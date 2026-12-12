@@ -1,10 +1,26 @@
-# Atelier 05 · WIP
+# Atelier 05 · My Gundam Studio (WIP)
 
-I set out to build a mecha. Then I got distracted building a 3D studio to look at it. Making this with Astra 6.3 has been too much fun to keep to myself.
+![Strike Freedom in the 3D viewer at 3.17 seconds](studio/aurora.jpg)
 
-![Fold study running in the browser with orbit and frame controls](preview.png)
+I wanted to build a Gundam. Then I spent my time building a studio just to watch Strike Freedom spread its wings. Making this with Astra 6.3 has been ridiculously fun.
 
-## Try the motion clock
+**These are screenshots of my current local build.** The open-source release includes the studio frontend code. The character model and rig stay local.
+
+### From a whole scene to a single part
+
+![Strike Freedom in a second pose with the playback controls visible](studio/pose.jpg)
+
+In the parts workshop I can isolate the head and pull the assembly apart. Here the separation slider is at 42%.
+
+![Head assembly and parts list](studio/kit.jpg)
+
+I can also hide the rest of the body, turn the wings around and check the glow one frame at a time.
+
+![Wing studio at 2.4 seconds with the motion controls visible](studio/wing.jpg)
+
+[Read the build notes](https://tomtang3.ai/blog/atelier-05/)
+
+## Try the motion clock without the model
 
 With Node 22.18+ and npm, run the following from the checkout.
 
@@ -30,6 +46,6 @@ For a compatible local pipeline, the optional packers read from ignored `output/
 
 ## Fan project disclaimer
 
-This is my personal, unofficial experiment to show what I could build with Astra 6.3. No copyright infringement intended. I have no affiliation with or endorsement from the Gundam rights holders. Third-party names, designs and characters belong to their respective owners. The [MIT license](LICENSE) covers my original code and sample only. No franchise models, reference images or footage are included. Three.js has its [own license](THREE-LICENSE.txt).
+This is my personal, unofficial experiment to show what I could build with Astra 6.3. No copyright infringement intended. I have no affiliation with or endorsement from the Gundam rights holders. Third-party names, designs and characters belong to their respective owners. The [MIT license](LICENSE) covers my original code and sample only. The screenshots document my fan project and are outside the MIT license. No model files, reference images or footage are included. Three.js has its [own license](THREE-LICENSE.txt).
 
 [Tom Tang](https://tomtang3.ai) · [X](https://x.com/Tangwingho) · [Threads](https://www.threads.com/@tomtang3.ai)
