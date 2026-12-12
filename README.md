@@ -1,6 +1,8 @@
 # Atelier 05 · My Gundam Studio (WIP)
 
-![Strike Freedom in the 3D viewer at 3.17 seconds](studio/aurora.jpg)
+[![Strike Freedom in the 3D viewer at 3.17 seconds](studio/aurora.jpg)](https://tomtang3.ai/blog/atelier-05/)
+
+**[▶ Watch the 44.7s reel](https://tomtang3.ai/images/atelier-05/reel.mp4) · [Five videos and the build journal](JOURNAL.md)**
 
 I wanted to build a Gundam. Then I spent my time building a studio just to watch Strike Freedom spread its wings. Making this with Astra 6.3 has been ridiculously fun.
 
@@ -46,6 +48,6 @@ For a compatible local pipeline, the optional packers read from ignored `output/
 
 ## Fan project disclaimer
 
-This is my personal, unofficial experiment to show what I could build with Astra 6.3. No copyright infringement intended. I have no affiliation with or endorsement from the Gundam rights holders. Third-party names, designs and characters belong to their respective owners. The [MIT license](LICENSE) covers my original code and sample only. The screenshots document my fan project and are outside the MIT license. No model files, reference images or footage are included. Three.js has its [own license](THREE-LICENSE.txt).
+This is my personal, unofficial experiment to show what I could build with Astra 6.3. No copyright infringement intended. I have no affiliation with or endorsement from the Gundam rights holders. Third-party names, designs and characters belong to their respective owners. The [MIT license](LICENSE) covers my original code and sample only. The screenshots and linked recordings document my fan project and are outside the MIT license. Blender files, model exports and third-party references stay private. Three.js has its [own license](THREE-LICENSE.txt).
 
 [Tom Tang](https://tomtang3.ai) · [X](https://x.com/Tangwingho) · [Threads](https://www.threads.com/@tomtang3.ai)

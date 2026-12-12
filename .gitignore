@@ -2,3 +2,11 @@ node_modules/
 dist/
 output/
 .DS_Store
+
+# Private model sources and exports
+*.blend*
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.usd*
