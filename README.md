@@ -1,4 +1,4 @@
-# Atelier 05 · My Gundam Studio (WIP)
+# SD Gundam Studio (WIP)
 
 [![Strike Freedom in the 3D viewer at 3.17 seconds](studio/aurora.jpg)](https://sd-gundam-studio.tomtang3.ai/)
 
@@ -22,7 +22,7 @@ I can also hide the rest of the body, turn the wings around and check the glow o
 
 ![Wing studio at 2.4 seconds with the motion controls visible](studio/wing.jpg)
 
-[Read the build notes](https://tomtang3.ai/blog/atelier-05/)
+[Read the build notes](https://tomtang3.ai/blog/sd-gundam-studio/)
 
 ## Try the motion clock without the model
 

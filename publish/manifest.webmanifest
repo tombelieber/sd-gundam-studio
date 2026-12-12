@@ -1,6 +1,6 @@
 {
  "name":"SD Gundam Studio",
- "short_name":"Studio 05",
+ "short_name":"SD Gundam Studio",
  "description":"An unofficial fan studio for exploring Strike Freedom.",
  "lang":"en-US","id":"/","scope":"/","start_url":"/?source=pwa",
  "display":"standalone","background_color":"#080f19","theme_color":"#080f19",

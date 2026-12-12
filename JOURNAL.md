@@ -1,6 +1,6 @@
-# Building my Gundam studio with Astra 6.3 · WIP
+# Building SD Gundam Studio with Astra 6.3 · WIP
 
-[Open Studio 05](https://sd-gundam-studio.tomtang3.ai/) · [Inspect the head](https://sd-gundam-studio.tomtang3.ai/?view=Kit) · [Try the wings](https://sd-gundam-studio.tomtang3.ai/?view=Wings)
+[Open SD Gundam Studio](https://sd-gundam-studio.tomtang3.ai/) · [Inspect the head](https://sd-gundam-studio.tomtang3.ai/?view=Kit) · [Try the wings](https://sd-gundam-studio.tomtang3.ai/?view=Wings)
 
 ## My camera roll, from Studio 02 to 04
 
@@ -26,7 +26,7 @@ Then three versions of Aurora. Try watching the tips of the wings instead of the
 
 [▶ Watch Three Aurora passes](https://tomtang3.ai/images/atelier-05/aurora.mp4)
 
-Here’s the last pass on its own. Once I could compare these little differences, I wanted a dedicated view for the wings. That’s the view in Studio 05 above.
+Here’s the last pass on its own. Once I could compare these little differences, I wanted a dedicated view for the wings. That’s the view in Build 05 above.
 
 [▶ Watch Aurora in isolation](https://tomtang3.ai/images/atelier-05/flow.mp4)
 
@@ -44,6 +44,6 @@ Here I’m pulling apart the helmet. The separation slider is at 42%.
 
 And here I’ve hidden the entire body to watch the light spread across the wings. I started with a Gundam and somehow the studio became my favourite toy.
 
-[Watch all five recordings inline](https://tomtang3.ai/blog/atelier-05/)
+[Watch all five recordings inline](https://tomtang3.ai/blog/sd-gundam-studio/)
 
 Unofficial fan study. No copyright infringement intended. Third-party rights remain with their owners. The MIT license excludes the screenshots and recordings. The hosted viewer delivers model data to your browser. Blender sources stay private.

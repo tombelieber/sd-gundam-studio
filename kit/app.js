@@ -118,7 +118,7 @@ function update(reset=true){
  $('back').hidden=!plate;$('context').hidden=!plate
  $('heading').textContent=plate?caption(plate.id):'部件目錄'
  $('total').textContent=plate?'':plates.length+' 組 · '+items.length+' 件'
- $('source').textContent=plate?plate.source:'STUDIO 05   /   '+items.length+' PARTS'
+ $('source').textContent=plate?plate.source:'BUILD 05   /   '+items.length+' PARTS'
  $('hint').hidden=!!plate
  $('stats').title='顯示中嘅零件數量及三角面數。光效著色器只供預覽。'
  document.querySelector('.sides').hidden=!showSide

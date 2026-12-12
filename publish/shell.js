@@ -35,7 +35,7 @@ function language(){
  const lang=english?'en-US':'zh-HK'
  document.documentElement.lang=lang
  toggle.textContent=english?'繁中':'EN'
- document.querySelector('#journal span').textContent=english?'UNOFFICIAL FAN STUDIO · ':'非官方同人作品 · '
+ document.querySelector('#journal span').textContent=english?'SD GUNDAM STUDIO · ':'SD GUNDAM STUDIO · '
  links.forEach((a,i)=>a.textContent=(english?['Viewer','Parts','Wings']:['全機','零件','光翼'])[i])
  const doc=frame.contentDocument
  doc.documentElement.lang=lang
