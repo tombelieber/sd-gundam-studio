@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="112" viewBox="0 0 620 112" fill="none">
+  <title>SD Gundam Studio</title>
+  <rect x="8" y="16" width="80" height="80" rx="20" fill="#071525"/>
+  <g transform="translate(8 16) scale(0.15625)">
+    <path fill="#4FE2FF" d="M77 163l138 48 41 106-104-74zm358 0-138 48-41 106 104-74z"/>
+    <path fill="#478CFF" d="M120 251l90 43 40 80-80-64zm272 0-90 43-40 80 80-64z"/>
+    <path fill="#FFE5A2" d="M256 119l24 90-24 65-24-65z"/>
+  </g>
+  <text x="108" y="66" fill="#0F172A" font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="42" font-weight="800" letter-spacing="-1.2">SD GUNDAM STUDIO</text>
+  <text x="110" y="90" fill="#0284C7" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13.5" font-weight="700" letter-spacing="1.8">ZGMF-X20A · 3D VIEWER · PARTS · WINGS</text>
+</svg>
