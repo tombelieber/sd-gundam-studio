@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SD Gundam Studio · Strike Freedom · Tom Tang</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#cbd9ed;background:#080f19;font:600 13px system-ui;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+nav{display:flex;align-items:center;justify-content:center;gap:5px;padding:env(safe-area-inset-top) 10px 0;border-bottom:1px solid #273244}
+a,button{color:inherit;font:inherit;background:none;text-decoration:none;border:0;cursor:pointer;padding:0 12px;line-height:44px;white-space:nowrap}
+a[aria-current]{color:#7ce5ff;box-shadow:inset 0 -2px}
+a:hover,button:hover{background:#182537}#journal{margin-right:auto;color:#96aac6;font-size:11px;letter-spacing:.06em}button{margin-left:auto;color:white}
+nav[aria-busy=true]::after{content:'';position:fixed;top:0;left:0;height:2px;width:40%;background:#7ce5ff;animation:load 1s infinite alternate}
+@keyframes load{to{transform:translateX(150%)}}
+@media(prefers-reduced-motion:reduce){nav[aria-busy=true]::after{animation:none;width:100%}}
+iframe{border:0;width:100%;height:100%;min-height:0}
+@media(max-width:640px){nav{padding-inline:3px;gap:0}a,button{padding:0 6px;font-size:12px}#journal{font-size:10px;letter-spacing:0}#journal span{display:none}}
+</style>
+<nav aria-busy="true"><a id="journal" href="https://tomtang3.ai/blog/atelier-05/" target="_blank" rel="noopener"><span>UNOFFICIAL FAN STUDIO · </span>WIP ↗</a>
+<a href="Freedom.html?clip=Aurora&amp;t=3.17" target="stage">Viewer</a>
+<a href="Kit.html?plate=A" target="stage">Parts</a>
+<a href="Wings.html?mode=ignite" target="stage">Wings</a>
+<button id="locale">繁中</button></nav>
+<iframe name="stage" title="Strike Freedom"></iframe>
+<script type="module" src="shell.js"></script>
+</html>

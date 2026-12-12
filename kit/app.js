@@ -233,7 +233,7 @@ async function boot(){
  $('reset').onclick=()=>{setMode('spin',false);app.update(state)}
  $('back').onclick=back
  $('context').onclick=()=>setMode('context',!state.context)
- $('download').onclick=download
+ if (typeof PUBLIC_STUDIO === 'undefined') $('download').onclick=download
  document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{
    const s=b.dataset.side
    let p=state.part?.replace(/[RL]$/,s)

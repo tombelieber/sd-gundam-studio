@@ -1,0 +1,65 @@
+const frame=document.querySelector('iframe')
+const links=[...document.querySelectorAll('[target=stage]')]
+const toggle=document.querySelector('#locale')
+const dictionary=await fetch('en.json').then(r=>r.json())
+const keys=Object.keys(dictionary).sort((a,b)=>b.length-a.length)
+const pattern=new RegExp(keys.join('|'),'gu')
+const originals=new WeakMap()
+let english=localStorage.getItem('language')!=='zh-HK'
+let observer
+const attributes=['aria-label','title','alt','placeholder']
+function update(node,key,value){
+ if(!value)return
+ let record=originals.get(node)
+ if(!record&&!/\p{Script=Han}/u.test(value))return
+ if(!record){record=new Map();originals.set(node,record)}
+ const last=record.get(key)
+ const source=last?.out===value?last.source:value
+ const out=english?(dictionary[source]??source.replace(pattern,k=>dictionary[k]).replace(/^1 parts\b/,'1 part').replaceAll('，',', ').replaceAll('。','. ')):source
+ record.set(key,{source,out})
+ if(out!==value){
+  if(key)node.setAttribute(key,out)
+  else node.data=out
+ }
+}
+function translate(node){
+ if(node.nodeType===3)return update(node,'',node.data)
+ if(node.nodeType!==1||['SCRIPT','STYLE','SVG','PATH'].includes(node.tagName))return
+ for(const key of attributes)update(node,key,node.getAttribute(key))
+ for(const child of node.childNodes)translate(child)
+}
+function language(){
+ const lang=english?'en-US':'zh-HK'
+ document.documentElement.lang=lang
+ toggle.textContent=english?'繁中':'EN'
+ document.querySelector('#journal span').textContent=english?'UNOFFICIAL FAN STUDIO · ':'非官方同人作品 · '
+ links.forEach((a,i)=>a.textContent=(english?['Viewer','Parts','Wings']:['全機','零件','光翼'])[i])
+ const doc=frame.contentDocument
+ doc.documentElement.lang=lang
+ translate(doc.documentElement)
+}
+toggle.onclick=()=>{
+ english=!english
+ language()
+ localStorage.setItem('language',document.documentElement.lang)
+}
+for(const link of links)link.addEventListener('click',()=>document.querySelector('nav').setAttribute('aria-busy','true'))
+frame.onload=()=>{
+ document.querySelector('nav').setAttribute('aria-busy','false')
+ observer?.disconnect()
+ language()
+ for(const a of links){
+  if(frame.contentWindow.location.pathname.replace(/\.html$/,'')===new URL(a.href).pathname.replace(/\.html$/,''))a.setAttribute('aria-current','page')
+  else a.removeAttribute('aria-current')
+ }
+ observer=new MutationObserver(records=>{
+  for(const change of records){
+   if(change.type==='childList')change.addedNodes.forEach(translate)
+   else if(change.type==='attributes')update(change.target,change.attributeName,change.target.getAttribute(change.attributeName))
+   else translate(change.target)
+  }
+ })
+ observer.observe(frame.contentDocument,{childList:true,subtree:true,characterData:true,attributeFilter:attributes})
+}
+language()
+frame.src=links[0].href
