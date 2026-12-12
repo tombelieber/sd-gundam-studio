@@ -18,7 +18,8 @@ self.addEventListener('fetch',e=>{
   const hit=await cache.match(key)
   if(hit)return {response:hit}
   try{
-   const response=await fetch(e.request)
+   const network=await fetch(url.href,{redirect:'follow'})
+   const response=network.redirected?new Response(network.body,{headers:network.headers,status:network.status}):network
    if(!response.ok)throw Error('Unavailable')
    const copy=response.clone()
    return {response,write:cache.put(key,new Response(copy.body,{headers:copy.headers}))}

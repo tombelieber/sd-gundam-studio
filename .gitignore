@@ -10,3 +10,4 @@ output/
 *.fbx
 *.obj
 *.usd*
+.wrangler/
