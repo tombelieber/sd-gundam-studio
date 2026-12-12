@@ -1,5 +1,7 @@
 # Building my Gundam studio with Astra 6.3 · WIP
 
+[Open Studio 05](https://sd-gundam-studio.tomtang3.ai/) · [Inspect the head](https://sd-gundam-studio.tomtang3.ai/?view=Kit) · [Try the wings](https://sd-gundam-studio.tomtang3.ai/?view=Wings)
+
 ## My camera roll, from Studio 02 to 04
 
 ### 02 · Eight seconds of wings
@@ -44,4 +46,4 @@ And here I’ve hidden the entire body to watch the light spread across the wing
 
 [Watch all five recordings inline](https://tomtang3.ai/blog/atelier-05/)
 
-Unofficial fan study. No copyright infringement intended. Third-party rights remain with their owners. The MIT license excludes the screenshots and recordings. Blender files and model exports stay private.
+Unofficial fan study. No copyright infringement intended. Third-party rights remain with their owners. The MIT license excludes the screenshots and recordings. The hosted viewer delivers model data to your browser. Blender sources stay private.
