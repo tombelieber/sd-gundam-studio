@@ -1,3 +1,5 @@
+import {localize,offline} from './install.js'
+const worker=offline().catch(()=>{})
 const frame=document.querySelector('iframe')
 const links=[...document.querySelectorAll('[target=stage]')]
 const toggle=document.querySelector('#locale')
@@ -29,6 +31,7 @@ function translate(node){
  for(const child of node.childNodes)translate(child)
 }
 function language(){
+ localize(english)
  const lang=english?'en-US':'zh-HK'
  document.documentElement.lang=lang
  toggle.textContent=english?'繁中':'EN'
@@ -62,4 +65,6 @@ frame.onload=()=>{
  observer.observe(frame.contentDocument,{childList:true,subtree:true,characterData:true,attributeFilter:attributes})
 }
 language()
-frame.src=links[0].href
+await Promise.race([worker,new Promise(resolve=>setTimeout(resolve,2500))])
+const desired=new URLSearchParams(location.search).get('view')
+frame.src=links[({Kit:1,Wings:2})[desired]||0].href

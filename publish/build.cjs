@@ -20,6 +20,9 @@ for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['w
  if(clean.includes('model/gltf-binary')&&page==='Kit'&&clean.includes('X20A-'))throw Error('export enabled')
  fs.writeFileSync(site+'/'+page+'.html',clean)
 }
-for(const file of ['index.html','shell.js','en.json'])fs.copyFileSync('publish/'+file,site+'/'+file)
+for(const file of ['index.html','shell.js','en.json','install.js','manifest.webmanifest','icon-192.png','icon-512.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])fs.unlinkSync(path.join(dest,name))
+const hash=require('node:crypto').createHash('sha256')
+for(const file of fs.readdirSync(site).sort())hash.update(fs.readFileSync(site+'/'+file))
+fs.writeFileSync(site+'/sw.js',fs.readFileSync('publish/sw.js','utf8').replace('__REV__',hash.digest('hex').slice(0,16)))
 console.log(site)

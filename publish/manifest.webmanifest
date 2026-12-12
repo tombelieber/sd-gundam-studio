@@ -1,0 +1,12 @@
+{
+ "name":"SD Gundam Studio",
+ "short_name":"Studio 05",
+ "description":"An unofficial fan studio for exploring Strike Freedom.",
+ "lang":"en-US","id":"/","scope":"/","start_url":"/?source=pwa",
+ "display":"standalone","background_color":"#080f19","theme_color":"#080f19",
+ "icons":[
+  {"src":"/icon-192.png","sizes":"192x192","type":"image/png"},
+  {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+ ],
+ "shortcuts":[{"name":"Parts workshop","url":"/?view=Kit"},{"name":"Wings","url":"/?view=Wings"}]
+}
