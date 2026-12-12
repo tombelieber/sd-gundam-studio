@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atelier 05 · Fold study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101319;color:#faf8ed;font:16px system-ui;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh}
+header,footer{padding:clamp(12px,3vw,38px);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between}strong{letter-spacing:.15em}small,output{font:14px monospace;color:#ffba73}
+canvas{width:100%;height:100%;touch-action:none;min-height:0}
+button,select{min-height:44px;padding:0 13px;background:#262c37;color:inherit;border:1px solid #414958;border-radius:8px;font:inherit;cursor:pointer}
+#play{background:#ffba73;color:#101319;width:84px}input{flex:1 1 180px;min-width:0;accent-color:#ffba73}output{min-width:7em}
+footer{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+@media(max-width:540px){input{flex-basis:100%}footer{gap:6px}button,select{padding:0 8px}}
+</style>
+<header><strong>ATELIER 05</strong><small>01 / FOLD STUDY</small></header>
+<canvas aria-label="Drag to orbit the folding sculpture"></canvas>
+<footer><select aria-label="Motion"><option value="hinges">Fold</option><option value="boost">Boost</option><option value="cruise">Cruise</option></select>
+<button id="play">Play</button><button id="prev" aria-label="Previous frame">−1</button><button id="next" aria-label="Next frame">+1</button>
+<input type="range" min="0" step="any" aria-label="Time"><output></output></footer>
+<script src="demo.js"></script></html>

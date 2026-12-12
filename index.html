@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Strike Freedom · ZGMF-X20A</title>
+<script>
+const settings=new URLSearchParams(location.search)
+if(settings.has('clean'))document.documentElement.className='clean'
+else try{document.documentElement.dataset.theme=localStorage.getItem('atelierColor')||'space'}catch{}
+</script>
+<style>/*SHEET*/</style>
+</head>
+<body aria-busy="true">
+<canvas id="stage" tabindex="0" aria-label="Strike Freedom 3D 模型，拖動旋轉，滾輪或雙指縮放"></canvas>
+<output id="boot" aria-live="polite"><i></i>載入模型</output>
+<header id="heading">
+<div class="eyebrow"><svg viewBox="0 0 34 16" aria-hidden="true"><path d="M0 0h24l-4 5H4Zm5 7h13l-4 5H9ZM26 0h8L21 16h-8Z"/></svg>ZGMF-X20A<a id="return" href="Kit.html">工房 ↗</a></div>
+<h1>STRIKE FREEDOM</h1>
+</header>
+<div class="utilities glass" id="utilities">
+<button id="clay" data-icon="cube" aria-pressed="false" aria-label="灰模" title="灰模"></button>
+<button id="theme" data-icon="half" aria-label="切換背景" title="切換背景"></button>
+<button id="hideUI" data-icon="frame" aria-label="隱藏介面" title="隱藏介面 · H"></button>
+</div>
+<button id="showUI" class="glass" data-icon="restore" aria-label="顯示介面" title="顯示介面 · H" hidden></button>
+<aside id="tray" class="glass" aria-labelledby="panelTitle" hidden>
+<div class="titleRow"><h2 id="panelTitle">動作</h2><button class="close" data-icon="exit" aria-label="關閉" title="關閉 · Esc"></button></div>
+<section id="library" hidden><div id="cards"></div></section>
+<section id="camera" hidden>
+ <div class="options">
+ <button id="home" data-icon="home">全身</button>
+ <button id="portrait" data-icon="zoom">特寫</button>
+ <button id="reverse" data-icon="reverse">背面</button>
+ <button id="front" data-icon="front">正面</button>
+ <button id="profile" data-icon="side">側面</button>
+ <button id="back" data-icon="back">背包</button>
+ </div>
+ <div class="buttonrow"><button id="spin" aria-pressed="false" data-icon="spin">自轉</button><button id="cine" aria-pressed="true" data-icon="film">演出運鏡</button></div>
+ <h3>空中變向 · 六個對照鏡位</h3>
+ <div class="options compact">
+  <button data-shot="0">仰視</button><button data-shot="1">斜前</button><button data-shot="2">俯視</button>
+ </div>
+ <div class="options compact">
+  <button data-shot="3">光翼</button><button data-shot="4">連接</button><button data-shot="5">左手</button>
+ </div>
+</section>
+<section id="pose" hidden>
+ <div class="bar"><select id="joint" aria-label="關節"></select><div class="switch"><button id="sideLeft" aria-label="機體左邊">左</button><button id="sideRight" aria-label="機體右邊">右</button></div></div>
+ <div class="sliders">
+ <label>俯仰<input type="range" min="-110" max="110" step="1" value="0" id="anglex"><span id="valx"></span></label>
+ <label>轉向<input type="range" min="-160" max="160" step="1" value="0" id="angley"><span id="valy"></span></label>
+ <label>側傾<input type="range" min="-150" max="150" step="1" value="0" id="anglez"><span id="valz"></span></label>
+ <div id="flexRow" hidden><label>屈指<input type="range" min="0" max="100" step="1" value="50" id="grip"><span id="gripNumber"></span></label><button id="gripAuto">跟隨原有手勢</button></div>
+ <div id="slideRow" hidden><label>伸出<input type="range" min="0" max="4.8" step=".01" value="0" id="slide"><span id="slideNumber"></span></label></div>
+ <div id="displayRow" class="buttonrow" hidden><button id="showProp" aria-pressed="false">顯示</button></div>
+ </div>
+ <div class="buttonrow"><button id="resetOne">重設關節</button><button id="resetAll">全部重設</button></div>
+ <p>角度會疊加喺目前姿勢，轉動作時重設。</p>
+</section>
+<section id="light" hidden>
+ <div class="options">
+  <button id="effects" aria-pressed="true" data-icon="spark">光效</button>
+  <button id="wing" aria-pressed="false" data-icon="wings">光翼</button>
+  <button id="fold" aria-pressed="false" data-icon="fold"><span>收翼</span></button>
+ </div>
+ <h3>翼片開合</h3>
+ <label class="rangeEnds">收<input id="spread" type="range" min="0" max="100" value="100" aria-label="翼片開合">展</label>
+ <button class="wide" id="fanAuto" data-icon="reset">跟隨原有動作</button>
+</section>
+</aside>
+<footer id="footer">
+ <div id="transport" class="glass">
+  <button id="menu" aria-controls="library" aria-expanded="false" title="揀動作">
+    <img id="poster" alt="" width="55" height="46">
+    <span class="clipname"><span id="index">01 / 09</span><b id="name">展翼</b></span>
+    <span data-icon="more"></span>
+  </button>
+  <div id="timeline">
+   <button id="play" aria-label="播放" title="播放 · Space" data-icon="play"></button>
+   <button id="previous" aria-label="上一幀" title="上一幀 · ←" data-icon="previous"></button>
+   <div class="meter">
+   <input id="meter" type="range" min="0" value="0" step="1" max="480" aria-label="動作時間軸">
+   <div class="timer"><time id="now">0.00</time><time id="end">8.00</time></div>
+   </div>
+   <button id="next" aria-label="下一幀" title="下一幀 · →" data-icon="next"></button>
+   <button id="speed" title="播放速度" aria-label="播放速度">1×</button>
+   <button id="loop" aria-label="循環播放" title="循環播放" aria-pressed="false" data-icon="loop"></button>
+  </div>
+  <nav aria-label="模型控制">
+   <button id="lens" aria-expanded="false" aria-controls="camera" data-icon="lens">鏡頭</button>
+   <button id="rig" aria-expanded="false" aria-controls="pose" data-icon="rig">關節</button>
+   <button id="glow" aria-expanded="false" aria-controls="light" data-icon="spark">光翼</button>
+  </nav>
+ </div>
+</footer>
+<noscript>請啟用 JavaScript 同 WebGL 2。</noscript>
+<script id="libraryData" type="application/json">LIBRARY_DATA</script>
+<script id="model" type="application/octet-stream">MODEL</script>
+<script>SOURCE</script>
+</body></html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>翼動作室 · STUDIO 05</title>
+<style>/* CSS */</style>
+</head>
+<body aria-busy="true">
+<header>
+ <a id="back" href="Kit.html?plate=I" title="返回零件工房" aria-label="返回零件工房"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <svg class="mark" viewBox="0 0 44 32" aria-hidden="true"><path d="M0 2l17 8 5 12 5-12 17-8-11 16-11 12-11-12z" stroke="none" fill="currentColor"/><path d="M10 0l12 9L34 0 22 21z" fill="var(--ice)" stroke="none"/></svg>
+ <h1>翼動作室<small>STUDIO 05 <i>/</i> I + J</small></h1>
+ <nav>
+   <button id="hull" aria-pressed="false">裝上全機</button>
+   <button id="space" aria-pressed="false">星空</button>
+   <button id="ref" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/></svg>Nano 對照</button>
+ </nav>
+</header>
+<main>
+ <section id="stage">
+   <div id="views">
+    <div id="world">
+     <canvas tabindex="0" aria-label="拖動旋轉，捲動或雙指縮放，空白鍵播放或暫停"></canvas>
+     <div id="caption"><small id="code"></small><h2 id="title"></h2></div>
+     <div id="angles"></div>
+    </div>
+    <figure hidden id="compare"><figcaption><label for="plate" id="provenance">NANO BANANA</label><select id="plate"></select></figcaption>
+     <div id="refChart"><img id="sheet" alt="Nano Banana 參考圖，可逐格檢視"></div>
+     <div hidden id="promptText" tabindex="0"></div>
+     <div id="sourcebar"><div id="sources"></div>
+     <div class="line"><button id="priorRef" aria-label="上一格參考圖">‹</button><button id="tile">整張</button><button id="nextRef" aria-label="下一格參考圖">›</button><button id="expand" aria-label="放大參考圖">放大</button></div>
+     <small id="gold" hidden></small><small id="refName"></small></div></figure>
+   </div>
+   <output id="loading" role="status">載入模型及參考圖…</output>
+ </section>
+ <section id="viewbar" aria-label="角度">
+   <button id="reset" title="重設視角" aria-label="重設視角"><svg viewBox="0 0 24 24"><path d="M4 4v6h6m-6 0a8.5 8.5 0 1 1-.24 5"/></svg></button>
+   <div id="preset"></div>
+   <label class="axis">水平<select id="yaw" aria-label="水平角度"></select></label>
+   <label class="axis">俯仰<select id="pitch" aria-label="俯仰角度"></select></label>
+   <button id="spin" aria-pressed="false">環視</button>
+ </section>
+ <section id="transport" aria-label="播放控制">
+   <input type="range" id="seek" aria-label="時間軸" min="0" step=".001" max="6" value="0">
+   <div class="line">
+    <button id="play" aria-label="播放或暫停" title="播放或暫停（空白鍵）"><svg viewBox="0 0 24 24"><path fill="currentColor" id="icon" d="M6 4l13 8-13 8z"/></svg></button>
+    <button id="restart" title="由頭播" aria-label="由頭播"><svg viewBox="0 0 24 24"><path d="M5 5v14M19 5L8 12l11 7z"/></svg></button>
+    <button id="prev" aria-label="上一格" title="上一格（←）"><svg viewBox="0 0 24 24"><path d="M6 5v14m12-14-8 7 8 7"/></svg></button>
+    <button id="next" aria-label="下一格" title="下一格（→）"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l8 7-8 7"/></svg></button>
+    <output id="time"></output>
+    <select id="speed" aria-label="播放速度">
+      <option value=".125">⅛×</option><option value=".25">¼×</option><option value=".5">½×</option>
+      <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+    </select>
+    <button id="loop" aria-pressed="true" title="循環播放" aria-label="循環播放"><svg viewBox="0 0 24 24"><path d="M15 3l4 4-4 4M4 12V9q0-2 2-2h13M9 21l-4-4 4-4m11-1v3q0 2-2 2H5"/></svg></button>
+   </div>
+ </section>
+</main>
+<aside>
+ <div class="selection"><h3>背包狀態</h3><small>01 – 06</small></div>
+ <div id="poses"></div>
+ <div class="selection"><h3>背包連翼</h3><small>PACK</small></div>
+ <div class="actions" id="pack"></div>
+ <div class="selection"><h3>龍騎兵</h3><small>DRAGOON</small></div>
+ <div class="actions" id="free"></div>
+ <button id="reel" data-id="reel"><svg viewBox="0 0 24 24"><path d="M4 5l10 7-10 7zm14 0v14"/></svg>連續演出 <small id="runtime"></small></button>
+ <p id="description"></p>
+</aside>
+<script type="application/json" id="catalog">PARTS_DATA</script>
+<script type="text/plain" id="geometry">MODEL_DATA</script>
+<script type="application/json" id="references">PLATES_DATA</script>
+<script>/* SCRIPT */</script>
+</body></html>

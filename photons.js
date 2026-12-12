@@ -1,0 +1,186 @@
+import * as T from 'three'
+import geometry from './fans.json'
+import {fragments} from './flecks.js'
+import {blend} from './stage/effects'
+
+// Each hinge carries a curved sheet with the same span as its native translucent
+// counterpart. The interior is mirrored on adjacent hinges, forming four V pairs.
+const vertex=`
+  varying vec2 local;
+  uniform float span,flank,seed,time;
+  void main() {
+    float u=uv.y*1.144-.081;
+    float x=uv.x*3.12-.81;
+    local=vec2(x,u);
+    float z=-.664*u*u+.067*sin(u*3.14159);
+    float roll=(.248*x*sin(u*4.71)+.069*x*x)*sin(u*3.14159);
+    float wave=.032*sin(time*4.+u*17.+x*7.+seed*33.)*sin(u*3.14159);
+    vec3 p=vec3(flank*x,span*u,z+roll+wave);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+  }`
+const fragment=`
+ varying vec2 local;
+ uniform float span,seed,level,time,shock,paper;
+ float hash(vec2 p){
+   vec3 q=fract(vec3(p.xyx)*vec3(.123,.137,.106));
+   q+=dot(q,q.yzx+28.73);return fract((q.x+q.y)*q.z);
+ }
+ float field(vec2 p){
+   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+ }
+ float gau(float v){return exp(-v*v);}
+ float line(vec2 p,vec2 a,vec2 b,float width,float aa){
+   vec2 v=b-a;
+   float t=clamp(dot(p-a,v)/dot(v,v),0.,1.);
+   return gau(length(p-a-t*v)/(aa+width*(1.-.93*t)));
+ }
+ void main(){
+   float x=local.x,u=local.y;
+   float t=clamp(u,0.,1.);
+   float tail=1.-t;
+   float aa=clamp(.49*fwidth(x)+.85*fwidth(u),.002,.055);
+   float tt=seed*27.27+time*1.69;
+   float sw=sin(3.14159*t);
+   float ridge=x+.67*t-.31*sin(t*3.1416+.29);
+   vec2 flow=vec2(ridge*5.71+tt*.067,u*6.18-tt);
+   float broad=field(flow*.537)-.5;
+   float fine=field(flow*2.36)-.5;
+   float band=field(flow*vec2(7.31,2.22))-.5;
+   float filament=field(vec2(ridge*71.+.36*fine,u*3.6-tt*1.784));
+   float ripple=.105*broad+.088*fine+.047*band;
+   float a=-.107+.296*t;
+   float w=.046*tail+1.569*(1.-exp(-t*9.51))*pow(tail,1.17);
+   w+=(.167*shock+.017*sin(tt+7.43*t)+.045*broad)*sw;
+   float origin=exp(-abs(min(u,0.))*39.);
+   float end=1.-smoothstep(.997-aa*.21,1.001+aa*.21,u);
+   float d=x-(a+.455*w)+ripple*tail;
+   float spread=abs(d)/(.494*w+.006+aa*.68);
+   float fieldMask=1.-smoothstep(.665,1.119,spread);
+   float fog=gau(spread*.781)*(.93+.34*fine+.286*broad);
+   float nucleus=gau((t-.114)/.115)*gau((d+.21)*2.61)*fieldMask;
+   float tint=smoothstep(.077,.312,t+.143*broad+.059*fine-.077*d);
+   vec3 indigo=mix(vec3(.535,.247,.889),vec3(.154,.215,.915),smoothstep(.305,.621,t));
+   vec3 core=mix(vec3(.176,.771,.955),indigo,tint);
+   core=mix(core,vec3(.856,.903,1.),smoothstep(.579,.96,t));
+   core=mix(core,vec3(.463,.783,.953),.704*smoothstep(.164,.926,spread));
+   vec3 c=core*fieldMask*(.875+.196*broad+.172*fine+.101*band);
+   c+=vec3(.065,.097,.141)*fog*(.52+.57*filament);
+   c+=vec3(.473,.205,.172)*nucleus;
+   c+=vec3(.078,.197,.204)*shock*fog;
+
+   // The inner edge sheds blue mist. Only the outward contour stays razor-thin.
+   float fringe=field(vec2(x*8.4,u*48.-tt*.7))-.5;
+   float eddy=field(vec2(x*15.9+.51*fine,t*93.+.87*broad-tt*.492))-.5;
+   float rim=x-(a+w)+(.151*broad+.132*fine+.098*fringe+.07*eddy)*sw;
+   float billow=.165*broad+.093*fine+.066*fringe+.077*eddy;
+   float halo=.525*sw*(1.-t*.63)+.018+aa;
+   float folds=1.-smoothstep(.38,1.06,rim/halo);
+   float vapour=folds*smoothstep(.09,.403,sw)*smoothstep(-.34*sw-.03,-.054*sw,rim)
+       *(.617+billow)*(1.-.57*fieldMask);
+   float edge=gau((x-a+.023*fine*tail)/(.014+aa+.021*tail));
+   float tip=gau((d+.03*tail)/(.012+aa*.64))*smoothstep(.69,1.,t);
+   c+=vec3(.398,.584,.657)*vapour;
+   c+=vec3(.536,.661,.807)*(.31*edge*smoothstep(.093,.316,t)+.42*tip);
+
+   // Distances are measured in hinge space so the paired secondary rays
+   // remain distinct from the main prism on both the short and long fans.
+   vec2 p=vec2(x,t*span),start=vec2(.518,.084*span),point=vec2(1.417,.437*span);
+   float primary=line(p,start,point,.224,aa);
+   float feather=line(p,start,point,.499,aa)*(.839+.326*fine+.214*band);
+   float thin=line(p,vec2(.683,.134*span),vec2(1.443,.394*span),.099,aa);
+   float glint=(.485*primary+.122*thin)*(.871+.289*fine)*(1.-.76*fieldMask);
+   c+=vec3(.098,.187,.221)*feather+vec3(.845,.968,1.)*glint;
+
+   // Narrow spectral filaments split at ridges of the folded field.
+   float fork=field(vec2(ridge*4.84+fine*.57+fringe*.23,t*14.1+tt*.26+2.35*broad))-.5;
+   float vein=gau(fork/(.013+.127*fwidth(fork)))*fieldMask*sw*smoothstep(-.33,.14,broad);
+   float spark=pow(max(.0,filament),5.)*(.238+.72*abs(band));
+   c+=vec3(.215,.187,.207)*vein+vec3(.092,.223,.321)*spark*(fog+.653*feather);
+   // Follow the existing swept contour. The light travels through it without changing the inked silhouette.
+   float lane=d/(.044+.49*w);
+   float phase=16.8*t-9.1*time+seed*22.07;
+   float crest=pow(max(.0,.5+.5*cos(phase+1.19*lane+.49*fine)),5.);
+   float edgeFlow=.51+.49*sin(12.7*t-6.84*time+seed*11.-lane*1.72);
+   float thread=field(vec2(lane*9.+.49*fine+sin(phase*.47)*.27,4.36*t-time*3.57));
+   float strand=smoothstep(.43,.89,thread)*(.37+.63*edgeFlow);
+   float wash=fieldMask*(.215+.785*sw)*(.89+.11*band);
+   vec3 glimmer=mix(vec3(.027,.383,.62),vec3(.207,.087,.458),smoothstep(.17,.404,t));
+   vec3 energy=glimmer*(.16+1.07*strand+.54*crest)*wash;
+   energy+=vec3(.39,.716,1.)*(.098+.828*crest)*strand*wash;
+   energy+=vec3(.14,.42,.71)*edge*(.17+.79*edgeFlow)*smoothstep(.02,.32,t);
+   energy+=vec3(.055,.056,.32)*gau(spread*.673)*sw*(.48+.64*crest);
+   energy+=vec3(.075,.277,.485)*vapour*(.6+edgeFlow);
+   energy+=vec3(.167,.256,.387)*glint*(.32+.68*edgeFlow);
+   c+=energy*(1.-.65*paper);
+   float inflow=smoothstep(-.033,.087,u);
+   float power=level*end*origin*inflow*(.955-.014*sw);
+   float opacity=min(.948,.684*fieldMask+.25*fog+.38*primary+.386*feather+.57*vapour);
+   gl_FragColor=vec4(c*power,min(.991,opacity*power*1.128));
+ }`
+
+function stardust(node,time,seed,span,flank) {
+ const g=new T.BufferGeometry(),count=23
+ let id=seed*399117|0
+ const random=()=>((id=Math.imul(id,1664525)+1013904223>>>0)/4294967296)
+ g.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:count*3},random),3))
+ const m=new T.ShaderMaterial({...blend,uniforms:{time,span:{value:span},flank:{value:flank},level:{value:0},shock:{value:0}},
+ vertexShader:`
+   varying float strength;
+   uniform float time,level,shock,span,flank;
+   void main(){
+     float u=fract(position.y+time*(.179+.274*position.x));
+     float x=.183+(.78*position.x+.396*position.z-.254)*(1.-u);
+     vec3 p=vec3(x*flank,span*u,-.664*u*u+(position.z-.5)*.67);
+     vec4 pos=modelViewMatrix*vec4(p,1.);
+     gl_Position=projectionMatrix*pos;
+     gl_PointSize=clamp((3.6+position.z*8.)*projectionMatrix[1].y*17.5/-pos.z,2.,23.);
+     strength=level*1.08*sin(u*3.141593)*smoothstep(.691,.945,position.z)*(.522+shock+.463*sin(u*31.+position.y*13.));
+   }`,
+ fragmentShader:`
+   varying float strength;
+   void main(){
+     vec2 q=abs(gl_PointCoord*2.-1.);
+     float d=length(q);
+     float tint=exp(-d*d*12.5)+.75*exp(-d*3.8-min(q.x,q.y)*13.);
+     gl_FragColor=vec4(vec3(.894,1.,1.26)*tint*strength,0.);
+   }`})
+ const mesh=new T.Points(g,m)
+ // Draw pinpoints after their translucent sheet, still depth-tested against the frame.
+ mesh.layers.set(1);mesh.renderOrder=1;mesh.frustumCulled=false;node.add(mesh)
+ return mesh
+}
+
+export function radiators(wings,camera){
+ camera.layers.enable(1)
+ const time={value:0},paper={value:0}
+ const sheet=new T.PlaneGeometry(3.12,6.,13,33)
+ for(const w of wings){
+   const {node,veil,i,side}=w
+   const seed=(i+.58+(side>0?.37:0))/4
+   const span=geometry.extent[i],flank=-side*geometry.flank[i]
+   const uniforms={time,paper,span:{value:span},seed:{value:seed},level:{value:0},shock:{value:0},flank:{value:flank}}
+   const mat=new T.ShaderMaterial({...blend,uniforms,side:T.DoubleSide,forceSinglePass:true,
+     blendDst:T.OneMinusSrcAlphaFactor,blendSrcAlpha:T.ConstantAlphaFactor,blendAlpha:.5,blendDstAlpha:T.OneMinusSrcAlphaFactor,
+     vertexShader:vertex,fragmentShader:fragment})
+   const vol=new T.Mesh(sheet,mat)
+   vol.name='Air light';vol.frustumCulled=false;vol.layers.set(1);veil.add(vol)
+   w.effects=[vol,stardust(veil,time,seed,span,flank),fragments(node,seed,time,blend)]
+   w.tip=new T.Vector3(.189*flank,span,-.664)
+ }
+ function sample(clock,intensity,flash,enabled=true){
+   time.value=clock
+   let visible=0
+   for(const w of wings){
+     const level=enabled?T.MathUtils.smoothstep(w.veil.scale.x,.001,.957):0
+     for(const effect of w.effects){
+       effect.visible=level>.001
+       effect.material.uniforms.level.value=level
+       effect.material.uniforms.shock.value=flash
+     }
+     visible+=level
+   }
+   return visible/wings.length
+ }
+ return {sample,time,paper}
+}
