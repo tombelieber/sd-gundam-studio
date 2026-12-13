@@ -19,18 +19,24 @@ function armForSide(source,side){
 // +Z is the outer face of the plate. Roll the whole forearm before
 // bending it, then oppose the palm to the plate with the thumb forward.
 function stance(rest,grip,side,kind){
- const holding=kind==='carry',guard=kind==='guard'
+ const holding=kind==='carry',guard=kind==='guard',idle=kind==='idle'
  const pose=armForSide(holding?grip:rest,side)
  const sign=side==='L'?1:-1
- const upper=guard?orientation(1.24*sign,-.48,.51):orientation(.85*sign,-.52,.14)
- const angles=guard
-   ?new T.Euler(-.16,1.12*sign,-.12*sign,'YXZ')
+ // The wide hip plates determine the clearance at rest. On guard
+ // the elbow drops under the cap and the forearm sweeps forward.
+ const upper=guard?orientation(.78*sign,-1,.56)
+   :idle?orientation(.92*sign,-1,.46):orientation(.85*sign,-.52,.14)
+ const angles=guard?new T.Euler(-1.01,1.15*sign,-.2*sign,'ZXY')
+   :idle?new T.Euler(-.57,sign*Math.PI/2,.09*sign,'ZXY')
    :new T.Euler(holding?-.8:-.46,sign*Math.PI/2,sign*(holding?.58:.54),'ZXY')
  pose['Upper arm.'+side][1]=upper
  pose['Elbow.'+side][1]=upper.clone().invert().multiply(new T.Quaternion().setFromEuler(angles))
  pose['Wrist.'+side][1].setFromAxisAngle(down,-Math.PI*sign)
  if(!holding){
-   for(const key of Object.keys(pose))if(key.startsWith('Finger'))pose[key]=clone(grip[key])
+   for(const key of Object.keys(pose))if(key.startsWith('Finger')){
+     if(guard||idle)pose[key][1].slerp(grip[key][1],guard?.32:.45)
+     else pose[key]=clone(grip[key])
+   }
  }
  return pose
 }
@@ -51,14 +57,33 @@ export function armLayer(rest,grip,extended,restore,blend){
  const anchor=new T.Matrix4(),local=new T.Matrix4()
  const sides=['L','R'].map(side=>{
    const idle=stance(rest,grip,side,'idle')
-   return {side,sign:side==='L'?1:-1,keys:Object.keys(idle),idle,
+   return {side,sign:side==='L'?1:-1,keys:Object.keys(idle),idle,dock:stance(rest,grip,side,'dock'),
      guard:stance(rest,grip,side,'guard'),low:stance(rest,grip,side,'carry'),high:reach(extended,side)}
  })
+ function approachDock(nodes,side,keys,dock,draw){
+   // Preserve the belt transform independently of the closing hand.
+   // Arrival has already expressed that transform in wrist space.
+   const released=1-smoothstep(draw,0,.24)
+   if(released){
+      const prop=nodes['Set.'+side]
+      prop.updateWorldMatrix(true,false)
+      anchor.copy(prop.matrixWorld)
+      for(const key of keys){
+         if(key.startsWith('Set.'))continue
+         const weight=key.startsWith('Finger')?smoothstep(released,.59,1):released
+         blend(nodes[key],dock[key],weight)
+         if(key.startsWith('Upper arm'))nodes[key].rotateX(-.32*Math.sin(released*Math.PI))
+      }
+      prop.parent.updateWorldMatrix(true,false)
+      local.copy(prop.parent.matrixWorld).invert().multiply(anchor)
+      local.decompose(prop.position,prop.quaternion,prop.scale)
+   }
+ }
  return function pose(nodes,f){
    const guarding=f.phase==='guard'
    const {hand:single,pair}=sets[f.id]
    const docked=f.phase==='stowed'
-   const transfer=docked||f.phase==='draw'||f.phase==='stow'
+   const transfer=f.arrivalTime!==undefined||docked||f.phase==='draw'||f.phase==='stow'
    const burst=f.id==='burst'&&!guarding
    const free=!pair&&!guarding&&!docked
    // Keep the linked assembly on its keyed track. Full-body action clips
@@ -70,56 +95,61 @@ export function armLayer(rest,grip,extended,restore,blend){
    const beat=second?time-1.449:time
    const lift=time===undefined?0:burst?smoothstep(time,.83,1.39)*(1-smoothstep(time,3.76,4.76))
       :smoothstep(beat,.68,1.11)*(1-smoothstep(beat,1.46,1.84))
+   const settle=smoothstep(f.draw,.74,1)
    const active=single||(second?'L':'R')
-   if(!transfer&&!free&&!burst){
+   if(f.arrivalTime!==undefined){
+     for(const key of ['ZGMF-X20A','Helmet','Pelvis'])blend(nodes[key],rest[key],smoothstep(f.shield,0,.47))
+   }else if(!transfer&&!free&&!burst){
      for(const key of ['ZGMF-X20A','Helmet','Pelvis'])restore(nodes[key],rest[key])
      nodes.Helmet.rotateY((active==='R'?-1:1)*lift*.29)
    }
-   for(const {side,sign,keys,idle,guard,low,high} of sides){
+   for(const {side,sign,keys,idle,dock,guard,low,high} of sides){
       if(free&&f.id!=='core'){
          for(const joint of ['Upper arm','Elbow','Wrist']){
             const key=joint+'.'+side
-            restore(nodes[key],idle[key])
+            restore(nodes[key],dock[key])
          }
          continue
       }
       if(free){
-         for(const key of keys)restore(nodes[key],key.startsWith('Finger')?rest[key]:idle[key])
+         for(const key of keys)restore(nodes[key],key.startsWith('Finger')?rest[key]:dock[key])
          if(f.phase==='attack')nodes['Upper arm.'+side].rotateZ(.31*sign)
          continue
       }
       const held=single?side===single:pair
-      const raised=guarding&&(f.cover===side||f.cover==='both')
+      // Settle the plate with the arm before the spare hand swings inward.
+      const binder='Binder.'+side
+      if(single&&!held&&settle&&f.draw<1)blend(nodes[binder],grip[binder],settle)
+      const level=guarding?f.panels[side]:0
+      const curl=smoothstep(level,0,.87)
+      if(transfer&&level)for(const key of [binder,'Cameo.'+side]){
+         blend(nodes[key],grip[key],smoothstep(level,0,.81))
+      }
       if(held&&transfer){
-         // Preserve the belt transform independently of the closing hand.
-         // Arrival has already expressed that transform in wrist space.
-         const released=1-smoothstep(f.draw,0,.24)
-         if(released){
-            const prop=nodes['Set.'+side]
-            prop.updateWorldMatrix(true,false)
-            anchor.copy(prop.matrixWorld)
-            for(const key of keys){
-               if(key.startsWith('Set.'))continue
-               const weight=key.startsWith('Finger')?smoothstep(released,.59,1):released
-               blend(nodes[key],idle[key],weight)
-               if(key.startsWith('Upper arm'))nodes[key].rotateX(-.32*Math.sin(released*Math.PI))
-            }
-            prop.parent.updateWorldMatrix(true,false)
-            local.copy(prop.parent.matrixWorld).invert().multiply(anchor)
-            local.decompose(prop.position,prop.quaternion,prop.scale)
+         approachDock(nodes,side,keys,dock,f.draw)
+         // Join the end of the hip motion to the relaxed two-arm pose.
+         // A raised sleeve starts and ends on this same frame of Arrival.
+         if(f.id!=='linked'&&settle){
+            for(const key of keys)blend(nodes[key],low[key],settle)
          }
-         continue
+         if(!guarding)continue
+         for(const key of keys)if(!key.startsWith('Set.'))blend(nodes[key],guard[key],curl)
+         if(level||f.id==='linked'&&f.shield)nodes['Set.'+side].scale.setScalar(.0001)
+      }else{
+         const carrying=held&&f.draw===1&&f.id!=='linked'
+         const base=carrying?low:dock
+         for(const key of keys){
+            restore(nodes[key],base[key])
+            if(single&&!held&&settle)blend(nodes[key],idle[key],settle)
+            if(curl)blend(nodes[key],guard[key],curl)
+            else if(lift&&carrying&&(burst||side===active))blend(nodes[key],high[key],lift)
+         }
+         // Clear the hip as the opposite hand changes grip.
+         if(transfer&&!held)nodes['Upper arm.'+side].rotateZ((1-curl)*.25*sign*Math.sin(Math.PI*f.draw))
+         nodes['Set.'+side].scale.setScalar(carrying&&!level?1:.0001)
       }
-      const carrying=held&&f.draw===1&&!raised&&f.id!=='linked'
-      const base=raised?guard:carrying?low:idle
-      for(const key of keys){
-         restore(nodes[key],base[key])
-         if(lift&&carrying&&(burst||side===active))blend(nodes[key],high[key],lift)
-      }
-      // Let the empty sleeve clear the hip as the opposite hand changes grip.
-      if(transfer&&!held)nodes['Upper arm.'+side].rotateZ(.25*sign*Math.sin(Math.PI*f.draw))
-      nodes['Set.'+side].scale.setScalar(carrying?1:.0001)
-      nodes['Halo.'+side].scale.setScalar(raised?Math.max(.0001,1.16*smoothstep(f.shield,.25,.98)):.0001)
+      if(transfer)nodes['Upper arm.'+side].rotateX(-.19*Math.sin(curl*Math.PI))
+      nodes['Halo.'+side].scale.setScalar(Math.max(.0001,1.06*smoothstep(level,.33,.99)))
    }
  }
 }

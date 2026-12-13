@@ -9,7 +9,7 @@ import {sets} from './control.mjs'
 const sides=['L','R']
 const axis=(node,x,y,z)=>new Vector3(x,y,z).applyQuaternion(node.getWorldQuaternion(new Quaternion()))
 const position=node=>node.getWorldPosition(new Vector3())
-function render(id,phase='ready',cover='L'){
+function render(id,phase='ready',cover='L',progress=1){
  const n={}
  const joint=(key,parent,x=0,y=0,z=0)=>{
    const o=n[key]=new Object3D()
@@ -39,18 +39,19 @@ function render(id,phase='ready',cover='L'){
  const apply=armLayer(pose,pose,pose,blend,blend)
  root.updateMatrixWorld()
  const anchors=sides.map(s=>n['Set.'+s].matrixWorld.clone())
- apply(n,{id,phase,cover,draw:phase==='stowed'?0:1,shield:phase==='guard'?1:0})
+ const panels={L:cover==='R'?0:progress,R:cover==='L'?0:progress}
+ apply(n,{id,phase,cover,panels,draw:phase==='stowed'?0:1})
  root.updateMatrixWorld()
  return {n,anchors}
 }
-function outward(n,side){
+function outward(n,side,raised=false){
  const sign=side==='L'?1:-1
  const face=axis(n['Guard.'+side],0,0,1)
  const palm=axis(n['Wrist.'+side],0,0,1)
  const thumb=axis(n['Wrist.'+side],sign,0,0)
  assert.ok(sign*face.x>.8)
  assert.ok(sign*palm.x<-.8)
- assert.ok(thumb.z>.65)
+ assert.ok(thumb.z>(raised?.4:.65))
  assert.ok(position(n['Wrist.'+side]).y<position(n['Elbow.'+side]).y)
  return face
 }
@@ -77,9 +78,9 @@ test('guard opens laterally on the selected side and leaves the other grip alone
    for(const cover of [...sides,'both']){
      const {n}=render(id,'guard',cover)
      for(const s of sides){
-       const face=outward(n,s)
-       const halo=n['Halo.'+s]
        const active=cover===s||cover==='both'
+       const face=outward(n,s,active)
+       const halo=n['Halo.'+s]
        assert.equal(halo.scale.x>1,active)
        if(active){
           assert.ok(face.z>0&&face.z<.55)
@@ -90,6 +91,43 @@ test('guard opens laterally on the selected side and leaves the other grip alone
           assert.equal(n['Set.'+s].scale.x,rest['Set.'+s].scale.x)
        }
      }
+   }
+ }
+})
+
+test('a guarded arm drops under the shoulder and bends ahead of the hip on both sides',()=>{
+ for(const cover of [...sides,'both']){
+   const {n}=render('twin','guard',cover)
+   for(const s of sides.filter(s=>cover===s||cover==='both')){
+     const upper=position(n['Upper arm.'+s])
+     const elbow=position(n['Elbow.'+s])
+     const wrist=position(n['Wrist.'+s])
+     const fore=wrist.clone().sub(elbow).normalize()
+     const thumb=axis(n['Wrist.'+s],s==='L'?1:-1,0,0)
+     assert.ok(upper.y-elbow.y>.62)
+     assert.ok(Math.abs(upper.x-elbow.x)<.52)
+     assert.ok(Math.abs(fore.x)<.16)
+     assert.ok(fore.z>.76&&fore.y<-.19)
+     assert.ok(thumb.y>.65&&thumb.z>.29)
+     assert.ok(Math.abs(axis(n['Guard.'+s],0,0,1).z)<.25)
+   }
+ }
+})
+
+test('the arm starts to fold before the side light, then settles without a step',()=>{
+ for(const s of sides){
+   const sample=t=>render('twin','guard',s,t).n
+   const wrist=n=>position(n['Wrist.'+s])
+   const start=wrist(render('twin').n)
+   assert.ok(wrist(sample(0)).distanceTo(start)<1e-6)
+   assert.ok(wrist(sample(.25)).z>start.z)
+   assert.ok(sample(.25)['Halo.'+s].scale.x<.001)
+   let prev=start
+   for(let i=1;i<=16;i++){
+     const next=wrist(sample(i/16))
+     assert.ok(prev.distanceTo(next)<.12)
+     assert.ok(next.z>=prev.z-1e-6)
+     prev=next
    }
  }
 })

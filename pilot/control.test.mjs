@@ -178,3 +178,55 @@ test('switching cover cancels an active counter, reset restores the initial side
  p.reset()
  assert.equal(p.frame().cover,'L')
 })
+
+test('reversing guard and switching sides preserve each arm’s own progress',()=>{
+ for(const hz of [30,60,120]){
+   const p=pilot()
+   p.guard(true)
+   for(let i=0;i<hz/10;i++)p.tick(1/hz)
+   const at=p.frame().panels
+   assert.ok(at.L>0&&at.L<1)
+   assert.equal(at.R,0)
+   p.guard(false)
+   p.tick(1/hz)
+   assert.ok(p.frame().panels.L<at.L)
+   p.guard(true)
+   p.tick(1/hz)
+   assert.ok(Math.abs(p.frame().panels.L-at.L)<1e-7)
+   p.selectCover('R')
+   p.tick(1/hz)
+   assert.ok(p.frame().panels.L>0&&p.frame().panels.L<at.L)
+   assert.ok(p.frame().panels.R>0&&p.frame().panels.R<1)
+   assert.deepEqual(advance(p,.4).panels,{L:0,R:1})
+   p.selectCover('both')
+   p.tick(1/hz)
+   assert.equal(p.frame().panels.R,1)
+   assert.ok(p.frame().panels.L<1)
+   p.releaseInputs()
+   assert.deepEqual(advance(p,.4).panels,{L:0,R:0})
+ }
+})
+
+test('a guard pauses the current hip sample even if a different set is selected',()=>{
+ for(const id of ['right','left','twin','linked','burst']){
+   const p=pilot()
+   p.choose(id)
+   advance(p,2)
+   p.equip()
+   const moving=advance(p,.28)
+   assert.equal(moving.phase,'stow')
+   p.guard(true)
+   p.cycleBank()
+   const selection=p.frame().selected
+   const held=advance(p,.4)
+   assert.equal(held.id,id)
+   assert.equal(held.draw,moving.draw)
+   assert.equal(held.arrivalTime,moving.t)
+   p.guard(false)
+   assert.equal(advance(p,.2).arrivalTime,moving.t)
+   const resumed=advance(p,.1)
+   assert.equal(resumed.phase,'stow')
+   assert.ok(resumed.draw<moving.draw)
+   assert.equal(advance(p,2).id,selection)
+ }
+})

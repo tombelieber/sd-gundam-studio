@@ -1,10 +1,11 @@
-import {pilot,sets} from './control.mjs'
+import {MOUSE} from 'three'
+import {weaponRack} from './rack.js'
+import {pilot} from './control.mjs'
 import {pilotRig} from './rig.js'
 
 const phases={ready:'就緒',attack:'攻擊中',draw:'取出中',stow:'收納中',stowed:'已收納',guard:'防禦中'}
 const directions=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowRight','ArrowLeft'])
 const held=new Set([...directions,'ShiftLeft','ShiftRight','Space'])
-const choices=Object.keys(sets)
 function text(el,value){
  if(el.dataset.label!==value){el.dataset.label=value;el.textContent=value}
 }
@@ -15,7 +16,9 @@ function press(el,down){
 
 export function actionDeck(surface,view,ui,enter,leave){
  const machine=pilot(),keys=new Set(),guards=new Set(),attacks=new Set()
+ const rack=weaponRack(ui,button,machine)
  const {controls}=view
+ const orbitButton=controls.mouseButtons.LEFT
  const stick=ui.stick.querySelector('i')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  let rig,enabled=false,joystick,sx=0,sy=0,saved
@@ -24,9 +27,11 @@ export function actionDeck(surface,view,ui,enter,leave){
  function clear(){
    guards.clear();attacks.clear();keys.clear()
    joystick=null;sx=sy=0
+   controls.mouseButtons.LEFT=orbitButton
    machine.releaseInputs()
  }
  function update(f){
+   rack(f)
    if(ui.cover.value!==f.cover)ui.cover.value=f.cover
    if(ui.arsenal.value!==f.selected)ui.arsenal.value=f.selected
    if(ui.deck.dataset.phase!==f.phase)ui.deck.dataset.phase=f.phase
@@ -140,13 +145,18 @@ export function actionDeck(surface,view,ui,enter,leave){
      if(down&&code==='Space'&&e.target.matches('button'))return
      if(down)keys.add(code)
      else keys.delete(code)
-     if(code.startsWith('Shift'))hold(guards,down,code)
+     if(code.startsWith('Shift')){
+        // OrbitControls swaps pan and rotate while Shift is down. Keep the
+        // primary drag available for orbiting during a held guard.
+        controls.mouseButtons.LEFT=keys.has('ShiftLeft')||keys.has('ShiftRight')?MOUSE.PAN:orbitButton
+        hold(guards,down,code)
+     }
      if(code==='Space'&&(!down||!e.repeat))hold(attacks,down,code)
    }else{
-     const digit=Number(code.replace(/^Digit/,''))
-     const fn={KeyQ:machine.cycleCover,KeyE:machine.equip,KeyF:machine.fly,KeyR:reset}[code]
+     const digit=/^(?:Digit|Numpad)([1-9])$/.exec(code)
+     const fn={KeyQ:machine.cycleCover,KeyE:machine.equip,KeyF:machine.fly,KeyR:machine.cycleBank,Home:reset}[code]
      if(fn){if(down&&!e.repeat)fn()}
-     else if(choices[digit-1]){if(down&&!e.repeat)machine.choose(choices[digit-1])}
+     else if(digit){if(down&&!e.repeat)machine.digit(Number(digit[1]))}
      else return
    }
    e.preventDefault()

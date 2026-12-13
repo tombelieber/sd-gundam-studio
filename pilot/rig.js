@@ -15,7 +15,7 @@ const pair=['L','R']
 const legs=/^(Thigh|Knee|Ankle|Skirt\.|Rear flap)/
 const fans=/^(Plume|Veil|Dorsal|Fan|Leaf|Crest)/
 const hand=/^(Upper arm|Shoulder|Elbow|Guard|Wrist|Finger)/
-const controlled=/^(ZGMF-X20A|Helmet|Pelvis|Binder|Set\.|Petal|Bloom|Halo|Trim|Extension|Slide|Clasp)/
+const controlled=/^(ZGMF-X20A|Helmet|Pelvis|Binder|Cameo|Set\.|Petal|Bloom|Halo|Trim|Extension|Slide|Clasp)/
 
 // Restore the mixer's exact pose before sampling again. Mixer bindings can
 // skip an unchanged channel, even when a second layer has moved it by hand.
@@ -30,7 +30,8 @@ export function pilotRig(surface,controls,dock){
  const rest=sample('Float',0)
  const glide=sample('Comet',1.21)
  const spread=sample('Crosslight',1.22)
- const arms=armLayer(rest,sample('Crosslight',0),spread,restore,blend)
+ const grip=sample('Crosslight',0)
+ const arms=armLayer(rest,grip,spread,restore,blend)
  const previous=tracks.map(([,o])=>copy(o))
  const baseline=tracks.map(([,o])=>copy(o))
  const home=copy(model)
@@ -53,15 +54,20 @@ export function pilotRig(surface,controls,dock){
    const walk=motion*(1-f.air)
    const bob=Math.sin(f.stride)
    const flying=f.air*(free?1:.23)
+   const paused=f.arrivalTime!==undefined&&f.draw>0&&f.draw<1
+   const fold=f.phase==='guard'&&!paused?smoothstep(f.shield,0,.86):0
    // Rear hip plates swing past the heels on the belt track. Shorten the
    // leg arc only while the plates are behind the hips, retaining root travel.
-   const seated=f.clip==='Arrival'?.67*(1-smoothstep(f.t,4.58,4.76)):0
+   const seated=f.clip==='Arrival'?.82*(1-smoothstep(f.t,4.58,4.76)):0
    turn=damp(turn,f.dx,9,dt)
    lean=damp(lean,flying,11,dt)
    for(const [key,o] of tracks){
-     if(fans.test(key)&&(free||f.id==='core'||f.id==='waist'||f.id==='linked')&&f.phase!=='guard'){
+     // Never borrow Arrival’s wing flare. During a paused transfer,
+     // keep the preceding wing pose clear of the item beside the hip.
+     if(fans.test(key)&&(f.phase!=='attack'||f.id==='core'||f.id==='waist'||f.id==='linked')){
        restore(o,spread[key])
-       blend(o,glide[key],flying)
+       blend(o,glide[key],f.phase==='guard'?f.air:flying)
+       if(fold)blend(o,grip[key],fold)
      }
      if(legs.test(key)&&(free||f.phase==='guard'||f.clip==='Crosslight')){
        restore(o,rest[key])
@@ -80,7 +86,8 @@ export function pilotRig(surface,controls,dock){
    }
    // Keep a small follow-through in the hips even when the hands are busy.
    if(free){
-     n.Pelvis.rotateY(.085*bob*walk)
+     // The hip track already supplies its own twist as the hands pass.
+     if(f.clip!=='Arrival')n.Pelvis.rotateY(.085*bob*walk)
      n['ZGMF-X20A'].position.y+=.1*walk*bob*bob
      n.Helmet.rotateX(-.26*flying)
    }
@@ -112,6 +119,17 @@ export function pilotRig(surface,controls,dock){
      if(f.phase==='ready')n['Upper arm.'+side].rotateZ((side==='L'?.096:-.096)*arc)
    }
  }
+ function clearFeet(){
+   // A set change can leave a rear plate turning for a few frames after
+   // the hip clip ends. Match foot clearance to the actual plate angle.
+   for(const side of pair){
+      const back=smoothstep(Math.abs(n['Binder.'+side].quaternion.y),.31,.63)
+      if(back)for(const part of ['Thigh','Knee','Ankle']){
+         const key=part+'.'+side
+         blend(n[key],rest[key],back*.72)
+      }
+   }
+ }
  function layout(){
    const bounds=dock.getBoundingClientRect()
    const b=bounds.width?innerHeight-bounds.top+6:0
@@ -125,7 +143,9 @@ export function pilotRig(surface,controls,dock){
    release()
    const show=state.effects&&!state.clay
    const upper=f.phase==='guard'||f.phase==='attack'&&(f.id==='twin'||sets[f.id].hand)
-   if(upper||f.id==='core'&&f.phase!=='stowed')surface.prepare('Crosslight',0,false)
+   const frozen=f.arrivalTime!==undefined
+   if(frozen)surface.prepare('Arrival',f.arrivalTime,false)
+   else if(upper||f.id==='core'&&f.phase!=='stowed')surface.prepare('Crosslight',0,false)
    else surface.prepare(f.clip,f.t,show&&f.phase==='attack')
    active=true
    tracks.forEach(([,o],i)=>{
@@ -133,10 +153,10 @@ export function pilotRig(surface,controls,dock){
      a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
    })
    arms(n,f)
-   step(f,dt)
+   step(frozen?{...f,clip:'Arrival',t:f.arrivalTime}:f,dt)
    fade=Math.max(0,fade-dt/(f.guarding?.12:.19))
    if(fade)tracks.forEach(([k,o],i)=>{
-     if(f.clip==='Arrival'&&(hand.test(k)||fans.test(k)||legs.test(k)||/^(Binder|Slide|Clasp)/.test(k)))return
+     if((frozen||f.clip==='Arrival')&&(hand.test(k)||fans.test(k)||legs.test(k)||/^(Binder|Cameo|Slide|Clasp)/.test(k)))return
      // Switching sides while held keeps the existing panel at full size.
      // Let only the newly selected panel grow as the elbow clears the shoulder.
      if(k.startsWith('Halo')){
@@ -147,8 +167,9 @@ export function pilotRig(surface,controls,dock){
      // A prop is already seated on the first frame after guard. Restore
      // its authored finger curl immediately, even as the shoulder blends.
      if(/^(Finger|Wrist)/.test(k)&&sets[f.id].pair&&f.phase!=='guard')return
-     if(!/^(Set\.|Trim|Petal|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
+     if(!/^(Cameo|Set\.|Trim|Petal|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
    })
+   if(!frozen&&f.clip!=='Arrival'&&fade)clearFeet()
    attachments(f)
    tracks.forEach(([,o],i)=>{
      const [a,b,c]=previous[i]

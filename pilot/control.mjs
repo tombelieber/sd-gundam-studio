@@ -1,3 +1,5 @@
+import {loadout} from './loadout.mjs'
+
 // Seconds on the original animation tracks. Windows can share a clip without
 // sharing a clock. A tap plays one window, holding repeats at the next recovery.
 const single=hand=>({clip:'Crosslight',ready:0,draw:.64,rate:1.55,hits:[[.64,1.81]],pair:true,hand})
@@ -16,16 +18,18 @@ export const sets={
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const approach=(x,y,step)=>x+clamp(y-x,-step,step)
 export function pilot(){
- let id,selected,draw,armed,guarding,shield,queued,strike,combo,clock
+ let id,rack,draw,armed,guarding,queued,strike,combo,clock
+ let left,right
  let cover,flying,air,x,y,z,dx,dy,stride
  function reset(){
-   selected=id='twin'
+   rack=loadout()
+   id=rack.selected
    cover='L'
    armed=true
    draw=1
    guarding=queued=flying=false
    strike=null
-   shield=combo=clock=air=x=y=z=dx=dy=stride=0
+   left=right=combo=clock=air=x=y=z=dx=dy=stride=0
  }
  reset()
  function cancel(){
@@ -33,15 +37,19 @@ export function pilot(){
    queued=false
    combo=0
  }
- function choose(next){
-   if(!Object.hasOwn(sets,next))return
-   if(next!==selected){
+ function switchTo(select){
+   const last=rack.selected
+   const next=select()
+   if(!next)return
+   if(next!==last){
      cancel()
      if(sets[next].hand)cover=sets[next].hand==='R'?'L':'R'
    }
-   selected=next
    armed=true
  }
+ function choose(next){switchTo(()=>rack.choose(next))}
+ function digit(number){switchTo(()=>rack.digit(number))}
+ function cycleBank(){switchTo(rack.cycle)}
  function selectCover(next){
    if(!covers.includes(next)||cover===next)return
    if(guarding)cancel()
@@ -65,7 +73,7 @@ export function pilot(){
  }
  function freeHand(){
    const hand=sets[id].hand
-   return hand&&id===selected&&armed&&draw===1&&cover!=='both'&&cover!==hand
+   return hand&&id===rack.selected&&armed&&draw===1&&cover!=='both'&&cover!==hand
  }
  function attack(){
    if(guarding&&!freeHand())return
@@ -85,14 +93,19 @@ export function pilot(){
      z=clamp(z+dy*travel,-1,1)
    }
    stride+=Math.hypot(dx,dy)*dt*8.8
-   shield=approach(shield,+guarding,dt*4.7)
-   if(guarding||shield>0){
-     if(guarding&&shield===1&&freeHand())play(dt,repeat)
+   // Each arm can change direction partway through a lift. Switching
+   // sides leaves a deployed panel on the unchanged arm undisturbed.
+   const speed=dt/.265
+   left=approach(left,+(guarding&&cover!=='R'),speed)
+   right=approach(right,+(guarding&&cover!=='L'),speed)
+   if(guarding||left||right){
+     const settled=left===+(cover!=='R')&&right===+(cover!=='L')
+     if(guarding&&settled&&freeHand())play(dt,repeat)
      return
    }
-   const target=armed&&selected===id
+   const target=armed&&rack.selected===id
    draw=approach(draw,+target,dt/sets[id].draw)
-   if(!draw&&id!==selected)id=selected
+   if(!draw&&id!==rack.selected)id=rack.selected
    play(dt,repeat)
  }
  function play(dt,repeat){
@@ -101,7 +114,7 @@ export function pilot(){
      strike.t+=dt*sets[id].rate
      if(strike.t>=strike.end)strike=null
    }
-   if(!strike&&queued&&draw===1&&id===selected){
+   if(!strike&&queued&&draw===1&&id===rack.selected){
      const hits=sets[id].hits
      const [t,end]=hits[combo++%hits.length]
      strike={t,end}
@@ -109,18 +122,21 @@ export function pilot(){
    }
  }
  function frame(){
-   const set=sets[id]
-   const state={id,selected,cover,armed,draw,guarding,shield,clock,flying,air,x,y,z,dx,dy,stride}
-   if(guarding||shield>0)return {...state,phase:'guard',counter:strike?.t,clip:'Aegis',t:.74+.64*shield}
+   const set=sets[id],shield=Math.max(left,right)
+   const state={id,...rack.state(),cover,armed,draw,guarding,shield,panels:{L:left,R:right},clock,flying,air,x,y,z,dx,dy,stride}
+   // A guard can interrupt Arrival at any point. Hold its exact sample
+   // until both forearms have returned to the interrupted pose.
+   const arrivalTime=set.pair&&(draw<1||id==='linked')?4.10+clamp((draw-.24)/.76)*(id==='linked'?1.96:.77):undefined
+   if(guarding||shield>0)return {...state,phase:'guard',arrivalTime,counter:strike?.t,clip:'Aegis',t:.74+.64*shield}
    if(strike)return {...state,phase:'attack',clip:set.clip,t:strike.t}
    if(!draw)return set.pair?{...state,phase:'stowed',clip:'Arrival',t:4.1}
      :{...state,phase:'stowed',clip:'Float',t:clock%4}
    if(draw<1){
-     const phase=armed&&selected===id?'draw':'stow'
-     if(set.pair)return {...state,phase,clip:'Arrival',t:4.10+clamp((draw-.24)/.76)*(id==='linked'?1.96:.77)}
+     const phase=armed&&rack.selected===id?'draw':'stow'
+     if(set.pair)return {...state,phase,clip:'Arrival',t:arrivalTime}
      return {...state,phase,clip:set.clip,t:set.ready*draw}
    }
    return {...state,phase:'ready',clip:set.clip,t:set.ready}
  }
- return {frame,reset,tick,attack,choose,equip,selectCover,cycleCover,guard,releaseInputs,fly(){flying=!flying}}
+ return {frame,reset,tick,attack,choose,digit,cycleBank,equip,selectCover,cycleCover,guard,releaseInputs,fly(){flying=!flying}}
 }

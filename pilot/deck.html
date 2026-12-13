@@ -3,12 +3,28 @@
  <span>操控</span><kbd>P</kbd>
 </button>
 <section id="deck" class="glass" aria-label="即時操控" hidden>
+ <div class="steer">
  <button id="stick" aria-label="拖動移動" title="拖動移動 · WASD">
   <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="28" stroke-dasharray="1 6.33"/><path d="m36 7 4-4 4 4m-8 66 4 4 4-4M7 36l-4 4 4 4m66-8 4 4-4 4"/></svg>
-  <i></i>
+  <i></i><kbd>WASD</kbd>
  </button>
+ <output id="modeState"></output>
+ </div>
+ <div class="rack">
+  <button id="bank" aria-keyshortcuts="R" title="切換武裝組 · R">
+   <span class="cycle"><kbd>R</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4m5 12H4l4 4"/></svg></span>
+   <span id="bankName"></span>
+   <i aria-hidden="true"><b></b><b></b><b></b></i>
+  </button>
+  <div id="slots" role="group" aria-label="武裝快捷鍵">
+   <button id="slot1" aria-keyshortcuts="1"><kbd>1</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
+   <button id="slot2" aria-keyshortcuts="2"><kbd>2</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
+   <button id="slot3" aria-keyshortcuts="3"><kbd>3</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
+   <button id="slot4" aria-keyshortcuts="4"><kbd>4</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
+  </div>
+ </div>
  <div id="loadout">
-  <div class="readout"><output id="modeState"></output><kbd>WASD · 1–9</kbd></div>
+  <div class="selectors">
   <select id="arsenal" aria-label="選擇武器">
    <option value="twin">雙光束槍</option>
    <option value="linked">合體長槍</option>
@@ -20,18 +36,22 @@
    <option value="right">右手光束槍</option>
    <option value="left">左手光束槍</option>
   </select>
- </div>
- <select id="cover" aria-label="光盾位置" title="光盾位置 · Q" aria-keyshortcuts="Q">
+ <div class="shieldSide">
+  <kbd aria-hidden="true">Q</kbd>
+  <select id="cover" aria-label="光盾位置" title="光盾位置 · Q" aria-keyshortcuts="Q">
   <option value="L">左盾</option>
   <option value="R">右盾</option>
   <option value="both">雙盾</option>
- </select>
+  </select>
+ </div>
+  </div>
  <div id="switches">
   <button id="equip" aria-keyshortcuts="E"><span>收納</span><kbd>E</kbd></button>
   <button id="fly" aria-pressed="false" aria-keyshortcuts="F"><span>飛行</span><kbd>F</kbd></button>
-  <button id="centerPilot" aria-label="操控重設" title="操控重設 · R" aria-keyshortcuts="R">
+  <button id="centerPilot" aria-label="操控重設" title="操控重設 · Home" aria-keyshortcuts="Home">
    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/></svg>
   </button>
+ </div>
  </div>
  <button id="guard" aria-pressed="false" aria-keyshortcuts="Shift" title="按住防禦 · Shift">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Z"/><path d="m12 6 4 2v3q0 4-4 6Z" fill="currentColor" stroke="none"/></svg>

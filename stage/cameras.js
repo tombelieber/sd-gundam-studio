@@ -1,6 +1,6 @@
 import * as T from 'three'
-import {shot} from '../director'
-import {place} from '../lens'
+import {shot} from '../director.js'
+import {place} from '../lens.js'
 
 const {lerp,smoothstep,degToRad}=T.MathUtils
 const V=T.Vector3
