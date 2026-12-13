@@ -8,8 +8,8 @@ const site=dest+'/site'
 fs.mkdirSync(site)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])
  fs.symlinkSync(path.join(input,name),path.join(dest,name))
-const manifest=JSON.parse(fs.readFileSync(input+'/Parts.json'))
-for(const p of manifest.plates)delete p.source
+const {publicParts}=require('./parts.cjs')
+const manifest=publicParts(JSON.parse(fs.readFileSync(input+'/Parts.json')))
 fs.writeFileSync(dest+'/Parts.json',JSON.stringify(manifest))
 for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['wing/package.cjs','Wings']]){
  execFileSync(process.execPath,[script],{env:{...process.env,DEST:dest,PUBLIC_STUDIO:'1'}})

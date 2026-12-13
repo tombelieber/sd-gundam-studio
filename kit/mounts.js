@@ -37,9 +37,18 @@ export function viewAngles({plate,side,part,context,mode}){
     const yaw=({'F':64,'E':49,'G':39,'H':34,'K':58,'L':47,'N':59})[plate]||16
     return 'IJO'.includes(plate)?[-163,12]:[sign*yaw,11]
  }
- const [yaw,tilt]=angles[plate]
- const dirs={A03:[162,-16],A04:[159,14],A06:[65,9],A07:[116,14],A11:[18,12],D03:[-154,10],D05:[74,19],
-             F02:[162,11],H03:[161,8],H04:[14,-54],H05:[27,-71],C04:[148,14],G06:[153,23],I03:[152,-14],I04:[-152,-14]}
+ // Frame the exposed crystal, knee inset and palm in the assembled views.
+ const assembled={D:[46,12],E:[60,11],F:mode==='fist-review'?[146,12]:[-12,11],G:[26,10]}
+ const [yaw,tilt]=(!part&&assembled[plate])||angles[plate]
+ const dirs={
+    A03:[162,-16],A04:[159,14],A06:[65,9],A07:[116,14],A11:[18,12],
+    B13:[158,12],B17:[148,15],B22:[36,38],B23:[36,38],
+    C04:[148,14],C07:[148,14],C08:[148,14],C12:[148,14],C13:[148,14],
+    D03:[-154,10],D05:[74,19],D07:[145,18],D09:[145,18],D10:[49,41],D11:[74,19],D12:[74,19],
+    E17:[141,12],F02:[162,11],F22:[162,11],G06:[153,23],G14:[142,15],G15:[142,12],
+    H03:[161,8],H04:[14,-54],H05:[27,-71],H09:[165,11],H10:[24,-63],
+    I03:[152,-14],I04:[-152,-14]
+ }
  const [u,v]=dirs[part?.slice(0,3)]||[yaw,tilt]
  return [((side==='R'||part?.endsWith('R'))&&plate!=='*'?-1:1)*u,v]
 }
