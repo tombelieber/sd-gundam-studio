@@ -195,6 +195,9 @@ for (const type of ['pointermove','focusin','keydown']) document.addEventListene
 volume()
 progress()
 quality('4k',0,resume)
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) control.stop()
+})
 
 // A saved Studio tab may still be served by a pre-reel worker. This separate
 // path is reachable even there. Switch over during the film, never reload it.
