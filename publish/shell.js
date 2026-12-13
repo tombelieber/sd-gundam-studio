@@ -35,6 +35,11 @@ function language(){
  const lang=english?'en-US':'zh-HK'
  document.documentElement.lang=lang
  toggle.textContent=english?'繁中':'EN'
+ const film=document.getElementById('reel')
+ if(film){
+  film.setAttribute('aria-label',english?'Play the 16-second 4K reel':'播放 16 秒 4K 示範')
+  film.querySelector('b').textContent=english?'Reel':'示範'
+ }
  document.querySelector('#journal span').textContent=english?'SD GUNDAM STUDIO · ':'SD GUNDAM STUDIO · '
  links.forEach((a,i)=>a.textContent=(english?['Viewer','Parts','Wings']:['全機','零件','光翼'])[i])
  const doc=frame.contentDocument

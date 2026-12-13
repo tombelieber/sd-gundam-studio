@@ -23,6 +23,7 @@ for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['w
 for(const file of ['index.html','shell.js','en.json','install.js','manifest.webmanifest','icon-192.png','icon-512.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])fs.unlinkSync(path.join(dest,name))
 const hash=require('node:crypto').createHash('sha256').update(fs.readFileSync('publish/sw.js'))
-for(const file of fs.readdirSync(site).sort())hash.update(fs.readFileSync(site+'/'+file))
+require('./reel/pack.cjs').packReel(input,site,hash)
+for(const file of fs.readdirSync(site).sort())if(file!=='reel')hash.update(fs.readFileSync(site+'/'+file))
 fs.writeFileSync(site+'/sw.js',fs.readFileSync('publish/sw.js','utf8').replace('__REV__',hash.digest('hex').slice(0,16)))
 console.log(site)

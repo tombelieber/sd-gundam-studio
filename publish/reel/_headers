@@ -1,0 +1,6 @@
+/reel/film.m3u8
+  Content-Type: application/vnd.apple.mpegurl
+/reel/*.m4s
+  Content-Type: video/iso.segment
+/reel/*.mjs
+  Content-Type: text/javascript

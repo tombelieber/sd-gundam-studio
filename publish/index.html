@@ -37,11 +37,19 @@ ol{padding-left:24px}li{padding:12px;border-radius:9px;margin:6px 0}
 #feedback:not(:empty){padding:12px}
 @media(max-width:767px){dialog{margin:auto auto 0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding-bottom:max(20px,env(safe-area-inset-bottom))}}
 @media(max-width:370px){nav a,nav button{padding-inline:4px}}
+#reel{display:flex;align-items:center;color:var(--accent);line-height:1;min-height:44px;padding-inline:5px}
+#reel span{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 10px;border:1px solid color-mix(in srgb,var(--accent) 32%,transparent);border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:760}
+#reel svg{width:10px;height:10px;fill:currentColor}
+#reel b{font:inherit}
+#reel:hover span,#reel:focus-visible span{color:var(--bg);background:var(--accent)}
+@media(max-width:700px){#reel b{display:none}#reel span{padding:6px 8px;gap:3px}#journal span{display:none}}
+@media(max-width:370px){#reel{padding-inline:2px}#reel span{padding-inline:6px}#settings{padding:0;min-width:26px}nav{padding-inline:1px}}
 </style>
 <nav aria-busy="true"><a id="journal" href="https://tomtang3.ai/blog/sd-gundam-studio/" target="_blank" rel="noopener"><span>SD GUNDAM STUDIO · </span>WIP ↗</a>
 <a href="Freedom.html?clip=Aurora&amp;t=3.17" target="stage">Viewer</a>
 <a href="Kit.html?plate=A" target="stage">Parts</a>
 <a href="Wings.html?mode=ignite" target="stage">Wings</a>
+<a id="reel" href="/spectrum" aria-label="Play the 4K reel"><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1Q2 0 3 .6l8 4.7q1 .7 0 1.4l-8 4.7Q2 12 2 11Z"/></svg>4K<b>Reel</b></span></a>
 <button id="locale">繁中</button><button id="settings">⋯</button></nav>
 <dialog id="sheet" aria-labelledby="status">
 <header><img width="48" height="48" src="/icon-192.png" alt=""><strong id="status"></strong><button id="close">✕</button></header>
