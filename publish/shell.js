@@ -35,6 +35,12 @@ function language(){
  const lang=english?'en-US':'zh-HK'
  document.documentElement.lang=lang
  toggle.textContent=english?'繁中':'EN'
+ const notes=document.getElementById('image-notes')
+ if(notes){
+  notes.title=english?'Image notes':'圖像筆記'
+  notes.setAttribute('aria-label',notes.title)
+  notes.querySelector('span').textContent=english?'Notes':'筆記'
+ }
  const film=document.getElementById('reel')
  if(film){
   film.setAttribute('aria-label',english?'Play the 16-second 4K reel':'播放 16 秒 4K 示範')

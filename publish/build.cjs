@@ -21,6 +21,12 @@ for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['w
  fs.writeFileSync(site+'/'+page+'.html',clean)
 }
 for(const file of ['index.html','shell.js','en.json','install.js','manifest.webmanifest','icon-192.png','icon-512.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
+// Keep the image editor in the existing offline shell and its content revision.
+const feedback=require('esbuild').buildSync({
+ entryPoints:['publish/feedback/public.mjs'],bundle:true,minify:true,write:false,
+ format:'iife',target:'es2022',platform:'browser',loader:{'.css':'text'}
+}).outputFiles[0].text
+fs.appendFileSync(site+'/shell.js','\n;'+feedback)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])fs.unlinkSync(path.join(dest,name))
 const hash=require('node:crypto').createHash('sha256').update(fs.readFileSync('publish/sw.js'))
 require('./reel/pack.cjs').packReel(input,site,hash)

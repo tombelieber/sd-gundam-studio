@@ -26,6 +26,11 @@ body,dialog{background:var(--bg);color:var(--fg)}
 button,#journal{color:inherit}a[aria-current]{color:var(--accent)}
 a:hover,button:hover,select,li{background:var(--panel);color:inherit}
 #settings{margin:0;font-size:19px;min-width:32px}
+#image-notes{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:6px;margin-left:auto;color:var(--fg);border-radius:9px}
+#image-notes svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#locale{margin-left:0}
+@media(max-width:850px){#image-notes span{display:none}}
+@media(max-width:370px){nav #image-notes{padding-inline:3px;min-width:29px}}
 dialog{border:1px solid #8097ac55;border-radius:22px;padding:20px;width:min(440px,96%);max-height:90dvh;overflow:auto}
 dialog::backdrop{background:#030918aa;backdrop-filter:blur(6px)}
 dialog header{display:flex;align-items:center;gap:12px;font-size:18px}
@@ -50,6 +55,7 @@ ol{padding-left:24px}li{padding:12px;border-radius:9px;margin:6px 0}
 <a href="Kit.html?plate=A" target="stage">Parts</a>
 <a href="Wings.html?mode=ignite" target="stage">Wings</a>
 <a id="reel" href="/spectrum" aria-label="Play the 4K reel"><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1Q2 0 3 .6l8 4.7q1 .7 0 1.4l-8 4.7Q2 12 2 11Z"/></svg>4K<b>Reel</b></span></a>
+<button id="image-notes" aria-label="Image notes" aria-haspopup="dialog" title="Image notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5H7L2.5 22l1.6-5A9.1 9.1 0 1 1 20.5 12Z"/><path d="M8 9.5h8M8 14h5"/></svg><span>Notes</span></button>
 <button id="locale">繁中</button><button id="settings">⋯</button></nav>
 <dialog id="sheet" aria-labelledby="status">
 <header><img width="48" height="48" src="/icon-192.png" alt=""><strong id="status"></strong><button id="close">✕</button></header>
