@@ -53,6 +53,9 @@ export function pilotRig(surface,controls,dock){
    const walk=motion*(1-f.air)
    const bob=Math.sin(f.stride)
    const flying=f.air*(free?1:.23)
+   // Rear hip plates swing past the heels on the belt track. Shorten the
+   // leg arc only while the plates are behind the hips, retaining root travel.
+   const seated=f.clip==='Arrival'?.67*(1-smoothstep(f.t,4.58,4.76)):0
    turn=damp(turn,f.dx,9,dt)
    lean=damp(lean,flying,11,dt)
    for(const [key,o] of tracks){
@@ -71,8 +74,9 @@ export function pilotRig(surface,controls,dock){
        else if(key.startsWith('Skirt'))o.rotateX(-.27*Math.max(0,toe))
        else if(key.startsWith('Ankle'))o.rotateX(.18*toe)
        blend(o,glide[key],flying)
+       if(seated)blend(o,rest[key],seated)
      }
-     if(f.phase==='stowed'&&f.clip==='Float'&&hand.test(key))blend(o,glide[key],flying)
+     if(f.phase==='stowed'&&f.clip==='Float'&&key.startsWith('Upper arm'))o.rotateX(.31*flying)
    }
    // Keep a small follow-through in the hips even when the hands are busy.
    if(free){
@@ -95,6 +99,17 @@ export function pilotRig(surface,controls,dock){
      const light=smoothstep(f.draw,.28,.67)
      n['Petal.'+side].scale.setScalar(Math.max(.0001,light))
      n['Trim.'+side].scale.setScalar(Math.max(.0001,1-light))
+   }
+ }
+ // Apply the sleeve clearance after saving the base pose so the extra
+ // arc never accumulates. Extend the light only after the grip clears the leg.
+ function clearWrist(f){
+   const extent=f.phase==='attack'?smoothstep(1-fade,.37,.63):smoothstep(fade,.72,1)
+   const arc=Math.sin(Math.PI*fade)
+   for(const side of pair){
+     n['Bloom.'+side].scale.y*=Math.max(.0001,extent)
+     n['Wrist.'+side].position.y-=.035*arc
+     if(f.phase==='ready')n['Upper arm.'+side].rotateZ((side==='L'?.096:-.096)*arc)
    }
  }
  function layout(){
@@ -121,17 +136,25 @@ export function pilotRig(surface,controls,dock){
    step(f,dt)
    fade=Math.max(0,fade-dt/(f.guarding?.12:.19))
    if(fade)tracks.forEach(([k,o],i)=>{
-     if(f.clip==='Arrival'&&(hand.test(k)||k.startsWith('Binder')))return
+     if(f.clip==='Arrival'&&(hand.test(k)||fans.test(k)||legs.test(k)||/^(Binder|Slide|Clasp)/.test(k)))return
+     // Switching sides while held keeps the existing panel at full size.
+     // Let only the newly selected panel grow as the elbow clears the shoulder.
+     if(k.startsWith('Halo')){
+       const prior=previous[i][2]
+       if(f.guarding&&o.scale.x>prior.x)o.scale.lerp(prior,smoothstep(fade,0,.64))
+       return
+     }
      // A prop is already seated on the first frame after guard. Restore
      // its authored finger curl immediately, even as the shoulder blends.
      if(/^(Finger|Wrist)/.test(k)&&sets[f.id].pair&&f.phase!=='guard')return
-     if(!/^(Set\.|Trim|Petal|Halo|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
+     if(!/^(Set\.|Trim|Petal|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
    })
    attachments(f)
    tracks.forEach(([,o],i)=>{
      const [a,b,c]=previous[i]
      a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
    })
+   if(f.id==='blades'&&fade)clearWrist(f)
    if(!rect)layout()
    camera.aspect=innerWidth/Math.max(80,innerHeight-rect.t-rect.b)
    const reach=Math.abs(f.x)*1.75+Math.max(0,-f.z)*1.1
