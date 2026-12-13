@@ -1,3 +1,5 @@
+import {surfaceLights} from './surface-lights.js'
+import {helmetCoat} from './helmet-coat.js'
 import * as T from 'three'
 import {surfaceData,wingCoat} from './wing-coat.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -52,6 +54,7 @@ export function groupShells(model, material, retainLights=false) {
    g.setAttribute('zone',surfaceData(g,primitives,band,family))
    g.computeBoundingSphere()
    const result=new T.Mesh(g,material)
+   if(band===1)result.userData.helmet=true
    result.name='Surface '+root.name
    root.add(result)
    meshes.push(result)
@@ -61,17 +64,9 @@ export function groupShells(model, material, retainLights=false) {
 }
 
 export function enamel(renderer,camera,scene) {
- const size=innerWidth>=3000?4096:2048
- const light=new T.OrthographicCamera(-6.1,6.1,6.1,-6.1,.25,36)
- const zmap=new T.DepthTexture(size,size,T.UnsignedIntType)
- zmap.compareFunction=T.LessEqualCompare
- zmap.minFilter=zmap.magFilter=T.LinearFilter
- const target=new T.WebGLRenderTarget(size,size,{depthTexture:zmap})
- const depthOnly=new T.MeshBasicMaterial({colorWrite:false})
- const viewToLight=new T.Matrix4()
- const key=new T.Vector3(-.47,1.03,.578).normalize()
+ const lighting=surfaceLights(renderer,camera,scene)
  const lights=()=>({value:Array.from({length:8},()=>new T.Vector4())})
- const uniforms={opticalCover:{value:0},lightCount:{value:0},lightPoint:lights(),lightColor:lights(),pulseLight:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},viewToLight:{value:viewToLight},shadow:{value:zmap},key:{value:key},clay:{value:0},energy:{value:0},flash:{value:0}}
+ const uniforms={opticalCover:{value:0},lightCount:{value:0},lightPoint:lights(),lightColor:lights(),pulseLight:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},...lighting.uniforms,clay:{value:0},energy:{value:0},flash:{value:0}}
  const material=new T.ShaderMaterial({
  uniforms,
  vertexShader:`
@@ -100,7 +95,10 @@ export function enamel(renderer,camera,scene) {
  varying vec4 panelPoint;
  varying vec3 n,v,p;
  varying vec3 plumeAxis,plumeRadial;
- uniform vec3 key;
+ uniform vec3 key,headKey;
+ uniform bool dualKey;
+ uniform mat4 headViewToLight;
+ uniform highp sampler2DShadow headShadow;
  uniform mat4 viewToLight;
  uniform highp sampler2DShadow shadow;
  uniform float clay,energy,flash;
@@ -129,19 +127,20 @@ export function enamel(renderer,camera,scene) {
           +vec3(1.,.91,.57)*power*glint*.93;
  }
  ${wingCoat}
- float readShadow(vec3 normal, float light){
-    vec3 q=(viewToLight*vec4(-v+normal*(.014-.008*light),1.)).xyz*.5+.5;
+ ${helmetCoat}
+ float readShadow(vec3 normal, float light, highp sampler2DShadow depthMap, mat4 transform, float radius){
+    vec3 q=(transform*vec4(-v+normal*(.014-.008*light),1.)).xyz*.5+.5;
     if(max(abs(q.x-.5),abs(q.y-.5))>.495)return 1.;
     q.z-=.00029;
     float f=0.;
     for(int j=0;j<12;j++){
        float a=float(j)*2.399963;
-       float r=(1.2+float(j)*.49)/2048.;
-       f+=texture(shadow,q+vec3(sin(a),cos(a),0.)*r);
+       float r=(1.2+float(j)*.49)*radius/2048.;
+       f+=texture(depthMap,q+vec3(sin(a),cos(a),0.)*r);
     }
     return smoothstep(.02,.99,f/12.);
  }
- vec3 bodyFinish(vec3 N, vec3 V, float f, float lit, float facing, float rim){
+ vec3 bodyFinish(vec3 N, vec3 V, vec3 lightDir, float f, float lit, float facing, float rim){
     float d=f+.077*N.y+.024*clamp(p.y,-3.,3.);
     vec3 base=mix(dye.rgb,vec3(.81,.834,.904),clay);
     // Separate metallic surfaces. A rigid, recessed shell physically masks them.
@@ -170,7 +169,7 @@ export function enamel(renderer,camera,scene) {
     vec3 refl=reflect(-V,N);
     float line=refl.y+.28*refl.x;
     float strip=smoothstep(.15,.295,line)*(1.-smoothstep(.33,.49,line));
-    float spec=pow(max(dot(N,normalize(V+key)),0.),32.);
+    float spec=pow(max(dot(N,normalize(V+lightDir)),0.),32.);
     float sheen=(spec*.126+strip*.079)*(.243+m)*(.448+.532*lit)*(.98-.27*dark);
     c+=sheen*mix(vec3(1.),base,.72*m);
     c+=vec3(.49,.611,.874)*pow(max(dot(N,normalize(vec3(.79,.54,-.48))),0.),5.)*(.22+.14*lit+energy*.26);
@@ -314,6 +313,9 @@ export function enamel(renderer,camera,scene) {
       candy=mix(candy,vec3(1.,.694,.672),lit*(.163*strip+.161*spec+.058*rim));
       c=mix(c,candy,.98*ruby);
     }
+    if(abs(panelPoint.w-1.)<.1 && dye.w<2.5 && clay<.5){
+       c=helmetFinish(c,base,N,V,f,lit,facing,pearl,gold);
+    }
     if(dye.w>2.5){
        vec3 eye=mix(vec3(1.,.632,.19),vec3(1.,.838,.34),smoothstep(.25,.64,base.b));
        vec3 optic=mix(vec3(.028,.591,.836),vec3(.038,.91,.988),smoothstep(.94,2.51,p.y));
@@ -375,11 +377,14 @@ export function enamel(renderer,camera,scene) {
  }
  void main(){
     vec3 N=normalize(n),V=normalize(v);
-    float f=dot(N,key);
-    float lit=readShadow(N,clamp(f,0.,1.));
+    bool portrait=dualKey&&abs(panelPoint.w-1.)<.1;
+    vec3 lightDir=portrait?headKey:key;
+    float f=dot(N,lightDir);
+    float lit=portrait?readShadow(N,clamp(f,0.,1.),headShadow,headViewToLight,2.)
+                      :readShadow(N,clamp(f,0.,1.),shadow,viewToLight,1.);
     float facing=clamp(dot(N,V),0.,1.);
     float rim=pow(1.-facing,3.);
-    vec3 c=bodyFinish(N,V,f,lit,facing,rim);
+    vec3 c=bodyFinish(N,V,lightDir,f,lit,facing,rim);
     if(coat.x>.5 && clay<.5) c=mix(c,wingFinish(N,V,f,lit,rim),.68);
     for(int i=0;i<2;i++){
        if(pulseLight[i].w>.0001)c=reflected(c,N,V,pulseLight[i]);
@@ -390,15 +395,6 @@ export function enamel(renderer,camera,scene) {
     }
     gl_FragColor=vec4(c,1.);
  }`})
- function cast(){
-   light.position.copy(key).applyQuaternion(camera.quaternion).multiplyScalar(18)
-   light.lookAt(0,0,0)
-   light.updateMatrixWorld()
-   viewToLight.multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse).multiply(camera.matrixWorld)
-   renderer.setRenderTarget(target)
-   scene.overrideMaterial=depthOnly
-   renderer.render(scene,light)
-   scene.overrideMaterial=null
- }
+ const cast=()=>lighting.cast(uniforms.clay.value)
  return {material,uniforms,cast}
 }

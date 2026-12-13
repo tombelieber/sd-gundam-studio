@@ -1,5 +1,5 @@
 import {BufferAttribute} from 'three'
-import fan from './fans.json'
+import fan from './fans.json' with {type:'json'}
 
 // Keep the packed finish ID independent of display RGB and the glTF material order.
 // The existing rig has one rigid, tapered blue shell per Plume pivot.
