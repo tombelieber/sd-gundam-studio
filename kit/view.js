@@ -11,7 +11,7 @@ import {mounts,chosen,viewAngles} from './mounts'
 export async function viewer(canvas,source,manifest,select){
  const renderer=new T.WebGLRenderer({canvas,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.3,80)
- const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera)
+ const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera,paint.uniforms.opticalCover)
  post.uniforms.tabletop.value=1
  const {scene:model}=await new GLTFLoader().parseAsync(source.buffer,'')
  const {parts,pose,joints}=mounts(model,manifest)
@@ -53,7 +53,7 @@ export async function viewer(canvas,source,manifest,select){
    })
    if(!unit.items.length)throw Error('Unpainted part '+unit.entry.id)
  }
- const lights=lightStudy(scene,camera,joints,parts,paint.uniforms.pulseLight.value)
+ const lights=lightStudy(scene,camera,joints,parts,paint.uniforms)
  const framing=pulseFrame(camera,canvas)
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  let stateRef=null
@@ -73,24 +73,27 @@ export async function viewer(canvas,source,manifest,select){
     camera.aspect=w/h
  }
  let frame=0,play=false,before=0
- let origin=null,active=false
+ let origin=null,active=false,colorMode=null
  function replay(){origin=null;schedule()}
  function render(time=0,exposure=undefined){
     if(play&&time){
        controls.update(before?Math.min(.05,(time-before)/1000):0)
        before=time
     }
-    if(active&&!stateRef.angle)framing.follow()
+    if((active||colorMode)&&!stateRef.angle)framing.follow()
     camera.updateMatrixWorld(true)
     if(stateRef){
        const clock=!time||stateRef.angle||reduced.matches?1.012:time*.001
        const moving=time&&!stateRef.angle&&!reduced.matches
-       if(moving&&active&&origin===null)origin=time
-       const at=exposure??(moving&&active?Math.max(0,(time-origin)*.001)%cycle-.183:coverTime)
+       const playing=moving&&(active||colorMode)
+       if(playing&&origin===null)origin=time
+       const elapsed=playing?Math.max(0,(time-origin)*.001):undefined
+       const at=exposure??(colorMode?elapsed:playing?elapsed%cycle-.183:coverTime)
        post.uniforms.energy.value=lights.frame(stateRef,clock,at)
     }
     paint.cast()
     if(active&&!reduced.matches&&(!stateRef.angle||exposure!==undefined))lights.expose(post.draw)
+    else if(colorMode&&!reduced.matches&&!stateRef.angle)lights.exposeColor(post.draw)
     else post.draw()
  }
  function schedule(){
@@ -103,8 +106,11 @@ export async function viewer(canvas,source,manifest,select){
  }
  let fitDistance=1
  function update(state,refit='reset'){
-   if(refit||!active||!lights.litTips(state))camera.clearViewOffset()
-   if(!active)origin=null
+   const next=lights.illuminated(state)?state.mode:null
+   if(refit||!(active||colorMode)||(!lights.litTips(state)&&!next))camera.clearViewOffset()
+   if(!refit&&next!==colorMode)refit='frame'
+   if(next!==colorMode||(!active&&!next))origin=null
+   colorMode=next
    const wasActive=active
    active=lights.litTips(state)
    if(!refit&&wasActive!==active)refit='frame'
@@ -160,8 +166,8 @@ export async function viewer(canvas,source,manifest,select){
      if(state.context)need=Math.max(state.part?6.8:9.,need*(state.part?2.12:1.51))
      fitDistance=T.MathUtils.clamp(need,state.plate==='L'&&!state.context?40:state.angle?24:9,48)
      camera.zoom=fitDistance/need
-     if(active&&!state.angle){
-       const f=framing.fit(state.context?visible:focused,extra,state.context)
+     if((active||colorMode)&&!state.angle){
+       const f=framing.fit(state.context?visible:focused,extra,state.context,colorMode)
        fitDistance=f.distance
        center.copy(f.center)
      }else if(state.angle||(!state.context&&refit==='reset')){

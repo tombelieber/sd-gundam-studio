@@ -7,7 +7,7 @@ export function pulseFrame(camera,canvas){
  const bounds=new T.Box3(),v=new T.Vector3(),last=new T.Quaternion()
  const inverse=new T.Quaternion(),points=[]
  let setup=null
- function fit(parts,extra,context){
+ function fit(parts,extra,context,colorMode){
    bounds.makeEmpty()
    points.length=0
    for(const mesh of parts){
@@ -24,7 +24,7 @@ export function pulseFrame(camera,canvas){
    const distance=Math.min(42,Math.max(14.1,span*2.25))
    for(const p of extra)points.push(p.clone())
    for(const p of points)p.sub(center)
-   setup={center,distance,context}
+   setup={center,distance,context,colorMode}
    last.set(0,0,0,0)
    return setup
  }
@@ -32,7 +32,7 @@ export function pulseFrame(camera,canvas){
    if(last.equals(camera.quaternion))return
    last.copy(camera.quaternion)
    inverse.copy(last).invert()
-   const {distance,context}=setup
+   const {distance,context,colorMode}=setup
    // Use the fit distance, not the dolly distance. Intentional zoom-in
    // is left untouched, including when the user rotates a close-up.
    bounds.makeEmpty()
@@ -45,7 +45,7 @@ export function pulseFrame(camera,canvas){
    const width=bounds.max.x-bounds.min.x,height=bounds.max.y-bounds.min.y
    const edge=Math.min(h*.266,w<550?56:68)
    const maxHeight=context?Math.min(.84*h,h-2*edge):Math.min(.756*h,h-2*edge)
-   const px=Math.min(w*.89/width,maxHeight/height,w*.149,h*.261)
+   const px=colorMode?Math.min(w*.89/width,maxHeight/height):Math.min(w*.89/width,maxHeight/height,w*.149,h*.261)
    const x=(bounds.min.x+bounds.max.x)*px*.5
    const y=-(bounds.min.y+bounds.max.y)*px*.5
    camera.zoom=px*distance*2*Math.tan(camera.fov*Math.PI/360)/h

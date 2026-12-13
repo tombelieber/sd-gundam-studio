@@ -6,6 +6,21 @@ export function ramp(x,start,end){
   return u*u*(3-2*u)
 }
 export const pulse=(x,a,b,c,d)=>ramp(x,a,b)*(1-ramp(x,c,d))
+export const scatter=x=>{const y=Math.sin(42.801*x+38.36)*87325.19;return y-Math.floor(y)}
+export const swarmBeat=(t,i,seed)=>(t+i*.205+scatter(i+seed)*.34)%1.84
+export const swarmFlash=beat=>pulse(beat,.34,.417,.54,.665)
+// A paused preview should show the selected light. The flight pattern varies
+// on every visit, so score the actual eight clocks over one turn.
+export function lightStill(id,seed){
+ if(id!=='swarm')return ({shoot:1.1,twin:2.35,pierce:1.12})[id]
+ let best=0,at=0
+ for(let f=0;f<110;f++){
+    let sum=0
+    for(let i=0;i<8;i++)sum+=swarmFlash(swarmBeat(f/60,i,seed))
+    if(sum>best){best=sum;at=f/60}
+ }
+ return at
+}
 export const mix=(a,b,u)=>a+(b-a)*u
 export const poses={
  spread:['展開',1,0,0,'full'], fold:['正常',0,0,0,'fold'],

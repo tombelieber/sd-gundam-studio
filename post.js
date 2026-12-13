@@ -3,7 +3,7 @@ import {FXAAShader} from 'three/addons/shaders/FXAAShader.js'
 import {full,bloom} from './atmosphere.js'
 import {sparkle} from './gleam.js'
 import {galaxy} from './sky.js'
-export function composite(renderer,scene,camera) {
+export function composite(renderer,scene,camera,opticalCover={value:0}) {
  const rt=new T.WebGLRenderTarget(8,8,{depthTexture:new T.DepthTexture(8,8,T.UnsignedIntType),samples:4,minFilter:T.LinearFilter,magFilter:T.LinearFilter})
  const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  // MSAA resolves the enamel edges. The depth contour and light passes need
@@ -17,11 +17,11 @@ export function composite(renderer,scene,camera) {
  }))
  const halo=bloom(renderer,ortho,rt.texture)
  const size=new T.Vector2()
- const uniforms={pulseStudy:{value:0},inkDetail:{value:0},tabletop:{value:0},nebula:{value:0},eyes:{value:[new T.Vector3(),new T.Vector3()]},headOn:{value:0},gleam:{value:0},img:{value:rt.texture},zbuf:{value:rt.depthTexture},res:{value:size},paper:{value:0},pixel:{value:1},plain:{value:0},radiance:{value:halo.near},mist:{value:halo.far},zoom:{value:1},flare:{value:0},energy:{value:0},clock:{value:0},pan:{value:new T.Vector2()}}
+ const uniforms={opticalCover,pulseStudy:{value:0},inkDetail:{value:0},tabletop:{value:0},nebula:{value:0},eyes:{value:[new T.Vector3(),new T.Vector3()]},headOn:{value:0},gleam:{value:0},img:{value:rt.texture},zbuf:{value:rt.depthTexture},res:{value:size},paper:{value:0},pixel:{value:1},plain:{value:0},radiance:{value:halo.near},mist:{value:halo.far},zoom:{value:1},flare:{value:0},energy:{value:0},clock:{value:0},pan:{value:new T.Vector2()}}
  const pass=full(uniforms,`
  uniform sampler2D img,zbuf,radiance,mist;
  uniform vec2 res,pan;
- uniform float pulseStudy,pixel,paper,plain,zoom,flare,energy,clock,nebula,tabletop,inkDetail;
+ uniform float opticalCover,pulseStudy,pixel,paper,plain,zoom,flare,energy,clock,nebula,tabletop,inkDetail;
  float depth(vec2 p){float z=texture2D(zbuf,p).x;return 24./(80.-79.7*z);}
  ${galaxy}
  ${sparkle}
@@ -51,7 +51,7 @@ export function composite(renderer,scene,camera) {
    // distinguishes the two branches, preserving ink on the opaque parts
    // while preventing ghost lines from the helmet behind a bright plume.
    float cover=rgba.a,ink=rgba.a;
-   if(energy>.0001){
+   if(energy>.0001||opticalCover>.5){
       if(z>79.)cover=min(1.,rgba.a*2.);
       else{
         ink=clamp(2.*rgba.a-1.,0.,1.);
@@ -96,7 +96,8 @@ export function composite(renderer,scene,camera) {
      col+=nebula*vec3(.013,.022,.033)*smoothstep(-.1,.52,p.y);
      vec3 b=texture2D(radiance,t).rgb;
      vec3 diff=texture2D(mist,t).rgb;
-     col+=b*(.497+flare*.29)+diff*(.76+energy*.025+flare*.49);
+     float exposure=1.-.52*paper*opticalCover;
+     col+=(b*(.497+flare*.29)+diff*(.76+energy*.025+flare*.49))*exposure;
      col+=vec3(.13,.337,.63)*flare*exp(-length(p)*3.);
      col+=vec3(.028,.06,.18)*energy*exp(-length(p)*1.64);
      vec3 c1=texture2D(img,t+px*.539).rgb+texture2D(img,t-px*.539).rgb;

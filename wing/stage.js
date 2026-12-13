@@ -8,6 +8,7 @@ import {groupShells,enamel} from '../enamel'
 import {composite} from '../post'
 import {radiators} from '../photons'
 import {air,v} from './flow'
+import {spectrum} from '../stage/spectrum'
 import {ramp,mix} from './score'
 
 const {sin,cos,PI}=Math
@@ -20,9 +21,12 @@ export function defaultView(s){
 export async function studio(canvas,bytes,manifest,invalidate){
  const renderer=new T.WebGLRenderer({canvas,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.3,80)
- const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera)
+ const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera,paint.uniforms.opticalCover)
  const {scene:model}=await new GLTFLoader().parseAsync(bytes.buffer,'')
- const effects=air(scene,camera)
+ const wind=air(scene,camera),colors=spectrum(scene,paint.uniforms)
+ const effects={...wind,beam:colors.emit,blade:colors.blade,
+   clear(){wind.clear();colors.clear()},
+   flush(){wind.flush();colors.flush()}}
  const assembly=mountWing(scene,model,manifest,model=>groupShells(model,paint.material),effects)
  const focus=inspection(assembly,camera)
  const glows=radiators(assembly.wings,camera)

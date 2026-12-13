@@ -66,5 +66,28 @@ frame.onload=()=>{
 }
 language()
 await Promise.race([worker,new Promise(resolve=>setTimeout(resolve,2500))])
-const desired=new URLSearchParams(location.search).get('view')
-frame.src=desired==='Pilot'?'Freedom.html?pilot':links[({Kit:1,Wings:2})[desired]||0].href
+// Open an effect in the normal translated, offline-capable shell. Only pass
+// scene parameters consumed by the selected view, never arbitrary iframe URLs.
+const query=new URLSearchParams(location.search)
+const view=query.get('view')
+const scene=new URL(links[view==='Kit'?1:view==='Wings'?2:0].href)
+const mode=query.get('mode')||''
+const plate=query.get('plate')||''
+const clip=query.get('clip')||''
+const previews={Corona:2.555,Crosslight:1.28,Aurora:3.17}
+if(view==='Pilot'){
+ scene.search='?pilot'
+}else if(view==='Kit'&&/^[A-O]$/.test(plate)){
+ scene.searchParams.set('plate',plate)
+ if(/^[a-z-]{1,24}$/.test(mode))scene.searchParams.set('mode',mode)
+}else if(view==='Wings'&&/^[a-zA-Z]{1,24}$/.test(mode)){
+ scene.searchParams.set('mode',mode)
+}else if(view==='Freedom'&&Object.hasOwn(previews,clip)){
+ scene.searchParams.set('clip',clip)
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)scene.searchParams.set('t',previews[clip])
+ else{
+  scene.searchParams.delete('t')
+  scene.searchParams.set('play','')
+ }
+}
+frame.src=scene.href

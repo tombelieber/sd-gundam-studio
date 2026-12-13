@@ -1,5 +1,5 @@
 import {pendantSpread,pendantFull} from '../parts/silhouette.json'
-import {boards,graphic,joined,display,composite,longIds} from './handheld'
+import {playlist,graphic,joined,display,composite,longIds} from './handheld'
 import * as T from 'three'
 import {paired,costume,canUncap} from './costume'
 
@@ -9,10 +9,11 @@ const {degToRad}=T.MathUtils
 export const rot=([x,y,z])=>new T.Quaternion().setFromEuler(new T.Euler(degToRad(x),degToRad(y),degToRad(z),'YZX'))
 export const modes={
  '*':[['side','腰側'],['twin','雙持'],['long','連裝'],['rear','掛槍'],['light','光翼'],['loose','離架']],
- L:[...boards,['single','單件'],['twin','雙持'],['long','連裝'],['rear','腰掛']],
+ B:[['ready','胸甲'],['ruby','紅光束']],
+ L:[...playlist,['single','單件'],['twin','雙持'],['long','連裝'],['rear','腰掛']],
  K:[['side','腰側'],['leg','連腿'],['rear-clear','後腰'],['rear','掛雙槍'],['forward','展開'],['inlay','延伸'],['glow','光效'],['detail','單件']],
  I:[['spread','展翼'],['fold','收翼'],['release','分離'],['pulse','噴光'],['wake','展光'],['loose','遠飛'],['open','空架'],['light','光翼']],
- J:[['single','單枚'],['thrust','噴氣'],['glint','聚光'],['ray','發光'],['set','整組']],
+ J:[['single','單枚'],['thrust','噴氣'],['glint','聚光'],['ray','發光'],['plasma','粉紅光刃'],['set','整組']],
  F:[['hand','張手'],['fist-review','握拳']],
  G:[['single','腿部'],['boot','連腳掌']],
 }
