@@ -27,6 +27,7 @@ export function actionDeck(surface,view,ui,enter,leave){
    machine.releaseInputs()
  }
  function update(f){
+   if(ui.cover.value!==f.cover)ui.cover.value=f.cover
    if(ui.arsenal.value!==f.selected)ui.arsenal.value=f.selected
    if(ui.deck.dataset.phase!==f.phase)ui.deck.dataset.phase=f.phase
    const status=f.phase!=='ready'?phases[f.phase]:f.flying?'飛行中':f.dx||f.dy?'移動中':phases.ready
@@ -36,7 +37,7 @@ export function actionDeck(surface,view,ui,enter,leave){
    text(ui.fly.querySelector('span'),f.flying?'降落':'飛行')
    press(ui.fly,f.flying)
    press(ui.guard,f.guarding)
-   const firing=String(f.phase==='attack')
+   const firing=String(f.phase==='attack'||f.counter!==undefined)
    if(ui.strike.dataset.active!==firing)ui.strike.dataset.active=firing
    stick.style.transform='translate('+f.dx*57+'%,'+(-f.dy*57)+'%)'
  }
@@ -44,7 +45,7 @@ export function actionDeck(surface,view,ui,enter,leave){
    clear()
    machine.reset()
    rig.reset()
-   view.orbit(20,5)
+   view.orbit(0,4)
    update(snapshot())
  }
  function toggle(){
@@ -81,6 +82,7 @@ export function actionDeck(surface,view,ui,enter,leave){
  ui.centerPilot.onclick=button(reset)
  ui.fly.onclick=button(machine.fly)
  ui.equip.onclick=button(machine.equip)
+ ui.cover.onchange=button(()=>machine.selectCover(ui.cover.value))
  ui.arsenal.onchange=button(()=>machine.choose(ui.arsenal.value))
  function hold(set,down,id){
    const old=set.size
@@ -88,7 +90,7 @@ export function actionDeck(surface,view,ui,enter,leave){
    else set.delete(id)
    if(Boolean(old)!==Boolean(set.size)){
       if(set===guards){
-        if(set.size)attacks.clear()
+        attacks.clear()
         machine.guard(!!set.size)
       }
       else if(set.size)machine.attack()
@@ -96,7 +98,7 @@ export function actionDeck(surface,view,ui,enter,leave){
  }
  function bind(el,set){
    el.onpointerdown=e=>{
-     if(e.button!==0||set===attacks&&guards.size)return
+     if(e.button!==0)return
      e.preventDefault()
      focus()
      el.setPointerCapture(e.pointerId)
@@ -139,10 +141,10 @@ export function actionDeck(surface,view,ui,enter,leave){
      if(down)keys.add(code)
      else keys.delete(code)
      if(code.startsWith('Shift'))hold(guards,down,code)
-     if(code==='Space'&&(!down||(!guards.size&&!e.repeat)))hold(attacks,down,code)
+     if(code==='Space'&&(!down||!e.repeat))hold(attacks,down,code)
    }else{
      const digit=Number(code.replace(/^Digit/,''))
-     const fn={KeyE:machine.equip,KeyF:machine.fly,KeyR:reset}[code]
+     const fn={KeyQ:machine.cycleCover,KeyE:machine.equip,KeyF:machine.fly,KeyR:reset}[code]
      if(fn){if(down&&!e.repeat)fn()}
      else if(choices[digit-1]){if(down&&!e.repeat)machine.choose(choices[digit-1])}
      else return

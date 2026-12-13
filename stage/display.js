@@ -51,7 +51,8 @@ export function display(scene,camera,actor,radiators,uniforms){
       for(const [start,stop,tag] of [[1.176,1.446,'R'],[2.625,2.954,'L']]){
          const k=bell(t,start+.063,.06)
          pressure+=.77*k;gleam+=.4*bell(t,start-.135,.082)
-         both(tag,start,stop)
+         const hand=orbital?.id==='left'?'L':tag
+         if(actor.nodes['Set.'+hand].scale.x>.001)both(hand,start,stop)
       }
       sky=.13
    }
@@ -59,10 +60,12 @@ export function display(scene,camera,actor,radiators,uniforms){
       const k=gate(t,.872,1.17,2.755,3.257)
       pressure+=ripple*.285
       gleam=bell(t,.899,.077)*.31
-      if(actor.nodes['Halo.L'].scale.x>.01){
+      for(const side of ['L','R']){
+        const key='Halo.'+side
+        if(actor.nodes[key].scale.x<.01)continue
         const c=[.444,.771,1.]
-        for(const x of [-1,1])fx.glow(p('Halo.L',x*.99,.021,.02),1.46,c,.274+ripple*.847,t,x*.32)
-        fx.glow(p('Halo.L',.174,.13,.045),1.42,c,ripple*.81,t)
+        for(const x of [-1,1])fx.glow(p(key,x*.99,.021,.02),1.46,c,.274+ripple*.847,t,x*.32)
+        fx.glow(p(key,.174,.13,.045),1.42,c,ripple*.81,t)
       }
       sky=.18*k
    }

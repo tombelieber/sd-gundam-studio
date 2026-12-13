@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {armLayer} from './arms.js'
 import {sets} from './control.mjs'
 import {safeArea} from '../stage/cameras.js'
 
@@ -29,6 +30,7 @@ export function pilotRig(surface,controls,dock){
  const rest=sample('Float',0)
  const glide=sample('Comet',1.21)
  const spread=sample('Crosslight',1.22)
+ const arms=armLayer(rest,sample('Crosslight',0),spread,restore,blend)
  const previous=tracks.map(([,o])=>copy(o))
  const baseline=tracks.map(([,o])=>copy(o))
  const home=copy(model)
@@ -58,7 +60,7 @@ export function pilotRig(surface,controls,dock){
        restore(o,spread[key])
        blend(o,glide[key],flying)
      }
-     if(legs.test(key)&&free){
+     if(legs.test(key)&&(free||f.phase==='guard'||f.clip==='Crosslight')){
        restore(o,rest[key])
        const direction=key.endsWith('.L')?1:-1
        const toe=bob*direction*walk
@@ -86,8 +88,6 @@ export function pilotRig(surface,controls,dock){
  function attachments(f){
    const hasPair=sets[f.id].pair
    for(const side of pair){
-     // Guard uses the original free left hand. The hip plates in this
-     // pose are already occupied and cannot accept another attachment.
      if(!hasPair||f.phase==='guard'&&!f.draw)n['Set.'+side].scale.setScalar(.0001)
      if(f.id!=='blades'||f.phase==='guard'||!f.draw)continue
      // The belt and palm are independent local frames. Transfer visibility
@@ -103,24 +103,28 @@ export function pilotRig(surface,controls,dock){
    rect={l:0,r:0,t:Math.min(85,innerHeight*.11),b}
  }
  function paint(f,dt,state){
-   const changing=phase!==f.phase+f.id
+   const token=f.phase+f.id+(f.phase==='guard'?f.cover:'')
+   const changing=phase!==token
    if(changing)fade=phase?1:0
-   phase=f.phase+f.id
+   phase=token
    release()
    const show=state.effects&&!state.clay
-   surface.prepare(f.clip,f.t,show&&f.phase==='attack')
+   const upper=f.phase==='guard'||f.phase==='attack'&&(f.id==='twin'||sets[f.id].hand)
+   if(upper||f.id==='core'&&f.phase!=='stowed')surface.prepare('Crosslight',0,false)
+   else surface.prepare(f.clip,f.t,show&&f.phase==='attack')
    active=true
    tracks.forEach(([,o],i)=>{
      const [a,b,c]=baseline[i]
      a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
    })
+   arms(n,f)
    step(f,dt)
    fade=Math.max(0,fade-dt/(f.guarding?.12:.19))
    if(fade)tracks.forEach(([k,o],i)=>{
      if(f.clip==='Arrival'&&(hand.test(k)||k.startsWith('Binder')))return
      // A prop is already seated on the first frame after guard. Restore
      // its authored finger curl immediately, even as the shoulder blends.
-     if(k.startsWith('Finger')&&sets[f.id].pair&&f.phase!=='guard')return
+     if(/^(Finger|Wrist)/.test(k)&&sets[f.id].pair&&f.phase!=='guard')return
      if(!/^(Set\.|Trim|Petal|Halo|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
    })
    attachments(f)
@@ -136,9 +140,9 @@ export function pilotRig(surface,controls,dock){
    camera.zoom=40*Math.tan(T.MathUtils.degToRad(13))/Math.max(9.88+f.air*(.61+1.9*Math.abs(f.y)),width/camera.aspect,width*.675)
    camera.updateProjectionMatrix()
    safeArea(camera,rect)
-   const fx=f.phase==='attack'?({linked:'Link',waist:'Waist',core:'Core'}[f.id]??f.clip)
+   const fx=f.counter!==undefined?'Crosslight':f.phase==='attack'?({linked:'Link',waist:'Waist',core:'Core'}[f.id]??f.clip)
      :f.phase==='guard'?'Aegis':'Float'
-   surface.draw(fx,f.t,{paper:state.paper,clay:state.clay,show,clock:f.clock,manual:f,energy:f.air*.46})
+   surface.draw(fx,f.counter??f.t,{paper:state.paper,clay:state.clay,show,clock:f.clock,manual:f,energy:f.air*.46})
  }
  return {paint,layout,release,reset(){release();phase='';turn=motion=lean=width=0}}
 }
