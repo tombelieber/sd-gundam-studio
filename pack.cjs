@@ -13,7 +13,8 @@ function pack(entry,target){
     if(!cue)throw Error('Missing '+name)
     return {...cue,shot}
  })
- const doc=html.replace('/*SHEET*/',()=>css).replace('MODEL',()=>embed)
+ const doc=html.replace('/*SHEET*/',()=>css+'\n'+fs.readFileSync('pilot/deck.css','utf8'))
+     .replace('<!--PILOT-->',()=>fs.readFileSync('pilot/deck.html','utf8')).replace('MODEL',()=>embed)
      .replace('LIBRARY_DATA',()=>JSON.stringify(album)).replace('SOURCE',()=>script.replace(/<\/script/gi,'<\\/script'))
  fs.writeFileSync(path.join(out,target),doc)
 }

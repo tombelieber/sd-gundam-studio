@@ -51,6 +51,7 @@ function mesh(group,count) {
      const i=Math.floor(frame),k=Math.min(i+1,frames.length-1)
      for(let a=0;a<2;a++){
        eye.lerpVectors(frames[i][idx][a],frames[k][idx][a],frame-i)
+       if(info.transform)eye.applyMatrix4(info.transform)
        pos.setXYZ(2*j+a,eye.x,eye.y,eye.z)
      }
    }
@@ -94,6 +95,8 @@ export function ribbons(scene,camera,actor) {
    for(const link of pool)link.item.visible=false
    const meta=sets[clip]
    if(!meta?.frames)return
+   // Cached paths are sampled with the model at its origin.
+   meta.transform=actor.nodes['ZGMF-X20A'].parent.matrixWorld
    if(clip==='Aurora'&&(t<1.07||t>5.1))return
    for(let i=0;i<meta.entries.length;i++){
        if(actor.nodes[meta.entries[i].name].getWorldScale(eye).y>.001)pool[i].draw(meta,t,camera,rate,i)

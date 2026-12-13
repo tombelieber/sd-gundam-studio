@@ -67,4 +67,4 @@ frame.onload=()=>{
 language()
 await Promise.race([worker,new Promise(resolve=>setTimeout(resolve,2500))])
 const desired=new URLSearchParams(location.search).get('view')
-frame.src=links[({Kit:1,Wings:2})[desired]||0].href
+frame.src=desired==='Pilot'?'Freedom.html?pilot':links[({Kit:1,Wings:2})[desired]||0].href

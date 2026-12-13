@@ -1,0 +1,144 @@
+import * as T from 'three'
+import {sets} from './control.mjs'
+import {safeArea} from '../stage/cameras.js'
+
+const {smoothstep,damp}=T.MathUtils
+const up=new T.Vector3(0,1,0)
+const copy=node=>[node.position.clone(),node.quaternion.clone(),node.scale.clone()]
+function restore(node,[p,q,s]){
+ node.position.copy(p)
+ node.quaternion.copy(q)
+ node.scale.copy(s)
+}
+const pair=['L','R']
+const legs=/^(Thigh|Knee|Ankle|Skirt\.|Rear flap)/
+const fans=/^(Plume|Veil|Dorsal|Fan|Leaf|Crest)/
+const hand=/^(Upper arm|Shoulder|Elbow|Guard|Wrist|Finger)/
+const controlled=/^(ZGMF-X20A|Helmet|Pelvis|Binder|Set\.|Petal|Bloom|Halo|Trim|Extension|Slide|Clasp)/
+
+// Restore the mixer's exact pose before sampling again. Mixer bindings can
+// skip an unchanged channel, even when a second layer has moved it by hand.
+export function pilotRig(surface,controls,dock){
+ const {actor,camera,model}=surface
+ const n=actor.nodes
+ const tracks=Object.entries(n).filter(([k])=>[controlled,legs,hand,fans].some(re=>re.test(k)))
+ const sample=(name,t)=>{
+   actor.sample(name,t)
+   return Object.fromEntries(tracks.map(([k,o])=>[k,copy(o)]))
+ }
+ const rest=sample('Float',0)
+ const glide=sample('Comet',1.21)
+ const spread=sample('Crosslight',1.22)
+ const previous=tracks.map(([,o])=>copy(o))
+ const baseline=tracks.map(([,o])=>copy(o))
+ const home=copy(model)
+ let active=false,phase='',fade=0,motion=0,width=0,turn=0,lean=0,rect
+ function release(){
+   if(!active)return
+   tracks.forEach(([,o],i)=>restore(o,baseline[i]))
+   restore(model,home)
+   model.updateMatrixWorld(true)
+   active=false
+ }
+ function blend(o,[a,b,c],k){
+   o.position.lerp(a,k)
+   o.quaternion.slerp(b,k)
+   o.scale.lerp(c,k)
+ }
+ function step(f,dt){
+   const free=f.phase!=='attack'&&f.phase!=='guard'
+   motion=damp(motion,Math.hypot(f.dx,f.dy),14,dt)
+   const walk=motion*(1-f.air)
+   const bob=Math.sin(f.stride)
+   const flying=f.air*(free?1:.23)
+   turn=damp(turn,f.dx,9,dt)
+   lean=damp(lean,flying,11,dt)
+   for(const [key,o] of tracks){
+     if(fans.test(key)&&(free||f.id==='core'||f.id==='waist'||f.id==='linked')&&f.phase!=='guard'){
+       restore(o,spread[key])
+       blend(o,glide[key],flying)
+     }
+     if(legs.test(key)&&free){
+       restore(o,rest[key])
+       const direction=key.endsWith('.L')?1:-1
+       const toe=bob*direction*walk
+       if(key.startsWith('Thigh')){
+          o.rotateX(-.32*toe)
+          o.rotateZ(.12*toe*turn)
+       }else if(key.startsWith('Knee'))o.rotateX(.51*Math.max(0,Math.cos(f.stride)*direction)*walk)
+       else if(key.startsWith('Skirt'))o.rotateX(-.27*Math.max(0,toe))
+       else if(key.startsWith('Ankle'))o.rotateX(.18*toe)
+       blend(o,glide[key],flying)
+     }
+     if(f.phase==='stowed'&&f.clip==='Float'&&hand.test(key))blend(o,glide[key],flying)
+   }
+   // Keep a small follow-through in the hips even when the hands are busy.
+   if(free){
+     n.Pelvis.rotateY(.085*bob*walk)
+     n['ZGMF-X20A'].position.y+=.1*walk*bob*bob
+     n.Helmet.rotateX(-.26*flying)
+   }
+   const heading=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)
+   const side=f.x*Math.min(3.6,1.34*Math.max(1,innerWidth/innerHeight))
+   model.position.set(side,-.24+.61*f.air+1.12*f.y,-1.82*f.z).applyAxisAngle(up,heading)
+   model.rotation.set(.42*lean,.28*turn,-.16*turn*(.28+f.air),'YXZ')
+ }
+ function attachments(f){
+   const hasPair=sets[f.id].pair
+   for(const side of pair){
+     // Guard uses the original free left hand. The hip plates in this
+     // pose are already occupied and cannot accept another attachment.
+     if(!hasPair||f.phase==='guard'&&!f.draw)n['Set.'+side].scale.setScalar(.0001)
+     if(f.id!=='blades'||f.phase==='guard'||!f.draw)continue
+     // The belt and palm are independent local frames. Transfer visibility
+     // on the hand-close beat instead of blending through the forearm.
+     const light=smoothstep(f.draw,.28,.67)
+     n['Petal.'+side].scale.setScalar(Math.max(.0001,light))
+     n['Trim.'+side].scale.setScalar(Math.max(.0001,1-light))
+   }
+ }
+ function layout(){
+   const bounds=dock.getBoundingClientRect()
+   const b=bounds.width?innerHeight-bounds.top+6:0
+   rect={l:0,r:0,t:Math.min(85,innerHeight*.11),b}
+ }
+ function paint(f,dt,state){
+   const changing=phase!==f.phase+f.id
+   if(changing)fade=phase?1:0
+   phase=f.phase+f.id
+   release()
+   const show=state.effects&&!state.clay
+   surface.prepare(f.clip,f.t,show&&f.phase==='attack')
+   active=true
+   tracks.forEach(([,o],i)=>{
+     const [a,b,c]=baseline[i]
+     a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
+   })
+   step(f,dt)
+   fade=Math.max(0,fade-dt/(f.guarding?.12:.19))
+   if(fade)tracks.forEach(([k,o],i)=>{
+     if(f.clip==='Arrival'&&(hand.test(k)||k.startsWith('Binder')))return
+     // A prop is already seated on the first frame after guard. Restore
+     // its authored finger curl immediately, even as the shoulder blends.
+     if(k.startsWith('Finger')&&sets[f.id].pair&&f.phase!=='guard')return
+     if(!/^(Set\.|Trim|Petal|Halo|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
+   })
+   attachments(f)
+   tracks.forEach(([,o],i)=>{
+     const [a,b,c]=previous[i]
+     a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
+   })
+   if(!rect)layout()
+   camera.aspect=innerWidth/Math.max(80,innerHeight-rect.t-rect.b)
+   const reach=Math.abs(f.x)*1.75+Math.max(0,-f.z)*1.1
+   const span=(f.phase==='attack'&&f.id==='wings'?21.3:14.5)+reach
+   width=width?damp(width,span,6,dt):span
+   camera.zoom=40*Math.tan(T.MathUtils.degToRad(13))/Math.max(9.88+f.air*(.61+1.9*Math.abs(f.y)),width/camera.aspect,width*.675)
+   camera.updateProjectionMatrix()
+   safeArea(camera,rect)
+   const fx=f.phase==='attack'?({linked:'Link',waist:'Waist',core:'Core'}[f.id]??f.clip)
+     :f.phase==='guard'?'Aegis':'Float'
+   surface.draw(fx,f.t,{paper:state.paper,clay:state.clay,show,clock:f.clock,manual:f,energy:f.air*.46})
+ }
+ return {paint,layout,release,reset(){release();phase='';turn=motion=lean=width=0}}
+}

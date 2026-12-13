@@ -1,3 +1,4 @@
+import {actionDeck} from './pilot/deck'
 import {stage} from './stage/player'
 import {recording} from './stage/take'
 import {inspection} from './stage/inspect'
@@ -147,16 +148,28 @@ function studio(surface){
  ui.fold.onclick=()=>{edits.fold=edits.opening()<.5?0:1;change()}
  ui.spread.oninput=()=>{edits.fold=1-(+ui.spread.value/100);change()}
  ui.fanAuto.onclick=()=>{edits.fold=null;change()}
+ const deck=actionDeck(surface,view,ui,()=>{
+   pause()
+   panel.close()
+   spin(false)
+ },()=>{view.offset();change()})
  const minimal=()=>doc.classList.contains('minimal')
  window.addEventListener('keydown',e=>{
    if(e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented)return
+   if(e.code==='KeyP'&&!e.target.matches('input,select')&&!state.clean){
+      if(!e.repeat){panel.minimal(false);deck.toggle()}
+      e.preventDefault()
+      return
+   }
    if(e.key==='Escape'){
       if(minimal())panel.minimal(false)
+      else if(deck.enabled)deck.toggle()
       else if(panel.selected)panel.close(true)
       return
    }
    if(e.target.matches('input,select'))return
    if(e.key.toLowerCase()==='h')panel.minimal(!minimal())
+   else if(deck.enabled)return
    else if(e.code==='Space'&&(!e.target.matches('button')||e.target===ui.play||e.target===ui.menu)){
       if(!e.repeat)play()
    }else if(e.key==='ArrowRight')move(1)
@@ -171,6 +184,11 @@ function studio(surface){
     const delta=clamp((now-last)/1000,0,.08)
     last=now
     if(!document.hidden){
+       if(deck.enabled){
+          deck.tick(delta,state)
+          requestAnimationFrame(tick)
+          return
+       }
        view.loop(delta)
        if(state.playing){
           seconds+=speed*delta
@@ -211,15 +229,16 @@ function studio(surface){
  if(params.has('clay'))state.clay=true
  if(params.has('paper')){state.paper=true;doc.dataset.theme='paper'}
  if(params.has('qa'))window.diagnostics=()=>({
-    ...state,clip:item.name,time:seconds,preview,pan:pose.target(),edited:edits.edited,controls:Object.fromEntries(
+    pilot:deck.enabled?deck.snapshot():null,...state,clip:item.name,time:seconds,preview,pan:pose.target(),edited:edits.edited,controls:Object.fromEntries(
         Object.entries(surface.actor.nodes).map(([key,n])=>[key,[...n.position,...n.quaternion,...n.scale]])),
     root:surface.model.uuid,spin:controls.autoRotate,distance:controls.getDistance(),
     camera:surface.camera.projectionMatrix.toArray(),dirty:view.dirty
  })
  panel.controls(false)
  change()
+ if(params.has('pilot')&&!state.clean)deck.toggle()
  tick(last)
- if(params.has('play'))play()
+ if(params.has('play')&&!deck.enabled)play()
 }
 async function start(){
  const surface=await stage(ui.stage,params.has('take')||params.has('qa'))

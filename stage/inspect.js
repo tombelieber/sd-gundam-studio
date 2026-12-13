@@ -56,5 +56,5 @@ export function inspection(surface,ui){
    }
  }
  controls.addEventListener('change',invalidate)
- return {fit,paint,invalidate,edits,releaseView,offset,orbit,controls,loop,get dirty(){return dirty}}
+ return {mode:()=>frame.view,fit,paint,invalidate,edits,releaseView,offset,orbit,controls,loop,get dirty(){return dirty}}
 }

@@ -1,0 +1,37 @@
+<button id="pilot" class="glass" aria-pressed="false" aria-controls="deck" aria-keyshortcuts="P">
+ <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8q4 0 5 6l1 6q-.5 4-4 1l-3-3H9l-3 3q-3.5 3-4-1l1-6q1-6 5-6Z"/><path d="M6 10h4M8 8v4m7-1h.25M18 9h.25"/></svg>
+ <span>操控</span><kbd>P</kbd>
+</button>
+<section id="deck" class="glass" aria-label="即時操控" hidden>
+ <button id="stick" aria-label="拖動移動" title="拖動移動 · WASD">
+  <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="28" stroke-dasharray="1 6.33"/><path d="m36 7 4-4 4 4m-8 66 4 4 4-4M7 36l-4 4 4 4m66-8 4 4-4 4"/></svg>
+  <i></i>
+ </button>
+ <div id="loadout">
+  <div class="readout"><output id="modeState"></output><kbd>WASD · 1–7</kbd></div>
+  <select id="arsenal" aria-label="選擇武器">
+   <option value="twin">雙光束槍</option>
+   <option value="linked">合體長槍</option>
+   <option value="blades">雙光劍</option>
+   <option value="wings">八翼浮游炮</option>
+   <option value="waist">腰部雙炮</option>
+   <option value="core">胸口光束</option>
+   <option value="burst">全火力</option>
+  </select>
+ </div>
+ <div id="switches">
+  <button id="equip" aria-keyshortcuts="E"><span>收納</span><kbd>E</kbd></button>
+  <button id="fly" aria-pressed="false" aria-keyshortcuts="F"><span>飛行</span><kbd>F</kbd></button>
+  <button id="centerPilot" aria-label="操控重設" title="操控重設 · R" aria-keyshortcuts="R">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/></svg>
+  </button>
+ </div>
+ <button id="guard" aria-pressed="false" aria-keyshortcuts="Shift" title="按住防禦 · Shift">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Z"/><path d="m12 6 4 2v3q0 4-4 6Z" fill="currentColor" stroke="none"/></svg>
+  <span>按住防禦</span><kbd>Shift</kbd>
+ </button>
+ <button id="strike" aria-keyshortcuts="Space">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 2-11 12h8l-1 8 11-13h-8Z" fill="currentColor"/></svg>
+  <span>開火</span><kbd>Space</kbd>
+ </button>
+</section>

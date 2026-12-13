@@ -1,3 +1,4 @@
+import {pilotLight} from '../pilot/optics.js'
 import {air} from '../wing/flow'
 import {pulseArt} from './pulse'
 import * as T from 'three'
@@ -38,6 +39,10 @@ export function display(scene,camera,actor,radiators,reflections){
    const both=(side,start,end,tint=green,width=.333)=>{
       const key='Set.'+side
       line(key,[0,3.34,-.454],axis(key,0,1,0),tint,t,start,end,width,side==='L'?.184:2.41)
+   }
+   if(orbital?.phase){
+      pilotLight(clip,t,actor.nodes,fx,pulse)
+      if(orbital.air>.01)wind.drive(actor.nodes,{power:.77*orbital.air,heat:.45*orbital.air},clock)
    }
    if(clip==='Unfurl'){
       const data=cue(t)
