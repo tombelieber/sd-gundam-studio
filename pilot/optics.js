@@ -1,22 +1,19 @@
-import {Vector3,MathUtils} from 'three'
+import {chestPoint,enamelPoint,forward} from '../stage/spectrum'
 
-// Separate previews of the authored light layers. Each one uses the active
-// attachment's world matrix so camera orbit and movement remain independent.
-export function pilotLight(clip,t,n,fx,pulse){
- if(clip==='Waist'){
-   pulse.draw(t-2.423)
-   return
+// The short selections use the original motion clock and world-space
+// attachments. Closing or interrupting a selection clears its lights on
+// the next frame, just like the full scene.
+export function pilotLight(clip,t,n,color,pulse){
+ if(clip==='Waist')pulse.draw(t-2.423)
+ else if(clip==='Link'){
+   const node=n['Slide.R']
+   if(node.scale.y<=.001)return
+   // The intro lasts 188 ms. Fit the veil's full anticipation before the
+   // existing accent, leaving the last part of the motion for the tail.
+   const u=t-6.018
+   color.emit('veil',enamelPoint(node),forward(node),u<0?u*(.29/.188):u,.353,3.72,.93)
+ }else if(clip==='Core'){
+   const node=n['ZGMF-X20A']
+   color.emit('ruby',chestPoint(node),forward(node,0,.025,1),t-2.429,.865,2.87,.95)
  }
- if(clip!=='Link'&&clip!=='Core')return
- const linked=clip==='Link'
- const node=linked?n['Slide.R']:n['ZGMF-X20A']
- const a=linked?new Vector3(0,.761,.033):new Vector3(0,-.413,1.18)
- const d=linked?new Vector3(0,1,0):new Vector3(0,.025,1)
- const color=linked?[.17,1,.61]:[1,.07,.32]
- const u=t-(linked?6.018:2.429)
- const k=MathUtils.smoothstep(u,0,.06)*(1-MathUtils.smoothstep(u,linked?.31:.78,linked?.53:1.14))
- a.applyMatrix4(node.matrixWorld)
- d.transformDirection(node.matrixWorld)
- fx.glow(a,2.65,color,k*1.68,t)
- fx.stroke(a,a.clone().addScaledVector(d,21*MathUtils.smoothstep(u,0,.16)),.47,color,k,t,1.7,.74)
 }

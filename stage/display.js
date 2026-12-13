@@ -33,7 +33,7 @@ export function display(scene,camera,actor,radiators,uniforms){
       if(node.scale.y>.001)color.emit('mint',enamelPoint(node),forward(node),t-start,end-start,side==='L'?.31:3.72,1.09)
    }
    if(orbital?.phase){
-      pilotLight(clip,t,actor.nodes,fx,pulse)
+      pilotLight(clip,t,actor.nodes,color,pulse)
       if(orbital.air>.01)wind.drive(actor.nodes,{power:.77*orbital.air,heat:.45*orbital.air},clock)
    }
    if(clip==='Unfurl'){
