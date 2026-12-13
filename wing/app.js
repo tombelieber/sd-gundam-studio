@@ -1,5 +1,5 @@
 import {studio,defaultView} from './stage'
-import {actions,duration,poses,rows,titles,frame,interpolate,lightStill} from './score'
+import {actions,duration,poses,rows,titles,frame,interpolate,lightStill,frameDelta} from './score'
 import {gallery} from './gallery'
 const $=id=>document.getElementById(id)
 const pressed=(id,on)=>$(id).setAttribute('aria-pressed',on)
@@ -78,7 +78,7 @@ function sync(){
 }
 function tick(now){
  request=0
- const dt=last?Math.min(.09,(now-last)*.001):0
+ const dt=frameDelta(last,now)
  last=now
  const end=duration(active)
  if(playing){
@@ -186,7 +186,7 @@ async function boot(){
  new ResizeObserver(resize).observe(canvas)
  playback(playing)
  if(request)cancelAnimationFrame(request)
- tick(performance.now())
+ tick(0)
  if(params.has('compare')){
     $('ref').click()
     const plate=params.get('compare')

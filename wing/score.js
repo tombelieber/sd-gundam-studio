@@ -1,5 +1,8 @@
 // One deterministic clock for the editor, slow motion and frame stepping.
 // gate 0 = locked, 1 = hovering in the fork, 2 = outside the plate.
+// Render the initial pose synchronously. The first animation frame starts
+// the clock, since its timestamp can predate the end of scene setup.
+export const frameDelta=(last,now)=>last?Math.max(0,Math.min(.09,(now-last)/1000)):0
 export const clamp=x=>Math.min(1,Math.max(0,x))
 export function ramp(x,start,end){
   const u=clamp((x-start)/(end-start))

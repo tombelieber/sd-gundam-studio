@@ -54,15 +54,15 @@
   "open": [
     [
       9,
-      35
+      43
     ],
     [
       9,
-      77
+      70
     ],
     [
       9,
-      109
+      124
     ],
     [
       9,
@@ -115,18 +115,18 @@
     -21,
     6
   ],
-  "lateral": 0.233,
-  "lift": 0.087,
+  "lateral": 0.173,
+  "lift": 0.395,
   "offset": 0.085,
   "lustre": 0.214,
   "profile": {
     "heel": -0.055,
-    "inside": 0.728,
-    "tip": 0.192,
-    "outside": 0.162,
-    "sideCentre": -0.146,
-    "cheekCentre": 0.263,
-    "heelCentre": 0.348,
+    "inside": 0.503,
+    "tip": 0.503,
+    "outside": 0.47603,
+    "sideCentre": -0.152371,
+    "cheekCentre": 0.123622,
+    "heelCentre": 0.162279,
     "pocket": 2.95
   },
   "vent": {

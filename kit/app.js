@@ -9,7 +9,7 @@ const manifest=JSON.parse($('record').textContent)
 const {items,plates}=manifest
 const byID=id=>items.find(p=>p.id===id)
 const names=Object.fromEntries(plates.map(p=>[p.id,p]))
-const state={plate:'*',mode:'side',part:'',side:'',split:0,bend:37,context:false,clay:false,
+const state={plate:'*',mode:'side',part:'',side:'',split:0,bend:adjustment['*'][1],context:false,clay:false,
  paper:document.documentElement.classList.contains('paper'),spin:false,bare:false}
 const rows=() => items.filter(o=>chosen(o,state))
 const eligible=p=>p.plate===state.plate && (isGroup(state)||!state.side||!p.side||p.side===state.side)
@@ -41,7 +41,7 @@ function applyMode(mode,keepFocus=false){
  state.mode=mode
  app.replay()
  range('split',0)
- if(state.plate==='*')range('bend',mode==='rear'?rearSpread:['side','twin','long'].includes(mode)?37:100)
+ if(state.plate==='*')range('bend',mode==='rear'?rearSpread:adjustment['*'][1])
  if(['I','J'].includes(state.plate))range('bend',mode==='fold'?0:mode==='set'?87:100)
  if(state.plate==='K')range('bend',0)
  if(state.plate==='F')range('bend',mode==='fist-review'?100:7)
