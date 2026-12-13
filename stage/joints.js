@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {pendantFull} from '../parts/silhouette.json'
 import fan from '../fans.json'
 import {spreadWing} from '../pairing'
 
@@ -125,8 +126,8 @@ export function inspector(j,ui,onEdit){
     ui.slideRow.hidden=!part.startsWith('Plume')&&!['Slide','Offset'].includes(part)
     if(!ui.slideRow.hidden){
        const base=part==='Slide'
-       slide.min=part==='Offset'?-.52:base?-.734:0
-       slide.max=part==='Offset'?.52:base?.74:4.8
+       slide.min=part==='Offset'?-pendantFull:base?-.734:0
+       slide.max=part==='Offset'?pendantFull:base?.74:4.8
        slide.value=data.slide
        slideNumber.textContent=(+slide.value).toFixed(2)
     }

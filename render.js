@@ -12,7 +12,7 @@ ui.libraryData.remove()
 const doc=document.documentElement
 const sequence=Object.fromEntries(album.map((s,i)=>[s.name,i]))
 const views={Unfurl:[22,4],Arrival:[24,6],Crosslight:[17,5],Rose:[24,2],Aegis:[18,4],Comet:[-23,6],Aurora:[-14,6],Corona:[23,1],Float:[20,2]}
-const hero={Aurora:3.17,Corona:2.67,Rose:1.035,Aegis:1.71,Arrival:.6}
+const hero={Aurora:3.17,Corona:2.555,Rose:1.035,Aegis:1.71,Arrival:.6}
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 function studio(surface){
  const view=inspection(surface,ui)

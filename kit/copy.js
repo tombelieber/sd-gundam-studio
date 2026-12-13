@@ -1,6 +1,6 @@
 // Extract original buffer ranges, material slots and all ancestor transforms.
 // Never export a camera offset, explosion displacement or a hidden neighbouring piece.
-export function subset(bytes,ids,pose=new Map(),uncovered=false){
+export function subset(bytes,ids,pose=new Map()){
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
  const length=view.getUint32(12,true),start=28+length
  const source=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+length)))
@@ -15,10 +15,6 @@ export function subset(bytes,ids,pose=new Map(),uncovered=false){
    const target=dst[type].length
    dst[type].push(entry)
    index.set(key,target)
-   if(type==='materials'&&uncovered&&entry.extras?.uncovered){
-      entry.pbrMetallicRoughness.baseColorFactor=[...entry.extras.uncovered]
-      entry.pbrMetallicRoughness.metallicFactor=.73
-   }
    if(type==='meshes'){
       for(const p of entry.primitives){
          p.indices=copy('accessors',p.indices)

@@ -27,10 +27,10 @@ export function fragments(node, seed, time, blend) {
       float a=rand.x*6.283+.73*phase;
       float travel=1.-exp(-1.7*phase);
       float size=(.007+.021*rand.z*rand.z)*(.77+shock*.84);
-      float lateral=.14+travel*(.84+rand.w*2.);
-      vec3 vel=vec3(cos(a)*lateral,(1.63+3.03*rand.y)*travel+1.08,sin(a)*lateral-.73*travel);
+      float lateral=.11+travel*(.57+rand.w*.79);
+      vec3 vel=vec3(cos(a)*lateral,(1.82+4.37*rand.y)*travel+.015,sin(a)*(.035+.157*travel));
       vec4 p=modelViewMatrix*vec4(vel,1.);
-      vec2 d=(modelViewMatrix*vec4(vel.x,vel.y-.934,vel.z,0.)).xy;
+      vec2 d=(modelViewMatrix*vec4(vel.x,vel.y,vel.z,0.)).xy;
       d=normalize(d+vec2(.001));
       vec2 r=vec2(-d.y,d.x);
       p.xy+=size*(d*position.y*(1.37+rand.z*2.66+5.75*shock)+r*position.x*(.42+.46*cos(phase*19.)));

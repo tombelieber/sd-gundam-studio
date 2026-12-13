@@ -31,7 +31,7 @@ export function shine(camera,head,uniforms,amount){
    uniforms.headOn.value=T.MathUtils.smoothstep(forward,.18,.75)
    uniforms.gleam.value=amount
    for(let i=0;i<2;i++){
-      side.set((i?1:-1)*.37,-.122,1.205).applyMatrix4(head.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+      side.set((i?1:-1)*.320,-.236,1.144).applyMatrix4(head.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
       const dist=-side.z
       side.applyMatrix4(camera.projectionMatrix)
       uniforms.eyes.value[i].set(side.x*.5+.5,side.y*.5+.5,dist)

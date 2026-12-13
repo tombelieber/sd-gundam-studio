@@ -1,4 +1,5 @@
 import {BufferAttribute} from 'three'
+import fan from './fans.json'
 
 // Keep the packed finish ID independent of display RGB and the glTF material order.
 // The existing rig has one rigid, tapered blue shell per Plume pivot.
@@ -9,14 +10,15 @@ const codes = new Map(finishes.map((key, i) => [key, i + 1]))
 
 // The edge near the tip is swept. Intersect the actual triangle edges at each
 // station so the highlight tracks that taper on both left and right shells.
-function shellWidth(geometry) {
+function shellWidth(geometry,family) {
   const {position} = geometry.attributes
   const index = geometry.index
   const count = index?.count ?? position.count
   const ranges = new Map()
-  geometry.computeBoundingBox()
-  const {min, max} = geometry.boundingBox
-  const mirror = Math.abs(min.x) > Math.abs(max.x)
+  // Read handedness from the hinge. Socket depth can move the bounding
+  // box centre across zero without changing the correct painted face.
+  const [,slot,side]=family.match(/^Plume([0-3])\.?([LR])$/)
+  const mirror=(side==='L'?1:-1)*fan.flank[Number(slot)]>0
   return i => {
     const y = position.getY(i)
     if (!ranges.has(y)) {
@@ -41,10 +43,10 @@ function shellWidth(geometry) {
 
 // A one-component zone has implicit y=0, so only the detachable shells need the three extra bytes.
 // mergeGeometries concatenates vertex attributes in primitive order.
-export function surfaceData(geometry, primitives, zone) {
+export function surfaceData(geometry, primitives, zone, family) {
   const total = geometry.attributes.position.count
   if (zone !== 7) return new BufferAttribute(new Uint8Array(total).fill(zone), 1)
-  const width = shellWidth(geometry)
+  const width = shellWidth(geometry,family)
   const data = new Uint8Array(total * 4)
   let vertex = 0
   for (const {geometry: g, material: m} of primitives) {

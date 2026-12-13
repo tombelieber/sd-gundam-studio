@@ -27,13 +27,12 @@ export async function stage(canvas,capture=true){
    wings.push({i,side:s,node,veil:actor.nodes['Veil'+i+suffix],carrier:actor.nodes['Plume'+i+suffix],leaf:node.parent,fold:q(0,centre(i,'fold')),open:q(0,centre(i,'open'))})
  }
  const glows=radiators(wings,camera)
- const fx=display(scene,camera,actor,glows)
+ const fx=display(scene,camera,actor,glows,paint.uniforms.pulseLight.value)
  const view=new T.Vector3()
  function prepare(clip,t,drawFX=true,edits) {
    if(drawFX)fx.prepare(clip,t,edits)
    actor.sample(clip,t)
-   const gap=Math.max(...wings.map(w=>w.veil.scale.x))
-   paint.uniforms.uncovered.value=T.MathUtils.smoothstep(gap,.025,.69)
+
  }
  function draw(clip,t,{paper=false,clay=false,show=true,energy=0,pulse=0,clock=t,wingClock=clock,sky=null,manual=false}={}){
    camera.updateMatrixWorld(true);model.updateMatrixWorld(true)

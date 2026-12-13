@@ -3,7 +3,7 @@ import geometry from './fans.json'
 import {fragments} from './flecks.js'
 import {blend} from './stage/effects'
 
-// Each hinge carries a curved sheet with the same span as its native translucent
+// Each hinge carries a planar light field with the same span as its native translucent
 // counterpart. The interior is mirrored on adjacent hinges, forming four V pairs.
 const vertex=`
   varying vec2 local;
@@ -12,10 +12,7 @@ const vertex=`
     float u=uv.y*1.144-.081;
     float x=uv.x*3.12-.81;
     local=vec2(x,u);
-    float z=-.664*u*u+.067*sin(u*3.14159);
-    float roll=(.248*x*sin(u*4.71)+.069*x*x)*sin(u*3.14159);
-    float wave=.032*sin(time*4.+u*17.+x*7.+seed*33.)*sin(u*3.14159);
-    vec3 p=vec3(flank*x,span*u,z+roll+wave);
+    vec3 p=vec3(flank*x,span*u,0.);
     gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
   }`
 const fragment=`
@@ -119,6 +116,43 @@ const fragment=`
    gl_FragColor=vec4(c*power,min(.991,opacity*power*1.128));
  }`
 
+// A separate tapered core lies in the thickness of the light field.
+// From the edge, the two layers remain visible with no camera-facing bend.
+function keel(node,uniforms) {
+ const mat=new T.ShaderMaterial({...blend,uniforms,side:T.DoubleSide,forceSinglePass:true,
+   vertexShader:`
+     varying vec2 st;
+     varying float edge;
+     uniform float span,flank;
+     void main(){
+       float t=uv.y,z=uv.x*2.-1.;
+       st=vec2(z,t);
+       vec3 p=vec3(.186*flank,t*span,z*(.18*(1.-t)+.006));
+       vec4 view=modelViewMatrix*vec4(p,1.);
+       vec3 normal=normalize(normalMatrix*vec3(0.,0.,1.));
+       edge=1.-smoothstep(.035,.43,abs(dot(normal,normalize(view.xyz))));
+       gl_Position=projectionMatrix*view;
+     }`,
+   fragmentShader:`
+     varying vec2 st;
+     varying float edge;
+     uniform float time,seed,shock,level,paper;
+     void main(){
+       float t=st.y,z=abs(st.x);
+       float wave=.79+.21*cos(24.*t-10.*time+seed*37.);
+       float power=edge*level*smoothstep(.012,.173,t)*(1.-smoothstep(.952,1.,t));
+       vec3 tint=mix(vec3(.155,.752,1.),vec3(.381,.247,.978),smoothstep(.16,.63,t));
+       tint=mix(tint,vec3(.46,.846,1.),smoothstep(.58,.91,t));
+       float band=exp(-z*z*3.54)*(.81+.13*shock)*wave;
+       tint=tint*band+vec3(.49,.744,.912)*exp(-z*z*38.)*.5;
+       gl_FragColor=vec4(tint*power*(1.-paper*.4),0.);
+     }`})
+ const mesh=new T.Mesh(new T.PlaneGeometry(1,1,1,4),mat)
+ mesh.layers.set(1);mesh.renderOrder=1;mesh.frustumCulled=false
+ mesh.name='Luminous spine';node.add(mesh)
+ return mesh
+}
+
 function stardust(node,time,seed,span,flank) {
  const g=new T.BufferGeometry(),count=23
  let id=seed*399117|0
@@ -131,7 +165,7 @@ function stardust(node,time,seed,span,flank) {
    void main(){
      float u=fract(position.y+time*(.179+.274*position.x));
      float x=.183+(.78*position.x+.396*position.z-.254)*(1.-u);
-     vec3 p=vec3(x*flank,span*u,-.664*u*u+(position.z-.5)*.67);
+     vec3 p=vec3(x*flank,span*u,(position.z-.5)*.31*(1.-.76*u));
      vec4 pos=modelViewMatrix*vec4(p,1.);
      gl_Position=projectionMatrix*pos;
      gl_PointSize=clamp((3.6+position.z*8.)*projectionMatrix[1].y*17.5/-pos.z,2.,23.);
@@ -165,8 +199,8 @@ export function radiators(wings,camera){
      vertexShader:vertex,fragmentShader:fragment})
    const vol=new T.Mesh(sheet,mat)
    vol.name='Air light';vol.frustumCulled=false;vol.layers.set(1);veil.add(vol)
-   w.effects=[vol,stardust(veil,time,seed,span,flank),fragments(node,seed,time,blend)]
-   w.tip=new T.Vector3(.189*flank,span,-.664)
+   w.effects=[vol,keel(veil,uniforms),stardust(veil,time,seed,span,flank),fragments(veil,seed,time,blend)]
+   w.tip=new T.Vector3(.189*flank,span,0)
  }
  function sample(clock,intensity,flash,enabled=true){
    time.value=clock

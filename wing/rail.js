@@ -14,8 +14,10 @@ export function rail(i,side,gate){
  const clear=fan.length[i]-fan.socket+.11
  const r=Math.max(0,advance-clear)
  const k=side*(i%2===0?1:-1)
- const x=k*.076*r*r,z=-.085*r*r
+ // Limit converging curl to leave a gap between neighbouring exits.
+ const curl=.019
+ const x=k*curl*r*r,z=-.085*r*r
  const attitude=new Quaternion().setFromUnitVectors(new Vector3(0,1,0),
-   new Vector3(.152*k*r,1,-.17*r).normalize())
+   new Vector3(2*curl*k*r,1,-.17*r).normalize())
  return {advance,release,u,clear,attitude,offset:new Vector3(x,fan.socket+advance,z)}
 }

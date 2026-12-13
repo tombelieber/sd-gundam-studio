@@ -1,20 +1,22 @@
-import {pendantExtension} from '../parts/silhouette.json'
+import {pulseArt,tipAt} from '../stage/pulse'
 import {glowing,radiance} from './handheld'
 import * as T from 'three'
 import {radiators} from '../photons'
 import {palette,blend} from '../stage/effects'
-import fan from '../fans.json'
+import {tailPort} from '../wing/flow'
+import {localNose} from '../wing/mating'
 import {isSolo} from './poses'
 
 const ice=[.21,.68,1.27],opal=[.72,.96,1],violet=[.31,.21,1.09],mint=[.051,1,.424]
-const end=fan.length[0]-fan.socket
 const point=(node,x,y,z)=>new T.Vector3(x,y,z).applyMatrix4(node.matrixWorld)
 export const wingsOn=s=>s.plate==='O'||!s.part&&['light','loose','wake'].includes(s.mode)
-export function lightStudy(scene,camera,joints,parts){
+export function lightStudy(scene,camera,joints,parts,reflections){
+ // In exploded views the shell holder can move relative to its pivot.
+ const shells=new Map(parts.filter(p=>p.entry.mesh.startsWith('Airfoil')).map(p=>[p.entry.mount,p.holder]))
  const wings=[]
  for(const side of [1,-1])for(let i=0;i<4;i++){
     const key=i+(side>0?'.L':'.R')
-    wings.push({node:joints['Fan'+key],i,side,veil:joints['Veil'+key],carrier:joints['Plume'+key]})
+    wings.push({node:joints['Fan'+key],i,side,veil:joints['Veil'+key],carrier:shells.get('Plume'+key)})
  }
  const glows=radiators(wings,camera),fx=palette(scene,camera)
  // Keep each effect on the same movable holder as its selectable shell.
@@ -24,13 +26,13 @@ export function lightStudy(scene,camera,joints,parts){
    const holder=holders.get(w.veil.userData.name)
    for(const effect of w.effects)holder.attach(effect)
  }
- const tips=parts.filter(p=>p.entry.id.startsWith('K01')).map(p=>p.holder)
+ const tips=['R','L'].map(side=>parts.find(p=>p.entry.id==='K01'+side).holder)
+ const pulse=pulseArt(scene,camera,tips,reflections)
  const litTips=s=>s.plate==='K'&&s.mode==='glow'&&!s.part&&!s.clay
- const pearl=[1.1,.78,.42],amber=[1.22,.32,.091]
- const pin=(node,v)=>point(node,0,-1.186-pendantExtension-v,.128)
  const solo=wings[0].carrier
- const axis=(side,i)=>-side*fan.flank[i]*fan.offset*fan.width[i]
- const centre=axis(1,0)
+ const tip=localNose(wings[0])
+ const tail=tailPort(wings[0])
+ const nose=(d,x=0,z=0)=>point(solo,tip.x+x,tip.y+d,z)
  const ripple=new T.Mesh(new T.RingGeometry(.185,.473,144,4),
    new T.ShaderMaterial({...blend,forceSinglePass:true,side:T.DoubleSide,uniforms:{time:{value:0}},
      vertexShader:`varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -44,10 +46,9 @@ export function lightStudy(scene,camera,joints,parts){
         gl_FragColor=vec4(vec3(.14,1.,.72)*k*(.71+.45*phase),0.);
      }`}))
  ripple.layers.set(1);ripple.rotation.x=Math.PI/2-.22
- ripple.position.set(centre+.05,end+.078,0);solo.add(ripple)
- const local=(x,y,z=0)=>point(solo,centre+x,y,z)
- function plume(node,x,scale,t){
-   const at=(v,x1=0,z=0)=>point(node,x+x1*scale,-.057-v*scale,z*scale)
+ ripple.position.copy(tip);ripple.position.y+=.078;solo.add(ripple)
+ function plume(port,scale,t){
+   const at=(v,x=0,z=0)=>port(v*scale,x*scale,z*scale)
    const k=.82+.13*Math.cos(t*12.6)
    fx.glow(at(.051),scale*1.73,ice,1.12*k,t,.177)
    fx.glow(at(.024),scale*.43,opal,1.35,t)
@@ -62,7 +63,8 @@ export function lightStudy(scene,camera,joints,parts){
    }
  }
  function sparks(t,charged){
-    const loc=(v,r,a)=>charged?local(.038+r*Math.cos(a),end+v,r*Math.sin(a)):local(.135+r*Math.cos(a),-.061-v,r*Math.sin(a))
+    const port=charged?nose:tail
+    const loc=(v,r,a)=>port(v,r*Math.cos(a),r*Math.sin(a))
     for(let j=0;j<39;j++){
        const ph=(.017+t*(charged?.65:1.195)+j*.617834)%1
        const th=j*4.099+t*.12
@@ -73,7 +75,8 @@ export function lightStudy(scene,camera,joints,parts){
        fx.stroke(p,q,.009+j%3*.0031,charged?mint:ice,Math.sin(ph*Math.PI)*1.37,t,j,.083)
     }
  }
- function frame(s,t){
+ function frame(s,t,exposure){
+   pulse.clear()
    fx.clear()
    if(glowing(s))radiance(fx,joints,s,t)
    const soloOn=isSolo(s)&&!s.clay
@@ -82,47 +85,33 @@ export function lightStudy(scene,camera,joints,parts){
    const energy=glows.sample(t,1,.17,lit)
    ripple.visible=soloOn&&s.mode==='ray'
    if(!s.clay&&!s.part&&['pulse','wake','loose'].includes(s.mode)){
-      for(const w of wings)plume(w.carrier,axis(w.side,w.i)-w.side*fan.flank[w.i]*.144,s.mode==='loose'?.81:.487,t+w.i)
+      for(const w of wings)plume(tailPort(w),s.mode==='loose'?.81:.487,t+w.i)
    }
-   if(soloOn&&s.mode==='thrust'){plume(solo,centre+.145,1,t);sparks(t,false)}
+   if(soloOn&&s.mode==='thrust'){plume(tail,1,t);sparks(t,false)}
    if(soloOn&&['glint','ray'].includes(s.mode)){
-      const center=local(.042,end+.031)
+      const center=nose(.004)
       const k=1.03+.12*Math.sin(6.434*t)
       for(let i=0;i<3;i++)fx.glow(center,1.363-i*.126,mint,k*(1-.22*i),t,i*1.042+.105*t)
       if(ripple.visible){
          ripple.material.uniforms.time.value=t
          ripple.scale.setScalar(.98+.083*Math.sin(t*4.21))
-         fx.stroke(center,local(-.028,end+2.141),.209,mint,1.016,t,.391,.631)
-         fx.stroke(center,local(-.022,end+1.834),.09,opal,.86,t,.07,.55)
+         fx.stroke(center,nose(2.141),.209,mint,1.016,t,.391,.631)
+         fx.stroke(center,nose(1.834),.09,opal,.86,t,.07,.55)
          sparks(t,true)
       }
    }
-   if(litTips(s)){
-     for(const tip of tips){
-       const pos=pin(tip,.024),pulse=1+.12*Math.cos(t*9.4)
-       fx.glow(pos,.96,amber,pulse*.91,t,.18)
-       fx.glow(pos,.446,pearl,pulse*1.27,t,.67)
-       fx.stroke(pos,pin(tip,.84),.184,amber,.91,t,.147,.184)
-       fx.stroke(pos,pin(tip,.683),.082,pearl,.984,t,.164,.208)
-       for(let i=0;i<13;i++){
-         const k=(i*.631+t*1.64)%1
-         const r=.038+.215*k*k,theta=i*2.39996
-         const pt=f=>point(tip,r*Math.sin(theta),-1.22-pendantExtension-.77*(k+f),.128+r*Math.cos(theta))
-         fx.stroke(pt(0),pt(.086),.011,pearl,Math.sin(k*Math.PI)*1.08,t,i,.071)
-       }
-     }
-   }
+   if(litTips(s))pulse.draw(exposure)
    return energy
  }
- // Reserve a camera margin for the light cones. Geometry stays the source for selection.
+ // Reserve negative space for the streaks and let their far ends leave the frame. Geometry stays the source for selection.
  function bounds(s){
    if(glowing(s))return radiance(fx,joints,s)
-   if(litTips(s))return tips.map(tip=>pin(tip,.882))
+   if(litTips(s))return tips.map(tip=>tipAt(tip,s.context?1.95:4.38))
    if(!isSolo(s)||s.clay)return []
-   if(s.mode==='thrust')return [local(.152,-1.921),local(.491,-.681),local(-.181,-.68)]
-   if(s.mode==='ray')return [local(-.029,end+2.162),local(.487,end),local(-.432,end)]
-   if(s.mode==='glint')return [local(0,end+.47),local(.413,end),local(-.366,end)]
+   if(s.mode==='thrust')return [tail(1.921),tail(.681,.34),tail(.681,-.34)]
+   if(s.mode==='ray')return [nose(2.162),nose(0,.487),nose(0,-.432)]
+   if(s.mode==='glint')return [nose(.47),nose(0,.413),nose(0,-.366)]
    return []
  }
- return {frame,bounds,live:s=>!s.angle&&!s.clay&&(glowing(s)||wingsOn(s)||litTips(s)||s.mode==='pulse'||isSolo(s)&&['glint','thrust','ray'].includes(s.mode))}
+ return {frame,bounds,expose:pulse.expose,litTips,live:s=>!s.angle&&!s.clay&&(glowing(s)||wingsOn(s)||litTips(s)||s.mode==='pulse'||isSolo(s)&&['glint','thrust','ray'].includes(s.mode))}
 }

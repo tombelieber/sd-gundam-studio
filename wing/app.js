@@ -12,11 +12,13 @@ let playing=!params.has('t')&&!reduced.matches,loop=true,spin=false,speed=1
 let stage,request=0,last=0,sample,old,transition=1,laps=0,chapter='',refer
 const hints={
  launch:'八枚先沿各自翼葉直飛，清出整段翼架後先轉向。用 ¼× 或逐格檢視。',
- down:'正常空架沿用指定配色。光效按展開光翼推演，可揀「光之翼 · 光色」檢視。',
+ down:'窄 Y 收貼翼架。揀「闊 Y」可以同一角度比較光翼輪廓。',
+ wide:'外翼向外多開 13°，內翼多開 5°。背包同上方翼片保持原位。',
+ yShift:'保持收翼，由窄 Y 緩緩張開，再回到原來角度。',
  open:'空架沿用原本 Studio。金色止於內側，翼尖維持深色。',
  bare:'保留原本 Studio 嘅收翼輪廓同短金色內襯。',
- cruise:'兩個主噴口上下排列，側邊只有散熱氣流。',
- boost:'推進強度同氣流一齊增加，主尾流固定喺上下兩個噴口。',
+ cruise:'兩翼輕輕向後掠。切到側面睇翼尖同主噴口方向。',
+ boost:'翼根隨推力向後轉，氣流同兩股主尾流一齊加強。',
  ready:'八枚沿翼架滑出一小段，懸停並保持原來嘅角度。',
  recall:'收光、歸位、停定，再沿翼架滑入扣實。',
  ignite:'每組光翼由翼根開始，逐對伸展到翼尖。',
@@ -49,7 +51,7 @@ function refreshCaption(s,initial){
  $('code').textContent=(active==='reel'?'REEL  /  ':'')+(index>=0?'STATE  0'+(index+1):s.shot==='pack'?'BACKPACK':'DRAGOON')
  $('hull').disabled=s.shot!=='pack'
  $('description').textContent=hints[s.id]||'拖動旋轉，捲動或雙指縮放。開啟 Nano 對照可以檢視原圖、來源同個別角度。'
- const guide=s.id==='hinges'?base==='bare'||base==='open'?'empty':base==='down'||base==='light'?'light':'full':s.ref
+ const guide=s.id==='hinges'?base==='bare'||base==='open'?'empty':base==='down'||base==='wide'||base==='light'?'light':'full':s.ref
  refer(['boost','cruise'].includes(s.id)?'drive':guide)
 }
 function choose(id){
@@ -123,14 +125,14 @@ function button(label,parent,fn,id){
  return el
 }
 function setup(){
- for(const [i,id] of Object.keys(poses).entries()){
-   const label=rows[i>>1]
-   if(!(i%2)){
-     const el=document.createElement('span');el.textContent=label;$('poses').append(el)
-   }
-   button(poses[id][0],'poses',()=>choose(id),id).setAttribute('aria-label',titles[id])
+ const layout=[['spread','fold'],['open','bare'],['light','yShift'],['down','wide']]
+ for(const [i,ids] of layout.entries()){
+   const el=document.createElement('span');el.textContent=rows[i];$('poses').append(el)
+   for(const id of ids)button((poses[id]||actions[id])[0],'poses',()=>choose(id),id).setAttribute('aria-label',titles[id])
  }
- for(const [i,id] of Object.keys(actions).entries())button(titles[id],i<8?'pack':'free',()=>choose(id),id)
+ for(const [i,id] of Object.keys(actions).entries()){
+   if(id!=='yShift')button(titles[id],i<8?'pack':'free',()=>choose(id),id)
+ }
  for(const [title,a,b] of [['後',180,0],['側',270,0],['前',0,0],['俯',180,90],['仰',180,-90]])button(title,'preset',()=>{stopSpin();angle(a,b,true)})
  for(let a=0;a<360;a+=5)$('yaw').add(new Option(a+'°',a))
  for(let b=90;b>=-90;b-=5)$('pitch').add(new Option(b+'°',b))
@@ -167,17 +169,30 @@ async function boot(){
  const bytes=Uint8Array.from(atob($('geometry').textContent),c=>c.charCodeAt(0))
  $('geometry').remove()
  stage=await studio(canvas,bytes,JSON.parse($('catalog').textContent),requestDraw)
- refer=gallery((...v)=>{if(!v.length){stage.release();return} spin=false;pressed('spin',false);seek(t);angle(...v)},resize,id=>{
-   if(id==='cruise')base='spread'
+ refer=gallery((yaw,el,reset,match,seconds)=>{
+   if(yaw===undefined){stage.release();return}
+   spin=false;pressed('spin',false)
+   seek(seconds??t);angle(yaw,el,reset,match)
+ },resize,(id,preset='spread')=>{
+   base=preset
+   if(options.context){pressed('hull',false);options.context=false}
    choose(id)
-   seek(({cruise:0,launch:1.55,cooling:1.8,dash:1.6,shoot:1.1,twin:2.35})[id]??0)
+   seek(({cruise:0,launch:1.04,cooling:1.8,dash:1.6,shoot:1.1,twin:2.35,ignite:1.35,down:1.5,wide:1.5})[id]??0)
  })
  setup()
  new ResizeObserver(resize).observe(canvas)
  playback(playing)
  if(request)cancelAnimationFrame(request)
  tick(performance.now())
- if(params.has('compare'))$('ref')?.click()
+ if(params.has('compare')){
+    $('ref').click()
+    const plate=params.get('compare')
+    if([...$('plate').options].some(opt=>opt.value===plate)){
+       $('plate').value=plate;$('plate').dispatchEvent(new Event('change'))
+       const cell=Number(params.get('cell'))
+       if(Number.isInteger(cell)&&cell>0&&cell<=12)for(let i=0;i<cell;i++)$('nextRef').click()
+    }
+ }
  $('loading').hidden=true;document.body.setAttribute('aria-busy','false')
 }
 boot().catch(error=>{console.error(error);$('loading').textContent='未能載入模型，請用支援 WebGL 2 嘅瀏覽器。'

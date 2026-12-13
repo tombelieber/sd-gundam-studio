@@ -10,15 +10,16 @@ export const mix=(a,b,u)=>a+(b-a)*u
 export const poses={
  spread:['展開',1,0,0,'full'], fold:['正常',0,0,0,'fold'],
  open:['展開',1,2,0,'empty'], bare:['正常',0,2,0,'bare'],
- light:['展開',1,2,1,'light'], down:['正常',0,2,1,'down'],
+ light:['展開',1,2,1,'light'], down:['窄 Y',0,2,1,'breadth'], wide:['闊 Y',0,2,1,'breadth'],
 }
-export const rows=['龍騎兵掛載','龍騎兵離架','離架＋光之翼']
+export const rows=['龍騎兵掛載','龍騎兵離架','光之翼','收翼角度']
 export const actions={
  hinges:['展開・收合',4.8,'full'], ready:['預備發射',3.2,'ready'], launch:['噴射分離',3.3,'lift'],
  ignite:['光翼展開',4.8,'light'], cruise:['巡航',5,'full'], boost:['強推進',4.5,'light'],
  cooling:['散熱氣流',4.5,'root'], recall:['回收扣合',3.5,'ready'],
  drift:['移動',4.5,'solo'], dash:['加速',3.4,'jet'], shoot:['射擊',3.2,'shot'],
- swarm:['環繞連射',12,'shot'], twin:['雙機合刃',4.5,'duet'], pierce:['近戰貫穿',6,'duet']
+ swarm:['環繞連射',12,'shot'], twin:['雙機合刃',4.5,'duet'], pierce:['近戰貫穿',6,'duet'],
+ yShift:['窄闊切換',4.8,'breadth']
 }
 export const titles=Object.fromEntries(Object.entries(poses).map(([id,[label,k,gate,light]])=>
  [id,label+' · '+rows[light?2:gate?1:0]]))
@@ -39,9 +40,14 @@ export function frame(id,t,base='spread'){
  }
  const phase=poses[id]||poses[base]||poses.spread
  let [,k,gate,light]=phase
+ let aperture=phase===poses.wide?1:0
  let power=0,heat=0,stress=0,bank=0,burst=0,fan=0
  const r=(a,b)=>ramp(t,a,b),p=(a,b,c,d)=>pulse(t,a,b,c,d)
  const wave=Math.sin(t*2*Math.PI/duration(id))
+ if(id==='yShift'){
+    k=0;light=1;gate=2
+    aperture=p(.26,1.68,2.8,4.4)
+ }
  if(id==='hinges')k=p(.24,2.04,2.71,4.54)
  if(['launch','ready','recall','ignite'].includes(id)){
     k=id==='ignite'?k:1
@@ -70,7 +76,7 @@ export function frame(id,t,base='spread'){
    fan=(.028+.038*Math.sin(3.1*t))*power
  }
  const ref=poses[id]?.[4]||actions[id][2]
- return {id,t,k,gate,light,power,heat,stress,bank,burst,fan,ref,
+ return {id,t,k,gate,light,aperture,power,heat,stress,bank,burst,fan,ref,
    shot:single.includes(id)?'single':['swarm','pierce'].includes(id)?'field':'pack'}
 }
 // Switching a still is a short gesture. Retract the light before docking,
@@ -78,7 +84,7 @@ export function frame(id,t,base='spread'){
 export function interpolate(a,b,u){
  if(!a||a.shot!=='pack'||b.shot!=='pack'||u>=1)return b
  const o={...b}
- for(const key of ['power','heat','bank','stress','burst','fan','k'])o[key]=mix(a[key],b[key],ramp(u,0,1))
+ for(const key of ['power','heat','bank','stress','burst','fan','k','aperture'])o[key]=mix(a[key],b[key],ramp(u,0,1))
  o.gate=mix(a.gate,b.gate,ramp(u,a.light>b.light?.32:0,b.light>a.light?.61:1))
  o.light=mix(a.light,b.light,ramp(u,b.gate>a.gate?.54:0,b.gate<a.gate?.42:1))
  return o

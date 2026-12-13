@@ -28,13 +28,17 @@ export function groupShells(model, material, retainLights=false) {
      const base=m.color.clone().convertLinearToSRGB()
      const attr=new Float32Array(g.attributes.position.count*4)
      let property=m.metalness
-     if(m.name==='Channel shade')property=1.1
-     if(m.name==='Channel crest')property=1.2
-     if(m.name==='Channel lip')property=1.3
-     if(m.name==='Sensor')property=4
+     if(m.name==='K bronze')property=1.51
+     if(m.name==='K champagne')property=1.61
+     if(m.name==='K silk')property=1.71
+     if(m.name==='Clasp shade')property=1.1
+     if(m.name==='Clasp crest')property=1.2
+     if(m.name==='Clasp lip')property=1.3
+     const coat=m.name.replace(/^Head /,'')
+     if(coat==='Sensor')property=4
      if(m.name==='Rose'||m.name==='Peach')property=5
-     if(m.name==='Optic'||m.name==='Core')property=3
-     if(m.name==='Gold'||m.name==='Trim')property=2
+     if(coat==='Optic'||coat==='Core')property=3
+     if(coat==='Gold'||coat==='Trim')property=2
      if(root.name.startsWith('ZGMF')&&m.name==='Gold')property=2.04
      for(let i=0;i<attr.length;i+=4){attr[i]=base.r;attr[i+1]=base.g;attr[i+2]=base.b;attr[i+3]=property}
      g.setAttribute('paint',new T.BufferAttribute(attr,4))
@@ -45,7 +49,7 @@ export function groupShells(model, material, retainLights=false) {
    const g=mergeGeometries(geometryList)
    const family=root.userData.name||root.name
    const band=family==='Helmet'?1:family.startsWith('Shoulder')?2:family.startsWith('Elbow')?3:family.startsWith('Upper arm')?4:family.startsWith('ZGMF')?5:family.startsWith('Bloom')?6:family.startsWith('Plume')?7:/^(Fan|Backpack|Dorsal|Leaf|Crest)/.test(family)?8:/^(Pelvis|Skirt|Rear flap|Binder|Trim|Offset|Return|Cameo|Sash)/.test(family)?9:0
-   g.setAttribute('zone',surfaceData(g,primitives,band))
+   g.setAttribute('zone',surfaceData(g,primitives,band,family))
    g.computeBoundingSphere()
    const result=new T.Mesh(g,material)
    result.name='Surface '+root.name
@@ -66,7 +70,7 @@ export function enamel(renderer,camera,scene) {
  const depthOnly=new T.MeshBasicMaterial({colorWrite:false})
  const viewToLight=new T.Matrix4()
  const key=new T.Vector3(-.47,1.03,.578).normalize()
- const uniforms={uncovered:{value:0},viewToLight:{value:viewToLight},shadow:{value:zmap},key:{value:key},clay:{value:0},energy:{value:0},flash:{value:0}}
+ const uniforms={pulseLight:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},viewToLight:{value:viewToLight},shadow:{value:zmap},key:{value:key},clay:{value:0},energy:{value:0},flash:{value:0}}
  const material=new T.ShaderMaterial({
  uniforms,
  vertexShader:`
@@ -98,7 +102,19 @@ export function enamel(renderer,camera,scene) {
  uniform vec3 key;
  uniform mat4 viewToLight;
  uniform highp sampler2DShadow shadow;
- uniform float clay,energy,flash,uncovered;
+ uniform float clay,energy,flash;
+ uniform vec4 pulseLight[2];
+ vec3 reflected(vec3 c,vec3 N,vec3 V,vec4 light){
+    vec3 toLight=mat3(viewMatrix)*(light.xyz-p);
+    float r=length(toLight);
+    vec3 L=toLight/max(r,.00001);
+    float power=light.w/(1.+r*r*.73);
+    float angle=max(0.,dot(N,L));
+    float glint=pow(max(dot(normalize(V+L),N),0.),9.);
+    float edge=pow(1.-clamp(dot(V,N),0.,1.),2.);
+    return c+vec3(1.,.65,.198)*power*(.389+angle*.643+.557*edge)
+          +vec3(1.,.91,.57)*power*glint*.93;
+ }
  ${wingCoat}
  float readShadow(vec3 normal, float light){
     vec3 q=(viewToLight*vec4(-v+normal*(.014-.008*light),1.)).xyz*.5+.5;
@@ -115,15 +131,13 @@ export function enamel(renderer,camera,scene) {
  vec3 bodyFinish(vec3 N, vec3 V, float f, float lit, float facing, float rim){
     float d=f+.077*N.y+.024*clamp(p.y,-3.,3.);
     vec3 base=mix(dye.rgb,vec3(.81,.834,.904),clay);
-    float channel=step(1.05,dye.w)*(1.-step(1.35,dye.w));
-    float reveal=channel*uncovered*(1.-clay);
-    vec3 lining=dye.w<1.15?vec3(.796,.482,.108):(dye.w<1.25?vec3(.973,.747,.264):vec3(1.,.948,.659));
-    base=mix(base,lining,reveal);
-    float m=mix(min(dye.w,.86),.46+.26*uncovered,channel)*(1.-clay);
+    // Separate metallic surfaces. A rigid, recessed shell physically masks them.
+    float latch=step(1.05,dye.w)*(1.-step(1.35,dye.w))*(1.-clay);
+    float m=mix(min(dye.w,.86),.72,latch)*(1.-clay);
     float white=smoothstep(.52,.88,min(base.g,base.b));
     float dark=1.-smoothstep(.16,.48,max(base.r,base.g));
     float blue=smoothstep(.2,.74,base.b-base.r);
-    float gold=abs(dye.w-2.)<.1?1.-clay:reveal;
+    float gold=abs(dye.w-2.)<.1?1.-clay:latch;
     vec3 shade=mix(vec3(.36,.388,.521),vec3(.579,.614,.752),smoothstep(-.45,-.101,d));
     shade=mix(shade,vec3(.767,.821,.945),smoothstep(.035,.328,d));
     shade=mix(shade,vec3(1.017,1.018,1.045),smoothstep(.505,.888,d));
@@ -292,9 +306,12 @@ export function enamel(renderer,camera,scene) {
        vec3 optic=mix(vec3(.028,.591,.836),vec3(.038,.91,.988),smoothstep(.94,2.51,p.y));
        if(abs(panelPoint.w-1.)<.1){
            float t=smoothstep(.0,.28,abs(panelPoint.x));
-           optic=mix(vec3(.164,.789,.981),vec3(.015,.934,1.),1.-t);
-           optic*=1.-.124*smoothstep(.119,.236,abs(panelPoint.x));
-           eye+=vec3(.00,.006,.074)*smoothstep(-.161,.02,panelPoint.y);
+           // Only the two visible camera panes and eye glass feed the existing bloom.
+           optic=mix(vec3(.074,.826,1.),vec3(.448,.965,1.),1.-t);
+           optic*=1.-.084*smoothstep(.146,.235,abs(panelPoint.x));
+           float core=smoothstep(.175,.245,base.b);
+           eye=mix(vec3(1.,.643,.116),vec3(1.,.911,.474),core);
+           eye+=vec3(0.,.037,.096)*core*smoothstep(-.33,-.11,panelPoint.y);
        }
        c=mix(dye.w>3.5?optic:eye,c,clay);
     }
@@ -326,11 +343,20 @@ export function enamel(renderer,camera,scene) {
        c+=lift*(.22+.78*pearlEdge)*vec3(.091,.096,.093);
        c+=vec3(.062,.082,.105)*rim*lift;
        // Recessed surfaces read as subdued ochre with a narrow pale highlight.
-       float glint=step(1.24,dye.w)*reveal;
+       float glint=step(1.24,dye.w)*latch;
        vec3 hue=mix(vec3(.605,.398,.17),vec3(.952,.776,.382),smoothstep(-.18,.72,d));
        hue+=vec3(.173,.156,.188)*glint+vec3(.091,.085,.081)*rim;
-       c=mix(c,hue,reveal*.84);
-       c=mix(c,c*vec3(.87,.802,.772)+vec3(.029,.032,.044),gold*(1.-reveal));
+       c=mix(c,hue,latch*.84);
+       c=mix(c,c*vec3(.87,.802,.772)+vec3(.029,.032,.044),gold*(1.-latch));
+    }
+    // Restrict the champagne finish to the inlaid facets. The hot glint
+    // shifts in their local frame as the camera arcs around the enamel.
+    if(dye.w>1.48&&dye.w<1.76&&clay<.5){
+       float a=panelPoint.y+panelPoint.z*.74+.48*abs(N.x)-.17*N.y;
+       float slash=pow(max(0.,cos(a*6.37-.44)),32.);
+       vec3 polish=base*mix(vec3(.64,.62,.62),vec3(1.,.98,.99),.42+.58*max(f,0.));
+       polish+=vec3(.205,.212,.228)*slash*(.65+.35*lit)+vec3(.094,.071,.051)*rim;
+       c=mix(polish,base,.18);
     }
     return c;
  }
@@ -342,6 +368,9 @@ export function enamel(renderer,camera,scene) {
     float rim=pow(1.-facing,3.);
     vec3 c=bodyFinish(N,V,f,lit,facing,rim);
     if(coat.x>.5 && clay<.5) c=mix(c,wingFinish(N,V,f,lit,rim),.68);
+    for(int i=0;i<2;i++){
+       if(pulseLight[i].w>.0001)c=reflected(c,N,V,pulseLight[i]);
+    }
     gl_FragColor=vec4(c,1.);
  }`})
  function cast(){

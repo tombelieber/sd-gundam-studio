@@ -1,5 +1,6 @@
+import {inspection} from './focus'
 import {stillLens} from './framing'
-import {mountWing} from './rig'
+import {mountWing,hingeDepth} from './rig'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -12,7 +13,7 @@ import {ramp,mix} from './score'
 const {sin,cos,PI}=Math
 const deg=PI/180
 const packView={boost:[-128,17],cruise:[-134,16],cooling:[-134,13],
- fold:[-154,7],bare:[-154,7],down:[-158,7],spread:[-165,7]}
+ fold:[-154,7],bare:[-154,7],down:[180,0],wide:[180,0],yShift:[180,0],spread:[-165,7]}
 export function defaultView(s){
  return packView[s.id]||(s.shot==='single'?[7,12]:s.shot==='field'?[179,7]:[-174,5])
 }
@@ -23,15 +24,24 @@ export async function studio(canvas,bytes,manifest,invalidate){
  const {scene:model}=await new GLTFLoader().parseAsync(bytes.buffer,'')
  const effects=air(scene,camera)
  const assembly=mountWing(scene,model,manifest,model=>groupShells(model,paint.material),effects)
+ const focus=inspection(assembly,camera)
  const glows=radiators(assembly.wings,camera)
  const controls=new OrbitControls(camera,canvas)
  controls.enablePan=false;controls.enableDamping=false;controls.minDistance=6;controls.maxDistance=53
  const eye=v(),target=v()
- let writing=false,frameStill=false,matched=null
+ let writing=false,frameStill=false,matched=null,detail=false
  controls.addEventListener('change',()=>{if(!writing)invalidate()})
  function setAngle(yaw,pitch,reset=false,match=false){
-    frameStill=match;matched=null
-    const radius=reset?25:camera.position.distanceTo(controls.target)||25
+    frameStill=match===true;matched=null;detail=typeof match==='string'?match:false
+    if(match&&typeof match==='object'){
+       const direction=v().setFromSphericalCoords(1,(90-pitch)*deg,yaw*deg)
+       const target=v(...match.target)
+       // Reconstruct the original calibration against the rig origin. A newly
+       // shortened mount must not move the camera relative to the wing tips.
+       target.z+=hingeDepth
+       matched={...match,target,direction}
+    }
+    const radius=matched?matched.radius:reset?25:camera.position.distanceTo(controls.target)||25
     camera.position.setFromSphericalCoords(radius,(90-T.MathUtils.clamp(pitch,-89.95,89.95))*deg,yaw*deg).add(controls.target)
     writing=true;controls.update();writing=false
  }
@@ -53,10 +63,10 @@ export async function studio(canvas,bytes,manifest,invalidate){
        const open=ramp(k,0,.81)
        const standby=ramp(gate,0,1)*(1-ramp(gate,1,2))
        target.y=mix(-1.32-.77*light,.26,open)
-       w=mix(7.46,14.4,open)+(2.34+2.95*open)*light+2.89*standby
+       w=mix(7.46,14.4,open)+mix(4.94,5.29,open)*light+2.89*standby
        h=mix(8.41,10.92,open)+(2.37+1.64*open)*light+2.09*standby
        if(id==='ready'||id==='launch'||id==='recall'){w=id==='launch'?23.4:Math.max(w,17.33);h=id==='launch'?19.1:Math.max(h,12.92)}
-       if(id==='ignite'){w=mix(9.8,19.34,open);h=mix(10.78,14.9,open);target.y=mix(-2.09,.26,open)}
+       if(id==='ignite'){w=mix(12.4,19.34,open);h=mix(10.78,14.9,open);target.y=mix(-2.09,.26,open)}
        if(id==='cooling'&&!context){w=6.82;h=4.82;target.set(0,.43,-.48)}
        if(context){target.y=mix(-.67,-.12,open);h=Math.max(h,11.5);w=Math.max(w,10.23)}
     }else if(s.shot==='single'){
@@ -75,6 +85,10 @@ export async function studio(canvas,bytes,manifest,invalidate){
        target.copy(matched.target)
        w=h=matched.span*25/matched.radius
     }
+    if(detail&&!context){
+       const span=focus.frame(detail,target)
+       if(span)w=h=span
+    }
     controls.target.copy(target)
     camera.position.copy(target).add(eye)
     camera.zoom=50*Math.tan(13*deg)/Math.max(w/camera.aspect,h)
@@ -83,21 +97,24 @@ export async function studio(canvas,bytes,manifest,invalidate){
  }
  function draw(s,clock,{context,space,seed}){
     effects.clear()
-    const {uncovered,flash}=assembly.update(s,clock,{context,seed})
+    const {flash}=assembly.update(s,clock,{context,seed})
     lens(s,context)
-    paint.uniforms.uncovered.value=uncovered
     const strength=glows.sample(clock,1,s.burst*.44+.06+s.power*.15,s.shot==='pack'&&s.light>.001)
+    if(detail&&!context){
+       if(detail==='seat'||detail==='core')effects.clear()
+       focus.enter(detail,target)
+    }
     effects.flush()
     const p=post.uniforms
     p.clock.value=clock;p.pan.value.set(.015*sin(clock*.41),.013*cos(clock*.39))
     p.tabletop.value=space?0:2
     p.energy.value=paint.uniforms.energy.value=strength
     p.flare.value=paint.uniforms.flash.value=.185*s.burst+.095*flash
-    paint.cast();post.draw()
+    paint.cast();post.draw();focus.leave()
  }
  resize()
  function release(){
-   if(matched){const [az,el]=readAngle();setAngle(az,el,true);invalidate()}
+   if(matched||detail){const [az,el]=readAngle();setAngle(az,el,true);invalidate()}
  }
  return {draw,setAngle,readAngle,resize,release}
 }

@@ -17,11 +17,11 @@ export function composite(renderer,scene,camera) {
  }))
  const halo=bloom(renderer,ortho,rt.texture)
  const size=new T.Vector2()
- const uniforms={inkDetail:{value:0},tabletop:{value:0},nebula:{value:0},eyes:{value:[new T.Vector3(),new T.Vector3()]},headOn:{value:0},gleam:{value:0},img:{value:rt.texture},zbuf:{value:rt.depthTexture},res:{value:size},paper:{value:0},pixel:{value:1},plain:{value:0},radiance:{value:halo.near},mist:{value:halo.far},zoom:{value:1},flare:{value:0},energy:{value:0},clock:{value:0},pan:{value:new T.Vector2()}}
+ const uniforms={pulseStudy:{value:0},inkDetail:{value:0},tabletop:{value:0},nebula:{value:0},eyes:{value:[new T.Vector3(),new T.Vector3()]},headOn:{value:0},gleam:{value:0},img:{value:rt.texture},zbuf:{value:rt.depthTexture},res:{value:size},paper:{value:0},pixel:{value:1},plain:{value:0},radiance:{value:halo.near},mist:{value:halo.far},zoom:{value:1},flare:{value:0},energy:{value:0},clock:{value:0},pan:{value:new T.Vector2()}}
  const pass=full(uniforms,`
  uniform sampler2D img,zbuf,radiance,mist;
  uniform vec2 res,pan;
- uniform float pixel,paper,plain,zoom,flare,energy,clock,nebula,tabletop,inkDetail;
+ uniform float pulseStudy,pixel,paper,plain,zoom,flare,energy,clock,nebula,tabletop,inkDetail;
  float depth(vec2 p){float z=texture2D(zbuf,p).x;return 24./(80.-79.7*z);}
  ${galaxy}
  ${sparkle}
@@ -40,6 +40,10 @@ export function composite(renderer,scene,camera) {
       vec3 pearlBg=vec3(.842,.865,.895)+vec3(.133,.117,.108)*l;
       sky=mix(inkBg,pearlBg,paper);
       if(tabletop>1.5)sky=mix(vec3(.112,.139,.185),vec3(.148,.181,.232),l);
+      if(pulseStudy>.5&&paper<.5){
+         float lift=exp(-dot(p-vec2(.22,.07),p-vec2(.22,.07))*2.73);
+         sky=mix(vec3(.048,.069,.103),vec3(.11,.135,.181),lift);
+      }
       vec2 d=abs(fract(p*16.-.5)-.5)/max(fwidth(p*16.),vec2(.00001));
       sky+=vec3(.032,.043,.069)*(1.-2.*paper)*(1.-smoothstep(.4,1.05,length(d)));
    }

@@ -118,5 +118,28 @@
   "lateral": 0.233,
   "lift": 0.087,
   "offset": 0.085,
-  "lustre": 0.214
+  "lustre": 0.214,
+  "profile": {
+    "heel": -0.055,
+    "inside": 0.728,
+    "tip": 0.192,
+    "outside": 0.162,
+    "sideCentre": -0.146,
+    "cheekCentre": 0.263,
+    "heelCentre": 0.348,
+    "pocket": 2.95
+  },
+  "vent": {
+    "centre": [
+      1.0225,
+      0.8495,
+      0.316
+    ],
+    "axis": [
+      0.323,
+      0.624
+    ],
+    "length": 0.51,
+    "width": 0.127
+  }
 }

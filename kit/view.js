@@ -4,7 +4,8 @@ import {lightStudy,wingsOn} from './lights'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {groupShells,enamel} from '../enamel'
 import {composite} from '../post'
-import {uncovered} from './poses'
+import {coverTime,cycle} from '../stage/pulse'
+import {pulseFrame} from './pulse-frame'
 import {mounts,chosen,viewAngles} from './mounts'
 
 export async function viewer(canvas,source,manifest,select){
@@ -52,7 +53,8 @@ export async function viewer(canvas,source,manifest,select){
    })
    if(!unit.items.length)throw Error('Unpainted part '+unit.entry.id)
  }
- const lights=lightStudy(scene,camera,joints,parts)
+ const lights=lightStudy(scene,camera,joints,parts,paint.uniforms.pulseLight.value)
+ const framing=pulseFrame(camera,canvas)
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  let stateRef=null
  camera.layers.enable(1)
@@ -71,18 +73,25 @@ export async function viewer(canvas,source,manifest,select){
     camera.aspect=w/h
  }
  let frame=0,play=false,before=0
- function render(time=0){
+ let origin=null,active=false
+ function replay(){origin=null;schedule()}
+ function render(time=0,exposure=undefined){
     if(play&&time){
        controls.update(before?Math.min(.05,(time-before)/1000):0)
        before=time
     }
+    if(active&&!stateRef.angle)framing.follow()
     camera.updateMatrixWorld(true)
     if(stateRef){
        const clock=!time||stateRef.angle||reduced.matches?1.012:time*.001
-       post.uniforms.energy.value=lights.frame(stateRef,clock)
+       const moving=time&&!stateRef.angle&&!reduced.matches
+       if(moving&&active&&origin===null)origin=time
+       const at=exposure??(moving&&active?Math.max(0,(time-origin)*.001)%cycle-.183:coverTime)
+       post.uniforms.energy.value=lights.frame(stateRef,clock,at)
     }
     paint.cast()
-    post.draw()
+    if(active&&!reduced.matches&&(!stateRef.angle||exposure!==undefined))lights.expose(post.draw)
+    else post.draw()
  }
  function schedule(){
     if(!frame)frame=requestAnimationFrame(t=>{frame=0;render(t);if(!document.hidden&&(play||!reduced.matches&&stateRef&&lights.live(stateRef)))schedule()})
@@ -94,7 +103,12 @@ export async function viewer(canvas,source,manifest,select){
  }
  let fitDistance=1
  function update(state,refit='reset'){
-   camera.clearViewOffset()
+   if(refit||!active||!lights.litTips(state))camera.clearViewOffset()
+   if(!active)origin=null
+   const wasActive=active
+   active=lights.litTips(state)
+   if(!refit&&wasActive!==active)refit='frame'
+   post.uniforms.pulseStudy.value=+active
    stateRef=state
    pose(state)
    extent.makeEmpty()
@@ -115,7 +129,6 @@ export async function viewer(canvas,source,manifest,select){
    post.uniforms.tabletop.value=state.angle?2:1
    post.uniforms.inkDetail.value=+(['C','K','L'].includes(state.plate)&&!state.clay)
    post.uniforms.paper.value=+state.paper
-   paint.uniforms.uncovered.value=+uncovered(state)
    post.uniforms.plain.value=paint.uniforms.clay.value=+state.clay
    if(refit){
      const extra=lights.bounds(state)
@@ -132,7 +145,7 @@ export async function viewer(canvas,source,manifest,select){
      const tan=Math.tan(13*Math.PI/180)
      const proj=new T.Matrix4(),b=new T.Box3()
      // Reserve room for the heading and tools on a short mobile stage.
-     const compact=state.plate==='L'&&!state.angle&&canvas.clientWidth<=550
+     const compact=!state.angle&&canvas.clientWidth<=550&&['K','L'].includes(state.plate)
      const inset=canvas.clientWidth<=365?55:68
      const height=compact?Math.max(.3,1-2*inset/canvas.clientHeight):1
      let need=.01
@@ -147,7 +160,11 @@ export async function viewer(canvas,source,manifest,select){
      if(state.context)need=Math.max(state.part?6.8:9.,need*(state.part?2.12:1.51))
      fitDistance=T.MathUtils.clamp(need,state.plate==='L'&&!state.context?40:state.angle?24:9,48)
      camera.zoom=fitDistance/need
-     if(state.angle||(!state.context&&refit==='reset')){
+     if(active&&!state.angle){
+       const f=framing.fit(state.context?visible:focused,extra,state.context)
+       fitDistance=f.distance
+       center.copy(f.center)
+     }else if(state.angle||(!state.context&&refit==='reset')){
        // Box corners overestimate the extent of fins and angled limbs.
        // Project the mesh into the long lens, then centre its actual silhouette.
        const v=new T.Vector3(),offset=new T.Vector3()
@@ -178,6 +195,26 @@ export async function viewer(canvas,source,manifest,select){
        const half=Math.max(horizontal,vertical)
        center.copy(offset.applyMatrix4(r.invert()))
        camera.zoom=fitDistance*tan*ratio/Math.max(half,.007)
+     }
+     if(!state.angle&&state.plate==='*'&&state.mode==='rear'){
+       const read=document.getElementById('read'),tools=document.getElementById('tools')
+       const v=new T.Vector3(),x=canvas.clientWidth/2,y=canvas.clientHeight/2
+       const left=x-read.offsetLeft-read.offsetWidth-3,top=y-read.offsetTop-read.offsetHeight-3
+       const right=tools.offsetLeft-x-3,bottom=tools.offsetTop-y-3
+       r.lookAt(prior,v,camera.up).setPosition(center).invert()
+       let limit=camera.zoom
+       for(const o of focused){
+         if(o.userData.item.plate!=='J')continue
+         proj.multiplyMatrices(r,o.matrixWorld)
+         const pos=o.geometry.attributes.position
+         for(let i=0;i<pos.count;i++){
+           v.fromBufferAttribute(pos,i).applyMatrix4(proj)
+           const depth=(fitDistance-v.z)*tan/y
+           if(v.x<0&&v.y>0)limit=Math.min(limit,depth*Math.max(-left/v.x,top/v.y))
+           if(v.x>0&&v.y<0)limit=Math.min(limit,depth*Math.max(right/v.x,-bottom/v.y))
+         }
+       }
+       if(limit>0)camera.zoom=limit
      }
      controls.minDistance=Math.min(13,fitDistance*.28)
      controls.maxDistance=Math.min(62,fitDistance*3.1)
@@ -219,5 +256,5 @@ export async function viewer(canvas,source,manifest,select){
       translation:o.position.toArray(),rotation:o.quaternion.clone().normalize().toArray(),scale:o.scale.toArray()
     }]))
  }
- return {update,align,render,spin,dimensions,renderer,jointPose}
+ return {update,align,render,spin,dimensions,renderer,jointPose,replay}
 }

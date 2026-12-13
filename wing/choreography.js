@@ -1,13 +1,13 @@
 import * as T from 'three'
-import fan from '../fans.json'
-import {v,point,pink,green,ice,white} from './flow'
-import {clamp,mix,ramp,pulse} from './score'
+import {nose,seamPose,pairLight} from './mating'
+import {flyby,watch} from './formation'
+import {v,pink,green,ice,white} from './flow'
+import {clamp,ramp,pulse} from './score'
 
 const {PI,sin,cos}=Math,tau=PI*2
 const Y=v(0,1,0)
 const q=new T.Quaternion()
 const scatter=x=>{const y=sin(42.801*x+38.36)*87325.19;return y-Math.floor(y)}
-const tip=w=>point(w.carrier,-w.side*fan.flank[w.i]*.132,fan.length[w.i]-fan.socket,0)
 function place(w,p,dir,roll){
  const o=w.carrier
  o.visible=true
@@ -36,34 +36,40 @@ export function solo(wings,fx,{id,t},clock){
  const a=.27+sin(u*tau)*.114
  const normal=v(-sin(a),cos(a),0)
  const direction=v(cos(a),sin(a),.08*cos(tau*u))
- const tips=[]
- for(let i=0;i<(twin?2:1);i++){
-    const w=wings[i],side=i===0?1:-1
-    const root=v(x,.32*sin(u*tau*2)+x*.25,.34*cos(u*tau))
-    if(twin)root.addScaledVector(normal,side*mix(1.02,.551,merge))
-    const axis=direction.clone().addScaledVector(normal,twin?-side*(.035+.075*merge):0)
-    place(w,root,axis,twin?.02:sin(tau*u)*.58-.38)
-    const p=tip(w)
-    tips.push(p)
-    fx.exhaust(w,.27+.72*boost+.14*shift,clock,boost+.1+.16*sin(u*PI))
-    if(shot){
-       fx.flare(p,charge,clock)
-       sparks(fx,p,charge,clock,green)
-       const end=p.clone().addScaledVector(direction,5.9*beam)
-       fx.stroke(p,end,.162,green,beam,clock,.3,.53)
-       fx.stroke(p,end,.052,white,.82*beam,clock,1,.58)
-       fx.flashRing(p,clamp((t-.88)/.63),.74,green,1.46)
-    }
-    if(twin){
-       const k=pulse(t,.16,.63,3.7,4.36)
-       fx.blade(p,p.clone().addScaledVector(direction,2.09*k),k*(1-merge),clock)
-    }
- }
+ direction.normalize()
+ const root=v(x,.32*sin(u*tau*2)+x*.25,.34*cos(u*tau))
+ const push=w=>fx.exhaust(w,.27+.72*boost+.14*shift,clock,boost+.1+.16*sin(u*PI))
  if(twin){
-    const p=tips[0].clone().lerp(tips[1],.5)
-    fx.blade(p,p.clone().addScaledVector(direction,2.15+1.02*boost),merge,clock)
-    sparks(fx,p,1.2*pulse(t,1.39,1.69,1.82,2.22),clock,[1.15,.475,.2])
-    fx.flashRing(p,clamp((t-1.56)/.46),.57,pink,1.39)
+    // Left and right copies of the same index have matching lengths and
+    // opposite-handed tooling. Both notches must face out of the seam.
+    const a=wings[0],b=wings[4]
+    const gap=.737*(1-merge)
+    for(const w of [a,b]){
+       const {p,q}=seamPose(w,root,direction,normal,gap)
+       const o=w.carrier
+       o.position.copy(p);o.quaternion.copy(q);o.visible=true
+       o.updateMatrixWorld(true)
+       push(w)
+    }
+    const k=pulse(t,.16,.63,3.7,4.36)
+    const contact=pairLight(a,b,fx,direction,k,(2.09+1.08*boost)*k,clock)
+    if(contact){
+       sparks(fx,contact,1.2*pulse(t,1.73,1.79,1.86,2.17),clock,[1.15,.475,.2])
+       fx.flashRing(contact,clamp((t-1.73)/.41),.57,pink,1.39)
+    }
+    return
+ }
+ const w=wings[0]
+ place(w,root,direction,sin(tau*u)*.58-.38)
+ push(w)
+ if(shot){
+    const p=nose(w)
+    fx.flare(p,charge,clock)
+    sparks(fx,p,charge,clock,green)
+    const end=p.clone().addScaledVector(direction,5.9*beam)
+    fx.stroke(p,end,.162,green,beam,clock,.3,.53)
+    fx.stroke(p,end,.052,white,.82*beam,clock,1,.58)
+    fx.flashRing(p,clamp((t-.88)/.63),.74,green,1.46)
  }
 }
 
@@ -100,28 +106,19 @@ export function field(wings,fx,prism,s,t,seed){
  prism.rotation.set(.38*t,.71*t,.25*t)
  let flash=0
  for(const w of wings){
-    const i=w.index,side=i%2===0?1:-1
-    const team=Math.floor(i*.5)
-    const phase=(t+6-team*1.5)%6
-    const link=close?pulse(phase,.03,.53,1.24,1.78):0
+    const i=w.index
+    const team=w.i
+    const roll=.68*sin(i*4.387+t*3.287)+.32*cos(t*1.375+seed+i)
+    const pose=close?flyby(w,t,seed):watch(w,orbit(i,t,seed),roll)
+    const {p,q,phase=0,link=0,direction:travel}=pose
     const flare=close?pulse(phase,.24,.62,1.14,1.68):0
     const pass=close?pulse(phase,.69,.861,.897,1.18):0
-    // Pull the pair together for a single rose streak through the prism,
-    // then peel apart. Blending the same curves backwards also supports seeks.
-    const angle=team*1.57+.4+.35*t
-    const dir=v(cos(angle),sin(angle),.22*sin(angle*2)).normalize()
-    const cross=v(-sin(angle),cos(angle),0)
-    const along=7.55-14.67*ramp(phase,.59,1.31)
-    const p=orbit(i,t,seed)
-    const line=dir.clone().multiplyScalar(along).addScaledVector(cross,side*.535)
-    const roll=.68*sin(i*4.387+t*3.287)+.32*cos(t*1.375+seed+i)
-    const tangent=p.clone().negate().normalize()
-    const travel=dir.clone().negate().addScaledVector(cross,-side*.11)
-    const heading=v().lerpVectors(tangent,travel,link)
-    if(heading.length()<.22)heading.addScaledVector(cross,.23)
-    p.lerp(line,link)
-    place(w,p,heading,roll*(1-link))
-    const end=tip(w)
+    const o=w.carrier
+    o.visible=true
+    o.position.copy(p)
+    o.quaternion.copy(q)
+    o.updateMatrixWorld(true)
+    const end=nose(w)
     const beat=(t+i*.205+scatter(i+seed)*.34)%1.84
     const charge=close?0:pulse(beat,.12,.36,.52,.72)
     const beam=close?0:pulse(beat,.34,.417,.54,.665)
@@ -129,13 +126,13 @@ export function field(wings,fx,prism,s,t,seed){
     fx.flare(end,.95*charge,t)
     if(!close){
        const last=end.clone().multiplyScalar(1-ramp(beat,.34,.411))
-       fx.stroke(end,last,.152,green,beam,t,i,.72)
+       fx.stroke(end,last,.152,green,beam,t,i,.72,i)
        fx.stroke(end,last,.061,white,.81*beam,t,i,.53)
        flash=Math.max(flash,beam)
        fx.flashRing(v(),clamp((beat-.418)*3.28),1.03,green,.68)
-    }else if(side===1){
-       const base=line.clone().addScaledVector(cross,-side*.535).addScaledVector(dir,-3.42)
-       fx.blade(base,base.clone().addScaledVector(dir,-2.46*flare),flare,t)
+    }else if(w.side===-1){
+       // Both transforms are now current, even after a seek or frame reversal.
+       pairLight(wings[team],w,fx,travel,flare,2.46*flare,t)
        fx.flashRing(v(),clamp((phase-.807)/.42),1.48,pink,1.65)
        sparks(fx,v(),pass*1.86,t,[1.26,.6,.18])
        flash=Math.max(flash,pass)
@@ -143,8 +140,7 @@ export function field(wings,fx,prism,s,t,seed){
     if(link<.98){
       let prev=p
       for(let j=1;j<=15;j++){
-        const u=j/15,back=orbit(i,t-u*.42,seed)
-        back.addScaledVector(p.clone().sub(orbit(i,t,seed)),1-u)
+        const u=j/15,back=close?flyby(w,t-u*.25,seed).p:orbit(i,t-u*.42,seed)
         fx.segment(prev,back,.025*(1-u)+.004,ice,(1-u)*.8*(1-link),.59*(1-u)*(1-link));prev=back
       }
     }

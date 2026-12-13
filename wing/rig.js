@@ -8,6 +8,7 @@ import {makePrism,field,solo} from './choreography'
 import {v,point,ice} from './flow'
 import {ramp} from './score'
 const {sin,cos,PI}=Math
+export const hingeDepth=1.536
 
 // Identical poses are sampled by the interactive renderer and Blender exporter.
 export function mountWing(scene,model,manifest,finish,effects){
@@ -16,7 +17,7 @@ export function mountWing(scene,model,manifest,finish,effects){
  const rig=new T.Group()
  rig.add(model);scene.add(rig)
  model.position.sub(joints.Backpack.getWorldPosition(v()))
- model.position.z+=1.536
+ model.position.z+=hingeDepth
  finish?.(model)
  const neighbours=parts.filter(({entry,holder})=>holder.visible&&!['I','J','O'].includes(entry.plate))
  const wings=[]
@@ -32,16 +33,21 @@ export function mountWing(scene,model,manifest,finish,effects){
  function install(s,t){
     const {k,gate,light,power,burst,bank}=s
     const stress=s.id==='launch'?0:s.stress
-    rig.rotation.set(-.076*power+.053*stress,.045*power*sin(2.4*t),bank)
+    rig.rotation.set(-.013*power+.053*stress,.012*power*sin(2.4*t),bank)
     rig.position.set(.067*power*cos(1.94*t),.14*power*sin(t*2.8)+.071*stress,power*.52+stress*.18)
     for(const side of [1,-1]){
        const tag=side>0?'.L':'.R'
        const put=(n,x,y,z)=>{
-          const flex=n.startsWith('Leaf')?power*(2.7+1.94*sin(t*4.2+side+(n==='Leaf0'?0:1.34))):0
-          if(n==='Dorsal')y+=-6.4*power+stress*2.3
-          joints[n+tag].quaternion.copy(rot([x-flex,side*y,side*(z+stress*1.91)]))
+          if(n==='Dorsal')y+=stress*2.3
+          joints[n+tag].quaternion.copy(rot([x,side*y,side*(z+stress*1.91)]))
        }
-       spreadWing(put,k)
+       spreadWing(put,k,s.aperture)
+       // Swing about the local cross-pin. Every tip moves towards -Z even
+       // for a downward-pointing leaf. Rigid shoes, pods and light travel together.
+       const aft=(12.2+.52*sin(4.2*t))*Math.pow(power,.74)*PI/180
+       for(let i=0;i<4;i++){
+          joints['Fan'+i+tag].rotateX(-aft*(1-.135*(i%2)))
+       }
     }
     rig.updateMatrixWorld(true)
     for(const w of wings){
@@ -58,7 +64,8 @@ export function mountWing(scene,model,manifest,finish,effects){
        // Four down-facing tips on each side remain optically separate.
        const width=(.58+.42*k)*Math.pow(progress,.71)
        veil.scale.set(Math.max(.001,width),Math.max(.001,reach*(.82+.18*k)),Math.max(.001,progress))
-       veil.rotation.set(-power*.26-(1-k)*.095,0,side*(1-k)*(i%2?.029:-.026))
+       // The hinge already banks under load. Keep the light in the leaf plane.
+       veil.quaternion.identity()
        veil.updateMatrixWorld(true)
        if(o.visible&&release>.01)effects.exhaust(w,release*(.136+lift*.862+burst*.28),t,.97*lift)
        if(progress>.002){
@@ -69,8 +76,8 @@ export function mountWing(scene,model,manifest,finish,effects){
           for(let m=0;m<22;m++){
              const u=(m*.61803+t*(.318+.231*cos(m+index))+index*.33)%1
              const x=sideX*(.2+.59*sin(7.33*m+index+u*2.2)*(1-u*.69))
-             const z=-.664*u*u+.37*cos(m*4.83+index+u*3.24)
-             const a=point(veil,x,u*depth,z),b=point(veil,x*.98,(u+.007+.021*(m%3))*depth,z-.019)
+             const z=.18*(1-.78*u)*cos(m*4.83+index+u*3.24)
+             const a=point(veil,x,u*depth,z),b=point(veil,x*.98,(u+.007+.021*(m%3))*depth,z*.984)
              effects.segment(a,b,.006+.004*(m%3),[.58,.94,1.21],sin(u*PI)*progress*.79,0)
           }
        }
@@ -88,7 +95,7 @@ export function mountWing(scene,model,manifest,finish,effects){
        if(s.shot==='single')solo(wings,effects,s,clock)
        else flash=field(wings,effects,prism,s,clock,seed)
     }
-    return {flash,uncovered:pack?ramp(s.gate,.07,.72):1}
+    return {flash}
  }
- return {update,wings,joints,rig,prism}
+ return {update,wings,joints,rig,prism,parts}
 }

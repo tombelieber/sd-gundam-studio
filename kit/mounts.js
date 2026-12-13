@@ -10,7 +10,7 @@ import {rot,include,wear,isSolo,isWaist,noCap} from './poses'
 export const adjustment={
  '*':['展翼',37],A:['轉頭',50],B:null,C:['前裙甲',12],D:['抬肩',14],
  E:['屈肘',31],F:['握拳',7],G:['屈膝',16],H:['腳腕',42],I:['展翼',100],
- J:['展翼',87],K:['腰側角度',0],L:['前端伸展',93],M:['長度',88],
+ J:['展翼',87],K:['腰側角度',0],L:['前端伸展',100],M:['長度',88],
  N:['轉向',46],O:['展翼',100]
 }
 const angles={
@@ -26,6 +26,7 @@ export function viewAngles({plate,side,part,context,mode}){
  if(!part&&mode==='leg')return [68,4]
  if(!part&&mode==='rear-clear')return [-111,6]
  if(!part&&mode==='rear')return plate==='K'?[-111,6]:[-155,6]
+ if(!part&&plate==='K'&&mode==='glow')return [49,21]
  if(!part&&plate==='K'&&mode!=='detail')return mode==='side'?[43,10]:[64,11]
  if(!part&&plate==='J'&&mode!=='set'&&!context)return [4,18]
  if(!part&&plate==='I'&&['light','loose','release','open','pulse','wake'].includes(mode))return [-173,6]
@@ -93,7 +94,11 @@ export function mounts(model,manifest){
       if(c==='C')put('Skirt',-68*k,0,0)
       if(c==='G')put('Knee',97*k,0,0)
       if(c==='H')put('Ankle',-28+65*k,0,-17)
-      if(c==='K'&&!isWaist(state))put('Binder',4-91*k,0,22)
+      if(c==='K'&&!isWaist(state)){
+         put('Binder',4-91*k,0,22)
+         if(context&&state.mode==='detail')j('Binder').position.x+=s*.010*T.MathUtils.smoothstep(k,.22,.32)
+         if(context)j('Cameo').rotateX(degToRad(62*k))
+      }
       if(c==='L'&&!paired(state))j('Slide').position.y-=.738*(1-k)
       if(c==='M')j('Bloom').scale.y=.062+.938*k
       if(c==='N')put('Halo',0,(k-.5)*144,0)

@@ -1,7 +1,7 @@
 import {boards} from './handheld'
 import {adjustment,chosen} from './mounts'
 import {viewer} from './view'
-import {modes,defaultMode,isGroup,uncovered} from './poses'
+import {modes,defaultMode,isGroup} from './poses'
 import {canUncap,rearSpread} from './costume'
 import {subset} from './copy'
 const $=id=>document.getElementById(id)
@@ -39,6 +39,7 @@ function applyMode(mode,keepFocus=false){
  if(keepFocus)stopReel()
  if(!modes[state.plate]?.some(o=>o[0]===mode))return
  state.mode=mode
+ if(state.plate==='K'&&mode==='glow')app.replay()
  range('split',0)
  if(state.plate==='*')range('bend',mode==='rear'?rearSpread:['side','twin','long'].includes(mode)?37:100)
  if(['I','J'].includes(state.plate))range('bend',mode==='fold'?0:mode==='set'?87:100)
@@ -62,7 +63,7 @@ function drawModes(){
    const study=document.createElement('button')
    study.id='artReview'
    study.textContent='圖稿對照 ↗'
-   study.onclick=()=>location.assign('Parts.html#L/compare/'+(state.mode==='rear'?'L-craft-rest':state.mode==='twin'?'L-craft-twin':state.mode==='pair'?'L-pair':state.mode==='long'?'L-long':'L-states'))
+   study.onclick=()=>location.assign('Review/L/Compare.html')
    area.appendChild(study)
    const b=document.createElement('button')
    b.id='reel'
@@ -96,17 +97,18 @@ function drawModes(){
 function update(reset=true){
  const plate=names[state.plate],part=byID(state.part)
  const sequence=boards.findIndex(([key])=>state.mode===key)
- const comparison={I:{spread:'I-craft-root',fold:'I-craft-fold',light:'I-craft-fx',release:'I-craft-loose',wake:'I-craft-loose',pulse:'I-craft-loose'},J:{thrust:'J-craft-thrust',ray:'J-craft-light',glint:'J-craft-light'},K:{leg:'K-craft-orient-leg80',side:state.bare?'K-craft-orient-v3side':'K-craft-orient',forward:'K-craft-orient-'+(state.bare?'v3open':'short'),rear:'K-craft-orient-sdhang','rear-clear':'K-craft-orient-sdrear',detail:'K-craft-only'},F:{'fist-review':'F-fist-close'},L:{single:'L-study',twin:'L-craft-twin',rear:'L-craft-rest',long:'L-long',pair:'L-pair',burst:'L-fx',link:'L-states',joined:'L-turn',flash:'L-states'}}
+ const comparison={I:{spread:'I-craft-root',fold:'I-craft-fold',light:'I-craft-fx',release:'I-craft-loose',wake:'I-craft-loose',pulse:'I-craft-loose'},J:{thrust:'J-craft-thrust',ray:'J-craft-light',glint:'J-craft-light'},K:{leg:'K-craft-orient-leg90',side:state.bare?'K-craft-orient-v3side':'K-craft-orient',forward:'K-craft-orient-'+(state.bare?'v3open':'short'),inlay:'K-SurfaceA',glow:'K-PulseA',rear:'K-craft-orient-sdhang90','rear-clear':'K-craft-orient-sdrear90',detail:'K-craft-only'},F:{'fist-review':'F-fist-close'},L:{single:'L-study',twin:'L-craft-twin',rear:'L-craft-rest',long:'L-long',pair:'L-pair',burst:'L-fx',link:'L-states',joined:'L-turn',flash:'L-states'}}
  const target=comparison[state.plate]?.[state.mode]
  const albumPlate=plate?.id==='K'&&state.mode==='side'&&!part?'C':state.plate
  $('album').href='Parts.html'+(plate?'#'+albumPlate+(part?'/piece/'+part.id:target?'/compare/'+target:''):'')
  $('nano').href='Timeline.html'+(plate?'#'+plate.id:'')+(plate?.id==='L'&&!part&&sequence>=0?(sequence?'/L-states/'+(sequence+1):'/L-pair'):'')
+ if(!part&&plate?.id==='K'&&target)$('nano').href='Timeline.html#'+albumPlate+'/'+target
  $('wingLab').hidden=!plate||!['I','J','O'].includes(plate.id)
  const labs={release:'ready',pulse:'launch',wake:'ignite',loose:'swarm',thrust:'dash',ray:'shoot',glint:'shoot',single:'drift',set:'spread'}
  const slot=state.plate==='O'?'light':labs[state.mode]||state.mode
  $('wingLab').href='Wings.html?mode='+encodeURIComponent(slot)+'&from='+state.plate
  const waist=plate&&['C','K'].includes(plate.id)
- $('waist').href='CK.html#'+(waist?(state.mode==='leg'?'leg':state.mode.startsWith('rear')?'rear':['forward','inlay','glow'].includes(state.mode)?'open':plate.id==='K'?'badge':'side'):'scale')
+ $('waist').href='CK.html#'+(waist?(state.mode==='leg'?'leg-study':state.mode==='inlay'?'extended':state.mode==='glow'?'light':state.mode.startsWith('rear')?'rear':['forward','inlay','glow'].includes(state.mode)?'open':plate.id==='K'?'badge':'side'):'leg')
  $('waist').classList.toggle('draft',!!waist)
  const current=rows()
  drawModes()
@@ -118,7 +120,7 @@ function update(reset=true){
  $('back').hidden=!plate;$('context').hidden=!plate
  $('heading').textContent=plate?caption(plate.id):'部件目錄'
  $('total').textContent=plate?'':plates.length+' 組 · '+items.length+' 件'
- $('source').textContent=plate?plate.source:'BUILD 05   /   '+items.length+' PARTS'
+ $('source').textContent=plate?plate.source:'STUDIO 05   /   '+items.length+' PARTS'
  $('hint').hidden=!!plate
  $('stats').title='顯示中嘅零件數量及三角面數。光效著色器只供預覽。'
  document.querySelector('.sides').hidden=!showSide
@@ -202,7 +204,7 @@ async function download(){
  b.disabled=true;b.setAttribute('aria-busy','true')
  try{
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
-    const glb=subset(source,new Set(picked.map(o=>o.id)),app.jointPose(),uncovered(state))
+    const glb=subset(source,new Set(picked.map(o=>o.id)),app.jointPose())
     const blob=new Blob([glb],{type:'model/gltf-binary'}),uri=URL.createObjectURL(blob)
     const a=document.createElement('a');a.href=uri;a.download='X20A-'+label+'.glb'
     a.click()

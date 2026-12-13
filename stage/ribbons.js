@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {layer} from './effects.js'
+import fan from '../fans.json'
 
 // Read the artist's actual sampled tracks once. Never simulate a trail from
 // wall-clock deltas. A seek, reverse scrub, or slow-motion take is repeatable.
@@ -66,8 +67,11 @@ export function ribbons(scene,camera,actor) {
     while(pool.length<entries.length)pool.push(mesh(scene,34))
  }
  register('Rose',both('Bloom',[[0,.06,0],[0,3.12,0]]),.215,[1,.078,.401],1.04)
- register('Comet',both('Fan0',[[-.233,3.87,0],[.23,4.92,0]]),.445,[.106,.591,1],.94)
- register('Aurora',[0,1,2,3].flatMap(k=>both('Plume'+k,[[-.16,.22,0],[.16,.26,0]])),.226,[.154,.733,1.],.9)
+ // A trail follows the physical heel as the carrier rolls.
+ register('Aurora',[0,1,2,3].flatMap(k=>['R','L'].map(side=>{
+    const x=(side==='L'?1:-1)*fan.flank[k]*fan.width[k]*(fan.profile.heelCentre-fan.offset)
+    return {name:'Plume'+k+'.'+side,ends:[[-.094+x,fan.profile.heel,0],[.094+x,fan.profile.heel,0]]}
+ })),.226,[.154,.733,1.],.9)
  function prepare(clip,t,edits){
     const meta=sets[clip]
     if(!meta)return
@@ -91,7 +95,6 @@ export function ribbons(scene,camera,actor) {
    const meta=sets[clip]
    if(!meta?.frames)return
    if(clip==='Aurora'&&(t<1.07||t>5.1))return
-   if(clip==='Comet'&&(t<.64||t>3.95))return
    for(let i=0;i<meta.entries.length;i++){
        if(actor.nodes[meta.entries[i].name].getWorldScale(eye).y>.001)pool[i].draw(meta,t,camera,rate,i)
    }
