@@ -11,7 +11,7 @@ import {display} from './display'
 export async function stage(canvas,capture=true){
  const renderer=new T.WebGLRenderer({canvas,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:capture})
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,innerWidth/innerHeight,.3,80)
- const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera)
+ const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera,paint.uniforms.opticalCover)
  const input=document.getElementById('model')
  const stream=Uint8Array.from(atob(input.textContent),c=>c.charCodeAt(0))
  input.remove()
@@ -27,7 +27,7 @@ export async function stage(canvas,capture=true){
    wings.push({i,side:s,node,veil:actor.nodes['Veil'+i+suffix],carrier:actor.nodes['Plume'+i+suffix],leaf:node.parent,fold:q(0,centre(i,'fold')),open:q(0,centre(i,'open'))})
  }
  const glows=radiators(wings,camera)
- const fx=display(scene,camera,actor,glows,paint.uniforms.pulseLight.value)
+ const fx=display(scene,camera,actor,glows,paint.uniforms)
  const view=new T.Vector3()
  function prepare(clip,t,drawFX=true,edits) {
    if(drawFX)fx.prepare(clip,t,edits)

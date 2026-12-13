@@ -1,4 +1,5 @@
 import {air} from '../wing/flow'
+import {spectrum,forward,chestPoint,enamelPoint} from './spectrum'
 import {pulseArt} from './pulse'
 import * as T from 'three'
 import fan from '../fans.json'
@@ -7,37 +8,28 @@ import {irises} from './iris'
 import {ribbons} from './ribbons'
 import {cue} from '../director'
 const {smoothstep:ease}=T.MathUtils
-const ice=[.107,.649,1.],green=[.071,.988,.436],rose=[1.,.067,.439],gold=[1,.647,.035]
+const ice=[.107,.649,1.],rose=[1.,.067,.439]
 const bell=(t,key,width)=>Math.exp(-(((t-key)/width)**2))
 const gate=(t,a,b,c,d)=>ease(t,a,b)*(1-ease(t,c,d))
 const tip=fan.length.map(v=>v-fan.socket)
-export function display(scene,camera,actor,radiators,reflections){
- const pulse=pulseArt(scene,camera,['R','L'].map(s=>actor.nodes['Offset.'+s]),reflections)
+export function display(scene,camera,actor,radiators,uniforms){
+ const color=spectrum(scene,uniforms)
+ const pulse=pulseArt(scene,camera,['R','L'].map(s=>actor.nodes['Offset.'+s]),uniforms.pulseLight.value)
  const fx=palette(scene,camera),wind=air(scene,camera)
  const shield=irises(actor,layer)
  const trails=ribbons(scene,camera,actor)
  const p=(key,x=0,y=0,z=0)=>new T.Vector3(x,y,z).applyMatrix4(actor.nodes[key].matrixWorld)
  const axis=(name,x,y,z)=>new T.Vector3(x,y,z).transformDirection(actor.nodes[name].matrixWorld)
- const unit=(x,y,z)=>axis('ZGMF-X20A',x,y,z)
- function line(key,local,d,color,t,start,end,size,seed=0){
-   if(actor.nodes[key].scale.x<.001)return
-   const power=gate(t,start,start+.066,end,end+.159)
-   if(power<=.001)return
-   const o=p(key,...local)
-   const q=o.clone().addScaledVector(d,19*ease(t,start,start+.174))
-   fx.stroke(o.clone().addScaledVector(d,-.45),q,size,color,power*.94,t,seed,.67)
-   fx.glow(o,size*4.7,color,power*(.91+.33*bell(t,start+.06,.064)),t,seed*.072)
- }
  function vfx(clip,t,energy,flash,clock,orbital=false){
-   fx.clear();pulse.clear();wind.clear()
+   fx.clear();pulse.clear();wind.clear();color.clear()
    trails.draw(clip,t)
    const ripple=clip==='Aegis'?bell(t,1.544,.086)+.86*bell(t,2.094,.086):0
    shield(ripple,clock)
    let level=energy,pressure=flash,gleam=0,sky=0
    const two=(fn)=>{for(const side of ['L','R'])fn(side,side==='L'?1:-1)}
-   const both=(side,start,end,tint=green,width=.333)=>{
-      const key='Set.'+side
-      line(key,[0,3.34,-.454],axis(key,0,1,0),tint,t,start,end,width,side==='L'?.184:2.41)
+   const both=(side,start,end)=>{
+      const node=actor.nodes['Slide.'+side]
+      if(node.scale.y>.001)color.emit('mint',enamelPoint(node),forward(node),t-start,end-start,side==='L'?.31:3.72,1.09)
    }
    if(clip==='Unfurl'){
       const data=cue(t)
@@ -100,7 +92,8 @@ export function display(scene,camera,actor,radiators,reflections){
           fx.glow(a,1.72,ice,k*(.985+Math.sin(15*t+i)*.184),t,i*.17)
           fx.stroke(a,end,.419,ice,k*.791,clock,i,.246)
           const v=axis(key,0,1,0)
-          line(key,lip,v,green,t,2.957+.035*i,3.251+.048*i,.284,i+s)
+          const start=2.957+.035*i
+          color.emit('jade',end,v,t-start,3.251+.048*i-start,i+s*4,.851)
         }
       })
    }
@@ -109,19 +102,18 @@ export function display(scene,camera,actor,radiators,reflections){
       pressure+=.64*bell(t,1.297,.083)+.674*bell(t,2.475,.096)+.284*bell(t,3.025,.079)
       gleam=.63*bell(t,2.211,.084)
       const t0=2.387
-      two(tag=>both(tag,t0,3.46,green,.349))
+      two(tag=>both(tag,t0,3.46))
       pulse.draw(t-t0-.036)
-      const warm=gate(t,1.726,2.411,3.19,3.631)
-      fx.glow(p('ZGMF-X20A',0,-.34,1.248),2.45,gold,warm*1.517,t)
-      line('ZGMF-X20A',[0,-.36,1.24],unit(0,.025,1),rose,t,t0+.042,3.551,.463,3.21)
+      const node=actor.nodes['ZGMF-X20A']
+      color.emit('ruby',chestPoint(node),forward(node,0,.025,1),t-t0-.042,1.122,2.87,.95)
       sky=.213*level
    }
-   wind.flush()
+   wind.flush();color.flush()
    level=radiators.sample(clock,level,pressure)
    return {level,pressure,gleam,sky}
  }
  function clear(){
-    fx.clear();pulse.clear();wind.clear();wind.flush();shield(0,0,false);trails.draw('',0);radiators.sample(0,0,0,false)
+    fx.clear();pulse.clear();wind.clear();color.clear();wind.flush();shield(0,0,false);trails.draw('',0);radiators.sample(0,0,0,false)
     return {level:0,pressure:0,gleam:0,sky:0}
  }
  return {prepare:trails.prepare,vfx,clear}

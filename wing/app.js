@@ -1,5 +1,5 @@
 import {studio,defaultView} from './stage'
-import {actions,duration,poses,rows,titles,frame,interpolate} from './score'
+import {actions,duration,poses,rows,titles,frame,interpolate,lightStill} from './score'
 import {gallery} from './gallery'
 const $=id=>document.getElementById(id)
 const pressed=(id,on)=>$(id).setAttribute('aria-pressed',on)
@@ -8,6 +8,7 @@ const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const options={context:false,space:false,seed:Math.floor(Math.random()*10000)}
 let active=Object.hasOwn(titles,params.get('mode'))?params.get('mode'):'spread'
 let base=poses[active]?active:'spread',t=Math.min(duration(active),Math.max(0,Number(params.get('t'))||0))
+if(reduced.matches&&!params.has('t'))t=lightStill(active,options.seed)??0
 let playing=!params.has('t')&&!reduced.matches,loop=true,spin=false,speed=1
 let stage,request=0,last=0,sample,old,transition=1,laps=0,chapter='',refer
 const hints={
@@ -63,11 +64,13 @@ function choose(id){
  if(poses[id])base=id
  if(id==='reel')base='spread'
  if(id==='swarm')options.seed=Math.floor(Math.random()*10000)
+ const cover=reduced.matches?lightStill(id,options.seed):undefined
+ if(cover!==undefined)t=cover
  const s=frame(active,t,base)
  if(!moving||!poses[sample.id])angle(...defaultView(s),true)
  refreshCaption(s,true)
  sync()
- playback(!poses[id]||playing)
+ playback(cover===undefined&&(!poses[id]||playing))
 }
 function sync(){
  for(const item of document.querySelectorAll('[data-id]'))item.setAttribute('aria-pressed',item.dataset.id===active)

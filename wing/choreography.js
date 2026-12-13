@@ -2,12 +2,11 @@ import * as T from 'three'
 import {nose,seamPose,pairLight} from './mating'
 import {flyby,watch} from './formation'
 import {v,pink,green,ice,white} from './flow'
-import {clamp,ramp,pulse} from './score'
+import {clamp,ramp,pulse,scatter,swarmBeat,swarmFlash} from './score'
 
 const {PI,sin,cos}=Math,tau=PI*2
 const Y=v(0,1,0)
 const q=new T.Quaternion()
-const scatter=x=>{const y=sin(42.801*x+38.36)*87325.19;return y-Math.floor(y)}
 function place(w,p,dir,roll){
  const o=w.carrier
  o.visible=true
@@ -30,7 +29,6 @@ export function solo(wings,fx,{id,t},clock){
  const boost=dash?pulse(t,.23,1.18,2.22,3.29):twin?pulse(t,1.42,2.03,3.03,3.98):0
  const merge=twin?pulse(t,.52,1.73,3.44,4.36):0
  const shift=shot?pulse(t,.77,1.05,1.58,2.17):0
- const charge=shot?pulse(t,.18,.91,1.39,1.95):0
  const beam=shot?pulse(t,.86,1.06,1.4,1.77):0
  const x=dash?-1.27+2.81*pulse(t,.72,2.08,2.61,3.38):shot?-2.34-.16*shift:twin?-2.34+1.08*boost:-1.62+.52*sin(tau*u)
  const a=.27+sin(u*tau)*.114
@@ -64,12 +62,13 @@ export function solo(wings,fx,{id,t},clock){
  push(w)
  if(shot){
     const p=nose(w)
-    fx.flare(p,charge,clock)
-    sparks(fx,p,charge,clock,green)
-    const end=p.clone().addScaledVector(direction,5.9*beam)
-    fx.stroke(p,end,.162,green,beam,clock,.3,.53)
-    fx.stroke(p,end,.052,white,.82*beam,clock,1,.58)
-    fx.flashRing(p,clamp((t-.88)/.63),.74,green,1.46)
+    if(fx.beam)fx.beam('jade',p,direction,t-.86,.742,.77,1)
+    else{
+       // Retain the original motion-only strip for offline sampling.
+       const end=p.clone().addScaledVector(direction,5.9*beam)
+       fx.stroke(p,end,.162,green,beam,clock,.3,.53)
+       fx.stroke(p,end,.052,white,.82*beam,clock,1,.58)
+    }
  }
 }
 
@@ -119,15 +118,16 @@ export function field(wings,fx,prism,s,t,seed){
     o.quaternion.copy(q)
     o.updateMatrixWorld(true)
     const end=nose(w)
-    const beat=(t+i*.205+scatter(i+seed)*.34)%1.84
-    const charge=close?0:pulse(beat,.12,.36,.52,.72)
-    const beam=close?0:pulse(beat,.34,.417,.54,.665)
+    const beat=swarmBeat(t,i,seed)
+    const beam=close?0:swarmFlash(beat)
     fx.exhaust(w,.26+(.35+.3*sin(t*4+i))*(1-link)+link*.68,t,link*.73+.25)
-    fx.flare(end,.95*charge,t)
     if(!close){
-       const last=end.clone().multiplyScalar(1-ramp(beat,.34,.411))
-       fx.stroke(end,last,.152,green,beam,t,i,.72,i)
-       fx.stroke(end,last,.061,white,.81*beam,t,i,.53)
+       if(fx.beam)fx.beam('jade',end,end.clone().negate().normalize(),beat-.34,.192,i,.742,end.length())
+       else{
+          const last=end.clone().multiplyScalar(1-ramp(beat,.34,.411))
+          fx.stroke(end,last,.152,green,beam,t,i,.72,i)
+          fx.stroke(end,last,.061,white,.81*beam,t,i,.53)
+       }
        flash=Math.max(flash,beam)
        fx.flashRing(v(),clamp((beat-.418)*3.28),1.03,green,.68)
     }else if(w.side===-1){

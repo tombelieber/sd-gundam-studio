@@ -70,7 +70,8 @@ export function enamel(renderer,camera,scene) {
  const depthOnly=new T.MeshBasicMaterial({colorWrite:false})
  const viewToLight=new T.Matrix4()
  const key=new T.Vector3(-.47,1.03,.578).normalize()
- const uniforms={pulseLight:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},viewToLight:{value:viewToLight},shadow:{value:zmap},key:{value:key},clay:{value:0},energy:{value:0},flash:{value:0}}
+ const lights=()=>({value:Array.from({length:8},()=>new T.Vector4())})
+ const uniforms={opticalCover:{value:0},lightCount:{value:0},lightPoint:lights(),lightColor:lights(),pulseLight:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},viewToLight:{value:viewToLight},shadow:{value:zmap},key:{value:key},clay:{value:0},energy:{value:0},flash:{value:0}}
  const material=new T.ShaderMaterial({
  uniforms,
  vertexShader:`
@@ -104,6 +105,18 @@ export function enamel(renderer,camera,scene) {
  uniform highp sampler2DShadow shadow;
  uniform float clay,energy,flash;
  uniform vec4 pulseLight[2];
+ uniform int lightCount;
+ uniform vec4 lightPoint[8],lightColor[8];
+ vec3 lightSpill(vec3 N,vec3 V,vec4 point,vec4 color){
+    vec3 delta=mat3(viewMatrix)*(point.xyz-p);
+    float d2=dot(delta,delta);
+    vec3 L=delta*inversesqrt(max(d2,.00001));
+    float edge=pow(1.-clamp(dot(N,V),0.,1.),2.);
+    float fresnel=pow(clamp(dot(N,normalize(V+L)),0.,1.),12.);
+    float power=point.w/(1.+d2*color.w);
+    vec3 bounced=color.rgb*(.207+max(dot(N,L),0.)*.783+edge*.64);
+    return power*(bounced+mix(color.rgb,vec3(1.),.47)*fresnel*.81);
+ }
  vec3 reflected(vec3 c,vec3 N,vec3 V,vec4 light){
     vec3 toLight=mat3(viewMatrix)*(light.xyz-p);
     float r=length(toLight);
@@ -370,6 +383,10 @@ export function enamel(renderer,camera,scene) {
     if(coat.x>.5 && clay<.5) c=mix(c,wingFinish(N,V,f,lit,rim),.68);
     for(int i=0;i<2;i++){
        if(pulseLight[i].w>.0001)c=reflected(c,N,V,pulseLight[i]);
+    }
+    for(int i=0;i<8;i++){
+       if(i>=lightCount)break;
+       c+=lightSpill(N,V,lightPoint[i],lightColor[i]);
     }
     gl_FragColor=vec4(c,1.);
  }`})

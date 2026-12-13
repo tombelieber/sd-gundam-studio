@@ -159,15 +159,6 @@ export function air(scene,camera){
       }
     }
  }
- function blade(from,to,k,t){
-    fx.stroke(from,to,.365,pink,k,t,2,.008)
-    fx.stroke(from,to,.158,[1.12,.81,.98],1.21*k,t,4,.004)
-    fx.glow(from,.83,pink,k,t)
- }
- function flare(at,k,t,c=green){
-    fx.glow(at,1.56,c,1.26*k,t)
-    fx.glow(at,.9,c,k,t,t*.83)
- }
  function flashRing(at,u,r,c,k){
     if(u<=0||u>=1||k<=0)return
     const place=phi=>v(r*u*cos(phi),r*u*sin(phi),0).applyQuaternion(camera.quaternion).add(at)
@@ -178,6 +169,6 @@ export function air(scene,camera){
       if(i%3===0)ribbon.segment(a,a.clone().sub(at).multiplyScalar(1.12+.25*cos(i*2.4)).add(at),.007*r,c,k*(1-u),0)
     }
  }
- return {...fx,blade,flare,drive,exhaust,flashRing,curl,...ribbon,
+ return {...fx,drive,exhaust,flashRing,curl,...ribbon,
    clear(){fx.clear();ribbon.reset()}}
 }

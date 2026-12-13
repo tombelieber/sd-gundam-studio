@@ -26,6 +26,7 @@ export function viewAngles({plate,side,part,context,mode}){
  if(!part&&mode==='leg')return [68,4]
  if(!part&&mode==='rear-clear')return [-111,6]
  if(!part&&mode==='rear')return plate==='K'?[-111,6]:[-155,6]
+ if(!part&&plate==='B'&&mode==='ruby')return [51,9]
  if(!part&&plate==='K'&&mode==='glow')return [49,21]
  if(!part&&plate==='K'&&mode!=='detail')return mode==='side'?[43,10]:[64,11]
  if(!part&&plate==='J'&&mode!=='set'&&!context)return [4,18]

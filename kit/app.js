@@ -1,4 +1,4 @@
-import {boards} from './handheld'
+import {boards,playlist} from './handheld'
 import {adjustment,chosen} from './mounts'
 import {viewer} from './view'
 import {modes,defaultMode,isGroup} from './poses'
@@ -39,7 +39,7 @@ function applyMode(mode,keepFocus=false){
  if(keepFocus)stopReel()
  if(!modes[state.plate]?.some(o=>o[0]===mode))return
  state.mode=mode
- if(state.plate==='K'&&mode==='glow')app.replay()
+ app.replay()
  range('split',0)
  if(state.plate==='*')range('bend',mode==='rear'?rearSpread:['side','twin','long'].includes(mode)?37:100)
  if(['I','J'].includes(state.plate))range('bend',mode==='fold'?0:mode==='set'?87:100)
@@ -73,8 +73,8 @@ function drawModes(){
      if(reel){stopReel();drawModes()}
      else{
        let index=0
-       reel=setInterval(()=>applyMode(boards[++index%boards.length][0]),1650)
-       applyMode(boards[0][0])
+       reel=setInterval(()=>applyMode(playlist[++index%playlist.length][0]),1650)
+       applyMode(playlist[0][0])
      }
      $('reel').focus({preventScroll:true})
    }
@@ -209,7 +209,7 @@ async function download(){
     const a=document.createElement('a');a.href=uri;a.download='X20A-'+label+'.glb'
     a.click()
     setTimeout(()=>URL.revokeObjectURL(uri),10000)
-    notify(['flash','link','burst','thrust','glint','ray','glow','loose','light','pulse','wake'].includes(state.mode)?'已匯出模型姿態，動態光效只供預覽':'已匯出　'+label)
+    notify(['flash','volley','link','burst','plasma','ruby','thrust','glint','ray','glow','loose','light','pulse','wake'].includes(state.mode)?'已匯出模型姿態，動態光效只供預覽':'已匯出　'+label)
  }catch(e){console.error(e);notify('匯出失敗，請重試')}
  finally{b.disabled=false;b.setAttribute('aria-busy','false')}
 }
