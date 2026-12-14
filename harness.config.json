@@ -1,0 +1,43 @@
+{
+  "budgets": {
+    "checkFastSec": 1,
+    "typecheckSec": 3,
+    "unitTestsSec": 8,
+    "e2eTotalSec": 60
+  },
+  "privacy": {
+    "enabled": true
+  },
+  "commands": {
+    "test": "npm test"
+  },
+  "affectedRoutes": [
+    {
+      "pattern": "**/*.md",
+      "checks": [
+        "lint"
+      ]
+    },
+    {
+      "pattern": "**/*test*",
+      "checks": [
+        "lint",
+        "test"
+      ],
+      "shards": [
+        "unit"
+      ]
+    }
+  ],
+  "shards": {
+    "unit": [
+      "node --test enamel.test.mjs spectrum.test.mjs"
+    ],
+    "integration": [
+      "node --test score.test.mjs"
+    ]
+  },
+  "sourceRoots": [
+    "."
+  ]
+}
