@@ -26,7 +26,7 @@ const surface = waveGLSL + `
       float arc = side * 3.14159265;
       p = vec2(sin(arc),cos(arc)) * max(.01,r+(.12*sin(7.*arc+birth.x)+.05*cos(16.*arc+clock))*width);
     } else {
-      p = r*dir + side*(birth.w + .65*drift)*along;
+      p = (r - .34*side*side*(.4+drift))*dir + side*(birth.w + .65*drift)*along;
     }
     p += origin.xz + wind*.057*age;
     vec4 wave = harbourWave(p,clock,wind,rain);

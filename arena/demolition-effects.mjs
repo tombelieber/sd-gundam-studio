@@ -99,7 +99,7 @@ export function demolitionEffects(scene){
       b.axis.set(seed(k+10)-.5,seed(k+11)-.5,seed(k+12)-.5).normalize()
       b.rotation.setFromAxisAngle(b.axis,tau*seed(k+13))
       b.spin=(6+seed(k+14)*23)*(reduced?.22:1)
-      if(!secondary&&!reduced&&i%5===0)b.heat=1.38*energy
+      if(!secondary&&!reduced&&i%5===0)b.heat=1.85*energy
     }
   }
 

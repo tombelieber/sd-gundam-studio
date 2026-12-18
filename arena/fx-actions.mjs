@@ -1,4 +1,4 @@
-import { V,ice,coral,rose,jade,mint,cream,fog,east,north,
+import { V,ice,coral,rose,jade,mint,cream,fog,east,north,up,
   seed,clamp,ease } from './fx-shapes.mjs'
 
 export const lifespan={
@@ -7,11 +7,11 @@ export const lifespan={
 }
 
 export function actions({line,sprite,ring}) {
-  const a=V(),b=V(),side=V(),dir=V(),center=V()
+  const a=V(),b=V(),side=V(),dir=V(),center=V(),edge=V()
   function slash(e,t) {
     const {body,right,forward,combo}=e
     const sign=combo===2?-1:1
-    const reach=combo===3?4.25:3.61
+    const reach=combo===3?5.05:4.2
     const color=e.enemy?coral:rose
     const gain=clamp((.31-t)*7.3)
     const progress=ease((t+.024)/.225)
@@ -21,20 +21,32 @@ export function actions({line,sprite,ring}) {
     side.copy(right).multiplyScalar(sign).addScaledVector(dir,combo===3?.09:.46*sign).normalize()
     center.copy(body).addScaledVector(forward,.13)
     const start=(trailing-.5)*2.96,end=(progress-.5)*2.96
-    for(let row=0;row<4;row++){
-      const radius=reach-row*.23
+    const alphas=[1.45,.55,.38,.24,.14]
+    for(let row=0;row<5;row++){
+      const radius=reach-row*.26
+      const w=row===0?.24:.46
+      const tint=row===0?cream:color
+      const weight=alphas[row]
       for(let i=0;i<=23;i++){
         const u=i/23
         const angle=start+(end-start)*u
         b.copy(center).addScaledVector(side,Math.sin(angle)*radius)
           .addScaledVector(forward,Math.cos(angle)*radius)
-        const w=row===0?.17:.41
-        if(i>0)line(a,b,w,w,color,gain*u*(row===0?1.29:.24))
+        if(i>0)line(a,b,w,w,tint,gain*u*weight)
         a.copy(b)
       }
+      if(row===0)edge.copy(b)
     }
-    line(center,b,.082,.147,cream,gain*.89)
-    sprite(b,1,1,color,gain,1)
+    line(center,edge,.11,.19,cream,gain*1.05)
+    sprite(edge,1.45,1.45,color,gain*1.35,1)
+    for(let k=0;k<8;k++){
+      const u=.2+.1*k,angle=start+(end-start)*u,r=reach*(.88+.26*seed(e.seed+k))
+      a.copy(center).addScaledVector(side,Math.sin(angle)*r).addScaledVector(forward,Math.cos(angle)*r)
+      b.copy(a).addScaledVector(side,Math.cos(angle)*.85).addScaledVector(forward,-Math.sin(angle)*.85)
+        .addScaledVector(up,(seed(e.seed+k+9)-.5)*.9)
+      line(a,b,.07,.012,cream,gain*(1-u*.45))
+    }
+    if(combo===3)ring(center,4.6*ease(t/.26),.14,color,gain*.82,side,forward)
   }
   function heal(e,t) {
     const gain=clamp(1.32-t*1.36)

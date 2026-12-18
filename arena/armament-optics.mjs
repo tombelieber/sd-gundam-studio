@@ -119,7 +119,7 @@ export function armamentOptics(scene,getPilot){
       rails[index-2].paint(camera,start,target,clock,scale,rig.gain.value,reduced)
     }else if(index===4){
       const clock=phase(2.429,.32,full?3.61:3.11,full?-.006:.014)
-      emit('ruby',start,target,clock,full?1.122:.865,2.87,.95)
+      emit('ruby',start,target,clock,full?1.122:.865,2.87,full?1.38:.95)
     }else if(e.weapon===5){
       const clock=phase(6.018,.29,1.74,.041)
       emit('veil',start,target,clock,.353,3.72,.93)
@@ -127,7 +127,7 @@ export function armamentOptics(scene,getPilot){
     }else{
       const second=e.weapon===2&&index===1
       const clock=phase(full?2.387:second?2.625:1.176,.19,full?3.61:2.03,.031)
-      emit('mint',start,target,clock,full?1.073:second?.329:.27,index?.31:3.72,1.09)
+      emit('mint',start,target,clock,full?1.073:second?.329:.27,index?.31:3.72,full?1.42:1.09)
     }
   }
 

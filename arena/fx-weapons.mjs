@@ -114,6 +114,38 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
     }
   }
 
+  function wings(e,t){
+    const life=.423
+    if(t>=life||e.rank||e.preview||(e.self&&cockpit.value))return
+    const power=drop(t,.225,life)
+    const arcEnd=e.to
+    const dist=e.body.distanceTo(arcEnd)
+    const flare=Math.min(7.5,Math.max(2.6,dist*.14))
+    for(let k=0;k<8;k++){
+      const side=k%2?-1:1,row=k>>1
+      start.copy(e.body).addScaledVector(e.right,side*(1.75+row*.58))
+        .addScaledVector(up,2.35-row*.52).addScaledVector(e.forward,-.9)
+      const beam=e.enemy?coral:row%2?jade:mint
+      sprite(start,.92,.84,beam,power*1.32,1)
+      const mid=c.copy(start).lerp(arcEnd,.28)
+        .addScaledVector(e.right,side*flare*(.42+.19*row))
+        .addScaledVector(up,flare*(.48-.16*row))
+      d.copy(start)
+      for(let s=1;s<=8;s++){
+        const f=s/8,g=1-f
+        b.set(
+          g*g*start.x+2*g*f*mid.x+f*f*arcEnd.x,
+          g*g*start.y+2*g*f*mid.y+f*f*arcEnd.y,
+          g*g*start.z+2*g*f*mid.z+f*f*arcEnd.z
+        )
+        line(d,b,.26-.09*f,.26-.09*f,beam,power*1.12)
+        d.copy(b)
+      }
+    }
+    ring(e.body,2.7*ease(t/.34),.11,e.enemy?coral:amber,power*.92,e.right,up)
+    ring(e.body,4.8*ease(t/.41),.098,e.enemy?rose:ice,power*.82,e.right,up)
+  }
+
   function discharge(e,t){
     const w=e.weapon,full=w===4,linked=w===5
     const hold=full?.225:w===8?.18:linked?.105:w===7?.082:.084
@@ -145,14 +177,19 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
         line(a,end,width*1.68,width*1.21,color,power*.42,power*.34)
         line(a,end,width,width*.74,color,power*1.42,power*1.23)
       }
-      if(!full&&(chest||linked||rail))pressure(e,t,power,width,chest?ice:jadeWhite,rail)
+      if((!(full&&e.self&&cockpit.value))&&(chest||linked||rail)){
+        pressure(e,t,power,width,chest?ice:jadeWhite,rail)
+      }
       // Five overlapping muzzle cones would sit right on the visor.
       if(!e.confirmation&&!(full&&e.self&&cockpit.value)){
-        muzzle(e,t,power,color,full?1:chest?1.33:linked?1.16:rail?.8:.91,chest||linked||rail)
+        muzzle(e,t,power,color,full?1.15:chest?1.33:linked?1.16:rail?.8:.91,chest||linked||rail)
       }
       if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
     }
-    if(full&&!e.rank)ring(e.body,4.29*ease(t/.41),.094,e.enemy?coral:ice,power*.77,e.right,up)
+    if(full&&!e.rank){
+      if(!e.preview&&!(e.self&&cockpit.value))wings(e,t)
+      else ring(e.body,4.29*ease(t/.41),.094,e.enemy?coral:ice,power*.77,e.right,up)
+    }
   }
 
   function missile(e,t){
@@ -190,5 +227,5 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       }else sprite(b,.91,.79,color,.39*fade)
     }
   }
-  return {prime,shot:discharge,burst:discharge,missile}
+  return {prime,shot:discharge,burst:discharge,missile,wings}
 }

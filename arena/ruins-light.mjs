@@ -106,7 +106,7 @@ void main() {
     } else if (k<5.5) {
       albedo=vec3(.591,.55,.489);
     } else if (k<6.5) {
-      albedo=vec3(.038,.032,.027);
+      metal=.28;albedo=vec3(.095,.088,.082);
     } else if (k<7.5) {
       vec2 tile=abs(fract(uv*1.325)-.5);
       albedo=vec3(.177,.16,.148)*(1.-.39*smoothstep(.476,.5,max(tile.x,tile.y)));
@@ -115,11 +115,11 @@ void main() {
     } else if (k<9.5) {
       albedo=vec3(.223,.192,.168);
     } else if (k<10.5) {
-      metal=.47;
+      metal=.56;
       float ribs=.5+.5*sin(uv.x*43.);
-      vec3 paint=k>10.125?vec3(.47,.107,.05):vec3(.066,.174,.213);
-      albedo=mix(paint,vec3(.022,.04,.059),ribs*.84);
-      albedo=mix(albedo,vec3(.19,.097,.048),smoothstep(.66,.84,.41*ash+.24*mid+.35*grit));
+      vec3 paint=k>10.125?vec3(.52,.138,.066):vec3(.098,.238,.288);
+      albedo=mix(paint,vec3(.078,.118,.152),ribs*.76);
+      albedo=mix(albedo,vec3(.27,.146,.078),smoothstep(.54,.80,.41*ash+.24*mid+.35*grit));
     } else if (k<11.5) {
       metal=.42;
       albedo=mix(vec3(.037,.026,.017),vec3(.74,.43,.12),step(.54,fract((uv.x+uv.y)*3.)));
@@ -128,8 +128,8 @@ void main() {
     } else if (k<13.5) {
       // The powder breaks up at the perimeter, exposing the wet deck.
       float cutoff=finish.z+.41*(grit-.5)+.25*(mid-.5);
-      if (cutoff>.88) discard;
-      albedo=vec3(.062,.054,.047)*(.74+grime);
+      if (cutoff>.74) discard;
+      albedo=mix(vec3(.24,.21,.19),vec3(.14,.10,.08),ash)*(.78+.42*grime);
     } else if (k<14.5) {
       metal=.56;
       albedo=vec3(.62,.029,.037);
@@ -148,7 +148,7 @@ void main() {
       albedo*=.82+.29*chips.g;
     }
     float soot=1.-smoothstep(.15,.46,grime+.29*(ash-.5));
-    vec3 dust=mix(albedo,vec3(.052,.042,.031),.8*soot)*(.49+.91*grime);
+    vec3 dust=mix(albedo,vec3(.092,.081,.068),.58*soot)*(.62+.72*grime);
     vec3 fill=sky*(.28+.13*n.y)*(1.-.32*cloud)+flash*vec3(.46,.55,.71);
     fill+=dark*vec3(.069,.044,.031)*(.32+ash);
     float film=wet*max(.071*ground.g,smoothstep(.6,.95,n.y))*(1.-.74*soot);

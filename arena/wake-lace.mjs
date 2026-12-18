@@ -89,7 +89,9 @@ void main() {
   float barb = 0.60 * fB + 0.40 * g4;
   float pinnate = rib * mix(0.32, 0.58, wake) + barb * mix(0.20, 0.36, wake);
   float curBoost = clamp(shape.w * 2.2, -0.35, 0.45);
-  float budget = clamp(power * (1.31 + 0.39 * curBoost) * coreBand * sideTaper + pinnate * power * hardMask * 0.65, 0.0, 1.0);
+  float radial = length(vec2(xDist * 1.18, (shape.y + 0.08) * 1.06)) + 0.26 * eddy.x + 0.16 * g1;
+  float organicMask = mix(1.0 - smoothstep(0.42, 0.90, radial), 1.0, pulse) * (1.0 - smoothstep(0.68, 1.0, yDist));
+  float budget = clamp((power * (1.16 + 0.36 * curBoost) * coreBand * sideTaper + pinnate * power * hardMask * 0.62) * organicMask, 0.0, 1.0);
 
   float fineLod = 1.0 - smoothstep(1.8, 7.5, pxCm);
   float wallWidth = mix(0.035, 0.24, budget) + 0.11 * nodeBoost * budget;
@@ -138,7 +140,7 @@ void main() {
   float bubblePresence = clamp(primaryLace * 0.85 + nodeBoost * nearWall * 0.55 + subLace * 0.45 + crestFroth * 0.65, 0.0, 1.0);
   float bubbles = froth * bubblePresence * smoothstep(0.06, 0.42, budget);
 
-  float veil = smoothstep(0.05, 0.63, budget + 0.10 * g1) * (0.34 + 0.24 * nearWall) * (0.65 + 0.35 * crest);
+  float veil = smoothstep(0.05, 0.63, budget + 0.10 * g1) * (0.17 + 0.14 * nearWall) * (0.65 + 0.35 * crest);
 
   float troughShade = smoothstep(-0.26, 0.16, shape.w);
   float underCrest = (1.0 - smoothstep(-0.35, 0.45, shape.y)) * (1.0 - smoothstep(-0.22, 0.05, shape.w));
@@ -152,9 +154,9 @@ void main() {
 
   float laceAlpha = clamp(primaryLace * 0.78 + subLace * 0.48 + bubbles * 0.68, 0.0, 0.92);
   float alpha = 1.0 - (1.0 - veil) * (1.0 - laceAlpha);
-  alpha *= smoothstep(0.0, 0.14, power) * hardMask;
+  alpha *= smoothstep(0.0, 0.14, power) * hardMask * organicMask;
   alpha *= smoothstep(0.011, 0.15, budget + 0.12 * primaryLace);
-  alpha = clamp(alpha, 0.0, 0.94);
+  alpha = clamp(alpha, 0.0, mix(0.76, 0.92, pulse));
 
   gl_FragColor = vec4(rgb, alpha);
   #include <tonemapping_fragment>

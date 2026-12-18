@@ -34,10 +34,10 @@ const fissures = /* glsl */`
       score = (1.-smoothstep(.012,.049+.087*damage,nearest.y-nearest.x))
                *smoothstep(.064,.77,damage+.24*(chip-.5));
     }
-    float burnt = max(rim,damage*(.58+.32*chip));
-    vec3 soot = mix(vec3(.015,.013,.012),vec3(.081,.065,.048),grain*chip);
+    float burnt = max(rim,damage*(.52+.28*chip));
+    vec3 soot = mix(vec3(.036,.032,.029),vec3(.13,.105,.078),grain*chip);
     vec3 stone = mix(base,soot,burnt);
-    return mix(stone,vec3(.009,.008,.007),.85*score);
+    return mix(stone,vec3(.026,.024,.021),.55*score);
   }
 `
 

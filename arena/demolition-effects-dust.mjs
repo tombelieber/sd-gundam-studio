@@ -90,11 +90,11 @@ const fragmentShader=`
     float key=clamp(.51+.57*dot(normal,incident)+.38*(a-.5),0.,1.);
     float rim=pow(1.-normal.z,2.)*(.8+.6*f);
     float shade=smoothstep(-1.,.9,point.y-.42*(1.-f));
-    vec3 fill=mix(vec3(.045,.039,.036),vec3(.214,.202,.178),shade);
-    vec3 light=climate.x*fill+climate.y*(key*.27+rim*.29)*vec3(.97,.84,.69);
-    light*=mix(.64,1.36,f)*layer.w;
+    vec3 fill=mix(vec3(.085,.076,.069),vec3(.31,.28,.24),shade);
+    vec3 light=climate.x*fill+climate.y*(key*.34+rim*.36)*vec3(.97,.84,.69);
+    light*=mix(.68,1.38,f)*layer.w;
     // Short-lived secondary illumination dies long before the dust disperses.
-    light+=vec3(1.72,.49,.089)*layer.z*(.66+f);
+    light+=vec3(2.35,.72,.14)*layer.z*(.72+f);
     gl_FragColor=vec4(light,alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -156,7 +156,7 @@ export function dustClouds(scene,shared){
     const blur=.19+b.size.z*.46+.19*h
     const width=blur+.7*(b.size.x*span+b.size.y*Math.abs(vx*c+vz*s))
     const depth=blur+.7*b.size.y*Math.abs(vz*c-vx*s)
-    write(b.p.x,b.floor+.028,b.p.z,.77*fade*(1-h/3),width,depth,0,-1,c,s,0)
+    write(b.p.x,b.floor+.028,b.p.z,.44*fade*(1-h/3),width,depth,0,-1,c,s,0)
   }
   function update(dt,camera,inside,weather,reduced,quality,clock){
     const windX=weather?.windX??2,windZ=weather?.windZ??-1

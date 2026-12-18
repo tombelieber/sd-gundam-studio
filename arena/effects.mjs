@@ -178,7 +178,9 @@ export function effects(scene,getAnchor,optics) {
         }
         if(e.type==='missile'&&!e.preview)track(e,state,events)
         const source=state.players[e.id]
-        if(!optics?.paint(e,e.age,source,getAnchor))paint[e.type](e,e.age,source)
+        const handled=optics?.paint(e,e.age,source,getAnchor)
+        if(!handled||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source)
+        else if(e.type==='burst'&&!cockpit)paint.wings?.(e,e.age)
         if(e.surface){
           const elapsed=e.age-arsenal[e.weapon].flight
           if(elapsed>=0)strike.draw(e,elapsed)
