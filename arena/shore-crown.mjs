@@ -1,5 +1,7 @@
 import * as T from 'three'
 
+const byDist=(a,b)=>a.d-b.d
+
 // Packed branchlets give each spray a serrated edge in motion. A narrow
 // opaque strip in the bottom of the texture also supplies the bark grain.
 function leaflets(random) {
@@ -204,6 +206,7 @@ export function closeTrees(group,trees,sites,wind,random) {
     if(!cells.has(bucket))cells.set(bucket,[])
     cells.get(bucket).push(i)
   }
+  const matches=[], matchPool=[]
   let quality=2
   function clear(){
     last.x=Infinity
@@ -224,24 +227,34 @@ export function closeTrees(group,trees,sites,wind,random) {
     if(last.distanceToSquared(camera.position)<1.38)return
     last.copy(camera.position)
     const radius=quality===2?32:17
+    const radius2=radius*radius
     const count=quality===2?42:19
-    const matches=[]
-    for(let x=Math.floor((last.x-radius)/18);x<=Math.floor((last.x+radius)/18);x++){
-      for(let z=Math.floor((last.z-radius)/18);z<=Math.floor((last.z+radius)/18);z++){
+    let matchCount=0
+    const x0=Math.floor((last.x-radius)/18), x1=Math.floor((last.x+radius)/18)
+    const z0=Math.floor((last.z-radius)/18), z1=Math.floor((last.z+radius)/18)
+    for(let x=x0;x<=x1;x++){
+      for(let z=z0;z<=z1;z++){
         const entries=cells.get(key(x,z))
         if (!entries) continue
-        for(const i of entries) {
+        for(let e=0;e<entries.length;e++) {
+          const i=entries[e]
           if (i>=trees.count)continue
           const v=sites[i]
           const d=(last.x-v.x)**2+(last.z-v.z)**2+(last.y-v.y-v.size*.438)**2
-          if(d<radius*radius)matches.push({i,d})
+          if(d<radius2){
+            let m=matchPool[matchCount]
+            if(!m){m={i:0,d:0};matchPool[matchCount]=m}
+            m.i=i;m.d=d
+            matches[matchCount++]=m
+          }
         }
       }
     }
-    matches.sort((a,b)=>a.d-b.d)
-    if(!matches.length&&!near.visible)return
+    matches.length=matchCount
+    matches.sort(byDist)
+    if(!matchCount&&!near.visible)return
     flags.array.fill(0)
-    near.count=Math.min(count,matches.length)
+    near.count=Math.min(count,matchCount)
     near.visible=near.count>0
     for(let k=0;k<near.count;k++) {
       const {i}=matches[k]

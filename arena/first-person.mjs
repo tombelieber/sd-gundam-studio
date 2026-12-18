@@ -15,11 +15,21 @@ export function firstPerson(scene,assets,fleet){
   const sway=motion()
   const recoil=recoilRig()
   const frame=new T.Object3D(),sight=new T.Vector3()
-  const ports=new Map()
+  const ports=new Map(),portPool=new Map()
   const parts={gun:'rifle',saber:'hand',blade:'hand',tip:'hand',shield:'hand',edge:'hand',rail:'rail'}
   const scratch=new T.Matrix4(),translation=new T.Matrix4()
   let pilotId=-1,lean=0,boost=0,thrust=0
+  let px=0,py=0,phx=0,phy=0,psize=1
 
+  function portVec(id){
+    let v=portPool.get(id)
+    if(!v){v=new T.Vector3();portPool.set(id,v)}
+    return v
+  }
+  function position(sx,sy,depth,scale){
+    frame.position.set((sx+px)*depth*phx,(sy+py)*depth*phy,-depth)
+    frame.scale.setScalar(scale*psize)
+  }
   function bind(pilot,side,part,base,offset=0){
     frame.updateMatrix()
     const pose=offset?scratch.copy(frame.matrix).multiply(translation.makeTranslation(0,offset,0)):frame.matrix
@@ -28,11 +38,15 @@ export function firstPerson(scene,assets,fleet){
     for(const prefix in parts){
       if(parts[prefix]!==part)continue
       const id=prefix+side,anchor=pilot.anchors[id]
-      if(anchor)ports.set(id,anchor.getWorldPosition(new T.Vector3()).applyMatrix4(mat))
+      if(anchor)ports.set(id,anchor.getWorldPosition(portVec(id)).applyMatrix4(mat))
     }
   }
-  function anchor(id,name){
-    return id===pilotId&&ports.has(name)?ports.get(name).clone():fleet.anchor(id,name)
+  function anchor(id,name,out){
+    if(id===pilotId&&ports.has(name)){
+      const p=ports.get(name)
+      return out?out.copy(p):p.clone()
+    }
+    return fleet.anchor(id,name,out)
   }
 
   function update(inside,me,events,dt,t,camera,weather,reduced,contacts){
@@ -60,6 +74,7 @@ export function firstPerson(scene,assets,fleet){
     const halfY=1/projection[5],halfX=1/projection[0]
     const fit=clamp(camera.aspect/1.56,.45,1)
     const size=fit**.65
+    px=x;py=y;phx=halfX;phy=halfY;psize=size
     const linked=gear.id==='linked'
     const blades=gear.id==='blades'
     // During a swap the spare shoulder can still be blending its old prop.
@@ -72,12 +87,8 @@ export function firstPerson(scene,assets,fleet){
       const folded=gear.shield>0||gear.panels.L>0||gear.panels.R>0
       joined=folded?0:Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0)
     }
-    const position=(sx,sy,depth,scale)=>{
-      frame.position.set((sx+x)*depth*halfX,(sy+y)*depth*halfY,-depth)
-      frame.scale.setScalar(scale*size)
-    }
     const chest=sight.set(0,-.75*halfY,-.91).applyMatrix4(camera.matrixWorld)
-    ports.set('chest',chest.clone())
+    ports.set('chest',portVec('chest').copy(chest))
     for(const side of sides){
       const sign=side==='R'?1:-1
       const trace=recoils[linked?'L':side]

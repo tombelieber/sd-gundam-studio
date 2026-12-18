@@ -8,6 +8,14 @@ import { streetGlow } from './roads-glow.mjs'
 import { closeVehicle } from './roads-coat.mjs'
 import { vehicleMesh } from './roads-fleet.mjs'
 
+const WHEEL_RADIUS = [.067,.091,.073]
+function syncAttr(attr,count) {
+  if (!attr) return
+  attr.clearUpdateRanges()
+  attr.addUpdateRange(0,count*attr.itemSize)
+  attr.needsUpdate=true
+}
+
 function routes(network,trams,controllers) {
   const cabs = [0xd32a21,0xc71b1b,0xc72125,0x8a969c,0x20262d,0xd8d9d7,0x414c55,0x253340,0x162837]
   const buses = [0xb43124,0xa49873,0xdfac38,0xd8d2c3,0x42827d,0x95404a]
@@ -126,7 +134,7 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
         const cycle=car.control ? (t+car.control.phase)%18:0
         const brake=cycle>8.4 && cycle<17.9 &&
           (car.n<10 || Math.abs(s-car.corridor.start-car.hold)<length*.29) ? 1:0
-        const spin=s*heading/[.067,.091,.073][type]
+        const spin=s*heading/WHEEL_RADIUS[type]
         const seed=car.offset*437.93
         const speed=car.control ? Math.abs(queuePhase(car,t+.04)-phase)*length*25:Math.abs(car.velocity)
         batch.geometry.attributes.drive.setXYZW(batch.count,spin,brake,Math.min(1,speed*.42),seed-Math.floor(seed))
@@ -168,15 +176,13 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
     }
     for (const p of trams) draw(p,t,pos,range)
     glow(pos,quality,fleet,frustum,sphere)
-    for (const batch of fleet) {
+    for (let i=0;i<fleet.length;++i) {
+      const batch=fleet[i]
       batch.visible=batch.count>0
       if (!batch.visible) continue
-      for (const attr of [batch.geometry.attributes.drive,batch.instanceMatrix,batch.instanceColor]) {
-        if (!attr) continue
-        attr.clearUpdateRanges()
-        attr.addUpdateRange(0,batch.count*attr.itemSize)
-        attr.needsUpdate=true
-      }
+      syncAttr(batch.geometry.attributes.drive,batch.count)
+      syncAttr(batch.instanceMatrix,batch.count)
+      syncAttr(batch.instanceColor,batch.count)
     }
   }
 }

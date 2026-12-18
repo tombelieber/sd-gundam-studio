@@ -129,11 +129,20 @@ export function atmosphere(scene,texture,renderer,volume){
   const gold=new T.Color(0xffa474),storm=new T.Color(0x547087),dusk=new T.Color(0xf6b597)
   const indigo=new T.Color(0x2d4967),silver=new T.Color(0x9ec4ff),cool=new T.Color(0x8ab5e2)
   const target=new T.Vector3()
+  const climateSample=[0,0,0,0]
   let breeze=0,radius=47,ready=false
   function update(t,dt,camera,mode,me,menu=false,reduced=false){
-    const climate=climateAt(t,mode)
-    for(const [i,k] of ['cloud','rain','night','wet'].entries()){
-      weather[k]=ready?damp(weather[k],climate[i],1.6,dt):climate[i]
+    const climate=climateAt(t,mode,climateSample)
+    if(ready){
+      weather.cloud=damp(weather.cloud,climate[0],1.6,dt)
+      weather.rain=damp(weather.rain,climate[1],1.6,dt)
+      weather.night=damp(weather.night,climate[2],1.6,dt)
+      weather.wet=damp(weather.wet,climate[3],1.6,dt)
+    }else{
+      weather.cloud=climate[0]
+      weather.rain=climate[1]
+      weather.night=climate[2]
+      weather.wet=climate[3]
     }
     ready=true
     const speed=2.7+8.6*weather.rain+Math.sin(t*.74)+.55*Math.cos(t*1.51)

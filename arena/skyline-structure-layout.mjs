@@ -42,11 +42,10 @@ export function buildingLayout(site) {
     top=[]
     for (let i=0; i<4; ++i) {
       const p=profile[i]
-      for (const j of [(i+3)%4,(i+1)%4]) {
-        const r=profile[j]
-        const t=Math.min(.11,.245/p.distanceTo(r))
-        top.push(p.clone().lerp(r,t))
-      }
+      const r0=profile[(i+3)&3]
+      top.push(p.clone().lerp(r0,Math.min(.11,.245/p.distanceTo(r0))))
+      const r1=profile[(i+1)&3]
+      top.push(p.clone().lerp(r1,Math.min(.11,.245/p.distanceTo(r1))))
     }
   }
   base.high=terrace ? ground+2.65+seed*1.75 : h-1.25-seed*2.65
@@ -56,15 +55,19 @@ export function buildingLayout(site) {
   return layout
 }
 
-export function facadeGrid(width,high,low,kind,seed) {
+export function facadeGrid(width,high,low,kind,seed,out={}) {
   const x=kind<2?.28+.19*seed:kind===2?.62+.24*seed:kind===5?1.36:.53+.21*seed
   const y=kind<2?.78:kind===2?.61:kind===5?1:.71
   const columns=Math.max(1,Math.round(width/x))
   const rows=Math.max(1,Math.round((high-low)/y))
-  return {columns,rows,pitch:width/columns,floor:(high-low)/rows}
+  out.columns=columns
+  out.rows=rows
+  out.pitch=width/columns
+  out.floor=(high-low)/rows
+  return out
 }
 
-export function surveyEdge(ring,site) {
+export function surveyEdge(ring,site,out={}) {
   let clearance=18, longest=0, edge=0, priority=0
   const {x,z}=site
   for (let i=0; i<ring.length; ++i) {
@@ -82,5 +85,11 @@ export function surveyEdge(ring,site) {
   }
   const a=ring[edge], b=ring[(edge+1)%ring.length]
   const length=Math.sqrt(longest)
-  return {a,b,length,r:Math.sqrt(clearance),ux:(b.x-a.x)/length,uz:(b.y-a.y)/length}
+  out.a=a
+  out.b=b
+  out.length=length
+  out.r=Math.sqrt(clearance)
+  out.ux=(b.x-a.x)/length
+  out.uz=(b.y-a.y)/length
+  return out
 }

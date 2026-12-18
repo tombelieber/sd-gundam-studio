@@ -35,6 +35,8 @@ import { cockpit } from './cockpit.mjs'
 import { neon } from './neon.mjs'
 import { readRig } from './model.mjs'
 
+const PIXEL_LIMIT=[.85,1.5,2.7]
+const PIXEL_RATIO=[1,1.4,2]
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
 export async function airspace(canvas,paths,progress){
@@ -107,14 +109,15 @@ export async function airspace(canvas,paths,progress){
   const cargo=cover(scene),ocean=water(scene,renderer),spray=wakes(scene)
   const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
+  const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
   let q=2,mode='auto',slow=0,fast=0,clock=0
   let width=0,height=0,pixel=0
   function resize(){
     const [w,h]=safeSize()
     camera.aspect=w/h
     camera.updateProjectionMatrix()
-    const limit=[.85,1.5,2.7][q]*1e6
-    const scale=Math.min(devicePixelRatio,[1,1.4,2][q],Math.sqrt(limit/(w*h)))
+    const limit=PIXEL_LIMIT[q]*1e6
+    const scale=Math.min(devicePixelRatio,PIXEL_RATIO[q],Math.sqrt(limit/(w*h)))
     // Three floors scaled dimensions, even for a 1px background viewport.
     const ratio=Math.max(scale,1/w,1/h)
     // A pixel ratio change through setPixelRatio also resizes the old
@@ -129,7 +132,7 @@ export async function airspace(canvas,paths,progress){
   }
   function set(q2){
     q=q2
-    for(const system of [...all,skybox,hull,ocean,spray,fleet,pod,demolition])system.setQuality?.(q)
+    for(let i=0;i<qualityTargets.length;++i)qualityTargets[i].setQuality?.(q)
     resize()
   }
   function quality(k){
@@ -174,9 +177,8 @@ export async function airspace(canvas,paths,progress){
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
     wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)
-    const args=[clock,dt,camera,weather,state,me]
     breaches.update(state)
-    for(const system of all)system.update?.(...args)
+    for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
     const inside=!menu&&flight.cockpit&&me.hp>0
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
@@ -184,14 +186,14 @@ export async function airspace(canvas,paths,progress){
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside,weather,settings.reduced)
     demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
     const before=track.index
-    track.update(...args)
+    track.update(clock,dt,camera,weather,state,me)
     pod.update(inside,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
     if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})
-    spray.update(...args,events)
+    spray.update(clock,dt,camera,weather,state,me,events)
     ocean.impacts?.(events)
     if(demolition.splashes.length)ocean.impacts?.(demolition.splashes)
-    ocean.update(...args,spray.jet)
-    hull.update(...args)
+    ocean.update(clock,dt,camera,weather,state,me,spray.jet)
+    hull.update(clock,dt,camera,weather,state,me)
     const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
     if(settings.reduced||menu||inside||me.hp<=0)motion.set(0,0,0)
     else{

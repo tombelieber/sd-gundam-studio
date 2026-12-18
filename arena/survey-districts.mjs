@@ -6,6 +6,9 @@ import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
 
+const REACH = [0, 42, 118]
+const byScore = (a, b) => a.score - b.score
+
 function destroy(mesh) {
   if (!mesh) return
   mesh.removeFromParent()
@@ -120,7 +123,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const results = new Array(queue.length)
   async function populate() {
     while (queue.length && !lifecycle.signal.aborted) {
-      queue.sort((a,b) => a.score-b.score)
+      queue.sort(byScore)
       const item = queue.shift()
       results[startup.indexOf(item)] = await install(item,'base',lifecycle.signal)
     }
@@ -180,7 +183,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function setQuality(q) {
     q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
     quality = q
-    const resident = districts.filter(item => item.detail).sort((a,b) => a.score-b.score)
+    const resident = districts.filter(item => item.detail).sort(byScore)
     if (q <= resident.length) pending?.abort()
     for (let i=q; i<resident.length; ++i) release(resident[i])
     for (const item of districts) {
@@ -193,13 +196,14 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (!districts.length || lifecycle.signal.aborted) return
     // The mast and museum use the shared match clock, including late joins.
     light.update(scene, weather, state?.time ?? t)
-    const reach = [0, 42, 118][quality]
+    const reach = REACH[quality]
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix)
     }
     let next = null, worst = null, count = 0
-    for (const item of districts) {
+    for (let i = 0; i < districts.length; ++i) {
+      const item = districts[i]
       const distance = item.box.distanceToPoint(camera.position)
       const visible = !camera.isCamera || view.intersectsBox(item.box)
       item.score = distance + (visible ? 0 : 180)

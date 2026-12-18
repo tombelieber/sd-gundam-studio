@@ -28,6 +28,17 @@ export function localBuildings(region,x,z,pad,out) {
   }
 }
 
+export function estateHasAbove(region,x,z,pad,low) {
+  if (region.top<=low) return false
+  for(let i=start(region,x,z,pad);i<region.shells.length;i++){
+    const b=region.shells[i]
+    if (b.peak && !region.peak) continue
+    if (b.peakHomes && !region.peakHomes) continue
+    if (b.h>low && contains(b,x,z,pad)) return true
+  }
+  return false
+}
+
 export function estateFloor(region,x,z,pad,y,height,top) {
   if (top>=region.top) return top
   for(let i=start(region,x,z,pad);i<region.shells.length;i++){
@@ -51,6 +62,8 @@ export function estateCeiling(region,x,z,pad,y,limit) {
   return limit
 }
 
+const hitOrigin={x:0,y:0,z:0}
+
 export function estateHit(region,a,end,pad,best) {
   const left=Math.min(a.x,end.x)-Math.SQRT2*pad,right=Math.max(a.x,end.x)+Math.SQRT2*pad
   const low=Math.min(a.y,end.y)-pad
@@ -69,8 +82,10 @@ export function estateHit(region,a,end,pad,best) {
       continue
     }
     const x=a.x-b.x,z=a.z-b.z
-    const origin={x:b.x+x*b.u+z*b.v,y:a.y,z:b.z+z*b.u-x*b.v}
-    best=Math.min(best,entry(origin,dx*b.u+dz*b.v,end.y-a.y,dz*b.u-dx*b.v,b,b.base,pad))
+    hitOrigin.x=b.x+x*b.u+z*b.v
+    hitOrigin.y=a.y
+    hitOrigin.z=b.z+z*b.u-x*b.v
+    best=Math.min(best,entry(hitOrigin,dx*b.u+dz*b.v,end.y-a.y,dz*b.u-dx*b.v,b,b.base,pad))
   }
   return best
 }

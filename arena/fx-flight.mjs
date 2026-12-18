@@ -134,10 +134,9 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
     }
   }
   function jets(p,sign,t,power,speed,enemy,reduced,eye,close,height) {
-    const side=sign===1?'R':'L'
-    const socket=getAnchor?.(p.id,'jet'+side)
-    if(socket)engine.copy(socket)
-    else local(engine,p,0,1.74+sign*.146,-1.21)
+    const socket=getAnchor?.(p.id,sign===1?'jetR':'jetL',engine)
+    if(!socket)local(engine,p,0,1.74+sign*.146,-1.21)
+    else if(socket!==engine)engine.copy(socket)
     const color=enemy?coral:ice
     const wake=wakes[p.id*2+(sign>0?1:0)]
     const phase=p.id*1.37+sign*4.3+(reduced?0:t*12.3)
@@ -208,9 +207,9 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       }
     }
     if(power>.27&&speed>5){
-      const tip=getAnchor?.(p.id,'wing'+side)
-      if(tip)wing.copy(tip)
-      else local(wing,p,sign*1.68,2.15,-.72)
+      const tip=getAnchor?.(p.id,sign===1?'wingR':'wingL',wing)
+      if(!tip)local(wing,p,sign*1.68,2.15,-.72)
+      else if(tip!==wing)wing.copy(tip)
       condensation(wake,t,reduced?power*.45:power,color,eye)
     }else wake.last=-1
   }
@@ -230,10 +229,10 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       if(p.invuln>0){
         const gain=clamp(p.invuln*2)*(p.id===me.id?.17:.32)
         const start=reduced?0:t*.69
+        const tint=p.team===me.team?ice:coral
         a.set(p.x,p.y+.105,p.z)
-        for(const angle of [start,start+Math.PI]){
-          ring(a,1.25,.033,p.team===me.team?ice:coral,gain,east,north,angle,2.22)
-        }
+        ring(a,1.25,.033,tint,gain,east,north,start,2.22)
+        ring(a,1.25,.033,tint,gain,east,north,start+Math.PI,2.22)
       }
     }
     nozzles.commit()

@@ -67,9 +67,10 @@ export class Batch {
   indices = []
   size = 0
 
-  constructor(corners = 0) {
+  constructor(corners = 0, indexed = true) {
     // Four wall vertices and one roof vertex per exterior corner.
     this.points = new Float32Array(corners*5*stride)
+    this.indexed = indexed
   }
 
   get vertexCount() { return this.size / stride }
@@ -120,7 +121,7 @@ export class Batch {
     this.vertex(bx,by,bz, nx,ny,nz, 0,0,w,h, kind,seed,cut)
     this.vertex(cx,cy,cz, nx,ny,nz, w,0,w,h, kind,seed,cut)
     this.vertex(dx,dy,dz, nx,ny,nz, w,h,w,h, kind,seed,cut)
-    this.indices.push(j,j+1,j+2, j,j+2,j+3)
+    if (this.indexed) this.indices.push(j,j+1,j+2, j,j+2,j+3)
   }
 
   prism(ring, low, high, kind, seed, shade, id) {

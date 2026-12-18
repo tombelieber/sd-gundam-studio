@@ -7,15 +7,15 @@ function ribbon(){
 
 export function gear({line,sprite,ring},getAnchor){
   const cuts=Array.from({length:20},ribbon)
-  const x=V(),y=V(),a=V(),b=V(),center=V()
+  const x=V(),y=V(),a=V(),b=V(),center=V(),tipV=V(),baseV=V()
   // Follow the authored tip, so the ribbon preserves the real sweep of the
   // wrist even when the pilot turns or changes altitude during a combo.
   function blade(p,side,index,t){
     const trail=cuts[index]
-    const tip=getAnchor?.(p.id,'tip'+side)
+    const tip=getAnchor?.(p.id,side==='R'?'tipR':'tipL',tipV)
     if(!tip){trail.last=-1;return}
     b.copy(tip)
-    const base=getAnchor?.(p.id,'blade'+side)
+    const base=getAnchor?.(p.id,side==='R'?'bladeR':'bladeL',baseV)
     if(!base||b.distanceToSquared(base)<.16){trail.last=-1;return}
     line(base,b,.092,.067,rose,.83,.56)
     const {times,points}=trail
@@ -49,11 +49,10 @@ export function gear({line,sprite,ring},getAnchor){
     const gain=clamp(1-t/.28),tint=e.enemy?coral:ice
     for(let i=0;i<2;i++){
       if(!(e.guard&(1<<i)))continue
-      const side=i?'R':'L'
-      const boss=getAnchor?.(p.id,'shield'+side)
-      if(boss)center.copy(boss)
-      else local(center,p,i?1:-1,1.57,.94)
-      const edge=getAnchor?.(p.id,'edge'+side)
+      const boss=getAnchor?.(p.id,i?'shieldR':'shieldL',center)
+      if(!boss)local(center,p,i?1:-1,1.57,.94)
+      else if(boss!==center)center.copy(boss)
+      const edge=getAnchor?.(p.id,i?'edgeR':'edgeL',b)
       if(edge&&edge.distanceToSquared(center)>.002)x.subVectors(edge,center).normalize()
       else x.copy(e.right)
       y.crossVectors(e.forward,x).normalize()

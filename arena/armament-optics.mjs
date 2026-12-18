@@ -20,6 +20,7 @@ const vector=()=>new T.Vector4(0,0,0,0)
 // Track a live nozzle until the shutter closes. Recoil must move the hot
 // origin, but the cooling tail and the server's contact stay in world space.
 const hold=[0,0,.122,0,.309,.189,.407,.284,.293,.125,.154]
+const SIDES=['R','L']
 const uniforms=()=>({
   lightCount:{value:0},opticalCover:{value:0},strength:{value:0},scale:{value:unit},
   pulseLight:{value:[vector(),vector()]},
@@ -30,7 +31,7 @@ const uniforms=()=>({
 export function armamentOptics(scene,getPilot){
   const rig=lightRig(scene),trails=rigOptics(scene),edges=edgeOptics(scene)
   const bladeTrack=swipeRibbon(T,scene)
-  const guardPoint=V(),endPoint=V()
+  const guardPoint=V(),endPoint=V(),liveAnchor=V(),bladeBase=V(),bladeTip=V()
   const data=scene.userData.armamentLights=uniforms()
   const color=spectrum(rig.group,data)
   const rails=data.pulseLight.value.map((point,i)=>railOptics(scene,i,point))
@@ -161,7 +162,7 @@ export function armamentOptics(scene,getPilot){
       if(e.confirmation&&i<2){
         if(count+rays<cap){
           const live=t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon
-          const at=live&&getAnchor?.(e.id,hardpoints[i])
+          const at=live&&getAnchor?.(e.id,hardpoints[i],liveAnchor)
           if(at)followBeam(e.ports[i],at,e)
           confirmedRibbon(columns[cap-++rays],e.ports[i],e.to,t,i,scale,inside)
         }
@@ -192,7 +193,7 @@ export function armamentOptics(scene,getPilot){
         continue
       }
       if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
-        const live=getAnchor?.(e.id,hardpoints[i])
+        const live=getAnchor?.(e.id,hardpoints[i],liveAnchor)
         if(live){
           if(i<5&&!e.preview)followBeam(socket.point,live,e)
           else socket.point.copy(live)
@@ -233,9 +234,10 @@ export function armamentOptics(scene,getPilot){
     if(!inside||!blades||reduced)bladeTrack.clear()
     if(blades){
       const cue=pilot?.mesh.userData.cue
-      for(const side of ['R','L']){
-        const base=getAnchor?.(me.id,'blade'+side)
-        const tip=getAnchor?.(me.id,'tip'+side)
+      for(let s=0;s<2;++s){
+        const side=SIDES[s]
+        const base=getAnchor?.(me.id,s?'bladeL':'bladeR',bladeBase)
+        const tip=getAnchor?.(me.id,s?'tipL':'tipR',bladeTip)
         if(inside&&!reduced){
           const hand=side==='L'?1:0
           const active=cue?.weapon===1&&(cue.key==='finish'||(cue.key==='back')===(side==='L'))

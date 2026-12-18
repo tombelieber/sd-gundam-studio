@@ -51,7 +51,7 @@ export function helmetMotion(){
     flash=ice
     head.set(0,0,0)
   }
-  function update(p,dt,events,reduced){
+  function update(p,dt,events,reduced,out){
     const step=Number.isFinite(dt)&&dt>0?dt:0
     const s=Math.sin(p.yaw), c=Math.cos(p.yaw)
     const local=current.set(p.vx*c+p.vz*s,p.vy,p.vx*s-p.vz*c)
@@ -110,12 +110,21 @@ export function helmetMotion(){
       hand.reset()
       light=alarm=0
       head.set(0,0,0)
+      if(out){
+        out.head=head;out.muzzle=muzzle;out.flash=flash;out.lean=0;out.light=0;out.alarm=0
+        return out
+      }
       return {head,muzzle,flash,lean:0,light:0,alarm:0}
     }
     const jolt=impact.step(step)
     const shift=hand.step(step)
     head.set(clamp(sway+2*shift,-10,10),clamp(heave-3*jolt,-10,10),clamp(surge+8*jolt,-10,13))
-    return {head,muzzle,flash,lean:.00072*sway+.0033*shift,light,alarm}
+    const lean=.00072*sway+.0033*shift
+    if(out){
+      out.head=head;out.muzzle=muzzle;out.flash=flash;out.lean=lean;out.light=light;out.alarm=alarm
+      return out
+    }
+    return {head,muzzle,flash,lean,light,alarm}
   }
   return {reset,update}
 }
@@ -181,6 +190,7 @@ function interior(){
   const legs=[edge,opposite]
   const sunset=new T.Color(0xffa15a),blue=new T.Color(0x83bcf9)
   const movement=helmetMotion()
+  const motionFrame={head:null,muzzle:0,flash:ice,lean:0,light:0,alarm:0}
   const viewAngles=new T.Euler(0,0,0,'YXZ')
   let q=2, width, height, touch
   function resize(aspect,w,h,touchControls){
@@ -210,7 +220,7 @@ function interior(){
   }
   function update(world,t,dt,camera,w,p,events,reduced,fresh,rig,state,timed){
     if(fresh)movement.reset()
-    const f=movement.update(p,dt,events,reduced)
+    const f=movement.update(p,dt,events,reduced,motionFrame)
     const touchControls=document.documentElement.classList.contains('pilot-touch')
     if(fresh||camera.aspect!==eye.aspect||innerHeight!==height||innerWidth!==width||touch!==touchControls){
       resize(camera.aspect,innerWidth,innerHeight,touchControls)
@@ -228,7 +238,7 @@ function interior(){
       .multiplyScalar(1.07-.32*w.cloud-.27*dusk-.61*dark+w.lightning*.65)
     const health=p.hp/p.maxHp, drive=Math.min(1,Math.hypot(p.vx,p.vy,p.vz)/66)
     const emergency=health<.24?1-smoothstep(health,.07,.24):0
-    u.flash.value.set(...f.flash,f.muzzle)
+    u.flash.value.set(f.flash[0],f.flash[1],f.flash[2],f.muzzle)
     u.effects.value.set(f.light,Math.max(emergency,f.alarm),drive,
       reduced?0:emergency*(1+Math.sin(7*t)))
     u.arms.value.set(+(!!(p.guard&1)),+(!!(p.guard&2)))

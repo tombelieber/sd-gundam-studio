@@ -68,7 +68,9 @@ export function streetGlow(group,lighting,lamps,signals) {
         const height=.887-state*.081
         add(a-p.dx*p.direction*.016,p.y+height,c-p.dz*p.direction*.016,-state,p.dx,0,p.dz,height)
       }
-      if (uRoadNight.value>.01) for (const [a,b,c] of lamps) {
+      if (uRoadNight.value>.01) for (let i=0;i<lamps.length;++i) {
+        const lamp=lamps[i]
+        const a=lamp[0], b=lamp[1], c=lamp[2]
         if ((a-x)**2+(b-y)**2+(c-z)**2>limit*limit) continue
         sphere.center.set(a,b,c)
         if (frustum.intersectsSphere(sphere)) add(a,b,c,0,0,0,0,0)
@@ -80,11 +82,13 @@ export function streetGlow(group,lighting,lamps,signals) {
     geo.instanceCount=n
     mesh.visible=n>0
     if (mesh.visible) {
-      for (const a of [centres,axes]) {
-        a.clearUpdateRanges()
-        a.addUpdateRange(0,n*4)
-        a.needsUpdate=true
-      }
+      const count=n*4
+      centres.clearUpdateRanges()
+      centres.addUpdateRange(0,count)
+      centres.needsUpdate=true
+      axes.clearUpdateRanges()
+      axes.addUpdateRange(0,count)
+      axes.needsUpdate=true
     }
   }
 }

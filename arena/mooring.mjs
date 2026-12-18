@@ -29,6 +29,7 @@ function detailed(b,type) {
   b.cylinder(x,.258,z,.045,.054,.065,0x523e28,5)
 }
 const centre=new Sphere(new Vector3(397,-1,123),78)
+const byPriority=(a,b)=>a.priority-b.priority
 
 // Reference each hull to the same wave spectrum and near-field taper as the
 // water. The mooring line permits a small amount of yaw and limits the roll.
@@ -127,7 +128,7 @@ export function moorings(scene,paint) {
         p.close=false
       }
     }
-    candidates.sort((a,b)=>a.priority-b.priority)
+    candidates.sort(byPriority)
     for(let i=0;i<Math.min(candidates.length,4+quality*7);i++)candidates[i].close=true
     for(const cohort of cohorts){
       for(const p of cohort.sites){

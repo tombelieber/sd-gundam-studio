@@ -131,11 +131,12 @@ export function matter(scene){
     geometry.setDrawRange(0,used)
     mesh.visible=used>0
     if(!used)return
-    for(const buffer of [data,indices]) {
-      buffer.clearUpdateRanges()
-      buffer.addUpdateRange(0,buffer===data?vertices*stride:used)
-      buffer.needsUpdate=true
-    }
+    data.clearUpdateRanges()
+    data.addUpdateRange(0,vertices*stride)
+    data.needsUpdate=true
+    indices.clearUpdateRanges()
+    indices.addUpdateRange(0,used)
+    indices.needsUpdate=true
     vertices=used=0
   }
   function dispose(){

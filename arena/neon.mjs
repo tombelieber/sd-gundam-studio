@@ -56,7 +56,7 @@ function blocks(stores){
   for(const store of stores){
     const {x,y,z,nx,nz,height,w,depth,style,seed,lift,reach,clearance,projecting}=store
     const c=shops[style].sign
-    store.row=[x,y,z,projecting?height:0, nx,nz,w,depth, style,seed,lift,reach, c.r,c.g,c.b,clearance]
+    store.row=new Float32Array([x,y,z,projecting?height:0, nx,nz,w,depth, style,seed,lift,reach, c.r,c.g,c.b,clearance])
     const sx=Math.floor(x/16),sz=Math.floor(z/16),key=sx+256*sz
     if(!grid.has(key))grid.set(key,{x:sx*16+8,z:sz*16+8,leases:[]})
     grid.get(key).leases.push(store)

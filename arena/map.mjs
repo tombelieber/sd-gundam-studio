@@ -2,7 +2,7 @@ import { treadAt } from './findlay-grade.mjs'
 import { railDeck, railSoffit, railRay } from './tram-plinth.mjs'
 import { overpassAt } from './tram-decks.mjs'
 import { junctionGrade } from './findlay-junction.mjs'
-import { localBuildings, estateFloor, estateCeiling, estateHit } from './estate-contact.mjs'
+import { localBuildings, estateFloor, estateCeiling, estateHit, estateHasAbove } from './estate-contact.mjs'
 import { isLand } from './shore.mjs'
 import { bridgeAt } from './roads-bridges.mjs'
 import { terrainHeight } from './terrain-height.mjs'
@@ -47,12 +47,32 @@ export function groundAt(x, z, pad = 0, airspace) {
   return isLand(x, z) ? Math.max(-1, ridgeGrade(x, z, airspace?.peak, airspace?.peakHomes)) : -2.6
 }
 
+const floorScratch = [], ceilingScratch = [], probeScratch = []
+
+export function hasNearbyAbove(x, z, radius, low, airspace) {
+  for (let i = 0; i < boxes.length; ++i) {
+    const box = boxes[i]
+    if (box.h > low && covers(box, x, z, radius)) return true
+  }
+  if (!onDeck(x, z, -radius)) {
+    const list = nearBuildings(x, z, radius, probeScratch)
+    for (let i = 0; i < list.length; ++i) {
+      const box = list[i]
+      if (airspace?.peak && box.peakProxy) continue
+      if (airspace?.peakHomes && box.peakHomesProxy) continue
+      if (box.h > low && covers(box, x, z, radius)) return true
+    }
+  }
+  return airspace?.shells ? estateHasAbove(airspace, x, z, radius, low) : false
+}
+
 // Pad expands solid volumes with a square horizontal footprint. Keep the
 // common on-deck movement query allocation-free, including the approach lanes.
 export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2, airspace) {
   let top = groundAt(x, z, pad, airspace)
   if (onDeck(x, z, pad)) {
-    for (const box of boxes) {
+    for (let i = 0; i < boxes.length; ++i) {
+      const box = boxes[i]
       if (box.h > top && covers(box, x, z, pad)) {
         const roof = damageChunks?.length || bodyHeight===0 ? surfaceAt(box,x,z,pad,damageChunks,feetY,bodyHeight) : box.h
         top = Math.max(top,roof)
@@ -67,7 +87,9 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
       const rail = railDeck(x,z,pad,feetY,bodyHeight)
       if (bodyHeight!==0 || rail<=feetY+1e-6) top=Math.max(top,rail)
     }
-    for (const box of nearBuildings(x, z, pad)) {
+    const list = nearBuildings(x, z, pad, floorScratch)
+    for (let i = 0; i < list.length; ++i) {
+      const box = list[i]
       if (airspace?.peak && box.peakProxy) continue
       if (airspace?.peakHomes && box.peakHomesProxy) continue
       if (box.h > top && covers(box, x, z, pad)) {
@@ -84,36 +106,50 @@ export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
   const damaged = damageChunks?.length
   if(!damaged && onDeck(x,z,-pad)) return Infinity
   let limit = airspace?.peak ? railSoffit(x,z,pad,feetY) : Infinity
-  for (const box of damaged ? nearby(x,z,pad) : nearBuildings(x,z,pad)) {
-    if (airspace?.peak && box.peakProxy) continue
-    if (airspace?.peakHomes && box.peakHomesProxy) continue
-    if(!damaged && box.ground==null) continue
-    if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
+  if (damaged) {
+    for (let i = 0; i < boxes.length; ++i) {
+      const box = boxes[i]
+      if (box.h > feetY && covers(box, x, z, pad)) {
+        limit = Math.min(limit, surfaceAt(box, x, z, pad, damageChunks, feetY, 0, true))
+      }
+    }
+  }
+  if (!onDeck(x, z, -pad)) {
+    const list = nearBuildings(x, z, pad, ceilingScratch)
+    for (let i = 0; i < list.length; ++i) {
+      const box = list[i]
+      if (airspace?.peak && box.peakProxy) continue
+      if (airspace?.peakHomes && box.peakHomesProxy) continue
+      if(!damaged && box.ground==null) continue
+      if(damaged && !covers(box, x, z, pad)) continue
+      if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
+    }
   }
   return airspace?.shells ? estateCeiling(airspace,x,z,pad,feetY,limit) : limit
 }
 
 const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
 
+function terrainTouches(a, dx, dy, dz, t, pad, span, peak, homes) {
+  const x = a.x + t*dx, z = a.z + t*dz
+  if (onDeck(x, z, 0)) return false
+  const y = a.y + t*dy - pad
+  return y <= -3 || (y <= ridgeGrade(x, z, peak, homes) && isLand(x, z)) ||
+    y <= bridgeAt(x, z, pad, span) || (peak && y <= overpassAt(x, z, pad))
+}
+
 // Sample the terrain and raised roads more finely than the narrowest
 // viaduct. Refine the first crossing so the chase camera moves smoothly.
 function terrainHit(a, dx, dy, dz, length, end, pad,span, peak = false, homes = false) {
   const count = Math.max(1, Math.ceil(length*end / .5))
-  function touches(t) {
-    const x = a.x + t*dx, z = a.z + t*dz
-    if (onDeck(x, z, 0)) return false
-    const y = a.y + t*dy - pad
-    return y <= -3 || (y <= ridgeGrade(x, z, peak, homes) && isLand(x, z)) ||
-      y <= bridgeAt(x, z, pad,span) || (peak && y <= overpassAt(x,z,pad))
-  }
   for (let i = 0; i <= count; i++) {
     let hi = end*i/count
-    if (!touches(hi)) continue
+    if (!terrainTouches(a, dx, dy, dz, hi, pad, span, peak, homes)) continue
     if (i === 0) return 0
     let lo = end*(i-1)/count
     for (let j = 0; j < 7; j++) {
       const mid = (lo + hi)/2
-      if (touches(mid)) hi = mid
+      if (terrainTouches(a, dx, dy, dz, mid, pad, span, peak, homes)) hi = mid
       else lo = mid
     }
     return hi

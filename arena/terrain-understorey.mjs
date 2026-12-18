@@ -97,7 +97,9 @@ export function understorey(breeze, sunlight) {
     let cursor = 0
     let candCount = 0
 
-    for (const tile of patches.values()) {
+    const tileList = Array.isArray(patches) ? patches : Array.from(patches.values())
+    for (let t = 0; t < tileList.length; t++) {
+      const tile = tileList[t]
       const vis = tile.visible | 0
       if (vis <= 0) continue
       const base = cursor

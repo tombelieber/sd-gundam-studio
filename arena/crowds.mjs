@@ -215,6 +215,9 @@ function footTraffic(group) {
 }
 
 function depthOrder(a,b) { return a.distance-b.distance }
+const CROWD_DISTANCE = [20,38,62]
+const DETAIL_LIMIT2 = [2.5**2,5**2,7**2]
+const CROWD_CAP = [34,82,144]
 
 export function crowds(scene) {
   const group = new T.Group()
@@ -242,7 +245,7 @@ export function crowds(scene) {
       if (state?.flight !== true ||
         (me && Math.abs(me.x)<48 && Math.abs(me.z)<64)) return
       const {x,y,z} = camera.position
-      const distance = [20,38,62][quality]
+      const distance = CROWD_DISTANCE[quality]
       if (y>distance) return
       screen.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
       visible.length=0
@@ -268,8 +271,8 @@ export function crowds(scene) {
       if (lit) lighting.uRoadRect.value.fromArray(field.rect)
       lighting.streetDusk.value=weather.night+.19*weather.rain
       visible.sort(depthOrder)
-      const limit = [2.5,5,7][quality] ** 2
-      const count = Math.min(visible.length,[34,82,144][quality])
+      const limit = DETAIL_LIMIT2[quality]
+      const count = Math.min(visible.length,CROWD_CAP[quality])
       let near=0
       while (near<count && near<32 && visible[near].distance<=limit) near++
       detail.draw(visible,0,near,t,weather)

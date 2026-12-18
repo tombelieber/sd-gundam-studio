@@ -3,13 +3,22 @@ import { Section } from './skyline-structure-frame.mjs'
 import { facadeGrid, surveyEdge } from './skyline-structure-layout.mjs'
 import { finish as f } from './skyline-structure-style.mjs'
 
+const sectionScratch=new Section(null,0,0,0,0,0,0)
+const gridScratch={columns:0,rows:0,pitch:0,floor:0}
+const edgeScratch={a:null,b:null,length:0,r:0,ux:0,uz:0}
+
+function returnWall(a,p,ux,uz) {
+  const x=p.x-a.x, z=p.y-a.y
+  return x*uz-z*ux>.52 && Math.abs(x*ux+z*uz)<.33
+}
+
 function riser(s,u,d,r,y,h,style) {
   const sides=6
   let a=u+r,b=d
   for (let i=1; i<=sides; ++i) {
     const t=i*(Math.PI*2/sides)
     const x=u+r*Math.cos(t), z=d+r*Math.sin(t)
-    s.face([a,y,b],[a,h,b],[x,h,z],[x,y,z],style)
+    s.quad(a,y,b, a,h,b, x,h,z, x,y,z, style)
     a=x
     b=z
   }
@@ -41,7 +50,7 @@ function condenser(s,u,y,w) {
   s.box(u-.019,u+w+.019,-.163,.002,y-.031,y,f.steel,f.alloy,false,f.soffit)
   s.box(u,u+w,-.143,-.014,y,top,f.louvre,f.coping,true)
   s.front(u+.006,u+w-.006,-.145,y+.004,top-.004,f.condenser)
-  s.face([u,y-.03,-.14],[u,y-.15,.001],[u+.034,y-.15,.001],[u+.034,y-.03,-.14],f.steel)
+  s.quad(u,y-.03,-.14, u,y-.15,.001, u+.034,y-.15,.001, u+.034,y-.03,-.14, f.steel)
 }
 
 function apartments(s,span,band,grid,low,variant) {
@@ -57,9 +66,9 @@ function apartments(s,span,band,grid,low,variant) {
     riser(s,span-.119,-.06,.035,low,high-.12,f.brass)
   }
   if (u1-u0>.76) {
-    for (const u of [u0-.042,u1]) {
-      s.box(u,u+.042,-.166,.003,low,high-.2,f.stone,f.coping)
-    }
+    const uL=u0-.042
+    s.box(uL,uL+.042,-.166,.003,low,high-.2,f.stone,f.coping)
+    s.box(u1,u1+.042,-.166,.003,low,high-.2,f.stone,f.coping)
   }
   for (let i=1; i<rows; ++i) {
     const y=high-i*floor
@@ -100,8 +109,7 @@ function gallery(s,width,y,depth) {
   rail(s,a,b,-depth+.018,y,.202,Math.ceil((b-a)/.68))
   for (let u=a+.025; u<b-.16; u+=1.12) {
     s.box(u,u+.052,-depth+.04,.002,y-.157,y-.086,f.alloy,f.steel,false,f.soffit)
-    s.face([u,y-.15,-depth+.06],[u,y-.49,.001],
-      [u+.042,y-.49,.001],[u+.042,y-.15,-depth+.06],f.alloy)
+    s.quad(u,y-.15,-depth+.06, u,y-.49,.001, u+.042,y-.49,.001, u+.042,y-.15,-depth+.06, f.alloy)
   }
   s.front(a,b,-.012,y,y+.34,f.louvre)
   s.box(a,b,-.225,.002,y+.427,y+.5,f.alloy,f.coping,false,f.soffit)
@@ -151,11 +159,7 @@ function skybridge(s,ring,i,width,lo,high) {
   const a=ring[i], b=ring[(i+1)%ring.length]
   const p=ring[(i+ring.length-1)%ring.length], q=ring[(i+2)%ring.length]
   const {ux,uz}=s
-  const returnWall=(a,p)=>{
-    const x=p.x-a.x,z=p.y-a.y
-    return x*uz-z*ux>.52 && Math.abs(x*ux+z*uz)<.33
-  }
-  if (!returnWall(a,p) || !returnWall(b,q)) return
+  if (!returnWall(a,p,ux,uz) || !returnWall(b,q,ux,uz)) return
   const y=lo+Math.min((high-lo)*.3,3.05)
   const h=y+.54
   // Open-sided covered walk. Real openings retain a view through to the
@@ -163,10 +167,9 @@ function skybridge(s,ring,i,width,lo,high) {
   s.box(-.065,width+.065,-.469,-.443,y,y+.144,f.glazing,f.alloy,true,f.soffit)
   rail(s,.04,width-.04,-.454,y,.207,Math.ceil(width/.54))
   s.box(-.03,width+.03,-.123,-.102,y,y+.188,f.glazing,f.alloy,true)
-  for (const v of [y-.074,h-.024]) {
-    s.box(-.097,width+.097,-.496,-.019,v,v+.074,
-      f.steel,f.coping,true,f.soffit)
-  }
+  const v0=y-.074, v1=h-.024
+  s.box(-.097,width+.097,-.496,-.019,v0,v0+.074,f.steel,f.coping,true,f.soffit)
+  s.box(-.097,width+.097,-.496,-.019,v1,v1+.074,f.steel,f.coping,true,f.soffit)
   s.box(-.028,width+.028,-.49,-.427,h-.083,h-.024,f.alloy,f.steel,true,f.soffit)
   for (let u=.056; u<width-.3; u+=.58) {
     s.box(u,u+.287,-.42,-.3,h-.068,h-.024,f.lamp,f.steel,true,f.lamp)
@@ -175,10 +178,8 @@ function skybridge(s,ring,i,width,lo,high) {
   for (let j=0;j<count;j++) {
     const u=j*width/count, v=(j+1)*width/count
     const first=j%2?y:h-.024, last=j%2?h-.024:y
-    const a=[u,first,-.487],b=[u+.035,first,-.487]
-    const c=[v+.035,last,-.487],d=[v,last,-.487]
-    if (j%2) s.face(d,c,b,a,f.coping)
-    else s.face(a,b,c,d,f.coping)
+    if (j%2) s.quad(v,last,-.487, v+.035,last,-.487, u+.035,first,-.487, u,first,-.487, f.coping)
+    else s.quad(u,first,-.487, u+.035,first,-.487, v+.035,last,-.487, v,last,-.487, f.coping)
     s.box(u-.014,u+.014,-.486,-.44,y,h-.024,f.alloy,f.steel,true)
   }
   s.deck(.096,width-.096,-.286,-.319,y-.078,f.lamp)
@@ -194,23 +195,25 @@ export function closeFacades(batch,layout,band,cut,edge) {
     const a=ring[i], b=ring[(i+1)%ring.length]
     const width=a.distanceTo(b)
     if (width<1.25) continue
-    const s=new Section(batch,a.x,a.y,(b.x-a.x)/width,(b.y-a.y)/width,seed,cut)
+    const s=sectionScratch.set(batch,a.x,a.y,(b.x-a.x)/width,(b.y-a.y)/width,seed,cut)
     const variant=(seed+i*.41421356)%1
-    const grid=facadeGrid(width,high,low,kind,seed)
+    const grid=facadeGrid(width,high,low,kind,seed,gridScratch)
     if (kind===5) terraces(s,width,high,lo,variant)
     else if (kind===2 || (kind===3 && variant>.44)) {
       apartments(s,width,band,grid,lo,variant)
     } else office(s,width,band,grid,lo,variant)
     skybridge(s,ring,i,width,lo,high)
   }
+  sectionScratch.batch=null
 }
 
 export function closeRoof(batch,layout,cut) {
   const {site,seed,roof,prominent}=layout
   const {x,z,h}=site
-  const {ux,uz,r}=surveyEdge(roof,site)
+  const {ux,uz,r}=surveyEdge(roof,site,edgeScratch)
+  edgeScratch.a=edgeScratch.b=null
   if (!prominent || r<1.12) return
-  const s=new Section(batch,x,z,ux,uz,seed,cut)
+  const s=sectionScratch.set(batch,x,z,ux,uz,seed,cut)
   // Thin contact masks continue the same roof texture into the plant base.
   s.deck(-.72*r-.13,.12*r+.13,-.39*r-.13,.49*r+.13,h+.006,f.contact)
   const units=r>2.45?3:2
@@ -241,9 +244,9 @@ export function closeRoof(batch,layout,cut) {
     }
     const edge=.541*r
     for (let u=-.58*r; u+.365<.28*r; u+=.39) {
-      s.face([u,h+.11,edge],[u,h+.245,edge+.31],
-        [u+.366,h+.245,edge+.31],[u+.366,h+.11,edge],f.solar)
+      s.quad(u,h+.11,edge, u,h+.245,edge+.31, u+.366,h+.245,edge+.31, u+.366,h+.11,edge, f.solar)
       s.box(u+.118,u+.237,edge+.09,edge+.211,h,h+.174,f.steel,f.alloy,true)
     }
   }
+  sectionScratch.batch=null
 }

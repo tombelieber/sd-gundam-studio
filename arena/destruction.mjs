@@ -150,41 +150,48 @@ export function entry(a, dx, dy, dz, box, base, pad, roof = box.h) {
   return enter <= exit + timeSeam ? Math.min(1,enter) : Infinity
 }
 
+const traceScratch=[]
+
+function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspace) {
+  if (airspace?.peak && box.peakProxy) return best
+  if (airspace?.peakHomes && box.peakHomesProxy) return best
+  if(box.h<low) return best
+  const broad=entry(a,dx,dy,dz,box,base,pad)
+  if(broad>=best) return best
+  if(!hit&&!rows?.length) return broad
+  const g=gridOf(box)
+  if(!g) return hit ? best : broad
+  const damaged=brokenGrid(rows,g)
+  if(!hit&&!damaged) return broad
+  const minLayer=Math.max(0,Math.ceil((low-g.ground)/g.ch)-1)
+  const maxLayer=Math.min(g.ny-1,Math.max(0,Math.floor((high-g.ground)/g.ch)))
+  const cols=columns(box)
+  for(let c=0;c<cols.length;++c) {
+    const cell=cols[c]
+    for(let y=minLayer;y<=maxLayer;y++) {
+      const id=g.base+cell.offset+y*g.stride
+      if(damaged&&chunkDamage(rows,id)>=g.hp) continue
+      const bottom=y===0 ? g.plinth : g.ground+y*g.ch
+      const t=entry(a,dx,dy,dz,cell,bottom,pad,g.ground+(y+1)*g.ch)
+      if(t<best) {
+        best=t
+        if(hit) hit.id=id
+      }
+    }
+  }
+  return best
+}
+
 // Find the first surviving clipped cell. Intact buildings use the original
 // one-box test for ordinary visibility queries, even in a damaged world.
 export function traceStructures(a,b,rows,pad=0,best=Infinity,hit=null, airspace) {
   const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z
   const low=Math.min(a.y,b.y)-pad-seam, high=Math.max(a.y,b.y)+pad+seam
-  function test(box,base) {
-    if (airspace?.peak && box.peakProxy) return
-    if (airspace?.peakHomes && box.peakHomesProxy) return
-    if(box.h<low) return
-    const broad=entry(a,dx,dy,dz,box,base,pad)
-    if(broad>=best) return
-    if(!hit&&!rows?.length) { best=broad; return }
-    const g=gridOf(box)
-    if(!g) {
-      if(!hit) best=broad
-      return
-    }
-    const damaged=brokenGrid(rows,g)
-    if(!hit&&!damaged) { best=broad; return }
-    const minLayer=Math.max(0,Math.ceil((low-g.ground)/g.ch)-1)
-    const maxLayer=Math.min(g.ny-1,Math.max(0,Math.floor((high-g.ground)/g.ch)))
-    for(const cell of columns(box)) {
-      for(let y=minLayer;y<=maxLayer;y++) {
-        const id=g.base+cell.offset+y*g.stride
-        if(damaged&&chunkDamage(rows,id)>=g.hp) continue
-        const bottom=y===0 ? g.plinth : g.ground+y*g.ch
-        const t=entry(a,dx,dy,dz,cell,bottom,pad,g.ground+(y+1)*g.ch)
-        if(t<best) {
-          best=t
-          if(hit) hit.id=id
-        }
-      }
+  if(low<=8) {
+    for(let i=0;i<boxes.length;++i) {
+      best=testStructureBox(boxes[i],0,a,dx,dy,dz,low,high,rows,pad,best,hit,airspace)
     }
   }
-  if(low<=8) for(const box of boxes) test(box,0)
   if(Math.max(Math.abs(a.x),Math.abs(b.x))<=DECK_X-pad &&
      Math.max(Math.abs(a.z),Math.abs(b.z))<=DECK_Z-pad) return best
   const span=Math.max(Math.abs(dx),Math.abs(dz))
@@ -192,7 +199,11 @@ export function traceStructures(a,b,rows,pad=0,best=Infinity,hit=null, airspace)
   const radius=span/(2*slices)+pad+1e-8
   for(let i=0;i<slices&&i/slices<best;i++) {
     const t=(i+.5)/slices
-    for(const box of nearBuildings(a.x+t*dx,a.z+t*dz,radius)) test(box,box.base??-1)
+    const list=nearBuildings(a.x+t*dx,a.z+t*dz,radius,traceScratch)
+    for(let k=0;k<list.length;++k) {
+      const box=list[k]
+      best=testStructureBox(box,box.base??-1,a,dx,dy,dz,low,high,rows,pad,best,hit,airspace)
+    }
   }
   return best
 }

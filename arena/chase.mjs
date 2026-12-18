@@ -3,6 +3,7 @@ import {cameraLead} from './camera-lead.mjs'
 import {blocked,obstruction,floorAt} from './map.mjs'
 
 const {damp,clamp}=T.MathUtils
+const SHOT_KICK={5:.19,7:.26,8:.29}
 
 // Peak-normalized two-pole impulse response for smooth, frame-rate-invariant camera recoil.
 function pulse(decay,rise){
@@ -81,7 +82,7 @@ export function chase(camera){
           }
           if(e.type==='shot'){
             const w=e.weapon||me.weapon
-            const amount=({5:.19,7:.26,8:.29}[w]||.091)
+            const amount=(SHOT_KICK[w]||.091)
             recoil.kick(amount,.34)
             const hand=e.hand===1?1:e.hand===2?-1:w===9?1:w===10?-1:0
             if(hand)rollKick.kick(hand*amount*.085,.028)

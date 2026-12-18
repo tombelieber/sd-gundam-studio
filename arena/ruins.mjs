@@ -23,9 +23,19 @@ function stream(scene,material,fine) {
   mesh.frustumCulled=false
   mesh.visible=false
   scene.add(mesh)
-  let points,resident=new Set()
-  const slots=[],page=(fine?128:32)*stride
+  let points,resident=new Set(),nextResident=new Set()
+  const slots=[],free=[],moving=[],entryPool=[],page=(fine?128:32)*stride
   const sizeOf=vertices=>Math.ceil(vertices.length/page)*page
+  function clearSlots() {
+    for (let i=0;i<slots.length;++i) {
+      const entry=slots[i]
+      if (entry) {
+        entry.item=null
+        entryPool.push(entry)
+      }
+    }
+    slots.length=0
+  }
   function reserve(n) {
     const size=Math.max(1024,2**Math.ceil(Math.log2(n/stride)))
     const index=new Uint32Array(size/4*6)
@@ -42,44 +52,67 @@ function stream(scene,material,fine) {
     geometry.setAttribute('surface',new InterleavedBufferAttribute(points,4,3))
     geometry.setIndex(new BufferAttribute(index,1))
     mesh.geometry=geometry
-    slots.length=0
+    clearSlots()
     resident.clear()
   }
   function draw(parts) {
     // Keep existing pages in place when cells swap distance order. Only new
     // pages and a displaced tail are uploaded, even after a large collapse.
-    const n=parts.reduce((total,item)=>total+sizeOf(item),0)
+    let n=0
+    for (let p=0;p<parts.length;++p) n+=sizeOf(parts[p])
     mesh.visible=n!==0
     if (!n) {
       resident.clear()
-      slots.length=0
+      nextResident.clear()
+      clearSlots()
       mesh.geometry.setDrawRange(0,0)
       return
     }
     if (!points || points.array.length<n) reserve(n)
-    const count=n/page,keep=new Set(parts)
-    const free=[],moving=[]
-    for (let i=0;i<slots.length;i++) {
-      if (!keep.has(slots[i].item)) {
+    const count=n/page
+    const keep=nextResident
+    keep.clear()
+    for (let p=0;p<parts.length;++p) keep.add(parts[p])
+    free.length=0
+    moving.length=0
+    for (let i=0;i<slots.length;++i) {
+      const entry=slots[i]
+      if (!keep.has(entry.item)) {
+        slots[i]=null
+        entry.item=null
+        entryPool.push(entry)
         if (i<count) free.push(i)
-      } else if (i>=count) moving.push(slots[i])
+      } else if (i>=count) moving.push(entry)
     }
-    for (let i=slots.length;i<count;i++) free.push(i)
+    for (let i=slots.length;i<count;++i) free.push(i)
     slots.length=count
-    for (const item of parts) {
+    for (let p=0;p<parts.length;++p) {
+      const item=parts[p]
       if (resident.has(item)) continue
-      for (let offset=0;offset<item.length;offset+=page) moving.push({item,offset})
+      for (let offset=0;offset<item.length;offset+=page) {
+        const entry=entryPool.length?entryPool.pop():{item:null,offset:0}
+        entry.item=item
+        entry.offset=offset
+        moving.push(entry)
+      }
     }
-    for (const entry of moving) {
+    const dstArr=points.array
+    for (let m=0;m<moving.length;++m) {
+      const entry=moving[m]
       const {item,offset}=entry
       const i=free.pop(),start=i*page
-      const size=Math.min(item.length-offset,page)
-      points.array.set(item.subarray(offset,offset+size),start)
-      if (size<page) points.array.fill(0,start+size,start+page)
+      const total=item.length
+      const size=Math.min(total-offset,page)
+      if (offset===0 && size===total) dstArr.set(item,start)
+      else {
+        for (let k=0;k<size;++k) dstArr[start+k]=item[offset+k]
+      }
+      if (size<page) dstArr.fill(0,start+size,start+page)
       points.addUpdateRange(start,page)
       slots[i]=entry
     }
     if (moving.length) points.needsUpdate=true
+    nextResident=resident
     resident=keep
     mesh.geometry.setDrawRange(0,n/(stride*4)*6)
   }
@@ -100,7 +133,14 @@ function stream(scene,material,fine) {
       }
     },
     shadows(enabled){mesh.castShadow=enabled},
-    dispose(){mesh.geometry.dispose();mesh.removeFromParent()}
+    dispose(){
+      clearSlots()
+      resident.clear()
+      nextResident.clear()
+      free.length=moving.length=entryPool.length=0
+      mesh.geometry.dispose()
+      mesh.removeFromParent()
+    }
   }
 }
 
@@ -133,32 +173,58 @@ function destroyed(rows,previous) {
 const closeRadius=[23,45,69],maxRadius=[206,325,465]
 const coreRadius=[36,48,64],coreRows=[24,48,96],sides=1|2|16|32
 const caps=[32_768,49_152,65_536],pieces=[32_768,65_536,131_072]
+const EMPTY=[]
+const byDist=(a,b)=>a.dist-b.dist
 
 export function ruins(scene,skyline) {
   const material=ruinMaterial(skyline)
   const shell=stream(scene,material,false),edges=stream(scene,material,true)
   const last=new Vector3(),scratch=new Masonry()
-  const cache=new Map()
+  const cache=new Map(),plans=new Map(),keep=new Set()
   let broken=new Map(),rows,quality=2,dirty=true,pending=false
   const queue=[],coarse=[],near=[],cores=[]
+  const planItems=[],itemPool=[],queuePool=[]
+  let px=0,py=0,pz=0,maxR2=0,itemCount=0
+
+  function collectBroken(building) {
+    const {cell}=building
+    const dist=(cell.x-px)**2+(cell.y-py)**2+(cell.z-pz)**2
+    if (dist>maxR2) return
+    const mask=building.mask??=neighbors(cell.id,broken)
+    if (!mask && !(cell.faces&down)) return
+    let item=itemPool[itemCount]
+    if (!item) {
+      item={dist:0,cell:null,mask:0}
+      itemPool[itemCount]=item
+    }
+    item.dist=dist
+    item.cell=cell
+    item.mask=mask
+    planItems[itemCount++]=item
+  }
+
+  function pruneCache(_row,id) {
+    if (!keep.has(id)) cache.delete(id)
+  }
 
   function plan(position,recheck) {
-    const items=[],plans=new Map()
-    for (const building of broken.values()) {
-      const {cell}=building
-      const dist=(cell.x-position.x)**2+(cell.y-position.y)**2+(cell.z-position.z)**2
-      if (dist>maxRadius[quality]**2) continue
-      const mask=building.mask??=neighbors(cell.id,broken)
-      if (!mask && !(cell.faces&down)) continue
-      items.push({dist,cell,mask})
-    }
-    items.sort((a,b)=>a.dist-b.dist)
-    const keep=new Set()
-    for (let i=0;i<Math.min(384,items.length);i++) {
-      const {cell,mask,dist}=items[i]
+    px=position.x
+    py=position.y
+    pz=position.z
+    maxR2=maxRadius[quality]**2
+    itemCount=0
+    plans.clear()
+    broken.forEach(collectBroken)
+    planItems.length=itemCount
+    planItems.sort(byDist)
+    keep.clear()
+    const limit=Math.min(384,itemCount)
+    const coreLim=coreRows[quality],coreR2=coreRadius[quality]**2,closeR2=closeRadius[quality]**2
+    for (let i=0;i<limit;i++) {
+      const {cell,mask,dist}=planItems[i]
       const prior=cache.get(cell.id)
       const row=prior?.mask===mask?prior:{mask,cell}
-      const extra=i<coreRows[quality] && dist<coreRadius[quality]**2 && !!(mask&sides)
+      const extra=i<coreLim && dist<coreR2 && !!(mask&sides)
       if (extra && (recheck || row.bearing==null)) {
         const bearing=bearingMask(cell.id,mask,broken)
         if (bearing!==row.bearing) {
@@ -167,24 +233,36 @@ export function ruins(scene,skyline) {
         }
       }
       if (!extra) row.bearing=row.core=null
-      const fine=dist<closeRadius[quality]**2 && i<48
+      const fine=dist<closeR2 && i<48
       if (!fine) row.detail=null
       if (row.shape) plans.set(cell.building,row.shape)
-      queue.push({row,fine,extra,plans})
+      let entry=queuePool[i]
+      if (!entry) {
+        entry={row:null,fine:false,extra:false}
+        queuePool[i]=entry
+      }
+      entry.row=row
+      entry.fine=fine
+      entry.extra=extra
+      queue[i]=entry
       cache.set(cell.id,row)
       keep.add(cell.id)
     }
-    for (const id of cache.keys()) if (!keep.has(id)) cache.delete(id)
+    queue.length=limit
+    cache.forEach(pruneCache)
   }
 
   function clear() {
-    shell.draw([])
-    edges.draw([])
+    shell.draw(EMPTY)
+    edges.draw(EMPTY)
     cache.clear()
     broken.clear()
+    plans.clear()
+    keep.clear()
     rows=null
     dirty=true
     near.length=coarse.length=cores.length=queue.length=0
+    planItems.length=itemPool.length=queuePool.length=0
     pending=false
   }
 
@@ -209,7 +287,6 @@ export function ruins(scene,skyline) {
     u.climate.value.set(weather?.cloud??0,weather?.night??0,weather?.lightning??0,weather?.wet??0)
     if (dirty || last.distanceToSquared(camera.position)>4) {
       last.copy(camera.position)
-      queue.length=0
       plan(last,dirty)
       dirty=false
     } else if (!pending) return
@@ -221,7 +298,8 @@ export function ruins(scene,skyline) {
     let coarseCount=0,nearCount=0,defer=false
     coarse.length=near.length=cores.length=0
     pending=false
-    for (const {row,fine,extra,plans} of queue) {
+    for (let q=0;q<queue.length;++q) {
+      const {row,fine,extra}=queue[q]
       const {cell,mask}=row
       let built=false
       if (!row.base) {
@@ -260,7 +338,8 @@ export function ruins(scene,skyline) {
       if (built && performance.now()>deadline) defer=true
     }
     // Never evict a real cut, floor or ceiling for decorative structure.
-    for (const section of cores) {
+    for (let c=0;c<cores.length;++c) {
+      const section=cores[c]
       coarseCount+=shell.sizeOf(section)
       if (coarseCount>maxBase) break
       coarse.push(section)

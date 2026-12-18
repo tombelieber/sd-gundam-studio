@@ -14,6 +14,7 @@ const radii=[14,28,52]
 const maxCache=18*1024*1024
 const cell=n=>Math.floor(n/26)
 const key=(i,j)=>i+j*4096
+const byDist=(a,b)=>a.dist-b.dist
 
 // A lot occupies one bucket. Expand lookups by the largest footprint radius,
 // then measure the true distance to each wall. Only outward-facing walls and
@@ -31,51 +32,90 @@ function nearby(survey,hidden) {
     const r=Math.sqrt(r2)*.1
     const k=key(cell(site.x),cell(site.z))
     if (!bins.has(k)) bins.set(k,[])
-    bins.get(k).push({site,id,r,district:surveyDistrictOf(site.lot)})
+    bins.get(k).push({site,id,r,district:surveyDistrictOf(site.lot),layout:null})
     margin=Math.max(margin,r)
   }
 
-  return function query({x,y,z},radius) {
-    const out=[]
-    const range=radius+margin
-    function walls(layout,band,base) {
-      const {ring,low,high}=band
-      const dy=Math.max(y-high,low-y,0)
-      if (dy>radius || high-Math.max(layout.site.ground+2.22,low)<.51) return
-      for (let i=0; i<ring.length; ++i) {
-        const a=ring[i], b=ring[(i+1)%ring.length]
-        const dx=b.x-a.x, dz=b.y-a.y
-        const l2=dx*dx+dz*dz
-        if (l2<1.25*1.25) continue
-        const u=x-a.x, v=z-a.y
-        if (u*dz-v*dx < -Math.sqrt(l2)*2.1) continue
-        const t=Math.max(0,Math.min(1,(u*dx+v*dz)/l2))
-        const dist=(u-t*dx)**2+(v-t*dz)**2+dy*dy
-        if (dist<radius*radius) out.push({key:base+i,dist,layout,band,edge:i})
-      }
+  const out=[], pool=[]
+  let count=0, qx=0, qy=0, qz=0, qRadius=0, qRadius2=0
+  function pushItem(keyValue,dist,layout,band,edge,district) {
+    let item=pool[count]
+    if (!item) {
+      item={key:0,dist:0,layout:null,band:null,edge:0,district:0}
+      pool[count]=item
     }
-    for (let j=cell(z-range); j<=cell(z+range); ++j) {
-      for (let i=cell(x-range); i<=cell(x+range); ++i) {
+    item.key=keyValue
+    item.dist=dist
+    item.layout=layout
+    item.band=band
+    item.edge=edge
+    item.district=district
+    out[count++]=item
+  }
+
+  function walls(layout,band,base,district) {
+    const {ring,low,high}=band
+    const dy=Math.max(qy-high,low-qy,0)
+    if (dy>qRadius || high-Math.max(layout.site.ground+2.22,low)<.51) return
+    for (let i=0; i<ring.length; ++i) {
+      const a=ring[i], b=ring[(i+1)%ring.length]
+      const dx=b.x-a.x, dz=b.y-a.y
+      const l2=dx*dx+dz*dz
+      if (l2<1.25*1.25) continue
+      const u=qx-a.x, v=qz-a.y
+      if (u*dz-v*dx < -Math.sqrt(l2)*2.1) continue
+      const t=Math.max(0,Math.min(1,(u*dx+v*dz)/l2))
+      const dist=(u-t*dx)**2+(v-t*dz)**2+dy*dy
+      if (dist<qRadius2) pushItem(base+i,dist,layout,band,i,district)
+    }
+  }
+
+  function query(p,radius) {
+    qx=p.x
+    qy=p.y
+    qz=p.z
+    qRadius=radius
+    qRadius2=radius*radius
+    count=0
+    const range=radius+margin
+    const j0=cell(qz-range), j1=cell(qz+range)
+    const i0=cell(qx-range), i1=cell(qx+range)
+    for (let j=j0; j<=j1; ++j) {
+      for (let i=i0; i<=i1; ++i) {
         const bin=bins.get(key(i,j))
         if (!bin) continue
-        for (const {site,id,r,district} of bin) {
+        for (let b=0; b<bin.length; ++b) {
+          const entry=bin[b]
+          const {site,id,r,district}=entry
           if (district && hidden.has(district)) continue
-          const dx=site.x-x, dz=site.z-z
+          const dx=site.x-qx, dz=site.z-qz
           const horizontal=dx*dx+dz*dz
-          if (horizontal>(radius+r)**2 || site.h<y-radius) continue
-          const layout=buildingLayout(site)
+          const reach=radius+r
+          if (horizontal>reach*reach || site.h<qy-radius) continue
+          const layout=entry.layout??(entry.layout=buildingLayout(site))
           const base=id*64
-          if (layout.prominent && y>site.h-3) {
-            const dist=horizontal+(site.h-y)**2
-            if (dist<radius*radius) out.push({key:base+63,dist,layout})
+          if (layout.prominent && qy>site.h-3) {
+            const dist=horizontal+(site.h-qy)**2
+            if (dist<qRadius2) pushItem(base+63,dist,layout,null,0,district)
           }
-          walls(layout,layout.base,base)
-          if (layout.upper) walls(layout,layout.upper,base+24)
+          walls(layout,layout.base,base,district)
+          if (layout.upper) walls(layout,layout.upper,base+24,district)
         }
       }
     }
-    return out.sort((a,b)=>a.dist-b.dist)
+    out.length=count
+    out.sort(byDist)
+    return out
   }
+
+  query.clear=()=>{
+    out.length=0
+    pool.length=0
+    for (const bin of bins.values()) {
+      for (let i=0; i<bin.length; ++i) bin[i].layout=null
+    }
+  }
+  return query
 }
 
 function stream(group,material) {
@@ -104,34 +144,57 @@ function stream(group,material) {
   // Keep existing walls in fixed pages as distance ordering changes.
   // Only entering panels and the few pages that fill holes cross the bus.
   const pages=[], live=new Map()
+  const keep=new Set(), free=[], slotPool=[], pagePool=[]
+  function evictUnused(slots,vertices) {
+    if (keep.has(vertices)) return
+    for (let s=0; s<slots.length; ++s) {
+      const i=slots[s]
+      const entry=pages[i]
+      if (entry) {
+        entry.slots=null
+        pagePool.push(entry)
+      }
+      pages[i]=null
+      free.push(i)
+    }
+    slots.length=0
+    slotPool.push(slots)
+    live.delete(vertices)
+  }
   return {
     write(parts) {
-      const keep=new Set(parts), free=[]
+      keep.clear()
+      free.length=0
+      for (let p=0; p<parts.length; ++p) keep.add(parts[p])
       let changed=false
-      for (const [vertices,slots] of live) {
-        if (keep.has(vertices)) continue
-        for (const i of slots) {
-          pages[i]=null
-          free.push(i)
-        }
-        live.delete(vertices)
-      }
-      for (const vertices of parts) {
+      live.forEach(evictUnused)
+      for (let p=0; p<parts.length; ++p) {
+        const vertices=parts[p]
         if (live.has(vertices)) continue
-        const slots=[]
+        const slots=slotPool.length?slotPool.pop():[]
+        slots.length=0
         live.set(vertices,slots)
-        for (let k=0; k<vertices.length; k+=page) {
+        const total=vertices.length
+        for (let k=0; k<total; k+=page) {
           const i=free.length?free.pop():pages.length
-          pages[i]={slots,slot:slots.length}
+          const entry=pagePool.length?pagePool.pop():{slots:null,slot:0}
+          entry.slots=slots
+          entry.slot=slots.length
+          pages[i]=entry
           slots.push(i)
-          const stop=Math.min(k+page,vertices.length)
-          array.set(vertices.subarray(k,stop),i*page)
-          if (stop<k+page) array.fill(0,i*page+stop-k,(i+1)*page)
-          data.addUpdateRange(i*page,page)
+          const count=Math.min(page,total-k)
+          const dst=i*page
+          if (k===0 && count===total) array.set(vertices,dst)
+          else {
+            for (let m=0; m<count; ++m) array[dst+m]=vertices[k+m]
+          }
+          if (count<page) array.fill(0,dst+count,dst+page)
+          data.addUpdateRange(dst,page)
           changed=true
         }
       }
-      for (const i of free) {
+      for (let f=0; f<free.length; ++f) {
+        const i=free[f]
         while (pages.length && !pages[pages.length-1]) pages.pop()
         if (i>=pages.length) continue
         const tail=pages.pop()
@@ -146,6 +209,12 @@ function stream(group,material) {
       geometry.setDrawRange(0,pages.length*page/(stride*4)*6)
     },
     dispose() {
+      live.clear()
+      keep.clear()
+      pages.length=0
+      free.length=0
+      slotPool.length=0
+      pagePool.length=0
       mesh.removeFromParent()
       geometry.dispose()
     }
@@ -157,10 +226,11 @@ export function closeStructures(group,material,survey=sites) {
   const query=nearby(survey,hidden)
   const cache=new Map()
   const last=new Vector3()
-  let resident=0, quality=-1, cursor=0, used=0, gpu=null, queue=[], parts=[]
-  const scratch=new Batch()
+  const parts=[]
+  let resident=0, quality=-1, cursor=0, used=0, gpu=null, queue=[]
+  const scratch=new Batch(0,false)
   function generate(item) {
-    const {layout,band,edge,key}=item
+    const {layout,band,edge,key,district}=item
     let vertices=cache.get(key)
     if (vertices) {
       cache.delete(key)
@@ -168,12 +238,10 @@ export function closeStructures(group,material,survey=sites) {
       return vertices
     }
     scratch.size=0
-    scratch.indices.length=0
     const cut=layout.site.ground
     if (band) closeFacades(scratch,layout,band,cut,edge)
     else closeRoof(scratch,layout,cut)
     vertices=scratch.points.slice(0,scratch.size)
-    const district=surveyDistrictOf(layout.site.lot)
     if (district) districtOf.set(vertices,district)
     resident+=vertices.byteLength
     cache.set(key,vertices)
@@ -193,7 +261,12 @@ export function closeStructures(group,material,survey=sites) {
     onReady(id) {
       if (!id || hidden.has(id)) return
       hidden.add(id)
-      parts=parts.filter(vertices=>districtOf.get(vertices)!==id)
+      let n=0
+      for (let i=0; i<parts.length; ++i) {
+        const vertices=parts[i]
+        if (districtOf.get(vertices)!==id) parts[n++]=vertices
+      }
+      parts.length=n
       gpu?.write(parts)
       quality=-1
     },
@@ -204,7 +277,7 @@ export function closeStructures(group,material,survey=sites) {
         quality=q
         last.copy(p)
         queue=query(p,radii[q])
-        parts=[]
+        parts.length=0
         cursor=used=0
       } else if (cursor>=queue.length) return
       // Spread a teleport into a dense neighbourhood over a few frames.
@@ -228,7 +301,8 @@ export function closeStructures(group,material,survey=sites) {
     dispose() {
       gpu?.dispose()
       cache.clear()
-      parts=[]
+      query.clear()
+      parts.length=0
       queue=[]
       gpu=null
     }

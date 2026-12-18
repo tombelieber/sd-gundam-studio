@@ -123,16 +123,17 @@ for (let i=0;i<structures.length;i++) {
 }
 for (const mast of summitMasts) insert(mast)
 
-export function nearBuildings(x, z, radius = 5) {
+export function nearBuildings(x, z, radius = 5, out = []) {
+  out.length = 0
   radius += contactMargin
   const minX = cell(x - radius), minZ = cell(z - radius)
   const maxX = cell(x + radius), maxZ = cell(z + radius)
-  const out = []
   for (let i = minX; i <= maxX; i++) {
     for (let j = minZ; j <= maxZ; j++) {
       const list = grid.get(key(i, j))
       if (!list) continue
-      for (const box of list) {
+      for (let k = 0; k < list.length; k++) {
+        const box = list[k]
         if (Math.abs(box.x - x) > radius + box.w / 2 ||
             Math.abs(box.z - z) > radius + box.d / 2) continue
         // Emit each candidate once, in the first shared grid cell.

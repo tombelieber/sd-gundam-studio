@@ -1,5 +1,5 @@
 import {move,resetMotion} from './sim-flight.mjs'
-import {nearby,obstruction} from './map.mjs'
+import {hasNearbyAbove,obstruction} from './map.mjs'
 
 // Probe the same swept flight motion behind the next 0.28 s of camera travel.
 // A hard hit on this frame always wins. A corner ten frames away brings
@@ -11,7 +11,7 @@ export function cameraLead(){
     const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z
     const reach=Math.max(Math.abs(dx),Math.abs(dz))+21
     const low=Math.min(from.y,to.y)-13
-    if(!nearby(from.x,from.z,reach,undefined,state.airspace).some(b=>b.h>low))return hit
+    if(!hasNearbyAbove(from.x,from.z,reach,low,state.airspace))return hit
     resetMotion(pilot)
     pilot.x=me.x;pilot.y=me.y;pilot.z=me.z
     pilot.vx=me.vx;pilot.vy=me.vy;pilot.vz=me.vz

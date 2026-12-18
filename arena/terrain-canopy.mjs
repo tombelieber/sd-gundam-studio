@@ -115,6 +115,7 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
     return {src,attr,width}
   })
   let offset=0
+  const patchList=[]
   for(const tile of patches.values()) {
     tile.from=offset
     tile.visible=-1
@@ -130,7 +131,12 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
     }
     tile.count=offset-tile.from
     delete tile.sites
+    patchList.push(tile)
   }
+  patches.clear()
+  const posSrc=layout[0].src, posArr=layout[0].attr.array, posAttr=layout[0].attr
+  const colSrc=layout[1].src, colArr=layout[1].attr.array, colAttr=layout[1].attr
+  const shdSrc=layout[2].src, shdArr=layout[2].attr.array, shdAttr=layout[2].attr
   const mesh=new T.Mesh(g,material)
   const detail=understorey(breeze,sunlight)
   mesh.add(detail.mesh)
@@ -142,7 +148,9 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
   function setQuality(q) {
     quality=q
     dirty=true
-    for(const {src,attr} of layout) attr.array.set(src)
+    posArr.set(posSrc)
+    colArr.set(colSrc)
+    shdArr.set(shdSrc)
     g.instanceCount=q===0 ? Math.floor(count*.36) : count
   }
   setQuality(2)
@@ -156,32 +164,52 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
       breeze.value.set((weather?.windX??1)*.008,(weather?.windZ??0)*.012,t*1.68,0)
       clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       frustum.setFromProjectionMatrix(clip)
-      for(const tile of patches.values()) {
-        const range=tile.sphere.distanceToPoint(camera.position)
+      const camPos=camera.position
+      const fraction=quality===0 ? .36 : quality===1 ? .71 : 1
+      for(let i=0;i<patchList.length;i++) {
+        const tile=patchList[i]
+        const range=tile.sphere.distanceToPoint(camPos)
         let visible=0
         if(range<820 && frustum.intersectsSphere(tile.sphere)) {
-          const fraction=quality===0 ? .36 : quality===1 ? .71 : 1
           const lod=range<260 ? 1 : range<440 ? .75 : range<625 ? .5 : .25
           visible=Math.ceil(tile.count*lod*fraction)
         }
         if(visible!==tile.visible) {tile.visible=visible; dirty=true}
       }
-      if(!dirty && detail.eye.distanceToSquared(camera.position)<36) return
+      if(!dirty && detail.eye.distanceToSquared(camPos)<36) return
       dirty=false
       let n=0
-      for(const tile of patches.values()) {
-        if(!tile.visible) continue
-        for(const {src,attr,width} of layout) {
-          attr.array.set(src.subarray(tile.from*width,(tile.from+tile.visible)*width),n*width)
+      for(let i=0;i<patchList.length;i++) {
+        const tile=patchList[i]
+        const vis=tile.visible
+        if(!vis) continue
+        const from=tile.from
+        let s4=from*4, d4=n*4
+        let s3=from*3, d3=n*3
+        let s2=from*2, d2=n*2
+        for(let k=0;k<vis;k++) {
+          posArr[d4++]=posSrc[s4++]
+          posArr[d4++]=posSrc[s4++]
+          posArr[d4++]=posSrc[s4++]
+          posArr[d4++]=posSrc[s4++]
+          colArr[d3++]=colSrc[s3++]
+          colArr[d3++]=colSrc[s3++]
+          colArr[d3++]=colSrc[s3++]
+          shdArr[d2++]=shdSrc[s2++]
+          shdArr[d2++]=shdSrc[s2++]
         }
-        n+=tile.visible
+        n+=vis
       }
-      n=detail.update(layout,patches,camera,quality,n)
-      for(const {attr,width} of layout) {
-        attr.clearUpdateRanges()
-        attr.addUpdateRange(0,n*width)
-        attr.needsUpdate=n>0
-      }
+      n=detail.update(layout,patchList,camera,quality,n)
+      posAttr.clearUpdateRanges()
+      posAttr.addUpdateRange(0,n*4)
+      posAttr.needsUpdate=n>0
+      colAttr.clearUpdateRanges()
+      colAttr.addUpdateRange(0,n*3)
+      colAttr.needsUpdate=n>0
+      shdAttr.clearUpdateRanges()
+      shdAttr.addUpdateRange(0,n*2)
+      shdAttr.needsUpdate=n>0
       g.instanceCount=n
       mesh.visible=n>0
     }

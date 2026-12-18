@@ -12,6 +12,7 @@ function pilot(asset,enemy){
   const {root,mesh,mat}=rig
   let gestures=sortiePose(rig,asset)
   const motion=locomotion(rig,asset)
+  const motionOpts={hero:false,reduced:false}
   let lastYaw=0,initialized=false,walk=0,air=0,tilt=0,run=0,spin=0,strafe=0
   const base=mesh.position.y
   function displayPose(p,state,dt,t,menu,sway){
@@ -65,7 +66,11 @@ function pilot(asset,enemy){
     const {hit,pulse,glow}=moving
       ?gestures.animate(p,dt,t,false,0,0,0,0,0,reduced)
       :gestures.animate(p,dt,t,menu,run,tilt,walk,spin,air,reduced)
-    if(moving)motion.update(p,state,dt,t,{hero,reduced})
+    if(moving){
+      motionOpts.hero=hero
+      motionOpts.reduced=reduced
+      motion.update(p,state,dt,t,motionOpts)
+    }
     mat.emissive.setRGB(hit*.87+glow*.03,hit*.38+pulse*.052,glow*.09+p.invuln*.03+pulse*.14)
     gestures.tick(p,dt)
     root.updateMatrixWorld(true)
@@ -119,9 +124,9 @@ export function formation(scene,assets){
     // or switches modes. Clear match-specific gestures and motion instead.
     for(const m of pilots)m?.reset()
   }
-  function anchor(id,name){
+  function anchor(id,name,out){
     const m=pilots[id],a=m?.anchors[name]
-    return a&&m.root.visible?a.getWorldPosition(new T.Vector3()):null
+    return a&&m.root.visible?a.getWorldPosition(out??new T.Vector3()):null
   }
   return {update,prepare,reset,anchor,pilot:id=>pilots[id],setQuality(q){quality=q},clear(){for(const p of pilots)p?.dispose();pilots.length=0}}
 }

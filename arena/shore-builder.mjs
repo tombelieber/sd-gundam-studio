@@ -12,6 +12,7 @@ const norm = a => {
   return [a[0]*r,a[1]*r,a[2]*r]
 }
 const up = [0,1,0], east = [1,0,0]
+const QUALITY_SCALE = [.18,.58,1]
 
 // Sweep narrow sections instead of scaling boxes. The same paths create
 // stepped timber seats, the rolled canopy, curved bronze rails and hoops.
@@ -117,10 +118,13 @@ export function quayDetails(group, texture, field) {
   function update(camera, weather) {
     coatings.update(weather)
     halls.update(weather)
-    for (const {mesh,range,reflect} of chunks) {
+    const scale = QUALITY_SCALE[quality]
+    const pos = camera?.position
+    for (let i = 0; i < chunks.length; ++i) {
+      const {mesh,range,reflect} = chunks[i]
       const {center,radius} = mesh.geometry.boundingSphere
-      const reach = radius + (mesh.visible ? 5 : 0) + range * [.18,.58,1][quality]
-      mesh.visible = !!camera?.position && camera.position.distanceToSquared(center) < reach * reach
+      const reach = radius + (mesh.visible ? 5 : 0) + range * scale
+      mesh.visible = !!pos && pos.distanceToSquared(center) < reach * reach
       mesh.castShadow = mesh.visible && quality === 2
       mesh.userData.noReflection = !reflect || quality !== 2
     }
