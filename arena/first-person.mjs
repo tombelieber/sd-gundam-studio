@@ -16,8 +16,10 @@ export function firstPerson(scene,assets,fleet){
   const recoil=recoilRig()
   const frame=new T.Object3D(),sight=new T.Vector3()
   const ports=new Map(),portPool=new Map()
-  const parts={gun:'rifle',saber:'hand',blade:'hand',tip:'hand',shield:'hand',edge:'hand',rail:'rail'}
-  const scratch=new T.Matrix4(),translation=new T.Matrix4()
+  const parts={gun:'rifle',saber:'hand',blade:'hand',tip:'hand',shield:'hand',edge:'hand',rail:'rail',
+    plume0:'pod0',plume1:'pod1',plume2:'pod2',plume3:'pod3'}
+  const scratch=new T.Matrix4(),translation=new T.Matrix4(),podTarget=new T.Vector3(),podAimDir=new T.Vector3()
+  const camInv=new T.Matrix4()
   let pilotId=-1,lean=0,boost=0,thrust=0
   let px=0,py=0,phx=0,phy=0,psize=1
 
@@ -159,16 +161,39 @@ export function firstPerson(scene,assets,fleet){
         bind(pilot,side,'hand',holder)
       }else if(wrist&&elbow&&(gear.id!=='waist'||guarding)){
         const lift=gear.panels[side]
-        const charge=act?.weapon===8||act?.weapon===6?1:0
+        const charge=act?.weapon===8?1:0
         const core=gear.id==='core'&&!guarding?1:0
         const wings=gear.id==='wings'&&!guarding?1:0
+        // Overwatch Sigma-inspired telekinetic command stance & launch flick for DRAGOON control:
+        // asymmetric poised conductor hands (right leads slightly higher/forward, left stabilizes wider/lower)
+        // that thrust forward and snap-flick open right on the firing release beat with zero windup lag.
+        const lead=side==='R'?1:0
+        const firingWings=wings&&act&&(act.weapon===6||act.weapon===3)&&act.elapsed>=0
+        const tCmd=firingWings?Math.max(0,act.elapsed-(lead?0:.055)):0
+        const cmdPush=firingWings?smoothstep(tCmd,0,.055)*(1-smoothstep(tCmd,.08,.38))*power:0
+        const cmdFlick=firingWings?smoothstep(tCmd,.028,.105)*(1-smoothstep(tCmd,.13,.42))*power:0
+        const levitateX=wings?Math.cos(t*1.85+(lead?0:2.1))*.016*power:0
+        const levitateY=wings?Math.sin(t*2.15+(lead?0:2.4))*.018*power:0
+        const sigmaX=wings?(lead?-.10:-.04)-.08*cmdPush+.12*cmdFlick:0
+        const sigmaY=wings?(lead?.15:.05)+.09*cmdPush+.03*cmdFlick:0
+        const sigmaD=wings?(lead?-.04:.03)+.16*cmdPush:0
         // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
         // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
-        // Distinct ready stances: core braces arms wide to clear chest cannon; wings raises hands for DRAGOON control.
-        position(sign*(.68+.12*core-.10*lift)+sw,-.68+.06*core+.07*wings+pulse+.18*lift-.65*stow+.073*charge,1.12+.06*lift,.347)
-        frame.rotation.set(.18+.06*wings+.10*lift+drag.pitch,sign*(-.06-.20*core+.88*lift)+drag.yaw,drag.roll,'YXZ')
+        // Guard +Z red emitter stays strictly outward laterally via alignGuardOutward on cuff.
+        position(
+          sign*(.68+.12*core-.10*lift+sigmaX)+sw+levitateX,
+          -.68+.06*core+sigmaY+pulse+levitateY+.18*lift-.65*stow+.073*charge,
+          1.12+.06*lift+sigmaD,
+          .347
+        )
+        frame.rotation.set(
+          .18+.10*lift+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+drag.pitch,
+          sign*(-.06-.20*core+.88*lift+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+drag.yaw,
+          drag.roll+sign*(wings?.08*cmdFlick:0),
+          'YXZ'
+        )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core+.12*wings+.48*lift))
+        frame.rotateY(-sign*(.82-.14*core+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.48*lift))
         bind(pilot,side,'hand',wrist,0,guarding)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){
@@ -181,22 +206,38 @@ export function firstPerson(scene,assets,fleet){
         aim(frame,pilot,camera,contacts,side,true)
         bind(pilot,side,'rail',n['Offset.'+side])
       }
-      // Rank 1 (V4) peripheral shoulder-wing DRAGOON standby: 3 individual sleek pods per side
-      // peeking cleanly from the far upper-left/right shoulder flanks, pointing forward toward the crosshair.
+      // 1P/3P-aligned 8-pod Strike Freedom DRAGOON chevron halo (4 pods per side: Plume0..3):
+      // matches 3P tier order (upper-inner -> upper-outer -> mid-outer -> lower-outer), aimed directly
+      // downrange at the crosshair target with staggered axial firing recoil and live plume0..3 anchors.
       if((gear.id==='wings'||gear.id==='burst')&&!guarding&&gear.draw>.25){
         const deploy=smoothstep(gear.draw,.25,.92)
+        const firingHalo=act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
+        camInv.copy(camera.matrixWorld).invert()
         const tiers=[
-          {sx:1.06,sy:.40,d:2.12,pitch:-.08,yaw:.28,roll:-.24},
-          {sx:1.04,sy:.23,d:2.04,pitch:-.02,yaw:.24,roll:-.16},
-          {sx:1.01,sy:.07,d:1.98,pitch:.03,yaw:.20,roll:-.09}
+          {sx:.91,sy:.53,d:2.16,roll:-.30},
+          {sx:1.00,sy:.36,d:2.06,roll:-.19},
+          {sx:1.05,sy:.19,d:1.98,roll:-.08},
+          {sx:1.00,sy:.02,d:2.06,roll:.05}
         ]
         for(let i=0;i<tiers.length;i++){
           const plume=n['Plume'+i+'.'+side]
           if(!plume)continue
           const tier=tiers[i]
-          const bob=Math.sin(t*2.4+i*1.1+sign)*.012*power
-          position(sign*(tier.sx+.16*(1-deploy))+sw,tier.sy+bob-.14*(1-deploy),tier.d+.22*(1-deploy),.155*deploy)
-          frame.rotation.set(tier.pitch+drag.pitch,sign*tier.yaw+drag.yaw,drag.roll+sign*tier.roll,'YXZ')
+          const bob=Math.sin(t*2.2+i*1.15+sign)*.011*power
+          const delay=.035*i
+          const podKick=firingHalo&&!reduced
+            ?smoothstep(act.elapsed-delay,0,.035)*(1-smoothstep(act.elapsed-delay,.035,.26))
+            :0
+          const depth=tier.d+.22*(1-deploy)-.18*podKick
+          position(sign*(tier.sx+.14*(1-deploy))+sw,tier.sy+bob-.12*(1-deploy),depth,.148*deploy)
+          // Converge every pod cleanly onto the live crosshair target (not arbitrary inward skew).
+          const contact=contacts?.[i*2+(side==='L'?1:0)]||contacts?.[0]
+          if(contact)podTarget.copy(contact).applyMatrix4(camInv)
+          else podTarget.set(0,0,-48)
+          podAimDir.subVectors(podTarget,frame.position).normalize()
+          const yaw=Math.atan2(-podAimDir.x,-podAimDir.z)
+          const pitch=Math.asin(clamp(podAimDir.y,-.98,.98))
+          frame.rotation.set(pitch+drag.pitch,yaw+drag.yaw,drag.roll+sign*tier.roll,'YXZ')
           frame.rotateY(PI);frame.rotateX(PI/2)
           bind(pilot,side,'pod'+i,plume)
         }

@@ -46,6 +46,11 @@ function cueTime(key,weapon,time,studio){
     if(key==='link')track=b+.12*Math.sin(Math.PI*v)*(1-v)
     if(key==='cut')track=lerp(b,1.344,v)
     if(key==='back')track=lerp(b,2.50,v)
+    // Fire directly from the deployed ready stance without playing extra stow/re-launch cycles.
+    if(key==='drones'||key==='salvo')track=b+.24*Math.sin(Math.PI*v)*(1-v)
+    if(key==='all')track=b+.18*Math.sin(Math.PI*v)*(1-v)
+    if(key==='rails')track=b+.14*Math.sin(Math.PI*v)*(1-v)
+    if(key==='beam')track=b+.16*Math.sin(Math.PI*v)*(1-v)
   }
   return {key,clip,time:track,contact:b,commit,weapon,elapsed:time,progress:v,weight:1-ease((v-.69)/.31)}
 }

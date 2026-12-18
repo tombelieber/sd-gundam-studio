@@ -304,3 +304,87 @@ test('forearm red shield emitter (Guard +Z) stays strictly outward regardless of
     }
   }
 })
+
+test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume anchors, and triggers Sigma hand gesture on fire', () => {
+  const world = new T.Scene(), camera = new T.PerspectiveCamera(70, 1.6, .08, 300)
+  camera.position.set(10, 20, -30)
+  camera.rotation.set(0, 0, 0, 'YXZ')
+  camera.updateMatrixWorld()
+  const camInv = camera.matrixWorld.clone().invert()
+  const root = new T.Group(), bones = [], byName = {}, anchors = {}
+  const add = (name, p) => {
+    const b = new T.Bone(); b.name = name; p.add(b); byName[name] = b; bones.push(b); return b
+  }
+  const hub = add('ZGMF-X20A', root)
+  for (const s of ['R', 'L']) {
+    const elbow = add('Elbow.' + s, add('Upper arm.' + s, hub))
+    const wrist = add('Wrist.' + s, elbow)
+    wrist.position.set(0, -1.034, 0)
+    const guard = add('Guard.' + s, elbow)
+    guard.position.set(0, -.073, .229)
+    const set = add('Set.' + s, wrist)
+    set.scale.setScalar(0)
+    for (let i = 0; i < 4; i++) {
+      const plume = add('Plume' + i + '.' + s, hub)
+      const tip = new T.Object3D()
+      tip.position.set(0, 3.5, 0)
+      plume.add(tip)
+      anchors['plume' + i + s] = tip
+    }
+  }
+  root.updateMatrixWorld(true)
+  const pos = [], skin = [], weight = [], idx = []
+  bones.forEach((_, i) => {
+    pos.push(i, 0, 0, i + .1, 0, 0, i, .1, 0)
+    skin.push(i, 0, 0, 0, i, 0, 0, 0, i, 0, 0, 0)
+    weight.push(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+    idx.push(i * 3, i * 3 + 1, i * 3 + 2)
+  })
+  const geo = new T.BufferGeometry().setIndex(idx)
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(skin, 4))
+  geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4))
+  const asset = {links: bones.map(b => [b.name]), lod: [geo]}, mesh = new T.Group()
+  mesh.skeleton = new T.Skeleton(bones)
+  mesh.userData.gear = {id: 'wings', phase: 'ready', panels: {L: 0, R: 0}, draw: 1, shield: 0}
+  mesh.userData.cue = null
+  const pilot = {root, mesh, byName, anchors, asset, mat: {userData: {edgeLight: {value: new T.Vector3()}}}}
+  const fp = firstPerson(world, [asset], {pilot: () => pilot, anchor: () => null})
+  let view
+  const renderer = {autoClear: true, clearDepth(){}, render(s){view = s}}
+  const targetWorld = new T.Vector3(0, 0, -48).applyMatrix4(camera.matrixWorld)
+
+  // Standby: all 8 pods visible, registered in ports, and aimed at targetWorld.
+  fp.update(true, pilotState(6), [], 1 / 60, 0, camera, {}, false, [targetWorld])
+  fp.render(renderer, camera)
+  const readyHandRPos = new T.Vector3().setFromMatrixPosition(new T.Matrix4().multiplyMatrices(camInv, part(view, 'hand R').matrix))
+  const readyHandRMat = part(view, 'hand R').matrix.clone()
+  for (const s of ['R', 'L']) {
+    for (let i = 0; i < 4; i++) {
+      const pod = part(view, 'pod' + i + ' ' + s)
+      assert.equal(pod.visible, true, `pod${i} ${s} must be visible in 1P DRAGOON standby`)
+      const tip = fp.anchor(0, 'plume' + i + s)
+      assert.ok(tip, `plume${i}${s} anchor must resolve in 1P ports`)
+      const podWorld = new T.Matrix4().multiplyMatrices(pod.matrix, byName['Plume' + i + '.' + s].matrixWorld)
+      const podPos = new T.Vector3().setFromMatrixPosition(podWorld)
+      const podFwd = new T.Vector3(0, 1, 0).transformDirection(podWorld).normalize()
+      const toTarget = targetWorld.clone().sub(podPos).normalize()
+      assert.ok(podFwd.dot(toTarget) > 0.995, `1P pod${i}${s} must aim at crosshair target, dot=${podFwd.dot(toTarget)}`)
+    }
+  }
+
+  // Firing beat: Sigma command gesture thrusts lead right hand forward & flicks wrist while Guard stays outward.
+  mesh.userData.gear.phase = 'attack'
+  mesh.userData.cue = {weapon: 6, key: 'drones', clip: 'Aurora', elapsed: 0.06, weight: 1, progress: 0.08}
+  fp.update(true, pilotState(6), [], 1 / 60, 0.06, camera, {}, false, [targetWorld])
+  fp.render(renderer, camera)
+  const fireHandRPos = new T.Vector3().setFromMatrixPosition(new T.Matrix4().multiplyMatrices(camInv, part(view, 'hand R').matrix))
+  assert.ok(fireHandRPos.z < readyHandRPos.z - 0.05, `Sigma fire gesture must thrust lead right hand forward (-Z), got ${fireHandRPos.z} vs ${readyHandRPos.z}`)
+  assert.ok(part(view, 'hand R').matrix.elements.some((v, i) => Math.abs(v - readyHandRMat.elements[i]) > 0.05))
+  for (const s of ['R', 'L']) {
+    const sign = s === 'R' ? 1 : -1
+    const guardInCam = new T.Matrix4().multiplyMatrices(camInv, part(view, 'cuff ' + s).matrix).multiply(byName['Guard.' + s].matrixWorld)
+    const normal = new T.Vector3(guardInCam.elements[8], guardInCam.elements[9], guardInCam.elements[10]).normalize()
+    assert.ok(sign * normal.x > 0.75, `${s} Guard +Z must stay strictly outward during Sigma fire gesture`)
+  }
+})

@@ -1,11 +1,13 @@
-import { MathUtils, Matrix4, Vector3 } from 'three'
+import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import { capture, restore, blend, record } from './articulation.mjs'
 import { contactTime } from './gesture.mjs'
 import { armTravel, gripWeight } from './weapon-blend-steps.mjs'
 
 const {smoothstep}=MathUtils
 const sides=['L','R']
-const burstHalo=[[3.1,6.4,.6],[6.4,4.6,1.4],[7.6,1.9,1.8],[6.2,-.5,1.2]]
+// Iconic Strike Freedom swept-forward DRAGOON chevron halo in ZGMF-X20A body space:
+// clearly ahead of & framing the blazing Wings of Light so all 8 pods read cleanly in 3P & align with 1P.
+const dragoonHalo=[[3.15,4.65,1.85],[5.35,3.55,2.35],[6.35,2.05,2.65],[5.45,.65,2.25]]
 const rifle=id=>id==='twin'||id==='right'||id==='left'
 const arm=/^(Upper arm|Shoulder|Elbow|Wrist|Guard|Finger)/
 const frameCache=new WeakMap()
@@ -42,7 +44,11 @@ export function weaponBlend(rig,asset,studio) {
   const outside=bones.filter(b=>!/^(Upper arm|Elbow|Wrist)/.test(b.name))
   const spare=bones.filter(b=>arm.test(b.name)||/^(Set\.|Clasp|Slide|Extension)/.test(b.name))
   const plumes=bones.filter(b=>/^Plume[0-3]\./.test(b.name)).map(b=>({b,row:Number(b.name[5]),side:b.name.endsWith('.L')?1:-1}))
+  const veils=bones.filter(b=>/^Veil[0-3]\./.test(b.name))
   const _inv=new Matrix4(),_pos=new Vector3()
+  const _bodyQ=new Quaternion(),_parentQ=new Quaternion(),_targetQ=new Quaternion(),_bankQ=new Quaternion()
+  const _forwardX=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),Math.PI/2)
+  const _zAxis=new Vector3(0,0,1)
   const {mix,stage}=armTravel(n)
   const initial=capture(bones),last=capture(bones)
   let prior='',lead='R',since=0,length=0,advance=0
@@ -136,21 +142,50 @@ export function weaponBlend(rig,asset,studio) {
     }
     const haloReady=(f.id==='wings'||f.id==='burst')&&!f.guarding&&f.draw>.25&&n['ZGMF-X20A']
     if(haloReady){
-      const deploy=shot&&f.id==='burst'&&act&&act.elapsed>=0
-        ?smoothstep(act.weight,0,.35)
-        :smoothstep(f.draw,.25,.92)
+      // Keep DRAGOON pods & Wings of Light continuously deployed from ready through fire
+      // (no intermediate retract/re-launch animation when firing from ready stance).
+      const deploy=smoothstep(f.draw,.25,.92)
       const body=n['ZGMF-X20A']
       const clock=f.clock||0
+      const firingHalo=shot&&act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
+      // Wings of Light (Voiture Lumiere) automatically ignite whenever DRAGOON pods are detached.
+      for(const v of veils)v.scale.lerp(book.salvo[v.name][2],deploy)
+      // Sigma-style staggered telekinetic command gesture on DRAGOON fire in 3rd person.
+      if(!reduced&&f.id==='wings'&&firingHalo&&act.weapon!==4){
+        for(const side of sides){
+          const sign=side==='R'?-1:1
+          const tCmd=Math.max(0,act.elapsed-(side==='R'?0:.055))
+          const push=smoothstep(tCmd,0,.055)*(1-smoothstep(tCmd,.08,.38))
+          const flick=smoothstep(tCmd,.03,.11)*(1-smoothstep(tCmd,.14,.42))
+          n['Upper arm.'+side]?.rotateX(-.34*push)
+          n['Upper arm.'+side]?.rotateZ(sign*.14*flick)
+          n['Elbow.'+side]?.rotateX(.26*push)
+          n['Wrist.'+side]?.rotateX(-.28*flick)
+          n['Wrist.'+side]?.rotateY(-sign*.36*flick)
+        }
+      }
       body.updateMatrixWorld(true)
+      body.getWorldQuaternion(_bodyQ)
       for(const {b,row,side} of plumes){
-        const [hx,hy,hz]=burstHalo[row]
-        const bob=reduced||shot?0:Math.sin(clock*2.4+row*1.15+side)*.18
-        _pos.set(side*hx,hy+bob,hz).applyMatrix4(body.matrixWorld)
+        const [hx,hy,hz]=dragoonHalo[row]
+        const bob=reduced?0:Math.sin(clock*2.2+row*1.15+side)*.14
+        const delay=.035*row
+        const podKick=firingHalo&&!reduced
+          ?smoothstep(act.elapsed-delay,0,.035)*(1-smoothstep(act.elapsed-delay,.035,.26))
+          :0
+        _pos.set(side*hx,hy+bob,hz-.58*podKick).applyMatrix4(body.matrixWorld)
         if(b.parent){
           _inv.copy(b.parent.matrixWorld).invert()
           _pos.applyMatrix4(_inv)
+          b.parent.getWorldQuaternion(_parentQ)
+        }else{
+          _parentQ.identity()
         }
+        // Orient every pod's firing tip (+Y) straight forward along body +Z with aerodynamic radial bank.
+        _bankQ.setFromAxisAngle(_zAxis,side*(.26-row*.12))
+        _targetQ.copy(_bodyQ).multiply(_bankQ).multiply(_forwardX).premultiply(_parentQ.invert())
         b.position.lerp(_pos,deploy)
+        b.quaternion.slerp(_targetQ,deploy)
         b.scale.lerp(book.salvo[b.name][2],deploy)
       }
       body.updateMatrixWorld(true)

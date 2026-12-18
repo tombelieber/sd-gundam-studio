@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Bone, Quaternion } from 'three'
+import { Bone, Quaternion, Vector3 } from 'three'
 import { capture } from './articulation.mjs'
 import { arsenal } from './arsenal.mjs'
 import { gestures, contactTime } from './gesture.mjs'
 import { sortiePose } from './sortie-pose.mjs'
+import { weaponBlend } from './weapon-blend.mjs'
 import { armTravel, gripWeight, transferGrip } from './weapon-blend-steps.mjs'
 
 test('opposite rifle is raised before the next shot at any presentation rate',()=>{
@@ -121,5 +122,84 @@ test('counter from a two-panel guard clears the firing arm on the same tick',()=
     assert.equal(f.panels[side===1?'L':'R'],1)
     assert.equal(f.panels[side===1?'R':'L'],0)
     assert.equal(f.counter,contactTime(side===1?'rifleR':'rifleL'))
+  }
+})
+
+test('ready-stance weapons fire directly from contact with no retract/re-launch cycle',()=>{
+  for(const [weapon,type,key] of [[6,'missile','drones'],[3,'missile','salvo'],[4,'burst','all'],[7,'shot','rails'],[8,'shot','beam']]){
+    const p={id:0,weapon},g=gestures(true)
+    const base=contactTime(key)
+    g.event({id:0,type,weapon},p,[p],false)
+    for(let i=0;i<60;i++){
+      const act=g.sample(p).act
+      if(!act)break
+      assert.ok(act.time>=base-1e-6&&act.time<=base+0.3,`${key} drifted to ${act.time} (contact=${base})`)
+      g.tick(p,1/60)
+    }
+  }
+})
+
+test('DRAGOON standby & fire ignite all 8 Wings of Light and aim all 8 pods forward without retract',()=>{
+  const bones=[],byName={}
+  const add=(name,parent)=>{
+    const b=new Bone()
+    b.name=name
+    parent?.add(b)
+    bones.push(b)
+    byName[name]=b
+    return b
+  }
+  const body=add('ZGMF-X20A',null)
+  add('Helmet',body)
+  add('Pelvis',body)
+  for(const side of ['L','R']){
+    const s=side==='L'?1:-1
+    const upper=add('Upper arm.'+side,body)
+    const elbow=add('Elbow.'+side,upper)
+    add('Guard.'+side,elbow)
+    const wrist=add('Wrist.'+side,elbow)
+    add('Set.'+side,wrist)
+    add('Bloom.'+side,wrist)
+    for(let i=0;i<4;i++){
+      const fan=add('Fan'+i+'.'+side,body)
+      fan.rotation.set(0,0,s*(.8+i*.3))
+      const veil=add('Veil'+i+'.'+side,fan)
+      veil.scale.setScalar(0)
+      const plume=add('Plume'+i+'.'+side,fan)
+      plume.position.set(s*2,-i,-2)
+    }
+  }
+  const studio={
+    paint(f){
+      const deployed=f.clip==='Aurora'&&f.t>=2.5
+      for(let i=0;i<4;i++)for(const side of ['L','R']){
+        byName['Veil'+i+'.'+side].scale.setScalar(deployed?1:0)
+        byName['Plume'+i+'.'+side].scale.setScalar(1)
+        byName['Plume'+i+'.'+side].rotation.set(0,0,0)
+      }
+    },
+    reset(){}
+  }
+  const rig={bones,byName}
+  const blend=weaponBlend(rig,{},studio)
+  const base={x:0,y:0,z:0,dx:0,dy:0,air:0,stride:0,clock:0,dt:1/60,panels:{L:0,R:0},shield:0,guarding:false,cover:'',draw:1}
+
+  // Standby (ready): Wings of Light ON and all 8 DRAGOON pods pointing forward (+Z in body space).
+  for(const id of ['wings','burst']){
+    blend.paint({...base,id,phase:'ready',clip:id==='wings'?'Aurora':'Corona',t:0},null,false)
+    body.updateMatrixWorld(true)
+    for(let i=0;i<4;i++)for(const side of ['L','R']){
+      assert.ok(byName['Veil'+i+'.'+side].scale.x>0.99,`${id} standby Veil${i}.${side} must be ON`)
+      const fwd=new Vector3(0,1,0).transformDirection(byName['Plume'+i+'.'+side].matrixWorld)
+      assert.ok(fwd.z>0.99,`${id} standby Plume${i}.${side} must point forward (+Z), got ${fwd.toArray()}`)
+    }
+  }
+  // Firing burst/wings near end of recovery (weight=0.05): Wings of Light & pods remain deployed (no retract!).
+  blend.paint({...base,id:'burst',phase:'attack',clip:'Corona',t:2.5},{weapon:4,key:'all',clip:'Corona',contact:2.387,elapsed:0.42,weight:0.05,commit:0},false)
+  body.updateMatrixWorld(true)
+  for(let i=0;i<4;i++)for(const side of ['L','R']){
+    assert.ok(byName['Veil'+i+'.'+side].scale.x>0.99,`burst end-of-shot Veil${i}.${side} must stay ON`)
+    const fwd=new Vector3(0,1,0).transformDirection(byName['Plume'+i+'.'+side].matrixWorld)
+    assert.ok(fwd.z>0.99,`burst end-of-shot Plume${i}.${side} must stay aimed forward`)
   }
 })

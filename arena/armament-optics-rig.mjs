@@ -140,7 +140,7 @@ export function rigOptics(scene){
     const cue=pilot.mesh.userData.cue
     wings.show(nodes,time,pressure(cue),budget,aimed,aspect)
     const clip=cue?.clip
-    if((clip!=='Rose'&&clip!=='Aurora')||!pilot.asset.motion?.[clip]||quiet){
+    if(clip!=='Rose'||!pilot.asset.motion?.[clip]||quiet){
       strokes.draw('',0)
       return
     }

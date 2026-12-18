@@ -84,12 +84,15 @@ export function sightJoints(){
       swing(n['Offset.R'],a.railR,down,row(2),weight)
       swing(n['Offset.L'],a.railL,down,row(3),weight)
     }
-    if(((w===6||w===3)&&active.clip==='Aurora')||(w===4&&active.clip==='Corona')){
+    const dragoonReady=(gear.id==='wings'||gear.id==='burst')&&!gear.guarding
+    const dragoonFire=((w===6||w===3)&&active?.clip==='Aurora')||(w===4&&active?.clip==='Corona')
+    if(dragoonReady||dragoonFire){
+      const aimWeight=dragoonFire?Math.max(draw*ready,weight):draw*ready
       for(let i=0;i<8;i++){
         const suffix=(i>>1)+'.'+(i%2?'L':'R')
         const node=n['Plume'+suffix]
         const muzzle=a['plume'+suffix.replace('.','')]
-        if(node&&muzzle)swing(node,muzzle,up,row(i),weight)
+        if(node&&muzzle)swing(node,muzzle,up,dragoonFire?row(i):focus,aimWeight)
       }
     }
 

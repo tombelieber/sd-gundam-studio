@@ -8,9 +8,9 @@ export const sets={
  twin:{clip:'Crosslight',ready:0,draw:.64,rate:1.55,hits:[[.64,1.81],[2.12,3.43]],pair:true},
  linked:{clip:'Arrival',ready:6.06,draw:1.17,rate:1.15,hits:[[5.83,6.68]],pair:true},
  blades:{clip:'Rose',ready:.25,draw:.46,rate:1.25,hits:[[.31,1.56],[1.59,3.58]]},
- wings:{clip:'Aurora',ready:.48,draw:.36,rate:1.72,hits:[[.57,5.48]]},
- waist:{clip:'Corona',ready:.31,draw:.49,rate:1.4,hits:[[1.74,3.82]]},
- core:{clip:'Corona',ready:.31,draw:.49,rate:1.4,hits:[[1.76,3.82]]},
+ wings:{clip:'Aurora',ready:2.957,draw:.36,rate:1.72,hits:[[.57,5.48]]},
+ waist:{clip:'Corona',ready:2.423,draw:.49,rate:1.4,hits:[[1.74,3.82]]},
+ core:{clip:'Corona',ready:2.429,draw:.49,rate:1.4,hits:[[1.76,3.82]]},
  burst:{clip:'Corona',ready:2.555,draw:.64,rate:1.58,hits:[[.83,4.79]],pair:true},
  right:single('R'),
  left:single('L')
