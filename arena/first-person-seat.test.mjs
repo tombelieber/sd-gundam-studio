@@ -258,17 +258,17 @@ test('unarmed cockpit hands point straight forward with natural roll and shield 
     assert.ok(thumb.y > 0.55, `${side} guarded thumb must stay up (+Y), got ${thumb.y}`)
   }
 
-  // Waist railguns (unarmed): hide idle hands while railguns are deployed so they never overlap,
-  // and immediately restore the hand when raising the shield.
+  // Waist railguns (unarmed): keep BOTH hands cleanly visible flanking outside & above the railguns,
+  // and raise shields cleanly on front guard.
   Object.assign(data.gear, {id:'waist', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
   const waist = step(7, [], 2)
   for(const side of ['L','R']){
-    assert.equal(part(waist, 'hand ' + side).visible, false)
+    assert.equal(part(waist, 'hand ' + side).visible, true)
   }
-  Object.assign(data.gear, {id:'waist', phase:'guard', panels:{L:1,R:0}, draw:1, shield:1})
+  Object.assign(data.gear, {id:'waist', phase:'guard', panels:{L:1,R:1}, draw:1, shield:1})
   const waistGuard = step(7, [], 3)
   assert.equal(part(waistGuard, 'hand L').visible, true)
-  assert.equal(part(waistGuard, 'hand R').visible, false)
+  assert.equal(part(waistGuard, 'hand R').visible, true)
 })
 
 test('forearm red shield emitter (Guard +Z) stays strictly outward regardless of Wrist-to-Elbow clip twist', () => {
@@ -291,8 +291,8 @@ test('forearm red shield emitter (Guard +Z) stays strictly outward regardless of
   Object.assign(data.gear, {id:'wings', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
   data.cue = null
   for (const s of ['L', 'R']) pilot.byName['Set.' + s].scale.setScalar(0)
-  for (const twist of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 2.1]) {
-    for (const s of ['L', 'R']) pilot.byName['Wrist.' + s].rotation.set(0, twist, 0)
+  for (const [rx, ry, rz] of [[0, 0, 0], [0, Math.PI / 2, 0], [0, Math.PI, 0], [0.65, -Math.PI / 2, -0.4], [-0.55, 2.1, 0.5]]) {
+    for (const s of ['L', 'R']) pilot.byName['Wrist.' + s].rotation.set(rx, ry, rz)
     pilot.root.updateMatrixWorld(true)
     const view = step(6, [], 0)
     for (const s of ['L', 'R']) {
@@ -300,7 +300,7 @@ test('forearm red shield emitter (Guard +Z) stays strictly outward regardless of
       const cuff = part(view, 'cuff ' + s)
       const guardInCam = new T.Matrix4().multiplyMatrices(camInv, cuff.matrix).multiply(pilot.byName['Guard.' + s].matrixWorld)
       const normal = new T.Vector3(guardInCam.elements[8], guardInCam.elements[9], guardInCam.elements[10]).normalize()
-      assert.ok(sign * normal.x > 0.75, `${s} Guard +Z must face outward even at wrist twist=${twist}, got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
+      assert.ok(sign * normal.x > 0.75, `${s} Guard +Z must face outward even at wrist rot=(${rx},${ry},${rz}), got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
     }
   }
 })

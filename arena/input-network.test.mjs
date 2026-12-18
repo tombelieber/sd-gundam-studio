@@ -67,15 +67,15 @@ test('two jumps inside one render arrive in order and a double-tap dash retains 
 })
 
 test('guard then fire before a tick performs one counter on that tick with the correct hand', () => {
-  for (const side of [1, 2, 3]) {
+  for (const side of [3, 1, 2]) {
     const r = rig(), state = createMatch('relay')
     const p = join(state, 0, 0, 'Ace')
     p.invuln = 0
     r.state.align(p.yaw, p.pitch)
     r.state.stow = true
-    for (let i = 1; i < side; i++) {
-      r.state.key('KeyG', true)
-      r.state.key('KeyG', false)
+    while (r.state.cover !== side) {
+      r.state.action('pad14', 'cover', true)
+      r.state.action('pad14', 'cover', false)
     }
     r.frame(.01)
     step(state, [r.step(0)], tick)
@@ -114,7 +114,7 @@ test('live movement freshens pad axes without rotating the camera or splitting a
   r.frame(.01, pad)
   assert.equal(r.packets.length, count + 1)
   const held = r.packets.at(-1)
-  assert(held.fire && held.guard === 1 && held.ping)
+  assert(held.fire && held.guard === 3 && held.ping)
   r.frame(.01, pad)
   assert(!r.packets.at(-1).ping)
   r.frame(.01, null)
@@ -130,8 +130,7 @@ test('source release, system modifiers, wheel, and touch overdrive keep one cohe
   r.state.key('KeyW', true, 10)
   r.state.key('ControlLeft', true, 20)
   r.state.key('KeyE', true, 25)
-  r.state.key('KeyG', true, 26)
-  assert.equal(r.packets.at(-1).guard, 2)
+  assert.equal(r.packets.at(-1).guard, 3)
   const before = r.packets.length
   r.state.releaseKeys()
   r.state.key('KeyE', true, 45, true)

@@ -56,38 +56,33 @@ test('weapon wheel wraps in both directions and R advances to the next bank', ()
   assert.deepEqual([c.bank, c.weapon], [2, 10])
 })
 
-test('E holds active front guard, F toggles passive beam shields without blocking weapons, G cycles side', () => {
-  const events = [], shields = []
+test('F toggles dual passive beam shields ON/OFF without blocking weapons, E holds instant dual front-block', () => {
+  const shields = []
   let consoles = 0
-  const c = pilotState({onCover: n => events.push(n), onShield: m => shields.push(m), onConsole: () => consoles++})
+  const c = pilotState({onShield: m => shields.push(m), onConsole: () => consoles++})
   press(c, 'Digit6')
   press(c, 'KeyX')
   assert.equal(c.sample(.04).stow, true)
-  // F toggles passive outer beam shields ON without triggering active front guard or blocking weapons
+  // F toggles dual passive outer beam shields ON/OFF without triggering active front block or blocking weapons
   press(c, 'KeyF')
-  assert.equal(c.passiveShield, 1)
+  assert.equal(c.passiveShield, 3)
   assert.equal(c.sample(.04).guard, 0)
   press(c, 'KeyF')
   assert.equal(c.passiveShield, 0)
-  assert.deepEqual(shields, [1, 0])
-  // E holds active front brace
+  assert.deepEqual(shields, [3, 0])
+  // E holds instant full-front block (guard = 3, Overwatch V-style quick block interrupting weapons)
   c.key('KeyE', true)
   let a = c.sample(.04)
-  assert.equal(a.guard, 1)
+  assert.equal(a.guard, 3)
   assert.equal(a.stow, false)
   c.action('mouse0', 'fire', true)
-  c.key('KeyG', true)
-  c.key('KeyG', true)
-  c.key('KeyG', false)
   a = c.sample(.04)
-  assert.deepEqual([a.guard, a.weapon, a.fire], [2, 6, true])
-  press(c, 'KeyG')
-  assert.equal(c.sample(.04).guard, 3)
-  press(c, 'KeyG')
+  assert.deepEqual([a.guard, a.weapon, a.fire], [3, 6, true])
+  // KeyG is no longer bound to clunky keyboard side cycling
+  assert.equal(c.key('KeyG', true), false)
   c.action('mouse0', 'fire', false)
   c.key('KeyE', false)
   a = c.sample(.04)
-  assert.deepEqual(events, [2, 3, 1])
   assert.deepEqual([a.guard, a.weapon, a.fire], [0, 6, false])
   press(c, 'KeyZ')
   assert.equal(consoles, 1)
@@ -150,9 +145,9 @@ test('gamepad bank, stow, cover and lens chords never also swap or select a slot
   pad(2, 15)
   pad()
   pad(3)
-  assert.deepEqual(notices, [2, 'lens', 'cockpit'])
+  assert.deepEqual(notices, [1, 'lens', 'cockpit'])
   const defended = pad(10, 7)
-  assert.deepEqual([defended.guard, defended.stow, defended.fire], [2, false, true])
+  assert.deepEqual([defended.guard, defended.stow, defended.fire], [1, false, true])
   pad(2)
   const unplugged = c.sample(.05, null)
   assert.deepEqual([unplugged.weapon, unplugged.guard, unplugged.fire], [5, 0, false])
@@ -185,8 +180,8 @@ test('a quick holster after releasing a defense survives the final buffered fram
   }
 })
 
-test('keyboard counterfire survives the command wire and restores the selected bank when lowered', () => {
-  for (const side of [1, 2, 3]) {
+test('keyboard front-block suppresses weapons and restores the selected bank when released', () => {
+  for (const side of [3, 1, 2]) {
     const match = createMatch(undefined, .42)
     const p = join(match, 0, 0, 'Pilot')
     p.invuln = 0
@@ -204,7 +199,10 @@ test('keyboard counterfire survives the command wire and restores the selected b
     press(c, 'KeyX')
     frame()
     assert.deepEqual([p.weapon, p.stow], [7, true])
-    for (let i = 1; i < side; i++) press(c, 'KeyG')
+    while (c.cover !== side) {
+      c.action('pad14', 'cover', true)
+      c.action('pad14', 'cover', false)
+    }
     c.key('KeyE', true)
     c.action('mouse0', 'fire', true)
     frame()
@@ -227,7 +225,7 @@ test('system modifiers release keyboard-only controls and OS autorepeat cannot r
   c.action('mouse0', 'fire', true)
   c.action('touch-lock', 'lock', true)
   assert.ok(c.controlDown)
-  assert.equal(c.sample(.04).guard, 1)
+  assert.equal(c.sample(.04).guard, 3)
   c.releaseKeys()
   assert.equal(c.controlDown, false)
   c.key('KeyW', true, 50, true)

@@ -140,6 +140,25 @@ export function weaponBlend(rig,asset,studio) {
       n['ZGMF-X20A'].rotateX(-.084*kick)
       n.Helmet.rotateX(.056*kick)
     }
+    // Xiphias 3 electromagnetic railgun barrel telescoping & linear recoil slide:
+    // Keep Offset strictly collinear with Sash (0° bend). On prime, rack/extend barrel forward
+    // like a pump-action shotgun; on discharge, slam straight back along the rail track and re-lock.
+    if((f.id==='waist'||f.id==='burst')&&!f.guarding&&n['Offset.L']&&n['Offset.R']){
+      const railShot=shot&&act&&(act.weapon===7||act.weapon===4)
+      for(const side of sides){
+        const off=n['Offset.'+side]
+        off.quaternion.identity()
+        if(railShot&&!reduced){
+          if(act.elapsed<0){
+            const rack=smoothstep(f.commit,0,1)
+            off.position.y=-.52-1.16*rack
+          }else{
+            const slam=smoothstep(act.elapsed,0,.032)*(1-smoothstep(act.elapsed,.045,.34))
+            off.position.y=-1.68+.72*slam
+          }
+        }
+      }
+    }
     const haloReady=(f.id==='wings'||f.id==='burst')&&!f.guarding&&f.draw>.25&&n['ZGMF-X20A']
     if(haloReady){
       // Keep DRAGOON pods & Wings of Light continuously deployed from ready through fire

@@ -218,21 +218,19 @@ function shieldCard(g, p, opts, zh) {
   const brace = p.guard > 0
   const passive = (opts?.passiveShield || 0) > 0
   const active = brace || passive
-  const side = p.guard || opts?.passiveShield || opts?.cover || 1
   const x = -72, y = -126, w = 64, h = 40, slant = 10
   const fill = brace ? 'rgba(93,232,255,0.36)' : passive ? 'rgba(93,232,255,0.22)' : 'rgba(8,22,36,0.56)'
   const rim = active ? 'rgba(140,243,255,0.95)' : 'rgba(255,255,255,0.24)'
   skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? blue : null)
   keyCap(g, x + w / 2 + slant, y - 2, brace ? 'E' : 'F', active)
   glyph(g, 11, x + w / 2 + slant * 0.5, y + 17, 21, active ? white : frost)
-  type(g, brace ? (zh ? '正面擋' : 'BRACE') : (zh ? '光束盾' : 'SHIELD'), x + w / 2 + slant * 0.35, y + 32, 10, active ? white : frost, 'center', 54)
-  const mode = side === 1 ? 'L' : side === 2 ? 'R' : 'BOTH'
+  type(g, brace ? (zh ? '正面格擋' : 'BLOCK') : (zh ? '光束盾' : 'SHIELD'), x + w / 2 + slant * 0.35, y + 32, 10, active ? white : frost, 'center', 54)
   const sub = brace
-    ? (zh ? '正面防禦 · ' + (side === 1 ? '左' : side === 2 ? '右' : '雙') : 'FRONT · ' + mode)
+    ? (zh ? '正面防禦中' : 'FRONT BLOCK')
     : passive
-      ? (zh ? (side === 1 ? '左盾 ON' : side === 2 ? '右盾 ON' : '雙盾 ON') + ' · E擋' : mode + ' ON · E')
-      : (zh ? 'G ' + (side === 1 ? '左' : side === 2 ? '右' : '雙') + ' · E擋' : 'G ' + mode + ' · E')
-  type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 82)
+      ? (zh ? '開 · E 正面格擋' : 'ON · E BLOCK')
+      : (zh ? '關 · E 正面格擋' : 'OFF · E BLOCK')
+  type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 84)
 }
 
 export function weapons(g, p, zh, opts, t = 0) {

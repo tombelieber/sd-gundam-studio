@@ -8,7 +8,7 @@ const keys = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'dive',
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
   ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyB: 'lens',
-  KeyE: 'guard', KeyF: 'shield', KeyG: 'cover', KeyX: 'stow', KeyZ: 'console'
+  KeyE: 'guard', KeyF: 'shield', KeyX: 'stow', KeyZ: 'console'
 }
 for (let n = 0; n <= 9; n++) keys['Digit' + n] = keys['Numpad' + n] = n || 10
 const padActions = ['jump', 'dive', null, 'cycle', 'boost', 'next', 'lock', 'fire',
@@ -53,7 +53,7 @@ function trigger() {
 export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set()
   const selected = [2, 5, 9]
-  let bank = 0, lastBank = 0, last = 1, cover = 1, stow = false, shieldOn = false
+  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1
   let touchX = 0, touchZ = 0, dash = null

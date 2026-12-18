@@ -126,14 +126,14 @@ test('counter from a two-panel guard clears the firing arm on the same tick',()=
 })
 
 test('ready-stance weapons fire directly from contact with no retract/re-launch cycle',()=>{
-  for(const [weapon,type,key] of [[6,'missile','drones'],[3,'missile','salvo'],[4,'burst','all'],[7,'shot','rails'],[8,'shot','beam']]){
+  for(const [weapon,type,key,span] of [[6,'missile','drones',0.3],[3,'missile','salvo',0.3],[4,'burst','all',0.3],[7,'shot','rails',0.62],[8,'shot','beam',0.3]]){
     const p={id:0,weapon},g=gestures(true)
     const base=contactTime(key)
     g.event({id:0,type,weapon},p,[p],false)
     for(let i=0;i<60;i++){
       const act=g.sample(p).act
       if(!act)break
-      assert.ok(act.time>=base-1e-6&&act.time<=base+0.3,`${key} drifted to ${act.time} (contact=${base})`)
+      assert.ok(act.time>=base-1e-6&&act.time<=base+span,`${key} drifted to ${act.time} (contact=${base})`)
       g.tick(p,1/60)
     }
   }
@@ -202,4 +202,41 @@ test('DRAGOON standby & fire ignite all 8 Wings of Light and aim all 8 pods forw
     const fwd=new Vector3(0,1,0).transformDirection(byName['Plume'+i+'.'+side].matrixWorld)
     assert.ok(fwd.z>0.99,`burst end-of-shot Plume${i}.${side} must stay aimed forward`)
   }
+})
+
+test('waist railgun stays strictly straight (0 deg bend) and slides linearly through prime rack & recoil',()=>{
+  const bones=[],byName={}
+  const add=(name,parent)=>{
+    const b=new Bone(); b.name=name; parent?.add(b); bones.push(b); byName[name]=b; return b
+  }
+  const body=add('ZGMF-X20A',null)
+  add('Helmet',body); add('Pelvis',body)
+  for(const side of ['L','R']){
+    const upper=add('Upper arm.'+side,body),elbow=add('Elbow.'+side,upper),wrist=add('Wrist.'+side,elbow)
+    add('Guard.'+side,elbow); add('Set.'+side,wrist); add('Bloom.'+side,wrist)
+    const sash=add('Sash.'+side,body)
+    add('Offset.'+side,sash)
+  }
+  const studio={
+    paint(){
+      for(const side of ['L','R']){
+        byName['Offset.'+side].position.set(0,-1.68,0)
+        byName['Offset.'+side].rotation.set(.25,-.18,.11)
+      }
+    },
+    reset(){}
+  }
+  const blend=weaponBlend({bones,byName},{},studio)
+  const base={x:0,y:0,z:0,dx:0,dy:0,air:0,stride:0,clock:0,dt:1/60,panels:{L:0,R:0},shield:0,guarding:false,cover:'',draw:1}
+  // Prime start (commit = 0): barrel starts retracted at -0.52 and straight (identity quaternion).
+  blend.paint({...base,id:'waist',phase:'attack',clip:'Corona',t:1.9,commit:0},{weapon:7,key:'rails',clip:'Corona',contact:2.423,elapsed:-.1,weight:0,commit:0},false)
+  assert.ok(byName['Offset.R'].position.y>-0.6&&byName['Offset.R'].position.y<-0.45)
+  assert.ok(byName['Offset.R'].quaternion.angleTo(new Quaternion())<1e-6)
+  // Prime end (commit = 1): barrel racked cleanly out to -1.68.
+  blend.paint({...base,id:'waist',phase:'attack',clip:'Corona',t:2.423,commit:1},{weapon:7,key:'rails',clip:'Corona',contact:2.423,elapsed:-.005,weight:1,commit:1},false)
+  assert.ok(Math.abs(byName['Offset.R'].position.y-(-1.68))<1e-5)
+  // Discharge kickback (elapsed = 0.035): barrel slams linearly back along +Y (> -1.1), still 0° bend.
+  blend.paint({...base,id:'waist',phase:'attack',clip:'Corona',t:2.5,commit:1},{weapon:7,key:'rails',clip:'Corona',contact:2.423,elapsed:.035,weight:1,commit:1},false)
+  assert.ok(byName['Offset.R'].position.y>-1.15)
+  assert.ok(byName['Offset.R'].quaternion.angleTo(new Quaternion())<1e-6)
 })

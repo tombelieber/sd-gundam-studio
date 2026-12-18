@@ -15,7 +15,7 @@ export function viewAim(){
     if(gear.draw<.74||!pilot.byName['ZGMF-X20A'])return
     const linked=!rail&&gear.id==='linked'
     const hand=linked?'R':side
-    const base=pilot.byName[(rail?'Offset.':'Set.')+hand]
+    const base=pilot.byName[(rail?(pilot.byName['Sash.'+hand]?'Sash.':'Offset.'):'Set.')+hand]
     const muzzle=pilot.anchors[(rail?'rail':'gun')+hand]
     if(!base||!muzzle||base.scale.x<.01)return
     const which=(rail?2:0)+(hand==='L'?1:0)

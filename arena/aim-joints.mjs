@@ -80,9 +80,14 @@ export function sightJoints(){
     // live aim even when the player is dashing across a moving opponent.
     const row=i=>targets.length?sight.lerpVectors(focus,targets[i%targets.length],weight):focus
     if(w===4||w===8)core(rig,row(4),weight)
-    if(w===4||w===7){
-      swing(n['Offset.R'],a.railR,down,row(2),weight)
-      swing(n['Offset.L'],a.railL,down,row(3),weight)
+    const railReady=(gear.id==='waist'||gear.id==='burst')&&!gear.guarding
+    const railFire=w===4||w===7
+    if(railReady||railFire){
+      // Pivot the hip turret housing (Sash) rather than the telescoping barrel (Offset)
+      // so the Xiphias 3 railgun stays strictly straight (0° bend) at every aim angle.
+      const aimWeight=railFire?Math.max(draw*ready,weight):draw*ready
+      swing(n['Sash.R']||n['Offset.R'],a.railR,down,railFire?row(2):focus,aimWeight)
+      swing(n['Sash.L']||n['Offset.L'],a.railL,down,railFire?row(3):focus,aimWeight)
     }
     const dragoonReady=(gear.id==='wings'||gear.id==='burst')&&!gear.guarding
     const dragoonFire=((w===6||w===3)&&active?.clip==='Aurora')||(w===4&&active?.clip==='Corona')

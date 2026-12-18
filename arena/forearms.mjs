@@ -220,6 +220,13 @@ export function forearms(world,assets){
           shoulder.set(sign*.59,-.86,-.055).applyMatrix4(cam)
           connect(upper.matrix,cuff.matrix,bicep,elbow,shoulder)
           upper.matrixWorldNeedsUpdate=upper.visible=true
+        }else if(base===wrist&&elbow){
+          // Anchor unarmed forearms to a fixed camera-space shoulder line so third-person clip
+          // wrist-to-elbow bends never twist or shift the cockpit forearm unpredictably.
+          const sign=side==='R'?1:-1
+          shoulder.set(sign*(frontBrace?.64:.84),frontBrace?-.92:-.96,.12).applyMatrix4(cam)
+          connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
+          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
         }else{
           alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
         }

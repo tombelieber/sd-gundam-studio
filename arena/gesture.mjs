@@ -49,7 +49,9 @@ function cueTime(key,weapon,time,studio){
     // Fire directly from the deployed ready stance without playing extra stow/re-launch cycles.
     if(key==='drones'||key==='salvo')track=b+.24*Math.sin(Math.PI*v)*(1-v)
     if(key==='all')track=b+.18*Math.sin(Math.PI*v)*(1-v)
-    if(key==='rails')track=b+.14*Math.sin(Math.PI*v)*(1-v)
+    // Advance rails through Corona's extended firing window (b..c) so electromagnetic
+    // railOptics lightning arcs, white-hot slug, and Mach vapour play in full without folding.
+    if(key==='rails')track=lerp(b,c,v)
     if(key==='beam')track=b+.16*Math.sin(Math.PI*v)*(1-v)
   }
   return {key,clip,time:track,contact:b,commit,weapon,elapsed:time,progress:v,weight:1-ease((v-.69)/.31)}

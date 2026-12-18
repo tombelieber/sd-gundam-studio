@@ -108,11 +108,10 @@ function drawReticleArcs(g,w,h,p,opts,zh){
     g.lineWidth=shieldActive&&lit?5.5:4
     g.stroke()
   }
-  const coverSide=p.guard||opts?.passiveShield||opts?.cover||1
   const sLabel=braceActive
-    ?(zh?'正面格擋':'FRONT GUARD')
+    ?(zh?'正面格擋':'FRONT BLOCK')
     :passiveActive
-      ?(zh?(coverSide===1?'左盾':coverSide===2?'右盾':'雙盾'):(coverSide===1?'SHIELD L':coverSide===2?'SHIELD R':'BOTH'))
+      ?(zh?'光束盾 ON':'SHIELD ON')
       :(zh?'盾牌':'SHIELD')
   type(g,sLabel,cx-r-14,cy,10.5,shieldActive?blue:'rgba(188,218,234,0.64)','right',72)
 

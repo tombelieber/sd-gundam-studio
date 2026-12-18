@@ -159,11 +159,12 @@ export function firstPerson(scene,assets,fleet){
           -sign*(.55-.38*cut-stow*.24-.10*run)+drag.roll,'YXZ')
         frame.rotateY(PI);frame.rotateX(PI/2)
         bind(pilot,side,'hand',holder)
-      }else if(wrist&&elbow&&(gear.id!=='waist'||guarding)){
+      }else if(wrist&&elbow){
         const lift=gear.panels[side]
         const charge=act?.weapon===8?1:0
         const core=gear.id==='core'&&!guarding?1:0
         const wings=gear.id==='wings'&&!guarding?1:0
+        const waist=gear.id==='waist'&&!guarding?1:0
         // Overwatch Sigma-inspired telekinetic command stance & launch flick for DRAGOON control:
         // asymmetric poised conductor hands (right leads slightly higher/forward, left stabilizes wider/lower)
         // that thrust forward and snap-flick open right on the firing release beat with zero windup lag.
@@ -179,32 +180,36 @@ export function firstPerson(scene,assets,fleet){
         const sigmaD=wings?(lead?-.04:.03)+.16*cmdPush:0
         // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
         // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
-        // Guard +Z red emitter stays strictly outward laterally via alignGuardOutward on cuff.
+        // Waist hands rest cleanly outside & above the twin hip railguns with zero overlap.
         position(
-          sign*(.68+.12*core-.10*lift+sigmaX)+sw+levitateX,
-          -.68+.06*core+sigmaY+pulse+levitateY+.18*lift-.65*stow+.073*charge,
-          1.12+.06*lift+sigmaD,
+          sign*(.68+.12*core+.12*waist-.10*lift+sigmaX)+sw+levitateX,
+          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.18*lift-.65*stow+.073*charge,
+          1.12+.04*waist+.06*lift+sigmaD,
           .347
         )
         frame.rotation.set(
           .18+.10*lift+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+drag.pitch,
-          sign*(-.06-.20*core+.88*lift+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+drag.yaw,
+          sign*(-.06-.20*core-.12*waist+.88*lift+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+drag.yaw,
           drag.roll+sign*(wings?.08*cmdFlick:0),
           'YXZ'
         )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.48*lift))
+        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.48*lift))
         bind(pilot,side,'hand',wrist,0,guarding)
       }
-      if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){
+      if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){
         const burstRail=gear.id==='burst'
-        // Physically hip-mounted Xiphias 3 waist railguns flanking the bottom-center Ult Ring,
-        // telescoped cleanly forward with wide harbour clearance below the forearms/rifles.
-        position(sign*(burstRail?.38:.44),(burstRail?-.90:-.86)-.66*stow+1.27*kick,burstRail?.84:.84,burstRail?.44:.46)
-        frame.rotation.set(.15+climb,sign*.08,-sign*.08,'YXZ')
+        const railBase=n['Sash.'+side]||n['Offset.'+side]
+        const usesSash=railBase===n['Sash.'+side]
+        // Anchor at the hip housing (Sash) down at the lower-hip line so the telescoping barrel
+        // (Offset: 0 -> -1.68) visibly extends forward below & inside the visible forearms without blocking view.
+        const railDepth=usesSash?(burstRail?.98:.92):.84
+        const railScale=usesSash?(burstRail?.27:.29):(burstRail?.42:.44)
+        position(sign*(burstRail?.42:.46),(burstRail?-1.02:-.98)-.55*stow+1.15*kick,railDepth,railScale)
+        frame.rotation.set(.10+climb,sign*.05,-sign*.05,'YXZ')
         frame.rotateY(PI);frame.rotateX(-PI/2)
         aim(frame,pilot,camera,contacts,side,true)
-        bind(pilot,side,'rail',n['Offset.'+side])
+        bind(pilot,side,'rail',railBase)
       }
       // 1P/3P-aligned 8-pod Strike Freedom DRAGOON chevron halo (4 pods per side: Plume0..3):
       // matches 3P tier order (upper-inner -> upper-outer -> mid-outer -> lower-outer), aimed directly
