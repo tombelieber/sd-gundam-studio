@@ -1,0 +1,193 @@
+import { Quaternion } from 'three'
+import { clamp,seed,east,V } from './fx-shapes.mjs'
+import { floorAt } from './map.mjs'
+
+// Independent circular pools keep showers of glass from evicting major
+// pieces. Positions refer to the centre of mass; contact uses the rotated hull.
+export const limits={wall:40,stone:260,glass:280,tower:16}
+
+function body(){
+  return {
+    p:V(),v:V(),size:V(),axis:V(),face:V(),
+    rotation:new Quaternion(),rest:new Quaternion(),age:0,life:0
+  }
+}
+
+function extent(b){
+  const {x,y,z,w}=b.rotation
+  return Math.abs(x*y+z*w)*b.size.x+Math.abs(.5-x*x-z*z)*b.size.y
+    +Math.abs(y*z+x*w)*b.size.z
+}
+
+function flatten(b){
+  // Bring the broad side to rest with its existing yaw. The near face
+  // doesn't flip over on the last bounce.
+  const {x,y,z,w}=b.rotation
+  const yaw=Math.atan2(2*(z*x-y*w),1-2*(y*y+z*z))
+  const a=Math.PI*.25*(y*z-x*w<0?1:-1)
+  const c=Math.cos(yaw*.5),s=-Math.sin(yaw*.5)
+  b.rest.set(c*Math.sin(a),s*Math.cos(a),-s*Math.sin(a),c*Math.cos(a))
+}
+
+export function fragments(kind,group){
+  const pool=Array.from({length:limits[kind]},body)
+  const tower=kind==='tower',major=tower||kind==='wall',glass=kind==='glass'
+  const delta=new Quaternion()
+  const drag=glass?1.14:major?.17:.37
+  let cursor=0,live=0
+  function take(key,age,life,skin=0){
+    const b=pool[cursor]
+    cursor=(cursor+1)%pool.length
+    live=Math.max(live,cursor||pool.length)
+    b.tower=tower
+    b.key=key
+    b.age=age
+    b.life=life
+    b.heat=0
+    b.rotation.identity()
+    b.skin=(tower?4:0)+skin+.03+.94*seed(key)
+    b.bounces=0
+    b.hinge=0
+    b.next=.47+.47*seed(key+48)
+    b.asleep=false
+    b.floor=-Infinity
+    b.lastX=Infinity
+    b.lastZ=Infinity
+    b.defer=!major
+    return b
+  }
+  function simulate(b,dt,rows,refresh,land){
+    const {p,v,size,rotation:q}=b
+    const before=b.age
+    b.age+=dt
+    if(b.age<0||b.age>=b.life)return
+    dt=Math.min(dt,b.age)
+    if(b.hinge>0&&before<b.hinge){
+      const a=Math.max(0,before)/b.hinge,f=Math.min(1,b.age/b.hinge)
+      const start=b.tip*a*a,end=b.tip*f*f,r=tower?b.radius:size.y*.45
+      // Rotate about the bottom row of fasteners until they shear. Carry
+      // the tangent of this arc through to the ballistic part of the fall.
+      p.addScaledVector(b.face,r*(Math.sin(end)-Math.sin(start)))
+      p.y+=r*(Math.cos(end)-Math.cos(start))
+      if(tower)q.premultiply(delta.setFromAxisAngle(b.axis,end-start))
+      else q.multiply(delta.setFromAxisAngle(east,end-start))
+      if(f<1)return
+      const speed=2*b.tip*r/b.hinge
+      v.addScaledVector(b.face,Math.cos(end)*speed*(tower?.36:.74))
+      v.y-=Math.sin(end)*speed
+      dt=b.age-b.hinge
+    }
+    if(b.asleep&&!refresh)return
+    const oldY=p.y
+    if(!b.asleep){
+      // Exact constant gravity with linear drag keeps flight independent
+      // of display cadence until a surface changes the trajectory.
+      const damping=Math.exp(-drag*dt),travel=(1-damping)/drag
+      p.addScaledVector(v,travel)
+      p.y-=19.6*(dt-travel)/drag
+      v.multiplyScalar(damping)
+      v.y-=19.6*travel
+      q.premultiply(delta.setFromAxisAngle(b.axis,b.spin*dt))
+      if(b.bounces){
+        b.spin*=Math.exp(-9*dt)
+        q.slerp(b.rest,1-Math.exp(-13*dt))
+      }
+    }
+    // Re-query at the previous height so a long step cannot skip a ledge.
+    // The ceiling prevents a higher intact floor from hoisting a piece up.
+    const tolerance=major?.22:1
+    if(refresh||Math.abs(p.x-b.lastX)+Math.abs(p.z-b.lastZ)>tolerance){
+      b.floor=floorAt(p.x,p.z,0,rows,oldY+.01,0)
+      b.lastX=p.x
+      b.lastZ=p.z
+      if(b.floor>oldY+.04){
+        // A fragment entered the side of an adjacent solid building.
+        b.life=0
+        return
+      }
+    }
+    const height=extent(b)
+    if(p.y>b.floor+height+.001){
+      b.asleep=false
+      return
+    }
+    if(b.floor<-2.5){
+      // Harbour water absorbs the piece rather than bouncing it.
+      b.life=0
+      return
+    }
+    p.y=b.floor+height
+    if(v.y>=0)return
+    const speed=-v.y
+    if(!b.bounces){
+      flatten(b)
+      if(major&&speed>2)land(b,speed)
+      if(tower)b.life=Math.min(b.life,b.age+.38)
+    }
+    b.bounces++
+    v.y=Math.min(major?4:5,speed*(major?.16:glass?.31:.23))
+    v.x*=major?.45:.64
+    v.z*=major?.45:.64
+    b.spin*=-.36
+    if(b.bounces>=3||v.y<.42){
+      q.copy(b.rest)
+      p.y=b.floor+extent(b)
+      v.set(0,0,0)
+      b.spin=0
+      b.asleep=true
+      b.life=Math.min(b.life,b.age+(major?1.13:glass?.39:.99))
+    }
+  }
+
+  function update(dt,rows,refresh,camera,inside,land,shadow,plume){
+    let count=0,remaining=0
+    const data=group.data
+    for(let i=0;i<live;i++){
+      const b=pool[i]
+      if(b.life<=b.age)continue
+      simulate(b,dt,rows,refresh,land)
+      if(b.life<=b.age)continue
+      remaining=i+1
+      if(b.age<0&&b.defer)continue
+      const {p,rotation:q,size}=b
+      const radius=Math.max(size.x,size.y,size.z)*.6
+      const distance=camera.position.distanceTo(p)
+      const fade=clamp((distance-radius-(inside?2.5:1))*.75)
+        *clamp((213-distance)/25)*clamp((b.life-b.age)/(tower?.35:major?.62:.29))
+        *(major&&b.defer?clamp(b.age/.086):1)
+      if(fade<.01)continue
+      if(tower&&b.age>b.next&&!b.bounces){
+        plume(b)
+        b.next+=.27+.11*seed(b.key)
+      }else if(major&&!tower)shadow(b,fade)
+      let k=count++*(tower?16:12)
+      data[k++]=p.x
+      data[k++]=p.y
+      data[k++]=p.z
+      data[k++]=b.skin
+      data[k++]=q.x
+      data[k++]=q.y
+      data[k++]=q.z
+      data[k++]=q.w
+      data[k++]=size.x*fade
+      data[k++]=size.y*fade
+      data[k++]=size.z*fade
+      data[k++]=tower?-clamp(b.age*.86):b.heat*clamp(1-b.age*4)**2
+      if(tower){
+        data[k++]=b.site
+        data[k++]=b.lower
+        data[k++]=b.upper
+        data[k++]=0
+      }
+    }
+    live=remaining
+    if(!live)cursor=0
+    group.upload(count)
+  }
+  function clear(){
+    for(const b of pool)b.life=b.age=0
+    cursor=live=0
+    group.upload(0)
+  }
+  return {take,update,clear}
+}

@@ -1,0 +1,80 @@
+import {checkSite,HttpError,isToken,readBody,readToken,reply,sessionCookie} from './auth-scope.mjs'
+import {hash} from './auth-digest.mjs'
+
+const codes={invalid:400,expired:401,unverified:403,rate:429,unavailable:503}
+const sessionPath='/auth/session',logoutPath='/auth/logout'
+const ceremony=/^\/auth\/(register|login)\/(options|verify)$/
+
+function accounts(env,site) {
+  const ns=env.PILOTS
+  return ns.get(ns.idFromName('accounts/'+site.url.origin),{locationHint:'apac'})
+}
+
+export async function authRequest(request,env) {
+  try{
+    const path=new URL(request.url).pathname
+    const action=ceremony.exec(path)
+    if(!action&&path!==sessionPath&&path!==logoutPath)throw new HttpError(404)
+    const site=checkSite(request,path===sessionPath?'GET':'POST')
+    if(site.url.search||request.headers.has('Upgrade'))throw new HttpError(400)
+    if(path===sessionPath){
+      const token=readToken(request,site)
+      if(!token)return reply({pilot:null})
+      const state=await accounts(env,site).session(await hash(token))
+      return reply(state)
+    }
+    const body=await readBody(request)
+    if(path===logoutPath){
+      const token=readToken(request,site)
+      if(token)await accounts(env,site).logout(await hash(token))
+      return reply({pilot:null},200,sessionCookie(site,''))
+    }
+    const [,purpose,step]=action
+    const db=accounts(env,site)
+    const result=step==='options'
+      ?await db.begin(purpose,site.url.origin,body.name,request.headers.get('CF-Connecting-IP')??'local')
+      :await db.verify(purpose,site.url.origin,body)
+    if(result.error)return reply({error:result.error},codes[result.error]??503)
+    if(step==='options')return reply({options:result.options,flow:result.flow})
+    return reply({pilot:result.pilot,expiresAt:result.expiresAt},200,sessionCookie(site,result.token))
+  }catch(error){
+    if(error instanceof HttpError)return reply({error:'invalid'},error.status)
+    return reply({error:'unavailable'},503)
+  }
+}
+
+// A room has no network address. Construct a new internal request only after
+// authorization. Browser-supplied headers, cookies and pilot IDs stop here.
+const header='X-Pilot-Entry'
+export async function roomEntry(request,env,shard) {
+  try{
+    const site=checkSite(request,'GET')
+    const token=readToken(request,site)
+    if(!token)return reply({error:'expired'},401)
+    // Start the ticket clock before crossing the object boundary. A delayed
+    // reply must not make an earlier admission outlive a logout tombstone.
+    const issued=Date.now()
+    const session=await hash(token)
+    const pilot=await accounts(env,site).admit(session,shard)
+    if(!pilot||pilot.expiresAt<=Date.now())return reply({error:'expired'},401)
+    const entry={...pilot,session,issued}
+    return new Request(request.url,{headers:{
+      Upgrade:'websocket',[header]:encodeURIComponent(JSON.stringify(entry))
+    }})
+  }catch(error){
+    if(error instanceof HttpError)return reply({error:'invalid'},error.status)
+    return reply({error:'unavailable'},503)
+  }
+}
+
+export function readEntry(request) {
+  try{
+    const actor=JSON.parse(decodeURIComponent(request.headers.get(header)))
+    const now=Date.now()
+    if(!actor||!isToken(actor.session)||!Number.isSafeInteger(actor.expiresAt)||actor.expiresAt<=now||
+       !Number.isSafeInteger(actor.issued)||actor.issued>now+1000||actor.issued<=now-5000||
+       typeof actor.id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(actor.id)||
+       typeof actor.name!=='string'||!/^[\p{L}\p{N}\p{M}_. -]{1,16}$/u.test(actor.name))return null
+    return actor
+  }catch{return null}
+}

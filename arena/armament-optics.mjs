@@ -1,0 +1,191 @@
+import * as T from 'three'
+import { spectrum } from '../stage/spectrum.js'
+import { arsenal } from './arsenal.mjs'
+import { launch, hardpoints } from './fx-weapons.mjs'
+import { edgeOptics } from './armament-optics-trim.mjs'
+import { rigOptics } from './armament-optics-rig.mjs'
+import { coatLights } from './armament-optics-coat.mjs'
+import { lightRig } from './armament-optics-material.mjs'
+import { railOptics } from './armament-optics-pulse.mjs'
+
+// The authored 8.215-unit silhouette is 3.22 units in the harbour. Preserve
+// Studio's light radii, colour profiles, per-side seeds and exposure order.
+// Timing is relative to a server release. No local FX can award a hit.
+const unit=.392
+const cap=10 // eight outgoing carriers plus two newly drawn swords
+const V=()=>new T.Vector3()
+const vector=()=>new T.Vector4(0,0,0,0)
+// Track a live nozzle until the shutter closes. Recoil must move the hot
+// origin, but the cooling tail and the server's contact stay in world space.
+const hold=[0,0,.122,0,.309,.189,.407,.284,.293,.125,.154]
+const uniforms=()=>({
+  lightCount:{value:0},opticalCover:{value:0},strength:{value:0},scale:{value:unit},
+  pulseLight:{value:[vector(),vector()]},
+  lightPoint:{value:Array.from({length:cap},vector)},
+  lightColor:{value:Array.from({length:cap},vector)}
+})
+
+export function armamentOptics(scene,getPilot){
+  const rig=lightRig(scene),trails=rigOptics(scene),edges=edgeOptics(scene)
+  const data=scene.userData.armamentLights=uniforms()
+  const color=spectrum(rig.group,data)
+  const rails=data.pulseLight.value.map((point,i)=>railOptics(scene,i,point))
+  const sockets=Array.from({length:hardpoints.length},()=>({point:V(),serial:-1}))
+  const dir=V(),target=V()
+  let ports=0,count=0,camera,reduced,inside,scale=unit
+  // Reserve all materials before the renderer's compile pass. Even a
+  // delayed network snapshot cannot allocate tiles during the firefight.
+  dir.set(0,0,1)
+  for(let i=0;i<cap;i++)color.emit('mint',target,dir,-.43,.27)
+  color.clear()
+  rig.connect()
+  const columns=rig.group.children.filter(o=>o.name==='Colour ribbon')
+  const ink=rig.group.getObjectByName('Light filaments')
+
+  function clear(){
+    color.clear()
+    trails.clear()
+    edges.clear()
+    for(const rail of rails)rail.clear()
+    count=ports=0
+  }
+  function begin(view,cockpit,quiet){
+    clear()
+    camera=view
+    reduced=quiet
+    inside=cockpit
+    scale=unit*(cockpit?.58:1)
+    data.strength.value=(cockpit?.49:.62)*(quiet?.54:1)
+    data.scale.value=scale
+    rig.gain.value=(cockpit?1.13:1.42)*(quiet?.64:1)
+  }
+  function emit(kind,origin,end,t,hold,seed,size){
+    const length=dir.subVectors(end,origin).length()
+    if(count>=cap||length<.018||t<-.43||t>hold+.54)return
+    dir.multiplyScalar(1/length)
+    color.emit(kind,origin,dir,t,hold,seed,size*scale,length)
+    const band=columns[count++]
+    if(!band.visible)return
+    const u=band.material.uniforms
+    // Looking along the axis projects a wide fan onto the reticle. Narrow
+    // that projection in first person without moving the hot endpoints.
+    u.aperture.value=inside?(kind==='veil'?.44:kind==='mint'?1.19:kind==='jade'?1.22:1):1
+    if(kind==='rose')return
+    // Straight fire is instantaneous. Preserve the departure at the barrel
+    // but bind its far end to the real contact through the entire exposure.
+    u.span.value.x=u.origin.value.distanceTo(end)
+    u.span.value.y=Math.min(1.86,u.span.value.y)
+    if(t<hold)u.light.value.z=Math.max(.82,u.light.value.z)
+  }
+
+  function remote(e,t,index,start,prime,sourceTime){
+    const row=(index-5)>>1,side=index%2?-1:1
+    const delay=.035*row
+    const flight=arsenal[6].flight
+    const hold=.294+.013*row
+    const progress=T.MathUtils.clamp((t-delay)/(flight-delay),0,1)
+    const source=sourceTime==null?.061+progress*(hold-.061):sourceTime-2.957-delay
+    const clock=prime?t/arsenal[6].windup*.19-delay:t<delay?t-delay:
+      T.MathUtils.clamp(source,.061,hold)+Math.max(0,t-flight)*1.93
+    // These eight independent apertures are timed projectiles. A line to
+    // the end of the shot would visually confirm damage before interception.
+    target.lerpVectors(start,e.to,progress)
+    if(!progress)target.copy(start).add(e.forward)
+    emit('jade',start,target,clock,hold,row+side*4,.851)
+  }
+
+  function discharge(e,t,index,start,prime,sourceTime){
+    // Sample by the same absolute second as the moving part. A server
+    // contact can occur during a brief pose freeze. Show the leading edge
+    // immediately then let the two clocks meet on the next bright frame.
+    const phase=(onset,lead,rate,head)=>{
+      if(prime)return t/arsenal[e.weapon].windup*lead
+      return sourceTime==null?t*rate+head:Math.max(.061,sourceTime-onset)
+    }
+    const full=e.weapon===4
+    if(index===2||index===3){
+      const clock=phase(2.423,.181,full?3.35:3.81,0)
+      rails[index-2].paint(camera,start,target,clock,scale,rig.gain.value,reduced)
+    }else if(index===4){
+      const clock=phase(2.429,.32,full?3.61:3.11,full?-.006:.014)
+      emit('ruby',start,target,clock,full?1.122:.865,2.87,.95)
+    }else if(e.weapon===5){
+      const clock=phase(6.018,.29,1.74,.041)
+      emit('veil',start,target,clock,.353,3.72,.93)
+    }else{
+      const second=e.weapon===2&&index===1
+      const clock=phase(full?2.387:second?2.625:1.176,.19,full?3.61:2.03,.031)
+      emit('mint',start,target,clock,full?1.073:second?.329:.27,index?.31:3.72,1.09)
+    }
+  }
+
+  function paint(e,t,p,getAnchor){
+    const prime=e.type==='prime'
+    if(!e.self||e.weapon===3)return false
+    const pilot=getPilot?.(e.id)
+    if(pilot&&!pilot.byName['ZGMF-X20A'])return false
+    // The sampled rose ribbon is itself the slash. Keep the wider combat
+    // indicator in the cockpit where the exterior actor cannot be seen.
+    if(e.weapon===1)return e.type==='slash'&&!inside&&!!pilot
+    if(!prime&&e.type!=='shot'&&e.type!=='burst'&&e.type!=='missile')return false
+    if(prime){
+      const windup=arsenal[e.weapon]?.windup
+      if(!windup||t>=windup||!p?.hp||p.guard||p.stow||p.weapon!==e.weapon)return true
+      t-=windup
+      launch(e,p,getAnchor)
+    }else if(t>(e.weapon===6?.66:.47))return true
+    const cue=pilot?.mesh.userData.cue
+    const sourceTime=cue?.weapon===e.weapon&&Math.abs(cue.elapsed-t)<.085?cue.time:null
+    // Newest first in the effects queue. Prevent an older charge or a
+    // retried snapshot from lighting the same physical socket a second time.
+    for(let i=e.first+e.rank;i<e.limit;i+=e.division){
+      if(ports&(1<<i))continue
+      ports|=1<<i
+      const socket=sockets[i]
+      if(prime||socket.serial!==e.seed||t<=.012){
+        socket.point.copy(e.ports[i])
+        socket.serial=e.seed
+      }else if(t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
+        const live=getAnchor?.(e.id,hardpoints[i])
+        if(live)socket.point.copy(live)
+      }
+      const start=socket.point
+      if(i>=5)remote(e,t,i,start,prime,sourceTime)
+      else{
+        if(prime)target.copy(start).add(e.forward)
+        else target.copy(e.to)
+        discharge(e,t,i,start,prime,sourceTime)
+      }
+    }
+    return true
+  }
+
+  function finish(me,t,getAnchor){
+    const pilot=getPilot?.(me.id)
+    if(pilot&&!pilot.byName['ZGMF-X20A'])return
+    coatLights(pilot?.mat,data)
+    trails.draw(pilot,t,reduced,inside||!me.hp)
+    if(!inside&&me.hp>0&&pilot?.mesh.visible&&pilot.byName['ZGMF-X20A']){
+      const quiet=reduced||pilot.mesh.geometry===pilot.asset.lod[1]
+      edges.draw(camera,pilot,me,t,scale,quiet)
+    }
+    if(me.hp>0&&me.weapon===1&&!me.guard&&!me.stow){
+      for(const side of ['R','L']){
+        const base=getAnchor?.(me.id,'blade'+side)
+        const tip=getAnchor?.(me.id,'tip'+side)
+        if(base&&tip&&base.distanceToSquared(tip)>.06)emit('rose',base,tip,.25+t,1.25+t,side==='R'?.6:-.6,1.09)
+      }
+    }
+    color.flush()
+    if(reduced)ink.visible=false
+  }
+
+  function dispose(){
+    for(const rail of rails)rail.dispose()
+    trails.dispose()
+    edges.dispose()
+    rig.dispose()
+    if(scene.userData.armamentLights===data)delete scene.userData.armamentLights
+  }
+  return {clear,begin,paint,finish,dispose}
+}

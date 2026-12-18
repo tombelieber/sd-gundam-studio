@@ -1,0 +1,284 @@
+import { contacts, guardSide, impact, muzzle } from './audio-weapons.mjs'
+import { arsenal } from './arsenal.mjs'
+import { blocked } from './map.mjs'
+import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
+
+// Events contain an impact point. A muzzle should sound at the shooter;
+// an explosion at the victim; incoming damage should indicate the attacker.
+const level = {
+  shot: .31, slash: .4, missile: .45, burst: .42, shield: .42, heal: .4,
+  dash: .32, land: .28, kill: .58, hit: .38, spawn: .32, guard: .39
+}
+
+export function hearing(origin, me, camera) {
+  const x = origin.x - me.x, y = origin.y - me.y, z = origin.z - me.z
+  const distance = Math.hypot(x, y, z)
+  const basis = camera?.matrixWorld?.elements
+  const across = basis ? x * basis[0] + y * basis[1] + z * basis[2]
+    : x * Math.cos(me.yaw) + z * Math.sin(me.yaw)
+  const pan = Math.max(-.92, Math.min(.92, across / Math.max(1, distance)))
+  const gain = 1 / (1 + (distance / 19) ** 1.8)
+  return {pan, gain, distance}
+}
+
+const center = p => ({x: p.x, y: p.y + 1.6, z: p.z})
+const damage = state => state?.damageChunks?.length <= MAX_DAMAGE_CHUNKS ? state.damageChunks : undefined
+
+// A single passing turbine follows the most audible fast opponent. Pitch
+// follows closing speed, so a jet already past us drops below its idle note.
+export function passing(state, me, camera) {
+  if (!me?.hp || !state || state.winner != null) return null
+  let gain = 0, source
+  for (const p of state.players) {
+    if (!p?.hp || p.team === me.team) continue
+    const speed = Math.hypot(p.vx, p.vy, p.vz)
+    if (speed <= 14) continue
+    const distance = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z)
+    if (distance >= 26) continue
+    const power = Math.min(1, (speed - 14) / 38) * (1 - distance / 26) ** 1.3
+    if (power > gain) {
+      gain = power
+      source = p
+    }
+  }
+  if (!source) return null
+  if (blocked(center(me), center(source), 0, damage(state))) return null
+  const {pan, distance} = hearing(source, me, camera)
+  const closing = ((source.x - me.x) * (me.vx - source.vx) +
+    (source.y - me.y) * (me.vy - source.vy) +
+    (source.z - me.z) * (me.vz - source.vz)) / Math.max(2, distance)
+  return {gain, pan, pitch: 1 + .32 * Math.tanh(closing / 34)}
+}
+
+// A passing beam can be close to the pilot even when its muzzle is far
+// away. Test the finite ray, not its extension beyond the impact surface.
+export function flyby(origin, impact, me) {
+  const dx = impact.x - origin.x, dy = impact.y - origin.y - 1.6, dz = impact.z - origin.z
+  const d2 = dx * dx + dy * dy + dz * dz
+  if (d2 < 64) return null
+  const u = ((me.x - origin.x) * dx + (me.y - origin.y) * dy + (me.z - origin.z) * dz) / d2
+  if (u < .08 || u > .97) return null
+  const x = origin.x + dx * u, y = origin.y + dy * u, z = origin.z + dz * u
+  return Math.hypot(me.x - x, me.y - y, me.z - z) <= 4 ? {x, y, z} : null
+}
+
+export function cues(mix) {
+  const due = new Map()
+  let now = 0, previous = null, hand = -1, foot = 1, thunder = Infinity, lastFlash = 0
+  let winding = 0, windingUntil = 0, lastRound = -1
+  const drift = amount => 1 + amount * (Math.random() * 2 - 1)
+
+  function sound(name, gain, gap, pan = 0, pitch = 1, lane = 'ui', key = name, delay = 0, hidden = false) {
+    if (now < (due.get(key) ?? -1)) return
+    if (mix.play(name, gain, pan, pitch, lane, delay, hidden)) due.set(key, now + gap)
+  }
+
+  function feedback({strike, kill, fired}, state, me, camera) {
+    if (strike) {
+      const force = Math.min(1, (strike.amount ?? 40) / 120)
+      const target = state.players[strike.target]
+      const direction = target ? hearing(target, me, camera).pan * .35 : 0
+      const gain = strike.blocked ? .42 : .47 + force * .13
+      const delay = !fired ? 0 : strike.weapon === 1 ? .038 : .022
+      const pitch = strike.weapon === 1 && strike.combo === 2 ? 1.09 : drift(.038)
+      sound(impact(strike), gain, .061, direction, pitch, 'contact', 'contact', delay)
+    }
+    if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', strike ? .073 : 0)
+    // The tactile snap is immediate. The second, positional wave travels
+    // back from the struck armour. A blocked shot never tears the hull.
+    const hit = kill ?? strike
+    const other = hit && state.players[hit.target]
+    if (other && (kill || !strike.blocked)) {
+      const {pan, distance} = hearing(other, me, camera)
+      const tail = kill ? 'wreck' : hit.weapon === 1 ? 'shear' : 'spall'
+      const scale = blocked(center(me), center(other), 0, damage(state)) ? .48 : 1
+      const gain = (kill ? .45 : .33) * scale / (1 + distance / 64)
+      const arrival = .054 + Math.min(.112, distance * .0022)
+      const light = tail === 'shear' && hit.combo === 2
+      sound(tail, light ? gain * .62 : gain, .11, pan * .91, light ? 1.31 : drift(.05),
+        'surface', 'surface', arrival)
+    }
+  }
+
+  function local(event, state, me, camera) {
+    const {type, id, target, amount} = event
+    if (type === 'gate') {
+      if (event.finish) sound('won', .45, 2, 0, 1, 'result')
+      else {
+        const step = Math.max(0, Math.min(11, (event.index ?? 1) - 1))
+        sound('gate', .31, .1, 0, 2 ** (step / 12))
+      }
+      return
+    }
+    if (type === 'ping') {
+      if (state.players[id]?.team === me.team) {
+        const {pan} = hearing(event, me, camera)
+        sound('ping', .24, .28, pan * .68, target >= 0 ? 1.16 : 1)
+      }
+      return
+    }
+    if (type === 'capture') {
+      sound(state.players[id]?.team === me.team ? 'capture' : 'lost', .23, .5)
+      return
+    }
+    if (type === 'fracture') {
+      // The target is a building chunk. Its integer ID may equal a pilot ID.
+      const {gain, pan, distance} = hearing(event, me, camera)
+      const own = id === me.id
+      if (!own && distance > 44) return
+      const name = event.blocked ? 'chip' : 'breach'
+      const volume = (own ? .15 + gain * .28 : gain * .31) * (event.blocked ? .68 : 1)
+      sound(name, volume, event.blocked ? .11 : .24, pan, drift(.08),
+        own ? 'pilot' : 'field', (own ? 'pilot-' : 'field-') + name, Math.min(.12, .002 * distance))
+      return
+    }
+    if (type === 'kill') {
+      if (target === me.id) sound('kill', .64, .42, 0, .84, 'pilot', 'destroyed')
+      return
+    }
+    if (type === 'hit') {
+      if (target === me.id) {
+        const {pan} = hearing(state.players[id] ?? event, me, camera)
+        const gain = .29 + Math.min(1, (amount ?? 40) / 120) * .19
+        if (event.blocked) {
+          const repeated = now < (due.get('deflect') ?? -1) + .23
+          sound('deflect', repeated ? .31 : .46, .115, guardSide(me.guard) || pan * .7, .86 * drift(.08), 'pilot')
+        } else sound('hit', gain, .078, pan * .8, drift(.11), 'pilot')
+      }
+      return
+    }
+    if (id !== me.id || !Object.hasOwn(level, type)) return
+    if (type === 'guard') {
+      if (event.guard) sound('guard', level.guard, .07, guardSide(event.guard), drift(.038), 'pilot')
+      return
+    }
+    const gun = muzzle(event)
+    if (!gun) return sound(type, level[type], .1, 0, drift(.065), 'pilot')
+    const [name, , bias] = gun
+    if (name === 'shot') hand = event.hand === 1 ? 1 : event.hand === 2 ? -1 : -hand
+    const pan = name === 'shot' ? hand * .24 : name === 'slash' ? -.3 : bias
+    const pitch = type === 'slash' ? .97 :
+      name === 'remoteGun' ? 1 : drift(.048)
+    const continued = name === 'shot' && now - lastRound < .4
+    lastRound = name === 'shot' ? now : -1
+    const voice = continued ? hand < 0 ? 'repeatLeft' : 'repeater' : name
+    sound(voice, level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', name)
+  }
+
+  // Rank competing cues of the same type before reserving a field voice.
+  // The first player in the server roster isn't necessarily the main threat.
+  const field = new Map()
+  function remote(event, state, me, camera) {
+    const {type, id, target} = event
+    if (!Object.hasOwn(level, type) || type === 'spawn') return
+    if (type === 'hit' && (target === me.id || id === me.id)) return
+    if (id === me.id || (type === 'kill' && target === me.id)) return
+    if (type === 'guard' && !event.guard) return
+    const impact = type === 'hit' || type === 'kill'
+    const origin = impact ? event : state.players[id] ?? event
+    if ((type === 'shot' || type === 'burst') && target !== me.id && origin.team !== me.team) {
+      const closest = flyby(origin, event, me)
+      if (closest) {
+        const near = hearing(closest, me, camera)
+        sound('flyby', .27 - near.distance * .032, .22, near.pan, drift(.09), 'pilot')
+      }
+    }
+    const {pan, gain, distance} = hearing(origin, me, camera)
+    if (distance > (impact && type === 'hit' ? 16 : 100)) return
+    const threat = target === me.id && state.players[id]?.team !== me.team
+    const scale = type === 'hit' ? .2 : type === 'kill' ? .57 : threat ? .62 :
+      state.players[id]?.team === me.team ? .24 : .38
+    const volume = gain * level[type] * scale
+    const rank = volume + (threat ? .4 : 0)
+    const threshold = threat ? .008 : type === 'hit' ? .052 : type === 'kill' ? .018 : .032
+    if (volume < threshold || field.get(type)?.rank >= rank) return
+    const pitch = drift(.09) * (1 - Math.min(.22, distance * .003))
+    const gap = type === 'burst' ? .13 : type === 'shot' ? .054 : .09
+    const name = muzzle(event)?.[0] ?? (event.blocked ? 'deflect' : type)
+    const emitter = !threat && muzzle(event) ? origin : null
+    field.set(type, {name, rank, volume, gap, pan, pitch, threat, emitter, delay: threat ? 0 : distance * .0014})
+  }
+
+  function status(state, me) {
+    if (previous && previous.time > state.time + .1) previous = null
+    if (!previous || previous.id !== me.id) {
+      due.clear()
+      lastRound = -1
+      if (me.hp > 0 && state.winner == null) sound('spawn', .31, .55, 0, 1, 'pilot')
+    } else if (me.hp > 0 && state.winner == null) {
+      if (me.sp >= 100 && previous.sp < 100) sound('charged', .24, .8)
+      if (me.weapon !== previous.weapon) sound('equip', .22, .072, 0, 1 + me.weapon * .054)
+      if (me.target >= 0 && me.target !== previous.target) sound('lock', .19, .32)
+      if (me.hp < me.maxHp * .21) sound('critical', .22, 1.49, 0, 1, 'pilot')
+    }
+    if (state.winner == null && me.hp > 0 && me.y === 0 && !me.dashing &&
+      Math.hypot(me.vx, me.vz) > 4 && now >= (due.get('step') ?? -1)) {
+      foot *= -1
+      sound('step', .115, .255, foot * .24, drift(.074), 'pilot')
+    }
+    if (state.overtime && !previous?.overtime) sound('overtime', .31, 1)
+    if (state.winner != null && previous?.winner == null) {
+      const outcome = state.winner === me.team ? 'won' : state.winner < 0 ? 'draw' : 'defeated'
+      sound(outcome, .45, 2, 0, 1, 'result')
+    }
+    // The local simulation mutates player objects in place. Remember values.
+    previous = {
+      id: me.id, time: state.time, target: me.target, weapon: me.weapon,
+      sp: me.sp, overtime: state.overtime, winner: state.winner
+    }
+  }
+
+  return (state, events, me, dt, t, camera, weather, inside = false) => {
+    mix.listener?.(me, camera, damage(state), inside)
+    const time = Number.isFinite(t) ? t : now + dt
+    if (time < now) {
+      due.clear()
+      thunder = Infinity
+    }
+    now = time
+    if (now >= (due.get('air') ?? -1)) {
+      mix.ambience(state?.winner != null ? null : me, now, weather, passing(state, me, camera), damage(state))
+      due.set('air', now + .032)
+    }
+    const armed = state && state.winner == null && me?.hp > 0 && !me.stow && !me.guard
+    if (winding && (!armed || me.weapon !== winding || time >= windingUntil)) {
+      mix.stopCharge()
+      winding = 0
+    }
+    const flash = weather?.lightning ?? 0
+    if (flash > .2 && lastFlash <= .2 && thunder === Infinity) thunder = now + .35 + Math.random() * .54
+    lastFlash = flash
+    if (now >= thunder) {
+      sound('thunder', .42, 3, Math.random() - .5, drift(.14), 'field')
+      thunder = Infinity
+    }
+    if (!state || !me) {
+      previous = null
+      return
+    }
+    status(state, me)
+    if (!events?.length) return
+    const volley = contacts(events, me.id)
+    if (volley.fired && winding) {
+      mix.stopCharge()
+      winding = 0
+    }
+    if (armed && !volley.fired && !winding && arsenal[me.weapon]?.windup &&
+      events.some(e => e.id === me.id && e.type === 'prime' && e.weapon === me.weapon)) {
+      winding = me.weapon
+      windingUntil = now + arsenal[winding].windup
+      sound('prime' + winding, winding === 1 ? .15 : .22, .064, 0, 1, 'charge')
+    }
+    for (const event of events) local(event, state, me, camera)
+    feedback(volley, state, me, camera)
+    field.clear()
+    for (const event of events) remote(event, state, me, camera)
+    for (const [type, cue] of field) {
+      const key = (cue.threat ? 'incoming-' : 'remote-') + type
+      // At most one ray for each ranked muzzle type, never per pellet.
+      const hidden = cue.emitter && blocked(center(me), center(cue.emitter), 0, damage(state))
+      const volume = cue.volume * (hidden ? .35 : 1)
+      sound(cue.name, volume, cue.gap, cue.pan, cue.pitch, cue.threat ? 'incoming' : 'field', key, cue.delay, hidden)
+    }
+  }
+}

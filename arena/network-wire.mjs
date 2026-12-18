@@ -1,0 +1,160 @@
+import {damageChanges, mergeDamage} from './network-damage.mjs'
+
+// Only input intent crosses from a pilot to the authority. All positions,
+// health, hit tests, cooldowns and scores flow in the opposite direction.
+export const protocol = 3
+export const tick = 1 / 30
+
+export function parseHello(value) {
+  if (!Array.isArray(value) || value.length !== 3) return null
+  const [version, role, raw] = value
+  if (version !== protocol || ![0, 1, 2].includes(role) || typeof raw !== 'string') return null
+  const clean = raw.normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}_. -]/gu, '').trim()
+  const name = [...clean].slice(0, 16).join('').trim()
+  return {role, name: /[\p{L}\p{N}]/u.test(name) ? name : 'Pilot'}
+}
+
+export function buttons(input) {
+  return +!!input.fire | (!!input.lock << 1) | (!!input.jump << 2) |
+    (!!input.boost << 3) | (!!input.dive << 4) | (!!input.ping << 5) |
+    ((input.guard & 3) << 6) | (!!input.stow << 8)
+}
+
+const unit = n => Math.max(-1, Math.min(1, n))
+export function parseCommand(value) {
+  if (!Array.isArray(value) || value.length !== 7 || !value.every(Number.isFinite)) return null
+  const [seq, mx, mz, yaw, pitch, bits, weapon] = value
+  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 511 ||
+      !Number.isInteger(weapon) || weapon < 1 || weapon > 10) return null
+  return {
+    seq, mx: unit(mx), mz: unit(mz), weapon, yaw: yaw % (2 * Math.PI),
+    pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
+    fire: !!(bits & 1), lock: !!(bits & 2), jump: !!(bits & 4),
+    boost: !!(bits & 8), dive: !!(bits & 16), ping: !!(bits & 32),
+    guard: (bits >> 6) & 3, stow: !!(bits & 256)
+  }
+}
+
+// Consecutive presses can be one chord (raise shield then fire). The
+// corresponding releases can also share a tick. Never rewrite a pending
+// shot with a later guard, lock or weapon, or hide a down/up/down edge.
+function chord(start, previous, next) {
+  if (previous.fire || previous.stow) return false
+  if (previous.guard && next.guard && previous.guard !== next.guard) return false
+  const a = buttons(start) & 255, b = buttons(previous), c = buttons(next)
+  return ((a & b) === a && (b & c) === b) || ((a & b) === b && (b & c) === c)
+}
+
+// Coalesce aim and movement. A quick press and release inside one server
+// tick still needs two simulation samples, especially for double jumps.
+export function controls(p) {
+  const pending = []
+  let current = parseCommand([1, 0, 0, p.yaw, p.pitch, 0, 2])
+  current.seq = 0
+  let received = 0
+  return {
+    receive(input, now) {
+      const prev = pending.at(-1) ?? current
+      if (input.seq <= prev.seq) return false
+      received = now
+      // Fast wheel changes only need the latest selection. Keep the
+      // weapon attached to a trigger press even if a swap follows it.
+      if (buttons(prev) === buttons(input) && (!prev.fire || prev.weapon === input.weapon)) {
+        // A repeat or turn with no pending button edges updates the held
+        // sample directly. A following trigger can use the very next tick.
+        if (!pending.length) {
+          current = input
+          return true
+        }
+        pending.pop()
+      } else if (pending.length && chord(pending.at(-2) ?? current, prev, input)) pending.pop()
+      if (pending.length >= 4) pending.shift()
+      pending.push(input)
+      return true
+    },
+    sample(now) {
+      if (pending.length) current = pending.shift()
+      if (now - received > 300) {
+        current.seq = pending.at(-1)?.seq ?? current.seq
+        pending.length = 0
+        current.mx = current.mz = 0
+        current.stow = current.stow && !current.fire && !current.guard
+        current.guard = 0
+        current.jump = current.boost = current.fire = current.lock = false
+        current.dive = current.ping = false
+      }
+      return current
+    }
+  }
+}
+
+// Pilot poses and scores are self-contained. Only the building ledger
+// depends on the previous message from the same ordered socket.
+const playerKeys = [
+  'id', 'team', 'role', 'name', 'bot', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch',
+  'hp', 'maxHp', 'boost', 'ammo', 'skill', 'sp', 'weapon', 'target', 'respawn', 'shield',
+  'invuln', 'dashing', 'kills', 'deaths', 'assists', 'damage', 'healing'
+]
+const round = value => typeof value === 'number' ? Math.round(value * 1000) / 1000 : value
+const eventKeys = [
+  'type', 'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard'
+]
+
+function packRow(keys, obj) {
+  return keys.map(k => round(obj[k]))
+}
+function unpackRow(keys, values) {
+  const row = {}
+  for (let i = 0; i < keys.length; i++) {
+    if (values[i] != null) row[keys[i]] = values[i]
+  }
+  return row
+}
+
+function packPlayer(p) {
+  const row = packRow(playerKeys, p)
+  const stance = p.guard | (!!p.stow << 2)
+  if (stance) row.push(stance)
+  return row
+}
+function unpackPlayer(row) {
+  const p = unpackRow(playerKeys, row)
+  const stance = row[playerKeys.length]
+  p.guard = stance & 3
+  p.stow = !!(stance & 4)
+  return p
+}
+function packEvent(e) {
+  const row = packRow(eventKeys, e)
+  // Avoid shipping null placeholders after the last applicable field.
+  while (row.length && row.at(-1) == null) row.pop()
+  return row
+}
+
+export function encodeFrame(state, team, changes = damageChanges(state.damageChunks)) {
+  const events = state.events.filter(e => e.type !== 'ping' ||
+    (team !== undefined && state.players[e.id]?.team === team))
+  const frame = [
+    round(state.time), round(state.remaining), state.score.map(round), state.owner,
+    round(state.capture), state.contested, state.overtime, state.winner,
+    state.players.map(packPlayer), events.map(packEvent)
+  ]
+  if (state.relay || changes) frame.push(!!state.relay)
+  if (changes) frame.push(changes)
+  return JSON.stringify(frame)
+}
+
+export function teamFrames(state, previousDamage) {
+  const changes = damageChanges(state.damageChunks, previousDamage)
+  const blue = encodeFrame(state, 0, changes)
+  return [blue, state.events.some(e => e.type === 'ping') ? encodeFrame(state, 1, changes) : blue]
+}
+
+export function decodeFrame(data, previousDamage) {
+  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, relay, changes] = data
+  return {time, remaining, score, owner, capture, contested, overtime, winner,
+    ...(relay === true && {relay: true, flight: false}),
+    damageChunks: mergeDamage(previousDamage, changes),
+    players: players.map(unpackPlayer),
+    events: events.map(e => unpackRow(eventKeys, e))}
+}

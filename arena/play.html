@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" style="touch-action:pan-x pan-y">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="game-revision" content="__PLAY_REV__">
+  <meta name="theme-color" content="#061522">
+  <meta name="description" content="Play a 5v5 aerial control match with friends or fly through Hong Kong's Victoria Harbour in your browser. An unofficial fan project.">
+  <title>Play SD Gundam Browser · Hong Kong</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" as="font" href="/sortie/mark.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/sortie/label.woff2" type="font/woff2" crossorigin>
+  <script>
+    try{document.documentElement.lang = localStorage.language === 'zh-HK' ? 'zh-HK' : 'en'
+    document.documentElement.dataset.theme=localStorage.studioTheme||'auto'}catch{}
+    if('serviceWorker' in navigator){
+      window.firstPlay=!navigator.serviceWorker.controller
+      window.gameWorker=navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>null)
+    }
+  </script>
+  <style>/*ARENA_CSS*/</style>
+</head>
+<body>
+  <svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="wings" viewBox="0 0 68 44">
+        <path d="M1 5 29 16 34 27 39 16 67 5 56 18 44 23 41 31 34 41 27 31 24 23 12 18Z" fill="currentColor"/>
+        <path d="m24 8 10 5 10-5-10 15Z" fill="#ff593d"/>
+        <path d="M8 20 22 26 28 37 18 32Zm52 0-14 6-6 11 10-5Z" fill="#49e1ff"/>
+      </symbol>
+      <symbol id="arrows" viewBox="0 0 28 24"><path d="m4 3 9 9-9 9m11-18 9 9-9 9" stroke-width="3.5" fill="none" stroke="currentColor"/></symbol>
+      <symbol id="wing" viewBox="0 0 24 24"><path d="m12 20-2-5-5-2-4-8 8 4 3 4 3-4 8-4-4 8-5 2zM7 15l-3-1 4 5 3 2M17 15l3-1-4 5-3 2M12 3l-2 3 2 4 2-4Z" fill="currentColor"/></symbol>
+      <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4-2 9-7 7-7-7-2-9Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="m12 5-6 3 1 6 5-3 5 3 1-6z" fill="currentColor"/></symbol>
+      <symbol id="heal" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><path d="m10 2-.7 2.7-2.2 1.4-2.8-.6-2 3.7L4 11v2l-1.7 2 2.1 3.6 2.8-.6 2.1 1.2.7 2.8h4l.7-2.8 2.1-1.2 2.8.6 2.1-3.6L20 13v-2l1.7-1.8-2-3.7-2.8.6-2.2-1.4L14 2Z"/><circle cx="12" cy="12" r="3.4"/></g></symbol>
+      <symbol id="people" viewBox="0 0 24 24"><path d="M2 20v-2a6 6 0 0 1 12 0v2m3-7q5 .7 5 6M15 4a3.5 3.5 0 1 1 0 7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="7" r="3.3" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+      <symbol id="flight" viewBox="0 0 24 24"><path d="M3 14 21 3 12 22l-2.5-6-6.5-2Z" fill="none" stroke-width="1.8" stroke="currentColor"/><path d="m9 16 11-12" stroke="currentColor"/></symbol>
+      <symbol id="copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></g></symbol>
+      <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3ZM16 9a4 4 0 0 1 0 6m2-10a9 9 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    </defs>
+  </svg>
+  <canvas id="space" aria-label="Victoria Harbour 3D"></canvas>
+  <div id="shade"></div>
+  <canvas id="hud" hidden aria-hidden="true"></canvas>
+  <div id="board" hidden></div>
+  <main id="hangar">
+    <header>
+      <a id="home" href="/"><svg aria-hidden="true"><use href="#wings"/></svg>SD GUNDAM <i>STUDIO</i></a>
+      <div class="utility">
+        <button id="guide" data-zh="操作指南">Controls</button>
+        <button id="language">繁中</button>
+        <button id="audio" aria-label="Sound"><svg><use href="#sound"/></svg></button>
+        <button id="config" aria-label="Settings"><svg><use href="#gear"/></svg></button>
+      </div>
+    </header>
+    <section id="launch">
+      <div class="region"><span class="stripes"></span><span data-zh="香港　／　維多利亞港">HONG KONG　/　VICTORIA HARBOUR</span></div>
+      <h1 aria-label="Play SD Gundam Browser"><span>SD GUNDAM</span><span>BROWSER</span></h1>
+      <div id="roles" role="group" aria-label="Roles">
+        <button data-role="0" aria-pressed="true"><svg><use href="#wing"/></svg><span data-zh="突擊">Striker</span></button>
+        <button data-role="1" aria-pressed="false"><svg><use href="#shield"/></svg><span data-zh="重裝">Vanguard</span></button>
+        <button data-role="2" aria-pressed="false"><svg><use href="#heal"/></svg><span data-zh="支援">Medic</span></button>
+      </div>
+      <div id="kit" aria-live="polite"></div>
+      <div id="match">
+      <button class="primary" id="quick" data-play disabled>
+        <span id="launchLabel" data-zh="快速對戰">Quick match</span><span class="format">5V5</span><svg><use href="#arrows"/></svg>
+      </button>
+      <button id="rules" aria-haspopup="dialog" data-play disabled>
+        <span><small data-zh="對戰模式">Mode</small><span id="modeName">Deck control</span></span>
+        <svg viewBox="0 0 16 10"><path d="m2 2 6 6 6-6" stroke="currentColor" fill="none" stroke-width="2"/></svg>
+      </button>
+      </div>
+      <div class="choice">
+        <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="朋友房">Friend room</span></button>
+        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="自由飛行">Free flight</span></button>
+      </div>
+      <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button></div>
+    </section>
+    <section id="callsign">
+      <div class="serial" id="serial">ZGMF-X20A</div>
+      <div id="unit">Strike Freedom</div>
+      <div id="drag"><span>↔</span> <span data-zh="拖曳檢視機體">Drag to rotate</span></div>
+    </section>
+    <footer>
+      <button id="pilot" aria-haspopup="dialog" aria-label="Sign in"><span id="pilotName" dir="auto"></span></button>
+      <button id="reloadPlay" hidden data-zh="更新遊戲">Update game</button>
+      <span id="matchHint" data-zh="3 分鐘搶點　·　AI 自動補位">3 min control　·　AI fills open seats</span>
+    </footer>
+  </main>
+  <section id="loading" aria-busy="true"><svg><use href="#wings"/></svg>
+    <span id="loadLabel" data-zh="準備維港空域">Preparing Victoria Harbour</span>
+    <progress max="100" value="9"></progress>
+    <button id="retry" hidden data-zh="重新載入">Reload</button>
+  </section>
+  <section id="results" hidden>
+    <div><span class="region" id="score"></span><h2 id="verdict"></h2><div id="tables"></div>
+    <div class="result-actions"><button class="primary" id="again" data-zh="再戰一場">Play again</button>
+      <button class="ghost" id="back" data-zh="返回機庫">Hangar</button></div></div>
+  </section>
+  <dialog id="panel" aria-labelledby="heading">
+    <div class="panel-head"><h2 id="heading"></h2><button id="close" aria-label="Close">×</button></div>
+    <div id="body"></div>
+  </dialog>
+  <output id="notice" role="status"></output>
+  <script type="application/json" id="paths">ASSET_PATHS</script>
+  <script type="module" src="ARENA_JS"></script>
+</body>
+</html>

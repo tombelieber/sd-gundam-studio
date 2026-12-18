@@ -1,0 +1,225 @@
+import * as T from 'three'
+import { transparentLight } from './fx-brush.mjs'
+import { floorAt } from './map.mjs'
+import { V,local,clamp,seed,ice,blue,coral,gold,fog,east,north } from './fx-shapes.mjs'
+
+// The protective field follows the gameplay volume, including when the
+// camera is inside. Only the rim and a travelling scan pick out the lattice.
+function barriers(scene) {
+  const geo=new T.SphereGeometry(1,36,22)
+  const material=new T.ShaderMaterial({
+    ...transparentLight,
+    uniforms:{clock:{value:0}},
+    vertexShader:`
+      varying vec3 radial;
+      varying vec3 view;
+      varying vec3 dye;
+      varying vec2 grid;
+      void main() {
+        vec4 p=instanceMatrix*vec4(position,1.);
+        radial=position;
+        view=cameraPosition-p.xyz;
+        dye=instanceColor;
+        grid=uv*vec2(42.,21.);
+        gl_Position=projectionMatrix*viewMatrix*p;
+      }`,
+    fragmentShader:`
+      varying vec3 radial;
+      varying vec3 view;
+      varying vec3 dye;
+      varying vec2 grid;
+      uniform float clock;
+      float hex(vec2 uv) {
+        vec2 pitch=vec2(1.,1.73205);
+        vec2 a=mod(uv,pitch)-.5*pitch;
+        vec2 b=mod(uv+.5*pitch,pitch)-.5*pitch;
+        vec2 q=abs(dot(a,a)<dot(b,b)?a:b);
+        return max(dot(q,vec2(.5,.8660254)),q.x);
+      }
+      void main() {
+        float d=length(view);
+        float edge=pow(1.-min(1.,abs(dot(view/max(d,.001),normalize(radial)))),3.);
+        float pulse=abs(fract(.45*radial.y-.46*clock)-.5);
+        float band=exp(-1300.*pulse*pulse);
+        float f=hex(grid);
+        float w=max(.01,fwidth(f));
+        float tile=smoothstep(.48-w,.48+w,f)*(1.-smoothstep(.13,.32,w));
+        float strength=(.018+.59*edge+.061*band+tile*(.08+.19*band+.21*edge));
+        strength*=smoothstep(.4,2.,d)*(gl_FrontFacing?1.:.36);
+        gl_FragColor=vec4(dye,1.);
+        #include <colorspace_fragment>
+        gl_FragColor.rgb*=strength;
+        gl_FragColor.a=.73*strength;
+      }`,
+  })
+  const mesh=new T.InstancedMesh(geo,material,10)
+  mesh.name='Vanguard fields'
+  mesh.frustumCulled=false
+  mesh.renderOrder=41
+  mesh.visible=false
+  scene.add(mesh)
+  const matrix=new T.Matrix4(),color=new T.Color()
+  mesh.setColorAt(0,color)
+  function update(players,me,t){
+    material.uniforms.clock.value=t
+    let count=0
+    for(const p of players){
+      if(!(p.shield>0&&p.hp>0)||count>=10)continue
+      matrix.makeScale(8,8,8).setPosition(p.x,p.y+1.6,p.z)
+      mesh.setMatrixAt(count,matrix)
+      color.fromArray(p.team===me.team?ice:coral)
+      mesh.setColorAt(count++,color.multiplyScalar(clamp(p.shield*4)))
+    }
+    mesh.visible=count>0
+    mesh.count=count
+    if(!count)return
+    mesh.instanceMatrix.needsUpdate=true
+    mesh.instanceColor.needsUpdate=true
+  }
+  function dispose(){
+    mesh.removeFromParent()
+    mesh.dispose()
+    material.dispose()
+    geo.dispose()
+  }
+  return {update,dispose}
+}
+
+const samples=16, period=1/60
+function trail(){
+  return {path:Array.from({length:samples},V),head:0,last:-1,next:0,previous:V()}
+}
+export function flight(scene,{line,sprite,ring},getAnchor) {
+  const shield=barriers(scene)
+  const wakes=Array.from({length:20},trail)
+  const a=V(),b=V(),engine=V(),wing=V(),axis=V()
+  function condensation(wake,t,power,color,eye) {
+    const dt=t-wake.last
+    const path=wake.path
+    if(wake.last<0||dt<0||dt>.14||wing.distanceToSquared(wake.previous)>100){
+      for(const node of path)node.copy(wing)
+      wake.last=t
+      wake.next=t+period
+      wake.previous.copy(wing)
+      return
+    }
+    // Sample at a fixed cadence on both 30 Hz and 120 Hz displays.
+    while(wake.next<=t){
+      wake.head=(wake.head+1)%samples
+      path[wake.head].lerpVectors(wake.previous,wing,dt?clamp((wake.next-wake.last)/dt):1)
+      wake.next+=period
+    }
+    wake.last=t
+    wake.previous.copy(wing)
+    sprite(wing,.21,.21,color,power*.71)
+    const f=1-(wake.next-t)/period
+    // A wake moving faster than the chase boom can reach the lens.
+    // Taper each endpoint instead of stretching a luminous stripe over it.
+    a.copy(wing)
+    let start=T.MathUtils.smoothstep(a.distanceTo(eye),2.8,7.8)
+    for(let j=0;j<samples;j++){
+      const fade=clamp(1-(j+f)/samples)**1.6
+      b.copy(path[(wake.head-j+samples)%samples])
+      b.y-=.021*(j+f)
+      const end=T.MathUtils.smoothstep(b.distanceTo(eye),2.8,7.8)
+      if(a.distanceToSquared(b)>.0002){
+        const core=.56*power*fade,soft=.13*power*fade
+        line(a,b,.056*start,.056*end,color,core*start,core*end)
+        line(a,b,.24*start,.24*end,fog,soft*start,soft*end)
+      }
+      start=end
+      a.copy(b)
+    }
+  }
+  function jets(p,sign,t,power,speed,enemy,reduced,eye) {
+    const side=sign===1?'R':'L'
+    const socket=getAnchor?.(p.id,'jet'+side)
+    if(socket)engine.copy(socket)
+    else local(engine,p,0,1.74+sign*.146,-1.21)
+    const color=enemy?coral:ice
+    const wake=wakes[p.id*2+(sign>0?1:0)]
+    const phase=p.id*1.37+sign*4.3+(reduced?0:t*12.3)
+    const pump=reduced?0:Math.sin(phase)*.064+Math.sin(phase*1.73)*.037
+    if(power<=.04){
+      // The two vertically stacked nozzles remain live without laying an
+      // exhaust cone over the lower back, heel lift and planted leg.
+      wake.last=-1
+      const r=.136+.024*clamp(speed/12)
+      sprite(engine,r,r*.87,color,.42+pump)
+      return
+    }
+    const size=.086+power*(p.dashing?2.98:1.61)+pump*power
+    const density=p.dashing?1:.16+.66*power
+    // Keep thrust behind the backpack. Banking deflects the plume, while
+    // the residual vapour records the actual curved path through the city.
+    axis.set(-Math.sin(p.yaw)+Math.cos(p.yaw)*sign*.27,-.55+sign*.028,
+      Math.cos(p.yaw)+Math.sin(p.yaw)*sign*.27)
+    if(speed>.1){
+      axis.x-=.84*p.vx/speed
+      axis.z-=.84*p.vz/speed
+      axis.y-=.9*p.vy/speed
+    }
+    axis.normalize()
+    const r=.059+power*(p.dashing?.24:.176)
+    b.copy(engine).addScaledVector(axis,size)
+    line(engine,b,r*1.82,.083,enemy?coral:blue,.59*density,.035)
+    line(engine,b,r*.37,.019,color,.85*density,.026)
+    a.lerpVectors(engine,b,.62)
+    line(engine,a,r,.036,color,1.23*density,.24*density)
+    const core=.14+.42*power
+    sprite(engine,core,core,color,density*1.07,1,.02)
+    // Compressed hot cells and thin off-axis fragments.
+    for(let i=0;i<3;i++){
+      const k=.085+.093*i+.016*Math.sin(phase+2.1*i)
+      a.copy(engine).addScaledVector(axis,size*k)
+      const width=r*(1.2-i*.21)
+      sprite(a,width,width,color,(1-i*.24)*density)
+    }
+    if(power>.35&&!reduced){
+      for(let j=0;j<7;j++){
+        const n=p.id*83+j*7+sign
+        const travel=(seed(n)+t*(2+seed(n+1)*2))%1
+        const distance=travel*size
+        const jitter=(travel+.32)*.59
+        a.copy(engine).addScaledVector(axis,distance)
+        a.x+=(seed(n+2)-.5)*jitter
+        a.y+=(seed(n+3)-.5)*jitter
+        a.z+=(seed(n+4)-.5)*jitter
+        b.copy(a).addScaledVector(axis,.12+.14*seed(n+5))
+        line(a,b,.042,.003,j%3===0?gold:color,power*(1-travel),.015)
+      }
+    }
+    if(power>.27&&speed>5){
+      const tip=getAnchor?.(p.id,'wing'+side)
+      if(tip)wing.copy(tip)
+      else local(wing,p,sign*1.68,2.15,-.72)
+      condensation(wake,t,reduced?power*.45:power,color,eye)
+    }else wake.last=-1
+  }
+  function update(state,me,t,camera,reduced=false) {
+    shield.update(state.players,me,t)
+    const cameraPosition=camera.position
+    for(const p of state.players){
+      if(p.hp<=0||cameraPosition.distanceToSquared(p)>215**2)continue
+      const speed=Math.hypot(p.vx,p.vy,p.vz)
+      const thrust=p.dashing||Math.abs(p.vy)>1.2||speed>22
+        ||(speed>1&&p.y>floorAt(p.x,p.z,.92,state.damageChunks,p.y)+.22)
+      const power=p.dashing?1:thrust?Math.max(clamp(speed/30),clamp(p.vy/19)):0
+      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition)
+      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition)
+      if(p.invuln>0){
+        const gain=clamp(p.invuln*2)*(p.id===me.id?.17:.32)
+        const start=reduced?0:t*.69
+        a.set(p.x,p.y+.105,p.z)
+        for(const angle of [start,start+Math.PI]){
+          ring(a,1.25,.033,p.team===me.team?ice:coral,gain,east,north,angle,2.22)
+        }
+      }
+    }
+  }
+  function clear(){
+    for(const wake of wakes)wake.last=-1
+    shield.update([],null,0)
+  }
+  return {update,clear,dispose:shield.dispose}
+}

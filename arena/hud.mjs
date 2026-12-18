@@ -1,0 +1,198 @@
+import { Vector3 } from 'three'
+import {targeting} from './targeting.mjs'
+import {radar} from './radar.mjs'
+import {landmarks} from './landmarks.mjs'
+import {plate,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
+import {weapons,compact} from './weapon-readout.mjs'
+
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
+// Leave the lower central console unobstructed by hints or the touch strip.
+const consoleTop=.778
+const v=new Vector3()
+const titles={
+  ifc:['Two IFC','國際金融中心二期'],icc:['ICC','環球貿易廣場'],bank:['Bank of China Tower','中銀大廈'],
+  centre:['The Center','中環中心'],plaza:['Central Plaza','中環廣場'],convention:['HKCEC','香港會議展覽中心'],
+  clock:['Clock Tower','尖沙咀鐘樓'],museum:['Space Museum','香港太空館'],hsbc:['HSBC Main Building','滙豐總行大廈'],
+  k11:['Victoria Dockside','尖沙咀海濱'],wheel:['Observation Wheel','香港摩天輪'],hopewell:['Hopewell Centre','合和中心']
+}
+function bearing(g,w,h,p,cam,zh){
+  let aim=.26,chosen
+  for(const b of landmarks){
+    v.set(b.x,b.h+1,b.z).project(cam)
+    const r=Math.hypot(v.x,v.y*.63)
+    if(v.z>0&&v.z<1&&r<aim){
+      aim=r
+      chosen={x:v.x,y:v.y,b}
+    }
+  }
+  if(!chosen)return
+  const {x,y,b}=chosen
+  const d=Math.round(Math.hypot(p.x-b.x,p.y-b.h,p.z-b.z)*5)
+  const cx=(x+1)*w/2,cy=(1-y)*h/2
+  const offset=cy>h/2?55:-53
+  g.save()
+  g.globalAlpha=clamp((.26-aim)*14,0,1)
+  g.strokeStyle=blue;g.lineWidth=1.5
+  g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,cy+offset);g.stroke()
+  plate(g,cx-2,cy-2,4,4,blue,0)
+  const label=titles[b.key][+zh]+'   '+d+' m'
+  g.font='700 15px Drive, "PingFang HK", sans-serif'
+  const len=Math.min(w*.72,g.measureText(label).width+23)
+  plate(g,cx-len/2-2,cy+offset-14,len,27,ink)
+  type(g,label,cx,cy+offset,15,blue,'center',len-14)
+  g.restore()
+}
+function velocity(g,p,weather,zh){
+  const km=Math.round(Math.hypot(p.vx,p.vy,p.vz)*18)
+  const alt=Math.round(5*(p.y+3))
+  const speed=Math.hypot(weather.windX,weather.windZ)
+  plate(g,0,-73,235,73,ink,13)
+  type(g,km,18,-48,32,blue,'left',68,true)
+  type(g,'km/h',86,-45,15,'#cae5f5')
+  type(g,alt+' m',225,-47,26,'white','right',80,true)
+  type(g,zh?'高度':'ALT',137,-46,15,blue)
+  const name=weather.rain>.45?(zh?'雷雨':'STORM'):weather.night>.85?(zh?'夜景':'NIGHT'):weather.night>.4?(zh?'黃昏':'SUNSET'):zh?'晴':'CLEAR'
+  type(g,name,15,-16,15,'white','left')
+  type(g,(zh?'風速 ':'WIND   ')+speed.toFixed(1)+' m/s',218,-16,15,'#cdeeff','right')
+}
+const fit=(g,x,y,s,draw)=>{
+  g.save()
+  g.translate(x,y)
+  g.scale(s,s)
+  draw()
+  g.restore()
+}
+// Measure the live touch deck once per layout. Insets and the six controls
+// both affect the gap available for instrumentation on iPads and phones.
+function touchLayout(w,h,cockpit){
+  const rect=name=>document.querySelector('.pilot-controls .pilot-'+name)?.getBoundingClientRect()
+  const tools=rect('tools'), keys=rect('weapons'),fire=rect('actions'),guard=rect('defense')
+  const left=tools?.top<55?tools.right+7:0
+  if(!keys?.width||!fire?.width||!guard?.width)return {left,x:w/2,y:h-245,s:Math.min(1,(w-24)/300)}
+  const middle=(guard.right+fire.left)/2, span=fire.left-guard.right-18
+  const slim=span<190||w<553
+  const s=slim?Math.min(1,(w-26)/296):Math.min(1.15,span/296)
+  const bottom=Math.min(slim?fire.top-6:keys.top-10,cockpit?h*consoleTop:h)
+  const x=slim?w/2:middle
+  let y=bottom-41*s
+  if(y<h*.56&&h<500)y=80
+  return {left,x,y,s,tools}
+}
+export function hud(canvas){
+  const g=canvas.getContext('2d')
+  const sights=targeting(),map=radar()
+  const feed=[]
+  let joined,layout,trail=1
+  function resize(){
+    layout=undefined
+    const d=Math.min(2,devicePixelRatio)
+    canvas.width=Math.round(innerWidth*d)
+    canvas.height=Math.round(innerHeight*d)
+    g.setTransform(d,0,0,d,0,0)
+    g.textBaseline='middle'
+  }
+  function clear(){
+    feed.length=0
+    sights.clear()
+    canvas.hidden=true
+    trail=1
+    joined=layout=undefined
+  }
+  resize()
+  function draw(state,me,camera,events,dt,t,lang,weather,track,opts){
+    const w=canvas.clientWidth,h=canvas.clientHeight
+    const zh=lang==='zh-HK', flight=state.flight
+    const touch=document.documentElement.classList.contains('pilot-touch')
+    const small=w<670||h<460
+    const scale=clamp(Math.min(w/1220,h/760),.76,1.25)
+    const pad=Math.round(clamp(Math.min(h,w)*.037,12,52))
+    const radius=Math.round(clamp(Math.min(w*.052,h*.083),35,88))
+    const tall=w<640||h>w
+    joined??=t
+    const age=t-joined
+    g.clearRect(0,0,w,h)
+    if(opts.clean&&flight)return
+    sights.draw(g,state,me,camera,events,dt,t,lang,opts)
+    track.draw(g,lang)
+    if(flight&&!track.active&&opts.markers)bearing(g,w,h,me,camera,zh)
+    g.save()
+    g.textBaseline='middle'
+    const safe=opts.safe||0
+    const rX=w-pad-radius
+    const rY=Math.max(pad+radius,((w<510||tall&&touch)&&!flight?80:0)+radius)+safe
+    if(!track.active||w>610)map.draw(g,state,me,rX,rY,radius,me.yaw,lang)
+    if(!touch)layout=null
+    else if(!layout||layout.cockpit!==opts.cockpit){
+      layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
+    }
+    const left=layout?.left??(w<530?0:pad+106)
+    const right=rY-radius>65?w-8:rX-radius-8
+    const gauge=Math.min(scale,(right-left)/328)
+    const cx=clamp(w/2,left+164*gauge,right-164*gauge)
+    const clockX=flight?right:cx-164*gauge
+    if(!flight){
+      fit(g,cx,Math.min(22,h*.022)+safe,gauge,()=>clock(g,state,me,zh))
+    }
+    const menuY=(clockX<pad+98?80:pad)+safe
+    if(!touch){
+      plate(g,pad,menuY,92,27,ink)
+      type(g,'ESC',pad+20,menuY+14,14,blue)
+      type(g,zh?'選單':'MENU',pad+65,menuY+14,14,'white')
+    }
+    const meterX=touch?Math.max(left+3,pad):pad+104
+    const inline=clockX>=meterX+151
+    const tools=layout?.tools
+    const vertical=tools&&tools.height>100
+    const x=inline?meterX:vertical?tools.right+8:pad
+    const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+32
+    metrics(g,x,y,state,opts,zh)
+    const feedY=Math.max(y+(opts.diagnostics?57:35),60+safe)
+    for(const e of events){
+      if(e.type!=='kill')continue
+      const {name,team}=state.players[e.id],target=state.players[e.target].name
+      feed.unshift({name,target,team,t})
+      feed.length=Math.min(4,feed.length)
+    }
+    while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()
+    if(!small&&!(touch&&tall))for(const [i,item] of feed.entries()){
+      const a=item.team===me.team
+      const elapsed=t-item.t
+      const y=feedY+i*27
+      g.globalAlpha=clamp((4.5-elapsed)*3,0,1)
+      plate(g,pad,y,196,24,ink)
+      type(g,item.name,pad+92,y+12,14,a?blue:red,'right',82)
+      type(g,'›',pad+101,y+11,19,'white')
+      type(g,item.target,pad+111,y+12,14,a?red:blue,'left',82)
+      g.globalAlpha=1
+    }
+    trail=Math.max(me.hp/me.maxHp,trail-.48*dt)
+    const edge=Math.min(560-Math.abs(me.x),440-Math.abs(me.z),155-me.y)
+    if(edge<10){
+      plate(g,w/2-102,h*.29,200,28,ink)
+      type(g,zh?'空域邊界，請轉向':'AIRSPACE LIMIT • TURN BACK',w/2,h*.29+14,15,gold)
+    }
+    const compactCockpit=opts.cockpit&&w<900
+    if(touch&&vertical&&w<620&&h<712&&!track.active){
+      // The sight and the pilot overlap the thumb controls on short phones.
+      // Stack readings under the network meter, clear of the model.
+      fit(g,Math.max(x,tools.right+8)+146,y+(opts.diagnostics?56:31),1,()=>compact(g,me,zh,flight,opts,true))
+    }else if(touch||w<550||compactCockpit){
+      const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65,s:Math.min(1,(w-24)/296)}
+      fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,flight,opts))
+    }else{
+      const size=opts.cockpit?Math.min(scale,(w*.30-pad)/332):scale
+      fit(g,pad,h-pad,size,()=>flight?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
+      fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts))
+    }
+    if(!me.hp){
+      const time=me.respawn.toFixed(1)
+      g.fillStyle='#140e1836';g.fillRect(0,0,w,h)
+      plate(g,w/2-138,h/2-28,268,56,ink)
+      type(g,(zh?'重新出擊　':'REDEPLOY IN   ')+time,w/2,h/2,25,'white','center',230,true)
+    }else if(!touch&&!compactCockpit){
+      hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow)
+    }
+    g.restore()
+  }
+  return {draw,resize,clear}
+}

@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { BufferGeometry, MeshDepthMaterial, PerspectiveCamera, Scene, Texture } from 'three'
+import { surveyDistricts } from './survey-districts.mjs'
+import { readHeader } from './survey-format.mjs'
+import { surveyDistrictOf, surveyLandmarkOf, surveyRegistry } from './survey-registry.mjs'
+import { outlines } from './skyline-data.mjs'
+import { landmarks } from './landmarks.mjs'
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+function packet() {
+  return { geometry: new BufferGeometry(), map: new Texture(), scale: 1, min: [1,2,3] }
+}
+const assets = (...ids) => ({ survey: ids.map(id => ({id,base: id+'/base',detail: id+'/detail'})) })
+const near = { position: {x:78,y:3,z:-44} }
+const far = { position: {x:780,y:3,z:-440} }
+
+test('each survey owns one stable set of fallback lots, landmarks and additional contact volumes', () => {
+  const all = new Set()
+  for (const region of surveyRegistry) {
+    const {id, sourceIds, outlineIndices, landmarkKeys, boxes, bounds, roof} = region
+    assert.ok(Number.isSafeInteger(id) && id > 0 && !all.has(id))
+    all.add(id)
+    assert.ok(bounds[2]>bounds[0] && bounds[3]>bounds[1] && roof>0)
+    assert.equal(new Set(sourceIds).size, sourceIds.length)
+    for (const index of outlineIndices) {
+      assert.ok(outlines[index])
+      assert.equal(surveyDistrictOf(outlines[index]),id)
+    }
+    for (const name of landmarkKeys) {
+      assert.ok(sourceIds.includes(landmarks.find(m=>m.key===name)?.id))
+      assert.equal(surveyLandmarkOf(name),id)
+    }
+    for (const [x,z,w,d,h] of boxes) {
+      assert.ok(w>0 && d>0 && h>0)
+      assert.ok(Math.abs(x)-w/2 > 48 || Math.abs(z)-d/2 > 64)
+    }
+    for (const [source,[start,end]] of Object.entries(region.podiums)) {
+      assert.ok(sourceIds.includes(Number(source)))
+      assert.ok(start>=0 && start<end && end<=boxes.length)
+    }
+  }
+  assert.equal(surveyLandmarkOf('clock'),1)
+  assert.equal(surveyLandmarkOf('ifc'),2)
+  assert.equal(surveyDistrictOf([]),0)
+  assert.equal(surveyLandmarkOf('wheel'),0)
+})
+
+test('the IFC podium follows the roof around the open street, including the area beneath the tower', () => {
+  const central = surveyRegistry.find(region=>region.id===2)
+  const slabs = central.boxes.slice(...central.podiums[5054])
+  const area = slabs.reduce((sum,[x,z,w,d])=>sum+w*d,0)
+  assert.ok(area>700 && area<850)
+  const heights = new Set(slabs.map(row=>row[4]))
+  assert.ok(heights.size>6)
+  for (let z=103; z<=118; ++z) {
+    assert.ok(!slabs.some(([x0,z0,w,d])=>Math.abs(x0+152)<w/2 && Math.abs(z0-z)<d/2))
+  }
+})
+
+test('adjacent high-resolution districts can be demoted without losing their bases', async () => {
+  const scene = new Scene()
+  const group = surveyDistricts(scene,assets(1,3),null,null,async ()=>packet())
+  group.setQuality(2)
+  await group.ready
+  const shared = {position:{x:155,y:6,z:-62}}
+  for (let k=0;k<3;++k) { group.update(k,.016,shared,{}); await tick() }
+  const visible = () => scene.children.filter(m=>m.visible)
+  const detailed = () => visible().filter(m=>m.name.endsWith('detail'))
+  assert.equal(detailed().length,2)
+  group.setQuality(1)
+  assert.equal(detailed().length,1)
+  assert.equal(visible().length,2)
+  group.setQuality(0)
+  assert.equal(detailed().length,0)
+  assert.equal(visible().length,2)
+  assert.ok(visible().every(mesh=>!mesh.castShadow))
+  group.dispose()
+})
+
+test('a successful base alone retires a fallback, with bounded parallelism and one signal', async () => {
+  const scene = new Scene(), ready = []
+  const ids = surveyRegistry.map(region=>region.id)
+  let concurrent=0, peak=0
+  const load = async (url,id,tier) => {
+    peak=Math.max(peak,++concurrent)
+    await tick()
+    --concurrent
+    if (id===2) throw Error('offline')
+    assert.equal(tier,'base')
+    return packet()
+  }
+  const group = surveyDistricts(scene,assets(...ids,1,0,9999),id=>{
+    assert.ok(scene.getObjectByName('District '+id+' · base'))
+    ready.push(id)
+  },null,load)
+  assert.equal(ready.length,0)
+  await group.ready
+  assert.equal(peak,2)
+  assert.deepEqual(ready,ids.filter(id=>id!==2))
+  assert.equal(scene.children.length,ready.length)
+  group.dispose()
+  assert.equal(scene.children.length,0)
+})
+
+test('upgrades preserve collision identity and release all detail resources on leaving the district', async () => {
+  const scene = new Scene(), ready = [], calls = [], released = []
+  scene.userData.breachField = {
+    mesh(mesh,position,padding) {
+      assert.equal(position,'vPoint')
+      assert.equal(padding,true)
+      mesh.customDepthMaterial = new MeshDepthMaterial()
+      for (const resource of [mesh.geometry,mesh.material,mesh.material.map,mesh.customDepthMaterial]) {
+        resource.addEventListener('dispose',()=>released.push(resource))
+      }
+    }
+  }
+  const group = surveyDistricts(scene,assets(1),id=>ready.push(id),null,async url=>{
+    calls.push(url)
+    return packet()
+  })
+  await group.ready
+  group.update(1,1,near,{})
+  assert.deepEqual(calls,['1/base'])
+  group.setQuality(2)
+  const away = new PerspectiveCamera(40,1,.1,500)
+  away.position.set(80,6,40)
+  away.lookAt(80,6,80)
+  away.updateMatrixWorld()
+  group.update(1,1,away,{})
+  assert.deepEqual(calls,['1/base'])
+  group.update(1,.016,near,{})
+  group.update(2,.016,near,{})
+  await tick()
+  assert.deepEqual(calls,['1/base','1/detail'])
+  assert.deepEqual(ready,[1])
+  assert.equal(scene.children[0].visible,false)
+  assert.ok(scene.children[1].visible && scene.children[1].castShadow)
+  group.update(3,2,far,{})
+  assert.equal(released.length,0)
+  group.update(7,4,far,{})
+  assert.equal(released.length,4)
+  assert.ok(scene.children[0].visible)
+  group.dispose()
+  group.dispose()
+  assert.equal(new Set(released).size,8)
+  assert.equal(released.length,8)
+})
+
+test('an unavailable optional atlas retains base geometry and never loops', async () => {
+  const scene = new Scene()
+  let fetches = 0
+  const group = surveyDistricts(scene,assets(1),null,null,async (url,id,tier)=>{
+    ++fetches
+    if (tier==='detail') throw Error('unavailable')
+    return packet()
+  })
+  group.setQuality(2)
+  await group.ready
+  for (let i=0;i<5;i++) { group.update(i,1,near,{}); await tick() }
+  assert.equal(fetches,2)
+  assert.ok(scene.children[0].visible)
+  group.dispose()
+})
+
+test('malformed or fractional quality cannot overrun the two-atlas residency budget', async () => {
+  const scene = new Scene()
+  const group = surveyDistricts(scene,assets(1,3),null,null,async ()=>packet())
+  await group.ready
+  const shared = {position:{x:155,y:6,z:-62}}
+  for (const [setting,count] of [[99,2],[1.5,1],[-1,0],[NaN,0]]) {
+    group.setQuality(setting)
+    for (let k=0;k<3;++k) { group.update(k,.016,shared,{}); await tick() }
+    const active = scene.children.filter(m=>m.visible && m.name.endsWith('detail'))
+    assert.equal(active.length,count)
+  }
+  group.dispose()
+})
+
+test('shutdown cancels active work and safely discards an uncancellable late decode', async () => {
+  const scene = new Scene(), model = packet()
+  let installed = 0, ended = false, received
+  model.map.addEventListener('dispose',()=>{ ended = true })
+  const group = surveyDistricts(scene,assets(1),()=>++installed,null,async (url,id,tier,signal)=>{
+    received=signal
+    await tick()
+    return model
+  })
+  group.dispose()
+  await group.ready
+  assert.ok(received.aborted && ended)
+  assert.equal(installed,0)
+  assert.equal(scene.children.length,0)
+})
+
+test('a late detail never replaces a base after quality reduction', async () => {
+  const scene = new Scene()
+  let abort
+  const group = surveyDistricts(scene,assets(1),null,null,async (url,id,tier,signal)=>{
+    if (tier==='detail') { abort=signal; await tick() }
+    return packet()
+  })
+  await group.ready
+  group.setQuality(2)
+  group.update(1,.1,near,{})
+  group.setQuality(0)
+  await tick()
+  assert.ok(abort.aborted)
+  assert.equal(scene.children.length,1)
+  assert.ok(scene.children[0].visible)
+  group.dispose()
+})
+
+test('package boundaries reject mismatched identity, implausible costs and truncated images', () => {
+  const build = (override={}) => {
+    const head = Buffer.from(JSON.stringify({ format:1,id:1,tier:'base',min:[1,2,3],max:[2,3,4],
+      scale:1,vertices:4,count:6,resolution:512,bytes:[2,2,2],packed:2,...override }))
+    const start = Buffer.from('SVM1....')
+    start.writeUInt32LE(head.length,4)
+    return Buffer.concat([start,head,Buffer.from('..RIFF\x04\x00\x00\x00WEBP')])
+  }
+  const read = input => readHeader(input,1,'base')
+  assert.equal(read(build()).mesh.length,2)
+  for (const patch of [{id:2},{tier:'detail'},{scale:0},{max:[2,9,4]},{vertices:1e8},{count:5},
+    {bytes:[1,-1,2]},{packed:999},{resolution:8192}]) assert.throws(()=>read(build(patch)))
+  assert.throws(()=>read(build().subarray(0,-1)))
+  assert.throws(()=>read(Buffer.alloc(3)))
+})

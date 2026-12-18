@@ -3,6 +3,7 @@ const worker=offline().catch(()=>{})
 const frame=document.querySelector('iframe')
 const links=[...document.querySelectorAll('[target=stage]')]
 const toggle=document.querySelector('#locale')
+const play=document.getElementById('play')
 const dictionary=await fetch('en.json').then(r=>r.json())
 const keys=Object.keys(dictionary).sort((a,b)=>b.length-a.length)
 const pattern=new RegExp(keys.join('|'),'gu')
@@ -41,6 +42,10 @@ function language(){
   notes.setAttribute('aria-label',notes.title)
   notes.querySelector('span').textContent=english?'Notes':'筆記'
  }
+ if(play){
+  play.setAttribute('aria-label',english?'Play SD Gundam Browser':'對戰 · SD Gundam Browser')
+  play.querySelector('b').textContent=english?'Play':'對戰'
+ }
  const film=document.getElementById('reel')
  if(film){
   film.setAttribute('aria-label',english?'Play the 16-second 4K reel':'播放 16 秒 4K 示範')
@@ -57,9 +62,15 @@ toggle.onclick=()=>{
  language()
  localStorage.setItem('language',document.documentElement.lang)
 }
-for(const link of links)link.addEventListener('click',()=>document.querySelector('nav').setAttribute('aria-busy','true'))
+const nav=document.querySelector('nav')
+for(const link of [...links,play])link?.addEventListener('click',event=>{
+ if(!event.defaultPrevented&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.shiftKey)nav.setAttribute('aria-busy','true')
+})
+addEventListener('pageshow',event=>{
+ if(event.persisted)nav.setAttribute('aria-busy','false')
+})
 frame.onload=()=>{
- document.querySelector('nav').setAttribute('aria-busy','false')
+ nav.setAttribute('aria-busy','false')
  observer?.disconnect()
  language()
  for(const a of links){

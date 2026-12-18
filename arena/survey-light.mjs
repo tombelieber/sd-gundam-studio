@@ -1,0 +1,297 @@
+import { DoubleSide, MeshLambertMaterial, Vector3, Vector4 } from 'three'
+import { roomShader, occupancyShader } from './skyline-rooms.mjs'
+import { districtGlass, localGlass } from './skyline-reflections.mjs'
+import { cityLighting } from './skyline-lighting.mjs'
+import { harbourScreen } from './survey-screen.mjs'
+
+// Original stonework and signs are carried by the photographs. Motion parallax,
+// occupancy, glass reflections and sunlight come from the active environment.
+const varying = /* glsl */`
+  varying vec3 vPoint;
+  varying vec3 vSurveyFace;
+`
+
+const inputs = /* glsl */`
+  uniform sampler2D harbourSky;
+  uniform bool sampleSky;
+  uniform vec3 districtSun;
+  uniform vec4 climate; // cloud, darkening, lightning, wetness
+  uniform float detailLevel;
+  uniform float drift;
+  uniform float programmeTime;
+  float hash21(vec2 p) {
+    vec3 r = fract(p.xyx * vec3(.1031, .1030, .0973));
+    r += dot(r, r.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+  }
+`
+const light = /* glsl */`
+  // Derive real panel widths in world space. At pedestrian distance even
+  // the 4K atlas may have fewer than one source texel per display pixel.
+  vec3 cladding(vec3 base, vec3 n, float coverage, float seed, bool commercial) {
+    vec2 t = normalize(vec2(n.z,-n.x));
+    vec2 p = vec2(dot(t,vPoint.xz),vPoint.y+1.);
+    vec2 pitch = commercial ? vec2(.59,.23) : vec2(.29,.124);
+    vec2 uv = p/pitch;
+    vec2 cell = floor(uv), f = fract(uv);
+    vec2 border = .5-abs(f-.5);
+    vec2 footprint = max(.66*fwidth(uv),vec2(.001));
+    float detail = 1.-smoothstep(.19,.72,max(footprint.x,footprint.y));
+    vec2 bevel = smoothstep(.021-footprint,.021+footprint,border);
+    float split = 1.-bevel.x*bevel.y;
+    vec2 face = smoothstep(.044-footprint,.044+footprint,border);
+    float ridge = max(0.,bevel.y-face.y)*step(.5,f.y);
+    float tint = hash21(cell+31.*seed);
+    float fleck = hash21(floor(p*82.))-.5;
+    float grain = 1.-smoothstep(.002,.019,fwidth(p.x));
+    vec3 plate = base * (.884+.2*tint+.143*fleck*grain);
+    if (commercial) {
+      float value = dot(plate,vec3(.21,.72,.07));
+      vec3 satin = vec3(.75,.91,1.) * (.028+.72*value);
+      plate = mix(plate,satin,.46);
+    }
+    plate *= 1.-.70*split;
+    plate += vec3(.19,.20,.21)*ridge*(1.-.85*climate.y);
+    return mix(base,plate,coverage*detail);
+  }
+  // The underside of deep shopping arcades often contains stretched
+  // aerial colour. Give the soffit recessed joints and warm light rails.
+  vec3 canopy(vec3 base, float strength, float seed, float lamp) {
+    vec2 p = mat2(.85,-.526,.526,.85)*vPoint.xz;
+    vec2 uv = p / vec2(1.18,.25);
+    vec2 aa = max(vec2(.001),.54*fwidth(uv));
+    vec2 tile = fract(uv);
+    vec2 seam = .5-abs(tile-.5);
+    vec2 panel = smoothstep(.019-aa,.019+aa,seam);
+    float bay = hash21(floor(uv)+seed*29.);
+    float luma = dot(base,vec3(.21,.72,.07));
+    float shade = mix(.022,.005,lamp)+min(.10,luma*.42);
+    vec3 metal = vec3(.78,.89,.98)*shade*(.84+.28*bay);
+    metal *= .56+.44*panel.x*panel.y;
+    vec2 rail = smoothstep(vec2(.14,.44)-aa,vec2(.14,.44)+aa,seam);
+    float lit = step(.85,bay) * rail.x*rail.y;
+    metal += vec3(1.,.69,.39)*lit*(.35+lamp*.97);
+    return mix(base,metal,strength);
+  }
+  vec3 weathered(vec3 colour, vec3 albedo, vec3 n, float texels) {
+    float wet = climate.w, night = climate.y, cloud = climate.x;
+    float evening = smoothstep(.17,.7,night);
+    float dark = smoothstep(.66,1.,night);
+    float ao = vSurveyFace.x, seed = vSurveyFace.y, kind = vSurveyFace.z;
+    vec3 view = normalize(vPoint-cameraPosition);
+    float facing = max(.04,abs(dot(n,view)));
+    float range = length(vPoint-cameraPosition);
+    float height = max(vPoint.y+1.,0.);
+    float wall = 1.-smoothstep(.05,.39,abs(n.y));
+    float pavement = smoothstep(.54,.98,n.y);
+    float brightness = dot(albedo,vec3(.2126,.7152,.0722));
+    float fresnel = pow(1.-facing,3.);
+    bool ifc = abs(kind-6.)<.1;
+    bool bank = abs(kind-9.)<.1;
+    bool icc = abs(kind-10.)<.1;
+    bool atelier = abs(kind-11.)<.1;
+    bool centre = abs(kind-13.)<.1;
+    bool feature = (kind>6.5 && kind<8.5);
+    bool hotel = abs(kind-3.)<.1;
+    bool tower = kind>4.5 && !feature;
+    float lamp = evening*(.25+.75*dark);
+    float architecture = tower ? .91 : .41;
+    vec3 base = colour * ao * (.8+.12*ao);
+    base += albedo*vec3(.09,.13,.18)*(.6+.4*ao)*(1.-.93*night);
+    base *= 1.-wet*pavement*.11;
+    // Tungsten sources spill onto low walls, aimed floods pick up the
+    // clock, the exhibition hall and the upper ribs of the IFC crown.
+    base += albedo * lamp * exp(-height*.44) * vec3(.61,.30,.11);
+    base += albedo * climate.z * vec3(.48,.59,.85);
+    if (feature) base += albedo * lamp * vec3(.35,.27,.16);
+    if (ifc) base += albedo * lamp * smoothstep(73.,81.,vPoint.y)*vec3(.78,.98,1.22);
+    // Follow the actual white triangulated trusses in the Bank's texture.
+    float brace = 0.;
+    if (bank) {
+      float white = min(albedo.r,min(albedo.g,albedo.b));
+      brace = smoothstep(.39,.74,white)*smoothstep(5.,11.,height);
+      base += brace * lamp * vec3(1.55,1.64,1.78);
+    }
+    #ifdef SURVEY_LOTS
+      vFace = n;
+      base += streetLight(range);
+    #endif
+    if (abs(kind-12.)<.1) return mediaFacade(base,n,lamp);
+    float soft = (1.-smoothstep(.26,1.04,texels))*(1.-smoothstep(31.,69.,range))*step(.5,detailLevel);
+    bool podium = kind>3.5 && kind<6.5 && height<8.;
+    // Inclined shopfronts carry the same transoms as adjacent vertical glass.
+    // Limit their reconstruction to visibly under-resolved commercial surfaces.
+    if (podium) {
+      wall = mix(wall,1.-smoothstep(.28,.49,abs(n.y)),soft);
+      if (n.y<-.75 && soft>.01) base = canopy(base,soft*smoothstep(.75,.98,-n.y),seed,lamp);
+    }
+    if (soft>.01 && wall>.15 && kind<6.5) base = cladding(base,n,soft*wall,seed,podium);
+    if (kind<2.5 || feature || wall<.01) return base;
+
+    // Read glass from the actual facade colour. Daylight reflections on the
+    // curved Two IFC are strongest in the nearly continuous curtain wall.
+    float blue = smoothstep(-.046,.070,albedo.b-albedo.r);
+    float darkPanel = 1.-smoothstep(.125,.44,brightness);
+    float window = darkPanel * (.37+.63*blue);
+    if (tower) window = max(window, (.47+.39*blue)*(1.-smoothstep(.22,.56,brightness)));
+    if (ifc) {
+      window = max(window,.93*smoothstep(6.,8.,vPoint.y));
+      window *= 1.-smoothstep(73.,79.,vPoint.y);
+    }
+    if (icc) window = max(window,.96*smoothstep(7.,13.,height));
+    if (centre) window = max(window,.85*smoothstep(5.,8.,height));
+    if (bank) window *= 1.-brace;
+    bool lobby = podium && height<1.13;
+    if (podium) window = max(window,soft*(lobby?.94:.78+.15*blue));
+    float layer = wall * mix(smoothstep(.36,1.9,height),smoothstep(.01,.10,height),podium?soft:0.) * window;
+    vec2 tangent = normalize(vec2(n.z,-n.x));
+    vec2 origin = ifc ? vec2(-148.78,126.28) : icc ? vec2(-129.33,-274.14) : vec2(0.);
+    // Align transoms with the strongest vertical repeats measured on the source facades.
+    vec2 pitch = ifc ? vec2(.309,.877) : icc ? vec2(.316,.797) : hotel ? vec2(.53,.70) : vec2(.33+.09*seed,.72+.078*seed);
+    if (centre) pitch = vec2(.361,.740);
+    if (atelier) pitch = vec2(.301,.689);
+    if (lobby) pitch = vec2(.59,1.13);
+    vec2 uv = vec2(dot(vPoint.xz-origin,tangent),(lobby?.13:ifc?.173:atelier?.103:0.)-vPoint.y)/pitch;
+    if (centre) uv.y += 50.24/.740;
+    vec2 cell = floor(uv);
+    vec2 footprint = max(.54*fwidth(uv),vec2(.001));
+    float detail = 1.-smoothstep(.24,.78,max(footprint.x,footprint.y));
+    vec2 edge = .5-abs(fract(uv)-.5);
+    vec2 joint = vec2(tower?.048:.06,tower?.089:.127);
+    vec2 pane = smoothstep(joint-footprint,joint+footprint,edge);
+    float clear = mix((1.-2.*joint.x)*(1.-2.*joint.y), pane.x*pane.y,detail);
+    float variation = hash21(cell+floor(307.*seed));
+    vec3 ray = reflect(view,n);
+    ray.xz += tangent*(variation-.5)*.017*detail;
+    vec3 ambient = vec3(.24,.42,.61);
+    float azimuth = atan(ray.z,ray.x)*.15915494+.5;
+    if (sampleSky) {
+      vec2 q = vec2(fract(azimuth+.308+drift), .545+asin(clamp(ray.y,.0,.999))*.28);
+      ambient = texture2D(harbourSky,q).rgb;
+    }
+    ambient *= mix(vec3(.59,.82,1.16),vec3(1.16,.36,.13),evening);
+    ambient = mix(ambient,vec3(.021,.052,.103),dark);
+    ambient *= mix(1.,.22,cloud);
+    ambient *= mix(.22,1.,smoothstep(-.20,.23,ray.y));
+    vec3 gaze = vec3(dot(view.xz,tangent),-view.y,facing);
+    #ifdef SURVEY_WINDOWS
+      if(detailLevel>.5) ambient = reflectedCity(ray,ambient,azimuth,night);
+      vec3 room = roomLight(uv,pitch,gaze,seed,variation,hotel,lobby,lobby && seed>.37,detail,range);
+    #else
+      float row = floor(uv.y);
+      float lights = hash21(vec2(floor(uv.x*.25),row+seed*200.));
+      vec3 room = vec3(.92,.68,.48)*smoothstep(.52,.8,lights)*lamp*.30;
+    #endif
+    #ifdef SURVEY_LOTS
+      if (detailLevel>1.5 && tower && range<52. && layer>.30) {
+        // Trace from the facade into the same surveyed height field that
+        // surrounds it. Skip its own lot even when the tower is tapered.
+        vFinish = vec3(0.,sampleLot(vPoint.xz-.55*n.xz).y,0.);
+        vec3 nearby = nearbyReflection(ray,ambient,range);
+        ambient = mix(ambient,nearby,smoothstep(.30,.61,layer)*(1.-smoothstep(35.,52.,range)));
+      }
+    #endif
+
+    float flare = pow(max(.0,dot(normalize(ray),districtSun)),mix(335.,116.,wet));
+    if (podium) flare *= .41;
+    vec3 reflection = ambient*mix(.29,.87,fresnel+.06*wet) * (.89+.16*variation*detail);
+    reflection += vec3(1.,.76,.49) * flare * (1.-cloud)*(1.-dark)*1.7;
+    vec3 glazing = base * (tower?vec3(.28,.39,.52):vec3(.61,.70,.75)) + reflection * architecture;
+    if (podium) glazing = mix(glazing,base*vec3(.18,.26,.34)+reflection*.80,soft);
+    // The source imagery already contains distorted daylight reflections.
+    // Keep the stepped outline while following the current sky and viewpoint.
+    if (icc) glazing = base * vec3(.12,.16,.20) + reflection*1.09;
+    if (centre) glazing = base * vec3(.16,.24,.33) + reflection*1.04;
+    glazing += room * mix(.23,.63,max(lamp,cloud*.27)) * (.51 + .49*ao);
+    vec3 trim = mix(base*.68,vec3(.14,.17,.18)*(1.-.88*night),tower?.57:.2);
+    if (podium) trim = mix(trim,vec3(.096,.115,.123)*(1.-night*.87),soft*.71);
+    // Raised aluminium mullions catch light along their sun-facing edge.
+    // Thin seals recess the adjacent pane, fading when it is subpixel.
+    if (tower && detail>.02 && range<112.) {
+      float close = detail*(1.-smoothstep(58.,112.,range));
+      vec2 halfCell = fract(uv+.5)-.5;
+      vec2 strip = smoothstep(joint*.15-footprint,joint*.15+footprint,abs(halfCell));
+      float seal = max(strip.x*(1.-pane.x),strip.y*(1.-pane.y));
+      vec2 side = vec2(dot(tangent,districtSun.xz),-districtSun.y);
+      float ridge = dot((1.-pane)*strip,max(vec2(0.),side*sign(halfCell)));
+      vec3 silver = vec3(.38,.46,.52)*(.30+.70*ridge)*(1.-.94*night);
+      trim = mix(trim,silver,close*.66);
+      trim += close*ridge*(1.-cloud)*(1.-night)*vec3(.24,.18,.09);
+      glazing *= 1.-.39*close*seal;
+    }
+    vec3 finish = mix(trim,glazing,clear);
+    vec3 result = mix(base,finish,layer);
+    return centre ? centreLights(result,vPoint.y,lamp) : result;
+  }
+`
+
+const vertex = /* glsl */`
+  attribute float exposureSeed;
+  attribute float surfaceClass;
+  #ifdef SURVEY_WINDOWS
+    varying float vDistrict;
+  #endif
+`
+const locate = /* glsl */`
+  #include <begin_vertex>
+  vPoint = (modelMatrix * vec4(transformed,1.)).xyz;
+  vSurveyFace = vec3(mod(exposureSeed,256.)/255.,floor(exposureSeed/256.)/255.,surfaceClass);
+  #ifdef SURVEY_WINDOWS
+    vec2 probe = clamp(floor(vPoint.xz / 120. + vec2(5.,4.)),vec2(0.),vec2(9.,7.));
+    vDistrict = (probe.x + probe.y*10. + .5)/80.;
+  #endif
+`
+
+export function districtWeather(shared) {
+  const interiors = !!(shared?.rooms?.value && shared?.district?.value)
+  const lots = !!shared?.lots?.value
+  const uniforms = {
+    harbourSky: { value: null }, sampleSky: { value: false },
+    districtSun: { value: new Vector3(100,53,-130).normalize() },
+    detailLevel: shared?.detailLevel ?? { value: 0 },
+    drift: shared?.drift ?? { value: 0 },
+    programmeTime: { value: 0 },
+    climate: { value: new Vector4() }
+  }
+  if (interiors) Object.assign(uniforms, { rooms: shared.rooms, district: shared.district })
+  if (lots) Object.assign(uniforms, {
+    lots: shared.lots, aerial: shared.aerial, aerialArea: shared.aerialArea,
+    neon: shared.neon, neonArea: shared.neonArea, sun: uniforms.districtSun
+  })
+  function update(scene, weather, time) {
+    uniforms.programmeTime.value = time
+    const sky = scene.environment
+    const available = sky?.isTexture && !sky.isCubeTexture && !sky.isRenderTargetTexture
+    uniforms.harbourSky.value = available ? sky : null
+    uniforms.sampleSky.value = !!available
+    if (weather?.sun) uniforms.districtSun.value.copy(weather.sun)
+    uniforms.climate.value.set(weather?.cloud ?? 0, weather?.night ?? 0,
+      weather?.lightning ?? 0, weather?.wet ?? 0)
+  }
+
+  function material(map) {
+    const mat = new MeshLambertMaterial({ map, side: DoubleSide, alphaTest: .42, fog: true })
+    mat.defines = {}
+    if (interiors) mat.defines.SURVEY_WINDOWS = 1
+    if (lots) mat.defines.SURVEY_LOTS = 1
+    mat.customProgramCacheKey = () => 'harbour-survey-v7-' + interiors + '-' + lots
+    mat.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, uniforms)
+      shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
+      const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
+      const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + light + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', /* glsl */`
+        vec2 span = vMapUv*vec2(textureSize(map,0));
+        vec2 dx = dFdx(span), dy = dFdy(span);
+        // Use both UV axes to detect magnification. A stretched
+        // texture can be dense in one direction and blurry in the other.
+        float texels = abs(determinant(mat2(dx,dy)))*inversesqrt(max(.0001,.5*(dot(dx,dx)+dot(dy,dy))));
+        outgoingLight = weathered(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix),texels);
+        #include <opaque_fragment>
+      `)
+    }
+    return mat
+  }
+  return { material, update }
+}

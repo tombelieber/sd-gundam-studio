@@ -1,0 +1,107 @@
+import { arsenal } from './arsenal.mjs'
+
+const clamp=x=>Math.max(0,Math.min(1,x))
+const ease=x=>{const t=clamp(x);return t*t*(3-2*t)}
+const lerp=(a,b,t)=>a+(b-a)*t
+// Wind-up / contact / travel / return on the Studio clock. The server
+// determines the instant of contact. Visual recovery may yield to a new action.
+const cues={
+  cut:['Rose',.32,.994,1.35,1.55,.18],
+  back:['Rose',1.60,2.218,2.59,2.93,.18],
+  finish:['Rose',1.73,2.275,2.74,3.57,.54],
+  rifleR:['Crosslight',.64,1.176,1.42,1.84,.223],
+  rifleL:['Crosslight',2.12,2.625,2.944,3.43,.223],
+  link:['Arrival',5.83,6.018,6.35,6.69,.53],
+  drones:['Aurora',.57,2.957,3.44,5.48,.91],
+  salvo:['Aurora',.57,2.957,3.44,5.48,.75],
+  rails:['Corona',1.74,2.423,3.02,3.82,.48],
+  beam:['Corona',1.76,2.429,3.22,3.82,.75],
+  all:['Corona',.83,2.387,3.51,4.79,.465],
+  rescue:['Rescue',0,1.21,1.55,2.32,.83]
+}
+
+function cueName(e,weapon){
+  if(weapon===1)return e.combo===3?'finish':e.combo===2?'back':'cut'
+  if(e.type==='heal')return 'rescue'
+  if(weapon===2||weapon>8)return weapon===2&&e.hand===2?'rifleL':'rifleR'
+  return ['salvo','all','link','drones','rails','beam'][weapon-3]
+}
+export const contactTime=key=>cues[key][2]
+
+function cueTime(key,weapon,time,studio){
+  const [clip,a,b,c,d,length]=cues[key]
+  const delay=arsenal[weapon].windup
+  const v=clamp(time/length)
+  const pos=time<0?lerp(a,b,ease(1+time/(delay||1))):
+    v<.4?lerp(b,c,v/.4):lerp(c,d,(v-.4)/.6)
+  const commit=time<0?clamp(1+time/(delay||1)):1-ease((v-.62)/.38)
+  // Hold the linked barrel across the return, before Arrival separates it.
+  // The Rose end keys lead into another camera angle. Finish the wrist arc
+  // during recovery and let the next combo start from that physical pose.
+  let track=pos
+  if(studio&&time>=0){
+    if(key==='link')track=b+.12*Math.sin(Math.PI*v)*(1-v)
+    if(key==='cut')track=lerp(b,1.344,v)
+    if(key==='back')track=lerp(b,2.50,v)
+  }
+  return {key,clip,time:track,contact:b,commit,weapon,elapsed:time,progress:v,weight:1-ease((v-.69)/.31)}
+}
+
+export function gestures(studio=true){
+  let key,weapon,age,stop=0,hit=0,rattle=0,side=1,pulse=0,spawn=-1
+  let launched=false
+  function reset(){
+    key=null;stop=hit=rattle=pulse=0;spawn=-1;launched=false
+  }
+  function event(e,p,players,reduced){
+    if(e.type==='hit'){
+      if(e.target===p.id){
+        const from=players[e.id]
+        const x=from?(from.x-p.x)*Math.cos(p.yaw)+(from.z-p.z)*Math.sin(p.yaw):0
+        side=Math.abs(x)<.3?(e.id%2===0?1:-1):Math.sign(x)
+        hit=e.blocked?.18:Math.min(1,.14+(e.amount||30)/138)
+        rattle=0
+        if(e.blocked)pulse=1
+      }
+      if(!reduced&&(e.id===p.id||e.target===p.id)){
+        // Freeze just the local contact poses. Physics, players, timers,
+        // the network clock and input keep advancing through the impact.
+        stop=Math.max(stop,e.weapon===1?(e.combo===3?.065:.038):e.weapon===4?.034:
+          e.weapon===7||e.weapon===8?.024:0)
+      }
+      return
+    }
+    if(e.id!==p.id)return
+    if(e.type==='spawn'){reset();spawn=0;return}
+    if(e.type==='guard'){key=null;pulse=.52;return}
+    if(!['shot','slash','burst','missile','prime','heal'].includes(e.type))return
+    weapon=e.weapon??({shot:p.weapon,slash:1,burst:4,missile:3,heal:3}[e.type])??p.weapon
+    key=cueName(e,weapon)
+    launched=e.type!=='prime'
+    age=launched?0:-arsenal[weapon].windup
+    spawn=-1
+  }
+  function sample(p){
+    const act=key?cueTime(key,weapon,age,studio):null
+    const impact=hit*Math.exp(-13*rattle)*Math.sin(rattle*39)
+    return {act,impact,side,pulse,hit:hit*Math.exp(-21*rattle),spawn,stopped:stop>0}
+  }
+  function tick(p,dt){
+    pulse=Math.max(0,pulse-dt*5.5)
+    rattle+=dt
+    if(spawn>=0){
+      if(p.dashing||(spawn+=dt)>.84)spawn=-1
+    }
+    if(!key)return
+    if(p.stow||(!launched&&p.guard)){key=null;return}
+    const delay=Math.min(dt,stop)
+    stop-=delay
+    age+=dt-delay
+    if(!launched){
+      // A delayed server frame must not produce a false discharge.
+      if(age>0)age=0
+      if(p.weapon!==weapon)key=null
+    }else if(age>=cues[key][5])key=null
+  }
+  return {tick,sample,event,reset}
+}

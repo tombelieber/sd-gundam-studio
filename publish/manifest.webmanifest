@@ -8,5 +8,5 @@
   {"src":"/icon-192.png","sizes":"192x192","type":"image/png"},
   {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
  ],
- "shortcuts":[{"name":"Parts workshop","url":"/?view=Kit"},{"name":"Wings","url":"/?view=Wings"}]
+ "shortcuts":[{"name":"Play SD Gundam Browser","url":"/play"},{"name":"Parts workshop","url":"/?view=Kit"},{"name":"Wings","url":"/?view=Wings"}]
 }

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path')
 const out=path.resolve(process.env.DEST||'output')
-const bundle=require('esbuild').buildSync({entryPoints:['wing/app.js'],bundle:true,write:false,minify:true,legalComments:'inline'}).outputFiles[0].text
+const bundle=require('esbuild').buildSync({tsconfigRaw:{},entryPoints:['wing/app.js'],bundle:true,write:false,minify:true,legalComments:'inline'}).outputFiles[0].text
 const read=p=>fs.readFileSync(path.resolve(__dirname,p),'utf8')
 const data=p=>fs.readFileSync(p).toString('base64')
 const plates={records:{},assets:{}}

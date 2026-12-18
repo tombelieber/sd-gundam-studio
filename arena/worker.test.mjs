@@ -1,0 +1,379 @@
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {registerHooks} from 'node:module'
+import {test} from 'node:test'
+import {decodeFrame, protocol} from './network-wire.mjs'
+import {relayAt} from './relay.mjs'
+
+// Exercise the actual Worker dispatch and room state with a controllable
+// clock. Node's Response and WebSocket cannot terminate an HTTP 101 upgrade.
+const hook = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === 'cloudflare:workers') {
+      return {shortCircuit: true, url: 'data:text/javascript,export class DurableObject {}'}
+    }
+    return next(specifier, context)
+  }
+})
+const {default: router, BattleRoom} = await import('./worker.mjs')
+hook.deregister()
+
+class Socket {
+  events = {}
+  packets = []
+  bufferedAmount = 0
+  accept() {}
+  addEventListener(name, fn) { this.events[name] = fn }
+  send(text) { this.packets.push(JSON.parse(text)) }
+  close(code, reason) { this.reason = reason }
+  input(data) { this.events.message({data: JSON.stringify(data)}) }
+  hello(name = 'Pilot') { this.input([protocol, 0, name]) }
+  leave() { this.events.close() }
+}
+
+function harness(t) {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 50000})
+  const original = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) { Object.assign(this, init) }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Socket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = original
+    delete globalThis.WebSocketPair
+  })
+  const shards = new Map(), probes = []
+  let next = 0
+  const rooms = {
+    idFromName: name => name,
+    get(key, options) {
+      assert.equal(options.locationHint, 'apac')
+      probes.push(key)
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  async function open(name = 'quick', callsign = 'Pilot', id, ttl = 600000) {
+    const origin = 'https://sd-gundam-studio.tomtang3.ai'
+    const serial = String(++next)
+    const current = {id: id ?? serial.padStart(43, 'A'), name: callsign, expiresAt: Date.now()+ttl}
+    const env = {
+      PILOTS: {
+        idFromName: key => key,
+        get() {return {admit: async () => current}}
+      },
+      ROOMS: rooms
+    }
+    const request = new Request(origin + '/battle/' + name, {headers: {
+      Origin: origin, Upgrade: 'websocket', Cookie: '__Host-Pilot='+serial.padStart(64,'0')
+    }})
+    const response = await router.fetch(request, env)
+    assert.equal(response.status, 101)
+    return response.webSocket.server
+  }
+  return {open, shards, probes, advance: ms => t.mock.timers.tick(ms)}
+}
+
+function invites(shard) {
+  const keys = []
+  for (let i = 0; keys.length < 3; i++) {
+    const key = 'Flight' + String(i).padStart(6, '0')
+    if (createHash('sha256').update(key).digest()[0] % 8 === shard) keys.push(key)
+  }
+  return keys
+}
+
+test('an old client gets the reload message before assignment and releases its hold', async t => {
+  const {open, shards} = harness(t)
+  const s = await open()
+  s.input([protocol - 1, 0, 'Previous'])
+  assert.deepEqual(s.packets, [['error', 'Invalid pilot or outdated client']])
+  assert.equal(s.reason, 'Invalid pilot or outdated client')
+  assert.equal(shards.get('public/0').matches.size, 0)
+})
+
+test('invalid hand bits or a weapon outside the loadout cannot enter the simulation', async t => {
+  const {open, shards} = harness(t)
+  for (const [bits, weapon] of [[512, 1], [64, 11], [128, 9.5], [256, 0]]) {
+    const s = await open('relay')
+    s.hello()
+    s.input([1, 0, 0, 0, 0, bits, weapon])
+    assert.equal(s.reason, 'Invalid command')
+    assert.equal(shards.get('relay/0').matches.size, 0)
+  }
+})
+
+test('a pilot cannot submit building damage as a command or attach it to movement', async t => {
+  const {open, advance} = harness(t)
+  const witness = await open()
+  witness.hello('Witness')
+  for (const payload of [{damageChunks: [[1, 75]]}, [1, 0, 0, 0, 0, 0, 2, [1, 75]]]) {
+    const invalid = await open()
+    invalid.hello()
+    invalid.input(payload)
+    assert.equal(invalid.reason, 'Invalid command')
+    advance(34)
+    const snapshot = decodeFrame(witness.packets.at(-1)[1])
+    assert.deepEqual(snapshot.damageChunks, [])
+    assert(!snapshot.events.some(e => e.type === 'fracture'))
+  }
+  witness.leave()
+})
+
+const pools = [['quick', 'public/0'], ['relay', 'relay/0']]
+for (const [room, key] of pools) for (const limit of ['time', 'score']) {
+  test(room + ' seat is rechecked at hello after crossing the ' + limit + ' threshold', async t => {
+    const {open, shards, advance} = harness(t)
+    const first = await open(room)
+    first.hello()
+    const match = shards.get(key).matches.get(room)
+    if (limit === 'time') Object.assign(match.state, {time: 149.99, remaining: 30.01})
+    else Object.assign(match.state, {score: [89.99, 0], owner: 0})
+    const late = await open(room)
+    advance(34)
+    late.hello()
+    assert.deepEqual(late.packets, [['error', 'Match nearly over. Try again.']])
+    assert.equal(match.slots.filter(Boolean).length, 1)
+    assert.equal(match.sessions.size, 1)
+    first.leave()
+    assert.equal(shards.get(key).matches.size, 0)
+  })
+}
+
+test('private shard capacity preserves exact invite isolation and reclaims abandoned holds', async t => {
+  const {open, shards, probes, advance} = harness(t)
+  const [a, b, c] = invites(5)
+  const first = await open(a, 'Alpha')
+  first.hello('Cannot impersonate')
+  const pending = await open(b)
+  const busy = await open(c)
+  assert.deepEqual(busy.packets, [['error', 'Friend rooms are busy. Try again.']])
+  assert.deepEqual(probes, ['invite/5', 'invite/5', 'invite/5'])
+  const shard = shards.get('invite/5')
+  assert.equal(shard.matches.size, 2)
+  advance(5001)
+  assert.equal(pending.reason, 'Join timed out')
+  assert(!shard.matches.has(b))
+  const second = await open(c, 'Bravo')
+  second.hello('Bravo')
+  assert.equal(shard.matches.get(a).state.players[0].name, 'Alpha')
+  assert.equal(shard.matches.get(c).state.players[0].name, 'Bravo')
+  const waiting = await open(a, 'Charlie')
+  first.leave()
+  assert.equal(shard.matches.get(a).state, null)
+  waiting.hello('Charlie')
+  assert.equal(shard.matches.get(a).state.players[0].name, 'Charlie')
+  waiting.leave()
+  second.leave()
+  assert.equal(shard.matches.size, 0)
+})
+
+test('ten reservations can finish in reverse order even when both private rooms are occupied', async t => {
+  const {open, shards} = harness(t)
+  const [a,b] = invites(2)
+  const other = await open(b)
+  const seats = await Promise.all(Array.from({length: 10}, () => open(a)))
+  for (const socket of seats.toReversed()) socket.hello()
+  assert.equal(new Set(seats.map(s => s.packets[0][1])).size, 10)
+  assert.deepEqual((await open(a)).packets, [['error', 'Room full']])
+  for (const seat of seats) seat.leave()
+  other.leave()
+  assert.equal(shards.get('invite/2').matches.size, 0)
+})
+
+test('public matchmaking fills eight rooms and cannot overflow into the private pool', async t => {
+  const {open, shards} = harness(t)
+  const holds = []
+  for (let i = 0; i < 80; i++) holds.push(await open())
+  assert.deepEqual((await open()).packets, [['error', 'All matches are busy']])
+  assert.equal(shards.size, 8)
+  for (const hold of holds) hold.leave()
+  for (const shard of shards.values()) assert.equal(shard.matches.size, 0)
+})
+
+test('relay fills four separate public rooms and does not consume a deck seat', async t => {
+  const {open, shards} = harness(t)
+  const holds = []
+  for (let i = 0; i < 40; i++) holds.push(await open('relay'))
+  assert.deepEqual((await open('relay')).packets, [['error', 'All matches are busy']])
+  const deck = await open()
+  assert.deepEqual([...shards.keys()], ['relay/0', 'relay/1', 'relay/2', 'relay/3', 'public/0'])
+  deck.hello()
+  holds[0].hello()
+  assert.equal(decodeFrame(deck.packets[1][1]).relay, undefined)
+  assert.equal(decodeFrame(holds[0].packets[1][1]).relay, true)
+  deck.leave()
+  for (const hold of holds) hold.leave()
+  for (const shard of shards.values()) assert.equal(shard.matches.size, 0)
+})
+
+test('a relay ending during the handshake releases the hold and stays in its own queue', async t => {
+  const {open, shards, advance} = harness(t)
+  const first = await open('relay')
+  first.hello()
+  const match = shards.get('relay/0').matches.get('relay')
+  const hold = await open('relay')
+  Object.assign(match.state, {time: 179.99, remaining: .01, score: [61, 55]})
+  const next = await open('relay')
+  next.hello()
+  assert.deepEqual([...shards.keys()], ['relay/0', 'relay/1'])
+  advance(34)
+  assert.deepEqual(hold.packets, [['error', 'Match nearly over. Try again.']])
+  assert.equal(decodeFrame(first.packets.at(-1)[1]).winner, 0)
+  assert.equal(shards.get('relay/0').matches.size, 0)
+  assert.equal(decodeFrame(next.packets.at(-1)[1]).relay, true)
+  next.leave()
+})
+
+test('private relay and deck share the shard limit and retain separate matches', async t => {
+  const {open, shards, advance} = harness(t)
+  const sky = 'air-' + '1'.repeat(32)
+  const bucket = createHash('sha256').update(sky).digest()[0] % 8
+  const [a, b] = invites(bucket)
+  const relay = await open(sky, 'Sky')
+  relay.hello('Sky')
+  const deck = await open(a, 'Deck')
+  deck.hello('Deck')
+  assert.deepEqual((await open(b)).packets, [['error', 'Friend rooms are busy. Try again.']])
+  assert.equal(shards.size, 1)
+  const shard = shards.get('invite/' + bucket)
+  const match = shard.matches.get(sky)
+  assert.equal(match.state.relay, true)
+  assert.equal(shard.matches.get(a).state.relay, undefined)
+  for (const boundary of [60, 120]) {
+    Object.assign(match.state, {time: boundary - 1 / 30, owner: 0, capture: -1, score: [30, 20]})
+    advance(34)
+    const frame = decodeFrame(relay.packets.at(-1)[1])
+    assert.equal(frame.relay, true)
+    assert.equal(frame.time, boundary)
+    assert.equal(frame.owner, -1)
+    assert.equal(frame.capture, 0)
+    assert.deepEqual(frame.score, [30, 20])
+    const {index, opens, zone} = relayAt(frame.time)
+    assert.equal(index, boundary / 60)
+    assert.equal(opens, 6)
+    const friend = await open(sky)
+    friend.hello('Friend')
+    const view = decodeFrame(friend.packets[1][1])
+    assert.equal(view.relay, true)
+    assert.equal(view.players[0].name, 'Sky')
+    const p = view.players[friend.packets[0][1]]
+    assert.equal(p.y + 1.6, zone.y)
+    assert(Math.abs(p.yaw - Math.atan2(zone.x - p.x, p.z - zone.z)) < .001)
+    friend.leave()
+  }
+  relay.leave()
+  assert.equal(shard.matches.size, 1)
+  const replacement = await open(b)
+  replacement.hello()
+  assert.equal(decodeFrame(replacement.packets[1][1]).relay, undefined)
+  assert.equal(shard.matches.get(a).state.players[0].name, 'Deck')
+  replacement.leave()
+  deck.leave()
+  assert.equal(shard.matches.size, 0)
+})
+
+test('bursty input stays playable while a sustained flood loses its seat', async t => {
+  const {open, advance} = harness(t)
+  const s = await open()
+  s.hello()
+  const send = i => s.input([i, 0, 1, .001 * i, 0, i % 4, i % 4 + 1])
+  for (let i = 1; i <= 350; i++) {
+    advance(22)
+    send(i)
+  }
+  assert.equal(s.reason, undefined)
+  for (let i = 351; i <= 750 && !s.reason; i++) {
+    advance(16)
+    send(i)
+  }
+  assert.equal(s.reason, 'Input limit exceeded')
+})
+
+test('an exact private invite can join overtime and a pending hold survives a round ending', async t => {
+  const {open, shards, advance} = harness(t)
+  const [invite] = invites(7)
+  const first = await open(invite)
+  first.hello('First')
+  const shard = shards.get('invite/7')
+  const match = shard.matches.get(invite)
+  Object.assign(match.state, {time: 204.99, remaining: 0, overtime: true, score: [92,92]})
+  const friend = await open(invite)
+  friend.hello('Friend')
+  assert.equal(friend.packets[0][0], 'ready')
+  const pending = await open(invite, 'Next')
+  advance(34)
+  assert.equal(match.state, null)
+  assert.equal(match.sessions.size, 1)
+  assert.equal(shard.matches.size, 1)
+  pending.hello('Next')
+  assert.equal(match.state.time, 0)
+  assert.equal(match.state.players[0].name, 'Next')
+  pending.leave()
+  assert.equal(shard.matches.size, 0)
+})
+
+test('late arrivals see damage without stale impacts and the same private link starts a clean rematch', async t => {
+  const {open, shards, advance} = harness(t)
+  const [room] = invites(6)
+  const first = await open(room)
+  first.hello('One')
+  const match = shards.get('invite/6').matches.get(room)
+  const read = (s, previous) => decodeFrame(s.packets.at(-1)[1], previous?.damageChunks)
+  const initial = read(first)
+  assert.deepEqual(initial.damageChunks, [])
+  match.state.damageChunks = [[111, 20], [521, 15]]
+  match.state.events.push({type: 'fracture', id: 0, target: 111, weapon: 5,
+    amount: 20, blocked: 1, x: 0, y: 1, z: 2})
+  advance(34)
+  const changed = read(first, initial)
+  assert.deepEqual(changed.damageChunks, match.state.damageChunks)
+  assert(changed.events.some(e => e.type === 'fracture' && e.blocked === 1))
+  const second = await open(room)
+  second.hello('Two')
+  const joined = read(second)
+  assert.deepEqual(joined.damageChunks, changed.damageChunks)
+  assert.deepEqual(joined.events, [])
+  advance(34)
+  assert.equal(read(first, changed).damageChunks, changed.damageChunks)
+  assert.equal(read(second, joined).damageChunks, joined.damageChunks)
+  match.state.damageChunks = [[111, 20], [200, 18], [521, 30]]
+  advance(34)
+  assert.deepEqual(read(first, changed).damageChunks, match.state.damageChunks)
+  assert.deepEqual(read(second, joined).damageChunks, match.state.damageChunks)
+  const pending = await open(room)
+  first.leave()
+  second.leave()
+  pending.hello('Next')
+  assert.deepEqual(read(pending).damageChunks, [])
+  match.state.damageChunks = [[111, 20]]
+  advance(34)
+  assert.deepEqual(read(pending).damageChunks, [[111, 20]])
+  pending.leave()
+})
+
+test('account identity, duplicate admission, session expiry and logout reach live rooms', async t => {
+  const {open, shards, advance} = harness(t)
+  const id = 'B'.repeat(43)
+  const first = await open('relay', '砲手', id, 100)
+  first.hello('Substituted')
+  const shard = shards.get('relay/0')
+  const room = shard.matches.get('relay')
+  assert.equal(room.state.players[0].name, '砲手')
+  const duplicate = await open('relay', '砲手', id)
+  assert.deepEqual(duplicate.packets, [['error', 'Already playing']])
+  assert.equal(room.sessions.size, 1)
+  advance(120)
+  assert.equal(first.reason, 'Sign in again')
+  const next = await open('relay', '砲手', id)
+  next.hello()
+  const session = shard.matches.get('relay').slots[0]
+  shard.revoke(session.pilot.session)
+  assert.equal(next.reason, 'Sign in again')
+  assert.equal(shard.matches.size, 0)
+})

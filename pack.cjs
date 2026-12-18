@@ -1,7 +1,7 @@
 const fs=require('node:fs'),path=require('node:path')
 const out=path.resolve(process.env.DEST||'output')
 function pack(entry,target){
- const script=require('esbuild').buildSync({entryPoints:[entry],minify:true,bundle:true,write:false,legalComments:'inline'}).outputFiles[0].text
+ const script=require('esbuild').buildSync({tsconfigRaw:{},entryPoints:[entry],minify:true,bundle:true,write:false,legalComments:'inline'}).outputFiles[0].text
  const html=fs.readFileSync('index.html','utf8'), css=fs.readFileSync('ui/viewer.css','utf8')
  const embed=fs.readFileSync(path.join(out,'Freedom.glb')).toString('base64')
  const cues=JSON.parse(fs.readFileSync(path.join(out,'Cues.json')))

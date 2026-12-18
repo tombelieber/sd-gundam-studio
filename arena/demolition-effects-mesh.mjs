@@ -1,0 +1,283 @@
+import * as T from 'three'
+import { seed } from './fx-shapes.mjs'
+
+// Fragments use a fixed number of streams, independent of the number of impacts.
+// Local +Z points through the outer skin of the wall.
+const vertexShader=`
+  attribute vec4 center,turn,span,profile;
+  attribute float surface;
+  varying vec3 world,local,grid;
+  varying vec2 course;
+  varying vec4 skin;
+  void main(){
+    vec3 shape=position;
+    float type=fract(center.w);
+    course=vec2(0.);
+    if(center.w>4.){
+      // Follow the surviving landmark's shaft and crown. The fixed
+      // storey heights still agree at both ends of each detached bay.
+      float h=mix(profile.y,profile.z,shape.y+.5);
+      course=vec2(profile.x,h);
+      if(profile.x>1.5){
+        shape.xz*=.898-.145*clamp((h-.082)/.848,0.,1.)-.017*smoothstep(.93,1.,h);
+      }else if(profile.x>.5){
+        float width=1.-.019*smoothstep(.337,.359,h)-.029*smoothstep(.566,.588,h)
+          -.038*smoothstep(.707,.729,h)-.052*smoothstep(.838,.86,h)
+          -.072*smoothstep(.86,.936,h)-.277*smoothstep(.936,1.,h);
+        shape.xz*=width*(vec2(.955)+.13*(1.-smoothstep(vec2(.36),vec2(.49),abs(shape.xz))));
+      }
+      shape.y+=.043*smoothstep(0.,.53,-span.w)*sin(18.*shape.x+11.*shape.z);
+    }else if(span.x>.54){
+      // Change the break angle, side and depth of neighbouring wall shards.
+      float score=shape.x*shape.y;
+      shape.x*=.52+.35*type;
+      shape.x+=shape.y*(type-.5)*.82;
+      shape.y+=.15*sin(11.*score+type*11.)+.1*shape.x;
+      shape.z+=shape.y*shape.x*1.39;
+    }
+    vec3 p=shape*span.xyz;
+    local=p;
+    grid=position;
+    world=center.xyz+p+2.*cross(turn.xyz,cross(turn.xyz,p)+turn.w*p);
+    skin=vec4(surface,type,mod(floor(center.w),4.),span.w);
+    gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+  }
+`
+
+const fragmentShader=`
+  uniform vec3 sun,sky;
+  uniform vec4 climate;
+  varying vec3 world,local,grid;
+  varying vec2 course;
+  varying vec4 skin;
+  float grain(vec3 p){
+    p=fract(p*vec3(.1031,.103,.0973));
+    p+=dot(p,p.yxz+33.33);
+    return fract((p.x+p.y)*p.z);
+  }
+  vec3 pane(vec3 V,vec3 N,float shine){
+    vec3 r=reflect(-V,N);
+    float horizon=smoothstep(-.4,.56,r.y);
+    float edge=pow(1.-clamp(dot(V,N),0.,1.),3.);
+    vec3 glass=mix(vec3(.014,.033,.061)*climate.x,sky*vec3(.36,.62,1.04),horizon);
+    float glint=pow(max(0.,dot(r,sun)),52.);
+    return glass*(.63+.57*skin.y)+edge*vec3(.48,1.,1.18)*climate.x
+      +glint*shine*vec3(1.3,1.21,.98)*climate.y;
+  }
+  void main(){
+    vec3 N=normalize(cross(dFdx(world),dFdy(world)));
+    vec3 V=normalize(cameraPosition-world);
+    float key=max(0.,dot(sun,N));
+    float spec=pow(max(0.,dot(N,normalize(V+sun))),27.);
+    vec3 light=(.27+.13*N.y)*climate.x*vec3(.85,.93,1.08)
+      +key*climate.y*vec3(1.08,.99,.87);
+    float noise=grain(floor(local*32.+skin.y*7.));
+    float detail=1.-smoothstep(.013,.055,length(fwidth(local)));
+    vec3 base=vec3(.319,.295,.258)*(.64+.53*skin.y);
+    // Pulverised edges have a coarse aggregate and internal dark strata.
+    float seam=fract(local.z*13.+noise*.32);
+    base*=1.+detail*(.82*(noise-.5)-.38*step(.91,seam));
+    vec3 color=base*light;
+    if(skin.x>3.5){
+      // Slumped curtain wall. Score the mullions with open floors, dark
+      // spandrels and triangles of failed glazing close to broken edges.
+      float distress=smoothstep(.025+.16*course.y,.62,-skin.w);
+      vec2 uv=vec2(local.x+local.z*.76,local.y)*vec2(2.44,1.17);
+      if(course.x>.5){
+        uv.y=course.y*(course.x>1.5?115.:91.87);
+        uv.x=(abs(grid.x)>abs(grid.z)?local.z:local.x)*3.4+.5;
+      }
+      vec2 edge=abs(fract(uv)-.5);
+      vec2 aa=clamp(fwidth(uv),vec2(.004),vec2(.4));
+      vec2 mask=1.-smoothstep(vec2(.448,.364)-aa,vec2(.448,.364)+aa,edge);
+      float paneNoise=grain(vec3(floor(uv),skin.y));
+      float wound=grain(floor(local*.51)+skin.y);
+      float fracture=paneNoise*.33+.63*wound+.11*noise;
+      float zone=smoothstep(.06,.5,abs(grid.y));
+      float missing=distress*(.04+.28*zone);
+      if(fracture+missing>1.07-.07*distress)discard;
+      float broken=smoothstep(.63,.79,fracture+.41*missing)*distress;
+      float glass=mask.x*mask.y;
+      float skyBand=.18*cos(local.y*.82+skin.y*12.)+.84;
+      vec3 face=pane(V,N,1.4)*(.35+.24*paneNoise)*skyBand+vec3(.024,.046,.104)*climate.x;
+      float windows=grain(vec3(floor(uv*vec2(.33,1.)),skin.y));
+      face+=climate.w*step(.69+distress*.32,windows)*vec3(.73,.45,.21);
+      face=mix(face,vec3(.008,.012,.021),broken);
+      vec3 frame=vec3(.21,.25,.27)*(.69+.36*paneNoise)*light;
+      color=mix(frame,face,glass*mix(.65,1.,skin.z));
+      if(course.x>.5){
+        // The initial reflection survives until the adjacent fastenings
+        // give way. Bright fins around Two IFC close over the light well.
+        float bevel=smoothstep(.336,.367,min(abs(grid.x),abs(grid.z)));
+        vec3 intact=(.85+.07*course.y+.23*paneNoise)*vec3(.092,.119,.175)*climate.x;
+        intact+=.082*pane(V,N,.5);
+        intact*=(.75+.32*mask.y+.07*mask.x)*(1.-.17*bevel);
+        intact+=climate.w*step(.68,windows)*glass*vec3(.78,.51,.22);
+        if(course.x<1.5&&course.y>.936){
+          float fin=.52+.23*cos(4.6*uv.x);
+          intact=mix(intact,fin*climate.x*vec3(.81,.86,.91),.63*smoothstep(.934,.974,course.y));
+        }
+        color=mix(intact,color,.13+.87*distress);
+      }
+    }else if(skin.x>2.5){
+      color=pane(V,N,12.);
+    }else if(skin.x>1.5){
+      // Raw and oxidised steel, catching light as a bent bar rolls over.
+      color=mix(vec3(.065,.053,.048),vec3(.18,.113,.085),noise)*light;
+      color+=spec*vec3(1.22,1.04,.92)*climate.y;
+    }else if(skin.x>.5){
+      // A broken sheet retains the mullions or plaster from the occupied side.
+      vec2 cell=local.xy*vec2(2.8,1.56)+skin.y;
+      vec2 edge=abs(fract(cell)-.5);
+      vec2 aa=clamp(fwidth(cell),vec2(.002),vec2(.42));
+      vec2 paneMask=1.-smoothstep(vec2(.457,.38)-aa,vec2(.457,.38)+aa,edge);
+      float glass=paneMask.x*paneMask.y;
+      vec3 stone=mix(vec3(.63,.58,.52),vec3(.135,.17,.19),skin.z);
+      float damage=grain(vec3(floor(cell),skin.y));
+      vec3 face=pane(V,N,2.6)*(.54+.47*damage);
+      color=mix(stone*light,mix(vec3(.013,.019,.034),face,step(.24,damage)),glass*skin.z);
+      if(skin.z>1.5){
+        vec3 steel=mix(vec3(.065,.19,.27),vec3(.47,.11,.045),step(2.5,skin.z));
+        float rib=sin(local.x*10.84);
+        color=steel*(1.+.27*rib)*light+spec*vec3(.74,.81,.89)*climate.y;
+      }
+    }
+    color+=max(0.,skin.w)*vec3(2.78,.62,.077)*(.55+noise);
+    float dist=length(cameraPosition-world);
+    color=mix(color,sky,1.-exp(-climate.z*climate.z*dist*dist));
+    gl_FragColor=vec4(color,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`
+
+// Extrude the irregular outline through two different fracture planes. The
+// bevel catches a hard rim even when the underside is backlit.
+function geometry(kind){
+  const vertices=[],surface=[]
+  function tri(a,b,c,s){
+    vertices.push(...a,...b,...c)
+    surface.push(s,s,s)
+  }
+  function strip(a,b,s){
+    for(let i=0;i<a.length;i++){
+      const j=(i+1)%a.length
+      tri(a[i],a[j],b[i],s)
+      tri(b[i],a[j],b[j],s)
+    }
+  }
+  function cap(r,s){
+    for(let i=1;i<r.length-1;i++)tri(r[0],r[i],r[i+1],s)
+  }
+  if(kind==='tower'){
+    // An entire bay remains a closed solid as it shears off. It includes
+    // the exposed floor slab, a recessed core and torn perimeter columns.
+    const footprint=[[-.34,-.5],[.34,-.5],[.50,-.34],[.50,.34],
+      [.34,.5],[-.34,.5],[-.50,.34],[-.50,-.34]]
+    const ring=(y,r)=>footprint.map(([x,z])=>[x*r,y,z*r])
+    const base=ring(-.50,.986),roof=ring(.50,.995)
+    cap(base,0)
+    cap(roof,0)
+    const lower=ring(-.47,1),upper=ring(.47,1)
+    strip(base,lower,4)
+    const middle=ring(-.17,1),shoulder=ring(.16,1),crown=ring(.334,1)
+    strip(lower,middle,4)
+    strip(middle,shoulder,4)
+    strip(shoulder,crown,4)
+    strip(crown,upper,4)
+    strip(upper,roof,4)
+    const core=ring(-.49,.47)
+    strip(core,ring(.49,.47),2)
+    for(let i=-2;i<=2;i++){
+      const slab=ring(i*.175,.974)
+      cap(slab,0)
+      strip(slab,ring(i*.175+.023,.974),0)
+    }
+    for(const [index,[x,z]] of footprint.entries()){
+      const band=(y,a)=>[[x-.006,y,z],[x+.006,y,z],[x+.006,y,z+.011],[x-.006,y,z+.011]]
+        .map(([u,v,w])=>[u*a,v,w*a])
+      strip(band(-.49,1.005),band(.48,1.005),2)
+      strip(band(.48,1.005),band(.51+.034*seed(index),.973),2)
+    }
+  }else if(kind==='glass'){
+    const cut=[[-.5,.18,0],[.45,.5,0],[.39,-.12,0],[-.22,-.5,0]]
+    cap(cut,3)
+  }else{
+    const wall=kind==='wall'
+    const outline=wall?[[-.5,-.39],[-.27,-.5],[.28,-.46],[.48,-.24],[.5,.33],
+      [.17,.5],[-.36,.45],[-.46,.21]]:[[-.47,-.08],[-.25,-.5],[.38,-.26],[.49,.2],[.06,.5]]
+    const section=(i,z,k)=>outline.map(([x,y],j)=>[
+      x*k,y*k,z+(seed(j+i)-.5)*(wall?.11:.35)])
+    const front=section(41,.46,wall?.97:.75),back=section(72,-.42,wall?.93:.61)
+    const breakLine=section(20,0,1)
+    cap(front,wall?1:0)
+    cap(back,0)
+    strip(front,breakLine,0)
+    strip(breakLine,back,0)
+    if(wall){
+      // Rebar is physically attached. Every rod has a torn, deflected end.
+      const beam=(x,y,z)=>[[x-.005,y,z-.045],[x+.005,y,z-.045],
+        [x+.005,y,z+.045],[x-.005,y,z+.045]]
+      for(const [i,x] of [-.31,-.18,.19,.27].entries()){
+        const z=.27*seed(10+i)-.16,sign=i===2?-1:1
+        const joint=beam(x,sign*.52,z)
+        strip(beam(x,sign*.32,z),joint,2)
+        strip(joint,beam(x+.075*(seed(i)-.5),sign*(.58+.11*seed(4+i)),z-.4),2)
+      }
+    }
+  }
+  const shape=new T.InstancedBufferGeometry()
+  shape.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  shape.setAttribute('surface',new T.Float32BufferAttribute(surface,1))
+  return shape
+}
+
+export function batch(scene,name,shape,material,capacity,channels){
+  const stride=channels.length*4
+  const buffer=new T.InstancedInterleavedBuffer(new Float32Array(capacity*stride),stride)
+  buffer.setUsage(T.DynamicDrawUsage)
+  channels.forEach((name,i)=>shape.setAttribute(name,new T.InterleavedBufferAttribute(buffer,4,i*4)))
+  const mesh=new T.Mesh(shape,material)
+  mesh.name=name
+  mesh.frustumCulled=false
+  mesh.visible=false
+  shape.instanceCount=0
+  scene.add(mesh)
+  function upload(count){
+    shape.instanceCount=count
+    mesh.visible=count>0
+    if(!count)return
+    buffer.clearUpdateRanges()
+    buffer.addUpdateRange(0,count*stride)
+    buffer.needsUpdate=true
+  }
+  function dispose(){
+    mesh.removeFromParent()
+    shape.dispose()
+  }
+  return {mesh,upload,dispose,data:buffer.array}
+}
+
+export function rubbleMesh(scene,limits){
+  const sun=new T.Vector3(),sky=new T.Color(),climate=new T.Vector4()
+  const uniforms={sun:{value:sun},sky:{value:sky},climate:{value:climate}}
+  const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
+  material.defaultAttributeValues.profile=[0,0,0,0]
+  const groups=Object.entries(limits).map(([kind,count])=>batch(scene,
+    'Falling '+kind,geometry(kind),material,count,
+    kind==='tower'?['center','turn','span','profile']:['center','turn','span']))
+  function update(weather){
+    if(weather?.sun)sun.copy(weather.sun)
+    else sun.set(.76,.61,-.21)
+    if(scene.fog)sky.copy(scene.fog.color)
+    else sky.setHex(0xb7d1dc)
+    const night=weather?.night??0,cloud=weather?.cloud??0
+    climate.set(1-.67*night-.27*cloud,(1-.61*night)*(1-.77*cloud)+(weather?.lightning??0),
+      scene.fog?.density??.001,night)
+  }
+  function dispose(){
+    for(const group of groups)group.dispose()
+    material.dispose()
+  }
+  return {groups,uniforms,update,dispose}
+}

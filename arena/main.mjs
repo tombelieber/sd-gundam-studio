@@ -1,0 +1,313 @@
+import {relayAt} from './relay.mjs'
+import {airspace} from './airspace.mjs'
+import {createMatch,join,step} from './sim.mjs'
+import {input} from './input.mjs'
+import {audio} from './audio.mjs'
+import {hud} from './hud.mjs'
+import {scoreboard} from './scoreboard.mjs'
+import {connect} from './net.mjs'
+import {smoother} from './network-smoothing.mjs'
+import {hangar,turntable} from './hangar.mjs'
+import {el,t,lang,toast} from './panel.mjs'
+import {cadence} from './cadence.mjs'
+import {preferences} from './options.mjs'
+
+const paths=JSON.parse(el('paths').textContent)
+const settings=preferences()
+const opts=settings.value
+const sound=audio()
+const view=el('space')
+const instruments=hud(el('hud'))
+const preview=createMatch('flight')
+let game,session,standings,finalTable,displayScores=false,last=0
+const active=()=>!!session?.state&&!session.finished
+const pilot=()=>session.state.players[session.id]
+const monitor=cadence()
+const diagnostics={fps:0,clean:false,safe:0}
+const controls=input(view,{
+  onIntent:input=>{
+    if(session?.link&&!session.paused&&!session.finished)session.link.send(input)
+  },
+  onMenu:pause,
+  onScore(show){
+    displayScores=show
+    if(!show)standings?.hide()
+  },
+  onCycle(){
+    toast(game.toggle()?t('Cockpit view','第一身駕駛艙'):t('External view','第三身視角'))
+  },
+  onCover(side){
+    toast(t(['Left shield','Right shield','Both shields'],['左手盾','右手盾','雙手盾'])[side-1])
+  },
+  onLens(){
+    const labels=t(['Shoulder view','Wide view','Chase view'],['肩後視角','廣角視角','追蹤視角'])
+    toast(labels[game.cycle()])
+  }
+})
+const menu=hangar(opts,paths,{
+  launch,leave,resume,toggle:toggleHud,
+  status:()=>({online:!!session?.link,flight:session?.state?.flight,room:session?.room}),
+  edit(key){
+    settings.save()
+    if(key==='volume')sound.unlock()
+    configure(key)
+    menu.update()
+  },
+  open(){
+    if(!session&&history.state?.panel!==true)history.pushState({panel:true},'')
+  },
+  dismiss(){if(history.state?.panel)history.back()}
+})
+const {ui}=menu
+
+function configure(key){
+  if(!key||key==='quality')game?.quality(opts.quality)
+  if(!key||key==='volume')sound.setVolume(opts.muted?0:opts.volume)
+  controls.sensitivity=opts.sensitivity
+  preview.players[0].role=opts.role
+}
+function disconnect(){
+  session?.abort.abort()
+  session?.link?.close()
+  controls.deactivate()
+  standings?.hide()
+  finalTable?.hide()
+  instruments.clear()
+  if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
+}
+function leave(){
+  disconnect()
+  session=null
+  last=0
+  ui.clear()
+  game?.reset()
+  el('hangar').hidden=false
+  el('shade').className=''
+  el('results').hidden=true
+  if(history.state?.playing||history.state?.panel)history.back()
+  el('quick').focus({preventScroll:true})
+}
+function pause(){
+  if(!active()||ui.page)return
+  session.paused=true
+  session.pausedWeapon=controls.weapon
+  session.link?.send({yaw:pilot().yaw,pitch:pilot().pitch,weapon:controls.weapon,stow:pilot().stow})
+  controls.deactivate()
+  ui.pause()
+  sound.setVolume(opts.muted?0:opts.volume*.24)
+}
+function resume(){
+  if(!active())return
+  ui.clear()
+  session.paused=false
+  if(!history.state?.playing)history.pushState({playing:true},'')
+  const p=pilot()
+  controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow)
+  delete session.pausedWeapon
+  sound.unlock()
+  configure('volume')
+  last=0
+}
+function toggleHud(){
+  if(active()&&session.state.flight)diagnostics.clean=!diagnostics.clean
+}
+
+function enter(){
+  const p=pilot()
+  if(session.mode==='flight')Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
+  if(session.mode==='circuit')game.track.start(p)
+  el('hud').hidden=false
+  standings?.dispose()
+  standings=scoreboard(el('board'),lang())
+  el('shade').className='in-game'
+  el('hangar').hidden=true
+  resume()
+}
+
+async function launch(mode,room,account){
+  if(!game)return
+  if(mode==='online'&&!account)return menu.join(room)
+  disconnect()
+  game.reset()
+  if(!history.state?.playing){
+    if(history.state?.panel)history.replaceState({playing:true},'')
+    else history.pushState({playing:true},'')
+  }
+  el('results').hidden=true
+  diagnostics.clean=false
+  sound.unlock()
+  const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother()}
+  if(mode!=='online'){
+    current.state=createMatch(mode==='relay'?'relay':mode==='practice'?undefined:'flight')
+    join(current.state,0,opts.role,opts.name)
+    enter()
+    return
+  }
+  ui.connecting()
+  function lost(reason){
+    if(session!==current||current.abort.signal.aborted)return
+    disconnect()
+    current.state=null
+    el('hangar').hidden=false
+    el('shade').className=''
+    ui.disconnected(reason,room)
+    menu.recheck()
+  }
+  try{
+    const link=await connect({
+      room,role:opts.role,name:account.name,signal:current.abort.signal,onClose:lost,
+      onFrame(frame){
+        if(current!==session||current.abort.signal.aborted)return
+        current.frames.push(frame)
+        if(!document.hidden){
+          current.events.push(...frame.events)
+          if(current.events.length>160)current.events.splice(0,current.events.length-160)
+        }
+        if(!current.state){
+          current.state=frame
+          enter()
+        }
+      }
+    })
+    if(current!==session||current.abort.signal.aborted)return link.close()
+    current.id=link.id
+    current.link=link
+  }catch(error){lost(error.message)}
+}
+
+function result(state,me){
+  session.finished=true
+  disconnect()
+  ui.clear()
+  el('verdict').textContent=state.winner<0?t('Draw','和局'):state.winner===me.team?t('Victory','勝利'):t('Defeat','落敗')
+  el('score').textContent=(state.rtt==null?t('AI practice','AI 練習'):state.relay?t('Sky relay','維港接力'):t('Deck control','甲板搶點'))+
+    '　/　'+Math.floor(state.time/60)+':'+String(Math.floor(state.time%60)).padStart(2,'0')
+  finalTable?.dispose()
+  finalTable=scoreboard(el('tables'),lang())
+  finalTable.show(state,me,true)
+  el('results').hidden=false
+  el('again').focus({preventScroll:true})
+}
+el('again').onclick=()=>launch(session.mode,session.room)
+el('back').onclick=leave
+
+addEventListener('popstate',()=>{
+  if(session){
+    if(active()&&!ui.page)pause()
+    else leave()
+  }else ui.clear()
+})
+addEventListener('keydown',e=>{
+  if(!e.repeat&&e.code==='KeyH'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey)toggleHud()
+  if(e.code==='Escape'&&session?.finished)leave()
+})
+addEventListener('blur',pause)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)pause()
+  last=0
+})
+addEventListener('pagehide',()=>{
+  if(session)leave()
+})
+function resize(){
+  game?.resize()
+  instruments.resize()
+  diagnostics.safe=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0
+  last=0
+}
+addEventListener('resize',resize)
+visualViewport?.addEventListener('resize',resize)
+
+function battle(dt){
+  const cur=session
+  let input=cur.paused?null:controls.sample(dt)
+  if(cur.paused||!input)input={yaw:pilot().yaw,pitch:pilot().pitch,weapon:cur.pausedWeapon??pilot().weapon,stow:pilot().stow}
+  if(cur.link){
+    cur.link.send(input)
+    cur.state=cur.frames.sample(dt,input,cur.id)
+  }else if(!cur.paused)step(cur.state,[input],dt)
+  const {state}=cur,me=pilot()
+  const events=cur.link?cur.events.splice(0):state.events.splice(0)
+  if(!me.hp)input={yaw:me.yaw,pitch:me.pitch,weapon:me.weapon}
+  if(me.target>=0&&input.lock)controls.align(me.yaw,me.pitch)
+  const spawn=events.find(e=>e.id===me.id&&e.type==='spawn')
+  if(spawn){
+    const zone=state.relay?relayAt(state.time).zone:null
+    const yaw=zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
+    const pitch=0
+    controls.rearm()
+    controls.align(yaw,pitch)
+    input.yaw=yaw;input.pitch=pitch
+  }
+  const weather=game.draw(state,me,events,input,dt,false,opts)
+  sound.update(state,events,me,dt,game.clock,game.camera,weather,game.cockpit)
+  if(displayScores)standings.show(state,me)
+  if(state.winner!==null)return result(state,me)
+  Object.assign(diagnostics,{bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
+    reduced:opts.reduced,online:!!cur.link,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics})
+  instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
+}
+function frame(now){
+  const ms=now-last
+  const playing=active()
+  const idle=playing&&session.paused&&!session.link
+  if(!document.hidden&&!session?.finished&&(!last||!idle&&(playing||ms>=32))){
+    const dt=last?Math.max(.001,Math.min(.1,ms/1000)):1/60
+    if(!last||!playing){
+      monitor.reset()
+      diagnostics.fps=diagnostics.p95=0
+    }else if(!idle)monitor.frame(ms,diagnostics)
+    last=now
+    if(playing)battle(dt)
+    else{
+      const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
+      sound.update(null,[],null,dt,game.clock,game.camera,weather)
+    }
+  }
+  requestAnimationFrame(frame)
+}
+
+function failed(text){
+  el('loading').hidden=false
+  el('loading').style.opacity='1'
+  el('loading').ariaBusy='false'
+  el('loadLabel').textContent=text
+  el('retry').hidden=false
+  document.querySelector('progress').hidden=true
+}
+el('retry').onclick=()=>location.reload()
+view.addEventListener('webglcontextlost',e=>{
+  e.preventDefault()
+  if(session)leave()
+  failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))
+})
+async function init(){
+  const bar=document.querySelector('progress')
+  bar.value=20
+  game=await airspace(view,paths,p=>{bar.value=p*100})
+  configure()
+  turntable(game,()=>!session&&!ui.page)
+  resize()
+  await document.fonts.ready
+  frame(performance.now())
+  bar.value=100
+  requestAnimationFrame(()=>{
+    el('loading').style.opacity='0'
+    el('loading').ariaBusy='false'
+    setTimeout(()=>{el('loading').hidden=true;menu.ready()},350)
+  })
+  if(window.firstPlay){
+    // Backfill only the startup files. Neighbourhoods are cached as they stream in.
+    const assets=[
+      ...Object.values(paths).filter(path=>typeof path==='string'),
+      ...Object.values(paths.ortho).map(({url})=>url),...paths.rigs.filter(Boolean),
+      ...Array.from(document.querySelectorAll('link[as=font]'),link=>link.getAttribute('href')),
+      document.querySelector('script[type=module][src]').getAttribute('src')
+    ]
+    navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage({type:'cache-play',assets})).catch(()=>{})
+  }
+}
+init().catch(error=>{
+  console.error(error)
+  failed(t('Check your connection and WebGL 2 support.','請檢查網絡連線同 WebGL 2 支援。'))
+})

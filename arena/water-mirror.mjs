@@ -1,0 +1,157 @@
+import {
+  DepthTexture, HalfFloatType, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, UnsignedByteType,
+  Vector2, Vector3, Vector4, WebGLRenderTarget,
+} from 'three'
+
+// A budgeted planar pass shared by the sea and the smaller deck puddles.
+// Exclude consumers of the target itself, including any nested effect groups.
+export function planarMirror(scene, renderer, level, reproject = false) {
+  const hdr = renderer.extensions.has('EXT_color_buffer_float')
+  const target = new WebGLRenderTarget(2, 2, {
+    type: hdr ? HalfFloatType : UnsignedByteType, depthBuffer: true,
+  })
+  // A depth sample during reuse lets nearby hulls and the skyline move at
+  // different rates. The deck pass does not need these extra attachments.
+  if (reproject) {
+    target.depthTexture = new DepthTexture(2,2)
+    target.texture.generateMipmaps = true
+    target.texture.minFilter = LinearMipmapLinearFilter
+  }
+  const delta = new Vector4(0,0,0,0), depthRow = new Vector4()
+  const inverse = new Matrix4()
+  target.texture.name = 'Harbour reflection ' + level
+  const mirrored = new PerspectiveCamera()
+  const matrix = new Matrix4(), size = new Vector2()
+  const direction = new Vector3(), up = new Vector3(0, 1, 0), aim = new Vector3()
+  const plane = new Plane(), clip = new Vector4(), corner = new Vector4()
+  const hidden = [], simplified = []
+  const lastPosition = new Vector3(), lastDirection = new Vector3()
+  let last = -Infinity, active = false, waitingForShadows = false
+
+  function prepare(camera) {
+    mirrored.position.setFromMatrixPosition(camera.matrixWorld)
+    mirrored.position.y = 2 * level - mirrored.position.y
+    mirrored.up.setFromMatrixColumn(camera.matrixWorld, 1).reflect(up)
+    aim.copy(direction).reflect(up).add(mirrored.position)
+    mirrored.lookAt(aim)
+    mirrored.far = camera.far
+    mirrored.near = camera.near
+    mirrored.layers.mask = camera.layers.mask
+    mirrored.updateMatrixWorld(true)
+    const projection = mirrored.projectionMatrix.copy(camera.projectionMatrix)
+    // Overscan keeps displaced normals away from the screen border.
+    const p = projection.elements
+    p[0] *= .85
+    p[5] *= .85
+
+    // Lengyel's oblique near plane removes geometry between the virtual camera
+    // and the reflecting plane, including the underside of the shoreline.
+    plane.set(up, -level + .03).applyMatrix4(mirrored.matrixWorldInverse)
+    clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant)
+    corner.set((Math.sign(clip.x) + p[8]) / p[0], (Math.sign(clip.y) + p[9]) / p[5], -1, (1 + p[10]) / p[14])
+    const distance = clip.dot(corner)
+    if (distance < .001) return false
+    clip.multiplyScalar(2 / distance)
+    p[2] = clip.x
+    p[6] = clip.y
+    p[10] = clip.z + 1
+    p[14] = clip.w
+    mirrored.projectionMatrixInverse.copy(projection).invert()
+    matrix.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1)
+      .multiply(projection).multiply(mirrored.matrixWorldInverse)
+    return true
+  }
+
+  function hide(node) {
+    if (node.userData.noReflection) {
+      node.visible = false
+      hidden.push(node)
+    } else if (node.isMesh && node.userData.reflectionGeometry &&
+        (node.geometry.index?.count ?? Infinity) > (node.userData.reflectionGeometry.index?.count ?? 0)) {
+      // The full pilot has hundreds of thousands of triangles. Reuse the
+      // matching pose with the distant index buffer at reflection resolution.
+      simplified.push(node, node.geometry)
+      node.geometry = node.userData.reflectionGeometry
+    } else if (node.isLight && node.castShadow && node.shadow && !node.shadow.map) {
+      // On a cold start a sampler2DShadow cannot read the default fallback
+      // texture. Let the primary render allocate the first depth map.
+      waitingForShadows = true
+    }
+  }
+
+  function draw() {
+    const previous = renderer.getRenderTarget()
+    const face = renderer.getActiveCubeFace()
+    const mip = renderer.getActiveMipmapLevel()
+    const xr = renderer.xr.enabled
+    const shadows = renderer.shadowMap
+    const autoUpdate = shadows.autoUpdate, needsUpdate = shadows.needsUpdate
+    try {
+      waitingForShadows = false
+      scene.traverseVisible(hide)
+      if (shadows.enabled && waitingForShadows) return false
+      renderer.xr.enabled = false
+      shadows.autoUpdate = false
+      shadows.needsUpdate = false
+      renderer.setRenderTarget(target)
+      renderer.state.buffers.depth.setMask(true)
+      if (!renderer.autoClear) renderer.clear()
+      renderer.render(scene, mirrored)
+      return true
+    } finally {
+      renderer.xr.enabled = xr
+      shadows.autoUpdate = autoUpdate
+      shadows.needsUpdate = needsUpdate
+      renderer.setRenderTarget(previous, face, mip)
+      for (const node of hidden) node.visible = true
+      hidden.length = 0
+      for (let i=0; i<simplified.length; i+=2) simplified[i].geometry = simplified[i+1]
+      simplified.length = 0
+    }
+  }
+
+  function update(t, camera, quality) {
+    delta.set(0,0,0,0)
+    if (!quality) {
+      active = false
+      return
+    }
+    camera.getWorldDirection(direction)
+    if (camera.matrixWorld.elements[13] <= level + .05 ||
+        direction.y > Math.sin((camera.fov * Math.PI / 360) + .12)) {
+      active = false
+      return
+    }
+    if (active && t >= last && t - last < (quality > 1 ? .031 : .061) &&
+        lastDirection.dot(direction) > .992 &&
+        aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < 9) {
+      if (reproject) {
+        // Translation in the previous reflected camera's clip space.
+        delta.set(lastPosition.x-aim.x, aim.y-lastPosition.y, lastPosition.z-aim.z,0).applyMatrix4(matrix)
+      }
+      return
+    }
+    active = false
+    if (!prepare(camera)) return
+    renderer.getDrawingBufferSize(size)
+    // Snap sizes so dynamic resolution does not thrash framebuffer allocations.
+    const maxEdge = quality > 1 ? 640 : 352
+    const ratio = Math.max(.25, Math.min(4, size.x / Math.max(1, size.y)))
+    const width = Math.round(maxEdge * Math.min(1, ratio) / 16) * 16
+    const height = Math.round(maxEdge * Math.min(1, 1 / ratio) / 16) * 16
+    if (target.width !== width || target.height !== height) target.setSize(width, height)
+    if (reproject) {
+      const e = inverse.copy(matrix).invert().elements
+      depthRow.set(e[3], e[7], e[11], e[15])
+    }
+    active = draw()
+    lastPosition.setFromMatrixPosition(camera.matrixWorld)
+    lastDirection.copy(direction)
+    last = t
+  }
+
+  return {
+    matrix, delta, depthRow, depth:target.depthTexture, texture:target.texture, get active() { return active }, update,
+    dispose() { active = false; target.dispose() },
+  }
+}

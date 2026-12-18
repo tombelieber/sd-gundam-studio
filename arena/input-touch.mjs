@@ -1,0 +1,200 @@
+import styles from './input-touch.css'
+import {banks, stick} from './input-state.mjs'
+
+const icons = {
+  menu: ['Menu', 'M8 5v14M16 5v14'],
+  score: ['Scoreboard', 'M4 18V9h4v9zm6 0V4h4v14zm6 0v-6h4v6z'],
+  cycle: ['Cockpit view', 'M3 15v-3a9 9 0 0 1 18 0v3M7 13l5-3 5 3M5 16l7 4 7-4M12 10V3'],
+  lens: ['External camera', 'M3 8h4l2-3h6l2 3h4v11H3zM15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0'],
+  ping: ['Ping', 'M12 21S5 13 5 9a7 7 0 0 1 14 0c0 4-7 12-7 12ZM14 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0'],
+  lock: ['Toggle target lock', 'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0'],
+  fire: ['Attack', 'M8 4A9 9 0 0 0 4 8m0 8a9 9 0 0 0 4 4m8 0a9 9 0 0 0 4-4m0-8a9 9 0 0 0-4-4M12 2v6m0 8v6M2 12h6m8 0h6M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0'],
+  boost: ['Boost', 'm4 18 6-6-6-6m8 12 6-6-6-6'],
+  jump: ['Jump or climb', 'm4 14 8-8 8 8M12 7v13'],
+  dive: ['Dive', 'm4 10 8 8 8-8M12 17V4'],
+  guard: ['Guard', 'm12 3 8 3v6q0 5-8 10-8-5-8-10V6Zm-4 9 3 3 5-6'],
+  cover: ['Guard side', 'M4 8V4h16v4M5 18l7 4 7-4'],
+  stow: ['Holster or draw', 'm4 3 6 6-3 3-6-6m19-3-6 6 3 3 6-6M5 15v5h14v-5M12 5v10m-3-3 3 3 3-3'],
+  bank: ['Next bank', 'M3 6l9-4 9 4-9 4Zm0 5 9 4 9-4m-18 5 9 4 9-4'],
+  swap: ['Previous weapon', 'M4 8h16l-4-4m4 12H4l4 4'],
+  1: ['Dual blades', 'm7 14 10-10 4-1-1 4-10 10m-5-5 7 7m-4-3-5 5M9 12 4 7 3 3l4 1 5 5m3 3 3 3m-6 4 7-7m-3 4 5 5'],
+  2: ['Twin rifles', 'M3 6h12v3H8l-1 3H4l1-3H3ZM8 4h4m3 4h7M3 15h12v3H8l-1 3H4l1-3H3ZM8 13h4m3 4h7'],
+  3: ['Role skill', 'm12 3 8 4v7l-8 7-8-7V7Zm0 5v7m-3.5-3.5h7'],
+  4: ['Full burst', 'm12 2 2 7 7-4-4 7 5 4-8-1-2 7-2-7-8 1 5-4-4-7 7 4Z'],
+  5: ['Linked rifle', 'M2 10h13v4H7l-2 5H2l2-5H2zM7 7h5m-2 0v3m5 2h7m-2-2v4'],
+  6: ['DRAGOONs', 'm3 4 6 5 2 10-6-6Zm18 0-6 5-2 10 6-6ZM12 3v5'],
+  7: ['Railguns', 'M3 6h8v4H3Zm0 8h8v4H3Zm8-6h10m-10 8h10'],
+  8: ['Core cannon', 'm3 7 4 5-4 5m18-10-4 5 4 5m-9-13 5 8-5 8-5-8zm-1 8h2'],
+  9: ['Right rifle', 'M3 10h13l2 2h4m-18-2L8 6h6v4M7 10l-3 7h4l2-5h5v-2'],
+  10: ['Left rifle', 'M21 10H8l-2 2H2m18-2-4-4h-6v4m7 0 3 7h-4l-2-5H9v-2']
+}
+
+const chinese = {
+  menu: '選單', score: '戰績', cycle: '駕駛艙', lens: '外部視角', ping: '標記',
+  guard: '防禦', cover: '切換盾牌方向', stow: '收槍或拔槍', bank: '下一組武裝', swap: '上一件武裝',
+  lock: '切換鎖定', fire: '攻擊', boost: '推進', jump: '跳躍或上升', dive: '下降',
+  1: '雙刀', 2: '雙槍', 3: '機體技能', 4: '全彈發射',
+  5: '合體長槍', 6: '龍騎兵', 7: '腰部雙炮', 8: '胸炮', 9: '右手步槍', 10: '左手步槍'
+}
+
+function button(id) {
+  const [name, d] = icons[id]
+  const tag = +id || (id === 'bank' || id === 'cover' ? ' ' : '')
+  return `<button type="button" tabindex="-1" data-action="${id}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${tag ? '<span>' + tag + '</span>' : ''}</button>`
+}
+
+export function touchControls(canvas, state, signal) {
+  const hud = document.createElement('div')
+  hud.className = 'pilot-controls'
+  hud.hidden = true
+  hud.innerHTML = `<style>${styles}</style>
+    <div class="pilot-tools">${['menu', 'score', 'cycle', 'lens', 'ping'].map(button).join('')}</div>
+    <div class="pilot-weapons">${['bank', 1, 2, 3, 4, 'swap'].map(button).join('')}</div>
+    <div class="pilot-defense">${['guard', 'cover', 'stow'].map(button).join('')}</div>
+    <div class="pilot-stick" aria-label="Move"><i></i></div>
+    <div class="pilot-actions">${['lock', 'boost', 'jump', 'dive', 'fire'].map(button).join('')}</div>`
+  document.body.append(hud)
+  const stickZone = hud.querySelector('.pilot-stick')
+  const thumb = stickZone.firstElementChild
+  const keys = Object.fromEntries([...hud.querySelectorAll('button')].map(el => [el.dataset.action, el]))
+  const pointers = new Map()
+  let stickId, selected, bank, cover, stow, zh
+  function toggle(name, active) {
+    state.action(name + '-switch', name, active)
+    keys[name].setAttribute('aria-pressed', String(active))
+  }
+  function joystick(p, x, y) {
+    const dx = (x - p.x) / p.radius, dz = (p.y - y) / p.radius
+    const [mx, mz] = stick(dx, dz, .09)
+    const boost = Math.hypot(dx, dz) > 1.5
+    state.move(mx, mz, boost)
+    stickZone.classList.toggle('lit', boost)
+    thumb.style.transform = `translate(${mx * p.radius}px, ${-mz * p.radius}px)`
+  }
+  function press({el, name, id}) {
+    if (name === 'lock' || name === 'guard') {
+      toggle(name, el.getAttribute('aria-pressed') !== 'true')
+    } else {
+      if (name === 'stow') toggle('guard', false)
+      el.classList.add('lit')
+      state.action(id, name, true)
+    }
+  }
+  function release({el, name, id}) {
+    if (!name || name === 'lock' || name === 'guard') return
+    state.action(id, name, false)
+    el.classList.remove('lit')
+  }
+  function down(e) {
+    if (hud.hidden || (e.currentTarget === canvas && e.pointerType === 'mouse') || pointers.has(e.pointerId)) return
+    const el = e.target.closest('button,.pilot-stick') || canvas
+    const name = el.dataset.action
+    const p = {el, x: e.clientX, y: e.clientY, name: Number(name) || name, id: 'touch' + e.pointerId}
+    if (el === stickZone) {
+      if (stickId !== undefined) return
+      stickId = e.pointerId
+      const rect = el.getBoundingClientRect()
+      p.x = rect.left + rect.width / 2
+      p.y = rect.top + rect.height / 2
+      p.radius = rect.width * .34
+      joystick(p, e.clientX, e.clientY)
+    }
+    e.preventDefault()
+    pointers.set(e.pointerId, p)
+    el.setPointerCapture(e.pointerId)
+    if (name) press(p)
+  }
+  function move(e) {
+    const p = pointers.get(e.pointerId)
+    if (!p) return
+    if (p.el === stickZone) joystick(p, e.clientX, e.clientY)
+    else if (p.el === canvas || p.name === 'fire') {
+      const speed = 3.4 / Math.min(920, Math.max(340, innerWidth * .82))
+      state.turn((e.clientX - p.x) * speed, (p.y - e.clientY) * speed)
+      p.x = e.clientX
+      p.y = e.clientY
+    }
+  }
+  function up(e) {
+    const p = pointers.get(e.pointerId)
+    if (!p) return
+    pointers.delete(e.pointerId)
+    if (p.el === stickZone) {
+      stickId = undefined
+      joystick(p, p.x, p.y)
+    } else release(p)
+  }
+  for (const el of [canvas, hud]) {
+    el.addEventListener('pointerdown', down, {signal, passive: false})
+    el.addEventListener('pointermove', move, {signal})
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      el.addEventListener(type, up, {signal})
+    }
+  }
+  // Voice and switch controls can activate a button without pointer events.
+  hud.addEventListener('click', e => {
+    if (hud.hidden || e.detail || e.pointerType) return
+    const el = e.target.closest('button')
+    if (!el) return
+    const key = el.dataset.action
+    if (key === 'score') return toggle(key, el.getAttribute('aria-pressed') !== 'true')
+    const p = {el, name: Number(key) || key, id: 'activate'}
+    press(p)
+    release(p)
+  }, {signal})
+  hud.addEventListener('contextmenu', e => e.preventDefault(), {signal})
+  const coarse = matchMedia('(any-pointer: coarse), (pointer: coarse)')
+  function sync() {
+    if (hud.hidden) return
+    if (cover !== state.cover) {
+      cover = state.cover
+      const side = (zh ? ['', '左', '右', '雙'] : ['', 'L', 'R', 'LR'])[cover]
+      keys.cover.querySelector('span').textContent = side
+      keys.cover.setAttribute('aria-label', (zh ? chinese.cover : icons.cover[0]) + ' · ' + side)
+    }
+    if (stow !== state.stow) {
+      stow = state.stow
+      keys.stow.setAttribute('aria-pressed', String(stow))
+    }
+    if (selected === state.weapon && bank === state.bank) return
+    selected = state.weapon
+    bank = state.bank
+    keys.bank.querySelector('span').textContent = 'ABC'[bank]
+    keys.bank.setAttribute('aria-label', (zh ? chinese.bank : icons.bank[0]) + ' · ' + 'ABC'[bank])
+    banks[bank].forEach((id, index) => {
+      const button = keys[index + 1]
+      button.dataset.weapon = id
+      button.querySelector('path').setAttribute('d', icons[id][1])
+      button.setAttribute('aria-label', (index + 1) + ' · ' + (zh ? chinese[id] : icons[id][0]))
+      button.setAttribute('aria-pressed', String(id === selected))
+    })
+  }
+  function clear() {
+    for (const pointerId of pointers.keys()) up({pointerId})
+    toggle('lock', false)
+    toggle('guard', false)
+    toggle('score', false)
+  }
+  return {
+    sync, clear,
+    show(flight) {
+      hud.classList.toggle('pilot-free', flight)
+      zh = document.documentElement.lang.startsWith('zh')
+      bank = cover = undefined
+      for (const button of hud.querySelectorAll('button')) {
+        const {action} = button.dataset
+        button.setAttribute('aria-label', zh ? chinese[action] : icons[action][0])
+      }
+      stickZone.setAttribute('aria-label', zh ? '移動' : 'Move')
+      hud.hidden = !coarse.matches && !(innerWidth < 768 && navigator.maxTouchPoints)
+      sync()
+      document.documentElement.classList.toggle('pilot-touch', !hud.hidden)
+    },
+    hide() {
+      clear()
+      hud.hidden = true
+      document.documentElement.classList.remove('pilot-touch')
+    },
+    dispose() { hud.remove() }
+  }
+}

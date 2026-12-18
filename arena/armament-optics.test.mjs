@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { buildSync } from 'esbuild'
+import { PerspectiveCamera, Scene, Vector3 } from 'three'
+import { effects } from './effects.mjs'
+
+// The Studio uses extensionless imports and named JSON exports. Resolve
+// them with the same bundler as the game while sharing the test's Three.
+const entry=import.meta.resolve('./armament-optics.mjs')
+const hook=registerHooks({
+  load(url,context,next){
+    if(url!==entry)return next(url,context)
+    const result=buildSync({
+      entryPoints:[fileURLToPath(entry)],bundle:true,format:'esm',
+      write:false,external:['three'],target:'es2022'
+    })
+    return {shortCircuit:true,format:'module',source:result.outputFiles[0].text}
+  }
+})
+const {armamentOptics}=await import(entry)
+hook.deregister()
+
+function setup(weapon){
+  const scene=new Scene(),view=new PerspectiveCamera()
+  view.position.set(0,5,10)
+  view.updateMatrixWorld()
+  const me={id:0,x:0,y:0,z:0,yaw:0,hp:100,team:0,weapon,vx:0,vy:0,vz:0}
+  const state={players:[me]}
+  const sockets={
+    gunR:new Vector3(1,1,-1),gunL:new Vector3(-1,1,-1),
+    railR:new Vector3(.9,.6,-1),railL:new Vector3(-.9,.6,-1),
+    chest:new Vector3(0,1.6,-.5)
+  }
+  for(let i=0;i<4;i++){
+    sockets['plume'+i+'R']=new Vector3(i+2,i,0)
+    sockets['plume'+i+'L']=new Vector3(-i-2,i,0)
+  }
+  const paint=armamentOptics(scene)
+  const fx=effects(scene,(_id,slot)=>sockets[slot],paint)
+  const objects=[]
+  scene.traverse(o=>{if(o.isMesh&&o.parent?.name==='Pilot light')objects.push(o)})
+  const gain=scene.userData.armamentLights
+  const live=name=>objects.filter(o=>o.name===name&&o.visible)
+  const bands=()=>live('Colour ribbon').map(o=>o.material.uniforms)
+  let time=0
+  function frame(dt,events=[],inside=false,quiet=false){
+    time+=dt
+    fx.update(state,events,me,dt,time,view,inside,undefined,quiet)
+    scene.updateMatrixWorld(true)
+  }
+  const target=new Vector3(.7,3,-18)
+  function event(type,point=target){
+    return {id:0,weapon,type,target:-1,x:point.x,y:point.y,z:point.z}
+  }
+  return {scene,fx,objects,live,bands,gain,frame,sockets,target,event}
+}
+function exact(a,b){assert.ok(a.distanceTo(b)<1e-6,`${a.toArray()} vs ${b.toArray()}`)}
+function endpoint(b){return b.origin.value.clone().addScaledVector(b.axis.value,b.span.value.x)}
+
+test('the live emitter follows recoil while the contact stays on the original ray',()=>{
+  const {fx,sockets,bands,frame,target,event}=setup(10)
+  frame(.01,[event('shot')])
+  assert.equal(bands().length,1)
+  exact(bands()[0].origin.value,sockets.gunL)
+  exact(endpoint(bands()[0]),target)
+  sockets.gunL.add(new Vector3(.34,.57,-.03))
+  frame(.044)
+  exact(bands()[0].origin.value,sockets.gunL)
+  exact(endpoint(bands()[0]),target)
+  frame(.087,[],true)
+  exact(endpoint(bands()[0]),target)
+  fx.clear()
+  assert.equal(bands().length,0)
+})
+
+test('a volley is divided by physical aperture, including both aimed pulse rays',()=>{
+  const {fx,sockets,frame,live,bands,event,target,gain}=setup(4)
+  const other=new Vector3(-6,.9,-18)
+  frame(.011,[event('burst'),event('burst',other)])
+  frame(.031)
+  assert.equal(bands().length,3)
+  for(const b of bands()){
+    const x=b.origin.value.x
+    exact(b.origin.value,x===0?sockets.chest:x>0?sockets.gunR:sockets.gunL)
+    exact(endpoint(b),x<0?other:target)
+    assert.equal(b.phase.value.y,Number(!x))
+  }
+  assert.equal(live('Chalk').length,2)
+  for(const ray of live('Chalk')){
+    const origin=ray.localToWorld(new Vector3(-.5,0,0))
+    const end=ray.localToWorld(new Vector3(.5,0,0))
+    exact(origin,origin.x>0?sockets.railR:sockets.railL)
+    exact(end,origin.x>0?target:other)
+    assert.equal(ray.material.uniforms.seed.value,1.31+(origin.x>0?0:3.451))
+  }
+  assert.equal(gain.lightCount.value,3)
+  assert.ok(gain.pulseLight.value.every(v=>v.w>0))
+  fx.clear()
+  assert.equal(gain.lightCount.value,0)
+  assert.ok(gain.pulseLight.value.every(v=>v.w===0))
+})
+
+test('remote jade rays travel to contact on the missile clock without firing early',()=>{
+  const {sockets,frame,bands,event,target}=setup(6)
+  frame(.01,[event('prime')])
+  assert.equal(bands().length,0)
+  frame(.1,[event('missile')])
+  frame(.18)
+  assert.equal(bands().length,8)
+  assert.equal(new Set(bands().map(b=>b.origin.value.x)).size,8)
+  for(const b of bands()){
+    assert.ok(Object.values(sockets).some(v=>v.distanceTo(b.origin.value)<1e-5))
+    assert.ok(endpoint(b).distanceTo(target)>1)
+  }
+  frame(.211)
+  for(const b of bands())exact(endpoint(b),target)
+})
+
+test('late deliveries retain a bounded, depth-tested pool and quiet mode suppresses filaments',()=>{
+  const {scene,fx,frame,live,bands,event,objects}=setup(5)
+  const delayed=Array.from({length:150},()=>event('shot'))
+  frame(.01,delayed)
+  assert.equal(bands().length,1)
+  assert.equal(bands()[0].phase.value.w,1)
+  assert.equal(live('Light filaments').length,1)
+  frame(.05,[],true,true)
+  assert.equal(live('Light filaments').length,0)
+  let seen=0
+  scene.traverse(o=>{
+    if(!o.isMesh||o.parent?.name!=='Pilot light')return
+    assert.equal(o,objects[seen++])
+    assert.ok(o.material.depthTest&&!o.material.depthWrite)
+    assert.ok(o.userData.noReflection&&o.layers.isEnabled(0))
+  })
+  assert.equal(seen,objects.length)
+  fx.dispose()
+  assert.equal(scene.children.length,0)
+  assert.equal(scene.userData.armamentLights,undefined)
+})

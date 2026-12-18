@@ -1,0 +1,222 @@
+import { clamp,seed,tau,V,east,up } from './fx-shapes.mjs'
+import { chunkById,chunkBuilding } from './destruction.mjs'
+import { rubbleMesh } from './demolition-effects-mesh.mjs'
+import { fragments,limits } from './demolition-effects-body.mjs'
+import { dustClouds } from './demolition-effects-dust.mjs'
+import { topple } from './demolition-effects-tower.mjs'
+
+// The server owns solids. These are transient visual pieces shed from a
+// contacted face, never an additional wall for the camera or the pilots.
+export function demolitionEffects(scene){
+  const mesh=rubbleMesh(scene,limits)
+  const bodies=Object.keys(limits).map((kind,i)=>fragments(kind,mesh.groups[i]))
+  const [walls,stones,glass,towers]=bodies
+  const failures=new Map()
+  const dust=dustClouds(scene,mesh.uniforms)
+  const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
+  let quality=2,reduced=false
+
+  function plane(c,e,source,secondary){
+    // For progressive failure there is no contact ray. Use an exposed
+    // vertical face, preferring the side that faced the original attacker.
+    const dx=source.x-c.x,dz=source.z-c.z
+    const x=(e.x-c.x)/c.w,y=(e.y-c.y)/c.h,z=(e.z-c.z)/c.d
+    if(secondary){
+      const score=(bit,v)=>c.faces&bit?v:-Infinity
+      const best=Math.max(score(1,dx),score(2,-dx),score(16,dz),score(32,-dz))
+      if(best===-Infinity)normal.set(0,1,0)
+      else if(best===score(1,dx))normal.set(1,0,0)
+      else if(best===score(2,-dx))normal.set(-1,0,0)
+      else normal.set(0,0,best===score(16,dz)?1:-1)
+    }else if(Math.abs(y)>Math.max(Math.abs(x),Math.abs(z))){
+      normal.set(0,Math.sign(y),0)
+    }else if(Math.abs(x)>Math.abs(z)){
+      normal.set(Math.sign(x),0,0)
+    }else normal.set(0,0,Math.sign(z||dz||1))
+    if(normal.y)side.copy(east)
+    else side.crossVectors(up,normal)
+    vertical.crossVectors(normal,side)
+    center.set(c.x+.5*c.w*normal.x,c.y+.5*c.h*normal.y,c.z+.5*c.d*normal.z)
+    if(secondary)first.copy(center)
+    else{
+      first.set(e.x,e.y,e.z)
+      // A curved or stepped facade can be inset from the cell boundary.
+      center.addScaledVector(normal,offset.subVectors(first,center).dot(normal))
+    }
+    first.addScaledVector(normal,.08)
+  }
+
+  function panels(c,key,width,height,delay,secondary,energy,scale){
+    const building=chunkBuilding(c.building)
+    const wheel=building?.landmark?.key==='wheel'
+    const cargo=building?.kind==='cargo'||wheel
+    const skin=cargo?(wheel||c.building%6===3?3:2):Number(c.glass&&!normal.y)
+    const columns=secondary||width<1.68||scale<.35?1:width>4?3:2
+    const rows=secondary||height<2.65||scale<.35?1:height>5?3:2
+    for(let i=0;i<columns*rows;i++){
+      const k=key+i*91
+      const lag=delay+seed(k+1)*.084
+      const b=walls.take(k,-lag,5.68,skin)
+      b.defer=secondary
+      const x=((i%columns+.5)/columns-.5)*width
+      const y=((Math.floor(i/columns)+.5)/rows-.5)*height
+      const thickness=cargo?.11:.21+.21*seed(k+2)
+      const fragment=secondary?.23+.24*seed(k+5):1
+      b.size.set(width/columns*(.63+.36*seed(k+3))*fragment,
+        height/rows*(.49+.45*seed(k+4))*fragment,thickness)
+      b.p.copy(center).addScaledVector(side,x).addScaledVector(vertical,y)
+        .addScaledVector(normal,-.38*thickness)
+      b.face.copy(normal)
+      const push=(.96+seed(k+5))*(secondary?.72:1+energy)
+      b.v.copy(normal).multiplyScalar(push).addScaledVector(side,(i%2?1:-1)*(.42+seed(k+6)))
+      b.v.y+=secondary?-.4:seed(k+7)*1.52
+      b.rotation.setFromAxisAngle(normal.y?east:up,normal.y?-normal.y*Math.PI/2:Math.atan2(normal.x,normal.z))
+      b.axis.copy(side).addScaledVector(normal,seed(k+8)-.5)
+        .addScaledVector(vertical,seed(k+9)-.5).normalize()
+      b.spin=(1.17+seed(k+10)*4.2)*(secondary?.67:1)
+      if(!normal.y){
+        b.hinge=(secondary?.28:.134)+seed(k+11)*.109
+        b.tip=(.16+seed(k+12)*.48)*Math.min(1,3.6/b.size.y)
+      }
+    }
+  }
+
+  function spray(group,count,key,area,energy,delay,secondary){
+    const pane=group===glass
+    for(let i=0;i<count;i++){
+      const k=key+i*43
+      const b=group.take(k,-delay-seed(k+1)*.068,1.63+seed(k+2)*1.74)
+      const scale=.044+seed(k+3)**3*(pane?.31:.57)*energy
+      b.size.set(scale,scale*(.53+seed(k+4)*.86),scale*(pane?.021:.39+.43*seed(k+5)))
+      const a=seed(k+6)*tau,r=seed(k+7)**.6
+      offset.copy(side).multiplyScalar(Math.cos(a)*r).addScaledVector(vertical,Math.sin(a)*r)
+      b.p.copy(first).addScaledVector(offset,area)
+      const speed=(pane?1.4:1)*energy*(1.1+seed(k+8)*6.4)/(scale+.76)
+      b.v.copy(normal).multiplyScalar(speed).addScaledVector(offset,speed*1.35)
+      b.v.y+=secondary?-1.8:1.14+2.58*seed(k+9)
+      b.axis.set(seed(k+10)-.5,seed(k+11)-.5,seed(k+12)-.5).normalize()
+      b.rotation.setFromAxisAngle(b.axis,tau*seed(k+13))
+      b.spin=(6+seed(k+14)*23)*(reduced?.22:1)
+      if(!secondary&&!reduced&&i%5===0)b.heat=1.38*energy
+    }
+  }
+
+  function fracture(c,e,who,weight,originY,load){
+    const secondary=e.amount===0,opened=!e.blocked
+    const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
+    plane(c,e,who,secondary)
+    const width=normal.x?c.d:c.w,height=normal.y?c.d:c.h
+    const area=Math.min(width,height)
+    if(secondary){
+      first.addScaledVector(side,(seed(key+52)-.5)*width*.87)
+        .addScaledVector(vertical,(seed(key+47)-.5)*height*.81)
+    }
+    const delay=secondary?.076+Math.min(.51,Math.max(0,c.y-originY)*.0068):0
+    const energy=secondary?.65:(.44+.57*Math.sqrt(clamp(e.amount/127))+(opened?.3:0))
+    const count=weight*(secondary?Math.min(1,11/load):1)
+    if(opened&&!reduced)panels(c,key,width,height,delay,secondary,energy,weight)
+    const amount=Math.round((opened?secondary?14:36:14)*energy*count)
+    const radius=Math.max(.11,Math.min(area*.29,opened?1.85:.61))
+    spray(stones,amount,key+336,radius,energy,delay,secondary)
+    if(c.glass&&!normal.y)spray(glass,Math.round(amount*1.47),key+701,radius,energy,delay,secondary)
+
+    const size=opened?secondary?(3.7+.89*area)*(.67+.71*seed(key+29)):1.05+.28*area:1.15
+    const lobes=1+Math.round(count*(opened?secondary?2:7:2))
+    for(let i=0;i<lobes;i++){
+      const k=key+40*i
+      const a=tau*(i+.44*seed(k+1))/lobes
+      const dist=i?size*(.36+.74*seed(k+2)):0
+      offset.copy(side).multiplyScalar(Math.cos(a)*dist).addScaledVector(vertical,Math.sin(a)*dist)
+        .addScaledVector(normal,(.41+.68*seed(k+3))*energy)
+      const r=size*energy*(i?.4+.44*seed(k+4):1)
+      const life=opened?(secondary?2.01:1.34)+seed(k+5)*.78:.86+seed(k+6)*.6
+      const heat=i||secondary||reduced?0:energy
+      dust.puff(k,first.x,first.y,first.z,offset.x,offset.y+.22,offset.z,r,life,
+        opened?secondary?.69:.66:.57,delay+(i?.025+.08*seed(k+7):0),heat)
+    }
+  }
+
+  function plume(b){
+    // Dust peels away from the moving sections and is left in their wake.
+    const key=b.key+Math.floor(b.age*21)
+    const x=b.p.x-b.face.x*b.size.x*.37
+    const z=b.p.z-b.face.z*b.size.z*.37
+    const r=Math.min(8,.51*b.size.x)*(.61+.56*seed(key))
+    const a=seed(key+1)*tau
+    dust.puff(key,x,b.p.y-b.size.y*.34,z,r*.53*Math.cos(a),-.63,
+      r*.53*Math.sin(a),r,1.39+seed(key+2),.88,0,0)
+  }
+
+  function land(b,speed){
+    const r=Math.min(b.tower?11:4,(b.tower?.48:.22)*Math.max(b.size.x,b.size.y)+.061*speed)
+    const n=b.tower?7:quality===2?2:1
+    if(b.tower){
+      first.copy(b.p)
+      first.y=b.floor+.21
+      normal.copy(up)
+      side.copy(east)
+      vertical.set(0,0,1)
+      const amount=quality===2?19:9
+      spray(stones,amount,b.key+91,Math.min(8,b.size.x*.4),1.46,0,false)
+      if(b.skin>=5)spray(glass,amount,b.key+371,Math.min(6,b.size.z*.4),1.15,0,false)
+    }
+    for(let i=0;i<n;i++){
+      const k=b.key+71*i,a=i*tau/n+seed(k+1)*.94
+      dust.puff(k,b.p.x,b.floor+.34,b.p.z,r*.91*Math.cos(a),r*.21,
+        r*.91*Math.sin(a),r*(1+.38*seed(k+2)),(b.tower?2.24:.92)+seed(k+3),b.tower?.94:.61,i*.024,0,b.tower?1:.62)
+    }
+  }
+
+  function update(state,events,me,dt,clock,camera,inside=false,weather,motion=false){
+    if(!state)return clear()
+    if(motion&&!reduced)clear()
+    reduced=motion
+    let originY=Infinity,load=0
+    for(const e of events){
+      if(e.type!=='fracture'||!Number.isFinite(e.y))continue
+      originY=Math.min(originY,e.y)
+      load++
+    }
+    if(load){
+      failures.clear()
+      let left=32
+      for(const e of events){
+        if(e.type!=='fracture'||!Number.isFinite(e.x+e.y+e.z+e.amount+e.weapon))continue
+        const distance=camera.position.distanceTo(e)
+        if(distance>190)continue
+        const c=chunkById(e.target)
+        if(!c)continue
+        if(e.amount===0&&!e.blocked&&!reduced){
+          const window=failures.get(c.building)
+          if(!window)failures.set(c.building,{first:c,last:c.id})
+          else{
+            if(c.id<window.first.id)window.first=c
+            if(c.id>window.last)window.last=c.id
+          }
+        }
+        const weight=(reduced?.19:quality===0?.4:quality===1?.69:1)
+          *(distance>110?.21:distance>55?.55:1)
+        fracture(c,e,state.players?.[e.id]??me??camera.position,weight,originY,load)
+        if(!--left)break
+      }
+      for(const {first,last} of failures.values())topple(towers,first,last,state.damageChunks,quality)
+    }
+    mesh.update(weather)
+    const step=Math.max(0,Math.min(dt,.1))
+    for(const pool of bodies){
+      pool.update(step,state.damageChunks,load>0,camera,inside,land,dust.shadow,plume)
+    }
+    dust.update(step,camera,inside,weather,reduced,quality)
+  }
+  function clear(){
+    for(const pool of bodies)pool.clear()
+    failures.clear()
+    dust.clear()
+  }
+  function dispose(){
+    mesh.dispose()
+    dust.dispose()
+  }
+  function setQuality(q){quality=q}
+  return {setQuality,update,clear,dispose}
+}

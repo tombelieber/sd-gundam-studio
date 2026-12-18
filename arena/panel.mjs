@@ -1,0 +1,225 @@
+import {isPublicRoom,isRelay} from './network-admission.mjs'
+import {guide} from './pilot-guide.mjs'
+import {credits} from './credits.mjs'
+import {cleanName} from './options.mjs'
+
+export const el=id=>document.getElementById(id)
+export const lang=()=>document.documentElement.lang
+export const t=(en,zh)=>lang()==='zh-HK'?zh:en
+let toastTimer
+export function toast(text){
+  const n=el('notice')
+  el('panel').open?el('panel').append(n):document.body.append(n)
+  n.textContent=text
+  n.className='visible'
+  clearTimeout(toastTimer)
+  toastTimer=setTimeout(()=>{n.className=''},2000)
+}
+const button=(id,text,primary=false)=>'<button class="'+(primary?'primary':'ghost')+'" id="'+id+'">'+text+'</button>'
+
+export function panel(options,actions){
+  const dialog=el('panel'),body=el('body')
+  let page='',exit,prevFocus,view
+  function clear(){
+    if(!dialog.open)return
+    view?.abort()
+    page=''
+    dialog.close()
+    el('notice').className=''
+    prevFocus?.focus({preventScroll:true})
+    prevFocus=null
+  }
+  function dismiss(){
+    if(!dialog.open)return
+    if(exit)return exit()
+    clear()
+    actions.dismiss()
+  }
+  function show(kind,title,html,done){
+    // Outstanding work belongs to exactly one screen. Closing or replacing
+    // a credential prompt must also cancel the pending launch.
+    view?.abort()
+    view=new AbortController()
+    const fresh=!dialog.open
+    page=kind
+    exit=done
+    body.scrollTop=0
+    body.innerHTML=html
+    el('heading').textContent=title
+    el('close').ariaLabel=t('Close','關閉')
+    if(fresh){
+      prevFocus=document.activeElement
+      actions.open()
+      dialog.showModal()
+    }
+    el('close').focus({preventScroll:true})
+    return view.signal
+  }
+  dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss()})
+  el('close').onclick=dismiss
+  dialog.addEventListener('click',e=>{
+    if(e.target!==dialog)return
+    const {top,left,right,bottom}=dialog.getBoundingClientRect()
+    if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)dismiss()
+  })
+  function about(done){
+    show('credits',t('Map & credits','地圖及鳴謝'),credits(lang()),done)
+  }
+  function help(done){
+    show('guide',t('Controls','操作指南'),guide(t)+button('mapCredits',t('Map & credits','地圖及鳴謝')),done)
+    el('mapCredits').onclick=()=>about(()=>help(done))
+  }
+  function callSign(){
+    show('name',t('Offline pilot','離線機師名稱'),
+      '<form><label for="identity">'+t('Name for practice and free flight · Up to 16 characters','AI 練習及自由飛行使用嘅名稱，最多 16 個字')+
+      '</label><input id="identity" maxlength="32" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done">'+
+      button('saveName',t('Save','儲存'),true)+'</form>')
+    const field=el('identity')
+    field.value=options.name
+    if(matchMedia('(pointer:fine)').matches){
+      field.focus()
+      field.select()
+    }
+    field.form.onsubmit=e=>{
+      e.preventDefault()
+      options.name=cleanName(field.value)
+      actions.edit('name')
+      dismiss()
+    }
+  }
+  function settings(done){
+    const select=(id,title,values,labels)=>'<label>'+title+'<select id="'+id+'">'+values.map((k,i)=>
+      '<option value="'+k+'">'+labels[i]+'</option>').join('')+'</select></label>'
+    const range=(key,title,min,max,step)=>'<label>'+title+'<input id="'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'"></label>'
+    const toggle=(key,title)=>'<label>'+title+'<input id="'+key+'" type="checkbox"></label>'
+    const locale=t(['Dynamic','Clear','Thunderstorm','Sunset','Night'],['動態','晴朗','雷雨','黃昏','夜景'])
+    show('settings',t('Settings','設定'),'<div id="prefs">'+
+      select('quality',t('Graphics','畫質'),['auto','2','1','0'],t(['Adaptive','High','Balanced','Performance'],['自動調節','高','平衡','效能優先']))+
+      select('weather',t('Weather','天氣'),['auto','sun','storm','sunset','night'],locale)+
+      range('sensitivity',t('Aim sensitivity','瞄準靈敏度'),.2,4,.05)+
+      range('volume',t('Volume','音量'),0,1,.02)+
+      toggle('reduced',t('Reduce camera motion','減少鏡頭晃動'))+
+      toggle('markers',t('Landmark names in flight','飛行時顯示地標'))+
+      toggle('hints',t('Control hints','操作提示'))+
+      toggle('diagnostics',t('Frame rate and latency','幀率及延遲'))+
+      select('theme',t('Menu appearance','選單外觀'),['auto','light','dark'],t(['System','Light','Dark'],['跟隨系統','淺色','深色']))+
+      '</div><div class="panel-row">'+button('mapCredits',t('Map & credits','地圖及鳴謝'))+button('done',t('Done','完成'),true)+'</div>',done)
+    for(const field of el('prefs').querySelectorAll('input,select')){
+      const key=field.id
+      if(key==='theme')field.value=document.documentElement.dataset.theme||'auto'
+      else if(field.type==='checkbox')field.checked=options[key]
+      else field.value=key==='volume'&&options.muted?0:options[key]
+      field.oninput=()=>{
+        if(key==='theme'){
+          document.documentElement.dataset.theme=field.value
+          try{localStorage.studioTheme=field.value}catch{}
+          return
+        }
+        if(key==='volume')options.muted=false
+        options[key]=field.type==='checkbox'?field.checked:field.type==='range'?+field.value:field.value
+        actions.edit(key)
+      }
+    }
+    el('done').onclick=dismiss
+    el('mapCredits').onclick=()=>about(()=>settings(done))
+  }
+  function copyLink(room){
+    const url=new URL('/play',location.href)
+    url.hash=new URLSearchParams({room}).toString()
+    const copy=el('shareRoom')
+    copy.querySelector('span').textContent=url.href
+    copy.ariaLabel=t('Copy invitation link','複製邀請連結')
+    copy.onclick=async()=>{
+      copy.setAttribute('aria-busy','true')
+      try{
+        await navigator.clipboard.writeText(url.href)
+        if(copy.isConnected)toast(t('Invite copied','已複製邀請連結'))
+      }catch{
+        if(!copy.isConnected)return
+        const r=document.createRange(),s=getSelection()
+        r.selectNodeContents(copy.querySelector('span'))
+        s.removeAllRanges()
+        s.addRange(r)
+        let ok=false
+        try{ok=document.execCommand('copy')}catch{}
+        toast(ok?t('Invite copied','已複製邀請連結'):t('Select and copy the link','請選取並複製連結'))
+      }finally{copy.removeAttribute('aria-busy')}
+    }
+  }
+  const linkMarkup=()=>'<button class="copy-line" id="shareRoom"><span></span><svg><use href="#copy"/></svg></button>'
+  function modes(){
+    const title=t(['Deck control','Sky relay'],['甲板搶點','維港接力'])
+    const info=t([
+      'Hold the centre of the flight deck. Flank through cover or dive in from the air.',
+      'Fight over Central, Tsim Sha Tsui and Wan Chai. A new airspace opens every minute.'
+    ],[
+      '守住甲板中央。可以利用掩體包抄，亦可以從高空突襲。',
+      '由中環飛到尖沙咀，再轉去灣仔。每分鐘轉移一次空中據點。'
+    ])
+    const choices=title.map((name,i)=>
+      '<button class="mode-option" id="type'+i+'" aria-pressed="'+(i===+options.relay)+'"><svg><use href="#'+
+      (i?'flight':'shield')+'"/></svg><span><b>'+name+'</b>'+info[i]+'</span></button>').join('')
+    show('modes',t('Battle mode','對戰模式'),choices+
+      '<p>'+t('5v5 · 3 minutes. Applies to quick match, friend rooms and AI practice.','5 對 5，限時三分鐘。適用於快速對戰、朋友房同 AI 練習。')+'</p>')
+    for(let i=0;i<2;i++)el('type'+i).onclick=()=>{
+      options.relay=!!i
+      actions.edit('relay')
+      dismiss()
+    }
+  }
+  function invite(room){
+    show('invite',t('Friend room','朋友房')+'　/　'+(isRelay(room)?t('Sky relay','維港接力'):t('Deck control','甲板搶點')),
+      '<p>'+t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
+        '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。')+'</p>'+
+      linkMarkup()+button('enter',t('Join room','加入房間'),true))
+    copyLink(room)
+    el('enter').onclick=()=>actions.launch('online',room)
+  }
+  function pause(){
+    const {online,flight,room}=actions.status()
+    const canShare=online&&!isPublicRoom(room)
+    const again=()=>pause()
+    show('pause',online?t('In battle','對戰中'):t('Paused','已暫停'),
+      (online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
+      (canShare?linkMarkup():'')+button('resume',t('Resume','繼續'),true)+
+      '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
+      (flight?'<div class="panel-row">'+button('clearView',t('Toggle HUD','切換儀表'))+button('lap',t('Restart circuit','重開計時賽'))+'</div>':'')+
+      button('leave',flight?t('Back to hangar','返回機庫'):t('Leave match','離開對戰')),
+      actions.resume)
+    el('resume').onclick=actions.resume
+    el('controlHelp').onclick=()=>help(again)
+    el('tune').onclick=()=>settings(again)
+    el('leave').onclick=actions.leave
+    if(flight){
+      el('lap').onclick=()=>actions.launch('circuit')
+      el('clearView').onclick=()=>{actions.toggle();actions.resume()}
+    }
+    if(canShare)copyLink(room)
+    el('resume').focus()
+  }
+  function connecting(){
+    show('connecting',t('Connecting','連線中'),'<div class="busy" aria-busy="true">'+
+      t('Joining the battle…','正在加入對戰…')+'</div>'+button('cancel',t('Cancel','取消')),actions.leave)
+    el('cancel').onclick=actions.leave
+  }
+  function disconnected(why,room){
+    const reasons={
+      'Already playing':['This pilot is already in that match. Leave the other tab before joining again.','呢個帳戶已加入同一場對戰。請先喺另一個分頁離場。'],
+      'Sign in again':['Your session ended. Sign in again to return to battle.','登入已過期，請重新登入再加入對戰。'],
+      'Room full':['All ten seats are taken.','十個座位已滿。'],
+      'Friend rooms are busy. Try again.':['Friend rooms are busy. Try again.','朋友房暫時繁忙，請再試。'],
+      'Match nearly over. Try again.':['That battle is ending. Try the next one.','呢場對戰即將完結，請加入下一場。'],
+      'All matches are busy':['All public matches are full.','所有公開對戰已滿。'],
+      'Connection timed out':['The server took too long to respond.','伺服器未有回應。'],
+      'Invalid pilot or outdated client':['Reload this page for the latest version.','請重新載入最新版本。']
+    }
+    show('lost',t('Disconnected','連線中斷'),'<p>'+t(...(reasons[why]||[
+      'No connection to the arena. You can still practise or fly offline.','未能連線到對戰伺服器。你仍然可以離線練習或自由飛行。'
+    ]))+'</p>'+button('rejoin',t('Try again','再試一次'),true)+
+      '<div class="panel-row">'+button('offline',t('Practice vs AI','AI 練習'))+button('quit',t('Hangar','機庫'))+'</div>',actions.leave)
+    el('rejoin').onclick=()=>actions.launch('online',room)
+    el('offline').onclick=()=>actions.launch(isRelay(room)?'relay':'practice')
+    el('quit').onclick=actions.leave
+  }
+  return {show,clear,dismiss,modes,invite,pause,connecting,disconnected,settings,callSign,help,get page(){return page}}
+}

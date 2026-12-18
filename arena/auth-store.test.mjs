@@ -1,0 +1,102 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {createStore} from './auth-store.mjs'
+import {checkSite,readToken,sessionCookie,sessionSeconds,token} from './auth-scope.mjs'
+
+// Run the production queries, including DELETE RETURNING and counter guards,
+// on a disposable in-memory SQLite database.
+function storage(t) {
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  return createStore({
+    sql:{
+      exec(text,...args) {
+        if(text.startsWith('CREATE TABLE'))return db.exec(text)
+        const result=db.prepare(text).all(...args)
+        return {toArray:()=>result}
+      }
+    },
+    transactionSync(fn) {
+      db.exec('BEGIN')
+      try{
+        const result=fn()
+        db.exec('COMMIT')
+        return result
+      }catch(error){
+        db.exec('ROLLBACK')
+        throw error
+      }
+    }
+  })
+}
+
+test('challenges are bound to a ceremony and origin, one-time and expire even without cleanup',t=>{
+  const db=storage(t)
+  const p={flow:'flow',purpose:'login',origin:'https://example.test',challenge:'challenge',client:'one'}
+  assert.equal(db.begin(p,1),true)
+  assert.equal(db.consume('flow','login','https://other.test',2),undefined)
+  assert.equal(db.consume('flow','register',p.origin,3),undefined)
+  assert.equal(db.consume('flow','login',p.origin,4).challenge,p.challenge)
+  assert.equal(db.consume('flow','login',p.origin,5),undefined)
+  assert.equal(db.begin(p,6),true)
+  assert.equal(db.consume('flow','login',p.origin,120006),undefined)
+})
+
+test('per-client enrollment caps do not block existing pilots or outlive their window',t=>{
+  const db=storage(t)
+  const p={purpose:'register',origin:'https://example.test',challenge:'challenge',client:'one'}
+  for(let i=0;i<20;i++)assert.equal(db.begin({...p,flow:String(i)},1),true)
+  assert.equal(db.begin({...p,flow:'excess'},2),false)
+  assert.equal(db.begin({...p,flow:'existing',purpose:'login'},2),true)
+  assert.equal(db.begin({...p,flow:'other',client:'two'},3),true)
+  assert.equal(db.begin({...p,flow:'reopen'},600001),true)
+})
+
+test('a replay, a duplicate credential and a concurrent lower counter never create sessions',t=>{
+  const db=storage(t)
+  const key={id:'test',handle:'caller',publicKey:new Uint8Array([1,2,3]),counter:1,name:'Sun'}
+  assert.ok(db.issue(key,true,'session',1))
+  assert.equal(db.issue({...key,name:'Changed'},true,'duplicate',2),null)
+  assert.equal(db.issue({...key,id:'other'},true,'alias',2),null)
+  assert.equal(db.issue(key,false,'replay',2),null)
+  assert.ok(db.issue({...key,counter:4},false,'newer',2))
+  assert.equal(db.issue({...key,counter:3},false,'older',3),null)
+  assert.equal(db.find(key.id).name,'Sun')
+  assert.equal(db.find(key.id).counter,4)
+  for(const digest of ['duplicate','alias','replay','older'])assert.equal(db.session(digest,4),null)
+  assert.equal(db.session('session',1+sessionSeconds*1000),null)
+})
+
+test('synced passkeys with no counter work and revocations cover active shards',t=>{
+  const db=storage(t)
+  const key={id:'test',handle:'caller',publicKey:new Uint8Array([1,2,3]),counter:0,name:'月'}
+  db.issue(key,true,'session',1)
+  for(const shard of ['invite/2','public/0','invite/2']){
+    assert.equal(db.session('session',2,shard).name,key.name)
+  }
+  for(let i=0;i<7;i++)assert.ok(db.issue(key,false,'renew'+i,i+3))
+  const {removed}=db.issue(key,false,'latest',11)
+  assert.equal(removed.length,1)
+  assert.equal(removed[0].token_hash,'session')
+  assert.deepEqual(JSON.parse(removed[0].shards),['invite/2','public/0'])
+  assert.equal(db.session('session',12),null)
+  assert.equal(db.drop('latest').length,1)
+  assert.equal(db.session('latest',12),null)
+})
+
+test('session cookies are host-only, HttpOnly and Secure on the public origin',()=>{
+  const request=new Request('https://sd-gundam-studio.tomtang3.ai/auth/session')
+  const site=checkSite(request,'GET')
+  const value=token(),header=sessionCookie(site,value)
+  assert.match(header,/^__Host-Pilot=[0-9a-f]{64}; Max-Age=604800; Path=\/; HttpOnly; SameSite=Lax; Secure$/)
+  assert.match(sessionCookie(site,''),/Max-Age=0;/)
+  const pair=header.split(';')[0]
+  const parse=cookie=>readToken(new Request(request,{headers:{cookie}}),site)
+  assert.equal(parse(pair),value)
+  assert.equal(parse(pair+'; '+pair),null)
+  assert.equal(parse(pair+'; __Host-Pilot'),null)
+  assert.equal(parse(pair+'; __Host-Pilot ='+value),null)
+  assert.equal(parse('Pilot-local='+value),null)
+  assert.throws(()=>checkSite(new Request('http://example.test/auth/session'),'GET'))
+})

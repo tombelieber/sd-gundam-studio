@@ -1,0 +1,162 @@
+import * as T from 'three'
+import {recoilTrace} from './recoil.mjs'
+import {motion} from './weapon-motion.mjs'
+import {forearms} from './forearms.mjs'
+import {viewAim} from './aim-view.mjs'
+
+const {damp,clamp,smoothstep}=T.MathUtils
+const sides=['R','L']
+const {PI}=Math
+
+function hand(){
+  return {age:1,weight:0,chain:0,profile:'rifle'}
+}
+function impulse(hand,weight,profile='rifle'){
+  hand.chain=hand.age<.59?(hand.chain+1)%4:0
+  hand.age=0
+  hand.profile=profile
+  hand.weight=weight*[1,.78,.69,.77][hand.chain]
+}
+
+export function firstPerson(scene,assets,fleet){
+  const operator=forearms(scene,assets)
+  const aim=viewAim()
+  const sway=motion()
+  const hands={L:hand(),R:hand()}
+  const frame=new T.Object3D(),sight=new T.Vector3()
+  const ports=new Map()
+  const parts={gun:'rifle',saber:'hand',blade:'hand',tip:'hand',shield:'hand',edge:'hand',rail:'rail'}
+  const scratch=new T.Matrix4(),translation=new T.Matrix4()
+  let pilotId=-1,lean=0,boost=0,thrust=0
+
+  function bind(pilot,side,part,base,offset=0){
+    frame.updateMatrix()
+    const pose=offset?scratch.copy(frame.matrix).multiply(translation.makeTranslation(0,offset,0)):frame.matrix
+    const mat=operator.place(side,part,pose,base)
+    if(!mat)return
+    for(const prefix in parts){
+      if(parts[prefix]!==part)continue
+      const id=prefix+side,anchor=pilot.anchors[id]
+      if(anchor)ports.set(id,anchor.getWorldPosition(new T.Vector3()).applyMatrix4(mat))
+    }
+  }
+  function anchor(id,name){
+    return id===pilotId&&ports.has(name)?ports.get(name).clone():fleet.anchor(id,name)
+  }
+
+  function update(inside,me,events,dt,t,camera,weather,reduced,contacts){
+    ports.clear()
+    if(!inside){pilotId=-1;return}
+    const pilot=fleet.pilot(me.id)
+    const n=pilot.byName,gear=pilot.mesh.userData.gear,act=pilot.mesh.userData.cue
+    if(!gear)return
+    if(pilotId!==me.id){
+      sway.reset()
+      lean=boost=thrust=0
+      for(const side of sides)Object.assign(hands[side],hand())
+    }
+    pilotId=me.id
+    operator.begin(pilot,camera,weather)
+    const power=reduced?.21:1
+    lean=damp(lean,clamp((me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))/30,-1,1),10,dt)
+    boost=damp(boost,me.dashing?1:0,11,dt)
+    thrust=damp(thrust,clamp(me.vy/25,-1,1),13,dt)
+    const drag=sway.update(dt,me.yaw,me.pitch,Math.hypot(me.vx,me.vy,me.vz),lean,-thrust,me.dashing,reduced)
+    const x=drag.x,y=drag.y
+    const pulse=Math.sin(t*2.54)*.008*power
+    for(const side of sides)hands[side].age+=dt
+    for(const e of events)if(e.id===me.id){
+      if(e.type==='shot'&&[2,9,10].includes(e.weapon))impulse(hands[e.hand===2||e.weapon===10?'L':'R'],1)
+      else if(e.type==='shot'||e.type==='burst'||e.type==='missile'){
+        for(const side of sides)impulse(hands[side],e.weapon===5?.71:e.weapon===4?.59:e.weapon===6?.29:.64,e.weapon===7?'railgun':'heavy')
+      }
+    }
+    const projection=camera.projectionMatrix.elements
+    const halfY=1/projection[5],halfX=1/projection[0]
+    const fit=clamp(camera.aspect/1.56,.45,1)
+    const size=fit**.65
+    const linked=gear.id==='linked'
+    const blades=gear.id==='blades'
+    const position=(sx,sy,depth,scale)=>{
+      frame.position.set((sx+x)*depth*halfX,(sy+y)*depth*halfY,-depth)
+      frame.scale.setScalar(scale*size)
+    }
+    const chest=sight.set(0,-.75*halfY,-.91).applyMatrix4(camera.matrixWorld)
+    ports.set('chest',chest.clone())
+    for(const side of sides){
+      const sign=side==='R'?1:-1
+      const hand=hands[linked?'L':side]
+      const effect=hand.weight*power
+      const recoil=recoilTrace(hand.profile,hand.age)
+      const kick=recoil.wrist.z*effect
+      const climb=recoil.pitch*effect
+      const hard=recoil.barrelPiston*effect
+      const roll=recoil.twist*effect
+      const guarding=gear.panels[side]>.03
+      const stow=1-smoothstep(gear.draw,.18,1)
+      const set=n['Set.'+side]
+      const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
+      const holder=blades?n['Petal.'+side]:set
+      const held=holder&&holder.scale.x>.04&&holder.scale.y>.04&&holder.scale.z>.04
+      const gun=held&&!blades&&!guarding
+      const forward=1.135-1.8*kick-.27*hard+.016*effect*Math.max(0,1-hand.age/.018)
+      const sw=sign*.012*Math.sin(t*1.71)*power
+      const run=boost*power
+      if(gun){
+        // The joined rifle has two barrels on one axis. The rear receiver
+        // is left-handed in the authored assembly, the right slides forward.
+        const shift=linked?-.555:sign*(side==='R'?.588:.61)
+        const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*recoil.wrist.x*effect
+        const sy=(linked?-.516:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+recoil.wrist.y*effect+.021*thrust*power
+        position(sx,sy,forward,linked?.284:.338)
+        const rollSide=linked?-1:sign
+        frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7,
+          shift*.134*fit+.055*hard*rollSide+drag.yaw,
+          drag.roll+rollSide*(.048+.15*run+roll),'YXZ')
+        frame.rotateY(PI)
+        frame.rotateX(PI/2)
+        const front=(linked?3.406:0)-.7*hard
+        aim(frame,pilot,camera,contacts,side,false,front)
+        if(!linked||side==='L'){
+          bind(pilot,side,'rifle',set,-.7*hard)
+          bind(pilot,side,'hand',set)
+        }else{
+          bind(pilot,side,'rifle',set,front)
+          frame.rotation.set(1.36,-.52,-.81,'YXZ')
+          position(.61+sw,-.72+.36*kick-.86*stow,forward,.285)
+          bind(pilot,side,'hand',wrist)
+        }
+      }else if(held&&blades&&!guarding){
+        const swiping=act&&act.weapon===1&&(act.key==='finish'||(act.key==='back')===(side==='L'))
+        const cut=swiping?Math.sin(PI*smoothstep(act.progress,0,.95)):0
+        const anticipation=swiping&&act.elapsed<0?Math.sin(PI*clamp(-act.elapsed/.08,0,1)):0
+        // Rotate about the grip, exposing the plated fingers and the rose
+        // emitter at rest. Hold one guard high while its mate cuts across.
+        const raised=side==='R'?1:0
+        const reach=.583+sw-.46*cut+anticipation*.139
+        const height=-.595+.054*raised+pulse-.84*stow+cut*.32-.067*run
+        position(sign*reach,height,1.081-.11*cut+.06*raised,.354)
+        frame.rotation.set(.94+.063*raised-.62*cut+anticipation*.201+drag.pitch,
+          sign*(.42+1.18*cut-.23*anticipation)+drag.yaw,
+          -sign*(2.08-.53*cut-stow*.34-.12*run)+drag.roll,'YXZ')
+        frame.rotateY(PI);frame.rotateX(PI/2)
+        bind(pilot,side,'hand',holder)
+      }else if(wrist&&elbow){
+        const lift=gear.panels[side]
+        const charge=act?.weapon===8||act?.weapon===6?1:0
+        position(sign*(.68-.134*lift)+sw,-.77+pulse+.38*lift-.65*stow+.073*charge,1.14-.18*lift,.347)
+        frame.rotation.set(1.5-.26*lift,PI-sign*(.16+lift*.52),sign*(.68+lift*.36),'YXZ')
+        bind(pilot,side,'hand',wrist)
+      }
+      if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){
+        position(sign*.876,-.83-.66*stow+1.27*kick,.83,.37)
+        frame.rotation.set(.174+climb,sign*.12,-sign*.18,'YXZ')
+        frame.rotateY(PI);frame.rotateX(-PI/2)
+        aim(frame,pilot,camera,contacts,side,true)
+        bind(pilot,side,'rail',n['Offset.'+side])
+      }
+    }
+    operator.shields(pilot,gear,t,reduced)
+  }
+  return {update,anchor,render:operator.render,prepare:operator.prepare}
+}

@@ -1,0 +1,267 @@
+import { arsenal } from './arsenal.mjs'
+import { blocked } from './map.mjs'
+import { relayAt } from './relay.mjs'
+import { center, face, impact, pickTarget, range, sector, trace } from './sim-aim.mjs'
+import { mitigate, posture } from './sim-defense.mjs'
+import { displace } from './sim-flight.mjs'
+import { contact } from './sim-structures.mjs'
+
+export const cooldowns = [7, 10, 8]
+const gun = Symbol('weapons')
+const identity = Symbol('identity')
+const charge = (p, amount) => { p.sp = Math.min(100, p.sp + amount) }
+
+function emit(state, type, p, q, at, data) {
+  state.events.push({ type, id: p.id, target: q?.id ?? -1, ...at, ...data })
+}
+
+export function arm(p) {
+  p.guard = 0
+  p.stow = false
+  p[identity] ??= Symbol()
+  p[gun] = {
+    selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
+    pending: null, salvo: null, brokenUntil: 0, ping: false, nextPing: 0, contributors: new Map()
+  }
+}
+
+function pulse(state, p) {
+  let total = 0
+  for (const ally of state.players) {
+    if (ally.team !== p.team || ally.hp <= 0 || range(p, ally) > 16) continue
+    if (blocked(center(p), center(ally), 0, state.damageChunks)) continue
+    const amount = Math.min(ally.maxHp - ally.hp, ally === p ? 115 : 165)
+    ally.hp += amount
+    total += amount
+  }
+  p.healing += total
+  charge(p, total * .053)
+  emit(state, 'heal', p, p, center(p), { amount: total })
+}
+
+function salvo(state, p, g, spec) {
+  const remote = p.weapon === 6
+  const targets = sector(state, p, spec.range, remote ? .68 : .93)
+  if (!remote) targets.length = Math.min(1, targets.length)
+  const origin = center(p)
+  if (!targets.length) {
+    const at = impact(p, spec.range, state.damageChunks)
+    emit(state, 'missile', p, null, at, { weapon: p.weapon })
+    g.salvo = { hits: [{ p, origin, at, weapon: p.weapon }], time: state.time + spec.flight }
+    return
+  }
+  // Divide exactly eight beams among visible targets, nearest first.
+  // Retain launch position and weapon even if the pilot moves or swaps.
+  const hits = targets.map((q, i) => {
+    const beams = Math.floor((8 + targets.length - 1 - i) / targets.length)
+    const power = remote ? spec.power * beams / 8 : spec.power
+    emit(state, 'missile', p, q, center(q), { weapon: p.weapon })
+    return { p, q, power, weapon: p.weapon, origin }
+  })
+  g.salvo = { hits, time: state.time + spec.flight }
+}
+
+function skill(state, p, g, spec) {
+  p.skill = cooldowns[p.role]
+  if (p.role === 2) pulse(state, p)
+  else if (p.role === 1) {
+    p.shield = 4
+    emit(state, 'shield', p, p, center(p))
+  } else salvo(state, p, g, spec)
+}
+
+function saber(state, p, g, strikes, spec, combo, impacts) {
+  const q = sector(state, p, spec.range, .38)[0]
+  g.combo = combo
+  g.chain = .75
+  if (combo === 3) g.cooldown = .62
+  if (q) {
+    face(p, q)
+    const d = range(p, q)
+    if (d > 2.45 && p.boost >= 5) {
+      p.boost -= 5
+      const scale = (d - 2.45) / d
+      displace(p, (q.x - p.x) * scale, (q.z - p.z) * scale, (q.y - p.y) * scale, state.damageChunks)
+    }
+  }
+  const hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks) ? q : null
+  const at = hit ? center(hit) : impact(p, 4, state.damageChunks)
+  emit(state, 'slash', p, hit, at, { weapon: 1, combo })
+  if (!hit) contact(state, impacts, p, 1, center(p), at, 1, combo)
+  else strikes.push({
+    p, q: hit, weapon: 1, origin: center(p), power: [0, spec.power, 80, 114][combo], combo,
+    push: combo === 3 ? 4 : 0
+  })
+}
+
+// Accumulate the recoil and incoming knockback for one pilot. Moving a
+// body mid-volley would change a simultaneous hit's guard angle and contact.
+function impulse(p, from, to, force, launch = false) {
+  const d = force / Math.max(.1, range(from, to))
+  const v = p[gun].impulse ??= { x: 0, y: 0, z: 0, launch: false }
+  v.x += (to.x - from.x) * d
+  v.y += (to.y - from.y) * d
+  v.z += (to.z - from.z) * d
+  v.launch ||= launch
+}
+
+function guns(state, p, g, strikes, spec, impacts) {
+  const weapon = p.weapon
+  const origin = center(p)
+  const q = trace(state, p, spec.range)
+  const at = q ? center(q) : impact(p, spec.range, state.damageChunks)
+  const power = p.target < 0 ? spec.power : spec.lockPower
+  const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
+  if (weapon === 2) g.hand = 3 - g.hand
+  emit(state, 'shot', p, q, at, hand ? { weapon, hand } : { weapon })
+  if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0 })
+  else contact(state, impacts, p, weapon, origin, at)
+  if (weapon === 8) {
+    // Splash around the contact point. Require a clear path to the
+    // shooter and impact, so the blast cannot cut through a corner.
+    const near = { x: at.x + (origin.x - at.x) * .001, y: at.y + (origin.y - at.y) * .001,
+      z: at.z + (origin.z - at.z) * .001 }
+    for (const other of state.players) {
+      if (other === q || other.team === p.team || !other.hp || other.invuln) continue
+      const to = center(other)
+      const d = range(at, to)
+      if (d >= 7 || blocked(origin, to, 0, state.damageChunks) || blocked(near, to, 0, state.damageChunks)) continue
+      strikes.push({ p, q: other, weapon, origin, power: Math.ceil(power * .7 * (1 - d / 7)) })
+    }
+  }
+  if (weapon === 7 || weapon === 8) impulse(p, at, origin, weapon === 7 ? .65 : 1.2)
+}
+
+function burst(state, p, strikes, spec, impacts) {
+  p.sp = 0
+  const targets = sector(state, p, spec.range, .48)
+  if (!targets.length) {
+    const at = impact(p, spec.range, state.damageChunks)
+    emit(state, 'burst', p, null, at, { weapon: 4 })
+    contact(state, impacts, p, 4, center(p), at)
+  }
+  for (const q of targets) {
+    emit(state, 'burst', p, q, center(q), { weapon: 4 })
+    strikes.push({ p, q, power: spec.power, origin: center(p), weapon: 4 })
+  }
+}
+
+export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
+  const g = p[gun]
+  p.skill = Math.max(0, p.skill - dt)
+  if (g.salvo && g.salvo.time <= state.time + 1e-8) {
+    for (const hit of g.salvo.hits) {
+      const { q, origin, weapon } = hit
+      if (q && (q !== state.players[q.id] || !q.hp)) continue
+      if (!q) contact(state, impacts, p, weapon, origin, hit.at)
+      else if (blocked(origin, center(q), 0, state.damageChunks)) {
+        contact(state, impacts, p, weapon, origin, center(q), hit.power / arsenal[weapon].power)
+      } else strikes.push(hit)
+    }
+    g.salvo = null
+  }
+  if (!p.hp) return
+  p.shield = Math.max(0, p.shield - dt)
+  p.invuln = Math.max(0, p.invuln - dt)
+  charge(p, dt * (state.flight ? 15 : .9))
+  g.cooldown -= dt
+  g.chain -= dt
+  if (p.ammo < 12) {
+    g.reload += dt
+    if (g.reload >= .5 - 1e-8) {
+      p.ammo++
+      g.reload -= .5
+    }
+  }
+  p.yaw = input.yaw ?? p.yaw
+  p.pitch = input.pitch ?? p.pitch
+  const trigger = posture(state, p, input, g)
+  g.ready = trigger && g.cooldown <= 1e-8 && p.ammo >= arsenal[p.weapon].cost &&
+    (p.weapon !== 3 || !p.skill) && (p.weapon !== 4 || p.sp >= 100)
+  if (g.ready) p.invuln = 0
+}
+
+function ping(state, p, g, pressed) {
+  if (pressed && !g.ping && state.time >= g.nextPing) {
+    const target = state.players[p.target] ?? trace(state, p, Math.max(76, arsenal[p.weapon].range))
+    const { x, y, z } = target ? center(target) : state.relay ? relayAt(state.time).zone : { x: 0, y: 0, z: 0 }
+    emit(state, 'ping', p, target, { x, y, z })
+    g.nextPing = state.time + 2.5
+  }
+  g.ping = !!pressed
+}
+
+export function updateWeapon(state, p, input, strikes, impacts = []) {
+  const g = p[gun]
+  if (!p.hp) return
+  p.target = input.lock ? pickTarget(state, p, input) : -1
+  if (p.target >= 0) face(p, state.players[p.target])
+  if (!state.flight) ping(state, p, g, input.ping)
+  const weapon = p.weapon, spec = arsenal[weapon]
+  if (!g.pending) {
+    if (!g.ready) return
+    if (spec.windup) {
+      const combo = weapon === 1 ? (g.chain > 0 ? g.combo % 3 + 1 : 1) : 0
+      g.pending = { weapon, combo, time: state.time + spec.windup }
+      emit(state, 'prime', p, state.players[p.target], center(p), { weapon, combo })
+      return
+    }
+  } else if (g.pending.time > state.time + 1e-8) return
+  // A tap commits to a single attack. Aim continues to update until the
+  // discharge tick. Guarding or stowing can cancel it before ammo is spent.
+  const combo = g.pending?.combo
+  g.pending = null
+  g.cooldown = spec.recovery
+  p.ammo -= spec.cost
+  switch (weapon) {
+    case 1: saber(state, p, g, strikes, spec, combo, impacts); break
+    case 3: skill(state, p, g, spec); break
+    case 4: burst(state, p, strikes, spec, impacts); break
+    case 6: salvo(state, p, g, spec); break
+    default: guns(state, p, g, strikes, spec, impacts)
+  }
+}
+
+function eliminate(state, p, q, weapon, combo) {
+  q.deaths++
+  p.kills++
+  q.respawn = 3.5
+  q.shield = 0
+  q.guard = 0
+  q.dashing = false
+  q.vx = q.vy = q.vz = 0
+  q.target = -1
+  for (const [id, record] of q[gun].contributors) {
+    const pilot = state.players[id]
+    if (pilot === p || pilot[identity] !== record.key || state.time - record.time > 7) continue
+    pilot.assists++
+    charge(pilot, 4)
+  }
+  emit(state, 'kill', p, q, center(q), { weapon, combo })
+}
+
+// Resolve damage after every pilot has fired. A lethal exchange in the
+// same tick is a trade; lower numbered seats don't get a first-shot perk.
+export function resolveHits(state, strikes) {
+  for (const { p, q, power, weapon, origin, push, combo = 0 } of strikes) {
+    if (!q.hp || q.invuln) continue
+    const { scale, blocked } = mitigate(state, q, q[gun], power, origin)
+    const amount = Math.min(q.hp, Math.max(1, Math.round(power * scale)))
+    p.damage += amount
+    q.hp -= amount
+    if (weapon !== 4) charge(p, amount * .052)
+    charge(q, amount * .018)
+    q[gun].contributors.set(p.id, { key: p[identity], time: state.time })
+    emit(state, 'hit', p, q, center(q), { amount, weapon, combo, blocked })
+    if (!q.hp) eliminate(state, p, q, weapon, combo)
+    else if (push) impulse(q, origin, center(q), push * scale, weapon === 1 && !blocked)
+  }
+  for (const p of state.players) {
+    const v = p[gun].impulse
+    if (!v) continue
+    p[gun].impulse = null
+    if (!p.hp) continue
+    displace(p, v.x, v.z, v.y, state.damageChunks)
+    if (v.launch) p.vy = 8
+  }
+}

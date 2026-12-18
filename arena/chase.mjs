@@ -1,0 +1,122 @@
+import * as T from 'three'
+import {cameraLead} from './camera-lead.mjs'
+import {obstruction,floorAt} from './map.mjs'
+
+const {damp,clamp}=T.MathUtils
+export function chase(camera){
+  const forward=new T.Vector3(),right=new T.Vector3(),back=new T.Vector3()
+  const eye=new T.Vector3(),target=new T.Vector3(),pivot=new T.Vector3()
+  const limit=cameraLead()
+  const up=new T.Vector3(0,1,0),flip=new T.Vector3()
+  let cockpit=false,zoom=0,view=0,kick=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0,twist=0
+  const reset=()=>{zoom=kick=shock=roll=strike=twist=0;dist=side=1;fov=54}
+  function update(me,input,dt,events,t,state,reduced=false){
+    const locked=me.target>=0&&!!input.lock
+    const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
+    const accel=Math.min(1,Math.hypot(me.vx,me.vy,me.vz)/53)
+    const shift=me.hp===0?0:me.dashing?1:accel*.44
+    if(!reduced)for(const e of events){
+      if(e.id===me.id) {
+        if(e.type==='shot'){
+          kick=Math.max(kick,({5:.19,7:.26,8:.29}[e.weapon]||.091))
+          twist=(e.hand===2?-1:1)*kick*.085
+        }
+        if(e.type==='hit'){
+          const weight=e.blocked?.32:e.weapon===1?(e.combo===3?1:.62):Math.min(.61,(e.amount||30)*.0048)
+          strike=Math.max(strike,weight)
+        }
+        if(e.type==='kill')strike=Math.max(strike,.58)
+        if(e.type==='land')shock=.12
+        if(e.type==='burst'||e.type==='slash')kick=.24
+      }
+      if(e.type==='hit'&&e.target===me.id)shock=.145
+    }
+    strike*=Math.exp(-dt*14)
+    twist*=Math.exp(-dt*14)
+    kick=Math.max(0,kick-dt)
+    shock=Math.max(0,shock-dt)
+    const portrait=camera.aspect<.92
+    const inside=cockpit&&me.hp>0
+    const combat=!state.flight&&me.hp>0
+    const width=portrait?0:Math.min(1,camera.aspect/1.55)
+    const home=view===2, distant=view===1
+    fov=damp(fov,(inside?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked),9,dt)
+    if(!reduced)camera.fov=fov-3.9*strike+2.3*kick
+    if(reduced)camera.fov=fov
+    camera.updateProjectionMatrix()
+    pivot.set(me.x,me.y+1.6,me.z)
+    forward.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
+    right.set(Math.cos(yaw),0,Math.sin(yaw))
+    back.crossVectors(right,forward)
+    if(inside){
+      // Same sightline as the server's target ray. The panel has an isolated
+      // close frustum, so the view can sit inside the pilot collision radius.
+      camera.position.copy(pivot)
+      camera.lookAt(target.copy(pivot).add(forward))
+      if(!reduced){
+        camera.rotateX(kick*.048+shock*.024*Math.cos(t*92))
+        camera.rotateZ(twist+shock*.036*Math.sin(t*78))
+      }
+      camera.updateMatrixWorld()
+      return true
+    }
+    const foe=locked?state.players[me.target]:null
+    let reach=foe?pivot.distanceTo(target.set(foe.x,foe.y+1.6,foe.z)):combat?30:42
+    if(!foe&&combat){
+      for(const p of state.players){
+        if(p.team===me.team||p.hp<=0)continue
+        target.set(p.x-me.x,p.y-me.y,p.z-me.z)
+        const d=target.length()
+        if(d>3&&d<reach&&target.dot(forward)>d*.975)reach=d
+      }
+    }
+    const close=combat?clamp(3.6/Math.max(reach,.5)-.287,0,1):0
+    zoom=damp(zoom,close,reduced?6.6:close>zoom?11:5.8,dt)
+    const reachBack=(distant?12.7:home?6.5:9.18)+(portrait?3.25:0)+shift*1.3
+    const mount=home?(combat?2.42:1.4):distant?3.95:combat?2.34:1.94
+    const length=Math.hypot(reachBack,mount)
+    // Orbit above a melee exchange without pitching through the vertical.
+    // The target remains at the reticle while both helmets clear each other.
+    const arc=Math.atan2(mount,reachBack)
+    const angle=arc+(1.11-arc)*zoom
+    const over=Math.max(.04,1.38+pitch)
+    // Use the pilot's level inside a breach. Intact floors above a tunnel
+    // still stop the boom, but they are not the ground below the pilot.
+    const {damageChunks}=state
+    const floor=floorAt(me.x,me.z,0,damageChunks,me.y)
+    const lower=pitch-Math.asin(clamp((pivot.y-floor-1.03)/length,0,1))
+    const elevation=Math.min(over,Math.max(angle,lower))
+    const height=length*Math.sin(elevation)
+    const behind=length*Math.cos(elevation)
+    const extra=angle-elevation
+    const lateral=(home?0:width*(distant?2.85:2.55))+(1.05+extra*6)*zoom
+    eye.copy(pivot).addScaledVector(forward,-behind).addScaledVector(back,height).addScaledVector(right,lateral)
+    // Retract immediately on contact, release more slowly. A second sweep on
+    // the opposite shoulder can recover behind a narrow door or a parapet.
+    let hit=obstruction(pivot,eye,.31,damageChunks)
+    if(side<0||(!me.dashing&&hit<.52)){
+      flip.copy(eye).addScaledVector(right,-2*lateral)
+      const other=obstruction(pivot,flip,.31,damageChunks)
+      if(!me.dashing&&side>0&&other>hit+.25)side=-1
+      if(!me.dashing&&side<0&&(hit>.97||other+.16<hit))side=1
+      if(side<0){eye.copy(flip);hit=other}
+    }
+    hit=limit(me,input,dt,state,pivot,eye,hit)
+    dist=Math.min(damp(dist,1,7,dt),Math.max(.035,hit-.013))
+    camera.position.lerpVectors(pivot,eye,dist)
+    if(shock)camera.position.addScaledVector(right,shock*.6*Math.sin(113*t)).addScaledVector(up,shock*.4*Math.cos(99*t))
+    target.copy(pivot).addScaledVector(forward,reach).addScaledVector(up,kick*1.7)
+    camera.lookAt(target)
+    const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)
+    roll=damp(roll,reduced?0:-.047*bank,7,dt)
+    camera.rotateZ(roll+twist+strike*.023*Math.sin(t*78))
+    camera.updateMatrixWorld()
+    return dist*behind<2.45
+  }
+  return {
+    update,reset,
+    get cockpit(){return cockpit},
+    toggle(){cockpit=!cockpit;reset();return cockpit},
+    cycle(){if(!cockpit)view=(view+1)%3;cockpit=false;reset();return view}
+  }
+}

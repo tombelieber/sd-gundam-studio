@@ -1,0 +1,178 @@
+import { Box3, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Texture, Vector3 } from 'three'
+import { surveyRegistry } from './survey-registry.mjs'
+import { fetchSurvey } from './survey-format.mjs'
+import { districtWeather } from './survey-light.mjs'
+
+function destroy(mesh) {
+  if (!mesh) return
+  mesh.removeFromParent()
+  mesh.geometry.dispose()
+  mesh.material.map.dispose()
+  mesh.material.dispose()
+  mesh.customDepthMaterial?.dispose()
+}
+
+function release(item) {
+  item.base.visible = true
+  destroy(item.detail)
+  item.detail = null
+  item.hold = 0
+}
+
+// Order by the visible extent, not the centroid. At the edge of a district
+// the pilot can be looking straight through a nearby apartment window.
+function regionState(region,entry) {
+  const [x0,z0,x1,z1] = region.bounds
+  const box = new Box3(new Vector3(x0,-1,z0), new Vector3(x1,region.roof,z1))
+  return { region, entry, box, score: Infinity, hold: 0 }
+}
+
+// The fallback skyline remains in place until the entire replacement,
+// including its decoded texture, is ready. This never holds up the match.
+export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey) {
+  const light = districtWeather(shared)
+  const districts = []
+  const lifecycle = new AbortController()
+  const view = new Frustum(), matrix = new Matrix4()
+  let quality = 0, pending = null
+  for (const region of surveyRegistry) {
+    const entry = paths?.survey?.find(asset => asset.id === region.id)
+    if (entry?.base) districts.push(regionState(region,entry))
+  }
+
+  function shell(geometry, map) {
+    const mesh = new Mesh(geometry, light.material(map))
+    scene.userData.breachField?.mesh(mesh, 'vPoint', true)
+    return mesh
+  }
+
+  // Streaming can finish after the hangar's compile pass. Prime both shader
+  // variants without waiting for a district download or attaching dummy geometry.
+  let prepared
+  function prepare(renderer, camera) {
+    if (!districts.length || lifecycle.signal.aborted) return
+    if (prepared) return prepared
+    const sample = shell(new PlaneGeometry(), new Texture())
+    const passes = [renderer.compileAsync(sample, camera, scene)]
+    const depth = sample.customDepthMaterial
+    if (depth) {
+      // Shadow draws share the view's lights, but have no scene fog. Match
+      // their alpha-tested materials and the survey position, normal and UVs.
+      const shadow = new Scene()
+      scene.traverseVisible(o => { if (o.isLight) shadow.add(o.clone(false)) })
+      const { map, side, alphaTest } = sample.material
+      Object.assign(depth, { map, side, alphaTest })
+      passes.push(renderer.compileAsync(new Mesh(sample.geometry, depth), camera, shadow))
+    }
+    // A pending compile still references its materials until the GPU signals.
+    lifecycle.signal.addEventListener('abort', () => {
+      Promise.allSettled(passes).then(() => destroy(sample))
+    }, { once: true })
+    prepared = Promise.all(passes)
+    return prepared
+  }
+
+  async function install(item, tier, signal) {
+    const { region, entry } = item
+    let mesh
+    try {
+      const { geometry, map, scale, min } = await load(entry[tier], region.id, tier, signal)
+      mesh = shell(geometry, map)
+      mesh.name = 'District ' + region.id + ' · ' + tier
+      mesh.position.fromArray(min)
+      mesh.scale.setScalar(scale)
+      mesh.receiveShadow = true
+      mesh.castShadow = quality > 0
+      mesh.updateMatrix()
+      mesh.matrixAutoUpdate = false
+      if (signal.aborted) {
+        destroy(mesh)
+        return
+      }
+      scene.add(mesh)
+      if (tier === 'base') {
+        item.base = mesh
+        onReady?.(region.id)
+      } else {
+        item.detail = mesh
+        item.base.visible = false
+      }
+      return region.id
+    } catch {
+      destroy(mesh)
+      if (tier === 'base') item.base = null
+      else if (!signal.aborted) item.degraded = true
+      // An offline or missing package keeps the previous fully loaded layer.
+    }
+  }
+
+  // Two simultaneous base requests. Reconsider which district to fetch next
+  // as the pilot moves. One extra request can sharpen an already visible area.
+  const queue = districts.slice()
+  const results = new Array(queue.length)
+  async function populate() {
+    while (queue.length && !lifecycle.signal.aborted) {
+      queue.sort((a,b) => a.score-b.score)
+      const item = queue.shift()
+      results[districts.indexOf(item)] = await install(item,'base',lifecycle.signal)
+    }
+  }
+  const ready = Promise.all([populate(),populate()]).then(() => results)
+
+  function setQuality(q) {
+    q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
+    quality = q
+    const resident = districts.filter(item => item.detail).sort((a,b) => a.score-b.score)
+    if (q <= resident.length) pending?.abort()
+    for (let i=q; i<resident.length; ++i) release(resident[i])
+    for (const item of districts) {
+      if (item.base) item.base.castShadow = q > 0
+      if (item.detail) item.detail.castShadow = q > 0
+    }
+  }
+
+  function update(t, dt, camera, weather) {
+    if (!districts.length || lifecycle.signal.aborted) return
+    light.update(scene, weather, t)
+    const reach = [0, 42, 118][quality]
+    if (camera.isCamera) {
+      matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      view.setFromProjectionMatrix(matrix)
+    }
+    let next = null, worst = null, count = 0
+    for (const item of districts) {
+      const distance = item.box.distanceToPoint(camera.position)
+      const visible = !camera.isCamera || view.intersectsBox(item.box)
+      item.score = distance + (visible ? 0 : 180)
+      if (!item.base) continue
+      if (item.detail) {
+        const near = quality > 0 && item.score < reach + 55
+        item.hold = near ? 0 : item.hold + dt
+        if (item.hold > 5) release(item)
+        else {
+          ++count
+          if (!worst || item.score > worst.score) worst = item
+        }
+      } else if (!item.degraded && item.entry.detail && item.score < reach &&
+          (!next || item.score < next.score)) next = item
+    }
+    if (!next || pending) return
+    if (count >= quality) {
+      // Hysteresis at a shared street avoids cycling 4K atlases every frame.
+      if (!worst || worst.score < next.score + 30 || (worst.hold > 0 && worst.hold < .45)) return
+      release(worst)
+    }
+    pending = new AbortController()
+    install(next, 'detail', pending.signal).finally(() => { pending = null })
+  }
+  function dispose() {
+    lifecycle.abort()
+    pending?.abort()
+    for (const item of districts) {
+      destroy(item.base)
+      destroy(item.detail)
+      item.base = item.detail = null
+    }
+  }
+  return { ready, prepare, update, setQuality, dispose }
+}

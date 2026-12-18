@@ -1,0 +1,135 @@
+import { DECK_X, DECK_Z, ceilingAt, floorAt } from './map.mjs'
+
+const motor = Symbol('flight')
+const radius = .92
+const clamp = (v, min, max) => Math.max(min, Math.min(v, max))
+const approach = (a, b, force) => a + clamp(b - a, -force, force)
+
+// Sweep both axes in small steps through the surviving wall cells so a
+// cruising pilot can slide along a facade but never cross a narrow parapet.
+function travel(p, dt, damageChunks, floor = floorAt(p.x, p.z, radius, damageChunks, p.y)) {
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy), Math.abs(p.vz)) * dt / .7))
+  const fall = p.vy
+  for (let i = 0; i < n; i++) {
+    const x = clamp(p.x + p.vx * dt / n, -560, 560)
+    const z = clamp(p.z + p.vz * dt / n, -440, 440)
+    // Small grades on roads and the hillside should not behave like
+    // vertical walls. Do not pull airborne pilots up onto nearby roofs.
+    const step = p.y <= floor + .001 && p.vy <= 0 ? .24 : .001
+    if (p.y + step >= floorAt(x, p.z, radius, damageChunks, p.y)) p.x = x
+    else p.vx = 0
+    if (p.y + step >= floorAt(p.x, z, radius, damageChunks, p.y)) p.z = z
+    else p.vz = 0
+    if (Math.abs(p.x) === 560 && p.x * p.vx > 0) p.vx = 0
+    if (Math.abs(p.z) === 440 && p.z * p.vz > 0) p.vz = 0
+    floor = floorAt(p.x, p.z, radius, damageChunks, p.y)
+    // A surviving floor above a breach remains a solid ceiling.
+    const top = p.vy > 0 && damageChunks?.length
+      ? Math.min(155, ceilingAt(p.x, p.z, radius, damageChunks, p.y) - 3.2)
+      : 155
+    p.y = Math.abs(p.y - floor) <= step && p.vy <= 0 ? floor : clamp(p.y + p.vy * dt / n, floor, top)
+    if (p.y === floor || p.y === top) p.vy = 0
+  }
+  return fall < -9 && p.vy === 0
+}
+
+export function resetMotion(p) {
+  delete p[motor]
+}
+
+// Shared by the authoritative step and the local input predictor. Transient
+// button edges and cooldowns live on the pilot, outside the wire snapshot.
+export function move(p, input, dt, flight = false, damageChunks) {
+  const m = p[motor] ??= {
+    jump: false, boost: p.dashing, rest: 0, dash: 0, delay: 0, lift: 0, airJump: true
+  }
+  const cruise = flight || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
+  const floor = floorAt(p.x, p.z, radius, damageChunks, p.y)
+  const grounded = p.y <= floor + .001
+  if (grounded) m.airJump = true
+  const start = input.boost && !m.boost && m.rest <= 0 && (cruise || p.boost >= 20)
+  m.rest = Math.max(0, m.rest - dt)
+  m.dash = Math.max(0, m.dash - dt)
+  m.delay = Math.max(0, m.delay - dt)
+  if (start) {
+    m.dash = .2
+    m.rest = .32
+    m.mx = input.mx || 0
+    m.mz = input.mz || (m.mx ? 0 : 1)
+    m.yaw = input.yaw ?? p.yaw
+    if (!cruise) p.boost -= 20
+  }
+  const sprint = !!input.boost && (cruise || (m.boost && p.dashing && p.boost > 0))
+  p.dashing = start || m.dash > 0 || sprint
+  const jumping = input.jump && !m.jump
+  if (jumping && (grounded || m.airJump)) {
+    if (!grounded) m.airJump = false
+    p.vy = 17.5
+    m.lift = .19
+  }
+  m.lift = Math.max(0, m.lift - dt)
+  m.jump = !!input.jump
+  m.boost = !!input.boost
+
+  // A quick lateral double tap commits to its world-space heading even
+  // after the key is released or an active lock swings the camera around.
+  const committed = m.dash > 0 && !cruise
+  const mx = committed ? m.mx : input.mx || 0
+  const mz = committed ? m.mz : input.mz || (p.dashing && !mx ? 1 : 0)
+  const yaw = committed ? m.yaw : input.yaw ?? p.yaw
+  const pitch = cruise && p.dashing && !input.dive && !input.jump ? input.pitch || 0 : 0
+  const distance = Math.max(1, Math.hypot(mx, mz))
+  const speed = (p.dashing ? cruise ? 70 : 28 : cruise ? 21 : 10.5) / distance
+  const f = speed * mz * Math.cos(pitch)
+  const r = speed * mx
+  const force = dt * (cruise ? 120 : start ? 1200 : 146)
+  p.vx = approach(p.vx, Math.sin(yaw) * f + Math.cos(yaw) * r, force)
+  p.vz = approach(p.vz, -Math.cos(yaw) * f + Math.sin(yaw) * r, force)
+  if (input.dive) p.vy = approach(p.vy, cruise ? -44 : -32, dt * 210)
+  else if (input.jump) p.vy = approach(p.vy, cruise ? 32 : p.boost > 0 ? 15 : 9, dt * 66)
+  else if (cruise && m.lift <= 0) p.vy = approach(p.vy, speed * mz * Math.sin(pitch), dt * 115)
+  else p.vy = Math.max(-35, p.vy - 35 * dt)
+
+  const drain = (input.jump ? 26 : 0) + (p.dashing && m.dash <= 0 ? 27 : 0)
+  if (flight) p.boost = 100
+  else if (drain && !cruise) {
+    p.boost = Math.max(0, p.boost - drain * dt)
+    m.delay = .45
+  } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
+  return (start ? 1 : 0) | (travel(p, dt, damageChunks, floor) ? 2 : 0)
+}
+
+// Displacements from a melee connect or knockback use the same collision
+// path as regular movement. They don't add to the next frame's velocity.
+export function displace(p, dx, dz, dy = 0, damageChunks) {
+  const { vx, vy, vz } = p
+  p.vx = dx
+  p.vz = dz
+  p.vy = dy
+  travel(p, 1, damageChunks)
+  Object.assign(p, { vx, vy, vz })
+}
+
+// Round body contacts taper off near the feet and helmet. Cap correction
+// so a fast boost can slip past a crowded doorway without launching allies.
+export function separate(players, damageChunks) {
+  for (let i = 0; i < players.length; i++) {
+    const a = players[i]
+    if (!a.hp) continue
+    for (let j = i + 1; j < players.length; j++) {
+      const b = players[j]
+      const dy = Math.abs(a.y - b.y)
+      if (!b.hp || dy >= 3) continue
+      const dx = a.x - b.x, dz = a.z - b.z
+      const gap = 2 * radius - Math.max(0, dy - 1.2)
+      const square = dx * dx + dz * dz
+      if (square >= gap * gap) continue
+      const d = Math.sqrt(square)
+      const push = Math.min(.4, (gap - d) / 2)
+      const x = d ? push * dx / d : push
+      const z = d ? push * dz / d : 0
+      displace(a, x, z, 0, damageChunks)
+      displace(b, -x, -z, 0, damageChunks)
+    }
+  }
+}

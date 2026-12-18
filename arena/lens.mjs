@@ -1,0 +1,198 @@
+import * as T from 'three'
+import {horizon} from './lens-horizon.mjs'
+import {velocityBlur} from './lens-velocity.mjs'
+import {contactShade} from './lens-contact.mjs'
+
+// Keep the city, lamps and thruster cores in linear light until the last pass.
+// The HUD uses a separate canvas and stays crisp at every render resolution.
+const vertexShader=`
+  varying vec2 uvScreen;
+  void main(){
+    uvScreen=position.xy*.5+.5;
+    gl_Position=vec4(position.xy,0.,1.);
+  }
+`
+const shade=`
+  varying vec2 uvScreen;
+  uniform vec2 tanHalfFov;
+  ${horizon}
+  ${contactShade}
+  void main(){
+    float visibility=contactShade(depthMap,uvScreen,pixel,clipZ,tanHalfFov);
+    gl_FragColor=vec4(sunlightAt(uvScreen),visibility);
+  }
+`
+const bright=`
+  varying vec2 uvScreen;
+  uniform sampler2D world;
+  uniform vec2 pixel;
+  vec3 highlight(vec2 delta){
+    vec3 c=clamp(texture2D(world,uvScreen+pixel*delta).rgb,0.,18.);
+    float top=max(c.r,max(c.g,c.b));
+    float knee=smoothstep(.69,1.89,top);
+    return c*knee*max(.0,1.-.68/max(.001,top));
+  }
+  void main(){
+    gl_FragColor=.25*vec4(highlight(vec2(-1.,-1.))+highlight(vec2(1.,-1.))
+      +highlight(vec2(-1.,1.))+highlight(vec2(1.,1.)),4.);
+  }
+`
+const soft=`
+  uniform sampler2D inputImage;
+  uniform vec2 stride;
+  varying vec2 uvScreen;
+  void main(){
+    vec3 c=texture2D(inputImage,uvScreen).rgb*.227027;
+    vec2 a=stride*1.384615,b=stride*3.230769;
+    c+=.316216*(texture2D(inputImage,uvScreen-a).rgb+texture2D(inputImage,uvScreen+a).rgb);
+    c+=.070270*(texture2D(inputImage,uvScreen-b).rgb+texture2D(inputImage,uvScreen+b).rgb);
+    gl_FragColor=vec4(c,1.);
+  }
+`
+const finish=`
+  varying vec2 uvScreen;
+  uniform sampler2D world,nearGlow,farGlow,depthMap,shadeMap;
+  uniform bool withShade;
+  uniform vec3 momentum;
+  ${velocityBlur}
+  uniform vec2 pixel;
+  uniform float focus,night;
+  uniform vec2 clipZ;
+  float eyeDepth(vec2 p){
+    return clipZ.x*clipZ.y/(clipZ.y-texture2D(depthMap,p).r*(clipZ.y-clipZ.x));
+  }
+  vec3 portrait(vec3 color,vec2 p){
+    float spread=smoothstep(focus+4.,focus+48.,eyeDepth(p));
+    if(spread<.01)return color;
+    vec3 total=color;
+    float sum=1.;
+    vec2 d=vec2(0.,1.);
+    for(int i=0;i<16;i++){
+      d=mat2(-.7374,.67549,-.67549,-.7374)*d;
+      vec2 offset=d*(.00148*sqrt(float(i)+.5));
+      offset.x*=pixel.x/pixel.y;
+      vec2 at=p+spread*offset;
+      // Reject foreground silhouettes. Otherwise fine antennae would double.
+      float pass=step(focus+4.,eyeDepth(at));
+      total+=texture2D(world,at).rgb*pass;
+      sum+=pass;
+    }
+    return mix(color,total/sum,spread);
+  }
+  void main(){
+    vec2 p=uvScreen;
+    vec3 c=texture2D(world,p).rgb;
+    if(focus>0.)c=portrait(c,p);
+    if(momentum.z>.001)c=refineVelocity(world,p,vec2(pixel.y/pixel.x,1.),momentum.xy,momentum.z,c);
+    if(withShade){
+      vec4 indirect=texture2D(shadeMap,p);
+      float visibility=mix(1.,indirect.a,.86);
+      c=c*visibility+indirect.rgb;
+    }
+    vec3 bloom=texture2D(nearGlow,p).rgb*.166+texture2D(farGlow,p).rgb*.216;
+    c+=bloom*(1.+.26*night);
+    float l=dot(c,vec3(.2126,.7152,.0722));
+    vec2 radius=p-.5;
+    c=mix(vec3(l),c,1.065);
+    c*=mix(vec3(.945,1.,1.051),vec3(1.027,1.012,.982),smoothstep(.04,.88,l));
+    c*=1.028-.255*smoothstep(.045,.49,dot(radius,radius));
+    gl_FragColor=vec4(max(vec3(0.),c),1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    // Keep the dark sky gradient continuous on 8-bit displays.
+    gl_FragColor.rgb+=(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5)/255.;
+  }
+`
+
+export function lens(renderer){
+  if(!renderer.extensions.has('EXT_color_buffer_float'))return {
+    resize(){},render(scene,camera,focus,weather,foreground){renderer.render(scene,camera);foreground?.(renderer,camera)}
+  }
+  const triangle=new T.BufferGeometry()
+  triangle.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3))
+  const quad=new T.Mesh(triangle,null)
+  quad.frustumCulled=false
+  const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
+  const pixel=new T.Vector2(),stride=new T.Vector2()
+  const maps={pixel,stride,inputImage:null,world:null,nearGlow:null,farGlow:null,depthMap:null,
+    focus:0,night:0,clipZ:new T.Vector2(),tanHalfFov:new T.Vector2(),
+    momentum:new T.Vector3(),withShade:false,shadeMap:null,sunUv:new T.Vector2(),sunlight:0,tint:new T.Color()}
+  const uniforms=Object.fromEntries(Object.entries(maps).map(([k,value])=>[k,{value}]))
+  function material(fragmentShader){
+    return new T.ShaderMaterial({uniforms,depthWrite:false,depthTest:false,vertexShader,fragmentShader})
+  }
+  const threshold=material(bright),scatter=material(soft),compose=material(finish)
+  const shadowing=material(shade),sunScreen=new T.Vector3()
+  const amber=new T.Color(1,.464,.181)
+  let level=-1,full,light,pass,wide,widePass,shadeTarget
+  function resize(q){
+    const w=renderer.domElement.width,h=renderer.domElement.height
+    if(level===q&&(q===0||full.width===w&&full.height===h))return
+    for(const target of [full,light,pass,wide,widePass,shadeTarget])target?.dispose()
+    level=q
+    if(!q)return
+    pixel.set(1/w,1/h)
+    full=new T.WebGLRenderTarget(w,h,{
+      depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType),
+      type:T.HalfFloatType,samples:q===2?4:0
+    })
+    const target=k=>new T.WebGLRenderTarget(Math.ceil(w/k),Math.ceil(h/k),{
+      depthBuffer:false,type:T.HalfFloatType
+    })
+    light=target(4);pass=target(4);wide=target(8);widePass=target(8)
+    shadeTarget=q===2?new T.WebGLRenderTarget(Math.ceil(w/2),Math.ceil(h/2),{depthBuffer:false}):null
+    uniforms.shadeMap.value=shadeTarget?.texture??null
+    uniforms.world.value=full.texture
+    uniforms.depthMap.value=full.depthTexture
+    uniforms.nearGlow.value=light.texture
+    uniforms.farGlow.value=wide.texture
+  }
+  function draw(target,mat){
+    quad.material=mat
+    renderer.setRenderTarget(target)
+    renderer.render(quad,ortho)
+  }
+  function soften(input,scratch,output,distance){
+    uniforms.inputImage.value=input.texture
+    stride.set(distance/output.width,0)
+    draw(scratch,scatter)
+    uniforms.inputImage.value=scratch.texture
+    stride.set(0,distance/output.height)
+    draw(output,scatter)
+  }
+  function render(scene,camera,focus,weather,foreground,motion){
+    if(level<=0){
+      renderer.render(scene,camera)
+      foreground?.(renderer,camera)
+      return
+    }
+    uniforms.focus.value=focus
+    uniforms.momentum.value.copy(motion)
+    uniforms.clipZ.value.set(camera.near,camera.far)
+    uniforms.night.value=weather.night
+    renderer.setRenderTarget(full)
+    renderer.render(scene,camera)
+    foreground?.(renderer,camera)
+    uniforms.withShade.value=level===2
+    if(level===2){
+      // The foreground clears depth for cockpit hands. In that view
+      // sample contact only, never project the sun through a building.
+      const lens=camera.projectionMatrix.elements
+      uniforms.tanHalfFov.value.set(1/lens[0],1/lens[5])
+      sunScreen.copy(weather.sun).transformDirection(camera.matrixWorldInverse)
+      const visible=!focus&&!foreground&&sunScreen.z<-.05
+      uniforms.sunlight.value=visible?(1-weather.cloud)*(.97-.92*weather.night**6):0
+      if(visible){
+        sunScreen.applyMatrix4(camera.projectionMatrix)
+        uniforms.sunUv.value.set(.5+.5*sunScreen.x,.5+.5*sunScreen.y)
+        uniforms.tint.value.setRGB(1,.94,.86).lerp(amber,Math.min(1,weather.night*1.28))
+      }
+      draw(shadeTarget,shadowing)
+    }
+    draw(light,threshold)
+    soften(light,pass,light,.8)
+    soften(light,widePass,wide,1.86)
+    draw(null,compose)
+  }
+  return {resize,render,get frameBuffer(){return level>0?full:null},get colorMap(){return level>0?full.texture:null}}
+}

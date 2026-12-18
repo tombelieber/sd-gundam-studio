@@ -1,0 +1,170 @@
+.stand-root {
+  --pad: clamp(8px, 2.2vw, 18px);
+  --row: clamp(24px, 4.5dvh, 36px);
+  --head: clamp(28px, 5.5dvh, 43px);
+  width: 100%;
+  min-width: 0;
+  color: #f5fbff;
+  font: 600 15px/1.1 system-ui, "PingFang HK", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.stand-root *, .stand-root {box-sizing: border-box}
+.stand-root[hidden] {display: none}
+.stand-live {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: max(6px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(7px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse, #0411223b, #030c18aa);
+  pointer-events: none;
+  user-select: none;
+}
+.stand-panel {
+  width: min(100%, 820px);
+  margin-inline: auto;
+  container-type: inline-size;
+  filter: drop-shadow(0 6px 16px #020a143d);
+}
+.stand-live-title {display:none}
+.stand-live .stand-live-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #03111bf0;
+  padding: 0 var(--pad);
+  min-height: var(--head);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.stand-live-title span:last-child {letter-spacing: .02em; font-size: 16px}
+.stand-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.stand-allies {--team: #62ebff; --wash: #105675}
+.stand-rivals {--team: #ff897d; --wash: #803540}
+.stand-allies, .stand-rivals {
+  background: #031626e8;
+  box-shadow: inset 0 0 0 1px #e4f8ff25;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+.stand-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--pad);
+  height: var(--head);
+  color: var(--team);
+  background: linear-gradient(105deg, var(--wash), transparent 65%);
+  font-size: 16px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+.stand-banner::before {
+  content: "";
+  background: var(--team);
+  transform: skewX(-22deg);
+  box-shadow: 6px 0 0 var(--team);
+  width: 3px;
+  height: 13px;
+  margin-right: 6px;
+}
+.stand-banner strong {font: inherit; color: white}
+.stand-score {margin-left: auto; font-size: 21px; letter-spacing: -.02em}
+.stand-status {font-size: 11px; letter-spacing: .08em}
+.stand-meter {background: #bedcec27; height: 2px}
+.stand-meter div {height: 100%; background: var(--team); transform-origin: left}
+.stand-table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  border-collapse: collapse;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.stand-table td, .stand-table th {
+  border: 0;
+  padding: 0;
+  height: var(--row);
+  color: inherit;
+  text-align: center;
+  white-space: nowrap;
+  font: inherit;
+}
+.stand-table tr > :first-child {width: 40%; padding-left: var(--pad); text-align: left}
+.stand-table tr > :nth-last-child(-n+2) {width: 15%}
+.stand-table thead th {
+  color: #aac4d2;
+  height: calc(var(--row) * .8);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.stand-table tbody tr {box-shadow: inset 0 1px 0 #d6e8ff14}
+.stand-table tbody tr:nth-child(even) {background: #b0d3ee08}
+.stand-table tbody tr.stand-me {
+  background: linear-gradient(105deg, #00d7f83b, #00b7db24);
+  box-shadow: inset 3px 0 0 var(--team);
+}
+.stand-pilot {display: flex; align-items: center; gap: 9px}
+.stand-name {overflow: hidden; text-overflow: ellipsis; white-space: pre}
+.stand-out .stand-pilot {color: #95a8b7}
+.stand-me .stand-name {font-weight: 800}
+.stand-tag:not(:empty) {
+  padding: 2px 4px;
+  background: #b7cfde20;
+  color: #bbd9e7;
+  font: 750 10px/1.1 system-ui;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.stand-me .stand-tag {background: var(--team); color: #06212f}
+.stand-role {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background: var(--team);
+  clip-path: polygon(0 100%, 50% 0, 100% 100%, 50% 72%);
+}
+.stand-role[data-role="1"] {
+  clip-path: polygon(6% 10%, 50% 0, 94% 10%, 86% 68%, 50% 100%, 14% 68%);
+}
+.stand-role[data-role="2"] {
+  clip-path: polygon(34% 0, 66% 0, 66% 34%, 100% 34%, 100% 66%, 66% 66%, 66% 100%, 34% 100%, 34% 66%, 0 66%, 0 34%, 34% 34%);
+}
+@container (max-width: 520px) {
+  .stand-teams {--pad: 8px; font-size: 13px}
+  .stand-banner {font-size: 14px; gap: 7px}
+  .stand-score {font-size: 17px}
+  .stand-pilot {gap: 5px}
+  .stand-role {width: 11px; height: 11px}
+  .stand-table thead th {font-size: 10px; letter-spacing: .02em}
+}
+@container (max-width: 340px) {
+  .stand-teams {font-size: 12px}
+  .stand-tag:not(:empty) {padding: 2px; font-size: 9px}
+  .stand-status {font-size: 10px}
+}
+@media (max-height: 490px) {
+  .stand-live {--row: clamp(15px, 5.9dvh, 24px); --head: clamp(18px, 7.1dvh, 28px)}
+  .stand-live .stand-live-title {display: none}
+  .stand-live .stand-teams {gap: 4px; font-size: 12px}
+  .stand-live .stand-banner {font-size: 12px}
+  .stand-live .stand-score {font-size: 15px}
+  .stand-live .stand-table thead th {font-size: 10px}
+}
+@media (prefers-reduced-transparency: reduce) {
+  .stand-allies, .stand-rivals, .stand-live .stand-live-title {background: #031626}
+}

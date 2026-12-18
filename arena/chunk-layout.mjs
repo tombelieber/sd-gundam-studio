@@ -1,0 +1,117 @@
+import { boxes } from './cover-layout.mjs'
+import { buildings, structures } from './skyline-collision.mjs'
+
+// Stable integer layout. A building's cell IDs are contiguous, layer by layer.
+// The horizontal extent is shared by all of its rotated collision slabs.
+const layouts=[null]
+const owners=new WeakMap()
+let next=1
+function register(site,landmark,slabs,ground) {
+  let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity
+  for(const b of slabs) {
+    left=Math.min(left,b.x-b.w*.5)
+    right=Math.max(right,b.x+b.w*.5)
+    back=Math.min(back,b.z-b.d*.5)
+    front=Math.max(front,b.z+b.d*.5)
+  }
+  const width=right-left,depth=front-back,height=site.h-ground
+  const nx=Math.max(1,Math.ceil(width/8)),nz=Math.max(1,Math.ceil(depth/8))
+  const ny=Math.max(1,Math.ceil(height/8)),stride=nx*nz
+  const id=layouts.length
+  const hp=site.kind==='cargo'?75:site.kind==='barrier'?95:site.kind==='bunker'?150:
+    landmark ? 195 : height>18 ? 145 : height>7 ? 110 : 84
+  const grid={id,base:next,end:next+ny*stride,left,back,ground,plinth:slabs[0].base??ground,
+    nx,ny,nz,stride,cw:width/nx,ch:height/ny,cd:depth/nz,hp,site,landmark,
+    glass:!site.kind&&height>5&&landmark?.key!=='clock'&&landmark?.key!=='wheel'}
+  for(const box of slabs) owners.set(box,grid)
+  if(slabs.length>1 && stride>1) {
+    grid.columns=new Uint8Array(stride)
+    for(const box of slabs) subdivide(box,grid)
+  }
+  layouts.push(grid)
+  next=grid.end
+}
+
+const subdivisions=new WeakMap()
+export function gridOf(box) { return owners.get(box) }
+export function columns(box) {
+  let parts=subdivisions.get(box)
+  if(parts) return parts
+  parts=[]
+  subdivide(box,owners.get(box),parts)
+  subdivisions.set(box,parts)
+  return parts
+}
+
+// Store only a one-byte occupancy mask at startup. Clipped rectangles are
+// materialised lazily when this particular slab is shot or damaged.
+function subdivide(box,g,parts) {
+  for(let z=0;z<g.nz;z++) {
+    const back=Math.max(box.z-box.d*.5,g.back+z*g.cd)
+    const front=Math.min(box.z+box.d*.5,g.back+(z+1)*g.cd)
+    if(front-back<1e-6) continue
+    for(let x=0;x<g.nx;x++) {
+      const left=Math.max(box.x-box.w*.5,g.left+x*g.cw)
+      const right=Math.min(box.x+box.w*.5,g.left+(x+1)*g.cw)
+      if(right-left<1e-6) continue
+      const offset=x+z*g.nx
+      if (parts) parts.push({offset,x:(left+right)*.5,z:(front+back)*.5,w:right-left,d:front-back})
+      else g.columns[offset]=1
+    }
+  }
+}
+for(const box of boxes) register(box,null,[box],0)
+for(const {site,landmark,start,end} of structures) {
+  register(site,landmark,buildings.slice(start,end),site.ground??-1)
+}
+
+export function gridForId(id) {
+  if(!Number.isSafeInteger(id)||id<=0||id>=next) return null
+  let lo=1, hi=layouts.length
+  while(lo<hi) {
+    const mid=(lo+hi)>>>1
+    if(layouts[mid].end<=id) lo=mid+1
+    else hi=mid
+  }
+  const grid=layouts[lo]
+  return grid.columns?.[(id-grid.base)%grid.stride]===0 ? null : grid
+}
+
+export function chunkBuilding(building) {
+  if(!Number.isSafeInteger(building) || building<=0) return null
+  const g=layouts[building]
+  if(!g) return null
+  const {site,ground,landmark}=g
+  const w=site.w*5,d=site.d*5
+  const lot=site.lot??[site.x*10,site.z*10,(site.h-ground)*10,0,0,-w,-d,w,-d,w,d,-w,d]
+  return {x:site.x,z:site.z,h:site.h,ground,lot,landmark,kind:site.kind}
+}
+
+function neighbor(g,id,face) {
+  const k=id-g.base, x=k%g.nx, z=Math.floor(k/g.nx)%g.nz
+  let delta=0
+  if(face===1&&x<g.nx-1) delta=1
+  if(face===2&&x>0) delta=-1
+  if(face===4&&id+g.stride<g.end) delta=g.stride
+  if(face===8&&k>=g.stride) delta=-g.stride
+  if(face===16&&z<g.nz-1) delta=g.nx
+  if(face===32&&z>0) delta=-g.nx
+  return delta&&g.columns?.[(k+delta)%g.stride]!==0?id+delta:0
+}
+export function chunkNeighbor(id,face) {
+  const g=gridForId(id)
+  return g ? neighbor(g,id,face) : 0
+}
+export function chunkById(id) {
+  const g=gridForId(id)
+  if(!g) return null
+  const index=id-g.base
+  let faces=0
+  for(let bit=1;bit<=32;bit*=2) if(!neighbor(g,id,bit)) faces|=bit
+  return {id,building:g.id,hp:g.hp,glass:g.glass,faces,
+    plinth:(faces&8) && g.plinth<g.ground ? g.plinth : undefined,
+    x:g.left+(index%g.nx+.5)*g.cw,
+    y:g.ground+(Math.floor(index/g.stride)+.5)*g.ch,
+    z:g.back+(Math.floor(index/g.nx)%g.nz+.5)*g.cd,
+    w:g.cw,h:g.ch,d:g.cd}
+}

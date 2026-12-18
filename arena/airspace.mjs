@@ -1,0 +1,199 @@
+import * as T from 'three'
+import { lens } from './lens.mjs'
+import { atmosphere } from './atmosphere.mjs'
+import { architecture } from './architecture.mjs'
+import { builders } from './landmark-builders.mjs'
+import { createBreachField } from './breach-field.mjs'
+import { crowds } from './crowds.mjs'
+import { surveyDistricts } from './survey-districts.mjs'
+import { skyline } from './skyline.mjs'
+import { terrain } from './terrain.mjs'
+import { shores } from './shore-art.mjs'
+import { deck } from './deck.mjs'
+import { relayBeacon } from './relay-beacon.mjs'
+import { contact } from './contact.mjs'
+import { cover } from './cover.mjs'
+import { rain } from './rain.mjs'
+import { water } from './water.mjs'
+import { boats } from './boats.mjs'
+import { roads } from './roads.mjs'
+import { wakes } from './wakes.mjs'
+import { aimRegistered } from './aim-registered.mjs'
+import { formation } from './formation.mjs'
+import { armamentOptics } from './armament-optics.mjs'
+import { ruins } from './ruins.mjs'
+import { demolitionEffects } from './demolition-effects.mjs'
+import { effects } from './effects.mjs'
+import { chase } from './chase.mjs'
+import { tour } from './tour.mjs'
+import { firstPerson } from './first-person.mjs'
+import { cockpit } from './cockpit.mjs'
+import { neon } from './neon.mjs'
+import { readRig } from './model.mjs'
+
+export async function airspace(canvas,paths,progress){
+  const scene=new T.Scene()
+  const camera=new T.PerspectiveCamera(54,innerWidth/innerHeight,.14,3500)
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'})
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
+  renderer.toneMapping=T.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.05
+  renderer.info.autoReset=false
+  const optics=lens(renderer)
+  const loader=new T.TextureLoader()
+  async function imagery(spec){
+    if(!spec)return
+    const texture=await loader.loadAsync(spec.url).catch(()=>null)
+    if(!texture)return
+    texture.colorSpace=T.SRGBColorSpace
+    texture.anisotropy=4
+    const [west,north,width,height]=spec.rect
+    return {texture,west,north,east:west+width,south:north+height,rect:spec.rect}
+  }
+  const [sky,pavement,hills,playfield,volume,...models]=await Promise.all([
+    loader.loadAsync(paths.sky),loader.loadAsync(paths.pavement),
+    imagery(paths.ortho?.hills),imagery(paths.ortho?.playfield),
+    paths.clouds?fetch(paths.clouds).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null):null,
+    ...paths.rigs.map(url=>url?readRig(url):null)
+  ])
+  progress(.58)
+  const skybox=atmosphere(scene,sky,renderer,volume)
+  pavement.colorSpace=T.SRGBColorSpace
+  const signs=neon(scene)
+  const ground=playfield?{...playfield,outer:hills}:hills
+  scene.userData.aerialMap=ground
+  const breaches=createBreachField(scene)
+  const city=skyline(scene),landmarks=architecture(scene,builders)
+  const districts=surveyDistricts(scene,paths,id=>{
+    city.onReady(id)
+    landmarks.onReady(id)
+  },city.uniforms)
+  const building=[terrain(scene,hills),shores(scene,ground),signs,roads(scene,pavement),city,landmarks,crowds(scene),districts]
+  progress(.72)
+  const traffic=boats(scene),clouds=rain(scene)
+  const fleet=formation(scene,models)
+  const registerAim=aimRegistered(fleet)
+  const motion=new T.Vector3()
+  const emission=armamentOptics(scene,fleet.pilot)
+  const hands=firstPerson(scene,models,fleet)
+  const fx=effects(scene,hands.anchor,emission)
+  const demolition=demolitionEffects(scene),damage=ruins(scene,city.uniforms)
+  const track=tour(scene)
+  const hull=deck(scene,renderer,pavement)
+  const cargo=cover(scene),ocean=water(scene,renderer),spray=wakes(scene)
+  const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
+  const flight=chase(camera),pod=cockpit(scene)
+  let q=2,mode='auto',slow=0,fast=0,clock=0
+  function resize(){
+    camera.aspect=innerWidth/innerHeight
+    camera.updateProjectionMatrix()
+    const limit=[.85,1.5,2.7][q]*1e6
+    const ratio=Math.min(devicePixelRatio,[1,1.4,2][q],Math.sqrt(limit/(innerWidth*innerHeight)))
+    renderer.setPixelRatio(ratio)
+    renderer.setSize(innerWidth,innerHeight,false)
+    optics.resize(q)
+  }
+  function set(q2){
+    q=q2
+    for(const system of [...all,skybox,hull,ocean,spray,fleet,pod,demolition])system.setQuality?.(q)
+    resize()
+  }
+  function quality(k){
+    mode=k
+    fast=slow=0
+    set(k==='auto'?((innerWidth<850)?1:2):Number(k))
+  }
+  function budget(dt){
+    if(mode!=='auto'||document.hidden||dt<=0||dt>.18)return
+    slow=dt>.026?slow+dt:Math.max(0,slow-dt*.65)
+    fast=dt<.019?fast+dt:Math.max(0,fast-dt*2.3)
+    if(slow>1.35&&q>0){slow=fast=0;set(q-1)}
+    if(fast>9&&q<2){slow=fast=0;set(q+1)}
+  }
+  const angles={yaw:0,zoom:1}
+  function display(p,t){
+    const mobile=camera.aspect<.94||(innerWidth<716&&innerHeight>=495)
+    const cx=6,cz=53.5,cy=.48
+    p.x=cx;p.y=cy;p.z=cz
+    p.yaw=1.004+angles.yaw+.122*Math.sin(t*.24)
+    p.vx=p.vy=p.vz=p.pitch=p.invuln=0
+    camera.fov=mobile?41:32
+    camera.updateProjectionMatrix()
+    // Frame the entire wing sweep across tablets and very narrow displays.
+    const d=(mobile?Math.max(12.8,6.95/camera.aspect):Math.max(9.91,16.9/camera.aspect))*angles.zoom
+    const a=-2.683+.038*Math.sin(t*.09)
+    camera.position.set(cx-Math.sin(a)*d,cy+1.04+.21*Math.sin(t*.29),cz+Math.cos(a)*d)
+    camera.lookAt(cx,cy+1.45,cz)
+    camera.setViewOffset(innerWidth,innerHeight,mobile?innerWidth*.077:-innerWidth*.15,mobile?innerHeight*.184:innerHeight*.012,innerWidth,innerHeight)
+    camera.updateMatrixWorld()
+  }
+  function draw(state,me,events,input,dt,menu,settings){
+    renderer.info.reset()
+    clock+=dt
+    let hide=false
+    if(menu)display(me,clock)
+    else {
+      if(camera.view?.enabled)camera.clearViewOffset()
+      hide=flight.update(me,input,dt,events,clock,state,settings.reduced)
+      budget(dt)
+    }
+    const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
+    const args=[clock,dt,camera,weather,state,me]
+    breaches.update(state)
+    for(const system of all)system.update?.(...args)
+    const inside=!menu&&flight.cockpit&&me.hp>0
+    fleet.update(state,events,me,dt,clock,camera,menu,hide,weather,settings.reduced)
+    const contacts=menu?null:registerAim(me,state,events,dt,settings.reduced)
+    hands.update(inside,me,events,dt,clock,camera,weather,settings.reduced,contacts)
+    fx.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
+    demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
+    pod.update(inside,clock,dt,camera,weather,me,events,settings.reduced,models[me.role]?me.role:0,state)
+    const before=track.index
+    track.update(...args)
+    if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})
+    spray.update(...args,events)
+    ocean.impacts?.(events)
+    ocean.update(...args)
+    hull.update(...args)
+    const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
+    if(settings.reduced||menu||inside||me.hp<=0)motion.set(0,0,0)
+    else{
+      const speed=Math.hypot(me.vx,me.vy,me.vz)
+      const force=me.dashing?T.MathUtils.smoothstep(speed,14,55)*.67:0
+      motion.z=T.MathUtils.damp(motion.z,force,14,dt)
+      motion.x=motion.z*(me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))*.008
+      motion.y=motion.z*me.vy*.008
+    }
+    optics.render(scene,camera,focus,weather,inside?hands.render:null,motion)
+    pod.render(renderer,optics.colorMap)
+    return weather
+  }
+  function reset(){
+    fleet.reset()
+    fx.clear()
+    demolition.clear()
+    damage.clear()
+    spray.clear()
+    ocean.clear?.()
+    track.stop()
+    motion.set(0,0,0)
+    flight.reset()
+  }
+  progress(.87)
+  quality('auto')
+  // Compile into the same HDR target as a sortie. Otherwise Three caches
+  // display-space programs and repeats the work on the first low pass.
+  const old=renderer.getRenderTarget()
+  renderer.setRenderTarget(optics.frameBuffer??null)
+  const seated=fleet.prepare()
+  try{
+    await Promise.all([renderer.compileAsync(scene,camera),districts.prepare(renderer,camera)])
+    await hands.prepare(renderer,camera,seated)
+  }finally{renderer.setRenderTarget(old)}
+  progress(.96)
+  await pod.prepare(renderer)
+  damage.prepare()
+  return {draw,reset,track,angles,resize,quality,camera,cycle:flight.cycle,renderer,
+    get cockpit(){return flight.cockpit},toggle:flight.toggle,get q(){return q},get clock(){return clock}}
+}

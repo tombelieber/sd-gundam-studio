@@ -1,0 +1,289 @@
+import * as T from 'three'
+import {population,travel} from './crowd-paths.mjs'
+import {figures, bone, dye} from './crowd-tailor.mjs'
+import {animator, wardrobe, width} from './crowd-motion.mjs'
+import {shadows} from './crowd-shade.mjs'
+import {shopLight} from './roads-lighting.mjs'
+
+function garments(texture,lighting) {
+  const mat = new T.MeshStandardMaterial({
+    vertexColors:true, roughness:.78, metalness:.018, envMapIntensity:.55, side:T.DoubleSide
+  })
+  mat.onBeforeCompile = program => {
+    Object.assign(program.uniforms,lighting,{people:{value:texture}})
+    program.vertexShader = /* glsl */`
+      uniform highp sampler2D people;
+      varying vec4 tailoring;
+      varying vec3 bodyLocal;
+      varying vec2 crowdStreet;
+      attribute vec2 panel;
+      vec4 pose(int i) { return texelFetch(people,ivec2(i,gl_InstanceID),0); }
+      float drapeZ(vec3 p){
+        float l=pose(`+ (3*bone.count+dye.trousers) +`).a;
+        float r=pose(`+ (3*bone.count+dye.leather) +`).a;
+        return max(0.,-p.y)*mix(l,r,smoothstep(-.076,.076,p.x))*.74;
+      }
+    ` + program.vertexShader
+      .replace('#include <color_vertex>', /* glsl */`
+        #include <color_vertex>
+        vec4 palette=pose(`+3*bone.count+` + int(panel.y));
+        vColor.rgb *= palette.rgb;
+        tailoring=vec4(panel,pose(`+3*bone.count+`).a,palette.a);
+        bodyLocal=position;
+      `)
+      .replace('#include <beginnormal_vertex>', /* glsl */`
+        #include <beginnormal_vertex>
+        int part=int(panel.x)*3;
+        vec4 a=pose(part), b=pose(part+1), c=pose(part+2);
+        mat3 suit=mat3(a.xyz,b.xyz,c.xyz);
+        vec3 size=vec3(dot(a.xyz,a.xyz),dot(b.xyz,b.xyz),dot(c.xyz,c.xyz));
+        objectNormal=suit*(objectNormal/max(size,vec3(.00001)));
+        if(size.x==0.) objectNormal=vec3(0.,1.,0.);
+      `)
+      .replace('#include <begin_vertex>', /* glsl */`
+        vec3 origin=vec3(a.w,b.w,c.w);
+        vec3 transformed=suit*position+origin;
+        if(part==0 && position.y<.105){
+          vec3 coat=pose(`+3*bone.hem+`).xyz;
+          if(dot(coat,coat)>0.) {
+            // Fit the shirt inside the moving lower layer.
+            float taper=.58+.42*smoothstep(-.025,.105,position.y);
+            transformed=panel.y==1. ? origin : origin+suit*(position*vec3(taper,1.,taper));
+          }
+        }else if(part==`+3*bone.hem+`){
+          transformed += c.xyz*drapeZ(position);
+        }else if(part==`+3*bone.leg+` || part==`+3*(bone.leg+3)+`){
+          // Compress the hidden portion of each trouser leg in the
+          // moving garment's local frame during the knee's forward sweep.
+          int i=`+3*bone.hem+`;
+          vec4 x=pose(i),y=pose(i+1),z=pose(i+2);
+          bool coat=dot(x.xyz,x.xyz)>0.;
+          if(!coat){ x=pose(0); y=pose(1); z=pose(2); }
+          if(coat || position.y>-.21) {
+            mat3 skirt=mat3(x.xyz,y.xyz,z.xyz);
+            vec3 size=vec3(dot(x.xyz,x.xyz),dot(y.xyz,y.xyz),dot(z.xyz,z.xyz));
+            vec3 delta=transformed-vec3(x.w,y.w,z.w);
+            vec3 local=(delta*skirt)/size;
+            float fold=coat ? drapeZ(local) : 0.;
+            vec2 radial=vec2(local.x,local.z-fold);
+            float radius=length(radial/vec2(.169,.126));
+            float under=coat ? smoothstep(-.362,-.247,local.y) : smoothstep(-.17,-.074,local.y);
+            transformed -= skirt*vec3(radial.x,0.,radial.y)*(1.-1./max(1.,radius))*under;
+          }
+        }
+        crowdStreet=transformed.xz;
+      `)
+    program.fragmentShader = shopLight + `
+      uniform float streetDusk;
+      varying vec4 tailoring;
+      varying vec3 bodyLocal;
+      varying vec2 crowdStreet;
+      float lineBand(float d,float width){
+        float aa=max(.00073,fwidth(d));
+        return 1.-smoothstep(width-aa,width+aa,abs(d));
+      }
+    ` + program.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 p=bodyLocal;
+        float joint=floor(tailoring.x+.5);
+        float dye=floor(tailoring.y+.5);
+        float style=floor(tailoring.z+.5);
+        float aa=length(fwidth(bodyLocal));
+        float closeDetail=1.-smoothstep(.025,.09,aa);
+        if(closeDetail>.001){
+          // Uneven bands and folds run around the sleeve rather than
+          // staying in screen space as the wearer swings their arm.
+          float seam=0.;
+          float fabric=1.;
+          float drape=p.y+.014*sin(p.x*14.-p.y*18.)+.009*cos(p.z*34.+p.y*14.);
+          if(dye<1.5 || (dye==12. && style!=2.)) {
+            float fold=sin(129.*drape+3.*sin(p.x*37.+p.y*19.+2.5*cos(p.y*12.)));
+            float weight=dye==1. ? .11 : .077;
+            fabric-=weight*max(0.,fold)*(1.-smoothstep(.009,.025,aa));
+            fabric*=.96+.052*sin(p.y*60.+p.x*24.);
+            if(dye==1.) {
+              fabric*=.94+.064*sin(p.z*78.+p.y*16.);
+              seam+=.31*lineBand(p.z,.002);
+            }else if(dye==0.&&style==2.){
+              float stripe=fract(drape*14.+.21);
+              fabric*=1.-.39*lineBand((stripe-.5)/14.,.006);
+            }
+          }
+          if(joint==.0 && dye==.0){
+            float panel=abs(p.x);
+            float chest=step(.09,p.z)*step(.132,p.y);
+            if(style==1.) {
+              seam+=.53*chest*lineBand(p.x,.004);
+              float button=length(vec2(p.x,fract(p.y*11.4+.13)/11.4-.043));
+              fabric+=.78*chest*lineBand(button,.005);
+              float square=max(abs(p.x-.094),abs(p.y-.364));
+              seam+=.31*chest*lineBand(square-.044,.002);
+            }else if(style==3. || style==4.){
+              float cord = panel-.048-.005*sin(p.y*42.);
+              seam+=.88*chest*lineBand(p.x,.008);
+              fabric+=chest*lineBand(p.x,.002)*.45;
+              fabric+=chest*lineBand(cord,.003)*step(.347,p.y)*.63;
+              seam+=.55*step(.07,p.z)*lineBand(panel+.48*p.y-.189,.006)*step(.046,p.y)*step(p.y,.175);
+            }
+            fabric *= 1.-.21*lineBand(p.y-.004,.008);
+          }
+          if(joint==1. && dye==3. && p.z>.03) {
+            // Cheek colour and eyelids follow the face in local space.
+            float cheek=length(vec2(abs(p.x)-.044,p.y+.029));
+            float orbital=length(vec2(abs(p.x)-.032,(p.y-.001)*1.7));
+            float nose=length(vec2(p.x,p.y+.04));
+            diffuseColor.rgb*=mix(vec3(1.),vec3(1.,.83,.8),1.-smoothstep(.008,.032,cheek));
+            seam+=.23*(1.-smoothstep(.002,.024,orbital));
+            seam+=.18*(1.-smoothstep(.006,.016,nose));
+            if(p.z>.087) {
+              float mouth=length(vec2(p.x,(p.y+.062-.004*smoothstep(.0,.02,abs(p.x)))*3.));
+              diffuseColor.rgb*=mix(vec3(1.),vec3(.88,.57,.53),1.-smoothstep(.011,.023,mouth));
+              seam+=.25*(1.-smoothstep(.006,.022,mouth));
+            }
+          }
+          if(dye==5.) {
+            float angle=atan(p.x,p.z);
+            float gore=cos(angle*8.);
+            fabric*=.94-.21*smoothstep(.988,1.,gore)+.088*cos(angle*16.);
+          }
+          if(dye==4.){
+            fabric*=.93+.13*cos(p.x*490.+17.*p.y+sin(p.z*111.))*(1.-smoothstep(.003,.018,aa));
+          }
+          diffuseColor.rgb*=mix(1.,fabric*(1.-min(seam,.92)),closeDetail);
+        }
+      `)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if(uRoadShops>.5 && streetDusk>.01){
+          // The same shop lights warm passing coats and sheen the rain
+          // canopies as they move through the pools of sign light.
+          vec3 n=inverseTransformDirection(normal,viewMatrix);
+          vec3 glow=streetIrradiance(crowdStreet+n.xz*.58);
+          float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+          float varnish=(dye==5. || dye==10.) ? .22 : .043;
+          totalEmissiveRadiance+=glow*streetDusk*(diffuseColor.rgb*.94+rim*varnish);
+        }
+      `)
+  }
+  return mat
+}
+
+function batch(group,detailed,capacity,shade,lighting) {
+  const data = new Float32Array(capacity * width * 4)
+  const texture = new T.DataTexture(data,width,capacity,T.RGBAFormat,T.FloatType)
+  const dress = animator(data)
+  const g = figures(detailed)
+  const mesh = new T.Mesh(g,garments(texture,lighting))
+  mesh.name = detailed ? 'Walkers · street' : 'Walkers · distance'
+  mesh.frustumCulled=false
+  mesh.receiveShadow=true
+  mesh.raycast=()=>{}
+  group.add(mesh)
+  return {
+    draw(list,start,end,t,weather) {
+      const n = Math.min(capacity,end-start)
+      mesh.visible = n>0
+      g.instanceCount = n
+      if (!n) return
+      for (let i=0;i<n;i++) {
+        const p=list[start+i]
+        p.colors ??= wardrobe(p.seed,p.style)
+        const open=dress(i,p,p.at,t,weather,p.shelter)
+        shade.add(p,open,data,i*4*width+(bone.leg+2)*12)
+      }
+      mesh.material.roughness=.83-.23*weather.wet
+      texture.needsUpdate=true
+    },
+    dispose(){ texture.dispose() }
+  }
+}
+
+function footTraffic(group) {
+  const spots = population()
+  for (const site of spots) {
+    const r=site.route
+    site.x = r.x+r.dx*r.length*.5
+    site.z = r.z+r.dz*r.length*.5
+    site.radius = r.length*.5 + 4
+    for (const p of site.people) {
+      p.at={}
+      p.colors=null
+      p.shelter = r.name==='Pier' || r.name==='Footbridge'
+    }
+  }
+  group.userData.noReflection=true
+  return spots
+}
+
+function depthOrder(a,b) { return a.distance-b.distance }
+
+export function crowds(scene) {
+  const group = new T.Group()
+  group.name = 'Victoria Harbour · shore leave'
+  group.visible = false
+  scene.add(group)
+  const spots = footTraffic(group)
+  const shade=shadows(group,144)
+  const lighting={
+    uRoadNeon:{value:null},uRoadRect:{value:new T.Vector4(0,0,1,1)},
+    uRoadShops:{value:0},streetDusk:{value:0}
+  }
+  const detail=batch(group,true,32,shade,lighting)
+  const distant=batch(group,false,144,shade,lighting)
+  const screen = new T.Frustum(), matrix = new T.Matrix4()
+  const ball = new T.Sphere(new T.Vector3(),.302)
+  const visible = []
+  let quality = 2
+  return {
+    setQuality(q){quality=q},
+    update(t,dt,camera,weather,state,me) {
+      // Ambient people never enter the simulation, lock-on search, weapon
+      // raycasts or matches. Skip the entire system above their visible range.
+      group.visible=false
+      if (state?.flight !== true ||
+        (me && Math.abs(me.x)<48 && Math.abs(me.z)<64)) return
+      const {x,y,z} = camera.position
+      const distance = [20,38,62][quality]
+      if (y>distance) return
+      screen.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      visible.length=0
+      for(const site of spots) {
+        const {route,people,radius}=site
+        if ((site.x-x)**2+(site.z-z)**2 > (distance+radius)**2) continue
+        for(const p of people) {
+          const at=travel(route,p,t,p.at)
+          ball.center.set(at.x,at.y+.18,at.z)
+          p.distance = camera.position.distanceToSquared(ball.center)
+          if (p.distance > distance*distance || !screen.intersectsSphere(ball)) continue
+          // Give the chassis and its feet clear space on low passes.
+          if (me && me.y < .24 && (me.x-at.x)**2+(me.z-at.z)**2 < 1.38) continue
+          visible.push(p)
+        }
+      }
+      if (!visible.length) return
+      group.visible=true
+      const field=scene.userData.neonMap
+      const lit=!!(field?.texture && field.rect?.[2]>0 && field.rect?.[3]>0)
+      lighting.uRoadShops.value=+lit
+      lighting.uRoadNeon.value=lit ? field.texture : null
+      if (lit) lighting.uRoadRect.value.fromArray(field.rect)
+      lighting.streetDusk.value=weather.night+.19*weather.rain
+      visible.sort(depthOrder)
+      const limit = [2.5,5,7][quality] ** 2
+      const count = Math.min(visible.length,[34,82,144][quality])
+      let near=0
+      while (near<count && near<32 && visible[near].distance<=limit) near++
+      detail.draw(visible,0,near,t,weather)
+      distant.draw(visible,near,count,t,weather)
+      shade.flush(weather)
+    },
+    dispose() {
+      scene.remove(group)
+      detail.dispose()
+      distant.dispose()
+      for (const mesh of group.children) {
+        mesh.geometry.dispose()
+        mesh.material.dispose()
+      }
+    }
+  }
+}

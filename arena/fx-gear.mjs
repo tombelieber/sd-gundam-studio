@@ -1,0 +1,83 @@
+import { V,ice,rose,coral,up,ease,clamp,local } from './fx-shapes.mjs'
+
+const samples=9
+function ribbon(){
+  return {points:Array.from({length:samples},V),times:new Float64Array(samples),head:0,last:-1}
+}
+
+export function gear({line,sprite,ring},getAnchor){
+  const cuts=Array.from({length:20},ribbon)
+  const x=V(),y=V(),a=V(),b=V(),center=V()
+  // Follow the authored tip, so the ribbon preserves the real sweep of the
+  // wrist even when the pilot turns or changes altitude during a combo.
+  function blade(p,side,index,t){
+    const trail=cuts[index]
+    const tip=getAnchor?.(p.id,'tip'+side)
+    if(!tip){trail.last=-1;return}
+    b.copy(tip)
+    const base=getAnchor?.(p.id,'blade'+side)
+    if(!base||b.distanceToSquared(base)<.16){trail.last=-1;return}
+    line(base,b,.092,.067,rose,.83,.56)
+    const {times,points}=trail
+    if(trail.last<0||t-trail.last>.119||b.distanceToSquared(points[trail.head])>42){
+      times.fill(-1)
+      trail.head=0
+      times[0]=t
+      points[0].copy(b)
+      trail.last=t
+      return
+    }
+    for(let j=0;j<samples;j++){
+      const i=(trail.head+samples-j)%samples
+      const k=clamp(1-(t-times[i])/.118)
+      if(k<=0||times[i]<0)break
+      a.copy(points[i])
+      if(a.distanceToSquared(b)>.005){
+        line(b,a,.113*k,.094*k,rose,k*.89)
+        line(b,a,.38*k,.34*k,rose,k*.23)
+      }
+      b.copy(a)
+    }
+    if(t-trail.last>=1/75){
+      trail.head=(trail.head+1)%samples
+      points[trail.head].copy(tip)
+      times[trail.head]=trail.last=t
+    }
+  }
+  function guard(e,t,p){
+    if(!p?.hp||!p.guard)return
+    const gain=clamp(1-t/.28),tint=e.enemy?coral:ice
+    for(let i=0;i<2;i++){
+      if(!(e.guard&(1<<i)))continue
+      const side=i?'R':'L'
+      const boss=getAnchor?.(p.id,'shield'+side)
+      if(boss)center.copy(boss)
+      else local(center,p,i?1:-1,1.57,.94)
+      const edge=getAnchor?.(p.id,'edge'+side)
+      if(edge&&edge.distanceToSquared(center)>.002)x.subVectors(edge,center).normalize()
+      else x.copy(e.right)
+      y.crossVectors(e.forward,x).normalize()
+      if(y.lengthSq()<.001)y.copy(up)
+      const radius=.98*ease(t/.17)
+      for(let j=0;j<3;j++){
+        const angle=j*2.094+t*6
+        ring(center,radius,.058,tint,gain,x,y,angle,1.66)
+        a.copy(center).addScaledVector(x,radius*Math.cos(angle)).addScaledVector(y,radius*Math.sin(angle))
+        sprite(a,.34,.34,tint,gain,1)
+      }
+    }
+  }
+  function update(state,me,t,camera,cockpit){
+    for(const p of state.players){
+      const index=p.id*2
+      if(!p.hp||p.stow||p.weapon!==1||p.guard||(p===me&&cockpit)||camera.position.distanceToSquared(p)>110**2){
+        cuts[index].last=cuts[index+1].last=-1
+        continue
+      }
+      blade(p,'R',index,t)
+      blade(p,'L',index+1,t)
+    }
+  }
+  function clear(){for(const trail of cuts)trail.last=-1}
+  return {guard,update,clear}
+}

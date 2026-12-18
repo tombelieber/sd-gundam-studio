@@ -1,0 +1,131 @@
+import { applyDamage, chunkBuilding, chunkById, chunkDamage, chunkNeighbor, firstStructure } from './destruction.mjs'
+import { blocked, obstruction } from './map.mjs'
+import { center, range } from './sim-aim.mjs'
+
+// Separate from pilot damage. Cover gives up faster to rails and charged
+// beams than to sustained rifle fire. A miss never charges a pilot's SP.
+const force = [0, 55, 25, 100, 250, 145, 110, 160, 200, 18, 18]
+const cuts = [0, 55, 75, 105]
+const eventLimit = 32
+
+// Queue contacts against the same geometry for all ten pilots. A wall
+// breached this tick first admits projectiles and movement next tick.
+export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 1) {
+  const distance = range(from, at)
+  if (distance < .001) return
+  // Extend the segment by a millimeter to include faces hit exactly at t=1.
+  const k = .001 / distance
+  const end = {
+    x: at.x + (at.x - from.x) * k,
+    y: at.y + (at.y - from.y) * k,
+    z: at.z + (at.z - from.z) * k
+  }
+  const hit = firstStructure(from, end, state.damageChunks)
+  if (!hit || obstruction(from, end, 0, state.damageChunks) + 1e-7 < hit.t) return
+  const power = (weapon === 1 ? cuts[combo] : force[weapon]) * share
+  record(impacts, p, weapon, from, hit, power)
+  if (weapon === 3 || weapon === 4 || weapon === 8) {
+    splash(state, impacts, p, weapon, from, hit, power)
+  }
+}
+
+function record(impacts, p, weapon, from, hit, power) {
+  // Multiple remote beams intercepted by the same wall share one impact.
+  const prior = impacts.find(i => i.p === p && i.weapon === weapon && i.hit.id === hit.id)
+  if (prior) prior.power += power
+  else impacts.push({ p, weapon, hit, from, power })
+}
+
+// Blast pressure can break adjoining exposed panels. Cast a fresh ray
+// to the nearest interior point of each neighbor so solid walls still
+// protect their own back face, even under a full-burst attack.
+function splash(state, impacts, p, weapon, from, hit, power) {
+  const radius = weapon === 3 ? 3.5 : weapon === 8 ? 6 : 9
+  const inset = (v, center, span) => {
+    const half = Math.max(0, span * .5 - .15)
+    return Math.min(center + half, Math.max(center - half, v))
+  }
+  for (let face = 1; face <= 32; face *= 2) {
+    const id = chunkNeighbor(hit.id, face)
+    if (!id) continue
+    const q = chunkById(id)
+    if (chunkDamage(state.damageChunks, id) >= q.hp) continue
+    const at = {
+      x: inset(hit.x, q.x, q.w), y: inset(hit.y, q.y, q.h), z: inset(hit.z, q.z, q.d)
+    }
+    if (range(hit, at) >= radius) continue
+    // The real surveyed facade can be set back inside the cell's
+    // bounding box. Extend the test, then use the true impact distance.
+    const k = radius / Math.max(.01, range(from, at))
+    const end = {
+      x: at.x + k * (at.x - from.x), y: at.y + k * (at.y - from.y), z: at.z + k * (at.z - from.z)
+    }
+    const other = firstStructure(from, end, state.damageChunks)
+    if (other?.id !== id) continue
+    const d = range(hit, other)
+    if (d >= radius || obstruction(from, end, 0, state.damageChunks) + 1e-7 < other.t) continue
+    record(impacts, p, weapon, from, other, power * .55 * (1 - d / radius))
+  }
+}
+
+// Reinforced bunker walls survive stray rifle fire. Two direct rail or
+// cannon blasts, a complete blade chain or a full burst can still breach.
+function resistance({ hit, weapon }) {
+  if (chunkBuilding(chunkById(hit.id).building).kind !== 'bunker') return 1
+  if (weapon === 2 || weapon === 9 || weapon === 10) return .3
+  return weapon === 1 ? .7 : .6
+}
+
+function covered(state, impact) {
+  const { p, hit, from } = impact
+  for (const q of state.players) {
+    if (q.team === p.team || !q.hp || !q.shield || range(center(q), hit) > 8) continue
+    // Test just in front of the contact, since a wall blocks its own face.
+    const k = .025 / Math.max(.025, range(from, hit))
+    const near = {
+      x: hit.x + (from.x - hit.x) * k,
+      y: hit.y + (from.y - hit.y) * k,
+      z: hit.z + (from.z - hit.z) * k
+    }
+    if (!blocked(center(q), near, 0, state.damageChunks)) return true
+  }
+  return false
+}
+
+function fracture(state, impact, at, amount, blocked) {
+  state.events.push({
+    type: 'fracture', id: impact.p.id, target: at.id, weapon: impact.weapon,
+    x: at.x, y: at.y, z: at.z, amount, blocked
+  })
+}
+
+export function resolveStructures(state, impacts) {
+  if (!impacts.length) return
+  // Evaluate every shield before changing its line of sight.
+  for (const impact of impacts) {
+    impact.power = Math.max(1, Math.round(impact.power * resistance(impact) * (covered(state, impact) ? .3 : 1)))
+  }
+  const failures = []
+  let emitted = 0
+  for (const impact of impacts) {
+    const { hit, power } = impact
+    const before = chunkDamage(state.damageChunks, hit.id)
+    const broken = applyDamage(state, hit.id, power)
+    const amount = chunkDamage(state.damageChunks, hit.id) - before
+    if (amount > 0 && emitted < eventLimit) {
+      fracture(state, impact, hit, amount, broken.includes(hit.id) ? 0 : 1)
+      emitted++
+    }
+    for (const id of broken) {
+      if (id !== hit.id) failures.push({ impact, id })
+    }
+  }
+  // The ledger records every failed cell. Bound only transient debris
+  // cues, and reserve priority for actual points of impact.
+  const samples = Math.min(failures.length, eventLimit - emitted)
+  for (let i = 0; i < samples; i++) {
+    const index = Math.round(i * (failures.length - 1) / Math.max(1, samples - 1))
+    const { impact, id } = failures[index]
+    fracture(state, impact, chunkById(id), 0, 0)
+  }
+}

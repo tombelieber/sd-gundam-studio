@@ -30,6 +30,28 @@ fs.appendFileSync(site+'/shell.js','\n;'+feedback)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])fs.unlinkSync(path.join(dest,name))
 const hash=require('node:crypto').createHash('sha256').update(fs.readFileSync('publish/sw.js'))
 require('./reel/pack.cjs').packReel(input,site,hash)
-for(const file of fs.readdirSync(site).sort())if(file!=='reel')hash.update(fs.readFileSync(site+'/'+file))
-fs.writeFileSync(site+'/sw.js',fs.readFileSync('publish/sw.js','utf8').replace('__REV__',hash.digest('hex').slice(0,16)))
+execFileSync(process.execPath,['arena/pack.mjs',input,dest],{stdio:['ignore','ignore','inherit']})
+const digest=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0,16)
+const playPath=site+'/play.html'
+const playParts=fs.readFileSync(playPath,'utf8').split('__PLAY_REV__')
+if(playParts.length!==2)throw Error('Missing or duplicate game revision marker')
+// Includes UI styles and the content-addressed script, rig and map references.
+const playRevision=digest(playParts.join(''))
+fs.writeFileSync(playPath,playParts.join(playRevision))
+const assets=fs.readdirSync(site+'/sortie').sort()
+for(const file of assets)hash.update(file).update(fs.readFileSync(site+'/sortie/'+file))
+const views={}
+for(const file of fs.readdirSync(site).sort()){
+ if(file==='reel'||file==='sortie')continue
+ const bytes=fs.readFileSync(site+'/'+file)
+ hash.update(bytes)
+ if(/^(Kit|Freedom|Wings)\.html$/.test(file))views[file]=digest(bytes)
+}
+const tokens={
+ __REV__:hash.digest('hex').slice(0,16),__PLAY_REV__:playRevision,
+ __VIEW_REV__:['Freedom','Kit','Wings'].map(view=>views[view+'.html']).join('-'),
+ __PLAY_ASSETS__:assets.filter(file=>/\.(?:js|bin|webp|woff2)$/.test(file)).map(file=>'/sortie/'+file).join(',')
+}
+fs.writeFileSync(site+'/sw.js',fs.readFileSync('publish/sw.js','utf8')
+ .replace(/__(?:REV|PLAY_REV|VIEW_REV|PLAY_ASSETS)__/g,token=>tokens[token]))
 console.log(site)

@@ -1,0 +1,96 @@
+:lang(zh-HK) #unit{font-weight:950;letter-spacing:.02em;line-height:1}
+:lang(zh-HK) :is(.primary,.ghost,.choice button,#roles button){font-family:'PingFang HK','Noto Sans CJK TC',system-ui,sans-serif;font-weight:800;font-style:normal}
+:lang(zh-HK) :is(.choice button,#roles button){font-size:clamp(14px,1.18vw,19px)}
+#pilot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48%}
+@media (max-width:1140px) and (min-aspect-ratio:94/100){
+ #launch{width:max(332px,39vw)}
+ #launch h1{font-size:min(8.6vw,12.7dvh)}
+ #roles,.choice{gap:4px}
+ #kit{gap:7px}
+}
+@media(min-aspect-ratio:94/100) and (max-height:680px){
+ :root{--head:49px;--edge:4vw}
+ #launch{width:min(42vw,390px);top:50%;transform:translateY(-49%)}
+ #launch h1{font-size:min(8.7vw,11dvh);margin:10px 0 18px}
+ #kit{min-height:34px}
+ #roles button,.choice button{min-height:38px;font-size:14px}
+ #quick{min-height:50px}
+ .choice{margin-top:6px}
+ #links{margin:0}
+ #unit{font-size:min(4.25vw,8dvh)}
+}
+@media(max-aspect-ratio:939/1000),(max-width:715px) and (min-height:495px){
+ :root{--edge:clamp(16px,5vw,42px);--head:clamp(48px,7dvh,78px)}
+ #shade{background:linear-gradient(180deg,#041528e8 0%,#03183393 13%,transparent 28%,transparent 37%,#04152bd1 56%,#04152bf7 69%,#031326 100%)}
+ #home{font-size:clamp(16px,3.8vw,23px)}
+ #home svg{width:36px;margin:0;height:30px}
+ .utility{gap:1px}
+ .utility button{font-size:13px;min-width:39px;padding:0 7px}
+ .utility button svg{width:20px;height:20px}
+ #hangar{display:flex;flex-direction:column;justify-content:end;padding-inline:var(--edge)}
+ #launch{position:static;transform:none;width:100%;order:2}
+ #launch h1{position:absolute;font-size:clamp(34px,min(10.3vw,5.38dvh),75px);margin:0;top:calc(var(--head) + env(safe-area-inset-top) + 2dvh)}
+ #launch h1 span+span{font-size:.64em}
+ #launch .region{position:absolute;font-size:clamp(9px,1.9vw,14px);letter-spacing:.08em;gap:6px}
+ #launch .stripes{width:14px;height:9px;background:repeating-linear-gradient(90deg,#5ee8ff 0 3px,transparent 3px 5px)}
+ #launch{flex:none;display:flex;flex-direction:column;padding-bottom:calc(var(--head) + env(safe-area-inset-bottom) + 1.4dvh)}
+ #roles,.choice{gap:5px}
+ #roles button,.choice button{font-size:clamp(14px,2.95vw,22px);gap:5px;padding:0 4px;min-height:clamp(39px,5.6dvh,62px)}
+ #kit{min-height:clamp(35px,5.35dvh,64px);font-size:clamp(12px,2.45vw,18px);gap:8px}
+ #quick{min-height:clamp(52px,7.6dvh,90px);font-size:clamp(25px,5.2vw,40px)}
+ #callsign{position:static;order:1;flex:none;margin-bottom:clamp(10px,1.8dvh,25px)}
+ #unit{margin-top:5px;font-size:clamp(27px,6.4vw,52px)}
+ .serial{font-size:clamp(11px,2.5vw,18px)}
+ #drag{display:none}
+ #links{justify-content:center;gap:14px;margin-top:.5dvh}
+ #links button{min-height:clamp(31px,4.9dvh,61px);font-size:clamp(13px,2.5vw,18px)}
+ #matchHint{font-size:clamp(11px,1.95vw,15px);letter-spacing:0;white-space:nowrap}
+ #pilot{font-size:13px;max-width:38%;padding:0}
+ #pilot:before{width:6px;height:7px;margin-right:6px}
+ #pilot:after{margin-left:4px}
+ #launch .region{bottom:auto;top:calc(var(--head) + env(safe-area-inset-top) + 2.2dvh);right:var(--edge);width:34vw;text-align:right;line-height:1.6;display:block}
+ #launch .stripes{display:none}
+}
+@media(max-width:485px){
+ #home{font-size:0;gap:0}
+ #home svg{width:43px}
+ #home i{display:none}
+ .utility button{min-width:42px}
+ #matchHint{font-size:10px}
+ #kit{font-size:12px}
+ #pilot{font-size:12px}
+ #roles svg{width:15px;height:15px}
+}
+@media(max-height:700px) and (orientation:portrait){
+ #callsign{margin-bottom:8px}
+ #kit{min-height:29px}
+ #quick{min-height:44px}
+ #roles button,.choice button{min-height:35px}
+ .choice{margin-top:6px}
+ #links button{font-size:12px;min-height:30px;padding-top:4px;padding-bottom:4px}
+}
+@media(min-aspect-ratio:94/100) and (max-height:494px){
+ :root{--edge:max(16px,env(safe-area-inset-left));--head:40px}
+ #home{font-size:15px}
+ #home svg{margin:0;width:32px}
+ .utility button,footer button{min-height:36px;font-size:12px;padding:0 5px}
+ .utility svg{width:18px;height:18px}
+ #launch{width:max(267px,41vw);transform:translateY(-50%)}
+ #launch .region,#drag,.serial{display:none}
+ #kit{min-height:22px;font-size:11px}
+ #kit span{display:inline}
+ #launch h1{font-size:min(7.6vw,10.9dvh);margin:0 0 11px}
+ #roles button,.choice button{font-size:13px;min-height:32px;gap:3px;padding:0 4px}
+ #roles svg,.choice svg{width:13px}
+ #quick{min-height:38px;font-size:19px}
+ #links button{min-height:29px;padding:0;font-size:12px}
+ #callsign{bottom:17%}
+ #matchHint{font-size:11px}
+ #pilot{min-height:34px}
+ #unit{font-size:5.8dvh}
+}
+@media(orientation:landscape) and (max-height:353px){
+ #launch h1 span{display:inline}
+ #launch h1 span+span{font-size:1em;margin-left:6px}
+ #launch h1{font-size:min(4.9vw,8.6dvh)}
+}

@@ -1,0 +1,253 @@
+import { arsenal } from './arsenal.mjs'
+
+const time = { hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48 }
+const clamp = x => Math.max(0, Math.min(x, 1))
+const light = '#f8ffff', dark = '#03131dee', red = '#ff5540', amber = '#ffca4e', cyan = '#70edff'
+const tau = Math.PI * 2
+
+// Read confirmed simulation events only. A ray, a wind-up or a predicted shot
+// is never a hit. Refresh one damage total per target during a short salvo.
+export function feedback() {
+  const incoming = new Map(), numbers = new Map(), kills = []
+  let attack, impact, prime
+
+  function reset() {
+    incoming.clear()
+    numbers.clear()
+    kills.length = 0
+    attack = impact = prime = null
+  }
+
+  function update(players, me, events, t) {
+    if (!me.hp || events.some(e => e.type === 'spawn' && e.id === me.id)) reset()
+    if (!me.hp) return
+    for (const e of events) {
+      const source = players[e.id]
+      if (e.type === 'hit' && e.target === me.id && source && e.amount > 0) {
+        const angle = Math.atan2(source.x - me.x, me.z - source.z)
+        incoming.set(e.id, { angle, t, amount: e.amount, blocked: !!e.blocked })
+      }
+      if (e.id !== me.id) continue
+      if (e.type === 'prime' && arsenal[e.weapon]?.windup) {
+        prime = { t, weapon: e.weapon, duration: arsenal[e.weapon].windup }
+      }
+      if (['shot', 'slash', 'missile', 'burst'].includes(e.type)) {
+        attack = { t, weapon: e.weapon }
+        prime = null
+      }
+      if ((e.type === 'hit' || e.type === 'heal') && e.amount > 0) {
+        const key = e.target
+        const previous = numbers.get(key)
+        const accumulate = previous && t - previous.t <= .46 && previous.type === e.type &&
+          !!e.blocked === !!previous.blocked && t - previous.start < 1.15
+        const number = { ...e, t, start: accumulate ? previous.start : t,
+          amount: e.amount + (accumulate ? previous.amount : 0),
+          count: accumulate ? previous.count + 1 : 1 }
+        numbers.set(key, number)
+        // Hold the initial lethal strike across adjacent network snapshots.
+        // Later hits still register above their own contact immediately.
+        const lethal = impact?.kill && t - impact.t < .145
+        if (e.type === 'hit' && !lethal && (!impact || impact.t !== t || e.amount > impact.amount)) {
+          impact = { t, blocked: !!e.blocked, amount: e.amount, finisher: e.combo === 3 }
+        }
+      }
+      if (e.type === 'kill') {
+        impact = { t, kill: true }
+        const chain = kills[0] && t - kills[0].t < time.kill ? kills[0].chain + 1 : 1
+        kills.unshift({ t, chain, name: players[e.target]?.name || '' })
+        if (kills.length > 3) kills.pop()
+      }
+    }
+    if (impact && t - impact.t >= (impact.kill ? time.finish : time.hit)) impact = null
+    if (attack && t - attack.t >= .16) attack = null
+    if (prime && (t - prime.t >= prime.duration || me.stow || me.guard || prime.weapon !== me.weapon)) prime = null
+    for (const [id, row] of incoming) if (t - row.t >= time.direction) incoming.delete(id)
+    for (const [id, row] of numbers) if (t - row.t >= time.number) numbers.delete(id)
+    while (kills.length && t - kills.at(-1).t >= time.kill) kills.pop()
+  }
+
+  return { update, reset, incoming, numbers, kills, get attack() { return attack },
+    get impact() { return impact }, get prime() { return prime } }
+}
+
+function stroke(g, color, width) {
+  g.strokeStyle = dark
+  g.lineWidth = width + 2.1
+  g.stroke()
+  g.strokeStyle = color
+  g.lineWidth = width
+  g.stroke()
+}
+
+// The white sight represents aim, the diagonal blades confirm armor damage.
+// A blocked shot has open cyan corners. A lethal hit gets a red double strike.
+export function impactMark(g, impact, t, reduced) {
+  if (!impact) return
+  const { kill, blocked, amount, finisher } = impact
+  const u = (t - impact.t) / (kill ? time.finish : time.hit)
+  const punch = reduced ? 0 : Math.max(0, 1 - u * 2) ** 2
+  const heavy = amount >= 80 || finisher
+  const tone = kill ? red : blocked ? cyan : heavy ? amber : light
+  const weight = kill ? 4.6 : heavy ? 4 : 3
+  const d = (kill ? 8 : 10) + punch * (heavy ? 7 : 4)
+  const reach = d + (kill ? 13 : heavy ? 11 : 8)
+  g.save()
+  g.globalAlpha = clamp((1 - u) * 2.25)
+  g.lineCap = 'butt'
+  g.beginPath()
+  for (let i = 0; i < 4; i++) {
+    if (blocked) {
+      g.moveTo(d - 3, d + 5)
+      g.lineTo(d + 5, d + 5)
+      g.lineTo(d + 5, d - 3)
+    } else {
+      g.moveTo(d, d)
+      g.lineTo(reach, reach)
+    }
+    if (kill || heavy && !blocked) {
+      g.moveTo(reach + 2, reach + 2)
+      g.lineTo(reach + 5, reach + 5)
+    }
+    g.rotate(Math.PI / 2)
+  }
+  stroke(g, tone, weight + punch)
+  if (kill && !reduced && u < .6) {
+    g.globalAlpha = clamp(1 - u / .6) * .78
+    g.strokeStyle = light
+    g.lineWidth = 1.2
+    g.beginPath()
+    g.arc(0, 0, 24 + 56 * u, 0, tau)
+    g.stroke()
+  }
+  g.restore()
+}
+
+// A brief light leak on the affected edge. The strongest source owns the
+// rim while independent chevrons keep every attacker direction visible.
+export function peripheral(g, incoming, camera, w, h, t, reduced) {
+  if (reduced || !incoming.size) return
+  let strength = 0, strike
+  for (const row of incoming.values()) {
+    const decay = clamp(1 - (t - row.t) / .37)
+    const energy = decay * decay * (.18 + .28 * clamp(row.amount / 110))
+    if (energy > strength) { strength = energy; strike = row }
+  }
+  if (strength < .01) return
+  const basis = camera.matrixWorld.elements
+  const a = strike.angle - Math.atan2(basis[2], basis[0])
+  const dx = Math.sin(a), dy = -Math.cos(a)
+  const r = .5 * Math.min(w / Math.abs(dx), h / Math.abs(dy))
+  const tone = strike.blocked ? cyan : red
+  g.save()
+  g.globalAlpha = strength
+  g.translate(w / 2 + dx * r, h / 2 + dy * r)
+  g.rotate(a)
+  g.scale(Math.min(w, h) * .64, Math.min(w, h) * .24)
+  const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1)
+  fade.addColorStop(0, tone)
+  fade.addColorStop(.47, tone + '5a')
+  fade.addColorStop(1, tone + '00')
+  g.fillStyle = fade
+  g.fillRect(-1, -1, 2, 2)
+  g.restore()
+}
+
+export function direction(g, incoming, camera, t, reduced, obstructed) {
+  const basis = camera.matrixWorld.elements
+  const yaw = Math.atan2(basis[2], basis[0])
+  for (const row of incoming.values()) {
+    const life = clamp(1 - (t - row.t) / time.direction)
+    const weight = clamp(row.amount / 110)
+    const bearing = row.angle - yaw
+    // Keep the source bearing, but step over names and confirmed damage.
+    // Pin the selected radius for this strike to prevent aim-time jitter.
+    row.radius ??= [93, 133, 65, 165].find(r => !obstructed(Math.sin(bearing) * r, -Math.cos(bearing) * r)) ?? 93
+    const r = row.radius + (reduced ? 0 : life ** 5 * 7)
+    const spread = .17 + weight * .19
+    g.save()
+    g.globalAlpha = clamp(life * 1.9)
+    g.rotate(bearing)
+    const color = row.blocked ? cyan : red
+    g.beginPath()
+    g.arc(0, 0, r, -Math.PI / 2 - spread, -Math.PI / 2 + spread)
+    stroke(g, color, 3 + weight * 4)
+    g.beginPath()
+    g.moveTo(-7, 6 - r)
+    g.lineTo(0, 14 - r)
+    g.lineTo(7, 6 - r)
+    stroke(g, row.blocked ? cyan : '#ff9682', 2.4)
+    g.restore()
+  }
+}
+
+export function damageNumber(g, row, x, y, t, reduced) {
+  const age = t - row.t
+  const healing = row.type === 'heal'
+  const heavy = !healing && !row.blocked && row.amount >= 80
+  const pop = reduced ? 0 : Math.max(0, 1 - age * 8) ** 2
+  const color = healing ? '#76ffd6' : row.blocked ? cyan : heavy ? amber : light
+  const size = (heavy ? 29 : 24) + pop * 6
+  const label = (healing ? '+' : '') + row.amount
+  g.save()
+  g.globalAlpha = clamp((time.number - age) * 4.6)
+  g.translate(x, y)
+  g.font = 'italic 900 ' + size + 'px Drive, sans-serif'
+  g.lineWidth = 3.8
+  g.strokeStyle = dark
+  g.fillStyle = color
+  g.strokeText(label, 0, 0)
+  g.fillText(label, 0, 0)
+  if (row.blocked || row.count > 1) {
+    const dx = Math.ceil(g.measureText(label).width / 2) + 11
+    if (row.blocked) {
+      g.beginPath()
+      g.moveTo(dx, -7)
+      g.lineTo(dx + 5, -5)
+      g.lineTo(dx + 4, 1)
+      g.lineTo(dx, 5)
+      g.lineTo(dx - 4, 1)
+      g.lineTo(dx - 5, -5)
+      g.closePath()
+      stroke(g, cyan, 1.75)
+    } else {
+      g.font = '700 13px Drive, sans-serif'
+      g.strokeText('×' + row.count, dx + 2, 4)
+      g.fillText('×' + row.count, dx + 2, 4)
+    }
+  }
+  g.restore()
+}
+
+export function killConfirm(g, kills, y, t, zh, reduced) {
+  if (!kills.length) return
+  g.save()
+  // One expanding confirmation preserves sight of the next target even
+  // when an area attack eliminates several opponents in the same tick.
+  const { t: start, name, chain } = kills[0]
+  const age = t - start
+  const top = y + (reduced ? 0 : 7 * clamp(1 - age * 8) ** 2)
+  g.globalAlpha = clamp((time.kill - age) * 3.8)
+  g.font = '700 16px Drive, "PingFang HK", sans-serif'
+  const count = chain > 1 ? 24 : 0
+  const half = (Math.min(118, g.measureText(name).width) + 71 + count) / 2
+  const left = -half
+  g.fillStyle = dark
+  g.beginPath()
+  g.moveTo(left + 4, top - 12)
+  g.lineTo(half + 4, top - 12)
+  g.lineTo(half, top + 12)
+  g.lineTo(left, top + 12)
+  g.fill()
+  g.fillStyle = red
+  g.fillRect(left + 6, top - 7, 3, 14)
+  g.textAlign = 'left'
+  g.fillStyle = '#ff9e88'
+  g.fillText(zh ? '擊破' : 'KO', left + 16, top + .5, 33)
+  if (count) {
+    g.fillStyle = amber
+    g.fillText('×' + chain, left + 51, top + .5, 21)
+  }
+  g.fillStyle = light
+  g.fillText(name, left + 55 + count, top + .5, 118)
+  g.restore()
+}

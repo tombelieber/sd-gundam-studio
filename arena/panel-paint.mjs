@@ -1,0 +1,151 @@
+import * as T from 'three'
+
+// The pilot's pieces are rigidly skinned. Store the coordinates in the
+// binding frame, so a stencil moves with its own housing during a transfer.
+export function localPaint(geometry,links,inverses){
+  const pos=geometry.getAttribute('position'),skin=geometry.getAttribute('skinIndex')
+  const out=new Float32Array(pos.count*4)
+  const parts=links.map(([name])=> /^(Set|Slide|Extension)\./.test(name)?1:
+    /^(Elbow|Guard)\./.test(name)?2:0)
+  for(let i=0;i<pos.count;i++){
+    const bone=skin.getX(i)
+    if(!parts[bone])continue
+    const e=inverses[bone].elements
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),o=i*4
+    out[o]=e[0]*x+e[4]*y+e[8]*z+e[12]
+    out[o+1]=e[1]*x+e[5]*y+e[9]*z+e[13]
+    out[o+2]=e[2]*x+e[6]*y+e[10]*z+e[14]
+    out[o+3]=parts[bone]
+  }
+  return new T.BufferAttribute(out,4)
+}
+
+const stamps=`
+varying vec4 vPanel;
+float sdBox(vec2 p, vec2 b, float r) {
+    vec2 d = abs(p) - b + r;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+}
+
+float sdSeg(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+
+vec3 unitLabel(vec2 q, vec3 under) {
+    vec2 p = vec2(q.x * 3.0, q.y);
+    float pxW = 1.0 / max(length(vec2(dFdx(q.x), dFdy(q.x))), 1e-5);
+    float fade = smoothstep(12.0, 22.0, pxW);
+    float aa = max(0.35 * length(fwidth(p)), 0.002);
+
+    if (fade <= 0.0 || q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) {
+        return under;
+    }
+
+    float dPanel = sdBox(p - vec2(1.5, 0.5), vec2(1.46, 0.45), 0.05);
+    float panelCov = (1.-smoothstep(-aa,aa,dPanel));
+    if (panelCov <= 0.0) return under;
+
+    float dRed = sdBox(p - vec2(0.34, 0.5), vec2(0.14), 0.015);
+    float w = 0.048;
+    float dZero = abs(sdBox(p - vec2(0.86, 0.5), vec2(0.14, 0.24), 0.10)) - w;
+    float dFour = min(
+        sdSeg(p, vec2(1.49, 0.26), vec2(1.49, 0.74)),
+        min(sdSeg(p, vec2(1.22, 0.41), vec2(1.57, 0.41)),
+            sdSeg(p, vec2(1.22, 0.41), vec2(1.49, 0.74)))
+    ) - w;
+    float dLines = min(
+        sdSeg(p, vec2(1.78, 0.66), vec2(2.34, 0.66)),
+        min(sdSeg(p, vec2(1.78, 0.50), vec2(2.20, 0.50)),
+            sdSeg(p, vec2(1.78, 0.34), vec2(2.28, 0.34)))
+    ) - 0.026;
+    float dChev = min(
+        sdSeg(p, vec2(2.54, 0.70), vec2(2.76, 0.50)),
+        sdSeg(p, vec2(2.54, 0.30), vec2(2.76, 0.50))
+    ) - 0.044;
+
+    float dInk = min(min(dZero, dFour), min(dLines, dChev));
+    vec3 col = vec3(0.90, 0.91, 0.89);
+    col = mix(col, vec3(0.78, 0.14, 0.12), (1.-smoothstep(-aa,aa,dRed)));
+    col = mix(col, vec3(0.16, 0.17, 0.18), (1.-smoothstep(-aa,aa,dInk)));
+    return mix(under, col, panelCov * fade);
+}
+
+float aaFill(float d) {
+    float w = max(fwidth(d), 0.0006);
+    return 1.0 - smoothstep(-w, w, d);
+}
+float sdBox(vec2 q, vec2 b) {
+    vec2 d = abs(q) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+float sdTri(vec2 q, float r) {
+    const float k = 1.7320508;
+    q.x = abs(q.x) - r;
+    q.y += r / k;
+    if (q.x + k * q.y > 0.0) q = vec2(q.x - k * q.y, -k * q.x - q.y) * 0.5;
+    q.x -= clamp(q.x, -2.0 * r, 0.0);
+    return -length(q) * sign(q.y);
+}
+float arrowPair(vec2 q, float sep, float sz) {
+    return min(sdTri(vec2(q.y, q.x - sep), sz), sdTri(vec2(q.y, q.x + sep), sz));
+}
+float cautionStrip(vec2 q, vec2 hs, float pitch) {
+    float k = 3.14159265 / pitch;
+    return max(sdBox(q, hs), -cos((q.x + q.y * 0.7) * k) / (1.22 * k));
+}
+float screwPair(vec2 q, float sep, float rad) {
+    vec2 s = vec2(abs(q.x) - sep, q.y);
+    return min(abs(length(s) - rad) - 0.0014, sdBox(s, vec2(rad * 0.68, 0.0011)));
+}
+vec3 enamelMarks(vec3 base, vec3 p, float part) {
+    vec2 yz = p.yz;
+    float ax = abs(p.x);
+    float grv = 0.0, amb = 0.0, cau = 0.0, tri = 0.0, scr = 0.0;
+    if (abs(part - 1.0) < 0.5) {
+        float side = smoothstep(0.04, 0.08, ax);
+        float top = smoothstep(-0.14, -0.05, p.z);
+        float g1 = abs(sdBox(yz - vec2(0.42, -0.24), vec2(0.18, 0.075))) - 0.0017;
+        float g2 = abs(sdBox(yz - vec2(1.58, -0.20), vec2(0.22, 0.048))) - 0.0015;
+        float g3 = abs(sdBox(vec2(ax - 0.06, p.y - 0.85), vec2(0.032, 0.14))) - 0.0015;
+        grv = max(aaFill(min(g1, g2)) * side, aaFill(g3) * top);
+        amb = aaFill(min(arrowPair(yz - vec2(0.72, -0.21), 0.019, 0.011), arrowPair(yz - vec2(1.92, -0.18), 0.017, 0.010))) * side;
+        cau = aaFill(min(cautionStrip(yz - vec2(1.14, -0.24), vec2(0.042, 0.009), 0.014), cautionStrip(yz - vec2(-0.28, -0.34), vec2(0.034, 0.008), 0.012))) * side;
+        tri = aaFill(abs(sdTri(yz - vec2(0.14, -0.23), 0.020)) - 0.0023) * side;
+        scr = aaFill(min(screwPair(yz - vec2(0.42, -0.14), 0.13, 0.0075), screwPair(yz - vec2(-0.08, -0.38), 0.09, 0.007))) * side;
+    } else if (abs(part - 2.0) < 0.5) {
+        float side = smoothstep(0.10, 0.16, ax);
+        float top = smoothstep(0.18, 0.28, p.z);
+        float g1 = abs(sdBox(yz - vec2(-0.36, 0.08), vec2(0.20, 0.09))) - 0.0019;
+        float g2 = abs(sdBox(vec2(ax - 0.11, p.y + 0.22), vec2(0.055, 0.16))) - 0.0017;
+        grv = max(aaFill(g1) * side, aaFill(g2) * top);
+        amb = aaFill(arrowPair(yz - vec2(-0.04, 0.12), 0.020, 0.012)) * side;
+        cau = aaFill(cautionStrip(yz - vec2(0.14, 0.06), vec2(0.038, 0.009), 0.013)) * side;
+        tri = aaFill(abs(sdTri(yz - vec2(-0.62, 0.14), 0.022)) - 0.0024) * side;
+        scr = aaFill(min(screwPair(yz - vec2(-0.36, 0.21), 0.15, 0.0085), screwPair(yz - vec2(-0.68, -0.04), 0.08, 0.008))) * side;
+    }
+    // Stripe sits on the side of the receiver. Read from the stock.
+    vec2 mark=vec2((p.y-.30)*1.52,(-p.z-.401)*4.56);
+    if(part>.5&&part<1.5&&ax>.145)base=unitLabel(mark,base);
+    vec3 col = mix(base, base * 0.51, grv * 0.73);
+    col = mix(col, base * 0.44 + vec3(0.02), scr * 0.64);
+    col = mix(col, vec3(0.05, 0.055, 0.065), cau * 0.78);
+    col = mix(col, vec3(0.84, 0.55, 0.14), amb * 0.80);
+    return mix(col, vec3(0.88, 0.89, 0.87), tri * 0.76);
+}
+`
+
+export function markPanels(material){
+  const compile=material.onBeforeCompile
+  const key=material.customProgramCacheKey()
+  material.customProgramCacheKey=()=>key+'-panels'
+  material.onBeforeCompile=function(shader,renderer){
+    compile.call(this,shader,renderer)
+    shader.vertexShader='attribute vec4 panelPosition; varying vec4 vPanel;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPanel=panelPosition;')
+    shader.fragmentShader=stamps+shader.fragmentShader
+      .replace('#include <alphatest_fragment>',`
+        #include <alphatest_fragment>
+        diffuseColor.rgb=enamelMarks(diffuseColor.rgb,vPanel.xyz,vPanel.w);`)
+  }
+}

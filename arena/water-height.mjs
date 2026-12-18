@@ -1,0 +1,82 @@
+// One unit = 5 m. A fixed set of travelling directions lets gusts redistribute
+// energy without rotating the phase field (and sliding boats across waves).
+export const seaLevel = -3
+
+// Length, propagation angle, amplitude in a fresh breeze, phase.
+// The small second harmonic sharpens crests while keeping the mean at sea level.
+const spectrum = [
+  [8.62, 0.36, .079, 0.13],
+  [6.34, 3.94, .061, 3.52],
+  [5.37, 2.12, .051, 4.32],
+  [4.53, 5.44, .046, 1.72],
+  [3.75, 1.08, .033, 5.86],
+  [2.83, 2.89, .028, 2.51],
+  [2.13, 4.81, .021, 0.65],
+  [1.67, 6.14, .014, 3.95],
+].map(([length, theta, amp, phase]) => {
+  const k = 2 * Math.PI / length
+  return { dx: Math.cos(theta), dz: Math.sin(theta), k, amp, phase, omega: Math.sqrt(9.81 / 5 * k) }
+})
+
+export function waveHeight(x, z, t, weather) {
+  const u = weather.windX, v = weather.windZ
+  const speed = Math.max(.001, Math.hypot(u, v))
+  const energy = .47 + .77 * Math.min(1, speed / 15) + .32 * weather.rain
+  let y = seaLevel
+  for (const { dx, dz, k, amp, phase, omega } of spectrum) {
+    const along = Math.max(0, (dx * u + dz * v) / speed)
+    const s = Math.sin(k * (dx * x + dz * z) + phase - omega * t)
+    y += amp * (.35 + .88 * along * along) * (s + .12 * (2 * s * s - 1)) * energy
+  }
+  return y
+}
+
+// Keep near-field jet pressure and overlaid foam on the same surface.
+// Speed spreads the depression and lifts an annular shoulder of displaced water.
+export function pilotPressure(out, me) {
+  if (!me || me.hp <= 0 || me.y > 2 || me.y < -4) return out.set(0,0,0,0)
+  const clearance = Math.min(1, (2 - me.y) / 4.6)
+  const speed = Math.min(1, Math.hypot(me.vx, me.vz) / 67)
+  return out.set(me.x,me.z,clearance * clearance * (.62 + .38 * speed),speed)
+}
+
+// Generate the GPU coefficients from the same measured units and phase offsets.
+// xyzw = absolute elevation, x and z slope, crest compression.
+const n = x => x.toFixed(9)
+export const waveGLSL = `
+float harbourFade(vec2 delta) {
+  return 1. - smoothstep(7., 34., length(delta));
+}
+vec3 harbourJet(vec2 p, vec4 center) {
+  vec2 delta = p - center.xy;
+  float r = .85 + .54 * center.w;
+  float s = dot(delta, delta) / (r*r);
+  float amp = .13 * center.z * exp(-1.3 * s);
+  return amp * vec3(2. * s - 1., (3.3 - 2.6 * s) * 2. * delta / (r*r));
+}
+float harbourPressure(vec2 p, vec4 center) {
+  return harbourJet(p,center).x;
+}
+vec4 harbourBand(vec2 pos, float t, vec2 dir, vec2 wind, float k, float a, float phase, float omega, float footprint) {
+  // Fade bands progressively as a projected pixel covers each wavelength.
+  a *= 1. - smoothstep(1.15,3.14,footprint*k);
+  float travel = max(0., dot(dir, wind));
+  a *= .35 + .88 * travel * travel;
+  float angle = k * dot(dir, pos) + phase - omega * t;
+  float s = sin(angle), c = cos(angle);
+  return a * vec4(s + .12 * (2. * s * s - 1.), dir * (k * c * (1. + .48 * s)), k * s);
+}
+vec4 harbourSpectrum(vec2 xz, float t, vec2 wind, float rain, float footprint) {
+  float speed = max(.001, length(wind));
+  float energy = .47 + .77 * min(1., speed / 15.) + .32 * rain;
+  vec2 dir = wind / speed;
+  vec4 result = vec4(0.);
+  ${spectrum.map(({dx, dz, k, amp, phase, omega}) =>
+    `result += harbourBand(xz, t, vec2(${n(dx)},${n(dz)}), dir, ${n(k)}, ${n(amp)}, ${n(phase)}, ${n(omega)}, footprint);`
+  ).join('\n  ')}
+  return vec4(${n(seaLevel)}, 0., 0., 0.) + energy * result;
+}
+vec4 harbourWave(vec2 xz, float t, vec2 wind, float rain) {
+  return harbourSpectrum(xz,t,wind,rain,0.);
+}
+`

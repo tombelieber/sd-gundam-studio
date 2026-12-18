@@ -1,0 +1,118 @@
+import { isLand } from './shore.mjs'
+import { bridgeAt } from './roads-bridges.mjs'
+import { terrainHeight } from './terrain-height.mjs'
+import { contactMargin, nearBuildings } from './skyline-collision.mjs'
+
+import { boxes,DECK_X,DECK_Z } from './cover-layout.mjs'
+import { appendSolids, entry, traceStructures, surfaceAt } from './destruction.mjs'
+export { boxes,DECK_X,DECK_Z }
+
+function onDeck(x, z, pad) {
+  return Math.abs(x) <= DECK_X + pad && Math.abs(z) <= DECK_Z + pad
+}
+
+function covers(box, x, z, pad) {
+  return Math.abs(x - box.x) <= box.w/2 + pad + contactMargin &&
+    Math.abs(z - box.z) <= box.d/2 + pad + contactMargin
+}
+
+export function nearby(x, z, radius = 5, damageChunks) {
+  const out = boxes.filter(box => covers(box, x, z, radius))
+  if (!onDeck(x, z, -radius)) {
+    for (const box of nearBuildings(x, z, radius)) {
+      if (covers(box, x, z, radius)) out.push(box)
+    }
+  }
+  if (!damageChunks?.length) return out
+  const solids = []
+  for (const box of out) appendSolids(solids,box,x,z,radius,damageChunks)
+  return solids
+}
+
+export function groundAt(x, z, pad = 0) {
+  if (onDeck(x, z, pad)) return 0
+  return isLand(x, z) ? Math.max(-1, terrainHeight(x, z)) : -2.6
+}
+
+// Pad expands solid volumes with a square horizontal footprint. Keep the
+// common on-deck movement query allocation-free, including the approach lanes.
+export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2) {
+  let top = groundAt(x, z, pad)
+  if (onDeck(x, z, pad)) {
+    for (const box of boxes) {
+      if (box.h > top && covers(box, x, z, pad)) {
+        const roof = damageChunks?.length || bodyHeight===0 ? surfaceAt(box,x,z,pad,damageChunks,feetY,bodyHeight) : box.h
+        top = Math.max(top,roof)
+      }
+    }
+  }
+  if (!onDeck(x, z, -pad)) {
+    const deck = bridgeAt(x, z, pad)
+    if (bodyHeight!==0 || deck<=feetY+1e-6) top = Math.max(top, deck)
+    for (const box of nearBuildings(x, z, pad)) {
+      if (box.h > top && covers(box, x, z, pad)) {
+        const roof = damageChunks?.length || bodyHeight===0 ? surfaceAt(box,x,z,pad,damageChunks,feetY,bodyHeight) : box.h
+        top = Math.max(top,roof)
+      }
+    }
+  }
+  return top
+}
+
+export function ceilingAt(x,z,pad=0,damageChunks,feetY=0) {
+  if(!damageChunks?.length) return Infinity
+  let limit = Infinity
+  for (const box of nearby(x,z,pad)) {
+    if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
+  }
+  return limit
+}
+
+const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
+
+// Sample the terrain and raised roads more finely than the narrowest
+// viaduct. Refine the first crossing so the chase camera moves smoothly.
+function terrainHit(a, dx, dy, dz, length, end, pad) {
+  const count = Math.max(1, Math.ceil(length*end / .5))
+  function touches(t) {
+    const x = a.x + t*dx, z = a.z + t*dz
+    if (onDeck(x, z, 0)) return false
+    const y = a.y + t*dy - pad
+    return y <= -3 || (y <= terrainHeight(x, z) && isLand(x, z)) || y <= bridgeAt(x, z, pad)
+  }
+  for (let i = 0; i <= count; i++) {
+    let hi = end*i/count
+    if (!touches(hi)) continue
+    if (i === 0) return 0
+    let lo = end*(i-1)/count
+    for (let j = 0; j < 7; j++) {
+      const mid = (lo + hi)/2
+      if (touches(mid)) hi = mid
+      else lo = mid
+    }
+    return hi
+  }
+  return Infinity
+}
+
+function firstHit(a, b, pad, damageChunks) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
+  let best = Infinity
+  const low = Math.min(a.y, b.y) - pad
+  if (Math.min(a.y, b.y) < 0) best = entry(a, dx, dy, dz, platform, -3, pad)
+  best = traceStructures(a,b,damageChunks,pad,best)
+  if (onDeck(a.x, a.z, -pad) && onDeck(b.x, b.z, -pad)) return best
+  const length = Math.hypot(dx,dz)
+  if (best > 0 && low <= 125) {
+    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad))
+  }
+  return best
+}
+
+export function obstruction(a, b, pad = 0, damageChunks) {
+  return Math.min(1, firstHit(a, b, pad, damageChunks))
+}
+
+export function blocked(a, b, pad = 0, damageChunks) {
+  return Number.isFinite(firstHit(a, b, pad, damageChunks))
+}

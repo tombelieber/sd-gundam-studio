@@ -1,0 +1,125 @@
+import { landmarks } from './landmarks.mjs'
+import { landmarkLot } from './lm-survey.mjs'
+import { summitMasts } from './terrain-height.mjs'
+import { sites } from './skyline-sites.mjs'
+import { surveyRegistry } from './survey-registry.mjs'
+
+const grid = new Map()
+const cell = v => Math.floor(v / 12)
+const key = (x, z) => x + 1024 * z
+export const buildings = []
+export const structures = []
+export const contactMargin = 1e-9
+
+function insert(box, landmark) {
+  if (landmark) box.landmark = landmark
+  buildings.push(box)
+  const { x, z, w, d } = box
+  const endX = cell(x + w / 2), endZ = cell(z + d / 2)
+  for (let i = cell(x - w / 2); i <= endX; i++) {
+    for (let j = cell(z - d / 2); j <= endZ; j++) {
+      const index = key(i, j)
+      let list = grid.get(index)
+      if (!list) grid.set(index, list = [])
+      list.push(box)
+    }
+  }
+}
+
+// Tightly fit a few axis-aligned slabs along the longest side of each
+// irregular footprint. One bounding box alone would obstruct diagonal roads.
+function indexSite(site, landmark) {
+  const {x,z,lot,h}=site
+  // Match the visible plinth on the downhill side of surveyed buildings.
+  // The city mesh sinks nine units below the terrain sample at its centre.
+  const base=landmark ? -1 : Math.max(-3,site.ground-9)
+  const startBox=buildings.length
+  structures.push({site,landmark,start:startBox})
+
+  let left = Infinity, right = -Infinity, back = Infinity, front = -Infinity
+  let area = 0
+  for (let i = 5, j = lot.length - 2; i < lot.length; j = i, i += 2) {
+    left = Math.min(left, lot[i])
+    right = Math.max(right, lot[i])
+    back = Math.min(back, lot[i + 1])
+    front = Math.max(front, lot[i + 1])
+    area += lot[j] * lot[i + 1] - lot[j + 1] * lot[i]
+  }
+  const w = right - left, d = front - back
+  if (area >= 1.8 * w * d || Math.max(w, d) <= 19) {
+    insert({ x: x + (left + right) / 20, z: z + (back + front) / 20, w: w / 10, d: d / 10, h, base }, landmark)
+    return
+  }
+  const alongZ = d > w
+  const along = alongZ ? 1 : 0, across = 1 - along
+  const start = alongZ ? back : left
+  const length = Math.max(w, d)
+  const count = landmark ? Math.min(24, Math.ceil(length / 8)) : Math.min(12, Math.ceil(length / 14))
+  const step = length / count
+  for (let s = 0; s < count; s++) {
+    const a = start + s * step, b = a + step
+    let lo = Infinity, hi = -Infinity
+    for (let i = 5, j = lot.length - 2; i < lot.length; j = i, i += 2) {
+      const u = lot[i + along], v = lot[j + along]
+      if ((u < a && v < a) || (u > b && v > b)) continue
+      const m = lot[i + across], n = lot[j + across]
+      const slope = u === v ? 0 : (n - m) / (v - u)
+      const r = m + (Math.max(a, Math.min(u, b)) - u) * slope
+      const q = n + (Math.max(a, Math.min(v, b)) - v) * slope
+      lo = Math.min(lo, r, q)
+      hi = Math.max(hi, r, q)
+    }
+    const center = (a + b) / 20, mid = (lo + hi) / 20
+    // Allow a sub-micron overlap. Reconstructing extents from world-space
+    // centres can otherwise leave a numerical gap at the exact slab seam.
+    const wide = step / 10 + 1e-7, deep = (hi - lo) / 10 + 1e-7
+    insert(alongZ
+      ? { x: x + mid, z: z + center, w: deep, d: wide, h, base }
+      : { x: x + center, z: z + mid, w: wide, d: deep, h, base }, landmark)
+  }
+}
+
+// Keep the same contact volumes while optional survey textures are streaming.
+for (const landmark of landmarks) {
+  const site = landmarkLot(landmark)
+  if (site) indexSite(site,landmark)
+  else {
+    structures.push({site:landmark,landmark,start:buildings.length})
+    insert(landmark)
+  }
+}
+for (const site of sites) indexSite(site)
+for (const area of surveyRegistry) {
+  for (const [x,z,w,d,h] of area.boxes ?? []) {
+    const box = {x,z,w,d,h}
+    structures.push({site:box,start:buildings.length})
+    insert(box)
+  }
+}
+for (let i=0;i<structures.length;i++) {
+  const structure=structures[i]
+  structure.end=structures[i+1]?.start ?? buildings.length
+}
+for (const mast of summitMasts) insert(mast)
+
+export function nearBuildings(x, z, radius = 5) {
+  radius += contactMargin
+  const minX = cell(x - radius), minZ = cell(z - radius)
+  const maxX = cell(x + radius), maxZ = cell(z + radius)
+  const out = []
+  for (let i = minX; i <= maxX; i++) {
+    for (let j = minZ; j <= maxZ; j++) {
+      const list = grid.get(key(i, j))
+      if (!list) continue
+      for (const box of list) {
+        if (Math.abs(box.x - x) > radius + box.w / 2 ||
+            Math.abs(box.z - z) > radius + box.d / 2) continue
+        // Emit each candidate once, in the first shared grid cell.
+        if (i > minX && cell(box.x - box.w / 2) < i) continue
+        if (j > minZ && cell(box.z - box.d / 2) < j) continue
+        out.push(box)
+      }
+    }
+  }
+  return out
+}

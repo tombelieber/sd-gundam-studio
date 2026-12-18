@@ -1,0 +1,344 @@
+import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral } from './impact-feedback.mjs'
+import { arsenal } from './arsenal.mjs'
+import { relayAt } from './relay.mjs'
+import { Vector3 } from 'three'
+import { blocked } from './map.mjs'
+import { center, range } from './sim-aim.mjs'
+
+const white = '#f4fcff', ally = '#5ff0ff', foe = '#ff655d', alert = '#ffcc62'
+const ink = 'rgba(3,17,31,.88)'
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
+const tau = Math.PI * 2
+const world = new Vector3()
+const point = { x: 0, y: 1, z: 0 }
+
+function line(ctx, color, width = 1.5) {
+  ctx.strokeStyle = ink
+  ctx.lineWidth = width + 1.8
+  ctx.stroke()
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.stroke()
+}
+
+function text(ctx, str, x, y, size, color, width = 130) {
+  ctx.font = `700 ${size}px system-ui, sans-serif`
+  ctx.lineWidth = 3
+  ctx.strokeStyle = ink
+  ctx.strokeText(str, x, y, width)
+  ctx.fillStyle = color
+  ctx.fillText(str, x, y, width)
+}
+
+function ring(ctx, x, y, radius, color, width) {
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, tau)
+  line(ctx, color, width)
+}
+
+// Project once per anchor. Keep behind-camera bearings for navigation only.
+function project(p, camera, w, h) {
+  const v = world.set(p.x, p.y, p.z).applyMatrix4(camera.matrixWorldInverse)
+  const depth = -v.z
+  const f = h * camera.projectionMatrix.elements[5] / 2
+  const k = f / Math.max(camera.near, Math.abs(depth))
+  const x = w / 2 + k * v.x, y = h / 2 - k * v.y
+  const inside = depth > camera.near && depth < camera.far && x >= 0 && x < w && y >= 0 && y < h
+  return { x, y, k, depth, inside }
+}
+
+function reticle(ctx, locked, feedback, me, t, reduced) {
+  const { attack, impact, prime } = feedback
+  const shot = attack && !reduced ? clamp(1 - (t - attack.t) / .16, 0, 1) : 0
+  const r = (locked ? 8 : 11) + shot * shot * (attack?.weapon >= 4 ? 8 : 4)
+  const tone = locked ? foe : white
+  ctx.beginPath()
+  for (let i = 0; i < 4; i++) {
+    ctx.moveTo(0, r - 3)
+    ctx.lineTo(0, r + 5)
+    if (!impact && !prime) {
+      ctx.moveTo(Math.cos(.28) * r, Math.sin(.28) * r)
+      ctx.arc(0, 0, r, .28, 1.29)
+    }
+    ctx.rotate(Math.PI / 2)
+  }
+  line(ctx, tone, 1.5)
+  ring(ctx, 0, 0, .94, white, 2)
+  if (prime) {
+    const amount = clamp((t - prime.t) / prime.duration, .03, 1)
+    ctx.beginPath()
+    ctx.arc(0, 0, 21, -.5 * Math.PI, tau * (amount - .25))
+    line(ctx, alert, 2.5)
+  }
+  if (me.guard) {
+    for (const side of [1, 2]) {
+      if (!(me.guard & side)) continue
+      const a = side === 1 ? Math.PI : 0
+      ctx.beginPath()
+      ctx.arc(0, 0, 30, a - .47, a + .47)
+      line(ctx, ally, 3)
+    }
+  }
+  impactMark(ctx, impact, t, reduced)
+}
+
+function brackets(ctx, size, acquisition, blocked) {
+  const r = size + 10 * acquisition ** 2
+  const edge = clamp(size * .33, 10, 24)
+  ctx.beginPath()
+  for (let i = 0; i < 4; i++) {
+    ctx.moveTo(r - edge, r)
+    ctx.lineTo(r - 5, r)
+    ctx.lineTo(r, r - 5)
+    ctx.lineTo(r, r - edge)
+    ctx.rotate(Math.PI / 2)
+  }
+  line(ctx, blocked ? ally : foe, 2.15)
+}
+
+function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
+  const { p, spot, enemy, locked, distance } = pin
+  const color = !enemy ? ally : p.invuln > 0 ? '#bec8d6' : foe
+  const radius = clamp(spot.k * 1.75 / scale, 23, cy * .48 / scale)
+  ctx.save()
+  ctx.translate(spot.x, spot.y)
+  ctx.scale(scale, scale)
+  if (locked) {
+    brackets(ctx, radius, acquire, p.shield > 0)
+    const length = arsenal[weapon]?.range ?? 0
+    if (!compact && radius < cy * .36 / scale && spot.y < cy * 1.55) {
+      const below = radius + 12
+      text(ctx, Math.round(distance * 5) + ' m', 0, below, 11.5, distance > length ? alert : white)
+    }
+  }
+  const width = locked ? 70 : enemy ? 48 : 38
+  const lift = Math.max(spot.k * 2.1 / scale, locked ? radius + 5 : 12)
+  const y = -lift - 12
+  const headY = spot.y + y * scale
+  const crowded = taken.some(([x0, y0]) =>
+    Math.abs(spot.x - x0) < 78 * scale && Math.abs(headY - y0) < 24 * scale)
+  const name = locked || (!crowded && (!compact || distance < 50) && distance < 82)
+  ctx.globalAlpha = locked ? 1 : clamp(1.45 - distance / 115, .4, 1) * (enemy ? 1 : .86)
+  if (headY > Math.min(66 * scale, cy * .29) && headY < cy * 2 - 48 * scale) {
+    if (!crowded) taken.push([spot.x, headY])
+    if (name) text(ctx, p.name, 0, y - 9, locked ? 14 : 12, white, locked ? 108 : 76)
+    if (!crowded && (enemy || p.hp < p.maxHp)) {
+      ctx.fillStyle = ink
+      ctx.fillRect(-width / 2 - 1, y, width + 2, 6)
+      if (damage > 0) {
+        ctx.fillStyle = white
+        ctx.fillRect(-width / 2, y + 1, width * clamp((p.hp + damage) / p.maxHp, 0, 1), 3.5)
+      }
+      ctx.fillStyle = color
+      ctx.fillRect(-width / 2, y + 1, width * clamp(p.hp / p.maxHp, 0, 1), 3.5)
+      if (p.shield > 0 || p.guard) {
+        ctx.fillStyle = ally
+        ctx.fillRect(-width / 2, y + 5, width, 1.6)
+      }
+    }
+    ctx.beginPath()
+    ctx.moveTo(-5, y + 8)
+    ctx.lineTo(0, y + 11.5)
+    ctx.lineTo(5, y + 8)
+    line(ctx, color, 2)
+  }
+  ctx.restore()
+}
+
+// Clamp navigation icons to an ellipse inside the menu, radar and touch zones.
+function beacon(ctx, camera, w, h, scale, taken, destination, color, label, detail, pulse, quiet) {
+  const s = project(destination, camera, w, h)
+  const x = s.x - w / 2, y = s.y - h / 2
+  // A location behind the camera belongs on the lower rim even when
+  // flying nose down. The sign of its lateral offset tells us which way to turn.
+  const angle = s.depth < 0 ? Math.atan2(h * .5, x) : Math.atan2(y, x)
+  const edge = Math.hypot(x / (w * .405), y / (h * .31))
+  const outside = s.depth < camera.near || edge > 1
+  // The objective is still shown on the radar and clock while its marker
+  // would cover the machine under the crosshair in a close lock.
+  if (quiet && !outside && Math.abs(x) < 85 * scale && Math.abs(y) < 118 * scale) return
+  let px = x, py = y
+  if (outside) {
+    const r = 1 / Math.hypot(Math.cos(angle) / (w * .405), Math.sin(angle) / (h * .31))
+    px = r * Math.cos(angle)
+    py = r * Math.sin(angle)
+  } else {
+    const limit = h * .31
+    const held = () => taken.some(([tx, ty]) =>
+      Math.abs(w / 2 + px - tx) < 60 * scale && Math.abs(h / 2 + py - ty) < 45 * scale)
+    if (Math.abs(px) < 58 * scale && Math.abs(py) < 60 * scale) py = -64 * scale
+    if (held()) {
+      const y0 = py
+      py = Math.max(-limit, y0 - 61 * scale)
+      if (held()) {
+        px += (px > 0 ? 1 : -1) * 60 * scale
+        py = y0
+      }
+    }
+    px = clamp(px, -w * .4, w * .4)
+  }
+  taken.push([w / 2 + px, h / 2 + py])
+  ctx.save()
+  ctx.translate(w / 2 + px, h / 2 + py)
+  ctx.scale(scale, scale)
+  if (quiet) ctx.globalAlpha = .64
+  if (outside) {
+    ctx.save()
+    ctx.rotate(angle)
+    ctx.beginPath()
+    ctx.moveTo(18, -5)
+    ctx.lineTo(22, 0)
+    ctx.lineTo(18, 5)
+    line(ctx, color, 2)
+    ctx.restore()
+  }
+  if (pulse > 0) {
+    ctx.save()
+    const f = pulse * 2 % 1
+    ctx.globalAlpha = f
+    ring(ctx, 0, 0, 14 + 15 * (1 - f), color, 1.3)
+    ctx.restore()
+  }
+  ctx.beginPath()
+  ctx.moveTo(0, -13)
+  ctx.lineTo(13, 0)
+  ctx.lineTo(0, 13)
+  ctx.lineTo(-13, 0)
+  ctx.closePath()
+  ctx.fillStyle = ink
+  ctx.fill()
+  line(ctx, color, 1.6)
+  text(ctx, label, 0, 0, 12, white)
+  if (detail && !quiet) text(ctx, detail, 0, outside && py > 0 ? -23 : 23, 11, white, 72)
+  ctx.restore()
+}
+
+export function targeting() {
+  const pings = new Map(), strikes = feedback()
+  let lockId = -1, acquisition = 0
+
+  function clear() {
+    pings.clear()
+    strikes.reset()
+    acquisition = 0
+    lockId = -1
+  }
+
+  function draw(ctx, state, me, camera, events, dt, t, lang, opts = {}) {
+    const w = ctx.canvas.clientWidth, h = ctx.canvas.clientHeight
+    if (!w || !h || !me || !state) return
+    const cx = w / 2, cy = h / 2
+    const scale = clamp(Math.min(w / 920, h / 680), .78, 1.18)
+    const compact = w < 760 || h < 520
+    const zh = lang === 'zh-HK', reduced = !!opts.reduced
+    for (const e of events) {
+      if (e.type === 'ping' && state.players[e.id]?.team === me.team) {
+        // A ping marks the reported position. Do not track enemies behind cover.
+        pings.set(e.id, { x: e.x, y: e.y, z: e.z, target: e.target, t })
+      }
+    }
+    strikes.update(state.players, me, events, t)
+    if (!me.hp) {
+      clear()
+      return
+    }
+
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.globalAlpha = 1
+    if (state.flight) {
+      ctx.globalAlpha = .62
+      ctx.translate(cx, cy)
+      ctx.scale(scale, scale)
+      reticle(ctx, false, strikes, me, t, reduced)
+      ctx.restore()
+      return
+    }
+
+    peripheral(ctx, strikes.incoming, camera, w, h, t, reduced)
+    const pins = []
+    const muzzle = center(me)
+    for (const p of state.players) {
+      if (p.id === me.id || p.hp <= 0) continue
+      const distance = range(p, me)
+      if (distance > 120) continue
+      const middle = center(p)
+      const spot = project(middle, camera, w, h)
+      if (!spot.inside || blocked(camera.position, middle, 0, state.damageChunks) ||
+        blocked(muzzle, middle, 0, state.damageChunks)) continue
+      const enemy = p.team !== me.team
+      pins.push({ p, distance, enemy, spot, locked: enemy && p.id === me.target && !p.invuln })
+    }
+    const priority = p => Math.hypot(p.spot.x - cx, p.spot.y - cy) + p.distance
+    pins.sort((a, b) => b.locked - a.locked || b.enemy - a.enemy || priority(a) - priority(b))
+    const locked = pins[0]?.locked
+    const next = locked ? pins[0].p.id : -1
+    acquisition = next === lockId ? Math.max(0, acquisition - dt * 6) : 1
+    lockId = next
+
+    const taken = []
+    for (const pin of pins) {
+      const n = strikes.numbers.get(pin.p.id)
+      const tail = n && !reduced ? n.amount * clamp(1 - (t - n.t) * 3, 0, 1) : 0
+      tag(ctx, pin, taken, cy, scale, compact, reduced ? 0 : acquisition, me.weapon, tail)
+    }
+    let pointPulse = 0
+    for (const [id, ping] of pings) {
+      const life = 3 - (t - ping.t)
+      if (life <= 0) pings.delete(id)
+      else if (ping.target < 0) pointPulse = Math.max(pointPulse, life)
+      else beacon(ctx, camera, w, h, scale, taken, ping, alert, '!', '', reduced ? 0 : life, false)
+    }
+    const relay = state.relay ? relayAt(state.time) : null
+    const goal = relay?.zone ?? point
+    const below = Math.hypot(me.x-goal.x,me.z-goal.z) <= (goal.r??11)
+    const distance=range(center(me),goal)
+    const away=relay ? distance>goal.r : !below || me.y>6
+    if (away || pointPulse) {
+      const color = state.contested || pointPulse ? alert : state.owner < 0 ? white : state.owner === me.team ? ally : foe
+      const detail = below&&away ? me.y+1.6>goal.y ? (zh?'下降':'DESCEND') : (zh?'上升':'CLIMB') : Math.round(distance*5)+' m'
+      beacon(ctx,camera,w,h,scale,taken,goal,color,'ABC'[relay?.index??0],detail,reduced?0:pointPulse,locked&&!pointPulse)
+    }
+    if(relay?.switchIn<=10){
+      beacon(ctx,camera,w,h,scale*.9,taken,relay.next,alert,'ABC'[relay.index+1],
+        (zh?'下一站 ':'NEXT ')+Math.ceil(relay.switchIn)+'s',0,false)
+    }
+
+    const labels = []
+    for (const n of strikes.numbers.values()) {
+      const healing = n.type === 'heal'
+      const spot = project(n, camera, w, h)
+      if (!healing && (!spot.inside || blocked(camera.position, n, 0, state.damageChunks))) continue
+      // Anchor confirmation to the last actual contact rather than the live
+      // target. Avoid stacking totals when a burst strikes several pilots.
+      const rise = reduced ? 0 : 33 * Math.min(1, (t - n.t) * 1.6)
+      const gap = clamp(spot.k * 1.96 + 23 * scale, 68 * scale, 117 * scale)
+      const side = spot.x > w - gap - 45 * scale ? -1 : 1
+      const x = clamp(healing ? cx - 64 * scale : spot.x + side * gap, 45 * scale, w - 45 * scale)
+      let y = (healing ? cy : spot.y) - (18 + rise) * scale
+      const occupied = () => labels.some(([lx, ly]) => Math.abs(lx - x) < 73 * scale && Math.abs(ly - y) < 29 * scale)
+      for (let i = 0; i < 4 && occupied(); ++i) y -= 30 * scale
+      if (y < 32 * scale || y > h - 40 * scale || occupied()) continue
+      labels.push([x, y])
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(scale, scale)
+      damageNumber(ctx, n, 0, 0, t, reduced)
+      ctx.restore()
+    }
+    ctx.translate(cx, cy)
+    ctx.scale(scale, scale)
+    direction(ctx, strikes.incoming, camera, t, reduced, (x, y) => {
+      const across = cx + x * scale, down = cy + y * scale
+      const near = ([tx, ty]) => Math.abs(across - tx) < 54 * scale && Math.abs(down - ty) < 29 * scale
+      return down < 68 || down > h - 72 || taken.some(near) || labels.some(near)
+    })
+    reticle(ctx, locked, strikes, me, t, reduced)
+    killConfirm(ctx, strikes.kills, h < 510 ? 56 : 104, t, zh, reduced)
+    ctx.restore()
+  }
+  return { draw, clear }
+}

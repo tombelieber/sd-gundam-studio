@@ -1,0 +1,177 @@
+import * as T from 'three'
+import {understorey} from './terrain-understorey.mjs'
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
+
+// Every crown has volume. The centre, stem, uneven lobes and wind forces
+// live in world space so the same branches show from the side and above.
+function leaves(map,breeze,sunlight) {
+  const material=new T.MeshLambertMaterial({vertexColors:true})
+  const fields='varying vec3 canopyCoord,leafAxis; varying float foliageLight;\n'
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.sway=breeze
+    shader.uniforms.lightDir=sunlight
+    shader.uniforms.foliageMap={value:map}
+    shader.vertexShader=fields+
+      'attribute vec4 crown; attribute vec2 occlusion; uniform vec4 sway,lightDir;\n'+shader.vertexShader
+        .replace('#include <beginnormal_vertex>',`
+          #include <beginnormal_vertex>
+          float variant=fract(dot(crown.xz,vec2(.21734,.38436)));
+          float angle=6.283185*variant;
+          mat2 bearing=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
+          objectNormal.xz=bearing*objectNormal.xz;
+          objectNormal.y+=.24;
+        `)
+        .replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          vec3 local=position*vec3(.91+.21*variant,.84-.14*variant,.81+.16*variant);
+          float limb=dot(local,vec3(3.9,5.7,2.79))+angle;
+          local*=.99+.16*sin(limb);
+          local.xz=bearing*local.xz;
+          float attachment=smoothstep(-.54,.65,local.y);
+          float gust=sin(sway.z+dot(crown.xz,vec2(.17,-.079)))+.38*cos(3.2*sway.z+limb);
+          local.xz+=sway.xy*gust*attachment;
+          transformed=crown.xyz+crown.w*local;
+          canopyCoord=crown.xyz+crown.w*position;
+          leafAxis=position;
+          float grade=lightDir.y/max(length(lightDir.xz),.001);
+          float slope=mix(occlusion.y,occlusion.x,smoothstep(-.48,.48,lightDir.x));
+          float shadow=smoothstep(grade-.08,grade+.18,slope)*lightDir.w;
+          foliageLight=mix(.31,1.16,smoothstep(-.58,.76,position.y))*(1.-shadow*.56);
+        `)
+    shader.fragmentShader=fields+'uniform sampler2D foliageMap;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec3 axes=leafAxis*leafAxis;
+        axes/=max(.001,dot(axes,vec3(1.)));
+        vec3 p=canopyCoord*.164;
+        vec4 branch=texture2D(foliageMap,p.zy)*axes.x
+          +texture2D(foliageMap,p.xz)*axes.y
+          +texture2D(foliageMap,p.xy)*axes.z;
+        vec2 shoot=canopyCoord.xz+vec2(.73,-.33)*canopyCoord.y;
+        vec4 leaf=texture2D(foliageMap,mat2(.81,.59,-.59,.81)*shoot*.784);
+        float coverage=branch.a*.73+leaf.a*.23+leaf.b*.09;
+        float fine=1.-smoothstep(100.,360.,length(vViewPosition));
+        float edge=1.-max(0.,dot(normalize(vNormal),normalize(vViewPosition)));
+        if(coverage < mix(.09,.42,fine)+edge*.42) discard;
+        float density=.026+branch.r*.72+leaf.r*.67+leaf.b*.16;
+        diffuseColor.rgb*=density*density*foliageLight;
+        diffuseColor.rgb*=mix(vec3(.87,.99,1.08),vec3(1.15,1.02,.77),branch.g);
+      `)
+      .replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        normal=normalize(normal+mat3(viewMatrix)*vec3(branch.r-.5,leaf.r-.5,leaf.b-.5)*.56);
+      `)
+  }
+  material.customProgramCacheKey=()=>'peak-hardwoods-v2'
+  material.addEventListener('dispose',()=>map.dispose())
+  return material
+}
+
+function shell() {
+  const shape=new T.IcosahedronGeometry(1,0)
+  shape.deleteAttribute('uv')
+  // Flat face normals split every corner. Weld before rebuilding normals
+  // to share twelve shaded vertices across all twenty leaf triangles.
+  shape.deleteAttribute('normal')
+  const solid=mergeVertices(shape)
+  solid.computeVertexNormals()
+  const g=new T.InstancedBufferGeometry()
+  g.setIndex(solid.index)
+  g.setAttribute('position',solid.attributes.position)
+  g.setAttribute('normal',solid.attributes.normal)
+  return g
+}
+
+// Cull small spatial groups on the CPU before dispatching the instance
+// buffer. Copy only when a tile enters or leaves view, never per-frame.
+export function canopyMesh(crowns,colors,shade,map,sunlight) {
+  const breeze={value:new T.Vector4()}
+  const g=shell(), count=crowns.length/4
+  const material=leaves(map,breeze,sunlight)
+  const patches=new Map()
+  for(let i=0;i<count;i++) {
+    const x=crowns[i*4],z=crowns[i*4+2]
+    const a=Math.floor(x/48),b=Math.floor(z/48)
+    const id=a+128*b
+    if(!patches.has(id)) patches.set(id,{sites:[],min:Infinity,max:-Infinity,a,b})
+    const tile=patches.get(id),y=crowns[i*4+1]
+    tile.sites.push(i)
+    tile.min=Math.min(tile.min,y)
+    tile.max=Math.max(tile.max,y)
+  }
+  const layout=[['crown',4],['color',3],['occlusion',2]].map(([name,width])=>{
+    const src=new Float32Array(count*width)
+    const attr=new T.InstancedBufferAttribute(new Float32Array(src.length),width)
+    attr.setUsage(T.DynamicDrawUsage)
+    g.setAttribute(name,attr)
+    return {src,attr,width}
+  })
+  let offset=0
+  for(const tile of patches.values()) {
+    tile.from=offset
+    tile.visible=-1
+    tile.sphere=new T.Sphere(new T.Vector3(tile.a*48+24,(tile.min+tile.max)*.5,tile.b*48+24),
+      Math.hypot(36,(tile.max-tile.min)*.5)+6)
+    for(const i of tile.sites) {
+      const k=i*4,x=crowns[k],y=crowns[k+1],z=crowns[k+2]
+      for(let u=0;u<4;u++) layout[0].src[offset*4+u]=crowns[k+u]
+      for(let u=0;u<3;u++) layout[1].src[offset*3+u]=colors[i*3+u]
+      layout[2].src[offset*2]=shade.horizon(x,z,y,.957,-.289)
+      layout[2].src[offset*2+1]=shade.horizon(x,z,y,-.917,.399)
+      offset++
+    }
+    tile.count=offset-tile.from
+    delete tile.sites
+  }
+  const mesh=new T.Mesh(g,material)
+  const detail=understorey()
+  mesh.add(detail.mesh)
+  mesh.name='Peak canopy'
+  mesh.frustumCulled=false
+  mesh.userData.noReflection=true
+  const clip=new T.Matrix4(), frustum=new T.Frustum()
+  let quality=2, dirty=true
+  function setQuality(q) {
+    quality=q
+    dirty=true
+    for(const {src,attr} of layout) attr.array.set(src)
+    g.instanceCount=q===0 ? Math.floor(count*.36) : count
+  }
+  setQuality(2)
+  return {
+    mesh,setQuality,
+    update(t,camera,weather) {
+      breeze.value.set((weather?.windX??1)*.008,(weather?.windZ??0)*.012,t*1.68,0)
+      clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      frustum.setFromProjectionMatrix(clip)
+      for(const tile of patches.values()) {
+        const range=tile.sphere.distanceToPoint(camera.position)
+        let visible=0
+        if(range<820 && frustum.intersectsSphere(tile.sphere)) {
+          const fraction=quality===0 ? .36 : quality===1 ? .71 : 1
+          const lod=range<260 ? 1 : range<440 ? .75 : range<625 ? .5 : .25
+          visible=Math.ceil(tile.count*lod*fraction)
+        }
+        if(visible!==tile.visible) {tile.visible=visible; dirty=true}
+      }
+      if(!dirty && detail.eye.distanceToSquared(camera.position)<36) return
+      dirty=false
+      let n=0
+      for(const tile of patches.values()) {
+        if(!tile.visible) continue
+        for(const {src,attr,width} of layout) {
+          attr.array.set(src.subarray(tile.from*width,(tile.from+tile.visible)*width),n*width)
+        }
+        n+=tile.visible
+      }
+      n=detail.update(layout,patches,camera,quality,n)
+      for(const {attr,width} of layout) {
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0,n*width)
+        attr.needsUpdate=n>0
+      }
+      g.instanceCount=n
+      mesh.visible=n>0
+    }
+  }
+}

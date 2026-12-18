@@ -1,0 +1,54 @@
+{
+  "ortho": {
+    "hills": {
+      "hash": "7acde81a0ff9535400fbbaf3f3e46bd321146e31314da049cfa4c3fa5e603f3f",
+      "rect": [
+        -1024,
+        -804,
+        2218,
+        1768
+      ]
+    },
+    "playfield": {
+      "hash": "48aced36ac2e5cc4bfa41e6761e7d40973603c18262ef300d47478c149044f9f",
+      "rect": [
+        -576,
+        -464,
+        1152,
+        928
+      ]
+    }
+  },
+  "survey": [
+    {
+      "id": 1,
+      "base": "0d356418b6728ddcbe9b953c5ba81d03516ebe13b958f40d37cd0e0e758911a5",
+      "detail": "5b15b39fbcc12f96c2098e65bb28b968c17dbd3ff7e990a775675be6a2427a32"
+    },
+    {
+      "id": 2,
+      "base": "20ff7154f6beae49a5eae8ca9709b0317599154985945806aad9bc94726f9754",
+      "detail": "a946e777ca8adce0389ba62c44c963be651c00dad46a95286908b46fa5d44987"
+    },
+    {
+      "id": 3,
+      "base": "c7085a53b68932a70398f61f0c04a55b4224739797dd45fd33e35a3a8fc5aaf6",
+      "detail": "eb17877fda881c083f14ba293b7f6d0fda78cade0f2d320ccc0b421a856f9c89"
+    },
+    {
+      "id": 7,
+      "base": "d90499c8ec9618b4c054516032995ab6d68d486a555c905bf927b63bbd61f736",
+      "detail": "38a5b2bc324d40f39b64fd6197e4980208247347809a9b83bd41cb2ac6535c92"
+    },
+    {
+      "id": 8,
+      "base": "b8e1fd1daa2a8ff6968948a66f77a176f00fc044553c384a7e6175e8a65af0bd",
+      "detail": "0002851ac8ba4c53e327d948290733e73e59f45931a36e8dde5c8645c8ec0e98"
+    },
+    {
+      "id": 10,
+      "base": "b999ba5303378dfc005a028be9df03dd29064b0b8c4303abb1e6db6c510dee57",
+      "detail": "2f63ca350be3e3416a385a777e0af7b6e50c8f4e0ff631b32757865698d7d239"
+    }
+  ]
+}
