@@ -257,4 +257,16 @@ test('unarmed cockpit hands point straight forward with natural roll and shield 
     assert.ok(fingers.z < -0.3, `${side} guarded fingers must stay forward (-Z), got ${fingers.z}`)
     assert.ok(thumb.y > 0.55, `${side} guarded thumb must stay up (+Y), got ${thumb.y}`)
   }
+
+  // Waist railguns (unarmed): hide idle hands while railguns are deployed so they never overlap,
+  // and immediately restore the hand when raising the shield.
+  Object.assign(data.gear, {id:'waist', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
+  const waist = step(7, [], 2)
+  for(const side of ['L','R']){
+    assert.equal(part(waist, 'hand ' + side).visible, false)
+  }
+  Object.assign(data.gear, {id:'waist', phase:'guard', panels:{L:1,R:0}, draw:1, shield:1})
+  const waistGuard = step(7, [], 3)
+  assert.equal(part(waistGuard, 'hand L').visible, true)
+  assert.equal(part(waistGuard, 'hand R').visible, false)
 })

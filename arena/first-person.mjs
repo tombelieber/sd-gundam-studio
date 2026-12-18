@@ -148,15 +148,15 @@ export function firstPerson(scene,assets,fleet){
         // Rotate about the grip, exposing the plated fingers and the rose
         // emitter at rest. Hold one guard high while its mate cuts across.
         const raised=side==='R'?1:0
-        const reach=.583+sw-.46*cut+anticipation*.139
-        const height=-.595+.054*raised+pulse-.84*stow+cut*.32-.067*run
-        position(sign*reach,height,1.081-.11*cut+.06*raised,.354)
-        frame.rotation.set(.94+.063*raised-.62*cut+anticipation*.201+drag.pitch,
-          sign*(.42+1.18*cut-.23*anticipation)+drag.yaw,
-          -sign*(2.08-.53*cut-stow*.34-.12*run)+drag.roll,'YXZ')
+        const reach=.62+sw-.46*cut+anticipation*.139
+        const height=-.61+.035*raised+pulse-.84*stow+cut*.32-.067*run
+        position(sign*reach,height,1.081-.11*cut+.04*raised,.354)
+        frame.rotation.set(.76+.045*raised-.62*cut+anticipation*.201+drag.pitch,
+          sign*(.18+1.18*cut-.23*anticipation)+drag.yaw,
+          -sign*(.55-.38*cut-stow*.24-.10*run)+drag.roll,'YXZ')
         frame.rotateY(PI);frame.rotateX(PI/2)
         bind(pilot,side,'hand',holder)
-      }else if(wrist&&elbow){
+      }else if(wrist&&elbow&&(gear.id!=='waist'||guarding)){
         const lift=gear.panels[side]
         const charge=act?.weapon===8||act?.weapon===6?1:0
         // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
@@ -168,7 +168,7 @@ export function firstPerson(scene,assets,fleet){
         bind(pilot,side,'hand',wrist)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){
-        position(sign*.876,-.83-.66*stow+1.27*kick,.83,.37)
+        position(sign*.94,-.92-.66*stow+1.27*kick,.82,.35)
         frame.rotation.set(.174+climb,sign*.12,-sign*.18,'YXZ')
         frame.rotateY(PI);frame.rotateX(-PI/2)
         aim(frame,pilot,camera,contacts,side,true)
