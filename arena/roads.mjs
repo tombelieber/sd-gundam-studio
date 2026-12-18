@@ -1,3 +1,4 @@
+import { roadPasses } from './tram-overpass.mjs'
 import { Group, RepeatWrapping } from 'three'
 import { isLand } from './shore.mjs'
 import { forkRoad } from './roads-fork.mjs'
@@ -35,12 +36,12 @@ export function roads(scene,pavement) {
   const atlas=vehicleAtlas()
   const plan=stopPlan(network,trams)
   const extension=eastCorridor()
-  const raised=roadSurface(group,network.map(forkRoad).concat(extension),paths,lighting,facades,plan.crossings,scene)
+  const {raised,asphalt}=roadSurface(group,network.map(forkRoad).concat(extension),paths,lighting,facades,plan.crossings,scene)
   const lamps=[]
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
   const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
-  let shelter
+  let shelter, crossings
   function enclosure() {
     if(!shelter) {
       shelter=fortressCover()
@@ -51,6 +52,13 @@ export function roads(scene,pavement) {
   }
   scene.add(group)
   return {
+    surveyPeak(active) {
+      if (active && !crossings) {
+        crossings=roadPasses(network,asphalt,raised,signs)
+        group.add(crossings.mesh)
+      }
+      crossings?.switchTo(active)
+    },
     prepareFlight(renderer,camera) {
       renderer.compile(enclosure(),camera,scene)
     },

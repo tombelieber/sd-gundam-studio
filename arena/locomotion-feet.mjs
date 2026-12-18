@@ -1,5 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3, MathUtils } from 'three'
 import { walkCycle, swingCarry, boundFoot } from './locomotion-gait.mjs'
+import { onTerrain, alignSole } from './locomotion-slope.mjs'
 import { floorAt } from './map.mjs'
 
 const {clamp,lerp,smoothstep}=MathUtils
@@ -18,7 +19,7 @@ function leg(bones,side,scale) {
   const thigh=bones['Thigh.'+side],knee=bones['Knee.'+side],ankle=bones['Ankle.'+side]
   return {thigh,knee,ankle,side,sign:side==='L'?1:-1,
     hip:new Vector3(),target:new Vector3(),plant:new Vector3(),locked:false,
-    ankleYaw:null,pitch:0,step:0,lift:0,lagX:0,lagZ:0,release:0,u:0,
+    ankleYaw:null,pitch:0,roll:0,step:0,lift:0,lagX:0,lagZ:0,release:0,u:0,
     a:knee.position.length()*scale,b:ankle.position.length()*scale,
     offset:Math.atan2(ankle.position.z,-ankle.position.y)}
 }
@@ -93,7 +94,7 @@ export function footwork(rig) {
     f.release=fresh||landing?0:Math.max(Math.min(shift,f.release+.6*m.dt),f.release*Math.exp(-m.dt*34))
   }
 
-  function place(f,p,m,state) {
+  function place(f,p,m,state,grade) {
     const s=f.sign
     const phase=(m.pace+(s<0?.5:0))%1
     const width=lerp(.505,.34,m.run)+.036*Math.abs(m.steer)
@@ -149,6 +150,8 @@ export function footwork(rig) {
     f.step=step
     f.pitch=pitch
     f.lift=lift
+    f.roll=0
+    if(grade)alignSole(f,scale,p.y-m.height,m.height,release,state.airspace)
   }
 
   function solve(f,weight) {
@@ -170,7 +173,7 @@ export function footwork(rig) {
     const bend=Math.acos(clamp((d*d-a*a-b*b)/(2*a*b),-1,1))+f.offset
     lower.setFromAxisAngle(xAxis,bend)
     boot.copy(upper).multiply(lower).invert()
-      .multiply(upper.setFromEuler(rotation.set(f.pitch,f.ankleYaw,0,'YXZ')))
+      .multiply(upper.setFromEuler(rotation.set(f.pitch,f.ankleYaw,f.roll,'YXZ')))
     upper.setFromRotationMatrix(basis).premultiply(inverse)
     thigh.quaternion.slerp(upper,weight)
     knee.quaternion.slerp(lower,weight)
@@ -206,9 +209,10 @@ export function footwork(rig) {
       return
     }
     plane.getWorldQuaternion(inverse).invert()
+    const grade=onTerrain(p,m,state.airspace)
     let lowerBy=0
     for(const f of feet){
-      place(f,p,m,state)
+      place(f,p,m,state,grade)
       f.hip.copy(f.thigh.position).applyMatrix4(plane.matrixWorld)
       const dx=f.target.x-f.hip.x,dz=f.target.z-f.hip.z
       const r=f.a+f.b-.01

@@ -82,6 +82,7 @@ export async function airspace(canvas,paths,progress){
   await yieldToBrowser()
   const districts=surveyDistricts(scene,paths,(id, visible = true) => {
     city.onReady(id, visible)
+    if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
   },city.uniforms)

@@ -9,7 +9,7 @@ import {nearBuildings} from './skyline-collision.mjs'
 export function outcrops(shade,stone,sunlight,rain) {
   let seed=3161
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
-  const positions=[],colors=[],angles=[],indices=[]
+  const positions=[],colors=[],angles=[],indices=[],covered=[]
 
   function face(x,z,dx,dz,grade,span,rise) {
     const y=terrainHeight(x,z)
@@ -54,10 +54,15 @@ export function outcrops(shade,stone,sunlight,rain) {
     for(let i=0;i<n;i++) {
       const step=(i-.5*(n-1))*.64,shift=(random()-.5)*1.74+offset
       const a=x+dz*step+dx*shift,b=z-dx*step+dz*shift
+      const start=indices.length
       face(a,b,dx,dz,g*.5,.29+random()*.61,.56+random()*1.58)
+      if(a>-311 && a<-295 && b>443 && b<455) covered.push(...indices.splice(start))
     }
   }
   fitRelief(positions,indices,4,[[colors,3],[angles,2]])
+  const openCount=indices.length
+  fitRelief(positions,covered,4,[[colors,3],[angles,2]])
+  indices.push(...covered)
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -93,6 +98,7 @@ export function outcrops(shade,stone,sunlight,rain) {
   }
   const mesh=new T.Mesh(g,material)
   mesh.name='Jointed volcanic outcrops'
+  mesh.userData.surveyPeak=active=>g.setDrawRange(0,active ? openCount : indices.length)
   mesh.userData.noReflection=true
   return mesh
 }

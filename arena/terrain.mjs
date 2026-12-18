@@ -1,3 +1,5 @@
+import { appendJunction } from './findlay-junction.mjs'
+import { summitCut } from './tram-recess.mjs'
 import * as T from 'three'
 import {relief, terrainHeight} from './terrain-height.mjs'
 import {mountainMaterial} from './terrain-surface.mjs'
@@ -56,7 +58,9 @@ function mountainMesh(level,material,shade) {
       const c=elevation(x,z1), d=elevation(x1,z1)
       if (Math.max(a,b,c,d)<=-1) continue
       const east=vertex(x1,z,b), south=vertex(x,z1,c)
-      const ring = !level && x >= -360 && x < -320 && z >= 424 && z < 476 ? summit : indices
+      const graded = x >= -360 && x < -320 && z >= 424 && z < 476
+      const bend = x >= -312 && x < -296 && z >= 444 && z < 456
+      const ring = !level && (graded || bend) ? summit : indices
       // Skip flat triangles: shore art already covers the flat city floor.
       if (Math.max(a,b,c)>-1) ring.push(vertex(x,z,a),south,east)
       if (Math.max(b,c,d)>-1) ring.push(east,south,vertex(x1,z1,d))
@@ -66,6 +70,7 @@ function mountainMesh(level,material,shade) {
   if (!level) {
     // Keep the common mainland in both draw ranges so toggling swaps 4u and 1u summit grids in one draw call.
     indices.unshift(...summit)
+    appendJunction(positions,colors,headings,indices,tint,shade.horizon)
     const first = positions.length / 3
     for (let z = 424; z <= 476; z += 1) {
       for (let x = -360; x <= -320; x += 1) {
@@ -81,7 +86,8 @@ function mountainMesh(level,material,shade) {
     for (let rz = 0; rz < 52; rz += 1) {
       for (let rx = 0; rx < 40; rx += 1) {
         const nw = first + rz * 41 + rx
-        indices.push(nw, nw + 41, nw + 1, nw + 1, nw + 41, nw + 42)
+        summitCut(indices, positions, colors, headings, nw, nw + 41, nw + 1)
+        summitCut(indices, positions, colors, headings, nw + 1, nw + 41, nw + 42)
       }
     }
   }
@@ -111,7 +117,7 @@ export function terrain(scene, ortho) {
   const housing=districts(group,ortho,twilight,shade)
   const roads=approaches(twilight,shade)
   group.add(roads.mesh)
-  let summitStreets
+  let summitStreets, summitQuality=0
   const foothills = mountainMesh(0,material,shade)
   group.add(foothills, mountainMesh(1,material,shade), horizon(material), port(twilight))
   const details = hillDetails(group,shade,sunlight)
@@ -123,8 +129,10 @@ export function terrain(scene, ortho) {
     surveyPeak(active, id = 17) {
       details.surveyPeak(active, id)
       if (id !== 17) return
+      cliffs.userData.surveyPeak(active)
       if (active && !summitStreets) {
         summitStreets = peakWays()
+        summitStreets.userData.setQuality(summitQuality)
         group.add(summitStreets)
       }
       if (summitStreets) summitStreets.visible = active
@@ -133,6 +141,8 @@ export function terrain(scene, ortho) {
       g.setDrawRange(offset, active ? g.index.count - offset : foothills.userData.ordinaryCount)
     },
     setQuality(q) {
+      summitQuality=q
+      summitStreets?.userData.setQuality(q)
       cliffs.visible=q!==0
       roads.mesh.visible=q!==0
       housing.setQuality(q)

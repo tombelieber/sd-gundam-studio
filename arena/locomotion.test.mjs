@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Bone, Group, Line3, Quaternion, Vector3 } from 'three'
 import { locomotion } from './locomotion.mjs'
 import { pack } from './locomotion-pack.mjs'
+import { groundAt } from './map.mjs'
 import { soleHeight } from './locomotion-feet.mjs'
 
 // Minimal rigid chain with the same units and hierarchy as the pilot. No
@@ -137,6 +138,26 @@ test('strafe reversals leave room between the boots without a thigh snap', () =>
         prev[j].copy(b.quaternion)
       }
     }
+  }
+})
+
+test('boots keep contact on the cross slope going uphill and downhill', () => {
+  const {frame,p,rig:{byName:n}} = fixture()
+  Object.assign(p,{x:-190.5,z:255,y:groundAt(-190.5,255)})
+  frame({},6)
+  for(const vx of [.84,-.84]) {
+    let planted=0
+    for(let i=0;i<120;i++) {
+      frame({vx,y:groundAt(p.x+vx/60,p.z)})
+      let low=Infinity
+      for(const side of ['L','R']) {
+        const {toe,pad}=sole(n['Ankle.'+side])
+        low=Math.min(low,toe.y-groundAt(toe.x,toe.z),pad.y-groundAt(pad.x,pad.z))
+      }
+      assert.ok(low>-.006,`shoe crossed terrain by ${-low}`)
+      if(low<.01)planted++
+    }
+    assert.ok(planted>80,`only ${planted} supported frames`)
   }
 })
 

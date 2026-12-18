@@ -1,8 +1,9 @@
+import { atPlantation, junctionGrade, plantationShoulder } from './findlay-junction.mjs'
+import { nearCableRail } from "./tram-verge.mjs"
 import { austinGrade } from './austin-grade.mjs'
 import { buildTrunkGeometry } from './terrain-forks.mjs'
 import * as T from 'three'
 import { boughs } from './terrain-boughs.mjs'
-import { peakGrade } from './peak-grade.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 
 const MAX_TRUNKS_HIGH = 540
@@ -110,19 +111,33 @@ export function understorey(breeze, sunlight) {
           Math.abs(sphere.center.z - 450) <= 26 + sphere.radius)
       )
       const austinTile = raised && (!sphere || (Math.abs(sphere.center.x + 415) <= 15 + sphere.radius && Math.abs(sphere.center.z - 414) <= 14 + sphere.radius))
-      if (!nearTile && !peakTile && !austinTile) continue
+      const railTile = graded && (!sphere || (Math.abs(sphere.center.x + 250) <= 96 + sphere.radius && Math.abs(sphere.center.z - 375) <= 79 + sphere.radius))
+      if (!nearTile && !peakTile && !austinTile && !railTile) continue
 
       const from = tile.from
       for (let k = 0; k < vis; k++) {
         const s = from + k
         const p = base + k
         const s4 = s * 4
-        const x = posSrc[s4]
+        let x = posSrc[s4]
         let y = posSrc[s4 + 1]
-        const z = posSrc[s4 + 2]
+        let z = posSrc[s4 + 2]
+        if (railTile && atPlantation(x,z,posSrc[s4 + 3])) {
+          y -= terrainHeight(x,z)
+          const place=plantationShoulder(x)
+          x=posArr[p*4]=place[0]
+          z=posArr[p*4+2]=place[1]
+          y += terrainHeight(x,z)
+        }
+        if (railTile && nearCableRail(x, z, posSrc[s4 + 3])) {
+          // The compacted crown buffer is rebuilt from the unchanged forest seed for each view.
+          posArr[p * 4 + 3] = 0
+          continue
+        }
 
-        if (peakTile && x > -360 && x < -320 && z > 424 && z < 476) {
-          y += peakGrade(x, z) - terrainHeight(x, z)
+        if ((peakTile && x > -360 && x < -320 && z > 424 && z < 476) ||
+            (railTile && x > -312 && x < -296 && z > 444 && z < 456)) {
+          y += junctionGrade(x, z) - terrainHeight(x, z)
           posArr[p * 4 + 1] = y
         }
 

@@ -140,5 +140,5 @@ export function roadSurface(group,network,paths,lighting,facades,crossings,scene
   surf.receiveShadow = true
   const bridges=works.mesh()
   group.add(surf,bridges)
-  return bridges
+  return { raised: bridges, asphalt: surf }
 }

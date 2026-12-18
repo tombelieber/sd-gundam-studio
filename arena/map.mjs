@@ -1,4 +1,7 @@
-import { peakGrade } from './peak-grade.mjs'
+import { treadAt } from './findlay-grade.mjs'
+import { railDeck, railSoffit, railRay } from './tram-plinth.mjs'
+import { overpassAt } from './tram-decks.mjs'
+import { junctionGrade } from './findlay-junction.mjs'
 import { localBuildings, estateFloor, estateCeiling, estateHit } from './estate-contact.mjs'
 import { isLand } from './shore.mjs'
 import { bridgeAt } from './roads-bridges.mjs'
@@ -11,7 +14,7 @@ export { boxes,DECK_X,DECK_Z }
 
 function ridgeGrade(x, z, peak, homes) {
   if (homes && x >= -430 && x <= -400 && z >= 400 && z <= 428) return Math.max(austinGrade(x, z), terrainHeight(x, z))
-  return peak ? peakGrade(x, z) : terrainHeight(x, z)
+  return peak ? Math.max(junctionGrade(x, z),treadAt(x,z)) : terrainHeight(x, z)
 }
 
 function onDeck(x, z, pad) {
@@ -57,8 +60,13 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
     }
   }
   if (!onDeck(x, z, -pad)) {
-    const deck = bridgeAt(x, z, pad, airspace?.span)
+    const street = bridgeAt(x, z, pad, airspace?.span)
+    const deck = airspace?.peak ? Math.max(street, overpassAt(x,z,pad)) : street
     if (bodyHeight!==0 || deck<=feetY+1e-6) top = Math.max(top, deck)
+    if (airspace?.peak) {
+      const rail = railDeck(x,z,pad,feetY,bodyHeight)
+      if (bodyHeight!==0 || rail<=feetY+1e-6) top=Math.max(top,rail)
+    }
     for (const box of nearBuildings(x, z, pad)) {
       if (airspace?.peak && box.peakProxy) continue
       if (airspace?.peakHomes && box.peakHomesProxy) continue
@@ -75,7 +83,7 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
 export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
   const damaged = damageChunks?.length
   if(!damaged && onDeck(x,z,-pad)) return Infinity
-  let limit = Infinity
+  let limit = airspace?.peak ? railSoffit(x,z,pad,feetY) : Infinity
   for (const box of damaged ? nearby(x,z,pad) : nearBuildings(x,z,pad)) {
     if (airspace?.peak && box.peakProxy) continue
     if (airspace?.peakHomes && box.peakHomesProxy) continue
@@ -95,7 +103,8 @@ function terrainHit(a, dx, dy, dz, length, end, pad,span, peak = false, homes = 
     const x = a.x + t*dx, z = a.z + t*dz
     if (onDeck(x, z, 0)) return false
     const y = a.y + t*dy - pad
-    return y <= -3 || (y <= ridgeGrade(x, z, peak, homes) && isLand(x, z)) || y <= bridgeAt(x, z, pad,span)
+    return y <= -3 || (y <= ridgeGrade(x, z, peak, homes) && isLand(x, z)) ||
+      y <= bridgeAt(x, z, pad,span) || (peak && y <= overpassAt(x,z,pad))
   }
   for (let i = 0; i <= count; i++) {
     let hi = end*i/count
@@ -122,6 +131,7 @@ function firstHit(a, b, pad, damageChunks,airspace) {
   const length = Math.hypot(dx,dz)
   if (best > 0 && low <= 125) {
     best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad,airspace?.span, airspace?.peak, airspace?.peakHomes))
+    if (airspace?.peak && best>0) best=Math.min(best,railRay(a,dx,dy,dz,Math.min(1,best),pad))
   }
   return best
 }

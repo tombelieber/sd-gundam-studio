@@ -1,16 +1,36 @@
 import * as T from 'three'
 import {cameraLead} from './camera-lead.mjs'
-import {obstruction,floorAt} from './map.mjs'
+import {blocked,obstruction,floorAt} from './map.mjs'
 
 const {damp,clamp}=T.MathUtils
+// Equalize the projected offset as a fraction of rifle tolerance at
+// 30 and 76 units. This changes only the convergence of the camera.
+// The pilot, command and ballistic ray all retain the original angles.
+const rifleZero=49.62
+
+// Close contacts already control the depth of the shoulder camera.
+// Blend across both the pilot and the offset sight line so a pass at
+// the edge of the old cone cannot leave two apparent centers.
+function closeFocus(delta,d,along,right,up,side,height,boom,zero){
+  if(along<=d*.2)return zero
+  const x=right.dot(delta),y=up.dot(delta)
+  const k=clamp((x*side+y*height)/(side*side+height*height),0,.85)
+  const offset=Math.hypot(x-k*side,y-k*height)
+  const inner=d*.223
+  if(offset>=inner+4)return zero
+  const weight=(1-T.MathUtils.smoothstep(offset,inner,inner+4))*
+    (1-T.MathUtils.smoothstep(d,24,30))*T.MathUtils.smoothstep(along/d,.2,.62)
+  return 1/(weight/(boom+d)+(1-weight)/(boom+zero))-boom
+}
+
 export function chase(camera){
   const forward=new T.Vector3(),right=new T.Vector3(),back=new T.Vector3()
   const eye=new T.Vector3(),target=new T.Vector3(),pivot=new T.Vector3()
   const limit=cameraLead()
   const up=new T.Vector3(0,1,0),flip=new T.Vector3()
   let cockpit=false,zoom=0,view=0,kick=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0,twist=0
-  let near=0,release=0
-  const reset=()=>{near=release=zoom=kick=shock=roll=strike=twist=0;dist=side=1;fov=54}
+  let near=0,release=0,zero=0,prior=0
+  const reset=()=>{near=release=zero=prior=zoom=kick=shock=roll=strike=twist=0;dist=side=1;fov=54}
   function update(me,input,dt,events,t,state,reduced=false){
     const locked=me.target>=0&&!!input.lock
     const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
@@ -61,20 +81,39 @@ export function chase(camera){
       camera.updateMatrixWorld()
       return true
     }
+    const slot=input.weapon??me.weapon
+    const manual=combat&&!input.lock&&!input.stow&&input.guard!==3&&
+      (slot===2||slot===9||slot===10||input.guard===1||input.guard===2)
+    const sight=manual?rifleZero:30
+    zero=zero&&combat&&!locked?damp(zero,sight,24,dt):sight
     const foe=locked?state.players[me.target]:null
-    let reach=foe?pivot.distanceTo(target.set(foe.x,foe.y+1.6,foe.z)):combat?30:42
+    let reach=foe?pivot.distanceTo(target.set(foe.x,foe.y+1.6,foe.z)):combat?zero:42
+    const reachBack=(distant?12.7:home?6.5:9.18)+(portrait?3.25:0)+shift*1.3
+    const mount=home?(combat?2.42:1.4):distant?3.95:combat?2.34:1.94
+    const offset=home?0:width*(distant?2.85:2.55)
     if(!foe&&combat){
       for(const p of state.players){
         if(p.team===me.team||p.hp<=0)continue
         target.set(p.x-me.x,p.y-me.y,p.z-me.z)
         const d=target.length()
-        if(d>3&&d<reach&&target.dot(forward)>d*.975)reach=d
+        if(d<=3||d>=30||d>=reach)continue
+        const along=target.dot(forward)
+        if(!manual){
+          if(along>d*.975)reach=d
+          continue
+        }
+        const depth=closeFocus(target,d,along,right,back,side*offset,mount,reachBack,zero)
+        if(depth<reach&&!blocked(pivot,target.add(pivot),0,state.damageChunks))reach=depth
       }
+    }
+    // Limit only manual rack focus when a close pilot steps out of
+    // cover. A view reset and an explicit lock remain immediate.
+    if(manual&&prior&&reach<prior){
+      const bound=1/(1/(reachBack+prior)+dt*.55)-reachBack
+      reach=Math.max(reach,bound)
     }
     const close=combat?clamp(3.6/Math.max(reach,.5)-.287,0,1):0
     zoom=damp(zoom,close,reduced?6.6:close>zoom?11:5.8,dt)
-    const reachBack=(distant?12.7:home?6.5:9.18)+(portrait?3.25:0)+shift*1.3
-    const mount=home?(combat?2.42:1.4):distant?3.95:combat?2.34:1.94
     const length=Math.hypot(reachBack,mount)
     // Orbit above a melee exchange without pitching through the vertical.
     // The target remains at the reticle while both helmets clear each other.
@@ -90,7 +129,7 @@ export function chase(camera){
     const height=length*Math.sin(elevation)
     const behind=length*Math.cos(elevation)
     const extra=angle-elevation
-    const lateral=(home?0:width*(distant?2.85:2.55))+(1.05+extra*6)*zoom
+    const lateral=offset+(1.05+extra*6)*zoom
     eye.copy(pivot).addScaledVector(forward,-behind).addScaledVector(back,height).addScaledVector(right,lateral)
     // Retract immediately on contact, release more slowly. A second sweep on
     // the opposite shoulder can recover behind a narrow door or a parapet.
@@ -110,13 +149,14 @@ export function chase(camera){
     // Ease only the vacant sight line, in inverse distance to keep the
     // view change even. A live subject or a lock takes over immediately.
     if(!combat||locked)near=0
-    else if(reach<30){near=reach;release=0}
+    else if(reach<zero){near=reach;release=0}
     else if(near){
       release+=dt
       const w=T.MathUtils.smoothstep(release,0,.14)
       if(w===1)near=0
       else reach=1/((1-w)/(length+near)+w/(length+reach))-length
     }
+    prior=manual?reach:0
     target.copy(pivot).addScaledVector(forward,reach).addScaledVector(up,kick*1.7)
     camera.lookAt(target)
     const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)

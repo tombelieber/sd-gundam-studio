@@ -1,3 +1,6 @@
+import { nearTread } from './findlay-grade.mjs'
+import { nearRailDeck } from './tram-plinth.mjs'
+import { onOverpass } from './tram-decks.mjs'
 import { Box3, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Texture, Vector3 } from 'three'
 import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
@@ -124,7 +127,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   }
   const ready = Promise.all([populate(),populate()]).then(() => results)
 
-  function flightDistrict(item, region, distance, pilot) {
+  function flightDistrict(item, region, distance, pilot, eye) {
     // Clear stale peak marker before switching or leaving flight sessions
     if (item.owner && item.owner !== region) delete item.owner[item.region.flightFlag ?? 'peak']
     if (!region) {
@@ -165,6 +168,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       // Never raise solid roof through an approaching pilot or chase camera on first handoff.
       // Retained item.owner during direct session replacement is treated as a prior handoff.
       if (!item.owner && (distance < 12 || (pilot && item.box.distanceToPoint(pilot) < 12))) return false
+      if (!item.owner && item.region.id === 17 && (onOverpass(pilot) || onOverpass(eye) || nearRailDeck(pilot) || nearRailDeck(eye) || nearTread(pilot) || nearTread(eye))) return false
       if (!item.owner) onReady?.(item.region.id, true)
       item.owner = region
       region[item.region.flightFlag ?? 'peak'] = true
@@ -199,7 +203,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       const distance = item.box.distanceToPoint(camera.position)
       const visible = !camera.isCamera || view.intersectsBox(item.box)
       item.score = distance + (visible ? 0 : 180)
-      if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot)) continue
+      if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot, camera.position)) continue
       if (!item.base) continue
       if (item.detail) {
         const near = quality > 0 && item.score < reach + 55

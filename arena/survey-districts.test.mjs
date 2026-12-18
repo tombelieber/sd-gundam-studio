@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BufferGeometry, MeshDepthMaterial, PerspectiveCamera, Scene, Texture } from 'three'
+import { BufferGeometry, MeshDepthMaterial, PerspectiveCamera, Scene, Texture, Vector3 } from 'three'
 import { surveyDistricts } from './survey-districts.mjs'
+import { findlayRows } from './findlay-grade.mjs'
+import { railPose } from './tram-motion.mjs'
 import { readHeader } from './survey-format.mjs'
 import { surveyDistrictOf, surveyLandmarkOf, surveyRegistry } from './survey-registry.mjs'
 import { outlines } from './skyline-data.mjs'
@@ -273,4 +275,59 @@ test('package boundaries reject mismatched identity, implausible costs and trunc
     {bytes:[1,-1,2]},{packed:999},{resolution:8192}]) assert.throws(()=>read(build(patch)))
   assert.throws(()=>read(build().subarray(0,-1)))
   assert.throws(()=>read(Buffer.alloc(3)))
+})
+
+test('district 17 defers handoff while camera eye is on overpass, rail deck, or Findlay Path and clears on clash', async () => {
+  const scene = new Scene()
+  const events = []
+  let fetches = 0
+  const group = surveyDistricts(scene, assets(17), (id, visible = true) => events.push([id, visible]), null, async () => {
+    ++fetches
+    return packet()
+  })
+  await group.ready
+  assert.equal(fetches, 0)
+
+  const pilot = { x: -280, y: 95, z: 460 }
+  const clashState = { clash: true, airspace: { clash: true } }
+  group.update(1, 0.016, { position: new Vector3(-280, 95, 460) }, {}, clashState, pilot)
+  await tick()
+  assert.equal(fetches, 0)
+  assert.equal(clashState.airspace.peak, undefined)
+
+  const air = {}
+  const flightState = { airspace: air }
+  const safeEye = new Vector3(-280, 95, 460)
+  group.update(2, 0.016, { position: safeEye }, {}, flightState, pilot)
+  await tick()
+  assert.equal(fetches, 1)
+  const baseMesh = scene.getObjectByName('District 17 · base')
+  assert.ok(baseMesh)
+  assert.equal(baseMesh.visible, false)
+
+  const rp = railPose(0, 120, {})
+  const endRow = findlayRows().at(-1)
+  const blockedEyes = [
+    new Vector3(-200.15, 24.5, 362.1),
+    new Vector3(rp.x, rp.y + 1, rp.z),
+    new Vector3(endRow.x, endRow.y + 0.5, endRow.z),
+  ]
+  for (const eye of blockedEyes) {
+    group.update(3, 0.016, { position: eye }, {}, flightState, pilot)
+    assert.equal(air.peak, undefined)
+    assert.equal(baseMesh.visible, false)
+    assert.deepEqual(events, [])
+  }
+
+  group.update(4, 0.016, { position: safeEye }, {}, flightState, pilot)
+  assert.equal(air.peak, true)
+  assert.equal(baseMesh.visible, true)
+  assert.deepEqual(events, [[17, true]])
+
+  group.update(5, 0.016, { position: safeEye }, {}, clashState, pilot)
+  assert.equal(air.peak, undefined)
+  assert.equal(baseMesh.visible, false)
+  assert.deepEqual(events, [[17, true], [17, false]])
+
+  group.dispose()
 })

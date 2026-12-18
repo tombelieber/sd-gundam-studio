@@ -1,16 +1,17 @@
+import {bedTriangle} from './findlay-road.mjs'
+import { finishFindlay } from './findlay-finish.mjs'
+import { findlayRows } from './findlay-grade.mjs'
+import { findlayWay } from './findlay-way.mjs'
+import { summitCut } from './tram-recess.mjs'
 import { peakPlaza, pavedStone } from './peak-plaza.mjs'
-// Approximate features: flat layered ribbons (0.02..0.055u) stand in for 3D curbs, rail profiles, ballast shoulders, granite joints and recessed cable groove.
-// rail width (0.016u cap / 0.026u base) is slightly widened for visibility while keeping exact 1.524m (0.3048u) inner gauge; haulage rollers/switches are omitted.
-// vertex-colored Lambert shading approximates crushed rock, granite and metallic rail sheen without textures; sharp bends clamp miter at 1.8x and cross-slopes use 2-3 bed strips.
+import { tramLine } from './tram-line.mjs'
 import * as T from 'three'
-import { peakGrade } from './peak-grade.mjs'
+import { junctionGrade, plantationBend } from './findlay-junction.mjs'
 import { peakRoutes } from './peak-routes.mjs'
 
 const SEG_MAX = 0.32
 const MITER_MAX = 1.8
-const GAUGE = 1.524 / 5
-const HG = GAUGE / 2
-const H = { base: 0.02, curb: 0.033, paint: 0.045, rail: 0.055 }
+const H = { base: 0.02, curb: 0.033, paint: 0.045 }
 
 const srgb = hex => {
   const c = new T.Color(hex)
@@ -26,12 +27,7 @@ const C = {
   yellow: srgb(0xb5912a),
   white: srgb(0xc2c4be),
   granite: srgb(0x8c8a83),
-  joint: srgb(0x64635e),
-  ballast: srgb(0x585048),
-  sleeper: srgb(0x493f37),
-  groove: srgb(0x23262a),
-  rail: srgb(0x32363c),
-  railCap: srgb(0x9ba3ac)
+  joint: srgb(0x64635e)
 }
 
 const dir = (a, b) => {
@@ -102,7 +98,7 @@ const createBuilder = () => {
   const pos = [], col = [], idx = []
   const vtx = (x, z, lift, rgb) => {
     const id = pos.length / 3
-    pos.push(x, peakGrade(x, z) + lift, z)
+    pos.push(x, junctionGrade(x, z) + lift, z)
     col.push(rgb[0], rgb[1], rgb[2])
     return id
   }
@@ -130,7 +126,7 @@ const createBuilder = () => {
   const dashes = (pts, u0, u1, lift, pitch, len, colOrFn) => {
     const total = pts[pts.length - 1].s
     if (total < len) return
-    let s = Math.min(pitch * 0.5, total * 0.5), hint = 0, k = 0
+    let s = pts[0].s + Math.min(pitch * 0.5, total * 0.5), hint = 0, k = 0
     while (s + len * 0.5 <= total) {
       const s0 = Math.max(0, s - len * 0.5), s1 = Math.min(total, s + len * 0.5)
       const steps = Math.max(1, Math.ceil((s1 - s0) / SEG_MAX))
@@ -153,22 +149,10 @@ const createBuilder = () => {
   return { pos, col, idx, ribbon, dashes }
 }
 
-const sleeperCol = (k, rIdx) => {
-  const f = 0.88 + (((k * 37 + rIdx * 13) & 15) / 15) * 0.24
-  return [C.sleeper[0] * f, C.sleeper[1] * f, C.sleeper[2] * f]
-}
-
-const buildRoute = (b, kind, pts, rIdx) => {
-  if (kind === 'tram') {
-    b.ribbon(pts, [-0.33, -0.11, 0.11, 0.33], H.base, C.ballast)
-    b.dashes(pts, -0.22, 0.22, H.curb, 0.16, 0.048, k => sleeperCol(k, rIdx))
-    b.ribbon(pts, [-0.026, 0.026], H.paint, C.groove)
-    b.ribbon(pts, [-HG - 0.022, -HG + 0.004], H.paint, C.rail)
-    b.ribbon(pts, [HG - 0.004, HG + 0.022], H.paint, C.rail)
-    b.ribbon(pts, [-HG - 0.016, -HG], H.rail, C.railCap)
-    b.ribbon(pts, [HG, HG + 0.016], H.rail, C.railCap)
-  } else if (kind === 'lane') {
+const buildRoute = (b, kind, pts) => {
+  if (kind === 'lane') {
     b.ribbon(pts, [-0.58, -0.193, 0.193, 0.58], H.base, C.asphalt)
+    if (pts[0].x === -307.66 && pts[0].z === 445.25) pts = pts.filter(p=>p.s>2.54)
     b.ribbon(pts, [0.53, 0.58], H.curb, C.laneKerb)
     b.ribbon(pts, [0.47, 0.495], H.paint, C.yellow)
     b.ribbon(pts, [0.42, 0.445], H.paint, C.yellow)
@@ -186,15 +170,64 @@ const buildRoute = (b, kind, pts, rIdx) => {
 
 export function peakWays() {
   const b = createBuilder()
-  peakPlaza(b, peakGrade)
-  let i = 0
-  while (i < peakRoutes.length) {
-    const [kind, raw] = peakRoutes[i]
+  let pathFinish
+  peakPlaza(b, junctionGrade)
+  const paving = b.idx.splice(0)
+  for (let k = 0; k < paving.length; k += 3) {
+    summitCut(b.idx,b.pos,b.col,null,paving[k],paving[k + 1],paving[k + 2])
+  }
+  // The coarse rail corridor still reserves space in the forest seed.
+  for (const [kind, raw] of peakRoutes) {
+    if (kind === 'tram') continue
+    // The steep Findlay Path follows its full OSM alignment and a level crossfall.
+    if (kind === 'walk' && raw[0][0] === -335.46 && raw[0][1] === 441.98) {
+      pathFinish=findlayWay(b,findlayRows(),junctionGrade)
+      pathFinish.end=b.pos.length/3
+      continue
+    }
     const pts = sampleRoute(raw)
-    if (pts.length >= 2) buildRoute(b, kind, pts, i)
-    i++
+    if (pts.length >= 2) buildRoute(b, kind, pts)
+  }
+  const bend = sampleRoute(plantationBend)
+  b.ribbon(bend,[-.394,-.22,0,.22,.394],H.base+.006,C.asphalt)
+  const inner = bend.filter(p=>p.s>=2.1)
+  b.ribbon(inner,[-.394,-.341],H.curb+.005,C.laneKerb)
+  b.ribbon(inner,[-.325,-.30],H.paint,C.yellow)
+  b.ribbon(bend.filter(p=>p.s<=4.52),[.346,.394],H.curb+.005,C.stoneCurb)
+  b.ribbon(bend.filter(p=>p.s>=6.22),[.346,.394],H.curb+.005,C.stoneCurb)
+  // Round the shared turnout at the limit of the open road. Its lower continuation passes under the railway.
+  const opening = bend[0], apron = []
+  for (let i=0;i<=12;i++) {
+    const a = Math.PI * (.50 + i/12) + .23
+    apron.push({x:opening.x, z:opening.z, rx:Math.cos(a), rz:Math.sin(a)})
+  }
+  b.ribbon(apron,[0,.53,.58],H.base+.003,C.asphalt)
+  b.ribbon(apron,[.53,.58],H.curb+.003,C.laneKerb)
+  const start = pathFinish?.start ?? -1, end = pathFinish?.end ?? -1
+  const streetFaces = b.idx.splice(0)
+  for(let k=0;k<streetFaces.length;k+=3) {
+    const a=streetFaces[k], c=streetFaces[k+1], d=streetFaces[k+2]
+    // The walk is a solid, raised structure. Constrain the asphalt markings to the grade.
+    if ((a >= start && a < end) || !bedTriangle(b.pos,b.col,b.idx,a,c,d,junctionGrade)) b.idx.push(a,c,d)
   }
   const geo = new T.BufferGeometry()
+  const weathering = new Float32Array(b.pos.length)
+  if (pathFinish) weathering.set(pathFinish.uv,pathFinish.start * 3)
+  for(let i=0;i<b.pos.length;i+=3) {
+    const x=b.pos[i], z=b.pos[i+2]
+    if (x < -309 || x > -296 || z < 444 || z > 454 || (i>=3*start && i<3*end)) continue
+    // Dampen the old pavement under the two wooded approaches.
+    const fork = Math.min(1,Math.hypot(x+308.1,z-445.0)/1.15)
+    const edge = Math.min(1,Math.hypot(x+297.62,z-452.55)/1.72)
+    const shade = (.23+.77*fork)*(.075+.925*edge)*(.93+.07*Math.sin(x*11.2-z*2.1))
+    b.col[i]*=shade
+    b.col[i+1]*=shade
+    b.col[i+2]*=shade
+    weathering[i]=x+309
+    weathering[i+1]=z-444
+    weathering[i+2]=4
+  }
+  geo.setAttribute('findlay',new T.BufferAttribute(weathering,3))
   geo.setAttribute('position', new T.BufferAttribute(new Float32Array(b.pos), 3))
   geo.setAttribute('color', new T.BufferAttribute(new Float32Array(b.col), 3))
   const vCount = b.pos.length / 3
@@ -206,5 +239,12 @@ export function peakWays() {
   pavedStone(mesh.material)
   mesh.castShadow = false
   mesh.name = 'Peak Tram and summit approaches'
+  const rail = tramLine()
+  mesh.add(rail)
+  const level = finishFindlay(mesh.material)
+  mesh.userData.setQuality = q => {
+    level.value=q>1 ? 1 : q>0 ? .25 : 0
+    rail.userData.setQuality(q)
+  }
   return mesh
 }
