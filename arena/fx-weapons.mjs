@@ -119,28 +119,19 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
     if(t>=life||e.rank||e.preview||(e.self&&cockpit.value))return
     const power=drop(t,.225,life)
     const arcEnd=e.to
-    const dist=e.body.distanceTo(arcEnd)
-    const flare=Math.min(7.5,Math.max(2.6,dist*.14))
     for(let k=0;k<8;k++){
       const side=k%2?-1:1,row=k>>1
-      start.copy(e.body).addScaledVector(e.right,side*(1.75+row*.58))
-        .addScaledVector(up,2.35-row*.52).addScaledVector(e.forward,-.9)
+      start.copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
+        .addScaledVector(up,3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
       const beam=e.enemy?coral:row%2?jade:mint
-      sprite(start,.92,.84,beam,power*1.32,1)
-      const mid=c.copy(start).lerp(arcEnd,.28)
-        .addScaledVector(e.right,side*flare*(.42+.19*row))
-        .addScaledVector(up,flare*(.48-.16*row))
-      d.copy(start)
-      for(let s=1;s<=8;s++){
-        const f=s/8,g=1-f
-        b.set(
-          g*g*start.x+2*g*f*mid.x+f*f*arcEnd.x,
-          g*g*start.y+2*g*f*mid.y+f*f*arcEnd.y,
-          g*g*start.z+2*g*f*mid.z+f*f*arcEnd.z
-        )
-        line(d,b,.26-.09*f,.26-.09*f,beam,power*1.12)
-        d.copy(b)
-      }
+      axis.subVectors(arcEnd,start).normalize()
+      right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
+      across.crossVectors(right,axis).normalize()
+      a.lerpVectors(start,arcEnd,ease((t-.225)/(.96*(life-.225))))
+      sprite(start,1.05,.92,beam,power*1.45,1)
+      ring(c.copy(start).addScaledVector(axis,.35),.52*ease(t/.16),.055,beam,power*.85,right,across)
+      line(a,arcEnd,.32,.19,beam,power*.68,power*.48)
+      line(a,arcEnd,.13,.085,jadeWhite,power*1.48,power*1.25)
     }
     ring(e.body,2.7*ease(t/.34),.11,e.enemy?coral:amber,power*.92,e.right,up)
     ring(e.body,4.8*ease(t/.41),.098,e.enemy?rose:ice,power*.82,e.right,up)
@@ -208,6 +199,17 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
         continue
       }
       const fade=clamp((1.61-phase)*1.84)
+      if(remote){
+        a.lerpVectors(start,e.to,tail)
+        b.lerpVectors(start,e.to,head)
+        line(a,b,.24,.15,color,.72*fade,.52*fade)
+        line(a,b,.11,.075,e.enemy?coral:jadeWhite,1.38*fade,1.18*fade)
+        if(phase<1){
+          sprite(b,.84,.73,color,1.41,1)
+          if(!e.confirmation)sprite(start,.81,.73,color,drop(phase,.04,.5),1)
+        }else sprite(b,.91,.79,color,.39*fade)
+        continue
+      }
       const r=radius*sign*(.38+row*.29)
       for(let j=0;j<=17;j++){
         const f=j/17,u=tail+(head-tail)*f
