@@ -159,6 +159,8 @@ export function firstPerson(scene,assets,fleet){
       }else if(wrist&&elbow){
         const lift=gear.panels[side]
         const charge=act?.weapon===8||act?.weapon===6?1:0
+        // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
+        // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
         position(sign*(.68-.16*lift)+sw,-.68+pulse+.32*lift-.65*stow+.073*charge,1.12-.16*lift,.347)
         frame.rotation.set(.18+.16*lift+drag.pitch,sign*(-.06+1.08*lift)+drag.yaw,drag.roll,'YXZ')
         frame.rotateX(PI/2)

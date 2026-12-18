@@ -211,30 +211,50 @@ test('the two halves stow together on guard and the counter uses only the free p
   check('linked', 5, 0, 0, 'LR')
 })
 
-test('unarmed cockpit hands point fingers forward and elbows back instead of reversing the forearm', () => {
+test('unarmed cockpit hands point straight forward with natural roll and shield emitter faces front on guard', () => {
   const {pilot, step} = setup(), data = pilot.mesh.userData
-  const camInv = new T.Matrix4()
-  Object.assign(data.gear, {id:'burst', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
-  data.cue = null
-  for(const side of ['L','R'])pilot.byName['Set.' + side].scale.setScalar(0)
-  pilot.root.updateMatrixWorld(true)
-  const view = step(4, [], 0)
-  // Camera is the one passed to step; recover its inverse from a fresh matching camera.
   const cam = new T.PerspectiveCamera(70, 1.6, .08, 300)
   cam.position.set(113, 23, -91)
   cam.rotation.set(-.12, .27, 0, 'YXZ')
   cam.updateMatrixWorld()
-  camInv.copy(cam.matrixWorld).invert()
-  for(const side of ['L','R']){
+  const camInv = cam.matrixWorld.clone().invert()
+  const axes = (view, side) => {
     const hand = part(view, 'hand ' + side)
     assert.equal(hand.visible, true)
     const wristInCam = new T.Matrix4().multiplyMatrices(camInv, hand.matrix).multiply(pilot.byName['Wrist.' + side].matrixWorld)
     const basis = new T.Matrix3().setFromMatrix4(wristInCam)
-    const fingers = new T.Vector3(0, -1, 0).applyMatrix3(basis).normalize()
-    const elbow = new T.Vector3(0, 1, 0).applyMatrix3(basis).normalize()
-    const thumb = new T.Vector3(side === 'L' ? 1 : -1, 0, 0).applyMatrix3(basis).normalize()
-    assert.ok(fingers.z < -0.5, `${side} fingers must point forward (-Z), got ${fingers.z}`)
-    assert.ok(elbow.z > 0.5, `${side} elbow must point back (+Z), got ${elbow.z}`)
-    assert.ok(thumb.y > 0.5, `${side} thumb must point up (+Y), got ${thumb.y}`)
+    return {
+      fingers: new T.Vector3(0, -1, 0).applyMatrix3(basis).normalize(),
+      elbow: new T.Vector3(0, 1, 0).applyMatrix3(basis).normalize(),
+      palm: new T.Vector3(0, 0, 1).applyMatrix3(basis).normalize(),
+      shield: new T.Vector3(0, 0, -1).applyMatrix3(basis).normalize(),
+      thumb: new T.Vector3(side === 'L' ? 1 : -1, 0, 0).applyMatrix3(basis).normalize(),
+    }
+  }
+  for(const side of ['L','R'])pilot.byName['Set.' + side].scale.setScalar(0)
+  pilot.root.updateMatrixWorld(true)
+
+  // Unarmed ready stance (lift = 0): straight forward, never reversed or sharply angled inward.
+  Object.assign(data.gear, {id:'burst', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
+  data.cue = null
+  const ready = step(4, [], 0)
+  for(const side of ['L','R']){
+    const sign = side === 'R' ? 1 : -1
+    const {fingers, elbow, palm, thumb} = axes(ready, side)
+    assert.ok(fingers.z < -0.85, `${side} fingers must point forward (-Z), got ${fingers.z}`)
+    assert.ok(elbow.z > 0.85, `${side} elbow must point back (+Z), got ${elbow.z}`)
+    assert.ok(sign * fingers.x >= -0.05, `${side} forearm must not angle sharply inward, got x=${fingers.x}`)
+    assert.ok(thumb.y > 0.55, `${side} thumb must point up (+Y), got ${thumb.y}`)
+    assert.ok(-sign * palm.x > 0.5 && palm.y < -0.35, `${side} palm should rest at a relaxed inward-down angle`)
+  }
+
+  // Raised shield (lift = 1): beam shield emitter (-Z) faces forward while fingers stay forward.
+  Object.assign(data.gear, {id:'burst', phase:'guard', panels:{L:1,R:1}, draw:1, shield:1})
+  const guard = step(4, [], 1)
+  for(const side of ['L','R']){
+    const {fingers, shield, thumb} = axes(guard, side)
+    assert.ok(shield.z < -0.65, `${side} shield emitter must face forward (-Z), got ${shield.z}`)
+    assert.ok(fingers.z < -0.3, `${side} guarded fingers must stay forward (-Z), got ${fingers.z}`)
+    assert.ok(thumb.y > 0.55, `${side} guarded thumb must stay up (+Y), got ${thumb.y}`)
   }
 })
