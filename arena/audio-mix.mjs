@@ -72,15 +72,19 @@ export function mixer(context) {
 
   // Dry contacts share only the final soft limiter, so distant explosions
   // cannot compress a hit. A finishing blow holds space across its two beats.
-  let release = -1
-  function focus(at, final) {
-    if (at < release && !final) return
-    release = at + (final ? .21 : .064)
+  let release = -1, focusLevel = 0
+  function focus(at, level) {
+    if (at < release && level <= focusLevel) return
+    focusLevel = level
+    const hold = level === 3 ? .21 : level === 2 ? .064 : .044
+    release = Math.max(release, at + hold)
     for (const bus of [world, pilot]) {
-      const floor = bus === world ? (final ? .16 : .44) : (final ? .61 : .89)
+      const floor = bus === world
+        ? (level === 3 ? .16 : level === 2 ? .44 : .62)
+        : (level === 3 ? .61 : level === 2 ? .89 : .94)
       bus.gain.cancelScheduledValues(at)
       follow(bus.gain, floor, at, .004)
-      follow(bus.gain, 1, release, final ? .12 : .068)
+      follow(bus.gain, 1, release, level === 3 ? .12 : level === 2 ? .068 : .048)
     }
   }
   const samples = new Map(), mounts = new Map()
@@ -120,8 +124,8 @@ export function mixer(context) {
   }
   function play(name, gain, pan = 0, pitch = 1, lane = 'ui', delay = 0, hidden = false, preview) {
     const now = context.currentTime
-    const continuing = name === 'repeater' || name === 'repeatLeft'
-    if (lane === 'pilot' && continuing) {
+    const volley = name === 'shot' || name === 'repeater' || name === 'repeatLeft'
+    if (lane === 'pilot' && volley) {
       for (const prior of voices.pilot) {
         if (prior.volley && prior.end > now) follow(prior.gain.gain, gain * .28, now, .057)
       }
@@ -144,11 +148,14 @@ export function mixer(context) {
       slot.source = preview || lane === 'charge' ? src : null
       slot.gain.gain.cancelScheduledValues(now)
       const gun = lane === 'pilot' && weapons.has(name)
-      const onset = context.currentTime + delay
+      const swing = lane === 'pilot' && (name === 'slash' || name === 'backhand' || name === 'scythe')
+      const onset = now + delay
       const approach = lane === 'incoming' && weapons.has(name)
-      const attack = approach ? Math.min(gain * 2.32, .18 + gain * .64) : gun ? gain * 1.26 : gain
+      const attack = approach ? Math.min(gain * 2.32, .18 + gain * .64)
+        : gun ? gain * 1.26 : swing ? gain * 1.16 : gain
       slot.gain.gain.setValueAtTime(attack, now)
-      if (gun) follow(slot.gain.gain, gain, now + .039, .024)
+      if (gun) follow(slot.gain.gain, gain, onset + .039, .024)
+      else if (swing) follow(slot.gain.gain, gain, onset + .034, .022)
       if (approach) {
         // A single additional impulse for at most 160 ms per free voice.
         const front = context.createBufferSource()
@@ -157,11 +164,11 @@ export function mixer(context) {
         front.start(onset)
         follow(slot.gain.gain, gain, onset + .084, .033)
       }
-      slot.volley = name === 'shot' || continuing
+      slot.volley = volley
       slot.pan.pan.cancelScheduledValues(now)
       slot.pan.pan.setValueAtTime(pan, onset)
-      if (lane === 'pilot' && (name === 'slash' || name === 'remoteGun' || slot.volley)) {
-        const angle = name === 'remoteGun' ? -.57 : -pan * (name === 'slash' ? 1.6 : .43)
+      if (lane === 'pilot' && (swing || name === 'remoteGun' || slot.volley)) {
+        const angle = name === 'remoteGun' ? -.57 : -pan * (swing ? 1.6 : .43)
         slot.pan.pan.linearRampToValueAtTime(angle, onset + .173)
         slot.pan.pan.linearRampToValueAtTime(name === 'remoteGun' ? .49 : 0, onset + .432)
       }
@@ -176,7 +183,9 @@ export function mixer(context) {
         }
       }
       slot.end = onset + duration + .004
-      if (lane === 'contact' || lane === 'finish') focus(now, lane === 'finish')
+      if (lane === 'contact' || lane === 'finish') {
+        focus(onset, lane === 'finish' ? 3 : name === 'deflect' ? 1 : 2)
+      }
       src.start(onset, 0, duration * pitch)
       if (gun) returns.fire(name, buffer, onset, pitch, gain, preview)
       if (lane === 'charge' && (name === 'prime5' || name === 'prime7')) {

@@ -48,3 +48,16 @@ export function contacts(events, pilotId) {
   }
   return {strike, kill, fired}
 }
+
+// One incoming impact accent per tick. Unblocked hull damage always takes
+// precedence over a simultaneous shield deflection, and stronger hits win.
+export function incomingHit(events, pilotId) {
+  let hit
+  for (const event of events) {
+    if (event.type !== 'hit' || event.target !== pilotId || event.id === pilotId) continue
+    if (!event.blocked && event.amount <= 0) continue
+    if (!hit || (hit.blocked && !event.blocked) ||
+      (!!hit.blocked === !!event.blocked && (event.amount ?? 0) > (hit.amount ?? 0))) hit = event
+  }
+  return hit
+}

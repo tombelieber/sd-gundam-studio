@@ -1,4 +1,4 @@
-import { contacts, guardSide, impact, muzzle } from './audio-weapons.mjs'
+import { contacts, guardSide, impact, incomingHit, muzzle } from './audio-weapons.mjs'
 import { arsenal } from './arsenal.mjs'
 import { blocked, groundAt } from './map.mjs'
 import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
@@ -8,6 +8,10 @@ import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 const level = {
   shot: .31, slash: .4, missile: .45, burst: .42, shield: .42, heal: .4,
   dash: .32, land: .28, kill: .58, hit: .38, spawn: .32, guard: .39
+}
+const fireLevel = {
+  shot: .33, sidearm: .32, linked: .37, rails: .38, core: .41,
+  slash: .4, backhand: .37, scythe: .44, missile: .45, remoteGun: .43, burst: .43
 }
 
 export function hearing(origin, me, camera) {
@@ -66,7 +70,7 @@ export function flyby(origin, impact, me) {
 export function cues(mix) {
   const due = new Map()
   let now = 0, previous = null, hand = -1, foot = 1, thunder = Infinity, lastFlash = 0
-  let lastDash = -Infinity
+  let lastDash = -Infinity, lastContactBlocked = false
   let winding = 0, windingUntil = 0, lastRound = -1, roundSeq
   const drift = amount => 1 + amount * (Math.random() * 2 - 1)
 
@@ -80,9 +84,15 @@ export function cues(mix) {
       const force = Math.min(1, (strike.amount ?? 40) / 120)
       const target = state.players[strike.target]
       const direction = target ? hearing(target, me, camera).pan * .35 : 0
-      const gain = strike.blocked ? .42 : .47 + force * .13
+      const shielded = !!strike.blocked
+      const gain = shielded ? .39 + force * .08 : .48 + force * .12
       const delay = !fired ? 0 : strike.weapon === 1 ? .038 : .022
-      const pitch = strike.weapon === 1 && strike.combo === 2 ? 1.09 : drift(.038)
+      const barrier = shielded && target?.shield > 0 && !target?.guard
+      const pitch = shielded
+        ? (barrier ? .94 : 1.04) * drift(.032)
+        : strike.weapon === 1 && strike.combo === 2 ? 1.09 : drift(.038)
+      if (!shielded && lastContactBlocked) due.delete('contact')
+      lastContactBlocked = shielded
       sound(impact(strike), gain, .061, direction, pitch, 'contact', 'contact', delay)
     }
     if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', strike ? .073 : 0)
@@ -102,8 +112,24 @@ export function cues(mix) {
     }
   }
 
+  function hurt(event, state, me, camera) {
+    if (!event) return
+    const {pan} = hearing(state.players[event.id] ?? event, me, camera)
+    const force = Math.min(1, (event.amount ?? 40) / 120)
+    if (event.blocked) {
+      const repeated = now < (due.get('deflect') ?? -1) + .23
+      const barrier = !me.guard && me.shield > 0
+      const pitch = (barrier ? .82 : .88) * drift(.06)
+      sound('deflect', repeated ? .31 : .44, .115, guardSide(me.guard) || pan * .7, pitch, 'pilot')
+    } else {
+      const gain = .29 + force * .19
+      const pitch = (1.03 - force * .1) * drift(.08)
+      sound('hit', gain, .078, pan * .8, pitch, 'pilot')
+    }
+  }
+
   function local(event, state, me, camera) {
-    const {type, id, target, amount} = event
+    const {type, id, target} = event
     if (type === 'gate') {
       if (event.finish) sound('won', .45, 2, 0, 1, 'result')
       else {
@@ -138,17 +164,7 @@ export function cues(mix) {
       if (target === me.id) sound('kill', .64, .42, 0, .84, 'pilot', 'destroyed')
       return
     }
-    if (type === 'hit') {
-      if (target === me.id) {
-        const {pan} = hearing(state.players[id] ?? event, me, camera)
-        const gain = .29 + Math.min(1, (amount ?? 40) / 120) * .19
-        if (event.blocked) {
-          const repeated = now < (due.get('deflect') ?? -1) + .23
-          sound('deflect', repeated ? .31 : .46, .115, guardSide(me.guard) || pan * .7, .86 * drift(.08), 'pilot')
-        } else sound('hit', gain, .078, pan * .8, drift(.11), 'pilot')
-      }
-      return
-    }
+    if (type === 'hit') return
     if (id === me.id && type === 'lower') {
       mix.stopPreview?.(event.seq)
       if (event.seq === roundSeq) {
@@ -178,13 +194,13 @@ export function cues(mix) {
     const [name, , bias] = gun
     if (name === 'shot') hand = event.hand === 1 ? 1 : event.hand === 2 ? -1 : -hand
     const pan = name === 'shot' ? hand * .24 : name === 'slash' ? -.3 : bias
-    const pitch = type === 'slash' ? .97 :
+    const pitch = name === 'slash' ? .97 : name === 'backhand' ? 1.04 : name === 'scythe' ? .93 :
       name === 'remoteGun' ? 1 : drift(.048)
     const continued = name === 'shot' && now - lastRound < .4
     lastRound = name === 'shot' ? now : -1
     const voice = continued ? hand < 0 ? 'repeatLeft' : 'repeater' : name
     roundSeq = event.preview ? event.seq : undefined
-    sound(voice, level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', name, 0, false, roundSeq)
+    sound(voice, fireLevel[name] ?? level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', name, 0, false, roundSeq)
   }
 
   // Rank competing cues of the same type before reserving a field voice.
@@ -228,6 +244,7 @@ export function cues(mix) {
       due.clear()
       lastDash = -Infinity
       lastRound = -1
+      lastContactBlocked = false
       if (me.hp > 0 && state.winner == null) sound('spawn', .31, .55, 0, 1, 'pilot')
     } else if (me.hp > 0 && state.winner == null) {
       // The flight solver has no jump event. Re-arm from the previous
@@ -270,6 +287,7 @@ export function cues(mix) {
     if (time < now) {
       due.clear()
       lastDash = -Infinity
+      lastContactBlocked = false
       thunder = Infinity
     }
     now = time
@@ -308,6 +326,7 @@ export function cues(mix) {
       sound('prime' + winding, winding === 1 ? .15 : .22, .064, 0, 1, 'charge')
     }
     for (const event of events) local(event, state, me, camera)
+    hurt(incomingHit(events, me.id), state, me, camera)
     feedback(volley, state, me, camera)
     field.clear()
     for (const event of events) remote(event, state, me, camera)

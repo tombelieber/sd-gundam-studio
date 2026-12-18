@@ -4,16 +4,18 @@ import { clasp, rebound, contactScuff } from './audio-defense.mjs'
 // confirmed contact. The target's structure can be heard across the arena
 // slightly later, after the initial crack and before the pressure subsides.
 function punch(s, root, power = 1) {
-  s.wash(0, .054, 1.24, 8000, 2410, .0006)
-  s.bell(.001, .113, .58, 332, 112, .001, 2.28)
-  s.flow(.002, 1.18, 2.08 * power, [
+  s.wash(0, .044, 1.18, 6100, 1480, .0005)
+  // Crisp downward armour-plate fracture before the low hull thump settles.
+  s.bell(.0006, .046, .52 * Math.min(1.12, power), 710, 186, .0006, 3.1)
+  s.bell(.001, .113, .6 * Math.min(1.12, power), Math.max(240, root * 2.65), Math.max(62, root * .86), .001, 2.28)
+  s.flow(.002, 1.18, 2.12 * power, [
     [0, 240, 0], [.009, root*1.55, 1], [.045, root, .92],
     [.091, root*.83, .57], [.186, root*.61, 0]
   ])
-  s.flow(.011, 3.76, 1.53, [
-    [0, 1740, 0], [.019, 2120, 1], [.047, 1410, .66], [.093, 850, .34], [.179, 513, 0]
+  s.flow(.011, 3.76, 1.44, [
+    [0, 1520, 0], [.019, 1780, 1], [.047, 1180, .66], [.093, 740, .34], [.179, 460, 0]
   ])
-  s.grit(.014, .181, 14, .96, .87)
+  s.grit(.012, .172, 14, .92, .74)
 }
 
 // A bent sheet excites many nearby modes rather than a stable musical note.
@@ -105,7 +107,10 @@ export const impacts = {
       ], .38)
     }
   },
-  concuss(s) { implosion(s, 85) },
+  concuss(s) {
+    implosion(s, 85)
+    s.grit(.028, .22, 15, .82, .62)
+  },
   collapse(s) {
     implosion(s, 71)
     s.grit(.088, .42, 23, .97, .72)
@@ -131,6 +136,7 @@ export const impacts = {
   },
   arcHit(s) {
     punch(s, 152, .91)
+    s.bell(.014, .072, .34, 520, 210, .001, 2.6)
     s.grit(.039, .231, 17, .64, .89)
     s.wash(.081, .216, 1.01, 3400, 611)
   },
@@ -157,19 +163,23 @@ export const impacts = {
   },
   sideHit(s) {
     punch(s, 149, .9)
+    s.grit(.008, .095, 8, .58, .72)
     plate(s, .024, .269, 746, .51)
   },
   deflect(s) {
-    // A spray of charge across the guard. No penetrating armour marker.
-    s.wash(0, .14, 1.2, 8120, 1360, .0008)
-    s.grit(.005, .27, 26, .86, .82)
-    plate(s, .001, .45, 895, 1.15)
-    s.flow(.01, 1.98, 1.42, [
-      [0, 1330, 0], [.047, 910, 1], [.133, 710, .79], [.28, 409, .58], [.565, 271, 0]
-    ])
-    s.flow(.04, 5.1, .94, [
-      [0, 1340, 0], [.057, 1740, .84], [.157, 3620, 1], [.246, 4340, .43], [.531, 2480, 0]
-    ])
+    // A glancing flare off the shield field. Bright upward harmonics and
+    // scatter with no downward armour fracture or low hull thump.
+    s.wash(0, .084, 1.12, 9400, 3200, .0005)
+    s.grit(.004, .175, 18, .74, .95)
+    s.flow(.006, 9.6, 1.16, [
+      [0, 1680, 0], [.018, 2460, .96], [.066, 3680, 1], [.162, 4460, .52], [.315, 2940, 0]
+    ], .18)
+    s.flow(.022, 13.8, .92, [
+      [0, 2980, 0], [.03, 3920, .92], [.1, 5260, 1], [.205, 4640, .4], [.34, 3380, 0]
+    ], .14)
+    s.flow(.008, 5.2, .64, [
+      [0, 1220, 0], [.024, 980, .84], [.088, 860, .48], [.215, 680, 0]
+    ], .2)
     rebound(s)
   },
   guard(s) {

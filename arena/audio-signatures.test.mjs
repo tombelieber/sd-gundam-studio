@@ -38,7 +38,8 @@ test('guard closes with a latch and the team barrier continues after the catch',
   assert.ok(energy(guard, 148, 180) > 2 * energy(guard, 100, 143))
   const shield = synth('shield')
   assert.ok(energy(shield, 280, 525) > .1 * energy(shield, 0, 130))
-  assert.ok(balance(synth('deflect'), 100, 280, false) > .14)
+  assert.ok(balance(synth('deflect'), 100, 1600, true) > .45)
+  assert.ok(balance(synth('deflect'), 100, 280, false) < .08)
 })
 
 test('only the damaged pilot hears the second internal blow', () => {

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { audio } from './audio.mjs'
 import { cues, flyby, hearing, passing } from './audio-cues.mjs'
-import { spaceAt } from './audio-mix.mjs'
+import { peakLimit, shoulder, softStop } from './audio-headroom.mjs'
+import { mixer, spaceAt } from './audio-mix.mjs'
 import { airflow, patchNames, sampleRate, synth } from './audio-patches.mjs'
 import { arsenal } from './arsenal.mjs'
 import { applyDamage, firstStructure } from './destruction.mjs'
@@ -315,4 +316,258 @@ test('pressure outlives recovery, with distinct weapon tails and a longer finish
   assert.ok(linked > shot && core > linked && envelope('burst') > core)
   assert.ok(envelope('remoteGun') > arsenal[6].flight)
   assert.ok(envelope('down') > 2 * envelope('confirm'))
+})
+
+function bandEnergy(samples, limit = samples.length) {
+  const end = Math.min(samples.length, limit)
+  const aLow = 1 - Math.exp(-2 * Math.PI * 550 / sampleRate)
+  const aHigh = 1 - Math.exp(-2 * Math.PI * 1600 / sampleRate)
+  const rHigh = 1 - aHigh, gHigh = (1 + rHigh) / 2
+  let lp1 = 0, lp2 = 0, hp1 = 0, hp2 = 0, prev1 = 0, prev2 = 0
+  let total = 0, low = 0, high = 0
+  for (let i = 0; i < end; i++) {
+    const x = samples[i]
+    lp1 += (x - lp1) * aLow
+    lp2 += (lp1 - lp2) * aLow
+    hp1 = gHigh * (x - prev1) + rHigh * hp1
+    prev1 = x
+    hp2 = gHigh * (hp1 - prev2) + rHigh * hp2
+    prev2 = hp1
+    total += x * x
+    low += lp2 * lp2
+    high += hp2 * hp2
+  }
+  return { total, low, high, tilt: high / Math.max(1e-12, low) }
+}
+
+function mockAudioContext() {
+  const gainTargets = [], shapers = [], sources = []
+  function param(initial = 0, onTarget) {
+    return {
+      value: initial,
+      setValueAtTime(v) { this.value = v },
+      setTargetAtTime(target, at, tau) { onTarget?.({ target, at, tau }) },
+      linearRampToValueAtTime() {},
+      cancelScheduledValues() {}
+    }
+  }
+  const node = () => ({ connect(to) { return to } })
+  const context = {
+    sampleRate,
+    currentTime: 0,
+    state: 'running',
+    destination: {},
+    createGain() {
+      const events = []
+      const g = { ...node(), gain: param(1, e => { events.push(e); gainTargets.push({ node: g, ...e }) }), events }
+      return g
+    },
+    createDynamicsCompressor: () => ({
+      ...node(), threshold: param(0), knee: param(0), ratio: param(1), attack: param(0), release: param(0)
+    }),
+    createWaveShaper() {
+      const s = { ...node(), curve: null }
+      shapers.push(s)
+      return s
+    },
+    createBiquadFilter: () => ({ ...node(), type: 'lowpass', frequency: param(350), Q: param(1), gain: param(0) }),
+    createStereoPanner: () => ({ ...node(), pan: param(0) }),
+    createDelay: () => ({ ...node(), delayTime: param(0) }),
+    createConvolver: () => ({ ...node(), normalize: true, buffer: null }),
+    createOscillator: () => ({ ...node(), frequency: param(440), start() {}, stop() {} }),
+    createBuffer(channels, length, rate) {
+      const data = Array.from({ length: channels }, () => new Float32Array(length))
+      return {
+        length, sampleRate: rate, numberOfChannels: channels, duration: length / rate,
+        getChannelData: c => data[c],
+        copyToChannel: (src, c) => data[c].set(src)
+      }
+    },
+    createBufferSource() {
+      const src = {
+        ...node(), buffer: null, loop: false, playbackRate: param(1),
+        start(when, offset, duration) { sources.push({ when, offset, duration, buffer: src.buffer }) },
+        stop() {}
+      }
+      return src
+    }
+  }
+  return { context, gainTargets, shapers, sources }
+}
+
+test('shield deflection and hull attack transients stay spectrally distinct and deterministic', () => {
+  for (const name of ['deflect', 'confirm', 'hit', 'sidearm', 'guard']) {
+    assert.deepEqual(synth(name), synth(name), name)
+  }
+  const window = Math.round(sampleRate * .08)
+  const shield = bandEnergy(synth('deflect'), window)
+  const shieldFull = bandEnergy(synth('deflect'))
+  const rifleHull = bandEnergy(synth('confirm'), window)
+  const incomingHull = bandEnergy(synth('hit'), window)
+  assert.ok(shield.tilt > 2.5 && shieldFull.tilt > 2.5)
+  assert.ok(rifleHull.tilt < 1 && incomingHull.tilt < 1)
+  assert.ok(rifleHull.low / rifleHull.total > (shield.low / shield.total) * 2.5)
+  assert.ok(incomingHull.low / incomingHull.total > (shield.low / shield.total) * 2.5)
+  const hullImpacts = [
+    'confirm', 'cleave', 'glance', 'rupture', 'concuss', 'collapse',
+    'punchThrough', 'arcHit', 'railHit', 'coreHit', 'sideHit', 'hit'
+  ]
+  for (const name of hullImpacts) {
+    const hull = bandEnergy(synth(name), window)
+    assert.ok(shield.tilt > hull.tilt * 2.5, name)
+  }
+})
+
+test('local firing levels, shield-vs-hull contact priority, and incoming hit ranking', () => {
+  {
+    const {tick} = fixture()
+    tick(0)
+    const sidearm = tick(1, [{id:0, target:-1, weapon:9, type:'shot'}])[0]
+    const shot = tick(2, [{id:0, target:-1, weapon:2, type:'shot'}])[0]
+    const linked = tick(3, [{id:0, target:-1, weapon:5, type:'shot'}])[0]
+    const rails = tick(4, [{id:0, target:-1, weapon:7, type:'shot'}])[0]
+    const core = tick(5, [{id:0, target:-1, weapon:8, type:'shot'}])[0]
+    assert.ok(sidearm.gain < shot.gain && shot.gain < linked.gain && linked.gain < rails.gain && rails.gain < core.gain)
+    const backhand = tick(6, [{id:0, target:-1, weapon:1, combo:2, type:'slash'}])[0]
+    const scythe = tick(7, [{id:0, target:-1, weapon:1, combo:3, type:'slash'}])[0]
+    assert.equal(backhand.name, 'backhand')
+    assert.equal(scythe.name, 'scythe')
+    assert.ok(scythe.gain > backhand.gain && scythe.pitch < backhand.pitch)
+  }
+  {
+    const {tick, attacker} = fixture()
+    tick(0)
+    attacker.guard = 1
+    attacker.shield = 0
+    const blockedGuard = tick(1, [{id:0, target:1, weapon:2, type:'hit', amount:40, blocked:1}])
+    assert.deepEqual(blockedGuard.map(x => x.name), ['deflect'])
+    attacker.guard = 0
+    attacker.shield = 3
+    const blockedBarrier = tick(1.2, [{id:0, target:1, weapon:2, type:'hit', amount:40, blocked:1}])
+    assert.deepEqual(blockedBarrier.map(x => x.name), ['deflect'])
+    assert.ok(blockedGuard[0].pitch > blockedBarrier[0].pitch)
+    // A hull breakthrough right after a shield block must not be swallowed by shield contact throttling.
+    const guardBreak = tick(1.233, [{id:0, target:1, weapon:2, type:'hit', amount:40, blocked:0}])
+    assert.deepEqual(guardBreak.map(x => x.name), ['confirm', 'spall'])
+    assert.ok(guardBreak[0].gain > blockedBarrier[0].gain)
+    const throttled = tick(1.266, [{id:0, target:1, weapon:2, type:'hit', amount:40, blocked:0}])
+    assert.equal(throttled.filter(x => x.lane === 'contact').length, 0)
+  }
+  {
+    const {state, attacker, tick} = fixture()
+    state.players.push({...attacker, id:2, x:12})
+    tick(0)
+    const shieldHit = {type:'hit', id:1, target:0, amount:14, blocked:1}
+    const hullHit = {type:'hit', id:2, target:0, amount:72, blocked:0}
+    for (const [i, events] of [[shieldHit, hullHit], [hullHit, shieldHit]].entries()) {
+      const incoming = tick(1 + i, events)
+      assert.equal(incoming.length, 1)
+      assert.equal(incoming[0].name, 'hit')
+      assert.equal(incoming[0].lane, 'pilot')
+      assert.ok(incoming[0].pan > 0)
+    }
+    const weak = {type:'hit', id:1, target:0, amount:16, blocked:0}
+    const strong = {type:'hit', id:2, target:0, amount:112, blocked:0}
+    for (const [i, events] of [[weak, strong], [strong, weak]].entries()) {
+      const incoming = tick(3 + i, events)
+      assert.equal(incoming.length, 1)
+      assert.equal(incoming[0].name, 'hit')
+      assert.ok(incoming[0].pan > 0)
+    }
+  }
+})
+
+test('mixer enforces fixed voice budgets, schedules focus at contact onset, and tiers shield vs hull ducking', () => {
+  const {context, gainTargets} = mockAudioContext()
+  const mix = mixer(context)
+  const budgets = [
+    ['result', 'won', 1], ['ui', 'lock', 4], ['charge', 'prime8', 1],
+    ['pilot', 'shot', 11], ['contact', 'confirm', 5], ['finish', 'down', 3],
+    ['surface', 'spall', 6], ['field', 'shot', 12], ['incoming', 'shot', 17]
+  ]
+  for (const [lane, name, cap] of budgets) {
+    context.currentTime += 5
+    for (let i = 0; i < cap; i++) assert.equal(mix.play(name, .3, 0, 1, lane), true, `${lane}[${i}]`)
+    assert.equal(mix.play(name, .3, 0, 1, lane), false, `${lane} overflow`)
+  }
+  context.currentTime += 5
+  assert.equal(mix.play('shot', .33, .24, 1, 'pilot', 0), true)
+
+  // Contact focus starts at onset (now + delay), leaving the opening firing transient unducked.
+  context.currentTime += 5
+  const t0 = context.currentTime
+  gainTargets.length = 0
+  assert.equal(mix.play('shot', .33, .24, 1, 'pilot', 0), true)
+  assert.equal(mix.play('confirm', .52, 0, 1, 'contact', .022), true)
+  const hullDips = gainTargets.filter(e => e.tau === .004)
+  assert.equal(hullDips.length, 2)
+  assert.ok(hullDips.every(e => Math.abs(e.at - (t0 + .022)) < 1e-9))
+  assert.deepEqual(hullDips.map(e => e.target).sort((a, b) => a - b), [.44, .89])
+
+  // Shield deflect ducks more lightly than hull, hull upgrades shield, and finish upgrades hull.
+  context.currentTime += 1
+  const t1 = context.currentTime
+  gainTargets.length = 0
+  assert.equal(mix.play('deflect', .42, 0, 1, 'contact', .022), true)
+  const shieldDips = gainTargets.filter(e => e.tau === .004)
+  assert.equal(shieldDips.length, 2)
+  assert.ok(shieldDips.every(e => Math.abs(e.at - (t1 + .022)) < 1e-9))
+  assert.deepEqual(shieldDips.map(e => e.target).sort((a, b) => a - b), [.62, .94])
+
+  context.currentTime = t1 + .03
+  gainTargets.length = 0
+  assert.equal(mix.play('confirm', .52, 0, 1, 'contact', .022), true)
+  assert.deepEqual(gainTargets.filter(e => e.tau === .004).map(e => e.target).sort((a, b) => a - b), [.44, .89])
+
+  gainTargets.length = 0
+  assert.equal(mix.play('down', .62, 0, 1, 'finish', .04), true)
+  assert.deepEqual(gainTargets.filter(e => e.tau === .004).map(e => e.target).sort((a, b) => a - b), [.16, .61])
+
+  context.currentTime = t1 + .1
+  gainTargets.length = 0
+  assert.equal(mix.play('confirm', .52, 0, 1, 'contact', 0), true)
+  assert.equal(gainTargets.filter(e => e.tau === .004).length, 0)
+
+  // A follow-up semi-auto rifle shot ducks an overlapping prior volley tail.
+  context.currentTime += 5
+  assert.equal(mix.play('shot', .33, .24, 1, 'pilot', 0), true)
+  context.currentTime += .45
+  gainTargets.length = 0
+  assert.equal(mix.play('shot', .33, -.24, 1, 'pilot', 0), true)
+  const volleyDuck = gainTargets.find(e => e.tau === .057)
+  assert.ok(volleyDuck && Math.abs(volleyDuck.target - .33 * .28) < 1e-9)
+})
+
+test('softStop and shoulder preserve the -1 dBFS peak ceiling and dry contact headroom', () => {
+  assert.equal(shoulder(0), 0)
+  for (const x of [-1, -.5, 0, .5, 1]) assert.equal(shoulder(x), Math.tanh(x))
+  for (const x of [.25, .75, 1, 1.5, 2.5, 8, 50]) {
+    assert.ok(Math.abs(shoulder(-x) + shoulder(x)) < 1e-12)
+    assert.ok(Math.abs(shoulder(x)) <= peakLimit)
+  }
+  const eps = 1e-6
+  const leftSlope = (shoulder(1) - shoulder(1 - eps)) / eps
+  const rightSlope = (shoulder(1 + eps) - shoulder(1)) / eps
+  assert.ok(Math.abs(leftSlope - rightSlope) < 1e-4)
+
+  const {context, shapers} = mockAudioContext()
+  const input = softStop(context, context.destination)
+  assert.equal(input.gain.value, .4)
+  const curve = shapers[0].curve
+  assert.equal(curve.length, 2561)
+  assert.equal(curve[1280], 0)
+  for (let i = 768; i <= 1792; i++) {
+    assert.ok(Math.abs(curve[i] - Math.tanh((i - 1280) / 512)) < 1e-6)
+  }
+  for (let i = 1; i < curve.length; i++) {
+    assert.ok(curve[i] >= curve[i - 1])
+    assert.ok(Math.abs(curve[i]) <= peakLimit)
+  }
+  assert.ok(curve[2560] > curve[1792] && curve[1792] > curve[1280])
+
+  const compressedBed = 1
+  const dryPeak = (.6 + .62) * 1.12
+  assert.ok((compressedBed + dryPeak) * input.gain.value < 1)
+  assert.ok(shoulder(compressedBed + dryPeak) > shoulder(compressedBed))
+  assert.ok(shoulder(compressedBed + dryPeak) <= peakLimit)
 })
