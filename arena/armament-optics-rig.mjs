@@ -4,6 +4,7 @@ import { radiators } from '../photons.js'
 import { ribbons } from '../stage/ribbons.js'
 import { applyMotion } from './articulation.mjs'
 import { lightRig } from './armament-optics-material.mjs'
+import { sightMask } from './armament-sight.mjs'
 
 // The stage attaches four optical layers to each Veil hinge. Retain the
 // meshes between respawns and copy the live matrices. The effects need no
@@ -26,8 +27,14 @@ function vanes(scene){
     }
   }
   rig.connect()
+  const sight=sightMask()
+  for(const {effects} of wings){
+    sight.attach(effects[0].material)
+    sight.attach(effects[1].material)
+  }
   function clear(){lamps.sample(0,0,0,false)}
-  function show(nodes,time,shock,quiet){
+  function show(nodes,time,shock,quiet,aimed,aspect){
+    sight.update(time,aimed,aspect)
     for(const wing of wings)wing.veil.scale.x=nodes[wing.name]?.scale.x??0
     lamps.sample(time,1,quiet?0:shock)
     rig.gain.value=quiet?.65:.986
@@ -40,7 +47,7 @@ function vanes(scene){
       }
     }
   }
-  return {show,clear,dispose:rig.dispose}
+  return {show,clear,reset:sight.reset,dispose:rig.dispose}
 }
 
 // The gallery samples whole clips. A live battle only needs the previous
@@ -123,7 +130,7 @@ export function rigOptics(scene){
     if(cue.clip==='Corona')return .64*bell(1.297,.083)+.674*bell(2.475,.096)+.284*bell(3.025,.079)
     return 0
   }
-  function draw(pilot,time,quiet,cockpit){
+  function draw(pilot,time,quiet,cockpit,aimed,aspect){
     const nodes=pilot?.byName
     if(!pilot?.mesh.visible||!nodes?.['ZGMF-X20A']||cockpit){
       clear()
@@ -131,7 +138,7 @@ export function rigOptics(scene){
     }
     const budget=quiet||pilot.mesh.geometry===pilot.asset.lod[1]
     const cue=pilot.mesh.userData.cue
-    wings.show(nodes,time,pressure(cue),budget)
+    wings.show(nodes,time,pressure(cue),budget,aimed,aspect)
     const clip=cue?.clip
     if((clip!=='Rose'&&clip!=='Aurora')||!pilot.asset.motion?.[clip]||quiet){
       strokes.draw('',0)
@@ -153,5 +160,5 @@ export function rigOptics(scene){
     rig.dispose()
     wings.dispose()
   }
-  return {clear,draw,dispose}
+  return {clear,draw,reset:wings.reset,dispose}
 }

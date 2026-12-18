@@ -18,12 +18,18 @@ export function arrival(d, towards, speed2) {
   return seconds > 0 && seconds <= .35 && d > towards * seconds ? seconds : 0
 }
 
+// A return stays in the world while the pilot turns. Its direction
+// includes the receiver's travel during propagation, even over water.
+export function returnPan(ray, camera, yaw = 0) {
+  const right = camera?.matrixWorld?.elements
+  const lateral = right
+    ? ray.dx*right[0] + ray.dy*right[1] + ray.dz*right[2]
+    : ray.dx*Math.cos(yaw) + ray.dz*Math.sin(yaw)
+  return lateral * (ray.material === 'crossing' ? .45 : .9)
+}
+
 export function paths(me, camera, rows) {
   if (!me) return []
-  const basis = camera?.matrixWorld?.elements
-  const ax = basis?.[0] ?? Math.cos(me.yaw || 0)
-  const ay = basis?.[1] ?? 0
-  const az = basis?.[2] ?? Math.sin(me.yaw || 0)
   const {x,z,vx=0,vy=0,vz=0} = me
   const speed2 = vx*vx + vy*vy + vz*vz
   const origin = {x, y: me.y + 1.6, z}
@@ -46,14 +52,16 @@ export function paths(me, camera, rows) {
       const t = traceStructures(origin, check, rows)
       if (t < .99 || t > 1) return
     }
-    const pan = ((2*d*nx/seconds - vx)*ax + (2*d*ny/seconds - vy)*ay +
-      (2*d*nz/seconds - vz)*az) / speed
     const hard = material === 'wall'
     const sea = material === 'sea'
     const power = (hard ? .64 : sea ? .242 : .26) / (1 + .123*d)
     const gain = power * clamp((.35 - seconds) / .105) * clamp(seconds / .028)
     const hz = (hard ? 5200 : sea ? 3400 : 2550) / (1 + d*.074)
-    if (gain > .02) rays.push({material, seconds, pan: .9*pan, gain, hz, nx, nz, d})
+    if (gain <= .02) return
+    const dx = (2*d*nx/seconds - vx) / speed
+    const dy = (2*d*ny/seconds - vy) / speed
+    const dz = (2*d*nz/seconds - vz) / speed
+    rays.push({material, seconds, gain, hz, nx, nz, d, dx, dy, dz})
   }
   for (const [dx,dz] of normals) {
     const end = {x: x + span*dx, y: origin.y, z: z + span*dz}
@@ -71,11 +79,12 @@ export function paths(me, camera, rows) {
       const seconds = 2 * (a.d + b.d) / speed
       if (seconds < .34) {
         const gain = .67 * Math.min(a.gain, b.gain) * clamp((.34 - seconds) / .08)
-        rays.push({material: 'crossing', seconds, pan: .5*b.pan, gain, hz: 1850})
+        rays.push({material: 'crossing', seconds, dx: b.dx, dy: b.dy, dz: b.dz, gain, hz: 1850})
       }
     }
   }
   const floor = floorAt(x, z, 0, rows, me.y, 0)
   reflect(0, -1, 0, origin.y - (floor < -2 ? seaLevel : floor), floor < -2 ? 'sea' : 'ground')
+  for (const ray of rays) ray.pan = returnPan(ray, camera, me.yaw)
   return rays
 }

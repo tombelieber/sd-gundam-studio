@@ -1,3 +1,5 @@
+import {course} from './waypoint.mjs'
+import {compassShader} from './cockpit-compass.mjs'
 import {MathUtils,Vector4} from 'three'
 import {casting} from './cockpit-frame.mjs'
 import {visibleContact} from './radar.mjs'
@@ -51,14 +53,29 @@ export function projector(){
   return b.geometry()
 }
 
+// Flight course needle: +X east, +Y altitude, +Z south, yaw CW from north; z=-2 inactive, z=-1 overhead/underfoot
+function needle(out,p,stop,c,s){
+  if(!stop||!p||(typeof p.hp==='number'&&p.hp<=0))return out.set(0,0,-2,0)
+  if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isFinite(p.z)||!Number.isFinite(p.yaw))return out.set(0,0,-2,0)
+  const dy=stop.y-p.y
+  const lift=Math.abs(dy)>4?Math.sign(dy):0
+  const dx=stop.x-p.x
+  const dz=stop.z-p.z
+  const dist=Math.hypot(dx,dz)
+  if(dist<1e-6)return out.set(0,0,-1,lift)
+  const bearing=((Math.round(Math.atan2(dx,-dz)*180/Math.PI)%360)+360)%360
+  return out.set((dx*c+dz*s)/dist,(dz*c-dx*s)/dist,bearing,lift)
+}
+
 // World contacts use the same occlusion and range policy as the HUD.
 // Only an active lock or a confirmed multi-target release can add brackets.
 export function tracker(){
   const blips=Array.from({length:5},()=>new Vector4())
   const activation=new Vector4()
+  const flightCourse=new Vector4(0,0,-2,0)
   const salvo=new Float32Array(10)
   let age=0,engaged=0,wave=0,last=-1,recheck=0
-  function update(p,state,events,dt,reduced,fresh,rig){
+  function update(p,state,events,dt,reduced,fresh,rig,timed=false){
     if(fresh){
       age=reduced?1:0
       wave=engaged=recheck=0
@@ -102,10 +119,11 @@ export function tracker(){
     const active=armed||wave>.22
     engaged=reduced?+active:MathUtils.damp(engaged,+active,active?11:5,dt)
     wave=Math.max(0,wave-dt/.75)
+    needle(flightCourse,p,count?null:course(state,timed),c,s)
     activation.set(age,engaged,reduced?0:wave,rig)
     return lock>=0
   }
-  return {blips,activation,update}
+  return {blips,activation,flightCourse,update}
 }
 
 export const opticShader=`
@@ -120,15 +138,11 @@ export const opticShader=`
   float arc(float r,float target,float width,float px,float mask){
     return trace(r-target,width,px)*mask;
   }
-  vec3 projector(vec2 q,vec3 v,vec3 n,vec3 reflected){
-    vec2 p=(q-vec2(0.,${cy}.))/${radius}.;
+${compassShader}
+  vec3 sensorScope(vec2 p,float r,float px,vec3 ink,vec3 mint,vec3 honey){
     float t=activation.x,focus=activation.y,pulse=activation.z;
-    float r=length(p),px=clamp(fwidth(r),.008,.046);
     float a=atan(p.y,p.x+.00001);
-    vec3 ink=vec3(.014,.019,.028);
     vec3 plum=vec3(.071,.020,.119);
-    vec3 mint=vec3(.009,1.15,.085);
-    vec3 honey=vec3(1.37,.81,.077);
     vec3 guide=mix(mint,honey,focus);
     if(activation.w>.5)guide=mix(guide,vec3(.3,.83,1.17),.48);
     vec3 c=ink+plum*(.13+exp(-r*4.1)*.88+.33*smoothstep(.71,.96,r));
@@ -179,16 +193,27 @@ export const opticShader=`
       float corner=smoothstep(.02,.04,min(gap.x,gap.y))*trace(box,.009,px);
       c+=vec3(2.1,.021,.027)*blips[i].z*corner;
     }
+    return c;
+  }
+  vec3 projector(vec2 q,vec3 v,vec3 n,vec3 reflected){
+    vec2 p=(q-vec2(0.,${cy}.))/${radius}.;
+    float r=length(p),px=clamp(fwidth(r),.008,.046);
+    vec3 ink=vec3(.014,.019,.028);
+    vec3 mint=vec3(.009,1.15,.085);
+    vec3 honey=vec3(1.37,.81,.077);
+    vec3 c=flightCourse.z>-1.5?navigation(p,r,px,ink,mint,honey):sensorScope(p,r,px,ink,mint,honey);
     // A second, slightly offset highlight sells the laminating layer.
     vec3 ray=reflect(-v,n);
     if(vision&&detail>0.){
       vec2 uv=clamp(.5+ray.xy*vec2(.45,.75),.01,.99);
       reflected+=min(texture2D(outside,uv).rgb,vec3(2.))*.5;
     }
-    c+=reflected*(.034+.17*pow(r,3.));
+    // Variable anti-reflective coating protects the digits in low sun.
+    float glare=flightCourse.z>-1.5?mix(.078,1.,smoothstep(.45,.76,r)):1.;
+    c+=reflected*glare*(.034+.17*pow(r,3.));
     float window=exp(-abs(ray.y-.57-ray.x*.16)*41.)*smoothstep(.11,.49,ray.x);
-    c+=vec3(.55,.79,1.12)*window*.76;
-    c+=sunLight*pow(max(0.,dot(ray,sun)),106.)*.52;
+    c+=vec3(.55,.79,1.12)*window*.76*glare;
+    c+=sunLight*pow(max(0.,dot(ray,sun)),106.)*.52*glare;
     c+=flash.rgb*effects.x*.17;
     return c*(1.-.56*smoothstep(.929,1.,r));
   }

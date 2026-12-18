@@ -48,6 +48,7 @@ export function armamentOptics(scene,getPilot){
 
   function clear(){
     bladeTrack.clear()
+    trails.reset()
     clearLights()
   }
   function clearLights(){
@@ -203,7 +204,7 @@ export function armamentOptics(scene,getPilot){
     const pilot=getPilot?.(me.id)
     if(pilot&&!pilot.byName['ZGMF-X20A'])return
     coatLights(pilot?.mat,data)
-    trails.draw(pilot,t,reduced,inside||!me.hp)
+    trails.draw(pilot,t,reduced,inside||!me.hp,me.target>=0,camera.aspect)
     if(!inside&&me.hp>0&&pilot?.mesh.visible&&pilot.byName['ZGMF-X20A']){
       const quiet=reduced||pilot.mesh.geometry===pilot.asset.lod[1]
       edges.draw(camera,pilot,me,t,scale,quiet)

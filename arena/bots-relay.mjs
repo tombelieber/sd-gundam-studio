@@ -42,7 +42,10 @@ function station(state, p, brain, relay) {
   let back = home * 3 + 5 * Math.cos(t * 1.5)
   if (retreat || p.role === 2) {
     cross = 5 * Math.sin(t * 1.25) + (wide ? brain.rallyOffset * 0.4 : 0)
-    back = home * (wide ? 16 : 7)
+    // Leave the opening contest to the anchor. On a claimed point a
+    // medic can close for one pulse, then fall back while it recharges.
+    const assist = !retreat && state.owner >= 0 && p.skill < 1.5
+    back = home * (!wide ? 7 : assist ? 10 : 16)
     y = 2 + 4 * Math.sin(t)
   } else if (p.role === 0) {
     cross = flank * (wide ? 21 : 6) + 4 * Math.sin(t)

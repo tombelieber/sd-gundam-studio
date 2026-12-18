@@ -10,10 +10,13 @@ export function plate(g,x,y,w,h,c,k=5){
   g.fillStyle=c
   g.fill()
 }
+export function fontStyle(n,heavy=false){
+  return (heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", sans-serif'
+}
 export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
   g.textAlign=align
   g.fillStyle=c
-  g.font=(heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", sans-serif'
+  g.font=fontStyle(n,heavy)
   g.fillText(s,x,y,max)
 }
 

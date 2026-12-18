@@ -25,7 +25,7 @@ const shapes = [
   'M14 1H22V8H29V16H22V23H14V16H7V8H14Z'
 ]
 const paths = []
-function glyph(g, id, x, y, size, color) {
+export function glyph(g, id, x, y, size, color) {
   paths[id] ??= new Path2D(shapes[id])
   g.save()
   g.translate(x - size / 2, y - size / 3)
@@ -33,6 +33,11 @@ function glyph(g, id, x, y, size, color) {
   g.fillStyle = color
   g.fill(paths[id], 'evenodd')
   g.restore()
+}
+
+export function weaponMark(id, role, zh) {
+  const name = (id === 3 ? roles[role] : names[id])[+zh]
+  return {name, icon: id === 3 && role ? 10 + role : id}
 }
 
 export function selection(p, opts, zh) {
@@ -43,8 +48,8 @@ export function selection(p, opts, zh) {
   const id = p.guard === 1 || p.guard === 2 ? 8 + p.guard : selected
   const cover = p.guard || opts.cover || 1
   const full = p.guard === 3
-  const weapon = id === 3 ? roles[p.role] : names[id]
-  const name = p.stow ? (zh ? '武裝收起' : 'STOWED') : full ? (zh ? '雙臂防守' : 'FULL GUARD') : weapon[+zh]
+  const weapon = weaponMark(id, p.role, zh)
+  const name = p.stow ? (zh ? '武裝收起' : 'STOWED') : full ? (zh ? '雙臂防守' : 'FULL GUARD') : weapon.name
   const cost = arsenal[id].cost
   const available = id === 3 ? !p.skill : id === 4 ? p.sp >= 100 : p.ammo >= cost
   const hand = hands[cover][+zh]
@@ -56,7 +61,7 @@ export function selection(p, opts, zh) {
     id === 1 ? (zh ? '三連擊' : '3-HIT COMBO') :
     id === 4 ? (zh ? '必殺技' : 'SPECIAL') : (zh ? '機體技能' : 'ROLE SKILL')
   return { id, selected, bank: index, name, available, detail, hand,
-    icon: full ? 11 : id === 3 && p.role ? 10 + p.role : id, cost }
+    icon: full ? 11 : weapon.icon, cost }
 }
 
 function status(p, id, zh) {

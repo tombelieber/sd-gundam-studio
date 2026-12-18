@@ -174,9 +174,9 @@ export async function airspace(canvas,paths,progress){
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside,weather,settings.reduced)
     demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
-    pod.update(inside,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state)
     const before=track.index
     track.update(...args)
+    pod.update(inside,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
     if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})
     spray.update(...args,events)
     ocean.impacts?.(events)

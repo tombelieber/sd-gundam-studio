@@ -4,7 +4,7 @@ import {BoxGeometry, DirectionalLight, Group, Mesh, PerspectiveCamera, Scene, Ve
 import {pilotPressure, seaLevel, waveHeight} from './water-height.mjs'
 import {planarMirror} from './water-mirror.mjs'
 import {water} from './water.mjs'
-import {edgeDistance,shoreRadius} from './water-textures.mjs'
+import {capillaries,edgeDistance,shoreRadius} from './water-textures.mjs'
 
 const calm = {sun:new Vector3(100,53,-130).normalize(),cloud:.1,night:0,lightning:0,rain:0,windX:2,windZ:1}
 const storm = {...calm,windX:13,windZ:6,rain:1,cloud:1}
@@ -221,4 +221,32 @@ test('capillary drift is unchanged when a frozen instant is drawn again', () => 
   sea.update(3,.1,camera,storm)
   assert.deepEqual(wind,before)
   sea.dispose()
+})
+
+test('short waves stay detailed without repeating in a coarse texture mip', () => {
+  const map = capillaries()
+  const {width, height, data} = map.image
+  assert.equal(width, height)
+  assert.ok(map.generateMipmaps)
+  // A single surviving frequency shows up as a foam grid when viewed from
+  // above. Sample the second mip and check shifts across the tile interior.
+  const size = width/4
+  for (const channel of [0,1,3]) {
+    const cells = new Float64Array(size*size)
+    for (let z=0; z<width; z++) for (let x=0; x<width; x++) {
+      cells[(z>>2)*size+(x>>2)] += (data[(z*width+x)*4+channel]/255-.5)/16
+    }
+    const power = cells.reduce((sum,value) => sum+value*value,0)
+    assert.ok(power/cells.length > .005)
+    for (let j=0; j<=4; j++) for (let i=-4; i<=4; i++) {
+      if (i*i+j*j<4) continue
+      let response = 0
+      for (let z=0; z<size; z++) for (let x=0; x<size; x++) {
+        const u = (size+x+i*size/8)%size, v = (z+j*size/8)%size
+        response += cells[z*size+x]*cells[v*size+u]
+      }
+      assert.ok(Math.abs(response/power)<.30)
+    }
+  }
+  map.dispose()
 })

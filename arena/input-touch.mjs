@@ -85,10 +85,32 @@ export function touchControls(canvas, state, signal) {
     state.action(id, name, false)
     el.classList.remove('lit')
   }
+  let waiting = false
+
+  function isWaitAllowed(name) {
+    return name === 'menu' || name === 'score'
+  }
+
+  function redeploy(value) {
+    const next = Boolean(value) && !hud.hidden
+    if (next === waiting) return
+    waiting = next
+    hud.classList.toggle('pilot-wait', waiting)
+    if (!waiting) return
+
+    for (const [pointerId, entry] of pointers) {
+      if (!isWaitAllowed(entry.name)) {
+        up({ pointerId })
+      }
+    }
+    toggle('guard', false)
+    toggle('lock', false)
+  }
   function down(e) {
     if (hud.hidden || (e.currentTarget === canvas && e.pointerType === 'mouse') || pointers.has(e.pointerId)) return
     const el = e.target.closest('button,.pilot-stick') || canvas
     const name = el.dataset.action
+    if (waiting && !isWaitAllowed(name)) return
     const p = {el, x: e.clientX, y: e.clientY, name: Number(name) || name, id: 'touch' + e.pointerId}
     if (el === stickZone) {
       if (stickId !== undefined) return
@@ -137,6 +159,7 @@ export function touchControls(canvas, state, signal) {
     const el = e.target.closest('button')
     if (!el) return
     const key = el.dataset.action
+    if (waiting && !isWaitAllowed(key)) return
     if (key === 'score') return toggle(key, el.getAttribute('aria-pressed') !== 'true')
     const p = {el, name: Number(key) || key, id: 'activate'}
     press(p)
@@ -176,7 +199,7 @@ export function touchControls(canvas, state, signal) {
     toggle('score', false)
   }
   return {
-    sync, clear,
+    sync, clear, redeploy,
     show(flight) {
       hud.classList.toggle('pilot-free', flight)
       zh = document.documentElement.lang.startsWith('zh')
@@ -191,6 +214,7 @@ export function touchControls(canvas, state, signal) {
       document.documentElement.classList.toggle('pilot-touch', !hud.hidden)
     },
     hide() {
+      redeploy(false)
       clear()
       hud.hidden = true
       document.documentElement.classList.remove('pilot-touch')

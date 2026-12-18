@@ -113,6 +113,7 @@ function interior(){
     emboss:{value:emboss}, compact:{value:false},
     port:{value:bounce.left},starboard:{value:bounce.right},
     digits:{value:avion.texture},activation:{value:scan.activation},blips:{value:scan.blips},
+    flightCourse:{value:scan.flightCourse},
     worldFromView:{value:new T.Matrix3()}, panorama:{value:null}, photo:{value:false},
     outside:{value:null}, vision:{value:false}, detail:{value:2},
     resolution:{value:new T.Vector2()}, climate:{value:new T.Vector4()}, flow:{value:new T.Vector4()},
@@ -159,7 +160,7 @@ function interior(){
     u.detail.value=q
     glass.setQuality(q)
   }
-  function update(world,t,dt,camera,w,p,events,reduced,fresh,rig,state){
+  function update(world,t,dt,camera,w,p,events,reduced,fresh,rig,state,timed){
     if(fresh)movement.reset()
     const f=movement.update(p,dt,events,reduced)
     const touchControls=document.documentElement.classList.contains('pilot-touch')
@@ -195,7 +196,7 @@ function interior(){
     glass.rain.visible=w.rain>.005||wet>.01&&q>0
     viewAngles.setFromQuaternion(camera.quaternion,'YXZ')
     bounce.update(camera,world.userData.armamentLights,reduced)
-    const locked=scan.update(p,state,events,dt,reduced,fresh,rig)
+    const locked=scan.update(p,state,events,dt,reduced,fresh,rig,timed)
     if(!u.compact.value)avion.update(p,viewAngles,fresh,locked)
   }
   async function prepare(renderer){
@@ -246,9 +247,9 @@ export function cockpit(scene){
     }
     return pod
   }
-  function update(enabled,t,dt,camera,weather,me,events,reduced=false,rig=0,state){
+  function update(enabled,t,dt,camera,weather,me,events,reduced=false,rig=0,state,timed=false){
     if(!enabled||!me?.hp){active=false;return}
-    load().update(scene,t,dt,camera,weather,me,events,reduced,!active,rig,state)
+    load().update(scene,t,dt,camera,weather,me,events,reduced,!active,rig,state,timed)
     active=true
   }
   return {

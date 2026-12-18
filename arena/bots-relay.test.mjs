@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { botInput } from './bots.mjs'
-import { relayDistance, relayAnchor } from './bots-relay.mjs'
+import { flyRelay, relayDistance, relayAnchor } from './bots-relay.mjs'
 import { relayAt, zones } from './relay.mjs'
 import { createMatch, step } from './sim.mjs'
 import { move } from './sim-flight.mjs'
@@ -74,5 +74,29 @@ test('ten airborne pilots converge and exchange fire around the relay point', ()
     assert.ok(squad.some(p => p.hp && relayDistance(p, zones[0]) < zones[0].r))
     assert.ok(squad.some(p => p.damage > 0))
     assert.ok(squad.some(p => relayDistance(p, zones[0]) > zones[0].r))
+  }
+})
+
+test('medics approach a claimed point for a pulse and fall back during cooldown or retreat', () => {
+  const relay = relayAt(0)
+  for (const team of [0, 1]) {
+    const state = createMatch('relay', .25)
+    const p = state.players[team * 5 + 2]
+    const home = team ? -1 : 1
+    position(p, relay.zone, -13 * home)
+    const brain = { phase: 0, anchor: false, retreat: 0, rallyOffset: 0 }
+    const closing = () => flyRelay(state, p, brain, relay).move.x * home > 0
+    assert.equal(closing(), false)
+    for (const owner of [team, 1 - team]) {
+      state.owner = owner
+      assert.equal(closing(), true)
+      p.skill = 3
+      assert.equal(closing(), false)
+      p.skill = 1
+      assert.equal(closing(), true)
+      brain.retreat = 1
+      assert.equal(closing(), false)
+      brain.retreat = 0
+    }
   }
 })

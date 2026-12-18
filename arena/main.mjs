@@ -1,3 +1,5 @@
+import {debrief} from './debrief.mjs'
+import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {airspace} from './airspace.mjs'
@@ -120,6 +122,7 @@ function resume(){
   if(!history.state?.playing)history.pushState({playing:true},'')
   const p=pilot()
   controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow)
+  controls.redeploy(!p.hp)
   delete session.pausedWeapon
   configure('volume')
   sound.unlock()
@@ -157,7 +160,7 @@ async function launch(mode,room,account){
   el('results').hidden=true
   diagnostics.clean=false
   sound.unlock()
-  const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother()}
+  const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer()}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'?'relay':mode==='practice'?undefined:'flight')
     join(current.state,0,opts.role,opts.name)
@@ -179,6 +182,7 @@ async function launch(mode,room,account){
       room,role:opts.role,binding:account.binding,signal:current.abort.signal,onClose:lost,
       onFrame(frame,ack){
         if(current!==session||current.abort.signal.aborted)return
+        current.debrief.observe(frame,current.id)
         current.shots.receive(frame,ack)
         current.frames.push(frame)
         if(!document.hidden){
@@ -259,8 +263,12 @@ function battle(dt){
     cur.state=cur.frames.sample(dt,input,cur.id)
   }else if(!cur.paused)step(cur.state,[input],dt)
   const {state}=cur,me=pilot()
+  if(!cur.link)cur.debrief.observe(state,cur.id)
+  controls.redeploy(!me.hp)
+  const loss=cur.debrief.read()
   const events=cur.link?cur.events.splice(0):state.events.splice(0)
-  if(!me.hp)input={yaw:me.yaw,pitch:me.pitch,weapon:me.weapon}
+  const pan=cur.pan(loss,me.respawn,dt)
+  if(!me.hp)input={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
   if(me.target>=0&&input.lock)controls.align(me.yaw,me.pitch)
   const spawn=events.find(e=>e.id===me.id&&e.type==='spawn')
   if(spawn){
@@ -277,7 +285,7 @@ function battle(dt){
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me)
   if(state.winner!==null)return result(state,me)
-  Object.assign(diagnostics,{bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
+  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
     reduced:opts.reduced,online:!!cur.link,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
 }

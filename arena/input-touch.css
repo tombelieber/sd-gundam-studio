@@ -207,3 +207,12 @@
   .pilot-actions, .pilot-controls .pilot-stick { bottom: calc(var(--bottom) + 50px) }
   .pilot-defense { bottom: calc(var(--bottom) + 156px) }
 }
+
+.pilot-controls.pilot-wait > div.pilot-stick,
+.pilot-controls.pilot-wait .pilot-weapons,
+.pilot-controls.pilot-wait .pilot-actions,
+.pilot-controls.pilot-wait .pilot-defense,
+.pilot-controls.pilot-wait .pilot-tools button:not([data-action="score"]):not([data-action="menu"]) {
+  visibility: hidden;
+  pointer-events: none;
+}

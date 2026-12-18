@@ -1,3 +1,4 @@
+import {drawDebrief} from './debrief-card.mjs'
 import { Vector3 } from 'three'
 import { course, drawCourse } from './waypoint.mjs'
 import {targeting} from './targeting.mjs'
@@ -175,6 +176,13 @@ export function hud(canvas){
       type(g,item.target,pad+111,y+12,14,a?red:blue,'left',82)
       g.globalAlpha=1
     }
+    if (!me.hp) {
+      g.fillStyle = '#130e1c40'
+      g.fillRect(0, 0, w, h)
+      drawDebrief(g, w, h, me.respawn, opts.loss, zh, touch)
+      g.restore()
+      return
+    }
     trail=Math.max(me.hp/me.maxHp,trail-.48*dt)
     const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
     if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh)
@@ -209,12 +217,7 @@ export function hud(canvas){
     }
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
-    if(!me.hp){
-      const time=me.respawn.toFixed(1)
-      g.fillStyle='#140e1836';g.fillRect(0,0,w,h)
-      plate(g,w/2-138,h/2-28,268,56,ink)
-      type(g,(zh?'重新出擊　':'REDEPLOY IN   ')+time,w/2,h/2,25,'white','center',230,true)
-    }else if(!touch&&!compactCockpit){
+    if(!touch&&!compactCockpit){
       hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow,!!state.airspace)
     }
     g.restore()

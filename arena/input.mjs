@@ -133,7 +133,7 @@ export function input(canvas, callbacks = {}) {
     return command
   }
   return {
-    sample, activate, deactivate, align: state.align, rearm: release,
+    sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
     get bank() { return state.bank },
     get cover() { return state.cover },
     get weapon() { return state.weapon },

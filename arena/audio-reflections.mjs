@@ -1,4 +1,4 @@
-import { paths } from './audio-paths.mjs'
+import { paths, returnPan } from './audio-paths.mjs'
 import { fadePreview } from './shot-sound.mjs'
 
 // Shape the first reflected pressure front instead of re-triggering a
@@ -27,6 +27,19 @@ export function reflections(context, sink) {
       pilot = me
       view = camera
       damage = rows
+      if (!pilot) return
+      const now = context.currentTime
+      for (const channel of pool) {
+        if (channel.end <= now) continue
+        const {ray, beam} = channel
+        const pan = returnPan(ray, camera, me.yaw)
+        if (Math.abs(pan - ray.pan) < .02) continue
+        // A pending bounce can move immediately. Ease a sounding one
+        // across the listener without retiming or bending the report.
+        if (now < channel.start) beam.pan.setValueAtTime(pan, now)
+        else beam.pan.setTargetAtTime(pan, now, .012)
+        ray.pan = pan
+      }
     },
     stopPreview(now, seq) {
       for (const voice of pool) fadePreview(voice, voice.trim.gain, now, seq)
@@ -52,7 +65,9 @@ export function reflections(context, sink) {
         echo.playbackRate.value = pitch
         echo.connect(channel.high)
         channel.low.frequency.setValueAtTime(ray.hz, start)
-        channel.beam.pan.setValueAtTime(ray.pan, start)
+        channel.ray = ray
+        channel.start = start
+        channel.beam.pan.setValueAtTime(ray.pan, onset)
         channel.trim.gain.setValueAtTime(power, start)
         channel.trim.gain.setTargetAtTime(0, start + tail*.34, tail*.105)
         echo.start(start, 0, tail*pitch)

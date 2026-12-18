@@ -12,39 +12,48 @@ function texture(data, width, height, format) {
   return map
 }
 
-// A periodic slope field from integer spatial frequencies. Mip filtering removes
-// sub-pixel waves progressively rather than aliasing into distant bright dots.
+// Build a tile of short waves once. Taking the difference between adjacent
+// filter widths keeps a full band of wavelengths in each octave. A handful
+// of long sine waves could dominate a mip level and leave a visible grid.
 export function capillaries() {
-  const n = 128, mask = n - 1
-  const bytes = new Uint8ClampedArray(n * n * 4)
-  const waves = new Float32Array(n * n * 3)
-  const trig = Float32Array.from({length: n}, (_, i) => Math.cos(2 * Math.PI * i / n))
+  const n = 128, mask = n-1, size = n*n
   let seed = 1711
-  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
-  for (let i = 0; i < 64; i++) {
-    const phase = Math.floor(rand() * n)
-    const k = 2.4 * Math.pow(18, rand())
-    const angle = Math.PI * rand()
-    const u = Math.round(k * Math.cos(angle)), v = Math.round(k * Math.sin(angle))
-    const xSlope = u / k, zSlope = v / k
-    const height = 7 / k
-    let j = 0
-    for (let z = 0; z < n; z++) {
-      for (let x = 0, a = phase + z * v; x < n; x++, a += u) {
-        const c = trig[a & mask]
-        waves[j++] += c * xSlope
-        waves[j++] += c * zSlope
-        waves[j++] += trig[(a - n / 4) & mask] * height
-      }
+  const rand = () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0)/4294967296)
+  const noise = Float32Array.from({length:size}, () => rand()-.5)
+  const height = new Float32Array(size), tmp = new Float32Array(size)
+  function filter(radius, gain) {
+    for (let i=0; i<size; i++) {
+      const row = i & ~mask
+      tmp[i] = .25*(noise[row+((i-radius)&mask)] + 2*noise[i] + noise[row+((i+radius)&mask)])
+    }
+    const stride = n*radius
+    for (let i=0; i<size; i++) {
+      const low = .25*(tmp[(i-stride)&(size-1)] + 2*tmp[i] + tmp[(i+stride)&(size-1)])
+      height[i] += (noise[i]-low)*gain
+      noise[i] = low
     }
   }
-  for (let i = 0; i < n * n; i++) {
-    bytes[i * 4] = 127.5 + 11.3 * waves[i * 3]
-    bytes[i * 4 + 1] = 127.5 + 11.3 * waves[i * 3 + 1]
-    bytes[i * 4 + 2] = 255 * rand()
-    bytes[i * 4 + 3] = 127.5 + 5.6 * waves[i * 3 + 2]
+  filter(1,0)
+  for (const r of [1,2,4,8]) filter(r,r**1.83)
+  const bytes = new Uint8ClampedArray(size*4)
+  let energy = 0, slope = 0
+  for (let i=0; i<size; i++) {
+    const row = i & ~mask
+    const x = height[row+((i+1)&mask)] - height[row+((i-1)&mask)]
+    const z = height[(i+n)&(size-1)] - height[(i-n)&(size-1)]
+    noise[i] = x
+    tmp[i] = z
+    slope += x*x + z*z
+    energy += height[i]*height[i]
   }
-  const tex = texture(new Uint8Array(bytes.buffer), n, n, RGBAFormat)
+  const scale = 49*Math.sqrt(2*size/slope), lift = 47*Math.sqrt(size/energy)
+  for (let i=0; i<size; i++) {
+    bytes[i*4] = 127.5+noise[i]*scale
+    bytes[i*4+1] = 127.5+tmp[i]*scale
+    bytes[i*4+2] = 255*rand()
+    bytes[i*4+3] = 127.5+height[i]*lift
+  }
+  const tex = texture(new Uint8Array(bytes.buffer),n,n,RGBAFormat)
   tex.wrapS = tex.wrapT = RepeatWrapping
   return tex
 }

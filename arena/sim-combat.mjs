@@ -6,6 +6,7 @@ import { mitigate, posture } from './sim-defense.mjs'
 import { displace } from './sim-flight.mjs'
 import { contact } from './sim-structures.mjs'
 
+export const respawnDelay = 3.5
 export const cooldowns = [7, 10, 8]
 const gun = Symbol('weapons')
 const identity = Symbol('identity')
@@ -225,7 +226,7 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
 function eliminate(state, p, q, weapon, combo) {
   q.deaths++
   p.kills++
-  q.respawn = 3.5
+  q.respawn = respawnDelay
   q.shield = 0
   q.guard = 0
   q.dashing = false

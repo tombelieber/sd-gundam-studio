@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrival, paths } from './audio-paths.mjs'
+import { arrival, paths, returnPan } from './audio-paths.mjs'
+import { reflections } from './audio-reflections.mjs'
 import { firstStructure, applyDamage } from './destruction.mjs'
 
 test('arrival is a moving image-source path, with no reflection for escape or crossing', () => {
@@ -52,4 +53,48 @@ test('dented cover reflects a nearby shot and the opened portion stops reflectin
   assert.ok(visible())
   applyDamage(state, hit.id, 500)
   assert.ok(!visible())
+})
+
+test('a sea reflection trails the moving listener even when the camera turns', () => {
+  const [sea] = paths({x: 135, z: 0, y: -2.6, vx: 18})
+  assert.equal(sea.material, 'sea')
+  assert.ok(sea.pan < -.2)
+  assert.ok(Math.abs(Math.hypot(sea.dx, sea.dy, sea.dz) - 1) < 1e-6)
+  assert.ok(Math.abs(returnPan(sea, null, Math.PI) + sea.pan) < 1e-6)
+})
+
+test('a pending shot returns from the same wall after a turn and follows the listener until it fades', () => {
+  const pans = []
+  const param = {setValueAtTime() {}, setTargetAtTime() {}}
+  const node = () => ({connect(to) { return to }})
+  const context = {
+    currentTime: 0,
+    createBiquadFilter: () => ({...node(), frequency: param, Q: {}}),
+    createGain: () => ({...node(), gain: param}),
+    createBufferSource: () => ({...node(), playbackRate: {}, start() {}}),
+    createStereoPanner() {
+      const moves = []
+      pans.push(moves)
+      const record = value => moves.push(value)
+      return {...node(), pan: {setValueAtTime: record, setTargetAtTime: record}}
+    }
+  }
+  const stage = reflections(context, {})
+  const me = {x: -48, y: 0, z: 38}
+  const turn = (time, x) => {
+    context.currentTime = time
+    stage.listen(me, {matrixWorld: {elements: [x, 0, x ? 0 : 1]}}, [])
+  }
+  turn(0, 1)
+  stage.fire('rails', {}, 0, 1, 1)
+  const [wall, floor] = pans
+  assert.ok(wall[0] > .85)
+  turn(.16, -1) // 204 ms flight to this wall and back
+  assert.ok(wall.at(-1) < -.85)
+  turn(.27, 0)
+  assert.equal(Math.abs(wall.at(-1)), 0)
+  turn(.3, 0)
+  turn(.9, 1)
+  assert.equal(wall.length, 3)
+  assert.equal(floor.length, 1)
 })
