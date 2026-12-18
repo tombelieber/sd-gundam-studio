@@ -48,12 +48,15 @@ vec3 aggregates = texture2D(deckGrain,surfaceUV).rgb;
 float fine = aggregates.g;
 vec3 mottling = texture2D(deckGrain,p*vec2(.028,.041)).rgb;
 float streaks = texture2D(deckGrain,p*vec2(.064,.24)+.34).r;
-float level = depression(p*vec2(.21,.38)+12.)*.73
-  + depression(p*vec2(.62,.95))*.27
-  + (mottling.g-.24)*.62 + (streaks-.24)*.24;
+float fineNoise = depression(p*vec2(1.38,1.92)+4.7);
+float level = depression(p*vec2(.19,.34)+12.)*.58
+  + depression(p*vec2(.56,.88))*.28
+  + fineNoise*.14
+  + (mottling.g-.24)*.44 + (streaks-.24)*.18 + (fine-.24)*.16;
 // A shallow depression retains water after the rain has passed. Keep
 // a fragmented waterline over the slab instead of a full mirror.
-float puddle = smoothstep(.43,.59,level+.56*(deckWet-.60));
+float damp = smoothstep(.24,.76,level+.52*(deckWet-.58));
+float puddle = smoothstep(.52,.78,level+.54*(deckWet-.58)+(fineNoise-.5)*.14);
 float wetness = mix(.03,1.,deckWet);
 float water = puddle * smoothstep(.02,.55,deckWet);
 float r = length(p);
@@ -75,7 +78,7 @@ vec3 base = aggregates * vec3(.68,.81,.94) * (tile*.18+.88);
 base *= .84 + mottling.g*.64 + streaks*.21;
 base = mix(base,vec3(.155,.09,.045),tarnish*.54);
 base *= .96+smoothstep(.05,.31,streaks)*.10;
-base *= 1.-wetness*.23-water*.29;
+base *= 1.-wetness*.16-damp*.17-water*.13;
 vec4 stencil = texture2D(deckStencils, p / deckExtent * vec2(1.,-1.)+.5);
 float wear = smoothstep(.105,.208,fine*.64+streaks*.36);
 float guide = smoothstep(11.96,12.2,abs(p.y)) * (1.-smoothstep(58.9,59.1,abs(p.y)));
@@ -102,7 +105,7 @@ diffuseColor.rgb = base;
 `
 
 const finish = /* glsl */ `
-roughnessFactor = mix(.78-.33*wetness,.14,water);
+roughnessFactor = mix(.80-.25*wetness-.16*damp,.11,water);
 roughnessFactor += (fine-.16)*.22 + grate*.13;
 roughnessFactor = clamp(roughnessFactor,.105,.94);
 metalnessFactor = .13 + .3*grate + socket*.24*detail;
@@ -126,7 +129,7 @@ if (deckReflection>.001 && water>.025) {
   vec2 bounds = min(screen,1.-screen);
   float mask = smoothstep(.005,.09,min(bounds.x,bounds.y));
   float grazing = 1.-clamp(dot(normal, normalize(vViewPosition)),0.,1.);
-  float fresnel = .12+.68*pow(grazing,3.);
+  float fresnel = .15+.74*pow(grazing,3.);
   vec3 reflection = texture2D(deckMirror,screen).rgb;
   outgoingLight = mix(outgoingLight, reflection, mask*fresnel*water*deckReflection);
 }

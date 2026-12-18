@@ -48,6 +48,8 @@ function shipPaint(night,flutter) {
         } else if (lightLevel < -2.5) {
           float crease = dot(hullPosition, vec3(21.,0.,29.92));
           diffuseColor.rgb *= 1. - .32*detail*smoothstep(.44,.88,cos(crease));
+        } else if (lightLevel < -.5 && lightLevel > -1.5) {
+          diffuseColor.rgb *= .90 + .12*sin(hullPosition.y*16. + hullPosition.z*4.);
         }
         if (lightLevel == 0.) diffuseColor.rgb *= mix(.56,1.,smoothstep(.05,.4,hullPosition.y));
       `).replace('#include <roughnessmap_fragment>',`
@@ -91,7 +93,7 @@ export function boats(scene) {
     projected.elements[0] *= .84
     projected.elements[5] *= .84
     screen.setFromProjectionMatrix(projected.multiply(camera.matrixWorldInverse))
-    night.value = weather.night
+    night.value = Math.max(weather.night, (weather.cloud ?? 0) * .55)
     const breeze = Math.min(1,Math.hypot(weather.windX,weather.windZ)/15)
     flutter.value = (.02+.075*breeze)*Math.sin(t*4)
     for (const {mesh,paths,length,beam} of fleet) {

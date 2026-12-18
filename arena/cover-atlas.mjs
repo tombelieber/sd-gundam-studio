@@ -62,8 +62,18 @@ function warning(c, x, y, w, h) {
 function hangar(c, index) {
   bar(c,0,0,512,256,'#dbdcd8')
   bar(c,0,0,512,10,'#a5a9a9')
+  for(let x=12;x<504;x+=16) {
+    bar(c,x,12,2,174,'#00000014')
+    bar(c,x+2,12,2,174,'#ffffff26')
+  }
   bar(c,0,188,512,9,['#cc9333','#c26132','#267989','#428ca1'][index])
   bar(c,0,198,512,58,'#778283')
+  bar(c,176,94,160,156,'#3a464d')
+  bar(c,180,98,152,10,'#1e272c')
+  for(let y=112;y<246;y+=12) {
+    bar(c,182,y,148,7,'#55636b')
+    bar(c,182,y,148,2,'#96a3a8')
+  }
   for (const x of [3,105,154,357,406,507]) {
     seam(c,x,0,1.1,256)
     for (const y of [14,84,176,211,247]) bolt(c,x+(x>400?-5:5),y,1.7)
@@ -169,6 +179,24 @@ function detail(c,i) {
       for(const x of [175,318]) bar(c,x,0,22,256,'#e8e6e0')
       break
     case tile.roof:
+      bar(c,0,0,512,256,'#d4d7d6')
+      for(let x=12;x<512;x+=24) {
+        bar(c,x,8,3,240,'#00000024')
+        bar(c,x+3,8,2,240,'#ffffff48')
+      }
+      bar(c,0,0,512,10,'#697276')
+      bar(c,0,246,512,10,'#697276')
+      bar(c,18,118,476,20,'#9fa6a8')
+      bar(c,18,118,476,2,'#eab04f')
+      bar(c,18,136,476,2,'#eab04f')
+      for(const rx of [90,336]) {
+        bar(c,rx,66,86,124,'#535d63')
+        bar(c,rx+4,70,78,116,'#8d999e')
+        for(let ly=76;ly<180;ly+=14) {
+          bar(c,rx+8,ly,70,6,'#2a353b')
+          bar(c,rx+8,ly+6,70,2,'#ffffff50')
+        }
+      }
       for(let x=18;x<512;x+=120) {
         seam(c,x,0,2,256)
         for(const y of [7,62,195,249]) bolt(c,x+9,y)

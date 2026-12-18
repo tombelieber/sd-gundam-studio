@@ -141,14 +141,23 @@ const fragmentShader= /* glsl */`
     }else if(k==4){
       float rib=stripe(st.x*42.,.34);
       float grime=smoothstep(.12,.62,st.y);
-      outColor=mix(enamel,vec3(.142,.161,.158),.51)*(.39+.48*grime+.41*rib);
-      gleam=.32+.69*rib;
+      float gutter=smoothstep(.76,.98,st.y);
+      float finish=fract(seed*7.31);
+      vec3 sheet=finish<.26 ? vec3(.078,.175,.142) : finish<.54 ? vec3(.135,.152,.168) : finish<.78 ? vec3(.210,.115,.082) : vec3(.188,.182,.165);
+      outColor=mix(sheet,enamel,.24)*(.34+.42*grime+.46*rib)*(1.-.34*gutter);
+      gleam=.28+.66*rib+.16*wet;
     }else if(k==5){
-      float fabric=step(.53,fract(st.x*(7.+floor(seed*9.))));
-      outColor=mix(enamel*.78,vec3(.59,.5,.403),fabric*.35*step(.46,seed)+step(seed,.24)*.13);
-      outColor*=1.-.35*stripe(st.x*(14.+2.*floor(seed*9.)),.07);
-      outColor*=.91+.17*pits;
-      glow=warm*st.y*.027;
+      float bandCount=7.+floor(seed*9.);
+      float fabric=step(.52,fract(st.x*bandCount));
+      float tone=fract(seed*11.73);
+      vec3 pri=tone<.25 ? vec3(.062,.275,.195) : tone<.50 ? vec3(.36,.075,.068) : tone<.75 ? vec3(.082,.182,.355) : vec3(.46,.28,.085);
+      vec3 sec=tone<.25 ? vec3(.69,.63,.51) : tone<.50 ? vec3(.70,.63,.52) : tone<.75 ? vec3(.68,.71,.73) : vec3(.14,.16,.18);
+      vec3 cloth=mix(pri,sec,fabric);
+      outColor=mix(cloth,enamel*.82,.18);
+      outColor*=1.-.34*stripe(st.x*(2.*bandCount),.07);
+      outColor*=.90+.18*pits;
+      gleam=.22+.34*wet;
+      glow=warm*(.042+.068*on)*(.55+.45*(1.-st.y));
     }else if(k==6){
       glow=warm*(1.32+1.12*on);
     }else if(k==7){

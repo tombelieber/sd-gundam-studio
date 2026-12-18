@@ -47,10 +47,21 @@ export const pavement=/* glsl */ `
   if (lanes< -5.5) {
     diffuseColor.rgb=vec3(.062,.071,.079);
   } else if (lanes<0.) {
-    vec3 base=lanes>-1.5 ? vec3(.31,.287,.248) : vec3(.23,.206,.17);
+    vec3 base=lanes>-1.5 ? vec3(.252,.236,.208) : vec3(.198,.182,.154);
     if (lanes<-3.5) base=vec3(.091,.098,.109);
-    vec2 seam=abs(fract(laneUV*vec2(4.1,6.2)+vec2(step(.5,fract(laneUV.y*3.1))*.5,.5))-.5);
+    vec2 paverGrid=laneUV*vec2(4.1,6.2)+vec2(step(.5,fract(laneUV.y*3.1))*.5,.5);
+    vec2 seam=abs(fract(paverGrid)-.5);
     float mortar=smoothstep(.005,.058,min(seam.x,seam.y));
+    if (lanes>=-3.5) {
+      float paver=fract(52.982*fract(dot(floor(paverGrid),vec2(.0713,.00583))));
+      base*=mix(vec3(.91,.90,.88),vec3(1.07,1.03,.97),paver);
+      float kerb=1.-smoothstep(.022,.088,edge);
+      base=mix(base,vec3(.22,.225,.232),kerb*.55);
+      if (lanes>-1.5) {
+        float tactile=smoothstep(.095,.115,edge)*(1.-smoothstep(.165,.185,edge))*detail;
+        base=mix(base,vec3(.30,.265,.175),tactile*.28*(.8+.2*sin(s*38.)));
+      }
+    }
     if (lanes<-4.5) {
       float slot=lineInk(edge-.122,.019,.01);
       rail=lineInk(edge-.122,.012,.006);
@@ -58,8 +69,8 @@ export const pavement=/* glsl */ `
       base=mix(base,vec3(.46,.5,.5),rail);
       mortar=.9+.1*step(.16,fract(s*1.14));
     }
-    diffuseColor.rgb=base*(.76+.17*mortar+.12*grain);
-    film*=lanes< -3.5?.89:.48;
+    diffuseColor.rgb=base*(.74+.19*mortar+.12*grain);
+    film*=lanes< -3.5?.89:.74*(.82+.36*mortar);
   } else {
     float laneWidth=vLane.w/lanes;
     float inside=(.5-strip)*laneWidth;

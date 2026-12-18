@@ -229,7 +229,9 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   reflection += sunGlow*(.69*pow(sunHit,86.)+16.*pow(sunHit,1321.))*beam;
   vec2 surface = index+clamp(at,.001,.999);
   float dusk = smoothstep(.42,.92,climate.y);
+  float stormLit = smoothstep(.55,.98,climate.x)*(1.-dusk);
   float shift = lobby ? 0. : dusk*smoothstep(28.,70.,range);
+  float stormShift = lobby ? 0. : stormLit*smoothstep(24.,65.,range);
   float daylight = 1.-smoothstep(.28,.81,climate.y);
   float distantRoom = lobby ? 0. : daylight*(detailLevel<.5 ? 1. : smoothstep(32.,71.,range));
   vec3 room = shift>=1. ? vec3(.0) : vec3(.051+.024*climate.x)*(.82+.36*variation);
@@ -237,12 +239,14 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
     vec3 inside = roomLight(surface,pitch,gaze,seed,variation,apartment,lobby,shop,detail,range);
     room = mix(inside,room,distantRoom);
   }
-  if (dusk>0.) {
-    reflection += dusk*nfSkyline(ray,vPoint.y,seed)*(.78+.36*fresnel);
-    if (shift>0.) {
+  if (dusk>0. || stormLit>0.) {
+    if (dusk>0.) reflection += dusk*nfSkyline(ray,vPoint.y,seed)*(.78+.36*fresnel);
+    if (shift>0. || stormShift>0.) {
       vec3 occupied = nfTenants(surface,foot,seed,programmeTime,apartment?1.:0.,variation);
       float intensity = (apartment?.63:tower?.93:.67)*(.57+.75*hue);
-      room = mix(room,occupied*intensity,shift);
+      float roomWeight = max(shift, stormShift*.78);
+      float roomGain = mix(.84, 1., clamp(shift/max(.001,roomWeight), 0., 1.));
+      room = mix(room,occupied*intensity*roomGain,roomWeight);
     }
   }
   vec3 windowColor = mix(room,reflection,specular);
@@ -250,7 +254,7 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
     vec3 coating = mix(vec3(.78,.84,.88),tint,.79);
     vec3 vision = sunGlass(exterior,room,coating,surface,foot,ray,nv,
                         max(.0,dot(vFace,sun)),seed,variation,beam,climate.w);
-    float amount = daylight*(tower?.87:.51);
+    float amount = daylight*(tower?.87:.51)*(1.-.52*stormLit);
     windowColor = mix(windowColor,vision,amount);
     float distant = smoothstep(.10,.62,max(foot.x,foot.y));
     if (tower) {
@@ -313,7 +317,7 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
     face += dusk*vec3(.023,.010,.004)*footlight*(.54+.46*stripe);
   }
   vec3 trimColor = seed>.63 ? vec3(1.,.44,.19) : vec3(.35,.74,1.);
-  float evening = .021+.72*climate.y+.12*climate.x;
+  float evening = .021+.72*climate.y+.08*climate.x+.26*smoothstep(.55,.98,climate.x);
   if (vWall.w>15. && vWall.z>3.8 && seed>.46 && !apartment && vFace.z<.13) {
     face = signature(face,seed,evening);
     float cornice = line(abs(depth-.12),.027,max(.011,.47*fwidth(depth)));
