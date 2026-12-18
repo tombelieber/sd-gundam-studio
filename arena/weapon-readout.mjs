@@ -1,7 +1,7 @@
 import { arsenal } from './arsenal.mjs'
 import { banks } from './input-state.mjs'
 import { cooldowns } from './sim-combat.mjs'
-import { blue, gold, ink, plate, red, type } from './instruments.mjs'
+import { blue, gold, glass, hairBar, type } from './instruments.mjs'
 
 const white = '#faffff', frost = '#bcdaea'
 const names = [null, ['DUAL BLADES', '雙刀'], ['TWIN RIFLES', '雙槍'], null, ['FULL BURST', '全彈發射'],
@@ -78,29 +78,27 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
   const funded = id === 3 || id === 4 ? level >= 1 : p.ammo >= arsenal[id].cost
   const ultReady = id === 4 && p.sp >= 100
   const accent = id === 4 ? gold : blue
-  const tint = !funded ? '#91aeba' : id === 4 ? gold : white
-  const x = -264 + index * 66, y = -41
-  if (ultReady) {
-    const pulse = reduced ? 0.9 : 0.55 + 0.45 * Math.sin(t * 5)
-    g.save()
-    g.strokeStyle = gold
-    g.lineWidth = 2
-    g.globalAlpha = pulse
-    g.beginPath()
-    g.moveTo(x + 6, y - 1); g.lineTo(x + 69, y - 1); g.lineTo(x + 62, y + 42); g.lineTo(x - 1, y + 42)
-    g.closePath()
-    g.stroke()
-    g.restore()
-  }
-  plate(g, x, y, 62, 41, active ? accent : ultReady ? '#3d3012f2' : ink, 7)
-  const tone = active ? '#052333' : tint
-  type(g, index + 1, x + 14, y + 12, 14, tone)
-  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + 42, y + 17, 26, tone)
+  const tint = !funded ? 'rgba(182,208,224,0.62)' : id === 4 ? gold : white
+  const x = -258 + index * 65, y = -42
+  const pulse = ultReady ? (reduced ? 0.92 : 0.6 + 0.4 * Math.sin(t * 5)) : 1
+  const fill = active
+    ? (id === 4 ? 'rgba(255,212,100,0.28)' : 'rgba(93,232,255,0.24)')
+    : ultReady
+      ? `rgba(255,212,100,${(0.16 + 0.1 * pulse).toFixed(3)})`
+      : null
+  const rim = active
+    ? (id === 4 ? 'rgba(255,222,126,0.9)' : 'rgba(140,243,255,0.85)')
+    : ultReady
+      ? `rgba(255,214,104,${(0.5 + 0.42 * pulse).toFixed(3)})`
+      : 'rgba(255,255,255,0.16)'
+  glass(g, x, y, 60, 42, 10, fill, rim, true)
+  const tone = active ? white : tint
+  type(g, index + 1, x + 12, y + 12, 12, active ? (id === 4 ? gold : blue) : tone)
+  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + 38, y + 18, 25, tone)
   const resource = id === 3 && funded ? '✓' : id === 3 || id === 4 ? status(p, id, zh) :
     id === 1 ? '' : '×' + arsenal[id].cost
-  if (resource) type(g, resource, x + 16, y + 28, 12, tone, 'center', 27)
-  plate(g, x, -3, 62, 3, '#264457', .6)
-  plate(g, x, -3, 62 * level, 3, active ? white : accent, .6)
+  if (resource) type(g, resource, x + 14, y + 29, 10.5, active ? white : tone, 'center', 25)
+  hairBar(g, x + 8, -7, 44, 2.5, level, active ? white : accent, 'rgba(255,255,255,0.16)', ultReady || active)
 }
 
 export function weapons(g, p, zh, opts, t = 0) {
@@ -109,41 +107,46 @@ export function weapons(g, p, zh, opts, t = 0) {
   const guarded = p.guard === 3
   const ammo = cost && !guarded
   const accent = p.guard || p.stow ? blue : id === 4 ? gold : available ? blue : '#ffab72'
-  const x = -328
-  const gradient = g.createLinearGradient(x, -75, 0, -75)
-  gradient.addColorStop(0, '#092238c9')
-  gradient.addColorStop(.42, '#061825eb')
-  gradient.addColorStop(1, '#041321f5')
-  plate(g, x + 9, -99, 316, 54, gradient, 9)
-  plate(g, x + 9, -99, 3, 54, accent, 9)
-  glyph(g, icon, x + 49, -72, 43, p.stow ? frost : white)
-  type(g, name, x + 84, -80, 20, white, 'left', 139)
-  type(g, detail, x + 83, -61, 13, accent, 'left', 93)
+  const x = -322
+  // Box-free floating weapon readout (Overwatch 2 / Marvel Rivals style).
+  glyph(g, icon, x + 40, -76, 40, p.stow ? frost : white)
+  type(g, name, x + 72, -84, 20, white, 'left', 142)
+  type(g, detail, x + 72, -64, 12, accent, 'left', 94)
   if (bank === 1) {
     if (p.sp >= 100) {
       const pulse = opts?.reduced ? 0.95 : 0.72 + 0.28 * Math.sin(t * 5)
       g.save()
       g.globalAlpha = pulse
-      plate(g, x + 161, -69, 60, 16, gold, 3)
-      type(g, 'SP 100%', x + 193, -61, 11, '#1b1404', 'center', 54, true)
+      glass(g, x + 158, -73, 62, 18, 9, 'rgba(255,212,100,0.88)', 'rgba(255,244,196,0.9)', false)
+      type(g, 'SP 100%', x + 189, -64, 10.5, '#1b1404', 'center', 56, true)
       g.restore()
     } else {
-      type(g, 'SP ' + Math.floor(p.sp) + '%', x + 218, -61, 13, gold, 'right', 46)
+      type(g, 'SP ' + Math.floor(p.sp) + '%', x + 216, -64, 12, gold, 'right', 52)
     }
   }
   if (ammo) {
-    type(g, p.ammo, -47, -71, 34, available ? white : '#ffab72', 'right', 53, true)
-    type(g, '/ 12', -18, -68, 18, frost, 'right')
+    type(g, p.ammo, -38, -75, 36, available ? white : '#ffab72', 'right', 56, true)
+    type(g, '/ 12', -6, -71, 16, 'rgba(220,238,248,0.78)', 'right')
   } else {
     const reading = guarded ? Math.floor(p.boost) + '%' : status(p, id, zh)
-    type(g, reading, -17, -71, 25, id === 4 ? gold : white, 'right', 86, true)
+    type(g, reading, -6, -75, 25, id === 4 ? gold : white, 'right', 90, true)
+  }
+  if (g.createLinearGradient && g.fillRect) {
+    const rule = g.createLinearGradient(x + 16, 0, -4, 0)
+    rule.addColorStop(0, 'rgba(255,255,255,0)')
+    rule.addColorStop(0.35, 'rgba(255,255,255,0.22)')
+    rule.addColorStop(1, accent)
+    g.fillStyle = rule
+    g.fillRect(x + 16, -51, 302, 1)
   }
 
-  plate(g, x, -41, 60, 41, ink, 7)
-  plate(g, x + 8, -35, 19, 18, '#315267', 2)
-  type(g, 'Q', x + 19, -26, 15, blue)
-  type(g, 'ABC'[bank], x + 41, -26, 17, white)
-  for (let i = 0; i < 3; i++) plate(g, x + 10 + i * 14, -12, 11, 4, i === bank ? blue : '#507380', 1)
+  glass(g, x, -42, 58, 42, 10)
+  glass(g, x + 7, -35, 19, 17, 5, 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)', false)
+  type(g, 'Q', x + 16.5, -26.5, 12, blue)
+  type(g, 'ABC'[bank], x + 40, -26.5, 15, white)
+  for (let i = 0; i < 3; i++) {
+    hairBar(g, x + 10 + i * 13.5, -10, 10, 3, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
+  }
   for (let i = 0; i < 4; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
 }
 
@@ -152,29 +155,26 @@ export function weapons(g, p, zh, opts, t = 0) {
 export function compact(g, p, zh, flight, opts, stack = false) {
   const { id, name, available } = selection(p, opts, zh)
   const low = p.hp < .27 * p.maxHp
-  const tone = low ? red : white
+  const tone = low ? '#ff6255' : white
   if (stack) {
-    plate(g, -146, 0, 146, 41, ink, 6)
-    plate(g, -146, 43, 146, 41, ink, 6)
-  } else plate(g, -146, 0, 286, 41, ink, 6)
+    glass(g, -146, 0, 146, 42, 13)
+    glass(g, -146, 46, 146, 42, 13)
+  } else glass(g, -146, 0, 290, 42, 14)
   if (flight) {
     const speed = Math.round(Math.hypot(p.vx, p.vy, p.vz) * 18)
-    type(g, speed + ' km/h', -130, 13, 16, white, 'left')
-    type(g, (zh ? '高度 ' : 'ALT ') + Math.round(5 * (p.y + 3)) + ' m', -131, 29, 14, blue, 'left')
+    type(g, speed + ' km/h', -131, 13, 15, white, 'left')
+    type(g, (zh ? '高度 ' : 'ALT ') + Math.round(5 * (p.y + 3)) + ' m', -131, 29, 13, blue, 'left')
   } else {
-    type(g, p.hp + ' HP', -133, 12, 15, tone, 'left', 48)
-    plate(g, -83, 8, 68, 7, '#456578', 2)
-    plate(g, -83, 8, 68 * p.hp / p.maxHp, 7, tone, 2)
-    type(g, zh ? '推進' : 'BOOST', -134, 29, 13, blue, 'left')
-    plate(g, -85, 26, 68, 6, '#37566b', 2)
-    plate(g, -85, 26, .68 * p.boost, 6, blue, 2)
+    type(g, p.hp + ' HP', -132, 13, 14, tone, 'left', 48)
+    hairBar(g, -82, 10, 68, 6, p.hp / p.maxHp, tone, 'rgba(255,255,255,0.16)', low)
+    type(g, zh ? '推進' : 'BOOST', -132, 29, 12, blue, 'left')
+    hairBar(g, -82, 26, 68, 5, p.boost / 100, p.boost < 20 ? gold : blue, 'rgba(255,255,255,0.16)', p.boost < 20)
   }
-  if (stack) g.translate(-136, 43)
+  if (stack) g.translate(-136, 46)
   const label = p.guard === 3 ? Math.floor(p.boost) + '%' : status(p, id, zh)
-  type(g, name, 0, 12, 15, white, 'left', 90)
-  type(g, label, 131, 12, 15, available ? blue : gold, 'right', 38)
-  type(g, zh ? '全彈發射' : 'FULL BURST', -2, 29, 12, gold, 'left', 54)
+  type(g, name, 0, 13, 14, white, 'left', 90)
+  type(g, label, 131, 13, 14, available ? blue : gold, 'right', 38)
+  type(g, zh ? '全彈發射' : 'FULL BURST', -2, 29, 11.5, gold, 'left', 54)
   type(g, Math.floor(p.sp) + '%', 132, 29, 12, gold, 'right', 36)
-  plate(g, 56, 26, 36, 5, '#524832', 1)
-  plate(g, 56, 26, .36 * p.sp, 5, gold, 1)
+  hairBar(g, 56, 26.5, 36, 5, p.sp / 100, gold, 'rgba(255,212,100,0.22)', p.sp >= 100)
 }

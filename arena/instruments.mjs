@@ -2,6 +2,76 @@ import {relayAt} from './relay.mjs'
 
 export const blue='#5de8ff', red='#ff6255', ink='#041521df', gold='#ffd464'
 const white='#f6fdff'
+export function traceRoundRect(g,x,y,w,h,r=10){
+  const rad=Math.max(0,Math.min(r,w/2,h/2))
+  g.beginPath()
+  if(g.quadraticCurveTo&&rad>0){
+    g.moveTo(x+rad,y)
+    g.lineTo(x+w-rad,y); g.quadraticCurveTo(x+w,y,x+w,y+rad)
+    g.lineTo(x+w,y+h-rad); g.quadraticCurveTo(x+w,y+h,x+w-rad,y+h)
+    g.lineTo(x+rad,y+h); g.quadraticCurveTo(x,y+h,x,y+h-rad)
+    g.lineTo(x,y+rad); g.quadraticCurveTo(x,y,x+rad,y)
+  }else{
+    g.moveTo(x,y); g.lineTo(x+w,y); g.lineTo(x+w,y+h); g.lineTo(x,y+h)
+  }
+  g.closePath()
+}
+// 2026 iOS Liquid Glass surface: translucent smoked fill + Fresnel top sheen + specular rim.
+export function glass(g,x,y,w,h,r=10,fill=null,rim='rgba(255,255,255,0.18)',sheen=true){
+  if(w<=0||h<=0)return
+  if(g.save)g.save()
+  traceRoundRect(g,x,y,w,h,r)
+  if(fill){
+    g.fillStyle=fill
+  }else if(g.createLinearGradient){
+    const grad=g.createLinearGradient(x,y,x,y+h)
+    grad.addColorStop(0,'rgba(14,34,54,0.44)')
+    grad.addColorStop(1,'rgba(5,15,26,0.32)')
+    g.fillStyle=grad
+  }else{
+    g.fillStyle='rgba(8,22,36,0.42)'
+  }
+  g.fill()
+  if(sheen&&g.createLinearGradient&&g.clip&&g.fillRect){
+    g.save()
+    traceRoundRect(g,x,y,w,h,r)
+    g.clip()
+    const light=g.createLinearGradient(x,y,x,y+h*0.42)
+    light.addColorStop(0,'rgba(255,255,255,0.14)')
+    light.addColorStop(1,'rgba(255,255,255,0)')
+    g.fillStyle=light
+    g.fillRect(x,y,w,h*0.42)
+    g.restore()
+  }
+  if(rim&&g.stroke){
+    traceRoundRect(g,x+0.5,y+0.5,w-1,h-1,Math.max(0,r-0.5))
+    g.strokeStyle=rim
+    g.lineWidth=1
+    g.stroke()
+  }
+  if(g.restore)g.restore()
+}
+export function hairBar(g,x,y,w,h,frac,color,track='rgba(255,255,255,0.15)',glow=false){
+  if(w<=0||h<=0)return
+  const r=h/2
+  if(track){
+    traceRoundRect(g,x,y,w,h,r)
+    g.fillStyle=track
+    g.fill()
+  }
+  const f=Math.max(0,Math.min(1,frac))
+  const fw=w*f
+  if(fw<=0.5)return
+  if(g.save&&glow){
+    g.save()
+    g.shadowColor=color
+    g.shadowBlur=8
+  }
+  traceRoundRect(g,x,y,Math.max(h,Math.min(w,fw)),h,r)
+  g.fillStyle=color
+  g.fill()
+  if(g.restore&&glow)g.restore()
+}
 export function plate(g,x,y,w,h,c,k=5){
   if(w<=0)return
   g.beginPath()
@@ -14,10 +84,18 @@ export function fontStyle(n,heavy=false){
   return (heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", sans-serif'
 }
 export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
+  if(g.save){
+    g.save()
+    g.shadowColor='rgba(2,10,20,0.72)'
+    g.shadowBlur=6
+    g.shadowOffsetX=0
+    g.shadowOffsetY=1
+  }
   g.textAlign=align
   g.fillStyle=c
   g.font=fontStyle(n,heavy)
   g.fillText(s,x,y,max)
+  if(g.restore)g.restore()
 }
 
 function clashStrip(g, state, self, zh) {
@@ -92,32 +170,49 @@ export function clock(g,s,p,zh){
 export function armor(g,p,zh,t,trail,opts){
   const low=p.hp<.27*p.maxHp
   const accent=low?red:p.shield>0?gold:blue
-  const gradient=g.createLinearGradient(0,0,272,0)
-  gradient.addColorStop(0,'#061521f5')
-  gradient.addColorStop(1,'#092138ba')
-  plate(g,0,-94,264,94,gradient,16)
-  plate(g,1,-94,4,94,accent,16)
-  type(g,p.hp,26,-70,36,low?red:white,'left',70,true)
-  type(g,'/ '+p.maxHp,88,-67,18,'#cae1ef','left')
+  const width=248
+  const hpColor=low?red:white
+  const boostColor=p.boost<20?gold:blue
   const side=(zh?['','左','右','雙臂']:['','L','R','L + R'])[p.guard]
   const tag=p.invuln>0?(zh?'保護中':'PROTECTED'):
-    p.guard?(zh?'防守  ':'GUARD  ')+side:
+    p.guard?(zh?'防守 ':'GUARD ')+side:
     p.shield>0?(zh?'護盾 ':'SHIELD ')+p.shield.toFixed(1):p.name
-  type(g,tag,256,-69,16,accent,'right',111)
-  const start=21,length=232
-  plate(g,start,-49,length,13,'#385165',2)
-  plate(g,start,-49,length*trail,13,'#ffad82',2)
-  plate(g,start,-49,length*p.hp/p.maxHp,13,low?red:white,2)
-  for(let i=1;i<10;i++)plate(g,start+i*length/10,-49,2,13,'#0d2334',2)
-  const color=p.boost<20?gold:blue
-  type(g,zh?'推進':'BOOST',17,-18,14,color,'left',35)
-  plate(g,60,-22,149,8,'#365167',1)
-  plate(g,60,-22,1.49*p.boost,8,color,1)
-  type(g,Math.floor(p.boost)+'%',249,-18,14,color,'right')
+  // Overwatch 2 / Marvel Rivals box-free hero HP anchored over sleek rounded glass bars.
+  type(g,p.hp,2,-52,40,low?red:white,'left',84,true)
+  type(g,'/ '+p.maxHp,width>100?74:70,-48,16,'rgba(226,242,252,0.78)','left')
+  const tagText=String(tag||'')
+  if(tagText){
+    if(low||p.guard||p.shield>0||p.invuln>0){
+      glass(g,width-96,-61,96,20,10,low?'rgba(255,98,85,0.22)':'rgba(93,232,255,0.18)',low?'rgba(255,130,120,0.52)':'rgba(140,240,255,0.42)',false)
+      type(g,tagText,width-48,-51,11,low?'#ffd8d4':accent,'center',88,false)
+    }else{
+      type(g,tagText,width,-50,14,'rgba(232,246,255,0.88)','right',120,false)
+    }
+  }
+  const barY=-29, barH=9
+  hairBar(g,0,barY,width,barH,trail,'rgba(255,188,142,0.68)','rgba(8,22,36,0.42)',false)
+  hairBar(g,0,barY,width,barH,p.hp/p.maxHp,hpColor,null,low)
+  if(g.fillRect){
+    g.fillStyle='rgba(4,14,24,0.45)'
+    for(let i=1;i<10;i++)g.fillRect(Math.round(width*i/10),barY+1,1,barH-2)
+  }
+  hairBar(g,0,barY,width,barH,0,'transparent',null,false)
+  // Soft specular edge over HP bar
+  if(g.stroke){
+    traceRoundRect(g,0.5,barY+0.5,width-1,barH-1,barH/2)
+    g.strokeStyle=low?'rgba(255,112,96,0.55)':'rgba(255,255,255,0.24)'
+    g.lineWidth=1
+    g.stroke()
+  }
+  const by=-11
+  type(g,zh?'推進':'BOOST',2,by+2,11,boostColor,'left',38)
+  hairBar(g,44,by-1,width-82,5,p.boost/100,boostColor,'rgba(255,255,255,0.16)',p.boost<20)
+  type(g,Math.floor(p.boost)+'%',width,by+2,12,boostColor,'right',34)
   if(low){
-    g.globalAlpha=opts.reduced?.8:.56+.28*Math.cos(t*6)
-    plate(g,16,-94,264,2,red,0)
-    g.globalAlpha=1
+    const pulse=opts?.reduced?0.85:0.55+0.45*Math.cos(t*6)
+    if(g.save){g.save(); g.globalAlpha=pulse}
+    hairBar(g,0,barY-4,width,2,1,red,null,true)
+    if(g.restore)g.restore()
   }
 }
 
@@ -153,11 +248,11 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
     const span=labels.reduce((sum,item)=>sum+item.width,0)
     let at=-span/2
     const top=-60+i*30
-    plate(g,at-6,top,span+6,27,'#081b2cde',4)
+    glass(g,at-6,top,span+12,26,13)
     for(const item of labels){
-      plate(g,at,top+5,item.keyWidth,17,'#315267',2)
-      type(g,item.key,at+item.keyWidth/2+1,top+14,13,blue)
-      type(g,item.text,at+item.keyWidth+5,top+14,13,white,'left')
+      glass(g,at,top+4,item.keyWidth,18,6,'rgba(255,255,255,0.12)','rgba(255,255,255,0.2)',false)
+      type(g,item.key,at+item.keyWidth/2,top+13,12,blue)
+      type(g,item.text,at+item.keyWidth+5,top+13,12,white,'left')
       at+=item.width
     }
   }
@@ -191,27 +286,34 @@ const detail='#081b2be9'
 
 // Preserve the same footprint on narrow touch screens and in the cockpit.
 function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
-  plate(g,x,y,146,19,ink,3)
-  type(g,fps,x+30,y+10,16,white,'right',24)
-  type(g,'FPS',x+34,y+10,11,label,'left')
-  type(g,tier,x+74,y+10,12,blue,'center',30)
-  plate(g,x+94,y+4,1,11,'#69899f',1)
-  type(g,zh?'接入':'EDGE',x+98,y+10,11,label,'left',20)
-  type(g,edge,x+140,y+10,13,edge==='—'?label:white,'right',20)
-  plate(g,x-2,y+21,146,31,detail,4)
-  function column(cx,key,value,tint){
-    type(g,key,x+cx+1,y+29,11,label,'center',42)
-    type(g,value,x+cx-1,y+44,14,value==='—'?label:tint,'center',42)
+  glass(g,x,y,152,54,12)
+  type(g,fps,x+30,y+11,15,white,'right',24)
+  type(g,'FPS',x+34,y+11,10,label,'left')
+  type(g,tier,x+75,y+11,11,blue,'center',30)
+  if(g.fillRect){
+    g.fillStyle='rgba(255,255,255,0.18)'
+    g.fillRect(x+95,y+5,1,11)
+    g.fillRect(x+10,y+21,132,1)
   }
-  column(25,'P95',tail,white)
-  column(73,zh?'輸入確認':'INPUT ACK',ping,white)
-  column(121,zh?'開火確認':'SHOT ACK',shot,blue)
-  plate(g,x+48,y+25,1,22,'#54788c',2)
-  plate(g,x+96,y+25,1,22,'#54788c',2)
+  type(g,zh?'接入':'EDGE',x+100,y+11,10,label,'left',22)
+  type(g,edge,x+144,y+11,12,edge==='—'?label:white,'right',22)
+  function column(cx,key,value,tint){
+    type(g,key,x+cx,y+30,10,label,'center',44)
+    type(g,value,x+cx,y+44,13,value==='—'?label:tint,'center',44)
+  }
+  column(27,'P95',tail,white)
+  column(76,zh?'輸入確認':'INPUT ACK',ping,white)
+  column(125,zh?'開火確認':'SHOT ACK',shot,blue)
+  if(g.fillRect){
+    g.fillStyle='rgba(255,255,255,0.16)'
+    g.fillRect(x+51,y+26,1,21)
+    g.fillRect(x+101,y+26,1,21)
+  }
 }
 
 // Input ACK measures a command round trip including server scheduling.
 // Shot ACK ends at the matching authoritative local discharge event.
+// Default telemetry floats box-free with subtle text shadow (Overwatch 2 style).
 export function metrics(g,x,y,state,opts,zh){
   const data=readings(state,opts,zh)
   const {fps,ping,online,tail,tier}=data
@@ -219,22 +321,26 @@ export function metrics(g,x,y,state,opts,zh){
     advanced(g,x,y,data,networkReadout(state,online),zh)
     return
   }
-  plate(g,x,y,146,27,ink,4)
-  type(g,fps,x+31,y+14,17,white,'right',25)
-  type(g,'FPS',x+35,y+14,12,label,'left')
-  plate(g,x+59,y+6,1,15,'#6e94a7',2)
+  type(g,fps,x+24,y+14,15,white,'right',28)
+  type(g,'FPS',x+28,y+14,11,'rgba(220,238,248,0.78)','left')
+  if(g.fillRect){
+    g.fillStyle='rgba(255,255,255,0.28)'
+    g.fillRect(x+56,y+7,1,13)
+  }
   if(online){
-    type(g,zh?'輸入確認':'INPUT ACK',x+66,y+14,11,label,'left',39)
-    type(g,ping,x+140,y+14,15,white,'right',33)
+    type(g,zh?'輸入確認':'INPUT ACK',x+64,y+14,10,'rgba(216,236,248,0.78)','left',42)
+    type(g,ping,x+142,y+14,14,white,'right',36)
   }else{
-    plate(g,x+75,y+11,5,5,blue,1)
-    type(g,zh?'本機':'LOCAL',x+107,y+14,14,blue)
+    traceRoundRect(g,x+68,y+11,6,6,3)
+    g.fillStyle=blue
+    g.fill()
+    type(g,zh?'本機':'LOCAL',x+104,y+14,13,blue)
   }
   if(opts.diagnostics){
-    plate(g,x-2,y+29,146,23,detail,4)
-    type(g,'P95',x+9,y+41,12,label,'left')
-    type(g,tail,x+37,y+41,14,opts.hitches>0?gold:white,'left',52)
-    if(opts.hitches>0)type(g,'×'+opts.hitches,x+107,y+41,12,red,'right',22)
-    type(g,tier,x+138,y+41,13,blue,'right',28)
+    glass(g,x,y+28,148,22,11)
+    type(g,'P95',x+10,y+39,11,label,'left')
+    type(g,tail,x+38,y+39,13,opts.hitches>0?gold:white,'left',52)
+    if(opts.hitches>0)type(g,'×'+opts.hitches,x+109,y+39,11,red,'right',22)
+    type(g,tier,x+138,y+39,12,blue,'right',28)
   }
 }

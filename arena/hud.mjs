@@ -6,9 +6,9 @@ import {flightWarning} from './flight-warning.mjs'
 import {matchLimits} from './flight-limits.mjs'
 import {radar} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
-import {plate,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
+import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact} from './weapon-readout.mjs'
-import {drawCompass,drawActionChips,drawKillFeed,drawLowHpVignette,drawUltCallout} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout} from './hud-tactical.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 // Leave the lower central console unobstructed by hints or the touch strip.
@@ -60,14 +60,14 @@ function velocity(g,p,weather,zh){
   const km=Math.round(Math.hypot(p.vx,p.vy,p.vz)*18)
   const alt=Math.round(5*(p.y+3))
   const speed=Math.hypot(weather.windX,weather.windZ)
-  plate(g,0,-73,235,73,ink,13)
-  type(g,km,18,-48,32,blue,'left',68,true)
-  type(g,'km/h',86,-45,15,'#cae5f5')
-  type(g,alt+' m',225,-47,26,'white','right',80,true)
-  type(g,zh?'高度':'ALT',137,-46,15,blue)
+  glass(g,0,-72,232,72,14)
+  type(g,km,18,-47,32,blue,'left',68,true)
+  type(g,'km/h',84,-44,14,'rgba(218,238,250,0.82)')
+  type(g,alt+' m',216,-47,26,'white','right',80,true)
+  type(g,zh?'高度':'ALT',134,-45,12,blue)
   const name=weather.rain>.45?(zh?'雷雨':'STORM'):weather.night>.85?(zh?'夜景':'NIGHT'):weather.night>.4?(zh?'黃昏':'SUNSET'):zh?'晴':'CLEAR'
-  type(g,name,15,-16,15,'white','left')
-  type(g,(zh?'風速 ':'WIND   ')+speed.toFixed(1)+' m/s',218,-16,15,'#cdeeff','right')
+  type(g,name,18,-17,13,'rgba(240,250,255,0.92)','left')
+  type(g,(zh?'風速 ':'WIND ')+speed.toFixed(1)+' m/s',216,-17,13,'rgba(206,236,252,0.82)','right')
 }
 const fit=(g,x,y,s,draw)=>{
   g.save()
@@ -178,24 +178,18 @@ export function hud(canvas){
       compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,zh,stop,me)
     }
     const menuY=(clockX<pad+98?80:pad)+safe
-    if(!touch){
-      plate(g,pad,menuY,92,27,ink)
-      type(g,'ESC',pad+20,menuY+14,14,blue)
-      type(g,zh?'選單':'MENU',pad+65,menuY+14,14,'white')
-    }
-    const meterX=touch?Math.max(left+3,pad):pad+104
-    const inline=clockX>=meterX+151
+    const ctrl=!touch?drawTopControls(g,pad,menuY,opts,state,zh):{width:0,height:0}
+    const meterX=touch?Math.max(left+3,pad):pad+ctrl.width+10
+    const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad)+151
     const tools=layout?.tools
     const vertical=tools&&tools.height>100
     const x=vertical?tools.right+8:inline?meterX:pad
-    const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+32
+    const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6
     // The short landscape deck reserves a gap below the stick, beside the weapon row.
     const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-5)/150):0
     if(dock>0)fit(g,pad,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,zh))
     else metrics(g,x,y,state,opts,zh)
-    const chipY=inline?menuY+32:y+(opts.diagnostics?56:32)
-    const chipH=!touch?drawActionChips(g,pad,chipY,opts,state,zh):0
-    const feedY=Math.max(y+(opts.diagnostics?57:35),60+safe,chipH?chipY+chipH+4:0)
+    const feedY=Math.max(inline?menuY+ctrl.height+10:y+(opts.diagnostics?58:32),60+safe)
     for(const e of events){
       if(e.type!=='kill')continue
       const killer=state.players[e.id],victim=state.players[e.target]
@@ -226,7 +220,7 @@ export function hud(canvas){
     const reserve = stop ? (left, top, width, height) => blocked.push({ left, top, right: left + width, bottom: top + height }) : null
     if (reserve) {
       if (!track.active || w > 610) reserve(rX - radius - 4, rY - radius - 4, (radius + 4) * 2, (radius + 4) * 2)
-      if (!touch) reserve(pad, menuY, 98, 27 + chipH)
+      if (!touch) reserve(pad, menuY, ctrl.width + 6, ctrl.height)
       if (compassBox) blocked.push(compassBox)
       const netH = opts.diagnostics ? 52 : 27
       if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)

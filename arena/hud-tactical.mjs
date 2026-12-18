@@ -1,4 +1,4 @@
-import {plate, type, blue, red, gold, ink} from './instruments.mjs'
+import {glass, traceRoundRect, type, blue, red, gold} from './instruments.mjs'
 import {glyph, weaponMark} from './weapon-readout.mjs'
 
 const white = '#f6fdff'
@@ -29,33 +29,17 @@ function wrapDeltaDeg(deg) {
   return d
 }
 
-// Top heading compass tape for open-world free flight (PUBG / Fortnite / Overwatch style).
+// Box-free floating heading compass tape (PUBG / Fortnite / Overwatch 2 style).
 export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me = null) {
   if (!(width >= 190)) return null
   const h = 28
   const x0 = cx - width / 2
-  const half = width / 2
   const degPerPx = 110 / width
   const heading = ((yaw * 180) / Math.PI % 360 + 360) % 360
   const degInt = headingDegrees(yaw)
   const labels = compassCardinals(zh)
 
   g.save()
-  const bg = g.createLinearGradient(x0, 0, x0 + width, 0)
-  bg.addColorStop(0, 'rgba(4,21,33,0)')
-  bg.addColorStop(0.14, 'rgba(4,21,33,0.78)')
-  bg.addColorStop(0.86, 'rgba(4,21,33,0.78)')
-  bg.addColorStop(1, 'rgba(4,21,33,0)')
-  g.fillStyle = bg
-  g.fillRect(x0, top, width, h)
-
-  g.strokeStyle = 'rgba(139,231,255,0.22)'
-  g.lineWidth = 1
-  g.beginPath()
-  g.moveTo(x0 + width * 0.12, top + h - 0.5)
-  g.lineTo(x0 + width * 0.88, top + h - 0.5)
-  g.stroke()
-
   g.save()
   g.beginPath()
   g.rect(x0 + 8, top, width - 16, h)
@@ -71,11 +55,11 @@ export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me 
     const fade = clamp(1 - Math.abs(delta) / 56, 0, 1)
     const cardinal = norm % 45 === 0
     const major = norm % 90 === 0
-    g.globalAlpha = fade * (cardinal ? 1 : 0.65)
-    g.fillStyle = major ? blue : '#cde6f5'
+    g.globalAlpha = fade * (cardinal ? 1 : 0.62)
+    g.fillStyle = major ? blue : 'rgba(240,250,255,0.88)'
     g.fillRect(tx - (cardinal ? 1 : 0.5), top + (cardinal ? 2 : 5), cardinal ? 2 : 1, cardinal ? 6 : 4)
-    if (cardinal && Math.abs(delta) > 9) {
-      type(g, labels[norm / 45], tx, top + 18, major ? 12 : 11, major ? blue : white, 'center', 28)
+    if (cardinal && Math.abs(delta) > 10) {
+      type(g, labels[norm / 45], tx, top + 19, major ? 12 : 11, major ? blue : white, 'center', 28)
     }
   }
 
@@ -86,63 +70,78 @@ export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me 
     g.globalAlpha = 1
     g.fillStyle = gold
     g.beginPath()
-    g.moveTo(bx, top + 2)
-    g.lineTo(bx + 5, top + 7)
-    g.lineTo(bx, top + 12)
-    g.lineTo(bx - 5, top + 7)
+    g.moveTo(bx, top + 1)
+    g.lineTo(bx + 5, top + 6)
+    g.lineTo(bx, top + 11)
+    g.lineTo(bx - 5, top + 6)
     g.closePath()
     g.fill()
   }
   g.restore()
 
-  // Center caret + crisp numeric heading readout.
+  // Center frosted Liquid Glass heading pill + cyan caret.
+  glass(g, cx - 23, top + 3, 46, 19, 9.5)
+  type(g, String(degInt).padStart(3, '0') + '°', cx, top + 13, 12, white, 'center', 40, true)
   g.fillStyle = blue
   g.beginPath()
-  g.moveTo(cx, top + h + 2)
-  g.lineTo(cx - 4, top + h - 3)
-  g.lineTo(cx + 4, top + h - 3)
+  g.moveTo(cx, top + h + 1)
+  g.lineTo(cx - 3.5, top + h - 4)
+  g.lineTo(cx + 3.5, top + h - 4)
   g.closePath()
   g.fill()
-  plate(g, cx - 23, top + 4, 42, 18, 'rgba(3,17,31,0.92)', 4)
-  type(g, String(degInt).padStart(3, '0') + '°', cx, top + 13, 12, white, 'center', 38, true)
   g.restore()
-  return {left: x0, top, right: x0 + width, bottom: top + h + 3}
+  return {left: x0, top, right: x0 + width, bottom: top + h + 2}
 }
 
-// Persistent compact desktop shortcut chips so TAB Room / M Map stay discoverable after 14s hints fade.
-export function drawActionChips(g, x, y, opts, state, zh = false) {
-  const chips = []
+// Single unified iOS 26 Liquid Glass capsule grouping ESC Menu + TAB Room + M Map.
+export function drawTopControls(g, x, y, opts, state, zh = false) {
+  const items = [['ESC', zh ? '選單' : 'MENU']]
   if (opts.online) {
     const pilots = state.flight
       ? (state.activeCount ?? state.players.filter(p => p && !p.vacant).length)
       : state.players.filter(p => p && !p.vacant && !p.bot).length
     const cap = opts.worldCap ?? state.players.length
-    chips.push([
+    items.push([
       'TAB',
       state.flight ? `${zh ? '房間' : 'ROOM'} ${pilots}/${cap}` : (zh ? '房間' : 'ROOM')
     ])
   }
   if (state.flight && state.airspace) {
-    chips.push(['M', zh ? '地圖' : 'MAP'])
+    items.push(['M', zh ? '地圖' : 'MAP'])
   }
-  if (!chips.length) return 0
 
   g.save()
-  let cur = x
-  for (const [key, label] of chips) {
-    g.font = '700 11px Drive, "PingFang HK", sans-serif'
-    const kw = Math.ceil(g.measureText(key).width) + 10
+  const h = 28
+  const measured = items.map(([key, label]) => {
+    g.font = '700 10px Drive, "PingFang HK", sans-serif'
+    const kw = Math.ceil(g.measureText(key).width) + 9
     g.font = '700 12px Drive, "PingFang HK", sans-serif'
-    const lw = Math.ceil(g.measureText(label).width) + 12
-    const total = kw + lw + 3
-    plate(g, cur, y, total, 22, ink, 4)
-    plate(g, cur + 3, y + 3, kw - 2, 16, '#27485d', 2)
-    type(g, key, cur + 4 + kw / 2, y + 11, 11, blue, 'center', kw - 2)
-    type(g, label, cur + kw + 8, y + 11, 12, white, 'left', lw)
-    cur += total + 7
+    const lw = Math.ceil(g.measureText(label).width) + 8
+    return {key, label, kw, lw, total: kw + lw + 6}
+  })
+  const sepW = 11
+  const width = 12 + measured.reduce((s, m) => s + m.total, 0) + sepW * (measured.length - 1)
+  glass(g, x, y, width, h, h / 2)
+
+  let cur = x + 8
+  for (let i = 0; i < measured.length; i++) {
+    const m = measured[i]
+    if (i > 0) {
+      g.fillStyle = 'rgba(255,255,255,0.2)'
+      g.fillRect(cur + 1, y + 8, 1, h - 16)
+      cur += sepW
+    }
+    glass(g, cur, y + 6, m.kw, 16, 5, 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)', false)
+    type(g, m.key, cur + m.kw / 2, y + 14.5, 10, blue, 'center', m.kw - 2)
+    type(g, m.label, cur + m.kw + 5, y + 14.5, 12, white, 'left', m.lw)
+    cur += m.total
   }
   g.restore()
-  return 26
+  return {width, height: h}
+}
+
+export function drawActionChips(g, x, y, opts, state, zh = false) {
+  return drawTopControls(g, x, y, opts, state, zh).height
 }
 
 export function killFeedColors(item, me, pvp = false) {
@@ -150,8 +149,8 @@ export function killFeedColors(item, me, pvp = false) {
   const victimMe = item.victimId === me?.id
   if (pvp) {
     return {
-      killerColor: killerMe ? blue : '#e8f4fc',
-      victimColor: victimMe ? red : '#ff9085',
+      killerColor: killerMe ? blue : '#eef7fd',
+      victimColor: victimMe ? red : '#ff998e',
       accent: killerMe ? blue : victimMe ? red : null
     }
   }
@@ -163,21 +162,35 @@ export function killFeedColors(item, me, pvp = false) {
   }
 }
 
+// Floating borderless kill feed (Overwatch 2 / Marvel Rivals style); own events get a soft glass highlight.
 export function drawKillFeed(g, feed, pad, feedY, me, state, t, zh = false) {
   if (!feed.length) return
   g.save()
   for (const [i, item] of feed.entries()) {
     const elapsed = t - item.t
-    const y = feedY + i * 28
+    const y = feedY + i * 26
     const {killerColor, victimColor, accent} = killFeedColors(item, me, !!state.pvp)
-    const w = 236
+    const w = 238
     g.globalAlpha = clamp((4.5 - elapsed) * 3, 0, 1)
-    plate(g, pad, y, w, 25, accent ? 'rgba(6,24,40,0.92)' : ink, 4)
-    if (accent) plate(g, pad + 1, y, 3, 25, accent, 4)
-    type(g, item.name, pad + 98, y + 13, 13, killerColor, 'right', 86)
+    if (accent) {
+      const tint = accent === blue ? 'rgba(93,232,255,0.16)' : 'rgba(255,98,85,0.18)'
+      glass(g, pad, y, w, 24, 12, tint, accent === blue ? 'rgba(140,240,255,0.34)' : 'rgba(255,130,120,0.34)', false)
+      traceRoundRect(g, pad + 3, y + 5, 2.5, 14, 1.25)
+      g.fillStyle = accent
+      g.fill()
+    } else {
+      const fade = g.createLinearGradient(pad, 0, pad + w, 0)
+      fade.addColorStop(0, 'rgba(6,18,30,0.34)')
+      fade.addColorStop(0.75, 'rgba(6,18,30,0.16)')
+      fade.addColorStop(1, 'rgba(6,18,30,0)')
+      traceRoundRect(g, pad, y, w, 24, 12)
+      g.fillStyle = fade
+      g.fill()
+    }
+    type(g, item.name, pad + 98, y + 12.5, 13, killerColor, 'right', 86)
     const mark = weaponMark(item.weapon || 2, item.killerRole ?? 0, zh)
-    glyph(g, mark.icon, pad + 119, y + 12.5, 22, accent || '#dceef7')
-    type(g, item.target, pad + 140, y + 13, 13, victimColor, 'left', 86)
+    glyph(g, mark.icon, pad + 119, y + 12, 21, accent || '#e6f4fc')
+    type(g, item.target, pad + 140, y + 12.5, 13, victimColor, 'left', 86)
   }
   g.restore()
 }
@@ -205,6 +218,7 @@ export function drawLowHpVignette(g, w, h, hp, maxHp, t, reduced = false) {
   g.restore()
 }
 
+// Luminous horizontal light-sweep callout (zero heavy dark trapezoid).
 export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   if (age < 0 || age >= 2.6) return
   const fadeIn = reduced ? 1 : clamp(0.55 + age / 0.2, 0, 1)
@@ -212,25 +226,40 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   const alpha = Math.min(fadeIn, fadeOut)
   if (alpha <= 0.01) return
   const slide = reduced ? 0 : (1 - fadeIn) * 8
-  const bw = Math.min(w - 28, zh ? 238 : 264)
-  const bh = 34
+  const bw = Math.min(w - 28, zh ? 290 : 320)
+  const bh = 36
   const cx = w / 2
   const y = Math.round(h * 0.22 - bh / 2 - slide)
+  const x0 = cx - bw / 2
   g.save()
   g.globalAlpha = alpha
-  plate(g, cx - bw / 2 - 4, y, bw, bh, 'rgba(18,14,6,0.9)', 8)
-  plate(g, cx - bw / 2 - 3, y, 4, bh, gold, 8)
-  plate(g, cx - bw / 2 - 2, y + bh - 2, bw, 2, gold, 0)
-  glyph(g, 4, cx - bw / 2 + 24, y + 17, 20, gold)
+  const sweep = g.createLinearGradient(x0, 0, x0 + bw, 0)
+  sweep.addColorStop(0, 'rgba(26,20,8,0)')
+  sweep.addColorStop(0.22, 'rgba(26,20,8,0.44)')
+  sweep.addColorStop(0.78, 'rgba(26,20,8,0.44)')
+  sweep.addColorStop(1, 'rgba(26,20,8,0)')
+  g.fillStyle = sweep
+  g.fillRect(x0, y, bw, bh)
+
+  const line = g.createLinearGradient(x0, 0, x0 + bw, 0)
+  line.addColorStop(0, 'rgba(255,212,100,0)')
+  line.addColorStop(0.3, 'rgba(255,212,100,0.85)')
+  line.addColorStop(0.7, 'rgba(255,212,100,0.85)')
+  line.addColorStop(1, 'rgba(255,212,100,0)')
+  g.fillStyle = line
+  g.fillRect(x0, y, bw, 1)
+  g.fillRect(x0, y + bh - 1, bw, 1)
+
+  glyph(g, 4, cx - (zh ? 84 : 104), y + bh / 2, 20, gold)
   type(
     g,
     zh ? '全彈發射就緒  ·  [4]' : 'FULL BURST READY  ·  [4]',
     cx + 12,
-    y + 17,
-    14,
+    y + bh / 2,
+    15,
     gold,
     'center',
-    bw - 52,
+    bw - 48,
     true
   )
   g.restore()

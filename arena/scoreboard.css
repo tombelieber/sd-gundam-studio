@@ -39,12 +39,18 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #03111bf0;
-  padding: 0 var(--pad);
+  gap: 10px;
+  background: linear-gradient(160deg, rgba(16,38,58,0.56), rgba(6,18,30,0.68));
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  border-radius: 16px;
+  margin-bottom: 10px;
+  padding: 4px var(--pad);
   min-height: var(--head);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 0 0 1px rgba(255,255,255,0.12), 0 10px 26px rgba(2,10,20,0.34);
   font-size: 13px;
   font-weight: 800;
-  letter-spacing: .12em;
+  letter-spacing: .08em;
   text-transform: uppercase;
 }
 .stand-live-title > span:last-child {letter-spacing: .02em; font-size: 16px}
@@ -56,10 +62,12 @@
 .stand-allies {--team: #62ebff; --wash: #105675}
 .stand-rivals {--team: #ff897d; --wash: #803540}
 .stand-allies, .stand-rivals {
-  background: linear-gradient(116deg, color-mix(in srgb, var(--wash) 24%, #031626ef), #041427f2 60%);
-  backdrop-filter: blur(16px);
-  box-shadow: inset 0 0 0 1px #e4f8ff25;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--wash) 22%, rgba(14,34,54,0.58)), rgba(5,15,26,0.72) 65%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 0 0 1px rgba(255,255,255,0.12), 0 14px 34px rgba(2,10,20,0.42);
 }
 .stand-banner {
   display: flex;
@@ -198,10 +206,11 @@
 .stand-live-title .stand-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
-  background: #8be7ff1f;
-  box-shadow: inset 0 0 0 1px #8be7ff45;
-  color: #cdeeff;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.09);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
+  color: #e4f6ff;
   font: 700 11px/1.25 system-ui, "PingFang HK", sans-serif;
   letter-spacing: .04em;
   white-space: nowrap;
@@ -209,10 +218,12 @@
 .stand-room {
   --team: #62ebff;
   --wash: #105675;
-  background: linear-gradient(116deg, color-mix(in srgb, var(--wash) 24%, #031626ef), #041427f2 60%);
-  backdrop-filter: blur(16px);
-  box-shadow: inset 0 0 0 1px #e4f8ff25;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--wash) 22%, rgba(14,34,54,0.58)), rgba(5,15,26,0.72) 65%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 0 0 1px rgba(255,255,255,0.12), 0 14px 34px rgba(2,10,20,0.42);
   min-width: 0;
 }
 .stand-room-pvp {
