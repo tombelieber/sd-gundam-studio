@@ -131,3 +131,38 @@ test('the arm starts to fold before the side light, then settles without a step'
    }
  }
 })
+
+test('linked rifle breaks smoothly into single or dual guard without snapping or holding empty air',()=>{
+ for(const cover of [...sides,'both']){
+   const prevW={L:null,R:null}
+   let prevSet={L:Infinity,R:Infinity}
+   for(let i=0;i<=16;i++){
+     const p=i/16
+     const {n}=render('linked','guard',cover,p)
+     for(const s of sides){
+       const wPos=position(n['Wrist.'+s])
+       if(prevW[s])assert.ok(prevW[s].distanceTo(wPos)<.21,`wrist.${s} snapped at step ${i} for cover=${cover}: ${prevW[s].distanceTo(wPos)}`)
+       prevW[s]=wPos
+       const setScale=n['Set.'+s].scale.x
+       assert.ok(setScale<=prevSet[s]+1e-6,`Set.${s} scale non-monotonic at step ${i}`)
+       prevSet[s]=setScale
+       if(i===0)assert.equal(setScale,1)
+       if(i===2)assert.ok(setScale>.001&&setScale<1,`expected smooth linked uncouple at step 2, got ${setScale}`)
+       if(i===4)assert.ok(setScale<=.001,`expected linked rifle stowed before Halo bloom, got ${setScale}`)
+     }
+   }
+   const {n}=render('linked','guard',cover,1)
+   for(const s of sides){
+     const active=cover===s||cover==='both'
+     if(active){
+       outward(n,s,true)
+       assert.ok(n['Halo.'+s].scale.x>1)
+     }else{
+       assert.ok(n['Halo.'+s].scale.x<.001)
+       const wPos=position(n['Wrist.'+s])
+       const sign=s==='L'?1:-1
+       assert.ok(wPos.x*sign>1.25,`unshielded Wrist.${s} stayed across body (${wPos.x})`)
+     }
+   }
+ }
+})

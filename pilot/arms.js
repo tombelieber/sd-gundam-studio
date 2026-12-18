@@ -83,7 +83,7 @@ export function armLayer(rest,grip,extended,restore,blend){
    const guarding=f.phase==='guard'
    const {hand:single,pair}=sets[f.id]
    const docked=f.phase==='stowed'
-   const transfer=f.arrivalTime!==undefined||docked||f.phase==='draw'||f.phase==='stow'
+   const transfer=f.arrivalTime!==undefined||docked||f.phase==='draw'||f.phase==='stow'||(guarding&&f.id==='linked')
    const burst=f.id==='burst'&&!guarding
    const free=!pair&&!guarding&&!docked
    // Keep the linked assembly on its keyed track. Full-body action clips
@@ -121,9 +121,10 @@ export function armLayer(rest,grip,extended,restore,blend){
       const binder='Binder.'+side
       if(single&&!held&&settle&&f.draw<1)blend(nodes[binder],grip[binder],settle)
       const level=guarding?f.panels[side]:0
+      const shield=guarding?(f.shield??Math.max(f.panels.L,f.panels.R)):0
       const curl=smoothstep(level,0,.87)
       if(transfer&&level)for(const key of [binder,'Cameo.'+side]){
-         blend(nodes[key],grip[key],smoothstep(level,0,.81))
+         if(nodes[key]&&grip[key])blend(nodes[key],grip[key],smoothstep(level,0,.81))
       }
       if(held&&transfer){
          approachDock(nodes,side,keys,dock,f.draw)
@@ -133,8 +134,19 @@ export function armLayer(rest,grip,extended,restore,blend){
             for(const key of keys)blend(nodes[key],low[key],settle)
          }
          if(!guarding)continue
-         for(const key of keys)if(!key.startsWith('Set.'))blend(nodes[key],guard[key],curl)
-         if(level||f.id==='linked'&&f.shield)nodes['Set.'+side].scale.setScalar(.0001)
+         if(f.id==='linked'){
+            const breakShield=smoothstep(shield,.14,.78)
+            const uncouple=1-smoothstep(shield,0,.18)
+            for(const key of keys)if(!key.startsWith('Set.')){
+              if(level)blend(nodes[key],guard[key],curl)
+              else blend(nodes[key],idle[key],breakShield)
+            }
+            if(!level)nodes['Upper arm.'+side].rotateZ(sign*.14*Math.sin(breakShield*Math.PI))
+            nodes['Set.'+side].scale.setScalar(Math.max(.0001,uncouple))
+         }else{
+            for(const key of keys)if(!key.startsWith('Set.'))blend(nodes[key],guard[key],curl)
+            if(level)nodes['Set.'+side].scale.setScalar(.0001)
+         }
       }else{
          const carrying=held&&f.draw===1&&f.id!=='linked'
          const base=carrying?low:dock
