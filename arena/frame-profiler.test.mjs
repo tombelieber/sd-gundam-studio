@@ -208,6 +208,8 @@ test('hitchPanel renders metrics, empty state, crash banner, Copy JSON and Back 
     })
 
     assert.ok(shownHtml.includes('id="hitchReport"'))
+    assert.ok(!shownHtml.includes('/monitor'), 'Admin monitor URL must stay hidden from player UI')
+    assert.ok(!shownHtml.includes('開啟即時健康監控台'))
     assert.ok(renderCrashBanner(t, fakeReport.previousUncleanSession).includes('district-detail#2'))
     assert.ok(hitchVerdict(t, fakeReport).includes('流暢'))
     assert.ok(elements.get('hitchSpikes').innerHTML.includes('未錄得'))

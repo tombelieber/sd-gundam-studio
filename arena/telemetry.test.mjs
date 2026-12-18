@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { createTelemetryClient } from './telemetry-client.mjs'
+import { clearJwksCache, verifyMonitorAccess } from './telemetry-access.mjs'
 import { createTelemetryStore } from './telemetry-store.mjs'
 import { validateTelemetryReport } from './telemetry.mjs'
 
@@ -119,11 +120,52 @@ test('validateTelemetryReport enforces strict schema and rejects unexpected keys
   assert.equal(validateTelemetryReport([]), null)
 })
 
-test('worker telemetry routes validate input, serve nonced /monitor HTML, and push live WebSocket updates', async t => {
+function toBase64Url(input) {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input)
+  return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+async function createAccessSigner({ kid = 'test-kid-1' } = {}) {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify']
+  )
+  const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
+  jwk.kid = kid
+  jwk.alg = 'RS256'
+  jwk.use = 'sig'
+  async function sign(claims, headerOverrides = {}) {
+    const header = { alg: 'RS256', kid, typ: 'JWT', ...headerOverrides }
+    const signingInput = `${toBase64Url(JSON.stringify(header))}.${toBase64Url(JSON.stringify(claims))}`
+    const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(signingInput))
+    return `${signingInput}.${toBase64Url(sig)}`
+  }
+  return { jwk, sign }
+}
+
+test('worker telemetry routes validate input, enforce Cloudflare Access on read/stream routes, and push live WebSocket updates', async t => {
   const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const issuer = 'https://access.test.invalid'
+  const aud = 'test-aud-tag-01'
+  const signer = await createAccessSigner()
+  clearJwksCache()
+  t.after(() => clearJwksCache())
+
   const origResponse = globalThis.Response
   const origPair = globalThis.WebSocketPair
+  const origFetch = globalThis.fetch
   const sockets = []
+
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === `${issuer}/cdn-cgi/access/certs`) {
+      return new origResponse(JSON.stringify({ keys: [signer.jwk] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    }
+    return origFetch(url, init)
+  }
 
   class FakeSocket {
     listeners = {}
@@ -154,10 +196,11 @@ test('worker telemetry routes validate input, serve nonced /monitor HTML, and pu
   t.after(() => {
     globalThis.Response = origResponse
     globalThis.WebSocketPair = origPair
+    globalThis.fetch = origFetch
   })
 
   const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
-  const env = {
+  const envNoSecrets = {
     PILOTS: {
       idFromName: name => name,
       get(key) {
@@ -167,8 +210,62 @@ test('worker telemetry routes validate input, serve nonced /monitor HTML, and pu
     }
   }
 
-  // GET /monitor returns CSP-nonced live HTML dashboard
-  const monRes = await worker.fetch(new Request(origin + '/monitor'), env)
+  // Non-local hosts MUST fail closed (403) when Access secrets are missing
+  assert.equal((await worker.fetch(new Request(origin + '/monitor'), envNoSecrets)).status, 403)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary'), envNoSecrets)).status, 403)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/stream', {
+    headers: { Origin: origin, Upgrade: 'websocket' }
+  }), envNoSecrets)).status, 403)
+
+  // Public POST /telemetry/report stays write-only (202) even with no Access token
+  const preReport = await worker.fetch(new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.5' },
+    body: JSON.stringify(samplePayload({ freezes120: 1, maxMs: 132, cause: 'shader-compile' }))
+  }), envNoSecrets)
+  assert.equal(preReport.status, 202)
+
+  const env = { ...envNoSecrets, MONITOR_ACCESS_AUD: aud, MONITOR_ACCESS_ISSUER: issuer }
+  const nowSec = Math.floor(Date.now() / 1000)
+  const validJwt = await signer.sign({
+    aud: [aud],
+    iss: issuer,
+    sub: 'pilot-admin',
+    iat: nowSec - 10,
+    exp: nowSec + 300
+  })
+
+  // Missing token -> 401 across all 3 protected endpoints
+  assert.equal((await worker.fetch(new Request(origin + '/monitor'), env)).status, 401)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary'), env)).status, 401)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/stream', {
+    headers: { Origin: origin, Upgrade: 'websocket' }
+  }), env)).status, 401)
+
+  // Wrong aud / tampered / expired JWT -> 403 across all 3 protected endpoints
+  const wrongAudJwt = await signer.sign({ aud: ['other-aud'], iss: issuer, exp: nowSec + 300 })
+  const expiredJwt = await signer.sign({ aud: [aud], iss: issuer, exp: nowSec - 120 })
+  const tamperedJwt = validJwt.slice(0, -4) + 'AAAA'
+  for (const badJwt of [wrongAudJwt, expiredJwt, tamperedJwt]) {
+    assert.equal((await worker.fetch(new Request(origin + '/monitor', {
+      headers: { 'Cf-Access-Jwt-Assertion': badJwt }
+    }), env)).status, 403)
+    assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary', {
+      headers: { 'Cf-Access-Jwt-Assertion': badJwt }
+    }), env)).status, 403)
+    assert.equal((await worker.fetch(new Request(origin + '/telemetry/stream', {
+      headers: { Origin: origin, Upgrade: 'websocket', 'Cf-Access-Jwt-Assertion': badJwt }
+    }), env)).status, 403)
+  }
+
+  // GET /monitor returns CSP-nonced live HTML dashboard for verified admin (including Access redirect navigation)
+  const monRes = await worker.fetch(new Request(origin + '/monitor', {
+    headers: {
+      'Cf-Access-Jwt-Assertion': validJwt,
+      'Sec-Fetch-Site': 'cross-site',
+      'Sec-Fetch-Mode': 'navigate'
+    }
+  }), env)
   assert.equal(monRes.status, 200)
   const csp = monRes.headers.get('Content-Security-Policy')
   const nonce = /'nonce-([^']+)'/.exec(csp)?.[1]
@@ -177,9 +274,9 @@ test('worker telemetry routes validate input, serve nonced /monitor HTML, and pu
   assert.ok(html.includes(`<script nonce="${nonce}">`) && html.includes('/telemetry/stream'))
   assert.ok(!html.includes('style="'), 'Strict style-src nonce requires zero inline style attributes')
 
-  // Connect live WebSocket monitor listener
+  // Connect live WebSocket monitor listener via CF_Authorization cookie fallback
   const wsRes = await worker.fetch(new Request(origin + '/telemetry/stream?window=1h', {
-    headers: { Origin: origin, Upgrade: 'websocket' }
+    headers: { Origin: origin, Upgrade: 'websocket', Cookie: `CF_Authorization=${validJwt}` }
   }), env)
   assert.equal(wsRes.status, 101)
   const sock = sockets.at(-1)
@@ -187,7 +284,7 @@ test('worker telemetry routes validate input, serve nonced /monitor HTML, and pu
   assert.equal(sock.sent[0].type, 'init')
   assert.equal(sock.sent[0].summary.window, '1h')
 
-  // Reject cross-origin and bad telemetry uploads, accept valid upload & push over WS
+  // Reject cross-origin and bad telemetry uploads, accept unauthenticated valid upload & push over WS
   const badOrigin = await worker.fetch(new Request(origin + '/telemetry/report', {
     method: 'POST',
     headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
@@ -203,16 +300,87 @@ test('worker telemetry routes validate input, serve nonced /monitor HTML, and pu
   assert.equal(okUpload.status, 202)
   assert.equal(sock.sent.length, 2)
   assert.equal(sock.sent[1].type, 'update')
-  assert.equal(sock.sent[1].summary.samples, 1)
+  assert.equal(sock.sent[1].summary.samples, 2)
   assert.equal(sock.sent[1].event.cause, 'planar-mirror')
 
   // Summary endpoint returns no-store aggregated report & rejects invalid window
-  const sumRes = await worker.fetch(new Request(origin + '/telemetry/summary?window=24h'), env)
+  const sumRes = await worker.fetch(new Request(origin + '/telemetry/summary?window=24h', {
+    headers: { 'Cf-Access-Jwt-Assertion': validJwt }
+  }), env)
   assert.equal(sumRes.status, 200)
   assert.match(sumRes.headers.get('cache-control'), /no-store/)
   const sumJson = await sumRes.json()
-  assert.equal(sumJson.samples, 1)
-  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary?window=bogus'), env)).status, 400)
+  assert.equal(sumJson.samples, 2)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary?window=bogus', {
+    headers: { 'Cf-Access-Jwt-Assertion': validJwt }
+  }), env)).status, 400)
+})
+
+test('verifyMonitorAccess validates alg, issuer, nbf, key rotation, and localhost vs prod failure modes', async () => {
+  clearJwksCache()
+  const issuer = 'https://access.rotate.invalid'
+  const aud = 'rotate-aud'
+  const keyA = await createAccessSigner({ kid: 'kid-a' })
+  const keyB = await createAccessSigner({ kid: 'kid-b' })
+  const rogue = await createAccessSigner({ kid: 'kid-a' })
+
+  let activeKeys = [keyA.jwk]
+  const fetchFn = async () => new Response(JSON.stringify({ keys: activeKeys }), { status: 200 })
+  const env = { MONITOR_ACCESS_AUD: aud, MONITOR_ACCESS_ISSUER: issuer }
+  const nowMs = 1_750_000_000_000
+  const nowSec = Math.floor(nowMs / 1000)
+
+  // Local dev without secrets passes
+  assert.equal((await verifyMonitorAccess(new Request('http://localhost/monitor'), {}, true)).ok, true)
+  // Localhost with secrets enforces JWT
+  assert.equal((await verifyMonitorAccess(new Request('http://localhost/monitor'), env, true, { fetchFn, nowMs })).status, 401)
+
+  // Reject alg=none, wrong issuer, future nbf, and rogue key signature
+  const algNone = `${toBase64Url(JSON.stringify({ alg: 'none', kid: 'kid-a' }))}.${toBase64Url(JSON.stringify({ iss: issuer, aud, exp: nowSec + 100 }))}.abc`
+  assert.equal((await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': algNone }
+  }), env, false, { fetchFn, nowMs })).status, 403)
+
+  const wrongIss = await keyA.sign({ iss: 'https://wrong.invalid', aud, exp: nowSec + 100 })
+  assert.equal((await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': wrongIss }
+  }), env, false, { fetchFn, nowMs })).status, 403)
+
+  const futureNbf = await keyA.sign({ iss: issuer, aud, nbf: nowSec + 120, exp: nowSec + 300 })
+  assert.equal((await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': futureNbf }
+  }), env, false, { fetchFn, nowMs })).status, 403)
+
+  const rogueSig = await rogue.sign({ iss: issuer, aud, exp: nowSec + 300 })
+  assert.equal((await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': rogueSig }
+  }), env, false, { fetchFn, nowMs })).status, 403)
+
+  // Populate cache with kid-a, then rotate to kid-b past cooldown
+  const okA = await keyA.sign({ iss: issuer, aud, sub: 'admin-a', exp: nowSec + 300 })
+  const resA = await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': okA }
+  }), env, false, { fetchFn, nowMs })
+  assert.equal(resA.ok, true)
+  assert.equal(resA.sub, 'admin-a')
+
+  activeKeys = [keyB.jwk]
+  const okB = await keyB.sign({ iss: issuer, aud, sub: 'admin-b', exp: nowSec + 300 })
+  const resB = await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': okB }
+  }), env, false, { fetchFn, nowMs: nowMs + 6_000 })
+  assert.equal(resB.ok, true)
+  assert.equal(resB.sub, 'admin-b')
+
+  // Fails closed when JWKS upstream fails
+  clearJwksCache()
+  const badFetch = async () => new Response('down', { status: 500 })
+  const resFail = await verifyMonitorAccess(new Request('https://sd-gundam-studio.tomtang3.ai/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': okB }
+  }), env, false, { fetchFn: badFetch, nowMs })
+  assert.equal(resFail.ok, false)
+  assert.equal(resFail.status, 503)
+  clearJwksCache()
 })
 
 test('createTelemetryClient auto-uploads crash-recovery, active heartbeats, freeze alerts, and flushes cleanly', async () => {

@@ -92,7 +92,6 @@ export function hitchPanel({ show, t, button, el, read, reset, sync, back, toast
     '<thead><tr><th scope="col">' + t('Cause', '原因') + '</th><th scope="col">Total</th><th scope="col">JS / Gap</th><th scope="col">' + t('Tag', '標記') + '</th></tr></thead>' +
     '<tbody id="hitchSpikes"></tbody></table>' +
     '<p id="hitchNote">' + t('Auto-uploads anonymous telemetry every 20s & on freeze/exit. Zero pilot or room IDs.', '系統每 20 秒及於凍結／離場時自動匿名回傳健康遙測，唔含機師或房間個人資料。') + '</p>' +
-    '<a class="ghost hitch-monitor" href="/monitor" target="_blank" rel="noopener">' + t('Open live health monitor', '開啟即時健康監控台') + '</a>' +
     '<div class="panel-row">' + button('hitchBack', t('Back', '返回')) + button('hitchReset', t('Clear', '清除紀錄')) + '</div>' +
     '<div class="panel-row">' + button('hitchExport', t('Save JSON', '儲存 JSON')) + button('hitchCopy', t('Copy report', '複製報告'), true) + '</div>' +
     '<p role="status" id="hitchSaved"></p></div>', back)

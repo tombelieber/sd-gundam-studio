@@ -110,7 +110,6 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #body [aria-busy=true]:after{flex:none}
 #playerName:-webkit-autofill{-webkit-text-fill-color:var(--text);box-shadow:0 0 0 1000px var(--infield) inset}
 #networkDetails[hidden],#netSaved:empty,#hitchSaved:empty,#hitchCrash:empty,#hitchSync:empty{display:none}
-.hitch-monitor{display:flex;align-items:center;text-decoration:none}
 #netReport,#hitchReport{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #body :is(#netReport,#hitchReport) p{font-size:13px;color:var(--faint);line-height:1.45;margin:8px 0}
 #body :is(#netGuide,#netSaved,#hitchGuide,#hitchSaved){font-weight:650;color:var(--link);margin-top:0}

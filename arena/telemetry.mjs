@@ -3,6 +3,7 @@ import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
 import { WINDOWS } from './telemetry-store.mjs'
 import { renderMonitorHtml } from './monitor-page.mjs'
+import { verifyMonitorAccess } from './telemetry-access.mjs'
 
 const KINDS = new Set(['heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
 const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
@@ -23,16 +24,36 @@ function telemetryObject(env, origin) {
   return ns.get(ns.idFromName('telemetry/' + origin), { locationHint: 'apac' })
 }
 
-function checkTelemetrySite(request, method) {
+function checkTelemetrySite(request, method, allowCrossSiteNav = false) {
   const url = new URL(request.url)
   const local = url.protocol === 'http:' && SAFE_HOST.test(url.hostname)
   if (!local && url.origin !== PROD_ORIGIN) throw new HttpError(403)
   if (request.method !== method) throw new HttpError(405)
   const site = request.headers.get('Sec-Fetch-Site')
   const origin = request.headers.get('Origin')
-  if (site !== null && site !== 'same-origin' && !(method === 'GET' && site === 'none')) throw new HttpError(403)
+  const accessRedirectNav =
+    allowCrossSiteNav &&
+    method === 'GET' &&
+    site === 'cross-site' &&
+    origin === null &&
+    request.headers.get('Sec-Fetch-Mode') === 'navigate'
+  if (site !== null && site !== 'same-origin' && !(method === 'GET' && site === 'none') && !accessRedirectNav) {
+    throw new HttpError(403)
+  }
   if ((method === 'POST' || origin !== null) && origin !== url.origin) throw new HttpError(403)
   return { url, local }
+}
+
+function denyAccess(status) {
+  const text = status === 401 ? 'Unauthorized' : status === 503 ? 'Service Unavailable' : 'Forbidden'
+  return new Response(text, {
+    status,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer'
+    }
+  })
 }
 
 const intRange = (v, min, max) => Number.isInteger(v) && v >= min && v <= max
@@ -97,7 +118,9 @@ export async function telemetryRequest(request, env) {
     const path = url.pathname
 
     if (path === '/monitor') {
-      const site = checkTelemetrySite(request, 'GET')
+      const site = checkTelemetrySite(request, 'GET', true)
+      const access = await verifyMonitorAccess(request, env, site.local)
+      if (!access.ok) return denyAccess(access.status)
       if (site.url.search || request.headers.has('Upgrade')) throw new HttpError(400)
       const bytes = crypto.getRandomValues(new Uint8Array(18))
       const nonce = btoa(String.fromCharCode(...bytes))
@@ -140,6 +163,8 @@ export async function telemetryRequest(request, env) {
 
     if (path === '/telemetry/summary') {
       const site = checkTelemetrySite(request, 'GET')
+      const access = await verifyMonitorAccess(request, env, site.local)
+      if (!access.ok) return denyAccess(access.status)
       if (request.headers.has('Upgrade')) throw new HttpError(400)
       const win = site.url.searchParams.get('window') || '24h'
       if (!Object.hasOwn(WINDOWS, win) || site.url.searchParams.size > 1 || (site.url.searchParams.size === 1 && !site.url.searchParams.has('window'))) {
@@ -151,6 +176,8 @@ export async function telemetryRequest(request, env) {
 
     if (path === '/telemetry/stream') {
       const site = checkTelemetrySite(request, 'GET')
+      const access = await verifyMonitorAccess(request, env, site.local)
+      if (!access.ok) return denyAccess(access.status)
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response('WebSocket required', { status: 426 })
       }
