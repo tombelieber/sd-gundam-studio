@@ -134,13 +134,18 @@ export function weaponBlend(rig,asset,studio) {
       n['ZGMF-X20A'].rotateX(-.084*kick)
       n.Helmet.rotateX(.056*kick)
     }
-    if(shot&&f.id==='burst'&&act&&act.elapsed>=0&&n['ZGMF-X20A']){
-      const deploy=smoothstep(act.weight,0,.35)
+    const haloReady=(f.id==='wings'||f.id==='burst')&&!f.guarding&&f.draw>.25&&n['ZGMF-X20A']
+    if(haloReady){
+      const deploy=shot&&f.id==='burst'&&act&&act.elapsed>=0
+        ?smoothstep(act.weight,0,.35)
+        :smoothstep(f.draw,.25,.92)
       const body=n['ZGMF-X20A']
+      const clock=f.clock||0
       body.updateMatrixWorld(true)
       for(const {b,row,side} of plumes){
         const [hx,hy,hz]=burstHalo[row]
-        _pos.set(side*hx,hy,hz).applyMatrix4(body.matrixWorld)
+        const bob=reduced||shot?0:Math.sin(clock*2.4+row*1.15+side)*.18
+        _pos.set(side*hx,hy+bob,hz).applyMatrix4(body.matrixWorld)
         if(b.parent){
           _inv.copy(b.parent.matrixWorld).invert()
           _pos.applyMatrix4(_inv)

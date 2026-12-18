@@ -179,6 +179,14 @@ export function firstPerson(scene,assets,fleet){
         aim(frame,pilot,camera,contacts,side,true)
         bind(pilot,side,'rail',n['Offset.'+side])
       }
+      // Show hovering 3D DRAGOON funnels on standby in the upper flanks when DRAGOON or Full Burst is active.
+      if((gear.id==='wings'||gear.id==='burst')&&!guarding&&gear.draw>.25&&n['Plume0.'+side]){
+        const deploy=smoothstep(gear.draw,.25,.92)
+        const bob=Math.sin(t*2.4+sign)*.014*power
+        position(sign*(1.05-.14*deploy)+sw,.10+bob-.18*(1-deploy),2.55-.20*deploy,.13*deploy)
+        frame.rotation.set(.10+drag.pitch,sign*.18+drag.yaw,drag.roll-sign*.10,'YXZ')
+        bind(pilot,side,'pod',n['Plume0.'+side])
+      }
     }
     operator.shields(pilot,gear,t,reduced)
   }

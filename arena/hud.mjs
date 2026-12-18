@@ -333,7 +333,8 @@ export function hud(canvas){
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
     if(!touch&&!compactCockpit){
-      hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow,flight&&!!state.airspace)
+      const hintY=opts.cockpit&&opts.cockpitConsole?h*consoleTop:h-pad-106*scale
+      hints(g,w,h,pad,hintY,age,scale,flight,zh,opts,me.stow,flight&&!!state.airspace)
     }
     g.restore()
   }

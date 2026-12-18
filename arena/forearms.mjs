@@ -8,8 +8,8 @@ import {enamel} from './model.mjs'
 import {localPaint,markPanels,envelope} from './panel-paint.mjs'
 import {gripShade} from './grip-shade.mjs'
 
-const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash)\.([LR])$/
-const parts=['hand','rifle','rail','cuff','upper']
+const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash|Plume[0-3])\.([LR])$/
+const parts=['hand','rifle','rail','cuff','upper','pod']
 
 // These are index views of the real pilot's top-detail mesh. The bind and
 // skeleton still belong to the actor. No extra pose solver or animation clock.
@@ -19,6 +19,7 @@ function sections(asset){
     const part=name.match(region)
     if(!part)return ''
     const key=/^(Offset|Sash)$/.test(part[1])?'rail':
+      /^Plume[0-3]$/.test(part[1])?'pod':
       /^(Set|Clasp|Slide|Extension)$/.test(part[1])?'rifle':
       /^(Elbow|Guard|Halo)$/.test(part[1])?'cuff':
       part[1]==='Upper arm'?'upper':'hand'
