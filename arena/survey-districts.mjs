@@ -126,7 +126,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
 
   function flightDistrict(item, region, distance, pilot) {
     // Clear stale peak marker before switching or leaving flight sessions
-    if (item.owner && item.owner !== region) delete item.owner.peak
+    if (item.owner && item.owner !== region) delete item.owner[item.region.flightFlag ?? 'peak']
     if (!region) {
       if (item.owner) {
         onReady?.(item.region.id, false)
@@ -167,7 +167,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       if (!item.owner && (distance < 12 || (pilot && item.box.distanceToPoint(pilot) < 12))) return false
       if (!item.owner) onReady?.(item.region.id, true)
       item.owner = region
-      region.peak = true
+      region[item.region.flightFlag ?? 'peak'] = true
       item.base.visible = !item.detail
     }
     return true
@@ -232,7 +232,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.fetching?.abort()
       item.fetching = null
       if (item.owner) {
-        delete item.owner.peak
+        delete item.owner[item.region.flightFlag ?? 'peak']
         item.owner = null
       }
       destroy(item.base)

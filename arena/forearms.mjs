@@ -92,6 +92,7 @@ export function forearms(world,assets){
       scene.add(mesh)
     }
   }
+  const seats={}
   let current
   function bind(pilot){
     current=pilot
@@ -101,6 +102,10 @@ export function forearms(world,assets){
       for(const g of Object.values(subset))g.setAttribute('panelPosition',attribute)
     }
     for(const [side,meshes] of Object.entries(arms)){
+      const socket=pilot.byName['Set.'+side]
+      const rest=socket&&pilot.byName['ZGMF-X20A']&&pilot.asset.poses?.rest?.[pilot.bones?.indexOf(socket)]
+      seats[side]=rest&&socket.parent===pilot.byName['Wrist.'+side]
+        ?new T.Matrix4().compose(rest.p,rest.q,rest.s).invert():null
       for(const part of parts){
         const mesh=meshes[part]
         mesh.geometry=subset[part+side]
@@ -136,14 +141,19 @@ export function forearms(world,assets){
     const mesh=arms[side][part]
     if(!mesh.geometry||!base||base.matrixWorld.determinant()<1e-10)return
     mesh.matrix.multiplyMatrices(cam,frame)
-    // Petal and Set scale up as the palm closes. Cancelling that authored
-    // scale here would make the attached wrist balloon during the transfer.
-    mesh.matrix.multiply(compensate.makeScale(base.scale.x,base.scale.y,base.scale.z))
-      .multiply(inv.copy(base.matrixWorld).invert())
+    // The third-person transfer moves Set relative to its wrist and fades
+    // it by scaling. In the cockpit use the seated wrist, even mid-transfer.
+    const seat=base===current.byName['Set.'+side]&&seats[side]
+    if(seat&&part==='hand'){
+      mesh.matrix.multiply(seat).multiply(inv.copy(base.parent.matrixWorld).invert())
+    }else{
+      if(!seat)mesh.matrix.multiply(compensate.makeScale(base.scale.x,base.scale.y,base.scale.z))
+      mesh.matrix.multiply(inv.copy(base.matrixWorld).invert())
+    }
     mesh.matrixWorldNeedsUpdate=true
     mesh.visible=true
     if(part==='hand'){
-      if(current.byName['ZGMF-X20A']&&base===current.byName['Set.'+side])grips.hold(side,frame,base.scale.x)
+      if(current.byName['ZGMF-X20A']&&base===current.byName['Set.'+side])grips.hold(side,frame,seat?1:base.scale.x)
       const {cuff,upper}=arms[side]
       const n=current.byName
       const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side],bicep=n['Upper arm.'+side]

@@ -9,7 +9,8 @@ export function chase(camera){
   const limit=cameraLead()
   const up=new T.Vector3(0,1,0),flip=new T.Vector3()
   let cockpit=false,zoom=0,view=0,kick=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0,twist=0
-  const reset=()=>{zoom=kick=shock=roll=strike=twist=0;dist=side=1;fov=54}
+  let near=0,release=0
+  const reset=()=>{near=release=zoom=kick=shock=roll=strike=twist=0;dist=side=1;fov=54}
   function update(me,input,dt,events,t,state,reduced=false){
     const locked=me.target>=0&&!!input.lock
     const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
@@ -105,6 +106,17 @@ export function chase(camera){
     dist=Math.min(damp(dist,1,7,dt),Math.max(.035,hit-.013))
     camera.position.lerpVectors(pivot,eye,dist)
     if(shock)camera.position.addScaledVector(right,shock*.6*Math.sin(113*t)).addScaledVector(up,shock*.4*Math.cos(99*t))
+    // Passing under the nose drops a close subject from the aim cone.
+    // Ease only the vacant sight line, in inverse distance to keep the
+    // view change even. A live subject or a lock takes over immediately.
+    if(!combat||locked)near=0
+    else if(reach<30){near=reach;release=0}
+    else if(near){
+      release+=dt
+      const w=T.MathUtils.smoothstep(release,0,.14)
+      if(w===1)near=0
+      else reach=1/((1-w)/(length+near)+w/(length+reach))-length
+    }
     target.copy(pivot).addScaledVector(forward,reach).addScaledVector(up,kick*1.7)
     camera.lookAt(target)
     const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)

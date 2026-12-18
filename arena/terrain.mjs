@@ -120,7 +120,9 @@ export function terrain(scene, ortho) {
   scene.add(group)
   return {
     // Hide coarse 4u terrain block while measured higher-resolution free-flight plateau replaces its grade
-    surveyPeak(active) {
+    surveyPeak(active, id = 17) {
+      details.surveyPeak(active, id)
+      if (id !== 17) return
       if (active && !summitStreets) {
         summitStreets = peakWays()
         group.add(summitStreets)

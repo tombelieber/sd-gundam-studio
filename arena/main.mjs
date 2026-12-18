@@ -1,3 +1,4 @@
+import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
@@ -50,7 +51,10 @@ const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
   networkReport:()=>session?.link?.report(),
   networkRoute:()=>session?.link?.routeInfo(),
-  status:()=>({online:!!session?.link,flight:session?.state?.flight,room:session?.room}),
+  status:()=>({
+    online:!!session?.link,flight:session?.state?.flight,room:session?.room,
+    chart:session?.state?.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
+  }),
   edit(key){
     settings.save()
     configure(key)
@@ -97,7 +101,7 @@ function leave(){
   if(history.state?.playing||history.state?.panel)history.back()
   el('quick').focus({preventScroll:true})
 }
-function pause(){
+function pause(chart=false){
   if(!active()||ui.page)return
   session.paused=true
   session.shots?.suspend()
@@ -105,7 +109,8 @@ function pause(){
   session.pausedWeapon=controls.weapon
   session.link?.send({yaw:pilot().yaw,pitch:pilot().pitch,weapon:controls.weapon,stow:pilot().stow})
   controls.deactivate()
-  ui.pause()
+  if(chart===true&&session.state.airspace)ui.chart()
+  else ui.pause()
   sound.setVolume(opts.muted?0:opts.volume*.24)
 }
 function resume(){
@@ -127,6 +132,7 @@ function toggleHud(){
 function enter(){
   const p=pilot()
   if(session.mode==='flight'){
+    game.prepareFlight()
     session.state.airspace=freeAirspace()
     Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
   }
@@ -211,11 +217,18 @@ el('back').onclick=leave
 
 addEventListener('popstate',()=>{
   if(session){
-    if(active()&&!ui.page)pause()
+    if(ui.page==='chart')ui.dismiss()
+    else if(active()&&!ui.page)pause()
     else leave()
   }else ui.clear()
 })
 addEventListener('keydown',e=>{
+  if(e.code==='KeyM'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
+    !e.target?.isContentEditable&&!e.target?.matches?.('input, textarea, select')&&session?.state?.airspace){
+    if(ui.page==='chart')ui.dismiss()
+    else if(!ui.page)pause(true)
+    else if(ui.page==='pause')ui.chart(ui.pause)
+  }
   if(!e.repeat&&e.code==='KeyH'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey)toggleHud()
   if(e.code==='Escape'&&session?.finished)leave()
 })
@@ -313,6 +326,7 @@ async function init(){
   frame(performance.now())
   bar.value=100
   requestAnimationFrame(()=>{
+    preparePrograms(game.renderer,()=>!session)
     el('loading').style.opacity='0'
     el('loading').ariaBusy='false'
     setTimeout(()=>{el('loading').hidden=true;menu.ready()},350)

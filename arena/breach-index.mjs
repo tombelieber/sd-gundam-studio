@@ -1,4 +1,5 @@
 import { DataTexture, FloatType, RGBAFormat, Vector3 } from 'three'
+import { enclosedPanel } from './wan-chai-support.mjs'
 
 // Buckets are only a broad phase. Every candidate still gets an exact box
 // test against the simulation's world-space chunk, including hash collisions.
@@ -45,7 +46,7 @@ export function breachIndex(resolve) {
       const { x,y,z,w,h,d,hp,faces=0 } = chunk
       // Broken chunks encode exterior faces above 1.0. Only decorative trim
       // can overhang the shell. The solid facade cut stays at the collider.
-      const open = damage>=hp ? faces : 0
+      const open = damage>=hp && !enclosedPanel(id) ? faces : 0
       const strength = damage>=hp ? 1+open : damage/hp
       const ax = x-w/2-tolerance, bx = x+w/2+tolerance
       const ay = (chunk.plinth ?? y-h/2)-tolerance, by = y+h/2+tolerance

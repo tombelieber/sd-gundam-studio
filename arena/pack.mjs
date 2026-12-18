@@ -64,7 +64,7 @@ const common={bundle:true,minify:true,format:'esm',legalComments:'inline',target
 await build({...common,entryPoints:['arena/worker.mjs'],platform:'neutral',mainFields:['module','main'],external:['cloudflare:workers'],outfile:path.join(dest,'worker.mjs')})
 const bundle=await build({...common,entryPoints:['arena/main.mjs'],platform:'browser',loader:{'.css':'text'},write:false})
 const script=bundle.outputFiles[0].text
-const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','responsive'].map(file=>read(file+'.css')).join('\n'))
+const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','responsive','chart'].map(file=>read(file+'.css')).join('\n'))
   .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',write(script,'js'))
 if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+script))throw Error('Private source in game')
 fs.writeFileSync(path.join(site,'play.html'),html)

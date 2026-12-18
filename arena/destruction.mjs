@@ -1,4 +1,5 @@
 import { gridForId, gridOf, columns } from './chunk-layout.mjs'
+import { dropPanels } from './wan-chai-support.mjs'
 import { contactMargin as seam, nearBuildings } from './skyline-collision.mjs'
 import { boxes, DECK_X, DECK_Z } from './cover-layout.mjs'
 export { chunkById,chunkNeighbor,chunkBuilding } from './chunk-layout.mjs'
@@ -90,7 +91,7 @@ export function applyDamage(state,id,amount) {
   if(damage<=before || (!before&&previous.length>=MAX_DAMAGE_CHUNKS)) return []
   const rows=previous.slice(), changed=[]
   let full=false
-  function write(index,value) {
+  function write(index,value,owner=g) {
     const i=lowerBound(rows,index)
     if(rows[i]?.[0]===index) {
       if(rows[i][1]>=value) return
@@ -102,10 +103,11 @@ export function applyDamage(state,id,amount) {
       }
       rows.splice(i,0,[index,value])
     }
-    if(value===g.hp) changed.push(index)
+    if(value===owner.hp) changed.push(index)
   }
   write(id,damage)
   if(changed.length) cascade(g,id,rows,write)
+  if(changed.length) dropPanels(g,id,k=>chunkDamage(rows,k)>=g.hp,write)
   // Never publish half a collapse if a very long session exhausts the
   // ledger. The support holds at one HP until the room resets.
   if(full) {
@@ -155,6 +157,7 @@ export function traceStructures(a,b,rows,pad=0,best=Infinity,hit=null, airspace)
   const low=Math.min(a.y,b.y)-pad-seam, high=Math.max(a.y,b.y)+pad+seam
   function test(box,base) {
     if (airspace?.peak && box.peakProxy) return
+    if (airspace?.peakHomes && box.peakHomesProxy) return
     if(box.h<low) return
     const broad=entry(a,dx,dy,dz,box,base,pad)
     if(broad>=best) return

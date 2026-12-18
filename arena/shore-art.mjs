@@ -1,5 +1,6 @@
 import { shadeAtGrade } from './roads-shadow.mjs'
 import { cruiseTerminal } from './shore-kaitak.mjs'
+import { wanChaiFenders, wanChaiPierEdge } from './shore-wanchai-pier.mjs'
 import { promenade } from './shore-wanchai.mjs'
 import * as T from 'three'
 import { coast } from './shore-data.mjs'
@@ -19,6 +20,7 @@ import { plantings } from './shore-trees.mjs'
 import { nearBuildings } from './skyline-collision.mjs'
 
 function waterfront(stone, box, edge, fittings) {
+  if(wanChaiPierEdge(edge))return
   const { x, z, dx, dz, length } = edge
   const mx = x + dx * length / 2, mz = z + dz * length / 2
   // Rings run clockwise in Cartesian X/Z. Positive offsets go inland.
@@ -113,6 +115,7 @@ export function shores(scene, ortho) {
     }
   }
   for (const garden of gardens) stone.surface(garden, -.99, 0x688253, 43, true)
+  wanChaiFenders(stone,detail.box)
   cruiseTerminal(stone,detail.box)
   market(stone, detail.box)
   const western = westernMarket(fittings)

@@ -1,3 +1,4 @@
+import { terminal } from './survey-terminal.mjs'
 import { brickwork } from './survey-masonry.mjs'
 import { DoubleSide, MeshLambertMaterial, Vector3, Vector4 } from 'three'
 import { roomShader, occupancyShader } from './skyline-rooms.mjs'
@@ -61,7 +62,7 @@ const light = /* glsl */`
     bool jardine = jardineWindows(kind);
     bool exchange = abs(kind-16.)<.1;
     bool market = abs(kind-22.)<.1;
-    bool feature = abs(kind-7.)<.1 || market || abs(kind-23.)<.1;
+    bool feature = abs(kind-7.)<.1 || market || abs(kind-23.)<.1 || abs(kind-24.5)<.6;
     bool hotel = abs(kind-3.)<.1;
     bool tower = kind>4.5 && !feature && !hall;
     float lamp = evening*(.25+.75*dark);
@@ -93,6 +94,7 @@ const light = /* glsl */`
       vFace = n;
       base += streetLight(range);
     #endif
+    if (kind>23.5 && kind<25.5 && detailLevel>.5) return landing(base,albedo,n,view,vPoint,night,wet,footprint3,kind,range);
     if (market && detailLevel>.5) base = brickRelief(base,albedo,n,vPoint,districtSun,wet,night,1.,footprint3);
     if (abs(kind-23.)<.1 && detailLevel>.5) base = caseGlass(base,albedo,n,view,vPoint,night,wet,footprint3);
     if (abs(kind-12.)<.1) return mediaFacade(base,n,lamp);
@@ -412,7 +414,7 @@ export function districtWeather(shared) {
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
       const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
       const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
-      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + surveyPanels + centralLights + dayGlass + daySurvey + curtainOptics + brickwork + light + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + surveyPanels + centralLights + dayGlass + daySurvey + curtainOptics + brickwork + terminal + light + shader.fragmentShader.replace(
         '#include <map_fragment>', /* glsl */`
         #include <map_fragment>
         if (jardineWindows(vSurveyFace.z)) {

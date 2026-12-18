@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import { contact } from './contact.mjs';
+
+test('contact decals instancing, channels, filtering, and culling', () => {
+  const scene = new T.Scene();
+  const { update } = contact(scene);
+  const patches = scene.children.find((o) => o instanceof T.InstancedMesh);
+  const colorAttr = patches?.instanceColor;
+  assert.ok(patches instanceof T.InstancedMesh && patches.instanceMatrix.count === 10);
+  assert.ok(patches.material instanceof T.ShaderMaterial);
+  assert.match(patches.material.vertexShader, /instanceColor/);
+  assert.ok(colorAttr && patches.count === 0);
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 100);
+  camera.position.set(0, 10, 14);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const me = { x: 0, z: 0, y: 0, yaw: 0, dashing: true, team: 0, hp: 100 };
+  const enemy = { x: 2, z: 0, y: 0, yaw: 1, dashing: true, team: 1, hp: 100 };
+  const dead = { x: -2, z: 0, y: 0, yaw: 0, dashing: true, team: 1, hp: 0 };
+  const high = { x: 0, z: 2, y: 5.5, yaw: 0, dashing: true, team: 0, hp: 100 };
+  update(1, 0.016, camera, { night: 0 }, { players: [me, enemy, dead, high] }, me);
+  assert.ok(patches.instanceColor === colorAttr && patches.visible && patches.count === 2);
+  const c0 = new T.Color(), c1 = new T.Color();
+  patches.getColorAt(0, c0);
+  patches.getColorAt(1, c1);
+  assert.ok(c0.r > 0 && c0.g > 0 && c0.b === 0 && c1.r > 0 && c1.g > 0 && c1.b === 1);
+  update(2, 0.016, camera, { night: 0 }, { players: [{ ...me, x: 500, z: 500 }, { ...enemy, x: -500, z: 500 }] }, me);
+  assert.ok(patches.visible === false && patches.count === 0);
+});

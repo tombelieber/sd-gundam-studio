@@ -1,4 +1,5 @@
 import { matchLimits, southLimit } from './flight-limits.mjs'
+import { radarCourse } from './waypoint.mjs'
 import { relayAt } from './relay.mjs'
 import { landmarks } from './landmarks.mjs'
 import { boxes, DECK_X, DECK_Z, blocked } from './map.mjs'
@@ -195,7 +196,7 @@ function bezel(g,r,yaw,lang) {
 
 export function radar() {
   let map
-  function draw(ctx,state,me,x,y,r,yaw=me.yaw,lang='en') {
+  function draw(ctx, state, me, x, y, r, yaw = me.yaw, lang = 'en', stop = null) {
     if (r<20) return
     const limits=state.airspace??matchLimits
     const halfW=limits.x+360,halfH=(limits.south??limits.z)+360
@@ -222,7 +223,8 @@ export function radar() {
     ctx.save()
     ctx.rotate(-yaw)
     field(ctx,map,me,r,scale,state.damageChunks,limits)
-    objective(ctx,state,me,scale,r-5)
+    if (stop) radarCourse(ctx, stop, me, scale, r - 5)
+    else objective(ctx, state, me, scale, r - 5)
     ctx.restore()
     circle(ctx,0,0,(r-5)/2,null,'#cfecff44',.7)
     ctx.beginPath()

@@ -1,3 +1,4 @@
+import { peakPlaza, pavedStone } from './peak-plaza.mjs'
 // Approximate features: flat layered ribbons (0.02..0.055u) stand in for 3D curbs, rail profiles, ballast shoulders, granite joints and recessed cable groove.
 // rail width (0.016u cap / 0.026u base) is slightly widened for visibility while keeping exact 1.524m (0.3048u) inner gauge; haulage rollers/switches are omitted.
 // vertex-colored Lambert shading approximates crushed rock, granite and metallic rail sheen without textures; sharp bends clamp miter at 1.8x and cross-slopes use 2-3 bed strips.
@@ -185,6 +186,7 @@ const buildRoute = (b, kind, pts, rIdx) => {
 
 export function peakWays() {
   const b = createBuilder()
+  peakPlaza(b, peakGrade)
   let i = 0
   while (i < peakRoutes.length) {
     const [kind, raw] = peakRoutes[i]
@@ -201,6 +203,7 @@ export function peakWays() {
   geo.computeBoundingSphere()
   const mesh = new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true }))
   mesh.receiveShadow = true
+  pavedStone(mesh.material)
   mesh.castShadow = false
   mesh.name = 'Peak Tram and summit approaches'
   return mesh

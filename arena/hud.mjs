@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { course, drawCourse } from './waypoint.mjs'
 import {targeting} from './targeting.mjs'
 import {flightWarning} from './flight-warning.mjs'
 import {matchLimits} from './flight-limits.mjs'
@@ -78,18 +79,20 @@ function touchLayout(w,h,cockpit){
   const x=slim?w/2:middle
   let y=bottom-41*s
   if(y<h*.56&&h<500)y=80
-  return {left,x,y,s,tools,keys}
+  return { left, x, y, s, tools, keys, fire, guard, stick: rect('stick') }
 }
 export function hud(canvas){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
   let joined,layout,trail=1
+  let tracking = null
   function resize(){
     layout=undefined
     const d=Math.min(2,devicePixelRatio)
-    canvas.width=Math.round(innerWidth*d)
-    canvas.height=Math.round(innerHeight*d)
+    const w=Math.round(innerWidth*d),h=Math.round(innerHeight*d)
+    if(canvas.width!==w)canvas.width=w
+    if(canvas.height!==h)canvas.height=h
     g.setTransform(d,0,0,d,0,0)
     g.textBaseline='middle'
   }
@@ -99,6 +102,7 @@ export function hud(canvas){
     canvas.hidden=true
     trail=1
     joined=layout=undefined
+    tracking = null
   }
   resize()
   function draw(state,me,camera,events,dt,t,lang,weather,track,opts){
@@ -116,13 +120,14 @@ export function hud(canvas){
     if(opts.clean&&flight)return
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
     track.draw(g,lang)
-    if(flight&&!track.active&&opts.markers)bearing(g,w,h,me,camera,zh)
+    const stop = me.hp ? course(state, track.active) : null
+    if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)
     g.save()
     g.textBaseline='middle'
     const safe=opts.safe||0
     const rX=w-pad-radius
     const rY=Math.max(pad+radius,((w<510||tall&&touch)&&!flight?80:0)+radius)+safe
-    if(!track.active||w>610)map.draw(g,state,me,rX,rY,radius,me.yaw,lang)
+    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, lang, stop)
     if(!touch)layout=null
     else if(!layout||layout.cockpit!==opts.cockpit){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
@@ -178,25 +183,39 @@ export function hud(canvas){
       type(g,zh?'空域邊界，請轉向':'AIRSPACE LIMIT • TURN BACK',w/2,h*.29+14,15,gold)
     }
     const compactCockpit=opts.cockpit&&w<900
+    const blocked = stop ? [layout?.tools, layout?.keys, layout?.fire, layout?.guard, layout?.stick].filter(Boolean) : null
+    const reserve = stop ? (left, top, width, height) => blocked.push({ left, top, right: left + width, bottom: top + height }) : null
+    if (reserve) {
+      if (!track.active || w > 610) reserve(rX - radius - 4, rY - radius - 4, (radius + 4) * 2, (radius + 4) * 2)
+      if (!touch) reserve(pad, menuY, 98, 27)
+      const netH = opts.diagnostics ? 52 : 27
+      if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
+      else reserve(x, y, 150, netH)
+    }
     if(touch&&vertical&&w<620&&h<712&&!track.active){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
       fit(g,Math.max(x,tools.right+8)+146,y+(opts.diagnostics?56:31),1,()=>compact(g,me,zh,flight,opts,true))
+      reserve?.(Math.max(x, tools.right + 8), y + (opts.diagnostics ? 56 : 31), 152, 84)
     }else if(touch||w<550||compactCockpit){
       const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65,s:Math.min(1,(w-24)/296)}
       fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,flight,opts))
+      reserve?.(box.x - 146 * box.s, box.y, 292 * box.s, 41 * box.s)
     }else{
       const size=opts.cockpit?Math.min(scale,(w*.30-pad)/332):scale
       fit(g,pad,h-pad,size,()=>flight?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
       fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts))
+      reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
     }
+    if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
+    else tracking = null
     if(!me.hp){
       const time=me.respawn.toFixed(1)
       g.fillStyle='#140e1836';g.fillRect(0,0,w,h)
       plate(g,w/2-138,h/2-28,268,56,ink)
       type(g,(zh?'重新出擊　':'REDEPLOY IN   ')+time,w/2,h/2,25,'white','center',230,true)
     }else if(!touch&&!compactCockpit){
-      hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow)
+      hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow,!!state.airspace)
     }
     g.restore()
   }

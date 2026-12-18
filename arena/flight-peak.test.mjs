@@ -78,7 +78,7 @@ test('knockback, saved profile and Circuit use the correct independent limits',(
 })
 
 test('summit estate shells share the visual roof with feet, shots and local impact lookup',()=>{
-  const roofs=air.shells.slice(air.peakStart).filter(b=> !b.peak && b.z<=south(b.x))
+  const roofs=air.shells.slice(air.peakStart).filter(b=> !b.peak && !b.peakHomes && b.z<=south(b.x))
   assert.ok(roofs.length>=12)
   for(const b of roofs){
     const {x,z,h}=b

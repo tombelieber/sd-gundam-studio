@@ -51,6 +51,24 @@ function implosion(s, root) {
   ])
 }
 
+// Thin pieces release in groups as the plate bends. Keep each cluster
+// too brief to settle into a note. A rising edge and a torn rail leave
+// different patterns even when several strikes overlap.
+function splinters(s, at, span, count, gain, root) {
+  const modes = [[1, 1], [1.37, -.76], [1.94, .58], [2.68, -.4]]
+  for (let i = 0; i < count; i++) {
+    const scatter = ((i*719 + root) % 113) / 113
+    const t = ((i + .15 + .7*scatter) / count) ** 1.12
+    const energy = gain * 3.14 * t**.55 * (1-t)**1.35 * (.24 + .76 * scatter)
+    const hz = root * (.73 + .16 * t + .46 * ((i*47 + root) % 53) / 53)
+    for (const [ratio, force] of modes) {
+      const f = hz * ratio
+      const length = .021 * 2200 / f
+      s.bell(at + t*span, length, energy*force, f*1.035, f, .0003, .18)
+    }
+  }
+}
+
 export const impacts = {
   confirm(s) {
     punch(s, 116)
@@ -99,6 +117,17 @@ export const impacts = {
     punch(s, 83, 1.12)
     s.grit(.036, .273, 19, .87, .63)
     plate(s, .041, .35, 354, .81)
+    // A single continuous burn. The metal yields after the contact front.
+    splinters(s, .056, .168, 22, .31, 2250)
+    s.flow(.022, 2.91, 1.08, [
+      [0, 644, 0], [.024, 406, .68], [.082, 318, .93], [.118, 238, 1],
+      [.176, 167, .67], [.291, 143, 0]
+    ], .32)
+    s.motor(.031, .56, [
+      [0, 196, 0], [.044, 184, .72], [.104, 187, .92],
+      [.171, 148, .85], [.244, 110, .45], [.344, 98, 0]
+    ])
+    s.contour([[.004, 1.14], [.021, 1.02], [.047, .74], [.094, .93], [.166, 1.02], [.247, .86], [.311, 1]])
   },
   arcHit(s) {
     punch(s, 152, .91)
@@ -110,6 +139,17 @@ export const impacts = {
     plate(s, .017, .424, 386, 1.08)
     s.wash(.042, .131, 1.68, 5670, 719, .001)
     s.grit(.047, .31, 11, .91)
+    // Two pistons, two cuts. Keep the split just ahead of the recoil.
+    s.wash(.054, .049, 1.31, 3600, 900, .0006)
+    s.grit(.056, .047, 7, .7, .58)
+    s.bell(.056, .114, .51, 386, 167, .0022, .73)
+    splinters(s, .066, .142, 14, .53, 1447)
+    s.flow(.072, 12.4, .91, [
+      [0, 962, 0], [.018, 937, .93], [.062, 893, 1],
+      [.119, 878, .86], [.171, 847, .47], [.237, 788, 0]
+    ], .128)
+    s.contour([[.004, 1.21], [.011, 1], [.021, .29], [.042, .32], [.052, .68], [.057, 1.21],
+      [.072, 1.12], [.095, .87], [.162, .78], [.231, 1]])
   },
   coreHit(s) {
     implosion(s, 75)

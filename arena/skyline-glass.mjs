@@ -1,3 +1,4 @@
+import { rangeMaterials, rangeFog } from './skyline-distance.mjs'
 import { dayGlass, dayFins } from './day-glass.mjs'
 import { nightGlass } from './nightfall.mjs'
 import { districtGlass, districtVertex, localGlass } from './skyline-reflections.mjs'
@@ -312,6 +313,7 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   return face;
 }
 
+${rangeMaterials}
 void main() {
   float range = distance(cameraPosition,vPoint);
   float diffuse = max(0.,dot(vFace,sun));
@@ -330,14 +332,18 @@ void main() {
   vec3 glow = streetLight(range);
   light += glow;
   vec3 c;
-  if (vFinish.x>10.5) c = nearStructure(light,1.-smoothstep(45.,130.,range),vFinish.y);
+  if (vFinish.x>26.5) c = stadiumSkin(light,range);
+  else if (vFinish.x>10.5) c = nearStructure(light,1.-smoothstep(45.,130.,range),vFinish.y);
   else if (vFace.y>.5) c = roof(light,vFinish.y);
   else if (vFinish.x>5.5) c = equipment(light,1.-smoothstep(45.,130.,range),vFinish.y);
   else c = facade(light,sunny,vFinish.y,range);
+  if (vFace.y>.5 && vFinish.x<5.5 && vPoint.z< -451.) {
+    c = outerRoof(c,light,range);
+  }
   c += glow*.055;
   gl_FragColor = vec4(max(c,vec3(.0)),1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+  ${rangeFog}
 }
 `

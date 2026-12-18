@@ -6,6 +6,7 @@ import { sites } from './skyline-sites.mjs'
 import { surveyDistrictOf } from './survey-registry.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 import { isLand } from './shore.mjs'
+import { stadium } from './skyline-kaitak.mjs'
 import { northernDistricts } from './skyline-north.mjs'
 
 // An analytical daylight shadow per facade avoids extending the dynamic
@@ -70,6 +71,8 @@ export class Batch {
     // Four wall vertices and one roof vertex per exterior corner.
     this.points = new Float32Array(corners*5*stride)
   }
+
+  get vertexCount() { return this.size / stride }
 
   vertex(x,y,z, nx,ny,nz, u,v,w,h, kind,seed,cut) {
     const p = this.points
@@ -215,18 +218,43 @@ export function* districts() {
   }
 }
 
+// Six-byte header: X and Z int16, rise in world units, then ring size.
+// The high bit selects int16 instead of int8 offsets on large podiums.
+export function* northernOutlines() {
+  const packed = atob(northernDistricts)
+  const bytes = new Uint8Array(packed.length)
+  for (let i=0; i<bytes.length; i++) bytes[i] = packed.charCodeAt(i)
+  const records = new DataView(bytes.buffer)
+  for (let cursor=0; cursor<bytes.length;) {
+    const x = records.getInt16(cursor,true), z = records.getInt16(cursor+2,true)
+    const rise = bytes[cursor+4], corners = bytes[cursor+5]&127
+    const wide = bytes[cursor+5]>127
+    const offset = cursor+6
+    cursor = offset + corners*(wide?4:2)
+    const ring = []
+    for (let i=offset; i<cursor; i+=wide?4:2) {
+      const dx = wide ? records.getInt16(i,true) : records.getInt8(i)
+      const dz = wide ? records.getInt16(i+2,true) : records.getInt8(i+1)
+      ring.push(new Vector2(x+dx*.125,z+dz*.125))
+    }
+    yield { x,z,rise,ring }
+  }
+}
+
 // Beyond the flight boundary, extend the view to the Kowloon foothills.
 // This reduced, visual-only tier never enters the simulation or worker.
 export function* outerKowloon() {
   const rows = new Map()
   const shade = () => 0
-  for (const [x,z,w,d,rise] of northernDistricts) {
+  for (const {x,z,rise,ring} of northernOutlines()) {
     const ground = terrainHeight(x,z)
     if (!isLand(x,z) && ground <= -1) continue
     const sector = Math.floor(x/340)
     if (!rows.has(sector)) rows.set(sector,new Batch())
-    const a = x - w/2, b = x + w/2, c = z - d/2, e = z + d/2
-    const ring = [new Vector2(a,c),new Vector2(b,c),new Vector2(b,e),new Vector2(a,e)]
+    if (x===636 && z===-691) {
+      stadium(rows.get(sector),x,z,ground,ground+rise,ring)
+      continue
+    }
     const seed = Math.abs((x * 1237 + z * 1619) % 1009) / 1009
     rows.get(sector).prism(ring, Math.max(-3,ground-6),ground+rise, seed>.8 ? 1 : 2, seed, shade,0)
   }

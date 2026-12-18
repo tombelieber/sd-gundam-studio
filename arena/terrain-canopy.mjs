@@ -41,14 +41,22 @@ function leaves(map,breeze,sunlight) {
     shader.fragmentShader=fields+'uniform sampler2D foliageMap;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
         #include <color_fragment>
-        vec3 axes=leafAxis*leafAxis;
-        axes/=max(.001,dot(axes,vec3(1.)));
-        vec3 p=canopyCoord*.164;
-        vec4 branch=texture2D(foliageMap,p.zy)*axes.x
-          +texture2D(foliageMap,p.xz)*axes.y
-          +texture2D(foliageMap,p.xy)*axes.z;
-        vec2 shoot=canopyCoord.xz+vec2(.73,-.33)*canopyCoord.y;
-        vec4 leaf=texture2D(foliageMap,mat2(.81,.59,-.59,.81)*shoot*.784);
+        // Blend the triangle normal into radial weights to avoid streaks on vertical crown faces.
+        vec3 fCross = cross(dFdx(canopyCoord), dFdy(canopyCoord));
+        float fLen = length(fCross);
+        vec3 lAxis = normalize(leafAxis);
+        vec3 fAxis = fCross / max(fLen, 1e-10);
+        fAxis *= dot(fAxis, lAxis) < 0.0 ? -1.0 : 1.0;
+        vec3 nBlend = normalize(mix(lAxis, fAxis, step(1e-10, fLen) * 0.8));
+        vec3 axes = pow(max(abs(nBlend), vec3(1e-4)), vec3(4.0));
+        axes /= dot(axes, vec3(1.0));
+        vec3 p = canopyCoord * 0.183;
+        vec4 branch = texture2D(foliageMap, p.zy) * axes.x + texture2D(foliageMap, p.xz) * axes.y + texture2D(foliageMap, p.xy) * axes.z;
+        mat3 obl = mat3(0.666667, 0.333333, 0.666667, -0.666667, 0.666667, 0.333333, 0.333333, 0.666667, -0.666667);
+        vec3 q = obl * (canopyCoord * 0.347) + vec3(0.37, 0.61, 0.19);
+        vec3 oW = pow(max(abs(obl * nBlend), vec3(1e-4)), vec3(4.0));
+        oW /= dot(oW, vec3(1.0));
+        vec4 leaf = texture2D(foliageMap, q.zy) * oW.x + texture2D(foliageMap, q.xz) * oW.y + branch * oW.z;
         float coverage=branch.a*.73+leaf.a*.23+leaf.b*.09;
         float fine=1.-smoothstep(100.,360.,length(vViewPosition));
         float edge=1.-max(0.,dot(normalize(vNormal),normalize(vViewPosition)));
@@ -62,7 +70,7 @@ function leaves(map,breeze,sunlight) {
         normal=normalize(normal+mat3(viewMatrix)*vec3(branch.r-.5,leaf.r-.5,leaf.b-.5)*.56);
       `)
   }
-  material.customProgramCacheKey=()=>'peak-hardwoods-v2'
+  material.customProgramCacheKey=()=>'peak-hardwoods-v3'
   material.addEventListener('dispose',()=>map.dispose())
   return material
 }
@@ -124,7 +132,7 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
     delete tile.sites
   }
   const mesh=new T.Mesh(g,material)
-  const detail=understorey()
+  const detail=understorey(breeze,sunlight)
   mesh.add(detail.mesh)
   mesh.name='Peak canopy'
   mesh.frustumCulled=false
@@ -140,6 +148,10 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
   setQuality(2)
   return {
     mesh,setQuality,
+    surveyPeak(active, id = 17) {
+      detail.surveyPeak(active, id)
+      dirty=true
+    },
     update(t,camera,weather) {
       breeze.value.set((weather?.windX??1)*.008,(weather?.windZ??0)*.012,t*1.68,0)
       clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)

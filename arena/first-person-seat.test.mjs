@@ -136,3 +136,47 @@ test('docked rifle hides holstered pieces and remounts on draw and shot', () => 
   })
   stroke(ctx, 2, {id: 0, type: 'shot', weapon: 2, hand: 1}, 'R')
 })
+
+test('an interrupted shoulder transfer cannot equip the other hand in the cockpit', () => {
+  const ctx = setup(), {gear} = ctx.pilot.mesh.userData
+  for(const [id, weapon, side, spare] of [['left',10,'L','R'],['right',9,'R','L'],['left',10,'L','R']]){
+    const free = ctx.pilot.byName['Set.' + spare]
+    free.scale.setScalar(.82)
+    free.position.set(.31, .24, .85)
+    const held = ctx.pilot.byName['Set.' + side]
+    held.scale.setScalar(1)
+    held.position.set(0, -.239, .195)
+    Object.assign(gear, {id, phase:'attack'})
+    ctx.pilot.mesh.userData.cue = {weapon, key:'rifle' + side, weight:1, elapsed:0}
+    const view = stroke(ctx, weapon, {id:0,type:'shot',weapon,hand:weapon - 8}, side, spare)
+    assert.equal(part(view, 'hand ' + spare).visible, true)
+  }
+  for(const id of ['core','waist','wings']){
+    gear.id = id
+    const view = ctx.step(8, [], 1)
+    for(const s of ['L','R'])assert.equal(part(view, 'rifle ' + s).visible, false)
+  }
+})
+
+test('belt transfer preserves full-scale rifle and palm contact on either wrist', () => {
+  const {pilot, step} = setup()
+  pilot.bones = pilot.mesh.skeleton.bones
+  pilot.asset.poses = {rest:pilot.bones.map(b=>({p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}))}
+  for(const s of ['L','R']){
+    const set = pilot.byName['Set.' + s]
+    set.position.set(.37,.24,.91)
+    set.rotateX(.81)
+    set.scale.setScalar(.63)
+  }
+  pilot.root.updateMatrixWorld(true)
+  const view = step(2, [], 0)
+  for(const s of ['L','R']){
+    const set = pilot.byName['Set.' + s], home = pilot.asset.poses.rest[pilot.bones.indexOf(set)]
+    const hand = part(view, 'hand ' + s), gun = part(view, 'rifle ' + s)
+    const palm = hand.matrix.clone().multiply(set.parent.matrixWorld).multiply(new T.Matrix4().compose(home.p,home.q,home.s))
+    const grip = gun.matrix.clone().multiply(set.matrixWorld)
+    sameMat(palm, grip)
+    sameMat(hand.matrix, part(view, 'cuff ' + s).matrix)
+    near(grip.getMaxScaleOnAxis(), .338, 1e-7)
+  }
+})

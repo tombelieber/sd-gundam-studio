@@ -16,6 +16,7 @@ export function guide(t){
     ['F','Hold guard • uses boost on hit','長按開盾，受擊消耗推進力'],
     ['G','Left, right or both shields','左盾、右盾或雙盾'],
     ['X','Stow or draw','收起或拔出武裝'],
+    ['M','Open the map and choose a destination in free flight','自由飛行時開啟地圖，選擇目的地'],
     ['H','Hide instruments in free flight','自由飛行時隱藏儀表'],
     ['Tab','Hold for team stats','按住查看戰績'],
     ['Esc','Open menu','選單']

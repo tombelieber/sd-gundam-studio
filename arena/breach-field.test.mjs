@@ -123,3 +123,15 @@ test('one scene shares a mask across colour and depth without affecting another 
   custom.dispose()
   otherMaterial.dispose()
 })
+
+test('raised infill panels cut the measured face without tearing holes in neighbouring offices',()=>{
+  const index=breachIndex(chunkById)
+  for(let id=30340;id<=30343;id++) {
+    const {x,y,z,w,h,hp}=chunkById(id)
+    index.update([[id,hp]])
+    assert.equal(sample(index.uniforms,x,y+h/2,z,true),1)
+    assert.equal(sample(index.uniforms,x,y+h/2+.2,z,true),0)
+    assert.equal(sample(index.uniforms,x+w/2+.2,y,z,true),0)
+  }
+  index.dispose()
+})

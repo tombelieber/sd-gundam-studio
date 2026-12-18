@@ -1,69 +1,335 @@
+import { austinGrade } from './austin-grade.mjs'
+import { buildTrunkGeometry } from './terrain-forks.mjs'
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import { boughs } from './terrain-boughs.mjs'
+import { peakGrade } from './peak-grade.mjs'
+import { terrainHeight } from './terrain-height.mjs'
 
-// Branches and smaller leaf groups only resolve while flying close to the
-// treetops. They share their parent tree's roots, palette and shadow.
-export function understorey() {
-  const origin=new T.Vector3(0,-1.22,0), fork=new T.Vector3(.016,.04,-.042)
-  const up=new T.Vector3(0,1,0), pieces=[]
-  const max=540
-  function stem(a,b,r0,r1) {
-    const delta=b.clone().sub(a)
-    const mid=a.clone().lerp(b,.5)
-    const twig=new T.CylinderGeometry(r1,r0,delta.length(),4,1,true)
-    twig.applyQuaternion(new T.Quaternion().setFromUnitVectors(up,delta.normalize()))
-    twig.translate(mid.x,mid.y,mid.z)
-    pieces.push(twig)
+const MAX_TRUNKS_HIGH = 540
+const MAX_TRUNKS_MED = 210
+const MAX_BOUGHS_HIGH = 384
+const MAX_BOUGHS_MED = 176
+const MAX_D2 = 94 * 94
+const FADE_NEAR2 = 53 * 53
+
+const smoothstep = (e0, e1, x) => {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
+  return t * t * (3 - 2 * t)
+}
+
+const byDist = (a, b) => a.d2 - b.d2
+
+const writeMatrix = (arr, offset, x, y, z, ca, sa, sx, sy, sz) => {
+  arr[offset] = ca * sx
+  arr[offset + 1] = 0
+  arr[offset + 2] = -sa * sx
+  arr[offset + 3] = 0
+  arr[offset + 4] = 0
+  arr[offset + 5] = sy
+  arr[offset + 6] = 0
+  arr[offset + 7] = 0
+  arr[offset + 8] = sa * sz
+  arr[offset + 9] = 0
+  arr[offset + 10] = ca * sz
+  arr[offset + 11] = 0
+  arr[offset + 12] = x
+  arr[offset + 13] = y
+  arr[offset + 14] = z
+  arr[offset + 15] = 1
+}
+
+
+export function understorey(breeze, sunlight) {
+  const eye = new T.Vector3(9999, 9999, 9999)
+  const mesh = new T.Group()
+  mesh.visible = false
+  mesh.userData.noReflection = true
+
+  const trunks = new T.InstancedMesh(
+    buildTrunkGeometry(),
+    new T.MeshLambertMaterial({ color: 0xffffff }),
+    MAX_TRUNKS_HIGH
+  )
+  trunks.name = 'Hardwood trunks and forks'
+  trunks.count = 0
+  trunks.visible = false
+  trunks.frustumCulled = false
+  trunks.userData.noReflection = true
+  mesh.add(trunks)
+
+  let leaves = null
+  let graded = false
+  let raised = false
+  const pool = []
+  const candidates = []
+  const tmpColor = new T.Color()
+
+  const hide = () => {
+    trunks.count = 0
+    trunks.visible = false
+    if (leaves) {
+      leaves.count = 0
+      leaves.visible = false
+    }
+    mesh.visible = false
   }
-  stem(origin,fork,.083,.045)
-  for(let i=0;i<4;i++) {
-    const angle=2.4*i
-    stem(fork,new T.Vector3(Math.cos(angle)*.67,.43+i*.048,Math.sin(angle)*.67),.041,.013)
+
+  const surveyPeak = (active, id = 17) => {
+    if (id === 19) raised = Boolean(active)
+    else graded = Boolean(active)
   }
-  const mesh=new T.InstancedMesh(mergeGeometries(pieces),new T.MeshLambertMaterial({color:0x46382b}),max)
-  mesh.count=0
-  mesh.frustumCulled=false
-  mesh.userData.noReflection=true
-  mesh.name='Hardwood trunks and forks'
-  const matrix=new T.Matrix4(), scale=new T.Vector3(), eye=new T.Vector3(9999,9999,9999)
-  const candidates=[]
-  function update(layout,patches,camera,quality,n) {
+
+  const update = (layout, patches, camera, quality, n) => {
     eye.copy(camera.position)
-    candidates.length=0
-    mesh.count=0
-    mesh.visible=quality>0
-    if (!mesh.visible) return n
-    const sites=layout[0].src,colors=layout[1].src,shadows=layout[2].src
-    for(const tile of patches.values()) {
-      if(!tile.visible || tile.sphere.distanceToPoint(eye)>94) continue
-      for(let i=tile.from;i<tile.from+tile.visible;i++) {
-        const dist=(sites[4*i]-eye.x)**2+(sites[4*i+1]-eye.y)**2+(sites[4*i+2]-eye.z)**2
-        if(dist<94**2) candidates.push({i,dist})
+
+    const posSrc = layout[0].src
+    const posArr = layout[0].attr.array
+    const colSrc = layout[1].src
+    const colArr = layout[1].attr.array
+    const shdSrc = layout[2].src
+    const shdArr = layout[2].attr.array
+
+    const active = quality > 0
+    const ex = eye.x
+    const ey = eye.y
+    const ez = eye.z
+    let cursor = 0
+    let candCount = 0
+
+    for (const tile of patches.values()) {
+      const vis = tile.visible | 0
+      if (vis <= 0) continue
+      const base = cursor
+      cursor += vis
+
+      const sphere = tile.sphere
+      const nearTile = active && (!sphere || sphere.distanceToPoint(eye) < 96)
+      const peakTile = graded && (
+        !sphere ||
+        (Math.abs(sphere.center.x + 340) <= 20 + sphere.radius &&
+          Math.abs(sphere.center.z - 450) <= 26 + sphere.radius)
+      )
+      const austinTile = raised && (!sphere || (Math.abs(sphere.center.x + 415) <= 15 + sphere.radius && Math.abs(sphere.center.z - 414) <= 14 + sphere.radius))
+      if (!nearTile && !peakTile && !austinTile) continue
+
+      const from = tile.from
+      for (let k = 0; k < vis; k++) {
+        const s = from + k
+        const p = base + k
+        const s4 = s * 4
+        const x = posSrc[s4]
+        let y = posSrc[s4 + 1]
+        const z = posSrc[s4 + 2]
+
+        if (peakTile && x > -360 && x < -320 && z > 424 && z < 476) {
+          y += peakGrade(x, z) - terrainHeight(x, z)
+          posArr[p * 4 + 1] = y
+        }
+
+        if (austinTile && x > -430 && x < -400 && z > 400 && z < 428) {
+          y += Math.max(0, austinGrade(x, z) - terrainHeight(x, z))
+          posArr[p * 4 + 1] = y
+        }
+        if (nearTile) {
+          const dx = x - ex
+          const dy = y - ey
+          const dz = z - ez
+          const d2 = dx * dx + dy * dy + dz * dz
+          if (d2 < MAX_D2) {
+            let c = pool[candCount]
+            if (!c) {
+              c = { s: 0, p: 0, x: 0, y: 0, z: 0, r: 0, d2: 0 }
+              pool[candCount] = c
+            }
+            c.s = s
+            c.p = p
+            c.x = x
+            c.y = y
+            c.z = z
+            c.r = posSrc[s4 + 3]
+            c.d2 = d2
+            candidates[candCount++] = c
+          }
+        }
       }
     }
-    candidates.sort((a,b)=>a.dist-b.dist)
-    const sitesOut=layout[0].attr.array, colorsOut=layout[1].attr.array, shadowsOut=layout[2].attr.array
-    for(const {i,dist} of candidates) {
-      if(mesh.count>=max || (quality===1&&mesh.count>=210)) break
-      const x=sites[i*4],y=sites[i*4+1],z=sites[i*4+2],r=sites[i*4+3]
-      const angle=x*1.81-z*.328
-      const fade=1-T.MathUtils.smoothstep(dist,53**2,94**2)
-      matrix.makeRotationY(-angle).scale(scale.set(r*fade,r,r*fade)).setPosition(x,y,z)
-      mesh.setMatrixAt(mesh.count++,matrix)
-      for(let j=0;j<6&&n*4<sitesOut.length;j++,n++) {
-        const a=angle+2.4*j
-        const reach=r*(.60+.16*Math.sin(angle*5+j))
-        sitesOut[n*4]=x+Math.cos(a)*reach
-        sitesOut[n*4+1]=y+r*(.29+.24*Math.cos(angle-j))
-        sitesOut[n*4+2]=z+Math.sin(a)*reach
-        sitesOut[n*4+3]=r*(.33+.14*Math.sin(angle+j))*fade
-        for(let c=0;c<3;c++) colorsOut[n*3+c]=colors[i*3+c]*(.81+.35*Math.cos(x+j))
-        shadowsOut[n*2]=shadows[i*2]
-        shadowsOut[n*2+1]=shadows[i*2+1]
+
+    if (!active || candCount === 0) {
+      hide()
+      return n
+    }
+
+    candidates.length = candCount
+    if (candCount > 1) candidates.sort(byDist)
+
+    const high = quality > 1
+    const maxTrunks = high ? MAX_TRUNKS_HIGH : MAX_TRUNKS_MED
+    const maxBoughs = high ? MAX_BOUGHS_HIGH : MAX_BOUGHS_MED
+    const trunkLimit = candCount < maxTrunks ? candCount : maxTrunks
+    const cap = Math.min(
+      (posArr.length / 4) | 0,
+      (colArr.length / 3) | 0,
+      (shdArr.length / 2) | 0
+    )
+
+    const sv = sunlight && sunlight.value
+    const sunX = sv ? sv.x : 0.6
+    const sunY = sv ? sv.y : 0.6
+    const sunZ = sv ? sv.z : 0.5
+    const sunW = sv ? Math.max(0, Math.min(1, sv.w)) : 1
+    const sunSlope = sunY / Math.max(Math.hypot(sunX, sunZ), 1e-4)
+
+    const trunkMatArr = trunks.instanceMatrix.array
+    let trunkCount = 0
+    let boughCount = 0
+    let out = n
+
+    for (let i = 0; i < trunkLimit; i++) {
+      const c = candidates[i]
+      const s = c.s
+      const p = c.p
+      const x = c.x
+      const y = c.y
+      const z = c.z
+      const r = c.r
+      const d2 = c.d2
+
+      const distFade = 1 - smoothstep(FADE_NEAR2, MAX_D2, d2)
+      const trunkRank = 1 - smoothstep(maxTrunks * 0.75, maxTrunks, i)
+      const trunkFade = distFade * trunkRank
+
+      const angle = x * 1.81 - z * 0.328
+      const seed = x * 0.73 + z * 1.37
+      const ca = Math.cos(angle)
+      const sa = Math.sin(angle)
+      const h1 = Math.sin(seed * 1.9)
+      const h2 = Math.cos(seed * 2.7)
+      const h3 = Math.sin(seed * 3.7)
+
+      const s2 = s * 2
+      const s3 = s * 3
+      const cr = colSrc[s3]
+      const cg = colSrc[s3 + 1]
+      const cb = colSrc[s3 + 2]
+      const shdX = shdSrc[s2]
+      const shdY = shdSrc[s2 + 1]
+
+      const occ = sunX >= 0 ? shdX : shdY
+      const visSun = smoothstep(occ - 0.08, occ + 0.14, sunSlope)
+      const sunLit = 1 - (1 - visSun) * 0.48 * sunW
+
+      writeMatrix(
+        trunkMatArr,
+        trunkCount * 16,
+        x,
+        y,
+        z,
+        ca,
+        sa,
+        r * (0.9 + 0.18 * h1) * trunkFade,
+        r * (0.94 + 0.12 * h3),
+        r * (0.9 + 0.18 * h2) * trunkFade
+      )
+      const bv = (0.9 + 0.14 * h2) * sunLit
+      tmpColor.setRGB(0.048 * bv, 0.036 * bv, 0.025 * bv)
+      trunks.setColorAt(trunkCount, tmpColor)
+      trunkCount++
+
+      const inRidge = x > -535 && x < -230 && z > 223 && z < 550
+      if (inRidge) {
+        if (r > 0.53 && boughCount < maxBoughs) {
+          const dist = Math.sqrt(d2)
+          const boughRank = 1 - smoothstep(maxBoughs * 0.75, maxBoughs, boughCount)
+          const lod = (1 - smoothstep(35, 73, dist)) * boughRank
+          const leafFade = distFade * boughRank
+
+          if (leafFade > 0.005) {
+            if (!leaves) {
+              leaves = boughs(MAX_BOUGHS_HIGH, breeze, sunlight)
+              leaves.frustumCulled = false
+              leaves.userData.noReflection = true
+              mesh.add(leaves)
+            }
+
+            writeMatrix(
+              leaves.instanceMatrix.array,
+              boughCount * 16,
+              x,
+              y,
+              z,
+              ca,
+              sa,
+              r * (0.95 + 0.1 * h2) * leafFade,
+              r * (0.94 + 0.12 * h1) * leafFade,
+              r * (0.95 + 0.1 * h3) * leafFade
+            )
+
+            const fv1 = Math.sin(x * 0.173 + z * 0.219)
+            const fv2 = Math.cos(x * 0.311 - z * 0.147)
+            const baseR = cr > 0 ? cr : 0.055
+            const baseG = cg > 0 ? cg : 0.095
+            const baseB = cb > 0 ? cb : 0.028
+            tmpColor.setRGB(
+              Math.max(0.008, baseR * (1.34 + 0.18 * fv1 + 0.04 * fv2) * sunLit),
+              Math.max(0.012, baseG * (1.04 + 0.11 * fv1 - 0.03 * fv2) * sunLit),
+              Math.max(0.004, baseB * (1.04 - 0.13 * fv1 - 0.05 * fv2) * sunLit)
+            )
+            leaves.setColorAt(boughCount, tmpColor)
+
+            if (lod > 0) {
+              const shrink = 0.34 + 0.12 * (0.5 + 0.5 * h3)
+              posArr[p * 4 + 3] = r * (1 - shrink * lod)
+              const dark = 1 - 0.31 * lod
+              const p3 = p * 3
+              colArr[p3] = cr * dark
+              colArr[p3 + 1] = cg * dark
+              colArr[p3 + 2] = cb * dark
+            }
+            boughCount++
+          }
+        }
+      } else if (trunkFade > 0.01 && out + 6 <= cap) {
+        for (let j = 0; j < 6; j++) {
+          const az = angle + j * 2.4
+          const sr = r * (0.33 + 0.14 * Math.sin(seed + j)) * trunkFade
+          const reach = r * (0.60 + 0.16 * Math.sin(seed * 5 + j))
+          const o4 = out * 4
+          const o3 = out * 3
+          const o2 = out * 2
+          posArr[o4] = x + Math.cos(az) * reach
+          posArr[o4 + 1] = y + r * (0.29 + 0.24 * Math.cos(angle - j))
+          posArr[o4 + 2] = z + Math.sin(az) * reach
+          posArr[o4 + 3] = sr
+          const cv = 0.94 + 0.08 * Math.sin(seed * 2.3 + j * 1.7)
+          colArr[o3] = cr * cv
+          colArr[o3 + 1] = cg * (cv + 0.02)
+          colArr[o3 + 2] = cb * (cv - 0.02)
+          shdArr[o2] = shdX
+          shdArr[o2 + 1] = shdY
+          out++
+        }
       }
     }
-    mesh.instanceMatrix.needsUpdate=true
-    return n
+
+    trunks.count = trunkCount
+    trunks.visible = trunkCount > 0
+    if (trunkCount > 0) {
+      trunks.instanceMatrix.needsUpdate = true
+      if (trunks.instanceColor) trunks.instanceColor.needsUpdate = true
+    }
+
+    if (leaves) {
+      leaves.count = boughCount
+      leaves.visible = boughCount > 0
+      if (boughCount > 0) {
+        leaves.instanceMatrix.needsUpdate = true
+        if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true
+      }
+    }
+
+    mesh.visible = trunkCount > 0 || boughCount > 0
+    return out
   }
-  return {mesh,eye,update}
+
+  return { mesh, eye, update, surveyPeak }
 }

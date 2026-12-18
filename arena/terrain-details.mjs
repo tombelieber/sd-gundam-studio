@@ -105,6 +105,7 @@ export function hillDetails(group,shade,sunlight) {
   group.add(canopy.mesh)
   return {
     setQuality:canopy.setQuality,
+    surveyPeak:canopy.surveyPeak,
     update(t,camera,weather) {
       const blink=Math.cos(t*4.6) > .31
       beacons.material.color.setScalar((blink?3:.075)*(1+(weather?.night??0)))

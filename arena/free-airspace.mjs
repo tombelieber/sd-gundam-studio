@@ -1,3 +1,4 @@
+import { peakHomes } from './peak-homes.mjs'
 import { peakSurfaces } from './peak-surface.mjs'
 import {northPointCutwaters} from './shore-north-point-cutwaters.mjs'
 import {northPointBearings} from './shore-north-point-bearings.mjs'
@@ -42,7 +43,7 @@ export function freeAirspace() {
 
   // The widened heads and narrow approaches leave two real cutouts per pier.
   // Keep the rendered ring intact where it extends across the flight limit.
-  function registerHull({id,base,h,outline, peak = false}) {
+  function registerHull({id,base,h,outline, peak = false, peakHomes = false}) {
     let left=Infinity,right=-Infinity,north=Infinity,south=-Infinity
     for(const [x,z] of outline) {
       left=Math.min(left,x)
@@ -51,8 +52,8 @@ export function freeAirspace() {
       south=Math.max(south,z)
     }
     const hw=(right-left)/2,hd=(south-north)/2
-    if (peak) {
-      southern.push({ peak: true, x: left + hw, z: north + hd, hw, hd, w: 2 * hw, d: 2 * hd, base, h, outline })
+    if (peak || peakHomes) {
+      southern.push({ peak, peakHomes, x: left + hw, z: north + hd, hw, hd, w: 2 * hw, d: 2 * hd, base, h, outline })
       firstZ = Math.min(firstZ, north)
       top = Math.max(top, h)
       return
@@ -75,6 +76,7 @@ export function freeAirspace() {
   eastContacts(registerHull,register,x+range)
   fortressContacts(registerHull)
   peakSurfaces((part) => registerHull({ ...part, peak: true }))
+  peakHomes((part) => registerHull({ ...part, peakHomes: true }))
   const peakStart=shells.length
   shells.push(...southern)
   return {...freeLimits,shells,firstX,firstZ,peakStart,top,span}

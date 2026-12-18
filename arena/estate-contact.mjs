@@ -23,6 +23,7 @@ export function localBuildings(region,x,z,pad,out) {
   for(let i=start(region,x,z,pad);i<region.shells.length;i++){
     const b=region.shells[i]
     if (b.peak && !region.peak) continue
+    if (b.peakHomes && !region.peakHomes) continue
     if(contains(b,x,z,pad))out.push(b)
   }
 }
@@ -32,6 +33,7 @@ export function estateFloor(region,x,z,pad,y,height,top) {
   for(let i=start(region,x,z,pad);i<region.shells.length;i++){
     const b=region.shells[i]
     if (b.peak && !region.peak) continue
+    if (b.peakHomes && !region.peakHomes) continue
     if (b.h<=top || y+height<=b.base+1e-6 || (height===0&&y<b.h-1e-6)) continue
     if (contains(b,x,z,pad)) top=b.h
   }
@@ -43,6 +45,7 @@ export function estateCeiling(region,x,z,pad,y,limit) {
   for(let i=start(region,x,z,pad);i<region.shells.length;i++){
     const b=region.shells[i]
     if (b.peak && !region.peak) continue
+    if (b.peakHomes && !region.peakHomes) continue
     if (b.base>=y+3.2-1e-6 && b.base<limit && contains(b,x,z,pad)) limit=b.base
   }
   return limit
@@ -59,6 +62,7 @@ export function estateHit(region,a,end,pad,best) {
   for(let i=first;i<region.shells.length;i++){
     const b=region.shells[i]
     if (b.peak && !region.peak) continue
+    if (b.peakHomes && !region.peakHomes) continue
     if (b.h<low || b.base>hi || b.x+b.hw<left || b.x-b.hw>right || b.z+b.hd<north || b.z-b.hd>south) continue
     if (b.outline) {
       best=Math.min(best,contact(b.outline,b.base,b.h,a,end,pad))

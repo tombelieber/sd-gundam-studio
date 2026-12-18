@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {rangeFog} from './skyline-distance.mjs'
 import {housingPlan} from './estate-plan.mjs'
 import {outerCoast} from './terrain-coast.mjs'
 import {matchHorizonContrast} from './terrain-horizon.mjs'
@@ -47,12 +48,12 @@ function lowlands(ortho) {
 function tenements(twilight) {
   const material=new T.MeshLambertMaterial()
   material.onBeforeCompile=shader=>{
-    matchHorizonContrast(shader)
     shader.uniforms.twilight=twilight
-    const common='varying vec4 apartments; varying vec2 slab;\n'
+    const common='varying vec4 apartments; varying vec2 slab; varying vec3 vPoint;\n'
     shader.vertexShader=common+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vec3 dim=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+      vPoint=(instanceMatrix*vec4(position,1.)).xyz;
       vec3 lot=instanceMatrix[3].xyz;
       float seed=fract(dot(lot.xz,vec2(.17631,.61026)));
       float axis=abs(normal.x)>.5 ? dim.z:dim.x;
@@ -87,9 +88,23 @@ function tenements(twilight) {
       `).replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
         totalEmissiveRadiance+=mix(vec3(1.,.57,.24),vec3(.52,.78,1.),apartments.z)*twilight*windows*.71;
+      `).replace('#include <fog_fragment>', `
+        #if defined(USE_FOG) && defined(FOG_EXP2)
+          float range=distance(cameraPosition,vPoint);
+          vec3 sun=vec3(0.,1.,0.);
+          #if NUM_DIR_LIGHTS > 0
+            sun=inverseTransformDirection(directionalLights[0].direction,viewMatrix);
+          #endif
+          // twilight tracks the evening transition. The fog density carries
+          // the cloud cover used for the scene's dry-to-storm transition.
+          float cloud=clamp((fogDensity-.00089-.00015*twilight)/.00124,0.,1.);
+          vec2 climate=vec2(cloud,twilight);
+          float night=smoothstep(.5,1.,twilight);
+        #endif
+        ${rangeFog}
       `)
   }
-  material.customProgramCacheKey=()=>'hillside-districts'
+  material.customProgramCacheKey=()=>'hillside-districts-air'
   return material
 }
 

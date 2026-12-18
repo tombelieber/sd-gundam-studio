@@ -77,14 +77,15 @@ export async function airspace(canvas,paths,progress){
   await yieldToBrowser()
   const districts=surveyDistricts(scene,paths,(id, visible = true) => {
     city.onReady(id, visible)
-    if (id === 17) relief.surveyPeak(visible)
+    if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
   },city.uniforms)
   const relief=terrain(scene,hills)
   await yieldToBrowser()
   const quays=shores(scene,ground)
   await yieldToBrowser()
-  const building=[relief,quays,signs,roads(scene,pavement),city,landmarks,crowds(scene),districts]
+  const streets=roads(scene,pavement)
+  const building=[relief,quays,signs,streets,city,landmarks,crowds(scene),districts]
   progress(.72)
   await yieldToBrowser()
   const traffic=boats(scene),clouds=rain(scene)
@@ -101,13 +102,20 @@ export async function airspace(canvas,paths,progress){
   const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   let q=2,mode='auto',slow=0,fast=0,clock=0
+  let width=0,height=0,pixel=0
   function resize(){
     camera.aspect=innerWidth/innerHeight
     camera.updateProjectionMatrix()
     const limit=[.85,1.5,2.7][q]*1e6
     const ratio=Math.min(devicePixelRatio,[1,1.4,2][q],Math.sqrt(limit/(innerWidth*innerHeight)))
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(innerWidth,innerHeight,false)
+    // A pixel ratio change through setPixelRatio also resizes the old
+    // viewport. Apply both dimensions once, including on monitor changes.
+    if(width!==innerWidth||height!==innerHeight||pixel!==ratio){
+      width=innerWidth
+      height=innerHeight
+      pixel=ratio
+      renderer.setDrawingBufferSize(width,height,pixel)
+    }
     optics.resize(q)
   }
   function set(q2){
@@ -215,6 +223,19 @@ export async function airspace(canvas,paths,progress){
   progress(.96)
   await pod.prepare(renderer)
   damage.prepare()
-  return {draw,reset,track,angles,resize,quality,camera,cycle:flight.cycle,renderer,
+  let linked=false
+  function prepareFlight(){
+    if(linked)return
+    // Start the harbour-only variants before the first active frame. No
+    // district streaming, shadow draw or gameplay update is needed here.
+    const target=renderer.getRenderTarget()
+    renderer.setRenderTarget(optics.frameBuffer??null)
+    try{
+      traffic.prepareFlight(renderer,camera)
+      streets.prepareFlight(renderer,camera)
+      linked=true
+    }finally{renderer.setRenderTarget(target)}
+  }
+  return {draw,reset,prepareFlight,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,get q(){return q},get clock(){return clock}}
 }

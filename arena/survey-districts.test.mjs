@@ -10,6 +10,9 @@ import { structures, buildings } from './skyline-collision.mjs'
 import { gridOf } from './chunk-layout.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
+function startupIds(registry, failedId) {
+  return registry.filter(entry=>!entry.flightOnly&&entry.id!==failedId).map(entry=>entry.id)
+}
 function packet() {
   return { geometry: new BufferGeometry(), map: new Texture(), scale: 1, min: [1,2,3] }
 }
@@ -116,7 +119,7 @@ test('a successful base alone retires a fallback, with bounded parallelism and o
   assert.equal(ready.length,0)
   await group.ready
   assert.equal(peak,2)
-  assert.deepEqual(ready,ids.filter(id=>id!==2 && id!==17))
+  assert.deepEqual(ready,startupIds(surveyRegistry, 2))
   assert.equal(scene.children.length,ready.length)
   group.dispose()
   assert.equal(scene.children.length,0)
@@ -125,7 +128,7 @@ test('a successful base alone retires a fallback, with bounded parallelism and o
 test('sorted map files and shuffled completion preserve registry order and all damage IDs', async () => {
   const scene = new Scene()
   const all = surveyRegistry.map(area=>area.id)
-  const ordered = all.filter(id=>id!==17) // Peak loads only on approach in untimed flight.
+  const ordered = startupIds(surveyRegistry) // Peak loads only on approach in untimed flight.
   const files = assets(...all.slice().sort((a,b)=>a-b))
   const ranges = () => structures.map(({start})=>{
     const g = gridOf(buildings[start])

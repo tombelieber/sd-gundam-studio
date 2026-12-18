@@ -1,3 +1,4 @@
+import { housing } from './audio-housing.mjs'
 import { softStop } from './audio-headroom.mjs'
 import { canopy, reflections, weapons } from './audio-reflections.mjs'
 import { groundAt, nearby } from './map.mjs'
@@ -82,7 +83,13 @@ export function mixer(context) {
       follow(bus.gain, 1, release, final ? .12 : .068)
     }
   }
-  const samples = new Map()
+  const samples = new Map(), mounts = new Map()
+  // Start warming the two large discharges during their charge window.
+  // No synthesis on the hot path once a buffer is in the bank.
+  function mounted(name, buffer) {
+    if (!mounts.has(name)) mounts.set(name, housing(context, name, buffer.getChannelData(0), sampleRate))
+    return mounts.get(name)
+  }
   function sample(name) {
     if (!samples.has(name)) {
       const sound = synth(name)
@@ -92,6 +99,9 @@ export function mixer(context) {
     }
     return samples.get(name)
   }
+  const mountedGuns = ['rails', 'linked']
+  const early = ['shot', ...mountedGuns]
+  const order = [...early, ...patchNames.filter(name => !early.includes(name))]
   let warm = 0
   function pool(count, bus) {
     return Array.from({length:count}, () => {
@@ -119,7 +129,9 @@ export function mixer(context) {
     for (const slot of voices[lane]) {
       if (slot.end > now) continue
       const src = context.createBufferSource()
-      src.buffer = sample(name)
+      const buffer = sample(name)
+      const localMount = lane === 'pilot' && mountedGuns.includes(name)
+      src.buffer = localMount ? mounted(name, buffer) : buffer
       src.playbackRate.value = pitch
       if (hidden && !slot.cover) {
         slot.cover = context.createBiquadFilter()
@@ -166,7 +178,13 @@ export function mixer(context) {
       slot.end = onset + duration + .004
       if (lane === 'contact' || lane === 'finish') focus(now, lane === 'finish')
       src.start(onset, 0, duration * pitch)
-      if (gun) returns.fire(name, src.buffer, onset, pitch, gain, preview)
+      if (gun) returns.fire(name, buffer, onset, pitch, gain, preview)
+      if (lane === 'charge' && (name === 'prime5' || name === 'prime7')) {
+        const next = name === 'prime5' ? 'linked' : 'rails'
+        if (!mounts.has(next)) queueMicrotask(() => {
+          if (context.state !== 'closed') mounted(next, sample(next))
+        })
+      }
       return true
     }
     return false
@@ -202,8 +220,16 @@ export function mixer(context) {
       air(at, me, t, weather, space, pass, cabin, axis)
     },
     warmup() {
-      if (warm < patchNames.length) sample(patchNames[warm++])
-      return warm < patchNames.length
+      if (warm < order.length) sample(order[warm++])
+      else {
+        for (const name of mountedGuns) {
+          if (!mounts.has(name)) {
+            mounted(name, sample(name))
+            break
+          }
+        }
+      }
+      return warm < order.length || mounts.size < mountedGuns.length
     }
   }
 }

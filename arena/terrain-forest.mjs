@@ -1,3 +1,5 @@
+import { recoverGroves } from './terrain-groves.mjs'
+import { peakRoutes } from './peak-routes.mjs'
 import * as T from 'three'
 import {canopyMesh} from './terrain-canopy.mjs'
 import {sites} from './skyline-sites.mjs'
@@ -74,6 +76,12 @@ export function treetops(shade,sunlight) {
   const hillRoad=roadIndex(streetNetwork(roadLines.filter(road=>
     road.points.some(([x,z])=>z>186&&terrainHeight(x,z)>13))))
   // A trunk clears both its road edge and the nearest surveyed foundation.
+  const summitRoad = roadIndex(
+    peakRoutes.map(([kind, points]) => ({
+      width: kind === 'lane' ? 1.16 : kind === 'walk' ? 0.42 : 0.69,
+      path: points.map(([x, z]) => ({ x, z, y: 0 })),
+    }))
+  )
   function crown(x,z,r,verge=false) {
     const y=terrainHeight(x,z)
     if (y<22 || (x+435)**2+(z-331)**2<94) return
@@ -83,6 +91,9 @@ export function treetops(shade,sunlight) {
     if (Math.abs(dy)>(r<.96?2.15:1.4) || hillRoad(x,z,.63*r)>-Infinity) return
     if (!verge && shade.occupied(x,z,y)) return
     if (nearBuildings(x,z,.68*r).length) return
+    if (x > -443 && x < -285 && z > 369 && z < 510 && summitRoad(x, z, 0.56 * r) > -Infinity) return
+    // Leave the paved court open.
+    if (x >= -349.8 && x <= -335 && z >= 439.0 && z <= 447) return
     shade.shadow(x,z,r)
     const exposure=T.MathUtils.clamp(.92-dy*.54,.41,1.42)
     const light=tone*exposure
@@ -166,5 +177,7 @@ export function treetops(shade,sunlight) {
       if(crowns.length>before) accepted++
     }
   }
+  // Infill dark canopy pockets measured on the 2025 orthophoto.
+  recoverGroves(crowns, crown)
   return canopyMesh(crowns,colors,shade,forestMap(true),sunlight)
 }

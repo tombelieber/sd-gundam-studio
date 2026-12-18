@@ -28,7 +28,8 @@ export function viewAim(){
       target.lerp(ahead,1-cue.weight)
     }
     relative.copy(base.matrixWorld).invert().multiply(muzzle.matrixWorld)
-    tip.setFromMatrixPosition(relative).multiply(base.scale)
+    tip.setFromMatrixPosition(relative)
+    if(rail)tip.multiply(base.scale)
     tip.y+=offset
     tip.multiply(frame.scale).applyQuaternion(frame.quaternion).add(frame.position)
     axis.set(0,rail?-1:1,0).transformDirection(relative).applyQuaternion(frame.quaternion)

@@ -32,6 +32,10 @@ export function contact(scene){
     `
   })
   const patches=new T.InstancedMesh(geometry,material,10)
+  // Compile the same colour variant even if the deck starts empty.
+  patches.instanceColor = new T.InstancedBufferAttribute(new Float32Array(patches.instanceMatrix.count * 3), 3).setUsage(T.DynamicDrawUsage)
+  patches.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  patches.count = 0
   patches.frustumCulled=false
   patches.userData.noReflection=true
   patches.renderOrder=1

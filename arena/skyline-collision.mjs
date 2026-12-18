@@ -102,8 +102,11 @@ for (const site of sites) {
   const start = buildings.length
   indexSite(site)
   // Tag Peak proxy slabs only; never changes global building IDs
-  if (surveyDistrictOf(site.lot) === 17) {
+  const district = surveyDistrictOf(site.lot)
+  if (district === 17) {
     for (let i = start; i < buildings.length; i++) buildings[i].peakProxy = true
+  } else if (district === 19) {
+    for (let i = start; i < buildings.length; i++) buildings[i].peakHomesProxy = true
   }
 }
 // Contact order fixes multiplayer cell IDs independently of texture load order.

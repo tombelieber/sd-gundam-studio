@@ -95,7 +95,7 @@ export function armor(g,p,zh,t,trail,opts){
 
 // Key legends appear at deployment and then clear the center. The italic
 // numeric face is reserved for readings, so key tips stay legible at speed.
-export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow){
+export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   if(!opts.hints||opts.cockpit||age>=14||h<420||w<670)return
   const later=age>=6.5
   const view=opts.cockpit?(zh?'第三身':'External'):(zh?'駕駛艙':'Cockpit')
@@ -106,6 +106,7 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow){
     [['V',view],['B',zh?'外部鏡頭':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:
     [['WASD',zh?'移動':'Move'],...(flight?[['B',zh?'切鏡':'Lens'],['H',zh?'隱藏介面':'Hide HUD']]:
       [['RMB',zh?'鎖定':'Lock'],['LMB',zh?'攻擊':'Fire']])]
+  if(chart)row2.push(['M',zh?'地圖':'Map'])
   const room=opts.cockpit?w*.6:w-676*scale-2*pad
   const size=Math.min(scale,room/340)
   if(size<.7)return

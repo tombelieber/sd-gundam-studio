@@ -41,8 +41,19 @@ export function roads(scene,pavement) {
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
   const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
   let shelter
+  function enclosure() {
+    if(!shelter) {
+      shelter=fortressCover()
+      shelter.visible=false
+      group.add(shelter)
+    }
+    return shelter
+  }
   scene.add(group)
   return {
+    prepareFlight(renderer,camera) {
+      renderer.compile(enclosure(),camera,scene)
+    },
     setQuality(q) {
       quality.value = Math.max(0,Math.min(2,Math.round(q)))
       signs.visible = quality.value > 0
@@ -57,11 +68,8 @@ export function roads(scene,pavement) {
       clock.value=t%18
       lighting.update(scene,t,weather)
       const flight=!!state?.airspace
-      if(flight&&!shelter) {
-        shelter=fortressCover()
-        group.add(shelter)
-      }
-      if(shelter)shelter.visible=flight
+      if(flight)enclosure().visible=true
+      else if(shelter)shelter.visible=false
       move(t,camera,quality.value,flight)
     },
     dispose() {

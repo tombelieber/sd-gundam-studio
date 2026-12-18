@@ -3,6 +3,7 @@ import {recoilTrace} from './recoil.mjs'
 import {motion} from './weapon-motion.mjs'
 import {forearms} from './forearms.mjs'
 import {viewAim} from './aim-view.mjs'
+import {sets} from '../pilot/control.mjs'
 
 const {damp,clamp,smoothstep}=T.MathUtils
 const sides=['R','L']
@@ -77,6 +78,10 @@ export function firstPerson(scene,assets,fleet){
     const size=fit**.65
     const linked=gear.id==='linked'
     const blades=gear.id==='blades'
+    // During a swap the spare shoulder can still be blending its old prop.
+    // Use Studio's selected hand even on an immediate discharge.
+    const kit=n['ZGMF-X20A']&&sets[gear.id]
+    const joined=linked&&kit?Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0):1
     const position=(sx,sy,depth,scale)=>{
       frame.position.set((sx+x)*depth*halfX,(sy+y)*depth*halfY,-depth)
       frame.scale.setScalar(scale*size)
@@ -93,12 +98,15 @@ export function firstPerson(scene,assets,fleet){
       const hard=recoil.barrelPiston*effect
       const roll=recoil.twist*effect
       const guarding=gear.panels[side]>.03
-      const stow=1-smoothstep(gear.draw,.18,1)
       const set=n['Set.'+side]
       const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
       const holder=blades?n['Petal.'+side]:set
       const held=holder&&holder.scale.x>.04&&holder.scale.y>.04&&holder.scale.z>.04
-      const gun=held&&!blades&&!guarding
+      const owns=!kit||kit.pair&&(!kit.hand||kit.hand===side)
+      const gun=held&&!blades&&!guarding&&owns&&joined>.04
+      // Lower both halves together as the actor hands the rifle to its belt.
+      const draw=gun&&kit?Math.min(gear.draw,linked?joined:set.scale.x):gear.draw
+      const stow=1-smoothstep(draw,.18,1)
       const forward=1.135-1.8*kick-.27*hard+.016*effect*Math.max(0,1-hand.age/.018)
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power

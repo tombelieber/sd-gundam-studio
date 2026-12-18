@@ -1,4 +1,4 @@
-import { DoubleSide, DynamicDrawUsage, Frustum, InstancedMesh, MathUtils, Matrix4, MeshStandardMaterial, Object3D, Sphere } from 'three'
+import { Color, DoubleSide, Group, Mesh, DynamicDrawUsage, Frustum, InstancedMesh, MathUtils, Matrix4, MeshStandardMaterial, Object3D, Sphere } from 'three'
 import { buildHull } from './boats-hulls.mjs'
 import { wash } from './boats-wash.mjs'
 import { moorings } from './mooring.mjs'
@@ -126,6 +126,16 @@ export function boats(scene) {
     shelter.update(t,camera,weather,screen,breeze)
     wake.update(t,weather,visible)
   }
+  function prepareFlight(renderer,camera) {
+    // The breakwater is plain and the moored launches use instance colour.
+    // Both share the ferry paint. Keep these two samples off the live scene.
+    const geometry = fleet[0].mesh.geometry
+    const tinted = new InstancedMesh(geometry,paint,1)
+    tinted.setColorAt(0,new Color())
+    const samples = new Group().add(new Mesh(geometry,paint),tinted)
+    try { renderer.compile(samples,camera,scene) }
+    finally { samples.clear(); tinted.dispose() }
+  }
   function dispose() {
     for (const {mesh} of fleet) {
       mesh.removeFromParent()
@@ -138,5 +148,5 @@ export function boats(scene) {
     wake.mesh.geometry.dispose()
     wake.mesh.material.dispose()
   }
-  return { update, dispose, setQuality:shelter.setQuality }
+  return { update, prepareFlight, dispose, setQuality:shelter.setQuality }
 }

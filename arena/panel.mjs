@@ -1,3 +1,4 @@
+import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {isPublicRoom,isRelay} from './network-admission.mjs'
 import {guide} from './pilot-guide.mjs'
@@ -53,6 +54,7 @@ export function panel(options,actions){
     view?.abort()
     page=''
     dialog.close()
+    delete dialog.dataset.page
     el('notice').className=''
     prevFocus?.focus({preventScroll:true})
     prevFocus=null
@@ -71,6 +73,7 @@ export function panel(options,actions){
     onBackdrop(dialog,dismiss,view.signal)
     const fresh=!dialog.open
     page=kind
+    dialog.dataset.page=kind
     exit=done
     body.scrollTop=0
     body.innerHTML=html
@@ -212,18 +215,26 @@ export function panel(options,actions){
       if(!signal.aborted)actions.launch('online',room,take?.())
     }
   }
+  function chart(back=actions.resume){
+    const flight=actions.status().chart
+    if(!flight)return
+    const signal=show('chart',t('Flight map','飛行地圖'),'',back)
+    openChart(body,signal,flight,lang(),actions.resume)
+  }
   function pause(){
-    const {online,flight,room}=actions.status()
+    const {online,flight,room,chart:canNavigate}=actions.status()
     const canShare=online&&!isPublicRoom(room)
     const again=()=>pause()
     show('pause',online?t('In battle','對戰中'):t('Paused','已暫停'),
       (online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
       (canShare?linkMarkup():'')+button('resume',t('Resume','繼續'),true)+
+      (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
       (flight?'<div class="panel-row">'+button('clearView',t('Toggle HUD','切換儀表'))+button('lap',t('Restart circuit','重開計時賽'))+'</div>':'')+
       button('leave',flight?t('Back to hangar','返回機庫'):t('Leave match','離開對戰')),
       actions.resume)
     el('resume').onclick=actions.resume
+    if(canNavigate)el('flightMap').onclick=()=>chart(again)
     el('controlHelp').onclick=()=>help(again)
     el('tune').onclick=()=>settings(again)
     el('leave').onclick=actions.leave
@@ -258,5 +269,5 @@ export function panel(options,actions){
     el('offline').onclick=()=>actions.launch(isRelay(room)?'relay':'practice')
     el('quit').onclick=actions.leave
   }
-  return {show,clear,dismiss,modes,invite,pause,connecting,disconnected,settings,callSign,help,get page(){return page}}
+  return {show,clear,dismiss,modes,invite,pause,chart,connecting,disconnected,settings,callSign,help,get page(){return page}}
 }

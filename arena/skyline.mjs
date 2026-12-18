@@ -21,6 +21,7 @@ export function skyline(scene) {
     lots: { value: heightAtlas() },
     patina: { value: finishAtlas() },
     aerial: { value: null }, aerialArea: { value: new Vector4(0,0,0,0) },
+    outskirts: { value: null }, outskirtsArea: { value: new Vector4(0,0,0,0) },
     neon: { value: null }, neonArea: { value: new Vector4(0,0,0,0) },
     drift: { value: 0 }, programmeTime: { value: 0 },
     detailLevel: { value: 2 },
@@ -82,6 +83,7 @@ export function skyline(scene) {
       }
       shadows.update(uniforms.climate.value.x, uniforms.climate.value.y)
       bindOverlay(uniforms.aerial,uniforms.aerialArea,scene.userData.aerialMap)
+      bindOverlay(uniforms.outskirts,uniforms.outskirtsArea,scene.userData.aerialMap?.outer)
       bindOverlay(uniforms.neon,uniforms.neonArea,scene.userData.neonMap)
       uniforms.programmeTime.value = state?.time ?? t
       uniforms.drift.value += (weather?.windX ?? 0) * dt * .000073
