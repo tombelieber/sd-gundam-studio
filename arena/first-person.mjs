@@ -103,28 +103,36 @@ export function firstPerson(scene,assets,fleet){
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power
       if(gun){
-        // The joined rifle has two barrels on one axis. The rear receiver
-        // is left-handed in the authored assembly, the right slides forward.
-        const shift=linked?-.555:sign*(side==='R'?.588:.61)
-        const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*recoil.wrist.x*effect
-        const sy=(linked?-.516:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+recoil.wrist.y*effect+.021*thrust*power
-        position(sx,sy,forward,linked?.284:.338)
-        const rollSide=linked?-1:sign
-        frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7,
-          shift*.134*fit+.055*hard*rollSide+drag.yaw,
-          drag.roll+rollSide*(.048+.15*run+roll),'YXZ')
-        frame.rotateY(PI)
-        frame.rotateX(PI/2)
-        const front=(linked?3.406:0)-.7*hard
-        aim(frame,pilot,camera,contacts,side,false,front)
-        if(!linked||side==='L'){
-          bind(pilot,side,'rifle',set,-.7*hard)
-          bind(pilot,side,'hand',set)
-        }else{
-          bind(pilot,side,'rifle',set,front)
-          frame.rotation.set(1.36,-.52,-.81,'YXZ')
-          position(.61+sw,-.72+.36*kick-.86*stow,forward,.285)
-          bind(pilot,side,'hand',wrist)
+        // Skip mounting once the wrist and hip socket separate during dock.
+        const docked=n['ZGMF-X20A']&&!act&&!gear.shield&&gear.draw<=.24&&
+          (gear.phase==='draw'||gear.phase==='stow'||gear.phase==='stowed')
+        if(!docked){
+          // The joined rifle has two barrels on one axis. The rear receiver
+          // is left-handed in the authored assembly, the right slides forward.
+          const shift=linked?-.555:sign*(side==='R'?.588:.61)
+          const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*recoil.wrist.x*effect
+          const sy=(linked?-.516:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+recoil.wrist.y*effect+.021*thrust*power
+          position(sx,sy,forward,linked?.284:.338)
+          const rollSide=linked?-1:sign
+          frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7,
+            shift*.134*fit+.055*hard*rollSide+drag.yaw,
+            drag.roll+rollSide*(.048+.15*run+roll),'YXZ')
+          frame.rotateY(PI)
+          frame.rotateX(PI/2)
+          // Share recoil stroke across rifle housing and holding palm.
+          const seat=-.7*hard
+          const front=(linked?3.406:0)+seat
+          aim(frame,pilot,camera,contacts,side,false,front)
+          if(!linked||side==='L'){
+            bind(pilot,side,'rifle',set,seat)
+            bind(pilot,side,'hand',set,seat)
+          }else{
+            bind(pilot,side,'rifle',set,front)
+            // Keep the free wrist clear of the weapon display during the join.
+            frame.rotation.set(2.38,-.25,-.74,'YXZ')
+            position(.61+sw,-.508+.36*kick-.86*stow,forward,.31)
+            bind(pilot,side,'hand',wrist)
+          }
         }
       }else if(held&&blades&&!guarding){
         const swiping=act&&act.weapon===1&&(act.key==='finish'||(act.key==='back')===(side==='L'))

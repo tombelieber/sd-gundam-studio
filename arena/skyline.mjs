@@ -56,7 +56,16 @@ export function skyline(scene) {
     // Survey districts use the same environment probes and interior sheets.
     // The skyline owns the resources, including their eventual disposal.
     uniforms,
-    onReady(id) {
+    onReady(id, visible = true) {
+      // Restore skyline proxies when leaving a flight-only district
+      if (!visible) {
+        if (!ready.delete(id)) return
+        for (const mesh of group.children) {
+          if (mesh.userData.surveyDistrict === id) mesh.visible = true
+        }
+        structures.restore(id)
+        return
+      }
       if (!Number.isSafeInteger(id) || id<=0 || ready.has(id)) return
       ready.add(id)
       for (const mesh of group.children) {

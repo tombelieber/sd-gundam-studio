@@ -1,8 +1,10 @@
+import { brickwork } from './survey-masonry.mjs'
 import { DoubleSide, MeshLambertMaterial, Vector3, Vector4 } from 'three'
 import { roomShader, occupancyShader } from './skyline-rooms.mjs'
 import { districtGlass, localGlass } from './skyline-reflections.mjs'
 import { cityLighting } from './skyline-lighting.mjs'
 import { harbourLights } from './survey-harbour.mjs'
+import { curtainOptics } from './survey-optics.mjs'
 import { dayGlass, daySurvey } from './day-glass.mjs'
 import { nightGlass } from './nightfall.mjs'
 import { nightLandmarks } from './night-landmarks.mjs'
@@ -32,7 +34,7 @@ const inputs = /* glsl */`
   }
 `
 const light = /* glsl */`
-  vec3 weathered(vec3 colour, vec3 albedo, vec3 n, float texels) {
+  vec3 weathered(vec3 colour, vec3 albedo, vec3 n, float texels, vec3 footprint3) {
     float wet = climate.w, night = climate.y, cloud = climate.x;
     float evening = smoothstep(.17,.7,night);
     float dark = smoothstep(.66,1.,night);
@@ -58,7 +60,8 @@ const light = /* glsl */`
       && max(abs(vPoint.x-146.6),abs(vPoint.z-213.))<6.76 && vPoint.y>9.;
     bool jardine = jardineWindows(kind);
     bool exchange = abs(kind-16.)<.1;
-    bool feature = abs(kind-7.)<.1;
+    bool market = abs(kind-22.)<.1;
+    bool feature = abs(kind-7.)<.1 || market || abs(kind-23.)<.1;
     bool hotel = abs(kind-3.)<.1;
     bool tower = kind>4.5 && !feature && !hall;
     float lamp = evening*(.25+.75*dark);
@@ -90,6 +93,8 @@ const light = /* glsl */`
       vFace = n;
       base += streetLight(range);
     #endif
+    if (market && detailLevel>.5) base = brickRelief(base,albedo,n,vPoint,districtSun,wet,night,1.,footprint3);
+    if (abs(kind-23.)<.1 && detailLevel>.5) base = caseGlass(base,albedo,n,view,vPoint,night,wet,footprint3);
     if (abs(kind-12.)<.1) return mediaFacade(base,n,lamp);
     float soft = (1.-smoothstep(.26,1.04,texels))*(1.-smoothstep(31.,69.,range))*step(.5,detailLevel);
     bool podium = kind>3.5 && kind<6.5 && height<8.;
@@ -173,9 +178,17 @@ const light = /* glsl */`
     vec2 pane = smoothstep(joint-footprint,joint+footprint,edge);
     float clear = mix((1.-2.*joint.x)*(1.-2.*joint.y), pane.x*pane.y,detail);
     float variation = hash21(cell+floor(307.*seed));
+    // Leave retail fixtures, lit signs and Jardine House portholes on
+    // their own profiles. Filter the optical detail as the camera recedes.
+    bool curtain = ifc || icc || exchange || admiralty || bank || plaza || centre || atelier;
+    float optics = curtain && detailLevel>1.5 ? daylight*(1.-smoothstep(36.,78.,range)) : 0.;
     vec3 ray = reflect(view,n);
     if (daylight>0.) {
       vec3 bent = paneRay(ray,vec3(tangent.x,0.,tangent.y),uv,footprint,variation);
+      if (optics>0.) {
+        vec3 formed = panelRay(view,n,vec3(tangent.x,0.,tangent.y),uv,footprint,variation,seed);
+        bent = mix(bent,formed,optics);
+      }
       ray = mix(ray,bent,daylight);
     }
     ray.xz += tangent*(variation-.5)*.017*detail*(1.-daylight);
@@ -220,11 +233,23 @@ const light = /* glsl */`
         // surrounds it. Skip its own lot even when the tower is tapered.
         vFinish = vec3(0.,sampleLot(vPoint.xz-.55*n.xz).y,0.);
         vec3 nearby = nearbyReflection(ray,ambient,range);
-        ambient = mix(ambient,nearby,smoothstep(.30,.61,layer)*(1.-smoothstep(35.,52.,range)));
+        // The local lot trace carries sharp one-cell silhouettes. Keep
+        // a wider lobe underneath at high contrast to limit swimming.
+        float trace = smoothstep(.30,.61,layer)*(1.-smoothstep(35.,52.,range));
+        if (optics>0.) {
+          float change = dot(abs(ambient-nearby),vec3(.2126,.7152,.0722));
+          trace *= 1.-optics*(.12+.55*smoothstep(.042,.36,change));
+        }
+        ambient = mix(ambient,nearby,trace);
       }
     #endif
 
-    float flare = pow(max(.0,dot(normalize(ray),districtSun)),mix(335.,116.,wet));
+    float alignment = max(.0,dot(normalize(ray),districtSun));
+    float flare = pow(alignment,mix(335.,116.,wet));
+    if (optics>0.) {
+      float disc = panelGlint(alignment,footprint*pitch,range,wet);
+      flare = mix(flare,disc+.162*flare,optics);
+    }
     if (podium) flare *= .41;
     vec3 reflection = ambient*mix(.29,.87,fresnel+.06*wet) * (.89+.16*variation*detail);
     reflection += vec3(1.,.76,.49) * flare * (1.-cloud)*(1.-dark)*1.7;
@@ -311,6 +336,16 @@ const light = /* glsl */`
       }
     }
     vec3 finish = mix(trim,glazing,clear);
+    if (optics>0.) {
+      float span = max(footprint.x*pitch.x,footprint.y*pitch.y);
+      float relief = .85*optics*(1.-smoothstep(.005,.0175,span));
+      if (relief>0.) {
+        vec3 eye = vec3(-gaze.xy,facing);
+        vec3 sunward = vec3(dot(tangent,districtSun.xz),-districtSun.y,dot(n,districtSun));
+        vec3 profile = insetFabric(glazing,trim,uv,pitch,footprint,eye,sunward,cloud,kind);
+        finish = mix(finish,profile,relief);
+      }
+    }
     vec3 result = mix(base,finish,layer);
     if (dusk>0. && !centre) {
       vec2 pixel = max(footprint*1.85,.002)*pitch;
@@ -371,13 +406,13 @@ export function districtWeather(shared) {
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1
     if (lots) mat.defines.SURVEY_LOTS = 1
-    mat.customProgramCacheKey = () => 'harbour-survey-v11-' + interiors + '-' + lots
+    mat.customProgramCacheKey = () => 'harbour-survey-v13-' + interiors + '-' + lots
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms)
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
       const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
       const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
-      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + surveyPanels + centralLights + dayGlass + daySurvey + light + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + surveyPanels + centralLights + dayGlass + daySurvey + curtainOptics + brickwork + light + shader.fragmentShader.replace(
         '#include <map_fragment>', /* glsl */`
         #include <map_fragment>
         if (jardineWindows(vSurveyFace.z)) {
@@ -390,7 +425,7 @@ export function districtWeather(shared) {
         // Use both UV axes to detect magnification. A stretched
         // texture can be dense in one direction and blurry in the other.
         float texels = abs(determinant(mat2(dx,dy)))*inversesqrt(max(.0001,.5*(dot(dx,dx)+dot(dy,dy))));
-        outgoingLight = weathered(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix),texels);
+        outgoingLight = weathered(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix),texels,fwidth(vPoint));
         #include <opaque_fragment>
       `)
     }

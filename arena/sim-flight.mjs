@@ -1,5 +1,5 @@
 import { DECK_X, DECK_Z, ceilingAt, floorAt } from './map.mjs'
-import { matchLimits, easeBoundary } from './flight-limits.mjs'
+import { matchLimits, easeBoundary, southLimit } from './flight-limits.mjs'
 
 const motor = Symbol('flight')
 const radius = .92
@@ -14,16 +14,23 @@ function travel(p, dt, damageChunks, airspace, floor = floorAt(p.x, p.z, radius,
   const fall = p.vy
   for (let i = 0; i < n; i++) {
     const x = clamp(p.x + p.vx * dt / n, -halfWidth, halfWidth)
-    const z = clamp(p.z + p.vz * dt / n, -halfDepth, halfDepth)
+    const oldX=p.x
     // Small grades on roads and the hillside should not behave like
     // vertical walls. Do not pull airborne pilots up onto nearby roofs.
     const step = p.y <= floor + .001 && p.vy <= 0 ? .24 : .001
     if (p.y + step >= floorAt(x, p.z, radius, damageChunks, p.y, 3.2, airspace)) p.x = x
     else p.vx = 0
+    const south=airspace&&p.z>halfDepth-1?southLimit(p.x,airspace):halfDepth
+    const z=clamp(p.z+p.vz*dt/n,-halfDepth,south)
     if (p.y + step >= floorAt(p.x, z, radius, damageChunks, p.y, 3.2, airspace)) p.z = z
-    else p.vz = 0
+    else {
+      // Never force a pilot through a wall where the bank narrows.
+      if(p.z>south){p.x=oldX;p.vx=0}
+      p.vz=0
+    }
     if (Math.abs(p.x) === halfWidth && p.x * p.vx > 0) p.vx = 0
-    if (Math.abs(p.z) === halfDepth && p.z * p.vz > 0) p.vz = 0
+    if (p.z===-halfDepth && p.vz<0) p.vz=0
+    if (p.z===south && p.vz>0 && (!airspace||south===halfDepth||p.vx===0)) p.vz=0
     floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
     // Check both elevated slabs and surviving floors above a breach.
     const top = p.vy > 0
@@ -85,6 +92,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   const f = speed * mz * Math.cos(pitch)
   const r = speed * mx
   const force = dt * (cruise ? 120 : start ? 1200 : 146)
+  const prior=airspace?p.vx*p.vx+p.vz*p.vz:0
   p.vx = approach(p.vx, Math.sin(yaw) * f + Math.cos(yaw) * r, force)
   p.vz = approach(p.vz, -Math.cos(yaw) * f + Math.sin(yaw) * r, force)
   if (input.dive) p.vy = approach(p.vy, cruise ? -44 : -32, dt * 210)
@@ -92,7 +100,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   else if (cruise && m.lift <= 0) p.vy = approach(p.vy, speed * mz * Math.sin(pitch), dt * 115)
   else p.vy = Math.max(-35, p.vy - 35 * dt)
 
-  if (airspace) easeBoundary(p, airspace, dt)
+  if (airspace) easeBoundary(p, airspace, dt,Math.max(prior,f*f+r*r))
   const drain = (input.jump ? 26 : 0) + (p.dashing && m.dash <= 0 ? 27 : 0)
   if (flight) p.boost = 100
   else if (drain && !cruise) {
@@ -101,7 +109,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
   const landed = travel(p, dt, damageChunks, airspace, floor)
   // Holding boost at the stop must not leave a stationary suit in a sprint.
-  if (airspace && p.dashing && Math.min(airspace.x-Math.abs(p.x), airspace.z-Math.abs(p.z), airspace.y-p.y)<.6 &&
+  if (airspace && p.dashing && Math.min(airspace.x-Math.abs(p.x), p.z>=0?southLimit(p.x,airspace)-p.z:airspace.z+p.z, airspace.y-p.y)<.6 &&
     Math.hypot(p.vx,p.vy,p.vz)<8) p.dashing = false
   return (start ? 1 : 0) | (landed ? 2 : 0)
 }

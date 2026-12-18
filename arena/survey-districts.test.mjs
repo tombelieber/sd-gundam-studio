@@ -116,7 +116,7 @@ test('a successful base alone retires a fallback, with bounded parallelism and o
   assert.equal(ready.length,0)
   await group.ready
   assert.equal(peak,2)
-  assert.deepEqual(ready,ids.filter(id=>id!==2))
+  assert.deepEqual(ready,ids.filter(id=>id!==2 && id!==17))
   assert.equal(scene.children.length,ready.length)
   group.dispose()
   assert.equal(scene.children.length,0)
@@ -124,8 +124,9 @@ test('a successful base alone retires a fallback, with bounded parallelism and o
 
 test('sorted map files and shuffled completion preserve registry order and all damage IDs', async () => {
   const scene = new Scene()
-  const ordered = surveyRegistry.map(area=>area.id)
-  const files = assets(...ordered.slice().sort((a,b)=>a-b))
+  const all = surveyRegistry.map(area=>area.id)
+  const ordered = all.filter(id=>id!==17) // Peak loads only on approach in untimed flight.
+  const files = assets(...all.slice().sort((a,b)=>a-b))
   const ranges = () => structures.map(({start})=>{
     const g = gridOf(buildings[start])
     return [g.id,g.base,g.end,g.ny,g.hp]

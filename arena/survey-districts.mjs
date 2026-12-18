@@ -92,7 +92,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       scene.add(mesh)
       if (tier === 'base') {
         item.base = mesh
-        onReady?.(region.id)
+        if (item.region.flightOnly) {
+          item.base.visible = false
+        } else {
+          onReady?.(region.id)
+        }
       } else {
         item.detail = mesh
         item.base.visible = false
@@ -108,16 +112,66 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
 
   // Two simultaneous base requests. Reconsider which district to fetch next
   // as the pilot moves. One extra request can sharpen an already visible area.
-  const queue = districts.slice()
+  const startup = districts.filter((item) => !item.region.flightOnly)
+  const queue = startup.slice()
   const results = new Array(queue.length)
   async function populate() {
     while (queue.length && !lifecycle.signal.aborted) {
       queue.sort((a,b) => a.score-b.score)
       const item = queue.shift()
-      results[districts.indexOf(item)] = await install(item,'base',lifecycle.signal)
+      results[startup.indexOf(item)] = await install(item,'base',lifecycle.signal)
     }
   }
   const ready = Promise.all([populate(),populate()]).then(() => results)
+
+  function flightDistrict(item, region, distance, pilot) {
+    // Clear stale peak marker before switching or leaving flight sessions
+    if (item.owner && item.owner !== region) delete item.owner.peak
+    if (!region) {
+      if (item.owner) {
+        onReady?.(item.region.id, false)
+        item.owner = null
+      }
+      if (item.pending) {
+        item.pending.abort()
+        item.pending = null
+      }
+      // Release detail before hiding base in case release unhides base
+      if (item.detail) release(item)
+      if (item.base && item.base.visible) item.base.visible = false
+      if (!item.base && item.fetching) {
+        item.fetching.abort()
+        item.fetching = null
+      }
+      if (item.failed) item.failed = false
+      return false
+    }
+    if (!item.base) {
+      if (distance < 265 && !item.fetching && !item.failed) {
+        const controller = new AbortController()
+        item.fetching = controller
+        install(item, 'base', controller.signal)
+          .then((id) => {
+            if (!id && !controller.signal.aborted) item.failed = true
+          })
+          .finally(() => {
+            if (item.fetching === controller) item.fetching = null
+          })
+      }
+      return false
+    }
+    // Activate base and sync visibility only on ownership transitions
+    if (item.owner !== region) {
+      // Never raise solid roof through an approaching pilot or chase camera on first handoff.
+      // Retained item.owner during direct session replacement is treated as a prior handoff.
+      if (!item.owner && (distance < 12 || (pilot && item.box.distanceToPoint(pilot) < 12))) return false
+      if (!item.owner) onReady?.(item.region.id, true)
+      item.owner = region
+      region.peak = true
+      item.base.visible = !item.detail
+    }
+    return true
+  }
 
   function setQuality(q) {
     q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
@@ -131,7 +185,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     }
   }
 
-  function update(t, dt, camera, weather, state) {
+  function update(t, dt, camera, weather, state, pilot) {
     if (!districts.length || lifecycle.signal.aborted) return
     // The mast and museum use the shared match clock, including late joins.
     light.update(scene, weather, state?.time ?? t)
@@ -145,6 +199,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       const distance = item.box.distanceToPoint(camera.position)
       const visible = !camera.isCamera || view.intersectsBox(item.box)
       item.score = distance + (visible ? 0 : 180)
+      if (item.region.flightOnly && !flightDistrict(item, state?.airspace, distance, pilot)) continue
       if (!item.base) continue
       if (item.detail) {
         const near = quality > 0 && item.score < reach + 55
@@ -164,12 +219,22 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       release(worst)
     }
     pending = new AbortController()
-    install(next, 'detail', pending.signal).finally(() => { pending = null })
+    if (next.region.flightOnly) next.pending = pending
+    install(next, 'detail', pending.signal).finally(() => {
+      if (next.pending) next.pending = null
+      pending = null
+    })
   }
   function dispose() {
     lifecycle.abort()
     pending?.abort()
     for (const item of districts) {
+      item.fetching?.abort()
+      item.fetching = null
+      if (item.owner) {
+        delete item.owner.peak
+        item.owner = null
+      }
       destroy(item.base)
       destroy(item.detail)
       item.base = item.detail = null

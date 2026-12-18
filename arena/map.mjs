@@ -1,3 +1,4 @@
+import { peakGrade } from './peak-grade.mjs'
 import { localBuildings, estateFloor, estateCeiling, estateHit } from './estate-contact.mjs'
 import { isLand } from './shore.mjs'
 import { bridgeAt } from './roads-bridges.mjs'
@@ -21,6 +22,7 @@ export function nearby(x, z, radius = 5, damageChunks, airspace) {
   const out = boxes.filter(box => covers(box, x, z, radius))
   if (!onDeck(x, z, -radius)) {
     for (const box of nearBuildings(x, z, radius)) {
+      if (airspace?.peak && box.peakProxy) continue
       if (covers(box, x, z, radius)) out.push(box)
     }
   }
@@ -31,15 +33,15 @@ export function nearby(x, z, radius = 5, damageChunks, airspace) {
   return solids
 }
 
-export function groundAt(x, z, pad = 0) {
+export function groundAt(x, z, pad = 0, airspace) {
   if (onDeck(x, z, pad)) return 0
-  return isLand(x, z) ? Math.max(-1, terrainHeight(x, z)) : -2.6
+  return isLand(x, z) ? Math.max(-1, airspace?.peak ? peakGrade(x, z) : terrainHeight(x, z)) : -2.6
 }
 
 // Pad expands solid volumes with a square horizontal footprint. Keep the
 // common on-deck movement query allocation-free, including the approach lanes.
 export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2, airspace) {
-  let top = groundAt(x, z, pad)
+  let top = groundAt(x, z, pad, airspace)
   if (onDeck(x, z, pad)) {
     for (const box of boxes) {
       if (box.h > top && covers(box, x, z, pad)) {
@@ -52,6 +54,7 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
     const deck = bridgeAt(x, z, pad, airspace?.span)
     if (bodyHeight!==0 || deck<=feetY+1e-6) top = Math.max(top, deck)
     for (const box of nearBuildings(x, z, pad)) {
+      if (airspace?.peak && box.peakProxy) continue
       if (box.h > top && covers(box, x, z, pad)) {
         const roof = damageChunks?.length || bodyHeight===0 || box.ground!=null
           ? surfaceAt(box,x,z,pad,damageChunks,feetY,bodyHeight) : box.h
@@ -67,6 +70,7 @@ export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
   if(!damaged && onDeck(x,z,-pad)) return Infinity
   let limit = Infinity
   for (const box of damaged ? nearby(x,z,pad) : nearBuildings(x,z,pad)) {
+    if (airspace?.peak && box.peakProxy) continue
     if(!damaged && box.ground==null) continue
     if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
   }
@@ -77,13 +81,13 @@ const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
 
 // Sample the terrain and raised roads more finely than the narrowest
 // viaduct. Refine the first crossing so the chase camera moves smoothly.
-function terrainHit(a, dx, dy, dz, length, end, pad,span) {
+function terrainHit(a, dx, dy, dz, length, end, pad,span, peak = false) {
   const count = Math.max(1, Math.ceil(length*end / .5))
   function touches(t) {
     const x = a.x + t*dx, z = a.z + t*dz
     if (onDeck(x, z, 0)) return false
     const y = a.y + t*dy - pad
-    return y <= -3 || (y <= terrainHeight(x, z) && isLand(x, z)) || y <= bridgeAt(x, z, pad,span)
+    return y <= -3 || (y <= (peak ? peakGrade(x, z) : terrainHeight(x, z)) && isLand(x, z)) || y <= bridgeAt(x, z, pad,span)
   }
   for (let i = 0; i <= count; i++) {
     let hi = end*i/count
@@ -100,22 +104,22 @@ function terrainHit(a, dx, dy, dz, length, end, pad,span) {
   return Infinity
 }
 
-function firstHit(a, b, pad, damageChunks,span) {
+function firstHit(a, b, pad, damageChunks,airspace) {
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
   let best = Infinity
   const low = Math.min(a.y, b.y) - pad
   if (Math.min(a.y, b.y) < 0) best = entry(a, dx, dy, dz, platform, -3, pad)
-  best = traceStructures(a,b,damageChunks,pad,best)
+  best = traceStructures(a, b, damageChunks, pad, best, null, airspace)
   if (onDeck(a.x, a.z, -pad) && onDeck(b.x, b.z, -pad)) return best
   const length = Math.hypot(dx,dz)
   if (best > 0 && low <= 125) {
-    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad,span))
+    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad,airspace?.span, airspace?.peak))
   }
   return best
 }
 
 export function obstruction(a, b, pad = 0, damageChunks, airspace) {
-  const hit = Math.min(1, firstHit(a, b, pad, damageChunks,airspace?.span))
+  const hit = Math.min(1, firstHit(a, b, pad, damageChunks,airspace))
   return airspace ? estateHit(airspace,a,b,pad,hit) : hit
 }
 

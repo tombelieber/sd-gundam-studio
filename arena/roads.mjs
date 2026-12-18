@@ -1,5 +1,7 @@
 import { Group, RepeatWrapping } from 'three'
 import { isLand } from './shore.mjs'
+import { forkRoad } from './roads-fork.mjs'
+import { fortressCover } from './roads-shelter-art.mjs'
 import { eastCorridor } from './roads-east.mjs'
 import { roadLines } from './roads-data.mjs'
 import { streetNetwork } from './roads-paths.mjs'
@@ -33,18 +35,19 @@ export function roads(scene,pavement) {
   const atlas=vehicleAtlas()
   const plan=stopPlan(network,trams)
   const extension=eastCorridor()
-  const raised=roadSurface(group,network.concat(extension),paths,lighting,facades,plan.crossings,scene)
+  const raised=roadSurface(group,network.map(forkRoad).concat(extension),paths,lighting,facades,plan.crossings,scene)
   const lamps=[]
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
   const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
+  let shelter
   scene.add(group)
   return {
     setQuality(q) {
       quality.value = Math.max(0,Math.min(2,Math.round(q)))
       signs.visible = quality.value > 0
     },
-    update(t,dt,camera,weather) {
+    update(t,dt,camera,weather,state) {
       // Near the streets, let the bridge beams occlude the live sun.
       // Skip this pass over the battle deck and at cruising altitude.
       const {x,y,z}=camera.position
@@ -53,7 +56,13 @@ export function roads(scene,pavement) {
       night.value = Math.max(weather?.night ?? 0,(weather?.rain ?? 0)*.48)
       clock.value=t%18
       lighting.update(scene,t,weather)
-      move(t,camera,quality.value)
+      const flight=!!state?.airspace
+      if(flight&&!shelter) {
+        shelter=fortressCover()
+        group.add(shelter)
+      }
+      if(shelter)shelter.visible=flight
+      move(t,camera,quality.value,flight)
     },
     dispose() {
       scene.remove(group)

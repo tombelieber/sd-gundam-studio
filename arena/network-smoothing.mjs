@@ -104,13 +104,30 @@ export function smoother() {
   const frames = []
   const spawns = new Map()
   let latest, cursor, age, predict
-  function push(state) {
+  // Keep the regular playout cursor as a fallback. An early presentation
+  // is always bracketed by real snapshots and consumes at most 50% of
+  // the remaining motion, even on the first unexpectedly late packet.
+  let receipt, offset, regular = 0, lead = 0
+  function push(state, at = performance.now()) {
     if (!latest || state.time < latest.time || !!state.relay !== !!latest.relay) {
       frames.length = 0
       spawns.clear()
       cursor = state.time - 1.5 * tick
       predict = predictor()
+      regular = lead = 0
+      offset = at / 1000 - state.time
+    } else {
+      const advance = state.time - latest.time
+      const elapsed = (at - receipt) / 1000
+      const jitter = Math.abs(elapsed - advance)
+      // A growing queue can add a few milliseconds to every interval.
+      // Compare clock differences only. Client and server epochs differ.
+      const delta = at / 1000 - state.time
+      offset = Math.min(delta, offset + .002 * elapsed)
+      const clean = Math.abs(advance - tick) < .002 && jitter <= .006 && delta - offset <= .008
+      regular = clean ? Math.min(30, regular + 1) : 0
     }
+    receipt = at
     // Several snapshots may arrive before the next render. Keep the spawn
     // heading so input from the previous life cannot override it on screen.
     if (state.relay) for (const e of state.events) {
@@ -132,8 +149,16 @@ export function smoother() {
     const rate = clamp(1 + (target - cursor) * 4, .9, 1.1)
     cursor = clamp(cursor + dt * rate, frames[0].time, latest.time)
     while (frames.length > 2 && frames[1].time <= cursor) frames.shift()
-    const a = frames[0], b = frames[1] ?? a
-    const k = a === b ? 1 : clamp((cursor - a.time) / (b.time - a.time), 0, 1)
+    if (dt > .020 || age > .055) regular = 0
+    const desired = regular >= 30 ? .008 : 0
+    const slew = desired > lead ? 1.1 - rate : rate - .9
+    const adjust = Math.min(.04, slew) * dt
+    lead = Math.min((latest.time - cursor) * .5, lead + clamp(desired - lead, -adjust, adjust))
+    const display = cursor + lead
+    let i = 0
+    while (i + 2 < frames.length && frames[i + 1].time <= display) i++
+    const a = frames[i], b = frames[i + 1] ?? a
+    const k = a === b ? 1 : clamp((display - a.time) / (b.time - a.time), 0, 1)
     const spawnYaw = spawns.get(id)
     spawns.clear()
     const players = latest.players.map((p, i) => {

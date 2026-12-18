@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {terrainHeight,relief} from './terrain-height.mjs'
+import {peakGrade} from './peak-grade.mjs'
 import {terrain} from './terrain.mjs'
 import {isLand} from './shore.mjs'
 
@@ -37,13 +38,22 @@ test('The playable mesh is wound upward and flight samples exactly match triangl
   const v=g.attributes.position, ix=g.index.array
   const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3()
   assert.ok(ix.length>10000)
+  const ordinary = g.drawRange.count
+  assert.equal(g.drawRange.start,0)
+  assert.equal(ix.length - ordinary, 40 * 52 * 6)
+  system.surveyPeak(true)
+  assert.equal(g.drawRange.start, 10 * 13 * 6)
+  assert.equal(g.drawRange.start + g.drawRange.count, ix.length)
+  system.surveyPeak(false)
+  assert.deepEqual(g.drawRange, {start:0, count:ordinary})
   for(let i=0;i<ix.length;i+=3) {
     a.fromBufferAttribute(v,ix[i])
     b.fromBufferAttribute(v,ix[i+1])
     c.fromBufferAttribute(v,ix[i+2])
     assert.ok((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z)>0)
     const x=.2*a.x+.3*b.x+.5*c.x, z=.2*a.z+.3*b.z+.5*c.z
-    assert.ok(Math.abs(terrainHeight(x,z)-(.2*a.y+.3*b.y+.5*c.y))<.00001)
+    const height = i < ordinary ? terrainHeight : peakGrade
+    assert.ok(Math.abs(height(x,z)-(.2*a.y+.3*b.y+.5*c.y))<.00001)
   }
   system.update(17,.02,new T.PerspectiveCamera(),{wet:1,night:.5})
   system.dispose()

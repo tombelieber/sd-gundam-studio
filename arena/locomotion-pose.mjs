@@ -1,3 +1,4 @@
+import { liftTip } from './locomotion-clearance.mjs'
 import { pack } from './locomotion-pack.mjs'
 import { Euler, Quaternion, Vector3, MathUtils } from 'three'
 
@@ -8,6 +9,7 @@ const legs=/^(Thigh|Knee|Ankle|Rear flap|Skirt)/
 
 export function poseLayers(rig,asset){
   const {byName:n,bones,mesh}=rig
+  const clearance=liftTip()
   const wings=pack(rig,asset.poses.rest)
   const body=n['ZGMF-X20A']
   const q=new Quaternion(),basis=new Quaternion(),e=new Euler()
@@ -81,6 +83,10 @@ export function poseLayers(rig,asset){
           q.setFromUnitVectors(line,targetAxis).slerp(identity,1-arms)
           elbow.quaternion.premultiply(q)
         }
+        // The barrel can hang lower than the underslung hand when
+        // turning the whole flight path into a low bank.
+        const tip=rig.anchors?.['gun'+side]
+        if(tip&&m.height<2&&m.air>.001)clearance(elbow,tip,p.y-m.height,arms*m.air)
       }else elbow.rotateX(arms*(-.115*mantle+.18*oppose+.11*tuck))
       n['Shoulder.'+side]?.rotateZ(arms*drive*s*(.06*m.liftOff+.04*mantle))
     }

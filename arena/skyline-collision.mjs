@@ -2,7 +2,7 @@ import { landmarks } from './landmarks.mjs'
 import { landmarkLot } from './lm-survey.mjs'
 import { summitMasts } from './terrain-height.mjs'
 import { sites } from './skyline-sites.mjs'
-import { surveyContactDistricts, surveyContourOf } from './survey-registry.mjs'
+import { surveyContactDistricts, surveyDistrictOf, surveyContourOf } from './survey-registry.mjs'
 
 const grid = new Map()
 const cell = v => Math.floor(v / 12)
@@ -98,7 +98,14 @@ for (const landmark of landmarks) {
     insert(landmark)
   }
 }
-for (const site of sites) indexSite(site)
+for (const site of sites) {
+  const start = buildings.length
+  indexSite(site)
+  // Tag Peak proxy slabs only; never changes global building IDs
+  if (surveyDistrictOf(site.lot) === 17) {
+    for (let i = start; i < buildings.length; i++) buildings[i].peakProxy = true
+  }
+}
 // Contact order fixes multiplayer cell IDs independently of texture load order.
 for (const area of surveyContactDistricts) {
   for (const [x,z,w,d,h,ground] of area.boxes) {

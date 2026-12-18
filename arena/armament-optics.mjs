@@ -128,6 +128,14 @@ export function armamentOptics(scene,getPilot){
     }
   }
 
+  // A hot beam follows recoil only up to its contact plane. During a boost
+  // the muzzle can overtake that point within the exposure. Collapse the
+  // remaining ribbon there once, so a later turn cannot relight it.
+  function followBeam(point,live,e){
+    if(point.equals(e.to))return
+    point.copy(dir.subVectors(e.to,live).dot(e.forward)>0?live:e.to)
+  }
+
   function paint(e,t,p,getAnchor){
     const prime=e.type==='prime'
     if(!e.self||e.weapon===3)return false
@@ -152,7 +160,7 @@ export function armamentOptics(scene,getPilot){
         if(count+rays<cap){
           const live=t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon
           const at=live&&getAnchor?.(e.id,hardpoints[i])
-          if(at)e.ports[i].copy(at)
+          if(at)followBeam(e.ports[i],at,e)
           confirmedRibbon(columns[cap-++rays],e.ports[i],e.to,t,i,scale,inside)
         }
         continue
@@ -165,7 +173,10 @@ export function armamentOptics(scene,getPilot){
         socket.serial=e.seed
       }else if(t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
         const live=getAnchor?.(e.id,hardpoints[i])
-        if(live)socket.point.copy(live)
+        if(live){
+          if(i<5&&!e.preview)followBeam(socket.point,live,e)
+          else socket.point.copy(live)
+        }
       }
       const start=socket.point
       if(e.preview&&!prime){

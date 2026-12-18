@@ -81,7 +81,7 @@ export function sortiePose(rig,asset){
   function attachments(f){
     for(const side of ['L','R']){
       const key='.'+side
-      if(!n.Kite&&!sets[f.id].pair)n['Set'+key]?.scale.setScalar(disabled)
+      if(!n.Kite&&!n.Breaker&&!sets[f.id].pair)n['Set'+key]?.scale.setScalar(disabled)
       if(f.id==='blades'&&f.phase!=='guard'&&f.draw>0){
         const k=smoothstep(f.draw,.28,.67)
         n['Petal'+key]?.scale.setScalar(Math.max(disabled,k))

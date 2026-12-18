@@ -1,4 +1,4 @@
-import { matchLimits } from './flight-limits.mjs'
+import { matchLimits, southLimit } from './flight-limits.mjs'
 import { relayAt } from './relay.mjs'
 import { landmarks } from './landmarks.mjs'
 import { boxes, DECK_X, DECK_Z, blocked } from './map.mjs'
@@ -11,11 +11,10 @@ import { center, range } from './sim-aim.mjs'
 const tau = 2 * Math.PI
 const ally = '#54ebff', threat = '#ff695c', gold = '#ffd081'
 const ink = '#061528', pearl = '#f6fbff'
-const halfH = matchLimits.z + 360
 
 // Static surfaces use one texel per world unit. Deck and contact symbols
 // stay vector-sharp at the much larger zoom used for close combat.
-function chart(halfW) {
+function chart(halfW,halfH) {
   const canvas = typeof OffscreenCanvas === 'function'
     ? new OffscreenCanvas(2 * halfW, 2 * halfH)
     : document.createElement('canvas')
@@ -54,7 +53,7 @@ function circle(g,x,y,r,fill,stroke,w=1) {
 }
 
 function field(g,map,me,r,scale,damageChunks,limits) {
-  const halfW = map.width / 2
+  const halfW=map.width/2,halfH=map.height/2
   // Everything here rotates with the harbour, except contact symbols.
   g.save()
   g.scale(scale,scale)
@@ -65,7 +64,16 @@ function field(g,map,me,r,scale,damageChunks,limits) {
   g.strokeStyle = '#ffc288bb'
   g.lineWidth = 1.5 / scale
   g.setLineDash([4/scale,2/scale])
-  g.strokeRect(-limits.x,-limits.z,2*limits.x,2*limits.z)
+  if(limits.south&&me.z+reach>=limits.z){
+    g.beginPath()
+    g.moveTo(-limits.x,-limits.z)
+    g.lineTo(-limits.x,limits.z)
+    for(let x=-limits.x+8;x<limits.x;x+=8)g.lineTo(x,southLimit(x,limits))
+    g.lineTo(limits.x,limits.z)
+    g.lineTo(limits.x,-limits.z)
+    g.closePath()
+    g.stroke()
+  }else g.strokeRect(-limits.x,-limits.z,2*limits.x,2*limits.z)
   g.setLineDash([])
   for (const m of landmarks) {
     if (Math.abs(m.x-me.x)>reach || Math.abs(m.z-me.z)>reach) continue
@@ -190,10 +198,10 @@ export function radar() {
   function draw(ctx,state,me,x,y,r,yaw=me.yaw,lang='en') {
     if (r<20) return
     const limits=state.airspace??matchLimits
-    const halfW=limits.x+360
-    if(!map||map.width<2*halfW) {
+    const halfW=limits.x+360,halfH=(limits.south??limits.z)+360
+    if(!map||map.width<2*halfW||map.height<2*halfH) {
       dispose()
-      map=chart(halfW)
+      map=chart(halfW,halfH)
     }
     const edge = Math.max(0,Math.abs(me.x)-DECK_X,Math.abs(me.z)-DECK_Z)
     // Keep contacts separated near the point. The objective stays in range

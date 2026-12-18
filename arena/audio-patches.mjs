@@ -1,9 +1,10 @@
 import { canopySeal, rupturePlate } from './audio-defense.mjs'
+import { dash, lift, splash } from './audio-propulsion.mjs'
 import { airfoil, inertial } from './audio-front.mjs'
 import { swings } from './audio-saber.mjs'
 import { resonance } from './audio-resonance.mjs'
 import { impacts } from './audio-impacts.mjs'
-import { emitters, winding, shot, burst, dash, missile } from './audio-armament.mjs'
+import { emitters, winding, shot, burst, missile } from './audio-armament.mjs'
 
 // One-shot voices are synthesized once and cached per AudioContext. Keeping
 // their transients on the same sample clock makes even a six-jet salvo cheap.
@@ -88,7 +89,7 @@ const patches = {
   ...swings,
   missile,
   burst,
-  dash,
+  dash, lift, splash,
   hit: rupturePlate,
   kill({ bell, wash }) {
     wash(.001, .23, 1.4, 8120, 710)

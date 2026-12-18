@@ -1,0 +1,138 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {firstPerson} from './first-person.mjs'
+
+const near = (a, b, e) => assert.ok(Math.abs(a - b) <= e)
+const sameMat = (a, b) => a.elements.forEach((v, i) => near(v, b.elements[i], 1e-8))
+const part = (v, k) => v.getObjectByName('First person ' + k)
+const pilotState = weapon => ({id: 0, vx: 2, vy: -1, vz: 8, yaw: 0, pitch: 0, dashing: false, ammo: 7, weapon})
+
+function setup(){
+  const world = new T.Scene(), camera = new T.PerspectiveCamera(70, 1.6, .08, 300)
+  camera.position.set(113, 23, -91)
+  camera.rotation.set(-.12, .27, 0, 'YXZ')
+  camera.updateMatrixWorld()
+  const root = new T.Group(), bones = [], byName = {}, anchors = {}
+  root.rotation.set(.15, -.3, .08)
+  root.scale.setScalar(.392)
+  function bone(name, p){
+    const b = new T.Bone()
+    b.name = name
+    p.add(b)
+    byName[name] = b
+    bones.push(b)
+    return b
+  }
+  const hub = bone('ZGMF-X20A', root)
+  for(const s of ['R', 'L']){
+    const set = bone('Set.' + s, bone('Wrist.' + s, bone('Elbow.' + s, bone('Upper arm.' + s, hub))))
+    set.position.set(0, -.239, .195)
+    set.rotation.set(.21, s === 'R' ? -.14 : .14, .11)
+    const slide = bone('Slide.' + s, set), gun = new T.Object3D()
+    slide.position.set(0, 2.58, -.45)
+    gun.position.set(0, .76, 0)
+    slide.add(gun)
+    anchors['gun' + s] = gun
+  }
+  root.updateMatrixWorld(true)
+  const pos = [], skin = [], weight = [], idx = []
+  bones.forEach((_, i) => {
+    pos.push(i, 0, 0, i + .1, 0, 0, i, .1, 0)
+    skin.push(i, 0, 0, 0, i, 0, 0, 0, i, 0, 0, 0)
+    weight.push(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+    idx.push(i * 3, i * 3 + 1, i * 3 + 2)
+  })
+  const geo = new T.BufferGeometry().setIndex(idx)
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(skin, 4))
+  geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4))
+  const asset = {links: bones.map(b => [b.name]), lod: [geo]}, mesh = new T.Group()
+  mesh.skeleton = new T.Skeleton(bones)
+  mesh.userData.gear = {id: 'twin', panels: {L: 0, R: 0}, draw: 1, shield: 0}
+  mesh.userData.cue = {weapon: 2, key: 'rifleR', weight: 1, elapsed: 0}
+  const pilot = {root, mesh, byName, anchors, asset, mat: {userData: {edgeLight: {value: new T.Vector3()}}}}
+  const fp = firstPerson(world, [asset], {pilot: () => pilot, anchor: () => null})
+  let view
+  const renderer = {autoClear: true, clearDepth(){}, render(s){view = s}}
+  function step(w, ev, k){
+    fp.update(true, pilotState(w), ev, 1 / 60, k / 60, camera, {}, false, [])
+    fp.render(renderer, camera)
+    return view
+  }
+  return {pilot, fp, renderer, step}
+}
+
+function stroke({pilot, fp, step}, weapon, event, side, hide){
+  let p0, peak = 0, view
+  for(let k = 0; k < 9; k++){
+    view = step(weapon, k ? [] : [event], k)
+    const h = part(view, 'hand ' + side), c = part(view, 'cuff ' + side), r = part(view, 'rifle ' + side)
+    assert.equal(h.visible && c.visible && r.visible, true)
+    sameMat(h.matrix, r.matrix)
+    sameMat(c.matrix, r.matrix)
+    if(hide)assert.equal(part(view, 'rifle ' + hide).visible, false)
+    near(fp.anchor(0, 'gun' + side).distanceTo(pilot.anchors['gun' + side].getWorldPosition(new T.Vector3()).applyMatrix4(r.matrix)), 0, 1e-7)
+    const p = new T.Vector3().setFromMatrixPosition(r.matrix)
+    if(k){
+      peak = Math.max(peak, p.distanceTo(p0))
+    }else{
+      p0 = p
+    }
+  }
+  assert.ok(peak > 5e-3)
+  return view
+}
+
+test('twin R and L seat hand, cuff, rifle and muzzle through recoil', () => {
+  for(const [hand, side] of [[1, 'R'], [2, 'L']])stroke(setup(), 2, {id: 0, type: 'shot', weapon: 2, hand}, side)
+})
+
+test('linked seats left only while right rifle stays visible independently', () => {
+  const ctx = setup()
+  Object.assign(ctx.pilot.mesh.userData, {gear: {id: 'linked', panels: {L: 0, R: 0}, draw: 1, shield: 0}, cue: {weapon: 5, key: 'rifleR', weight: 1, elapsed: 0}})
+  const view = stroke(ctx, 5, {id: 0, type: 'shot', weapon: 5}, 'L')
+  const r = part(view, 'rifle R'), h = part(view, 'hand R')
+  assert.equal(r.visible && h.visible, true)
+  assert.ok(r.matrix.elements.some((v, i) => Math.abs(v - h.matrix.elements[i]) > 1e-3))
+})
+
+test('single counters hide guard rifle and gripLoad tracks hold and reset', () => {
+  const ctx = setup(), {gear, cue} = ctx.pilot.mesh.userData
+  const s = {uniforms: T.UniformsUtils.clone(T.ShaderLib.standard.uniforms), vertexShader: T.ShaderLib.standard.vertexShader, fragmentShader: T.ShaderLib.standard.fragmentShader}
+  part(ctx.step(2, [], 0), 'rifle R').material.onBeforeCompile(s, ctx.renderer)
+  const load = s.uniforms.gripLoad.value
+  assert.deepEqual([load.x, load.y], [1, 1])
+  for(const [w, id, panels, side, hide, exp] of [[9, 'right', {L: 1, R: 0}, 'R', 'L', [0, 1]], [10, 'left', {L: 0, R: 1}, 'L', 'R', [1, 0]]]){
+    Object.assign(gear, {id, panels})
+    cue.weapon = w
+    stroke(ctx, w, {id: 0, type: 'shot', weapon: w}, side, hide)
+    assert.deepEqual([load.x, load.y], exp)
+  }
+  Object.assign(gear, {id: 'linked', panels: {L: 0, R: 0}})
+  ctx.step(5, [], 0)
+  assert.deepEqual([load.x, load.y], [1, 0])
+  gear.panels = {L: 1, R: 1}
+  const view = ctx.step(5, [], 1)
+  assert.deepEqual([load.x, load.y], [0, 0])
+  assert.equal(part(view, 'rifle L').visible || part(view, 'rifle R').visible, false)
+})
+
+test('docked rifle hides holstered pieces and remounts on draw and shot', () => {
+  const ctx = setup()
+  Object.assign(ctx.pilot.mesh.userData, {
+    gear: {id: 'twin', phase: 'stow', panels: {L: 0, R: 0}, draw: .15, shield: 0},
+    cue: null
+  })
+  const stowed = ctx.step(2, [], 0)
+  for(const s of ['R', 'L']){
+    assert.equal(part(stowed, 'hand ' + s).visible, false)
+    assert.equal(part(stowed, 'cuff ' + s).visible, false)
+    assert.equal(part(stowed, 'rifle ' + s).visible, false)
+  }
+  Object.assign(ctx.pilot.mesh.userData, {
+    gear: {id: 'twin', phase: 'draw', panels: {L: 0, R: 0}, draw: 1, shield: 0},
+    cue: {weapon: 2, key: 'rifleR', weight: 1, elapsed: 0}
+  })
+  stroke(ctx, 2, {id: 0, type: 'shot', weapon: 2, hand: 1}, 'R')
+})

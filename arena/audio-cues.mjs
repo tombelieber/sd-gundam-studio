@@ -1,6 +1,6 @@
 import { contacts, guardSide, impact, muzzle } from './audio-weapons.mjs'
 import { arsenal } from './arsenal.mjs'
-import { blocked } from './map.mjs'
+import { blocked, groundAt } from './map.mjs'
 import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 
 // Events contain an impact point. A muzzle should sound at the shooter;
@@ -21,6 +21,7 @@ export function hearing(origin, me, camera) {
   return {pan, gain, distance}
 }
 
+const landing = event => event.y < -2 && groundAt(event.x, event.z) < -2 ? 'splash' : 'land'
 const center = p => ({x: p.x, y: p.y + 1.6, z: p.z})
 const damage = state => state?.damageChunks?.length <= MAX_DAMAGE_CHUNKS ? state.damageChunks : undefined
 
@@ -161,6 +162,7 @@ export function cues(mix) {
       if (event.guard) sound('guard', level.guard, .07, guardSide(event.guard), drift(.038), 'pilot')
       return
     }
+    if (type === 'land') return sound(landing(event), level.land, .1, 0, drift(.065), 'pilot')
     if (type === 'dash') {
       const elapsed = now - lastDash
       lastDash = now
@@ -214,7 +216,8 @@ export function cues(mix) {
     if (volume < threshold || field.get(type)?.rank >= rank) return
     const pitch = drift(.09) * (1 - Math.min(.22, distance * .003))
     const gap = type === 'burst' ? .13 : type === 'shot' ? .054 : .09
-    const name = muzzle(event)?.[0] ?? (event.blocked ? 'deflect' : type)
+    const name = type === 'land' ? landing(event) :
+      muzzle(event)?.[0] ?? (event.blocked ? 'deflect' : type)
     const emitter = !threat && muzzle(event) ? origin : null
     field.set(type, {name, rank, volume, gap, pan, pitch, threat, emitter, delay: threat ? 0 : distance * .0014})
   }
@@ -227,13 +230,24 @@ export function cues(mix) {
       lastRound = -1
       if (me.hp > 0 && state.winner == null) sound('spawn', .31, .55, 0, 1, 'pilot')
     } else if (me.hp > 0 && state.winner == null) {
+      // The flight solver has no jump event. Re-arm from the previous
+      // velocity so holding climb and delayed snapshots cannot retrigger it.
+      const elapsed = state.time - previous.time
+      if (previous.alive && elapsed > 0 && elapsed < .15 &&
+        me.vy > 12 && previous.vy < 8 && me.vy - previous.vy > 9 &&
+        (!me.dashing || previous.dashing)) {
+        const warm = now < (due.get('lift') ?? -Infinity) + 1.03
+        const volume = me.dashing ? .148 : warm ? .178 : .212
+        sound('lift', volume, .25, 0, warm ? 1.064 : 1, 'pilot')
+      }
       if (me.sp >= 100 && previous.sp < 100) sound('charged', .24, .8)
       if (me.weapon !== previous.weapon) sound('equip', .22, .072, 0, 1 + me.weapon * .054)
       if (me.target >= 0 && me.target !== previous.target) sound('lock', .19, .32)
       if (me.hp < me.maxHp * .21) sound('critical', .22, 1.49, 0, 1, 'pilot')
     }
     if (state.winner == null && me.hp > 0 && me.y === 0 && !me.dashing &&
-      Math.hypot(me.vx, me.vz) > 4 && now >= (due.get('step') ?? -1)) {
+      Math.hypot(me.vx, me.vz) > 4 && now >= (due.get('step') ?? -1) &&
+      groundAt(me.x, me.z) === 0) {
       foot *= -1
       sound('step', .115, .255, foot * .24, drift(.074), 'pilot')
     }
@@ -244,6 +258,7 @@ export function cues(mix) {
     }
     // The local simulation mutates player objects in place. Remember values.
     previous = {
+      alive: me.hp > 0, dashing: me.dashing, vy: me.vy,
       id: me.id, time: state.time, target: me.target, weapon: me.weapon,
       sp: me.sp, overtime: state.overtime, winner: state.winner
     }

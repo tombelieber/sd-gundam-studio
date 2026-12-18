@@ -8,6 +8,8 @@ import {approaches} from './terrain-routes.mjs'
 import {districts} from './terrain-districts.mjs'
 import {outcrops} from './terrain-outcrop.mjs'
 import {hillDetails} from './terrain-details.mjs'
+import { peakWays } from './peak-ways.mjs'
+import { peakGrade } from './peak-grade.mjs'
 
 const clamp = T.MathUtils.clamp
 
@@ -30,7 +32,7 @@ function mountainMesh(level,material,shade) {
   const {width,depth,pitch} = relief[level]
   const columns = 1 + 2*width/pitch
   const ids = new Int32Array(columns*(1+2*depth/pitch)).fill(-1)
-  const positions=[], colors=[], indices=[], headings=[]
+  const positions=[], colors=[], indices=[], headings=[], summit = []
   function vertex(x,z,y) {
     const k = ((x+width) + columns*(z+depth)) / pitch
     let id = ids[k]
@@ -54,9 +56,33 @@ function mountainMesh(level,material,shade) {
       const c=elevation(x,z1), d=elevation(x1,z1)
       if (Math.max(a,b,c,d)<=-1) continue
       const east=vertex(x1,z,b), south=vertex(x,z1,c)
+      const ring = !level && x >= -360 && x < -320 && z >= 424 && z < 476 ? summit : indices
       // Skip flat triangles: shore art already covers the flat city floor.
-      if (Math.max(a,b,c)>-1) indices.push(vertex(x,z,a),south,east)
-      if (Math.max(b,c,d)>-1) indices.push(east,south,vertex(x1,z1,d))
+      if (Math.max(a,b,c)>-1) ring.push(vertex(x,z,a),south,east)
+      if (Math.max(b,c,d)>-1) ring.push(east,south,vertex(x1,z1,d))
+    }
+  }
+  const mainCount = indices.length
+  if (!level) {
+    // Keep the common mainland in both draw ranges so toggling swaps 4u and 1u summit grids in one draw call.
+    indices.unshift(...summit)
+    const first = positions.length / 3
+    for (let z = 424; z <= 476; z += 1) {
+      for (let x = -360; x <= -320; x += 1) {
+        const y = peakGrade(x, z)
+        positions.push(x, y, z)
+        colors.push(...tint(x, z, y, 4))
+        headings.push(
+          shade.horizon(x, z, y, 0.957, -0.289),
+          shade.horizon(x, z, y, -0.917, 0.399)
+        )
+      }
+    }
+    for (let rz = 0; rz < 52; rz += 1) {
+      for (let rx = 0; rx < 40; rx += 1) {
+        const nw = first + rz * 41 + rx
+        indices.push(nw, nw + 41, nw + 1, nw + 1, nw + 41, nw + 42)
+      }
     }
   }
   const g=new T.BufferGeometry()
@@ -68,6 +94,11 @@ function mountainMesh(level,material,shade) {
   const mesh=new T.Mesh(g,material)
   mesh.name=level ? 'Kowloon and outlying ridges' : 'Victoria Harbour foothills'
   mesh.receiveShadow=!level
+  if (!level) {
+    mesh.userData.summitOffset = summit.length
+    mesh.userData.ordinaryCount = summit.length + mainCount
+    g.setDrawRange(0, mesh.userData.ordinaryCount)
+  }
   return mesh
 }
 
@@ -80,12 +111,25 @@ export function terrain(scene, ortho) {
   const housing=districts(group,ortho,twilight,shade)
   const roads=approaches(twilight,shade)
   group.add(roads.mesh)
-  group.add(mountainMesh(0,material,shade), mountainMesh(1,material,shade), horizon(material), port(twilight))
+  let summitStreets
+  const foothills = mountainMesh(0,material,shade)
+  group.add(foothills, mountainMesh(1,material,shade), horizon(material), port(twilight))
   const details = hillDetails(group,shade,sunlight)
   const cliffs = outcrops(shade,stone,sunlight,rain)
   group.add(cliffs)
   scene.add(group)
   return {
+    // Hide coarse 4u terrain block while measured higher-resolution free-flight plateau replaces its grade
+    surveyPeak(active) {
+      if (active && !summitStreets) {
+        summitStreets = peakWays()
+        group.add(summitStreets)
+      }
+      if (summitStreets) summitStreets.visible = active
+      const g = foothills.geometry
+      const offset = active ? foothills.userData.summitOffset : 0
+      g.setDrawRange(offset, active ? g.index.count - offset : foothills.userData.ordinaryCount)
+    },
     setQuality(q) {
       cliffs.visible=q!==0
       roads.mesh.visible=q!==0

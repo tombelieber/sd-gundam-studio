@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { throughTraffic } from './roads-through.mjs'
+import { throughTraffic, shelteredTraffic } from './roads-through.mjs'
 import { lanePlanner } from './roads-lanes.mjs'
 import { arteries, service } from './roads-arteries.mjs'
 import { queuePhase } from './roads-stops.mjs'
@@ -136,7 +136,8 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       batch.count++
     }
   }
-  return (t,camera,quality) => {
+  let covered
+  return (t,camera,quality,flight) => {
     for (const batch of fleet) batch.count=0
     camera.updateWorldMatrix(true,false)
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
@@ -158,7 +159,8 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
     }
     // Submit nearby routes before the far side of a busy district. When a
     // batch fills up, important cars close to the player always win a slot.
-    for (let pass=0;pass<2;pass++) for (const p of all) {
+    const flows=flight?(covered??=shelteredTraffic(all)):all
+    for (let pass=0;pass<2;pass++) for (const p of flows) {
       const near=pos.x+50>=p.left && pos.x-50<=p.right && pos.z+50>=p.top && pos.z-50<=p.bottom
       if (near!==(pass===0)) continue
       if (pos.x+range<p.left || pos.x-range>p.right || pos.z+range<p.top || pos.z-range>p.bottom) continue

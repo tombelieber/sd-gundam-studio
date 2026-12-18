@@ -186,6 +186,10 @@ export function closeStructures(group,material,survey=sites) {
   }
 
   return {
+    restore(id) {
+      // Force structure rebuild when a hidden district proxy returns
+      if (hidden.delete(id)) quality = -1
+    },
     onReady(id) {
       if (!id || hidden.has(id)) return
       hidden.add(id)

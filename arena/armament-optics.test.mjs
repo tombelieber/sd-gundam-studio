@@ -176,3 +176,39 @@ test('a short round trip overlaps the first muzzle without a second flash or sta
   assert.equal(live('Corona').length,0)
   assert.equal(bands().length,0)
 })
+
+test('a burst retires each aperture at its own hit plane and cannot shine back through the pilot',()=>{
+  for(const inside of [false,true]){
+    const {frame,event,sockets,bands,live,fx}=setup(4)
+    const near=new Vector3(.6,1,-5),far=new Vector3(-.6,1,-13)
+    frame(.01,[event('burst',near),event('burst',far)],inside)
+    frame(.031,[],inside)
+    assert.equal(bands().length,3)
+    assert.equal(live('Chalk').length,2)
+    for(const at of Object.values(sockets))at.z-=6
+    frame(.017,[],inside)
+    assert.equal(bands().length,1)
+    exact(bands()[0].origin.value,sockets.gunL)
+    exact(endpoint(bands()[0]),far)
+    assert.equal(live('Chalk').length,1)
+    for(const at of Object.values(sockets))at.z=-1
+    frame(.017,[],inside)
+    assert.equal(bands().length,1)
+    exact(endpoint(bands()[0]),far)
+    fx.dispose()
+  }
+})
+
+test('late rifle acknowledgement cannot draw a ribbon from a passed contact into the visor',()=>{
+  const {frame,event,sockets,bands,live,fx}=setup(9)
+  const hit=new Vector3(.4,1,-5)
+  frame(.01,[{id:0,type:'shot',weapon:9,hand:1,preview:true,seq:1}],true)
+  assert.equal(live('Corona').length,1)
+  sockets.gunR.z=-10
+  frame(.065,[{...event('shot',hit),hand:1,confirmation:true}],true)
+  assert.equal(bands().length,0)
+  sockets.gunR.z=-1
+  frame(.018,[],true)
+  assert.equal(bands().length,0)
+  fx.dispose()
+})

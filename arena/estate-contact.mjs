@@ -12,14 +12,26 @@ function contains(b,x,z,pad) {
     Math.abs(dz*b.u-dx*b.v)<=b.d/2+pad
 }
 
+// Keep the central arena and the harbour clear of the highland
+// contact loop. A shot crossing both areas still tests both sets.
+function start(region,x,z,pad) {
+  if (Math.abs(x)+Math.SQRT2*pad>=region.firstX)return 0
+  return z+Math.SQRT2*pad>=region.firstZ?region.peakStart:region.shells.length
+}
+
 export function localBuildings(region,x,z,pad,out) {
-  if (Math.abs(x)+Math.SQRT2*pad<region.firstX) return
-  for (const b of region.shells) if (contains(b,x,z,pad)) out.push(b)
+  for(let i=start(region,x,z,pad);i<region.shells.length;i++){
+    const b=region.shells[i]
+    if (b.peak && !region.peak) continue
+    if(contains(b,x,z,pad))out.push(b)
+  }
 }
 
 export function estateFloor(region,x,z,pad,y,height,top) {
-  if (Math.abs(x)+Math.SQRT2*pad<region.firstX || top>=region.top) return top
-  for (const b of region.shells) {
+  if (top>=region.top) return top
+  for(let i=start(region,x,z,pad);i<region.shells.length;i++){
+    const b=region.shells[i]
+    if (b.peak && !region.peak) continue
     if (b.h<=top || y+height<=b.base+1e-6 || (height===0&&y<b.h-1e-6)) continue
     if (contains(b,x,z,pad)) top=b.h
   }
@@ -27,8 +39,10 @@ export function estateFloor(region,x,z,pad,y,height,top) {
 }
 
 export function estateCeiling(region,x,z,pad,y,limit) {
-  if (Math.abs(x)+Math.SQRT2*pad<region.firstX || y>=region.top) return limit
-  for (const b of region.shells) {
+  if (y>=region.top) return limit
+  for(let i=start(region,x,z,pad);i<region.shells.length;i++){
+    const b=region.shells[i]
+    if (b.peak && !region.peak) continue
     if (b.base>=y+3.2-1e-6 && b.base<limit && contains(b,x,z,pad)) limit=b.base
   }
   return limit
@@ -37,11 +51,14 @@ export function estateCeiling(region,x,z,pad,y,limit) {
 export function estateHit(region,a,end,pad,best) {
   const left=Math.min(a.x,end.x)-Math.SQRT2*pad,right=Math.max(a.x,end.x)+Math.SQRT2*pad
   const low=Math.min(a.y,end.y)-pad
-  if ((left>-region.firstX&&right<region.firstX)||low>region.top) return best
+  if (low>region.top) return best
   const hi=Math.max(a.y,end.y)+pad
   const north=Math.min(a.z,end.z)-Math.SQRT2*pad,south=Math.max(a.z,end.z)+Math.SQRT2*pad
   const dx=end.x-a.x,dz=end.z-a.z
-  for (const b of region.shells) {
+  const first=start(region,Math.max(-left,right),south,0)
+  for(let i=first;i<region.shells.length;i++){
+    const b=region.shells[i]
+    if (b.peak && !region.peak) continue
     if (b.h<low || b.base>hi || b.x+b.hw<left || b.x-b.hw>right || b.z+b.hd<north || b.z-b.hd>south) continue
     if (b.outline) {
       best=Math.min(best,contact(b.outline,b.base,b.h,a,end,pad))

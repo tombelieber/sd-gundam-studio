@@ -150,10 +150,11 @@ export function entry(a, dx, dy, dz, box, base, pad, roof = box.h) {
 
 // Find the first surviving clipped cell. Intact buildings use the original
 // one-box test for ordinary visibility queries, even in a damaged world.
-export function traceStructures(a,b,rows,pad=0,best=Infinity,hit=null) {
+export function traceStructures(a,b,rows,pad=0,best=Infinity,hit=null, airspace) {
   const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z
   const low=Math.min(a.y,b.y)-pad-seam, high=Math.max(a.y,b.y)+pad+seam
   function test(box,base) {
+    if (airspace?.peak && box.peakProxy) return
     if(box.h<low) return
     const broad=entry(a,dx,dy,dz,box,base,pad)
     if(broad>=best) return
@@ -193,9 +194,9 @@ export function traceStructures(a,b,rows,pad=0,best=Infinity,hit=null) {
   return best
 }
 
-export function firstStructure(a,b,damageChunks,pad=0) {
+export function firstStructure(a,b,damageChunks,pad=0, airspace) {
   const hit={id:0}
-  const t=traceStructures(a,b,damageChunks,pad,Infinity,hit)
+  const t=traceStructures(a,b,damageChunks,pad,Infinity,hit, airspace)
   if(!hit.id) return null
   return {id:hit.id,t,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t}
 }

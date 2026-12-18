@@ -228,6 +228,14 @@ void handDetail(inout vec3 color, inout float roughness, vec4 local) {
     float fxy = fwXY / handFingerHalfX;
 
     handSeal(color, roughness, p.y, 0.18, fy, fadeMacro, fadeMicro);
+    float ax = abs(local.x);
+    float padMask = smoothstep(0.14, 0.24, p.y);
+    float flank = smoothstep(0.035, 0.055, ax) * padMask * fadeMacro;
+    color *= mix(vec3(1.0), vec3(0.58, 0.46, 0.42), flank);
+    roughness = mix(roughness, clamp(roughness + 0.16, 0.26, 0.78), flank * 0.75);
+    float shoulder = handBand(ax - 0.030, 0.0035, fw.x) * padMask * fadeMid;
+    handMicroEdge(color, roughness, shoulder, 0.55);
+
     handRibbon(
       color,
       roughness,
@@ -244,13 +252,13 @@ void handDetail(inout vec3 color, inout float roughness, vec4 local) {
     handScrew(color, roughness, p - vec2(0.68, 1.24), 0.098, -0.61, fxy, dorsal, fadeMicro);
   } else {
     vec2 p = local.xy / handBackHalfX;
-    float nz = abs(local.z) / handBackHalfZ;
-    float dorsal = smoothstep(0.18, 0.48, nz);
+    float dorsal = smoothstep(0.132, 0.151, -local.z);
+    float plateMask = dorsal * 0.25;
     float fy = fw.y / handBackHalfX;
     float fxy = fwXY / handBackHalfX;
 
     handSeal(color, roughness, p.y, 0.105, fy, fadeMacro, fadeMicro);
-    handWristInset(color, roughness, p, fxy, dorsal, fadeMacro, fadeMid, fadeMicro);
+    handWristInset(color, roughness, p, fxy, plateMask, fadeMacro, fadeMid, fadeMicro);
     handRibbon(
       color,
       roughness,
@@ -259,12 +267,27 @@ void handDetail(inout vec3 color, inout float roughness, vec4 local) {
       vec2(0.052, 0.46),
       0.026,
       fxy,
-      dorsal,
+      plateMask,
       fadeMid,
       fadeMicro
     );
-    handScrew(color, roughness, p - vec2(-0.76, 1.68), 0.060, 0.42, fxy, dorsal, fadeMicro);
-    handScrew(color, roughness, p - vec2(0.76, 1.68), 0.060, -0.68, fxy, dorsal, fadeMicro);
+    handScrew(color, roughness, p - vec2(-0.76, 1.68), 0.060, 0.42, fxy, plateMask, fadeMicro);
+    handScrew(color, roughness, p - vec2(0.76, 1.68), 0.060, -0.68, fxy, plateMask, fadeMicro);
+
+    float ridgeD = p.y - (0.84 + 0.08 * abs(p.x));
+    float ridgeMask = dorsal * (1.0 - smoothstep(0.68, 0.94, abs(p.x)));
+    float ridgeValley = handBand(ridgeD, 0.016, fxy) * ridgeMask * fadeMid;
+    color = mix(color, color * 0.65, ridgeValley * 0.72);
+    roughness = mix(roughness, 0.74, ridgeValley * 0.65);
+    float ridgeLip = handBand(ridgeD - 0.022, 0.012, fxy) * ridgeMask * fadeMicro;
+    handMicroEdge(color, roughness, ridgeLip, 0.70);
+
+    float gasketZ = smoothstep(-0.152, -0.130, local.z) * (1.0 - smoothstep(-0.114, -0.096, local.z));
+    float gasketY = smoothstep(0.270, 0.296, local.y) * (1.0 - smoothstep(0.296, 0.355, local.y));
+    float gasketX = 1.0 - smoothstep(0.84, 0.98, abs(p.x));
+    float gasket = gasketZ * gasketY * gasketX * fadeMacro;
+    color *= mix(1.0, 0.57, gasket);
+    roughness = mix(roughness, 0.78, gasket * 0.60);
   }
 
   roughness = clamp(roughness, 0.04, 0.98);

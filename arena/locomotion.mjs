@@ -1,4 +1,5 @@
-import { MathUtils } from 'three'
+import { MathUtils, Quaternion } from 'three'
+import { makeBank } from './locomotion-carve.mjs'
 import { floorAt } from './map.mjs'
 import { footwork } from './locomotion-feet.mjs'
 import { poseLayers } from './locomotion-pose.mjs'
@@ -25,6 +26,8 @@ export function locomotion(rig,asset){
   const base=mesh.position.y
   const feet=footwork(rig)
   const pose=poseLayers(rig,asset)
+  const carveTurn=makeBank()
+  const bankPose=new Quaternion()
   const lean=spring(),roll=spring(),airborne=spring(),stop=spring(),carry=spring(),focus=spring()
   const drive=spring(),power=spring(),braces=spring(),steer=spring(),pivot=spring()
   let fresh=true,prevSpeed=0,prevVy=0,prevDash=false,prevYaw=0
@@ -116,13 +119,22 @@ export function locomotion(rig,asset){
     const charge=clamp(glide,-.52,1.18)*(1-.58*load)
     const ground=.155*m.run*longitudinal*(1-m.air)+.11*compression
     const pitch=lean(ground+charge-.14*p.pitch,boost>.2?30:26,dt,fresh)
+    const arc=clamp(carveTurn(p.vx,p.vz,dt,fresh),-.52,.52)*movement*m.air*(1-load)
+    const fast=smoothstep(speed,30,54)*travel
     const room=.68+.32*smoothstep(h,.03,.94)
-    const slip=(.14+.53*m.air*room)*sideways+turn*(.085+.53*travel*room)
-    const cant=boost*(.035+.18*Math.max(0,longitudinal))
+    const slip=(.14+.53*m.air*room)*sideways+turn*(.085+.53*travel*room)*(1-fast)
+    const cant=boost*(.035+.18*Math.max(0,longitudinal))*(1-.68*fast)
     m.bank=roll(clamp(slip+cant-.035*m.swing,-.88,.88)*(1-.46*load),23,dt,fresh)*movement
+    const radial=clamp(arc*(.83+.17*room),-.88-m.bank,.88-m.bank)
     root.position.set(p.x,p.y,p.z)
     root.rotation.set(0,Math.PI-m.yaw,0,'YXZ')
     mesh.rotation.set(pitch,.08*m.swing-.125*m.steer,m.bank,'YXZ')
+
+    if(radial!==0){
+      bankPose.set(0,0,Math.sin(radial*.5),Math.cos(radial*.5))
+      mesh.quaternion.premultiply(bankPose)
+      m.bank+=radial
+    }
 
     const hover=.024*Math.sin(t*2.94+p.id)*movement*(1-m.drive)
     const groundY=1.398-.101*m.run+.027*m.lift-.105*compression-.03*Math.abs(m.swivel)

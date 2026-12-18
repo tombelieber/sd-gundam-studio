@@ -6,6 +6,7 @@ import {layer} from '../stage/effects.js'
 import {sleeve} from './sleeve.mjs'
 import {enamel} from './model.mjs'
 import {localPaint,markPanels,envelope} from './panel-paint.mjs'
+import {gripShade} from './grip-shade.mjs'
 
 const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash)\.([LR])$/
 const parts=['hand','rifle','rail','cuff','upper']
@@ -44,6 +45,7 @@ export function forearms(world,assets){
   const paints=enamel(false)
   coatLights(paints,world.userData.armamentLights)
   markPanels(paints)
+  const grips=gripShade(paints)
   const sky=new T.HemisphereLight(0xe4f4ff,0xa6b9d4,1.1)
   const sun=new T.DirectionalLight(0xfff4e1,2.4)
   const rim=new T.DirectionalLight(0x8ccfff,1)
@@ -112,6 +114,7 @@ export function forearms(world,assets){
   }
   function begin(pilot,view,weather,ammo=0){
     if(current!==pilot)bind(pilot)
+    grips.clear()
     for(const side of ['L','R'])for(const kind of parts)arms[side][kind].visible=false
     cam.copy(view.matrixWorld)
     const night=weather.night??0,cloud=weather.cloud??0
@@ -140,6 +143,7 @@ export function forearms(world,assets){
     mesh.matrixWorldNeedsUpdate=true
     mesh.visible=true
     if(part==='hand'){
+      if(current.byName['ZGMF-X20A']&&base===current.byName['Set.'+side])grips.hold(side,frame,base.scale.x)
       const {cuff,upper}=arms[side]
       const n=current.byName
       const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side],bicep=n['Upper arm.'+side]

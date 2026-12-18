@@ -2,7 +2,8 @@ import { softStop } from './audio-headroom.mjs'
 import { canopy, reflections, weapons } from './audio-reflections.mjs'
 import { groundAt, nearby } from './map.mjs'
 import { surfaceAt } from './destruction.mjs'
-import { airflow, patchNames, sampleRate, synth } from './audio-patches.mjs'
+import { atmosphere } from './audio-wind.mjs'
+import { patchNames, sampleRate, synth } from './audio-patches.mjs'
 import { room } from './audio-room.mjs'
 import { fadePreview } from './shot-sound.mjs'
 
@@ -36,84 +37,6 @@ export function spaceAt(me, damageChunks) {
   return {walls: unit(walls), water: ground < -2 ? 1 : ground === 0 ? .42 : 0}
 }
 
-// One continuous wind field filtered into turbine, spray, surf and rain.
-// The pressure wave follows acceleration; the engine pitch trails the jet.
-function atmosphere(context, master) {
-  const bed = channel(context, master, 0)
-  const left = airflow(0)
-  const data = context.createBuffer(2, left.length, sampleRate)
-  data.copyToChannel(left, 0)
-  data.copyToChannel(airflow(1), 1)
-  const stream = context.createBufferSource()
-  stream.buffer = data
-  stream.loop = true
-  stream.start()
-  const azimuth = context.createStereoPanner()
-  azimuth.connect(bed)
-  function band(type, q, bus = bed) {
-    const gain = channel(context, bus, 0)
-    const filter = context.createBiquadFilter()
-    filter.type = type
-    filter.Q.value = q
-    stream.connect(filter).connect(gain)
-    return (at, hz, volume) => {
-      follow(filter.frequency, hz, at)
-      follow(gain.gain, volume, at)
-    }
-  }
-  const wind = band('bandpass', .6, azimuth)
-  const rain = band('bandpass', .85)
-  const sea = band('lowpass', .64)
-  const jet = band('bandpass', .89)
-  const traffic = context.createStereoPanner()
-  traffic.connect(bed)
-  const wake = band('bandpass', 1.4, traffic)
-  function turbine(bus = bed) {
-    const gain = channel(context, bus, 0)
-    const oscillator = context.createOscillator()
-    oscillator.connect(gain)
-    oscillator.start()
-    return (at, hz, volume) => {
-      follow(oscillator.frequency, hz, at, .105)
-      follow(gain.gain, volume, at, .08)
-    }
-  }
-  const rotor = turbine(), coil = turbine(), stator = turbine(), passing = turbine(traffic)
-  let previous = 0
-  return (at, me, t, weather, space, pass) => {
-    const living = !!me?.hp
-    const speed = living ? Math.hypot(me.vx, me.vy, me.vz) : 0
-    const motion = unit(speed / 66)
-    const pressure = unit(Math.max(0, speed - previous) / 23)
-    previous = speed
-    const wet = weather?.rain ?? 0
-    const breeze = unit(Math.hypot(weather?.windX ?? 0, weather?.windZ ?? 0) / 16)
-    const rush = unit(breeze * .5 + motion)
-    const cross = Math.cos(me?.yaw ?? 0) * ((weather?.windX ?? 0) - (me?.vx ?? 0)) +
-      Math.sin(me?.yaw ?? 0) * ((weather?.windZ ?? 0) - (me?.vz ?? 0))
-    const boost = living && me.dashing ? 1 : 0
-    const lift = living ? unit(Math.abs(me.vy) / 17) : 0
-    const power = unit(.58 * motion + .41 * boost + .5 * lift)
-    const wave = .61 + .24 * Math.sin(t * .8) + .13 * Math.sin(t * 1.39)
-    const drift = .9 + .085 * Math.sin(t * 2.22) + .08 * Math.sin(t * 4.01)
-    const shore = unit(1 - ((me?.y ?? 1) + 3) / 36) * space.water
-    const spray = me && me.y < -1.05 ? motion * space.water : 0
-    follow(bed.gain, living ? 1 : .42, at, .145)
-    follow(azimuth.pan, Math.tanh(cross / 21) * .6, at, .1)
-    follow(stream.playbackRate, .76 + rush * .33 + .06 * wave, at, .21)
-    rotor(at, 51 + 37 * power + 3 * drift, living ? (.009 + .05 * power) * drift : 0)
-    coil(at, 135 + 233 * power + 9 * drift, living ? (.004 + .018 * power) * drift : 0)
-    stator(at, 414 + 490 * power + 18 * drift, living ? .008 * power * drift : 0)
-    wind(at, 290 + 910 * rush, (.012 + .081 * rush + .108 * pressure) * drift * (1 - .34 * space.walls))
-    rain(at, 4060 - 1370 * wet, (.044 * wet + .034 * spray) * (.81 + .29 * wave))
-    sea(at, 240 + 300 * wave, .108 * shore * wave + .093 * spray)
-    jet(at, 115 + 175 * power, living ? (.028 + .262 * power + .102 * pressure) * drift : 0)
-    follow(traffic.pan, (pass?.pan ?? 0) * .74, at, .036)
-    wake(at, 790 * (pass?.pitch ?? 1), (pass?.gain ?? 0) * .23)
-    passing(at, 361 * (pass?.pitch ?? 1), (pass?.gain ?? 0) * .051)
-  }
-}
-
 // A fixed voice budget leaves space for HUD cues and the local pilot even
 // when all other players trigger salvos during the same simulation step.
 export function mixer(context) {
@@ -143,6 +66,7 @@ export function mixer(context) {
   near.connect(surface)
   const diffuse = room(context, [pilot, surface], world)
   const air = atmosphere(context, world)
+  let cabin = false, axis
   let space = spaceAt(null), sampleSpaceAt = -1
 
   // Dry contacts share only the final soft limiter, so distant explosions
@@ -250,7 +174,9 @@ export function mixer(context) {
   return {
     play,
     listener(me, camera, damageChunks, inside) {
-      damp(!!inside && !!me?.hp)
+      cabin = !!inside && !!me?.hp
+      axis = camera?.matrixWorld?.elements
+      damp(cabin)
       returns.listen(me, camera, damageChunks)
     },
     stopPreview(seq) {
@@ -273,7 +199,7 @@ export function mixer(context) {
         space = spaceAt(me, damageChunks)
         diffuse(at, space.walls)
       }
-      air(at, me, t, weather, space, pass)
+      air(at, me, t, weather, space, pass, cabin, axis)
     },
     warmup() {
       if (warm < patchNames.length) sample(patchNames[warm++])
