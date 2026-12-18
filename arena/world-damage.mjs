@@ -1,5 +1,6 @@
 import { chunkById, chunkDamage, chunkNeighbor, MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 import { dynamicRespawnMs } from './dynamic-destructibles.mjs'
+import { isBridgeId, isStaticPropId, staticPropRespawnMs } from './static-props.mjs'
 import { isFlight, isPublicRoom } from './network-admission.mjs'
 import { repairConfig } from './world-config.mjs'
 
@@ -66,13 +67,18 @@ function advanceEntries(entries, now, config, players = null) {
     const [id, dmg, touchedAt] = entries[i]
     const chunk = chunkById(id)
     if (!chunk) { changed = true; continue }
-    const delay = chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
+    const isProp = isStaticPropId(id)
+    const delay = isProp ? staticPropRespawnMs(id) : chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
     const quietSince = touchedAt + delay
     if (now < quietSince) {
       next.push(entries[i])
       continue
     }
-    if (chunk.dynamic) {
+    if (chunk.dynamic || isProp) {
+      if (isBridgeId(id) && dmg >= chunk.hp && pilotInsideChunk(players, chunk)) {
+        next.push(entries[i])
+        continue
+      }
       changed = true
       rows[i] = [id, 0]
       continue
@@ -236,12 +242,17 @@ export function createWorldDamage(storage, room, env) {
         changed = true
         continue
       }
-      const delay = chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
+      const isProp = isStaticPropId(id)
+      const delay = isProp ? staticPropRespawnMs(id) : chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
       if (now - ts < delay) {
         next.push(rows[i])
         continue
       }
-      if (chunk.dynamic) {
+      if (chunk.dynamic || isProp) {
+        if (isBridgeId(id) && dmg >= chunk.hp && pilotInsideChunk(state.players, chunk)) {
+          next.push(rows[i])
+          continue
+        }
         touched.delete(id)
         working[i] = [id, 0]
         changed = true

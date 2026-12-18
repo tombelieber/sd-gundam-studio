@@ -226,7 +226,7 @@ export function boats(scene) {
       if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
       if (colorUpdated && mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
-    shelter.update(t,camera,weather,screen,breeze)
+    shelter.update(t,camera,weather,screen,breeze,damageChunks,step)
     wake.update(t,weather,visible,simTime)
   }
   function prepareFlight(renderer,camera) {

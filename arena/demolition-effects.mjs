@@ -243,6 +243,40 @@ export function demolitionEffects(scene){
     }
   }
 
+  function staticPropFracture(c,e,weight){
+    const opened=!e.blocked, bridge=c.kind==='bridge'
+    const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
+    first.set(e.x,e.y,e.z)
+    center.set(c.x,c.y,c.z)
+    normal.copy(up)
+    side.copy(east)
+    vertical.set(0,0,1)
+    const energy=.75+(opened?.55:0)
+    if(bridge){
+      if(opened&&!reduced)panels(c,key,Math.min(5,c.w),Math.min(5,c.d),0,false,energy,weight,0)
+      const count=Math.round((opened?34:14)*energy*weight)
+      spray(stones,count,key+336,Math.min(2.4,Math.max(c.w,c.d)*.35),energy,0,false,0)
+      const lobes=opened?7:3
+      const size=opened?2.4:1.1
+      for(let i=0;i<lobes;i++){
+        const k=key+41*i, a=tau*(i+.4*seed(k+1))/lobes
+        const dist=i?size*(.3+.65*seed(k+2)):0
+        dust.puff(k,first.x,first.y+.1,first.z,Math.cos(a)*dist,.6+seed(k+3)*1.4,Math.sin(a)*dist,
+          size*(i?.5+.5*seed(k+4):1.1),opened?2.2+seed(k+5)*.8:1.1,opened?.82:.56,i*.025,i===0&&!reduced?energy:0,.55)
+      }
+    }else{
+      const count=Math.round((opened?18:8)*energy*weight)
+      spray(stones,count,key+336,.55,energy,0,false,3)
+      if(c.glass)spray(glass,Math.round(count*1.2),key+701,.55,energy,0,false)
+      const lobes=opened?4:2
+      for(let i=0;i<lobes;i++){
+        const k=key+41*i, a=tau*(i+.4*seed(k+1))/lobes
+        dust.puff(k,first.x,first.y+.1,first.z,Math.cos(a)*.7,.7+seed(k+2)*.9,Math.sin(a)*.7,
+          opened?.95:.55,1.2+seed(k+3)*.5,opened?.74:.5,i*.02,i===0&&!reduced?energy*1.2:0,.28)
+      }
+    }
+  }
+
   function update(state,events,me,dt,clock,camera,inside=false,weather,motion=false){
     if(!state)return clear()
     if(motion&&!reduced)clear()
@@ -266,6 +300,13 @@ export function demolitionEffects(scene){
           const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
             *(distance>110?.25:distance>55?.6:1)
           dynamicFracture(c,e,weight)
+          if(!--left)break
+          continue
+        }
+        if(c.staticProp){
+          const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
+            *(distance>110?.25:distance>55?.6:1)
+          staticPropFracture(c,e,weight)
           if(!--left)break
           continue
         }

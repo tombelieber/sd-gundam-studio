@@ -80,8 +80,8 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
     }
   }
   if (!onDeck(x, z, -pad)) {
-    const street = bridgeAt(x, z, pad, airspace?.span)
-    const deck = airspace?.peak ? Math.max(street, overpassAt(x,z,pad)) : street
+    const street = bridgeAt(x, z, pad, airspace?.span, damageChunks)
+    const deck = airspace?.peak ? Math.max(street, overpassAt(x,z,pad,damageChunks)) : street
     if (bodyHeight!==0 || deck<=feetY+1e-6) top = Math.max(top, deck)
     if (airspace?.peak) {
       const rail = railDeck(x,z,pad,feetY,bodyHeight)
@@ -130,26 +130,26 @@ export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
 
 const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
 
-function terrainTouches(a, dx, dy, dz, t, pad, span, peak, homes) {
+function terrainTouches(a, dx, dy, dz, t, pad, span, peak, homes, damageChunks) {
   const x = a.x + t*dx, z = a.z + t*dz
   if (onDeck(x, z, 0)) return false
   const y = a.y + t*dy - pad
   return y <= -3 || (y <= ridgeGrade(x, z, peak, homes) && isLand(x, z)) ||
-    y <= bridgeAt(x, z, pad, span) || (peak && y <= overpassAt(x, z, pad))
+    y <= bridgeAt(x, z, pad, span, damageChunks) || (peak && y <= overpassAt(x, z, pad, damageChunks))
 }
 
 // Sample the terrain and raised roads more finely than the narrowest
 // viaduct. Refine the first crossing so the chase camera moves smoothly.
-function terrainHit(a, dx, dy, dz, length, end, pad,span, peak = false, homes = false) {
+function terrainHit(a, dx, dy, dz, length, end, pad,span, peak = false, homes = false, damageChunks = null) {
   const count = Math.max(1, Math.ceil(length*end / .5))
   for (let i = 0; i <= count; i++) {
     let hi = end*i/count
-    if (!terrainTouches(a, dx, dy, dz, hi, pad, span, peak, homes)) continue
+    if (!terrainTouches(a, dx, dy, dz, hi, pad, span, peak, homes, damageChunks)) continue
     if (i === 0) return 0
     let lo = end*(i-1)/count
     for (let j = 0; j < 7; j++) {
       const mid = (lo + hi)/2
-      if (terrainTouches(a, dx, dy, dz, mid, pad, span, peak, homes)) hi = mid
+      if (terrainTouches(a, dx, dy, dz, mid, pad, span, peak, homes, damageChunks)) hi = mid
       else lo = mid
     }
     return hi
@@ -166,7 +166,7 @@ function firstHit(a, b, pad, damageChunks,airspace) {
   if (onDeck(a.x, a.z, -pad) && onDeck(b.x, b.z, -pad)) return best
   const length = Math.hypot(dx,dz)
   if (best > 0 && low <= 125) {
-    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad,airspace?.span, airspace?.peak, airspace?.peakHomes))
+    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad,airspace?.span, airspace?.peak, airspace?.peakHomes, damageChunks))
     if (airspace?.peak && best>0) best=Math.min(best,railRay(a,dx,dy,dz,Math.min(1,best),pad))
   }
   return best

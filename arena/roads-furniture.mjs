@@ -156,6 +156,13 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
       `)
   }
   if (atlas) mat.addEventListener('dispose',()=>atlas.dispose())
+  let breachField=group?.userData?.breachField
+  if (!breachField) {
+    let root=group
+    while (root?.parent) root=root.parent
+    breachField=root?.userData?.breachField
+  }
+  breachField?.patch(mat)
   const mesh=new T.Mesh(geo,mat)
   mesh.name='Tunnel portals · guide signs · streetlights'
   group.add(mesh)

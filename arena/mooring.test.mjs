@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PerspectiveCamera, Scene } from 'three'
+import { Color, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { boats } from './boats.mjs'
 import { hulls, lanes } from './boats-routes.mjs'
 import { berths, overlaps, vesselSizes } from './mooring-sites.mjs'
 import { isLand } from './shore.mjs'
 import { bridgeAt } from './roads-bridges.mjs'
+import { seaLevel } from './water-height.mjs'
+import { mooredBoatChunkId, mooredBoatHp } from './static-props.mjs'
 
 const sites=berths()
 const storm={windX:13,windZ:-6,rain:1,night:1}
@@ -110,6 +112,69 @@ test('the shelter stays dormant over the arena and caps detailed batches across 
   }
   view(2,0,15,0,395,130)
   assert.equal(shelter.visible,false)
+  model.dispose()
+  assert.equal(scene.children.length,0)
+})
+
+test('moored typhoon shelter boats sink, char, omit when sunk, and respawn on berth when repaired',()=>{
+  const scene=new Scene(), camera=new PerspectiveCamera(56,16/9,.14,3500), model=boats(scene)
+  const shelter=scene.getObjectByName('Causeway Bay Typhoon Shelter')
+  const berthIndex=0, p=sites[berthIndex], id=mooredBoatChunkId(berthIndex), hp=mooredBoatHp(p.type)
+  const mat=new Matrix4(), pos=new Vector3(), color=new Color()
+  function findBoat(){
+    for(const suffix of ['',' • distant']){
+      const m=shelter.getObjectByName('Moored • '+p.type+suffix)
+      if(!m?.isInstancedMesh||!m.visible)continue
+      for(let i=0;i<m.count;i++){
+        m.getMatrixAt(i,mat)
+        pos.setFromMatrixPosition(mat)
+        if(Math.hypot(pos.x-p.x,pos.z-p.z)<1e-3){
+          m.getColorAt(i,color)
+          return {mesh:m,y:pos.y,color:color.clone()}
+        }
+      }
+    }
+    return null
+  }
+  function typeCount(){
+    let total=0
+    for(const suffix of ['',' • distant']){
+      const m=shelter.getObjectByName('Moored • '+p.type+suffix)
+      if(m?.isInstancedMesh&&m.visible)total+=m.count
+    }
+    return total
+  }
+  camera.position.set(p.x,seaLevel+4,p.z+6)
+  camera.lookAt(p.x,seaLevel,p.z)
+
+  // 1. Intact moored boat floats at seaLevel with bright tint.
+  model.update(19,1/60,camera,storm,{time:19,damageChunks:[]})
+  const intact=findBoat()
+  assert.ok(intact)
+  const intactCount=typeCount()
+  assert.ok(Math.abs(intact.y-seaLevel)<.5)
+  assert.ok(intact.color.r>.7)
+
+  // 2. Destroyed moored boat tilts/sinks and chars over 4.5s.
+  model.update(21,2.2,camera,storm,{time:21,damageChunks:[[id,hp]]})
+  const sinking=findBoat()
+  assert.ok(sinking)
+  assert.ok(sinking.y<seaLevel-.5)
+  assert.ok(sinking.color.r<.6&&sinking.color.g<.6&&sinking.color.b<.6)
+
+  // 3. Once elapsed >= 4.5s, omitted from InstancedMesh.
+  model.update(24,2.5,camera,storm,{time:24,damageChunks:[[id,hp]]})
+  assert.equal(findBoat(),null)
+  assert.equal(typeCount(),intactCount-1)
+
+  // 4. Respawn (dmg === 0) restores boat cleanly on berth with original tint.
+  model.update(50,1/60,camera,storm,{time:50,damageChunks:[]})
+  const respawned=findBoat()
+  assert.ok(respawned)
+  assert.equal(typeCount(),intactCount)
+  assert.ok(Math.abs(respawned.y-seaLevel)<.5)
+  assert.ok(respawned.color.r>.7)
+
   model.dispose()
   assert.equal(scene.children.length,0)
 })

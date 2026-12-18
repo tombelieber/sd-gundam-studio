@@ -14,12 +14,19 @@ import {
   hasDamageInRange,
   isDynamicId
 } from './dynamic-destructibles.mjs'
+import {
+  STATIC_PROP_ID_MAX,
+  STATIC_PROP_ID_MIN,
+  isStaticPropId,
+  staticPropRespawnMs
+} from './static-props.mjs'
 
 const soloRespawn = Symbol('soloDynamicRespawn')
 
 function stepSoloDynamicRespawn(state) {
   const rows = state.damageChunks
-  if (!hasDamageInRange(rows, DYNAMIC_ID_MIN, DYNAMIC_ID_MAX)) {
+  if (!hasDamageInRange(rows, DYNAMIC_ID_MIN, DYNAMIC_ID_MAX) &&
+      !hasDamageInRange(rows, STATIC_PROP_ID_MIN, STATIC_PROP_ID_MAX)) {
     state[soloRespawn]?.clear()
     return
   }
@@ -29,7 +36,9 @@ function stepSoloDynamicRespawn(state) {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]
     const id = row[0]
-    if (!isDynamicId(id)) {
+    const dyn = isDynamicId(id)
+    const prop = !dyn && isStaticPropId(id)
+    if (!dyn && !prop) {
       next.push(row)
       continue
     }
@@ -38,7 +47,8 @@ function stepSoloDynamicRespawn(state) {
       ts = state.time
       stamps.set(id, ts)
     }
-    if (state.time - ts >= dynamicRespawnMs(id) / 1000) {
+    const cd = (prop ? staticPropRespawnMs(id) : dynamicRespawnMs(id)) / 1000
+    if (state.time - ts >= cd) {
       stamps.delete(id)
       changed = true
       continue

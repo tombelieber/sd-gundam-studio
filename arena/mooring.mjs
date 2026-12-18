@@ -1,5 +1,13 @@
 import { Color, DynamicDrawUsage, Group, InstancedMesh, MathUtils, Mesh, Object3D, Sphere, Vector3 } from 'three'
 import { seaLevel, waveHeight } from './water-height.mjs'
+import { chunkDamage } from './destruction.mjs'
+import {
+  MOORED_BOAT_ID_BASE,
+  MOORED_BOAT_ID_END,
+  hasDamageInRange,
+  mooredBoatChunkId,
+  mooredBoatHp
+} from './static-props.mjs'
 import { marineGeometry } from './mooring-geometry.mjs'
 import { berths, vesselSizes } from './mooring-sites.mjs'
 import { breakwater, masonry } from './mooring-breakwater.mjs'
@@ -13,6 +21,11 @@ import { build as trawler } from './mooring-trawler.mjs'
 import { build as sampan } from './mooring-sampan.mjs'
 import { build as houseboat } from './mooring-houseboat.mjs'
 import { build as dinghy } from './mooring-dinghy.mjs'
+
+const SINK_DURATION = 4.5
+const SINK_ROLL = 0.65
+const SINK_PITCH = 0.45
+const CHAR_COLOR = new Color(0x161412)
 
 const models={yacht,sloop,launch,speedboat,sampan,workboat,trawler,houseboat,dinghy}
 const bowHeights={yacht:2,sloop:1.4,workboat:1.48,houseboat:1.58,sampan:1.07,launch:1.33,trawler:2.67}
@@ -56,8 +69,8 @@ function floatAt(object,p,distance,t,weather,breeze) {
 }
 
 export function moorings(scene,paint) {
-  const group=new Group(), transform=new Object3D(), volume=new Sphere()
-  const candidates=[]
+  const group=new Group(), transform=new Object3D(), volume=new Sphere(), tintColor=new Color()
+  const candidates=[], sinking=new Map()
   group.name='Causeway Bay Typhoon Shelter'
   group.visible=false
   scene.add(group)
@@ -84,8 +97,13 @@ export function moorings(scene,paint) {
   function initialize(){
     wall=surface('Breakwater • entrance lights',breakwater)
     const fleet=berths()
-    for(const p of fleet){
+    for(let i=0;i<fleet.length;i++){
+      const p=fleet[i]
       const f=Math.sin(7*p.phase),g=Math.cos(3*p.phase)
+      p.id=mooredBoatChunkId(i)
+      p.hp=mooredBoatHp(p.type)
+      p.rollSign=(i&1)===0?1:-1
+      p.sinkDepth=p.type==='sloop'?4.8:3.2
       p.tint=new Color(.91+.13*f,.93+.08*g,.91-.17*f)
       p.radius=p.type==='sloop'?5.2:Math.hypot(p.length,p.width)+.47
       p.detail=MathUtils.clamp(.81+p.length*.126,.68,1.2)
@@ -100,15 +118,35 @@ export function moorings(scene,paint) {
       m.instanceColor.needsUpdate=true
     }
   }
-  function update(t,camera,weather,screen,breeze) {
+  function update(t,camera,weather,screen,breeze,damageChunks,dt=0) {
+    const step=Number.isFinite(dt)&&dt>0?dt:0
+    const hasDamage=hasDamageInRange(damageChunks,MOORED_BOAT_ID_BASE,MOORED_BOAT_ID_END)
     const eye=camera.position, range=eye.distanceTo(centre.center)
     group.visible=range<250+quality*46&&screen.intersectsSphere(centre)
-    if(!group.visible)return
+    if(!group.visible){
+      if(sinking.size>0){
+        if(!hasDamage)sinking.clear()
+        else if(step>0){
+          for(const [id,slot] of sinking){
+            if(chunkDamage(damageChunks,id)===0){
+              sinking.delete(id)
+              continue
+            }
+            if(!slot.sunk){
+              slot.elapsed+=step
+              if(slot.elapsed>=SINK_DURATION)slot.sunk=true
+            }
+          }
+        }
+      }
+      return
+    }
     if(!cohorts)initialize()
     wall.visible=true
     if(range<136&&!stones)stones=surface('Breakwater • armour stone',masonry)
     if(stones)stones.visible=range<136
     const detailRadius=10+quality*5, horizon=165+quality*48
+    const checkDamage=sinking.size>0||hasDamage
     // Cap work even in dense rafts. Stable ordering and a narrow hysteresis
     // band prevent neighbouring hulls swapping detail level every frame.
     candidates.length=0
@@ -117,6 +155,24 @@ export function moorings(scene,paint) {
       if(cohort.far)cohort.far.count=0
       for(const p of cohort.sites){
         p.visible=false
+        if(checkDamage){
+          const dmg=hasDamage?chunkDamage(damageChunks,p.id):0
+          let slot=sinking.get(p.id)
+          if(slot&&dmg===0){
+            sinking.delete(p.id)
+            slot=undefined
+          }else if(!slot&&dmg>=p.hp){
+            slot={elapsed:0,sunk:false}
+            sinking.set(p.id,slot)
+          }
+          if(slot){
+            if(!slot.sunk){
+              slot.elapsed+=step
+              if(slot.elapsed>=SINK_DURATION)slot.sunk=true
+            }
+            if(slot.sunk)continue
+          }
+        }
         volume.center.set(p.x,seaLevel,p.z)
         volume.radius=p.radius
         if(!screen.intersectsSphere(volume))continue
@@ -135,8 +191,20 @@ export function moorings(scene,paint) {
         if(!p.visible)continue
         const close=p.close||cohort.type==='dinghy'
         const m=close?(cohort.near??=batch(cohort,true)):(cohort.far??=batch(cohort,false))
-        floatAt(transform,p,Math.hypot(eye.x-p.x,eye.z-p.z),t,weather,breeze)
-        m.setColorAt(m.count,p.tint)
+        const slot=checkDamage?sinking.get(p.id):undefined
+        if(slot){
+          const norm=Math.min(1,slot.elapsed/SINK_DURATION)
+          const ease=norm*norm*(3-2*norm)
+          transform.position.set(p.x,MathUtils.lerp(seaLevel,seaLevel-p.sinkDepth,ease),p.z)
+          transform.rotation.set(SINK_PITCH*ease,p.yaw,p.rollSign*SINK_ROLL*ease,'YXZ')
+          transform.scale.setScalar(p.scale)
+          transform.updateMatrix()
+          tintColor.lerpColors(p.tint,CHAR_COLOR,Math.min(1,.35+.65*ease))
+          m.setColorAt(m.count,tintColor)
+        }else{
+          floatAt(transform,p,Math.hypot(eye.x-p.x,eye.z-p.z),t,weather,breeze)
+          m.setColorAt(m.count,p.tint)
+        }
         m.setMatrixAt(m.count++,transform.matrix)
       }
       finish(cohort.near)
@@ -144,6 +212,7 @@ export function moorings(scene,paint) {
     }
   }
   function dispose(){
+    sinking.clear()
     group.removeFromParent()
     for(const m of group.children){
       m.geometry.dispose()

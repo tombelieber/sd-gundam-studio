@@ -288,7 +288,17 @@ export function roadPasses(network, asphalt, viaduct, furniture) {
   geom.setAttribute('color', new T.Float32BufferAttribute(col, 3));
   geom.computeVertexNormals();
   geom.computeBoundingSphere();
-  const mesh = new T.Mesh(geom, new T.MeshLambertMaterial({ vertexColors: true }));
+  const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  let breachField = asphalt?.parent?.userData?.breachField
+    ?? viaduct?.parent?.userData?.breachField
+    ?? furniture?.parent?.userData?.breachField;
+  if (!breachField) {
+    let root = asphalt ?? viaduct ?? furniture;
+    while (root?.parent) root = root.parent;
+    breachField = root?.userData?.breachField;
+  }
+  breachField?.patch(mat);
+  const mesh = new T.Mesh(geom, mat);
   mesh.castShadow = false;
   mesh.receiveShadow = true;
   mesh.visible = false;

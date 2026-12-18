@@ -59,9 +59,65 @@ export const deckProfiles = Object.freeze([
 ]);
 
 import { roadIndex } from './roads-index.mjs'
-const queryDeck = roadIndex(deckProfiles.map(s => ({ width: s[0][4], path: s.map(p => ({ x: p[0], z: p[1], y: p[3] })) })))
-export function overpassAt(x, z, pad = 0) {
-  return x >= -211 - pad && x <= -181 + pad && z >= 338 - pad && z <= 365 + pad ? queryDeck(x, z, pad) : -Infinity
+export const OVERPASS_ID_BASE = 209_000
+export const OVERPASS_HP = 140
+const OVERPASS_SPAN_LEN = 6
+
+const overpassMap = new Map()
+const overpassBoxes = []
+let nextOverpassId = OVERPASS_ID_BASE
+
+const deckNetwork = deckProfiles.map(s => {
+  let acc = 0
+  const path = s.map((p, i) => {
+    if (i > 0) acc += Math.hypot(p[0] - s[i - 1][0], p[1] - s[i - 1][1])
+    return { x: p[0], z: p[1], y: p[3], s: acc }
+  })
+  return { width: s[0][4], path }
+})
+
+const queryDeck = roadIndex(deckNetwork, false, (ri, _n, a, b, width) => {
+  const bucket = Math.floor(((a.s + b.s) * 0.5) / OVERPASS_SPAN_LEN)
+  const key = ri * 64 + bucket
+  let entry = overpassMap.get(key)
+  const r = width * 0.5
+  const minX = Math.min(a.x, b.x) - r, maxX = Math.max(a.x, b.x) + r
+  const minZ = Math.min(a.z, b.z) - r, maxZ = Math.max(a.z, b.z) + r
+  const loY = Math.min(a.y, b.y) - 0.5, hiY = Math.max(a.y, b.y) + 0.35
+  if (!entry) {
+    entry = { id: nextOverpassId++, hp: OVERPASS_HP, minX, maxX, minZ, maxZ, loY, hiY }
+    overpassMap.set(key, entry)
+    overpassBoxes.push(entry)
+  } else {
+    if (minX < entry.minX) entry.minX = minX
+    if (maxX > entry.maxX) entry.maxX = maxX
+    if (minZ < entry.minZ) entry.minZ = minZ
+    if (maxZ > entry.maxZ) entry.maxZ = maxZ
+    if (loY < entry.loY) entry.loY = loY
+    if (hiY > entry.hiY) entry.hiY = hiY
+  }
+  return entry
+})
+
+export const overpassSpans = overpassBoxes.map(s => Object.freeze({
+  id: s.id,
+  building: 0,
+  hp: s.hp,
+  glass: false,
+  faces: 63,
+  staticProp: true,
+  kind: 'bridge',
+  subkind: 'overpass',
+  x: (s.minX + s.maxX) * 0.5,
+  y: (s.loY + s.hiY) * 0.5,
+  z: (s.minZ + s.maxZ) * 0.5,
+  w: Math.max(1.2, s.maxX - s.minX),
+  h: Math.max(0.85, s.hiY - s.loY),
+  d: Math.max(1.2, s.maxZ - s.minZ)
+}))
+
+export function overpassAt(x, z, pad = 0, damageChunks = null) {
+  return x >= -211 - pad && x <= -181 + pad && z >= 338 - pad && z <= 365 + pad ? queryDeck(x, z, pad, Infinity, damageChunks) : -Infinity
 }
 export function roadTarget(x, z) {
   for (let i = 0; i < deckProfiles.length; i++) {

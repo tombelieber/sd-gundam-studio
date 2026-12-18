@@ -139,6 +139,12 @@ export function roadSurface(group,network,paths,lighting,facades,crossings,scene
   shadeAtGrade(scene,surf.material,'vRoad',network)
   surf.receiveShadow = true
   const bridges=works.mesh()
+  const breachField=scene?.userData?.breachField
+  if (breachField) {
+    group.userData.breachField=breachField
+    breachField.patch(surf.material,'vRoad')
+    breachField.mesh(bridges)
+  }
   group.add(surf,bridges)
   return { raised: bridges, asphalt: surf }
 }

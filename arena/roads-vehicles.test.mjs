@@ -13,6 +13,9 @@ import {
   getHeadlessTraffic,
   sampleRoadCarPose,
 } from './road-vehicle-layout.mjs'
+import { bridgeAt, bridgeSpans, BRIDGE_HP } from './roads-bridges.mjs'
+import { roads } from './roads.mjs'
+import { createBreachField } from './breach-field.mjs'
 
 const CHARRED_COLOR = new T.Color(0x161412)
 
@@ -220,4 +223,108 @@ test('Ding Ding Island Tram wrecks at dmg >= 80, stays frozen, and auto-replenis
   assert.ok(restored, 'expected replenished Ding Ding tram at live t=30 pose')
   assert.ok(restored.up.y > 0.98)
   assert.ok(!colorsClose(restored.color, CHARRED_COLOR))
+})
+
+test('elevated vehicle drops into breached bridge gap, wrecks, and recovers when bridge repairs', () => {
+  const { move, batches } = setupTraffic()
+  const { baseRoutes } = getHeadlessTraffic()
+
+  // Find an elevated moving vehicle directly over a known bridgeSpan at t = 10
+  const pose10 = {}
+  let targetRoute = null
+  let targetCar = null
+  let targetSpan = null
+  for (const r of baseRoutes) {
+    for (const c of r.cars) {
+      sampleRoadCarPose(r, c, 10, pose10)
+      if (pose10.y < 0.8) continue
+      const deck = bridgeAt(pose10.x, pose10.z, 0.15, null, null)
+      if (deck < pose10.y - 0.35) continue
+      const span = bridgeSpans.find(s =>
+        Math.abs(pose10.x - s.x) <= s.w * 0.5 &&
+        Math.abs(pose10.z - s.z) <= s.d * 0.5 &&
+        Math.abs(pose10.y - s.y) <= s.h + 0.6
+      )
+      if (!span) continue
+      // Confirm breaching this span actually drops bridgeAt at this point
+      if (bridgeAt(pose10.x, pose10.z, 0.15, null, [[span.id, BRIDGE_HP]]) < pose10.y - 0.35) {
+        targetRoute = r
+        targetCar = c
+        targetSpan = span
+        break
+      }
+    }
+    if (targetCar) break
+  }
+  assert.ok(targetCar && targetSpan, 'expected an elevated vehicle above a breachable bridge span')
+
+  const cam = makeCameraAt(pose10.x, pose10.y, pose10.z)
+  // Intact baseline at t = 10
+  move(10, cam, 2, false, [])
+  const intact = findInstanceNear(batches, pose10.x, pose10.y, pose10.z, 0.08)
+  assert.ok(intact, 'expected elevated vehicle intact on viaduct')
+  assert.ok(!colorsClose(intact.color, CHARRED_COLOR))
+
+  // Breach the bridge span at t = 10, then advance to t = 11.2 so gravity drops the vehicle
+  const damage = [[targetSpan.id, BRIDGE_HP]]
+  move(10, cam, 2, false, damage)
+  move(11.2, cam, 2, false, damage)
+
+  // Find the fallen vehicle at (pose10.x, *, pose10.z) with lower y
+  const mat = new T.Matrix4()
+  const pos = new T.Vector3()
+  const quat = new T.Quaternion()
+  const scale = new T.Vector3()
+  const color = new T.Color()
+  let fallen = null
+  for (const batch of batches) {
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, mat)
+      mat.decompose(pos, quat, scale)
+      if (Math.hypot(pos.x - pose10.x, pos.z - pose10.z) <= 0.08 && pos.y < pose10.y - 0.4) {
+        batch.getColorAt(i, color)
+        fallen = { pos: pos.clone(), up: new T.Vector3(0, 1, 0).applyQuaternion(quat), color: color.clone() }
+        break
+      }
+    }
+    if (fallen) break
+  }
+  assert.ok(fallen, `expected elevated vehicle to drop below deck y=${pose10.y}`)
+  assert.ok(fallen.up.y < 0.97, `expected fallen vehicle tilted, got up.y=${fallen.up.y}`)
+  assert.ok(colorsClose(fallen.color, CHARRED_COLOR), 'expected fallen vehicle charred')
+
+  // Repair bridge (damageChunks = []): vehicle cleanly resumes live traffic at t = 20
+  const pose20 = {}
+  sampleRoadCarPose(targetRoute, targetCar, 20, pose20)
+  const cam20 = makeCameraAt(pose20.x, pose20.y, pose20.z)
+  move(20, cam20, 2, false, [])
+  const restored = findInstanceNear(batches, pose20.x, pose20.y, pose20.z, 0.08)
+  assert.ok(restored, 'expected vehicle to resume live viaduct traffic after bridge repair')
+  assert.ok(!colorsClose(restored.color, CHARRED_COLOR))
+})
+
+test('roads-surface, roads-furniture, and tram-overpass patch materials with scene breachField', () => {
+  const scene = new T.Scene()
+  const breach = createBreachField(scene)
+  const city = roads(scene, null)
+  city.surveyPeak(true)
+
+  const group = scene.children.find(c => c.name === 'Victoria Harbour streets')
+  assert.ok(group)
+  const surf = group.children.find(c => c.name === 'City roads · lane markings')
+  const viaducts = group.children.find(c => c.name === 'Viaducts · fascia and pier caps')
+  const furniture = group.children.find(c => c.name === 'Tunnel portals · guide signs · streetlights')
+  const overpass = group.children.find(c => c.name === 'Magazine Gap and MacDonnell Road crossings')
+
+  assert.ok(surf && viaducts && furniture && overpass, 'expected all infrastructure meshes')
+  assert.ok(surf.material.customProgramCacheKey().includes('|breach-vRoad-'), 'asphalt patched with breachField')
+  assert.ok(viaducts.material.customProgramCacheKey().includes('|breach-'), 'viaducts patched with breachField')
+  assert.ok(viaducts.customDepthMaterial?.customProgramCacheKey().includes('|breach-'), 'viaducts shadow depth patched')
+  assert.equal(viaducts.material.side, T.DoubleSide)
+  assert.ok(furniture.material.customProgramCacheKey().includes('|breach-'), 'furniture patched with breachField')
+  assert.ok(overpass.material.customProgramCacheKey().includes('|breach-'), 'tram overpass patched with breachField')
+  assert.equal(overpass.material.side, T.DoubleSide)
+
+  city.dispose()
+  breach.dispose()
 })
