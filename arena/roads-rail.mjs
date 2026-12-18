@@ -1,4 +1,3 @@
-import { Color } from 'three'
 import { streetNetwork } from './roads-paths.mjs'
 import { promenades } from './roads-promenades.mjs'
 import { tramStops } from './roads-transit.mjs'
@@ -63,7 +62,7 @@ export function tramRoutes(ways) {
     const count=Math.round(duration/42)
     const cars=Array.from({length:count},(_,i)=>({
       offset:(i+(direction>0 ? .58:.15))/count,
-      color:new Color(livery[i%livery.length]),tram:true,side:0,velocity:1
+      colorHex:livery[i%livery.length],tram:true,side:0,velocity:1
     }))
     return {path,length,cars,legs,duration,stops,direction}
   }

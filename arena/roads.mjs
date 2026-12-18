@@ -78,7 +78,8 @@ export function roads(scene,pavement) {
       const flight=!!state?.airspace&&!state.clash
       if(flight)enclosure().visible=true
       else if(shelter)shelter.visible=false
-      move(t,camera,quality.value,flight)
+      const simTime = Number.isFinite(state?.time) ? state.time : t
+      move(simTime,camera,quality.value,flight,state?.damageChunks)
     },
     dispose() {
       scene.remove(group)

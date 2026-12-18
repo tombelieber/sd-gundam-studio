@@ -1,4 +1,5 @@
 import { applyDamage, chunkBuilding, chunkById, chunkDamage, chunkNeighbor, firstStructure } from './destruction.mjs'
+import { firstDynamic } from './dynamic-destructibles.mjs'
 import { blocked, obstruction } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 
@@ -20,11 +21,13 @@ export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 
     y: at.y + (at.y - from.y) * k,
     z: at.z + (at.z - from.z) * k
   }
-  const hit = firstStructure(from, end, state.damageChunks, 0, state.airspace)
+  const structHit = firstStructure(from, end, state.damageChunks, 0, state.airspace)
+  const dynHit = firstDynamic(from, end, state.time, state.damageChunks, state.airspace)
+  const hit = structHit && dynHit ? (dynHit.t < structHit.t ? dynHit : structHit) : (dynHit ?? structHit)
   if (!hit || obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < hit.t) return
   const power = (weapon === 1 ? cuts[combo] : force[weapon]) * share
   record(impacts, p, weapon, from, hit, power)
-  if (weapon === 3 || weapon === 4 || weapon === 8) {
+  if (!hit.dynamic && (weapon === 3 || weapon === 4 || weapon === 8)) {
     splash(state, impacts, p, weapon, from, hit, power)
   }
 }
@@ -71,7 +74,9 @@ function splash(state, impacts, p, weapon, from, hit, power) {
 // Reinforced bunker walls survive stray rifle fire. Two direct rail or
 // cannon blasts, a complete blade chain or a full burst can still breach.
 function resistance({ hit, weapon }) {
-  if (chunkBuilding(chunkById(hit.id).building).kind !== 'bunker') return 1
+  const chunk = chunkById(hit.id)
+  if (!chunk || chunk.dynamic || !chunk.building) return 1
+  if (chunkBuilding(chunk.building)?.kind !== 'bunker') return 1
   if (weapon === 2 || weapon === 9 || weapon === 10) return .3
   return weapon === 1 ? .7 : .6
 }

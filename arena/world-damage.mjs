@@ -1,4 +1,5 @@
 import { chunkById, chunkDamage, chunkNeighbor, MAX_DAMAGE_CHUNKS } from './destruction.mjs'
+import { dynamicRespawnMs } from './dynamic-destructibles.mjs'
 import { isFlight, isPublicRoom } from './network-admission.mjs'
 import { repairConfig } from './world-config.mjs'
 
@@ -63,13 +64,19 @@ function advanceEntries(entries, now, config, players = null) {
   // building, preventing floating upper floors from repairing above a breach.
   for (let i = 0; i < entries.length; i++) {
     const [id, dmg, touchedAt] = entries[i]
-    const quietSince = touchedAt + config.delayMs
+    const chunk = chunkById(id)
+    if (!chunk) { changed = true; continue }
+    const delay = chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
+    const quietSince = touchedAt + delay
     if (now < quietSince) {
       next.push(entries[i])
       continue
     }
-    const chunk = chunkById(id)
-    if (!chunk) { changed = true; continue }
+    if (chunk.dynamic) {
+      changed = true
+      rows[i] = [id, 0]
+      continue
+    }
     const below = chunkNeighbor(id, DOWN_FACE)
     if (below) {
       const belowChunk = chunkById(below)
@@ -223,13 +230,20 @@ export function createWorldDamage(storage, room, env) {
     for (let i = 0; i < rows.length; i++) {
       const [id, dmg] = rows[i]
       const ts = touched.get(id) ?? now
-      if (now - ts < config.delayMs) {
-        next.push(rows[i])
-        continue
-      }
       const chunk = chunkById(id)
       if (!chunk) {
         touched.delete(id)
+        changed = true
+        continue
+      }
+      const delay = chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
+      if (now - ts < delay) {
+        next.push(rows[i])
+        continue
+      }
+      if (chunk.dynamic) {
+        touched.delete(id)
+        working[i] = [id, 0]
         changed = true
         continue
       }

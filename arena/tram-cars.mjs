@@ -1,5 +1,12 @@
 import * as T from 'three'
 import { tramBody, tramMotion } from './tram-motion.mjs'
+import { chunkDamage } from './destruction.mjs'
+import {
+  PEAK_TRAM_HP,
+  PEAK_TRAM_ID_BASE,
+  PEAK_TRAM_ID_END,
+  hasDamageInRange,
+} from './dynamic-destructibles.mjs'
 
 // 6th-generation Garaventa/CWA Peak Tram half-unit (coupled pair per lane).
 // Local origin: rail top halfway between bogies; +Z outer cab, -Z gangway, +Y up.
@@ -218,29 +225,32 @@ varying vec3 vTramLocal;\n` +
         `#include <emissivemap_fragment>
 {
   float kind = floor(vTramPart.x + 0.5);
+  float charAmt = clamp(vTramState.w, 0.0, 1.0);
+  float alive = 1.0 - charAmt;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.010, 0.009), charAmt);
   float nightGlow = clamp(uNight * 1.15 + 0.12, 0.0, 1.0);
   if (kind == 1.0 || kind == 2.0) {
     float fresnel = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
     float bay = 0.72 + 0.28 * sin(vTramLocal.z * 11.2);
     float seatWarmth = smoothstep(0.56, 0.30, vTramLocal.y);
-    vec3 skyTint = vec3(0.06, 0.12, 0.15) * (0.35 + fresnel) * (1.0 - uNight * 0.65);
-    vec3 cabinWarm = vec3(0.88, 0.62, 0.28) * nightGlow * (0.32 + 0.58 * seatWarmth) * bay;
+    vec3 skyTint = vec3(0.06, 0.12, 0.15) * (0.35 + fresnel) * (1.0 - uNight * 0.65) * (1.0 - 0.85 * charAmt);
+    vec3 cabinWarm = vec3(0.88, 0.62, 0.28) * nightGlow * (0.32 + 0.58 * seatWarmth) * bay * alive;
     if (vTramLocal.y > 0.595) cabinWarm *= 0.45;
     totalEmissiveRadiance += skyTint + cabinWarm;
   } else if (kind == 4.0) {
     float lead = clamp(vTramState.x, 0.0, 1.0);
     float dwellGlow = (1.0 - abs(vTramState.x)) * 0.28;
-    totalEmissiveRadiance += vec3(1.55, 1.48, 1.25) * (0.95 * lead + dwellGlow) * (0.55 + 0.75 * uNight);
+    totalEmissiveRadiance += vec3(1.55, 1.48, 1.25) * (0.95 * lead + dwellGlow) * (0.55 + 0.75 * uNight) * alive;
   } else if (kind == 5.0) {
     float tail = clamp(-vTramState.x, 0.0, 1.0);
     float lead = clamp(vTramState.x, 0.0, 1.0);
     vec3 tailRed = vec3(2.4, 0.03, 0.02) * tail * (0.85 + 0.55 * uNight);
     vec3 leadMark = vec3(1.10, 1.05, 0.85) * lead * 0.65 * (0.55 + 0.65 * uNight);
     vec3 idleAmber = vec3(0.65, 0.42, 0.14) * (1.0 - abs(vTramState.x)) * 0.4 * (0.55 + 0.65 * uNight);
-    totalEmissiveRadiance += tailRed + leadMark + idleAmber;
+    totalEmissiveRadiance += (tailRed + leadMark + idleAmber) * alive;
   } else if (kind == 6.0) {
     float doorway = 1.0 - smoothstep(0.18, 0.34, abs(vTramLocal.z));
-    totalEmissiveRadiance += vec3(0.85, 0.64, 0.32) * (0.12 + 0.72 * nightGlow + 0.38 * doorway * vTramState.y);
+    totalEmissiveRadiance += vec3(0.85, 0.64, 0.32) * (0.12 + 0.72 * nightGlow + 0.38 * doorway * vTramState.y) * alive;
   }
 }`
       )
@@ -262,13 +272,54 @@ varying vec3 vTramLocal;\n` +
   const one = new T.Vector3(1, 1, 1)
   const mat4 = new T.Matrix4()
 
-  function update(simTime = 0, weather = null) {
+  const wrecked = new Uint8Array(4)
+  const wreckPos = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()]
+  const wreckQuat = [new T.Quaternion(), new T.Quaternion(), new T.Quaternion(), new T.Quaternion()]
+  let hasWrecks = false
+
+  function update(simTime = 0, weather = null, damageChunks = null) {
     const t = Number.isFinite(simTime) ? simTime : 0
     uNight.value = Math.max(weather?.night ?? 0, (weather?.rain ?? 0) * 0.48)
+    const hasPeakDamage = hasDamageInRange(damageChunks, PEAK_TRAM_ID_BASE, PEAK_TRAM_ID_END)
+    const checkDamage = hasPeakDamage || hasWrecks
+    let nextHasWrecks = false
     let idx = 0
     for (let lane = 0; lane < 2; lane++) {
       tramMotion(t, lane, mPose)
       for (let unit = 0; unit < 2; unit++) {
+        // Platform (-rx side): unit 1 has local +X = -rx, unit 0 has local +X = +rx.
+        const doorSideSign = unit === 1 ? 1 : -1
+        const o = idx * 4
+        const dmg = checkDamage && hasPeakDamage ? chunkDamage(damageChunks, PEAK_TRAM_ID_BASE + idx) : 0
+        if (dmg >= PEAK_TRAM_HP) {
+          if (!wrecked[idx]) {
+            tramBody(lane, mPose.s, unit, bPose)
+            const side = idx % 2 === 0 ? 1 : -1
+            if (unit === 1) euler.set(bPose.pitch, bPose.yaw, 0, 'YXZ')
+            else euler.set(-bPose.pitch, bPose.yaw + Math.PI, 0, 'YXZ')
+            euler.z += side * 0.28
+            euler.x += lane === 0 ? 0.11 : -0.11
+            wreckQuat[idx].setFromEuler(euler)
+            wreckPos[idx].set(
+              bPose.x + bPose.rx * side * 0.14,
+              bPose.y - 0.04,
+              bPose.z + bPose.rz * side * 0.14
+            )
+            wrecked[idx] = 1
+          }
+          mat4.compose(wreckPos[idx], wreckQuat[idx], one)
+          mesh.setMatrixAt(idx, mat4)
+          stateBuf[o] = 0
+          stateBuf[o + 1] = 0
+          stateBuf[o + 2] = doorSideSign
+          stateBuf[o + 3] = 1
+          nextHasWrecks = true
+          idx++
+          continue
+        }
+        if (wrecked[idx] && dmg === 0) {
+          wrecked[idx] = 0
+        }
         tramBody(lane, mPose.s, unit, bPose)
         // unit 1 outer cab (+Z) faces downhill (+T); unit 0 outer cab (+Z) faces uphill (-T).
         if (unit === 1) euler.set(bPose.pitch, bPose.yaw, 0, 'YXZ')
@@ -283,16 +334,14 @@ varying vec3 vTramLocal;\n` +
           : mPose.direction > 0
             ? (unit === 1 ? 1 : -1)
             : (unit === 0 ? 1 : -1)
-        // Platform (-rx side): unit 1 has local +X = -rx, unit 0 has local +X = +rx.
-        const doorSideSign = unit === 1 ? 1 : -1
-        const o = idx * 4
         stateBuf[o] = isLeading
         stateBuf[o + 1] = mPose.doors
         stateBuf[o + 2] = doorSideSign
-        stateBuf[o + 3] = mPose.dwell ? 0 : 1
+        stateBuf[o + 3] = 0
         idx++
       }
     }
+    hasWrecks = nextHasWrecks
     mesh.instanceMatrix.needsUpdate = true
     carState.needsUpdate = true
   }

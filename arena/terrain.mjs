@@ -167,8 +167,8 @@ export function terrain(scene, ortho) {
       if(weather?.sun) sunlight.value.set(weather.sun.x,weather.sun.y,weather.sun.z,1-(weather.cloud??0)*.74)
       twilight.value=T.MathUtils.smoothstep(weather?.night ?? 0,.46,.94)
       if (summitCars?.visible) {
-        const simTime = Number.isFinite(state?.tramTime) ? state.tramTime : (Number.isFinite(state?.time) ? state.time : t)
-        summitCars.userData.update(simTime, weather)
+        const simTime = Number.isFinite(state?.time) ? state.time : t
+        summitCars.userData.update(simTime, weather, state?.damageChunks)
       }
       if (summitStops?.visible) {
         summitStops.userData.setNight(Math.max(weather?.night ?? 0, (weather?.rain ?? 0) * 0.48))

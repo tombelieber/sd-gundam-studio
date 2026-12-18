@@ -7,6 +7,46 @@ import { arm, prepareWeapon, resolveHits, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
 import { resolveStructures } from './sim-structures.mjs'
+import {
+  DYNAMIC_ID_MAX,
+  DYNAMIC_ID_MIN,
+  dynamicRespawnMs,
+  hasDamageInRange,
+  isDynamicId
+} from './dynamic-destructibles.mjs'
+
+const soloRespawn = Symbol('soloDynamicRespawn')
+
+function stepSoloDynamicRespawn(state) {
+  const rows = state.damageChunks
+  if (!hasDamageInRange(rows, DYNAMIC_ID_MIN, DYNAMIC_ID_MAX)) {
+    state[soloRespawn]?.clear()
+    return
+  }
+  const stamps = state[soloRespawn] ?? (state[soloRespawn] = new Map())
+  let changed = false
+  const next = []
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    const id = row[0]
+    if (!isDynamicId(id)) {
+      next.push(row)
+      continue
+    }
+    let ts = stamps.get(id)
+    if (ts === undefined) {
+      ts = state.time
+      stamps.set(id, ts)
+    }
+    if (state.time - ts >= dynamicRespawnMs(id) / 1000) {
+      stamps.delete(id)
+      changed = true
+      continue
+    }
+    next.push(row)
+  }
+  if (changed) state.damageChunks = next
+}
 
 export { pickTarget } from './sim-aim.mjs'
 export { cooldowns } from './sim-combat.mjs'
@@ -163,6 +203,7 @@ function tick(state, inputs, dt) {
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)
   resolveHits(state, strikes)
   resolveStructures(state, impacts)
+  if (!state.shared && state.flight && state.damageChunks?.length) stepSoloDynamicRespawn(state)
   if (!state.flight) control(state, dt)
 }
 

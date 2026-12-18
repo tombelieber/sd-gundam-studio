@@ -42,7 +42,7 @@ export function breachIndex(resolve) {
     for (const [id,damage] of chunks) {
       if (!(damage>0)) continue
       const chunk = resolve(id)
-      if (!chunk) continue
+      if (!chunk || chunk.dynamic) continue
       const { x,y,z,w,h,d,hp,faces=0 } = chunk
       // Broken chunks encode exterior faces above 1.0. Only decorative trim
       // can overhang the shell. The solid facade cut stays at the collider.

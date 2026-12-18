@@ -4,6 +4,21 @@ import { wash } from './boats-wash.mjs'
 import { moorings } from './mooring.mjs'
 import { hulls, lanes } from './boats-routes.mjs'
 import { seaLevel, waveHeight } from './water-height.mjs'
+import { chunkDamage } from './destruction.mjs'
+import {
+  BOAT_ID_BASE,
+  BOAT_ID_END,
+  boatChunkId,
+  boatHp,
+  hasDamageInRange
+} from './dynamic-destructibles.mjs'
+
+const SINK_DURATION = 5.5
+const SINK_ROLL = 0.65
+const SINK_PITCH = 0.45
+const SINK_DEPTH = 2.5
+const WHITE = new Color(0xffffff)
+const CHAR_COLOR = new Color(0x161412)
 
 function shipPaint(night,flutter) {
   const material = new MeshStandardMaterial({
@@ -71,22 +86,48 @@ export function boats(scene) {
   const night = {value:0}, flutter = {value:0}
   const paint = shipPaint(night,flutter)
   const shelter = moorings(scene,paint)
+  const laneEntries = lanes.map((lane, index) => ({
+    lane,
+    index,
+    id: boatChunkId(index),
+    hp: boatHp(lane.type)
+  }))
+  const sinkSlots = lanes.map((_, index) => ({
+    sinking: false,
+    sunk: false,
+    elapsed: 0,
+    x: 0,
+    z: 0,
+    yaw: 0,
+    rollSign: (index & 1) === 0 ? 1 : -1
+  }))
+  let affectedSlots = 0
   const fleet = Object.keys(hulls).map(type => {
-    const paths = lanes.filter(lane => lane.type === type)
-    const mesh = new InstancedMesh(buildHull(type),paint,paths.length)
+    const paths = laneEntries.filter(entry => entry.lane.type === type)
+    const geometry = buildHull(type)
+    geometry.computeBoundingBox()
+    const hullH = geometry.boundingBox ? geometry.boundingBox.max.y : 3
+    const mesh = new InstancedMesh(geometry,paint,paths.length)
     mesh.name = 'Harbour • '+type
     mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    for (let i=0;i<paths.length;i++) mesh.setColorAt(i,WHITE)
+    mesh.instanceColor.setUsage(DynamicDrawUsage)
     scene.add(mesh)
-    return { mesh, paths, ...hulls[type] }
+    return { mesh, paths, hullH, colorDirty: false, ...hulls[type] }
   })
   const wake = wash(lanes)
   scene.add(wake.mesh)
-  const transform = new Object3D(), pose = {}, visible = []
+  const transform = new Object3D(), pose = {}, visible = [], tintColor = new Color()
   const screen = new Frustum(), projected = new Matrix4(), volume = new Sphere()
   // Include mirror overscan and the trailing wash in the visibility test.
   volume.radius = 30
-  function update(t,dt,camera,weather) {
+  function update(t,dt,camera,weather,state) {
+    const simTime = Number.isFinite(state?.time) ? state.time : t
+    const step = Number.isFinite(dt) && dt > 0 ? dt : 0
+    const damageChunks = state?.damageChunks
+    const hasDamage = hasDamageInRange(damageChunks, BOAT_ID_BASE, BOAT_ID_END)
+    const checkDamage = affectedSlots > 0 || hasDamage
     visible.length = 0
     camera.updateMatrixWorld()
     projected.copy(camera.projectionMatrix)
@@ -96,15 +137,64 @@ export function boats(scene) {
     night.value = Math.max(weather.night, (weather.cloud ?? 0) * .55)
     const breeze = Math.min(1,Math.hypot(weather.windX,weather.windZ)/15)
     flutter.value = (.02+.075*breeze)*Math.sin(t*4)
-    for (const {mesh,paths,length,beam} of fleet) {
+    for (let f=0;f<fleet.length;f++) {
+      const group = fleet[f]
+      const {mesh,paths,length,beam,hullH} = group
       mesh.count = 0
+      let colorUpdated = false
       const along = length*.33, across = beam*.47
       for (let i=0;i<paths.length;i++) {
-        paths[i].sample(t,pose)
+        const entry = paths[i]
+        const slot = sinkSlots[entry.index]
+        if (checkDamage) {
+          const dmg = hasDamage ? chunkDamage(damageChunks, entry.id) : 0
+          if (slot.sinking || slot.sunk) {
+            if (dmg === 0) {
+              slot.sinking = false
+              slot.sunk = false
+              slot.elapsed = 0
+              affectedSlots--
+            }
+          } else if (dmg >= entry.hp) {
+            entry.lane.sample(simTime, pose)
+            slot.x = pose.x
+            slot.z = pose.z
+            slot.yaw = Math.atan2(pose.dx, pose.dz)
+            slot.sinking = true
+            slot.sunk = false
+            slot.elapsed = 0
+            affectedSlots++
+          }
+          if (slot.sinking) {
+            slot.elapsed += step
+            if (slot.elapsed >= SINK_DURATION) {
+              slot.sinking = false
+              slot.sunk = true
+              continue
+            }
+            const p = slot.elapsed / SINK_DURATION
+            const ease = p * p * (3 - 2 * p)
+            const y = MathUtils.lerp(seaLevel, seaLevel - hullH - SINK_DEPTH, ease)
+            volume.center.set(slot.x, y, slot.z)
+            if (!screen.intersectsSphere(volume)) continue
+            transform.position.set(slot.x, y, slot.z)
+            transform.rotation.set(SINK_PITCH * ease, slot.yaw, slot.rollSign * SINK_ROLL * ease, 'YXZ')
+            transform.updateMatrix()
+            const instanceIdx = mesh.count++
+            mesh.setMatrixAt(instanceIdx, transform.matrix)
+            tintColor.lerpColors(WHITE, CHAR_COLOR, Math.min(1, 0.35 + 0.65 * ease))
+            mesh.setColorAt(instanceIdx, tintColor)
+            group.colorDirty = true
+            colorUpdated = true
+            continue
+          }
+          if (slot.sunk) continue
+        }
+        entry.lane.sample(simTime,pose)
         const {x,z,dx,dz} = pose
         volume.center.set(x,seaLevel,z)
         if (!screen.intersectsSphere(volume)) continue
-        visible.push(paths[i])
+        visible.push(entry.lane)
         const fade = 1-MathUtils.smoothstep(Math.hypot(x-camera.position.x,z-camera.position.z),7,34)
         if (fade > 0) {
           const bow = waveHeight(x+along*dx,z+along*dz,t,weather)
@@ -120,13 +210,24 @@ export function boats(scene) {
           transform.rotation.set(0,Math.atan2(dx,dz),0,'YXZ')
         }
         transform.updateMatrix()
-        mesh.setMatrixAt(mesh.count++,transform.matrix)
+        const instanceIdx = mesh.count++
+        mesh.setMatrixAt(instanceIdx,transform.matrix)
+        if (group.colorDirty) {
+          mesh.setColorAt(instanceIdx, WHITE)
+          colorUpdated = true
+        }
+      }
+      if (affectedSlots === 0 && group.colorDirty) {
+        for (let i=0;i<paths.length;i++) mesh.setColorAt(i,WHITE)
+        group.colorDirty = false
+        colorUpdated = true
       }
       mesh.visible = mesh.count > 0
       if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
+      if (colorUpdated && mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
     shelter.update(t,camera,weather,screen,breeze)
-    wake.update(t,weather,visible)
+    wake.update(t,weather,visible,simTime)
   }
   function prepareFlight(renderer,camera) {
     // The breakwater is plain and the moored launches use instance colour.

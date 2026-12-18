@@ -93,7 +93,7 @@ export function wash(paths) {
   mesh.userData.noReflection = true
   mesh.name = 'Vessel wash'
   const here = {}, past = {}
-  function update(t,weather,visible) {
+  function update(t,weather,visible,simTime=t) {
     mesh.visible = visible.length > 0
     geometry.setDrawRange(0,visible.length * spans * steps * 6)
     if (!mesh.visible) return
@@ -104,7 +104,7 @@ export function wash(paths) {
     let offset = 0
     for (const path of visible) {
       const { length, beam } = hulls[path.type]
-      path.sample(t,here)
+      path.sample(simTime,here)
       const speed = Math.abs(here.speed)
       const direction = Math.sign(here.speed)
       const scale = Math.min(1, speed * .97)
@@ -113,7 +113,7 @@ export function wash(paths) {
         const row = j/steps
         const d = (tail+length)*row
         const pastDist = Math.max(0,d-length/2)
-        path.sample(t-pastDist/Math.max(.05,speed),past)
+        path.sample(simTime-pastDist/Math.max(.05,speed),past)
         const fwd = Math.max(0,length/2-d)*direction
         const w = beam*(.31+.58*Math.min(1,d/(length*.28))) + pastDist*.42
         for (let k=0;k<=spans;k++) {

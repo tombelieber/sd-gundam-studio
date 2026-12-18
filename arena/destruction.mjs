@@ -1,9 +1,14 @@
-import { gridForId, gridOf, columns } from './chunk-layout.mjs'
+import { chunkById as staticChunkById, gridForId, gridOf, columns } from './chunk-layout.mjs'
+import { dynamicChunkById, isDynamicId } from './dynamic-destructibles.mjs'
 import { dropPanels } from './wan-chai-support.mjs'
 import { contactMargin as seam, nearBuildings } from './skyline-collision.mjs'
 import { boxes, DECK_X, DECK_Z } from './cover-layout.mjs'
-export { chunkById,chunkNeighbor,chunkBuilding } from './chunk-layout.mjs'
+export { chunkNeighbor, chunkBuilding } from './chunk-layout.mjs'
 export const MAX_DAMAGE_CHUNKS=4096
+
+export function chunkById(id) {
+  return isDynamicId(id) ? dynamicChunkById(id) : staticChunkById(id)
+}
 
 // Coordinates are reconstructed from lot centres and fractional cell spans.
 // Tolerate rounding at a shared plane without inflating actual impact ranges.
@@ -83,6 +88,20 @@ function cascade(g,id,rows,write) {
 }
 
 export function applyDamage(state,id,amount) {
+  if(isDynamicId(id)) {
+    const meta=dynamicChunkById(id)
+    if(!meta || !Number.isFinite(amount) || amount<=0) return []
+    const previous=state.damageChunks??[]
+    const before=chunkDamage(previous,id)
+    const damage=Math.min(meta.hp,before+Math.floor(amount))
+    if(damage<=before || (!before&&previous.length>=MAX_DAMAGE_CHUNKS)) return []
+    const rows=previous.slice()
+    const i=lowerBound(rows,id)
+    if(rows[i]?.[0]===id) rows[i]=[id,damage]
+    else rows.splice(i,0,[id,damage])
+    state.damageChunks=rows
+    return damage>=meta.hp ? [id] : []
+  }
   const g=gridForId(id)
   if(!g || !Number.isFinite(amount) || amount<=0) return []
   const previous=state.damageChunks??[]

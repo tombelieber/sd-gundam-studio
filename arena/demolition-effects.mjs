@@ -1,5 +1,6 @@
 import { clamp,seed,tau,V,east,up } from './fx-shapes.mjs'
 import { chunkById,chunkBuilding } from './destruction.mjs'
+import { seaLevel } from './water-height.mjs'
 import { rubbleMesh } from './demolition-effects-mesh.mjs'
 import { fragments,limits } from './demolition-effects-body.mjs'
 import { dustClouds } from './demolition-effects-dust.mjs'
@@ -14,6 +15,7 @@ export function demolitionEffects(scene){
   const bodies=Object.keys(limits).map((kind,i)=>fragments(kind,mesh.groups[i]))
   const [walls,stones,glass,towers]=bodies
   const failures=new Map()
+  const plumes=[]
   const dust=dustClouds(scene,mesh.uniforms)
   const contacts=debrisContacts(dust,stones,glass)
   const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
@@ -176,6 +178,71 @@ export function demolitionEffects(scene){
     }
   }
 
+  function dynamicFracture(c,e,weight){
+    const opened=!e.blocked, boat=c.kind==='boat'
+    const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
+    first.set(e.x,e.y,e.z)
+    normal.copy(up)
+    side.copy(east)
+    vertical.set(0,0,1)
+    const energy=.78+(opened?.55:0)
+    const steel=boat?2:3
+    const debrisCount=Math.round((opened?(boat?28:22):10)*weight)
+    const radius=boat?Math.min(2.4,c.w*.65):Math.min(1.1,c.d*.45)
+    spray(stones,debrisCount,key+336,radius,energy,0,false,steel)
+    if(c.glass)spray(glass,Math.round(debrisCount*1.1),key+701,radius,energy,0,false)
+    // Bright explosion core + rising black smoke column.
+    const blastSize=opened?(boat?2.4:1.35):(boat?1.1:.65)
+    const lobes=opened?(boat?8:6):3
+    for(let i=0;i<lobes;i++){
+      const k=key+43*i
+      const a=tau*(i+.4*seed(k+1))/lobes
+      const dist=i?blastSize*(.28+.62*seed(k+2)):0
+      const vx=Math.cos(a)*dist, vz=Math.sin(a)*dist
+      const vy=opened?(.9+seed(k+3)*2.1):(.4+seed(k+3)*.8)
+      const r=blastSize*(i?.52+.52*seed(k+4):1.05)
+      const life=(opened?(boat?2.6:2.2):1.1)+seed(k+5)*.8
+      const heat=i>1||reduced?0:energy*1.6
+      const tone=i===0?1:.14
+      dust.puff(k,first.x,first.y+.15,first.z,vx,vy,vz,r,life,opened?.88:.62,i*.028,heat,tone)
+    }
+    if(boat&&opened){
+      const splashR=Math.min(7.5,c.d*.52)
+      dust.splash(key+991,first.x,seaLevel,first.z,splashR,.94,quality)
+      if(contacts.splashes.length<5)contacts.splashes.push({type:'land',x:first.x,y:seaLevel,z:first.z})
+    }
+    if(opened&&!reduced){
+      if(plumes.length>=16)plumes.shift()
+      plumes.push({
+        id:c.id,x:first.x,y:first.y+.25,z:first.z,
+        age:0,life:boat?5.2:9.5,next:0,boat,
+        size:boat?Math.min(2.2,c.w*.7):Math.min(1.15,c.d*.48),
+        key:key+1201
+      })
+    }
+  }
+
+  function stepPlumes(dt){
+    for(let i=plumes.length-1;i>=0;i--){
+      const p=plumes[i]
+      p.age+=dt
+      if(p.age>=p.life){
+        plumes.splice(i,1)
+        continue
+      }
+      if(p.age<p.next)continue
+      p.next=p.age+(p.boat?.38:.45)
+      const fade=1-p.age/p.life
+      const k=p.key+Math.floor(p.age*17)
+      const a=seed(k)*tau
+      const sway=p.size*.32
+      const y=p.boat?Math.max(seaLevel+.15,p.y-p.age*.35):p.y
+      dust.puff(k,p.x+Math.cos(a)*sway*.5,y,p.z+Math.sin(a)*sway*.5,
+        Math.cos(a)*sway,1.35+seed(k+1)*1.1,Math.sin(a)*sway,
+        p.size*(.75+.45*seed(k+2)),1.8+seed(k+3)*.8,.72*fade,0,p.age<1.1?.65:0,.12)
+    }
+  }
+
   function update(state,events,me,dt,clock,camera,inside=false,weather,motion=false){
     if(!state)return clear()
     if(motion&&!reduced)clear()
@@ -195,6 +262,13 @@ export function demolitionEffects(scene){
         if(distance>190)continue
         const c=chunkById(e.target)
         if(!c)continue
+        if(c.dynamic){
+          const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
+            *(distance>110?.25:distance>55?.6:1)
+          dynamicFracture(c,e,weight)
+          if(!--left)break
+          continue
+        }
         if(e.amount===0&&!e.blocked&&!reduced){
           const window=failures.get(c.building)
           if(!window)failures.set(c.building,{first:c,last:c.id})
@@ -216,12 +290,14 @@ export function demolitionEffects(scene){
     for(const pool of bodies){
       pool.update(step,state.damageChunks,load>0,camera,inside,land,dust.shadow,plume,contacts)
     }
+    if(plumes.length)stepPlumes(step)
     contacts.flush()
     dust.update(step,camera,inside,weather,reduced,quality,clock)
   }
   function clear(){
     for(const pool of bodies)pool.clear()
     failures.clear()
+    plumes.length=0
     contacts.clear()
     dust.clear()
   }

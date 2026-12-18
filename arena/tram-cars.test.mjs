@@ -133,3 +133,59 @@ test('tramCars orients coupled pairs cleanly along rails, connects gangways, and
   mesh.geometry.dispose()
   mesh.material.dispose()
 })
+
+test('tramCars derails, chars, extinguishes lights at dmg >= 120 and auto-replenishes at dmg === 0', () => {
+  const mesh = tramCars()
+  const matIntact = new T.Matrix4()
+  const matWreck = new T.Matrix4()
+  const matLater = new T.Matrix4()
+  const matRestored = new T.Matrix4()
+  const state = mesh.geometry.getAttribute('aCarState')
+
+  // Intact baseline at t = 15
+  mesh.userData.update(15, { night: 1, rain: 0 }, [])
+  mesh.getMatrixAt(1, matIntact)
+  const intactAxes = getWorldAxes(matIntact.clone())
+  assert.equal(state.getX(1), 1)
+  assert.equal(state.getW(1), 0)
+
+  // Destroy lane 0 unit 1 (id = 101_001, HP = 120)
+  mesh.userData.update(15, { night: 1, rain: 0 }, [[101_001, 120]])
+  assert.equal(mesh.count, 4)
+  mesh.getMatrixAt(1, matWreck)
+  const wreckAxes = getWorldAxes(matWreck.clone())
+  assert.equal(state.getX(1), 0)
+  assert.equal(state.getY(1), 0)
+  assert.equal(state.getW(1), 1)
+  assert.equal(state.getW(0), 0)
+  assert.equal(state.getW(2), 0)
+  assert.equal(state.getW(3), 0)
+  assert.ok(wreckAxes.y.dot(intactAxes.y) < 0.99, 'expected derailed unit to tilt away from upright')
+  assert.ok(wreckAxes.pos.distanceTo(intactAxes.pos) > 0.05, 'expected slight derail offset')
+
+  // Remains frozen at impact derail pose as simTime advances while undamaged units keep moving
+  const matUnit0Before = new T.Matrix4()
+  mesh.getMatrixAt(0, matUnit0Before)
+  mesh.userData.update(45, { night: 1, rain: 0 }, [[101_001, 120]])
+  mesh.getMatrixAt(1, matLater)
+  assert.ok(matLater.equals(matWreck), 'expected wrecked unit to stay frozen at impact pose')
+  const matUnit0After = new T.Matrix4()
+  mesh.getMatrixAt(0, matUnit0After)
+  assert.ok(!matUnit0After.equals(matUnit0Before), 'expected undamaged coupled unit to keep moving')
+
+  // Auto-replenish cleanly when dmg === 0
+  mesh.userData.update(60, { night: 1, rain: 0 }, [])
+  mesh.getMatrixAt(1, matRestored)
+  const restoredAxes = getWorldAxes(matRestored.clone())
+  const mPose = {}
+  const bPose = {}
+  tramMotion(60, 0, mPose)
+  tramBody(0, mPose.s, 1, bPose)
+  assert.equal(state.getW(1), 0)
+  assert.equal(state.getX(1), 1)
+  assert.ok(restoredAxes.pos.distanceTo(new T.Vector3(bPose.x, bPose.y, bPose.z)) < 1e-4, 'expected replenished unit to resume live rail pose')
+  assert.ok(restoredAxes.y.y > 0.85, 'expected replenished unit to be upright')
+
+  mesh.geometry.dispose()
+  mesh.material.dispose()
+})
