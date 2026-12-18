@@ -1,3 +1,4 @@
+import { createGpuPacer } from './gpu-pacer.mjs'
 import { downsampleChartPreview } from './texture-memory.mjs'
 import { autoMaxQuality, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
@@ -41,16 +42,18 @@ const PIXEL_LIMIT=[.85,1.5,2.7]
 const PIXEL_RATIO=[1,1.4,2]
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
-export async function airspace(canvas,paths,progress){
+export async function airspace(canvas,paths,progress,profiler=null){
   const scene=new T.Scene()
   const [initialWidth,initialHeight]=safeSize()
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
   const {renderer}=createRenderer(canvas)
+  renderer.debug.checkShaderErrors=false
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.05
   renderer.info.autoReset=false
+  const pacer=createGpuPacer(renderer,profiler)
   const optics=lens(renderer)
   const loader=new T.TextureLoader()
   async function imagery(spec,chartPreview=false){
@@ -77,7 +80,7 @@ export async function airspace(canvas,paths,progress){
   pavement.colorSpace=T.SRGBColorSpace
   const signs=neon(scene)
   const ground=playfield?{...playfield,outer:hills}:hills
-  const wings=ground?wingStream(paths.ortho):null
+  const wings=ground?wingStream(paths.ortho,undefined,pacer):null
   if(wings){
     ground.wing=wings.uniforms
     if(hills)hills.wing=wings.uniforms
@@ -92,7 +95,7 @@ export async function airspace(canvas,paths,progress){
     if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
-  },city.uniforms)
+  },city.uniforms,undefined,pacer)
   const relief=terrain(scene,hills)
   await yieldToBrowser()
   const quays=shores(scene,ground)
@@ -110,8 +113,8 @@ export async function airspace(canvas,paths,progress){
   const fx=effects(scene,hands.anchor,emission)
   const demolition=demolitionEffects(scene),damage=ruins(scene,city.uniforms)
   const track=tour(scene)
-  const hull=deck(scene,renderer,pavement)
-  const cargo=cover(scene),ocean=water(scene,renderer),spray=wakes(scene)
+  const hull=deck(scene,renderer,pavement,undefined,pacer)
+  const cargo=cover(scene),ocean=water(scene,renderer,pacer),spray=wakes(scene)
   const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
@@ -176,6 +179,7 @@ export async function airspace(canvas,paths,progress){
   function draw(state,me,events,input,dt,menu,settings,view){
     const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
     renderer.info.reset()
+    pacer.beginFrame(dt*1000)
     clock+=dt
     let hide=false
     if(menu)display(me,clock)
@@ -201,8 +205,11 @@ export async function airspace(canvas,paths,progress){
     spray.update(clock,dt,camera,weather,state,me,events)
     ocean.impacts?.(events)
     if(demolition.splashes.length)ocean.impacts?.(demolition.splashes)
+    profiler?.markPhase(1)
     ocean.update(clock,dt,camera,weather,state,me,spray.jet)
     hull.update(clock,dt,camera,weather,state,me)
+    pacer.pumpUploads(menu)
+    profiler?.markPhase(2)
     const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
     if(settings.reduced||menu||inside||me.hp<=0)motion.set(0,0,0)
     else{
@@ -214,6 +221,7 @@ export async function airspace(canvas,paths,progress){
     }
     optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
     pod.render(renderer,optics.colorMap)
+    profiler?.markPhase(3)
     return weather
   }
   function reset(){
@@ -243,6 +251,9 @@ export async function airspace(canvas,paths,progress){
   progress(.96)
   await pod.prepare(renderer)
   damage.prepare()
+  ocean.reflection?.warmSize?.(q)
+  hull.mirror?.warmSize?.(q)
+  pacer.warmBoot(scene,camera,optics.frameBuffer,[ocean.reflection?.target,hull.mirror?.target])
   let linked=false
   function prepareFlight(){
     if(linked)return
@@ -257,5 +268,6 @@ export async function airspace(canvas,paths,progress){
     }finally{renderer.setRenderTarget(target)}
   }
   return {draw,reset,prepareFlight,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,
+    pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,get q(){return q},get clock(){return clock}}
 }

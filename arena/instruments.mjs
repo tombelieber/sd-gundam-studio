@@ -232,7 +232,8 @@ export function metrics(g,x,y,state,opts,zh){
   if(opts.diagnostics){
     plate(g,x-2,y+29,146,23,detail,4)
     type(g,'P95',x+9,y+41,12,label,'left')
-    type(g,tail,x+37,y+41,14,white,'left',59)
-    type(g,tier,x+134,y+41,13,blue,'right')
+    type(g,tail,x+37,y+41,14,opts.hitches>0?gold:white,'left',52)
+    if(opts.hitches>0)type(g,'×'+opts.hitches,x+107,y+41,12,red,'right',22)
+    type(g,tier,x+138,y+41,13,blue,'right',28)
   }
 }

@@ -17,6 +17,7 @@ import {smoother} from './network-smoothing.mjs'
 import {hangar,turntable} from './hangar.mjs'
 import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
+import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
 import {preferences} from './options.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
@@ -33,7 +34,11 @@ let game,session,standings,finalTable,displayScores=false,last=0
 const active=()=>!!session?.state&&!session.finished
 const pilot=()=>session.state.players[session.id]
 const monitor=cadence()
-const diagnostics={fps:0,clean:false,safe:0}
+const profiler=createFrameProfiler()
+profiler.installObservers()
+window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset()}
+const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
+const modeCodeOf=cur=>!cur?0:cur.link?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
 const controls=input(view,{
   onIntent:input=>{
     if(session?.link&&!session.paused&&!session.finished)transmit(session,input)
@@ -58,6 +63,8 @@ const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
   networkReport:()=>session?.link?.report(),
   networkRoute:()=>session?.link?.routeInfo(),
+  frameReport:()=>profiler.report(),
+  resetFrameReport:()=>profiler.reset(),
   status:()=>({
     online:!!session?.link,flight:session?.state?.flight,room:session?.room,
     chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
@@ -97,6 +104,7 @@ function disconnect(){
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
 function leave(){
+  profiler.endSession(true,'leave')
   disconnect()
   session=null
   last=0
@@ -110,6 +118,7 @@ function leave(){
 }
 function pause(chart=false){
   if(!active()||ui.page)return
+  profiler.resetGap()
   session.paused=true
   session.shots?.suspend()
   if(session.link)sound.cancelShots()
@@ -124,6 +133,7 @@ function resume(){
   if(!active())return
   ui.clear()
   session.paused=false
+  profiler.resetGap()
   if(!history.state?.playing)history.pushState({playing:true},'')
   const p=pilot()
   controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow)
@@ -150,6 +160,7 @@ function enter(){
   standings=scoreboard(el('board'),lang())
   el('shade').className='in-game'
   el('hangar').hidden=true
+  profiler.startSession(modeCodeOf(session),game?.q??2)
   resume()
 }
 
@@ -209,6 +220,7 @@ async function launch(mode,room,account){
 }
 
 function result(state,me){
+  profiler.endSession(true,'finish')
   session.finished=true
   disconnect()
   ui.clear()
@@ -243,6 +255,7 @@ addEventListener('keydown',e=>{
 })
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
+  profiler.resetGap()
   session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(document.hidden)pause()
   last=0
@@ -251,6 +264,7 @@ addEventListener('pagehide',()=>{
   if(session)leave()
 })
 function resize(){
+  profiler.resetGap()
   game?.resize()
   instruments.resize()
   diagnostics.safe=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0
@@ -285,14 +299,17 @@ function battle(dt){
     input.yaw=yaw;input.pitch=pitch
   }
   const view=cur.shots?.sample(state,events)
+  profiler.markPhase(0)
   const weather=game.draw(state,me,events,input,dt,false,opts,view)
   if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me)
   if(state.winner!==null)return result(state,me)
   Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
-    reduced:opts.reduced,online:!!cur.link,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics})
+    reduced:opts.reduced,online:!!cur.link,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
+    hitches:profiler.hitches50,maxSpike:profiler.maxMs})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
+  profiler.markPhase(4)
 }
 function frame(now){
   const ms=now-last
@@ -300,16 +317,25 @@ function frame(now){
   const idle=playing&&session.paused&&!session.link
   if(!document.hidden&&!session?.finished&&(!last||!idle&&(playing||ms>=32))){
     const dt=last?Math.max(.001,Math.min(.1,ms/1000)):1/60
+    const profile=playing&&!idle&&!session?.paused
     if(!last||!playing){
       monitor.reset()
       diagnostics.fps=diagnostics.p95=0
-    }else if(!idle)monitor.frame(ms,diagnostics)
+    }else if(!idle){
+      monitor.frame(ms,diagnostics)
+      if(ms>1000){
+        diagnostics.fps=Math.max(1,Math.round(1000/ms))
+        diagnostics.p95=Math.max(diagnostics.p95||0,Math.round(ms))
+      }
+    }
     last=now
+    if(profile)profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
     if(playing)battle(dt)
     else{
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
     }
+    if(profile)profiler.endFrame(performance.now(),game.renderer.info,pilot(),game.pendingUploads?.())
   }
   requestAnimationFrame(frame)
 }
@@ -327,13 +353,14 @@ function failed(text,detail=''){
 el('retry').onclick=()=>location.reload()
 view.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
+  profiler.noteContextLost()
   if(session)leave()
   failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))
 })
 async function init(){
   const bar=document.querySelector('progress')
   bar.value=20
-  game=await airspace(view,paths,p=>{bar.value=p*100})
+  game=await airspace(view,paths,p=>{bar.value=p*100},profiler)
   configure()
   turntable(game,()=>!session&&!ui.page)
   resize()
@@ -341,7 +368,7 @@ async function init(){
   frame(performance.now())
   bar.value=100
   requestAnimationFrame(()=>{
-    preparePrograms(game.renderer,()=>!session)
+    preparePrograms(game.renderer,()=>!session,window,4000)
     el('loading').style.opacity='0'
     el('loading').ariaBusy='false'
     setTimeout(()=>{el('loading').hidden=true;menu.ready()},350)

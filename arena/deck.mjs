@@ -49,10 +49,10 @@ function boundary(uniforms) {
   return ring
 }
 
-export function deck(scene, renderer, texture, makeStencils = deckPaint) {
+export function deck(scene, renderer, texture, makeStencils = deckPaint, pacer = null) {
   const group = new Group()
   group.name = 'Victoria Harbour • flight deck'
-  const mirror = planarMirror(scene,renderer,0)
+  const mirror = planarMirror(scene,renderer,0,false,pacer)
   const paint = deckSurface(texture,mirror,makeStencils())
   const u = paint.uniforms
   const plane = new PlaneGeometry(DECK_X*2,DECK_Z*2).rotateX(-Math.PI/2)
@@ -99,5 +99,5 @@ export function deck(scene, renderer, texture, makeStencils = deckPaint) {
     mirror.dispose()
   }
 
-  return {update, setQuality(value){ quality=value }, dispose}
+  return {update, mirror, setQuality(value){ quality=value }, dispose}
 }

@@ -28,8 +28,8 @@ function seaGrid() {
   return geometry
 }
 
-export function water(scene,renderer) {
-  const reflection = planarMirror(scene,renderer,seaLevel,true)
+export function water(scene,renderer,pacer=null) {
+  const reflection = planarMirror(scene,renderer,seaLevel,true,pacer)
   const field = rippleField()
   const drift = new Vector2(), wind = new Vector2()
   const uniforms = {

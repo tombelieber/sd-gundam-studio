@@ -20,9 +20,12 @@ function destroy(mesh) {
 }
 
 function release(item) {
-  item.base.visible = true
+  if (item.base && item.baseReady !== false && (!item.region.flightOnly || item.owner)) {
+    item.base.visible = true
+  }
   destroy(item.detail)
   item.detail = null
+  item.detailReady = false
   item.hold = 0
 }
 
@@ -31,12 +34,12 @@ function release(item) {
 function regionState(region,entry) {
   const [x0,z0,x1,z1] = region.bounds
   const box = new Box3(new Vector3(x0,-1,z0), new Vector3(x1,region.roof,z1))
-  return { region, entry, box, distance: Infinity, score: Infinity, hold: 0 }
+  return { region, entry, box, distance: Infinity, score: Infinity, hold: 0, baseReady: false, detailReady: false }
 }
 
 // The fallback skyline remains in place until the entire replacement,
 // including its decoded texture, is ready. This never holds up the match.
-export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey) {
+export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null) {
   const light = districtWeather(shared)
   const districts = []
   const lifecycle = new AbortController()
@@ -99,20 +102,52 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       scene.add(mesh)
       if (tier === 'base') {
         item.base = mesh
-        if (item.region.flightOnly) {
-          item.base.visible = false
+        if (pacer) {
+          mesh.visible = false
+          item.baseReady = false
+          pacer.enqueueTexture(map, 2, region.id, () => {
+            if (signal.aborted || item.base !== mesh) return
+            item.baseReady = true
+            if (!item.region.flightOnly && !item.detailReady) {
+              mesh.visible = true
+              onReady?.(region.id)
+            }
+          })
         } else {
-          onReady?.(region.id)
+          item.baseReady = true
+          if (item.region.flightOnly) {
+            item.base.visible = false
+          } else {
+            onReady?.(region.id)
+          }
         }
       } else {
         item.detail = mesh
-        item.base.visible = false
+        if (pacer) {
+          mesh.visible = false
+          item.detailReady = false
+          pacer.enqueueTexture(map, 3, region.id, () => {
+            if (signal.aborted || item.detail !== mesh) return
+            item.detailReady = true
+            if (!item.region.flightOnly || item.owner) {
+              mesh.visible = true
+              if (item.base) item.base.visible = false
+              if (!item.region.flightOnly) onReady?.(region.id)
+            }
+          })
+        } else {
+          item.detailReady = true
+          item.base.visible = false
+        }
       }
       return region.id
     } catch {
       destroy(mesh)
-      if (tier === 'base') item.base = null
-      else if (!signal.aborted) item.degraded = true
+      if (tier === 'base') { item.base = null; item.baseReady = false }
+      else {
+        item.detailReady = false
+        if (!signal.aborted) item.degraded = true
+      }
       // An offline or missing package keeps the previous fully loaded layer.
     }
   }
@@ -167,6 +202,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       }
       return false
     }
+    if (!item.baseReady) return false
     // Activate base and sync visibility only on ownership transitions
     if (item.owner !== region) {
       // Never raise solid roof through an approaching pilot or chase camera on first handoff.
@@ -176,7 +212,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       if (!item.owner) onReady?.(item.region.id, true)
       item.owner = region
       region[item.region.flightFlag ?? 'peak'] = true
-      item.base.visible = !item.detail
+      item.base.visible = !item.detailReady
     }
     return true
   }

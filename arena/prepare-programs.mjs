@@ -1,10 +1,10 @@
 // Three may defer active uniform discovery until the first use of a linked
 // variant. Spend only time the browser offers during the hangar fade-in.
-export function preparePrograms(renderer, idle, host = window) {
+export function preparePrograms(renderer, idle, host = window, budgetMs = 260) {
   if (!host.requestIdleCallback) return
   const programs = renderer.info?.programs?.slice()
   if (!programs?.length) return
-  const end = host.performance.now() + 260
+  const end = host.performance.now() + budgetMs
   let next = 0
   function advance(deadline) {
     const now = host.performance.now()

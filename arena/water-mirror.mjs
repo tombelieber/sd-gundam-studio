@@ -5,7 +5,7 @@ import {
 
 // A budgeted planar pass shared by the sea and the smaller deck puddles.
 // Exclude consumers of the target itself, including any nested effect groups.
-export function planarMirror(scene, renderer, level, reproject = false) {
+export function planarMirror(scene, renderer, level, reproject = false, pacer = null) {
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const target = new WebGLRenderTarget(2, 2, {
     type: hdr ? HalfFloatType : UnsignedByteType, depthBuffer: true,
@@ -110,6 +110,22 @@ export function planarMirror(scene, renderer, level, reproject = false) {
     }
   }
 
+  function ensureSize(quality) {
+    renderer.getDrawingBufferSize(size)
+    // Snap sizes so dynamic resolution does not thrash framebuffer allocations.
+    const maxEdge = quality > 1 ? 640 : 352
+    const ratio = Math.max(.25, Math.min(4, size.x / Math.max(1, size.y)))
+    const width = Math.round(maxEdge * Math.min(1, ratio) / 16) * 16
+    const height = Math.round(maxEdge * Math.min(1, 1 / ratio) / 16) * 16
+    if (target.width !== width || target.height !== height) target.setSize(width, height)
+  }
+
+  function warmSize(quality) {
+    if (!quality) return
+    ensureSize(quality)
+    renderer.initRenderTarget?.(target)
+  }
+
   function update(t, camera, quality) {
     delta.set(0,0,0,0)
     if (!quality) {
@@ -122,24 +138,20 @@ export function planarMirror(scene, renderer, level, reproject = false) {
       active = false
       return
     }
-    if (active && t >= last && t - last < (quality > 1 ? .031 : .061) &&
+    const recent = active && t >= last && t - last < (quality > 1 ? .031 : .061) &&
         lastDirection.dot(direction) > .992 &&
-        aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < 9) {
-      if (reproject) {
+        aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < 9
+    if (recent || (pacer && !pacer.claimMirrorSlot())) {
+      if (active && reproject) {
         // Translation in the previous reflected camera's clip space.
+        aim.setFromMatrixPosition(camera.matrixWorld)
         delta.set(lastPosition.x-aim.x, aim.y-lastPosition.y, lastPosition.z-aim.z,0).applyMatrix4(matrix)
       }
       return
     }
     active = false
     if (!prepare(camera)) return
-    renderer.getDrawingBufferSize(size)
-    // Snap sizes so dynamic resolution does not thrash framebuffer allocations.
-    const maxEdge = quality > 1 ? 640 : 352
-    const ratio = Math.max(.25, Math.min(4, size.x / Math.max(1, size.y)))
-    const width = Math.round(maxEdge * Math.min(1, ratio) / 16) * 16
-    const height = Math.round(maxEdge * Math.min(1, 1 / ratio) / 16) * 16
-    if (target.width !== width || target.height !== height) target.setSize(width, height)
+    ensureSize(quality)
     if (reproject) {
       const e = inverse.copy(matrix).invert().elements
       depthRow.set(e[3], e[7], e[11], e[15])
@@ -151,7 +163,8 @@ export function planarMirror(scene, renderer, level, reproject = false) {
   }
 
   return {
-    matrix, delta, depthRow, depth:target.depthTexture, texture:target.texture, get active() { return active }, update,
+    matrix, delta, depthRow, depth:target.depthTexture, texture:target.texture, target, warmSize,
+    get active() { return active }, update,
     dispose() { active = false; target.dispose() },
   }
 }

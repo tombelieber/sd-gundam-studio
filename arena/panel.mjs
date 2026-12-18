@@ -1,6 +1,7 @@
 import {installSettings} from './install-sheet.mjs'
 import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
+import {hitchPanel} from './hitch-panel.mjs'
 import {roomMode,modeName,preferredMode,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
 import {isPublicRoom} from './network-admission.mjs'
 import {guide} from './pilot-guide.mjs'
@@ -122,6 +123,7 @@ export function panel(options,actions,paths){
     const range=(key,title,min,max,step)=>'<label>'+title+'<input id="'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'"></label>'
     const toggle=(key,title)=>'<label>'+title+'<input id="'+key+'" type="checkbox"></label>'
     const online=actions.status?.().online&&actions.networkReport
+    const hasHitches=!!actions.frameReport
     const locale=t(['Dynamic','Clear','Thunderstorm','Sunset','Night'],['動態','晴朗','雷雨','黃昏','夜景'])
     const signal=show('settings',t('Settings','設定'),'<div id="prefs">'+
       select('quality',t('Graphics','畫質'),['auto','2','1','0'],t(['Adaptive','High','Balanced','Performance'],['自動調節','高','平衡','效能優先']))+
@@ -133,6 +135,7 @@ export function panel(options,actions,paths){
       toggle('hints',t('Control hints','操作提示'))+
       toggle('diagnostics',t('Frame rate and latency','幀率及延遲'))+
       (online?button('networkDetails',t('Connection report','連線報告')):'')+
+      (hasHitches?button('hitchDetails',t('Lag & freeze report','卡頓及凍結報告')):'')+
       '<div class="themes" role="group" aria-label="'+t('Menu appearance','選單外觀')+'">'+
       ['auto','light','dark'].map((mode,i)=>'<button data-theme-mode="'+mode+'">'+t(['Auto','Light','Dark'],['自動','淺色','深色'])[i]+'</button>').join('')+
       '</div><button id="installApp" class="app-info"><img width="32" height="32" src="/icon-192.png" alt=""><span>'+
@@ -170,6 +173,12 @@ export function panel(options,actions,paths){
       link.onclick=()=>networkPanel({
         show,t,button,el,read:actions.networkReport,route:actions.networkRoute,dismiss,
         back(){settings(done);el('networkDetails')?.focus()}
+      })
+    }
+    if(hasHitches){
+      el('hitchDetails').onclick=()=>hitchPanel({
+        show,t,button,el,read:actions.frameReport,reset:actions.resetFrameReport,toast,
+        back(){settings(done);el('hitchDetails')?.focus()}
       })
     }
     el('done').onclick=dismiss
@@ -262,6 +271,7 @@ export function panel(options,actions,paths){
       (canShare?linkMarkup():'')+button('resume',t('Resume','繼續'),true)+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
+      (actions.frameReport?button('pauseHitches',t('Lag & freeze report','卡頓及凍結報告')):'')+
       (flight?'<div class="panel-row">'+button('clearView',t('Toggle HUD','切換儀表'))+button('lap',t('Restart circuit','重開計時賽'))+'</div>':'')+
       button('leave',flight?t('Back to hangar','返回機庫'):t('Leave match','離開對戰')),
       actions.resume)
@@ -269,6 +279,12 @@ export function panel(options,actions,paths){
     if(canNavigate)el('flightMap').onclick=()=>chart(again)
     el('controlHelp').onclick=()=>help(again)
     el('tune').onclick=()=>settings(again)
+    if(actions.frameReport){
+      el('pauseHitches').onclick=()=>hitchPanel({
+        show,t,button,el,read:actions.frameReport,reset:actions.resetFrameReport,toast,
+        back(){pause();el('pauseHitches')?.focus()}
+      })
+    }
     el('leave').onclick=actions.leave
     if(flight){
       el('lap').onclick=()=>actions.launch('circuit')

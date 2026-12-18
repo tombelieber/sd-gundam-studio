@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Vector4 } from 'three'
+import { createFrameProfiler, classifyCause } from './frame-profiler.mjs'
+import { createGpuPacer } from './gpu-pacer.mjs'
+import { hitchPanel, hitchVerdict, renderCrashBanner } from './hitch-panel.mjs'
+
+function memoryStorage() {
+  const map = new Map()
+  return {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v))
+  }
+}
+
+test('frameProfiler captures >1s freezes, sub-phases, GPU deltas, and resetGap boundaries', () => {
+  const storage = memoryStorage()
+  let now = 100
+  const host = {
+    performance: { now: () => now, memory: { usedJSHeapSize: 128 * 1024 * 1024 } },
+    navigator: { deviceMemory: 8 }
+  }
+  const profiler = createFrameProfiler({ storage, host, wallClock: () => 1700000000000 })
+  profiler.startSession(5, 2) // clash, q=2
+
+  // Frame 1: smooth 16.6ms baseline
+  profiler.beginFrame(100, 5, 2)
+  now = 101; profiler.markPhase(0, now)
+  now = 104; profiler.markPhase(1, now)
+  now = 106; profiler.markPhase(2, now)
+  now = 110; profiler.markPhase(3, now)
+  now = 111; profiler.markPhase(4, now)
+  profiler.endFrame(now, { programs: [1, 2], memory: { textures: 10, geometries: 5 }, render: { calls: 40, triangles: 50000 } }, { x: 10, y: 20, z: -30 }, 0)
+
+  // Frame 2: multi-second freeze (1450 ms gap + shader compile delta + texture delta)
+  profiler.noteEvent(3, 12) // district-detail #12
+  now = 1550
+  profiler.beginFrame(now, 5, 2)
+  now = 1552; profiler.markPhase(0, now)
+  now = 1560; profiler.markPhase(1, now)
+  now = 1575; profiler.markPhase(2, now)
+  now = 1595; profiler.markPhase(3, now)
+  now = 1596; profiler.markPhase(4, now)
+  profiler.endFrame(now, { programs: [1, 2, 3], memory: { textures: 11, geometries: 6 }, render: { calls: 85, triangles: 90000 } }, { x: 12.6, y: 24.1, z: -31.8 }, 1)
+
+  // Pause & resume resets gap so paused wall-time isn't recorded as a freeze
+  profiler.resetGap()
+  now = 9000
+  profiler.beginFrame(now, 5, 2)
+  now = 9012
+  profiler.markPhase(3, now)
+  profiler.endFrame(now, { programs: [1, 2, 3], memory: { textures: 11, geometries: 6 }, render: { calls: 42, triangles: 51000 } })
+
+  const rep = profiler.report()
+  assert.equal(rep.frames, 3)
+  assert.equal(rep.mode, 'clash')
+  assert.equal(rep.freezes250, 1)
+  assert.equal(rep.hitches50, 1)
+  assert.equal(rep.maxMs, 1450)
+  assert.equal(rep.heapMb, 128)
+  assert.equal(rep.worst.length, 1)
+  assert.equal(rep.worst[0].cause, 'shader-compile')
+  assert.equal(rep.worst[0].event, 'district-detail')
+  assert.equal(rep.worst[0].eventArg, 12)
+  assert.deepEqual(rep.worst[0].pos, [13, 24, -32])
+})
+
+test('frameProfiler persists unclean freeze black-box across reload and guards against PII', () => {
+  const storage = memoryStorage()
+  let now = 500
+  const host = { performance: { now: () => now } }
+  const first = createFrameProfiler({ storage, host, wallClock: () => 1700000001000 })
+  first.startSession(1, 2)
+  first.beginFrame(500, 1, 2)
+  first.endFrame(510, { programs: [1], memory: { textures: 4, geometries: 2 }, render: { calls: 10, triangles: 1000 } })
+  first.noteEvent(2, 4) // district-base #4
+  now = 720
+  first.beginFrame(720, 1, 2)
+  now = 750
+  first.endFrame(750, { programs: [1], memory: { textures: 5, geometries: 2 }, render: { calls: 15, triangles: 2000 } }, { name: 'SecretPilot', x: 1, y: 2, z: 3 })
+
+  // Simulate abrupt tab kill/reload without calling endSession(true)
+  const rawStored = storage.getItem('pilotFlightRecorder')
+  assert.ok(!rawStored.includes('SecretPilot'))
+  const second = createFrameProfiler({ storage, host, wallClock: () => 1700000005000 })
+  const rep = second.report()
+  assert.ok(rep.previousUncleanSession)
+  assert.equal(rep.previousUncleanSession.mode, 'practice')
+  assert.equal(rep.previousUncleanSession.freezes120, 1)
+  assert.deepEqual(rep.previousUncleanSession.lastEvent, ['district-base', 4])
+
+  // Clear resets both live metrics and recovered crash alert
+  second.reset()
+  assert.equal(second.report().previousUncleanSession, null)
+})
+
+test('classifyCause accurately distinguishes texture, mirror, GPU stall, CPU, and render causes', () => {
+  assert.equal(classifyCause({ programsDelta: 1, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 0, simMs: 0, renderMs: 0, hudMs: 0, gapMs: 0, jsMs: 25 }), 'shader-compile')
+  assert.equal(classifyCause({ programsDelta: 0, texturesDelta: 1, eventCode: 3, mirrorMs: 2, worldMs: 1, simMs: 1, renderMs: 5, hudMs: 0, gapMs: 0, jsMs: 12 }), 'texture-upload')
+  assert.equal(classifyCause({ programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 18, worldMs: 4, simMs: 1, renderMs: 8, hudMs: 0, gapMs: 5, jsMs: 32 }), 'planar-mirror')
+  assert.equal(classifyCause({ programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 2, worldMs: 2, simMs: 1, renderMs: 5, hudMs: 0, gapMs: 140, jsMs: 11 }), 'gpu-driver-stall')
+  assert.equal(classifyCause({ programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 1, worldMs: 26, simMs: 4, renderMs: 6, hudMs: 0, gapMs: 4, jsMs: 37 }), 'world-cpu')
+  assert.equal(classifyCause({ programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 1, worldMs: 2, simMs: 1, renderMs: 28, hudMs: 0, gapMs: 4, jsMs: 32 }), 'render-draw')
+})
+
+test('createGpuPacer enforces 1 auxiliary slot per frame and staggers upload vs mesh activation', () => {
+  const uploaded = []
+  const events = []
+  const renderer = {
+    autoClear: true,
+    shadowMap: { needsUpdate: false },
+    initTexture: tex => uploaded.push(tex.id),
+    initRenderTarget: () => {},
+    getRenderTarget: () => null,
+    getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0,
+    getScissorTest: () => false,
+    getScissor: () => new Vector4(),
+    setRenderTarget: () => {},
+    setScissor: () => {},
+    setScissorTest: () => {},
+    render: () => {},
+    info: { reset: () => {} }
+  }
+  const pacer = createGpuPacer(renderer, { noteEvent: (c, a) => events.push([c, a]) })
+
+  // Two planar mirrors cannot execute on the same frame
+  pacer.beginFrame(16)
+  assert.equal(pacer.claimMirrorSlot(), true)
+  assert.equal(pacer.claimMirrorSlot(), false)
+
+  // Queue two district textures; mirror claim blocks upload in the same frame
+  let shownA = 0, shownB = 0
+  pacer.enqueueTexture({ id: 'texA', image: {} }, 3, 7, () => shownA++)
+  pacer.enqueueTexture({ id: 'texB', image: {} }, 3, 9, () => shownB++)
+  assert.equal(pacer.pumpUploads(false), false)
+  assert.deepEqual(uploaded, [])
+
+  // Advance enough frames without mirror contention: texA uploads on frame 5, activates on frame 6
+  for (let i = 0; i < 4; i++) pacer.beginFrame(16)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(uploaded, ['texA'])
+  assert.equal(shownA, 0)
+  assert.deepEqual(events, [[3, 7]])
+
+  pacer.beginFrame(16)
+  assert.equal(shownA, 1)
+  assert.equal(pacer.pumpUploads(false), false)
+
+  // Cooldown prevents immediate second upload until 4 frames after texA upload
+  for (let i = 0; i < 3; i++) pacer.beginFrame(16)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(uploaded, ['texA', 'texB'])
+  pacer.beginFrame(16)
+  assert.equal(shownB, 1)
+})
+
+test('hitchPanel renders metrics, empty state, crash banner, Copy JSON and Back stack cleanly', async () => {
+  const elements = new Map()
+  const timers = []
+  let shownHtml = '', aborted = false, backCalled = 0, resetCalled = 0
+  const fakeReport = {
+    version: 1, mode: 'clash', quality: 2, frames: 120, fpsAvg: 60, maxMs: 18,
+    hitches33: 0, hitches50: 0, freezes120: 0, freezes250: 0, verdict: 'smooth',
+    total: { p50: 16.6, p95: 18, p99: 18, max: 18 },
+    phases: { sim: { p95: 1, max: 2 }, world: { p95: 3, max: 4 }, mirror: { p95: 2, max: 3 }, render: { p95: 7, max: 9 }, hud: { p95: 1, max: 2 } },
+    gap: { p95: 3, max: 4 },
+    gpu: { programs: 24, textures: 32, geometries: 40, calls: 60, triangles: 120000 },
+    heapMb: 96, previousUncleanSession: { savedAt: 1700000000000, mode: 'practice', quality: 2, maxMs: 190, gpu: { textures: 20 }, heapMb: 110, lastEvent: ['district-detail', 2] },
+    worst: [], recent: []
+  }
+
+  const makeEl = (tag = 'div') => ({
+    tag, textContent: '', innerHTML: '', disabled: false,
+    _attrs: new Map(),
+    setAttribute(k, v) { this._attrs.set(k, String(v)) },
+    removeAttribute(k) { this._attrs.delete(k) },
+    isConnected: true,
+    querySelectorAll: () => Array.from({ length: 14 }, () => makeEl('td'))
+  })
+
+  const show = (_kind, _title, html) => {
+    shownHtml = html
+    elements.clear()
+    for (const id of ['hitchReport', 'hitchCrash', 'hitchGuide', 'hitchPhases', 'hitchSpikes', 'hitchBack', 'hitchReset', 'hitchExport', 'hitchCopy', 'hitchSaved']) {
+      elements.set(id, makeEl(id))
+    }
+    return { addEventListener: (_e, fn) => timers.push(fn) }
+  }
+  const origClipboard = globalThis.navigator?.clipboard
+  const toasts = []
+  let copiedText = ''
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async text => { copiedText = text } } }
+  })
+  const t = (en, zh) => zh
+
+  try {
+    hitchPanel({
+      show, t,
+      button: (id, label) => `<button id="${id}">${label}</button>`,
+      el: id => elements.get(id),
+      read: () => fakeReport,
+      reset: () => { resetCalled++ },
+      back: () => { backCalled++ },
+      toast: msg => toasts.push(msg)
+    })
+
+    assert.ok(shownHtml.includes('id="hitchReport"'))
+    assert.ok(renderCrashBanner(t, fakeReport.previousUncleanSession).includes('district-detail#2'))
+    assert.ok(hitchVerdict(t, fakeReport).includes('流暢'))
+    assert.ok(elements.get('hitchSpikes').innerHTML.includes('未錄得'))
+
+    await elements.get('hitchCopy').onclick()
+    assert.equal(JSON.parse(copiedText).verdict, 'smooth')
+    assert.deepEqual(toasts, ['已複製診斷報告'])
+
+    elements.get('hitchReset').onclick()
+    assert.equal(resetCalled, 1)
+
+    elements.get('hitchBack').onclick()
+    assert.equal(backCalled, 1)
+  } finally {
+    for (const fn of timers) fn()
+    if (origClipboard) Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: origClipboard } })
+    aborted = true
+    assert.ok(aborted)
+  }
+})

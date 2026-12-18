@@ -59,7 +59,7 @@ function parseWing(entry, rect) {
   }
 }
 
-export function wingStream(specs, load = loadWing) {
+export function wingStream(specs, load = loadWing, pacer = null) {
   if (!specs || typeof specs !== 'object') return null
   const west = parseWing(specs.west, WEST_RECT)
   const east = parseWing(specs.east, EAST_RECT)
@@ -80,6 +80,15 @@ export function wingStream(specs, load = loadWing) {
     map?.dispose?.()
   }
 
+  function activate(wing, map, controller) {
+    if (controller.signal.aborted || active !== wing) map?.dispose?.()
+    else {
+      uniforms.map.value = map
+      uniforms.bounds.value.set(wing.bx, wing.by, wing.bz, wing.bw)
+      uniforms.weight.value = 0
+    }
+  }
+
   async function start(wing) {
     const controller = new AbortController()
     pending = controller
@@ -87,11 +96,8 @@ export function wingStream(specs, load = loadWing) {
       const map = await load(wing.spec, controller.signal)
       if (controller.signal.aborted || active !== wing) map?.dispose?.()
       else if (!map) failed = true
-      else {
-        uniforms.map.value = map
-        uniforms.bounds.value.set(wing.bx, wing.by, wing.bz, wing.bw)
-        uniforms.weight.value = 0
-      }
+      else if (pacer) pacer.enqueueTexture(map, 4, wing === west ? 1 : 2, () => activate(wing, map, controller))
+      else activate(wing, map, controller)
     } catch {
       if (!controller.signal.aborted && active === wing) failed = true
     } finally {
