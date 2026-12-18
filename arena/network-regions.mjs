@@ -34,11 +34,18 @@ export function preferredRegion(cf) {
   }
 }
 
-export function publicShards(room, region) {
+export const regions = Object.freeze(['apac', 'wnam', 'enam', 'weur'])
+export const validRegion = region => typeof region === 'string' && regions.includes(region)
+
+export function publicShards(room, region, count = 2, openWorld = false) {
   const area = areas.indexOf(region)
   if (!isPublicRoom(room) || area < 0) throw Error('Invalid queue')
   // Keep free flight inside the local region even when every world fills.
-  if (room === 'flight' || room === 'pvp') return [0, 1].map(slot => 'v2/' + room + '/' + slot + '/' + area)
+  if (room === 'flight' || room === 'pvp') {
+    const n = Math.max(2, Math.min(8, Math.floor(count) || 2))
+    const prefix = openWorld || n > 2 ? 'v3/' : 'v2/'
+    return Array.from({ length: n }, (_, slot) => prefix + room + '/' + slot + '/' + area)
+  }
   const order = proximity[area]
   // Relay and Clash occupy separate named matches in each two-slot
   // regional shard. Existing session revocation keys stay valid on rollback.
@@ -58,11 +65,15 @@ export async function roomShard(room) {
 
 const roomKey = /^(?:v2\/)?(?:(?:invite|public)\/[0-7]|relay\/[0-3])$/
 const flightKey = /^v2\/(?:flight|pvp)\/[01]\/[0-3]$/
-export const validShard = key => typeof key === 'string' && (roomKey.test(key) || flightKey.test(key))
+const openWorldKey = /^v3\/(?:flight|pvp)\/[0-7]\/[0-3]$/
+export const validShard = key => typeof key === 'string' && (roomKey.test(key) || flightKey.test(key) || openWorldKey.test(key))
+export const validFlightShard = (mode, key) =>
+  (mode === 'flight' || mode === 'pvp') && typeof key === 'string' &&
+  (flightKey.test(key) || openWorldKey.test(key)) && (key.startsWith('v2/' + mode + '/') || key.startsWith('v3/' + mode + '/'))
 
 export function hintForKey(key) {
   if (!validShard(key)) throw Error('Invalid shard')
-  if (!key.startsWith('v2/')) return 'apac'
+  if (!key.startsWith('v2/') && !key.startsWith('v3/')) return 'apac'
   const i = Number(key.at(-1))
-  return areas[(flightKey.test(key) || key.startsWith('v2/relay/')) ? i : pools.findIndex(group => group.includes(i))]
+  return areas[(flightKey.test(key) || openWorldKey.test(key) || key.startsWith('v2/relay/')) ? i : pools.findIndex(group => group.includes(i))]
 }

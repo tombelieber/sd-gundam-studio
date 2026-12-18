@@ -4,10 +4,14 @@ import {authRequest,readEntry} from './auth.mjs'
 import {telemetryRequest} from './telemetry.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
-import {route} from './network-route.mjs'
+import {probeStub, route} from './network-route.mjs'
+import {validRegion} from './network-regions.mjs'
 import {shotReceipts} from './network-receipts.mjs'
+import {sandboxLimits} from './world-config.mjs'
+import {createWorldDamage} from './world-damage.mjs'
+import {createInterestManager} from './world-interest.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
-import {canJoin, capacity, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
+import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
 import {BINARY_CMD_BYTES, controls, decodeBinaryCommand, encodeFrame, parseCommand, parseHello, teamFrames, tick, flightTick} from './network-wire.mjs'
@@ -16,6 +20,7 @@ const roomsPerShard = 2
 const inputBurst = 60
 const inputsPerSecond = 48
 const lateReason = 'Match nearly over. Try again.'
+const outdatedReason = 'Invalid pilot or outdated client'
 
 // WebSocket clients cannot inspect the body of a failed HTTP upgrade.
 function rejected(reason) {
@@ -32,6 +37,20 @@ export default {
     if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
       return telemetryRequest(request, env)
     }
+    if (url.pathname === '/battle/probe') {
+      if (request.method !== 'GET' || request.headers.has('Upgrade')) {
+        return new Response('Method not allowed', {status: 405})
+      }
+      const fetchSite = request.headers.get('Sec-Fetch-Site')
+      if (fetchSite && fetchSite !== 'same-origin') return new Response('Forbidden', {status: 403})
+      const region = url.searchParams.get('r')
+      if (!validRegion(region) || [...url.searchParams.keys()].length !== 1) {
+        return new Response('Invalid region', {status: 400})
+      }
+      return probeStub(request, env, region).fetch(
+        new Request('https://probe.internal/probe', {headers: {'X-Arena-Probe': '1'}})
+      )
+    }
     if (!url.pathname.startsWith('/battle/')) {
       return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', {status: 404})
     }
@@ -46,6 +65,12 @@ export default {
 }
 
 export class BattleRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env)
+    this.ctx = ctx
+    this.env = env
+  }
+
   matches = new Map()
 
   // Each ticket expires within five seconds, covering an upgrade racing logout.
@@ -67,12 +92,16 @@ export class BattleRoom extends DurableObject {
   }
 
   fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname === '/probe' && request.headers.get('X-Arena-Probe') === '1') {
+      return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
+    }
     this.prune()
     const pilot = readEntry(request)
     if (!pilot || this.revoked.has(pilot.session)) return new Response(null, {status: 401})
-    const url = new URL(request.url)
     const name = url.pathname.slice('/battle/'.length)
-    const initial = parseJoin(url)
+    const flight = isFlight(name)
+    const initial = parseJoin(url, flight)
     if (!validRoom(name) || initial === false || (initial === null && isClash(name))) {
       return new Response(null, {status: 400})
     }
@@ -80,7 +109,12 @@ export class BattleRoom extends DurableObject {
     let match = this.matches.get(name)
     if (!match) {
       if (this.matches.size >= roomsPerShard) return new Response(null, {status: 429})
-      match = new MatchRoom(name, () => this.matches.delete(name))
+      const limits = sandboxLimits(name, this.env)
+      match = new MatchRoom(name, () => this.matches.delete(name), {
+        limits,
+        ctx: this.ctx,
+        env: this.env
+      })
       this.matches.set(name, match)
     }
     return match.open(pilot, initial)
@@ -89,31 +123,62 @@ export class BattleRoom extends DurableObject {
 
 
 
-// Each room is intentionally transient. A standard socket keeps the live
-// simulation in memory. No timers, storage writes or bot-only battles remain
-// when the final player leaves.
+// Legacy competitive rooms are strictly transient. Shared open worlds persist
+// their destruction ledger off-tick via SQLite so damage and gradual repair
+// survive empty intervals, eviction and reentry.
 class MatchRoom {
-  constructor(name, onEmpty) {
+  constructor(name, onEmpty, opts = {}) {
     this.name = name
-    this.tick = isFlight(name) ? flightTick : tick
-    this.inputRate = isFlight(name) ? 75 : inputsPerSecond
+    this.flight = isFlight(name)
+    this.limits = opts.limits ?? sandboxLimits(name, opts.env)
+    this.softCap = this.limits.soft
+    this.hardCap = this.limits.hard
+    this.openWorld = this.limits.openWorld
+    this.ctx = opts.ctx
+    this.env = opts.env
+    this.tick = this.flight ? flightTick : tick
+    this.inputRate = this.flight ? 75 : inputsPerSecond
     this.onEmpty = onEmpty
+    this.slots = Array(this.hardCap).fill(null)
+    this.ledger = this.flight ? createWorldDamage(this.ctx?.storage, name, this.env) : null
+    this.interest = this.openWorld ? createInterestManager(this.hardCap) : null
   }
 
   sessions = new Map()
-  slots = Array(capacity).fill(null)
   state = null
   publishedDamage = []
   timer
+  persistTimer
   nextTick = 0
+
+  admissionLimit(pilot) {
+    if (!this.openWorld) return this.hardCap
+    if (pilot.follow || pilot.admission === 'follow' || pilot.admission === 'hard' || !isPublicRoom(this.name)) {
+      return this.hardCap
+    }
+    return this.softCap
+  }
 
   open(pilot, initial) {
     for (const hold of this.sessions.values()) {
       if (hold.pilot.id === pilot.id) return new Response(null, {status: 423})
     }
-    if (!canJoin(this.name, this.state, this.sessions.size)) return new Response(null, {status: 409})
+    const occupied = this.sessions.size
+    if (!canJoin(this.name, this.state, occupied, this.hardCap)) {
+      return new Response(null, {status: 409, headers: {'X-Room-Full': 'hard'}})
+    }
+    const limit = this.admissionLimit(pilot)
+    if (occupied >= limit) {
+      return new Response(null, {status: 409, headers: {'X-Room-Full': 'soft'}})
+    }
+    if (this.openWorld && initial && !initial.openWorld) {
+      return rejected(outdatedReason)
+    }
     const [client, socket] = Object.values(new WebSocketPair())
-    const session = {pilot, socket, id: -1, tokens: inputBurst, last: Date.now(), ack: 0}
+    const session = {
+      pilot, socket, id: -1, tokens: inputBurst, last: Date.now(), ack: 0,
+      openWorld: !!initial?.openWorld, view: null
+    }
     this.sessions.set(socket, session)
     if (!initial) session.handshake = setTimeout(() => this.drop(session, 'Join timed out'), 5000)
     socket.accept()
@@ -124,6 +189,26 @@ class MatchRoom {
     return new Response(null, {status: 101, webSocket: client})
   }
 
+  schedulePersist() {
+    if (!this.ledger || !this.ledger.dirty || this.persistTimer) return
+    const delay = this.ledger.config.persistDebounceMs
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = undefined
+      if (this.state && this.ledger.dirty) this.ledger.persist(this.state.damageChunks, Date.now())
+    }, delay)
+  }
+
+  flushPersistAsync(damageChunks) {
+    if (!this.ledger || !this.ledger.dirty) return
+    clearTimeout(this.persistTimer)
+    this.persistTimer = undefined
+    const snapshot = damageChunks.slice()
+    const task = Promise.resolve().then(() => {
+      this.ledger.persist(snapshot, Date.now(), true)
+    })
+    if (typeof this.ctx?.waitUntil === 'function') this.ctx.waitUntil(task)
+  }
+
   drop(session, reason = '') {
     if (!this.sessions.delete(session.socket)) return
     clearTimeout(session.handshake)
@@ -132,6 +217,9 @@ class MatchRoom {
       if (this.slots.some(Boolean)) leave(this.state, session.id)
       else {
         clearTimeout(this.timer)
+        clearTimeout(this.persistTimer)
+        this.persistTimer = undefined
+        if (this.state && this.ledger) this.flushPersistAsync(this.state.damageChunks)
         this.state = null
         this.publishedDamage = []
       }
@@ -157,7 +245,10 @@ class MatchRoom {
         return this.drop(session, 'Input limit exceeded')
       }
       const command = decodeBinaryCommand(data)
-      if (this.state.shared) session.binary = true
+      if (this.state.shared) {
+        session.binary = true
+        if (this.interest && !session.view) session.view = this.interest.createView()
+      }
       if (command) session.receipts.note(command)
       if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
       return
@@ -173,8 +264,13 @@ class MatchRoom {
     }
     if (session.id === -1) {
       const hello = parseHello(value)
-      if (!hello) return this.reject(session, 'Invalid pilot or outdated client')
+      if (!hello || this.openWorld) return this.reject(session, outdatedReason)
       return this.admit(session, hello.role, now, false)
+    }
+    // Client-requested full open-world resync after sequence gap.
+    if (Array.isArray(value) && value.length === 1 && value[0] === 'resync' && this.interest && session.view) {
+      this.interest.requestResync(session.view)
+      return
     }
     // A new client still sends one hello so an old worker can accept it.
     if (session.echo != null && firstEcho(session, value)) return
@@ -190,17 +286,23 @@ class MatchRoom {
     if (pilot.expiresAt <= now) return this.drop(session, 'Sign in again')
     if (![0,1,2].includes(role)) return this.reject(session, 'Invalid role')
     // A reservation can straddle the time or score cutoff. Exclude its
-    // own hold when rechecking the tenth seat.
-    if (!canJoin(this.name, this.state, this.sessions.size - 1)) return this.reject(session, lateReason)
+    // own hold when rechecking capacity.
+    if (!canJoin(this.name, this.state, this.sessions.size - 1, this.hardCap)) return this.reject(session, lateReason)
     clearTimeout(session.handshake)
     if (!this.state) {
-      const mode = isFlight(this.name) ? (isPvp(this.name) ? 'pvp' : 'shared-flight')
+      const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'shared-flight')
         : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined
-      this.state = createMatch(mode)
+      this.state = createMatch(mode, Math.random(), this.hardCap)
+      if (this.ledger) {
+        this.state.damageChunks = this.ledger.load(now)
+        this.publishedDamage = this.state.damageChunks
+        if (this.ledger.dirty) this.schedulePersist()
+      }
       this.nextTick = now + this.tick * 1000
       this.schedule()
     }
     const id = this.state.shared ? this.slots.indexOf(null) : chooseSeat(this.state.players, role)
+    if (id < 0 || id >= this.slots.length) return this.reject(session, 'Room full')
     join(this.state, id, role, pilot.name)
     session.id = id
     session.controls = controls(this.state.players[id])
@@ -208,10 +310,19 @@ class MatchRoom {
     this.slots[id] = session
     if (fast) session.echo = role
     const colo = ingressColo(pilot.colo)
-    this.send(session, JSON.stringify(fast ? ['ready', id, colo, pilot.binding] : ['ready', id]))
+    const readyMsg = !fast
+      ? ['ready', id]
+      : session.openWorld
+        ? ['ready', id, colo, pilot.binding, {
+            hard: this.hardCap,
+            soft: this.softCap,
+            follow: pilot.followCode ?? null
+          }]
+        : ['ready', id, colo, pilot.binding]
+    this.send(session, JSON.stringify(readyMsg))
     if (this.slots[id] !== session) return
     // Send the complete damage ledger without replaying impact effects.
-    const initial = encodeFrame({...this.state, events: []})
+    const initial = encodeFrame({...this.state, events: []}, undefined, damageChanges(this.state.damageChunks, [], !!this.state.shared))
     this.send(session, '[0,' + initial + ']')
   }
 
@@ -252,27 +363,39 @@ class MatchRoom {
     }
     if (this.nextTick <= now) this.nextTick = now + stepMs
     if (advanced) {
-      // The first snapshot stays JSON. A binary command opts that seat into
-      // compact updates. Encode only the formats in use, once per room tick.
-      const binary = this.slots.some(s => s?.binary)
-        ? encodeBinaryFrame(this.state, undefined, damageChanges(this.state.damageChunks, this.publishedDamage)) : null
-      const frames = !binary || this.slots.some(s => s && !s.binary)
-        ? teamFrames(this.state, this.publishedDamage) : null
+      if (this.ledger) {
+        const damaged = this.ledger.noteDamage(this.state.damageChunks, now)
+        const repaired = this.ledger.stepRepair(this.state, now)
+        if (damaged || repaired) this.schedulePersist()
+      }
+      const allowRepair = !!this.state.shared
+      const needLegacyBinary = !this.interest && this.slots.some(s => s?.binary)
+      const needInterest = !!this.interest && this.slots.some(s => s?.binary)
+      const needJson = this.slots.some(s => s && !s.binary)
+      const binary = needLegacyBinary
+        ? encodeBinaryFrame(this.state, undefined, damageChanges(this.state.damageChunks, this.publishedDamage, allowRepair))
+        : null
+      if (needInterest) this.interest.prepare(this.state)
+      const frames = needJson ? teamFrames(this.state, this.publishedDamage) : null
       this.publishedDamage = this.state.damageChunks
       const ended = this.state.winner !== null
-      this.state.events.length = 0
       if (ended && isPublicRoom(this.name)) {
         for (const s of this.sessions.values()) if (s.id === -1) this.reject(s, lateReason)
       }
       for (const s of this.slots) {
         if (!s) continue
-        if (s.binary) this.send(s, s.receipts.packet(binary, s.ack))
-        else {
+        if (s.binary && this.interest && s.view) {
+          const owFrame = this.interest.buildFrame(s.view, s.id, this.state)
+          if (owFrame) this.send(s, s.receipts.packet(owFrame, s.ack))
+        } else if (s.binary) {
+          this.send(s, s.receipts.packet(binary, s.ack))
+        } else {
           const frame = frames[this.state.shared ? 0 : this.state.players[s.id].team]
           this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
         }
         if (ended) this.drop(s)
       }
+      if (this.state) this.state.events.length = 0
     }
     if (this.state) this.schedule()
   }

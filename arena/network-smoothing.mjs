@@ -12,8 +12,8 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const replaced = (a, b) => a.bot !== b.bot || a.name !== b.name || a.deaths !== b.deaths ||
   a.id !== b.id || a.role !== b.role || a.hp <= 0 || b.hp <= 0
 
-function remote(p, a, b, fraction) {
-  if (replaced(a, p) || replaced(b, p) || distance(a, b) > 6) return p
+function remote(p, a, b, fraction, maxJump = 6) {
+  if (replaced(a, p) || replaced(b, p) || distance(a, b) > maxJump) return p
   const turn = b.yaw - a.yaw
   return {
     ...p, ...position(a, b, fraction),
@@ -139,20 +139,22 @@ function predictor(tick) {
 export function smoother() {
   const frames = []
   let tick = matchTick
-  const spawnYaw = new Float64Array(16)
-  const spawnPitch = new Float64Array(16)
-  let spawnMask = 0, extraSpawns = null
+  const MAX_SLOTS = 128
+  const spawnYaw = new Float64Array(MAX_SLOTS)
+  const spawnPitch = new Float64Array(MAX_SLOTS)
+  const spawnHas = new Uint8Array(MAX_SLOTS)
+  let spawnAny = false, extraSpawns = null
   let latest, cursor, age, predict
   // Keep the regular playout cursor as a fallback. An early presentation
   // is always bracketed by real snapshots and leaves a reserve of
   // motion, even on the first unexpectedly late packet.
   let receipt, offset, regular = 0, lead = 0
-  const segCache = Array.from({length: 16}, () => ({from: null, to: null, clear: true}))
+  const segCache = Array.from({length: MAX_SLOTS}, () => ({from: null, to: null, clear: true}))
   const segFrom = {x: 0, y: 0, z: 0}, segTo = {x: 0, y: 0, z: 0}
   // Only draw a path between actual poses. A corner, thin wall or a
   // freshly opened barrier can split a segment even when its ends fit.
   function clearSegment(a, b, damageChunks, airspace) {
-    const cached = segCache[b.id & 15]
+    const cached = segCache[b.id & 127]
     if (cached.from === a && cached.to === b) return cached.clear
     segFrom.x = a.x; segFrom.y = a.y + 1.6; segFrom.z = a.z
     segTo.x = b.x; segTo.y = b.y + 1.6; segTo.z = b.z
@@ -163,7 +165,8 @@ export function smoother() {
   function push(state, at = performance.now()) {
     if (!latest || !!state.shared !== !!latest.shared || !!state.pvp !== !!latest.pvp || state.time < latest.time || !!state.relay !== !!latest.relay || !!state.clash !== !!latest.clash) {
       frames.length = 0
-      spawnMask = 0
+      spawnHas.fill(0)
+      spawnAny = false
       extraSpawns = null
       for (let i = 0; i < segCache.length; i++) segCache[i].from = segCache[i].to = null
       tick = state.shared ? flightTick : matchTick
@@ -196,10 +199,11 @@ export function smoother() {
         const {zone} = relayAt(state.time)
         syaw = Math.atan2(zone.x - e.x, e.z - zone.z); spitch = 0
       }
-      if (e.id >= 0 && e.id < 16) {
+      if (e.id >= 0 && e.id < MAX_SLOTS) {
         spawnYaw[e.id] = syaw
         spawnPitch[e.id] = spitch
-        spawnMask |= 1 << e.id
+        spawnHas[e.id] = 1
+        spawnAny = true
       } else {
         ;(extraSpawns ??= new Map()).set(e.id, {yaw: syaw, pitch: spitch})
       }
@@ -235,23 +239,24 @@ export function smoother() {
     const a = frames[i], b = frames[i + 1] ?? a
     const k = b.time <= a.time ? 1 : clamp((display - a.time) / (b.time - a.time), 0, 1)
     let hasHeading = false, headingYaw = 0, headingPitch = 0
-    if (id >= 0 && id < 16 && (spawnMask & (1 << id))) {
+    if (id >= 0 && id < MAX_SLOTS && spawnHas[id]) {
       hasHeading = true; headingYaw = spawnYaw[id]; headingPitch = spawnPitch[id]
     } else if (extraSpawns?.has(id)) {
       const h = extraSpawns.get(id)
       hasHeading = true; headingYaw = h.yaw; headingPitch = h.pitch
     }
-    spawnMask = 0
+    if (spawnAny) { spawnHas.fill(0); spawnAny = false }
     extraSpawns?.clear()
+    const maxJump = latest.shared ? 16 : 6
     const players = latest.players.map((p, i) => {
-      if (p.vacant) return p
+      if (p.vacant || p.distant) return p
       if (p.id !== id) {
         const from = a.players[i], to = b.players[i]
-        if (from.vacant || to.vacant) return p
+        if (!from || !to || from.vacant || to.vacant || from.distant || to.distant) return p
         let fraction = k
         if (seated && k > 0 && k < 1 && distance(from, to) > .001 &&
             !clearSegment(from, to, a.damageChunks, a.airspace)) fraction = 1
-        return remote(p, from, to, fraction)
+        return remote(p, from, to, fraction, maxJump)
       }
       if (hasHeading && p.hp) {
         return predict(latest, {...p, yaw: headingYaw, pitch: headingPitch}, null, dt, true)

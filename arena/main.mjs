@@ -12,6 +12,8 @@ import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
 import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
+import {cachedRegionProbe,probeRegions} from './region-probe.mjs'
+import {isFlight,isPublicRoom} from './network-admission.mjs'
 import {shotResponse} from './shot-response.mjs'
 import {smoother} from './network-smoothing.mjs'
 import {hangar,turntable} from './hangar.mjs'
@@ -68,11 +70,16 @@ const menu=hangar(opts,paths,{
   frameReport:()=>profiler.report(),
   resetFrameReport:()=>profiler.reset(),
   telemetryStatus:()=>telemetry.status(),
-  status:()=>({
-    online:!!session?.link,flight:session?.state?.flight,room:session?.room,
-    pilots:session?.state?.shared ? session.state.players.filter(p=>!p.vacant).length : 0,
-    chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
-  }),
+  status:()=>{
+    const info=session?.link?.worldInfo?.()
+    return {
+      online:!!session?.link,flight:session?.state?.flight,room:session?.room,
+      pilots:session?.state?.shared ? (session.state.activeCount ?? session.state.players.filter(p=>!p.vacant).length) : 0,
+      worldCap:info?.hardCap ?? session?.state?.players?.length ?? 10,
+      followCode:info?.followCode ?? null,
+      chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
+    }
+  },
   edit(key){
     settings.save()
     configure(key)
@@ -199,8 +206,12 @@ async function launch(mode,room,account){
     menu.recheck()
   }
   try{
+    let region=cachedRegionProbe()?.best
+    if(!region&&isFlight(room)&&isPublicRoom(room)){
+      region=(await probeRegions().catch(()=>null))?.best
+    }
     const link=await connect({
-      room,role:opts.role,binding:account.binding,signal:current.abort.signal,onClose:lost,
+      room,role:opts.role,binding:account.binding,region,signal:current.abort.signal,onClose:lost,
       onFrame(frame,ack){
         if(current!==session||current.abort.signal.aborted)return
         if(frame.shared)frame.airspace=current.airspace??=freeAirspace()

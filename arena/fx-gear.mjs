@@ -6,7 +6,8 @@ function ribbon(){
 }
 
 export function gear({line,sprite,ring},getAnchor){
-  const cuts=Array.from({length:20},ribbon)
+  const MAX_SEATS=100, MAX_BLADES=16
+  const cuts=Array.from({length:MAX_SEATS*2},ribbon)
   const x=V(),y=V(),a=V(),b=V(),center=V(),tipV=V(),baseV=V()
   // Follow the authored tip, so the ribbon preserves the real sweep of the
   // wrist even when the pilot turns or changes altitude during a combo.
@@ -67,12 +68,16 @@ export function gear({line,sprite,ring},getAnchor){
     }
   }
   function update(state,me,t,camera,cockpit){
+    let drawn=0
     for(const p of state.players){
+      if(!p||p.id<0||p.id>=MAX_SEATS)continue
       const index=p.id*2
-      if(!p.hp||p.stow||p.weapon!==1||p.guard||(p===me&&cockpit)||camera.position.distanceToSquared(p)>110**2){
+      if(p.vacant||p.distant||!p.hp||p.stow||p.weapon!==1||p.guard||(p===me&&cockpit)||
+          camera.position.distanceToSquared(p)>110**2||(p!==me&&drawn>=MAX_BLADES)){
         cuts[index].last=cuts[index+1].last=-1
         continue
       }
+      drawn++
       blade(p,'R',index,t)
       blade(p,'L',index+1,t)
     }

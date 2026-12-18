@@ -38,7 +38,7 @@ function deploy(p, zone) {
   return p
 }
 
-function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id]) {
+function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id] ?? ('Pilot ' + (id + 1))) {
   return deploy({
     id, team: id < 5 ? 0 : 1, role, bot, name, maxHp: armor[role],
     skill: 0, sp: 0, kills: 0, deaths: 0, assists: 0, damage: 0, healing: 0
@@ -51,17 +51,18 @@ function emptySeat(id) {
   return Object.assign(pilot(id, false), {team: 0, name: '', hp: 0, vacant: true})
 }
 
-export function createMatch(mode, seed = Math.random()) {
+export function createMatch(mode, seed = Math.random(), seats = 10) {
   const shared = mode === 'shared-flight' || mode === 'pvp'
   const flight = shared || mode === 'flight'
   const zone = mode === 'relay' ? relayAt(0).zone : null
+  const count = shared ? Math.max(10, Math.min(100, Math.floor(seats) || 10)) : callsigns.length
   const state = {
     time: 0, remaining: duration, score: [0, 0], owner: -1, capture: 0,
     contested: false, overtime: false, winner: null, events: [], damageChunks: [], flight, seed,
     ...(zone && { relay: true }),
     ...(mode === 'clash' && { clash: true, airspace: clashBounds }),
     ...(shared && { shared: true, pvp: mode === 'pvp', airspace: freeAirspace() }),
-    players: shared ? callsigns.map((_, id) => emptySeat(id)) :
+    players: shared ? Array.from({ length: count }, (_, id) => emptySeat(id)) :
       flight ? [pilot(0, false)] : callsigns.map((_, id) => pilot(id, true, zone))
   }
   if (state.clash) {
@@ -71,14 +72,45 @@ export function createMatch(mode, seed = Math.random()) {
 }
 
 function launchFlight(state, p) {
+  const expanded = state.players.length > 10 || p.id >= 10
   if (state.pvp) {
-    // Each seat is its own side. Rotate protected spawns over open water.
-    const angle = ((p.id % 2) * 5 + Math.floor(p.id / 2) + p.deaths * .5) * Math.PI / 5
-    Object.assign(p, { team: p.id, x: 185 + 32 * Math.sin(angle),
-      y: 24, z: 24 + 32 * Math.cos(angle), yaw: -angle, pitch: 0 })
-  } else {
+    if (!expanded) {
+      // Each seat is its own side. Rotate protected spawns over open water.
+      const angle = ((p.id % 2) * 5 + Math.floor(p.id / 2) + p.deaths * .5) * Math.PI / 5
+      Object.assign(p, { team: p.id, x: 185 + 32 * Math.sin(angle),
+        y: 24, z: 24 + 32 * Math.cos(angle), yaw: -angle, pitch: 0 })
+      return
+    }
+    // Multi-ring open-harbour distribution for up to 100 independent pilots.
+    // On respawn, sample candidate angles and pick the clearest separation.
+    const golden = 2.399963229728653
+    const baseRing = Math.floor(p.id / 25)
+    let best = null, bestClear = -1
+    const tries = p.deaths > 0 ? 5 : 1
+    for (let k = 0; k < tries; k++) {
+      const ring = (baseRing + k) % 4
+      const radius = 32 + ring * 18
+      const angle = p.id * golden + (p.deaths + k) * 1.13
+      const x = 185 + radius * Math.sin(angle)
+      const z = 24 + radius * Math.cos(angle)
+      const y = 22 + ring * 8
+      if (tries === 1) { best = { x, y, z, angle }; break }
+      let nearest = Infinity
+      for (const q of state.players) {
+        if (q === p || q.vacant || !q.hp) continue
+        const d2 = (q.x - x) ** 2 + (q.y - y) ** 2 + (q.z - z) ** 2
+        if (d2 < nearest) nearest = d2
+      }
+      if (nearest > bestClear) { bestClear = nearest; best = { x, y, z, angle } }
+    }
+    Object.assign(p, { team: p.id, x: best.x, y: best.y, z: best.z, yaw: -best.angle, pitch: 0 })
+  } else if (!expanded) {
     Object.assign(p, { team: 0, x: 185 + 6 * Math.floor(p.id / 5),
       y: 18, z: 24 + lanes[p.id % 5], yaw: -1.34, pitch: -.03 })
+  } else {
+    const col = p.id % 10, row = Math.floor(p.id / 10)
+    Object.assign(p, { team: 0, x: 165 + row * 12,
+      y: 18 + (row % 3) * 4, z: 24 + (col - 4.5) * 6, yaw: -1.34, pitch: -.03 })
   }
 }
 

@@ -182,8 +182,9 @@ export function hud(canvas){
     const feedY=Math.max(y+(opts.diagnostics?57:35),60+safe)
     for(const e of events){
       if(e.type!=='kill')continue
-      const {name,team}=state.players[e.id],target=state.players[e.target].name
-      feed.unshift({name,target,team,t})
+      const killer=state.players[e.id],victim=state.players[e.target]
+      if(!killer||!victim)continue
+      feed.unshift({name:killer.name,target:victim.name,team:killer.team,t})
       feed.length=Math.min(4,feed.length)
     }
     while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()

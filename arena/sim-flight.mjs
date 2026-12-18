@@ -130,11 +130,12 @@ export function displace(p, dx, dz, dy = 0, damageChunks, airspace) {
 export function separate(players, damageChunks, airspace) {
   for (let i = 0; i < players.length; i++) {
     const a = players[i]
-    if (!a.hp) continue
+    if (a.vacant || !a.hp) continue
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j]
+      if (b.vacant || !b.hp) continue
       const dy = Math.abs(a.y - b.y)
-      if (!b.hp || dy >= 3) continue
+      if (dy >= 3) continue
       const dx = a.x - b.x, dz = a.z - b.z
       const gap = 2 * radius - Math.max(0, dy - 1.2)
       const square = dx * dx + dz * dz

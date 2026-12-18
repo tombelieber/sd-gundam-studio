@@ -147,17 +147,34 @@ function objective(g,state,me,scale,r) {
 // The cockpit scope and map share visibility. Teammates transmit their
 // position. Enemy contacts require a clear sight line at the pilot's height.
 export function visibleContact(state,me,p,eye=center(me)) {
-  if (p.id===me.id || p.hp<=0) return false
+  if (!p || p.vacant || p.distant || p.id===me.id || p.hp<=0) return false
   return p.team===me.team || (range(me,p)<=120 && !blocked(eye,center(p),0,state.damageChunks, state.airspace))
 }
 
 function contacts(g,state,me,r,scale,yaw) {
   const eye = center(me)
   const s = Math.min(2.65, r*.056)
+  const limit2 = (r-s)**2
+  const nearby = []
   for (const p of state.players) {
-    const friend = p.team === me.team
+    if (!p || p.vacant || p.distant || p.id===me.id || p.hp<=0) continue
     const x = (p.x-me.x)*scale, y = (p.z-me.z)*scale
-    if (x*x+y*y > (r-s)**2) continue
+    const d2 = x*x+y*y
+    if (d2 > limit2) continue
+    const locked = p.id === me.target
+    nearby.push({p, x, y, friend: p.team === me.team, locked, rank: locked ? -1 : d2})
+  }
+  if (nearby.length > 48) {
+    nearby.sort((a, b) => a.rank - b.rank)
+    nearby.length = 48
+  }
+  let enemyChecks = 0
+  for (const item of nearby) {
+    const {p, x, y, friend, locked} = item
+    if (!friend) {
+      if (!locked && enemyChecks >= 24) continue
+      enemyChecks++
+    }
     if (!visibleContact(state,me,p,eye)) continue
     if (friend) circle(g,x,y,s*.83,ally,ink,1)
     else {
@@ -171,7 +188,7 @@ function contacts(g,state,me,r,scale,yaw) {
       g.strokeRect(-s,-s,s*2,s*2)
       g.restore()
     }
-    if (p.id === me.target) circle(g,x,y,s+2.8,null,pearl,1.2)
+    if (locked) circle(g,x,y,s+2.8,null,pearl,1.2)
   }
 }
 

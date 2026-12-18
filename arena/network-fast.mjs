@@ -2,11 +2,24 @@ import { protocol, parseHello } from './network-wire.mjs'
 
 // Exact comparison rejects duplicate, unknown and encoded parameters.
 const joins = [0,1,2].map(role => '?v=' + protocol + '&role=' + role)
+const openJoins = new Map()
+const regionHints = ['', 'apac', 'wnam', 'enam', 'weur']
+for (const role of [0, 1, 2]) {
+  for (const region of regionHints) {
+    const suffix = region ? '&r=' + region : ''
+    openJoins.set('?v=' + protocol + '&role=' + role + '&ow=1' + suffix, {role, openWorld: true, region})
+  }
+}
 
-export function parseJoin(url) {
+export function parseJoin(url, allowOpenWorld = false) {
   if (!url.search) return url.href.includes('?') ? false : null
   const role = joins.indexOf(url.search)
-  return role === -1 ? false : {role}
+  if (role !== -1) return {role, openWorld: false, region: ''}
+  if (allowOpenWorld) {
+    const open = openJoins.get(url.search)
+    if (open) return open
+  }
+  return false
 }
 
 export function ingressColo(raw) {

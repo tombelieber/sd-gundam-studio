@@ -1,6 +1,6 @@
-import {capacity, isPvp, isFlight, isClash, isRelay, validRoom} from './network-admission.mjs'
+import {capacity, flightCapacity, isFollow, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {BINARY_CMD_BYTES, flightPacket, decodeFrame, encodeBinaryCommand, protocol} from './network-wire.mjs'
-import {inviteRegion, regionPrefix} from './network-regions.mjs'
+import {inviteRegion, regionPrefix, validRegion} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
 import {networkMonitor} from './network-monitor.mjs'
@@ -16,16 +16,18 @@ export function createRoom(relay = false, region) {
   return (relay ? 'air-' : '') + prefix + invite
 }
 
-export async function connect({room = 'quick', role = 0, binding, binary = false, onFrame, onClose, signal}) {
+export async function connect({room = 'quick', role = 0, binding, region, binary = false, onFrame, onClose, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const flight = isFlight(room), pvp = isPvp(room)
   const relay = isRelay(room)
   const clash = isClash(room)
+  const maxSeats = flight ? flightCapacity : capacity
   signal?.throwIfAborted()
   const url = new URL('/battle/' + room, location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   if (![0, 1, 2].includes(role)) throw Error('Invalid role')
-  url.search = '?v=' + protocol + '&role=' + role
+  const regionHint = flight && isPublicRoom(room) && validRegion(region) ? '&r=' + region : ''
+  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint : '')
   const socket = new WebSocket(url)
   if (flight) socket.binaryType = 'arraybuffer'
   return new Promise((resolve, reject) => {
@@ -37,7 +39,8 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
       else monitor = undefined
     }
     const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
-    const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room)} : null
+    const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room) || (validRegion(region) ? region : '')} : null
+    const worldInfo = () => ({hardCap, softCap, followCode})
     function feedback(events) {
       if (!monitor) return
       for (const e of events) {
@@ -47,7 +50,10 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
       }
     }
     let edgeColo = ''
+    let hardCap = capacity, softCap = capacity, followCode = null
     let damageChunks = []
+    let lastState = null
+    let resyncPending = false
     let active = true
     let id = -1
     const command = inputStream(flight)
@@ -102,12 +108,20 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
     socket.onerror = () => finish('Unable to reach the arena')
     socket.onmessage = event => {
       if (!active) return
-      let ack, body, extra, actual, frame
+      let ack, body, extra, actual, meta, frame
       try {
         if (flight && id !== -1 && typeof event.data !== 'string') {
-          ;({ack, frame, marks: extra} = flightPacket(event.data, damageChunks))
+          ;({ack, frame, marks: extra} = flightPacket(event.data, damageChunks, lastState))
+          if (frame?.resync) {
+            if (!resyncPending && socket.readyState === 1) {
+              resyncPending = true
+              socket.send(JSON.stringify(['resync']))
+            }
+            return
+          }
+          resyncPending = false
         } else {
-          ;[ack, body, extra, actual] = JSON.parse(event.data)
+          ;[ack, body, extra, actual, meta] = JSON.parse(event.data)
         }
         if (id !== -1 && ack !== 'error') {
           frame ??= decodeFrame(body, damageChunks)
@@ -116,13 +130,14 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
             return finish('Incompatible arena version')
           }
           damageChunks = frame.damageChunks
+          lastState = frame
         }
       } catch {
         return finish('Incompatible arena version')
       }
       if (ack === 'error') return finish(body)
       if (id === -1) {
-        if (ack !== 'ready' || !Number.isInteger(body) || body < 0 || body >= capacity) {
+        if (ack !== 'ready' || !Number.isInteger(body) || body < 0 || body >= maxSeats) {
           return finish('Incompatible arena version')
         }
         if (!sameLogin(binding, actual)) return finish('Sign in again')
@@ -131,7 +146,12 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
         watchdog()
         id = body
         edgeColo = edgeCode(extra)
-        resolve({room, id, send, close: abort, diagnostics, report, routeInfo, feedback})
+        if (meta && typeof meta === 'object') {
+          if (Number.isInteger(meta.hard) && meta.hard >= capacity && meta.hard <= flightCapacity) hardCap = meta.hard
+          if (Number.isInteger(meta.soft) && meta.soft >= 1 && meta.soft <= hardCap) softCap = meta.soft
+          if (isFollow(meta.follow)) followCode = meta.follow
+        }
+        resolve({room, id, send, close: abort, diagnostics, report, routeInfo, worldInfo, feedback})
         return
       }
       lastFrame = performance.now()

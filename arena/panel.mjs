@@ -3,7 +3,8 @@ import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {hitchPanel} from './hitch-panel.mjs'
 import {roomMode,modeName,preferredMode,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
-import {isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
+import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
+import {routeLabels} from './network-location.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {cleanName} from './options.mjs'
@@ -246,15 +247,16 @@ export function panel(options,actions,paths){
       }
     })
   }
-  function flights(online,host){
-    show('flights',t('Fly together','多人自由飛行'),
-      '<p>'+t('Explore Hong Kong and destroy buildings together. Up to 10 pilots, no timer. The world resets when everyone leaves.',
-        '一齊飛越香港、試武器、拆樓。最多 10 人，不限時。所有人離開後地圖重置。')+'</p>'+
+  function flights(online,host,probe){
+    const signal=show('flights',t('Fly together','多人自由飛行'),
+      '<p>'+t('Explore Hong Kong, try weapons, and destroy shared buildings together. No timer. Shared damage persists and gradually repairs over time.',
+        '一齊飛越香港、試武器、拆樓。不限時，建築破壞會保留並隨時間逐步修復。')+'</p>'+
       '<div class="panel-row">'+
         button('peaceful',t('Peaceful','和平飛行'))+button('pvp',t('PvP','自由混戰'))+'</div>'+
       '<p id="flightRules" aria-live="polite"></p>'+
-      button('flyOnline',t('Join nearby pilots','加入同區世界'),true)+
-      button('flyFriends',t('Create a friend room','開朋友房')))
+      '<p id="flightRegion" aria-live="polite"></p>'+
+      button('flyOnline',t('Join open world','加入公開世界'),true)+
+      button('flyFriends',t('Create a friend room','開私人朋友房')))
     let choice
     function choose(mode){
       choice=mode
@@ -265,6 +267,22 @@ export function panel(options,actions,paths){
         '所有人都可以互相攻擊，擊破後 3.5 秒重生。'):t('Weapons cannot hurt other pilots.','武器唔會傷害其他機師。')
     }
     choose('flight')
+    const regionNote=el('flightRegion')
+    if(probe&&regionNote){
+      regionNote.textContent=t('Checking regional latency…','正在量度各區延遲…')
+      probe().then(res=>{
+        if(signal.aborted||!regionNote.isConnected)return
+        if(res?.best){
+          const label=routeLabels(t,{region:res.best}).region||res.best
+          const ms=res.rttMs!=null?' (~'+res.rttMs+' ms)':''
+          regionNote.textContent=t('Nearest region hint · ','最近區域偏好 · ')+label+ms
+        }else{
+          regionNote.textContent=t('Automatic regional routing.','自動選擇最近區域。')
+        }
+      }).catch(()=>{
+        if(!signal.aborted&&regionNote.isConnected)regionNote.textContent=t('Automatic regional routing.','自動選擇最近區域。')
+      })
+    }
     el('peaceful').onclick=()=>choose('flight')
     el('pvp').onclick=()=>choose('pvp')
     el('flyOnline').onclick=()=>online(choice)
@@ -272,9 +290,9 @@ export function panel(options,actions,paths){
   }
   function invite(room,take){
     const signal=show('invite',t('Friend room','朋友房')+'　/　'+modeName(roomMode(room),t),
-      '<p>'+(isPvp(room)?t('Share with up to nine friends. Every pilot is a target. Respawn after each KO.',
-        '可邀請最多九位朋友。所有機師都可以互相攻擊，擊破後自動重生。'):isFlight(room)?t('Copy the link for up to nine friends. Fly together without a timer or player damage.',
-        '複製連結畀最多九位朋友，一齊自由飛行。不限時，玩家互不傷害。'):t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
+      '<p>'+(isPvp(room)?t('Share the link with friends. Every pilot is a target. Respawn after each KO.',
+        '分享連結畀朋友。所有機師都可以互相攻擊，擊破後自動重生。'):isFlight(room)?t('Copy the link for friends. Fly together without a timer or player damage.',
+        '複製連結畀朋友，一齊自由飛行。不限時，玩家互不傷害。'):t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
         '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。'))+'</p>'+
       linkMarkup()+button('enter',t('Join room','加入房間'),true))
     copyLink(room)
@@ -289,14 +307,16 @@ export function panel(options,actions,paths){
     openChart(body,signal,flight,lang(),actions.resume)
   }
   function pause(){
-    const {online,flight,room,pilots,chart:canNavigate}=actions.status()
-    const canShare=online&&!isPublicRoom(room)
+    const {online,flight,room,pilots,worldCap=10,followCode,chart:canNavigate}=actions.status()
+    const shareTarget=online&&!isPublicRoom(room)?room:(online&&flight&&followCode?followCode:null)
+    const canShare=!!shareTarget
     const again=()=>pause()
     const shared=online&&flight
     show('pause',shared?modeName(roomMode(room),t):online?t('In battle','對戰中'):t('Paused','已暫停'),
-      (shared?'<p>'+t('Pilots in this world · ','世界人數 · ')+pilots+'/10　'+t('Flight continues while this menu is open.','開啟選單期間世界會繼續運作。')+'</p>':
+      (shared?'<p>'+t('Pilots in this world · ','世界人數 · ')+pilots+'/'+worldCap+'　'+t('Flight continues while this menu is open.','開啟選單期間世界會繼續運作。')+'</p>':
         online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
-      (canShare?linkMarkup():'')+button('resume',t('Resume','繼續'),true)+
+      (canShare?(isFollow(shareTarget)?'<p>'+t('Invite a friend to this exact world:','邀請朋友加入同一個世界：')+'</p>':'')+linkMarkup():'')+
+      button('resume',t('Resume','繼續'),true)+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
       (actions.frameReport?button('pauseHitches',t('Lag & freeze report','卡頓及凍結報告')):'')+
@@ -318,7 +338,7 @@ export function panel(options,actions,paths){
       if(!shared)el('lap').onclick=()=>actions.launch('circuit')
       el('clearView').onclick=()=>{actions.toggle();actions.resume()}
     }
-    if(canShare)copyLink(room)
+    if(canShare)copyLink(shareTarget)
     el('resume').focus()
   }
   function connecting(room){
@@ -331,6 +351,7 @@ export function panel(options,actions,paths){
       'Already playing':['This pilot is already in that match. Leave the other tab before joining again.','呢個帳戶已加入同一場對戰。請先喺另一個分頁離場。'],
       'Sign in again':['Your session ended. Sign in again to return to battle.','登入已過期，請重新登入再加入對戰。'],
       'Room full':['All ten seats are taken.','十個座位已滿。'],
+      'World invite expired':['That friend join link expired. Ask your friend for a fresh link.','好友跟隨連結已過期，請向朋友拎新連結。'],
       'Friend rooms are busy. Try again.':['Friend rooms are busy. Try again.','朋友房暫時繁忙，請再試。'],
       'Match nearly over. Try again.':['That battle is ending. Try the next one.','呢場對戰即將完結，請加入下一場。'],
       'All matches are busy':['All public matches are full.','所有公開對戰已滿。'],
@@ -338,7 +359,8 @@ export function panel(options,actions,paths){
       'Invalid pilot or outdated client':['Reload this page for the latest version.','請重新載入最新版本。']
     }
     if(isFlight(room)){
-      reasons['All matches are busy']=['Nearby worlds are full. Try again or create a friend room.','同區世界已滿。請再試或開朋友房。']
+      reasons['Room full']=['This world is full.','呢個世界已滿。']
+      reasons['All matches are busy']=['Nearby worlds are full. Try again or create a friend room.','同區世界已滿。請再試或開私人朋友房。']
       reasons['Already playing']=['Already flying here. Leave the other tab first.','已經喺呢個世界飛行。請先喺另一個分頁離場。']
       reasons['Sign in again']=['Sign in again to return to free flight.','請重新登入再加入自由飛行。']
     }

@@ -1,7 +1,14 @@
 import {sessionSeconds} from './auth-scope.mjs'
 
 const limits={register:20,login:60}
-const challengeTTL=120_000, rateWindow=600_000, maxSessions=8
+const challengeTTL=120_000, rateWindow=600_000, maxSessions=8, followTTL=4*3600_000
+
+function randomFollowCode(room) {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  let hex = ''
+  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0')
+  return 'fw-' + (room === 'pvp' ? 'p' : 'f') + '-' + hex
+}
 
 // All writes for one ceremony run in the same SQLite-backed authority.
 // Bearer cookies and raw addresses never enter these tables.
@@ -24,7 +31,13 @@ export function createStore(storage) {
       'token_hash TEXT PRIMARY KEY, credential TEXT NOT NULL REFERENCES credentials(id) ON DELETE CASCADE,'+
       'created INTEGER NOT NULL, expiry INTEGER NOT NULL, shards TEXT NOT NULL DEFAULT \'[]\') STRICT;'+
     'CREATE INDEX IF NOT EXISTS session_owner ON sessions(credential,created,token_hash);'+
-    'CREATE INDEX IF NOT EXISTS session_deadline ON sessions(expiry)'
+    'CREATE INDEX IF NOT EXISTS session_deadline ON sessions(expiry);'+
+    'CREATE TABLE IF NOT EXISTS follow_tokens ('+
+      'code TEXT PRIMARY KEY, room TEXT NOT NULL, shard TEXT NOT NULL,'+
+      'owner_session TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,'+
+      'expires INTEGER NOT NULL) STRICT;'+
+    'CREATE INDEX IF NOT EXISTS follow_owner ON follow_tokens(owner_session,room,shard);'+
+    'CREATE INDEX IF NOT EXISTS follow_deadline ON follow_tokens(expires)'
   )
 
   function begin({flow,purpose,origin,challenge,handle,name,client},now) {
@@ -71,7 +84,7 @@ export function createStore(storage) {
     })
   }
 
-  function session(hash,now,shard) {
+  function session(hash,now,shard,followRoom) {
     return tx(()=>{
       const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
         'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
@@ -83,12 +96,46 @@ export function createStore(storage) {
           query('UPDATE sessions SET shards=? WHERE token_hash=?',JSON.stringify(shards),hash)
         }
       }
-      return {id:row.id,name:row.name,expiresAt:row.expiresAt}
+      let followCode
+      if(shard && (followRoom==='flight'||followRoom==='pvp')){
+        query('DELETE FROM follow_tokens WHERE rowid IN (SELECT rowid FROM follow_tokens WHERE expires<=? ORDER BY expires LIMIT 16)',now)
+        const expires=Math.min(row.expiresAt,now+followTTL)
+        const existing=first('SELECT code FROM follow_tokens WHERE owner_session=? AND room=? AND shard=? AND expires>?',hash,followRoom,shard,now)
+        if(existing){
+          followCode=existing.code
+          query('UPDATE follow_tokens SET expires=? WHERE code=?',expires,followCode)
+        }else{
+          followCode=randomFollowCode(followRoom)
+          query('INSERT INTO follow_tokens(code,room,shard,owner_session,expires) VALUES(?,?,?,?,?)',
+            followCode,followRoom,shard,hash,expires)
+        }
+      }
+      return followCode
+        ? {id:row.id,name:row.name,expiresAt:row.expiresAt,followCode}
+        : {id:row.id,name:row.name,expiresAt:row.expiresAt}
+    })
+  }
+
+  function resolveFollow(hash,code,mode,now) {
+    return tx(()=>{
+      const target=first('SELECT f.room,f.shard,f.expires FROM follow_tokens f '+
+        'JOIN sessions os ON os.token_hash=f.owner_session '+
+        'WHERE f.code=? AND f.room=? AND f.expires>? AND os.expiry>?',code,mode,now,now)
+      if(!target)return {error:'expired_follow'}
+      const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
+        'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
+      if(!row)return null
+      const shards=JSON.parse(row.shards)
+      if(!shards.includes(target.shard)){
+        shards.push(target.shard)
+        query('UPDATE sessions SET shards=? WHERE token_hash=?',JSON.stringify(shards),hash)
+      }
+      return {id:row.id,name:row.name,expiresAt:row.expiresAt,room:target.room,shard:target.shard}
     })
   }
 
   function drop(hash) {
     return query('DELETE FROM sessions WHERE token_hash=? RETURNING token_hash,shards',hash)
   }
-  return {begin,consume,find,issue,session,drop}
+  return {begin,consume,find,issue,session,resolveFollow,drop}
 }

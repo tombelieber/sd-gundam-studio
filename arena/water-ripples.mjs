@@ -86,7 +86,7 @@ export function rippleField() {
   }
 
   function inject(p,t,offset) {
-    if (!p || !(p.hp>0) || p.y>=0 || p.y<seaLevel-.2 || isLand(p.x,p.z)) return
+    if (!p || p.vacant || p.distant || !(p.hp>0) || p.y>=0 || p.y<seaLevel-.2 || isLand(p.x,p.z)) return
     const x=(p.x-p.vx*offset)/pitch-originX
     const z=(p.z-p.vz*offset)/pitch-originZ
     if (!(x>2 && z>2 && x<side-3 && z<side-3)) return

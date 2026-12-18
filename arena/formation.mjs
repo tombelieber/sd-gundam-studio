@@ -4,9 +4,58 @@ import { sortiePose } from './sortie-pose.mjs'
 import { coatLights } from './armament-optics-coat.mjs'
 import { locomotion } from './locomotion.mjs'
 import { floorAt } from './map.mjs'
+import { uploadRange } from './zero-copy.mjs'
 
 const {damp,clamp,smoothstep}=T.MathUtils
 const turn=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f
+const RIG_BUDGET=[12,18,24]
+const PROXY_CAP=100
+
+function distantProxies(scene){
+  const geo=new T.OctahedronGeometry(1.15,0)
+  geo.scale(.92,1.65,.62)
+  const mat=new T.MeshBasicMaterial({color:0xffffff})
+  const mesh=new T.InstancedMesh(geo,mat,PROXY_CAP)
+  mesh.name='Distant pilots'
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(PROXY_CAP*3),3).setUsage(T.DynamicDrawUsage)
+  mesh.count=0
+  mesh.visible=false
+  mesh.frustumCulled=false
+  scene.add(mesh)
+  const dummy=new T.Object3D(),color=new T.Color()
+  const allyColor=new T.Color(0x7beeff),foeColor=new T.Color(0xff6b5c)
+  let count=0
+  return {
+    begin(){count=0},
+    push(p,enemy){
+      if(count>=PROXY_CAP)return
+      dummy.position.set(p.x,p.y+1.65,p.z)
+      dummy.rotation.set(0,Math.PI-p.yaw,0)
+      dummy.scale.setScalar(1)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(count,dummy.matrix)
+      color.copy(enemy?foeColor:allyColor)
+      mesh.setColorAt(count++,color)
+    },
+    end(){
+      mesh.count=count
+      mesh.visible=count>0
+      if(count>0){
+        uploadRange(mesh.instanceMatrix,count*16)
+        uploadRange(mesh.instanceColor,count*3)
+      }
+    },
+    clear(){count=0;mesh.count=0;mesh.visible=false},
+    dispose(){
+      mesh.removeFromParent()
+      mesh.dispose()
+      geo.dispose()
+      mat.dispose()
+    }
+  }
+}
+
 function pilot(asset,enemy){
   const rig=suit(asset,enemy)
   const {root,mesh,mat}=rig
@@ -83,50 +132,146 @@ function pilot(asset,enemy){
     mesh.userData.cue=null
     mesh.userData.gear=null
   }
-  return {...rig,step,reset,asset,enemy}
+  return {...rig,step,reset,asset,enemy,seat:-1}
 }
 
 export function formation(scene,assets){
-  const pilots=[]
+  // Bounded pool of compiled full skeletal rigs. Distant or overflow visible
+  // pilots share a single instanced proxy draw call instead of building 100 rigs.
+  const pool=[]
+  const bySeat=new Map()
+  const proxies=distantProxies(scene)
   let quality=2
   const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5)
+  const candidates=[]
+  const chosen=new Set()
+
+  function releaseRig(m){
+    if(!m)return
+    if(m.seat>=0&&bySeat.get(m.seat)===m)bySeat.delete(m.seat)
+    m.seat=-1
+    if(m.root.visible)m.reset()
+  }
+
+  function acquireRig(seat,asset,enemy,budget){
+    const cur=bySeat.get(seat)
+    if(cur&&cur.asset===asset&&cur.enemy===enemy)return cur
+    if(cur)releaseRig(cur)
+    let free=null
+    for(let i=0;i<pool.length;i++){
+      const r=pool[i]
+      if(r.seat===-1&&r.asset===asset&&r.enemy===enemy){free=r;break}
+    }
+    if(!free&&pool.length<budget){
+      free=pilot(asset,enemy)
+      free.root.visible=false
+      scene.add(free.root)
+      pool.push(free)
+    }
+    if(!free){
+      // Reuse any idle slot with matching or recreated variant.
+      let idleIdx=-1
+      for(let i=0;i<pool.length;i++){
+        if(pool[i].seat===-1){idleIdx=i;break}
+      }
+      if(idleIdx>=0){
+        pool[idleIdx].dispose()
+        free=pilot(asset,enemy)
+        scene.add(free.root)
+        pool[idleIdx]=free
+      }
+    }
+    if(!free)return null
+    free.reset()
+    free.seat=seat
+    bySeat.set(seat,free)
+    return free
+  }
+
   function update(state,events,me,dt,t,camera,menu=false,hideSelf=false,weather={night:0,cloud:0},reduced=false){
     view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-    for(let i=0;i<10;i++){
-      const p=state.players[i]
-      let m=pilots[i]
-      if(!p||p.vacant){if(m?.root.visible)m.reset();continue}
-      const asset=assets[p.role]||assets[0]
-      const enemy=p.team!==me.team
-      if(!m||m.asset!==asset||m.enemy!==enemy){
-        m?.dispose()
-        m=pilots[i]=pilot(asset,enemy)
-        scene.add(m.root)
+    proxies.begin()
+    const players=state.players
+    const budget=RIG_BUDGET[quality]??18
+    candidates.length=0
+    for(let i=0;i<players.length;i++){
+      const p=players[i]
+      if(!p||p.vacant||p.distant||!p.hp){
+        const existing=bySeat.get(i)
+        if(existing)releaseRig(existing)
+        continue
       }
       ball.center.set(p.x,p.y+1.6,p.z)
       const distance=ball.center.distanceTo(camera.position)
       const hero=me.id===p.id
       const visible=menu||hero||view.intersectsSphere(ball)
+      if(!visible&&!hero){
+        const existing=bySeat.get(i)
+        if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
+        continue
+      }
+      const locked=p.id===me.target
+      // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
+      const held=bySeat.has(p.id)?-8:0
+      const rank=hero?-1e9:locked?-1e6:distance+held
+      candidates.push({p,distance,hero,visible,rank})
+    }
+    if(candidates.length>budget){
+      candidates.sort((a,b)=>a.rank-b.rank)
+    }
+    chosen.clear()
+    const fullCount=Math.min(candidates.length,budget)
+    for(let i=0;i<fullCount;i++)chosen.add(candidates[i].p.id)
+    for(const [seat,m] of bySeat){
+      if(!chosen.has(seat))releaseRig(m)
+    }
+    for(let i=0;i<candidates.length;i++){
+      const {p,distance,hero,visible}=candidates[i]
+      const enemy=p.team!==me.team
+      if(i>=fullCount){
+        proxies.push(p,enemy)
+        continue
+      }
+      const asset=assets[p.role]||assets[0]
+      const m=acquireRig(p.id,asset,enemy,budget)
+      if(!m){
+        proxies.push(p,enemy)
+        continue
+      }
       m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf)
     }
+    proxies.end()
   }
   function prepare(){
-    for(const i of [0,1,5]){
-      const m=pilots[i]=pilot(assets[0],i===5)
+    for(const enemy of [false,false,true]){
+      const m=pilot(assets[0],enemy)
       m.root.visible=false
       scene.add(m.root)
+      pool.push(m)
     }
-    coatLights(pilots[0].mat,scene.userData.armamentLights)
-    return pilots[0]
+    coatLights(pool[0].mat,scene.userData.armamentLights)
+    return pool[0]
   }
   function reset(){
     // Never discard compiled material variants when a pilot takes a seat
     // or switches modes. Clear match-specific gestures and motion instead.
-    for(const m of pilots)m?.reset()
+    bySeat.clear()
+    proxies.clear()
+    for(const m of pool){m.seat=-1;m.reset()}
   }
   function anchor(id,name,out){
-    const m=pilots[id],a=m?.anchors[name]
+    const m=bySeat.get(id),a=m?.anchors[name]
     return a&&m.root.visible?a.getWorldPosition(out??new T.Vector3()):null
   }
-  return {update,prepare,reset,anchor,pilot:id=>pilots[id],setQuality(q){quality=q},clear(){for(const p of pilots)p?.dispose();pilots.length=0}}
+  return {
+    update,prepare,reset,anchor,
+    pilot:id=>bySeat.get(id),
+    setQuality(q){quality=q},
+    clear(){
+      bySeat.clear()
+      proxies.dispose()
+      for(const p of pool)p?.dispose()
+      pool.length=0
+    }
+  }
 }

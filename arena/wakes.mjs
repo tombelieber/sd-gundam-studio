@@ -13,7 +13,9 @@ const tau=2*Math.PI
 export function wakes(scene) {
   const brush=wakeBrush(scene)
   const waterHit={x:0,z:0,radius:0,strength:0,delay:0}
-  const paths=Array.from({length:10},()=>({history:makePath(),last:-1,next:0,x:0,z:0}))
+  const MAX_SEATS=100, MAX_REMOTE_WAKES=16
+  const paths=Array.from({length:MAX_SEATS},()=>({history:makePath(),last:-1,next:0,x:0,z:0}))
+  const nearWakes=[]
   const queued=[]
   let seed=4537, last=-1, quality=2
   function setQuality(q){quality=Math.max(0,Math.min(2,Math.round(q)))}
@@ -121,10 +123,19 @@ export function wakes(scene) {
       pulse(e.x,e.z,t,weather,powers[e.type],false)
     queued.length=0
     trail(me,t,weather,true)
+    const maxR2=(55+38*quality)**2
+    nearWakes.length=0
     for(const p of state.players) {
-      if(p.id===me.id||eye.distanceToSquared(p)>(55+38*quality)**2)continue
-      trail(p,t,weather,false)
+      if(!p||p.vacant||p.distant||p.id===me.id||!(p.hp>0))continue
+      const d2=eye.distanceToSquared(p)
+      if(d2>maxR2)continue
+      nearWakes.push({p,d2})
     }
+    if(nearWakes.length>MAX_REMOTE_WAKES){
+      nearWakes.sort((a,b)=>a.d2-b.d2)
+      nearWakes.length=MAX_REMOTE_WAKES
+    }
+    for(let i=0;i<nearWakes.length;i++) trail(nearWakes[i].p,t,weather,false)
     brush.draw(t,weather)
   }
   function clear(){

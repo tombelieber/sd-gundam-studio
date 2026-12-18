@@ -29,9 +29,10 @@ export function effects(scene,getAnchor,optics) {
   const movement=flight(scene,art,getAnchor)
   const equipment=gear(art,getAnchor)
   const paint={...actions(art),...weapons(art,getAnchor),guard:equipment.guard}
-  const pool=Array.from({length:144},record)
-  const left=new Uint8Array(10)
-  const counts=new Uint16Array(20),assigned=new Uint16Array(20)
+  const MAX_SEATS=100
+  const pool=Array.from({length:160},record)
+  const left=new Uint8Array(MAX_SEATS)
+  const counts=new Uint16Array(MAX_SEATS*2),assigned=new Uint16Array(MAX_SEATS*2)
   let serial=0,cursor=0
 
   function receive(event,state,me,events) {
@@ -78,17 +79,17 @@ export function effects(scene,getAnchor,optics) {
       e.forward.multiplyScalar(Math.cos(pitch))
       e.forward.y=Math.sin(pitch)
     }
-    if(type==='spawn')left[id]=0
+    if(type==='spawn'&&id>=0&&id<MAX_SEATS)left[id]=0
     if(type==='capture')e.to.y+=.16
     if(type==='slash'&&e.body.distanceToSquared(e.to)>.01)e.forward.subVectors(e.to,e.body).normalize()
 
     if(emitter(type)){
-      if(type==='shot'&&e.weapon===2){
+      if(type==='shot'&&e.weapon===2&&id>=0&&id<MAX_SEATS){
         e.hand=e.hand||(left[id]?2:1)
         left[id]=e.hand===1?1:0
       }
-      if(type==='burst'||type==='missile'){
-        const group=id+(type==='burst'?10:0)
+      if((type==='burst'||type==='missile')&&id>=0&&id<MAX_SEATS){
+        const group=id+(type==='burst'?MAX_SEATS:0)
         e.rank=assigned[group]++
         e.division=counts[group]
       }
@@ -160,7 +161,9 @@ export function effects(scene,getAnchor,optics) {
     counts.fill(0)
     assigned.fill(0)
     for(const e of events){
-      if(e.type==='burst'||e.type==='missile')counts[e.id+(e.type==='burst'?10:0)]++
+      if((e.type==='burst'||e.type==='missile')&&e.id>=0&&e.id<MAX_SEATS){
+        counts[e.id+(e.type==='burst'?MAX_SEATS:0)]++
+      }
     }
     for(const event of events)receive(event,state,me,events)
     movement.update(state,me,t,camera,reduced,cockpit)

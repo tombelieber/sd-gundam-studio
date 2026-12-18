@@ -1,0 +1,270 @@
+import { damageChanges } from './network-damage.mjs'
+import { encodeOpenWorldFrame, encodePilotName, encodePilotSlice } from './network-binary-ow.mjs'
+
+// Spatial relevance tiers (world units; 1 unit = 5 m in HUD scale).
+// Near pilots + active threats receive full 60 Hz updates; mid-range pilots
+// receive 20 Hz; horizon pilots receive 6 Hz; beyond 520 units are marked
+// distant (distinct from empty/vacant seats) with 30-unit approach hysteresis.
+export const NEAR_RADIUS = 95
+export const MID_RADIUS = 240
+export const FAR_RADIUS = 520
+export const REENTER_RADIUS = 490
+export const EVENT_RADIUS = 220
+export const FRACTURE_RADIUS = 260
+
+const MAX_NEAR_60HZ = 14
+const MAX_CLUSTER_ROTATE = 12
+const MAX_MID_PER_TICK = 8
+const MAX_FAR_PER_TICK = 5
+const MAX_EVENTS_PER_TICK = 36
+
+const STATE_VACANT = 0
+const STATE_ACTIVE = 1
+const STATE_DISTANT = 2
+
+function dist2(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z
+  return dx * dx + dy * dy + dz * dz
+}
+
+export function createInterestManager(seatCap) {
+  const cap = Math.max(10, Math.min(100, seatCap))
+  const cachedNames = new Array(cap).fill('')
+  const cachedNameBytes = new Array(cap).fill(null)
+  const sliceNoName = new Array(cap).fill(null)
+  const sliceWithName = new Array(cap).fill(null)
+  let tickCount = 0
+  let activeIds = []
+  let activeCount = 0
+
+  function createView() {
+    return {
+      seq: 0,
+      known: new Uint8Array(cap),
+      knownName: new Array(cap).fill(''),
+      lastSent: new Int32Array(cap).fill(-1000),
+      needsFullSync: true,
+      lastDamage: []
+    }
+  }
+
+  function requestResync(view) {
+    if (view) view.needsFullSync = true
+  }
+
+  // Called once per 60 Hz server tick before building per-observer packets.
+  function prepare(state) {
+    tickCount++
+    activeIds = []
+    const players = state.players
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i]
+      if (!p || p.vacant) {
+        sliceNoName[i] = null
+        sliceWithName[i] = null
+        continue
+      }
+      activeIds.push(i)
+      const name = String(p.name ?? 'Pilot')
+      if (cachedNames[i] !== name || !cachedNameBytes[i]) {
+        cachedNames[i] = name
+        cachedNameBytes[i] = encodePilotName(name)
+      }
+      sliceNoName[i] = encodePilotSlice(p, cachedNameBytes[i], false)
+      sliceWithName[i] = null // materialized lazily only when an observer needs the name
+    }
+    activeCount = activeIds.length
+  }
+
+  function getSlice(state, id, needName) {
+    if (!needName) return sliceNoName[id]
+    if (!sliceWithName[id]) {
+      sliceWithName[id] = encodePilotSlice(state.players[id], cachedNameBytes[id], true)
+    }
+    return sliceWithName[id]
+  }
+
+  function filterEvents(me, state, rawEvents, threatSet) {
+    if (!rawEvents.length) return []
+    const urgent = []
+    const nearby = []
+    const evR2 = EVENT_RADIUS * EVENT_RADIUS
+    const fracR2 = FRACTURE_RADIUS * FRACTURE_RADIUS
+    for (let i = 0; i < rawEvents.length; i++) {
+      const e = rawEvents[i]
+      const touchesSelf = e.id === me.id || e.target === me.id
+      if (touchesSelf) {
+        urgent.push(e)
+        if (e.id >= 0 && e.id !== me.id) threatSet.add(e.id)
+        if (e.target >= 0 && e.target !== me.id) threatSet.add(e.target)
+        continue
+      }
+      if (e.type === 'kill') {
+        if (urgent.length < 16) urgent.push(e)
+        continue
+      }
+      const d2 = (e.x - me.x) ** 2 + (e.y - me.y) ** 2 + (e.z - me.z) ** 2
+      const limit = e.type === 'fracture' ? fracR2 : evR2
+      if (d2 <= limit) nearby.push({ e, d2 })
+    }
+    if (urgent.length >= MAX_EVENTS_PER_TICK) return urgent.slice(0, MAX_EVENTS_PER_TICK)
+    if (!nearby.length) return urgent
+    if (urgent.length + nearby.length > MAX_EVENTS_PER_TICK) {
+      nearby.sort((a, b) => a.d2 - b.d2)
+      nearby.length = MAX_EVENTS_PER_TICK - urgent.length
+    }
+    for (let i = 0; i < nearby.length; i++) urgent.push(nearby[i].e)
+    return urgent
+  }
+
+  function buildFrame(view, observerId, state) {
+    const players = state.players
+    const me = players[observerId]
+    if (!me || me.vacant) return null
+
+    const fullSync = view.needsFullSync
+    const baseSeq = fullSync ? 0 : view.seq
+    const seq = (view.seq + 1) >>> 0 || 1
+    view.seq = seq
+    view.needsFullSync = false
+
+    const threatSet = new Set()
+    if (me.target >= 0 && me.target < players.length) threatSet.add(me.target)
+    const events = filterEvents(me, state, state.events, threatSet)
+
+    const nearR2 = NEAR_RADIUS * NEAR_RADIUS
+    const midR2 = MID_RADIUS * MID_RADIUS
+    const farR2 = FAR_RADIUS * FAR_RADIUS
+    const reenterR2 = REENTER_RADIUS * REENTER_RADIUS
+
+    const slices = []
+    const vacated = []
+    const distant = []
+    const included = new Uint8Array(players.length)
+
+    const emitPilot = (id, forceName = false) => {
+      if (included[id]) return
+      included[id] = 1
+      const name = cachedNames[id]
+      const needName = forceName || fullSync || view.known[id] !== STATE_ACTIVE || view.knownName[id] !== name
+      slices.push(getSlice(state, id, needName))
+      view.known[id] = STATE_ACTIVE
+      view.knownName[id] = name
+      view.lastSent[id] = tickCount
+    }
+
+    // 1. Always emit self at 60 Hz.
+    emitPilot(observerId, fullSync)
+
+    // 2. Detect newly vacated seats (only on delta frames; fullSync starts empty).
+    if (!fullSync) {
+      for (let id = 0; id < players.length; id++) {
+        if (players[id].vacant && view.known[id] !== STATE_VACANT) {
+          vacated.push(id)
+          view.known[id] = STATE_VACANT
+          view.knownName[id] = ''
+        }
+      }
+    } else {
+      view.known.fill(STATE_VACANT)
+      view.known[observerId] = STATE_ACTIVE
+    }
+
+    // 3. Bucket other occupied pilots by spatial distance & threat status.
+    const nearList = []
+    const midList = []
+    const farList = []
+
+    for (let k = 0; k < activeIds.length; k++) {
+      const id = activeIds[k]
+      if (id === observerId) continue
+      const p = players[id]
+      const d2 = dist2(me, p)
+      const isThreat = threatSet.has(id) || p.target === observerId
+      const wasDistant = view.known[id] === STATE_DISTANT
+      const inRange = isThreat || d2 <= (wasDistant ? reenterR2 : farR2)
+
+      if (!inRange) {
+        if (fullSync || view.known[id] !== STATE_DISTANT) {
+          distant.push(id)
+          view.known[id] = STATE_DISTANT
+          view.knownName[id] = cachedNames[id]
+        }
+        continue
+      }
+
+      // Immediate promotion on rapid approach, first sighting, or active threat.
+      if (isThreat || wasDistant || view.known[id] === STATE_VACANT) {
+        emitPilot(id, true)
+        continue
+      }
+
+      if (d2 <= nearR2) nearList.push({ id, d2, stale: tickCount - view.lastSent[id] })
+      else if (d2 <= midR2) midList.push({ id, d2, stale: tickCount - view.lastSent[id] })
+      else farList.push({ id, d2, stale: tickCount - view.lastSent[id] })
+    }
+
+    // 4. Near tier (60 Hz for closest MAX_NEAR_60HZ, plus fair staleness rotation for mega-clusters).
+    if (nearList.length <= MAX_NEAR_60HZ) {
+      for (let i = 0; i < nearList.length; i++) emitPilot(nearList[i].id)
+    } else {
+      nearList.sort((a, b) => a.d2 - b.d2)
+      for (let i = 0; i < MAX_NEAR_60HZ; i++) emitPilot(nearList[i].id)
+      const rest = nearList.slice(MAX_NEAR_60HZ)
+      rest.sort((a, b) => b.stale - a.stale || a.d2 - b.d2)
+      const extra = Math.min(MAX_CLUSTER_ROTATE, rest.length)
+      for (let i = 0; i < extra; i++) emitPilot(rest[i].id)
+    }
+
+    // 5. Mid tier (20 Hz staggered, bounded per tick).
+    if (midList.length) {
+      let sentMid = 0
+      for (let i = 0; i < midList.length && sentMid < MAX_MID_PER_TICK; i++) {
+        const item = midList[i]
+        if (fullSync || item.stale >= 3 || (tickCount + item.id) % 3 === 0) {
+          emitPilot(item.id)
+          sentMid++
+        }
+      }
+    }
+
+    // 6. Far tier (6 Hz staggered, bounded per tick).
+    if (farList.length) {
+      let sentFar = 0
+      for (let i = 0; i < farList.length && sentFar < MAX_FAR_PER_TICK; i++) {
+        const item = farList[i]
+        if (fullSync || item.stale >= 10 || (tickCount + item.id) % 10 === 0) {
+          emitPilot(item.id)
+          sentFar++
+        }
+      }
+    }
+
+    // World damage is always globally authoritative (never interest-filtered)
+    // so collision and line-of-sight agree across every observer and late joiner.
+    const damagePatch = fullSync
+      ? damageChanges(state.damageChunks, [], true)
+      : damageChanges(state.damageChunks, view.lastDamage, true)
+    view.lastDamage = state.damageChunks
+
+    return encodeOpenWorldFrame({
+      state,
+      seq,
+      baseSeq,
+      activeCount,
+      slices,
+      vacated,
+      distant,
+      events,
+      damagePatch
+    })
+  }
+
+  return {
+    createView,
+    requestResync,
+    prepare,
+    buildFrame,
+    get activeCount() { return activeCount }
+  }
+}

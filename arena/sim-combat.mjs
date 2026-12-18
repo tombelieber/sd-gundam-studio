@@ -44,7 +44,7 @@ function pulse(state, p) {
 function salvo(state, p, g, spec) {
   const remote = p.weapon === 6
   const targets = sector(state, p, spec.range, remote ? .68 : .93)
-  if (!remote) targets.length = Math.min(1, targets.length)
+  targets.length = Math.min(remote ? 8 : 1, targets.length)
   const origin = center(p)
   if (!targets.length) {
     const at = impact(p, spec.range, state.damageChunks, state.airspace)
@@ -137,6 +137,7 @@ function guns(state, p, g, strikes, spec, impacts) {
 function burst(state, p, strikes, spec, impacts) {
   p.sp = 0
   const targets = sector(state, p, spec.range, .48)
+  if (targets.length > 12) targets.length = 12
   if (!targets.length) {
     const at = impact(p, spec.range, state.damageChunks, state.airspace)
     emit(state, 'burst', p, null, at, { weapon: 4 })

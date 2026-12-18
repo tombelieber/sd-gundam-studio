@@ -4,7 +4,8 @@ import {createTelemetryStore, WINDOWS} from './telemetry-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
-import {hintForKey, validShard} from './network-regions.mjs'
+import {hintForKey, validFlightShard, validShard} from './network-regions.mjs'
+import {followMode, isFollow} from './network-admission.mjs'
 
 function callsign(raw) {
   if(typeof raw!=='string'||raw.length>64)return null
@@ -72,9 +73,18 @@ export class PilotAccounts extends DurableObject {
     return current?{pilot:{name:current.name},expiresAt:current.expiresAt}:{pilot:null}
   }
 
-  admit(digest,shard) {
+  admit(digest,shard,followRoom) {
     if(!validShard(shard)||!isToken(digest))return null
-    return this.db.session(digest,Date.now(),shard)
+    const mode = followRoom && validFlightShard(followRoom, shard) ? followRoom : undefined
+    return this.db.session(digest,Date.now(),shard,mode)
+  }
+
+  admitFollow(digest,code) {
+    if(!isFollow(code)||!isToken(digest))return {error:'expired_follow'}
+    const mode = followMode(code)
+    const result = this.db.resolveFollow(digest,code,mode,Date.now())
+    if(result && !result.error && !validFlightShard(result.room,result.shard)) return {error:'expired_follow'}
+    return result
   }
 
   async #notify(revoked) {

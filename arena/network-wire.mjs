@@ -1,4 +1,5 @@
 import {decodeBinaryFrame} from './network-binary.mjs'
+import {BINARY_OW_MAGIC, decodeOpenWorldFrame} from './network-binary-ow.mjs'
 import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
 export {
@@ -10,6 +11,7 @@ export {
   encodeBinaryCommand,
   encodeBinaryFrame
 } from './network-binary.mjs'
+export {BINARY_OW_MAGIC, decodeOpenWorldFrame, encodeOpenWorldFrame} from './network-binary-ow.mjs'
 
 // Only input intent crosses from a pilot to the authority. All positions,
 // health, hit tests, cooldowns and scores flow in the opposite direction.
@@ -196,18 +198,24 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
     encVal(state.overtime) + ',' + encVal(state.winner) + ',[' + plStr + '],[' + evStr + ']' + tail + ']'
 }
 
-export function flightPacket(data, previousDamage) {
+export function flightPacket(data, previousDamage, previousState) {
   const bytes = ArrayBuffer.isView(data) ? data : new Uint8Array(data)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const ack = view.getUint32(0, true), count = view.getUint8(4)
   const marks = count ? new Array(count) : undefined
   for (let i = 0; i < count; i++) marks[i] = view.getUint32(5 + 4 * i, true)
-  const frame = decodeBinaryFrame(bytes.subarray(5 + count * 4), previousDamage)
+  const payload = bytes.subarray(5 + count * 4)
+  const magic = payload.byteLength >= 4
+    ? new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(0, true)
+    : 0
+  const frame = magic === BINARY_OW_MAGIC
+    ? decodeOpenWorldFrame(payload, previousDamage, previousState)
+    : decodeBinaryFrame(payload, previousDamage)
   return {ack, frame, marks}
 }
 
 export function teamFrames(state, previousDamage) {
-  const changes = damageChanges(state.damageChunks, previousDamage)
+  const changes = damageChanges(state.damageChunks, previousDamage, !!state.shared)
   const blue = encodeFrame(state, 0, changes)
   return [blue, state.events.some(e => e.type === 'ping') ? encodeFrame(state, 1, changes) : blue]
 }
@@ -219,7 +227,7 @@ export function decodeFrame(data, previousDamage) {
     ...(shared && {shared: true, flight: true, pvp: mode === 'pvp'}),
     ...(mode === true && {relay: true, flight: false}),
     ...(mode === 'clash' && {clash: true, flight: false, airspace: clashBounds}),
-    damageChunks: mergeDamage(previousDamage, changes),
+    damageChunks: mergeDamage(previousDamage, changes, shared),
     players: players.map((row, id) => shared && row === null
       ? {id, team: 0, hp: 0, name: '', vacant: true, x: 0, y: 0, z: 0}
       : unpackPlayer(row)),

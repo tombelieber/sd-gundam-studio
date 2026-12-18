@@ -32,7 +32,8 @@ export function contact(scene){
       }
     `
   })
-  const patches=new T.InstancedMesh(geometry,material,10)
+  const PATCH_CAP=10
+  const patches=new T.InstancedMesh(geometry,material,PATCH_CAP)
   // Compile the same colour variant even if the deck starts empty.
   patches.instanceColor = new T.InstancedBufferAttribute(new Float32Array(patches.instanceMatrix.count * 3), 3).setUsage(T.DynamicDrawUsage)
   patches.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -42,10 +43,20 @@ export function contact(scene){
   patches.renderOrder=1
   scene.add(patches)
   const frame=new T.Object3D(),weights=new T.Color()
+  const near=[]
   function update(t,dt,camera,weather,state,me){
-    let i=0
+    near.length=0
     for(const p of state.players){
-      if(!p.hp||p.y>5.4||p.y<-.01||Math.abs(p.x)>DECK_X-3.5||Math.abs(p.z)>DECK_Z-3.5)continue
+      if(!p||p.vacant||p.distant||!p.hp||p.y>5.4||p.y<-.01||Math.abs(p.x)>DECK_X-3.5||Math.abs(p.z)>DECK_Z-3.5)continue
+      near.push(p)
+    }
+    if(near.length>PATCH_CAP){
+      near.sort((a,b)=>(a.id===me.id?-1e9:camera.position.distanceToSquared(a))-(b.id===me.id?-1e9:camera.position.distanceToSquared(b)))
+      near.length=PATCH_CAP
+    }
+    let i=0
+    for(let k=0;k<near.length;k++){
+      const p=near[k]
       const h=p.y
       frame.position.set(p.x,.008,p.z)
       frame.rotation.y=-p.yaw

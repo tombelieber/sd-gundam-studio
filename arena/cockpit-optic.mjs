@@ -73,7 +73,8 @@ export function tracker(){
   const blips=Array.from({length:5},()=>new Vector4())
   const activation=new Vector4()
   const flightCourse=new Vector4(0,0,-2,0)
-  const salvo=new Float32Array(10)
+  const salvo=new Float32Array(100)
+  const picked=[]
   let age=0,engaged=0,wave=0,last=-1,recheck=0
   function update(p,state,events,dt,reduced,fresh,rig,timed=false){
     if(fresh){
@@ -96,15 +97,24 @@ export function tracker(){
     }
     const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
     let count=0,lock=-1
+    picked.length=0
     for(const other of state?.players||[]){
-      if(other.team===p.team||!visibleContact(state,p,other))continue
-      const x=other.x-p.x,z=other.z-p.z
-      const scale=.69/Math.sqrt(32*32+x*x+z*z)
+      if(!other||other.vacant||other.distant||other.team===p.team||other.hp<=0)continue
+      const x=other.x-p.x,y=other.y-p.y,z=other.z-p.z
+      const d2=x*x+y*y+z*z
+      if(d2>120*120)continue
       const target=other.id===p.target&&!other.invuln
-      const released=salvo[other.id]>0&&!other.invuln
+      const released=other.id>=0&&other.id<salvo.length&&salvo[other.id]>0&&!other.invuln
+      const rank=target?-2:released?-1:d2
+      picked.push({other,x,z,target,released,rank})
+    }
+    if(picked.length>blips.length)picked.sort((a,b)=>a.rank-b.rank)
+    for(let i=0;i<picked.length&&count<blips.length;i++){
+      const {other,x,z,target,released}=picked[i]
+      if(!visibleContact(state,p,other))continue
+      const scale=.69/Math.sqrt(32*32+x*x+z*z)
       if(target)lock=other.id
       blips[count++].set((x*c+z*s)*scale,(z*c-x*s)*scale,+(target||released),1)
-      if(count>=blips.length)break
     }
     for(let i=count;i<blips.length;i++)blips[i].w=0
     if(lock>=0&&lock!==last){

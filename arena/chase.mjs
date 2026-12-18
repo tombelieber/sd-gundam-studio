@@ -142,7 +142,7 @@ export function chase(camera){
     const offset=home?0:width*(distant?2.85:2.55)
     if(!foe&&combat){
       for(const p of state.players){
-        if(p.team===me.team||p.hp<=0)continue
+        if(!p||p.vacant||p.distant||p.team===me.team||p.hp<=0)continue
         target.set(p.x-me.x,p.y-me.y,p.z-me.z)
         const d=target.length()
         if(d<=3||d>=30||d>=reach)continue

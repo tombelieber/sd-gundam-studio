@@ -258,21 +258,29 @@ export function targeting() {
     }
 
     peripheral(ctx, strikes.incoming, camera, w, h, t, reduced)
-    const pins = []
+    const raw = []
     const muzzle = center(me)
     for (const p of state.players) {
-      if (p.id === me.id || p.hp <= 0) continue
+      if (!p || p.vacant || p.distant || p.id === me.id || p.hp <= 0) continue
       const distance = range(p, me)
       if (distance > 120) continue
       const middle = center(p)
       const spot = project(middle, camera, w, h)
-      if (!spot.inside || blocked(camera.position, middle, 0, state.damageChunks, state.airspace) ||
-        blocked(muzzle, middle, 0, state.damageChunks, state.airspace)) continue
+      if (!spot.inside) continue
       const enemy = p.team !== me.team
-      pins.push({ p, distance, enemy, spot, locked: enemy && p.id === me.target && !p.invuln })
+      const locked = enemy && p.id === me.target && !p.invuln
+      raw.push({ p, distance, enemy, spot, middle, locked })
     }
     const priority = p => Math.hypot(p.spot.x - cx, p.spot.y - cy) + p.distance
-    pins.sort((a, b) => b.locked - a.locked || b.enemy - a.enemy || priority(a) - priority(b))
+    raw.sort((a, b) => b.locked - a.locked || b.enemy - a.enemy || priority(a) - priority(b))
+    const pins = []
+    const checkCap = Math.min(raw.length, 24)
+    for (let i = 0; i < checkCap && pins.length < 14; i++) {
+      const item = raw[i]
+      if (blocked(camera.position, item.middle, 0, state.damageChunks, state.airspace) ||
+        blocked(muzzle, item.middle, 0, state.damageChunks, state.airspace)) continue
+      pins.push(item)
+    }
     const locked = pins[0]?.locked
     const next = locked ? pins[0].p.id : -1
     acquisition = next === lockId ? Math.max(0, acquisition - dt * 6) : 1

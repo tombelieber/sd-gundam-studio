@@ -54,7 +54,8 @@ function barriers(scene) {
         gl_FragColor.a=.73*strength;
       }`,
   })
-  const mesh=new T.InstancedMesh(geo,material,10)
+  const SHIELD_CAP=24
+  const mesh=new T.InstancedMesh(geo,material,SHIELD_CAP)
   mesh.name='Vanguard fields'
   mesh.frustumCulled=false
   mesh.renderOrder=41
@@ -66,7 +67,7 @@ function barriers(scene) {
     material.uniforms.clock.value=t
     let count=0
     for(const p of players){
-      if(!(p.shield>0&&p.hp>0)||count>=10)continue
+      if(p.vacant||p.distant||!(p.shield>0&&p.hp>0)||count>=SHIELD_CAP)continue
       matrix.makeScale(8,8,8).setPosition(p.x,p.y+1.6,p.z)
       mesh.setMatrixAt(count,matrix)
       color.fromArray(p.team===me.team?ice:coral)
@@ -94,7 +95,9 @@ function trail(){
 export function flight(scene,{line,sprite,ring},getAnchor) {
   const shield=barriers(scene)
   const nozzles=plume(T,scene)
-  const wakes=Array.from({length:20},trail)
+  const MAX_SEATS=100, MAX_REMOTE_JETS=20
+  const wakes=Array.from({length:MAX_SEATS*2},trail)
+  const jetCandidates=[]
   const a=V(),b=V(),engine=V(),wing=V(),axis=V()
   function condensation(wake,t,power,color,eye) {
     const dt=t-wake.last
@@ -140,6 +143,7 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
     else if(socket!==engine)engine.copy(socket)
     const color=enemy?coral:ice
     const wake=wakes[p.id*2+(sign>0?1:0)]
+    if(!wake)return
     const phase=p.id*1.37+sign*4.3+(reduced?0:t*12.3)
     const pump=reduced?0:Math.sin(phase)*.064+Math.sin(phase*1.73)*.037
     const lift=close&&height>.1?liftPlume(p.vx,p.vy,p.vz,height,p.dashing,t,sign,p.id,reduced):0
@@ -218,8 +222,20 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
     nozzles.reset(reduced?0:t)
     shield.update(state.players,me,t)
     const cameraPosition=camera.position
+    const maxDist2=215**2
+    jetCandidates.length=0
     for(const p of state.players){
-      if(p.hp<=0||cameraPosition.distanceToSquared(p)>215**2)continue
+      if(!p||p.vacant||p.distant||p.hp<=0||p.id<0||p.id>=MAX_SEATS)continue
+      const d2=cameraPosition.distanceToSquared(p)
+      if(d2>maxDist2)continue
+      jetCandidates.push({p,d2,pri:p.id===me.id?-2:p.id===me.target?-1:d2})
+    }
+    if(jetCandidates.length>MAX_REMOTE_JETS+1){
+      jetCandidates.sort((a,b)=>a.pri-b.pri)
+      jetCandidates.length=MAX_REMOTE_JETS+1
+    }
+    for(let i=0;i<jetCandidates.length;i++){
+      const {p}=jetCandidates[i]
       const speed=Math.hypot(p.vx,p.vy,p.vz)
       const close=p.id===me.id&&!cockpit
       const height=close||speed>1?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace):0

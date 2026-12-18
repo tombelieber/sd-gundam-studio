@@ -329,7 +329,7 @@ export function decodeBinaryFrame(data, previousDamage) {
     ...(modeBits === 3 && {shared: true, flight: true, pvp: !!(flags & 16)}),
     ...(modeBits === 1 && { relay: true, flight: false }),
     ...(modeBits === 2 && { clash: true, flight: false, airspace: clashBounds }),
-    damageChunks: mergeDamage(previousDamage, changes),
+    damageChunks: mergeDamage(previousDamage, changes, modeBits === 3),
     players,
     events
   }

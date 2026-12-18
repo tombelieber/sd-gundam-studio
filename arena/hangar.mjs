@@ -1,6 +1,7 @@
 import {roomMode,modeHint,modeName,modeIndex,publicMode,offlineMode,preferredMode} from './battle-modes.mjs'
-import {isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
+import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
+import {probeRegions} from './region-probe.mjs'
 import {getInvitation} from './options.mjs'
 import {onlinePilot} from './auth-ui.mjs'
 import {gameUpdates} from './game-updates.mjs'
@@ -36,7 +37,7 @@ export function hangar(options,paths,actions){
     el('audio').classList.toggle('silent',muted)
     el('audio').ariaLabel=muted?t('Enable sound','開啟聲音'):t('Mute sound','靜音')
     el('audio').setAttribute('aria-pressed',String(!muted))
-    el('launchLabel').textContent=invite?t('Join room','加入房間'):t('Quick match','快速對戰')
+    el('launchLabel').textContent=isFollow(invite)?t('Join friend’s world','加入朋友世界'):invite?t('Join room','加入房間'):t('Quick match','快速對戰')
     document.querySelector('#quick .format').textContent=isPvp(invite)?'PVP':isFlight(invite)?'CO-OP':'5V5'
     el('rules').disabled=!!invite
     el('modeName').textContent=modeName(battle(),t)
@@ -44,7 +45,8 @@ export function hangar(options,paths,actions){
     el('matchHint').textContent=modeHint(battle(),t)
     if(invite){
       el('invite').querySelector('span').textContent=t('Leave invite','取消邀請')
-      if(!isFlight(invite))el('matchHint').textContent=t('Friend room　·　AI fills open seats','朋友房　·　AI 自動補位')
+      if(isFollow(invite))el('matchHint').textContent=t('Public world invite　·　Joins your friend’s world','公開世界跟隨連結　·　加入朋友所在世界')
+      else if(!isFlight(invite))el('matchHint').textContent=t('Friend room　·　AI fills open seats','朋友房　·　AI 自動補位')
     }
   }
   function language(){
@@ -79,7 +81,8 @@ export function hangar(options,paths,actions){
   el('explore').onclick=()=>actions.launch('flight')
   el('flyTogether').onclick=()=>ui.flights(
     join,
-    mode=>account.require(mode,'host',(pilot,take)=>ui.invite(createRoom(mode,pilot.region),take))
+    mode=>account.require(mode,'host',(pilot,take)=>ui.invite(createRoom(mode,pilot.region),take)),
+    probeRegions
   )
   el('circuit').onclick=()=>actions.launch('circuit')
   el('rules').onclick=ui.modes
