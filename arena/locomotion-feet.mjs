@@ -123,7 +123,7 @@ export function footwork(rig) {
     if(m.height<.09&&m.hero){
       // A nearby wall is not a foothold. Keep the projected stance stable
       // on small changes of deck grade, pavement and roof height.
-      const y=floorAt(f.plant.x,f.plant.z,0,state.damageChunks,p.y+.13,0)
+      const y=floorAt(f.plant.x,f.plant.z,0,state.damageChunks,p.y+.13,0,state.airspace)
       if(Math.abs(y-p.y)<.13)floor=y
     }
     const arcHeight=((.13+.015*m.speedRatio)*walk+.098*Math.abs(m.swivel))*recovery

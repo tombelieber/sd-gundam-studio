@@ -1,3 +1,4 @@
+import { dayGlass, dayFins } from './day-glass.mjs'
 import { nightGlass } from './nightfall.mjs'
 import { districtGlass, districtVertex, localGlass } from './skyline-reflections.mjs'
 import { detailShader } from './skyline-panes.mjs'
@@ -56,6 +57,8 @@ ${detailShader}
 ${roomShader}
 ${occupancyShader}
 ${nightGlass}
+${dayGlass}
+${dayFins}
 
 vec3 reflectedSky(vec3 ray,float range) {
   float azimuth = atan(ray.z,ray.x)*RECIPROCAL_PI2+.5;
@@ -65,12 +68,20 @@ vec3 reflectedSky(vec3 ray,float range) {
     vec2 uv = vec2(fract(azimuth+.308+drift),.544+asin(y)*.30);
     clouds = texture2D(sky,uv).rgb;
   }
-  vec3 sunset = mix(vec3(1.23,.39,.14),vec3(.168,.15,.33),smoothstep(.01,.43,y));
-  vec3 image = mix(clouds*1.31,sunset*(.27+clouds.g),smoothstep(.06,.70,climate.y));
-  image = mix(image,vec3(.041,.08,.16)*(.36+clouds.g),blueHour());
-  image = mix(image,vec3(.13,.174,.235)*(.27+clouds.g),climate.x*.97);
-  image = mix(vec3(.065,.106,.14)*(1.-climate.y*.81),image,smoothstep(-.26,.018,ray.y));
-  if (detailLevel > .5) image = reflectedCity(ray,image,azimuth,climate.y);
+  float daylight = 1.-smoothstep(.28,.81,climate.y);
+  vec3 image = clouds;
+  if (daylight<1.) {
+    vec3 sunset = mix(vec3(1.23,.39,.14),vec3(.168,.15,.33),smoothstep(.01,.43,y));
+    image = mix(clouds*1.31,sunset*(.27+clouds.g),smoothstep(.06,.70,climate.y));
+    image = mix(image,vec3(.041,.08,.16)*(.36+clouds.g),blueHour());
+    image = mix(image,vec3(.13,.174,.235)*(.27+clouds.g),climate.x*.97);
+    image = mix(vec3(.065,.106,.14)*(1.-climate.y*.81),image,smoothstep(-.26,.018,ray.y));
+  }
+  if (daylight>.0) {
+    vec3 exterior = surfaceBounce(ray,daylightProbe(clouds,ray,sun),sun);
+    image = mix(image,exterior,daylight);
+  }
+  if (detailLevel > .5 || daylight>.0) image = reflectedCity(ray,image,azimuth,climate.y,0.);
   return nearbyReflection(ray,image,range);
 }
 
@@ -186,7 +197,8 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   }
   vec3 normal = normalize(vFace+vec3(tangent.x*bow.x,-bow.y,tangent.y*bow.x)*detail);
   vec3 ray = reflect(-view,normal);
-  vec3 reflection = reflectedSky(ray,range);
+  vec3 exterior = reflectedSky(ray,range);
+  vec3 reflection = exterior;
   float fresnel = pow(1.-nv,5.);
   vec3 tint = paneTint(seed,hue);
   float coat = apartment ? .14 : lobby ? .201 : tower ? .38+.28*banding : .38;
@@ -201,8 +213,13 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   vec2 surface = index+clamp(at,.001,.999);
   float dusk = smoothstep(.42,.92,climate.y);
   float shift = lobby ? 0. : dusk*smoothstep(28.,70.,range);
-  vec3 room = vec3(0.);
-  if (shift<1.) room = roomLight(surface,pitch,gaze,seed,variation,apartment,lobby,shop,detail,range);
+  float daylight = 1.-smoothstep(.28,.81,climate.y);
+  float distantRoom = lobby ? 0. : daylight*(detailLevel<.5 ? 1. : smoothstep(32.,71.,range));
+  vec3 room = shift>=1. ? vec3(.0) : vec3(.051+.024*climate.x)*(.82+.36*variation);
+  if (shift<1. && distantRoom<1.) {
+    vec3 inside = roomLight(surface,pitch,gaze,seed,variation,apartment,lobby,shop,detail,range);
+    room = mix(inside,room,distantRoom);
+  }
   if (dusk>0.) {
     reflection += dusk*nfSkyline(ray,vPoint.y,seed)*(.78+.36*fresnel);
     if (shift>0.) {
@@ -212,6 +229,17 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
     }
   }
   vec3 windowColor = mix(room,reflection,specular);
+  if (daylight>0. && !lobby && !apartment) {
+    vec3 coating = mix(vec3(.78,.84,.88),tint,.79);
+    vec3 vision = sunGlass(exterior,room,coating,surface,foot,ray,nv,
+                        max(.0,dot(vFace,sun)),seed,variation,beam,climate.w);
+    float amount = daylight*(tower?.87:.51);
+    windowColor = mix(windowColor,vision,amount);
+    float distant = smoothstep(.10,.62,max(foot.x,foot.y));
+    if (tower) {
+      facing = mix(facing,windowColor*.86,(.28+.42*distant)*amount*(1.-core));
+    }
+  }
   windowColor *= .93+detail*((variation-.5)*.32-(1.-reveal)*.52);
   if (lobby || apartment) windowColor *= mix(.76,1.,climate.y);
   windowColor += vec3(.004,.008,.013)*(1.-climate.y*.87);
@@ -248,6 +276,11 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   float stripe = max(1.-glass,cap);
   vec3 face = mix(windowColor,facing,stripe);
   face = mix(face,slat,vents*(1.-.81*rib));
+  if (daylight>.0 && detailLevel>.5 && tower && !lobby && vWall.z>1.25) {
+    float flank = dot(sun.xz,tangent);
+    vec3 sunshade = sunFins(face,facing,uv,foot,n,flank,seed,beam,receiving);
+    face = mix(face,sunshade,daylight*(1.-core)*(1.-vents));
+  }
   if (dusk>0.) {
     // Stacked concrete piers carry light from the pavement. The roofs
     // keep their actual heights and the vent banks remain dark.

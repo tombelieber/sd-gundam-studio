@@ -43,7 +43,7 @@ export function locomotion(rig,asset){
   function update(p,state,dt,t,{hero=false,reduced=false}={}){
     dt=clamp(dt,.0001,.11)
     const speed=Math.hypot(p.vx,p.vz)
-    const grounded=floorAt(p.x,p.z,.92,state.damageChunks,p.y)
+    const grounded=floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace)
     const h=Math.max(0,p.y-grounded)
     const dash=!!p.dashing
     const vy=p.vy||0

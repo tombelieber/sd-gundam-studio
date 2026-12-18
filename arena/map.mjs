@@ -1,3 +1,4 @@
+import { localBuildings, estateFloor, estateCeiling, estateHit } from './estate-contact.mjs'
 import { isLand } from './shore.mjs'
 import { bridgeAt } from './roads-bridges.mjs'
 import { terrainHeight } from './terrain-height.mjs'
@@ -16,13 +17,14 @@ function covers(box, x, z, pad) {
     Math.abs(z - box.z) <= box.d/2 + pad + contactMargin
 }
 
-export function nearby(x, z, radius = 5, damageChunks) {
+export function nearby(x, z, radius = 5, damageChunks, airspace) {
   const out = boxes.filter(box => covers(box, x, z, radius))
   if (!onDeck(x, z, -radius)) {
     for (const box of nearBuildings(x, z, radius)) {
       if (covers(box, x, z, radius)) out.push(box)
     }
   }
+  if (airspace) localBuildings(airspace,x,z,radius,out)
   if (!damageChunks?.length) return out
   const solids = []
   for (const box of out) appendSolids(solids,box,x,z,radius,damageChunks)
@@ -36,7 +38,7 @@ export function groundAt(x, z, pad = 0) {
 
 // Pad expands solid volumes with a square horizontal footprint. Keep the
 // common on-deck movement query allocation-free, including the approach lanes.
-export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2) {
+export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2, airspace) {
   let top = groundAt(x, z, pad)
   if (onDeck(x, z, pad)) {
     for (const box of boxes) {
@@ -57,10 +59,10 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
       }
     }
   }
-  return top
+  return airspace ? estateFloor(airspace,x,z,pad,feetY,bodyHeight,top) : top
 }
 
-export function ceilingAt(x,z,pad=0,damageChunks,feetY=0) {
+export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
   const damaged = damageChunks?.length
   if(!damaged && onDeck(x,z,-pad)) return Infinity
   let limit = Infinity
@@ -68,7 +70,7 @@ export function ceilingAt(x,z,pad=0,damageChunks,feetY=0) {
     if(!damaged && box.ground==null) continue
     if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
   }
-  return limit
+  return airspace ? estateCeiling(airspace,x,z,pad,feetY,limit) : limit
 }
 
 const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
@@ -112,8 +114,9 @@ function firstHit(a, b, pad, damageChunks) {
   return best
 }
 
-export function obstruction(a, b, pad = 0, damageChunks) {
-  return Math.min(1, firstHit(a, b, pad, damageChunks))
+export function obstruction(a, b, pad = 0, damageChunks, airspace) {
+  const hit = Math.min(1, firstHit(a, b, pad, damageChunks))
+  return airspace ? estateHit(airspace,a,b,pad,hit) : hit
 }
 
 export function blocked(a, b, pad = 0, damageChunks) {

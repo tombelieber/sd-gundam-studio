@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {setSortBounds} from './sort-bounds.mjs'
 import {coatLights} from './armament-optics-coat.mjs'
 import {irises} from '../stage/iris.js'
 import {layer} from '../stage/effects.js'
@@ -101,7 +102,10 @@ export function forearms(world,assets){
       for(const part of parts){
         const mesh=meshes[part]
         mesh.geometry=subset[part+side]
-        if(mesh.geometry)mesh.bind(current.mesh.skeleton,identity)
+        if(mesh.geometry){
+          mesh.bind(current.mesh.skeleton,identity)
+          setSortBounds(mesh)
+        }
         mesh.visible=false
       }
     }

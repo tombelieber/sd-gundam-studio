@@ -14,7 +14,7 @@ export function chase(camera){
     const locked=me.target>=0&&!!input.lock
     const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
     const accel=Math.min(1,Math.hypot(me.vx,me.vy,me.vz)/53)
-    const shift=me.hp===0?0:me.dashing?1:accel*.44
+    const shift=me.hp===0?0:me.dashing?(state.airspace?accel:1):accel*.44
     if(!reduced)for(const e of events){
       if(e.id===me.id) {
         if(e.type==='shot'){
@@ -83,7 +83,7 @@ export function chase(camera){
     // Use the pilot's level inside a breach. Intact floors above a tunnel
     // still stop the boom, but they are not the ground below the pilot.
     const {damageChunks}=state
-    const floor=floorAt(me.x,me.z,0,damageChunks,me.y)
+    const floor=floorAt(me.x,me.z,0,damageChunks,me.y,3.2,state.airspace)
     const lower=pitch-Math.asin(clamp((pivot.y-floor-1.03)/length,0,1))
     const elevation=Math.min(over,Math.max(angle,lower))
     const height=length*Math.sin(elevation)
@@ -93,10 +93,10 @@ export function chase(camera){
     eye.copy(pivot).addScaledVector(forward,-behind).addScaledVector(back,height).addScaledVector(right,lateral)
     // Retract immediately on contact, release more slowly. A second sweep on
     // the opposite shoulder can recover behind a narrow door or a parapet.
-    let hit=obstruction(pivot,eye,.31,damageChunks)
+    let hit=obstruction(pivot,eye,.31,damageChunks,state.airspace)
     if(side<0||(!me.dashing&&hit<.52)){
       flip.copy(eye).addScaledVector(right,-2*lateral)
-      const other=obstruction(pivot,flip,.31,damageChunks)
+      const other=obstruction(pivot,flip,.31,damageChunks,state.airspace)
       if(!me.dashing&&side>0&&other>hit+.25)side=-1
       if(!me.dashing&&side<0&&(hit>.97||other+.16<hit))side=1
       if(side<0){eye.copy(flip);hit=other}

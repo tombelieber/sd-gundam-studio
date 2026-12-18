@@ -34,7 +34,11 @@ export function waveHeight(x, z, t, weather) {
 // Keep near-field jet pressure and overlaid foam on the same surface.
 // Speed spreads the depression and lifts an annular shoulder of displaced water.
 export function pilotPressure(out, me) {
-  if (!me || me.hp <= 0 || me.y > 2 || me.y < -4) return out.set(0,0,0,0)
+  // An observer camera also has xyz. Missing velocity here would propagate
+  // through every wave vertex and invalidate the entire sea grid.
+  if (!me || !Number.isFinite(me.hp) || me.hp <= 0 || me.y > 2 || me.y < -4 ||
+      !Number.isFinite(me.x) || !Number.isFinite(me.y) || !Number.isFinite(me.z) ||
+      !Number.isFinite(me.vx) || !Number.isFinite(me.vz)) return out.set(0,0,0,0)
   const clearance = Math.min(1, (2 - me.y) / 4.6)
   const speed = Math.min(1, Math.hypot(me.vx, me.vz) / 67)
   return out.set(me.x,me.z,clearance * clearance * (.62 + .38 * speed),speed)

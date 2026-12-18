@@ -112,6 +112,7 @@ export function quayDetails(group, texture, field) {
     mesh.userData.noReflection = !reflect
     chunks.push({mesh,range,reflect})
     group.add(mesh)
+    return mesh
   }
   function update(camera, weather) {
     coatings.update(weather)

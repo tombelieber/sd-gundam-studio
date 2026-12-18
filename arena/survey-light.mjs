@@ -3,8 +3,11 @@ import { roomShader, occupancyShader } from './skyline-rooms.mjs'
 import { districtGlass, localGlass } from './skyline-reflections.mjs'
 import { cityLighting } from './skyline-lighting.mjs'
 import { harbourLights } from './survey-harbour.mjs'
+import { dayGlass, daySurvey } from './day-glass.mjs'
 import { nightGlass } from './nightfall.mjs'
 import { nightLandmarks } from './night-landmarks.mjs'
+import { surveyPanels } from './survey-panels.mjs'
+import { centralLights } from './survey-central.mjs'
 import { harbourScreen } from './survey-screen.mjs'
 
 // Original stonework and signs are carried by the photographs. Motion parallax,
@@ -29,53 +32,6 @@ const inputs = /* glsl */`
   }
 `
 const light = /* glsl */`
-  // Derive real panel widths in world space. At pedestrian distance even
-  // the 4K atlas may have fewer than one source texel per display pixel.
-  vec3 cladding(vec3 base, vec3 n, float coverage, float seed, bool commercial) {
-    vec2 t = normalize(vec2(n.z,-n.x));
-    vec2 p = vec2(dot(t,vPoint.xz),vPoint.y+1.);
-    vec2 pitch = commercial ? vec2(.59,.23) : vec2(.29,.124);
-    vec2 uv = p/pitch;
-    vec2 cell = floor(uv), f = fract(uv);
-    vec2 border = .5-abs(f-.5);
-    vec2 footprint = max(.66*fwidth(uv),vec2(.001));
-    float detail = 1.-smoothstep(.19,.72,max(footprint.x,footprint.y));
-    vec2 bevel = smoothstep(.021-footprint,.021+footprint,border);
-    float split = 1.-bevel.x*bevel.y;
-    vec2 face = smoothstep(.044-footprint,.044+footprint,border);
-    float ridge = max(0.,bevel.y-face.y)*step(.5,f.y);
-    float tint = hash21(cell+31.*seed);
-    float fleck = hash21(floor(p*82.))-.5;
-    float grain = 1.-smoothstep(.002,.019,fwidth(p.x));
-    vec3 plate = base * (.884+.2*tint+.143*fleck*grain);
-    if (commercial) {
-      float value = dot(plate,vec3(.21,.72,.07));
-      vec3 satin = vec3(.75,.91,1.) * (.028+.72*value);
-      plate = mix(plate,satin,.46);
-    }
-    plate *= 1.-.70*split;
-    plate += vec3(.19,.20,.21)*ridge*(1.-.85*climate.y);
-    return mix(base,plate,coverage*detail);
-  }
-  // The underside of deep shopping arcades often contains stretched
-  // aerial colour. Give the soffit recessed joints and warm light rails.
-  vec3 canopy(vec3 base, float strength, float seed, float lamp) {
-    vec2 p = mat2(.85,-.526,.526,.85)*vPoint.xz;
-    vec2 uv = p / vec2(1.18,.25);
-    vec2 aa = max(vec2(.001),.54*fwidth(uv));
-    vec2 tile = fract(uv);
-    vec2 seam = .5-abs(tile-.5);
-    vec2 panel = smoothstep(.019-aa,.019+aa,seam);
-    float bay = hash21(floor(uv)+seed*29.);
-    float luma = dot(base,vec3(.21,.72,.07));
-    float shade = mix(.022,.005,lamp)+min(.10,luma*.42);
-    vec3 metal = vec3(.78,.89,.98)*shade*(.84+.28*bay);
-    metal *= .56+.44*panel.x*panel.y;
-    vec2 rail = smoothstep(vec2(.14,.44)-aa,vec2(.14,.44)+aa,seam);
-    float lit = step(.85,bay) * rail.x*rail.y;
-    metal += vec3(1.,.69,.39)*lit*(.35+lamp*.97);
-    return mix(base,metal,strength);
-  }
   vec3 weathered(vec3 colour, vec3 albedo, vec3 n, float texels) {
     float wet = climate.w, night = climate.y, cloud = climate.x;
     float evening = smoothstep(.17,.7,night);
@@ -96,6 +52,12 @@ const light = /* glsl */`
     bool centre = abs(kind-13.)<.1;
     bool plaza = abs(kind-14.)<.1;
     bool hall = abs(kind-8.)<.1;
+    bool admiralty = kind>18.5 && kind<21.5;
+    bool hsbc = abs(kind-18.)<.1;
+    bool hotelEast = abs(kind-3.)<.1 && abs(seed-8./255.)<.001
+      && max(abs(vPoint.x-146.6),abs(vPoint.z-213.))<6.76 && vPoint.y>9.;
+    bool jardine = jardineWindows(kind);
+    bool exchange = abs(kind-16.)<.1;
     bool feature = abs(kind-7.)<.1;
     bool hotel = abs(kind-3.)<.1;
     bool tower = kind>4.5 && !feature && !hall;
@@ -104,6 +66,10 @@ const light = /* glsl */`
     vec3 base = colour * ao * (.8+.12*ao);
     base += albedo*vec3(.09,.13,.18)*(.6+.4*ao)*(1.-.93*night);
     base *= 1.-wet*pavement*.11;
+    float daylight = 1.-smoothstep(.28,.81,night);
+    if (daylight>0. && wall>.01 && abs(kind-12.)>.1 && !feature) {
+      base = surveyDiffuse(base,albedo,n,ao,daylight*wall);
+    }
     // Tungsten sources spill onto low walls, aimed floods pick up the
     // clock, the exhibition hall and the upper ribs of the IFC crown.
     base += albedo * lamp * exp(-height*.44) * vec3(.61,.30,.11);
@@ -112,7 +78,8 @@ const light = /* glsl */`
     if (kind>13.5 && kind<15.5 && vPoint.y>52.1) return plazaCrown(base,albedo,n,lamp,kind>14.5);
     if (feature) base += albedo * lamp * vec3(.35,.27,.16);
     if (ifc) base += albedo * lamp * smoothstep(73.,81.,vPoint.y)*vec3(.78,.98,1.22);
-    // Follow the actual white triangulated trusses in the Bank's texture.
+    float steel = hsbc ? hsbcMasts(base,albedo,n,lamp) : 0.;
+    // Follow the white triangulated trusses in the Bank of China texture.
     float brace = 0.;
     if (bank) {
       float white = min(albedo.r,min(albedo.g,albedo.b));
@@ -152,11 +119,17 @@ const light = /* glsl */`
     if (icc) window = max(window,.96*smoothstep(7.,13.,height));
     if (centre) window = max(window,.85*smoothstep(5.,8.,height));
     if (plaza) window = max(window,.90*smoothstep(3.,6.,height));
+    if (exchange) window = max(window,.92*smoothstep(4.2,5.6,height));
+    if (admiralty) window = max(window,.89*smoothstep(3.7,5.9,height));
+    if (hsbc) window *= 1.-steel;
+    if (hotelEast) window = .96;
+    if (jardine) window = 1.;
     if (hall) window = max(window,.87*darkPanel);
     if (bank) window *= 1.-brace;
     bool lobby = podium && height<1.13;
     if (podium) window = max(window,soft*(lobby?.94:.78+.15*blue));
     float layer = wall * mix(smoothstep(.36,1.9,height),smoothstep(.01,.10,height),podium?soft:0.) * window;
+    if (daylight>=1. && layer<=.0 && !centre && !jardine) return base;
     vec2 tangent = normalize(vec2(n.z,-n.x));
     vec2 origin = ifc ? vec2(-148.78,126.28) : icc ? vec2(-129.33,-274.14) : vec2(0.);
     // Align transoms with the strongest vertical repeats measured on the source facades.
@@ -164,9 +137,31 @@ const light = /* glsl */`
     if (centre) pitch = vec2(.361,.740);
     if (atelier) pitch = vec2(.301,.689);
     if (plaza) pitch = vec2(.318,.723);
+    if (exchange) {
+      origin = vec2(-168.2,162.5);
+      pitch = vec2(.260,.665);
+    }
+    if (jardine) {
+      origin = vec2(-151.39,177.31);
+      pitch = vec2(.779,.671);
+    }
+    vec3 grid = admiralty ? admiraltyGrid(kind,n) : vec3(0.);
+    if (admiralty) pitch = grid.xy;
+    if (hsbc) pitch = vec2(.343,.780);
+    if (hotelEast) pitch = vec2(.371,.601);
     if (hall) pitch = vec2(.425,.75);
     if (lobby) pitch = vec2(.59,1.13);
     vec2 uv = vec2(dot(vPoint.xz-origin,tangent),(lobby?.13:ifc?.173:atelier?.103:0.)-vPoint.y)/pitch;
+    if (exchange) uv.y = exchangeLevel(vPoint.y);
+    if (jardine) {
+      float aligned = abs(dot(tangent,vec2(.8481,.5298)));
+      if (aligned>.127 && aligned<.988) return base;
+      if (aligned<.127) uv.x += .5;
+      uv.y = (17.076-vPoint.y)/.671;
+    }
+    if (admiralty) uv.y += grid.z/pitch.y;
+    if (hsbc) uv.y += .32/.780;
+    if (hotelEast) uv.y += .306/.601;
     if (plaza) uv.y += .109/.723;
     if (centre) uv.y += 50.24/.740;
     vec2 cell = floor(uv);
@@ -174,29 +169,46 @@ const light = /* glsl */`
     float detail = 1.-smoothstep(.24,.78,max(footprint.x,footprint.y));
     vec2 edge = .5-abs(fract(uv)-.5);
     vec2 joint = vec2(tower?.048:.06,tower?.089:.127);
+    if (tower) joint = mix(joint,vec2(.033,.053),daylight);
     vec2 pane = smoothstep(joint-footprint,joint+footprint,edge);
     float clear = mix((1.-2.*joint.x)*(1.-2.*joint.y), pane.x*pane.y,detail);
     float variation = hash21(cell+floor(307.*seed));
     vec3 ray = reflect(view,n);
-    ray.xz += tangent*(variation-.5)*.017*detail;
+    if (daylight>0.) {
+      vec3 bent = paneRay(ray,vec3(tangent.x,0.,tangent.y),uv,footprint,variation);
+      ray = mix(ray,bent,daylight);
+    }
+    ray.xz += tangent*(variation-.5)*.017*detail*(1.-daylight);
     vec3 ambient = vec3(.24,.42,.61);
     float azimuth = atan(ray.z,ray.x)*.15915494+.5;
     if (sampleSky) {
       vec2 q = vec2(fract(azimuth+.308+drift), .545+asin(clamp(ray.y,.0,.999))*.28);
       ambient = texture2D(harbourSky,q).rgb;
     }
+    vec3 skySample = ambient;
     ambient *= mix(vec3(.59,.82,1.16),vec3(1.16,.36,.13),evening);
     ambient = mix(ambient,vec3(.021,.052,.103),dark);
     ambient *= mix(1.,.22,cloud);
     ambient *= mix(.22,1.,smoothstep(-.20,.23,ray.y));
+    if (daylight>.0) {
+      vec3 image = daylightProbe(skySample,ray,districtSun);
+      #ifdef SURVEY_LOTS
+        image = surfaceBounce(ray,image,districtSun);
+      #endif
+      ambient = mix(ambient,image,daylight);
+    }
     vec3 gaze = vec3(dot(view.xz,tangent),-view.y,facing);
     // Retain the close interior parallax. Once beyond the transition
     // each pixel samples just one of the two room models.
     float shift = lobby || centre || hall ? 0. : dusk*smoothstep(28.,70.,range);
     #ifdef SURVEY_WINDOWS
-      if(detailLevel>.5) ambient = reflectedCity(ray,ambient,azimuth,night);
-      vec3 room = vec3(0.);
-      if (shift<1.) room = roomLight(uv,pitch,gaze,seed,variation,hotel,lobby,lobby && seed>.37,detail,range);
+      if(detailLevel>.5 || daylight>.0) ambient = reflectedCity(ray,ambient,azimuth,night,kind);
+      float distantRoom = lobby ? 0. : daylight*(detailLevel<.5 ? 1. : smoothstep(32.,71.,range));
+      vec3 room = shift>=1. ? vec3(.0) : vec3(.051+.024*cloud)*(.82+.36*variation);
+      if (shift<1. && distantRoom<1.) {
+        vec3 inside = roomLight(uv,pitch,gaze,seed,variation,hotel,lobby,lobby && seed>.37,detail,range);
+        room = mix(inside,room,distantRoom);
+      }
     #else
       float row = floor(uv.y);
       float lights = hash21(vec2(floor(uv.x*.25),row+seed*200.));
@@ -237,9 +249,18 @@ const light = /* glsl */`
     if (icc) glazing = base * vec3(.12,.16,.20) + reflection*1.09;
     if (centre) glazing = base * vec3(.16,.24,.33) + reflection*1.04;
     if (plaza) glazing = base * vec3(.16,.24,.33) + reflection*.99;
+    if (exchange) glazing = base*vec3(.22,.25,.26) + reflection*.92;
+    if (admiralty) glazing = base*vec3(.18,.24,.29)+reflection*.96;
+    if (hotelEast) glazing = base*.15+reflection*.92;
     if (hall) glazing = base * vec3(.32,.42,.48) + reflection*.81;
     glazing += room * mix(.23,.63,max(lamp,cloud*.27)) * (.51 + .49*ao);
+    if (jardine) {
+      vec3 glass = reflection*.97 + room*(.42+1.47*lamp)*ao + base*.089;
+      return porthole(base*.91 + ambient*.058,glass,uv,pitch,tangent,gaze,detail,variation);
+    }
     vec3 trim = mix(base*.68,vec3(.14,.17,.18)*(1.-.88*night),tower?.57:.2);
+    if (hotelEast) trim = mix(trim,vec3(.11,.14,.169)*(1.-.82*night),.79);
+    if (exchange) trim = mix(trim,base*1.07+lamp*vec3(.040,.031,.022),.52);
     if (podium) trim = mix(trim,vec3(.096,.115,.123)*(1.-night*.87),soft*.71);
     // Raised aluminium mullions catch light along their sun-facing edge.
     // Thin seals recess the adjacent pane, fading when it is subpixel.
@@ -254,6 +275,40 @@ const light = /* glsl */`
       trim = mix(trim,silver,close*.66);
       trim += close*ridge*(1.-cloud)*(1.-night)*vec3(.24,.18,.09);
       glazing *= 1.-.39*close*seal;
+    }
+    if (daylight>.0) {
+      float ndl = max(.0,dot(n,districtSun));
+      // The colour of each measured panel remains in the film. Compress
+      // highlights before estimating its absorption to exclude sun glints.
+      vec3 chroma = clamp((albedo+.019)/(brightness+.019),.49,1.58);
+      vec3 tint = surveyTint(kind,seed);
+      tint *= mix(vec3(1.),chroma,(ifc||icc)?.10:.36);
+      vec3 vision = sunGlass(ambient,room,tint,uv,footprint,ray,facing,ndl,seed,variation,1.-cloud,wet);
+      // The photographed relief and signage remain visible through the
+      // coating. Avoid projecting the source camera's sky a second time.
+      float side = .72+.28*ndl;
+      float glazingAmount = tower?.63:hall?.68:hotel?.49:.56;
+      if (ifc||icc) glazingAmount = .89;
+      if (admiralty) glazingAmount = .76;
+      if (bank||hsbc) glazingAmount = .54;
+      vision = vision*side + base*(tower?.065:.17);
+      bool ccb = abs(kind-21.)<.1;
+      vision += vec3(1.,.83,.61)*flare*(1.-cloud)*1.24;
+      glazing = mix(glazing,vision,glazingAmount*daylight);
+      float reach = smoothstep(.10,.42,footprint.x);
+      float metalLight = .51+.52*ndl;
+      vec3 metal = vec3(.106,.118,.121)*metalLight;
+      if (ccb) metal *= 1.64;
+      vec3 rail = mix(glazing*.42+metal,glazing*.93,reach*.81);
+      trim = mix(trim,rail,daylight*(ifc||icc?.91:tower?.58:.44));
+      if (tower) {
+        vec2 pixel = max(footprint*1.85,.002)*pitch;
+        pixel.x = min(pixel.x,max(.024,range*.00162));
+        vec3 detailGlass = abs(kind-5.)<.1
+          ? waterfrontOffices(glazing,seed,n,pixel.y,ndl)
+          : serviceDay(glazing,kind,pixel,ndl);
+        glazing = mix(glazing,detailGlass,daylight);
+      }
     }
     vec3 finish = mix(trim,glazing,clear);
     vec3 result = mix(base,finish,layer);
@@ -316,13 +371,19 @@ export function districtWeather(shared) {
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1
     if (lots) mat.defines.SURVEY_LOTS = 1
-    mat.customProgramCacheKey = () => 'harbour-survey-v9-' + interiors + '-' + lots
+    mat.customProgramCacheKey = () => 'harbour-survey-v11-' + interiors + '-' + lots
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms)
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
       const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
       const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
-      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + light + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + surveyPanels + centralLights + dayGlass + daySurvey + light + shader.fragmentShader.replace(
+        '#include <map_fragment>', /* glsl */`
+        #include <map_fragment>
+        if (jardineWindows(vSurveyFace.z)) {
+          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.255,.272,.294),.87);
+        }
+      `).replace(
         '#include <opaque_fragment>', /* glsl */`
         vec2 span = vMapUv*vec2(textureSize(map,0));
         vec2 dx = dFdx(span), dy = dFdy(span);

@@ -1,5 +1,7 @@
 import { Vector3 } from 'three'
 import {targeting} from './targeting.mjs'
+import {flightWarning} from './flight-warning.mjs'
+import {matchLimits} from './flight-limits.mjs'
 import {radar} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
@@ -169,8 +171,9 @@ export function hud(canvas){
       g.globalAlpha=1
     }
     trail=Math.max(me.hp/me.maxHp,trail-.48*dt)
-    const edge=Math.min(560-Math.abs(me.x),440-Math.abs(me.z),155-me.y)
-    if(edge<10){
+    const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
+    if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh)
+    else if(edge<10){
       plate(g,w/2-102,h*.29,200,28,ink)
       type(g,zh?'空域邊界，請轉向':'AIRSPACE LIMIT • TURN BACK',w/2,h*.29+14,15,gold)
     }

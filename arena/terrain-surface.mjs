@@ -71,6 +71,22 @@ const paint=`
   vec3 clearingColor=pow(max(survey.rgb,vec3(.002)),vec3(.79))*vec3(.67,.63,.59);
   diffuseColor.rgb=mix(diffuseColor.rgb,clearingColor,clearing*.84);
 
+  #ifdef HK_WATERFRONT
+  if (hkWingWeight>0.) {
+    // Counter the winter survey cool cast and preserve sharp urban cuttings and hillside roads.
+    vec2 coastalUV=(xz-hkWingBounds.xy)*hkWingBounds.zw;
+    vec2 coastalEdge=min(coastalUV,1.-coastalUV)/max(abs(hkWingBounds.zw),vec2(1e-6));
+    float strip=smoothstep(1.,59.,min(coastalEdge.x,coastalEdge.y)+(grove.g-.5)*13.)*hkWingMask(coastalUV)*survey.a;
+    float green=(survey.g-.5*(survey.r+survey.b))/(luma+.012);
+    float forest=smoothstep(.024,.18,green)*(1.-smoothstep(.067,.156,luma));
+    vec3 clean=max(vec3(.006),survey.rgb-vec3(.003,.008,.014))*vec3(1.33,1.06,.94);
+    vec3 cityColor=pow(clean,vec3(.83))*vec3(.82,.86,.78);
+    cityColor*=.88+.21*leaf.r+.08*scrub.g;
+    diffuseColor.rgb=mix(diffuseColor.rgb,cityColor,strip*mix(.82,.27,forest));
+    clearing=mix(clearing,max(clearing,1.-forest),strip*.67);
+  }
+  #endif
+
   // Exposed dark volcanic cliffs use biplanar stone grain and joint relief.
   float face=smoothstep(.1,.85,abs(n.x));
   vec2 wallX=vec2(xz.x,hillPosition.y),wallZ=vec2(xz.y,hillPosition.y);

@@ -7,9 +7,9 @@ const fading=(t,start,end)=>1-ease((t-start)/(end-start))
 
 // Called once for the contact, never per particle. Recover the touched face
 // of the actual collision box, including shots grazing a building corner.
-export function surface(e,rows,breaking=false){
+export function surface(e,rows,breaking=false,airspace){
   const {to,body,normal}=e
-  const floor=floorAt(to.x,to.z,0,rows,to.y,0)
+  const floor=floorAt(to.x,to.z,0,rows,to.y,0,airspace)
   e.ground=Math.min(to.y,floor)
   normal.subVectors(body,to).normalize()
   if(e.surface){
@@ -22,17 +22,18 @@ export function surface(e,rows,breaking=false){
     // ceiling or inner partition beyond a hole through the original facade.
     function faces(box,lo,hi){
       if(y>hi+.13||y<lo-.13)return
-      const dx=x-box.x,dz=z-box.z
+      const u=box.u??1,v=box.v??0
+      const dx=(x-box.x)*u+(z-box.z)*v,dz=(z-box.z)*u-(x-box.x)*v
       if(Math.abs(dx)>box.w*.5+.17||Math.abs(dz)>box.d*.5+.17)return
       const a=Math.abs(Math.abs(dx)-box.w/2)
       const b=Math.abs(Math.abs(dz)-box.d/2)
       const top=Math.abs(y-hi),bottom=Math.abs(y-lo)
       const c=Math.min(top,bottom)
       if(c<nearest){nearest=c;normal.set(0,top<=bottom?1:-1,0);e.markLimit=Math.min(a,b)}
-      if(a<nearest){nearest=a;normal.set(Math.sign(dx),0,0);e.markLimit=Math.min(b,c)}
-      if(b<nearest){nearest=b;normal.set(0,0,Math.sign(dz));e.markLimit=Math.min(a,c)}
+      if(a<nearest){nearest=a;normal.set(Math.sign(dx)*u,0,Math.sign(dx)*v);e.markLimit=Math.min(b,c)}
+      if(b<nearest){nearest=b;normal.set(-Math.sign(dz)*v,0,Math.sign(dz)*u);e.markLimit=Math.min(a,c)}
     }
-    for(const box of nearby(x,z,.17,rows))faces(box,box.base??(box.kind?0:-1),box.h)
+    for(const box of nearby(x,z,.17,rows,airspace))faces(box,box.base??(box.kind?0:-1),box.h)
     if(breaking){
       // Contact and disappearance share one snapshot. Keep the short
       // pressure flash and ejecta but leave no hanging burn decal.
@@ -44,7 +45,7 @@ export function surface(e,rows,breaking=false){
     // Shorter apparent range alone must not suspend decals in mid-air.
     if(nearest===.17&&Math.abs(y-floor)>.12){e.surface=false;return}
     if(normal.y===0){
-      e.ground=Math.min(y,floorAt(to.x+normal.x*.22,to.z+normal.z*.22,0,rows,y,0))
+      e.ground=Math.min(y,floorAt(to.x+normal.x*.22,to.z+normal.z*.22,0,rows,y,0,airspace))
       e.markLimit=Math.min(e.markLimit,y-e.ground)
     }
   }else if(normal.lengthSq()<.001)normal.copy(up)

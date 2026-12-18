@@ -187,8 +187,6 @@ function frameWall(m,w,rng) {
       m.beam(a,b,.092,f.concrete,.74)
       m.beam(p(x,w.high),p(x-.062,high,.113),.082,f.concrete,.69)
       m.wire(b,p(x+.082,low+.198,.194),.011)
-    } else {
-      m.beam(p(x,w.low,.017),p(x,w.high,.043),.068,f.concrete,.71)
     }
   }
   m.lightFrom(start,w)

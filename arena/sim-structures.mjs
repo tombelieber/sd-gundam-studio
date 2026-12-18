@@ -21,7 +21,7 @@ export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 
     z: at.z + (at.z - from.z) * k
   }
   const hit = firstStructure(from, end, state.damageChunks)
-  if (!hit || obstruction(from, end, 0, state.damageChunks) + 1e-7 < hit.t) return
+  if (!hit || obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < hit.t) return
   const power = (weapon === 1 ? cuts[combo] : force[weapon]) * share
   record(impacts, p, weapon, from, hit, power)
   if (weapon === 3 || weapon === 4 || weapon === 8) {
@@ -63,7 +63,7 @@ function splash(state, impacts, p, weapon, from, hit, power) {
     const other = firstStructure(from, end, state.damageChunks)
     if (other?.id !== id) continue
     const d = range(hit, other)
-    if (d >= radius || obstruction(from, end, 0, state.damageChunks) + 1e-7 < other.t) continue
+    if (d >= radius || obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < other.t) continue
     record(impacts, p, weapon, from, other, power * .55 * (1 - d / radius))
   }
 }

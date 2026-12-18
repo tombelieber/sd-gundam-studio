@@ -5,10 +5,12 @@ import * as T from 'three'
 import { coast } from './shore-data.mjs'
 import { pools } from './shore-pools.mjs'
 import { quayDetails } from './shore-builder.mjs'
+import { outerQuays } from './shore-outer.mjs'
 import { central } from './shore-central.mjs'
 import { isLand } from './shore.mjs'
 import { fixtures, stonework } from './shore-mesh.mjs'
 import { market } from './shore-plaza.mjs'
+import { westernMarket } from './shore-western.mjs'
 import { avenue } from './shore-avenue.mjs'
 import { landings, terminals } from './shore-piers.mjs'
 import { gardens } from './shore-parks.mjs'
@@ -95,6 +97,7 @@ export function shores(scene, ortho) {
   const stone = stonework(ortho, field)
   const detail = fixtures(field)
   const fittings = quayDetails(group, stone.texture, field)
+  outerQuays(fittings)
   for (const ring of coast) {
     stone.surface(ring, -1, 0x999b96, 6, 2)
     for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
@@ -111,6 +114,7 @@ export function shores(scene, ortho) {
   for (const garden of gardens) stone.surface(garden, -.99, 0x688253, 43, true)
   cruiseTerminal(stone,detail.box)
   market(stone, detail.box)
+  const western = westernMarket(fittings)
   terminals(detail.box, stone.gable, fittings)
   landings(detail.box)
   const foliage = central(stone, detail.box)
@@ -127,7 +131,7 @@ export function shores(scene, ortho) {
       fittings.setQuality(q)
       accents.setQuality(q)
     },
-    update(t, dt, camera, weather) {
+    update(t, dt, camera, weather, state) {
       const wet = weather?.wet ?? 0, night = weather?.night ?? 0
       ground.material.roughness = .82 - .49 * wet + .16 * night
       ground.material.color.setScalar((1 - .19 * wet) * (1 - .31 * night))
@@ -135,6 +139,7 @@ export function shores(scene, ortho) {
       lamps.color.setScalar(.48 + 4.3 * night + .52 * (weather?.cloud ?? 0))
       trees.update(t, weather, camera)
       fittings.update(camera, weather)
+      if (!state?.airspace) western.visible = false
       accents.update(night,wet)
     },
     dispose() {

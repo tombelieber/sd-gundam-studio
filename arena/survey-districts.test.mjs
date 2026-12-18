@@ -6,6 +6,8 @@ import { readHeader } from './survey-format.mjs'
 import { surveyDistrictOf, surveyLandmarkOf, surveyRegistry } from './survey-registry.mjs'
 import { outlines } from './skyline-data.mjs'
 import { landmarks } from './landmarks.mjs'
+import { structures, buildings } from './skyline-collision.mjs'
+import { gridOf } from './chunk-layout.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 function packet() {
@@ -39,6 +41,7 @@ test('each survey owns one stable set of fallback lots, landmarks and additional
     all.add(id)
     assert.ok(bounds[2]>bounds[0] && bounds[3]>bounds[1] && roof>0)
     assert.equal(new Set(sourceIds).size, sourceIds.length)
+    assert.equal(new Set(outlineIndices).size, outlineIndices.length)
     for (const index of outlineIndices) {
       assert.ok(outlines[index])
       assert.equal(surveyDistrictOf(outlines[index]),id)
@@ -117,6 +120,31 @@ test('a successful base alone retires a fallback, with bounded parallelism and o
   assert.equal(scene.children.length,ready.length)
   group.dispose()
   assert.equal(scene.children.length,0)
+})
+
+test('sorted map files and shuffled completion preserve registry order and all damage IDs', async () => {
+  const scene = new Scene()
+  const ordered = surveyRegistry.map(area=>area.id)
+  const files = assets(...ordered.slice().sort((a,b)=>a-b))
+  const ranges = () => structures.map(({start})=>{
+    const g = gridOf(buildings[start])
+    return [g.id,g.base,g.end,g.ny,g.hp]
+  })
+  const before = ranges()
+  const ready = []
+  const group = surveyDistricts(scene,files,id=>ready.push(id),null,async (url,id)=>{
+    if (id===ordered[0]) await tick()
+    assert.equal(url,id+'/base')
+    return packet()
+  })
+  try {
+    assert.deepEqual(await group.ready,ordered)
+    assert.equal(ready[0],ordered[1])
+    assert.deepEqual(new Set(ready),new Set(ordered))
+    assert.deepEqual(ranges(),before)
+  } finally {
+    group.dispose()
+  }
 })
 
 test('upgrades preserve collision identity and release all detail resources on leaving the district', async () => {

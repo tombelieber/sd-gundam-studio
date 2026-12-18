@@ -1,3 +1,4 @@
+import {networkPanel} from './network-panel.mjs'
 import {isPublicRoom,isRelay} from './network-admission.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
@@ -115,6 +116,7 @@ export function panel(options,actions){
       '<option value="'+k+'">'+labels[i]+'</option>').join('')+'</select></label>'
     const range=(key,title,min,max,step)=>'<label>'+title+'<input id="'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'"></label>'
     const toggle=(key,title)=>'<label>'+title+'<input id="'+key+'" type="checkbox"></label>'
+    const online=actions.status?.().online&&actions.networkReport
     const locale=t(['Dynamic','Clear','Thunderstorm','Sunset','Night'],['動態','晴朗','雷雨','黃昏','夜景'])
     show('settings',t('Settings','設定'),'<div id="prefs">'+
       select('quality',t('Graphics','畫質'),['auto','2','1','0'],t(['Adaptive','High','Balanced','Performance'],['自動調節','高','平衡','效能優先']))+
@@ -125,6 +127,7 @@ export function panel(options,actions){
       toggle('markers',t('Landmark names in flight','飛行時顯示地標'))+
       toggle('hints',t('Control hints','操作提示'))+
       toggle('diagnostics',t('Frame rate and latency','幀率及延遲'))+
+      (online?button('networkDetails',t('Connection report','連線報告')):'')+
       select('theme',t('Menu appearance','選單外觀'),['auto','light','dark'],t(['System','Light','Dark'],['跟隨系統','淺色','深色']))+
       '</div><div class="panel-row">'+button('mapCredits',t('Map & credits','地圖及鳴謝'))+button('done',t('Done','完成'),true)+'</div>',done)
     for(const field of el('prefs').querySelectorAll('input,select')){
@@ -141,7 +144,16 @@ export function panel(options,actions){
         if(key==='volume')options.muted=false
         options[key]=field.type==='checkbox'?field.checked:field.type==='range'?+field.value:field.value
         actions.edit(key)
+        if(online&&key==='diagnostics')el('networkDetails').hidden=!options.diagnostics
       }
+    }
+    if(online){
+      const link=el('networkDetails')
+      link.hidden=!options.diagnostics
+      link.onclick=()=>networkPanel({
+        show,t,button,el,read:actions.networkReport,dismiss,
+        back(){settings(done);el('networkDetails')?.focus()}
+      })
     }
     el('done').onclick=dismiss
     el('mapCredits').onclick=()=>about(()=>settings(done))

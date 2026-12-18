@@ -1,4 +1,5 @@
 import { DataTexture, RGFormat, LinearFilter } from 'three'
+import { coast } from './shore-data.mjs'
 import { sites } from './skyline-sites.mjs'
 import { landmarks } from './landmarks.mjs'
 import { landmarkLot } from './lm-survey.mjs'
@@ -22,8 +23,38 @@ export function bindOverlay(sampler,area,layer) {
   }
 }
 
+// Empty G texels in the roof atlas can distinguish open harbour from a
+// pavement hit. The surveyed roof heights and material IDs stay unchanged.
+function markSea(pixels) {
+  const rows = Array.from({length:height},()=>[])
+  for (const ring of coast) {
+    for (let i=0,j=ring.length-2;i<ring.length;j=i,i+=2) {
+      const x = ring[j]/10, z = ring[j+1]/10
+      const x1 = ring[i]/10, z1 = ring[i+1]/10
+      if (z===z1) continue
+      const begin = Math.max(0,Math.ceil(Math.min(z,z1)/pitch+height*.5-.5))
+      const last = Math.min(height,Math.ceil(Math.max(z,z1)/pitch+height*.5-.5))
+      const slope = (x1-x)/(z1-z)
+      for (let row=begin;row<last;row++) {
+        const at = x+((row+.5-height*.5)*pitch-z)*slope
+        rows[row].push(Math.ceil((at-pitch*.5)/pitch)+width*.5)
+      }
+    }
+  }
+  for (let z=0;z<height;z++) {
+    const row = rows[z].sort((a,b)=>a-b)
+    let start = 0
+    for (let i=0;i<=row.length;i+=2) {
+      const end = Math.min(width,row[i] ?? width)
+      for (let x=start;x<end;x++) pixels[(z*width+x)*2+1]=255
+      start = Math.max(0,row[i+1] ?? width)
+    }
+  }
+}
+
 export function heightAtlas() {
   const pixels = new Uint8Array(width * height * 2)
+  markSea(pixels)
   const crossings = []
   function stamp(x,z,top,lot) {
     const u = width*.5 + x/pitch
@@ -103,8 +134,32 @@ vec2 sampleLot(vec2 p) {
   ivec2 at = ivec2(floor(clamp(uv,.0,.99999)*vec2(${width}.,${height}.)));
   vec2 cell = texelFetch(lots,at,0).rg;
   float inside = step(max(abs(uv.x-.5),abs(uv.y-.5)),.5);
-  return vec2(cell.x*127.5*inside-3.,cell.y);
+  return vec2(cell.x*127.5*inside-3.,cell.x>0.?cell.y:0.);
 }
+
+  // Meet the level of the mean harbour surface and resolve the coast at
+  // the reflected footprint. A skyline hit nearer than the surface will
+  // still obscure it. Within the probe radius the local trace takes over.
+  vec3 surfaceBounce(vec3 ray, vec3 image, vec3 direction) {
+    if (ray.y>-.015 || climate.y>=.95) return image;
+    float travel = (vPoint.y+2.6)/-ray.y;
+    if (travel<0. || travel>712.) return image;
+    vec2 point = vPoint.xz + ray.xz*travel;
+    vec2 pos = point/vec2(${width*pitch}.,${height*pitch}.)+.5;
+    if (max(abs(pos.x-.5),abs(pos.y-.5))>.49999) return image;
+    vec2 data = textureLod(lots,pos,0.).rg;
+    float mask = data.g*(1.-smoothstep(.001,.023,data.r));
+    float grazing = smoothstep(-.49,-.025,ray.y);
+    float light = max(0.,dot(vec3(ray.x,-ray.y,ray.z),direction));
+    vec3 sea = mix(vec3(.018,.093,.123),vec3(.177,.372,.409),grazing);
+    float sunset = smoothstep(.19,.70,climate.y);
+    sea = mix(sea,mix(vec3(.054,.062,.093),vec3(.39,.137,.071),grazing),sunset);
+    vec3 sunlit = mix(vec3(1.,.89,.69),vec3(1.,.44,.21),sunset);
+    sea += sunlit*.52*pow(light,26.)*(1.-climate.x);
+    sea = mix(sea,vec3(.043,.082,.11),climate.x*.83);
+    float visibility = (1.-smoothstep(475.,705.,travel))*(1.-smoothstep(.72,.95,climate.y));
+    return mix(image,sea,mask*visibility);
+  }
 
 // For lighting only, use the continuously filtered height field so the
 // penumbra and the ambient term do not snap to individual survey cells.

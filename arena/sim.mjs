@@ -85,11 +85,11 @@ function tick(state, inputs, dt) {
       if (state.relay) commands[p.id] = {}
       event(state, p, 'spawn')
     }
-    const flags = move(p, commands[p.id], dt, state.flight, state.damageChunks)
+    const flags = move(p, commands[p.id], dt, state.flight, state.damageChunks, state.airspace)
     if (flags & 1) event(state, p, 'dash')
     if (flags & 2) event(state, p, 'land')
   }
-  separate(state.players, state.damageChunks)
+  separate(state.players, state.damageChunks, state.airspace)
   const strikes = [], impacts = []
   for (const p of state.players) prepareWeapon(state, p, commands[p.id], dt, strikes, impacts)
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)

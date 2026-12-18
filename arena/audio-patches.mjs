@@ -1,3 +1,4 @@
+import { canopySeal, rupturePlate } from './audio-defense.mjs'
 import { airfoil, inertial } from './audio-front.mjs'
 import { swings } from './audio-saber.mjs'
 import { resonance } from './audio-resonance.mjs'
@@ -64,7 +65,16 @@ function instrument(samples, noise) {
       bell(at + .008, length * .72, gain * .39, hz * 2.003)
     })
   }
-  return { bell, wash, notes, ...resonance(samples, sampleRate, noise) }
+  // Shape a strike on the existing sample clock, before soft saturation.
+  function contour(points) {
+    let at = 0, level = 1
+    for (const [seconds, target] of points) {
+      const end = n(seconds)
+      const step = (target - level) / (end - at)
+      for (; at < end; at++, level += step) samples[at] *= level
+    }
+  }
+  return { bell, wash, notes, contour, ...resonance(samples, sampleRate, noise) }
 }
 
 const patches = {
@@ -79,13 +89,7 @@ const patches = {
   missile,
   burst,
   dash,
-  hit({ bell, wash }) {
-    bell(0, .18, .86, 187, 58, .001, 2.7)
-    wash(0, .19, .88, 7740, 940)
-    bell(.005, .205, .32, 665, 327, .001, 4.3)
-    bell(.016, .19, .22, 1518, 1311, .001, .39)
-    wash(.021, .31, 1.15, 970, 180)
-  },
+  hit: rupturePlate,
   kill({ bell, wash }) {
     wash(.001, .23, 1.4, 8120, 710)
     bell(.002, .89, .92, 187, 38, .004, 1.6)
@@ -104,13 +108,7 @@ const patches = {
       bell(at, 1.22, .33 / (1 + at), 82 + at * 10, 44, .024, 1.8)
     }
   },
-  shield({ bell, wash }) {
-    bell(0, .37, .77, 105, 54)
-    wash(0, .41, .54, 4800, 1200, .034)
-    bell(.008, .55, .43, 1561, 376, .016, 1.47)
-    bell(.027, .85, .4, 161, 215, .022, .52)
-    bell(.062, .79, .22, 542, 646, .029, .47)
-  },
+  shield: canopySeal,
   heal({ notes, wash }) {
     wash(0, .64, .66, 280, 4800, .032)
     notes([392, 587, 784, 987], .063, .54, .39)

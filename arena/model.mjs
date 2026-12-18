@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {setSortBounds} from './sort-bounds.mjs'
 import fan from '../fans.json' with {type:'json'}
 import silhouette from '../parts/silhouette.json' with {type:'json'}
 import { layer } from '../stage/effects.js'
@@ -117,6 +118,7 @@ export function suit(asset,enemy=false){
   mesh.updateMatrixWorld(true)
   mesh.bind(new T.Skeleton(bones))
   mesh.frustumCulled=false
+  setSortBounds(mesh)
   mesh.userData.reflectionGeometry=asset.lod[2]??asset.lod[1]
   mesh.castShadow=true
   mesh.receiveShadow=true

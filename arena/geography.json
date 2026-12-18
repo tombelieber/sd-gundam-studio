@@ -17,6 +17,24 @@
         1152,
         928
       ]
+    },
+    "west": {
+      "hash": "f492e03011785ef657e8edfb910e2593a478b26577de8bd2701874768f1b9d23",
+      "rect": [
+        -800,
+        -8,
+        256,
+        320
+      ]
+    },
+    "east": {
+      "hash": "8a7a3dfe40ef87df9a254d2b69b722a46de0fbf87b7ed7e8e926b81ee79002df",
+      "rect": [
+        544,
+        -120,
+        256,
+        320
+      ]
     }
   },
   "survey": [
@@ -41,6 +59,11 @@
       "detail": "a36dae1b3189a31e54fa630ede3dd6d55f3179e9c3ae1073e069147dc67ab3e8"
     },
     {
+      "id": 5,
+      "base": "5cf76d43f8415ef0db9a02e621f1b37121a937ae844081a29ec52a3d7c7f4e44",
+      "detail": "e63cfd71070ff5aae596f0f2ec0571e8c2ed9170d73c5341a9c540e855242db8"
+    },
+    {
       "id": 6,
       "base": "d06a9fa7d24731f37338387427ab4a3cbaad1d69a182b3cef20d114bb9736d9c",
       "detail": "085f431aed0e4823586c05a57bdaafec07b4eae87ffbffa1c1decd20eebccd58"
@@ -56,6 +79,11 @@
       "detail": "0002851ac8ba4c53e327d948290733e73e59f45931a36e8dde5c8645c8ec0e98"
     },
     {
+      "id": 9,
+      "base": "52ef42021ff47ee2eafb5b20861cf25e003f8e1a1a4aa02912499328af9a163f",
+      "detail": "d41710a2e51830855874c6e581f6e893426f68c177ad789c99ded0f49f9318f4"
+    },
+    {
       "id": 10,
       "base": "b999ba5303378dfc005a028be9df03dd29064b0b8c4303abb1e6db6c510dee57",
       "detail": "2f63ca350be3e3416a385a777e0af7b6e50c8f4e0ff631b32757865698d7d239"
@@ -64,6 +92,16 @@
       "id": 12,
       "base": "c868277ae70d4d81a70461aa41ba79483084c0f537433ccd8d0e33868bf365bd",
       "detail": "ab149efdafb431b22374aae1a21d72dee21ac7ebc6e84b346029198dc8373e07"
+    },
+    {
+      "id": 13,
+      "base": "b43cd9be21ca12633bca54dcd271c174ba5c71b845bc2dce4c106b57713ca664",
+      "detail": "258e436f171d1dd6710628b83d6f6e783332ca1a8b4ac445afec140a9eaebf10"
+    },
+    {
+      "id": 14,
+      "base": "3baed9bc7540ec4832a933e6b42b7975ce115736d9adfa29cf0153365688efa7",
+      "detail": "352ecff9f0644da826416526ab6965f4fdfda191225ad744771dc6f6ac89e0ee"
     }
   ]
 }

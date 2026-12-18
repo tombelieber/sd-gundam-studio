@@ -20,7 +20,7 @@ function pilot(asset,enemy){
     const change=Math.sin(p.yaw-lastYaw)
     lastYaw=turn(lastYaw,p.yaw,menu?1:1-Math.exp(-dt*20))
     const speed=Math.hypot(p.vx,p.vz)
-    const flying=menu||p.dashing||p.y>floorAt(p.x,p.z,0,state.damageChunks,p.y)+.25
+    const flying=menu||p.dashing||p.y>floorAt(p.x,p.z,0,state.damageChunks,p.y,3.2,state.airspace)+.25
     const drift=clamp((p.vx*Math.cos(p.yaw)+p.vz*Math.sin(p.yaw))/18,-1,1)
     air=damp(air,+flying,10,dt)
     tilt=damp(tilt,menu?0:clamp(speed/34,0,1)*air,8,dt)

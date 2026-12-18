@@ -14,12 +14,12 @@ function direction(yaw, pitch) {
 
 // A miss still needs to end at the visible surface, even when a player is
 // dashing over a roof or aiming down from high above the battlefield.
-export function impact(p, reach, damageChunks) {
+export function impact(p, reach, damageChunks, airspace) {
   const a = center(p)
   const v = direction(p.yaw, p.pitch)
   const dx = v.x * reach, dy = v.y * reach, dz = v.z * reach
   const end = { x: a.x + dx, y: a.y + dy, z: a.z + dz }
-  const t = obstruction(a, end, 0, damageChunks)
+  const t = obstruction(a, end, 0, damageChunks, airspace)
   return { x: a.x + t * dx, y: a.y + t * dy, z: a.z + t * dz }
 }
 

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Texture, Vector4 } from 'three'
 import { bindOverlay, heightAtlas } from './skyline-lighting.mjs'
 import { landmarks } from './landmarks.mjs'
+import { isLand } from './shore.mjs'
 import { sites } from './skyline-sites.mjs'
 
 test('the compact reflection field aligns with surveys and leaves the harbour open', () => {
@@ -16,6 +17,22 @@ test('the compact reflection field aligns with surveys and leaves the harbour op
   }
   assert.equal(elevation(0,0),-3)
   assert.equal(elevation(-130,44),-3)
+  // Only the unused material byte in empty cells carries the coastline.
+  // Cross-check against the same shore polygons used for movement.
+  let sea=0, land=0
+  for (let row=7; row<height; row+=29) {
+    for (let col=9; col<width; col+=19) {
+      const at = 2*(row*width+col)
+      if (data[at]!==0) continue
+      const x = (col+.5-width/2)*1280/width
+      const z = (row+.5-height/2)*960/height
+      const water = !isLand(x,z)
+      assert.equal(data[at+1],water ? 255 : 0)
+      if (water) sea++
+      else land++
+    }
+  }
+  assert.ok(sea>1000 && land>1000)
   for (const { x,z,h,key } of landmarks) {
     assert.ok(Math.abs(elevation(x,z)-h) <= .25,key)
   }

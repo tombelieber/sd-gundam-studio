@@ -3,6 +3,7 @@ import {decodeFrame, protocol} from './network-wire.mjs'
 import {regionPrefix} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
+import {networkMonitor} from './network-monitor.mjs'
 import {sameLogin} from './auth-binding.mjs'
 
 export function createRoom(relay = false, region) {
@@ -23,6 +24,20 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
   return new Promise((resolve, reject) => {
     const sent = new Map()
     const shots = shotClock()
+    let openedAt, monitor
+    function diagnostics(enabled) {
+      if (enabled && active) monitor ??= networkMonitor(openedAt, performance.now())
+      else monitor = undefined
+    }
+    const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
+    function feedback(events) {
+      if (!monitor) return
+      for (const e of events) {
+        if (e.preview && e.id === id && (e.type === 'shot' || e.type === 'prime')) {
+          monitor.feedback(e.seq, performance.now())
+        }
+      }
+    }
     let edgeColo = ''
     let damageChunks = []
     let active = true
@@ -35,6 +50,7 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
     function finish(reason) {
       if (!active) return
       active = false
+      monitor = undefined
       shots.reset()
       sent.clear()
       clearTimeout(timeout)
@@ -52,7 +68,8 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
     }
 
     function send(input) {
-      if (!active || socket.readyState !== 1 || socket.bufferedAmount > 8192) return
+      if (!active || socket.readyState !== 1) return
+      if (socket.bufferedAmount > 8192) return monitor?.buffer(socket.bufferedAmount)
       const now = performance.now()
       const packet = command(input, now)
       if (!packet) return
@@ -61,10 +78,15 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
       sent.delete(seq - 128)
       socket.send(JSON.stringify(packet))
       shots.send(packet, now)
+      if (monitor) {
+        monitor.buffer(socket.bufferedAmount)
+        if (packet[5] & 1) monitor.sent(seq, now)
+      }
       return seq
     }
 
     socket.onopen = () => {
+      openedAt = performance.now()
       if (active) socket.send(JSON.stringify([protocol, role, 'Pilot']))
     }
     socket.onclose = event => finish(event.reason || 'Connection lost')
@@ -93,10 +115,11 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
         watchdog()
         id = body
         edgeColo = edgeCode(extra)
-        resolve({room, id, send, close: abort})
+        resolve({room, id, send, close: abort, diagnostics, report, feedback})
         return
       }
       lastFrame = performance.now()
+      monitor?.packet(lastFrame, frame.time, sent.get(ack), socket.bufferedAmount)
       if (sent.has(ack)) {
         const sample = lastFrame - sent.get(ack)
         rtt = rtt ? rtt * .8 + sample * .2 : sample
@@ -105,6 +128,11 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
       frame.rtt = Math.round(rtt)
       frame.edgeColo = edgeColo
       frame.shotMs = shots.frame(frame, id, ack, extra, lastFrame)
+      if (monitor && frame.shotMs != null) {
+        for (const e of frame.events) {
+          if (e.type === 'shot' && e.id === id && e.fireSeq) monitor.shot(e.fireSeq, lastFrame)
+        }
+      }
       if (frame.winner !== null) finish()
       onFrame(frame, ack)
     }

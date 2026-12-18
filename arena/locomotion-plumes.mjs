@@ -44,7 +44,7 @@ export function plumeClearance() {
       const pad=swivel?reach:scale*.52+.5*Math.max(Math.abs(dx),Math.abs(dz))
       // A zero-height floor query excludes the inside of an intact
       // wall and follows a surviving floor in a breached tower.
-      const deck=floorAt(x+(swivel?0:dx*.5),z+(swivel?0:dz*.5),pad,state.damageChunks,p.y+1.6,0)
+      const deck=floorAt(x+(swivel?0:dx*.5),z+(swivel?0:dz*.5),pad,state.damageChunks,p.y+1.6,0,state.airspace)
       const floor=u.floor>deck?MathUtils.damp(u.floor,deck,18,dt):deck
       u.floor=floor
       const bottom=swivel?y-reach:y+Math.min(0,dy)-scale*.52

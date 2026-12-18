@@ -1,0 +1,111 @@
+import { Vector4 } from 'three'
+import { surveyAtlas } from './survey-format.mjs'
+
+const MAX_BYTES = 1650000
+const WIDTH = 2048
+const HEIGHT = 2560
+const ENTER_X = 478
+const EXIT_X = 365
+const FADE_SECONDS = 0.48
+const WEST_RECT = Object.freeze([-800, -8, 256, 320])
+const EAST_RECT = Object.freeze([544, -120, 256, 320])
+
+export async function loadWing(spec, signal) {
+  signal?.throwIfAborted()
+  if (!spec || typeof spec.url !== 'string' || !spec.url.trim()) throw new TypeError('Invalid wing spec')
+  const res = await fetch(spec.url, { signal, mode: 'same-origin' })
+  if (!res.ok) throw new Error(`Wing fetch failed (${res.status})`)
+  if (Number(res.headers.get('content-length')) > MAX_BYTES) throw new Error('Wing too large')
+  const blob = await res.blob()
+  signal?.throwIfAborted()
+  if (blob.size > MAX_BYTES || (blob.type && !blob.type.startsWith('image/webp'))) throw new Error('Invalid wing asset')
+  const bitmap = await createImageBitmap(blob, {
+    imageOrientation: 'flipY',
+    colorSpaceConversion: 'none',
+    premultiplyAlpha: 'none'
+  })
+  try {
+    signal?.throwIfAborted()
+    if (bitmap.width !== WIDTH || bitmap.height !== HEIGHT) throw new Error('Invalid wing dimensions')
+    const map = surveyAtlas(bitmap)
+    // Bitmap is preflipped during decode; flipY metadata keeps Three.js sampling aligned.
+    map.flipY = true
+    return map
+  } catch (err) {
+    bitmap.close()
+    throw err
+  }
+}
+
+function parseWing(entry, rect) {
+  if (!entry || typeof entry.url !== 'string' || !entry.url.trim()) return null
+  const r = entry.rect
+  if (!Array.isArray(r) || r.length !== 4 || !rect.every((v, i) => r[i] === v)) return null
+  return {
+    spec: { url: entry.url, rect: [...rect] },
+    bx: rect[0], by: rect[1] + rect[3], bz: 1 / rect[2], bw: -1 / rect[3]
+  }
+}
+
+export function wingStream(specs, load = loadWing) {
+  if (!specs || typeof specs !== 'object') return null
+  const west = parseWing(specs.west, WEST_RECT)
+  const east = parseWing(specs.east, EAST_RECT)
+  if (!west && !east) return null
+  const uniforms = { map: { value: null }, bounds: { value: new Vector4() }, weight: { value: 0 } }
+  let active = null
+  let failed = false
+  let pending = null
+
+  function select(wing) {
+    active = wing
+    failed = false
+    pending?.abort()
+    const map = uniforms.map.value
+    uniforms.map.value = null
+    uniforms.weight.value = 0
+    uniforms.bounds.value.set(0, 0, 0, 1)
+    map?.dispose?.()
+  }
+
+  async function start(wing) {
+    const controller = new AbortController()
+    pending = controller
+    try {
+      const map = await load(wing.spec, controller.signal)
+      if (controller.signal.aborted || active !== wing) map?.dispose?.()
+      else if (!map) failed = true
+      else {
+        uniforms.map.value = map
+        uniforms.bounds.value.set(wing.bx, wing.by, wing.bz, wing.bw)
+        uniforms.weight.value = 0
+      }
+    } catch {
+      if (!controller.signal.aborted && active === wing) failed = true
+    } finally {
+      if (pending === controller) pending = null
+    }
+  }
+
+  function update(x, dt, enabled) {
+    if (!enabled || !Number.isFinite(x)) {
+      if (active) select(null)
+      return
+    }
+    let target = null
+    if (x <= -ENTER_X) target = west
+    else if (x >= ENTER_X) target = east
+    else if (active === west && x <= -EXIT_X) target = west
+    else if (active === east && x >= EXIT_X) target = east
+    if (target !== active) select(target)
+    if (!target) return
+    if (uniforms.map.value) {
+      if (uniforms.weight.value < 1 && Number.isFinite(dt) && dt > 0) uniforms.weight.value = Math.min(1, uniforms.weight.value + dt / FADE_SECONDS)
+      return
+    }
+    // Allow only a single pending decode while an aborted request settles.
+    if (!pending && !failed) start(target)
+  }
+
+  return { uniforms, update, reset: () => select(null) }
+}

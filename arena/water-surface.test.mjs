@@ -31,6 +31,24 @@ test('near-water thrust pressure follows the local pilot and clears on death or 
   }
 })
 
+test('observer camera or malformed pose cannot send a non-finite displacement to the harbour',()=>{
+  const pilot={x:-27,z:-200,y:1.1,hp:100,vx:30,vz:40}
+  function inactive(me){
+    const out=new Vector4(9,8,7,6)
+    assert.equal(pilotPressure(out,me),out)
+    assert.deepEqual(out.toArray(),[0,0,0,0])
+  }
+  inactive(new Vector3(pilot.x,pilot.y,pilot.z))
+  for(const field of Object.keys(pilot)) {
+    for(const bad of [undefined,NaN,Infinity,-Infinity,null,'1']){
+      inactive({...pilot,[field]:bad})
+    }
+  }
+  const amount=pilotPressure(new Vector4(),pilot)
+  assert.equal(amount.w,50/67)
+  assert.ok(amount.z>0 && amount.z<1)
+})
+
 function fixture() {
   const previous={}, shadowMap={enabled:true,autoUpdate:true,needsUpdate:false}
   const renderer={

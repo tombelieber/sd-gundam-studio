@@ -1,5 +1,6 @@
 import {relayAt} from './relay.mjs'
 import {airspace} from './airspace.mjs'
+import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
 import {input} from './input.mjs'
 import {audio} from './audio.mjs'
@@ -47,6 +48,7 @@ const controls=input(view,{
 })
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
+  networkReport:()=>session?.link?.report(),
   status:()=>({online:!!session?.link,flight:session?.state?.flight,room:session?.room}),
   edit(key){
     settings.save()
@@ -62,6 +64,7 @@ const menu=hangar(opts,paths,{
 const {ui}=menu
 
 function configure(key){
+  if(key==='diagnostics')session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(!key||key==='quality')game?.quality(opts.quality)
   if(!key||key==='volume')sound.setVolume(opts.muted?0:opts.volume)
   controls.sensitivity=opts.sensitivity
@@ -122,7 +125,10 @@ function toggleHud(){
 
 function enter(){
   const p=pilot()
-  if(session.mode==='flight')Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
+  if(session.mode==='flight'){
+    session.state.airspace=freeAirspace()
+    Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
+  }
   if(session.mode==='circuit')game.track.start(p)
   el('hud').hidden=false
   standings?.dispose()
@@ -182,6 +188,7 @@ async function launch(mode,room,account){
     current.id=link.id
     current.shots=shotResponse(link.id)
     current.link=link
+    link.diagnostics(opts.diagnostics&&!document.hidden)
   }catch(error){lost(error.message)}
 }
 
@@ -213,6 +220,7 @@ addEventListener('keydown',e=>{
 })
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
+  session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(document.hidden)pause()
   last=0
 })
@@ -251,6 +259,7 @@ function battle(dt){
   }
   const view=cur.shots?.sample(state,events)
   const weather=game.draw(state,me,events,input,dt,false,opts,view)
+  if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me)
   if(state.winner!==null)return result(state,me)

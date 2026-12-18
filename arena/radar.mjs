@@ -1,3 +1,4 @@
+import { matchLimits } from './flight-limits.mjs'
 import { relayAt } from './relay.mjs'
 import { landmarks } from './landmarks.mjs'
 import { boxes, DECK_X, DECK_Z, blocked } from './map.mjs'
@@ -10,11 +11,11 @@ import { center, range } from './sim-aim.mjs'
 const tau = 2 * Math.PI
 const ally = '#54ebff', threat = '#ff695c', gold = '#ffd081'
 const ink = '#061528', pearl = '#f6fbff'
-const halfW = 920, halfH = 800
+const halfH = matchLimits.z + 360
 
 // Static surfaces use one texel per world unit. Deck and contact symbols
 // stay vector-sharp at the much larger zoom used for close combat.
-function chart() {
+function chart(halfW) {
   const canvas = typeof OffscreenCanvas === 'function'
     ? new OffscreenCanvas(2 * halfW, 2 * halfH)
     : document.createElement('canvas')
@@ -52,7 +53,8 @@ function circle(g,x,y,r,fill,stroke,w=1) {
   if (stroke) { g.lineWidth = w; g.strokeStyle = stroke; g.stroke() }
 }
 
-function field(g,map,me,r,scale,damageChunks) {
+function field(g,map,me,r,scale,damageChunks,limits) {
+  const halfW = map.width / 2
   // Everything here rotates with the harbour, except contact symbols.
   g.save()
   g.scale(scale,scale)
@@ -63,7 +65,7 @@ function field(g,map,me,r,scale,damageChunks) {
   g.strokeStyle = '#ffc288bb'
   g.lineWidth = 1.5 / scale
   g.setLineDash([4/scale,2/scale])
-  g.strokeRect(-560,-440,1120,880)
+  g.strokeRect(-limits.x,-limits.z,2*limits.x,2*limits.z)
   g.setLineDash([])
   for (const m of landmarks) {
     if (Math.abs(m.x-me.x)>reach || Math.abs(m.z-me.z)>reach) continue
@@ -187,7 +189,12 @@ export function radar() {
   let map
   function draw(ctx,state,me,x,y,r,yaw=me.yaw,lang='en') {
     if (r<20) return
-    map ??= chart()
+    const limits=state.airspace??matchLimits
+    const halfW=limits.x+360
+    if(!map||map.width<2*halfW) {
+      dispose()
+      map=chart(halfW)
+    }
     const edge = Math.max(0,Math.abs(me.x)-DECK_X,Math.abs(me.z)-DECK_Z)
     // Keep contacts separated near the point. The objective stays in range
     // on the spawn lanes while high flight reveals both shores.
@@ -206,7 +213,7 @@ export function radar() {
     ctx.clip()
     ctx.save()
     ctx.rotate(-yaw)
-    field(ctx,map,me,r,scale,state.damageChunks)
+    field(ctx,map,me,r,scale,state.damageChunks,limits)
     objective(ctx,state,me,scale,r-5)
     ctx.restore()
     circle(ctx,0,0,(r-5)/2,null,'#cfecff44',.7)

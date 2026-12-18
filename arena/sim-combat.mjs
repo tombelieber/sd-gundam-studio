@@ -45,7 +45,7 @@ function salvo(state, p, g, spec) {
   if (!remote) targets.length = Math.min(1, targets.length)
   const origin = center(p)
   if (!targets.length) {
-    const at = impact(p, spec.range, state.damageChunks)
+    const at = impact(p, spec.range, state.damageChunks, state.airspace)
     emit(state, 'missile', p, null, at, { weapon: p.weapon })
     g.salvo = { hits: [{ p, origin, at, weapon: p.weapon }], time: state.time + spec.flight }
     return
@@ -81,11 +81,11 @@ function saber(state, p, g, strikes, spec, combo, impacts) {
     if (d > 2.45 && p.boost >= 5) {
       p.boost -= 5
       const scale = (d - 2.45) / d
-      displace(p, (q.x - p.x) * scale, (q.z - p.z) * scale, (q.y - p.y) * scale, state.damageChunks)
+      displace(p, (q.x - p.x) * scale, (q.z - p.z) * scale, (q.y - p.y) * scale, state.damageChunks, state.airspace)
     }
   }
   const hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks) ? q : null
-  const at = hit ? center(hit) : impact(p, 4, state.damageChunks)
+  const at = hit ? center(hit) : impact(p, 4, state.damageChunks, state.airspace)
   emit(state, 'slash', p, hit, at, { weapon: 1, combo })
   if (!hit) contact(state, impacts, p, 1, center(p), at, 1, combo)
   else strikes.push({
@@ -109,7 +109,7 @@ function guns(state, p, g, strikes, spec, impacts) {
   const weapon = p.weapon
   const origin = center(p)
   const q = trace(state, p, spec.range)
-  const at = q ? center(q) : impact(p, spec.range, state.damageChunks)
+  const at = q ? center(q) : impact(p, spec.range, state.damageChunks, state.airspace)
   const power = p.target < 0 ? spec.power : spec.lockPower
   const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
   if (weapon === 2) g.hand = 3 - g.hand
@@ -136,7 +136,7 @@ function burst(state, p, strikes, spec, impacts) {
   p.sp = 0
   const targets = sector(state, p, spec.range, .48)
   if (!targets.length) {
-    const at = impact(p, spec.range, state.damageChunks)
+    const at = impact(p, spec.range, state.damageChunks, state.airspace)
     emit(state, 'burst', p, null, at, { weapon: 4 })
     contact(state, impacts, p, 4, center(p), at)
   }
@@ -261,7 +261,7 @@ export function resolveHits(state, strikes) {
     if (!v) continue
     p[gun].impulse = null
     if (!p.hp) continue
-    displace(p, v.x, v.z, v.y, state.damageChunks)
+    displace(p, v.x, v.z, v.y, state.damageChunks, state.airspace)
     if (v.launch) p.vy = 8
   }
 }

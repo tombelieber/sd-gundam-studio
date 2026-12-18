@@ -6,6 +6,7 @@ import { builders } from './landmark-builders.mjs'
 import { createBreachField } from './breach-field.mjs'
 import { crowds } from './crowds.mjs'
 import { orthophotoTexture } from './survey-format.mjs'
+import { wingStream } from './terrain-stream.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
 import { skyline } from './skyline.mjs'
 import { terrain } from './terrain.mjs'
@@ -62,6 +63,11 @@ export async function airspace(canvas,paths,progress){
   pavement.colorSpace=T.SRGBColorSpace
   const signs=neon(scene)
   const ground=playfield?{...playfield,outer:hills}:hills
+  const wings=ground?wingStream(paths.ortho):null
+  if(wings){
+    ground.wing=wings.uniforms
+    if(hills)hills.wing=wings.uniforms
+  }
   scene.userData.aerialMap=ground
   const breaches=createBreachField(scene)
   const city=skyline(scene),landmarks=architecture(scene,builders)
@@ -140,6 +146,7 @@ export async function airspace(canvas,paths,progress){
       budget(dt)
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
+    wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)
     const args=[clock,dt,camera,weather,state,me]
     breaches.update(state)
     for(const system of all)system.update?.(...args)
@@ -172,6 +179,7 @@ export async function airspace(canvas,paths,progress){
     return weather
   }
   function reset(){
+    wings?.reset()
     fleet.reset()
     fx.clear()
     demolition.clear()

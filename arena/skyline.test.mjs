@@ -44,6 +44,19 @@ test('building geometry has finite bounds and releases its scene on teardown', (
   const {width,height,data} = atlas.image
   assert.equal(data.byteLength,width*height*4)
   assert.ok(data.byteLength < 400000)
+  // The district west of ICC can see its crown. A reflection cast from
+  // ICC itself must never see that same roof across the harbour.
+  const icc = landmarks.find(tower=>tower.key==='icc')
+  const peak = Math.round(icc.h*2)
+  const hasICC = row => {
+    for (let column=0; column<width; column++) {
+      if (data[4*(row*width+column)]===peak) return true
+    }
+    return false
+  }
+  assert.ok(height>83)
+  assert.ok(hasICC(13))
+  assert.ok(!hasICC(83))
   let hits = 0
   for (let k=0; k<data.length; k+=4) {
     if (!data[k+1]) continue

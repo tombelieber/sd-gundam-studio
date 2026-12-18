@@ -67,7 +67,7 @@ export function effects(scene,getAnchor,optics) {
     e.forward.set(Math.sin(p.yaw),0,-Math.cos(p.yaw))
     e.right.set(Math.cos(p.yaw),0,Math.sin(p.yaw))
     if(type==='dash'||type==='land'){
-      e.ground=floorAt(e.to.x,e.to.z,.92,state.damageChunks,e.to.y)
+      e.ground=floorAt(e.to.x,e.to.z,.92,state.damageChunks,e.to.y,3.2,state.airspace)
       if(type==='dash'&&Math.hypot(p.vx,p.vy,p.vz)>2){
         e.forward.set(p.vx,p.vy,p.vz).normalize()
         if(Math.abs(e.forward.y)<.99)e.right.set(-e.forward.z,0,e.forward.x).normalize()
@@ -102,7 +102,7 @@ export function effects(scene,getAnchor,optics) {
         if(e.surface){
           const breaking=events.some(h=>h.type==='fracture'&&!h.blocked&&h.id===id&&h.amount
             &&h.weapon===e.weapon&&e.to.distanceToSquared(h)<.08)
-          surface(e,state.damageChunks,breaking)
+          surface(e,state.damageChunks,breaking,state.airspace)
           if(e.surface)e.life=1.22+arsenal[e.weapon].flight
         }
       }else if(type!=='missile'){
@@ -112,7 +112,7 @@ export function effects(scene,getAnchor,optics) {
     }
     if(type==='hit'||type==='kill'){
       if(type==='hit')armor(e,state.players[target],getAnchor)
-      surface(e,state.damageChunks)
+      surface(e,state.damageChunks,false,state.airspace)
     }
   }
 
@@ -130,12 +130,12 @@ export function effects(scene,getAnchor,optics) {
       e.age=Math.max(e.age,flight)
     }else if(p?.hp>0){
       e.to.set(p.x,p.y+1.6,p.z)
-      const visible=obstruction(e.body,e.to,0,state.damageChunks)
+      const visible=obstruction(e.body,e.to,0,state.damageChunks,state.airspace)
       if(visible<1)e.to.lerp(e.body,1-visible)
       else armor(e,p,getAnchor)
       if(e.age>=flight&&visible<1){
         e.surface=true
-        surface(e,state.damageChunks)
+        surface(e,state.damageChunks,false,state.airspace)
         if(e.surface)e.life=flight+1.22
       }
     }
@@ -153,7 +153,7 @@ export function effects(scene,getAnchor,optics) {
         e.type=''
         continue
       }
-      if(breached&&e.surface&&e.markLimit>0)surface(e,state.damageChunks)
+      if(breached&&e.surface&&e.markLimit>0)surface(e,state.damageChunks,false,state.airspace)
       e.age+=dt
       if(e.age>e.life)e.type=''
     }

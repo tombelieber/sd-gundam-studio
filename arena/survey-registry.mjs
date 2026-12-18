@@ -127,11 +127,63 @@ export const surveyRegistry = [
     // Additional structures and sampled podiums [x, z, width, depth, roof, optional base].
     boxes: []
   },
+  {
+    id: 13, // Wan Chai · 11-SW-9D
+    bounds: [5.709,140.962,170.323,265.64],
+    roof: 37.498,
+    sourceIds: [48,49,198,271,399,471,718,1212,1256,2485,3372,3565,3994,4573,5444,5662,6145,8002,11670,11722,11769,14132,14490,15658,15758,16012,17356,18708,19055,19186,19317,19319,19345,19473,19600,19838,20545,20641,20670,20735,21084,21233,21890,22260,22295,22534,22656,22742,22780,22781,22782],
+    outlineIndices: [692,818,819,820,1176,3134,3136,3137,3138,3141,3169,3199,3493,3494,3495,3496,3497,3498,3499,3500,3501,3502,3503,3504,3505,3847,3852],
+    landmarkKeys: [],
+    roofs: [],
+    // Contiguous spans [first, end) by original podium ID.
+    podiums: {},
+    // Additional structures and sampled podiums [x, z, width, depth, roof, optional base].
+    boxes: [[114.67,256.73,0.84,0.61,1.25]]
+  },
+  {
+    id: 14, // Exchange Square and Central · 11-SW-8D
+    bounds: [-176.187,151.876,-134.454,244.641],
+    roof: 36.513,
+    sourceIds: [26,32,33,35,39,44,64,241,249,250,808,1157,1199,1244,3016,7885,13023,13076,15026,15236,19869,19988,22464],
+    outlineIndices: [586,587,588,589,604,610,611,612,613,614,617,619,2823,2824,2826,2830,2834,2836,2841],
+    landmarkKeys: ["hsbc"],
+    roofs: [[589,4.83,5]],
+    // Contiguous spans [first, end) by original podium ID.
+    podiums: {},
+    // Additional structures and sampled podiums [x, z, width, depth, roof, optional base].
+    boxes: []
+  },
+  {
+    id: 5, // Admiralty · 11-SW-9C
+    bounds: [-146.048,143.678,56.742,267.74],
+    roof: 56.654,
+    sourceIds: [5,18,61,63,81,92,278,368,439,713,759,907,996,1286,1642,1893,3417,3815,6120,11411,11881,12017,12052,12820,12994,13073,13086,13178,13303,13526,13895,13956,14489,14994,15745,15907,16027,16309,16624,16727,16742,17193,17443,17835,17934,18439,18677,19308,19564,19628,19629,19737,19746,19748,19889,19970,20214,20231,20413,20588,20734,20920,21297,21298,21421,21491,22081,22454,22560,22773],
+    outlineIndices: [606,607,608,622,623,624,625,626,627,628,629,630,631,633,635,637,640,2833,2907,2908,2909,2910,2911,2912,2913,2914,2915,2916,2917,2918,2951,2952,2953,2954,2962,2969,2970,2973,3135,3139,3140],
+    landmarkKeys: [],
+    roofs: [[629,7.17]],
+    // Contiguous spans [first, end) by original podium ID.
+    podiums: {},
+    // Additional structures and sampled podiums [x, z, width, depth, roof, optional base].
+    boxes: [[-98.1,227.14,2.03,2.37,0.42],[-96.61,229.46,1.85,2.99,0.42],[-29.65,252,0.75,0.74,2.27],[-18.49,170.75,5.42,3.78,0.34],[-3.63,241.17,0.83,0.78,2.08],[5.7,229.44,0.83,0.83,1.82]]
+  },
+  {
+    id: 9, // China Ferry Terminal piers · 11-SW-4B
+    bounds: [-30.03,-224.07,37.119,-172.855],
+    roof: 2.267,
+    sourceIds: [12781],
+    outlineIndices: [673],
+    landmarkKeys: [],
+    roofs: [],
+    // Contiguous spans [first, end) by original podium ID.
+    podiums: {},
+    // Additional structures and sampled podiums [x, z, width, depth, roof, optional base].
+    boxes: []
+  },
 ]
 
 // Networked contact IDs are allocated only when a district gains geometry.
 // Append in order of activation, independently of visual streaming priority.
-export const surveyContactDistricts = [1,2,3,7,6,8,4].map(id => surveyRegistry.find(area => area.id === id))
+export const surveyContactDistricts = [1,2,3,7,6,8,4,13,5].map(id => surveyRegistry.find(area => area.id === id))
 
 const districts = new Map()
 const landmarks = new Map()

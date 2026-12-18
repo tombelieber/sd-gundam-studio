@@ -1,3 +1,4 @@
+import { ignition, conduit } from './audio-induction.mjs'
 import { linkPressure, wingPressure, fanPressure } from './audio-front.mjs'
 import { arsenal } from './arsenal.mjs'
 
@@ -73,6 +74,7 @@ export function shot(s) {
   s.flow(.003, 3.5, .58, [
     [0, 1890, 0], [.012, 2190, .86], [.024, 2530, 1], [.061, 3150, .5], [.088, 2260, 0]
   ])
+  ignition(s, false)
 }
 
 function repeat(s, left) {
@@ -92,10 +94,11 @@ function repeat(s, left) {
     [0, 310, 0], [.051, 277, .75], [.196, 177, .29], [.367, 101, .55], [.659, 70, 0]
   ])
   s.grit(.061, .328, 19, .47, .69)
-  s.flow(.043, 3.11, .79, [
+  s.flow(.043, 3.11, .93, [
     [0, 1820, 0], [.019, left ? 2290 : 2790, .87], [.061, left ? 3180 : 3450, 1],
     [.091, 2350, .61], [.136, 1470, 0]
   ], .34)
+  ignition(s, true, left ? -1 : 1)
 }
 
 export function dash(s) {
@@ -172,6 +175,7 @@ export const emitters = {
     ])
     s.grit(.263, .48, 24, .48, .39)
     linkPressure(s)
+    conduit(s)
   },
   remoteGun(s) {
     // Four pairs release into an airy cone, which narrows to a hot,

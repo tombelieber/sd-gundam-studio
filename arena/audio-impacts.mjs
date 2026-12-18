@@ -1,3 +1,5 @@
+import { clasp, rebound, contactScuff } from './audio-defense.mjs'
+
 // Two separate perspectives. The short, tactile layer is reserved for
 // confirmed contact. The target's structure can be heard across the arena
 // slightly later, after the initial crack and before the pressure subsides.
@@ -55,6 +57,7 @@ export const impacts = {
     s.flow(.021, 7.2, 1.16, [
       [0, 948, 0], [.012, 787, 1], [.047, 698, .63], [.17, 567, 0]
     ])
+    contactScuff(s)
   },
   cleave(s) {
     punch(s, 94, 1.17)
@@ -127,6 +130,7 @@ export const impacts = {
     s.flow(.04, 5.1, .94, [
       [0, 1340, 0], [.057, 1740, .84], [.157, 3620, 1], [.246, 4340, .43], [.531, 2480, 0]
     ])
+    rebound(s)
   },
   guard(s) {
     s.grit(0, .217, 13, .8, .55)
@@ -138,6 +142,7 @@ export const impacts = {
       [0, 644, 0], [.058, 1041, 1], [.167, 2310, .97], [.305, 3380, .52], [.604, 2500, 0]
     ])
     s.wash(.09, .411, 1.32, 3970, 893, .045)
+    clasp(s)
   },
   down(s) {
     // A pressure drop, tearing metal, then a brief, recognisable harmonic

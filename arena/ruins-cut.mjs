@@ -139,7 +139,7 @@ export function cutSurfaces(cell,mask,building) {
       const spans=wallSpans(band.outline,axis,at,lo[1-axis],hi[1-axis])
       for (const [a,b] of spans) {
         walls.push({
-          x:axis?a:at,z:axis?at:a,width:b-a,ux:axis,uz:1-axis,
+          bit,x:axis?a:at,z:axis?at:a,width:b-a,ux:axis,uz:1-axis,
           nx:axis?0:normal,nz:axis?normal:0,
           low,high,base:band.low,pitch:band.pitch,roomKind:band.roomKind,
           foundation:low===from?cell.plinth:undefined

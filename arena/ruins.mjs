@@ -6,6 +6,7 @@ import { chunkById,chunkNeighbor } from './chunk-layout.mjs'
 import { cutSurfaces, down, envelope, neighbors } from './ruins-cut.mjs'
 import { Masonry, stride } from './ruins-mesh.mjs'
 import { detail, hull } from './ruins-structure.mjs'
+import { bearingMask,core } from './ruins-core.mjs'
 import { rubble } from './ruins-rubble.mjs'
 import { ruinMaterial } from './ruins-light.mjs'
 
@@ -130,6 +131,7 @@ function destroyed(rows,previous) {
 }
 
 const closeRadius=[23,45,69],maxRadius=[206,325,465]
+const coreRadius=[36,48,64],coreRows=[24,48,96],sides=1|2|16|32
 const caps=[32_768,49_152,65_536],pieces=[32_768,65_536,131_072]
 
 export function ruins(scene,skyline) {
@@ -138,9 +140,9 @@ export function ruins(scene,skyline) {
   const last=new Vector3(),scratch=new Masonry()
   const cache=new Map()
   let broken=new Map(),rows,quality=2,dirty=true,pending=false
-  const queue=[],coarse=[],near=[]
+  const queue=[],coarse=[],near=[],cores=[]
 
-  function plan(position) {
+  function plan(position,recheck) {
     const items=[],plans=new Map()
     for (const building of broken.values()) {
       const {cell}=building
@@ -156,10 +158,19 @@ export function ruins(scene,skyline) {
       const {cell,mask,dist}=items[i]
       const prior=cache.get(cell.id)
       const row=prior?.mask===mask?prior:{mask,cell}
+      const extra=i<coreRows[quality] && dist<coreRadius[quality]**2 && !!(mask&sides)
+      if (extra && (recheck || row.bearing==null)) {
+        const bearing=bearingMask(cell.id,mask,broken)
+        if (bearing!==row.bearing) {
+          row.bearing=bearing
+          row.core=null
+        }
+      }
+      if (!extra) row.bearing=row.core=null
       const fine=dist<closeRadius[quality]**2 && i<48
       if (!fine) row.detail=null
       if (row.shape) plans.set(cell.building,row.shape)
-      queue.push({row,fine,plans})
+      queue.push({row,fine,extra,plans})
       cache.set(cell.id,row)
       keep.add(cell.id)
     }
@@ -173,7 +184,7 @@ export function ruins(scene,skyline) {
     broken.clear()
     rows=null
     dirty=true
-    near.length=coarse.length=queue.length=0
+    near.length=coarse.length=cores.length=queue.length=0
     pending=false
   }
 
@@ -197,10 +208,10 @@ export function ruins(scene,skyline) {
     if (weather?.sun) u.sun.value.copy(weather.sun)
     u.climate.value.set(weather?.cloud??0,weather?.night??0,weather?.lightning??0,weather?.wet??0)
     if (dirty || last.distanceToSquared(camera.position)>4) {
-      dirty=false
       last.copy(camera.position)
       queue.length=0
-      plan(last)
+      plan(last,dirty)
+      dirty=false
     } else if (!pending) return
 
     // Defer only generation. A close, expensive breach must never blink out
@@ -208,9 +219,9 @@ export function ruins(scene,skyline) {
     const deadline=performance.now()+1.2
     const maxBase=caps[quality]*stride,maxDetail=pieces[quality]*stride
     let coarseCount=0,nearCount=0,defer=false
-    coarse.length=near.length=0
+    coarse.length=near.length=cores.length=0
     pending=false
-    for (const {row,fine,plans} of queue) {
+    for (const {row,fine,extra,plans} of queue) {
       const {cell,mask}=row
       let built=false
       if (!row.base) {
@@ -226,6 +237,15 @@ export function ruins(scene,skyline) {
       coarseCount+=shell.sizeOf(row.base)
       if (coarseCount>maxBase) break
       if (row.base.length) coarse.push(row.base)
+      if (extra) {
+        if (!row.core && !defer) {
+          built=true
+          core(scratch,row.surface,row.bearing)
+          row.core=scratch.take()
+        }
+        if (!row.core) pending=true
+        else if (row.core.length) cores.push(row.core)
+      }
       if (fine && nearCount<maxDetail) {
         if (!row.detail) {
           if (defer) {pending=true;continue}
@@ -238,6 +258,12 @@ export function ruins(scene,skyline) {
         if (nearCount<=maxDetail && row.detail.length) near.push(row.detail)
       }
       if (built && performance.now()>deadline) defer=true
+    }
+    // Never evict a real cut, floor or ceiling for decorative structure.
+    for (const section of cores) {
+      coarseCount+=shell.sizeOf(section)
+      if (coarseCount>maxBase) break
+      coarse.push(section)
     }
     shell.draw(coarse)
     edges.draw(near)

@@ -1,4 +1,5 @@
 import { DECK_X, DECK_Z, ceilingAt, floorAt } from './map.mjs'
+import { matchLimits, easeBoundary } from './flight-limits.mjs'
 
 const motor = Symbol('flight')
 const radius = .92
@@ -7,26 +8,27 @@ const approach = (a, b, force) => a + clamp(b - a, -force, force)
 
 // Sweep both axes in small steps through the surviving wall cells so a
 // cruising pilot can slide along a facade but never cross a narrow parapet.
-function travel(p, dt, damageChunks, floor = floorAt(p.x, p.z, radius, damageChunks, p.y)) {
+function travel(p, dt, damageChunks, airspace, floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)) {
+  const {x:halfWidth,z:halfDepth,y:ceiling} = airspace ?? matchLimits
   const n = Math.max(1, Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy), Math.abs(p.vz)) * dt / .7))
   const fall = p.vy
   for (let i = 0; i < n; i++) {
-    const x = clamp(p.x + p.vx * dt / n, -560, 560)
-    const z = clamp(p.z + p.vz * dt / n, -440, 440)
+    const x = clamp(p.x + p.vx * dt / n, -halfWidth, halfWidth)
+    const z = clamp(p.z + p.vz * dt / n, -halfDepth, halfDepth)
     // Small grades on roads and the hillside should not behave like
     // vertical walls. Do not pull airborne pilots up onto nearby roofs.
     const step = p.y <= floor + .001 && p.vy <= 0 ? .24 : .001
-    if (p.y + step >= floorAt(x, p.z, radius, damageChunks, p.y)) p.x = x
+    if (p.y + step >= floorAt(x, p.z, radius, damageChunks, p.y, 3.2, airspace)) p.x = x
     else p.vx = 0
-    if (p.y + step >= floorAt(p.x, z, radius, damageChunks, p.y)) p.z = z
+    if (p.y + step >= floorAt(p.x, z, radius, damageChunks, p.y, 3.2, airspace)) p.z = z
     else p.vz = 0
-    if (Math.abs(p.x) === 560 && p.x * p.vx > 0) p.vx = 0
-    if (Math.abs(p.z) === 440 && p.z * p.vz > 0) p.vz = 0
-    floor = floorAt(p.x, p.z, radius, damageChunks, p.y)
+    if (Math.abs(p.x) === halfWidth && p.x * p.vx > 0) p.vx = 0
+    if (Math.abs(p.z) === halfDepth && p.z * p.vz > 0) p.vz = 0
+    floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
     // Check both elevated slabs and surviving floors above a breach.
     const top = p.vy > 0
-      ? Math.min(155, ceilingAt(p.x, p.z, radius, damageChunks, p.y) - 3.2)
-      : 155
+      ? Math.min(ceiling, ceilingAt(p.x, p.z, radius, damageChunks, p.y, airspace) - 3.2)
+      : ceiling
     p.y = Math.abs(p.y - floor) <= step && p.vy <= 0 ? floor : clamp(p.y + p.vy * dt / n, floor, top)
     if (p.y === floor || p.y === top) p.vy = 0
   }
@@ -39,12 +41,12 @@ export function resetMotion(p) {
 
 // Shared by the authoritative step and the local input predictor. Transient
 // button edges and cooldowns live on the pilot, outside the wire snapshot.
-export function move(p, input, dt, flight = false, damageChunks) {
+export function move(p, input, dt, flight = false, damageChunks, airspace) {
   const m = p[motor] ??= {
     jump: false, boost: p.dashing, rest: 0, dash: 0, delay: 0, lift: 0, airJump: true
   }
   const cruise = flight || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
-  const floor = floorAt(p.x, p.z, radius, damageChunks, p.y)
+  const floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
   const grounded = p.y <= floor + .001
   if (grounded) m.airJump = true
   const start = input.boost && !m.boost && m.rest <= 0 && (cruise || p.boost >= 20)
@@ -90,29 +92,34 @@ export function move(p, input, dt, flight = false, damageChunks) {
   else if (cruise && m.lift <= 0) p.vy = approach(p.vy, speed * mz * Math.sin(pitch), dt * 115)
   else p.vy = Math.max(-35, p.vy - 35 * dt)
 
+  if (airspace) easeBoundary(p, airspace, dt)
   const drain = (input.jump ? 26 : 0) + (p.dashing && m.dash <= 0 ? 27 : 0)
   if (flight) p.boost = 100
   else if (drain && !cruise) {
     p.boost = Math.max(0, p.boost - drain * dt)
     m.delay = .45
   } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
-  return (start ? 1 : 0) | (travel(p, dt, damageChunks, floor) ? 2 : 0)
+  const landed = travel(p, dt, damageChunks, airspace, floor)
+  // Holding boost at the stop must not leave a stationary suit in a sprint.
+  if (airspace && p.dashing && Math.min(airspace.x-Math.abs(p.x), airspace.z-Math.abs(p.z), airspace.y-p.y)<.6 &&
+    Math.hypot(p.vx,p.vy,p.vz)<8) p.dashing = false
+  return (start ? 1 : 0) | (landed ? 2 : 0)
 }
 
 // Displacements from a melee connect or knockback use the same collision
 // path as regular movement. They don't add to the next frame's velocity.
-export function displace(p, dx, dz, dy = 0, damageChunks) {
+export function displace(p, dx, dz, dy = 0, damageChunks, airspace) {
   const { vx, vy, vz } = p
   p.vx = dx
   p.vz = dz
   p.vy = dy
-  travel(p, 1, damageChunks)
+  travel(p, 1, damageChunks, airspace)
   Object.assign(p, { vx, vy, vz })
 }
 
 // Round body contacts taper off near the feet and helmet. Cap correction
 // so a fast boost can slip past a crowded doorway without launching allies.
-export function separate(players, damageChunks) {
+export function separate(players, damageChunks, airspace) {
   for (let i = 0; i < players.length; i++) {
     const a = players[i]
     if (!a.hp) continue
@@ -128,8 +135,8 @@ export function separate(players, damageChunks) {
       const push = Math.min(.4, (gap - d) / 2)
       const x = d ? push * dx / d : push
       const z = d ? push * dz / d : 0
-      displace(a, x, z, 0, damageChunks)
-      displace(b, -x, -z, 0, damageChunks)
+      displace(a, x, z, 0, damageChunks, airspace)
+      displace(b, -x, -z, 0, damageChunks, airspace)
     }
   }
 }

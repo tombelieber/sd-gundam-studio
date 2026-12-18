@@ -222,7 +222,7 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       if(p.hp<=0||cameraPosition.distanceToSquared(p)>215**2)continue
       const speed=Math.hypot(p.vx,p.vy,p.vz)
       const close=p.id===me.id&&!cockpit
-      const height=close||speed>1?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y):0
+      const height=close||speed>1?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace):0
       const thrust=p.dashing||Math.abs(p.vy)>1.2||speed>22||(speed>1&&height>.22)
       const power=p.dashing?1:thrust?Math.max(clamp(speed/30),clamp(p.vy/19)):0
       jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
