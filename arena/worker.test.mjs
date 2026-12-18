@@ -1,3 +1,4 @@
+import {hintForKey} from './network-regions.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {registerHooks} from 'node:module'
@@ -52,7 +53,7 @@ function harness(t) {
   const rooms = {
     idFromName: name => name,
     get(key, options) {
-      assert.equal(options.locationHint, 'apac')
+      assert.equal(options.locationHint, hintForKey(key))
       probes.push(key)
       if (!shards.has(key)) shards.set(key, new BattleRoom())
       return shards.get(key)
@@ -94,7 +95,7 @@ test('an old client gets the reload message before assignment and releases its h
   s.input([protocol - 1, 0, 'Previous'])
   assert.deepEqual(s.packets, [['error', 'Invalid pilot or outdated client']])
   assert.equal(s.reason, 'Invalid pilot or outdated client')
-  assert.equal(shards.get('public/0').matches.size, 0)
+  assert.equal(shards.get('v2/public/0').matches.size, 0)
 })
 
 test('invalid hand bits or a weapon outside the loadout cannot enter the simulation', async t => {
@@ -104,7 +105,7 @@ test('invalid hand bits or a weapon outside the loadout cannot enter the simulat
     s.hello()
     s.input([1, 0, 0, 0, 0, bits, weapon])
     assert.equal(s.reason, 'Invalid command')
-    assert.equal(shards.get('relay/0').matches.size, 0)
+    assert.equal(shards.get('v2/relay/0').matches.size, 0)
   }
 })
 
@@ -125,7 +126,7 @@ test('a pilot cannot submit building damage as a command or attach it to movemen
   witness.leave()
 })
 
-const pools = [['quick', 'public/0'], ['relay', 'relay/0']]
+const pools = [['quick', 'v2/public/0'], ['relay', 'v2/relay/0']]
 for (const [room, key] of pools) for (const limit of ['time', 'score']) {
   test(room + ' seat is rechecked at hello after crossing the ' + limit + ' threshold', async t => {
     const {open, shards, advance} = harness(t)
@@ -202,7 +203,7 @@ test('relay fills four separate public rooms and does not consume a deck seat', 
   for (let i = 0; i < 40; i++) holds.push(await open('relay'))
   assert.deepEqual((await open('relay')).packets, [['error', 'All matches are busy']])
   const deck = await open()
-  assert.deepEqual([...shards.keys()], ['relay/0', 'relay/1', 'relay/2', 'relay/3', 'public/0'])
+  assert.deepEqual([...shards.keys()], ['v2/relay/0', 'v2/relay/1', 'v2/relay/2', 'v2/relay/3', 'v2/public/0'])
   deck.hello()
   holds[0].hello()
   assert.equal(decodeFrame(deck.packets[1][1]).relay, undefined)
@@ -216,16 +217,16 @@ test('a relay ending during the handshake releases the hold and stays in its own
   const {open, shards, advance} = harness(t)
   const first = await open('relay')
   first.hello()
-  const match = shards.get('relay/0').matches.get('relay')
+  const match = shards.get('v2/relay/0').matches.get('relay')
   const hold = await open('relay')
   Object.assign(match.state, {time: 179.99, remaining: .01, score: [61, 55]})
   const next = await open('relay')
   next.hello()
-  assert.deepEqual([...shards.keys()], ['relay/0', 'relay/1'])
+  assert.deepEqual([...shards.keys()], ['v2/relay/0', 'v2/relay/1'])
   advance(34)
   assert.deepEqual(hold.packets, [['error', 'Match nearly over. Try again.']])
   assert.equal(decodeFrame(first.packets.at(-1)[1]).winner, 0)
-  assert.equal(shards.get('relay/0').matches.size, 0)
+  assert.equal(shards.get('v2/relay/0').matches.size, 0)
   assert.equal(decodeFrame(next.packets.at(-1)[1]).relay, true)
   next.leave()
 })
@@ -362,7 +363,7 @@ test('account identity, duplicate admission, session expiry and logout reach liv
   const id = 'B'.repeat(43)
   const first = await open('relay', '砲手', id, 100)
   first.hello('Substituted')
-  const shard = shards.get('relay/0')
+  const shard = shards.get('v2/relay/0')
   const room = shard.matches.get('relay')
   assert.equal(room.state.players[0].name, '砲手')
   const duplicate = await open('relay', '砲手', id)
@@ -376,4 +377,101 @@ test('account identity, duplicate admission, session expiry and logout reach liv
   shard.revoke(session.pilot.session)
   assert.equal(next.reason, 'Sign in again')
   assert.equal(shard.matches.size, 0)
+})
+const MATCH = 'air-' + 'a'.repeat(32)
+
+test('fast client auto-joins, ignores first matching legacy hello, keeps server name, and acks input', async (t) => {
+  const { open, advance } = harness(t)
+  const sock = await open(`${MATCH}?v=3&role=1`, 'Ace')
+
+  assert.equal(sock.packets.length, 2)
+  assert.equal(sock.packets[0][0], 'ready')
+  const id = sock.packets[0][1]
+  assert.ok(Number.isInteger(id))
+  assert.equal(sock.packets[1][0], 0)
+  assert.equal(sock.packets[1][1][8][id][2], 1)
+  assert.equal(sock.packets[1][1][8][id][3], 'Ace')
+  assert.equal(sock.reason, undefined)
+
+  sock.input([protocol, 1, 'Untrusted'])
+  assert.equal(sock.reason, undefined)
+  assert.equal(sock.packets.length, 2)
+
+  sock.input([1, 0, 0, 0, 0, 0, 2])
+  advance(34)
+
+  const last = sock.packets.at(-1)
+  assert.equal(last[0], 1)
+  assert.equal(last[1][8][id][2], 1)
+  assert.equal(last[1][8][id][3], 'Ace')
+  assert.equal(sock.reason, undefined)
+})
+
+test('fast client closes on second legacy hello echo', async (t) => {
+  const { open } = harness(t)
+  const sock = await open(`${MATCH}?v=3&role=1`, 'Echo')
+
+  assert.equal(sock.packets.length, 2)
+  sock.input([protocol, 1, 'Untrusted'])
+  assert.equal(sock.reason, undefined)
+
+  sock.input([protocol, 1, 'Untrusted'])
+  assert.equal(sock.reason, 'Invalid command')
+})
+
+test('fast client closes on legacy hello role mismatch', async (t) => {
+  const { open } = harness(t)
+  const sock = await open(`${MATCH}?v=3&role=1`, 'Mismatch')
+
+  assert.equal(sock.packets.length, 2)
+  sock.input([protocol, 0, 'Untrusted'])
+  assert.equal(sock.reason, 'Invalid command')
+})
+
+test('legacy client without query waits for hello', async (t) => {
+  const { open } = harness(t)
+  const sock = await open(MATCH, 'Legacy')
+
+  assert.equal(sock.packets.length, 0)
+  assert.equal(sock.reason, undefined)
+
+  sock.hello()
+  assert.equal(sock.packets.length, 2)
+  assert.equal(sock.packets[0][0], 'ready')
+  const id = sock.packets[0][1]
+  assert.ok(Number.isInteger(id))
+  assert.equal(sock.packets[1][0], 0)
+  assert.equal(sock.packets[1][1][8][id][2], 0)
+  assert.equal(sock.packets[1][1][8][id][3], 'Legacy')
+})
+
+test('duplicate account with same 43-char ID yields Already playing', async (t) => {
+  const { open } = harness(t)
+  const accountId = 'u'.repeat(43)
+
+  const first = await open(`${MATCH}?v=3&role=1`, 'First', accountId)
+  assert.equal(first.packets[0][0], 'ready')
+
+  const dup = await open(`${MATCH}?v=3&role=1`, 'Second', accountId)
+  assert.deepEqual(dup.packets[0], ['error', 'Already playing'])
+  assert.equal(first.reason, undefined)
+})
+
+test('revoked fast socket cannot rejoin by delayed hello', async (t) => {
+  const { open, shards } = harness(t)
+  const sock = await open(`${MATCH}?v=3&role=1`, 'Revoked')
+
+  assert.equal(sock.packets[0][0], 'ready')
+  const id = sock.packets[0][1]
+  const room = shards.values().next().value
+  const knownDigest = room.matches.get(MATCH).slots[id].pilot.session
+  assert.ok(knownDigest)
+
+  room.revoke(knownDigest)
+  assert.ok(typeof sock.reason === 'string' && sock.reason.length > 0)
+  const packetsAfterRevoke = sock.packets.length
+
+  sock.input([protocol, 1, 'Revoked'])
+  assert.equal(sock.packets.length, packetsAfterRevoke)
+  assert.ok(!room.matches.get(MATCH)?.slots?.[id])
 })

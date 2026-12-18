@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { liftPlume, plume } from './fx-afterburn.mjs'
 import { transparentLight } from './fx-brush.mjs'
 import { floorAt } from './map.mjs'
 import { V,local,clamp,seed,ice,blue,coral,gold,fog,east,north } from './fx-shapes.mjs'
@@ -91,6 +92,7 @@ function trail(){
 }
 export function flight(scene,{line,sprite,ring},getAnchor) {
   const shield=barriers(scene)
+  const nozzles=plume(T,scene)
   const wakes=Array.from({length:20},trail)
   const a=V(),b=V(),engine=V(),wing=V(),axis=V()
   function condensation(wake,t,power,color,eye) {
@@ -131,7 +133,7 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       a.copy(b)
     }
   }
-  function jets(p,sign,t,power,speed,enemy,reduced,eye) {
+  function jets(p,sign,t,power,speed,enemy,reduced,eye,close,height) {
     const side=sign===1?'R':'L'
     const socket=getAnchor?.(p.id,'jet'+side)
     if(socket)engine.copy(socket)
@@ -140,7 +142,8 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
     const wake=wakes[p.id*2+(sign>0?1:0)]
     const phase=p.id*1.37+sign*4.3+(reduced?0:t*12.3)
     const pump=reduced?0:Math.sin(phase)*.064+Math.sin(phase*1.73)*.037
-    if(power<=.04){
+    const lift=close&&height>.1?liftPlume(p.vx,p.vy,p.vz,height,p.dashing,t,sign,p.id,reduced):0
+    if(power<=.04&&lift<=.01){
       // The two vertically stacked nozzles remain live without laying an
       // exhaust cone over the lower back, heel lift and planted leg.
       wake.last=-1
@@ -149,7 +152,7 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       return
     }
     const size=.086+power*(p.dashing?2.98:1.61)+pump*power
-    const density=p.dashing?1:.16+.66*power
+    const density=(p.dashing?1:.16+.66*power)*(close?.72:1)
     // Keep thrust behind the backpack. Banking deflects the plume, while
     // the residual vapour records the actual curved path through the city.
     axis.set(-Math.sin(p.yaw)+Math.cos(p.yaw)*sign*.27,-.55+sign*.028,
@@ -159,7 +162,22 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       axis.z-=.84*p.vz/speed
       axis.y-=.9*p.vy/speed
     }
-    axis.normalize()
+    if(close){
+      // The stacked bells gimbal down to hold altitude, then trail the
+      // bank as the manoeuvring jets give way to forward thrust.
+      const vertical=lift*(1-power)
+      axis.y-=vertical*2.95
+      axis.normalize()
+      const fuel=Math.max(lift,power)
+      const length=Math.max(size,.15+lift*2.88)
+      nozzles.emit(engine,axis,.26+fuel*.48,length, .047+fuel*.086,p.id,sign,p,eye)
+      if(power<=.04){
+        const core=.14+.017*lift
+        sprite(engine,core,core,ice,.446+pump*.71)
+        wake.last=-1
+        return
+      }
+    }else axis.normalize()
     const r=.059+power*(p.dashing?.24:.176)
     b.copy(engine).addScaledVector(axis,size)
     line(engine,b,r*1.82,.083,enemy?coral:blue,.59*density,.035)
@@ -167,7 +185,7 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
     a.lerpVectors(engine,b,.62)
     line(engine,a,r,.036,color,1.23*density,.24*density)
     const core=.14+.42*power
-    sprite(engine,core,core,color,density*1.07,1,.02)
+    sprite(engine,core,core,color,p.dashing?1.07:density*1.07,1,.02)
     // Compressed hot cells and thin off-axis fragments.
     for(let i=0;i<3;i++){
       const k=.085+.093*i+.016*Math.sin(phase+2.1*i)
@@ -196,17 +214,19 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       condensation(wake,t,reduced?power*.45:power,color,eye)
     }else wake.last=-1
   }
-  function update(state,me,t,camera,reduced=false) {
+  function update(state,me,t,camera,reduced=false,cockpit=false) {
+    nozzles.reset(reduced?0:t)
     shield.update(state.players,me,t)
     const cameraPosition=camera.position
     for(const p of state.players){
       if(p.hp<=0||cameraPosition.distanceToSquared(p)>215**2)continue
       const speed=Math.hypot(p.vx,p.vy,p.vz)
-      const thrust=p.dashing||Math.abs(p.vy)>1.2||speed>22
-        ||(speed>1&&p.y>floorAt(p.x,p.z,.92,state.damageChunks,p.y)+.22)
+      const close=p.id===me.id&&!cockpit
+      const height=close||speed>1?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y):0
+      const thrust=p.dashing||Math.abs(p.vy)>1.2||speed>22||(speed>1&&height>.22)
       const power=p.dashing?1:thrust?Math.max(clamp(speed/30),clamp(p.vy/19)):0
-      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition)
-      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition)
+      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
+      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
       if(p.invuln>0){
         const gain=clamp(p.invuln*2)*(p.id===me.id?.17:.32)
         const start=reduced?0:t*.69
@@ -216,10 +236,12 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
         }
       }
     }
+    nozzles.commit()
   }
   function clear(){
+    nozzles.reset(0)
     for(const wake of wakes)wake.last=-1
     shield.update([],null,0)
   }
-  return {update,clear,dispose:shield.dispose}
+  return {update,clear,dispose(){nozzles.dispose();shield.dispose()}}
 }

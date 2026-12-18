@@ -51,7 +51,10 @@ test('combat light uses fixed geometry even when deferred events arrive together
   }
   const pile=Array.from({length:180},(_,i)=>event('burst',i%10))
   frame(pile)
-  assert.equal(scene.children.length,4)
+  assert.equal(scene.children.length,5)
+  const nozzles=scene.getObjectByName('Backpack nozzles')
+  assert.ok(nozzles?.isInstancedMesh)
+  assert.equal(nozzles.instanceMatrix.count,2)
   assert.ok(scene.getObjectByName('Combat fragments'))
   assert.equal(scene.getObjectByName('Vanguard fields').count,10)
   const buffers=scene.children.map(o=>o.geometry.attributes.position.array)

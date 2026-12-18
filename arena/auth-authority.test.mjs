@@ -67,3 +67,178 @@ test('a signed-out session is anonymous and never cached',async()=>{
   assert.deepEqual(await res.json(),{pilot:null})
   assert.match(res.headers.get('cache-control'),/no-store/)
 })
+const HEX32 = "0123456789abcdef0123456789abcdef"
+const ROUTES = [
+  "quick",
+  "relay",
+  `air-${HEX32}`,
+  HEX32,
+  `r0-${HEX32}`,
+  `air-r3-${HEX32}`,
+]
+const VALID_QUERY = "?v=3&role=0"
+const MALFORMED_QUERIES = [
+  "?v=4&role=0",
+  "?role=0",
+  "?v=3&role=3",
+  "?v=3&v=3&role=0",
+  "?role=0&v=3",
+  "?v=3&role=0&name=Spoofed",
+  "?v=%33&role=0",
+]
+
+const positiveEnv = (ROOMS = { idFromName: wrong, get: wrong }) => ({
+  PILOTS: {
+    idFromName: (k) => k,
+    get: () => ({
+      admit: async () => ({
+        id: "A".repeat(43),
+        name: "Server",
+        expiresAt: Date.now() + 60000,
+      }),
+    }),
+  },
+  ROOMS,
+})
+
+test("anonymous rejects valid routes", async () => {
+  for (const route of ROUTES) {
+    const res = await worker.fetch(room(`${route}${VALID_QUERY}`), anonymous)
+    assert.equal(res.status, 401)
+  }
+})
+
+test("anonymous rejects malformed queries", async () => {
+  for (const route of ROUTES) {
+    for (const query of MALFORMED_QUERIES) {
+      const res = await worker.fetch(
+        room(`${route}${query}`, { Cookie: cookie }),
+        anonymous,
+      )
+      assert.equal(res.status, 401)
+    }
+  }
+})
+
+test("authorized rejects malformed fast queries", async () => {
+  const env = positiveEnv()
+  for (const route of ROUTES) {
+    for (const query of MALFORMED_QUERIES) {
+      const res = await worker.fetch(
+        room(`${route}${query}`, { Cookie: cookie }),
+        env,
+      )
+      assert.equal(res.status, 400)
+    }
+  }
+})
+
+test("authorized forwards sanitized pilot entry", async () => {
+  const spoofedHeader = encodeURIComponent(
+    JSON.stringify({ id: "B".repeat(43), name: "Spoofed", colo: "SFO" }),
+  )
+  for (const route of ROUTES) {
+    let forwarded = null
+    const env = positiveEnv({
+      idFromName: (k) => k,
+      get: () => ({
+        fetch: (request) => {
+          forwarded = request
+          return new Response(null, { status: 403 })
+        },
+      }),
+    })
+    const req = room(`${route}${VALID_QUERY}`, {
+      Cookie: cookie,
+      "X-Pilot-Entry": spoofedHeader,
+    })
+    Object.defineProperty(req, "cf", { value: { colo: "HKG" } })
+
+    const res = await worker.fetch(req, env)
+    assert.equal(res.status, 403)
+    assert.ok(forwarded)
+    assert.notEqual(forwarded, req)
+    assert.equal(forwarded.headers.get("Cookie"), null)
+
+    const rawEntry = forwarded.headers.get("X-Pilot-Entry")
+    assert.ok(rawEntry)
+    assert.notEqual(rawEntry, spoofedHeader)
+
+    const entry = JSON.parse(decodeURIComponent(rawEntry))
+    assert.equal(entry.id, "A".repeat(43))
+    assert.equal(entry.name, "Server")
+    assert.equal(entry.colo, "HKG")
+  }
+})
+
+test("authorized omits spoofed colo without cf", async () => {
+  const spoofedHeader = encodeURIComponent(
+    JSON.stringify({ id: "B".repeat(43), name: "Spoofed", colo: "SFO" }),
+  )
+  let forwarded = null
+  const env = positiveEnv({
+    idFromName: (k) => k,
+    get: () => ({
+      fetch: (request) => {
+        forwarded = request
+        return new Response(null, { status: 403 })
+      },
+    }),
+  })
+  const req = room(`quick${VALID_QUERY}`, {
+    Cookie: cookie,
+    "X-Pilot-Entry": spoofedHeader,
+  })
+
+  const res = await worker.fetch(req, env)
+  assert.equal(res.status, 403)
+  assert.ok(forwarded)
+  assert.equal(forwarded.headers.get("Cookie"), null)
+
+  const entry = JSON.parse(
+    decodeURIComponent(forwarded.headers.get("X-Pilot-Entry")),
+  )
+  assert.equal(entry.name, "Server")
+  assert.notEqual(entry.colo, "SFO")
+  assert.ok(entry.colo === undefined || entry.colo === null)
+})
+
+test("revoked account aborts public retry", async () => {
+  let admitCalls = 0
+  let roomAttempts = 0
+  const env = {
+    PILOTS: {
+      idFromName: (k) => k,
+      get: () => ({
+        admit: async () => {
+          admitCalls += 1
+          if (admitCalls === 1) {
+            return {
+              id: "A".repeat(43),
+              name: "Server",
+              expiresAt: Date.now() + 60000,
+            }
+          }
+          return null
+        },
+      }),
+    },
+    ROOMS: {
+      idFromName: (k) => k,
+      get: () => ({
+        fetch: () => {
+          roomAttempts += 1
+          return new Response(null, { status: 409 })
+        },
+      }),
+    },
+  }
+
+  const res = await worker.fetch(
+    room(`quick${VALID_QUERY}`, { Cookie: cookie }),
+    env,
+  )
+  assert.equal(res.status, 401)
+  assert.equal(roomAttempts, 1)
+  assert.equal(admitCalls, 2)
+})

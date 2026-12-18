@@ -134,34 +134,75 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow){
   g.restore()
 }
 
+function delay(ms){
+  if(!Number.isFinite(ms)||ms<0)return '—'
+  return ms<1?'<1 ms':Math.round(ms)+' ms'
+}
+
+// Only the transport knows which local trigger produced an authoritative shot.
+// Never substitute a command acknowledgement or an assumed network location.
+export function networkReadout(state,online){
+  const code=state.edgeColo
+  const edge=online&&typeof code==='string'&&/^[A-Z]{3}$/.test(code)?code:'—'
+  return {edge,shot:online?delay(state.shotMs):'—'}
+}
+
 export function readings(state,opts,zh){
-  const ping=Number.isFinite(state.rtt)&&state.rtt>0?Math.round(state.rtt)+' ms':'—'
+  const online=opts.online??(state.rtt!=null)
+  const ping=online&&state.rtt>0?delay(state.rtt):'—'
   const fps=Number.isFinite(opts.fps)&&opts.fps>0?Math.round(opts.fps):'—'
-  const online=opts.online||state.rtt!=null
   const tail=Number.isFinite(opts.p95)&&opts.p95>0?opts.p95.toFixed(1)+' ms':'—'
   const tier=(zh?['低','中','高']:['LOW','MED','HIGH'])[opts.quality]??'—'
   return {fps,ping,online,tail,tier}
 }
 
-// FPS and the network round trip are always visible. Percentiles and the
-// renderer tier are an optional second line, independent of the controls tips.
+const label='#b5d0df'
+const detail='#081b2be9'
+
+// Preserve the same footprint on narrow touch screens and in the cockpit.
+function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
+  plate(g,x,y,146,19,ink,3)
+  type(g,fps,x+30,y+10,16,white,'right',24)
+  type(g,'FPS',x+34,y+10,11,label,'left')
+  type(g,tier,x+74,y+10,12,blue,'center',30)
+  plate(g,x+94,y+4,1,11,'#69899f',1)
+  type(g,zh?'節點':'EDGE',x+98,y+10,11,label,'left',20)
+  type(g,edge,x+140,y+10,13,edge==='—'?label:white,'right',20)
+  plate(g,x-2,y+21,146,31,detail,4)
+  function column(cx,key,value,tint){
+    type(g,key,x+cx+1,y+29,11,label,'center',42)
+    type(g,value,x+cx-1,y+44,14,value==='—'?label:tint,'center',42)
+  }
+  column(25,'P95',tail,white)
+  column(73,zh?'輸入確認':'INPUT ACK',ping,white)
+  column(121,zh?'開火確認':'SHOT ACK',shot,blue)
+  plate(g,x+48,y+25,1,22,'#54788c',2)
+  plate(g,x+96,y+25,1,22,'#54788c',2)
+}
+
+// Input ACK measures a command round trip including server scheduling.
+// Shot ACK ends at the matching authoritative local discharge event.
 export function metrics(g,x,y,state,opts,zh){
-  const {fps,ping,online,tail,tier}=readings(state,opts,zh)
-  const color='#b5d0df'
+  const data=readings(state,opts,zh)
+  const {fps,ping,online,tail,tier}=data
+  if(online&&opts.diagnostics){
+    advanced(g,x,y,data,networkReadout(state,online),zh)
+    return
+  }
   plate(g,x,y,146,27,ink,4)
   type(g,fps,x+31,y+14,17,white,'right',25)
-  type(g,'FPS',x+35,y+14,12,color,'left')
+  type(g,'FPS',x+35,y+14,12,label,'left')
   plate(g,x+59,y+6,1,15,'#6e94a7',2)
   if(online){
-    type(g,zh?'延遲':'PING',x+69,y+14,12,color,'left',27)
-    type(g,ping,x+137,y+14,15,white,'right',43)
+    type(g,zh?'輸入確認':'INPUT ACK',x+66,y+14,11,label,'left',39)
+    type(g,ping,x+140,y+14,15,white,'right',33)
   }else{
     plate(g,x+75,y+11,5,5,blue,1)
     type(g,zh?'本機':'LOCAL',x+107,y+14,14,blue)
   }
   if(opts.diagnostics){
-    plate(g,x-2,y+29,146,23,'#05182bce',4)
-    type(g,'P95',x+9,y+41,12,color,'left')
+    plate(g,x-2,y+29,146,23,detail,4)
+    type(g,'P95',x+9,y+41,12,label,'left')
     type(g,tail,x+37,y+41,14,white,'left',59)
     type(g,tier,x+134,y+41,13,blue,'right')
   }

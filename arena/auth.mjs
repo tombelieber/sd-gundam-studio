@@ -1,5 +1,8 @@
 import {checkSite,HttpError,isToken,readBody,readToken,reply,sessionCookie} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
+import {preferredRegion} from './network-regions.mjs'
+import {ingressColo} from './network-fast.mjs'
+import {sessionTag} from './auth-binding.mjs'
 
 const codes={invalid:400,expired:401,unverified:403,rate:429,unavailable:503}
 const sessionPath='/auth/session',logoutPath='/auth/logout'
@@ -20,8 +23,11 @@ export async function authRequest(request,env) {
     if(path===sessionPath){
       const token=readToken(request,site)
       if(!token)return reply({pilot:null})
-      const state=await accounts(env,site).session(await hash(token))
-      return reply(state)
+      const digest=await hash(token)
+      const state=await accounts(env,site).session(digest)
+      if(!state.pilot)return reply({pilot:null})
+      return reply({pilot:state.pilot,expiresAt:state.expiresAt,
+        region:preferredRegion(request.cf),binding:await sessionTag(digest)})
     }
     const body=await readBody(request)
     if(path===logoutPath){
@@ -36,7 +42,9 @@ export async function authRequest(request,env) {
       :await db.verify(purpose,site.url.origin,body)
     if(result.error)return reply({error:result.error},codes[result.error]??503)
     if(step==='options')return reply({options:result.options,flow:result.flow})
-    return reply({pilot:result.pilot,expiresAt:result.expiresAt},200,sessionCookie(site,result.token))
+    return reply({pilot:result.pilot,expiresAt:result.expiresAt,
+      region:preferredRegion(request.cf),binding:await sessionTag(await hash(result.token))},
+      200,sessionCookie(site,result.token))
   }catch(error){
     if(error instanceof HttpError)return reply({error:'invalid'},error.status)
     return reply({error:'unavailable'},503)
@@ -57,7 +65,8 @@ export async function roomEntry(request,env,shard) {
     const session=await hash(token)
     const pilot=await accounts(env,site).admit(session,shard)
     if(!pilot||pilot.expiresAt<=Date.now())return reply({error:'expired'},401)
-    const entry={...pilot,session,issued}
+    const entry={...pilot,session,issued,colo:site.local?null:ingressColo(request.cf?.colo),
+      binding:await sessionTag(session)}
     return new Request(request.url,{headers:{
       Upgrade:'websocket',[header]:encodeURIComponent(JSON.stringify(entry))
     }})

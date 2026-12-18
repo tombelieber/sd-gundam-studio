@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { spectrum } from '../stage/spectrum.js'
+import { confirmedRibbon } from './shot-ribbon.mjs'
 import { swipeRibbon } from './saber-sweep.mjs'
 import { arsenal } from './arsenal.mjs'
 import { launch, hardpoints } from './fx-weapons.mjs'
@@ -35,7 +36,7 @@ export function armamentOptics(scene,getPilot){
   const rails=data.pulseLight.value.map((point,i)=>railOptics(scene,i,point))
   const sockets=Array.from({length:hardpoints.length},()=>({point:V(),serial:-1}))
   const dir=V(),target=V()
-  let ports=0,count=0,camera,reduced,inside,scale=unit
+  let ports=0,count=0,rays=0,camera,reduced,inside,scale=unit
   // Reserve all materials before the renderer's compile pass. Even a
   // delayed network snapshot cannot allocate tiles during the firefight.
   dir.set(0,0,1)
@@ -50,6 +51,7 @@ export function armamentOptics(scene,getPilot){
     clearLights()
   }
   function clearLights(){
+    while(rays)columns[cap-rays--].visible=false
     color.clear()
     trails.clear()
     edges.clear()
@@ -68,7 +70,7 @@ export function armamentOptics(scene,getPilot){
   }
   function emit(kind,origin,end,t,hold,seed,size){
     const length=dir.subVectors(end,origin).length()
-    if(count>=cap||length<.018||t<-.43||t>hold+.54)return
+    if(count+rays>=cap||length<.018||t<-.43||t>hold+.54)return
     dir.multiplyScalar(1/length)
     color.emit(kind,origin,dir,t,hold,seed,size*scale,length)
     const band=columns[count++]
@@ -146,6 +148,15 @@ export function armamentOptics(scene,getPilot){
     // Newest first in the effects queue. Prevent an older charge or a
     // retried snapshot from lighting the same physical socket a second time.
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
+      if(e.confirmation&&i<2){
+        if(count+rays<cap){
+          const live=t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon
+          const at=live&&getAnchor?.(e.id,hardpoints[i])
+          if(at)e.ports[i].copy(at)
+          confirmedRibbon(columns[cap-++rays],e.ports[i],e.to,t,i,scale,inside)
+        }
+        continue
+      }
       if(ports&(1<<i))continue
       ports|=1<<i
       const socket=sockets[i]
@@ -157,6 +168,16 @@ export function armamentOptics(scene,getPilot){
         if(live)socket.point.copy(live)
       }
       const start=socket.point
+      if(e.preview&&!prime){
+        // Zero-length Studio discharge. The muzzle can light its own
+        // armour, but only a room event may supply a ribbon endpoint.
+        const age=Math.max(.061,t*2.03+.031)
+        if(count+rays<cap&&age<.8){
+          color.emit('mint',start,e.forward,age,i?.329:.27,i?.31:3.72,1.09*scale,0)
+          count++
+        }
+        continue
+      }
       if(i>=5)remote(e,t,i,start,prime,sourceTime)
       else{
         if(prime)target.copy(start).add(e.forward)

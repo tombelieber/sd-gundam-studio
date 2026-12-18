@@ -139,3 +139,40 @@ test('late deliveries retain a bounded, depth-tested pool and quiet mode suppres
   assert.equal(scene.children.length,0)
   assert.equal(scene.userData.armamentLights,undefined)
 })
+
+test('local muzzle lights only the authored socket until a server ray arrives',()=>{
+  for(const inside of [false,true])for(const [weapon,hand] of [[2,1],[2,2],[9,1],[10,2]]){
+    const {frame,sockets,live,bands,target,event,gain,fx}=setup(weapon)
+    const start=hand===1?sockets.gunR:sockets.gunL
+    frame(.01,[{id:0,type:'shot',weapon,hand,seq:3,preview:true}],inside)
+    assert.equal(bands().length,0)
+    assert.equal(live('Corona').length,1)
+    assert.equal(gain.lightCount.value,1)
+    const light=gain.lightPoint.value[0]
+    assert.ok(new Vector3(light.x,light.y,light.z).distanceTo(start)<.16)
+    frame(.086,[],inside)
+    assert.equal(bands().length,0)
+    frame(.234,[{...event('shot'),hand,confirmation:true}],inside)
+    assert.equal(live('Corona').length,0)
+    assert.equal(gain.lightCount.value,0)
+    assert.equal(bands().length,1)
+    exact(bands()[0].origin.value,start)
+    exact(endpoint(bands()[0]),target)
+    frame(.51,[],inside)
+    assert.equal(bands().length,0)
+    fx.dispose()
+  }
+})
+
+test('a short round trip overlaps the first muzzle without a second flash or stale geometry',()=>{
+  const {frame,bands,target,event,live,gain,fx}=setup(2)
+  frame(.005,[{id:0,type:'shot',weapon:2,hand:1,preview:true,seq:1}])
+  frame(.012,[{...event('shot'),hand:1,confirmation:true}])
+  assert.equal(live('Corona').length,1)
+  assert.equal(gain.lightCount.value,1)
+  assert.equal(bands().length,1)
+  exact(endpoint(bands()[0]),target)
+  fx.clear()
+  assert.equal(live('Corona').length,0)
+  assert.equal(bands().length,0)
+})

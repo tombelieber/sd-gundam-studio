@@ -80,7 +80,8 @@ export function hangar(options,paths,actions){
   el('invite').onclick=()=>{
     if(!invite){
       const sky=relay()
-      return account.require(sky,'host',()=>ui.invite(codes[+sky]??=createRoom(sky)))
+      return account.require(sky,'host',(pilot,take)=>
+        ui.invite(codes[+sky]??=createRoom(sky,pilot.region),take))
     }
     invite=null
     const url=new URL(location.href)

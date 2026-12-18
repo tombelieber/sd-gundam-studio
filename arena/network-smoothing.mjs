@@ -44,7 +44,7 @@ function predictor() {
   function reconcile(p, lag) {
     // A server snapshot already includes one step of this command.
     // At low latency its end can even be ahead of the last rendered pose.
-    const delta = tick - clamp(lag, 0, .25)
+    const delta = tick - clamp(lag, 0, .45)
     const estimate = delta <= 0 ? atTime(history, clock + delta) : {
       x: local.x + local.vx * delta,
       y: local.y + local.vy * delta,
@@ -81,8 +81,13 @@ function predictor() {
     const steps = Math.ceil(dt / tick)
     for (let i = 0; i < steps; i++) move(local, input, dt / steps, false, frame.damageChunks)
     clock += dt
-    history.push({time: clock, x: local.x, y: local.y, z: local.z})
-    while (history.length > 64 || history[0].time < clock - .35) history.shift()
+    // Bound history by elapsed time as well as count. At 240 Hz a raw
+    // 64-pose ring would lose the origin of a 320 ms acknowledgement.
+    const sample = {time: clock, x: local.x, y: local.y, z: local.z}
+    const n = history.length
+    if (n > 1 && clock - history[n - 2].time < 1 / 60) history[n - 1] = sample
+    else history.push(sample)
+    while (history.length > 64 || history[0].time < clock - .55) history.shift()
     const {x, y, z, vx, vy, vz, dashing} = local
     const aiming = p.target >= 0 && input.lock
     return {
@@ -138,7 +143,9 @@ export function smoother() {
       }
       return predict(latest, p, input, dt, age > .3 || dt > .16)
     })
-    return {...latest, players, events: []}
+    const view = {...latest, players, events: []}
+    if (age > .3 && view.shotMs != null) view.shotMs = null
+    return view
   }
   return {push, sample}
 }

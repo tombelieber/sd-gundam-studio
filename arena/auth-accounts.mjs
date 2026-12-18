@@ -3,8 +3,8 @@ import {createStore} from './auth-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
+import {hintForKey, validShard} from './network-regions.mjs'
 
-const roomKey=/^(?:public\/[0-7]|relay\/[0-3]|invite\/[0-7])$/
 function callsign(raw) {
   if(typeof raw!=='string'||raw.length>64)return null
   const name=raw.normalize('NFKC').trim()
@@ -69,7 +69,7 @@ export class PilotAccounts extends DurableObject {
   }
 
   admit(digest,shard) {
-    if(!roomKey.test(shard)||!isToken(digest))return null
+    if(!validShard(shard)||!isToken(digest))return null
     return this.db.session(digest,Date.now(),shard)
   }
 
@@ -77,7 +77,7 @@ export class PilotAccounts extends DurableObject {
     for(const {token_hash,shards} of revoked){
       await Promise.all(JSON.parse(shards).map(async key=>{
         const ns=this.env.ROOMS
-        const stub=ns.get(ns.idFromName(key),{locationHint:'apac'})
+        const stub=ns.get(ns.idFromName(key),{locationHint:hintForKey(key)})
         await stub.revoke(token_hash)
       }))
     }

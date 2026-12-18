@@ -1,0 +1,159 @@
+import {arsenal} from './arsenal.mjs'
+import {pressType, recovery, selectShot, ticks} from './shot-timing.mjs'
+import {shotView} from './shot-view.mjs'
+
+// One instance per online seat. Times are monotonic milliseconds. Only a
+// successfully sent rising edge may start a cue. Held repeats, all charged
+// releases, movement, resources and damage remain server-driven.
+export function shotResponse(id) {
+  const pending = [], lowers = [], seen = new WeakSet()
+  let pilot, received = -Infinity, down = false, readyAt = 0, nextHand = 1
+  let combo = 0, chainUntil = 0, chargingUntil = 0, time = -1, closed = false
+
+  function lower(r) {
+    if (r.shown && !r.cancelled) lowers.push({type: 'lower', seq: r.seq, weapon: r.weapon})
+    r.cancelled = true
+  }
+
+  function clear() {
+    pending.length = lowers.length = 0
+    // Preserve a held trigger across death. A newly live pilot must
+    // release it before another cosmetic edge can begin.
+    readyAt = chainUntil = chargingUntil = combo = 0
+    nextHand = 1
+  }
+
+  function suspend() {
+    down = false
+    received = -Infinity
+    for (const r of pending) lower(r)
+  }
+
+  function sent(seq, sample, now = performance.now()) {
+    if (closed || !Number.isSafeInteger(seq) || seq < 1) return
+    const input = sample.intent ?? sample
+    const edge = !!input.fire && !down
+    down = !!input.fire
+    if (input.guard || input.stow) {
+      chargingUntil = 0
+      for (const r of pending) if (r.type === 'prime') lower(r)
+    }
+    if (!edge || !pilot?.hp || now - received > 300 || now < readyAt ||
+        now < chargingUntil || pending.length >= 6) return
+
+    let reserved = 0, hand = nextHand
+    for (const r of pending) {
+      if (r.cancelled) continue
+      if (r.type === 'prime' || now - r.at < recovery(r.weapon)) return
+      reserved += arsenal[r.weapon].cost
+      if (r.weapon === 2) hand = 3 - r.hand
+    }
+    const weapon = selectShot(pilot, input, reserved)
+    if (!weapon || (weapon === 3 && pending.some(r => r.weapon === 3))) return
+    const type = pressType(weapon)
+    pending.push({
+      seq, weapon, type, at: now, guard: input.guard || 0,
+      hand: weapon === 2 ? hand : weapon >= 9 ? weapon - 8 : undefined,
+      combo: weapon === 1 ? (now < chainUntil ? combo % 3 + 1 : 1) : undefined,
+      shown: false, accepted: false, cancelled: false
+    })
+  }
+
+  function receive(frame, ack, now = performance.now()) {
+    if (closed) return
+    const p = frame.players[id]
+    if (!p || time > frame.time ||
+        pilot && p.hp && (p.deaths !== pilot.deaths || p.role !== pilot.role || !pilot.hp) ||
+        frame.events.some(e => e.id === id && e.type === 'spawn')) clear()
+    received = now
+    time = frame.time
+    pilot = frame.winner == null ? p : null
+    if (!p) return
+
+    for (const event of frame.events) {
+      if (event.id !== id) continue
+      const {type, weapon} = event
+      if (type === 'heal' || type === 'shield') {
+        readyAt = now + recovery(3)
+        continue
+      }
+      if (!arsenal[weapon] || !['shot', 'missile', 'burst', 'slash', 'prime'].includes(type)) continue
+      const prime = type === 'prime'
+      // Older room versions acknowledge whole input batches. New rooms
+      // identify the originating press even when a held aim was coalesced.
+      const r = pending.find(row => row.weapon === weapon &&
+        (event.fireSeq != null ? row.seq === event.fireSeq : row.seq <= ack))
+      if (r && type === r.type && (r.shown || prime && r.cancelled)) seen.add(event)
+      if (r) {
+        r.accepted = true
+        if (!prime) r.released = true
+      }
+      // Automatic fire can already be charging when a fresh click
+      // arrives. A weapon swap alone cannot interrupt a committed prime.
+      if (prime) {
+        chargingUntil = now + ticks(arsenal[weapon].windup) + 160
+        continue
+      }
+      chargingUntil = 0
+      const at = r ? Math.min(now, r.at + ticks(arsenal[weapon].windup)) : now
+      readyAt = Math.max(readyAt, at + recovery(weapon, event.combo))
+      if (weapon === 2 && event.hand) nextHand = 3 - event.hand
+      if (type === 'slash') {
+        combo = event.combo
+        chainUntil = at + 750
+      }
+    }
+
+    // A lethal trade can contain the last shot. Match it before dropping
+    // the life so its sound and recoil cannot play a second time.
+    if (!pilot?.hp) return clear()
+    if (p.guard || p.stow) chargingUntil = 0
+
+    // Keep the row through the whole snapshot: a salvo can have multiple
+    // targets. A processed tap without an event was rejected by the server.
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const r = pending[i]
+      if (r.released) pending.splice(i, 1)
+      else if ((!r.accepted && ack >= r.seq) || (r.accepted && (p.guard || p.stow || p.weapon !== r.weapon))) {
+        lower(r)
+        pending.splice(i, 1)
+      }
+    }
+  }
+
+  function sample(state, events, now = performance.now()) {
+    if (closed) return
+    if (!pending.length && !lowers.length && !events.length) return
+    const previews = lowers.splice(0)
+    let stance
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const r = pending[i]
+      if (!r.shown && !r.accepted && now - r.at > 140) {
+        pending.splice(i, 1)
+        continue
+      }
+      if (now - r.at > 1200 || now - received > 300) {
+        lower(r)
+        // Keep only the spent receipt through the network clock's cutoff.
+        if (now - r.at > 1500) pending.splice(i, 1)
+        continue
+      }
+      if (r.cancelled) continue
+      stance ??= r
+      if (!r.shown && !r.accepted) {
+        r.shown = true
+        previews.push(r)
+      }
+    }
+    if (lowers.length) previews.push(...lowers.splice(0))
+    return shotView(state, id, events, previews, seen, stance)
+  }
+
+  function close() {
+    closed = true
+    clear()
+    pilot = null
+  }
+
+  return {sent, receive, sample, suspend, close}
+}

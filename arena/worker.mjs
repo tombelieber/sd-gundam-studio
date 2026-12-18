@@ -1,24 +1,18 @@
-import {authRequest,roomEntry,readEntry} from './auth.mjs'
+import {authRequest,readEntry} from './auth.mjs'
+import {validTag} from './auth-binding.mjs'
+import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
+import {route} from './network-route.mjs'
+import {shotReceipts} from './network-receipts.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, capacity, chooseSeat, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
 import {controls, encodeFrame, parseCommand, parseHello, teamFrames, tick} from './network-wire.mjs'
 
-const deckRooms = 8
-const relayRooms = 4
-const privateShards = 8
 const roomsPerShard = 2
 const inputBurst = 60
 const inputsPerSecond = 48
 const lateReason = 'Match nearly over. Try again.'
-
-// A link always routes to a single shard. Trying another shard on overflow
-// could split friends who use the same link into different matches.
-async function privateKey(room) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(room))
-  return 'invite/' + (new Uint8Array(digest)[0] % privateShards)
-}
 
 // WebSocket clients cannot inspect the body of a failed HTTP upgrade.
 function rejected(reason) {
@@ -41,26 +35,7 @@ export default {
       return new Response('WebSocket required', {status: 426})
     }
     if (request.headers.get('Origin') !== url.origin) return new Response('Forbidden', {status: 403})
-    const enter = async key => {
-      const entry = await roomEntry(request, env, key)
-      if (entry instanceof Response) return entry
-      const result = await env.ROOMS.get(env.ROOMS.idFromName(key), {locationHint:'apac'}).fetch(entry)
-      return result.status === 423 ? rejected('Already playing') : result
-    }
-    if (!isPublicRoom(room)) {
-      const result = await enter(await privateKey(room))
-      if (result.status === 429) return rejected('Friend rooms are busy. Try again.')
-      if (result.status === 409) return rejected('Room full')
-      return result
-    }
-    const relay = isRelay(room)
-    const limit = relay ? relayRooms : deckRooms
-    const pool = relay ? 'relay/' : 'public/'
-    for (let i = 0; i < limit; i++) {
-      const result = await enter(pool + i)
-      if (result.status !== 409) return result
-    }
-    return rejected('All matches are busy')
+    return route(request, env, room, rejected)
   }
 }
 
@@ -89,15 +64,18 @@ export class BattleRoom extends DurableObject {
     this.prune()
     const pilot = readEntry(request)
     if (!pilot || this.revoked.has(pilot.session)) return new Response(null, {status: 401})
-    const name = new URL(request.url).pathname.slice('/battle/'.length)
-    if (!validRoom(name)) return new Response(null, {status: 400})
+    const url = new URL(request.url)
+    const name = url.pathname.slice('/battle/'.length)
+    const initial = parseJoin(url)
+    if (!validRoom(name) || initial === false) return new Response(null, {status: 400})
+    if (initial && !validTag(pilot.binding)) return new Response(null, {status: 401})
     let match = this.matches.get(name)
     if (!match) {
       if (this.matches.size >= roomsPerShard) return new Response(null, {status: 429})
       match = new MatchRoom(name, () => this.matches.delete(name))
       this.matches.set(name, match)
     }
-    return match.open(pilot)
+    return match.open(pilot, initial)
   }
 }
 
@@ -119,7 +97,7 @@ class MatchRoom {
   timer
   nextTick = 0
 
-  open(pilot) {
+  open(pilot, initial) {
     for (const hold of this.sessions.values()) {
       if (hold.pilot.id === pilot.id) return new Response(null, {status: 423})
     }
@@ -127,11 +105,12 @@ class MatchRoom {
     const [client, socket] = Object.values(new WebSocketPair())
     const session = {pilot, socket, id: -1, tokens: inputBurst, last: Date.now(), ack: 0}
     this.sessions.set(socket, session)
-    session.handshake = setTimeout(() => this.drop(session, 'Join timed out'), 5000)
+    if (!initial) session.handshake = setTimeout(() => this.drop(session, 'Join timed out'), 5000)
     socket.accept()
     socket.addEventListener('message', event => this.message(session, event.data))
     socket.addEventListener('close', () => this.drop(session))
     socket.addEventListener('error', () => this.drop(session, 'Connection lost'))
+    if (initial) this.admit(session, initial.role, Date.now(), true)
     return new Response(null, {status: 101, webSocket: client})
   }
 
@@ -173,32 +152,42 @@ class MatchRoom {
     if (session.id === -1) {
       const hello = parseHello(value)
       if (!hello) return this.reject(session, 'Invalid pilot or outdated client')
-      // A reservation can straddle the time or score cutoff. Exclude
-      // this socket's own hold when rechecking the tenth seat.
-      if (!canJoin(this.name, this.state, this.sessions.size - 1)) {
-        return this.reject(session, lateReason)
-      }
-      clearTimeout(session.handshake)
-      if (!this.state) {
-        this.state = createMatch(isRelay(this.name) ? 'relay' : undefined)
-        this.nextTick = now + stepMs
-        this.schedule()
-      }
-      const id = chooseSeat(this.state.players, hello.role)
-      join(this.state, id, hello.role, session.pilot.name)
-      session.id = id
-      session.controls = controls(this.state.players[id])
-      this.slots[id] = session
-      // Render the pilot immediately even when the first physics step is
-      // waiting on a busy event loop. Include every damaged wall, without
-      // replaying any of the effects or altering the existing room baseline.
-      const initial = encodeFrame({...this.state, events: []})
-      this.send(session, JSON.stringify(['ready', id]))
-      if (this.slots[id]) this.send(session, '[0,' + initial + ']')
-      return
+      return this.admit(session, hello.role, now, false)
     }
+    // A new client still sends one hello so an old worker can accept it.
+    if (session.echo != null && firstEcho(session, value)) return
     const command = parseCommand(value)
+    if (command) session.receipts.note(command)
     if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
+  }
+
+  admit(session, role, now, fast) {
+    if (this.sessions.get(session.socket) !== session || session.id !== -1) return
+    const {pilot} = session
+    if (pilot.expiresAt <= now) return this.drop(session, 'Sign in again')
+    if (![0,1,2].includes(role)) return this.reject(session, 'Invalid role')
+    // A reservation can straddle the time or score cutoff. Exclude its
+    // own hold when rechecking the tenth seat.
+    if (!canJoin(this.name, this.state, this.sessions.size - 1)) return this.reject(session, lateReason)
+    clearTimeout(session.handshake)
+    if (!this.state) {
+      this.state = createMatch(isRelay(this.name) ? 'relay' : undefined)
+      this.nextTick = now + stepMs
+      this.schedule()
+    }
+    const id = chooseSeat(this.state.players, role)
+    join(this.state, id, role, pilot.name)
+    session.id = id
+    session.controls = controls(this.state.players[id])
+    session.receipts = shotReceipts()
+    this.slots[id] = session
+    if (fast) session.echo = role
+    const colo = ingressColo(pilot.colo)
+    this.send(session, JSON.stringify(fast ? ['ready', id, colo, pilot.binding] : ['ready', id]))
+    if (this.slots[id] !== session) return
+    // Send the complete damage ledger without replaying impact effects.
+    const initial = encodeFrame({...this.state, events: []})
+    this.send(session, '[0,' + initial + ']')
   }
 
   reject(session, reason) {
@@ -226,7 +215,11 @@ class MatchRoom {
         s.ack = input.seq
         return input
       })
+      const start = this.state.events.length
       step(this.state, inputs, tick)
+      for (const s of this.slots) {
+        if (s) s.receipts.sample(inputs[s.id], this.state, s.id, start)
+      }
       this.nextTick += stepMs
       advanced++
       if (this.state.winner !== null) break
@@ -243,7 +236,7 @@ class MatchRoom {
       for (const s of this.slots) {
         if (!s) continue
         const frame = frames[this.state.players[s.id].team]
-        this.send(s, '[' + s.ack + ',' + frame + ']')
+        this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
         if (ended) this.drop(s)
       }
     }

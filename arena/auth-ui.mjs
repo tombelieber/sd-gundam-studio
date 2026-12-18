@@ -64,13 +64,16 @@ export function onlinePilot(options,ui,update){
 
   async function open(sky,mode,resume){
     const guest=!current()
+    const next=pilot=>resume
+      ?resume(pilot,mode==='host'?gate.issueHostContinuation(pilot):undefined)
+      :signedIn(pilot)
     if(mode==='profile'&&guest)return prompt()
     const signal=ui.show('auth',t('Connecting','連線中'),
       '<div class="busy" role="status" aria-busy="true">'+t('Checking your account…','正在核對帳戶…')+'</div>')
     try{
       const pilot=await gate.verify(signal)
       if(signal.aborted)return
-      if(pilot)return resume?resume(pilot):signedIn(pilot)
+      if(pilot)return next(pilot)
       prompt(guest?'':message({code:'expired'}))
     }catch(error){
       if(!signal.aborted)prompt(message(error))
@@ -101,8 +104,7 @@ export function onlinePilot(options,ui,update){
             const pilot=await gate.perform(action,modal,name)
             if(modal.aborted)return
             events.changed()
-            if(resume)resume(pilot)
-            else signedIn(pilot)
+            next(pilot)
           }catch(error){
             if(!modal.aborted)return message(error,action)
           }

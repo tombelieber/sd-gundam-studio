@@ -96,3 +96,67 @@ test('An expired pilot clears the menu even when no further requests are made',a
   assert.deepEqual(states,[account.pilot,null])
   await assert.rejects(gate.perform('login'),{code:'expired'})
 })
+
+const boundAccount=()=>({pilot:{name:'Flight 5',binding:'b'.repeat(32)},expiresAt:Date.now()+60000})
+
+test('host continuation returns same pilot once and rejects second use or clone', async t => {
+  let time = 1000
+  t.mock.method(performance, 'now', () => time)
+
+  const gate = sessionGate(async action => action === 'logout' ? guest : boundAccount(), () => {})
+  const pilot = await gate.verify(new AbortController().signal)
+  const take = gate.issueHostContinuation(pilot)
+  const cloneTake = gate.issueHostContinuation({ ...pilot })
+
+  assert.equal(cloneTake(), undefined)
+  assert.equal(take(), pilot)
+  assert.equal(take(), undefined)
+})
+
+test('host continuation becomes stale after 5 seconds or backwards clock', async t => {
+  let time = 1000
+  t.mock.method(performance, 'now', () => time)
+
+  const gate = sessionGate(async action => action === 'logout' ? guest : boundAccount(), () => {})
+  const pilot = await gate.verify(new AbortController().signal)
+
+  const expiredTake = gate.issueHostContinuation(pilot)
+  time = 6001
+  assert.equal(expiredTake(), undefined)
+
+  const backwardsTake = gate.issueHostContinuation(pilot)
+  time = 6000
+  assert.equal(backwardsTake(), undefined)
+})
+
+test('host continuation becomes stale on signout, refresh with same name, and pending refresh start', async t => {
+  let time = 1000
+  t.mock.method(performance, 'now', () => time)
+
+  let pending = null
+  const gate = sessionGate(async action => {
+    if (action === 'logout') return guest
+    if (pending) return pending.promise
+    return boundAccount()
+  }, () => {})
+
+  let pilot = await gate.verify(new AbortController().signal)
+  const takeBeforeLogout = gate.issueHostContinuation(pilot)
+  assert.equal(await gate.perform('logout', new AbortController().signal), null)
+  assert.equal(takeBeforeLogout(), undefined)
+
+  pilot = await gate.verify(new AbortController().signal)
+  const takeBeforeRefresh = gate.issueHostContinuation(pilot)
+  const refreshed = await gate.refresh()
+  assert.equal(refreshed.name, pilot.name)
+  assert.equal(takeBeforeRefresh(), undefined)
+
+  const takeBeforePending = gate.issueHostContinuation(refreshed)
+  pending = Promise.withResolvers()
+  const inflight = gate.refresh()
+  assert.equal(takeBeforePending(), undefined)
+
+  pending.resolve(boundAccount())
+  const settled = await inflight
+  assert.equal(settled.name, refreshed.name)
+})

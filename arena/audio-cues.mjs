@@ -65,12 +65,12 @@ export function flyby(origin, impact, me) {
 export function cues(mix) {
   const due = new Map()
   let now = 0, previous = null, hand = -1, foot = 1, thunder = Infinity, lastFlash = 0
-  let winding = 0, windingUntil = 0, lastRound = -1
+  let winding = 0, windingUntil = 0, lastRound = -1, roundSeq
   const drift = amount => 1 + amount * (Math.random() * 2 - 1)
 
-  function sound(name, gain, gap, pan = 0, pitch = 1, lane = 'ui', key = name, delay = 0, hidden = false) {
+  function sound(name, gain, gap, pan = 0, pitch = 1, lane = 'ui', key = name, delay = 0, hidden = false, preview) {
     if (now < (due.get(key) ?? -1)) return
-    if (mix.play(name, gain, pan, pitch, lane, delay, hidden)) due.set(key, now + gap)
+    if (mix.play(name, gain, pan, pitch, lane, delay, hidden, preview)) due.set(key, now + gap)
   }
 
   function feedback({strike, kill, fired}, state, me, camera) {
@@ -147,6 +147,14 @@ export function cues(mix) {
       }
       return
     }
+    if (id === me.id && type === 'lower') {
+      mix.stopPreview?.(event.seq)
+      if (event.seq === roundSeq) {
+        lastRound = -1
+        roundSeq = undefined
+      }
+      return
+    }
     if (id !== me.id || !Object.hasOwn(level, type)) return
     if (type === 'guard') {
       if (event.guard) sound('guard', level.guard, .07, guardSide(event.guard), drift(.038), 'pilot')
@@ -162,7 +170,8 @@ export function cues(mix) {
     const continued = name === 'shot' && now - lastRound < .4
     lastRound = name === 'shot' ? now : -1
     const voice = continued ? hand < 0 ? 'repeatLeft' : 'repeater' : name
-    sound(voice, level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', name)
+    roundSeq = event.preview ? event.seq : undefined
+    sound(voice, level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', name, 0, false, roundSeq)
   }
 
   // Rank competing cues of the same type before reserving a field voice.
@@ -259,7 +268,8 @@ export function cues(mix) {
     status(state, me)
     if (!events?.length) return
     const volley = contacts(events, me.id)
-    if (volley.fired && winding) {
+    if (winding && (volley.fired || events.some(e =>
+      e.type === 'lower' && e.id === me.id && e.weapon === winding))) {
       mix.stopCharge()
       winding = 0
     }

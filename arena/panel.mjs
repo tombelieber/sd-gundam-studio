@@ -190,13 +190,15 @@ export function panel(options,actions){
       dismiss()
     }
   }
-  function invite(room){
-    show('invite',t('Friend room','朋友房')+'　/　'+(isRelay(room)?t('Sky relay','維港接力'):t('Deck control','甲板搶點')),
+  function invite(room,take){
+    const signal=show('invite',t('Friend room','朋友房')+'　/　'+(isRelay(room)?t('Sky relay','維港接力'):t('Deck control','甲板搶點')),
       '<p>'+t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
         '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。')+'</p>'+
       linkMarkup()+button('enter',t('Join room','加入房間'),true))
     copyLink(room)
-    el('enter').onclick=()=>actions.launch('online',room)
+    el('enter').onclick=()=>{
+      if(!signal.aborted)actions.launch('online',room,take?.())
+    }
   }
   function pause(){
     const {online,flight,room}=actions.status()

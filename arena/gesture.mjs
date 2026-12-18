@@ -49,9 +49,9 @@ function cueTime(key,weapon,time,studio){
 
 export function gestures(studio=true){
   let key,weapon,age,stop=0,hit=0,rattle=0,side=1,pulse=0,spawn=-1
-  let launched=false
+  let launched=false,preview=0
   function reset(){
-    key=null;stop=hit=rattle=pulse=0;spawn=-1;launched=false
+    key=null;stop=hit=rattle=pulse=0;spawn=-1;launched=false;preview=0
   }
   function event(e,p,players,reduced){
     if(e.type==='hit'){
@@ -73,10 +73,16 @@ export function gestures(studio=true){
     }
     if(e.id!==p.id)return
     if(e.type==='spawn'){reset();spawn=0;return}
-    if(e.type==='guard'){key=null;pulse=.52;return}
+    if(e.type==='guard'){
+      if(!preview||weapon!==e.guard+8)key=null
+      pulse=.52
+      return
+    }
+    if(e.type==='lower'&&preview===e.seq){key=null;preview=0;return}
     if(!['shot','slash','burst','missile','prime','heal'].includes(e.type))return
     weapon=e.weapon??({shot:p.weapon,slash:1,burst:4,missile:3,heal:3}[e.type])??p.weapon
     key=cueName(e,weapon)
+    preview=e.preview?e.seq:0
     launched=e.type!=='prime'
     age=launched?0:-arsenal[weapon].windup
     spawn=-1
@@ -99,7 +105,9 @@ export function gestures(studio=true){
     age+=dt-delay
     if(!launched){
       // A delayed server frame must not produce a false discharge.
-      if(age>0)age=0
+      // A local prime may outlive its clip while the packet travels.
+      // Keep it short of the exact zero used by the rig's release flag.
+      age=Math.min(age,preview?-.009:0)
       if(p.weapon!==weapon)key=null
     }else if(age>=cues[key][5])key=null
   }

@@ -41,6 +41,9 @@ export function effects(scene,getAnchor,optics) {
     const e=pool[cursor]
     cursor=(cursor+1)%pool.length
     e.type=type
+    e.preview=!!event.preview&&id===me.id
+    e.confirmation=!!event.confirmation&&id===me.id
+    e.seq=event.seq
     e.life=lifespan[type]
     e.age=.012
     e.id=id
@@ -70,6 +73,11 @@ export function effects(scene,getAnchor,optics) {
         if(Math.abs(e.forward.y)<.99)e.right.set(-e.forward.z,0,e.forward.x).normalize()
       }
     }
+    if(e.preview&&type!=='prime'){
+      const pitch=p.pitch||0
+      e.forward.multiplyScalar(Math.cos(pitch))
+      e.forward.y=Math.sin(pitch)
+    }
     if(type==='spawn')left[id]=0
     if(type==='capture')e.to.y+=.16
     if(type==='slash'&&e.body.distanceToSquared(e.to)>.01)e.forward.subVectors(e.to,e.body).normalize()
@@ -85,6 +93,8 @@ export function effects(scene,getAnchor,optics) {
         e.division=counts[group]
       }
       launch(e,p,getAnchor)
+      // A preview has a real socket but no ray, surface, armour or impact.
+      if(e.preview)return
       if(target<0){
         // Range exhaustion is not a contact. A genuine miss against a
         // wall, roof or the deck leaves a short-lived hot footprint.
@@ -139,6 +149,10 @@ export function effects(scene,getAnchor,optics) {
     const breached=events.some(e=>e.type==='fracture'&&!e.blocked)
     for(const e of pool){
       if(!e.type)continue
+      if(e.preview&&(!me.hp||events.some(event=>event.type==='lower'&&event.seq===e.seq))){
+        e.type=''
+        continue
+      }
       if(breached&&e.surface&&e.markLimit>0)surface(e,state.damageChunks)
       e.age+=dt
       if(e.age>e.life)e.type=''
@@ -149,7 +163,7 @@ export function effects(scene,getAnchor,optics) {
       if(e.type==='burst'||e.type==='missile')counts[e.id+(e.type==='burst'?10:0)]++
     }
     for(const event of events)receive(event,state,me,events)
-    movement.update(state,me,t,camera,reduced)
+    movement.update(state,me,t,camera,reduced,cockpit)
     equipment.update(state,me,t,camera,cockpit)
     strike.frame(weather,camera,cockpit)
     // Render recent local actions first when a late snapshot arrives with
@@ -162,7 +176,7 @@ export function effects(scene,getAnchor,optics) {
           strike.draw(e,e.age,e.type==='kill')
           continue
         }
-        if(e.type==='missile')track(e,state,events)
+        if(e.type==='missile'&&!e.preview)track(e,state,events)
         const source=state.players[e.id]
         if(!optics?.paint(e,e.age,source,getAnchor))paint[e.type](e,e.age,source)
         if(e.surface){

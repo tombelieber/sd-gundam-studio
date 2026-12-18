@@ -1,5 +1,6 @@
 import {credentialFor} from './auth-ui-key.mjs'
 import {cleanName} from './options.mjs'
+import {validTag} from './auth-binding.mjs'
 
 const actions=new Set(['session','login','register','logout'])
 const errors=new Set(['invalid','expired','unverified','rate','unavailable'])
@@ -12,7 +13,10 @@ function parsePilot(data,action){
   if(action==='logout'||typeof name!=='string'||!name||cleanName(name)!==name||
     !Number.isSafeInteger(data.expiresAt))throw fail('unavailable')
   if(data.expiresAt<=Date.now())throw fail('expired')
-  return {pilot:{name},expiresAt:data.expiresAt}
+  const {region,binding}=data
+  if(region!==undefined&&!['apac','wnam','enam','weur'].includes(region))throw fail('unavailable')
+  if(binding!==undefined&&!validTag(binding))throw fail('unavailable')
+  return {pilot:{name,...(region!==undefined&&{region}),...(binding!==undefined&&{binding})},expiresAt:data.expiresAt}
 }
 
 async function callApi(path,signal,body){

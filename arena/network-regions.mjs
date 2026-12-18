@@ -1,0 +1,57 @@
+import {isPublicRoom, isRegional, validRoom} from './network-admission.mjs'
+
+// The index is part of the immutable invite format. Never reorder it.
+// Link affinity depends only on the link. Joining from a different edge
+// must not route a friend into a separate match or displace a live room.
+const areas = ['apac', 'wnam', 'enam', 'weur']
+const pools = [[0, 1, 2, 3], [4, 5], [6], [7]]
+const proximity = [[0, 1, 2, 3], [1, 2, 0, 3], [2, 1, 3, 0], [3, 2, 1, 0]]
+
+export function regionPrefix(region) {
+  const i = areas.indexOf(region)
+  return i < 0 ? '' : 'r' + i + '-'
+}
+
+// Use only the Worker-supplied cf object, never a query parameter or header.
+// Prefer a known ingress over geolocation when a network takes a detour.
+export function preferredRegion(cf) {
+  const colo = cf?.colo
+  if (/^(LAX|SEA|SJC|SFO|PDX|PHX|LAS|SLC|YVR|DEN|SAN|HNL)$/.test(colo)) return 'wnam'
+  if (/^(IAD|EWR|JFK|ORD|MIA|BOS|YUL|YYZ|ATL|DFW|IAH|GRU)$/.test(colo)) return 'enam'
+  if (/^(LHR|LGW|CDG|FRA|AMS|DUB|MAN|MAD|FCO|ZRH|ARN|WAW)$/.test(colo)) return 'weur'
+  if (/^(HKG|TPE|SIN|NRT|KIX|ICN|MNL|SYD|MEL|BOM|BKK)$/.test(colo)) return 'apac'
+  switch (cf?.continent) {
+    case 'EU': case 'AF': return 'weur'
+    case 'NA': return Number(cf?.longitude) < -105 ? 'wnam' : 'enam'
+    case 'SA': return 'enam'
+    default: return 'apac'
+  }
+}
+
+export function publicShards(room, region) {
+  const area = areas.indexOf(region)
+  if (!isPublicRoom(room) || area < 0) throw Error('Invalid queue')
+  const relay = room === 'relay'
+  const pool = relay ? 'v2/relay/' : 'v2/public/'
+  const order = proximity[area]
+  return (relay ? order : order.flatMap(i => pools[i])).map(i => pool + i)
+}
+
+export async function roomShard(room) {
+  if (!validRoom(room) || isPublicRoom(room)) throw Error('Invalid invite')
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(room))
+  const byte = new Uint8Array(digest)[0]
+  if (!isRegional(room)) return 'invite/' + byte % 8
+  const group = pools[Number(room[room.startsWith('air-') ? 5 : 1])]
+  return 'v2/invite/' + group[byte % group.length]
+}
+
+const roomKey = /^(?:v2\/)?(?:(?:invite|public)\/[0-7]|relay\/[0-3])$/
+export const validShard = key => typeof key === 'string' && roomKey.test(key)
+
+export function hintForKey(key) {
+  if (!validShard(key)) throw Error('Invalid shard')
+  if (!key.startsWith('v2/')) return 'apac'
+  const i = Number(key.at(-1))
+  return areas[key.startsWith('v2/relay/') ? i : pools.findIndex(group => group.includes(i))]
+}

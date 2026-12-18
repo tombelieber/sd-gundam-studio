@@ -1,8 +1,9 @@
 export const capacity = 10
 export const isPublicRoom = room => room === 'quick' || room === 'relay'
-export const isRelay = room => room === 'relay' || (typeof room === 'string' && /^air-[a-f0-9]{32}$/.test(room))
+export const isRegional = room => typeof room === 'string' && /^(?:air-)?r[0-3]-[a-f0-9]{32}$/.test(room)
+export const isRelay = room => room === 'relay' || (typeof room === 'string' && /^air-(?:r[0-3]-)?[a-f0-9]{32}$/.test(room))
 export const validRoom = room => typeof room === 'string' &&
-  (isPublicRoom(room) || isRelay(room) || /^[a-zA-Z0-9]{12,48}$/.test(room))
+  (isPublicRoom(room) || isRegional(room) || isRelay(room) || /^[a-zA-Z0-9]{12,48}$/.test(room))
 
 // A quick match should leave time for a comeback. An invite always
 // connects to its specified battle, even in overtime.

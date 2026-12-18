@@ -6,6 +6,7 @@ import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
 import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
+import {shotResponse} from './shot-response.mjs'
 import {smoother} from './network-smoothing.mjs'
 import {hangar,turntable} from './hangar.mjs'
 import {el,t,lang,toast} from './panel.mjs'
@@ -26,7 +27,7 @@ const monitor=cadence()
 const diagnostics={fps:0,clean:false,safe:0}
 const controls=input(view,{
   onIntent:input=>{
-    if(session?.link&&!session.paused&&!session.finished)session.link.send(input)
+    if(session?.link&&!session.paused&&!session.finished)transmit(session,input)
   },
   onMenu:pause,
   onScore(show){
@@ -66,7 +67,12 @@ function configure(key){
   controls.sensitivity=opts.sensitivity
   preview.players[0].role=opts.role
 }
+function transmit(cur,input){
+  const seq=cur.link.send(input)
+  if(seq&&!cur.paused)cur.shots.sent(seq,input)
+}
 function disconnect(){
+  session?.shots?.close()
   session?.abort.abort()
   session?.link?.close()
   controls.deactivate()
@@ -90,6 +96,8 @@ function leave(){
 function pause(){
   if(!active()||ui.page)return
   session.paused=true
+  session.shots?.suspend()
+  if(session.link)sound.cancelShots()
   session.pausedWeapon=controls.weapon
   session.link?.send({yaw:pilot().yaw,pitch:pilot().pitch,weapon:controls.weapon,stow:pilot().stow})
   controls.deactivate()
@@ -155,9 +163,10 @@ async function launch(mode,room,account){
   }
   try{
     const link=await connect({
-      room,role:opts.role,name:account.name,signal:current.abort.signal,onClose:lost,
-      onFrame(frame){
+      room,role:opts.role,binding:account.binding,signal:current.abort.signal,onClose:lost,
+      onFrame(frame,ack){
         if(current!==session||current.abort.signal.aborted)return
+        current.shots.receive(frame,ack)
         current.frames.push(frame)
         if(!document.hidden){
           current.events.push(...frame.events)
@@ -171,6 +180,7 @@ async function launch(mode,room,account){
     })
     if(current!==session||current.abort.signal.aborted)return link.close()
     current.id=link.id
+    current.shots=shotResponse(link.id)
     current.link=link
   }catch(error){lost(error.message)}
 }
@@ -223,7 +233,7 @@ function battle(dt){
   let input=cur.paused?null:controls.sample(dt)
   if(cur.paused||!input)input={yaw:pilot().yaw,pitch:pilot().pitch,weapon:cur.pausedWeapon??pilot().weapon,stow:pilot().stow}
   if(cur.link){
-    cur.link.send(input)
+    transmit(cur,input)
     cur.state=cur.frames.sample(dt,input,cur.id)
   }else if(!cur.paused)step(cur.state,[input],dt)
   const {state}=cur,me=pilot()
@@ -239,8 +249,9 @@ function battle(dt){
     controls.align(yaw,pitch)
     input.yaw=yaw;input.pitch=pitch
   }
-  const weather=game.draw(state,me,events,input,dt,false,opts)
-  sound.update(state,events,me,dt,game.clock,game.camera,weather,game.cockpit)
+  const view=cur.shots?.sample(state,events)
+  const weather=game.draw(state,me,events,input,dt,false,opts,view)
+  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me)
   if(state.winner!==null)return result(state,me)
   Object.assign(diagnostics,{bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,

@@ -128,14 +128,15 @@ export async function airspace(canvas,paths,progress){
     camera.setViewOffset(innerWidth,innerHeight,mobile?innerWidth*.077:-innerWidth*.15,mobile?innerHeight*.184:innerHeight*.012,innerWidth,innerHeight)
     camera.updateMatrixWorld()
   }
-  function draw(state,me,events,input,dt,menu,settings){
+  function draw(state,me,events,input,dt,menu,settings,view){
+    const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
     renderer.info.reset()
     clock+=dt
     let hide=false
     if(menu)display(me,clock)
     else {
       if(camera.view?.enabled)camera.clearViewOffset()
-      hide=flight.update(me,input,dt,events,clock,state,settings.reduced)
+      hide=flight.update(me,input,dt,cues,clock,state,settings.reduced)
       budget(dt)
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
@@ -143,12 +144,12 @@ export async function airspace(canvas,paths,progress){
     breaches.update(state)
     for(const system of all)system.update?.(...args)
     const inside=!menu&&flight.cockpit&&me.hp>0
-    fleet.update(state,events,me,dt,clock,camera,menu,hide,weather,settings.reduced)
-    const contacts=menu?null:registerAim(me,state,events,dt,settings.reduced)
-    hands.update(inside,me,events,dt,clock,camera,weather,settings.reduced,contacts)
-    fx.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
+    fleet.update(pose,cues,actor,dt,clock,camera,menu,hide,weather,settings.reduced)
+    const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
+    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts)
+    fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside,weather,settings.reduced)
     demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
-    pod.update(inside,clock,dt,camera,weather,me,events,settings.reduced,models[me.role]?me.role:0,state)
+    pod.update(inside,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state)
     const before=track.index
     track.update(...args)
     if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})

@@ -1,3 +1,5 @@
+import {validTag} from './auth-binding.mjs'
+
 // Account data is display state. Only the worker can admit a room member.
 // An earlier lookup cannot overwrite a passkey operation or resume its room.
 export function sessionGate(request,update){
@@ -6,11 +8,11 @@ export function sessionGate(request,update){
   const current=()=>session?.expiresAt>Date.now()?session.pilot:null
   const stale=signal=>signal?.reason??new DOMException('Superseded','AbortError')
   function save(next){
-    const previous=session?.pilot?.name
+    const previous=session?.pilot
     clearTimeout(expiry)
     session=next
     const pilot=current()
-    if(previous!==pilot?.name)update()
+    if(previous?.name!==pilot?.name||previous?.binding!==pilot?.binding||previous?.region!==pilot?.region)update()
     if(pilot){
       expiry=setTimeout(()=>save(current()?session:null),Math.min(next.expiresAt-Date.now(),2147483647))
       expiry.unref?.()
@@ -55,5 +57,19 @@ export function sessionGate(request,update){
     if(signal.aborted)throw stale(signal)
     return pilot
   }
-  return {current,refresh,verify,perform}
+  // Only the just-verified host dialog can skip a second menu lookup.
+  // A new request or a different login invalidates this callback immediately.
+  function issueHostContinuation(pilot){
+    const issuedSequence=sequence,issuedAt=performance.now()
+    const fresh=validTag(pilot?.binding)&&pilot===current()&&!pending&&!controller
+    let consumed=false
+    return ()=>{
+      if(consumed)return
+      consumed=true
+      if(!fresh||sequence!==issuedSequence||pending||controller||pilot!==current())return
+      const elapsed=performance.now()-issuedAt
+      if(elapsed>=0&&elapsed<=5000)return pilot
+    }
+  }
+  return {current,refresh,verify,perform,issueHostContinuation}
 }

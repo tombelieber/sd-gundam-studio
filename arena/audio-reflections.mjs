@@ -1,4 +1,5 @@
 import { paths } from './audio-paths.mjs'
+import { fadePreview } from './shot-sound.mjs'
 
 // Shape the first reflected pressure front instead of re-triggering a
 // complete gun and reward through a moving delay line. Sources reference
@@ -27,7 +28,10 @@ export function reflections(context, sink) {
       view = camera
       damage = rows
     },
-    fire(name, buffer, onset, pitch, level) {
+    stopPreview(now, seq) {
+      for (const voice of pool) fadePreview(voice, voice.trim.gain, now, seq)
+    },
+    fire(name, buffer, onset, pitch, level, preview) {
       if (!pilot) return
       const volley = name === 'repeater' || name === 'repeatLeft'
       for (const ray of paths(pilot, view, damage)) {
@@ -42,6 +46,8 @@ export function reflections(context, sink) {
         const tail = volley ? .17 : ray.material === 'wall' ? .47 : .371
         const power = level * ray.gain * (volley ? .63 : 1)
         const echo = context.createBufferSource()
+        channel.preview = preview
+        channel.source = preview ? echo : null
         echo.buffer = buffer
         echo.playbackRate.value = pitch
         echo.connect(channel.high)

@@ -3,6 +3,7 @@ import { groundAt, nearby } from './map.mjs'
 import { surfaceAt } from './destruction.mjs'
 import { airflow, patchNames, sampleRate, synth } from './audio-patches.mjs'
 import { room } from './audio-room.mjs'
+import { fadePreview } from './shot-sound.mjs'
 
 const unit = x => Math.min(1, Math.max(0, x))
 const follow = (param, target, now, tau = .054) => param.setTargetAtTime(target, now, tau)
@@ -177,7 +178,7 @@ export function mixer(context) {
     charge: pool(1, pilot),
     contact: pool(5, dry), finish: pool(3, dry), surface: pool(6, surface)
   }
-  function play(name, gain, pan = 0, pitch = 1, lane = 'ui', delay = 0, hidden = false) {
+  function play(name, gain, pan = 0, pitch = 1, lane = 'ui', delay = 0, hidden = false, preview) {
     const now = context.currentTime
     const continuing = name === 'repeater' || name === 'repeatLeft'
     if (lane === 'pilot' && continuing) {
@@ -197,7 +198,8 @@ export function mixer(context) {
         slot.cover.connect(slot.pan)
       }
       src.connect(hidden ? slot.cover : slot.pan)
-      if (lane === 'charge') slot.source = src
+      slot.preview = preview
+      slot.source = preview || lane === 'charge' ? src : null
       slot.gain.gain.cancelScheduledValues(now)
       const gun = lane === 'pilot' && weapons.has(name)
       slot.gain.gain.setValueAtTime(gun ? gain * 1.26 : gain, now)
@@ -224,7 +226,7 @@ export function mixer(context) {
       slot.end = onset + duration + .004
       if (lane === 'contact' || lane === 'finish') focus(now, lane === 'finish')
       src.start(onset, 0, duration * pitch)
-      if (gun) returns.fire(name, src.buffer, onset, pitch, gain)
+      if (gun) returns.fire(name, src.buffer, onset, pitch, gain, preview)
       return true
     }
     return false
@@ -234,6 +236,11 @@ export function mixer(context) {
     listener(me, camera, damageChunks, inside) {
       damp(!!inside && !!me?.hp)
       returns.listen(me, camera, damageChunks)
+    },
+    stopPreview(seq) {
+      const now = context.currentTime
+      for (const voice of voices.pilot) fadePreview(voice, voice.gain.gain, now, seq)
+      returns.stopPreview(now, seq)
     },
     stopCharge() {
       const slot = voices.charge[0], now = context.currentTime

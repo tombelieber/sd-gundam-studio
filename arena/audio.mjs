@@ -8,12 +8,18 @@ export function audio() {
   const idle = globalThis.requestIdleCallback && globalThis.cancelIdleCallback
   let context, mix, conduct, timer, warm, disposed = false, volume = .75
 
+  function cancelShots() {
+    mix?.stopPreview()
+    mix?.stopCharge()
+  }
+
   function adjust() {
     if (!context || disposed) return
     clearTimeout(timer)
     const silent = doc?.hidden || !volume
     mix.volume(silent ? 0 : volume)
     if (silent) {
+      cancelShots()
       timer = setTimeout(() => context.suspend().catch(() => {}), 140)
     } else if (context.state !== 'running') context.resume().catch(() => {})
   }
@@ -63,6 +69,7 @@ export function audio() {
   }
 
   function update(state, events, me, dt, t, camera, weather, inside) {
+    if (!state || !me?.hp || state.winner != null) mix?.stopPreview()
     if (!conduct || !volume || doc?.hidden || context.state !== 'running') return
     conduct(state, events, me, dt, t, camera, weather, inside)
   }
@@ -78,5 +85,5 @@ export function audio() {
     mix = conduct = context = null
   }
 
-  return { unlock, setVolume, update, dispose }
+  return { unlock, setVolume, update, dispose, cancelShots }
 }

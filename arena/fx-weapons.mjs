@@ -125,10 +125,15 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       const color=rail?e.enemy?fire:amber:chest?ruby:e.enemy?coral:linked?mint:jade
       const width=(rail?.237:chest?.66:linked?.49:.294)*(1+.21*Math.sin(17*t))
       start.copy(e.ports[i])
-      end.copy(e.to)
+      if(e.preview)end.copy(start).add(e.forward)
+      else end.copy(e.to)
       axis.subVectors(end,start).normalize()
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
+      if(e.preview){
+        muzzle(e,t,power,color,.91,false)
+        continue
+      }
       // Hitscan resolves at discharge. A residual filament pulls off the
       // muzzle rather than arriving after the hit was already confirmed.
       a.lerpVectors(start,end,ease((t-hold)/(.96*(life-hold))))
@@ -142,7 +147,7 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       }
       if(!full&&(chest||linked||rail))pressure(e,t,power,width,chest?ice:jadeWhite,rail)
       // Five overlapping muzzle cones would sit right on the visor.
-      if(!(full&&e.self&&cockpit.value)){
+      if(!e.confirmation&&!(full&&e.self&&cockpit.value)){
         muzzle(e,t,power,color,full?1:chest?1.33:linked?1.16:rail?.8:.91,chest||linked||rail)
       }
       if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
@@ -161,6 +166,10 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       if(phase<0||phase>1.61)continue
       const head=clamp(phase),tail=clamp(phase-.61)
       start.copy(e.ports[i])
+      if(e.preview){
+        sprite(start,.81,.73,color,drop(phase,.04,.5),1)
+        continue
+      }
       const fade=clamp((1.61-phase)*1.84)
       const r=radius*sign*(.38+row*.29)
       for(let j=0;j<=17;j++){
@@ -177,7 +186,7 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       if(phase<1){
         line(d,b,.027,.145,remote?ice:fire,fade*.69,fade*1.56)
         sprite(b,.84,.73,color,1.41,1)
-        sprite(start,.81,.73,color,drop(phase,.04,.5),1)
+        if(!e.confirmation)sprite(start,.81,.73,color,drop(phase,.04,.5),1)
       }else sprite(b,.91,.79,color,.39*fade)
     }
   }

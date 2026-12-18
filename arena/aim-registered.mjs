@@ -21,6 +21,7 @@ export function aimRegistered(fleet){
     let hits=0
     for(const event of events){
       if(event.id!==p.id||!weapons.has(event.type)||event.weapon!==cue.weapon||hits>=8)continue
+      if(event.preview){targets.length=0;continue}
       if(!hits||event.type==='shot'){targets.length=0;hits=0}
       const to=points[hits++].copy(event)
       targets.push(to)

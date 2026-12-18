@@ -1,22 +1,29 @@
 import {capacity, isRelay, validRoom} from './network-admission.mjs'
 import {decodeFrame, protocol} from './network-wire.mjs'
+import {regionPrefix} from './network-regions.mjs'
+import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
+import {sameLogin} from './auth-binding.mjs'
 
-export function createRoom(relay = false) {
+export function createRoom(relay = false, region) {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   const invite = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return relay ? 'air-' + invite : invite
+  return (relay ? 'air-' : '') + regionPrefix(region) + invite
 }
 
-export async function connect({room = 'quick', role = 0, name = 'Pilot', onFrame, onClose, signal}) {
+export async function connect({room = 'quick', role = 0, binding, onFrame, onClose, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const relay = isRelay(room)
   signal?.throwIfAborted()
   const url = new URL('/battle/' + room, location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (![0, 1, 2].includes(role)) throw Error('Invalid role')
+  url.search = '?v=' + protocol + '&role=' + role
   const socket = new WebSocket(url)
   return new Promise((resolve, reject) => {
     const sent = new Map()
+    const shots = shotClock()
+    let edgeColo = ''
     let damageChunks = []
     let active = true
     let id = -1
@@ -28,6 +35,8 @@ export async function connect({room = 'quick', role = 0, name = 'Pilot', onFrame
     function finish(reason) {
       if (!active) return
       active = false
+      shots.reset()
+      sent.clear()
       clearTimeout(timeout)
       signal?.removeEventListener('abort', abort)
       socket.close()
@@ -51,18 +60,20 @@ export async function connect({room = 'quick', role = 0, name = 'Pilot', onFrame
       sent.set(seq, now)
       sent.delete(seq - 128)
       socket.send(JSON.stringify(packet))
+      shots.send(packet, now)
+      return seq
     }
 
     socket.onopen = () => {
-      if (active) socket.send(JSON.stringify([protocol, role, String(name).slice(0, 48)]))
+      if (active) socket.send(JSON.stringify([protocol, role, 'Pilot']))
     }
     socket.onclose = event => finish(event.reason || 'Connection lost')
     socket.onerror = () => finish('Unable to reach the arena')
     socket.onmessage = event => {
       if (!active) return
-      let ack, body, frame
+      let ack, body, extra, actual, frame
       try {
-        ;[ack, body] = JSON.parse(event.data)
+        ;[ack, body, extra, actual] = JSON.parse(event.data)
         if (id !== -1 && ack !== 'error') {
           frame = decodeFrame(body, damageChunks)
           if (!!frame.relay !== relay) return finish('Incompatible arena version')
@@ -76,10 +87,12 @@ export async function connect({room = 'quick', role = 0, name = 'Pilot', onFrame
         if (ack !== 'ready' || !Number.isInteger(body) || body < 0 || body >= capacity) {
           return finish('Incompatible arena version')
         }
+        if (!sameLogin(binding, actual)) return finish('Sign in again')
         clearTimeout(timeout)
         lastFrame = performance.now()
         watchdog()
         id = body
+        edgeColo = edgeCode(extra)
         resolve({room, id, send, close: abort})
         return
       }
@@ -90,8 +103,10 @@ export async function connect({room = 'quick', role = 0, name = 'Pilot', onFrame
         sent.delete(ack)
       }
       frame.rtt = Math.round(rtt)
+      frame.edgeColo = edgeColo
+      frame.shotMs = shots.frame(frame, id, ack, extra, lastFrame)
       if (frame.winner !== null) finish()
-      onFrame(frame)
+      onFrame(frame, ack)
     }
   })
 }
