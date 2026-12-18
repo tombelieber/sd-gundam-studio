@@ -1,3 +1,4 @@
+import {webgl2UnavailableMessage} from './arena/webgl-context.mjs'
 import {actionDeck} from './pilot/deck'
 import {stage} from './stage/player'
 import {recording} from './stage/take'
@@ -249,6 +250,6 @@ async function start(){
 }
 start().catch(err=>{
  console.error(err)
- ui.boot.textContent='模型未能載入。請用支援 WebGL 2 嘅瀏覽器開啟。'
+ ui.boot.textContent=err?.code==='WEBGL2_UNAVAILABLE'?webgl2UnavailableMessage:'模型未能載入。請用支援 WebGL 2 嘅瀏覽器開啟。'
  document.body.setAttribute('aria-busy','false')
 })

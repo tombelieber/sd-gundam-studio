@@ -2,6 +2,7 @@ import {inspection} from './focus'
 import {stillLens} from './framing'
 import {mountWing,hingeDepth} from './rig'
 import * as T from 'three'
+import {createRenderer} from '../arena/webgl-context.mjs'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {groupShells,enamel} from '../enamel'
@@ -19,7 +20,7 @@ export function defaultView(s){
  return packView[s.id]||(s.shot==='single'?[7,12]:s.shot==='field'?[179,7]:[-174,5])
 }
 export async function studio(canvas,bytes,manifest,invalidate){
- const renderer=new T.WebGLRenderer({canvas,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
+ const {renderer}=createRenderer(canvas,{antialias:false,alpha:true,preserveDrawingBuffer:true})
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.3,80)
  const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera,paint.uniforms.opticalCover)
  const {scene:model}=await new GLTFLoader().parseAsync(bytes.buffer,'')

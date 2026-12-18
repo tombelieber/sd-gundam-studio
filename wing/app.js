@@ -1,3 +1,4 @@
+import {webgl2UnavailableMessage} from '../arena/webgl-context.mjs'
 import {studio,defaultView} from './stage'
 import {actions,duration,poses,rows,titles,frame,interpolate,lightStill,frameDelta} from './score'
 import {gallery} from './gallery'
@@ -198,5 +199,8 @@ async function boot(){
  }
  $('loading').hidden=true;document.body.setAttribute('aria-busy','false')
 }
-boot().catch(error=>{console.error(error);$('loading').textContent='未能載入模型，請用支援 WebGL 2 嘅瀏覽器。'
- document.body.setAttribute('aria-busy','false')})
+boot().catch(err=>{
+ console.error(err)
+ $('loading').textContent=err?.code==='WEBGL2_UNAVAILABLE'?webgl2UnavailableMessage:'未能載入模型，請用支援 WebGL 2 嘅瀏覽器。'
+ document.body.setAttribute('aria-busy','false')
+})

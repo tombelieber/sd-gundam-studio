@@ -1,9 +1,10 @@
 import * as T from 'three'
+import {createRenderer} from './arena/webgl-context.mjs'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {frame,duration} from './wing/score.js'
 const $=s=>document.querySelector(s)
 const canvas=$('canvas'),clock=$('input'),clip=$('select')
-const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
+const {renderer}=createRenderer(canvas,{antialias:true,alpha:true})
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(36,1,.1,100)
 const rig=new T.Group()
 scene.add(rig,new T.HemisphereLight(0xfffaff,0x587291,2))

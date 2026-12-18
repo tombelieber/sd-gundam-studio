@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {createRenderer} from '../arena/webgl-context.mjs'
 import {centre} from '../pairing'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {enamel,groupShells} from '../enamel'
@@ -9,8 +10,8 @@ import {puppet} from '../motion-player'
 import {display} from './display'
 
 export async function stage(canvas,capture=true){
- const renderer=new T.WebGLRenderer({canvas,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:capture})
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,innerWidth/innerHeight,.3,80)
+ const {renderer}=createRenderer(canvas,{antialias:false,alpha:true,preserveDrawingBuffer:capture})
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,Math.max(1,innerWidth||0)/Math.max(1,innerHeight||0),.3,80)
  const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera,paint.uniforms.opticalCover)
  const input=document.getElementById('model')
  const stream=Uint8Array.from(atob(input.textContent),c=>c.charCodeAt(0))
@@ -59,8 +60,9 @@ export async function stage(canvas,capture=true){
  }
  function resize(scale=1){
    renderer.setPixelRatio(scale)
-   renderer.setSize(innerWidth,innerHeight,false)
-   camera.aspect=innerWidth/innerHeight
+   const w=Math.max(1,innerWidth||0),h=Math.max(1,innerHeight||0)
+   renderer.setSize(w,h,false)
+   camera.aspect=w/h
    camera.updateProjectionMatrix()
  }
  resize()

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {createRenderer} from '../arena/webgl-context.mjs'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {lightStudy,wingsOn} from './lights'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -9,7 +10,7 @@ import {pulseFrame} from './pulse-frame'
 import {mounts,chosen,viewAngles} from './mounts'
 
 export async function viewer(canvas,source,manifest,select){
- const renderer=new T.WebGLRenderer({canvas,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
+ const {renderer}=createRenderer(canvas,{antialias:false,alpha:true,preserveDrawingBuffer:true})
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.3,80)
  const paint=enamel(renderer,camera,scene),post=composite(renderer,scene,camera,paint.uniforms.opticalCover)
  post.uniforms.tabletop.value=1

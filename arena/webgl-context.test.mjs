@@ -60,3 +60,52 @@ test('context failure preserves bounded WebGL 2 diagnostics and probes WebGL 1 l
     code:'WEBGL2_UNAVAILABLE',reason:'',webgl1:false
   })
 })
+
+test('transparent capture drops buffer preservation only as a last resort',()=>{
+  const context={},calls=[]
+  const canvas={getContext(type,attrs){
+    calls.push(attrs)
+    return attrs.preserveDrawingBuffer?null:context
+  }}
+  assert.deepEqual(createWebGL2Context(canvas,{alpha:true,preserveDrawingBuffer:true}),
+    {context,antialias:false,alpha:true,degraded:true})
+  assert.deepEqual(calls,[
+    {antialias:true,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true},
+    {antialias:false,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true},
+    {antialias:false,alpha:true,powerPreference:'default',preserveDrawingBuffer:true},
+    {antialias:false,alpha:true,preserveDrawingBuffer:true},
+    {antialias:false,alpha:true}
+  ])
+})
+
+test('renderer with explicit options skips duplicate attempts and keeps recovered capture settings',()=>{
+  const context={},calls=[]
+  const canvas={getContext(type,attrs){
+    calls.push(attrs)
+    return attrs.powerPreference==='default'?context:null
+  }}
+  class Renderer{constructor(options){this.options=options}}
+  const preferred={antialias:false,alpha:true,preserveDrawingBuffer:true}
+  const {renderer,degraded}=createRenderer(canvas,preferred,Renderer)
+  assert.equal(degraded,true)
+  assert.deepEqual(calls,[
+    {...preferred,powerPreference:'high-performance'},
+    {...preferred,powerPreference:'default'}
+  ])
+  assert.deepEqual(renderer.options,{canvas,context,...preferred})
+  assert.equal(renderer.options.context,context)
+})
+
+test('transparent viewer without capture tries the plain alpha context only once',()=>{
+  const calls=[]
+  const canvas={getContext(type,attrs){
+    if(type==='webgl2')calls.push(attrs)
+    return null
+  }}
+  assert.throws(()=>createWebGL2Context(canvas,{antialias:false,alpha:true}),{code:'WEBGL2_UNAVAILABLE'})
+  assert.deepEqual(calls,[
+    {antialias:false,alpha:true,powerPreference:'high-performance'},
+    {antialias:false,alpha:true,powerPreference:'default'},
+    {antialias:false,alpha:true}
+  ])
+})

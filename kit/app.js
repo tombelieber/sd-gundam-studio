@@ -1,3 +1,4 @@
+import {webgl2UnavailableMessage} from '../arena/webgl-context.mjs'
 import {boards,playlist} from './handheld'
 import {adjustment,chosen} from './mounts'
 import {viewer} from './view'
@@ -257,4 +258,8 @@ async function boot(){
  $('load').hidden=true
  document.body.setAttribute('aria-busy','false')
 }
-boot().catch(e=>{console.error(e);$('load').textContent='模型載入失敗，請使用支援 WebGL 2 嘅瀏覽器。';document.body.setAttribute('aria-busy','false')})
+boot().catch(err=>{
+ console.error(err)
+ $('load').textContent=err?.code==='WEBGL2_UNAVAILABLE'?webgl2UnavailableMessage:'模型載入失敗，請使用支援 WebGL 2 嘅瀏覽器。'
+ document.body.setAttribute('aria-busy','false')
+})
