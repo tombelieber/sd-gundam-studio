@@ -8,7 +8,7 @@ const keys = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'dive',
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
   ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyB: 'lens',
-  KeyF: 'guard', KeyG: 'cover', KeyX: 'stow', KeyZ: 'console'
+  KeyE: 'guard', KeyF: 'shield', KeyG: 'cover', KeyX: 'stow', KeyZ: 'console'
 }
 for (let n = 0; n <= 9; n++) keys['Digit' + n] = keys['Numpad' + n] = n || 10
 const padActions = ['jump', 'dive', null, 'cycle', 'boost', 'next', 'lock', 'fire',
@@ -50,10 +50,10 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing, onMenu, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set()
   const selected = [2, 5, 9]
-  let bank = 0, lastBank = 0, last = 1, cover = 1, stow = false, guardLatched = false
+  let bank = 0, lastBank = 0, last = 1, cover = 1, stow = false, shieldOn = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1
   let touchX = 0, touchZ = 0, dash = null
@@ -68,7 +68,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing
     dash = null
     lastPad = null
     ping = false
-    padX = chord = stow = guardLatched = false
+    padX = chord = stow = shieldOn = false
     triggers = {jump: trigger(), boost: trigger(), dive: trigger(), fire: trigger(), ping: trigger(), guard: trigger()}
   }
   reset()
@@ -92,21 +92,14 @@ export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing
       if (name === 'score' && before !== !!held.size) onScore?.(!!held.size)
       if (name === 'score' || before === !!held.size) return
     } else if (triggers[name]) {
-      if (name === 'guard' && source === 'KeyF') {
-        if (!down) return
-        guardLatched = !guardLatched
-        if (guardLatched) stow = false
-        triggers.guard.set(source, guardLatched)
-      } else {
-        if (down && (name === 'guard' || name === 'fire')) stow = false
-        const before = triggers[name].held
-        triggers[name].set(source, down)
-        if (down && name === 'ping') {
-          triggers.ping.set(source, false)
-          ping = true
-          onPing?.()
-        } else if (name !== 'ping' && before === triggers[name].held) return
-      }
+      if (down && (name === 'guard' || name === 'fire')) stow = false
+      const before = triggers[name].held
+      triggers[name].set(source, down)
+      if (down && name === 'ping') {
+        triggers.ping.set(source, false)
+        ping = true
+        onPing?.()
+      } else if (name !== 'ping' && before === triggers[name].held) return
     } else if (down) {
       const oldWeapon = selected[bank], oldStow = stow
       if (Number.isInteger(name)) select(banks[bank][name - 1] ?? name)
@@ -116,6 +109,11 @@ export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing
       if (name === 'bank') {
         const next = (bank + 1) % banks.length
         select(selected[next], next)
+      }
+      if (name === 'shield') {
+        shieldOn = !shieldOn
+        onShield?.(shieldOn ? cover : 0)
+        return
       }
       if (name === 'cover') {
         cover = cover % 3 + 1
@@ -147,8 +145,6 @@ export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing
     if (immediate) emit()
   }
   function releaseKeys() {
-    guardLatched = false
-    triggers.guard.set('KeyF', false)
     for (const code of pressed) {
       if (directions[code] || keys[code]) updateKey(code, false)
     }
@@ -260,6 +256,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing
     set weapon(v) { select(Number.isInteger(v) && v >= 1 && v <= 10 ? v : 2) },
     get bank() { return bank },
     get cover() { return cover },
+    get passiveShield() { return shieldOn ? cover : 0 },
     get controlDown() { return pressed.has('ControlLeft') || pressed.has('ControlRight') },
     get stow() { return stow },
     set stow(v) { stow = !!v },

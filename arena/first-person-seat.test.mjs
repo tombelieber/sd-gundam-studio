@@ -270,3 +270,37 @@ test('unarmed cockpit hands point straight forward with natural roll and shield 
   assert.equal(part(waistGuard, 'hand L').visible, true)
   assert.equal(part(waistGuard, 'hand R').visible, false)
 })
+
+test('forearm red shield emitter (Guard +Z) stays strictly outward regardless of Wrist-to-Elbow clip twist', () => {
+  const {pilot, step} = setup(), data = pilot.mesh.userData
+  const cam = new T.PerspectiveCamera(70, 1.6, .08, 300)
+  cam.position.set(113, 23, -91)
+  cam.rotation.set(-.12, .27, 0, 'YXZ')
+  cam.updateMatrixWorld()
+  const camInv = cam.matrixWorld.clone().invert()
+  // Attach Guard bones to Elbow with canonical offsets (Wrist at -1.034 Y, Guard at +0.229 Z)
+  for (const s of ['L', 'R']) {
+    const elbow = pilot.byName['Elbow.' + s], wrist = pilot.byName['Wrist.' + s]
+    wrist.position.set(0, -1.034, 0)
+    const guard = new T.Bone()
+    guard.name = 'Guard.' + s
+    guard.position.set(0, -.073, .229)
+    elbow.add(guard)
+    pilot.byName['Guard.' + s] = guard
+  }
+  Object.assign(data.gear, {id:'wings', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
+  data.cue = null
+  for (const s of ['L', 'R']) pilot.byName['Set.' + s].scale.setScalar(0)
+  for (const twist of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 2.1]) {
+    for (const s of ['L', 'R']) pilot.byName['Wrist.' + s].rotation.set(0, twist, 0)
+    pilot.root.updateMatrixWorld(true)
+    const view = step(6, [], 0)
+    for (const s of ['L', 'R']) {
+      const sign = s === 'R' ? 1 : -1
+      const cuff = part(view, 'cuff ' + s)
+      const guardInCam = new T.Matrix4().multiplyMatrices(camInv, cuff.matrix).multiply(pilot.byName['Guard.' + s].matrixWorld)
+      const normal = new T.Vector3(guardInCam.elements[8], guardInCam.elements[9], guardInCam.elements[10]).normalize()
+      assert.ok(sign * normal.x > 0.75, `${s} Guard +Z must face outward even at wrist twist=${twist}, got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
+    }
+  }
+})

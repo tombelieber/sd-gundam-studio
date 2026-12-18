@@ -9,7 +9,7 @@ import {localPaint,markPanels,envelope} from './panel-paint.mjs'
 import {gripShade} from './grip-shade.mjs'
 
 const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash|Plume[0-3])\.([LR])$/
-const parts=['hand','rifle','rail','cuff','upper','pod']
+const parts=['hand','rifle','rail','cuff','upper','pod0','pod1','pod2','pod3']
 
 // These are index views of the real pilot's top-detail mesh. The bind and
 // skeleton still belong to the actor. No extra pose solver or animation clock.
@@ -19,7 +19,7 @@ function sections(asset){
     const part=name.match(region)
     if(!part)return ''
     const key=/^(Offset|Sash)$/.test(part[1])?'rail':
-      /^Plume[0-3]$/.test(part[1])?'pod':
+      /^Plume[0-3]$/.test(part[1])?'pod'+part[1][5]:
       /^(Set|Clasp|Slide|Extension)$/.test(part[1])?'rifle':
       /^(Elbow|Guard|Halo)$/.test(part[1])?'cuff':
       part[1]==='Upper arm'?'upper':'hand'
@@ -57,6 +57,9 @@ export function forearms(world,assets){
   const axes=new T.Vector3(),inv=new T.Matrix4(),compensate=new T.Matrix4()
   const identity=new T.Matrix4(),cam=new T.Matrix4()
   const arms={},connect=sleeve(),shoulder=new T.Vector3()
+  const _pivot=new T.Vector3(),_forearm=new T.Vector3(),_curN=new T.Vector3(),_desN=new T.Vector3()
+  const _cross=new T.Vector3(),_rot=new T.Matrix4(),_q=new T.Quaternion(),_tmpM=new T.Matrix4()
+  const _camRot=new T.Matrix3(),_haloPos=new T.Vector3(),_haloQ=new T.Quaternion(),_haloS=new T.Vector3()
   const nodes={}
   for(const key of ['Halo.L','Halo.R']){
     const guard=nodes[key]=new T.Group()
@@ -68,17 +71,66 @@ export function forearms(world,assets){
     fx.item.layers.set(0)
     return fx
   })
-  function shields(pilot,gear,time,quiet){
+  // Deep skeleton-level invariant: regardless of any third-person clip's Wrist-to-Elbow
+  // local twist, roll the forearm cuff purely around the Elbow->Wrist axis so the red
+  // MX2200 emitter (Guard +Z) ALWAYS faces strictly outward laterally (or forward on front brace).
+  function alignGuardOutward(cuffMatrix,side,elbow,wrist,guard,frontBrace){
+    if(!guard||!elbow||!wrist)return
+    _pivot.setFromMatrixPosition(wrist.matrixWorld).applyMatrix4(cuffMatrix)
+    _forearm.setFromMatrixPosition(elbow.matrixWorld).applyMatrix4(cuffMatrix).sub(_pivot)
+    if(_forearm.lengthSq()<1e-10)return
+    _forearm.normalize()
+    _tmpM.multiplyMatrices(cuffMatrix,guard.matrixWorld)
+    _curN.set(_tmpM.elements[8],_tmpM.elements[9],_tmpM.elements[10])
+    const sign=side==='R'?1:-1
+    _camRot.setFromMatrix4(cam)
+    if(frontBrace)_desN.set(sign*.48,.14,-.86).applyMatrix3(_camRot)
+    else _desN.set(sign,.08,-.05).applyMatrix3(_camRot)
+    _curN.addScaledVector(_forearm,-_curN.dot(_forearm))
+    _desN.addScaledVector(_forearm,-_desN.dot(_forearm))
+    if(_curN.lengthSq()<1e-8||_desN.lengthSq()<1e-8)return
+    _curN.normalize()
+    _desN.normalize()
+    const sin=_cross.crossVectors(_curN,_desN).dot(_forearm)
+    const cos=Math.max(-1,Math.min(1,_curN.dot(_desN)))
+    const angle=Math.atan2(sin,cos)
+    if(Math.abs(angle)<1e-4)return
+    _q.setFromAxisAngle(_forearm,angle)
+    _rot.makeRotationFromQuaternion(_q)
+    _cross.copy(_pivot).applyQuaternion(_q).negate().add(_pivot)
+    _rot.setPosition(_cross)
+    cuffMatrix.premultiply(_rot)
+  }
+  function shields(pilot,gear,time,quiet,passiveMask=0){
+    let strength=gear.shield||0
     for(const side of ['L','R']){
+      const bit=side==='L'?1:2
+      const passive=!!(passiveMask&bit)
       const part=arms[side].cuff,node=nodes['Halo.'+side]
       const socket=pilot.byName['Halo.'+side]
-      node.scale.x=part.visible&&socket?socket.scale.x:0
-      if(node.scale.x>.003){
+      const emitter=pilot.byName['Guard.'+side]
+      const activeScale=part.visible&&socket?socket.scale.x:0
+      const showPassive=passive&&part.visible&&(socket||emitter)
+      if(activeScale>.003){
+        node.scale.x=activeScale
         node.matrix.multiplyMatrices(part.matrix,socket.matrixWorld)
         node.matrixWorldNeedsUpdate=true
+      }else if(showPassive){
+        // Passive outer-forearm shield deployed independently of hand weapon:
+        // mount cleanly at Guard/Halo emitter with uniform scale so it projects laterally outward.
+        const base=socket||emitter
+        node.scale.x=1
+        _tmpM.multiplyMatrices(part.matrix,base.matrixWorld)
+        _tmpM.decompose(_haloPos,_haloQ,_haloS)
+        const s=Math.max(_haloS.x,_haloS.y,_haloS.z,part.matrix.getMaxScaleOnAxis()*0.68)
+        node.matrix.compose(_haloPos,_haloQ,_haloS.setScalar(s*0.62))
+        node.matrixWorldNeedsUpdate=true
+        strength=Math.max(strength,0.85)
+      }else{
+        node.scale.x=0
       }
     }
-    panel(quiet?0:Math.min(.40,gear.shield*.30),time)
+    panel(quiet?0:Math.min(.40,strength*.30),time)
   }
   for(const asset of assets)if(asset)geometries.set(asset,sections(asset))
   for(const side of ['L','R']){
@@ -138,7 +190,7 @@ export function forearms(world,assets){
     paints.userData.panelWet.value=weather.rain??0
     paints.userData.edgeLight.value.copy(pilot.mat.userData.edgeLight.value)
   }
-  function place(side,part,frame,base){
+  function place(side,part,frame,base,frontBrace=false){
     const mesh=arms[side][part]
     if(!mesh.geometry||!base||base.matrixWorld.determinant()<1e-10)return
     mesh.matrix.multiplyMatrices(cam,frame)
@@ -157,18 +209,21 @@ export function forearms(world,assets){
       if(current.byName['ZGMF-X20A']&&base===current.byName['Set.'+side])grips.hold(side,frame,seat?1:base.scale.x)
       const {cuff,upper}=arms[side]
       const n=current.byName
-      const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side],bicep=n['Upper arm.'+side]
+      const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side],bicep=n['Upper arm.'+side],guard=n['Guard.'+side]
       if(cuff.geometry){
         cuff.matrix.copy(mesh.matrix)
-        cuff.matrixWorldNeedsUpdate=cuff.visible=true
         if(base===n['Petal.'+side]&&elbow&&wrist&&bicep&&upper.geometry){
           const sign=side==='R'?1:-1
           shoulder.set(sign*.702,-.72,-.23).applyMatrix4(cam)
           connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
+          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
           shoulder.set(sign*.59,-.86,-.055).applyMatrix4(cam)
           connect(upper.matrix,cuff.matrix,bicep,elbow,shoulder)
           upper.matrixWorldNeedsUpdate=upper.visible=true
+        }else{
+          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
         }
+        cuff.matrixWorldNeedsUpdate=cuff.visible=true
       }
     }
     return mesh.matrix

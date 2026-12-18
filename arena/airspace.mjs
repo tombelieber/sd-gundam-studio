@@ -177,7 +177,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     camera.setViewOffset(width,height,mobile?width*.077:-width*.15,mobile?height*.184:height*.012,width,height)
     camera.updateMatrixWorld()
   }
-  function draw(state,me,events,input,dt,menu,settings,view){
+  function draw(state,me,events,input,dt,menu,settings,view,passiveShield=0){
     const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
     renderer.info.reset()
     pacer.beginFrame(dt*1000)
@@ -196,7 +196,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     const inside=!menu&&flight.cockpit&&me.hp>0
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
-    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts)
+    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveShield)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside,weather,settings.reduced)
     demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
     const before=track.index

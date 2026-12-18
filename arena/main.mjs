@@ -72,6 +72,10 @@ const controls=input(view,{
   onCover(side){
     toast(t(['Left shield','Right shield','Both shields'],['左手盾','右手盾','雙手盾'])[side-1])
   },
+  onShield(mask){
+    const label=mask?t(['Left beam shield ON','Right beam shield ON','Dual beam shields ON'],['左光束盾 開啟','右光束盾 開啟','雙光束盾 開啟'])[mask-1]:t('Beam shields OFF','光束盾 關閉')
+    toast(label)
+  },
   onConsole(){
     if(!game.cockpit)return
     toast(game.toggleConsole()?t('3D cockpit console ON','實體駕駛艙 開啟'):t('Holo-Visor mode','極簡全息視窗'))
@@ -338,12 +342,12 @@ function battle(dt){
   }
   const view=cur.shots?.sample(state,events)
   profiler.markPhase(0)
-  const weather=game.draw(state,me,events,input,dt,false,opts,view)
+  const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield)
   if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
-  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,cockpitConsole:game.console,
+  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,passiveShield:controls.passiveShield,cockpit:game.cockpit,cockpitConsole:game.console,
     reduced:opts.reduced,online:!!cur.link,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
     hitches:profiler.hitches50,maxSpike:profiler.maxMs})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)

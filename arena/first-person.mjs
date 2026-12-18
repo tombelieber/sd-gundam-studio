@@ -30,10 +30,10 @@ export function firstPerson(scene,assets,fleet){
     frame.position.set((sx+px)*depth*phx,(sy+py)*depth*phy,-depth)
     frame.scale.setScalar(scale*psize)
   }
-  function bind(pilot,side,part,base,offset=0){
+  function bind(pilot,side,part,base,offset=0,frontBrace=false){
     frame.updateMatrix()
     const pose=offset?scratch.copy(frame.matrix).multiply(translation.makeTranslation(0,offset,0)):frame.matrix
-    const mat=operator.place(side,part,pose,base)
+    const mat=operator.place(side,part,pose,base,frontBrace)
     if(!mat)return
     for(const prefix in parts){
       if(parts[prefix]!==part)continue
@@ -49,7 +49,7 @@ export function firstPerson(scene,assets,fleet){
     return fleet.anchor(id,name,out)
   }
 
-  function update(inside,me,events,dt,t,camera,weather,reduced,contacts){
+  function update(inside,me,events,dt,t,camera,weather,reduced,contacts,passiveShield=0){
     ports.clear()
     if(!inside){pilotId=-1;return}
     const pilot=fleet.pilot(me.id)
@@ -169,26 +169,40 @@ export function firstPerson(scene,assets,fleet){
         frame.rotation.set(.18+.06*wings+.10*lift+drag.pitch,sign*(-.06-.20*core+.88*lift)+drag.yaw,drag.roll,'YXZ')
         frame.rotateX(PI/2)
         frame.rotateY(-sign*(.82-.14*core+.12*wings+.48*lift))
-        bind(pilot,side,'hand',wrist)
+        bind(pilot,side,'hand',wrist,0,guarding)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){
         const burstRail=gear.id==='burst'
-        position(sign*(burstRail?.76:.94),(burstRail?-.74:-.92)-.66*stow+1.27*kick,burstRail?.88:.82,burstRail?.33:.35)
-        frame.rotation.set(.174+climb,sign*.12,-sign*.18,'YXZ')
+        // Physically hip-mounted Xiphias 3 waist railguns flanking the bottom-center Ult Ring,
+        // telescoped cleanly forward with wide harbour clearance below the forearms/rifles.
+        position(sign*(burstRail?.38:.44),(burstRail?-.90:-.86)-.66*stow+1.27*kick,burstRail?.84:.84,burstRail?.44:.46)
+        frame.rotation.set(.15+climb,sign*.08,-sign*.08,'YXZ')
         frame.rotateY(PI);frame.rotateX(-PI/2)
         aim(frame,pilot,camera,contacts,side,true)
         bind(pilot,side,'rail',n['Offset.'+side])
       }
-      // Show hovering 3D DRAGOON funnels on standby in the upper flanks when DRAGOON or Full Burst is active.
-      if((gear.id==='wings'||gear.id==='burst')&&!guarding&&gear.draw>.25&&n['Plume0.'+side]){
+      // Rank 1 (V4) peripheral shoulder-wing DRAGOON standby: 3 individual sleek pods per side
+      // peeking cleanly from the far upper-left/right shoulder flanks, pointing forward toward the crosshair.
+      if((gear.id==='wings'||gear.id==='burst')&&!guarding&&gear.draw>.25){
         const deploy=smoothstep(gear.draw,.25,.92)
-        const bob=Math.sin(t*2.4+sign)*.014*power
-        position(sign*(1.05-.14*deploy)+sw,.10+bob-.18*(1-deploy),2.55-.20*deploy,.13*deploy)
-        frame.rotation.set(.10+drag.pitch,sign*.18+drag.yaw,drag.roll-sign*.10,'YXZ')
-        bind(pilot,side,'pod',n['Plume0.'+side])
+        const tiers=[
+          {sx:1.06,sy:.40,d:2.12,pitch:-.08,yaw:.28,roll:-.24},
+          {sx:1.04,sy:.23,d:2.04,pitch:-.02,yaw:.24,roll:-.16},
+          {sx:1.01,sy:.07,d:1.98,pitch:.03,yaw:.20,roll:-.09}
+        ]
+        for(let i=0;i<tiers.length;i++){
+          const plume=n['Plume'+i+'.'+side]
+          if(!plume)continue
+          const tier=tiers[i]
+          const bob=Math.sin(t*2.4+i*1.1+sign)*.012*power
+          position(sign*(tier.sx+.16*(1-deploy))+sw,tier.sy+bob-.14*(1-deploy),tier.d+.22*(1-deploy),.155*deploy)
+          frame.rotation.set(tier.pitch+drag.pitch,sign*tier.yaw+drag.yaw,drag.roll+sign*tier.roll,'YXZ')
+          frame.rotateY(PI);frame.rotateX(PI/2)
+          bind(pilot,side,'pod'+i,plume)
+        }
       }
     }
-    operator.shields(pilot,gear,t,reduced)
+    operator.shields(pilot,gear,t,reduced,passiveShield)
   }
   return {update,anchor,render:operator.render,prepare:operator.prepare}
 }

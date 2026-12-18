@@ -159,6 +159,7 @@ export function input(canvas, callbacks = {}) {
     sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
     get bank() { return state.bank },
     get cover() { return state.cover },
+    get passiveShield() { return state.passiveShield },
     get weapon() { return state.weapon },
     get locked() { return active && locked },
     get sensitivity() { return state.sensitivity },

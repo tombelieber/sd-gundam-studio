@@ -223,7 +223,7 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   const later=age>=6.5
   const view=opts.cockpit?(zh?'第三身':'External'):(zh?'駕駛艙':'Cockpit')
   const row=later?
-    [['Q',zh?'全彈':'Ult'],['R',zh?'換裝':'Bank'],['F',zh?'盾開關':'Shield'],['G',(zh?'盾 ':'Side ')+(zh?['','左','右','雙']:['','L','R','LR'])[opts.cover||1]],['X',stow?(zh?'拔槍':'Draw'):(zh?'收起':'Stow')]]:
+    [['Q',zh?'全彈':'Ult'],['R',zh?'換裝':'Bank'],['F',zh?'光束盾':'Shield'],['E',zh?'正面擋':'Brace'],['G',(zh?'盾 ':'Side ')+(zh?['','左','右','雙']:['','L','R','LR'])[opts.cover||1]]]:
     [['SHIFT',zh?'推進':'Boost'],['SPACE',zh?'上升':'Up'],['CTRL / C',zh?'下降':'Down'],['V',view]]
   const row2=later?
     [['V',view],['B',zh?'外部鏡頭':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:

@@ -90,8 +90,10 @@ function drawReticleArcs(g,w,h,p,opts,zh){
   const segSpan=(span*2-gap*(segs-1))/segs
   g.save()
 
-  // Left arc: Shield (ice-blue, bright when active)
-  const shieldActive=p.guard>0
+  // Left arc: Shield (ice-blue, bright when passive F or active front brace E is on)
+  const braceActive=p.guard>0
+  const passiveActive=(opts?.passiveShield||0)>0
+  const shieldActive=braceActive||passiveActive
   const shieldFill=shieldActive?Math.max(0.25,(p.boost??100)/100):((p.shield??0)>0?1:0.35)
   const shieldFilled=Math.round(shieldFill*segs)
   for(let i=0;i<segs;i++){
@@ -101,15 +103,17 @@ function drawReticleArcs(g,w,h,p,opts,zh){
     g.beginPath()
     g.arc(cx,cy,r,a0,a1)
     g.strokeStyle=lit
-      ?(shieldActive?'rgba(128,236,255,0.92)':'rgba(130,210,248,0.42)')
+      ?(braceActive?'rgba(140,245,255,0.96)':passiveActive?'rgba(110,224,255,0.78)':'rgba(130,210,248,0.42)')
       :'rgba(140,180,210,0.16)'
     g.lineWidth=shieldActive&&lit?5.5:4
     g.stroke()
   }
-  const coverSide=p.guard||opts?.cover||1
-  const sLabel=shieldActive
-    ?(zh?(coverSide===1?'左盾':coverSide===2?'右盾':'雙盾'):(coverSide===1?'SHIELD L':coverSide===2?'SHIELD R':'BOTH'))
-    :(zh?'盾牌':'SHIELD')
+  const coverSide=p.guard||opts?.passiveShield||opts?.cover||1
+  const sLabel=braceActive
+    ?(zh?'正面格擋':'FRONT GUARD')
+    :passiveActive
+      ?(zh?(coverSide===1?'左盾':coverSide===2?'右盾':'雙盾'):(coverSide===1?'SHIELD L':coverSide===2?'SHIELD R':'BOTH'))
+      :(zh?'盾牌':'SHIELD')
   type(g,sLabel,cx-r-14,cy,10.5,shieldActive?blue:'rgba(188,218,234,0.64)','right',72)
 
   // Right arc: Boost / Ammo (warm gold)
