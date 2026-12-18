@@ -2,11 +2,16 @@ import styles from './scoreboard.css'
 import {shouldShowStandings, formatRoomMeta, formatDistance, collectRoomRoster} from './room-roster.mjs'
 
 const stats = ['kills', 'deaths', 'assists', 'damage', 'healing']
+const teamStatKeys = ['pilot', 'k', 'd', 'a', 'dmg', 'heal']
+const pvpStatKeys = ['pilot', 'k', 'd', 'dmg', 'range']
+const peacefulStatKeys = ['pilot', 'range', 'alt']
 const language = {
   en: {
     teams: ['Your team', 'Rivals'], you: 'You', far: 'Far', pilotFallback: 'Pilot',
     live: 'Zone control', clash: 'Kowloon Clash', unit: ' KO', overtime: 'Overtime',
     roles: ['Striker', 'Vanguard', 'Medic'], winning: 'Winner', draw: 'Draw', owner: 'Holding', contest: 'Contested',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => '+' + d + ' Lead', trail: d => '-' + d + ' Trail', tied: 'Tied',
     labels: ['Pilot', 'K', 'D', 'A', 'DMG', 'HEAL'],
     full: ['Pilot', 'Kills', 'Deaths', 'Assists', 'Damage dealt', 'Healing'],
     rosterTitle: 'Room roster',
@@ -22,6 +27,8 @@ const language = {
     teams: ['我方', '敵方'], you: '你', far: '遠處', pilotFallback: '機師',
     live: '據點爭奪', clash: '九龍激戰', unit: ' 擊破', overtime: '加時',
     roles: ['突擊', '防衛', '支援'], winning: '勝方', draw: '和局', owner: '佔領中', contest: '爭奪中',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => '領先 +' + d, trail: d => '落後 -' + d, tied: '平手',
     labels: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
     full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
     rosterTitle: '房間機師列表',
@@ -48,44 +55,101 @@ function append(parent, tag, cls, text) {
   return el
 }
 
-function renderPills(container, meta, includeOccupancy = true) {
+function pingTier(rtt, label) {
+  const ms = Number.isFinite(rtt) ? rtt : Number.parseFloat(label)
+  if (!Number.isFinite(ms)) return ''
+  return ms < 50 ? 'good' : ms < 110 ? 'mid' : 'high'
+}
+
+function renderPills(container, meta, includeOccupancy = true, rtt = NaN) {
   container.replaceChildren()
   const items = [
-    meta.code ? meta.kind + ' · ' + meta.code : meta.kind,
-    meta.route,
-    includeOccupancy ? meta.pilots + ' / ' + meta.cap : '',
-    meta.ping
-  ].filter(Boolean)
-  for (const label of items) append(container, 'span', 'pill', label)
+    {label: meta.code ? meta.kind + ' · ' + meta.code : meta.kind, ping: false},
+    {label: meta.route, ping: false},
+    {label: includeOccupancy ? meta.pilots + ' / ' + meta.cap : '', ping: false},
+    {label: meta.ping, ping: true}
+  ].filter(item => item.label)
+  for (const item of items) {
+    const el = append(container, 'span', item.ping ? 'pill stand-pill-ping' : 'pill', item.label)
+    if (item.ping) {
+      const tier = pingTier(rtt, item.label)
+      if (tier) el.dataset.tier = tier
+    }
+  }
 }
 
 function appendRoleBadge(parent) {
   const badge = append(parent, 'span', 'role-badge')
   const role = append(badge, 'span', 'role')
   role.setAttribute('role', 'img')
-  return role
+  return {badge, role}
+}
+
+function proxLevel(isMe, dist) {
+  if (isMe) return 'self'
+  if (!Number.isFinite(dist)) return 'far'
+  return dist < 150 ? 'near' : dist <= 400 ? 'mid' : 'far'
 }
 
 function row(body, copy) {
   const tr = append(body, 'tr')
   const pilot = append(append(tr, 'th'), 'div', 'pilot')
   pilot.parentElement.scope = 'row'
-  const role = appendRoleBadge(pilot)
+  const {badge, role} = appendRoleBadge(pilot)
   const name = append(pilot, 'bdi', 'name')
   const tag = append(pilot, 'span', 'tag')
-  const cells = stats.map(() => append(tr, 'td'))
-  return (player, id, final) => {
+  const stateTag = append(pilot, 'span', 'tag')
+  const statClasses = ['stat-k', 'stat-d', 'stat-a', 'stat-dmg', 'stat-heal']
+  const cells = stats.map((_, i) => append(tr, 'td', statClasses[i]))
+  return (player, id, final, summary) => {
     const mine = player.id === id
+    const dead = !final && player.hp <= 0
     tr.classList.toggle('stand-me', mine)
-    tr.classList.toggle('stand-out', !final && player.hp <= 0)
-    if (role.title !== copy.roles[player.role]) {
-      role.dataset.role = player.role
-      role.title = copy.roles[player.role]
+    tr.classList.toggle('stand-out', dead)
+    const roleIndex = Number.isInteger(player.role) && player.role >= 0 && player.role < copy.roles.length ? player.role : 0
+    if (role.title !== copy.roles[roleIndex]) {
+      badge.dataset.role = roleIndex
+      role.dataset.role = roleIndex
+      role.title = copy.roles[roleIndex]
       role.setAttribute('aria-label', role.title)
     }
     write(name, player.name)
     write(tag, mine ? copy.you : player.bot ? 'AI' : '')
-    for (let i = 0; i < cells.length; i++) write(cells[i], player[stats[i]])
+    tag.classList.toggle('stand-tag-you', mine)
+    if (dead) {
+      write(stateTag, copy.ko)
+      stateTag.className = 'stand-tag stand-tag-ko'
+    } else if (player.id === summary.mvpId && summary.maxKills > 0) {
+      write(stateTag, copy.mvp)
+      stateTag.className = 'stand-tag stand-tag-ace'
+    } else {
+      write(stateTag, '')
+      stateTag.className = 'stand-tag'
+    }
+    for (let i = 0; i < cells.length; i++) {
+      const value = player[stats[i]] ?? 0
+      const cell = cells[i]
+      write(cell, value)
+      if (i === 0) {
+        cell.classList.toggle('stand-top', summary.maxKills > 0 && value === summary.maxKills)
+        cell.classList.toggle('stand-zero', value === 0)
+      } else if (i === 1) {
+        cell.classList.toggle('stand-zero-good', value === 0)
+      } else if (i === 2) {
+        cell.classList.toggle('stand-zero', value === 0)
+      } else if (i === 3) {
+        const has = value > 0 && summary.maxDmg > 0
+        cell.classList.toggle('stand-has-bar', has)
+        cell.classList.toggle('stand-top', summary.maxDmg > 0 && value === summary.maxDmg)
+        cell.classList.toggle('stand-zero', value === 0)
+        cell.style.setProperty('--pct', has ? (value / summary.maxDmg).toFixed(3) : '0')
+      } else if (i === 4) {
+        const has = value > 0 && summary.maxHeal > 0
+        cell.classList.toggle('stand-has-bar', has)
+        cell.classList.toggle('stand-zero', value === 0)
+        cell.style.setProperty('--pct', has ? (value / summary.maxHeal).toFixed(3) : '0')
+      }
+    }
   }
 }
 
@@ -103,6 +167,7 @@ function squad(parent, copy, side) {
   copy.labels.forEach((label, index) => {
     const th = append(header, 'th', '', label)
     th.scope = 'col'
+    th.dataset.stat = teamStatKeys[index]
     th.setAttribute('aria-label', copy.full[index])
   })
   const body = append(table, 'tbody')
@@ -110,21 +175,53 @@ function squad(parent, copy, side) {
   return (state, me, final) => {
     const index = side ? 1 - me.team : me.team
     const points = state.score[index]
+    const otherPoints = state.score[1 - index]
     const result = state.winner === -1 ? copy.draw : state.winner === index ? copy.winning : ''
-    write(status, final ? result : state.owner === index ? copy.owner : '')
+    if (final) {
+      write(status, result)
+      delete status.dataset.mood
+    } else if (state.clash) {
+      const diff = points - otherPoints
+      write(status, diff > 0 ? copy.lead(diff) : diff < 0 ? copy.trail(-diff) : copy.tied)
+      status.dataset.mood = diff > 0 ? 'lead' : diff < 0 ? 'trail' : 'tied'
+    } else {
+      write(status, state.owner === index ? copy.owner : '')
+      delete status.dataset.mood
+    }
     // Preserve 99% until the server actually awards the last point.
     const precision = final ? 100 : 1
     const shown = Math.floor(points * precision + 1e-8) / precision
     const text = state.clash ? shown + copy.unit : shown + '%'
-    if (score.textContent !== text) {
-      write(score, text)
-      fill.style.transform = 'scaleX(' + (state.clash ? 1 : shown / 100) + ')'
+    if (score.textContent !== text) write(score, text)
+    if (state.clash) {
+      const total = state.score[0] + state.score[1]
+      fill.style.transform = 'scaleX(' + (total > 0 ? Math.max(0.05, shown / total) : 0.5).toFixed(3) + ')'
+    } else {
+      fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, shown / 100)).toFixed(3) + ')'
     }
-    // Stable seat order prevents a kill or a bot handoff moving a row under the eye.
+    let maxKills = 0, maxDmg = 0, maxHeal = 0, mvpId = -1, mvpScore = 0
+    const members = []
     for (const player of state.players) {
       if (player.team !== index) continue
+      members.push(player)
+      const k = player.kills ?? 0
+      const a = player.assists ?? 0
+      const d = player.damage ?? 0
+      const h = player.healing ?? 0
+      if (k > maxKills) maxKills = k
+      if (d > maxDmg) maxDmg = d
+      if (h > maxHeal) maxHeal = h
+      const composite = k * 250 + a * 90 + d * 0.25 + h * 0.25
+      if (composite > mvpScore) {
+        mvpScore = composite
+        mvpId = player.id
+      }
+    }
+    const summary = {maxKills, maxDmg, maxHeal, mvpId}
+    // Stable seat order prevents a kill or a bot handoff moving a row under the eye.
+    for (const player of members) {
       if (!rows.has(player.id)) rows.set(player.id, row(body, copy))
-      rows.get(player.id)(player, me.id, final)
+      rows.get(player.id)(player, me.id, final, summary)
     }
   }
 }
@@ -148,17 +245,19 @@ function createRoomView(root, copy, lang, pvp) {
   const countNow = document.createElement('em')
   const countCap = document.createElement('small')
   count.append(countNow, countCap)
-  append(append(card, 'div', 'meter'), 'div').style.transform = 'scaleX(1)'
+  const meterFill = append(append(card, 'div', 'meter'), 'div')
 
   const scroll = append(card, 'div', 'room-scroll')
   const table = append(scroll, 'table', 'table stand-room-table')
   table.setAttribute('aria-label', copy.rosterTitle)
   const labels = pvp ? copy.pvpLabels : copy.peacefulLabels
   const full = pvp ? copy.pvpFull : copy.peacefulFull
+  const keys = pvp ? pvpStatKeys : peacefulStatKeys
   const header = append(append(table, 'thead'), 'tr')
   labels.forEach((label, index) => {
     const th = append(header, 'th', '', label)
     th.scope = 'col'
+    th.dataset.stat = keys[index]
     th.setAttribute('aria-label', full[index])
   })
   const body = append(table, 'tbody')
@@ -168,37 +267,89 @@ function createRoomView(root, copy, lang, pvp) {
   return (state, me, room) => {
     const meta = formatRoomMeta(state, room, lang)
     write(titleText, meta.title)
-    renderPills(pills, meta, false)
+    renderPills(pills, meta, false, state.rtt)
     write(countNow, meta.pilots)
     write(countCap, '/ ' + meta.cap)
+    const occRatio = Math.max(0.03, Math.min(1, meta.pilots / Math.max(1, meta.cap)))
+    meterFill.style.transform = 'scaleX(' + occRatio.toFixed(3) + ')'
     const {rows, hidden} = collectRoomRoster(state, me, 24)
+    let topKills = 0, maxDmg = 0, aceId = -1, aceDmg = -1, maxAlt = 120
+    for (const entry of rows) {
+      const p = entry.player
+      if (pvp) {
+        const k = p.kills ?? 0
+        const d = p.damage ?? 0
+        if (k > topKills || (k === topKills && k > 0 && d > aceDmg)) {
+          topKills = k
+          aceDmg = d
+          aceId = p.id
+        }
+        if (d > maxDmg) maxDmg = d
+      } else if (entry.alt != null && entry.alt > maxAlt) {
+        maxAlt = entry.alt
+      }
+    }
     const frag = document.createDocumentFragment()
     for (const entry of rows) {
       const {player, isMe, distant, dist, alt} = entry
+      const dead = pvp && player.hp <= 0
       const tr = document.createElement('tr')
       if (isMe) tr.className = 'stand-me'
-      else if (distant) tr.className = 'stand-out'
-      else if (pvp && player.hp <= 0) tr.className = 'stand-out'
+      else if (distant || dead) tr.className = 'stand-out'
       const th = append(tr, 'th')
       th.scope = 'row'
       const pilot = append(th, 'div', 'pilot')
       const roleIndex = Number.isInteger(player.role) && player.role >= 0 && player.role < copy.roles.length ? player.role : 0
-      const role = appendRoleBadge(pilot)
+      const {badge, role} = appendRoleBadge(pilot)
+      badge.dataset.role = roleIndex
       role.dataset.role = roleIndex
       role.title = copy.roles[roleIndex]
       role.setAttribute('aria-label', role.title)
       append(pilot, 'bdi', 'name', player.name || copy.pilotFallback + ' #' + (player.id + 1))
-      const tagText = isMe ? copy.you : distant ? copy.far : ''
-      if (tagText) append(pilot, 'span', distant ? 'tag stand-tag-far' : 'tag', tagText)
+      if (isMe) append(pilot, 'span', 'tag stand-tag-you', copy.you)
+      else if (distant) append(pilot, 'span', 'tag stand-tag-far', copy.far)
+      if (pvp) {
+        if (dead) append(pilot, 'span', 'tag stand-tag-ko', copy.ko)
+        else if (topKills > 0 && player.id === aceId) append(pilot, 'span', 'tag stand-tag-ace', copy.ace)
+      }
       const rangeText = isMe ? '—' : formatDistance(dist, zh)
       if (pvp) {
-        append(tr, 'td', '', player.kills ?? 0)
-        append(tr, 'td', '', player.deaths ?? 0)
-        append(tr, 'td', '', player.damage ?? 0)
-        append(tr, 'td', '', rangeText)
+        const k = player.kills ?? 0
+        const d = player.deaths ?? 0
+        const dmg = player.damage ?? 0
+        const kCell = append(tr, 'td', 'stat-k', k)
+        if (topKills > 0 && k === topKills) kCell.classList.add('stand-top')
+        if (k === 0) kCell.classList.add('stand-zero')
+        const dCell = append(tr, 'td', 'stat-d', d)
+        if (d === 0) dCell.classList.add('stand-zero-good')
+        const dmgCell = append(tr, 'td', 'stat-dmg', dmg)
+        if (dmg > 0 && maxDmg > 0) {
+          dmgCell.classList.add('stand-has-bar')
+          dmgCell.style.setProperty('--pct', (dmg / maxDmg).toFixed(3))
+          if (dmg === maxDmg) dmgCell.classList.add('stand-top')
+        } else {
+          dmgCell.classList.add('stand-zero')
+        }
+        const rangeCell = append(tr, 'td', 'stat-range', rangeText)
+        rangeCell.dataset.prox = proxLevel(isMe, dist)
       } else {
-        append(tr, 'td', '', rangeText)
-        append(tr, 'td', '', alt == null ? '—' : alt + ' m')
+        const rangeCell = append(tr, 'td', 'stat-range', rangeText)
+        rangeCell.dataset.prox = proxLevel(isMe, dist)
+        const altCell = append(tr, 'td', 'stat-alt')
+        if (alt == null) {
+          write(altCell, '—')
+          altCell.classList.add('stand-zero')
+        } else {
+          const val = document.createElement('span')
+          val.textContent = String(alt)
+          const unit = document.createElement('small')
+          unit.textContent = ' m'
+          altCell.append(val, unit)
+          if (alt > 0) {
+            altCell.classList.add('stand-has-bar')
+            altCell.style.setProperty('--pct', Math.min(1, alt / maxAlt).toFixed(3))
+          }
+        }
       }
       frag.append(tr)
     }
@@ -255,7 +406,7 @@ export function scoreboard(root, lang = 'en') {
     } else {
       write(mode, state.clash ? copy.clash : state.contested ? copy.contest : copy.live)
       if (room?.online && !final) {
-        renderPills(pills, formatRoomMeta(state, room, lang))
+        renderPills(pills, formatRoomMeta(state, room, lang), true, state.rtt)
         pills.hidden = false
       } else {
         pills.hidden = true

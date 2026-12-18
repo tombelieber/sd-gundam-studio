@@ -7,7 +7,7 @@
   --head: clamp(42px, 6.2dvh, 52px);
   width: 100%;
   min-width: 0;
-  color: rgba(247, 251, 255, 0.96);
+  color: rgba(248, 252, 255, 0.98);
   font: 500 14px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: left;
@@ -25,7 +25,7 @@
   place-items: center;
   grid-template-columns: minmax(0, 1fr);
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  background: radial-gradient(ellipse at 50% 42%, rgba(4, 14, 26, 0.14), rgba(3, 10, 20, 0.48));
+  background: radial-gradient(ellipse at 50% 45%, rgba(4, 10, 20, 0.26), rgba(2, 8, 16, 0.56));
   pointer-events: none;
   user-select: none;
 }
@@ -33,7 +33,7 @@
   width: min(100%, 840px);
   margin-inline: auto;
   container-type: inline-size;
-  text-shadow: 0 1px 10px rgba(2, 10, 22, 0.55);
+  text-shadow: 0 1px 6px rgba(2, 8, 18, 0.65);
 }
 .stand-live-title {display: none}
 .stand-live .stand-live-title {
@@ -42,17 +42,17 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px 14px;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.06) 44%, rgba(6, 18, 32, 0.34) 100%);
-  -webkit-backdrop-filter: blur(36px) saturate(210%) brightness(1.06);
-  backdrop-filter: blur(36px) saturate(210%) brightness(1.06);
+  background: linear-gradient(155deg, rgba(24, 42, 66, 0.66) 0%, rgba(10, 22, 38, 0.74) 55%, rgba(6, 14, 26, 0.80) 100%);
+  -webkit-backdrop-filter: blur(36px) saturate(195%) brightness(1.04);
+  backdrop-filter: blur(36px) saturate(195%) brightness(1.04);
   border-radius: 999px;
   margin-bottom: 12px;
-  padding: 6px 10px 6px var(--pad);
+  padding: 6px 12px 6px var(--pad);
   min-height: 44px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
     inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-    0 14px 36px rgba(2, 10, 22, 0.28);
+    0 14px 36px rgba(2, 8, 18, 0.38);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -69,11 +69,11 @@
   border-radius: inherit;
   background: linear-gradient(
     150deg,
-    rgba(255, 255, 255, 0.62) 0%,
-    rgba(255, 255, 255, 0.18) 28%,
-    rgba(255, 255, 255, 0.04) 52%,
-    color-mix(in srgb, var(--team, #7ceeff) 32%, rgba(255, 255, 255, 0.12)) 82%,
-    rgba(255, 255, 255, 0.38) 100%
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.22) 26%,
+    rgba(255, 255, 255, 0.06) 52%,
+    color-mix(in srgb, var(--team, #4ce3ff) 42%, rgba(255, 255, 255, 0.14)) 82%,
+    rgba(255, 255, 255, 0.42) 100%
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -88,25 +88,25 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-.stand-allies, .stand-room {--team: #6ceeff; --wash: rgba(88, 226, 255, 0.22)}
-.stand-rivals {--team: #ff8e80; --wash: rgba(255, 130, 114, 0.22)}
-.stand-room-pvp {--team: #ffab78; --wash: rgba(255, 152, 92, 0.22)}
+.stand-allies, .stand-room {--team: #4ce3ff; --wash: rgba(76, 227, 255, 0.24)}
+.stand-rivals {--team: #ff6b78; --wash: rgba(255, 107, 120, 0.24)}
+.stand-room-pvp {--team: #ff9a5c; --wash: rgba(255, 154, 92, 0.24)}
 .stand-allies, .stand-rivals, .stand-room {
   position: relative;
   background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    color-mix(in srgb, var(--wash) 26%, rgba(255, 255, 255, 0.04)) 26%,
-    rgba(6, 18, 32, 0.36) 100%
+    160deg,
+    rgba(16, 32, 52, 0.66) 0%,
+    rgba(8, 18, 32, 0.76) 46%,
+    rgba(5, 12, 22, 0.82) 100%
   );
-  -webkit-backdrop-filter: blur(42px) saturate(220%) brightness(1.04);
-  backdrop-filter: blur(42px) saturate(220%) brightness(1.04);
+  -webkit-backdrop-filter: blur(42px) saturate(200%) brightness(1.03);
+  backdrop-filter: blur(42px) saturate(200%) brightness(1.03);
   border-radius: 24px;
   overflow: hidden;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
     inset 0 -1px 0 rgba(255, 255, 255, 0.07),
-    0 24px 64px rgba(2, 10, 22, 0.42);
+    0 24px 64px rgba(2, 8, 18, 0.52);
   min-width: 0;
 }
 .stand-banner {
@@ -117,7 +117,7 @@
   padding: 0 var(--pad);
   height: var(--head);
   color: var(--team);
-  background: linear-gradient(105deg, color-mix(in srgb, var(--wash) 44%, transparent), transparent 62%);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--wash) 78%, transparent) 0%, rgba(255, 255, 255, 0.02) 60%);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -125,7 +125,7 @@
 .stand-banner::before {
   content: "";
   width: 3px;
-  height: 16px;
+  height: 17px;
   flex-shrink: 0;
   border-radius: 999px;
   background: var(--team);
@@ -133,20 +133,41 @@
 }
 .stand-banner strong {
   font: inherit;
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.98);
+  color: #ffffff;
 }
 .stand-status {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.02em;
-  color: rgba(226, 240, 252, 0.72);
+  color: rgba(226, 240, 252, 0.80);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.stand-status[data-mood="lead"] {
+  color: #78f5b8;
+  background: rgba(78, 230, 158, 0.16);
+  padding: 2px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(78, 230, 158, 0.36);
+}
+.stand-status[data-mood="trail"] {
+  color: #ff9ea6;
+  background: rgba(255, 107, 120, 0.16);
+  padding: 2px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(255, 107, 120, 0.36);
+}
+.stand-status[data-mood="tied"] {
+  color: #ffe89e;
+  background: rgba(255, 209, 102, 0.14);
+  padding: 2px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.34);
 }
 .stand-score {
   margin-left: auto;
@@ -170,17 +191,18 @@
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: rgba(224, 240, 255, 0.62);
+  color: rgba(224, 240, 255, 0.68);
 }
 .stand-meter {
-  height: 1px;
+  height: 2px;
   background: rgba(255, 255, 255, 0.10);
 }
 .stand-meter div {
   height: 100%;
-  background: linear-gradient(90deg, var(--team), rgba(255, 255, 255, 0.75) 55%, rgba(255, 255, 255, 0.18));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--team) 70%, transparent);
+  background: linear-gradient(90deg, var(--team), rgba(255, 255, 255, 0.85) 85%);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--team) 78%, transparent);
   transform-origin: left;
+  transition: transform 0.25s ease;
 }
 .stand-table {
   width: 100%;
@@ -203,18 +225,90 @@
 .stand-table td {
   font-size: 13.5px;
   font-weight: 500;
-  color: rgba(242, 248, 255, 0.90);
+  color: rgba(242, 248, 255, 0.92);
 }
 .stand-table tr > :first-child {width: 40%; padding-left: var(--pad); text-align: left}
 .stand-table tr > :nth-last-child(-n+2) {width: 15%}
+.stand-table thead tr {
+  background: rgba(255, 255, 255, 0.055);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
 .stand-table thead th {
-  color: rgba(214, 232, 246, 0.58);
-  height: calc(var(--row) * 0.82);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+  color: rgba(226, 240, 252, 0.84);
+  height: calc(var(--row) * 0.84);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.stand-table thead th[data-stat="k"] {color: #ffd97d}
+.stand-table thead th[data-stat="d"] {color: #ff9ca3}
+.stand-table thead th[data-stat="a"] {color: #8be6ff}
+.stand-table thead th[data-stat="dmg"] {color: #ffbe80}
+.stand-table thead th[data-stat="heal"] {color: #7ef2b8}
+.stand-table thead th[data-stat="range"] {color: #9de8ff}
+.stand-table thead th[data-stat="alt"] {color: #c4ecff}
+
+/* Semantic stat storytelling colors */
+.stand-table td.stand-stat-k {color: #ffd166; font-weight: 700}
+.stand-table td.stand-stat-k.stand-top {color: #fff0a8; text-shadow: 0 0 12px rgba(255, 209, 102, 0.65)}
+.stand-table td.stand-stat-d {color: #ff858d; font-weight: 600}
+.stand-table td.stand-stat-d.stand-zero-good {color: #6df0b0; font-weight: 700}
+.stand-table td.stand-stat-a {color: #7ee3ff; font-weight: 600}
+.stand-table td.stand-stat-dmg {position: relative; color: #ffb169; font-weight: 650}
+.stand-table td.stand-stat-dmg.stand-top {color: #ffd29e; font-weight: 700}
+.stand-table td.stand-stat-heal {position: relative; color: #64f0aa; font-weight: 650}
+.stand-table td.stand-stat-alt {position: relative; color: #d6f4ff; font-weight: 600}
+.stand-table td.stand-stat-alt small {font-size: 11px; font-weight: 500; color: rgba(204, 232, 248, 0.66)}
+.stand-table td.stand-zero {color: rgba(204, 224, 240, 0.34); font-weight: 500}
+
+/* Proportional inline micro-bars */
+.stand-table td.stand-has-bar::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--bar, rgba(255, 255, 255, 0.6));
+  opacity: 0.85;
+  transform-origin: left;
+  transform: scaleX(var(--pct, 0));
+  pointer-events: none;
+}
+.stand-table td.stand-stat-dmg.stand-has-bar {--bar: linear-gradient(90deg, #ff8f3d, #ffd089)}
+.stand-table td.stand-stat-heal.stand-has-bar {--bar: linear-gradient(90deg, #32d687, #8affc6)}
+.stand-table td.stand-stat-alt.stand-has-bar {--bar: linear-gradient(90deg, #34b8ff, #9ceeff)}
+
+/* Proximity range signal */
+.stand-table td.stand-stat-range[data-prox="near"] {
+  color: #68f5ff;
+  font-weight: 700;
+}
+.stand-room-pvp .stand-table td.stand-stat-range[data-prox="near"] {
+  color: #ff9c6e;
+}
+.stand-table td.stand-stat-range[data-prox="near"]::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  vertical-align: middle;
+  box-shadow: 0 0 8px currentColor;
+}
+.stand-table td.stand-stat-range[data-prox="mid"] {
+  color: rgba(242, 249, 255, 0.90);
+  font-weight: 550;
+}
+.stand-table td.stand-stat-range[data-prox="far"],
+.stand-table td.stand-stat-range[data-prox="self"] {
+  color: rgba(190, 212, 230, 0.50);
+}
+
 .stand-table tbody tr {
   position: relative;
   background: transparent;
@@ -222,20 +316,16 @@
 }
 .stand-table tbody tr:first-child {box-shadow: none}
 .stand-table tbody tr.stand-me {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--team) 22%, rgba(255, 255, 255, 0.08)) 0%, rgba(255, 255, 255, 0.07) 48%, rgba(255, 255, 255, 0.02) 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--team) 26%, rgba(255, 255, 255, 0.08)) 0%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.03) 100%);
   box-shadow:
     inset 3px 0 0 var(--team),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.10);
-}
-.stand-table tbody tr.stand-me td {
-  color: #ffffff;
-  font-weight: 600;
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
 }
 .stand-pilot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .stand-name {
@@ -243,39 +333,57 @@
   text-overflow: ellipsis;
   white-space: pre;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 550;
   color: rgba(248, 252, 255, 0.96);
 }
-.stand-out .stand-pilot,
+.stand-out .stand-pilot {
+  opacity: 0.62;
+}
 .stand-out td {
-  color: rgba(188, 208, 224, 0.56);
+  opacity: 0.58;
 }
 .stand-me .stand-name {
   font-weight: 700;
   color: #ffffff;
 }
 .stand-tag:not(:empty) {
-  padding: 2px 7px;
+  padding: 2px 6.5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.11);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  color: rgba(232, 244, 255, 0.84);
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20);
+  color: rgba(238, 248, 255, 0.92);
   font: 700 9.5px/1.15 -apple-system, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   flex-shrink: 0;
 }
-.stand-me .stand-tag:not(:empty) {
-  background: color-mix(in srgb, var(--team) 28%, rgba(255, 255, 255, 0.14));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--team) 55%, rgba(255, 255, 255, 0.35));
-  color: #ffffff;
+.stand-me .stand-tag-you:not(:empty) {
+  background: var(--team);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--team) 55%, transparent);
+  color: #041522;
+  font-weight: 800;
+}
+.stand-tag-ace:not(:empty) {
+  background: rgba(255, 209, 102, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.58);
+  color: #ffe89e;
+  font-weight: 800;
+}
+.stand-tag-ko:not(:empty) {
+  background: rgba(255, 92, 108, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 107, 120, 0.58);
+  color: #ffb3ba;
+  font-weight: 800;
 }
 .stand-tag-far:not(:empty) {
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-  color: rgba(202, 222, 238, 0.64);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: rgba(212, 230, 244, 0.72);
 }
+
+/* Class-colored tactical role squircles */
 .stand-role-badge {
+  --role: var(--team);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -283,20 +391,19 @@
   height: 22px;
   flex-shrink: 0;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background: color-mix(in srgb, var(--role) 18%, rgba(255, 255, 255, 0.06));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px color-mix(in srgb, var(--role) 46%, rgba(255, 255, 255, 0.08));
 }
-.stand-me .stand-role-badge {
-  background: color-mix(in srgb, var(--team) 22%, rgba(255, 255, 255, 0.12));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px color-mix(in srgb, var(--team) 48%, rgba(255, 255, 255, 0.20));
-}
+.stand-role-badge[data-role="0"] {--role: #ff8c5a}
+.stand-role-badge[data-role="1"] {--role: #4cd3ff}
+.stand-role-badge[data-role="2"] {--role: #4ee69e}
 .stand-role {
   width: 11px;
   height: 11px;
   flex-shrink: 0;
-  background: var(--team);
+  background: var(--role, var(--team));
   clip-path: polygon(0 100%, 50% 0, 100% 100%, 50% 72%);
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--team) 55%, transparent));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--role, var(--team)) 60%, transparent));
 }
 .stand-role[data-role="1"] {
   clip-path: polygon(6% 10%, 50% 0, 94% 10%, 86% 68%, 50% 100%, 14% 68%);
@@ -304,6 +411,7 @@
 .stand-role[data-role="2"] {
   clip-path: polygon(34% 0, 66% 0, 66% 34%, 100% 34%, 100% 66%, 66% 66%, 66% 100%, 34% 100%, 34% 66%, 0 66%, 0 34%, 34% 34%);
 }
+
 .stand-room-bar {
   flex-wrap: wrap;
   gap: 6px 12px;
@@ -319,16 +427,16 @@
   height: 7px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: #7cf4ff;
-  box-shadow: 0 0 0 3px rgba(124, 244, 255, 0.20), 0 0 12px rgba(124, 244, 255, 0.90);
+  background: #4ce3ff;
+  box-shadow: 0 0 0 3px rgba(76, 227, 255, 0.24), 0 0 12px rgba(76, 227, 255, 0.95);
 }
 .stand-panel:has(.stand-room-pvp) .stand-beacon {
-  background: #ffab78;
-  box-shadow: 0 0 0 3px rgba(255, 171, 120, 0.22), 0 0 12px rgba(255, 171, 120, 0.90);
+  background: #ff9a5c;
+  box-shadow: 0 0 0 3px rgba(255, 154, 92, 0.24), 0 0 12px rgba(255, 154, 92, 0.95);
 }
 .stand-room-title {
   min-width: 0;
-  color: rgba(255, 255, 255, 0.98);
+  color: #ffffff;
   font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -348,20 +456,38 @@
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  color: rgba(242, 249, 255, 0.92);
+  background: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  color: rgba(244, 250, 255, 0.94);
   font: 600 11px/1.2 -apple-system, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   letter-spacing: 0.03em;
   white-space: nowrap;
 }
+.stand-live-title .stand-pill-ping {
+  gap: 6px;
+}
+.stand-live-title .stand-pill-ping::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #5ef2a6;
+  box-shadow: 0 0 8px #5ef2a6;
+  flex-shrink: 0;
+}
+.stand-live-title .stand-pill-ping[data-tier="good"] {color: #9ffad0}
+.stand-live-title .stand-pill-ping[data-tier="mid"] {color: #ffe49c}
+.stand-live-title .stand-pill-ping[data-tier="mid"]::before {background: #ffd166; box-shadow: 0 0 8px #ffd166}
+.stand-live-title .stand-pill-ping[data-tier="high"] {color: #ffadb5}
+.stand-live-title .stand-pill-ping[data-tier="high"]::before {background: #ff6b78; box-shadow: 0 0 8px #ff6b78}
+
 .stand-room-scroll {
   max-height: min(58dvh, 430px);
   overflow-y: auto;
   overflow-x: hidden;
   min-width: 0;
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
 }
 .pilot-touch .stand-room-scroll {
   pointer-events: auto;
@@ -370,17 +496,17 @@
 }
 .stand-room-table tr > :first-child {width: 54%}
 .stand-room-table tr > :not(:first-child) {width: 23%; padding-right: 4px}
-.stand-room-pvp .stand-room-table tr > :first-child {width: 42%}
-.stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 14.5%; padding-right: 2px}
+.stand-room-pvp .stand-room-table tr > :first-child {width: 44%}
+.stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 14%; padding-right: 2px}
 .stand-room-pvp .stand-room-table tr > :last-child {padding-right: var(--pad)}
 .stand-room-table tr > :last-child {padding-right: var(--pad)}
 .stand-room-more {
   padding: 9px var(--pad) 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(220, 236, 250, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(226, 240, 252, 0.78);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 550;
   letter-spacing: 0.02em;
   text-align: center;
 }
@@ -402,43 +528,48 @@
   .stand-banner strong {font-size: 14px}
   .stand-score {font-size: 17px}
   .stand-score em {font-size: 20px}
-  .stand-pilot {gap: 7px}
+  .stand-pilot {gap: 6px}
   .stand-name {font-size: 13px}
   .stand-table td {font-size: 12.5px}
   .stand-role-badge {width: 20px; height: 20px; border-radius: 6px}
   .stand-role {width: 10px; height: 10px}
-  .stand-table thead th {font-size: 10px; letter-spacing: 0.06em}
+  .stand-table thead th {font-size: 10px; letter-spacing: 0.04em}
   .stand-room {font-size: 13px}
   .stand-room-table tr > :first-child {width: 50%}
   .stand-room-table tr > :not(:first-child) {width: 25%}
-  .stand-room-pvp .stand-room-table tr > :first-child {width: 39%}
-  .stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 15.25%}
+  .stand-room-pvp .stand-room-table tr > :first-child {width: 42%}
+  .stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 14.5%}
 }
 @container (max-width: 420px) {
   .stand-allies, .stand-rivals, .stand-room {border-radius: 18px}
 }
 @container (max-width: 380px) {
-  .stand-root {--pad: 10px}
+  .stand-root {--pad: 9px}
   .stand-live .stand-live-title {padding: 7px 10px; gap: 5px 6px}
-  .stand-live-title .stand-pill {font-size: 10px; padding: 2.5px 7px}
+  .stand-live-title .stand-pill {font-size: 9.5px; padding: 2.5px 6.5px}
   .stand-room {font-size: 12px}
-  .stand-room .stand-banner {gap: 6px; font-size: 13px; letter-spacing: 0.01em}
+  .stand-room .stand-banner {gap: 5px; font-size: 13px; letter-spacing: 0.01em}
   .stand-room .stand-banner strong {font-size: 13px}
   .stand-room .stand-status {font-size: 10.5px}
   .stand-room .stand-score em {font-size: 17px}
   .stand-room .stand-score small {font-size: 11px}
-  .stand-room .stand-pilot {gap: 5px; min-width: 0}
-  .stand-room .stand-name {font-size: 12px}
+  .stand-room .stand-pilot {gap: 4px; min-width: 0}
+  .stand-room .stand-name {font-size: 11.5px}
   .stand-room .stand-table td {font-size: 11.5px}
-  .stand-room .stand-role-badge {width: 18px; height: 18px; border-radius: 5px}
-  .stand-room .stand-role {width: 9px; height: 9px}
-  .stand-room .stand-tag:not(:empty) {padding: 1.5px 5px; font-size: 8.5px}
-  .stand-room-table thead th {font-size: 9.5px; letter-spacing: 0.02em}
-  .stand-room-pvp .stand-room-table tr > :first-child {width: 36%}
-  .stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 16%}
+  .stand-room .stand-role-badge {width: 17px; height: 17px; border-radius: 5px}
+  .stand-room .stand-role {width: 8.5px; height: 8.5px}
+  .stand-room .stand-tag:not(:empty) {padding: 1.5px 4.5px; font-size: 8px}
+  .stand-room-table thead th {font-size: 9.5px; letter-spacing: 0.01em}
+  .stand-room-table td.stand-stat-range[data-prox="near"]::before {width: 4px; height: 4px; margin-right: 3px}
+  .stand-room-pvp .stand-room-table tr > :first-child {width: 37%}
+  .stand-room-pvp .stand-room-table tr > :nth-child(2),
+  .stand-room-pvp .stand-room-table tr > :nth-child(3) {width: 11.5%; padding-right: 1px}
+  .stand-room-pvp .stand-room-table tr > :nth-child(4) {width: 17%; padding-right: 2px}
+  .stand-room-pvp .stand-room-table tr > :last-child {width: 23%; padding-right: var(--pad)}
+  .stand-room-pvp .stand-room-table td.stand-stat-range {font-size: 10.5px}
   .stand-teams {font-size: 12px}
   .stand-table thead th {font-size: 9.5px; letter-spacing: 0}
-  .stand-tag:not(:empty) {padding: 1.5px 5px; font-size: 8.5px}
+  .stand-tag:not(:empty) {padding: 1.5px 4.5px; font-size: 8px}
   .stand-status {font-size: 10.5px}
 }
 @media (max-height: 490px) {
@@ -451,7 +582,7 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   .stand-allies, .stand-rivals, .stand-room, .stand-live .stand-live-title {
-    background: #061829;
+    background: #081828;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
