@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" style="touch-action:pan-x pan-y">
+<html lang="en" style="touch-action:manipulation;touch-action:pan-x pan-y">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -7,7 +7,25 @@
   <meta name="game-revision" content="__PLAY_REV__">
   <meta name="theme-color" content="#061522">
   <meta name="description" content="Play a 5v5 aerial control match with friends or fly through Hong Kong's Victoria Harbour in your browser. An unofficial fan project.">
-  <title>Play SD Gundam Browser · Hong Kong</title>
+  <link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SD Gundam Studio">
+<meta property="og:url" content="https://sd-gundam-studio.tomtang3.ai/play">
+<meta property="og:title" content="SD Gundam Browser · Victoria Harbour">
+<meta property="og:description" content="Fly over Hong Kong’s Victoria Harbour or join friends in a 5v5 aerial battle. An unofficial fan project.">
+<meta property="og:image" content="https://sd-gundam-studio.tomtang3.ai/og-play.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SD Gundam Browser · Victoria Harbour">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SD Gundam Browser · Victoria Harbour">
+<meta name="twitter:description" content="Fly over Hong Kong’s Victoria Harbour or join friends in a 5v5 aerial battle. An unofficial fan project.">
+<meta name="twitter:image" content="https://sd-gundam-studio.tomtang3.ai/og-play.png">
+<meta name="twitter:image:alt" content="SD Gundam Browser · Victoria Harbour">
+<title>Play SD Gundam Browser · Hong Kong</title>
   <link rel="icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" as="font" href="/sortie/mark.woff2" type="font/woff2" crossorigin>
@@ -15,6 +33,15 @@
   <script>
     try{document.documentElement.lang = localStorage.language === 'zh-HK' ? 'zh-HK' : 'en'
     document.documentElement.dataset.theme=localStorage.studioTheme||'auto'}catch{}
+    const appearance=()=> {
+      const mode=document.documentElement.dataset.theme||'auto'
+      const light=mode==='light'||mode==='auto'&&matchMedia('(prefers-color-scheme: light)').matches
+      document.documentElement.style.colorScheme=light?'light':'dark'
+      document.querySelector('meta[name=theme-color]').content=light?'#f1f8ff':'#061522'
+    }
+    appearance()
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change',appearance)
+    new MutationObserver(appearance).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})
     if('serviceWorker' in navigator){
       window.firstPlay=!navigator.serviceWorker.controller
       window.gameWorker=navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>null)

@@ -1,86 +1,151 @@
 <!doctype html>
-<html lang="en-US">
+<html lang="en-US" style="touch-action:manipulation;touch-action:pan-x pan-y">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080f19">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07101d">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="icon" href="/icon-192.png">
-<script>const mode=localStorage.studioTheme||'auto';document.documentElement.dataset.mode=mode==='auto'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):mode</script>
+<script>
+{
+ let mode='auto'
+ try{mode=localStorage.studioTheme||'auto'}catch{}
+ const light=mode==='light'||mode==='auto'&&matchMedia('(prefers-color-scheme: light)').matches
+ document.documentElement.dataset.mode=document.documentElement.style.colorScheme=light?'light':'dark'
+ document.querySelector('meta[name=theme-color]').content=light?'#edf3fa':'#07101d'
+}
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="description" content="Rotate Strike Freedom in 3D, inspect individual parts, and light up its wings in this unofficial fan studio.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SD Gundam Studio">
+<meta property="og:url" content="https://sd-gundam-studio.tomtang3.ai/">
+<meta property="og:title" content="SD Gundam Studio · Strike Freedom">
+<meta property="og:description" content="Rotate Strike Freedom in 3D, inspect individual parts, and light up its wings in this unofficial fan studio.">
+<meta property="og:image" content="https://sd-gundam-studio.tomtang3.ai/og-studio.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SD Gundam Studio · Strike Freedom">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SD Gundam Studio · Strike Freedom">
+<meta name="twitter:description" content="Rotate Strike Freedom in 3D, inspect individual parts, and light up its wings in this unofficial fan studio.">
+<meta name="twitter:image" content="https://sd-gundam-studio.tomtang3.ai/og-studio.png">
+<meta name="twitter:image:alt" content="SD Gundam Studio · Strike Freedom">
 <title>SD Gundam Studio · Strike Freedom · Tom Tang</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#cbd9ed;background:#080f19;font:600 13px system-ui;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
-nav{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;justify-content:center;gap:5px;padding:env(safe-area-inset-top) 10px 0;border-bottom:1px solid #273244}
-a,button{touch-action:manipulation;color:inherit;font:inherit;background:none;text-decoration:none;border:0;cursor:pointer;padding:0 12px;line-height:44px;white-space:nowrap}
-a[aria-current]{color:#7ce5ff;box-shadow:inset 0 -2px}
-a:hover,button:hover{background:#182537}#journal{margin-right:auto;color:#96aac6;font-size:11px;letter-spacing:.06em}button{margin-left:auto;color:white}
-nav[aria-busy=true]::after{content:'';position:fixed;top:0;left:0;height:2px;width:40%;background:#7ce5ff;animation:load 1s infinite alternate}
-@keyframes load{to{transform:translateX(150%)}}
-@media(prefers-reduced-motion:reduce){nav[aria-busy=true]::after{animation:none;width:100%}}
-iframe{border:0;width:100%;height:100%;min-height:0}
-@media(max-width:640px){nav{padding-inline:3px;gap:0}a,button{padding:0 6px;font-size:12px}#journal{font-size:10px;letter-spacing:0}#journal span{display:none}}
-
-:root{color-scheme:dark;--bg:#080f19;--fg:#e5efff;--panel:#152335;--accent:#7ce5ff}
-:root[data-mode=light]{color-scheme:light;--bg:#edf3fa;--fg:#16283f;--panel:#fff;--accent:#005e78}
-body,dialog{background:var(--bg);color:var(--fg)}
-button,#journal{color:inherit}a[aria-current]{color:var(--accent)}
-a:hover,button:hover,select,li{background:var(--panel);color:inherit}
-#settings{margin:0;font-size:19px;min-width:32px}
-#image-notes{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:6px;margin-left:auto;color:var(--fg);border-radius:9px}
-#image-notes svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#locale{margin-left:0}
-@media(max-width:850px){#image-notes span{display:none}}
-@media(max-width:460px){nav #image-notes{padding-inline:3px;min-width:29px}}
-dialog{border:1px solid #8097ac55;border-radius:22px;padding:20px;width:min(440px,96%);max-height:90dvh;overflow:auto}
-dialog::backdrop{background:#030918aa;backdrop-filter:blur(6px)}
-dialog header{display:flex;align-items:center;gap:12px;font-size:18px}
-dialog img{border-radius:14px}dialog button{border-radius:10px;color:var(--accent)}
-select{border:1px solid #8097ac55;border-radius:10px;min-height:44px;padding:0 10px;margin:12px 4px 0 0}
-ol{padding-left:24px}li{padding:12px;border-radius:9px;margin:6px 0}
-#notice{font-weight:400;line-height:1.55}#copy{font-size:12px;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.4;min-height:44px;padding:4px}
-#feedback{position:fixed;bottom:10%;left:50%;transform:translateX(-50%);background:var(--panel);border-radius:12px}
-#feedback:not(:empty){padding:12px}
-@media(max-width:767px){dialog{margin:auto auto 0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding-bottom:max(20px,env(safe-area-inset-bottom))}}
-@media(max-width:460px){nav a,nav button{padding-inline:4px}}
-#reel{display:flex;align-items:center;color:var(--accent);line-height:1;min-height:44px;padding-inline:5px}
-#reel span{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 10px;border:1px solid color-mix(in srgb,var(--accent) 32%,transparent);border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:760}
-#reel svg{width:10px;height:10px;fill:currentColor}
-#reel b{font:inherit}
-#reel:hover span,#reel:focus-visible span{color:var(--bg);background:var(--accent)}
-@media(min-width:641px) and (max-width:900px){nav a,nav button{padding-inline:8px}}
-@media(max-width:760px){#reel b{display:none}#reel span{padding:6px 8px;gap:3px}#journal span{display:none}}
-@media(max-width:460px){#reel{padding-inline:2px}#reel span{padding-inline:6px}#settings{padding:0;min-width:26px}nav{padding-inline:1px}}
-#play{display:flex;align-items:center;min-height:44px;line-height:1;padding-inline:5px}
-#play span{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;background:#ff6549;color:#210900;border-radius:999px;font-weight:760}
-#play b{font:inherit}
-#play svg{width:16px;height:13px;fill:currentColor}
-#play:hover span,#play:focus-visible span{background:#ff866e}
-@media(max-width:460px){#play{padding-inline:2px}#play span{padding-inline:8px}#play svg{display:none}}
-@media(max-width:380px){
- nav a,nav button{padding-inline:3px}
- #journal i,#reel svg{display:none}
- #play span,#reel span{padding-inline:6px}
- #journal{padding-inline:2px;min-width:24px}
-}
-@media(max-width:338px){nav a,nav button{font-size:11px}}
+:root{--bg:#07101d;--fg:#edf7ff;--panel:#14283e;--accent:#76e8ff;--muted:#a1b8d1;--line:#91caff38;--bar:60px;--top:calc(var(--bar) + env(safe-area-inset-top))}
+:root[data-mode=light]{--bg:#edf3fa;--fg:#16283f;--panel:white;--accent:#006785;--muted:#476079;--line:#19507d38}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;padding-top:var(--top);background:var(--bg);color:var(--fg);font:600 13px/1.4 system-ui,"PingFang HK",sans-serif}
+iframe{display:block;border:0;width:100%;height:100%}
+nav{position:fixed;inset:0 0 auto;height:var(--top);padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));display:flex;gap:6px;align-items:center;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 4px 14px #0002}
+a,button,select{touch-action:manipulation;font:inherit;color:inherit;border:0;background:none;text-decoration:none;cursor:pointer}
+button,a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:6px;padding:0 10px;border-radius:9px;transition:background .16s,color .16s,transform .16s}
+[hidden]{display:none!important}
+nav a,nav button{white-space:nowrap}
+button:hover,a:hover{background:var(--panel);color:var(--accent)}
+button:active,a:active{transform:scale(.97)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#journal{margin-right:auto;font-size:11px;letter-spacing:.08em;padding:0 4px;color:var(--muted)}
+#journal span{color:var(--fg);font-weight:850}
+#journal svg{width:36px;fill:var(--accent)}
 #journal i{font-style:normal}
+.views,#themes{display:flex;background:color-mix(in srgb,var(--panel) 45%,var(--bg));border:1px solid var(--line);padding:3px;border-radius:12px;box-shadow:inset 0 2px 5px #0002}
+.views a{min-height:34px;padding:0 clamp(10px,1.3vw,22px);position:relative;color:var(--muted)}
+.views [aria-current],#themes [aria-pressed=true]{background:color-mix(in srgb,var(--accent) 13%,var(--bg));color:var(--accent)}
+.views [aria-current]::after{content:"";position:absolute;bottom:0;inset-inline:18%;height:2px;background:currentColor;box-shadow:0 -2px 10px currentColor}
+#reel,#play{padding:0}
+#reel span,#play span{display:flex;align-items:center;gap:6px;padding:0 14px;min-height:36px;font-weight:800}
+#reel span{color:var(--accent);border:1px solid var(--line);border-radius:20px}
+#reel svg{width:10px;fill:currentColor}
+#play span{clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);background:linear-gradient(115deg,#ffb45e,#ff7945 50%,#ff5740 85%,#ff8860);box-shadow:inset 0 0 0 1px #ffde9f,inset 0 2px #fff6;color:#300e03;letter-spacing:.06em;text-transform:uppercase;padding-inline:22px}
+#play svg{width:18px;fill:currentColor}
+#play:hover{filter:drop-shadow(0 2px 8px #ff643c66) brightness(1.1)}
+#image-notes{margin-left:auto}
+#image-notes svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+#settings{font-size:20px}
+nav[aria-busy=true]::after{content:"";position:absolute;bottom:0;left:0;height:2px;width:40%;background:var(--accent);animation:load 1s infinite alternate}
+@keyframes load{to{transform:translateX(150%)}}
+@media(max-width:1000px){
+ #journal span,#image-notes span{display:none}
+ nav{gap:3px}
+ nav button,.views a{padding-inline:7px}
+ #play span,#reel span{padding-inline:9px}
+}
+@media(max-width:760px){
+ #journal i,#reel b,#play svg{display:none}
+ nav{font-size:12px}
+ #journal svg{width:28px}
+}
+@media(max-width:590px){
+ :root{--bar:92px}
+ nav{display:grid;grid-template-columns:1fr repeat(5,auto);grid-template-rows:44px 44px;gap:0;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+ #journal{justify-self:start}
+ .views{grid-row:2;grid-column:1/-1}
+ .views a{flex:1}
+ #play svg{display:block}
+ #image-notes,#locale,#settings{min-width:36px;padding-inline:5px}
+ #reel{margin-right:5px}
+}
+dialog{width:min(460px,96%);max-height:90dvh;padding:22px;border-radius:24px;border:1px solid var(--line);color:var(--fg);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(24px);box-shadow:0 28px 84px #0007,inset 0 1px #fff2;overflow:auto;overscroll-behavior:contain}
+dialog[open],#feedback:not(:empty){animation:rise .2s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+dialog::backdrop{background:#02091899;backdrop-filter:blur(6px)}
+dialog header{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+dialog img{border-radius:13px}
+#status{font-size:16px}
+#subtitle{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+#installed{font-size:11px;background:#b2f9d9;color:#065a40;border-radius:20px;padding:4px 8px}
+#close{border-radius:50%;min-width:44px;background:var(--panel);margin-left:auto}
+dialog button,select{width:100%;border:1px solid var(--line);background:var(--panel);color:var(--accent)}
+#close,#themes button{width:auto}
+#native,#update{margin-bottom:10px}
+#native{background:var(--accent);color:var(--bg)}
+[aria-busy=true]:is(button)::after{content:"";width:13px;height:13px;border-radius:50%;border:2px solid;border-right-color:transparent;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+#themes button{flex:1;border:0;background:none;color:var(--muted);min-height:38px}
+select{font-size:16px;border-radius:10px;min-height:44px;padding:0 10px;margin-top:16px;color:var(--fg)}
+#steps{padding:0;margin:10px 0;list-style:none}
+#steps li{display:flex;align-items:center;gap:10px;padding:12px 10px;border:1px solid var(--line);border-radius:12px;margin-top:7px;background:color-mix(in srgb,var(--panel) 68%,transparent);line-height:1.7}
+#steps b{flex:none;width:24px;line-height:24px;text-align:center;border-radius:50%;background:var(--accent);color:var(--bg)}
+mark{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent);padding:2px 5px;border-radius:5px;box-decoration-break:clone}
+dialog svg{margin-left:auto;flex:none;width:21px;height:21px;color:var(--accent)}
+#pointer{text-align:center;color:var(--accent)}
+#copy{margin:14px 0 8px;padding:10px;text-align:left;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#notice{font:400 12px/1.55 system-ui;color:var(--muted);margin-bottom:0}
+#feedback:not(:empty){position:sticky;bottom:0;display:block;text-align:center;background:var(--fg);color:var(--bg);border-radius:12px;padding:12px}
+@media(max-width:767px){
+ dialog{margin:auto auto 0;width:100%;max-width:none;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)));border-radius:22px 22px 0 0;padding:9px max(14px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+ dialog::before{content:"";display:block;width:40px;height:4px;background:var(--muted);opacity:.55;border-radius:6px;margin:0 auto 16px}
+}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
 </style>
-<nav aria-busy="true"><a id="journal" href="https://tomtang3.ai/blog/sd-gundam-studio/" target="_blank" rel="noopener"><span>SD GUNDAM STUDIO · </span>WIP<i> ↗</i></a>
-<a href="Freedom.html?clip=Aurora&amp;t=3.17" target="stage">Viewer</a>
+</head>
+<body>
+<nav aria-busy="true"><a id="journal" aria-label="Studio journal" href="https://tomtang3.ai/blog/sd-gundam-studio/" target="_blank" rel="noopener"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M0 3l19 7 5 10 5-10 19-7-8 11-10 4-6 12-6-12-10-4z"/><path fill="#ff7445" d="M17 3l7 3 7-3-7 12z"/></svg><span>SD GUNDAM STUDIO · </span><i>WIP ↗</i></a>
+<div class="views"><a href="Freedom.html?clip=Aurora&amp;t=3.17" target="stage">Viewer</a>
 <a href="Kit.html?plate=A" target="stage">Parts</a>
-<a href="Wings.html?mode=ignite" target="stage">Wings</a>
+<a href="Wings.html?mode=ignite" target="stage">Wings</a></div>
 <a id="reel" href="/spectrum" aria-label="Play the 4K reel"><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1Q2 0 3 .6l8 4.7q1 .7 0 1.4l-8 4.7Q2 12 2 11Z"/></svg>4K<b>Reel</b></span></a>
 <a id="play" href="/play" aria-label="Play SD Gundam Browser"><span><svg viewBox="0 0 24 19" aria-hidden="true"><path d="m0 1 9 4 3 6 3-6 9-4-4 7-5 2-3 8-3-8-5-2Zm8 0 4 2 4-2-4 7Z"/></svg><b>Play</b></span></a>
 <button id="image-notes" aria-label="Image notes" aria-haspopup="dialog" title="Image notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5H7L2.5 22l1.6-5A9.1 9.1 0 1 1 20.5 12Z"/><path d="M8 9.5h8M8 14h5"/></svg><span>Notes</span></button>
 <button id="locale">繁中</button><button id="settings">⋯</button></nav>
 <dialog id="sheet" aria-labelledby="status">
-<header><img width="48" height="48" src="/icon-192.png" alt=""><strong id="status"></strong><button id="close">✕</button></header>
-<button id="update" hidden></button><button id="native" hidden></button>
-<select id="platform"></select><select id="themeMode"></select>
-<ol id="steps"></ol>
-<button id="copy"></button><button id="share"></button>
+<header><img width="48" height="48" src="/icon-192.png" alt=""><div><strong id="status">SD Gundam Studio</strong><small id="subtitle"></small></div><span id="installed" hidden></span><button id="close" autofocus>✕</button></header>
+<button id="native" hidden></button><button id="update" hidden></button>
+<div id="themes" role="group" aria-label="Theme">
+ <button data-theme-mode="auto" aria-pressed="true">Auto</button>
+ <button data-theme-mode="light" aria-pressed="false">Light</button>
+ <button data-theme-mode="dark" aria-pressed="false">Dark</button>
+</div>
+<select id="platform"></select><ol id="steps"></ol><div id="pointer"></div>
+<button id="copy" class="copy-line"></button><button id="share" hidden></button>
 <p id="notice"></p><output id="feedback" role="status"></output>
 </dialog>
 <iframe name="stage" title="Strike Freedom"></iframe>
 <script type="module" src="shell.js"></script>
+</body>
 </html>

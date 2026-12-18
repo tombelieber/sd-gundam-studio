@@ -39,5 +39,30 @@
   },
   "sourceRoots": [
     "."
-  ]
+  ],
+  "excludeDirs": [
+    "node_modules",
+    ".git",
+    ".wrangler",
+    "dist",
+    "output"
+  ],
+  "sizeRatchetOverrides": {
+    "arena/flight-hotpath-alloc.test.mjs": 604,
+    "arena/lm-bank.mjs": 614,
+    "arena/lm-convention.mjs": 691,
+    "arena/lm-museum.mjs": 689,
+    "arena/lm-plaza.mjs": 654,
+    "arena/roads-data.mjs": 2678,
+    "arena/roads-promenades.mjs": 1080,
+    "arena/skyline-data.mjs": 12043
+  },
+  "pwaSocialMeta": {
+    "enabled": true,
+    "htmlFiles": [
+      "publish/index.html",
+      "arena/play.html",
+      "publish/reel/spectrum.html"
+    ]
+  }
 }

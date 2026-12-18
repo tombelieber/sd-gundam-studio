@@ -94,3 +94,59 @@
  #launch h1 span+span{font-size:1em;margin-left:6px}
  #launch h1{font-size:min(4.9vw,8.6dvh)}
 }
+
+/* Keep both columns shrinkable while the condensed face loads. */
+#launch,#launch button,#kit span,#matchHint,.panel-head h2,#body,.app-info>span{min-width:0}
+#matchHint{white-space:normal;text-align:right;line-height:1.25}
+footer{gap:8px}
+#modeName,#launchLabel,#links button,.choice button,#roles button{overflow-wrap:anywhere;white-space:normal}
+#roles button,.choice button{padding-inline:3px}
+#rules>span{min-width:0}
+#rules svg{flex:none}
+#kit span{line-height:1.28}
+@media(max-width:1280px){
+ #links{gap:6px}
+ #links button{padding-inline:10px}
+ #kit{padding:3px 6px;gap:6px}
+ #kit strong{padding:2px 6px}
+}
+@media(max-width:900px) and (min-aspect-ratio:94/100){
+ #launch{width:min(48vw,356px)}
+ #callsign{max-width:42vw}
+ #unit{font-size:3.8vw}
+}
+@media(max-aspect-ratio:939/1000),(max-width:715px) and (min-height:495px){
+ #launch{width:100%}
+ #callsign{align-self:flex-end;padding:6px 12px 8px 24px;max-width:100%}
+ #pilot{padding-inline:10px}
+ #kit{margin:5px 0}
+}
+@media(max-width:768px){
+ #body .panel-row button{overflow-wrap:anywhere}
+ #body dd,#body dt{min-width:0;overflow-wrap:anywhere}
+ #links button{font-size:clamp(12px,2.4vw,16px)}
+}
+@media(max-width:390px){
+ #roles button{font-size:13px;gap:3px;letter-spacing:0}
+ #kit{font-size:11px}
+ .utility button{padding:0 6px;min-width:36px}
+ #match #quick{padding-inline:5%}
+ #links button{padding-inline:8px}
+ #pilot{max-width:36%}
+}
+@media(max-width:340px){
+ :root{--edge:10px}
+ #roles button{font-size:12px}
+ #roles svg{width:13px}
+ #links button{font-size:11px}
+ #kit{gap:4px;padding-inline:4px}
+ #body{padding-inline:14px}
+}
+@media(max-height:494px) and (min-aspect-ratio:94/100){
+ #launch{width:min(55vw,390px)}
+ #kit{padding:1px 4px;margin:3px 0}
+ #kit strong{padding:0 4px}
+ #links button{padding:0 6px}
+ #callsign{padding:6px}
+ #pilot{padding:0 8px}
+}

@@ -19,6 +19,9 @@ import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
 import {preferences} from './options.mjs'
 
+for(const type of ['gesturestart','gesturechange']){
+  document.addEventListener(type,e=>e.preventDefault(),{passive:false})
+}
 const paths=JSON.parse(el('paths').textContent)
 const settings=preferences()
 const opts=settings.value

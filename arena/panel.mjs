@@ -1,3 +1,4 @@
+import {installSettings} from './install-sheet.mjs'
 import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {roomMode,modeName,preferredMode,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
@@ -122,7 +123,7 @@ export function panel(options,actions,paths){
     const toggle=(key,title)=>'<label>'+title+'<input id="'+key+'" type="checkbox"></label>'
     const online=actions.status?.().online&&actions.networkReport
     const locale=t(['Dynamic','Clear','Thunderstorm','Sunset','Night'],['動態','晴朗','雷雨','黃昏','夜景'])
-    show('settings',t('Settings','設定'),'<div id="prefs">'+
+    const signal=show('settings',t('Settings','設定'),'<div id="prefs">'+
       select('quality',t('Graphics','畫質'),['auto','2','1','0'],t(['Adaptive','High','Balanced','Performance'],['自動調節','高','平衡','效能優先']))+
       select('weather',t('Weather','天氣'),['auto','sun','storm','sunset','night'],locale)+
       range('sensitivity',t('Aim sensitivity','瞄準靈敏度'),.2,4,.05)+
@@ -132,19 +133,31 @@ export function panel(options,actions,paths){
       toggle('hints',t('Control hints','操作提示'))+
       toggle('diagnostics',t('Frame rate and latency','幀率及延遲'))+
       (online?button('networkDetails',t('Connection report','連線報告')):'')+
-      select('theme',t('Menu appearance','選單外觀'),['auto','light','dark'],t(['System','Light','Dark'],['跟隨系統','淺色','深色']))+
+      '<div class="themes" role="group" aria-label="'+t('Menu appearance','選單外觀')+'">'+
+      ['auto','light','dark'].map((mode,i)=>'<button data-theme-mode="'+mode+'">'+t(['Auto','Light','Dark'],['自動','淺色','深色'])[i]+'</button>').join('')+
+      '</div><button id="installApp" class="app-info"><img width="32" height="32" src="/icon-192.png" alt=""><span>'+
+      t('Install App','安裝應用程式')+'<small></small></span><em></em></button>'+
       '</div><div class="panel-row">'+button('mapCredits',t('Map & credits','地圖及鳴謝'))+button('done',t('Done','完成'),true)+'</div>',done)
+    installSettings({show,el,t,toast,signal,back(){
+      settings(done)
+      el('installApp').focus()
+    }})
+    const themes=el('prefs').querySelectorAll('[data-theme-mode]')
+    function mark(mode){
+      for(const item of themes)item.setAttribute('aria-pressed',String(item.dataset.themeMode===mode))
+    }
+    mark(document.documentElement.dataset.theme||'auto')
+    for(const item of themes)item.onclick=()=>{
+      const mode=item.dataset.themeMode
+      document.documentElement.dataset.theme=mode
+      try{localStorage.studioTheme=mode}catch{}
+      mark(mode)
+    }
     for(const field of el('prefs').querySelectorAll('input,select')){
       const key=field.id
-      if(key==='theme')field.value=document.documentElement.dataset.theme||'auto'
-      else if(field.type==='checkbox')field.checked=options[key]
+      if(field.type==='checkbox')field.checked=options[key]
       else field.value=key==='volume'&&options.muted?0:options[key]
       field.oninput=()=>{
-        if(key==='theme'){
-          document.documentElement.dataset.theme=field.value
-          try{localStorage.studioTheme=field.value}catch{}
-          return
-        }
         if(key==='volume')options.muted=false
         options[key]=field.type==='checkbox'?field.checked:field.type==='range'?+field.value:field.value
         actions.edit(key)
