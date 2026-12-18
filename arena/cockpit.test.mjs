@@ -258,3 +258,61 @@ test('wet canopy density follows graphics quality without reallocating geometry'
   }
   glass.dispose()
 })
+
+test('rapid cockpit recoil is smooth, frame-rate invariant, bounded and deduplicates volleys',()=>{
+  const checkpoints=(hz)=>{
+    const m=helmetMotion(),out=[],step=1/hz,gap=hz/5,mark=hz/10
+    let hand=1
+    for(let i=0;i<hz;i++){
+      const ev=i%gap===0?[{type:'shot',weapon:2,id:p.id,hand}]:[]
+      if(ev.length)hand=3-hand
+      const res=m.update(p,step,ev,false)
+      if((i+1)%mark===0)out.push({head:res.head.clone(),lean:res.lean})
+    }
+    return out
+  }
+  const at60=checkpoints(60),at240=checkpoints(240)
+  assert.equal(at60.length,at240.length)
+  for(let i=0;i<at60.length;i++){
+    assert.ok(at60[i].head.distanceTo(at240[i].head)<1e-6)
+    assert.ok(Math.abs(at60[i].lean-at240[i].lean)<1e-6)
+  }
+
+  // Smooth multi-frame rise at 240 Hz without instant teleport.
+  const fine=helmetMotion()
+  const f1=fine.update(p,1/240,[{type:'shot',weapon:2,id:p.id,hand:1}],false).head.z
+  const f2=fine.update(p,1/240,[],false).head.z
+  fine.update(p,1/240,[],false)
+  const f4=fine.update(p,1/240,[],false).head.z
+  assert.ok(f1>0&&f1<f2&&f2<f4)
+
+  // Center follow-up weapon does not snap residual lateral recoil to zero.
+  const center=helmetMotion()
+  const x1=center.update(p,dt,[{type:'shot',weapon:2,id:p.id,hand:1}],false).head.x
+  const x2=center.update(p,dt,[{type:'shot',weapon:5,id:p.id}],false).head.x
+  assert.ok(x2>.3&&x2<x1)
+
+  // Single-hand counter rifles match light rifle recoil and keep side bias without explicit hand.
+  const r2=helmetMotion().update(p,dt,[{type:'shot',weapon:2,id:p.id,hand:1}],false)
+  const r9=helmetMotion().update(p,dt,[{type:'shot',weapon:9,id:p.id}],false)
+  const r10=helmetMotion().update(p,dt,[{type:'shot',weapon:10,id:p.id}],false)
+  const r5=helmetMotion().update(p,dt,[{type:'shot',weapon:5,id:p.id}],false)
+  assert.ok(r2.head.distanceTo(r9.head)<1e-9&&r9.light===r2.light)
+  assert.ok(Math.abs(r10.head.x+r9.head.x)<1e-9&&r9.head.z<r5.head.z)
+
+  // Multi-target bursts deduplicate within one frame; shots after land still register and stay bounded.
+  const one=helmetMotion().update(p,dt,[{type:'burst',weapon:4,id:p.id,target:1}],false)
+  const many=helmetMotion().update(p,dt,[1,2,3,4].map(target=>({type:'burst',weapon:4,id:p.id,target})),false)
+  assert.ok(one.head.distanceTo(many.head)<1e-9&&one.light===many.light)
+
+  const landOnly=helmetMotion().update(p,dt,[{type:'land',id:p.id}],false)
+  const landShot=helmetMotion().update(p,dt,[{type:'land',id:p.id},{type:'shot',weapon:2,id:p.id,hand:1}],false)
+  assert.ok(landShot.head.z>landOnly.head.z&&landShot.head.z<=13)
+
+  // Toggling reduced motion mid-recoil clears residual helmet impulse cleanly.
+  const toggle=helmetMotion()
+  toggle.update(p,dt,[{type:'shot',weapon:5,id:p.id}],false)
+  const quiet=toggle.update(p,dt,[],true)
+  assert.equal(quiet.head.length()+quiet.lean+quiet.light+quiet.alarm,0)
+  assert.equal(toggle.update(p,dt,[],false).head.length(),0)
+})

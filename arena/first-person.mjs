@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {recoilTrace} from './recoil.mjs'
+import {recoilRig} from './recoil.mjs'
 import {motion} from './weapon-motion.mjs'
 import {forearms} from './forearms.mjs'
 import {viewAim} from './aim-view.mjs'
@@ -9,21 +9,11 @@ const {damp,clamp,smoothstep}=T.MathUtils
 const sides=['R','L']
 const {PI}=Math
 
-function hand(){
-  return {age:1,weight:0,chain:0,profile:'rifle'}
-}
-function impulse(hand,weight,profile='rifle'){
-  hand.chain=hand.age<.59?(hand.chain+1)%4:0
-  hand.age=0
-  hand.profile=profile
-  hand.weight=weight*[1,.78,.69,.77][hand.chain]
-}
-
 export function firstPerson(scene,assets,fleet){
   const operator=forearms(scene,assets)
   const aim=viewAim()
   const sway=motion()
-  const hands={L:hand(),R:hand()}
+  const recoil=recoilRig()
   const frame=new T.Object3D(),sight=new T.Vector3()
   const ports=new Map()
   const parts={gun:'rifle',saber:'hand',blade:'hand',tip:'hand',shield:'hand',edge:'hand',rail:'rail'}
@@ -53,8 +43,8 @@ export function firstPerson(scene,assets,fleet){
     if(!gear)return
     if(pilotId!==me.id){
       sway.reset()
+      recoil.reset()
       lean=boost=thrust=0
-      for(const side of sides)Object.assign(hands[side],hand())
     }
     pilotId=me.id
     operator.begin(pilot,camera,weather,me.ammo)
@@ -65,13 +55,7 @@ export function firstPerson(scene,assets,fleet){
     const drag=sway.update(dt,me.yaw,me.pitch,Math.hypot(me.vx,me.vy,me.vz),lean,-thrust,me.dashing,reduced)
     const x=drag.x,y=drag.y
     const pulse=Math.sin(t*2.54)*.008*power
-    for(const side of sides)hands[side].age+=dt
-    for(const e of events)if(e.id===me.id){
-      if(e.type==='shot'&&[2,9,10].includes(e.weapon))impulse(hands[e.hand===2||e.weapon===10?'L':'R'],1)
-      else if(e.type==='shot'||e.type==='burst'||e.type==='missile'){
-        for(const side of sides)impulse(hands[side],e.weapon===5?.71:e.weapon===4?.59:e.weapon===6?.29:.64,e.weapon===7?'railgun':'heavy')
-      }
-    }
+    const recoils=recoil.update(events,me.id,dt)
     const projection=camera.projectionMatrix.elements
     const halfY=1/projection[5],halfX=1/projection[0]
     const fit=clamp(camera.aspect/1.56,.45,1)
@@ -96,13 +80,11 @@ export function firstPerson(scene,assets,fleet){
     ports.set('chest',chest.clone())
     for(const side of sides){
       const sign=side==='R'?1:-1
-      const hand=hands[linked?'L':side]
-      const effect=hand.weight*power
-      const recoil=recoilTrace(hand.profile,hand.age)
-      const kick=recoil.wrist.z*effect
-      const climb=recoil.pitch*effect
-      const hard=recoil.barrelPiston*effect
-      const roll=recoil.twist*effect
+      const trace=recoils[linked?'L':side]
+      const kick=trace.wrist.z*power
+      const climb=trace.pitch*power
+      const hard=trace.barrelPiston*power
+      const roll=trace.twist*power
       const guarding=gear.panels[side]>.03
       const set=n['Set.'+side]
       const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
@@ -113,7 +95,7 @@ export function firstPerson(scene,assets,fleet){
       // Lower both halves together as the actor hands the rifle to its belt.
       const draw=gun&&kit?Math.min(gear.draw,linked?joined:set.scale.x):gear.draw
       const stow=1-smoothstep(draw,.18,1)
-      const forward=1.135-1.8*kick-.27*hard+.016*effect*Math.max(0,1-hand.age/.018)
+      const forward=1.135-1.8*kick-.27*hard
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power
       if(gun){
@@ -124,8 +106,8 @@ export function firstPerson(scene,assets,fleet){
           // The joined rifle has two barrels on one axis. The rear receiver
           // is left-handed in the authored assembly, the right slides forward.
           const shift=linked?-.555:sign*(side==='R'?.588:.61)
-          const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*recoil.wrist.x*effect
-          const sy=(linked?-.516:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+recoil.wrist.y*effect+.021*thrust*power
+          const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*trace.wrist.x*power
+          const sy=(linked?-.516:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+trace.wrist.y*power+.021*thrust*power
           position(sx,sy,forward,linked?.284:.338)
           const rollSide=linked?-1:sign
           frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7,

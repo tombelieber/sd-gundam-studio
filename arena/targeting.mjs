@@ -1,4 +1,4 @@
-import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral } from './impact-feedback.mjs'
+import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral, reticleBloom } from './impact-feedback.mjs'
 import { arsenal } from './arsenal.mjs'
 import { relayAt } from './relay.mjs'
 import { Vector3 } from 'three'
@@ -49,8 +49,7 @@ function project(p, camera, w, h) {
 
 function reticle(ctx, locked, feedback, me, t, reduced) {
   const { attack, impact, prime } = feedback
-  const shot = attack && !reduced ? clamp(1 - (t - attack.t) / .16, 0, 1) : 0
-  const r = (locked ? 8 : 11) + shot * shot * (attack?.weapon >= 4 ? 8 : 4)
+  const r = (locked ? 8 : 11) + reticleBloom(attack, t, reduced)
   const tone = locked ? foe : white
   ctx.beginPath()
   for (let i = 0; i < 4; i++) {

@@ -1,9 +1,26 @@
 import { arsenal } from './arsenal.mjs'
 
-const time = { hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48 }
+const time = { attack: .16, rise: .018, hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48 }
 const clamp = x => Math.max(0, Math.min(x, 1))
+const attackKick = weapon => weapon >= 4 && weapon <= 8 ? 8 : 4
 const light = '#f8ffff', dark = '#03131dee', red = '#ff5540', amber = '#ffca4e', cyan = '#70edff'
 const tau = Math.PI * 2
+
+// Smooth rapid-fire reticle kick and C2 recovery within the authoritative 160 ms beat.
+export function reticleBloom(attack, t, reduced) {
+  if (!attack || reduced) return 0
+  const age = t - attack.t
+  if (!Number.isFinite(age) || age < 0 || age >= time.attack - 1e-9) return 0
+  const peak = attack.peak ?? attackKick(attack.weapon)
+  const from = Math.max(0, attack.from ?? 0)
+  if (age < time.rise) {
+    const start = Math.max(from, peak * .6)
+    const u = age / time.rise
+    return start + (peak - start) * u * (2 - u)
+  }
+  const s = (age - time.rise) / (time.attack - time.rise)
+  return peak * (1 - s * s) ** 3
+}
 
 // Read confirmed simulation events only. A ray, a wind-up or a predicted shot
 // is never a hit. Refresh one damage total per target during a short salvo.
@@ -32,7 +49,16 @@ export function feedback() {
         prime = { t, weapon: e.weapon, duration: arsenal[e.weapon].windup }
       }
       if (['shot', 'slash', 'missile', 'burst'].includes(e.type)) {
-        attack = { t, weapon: e.weapon }
+        const weapon = e.weapon ?? me.weapon
+        const base = attackKick(weapon)
+        if (attack?.t === t) {
+          const peak = Math.min(10, Math.max(attack.peak, attack.from + base * .35, base))
+          if (peak > attack.peak) attack = { ...attack, weapon, peak }
+        } else {
+          const from = reticleBloom(attack, t, false)
+          const peak = Math.min(10, Math.max(base, from + base * .35))
+          attack = { t, weapon, from, peak }
+        }
         prime = null
       }
       if ((e.type === 'hit' || e.type === 'heal') && e.amount > 0) {
@@ -47,7 +73,8 @@ export function feedback() {
         // Hold the initial lethal strike across adjacent network snapshots.
         // Later hits still register above their own contact immediately.
         const lethal = impact?.kill && t - impact.t < .145
-        if (e.type === 'hit' && !lethal && (!impact || impact.t !== t || e.amount > impact.amount)) {
+        if (e.type === 'hit' && !lethal && (!impact || impact.t !== t ||
+          (!e.blocked && impact.blocked) || (!!e.blocked === impact.blocked && e.amount > impact.amount))) {
           impact = { t, blocked: !!e.blocked, amount: e.amount, finisher: e.combo === 3 }
         }
       }
@@ -59,7 +86,7 @@ export function feedback() {
       }
     }
     if (impact && t - impact.t >= (impact.kill ? time.finish : time.hit)) impact = null
-    if (attack && t - attack.t >= .16) attack = null
+    if (attack && t - attack.t >= time.attack - 1e-9) attack = null
     if (prime && (t - prime.t >= prime.duration || me.stow || me.guard || prime.weapon !== me.weapon)) prime = null
     for (const [id, row] of incoming) if (t - row.t >= time.direction) incoming.delete(id)
     for (const [id, row] of numbers) if (t - row.t >= time.number) numbers.delete(id)
@@ -84,7 +111,7 @@ function stroke(g, color, width) {
 export function impactMark(g, impact, t, reduced) {
   if (!impact) return
   const { kill, blocked, amount, finisher } = impact
-  const u = (t - impact.t) / (kill ? time.finish : time.hit)
+  const u = clamp((t - impact.t) / (kill ? time.finish : time.hit))
   const punch = reduced ? 0 : Math.max(0, 1 - u * 2) ** 2
   const heavy = amount >= 80 || finisher
   const tone = kill ? red : blocked ? cyan : heavy ? amber : light
@@ -181,7 +208,7 @@ export function direction(g, incoming, camera, t, reduced, obstructed) {
 }
 
 export function damageNumber(g, row, x, y, t, reduced) {
-  const age = t - row.t
+  const age = Math.max(0, t - row.t)
   const healing = row.type === 'heal'
   const heavy = !healing && !row.blocked && row.amount >= 80
   const pop = reduced ? 0 : Math.max(0, 1 - age * 8) ** 2

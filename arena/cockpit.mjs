@@ -10,64 +10,112 @@ import { ice, rose, jade, mint, gold } from './fx-shapes.mjs'
 
 const { clamp,damp,smoothstep }=T.MathUtils
 
+// Peak-normalized two-pole impulse response. Exact across arbitrary dt so
+// rapid fire rises smoothly and recovers without step teleports or drift.
+function pulse(decay,rise){
+  const gain=(rise/(rise-decay))/(decay/rise)**(decay/(rise-decay))
+  let drive=0,value=0
+  return {
+    reset(){drive=value=0},
+    kick(amount,cap){
+      if(!amount)return
+      if(cap&&drive*amount>0){
+        drive+=amount*Math.max(0,1-Math.abs(drive)/cap)
+      }else{
+        drive=cap?clamp(drive+amount,-cap,cap):drive+amount
+      }
+    },
+    step(dt){
+      if(!(dt>0))return value
+      const ed=Math.exp(-decay*dt),er=Math.exp(-rise*dt)
+      value=value*er+drive*gain*(ed-er)
+      drive*=ed
+      return value
+    }
+  }
+}
+
 export function helmetMotion(){
-  let heave=0,surge=0,sway=0,angular=0,yaw,impact=0,hand=0,light=0,alarm=0
+  let heave=0,surge=0,sway=0,angular=0,yaw,light=0,alarm=0
   let muzzle=0,flash=ice
+  const impact=pulse(16,120),hand=pulse(18,120)
   const previous=new T.Vector3()
   const current=new T.Vector3()
   const head=new T.Vector3()
   function reset(){
-    heave=surge=sway=angular=impact=hand=light=alarm=0
+    heave=surge=sway=angular=light=alarm=0
+    impact.reset()
+    hand.reset()
     yaw=undefined
     muzzle=0
     flash=ice
     head.set(0,0,0)
   }
   function update(p,dt,events,reduced){
+    const step=Number.isFinite(dt)&&dt>0?dt:0
     const s=Math.sin(p.yaw), c=Math.cos(p.yaw)
     const local=current.set(p.vx*c+p.vz*s,p.vy,p.vx*s-p.vz*c)
     if(yaw===undefined){
       yaw=p.yaw
       previous.copy(local)
     }
-    const rate=1/Math.max(.008,dt)
+    const rate=1/Math.max(.008,step)
     const turn=clamp(Math.sin(p.yaw-yaw)*rate,-3,3)
-    angular=damp(angular,turn,12,dt)
+    angular=damp(angular,turn,12,step)
     const ax=clamp((local.x-previous.x)*rate,-175,175)
     const ay=clamp((local.y-previous.y)*rate,-230,230)
     const az=clamp((local.z-previous.z)*rate,-220,220)
     previous.copy(local)
-    sway=damp(sway,-.045*ax-.072*local.x-angular*1.8,7,dt)
-    surge=damp(surge,.036*az+.054*local.z,9,dt)
-    heave=damp(heave,-.035*ay-.044*local.y,10,dt)
+    sway=damp(sway,-.045*ax-.072*local.x-angular*1.8,7,step)
+    surge=damp(surge,.036*az+.054*local.z,9,step)
+    heave=damp(heave,-.035*ay-.044*local.y,10,step)
     yaw=p.yaw
-    impact*=Math.exp(-dt*14)
-    hand*=Math.exp(-dt*13)
-    light*=Math.exp(-dt*20)
-    alarm*=Math.exp(-dt*5)
+    light*=Math.exp(-step*20)
+    alarm*=Math.exp(-step*5)
+    let volley=0
     for(const e of events){
       if(e.type==='hit'&&e.target===p.id){
-        alarm=e.blocked?.26:1
-        impact=Math.max(impact,e.blocked?.2:.72)
+        alarm=Math.max(alarm,e.blocked?.26:1)
+        impact.kick(e.blocked?.2:.72,1.35)
       }
       if(e.id!==p.id)continue
+      if(e.type==='spawn'){
+        impact.reset()
+        hand.reset()
+        light=alarm=muzzle=0
+        volley=0
+        continue
+      }
       switch(e.type){
-        case 'land': impact=Math.max(impact,.82);break
+        case 'land': impact.kick(.82,1.35);break
         case 'burst': case 'missile': case 'shot': case 'slash':{
           const w=e.weapon||p.weapon
+          if(e.type==='burst'||e.type==='missile'){
+            const bit=1<<((e.type==='burst'?12:0)+Math.min(11,Math.max(0,w|0)))
+            if(volley&bit)break
+            volley|=bit
+          }
           flash=w===1||w===8?rose:w===3||w===7?gold:w===5||w===6?mint:w===4?ice:jade
-          muzzle=e.hand===1?1:e.hand===2?-1:w===1?(e.combo===2?-1:1):0
-          const power=e.type==='burst'||e.weapon===8?1:e.type==='shot'&&e.weapon===2?.31:.62
-          impact=Math.max(impact,power)
-          hand=power*muzzle
-          light=Math.max(light,power)
+          muzzle=e.hand===1?1:e.hand===2?-1:w===9?1:w===10?-1:w===1?(e.combo===2?-1:1):0
+          const power=e.type==='burst'||w===8?1:e.type==='shot'&&(w===2||w===9||w===10)?.31:.62
+          impact.kick(power,1.35)
+          if(muzzle)hand.kick(power*muzzle,1)
+          light=Math.min(1,Math.max(light,power))
           break
         }
       }
     }
-    if(reduced)head.set(0,0,0)
-    else head.set(clamp(sway+2*hand,-10,10),clamp(heave-3*impact,-10,10),clamp(surge+8*impact,-10,13))
-    return {head,muzzle,flash,lean:reduced?0:.00072*sway+.0033*hand,light:reduced?0:light,alarm:reduced?0:alarm}
+    if(reduced){
+      impact.reset()
+      hand.reset()
+      light=alarm=0
+      head.set(0,0,0)
+      return {head,muzzle,flash,lean:0,light:0,alarm:0}
+    }
+    const jolt=impact.step(step)
+    const shift=hand.step(step)
+    head.set(clamp(sway+2*shift,-10,10),clamp(heave-3*jolt,-10,10),clamp(surge+8*jolt,-10,13))
+    return {head,muzzle,flash,lean:.00072*sway+.0033*shift,light,alarm}
   }
   return {reset,update}
 }

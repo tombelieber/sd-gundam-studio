@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { feedback } from './impact-feedback.mjs'
+import { feedback, reticleBloom } from './impact-feedback.mjs'
 import { selection } from './weapon-readout.mjs'
 import { readings } from './instruments.mjs'
 import { banks } from './input-state.mjs'
@@ -116,4 +116,45 @@ test('frame and latency measurements distinguish local play, missing data and a 
   assert.equal(connecting.ping, '—')
   const live = readings({ rtt: 28.3 }, { fps: 59.8, p95: 16.666, quality: 2 }, true)
   assert.deepEqual(live, { fps: 60, ping: '28 ms', online: true, tail: '16.7 ms', tier: '高' })
+})
+
+test('rapid shooting reticle bloom stays continuous, bounded, class-accurate and respects reduced motion', () => {
+  const { report, send } = pilots()
+  for (const [i, weapon] of [2, 9, 10].entries()) {
+    const t0 = 1 + i
+    send(t0, { ...hit, type: 'shot', weapon })
+    assert.ok(Math.abs(reticleBloom(report.attack, t0, false) - 2.4) < 1e-9)
+    assert.ok(Math.abs(reticleBloom(report.attack, t0 + 0.018, false) - 4) < 1e-9)
+    assert.equal(reticleBloom(report.attack, t0 + 0.018, true), 0)
+    send(t0 + 0.16)
+    assert.equal(report.attack, null)
+    assert.equal(reticleBloom(report.attack, t0 + 0.16, false), 0)
+  }
+
+  // Heavy-to-light rapid overlap never drops bloom backwards and recovers cleanly on the 160 ms beat.
+  send(5, { ...hit, type: 'shot', weapon: 5 })
+  assert.ok(Math.abs(reticleBloom(report.attack, 5.018, false) - 8) < 1e-9)
+  const before = reticleBloom(report.attack, 5.05, false)
+  assert.ok(before > 5)
+  send(5.05, { ...hit, type: 'shot', weapon: 2 })
+  assert.ok(Math.abs(reticleBloom(report.attack, 5.05, false) - before) < 1e-9)
+  const overlapPeak = reticleBloom(report.attack, 5.068, false)
+  assert.ok(overlapPeak > before && overlapPeak <= 10)
+  const mid = reticleBloom(report.attack, 5.13, false)
+  assert.ok(mid > 0 && mid < overlapPeak)
+  send(5.21)
+  assert.equal(report.attack, null)
+
+  // Multi-target bursts on one tick deduplicate instead of over-expanding the reticle.
+  send(6,
+    { ...hit, type: 'burst', weapon: 4, target: 1 },
+    { ...hit, type: 'burst', weapon: 4, target: 2 },
+    { ...hit, type: 'burst', weapon: 4, target: 3 },
+  )
+  assert.ok(Math.abs(reticleBloom(report.attack, 6.018, false) - 8) < 1e-9)
+
+  // Unblocked hit outranks a simultaneous blocked hit on the same tick.
+  send(7, { ...hit, amount: 40, blocked: 1 }, { ...hit, target: 2, amount: 25, blocked: 0 })
+  assert.equal(report.impact.blocked, false)
+  assert.equal(report.impact.amount, 25)
 })

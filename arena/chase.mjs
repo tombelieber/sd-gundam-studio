@@ -3,6 +3,31 @@ import {cameraLead} from './camera-lead.mjs'
 import {blocked,obstruction,floorAt} from './map.mjs'
 
 const {damp,clamp}=T.MathUtils
+
+// Peak-normalized two-pole impulse response for smooth, frame-rate-invariant camera recoil.
+function pulse(decay,rise){
+  const gain=(rise/(rise-decay))/(decay/rise)**(decay/(rise-decay))
+  let drive=0,value=0
+  return {
+    reset(){drive=value=0},
+    kick(amount,cap){
+      if(!amount)return
+      if(cap&&drive*amount>0){
+        drive+=amount*Math.max(0,1-Math.abs(drive)/cap)
+      }else{
+        drive=cap?clamp(drive+amount,-cap,cap):drive+amount
+      }
+    },
+    step(dt){
+      if(!(dt>0))return value
+      const ed=Math.exp(-decay*dt),er=Math.exp(-rise*dt)
+      value=value*er+drive*gain*(ed-er)
+      drive*=ed
+      return value
+    }
+  }
+}
+
 // Equalize the projected offset as a fraction of rifle tolerance at
 // 30 and 76 units. This changes only the convergence of the camera.
 // The pilot, command and ballistic ray all retain the original angles.
@@ -28,34 +53,57 @@ export function chase(camera){
   const eye=new T.Vector3(),target=new T.Vector3(),pivot=new T.Vector3()
   const limit=cameraLead()
   const up=new T.Vector3(0,1,0),flip=new T.Vector3()
-  let cockpit=false,zoom=0,view=0,kick=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0,twist=0
+  const recoil=pulse(15,110),rollKick=pulse(16,110)
+  let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0
   let near=0,release=0,zero=0,prior=0
-  const reset=()=>{near=release=zero=prior=zoom=kick=shock=roll=strike=twist=0;dist=side=1;fov=54}
+  const reset=()=>{
+    near=release=zero=prior=zoom=shock=roll=strike=0
+    recoil.reset();rollKick.reset()
+    dist=side=1;fov=54
+  }
   function update(me,input,dt,events,t,state,reduced=false){
+    const step=Number.isFinite(dt)&&dt>0?dt:0
     const locked=me.target>=0&&!!input.lock
     const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
     const accel=Math.min(1,Math.hypot(me.vx,me.vy,me.vz)/53)
     const shift=me.hp===0?0:me.dashing?(state.airspace?accel:1):accel*.44
-    if(!reduced)for(const e of events){
-      if(e.id===me.id) {
-        if(e.type==='shot'){
-          kick=Math.max(kick,({5:.19,7:.26,8:.29}[e.weapon]||.091))
-          twist=(e.hand===2?-1:1)*kick*.085
+    if(reduced){
+      recoil.reset();rollKick.reset()
+      strike=shock=0
+    }else{
+      let burst=false
+      for(const e of events){
+        if(e.id===me.id){
+          if(e.type==='spawn'){
+            recoil.reset();rollKick.reset()
+            strike=shock=0;burst=false
+            continue
+          }
+          if(e.type==='shot'){
+            const w=e.weapon||me.weapon
+            const amount=({5:.19,7:.26,8:.29}[w]||.091)
+            recoil.kick(amount,.34)
+            const hand=e.hand===1?1:e.hand===2?-1:w===9?1:w===10?-1:0
+            if(hand)rollKick.kick(hand*amount*.085,.028)
+          }
+          if(e.type==='hit'){
+            const weight=e.blocked?.32:e.weapon===1?(e.combo===3?1:.62):Math.min(.61,(e.amount||30)*.0048)
+            strike=Math.max(strike,weight)
+          }
+          if(e.type==='kill')strike=Math.max(strike,.58)
+          if(e.type==='land')shock=Math.max(shock,.12)
+          if(e.type==='burst'){
+            if(!burst){burst=true;recoil.kick(.24,.34)}
+          }
+          if(e.type==='slash')recoil.kick(.24,.34)
         }
-        if(e.type==='hit'){
-          const weight=e.blocked?.32:e.weapon===1?(e.combo===3?1:.62):Math.min(.61,(e.amount||30)*.0048)
-          strike=Math.max(strike,weight)
-        }
-        if(e.type==='kill')strike=Math.max(strike,.58)
-        if(e.type==='land')shock=.12
-        if(e.type==='burst'||e.type==='slash')kick=.24
+        if(e.type==='hit'&&e.target===me.id)shock=Math.max(shock,.145)
       }
-      if(e.type==='hit'&&e.target===me.id)shock=.145
     }
-    strike*=Math.exp(-dt*14)
-    twist*=Math.exp(-dt*14)
-    kick=Math.max(0,kick-dt)
-    shock=Math.max(0,shock-dt)
+    strike*=Math.exp(-step*14)
+    shock=Math.max(0,shock-step)
+    const kick=reduced?0:recoil.step(step)
+    const twist=reduced?0:rollKick.step(step)
     const portrait=camera.aspect<.92
     const inside=cockpit&&me.hp>0
     const combat=!state.flight&&me.hp>0
