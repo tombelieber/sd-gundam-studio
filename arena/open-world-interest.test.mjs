@@ -124,7 +124,7 @@ test('60 Hz 100-pilot simulation and interest serialization stay bounded in CPU 
       if (hit) applyDamage(s, hit.id, 40)
 
       let totalBytes = 0
-      const start = performance.now()
+      const cpuStart = process.cpuUsage()
       for (let tick = 0; tick < 30; tick++) {
         const inputs = s.players.map((p, i) => ({
           mx: Math.sin(tick * 0.1 + i) * 0.5,
@@ -143,7 +143,8 @@ test('60 Hz 100-pilot simulation and interest serialization stay bounded in CPU 
         }
         s.events.length = 0
       }
-      const elapsedMs = performance.now() - start
+      const cpu = process.cpuUsage(cpuStart)
+      const elapsedMs = (cpu.user + cpu.system) / 1000
       const avgTickMs = elapsedMs / 30
       const avgBytesPerPilotTick = totalBytes / (30 * 100)
       const kbPerSecPerPilot = (avgBytesPerPilotTick * 60) / 1024
