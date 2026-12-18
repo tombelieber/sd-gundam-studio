@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { spectrum } from '../stage/spectrum.js'
+import { swipeRibbon } from './saber-sweep.mjs'
 import { arsenal } from './arsenal.mjs'
 import { launch, hardpoints } from './fx-weapons.mjs'
 import { edgeOptics } from './armament-optics-trim.mjs'
@@ -27,6 +28,8 @@ const uniforms=()=>({
 
 export function armamentOptics(scene,getPilot){
   const rig=lightRig(scene),trails=rigOptics(scene),edges=edgeOptics(scene)
+  const bladeTrack=swipeRibbon(T,scene)
+  const guardPoint=V(),endPoint=V()
   const data=scene.userData.armamentLights=uniforms()
   const color=spectrum(rig.group,data)
   const rails=data.pulseLight.value.map((point,i)=>railOptics(scene,i,point))
@@ -43,6 +46,10 @@ export function armamentOptics(scene,getPilot){
   const ink=rig.group.getObjectByName('Light filaments')
 
   function clear(){
+    bladeTrack.clear()
+    clearLights()
+  }
+  function clearLights(){
     color.clear()
     trails.clear()
     edges.clear()
@@ -50,7 +57,7 @@ export function armamentOptics(scene,getPilot){
     count=ports=0
   }
   function begin(view,cockpit,quiet){
-    clear()
+    clearLights()
     camera=view
     reduced=quiet
     inside=cockpit
@@ -124,9 +131,9 @@ export function armamentOptics(scene,getPilot){
     if(!e.self||e.weapon===3)return false
     const pilot=getPilot?.(e.id)
     if(pilot&&!pilot.byName['ZGMF-X20A'])return false
-    // The sampled rose ribbon is itself the slash. Keep the wider combat
-    // indicator in the cockpit where the exterior actor cannot be seen.
-    if(e.weapon===1)return e.type==='slash'&&!inside&&!!pilot
+    // The exterior uses the Studio trail. The cockpit has a separate
+    // wrist path, so its two blades trace their own edges instead.
+    if(e.weapon===1)return e.type==='slash'&&(inside||!!pilot)
     if(!prime&&e.type!=='shot'&&e.type!=='burst'&&e.type!=='missile')return false
     if(prime){
       const windup=arsenal[e.weapon]?.windup
@@ -169,10 +176,22 @@ export function armamentOptics(scene,getPilot){
       const quiet=reduced||pilot.mesh.geometry===pilot.asset.lod[1]
       edges.draw(camera,pilot,me,t,scale,quiet)
     }
-    if(me.hp>0&&me.weapon===1&&!me.guard&&!me.stow){
+    const blades=me.hp>0&&me.weapon===1&&!me.guard&&!me.stow
+    if(!inside||!blades||reduced)bladeTrack.clear()
+    if(blades){
+      const cue=pilot?.mesh.userData.cue
       for(const side of ['R','L']){
         const base=getAnchor?.(me.id,'blade'+side)
         const tip=getAnchor?.(me.id,'tip'+side)
+        if(inside&&!reduced){
+          const hand=side==='L'?1:0
+          const active=cue?.weapon===1&&(cue.key==='finish'||(cue.key==='back')===(side==='L'))
+          if(base&&tip){
+            guardPoint.copy(base).applyMatrix4(camera.matrixWorldInverse)
+            endPoint.copy(tip).applyMatrix4(camera.matrixWorldInverse)
+            bladeTrack.tick(hand,guardPoint,endPoint,t,active&&cue.elapsed>=0?cue.weight:0)
+          }else bladeTrack.tick(hand,guardPoint,endPoint,t,0,true)
+        }
         if(base&&tip&&base.distanceToSquared(tip)>.06)emit('rose',base,tip,.25+t,1.25+t,side==='R'?.6:-.6,1.09)
       }
     }
@@ -182,6 +201,7 @@ export function armamentOptics(scene,getPilot){
 
   function dispose(){
     for(const rail of rails)rail.dispose()
+    bladeTrack.dispose()
     trails.dispose()
     edges.dispose()
     rig.dispose()

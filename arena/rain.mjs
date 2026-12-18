@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {drops,currents,splashSide,splashes,mist} from './rain-streaks.mjs'
+import {scud} from './rain-scud.mjs'
 import {lightning} from './rain-strike.mjs'
 
 function quad(){
@@ -71,6 +72,7 @@ export function rain(scene){
   const ripples=layer('Deck splashes',splashSide**2,splashes,32)
   const windLines=layer('Airstreams',175,currents,36)
   const steam=layer('Salt mist',56,mist,33)
+  const banks=scud(T,scene)
   const bolt=lightning(scene,u,random,quad)
   const counts=[2300,3900,6400]
   let ready=false,quality=2
@@ -99,6 +101,8 @@ export function rain(scene){
     ripples.visible=quality>0&&weather.rain>.06&&camera.position.y<25&&
       Math.abs(camera.position.x)<69&&Math.abs(camera.position.z)<85
     bolt.update(t,camera)
+    weather.strike?.copy(bolt.strike)
+    banks.update(t,weather,camera,quality,drift)
   }
   function setQuality(q){quality=T.MathUtils.clamp(Math.round(q),0,2)}
   function dispose(){
@@ -107,6 +111,7 @@ export function rain(scene){
       mesh.geometry.dispose()
       mesh.material.dispose()
     }
+    banks.dispose()
     vapour.dispose()
   }
   return {update,dispose,setQuality,strike:bolt.strike}

@@ -49,8 +49,8 @@ const menu=hangar(opts,paths,{
   status:()=>({online:!!session?.link,flight:session?.state?.flight,room:session?.room}),
   edit(key){
     settings.save()
-    if(key==='volume')sound.unlock()
     configure(key)
+    if(key==='volume')sound.unlock()
     menu.update()
   },
   open(){
@@ -104,8 +104,8 @@ function resume(){
   const p=pilot()
   controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow)
   delete session.pausedWeapon
-  sound.unlock()
   configure('volume')
+  sound.unlock()
   last=0
 }
 function toggleHud(){

@@ -40,7 +40,7 @@ export function water(scene,renderer) {
     uDelta:{value:reflection.delta}, uReflected:{value:false}, uSky:{value:null}, uHasSky:{value:false},
     uField:{value:field.texture}, uPatch:{value:field.region},
     uJet:{value:new Vector4()}, uSun:{value:new Vector3()}, uTime:{value:0}, uRain:{value:0}, uCloud:{value:0},
-    uFlash:{value:0}, uNight:{value:0}, uWind:{value:wind}, uDrift:{value:drift},
+    uStrike:{value:new Vector3()}, uFlash:{value:0}, uNight:{value:0}, uWind:{value:wind}, uDrift:{value:drift},
   }
   const breakers = surf(scene,renderer,uniforms)
   const material = new ShaderMaterial({uniforms,vertexShader,fragmentShader,fog:true})
@@ -63,6 +63,7 @@ export function water(scene,renderer) {
     uniforms.uRain.value = rain
     uniforms.uCloud.value = cloud
     uniforms.uFlash.value = lightning
+    if(weather.strike)uniforms.uStrike.value.copy(weather.strike)
     uniforms.uNight.value = night
     wind.set(windX, windZ)
     // Integrate in game time. Rendering the same instant twice for a replay

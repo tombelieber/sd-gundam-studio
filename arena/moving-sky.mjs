@@ -4,6 +4,7 @@ import {bankVertex,bankFragment} from './cumulus.mjs'
 // Integrate in spherical coordinates once for the direct, water, and deck
 // cameras. No view-dependent history follows a turn or a weapon sight.
 export function movingSky(renderer,volume,dome){
+  dome.cloudField={value:null}
   dome.bank0={value:null}
   dome.bank1={value:null}
   dome.frontBlend={value:-1}
@@ -16,7 +17,8 @@ export function movingSky(renderer,volume,dome){
   field.magFilter=field.minFilter=T.LinearFilter
   field.unpackAlignment=1
   field.needsUpdate=true
-  const uniforms={field:{value:field},uSun:{value:new T.Vector3()},uEye:{value:new T.Vector3()},
+  dome.cloudField.value=field
+  const uniforms={field:dome.cloudField,uSun:{value:new T.Vector3()},uEye:{value:new T.Vector3()},
     uTime:{value:0},uCloud:{value:0},uNight:{value:0}}
   const material=new T.ShaderMaterial({uniforms,vertexShader:bankVertex,fragmentShader:bankFragment,
     depthWrite:false,depthTest:false,toneMapped:false})

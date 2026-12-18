@@ -1,0 +1,124 @@
+export function scud(THREE, scene) {
+  const N = 46;
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  const aPos = new Float32Array(N * 3), aSize = new Float32Array(N * 2), aSeed = new Float32Array(N * 4);
+  let s = 1337;
+  const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < N; i++) {
+    const t = (i + rnd()) / N;
+    const ang = i * 2.3999632 + (rnd() - 0.5) * 0.35;
+    const dist = 220 + Math.pow(t, 0.88) * 500;
+    const harbourBias = 0.85 + 0.15 * Math.abs(Math.sin(ang));
+    const r = Math.min(720, Math.max(220, dist * harbourBias));
+    aPos.set([Math.cos(ang) * r, 24 + rnd() * 55, Math.sin(ang) * r], i * 3);
+    aSize.set([105 + rnd() * 122, 41 + rnd() * 61], i * 2);
+    aSeed.set([rnd() * 6.2832, 0.7 + rnd() * 0.6, 0.75 + rnd() * 0.5, rnd()], i * 4);
+  }
+  geo.setAttribute('aPos', new THREE.InstancedBufferAttribute(aPos, 3));
+  geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(aSize, 2));
+  geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(aSeed, 4));
+  geo.instanceCount = N;
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 45, 0), 920);
+  const uniforms = {
+    uTime: { value: 0 }, uStorm: { value: 0 }, uCloud: { value: 0 }, uRain: { value: 0 },
+    uNight: { value: 0 }, uLightning: { value: 0 },
+    uSun: { value: new THREE.Vector3(0.4, 0.7, 0.5).normalize() },
+    uWind: { value: new THREE.Vector2(1, 0.3) }, uCam: { value: new THREE.Vector3() }
+  };
+  const vertexShader = `
+    in vec3 aPos; in vec2 aSize; in vec4 aSeed;
+    uniform float uTime; uniform vec2 uWind;
+    out vec2 vUv; out vec3 vWorld; out vec4 vSeed; out float vDepth; out float vRing;
+    void main() {
+      vec2 drift = aPos.xz + uWind * aSeed.y * 0.16;
+      drift = mod(drift + 720.0, 1440.0) - 720.0;
+      float r = length(drift);
+      vRing = smoothstep(220.0, 275.0, r) * (1.0 - smoothstep(655.0, 720.0, r));
+      vec3 center = vec3(drift.x, aPos.y, drift.y);
+      vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+      vec3 up = normalize(mix(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), vec3(0.0, 1.0, 0.0), 0.35));
+      vWorld = center + right * (position.x * aSize.x) + up * (position.y * aSize.y);
+      vec4 mv = viewMatrix * vec4(vWorld, 1.0);
+      vDepth = -mv.z; vUv = uv; vSeed = aSeed;
+      gl_Position = projectionMatrix * mv;
+    }`;
+  const fragmentShader = `
+    precision highp float;
+    uniform float uTime, uStorm, uCloud, uRain, uNight, uLightning;
+    uniform vec3 uSun, uCam; uniform vec2 uWind;
+    in vec2 vUv; in vec3 vWorld; in vec4 vSeed; in float vDepth; in float vRing;
+    out vec4 fragColor;
+    float hashScud(vec3 p) {
+      p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+    float scudNoise(vec3 p) {
+      vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hashScud(i), hashScud(i + vec3(1,0,0)), f.x), mix(hashScud(i + vec3(0,1,0)), hashScud(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hashScud(i + vec3(0,0,1)), hashScud(i + vec3(1,0,1)), f.x), mix(hashScud(i + vec3(0,1,1)), hashScud(i + vec3(1,1,1)), f.x), f.y),
+        f.z);
+    }
+    float fbm(vec3 p) {
+      float v = 0.0, a = 0.5;
+      for (int i = 0; i < 4; i++) { v += a * scudNoise(p); p = p * 2.03 + vec3(17.1, 31.7, 11.3); a *= 0.5; }
+      return v;
+    }
+    void main() {
+      vec2 q = vUv * 2.0 - 1.0;
+      float env = 1.0-smoothstep(0.12, 1.0, length(vec2(q.x, q.y * 1.15 - 0.1)));
+      if (env*vRing<=.001 || vDepth<35.) discard;
+      vec3 wp = vWorld * 0.017 - vec3(uWind.x, 0.0, uWind.y) * 0.0027 + vec3(vSeed.x, 0.0, vSeed.x * 0.7);
+      float n = fbm(wp), n2 = fbm(wp * 2.15 + vec3(0.0, -uTime * 0.025, 0.0));
+      float cut = mix(0.56, 0.25, uCloud);
+      float dens = smoothstep(cut, cut + 0.38, n * 0.74 + n2 * 0.26 + env * 0.45 - 0.24) * env * vSeed.z;
+      float baseFade = smoothstep(2.0, 18.0, vWorld.y) * smoothstep(0.0, 0.22, vUv.y);
+      float soft = baseFade * smoothstep(35.0, 125.0, vDepth) * vRing;
+      float alpha = dens * soft * uStorm * 0.665;
+      if (alpha < 0.005) discard;
+      vec3 vDir = normalize(vWorld - uCam);
+      float ground = mix(0.24, 1.0, smoothstep(0.05, 0.72, vUv.y));
+      vec3 wetBase = mix(vec3(0.09, 0.11, 0.15), vec3(0.025, 0.035, 0.055), max(uRain, uNight));
+      vec3 topCol = mix(mix(vec3(0.58, 0.62, 0.68), vec3(0.16, 0.2, 0.27), uRain * 0.72), vec3(0.05, 0.08, 0.13), uNight);
+      vec3 col = mix(wetBase, topCol, ground * (0.52 + 0.48 * n));
+      float sunAlign = max(dot(vDir, uSun), 0.0);
+      float silver = (pow(sunAlign, 6.0) * 0.9 + pow(sunAlign, 2.0) * 0.18) * (1.0 - dens * 0.72) * (1.0 - uNight);
+      col += vec3(1.0, 0.96, 0.88) * silver * (1.15 - uRain * 0.45);
+      // Distant banks take on the background air before blending over the towers.
+      col = mix(col, vec3(.092,.141,.188), .69 * smoothstep(140., 570.,vDepth));
+      col += vec3(.38,.35,.52) * uLightning * (.18 + .21*n);
+      fragColor = vec4(col, min(alpha, 0.92));
+    }`;
+  const mat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, uniforms, vertexShader, fragmentShader,
+    transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'Harbour scud';
+  mesh.renderOrder = 25;
+  mat.forceSinglePass = true;
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  scene.add(mesh);
+  return {
+    update(t, w, camera, quality, drift) {
+      const cloud = w?.cloud ?? 0, rain = w?.rain ?? 0;
+      const storm = Math.min(1, Math.max(0, (cloud - 0.18) * 1.1 + rain * 0.65));
+      mesh.visible = quality > 0 && rain > .02 && storm > 0.001;
+      if (!mesh.visible) return;
+      uniforms.uTime.value = t;
+      uniforms.uStorm.value = storm * Math.min(1, rain*3.2);
+      uniforms.uCloud.value = cloud;
+      uniforms.uRain.value = rain;
+      uniforms.uNight.value = w?.night ?? 0;
+      uniforms.uLightning.value = w?.lightning ?? 0;
+      uniforms.uWind.value.copy(drift);
+      if (w?.sun) uniforms.uSun.value.copy(w.sun).normalize();
+      if (camera?.position) uniforms.uCam.value.copy(camera.position);
+    },
+    dispose() { scene.remove(mesh); geo.dispose(); mat.dispose(); }
+  };
+}

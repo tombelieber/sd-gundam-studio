@@ -31,7 +31,7 @@ export function roads(scene,pavement) {
   const lighting=roadLight(wet,night,quality,grain)
   const atlas=vehicleAtlas()
   const plan=stopPlan(network,trams)
-  const raised=roadSurface(group,network,paths,lighting,facades,plan.crossings)
+  const raised=roadSurface(group,network,paths,lighting,facades,plan.crossings,scene)
   const lamps=[]
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)

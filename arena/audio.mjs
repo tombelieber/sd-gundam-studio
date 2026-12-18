@@ -33,7 +33,7 @@ export function audio() {
   }
 
   async function unlock() {
-    if (disposed) return false
+    if (disposed || !volume) return false
     try {
       if (!context) {
         const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext

@@ -131,9 +131,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     }
   }
 
-  function update(t, dt, camera, weather) {
+  function update(t, dt, camera, weather, state) {
     if (!districts.length || lifecycle.signal.aborted) return
-    light.update(scene, weather, t)
+    // The mast and museum use the shared match clock, including late joins.
+    light.update(scene, weather, state?.time ?? t)
     const reach = [0, 42, 118][quality]
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)

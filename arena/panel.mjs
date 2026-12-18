@@ -17,6 +17,33 @@ export function toast(text){
 }
 const button=(id,text,primary=false)=>'<button class="'+(primary?'primary':'ghost')+'" id="'+id+'">'+text+'</button>'
 
+// The pause control opens this dialog on pointerdown. Its later click may
+// land on the newly exposed backdrop without ever having pressed it.
+function onBackdrop(dialog,dismiss,signal){
+  let pressed,released
+  const reset=()=>{pressed=released=undefined}
+  function outside(e){
+    if(!dialog.open||e.target!==dialog||e.button!==0)return false
+    const {top,left,right,bottom}=dialog.getBoundingClientRect()
+    return e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom
+  }
+  dialog.addEventListener('pointerdown',e=>{
+    reset()
+    if(e.isPrimary&&outside(e))pressed=e.pointerId
+  },{signal})
+  dialog.addEventListener('pointerup',e=>{
+    released=e.pointerId===pressed&&outside(e)?pressed:undefined
+    pressed=undefined
+  },{signal})
+  dialog.addEventListener('pointercancel',reset,{signal})
+  dialog.addEventListener('click',e=>{
+    const id=released
+    reset()
+    // Some engines still deliver click as a MouseEvent.
+    if(id!==undefined&&(e.pointerId==null||e.pointerId===id)&&outside(e))dismiss()
+  },{signal})
+}
+
 export function panel(options,actions){
   const dialog=el('panel'),body=el('body')
   let page='',exit,prevFocus,view
@@ -40,6 +67,7 @@ export function panel(options,actions){
     // a credential prompt must also cancel the pending launch.
     view?.abort()
     view=new AbortController()
+    onBackdrop(dialog,dismiss,view.signal)
     const fresh=!dialog.open
     page=kind
     exit=done
@@ -57,11 +85,6 @@ export function panel(options,actions){
   }
   dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss()})
   el('close').onclick=dismiss
-  dialog.addEventListener('click',e=>{
-    if(e.target!==dialog)return
-    const {top,left,right,bottom}=dialog.getBoundingClientRect()
-    if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)dismiss()
-  })
   function about(done){
     show('credits',t('Map & credits','地圖及鳴謝'),credits(lang()),done)
   }

@@ -23,8 +23,8 @@ function travel(p, dt, damageChunks, floor = floorAt(p.x, p.z, radius, damageChu
     if (Math.abs(p.x) === 560 && p.x * p.vx > 0) p.vx = 0
     if (Math.abs(p.z) === 440 && p.z * p.vz > 0) p.vz = 0
     floor = floorAt(p.x, p.z, radius, damageChunks, p.y)
-    // A surviving floor above a breach remains a solid ceiling.
-    const top = p.vy > 0 && damageChunks?.length
+    // Check both elevated slabs and surviving floors above a breach.
+    const top = p.vy > 0
       ? Math.min(155, ceilingAt(p.x, p.z, radius, damageChunks, p.y) - 3.2)
       : 155
     p.y = Math.abs(p.y - floor) <= step && p.vy <= 0 ? floor : clamp(p.y + p.vy * dt / n, floor, top)

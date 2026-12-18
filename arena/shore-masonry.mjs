@@ -1,3 +1,4 @@
+import { slab } from './shore-slab.mjs'
 import * as T from 'three'
 import { orthoShader, orthoKey } from './terrain-ortho.mjs'
 
@@ -68,6 +69,8 @@ const surface = /* glsl */ `
   float pools = smoothstep(.58, .78, damp * .76 + fine * .19 + .16 * wetness);
   float drip = .0;
   float paver = mineral.g * (.51 + .5 * damp + .34 * fine);
+  vec2 pathUV=mix(mat2(.964,.266,-.266,.964)*world.xz*5.,vMapUv*vec2(8.,6.2),walkway);
+  vec2 pixelSize=max(vec2(.0001),fwidth(pathUV));
   vec3 original = diffuseColor.rgb;
   vec3 base = original * paver;
   if (lawn > .5) {
@@ -95,12 +98,16 @@ const surface = /* glsl */ `
     wetness = max(wetness * .58, tide * .78);
   } else if (walkway > .5) {
     float transverse = vMapUv.y;
+    float turn=abs(fract(pathUV.x/5.)-.5)*5.;
+    float cut=1.-smoothstep(.018,.042+pixelSize.x,turn);
+    float masking=1.-smoothstep(.055,.37,pixelSize.x);
+    base*=1.-cut*masking*.47;
     float drain = 1. - smoothstep(.041,.048,abs(transverse-.226));
     float trim = 1. - smoothstep(.022,.027,abs(transverse-1.753));
     vec4 gravel = texture2D(map, vMapUv*vec2(5.2,6.4));
     float bevel = 1.-smoothstep(.02,.21,transverse);
     base *= (.59 + .92*gravel.b) * (1.-.75*drain-.23*trim-.49*bevel);
-    base += .031*smoothstep(.18,.53,transverse)*vec3(1.,.91,.83);
+    base += .014*smoothstep(.18,.53,transverse)*vec3(1.,.91,.83);
   } else if (roof > .5) {
     float t = vMapUv.x * 7.;
     float rib = 1. - smoothstep(.02,.08+fwidth(t),abs(fract(t)-.5));
@@ -110,10 +117,18 @@ const surface = /* glsl */ `
     // Keep the close stone relief visible. Ground-level shots depend on
     // metre-scale paving and cannot project a neighbouring rooftop.
     float farMix = smoothstep(3.,38.,max(cameraPosition.y, distanceToEye * .31));
-    base *= 1. - .35 * smoothstep(.21,.84,damp);
+    base = original * (.51 + .06 * mineral.g + .05*(damp-.5));
+    base *= 1. - .26 * smoothstep(.21,.84,damp);
     base *= mix(vec3(1.),vec3(.21,.35,.28),outside);
     vec3 albedo = min(survey.rgb * 1.12, vec3(.5)) * (.79 + .39 * fine);
-    base = mix(base, albedo * diffuse, survey.a * (.48 + .48 * farMix));
+    float chroma=max(survey.g-max(survey.r,survey.b),0.);
+    vec3 substrate=mix(albedo,albedo*vec3(.64,1.05,.69),smoothstep(.003,.029,chroma));
+    vec3 filtered=mix(clamp(substrate,vec3(.057),vec3(.205)),substrate,farMix);
+    base = mix(base, filtered * diffuse, survey.a * (.42 + .54 * farMix));
+    base*=1.-.16*outside;
+  }
+  if(urban+walkway>.5) {
+    base=apConcourse(base,pathUV,pixelSize,wetness,damp,fine);
   }
   base *= 1. - (.12 + .25 * pools) * wetness;
   diffuseColor.rgb = base;
@@ -130,7 +145,7 @@ export function masonry(texture, ortho) {
     const coords = 'varying vec4 quay;\n'
     shader.vertexShader = 'attribute float surface;\n' + coords + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nquay=vec4(position,surface);')
-    shader.fragmentShader = coords + shader.fragmentShader
+    shader.fragmentShader = coords + slab + shader.fragmentShader
       .replace('#include <map_fragment>', '')
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + surface)
       .replace('#include <roughnessmap_fragment>', `
@@ -138,6 +153,7 @@ export function masonry(texture, ortho) {
         roughnessFactor = mix(.85, .44, wetness) + .17 * (fine - .5);
         roughnessFactor -= .27 * pools * wetness;
         roughnessFactor = max(roughnessFactor, max(outside, lawn) * .93);
+        roughnessFactor = max(roughnessFactor,.44*urban+.31*walkway);
         roughnessFactor = max(roughnessFactor, .18 + .28 * wall + .24 * drip);
       `).replace('#include <normal_fragment_maps>', `
         vec3 uncut = normal;

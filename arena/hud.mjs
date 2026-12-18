@@ -76,7 +76,7 @@ function touchLayout(w,h,cockpit){
   const x=slim?w/2:middle
   let y=bottom-41*s
   if(y<h*.56&&h<500)y=80
-  return {left,x,y,s,tools}
+  return {left,x,y,s,tools,keys}
 }
 export function hud(canvas){
   const g=canvas.getContext('2d')
@@ -143,9 +143,12 @@ export function hud(canvas){
     const inline=clockX>=meterX+151
     const tools=layout?.tools
     const vertical=tools&&tools.height>100
-    const x=inline?meterX:vertical?tools.right+8:pad
+    const x=vertical?tools.right+8:inline?meterX:pad
     const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+32
-    metrics(g,x,y,state,opts,zh)
+    // The short landscape deck reserves a gap below the stick, beside the weapon row.
+    const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-5)/150):0
+    if(dock>0)fit(g,pad,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,zh))
+    else metrics(g,x,y,state,opts,zh)
     const feedY=Math.max(y+(opts.diagnostics?57:35),60+safe)
     for(const e of events){
       if(e.type!=='kill')continue

@@ -120,7 +120,13 @@ test('supplementary collision sites stay visible until their own survey has load
   const scene = new Scene(), city = architecture(scene,builders)
   t.after(() => city.dispose())
   const waiting = new Set(surveyRegistry.filter(zone=>zone.boxes?.length).map(zone=>zone.id))
+  const clearances=new Map()
+  for(const zone of surveyRegistry) {
+    const elevated=(zone.boxes??[]).filter(b=>b[5]> -1).map(b=>b[5])
+    if(elevated.length)clearances.set(zone.id,new Set(elevated))
+  }
   function fallbackIds() {
+    const undersides=new Map()
     const visible=new Set()
     for (const {geometry,visible:draw} of scene.children) {
       if (!draw) continue
@@ -130,9 +136,28 @@ test('supplementary collision sites stay visible until their own survey has load
         const j=index.getX(i), district=-landmark.getX(j)
         if (district<=0) continue
         assert.ok(Number.isFinite(position.getX(j)+position.getY(j)+position.getZ(j)))
-        assert.ok(normal.getY(j)>=-.001)
+        if(normal.getY(j)<-.001) {
+          // Only a registered elevated plate can face down. Its three
+          // corners must share the exact clearance and outward winding.
+          const y=position.getY(j), levels=clearances.get(district)
+          const ground=levels&&[...levels].find(h=>Math.abs(h-y)<.0001)
+          assert.notEqual(ground,undefined)
+          const k=index.getX(i+1),l=index.getX(i+2)
+          for(const v of [j,k,l]) {
+            assert.equal(position.getY(v),y)
+            assert.ok(normal.getY(v)<-.999)
+          }
+          const dx=v=>position.getX(v)-position.getX(j)
+          const dz=v=>position.getZ(v)-position.getZ(j)
+          assert.ok(dz(k)*dx(l)-dx(k)*dz(l)<0)
+          if(!undersides.has(district))undersides.set(district,new Set())
+          undersides.get(district).add(ground)
+        }
         if(normal.getY(j)>.99) visible.add(district)
       }
+    }
+    for(const [id,heights] of clearances) {
+      assert.deepEqual(undersides.get(id),waiting.has(id)?heights:undefined)
     }
     return visible
   }

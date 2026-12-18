@@ -2,6 +2,7 @@ import { DoubleSide, MeshLambertMaterial, Vector3, Vector4 } from 'three'
 import { roomShader, occupancyShader } from './skyline-rooms.mjs'
 import { districtGlass, localGlass } from './skyline-reflections.mjs'
 import { cityLighting } from './skyline-lighting.mjs'
+import { harbourLights } from './survey-harbour.mjs'
 import { harbourScreen } from './survey-screen.mjs'
 
 // Original stonework and signs are carried by the photographs. Motion parallax,
@@ -91,9 +92,11 @@ const light = /* glsl */`
     bool icc = abs(kind-10.)<.1;
     bool atelier = abs(kind-11.)<.1;
     bool centre = abs(kind-13.)<.1;
-    bool feature = (kind>6.5 && kind<8.5);
+    bool plaza = abs(kind-14.)<.1;
+    bool hall = abs(kind-8.)<.1;
+    bool feature = abs(kind-7.)<.1;
     bool hotel = abs(kind-3.)<.1;
-    bool tower = kind>4.5 && !feature;
+    bool tower = kind>4.5 && !feature && !hall;
     float lamp = evening*(.25+.75*dark);
     float architecture = tower ? .91 : .41;
     vec3 base = colour * ao * (.8+.12*ao);
@@ -103,6 +106,8 @@ const light = /* glsl */`
     // clock, the exhibition hall and the upper ribs of the IFC crown.
     base += albedo * lamp * exp(-height*.44) * vec3(.61,.30,.11);
     base += albedo * climate.z * vec3(.48,.59,.85);
+    if (hall && n.y>.43 && vPoint.y>6.4 && vPoint.z<201.) return hallRoof(base,albedo,n,view,lamp);
+    if (kind>13.5 && kind<15.5 && vPoint.y>52.1) return plazaCrown(base,albedo,n,lamp,kind>14.5);
     if (feature) base += albedo * lamp * vec3(.35,.27,.16);
     if (ifc) base += albedo * lamp * smoothstep(73.,81.,vPoint.y)*vec3(.78,.98,1.22);
     // Follow the actual white triangulated trusses in the Bank's texture.
@@ -140,6 +145,8 @@ const light = /* glsl */`
     }
     if (icc) window = max(window,.96*smoothstep(7.,13.,height));
     if (centre) window = max(window,.85*smoothstep(5.,8.,height));
+    if (plaza) window = max(window,.90*smoothstep(3.,6.,height));
+    if (hall) window = max(window,.87*darkPanel);
     if (bank) window *= 1.-brace;
     bool lobby = podium && height<1.13;
     if (podium) window = max(window,soft*(lobby?.94:.78+.15*blue));
@@ -150,8 +157,11 @@ const light = /* glsl */`
     vec2 pitch = ifc ? vec2(.309,.877) : icc ? vec2(.316,.797) : hotel ? vec2(.53,.70) : vec2(.33+.09*seed,.72+.078*seed);
     if (centre) pitch = vec2(.361,.740);
     if (atelier) pitch = vec2(.301,.689);
+    if (plaza) pitch = vec2(.318,.723);
+    if (hall) pitch = vec2(.425,.75);
     if (lobby) pitch = vec2(.59,1.13);
     vec2 uv = vec2(dot(vPoint.xz-origin,tangent),(lobby?.13:ifc?.173:atelier?.103:0.)-vPoint.y)/pitch;
+    if (plaza) uv.y += .109/.723;
     if (centre) uv.y += 50.24/.740;
     vec2 cell = floor(uv);
     vec2 footprint = max(.54*fwidth(uv),vec2(.001));
@@ -202,6 +212,8 @@ const light = /* glsl */`
     // Keep the stepped outline while following the current sky and viewpoint.
     if (icc) glazing = base * vec3(.12,.16,.20) + reflection*1.09;
     if (centre) glazing = base * vec3(.16,.24,.33) + reflection*1.04;
+    if (plaza) glazing = base * vec3(.16,.24,.33) + reflection*.99;
+    if (hall) glazing = base * vec3(.32,.42,.48) + reflection*.81;
     glazing += room * mix(.23,.63,max(lamp,cloud*.27)) * (.51 + .49*ao);
     vec3 trim = mix(base*.68,vec3(.14,.17,.18)*(1.-.88*night),tower?.57:.2);
     if (podium) trim = mix(trim,vec3(.096,.115,.123)*(1.-night*.87),soft*.71);
@@ -274,13 +286,13 @@ export function districtWeather(shared) {
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1
     if (lots) mat.defines.SURVEY_LOTS = 1
-    mat.customProgramCacheKey = () => 'harbour-survey-v7-' + interiors + '-' + lots
+    mat.customProgramCacheKey = () => 'harbour-survey-v8-' + interiors + '-' + lots
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms)
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
       const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
       const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
-      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + light + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + light + shader.fragmentShader.replace(
         '#include <opaque_fragment>', /* glsl */`
         vec2 span = vMapUv*vec2(textureSize(map,0));
         vec2 dx = dFdx(span), dy = dFdy(span);

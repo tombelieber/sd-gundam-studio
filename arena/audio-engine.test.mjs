@@ -102,6 +102,27 @@ test('multiple lightning frames schedule one delayed roll', () => {
   assert.deepEqual(tick(2), [])
 })
 
+test('a muted launch skips the device and unmuting retries on the same gesture', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext')
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'AudioContext', previous)
+    else delete globalThis.AudioContext
+  })
+  let opens = 0
+  globalThis.AudioContext = class {
+    constructor() { opens++; throw Error('Device unavailable') }
+  }
+  const sound = audio()
+  sound.setVolume(0)
+  assert.equal(await sound.unlock(), false)
+  assert.equal(opens, 0)
+  sound.setVolume(.5)
+  const result = sound.unlock()
+  assert.equal(opens, 1)
+  assert.equal(await result, false)
+  sound.dispose()
+})
+
 test('audio can be muted and disposed without an audio device or permission', async () => {
   const sound = audio()
   sound.update(null, [], null, .01, 0, null, null)

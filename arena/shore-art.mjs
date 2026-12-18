@@ -1,3 +1,6 @@
+import { shadeAtGrade } from './roads-shadow.mjs'
+import { cruiseTerminal } from './shore-kaitak.mjs'
+import { promenade } from './shore-wanchai.mjs'
 import * as T from 'three'
 import { coast } from './shore-data.mjs'
 import { pools } from './shore-pools.mjs'
@@ -37,6 +40,8 @@ function waterfront(stone, box, edge, fittings) {
   if (length < 1.5 || (mx > 338 && mx < 435 && mz > 87 && mz < 120)) return
   if (mx > -210 && mx < -85 && mz > 47 && mz < 67 + .342 * (mx + 200) && Math.abs(dz) > .82) return
   const heading = Math.atan2(-dz, dx)
+  const quay=mx>44 && mx<307 && mz>119 && mz<190
+  if(quay)promenade(stone,box,edge,point,heading)
   const occupied = nearBuildings(mx, mz, .65).length > 0
   const walk = length > 3 && isLand(mx + 3 * dz, mz - 3 * dx) && !occupied
   const onAvenue = walk && mx > 62 && mx < 201 && mz < -40 && mz > -86 && dx > .5
@@ -44,8 +49,16 @@ function waterfront(stone, box, edge, fittings) {
   if (isLand(mx + width * dz, mz - width * dx)) {
     const tint = !walk ? 0xcfcbc0 : mz < 0 ? 0xcebba9 : mx < 75 ? 0xc59983 : 0xb1c2bd
     const inset = onAvenue ? 0 : Math.min(length * .42, width * .65)
+    function end(u,adj,fall) {
+      if(!quay)return point(u+fall,-.983,width)
+      const [ax,az]=adj
+      const k=width*(dx*az-dz*ax)/Math.max(.7,Math.hypot(ax,az)+dx*ax+dz*az)
+      const v=Math.min(.35*length,Math.max(-.35*length,k))
+      const p=point(u+v,-.983,width)
+      return isLand(p[0],p[2]) ? p:point(u+fall,-.983,width)
+    }
     stone.strip(point(0, -.974), point(length, -.974),
-      point(length - inset, -.983, width), point(inset, -.983, width),
+      end(length, edge.after, -inset), end(0, edge.before, inset),
       length / (onAvenue ? .95 : 1.6), width / 1.24, 0xb9b3a8, tint, 4)
   }
   if (onAvenue) {
@@ -88,15 +101,21 @@ export function shores(scene, ortho) {
       const x = ring[j] / 10, z = ring[j + 1] / 10
       const vx = ring[i] / 10 - x, vz = ring[i + 1] / 10 - z
       const length = Math.hypot(vx, vz)
-      if (length > 0) waterfront(stone, detail.box, { x, z, dx: vx / length, dz: vz / length, length }, fittings)
+      if (length===0) continue
+      const prev=(j+ring.length-2)%ring.length, next=(i+2)%ring.length
+      const before=[x-ring[prev]/10,z-ring[prev+1]/10]
+      const after=[ring[next]/10-ring[i]/10,ring[next+1]/10-ring[i+1]/10]
+      waterfront(stone, detail.box, { x, z, dx:vx/length, dz:vz/length, length, before, after }, fittings)
     }
   }
   for (const garden of gardens) stone.surface(garden, -.99, 0x688253, 43, true)
+  cruiseTerminal(stone,detail.box)
   market(stone, detail.box)
   terminals(detail.box, stone.gable, fittings)
   landings(detail.box)
   const foliage = central(stone, detail.box)
   const ground = stone.finish()
+  shadeAtGrade(scene,ground.material,'quay.xyz')
   group.add(ground)
   const { lamps, weather: finish } = detail.finish(group, stone.texture)
   const trees = plantings(group, foliage)

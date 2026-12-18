@@ -5,6 +5,7 @@ import { architecture } from './architecture.mjs'
 import { builders } from './landmark-builders.mjs'
 import { createBreachField } from './breach-field.mjs'
 import { crowds } from './crowds.mjs'
+import { orthophotoTexture } from './survey-format.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
 import { skyline } from './skyline.mjs'
 import { terrain } from './terrain.mjs'
@@ -44,10 +45,9 @@ export async function airspace(canvas,paths,progress){
   const loader=new T.TextureLoader()
   async function imagery(spec){
     if(!spec)return
-    const texture=await loader.loadAsync(spec.url).catch(()=>null)
+    let texture=await loader.loadAsync(spec.url).catch(()=>null)
     if(!texture)return
-    texture.colorSpace=T.SRGBColorSpace
-    texture.anisotropy=4
+    texture=await orthophotoTexture(texture)
     const [west,north,width,height]=spec.rect
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect}
   }

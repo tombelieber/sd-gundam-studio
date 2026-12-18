@@ -15,6 +15,22 @@ const assets = (...ids) => ({ survey: ids.map(id => ({id,base: id+'/base',detail
 const near = { position: {x:78,y:3,z:-44} }
 const far = { position: {x:780,y:3,z:-440} }
 
+test('a late join and a restart use the shared clock for the harbour displays', async () => {
+  const scene = new Scene()
+  const group = surveyDistricts(scene,assets(4),null,null,async ()=>packet())
+  await group.ready
+  const material = scene.getObjectByName('District 4 · base').material
+  const shader = { uniforms:{}, vertexShader:'#include <begin_vertex>', fragmentShader:'#include <opaque_fragment>' }
+  material.onBeforeCompile(shader)
+  group.update(9,.016,near,null,{time:176})
+  assert.equal(shader.uniforms.programmeTime.value,176)
+  group.update(10,.016,near,null,{time:0})
+  assert.equal(shader.uniforms.programmeTime.value,0)
+  group.update(11,.016,near,null)
+  assert.equal(shader.uniforms.programmeTime.value,11)
+  group.dispose()
+})
+
 test('each survey owns one stable set of fallback lots, landmarks and additional contact volumes', () => {
   const all = new Set()
   for (const region of surveyRegistry) {

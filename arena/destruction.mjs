@@ -203,7 +203,10 @@ export function firstStructure(a,b,damageChunks,pad=0) {
 export function surfaceAt(box,x,z,pad,rows,feetY,bodyHeight,ceiling=false) {
   const g=gridOf(box)
   if(!brokenGrid(rows,g)) {
-    if(ceiling) return Infinity
+    // A podium and its elevated tower can be damaged independently. Even an
+    // intact tower exposes its underside when the supporting floor opens.
+    if(ceiling) return box.ground!=null && box.ground>=feetY-1e-6 ? box.ground : Infinity
+    if(box.ground!=null && feetY+bodyHeight<=box.ground+1e-6) return -Infinity
     return bodyHeight===0 && box.h>feetY+1e-6 ? -Infinity : box.h
   }
   let best=ceiling ? Infinity : -Infinity

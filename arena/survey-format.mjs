@@ -89,6 +89,32 @@ export function surveyAtlas(bitmap) {
   return map
 }
 
+export async function orthophotoTexture(texture, decode = globalThis.createImageBitmap) {
+  // Decode the orthophoto before drawing the first frame. ImageBitmap
+  // ignores UNPACK_FLIP_Y_WEBGL, so pre-flip here to match TextureLoader.
+  let bitmap = null
+  if (typeof decode === 'function') {
+    try {
+      bitmap = await decode.call(globalThis, texture.image, {
+        imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none'
+      })
+    } catch {
+      bitmap = null
+    }
+  }
+  if (bitmap) {
+    const map = surveyAtlas(bitmap)
+    // ImageBitmap ignores UNPACK_FLIP_Y_WEBGL; mark the pre-flipped image as
+    // north=V1 metadata so terrain-ortho registers it like TextureLoader.
+    map.flipY = true
+    return map
+  }
+  texture.colorSpace = T.SRGBColorSpace
+  texture.anisotropy = 4
+  texture.flipY = true
+  return texture
+}
+
 export async function fetchSurvey(url, id, tier, signal) {
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('District package is unavailable')

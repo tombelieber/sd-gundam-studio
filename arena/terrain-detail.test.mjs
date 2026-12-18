@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {terrain} from './terrain.mjs'
-import {relief} from './terrain-height.mjs'
+import {relief,terrainHeight,summitMasts} from './terrain-height.mjs'
 import {nearBuildings} from './skyline-collision.mjs'
 import {isLand} from './shore.mjs'
 
@@ -45,4 +45,37 @@ test('Ridge foliage leaves building footprints clear and scales down on low qual
   system.setQuality(2)
   assert.equal(canopy.instanceCount,c.count)
   system.dispose()
+})
+
+test('Peak transmitters stay within collision envelopes and clear sloped ground',()=>{
+  const scene=new T.Scene(), system=terrain(scene)
+  try {
+    const mesh=scene.getObjectByName('Peak transmitters')
+    assert.ok(mesh?.castShadow && mesh.receiveShadow)
+    assert.equal(summitMasts.length,3)
+    const {geometry}=mesh, pos=geometry.attributes.position
+    const tris=(geometry.index?.count??pos.count)/3
+    assert.ok(tris>0 && tris<6200)
+    const floors=summitMasts.map(m=>terrainHeight(m.x,m.z)), deckTop=summitMasts.map(()=>-Infinity)
+    for(let i=0;i<pos.count;i++) {
+      const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i)
+      assert.ok(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))
+      let inside=false
+      for(let k=0;k<summitMasts.length;k++) {
+        const m=summitMasts[k], dx=x-m.x, dz=z-m.z
+        if(Math.abs(dx)<=m.w && Math.abs(dz)<=m.d && y<=m.h+1e-4) inside=true
+        if(y<floors[k]+1.3) {
+          const r=Math.hypot(dx,dz)
+          if(r>=1.299 && r<=1.541 && y>deckTop[k]) deckTop[k]=y
+        }
+      }
+      assert.ok(inside)
+    }
+    summitMasts.forEach((m,k)=>{
+      for(let s=0;s<24;s++) {
+        const a=s*Math.PI/12
+        assert.ok(deckTop[k]>=terrainHeight(m.x+Math.cos(a)*1.45,m.z+Math.sin(a)*1.45)+.03)
+      }
+    })
+  } finally { system.dispose() }
 })

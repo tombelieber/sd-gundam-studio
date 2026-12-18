@@ -1,3 +1,5 @@
+import { shadeAtGrade } from './roads-shadow.mjs'
+import { seaFront, portalPier, spanFace } from './roads-span.mjs'
 import * as T from 'three'
 import { asphalt } from './roads-markings.mjs'
 import { roadJunctions } from './roads-junctions.mjs'
@@ -24,7 +26,8 @@ function bridgeWorks(network) {
     let prev, next = 5
     for (const p of path) {
       if (p.y>p.ground+.58 && p.s>=next && height(p.x,p.z,.24,p.y-.48)===-Infinity) {
-        pillar(p)
+        if (seaFront(p) && p.y-p.ground>.68) portalPier(p,face)
+        else pillar(p)
         next = p.s+7
       }
       const top=[],bottom=[],inner=[]
@@ -35,14 +38,17 @@ function bridgeWorks(network) {
         bottom.push([x,p.y-.2,z])
         inner.push([x-.05*sign*p.dx,p.y+h,z-.05*sign*p.dz])
       }
-      if (prev && (p.y-p.ground>.08 || prev.elevated)) {
+      const nextEdge={top,bottom,inner,elevated:p.y-p.ground>.08,p}
+      if (prev && (nextEdge.elevated || prev.elevated)) {
+        const local=seaFront(p) && seaFront(prev.p)
         for (let j=0;j<2;++j) {
+          if(local) { spanFace(prev,nextEdge,j,face); continue }
           face(prev.top[j],top[j],bottom[j],prev.bottom[j],.88)
           face(prev.inner[j],inner[j],top[j],prev.top[j],1.55)
         }
         face(prev.bottom[0],bottom[0],bottom[1],prev.bottom[1],.46)
       }
-      prev = {top,bottom,inner,elevated:p.y-p.ground>.08}
+      prev=nextEdge
     }
   }
   function mesh() {
@@ -57,7 +63,7 @@ function bridgeWorks(network) {
   return {add,mesh}
 }
 
-export function roadSurface(group,network,paths,lighting,facades,crossings) {
+export function roadSurface(group,network,paths,lighting,facades,crossings,scene) {
   const works=bridgeWorks(network)
   const xyz=[],lanes=[],idx=[],walks=[],directions=[],lights=[]
   const joins=roadJunctions(network)
@@ -123,6 +129,7 @@ export function roadSurface(group,network,paths,lighting,facades,crossings) {
   g.computeVertexNormals()
   const surf=new T.Mesh(g,asphalt(lighting,facades))
   surf.name='City roads · lane markings'
+  shadeAtGrade(scene,surf.material,'vRoad',network)
   surf.receiveShadow = true
   const bridges=works.mesh()
   group.add(surf,bridges)

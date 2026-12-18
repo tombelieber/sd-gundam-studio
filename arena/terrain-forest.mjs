@@ -80,7 +80,7 @@ export function treetops(shade,sunlight) {
     const tone=.63+random()*.73
     const warmth=.53+random()*.24+.21*Math.sin(x*.071+z*.041)+.13*Math.cos(z*.147)
     const dy=terrainHeight(x+1,z-1)-y
-    if (Math.abs(dy)>1.4 || hillRoad(x,z,.63*r)>-Infinity) return
+    if (Math.abs(dy)>(r<.96?2.15:1.4) || hillRoad(x,z,.63*r)>-Infinity) return
     if (!verge && shade.occupied(x,z,y)) return
     if (nearBuildings(x,z,.68*r).length) return
     shade.shadow(x,z,r)
@@ -138,6 +138,32 @@ export function treetops(shade,sunlight) {
         const t=1+(.91+1.6*random())/r
         crown(x+t*dx+(random()-.5),z+t*dz+(random()-.5),.51+random()*.77,true)
       }
+    }
+  }
+  // Deterministic local Peak fill tapering smoothly into the surrounding
+  // treeline, prioritizing hilly/steep slopes (g 1.3..2.1) while covering
+  // bare pockets down to light slopes around the summit and radio masts.
+  const peakRandom=generator(9311)
+  let accepted=0
+  for(let attempt=0;attempt<3200 && accepted<940;attempt++) {
+    const angle=peakRandom()*Math.PI*2
+    const rad=Math.sqrt(peakRandom())
+    if(peakRandom()>1-rad*rad) continue
+    const x=-422+Math.cos(angle)*rad*72
+    const z=318+Math.sin(angle)*rad*50
+    const g=Math.hypot(terrainHeight(x+1,z)-terrainHeight(x-1,z),terrainHeight(x,z+1)-terrainHeight(x,z-1))
+    if(g<.55 || g>2.65) continue
+    const slopeWeight=g>=1.3 && g<=2.1 ? 1 : g<1.3 ? .38+.62*(g-.55)/.75 : .45+.55*(2.65-g)/.55
+    if(peakRandom()>slopeWeight) continue
+    const cluster=peakRandom()<.45 ? 2 : peakRandom()<.8 ? 3 : 4
+    const base=peakRandom()*Math.PI*2
+    for(let j=0;j<cluster && accepted<940;j++) {
+      const a=base+j*(1.7+peakRandom()*1.2)
+      const dist=j===0 ? peakRandom()*.4 : .75+peakRandom()*1.35
+      const r=.60+peakRandom()*.60
+      const before=crowns.length
+      crown(x+Math.cos(a)*dist,z+Math.sin(a)*dist,r)
+      if(crowns.length>before) accepted++
     }
   }
   return canopyMesh(crowns,colors,shade,forestMap(true),sunlight)

@@ -1,3 +1,4 @@
+import { wanChai } from './shore-wanchai.mjs'
 /*! © OpenStreetMap contributors | ODbL 1.0. https://www.openstreetmap.org/copyright */
 // The Central waterfront is a sequence of distinct public spaces. Local
 // coordinates follow each parcel's long edge and the neighbouring roads.
@@ -137,5 +138,6 @@ export function central(stone, box) {
   wheelPark(parcels)
   reclamation(parcels)
   ferryWalk(parcels)
+  wanChai(parcels)
   return parcels.foliage
 }

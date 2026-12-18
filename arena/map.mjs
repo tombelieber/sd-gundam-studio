@@ -51,7 +51,8 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
     if (bodyHeight!==0 || deck<=feetY+1e-6) top = Math.max(top, deck)
     for (const box of nearBuildings(x, z, pad)) {
       if (box.h > top && covers(box, x, z, pad)) {
-        const roof = damageChunks?.length || bodyHeight===0 ? surfaceAt(box,x,z,pad,damageChunks,feetY,bodyHeight) : box.h
+        const roof = damageChunks?.length || bodyHeight===0 || box.ground!=null
+          ? surfaceAt(box,x,z,pad,damageChunks,feetY,bodyHeight) : box.h
         top = Math.max(top,roof)
       }
     }
@@ -60,9 +61,11 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
 }
 
 export function ceilingAt(x,z,pad=0,damageChunks,feetY=0) {
-  if(!damageChunks?.length) return Infinity
+  const damaged = damageChunks?.length
+  if(!damaged && onDeck(x,z,-pad)) return Infinity
   let limit = Infinity
-  for (const box of nearby(x,z,pad)) {
+  for (const box of damaged ? nearby(x,z,pad) : nearBuildings(x,z,pad)) {
+    if(!damaged && box.ground==null) continue
     if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
   }
   return limit

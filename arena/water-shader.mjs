@@ -1,3 +1,4 @@
+import {stormGlitter} from './storm-light.mjs'
 import {waveGLSL} from './water-height.mjs'
 import {shoreWidth, shoreDepth, shoreRadius} from './water-textures.mjs'
 
@@ -46,6 +47,8 @@ uniform vec3 uSun;
 uniform float uCloud;
 uniform float uNight;
 uniform float uFlash;
+uniform vec3 uStrike;
+${stormGlitter}
 uniform vec2 uDrift;
 uniform sampler2D uSlopes;
 uniform sampler2D uBubbles;
@@ -90,7 +93,7 @@ vec3 skyLight(vec3 ray) {
   sky = mix(sky*vec3(.73,.95,1.04),dusk,smoothstep(.04,.7,uNight));
   sky = mix(sky,vec3(.04,.075,.15),smoothstep(.72,1.,uNight));
   sky = mix(sky,vec3(.085,.132,.181),uCloud);
-  return sky * (.49+.51*smoothstep(.01,.33,elevation)) + vec3(.56,.71,1.) * uFlash;
+  return sky * (.49+.51*smoothstep(.01,.33,elevation)) + vec3(.14,.17,.25) * uFlash;
 }
 
 vec3 reflections(vec3 incoming, vec3 n, float rough) {
@@ -142,7 +145,7 @@ vec3 transmission(vec3 n,vec3 ray,float crest,float eddy,float edge) {
   vec3 scatter = mix(vec3(.032,.079,.091),vec3(.041,.117,.114),eddy+.1*edge);
   scatter *= (.56+.31*max(0.,dot(n,uSun))+.49*crest);
   scatter += trans * vec3(.049,.137,.164) * (.36+1.86*forward);
-  return scatter * (1.-.61*uCloud)*(1.-.78*uNight) + vec3(.09,.15,.18)*uFlash;
+  return scatter * (1.-.61*uCloud)*(1.-.78*uNight) + vec3(.027,.034,.045)*uFlash;
 }
 
 void main() {
@@ -221,6 +224,7 @@ void main() {
   float exposed = smoothstep(.022,.31,dot(reflected,vec3(.25,.62,.13)));
   lit *= mix(1.,.066+.934*exposed,smoothstep(.44,.72,uNight));
   water += warmth*spec*(.009+.073*fresnel)*lit;
+  water += 3.2*reflectedStrike(vWorld,n,ray,uStrike,uFlash);
 
   // Wind tears thin foam off the downwind slope. Broader bluish residue
   // survives behind the breaking line, with finer holes at the foamy edge.
@@ -249,7 +253,7 @@ void main() {
     float foam = clamp((max(broken,breaker)+film)*density*1.32,0.,.9)*(1.-smoothstep(124.,590.,dist));
     vec3 white = mix(vec3(.52,.74,.91),warmth,lit*.38);
     float spark = bubbles*light*(1.-uNight)*(.15+min(1.,spec*.031));
-    water = mix(water,white*max(.085,.86-.41*uCloud-.64*uNight+uFlash+spark),foam);
+    water = mix(water,white*max(.085,.86-.41*uCloud-.64*uNight+.31*uFlash+spark),foam);
   }
   gl_FragColor = vec4(water,1.);
   #include <tonemapping_fragment>

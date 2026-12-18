@@ -35,8 +35,8 @@ const fragmentShader = /* glsl */`
     float core=1.-smoothstep(.012,.042+clamp(.55*fwidth(d),.016,.22),d);
     float filament=exp(-14.*d);
     float glow=exp(-5.*d*d)*(1.-smoothstep(.7,1.,d));
-    float energy=flash*gain;
-    vec3 col=mix(vec3(.4,.28,1.),vec3(1.,.99,1.),core);
+    float energy=flash*gain*1.42;
+    vec3 col=mix(vec3(.51,.35,1.),vec3(1.,.99,1.),core);
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
     gl_FragColor.rgb*=energy*(.87*core+.64*filament+.115*glow);

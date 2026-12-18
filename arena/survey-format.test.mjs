@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  DirectionalLight, FogExp2, LinearMipmapLinearFilter, NoColorSpace, PerspectiveCamera, Scene
+  DirectionalLight, FogExp2, LinearMipmapLinearFilter, NoColorSpace, PerspectiveCamera, SRGBColorSpace, Scene, Texture
 } from 'three'
 import { createBreachField } from './breach-field.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
-import { surveyAtlas } from './survey-format.mjs'
+import { orthophotoTexture, surveyAtlas } from './survey-format.mjs'
+import { orthoShader } from './terrain-ortho.mjs'
 
 test('a streamed district uploads one sRGB frame, preserves mip filtering and releases its bitmap', () => {
   let releases = 0
@@ -78,4 +79,34 @@ test('district color and alpha-tested shadow programs prepare off-scene before s
   assert.equal(released, resources.length)
   assert.equal(group.prepare(renderer, camera), undefined)
   field.dispose()
+})
+
+test('pre-flipped orthophotos and fallback textures register north at V=1 and south at V=-0', async () => {
+  let releases = 0
+  const calls = [], innerImage = { width: 2048, height: 2048 }, bitmap = { width: 2048, height: 2048, close() { ++releases } }
+  const innerMap = await orthophotoTexture(new Texture(innerImage), async function (image, options) {
+    calls.push({ receiver: this, image, options })
+    return bitmap
+  })
+  assert.ok(calls.length === 1 && calls[0].receiver === globalThis && calls[0].image === innerImage)
+  assert.deepEqual(calls[0].options, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+  assert.ok(innerMap.image === bitmap && innerMap.internalFormat === 'SRGB8_ALPHA8')
+  const outerSource = Object.assign(new Texture({ width: 1024, height: 1024 }), { flipY: false })
+  const outerMap = await orthophotoTexture(outerSource, async () => { throw new Error('decode failed') })
+  assert.ok(outerMap === outerSource && outerMap instanceof Texture && outerMap.isTexture === true)
+  const zones = [
+    { texture: innerMap, west: -100, east: 100, north: -200, south: 200, ground: 'hkGround', bounds: 'hkBounds', isVideo: true, colorSpace: NoColorSpace },
+    { texture: outerMap, west: -500, east: 500, north: -600, south: 600, ground: 'hkGroundFar', bounds: 'hkBoundsFar', isVideo: undefined, colorSpace: SRGBColorSpace }
+  ]
+  const shader = { uniforms: {}, fragmentShader: '' }
+  orthoShader(shader, { ...zones[0], outer: zones[1] })
+  for (const { texture, ground, bounds, isVideo, colorSpace, north, south } of zones) {
+    const b = shader.uniforms[bounds].value
+    assert.ok(shader.uniforms[ground].value === texture && texture.isVideoFrameTexture === isVideo && texture.colorSpace === colorSpace && texture.anisotropy === 4 && texture.flipY === true)
+    assert.equal((north - b.y) * b.w, 1)
+    assert.equal((south - b.y) * b.w, -0)
+  }
+  assert.equal(releases, 0)
+  innerMap.dispose()
+  assert.equal(releases, 1)
 })

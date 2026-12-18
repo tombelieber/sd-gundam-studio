@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { stormShelf } from './storm-light.mjs'
 import { movingSky } from './moving-sky.mjs'
 import { climateAt,thunderAt } from './weather.mjs'
 
@@ -12,6 +13,7 @@ const vertexShader = `
 const fragmentShader = `
  uniform sampler2D skyDay, bank0, bank1;
  uniform float frontBlend;
+ uniform vec3 boltBase;
  uniform vec3 sun;
  uniform vec3 air;
  uniform vec4 climate;
@@ -33,6 +35,7 @@ const fragmentShader = `
    vec4 h=fract(sin(mod(v,1431.))*43758.54);
    return mix(mix(h.x,h.y,u.x),mix(h.z,h.w,u.x),u.y);
  }
+ ${stormShelf}
  void main(){
    vec3 d=normalize(worldRay);
    float y=max(0.,d.y);
@@ -86,7 +89,8 @@ const fragmentShader = `
      vec3 rim=mix(vec3(1.,.88,.70),vec3(1.,.39,.136),smoothstep(.1,.61,night));
      color=color*(1.-bank.a*cover)+bank.rgb*cover+rim*halo*.083*(1.-cloud);
    }
-   color+=flash*vec3(.43,.56,.83)*(.12+value*1.2);
+   color=shelf(d,cameraPosition,boltBase,flash,vec2(-1.,.38)*drift*2100.,color,cloud);
+   color+=flash*vec3(.105,.12,.205)*(.18+value*.64);
    color=mix(air,color,smoothstep(-.015,.125,y));
    gl_FragColor=vec4(color,1.);
    #include <tonemapping_fragment>
@@ -112,8 +116,8 @@ export function atmosphere(scene,texture,renderer,volume){
   light.bias=-.00028
   light.radius=2.4
   scene.add(sun,sun.target,fill,rim)
-  const weather={sun:new T.Vector3(),rain:0,cloud:.07,windX:3,windZ:1,night:0,lightning:0,wet:.55}
-  const u={sun:{value:weather.sun},skyDay:{value:texture},drift:{value:0},
+  const weather={strike:new T.Vector3(),sun:new T.Vector3(),rain:0,cloud:.07,windX:3,windZ:1,night:0,lightning:0,wet:.55}
+  const u={boltBase:{value:weather.strike},sun:{value:weather.sun},skyDay:{value:texture},drift:{value:0},
     climate:{value:new T.Vector4()},air:{value:scene.fog.color}}
   const banks=movingSky(renderer,volume,u)
   const dome=new T.Mesh(new T.SphereGeometry(1,36,18),new T.ShaderMaterial({
@@ -144,12 +148,12 @@ export function atmosphere(scene,texture,renderer,volume){
     banks.update(camera.position,t,weather)
     u.drift.value=breeze*.000073
     u.climate.value.set(cloud,night,lightning,t)
-    scene.fog.color.setHex(0xbfdae6).lerp(dusk,duskAmount).lerp(indigo,dark).lerp(storm,cloud).multiplyScalar(1+lightning*.67)
+    scene.fog.color.setHex(0xbfdae6).lerp(dusk,duskAmount).lerp(indigo,dark).lerp(storm,cloud).multiplyScalar(1+lightning*.26)
     scene.fog.density=.00089+cloud*.00124+night*.00015
     sun.color.setHex(0xffedce).lerp(gold,duskAmount).lerp(silver,dark)
-    sun.intensity=(3.35-.92*duskAmount-1.80*dark)*(1-.86*cloud)+lightning*1.9
+    sun.intensity=(3.35-.92*duskAmount-1.80*dark)*(1-.86*cloud)+lightning*.94
     fill.color.setHex(0xe5f3ff).lerp(cool,dark)
-    fill.intensity=1.26-.46*cloud-.52*duskAmount-.39*dark+lightning*1.35
+    fill.intensity=1.26-.46*cloud-.52*duskAmount-.39*dark+lightning*.55
     rim.intensity=(menu?1.65:.98)-.23*cloud-.61*dark
     rim.position.set(-50+85*duskAmount,31,42-102*duskAmount)
     scene.environmentIntensity=1.01-.54*cloud-.34*duskAmount-.46*dark

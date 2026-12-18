@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { gridOf } from './chunk-layout.mjs'
 import { applyDamage, chunkById, chunkDamage } from './destruction.mjs'
@@ -6,7 +7,34 @@ import { createMatch } from './sim.mjs'
 import { buildings, structures } from './skyline-collision.mjs'
 import { outlines } from './skyline-data.mjs'
 import { sites } from './skyline-sites.mjs'
-import { surveyRegistry, surveyRoofOf, surveySlotsOf } from './survey-registry.mjs'
+import { surveyContactDistricts, surveyRegistry, surveyRoofOf, surveySlotsOf } from './survey-registry.mjs'
+
+const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex')
+
+test('new survey bodies preserve every existing contact, cell range and damage tier', () => {
+  const rows = surveyContactDistricts.flatMap(area=>area.boxes.map(box=>[area.id,...box]))
+  const areas = surveyRegistry.filter(area=>area.boxes.length)
+  assert.equal(surveyContactDistricts.length,areas.length)
+  assert.deepEqual(new Set(surveyContactDistricts),new Set(areas))
+  // The first groups include West Kowloon, the ICC canopy and Wan Chai.
+  // Lock coordinates as well as the IDs because two otherwise
+  // interchangeable single-cell buildings can have identical damage values.
+  assert.equal(digest(rows.slice(0,156)),'003ac127db69c2b2ab9bbeda22cfe3bcf2e4b5756fa7631d7e93a0707772f9c0')
+  assert.equal(digest(rows.slice(0,190)),'f98b61d8d83e5fc21e98b550377d2308b0ca1cc73d903acf5389f92c9700ec09')
+  const ids = structures.slice(0,12236).map(({start})=>{
+    const g = gridOf(buildings[start])
+    return [g.id,g.base,g.end,g.ny,g.hp]
+  })
+  assert.equal(digest(ids.slice(0,12202)),'c7f347e06eb181903693ef52fd741b46131a378977730d4e4cc4cb58c4c22a96')
+  assert.equal(digest(ids),'12c7f6843f170eff3b9914c55c174a2cd9b0632a66df8c3983b3b22845541ba2')
+  const first = structures.length-rows.length
+  for (const [i,[,x,z,w,d,h,ground=-1]] of rows.entries()) {
+    const {site,start} = structures[first+i]
+    assert.deepEqual([site.x,site.z,site.w,site.d,site.h],[x,z,w,d,h])
+    const g = gridOf(buildings[start])
+    assert.ok(ground<h && g.ground===ground && g.plinth===ground)
+  }
+})
 
 test('measured roofs retain the previous cell count for every original building', () => {
   const changes = new Map()

@@ -1,5 +1,7 @@
 import { boxes } from './cover-layout.mjs'
 import { buildings, structures } from './skyline-collision.mjs'
+import { originalRoof } from './skyline-sites.mjs'
+import { surveySlotsOf } from './survey-registry.mjs'
 
 // Stable integer layout. A building's cell IDs are contiguous, layer by layer.
 // The horizontal extent is shared by all of its rotated collision slabs.
@@ -16,13 +18,17 @@ function register(site,landmark,slabs,ground) {
   }
   const width=right-left,depth=front-back,height=site.h-ground
   const nx=Math.max(1,Math.ceil(width/8)),nz=Math.max(1,Math.ceil(depth/8))
-  const ny=Math.max(1,Math.ceil(height/8)),stride=nx*nz
+  // A shortened survey roof keeps its original layer IDs and damage thresholds.
+  // Only the cell positions and heights follow the new physical envelope.
+  const slots=surveySlotsOf(site.lot)
+  const ny=Math.max(slots??1,Math.ceil(height/8)),stride=nx*nz
+  const strengthHeight=slots ? originalRoof(site.lot,ground)-ground : height
   const id=layouts.length
   const hp=site.kind==='cargo'?75:site.kind==='barrier'?95:site.kind==='bunker'?150:
-    landmark ? 195 : height>18 ? 145 : height>7 ? 110 : 84
+    landmark ? 195 : strengthHeight>18 ? 145 : strengthHeight>7 ? 110 : 84
   const grid={id,base:next,end:next+ny*stride,left,back,ground,plinth:slabs[0].base??ground,
     nx,ny,nz,stride,cw:width/nx,ch:height/ny,cd:depth/nz,hp,site,landmark,
-    glass:!site.kind&&height>5&&landmark?.key!=='clock'&&landmark?.key!=='wheel'}
+    glass:!site.kind&&strengthHeight>5&&landmark?.key!=='clock'&&landmark?.key!=='wheel'}
   for(const box of slabs) owners.set(box,grid)
   if(slabs.length>1 && stride>1) {
     grid.columns=new Uint8Array(stride)
