@@ -3,6 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
+import {describeBootError} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -310,11 +311,13 @@ function frame(now){
   requestAnimationFrame(frame)
 }
 
-function failed(text){
+function failed(text,detail=''){
   el('loading').hidden=false
   el('loading').style.opacity='1'
   el('loading').ariaBusy='false'
   el('loadLabel').textContent=text
+  el('loadDetail').textContent=detail
+  el('loadDetail').hidden=!detail
   el('retry').hidden=false
   document.querySelector('progress').hidden=true
 }
@@ -353,5 +356,6 @@ async function init(){
 }
 init().catch(error=>{
   console.error(error)
-  failed(t('Check your connection and WebGL 2 support.','請檢查網絡連線同 WebGL 2 支援。'))
+  const info=describeBootError(error,t)
+  failed(info.title,info.detail)
 })

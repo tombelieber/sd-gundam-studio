@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createWebGL2Context, createRenderer } from './webgl-context.mjs'
+
+test('WebGL 2 relaxes antialiasing before GPU preference and stops on success',()=>{
+  const context={},calls=[]
+  const canvas={
+    getContext(type,attrs){
+      assert.equal(type,'webgl2')
+      calls.push(attrs)
+      return attrs.antialias||attrs.powerPreference==='high-performance'?null:context
+    }
+  }
+  assert.deepEqual(createWebGL2Context(canvas),{context,antialias:false,alpha:false,degraded:true})
+  assert.deepEqual(calls,[
+    {antialias:true,alpha:false,powerPreference:'high-performance'},
+    {antialias:false,alpha:false,powerPreference:'high-performance'},
+    {antialias:false,alpha:false,powerPreference:'default'}
+  ])
+})
+
+test('renderer receives the recovered alpha context after driver exceptions',()=>{
+  const context={}
+  const canvas={getContext(type,attrs){
+    if(attrs.powerPreference)throw new Error('Unsupported preference')
+    return context
+  }}
+  class Renderer{constructor(options){this.options=options}}
+  const {renderer,degraded}=createRenderer(canvas,Renderer)
+  assert.equal(degraded,true)
+  assert.deepEqual(renderer.options,{canvas,context,antialias:false,alpha:true})
+  assert.equal(renderer.options.context,context)
+})
+
+test('preferred context keeps antialiasing and removes the temporary listener',()=>{
+  const context={},canvas=new EventTarget()
+  canvas.getContext=()=>context
+  let reads=0
+  assert.deepEqual(createWebGL2Context(canvas),{context,antialias:true,alpha:false,degraded:false})
+  const event=new Event('webglcontextcreationerror')
+  Object.defineProperty(event,'statusMessage',{get(){reads++;return 'late'}})
+  canvas.dispatchEvent(event)
+  assert.equal(reads,0)
+})
+
+test('context failure preserves bounded WebGL 2 diagnostics and probes WebGL 1 last',()=>{
+  const calls=[],canvas=new EventTarget()
+  canvas.getContext=(type,attrs)=>{
+    calls.push([type,attrs])
+    const statusMessage=type==='webgl'?'legacy':'  '+'x'.repeat(180)+'  '
+    canvas.dispatchEvent(Object.assign(new Event('webglcontextcreationerror'),{statusMessage}))
+    return type==='webgl'?{}:null
+  }
+  assert.throws(()=>createWebGL2Context(canvas),{
+    code:'WEBGL2_UNAVAILABLE',reason:'x'.repeat(160),webgl1:true
+  })
+  assert.equal(calls.length,5)
+  assert.deepEqual(calls.slice(-2),[['webgl2',{antialias:false,alpha:true}],['webgl',undefined]])
+  assert.throws(()=>createWebGL2Context({getContext(){throw Error()}}),{
+    code:'WEBGL2_UNAVAILABLE',reason:'',webgl1:false
+  })
+})

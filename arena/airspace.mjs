@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { createRenderer } from './webgl-context.mjs'
+import { retryLoad } from './boot-assets.mjs'
 import { lens } from './lens.mjs'
 import { atmosphere } from './atmosphere.mjs'
 import { architecture } from './architecture.mjs'
@@ -33,10 +35,13 @@ import { cockpit } from './cockpit.mjs'
 import { neon } from './neon.mjs'
 import { readRig } from './model.mjs'
 
+const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
+
 export async function airspace(canvas,paths,progress){
   const scene=new T.Scene()
-  const camera=new T.PerspectiveCamera(54,innerWidth/innerHeight,.14,3500)
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'})
+  const [initialWidth,initialHeight]=safeSize()
+  const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
+  const {renderer}=createRenderer(canvas)
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.toneMapping=T.ACESFilmicToneMapping
@@ -52,10 +57,10 @@ export async function airspace(canvas,paths,progress){
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect}
   }
   const [sky,pavement,hills,playfield,volume,...models]=await Promise.all([
-    loader.loadAsync(paths.sky),loader.loadAsync(paths.pavement),
+    retryLoad(()=>loader.loadAsync(paths.sky)),retryLoad(()=>loader.loadAsync(paths.pavement)),
     imagery(paths.ortho?.hills),imagery(paths.ortho?.playfield),
     paths.clouds?fetch(paths.clouds).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null):null,
-    ...paths.rigs.map(url=>url?readRig(url):null)
+    ...paths.rigs.map(url=>url?retryLoad(()=>readRig(url)):null)
   ])
   // Let the browser paint the loader between CPU-heavy geometry batches.
   // Timers also make progress while the tab is offscreen.
@@ -104,15 +109,18 @@ export async function airspace(canvas,paths,progress){
   let q=2,mode='auto',slow=0,fast=0,clock=0
   let width=0,height=0,pixel=0
   function resize(){
-    camera.aspect=innerWidth/innerHeight
+    const [w,h]=safeSize()
+    camera.aspect=w/h
     camera.updateProjectionMatrix()
     const limit=[.85,1.5,2.7][q]*1e6
-    const ratio=Math.min(devicePixelRatio,[1,1.4,2][q],Math.sqrt(limit/(innerWidth*innerHeight)))
+    const scale=Math.min(devicePixelRatio,[1,1.4,2][q],Math.sqrt(limit/(w*h)))
+    // Three floors scaled dimensions, even for a 1px background viewport.
+    const ratio=Math.max(scale,1/w,1/h)
     // A pixel ratio change through setPixelRatio also resizes the old
     // viewport. Apply both dimensions once, including on monitor changes.
-    if(width!==innerWidth||height!==innerHeight||pixel!==ratio){
-      width=innerWidth
-      height=innerHeight
+    if(width!==w||height!==h||pixel!==ratio){
+      width=w
+      height=h
       pixel=ratio
       renderer.setDrawingBufferSize(width,height,pixel)
     }
@@ -137,7 +145,7 @@ export async function airspace(canvas,paths,progress){
   }
   const angles={yaw:0,zoom:1}
   function display(p,t){
-    const mobile=camera.aspect<.94||(innerWidth<716&&innerHeight>=495)
+    const mobile=camera.aspect<.94||(width<716&&height>=495)
     const cx=6,cz=53.5,cy=.48
     p.x=cx;p.y=cy;p.z=cz
     p.yaw=1.004+angles.yaw+.122*Math.sin(t*.24)
@@ -149,7 +157,7 @@ export async function airspace(canvas,paths,progress){
     const a=-2.683+.038*Math.sin(t*.09)
     camera.position.set(cx-Math.sin(a)*d,cy+1.04+.21*Math.sin(t*.29),cz+Math.cos(a)*d)
     camera.lookAt(cx,cy+1.45,cz)
-    camera.setViewOffset(innerWidth,innerHeight,mobile?innerWidth*.077:-innerWidth*.15,mobile?innerHeight*.184:innerHeight*.012,innerWidth,innerHeight)
+    camera.setViewOffset(width,height,mobile?width*.077:-width*.15,mobile?height*.184:height*.012,width,height)
     camera.updateMatrixWorld()
   }
   function draw(state,me,events,input,dt,menu,settings,view){
