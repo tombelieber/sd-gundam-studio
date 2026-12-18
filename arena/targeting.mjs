@@ -1,4 +1,5 @@
 import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral, reticleBloom } from './impact-feedback.mjs'
+import { reticleResourceState } from './hud-tactical.mjs'
 import { arsenal } from './arsenal.mjs'
 import { relayAt } from './relay.mjs'
 import { Vector3 } from 'three'
@@ -77,6 +78,29 @@ function reticle(ctx, locked, feedback, me, t, reduced) {
       ctx.arc(0, 0, 30, a - .47, a + .47)
       line(ctx, ally, 3)
     }
+  }
+  const res = reticleResourceState(me, arsenal)
+  if (res.recharging) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(0, 0, 23, Math.PI * 0.35, Math.PI * 0.65)
+    ctx.strokeStyle = 'rgba(3,17,31,0.7)'
+    ctx.lineWidth = 4
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(0, 0, 23, Math.PI * 0.65 - Math.PI * 0.3 * res.ammoFrac, Math.PI * 0.65)
+    ctx.strokeStyle = alert
+    ctx.lineWidth = 2.2
+    ctx.stroke()
+    ctx.restore()
+  }
+  if (res.lowBoost && me.hp > 0) {
+    ctx.save()
+    ctx.globalAlpha = 0.72
+    ctx.beginPath()
+    ctx.arc(0, 0, 25, Math.PI * 0.74, Math.PI * 1.18)
+    line(ctx, alert, 2)
+    ctx.restore()
   }
   impactMark(ctx, impact, t, reduced)
 }

@@ -8,6 +8,7 @@ import {radar} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact} from './weapon-readout.mjs'
+import {drawCompass,drawActionChips,drawKillFeed,drawLowHpVignette,drawUltCallout} from './hud-tactical.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 // Leave the lower central console unobstructed by hints or the touch strip.
@@ -109,7 +110,7 @@ export function hud(canvas){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
-  let joined,layout,trail=1,viewW=0,viewH=0
+  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity
   let tracking = null
   function resize(){
     layout=undefined
@@ -128,6 +129,8 @@ export function hud(canvas){
     canvas.hidden=true
     trail=1
     joined=layout=undefined
+    prevSp=0
+    ultReadyAt=-Infinity
     tracking = null
   }
   resize()
@@ -141,8 +144,16 @@ export function hud(canvas){
     const tall=w<640||h>w
     joined??=t
     const age=t-joined
+    const cruising=flight&&!state.pvp
+    if(!me.hp){ultReadyAt=-Infinity;prevSp=0}
+    else{
+      if(!cruising&&prevSp<100&&me.sp>=100)ultReadyAt=t
+      else if(me.sp<100)ultReadyAt=-Infinity
+      prevSp=me.sp
+    }
     g.clearRect(0,0,w,h)
     if(opts.clean&&flight)return
+    if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
     track.draw(g,lang)
     const stop = me.hp ? course(state, track.active) : null
@@ -160,8 +171,11 @@ export function hud(canvas){
     const gauge=Math.min(scale,(right-left)/328)
     const cx=clamp(w/2,left+164*gauge,right-164*gauge)
     const clockX=flight?right:cx-164*gauge
+    let compassBox=null
     if(!flight){
       fit(g,cx,Math.min(22,h*.022)+safe,gauge,()=>clock(g,state,me,zh))
+    }else if(!touch||right-left>=220){
+      compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,zh,stop,me)
     }
     const menuY=(clockX<pad+98?80:pad)+safe
     if(!touch){
@@ -179,26 +193,18 @@ export function hud(canvas){
     const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-5)/150):0
     if(dock>0)fit(g,pad,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,zh))
     else metrics(g,x,y,state,opts,zh)
-    const feedY=Math.max(y+(opts.diagnostics?57:35),60+safe)
+    const chipY=inline?menuY+32:y+(opts.diagnostics?56:32)
+    const chipH=!touch?drawActionChips(g,pad,chipY,opts,state,zh):0
+    const feedY=Math.max(y+(opts.diagnostics?57:35),60+safe,chipH?chipY+chipH+4:0)
     for(const e of events){
       if(e.type!=='kill')continue
       const killer=state.players[e.id],victim=state.players[e.target]
       if(!killer||!victim)continue
-      feed.unshift({name:killer.name,target:victim.name,team:killer.team,t})
+      feed.unshift({name:killer.name,target:victim.name,team:killer.team,killerId:e.id,victimId:e.target,weapon:e.weapon||killer.weapon||2,killerRole:killer.role??0,t})
       feed.length=Math.min(4,feed.length)
     }
     while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()
-    if(!small&&!(touch&&tall))for(const [i,item] of feed.entries()){
-      const a=item.team===me.team
-      const elapsed=t-item.t
-      const y=feedY+i*27
-      g.globalAlpha=clamp((4.5-elapsed)*3,0,1)
-      plate(g,pad,y,196,24,ink)
-      type(g,item.name,pad+92,y+12,14,a?blue:red,'right',82)
-      type(g,'›',pad+101,y+11,19,'white')
-      type(g,item.target,pad+111,y+12,14,a?red:blue,'left',82)
-      g.globalAlpha=1
-    }
+    if(!small&&!(touch&&tall))drawKillFeed(g,feed,pad,feedY,me,state,t,zh)
     if (!me.hp) {
       g.fillStyle = '#130e1c40'
       g.fillRect(0, 0, w, h)
@@ -220,12 +226,12 @@ export function hud(canvas){
     const reserve = stop ? (left, top, width, height) => blocked.push({ left, top, right: left + width, bottom: top + height }) : null
     if (reserve) {
       if (!track.active || w > 610) reserve(rX - radius - 4, rY - radius - 4, (radius + 4) * 2, (radius + 4) * 2)
-      if (!touch) reserve(pad, menuY, 98, 27)
+      if (!touch) reserve(pad, menuY, 98, 27 + chipH)
+      if (compassBox) blocked.push(compassBox)
       const netH = opts.diagnostics ? 52 : 27
       if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
       else reserve(x, y, 150, netH)
     }
-    const cruising=flight&&!state.pvp
     if(stacked){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
@@ -238,9 +244,10 @@ export function hud(canvas){
     }else{
       const size=opts.cockpit?Math.min(scale,(w*.30-pad)/332):scale
       fit(g,pad,h-pad,size,()=>cruising?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
-      fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts))
+      fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts,t))
       reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
     }
+    if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,zh,opts.reduced)
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
     if(!touch&&!compactCockpit){

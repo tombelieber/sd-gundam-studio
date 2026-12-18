@@ -340,7 +340,7 @@ function battle(dt){
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
   Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
-    reduced:opts.reduced,online:!!cur.link,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
+    reduced:opts.reduced,online:!!cur.link,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
     hitches:profiler.hitches50,maxSpike:profiler.maxMs})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
   profiler.markPhase(4)

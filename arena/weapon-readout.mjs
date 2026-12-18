@@ -71,15 +71,28 @@ function status(p, id, zh) {
   return String(p.ammo)
 }
 
-function slot(g, p, item, index, selected, zh) {
+function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
   const id = item[index]
   const active = id === selected
   const level = id === 1 ? 1 : id === 3 ? 1 - p.skill / cooldowns[p.role] : id === 4 ? p.sp / 100 : p.ammo / 12
   const funded = id === 3 || id === 4 ? level >= 1 : p.ammo >= arsenal[id].cost
+  const ultReady = id === 4 && p.sp >= 100
   const accent = id === 4 ? gold : blue
   const tint = !funded ? '#91aeba' : id === 4 ? gold : white
   const x = -264 + index * 66, y = -41
-  plate(g, x, y, 62, 41, active ? accent : ink, 7)
+  if (ultReady) {
+    const pulse = reduced ? 0.9 : 0.55 + 0.45 * Math.sin(t * 5)
+    g.save()
+    g.strokeStyle = gold
+    g.lineWidth = 2
+    g.globalAlpha = pulse
+    g.beginPath()
+    g.moveTo(x + 6, y - 1); g.lineTo(x + 69, y - 1); g.lineTo(x + 62, y + 42); g.lineTo(x - 1, y + 42)
+    g.closePath()
+    g.stroke()
+    g.restore()
+  }
+  plate(g, x, y, 62, 41, active ? accent : ultReady ? '#3d3012f2' : ink, 7)
   const tone = active ? '#052333' : tint
   type(g, index + 1, x + 14, y + 12, 14, tone)
   glyph(g, id === 3 && p.role ? 10 + p.role : id, x + 42, y + 17, 26, tone)
@@ -90,7 +103,7 @@ function slot(g, p, item, index, selected, zh) {
   plate(g, x, -3, 62 * level, 3, active ? white : accent, .6)
 }
 
-export function weapons(g, p, zh, opts) {
+export function weapons(g, p, zh, opts, t = 0) {
   const pick = selection(p, opts, zh)
   const { id, name, cost, icon, detail, available, bank } = pick
   const guarded = p.guard === 3
@@ -106,7 +119,18 @@ export function weapons(g, p, zh, opts) {
   glyph(g, icon, x + 49, -72, 43, p.stow ? frost : white)
   type(g, name, x + 84, -80, 20, white, 'left', 139)
   type(g, detail, x + 83, -61, 13, accent, 'left', 93)
-  if (bank === 1) type(g, 'SP ' + Math.floor(p.sp) + '%', x + 218, -61, 13, gold, 'right', 46)
+  if (bank === 1) {
+    if (p.sp >= 100) {
+      const pulse = opts?.reduced ? 0.95 : 0.72 + 0.28 * Math.sin(t * 5)
+      g.save()
+      g.globalAlpha = pulse
+      plate(g, x + 161, -69, 60, 16, gold, 3)
+      type(g, 'SP 100%', x + 193, -61, 11, '#1b1404', 'center', 54, true)
+      g.restore()
+    } else {
+      type(g, 'SP ' + Math.floor(p.sp) + '%', x + 218, -61, 13, gold, 'right', 46)
+    }
+  }
   if (ammo) {
     type(g, p.ammo, -47, -71, 34, available ? white : '#ffab72', 'right', 53, true)
     type(g, '/ 12', -18, -68, 18, frost, 'right')
@@ -120,7 +144,7 @@ export function weapons(g, p, zh, opts) {
   type(g, 'Q', x + 19, -26, 15, blue)
   type(g, 'ABC'[bank], x + 41, -26, 17, white)
   for (let i = 0; i < 3; i++) plate(g, x + 10 + i * 14, -12, 11, 4, i === bank ? blue : '#507380', 1)
-  for (let i = 0; i < 4; i++) slot(g, p, banks[bank], i, pick.selected, zh)
+  for (let i = 0; i < 4; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
 }
 
 // Above touch controls, leave the control strip to show the four slot icons.
@@ -149,8 +173,8 @@ export function compact(g, p, zh, flight, opts, stack = false) {
   const label = p.guard === 3 ? Math.floor(p.boost) + '%' : status(p, id, zh)
   type(g, name, 0, 12, 15, white, 'left', 90)
   type(g, label, 131, 12, 15, available ? blue : gold, 'right', 38)
-  type(g, zh ? '全彈發射' : 'FULL BURST', -2, 29, 12, gold, 'left', 62)
-  type(g, Math.floor(p.sp) + '%', 129, 29, 14, gold, 'right')
-  plate(g, 63, 26, 34, 5, '#524832', 1)
-  plate(g, 63, 26, .34 * p.sp, 5, gold, 1)
+  type(g, zh ? '全彈發射' : 'FULL BURST', -2, 29, 12, gold, 'left', 54)
+  type(g, Math.floor(p.sp) + '%', 132, 29, 12, gold, 'right', 36)
+  plate(g, 56, 26, 36, 5, '#524832', 1)
+  plate(g, 56, 26, .36 * p.sp, 5, gold, 1)
 }
