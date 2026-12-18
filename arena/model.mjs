@@ -4,6 +4,8 @@ import fan from '../fans.json' with {type:'json'}
 import silhouette from '../parts/silhouette.json' with {type:'json'}
 import { layer } from '../stage/effects.js'
 import { irises } from '../stage/iris.js'
+import {integrateExhibit} from './sortie-enamel.mjs'
+import { rigPaint } from './rig-paint.mjs'
 import { decodeMotion } from './articulation.mjs'
 
 export async function readRig(url) {
@@ -32,6 +34,7 @@ export async function readRig(url) {
     }
   }
   const attrs={
+    ...rigPaint(head,position,rig,paint),
     cavity:new T.BufferAttribute(tiers.pop(),1,true),
     position:new T.BufferAttribute(Float32Array.from(position,v=>v/1024),3),
     normal:new T.BufferAttribute(normal,3,true),
@@ -40,6 +43,8 @@ export async function readRig(url) {
     skinIndex:new T.BufferAttribute(indices,4),
     skinWeight:new T.BufferAttribute(weights,4,true)
   }
+  head.hasFinish=!!head.shellPaint&&head.links.some(([name])=>name==='ZGMF-X20A')
+  delete head.shellPaint
   const lod=tiers.map(arr=>{
     const g=new T.BufferGeometry()
     for(const [key,attr] of Object.entries(attrs))g.setAttribute(key,attr)
@@ -57,11 +62,12 @@ export async function readRig(url) {
 
 // Preserve the per-piece metal, clear lacquer and glowing optics in one rigid
 // draw. Only the enemy's cobalt panels change hue for identification.
-export function enamel(enemy) {
+export function enamel(enemy,coated=false) {
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.43,metalness:.45,envMapIntensity:1.25})
   const edgeLight={value:new T.Vector3()}
   mat.userData.edgeLight=edgeLight
-  mat.customProgramCacheKey=()=>enemy?'crimson':'cobalt'
+  if(coated)mat.userData.paintHero={value:false}
+  mat.customProgramCacheKey=()=>enemy?'crimson':coated?'regalia':'cobalt'
   mat.onBeforeCompile=shader=>{
     shader.uniforms.edgeLight=edgeLight
     shader.vertexShader='attribute vec3 finish; attribute float cavity; varying float vis; varying vec3 coat;\n'+shader.vertexShader.replace(
@@ -94,12 +100,13 @@ export function enamel(enemy) {
         totalEmissiveRadiance += (.39*side*vec3(.69,.85,1.)+vec3(.083,.163,.28)*edge
           +edgeLight.x*(vec3(.20,.48,.78)*ridge*(.28+lacquer)+.47*lacquer*diffuseColor.rgb)
           +wash*bounced*(diffuseColor.rgb*.58+.21))*occlusion;`)
+    if(coated)integrateExhibit(shader,mat.userData.paintHero)
   }
   return mat
 }
 
 export function suit(asset,enemy=false){
-  const mat=enamel(enemy)
+  const mat=enamel(enemy,!enemy&&asset.hasFinish)
   const mesh=new T.SkinnedMesh(asset.lod[0],mat)
   const root=new T.Group()
   const bones=[], byName={}
@@ -132,42 +139,7 @@ export function suit(asset,enemy=false){
     b.quaternion.slerp(value.q,weight)
     b.scale.lerp(value.s,weight)
   }
-  const anchors={}
-  for(const side of ['L','R']){
-    const sign=side==='L'?1:-1
-    const create=(tag,key,x=0,y=0,z=0)=>{
-      if(!byName[key])return
-      const anchor=new T.Object3D()
-      anchor.position.set(x,y,z)
-      byName[key].add(anchor)
-      anchors[tag+side]=anchor
-    }
-    if(byName['Muzzle.'+side])create('gun','Muzzle.'+side)
-    else if(byName['Slide.'+side])create('gun','Slide.'+side,0,.761,.033)
-    else create('gun','Set.'+side,0,3.29,-.29)
-    create('rail','Offset.'+side,0,-1.186-silhouette.pendantExtension,silhouette.pendantFace)
-    create('shield','Halo.'+side)
-    create('edge','Halo.'+side,.99,.021,.02)
-    create('blade','Bloom.'+side)
-    create('tip','Bloom.'+side,0,3.12)
-    for(let i=0;i<4;i++){
-      const across=sign*fan.flank[i]*fan.width[i]
-      const lip=across*((fan.profile.tip+fan.profile.outside)*.5-fan.offset)
-      create('plume'+i,'Plume'+i+'.'+side,lip,fan.length[i]-fan.socket)
-    }
-    if(byName['Jet.'+side])create('jet','Jet.'+side)
-    else if(sign<0)create('jet','Backpack',0,.2,-2.04)
-    else create('jet','Backpack',0,-.485,-1.96)
-    if(byName['Saber.'+side])create('saber','Saber.'+side)
-    else create('saber','Bloom.'+side,0,3.54,0)
-    if(byName['Wing.'+side])create('wing','Wing.'+side)
-    else create('wing','Fan0.'+side,-sign*.458,4.957,.0047)
-  }
-  if(byName['ZGMF-X20A']){
-    const tip=anchors.chest=new T.Object3D()
-    tip.position.set(0,-.413,1.18)
-    byName['ZGMF-X20A'].add(tip)
-  }
+  const anchors=effectSockets(byName)
   const shields=[]
   const guard=byName['Halo.L'] && byName['Halo.R'] ? irises({nodes:byName},(...args)=>{
     const result=layer(...args)
@@ -184,4 +156,57 @@ export function suit(asset,enemy=false){
     mat.dispose()
   }
   return {root,mesh,bones,byName,anchors,pose,mat,guard,dispose}
+}
+
+// The two original pilots carry exact effect markers in their own units.
+// An omitted marker should fall back to the game's local launch pattern,
+// never to offsets measured on the Studio body.
+export function effectSockets(byName){
+  const authored=!!(byName.Kite||byName.Breaker)
+  const anchors={}
+  for(const side of ['L','R']){
+    const sign=side==='L'?1:-1
+    const create=(tag,key,x=0,y=0,z=0)=>{
+      if(!byName[key])return
+      const anchor=new T.Object3D()
+      anchor.position.set(x,y,z)
+      byName[key].add(anchor)
+      anchors[tag+side]=anchor
+    }
+    if(byName['Muzzle.'+side])create('gun','Muzzle.'+side)
+    else if(byName['Slide.'+side])create('gun','Slide.'+side,0,.761,.033)
+    else create('gun','Set.'+side,0,3.29,-.29)
+    if(authored)create('rail','Rail.'+side)
+    else create('rail','Offset.'+side,0,-1.186-silhouette.pendantExtension,silhouette.pendantFace)
+    create('shield','Halo.'+side)
+    create('edge','Halo.'+side,.99,.021,.02)
+    if(authored&&byName['Blade.'+side]&&byName['Saber.'+side]){
+      create('blade','Blade.'+side)
+      create('tip','Saber.'+side)
+    }else{
+      create('blade','Bloom.'+side)
+      create('tip','Bloom.'+side,0,3.12)
+    }
+    for(let i=0;i<4;i++){
+      if(authored){create('plume'+i,'Port'+i+'.'+side);continue}
+      const across=sign*fan.flank[i]*fan.width[i]
+      const lip=across*((fan.profile.tip+fan.profile.outside)*.5-fan.offset)
+      create('plume'+i,'Plume'+i+'.'+side,lip,fan.length[i]-fan.socket)
+    }
+    if(byName['Jet.'+side])create('jet','Jet.'+side)
+    else if(sign<0)create('jet','Backpack',0,.2,-2.04)
+    else create('jet','Backpack',0,-.485,-1.96)
+    if(byName['Saber.'+side])create('saber','Saber.'+side)
+    else create('saber','Bloom.'+side,0,3.54,0)
+    if(byName['Wing.'+side])create('wing','Wing.'+side)
+    else create('wing','Fan0.'+side,-sign*.458,4.957,.0047)
+  }
+  if(authored&&byName.Core){
+    byName.Core.add(anchors.chest=new T.Object3D())
+  }else if(byName['ZGMF-X20A']){
+    const tip=anchors.chest=new T.Object3D()
+    tip.position.set(0,-.413,1.18)
+    byName['ZGMF-X20A'].add(tip)
+  }
+  return anchors
 }

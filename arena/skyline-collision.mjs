@@ -2,7 +2,7 @@ import { landmarks } from './landmarks.mjs'
 import { landmarkLot } from './lm-survey.mjs'
 import { summitMasts } from './terrain-height.mjs'
 import { sites } from './skyline-sites.mjs'
-import { surveyContactDistricts } from './survey-registry.mjs'
+import { surveyContactDistricts, surveyContourOf } from './survey-registry.mjs'
 
 const grid = new Map()
 const cell = v => Math.floor(v / 12)
@@ -35,6 +35,16 @@ function indexSite(site, landmark) {
   const base=landmark ? -1 : Math.max(-3,site.ground-9)
   const startBox=buildings.length
   structures.push({site,landmark,start:startBox})
+
+  // Preserve open courtyards and harbour approaches. These measured strips
+  // share a single structure and use the same damage columns as the lot.
+  const contour=surveyContourOf(lot)
+  if (contour) {
+    for (const [x0,z0,x1,z1] of contour) {
+      insert({ x:(x0+x1)/2000, z:(z0+z1)/2000, w:(x1-x0)/1000+1e-7, d:(z1-z0)/1000+1e-7, h, base },landmark)
+    }
+    return
+  }
 
   let left = Infinity, right = -Infinity, back = Infinity, front = -Infinity
   let area = 0

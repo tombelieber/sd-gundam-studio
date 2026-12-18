@@ -49,7 +49,7 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
     }
   }
   if (!onDeck(x, z, -pad)) {
-    const deck = bridgeAt(x, z, pad)
+    const deck = bridgeAt(x, z, pad, airspace?.span)
     if (bodyHeight!==0 || deck<=feetY+1e-6) top = Math.max(top, deck)
     for (const box of nearBuildings(x, z, pad)) {
       if (box.h > top && covers(box, x, z, pad)) {
@@ -77,13 +77,13 @@ const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
 
 // Sample the terrain and raised roads more finely than the narrowest
 // viaduct. Refine the first crossing so the chase camera moves smoothly.
-function terrainHit(a, dx, dy, dz, length, end, pad) {
+function terrainHit(a, dx, dy, dz, length, end, pad,span) {
   const count = Math.max(1, Math.ceil(length*end / .5))
   function touches(t) {
     const x = a.x + t*dx, z = a.z + t*dz
     if (onDeck(x, z, 0)) return false
     const y = a.y + t*dy - pad
-    return y <= -3 || (y <= terrainHeight(x, z) && isLand(x, z)) || y <= bridgeAt(x, z, pad)
+    return y <= -3 || (y <= terrainHeight(x, z) && isLand(x, z)) || y <= bridgeAt(x, z, pad,span)
   }
   for (let i = 0; i <= count; i++) {
     let hi = end*i/count
@@ -100,7 +100,7 @@ function terrainHit(a, dx, dy, dz, length, end, pad) {
   return Infinity
 }
 
-function firstHit(a, b, pad, damageChunks) {
+function firstHit(a, b, pad, damageChunks,span) {
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
   let best = Infinity
   const low = Math.min(a.y, b.y) - pad
@@ -109,13 +109,13 @@ function firstHit(a, b, pad, damageChunks) {
   if (onDeck(a.x, a.z, -pad) && onDeck(b.x, b.z, -pad)) return best
   const length = Math.hypot(dx,dz)
   if (best > 0 && low <= 125) {
-    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad))
+    best = Math.min(best, terrainHit(a, dx, dy, dz, length, Math.min(1, best), pad,span))
   }
   return best
 }
 
 export function obstruction(a, b, pad = 0, damageChunks, airspace) {
-  const hit = Math.min(1, firstHit(a, b, pad, damageChunks))
+  const hit = Math.min(1, firstHit(a, b, pad, damageChunks,airspace?.span))
   return airspace ? estateHit(airspace,a,b,pad,hit) : hit
 }
 

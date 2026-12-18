@@ -1,6 +1,6 @@
 import {capacity, isRelay, validRoom} from './network-admission.mjs'
 import {decodeFrame, protocol} from './network-wire.mjs'
-import {regionPrefix} from './network-regions.mjs'
+import {inviteRegion, regionPrefix} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
 import {networkMonitor} from './network-monitor.mjs'
@@ -30,6 +30,7 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
       else monitor = undefined
     }
     const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
+    const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room)} : null
     function feedback(events) {
       if (!monitor) return
       for (const e of events) {
@@ -115,7 +116,7 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
         watchdog()
         id = body
         edgeColo = edgeCode(extra)
-        resolve({room, id, send, close: abort, diagnostics, report, feedback})
+        resolve({room, id, send, close: abort, diagnostics, report, routeInfo, feedback})
         return
       }
       lastFrame = performance.now()

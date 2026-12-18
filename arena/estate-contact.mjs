@@ -1,3 +1,4 @@
+import {covers,contact} from './pier-contact.mjs'
 import {entry} from './destruction.mjs'
 
 // Evaluate the surveyed rectangle in its own frame to leave
@@ -6,6 +7,7 @@ import {entry} from './destruction.mjs'
 function contains(b,x,z,pad) {
   const dx=x-b.x,dz=z-b.z
   if (Math.abs(dx)>b.hw+Math.SQRT2*pad || Math.abs(dz)>b.hd+Math.SQRT2*pad) return false
+  if (b.outline) return covers(b.outline,x,z,pad)
   return Math.abs(dx*b.u+dz*b.v)<=b.w/2+pad &&
     Math.abs(dz*b.u-dx*b.v)<=b.d/2+pad
 }
@@ -18,7 +20,7 @@ export function localBuildings(region,x,z,pad,out) {
 export function estateFloor(region,x,z,pad,y,height,top) {
   if (Math.abs(x)+Math.SQRT2*pad<region.firstX || top>=region.top) return top
   for (const b of region.shells) {
-    if (b.h<=top || y+height<=b.base || (height===0&&y<b.h-1e-6)) continue
+    if (b.h<=top || y+height<=b.base+1e-6 || (height===0&&y<b.h-1e-6)) continue
     if (contains(b,x,z,pad)) top=b.h
   }
   return top
@@ -41,6 +43,10 @@ export function estateHit(region,a,end,pad,best) {
   const dx=end.x-a.x,dz=end.z-a.z
   for (const b of region.shells) {
     if (b.h<low || b.base>hi || b.x+b.hw<left || b.x-b.hw>right || b.z+b.hd<north || b.z-b.hd>south) continue
+    if (b.outline) {
+      best=Math.min(best,contact(b.outline,b.base,b.h,a,end,pad))
+      continue
+    }
     const x=a.x-b.x,z=a.z-b.z
     const origin={x:b.x+x*b.u+z*b.v,y:a.y,z:b.z+z*b.u-x*b.v}
     best=Math.min(best,entry(origin,dx*b.u+dz*b.v,end.y-a.y,dz*b.u-dx*b.v,b,b.base,pad))

@@ -12,6 +12,13 @@ export function regionPrefix(region) {
   return i < 0 ? '' : 'r' + i + '-'
 }
 
+// Only a regional invite fixes a known preference. A public queue can
+// overflow to another region, and legacy room names carry no route marker.
+export function inviteRegion(room) {
+  if (!isRegional(room)) return ''
+  return areas[Number(room[room.startsWith('air-') ? 5 : 1])]
+}
+
 // Use only the Worker-supplied cf object, never a query parameter or header.
 // Prefer a known ingress over geolocation when a network takes a detour.
 export function preferredRegion(cf) {

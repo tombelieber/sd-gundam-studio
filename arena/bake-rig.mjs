@@ -7,9 +7,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
 import { occlusion } from './occlusion.mjs'
 import { bakeActions } from './bake-motion.mjs'
+import { bakePaint } from './bake-paint.mjs'
 import { puppet } from '../motion-player.js'
 
 const rigid = /^(ZGMF-X20A|Kite|Breaker|Helmet|Pelvis|Backpack|Shoulder|Upper arm|Elbow|Wrist|Set|Thigh|Knee|Ankle|Dorsal|Leaf\d|Fan\d|Skirt|Binder|Plume\d|Muzzle|Jet|Wing|Slide|Drone|Turbine|Saber|Blade|Petal|Bloom|Halo|Trim|Offset|Clasp|Guard)(\.[LR])?$/
+const socket = /^(Core|(?:Port[0-3]|Rail)\.[LR])$/
 const nameOf = o => o.userData?.name ?? o.name
 const array = v => v.toArray().map(x => +x.toFixed(6))
 function gather(model,animations) {
@@ -18,7 +20,7 @@ function gather(model,animations) {
   const keyed=new Set(animations.flatMap(c=>c.tracks.map(t=>T.PropertyBinding.parseTrackName(t.name).nodeName)))
   const links = [], primitives = []
   function walk(o, parent) {
-    if (o === model || ((rigid.test(nameOf(o))||keyed.has(o.name)) && !o.isMesh)) {
+    if (o === model || ((rigid.test(nameOf(o))||socket.test(nameOf(o))||keyed.has(o.name)) && !o.isMesh)) {
       const link = {id: links.length, name: nameOf(o), parent, o}
       links.push(link)
       parent = link
@@ -93,6 +95,7 @@ function geometry(primitives) {
 export async function bakeRig(path) {
   await MeshoptSimplifier.ready
   const {scene,animations} = await new GLTFLoader().parseAsync(new Uint8Array(fs.readFileSync(path)).buffer,'')
+  const shellPaint=bakePaint(scene)
   const actor=puppet(scene,animations)
   actor.sample('Crosslight',0)
   const {links,primitives}=gather(scene,animations)
@@ -116,7 +119,7 @@ export async function bakeRig(path) {
     poses[label]=pose
   }
   const motion=bakeActions(actor,()=>frame(links),rest,links.map(l=>l.parent?.id??-1))
-  const manifest={version:3,top,bottom,poses,motion,links:links.map(l=>[l.name,l.parent?.id??-1]),counts:buffers.map(b=>b.length)}
+  const manifest={version:3,shellPaint,top,bottom,poses,motion,links:links.map(l=>[l.name,l.parent?.id??-1]),counts:buffers.map(b=>b.length)}
   const header=Buffer.from(JSON.stringify(manifest))
   const len=Buffer.alloc(4)
   len.writeUInt32LE(header.length)

@@ -38,7 +38,7 @@ test('network details appear only for online diagnostic mode in both languages',
     const active=render(true,true,zh)
     assert.ok(active.includes(zh?'輸入確認':'INPUT ACK'))
     assert.ok(active.includes(zh?'開火確認':'SHOT ACK'))
-    assert.ok(active.includes(zh?'節點':'EDGE'))
+    assert.ok(active.includes(zh?'接入':'EDGE'))
     for(const tag of ['P95','FPS','HKG','18 ms','129 ms',zh?'高':'HIGH'])assert.ok(active.includes(tag))
     const local=render(false,true,zh)
     assert.ok(local.includes(zh?'本機':'LOCAL') && !local.includes('18 ms') && !local.includes('HKG'))

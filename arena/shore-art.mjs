@@ -11,6 +11,7 @@ import { isLand } from './shore.mjs'
 import { fixtures, stonework } from './shore-mesh.mjs'
 import { market } from './shore-plaza.mjs'
 import { westernMarket } from './shore-western.mjs'
+import { northPoint } from './shore-north-point.mjs'
 import { avenue } from './shore-avenue.mjs'
 import { landings, terminals } from './shore-piers.mjs'
 import { gardens } from './shore-parks.mjs'
@@ -115,6 +116,7 @@ export function shores(scene, ortho) {
   cruiseTerminal(stone,detail.box)
   market(stone, detail.box)
   const western = westernMarket(fittings)
+  const updateNorthPoint = northPoint(fittings)
   terminals(detail.box, stone.gable, fittings)
   landings(detail.box)
   const foliage = central(stone, detail.box)
@@ -140,6 +142,7 @@ export function shores(scene, ortho) {
       trees.update(t, weather, camera)
       fittings.update(camera, weather)
       if (!state?.airspace) western.visible = false
+      updateNorthPoint(state, camera, weather)
       accents.update(night,wet)
     },
     dispose() {

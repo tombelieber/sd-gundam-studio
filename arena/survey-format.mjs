@@ -89,30 +89,45 @@ export function surveyAtlas(bitmap) {
   return map
 }
 
+async function decodedOrthophoto(image, decode) {
+  // ImageBitmap ignores UNPACK_FLIP_Y_WEBGL. Keep north at V=1 through
+  // the decode and retain the corresponding world-space registration.
+  const bitmap = await decode.call(globalThis, image, {
+    imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none'
+  })
+  const map = surveyAtlas(bitmap)
+  map.flipY = true
+  return map
+}
+
 export async function orthophotoTexture(texture, decode = globalThis.createImageBitmap) {
-  // Decode the orthophoto before drawing the first frame. ImageBitmap
-  // ignores UNPACK_FLIP_Y_WEBGL, so pre-flip here to match TextureLoader.
-  let bitmap = null
   if (typeof decode === 'function') {
-    try {
-      bitmap = await decode.call(globalThis, texture.image, {
-        imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none'
-      })
-    } catch {
-      bitmap = null
-    }
-  }
-  if (bitmap) {
-    const map = surveyAtlas(bitmap)
-    // ImageBitmap ignores UNPACK_FLIP_Y_WEBGL; mark the pre-flipped image as
-    // north=V1 metadata so terrain-ortho registers it like TextureLoader.
-    map.flipY = true
-    return map
+    try { return await decodedOrthophoto(texture.image, decode) }
+    catch { /* Use the original image when bitmap options are unsupported. */ }
   }
   texture.colorSpace = T.SRGBColorSpace
   texture.anisotropy = 4
   texture.flipY = true
   return texture
+}
+
+export async function loadOrthophoto(url, loader, decode = globalThis.createImageBitmap, request = globalThis.fetch) {
+  if (typeof decode !== 'function' || typeof request !== 'function') {
+    return orthophotoTexture(await loader.loadAsync(url), decode)
+  }
+  // Passing a large HTMLImageElement to createImageBitmap can force a
+  // synchronous decode. Both compressed photos can decode concurrently.
+  const response = await request(url, { mode: 'same-origin' })
+  if (!response.ok) return null
+  const bytes = await response.blob()
+  try { return await decodedOrthophoto(bytes, decode) }
+  catch {
+    // A browser may accept an image but reject the same WebP as a Blob.
+    // Reuse the downloaded bytes and keep the original image fallback.
+    const local = URL.createObjectURL(bytes)
+    try { return await orthophotoTexture(await loader.loadAsync(local), decode) }
+    finally { URL.revokeObjectURL(local) }
+  }
 }
 
 export async function fetchSurvey(url, id, tier, signal) {

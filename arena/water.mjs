@@ -53,8 +53,9 @@ export function water(scene,renderer) {
   let quality = 2, last
   const previous = new Vector2()
 
-  function update(t,dt,camera,weather,state,me) {
-    pilotPressure(uniforms.uJet.value, me)
+  function update(t,dt,camera,weather,state,me,pressure) {
+    if(pressure)uniforms.uJet.value.copy(pressure)
+    else pilotPressure(uniforms.uJet.value, me)
     if (quality>0) field.update(t,dt,state,me,camera)
     else field.clear()
     const {sun,rain,windX,windZ,lightning,night,cloud} = weather

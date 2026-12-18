@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { throughTraffic } from './roads-through.mjs'
 import { lanePlanner } from './roads-lanes.mjs'
 import { arteries, service } from './roads-arteries.mjs'
 import { queuePhase } from './roads-stops.mjs'
@@ -67,9 +68,10 @@ function routes(network,trams,controllers) {
   return paths
 }
 
-export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas) {
+export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension) {
   const cars=vehicleMesh(0,night,atlas), buses=vehicleMesh(1,night,atlas), rail=vehicleMesh(2,night,atlas)
   const all=routes(network,trams,plan.controllers)
+  if(extension)throughTraffic(all,extension)
   const glow=streetGlow(group,lighting,lamps,plan.signals)
   // Layover bays beside the Central ferry piers, clear of the moving lanes.
   const parked=[

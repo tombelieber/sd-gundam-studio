@@ -51,15 +51,49 @@ export const waveGLSL = `
 float harbourFade(vec2 delta) {
   return 1. - smoothstep(7., 34., length(delta));
 }
-vec3 harbourJet(vec2 p, vec4 center) {
-  vec2 delta = p - center.xy;
-  float r = .85 + .54 * center.w;
-  float s = dot(delta, delta) / (r*r);
-  float amp = .13 * center.z * exp(-1.3 * s);
-  return amp * vec3(2. * s - 1., (3.3 - 2.6 * s) * 2. * delta / (r*r));
+void waterJet(vec2 wp, vec4 pressure, float now, inout float lift, inout vec2 slope, inout float foam) {
+  float s = clamp(pressure.z, 0.0, 1.0);
+  if (!(s > 0.0)) return;
+
+  const float R = 3.35;
+  const float INV_R2 = 1.0 / (R * R);
+  const float K = 4.0;
+  const float W = 8.0;
+
+  vec2 d = wp - pressure.xy;
+  float r2 = dot(d, d);
+  float u = r2 * INV_R2;
+  if (!(u < 1.0)) return;
+
+  float spd = clamp(pressure.w, 0.0, 1.0);
+  float r = sqrt(r2);
+  float m = 1.0 - u;
+  float m2 = m * m;
+
+  float baseAmp = 0.205 * s * (1.0 - 0.25 * spd);
+  float baseH = baseAmp * m2 * m * (5.0 * u - 1.0);
+  float baseGrad = baseAmp * (2.0 * INV_R2) * m2 * (8.0 - 20.0 * u);
+
+  float ripAmp = 0.295 * s * (1.0 - 0.30 * spd);
+  float phase = K * r - W * now;
+  float sn = sin(phase);
+  float cs = cos(phase);
+  float ripH = ripAmp * u * m2 * sn;
+  float ripGrad = ripAmp * INV_R2 * m * (2.0 * (1.0 - 3.0 * u) * sn + K * r * m * cs);
+
+  lift += baseH + ripH;
+  slope += (baseGrad + ripGrad) * d;
+
+  float core = m2 * m;
+  float rim = 4.0 * u * m2;
+  float crest = 0.5 + 0.5 * sn;
+  float jetFoam = s * (0.06 * core + (0.37 + 0.1 * spd) * rim * (0.65 + 0.35 * crest));
+  foam += (1.0 - clamp(foam, 0.0, 1.0)) * jetFoam;
 }
-float harbourPressure(vec2 p, vec4 center) {
-  return harbourJet(p,center).x;
+vec4 harbourJet(vec2 p,vec4 center,float now){
+  vec4 sampleJet=vec4(0.);
+  waterJet(p,center,now,sampleJet.x,sampleJet.yz,sampleJet.w);
+  return sampleJet;
 }
 vec4 harbourBand(vec2 pos, float t, vec2 dir, vec2 wind, float k, float a, float phase, float omega, float footprint) {
   // Fade bands progressively as a projected pixel covers each wavelength.

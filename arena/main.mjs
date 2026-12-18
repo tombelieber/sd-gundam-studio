@@ -49,6 +49,7 @@ const controls=input(view,{
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
   networkReport:()=>session?.link?.report(),
+  networkRoute:()=>session?.link?.routeInfo(),
   status:()=>({online:!!session?.link,flight:session?.state?.flight,room:session?.room}),
   edit(key){
     settings.save()

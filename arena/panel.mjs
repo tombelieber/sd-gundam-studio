@@ -151,7 +151,7 @@ export function panel(options,actions){
       const link=el('networkDetails')
       link.hidden=!options.diagnostics
       link.onclick=()=>networkPanel({
-        show,t,button,el,read:actions.networkReport,dismiss,
+        show,t,button,el,read:actions.networkReport,route:actions.networkRoute,dismiss,
         back(){settings(done);el('networkDetails')?.focus()}
       })
     }

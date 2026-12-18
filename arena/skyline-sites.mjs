@@ -1,6 +1,6 @@
 import { outlines } from './skyline-data.mjs'
 import { isLand } from './shore.mjs'
-import { surveyRoofOf } from './survey-registry.mjs'
+import { surveyDeckOf, surveyRoofOf } from './survey-registry.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 
 // The surveyed base can include a podium. Follow the sampled terrain on
@@ -14,7 +14,8 @@ export const sites = []
 for (const lot of outlines) {
   const x = lot[0] / 10, z = lot[1] / 10
   if (!isLand(x, z)) continue
-  const ground = terrainHeight(x, z)
+  // Upper towers start at their measured podium deck when present.
+  const ground = surveyDeckOf(lot) ?? terrainHeight(x, z)
   const h = surveyRoofOf(lot) ?? originalRoof(lot, ground)
   sites.push({ x, z, h, ground, lot })
 }

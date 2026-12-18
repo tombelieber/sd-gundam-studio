@@ -1,3 +1,4 @@
+import {face} from './pier-contact.mjs'
 import { floorAt, nearby } from './map.mjs'
 import { V, seed, up, north, gold, fire, cream, ice, rose, coral, mint, jade, smoke, fog, clamp, ease } from './fx-shapes.mjs'
 
@@ -22,6 +23,14 @@ export function surface(e,rows,breaking=false,airspace){
     // ceiling or inner partition beyond a hole through the original facade.
     function faces(box,lo,hi){
       if(y>hi+.13||y<lo-.13)return
+      if(box.outline){
+        const {distance,nx,nz,span}=face(box.outline,x,z)
+        const top=Math.abs(y-hi),bottom=Math.abs(y-lo)
+        const c=Math.min(top,bottom)
+        if(c<nearest){nearest=c;normal.set(0,top<=bottom?1:-1,0);e.markLimit=distance}
+        if(distance<nearest){nearest=distance;normal.set(nx,0,nz);e.markLimit=Math.min(span,c)}
+        return
+      }
       const u=box.u??1,v=box.v??0
       const dx=(x-box.x)*u+(z-box.z)*v,dz=(z-box.z)*u-(x-box.x)*v
       if(Math.abs(dx)>box.w*.5+.17||Math.abs(dz)>box.d*.5+.17)return

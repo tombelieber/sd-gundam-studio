@@ -1,4 +1,6 @@
 import { shadeAtGrade } from './roads-shadow.mjs'
+import { ferrySpan, eastEdge, endPlate, capFaces } from './roads-east-edge.mjs'
+import { eastCap } from './roads-east.mjs'
 import { seaFront, portalPier, spanFace } from './roads-span.mjs'
 import * as T from 'three'
 import { asphalt } from './roads-markings.mjs'
@@ -16,9 +18,11 @@ function bridgeWorks(network) {
   }
   function pillar(p) {
     const top=p.y-.17
-    const h=top-p.ground
+    if(p.slab)capFaces(eastCap(p),face)
+    const foot=p.foot??p.ground
+    const h=top-foot
     for (let j=0;j<footing.count;j++) {
-      stone.push(p.x+.31*footing.getX(j),p.ground+h*(footing.getY(j)+.5),p.z+.31*footing.getZ(j))
+      stone.push(p.x+.31*footing.getX(j),foot+h*(footing.getY(j)+.5),p.z+.31*footing.getZ(j))
       shade.push(.16,.18,.2)
     }
   }
@@ -35,13 +39,16 @@ function bridgeWorks(network) {
         const x=p.x+sign*p.dx, z=p.z+sign*p.dz
         const h=Math.min(.12,(p.y-p.ground-.048)*.2)
         top.push([x,p.y+h,z])
-        bottom.push([x,p.y-.2,z])
+        bottom.push([x,p.y-(p.slab??.2),z])
         inner.push([x-.05*sign*p.dx,p.y+h,z-.05*sign*p.dz])
       }
       const nextEdge={top,bottom,inner,elevated:p.y-p.ground>.08,p}
+      if(ferrySpan(p))endPlate(nextEdge,face)
       if (prev && (nextEdge.elevated || prev.elevated)) {
+        const ferry=ferrySpan(p)&&ferrySpan(prev.p)
         const local=seaFront(p) && seaFront(prev.p)
         for (let j=0;j<2;++j) {
+          if(ferry) { eastEdge(prev,nextEdge,j,face); continue }
           if(local) { spanFace(prev,nextEdge,j,face); continue }
           face(prev.top[j],top[j],bottom[j],prev.bottom[j],.88)
           face(prev.inner[j],inner[j],top[j],prev.top[j],1.55)

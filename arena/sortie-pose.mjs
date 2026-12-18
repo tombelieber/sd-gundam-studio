@@ -12,6 +12,7 @@ const hand=/^(Shoulder|Upper arm|Wrist|Finger|Elbow|Guard|Set|Slide|Halo|Clasp)/
 const fans=/^(Fan|Dorsal|Leaf|Plume|Crest|Veil)/
 const legs=/^(Thigh|Knee|Ankle|Rear flap|Skirt)/
 const props=/^(Trim|Bloom|Petal|Halo|Cameo|Set|Slide|Clasp|Extension|Plume|Veil)/
+const gunArm=/^(Shoulder|Upper arm|Elbow|Wrist|Finger|Set|Slide|Muzzle|Blade|Saber)/
 const disabled=.0001
 const moveTo=(value,goal,step)=>value+clamp(goal-value,-step,step)
 
@@ -31,6 +32,7 @@ export function sortiePose(rig,asset){
   const combat=studio?weaponBlend(rig,asset,studio):null
   const moving=bones.filter(b=>legs.test(b.name))
   const vanes=bones.filter(b=>fans.test(b.name))
+  const counterArms=native?null:['R','L'].map(side=>bones.filter(b=>gunArm.test(b.name)&&b.name.endsWith('.'+side)))
   const saved=capture(bones),last=capture(bones)
   const action=gestures(native)
   const panels={L:0,R:0}
@@ -66,7 +68,7 @@ export function sortiePose(rig,asset){
     const f={id:active,guarding:!!guarding,cover:['','L','R','both'][guarding],panels,shield,draw,phase:act?'attack':'ready',clip:act?.clip??data.clip,t:act?.time??data.ready}
     if(guarding||shield>0){
       f.phase='guard';f.clip='Aegis';f.t=.74+.64*shield;f.arrivalTime=arrivalTime
-      if(act&&(act.weapon===9||act.weapon===10))f.counter=act.time
+      if(act&&(act.weapon===9||act.weapon===10)&&(studio||(!p.stow&&guarding===act.weapon-8)))f.counter=act.time
     }else if(!draw||draw<1){
       f.phase=!draw?'stowed':(active!==next||p.stow)?'stow':'draw'
       if(data.pair){f.clip='Arrival';f.t=arrivalTime}
@@ -117,7 +119,15 @@ export function sortiePose(rig,asset){
       return f.phase+f.id
     }
     if(act?.key==='rescue'&&!motion?.Rescue)sample('Aurora',.68+act.progress*4.45)
-    else if(f.arrivalTime!==undefined&&manual)sample('Arrival',f.arrivalTime)
+    else if(counterArms&&f.counter!==undefined&&motion?.Crosslight){
+      // Keep the protected side and torso on Aegis. Crosslight controls
+      // only the free arm and blends back during its authored recovery.
+      const arm=counterArms[act.weapon-9]
+      sample('Crosslight',f.counter)
+      record(arm,saved)
+      sample('Aegis',f.t+scene.pulse*.164)
+      for(const b of arm)blend(b,saved[b.name],act.weight)
+    }else if(f.arrivalTime!==undefined&&manual)sample('Arrival',f.arrivalTime)
     else if(f.phase==='guard')sample('Aegis',f.t+scene.pulse*.164)
     else if(f.phase==='ready'&&f.id==='blades')sample('Rose',3.31)
     else if(f.phase==='ready'&&f.id==='linked')sample('Arrival',6.06)
@@ -146,6 +156,10 @@ export function sortiePose(rig,asset){
       if(transition)recordPrior()
       was=token
     }
+    if(!studio&&act?.clip==='Crosslight'&&act.elapsed===0&&(f.phase==='attack'||f.counter!==undefined)){
+      f.release=true
+      transition=0
+    }
     glide=damp(glide,tilt*(act?.23:1),13,dt)
     const free=!act||act.clip==='Crosslight'||f.phase==='guard'
     if(free&&!menu&&scene.spawn<0){
@@ -164,7 +178,7 @@ export function sortiePose(rig,asset){
         if(b.name.startsWith('Knee'))b.rotateX(.54*run*Math.max(0,s*Math.cos(walk)))
         if(b.name.startsWith('Ankle'))b.rotateX(.2*bob*s*run)
       }
-      if(!studio&&!f.shield)for(const side of ['L','R']){
+      if(!studio&&!f.shield&&!f.guarding)for(const side of ['L','R']){
         const arm=n['Upper arm.'+side]
         if(arm&&f.id!=='linked'&&!p.stow)arm.rotateX(-.30*p.pitch+.16*glide+.16*bob*run*(side==='L'?1:-1))
       }

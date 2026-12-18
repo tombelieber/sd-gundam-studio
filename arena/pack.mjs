@@ -25,7 +25,8 @@ const cache=path.resolve('output/arena-cache')
 fs.mkdirSync(cache,{recursive:true})
 async function rig(file,hash){
   check(file,hash)
-  const id=sha(hash+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../motion-player.js')+read('../package-lock.json'))
+  const coatings=read('bake-paint.mjs')+read('../enamel.js')+read('../wing-coat.js')+read('../fans.json')
+  const id=sha(hash+coatings+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../motion-player.js')+read('../package-lock.json'))
   const stored=path.join(cache,id+'.bin')
   if(!fs.existsSync(stored)){
     const tmp=stored+'.'+process.pid

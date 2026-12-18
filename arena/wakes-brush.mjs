@@ -1,5 +1,7 @@
+import {lace as foam} from './wake-lace.mjs'
+import {airborne} from './wake-fountain.mjs'
 import * as T from 'three'
-import {waveGLSL,pilotPressure} from './water-height.mjs'
+import {waveGLSL} from './water-height.mjs'
 
 // Each patch is a short length of the wake, or a whole ring for a pressure
 // pulse. The front moves outward, then slows as entrained bubbles disperse.
@@ -22,16 +24,16 @@ const surface = waveGLSL + `
     vec2 p;
     if (pulse > 0.) {
       float arc = side * 3.14159265;
-      p = vec2(sin(arc),cos(arc)) * max(.01,r);
+      p = vec2(sin(arc),cos(arc)) * max(.01,r+(.12*sin(7.*arc+birth.x)+.05*cos(16.*arc+clock))*width);
     } else {
       p = r*dir + side*(birth.w + .65*drift)*along;
     }
     p += origin.xz + wind*.057*age;
     vec4 wave = harbourWave(p,clock,wind,rain);
     float amount = birth.z * pow(max(0.,1.-u),1.45);
-    float crest = exp(-8.*across*across);
-    float sea = wave.x + harbourPressure(p,jet);
-    float y = mix(-3.,sea,harbourFade(p-cameraPosition.xz)) + .035 + amount * crest * (.19 + .035*sin(13.*p.x + 8.*p.y));
+    float crest = exp(-13.*(across-.14)*(across-.14));
+    float sea = wave.x + harbourJet(p,jet,clock).x;
+    float y = mix(-3.,sea,harbourFade(p-cameraPosition.xz)) + .035 + amount * crest * (.29 + .11*sin(3.1*p.x + 4.8*p.y+birth.x));
     paper = p - drift*dir*1.7 - wind*.031*age;
     shape = vec4(side,across,pulse,wave.w);
     vec4 view = viewMatrix*vec4(p.x,y,p.y,1.);
@@ -39,55 +41,9 @@ const surface = waveGLSL + `
     gl_Position = projectionMatrix*view;
   }`
 
-const foam = `
-  varying vec2 paper;
-  void main() {
-    vec2 q = paper * .31;
-    float f = texture2D(grain,q + .036*clock).r;
-    float g = texture2D(grain,3.3*q - vec2(.022,.054)*clock).r;
-    float froth = f*.72 + g*.28;
-    float s = shape.y + (froth-.5)*.85;
-    float edge = 1. - smoothstep(.62,1.,abs(shape.y));
-    if (shape.z<.5) edge *= 1. - smoothstep(.35,1.,abs(shape.x));
-    float head = exp(-16.*s*s);
-    float lace = smoothstep(.44,.65,froth+.053*shape.w+.09*head);
-    float alpha = (head*.6 + lace*.59 + f*.24) * power * edge;
-    vec3 dye = mix(vec3(.05,.22,.24),whitewater,clamp(.31+head*.38+lace*.46+g*.15,0.,1.));
-    gl_FragColor=vec4(dye,min(alpha,.94));
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`
-
-// Small ballistic droplets have gravity and short streaks. The much finer
-// spray follows the wind and fans out as its momentum decays.
-const airborne = `
-  void main() {
-    float age = clock - birth.x;
-    float u = age / birth.y;
-    float mist = launch.w==1. ? 1. : 0.;
-    float drag = mix(2.,7.,mist);
-    float fall = mix(22.,3.,mist);
-    float retain = exp(-drag*age);
-    float travel = (1.-retain)/drag;
-    vec3 air = vec3(wind.x,0.,wind.y)*mix(.22,.71,mist);
-    vec3 p = origin.xyz + launch.xyz*travel + air*(age-travel);
-    p.y -= .5*fall*age*age;
-    vec3 v = mix(air,launch.xyz,retain);
-    v.y -= age*fall;
-    vec3 view = (viewMatrix*vec4(p,1.)).xyz;
-    vec2 motion = (mat3(viewMatrix)*v).xy;
-    float speed = length(motion);
-    vec2 axis = speed > .01 ? motion/speed : vec2(0.,1.);
-    float radius = max(origin.w*(1.+mist*u*1.9),-view.z*.00081);
-    view.xy += vec2(axis.y,-axis.x)*position.x*radius
-             + axis*position.y*(radius+speed*.0038*(1.-mist));
-    power = birth.z * (1.-smoothstep(.15,1.,u)) * smoothstep(.45,2.5,-view.z)
-            * (1.-smoothstep(42.,108.,-view.z));
-    shape = vec4(position.xy,launch.w,birth.w);
-    gl_Position = projectionMatrix * vec4(view,1.);
-  }`
-
 const vapour = `
+  varying float heightAtSheet;
+  varying vec4 edgeControls;
   void main() {
     float r = dot(shape.xy,shape.xy);
     if(r>1.)discard;
@@ -108,6 +64,17 @@ const vapour = `
       float f = texture2D(grain,p).r + .33*texture2D(grain,3.*p+.04*clock).r;
       alpha *= smoothstep(.3,1.,f-.25*r);
     }
+    float crossR2 = r;
+    float crossHN = heightAtSheet * edgeControls.x;
+    float crossDomeLift = edgeControls.y * min(crossR2, 1.5);
+    float crossU = clamp(crossHN - crossDomeLift, 0.0, 1.0);
+    float crossHermite = crossU * crossU * (3.0 - 2.0 * crossU);
+    float crossFloor = mix(crossHermite, crossHermite * crossHermite, 0.45 * edgeControls.w);
+    float crossNearWater = 1.0 - smoothstep(0.0, 1.65, crossHN);
+    float crossEdgeMask = 1.0 - smoothstep(0.42, 1.0, crossR2);
+    float crossAntiBox = mix(1.0, crossEdgeMask, edgeControls.z * crossNearWater);
+    float crossMask = crossFloor * crossAntiBox;
+    alpha *= crossMask;
     gl_FragColor = vec4(whitewater*mix(1.67,1.,shape.z==1.?1.:0.),alpha*power);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -223,8 +190,7 @@ export function wakeBrush(scene) {
   }
   const foam=batch(scene,'Entrained foam',640,uniforms,true)
   const mist=batch(scene,'Thruster spray',1900,uniforms,false)
-  function draw(t,weather,me) {
-    pilotPressure(uniforms.jet.value,me)
+  function draw(t,weather) {
     uniforms.wind.value.set(weather.windX,weather.windZ)
     uniforms.rain.value=weather.rain
     uniforms.clock.value=t
@@ -235,5 +201,5 @@ export function wakeBrush(scene) {
   }
   function clear(){foam.clear();mist.clear()}
   function dispose(){foam.dispose();mist.dispose();grain.dispose()}
-  return {foam:foam.add,spray:mist.add,draw,clear,dispose}
+  return {foam:foam.add,spray:mist.add,jet:uniforms.jet.value,draw,clear,dispose}
 }

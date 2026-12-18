@@ -1,5 +1,6 @@
 import { Group, RepeatWrapping } from 'three'
 import { isLand } from './shore.mjs'
+import { eastCorridor } from './roads-east.mjs'
 import { roadLines } from './roads-data.mjs'
 import { streetNetwork } from './roads-paths.mjs'
 import { roadSurface } from './roads-surface.mjs'
@@ -31,11 +32,12 @@ export function roads(scene,pavement) {
   const lighting=roadLight(wet,night,quality,grain)
   const atlas=vehicleAtlas()
   const plan=stopPlan(network,trams)
-  const raised=roadSurface(group,network,paths,lighting,facades,plan.crossings,scene)
+  const extension=eastCorridor()
+  const raised=roadSurface(group,network.concat(extension),paths,lighting,facades,plan.crossings,scene)
   const lamps=[]
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
-  const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas)
+  const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
   scene.add(group)
   return {
     setQuality(q) {

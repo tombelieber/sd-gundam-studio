@@ -54,6 +54,7 @@ function pilot(asset,enemy){
       motion?.reset()
       displayPose(p,state,dt,t,menu,sway)
     }
+    if(mat.userData.paintHero)mat.userData.paintHero.value=hero
     const moon=smoothstep(weather.night,.69,1)
     const low=menu?1:Math.max(0,1-Math.abs(p.y)*.13)
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,

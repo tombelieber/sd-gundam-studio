@@ -5,7 +5,7 @@ import {
 } from 'three'
 import { createBreachField } from './breach-field.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
-import { orthophotoTexture, surveyAtlas } from './survey-format.mjs'
+import { loadOrthophoto, orthophotoTexture, surveyAtlas } from './survey-format.mjs'
 import { orthoShader } from './terrain-ortho.mjs'
 
 test('a streamed district uploads one sRGB frame, preserves mip filtering and releases its bitmap', () => {
@@ -109,4 +109,61 @@ test('pre-flipped orthophotos and fallback textures register north at V=1 and so
   assert.equal(releases, 0)
   innerMap.dispose()
   assert.equal(releases, 1)
+})
+
+test('loading an orthophoto passes compressed bytes directly to the bitmap decoder', async () => {
+  const blob = new Blob(['map'], { type: 'image/webp' })
+  let closed = 0
+  const bitmap = { width: 16, height: 8, close() { closed++ } }
+  const map = await loadOrthophoto('/map.webp', null, async function (source, options) {
+    assert.equal(this, globalThis)
+    assert.equal(source, blob)
+    assert.deepEqual(options, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+    return bitmap
+  }, async (url, options) => {
+    assert.equal(url, '/map.webp')
+    assert.equal(options.mode, 'same-origin')
+    return { ok: true, blob: async () => blob }
+  })
+  assert.equal(map.image, bitmap)
+  assert.equal(map.internalFormat, 'SRGB8_ALPHA8')
+  assert.equal(map.flipY, true)
+  map.dispose()
+  assert.equal(closed, 1)
+})
+
+test('a rejected bitmap reuses its response bytes and revokes the temporary URL, even on image failure', async () => {
+  const source = new Texture({ width: 8, height: 4 })
+  const reject = async () => { throw Error('unsupported bitmap') }
+  let requests = 0, local
+  const request = async () => {
+    requests++
+    return new Response('map', { headers: { 'content-type': 'image/webp' } })
+  }
+  const loader = { async loadAsync(url) {
+    local = url
+    assert.match(url, /^blob:/)
+    assert.equal(await (await fetch(url)).text(), 'map')
+    return source
+  } }
+  const map = await loadOrthophoto('/map.webp', loader, reject, request)
+  assert.equal(map, source)
+  assert.equal(map.colorSpace, SRGBColorSpace)
+  assert.equal(map.anisotropy, 4)
+  assert.equal(requests, 1)
+  await assert.rejects(fetch(local))
+  loader.loadAsync = async url => { local = url; throw Error('bad image') }
+  await assert.rejects(loadOrthophoto('/map.webp', loader, reject, request), /bad image/)
+  await assert.rejects(fetch(local))
+})
+
+test('missing bitmap support takes the direct image path and missing optional maps are skipped', async () => {
+  const source = new Texture()
+  const loader = { async loadAsync(url) { assert.equal(url, '/map.webp'); return source } }
+  const map = await loadOrthophoto('/map.webp', loader, null, () => assert.fail('duplicate request'))
+  assert.equal(map, source)
+  assert.equal(map.flipY, true)
+  assert.equal(map.colorSpace, SRGBColorSpace)
+  const missing = await loadOrthophoto('/missing.webp', null, () => assert.fail('empty response'), async () => ({ ok: false }))
+  assert.equal(missing, null)
 })

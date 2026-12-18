@@ -19,9 +19,9 @@ uniform vec3 uPatch;
 #include <fog_pars_vertex>
 void main() {
   vec3 p = position + modelMatrix[3].xyz;
-  vec3 jet = harbourJet(p.xz, uJet);
+  vec4 jet = harbourJet(p.xz,uJet,uTime);
   float height = harbourWave(p.xz, uTime, uWind, uRain).x + jet.x;
-  vWake = vec3(jet.yz,0.);
+  vWake = jet.yzw;
   if (uPatch.z > 0.) {
     vec2 uv = (p.xz-uPatch.xy) * uPatch.z;
     vec2 edge = min(uv,1.-uv);

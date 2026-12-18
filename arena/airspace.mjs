@@ -5,7 +5,7 @@ import { architecture } from './architecture.mjs'
 import { builders } from './landmark-builders.mjs'
 import { createBreachField } from './breach-field.mjs'
 import { crowds } from './crowds.mjs'
-import { orthophotoTexture } from './survey-format.mjs'
+import { loadOrthophoto } from './survey-format.mjs'
 import { wingStream } from './terrain-stream.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
 import { skyline } from './skyline.mjs'
@@ -46,9 +46,8 @@ export async function airspace(canvas,paths,progress){
   const loader=new T.TextureLoader()
   async function imagery(spec){
     if(!spec)return
-    let texture=await loader.loadAsync(spec.url).catch(()=>null)
+    const texture=await loadOrthophoto(spec.url,loader).catch(()=>null)
     if(!texture)return
-    texture=await orthophotoTexture(texture)
     const [west,north,width,height]=spec.rect
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect}
   }
@@ -58,6 +57,9 @@ export async function airspace(canvas,paths,progress){
     paths.clouds?fetch(paths.clouds).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null):null,
     ...paths.rigs.map(url=>url?readRig(url):null)
   ])
+  // Let the browser paint the loader between CPU-heavy geometry batches.
+  // Timers also make progress while the tab is offscreen.
+  const yieldToBrowser=()=>new Promise(resolve=>setTimeout(resolve,0))
   progress(.58)
   const skybox=atmosphere(scene,sky,renderer,volume)
   pavement.colorSpace=T.SRGBColorSpace
@@ -69,14 +71,21 @@ export async function airspace(canvas,paths,progress){
     if(hills)hills.wing=wings.uniforms
   }
   scene.userData.aerialMap=ground
+  await yieldToBrowser()
   const breaches=createBreachField(scene)
   const city=skyline(scene),landmarks=architecture(scene,builders)
+  await yieldToBrowser()
   const districts=surveyDistricts(scene,paths,id=>{
     city.onReady(id)
     landmarks.onReady(id)
   },city.uniforms)
-  const building=[terrain(scene,hills),shores(scene,ground),signs,roads(scene,pavement),city,landmarks,crowds(scene),districts]
+  const relief=terrain(scene,hills)
+  await yieldToBrowser()
+  const quays=shores(scene,ground)
+  await yieldToBrowser()
+  const building=[relief,quays,signs,roads(scene,pavement),city,landmarks,crowds(scene),districts]
   progress(.72)
+  await yieldToBrowser()
   const traffic=boats(scene),clouds=rain(scene)
   const fleet=formation(scene,models)
   const registerAim=aimRegistered(fleet)
@@ -163,7 +172,7 @@ export async function airspace(canvas,paths,progress){
     spray.update(...args,events)
     ocean.impacts?.(events)
     if(demolition.splashes.length)ocean.impacts?.(demolition.splashes)
-    ocean.update(...args)
+    ocean.update(...args,spray.jet)
     hull.update(...args)
     const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
     if(settings.reduced||menu||inside||me.hp<=0)motion.set(0,0,0)
@@ -191,6 +200,7 @@ export async function airspace(canvas,paths,progress){
     flight.reset()
   }
   progress(.87)
+  await yieldToBrowser()
   quality('auto')
   // Compile into the same HDR target as a sortie. Otherwise Three caches
   // display-space programs and repeats the work on the first low pass.

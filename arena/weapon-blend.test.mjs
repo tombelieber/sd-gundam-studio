@@ -120,6 +120,6 @@ test('counter from a two-panel guard clears the firing arm on the same tick',()=
     const f=mesh.userData.gear
     assert.equal(f.panels[side===1?'L':'R'],1)
     assert.equal(f.panels[side===1?'R':'L'],0)
-    assert.equal(f.counter,contactTime('rifleR'))
+    assert.equal(f.counter,contactTime(side===1?'rifleR':'rifleL'))
   }
 })

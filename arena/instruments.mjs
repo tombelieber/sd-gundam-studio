@@ -166,7 +166,7 @@ function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
   type(g,'FPS',x+34,y+10,11,label,'left')
   type(g,tier,x+74,y+10,12,blue,'center',30)
   plate(g,x+94,y+4,1,11,'#69899f',1)
-  type(g,zh?'節點':'EDGE',x+98,y+10,11,label,'left',20)
+  type(g,zh?'接入':'EDGE',x+98,y+10,11,label,'left',20)
   type(g,edge,x+140,y+10,13,edge==='—'?label:white,'right',20)
   plate(g,x-2,y+21,146,31,detail,4)
   function column(cx,key,value,tint){

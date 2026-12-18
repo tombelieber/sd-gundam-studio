@@ -20,9 +20,12 @@ const cues={
   rescue:['Rescue',0,1.21,1.55,2.32,.83]
 }
 
-function cueName(e,weapon){
+function cueName(e,weapon,studio){
   if(weapon===1)return e.combo===3?'finish':e.combo===2?'back':'cut'
   if(e.type==='heal')return 'rescue'
+  // Studio remaps single-hand shots in weaponBlend. Direct players need
+  // the authored offhand window, including its slide and socket travel.
+  if(!studio&&weapon===10)return 'rifleL'
   if(weapon===2||weapon>8)return weapon===2&&e.hand===2?'rifleL':'rifleR'
   return ['salvo','all','link','drones','rails','beam'][weapon-3]
 }
@@ -81,7 +84,7 @@ export function gestures(studio=true){
     if(e.type==='lower'&&preview===e.seq){key=null;preview=0;return}
     if(!['shot','slash','burst','missile','prime','heal'].includes(e.type))return
     weapon=e.weapon??({shot:p.weapon,slash:1,burst:4,missile:3,heal:3}[e.type])??p.weapon
-    key=cueName(e,weapon)
+    key=cueName(e,weapon,studio)
     preview=e.preview?e.seq:0
     launched=e.type!=='prime'
     age=launched?0:-arsenal[weapon].windup
