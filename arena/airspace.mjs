@@ -117,6 +117,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
   const cargo=cover(scene),ocean=water(scene,renderer,pacer),spray=wakes(scene)
   const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
+  let cockpitConsole=false
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
   let q=2,mode='auto',clock=0
   const budgetState={mode,q,slow:0}
@@ -200,7 +201,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
     const before=track.index
     track.update(clock,dt,camera,weather,state,me)
-    pod.update(inside,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
+    pod.update(inside&&cockpitConsole,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
     if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})
     spray.update(clock,dt,camera,weather,state,me,events)
     ocean.impacts?.(events)
@@ -220,7 +221,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
       motion.y=motion.z*me.vy*.008
     }
     optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
-    pod.render(renderer,optics.colorMap)
+    if(inside&&cockpitConsole)pod.render(renderer,optics.colorMap)
     profiler?.markPhase(3)
     return weather
   }
@@ -269,5 +270,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
   }
   return {draw,reset,prepareFlight,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
-    get cockpit(){return flight.cockpit},toggle:flight.toggle,get q(){return q},get clock(){return clock}}
+    get cockpit(){return flight.cockpit},toggle:flight.toggle,
+    get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},
+    get q(){return q},get clock(){return clock}}
 }

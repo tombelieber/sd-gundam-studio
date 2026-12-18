@@ -9,22 +9,24 @@ function press(c, code) {
   assert.ok(c.key(code, false))
 }
 
-test('bank selection remembers the last weapon per bank and honors direct 5 – 0', () => {
+test('R cycles banks remembering last weapon, Q selects Full Burst ult, and direct 5 – 0 work', () => {
   const c = pilotState()
   assert.deepEqual(banks, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 2, 4]])
   assert.equal(c.weapon, 2)
-  press(c, 'KeyQ')
+  press(c, 'KeyR')
   assert.equal(c.weapon, 5)
   press(c, 'Digit3')
   assert.equal(c.weapon, 7)
-  press(c, 'KeyQ')
+  press(c, 'KeyR')
   assert.equal(c.weapon, 9)
   press(c, 'Numpad2')
   assert.equal(c.weapon, 10)
-  press(c, 'KeyQ')
+  press(c, 'KeyR')
   assert.equal(c.weapon, 2)
-  press(c, 'KeyQ')
+  press(c, 'KeyR')
   assert.equal(c.weapon, 7)
+  press(c, 'KeyQ')
+  assert.equal(c.weapon, 4)
   for (const n of [5, 7, 0, 9, 6, 8]) {
     press(c, 'Digit' + n)
     assert.equal(c.weapon, n || 10)
@@ -34,7 +36,7 @@ test('bank selection remembers the last weapon per bank and honors direct 5 – 
   assert.equal(c.sample(.04).weapon, 10)
 })
 
-test('weapon wheel wraps in both directions and swap restores the source bank', () => {
+test('weapon wheel wraps in both directions and R advances to the next bank', () => {
   const c = pilotState()
   c.weapon = 10
   for (let i = 1; i <= 10; i++) {
@@ -46,19 +48,22 @@ test('weapon wheel wraps in both directions and swap restores the source bank', 
   c.cycleWeapon(-1)
   assert.deepEqual([c.bank, c.weapon], [0, 1])
   press(c, 'KeyR')
+  assert.deepEqual([c.bank, c.weapon], [1, 8])
+  press(c, 'KeyR')
   assert.deepEqual([c.bank, c.weapon], [2, 2])
   press(c, 'KeyR')
   c.cycleWeapon(-1)
   assert.deepEqual([c.bank, c.weapon], [2, 10])
 })
 
-test('held guard and counter retain weapon intent, change side on a single press and unholster', () => {
+test('F toggles guard on/off, retains weapon intent, changes side on G and unholsters', () => {
   const events = []
-  const c = pilotState({onCover: n => events.push(n)})
+  let consoles = 0
+  const c = pilotState({onCover: n => events.push(n), onConsole: () => consoles++})
   press(c, 'Digit6')
   press(c, 'KeyX')
   assert.equal(c.sample(.04).stow, true)
-  c.key('KeyF', true)
+  press(c, 'KeyF')
   let a = c.sample(.04)
   assert.equal(a.guard, 1)
   assert.equal(a.stow, false)
@@ -72,10 +77,12 @@ test('held guard and counter retain weapon intent, change side on a single press
   assert.equal(c.sample(.04).guard, 3)
   press(c, 'KeyG')
   c.action('mouse0', 'fire', false)
-  c.key('KeyF', false)
+  press(c, 'KeyF')
   a = c.sample(.04)
   assert.deepEqual(events, [2, 3, 1])
   assert.deepEqual([a.guard, a.weapon, a.fire], [0, 6, false])
+  press(c, 'KeyZ')
+  assert.equal(consoles, 1)
   press(c, 'KeyX')
   c.action('mouse0', 'fire', true)
   assert.equal(c.sample(.04).stow, false)
@@ -184,20 +191,20 @@ test('keyboard counterfire survives the command wire and restores the selected b
       assert.ok(receiver.receive(parseCommand(packet), now))
       step(match, [receiver.sample(now)], tick)
     }
-    press(c, 'KeyQ')
+    press(c, 'KeyR')
     press(c, 'Digit3')
     press(c, 'KeyX')
     frame()
     assert.deepEqual([p.weapon, p.stow], [7, true])
     for (let i = 1; i < side; i++) press(c, 'KeyG')
-    c.key('KeyF', true)
+    press(c, 'KeyF')
     c.action('mouse0', 'fire', true)
     frame()
     assert.deepEqual([p.guard, p.stow], [side, false])
     const shots = match.events.filter(event => event.id === p.id && event.type === 'shot')
     assert.deepEqual(shots.map(shot => shot.weapon), side === 3 ? [] : [8 + side])
     c.action('mouse0', 'fire', false)
-    c.key('KeyF', false)
+    press(c, 'KeyF')
     frame()
     frame()
     assert.deepEqual([p.guard, p.weapon, c.bank], [0, 7, 1])

@@ -7,7 +7,11 @@ const white = '#faffff', frost = '#bcdaea'
 const names = [null, ['DUAL BLADES', '雙刀'], ['TWIN RIFLES', '雙槍'], null, ['FULL BURST', '全彈發射'],
   ['LINKED RIFLE', '合體長槍'], ['DRAGOONS', '龍騎兵'], ['RAILGUNS', '腰部雙炮'],
   ['CORE CANNON', '胸炮'], ['RIGHT RIFLE', '右手步槍'], ['LEFT RIFLE', '左手步槍']]
+const shortNames = [null, ['BLADES', '雙劍'], ['RIFLES', '步槍'], null, ['BURST', '全彈'],
+  ['LINKED', '長槍'], ['DRAGOON', '龍騎兵'], ['RAILGUN', '腰砲'],
+  ['CORE', '胸炮'], ['R-RIFLE', '右槍'], ['L-RIFLE', '左槍']]
 const roles = [['WING SALVO', '追蹤齊射'], ['BARRIER FIELD', '護盾力場'], ['REPAIR PULSE', '修復脈衝']]
+const shortRoles = [['SALVO', '追蹤'], ['BARRIER', '力場'], ['REPAIR', '修復']]
 const hands = [null, ['LEFT', '左'], ['RIGHT', '右'], ['BOTH', '雙臂']]
 const shapes = [
   '',
@@ -38,6 +42,10 @@ export function glyph(g, id, x, y, size, color) {
 export function weaponMark(id, role, zh) {
   const name = (id === 3 ? roles[role] : names[id])[+zh]
   return {name, icon: id === 3 && role ? 10 + role : id}
+}
+
+function shortLabel(id, role, zh) {
+  return (id === 3 ? shortRoles[role] : shortNames[id])[+zh]
 }
 
 export function selection(p, opts, zh) {
@@ -71,82 +79,194 @@ function status(p, id, zh) {
   return String(p.ammo)
 }
 
+function skewCard(g, x, y, w, h, slant, fill, stroke, lineWidth = 1.2, glow = null) {
+  if (!g.beginPath) return
+  g.save()
+  g.beginPath()
+  g.moveTo(x + slant, y)
+  g.lineTo(x + w + slant, y)
+  g.lineTo(x + w, y + h)
+  g.lineTo(x, y + h)
+  g.closePath()
+  if (fill) {
+    g.fillStyle = fill
+    g.fill()
+  }
+  if (stroke) {
+    if (glow) {
+      g.shadowColor = glow
+      g.shadowBlur = 12
+    }
+    g.strokeStyle = stroke
+    g.lineWidth = lineWidth
+    g.stroke()
+  }
+  g.restore()
+}
+
+function keyCap(g, cx, cy, label, active = false) {
+  const w = label.length > 1 ? 24 : 18
+  const h = 16
+  glass(g, cx - w / 2, cy - h / 2, w, h, 3,
+    active ? 'rgba(246,253,255,0.96)' : 'rgba(220,238,248,0.88)',
+    active ? white : 'rgba(255,255,255,0.35)', false)
+  type(g, label, cx, cy + 0.5, 10.5, '#0b1926', 'center', w - 2, true)
+}
+
+// Overwatch × Marvel Rivals merged bottom-center circular Ultimate Charge Ring.
+export function ultRing(g, p, zh, t = 0, reduced = false) {
+  if (!g.arc) return
+  const pct = Math.max(0, Math.min(100, Math.floor(p.sp || 0)))
+  const ready = pct >= 100
+  const pulse = ready ? (reduced ? 0.92 : 0.72 + 0.28 * Math.sin(t * 5)) : 1
+  const r = 34
+  g.save()
+  // Soft dark translucent core
+  g.beginPath()
+  g.arc(0, 0, r + 5, 0, Math.PI * 2)
+  g.fillStyle = 'rgba(6,18,30,0.52)'
+  g.fill()
+
+  // Outer faint track ring
+  g.beginPath()
+  g.arc(0, 0, r + 4, 0, Math.PI * 2)
+  g.strokeStyle = ready ? `rgba(93,232,255,${(0.35 + 0.35 * pulse).toFixed(3)})` : 'rgba(188,218,234,0.22)'
+  g.lineWidth = 1.5
+  g.stroke()
+
+  // Main progress arc
+  const start = -Math.PI / 2
+  const end = start + Math.PI * 2 * (pct / 100)
+  g.beginPath()
+  g.arc(0, 0, r - 2, 0, Math.PI * 2)
+  g.strokeStyle = 'rgba(255,255,255,0.14)'
+  g.lineWidth = 5
+  g.stroke()
+
+  if (pct > 0) {
+    g.save()
+    if (ready) {
+      g.shadowColor = blue
+      g.shadowBlur = 14
+    }
+    g.beginPath()
+    g.arc(0, 0, r - 2, start, end)
+    g.strokeStyle = ready ? blue : 'rgba(93,232,255,0.82)'
+    g.lineWidth = 5
+    g.lineCap = 'round'
+    g.stroke()
+    g.restore()
+  }
+
+  // Inner gold accent ring when ready
+  if (ready) {
+    g.beginPath()
+    g.arc(0, 0, r - 9, 0, Math.PI * 2)
+    g.strokeStyle = `rgba(255,212,100,${(0.55 + 0.35 * pulse).toFixed(3)})`
+    g.lineWidth = 2
+    g.stroke()
+  }
+
+  // Center percentage + mini Full Burst glyph
+  glyph(g, 4, 0, -14, 15, ready ? gold : 'rgba(188,218,234,0.7)')
+  type(g, pct + '%', 0, 5, ready ? 19 : 18, white, 'center', 56, true)
+
+  // Bottom [Q] Full Burst pill
+  const label = zh ? '全彈發射' : 'FULL BURST'
+  const pw = zh ? 84 : 96
+  glass(g, -pw / 2, r + 9, pw, 20, 10,
+    ready ? 'rgba(12,42,64,0.82)' : 'rgba(8,22,36,0.58)',
+    ready ? 'rgba(93,232,255,0.72)' : 'rgba(255,255,255,0.2)', false)
+  keyCap(g, -pw / 2 + 13, r + 19, 'Q', ready)
+  type(g, label, -pw / 2 + 26, r + 19.5, 11, ready ? white : frost, 'left', pw - 30)
+  g.restore()
+}
+
 function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
   const id = item[index]
   const active = id === selected
   const level = id === 1 ? 1 : id === 3 ? 1 - p.skill / cooldowns[p.role] : id === 4 ? p.sp / 100 : p.ammo / 12
   const funded = id === 3 || id === 4 ? level >= 1 : p.ammo >= arsenal[id].cost
   const ultReady = id === 4 && p.sp >= 100
-  const accent = id === 4 ? gold : blue
-  const tint = !funded ? 'rgba(182,208,224,0.62)' : id === 4 ? gold : white
-  const x = -258 + index * 65, y = -42
-  const pulse = ultReady ? (reduced ? 0.92 : 0.6 + 0.4 * Math.sin(t * 5)) : 1
+  const accent = id === 4 ? gold : active ? gold : blue
+  const tint = !funded ? 'rgba(182,208,224,0.55)' : id === 4 ? gold : white
+  const x = -278 + index * 70, y = -62, w = 62, h = 44, slant = 10
+  const pulse = ultReady ? (reduced ? 0.92 : 0.65 + 0.35 * Math.sin(t * 5)) : 1
   const fill = active
-    ? (id === 4 ? 'rgba(255,212,100,0.28)' : 'rgba(93,232,255,0.24)')
+    ? (id === 4 ? 'rgba(255,212,100,0.34)' : 'rgba(255,212,100,0.22)')
     : ultReady
-      ? `rgba(255,212,100,${(0.16 + 0.1 * pulse).toFixed(3)})`
-      : null
+      ? `rgba(255,212,100,${(0.14 + 0.1 * pulse).toFixed(3)})`
+      : 'rgba(8,22,36,0.56)'
   const rim = active
-    ? (id === 4 ? 'rgba(255,222,126,0.9)' : 'rgba(140,243,255,0.85)')
+    ? 'rgba(255,222,126,0.95)'
     : ultReady
       ? `rgba(255,214,104,${(0.5 + 0.42 * pulse).toFixed(3)})`
-      : 'rgba(255,255,255,0.16)'
-  glass(g, x, y, 60, 42, 10, fill, rim, true)
+      : 'rgba(255,255,255,0.24)'
+  skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? gold : null)
+  // Top keycap badge (1/2/3/4)
+  keyCap(g, x + w / 2 + slant, y - 2, String(index + 1), active)
+  // Weapon glyph inside card
   const tone = active ? white : tint
-  type(g, index + 1, x + 12, y + 12, 12, active ? (id === 4 ? gold : blue) : tone)
-  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + 38, y + 18, 25, tone)
-  const resource = id === 3 && funded ? '✓' : id === 3 || id === 4 ? status(p, id, zh) :
-    id === 1 ? '' : '×' + arsenal[id].cost
-  if (resource) type(g, resource, x + 14, y + 29, 10.5, active ? white : tone, 'center', 25)
-  hairBar(g, x + 8, -7, 44, 2.5, level, active ? white : accent, 'rgba(255,255,255,0.16)', ultReady || active)
+  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2 + slant * 0.5, y + 20, 26, tone)
+  // Slim progress hairBar along bottom inside edge
+  hairBar(g, x + 6, y + h - 6, w - 10, 2.5, level, active ? gold : accent, 'rgba(255,255,255,0.16)', ultReady || active)
+  // Clear readable weapon name directly underneath the card
+  type(g, shortLabel(id, p.role, zh), x + w / 2, y + h + 11, 11.5, active ? white : 'rgba(220,238,248,0.84)', 'center', w + 6, active)
+}
+
+function shieldCard(g, p, opts, zh) {
+  const active = p.guard > 0
+  const side = p.guard || opts?.cover || 1
+  const x = -72, y = -126, w = 64, h = 40, slant = 10
+  const fill = active ? 'rgba(93,232,255,0.28)' : 'rgba(8,22,36,0.56)'
+  const rim = active ? 'rgba(140,243,255,0.95)' : 'rgba(255,255,255,0.24)'
+  skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? blue : null)
+  keyCap(g, x + w / 2 + slant, y - 2, 'F', active)
+  glyph(g, 11, x + w / 2 + slant * 0.5, y + 17, 21, active ? white : frost)
+  type(g, zh ? '盾牌' : 'SHIELD', x + w / 2 + slant * 0.35, y + 32, 10, active ? white : frost, 'center', 54)
+  const mode = !active ? 'OFF' : side === 1 ? 'L' : side === 2 ? 'R' : 'BOTH'
+  const sub = active
+    ? (zh ? (side === 1 ? '左盾 ON' : side === 2 ? '右盾 ON' : '雙盾 ON') : mode + ' ON')
+    : (zh ? 'G ' + (side === 1 ? '左' : side === 2 ? '右' : '雙') + ' · OFF' : 'G ' + (side === 1 ? 'L' : side === 2 ? 'R' : 'BOTH') + ' · OFF')
+  type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 76)
 }
 
 export function weapons(g, p, zh, opts, t = 0) {
   const pick = selection(p, opts, zh)
-  const { id, name, cost, icon, detail, available, bank } = pick
+  const { id, cost, available, bank } = pick
   const guarded = p.guard === 3
   const ammo = cost && !guarded
-  const accent = p.guard || p.stow ? blue : id === 4 ? gold : available ? blue : '#ffab72'
-  const x = -322
-  // Box-free floating weapon readout (Overwatch 2 / Marvel Rivals style).
-  glyph(g, icon, x + 40, -76, 40, p.stow ? frost : white)
-  type(g, name, x + 72, -84, 20, white, 'left', 142)
-  type(g, detail, x + 72, -64, 12, accent, 'left', 94)
-  if (bank === 1) {
-    if (p.sp >= 100) {
-      const pulse = opts?.reduced ? 0.95 : 0.72 + 0.28 * Math.sin(t * 5)
-      g.save()
-      g.globalAlpha = pulse
-      glass(g, x + 158, -73, 62, 18, 9, 'rgba(255,212,100,0.88)', 'rgba(255,244,196,0.9)', false)
-      type(g, 'SP 100%', x + 189, -64, 10.5, '#1b1404', 'center', 56, true)
-      g.restore()
-    } else {
-      type(g, 'SP ' + Math.floor(p.sp) + '%', x + 216, -64, 12, gold, 'right', 52)
-    }
-  }
+  const x = -346
+
+  // Big floating Marvel Rivals / Overwatch ammo readout above the weapon cards
   if (ammo) {
-    type(g, p.ammo, -38, -75, 36, available ? white : '#ffab72', 'right', 56, true)
-    type(g, '/ 12', -6, -71, 16, 'rgba(220,238,248,0.78)', 'right')
+    type(g, String(p.ammo), -134, -108, 36, available ? white : '#ffab72', 'right', 64, true)
+    type(g, '/ 12', -98, -104, 16, 'rgba(220,238,248,0.8)', 'right', 36)
+    // Segmented ammo cells under 12 / 12
+    const cells = 6, filled = Math.ceil((p.ammo / 12) * cells)
+    for (let i = 0; i < cells; i++) {
+      skewCard(g, -188 + i * 15, -88, 11, 5, 3,
+        i < filled ? (available ? white : '#ffab72') : 'rgba(255,255,255,0.18)', null, 0)
+    }
   } else {
     const reading = guarded ? Math.floor(p.boost) + '%' : status(p, id, zh)
-    type(g, reading, -6, -75, 25, id === 4 ? gold : white, 'right', 90, true)
-  }
-  if (g.createLinearGradient && g.fillRect) {
-    const rule = g.createLinearGradient(x + 16, 0, -4, 0)
-    rule.addColorStop(0, 'rgba(255,255,255,0)')
-    rule.addColorStop(0.35, 'rgba(255,255,255,0.22)')
-    rule.addColorStop(1, accent)
-    g.fillStyle = rule
-    g.fillRect(x + 16, -51, 302, 1)
+    type(g, reading, -98, -104, 26, id === 4 ? gold : white, 'right', 110, true)
   }
 
-  glass(g, x, -42, 58, 42, 10)
-  glass(g, x + 7, -35, 19, 17, 5, 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)', false)
-  type(g, 'Q', x + 16.5, -26.5, 12, blue)
-  type(g, 'ABC'[bank], x + 40, -26.5, 15, white)
+  // Dedicated [F] Shield Toggle card stacked cleanly above-right
+  shieldCard(g, p, opts, zh)
+
+  // Compact [R] Loadout Bank Switcher (換裝 A/B/C) on the left edge of the 4 cards
+  const bx = x, by = -62, bw = 56, bh = 44, slant = 10
+  skewCard(g, bx, by, bw, bh, slant, 'rgba(8,22,36,0.52)', 'rgba(93,232,255,0.34)', 1.1)
+  keyCap(g, bx + bw / 2 + slant, by - 2, 'R', false)
+  type(g, 'ABC'[bank], bx + bw / 2 + slant * 0.45, by + 20, 17, white, 'center', 36, true)
   for (let i = 0; i < 3; i++) {
-    hairBar(g, x + 10 + i * 13.5, -10, 10, 3, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
+    hairBar(g, bx + 9 + i * 13, by + bh - 8, 9, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
   }
+  type(g, zh ? '換裝' : 'BANK', bx + bw / 2, by + bh + 11, 11, frost, 'center', 54)
+
+  // 4 slanted weapon cards with icons & readable names underneath
   for (let i = 0; i < 4; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
 }
 

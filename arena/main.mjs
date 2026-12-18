@@ -72,6 +72,10 @@ const controls=input(view,{
   onCover(side){
     toast(t(['Left shield','Right shield','Both shields'],['左手盾','右手盾','雙手盾'])[side-1])
   },
+  onConsole(){
+    if(!game.cockpit)return
+    toast(game.toggleConsole()?t('3D cockpit console ON','實體駕駛艙 開啟'):t('Holo-Visor mode','極簡全息視窗'))
+  },
   onLens(){
     const labels=t(['Shoulder view','Wide view','Chase view'],['肩後視角','廣角視角','追蹤視角'])
     toast(labels[game.cycle()])
@@ -339,7 +343,7 @@ function battle(dt){
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
-  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
+  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,cockpitConsole:game.console,
     reduced:opts.reduced,online:!!cur.link,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
     hitches:profiler.hitches50,maxSpike:profiler.maxMs})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)

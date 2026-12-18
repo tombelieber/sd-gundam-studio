@@ -6,9 +6,9 @@ const directions = {
 export const banks = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 2, 4]]
 const keys = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'dive',
-  Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'swap',
-  ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'bank', KeyB: 'lens',
-  KeyF: 'guard', KeyG: 'cover', KeyX: 'stow'
+  Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
+  ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyB: 'lens',
+  KeyF: 'guard', KeyG: 'cover', KeyX: 'stow', KeyZ: 'console'
 }
 for (let n = 0; n <= 9; n++) keys['Digit' + n] = keys['Numpad' + n] = n || 10
 const padActions = ['jump', 'dive', null, 'cycle', 'boost', 'next', 'lock', 'fire',
@@ -50,10 +50,10 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onCycle, onLens, onCover, onPing, onMenu, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onCycle, onLens, onCover, onConsole, onPing, onMenu, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set()
   const selected = [2, 5, 9]
-  let bank = 0, lastBank = 0, last = 1, cover = 1, stow = false
+  let bank = 0, lastBank = 0, last = 1, cover = 1, stow = false, guardLatched = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1
   let touchX = 0, touchZ = 0, dash = null
@@ -68,7 +68,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onPing, onMenu, o
     dash = null
     lastPad = null
     ping = false
-    padX = chord = stow = false
+    padX = chord = stow = guardLatched = false
     triggers = {jump: trigger(), boost: trigger(), dive: trigger(), fire: trigger(), ping: trigger(), guard: trigger()}
   }
   reset()
@@ -92,17 +92,25 @@ export function pilotState({onScore, onCycle, onLens, onCover, onPing, onMenu, o
       if (name === 'score' && before !== !!held.size) onScore?.(!!held.size)
       if (name === 'score' || before === !!held.size) return
     } else if (triggers[name]) {
-      if (down && (name === 'guard' || name === 'fire')) stow = false
-      const before = triggers[name].held
-      triggers[name].set(source, down)
-      if (down && name === 'ping') {
-        triggers.ping.set(source, false)
-        ping = true
-        onPing?.()
-      } else if (name !== 'ping' && before === triggers[name].held) return
+      if (name === 'guard' && source === 'KeyF') {
+        if (!down) return
+        guardLatched = !guardLatched
+        if (guardLatched) stow = false
+        triggers.guard.set(source, guardLatched)
+      } else {
+        if (down && (name === 'guard' || name === 'fire')) stow = false
+        const before = triggers[name].held
+        triggers[name].set(source, down)
+        if (down && name === 'ping') {
+          triggers.ping.set(source, false)
+          ping = true
+          onPing?.()
+        } else if (name !== 'ping' && before === triggers[name].held) return
+      }
     } else if (down) {
       const oldWeapon = selected[bank], oldStow = stow
       if (Number.isInteger(name)) select(banks[bank][name - 1] ?? name)
+      if (name === 'ult') select(4)
       if (name === 'swap') select(last, lastBank)
       if (name === 'next') cycleWeapon(1, false)
       if (name === 'bank') {
@@ -116,6 +124,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onPing, onMenu, o
       if (name === 'stow' && !triggers.guard.held && !triggers.fire.held) stow = !stow
       if (name === 'lens') return onLens?.()
       if (name === 'cycle') return onCycle?.()
+      if (name === 'console') return onConsole?.()
       if (name === 'menu') return onMenu?.()
       if (selected[bank] === oldWeapon && oldStow === stow && !(name === 'cover' && triggers.guard.held)) return
     } else return
@@ -138,6 +147,8 @@ export function pilotState({onScore, onCycle, onLens, onCover, onPing, onMenu, o
     if (immediate) emit()
   }
   function releaseKeys() {
+    guardLatched = false
+    triggers.guard.set('KeyF', false)
     for (const code of pressed) {
       if (directions[code] || keys[code]) updateKey(code, false)
     }

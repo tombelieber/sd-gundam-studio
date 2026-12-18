@@ -109,6 +109,9 @@ export function drawTopControls(g, x, y, opts, state, zh = false) {
   if (state.flight && state.airspace) {
     items.push(['M', zh ? '地圖' : 'MAP'])
   }
+  if (opts.cockpit) {
+    items.push(['Z', zh ? '駕駛艙' : 'COCKPIT'])
+  }
 
   g.save()
   const h = 28

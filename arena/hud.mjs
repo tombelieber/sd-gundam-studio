@@ -7,7 +7,7 @@ import {matchLimits} from './flight-limits.mjs'
 import {radar} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
-import {weapons,compact} from './weapon-readout.mjs'
+import {weapons,compact,ultRing} from './weapon-readout.mjs'
 import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout} from './hud-tactical.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
@@ -56,18 +56,101 @@ function bearing(g,w,h,p,cam,zh){
   type(g,label,cx,cy+offset,15,blue,'center',len-14)
   g.restore()
 }
+// Subtle ~2% curved outer visor edge framing when in 1st-person Holo-Visor mode.
+function drawHoloVisorEdges(g,w,h){
+  if(!g.quadraticCurveTo)return
+  g.save()
+  const edge=Math.max(12,Math.min(26,w*0.018))
+  for(const side of [-1,1]){
+    const x0=side<0?0:w
+    const xi=side<0?edge:w-edge
+    g.beginPath()
+    g.moveTo(x0,h*0.18)
+    g.lineTo(xi,h*0.24)
+    g.quadraticCurveTo(xi+side*6,h*0.5,xi,h*0.76)
+    g.lineTo(x0,h*0.82)
+    g.closePath()
+    g.fillStyle='rgba(8,16,26,0.46)'
+    g.fill()
+    g.strokeStyle='rgba(148,224,255,0.22)'
+    g.lineWidth=1.2
+    g.stroke()
+  }
+  g.restore()
+}
+
+// Marvel Rivals-inspired curved peripheral reticle arcs:
+// Left ice-blue arc = Shield status/energy, Right gold arc = Boost / Ammo gauge.
+function drawReticleArcs(g,w,h,p,opts,zh){
+  if(!g.arc||w<670||h<460)return
+  const cx=w/2,cy=h/2
+  const r=Math.round(clamp(Math.min(w,h)*0.155,96,154))
+  const span=0.56
+  const segs=8,gap=0.025
+  const segSpan=(span*2-gap*(segs-1))/segs
+  g.save()
+
+  // Left arc: Shield (ice-blue, bright when active)
+  const shieldActive=p.guard>0
+  const shieldFill=shieldActive?Math.max(0.25,(p.boost??100)/100):((p.shield??0)>0?1:0.35)
+  const shieldFilled=Math.round(shieldFill*segs)
+  for(let i=0;i<segs;i++){
+    const a0=Math.PI-span+i*(segSpan+gap)
+    const a1=a0+segSpan
+    const lit=i<shieldFilled
+    g.beginPath()
+    g.arc(cx,cy,r,a0,a1)
+    g.strokeStyle=lit
+      ?(shieldActive?'rgba(128,236,255,0.92)':'rgba(130,210,248,0.42)')
+      :'rgba(140,180,210,0.16)'
+    g.lineWidth=shieldActive&&lit?5.5:4
+    g.stroke()
+  }
+  const coverSide=p.guard||opts?.cover||1
+  const sLabel=shieldActive
+    ?(zh?(coverSide===1?'左盾':coverSide===2?'右盾':'雙盾'):(coverSide===1?'SHIELD L':coverSide===2?'SHIELD R':'BOTH'))
+    :(zh?'盾牌':'SHIELD')
+  type(g,sLabel,cx-r-14,cy,10.5,shieldActive?blue:'rgba(188,218,234,0.64)','right',72)
+
+  // Right arc: Boost / Ammo (warm gold)
+  const boostFrac=clamp((p.boost??100)/100,0,1)
+  const boostFilled=Math.round(boostFrac*segs)
+  for(let i=0;i<segs;i++){
+    const a1=span-i*(segSpan+gap)
+    const a0=a1-segSpan
+    const lit=i<boostFilled
+    g.beginPath()
+    g.arc(cx,cy,r,a0,a1)
+    g.strokeStyle=lit
+      ?(boostFrac<0.25?'rgba(255,112,86,0.88)':'rgba(255,208,108,0.78)')
+      :'rgba(255,212,120,0.15)'
+    g.lineWidth=lit?5:4
+    g.stroke()
+  }
+  type(g,zh?'推進 / 彈藥':'BOOST / AMMO',cx+r+14,cy,10.5,'rgba(255,218,136,0.76)','left',96)
+  g.restore()
+}
+
+// Overwatch-clean box-free bottom-left telemetry + segmented HP/Armor bar.
 function velocity(g,p,weather,zh){
   const km=Math.round(Math.hypot(p.vx,p.vy,p.vz)*18)
   const alt=Math.round(5*(p.y+3))
-  const speed=Math.hypot(weather.windX,weather.windZ)
-  glass(g,0,-72,232,72,14)
-  type(g,km,18,-47,32,blue,'left',68,true)
-  type(g,'km/h',84,-44,14,'rgba(218,238,250,0.82)')
-  type(g,alt+' m',216,-47,26,'white','right',80,true)
-  type(g,zh?'高度':'ALT',134,-45,12,blue)
-  const name=weather.rain>.45?(zh?'雷雨':'STORM'):weather.night>.85?(zh?'夜景':'NIGHT'):weather.night>.4?(zh?'黃昏':'SUNSET'):zh?'晴':'CLEAR'
-  type(g,name,18,-17,13,'rgba(240,250,255,0.92)','left')
-  type(g,(zh?'風速 ':'WIND ')+speed.toFixed(1)+' m/s',216,-17,13,'rgba(206,236,252,0.82)','right')
+  type(g,String(km),2,-84,30,'#f6fdff','left',72,true)
+  type(g,'km/h',km>=100?68:km>=10?48:30,-81,13,'rgba(220,238,250,0.86)','left')
+  type(g,alt+' m',2,-54,24,'#f6fdff','left',96,true)
+  const hp=Math.max(0,Math.round(p.hp||0)),maxHp=Math.max(1,Math.round(p.maxHp||300))
+  type(g,'HP',2,-30,13,'rgba(218,238,250,0.82)','left',28)
+  type(g,String(hp),28,-31,20,'#f6fdff','left',56,true)
+  type(g,'/ '+maxHp,hp>=100?74:58,-30,13,'rgba(210,232,248,0.75)','left',54)
+  // Overwatch segmented white + cyan armor blocks
+  const segs=12,bw=14,gap=3,bh=13,by=-16
+  const filled=Math.ceil((hp/maxHp)*segs)
+  for(let i=0;i<segs;i++){
+    const x=i*(bw+gap)
+    const isCyan=i>=7
+    const col=i<filled?(isCyan?'rgba(93,232,255,0.92)':'rgba(246,253,255,0.95)'):'rgba(255,255,255,0.16)'
+    plate(g,x,by,bw,bh,col,3)
+  }
 }
 const fit=(g,x,y,s,draw)=>{
   g.save()
@@ -153,8 +236,10 @@ export function hud(canvas){
     }
     g.clearRect(0,0,w,h)
     if(opts.clean&&flight)return
+    if(opts.cockpit&&!opts.cockpitConsole)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
+    if(me.hp>0&&opts.cockpit&&!touch)drawReticleArcs(g,w,h,me,opts,zh)
     track.draw(g,lang)
     const stop = me.hp ? course(state, track.active) : null
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)
@@ -215,7 +300,7 @@ export function hud(canvas){
       plate(g,w/2-102,h*.29,200,28,ink)
       type(g,zh?'空域邊界，請轉向':'AIRSPACE LIMIT • TURN BACK',w/2,h*.29+14,15,gold)
     }
-    const compactCockpit=opts.cockpit&&w<900
+    const compactCockpit=opts.cockpit&&opts.cockpitConsole&&w<900
     const blocked = stop ? [layout?.tools, layout?.keys, layout?.fire, layout?.guard, layout?.stick].filter(Boolean) : null
     const reserve = stop ? (left, top, width, height) => blocked.push({ left, top, right: left + width, bottom: top + height }) : null
     if (reserve) {
@@ -236,8 +321,11 @@ export function hud(canvas){
       fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,cruising,opts))
       reserve?.(box.x - 146 * box.s, box.y, 292 * box.s, 41 * box.s)
     }else{
-      const size=opts.cockpit?Math.min(scale,(w*.30-pad)/332):scale
+      const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad)/332):scale
       fit(g,pad,h-pad,size,()=>cruising?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
+      if(!(opts.cockpit&&opts.cockpitConsole)){
+        fit(g,w/2,h-pad-46*size,size,()=>ultRing(g,me,zh,t,opts.reduced))
+      }
       fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts,t))
       reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
     }

@@ -89,7 +89,7 @@ test('slot swap, wheel wrap and ping only emit once per press', () => {
   c.cycleWeapon(1)
   assert.equal(c.weapon, 1)
   c.key('KeyR', true)
-  assert.equal(c.weapon, 10)
+  assert.equal(c.weapon, 5)
   c.key('KeyT', true)
   assert.equal(c.sample(.01).ping, true)
   c.key('KeyT', true)
