@@ -1,4 +1,5 @@
 import {authRequest,readEntry} from './auth.mjs'
+import {telemetryRequest} from './telemetry.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {route} from './network-route.mjs'
@@ -26,6 +27,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/auth/')) return authRequest(request,env)
+    if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
+      return telemetryRequest(request, env)
+    }
     if (!url.pathname.startsWith('/battle/')) {
       return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', {status: 404})
     }

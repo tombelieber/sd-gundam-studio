@@ -18,6 +18,7 @@ import {hangar,turntable} from './hangar.mjs'
 import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
 import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
+import {createTelemetryClient} from './telemetry-client.mjs'
 import {preferences} from './options.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
@@ -36,7 +37,8 @@ const pilot=()=>session.state.players[session.id]
 const monitor=cadence()
 const profiler=createFrameProfiler()
 profiler.installObservers()
-window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset()}
+const telemetry=createTelemetryClient(profiler)
+window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.link?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
 const controls=input(view,{
@@ -65,6 +67,7 @@ const menu=hangar(opts,paths,{
   networkRoute:()=>session?.link?.routeInfo(),
   frameReport:()=>profiler.report(),
   resetFrameReport:()=>profiler.reset(),
+  telemetryStatus:()=>telemetry.status(),
   status:()=>({
     online:!!session?.link,flight:session?.state?.flight,room:session?.room,
     chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
@@ -104,6 +107,7 @@ function disconnect(){
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
 function leave(){
+  telemetry.flush('session-end')
   profiler.endSession(true,'leave')
   disconnect()
   session=null
@@ -220,6 +224,7 @@ async function launch(mode,room,account){
 }
 
 function result(state,me){
+  telemetry.flush('session-end')
   profiler.endSession(true,'finish')
   session.finished=true
   disconnect()
@@ -255,12 +260,14 @@ addEventListener('keydown',e=>{
 })
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&active()&&!session.paused)telemetry.flush('session-end')
   profiler.resetGap()
   session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(document.hidden)pause()
   last=0
 })
 addEventListener('pagehide',()=>{
+  if(active())telemetry.flush('session-end')
   if(session)leave()
 })
 function resize(){
@@ -335,7 +342,10 @@ function frame(now){
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
     }
-    if(profile)profiler.endFrame(performance.now(),game.renderer.info,pilot(),game.pendingUploads?.())
+    if(profile){
+      profiler.endFrame(performance.now(),game.renderer.info,pilot(),game.pendingUploads?.())
+      telemetry.tick(dt,true)
+    }
   }
   requestAnimationFrame(frame)
 }
@@ -354,6 +364,7 @@ el('retry').onclick=()=>location.reload()
 view.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
   profiler.noteContextLost()
+  telemetry.flush('contextlost')
   if(session)leave()
   failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))
 })
@@ -371,7 +382,7 @@ async function init(){
     preparePrograms(game.renderer,()=>!session,window,4000)
     el('loading').style.opacity='0'
     el('loading').ariaBusy='false'
-    setTimeout(()=>{el('loading').hidden=true;menu.ready()},350)
+    setTimeout(()=>{el('loading').hidden=true;menu.ready();telemetry.scheduleCrashUpload()},350)
   })
   if(window.firstPlay){
     // Backfill only the startup files. Neighbourhoods are cached as they stream in.

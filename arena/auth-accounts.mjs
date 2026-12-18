@@ -1,5 +1,6 @@
 import {DurableObject} from 'cloudflare:workers'
 import {createStore} from './auth-store.mjs'
+import {createTelemetryStore, WINDOWS} from './telemetry-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
@@ -16,7 +17,10 @@ function callsign(raw) {
 export class PilotAccounts extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env)
+    this.storage=ctx.storage
     this.db=createStore(ctx.storage)
+    this.monitors=new Map()
+    this.telemetryStore=null
     this.salt=ctx.storage.kv.get('rate-salt')
     if(!this.salt){
       this.salt=token()
@@ -86,5 +90,74 @@ export class PilotAccounts extends DurableObject {
   async logout(digest) {
     await this.#notify(this.db.drop(digest))
     return {pilot:null}
+  }
+
+  #telemetry() {
+    if(!this.telemetryStore)this.telemetryStore=createTelemetryStore(this.storage)
+    return this.telemetryStore
+  }
+
+  ingestTelemetry(sample, clientHash) {
+    const result=this.#telemetry().ingest(sample, clientHash)
+    if(result?.accepted&&this.monitors.size){
+      const cache=new Map()
+      for(const [sock,meta] of this.monitors){
+        try{
+          let summary=cache.get(meta.win)
+          if(!summary){
+            summary=this.#telemetry().summary(meta.win)
+            cache.set(meta.win,summary)
+          }
+          sock.send(JSON.stringify({type:'update',summary,event:result.event}))
+        }catch{
+          this.monitors.delete(sock)
+          try{sock.close(1011)}catch{}
+        }
+      }
+    }
+    return result
+  }
+
+  queryTelemetry(windowKey='24h') {
+    return this.#telemetry().summary(windowKey)
+  }
+
+  fetch(request) {
+    const url=new URL(request.url)
+    if(url.pathname!=='/telemetry/stream'||request.headers.get('Upgrade')?.toLowerCase()!=='websocket'){
+      return new Response('Not found',{status:404})
+    }
+    const reqWin=url.searchParams.get('window')||'24h'
+    const win=Object.hasOwn(WINDOWS,reqWin)?reqWin:'24h'
+    if(this.monitors.size>=16){
+      const oldest=this.monitors.keys().next().value
+      this.monitors.delete(oldest)
+      try{oldest.close(1000,'Replaced')}catch{}
+    }
+    const [client,server]=Object.values(new WebSocketPair())
+    const meta={win}
+    this.monitors.set(server,meta)
+    server.accept()
+    const drop=()=>{this.monitors.delete(server)}
+    server.addEventListener('close',drop)
+    server.addEventListener('error',drop)
+    server.addEventListener('message',event=>{
+      if(typeof event.data!=='string'||event.data.length>64){
+        drop()
+        try{server.close(1008,'Invalid control frame')}catch{}
+        return
+      }
+      try{
+        const msg=JSON.parse(event.data)
+        if(msg&&typeof msg.window==='string'&&Object.hasOwn(WINDOWS,msg.window)){
+          meta.win=msg.window
+          server.send(JSON.stringify({type:'summary',summary:this.#telemetry().summary(meta.win)}))
+        }
+      }catch{}
+    })
+    try{
+      server.send(JSON.stringify({type:'init',summary:this.#telemetry().summary(meta.win)}))
+    }catch{drop()}
+    return new Response(null,{status:101,webSocket:client})
   }
 }

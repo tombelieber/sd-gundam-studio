@@ -538,6 +538,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     },
     get hitches50() { return hitches50 },
     get freezes120() { return freezes120 },
+    get freezes250() { return freezes250 },
     get maxMs() { return maxMs },
     get previousCrash() { return previousUncleanSession }
   }

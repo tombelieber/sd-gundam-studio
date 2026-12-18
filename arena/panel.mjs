@@ -177,7 +177,7 @@ export function panel(options,actions,paths){
     }
     if(hasHitches){
       el('hitchDetails').onclick=()=>hitchPanel({
-        show,t,button,el,read:actions.frameReport,reset:actions.resetFrameReport,toast,
+        show,t,button,el,read:actions.frameReport,reset:actions.resetFrameReport,sync:actions.telemetryStatus,toast,
         back(){settings(done);el('hitchDetails')?.focus()}
       })
     }
@@ -281,7 +281,7 @@ export function panel(options,actions,paths){
     el('tune').onclick=()=>settings(again)
     if(actions.frameReport){
       el('pauseHitches').onclick=()=>hitchPanel({
-        show,t,button,el,read:actions.frameReport,reset:actions.resetFrameReport,toast,
+        show,t,button,el,read:actions.frameReport,reset:actions.resetFrameReport,sync:actions.telemetryStatus,toast,
         back(){pause();el('pauseHitches')?.focus()}
       })
     }

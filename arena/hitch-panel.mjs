@@ -68,7 +68,7 @@ export function renderCrashBanner(t, crash) {
     heap + (lastEv ? ' · ' + escapeHtml(lastEv) : '') + '</span></div>'
 }
 
-export function hitchPanel({ show, t, button, el, read, reset, back, toast }) {
+export function hitchPanel({ show, t, button, el, read, reset, sync, back, toast }) {
   const details = t(
     ['FPS / P50 / P95', 'Max freeze / P99', 'Hitches >33 / >50 / >120', 'GPU Progs / Tex / Geo', 'Draw calls / Tris', 'JS heap / Graphics'],
     ['FPS / P50 / P95', '最長凍結 / P99', '卡頓 >33 / >50 / >120', 'GPU 程式／紋理／幾何', '繪製呼叫／三角形', 'JS 記憶體／畫質']
@@ -81,6 +81,7 @@ export function hitchPanel({ show, t, button, el, read, reset, back, toast }) {
     '<div id="hitchReport">' +
     '<div id="hitchCrash"></div>' +
     '<p id="hitchGuide"></p>' +
+    '<p id="hitchSync"></p>' +
     '<dl>' + details.map(name => '<div><dt>' + name + '</dt><dd></dd></div>').join('') + '</dl>' +
     '<table><caption>' + t('Frame phase breakdown · ms', '每幀各階段耗時 · 毫秒') + '</caption>' +
     '<thead><tr><th scope="col">' + t('Phase', '階段') + '</th><th scope="col">P95</th><th scope="col">Max</th></tr></thead>' +
@@ -90,7 +91,8 @@ export function hitchPanel({ show, t, button, el, read, reset, back, toast }) {
     '<table><caption>' + t('Captured freezes & worst spikes (>33 ms)', '已擷取凍結及峰值卡頓 (>33 ms)') + '</caption>' +
     '<thead><tr><th scope="col">' + t('Cause', '原因') + '</th><th scope="col">Total</th><th scope="col">JS / Gap</th><th scope="col">' + t('Tag', '標記') + '</th></tr></thead>' +
     '<tbody id="hitchSpikes"></tbody></table>' +
-    '<p id="hitchNote">' + t('Rolling buffer on-device. Numeric/enum telemetry only; zero pilot or room IDs.', '本機循環緩衝紀錄，只含數值及狀態代碼，唔含機師或房間個人資料。') + '</p>' +
+    '<p id="hitchNote">' + t('Auto-uploads anonymous telemetry every 20s & on freeze/exit. Zero pilot or room IDs.', '系統每 20 秒及於凍結／離場時自動匿名回傳健康遙測，唔含機師或房間個人資料。') + '</p>' +
+    '<a class="ghost hitch-monitor" href="/monitor" target="_blank" rel="noopener">' + t('Open live health monitor', '開啟即時健康監控台') + '</a>' +
     '<div class="panel-row">' + button('hitchBack', t('Back', '返回')) + button('hitchReset', t('Clear', '清除紀錄')) + '</div>' +
     '<div class="panel-row">' + button('hitchExport', t('Save JSON', '儲存 JSON')) + button('hitchCopy', t('Copy report', '複製報告'), true) + '</div>' +
     '<p role="status" id="hitchSaved"></p></div>', back)
@@ -102,6 +104,13 @@ export function hitchPanel({ show, t, button, el, read, reset, back, toast }) {
     const report = read?.()
     el('hitchCrash').innerHTML = renderCrashBanner(t, report?.previousUncleanSession)
     el('hitchGuide').textContent = hitchVerdict(t, report)
+    const syncState = sync?.()
+    if (el('hitchSync')) {
+      el('hitchSync').textContent = syncState
+        ? t('Auto-monitoring active · Synced ' + syncState.sentCount + ' report(s)',
+            '自動健康監測運作中 · 已自動回傳 ' + syncState.sentCount + ' 次')
+        : ''
+    }
     if (!report) return
     fields[0].textContent = (report.fpsAvg || '—') + ' / ' + roundStr(report.total.p50, 'ms') + ' / ' + roundStr(report.total.p95, 'ms')
     fields[1].textContent = roundStr(report.maxMs, ' ms') + ' / ' + roundStr(report.total.p99, ' ms')
