@@ -48,23 +48,29 @@ function append(parent, tag, cls, text) {
   return el
 }
 
-function renderPills(container, meta) {
+function renderPills(container, meta, includeOccupancy = true) {
   container.replaceChildren()
   const items = [
-    meta.code ? meta.kind + ' ' + meta.code : meta.kind,
+    meta.code ? meta.kind + ' · ' + meta.code : meta.kind,
     meta.route,
-    meta.pilots + ' / ' + meta.cap,
+    includeOccupancy ? meta.pilots + ' / ' + meta.cap : '',
     meta.ping
   ].filter(Boolean)
   for (const label of items) append(container, 'span', 'pill', label)
+}
+
+function appendRoleBadge(parent) {
+  const badge = append(parent, 'span', 'role-badge')
+  const role = append(badge, 'span', 'role')
+  role.setAttribute('role', 'img')
+  return role
 }
 
 function row(body, copy) {
   const tr = append(body, 'tr')
   const pilot = append(append(tr, 'th'), 'div', 'pilot')
   pilot.parentElement.scope = 'row'
-  const role = append(pilot, 'span', 'role')
-  role.setAttribute('role', 'img')
+  const role = appendRoleBadge(pilot)
   const name = append(pilot, 'bdi', 'name')
   const tag = append(pilot, 'span', 'tag')
   const cells = stats.map(() => append(tr, 'td'))
@@ -128,7 +134,10 @@ function createRoomView(root, copy, lang, pvp) {
   const panel = append(root, 'div', 'panel')
   panel.lang = lang
   const titleBar = append(panel, 'div', 'live-title stand-room-bar')
-  const titleText = append(titleBar, 'span', 'room-title')
+  const titleGroup = append(titleBar, 'span', 'room-heading')
+  const beacon = append(titleGroup, 'span', 'beacon')
+  beacon.setAttribute('aria-hidden', 'true')
+  const titleText = append(titleGroup, 'span', 'room-title')
   const pills = append(titleBar, 'span', 'room-pills')
 
   const card = append(panel, 'div', pvp ? 'room stand-room-pvp' : 'room')
@@ -136,6 +145,9 @@ function createRoomView(root, copy, lang, pvp) {
   append(cap, 'strong', '', copy.rosterTitle)
   append(cap, 'span', 'status', pvp ? copy.pvpSub : copy.peacefulSub)
   const count = append(cap, 'span', 'score')
+  const countNow = document.createElement('em')
+  const countCap = document.createElement('small')
+  count.append(countNow, countCap)
   append(append(card, 'div', 'meter'), 'div').style.transform = 'scaleX(1)'
 
   const scroll = append(card, 'div', 'room-scroll')
@@ -156,8 +168,9 @@ function createRoomView(root, copy, lang, pvp) {
   return (state, me, room) => {
     const meta = formatRoomMeta(state, room, lang)
     write(titleText, meta.title)
-    renderPills(pills, meta)
-    write(count, meta.pilots + ' / ' + meta.cap)
+    renderPills(pills, meta, false)
+    write(countNow, meta.pilots)
+    write(countCap, '/ ' + meta.cap)
     const {rows, hidden} = collectRoomRoster(state, me, 24)
     const frag = document.createDocumentFragment()
     for (const entry of rows) {
@@ -170,9 +183,8 @@ function createRoomView(root, copy, lang, pvp) {
       th.scope = 'row'
       const pilot = append(th, 'div', 'pilot')
       const roleIndex = Number.isInteger(player.role) && player.role >= 0 && player.role < copy.roles.length ? player.role : 0
-      const role = append(pilot, 'span', 'role')
+      const role = appendRoleBadge(pilot)
       role.dataset.role = roleIndex
-      role.setAttribute('role', 'img')
       role.title = copy.roles[roleIndex]
       role.setAttribute('aria-label', role.title)
       append(pilot, 'bdi', 'name', player.name || copy.pilotFallback + ' #' + (player.id + 1))
