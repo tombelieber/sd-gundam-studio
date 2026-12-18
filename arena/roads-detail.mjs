@@ -130,16 +130,23 @@ export function coach(rail=false) {
     }
     b.box(0,1.215,-.55,.036,.025,.077,METAL,0x6a767b)
   } else {
-    // Twin fan housings, access covers and longitudinal roof seams.
-    for (const zz of [-.624,.421]) {
-      b.box(0,.837,zz,.281,.062,.303,METAL,0x66727a)
-      b.top(0,.871,zz,.241,.259,TRIM,0xdbe5e8,11)
+    // HK Enviro500 stepped HVAC fairing, twin condenser fans, hatches, safety rails and corner pips.
+    b.box(0,.834,.46,.31,.048,.28,BODY,paint)
+    b.box(0,.848,.24,.32,.068,.36,METAL,0x6f7b82)
+    b.box(0,.845,-.22,.33,.064,.76,METAL,0x58656d)
+    for (const zz of [-.44,-.02]) {
+      b.top(0,.879,zz,.25,.26,TRIM,0xd8e2e6,11)
     }
-    for (const zz of [-.934,-.151,.858]) {
-      b.box(0,.83,zz,.244,.032,.174,METAL,0x737772)
-      b.top(0,.85,zz,.196,.126,METAL,0x465358)
+    for (const zz of [.78,-.88]) {
+      b.box(0,.826,zz,.185,.022,.165,METAL,0x7d8583)
+      b.top(0,.838,zz,.145,.125,TRIM,0x3c484e)
     }
-    for(let j=0;j<10;j++) b.top(0,.819,-.99+j*.222,.405,.005,TRIM,0x404a50)
+    for (const s of [-1,1]) {
+      b.box(s*.168,.844,-.22,.012,.042,.68,TRIM,0x29343b)
+      b.box(s*.206,.824,0,.012,.018,2.02,TRIM,0x39444b)
+      b.end(z+.004,s*.185,.795,.028,.016,HEAD,0xffb85c)
+      b.end(-z-.004,s*.185,.795,.028,.016,TAIL,0xff2a14)
+    }
   }
   return b.geometry()
 }

@@ -117,9 +117,29 @@ function detail(c,i) {
     case tile.doors:
     case tile.back: cargo(c,i===tile.doors); break
     case tile.side:
+      bar(c,0,0,512,18,'#00000040')
+      bar(c,0,18,18,218,'#00000038')
+      bar(c,494,18,18,218,'#00000038')
+      bar(c,0,234,512,22,'#00000046')
+      seam(c,18,17,476,2)
+      seam(c,18,233,476,2)
+      for(let i=0;i<19;i++) {
+        const x=20+i*24.8
+        bar(c,x,20,10,212,'#00000048')
+        bar(c,x+10,20,4,212,'#0000001e')
+        bar(c,x+14,20,6,212,'#ffffff36')
+      }
+      for(const x of [152,308]) {
+        bar(c,x-2,237,56,16,'#ffffff26')
+        bar(c,x,239,52,14,'#141c21')
+      }
+      bar(c,18,148,476,14,'#ffffffcc')
+      bar(c,18,162,476,3,'#1f2c33aa')
+      warning(c,4,10,14,14)
+      warning(c,494,10,14,14)
       label(c,'VHXU  042139  1',366,36,16,'#ffffff')
       label(c,'45G1',366,58,14,'#ffffff')
-      for(let i=0;i<20;i++) bar(c,(i+.52)*25.6,0,12,256,'#00000030')
+      label(c,'HIGH CUBE',366,76,10,'#fae19d')
       break
     case tile.ident:
       bar(c,0,0,512,256,'#ffe7b1')

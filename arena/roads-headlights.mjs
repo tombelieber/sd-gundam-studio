@@ -31,8 +31,8 @@ export const vertexShader=shared+/* glsl */ `
     float braking=lightAxis.w<0.?1.:0.;
     float height=bus?.149:tram?.145:.121;
     vec3 lamp=centre+forward*(lengthZ+.009)*signZ+vec3(0.,height,0.);
-    float dim=rear ? .57+.66*braking : .96;
-    vec3 tint=rear?vec3(1.,.018,.006):vec3(1.,.886,.71);
+    float dim=rear ? .57+.66*braking : (bus ? .84 : .88);
+    vec3 tint=rear?vec3(1.,.018,.006):(bus?vec3(1.,.835,.61):vec3(.96,.935,.865));
     if (!vehicle) {
       lamp=centre;
       float type=-lengthZ;
@@ -159,10 +159,10 @@ export const fragmentShader=shared+/* glsl */ `
       shade=(.47*contact+.26*tyre+.27*projected*(1.-uRoadNight))*energy.w;
     } else if (shape.x>1.5 && shape.x<2.5) {
       float r=length(st);
-      float aura=pow(max(0.,1.-r),3.1);
+      float aura=pow(max(0.,1.-r),3.4);
       float core=1.-smoothstep(.014,.143,r);
       float glint=exp(-abs(st.y)*40.)*max(0.,1.-abs(st.x));
-      energyScale=.405*aura+.88*core+glint*(.068+.14*shape.w);
+      energyScale=.34*aura+.86*core+glint*(.062+.13*shape.w);
     } else {
       vec2 grain=vec2(0.);
       if (uPaved && uRoadQuality>1.5) {
@@ -173,10 +173,11 @@ export const fragmentShader=shared+/* glsl */ `
         float v=st.y;
         float x=abs(st.x+grain.x*.14);
         float rear=shape.z;
-        float beam=1.-smoothstep(.005,.118+v*.42+shape.y,x);
-        float pair=1.-smoothstep(.005,.056+v*.26,abs(x-shape.y));
+        float curb=mix(1.,1.18,smoothstep(-.05,.25,-st.x))*(1.-rear)+rear;
+        float beam=1.-smoothstep(.005,(.118+v*.42+shape.y)*curb,x);
+        float pair=1.-smoothstep(.005,(.056+v*.26)*mix(1.,1.08,curb-1.),abs(x-shape.y));
         float spread=(.112*beam+.114*pair)*smoothstep(.0,.27,v)*(1.-smoothstep(.19,.98,v));
-        float scatter=clamp(.93+grain.y*3.7+grain.x*1.9,.45,1.5);
+        float scatter=clamp(.88+grain.y*4.2+grain.x*2.3,.38,1.55);
         energyScale=spread*scatter*(.78+.58*damp)*(1.-rear*.28);
       } else {
         float x=abs(abs(st.x+grain.x*.23)-abs(shape.y));
@@ -185,7 +186,7 @@ export const fragmentShader=shared+/* glsl */ `
         float halo=exp(-pow(x/(width*2.15),2.));
         float breakUp=clamp(.91+grain.x*4.68+grain.y*5.,.11,1.93);
         float tail=1.-smoothstep(.03,1.,abs(st.y+grain.x*.53));
-        energyScale=(.57*core+.265*halo)*tail*breakUp*(.047+.95*damp);
+        energyScale=(.62*core+.24*halo)*tail*breakUp*(.055+.98*damp);
       }
     }
     gl_FragColor=vec4(energy.rgb*(energy.w*energyScale),min(.95,shade));

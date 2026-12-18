@@ -32,32 +32,38 @@ const fragment = /* glsl */`
 `
 
 export const drops = [common + /* glsl */`
+  varying float depthLayer;
   void main(){
     q=position.xy;
     float span=seed.w<.28 ? 19. : (seed.w<.73 ? 42. : 97.);
+    depthLayer=seed.w<.28 ? 1. : (seed.w<.73 ? .5 : 0.);
     float fall=12.+grain.y*8.;
     float drag=.6+grain.z*.38;
     vec3 offset=wrap(seed.xyz*span+vec3(drift.x*drag,-clock*fall,drift.y*drag),span);
     vec3 p=eye(offset);
     float distanceToView=length(offset);
     vec3 v=eye(vec3(wind.x*drag,-fall,wind.y*drag) - velocity);
-    // Each streak integrates terminal motion relative to the moving camera.
-    // Limit angular length for close passes so the pilot can still read aim.
-    float exposure=min(.018+.019*grain.x,.055*distanceToView/max(.1,length(v)));
+    // Differentiate near crisp droplets, mid streaks and far misty squall curtains.
+    float baseExp=min(.018+.019*grain.x,.055*distanceToView/max(.1,length(v)));
+    float exposure=baseExp*mix(1.35,1.,step(.25,depthLayer));
     vec3 tail=v*(.5*exposure);
-    float radius=max(.0035,-p.z*.00185/projectionMatrix[1][1])*(.76+.64*grain.z);
+    float layerRad=depthLayer>.75 ? (.74+.45*grain.z) : (depthLayer>.25 ? (.82+.52*grain.z) : (1.65+1.15*grain.z));
+    float radius=max(.0035,-p.z*.00185/projectionMatrix[1][1])*layerRad;
     vec2 side=perpendicular(v,p);
     p+=tail*q.y;
     p.xy+=side*q.x*radius;
     float visible=smoothstep(1.,3.8,distanceToView)*(1.-smoothstep(.34,.5,distanceToView/span));
-    power=(.115+.36*grain.z)*visible*rainAmount;
+    float layerAlpha=depthLayer>.25 ? 1. : .46;
+    power=(.115+.36*grain.z)*visible*rainAmount*layerAlpha;
     gl_Position=projectionMatrix*vec4(p,1.);
   }
 `,fragment + /* glsl */`
+  varying float depthLayer;
   void main(){
-    float edge=1.-abs(q.x);
-    float trail=(1.-q.y*q.y)*(.74+.24*q.y);
-    light(vec3(.67,.82,.98),edge*trail);
+    float edge=pow(max(0.,1.-abs(q.x)),mix(1.15,1.85,depthLayer));
+    float trail=smoothstep(-1.,.18,q.y)*smoothstep(1.,.32,q.y)*(.68+.32*q.y);
+    vec3 tint=mix(vec3(.50,.63,.75),vec3(.75,.88,.99),depthLayer);
+    light(tint,edge*trail);
   }
 `]
 

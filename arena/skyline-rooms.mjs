@@ -226,10 +226,18 @@ vec3 roomLight(vec2 uv,vec2 pitch,vec3 gaze,float seed,float variation,
   float occupied = smoothstep(threshold-.065,threshold+.10,schedule);
   if (lobby || shop) occupied = max(occupied,.49+unit*.4);
   float brightness = .55+.68*fract(33.47*unit);
+  float flatTemp = fract(unit * 41.73 + variation * .37);
+  float tvGlow = apartment ? step(.90, flatTemp) : 0.;
+  if (apartment) brightness = mix(.38 + .94 * fract(33.47 * unit), .32 + .28 * variation, tvGlow);
   float dark = smoothstep(.57,1.,climate.y);
   float activity = occupied*brightness*(.024+climate.x*.12+climate.y*.24+dark*.42);
   vec3 lamp = mix(vec3(1.,.47,.17),vec3(.68,.85,1.),smoothstep(.22,.71,suite));
-  if (apartment) lamp=mix(lamp,vec3(1.,.52,.26),.73);
+  if (apartment) {
+    if (flatTemp < .36) lamp = mix(vec3(.78,.90,1.),vec3(.94,.97,1.),flatTemp/.36);
+    else if (flatTemp < .76) lamp = mix(vec3(1.,.64,.30),vec3(1.,.50,.20),(flatTemp-.36)/.40);
+    else if (flatTemp < .90) lamp = vec3(.98,.87,.70);
+    else lamp = vec3(.36,.64,.98);
+  }
   if (shop || lobby) lamp=mix(lamp,vec3(1.,.68,.39),.41);
   float stock = (.068+.131*unit)*(1.-climate.y*.92);
   float background = .006+.019*climate.x+.11*climate.y;
@@ -261,7 +269,7 @@ vec3 roomLight(vec2 uv,vec2 pitch,vec3 gaze,float seed,float variation,
       screen = max(screen,curtain*smoothstep(.23,.51,unit));
       float cloth = 1.-smoothstep(.022,.091,fwidth(uv.x));
       float folds = .77+.18*cos(blind.x*69.)*cloth;
-      vec3 dye = mix(vec3(.37,.56,.61),vec3(1.,.94,.82),variation);
+      vec3 dye = mix(vec3(.34,.50,.58),vec3(.96,.89,.76),fract(variation*2.31+unit*.47));
       float lampDistance = distance(blind,vec2(.27+.41*variation,.39));
       transmission = folds*(.89-.67*smoothstep(.0,.74,lampDistance));
       linen = dye*folds*stock*(.58+1.78*fract(unit*16.31));

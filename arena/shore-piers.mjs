@@ -30,7 +30,8 @@ export function terminals(box, gable, fittings) {
     const { w, d, cx, cz, yaw, c, s } = dimensions(lot)
     const gate = index + 2, heritage = gate >= 7, levels = heritage ? 3 : 2
     const steel = heritage ? 0x365b57 : 0x345464
-    const roof = heritage ? 0x598486 : [0x828d89,0x7a8584,0xa3adad,0xb4b2a5,0x9da9b0][index]
+    const roof = heritage ? 0x598486 : [0x4c6b72,0x54776f,0x5f7680,0x6b7b75,0x526e79][index]
+    const accent = heritage ? steel : [0x2f7d6e,0x2f6c88,0x3b7a68,0x8b6e3c,0x366d7e][index]
     const eaves = h - (heritage ? .52 : .21)
     const bay = (eaves + .916) / levels
     const at = (u,v,k) => [x+c*(u+cx)+s*(k+cz),v,z-s*(u+cx)+c*(k+cz)]
@@ -57,6 +58,7 @@ export function terminals(box, gable, fittings) {
     }
     // A slim fascia at the eaves and separate drip edge project past the colonnade.
     part(0,eaves-.04,0,w+.18,.105,d+.18,steel)
+    if (!heritage) part(0,eaves-.08,0,w+.22,.052,d+.2,accent)
     part(0,eaves+.035,0,w+.26,.044,d+.23,0xadc3ba)
     for (const sign of [-1,1]) {
       const end=sign*(d*.5-.042)
@@ -84,11 +86,18 @@ export function terminals(box, gable, fittings) {
       part(0,h+.022,0,w*.362,.064,d*.917,0x668685,2)
       part(0,h+.058,0,.09,.041,d*.95,0x879995,4)
     } else {
-      part(0,h-.13,0,w+.13,.09,d,roof,2)
-      const z = -.17*d
-      part(0,h-.064,z,w*.51,.09,d*.31,0x4a6169,4)
-      for (let i=-2;i<=2;i++) part(0,h-.018,z+.97*i,w*.51,.023,.036,ivory)
-      for (const k of [-1,1]) part(k*w*.432,h-.05,0,.07,.1,d,ivory)
+      for (const k of [-1,1]) {
+        const pitch = -k*Math.atan(.44/w)
+        part(k*w*.25,h-.11,0,w*.5+.14,.065,d+.14,roof,2,pitch)
+      }
+      part(0,h+.01,0,.14,.04,d+.1,0xa8b5b2,4)
+      const z = -.04*d
+      part(0,h+.01,z,w*.34,.1,d*.52,0x253e48,1)
+      part(0,h+.075,z,w*.38,.035,d*.54,0x9aa9a6,4)
+      part(0,h-.03,z,w*.26,.025,d*.48,0xffd596,0,0,true)
+      for (const sign of [-1,1]) {
+        part(0,eaves-.18,sign*(d*.46),w*.84,.16,.08,0x233b44,1)
+      }
     }
     shipwright(fittings, {at,w,d,h,gate,heritage,levels,eaves,bay})
   }
