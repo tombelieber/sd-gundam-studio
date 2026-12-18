@@ -1,5 +1,6 @@
 import { Vector4 } from 'three'
 import { surveyAtlas } from './survey-format.mjs'
+import { decodeWingInWorker } from './survey-worker.mjs'
 
 const MAX_BYTES = 1650000
 const WIDTH = 2048
@@ -13,6 +14,17 @@ const EAST_RECT = Object.freeze([544, -120, 256, 320])
 export async function loadWing(spec, signal) {
   signal?.throwIfAborted()
   if (!spec || typeof spec.url !== 'string' || !spec.url.trim()) throw new TypeError('Invalid wing spec')
+  const workerJob = decodeWingInWorker(spec.url, MAX_BYTES, WIDTH, HEIGHT, signal)
+  if (workerJob) {
+    try {
+      const { bitmap } = await workerJob
+      const map = surveyAtlas(bitmap)
+      map.flipY = true
+      return map
+    } catch (error) {
+      if (!error?.workerUnavailable) throw error
+    }
+  }
   const res = await fetch(spec.url, { signal, mode: 'same-origin' })
   if (!res.ok) throw new Error(`Wing fetch failed (${res.status})`)
   if (Number(res.headers.get('content-length')) > MAX_BYTES) throw new Error('Wing too large')

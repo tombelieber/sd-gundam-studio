@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 
 const byDist=(a,b)=>a.d-b.d
 
@@ -266,8 +267,10 @@ export function closeTrees(group,trees,sites,wind,random) {
       near.setColorAt(k,tint.multiplyScalar(light))
     }
     flags.needsUpdate=true
-    near.instanceMatrix.needsUpdate=true
-    if(near.instanceColor)near.instanceColor.needsUpdate=true
+    if(near.count>0){
+      uploadRange(near.instanceMatrix,near.count*16)
+      if(near.instanceColor)uploadRange(near.instanceColor,near.count*3)
+    }
   }
   return {setQuality:change,update}
 }

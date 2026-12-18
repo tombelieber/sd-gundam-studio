@@ -6,6 +6,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
 import { occlusion } from './occlusion.mjs'
+import { padJsonHeader } from './zero-copy.mjs'
 import { bakeActions } from './bake-motion.mjs'
 import { bakePaint } from './bake-paint.mjs'
 import { puppet } from '../motion-player.js'
@@ -120,7 +121,7 @@ export async function bakeRig(path) {
   }
   const motion=bakeActions(actor,()=>frame(links),rest,links.map(l=>l.parent?.id??-1))
   const manifest={version:3,shellPaint,top,bottom,poses,motion,links:links.map(l=>[l.name,l.parent?.id??-1]),counts:buffers.map(b=>b.length)}
-  const header=Buffer.from(JSON.stringify(manifest))
+  const header=Buffer.from(padJsonHeader(JSON.stringify(manifest)))
   const len=Buffer.alloc(4)
   len.writeUInt32LE(header.length)
   const data=Buffer.concat([len,header,...buffers.map(b=>Buffer.from(b.buffer))])

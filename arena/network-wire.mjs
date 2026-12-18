@@ -1,5 +1,14 @@
 import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
+export {
+  BINARY_CMD_BYTES,
+  BINARY_CMD_MAGIC,
+  BINARY_FRAME_MAGIC,
+  decodeBinaryCommand,
+  decodeBinaryFrame,
+  encodeBinaryCommand,
+  encodeBinaryFrame
+} from './network-binary.mjs'
 
 // Only input intent crosses from a pilot to the authority. All positions,
 // health, hit tests, cooldowns and scores flow in the opposite direction.
@@ -104,9 +113,6 @@ const eventKeys = [
   'type', 'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard'
 ]
 
-function packRow(keys, obj) {
-  return keys.map(k => round(obj[k]))
-}
 function unpackRow(keys, values) {
   const row = {}
   for (let i = 0; i < keys.length; i++) {
@@ -115,12 +121,6 @@ function unpackRow(keys, values) {
   return row
 }
 
-function packPlayer(p) {
-  const row = packRow(playerKeys, p)
-  const stance = p.guard | (!!p.stow << 2)
-  if (stance) row.push(stance)
-  return row
-}
 function unpackPlayer(row) {
   const p = unpackRow(playerKeys, row)
   const stance = row[playerKeys.length]
@@ -128,25 +128,68 @@ function unpackPlayer(row) {
   p.stow = !!(stance & 4)
   return p
 }
-function packEvent(e) {
-  const row = packRow(eventKeys, e)
-  // Avoid shipping null placeholders after the last applicable field.
-  while (row.length && row.at(-1) == null) row.pop()
-  return row
+
+function encVal(v) {
+  if (v == null) return 'null'
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return 'null'
+    const r = Math.round(v * 1000) / 1000
+    return r === 0 ? '0' : String(r)
+  }
+  if (typeof v === 'boolean') return v ? 'true' : 'false'
+  return JSON.stringify(v)
 }
 
+function encPlayer(p) {
+  let s = ''
+  for (let i = 0; i < playerKeys.length; i++) {
+    if (i) s += ','
+    s += encVal(p[playerKeys[i]])
+  }
+  const stance = p.guard | (!!p.stow << 2)
+  if (stance) s += ',' + stance
+  return '[' + s + ']'
+}
+
+function encEvent(e) {
+  let last = eventKeys.length - 1
+  while (last >= 0 && e[eventKeys[last]] == null) last--
+  if (last < 0) return '[]'
+  let s = ''
+  for (let i = 0; i <= last; i++) {
+    if (i) s += ','
+    s += encVal(e[eventKeys[i]])
+  }
+  return '[' + s + ']'
+}
+
+/** Direct zero-array JSON frame writer (byte-identical to JSON.stringify tuple layout). */
 export function encodeFrame(state, team, changes = damageChanges(state.damageChunks)) {
-  const events = state.events.filter(e => e.type !== 'ping' ||
-    (team !== undefined && state.players[e.id]?.team === team))
-  const frame = [
-    round(state.time), round(state.remaining), state.score.map(round), state.owner,
-    round(state.capture), state.contested, state.overtime, state.winner,
-    state.players.map(packPlayer), events.map(packEvent)
-  ]
-  if (state.clash) frame.push('clash')
-  else if (state.relay || changes) frame.push(!!state.relay)
-  if (changes) frame.push(changes)
-  return JSON.stringify(frame)
+  const rawEvents = state.events
+  let evStr = ''
+  for (let i = 0; i < rawEvents.length; i++) {
+    const e = rawEvents[i]
+    if (e.type === 'ping' && !(team !== undefined && state.players[e.id]?.team === team)) continue
+    if (evStr) evStr += ','
+    evStr += encEvent(e)
+  }
+  let scoreStr = ''
+  for (let i = 0; i < state.score.length; i++) {
+    if (i) scoreStr += ','
+    scoreStr += encVal(state.score[i])
+  }
+  let plStr = ''
+  for (let i = 0; i < state.players.length; i++) {
+    if (i) plStr += ','
+    plStr += encPlayer(state.players[i])
+  }
+  let tail = ''
+  if (state.clash) tail = ',"clash"'
+  else if (state.relay || changes) tail = state.relay ? ',true' : ',false'
+  if (changes) tail += ',' + JSON.stringify(changes)
+  return '[' + encVal(state.time) + ',' + encVal(state.remaining) + ',[' + scoreStr + '],' +
+    encVal(state.owner) + ',' + encVal(state.capture) + ',' + encVal(state.contested) + ',' +
+    encVal(state.overtime) + ',' + encVal(state.winner) + ',[' + plStr + '],[' + evStr + ']' + tail + ']'
 }
 
 export function teamFrames(state, previousDamage) {

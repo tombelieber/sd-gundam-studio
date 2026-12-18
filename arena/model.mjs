@@ -7,6 +7,7 @@ import { irises } from '../stage/iris.js'
 import {integrateExhibit} from './sortie-enamel.mjs'
 import { rigPaint } from './rig-paint.mjs'
 import { decodeMotion } from './articulation.mjs'
+import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
 
 export async function readRig(url) {
   const res = await fetch(url)
@@ -16,28 +17,46 @@ export async function readRig(url) {
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n)))
   if(head.version!==2&&head.version!==3)throw Error('Model version mismatch')
   let offset = n+4
-  const [position,normal,paint,rig,...tiers] = [Int16Array,Int8Array,Uint8Array,Uint8Array,
+  const [position,normal,paint,rig,t0,t1,t2,t3,cavityView] = [Int16Array,Int8Array,Uint8Array,Uint8Array,
     Uint32Array,Uint32Array,Uint32Array,Uint32Array,Uint8Array].map((Type,i)=>{
     const start = offset
     offset+=head.counts[i]*Type.BYTES_PER_ELEMENT
-    return new Type(data.slice(start,offset))
+    return viewTypedArray(Type,data,start,head.counts[i])
   })
   if(offset!==data.byteLength)throw Error('Incomplete model')
-  const colors=new Uint8Array(rig.length*3), finish=new Uint8Array(colors.length)
-  const indices=new Uint8Array(rig.length*4), weights=new Uint8Array(indices.length)
-  for(let i=0;i<rig.length;i++){
-    indices[4*i]=rig[i]
-    weights[4*i]=255
-    for(let j=0;j<3;j++){
-      colors[i*3+j]=paint[i*6+j]
-      finish[i*3+j]=paint[i*6+3+j]
-    }
+  const vCount = rig.length
+  const { views: [posF32, normI8, colors, finish, indices, weights, cavity, s0, s1, s2, s3] } = createArenaSlab([
+    [Float32Array, position.length],
+    [Int8Array, normal.length],
+    [Uint8Array, vCount * 3],
+    [Uint8Array, vCount * 3],
+    [Uint8Array, vCount * 4],
+    [Uint8Array, vCount * 4],
+    [Uint8Array, cavityView.length],
+    [Uint32Array, t0.length],
+    [Uint32Array, t1.length],
+    [Uint32Array, t2.length],
+    [Uint32Array, t3.length]
+  ])
+  dequantizeInt16(position, posF32, 1 / 1024)
+  normI8.set(normal)
+  cavity.set(cavityView)
+  s0.set(t0); s1.set(t1); s2.set(t2); s3.set(t3)
+  for (let i = 0, c3 = 0, p6 = 0, k4 = 0; i < vCount; i++, c3 += 3, p6 += 6, k4 += 4) {
+    indices[k4] = rig[i]
+    weights[k4] = 255
+    colors[c3] = paint[p6]
+    colors[c3 + 1] = paint[p6 + 1]
+    colors[c3 + 2] = paint[p6 + 2]
+    finish[c3] = paint[p6 + 3]
+    finish[c3 + 1] = paint[p6 + 4]
+    finish[c3 + 2] = paint[p6 + 5]
   }
   const attrs={
     ...rigPaint(head,position,rig,paint),
-    cavity:new T.BufferAttribute(tiers.pop(),1,true),
-    position:new T.BufferAttribute(Float32Array.from(position,v=>v/1024),3),
-    normal:new T.BufferAttribute(normal,3,true),
+    cavity:new T.BufferAttribute(cavity,1,true),
+    position:new T.BufferAttribute(posF32,3),
+    normal:new T.BufferAttribute(normI8,3,true),
     color:new T.BufferAttribute(colors,3,true),
     finish:new T.BufferAttribute(finish,3,true),
     skinIndex:new T.BufferAttribute(indices,4),
@@ -45,7 +64,7 @@ export async function readRig(url) {
   }
   head.hasFinish=!!head.shellPaint&&head.links.some(([name])=>name==='ZGMF-X20A')
   delete head.shellPaint
-  const lod=tiers.map(arr=>{
+  const lod=[s0,s1,s2,s3].map(arr=>{
     const g=new T.BufferGeometry()
     for(const [key,attr] of Object.entries(attrs))g.setAttribute(key,attr)
     g.setIndex(new T.BufferAttribute(arr,1))

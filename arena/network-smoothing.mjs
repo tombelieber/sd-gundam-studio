@@ -22,59 +22,80 @@ function remote(p, a, b, fraction) {
   }
 }
 
-function atTime(history, t) {
-  let i = history.length - 1
-  while (i > 0 && history[i].time > t) i--
-  const a = history[i], b = history[i + 1]
-  if (!b || t <= a.time) return a
-  return position(a, b, (t - a.time) / (b.time - a.time))
-}
+const HIST_CAP = 64
+const HIST_MASK = HIST_CAP - 1
 
-// Reuse the simulation's rigid-body controller for the local suit only.
-// Compare each response with our pose when that command was sent. Otherwise
-// every round trip would drag a cruising player several metres backwards.
 function predictor() {
-  let local, base, clock = 0, error
-  const history = []
+  let local, base, clock = 0, errX = 0, errY = 0, errZ = 0
+  let head = 0, count = 0
+  const hTime = new Float64Array(HIST_CAP)
+  const hX = new Float64Array(HIST_CAP)
+  const hY = new Float64Array(HIST_CAP)
+  const hZ = new Float64Array(HIST_CAP)
+  const est = {x: 0, y: 0, z: 0}
+
+  function atTime(t) {
+    let i = count - 1
+    while (i > 0 && hTime[(head + i) & HIST_MASK] > t) i--
+    const aIdx = (head + i) & HIST_MASK
+    if (i + 1 >= count || t <= hTime[aIdx]) {
+      est.x = hX[aIdx]; est.y = hY[aIdx]; est.z = hZ[aIdx]
+      return est
+    }
+    const bIdx = (head + i + 1) & HIST_MASK
+    const k = (t - hTime[aIdx]) / (hTime[bIdx] - hTime[aIdx])
+    est.x = mix(hX[aIdx], hX[bIdx], k)
+    est.y = mix(hY[aIdx], hY[bIdx], k)
+    est.z = mix(hZ[aIdx], hZ[bIdx], k)
+    return est
+  }
+
   function reset(p) {
-    history.length = 0
+    head = count = 0
     local = {...p}
-    error = {x: 0, y: 0, z: 0}
+    errX = errY = errZ = 0
   }
 
   function reconcile(p, lag) {
     // A server snapshot already includes one step of this command.
     // At low latency its end can even be ahead of the last rendered pose.
     const delta = tick - clamp(lag, 0, .45)
-    const estimate = delta <= 0 ? atTime(history, clock + delta) : {
-      x: local.x + local.vx * delta,
-      y: local.y + local.vy * delta,
-      z: local.z + local.vz * delta
+    let estimate
+    if (delta <= 0) {
+      estimate = atTime(clock + delta)
+    } else {
+      est.x = local.x + local.vx * delta
+      est.y = local.y + local.vy * delta
+      est.z = local.z + local.vz * delta
+      estimate = est
     }
     if (distance(estimate, p) > 4) return reset(p)
-    error = {x: p.x - estimate.x, y: p.y - estimate.y, z: p.z - estimate.z}
+    errX = p.x - estimate.x
+    errY = p.y - estimate.y
+    errZ = p.z - estimate.z
     local.boost = p.boost
     local.guard = p.guard
   }
 
   function correct(dt, damageChunks, airspace) {
     const k = 1 - Math.exp(-dt * 16)
-    const x = error.x * k, y = error.y * k, z = error.z * k
+    const x = errX * k, y = errY * k, z = errZ * k
     if (Math.hypot(x, y, z) < .0001) return
     displace(local, x, z, y, damageChunks, airspace)
     // Account for the correction in samples that may receive delayed acks.
-    for (const sample of history) {
-      sample.x += x
-      sample.y += y
-      sample.z += z
+    for (let i = 0; i < count; i++) {
+      const idx = (head + i) & HIST_MASK
+      hX[idx] += x
+      hY[idx] += y
+      hZ[idx] += z
     }
-    error.x -= x
-    error.y -= y
-    error.z -= z
+    errX -= x
+    errY -= y
+    errZ -= z
   }
 
   return (frame, p, input, dt, stale) => {
-    if (!local || !history.length || replaced(local, p) || stale) reset(p)
+    if (!local || !count || replaced(local, p) || stale) reset(p)
     else if (base !== frame) reconcile(p, (frame.rtt || 0) / 1000)
     base = frame
     if (!p.hp || stale || !input) return p
@@ -84,11 +105,25 @@ function predictor() {
     clock += dt
     // Bound history by elapsed time as well as count. At 240 Hz a raw
     // 64-pose ring would lose the origin of a 320 ms acknowledgement.
-    const sample = {time: clock, x: local.x, y: local.y, z: local.z}
-    const n = history.length
-    if (n > 1 && clock - history[n - 2].time < 1 / 60) history[n - 1] = sample
-    else history.push(sample)
-    while (history.length > 64 || history[0].time < clock - .55) history.shift()
+    let writeIdx
+    if (count > 1 && clock - hTime[(head + count - 2) & HIST_MASK] < 1 / 60) {
+      writeIdx = (head + count - 1) & HIST_MASK
+    } else {
+      if (count === HIST_CAP) {
+        head = (head + 1) & HIST_MASK
+        count--
+      }
+      writeIdx = (head + count) & HIST_MASK
+      count++
+    }
+    hTime[writeIdx] = clock
+    hX[writeIdx] = local.x
+    hY[writeIdx] = local.y
+    hZ[writeIdx] = local.z
+    while (count > 0 && hTime[head] < clock - .55) {
+      head = (head + 1) & HIST_MASK
+      count--
+    }
     const {x, y, z, vx, vy, vz, dashing} = local
     const aiming = p.target >= 0 && input.lock
     return {
@@ -103,29 +138,33 @@ function predictor() {
 // The caller consumes events once on receipt, not once per rendered frame.
 export function smoother() {
   const frames = []
-  const spawns = new Map()
+  const spawnYaw = new Float64Array(16)
+  const spawnPitch = new Float64Array(16)
+  let spawnMask = 0, extraSpawns = null
   let latest, cursor, age, predict
   // Keep the regular playout cursor as a fallback. An early presentation
   // is always bracketed by real snapshots and leaves a reserve of
   // motion, even on the first unexpectedly late packet.
   let receipt, offset, regular = 0, lead = 0
-  const segments = new Map()
+  const segCache = Array.from({length: 16}, () => ({from: null, to: null, clear: true}))
+  const segFrom = {x: 0, y: 0, z: 0}, segTo = {x: 0, y: 0, z: 0}
   // Only draw a path between actual poses. A corner, thin wall or a
   // freshly opened barrier can split a segment even when its ends fit.
   function clearSegment(a, b, damageChunks) {
-    const cached = segments.get(b.id)
-    if (cached?.from === a && cached.to === b) return cached.clear
-    const from = {x: a.x, y: a.y + 1.6, z: a.z}
-    const to = {x: b.x, y: b.y + 1.6, z: b.z}
-    const clear = !blocked(from, to, .92, damageChunks)
-    segments.set(b.id, {from: a, to: b, clear})
+    const cached = segCache[b.id & 15]
+    if (cached.from === a && cached.to === b) return cached.clear
+    segFrom.x = a.x; segFrom.y = a.y + 1.6; segFrom.z = a.z
+    segTo.x = b.x; segTo.y = b.y + 1.6; segTo.z = b.z
+    const clear = !blocked(segFrom, segTo, .92, damageChunks)
+    cached.from = a; cached.to = b; cached.clear = clear
     return clear
   }
   function push(state, at = performance.now()) {
     if (!latest || state.time < latest.time || !!state.relay !== !!latest.relay || !!state.clash !== !!latest.clash) {
       frames.length = 0
-      spawns.clear()
-      segments.clear()
+      spawnMask = 0
+      extraSpawns = null
+      for (let i = 0; i < segCache.length; i++) segCache[i].from = segCache[i].to = null
       cursor = state.time - 1.5 * tick
       predict = predictor()
       regular = lead = 0
@@ -146,12 +185,21 @@ export function smoother() {
     // heading so input from the previous life cannot override it on screen.
     if (state.relay || state.clash) for (const e of state.events) {
       if (e.type !== 'spawn') continue
+      let syaw, spitch
       if (state.clash) {
         const pilot = state.players[e.id]
-        if (pilot) spawns.set(e.id, {yaw: pilot.yaw, pitch: pilot.pitch})
+        if (!pilot) continue
+        syaw = pilot.yaw; spitch = pilot.pitch
       } else {
         const {zone} = relayAt(state.time)
-        spawns.set(e.id, {yaw: Math.atan2(zone.x - e.x, e.z - zone.z), pitch: 0})
+        syaw = Math.atan2(zone.x - e.x, e.z - zone.z); spitch = 0
+      }
+      if (e.id >= 0 && e.id < 16) {
+        spawnYaw[e.id] = syaw
+        spawnPitch[e.id] = spitch
+        spawnMask |= 1 << e.id
+      } else {
+        ;(extraSpawns ??= new Map()).set(e.id, {yaw: syaw, pitch: spitch})
       }
     }
     age = 0
@@ -184,8 +232,15 @@ export function smoother() {
     while (i + 2 < frames.length && frames[i + 1].time <= display) i++
     const a = frames[i], b = frames[i + 1] ?? a
     const k = b.time <= a.time ? 1 : clamp((display - a.time) / (b.time - a.time), 0, 1)
-    const heading = spawns.get(id)
-    spawns.clear()
+    let hasHeading = false, headingYaw = 0, headingPitch = 0
+    if (id >= 0 && id < 16 && (spawnMask & (1 << id))) {
+      hasHeading = true; headingYaw = spawnYaw[id]; headingPitch = spawnPitch[id]
+    } else if (extraSpawns?.has(id)) {
+      const h = extraSpawns.get(id)
+      hasHeading = true; headingYaw = h.yaw; headingPitch = h.pitch
+    }
+    spawnMask = 0
+    extraSpawns?.clear()
     const players = latest.players.map((p, i) => {
       if (p.id !== id) {
         const from = a.players[i], to = b.players[i]
@@ -194,8 +249,8 @@ export function smoother() {
             !clearSegment(from, to, a.damageChunks)) fraction = 1
         return remote(p, from, to, fraction)
       }
-      if (heading && p.hp) {
-        return predict(latest, {...p, ...heading}, null, dt, true)
+      if (hasHeading && p.hp) {
+        return predict(latest, {...p, yaw: headingYaw, pitch: headingPitch}, null, dt, true)
       }
       return predict(latest, p, input, dt, age > .3 || dt > .16)
     })

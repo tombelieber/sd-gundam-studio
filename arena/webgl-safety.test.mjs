@@ -37,6 +37,14 @@ test('Studio sources use shared WebGL setup, safe camera aspects and actionable 
   assert.deepEqual(errors,[])
 })
 
+test('binary asset decoders avoid redundant whole-buffer slice copies',()=>{
+  for(const path of ['arena/model.mjs','arena/survey-format.mjs','arena/survey-header.mjs']){
+    const src=readFileSync(join(root,path),'utf8')
+    const code=src.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,' ')
+    assert.equal(/\b(?:data|mesh|bytes)\s*\.\s*slice\s*\(/.test(code),false,path+': unexpected .slice() copy on binary payload')
+  }
+})
+
 test('WebGL guard distinguishes executable calls from comments and literal examples',()=>{
   const path='viewer.js'
   const renderer='new T.WebGLRenderer({context})'

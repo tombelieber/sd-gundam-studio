@@ -1,5 +1,5 @@
 import {capacity, isClash, isRelay, validRoom} from './network-admission.mjs'
-import {decodeFrame, protocol} from './network-wire.mjs'
+import {BINARY_CMD_BYTES, decodeFrame, encodeBinaryCommand, protocol} from './network-wire.mjs'
 import {inviteRegion, regionPrefix} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
@@ -14,7 +14,7 @@ export function createRoom(relay = false, region) {
   return (relay ? 'air-' : '') + prefix + invite
 }
 
-export async function connect({room = 'quick', role = 0, binding, onFrame, onClose, signal}) {
+export async function connect({room = 'quick', role = 0, binding, binary = false, onFrame, onClose, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const relay = isRelay(room)
   const clash = isClash(room)
@@ -47,6 +47,7 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
     let active = true
     let id = -1
     const command = inputStream()
+    const cmdBuf = binary ? new ArrayBuffer(BINARY_CMD_BYTES) : null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
     let lastFrame = performance.now()
     let rtt = 0
@@ -80,7 +81,7 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
       const seq = packet[0]
       sent.set(seq, now)
       sent.delete(seq - 128)
-      socket.send(JSON.stringify(packet))
+      socket.send(cmdBuf ? encodeBinaryCommand(packet, cmdBuf) : JSON.stringify(packet))
       shots.send(packet, now)
       if (monitor) {
         monitor.buffer(socket.bufferedAmount)

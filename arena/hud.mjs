@@ -13,6 +13,8 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 // Leave the lower central console unobstructed by hints or the touch strip.
 const consoleTop=.778
 const v=new Vector3()
+const chosenScratch={x:0,y:0,b:null}
+const labelWidthCache=new Map()
 const titles={
   ifc:['Two IFC','國際金融中心二期'],icc:['ICC','環球貿易廣場'],bank:['Bank of China Tower','中銀大廈'],
   centre:['The Center','中環中心'],plaza:['Central Plaza','中環廣場'],convention:['HKCEC','香港會議展覽中心'],
@@ -20,17 +22,18 @@ const titles={
   k11:['Victoria Dockside','尖沙咀海濱'],wheel:['Observation Wheel','香港摩天輪'],hopewell:['Hopewell Centre','合和中心']
 }
 function bearing(g,w,h,p,cam,zh){
-  let aim=.26,chosen
+  let aim=.26,hasChosen=false
   for(const b of landmarks){
     v.set(b.x,b.h+1,b.z).project(cam)
     const r=Math.hypot(v.x,v.y*.63)
     if(v.z>0&&v.z<1&&r<aim){
       aim=r
-      chosen={x:v.x,y:v.y,b}
+      chosenScratch.x=v.x;chosenScratch.y=v.y;chosenScratch.b=b
+      hasChosen=true
     }
   }
-  if(!chosen)return
-  const {x,y,b}=chosen
+  if(!hasChosen)return
+  const {x,y,b}=chosenScratch
   const d=Math.round(Math.hypot(p.x-b.x,p.y-b.h,p.z-b.z)*5)
   const cx=(x+1)*w/2,cy=(1-y)*h/2
   const offset=cy>h/2?55:-53
@@ -41,7 +44,13 @@ function bearing(g,w,h,p,cam,zh){
   plate(g,cx-2,cy-2,4,4,blue,0)
   const label=titles[b.key][+zh]+'   '+d+' m'
   g.font='700 15px Drive, "PingFang HK", sans-serif'
-  const len=Math.min(w*.72,g.measureText(label).width+23)
+  let measured=labelWidthCache.get(label)
+  if(measured===undefined){
+    measured=g.measureText(label).width
+    if(labelWidthCache.size>=64)labelWidthCache.clear()
+    labelWidthCache.set(label,measured)
+  }
+  const len=Math.min(w*.72,measured+23)
   plate(g,cx-len/2-2,cy+offset-14,len,27,ink)
   type(g,label,cx,cy+offset,15,blue,'center',len-14)
   g.restore()
@@ -100,12 +109,14 @@ export function hud(canvas){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
-  let joined,layout,trail=1
+  let joined,layout,trail=1,viewW=0,viewH=0
   let tracking = null
   function resize(){
     layout=undefined
     const d=Math.min(2,devicePixelRatio)
-    const w=Math.round(innerWidth*d),h=Math.round(innerHeight*d)
+    const cw=Math.max(1,innerWidth||canvas.clientWidth||1),ch=Math.max(1,innerHeight||canvas.clientHeight||1)
+    viewW=cw;viewH=ch
+    const w=Math.round(cw*d),h=Math.round(ch*d)
     if(canvas.width!==w)canvas.width=w
     if(canvas.height!==h)canvas.height=h
     g.setTransform(d,0,0,d,0,0)
@@ -121,7 +132,7 @@ export function hud(canvas){
   }
   resize()
   function draw(state,me,camera,events,dt,t,lang,weather,track,opts){
-    const w=canvas.clientWidth,h=canvas.clientHeight
+    const w=viewW||canvas.clientWidth,h=viewH||canvas.clientHeight
     const zh=lang==='zh-HK', flight=state.flight
     const touch=document.documentElement.classList.contains('pilot-touch')
     const small=w<670||h<460

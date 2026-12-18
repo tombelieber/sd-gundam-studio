@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 import { liftPlume, plume } from './fx-afterburn.mjs'
 import { transparentLight } from './fx-brush.mjs'
 import { floorAt } from './map.mjs'
@@ -74,8 +75,8 @@ function barriers(scene) {
     mesh.visible=count>0
     mesh.count=count
     if(!count)return
-    mesh.instanceMatrix.needsUpdate=true
-    mesh.instanceColor.needsUpdate=true
+    uploadRange(mesh.instanceMatrix,count*16)
+    uploadRange(mesh.instanceColor,count*3)
   }
   function dispose(){
     mesh.removeFromParent()

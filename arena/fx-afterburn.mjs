@@ -1,3 +1,5 @@
+import { uploadRange } from './zero-copy.mjs'
+
 export function plume(T,scene) {
   const pos = [], uv = [], layer = [], idx = [];
   const addShell = (segR, segY, id) => {
@@ -161,7 +163,11 @@ function bindExhaust(T, scene, mesh, jets, bend) {
     commit() {
       if (disposed) return;
       mesh.count = count; mesh.visible = count > 0;
-      if (count > 0) mesh.instanceMatrix.needsUpdate = jets.needsUpdate = bend.needsUpdate = true;
+      if (count > 0) {
+        uploadRange(mesh.instanceMatrix, count * 16);
+        uploadRange(jets, count * 4);
+        uploadRange(bend, count * 3);
+      }
     },
     dispose() {
       if (disposed) return;

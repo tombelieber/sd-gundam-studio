@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 
 // Branches share a world-space anchor for the full lightning pulse. The
 // glow's profile is projected so its core remains visible across the harbour.
@@ -114,7 +115,8 @@ export function lightning(scene,uniforms,random,quad) {
       span(top,{x:78,y:56,z:0},-1,.95)
       span(strike,{x:31,y:12,z:0},-1,.5)
       geo.instanceCount=count
-      origins.needsUpdate=ends.needsUpdate=true
+      uploadRange(origins,count*4)
+      uploadRange(ends,count*4)
     }
     charged=brightness>.04
     mesh.visible=brightness>.006&&t>=last&&t-last<1

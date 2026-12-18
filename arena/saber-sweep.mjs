@@ -1,3 +1,5 @@
+import { uploadRange } from './zero-copy.mjs'
+
 // The two edge pairs live in camera space. Translating the aircraft at 350 m/s
 // or turning the camera must not drag a previous cockpit pose across the city.
 export function swipeRibbon(THREE, scene) {
@@ -180,8 +182,8 @@ export function swipeRibbon(THREE, scene) {
       s.meta[mo + 4] = age; s.meta[mo + 5] = 1; s.meta[mo + 6] = w; s.meta[mo + 7] = a;
     }
     if (maxW < 1e-3) { s.mesh.visible = false; s.geo.setDrawRange(0, 0); return; }
-    s.posAttr.needsUpdate = true;
-    s.metaAttr.needsUpdate = true;
+    uploadRange(s.posAttr, s.count * 6);
+    uploadRange(s.metaAttr, s.count * 8);
     s.geo.setDrawRange(0, (s.count - 1) * 6);
     s.mesh.visible = true;
   };

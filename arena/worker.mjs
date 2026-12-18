@@ -7,7 +7,7 @@ export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, capacity, chooseSeat, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
-import {controls, encodeFrame, parseCommand, parseHello, teamFrames, tick} from './network-wire.mjs'
+import {BINARY_CMD_BYTES, controls, decodeBinaryCommand, encodeFrame, parseCommand, parseHello, teamFrames, tick} from './network-wire.mjs'
 
 const roomsPerShard = 2
 const inputBurst = 60
@@ -142,7 +142,18 @@ class MatchRoom {
     if (session.pilot.expiresAt <= now) return this.drop(session, 'Sign in again')
     session.tokens = Math.min(inputBurst, session.tokens + (now - session.last) * inputsPerSecond / 1000) - 1
     session.last = now
-    if (session.tokens < 0 || typeof data !== 'string' || data.length > 256) {
+    if (session.tokens < 0) return this.drop(session, 'Input limit exceeded')
+    if (typeof data !== 'string') {
+      if (session.id === -1 || !(data instanceof ArrayBuffer || ArrayBuffer.isView(data)) ||
+          data.byteLength !== BINARY_CMD_BYTES) {
+        return this.drop(session, 'Input limit exceeded')
+      }
+      const command = decodeBinaryCommand(data)
+      if (command) session.receipts.note(command)
+      if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
+      return
+    }
+    if (data.length > 256) {
       return this.drop(session, 'Input limit exceeded')
     }
     let value

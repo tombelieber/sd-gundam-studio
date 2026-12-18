@@ -11,6 +11,25 @@ function gamepad() {
   }
 }
 
+export function requestLowLatencyPointerLock(canvas) {
+  try {
+    const pending = canvas.requestPointerLock({ unadjustedMovement: true })
+    if (pending && typeof pending.catch === 'function') {
+      return pending.catch(err => {
+        if (err?.name === 'NotSupportedError') {
+          try { return canvas.requestPointerLock?.()?.catch?.(() => {}) } catch {}
+        }
+      })
+    }
+    return pending
+  } catch (err) {
+    if (err?.name === 'NotSupportedError' || err instanceof TypeError) {
+      try { return canvas.requestPointerLock?.()?.catch?.(() => {}) } catch {}
+    }
+    throw err
+  }
+}
+
 export function input(canvas, callbacks = {}) {
   const events = new AbortController()
   const {signal} = events
@@ -30,7 +49,9 @@ export function input(canvas, callbacks = {}) {
     if (!canvas.requestPointerLock || requesting || document.pointerLockElement) return
     requesting = true
     try {
-      canvas.requestPointerLock()?.catch(() => { requesting = false })
+      const pending = requestLowLatencyPointerLock(canvas)
+      if (pending && typeof pending.finally === 'function') pending.finally(() => { requesting = false })
+      else requesting = false
     } catch {
       requesting = false
     }

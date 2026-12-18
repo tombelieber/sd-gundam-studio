@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {DECK_X,DECK_Z} from './map.mjs'
+import {uploadRange} from './zero-copy.mjs'
 
 // Local occlusion below each hovering frame. The real directional shadow
 // and the planar reflection are computed separately by the deck.
@@ -57,8 +58,8 @@ export function contact(scene){
     patches.visible=i>0
     patches.count=i
     if(i){
-      patches.instanceMatrix.needsUpdate=true
-      patches.instanceColor.needsUpdate=true
+      uploadRange(patches.instanceMatrix,i*16)
+      uploadRange(patches.instanceColor,i*3)
     }
   }
   return {update}
