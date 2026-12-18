@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Mesh, MeshStandardMaterial, Scene, ShaderLib } from 'three'
 import { chunkById, MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 import { createBreachField } from './breach-field.mjs'
-import { breachIndex } from './breach-index.mjs'
+import { breachIndex, breachLookup } from './breach-index.mjs'
 
 // Read the actual packed GPU stream. Distinct world cells can hash to the
 // same bucket. Each link must point back in the stream, never to itself.
@@ -133,5 +133,56 @@ test('raised infill panels cut the measured face without tearing holes in neighb
     assert.equal(sample(index.uniforms,x,y+h/2+.2,z,true),0)
     assert.equal(sample(index.uniforms,x+w/2+.2,y,z,true),0)
   }
+  index.dispose()
+})
+
+test('ground asphalt craters encode negative hi.w in [-1, 0) and never discard in GLSL', () => {
+  const craterChunk = {
+    id: 300_123, building: 0, hp: 60, glass: false, faces: 63,
+    crater: true, kind: 'road', x: 12, y: -0.95, z: -24, w: 4.6, h: 1.6, d: 4.6,
+  }
+  const index = breachIndex(id => (id === craterChunk.id ? craterChunk : null))
+
+  function rawStrength({ breachMask, breachData }, x, y, z) {
+    if (breachMask.value < 0) return 0
+    const data = breachData.value.image.data
+    const hash = Math.imul(Math.floor(x / 12), 73856093) ^ Math.imul(Math.floor(y / 24), 19349663) ^
+      Math.imul(Math.floor(z / 12), 83492791)
+    for (let i = 4 * data[hash & breachMask.value]; i > 0; i = 4 * data[i + 3]) {
+      if (x >= data[i] && y >= data[i + 1] && z >= data[i + 2] &&
+          x <= data[i + 4] && y <= data[i + 5] && z <= data[i + 6]) {
+        return data[i + 7]
+      }
+    }
+    return 0
+  }
+
+  // Partial crater damage -> -0.5
+  index.update([[craterChunk.id, 30]])
+  assert.equal(rawStrength(index.uniforms, 12, -0.95, -24), -0.5)
+
+  // Full / clamped crater damage -> -1.0 (strictly negative, never triggers discard)
+  index.update([[craterChunk.id, 60]])
+  assert.equal(rawStrength(index.uniforms, 12, -0.95, -24), -1)
+  index.update([[craterChunk.id, 120]])
+  assert.equal(rawStrength(index.uniforms, 12, -0.95, -24), -1)
+
+  // Verify GLSL crater branch exists and sits outside the hi.w >= 1 discard block
+  assert.match(breachLookup, /if\s*\(hi\.w>=1\.\)\s*\{\s*if\s*\(edge<=0\.\)\s*discard;/)
+  assert.match(breachLookup, /else if\s*\(hi\.w<0\.\)/)
+  const craterBranch = breachLookup.slice(breachLookup.indexOf('else if (hi.w<0.)'))
+  const nextElse = craterBranch.indexOf('else if (edge<')
+  assert.ok(nextElse > 0 && !craterBranch.slice(0, nextElse).includes('discard'), 'crater branch must never discard')
+
+  // Verify breachFinish includes pitCore darkening
+  const scene = new Scene()
+  const field = createBreachField(scene)
+  const mat = field.patch(new MeshStandardMaterial())
+  const shader = { ...ShaderLib.standard, uniforms: {} }
+  mat.onBeforeCompile(shader)
+  assert.match(shader.fragmentShader, /pitCore/)
+
+  mat.dispose()
+  field.dispose()
   index.dispose()
 })

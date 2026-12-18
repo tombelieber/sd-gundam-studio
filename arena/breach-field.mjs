@@ -37,7 +37,9 @@ const fissures = /* glsl */`
     float burnt = max(rim,damage*(.52+.28*chip));
     vec3 soot = mix(vec3(.036,.032,.029),vec3(.13,.105,.078),grain*chip);
     vec3 stone = mix(base,soot,burnt);
-    return mix(stone,vec3(.026,.024,.021),.55*score);
+    vec3 cracked = mix(stone,vec3(.026,.024,.021),.55*score);
+    float pitCore = smoothstep(1.08,1.32,mark.y+.08*(chip-.5));
+    return mix(cracked,vec3(.011,.010,.010)*(.75+.5*grain),pitCore);
   }
 `
 

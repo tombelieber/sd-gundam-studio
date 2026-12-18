@@ -1,6 +1,7 @@
 import { chunkById as staticChunkById, gridForId, gridOf, columns } from './chunk-layout.mjs'
 import { dynamicChunkById, isDynamicId } from './dynamic-destructibles.mjs'
 import { isStaticPropId, staticPropById } from './static-props.mjs'
+import { isRoadCraterId, roadCraterById } from './road-craters.mjs'
 import { dropPanels } from './wan-chai-support.mjs'
 import { contactMargin as seam, nearBuildings } from './skyline-collision.mjs'
 import { boxes, DECK_X, DECK_Z } from './cover-layout.mjs'
@@ -10,6 +11,7 @@ export const MAX_DAMAGE_CHUNKS=4096
 export function chunkById(id) {
   if (isDynamicId(id)) return dynamicChunkById(id)
   if (isStaticPropId(id)) return staticPropById(id)
+  if (isRoadCraterId(id)) return roadCraterById(id)
   return staticChunkById(id)
 }
 
@@ -91,8 +93,8 @@ function cascade(g,id,rows,write) {
 }
 
 export function applyDamage(state,id,amount) {
-  if(isDynamicId(id) || isStaticPropId(id)) {
-    const meta=isDynamicId(id) ? dynamicChunkById(id) : staticPropById(id)
+  if(isDynamicId(id) || isStaticPropId(id) || isRoadCraterId(id)) {
+    const meta=isDynamicId(id) ? dynamicChunkById(id) : isStaticPropId(id) ? staticPropById(id) : roadCraterById(id)
     if(!meta || !Number.isFinite(amount) || amount<=0) return []
     const previous=state.damageChunks??[]
     const before=chunkDamage(previous,id)

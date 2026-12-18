@@ -1,6 +1,7 @@
 import { applyDamage, chunkBuilding, chunkById, chunkDamage, chunkNeighbor, firstStructure } from './destruction.mjs'
 import { firstDynamic } from './dynamic-destructibles.mjs'
 import { firstStaticProp } from './static-props.mjs'
+import { firstRoadCrater } from './road-craters.mjs'
 import { blocked, obstruction } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 
@@ -28,10 +29,14 @@ export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 
   let hit = structHit
   if (dynHit && (!hit || dynHit.t < hit.t)) hit = dynHit
   if (propHit && (!hit || propHit.t < hit.t)) hit = propHit
-  if (!hit || obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < hit.t) return
+  if (!hit) {
+    const craterHit = firstRoadCrater(from, at, state.damageChunks)
+    if (craterHit && obstruction(from, at, 0, state.damageChunks, state.airspace) >= 1 - 1e-4) hit = craterHit
+  }
+  if (!hit || (!hit.crater && obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < hit.t)) return
   const power = (weapon === 1 ? cuts[combo] : force[weapon]) * share
   record(impacts, p, weapon, from, hit, power)
-  if (!hit.dynamic && !hit.staticProp && (weapon === 3 || weapon === 4 || weapon === 8)) {
+  if (!hit.dynamic && !hit.staticProp && !hit.crater && (weapon === 3 || weapon === 4 || weapon === 8)) {
     splash(state, impacts, p, weapon, from, hit, power)
   }
 }
@@ -79,7 +84,7 @@ function splash(state, impacts, p, weapon, from, hit, power) {
 // cannon blasts, a complete blade chain or a full burst can still breach.
 function resistance({ hit, weapon }) {
   const chunk = chunkById(hit.id)
-  if (!chunk || chunk.dynamic || chunk.staticProp || !chunk.building) return 1
+  if (!chunk || chunk.dynamic || chunk.staticProp || chunk.crater || !chunk.building) return 1
   if (chunkBuilding(chunk.building)?.kind !== 'bunker') return 1
   if (weapon === 2 || weapon === 9 || weapon === 10) return .3
   return weapon === 1 ? .7 : .6

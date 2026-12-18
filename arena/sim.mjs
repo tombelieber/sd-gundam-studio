@@ -20,13 +20,20 @@ import {
   isStaticPropId,
   staticPropRespawnMs
 } from './static-props.mjs'
+import {
+  ROAD_CRATER_ID_BASE,
+  ROAD_CRATER_ID_END,
+  ROAD_CRATER_RESPAWN_MS,
+  isRoadCraterId
+} from './road-craters.mjs'
 
 const soloRespawn = Symbol('soloDynamicRespawn')
 
 function stepSoloDynamicRespawn(state) {
   const rows = state.damageChunks
   if (!hasDamageInRange(rows, DYNAMIC_ID_MIN, DYNAMIC_ID_MAX) &&
-      !hasDamageInRange(rows, STATIC_PROP_ID_MIN, STATIC_PROP_ID_MAX)) {
+      !hasDamageInRange(rows, STATIC_PROP_ID_MIN, STATIC_PROP_ID_MAX) &&
+      !hasDamageInRange(rows, ROAD_CRATER_ID_BASE, ROAD_CRATER_ID_END)) {
     state[soloRespawn]?.clear()
     return
   }
@@ -38,7 +45,8 @@ function stepSoloDynamicRespawn(state) {
     const id = row[0]
     const dyn = isDynamicId(id)
     const prop = !dyn && isStaticPropId(id)
-    if (!dyn && !prop) {
+    const crater = !dyn && !prop && isRoadCraterId(id)
+    if (!dyn && !prop && !crater) {
       next.push(row)
       continue
     }
@@ -47,7 +55,7 @@ function stepSoloDynamicRespawn(state) {
       ts = state.time
       stamps.set(id, ts)
     }
-    const cd = (prop ? staticPropRespawnMs(id) : dynamicRespawnMs(id)) / 1000
+    const cd = (crater ? ROAD_CRATER_RESPAWN_MS : prop ? staticPropRespawnMs(id) : dynamicRespawnMs(id)) / 1000
     if (state.time - ts >= cd) {
       stamps.delete(id)
       changed = true

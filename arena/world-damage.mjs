@@ -1,6 +1,7 @@
 import { chunkById, chunkDamage, chunkNeighbor, MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 import { dynamicRespawnMs } from './dynamic-destructibles.mjs'
 import { isBridgeId, isStaticPropId, staticPropRespawnMs } from './static-props.mjs'
+import { isRoadCraterId, ROAD_CRATER_RESPAWN_MS } from './road-craters.mjs'
 import { isFlight, isPublicRoom } from './network-admission.mjs'
 import { repairConfig } from './world-config.mjs'
 
@@ -68,13 +69,14 @@ function advanceEntries(entries, now, config, players = null) {
     const chunk = chunkById(id)
     if (!chunk) { changed = true; continue }
     const isProp = isStaticPropId(id)
-    const delay = isProp ? staticPropRespawnMs(id) : chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
+    const isCrater = !isProp && isRoadCraterId(id)
+    const delay = isCrater ? ROAD_CRATER_RESPAWN_MS : isProp ? staticPropRespawnMs(id) : chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
     const quietSince = touchedAt + delay
     if (now < quietSince) {
       next.push(entries[i])
       continue
     }
-    if (chunk.dynamic || isProp) {
+    if (chunk.dynamic || isProp || isCrater) {
       if (isBridgeId(id) && dmg >= chunk.hp && pilotInsideChunk(players, chunk)) {
         next.push(entries[i])
         continue
@@ -243,12 +245,13 @@ export function createWorldDamage(storage, room, env) {
         continue
       }
       const isProp = isStaticPropId(id)
-      const delay = isProp ? staticPropRespawnMs(id) : chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
+      const isCrater = !isProp && isRoadCraterId(id)
+      const delay = isCrater ? ROAD_CRATER_RESPAWN_MS : isProp ? staticPropRespawnMs(id) : chunk.dynamic ? dynamicRespawnMs(id) : config.delayMs
       if (now - ts < delay) {
         next.push(rows[i])
         continue
       }
-      if (chunk.dynamic || isProp) {
+      if (chunk.dynamic || isProp || isCrater) {
         if (isBridgeId(id) && dmg >= chunk.hp && pilotInsideChunk(state.players, chunk)) {
           next.push(rows[i])
           continue

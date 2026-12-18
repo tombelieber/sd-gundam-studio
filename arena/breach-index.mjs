@@ -45,9 +45,12 @@ export function breachIndex(resolve) {
       if (!chunk || chunk.dynamic) continue
       const { x,y,z,w,h,d,hp,faces=0 } = chunk
       // Broken chunks encode exterior faces above 1.0. Only decorative trim
-      // can overhang the shell. The solid facade cut stays at the collider.
-      const open = damage>=hp && !enclosedPanel(id) ? faces : 0
-      const strength = damage>=hp ? 1+open : damage/hp
+      // can overhang the shell. Ground asphalt craters encode negative strength
+      // in [-1, 0) so the shared road shader scorches without discarding.
+      const open = !chunk.crater && damage>=hp && !enclosedPanel(id) ? faces : 0
+      const strength = chunk.crater
+        ? -Math.min(1, damage/hp)
+        : (damage>=hp ? 1+open : damage/hp)
       const ax = x-w/2-tolerance, bx = x+w/2+tolerance
       const ay = (chunk.plinth ?? y-h/2)-tolerance, by = y+h/2+tolerance
       const az = z-d/2-tolerance, bz = z+d/2+tolerance
@@ -123,6 +126,18 @@ export const breachLookup = /* glsl */`
       if (hi.w>=1.) {
         if (edge<=0.) discard;
         mark.y = max(mark.y,1.-smoothstep(.02,${rim},edge));
+      } else if (hi.w<0.) {
+        if (dist.y<.35) {
+          vec2 halfSpan = max((hi.xz-lo.xz)*.5,vec2(.1));
+          vec2 rel = (point.xz-(hi.xz+lo.xz)*.5)/halfSpan;
+          float r = length(rel)+.06*sin(rel.x*9.+rel.y*7.)*cos(rel.y*11.-rel.x*5.);
+          float s = -hi.w;
+          float yFade = 1.-smoothstep(.08,.35,dist.y);
+          float crack = (1.-smoothstep(.25,.98,r))*s*yFade;
+          float pit = (1.-smoothstep(.16,.62+.12*s,r))*smoothstep(.2,.85,s)*yFade;
+          mark.x = max(mark.x,crack);
+          mark.y = max(mark.y,pit*1.4);
+        }
       } else if (edge<.28) {
         // Early impacts bruise the centre of the face. Leave the corners
         // legible so partial damage does not look like a rectangular decal.

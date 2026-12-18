@@ -277,6 +277,41 @@ export function demolitionEffects(scene){
     }
   }
 
+  function craterFracture(c,e,weight){
+    const opened=!e.blocked
+    const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
+    first.set(e.x,e.y+.06,e.z)
+    normal.copy(up)
+    side.copy(east)
+    vertical.set(0,0,1)
+    const energy=.72+(opened?.52:0)
+    const count=Math.round((opened?26:12)*energy*weight)
+    spray(stones,count,key+336,opened?1.45:.7,energy,0,false,0)
+    const blastSize=opened?1.65:.85
+    const lobes=opened?6:3
+    for(let i=0;i<lobes;i++){
+      const k=key+43*i
+      const a=tau*(i+.4*seed(k+1))/lobes
+      const dist=i?blastSize*(.28+.62*seed(k+2)):0
+      const vx=Math.cos(a)*dist, vz=Math.sin(a)*dist
+      const vy=opened?(.85+seed(k+3)*1.9):(.35+seed(k+3)*.75)
+      const r=blastSize*(i?.48+.52*seed(k+4):1.05)
+      const life=(opened?2.1:1.05)+seed(k+5)*.7
+      const heat=i>0||reduced?0:energy*1.5
+      const tone=i===0?.95:.14
+      dust.puff(k,first.x,first.y+.1,first.z,vx,vy,vz,r,life,opened?.84:.58,i*.026,heat,tone)
+    }
+    if(opened&&!reduced){
+      if(plumes.length>=16)plumes.shift()
+      plumes.push({
+        id:c.id,x:first.x,y:first.y+.18,z:first.z,
+        age:0,life:8.0,next:0,boat:false,
+        size:1.15,
+        key:key+1201
+      })
+    }
+  }
+
   function update(state,events,me,dt,clock,camera,inside=false,weather,motion=false){
     if(!state)return clear()
     if(motion&&!reduced)clear()
@@ -307,6 +342,13 @@ export function demolitionEffects(scene){
           const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
             *(distance>110?.25:distance>55?.6:1)
           staticPropFracture(c,e,weight)
+          if(!--left)break
+          continue
+        }
+        if(c.crater){
+          const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
+            *(distance>110?.25:distance>55?.6:1)
+          craterFracture(c,e,weight)
           if(!--left)break
           continue
         }
