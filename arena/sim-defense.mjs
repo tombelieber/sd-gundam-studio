@@ -32,7 +32,7 @@ function facing(q, origin) {
 
 export function mitigate(state, q, g, power, origin) {
   const barrier = state.players.some(ally => ally.team === q.team && ally.shield > 0 &&
-    range(ally, q) <= 8 && !blocked(center(q), center(ally), 0, state.damageChunks))
+    range(ally, q) <= 8 && !blocked(center(q), center(ally), 0, state.damageChunks, state.airspace))
   let scale = barrier ? .3 : q.dashing ? .6 : 1
   let guarded = false
   if (q.guard && facing(q, origin)) {

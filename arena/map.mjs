@@ -177,6 +177,7 @@ export function obstruction(a, b, pad = 0, damageChunks, airspace) {
   return airspace?.shells ? estateHit(airspace,a,b,pad,hit) : hit
 }
 
-export function blocked(a, b, pad = 0, damageChunks) {
-  return Number.isFinite(firstHit(a, b, pad, damageChunks))
+export function blocked(a, b, pad = 0, damageChunks, airspace) {
+  const hit = firstHit(a, b, pad, damageChunks, airspace)
+  return Number.isFinite(hit) || !!airspace?.shells && estateHit(airspace, a, b, pad, 1) < 1
 }

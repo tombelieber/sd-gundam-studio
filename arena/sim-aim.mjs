@@ -30,7 +30,7 @@ export function face(p, q) {
 }
 
 function visible(state, p, q) {
-  return q && q.team !== p.team && q.hp > 0 && !q.invuln && !blocked(center(p), center(q), 0, state.damageChunks)
+  return q && q.team !== p.team && q.hp > 0 && !q.invuln && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace)
 }
 
 function candidates(state, p, look, reach, minCosine, ray) {
@@ -46,7 +46,7 @@ function candidates(state, p, look, reach, minCosine, ray) {
     // Manual fire rewards placing the reticle on a body, with a small
     // distance-dependent allowance for the shoulder-mounted camera.
     if (ray && d * d - along * along > (1.45 + d * .014) ** 2) continue
-    if (blocked(center(p), center(q), 0, state.damageChunks)) continue
+    if (blocked(center(p), center(q), 0, state.damageChunks, state.airspace)) continue
     hits.push({ q, rank: ray ? d : d + (1 - cosine) * 105 })
   }
   return hits.sort((a, b) => a.rank - b.rank).map(hit => hit.q)

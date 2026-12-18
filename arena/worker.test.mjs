@@ -475,3 +475,81 @@ test('revoked fast socket cannot rejoin by delayed hello', async (t) => {
   assert.equal(sock.packets.length, packetsAfterRevoke)
   assert.ok(!room.matches.get(MATCH)?.slots?.[id])
 })
+
+test('shared flight keeps real seats, late breaches and region-local overflow', async t => {
+  const {open, shards, advance} = harness(t)
+  const enter = async name => {
+    const peer = await open('flight', name)
+    peer.hello()
+    return peer
+  }
+  const first = await enter('Lead')
+  const match = shards.get('v2/flight/0/0').matches.get('flight')
+  const snapshot = peer => decodeFrame(peer.packets.at(-1)[1])
+  assert.equal(snapshot(first).shared, true)
+  assert.deepEqual(snapshot(first).players.filter(p => !p.vacant).map(p => p.name), ['Lead'])
+  const second = await enter('Wing')
+  assert.equal(second.packets[0][1], 1)
+  const s = match.state
+  s.time = 300
+  Object.assign(s.players[0], { x: -151, y: 17.4, z: 90, yaw: Math.PI, invuln: 0 })
+  Object.assign(s.players[1], { x: -151, y: 17.4, z: 98, yaw: Math.PI, invuln: 0 })
+  for (let i = 0; i < 120; i++) {
+    if (i % 5 === 0) first.input([i+1, 0, 0, Math.PI, 0, 3, 2])
+    advance(34)
+  }
+  assert.equal(s.winner, null)
+  assert.equal(s.players[1].hp, s.players[1].maxHp)
+  assert.equal(s.players[0].target, -1)
+  for (const peer of [first, second]) {
+    const events = peer.packets.slice(1).flatMap(([, body]) => body[9])
+    assert.equal(events.filter(e => e[0] === 'fracture' && !e[10]).length, 2)
+    assert(!events.some(e => e[0] === 'hit' || e[0] === 'spawn'))
+  }
+  assert(s.damageChunks.length > 0)
+  first.leave()
+  advance(34)
+  assert(snapshot(second).players[0].vacant)
+  const late = await enter('Late')
+  assert.equal(late.packets[0][1], 0)
+  assert.deepEqual(snapshot(late).damageChunks, s.damageChunks)
+  assert.deepEqual(snapshot(late).events, [])
+  for (let i = 2; i < 20; i++) await enter('Pilot ' + i)
+  assert.equal((await open('flight')).packets[0][0], 'error')
+  assert.deepEqual([...shards.keys()], ['v2/flight/0/0', 'v2/flight/1/0'])
+})
+
+test('60 Hz flight sends binary snapshots and private receipts alongside legacy command clients', async t => {
+  const {encodeBinaryCommand,flightPacket}=await import('./network-wire.mjs')
+  const {open,advance,shards}=harness(t)
+  for(const mode of ['flight','pvp']){
+    const sockets=[]
+    for(let i=0;i<10;i++){
+      const peer=await open(mode,'Pilot '+i)
+      peer.hello()
+      sockets.push(peer)
+    }
+    const room=shards.get('v2/'+mode+'/0/0').matches.get(mode)
+    const actor=sockets[9], witness=sockets[8]
+    const packed=[]
+    actor.send=wire=>packed.push(wire)
+    Object.assign(room.state.players[9],{x:-151,y:17.4,z:90,yaw:Math.PI})
+    actor.events.message({data:encodeBinaryCommand([1,0,0,Math.PI,0,1,2])})
+    advance(17)
+    const {ack,marks,frame}=flightPacket(packed[0])
+    assert.equal(ack,1)
+    assert.deepEqual(marks,[1])
+    assert.equal(frame.shared,true)
+    assert.equal(frame.pvp,mode==='pvp')
+    assert.equal(frame.players[9].name,'Pilot 9')
+    const observer=decodeFrame(witness.packets.at(-1)[1])
+    assert.deepEqual(frame.damageChunks,observer.damageChunks)
+    assert(frame.damageChunks.length)
+    assert.equal(witness.packets.at(-1).length,2)
+    witness.leave()
+    advance(17)
+    assert(flightPacket(packed[1],frame.damageChunks).frame.players[8].vacant)
+    for(const peer of sockets)peer.leave()
+    assert.equal(room.state,null)
+  }
+})

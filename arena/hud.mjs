@@ -224,18 +224,19 @@ export function hud(canvas){
       if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
       else reserve(x, y, 150, netH)
     }
+    const cruising=flight&&!state.pvp
     if(stacked){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
-      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,zh,flight,opts,true))
+      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,zh,cruising,opts,true))
       reserve?.(Math.max(x, tools.right + 8), compactY, 152, 84)
     }else if(touch||w<550||compactCockpit){
       const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65,s:Math.min(1,(w-24)/296)}
-      fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,flight,opts))
+      fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,cruising,opts))
       reserve?.(box.x - 146 * box.s, box.y, 292 * box.s, 41 * box.s)
     }else{
       const size=opts.cockpit?Math.min(scale,(w*.30-pad)/332):scale
-      fit(g,pad,h-pad,size,()=>flight?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
+      fit(g,pad,h-pad,size,()=>cruising?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
       fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts))
       reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
     }

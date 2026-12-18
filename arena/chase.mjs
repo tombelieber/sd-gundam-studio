@@ -107,7 +107,7 @@ export function chase(camera){
     const twist=reduced?0:rollKick.step(step)
     const portrait=camera.aspect<.92
     const inside=cockpit&&me.hp>0
-    const combat=!state.flight&&me.hp>0
+    const combat=(!state.flight||state.pvp)&&me.hp>0
     const width=portrait?0:Math.min(1,camera.aspect/1.55)
     const home=view===2, distant=view===1
     fov=damp(fov,(inside?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked),9,dt)

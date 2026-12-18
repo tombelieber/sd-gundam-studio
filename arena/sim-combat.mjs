@@ -31,7 +31,7 @@ function pulse(state, p) {
   let total = 0
   for (const ally of state.players) {
     if (ally.team !== p.team || ally.hp <= 0 || range(p, ally) > 16) continue
-    if (blocked(center(p), center(ally), 0, state.damageChunks)) continue
+    if (blocked(center(p), center(ally), 0, state.damageChunks, state.airspace)) continue
     const amount = Math.min(ally.maxHp - ally.hp, ally === p ? 115 : 165)
     ally.hp += amount
     total += amount
@@ -86,7 +86,7 @@ function saber(state, p, g, strikes, spec, combo, impacts) {
       displace(p, (q.x - p.x) * scale, (q.z - p.z) * scale, (q.y - p.y) * scale, state.damageChunks, state.airspace)
     }
   }
-  const hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks) ? q : null
+  const hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace) ? q : null
   const at = hit ? center(hit) : impact(p, 4, state.damageChunks, state.airspace)
   emit(state, 'slash', p, hit, at, { weapon: 1, combo })
   if (!hit) contact(state, impacts, p, 1, center(p), at, 1, combo)
@@ -127,7 +127,7 @@ function guns(state, p, g, strikes, spec, impacts) {
       if (other === q || other.team === p.team || !other.hp || other.invuln) continue
       const to = center(other)
       const d = range(at, to)
-      if (d >= 7 || blocked(origin, to, 0, state.damageChunks) || blocked(near, to, 0, state.damageChunks)) continue
+      if (d >= 7 || blocked(origin, to, 0, state.damageChunks, state.airspace) || blocked(near, to, 0, state.damageChunks, state.airspace)) continue
       strikes.push({ p, q: other, weapon, origin, power: Math.ceil(power * .7 * (1 - d / 7)) })
     }
   }
@@ -156,7 +156,7 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
       const { q, origin, weapon } = hit
       if (q && (q !== state.players[q.id] || !q.hp)) continue
       if (!q) contact(state, impacts, p, weapon, origin, hit.at)
-      else if (blocked(origin, center(q), 0, state.damageChunks)) {
+      else if (blocked(origin, center(q), 0, state.damageChunks, state.airspace)) {
         contact(state, impacts, p, weapon, origin, center(q), hit.power / arsenal[weapon].power)
       } else strikes.push(hit)
     }
@@ -250,7 +250,7 @@ function eliminate(state, p, q, weapon, combo) {
 // same tick is a trade; lower numbered seats don't get a first-shot perk.
 export function resolveHits(state, strikes) {
   for (const { p, q, power, weapon, origin, push, combo = 0 } of strikes) {
-    if (!q.hp || q.invuln || (state.clash && p.team === q.team)) continue
+    if (!q.hp || q.invuln || (state.shared && !state.pvp) || ((state.shared || state.clash) && p.team === q.team)) continue
     const { scale, blocked } = mitigate(state, q, q[gun], power, origin)
     const amount = Math.min(q.hp, Math.max(1, Math.round(power * scale)))
     p.damage += amount

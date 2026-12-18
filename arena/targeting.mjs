@@ -248,7 +248,7 @@ export function targeting() {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.globalAlpha = 1
-    if (state.flight) {
+    if (state.flight && !state.shared) {
       ctx.globalAlpha = .62
       ctx.translate(cx, cy)
       ctx.scale(scale, scale)
@@ -266,8 +266,8 @@ export function targeting() {
       if (distance > 120) continue
       const middle = center(p)
       const spot = project(middle, camera, w, h)
-      if (!spot.inside || blocked(camera.position, middle, 0, state.damageChunks) ||
-        blocked(muzzle, middle, 0, state.damageChunks)) continue
+      if (!spot.inside || blocked(camera.position, middle, 0, state.damageChunks, state.airspace) ||
+        blocked(muzzle, middle, 0, state.damageChunks, state.airspace)) continue
       const enemy = p.team !== me.team
       pins.push({ p, distance, enemy, spot, locked: enemy && p.id === me.target && !p.invuln })
     }
@@ -296,7 +296,7 @@ export function targeting() {
     const below = Math.hypot(me.x-goal.x,me.z-goal.z) <= (goal.r??11)
     const distance=range(center(me),goal)
     const away=relay ? distance>goal.r : !below || me.y>6
-    if (!state.clash && (away || pointPulse)) {
+    if (!state.flight && !state.clash && (away || pointPulse)) {
       const color = state.contested || pointPulse ? alert : state.owner < 0 ? white : state.owner === me.team ? ally : foe
       const detail = below&&away ? me.y+1.6>goal.y ? (zh?'下降':'DESCEND') : (zh?'上升':'CLIMB') : Math.round(distance*5)+' m'
       beacon(ctx,camera,w,h,scale,taken,goal,color,'ABC'[relay?.index??0],detail,reduced?0:pointPulse,locked&&!pointPulse)
@@ -310,7 +310,7 @@ export function targeting() {
     for (const n of strikes.numbers.values()) {
       const healing = n.type === 'heal'
       const spot = project(n, camera, w, h)
-      if (!healing && (!spot.inside || blocked(camera.position, n, 0, state.damageChunks))) continue
+      if (!healing && (!spot.inside || blocked(camera.position, n, 0, state.damageChunks, state.airspace))) continue
       // Anchor confirmation to the last actual contact rather than the live
       // target. Avoid stacking totals when a burst strikes several pilots.
       const rise = reduced ? 0 : 33 * Math.min(1, (t - n.t) * 1.6)

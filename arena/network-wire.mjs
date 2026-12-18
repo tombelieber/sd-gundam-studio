@@ -1,3 +1,4 @@
+import {decodeBinaryFrame} from './network-binary.mjs'
 import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
 export {
@@ -14,6 +15,7 @@ export {
 // health, hit tests, cooldowns and scores flow in the opposite direction.
 export const protocol = 3
 export const tick = 1 / 30
+export const flightTick = 1 / 60
 
 export function parseHello(value) {
   if (!Array.isArray(value) || value.length !== 3) return null
@@ -181,15 +183,27 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
   let plStr = ''
   for (let i = 0; i < state.players.length; i++) {
     if (i) plStr += ','
-    plStr += encPlayer(state.players[i])
+    plStr += state.players[i].vacant ? 'null' : encPlayer(state.players[i])
   }
   let tail = ''
-  if (state.clash) tail = ',"clash"'
+  if (state.pvp) tail = ',"pvp"'
+  else if (state.shared) tail = ',"flight"'
+  else if (state.clash) tail = ',"clash"'
   else if (state.relay || changes) tail = state.relay ? ',true' : ',false'
   if (changes) tail += ',' + JSON.stringify(changes)
   return '[' + encVal(state.time) + ',' + encVal(state.remaining) + ',[' + scoreStr + '],' +
     encVal(state.owner) + ',' + encVal(state.capture) + ',' + encVal(state.contested) + ',' +
     encVal(state.overtime) + ',' + encVal(state.winner) + ',[' + plStr + '],[' + evStr + ']' + tail + ']'
+}
+
+export function flightPacket(data, previousDamage) {
+  const bytes = ArrayBuffer.isView(data) ? data : new Uint8Array(data)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const ack = view.getUint32(0, true), count = view.getUint8(4)
+  const marks = count ? new Array(count) : undefined
+  for (let i = 0; i < count; i++) marks[i] = view.getUint32(5 + 4 * i, true)
+  const frame = decodeBinaryFrame(bytes.subarray(5 + count * 4), previousDamage)
+  return {ack, frame, marks}
 }
 
 export function teamFrames(state, previousDamage) {
@@ -200,10 +214,14 @@ export function teamFrames(state, previousDamage) {
 
 export function decodeFrame(data, previousDamage) {
   const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, mode, changes] = data
+  const shared = mode === 'flight' || mode === 'pvp'
   return {time, remaining, score, owner, capture, contested, overtime, winner,
+    ...(shared && {shared: true, flight: true, pvp: mode === 'pvp'}),
     ...(mode === true && {relay: true, flight: false}),
     ...(mode === 'clash' && {clash: true, flight: false, airspace: clashBounds}),
     damageChunks: mergeDamage(previousDamage, changes),
-    players: players.map(unpackPlayer),
+    players: players.map((row, id) => shared && row === null
+      ? {id, team: 0, hp: 0, name: '', vacant: true, x: 0, y: 0, z: 0}
+      : unpackPlayer(row)),
     events: events.map(e => unpackRow(eventKeys, e))}
 }

@@ -32,6 +32,19 @@ export function shotReceipts() {
       }
       if (!state.players[id].hp) primed = undefined
     },
+    packet(frame, ack) {
+      // One shared snapshot, with just this pilot's acknowledgement and shot receipts.
+      const count = marks.some(Boolean) ? marks.length : 0
+      const head = 5 + 4 * count
+      const bytes = new Uint8Array(head + frame.byteLength)
+      const view = new DataView(bytes.buffer)
+      view.setUint32(0, ack, true)
+      view.setUint8(4, count)
+      for (let i = 0; i < count; i++) view.setUint32(5 + 4 * i, marks[i], true)
+      bytes.set(frame, head)
+      marks.length = 0
+      return bytes
+    },
     tail() {
       if (!marks.length) return ''
       const suffix = marks.some(Boolean) ? ',' + JSON.stringify(marks) : ''

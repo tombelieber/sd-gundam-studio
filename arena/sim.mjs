@@ -1,3 +1,4 @@
+import { freeAirspace } from './free-airspace.mjs'
 import { botInput } from './bots.mjs'
 import { clashBounds } from './clash-site.mjs'
 import { clashSpawn } from './clash-spawn.mjs'
@@ -44,15 +45,24 @@ function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id]) {
   }, zone)
 }
 
+// Stable seat indices keep remote pilots and effects attached to their owner.
+// Vacancies have no input, health, AI, collision or respawn timer.
+function emptySeat(id) {
+  return Object.assign(pilot(id, false), {team: 0, name: '', hp: 0, vacant: true})
+}
+
 export function createMatch(mode, seed = Math.random()) {
-  const flight = mode === 'flight'
+  const shared = mode === 'shared-flight' || mode === 'pvp'
+  const flight = shared || mode === 'flight'
   const zone = mode === 'relay' ? relayAt(0).zone : null
   const state = {
     time: 0, remaining: duration, score: [0, 0], owner: -1, capture: 0,
     contested: false, overtime: false, winner: null, events: [], damageChunks: [], flight, seed,
     ...(zone && { relay: true }),
     ...(mode === 'clash' && { clash: true, airspace: clashBounds }),
-    players: flight ? [pilot(0, false)] : callsigns.map((_, id) => pilot(id, true, zone))
+    ...(shared && { shared: true, pvp: mode === 'pvp', airspace: freeAirspace() }),
+    players: shared ? callsigns.map((_, id) => emptySeat(id)) :
+      flight ? [pilot(0, false)] : callsigns.map((_, id) => pilot(id, true, zone))
   }
   if (state.clash) {
     for (const p of state.players) clashSpawn(p, state)
@@ -60,8 +70,21 @@ export function createMatch(mode, seed = Math.random()) {
   return state
 }
 
+function launchFlight(state, p) {
+  if (state.pvp) {
+    // Each seat is its own side. Rotate protected spawns over open water.
+    const angle = ((p.id % 2) * 5 + Math.floor(p.id / 2) + p.deaths * .5) * Math.PI / 5
+    Object.assign(p, { team: p.id, x: 185 + 32 * Math.sin(angle),
+      y: 24, z: 24 + 32 * Math.cos(angle), yaw: -angle, pitch: 0 })
+  } else {
+    Object.assign(p, { team: 0, x: 185 + 6 * Math.floor(p.id / 5),
+      y: 18, z: 24 + lanes[p.id % 5], yaw: -1.34, pitch: -.03 })
+  }
+}
+
 function replace(state, p) {
   state.players[p.id] = p
+  if (state.shared && !p.vacant) launchFlight(state, p)
   if (state.clash) clashSpawn(p, state)
   return p
 }
@@ -74,6 +97,7 @@ export function join(state, id, role, name) {
 
 export function leave(state, id) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
+  if (state.shared) return replace(state, emptySeat(id))
   return replace(state, pilot(id, true, zoneAt(state)))
 }
 
@@ -86,20 +110,22 @@ function tick(state, inputs, dt) {
   const commands = state.players.map(p =>
     inputs[p.id] ?? (p.bot && p.hp > 0 ? botInput(state, p, dt) : {}))
   for (const p of state.players) {
+    if (p.vacant) continue
     if (!p.hp) {
       p.respawn = Math.max(0, p.respawn - dt)
       if (p.respawn > 1e-8) continue
       deploy(p, zoneAt(state))
+      if (state.shared) launchFlight(state, p)
       if (state.clash) clashSpawn(p, state)
       // Keep the new spawn heading clear of input from the previous life.
-      if (state.relay || state.clash) commands[p.id] = {}
+      if (state.shared || state.relay || state.clash) commands[p.id] = {}
       event(state, p, 'spawn')
     }
     const flags = move(p, commands[p.id], dt, state.flight, state.damageChunks, state.airspace)
     if (flags & 1) event(state, p, 'dash')
     if (flags & 2) event(state, p, 'land')
   }
-  separate(state.players, state.damageChunks, state.airspace)
+  if (!state.shared || state.pvp) separate(state.players, state.damageChunks, state.airspace)
   const strikes = [], impacts = []
   for (const p of state.players) prepareWeapon(state, p, commands[p.id], dt, strikes, impacts)
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)

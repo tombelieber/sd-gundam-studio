@@ -11,7 +11,7 @@ import {housingPlan} from './estate-plan.mjs'
 import {freeLimits,matchLimits,nearSummit} from './flight-limits.mjs'
 import {arsenal} from './arsenal.mjs'
 
-// Local, untimed sorties alone get this additional geometry. Do not register
+// Untimed free flights alone get this additional geometry. Do not register
 // these static shells with chunk-layout, which would renumber damage IDs.
 export function freeAirspace() {
   const range=Math.max(...arsenal.map(w=>w?.range??0))

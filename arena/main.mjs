@@ -70,6 +70,7 @@ const menu=hangar(opts,paths,{
   telemetryStatus:()=>telemetry.status(),
   status:()=>({
     online:!!session?.link,flight:session?.state?.flight,room:session?.room,
+    pilots:session?.state?.shared ? session.state.players.filter(p=>!p.vacant).length : 0,
     chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
   }),
   edit(key){
@@ -140,7 +141,7 @@ function resume(){
   profiler.resetGap()
   if(!history.state?.playing)history.pushState({playing:true},'')
   const p=pilot()
-  controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow)
+  controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow,!!session.state.pvp)
   controls.redeploy(!p.hp)
   delete session.pausedWeapon
   configure('volume')
@@ -153,8 +154,8 @@ function toggleHud(){
 
 function enter(){
   const p=pilot()
+  if(session.mode==='flight'||session.state.shared)game.prepareFlight()
   if(session.mode==='flight'){
-    game.prepareFlight()
     session.state.airspace=freeAirspace()
     Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
   }
@@ -187,7 +188,7 @@ async function launch(mode,room,account){
     enter()
     return
   }
-  ui.connecting()
+  ui.connecting(room)
   function lost(reason){
     if(session!==current||current.abort.signal.aborted)return
     disconnect()
@@ -202,6 +203,7 @@ async function launch(mode,room,account){
       room,role:opts.role,binding:account.binding,signal:current.abort.signal,onClose:lost,
       onFrame(frame,ack){
         if(current!==session||current.abort.signal.aborted)return
+        if(frame.shared)frame.airspace=current.airspace??=freeAirspace()
         current.debrief.observe(frame,current.id)
         current.shots.receive(frame,ack)
         current.frames.push(frame)
@@ -299,8 +301,8 @@ function battle(dt){
   const spawn=events.find(e=>e.id===me.id&&e.type==='spawn')
   if(spawn){
     const zone=state.relay?relayAt(state.time).zone:null
-    const yaw=state.clash?me.yaw:zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
-    const pitch=state.clash?me.pitch:0
+    const yaw=state.clash||state.pvp?me.yaw:zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
+    const pitch=state.clash||state.pvp?me.pitch:0
     controls.rearm()
     controls.align(yaw,pitch)
     input.yaw=yaw;input.pitch=pitch

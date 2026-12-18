@@ -26,6 +26,7 @@ function message(error,action){
 function intent(battle,mode){
   if(mode==='profile')return t('Pilot account','機師帳戶')
   const name=modeName(battle,t)
+  if((battle==='flight'||battle==='pvp')&&mode==='queue')return name
   const kind=mode==='queue'?t('Quick match','快速對戰'):t('Friend room','朋友房')
   return kind+'　/　'+name
 }

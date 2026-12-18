@@ -1,3 +1,5 @@
+import {damageChanges} from './network-damage.mjs'
+import {encodeBinaryFrame} from './network-binary.mjs'
 import {authRequest,readEntry} from './auth.mjs'
 import {telemetryRequest} from './telemetry.mjs'
 import {validTag} from './auth-binding.mjs'
@@ -5,10 +7,10 @@ import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {route} from './network-route.mjs'
 import {shotReceipts} from './network-receipts.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
-import {canJoin, capacity, chooseSeat, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
+import {canJoin, capacity, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
-import {BINARY_CMD_BYTES, controls, decodeBinaryCommand, encodeFrame, parseCommand, parseHello, teamFrames, tick} from './network-wire.mjs'
+import {BINARY_CMD_BYTES, controls, decodeBinaryCommand, encodeFrame, parseCommand, parseHello, teamFrames, tick, flightTick} from './network-wire.mjs'
 
 const roomsPerShard = 2
 const inputBurst = 60
@@ -85,7 +87,7 @@ export class BattleRoom extends DurableObject {
   }
 }
 
-const stepMs = tick * 1000
+
 
 // Each room is intentionally transient. A standard socket keeps the live
 // simulation in memory. No timers, storage writes or bot-only battles remain
@@ -93,6 +95,8 @@ const stepMs = tick * 1000
 class MatchRoom {
   constructor(name, onEmpty) {
     this.name = name
+    this.tick = isFlight(name) ? flightTick : tick
+    this.inputRate = isFlight(name) ? 75 : inputsPerSecond
     this.onEmpty = onEmpty
   }
 
@@ -144,7 +148,7 @@ class MatchRoom {
     if (!this.sessions.has(session.socket)) return
     const now = Date.now()
     if (session.pilot.expiresAt <= now) return this.drop(session, 'Sign in again')
-    session.tokens = Math.min(inputBurst, session.tokens + (now - session.last) * inputsPerSecond / 1000) - 1
+    session.tokens = Math.min(inputBurst, session.tokens + (now - session.last) * this.inputRate / 1000) - 1
     session.last = now
     if (session.tokens < 0) return this.drop(session, 'Input limit exceeded')
     if (typeof data !== 'string') {
@@ -153,6 +157,7 @@ class MatchRoom {
         return this.drop(session, 'Input limit exceeded')
       }
       const command = decodeBinaryCommand(data)
+      if (this.state.shared) session.binary = true
       if (command) session.receipts.note(command)
       if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
       return
@@ -173,6 +178,7 @@ class MatchRoom {
     }
     // A new client still sends one hello so an old worker can accept it.
     if (session.echo != null && firstEcho(session, value)) return
+    if (session.binary) return this.drop(session, 'Invalid command')
     const command = parseCommand(value)
     if (command) session.receipts.note(command)
     if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
@@ -188,11 +194,13 @@ class MatchRoom {
     if (!canJoin(this.name, this.state, this.sessions.size - 1)) return this.reject(session, lateReason)
     clearTimeout(session.handshake)
     if (!this.state) {
-      this.state = createMatch(isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined)
-      this.nextTick = now + stepMs
+      const mode = isFlight(this.name) ? (isPvp(this.name) ? 'pvp' : 'shared-flight')
+        : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined
+      this.state = createMatch(mode)
+      this.nextTick = now + this.tick * 1000
       this.schedule()
     }
-    const id = chooseSeat(this.state.players, role)
+    const id = this.state.shared ? this.slots.indexOf(null) : chooseSeat(this.state.players, role)
     join(this.state, id, role, pilot.name)
     session.id = id
     session.controls = controls(this.state.players[id])
@@ -224,6 +232,7 @@ class MatchRoom {
     }
     if (!this.state) return
     // Do not let a delayed timer create an unbounded simulation catch-up loop.
+    const stepMs = this.tick * 1000
     let advanced = 0
     while (now >= this.nextTick && advanced < 4) {
       const inputs = this.slots.map(s => {
@@ -233,7 +242,7 @@ class MatchRoom {
         return input
       })
       const start = this.state.events.length
-      step(this.state, inputs, tick)
+      step(this.state, inputs, this.tick)
       for (const s of this.slots) {
         if (s) s.receipts.sample(inputs[s.id], this.state, s.id, start)
       }
@@ -243,7 +252,12 @@ class MatchRoom {
     }
     if (this.nextTick <= now) this.nextTick = now + stepMs
     if (advanced) {
-      const frames = teamFrames(this.state, this.publishedDamage)
+      // The first snapshot stays JSON. A binary command opts that seat into
+      // compact updates. Encode only the formats in use, once per room tick.
+      const binary = this.slots.some(s => s?.binary)
+        ? encodeBinaryFrame(this.state, undefined, damageChanges(this.state.damageChunks, this.publishedDamage)) : null
+      const frames = !binary || this.slots.some(s => s && !s.binary)
+        ? teamFrames(this.state, this.publishedDamage) : null
       this.publishedDamage = this.state.damageChunks
       const ended = this.state.winner !== null
       this.state.events.length = 0
@@ -252,8 +266,11 @@ class MatchRoom {
       }
       for (const s of this.slots) {
         if (!s) continue
-        const frame = frames[this.state.players[s.id].team]
-        this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
+        if (s.binary) this.send(s, s.receipts.packet(binary, s.ack))
+        else {
+          const frame = frames[this.state.shared ? 0 : this.state.players[s.id].team]
+          this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
+        }
         if (ended) this.drop(s)
       }
     }

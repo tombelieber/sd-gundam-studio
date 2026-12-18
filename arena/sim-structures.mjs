@@ -87,7 +87,7 @@ function covered(state, impact) {
       y: hit.y + (from.y - hit.y) * k,
       z: hit.z + (from.z - hit.z) * k
     }
-    if (!blocked(center(q), near, 0, state.damageChunks)) return true
+    if (!blocked(center(q), near, 0, state.damageChunks, state.airspace)) return true
   }
   return false
 }

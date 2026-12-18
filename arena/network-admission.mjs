@@ -1,10 +1,12 @@
 export const capacity = 10
-export const isPublicRoom = room => room === 'quick' || room === 'relay' || room === 'clash'
+export const isPublicRoom = room => room === 'flight' || room === 'pvp' || room === 'quick' || room === 'relay' || room === 'clash'
 export function regionalIndex(room) {
-  const match = typeof room === 'string' && /^(?:(?:air|city)-)?r([0-3])-[0-9a-f]{32}$/.exec(room)
+  const match = typeof room === 'string' && /^(?:(?:air|city|fly|ffa)-)?r([0-3])-[0-9a-f]{32}$/.exec(room)
   return match ? Number(match[1]) : -1
 }
 export const isRegional = room => regionalIndex(room) >= 0
+export const isPvp = room => room === 'pvp' || (isRegional(room) && room.startsWith('ffa-'))
+export const isFlight = room => isPvp(room) || room === 'flight' || (isRegional(room) && room.startsWith('fly-'))
 export const isClash = room => room === 'clash' || (isRegional(room) && room.startsWith('city-'))
 export const isRelay = room => room === 'relay' || (typeof room === 'string' && /^air-(?:r[0-3]-)?[a-f0-9]{32}$/.test(room))
 export const validRoom = room => typeof room === 'string' &&
@@ -14,7 +16,7 @@ export const validRoom = room => typeof room === 'string' &&
 // connects to its specified battle, even in overtime.
 export function canJoin(room, state, occupied) {
   if (!validRoom(room) || occupied >= capacity) return false
-  if (!state || !isPublicRoom(room)) return true
+  if (!state || isFlight(room) || !isPublicRoom(room)) return true
   return state.remaining > 30 && (room === 'clash' || Math.max(...state.score) < 90)
 }
 

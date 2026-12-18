@@ -1,7 +1,7 @@
 import {blocked} from './map.mjs'
 import {relayAt} from './relay.mjs'
 import {displace, move} from './sim-flight.mjs'
-import {tick} from './network-wire.mjs'
+import {tick as matchTick, flightTick} from './network-wire.mjs'
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 const mix = (a, b, k) => a + (b - a) * k
@@ -25,7 +25,7 @@ function remote(p, a, b, fraction) {
 const HIST_CAP = 64
 const HIST_MASK = HIST_CAP - 1
 
-function predictor() {
+function predictor(tick) {
   let local, base, clock = 0, errX = 0, errY = 0, errZ = 0
   let head = 0, count = 0
   const hTime = new Float64Array(HIST_CAP)
@@ -101,7 +101,7 @@ function predictor() {
     if (!p.hp || stale || !input) return p
     correct(dt, frame.damageChunks, frame.airspace)
     const steps = Math.ceil(dt / tick)
-    for (let i = 0; i < steps; i++) move(local, input, dt / steps, false, frame.damageChunks, frame.airspace)
+    for (let i = 0; i < steps; i++) move(local, input, dt / steps, !!frame.flight, frame.damageChunks, frame.airspace)
     clock += dt
     // Bound history by elapsed time as well as count. At 240 Hz a raw
     // 64-pose ring would lose the origin of a 320 ms acknowledgement.
@@ -138,6 +138,7 @@ function predictor() {
 // The caller consumes events once on receipt, not once per rendered frame.
 export function smoother() {
   const frames = []
+  let tick = matchTick
   const spawnYaw = new Float64Array(16)
   const spawnPitch = new Float64Array(16)
   let spawnMask = 0, extraSpawns = null
@@ -150,23 +151,24 @@ export function smoother() {
   const segFrom = {x: 0, y: 0, z: 0}, segTo = {x: 0, y: 0, z: 0}
   // Only draw a path between actual poses. A corner, thin wall or a
   // freshly opened barrier can split a segment even when its ends fit.
-  function clearSegment(a, b, damageChunks) {
+  function clearSegment(a, b, damageChunks, airspace) {
     const cached = segCache[b.id & 15]
     if (cached.from === a && cached.to === b) return cached.clear
     segFrom.x = a.x; segFrom.y = a.y + 1.6; segFrom.z = a.z
     segTo.x = b.x; segTo.y = b.y + 1.6; segTo.z = b.z
-    const clear = !blocked(segFrom, segTo, .92, damageChunks)
+    const clear = !blocked(segFrom, segTo, .92, damageChunks, airspace)
     cached.from = a; cached.to = b; cached.clear = clear
     return clear
   }
   function push(state, at = performance.now()) {
-    if (!latest || state.time < latest.time || !!state.relay !== !!latest.relay || !!state.clash !== !!latest.clash) {
+    if (!latest || !!state.shared !== !!latest.shared || !!state.pvp !== !!latest.pvp || state.time < latest.time || !!state.relay !== !!latest.relay || !!state.clash !== !!latest.clash) {
       frames.length = 0
       spawnMask = 0
       extraSpawns = null
       for (let i = 0; i < segCache.length; i++) segCache[i].from = segCache[i].to = null
+      tick = state.shared ? flightTick : matchTick
       cursor = state.time - 1.5 * tick
-      predict = predictor()
+      predict = predictor(tick)
       regular = lead = 0
       offset = at / 1000 - state.time
     } else {
@@ -183,10 +185,10 @@ export function smoother() {
     receipt = at
     // Several snapshots may arrive before the next render. Keep the spawn
     // heading so input from the previous life cannot override it on screen.
-    if (state.relay || state.clash) for (const e of state.events) {
+    if (state.relay || state.clash || state.pvp) for (const e of state.events) {
       if (e.type !== 'spawn') continue
       let syaw, spitch
-      if (state.clash) {
+      if (state.clash || state.pvp) {
         const pilot = state.players[e.id]
         if (!pilot) continue
         syaw = pilot.yaw; spitch = pilot.pitch
@@ -242,11 +244,13 @@ export function smoother() {
     spawnMask = 0
     extraSpawns?.clear()
     const players = latest.players.map((p, i) => {
+      if (p.vacant) return p
       if (p.id !== id) {
         const from = a.players[i], to = b.players[i]
+        if (from.vacant || to.vacant) return p
         let fraction = k
         if (seated && k > 0 && k < 1 && distance(from, to) > .001 &&
-            !clearSegment(from, to, a.damageChunks)) fraction = 1
+            !clearSegment(from, to, a.damageChunks, a.airspace)) fraction = 1
         return remote(p, from, to, fraction)
       }
       if (hasHeading && p.hp) {

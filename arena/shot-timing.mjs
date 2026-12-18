@@ -1,14 +1,14 @@
 import { arsenal } from './arsenal.mjs'
 import { tick } from './network-wire.mjs'
 
-export function ticks(seconds) {
-  return 1000 * tick * Math.max(0, Math.ceil(seconds / tick - 1e-8))
+export function ticks(seconds, step = tick) {
+  return 1000 * step * Math.max(0, Math.ceil(seconds / step - 1e-8))
 }
 
 // Tick-aligned recovery in milliseconds, on the same clock as input events.
-export function recovery(weapon, combo) {
-  if (weapon === 1 && combo === 3) return ticks(0.62)
-  return ticks(arsenal[weapon].recovery)
+export function recovery(weapon, combo, step = tick) {
+  if (weapon === 1 && combo === 3) return ticks(0.62, step)
+  return ticks(arsenal[weapon].recovery, step)
 }
 
 export function selectShot(p, input, reserved = 0) {

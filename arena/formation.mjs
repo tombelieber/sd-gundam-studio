@@ -95,7 +95,7 @@ export function formation(scene,assets){
     for(let i=0;i<10;i++){
       const p=state.players[i]
       let m=pilots[i]
-      if(!p){if(m)m.root.visible=false;continue}
+      if(!p||p.vacant){if(m?.root.visible)m.reset();continue}
       const asset=assets[p.role]||assets[0]
       const enemy=p.team!==me.team
       if(!m||m.asset!==asset||m.enemy!==enemy){

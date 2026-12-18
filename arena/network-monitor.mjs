@@ -5,7 +5,7 @@ const valid = n => Number.isFinite(n) && n >= 0
 const round = n => Math.round(n * 10) / 10
 const age = (now, start) => valid(start) && now >= start ? round(now - start) : null
 
-// Bounded at 30 snapshots per second, including room for a short burst.
+// Bounded at 30 or 60 snapshots per second, including room for a short burst.
 // No sorting or percentile work on the gameplay path.
 function samples(capacity = 1024) {
   const times = new Float64Array(capacity), values = new Float64Array(capacity)
@@ -35,8 +35,10 @@ function summary(values) {
   return {n, p50: pct(.5), p95: pct(.95)}
 }
 
-export function networkMonitor(openedAt, startedAt) {
-  const input = samples(), shot = samples(), cue = samples(), jitter = samples(), intervals = samples()
+export function networkMonitor(openedAt, startedAt, flight = false) {
+  const capacity = flight ? 2048 : 1024
+  const input = samples(capacity), shot = samples(), cue = samples()
+  const jitter = samples(capacity), intervals = samples(capacity)
   const triggers = new Map()
   let previous, sim, peak = null
 

@@ -37,6 +37,8 @@ export function preferredRegion(cf) {
 export function publicShards(room, region) {
   const area = areas.indexOf(region)
   if (!isPublicRoom(room) || area < 0) throw Error('Invalid queue')
+  // Keep free flight inside the local region even when every world fills.
+  if (room === 'flight' || room === 'pvp') return [0, 1].map(slot => 'v2/' + room + '/' + slot + '/' + area)
   const order = proximity[area]
   // Relay and Clash occupy separate named matches in each two-slot
   // regional shard. Existing session revocation keys stay valid on rollback.
@@ -55,11 +57,12 @@ export async function roomShard(room) {
 }
 
 const roomKey = /^(?:v2\/)?(?:(?:invite|public)\/[0-7]|relay\/[0-3])$/
-export const validShard = key => typeof key === 'string' && roomKey.test(key)
+const flightKey = /^v2\/(?:flight|pvp)\/[01]\/[0-3]$/
+export const validShard = key => typeof key === 'string' && (roomKey.test(key) || flightKey.test(key))
 
 export function hintForKey(key) {
   if (!validShard(key)) throw Error('Invalid shard')
   if (!key.startsWith('v2/')) return 'apac'
   const i = Number(key.at(-1))
-  return areas[key.startsWith('v2/relay/') ? i : pools.findIndex(group => group.includes(i))]
+  return areas[(flightKey.test(key) || key.startsWith('v2/relay/')) ? i : pools.findIndex(group => group.includes(i))]
 }

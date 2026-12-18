@@ -148,7 +148,7 @@ function objective(g,state,me,scale,r) {
 // position. Enemy contacts require a clear sight line at the pilot's height.
 export function visibleContact(state,me,p,eye=center(me)) {
   if (p.id===me.id || p.hp<=0) return false
-  return p.team===me.team || (range(me,p)<=120 && !blocked(eye,center(p),0,state.damageChunks))
+  return p.team===me.team || (range(me,p)<=120 && !blocked(eye,center(p),0,state.damageChunks, state.airspace))
 }
 
 function contacts(g,state,me,r,scale,yaw) {

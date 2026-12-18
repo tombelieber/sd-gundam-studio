@@ -1,3 +1,4 @@
+import {flightTick} from './network-wire.mjs'
 import {arsenal} from './arsenal.mjs'
 import {pressType, recovery, selectShot, ticks} from './shot-timing.mjs'
 import {shotView} from './shot-view.mjs'
@@ -6,6 +7,7 @@ import {shotView} from './shot-view.mjs'
 // successfully sent rising edge may start a cue. Held repeats, all charged
 // releases, movement, resources and damage remain server-driven.
 export function shotResponse(id) {
+  let step
   const pending = [], lowers = [], seen = new WeakSet()
   let pilot, received = -Infinity, down = false, readyAt = 0, nextHand = 1
   let combo = 0, chainUntil = 0, chargingUntil = 0, time = -1, closed = false
@@ -44,7 +46,7 @@ export function shotResponse(id) {
     let reserved = 0, hand = nextHand
     for (const r of pending) {
       if (r.cancelled) continue
-      if (r.type === 'prime' || now - r.at < recovery(r.weapon)) return
+      if (r.type === 'prime' || now - r.at < recovery(r.weapon, r.combo, step)) return
       reserved += arsenal[r.weapon].cost
       if (r.weapon === 2) hand = 3 - r.hand
     }
@@ -61,6 +63,7 @@ export function shotResponse(id) {
 
   function receive(frame, ack, now = performance.now()) {
     if (closed) return
+    step = frame.shared ? flightTick : undefined
     const p = frame.players[id]
     if (!p || time > frame.time ||
         pilot && p.hp && (p.deaths !== pilot.deaths || p.role !== pilot.role || !pilot.hp) ||
@@ -74,7 +77,7 @@ export function shotResponse(id) {
       if (event.id !== id) continue
       const {type, weapon} = event
       if (type === 'heal' || type === 'shield') {
-        readyAt = now + recovery(3)
+        readyAt = now + recovery(3, undefined, step)
         continue
       }
       if (!arsenal[weapon] || !['shot', 'missile', 'burst', 'slash', 'prime'].includes(type)) continue
@@ -91,12 +94,12 @@ export function shotResponse(id) {
       // Automatic fire can already be charging when a fresh click
       // arrives. A weapon swap alone cannot interrupt a committed prime.
       if (prime) {
-        chargingUntil = now + ticks(arsenal[weapon].windup) + 160
+        chargingUntil = now + ticks(arsenal[weapon].windup, step) + 160
         continue
       }
       chargingUntil = 0
-      const at = r ? Math.min(now, r.at + ticks(arsenal[weapon].windup)) : now
-      readyAt = Math.max(readyAt, at + recovery(weapon, event.combo))
+      const at = r ? Math.min(now, r.at + ticks(arsenal[weapon].windup, step)) : now
+      readyAt = Math.max(readyAt, at + recovery(weapon, event.combo, step))
       if (weapon === 2 && event.hand) nextHand = 3 - event.hand
       if (type === 'slash') {
         combo = event.combo

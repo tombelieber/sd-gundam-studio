@@ -3,7 +3,7 @@ import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {hitchPanel} from './hitch-panel.mjs'
 import {roomMode,modeName,preferredMode,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
-import {isPublicRoom} from './network-admission.mjs'
+import {isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {cleanName} from './options.mjs'
@@ -246,10 +246,36 @@ export function panel(options,actions,paths){
       }
     })
   }
+  function flights(online,host){
+    show('flights',t('Fly together','多人自由飛行'),
+      '<p>'+t('Explore Hong Kong and destroy buildings together. Up to 10 pilots, no timer. The world resets when everyone leaves.',
+        '一齊飛越香港、試武器、拆樓。最多 10 人，不限時。所有人離開後地圖重置。')+'</p>'+
+      '<div class="panel-row">'+
+        button('peaceful',t('Peaceful','和平飛行'))+button('pvp',t('PvP','自由混戰'))+'</div>'+
+      '<p id="flightRules" aria-live="polite"></p>'+
+      button('flyOnline',t('Join nearby pilots','加入同區世界'),true)+
+      button('flyFriends',t('Create a friend room','開朋友房')))
+    let choice
+    function choose(mode){
+      choice=mode
+      const pvp=mode==='pvp'
+      el('peaceful').setAttribute('aria-pressed',String(!pvp))
+      el('pvp').setAttribute('aria-pressed',String(pvp))
+      el('flightRules').textContent=pvp?t('Anyone can attack you. Respawn after 3.5 seconds.',
+        '所有人都可以互相攻擊，擊破後 3.5 秒重生。'):t('Weapons cannot hurt other pilots.','武器唔會傷害其他機師。')
+    }
+    choose('flight')
+    el('peaceful').onclick=()=>choose('flight')
+    el('pvp').onclick=()=>choose('pvp')
+    el('flyOnline').onclick=()=>online(choice)
+    el('flyFriends').onclick=()=>host(choice)
+  }
   function invite(room,take){
     const signal=show('invite',t('Friend room','朋友房')+'　/　'+modeName(roomMode(room),t),
-      '<p>'+t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
-        '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。')+'</p>'+
+      '<p>'+(isPvp(room)?t('Share with up to nine friends. Every pilot is a target. Respawn after each KO.',
+        '可邀請最多九位朋友。所有機師都可以互相攻擊，擊破後自動重生。'):isFlight(room)?t('Copy the link for up to nine friends. Fly together without a timer or player damage.',
+        '複製連結畀最多九位朋友，一齊自由飛行。不限時，玩家互不傷害。'):t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
+        '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。'))+'</p>'+
       linkMarkup()+button('enter',t('Join room','加入房間'),true))
     copyLink(room)
     el('enter').onclick=()=>{
@@ -263,16 +289,18 @@ export function panel(options,actions,paths){
     openChart(body,signal,flight,lang(),actions.resume)
   }
   function pause(){
-    const {online,flight,room,chart:canNavigate}=actions.status()
+    const {online,flight,room,pilots,chart:canNavigate}=actions.status()
     const canShare=online&&!isPublicRoom(room)
     const again=()=>pause()
-    show('pause',online?t('In battle','對戰中'):t('Paused','已暫停'),
-      (online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
+    const shared=online&&flight
+    show('pause',shared?modeName(roomMode(room),t):online?t('In battle','對戰中'):t('Paused','已暫停'),
+      (shared?'<p>'+t('Pilots in this world · ','世界人數 · ')+pilots+'/10　'+t('Flight continues while this menu is open.','開啟選單期間世界會繼續運作。')+'</p>':
+        online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
       (canShare?linkMarkup():'')+button('resume',t('Resume','繼續'),true)+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
       (actions.frameReport?button('pauseHitches',t('Lag & freeze report','卡頓及凍結報告')):'')+
-      (flight?'<div class="panel-row">'+button('clearView',t('Toggle HUD','切換儀表'))+button('lap',t('Restart circuit','重開計時賽'))+'</div>':'')+
+      (flight?'<div class="panel-row">'+button('clearView',t('Toggle HUD','切換儀表'))+(shared?'':button('lap',t('Restart circuit','重開計時賽')))+'</div>':'')+
       button('leave',flight?t('Back to hangar','返回機庫'):t('Leave match','離開對戰')),
       actions.resume)
     el('resume').onclick=actions.resume
@@ -287,15 +315,15 @@ export function panel(options,actions,paths){
     }
     el('leave').onclick=actions.leave
     if(flight){
-      el('lap').onclick=()=>actions.launch('circuit')
+      if(!shared)el('lap').onclick=()=>actions.launch('circuit')
       el('clearView').onclick=()=>{actions.toggle();actions.resume()}
     }
     if(canShare)copyLink(room)
     el('resume').focus()
   }
-  function connecting(){
+  function connecting(room){
     show('connecting',t('Connecting','連線中'),'<div class="busy" aria-busy="true">'+
-      t('Joining the battle…','正在加入對戰…')+'</div>'+button('cancel',t('Cancel','取消')),actions.leave)
+      (isFlight(room)?t('Joining free flight…','正在加入自由飛行…'):t('Joining the battle…','正在加入對戰…'))+'</div>'+button('cancel',t('Cancel','取消')),actions.leave)
     el('cancel').onclick=actions.leave
   }
   function disconnected(why,room){
@@ -309,13 +337,18 @@ export function panel(options,actions,paths){
       'Connection timed out':['The server took too long to respond.','伺服器未有回應。'],
       'Invalid pilot or outdated client':['Reload this page for the latest version.','請重新載入最新版本。']
     }
+    if(isFlight(room)){
+      reasons['All matches are busy']=['Nearby worlds are full. Try again or create a friend room.','同區世界已滿。請再試或開朋友房。']
+      reasons['Already playing']=['Already flying here. Leave the other tab first.','已經喺呢個世界飛行。請先喺另一個分頁離場。']
+      reasons['Sign in again']=['Sign in again to return to free flight.','請重新登入再加入自由飛行。']
+    }
     show('lost',t('Disconnected','連線中斷'),'<p>'+t(...(reasons[why]||[
       'No connection to the arena. You can still practise or fly offline.','未能連線到對戰伺服器。你仍然可以離線練習或自由飛行。'
     ]))+'</p>'+button('rejoin',t('Try again','再試一次'),true)+
-      '<div class="panel-row">'+button('offline',t('Practice vs AI','AI 練習'))+button('quit',t('Hangar','機庫'))+'</div>',actions.leave)
+      '<div class="panel-row">'+button('offline',isFlight(room)?t('Fly solo','單人飛行'):t('Practice vs AI','AI 練習'))+button('quit',t('Hangar','機庫'))+'</div>',actions.leave)
     el('rejoin').onclick=()=>actions.launch('online',room)
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }
-  return {show,clear,dismiss,modes,invite,pause,chart,connecting,disconnected,settings,callSign,help,get page(){return page}}
+  return {show,clear,dismiss,flights,modes,invite,pause,chart,connecting,disconnected,settings,callSign,help,get page(){return page}}
 }

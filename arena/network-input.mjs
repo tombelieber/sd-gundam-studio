@@ -1,13 +1,14 @@
-import {buttons, tick} from './network-wire.mjs'
+import {buttons, tick, flightTick} from './network-wire.mjs'
 
 // Refresh held actions well inside the authority's 300 ms release window.
 // A stationary pilot only needs to stay inside the 12 s session timeout.
 const heldMs = 100, idleMs = 4000
-const aimMs = tick * 1000
 
 // No background timers. The next sample after an idle interval carries
 // fresh controls immediately. Never defer a release behind aim sampling.
-export function inputStream() {
+export function inputStream(flight = false) {
+  const aimMs = (flight ? flightTick : tick) * 1000
+  const refill = flight ? .072 : .045
   let seq = 0, lastSend = -Infinity, nextAim = -Infinity
   let x = 0, z = 0, turn = 0, tilt = 0, flags = -1, slot = -1
   let budget = 24, budgetAt = 0
@@ -27,8 +28,8 @@ export function inputStream() {
     } else if (!edge && now < nextAim - 1) return null
 
     // Keep two slots for a quick tap even during rapid weapon scrolling.
-    // The authority independently allows 48/s with a 60-packet burst.
-    budget = Math.min(24, budget + (now - budgetAt) * .045)
+    // The authority independently allows 48/s (75/s in free flight) with a 60-packet burst.
+    budget = Math.min(24, budget + (now - budgetAt) * refill)
     budgetAt = now
     if (budget < (bits === flags ? 3 : 1)) return null
     budget--

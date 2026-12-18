@@ -1,5 +1,5 @@
 import {roomMode,modeHint,modeName,modeIndex,publicMode,offlineMode,preferredMode} from './battle-modes.mjs'
-import {isPublicRoom} from './network-admission.mjs'
+import {isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
 import {getInvitation} from './options.mjs'
 import {onlinePilot} from './auth-ui.mjs'
@@ -37,13 +37,14 @@ export function hangar(options,paths,actions){
     el('audio').ariaLabel=muted?t('Enable sound','開啟聲音'):t('Mute sound','靜音')
     el('audio').setAttribute('aria-pressed',String(!muted))
     el('launchLabel').textContent=invite?t('Join room','加入房間'):t('Quick match','快速對戰')
+    document.querySelector('#quick .format').textContent=isPvp(invite)?'PVP':isFlight(invite)?'CO-OP':'5V5'
     el('rules').disabled=!!invite
     el('modeName').textContent=modeName(battle(),t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
     el('matchHint').textContent=modeHint(battle(),t)
     if(invite){
       el('invite').querySelector('span').textContent=t('Leave invite','取消邀請')
-      el('matchHint').textContent=t('Friend room　·　AI fills open seats','朋友房　·　AI 自動補位')
+      if(!isFlight(invite))el('matchHint').textContent=t('Friend room　·　AI fills open seats','朋友房　·　AI 自動補位')
     }
   }
   function language(){
@@ -74,8 +75,12 @@ export function hangar(options,paths,actions){
     toast(options.muted?t('Sound off','已靜音'):t('Sound on','聲音已開啟'))
   }
   el('quick').onclick=()=>join(invite||publicMode(battle()))
-  el('drill').onclick=()=>actions.launch(offlineMode(battle()))
+  el('drill').onclick=()=>actions.launch(offlineMode(isFlight(invite)?preferredMode(options):battle()))
   el('explore').onclick=()=>actions.launch('flight')
+  el('flyTogether').onclick=()=>ui.flights(
+    join,
+    mode=>account.require(mode,'host',(pilot,take)=>ui.invite(createRoom(mode,pilot.region),take))
+  )
   el('circuit').onclick=()=>actions.launch('circuit')
   el('rules').onclick=ui.modes
   el('invite').onclick=()=>{

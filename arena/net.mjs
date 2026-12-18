@@ -1,5 +1,5 @@
-import {capacity, isClash, isRelay, validRoom} from './network-admission.mjs'
-import {BINARY_CMD_BYTES, decodeFrame, encodeBinaryCommand, protocol} from './network-wire.mjs'
+import {capacity, isPvp, isFlight, isClash, isRelay, validRoom} from './network-admission.mjs'
+import {BINARY_CMD_BYTES, flightPacket, decodeFrame, encodeBinaryCommand, protocol} from './network-wire.mjs'
 import {inviteRegion, regionPrefix} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
@@ -10,12 +10,15 @@ export function createRoom(relay = false, region) {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   const invite = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
   const prefix = regionPrefix(region)
+  if (relay === 'pvp') return 'ffa-' + (prefix || 'r0-') + invite
+  if (relay === 'flight') return 'fly-' + (prefix || 'r0-') + invite
   if (relay === 'clash') return 'city-' + (prefix || 'r0-') + invite
   return (relay ? 'air-' : '') + prefix + invite
 }
 
 export async function connect({room = 'quick', role = 0, binding, binary = false, onFrame, onClose, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
+  const flight = isFlight(room), pvp = isPvp(room)
   const relay = isRelay(room)
   const clash = isClash(room)
   signal?.throwIfAborted()
@@ -24,12 +27,13 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
   if (![0, 1, 2].includes(role)) throw Error('Invalid role')
   url.search = '?v=' + protocol + '&role=' + role
   const socket = new WebSocket(url)
+  if (flight) socket.binaryType = 'arraybuffer'
   return new Promise((resolve, reject) => {
     const sent = new Map()
     const shots = shotClock()
     let openedAt, monitor
     function diagnostics(enabled) {
-      if (enabled && active) monitor ??= networkMonitor(openedAt, performance.now())
+      if (enabled && active) monitor ??= networkMonitor(openedAt, performance.now(), flight)
       else monitor = undefined
     }
     const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
@@ -46,8 +50,8 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
     let damageChunks = []
     let active = true
     let id = -1
-    const command = inputStream()
-    const cmdBuf = binary ? new ArrayBuffer(BINARY_CMD_BYTES) : null
+    const command = inputStream(flight)
+    const cmdBuf = binary || flight ? new ArrayBuffer(BINARY_CMD_BYTES) : null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
     let lastFrame = performance.now()
     let rtt = 0
@@ -100,10 +104,17 @@ export async function connect({room = 'quick', role = 0, binding, binary = false
       if (!active) return
       let ack, body, extra, actual, frame
       try {
-        ;[ack, body, extra, actual] = JSON.parse(event.data)
+        if (flight && id !== -1 && typeof event.data !== 'string') {
+          ;({ack, frame, marks: extra} = flightPacket(event.data, damageChunks))
+        } else {
+          ;[ack, body, extra, actual] = JSON.parse(event.data)
+        }
         if (id !== -1 && ack !== 'error') {
-          frame = decodeFrame(body, damageChunks)
-          if (!!frame.relay !== relay || !!frame.clash !== clash) return finish('Incompatible arena version')
+          frame ??= decodeFrame(body, damageChunks)
+          if (!!frame.shared !== flight || !!frame.pvp !== pvp || !!frame.relay !== relay ||
+              !!frame.clash !== clash || (flight && frame.players[id]?.id !== id) || frame.players[id]?.vacant) {
+            return finish('Incompatible arena version')
+          }
           damageChunks = frame.damageChunks
         }
       } catch {

@@ -205,7 +205,8 @@ export function touchControls(canvas, state, signal) {
   }
   return {
     sync, clear, redeploy,
-    show(flight) {
+    show(flight, pvp) {
+      hud.classList.toggle('pilot-pvp', !!pvp)
       hud.classList.toggle('pilot-free', flight)
       zh = document.documentElement.lang.startsWith('zh')
       bank = cover = undefined

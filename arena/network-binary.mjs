@@ -137,6 +137,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
   const tagsHi = new Uint16Array(players.length)
   for (let i = 0; i < players.length; i++) {
     const p = players[i]
+    if (p.vacant) { size++; continue }
     let lo = 0, hi = 0
     size += 13 + nameBytesList[i].byteLength // id,team,role,sf,target,weapon(6) + tagsLo(4) + tagsHi(2) + nameLen(1)
     for (let k = 0; k < PLAYER_NUM_KEYS.length; k++) {
@@ -169,8 +170,8 @@ export function encodeBinaryFrame(state, team, changes = null) {
   v.setFloat32(20, state.score[1], true)
   v.setInt8(24, state.owner)
   v.setInt8(25, state.winner === null ? -128 : state.winner)
-  const modeBits = state.clash ? 2 : state.relay ? 1 : 0
-  v.setUint8(26, (+!!state.contested) | (!!state.overtime << 1) | (modeBits << 2))
+  const modeBits = state.shared ? 3 : state.clash ? 2 : state.relay ? 1 : 0
+  v.setUint8(26, (+!!state.contested) | (!!state.overtime << 1) | (modeBits << 2) | (!!state.pvp << 4))
   v.setUint8(27, players.length)
   v.setUint16(28, events.length, true)
   v.setUint16(30, changes ? changes.length >> 1 : 0, true)
@@ -178,6 +179,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
   let off = 32
   for (let i = 0; i < players.length; i++) {
     const p = players[i]
+    if (p.vacant) { v.setUint8(off++, 255); continue }
     const lo = tagsLo[i], hi = tagsHi[i]
     v.setUint8(off, p.id); off++
     v.setUint8(off, p.team); off++
@@ -262,6 +264,10 @@ export function decodeBinaryFrame(data, previousDamage) {
   const players = new Array(playerCount)
   for (let i = 0; i < playerCount; i++) {
     const id = v.getUint8(off); off++
+    if (modeBits === 3 && id === 255) {
+      players[i] = {id:i, team:0, hp:0, name:'', vacant:true, x:0, y:0, z:0}
+      continue
+    }
     const team = v.getUint8(off); off++
     const role = v.getUint8(off); off++
     const sf = v.getUint8(off); off++
@@ -320,6 +326,7 @@ export function decodeBinaryFrame(data, previousDamage) {
 
   return {
     time, remaining, score, owner, capture, contested, overtime, winner,
+    ...(modeBits === 3 && {shared: true, flight: true, pvp: !!(flags & 16)}),
     ...(modeBits === 1 && { relay: true, flight: false }),
     ...(modeBits === 2 && { clash: true, flight: false, airspace: clashBounds }),
     damageChunks: mergeDamage(previousDamage, changes),
