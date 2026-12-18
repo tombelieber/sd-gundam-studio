@@ -4,7 +4,7 @@ import {irises} from '../stage/iris.js'
 import {layer} from '../stage/effects.js'
 import {sleeve} from './sleeve.mjs'
 import {enamel} from './model.mjs'
-import {localPaint,markPanels} from './panel-paint.mjs'
+import {localPaint,markPanels,envelope} from './panel-paint.mjs'
 
 const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash)\.([LR])$/
 const parts=['hand','rifle','rail','cuff','upper']
@@ -106,18 +106,23 @@ export function forearms(world,assets){
       }
     }
   }
-  function begin(pilot,view,weather){
+  function begin(pilot,view,weather,ammo=0){
     if(current!==pilot)bind(pilot)
     for(const side of ['L','R'])for(const kind of parts)arms[side][kind].visible=false
     cam.copy(view.matrixWorld)
     const night=weather.night??0,cloud=weather.cloud??0
-    sky.intensity=1.07-.43*night-.15*cloud
+    const flash=weather.lightning??0
+    sky.intensity=1.12-.58*night-.46*cloud+flash*1.65
+    rim.intensity=.78+night*.69+flash*1.7
+    envelope(paints.userData.envelope.value,weather)
     sun.intensity=2.4*(1-.83*night)*(1-.48*cloud)
     target.position.copy(view.position)
     sun.position.copy(weather.sun??axes.set(1,2,0)).add(view.position)
     rim.position.set(-.7,.55,-.7).applyQuaternion(view.quaternion).add(view.position)
     scene.environment=world.environment
-    scene.environmentIntensity=world.environmentIntensity*.95
+    scene.environmentIntensity=world.environmentIntensity*(.93-.37*cloud-.31*night)
+    paints.userData.ammo.value=ammo
+    paints.userData.panelWet.value=weather.rain??0
     paints.userData.edgeLight.value.copy(pilot.mat.userData.edgeLight.value)
   }
   function place(side,part,frame,base){

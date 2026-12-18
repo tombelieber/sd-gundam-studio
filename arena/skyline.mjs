@@ -22,7 +22,7 @@ export function skyline(scene) {
     patina: { value: finishAtlas() },
     aerial: { value: null }, aerialArea: { value: new Vector4(0,0,0,0) },
     neon: { value: null }, neonArea: { value: new Vector4(0,0,0,0) },
-    drift: { value: 0 },
+    drift: { value: 0 }, programmeTime: { value: 0 },
     detailLevel: { value: 2 },
     sun: { value: new Vector3(100,53,-130).normalize() },
     climate: { value: new Vector4(0,0,0,0) },
@@ -65,7 +65,7 @@ export function skyline(scene) {
       structures.onReady(id)
     },
     setQuality(q) { uniforms.detailLevel.value = q },
-    update(t, dt, camera, weather) {
+    update(t, dt, camera, weather, state) {
       if (weather) {
         if (weather.sun) uniforms.sun.value.copy(weather.sun)
         uniforms.climate.value.set(weather.cloud ?? 0, weather.night ?? 0,
@@ -74,6 +74,7 @@ export function skyline(scene) {
       shadows.update(uniforms.climate.value.x, uniforms.climate.value.y)
       bindOverlay(uniforms.aerial,uniforms.aerialArea,scene.userData.aerialMap)
       bindOverlay(uniforms.neon,uniforms.neonArea,scene.userData.neonMap)
+      uniforms.programmeTime.value = state?.time ?? t
       uniforms.drift.value += (weather?.windX ?? 0) * dt * .000073
       const env = scene.environment
       const usable = env?.isTexture && !env.isCubeTexture && !env.isRenderTargetTexture

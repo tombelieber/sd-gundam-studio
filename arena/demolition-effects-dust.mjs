@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { clamp,seed } from './fx-shapes.mjs'
+import { waveHeight } from './water-height.mjs'
+import { impactShader } from './demolition-effects-foam.mjs'
 import { batch } from './demolition-effects-mesh.mjs'
 
 // A small repeating field supplies independent turbulent scales. The rolling
@@ -26,8 +28,14 @@ const vertexShader=`
     layer=phase;
     incident=mat3(viewMatrix)*sun;
     vec4 eye=viewMatrix*vec4(center.xyz,1.);
-    if(phase.x<0.){
-      eye=viewMatrix*vec4(center.xyz+vec3(point.x*extent.x,0.,point.y*extent.y),1.);
+    if(phase.x< -2.5){
+      // Vertical, camera-facing spray with its base fixed on the water.
+      eye=viewMatrix*vec4(center.xyz+vec3(0.,(point.y+1.)*extent.y,0.),1.);
+      eye.x+=point.x*extent.x;
+    }else if(phase.x<0.){
+      vec2 offset=point*extent.xy;
+      if(phase.x> -1.5)offset=mat2(phase.y,phase.z,-phase.z,phase.y)*offset;
+      eye=viewMatrix*vec4(center.xyz+vec3(offset.x,0.,offset.y),1.);
     }else{
       eye.xy+=point*extent.xy;
       // Pull the core toward the eye very slightly on large bursts.
@@ -46,13 +54,25 @@ const fragmentShader=`
   uniform sampler2D field;
   uniform vec4 climate;
   float noise(vec2 uv){return texture2D(field,uv).r;}
+  ${impactShader}
   void main(){
+    if(layer.x< -1.5){
+      vec4 water=layer.x< -2.5
+        ? crown(point,layer.y,layer.z,climate.x,climate.y)
+        : wash(point,layer.y,layer.z,climate.x,climate.y);
+      gl_FragColor=vec4(water.rgb,water.a*density);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
     float r2=dot(point,point);
-    if(r2>1.)discard;
     if(layer.x<0.){
+      r2=mix(r2,max(point.x*point.x,point.y*point.y),.73);
+      if(r2>1.)discard;
       gl_FragColor=vec4(.011,.009,.008,density*(1.-r2)*(1.-r2));
       return;
     }
+    if(r2>1.)discard;
     float t=layer.x,seed=layer.y;
     vec2 uv=point*.018+vec2(seed,fract(27.*seed));
     vec2 push=vec2(.0042*seed,.012)*t;
@@ -96,9 +116,10 @@ export function dustClouds(scene,shared){
   group.mesh.userData.noReflection=true
   const pool=Array.from({length:cap},()=>({life:0,age:0}))
   let cursor=0,count=0
-  function puff(key,x,y,z,dx,dy,dz,radius,life,alpha,delay,heat,flat=1){
+  function puff(key,x,y,z,dx,dy,dz,radius,life,alpha,delay,heat,flat=1,mode=0){
     const b=pool[cursor]
     cursor=(cursor+1)%cap
+    b.mode=mode
     b.age=-delay
     b.life=life
     b.key=seed(key+5)
@@ -110,6 +131,11 @@ export function dustClouds(scene,shared){
     b.alpha=alpha
     b.heat=heat
   }
+  function splash(key,x,y,z,r,alpha,quality){
+    const life=.39+.095*Math.min(5,r)
+    if(quality)puff(key,x,y,z,0,0,0,1.56*r,life*1.69,.61*alpha,0,0,1,-2)
+    puff(key,x,y,z,0,0,0,1.21*r,life,.87*alpha,0,0,.57,-3)
+  }
   function write(x,y,z,alpha,w,h,offset,t,key,heat,light){
     const data=group.data
     let i=count++*12
@@ -119,11 +145,20 @@ export function dustClouds(scene,shared){
   }
   function shadow(b,fade){
     const h=b.p.y-b.floor
-    if(count>=shadows||h>=3||h<0)return
-    const r=.34+.64*Math.max(b.size.x,b.size.y)+.19*h
-    write(b.p.x,b.floor+.028,b.p.z,.63*fade*(1-h/3),r,r,0,-1,0,0,0)
+    if(count>=shadows||h>=3||h<0||b.floor< -2.5)return
+    // Project the panel footprint instead of leaving a circular shadow
+    // under the empty air on either side of an upright sheet.
+    const {x,y,z,w}=b.rotation
+    const dx=1-2*(y*y+z*z),dz=2*(z*x-y*w)
+    const span=Math.sqrt(dx*dx+dz*dz)
+    const c=span>.001?dx/span:1,s=span>.001?dz/span:0
+    const vx=2*(x*y-z*w),vz=2*(y*z+x*w)
+    const blur=.19+b.size.z*.46+.19*h
+    const width=blur+.7*(b.size.x*span+b.size.y*Math.abs(vx*c+vz*s))
+    const depth=blur+.7*b.size.y*Math.abs(vz*c-vx*s)
+    write(b.p.x,b.floor+.028,b.p.z,.77*fade*(1-h/3),width,depth,0,-1,c,s,0)
   }
-  function update(dt,camera,inside,weather,reduced,quality){
+  function update(dt,camera,inside,weather,reduced,quality,clock){
     const windX=weather?.windX??2,windZ=weather?.windZ??-1
     const opacity=(reduced?.38:1)*(1-.38*(weather?.rain??0))
     // Budget projected coverage separately from instance count. Several
@@ -136,6 +171,20 @@ export function dustClouds(scene,shared){
       const a=b.age+=dt
       if(a<=0||a>=b.life||budget<.004)continue
       const t=a/b.life
+      if(b.mode){
+        const eye=camera.position,r=b.radius
+        const d=Math.hypot(b.x-eye.x,b.y-eye.y,b.z-eye.z)
+        const fade=clamp((d-r-(inside?3:1))/(r+1))
+        if(fade<.01)continue
+        const cost=lens*b.flat*(r/d)**2
+        const gain=clamp(budget/cost)
+        const y=Number.isFinite(weather?.windX+weather?.windZ+weather?.rain)
+          ?waveHeight(b.x,b.z,clock,weather):b.y
+        const size=r*Math.sqrt(gain)
+        write(b.x,y+.036,b.z,fade*b.alpha*gain,size,size*b.flat,0,b.mode,t,b.key,0)
+        budget-=cost
+        continue
+      }
       const growth=.12+.51*(1-Math.exp(-a*6.2))+.37*t
       const r=b.radius*growth
       const blow=1-Math.exp(-a*3.4)
@@ -167,5 +216,5 @@ export function dustClouds(scene,shared){
     material.dispose()
     group.dispose()
   }
-  return {clear,update,puff,shadow,dispose}
+  return {clear,update,puff,shadow,splash,dispose}
 }

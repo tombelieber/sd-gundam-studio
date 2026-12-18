@@ -6,17 +6,23 @@ import { floorAt } from './map.mjs'
 // pieces. Positions refer to the centre of mass; contact uses the rotated hull.
 export const limits={wall:40,stone:260,glass:280,tower:16}
 
+// Allocate every field once so a late contact cannot change the layout of
+// hundreds of active fragments during the first tower collapse.
 function body(){
   return {
     p:V(),v:V(),size:V(),axis:V(),face:V(),
-    rotation:new Quaternion(),rest:new Quaternion(),age:0,life:0
+    rotation:new Quaternion(),rest:new Quaternion(),age:0,life:0,
+    key:0,skin:0,heat:0,spin:0,bounces:0,hinge:0,tip:0,next:0,
+    floor:-Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
+    site:0,lower:0,upper:0,
+    tower:false,chip:false,wet:false,defer:false,asleep:false
   }
 }
 
 function extent(b){
   const {x,y,z,w}=b.rotation
   return Math.abs(x*y+z*w)*b.size.x+Math.abs(.5-x*x-z*z)*b.size.y
-    +Math.abs(y*z+x*w)*b.size.z
+    +Math.abs(y*z-x*w)*b.size.z
 }
 
 function flatten(b){
@@ -40,6 +46,7 @@ export function fragments(kind,group){
     cursor=(cursor+1)%pool.length
     live=Math.max(live,cursor||pool.length)
     b.tower=tower
+    b.chip=b.wet=false
     b.key=key
     b.age=age
     b.life=life
@@ -56,7 +63,7 @@ export function fragments(kind,group){
     b.defer=!major
     return b
   }
-  function simulate(b,dt,rows,refresh,land){
+  function simulate(b,dt,rows,refresh,land,contacts){
     const {p,v,size,rotation:q}=b
     const before=b.age
     b.age+=dt
@@ -98,6 +105,7 @@ export function fragments(kind,group){
     const tolerance=major?.22:1
     if(refresh||Math.abs(p.x-b.lastX)+Math.abs(p.z-b.lastZ)>tolerance){
       b.floor=floorAt(p.x,p.z,0,rows,oldY+.01,0)
+      b.wet=b.floor< -2.5
       b.lastX=p.x
       b.lastZ=p.z
       if(b.floor>oldY+.04){
@@ -107,11 +115,16 @@ export function fragments(kind,group){
       }
     }
     const height=extent(b)
+    // floorAt uses the pilot's minimum flight elevation over the water.
+    // Only evaluate the eight wave bands when the hull reaches the sea.
+    const wet=b.wet
+    if(wet&&contacts&&p.y-height< -2.42)b.floor=contacts.water(p)
     if(p.y>b.floor+height+.001){
       b.asleep=false
       return
     }
-    if(b.floor<-2.5){
+    if(wet){
+      contacts?.strike(b,-v.y,kind,true)
       // Harbour water absorbs the piece rather than bouncing it.
       b.life=0
       return
@@ -121,6 +134,7 @@ export function fragments(kind,group){
     const speed=-v.y
     if(!b.bounces){
       flatten(b)
+      contacts?.strike(b,speed,kind,false)
       if(major&&speed>2)land(b,speed)
       if(tower)b.life=Math.min(b.life,b.age+.38)
     }
@@ -139,13 +153,13 @@ export function fragments(kind,group){
     }
   }
 
-  function update(dt,rows,refresh,camera,inside,land,shadow,plume){
+  function update(dt,rows,refresh,camera,inside,land,shadow,plume,contacts){
     let count=0,remaining=0
     const data=group.data
     for(let i=0;i<live;i++){
       const b=pool[i]
       if(b.life<=b.age)continue
-      simulate(b,dt,rows,refresh,land)
+      simulate(b,dt,rows,refresh,land,contacts)
       if(b.life<=b.age)continue
       remaining=i+1
       if(b.age<0&&b.defer)continue
@@ -172,7 +186,7 @@ export function fragments(kind,group){
       data[k++]=size.x*fade
       data[k++]=size.y*fade
       data[k++]=size.z*fade
-      data[k++]=tower?-clamp(b.age*.86):b.heat*clamp(1-b.age*4)**2
+      data[k++]=tower?-clamp(b.age*.86):major&&b.bounces?-1:b.heat*clamp(1-b.age*4)**2
       if(tower){
         data[k++]=b.site
         data[k++]=b.lower

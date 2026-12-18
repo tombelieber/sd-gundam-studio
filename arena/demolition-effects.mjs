@@ -3,6 +3,7 @@ import { chunkById,chunkBuilding } from './destruction.mjs'
 import { rubbleMesh } from './demolition-effects-mesh.mjs'
 import { fragments,limits } from './demolition-effects-body.mjs'
 import { dustClouds } from './demolition-effects-dust.mjs'
+import { debrisContacts } from './demolition-effects-contact.mjs'
 import { topple } from './demolition-effects-tower.mjs'
 
 // The server owns solids. These are transient visual pieces shed from a
@@ -13,6 +14,7 @@ export function demolitionEffects(scene){
   const [walls,stones,glass,towers]=bodies
   const failures=new Map()
   const dust=dustClouds(scene,mesh.uniforms)
+  const contacts=debrisContacts(dust,stones,glass)
   const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
   let quality=2,reduced=false
 
@@ -46,11 +48,8 @@ export function demolitionEffects(scene){
     first.addScaledVector(normal,.08)
   }
 
-  function panels(c,key,width,height,delay,secondary,energy,scale){
-    const building=chunkBuilding(c.building)
-    const wheel=building?.landmark?.key==='wheel'
-    const cargo=building?.kind==='cargo'||wheel
-    const skin=cargo?(wheel||c.building%6===3?3:2):Number(c.glass&&!normal.y)
+  function panels(c,key,width,height,delay,secondary,energy,scale,skin){
+    const cargo=skin>1
     const columns=secondary||width<1.68||scale<.35?1:width>4?3:2
     const rows=secondary||height<2.65||scale<.35?1:height>5?3:2
     for(let i=0;i<columns*rows;i++){
@@ -81,13 +80,13 @@ export function demolitionEffects(scene){
     }
   }
 
-  function spray(group,count,key,area,energy,delay,secondary){
+  function spray(group,count,key,area,energy,delay,secondary,steel=0){
     const pane=group===glass
     for(let i=0;i<count;i++){
       const k=key+i*43
-      const b=group.take(k,-delay-seed(k+1)*.068,1.63+seed(k+2)*1.74)
+      const b=group.take(k,-delay-seed(k+1)*.068,1.63+seed(k+2)*1.74,steel)
       const scale=.044+seed(k+3)**3*(pane?.31:.57)*energy
-      b.size.set(scale,scale*(.53+seed(k+4)*.86),scale*(pane?.021:.39+.43*seed(k+5)))
+      b.size.set(scale,scale*(.53+seed(k+4)*.86),scale*(pane?.021:steel?.11:.39+.43*seed(k+5)))
       const a=seed(k+6)*tau,r=seed(k+7)**.6
       offset.copy(side).multiplyScalar(Math.cos(a)*r).addScaledVector(vertical,Math.sin(a)*r)
       b.p.copy(first).addScaledVector(offset,area)
@@ -114,10 +113,15 @@ export function demolitionEffects(scene){
     const delay=secondary?.076+Math.min(.51,Math.max(0,c.y-originY)*.0068):0
     const energy=secondary?.65:(.44+.57*Math.sqrt(clamp(e.amount/127))+(opened?.3:0))
     const count=weight*(secondary?Math.min(1,11/load):1)
-    if(opened&&!reduced)panels(c,key,width,height,delay,secondary,energy,weight)
+    const building=chunkBuilding(c.building)
+    const wheel=building?.landmark?.key==='wheel'
+    // Keep the struck container's paint, including the offset upper row.
+    const rust=(c.building-1+(e.y>=4?3:0))%6===2
+    const steel=wheel?3:building?.kind==='cargo'?(rust?3:2):0
+    if(opened&&!reduced)panels(c,key,width,height,delay,secondary,energy,weight,steel||Number(c.glass&&!normal.y))
     const amount=Math.round((opened?secondary?14:36:14)*energy*count)
     const radius=Math.max(.11,Math.min(area*.29,opened?1.85:.61))
-    spray(stones,amount,key+336,radius,energy,delay,secondary)
+    spray(stones,amount,key+336,radius,energy,delay,secondary,steel)
     if(c.glass&&!normal.y)spray(glass,Math.round(amount*1.47),key+701,radius,energy,delay,secondary)
 
     const size=opened?secondary?(3.7+.89*area)*(.67+.71*seed(key+29)):1.05+.28*area:1.15
@@ -203,14 +207,17 @@ export function demolitionEffects(scene){
     }
     mesh.update(weather)
     const step=Math.max(0,Math.min(dt,.1))
+    contacts.begin(step,clock,weather,camera.position,quality,reduced,state.damageChunks)
     for(const pool of bodies){
-      pool.update(step,state.damageChunks,load>0,camera,inside,land,dust.shadow,plume)
+      pool.update(step,state.damageChunks,load>0,camera,inside,land,dust.shadow,plume,contacts)
     }
-    dust.update(step,camera,inside,weather,reduced,quality)
+    contacts.flush()
+    dust.update(step,camera,inside,weather,reduced,quality,clock)
   }
   function clear(){
     for(const pool of bodies)pool.clear()
     failures.clear()
+    contacts.clear()
     dust.clear()
   }
   function dispose(){
@@ -218,5 +225,5 @@ export function demolitionEffects(scene){
     dust.dispose()
   }
   function setQuality(q){quality=q}
-  return {setQuality,update,clear,dispose}
+  return {setQuality,update,clear,dispose,splashes:contacts.splashes}
 }

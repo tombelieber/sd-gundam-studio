@@ -1,4 +1,10 @@
 import * as T from 'three'
+import {seals} from './panel-seals.mjs'
+import {shoulder} from './panel-shoulder.mjs'
+import {droplets} from './panel-beads.mjs'
+import {lacquer} from './panel-metal.mjs'
+import {receiver} from './panel-receiver.mjs'
+const {smoothstep,lerp}=T.MathUtils
 
 // The pilot's pieces are rigidly skinned. Store the coordinates in the
 // binding frame, so a stencil moves with its own housing during a transfer.
@@ -6,7 +12,8 @@ export function localPaint(geometry,links,inverses){
   const pos=geometry.getAttribute('position'),skin=geometry.getAttribute('skinIndex')
   const out=new Float32Array(pos.count*4)
   const parts=links.map(([name])=> /^(Set|Slide|Extension)\./.test(name)?1:
-    /^(Elbow|Guard)\./.test(name)?2:0)
+    /^(Elbow|Guard)\./.test(name)?2:/^Finger [1-5]\./.test(name)?3:
+    /^(Petal|Saber)\./.test(name)?4:/^Wrist\./.test(name)?5:0)
   for(let i=0;i<pos.count;i++){
     const bone=skin.getX(i)
     if(!parts[bone])continue
@@ -126,6 +133,7 @@ vec3 enamelMarks(vec3 base, vec3 p, float part) {
     }
     // Stripe sits on the side of the receiver. Read from the stock.
     vec2 mark=vec2((p.y-.30)*1.52,(-p.z-.401)*4.56);
+    if(p.x>0.0)mark.x=1.0-mark.x;
     if(part>.5&&part<1.5&&ax>.145)base=unitLabel(mark,base);
     vec3 col = mix(base, base * 0.51, grv * 0.73);
     col = mix(col, base * 0.44 + vec3(0.02), scr * 0.64);
@@ -135,7 +143,28 @@ vec3 enamelMarks(vec3 base, vec3 p, float part) {
 }
 `
 
+// Same staged day, dusk, night and squall as the scene. Linear-light multiplier.
+function channel(day,night,dusk,rain,wetNight,bolt,dark,amber,storm,flash){
+  const sky=lerp(lerp(day,night,dark),dusk,amber)
+  return lerp(lerp(sky,lerp(rain,wetNight,dark),storm),bolt,flash)
+}
+export function envelope(out,weather){
+  const {cloud=.06,rain=0,night=0,lightning=0}=weather
+  const shade=smoothstep(cloud,.06,1), shower=smoothstep(rain,0,1)
+  const storm=.55*shade+.45*shower
+  const dark=smoothstep(night,.50,1)
+  const amber=smoothstep(night,.28,.59)*(1-smoothstep(night,.59,.75))*(1-.72*storm)
+  const flash=smoothstep(lightning,0,1)*(.45+.40*(.35*shade+.65*shower))
+  return out.set(
+    channel(.96,.41,1.06,.52,.31,1.18,dark,amber,storm,flash),
+    channel(.98,.52,.89,.69,.40,1.26,dark,amber,storm,flash),
+    channel(1.03,.71,.78,.86,.54,1.42,dark,amber,storm,flash))
+}
+
 export function markPanels(material){
+  const panelWet=material.userData.panelWet={value:0}
+  const tint=material.userData.envelope={value:new T.Vector3(1,1,1)}
+  const ammo=material.userData.ammo={value:0}
   const compile=material.onBeforeCompile
   const key=material.customProgramCacheKey()
   material.customProgramCacheKey=()=>key+'-panels'
@@ -143,7 +172,22 @@ export function markPanels(material){
     compile.call(this,shader,renderer)
     shader.vertexShader='attribute vec4 panelPosition; varying vec4 vPanel;\n'+shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPanel=panelPosition;')
-    shader.fragmentShader=stamps+shader.fragmentShader
+    shader.uniforms.ammo=ammo
+    shader.uniforms.envelope=tint
+    shader.uniforms.panelWet=panelWet
+    shader.fragmentShader='uniform float ammo; uniform vec3 envelope; uniform float panelWet;\n'+stamps+receiver+shoulder+seals+lacquer+droplets+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+        outgoingLight*=mix(envelope,vec3(1.),smoothstep(0.0,0.72,coat.b));
+        #include <opaque_fragment>`)
+      .replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        if(panelWet>0.0)beading(normal,roughnessFactor,vPanel,-vViewPosition,panelWet,viewMatrix[1].xyz);`)
+      .replace('#include <normal_fragment_begin>',`
+        polish(diffuseColor.rgb,roughnessFactor,metalnessFactor,vPanel,1.0-vis);
+        handDetail(diffuseColor.rgb,roughnessFactor,vPanel);
+        shoulderPaint(diffuseColor.rgb,roughnessFactor,vPanel);
+        nearPlate(diffuseColor.rgb,roughnessFactor,vPanel.xyz,vPanel.w);
+        #include <normal_fragment_begin>`)
       .replace('#include <alphatest_fragment>',`
         #include <alphatest_fragment>
         diffuseColor.rgb=enamelMarks(diffuseColor.rgb,vPanel.xyz,vPanel.w);`)

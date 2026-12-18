@@ -52,7 +52,7 @@ const soft=`
 const finish=`
   varying vec2 uvScreen;
   uniform sampler2D world,nearGlow,farGlow,depthMap,shadeMap;
-  uniform bool withShade;
+  uniform bool withShade,distantAA;
   uniform vec3 momentum;
   ${velocityBlur}
   uniform vec2 pixel;
@@ -60,6 +60,21 @@ const finish=`
   uniform vec2 clipZ;
   float eyeDepth(vec2 p){
     return clipZ.x*clipZ.y/(clipZ.y-texture2D(depthMap,p).r*(clipZ.y-clipZ.x));
+  }
+  // MSAA resolves polygon outlines. Procedural windows and reflections
+  // are shaded only once per pixel, so soften their subpixel glints before
+  // the motion pass. Luminance weights limit spill from very bright panes.
+  vec3 distantGlass(vec2 p,vec3 c) {
+    float amount=smoothstep(18.,30.,eyeDepth(p));
+    if(amount==0.)return c;
+    vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
+    vec3 w=texture2D(world,p-dx).rgb,e=texture2D(world,p+dx).rgb;
+    vec3 n=texture2D(world,p-dy).rgb,s=texture2D(world,p+dy).rgb;
+    const vec3 Y=vec3(.2126,.7152,.0722);
+    float y=max(0.,dot(c,Y));
+    vec4 l=max(vec4(0.),vec4(dot(w,Y),dot(e,Y),dot(n,Y),dot(s,Y)));
+    vec4 gain=(.055+y)/(.055+.46*y+.54*l);
+    return c+.074*amount*((w-c)*gain.x+(e-c)*gain.y+(n-c)*gain.z+(s-c)*gain.w);
   }
   vec3 portrait(vec3 color,vec2 p){
     float spread=smoothstep(focus+4.,focus+48.,eyeDepth(p));
@@ -83,6 +98,7 @@ const finish=`
     vec2 p=uvScreen;
     vec3 c=texture2D(world,p).rgb;
     if(focus>0.)c=portrait(c,p);
+    else if(distantAA)c=distantGlass(p,c);
     if(momentum.z>.001)c=refineVelocity(world,p,vec2(pixel.y/pixel.x,1.),momentum.xy,momentum.z,c);
     if(withShade){
       vec4 indirect=texture2D(shadeMap,p);
@@ -116,7 +132,7 @@ export function lens(renderer){
   const pixel=new T.Vector2(),stride=new T.Vector2()
   const maps={pixel,stride,inputImage:null,world:null,nearGlow:null,farGlow:null,depthMap:null,
     focus:0,night:0,clipZ:new T.Vector2(),tanHalfFov:new T.Vector2(),
-    momentum:new T.Vector3(),withShade:false,shadeMap:null,sunUv:new T.Vector2(),sunlight:0,tint:new T.Color()}
+    momentum:new T.Vector3(),withShade:false,distantAA:false,shadeMap:null,sunUv:new T.Vector2(),sunlight:0,tint:new T.Color()}
   const uniforms=Object.fromEntries(Object.entries(maps).map(([k,value])=>[k,{value}]))
   function material(fragmentShader){
     return new T.ShaderMaterial({uniforms,depthWrite:false,depthTest:false,vertexShader,fragmentShader})
@@ -160,12 +176,13 @@ export function lens(renderer){
     stride.set(0,distance/output.height)
     draw(output,scatter)
   }
-  function render(scene,camera,focus,weather,foreground,motion){
+  function render(scene,camera,focus,weather,foreground,motion,high=false){
     if(level<=0){
       renderer.render(scene,camera)
       foreground?.(renderer,camera)
       return
     }
+    uniforms.distantAA.value=level===2&&high&&!foreground&&!focus
     uniforms.focus.value=focus
     uniforms.momentum.value.copy(motion)
     uniforms.clipZ.value.set(camera.near,camera.far)

@@ -27,6 +27,12 @@ const vertexShader=`
         shape.xz*=width*(vec2(.955)+.13*(1.-smoothstep(vec2(.36),vec2(.49),abs(shape.xz))));
       }
       shape.y+=.043*smoothstep(0.,.53,-span.w)*sin(18.*shape.x+11.*shape.z);
+    }else if(surface>2.5){
+      // Irregular facets keep broad splinters and needles from tumbling
+      // as identical quadrilaterals. The beveled rim follows the same cut.
+      shape.x*=.46+.54*type;
+      shape.x+=shape.y*(type-.5)*.54;
+      shape.y+=shape.x*(.45-type)*.41;
     }else if(span.x>.54){
       // Change the break angle, side and depth of neighbouring wall shards.
       float score=shape.x*shape.y;
@@ -46,6 +52,8 @@ const vertexShader=`
 
 const fragmentShader=`
   uniform vec3 sun,sky;
+  uniform sampler2D panorama;
+  uniform float reflection;
   uniform vec4 climate;
   varying vec3 world,local,grid;
   varying vec2 course;
@@ -60,6 +68,12 @@ const fragmentShader=`
     float horizon=smoothstep(-.4,.56,r.y);
     float edge=pow(1.-clamp(dot(V,N),0.,1.),3.);
     vec3 glass=mix(vec3(.014,.033,.061)*climate.x,sky*vec3(.36,.62,1.04),horizon);
+    // Keep the same horizon and cloud azimuth as the standing facade.
+    if(reflection>0.){
+      vec2 uv=vec2(fract(atan(r.z,r.x)*.159155+.808),.544+asin(clamp(r.y,0.,.995))*.30);
+      vec3 clouds=texture2D(panorama,uv).rgb*vec3(.71,.88,1.);
+      glass=mix(glass,clouds,reflection*smoothstep(-.13,.19,r.y));
+    }
     float glint=pow(max(0.,dot(r,sun)),52.);
     return glass*(.63+.57*skin.y)+edge*vec3(.48,1.,1.18)*climate.x
       +glint*shine*vec3(1.3,1.21,.98)*climate.y;
@@ -71,8 +85,11 @@ const fragmentShader=`
     float spec=pow(max(0.,dot(N,normalize(V+sun))),27.);
     vec3 light=(.27+.13*N.y)*climate.x*vec3(.85,.93,1.08)
       +key*climate.y*vec3(1.08,.99,.87);
-    float noise=grain(floor(local*32.+skin.y*7.));
-    float detail=1.-smoothstep(.013,.055,length(fwidth(local)));
+    float pixel=length(fwidth(local));
+    float detail=1.-smoothstep(.013,.055,pixel);
+    float aggregate=grain(floor(local*61.+skin.y*7.));
+    float fine=grain(floor(local*179.-skin.y*19.));
+    float noise=.5+.49*(aggregate-.5)*detail+.71*(fine-.5)*(1.-smoothstep(.002,.013,pixel));
     vec3 base=vec3(.319,.295,.258)*(.64+.53*skin.y);
     // Pulverised edges have a coarse aggregate and internal dark strata.
     float seam=fract(local.z*13.+noise*.32);
@@ -120,26 +137,48 @@ const fragmentShader=`
         color=mix(intact,color,.13+.87*distress);
       }
     }else if(skin.x>2.5){
-      color=pane(V,N,12.);
+      // Iron-green fracture edge around a thin, brighter polished face.
+      vec3 reflection=pane(V,N,12.);
+      vec3 cut=vec3(.26,.66,.64)*(.27*climate.x+.85*key*climate.y);
+      color=reflection+step(3.15,skin.x)*(cut+.85*spec*climate.y);
     }else if(skin.x>1.5){
       // Raw and oxidised steel, catching light as a bent bar rolls over.
       color=mix(vec3(.065,.053,.048),vec3(.18,.113,.085),noise)*light;
       color+=spec*vec3(1.22,1.04,.92)*climate.y;
+    }else if(skin.z>1.5){
+      // Cargo fragments retain the painted sheet on both sides. The same
+      // twenty trapezoidal folds cover 11.58 units on an intact container.
+      vec3 paint=mix(vec3(.067,.205,.31),vec3(.48,.109,.051),step(2.5,skin.z));
+      float u=local.x*(20./11.58)+skin.y;
+      float ridge=cos(u*6.283185);
+      float gain=1.-smoothstep(.17,.54,fwidth(u));
+      float relief=clamp(1.63*ridge,-1.,1.)*gain;
+      float edge=1.-smoothstep(.12,.71,abs(ridge));
+      vec3 steel=mix(paint,vec3(.22,.23,.22),.24*noise+step(.92,noise)*.53);
+      color=steel*(.86+.22*relief)*light;
+      color+=spec*(1.+1.4*edge*gain)*vec3(.84,.9,.95)*climate.y;
     }else if(skin.x>.5){
       // A broken sheet retains the mullions or plaster from the occupied side.
       vec2 cell=local.xy*vec2(2.8,1.56)+skin.y;
       vec2 edge=abs(fract(cell)-.5);
       vec2 aa=clamp(fwidth(cell),vec2(.002),vec2(.42));
-      vec2 paneMask=1.-smoothstep(vec2(.457,.38)-aa,vec2(.457,.38)+aa,edge);
+      vec2 paneMask=1.-smoothstep(vec2(.468,.432)-aa,vec2(.468,.432)+aa,edge);
       float glass=paneMask.x*paneMask.y;
       vec3 stone=mix(vec3(.63,.58,.52),vec3(.135,.17,.19),skin.z);
       float damage=grain(vec3(floor(cell),skin.y));
       vec3 face=pane(V,N,2.6)*(.54+.47*damage);
       color=mix(stone*light,mix(vec3(.013,.019,.034),face,step(.24,damage)),glass*skin.z);
-      if(skin.z>1.5){
-        vec3 steel=mix(vec3(.065,.19,.27),vec3(.47,.11,.045),step(2.5,skin.z));
-        float rib=sin(local.x*10.84);
-        color=steel*(1.+.27*rib)*light+spec*vec3(.74,.81,.89)*climate.y;
+      if(skin.z>.5){
+        // Cracks cut through failed bays, catching a last strip of light
+        // before a hard landing knocks out the unsupported pane.
+        vec2 paneUV=fract(cell);
+        float split=mix(paneUV.x,1.-paneUV.x,step(.5,damage));
+        float cut=paneUV.y-split+.09*sin(24.*split+40.*damage)*sin(5.*split);
+        float width=max(.009,aa.x+aa.y);
+        float open=step(.0,-skin.w-.5)*step(.48,damage+cut*.47+.1*noise);
+        color=mix(color,vec3(.018,.029,.037)*light,glass*open);
+        float rim=(1.-smoothstep(0.,width,abs(cut)))*step(.41,damage);
+        color+=vec3(.41,.68,.77)*rim*glass*detail*climate.x;
       }
     }
     color+=max(0.,skin.w)*vec3(2.78,.62,.077)*(.55+noise);
@@ -200,8 +239,12 @@ function geometry(kind){
       strip(band(.48,1.005),band(.51+.034*seed(index),.973),2)
     }
   }else if(kind==='glass'){
-    const cut=[[-.5,.18,0],[.45,.5,0],[.39,-.12,0],[-.22,-.5,0]]
-    cap(cut,3)
+    const cut=[[-.5,.18],[.45,.5],[.39,-.12],[-.22,-.5]]
+    const face=cut.map(([x,y])=>[x*.95,y*.95,.5])
+    const back=cut.map(([x,y])=>[x,y,-.5])
+    cap(face,3)
+    cap(back,3)
+    strip(face,back,3.35)
   }else{
     const wall=kind==='wall'
     const outline=wall?[[-.5,-.39],[-.27,-.5],[.28,-.46],[.48,-.24],[.5,.33],
@@ -260,7 +303,8 @@ export function batch(scene,name,shape,material,capacity,channels){
 
 export function rubbleMesh(scene,limits){
   const sun=new T.Vector3(),sky=new T.Color(),climate=new T.Vector4()
-  const uniforms={sun:{value:sun},sky:{value:sky},climate:{value:climate}}
+  const uniforms={sun:{value:sun},sky:{value:sky},climate:{value:climate},
+    panorama:{value:null},reflection:{value:0}}
   const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
   material.defaultAttributeValues.profile=[0,0,0,0]
   const groups=Object.entries(limits).map(([kind,count])=>batch(scene,
@@ -272,6 +316,9 @@ export function rubbleMesh(scene,limits){
     if(scene.fog)sky.copy(scene.fog.color)
     else sky.setHex(0xb7d1dc)
     const night=weather?.night??0,cloud=weather?.cloud??0
+    const env=scene.environment
+    uniforms.panorama.value=env&&!env.isCubeTexture&&!env.isRenderTargetTexture?env:null
+    uniforms.reflection.value=uniforms.panorama.value ? .77*(1-night)*(1-.8*cloud) : 0
     climate.set(1-.67*night-.27*cloud,(1-.61*night)*(1-.77*cloud)+(weather?.lightning??0),
       scene.fog?.density??.001,night)
   }

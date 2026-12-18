@@ -155,6 +155,7 @@ export async function airspace(canvas,paths,progress){
     if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})
     spray.update(...args,events)
     ocean.impacts?.(events)
+    if(demolition.splashes.length)ocean.impacts?.(demolition.splashes)
     ocean.update(...args)
     hull.update(...args)
     const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
@@ -166,7 +167,7 @@ export async function airspace(canvas,paths,progress){
       motion.x=motion.z*(me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))*.008
       motion.y=motion.z*me.vy*.008
     }
-    optics.render(scene,camera,focus,weather,inside?hands.render:null,motion)
+    optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
     pod.render(renderer,optics.colorMap)
     return weather
   }

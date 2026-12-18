@@ -3,6 +3,8 @@ import { roomShader, occupancyShader } from './skyline-rooms.mjs'
 import { districtGlass, localGlass } from './skyline-reflections.mjs'
 import { cityLighting } from './skyline-lighting.mjs'
 import { harbourLights } from './survey-harbour.mjs'
+import { nightGlass } from './nightfall.mjs'
+import { nightLandmarks } from './night-landmarks.mjs'
 import { harbourScreen } from './survey-screen.mjs'
 
 // Original stonework and signs are carried by the photographs. Motion parallax,
@@ -106,7 +108,7 @@ const light = /* glsl */`
     // clock, the exhibition hall and the upper ribs of the IFC crown.
     base += albedo * lamp * exp(-height*.44) * vec3(.61,.30,.11);
     base += albedo * climate.z * vec3(.48,.59,.85);
-    if (hall && n.y>.43 && vPoint.y>6.4 && vPoint.z<201.) return hallRoof(base,albedo,n,view,lamp);
+    if (hall && n.y>.43 && vPoint.y>6.4 && vPoint.z<201.) return nfRoof(hallRoof(base,albedo,n,view,lamp),n,view);
     if (kind>13.5 && kind<15.5 && vPoint.y>52.1) return plazaCrown(base,albedo,n,lamp,kind>14.5);
     if (feature) base += albedo * lamp * vec3(.35,.27,.16);
     if (ifc) base += albedo * lamp * smoothstep(73.,81.,vPoint.y)*vec3(.78,.98,1.22);
@@ -131,7 +133,11 @@ const light = /* glsl */`
       if (n.y<-.75 && soft>.01) base = canopy(base,soft*smoothstep(.75,.98,-n.y),seed,lamp);
     }
     if (soft>.01 && wall>.15 && kind<6.5) base = cladding(base,n,soft*wall,seed,podium);
-    if (kind<2.5 || feature || wall<.01) return base;
+    float dusk = smoothstep(.42,.92,night);
+    if (kind<2.5 || feature || wall<.01) {
+      if (dusk>0.) base = mix(base,nfStone(base,albedo,n,kind,ao),dusk);
+      return base;
+    }
 
     // Read glass from the actual facade colour. Daylight reflections on the
     // curved Two IFC are strongest in the nearly continuous curtain wall.
@@ -184,9 +190,13 @@ const light = /* glsl */`
     ambient *= mix(1.,.22,cloud);
     ambient *= mix(.22,1.,smoothstep(-.20,.23,ray.y));
     vec3 gaze = vec3(dot(view.xz,tangent),-view.y,facing);
+    // Retain the close interior parallax. Once beyond the transition
+    // each pixel samples just one of the two room models.
+    float shift = lobby || centre || hall ? 0. : dusk*smoothstep(28.,70.,range);
     #ifdef SURVEY_WINDOWS
       if(detailLevel>.5) ambient = reflectedCity(ray,ambient,azimuth,night);
-      vec3 room = roomLight(uv,pitch,gaze,seed,variation,hotel,lobby,lobby && seed>.37,detail,range);
+      vec3 room = vec3(0.);
+      if (shift<1.) room = roomLight(uv,pitch,gaze,seed,variation,hotel,lobby,lobby && seed>.37,detail,range);
     #else
       float row = floor(uv.y);
       float lights = hash21(vec2(floor(uv.x*.25),row+seed*200.));
@@ -206,6 +216,20 @@ const light = /* glsl */`
     if (podium) flare *= .41;
     vec3 reflection = ambient*mix(.29,.87,fresnel+.06*wet) * (.89+.16*variation*detail);
     reflection += vec3(1.,.76,.49) * flare * (1.-cloud)*(1.-dark)*1.7;
+    if (dusk>0.) {
+      reflection += dusk*nfSkyline(ray,vPoint.y,seed)*(.58+.44*fresnel);
+      if (hall) {
+        vec2 span = max(footprint*pitch*1.85,.002);
+        span.x = min(span.x,max(.024,range*.00162));
+        room = mix(room,nfAtrium(room,n,view,span),dusk);
+      } else if (shift>0. && layer>.05) {
+        vec3 occupied = nfTenants(uv,footprint,seed,programmeTime,hotel?1.:0.,variation);
+        float strength = hotel?.84:bank?.56:tower?.92:.8;
+        if (plaza || hotel) occupied *= vec3(1.21,.92,.53);
+        if (bank || icc) occupied *= vec3(.69,.93,1.14);
+        room = mix(room,occupied*strength,shift);
+      }
+    }
     vec3 glazing = base * (tower?vec3(.28,.39,.52):vec3(.61,.70,.75)) + reflection * architecture;
     if (podium) glazing = mix(glazing,base*vec3(.18,.26,.34)+reflection*.80,soft);
     // The source imagery already contains distorted daylight reflections.
@@ -233,6 +257,12 @@ const light = /* glsl */`
     }
     vec3 finish = mix(trim,glazing,clear);
     vec3 result = mix(base,finish,layer);
+    if (dusk>0. && !centre) {
+      vec2 pixel = max(footprint*1.85,.002)*pitch;
+      pixel.x = min(pixel.x,max(.024,range*.00162));
+      vec3 lighting = nfAccent(kind,n,pixel,clear);
+      result += dusk*wall*(.54+.46*ao)*lighting;
+    }
     return centre ? centreLights(result,vPoint.y,lamp) : result;
   }
 `
@@ -286,13 +316,13 @@ export function districtWeather(shared) {
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1
     if (lots) mat.defines.SURVEY_LOTS = 1
-    mat.customProgramCacheKey = () => 'harbour-survey-v8-' + interiors + '-' + lots
+    mat.customProgramCacheKey = () => 'harbour-survey-v9-' + interiors + '-' + lots
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms)
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
       const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
       const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
-      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + light + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + light + shader.fragmentShader.replace(
         '#include <opaque_fragment>', /* glsl */`
         vec2 span = vMapUv*vec2(textureSize(map,0));
         vec2 dx = dFdx(span), dy = dFdy(span);

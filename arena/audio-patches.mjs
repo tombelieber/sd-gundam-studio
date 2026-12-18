@@ -1,3 +1,4 @@
+import { airfoil, inertial } from './audio-front.mjs'
 import { swings } from './audio-saber.mjs'
 import { resonance } from './audio-resonance.mjs'
 import { impacts } from './audio-impacts.mjs'
@@ -160,6 +161,7 @@ const patches = {
     notes([294, 247, 220, 165, 110], .154, 1.27, .63)
     wash(.1, 1.37, 1.01, 1660, 127)
   },
+  airfoil, inertial,
   ...winding
 }
 

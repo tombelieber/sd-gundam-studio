@@ -1,3 +1,4 @@
+import { softStop } from './audio-headroom.mjs'
 import { canopy, reflections, weapons } from './audio-reflections.mjs'
 import { groundAt, nearby } from './map.mjs'
 import { surfaceAt } from './destruction.mjs'
@@ -123,9 +124,8 @@ export function mixer(context) {
   compressor.ratio.value = 4
   compressor.attack.value = .007
   compressor.release.value = .15
-  const clip = context.createWaveShaper()
-  clip.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i - 512) / 512))
-  compressor.connect(clip).connect(master)
+  const clip = softStop(context, master)
+  compressor.connect(clip)
   const pilot = context.createGain()
   const world = context.createGain()
   const surface = context.createGain()
@@ -135,6 +135,12 @@ export function mixer(context) {
   const distant = context.createBiquadFilter()
   distant.frequency.value = 2650
   distant.connect(world)
+  // A threat reaches the canopy even during our own confirmation. Keep
+  // the direction of the arrival intact when focus() ducks the wider world.
+  const near = context.createBiquadFilter()
+  near.frequency.value = 4250
+  near.Q.value = .64
+  near.connect(surface)
   const diffuse = room(context, [pilot, surface], world)
   const air = atmosphere(context, world)
   let space = spaceAt(null), sampleSpaceAt = -1
@@ -174,7 +180,7 @@ export function mixer(context) {
   const field = pool(12, distant)
   const voices = {
     result: pool(1, compressor), ui: pool(4, compressor),
-    pilot: pool(11, pilot), field, incoming: [...pool(2, distant), ...field],
+    pilot: pool(11, pilot), field, incoming: [...pool(5, near), ...field],
     charge: pool(1, pilot),
     contact: pool(5, dry), finish: pool(3, dry), surface: pool(6, surface)
   }
@@ -202,10 +208,20 @@ export function mixer(context) {
       slot.source = preview || lane === 'charge' ? src : null
       slot.gain.gain.cancelScheduledValues(now)
       const gun = lane === 'pilot' && weapons.has(name)
-      slot.gain.gain.setValueAtTime(gun ? gain * 1.26 : gain, now)
-      if (gun) follow(slot.gain.gain, gain, now + .039, .024)
-      slot.volley = name === 'shot' || continuing
       const onset = context.currentTime + delay
+      const approach = lane === 'incoming' && weapons.has(name)
+      const attack = approach ? Math.min(gain * 2.32, .18 + gain * .64) : gun ? gain * 1.26 : gain
+      slot.gain.gain.setValueAtTime(attack, now)
+      if (gun) follow(slot.gain.gain, gain, now + .039, .024)
+      if (approach) {
+        // A single additional impulse for at most 160 ms per free voice.
+        const front = context.createBufferSource()
+        front.buffer = sample('airfoil')
+        front.connect(slot.pan)
+        front.start(onset)
+        follow(slot.gain.gain, gain, onset + .084, .033)
+      }
+      slot.volley = name === 'shot' || continuing
       slot.pan.pan.cancelScheduledValues(now)
       slot.pan.pan.setValueAtTime(pan, onset)
       if (lane === 'pilot' && (name === 'slash' || name === 'remoteGun' || slot.volley)) {

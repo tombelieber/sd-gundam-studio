@@ -61,6 +61,12 @@ test('building geometry has finite bounds and releases its scene on teardown', (
   assert.equal(uniforms.detailLevel.value,0)
   assert.equal(uniforms.climate.value.y,1)
   assert.equal(uniforms.district.value,atlas)
+  // Late arrivals and round restarts see the same windows as other pilots.
+  assert.equal(uniforms.programmeTime.value,1)
+  city.update(2,.016,camera,{night:1},{time:176})
+  assert.equal(uniforms.programmeTime.value,176)
+  city.update(3,.016,camera,{night:1},{time:0})
+  assert.equal(uniforms.programmeTime.value,0)
   let disposed = false
   atlas.addEventListener('dispose',()=>{ disposed = true })
   let triangles = 0

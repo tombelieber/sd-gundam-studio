@@ -65,6 +65,7 @@ export function flyby(origin, impact, me) {
 export function cues(mix) {
   const due = new Map()
   let now = 0, previous = null, hand = -1, foot = 1, thunder = Infinity, lastFlash = 0
+  let lastDash = -Infinity
   let winding = 0, windingUntil = 0, lastRound = -1, roundSeq
   const drift = amount => 1 + amount * (Math.random() * 2 - 1)
 
@@ -160,6 +161,16 @@ export function cues(mix) {
       if (event.guard) sound('guard', level.guard, .07, guardSide(event.guard), drift(.038), 'pilot')
       return
     }
+    if (type === 'dash') {
+      const elapsed = now - lastDash
+      lastDash = now
+      if (elapsed < 1.12) {
+        const motion = {x: me.x + me.vx, y: me.y + me.vy, z: me.z + me.vz}
+        const {pan} = hearing(motion, me, camera)
+        const recovery = Math.max(0, elapsed / 1.12)
+        return sound('inertial', .19 + .095 * recovery, .1, pan * .28, drift(.11), 'pilot', 'dash')
+      }
+    }
     const gun = muzzle(event)
     if (!gun) return sound(type, level[type], .1, 0, drift(.065), 'pilot')
     const [name, , bias] = gun
@@ -212,6 +223,7 @@ export function cues(mix) {
     if (previous && previous.time > state.time + .1) previous = null
     if (!previous || previous.id !== me.id) {
       due.clear()
+      lastDash = -Infinity
       lastRound = -1
       if (me.hp > 0 && state.winner == null) sound('spawn', .31, .55, 0, 1, 'pilot')
     } else if (me.hp > 0 && state.winner == null) {
@@ -242,6 +254,7 @@ export function cues(mix) {
     const time = Number.isFinite(t) ? t : now + dt
     if (time < now) {
       due.clear()
+      lastDash = -Infinity
       thunder = Infinity
     }
     now = time

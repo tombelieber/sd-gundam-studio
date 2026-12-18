@@ -1,3 +1,4 @@
+import { linkPressure, wingPressure, fanPressure } from './audio-front.mjs'
 import { arsenal } from './arsenal.mjs'
 
 // Coordinated sources in different registers. The rising formant belongs to
@@ -152,6 +153,7 @@ export function burst(s) {
     [0, 3220, 0], [.33, 3470, 1], [.59, 2560, .74], [.88, 1530, .86],
     [1.23, 2010, .54], [1.6, 1370, .25], [2, 930, 0]
   ])
+  fanPressure(s)
 }
 
 export const emitters = {
@@ -169,6 +171,7 @@ export const emitters = {
       [0, 508, 0], [.076, 302, .78], [.207, 178, 1], [.58, 102, .67], [1.02, 78, 0]
     ])
     s.grit(.263, .48, 24, .48, .39)
+    linkPressure(s)
   },
   remoteGun(s) {
     // Four pairs release into an airy cone, which narrows to a hot,
@@ -199,6 +202,7 @@ export const emitters = {
     s.flow(flight * .45, 2.69, 1.21, [
       [0, 1103, 0], [.205, 961, .9], [.338, 726, 1], [.513, 511, .49], [.854, 320, 0]
     ])
+    wingPressure(s)
   },
   rails(s) {
     // The second piston lands before the first housing stops vibrating.
@@ -225,11 +229,11 @@ export const emitters = {
     // A pressurised chamber vents from centre. The growl turns down as
     // the upper harmonics tear free, leaving only the low reactor wake.
     s.grit(0, .239, 18, .56, .43)
-    s.motor(0, .73, [
+    s.motor(0, .54, [
       [0, 221, 0], [.024, 153, .88], [.071, 121, 1], [.224, 84, .86],
       [.344, 72, .93], [.57, 81, .62], [.884, 57, .45], [1.398, 41, 0]
     ])
-    s.flow(0, 2.15, 1.7, [
+    s.flow(0, 2.15, 1.32, [
       [0, 379, 0], [.013, 305, .89], [.096, 219, 1], [.253, 123, .68], [.425, 76, .67], [.848, 56, 0]
     ])
     s.flow(.007, 4.75, 1.3, [
@@ -248,6 +252,9 @@ export const emitters = {
       [0, 315, 0], [.127, 179, .74], [.355, 128, 1], [.726, 93, .56], [1.228, 54, 0]
     ])
     s.grit(.264, .632, 29, .53, .64)
+    s.flow(.017, 2.45, .9, [
+      [0, 2410, 0], [.032, 2130, 1], [.14, 1820, .82], [.246, 1280, .49], [.414, 780, 0]
+    ], .33)
   },
   sidearm(s) {
     breach(s, 0, .86)

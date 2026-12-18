@@ -56,7 +56,7 @@ export function firstPerson(scene,assets,fleet){
       for(const side of sides)Object.assign(hands[side],hand())
     }
     pilotId=me.id
-    operator.begin(pilot,camera,weather)
+    operator.begin(pilot,camera,weather,me.ammo)
     const power=reduced?.21:1
     lean=damp(lean,clamp((me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))/30,-1,1),10,dt)
     boost=damp(boost,me.dashing?1:0,11,dt)
