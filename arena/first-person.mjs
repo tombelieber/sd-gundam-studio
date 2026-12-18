@@ -116,9 +116,10 @@ export function firstPerson(scene,assets,fleet){
         if(!docked){
           // The joined rifle has two barrels on one axis. The rear receiver
           // is left-handed in the authored assembly, the right slides forward.
-          const shift=linked?-.555:sign*(side==='R'?.588:.61)
+          const burst=gear.id==='burst'
+          const shift=linked?-.555:sign*(burst?.62:side==='R'?.588:.61)
           const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*trace.wrist.x*power
-          const sy=(linked?-.516:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+trace.wrist.y*power+.021*thrust*power
+          const sy=(linked?-.516:burst?-.34:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+trace.wrist.y*power+.021*thrust*power
           position(sx,sy,forward,linked?.284:.338)
           const rollSide=linked?-1:sign
           frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7,
@@ -159,16 +160,20 @@ export function firstPerson(scene,assets,fleet){
       }else if(wrist&&elbow&&(gear.id!=='waist'||guarding)){
         const lift=gear.panels[side]
         const charge=act?.weapon===8||act?.weapon===6?1:0
+        const core=gear.id==='core'&&!guarding?1:0
+        const wings=gear.id==='wings'&&!guarding?1:0
         // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
         // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
-        position(sign*(.68-.10*lift)+sw,-.68+pulse+.18*lift-.65*stow+.073*charge,1.12+.06*lift,.347)
-        frame.rotation.set(.18+.10*lift+drag.pitch,sign*(-.06+.88*lift)+drag.yaw,drag.roll,'YXZ')
+        // Distinct ready stances: core braces arms wide to clear chest cannon; wings raises hands for DRAGOON control.
+        position(sign*(.68+.12*core-.10*lift)+sw,-.68+.06*core+.07*wings+pulse+.18*lift-.65*stow+.073*charge,1.12+.06*lift,.347)
+        frame.rotation.set(.18+.06*wings+.10*lift+drag.pitch,sign*(-.06-.20*core+.88*lift)+drag.yaw,drag.roll,'YXZ')
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82+.48*lift))
+        frame.rotateY(-sign*(.82-.14*core+.12*wings+.48*lift))
         bind(pilot,side,'hand',wrist)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){
-        position(sign*.94,-.92-.66*stow+1.27*kick,.82,.35)
+        const burstRail=gear.id==='burst'
+        position(sign*(burstRail?.76:.94),(burstRail?-.74:-.92)-.66*stow+1.27*kick,burstRail?.88:.82,burstRail?.33:.35)
         frame.rotation.set(.174+climb,sign*.12,-sign*.18,'YXZ')
         frame.rotateY(PI);frame.rotateX(-PI/2)
         aim(frame,pilot,camera,contacts,side,true)
