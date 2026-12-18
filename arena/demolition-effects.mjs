@@ -5,6 +5,7 @@ import { fragments,limits } from './demolition-effects-body.mjs'
 import { dustClouds } from './demolition-effects-dust.mjs'
 import { debrisContacts } from './demolition-effects-contact.mjs'
 import { topple } from './demolition-effects-tower.mjs'
+import { collapseDust, impactVelocity } from './demolition-effects-crush.mjs'
 
 // The server owns solids. These are transient visual pieces shed from a
 // contacted face, never an additional wall for the camera or the pilots.
@@ -16,6 +17,7 @@ export function demolitionEffects(scene){
   const dust=dustClouds(scene,mesh.uniforms)
   const contacts=debrisContacts(dust,stones,glass)
   const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
+  const momentum=V()
   let quality=2,reduced=false
 
   function plane(c,e,source,secondary){
@@ -80,7 +82,7 @@ export function demolitionEffects(scene){
     }
   }
 
-  function spray(group,count,key,area,energy,delay,secondary,steel=0){
+  function spray(group,count,key,area,energy,delay,secondary,steel=0,carry){
     const pane=group===glass
     for(let i=0;i<count;i++){
       const k=key+i*43
@@ -93,6 +95,7 @@ export function demolitionEffects(scene){
       const speed=(pane?1.4:1)*energy*(1.1+seed(k+8)*6.4)/(scale+.76)
       b.v.copy(normal).multiplyScalar(speed).addScaledVector(offset,speed*1.35)
       b.v.y+=secondary?-1.8:1.14+2.58*seed(k+9)
+      if(carry)b.v.add(carry)
       b.axis.set(seed(k+10)-.5,seed(k+11)-.5,seed(k+12)-.5).normalize()
       b.rotation.setFromAxisAngle(b.axis,tau*seed(k+13))
       b.spin=(6+seed(k+14)*23)*(reduced?.22:1)
@@ -151,23 +154,25 @@ export function demolitionEffects(scene){
       r*.53*Math.sin(a),r,1.39+seed(key+2),.88,0,0)
   }
 
-  function land(b,speed){
-    const r=Math.min(b.tower?11:4,(b.tower?.48:.22)*Math.max(b.size.x,b.size.y)+.061*speed)
-    const n=b.tower?7:quality===2?2:1
+  function land(b,speed,impact){
     if(b.tower){
-      first.copy(b.p)
-      first.y=b.floor+.21
+      first.set(impact.x,b.floor+.21,impact.z)
       normal.copy(up)
       side.copy(east)
       vertical.set(0,0,1)
       const amount=quality===2?19:9
-      spray(stones,amount,b.key+91,Math.min(8,b.size.x*.4),1.46,0,false)
-      if(b.skin>=5)spray(glass,amount,b.key+371,Math.min(6,b.size.z*.4),1.15,0,false)
+      impactVelocity(b,impact,momentum)
+      spray(stones,amount,b.key+91,Math.min(8,b.size.x*.4),1.46,0,false,0,momentum)
+      if(b.skin>=5)spray(glass,amount,b.key+371,Math.min(6,b.size.z*.4),1.15,0,false,0,momentum)
+      collapseDust(dust,b,impact,speed)
+      return
     }
+    const r=Math.min(4,.22*Math.max(b.size.x,b.size.y)+.061*speed)
+    const n=quality===2?2:1
     for(let i=0;i<n;i++){
       const k=b.key+71*i,a=i*tau/n+seed(k+1)*.94
       dust.puff(k,b.p.x,b.floor+.34,b.p.z,r*.91*Math.cos(a),r*.21,
-        r*.91*Math.sin(a),r*(1+.38*seed(k+2)),(b.tower?2.24:.92)+seed(k+3),b.tower?.94:.61,i*.024,0,b.tower?1:.62)
+        r*.91*Math.sin(a),r*(1+.38*seed(k+2)),.92+seed(k+3),.61,i*.024,0,.62)
     }
   }
 

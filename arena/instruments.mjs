@@ -20,6 +20,27 @@ export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
   g.fillText(s,x,y,max)
 }
 
+function clashStrip(g, state, self, zh) {
+  const diff = state.score[self.team] - state.score[1-self.team]
+  const lead = Math.abs(diff)
+  const ot = state.overtime
+  const intro = state.time < 5
+  const span = intro ? 116 : ot ? 96 : 76
+  plate(g,-span,42,span*2,25,ink,4)
+  if(diff)plate(g,diff>0?-span:span-4,42,4,25,diff>0?blue:red,1)
+  const gap = !diff
+    ? (zh ? '平手' : 'TIED')
+    : diff > 0
+      ? (zh ? `領先 ${lead}` : `LEAD ${lead}`)
+      : (zh ? `落後 ${lead}` : `DOWN ${lead}`)
+  const text = intro
+    ? (zh ? '尖沙咀  /  擊破最多敵機就贏' : 'TSIM SHA TSUI  /  TEAM KOs')
+    : ot
+      ? (zh ? `下一隊領先就贏` : `NEXT LEAD WINS`)
+      : (zh ? `九龍激戰 · ${gap}` : `CLASH · ${gap}`)
+  type(g, text, 0, 55, 15, white, 'center', span*2-16, ot)
+}
+
 export function clock(g,s,p,zh){
   const secs=Math.ceil(s.remaining)
   for(let i=0;i<2;i++){
@@ -32,9 +53,12 @@ export function clock(g,s,p,zh){
     flank.addColorStop(0,i?'#913824c9':'#104a65c9')
     flank.addColorStop(.74,ink)
     plate(g,x,0,115,35,flank)
-    plate(g,x+2,34,113,4,'#163044',1)
-    plate(g,x+2+(i?0:113*(1-s.score[team]/100)),34,113*s.score[team]/100,4,fill,1)
-    type(g,value+'%',x+(i?32:89),18,25,fill,'center',56,true)
+    if(s.clash)plate(g,x+2,34,113,3,fill,1)
+    else{
+      plate(g,x+2,34,113,4,'#163044',1)
+      plate(g,x+2+(i?0:113*(1-s.score[team]/100)),34,113*s.score[team]/100,4,fill,1)
+    }
+    type(g,s.clash?String(value):value+'%',x+(i?32:89),18,25,fill,'center',56,true)
     for(const a of s.players){
       if(a.team!==team)continue
       const id=a.id%5
@@ -44,6 +68,7 @@ export function clock(g,s,p,zh){
   }
   plate(g,-40,0,80,38,s.overtime?'#b33425':ink)
   type(g,s.overtime?(zh?'加時':'OVERTIME'):Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0'),2,19,s.overtime?17:28,white,'center',73,true)
+  if(s.clash)return clashStrip(g,s,p,zh)
   const defend=s.owner===p.team
   const relay=s.relay?relayAt(s.time):null
   const zone=relay?.zone

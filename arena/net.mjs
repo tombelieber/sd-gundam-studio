@@ -1,4 +1,4 @@
-import {capacity, isRelay, validRoom} from './network-admission.mjs'
+import {capacity, isClash, isRelay, validRoom} from './network-admission.mjs'
 import {decodeFrame, protocol} from './network-wire.mjs'
 import {inviteRegion, regionPrefix} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
@@ -9,12 +9,15 @@ import {sameLogin} from './auth-binding.mjs'
 export function createRoom(relay = false, region) {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   const invite = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return (relay ? 'air-' : '') + regionPrefix(region) + invite
+  const prefix = regionPrefix(region)
+  if (relay === 'clash') return 'city-' + (prefix || 'r0-') + invite
+  return (relay ? 'air-' : '') + prefix + invite
 }
 
 export async function connect({room = 'quick', role = 0, binding, onFrame, onClose, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const relay = isRelay(room)
+  const clash = isClash(room)
   signal?.throwIfAborted()
   const url = new URL('/battle/' + room, location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -99,7 +102,7 @@ export async function connect({room = 'quick', role = 0, binding, onFrame, onClo
         ;[ack, body, extra, actual] = JSON.parse(event.data)
         if (id !== -1 && ack !== 'error') {
           frame = decodeFrame(body, damageChunks)
-          if (!!frame.relay !== relay) return finish('Incompatible arena version')
+          if (!!frame.relay !== relay || !!frame.clash !== clash) return finish('Incompatible arena version')
           damageChunks = frame.damageChunks
         }
       } catch {

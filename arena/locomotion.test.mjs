@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Bone, Group, Quaternion, Vector3 } from 'three'
+import { Bone, Group, Line3, Quaternion, Vector3 } from 'three'
 import { locomotion } from './locomotion.mjs'
 import { pack } from './locomotion-pack.mjs'
 import { soleHeight } from './locomotion-feet.mjs'
@@ -87,6 +87,56 @@ test('two pads bear on the deck and turn out slightly without an idle bounce',()
     const toe=new Vector3(0,0,1).transformDirection(ankle.matrixWorld)
     assert.ok(Math.abs(sole(ankle).height)<.0001)
     assert.ok(toe.z<-.9&&Math.sign(toe.x)===(hand==='L'?-1:1))
+  }
+})
+
+test('boots plant without sliding across rates and directions', () => {
+  for (const hz of [30, 60, 120]) for (const [dir, vx, vz] of [['slowFwd', 0, -.84], ['strafeL', -2.1, 0], ['back', 0, 2.1]]) {
+    const {frame, rig: {byName: n}} = fixture(hz)
+    const boots = ['Ankle.L', 'Ankle.R'].map(k => ({k, max: 0, ground: 0, pins: 0, prev: null}))
+    frame({}, 6)
+    frame({vx, vz}, Math.ceil(hz * .25))
+    for (let i=0;i<2*hz;i++) {
+      frame()
+      for (const b of boots) {
+        const s = sole(n[b.k]), g = Math.abs(s.height) < .001
+        if (s.height > b.max) b.max = s.height
+        if (g) b.ground++
+        if (g && b.prev && (b.prev.pad.distanceTo(s.pad) < .004 || b.prev.toe.distanceTo(s.toe) < .004)) b.pins++
+        b.prev = g ? s : null
+      }
+    }
+    frame({vx: 0, vz: 0}, Math.ceil(hz * .65))
+    for (const b of boots) {
+      const tag = `${hz}Hz ${dir} ${b.k}`
+      assert(b.max > .032, `${tag} lift ${b.max}`)
+      assert(b.ground > hz * .65, `${tag} ground ${b.ground / hz}s`)
+      assert(b.pins > hz * .45, `${tag} stationary ${b.pins}`)
+      assert(Math.abs(sole(n[b.k]).height) < .002, `${tag} release`)
+    }
+  }
+})
+
+test('strafe reversals leave room between the boots without a thigh snap', () => {
+  const {frame, rig: {byName: n}} = fixture()
+  frame({yaw: .4}, 7)
+  const commands = [[6,1,.4,26], [-6,1,-.58,24], [3,.5,.42,31], [0,0,-.58,15]]
+  const thighs = [n['Thigh.L'], n['Thigh.R']]
+  const prev = thighs.map(b => b.quaternion.clone())
+  const axis = ({pad, toe}) => new Line3(pad.setY(0), toe.setY(0))
+  const gap = (p, line) => p.distanceTo(line.closestPointToPoint(p, true, new Vector3()))
+  for (const [vx,vz,yaw,ticks] of commands) {
+    for (let i=0;i<ticks;i++) {
+      frame({vx,vz,yaw})
+      const l = axis(sole(n['Ankle.L'])), r = axis(sole(n['Ankle.R']))
+      const clearance = Math.min(gap(l.start,r), gap(l.end,r), gap(r.start,l), gap(r.end,l))
+      assert.ok(clearance > .24, `heel-to-toe separation ${clearance}`)
+      for (const [j,b] of thighs.entries()) {
+        const turn = prev[j].angleTo(b.quaternion)
+        assert.ok(turn < .5, `thigh turn ${turn}`)
+        prev[j].copy(b.quaternion)
+      }
+    }
   }
 })
 

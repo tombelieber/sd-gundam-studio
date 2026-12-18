@@ -1,6 +1,11 @@
 export const capacity = 10
-export const isPublicRoom = room => room === 'quick' || room === 'relay'
-export const isRegional = room => typeof room === 'string' && /^(?:air-)?r[0-3]-[a-f0-9]{32}$/.test(room)
+export const isPublicRoom = room => room === 'quick' || room === 'relay' || room === 'clash'
+export function regionalIndex(room) {
+  const match = typeof room === 'string' && /^(?:(?:air|city)-)?r([0-3])-[0-9a-f]{32}$/.exec(room)
+  return match ? Number(match[1]) : -1
+}
+export const isRegional = room => regionalIndex(room) >= 0
+export const isClash = room => room === 'clash' || (isRegional(room) && room.startsWith('city-'))
 export const isRelay = room => room === 'relay' || (typeof room === 'string' && /^air-(?:r[0-3]-)?[a-f0-9]{32}$/.test(room))
 export const validRoom = room => typeof room === 'string' &&
   (isPublicRoom(room) || isRegional(room) || isRelay(room) || /^[a-zA-Z0-9]{12,48}$/.test(room))
@@ -10,7 +15,7 @@ export const validRoom = room => typeof room === 'string' &&
 export function canJoin(room, state, occupied) {
   if (!validRoom(room) || occupied >= capacity) return false
   if (!state || !isPublicRoom(room)) return true
-  return state.remaining > 30 && Math.max(...state.score) < 90
+  return state.remaining > 30 && (room === 'clash' || Math.max(...state.score) < 90)
 }
 
 export function chooseSeat(players, role) {

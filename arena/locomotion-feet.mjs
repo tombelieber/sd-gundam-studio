@@ -1,4 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3, MathUtils } from 'three'
+import { walkCycle, swingCarry, boundFoot } from './locomotion-gait.mjs'
 import { floorAt } from './map.mjs'
 
 const {clamp,lerp,smoothstep}=MathUtils
@@ -17,7 +18,7 @@ function leg(bones,side,scale) {
   const thigh=bones['Thigh.'+side],knee=bones['Knee.'+side],ankle=bones['Ankle.'+side]
   return {thigh,knee,ankle,side,sign:side==='L'?1:-1,
     hip:new Vector3(),target:new Vector3(),plant:new Vector3(),locked:false,
-    ankleYaw:null,pitch:0,step:0,lift:0,lagX:0,lagZ:0,release:0,
+    ankleYaw:null,pitch:0,step:0,lift:0,lagX:0,lagZ:0,release:0,u:0,
     a:knee.position.length()*scale,b:ankle.position.length()*scale,
     offset:Math.atan2(ankle.position.z,-ankle.position.y)}
 }
@@ -32,21 +33,27 @@ export function footwork(rig) {
   const inverse=new Quaternion(),upper=new Quaternion(),lower=new Quaternion(),boot=new Quaternion()
   const rotation=new Euler(),basis=new Matrix4()
   const aim=new Vector3(),normal=new Vector3(),left=new Vector3(),up=new Vector3()
+  const gait={}
+  let heading=0
   let phase=.085,lastX=0,lastZ=0,primed=false
 
   function step(p,m) {
     const distance=primed?Math.hypot(p.x-lastX,p.z-lastZ):0
-    primed=true
     lastX=p.x;lastZ=p.z
-    if(m.air>.78||m.run+Math.abs(m.swivel)<.025)phase=.085
+    // Keep both hips within the ankle turn rate during abrupt reversals.
+    const desired=m.yaw+m.steer*.91
+    const limit=11*m.dt
+    heading=primed&&m.air<.2?clamp(desired,heading-limit,heading+limit):desired
+    m.travel=m.dirX*Math.sin(heading)-m.dirZ*Math.cos(heading)
+    walkCycle(gait,m,smoothstep(-m.travel,.08,.91),!primed)
+    primed=true
+    if(m.air>.78||Math.max(m.run,gait.lift)+Math.abs(m.swivel)<.025)phase=.085
     else if(distance<1.4){
       const spin=Math.abs(m.turn)*(1-m.run)/1.92
-      phase=(phase+Math.max(distance/m.stride,spin))%1
+      phase=(phase+Math.max(distance/gait.stride,spin))%1
     }
     const cycle=phase*turn
     m.pace=phase
-    const heading=m.yaw+m.steer*.91
-    m.travel=m.dirX*Math.sin(heading)-m.dirZ*Math.cos(heading)
     m.swing=Math.cos(cycle)*m.run*m.travel
     m.support=Math.cos(cycle-.55)*m.run
     m.lift=.5*(1-Math.cos((cycle-.655)*2))*m.run
@@ -55,18 +62,19 @@ export function footwork(rig) {
   // Cache the world-space pad while under load. A hard reversal can
   // take the hip out of reach, so begin toe-off and carry the remaining
   // correction into the next swing instead of snapping across the deck.
-  function plant(f,m,x,z,yaw,locked) {
+  function plant(f,p,m,x,z,yaw,locked,u) {
     const oldX=f.plant.x,oldZ=f.plant.z
     const atRest=m.speedRatio<.025&&Math.abs(m.swivel)<.025
     const canLock=locked&&m.air<.2
     const contact=f.locked&&canLock&&!atRest
     const fresh=f.ankleYaw===null
+    if(fresh){f.ankleYaw=yaw;f.u=0}
+    const diff=Math.atan2(Math.sin(yaw-f.ankleYaw),Math.cos(yaw-f.ankleYaw))
+    const rate=11*m.dt*(contact?smoothstep(Math.abs(diff),.16,.42):1)
+    f.ankleYaw+=clamp(diff,-rate,rate)
     if(!contact){
-      const carry=fresh||canLock&&!atRest?0:Math.exp(-m.dt*27)
+      const carry=fresh||canLock&&!atRest?0:swingCarry(f,u,gait.weight,m.dt)
       f.plant.set(x+f.lagX*carry,0,z+f.lagZ*carry)
-      if(fresh)f.ankleYaw=yaw
-      const diff=Math.atan2(Math.sin(yaw-f.ankleYaw),Math.cos(yaw-f.ankleYaw))
-      f.ankleYaw+=clamp(diff,-m.dt*11,m.dt*11)
     }else{
       const error=Math.hypot(f.plant.x-x,f.plant.z-z)
       if(error>.174){
@@ -75,13 +83,14 @@ export function footwork(rig) {
         f.plant.z=lerp(f.plant.z,z,t)
       }
     }
+    if(!fresh)boundFoot(f,oldX,oldZ,p,m)
     f.lagX=f.plant.x-x
     f.lagZ=f.plant.z-z
     f.locked=canLock
     const retreat=Math.hypot(f.plant.x-oldX,f.plant.z-oldZ)/m.dt
     const landing=canLock&&!contact&&!atRest
     const shift=.017*smoothstep(retreat,.12,4.6)
-    f.release=fresh||landing?0:Math.max(shift,f.release*Math.exp(-m.dt*34))
+    f.release=fresh||landing?0:Math.max(Math.min(shift,f.release+.6*m.dt),f.release*Math.exp(-m.dt*34))
   }
 
   function place(f,p,m,state) {
@@ -89,9 +98,9 @@ export function footwork(rig) {
     const phase=(m.pace+(s<0?.5:0))%1
     const width=lerp(.505,.34,m.run)+.036*Math.abs(m.steer)
     const reverse=smoothstep(-m.travel,.08,.91)
-    const stance=lerp(.47,.191-.015*reverse,Math.max(m.run,m.speedRatio))
+    const stance=gait.stance
     const locked=phase<stance
-    const half=m.stride*stance*.5*m.run
+    const half=gait.half
     const u=clamp((phase-stance)/(1-stance),0,1)
     const roll=phase/stance
     const arc=Math.sin(Math.PI*u)
@@ -105,11 +114,11 @@ export function footwork(rig) {
     const backward=locked?
       .135*(1-smoothstep(roll,.02,.53))-.071*smoothstep(roll,.54,1):
       -.071-.062*Math.sin(Math.PI*Math.min(1,u*1.62))+.206*smoothstep(u,.42,.91)
-    const pitch=walk*lerp(forward,backward,reverse)
+    const pitch=gait.lift*lerp(forward,backward,reverse)
     // Lead a turn with the outside boot. The kneecap remains in the
     // direction of the toe. Limit sideways reach so the shins cannot cross.
     const pivot=.42*m.swivel*(locked?1-2*roll:2*smoothstep(u,0,1)-1)
-    const facing=m.yaw+m.steer*.91+pivot
+    const facing=heading+pivot
     const sin=Math.sin(facing),cos=Math.cos(facing)
     const across=clamp((m.dirX*cos+m.dirZ*sin)*half*reach,-.135,.135)
     const step=(m.dirX*sin-m.dirZ*cos)*half*reach
@@ -118,7 +127,7 @@ export function footwork(rig) {
     const x=p.x-transverse*cos+fore*sin
     const z=p.z-transverse*sin-fore*cos
     const yaw=Math.PI-facing+s*(.172-.06*walk)
-    plant(f,m,x,z,yaw,locked)
+    plant(f,p,m,x,z,yaw,locked,u)
     let floor=p.y
     if(m.height<.09&&m.hero){
       // A nearby wall is not a foothold. Keep the projected stance stable
@@ -126,7 +135,7 @@ export function footwork(rig) {
       const y=floorAt(f.plant.x,f.plant.z,0,state.damageChunks,p.y+.13,0,state.airspace)
       if(Math.abs(y-p.y)<.13)floor=y
     }
-    const arcHeight=((.13+.015*m.speedRatio)*walk+.098*Math.abs(m.swivel))*recovery
+    const arcHeight=((.13+.015*m.speedRatio)*gait.lift+.098*Math.abs(m.swivel))*recovery
     const lift=Math.max(arcHeight,f.release)
     // Pivot around the active heel or toe instead of dragging it along the
     // support plane as the ankle starts its return stroke.

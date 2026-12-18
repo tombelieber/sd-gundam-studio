@@ -32,7 +32,7 @@ export function nearby(x, z, radius = 5, damageChunks, airspace) {
       if (covers(box, x, z, radius)) out.push(box)
     }
   }
-  if (airspace) localBuildings(airspace,x,z,radius,out)
+  if (airspace?.shells) localBuildings(airspace,x,z,radius,out)
   if (!damageChunks?.length) return out
   const solids = []
   for (const box of out) appendSolids(solids,box,x,z,radius,damageChunks)
@@ -69,7 +69,7 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
       }
     }
   }
-  return airspace ? estateFloor(airspace,x,z,pad,feetY,bodyHeight,top) : top
+  return airspace?.shells ? estateFloor(airspace,x,z,pad,feetY,bodyHeight,top) : top
 }
 
 export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
@@ -82,7 +82,7 @@ export function ceilingAt(x,z,pad=0,damageChunks,feetY=0,airspace) {
     if(!damaged && box.ground==null) continue
     if (box.h>feetY) limit = Math.min(limit,surfaceAt(box,x,z,pad,damageChunks,feetY,0,true))
   }
-  return airspace ? estateCeiling(airspace,x,z,pad,feetY,limit) : limit
+  return airspace?.shells ? estateCeiling(airspace,x,z,pad,feetY,limit) : limit
 }
 
 const platform = {x:0, z:0, w:DECK_X*2, d:DECK_Z*2, h:0}
@@ -128,7 +128,7 @@ function firstHit(a, b, pad, damageChunks,airspace) {
 
 export function obstruction(a, b, pad = 0, damageChunks, airspace) {
   const hit = Math.min(1, firstHit(a, b, pad, damageChunks,airspace))
-  return airspace ? estateHit(airspace,a,b,pad,hit) : hit
+  return airspace?.shells ? estateHit(airspace,a,b,pad,hit) : hit
 }
 
 export function blocked(a, b, pad = 0, damageChunks) {

@@ -1,5 +1,5 @@
 import { DECK_X, DECK_Z, ceilingAt, floorAt } from './map.mjs'
-import { matchLimits, easeBoundary, southLimit } from './flight-limits.mjs'
+import { matchLimits, easeBoundary, nearBoundary, southLimit } from './flight-limits.mjs'
 
 const motor = Symbol('flight')
 const radius = .92
@@ -9,28 +9,28 @@ const approach = (a, b, force) => a + clamp(b - a, -force, force)
 // Sweep both axes in small steps through the surviving wall cells so a
 // cruising pilot can slide along a facade but never cross a narrow parapet.
 function travel(p, dt, damageChunks, airspace, floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)) {
-  const {x:halfWidth,z:halfDepth,y:ceiling} = airspace ?? matchLimits
+  const {x:east,z:southEdge,y:ceiling,west=-east,north=-southEdge} = airspace ?? matchLimits
   const n = Math.max(1, Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy), Math.abs(p.vz)) * dt / .7))
   const fall = p.vy
   for (let i = 0; i < n; i++) {
-    const x = clamp(p.x + p.vx * dt / n, -halfWidth, halfWidth)
+    const x = clamp(p.x + p.vx * dt / n, west, east)
     const oldX=p.x
     // Small grades on roads and the hillside should not behave like
     // vertical walls. Do not pull airborne pilots up onto nearby roofs.
     const step = p.y <= floor + .001 && p.vy <= 0 ? .24 : .001
     if (p.y + step >= floorAt(x, p.z, radius, damageChunks, p.y, 3.2, airspace)) p.x = x
     else p.vx = 0
-    const south=airspace&&p.z>halfDepth-1?southLimit(p.x,airspace):halfDepth
-    const z=clamp(p.z+p.vz*dt/n,-halfDepth,south)
+    const south=airspace&&p.z>southEdge-1?southLimit(p.x,airspace):southEdge
+    const z=clamp(p.z+p.vz*dt/n,north,south)
     if (p.y + step >= floorAt(p.x, z, radius, damageChunks, p.y, 3.2, airspace)) p.z = z
     else {
       // Never force a pilot through a wall where the bank narrows.
       if(p.z>south){p.x=oldX;p.vx=0}
       p.vz=0
     }
-    if (Math.abs(p.x) === halfWidth && p.x * p.vx > 0) p.vx = 0
-    if (p.z===-halfDepth && p.vz<0) p.vz=0
-    if (p.z===south && p.vz>0 && (!airspace||south===halfDepth||p.vx===0)) p.vz=0
+    if ((p.x===east && p.vx>0) || (p.x===west && p.vx<0)) p.vx=0
+    if (p.z===north && p.vz<0) p.vz=0
+    if (p.z===south && p.vz>0 && (!airspace||south===southEdge||p.vx===0)) p.vz=0
     floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
     // Check both elevated slabs and surviving floors above a breach.
     const top = p.vy > 0
@@ -52,7 +52,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   const m = p[motor] ??= {
     jump: false, boost: p.dashing, rest: 0, dash: 0, delay: 0, lift: 0, airJump: true
   }
-  const cruise = flight || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
+  const cruise = flight || airspace?.clash || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
   const floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
   const grounded = p.y <= floor + .001
   if (grounded) m.airJump = true
@@ -109,7 +109,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
   const landed = travel(p, dt, damageChunks, airspace, floor)
   // Holding boost at the stop must not leave a stationary suit in a sprint.
-  if (airspace && p.dashing && Math.min(airspace.x-Math.abs(p.x), p.z>=0?southLimit(p.x,airspace)-p.z:airspace.z+p.z, airspace.y-p.y)<.6 &&
+  if (airspace && p.dashing && nearBoundary(p,airspace,.6) &&
     Math.hypot(p.vx,p.vy,p.vz)<8) p.dashing = false
   return (start ? 1 : 0) | (landed ? 2 : 0)
 }

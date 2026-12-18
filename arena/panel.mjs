@@ -1,6 +1,7 @@
 import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
-import {isPublicRoom,isRelay} from './network-admission.mjs'
+import {roomMode,modeName,preferredMode,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
+import {isPublicRoom} from './network-admission.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {cleanName} from './options.mjs'
@@ -46,7 +47,7 @@ function onBackdrop(dialog,dismiss,signal){
   },{signal})
 }
 
-export function panel(options,actions){
+export function panel(options,actions,paths){
   const dialog=el('panel'),body=el('body')
   let page='',exit,prevFocus,view
   function clear(){
@@ -185,28 +186,46 @@ export function panel(options,actions){
     }
   }
   const linkMarkup=()=>'<button class="copy-line" id="shareRoom"><span></span><svg><use href="#copy"/></svg></button>'
-  function modes(){
-    const title=t(['Deck control','Sky relay'],['甲板搶點','維港接力'])
-    const info=t([
-      'Hold the centre of the flight deck. Flank through cover or dive in from the air.',
-      'Fight over Central, Tsim Sha Tsui and Wan Chai. A new airspace opens every minute.'
-    ],[
-      '守住甲板中央。可以利用掩體包抄，亦可以從高空突襲。',
-      '由中環飛到尖沙咀，再轉去灣仔。每分鐘轉移一次空中據點。'
-    ])
-    const choices=title.map((name,i)=>
-      '<button class="mode-option" id="type'+i+'" aria-pressed="'+(i===+options.relay)+'"><svg><use href="#'+
-      (i?'flight':'shield')+'"/></svg><span><b>'+name+'</b>'+info[i]+'</span></button>').join('')
-    show('modes',t('Battle mode','對戰模式'),choices+
-      '<p>'+t('5v5 · 3 minutes. Applies to quick match, friend rooms and AI practice.','5 對 5，限時三分鐘。適用於快速對戰、朋友房同 AI 練習。')+'</p>')
-    for(let i=0;i<2;i++)el('type'+i).onclick=()=>{
-      options.relay=!!i
-      actions.edit('relay')
-      dismiss()
-    }
+  function modes() {
+    const active = preferredMode(options)
+    const sceneRe = /^\/sortie\/[0-9a-f]{16}\.webp$/i
+    const summaries = [
+      t('Take point A and hold it.', '守住甲板中央嘅 A 點得分。'),
+      t('Capture three zones over the harbour.', '爭奪維港三個空中據點。'),
+      t('Get the most KOs over Tsim Sha Tsui.', '喺尖沙咀上空比拼擊破數。')
+    ]
+    const checkSvg = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
+
+    const cards = battleModes.map((mode, i) => {
+      const selected = mode === active
+      const raw = paths?.scenes?.[i]
+      const art = typeof raw === 'string' && sceneRe.test(raw) ? raw : ''
+      const image = art ? `<img class="mode-art" alt="" src="${art}">` : ''
+
+      return `<button type="button" id="type${i}" class="mode-option" aria-pressed="${selected}">${image}
+        <span class="mode-copy"><b>${modeName(mode, t)}</b><span>${summaries[i] || ''}</span></span>
+        <span class="mode-check" aria-hidden="true">${selected ? checkSvg : ''}</span></button>`
+    }).join('')
+
+    const footer = t(
+      '5v5 · 3 minutes per match. Play online or practise against AI.',
+      '5 對 5，每場三分鐘。可線上對戰或同 AI 練習。'
+    )
+
+    show('modes', t('Battle mode', '對戰模式'), `<div class="mode-list">${cards}</div><p class="mode-footer">${footer}</p>`)
+
+    battleModes.forEach((mode, i) => {
+      const btn = el(`type${i}`)
+      if (!btn) return
+      btn.onclick = () => {
+        selectMode(options, mode)
+        actions.edit('mode')
+        dismiss()
+      }
+    })
   }
   function invite(room,take){
-    const signal=show('invite',t('Friend room','朋友房')+'　/　'+(isRelay(room)?t('Sky relay','維港接力'):t('Deck control','甲板搶點')),
+    const signal=show('invite',t('Friend room','朋友房')+'　/　'+modeName(roomMode(room),t),
       '<p>'+t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
         '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。')+'</p>'+
       linkMarkup()+button('enter',t('Join room','加入房間'),true))
@@ -266,7 +285,7 @@ export function panel(options,actions){
     ]))+'</p>'+button('rejoin',t('Try again','再試一次'),true)+
       '<div class="panel-row">'+button('offline',t('Practice vs AI','AI 練習'))+button('quit',t('Hangar','機庫'))+'</div>',actions.leave)
     el('rejoin').onclick=()=>actions.launch('online',room)
-    el('offline').onclick=()=>actions.launch(isRelay(room)?'relay':'practice')
+    el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }
   return {show,clear,dismiss,modes,invite,pause,chart,connecting,disconnected,settings,callSign,help,get page(){return page}}

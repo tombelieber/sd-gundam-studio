@@ -180,3 +180,33 @@ test('belt transfer preserves full-scale rifle and palm contact on either wrist'
     near(grip.getMaxScaleOnAxis(), .338, 1e-7)
   }
 })
+
+test('the two halves stow together on guard and the counter uses only the free palm', () => {
+  const {pilot, step} = setup(), data = pilot.mesh.userData
+  let k = 0
+  function check(id, weapon, L, R, expected, hand = 0){
+    const shield = Math.max(L, R)
+    Object.assign(data.gear, {id, phase:shield ? 'guard' : 'ready', panels:{L,R}, shield})
+    data.cue = hand ? {weapon,key:'rifleR',weight:1,elapsed:0} : null
+    const scale = id === 'linked' && shield ? .68 : 1
+    for(const side of ['L','R'])pilot.byName['Set.' + side].scale.setScalar(scale)
+    pilot.root.updateMatrixWorld(true)
+    const view = step(weapon, hand ? [{type:'shot',id:0,weapon,hand}] : [], k++)
+    for(const side of ['L','R']){
+      assert.equal(part(view, 'hand ' + side).visible, true)
+      assert.equal(part(view, 'cuff ' + side).visible, true)
+      assert.equal(part(view, 'rifle ' + side).visible, expected.includes(side))
+      assert.equal(pilot.byName['Set.' + side].scale.x, scale)
+    }
+  }
+  check('linked', 5, 0, 0, 'LR')
+  for(const [L,R] of [[.006,0],[0,.006],[.625,0],[0,.625],[1,1],[0,.12],[.12,0]]){
+    check('linked', 5, L, R, '')
+  }
+  check('right', 9, .55, 0, 'R', 1)
+  check('twin', 2, .55, 0, 'R')
+  check('linked', 5, 0, .55, '')
+  check('left', 10, 0, .55, 'L', 2)
+  check('twin', 2, 0, .55, 'L')
+  check('linked', 5, 0, 0, 'LR')
+})

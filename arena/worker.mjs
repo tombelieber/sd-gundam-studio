@@ -4,7 +4,7 @@ import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {route} from './network-route.mjs'
 import {shotReceipts} from './network-receipts.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
-import {canJoin, capacity, chooseSeat, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
+import {canJoin, capacity, chooseSeat, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
 import {controls, encodeFrame, parseCommand, parseHello, teamFrames, tick} from './network-wire.mjs'
@@ -67,7 +67,9 @@ export class BattleRoom extends DurableObject {
     const url = new URL(request.url)
     const name = url.pathname.slice('/battle/'.length)
     const initial = parseJoin(url)
-    if (!validRoom(name) || initial === false) return new Response(null, {status: 400})
+    if (!validRoom(name) || initial === false || (initial === null && isClash(name))) {
+      return new Response(null, {status: 400})
+    }
     if (initial && !validTag(pilot.binding)) return new Response(null, {status: 401})
     let match = this.matches.get(name)
     if (!match) {
@@ -171,7 +173,7 @@ class MatchRoom {
     if (!canJoin(this.name, this.state, this.sessions.size - 1)) return this.reject(session, lateReason)
     clearTimeout(session.handshake)
     if (!this.state) {
-      this.state = createMatch(isRelay(this.name) ? 'relay' : undefined)
+      this.state = createMatch(isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined)
       this.nextTick = now + stepMs
       this.schedule()
     }

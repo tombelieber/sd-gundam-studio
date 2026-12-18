@@ -25,7 +25,9 @@ export function guide(t){
     '佔領甲板中央嘅 A 點。留喺光圈內，離甲板唔超過 30 米。先到 100% 或三分鐘後領先就勝出。')+'</p>'+
     '<p>'+t('In Sky relay, stay inside the aerial zone. Every minute a new zone appears. Hold boost to fly to it before the six-second countdown ends.',
     '維港接力要留喺空中光圈內。每分鐘轉移一次據點，長按加速，喺六秒倒數完結前飛到新據點。')+'</p>'+
-    '<p>'+t('A tie or a final push by the trailing team triggers up to 25 seconds of overtime. AI pilots fill empty seats.',
+    '<p>'+t('In Kowloon Clash, score a point for each enemy knocked out over Tsim Sha Tsui. The team with the most knockouts after three minutes wins. If tied, take the lead within 25 seconds or draw.',
+    '九龍激戰喺尖沙咀上空進行。每擊破一架敵機得一分，三分鐘後分數較高嗰隊勝出。同分就加時，先領先一方勝出，25 秒後仍然同分就打和。')+'</p>'+
+    '<p>'+t('In control modes, a tie or a final push by the trailing team triggers up to 25 seconds of overtime. AI pilots fill empty seats.',
     '平手或落後一方喺完場前進入光圈，最多加時 25 秒。AI 會自動補位。')+'</p>'+
     '<h3>'+t('Flight deck','基本操作')+'</h3><dl>'+
     keys.map(([key,en,zh])=>'<dt><kbd>'+key+'</kbd></dt><dd>'+t(en,zh)+'</dd>').join('')+'</dl>'+

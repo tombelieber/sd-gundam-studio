@@ -289,7 +289,7 @@ export function targeting() {
     for (const [id, ping] of pings) {
       const life = 3 - (t - ping.t)
       if (life <= 0) pings.delete(id)
-      else if (ping.target < 0) pointPulse = Math.max(pointPulse, life)
+      else if (ping.target < 0 && !state.clash) pointPulse = Math.max(pointPulse, life)
       else beacon(ctx, camera, w, h, scale, taken, ping, alert, '!', '', reduced ? 0 : life, false)
     }
     const relay = state.relay ? relayAt(state.time) : null
@@ -297,7 +297,7 @@ export function targeting() {
     const below = Math.hypot(me.x-goal.x,me.z-goal.z) <= (goal.r??11)
     const distance=range(center(me),goal)
     const away=relay ? distance>goal.r : !below || me.y>6
-    if (away || pointPulse) {
+    if (!state.clash && (away || pointPulse)) {
       const color = state.contested || pointPulse ? alert : state.owner < 0 ? white : state.owner === me.team ? ally : foe
       const detail = below&&away ? me.y+1.6>goal.y ? (zh?'下降':'DESCEND') : (zh?'上升':'CLIMB') : Math.round(distance*5)+' m'
       beacon(ctx,camera,w,h,scale,taken,goal,color,'ABC'[relay?.index??0],detail,reduced?0:pointPulse,locked&&!pointPulse)

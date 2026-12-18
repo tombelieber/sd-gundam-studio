@@ -1,3 +1,4 @@
+import { planClash, flyClash } from './bots-clash.mjs'
 import { blocked, floorAt } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 import { assignment, intercept } from './sim-intercept.mjs'
@@ -39,7 +40,7 @@ function scan(state, p, brain) {
   const zone = brain.zone
   if (zone) brain.anchor = relayAnchor(state, p, zone)
   const crossing = zone && relayDistance(p, zone) > 48
-  brain.route = zone ? null : assignment(state, p)
+  brain.route = state.clash || zone ? null : assignment(state, p)
   for (const other of state.players) {
     if (!alive(other)) continue
     const d = range(p, other)
@@ -190,9 +191,12 @@ export function botInput(state, p, dt) {
   if (t >= brain.think || relay?.zone !== brain.zone) {
     brain.zone = relay?.zone
     scan(state, p, brain)
+    if (state.clash) planClash(state, p, brain)
   }
   const d = brain.focus ? range(p, brain.focus) : Infinity
-  const air = relay ? flyRelay(state, p, brain, relay) : brain.route && intercept(state, p, brain)
+  const air = state.clash ? flyClash(state, p, brain)
+    : relay ? flyRelay(state, p, brain, relay)
+    : brain.route && intercept(state, p, brain)
   const move = air?.move ?? formation(state, p, brain, d)
   const linedUp = aim(t, dt, p, brain, move)
   const shot = trigger(t, p, brain, linedUp, d)

@@ -6,6 +6,7 @@ import { detailShader } from './skyline-panes.mjs'
 import { cityLighting } from './skyline-lighting.mjs'
 import { roomShader, occupancyShader } from './skyline-rooms.mjs'
 import { finishShader } from './skyline-materials.mjs'
+import { tenancy } from './skyline-tenancy.mjs'
 import { structureStyle } from './skyline-structure-style.mjs'
 
 // Surface coordinates remain in world units. Facade modules therefore retain
@@ -53,6 +54,7 @@ float line(float ud, float halfWidth, float footprint) {
 ${cityLighting}
 ${districtGlass}
 ${localGlass}
+${tenancy}
 ${finishShader}
 ${detailShader}
 ${roomShader}
@@ -121,6 +123,15 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   float trim = lobby ? .041 : tower ? .018+.03*hue : apartment ? .09+.044*seed : podium ? .035 : .057+.064*hue;
   if (!lobby && style>.5 && style<1.5) sill+=.057;
   if (!lobby && horizontalTrim) sill+=.051;
+  float occupancy = (tower || podium || lobby) ? 0. :
+    (1.-smoothstep(54.,93.,range))*(1.-smoothstep(.068,.24,max(foot.x,foot.y)));
+  vec3 resident = vec3(0.);
+  if (occupancy>.0) {
+    resident=tenantKey(index,seed,apartment,variation);
+    float fit=(resident.x-.5)*occupancy;
+    trim*=1.+(apartment?.8:.48)*fit;
+    sill*=1.+(apartment?.45:.24)*fit;
+  }
   float frame = max(line(edge.x,trim,foot.x),line(edge.y,sill,foot.y));
   float glass = mix((1.-trim*2.)*(1.-sill*2.),1.-frame,detail);
   // Projecting panels and narrower vertical piers break up long elevations.
@@ -172,6 +183,11 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
   // Raised, brushed metallic trims and the darker pressure seal.
   vec3 facing = stone*light+frameMetal*bevel*light*1.13;
   facing += vec3(.030,.045,.052)*bevel*(1.-.66*climate.y);
+  if (occupancy>.0) {
+    facing=spandrel(facing,p,vec2(trim,sill),foot,resident,core,occupancy);
+    // Staircase slots retain the shared core glazing on every level.
+    occupancy*=1.-smoothstep(.0,.16,core);
+  }
   float corner = line(border,tower?.031:.053,max(.006,fwidth(horizontal)*.42));
   glass *= 1.-corner;
   facing *= 1.+.22*corner;
@@ -251,8 +267,13 @@ vec3 facade(vec3 light,float beam,float seed,float range) {
       hardware.x = mix(.056,.69,smoothstep(.13,.81,variation));
       hardware.y = mix(.22,.94,fract(variation*7.4));
     }
+    if (occupancy>.0) {
+      windowColor=casement(windowColor,light,at,vec2(trim,sill),foot,
+                           resident,occupancy,apartment);
+      hardware.x=mix(hardware.x,.075+.30*step(.47,resident.y),occupancy*.75);
+    }
     windowColor=sash(windowColor,stone*light,light,hardware,at,edge,foot,
-                     vec2(trim,sill),pitch,windowDetail,tower,apartment,lobby);
+                     vec2(trim,sill),pitch,windowDetail,tower,apartment,lobby,resident,occupancy);
   }
   float cap = 1.-smoothstep(.085,.17,depth);
   float vents = 0.;

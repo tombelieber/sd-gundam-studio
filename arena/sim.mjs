@@ -1,4 +1,6 @@
 import { botInput } from './bots.mjs'
+import { clashBounds } from './clash-site.mjs'
+import { clashSpawn } from './clash-spawn.mjs'
 import { relayAt } from './relay.mjs'
 import { arm, prepareWeapon, resolveHits, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
@@ -45,26 +47,34 @@ function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id]) {
 export function createMatch(mode, seed = Math.random()) {
   const flight = mode === 'flight'
   const zone = mode === 'relay' ? relayAt(0).zone : null
-  return {
+  const state = {
     time: 0, remaining: duration, score: [0, 0], owner: -1, capture: 0,
     contested: false, overtime: false, winner: null, events: [], damageChunks: [], flight, seed,
     ...(zone && { relay: true }),
+    ...(mode === 'clash' && { clash: true, airspace: clashBounds }),
     players: flight ? [pilot(0, false)] : callsigns.map((_, id) => pilot(id, true, zone))
   }
+  if (state.clash) {
+    for (const p of state.players) clashSpawn(p, state)
+  }
+  return state
+}
+
+function replace(state, p) {
+  state.players[p.id] = p
+  if (state.clash) clashSpawn(p, state)
+  return p
 }
 
 export function join(state, id, role, name) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
   if (![0, 1, 2].includes(role)) throw new RangeError('Invalid role')
-  const p = pilot(id, false, zoneAt(state), role, name || 'Pilot')
-  state.players[id] = p
-  return p
+  return replace(state, pilot(id, false, zoneAt(state), role, name || 'Pilot'))
 }
 
 export function leave(state, id) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
-  state.players[id] = pilot(id, true, zoneAt(state))
-  return state.players[id]
+  return replace(state, pilot(id, true, zoneAt(state)))
 }
 
 function event(state, p, type) {
@@ -80,9 +90,9 @@ function tick(state, inputs, dt) {
       p.respawn = Math.max(0, p.respawn - dt)
       if (p.respawn > 1e-8) continue
       deploy(p, zoneAt(state))
-      // Keep the new heading for one tick before accepting stale camera
-      // input from the previous life at a different relay.
-      if (state.relay) commands[p.id] = {}
+      if (state.clash) clashSpawn(p, state)
+      // Keep the new spawn heading clear of input from the previous life.
+      if (state.relay || state.clash) commands[p.id] = {}
       event(state, p, 'spawn')
     }
     const flags = move(p, commands[p.id], dt, state.flight, state.damageChunks, state.airspace)

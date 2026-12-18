@@ -1,3 +1,4 @@
+import {modeName} from './battle-modes.mjs'
 import {el,t,toast} from './panel.mjs'
 import {cleanName} from './options.mjs'
 import {requestPilot} from './auth-ui-api.mjs'
@@ -22,9 +23,9 @@ function message(error,action){
   return t('Cannot reach the server. Check your connection and try again.','未能連線到伺服器，請檢查網絡再試。')
 }
 
-function intent(sky,mode){
+function intent(battle,mode){
   if(mode==='profile')return t('Pilot account','機師帳戶')
-  const name=sky?t('Sky relay','維港接力'):t('Deck control','甲板搶點')
+  const name=modeName(battle,t)
   const kind=mode==='queue'?t('Quick match','快速對戰'):t('Friend room','朋友房')
   return kind+'　/　'+name
 }
@@ -62,7 +63,7 @@ export function onlinePilot(options,ui,update){
     }
   }
 
-  async function open(sky,mode,resume){
+  async function open(battle,mode,resume){
     const guest=!current()
     const next=pilot=>resume
       ?resume(pilot,mode==='host'?gate.issueHostContinuation(pilot):undefined)
@@ -80,7 +81,7 @@ export function onlinePilot(options,ui,update){
     }
     function prompt(warning=''){
       const modal=ui.show('auth',t('Sign in','登入'),
-        '<p class="auth-context"><svg aria-hidden="true"><use href="#people"/></svg>'+intent(sky,mode)+'</p>'+
+        '<p class="auth-context"><svg aria-hidden="true"><use href="#people"/></svg>'+intent(battle,mode)+'</p>'+
         '<div id="credentials"></div>'+(mode==='profile'?offlineButton():''))
       if(mode==='profile')el('editOffline').onclick=ui.callSign
       const reason={

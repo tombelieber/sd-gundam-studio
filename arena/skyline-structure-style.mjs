@@ -33,7 +33,10 @@ vec3 nearStructure(vec3 light, float detail, float seed) {
     tint = vec3(.19,.23,.255)*(.43+.67*mix(.5,slat,filterY));
     tint += .092*(1.-lip);
   } else if (style<15.5 || (style>20.5 && style<21.5)) {
+    bool domestic=style>20.5;
+    vec3 key=domestic?panelKey(seed):vec3(.5);
     vec2 q = (st-.5)*extent/min(extent.x,extent.y);
+    if (domestic) q.x+=.116;
     float r = length(q);
     float ring = smoothstep(.342,.383,r);
     float frame = smoothstep(.395,.44,r);
@@ -43,7 +46,18 @@ vec3 nearStructure(vec3 light, float detail, float seed) {
     vec3 interior = vec3(.073,.089,.094)*(.64+grille*(1.22*blades+.89*guard));
     interior += .16*(1.-smoothstep(.068,.09,r));
     tint = mix(mix(interior,vec3(.48),ring),pale*.58,frame);
-    if (style>20.5) tint = mix(tint,pale,frame);
+    if (domestic) {
+      vec3 enamel=mix(vec3(.31,.29,.24),vec3(.63,.67,.64),key.y);
+      float divider=profile(st.x-.796,.009,pixel.x/extent.x);
+      float slot=profile(st.x-.89,.066,pixel.x/extent.x);
+      float vents=slot*profile((fract(st.y*6.)-.5)/6.,.036,pixel.y/extent.y);
+      float rust=(1.-smoothstep(.0,.31,1.-st.y))*key.x;
+      enamel*=1.-.59*divider-.4*vents-rust*vec3(.19,.35,.44);
+      float slat=.34+.5*mix(.5,.5+.5*cos(st.y*47.),grille);
+      vec3 cover=mix(tint,enamel*slat,smoothstep(.51,.8,key.x)*.68*(1.-ring));
+      tint=mix(cover,enamel,frame);
+      return tint*light*(.76+.24*lip);
+    }
   } else if (style<16.5) {
     vec3 view = normalize(cameraPosition-vPoint);
     vec3 ray = reflect(-view,vFace);
@@ -51,6 +65,22 @@ vec3 nearStructure(vec3 light, float detail, float seed) {
     vec3 glass = reflectedSky(ray,distance(cameraPosition,vPoint))*(.16+.37*fresnel);
     glass *= mix(vec3(.69,.78,.87),vec3(.92,.88,.81),seed);
     glass += vec3(.006,.012,.018);
+    // Only the full-height bay panels have a domestic interior. Transfer
+    // walkways, shallow balcony guards and stadium glass remain reflective.
+    if (extent.y>.25 && extent.y<.46) {
+      return enclosedBay(glass*(.61+.46*light),light,st,extent,pixel,seed);
+    }
+    if (extent.y<.24 && extent.x>.4) {
+      // Tinted guard panels with a narrow polished upper rail. Keep the
+      // handrail over transfer galleries free of false room light.
+      vec3 key=panelKey(seed);
+      float count=max(2.,floor(extent.x/.32+.5));
+      float bar=profile((fract(st.x*count+.5)-.5)*extent.x/count,.006,pixel.x);
+      float sill=profile(d.y,.013,pixel.y);
+      glass*=mix(vec3(.57,.81,.81),vec3(.96,.81,.67),key.y);
+      glass+=light*vec3(.11,.131,.129)*(.33+.67*key.x)*(1.-st.y);
+      return mix(glass,light*vec3(.29,.319,.31),max(bar,sill));
+    }
     float rib = smoothstep(.415,.49,abs(fract(vWall.x*2.8)-.5));
     float mullion = rib*(1.-smoothstep(.09,.32,pixel.x));
     return mix(glass*(.61+.46*light),light*pale,mullion*.61);

@@ -1,3 +1,4 @@
+import {blocked} from './map.mjs'
 import {relayAt} from './relay.mjs'
 import {displace, move} from './sim-flight.mjs'
 import {tick} from './network-wire.mjs'
@@ -56,11 +57,11 @@ function predictor() {
     local.guard = p.guard
   }
 
-  function correct(dt, damageChunks) {
+  function correct(dt, damageChunks, airspace) {
     const k = 1 - Math.exp(-dt * 16)
     const x = error.x * k, y = error.y * k, z = error.z * k
     if (Math.hypot(x, y, z) < .0001) return
-    displace(local, x, z, y, damageChunks)
+    displace(local, x, z, y, damageChunks, airspace)
     // Account for the correction in samples that may receive delayed acks.
     for (const sample of history) {
       sample.x += x
@@ -77,9 +78,9 @@ function predictor() {
     else if (base !== frame) reconcile(p, (frame.rtt || 0) / 1000)
     base = frame
     if (!p.hp || stale || !input) return p
-    correct(dt, frame.damageChunks)
+    correct(dt, frame.damageChunks, frame.airspace)
     const steps = Math.ceil(dt / tick)
-    for (let i = 0; i < steps; i++) move(local, input, dt / steps, false, frame.damageChunks)
+    for (let i = 0; i < steps; i++) move(local, input, dt / steps, false, frame.damageChunks, frame.airspace)
     clock += dt
     // Bound history by elapsed time as well as count. At 240 Hz a raw
     // 64-pose ring would lose the origin of a 320 ms acknowledgement.
@@ -105,13 +106,26 @@ export function smoother() {
   const spawns = new Map()
   let latest, cursor, age, predict
   // Keep the regular playout cursor as a fallback. An early presentation
-  // is always bracketed by real snapshots and consumes at most 50% of
-  // the remaining motion, even on the first unexpectedly late packet.
+  // is always bracketed by real snapshots and leaves a reserve of
+  // motion, even on the first unexpectedly late packet.
   let receipt, offset, regular = 0, lead = 0
+  const segments = new Map()
+  // Only draw a path between actual poses. A corner, thin wall or a
+  // freshly opened barrier can split a segment even when its ends fit.
+  function clearSegment(a, b, damageChunks) {
+    const cached = segments.get(b.id)
+    if (cached?.from === a && cached.to === b) return cached.clear
+    const from = {x: a.x, y: a.y + 1.6, z: a.z}
+    const to = {x: b.x, y: b.y + 1.6, z: b.z}
+    const clear = !blocked(from, to, .92, damageChunks)
+    segments.set(b.id, {from: a, to: b, clear})
+    return clear
+  }
   function push(state, at = performance.now()) {
-    if (!latest || state.time < latest.time || !!state.relay !== !!latest.relay) {
+    if (!latest || state.time < latest.time || !!state.relay !== !!latest.relay || !!state.clash !== !!latest.clash) {
       frames.length = 0
       spawns.clear()
+      segments.clear()
       cursor = state.time - 1.5 * tick
       predict = predictor()
       regular = lead = 0
@@ -130,10 +144,15 @@ export function smoother() {
     receipt = at
     // Several snapshots may arrive before the next render. Keep the spawn
     // heading so input from the previous life cannot override it on screen.
-    if (state.relay) for (const e of state.events) {
+    if (state.relay || state.clash) for (const e of state.events) {
       if (e.type !== 'spawn') continue
-      const {zone} = relayAt(state.time)
-      spawns.set(e.id, Math.atan2(zone.x - e.x, e.z - zone.z))
+      if (state.clash) {
+        const pilot = state.players[e.id]
+        if (pilot) spawns.set(e.id, {yaw: pilot.yaw, pitch: pilot.pitch})
+      } else {
+        const {zone} = relayAt(state.time)
+        spawns.set(e.id, {yaw: Math.atan2(zone.x - e.x, e.z - zone.z), pitch: 0})
+      }
     }
     age = 0
     latest = state
@@ -150,21 +169,33 @@ export function smoother() {
     cursor = clamp(cursor + dt * rate, frames[0].time, latest.time)
     while (frames.length > 2 && frames[1].time <= cursor) frames.shift()
     if (dt > .020 || age > .055) regular = 0
-    const desired = regular >= 30 ? .008 : 0
+    // Only live seats have a known local observer. Keep a larger
+    // reserve for unsynchronised views and never run out before the
+    // ordinary playout cursor, even if the following packet stalls.
+    const observer = latest.players[id]
+    const seated = observer?.bot === false && observer.id === id
+    const desired = regular >= 30 ? (seated ? .018 : .008) : 0
     const slew = desired > lead ? 1.1 - rate : rate - .9
     const adjust = Math.min(.04, slew) * dt
-    lead = Math.min((latest.time - cursor) * .5, lead + clamp(desired - lead, -adjust, adjust))
+    const budget = (latest.time - cursor) * (seated ? .7 : .5)
+    lead = Math.min(budget, lead + clamp(desired - lead, -adjust, adjust))
     const display = cursor + lead
     let i = 0
     while (i + 2 < frames.length && frames[i + 1].time <= display) i++
     const a = frames[i], b = frames[i + 1] ?? a
-    const k = a === b ? 1 : clamp((display - a.time) / (b.time - a.time), 0, 1)
-    const spawnYaw = spawns.get(id)
+    const k = b.time <= a.time ? 1 : clamp((display - a.time) / (b.time - a.time), 0, 1)
+    const heading = spawns.get(id)
     spawns.clear()
     const players = latest.players.map((p, i) => {
-      if (p.id !== id) return remote(p, a.players[i], b.players[i], k)
-      if (spawnYaw !== undefined && p.hp) {
-        return predict(latest, {...p, yaw: spawnYaw, pitch: 0}, null, dt, true)
+      if (p.id !== id) {
+        const from = a.players[i], to = b.players[i]
+        let fraction = k
+        if (seated && k > 0 && k < 1 && distance(from, to) > .001 &&
+            !clearSegment(from, to, a.damageChunks)) fraction = 1
+        return remote(p, from, to, fraction)
+      }
+      if (heading && p.hp) {
+        return predict(latest, {...p, ...heading}, null, dt, true)
       }
       return predict(latest, p, input, dt, age > .3 || dt > .16)
     })

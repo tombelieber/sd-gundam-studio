@@ -22,7 +22,7 @@ const hook=registerHooks({
 const {armamentOptics}=await import(entry)
 hook.deregister()
 
-function setup(weapon){
+function setup(weapon,getPilot){
   const scene=new Scene(),view=new PerspectiveCamera()
   view.position.set(0,5,10)
   view.updateMatrixWorld()
@@ -37,7 +37,7 @@ function setup(weapon){
     sockets['plume'+i+'R']=new Vector3(i+2,i,0)
     sockets['plume'+i+'L']=new Vector3(-i-2,i,0)
   }
-  const paint=armamentOptics(scene)
+  const paint=armamentOptics(scene,getPilot)
   const fx=effects(scene,(_id,slot)=>sockets[slot],paint)
   const objects=[]
   scene.traverse(o=>{if(o.isMesh&&o.parent?.name==='Pilot light')objects.push(o)})
@@ -54,7 +54,7 @@ function setup(weapon){
   function event(type,point=target){
     return {id:0,weapon,type,target:-1,x:point.x,y:point.y,z:point.z}
   }
-  return {scene,fx,objects,live,bands,gain,frame,sockets,target,event}
+  return {scene,fx,objects,live,bands,gain,frame,sockets,target,event,me}
 }
 function exact(a,b){assert.ok(a.distanceTo(b)<1e-6,`${a.toArray()} vs ${b.toArray()}`)}
 function endpoint(b){return b.origin.value.clone().addScaledVector(b.axis.value,b.span.value.x)}
@@ -211,4 +211,85 @@ test('late rifle acknowledgement cannot draw a ribbon from a passed contact into
   frame(.018,[],true)
   assert.equal(bands().length,0)
   fx.dispose()
+})
+
+test('guard retires linked flash and light while preserving the outgoing ribbon',()=>{
+  for(const [inside,quiet] of [[false,false],[true,false],[true,true]]){
+    const {fx,live,bands,gain,frame,sockets,target,event,me}=setup(5)
+    const home=sockets.gunR.clone()
+    frame(.01,[event('shot')],inside,quiet)
+    frame(.032,[],inside,quiet)
+    let b=bands()
+    assert.equal(b.length,1)
+    exact(endpoint(b[0]),target)
+    sockets.gunR.x+=.13
+    frame(.024,[],!inside,quiet)
+    b=bands()
+    assert.equal(b.length,1)
+    exact(b[0].origin.value,sockets.gunR)
+    exact(endpoint(b[0]),target)
+    assert.ok(live('Corona').length>0)
+    const last=sockets.gunR.clone()
+    me.guard=1
+    sockets.gunR.set(8,8,8)
+    frame(.022,[],inside,quiet)
+    assert.equal(live('Corona').length,0)
+    assert.equal(gain.lightCount.value,0)
+    b=bands()
+    assert.equal(b.length,1)
+    exact(b[0].origin.value,last)
+    exact(endpoint(b[0]),target)
+    assert.equal(b[0].phase.value.w,1)
+    me.guard=0
+    frame(.013,[],!inside,quiet)
+    assert.equal(live('Corona').length,0)
+    assert.equal(gain.lightCount.value,0)
+    b=bands()
+    assert.equal(b.length,1)
+    exact(b[0].origin.value,last)
+    exact(endpoint(b[0]),target)
+    frame(.16,[],!inside,quiet)
+    assert.equal(bands().length,0)
+    assert.equal(live('Corona').length,0)
+    assert.equal(gain.lightCount.value,0)
+    sockets.gunR.copy(home)
+    frame(.012,[event('shot')],inside,quiet)
+    frame(.03,[],inside,quiet)
+    b=bands()
+    assert.equal(b.length,1)
+    exact(b[0].origin.value,home)
+    exact(endpoint(b[0]),target)
+    assert.ok(live('Corona').length>0)
+    assert.ok(gain.lightCount.value>0)
+    fx.dispose()
+  }
+})
+
+test('late guard respects pose clock lag and lead',()=>{
+  for(const [clock,hot] of [[.061,true],[.59,false]]){
+    const cue={weapon:5,time:6.018+clock,elapsed:.012}
+    const pilot={byName:{'ZGMF-X20A':true},mesh:{visible:false,userData:{cue}}}
+    const {me,fx,bands,live,frame,target,event}=setup(5,()=>pilot)
+    frame(.01,[event('shot')],true)
+    cue.elapsed+=.297
+    frame(.297,[],true)
+    if(hot){
+      const pre=bands()
+      assert.equal(pre.length,1)
+      exact(endpoint(pre[0]),target)
+      assert.ok(Math.abs(pre[0].air.value.x-clock)<1e-3)
+    }
+    me.guard=2
+    frame(.016,[],true)
+    assert.equal(live('Corona').length,0)
+    const out=bands()
+    assert.equal(out.length,hot?1:0)
+    if(hot){
+      assert.ok(Math.abs(out[0].air.value.x-.353)<1e-3)
+      exact(endpoint(out[0]),target)
+    }
+    frame(.03,[],false)
+    assert.equal(bands().length,hot?1:0)
+    fx.dispose()
+  }
 })

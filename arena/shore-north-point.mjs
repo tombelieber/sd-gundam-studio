@@ -340,7 +340,7 @@ export function northPoint(fittings) {
   crossheads(support)
   const trestles = fittings.mount('North Point • viaduct bearings', support, 540, true)
   return (state, camera, weather) => {
-    if (!state?.airspace) {
+    if (!state?.airspace || state.clash) {
       mesh.visible = false
       trestles.visible = false
     }

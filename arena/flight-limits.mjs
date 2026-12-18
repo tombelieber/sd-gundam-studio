@@ -37,15 +37,23 @@ function limit(distance,speed,dt) {
   return Math.min(speed, Math.sqrt(h*h + 2*a*distance) - h, distance/dt)
 }
 
-function side(p,v,bound,dt) {
-  return v<0 ? -limit(bound+p,-v,dt) : limit(bound-p,v,dt)
+// The city district is offset from the harbour origin. The signs of
+// its wall coordinates need not match their outward normals.
+function side(p,v,upper,dt,lower=-upper) {
+  return v<0 ? -limit(p-lower,-v,dt) : limit(upper-p,v,dt)
+}
+
+export function nearBoundary(p,box,margin) {
+  return p.x-(box.west??-box.x)<margin || box.x-p.x<margin ||
+    p.z-(box.north??-box.z)<margin || southLimit(p.x,box)-p.z<margin ||
+    box.y-p.y<margin
 }
 
 export function easeBoundary(p,box,dt,maxSpeed2=4900) {
-  p.vx = side(p.x,p.vx,box.x,dt)
+  p.vx = side(p.x,p.vx,box.x,dt,box.west)
   p.vy = limit(box.y-p.y,p.vy,dt)
   if (!box.south||p.z<box.z-60) {
-    p.vz = side(p.z,p.vz,box.z,dt)
+    p.vz = side(p.z,p.vz,box.z,dt,box.north)
     return
   }
   const edge=southLimit(p.x,box),m=southSlope(p.x,box)

@@ -47,6 +47,11 @@ const paths={
   survey:survey.map(({id,base,detail})=>({id,base:cityData(base,'bin'),detail:cityData(detail,'bin')})),
   sky:texture('sky','3d3cf519c19477b64ec0d2b0fec796db2dee80aa384f39133c7e8dec6004f94d'),
   pavement:texture('pavement','ea99dc0b84e67f2b21b4ab9390256892f91ec31c7add59c05889a08cd634298d'),
+  scenes:[
+    texture('mode-deck-9862ad68','9862ad68d6c5f7e654cd7bc285ddb80e3a7446d7356854924485f036d4f8cb23'),
+    texture('mode-relay-19c1a8a0','19c1a8a0ac3b876afab310effa43b732fb6b822a418b8808322f06fa5aabbe2b'),
+    texture('mode-clash-3bff37e1','3bff37e1dfa68e7248622ff5b87e6e911d8ac9798cf8137e6f7c993921956453')
+  ],
   rigs:[
     await rig(path.join(input,'Freedom.glb'),'eda2e16ff123b3444d6678ac7f2de3a5e286e7ce7a86d2d50f06ada64a84df76'),
     null,null

@@ -82,6 +82,20 @@ function touchLayout(w,h,cockpit){
   if(y<h*.56&&h<500)y=80
   return { left, x, y, s, tools, keys, fire, guard, stick: rect('stick') }
 }
+// In short portrait view the right thumb reaches the usual radar lane.
+// Use the space beside the clock, using the measured button position.
+export function radarLayout(w,h,pad,safe,touch,flight,guard){
+  let radius=Math.round(clamp(Math.min(w*.052,h*.083),35,88))
+  const below=(w<510||touch&&(w<640||h>w))&&!flight
+  let top=Math.max(pad,below?80:0)+safe
+  if(guard&&guard.width&&guard.right>w-pad-radius*2-5&&guard.top<top+radius*2+5){
+    top=Math.max(safe,Math.min(safe+pad,guard.top-65))
+    radius=Math.min(radius,Math.max(1,Math.floor((guard.top-5-top)*.5)))
+  }
+  const rX=w-pad-radius
+  return {rX,rY:top+radius,radius,right:top-safe>65?w-8:rX-radius-8}
+}
+
 export function hud(canvas){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
@@ -113,7 +127,6 @@ export function hud(canvas){
     const small=w<670||h<460
     const scale=clamp(Math.min(w/1220,h/760),.76,1.25)
     const pad=Math.round(clamp(Math.min(h,w)*.037,12,52))
-    const radius=Math.round(clamp(Math.min(w*.052,h*.083),35,88))
     const tall=w<640||h>w
     joined??=t
     const age=t-joined
@@ -126,15 +139,13 @@ export function hud(canvas){
     g.save()
     g.textBaseline='middle'
     const safe=opts.safe||0
-    const rX=w-pad-radius
-    const rY=Math.max(pad+radius,((w<510||tall&&touch)&&!flight?80:0)+radius)+safe
-    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, lang, stop)
     if(!touch)layout=null
-    else if(!layout||layout.cockpit!==opts.cockpit){
+    else if(!layout||layout.cockpit!==opts.cockpit||(!layout.keys&&me.hp)){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
     }
-    const left=layout?.left??(w<530?0:pad+106)
-    const right=rY-radius>65?w-8:rX-radius-8
+    const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard)
+    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, lang, stop)
+    const left=touch?Math.max(8,layout.left):w<530?0:pad+106
     const gauge=Math.min(scale,(right-left)/328)
     const cx=clamp(w/2,left+164*gauge,right-164*gauge)
     const clockX=flight?right:cx-164*gauge
@@ -185,7 +196,9 @@ export function hud(canvas){
     }
     trail=Math.max(me.hp/me.maxHp,trail-.48*dt)
     const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
-    if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh)
+    const stacked=touch&&vertical&&w<620&&h<712&&!track.active
+    const compactY=y+(opts.diagnostics?56:31)
+    if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh,stacked?compactY+104:0)
     else if(edge<10){
       plate(g,w/2-102,h*.29,200,28,ink)
       type(g,zh?'空域邊界，請轉向':'AIRSPACE LIMIT • TURN BACK',w/2,h*.29+14,15,gold)
@@ -200,11 +213,11 @@ export function hud(canvas){
       if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
       else reserve(x, y, 150, netH)
     }
-    if(touch&&vertical&&w<620&&h<712&&!track.active){
+    if(stacked){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
-      fit(g,Math.max(x,tools.right+8)+146,y+(opts.diagnostics?56:31),1,()=>compact(g,me,zh,flight,opts,true))
-      reserve?.(Math.max(x, tools.right + 8), y + (opts.diagnostics ? 56 : 31), 152, 84)
+      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,zh,flight,opts,true))
+      reserve?.(Math.max(x, tools.right + 8), compactY, 152, 84)
     }else if(touch||w<550||compactCockpit){
       const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65,s:Math.min(1,(w-24)/296)}
       fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,flight,opts))
@@ -218,7 +231,7 @@ export function hud(canvas){
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
     if(!touch&&!compactCockpit){
-      hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow,!!state.airspace)
+      hints(g,w,h,pad,opts.cockpit?h*consoleTop:h-pad,age,scale,flight,zh,opts,me.stow,flight&&!!state.airspace)
     }
     g.restore()
   }

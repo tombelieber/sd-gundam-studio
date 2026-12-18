@@ -144,7 +144,7 @@ export function shores(scene, ortho) {
       lamps.color.setScalar(.48 + 4.3 * night + .52 * (weather?.cloud ?? 0))
       trees.update(t, weather, camera)
       fittings.update(camera, weather)
-      if (!state?.airspace) western.visible = false
+      if (!state?.airspace || state.clash) western.visible = false
       updateNorthPoint(state, camera, weather)
       accents.update(night,wet)
     },

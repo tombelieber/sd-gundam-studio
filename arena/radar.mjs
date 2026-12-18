@@ -74,7 +74,10 @@ function field(g,map,me,r,scale,damageChunks,limits) {
     g.lineTo(limits.x,-limits.z)
     g.closePath()
     g.stroke()
-  }else g.strokeRect(-limits.x,-limits.z,2*limits.x,2*limits.z)
+  }else{
+    const west=limits.west??-limits.x,north=limits.north??-limits.z
+    g.strokeRect(west,north,limits.x-west,limits.z-north)
+  }
   g.setLineDash([])
   for (const m of landmarks) {
     if (Math.abs(m.x-me.x)>reach || Math.abs(m.z-me.z)>reach) continue
@@ -199,7 +202,8 @@ export function radar() {
   function draw(ctx, state, me, x, y, r, yaw = me.yaw, lang = 'en', stop = null) {
     if (r<20) return
     const limits=state.airspace??matchLimits
-    const halfW=limits.x+360,halfH=(limits.south??limits.z)+360
+    const halfW=Math.max(limits.x,-(limits.west??0))+360
+    const halfH=Math.max(limits.south??limits.z,-(limits.north??0))+360
     if(!map||map.width<2*halfW||map.height<2*halfH) {
       dispose()
       map=chart(halfW,halfH)
@@ -207,7 +211,7 @@ export function radar() {
     const edge = Math.max(0,Math.abs(me.x)-DECK_X,Math.abs(me.z)-DECK_Z)
     // Keep contacts separated near the point. The objective stays in range
     // on the spawn lanes while high flight reveals both shores.
-    const base = state.flight ? 198 : 42 + Math.min(38, Math.hypot(me.x,me.z)*.78)
+    const base = state.flight ? 198 : state.clash ? 85 : 42 + Math.min(38, Math.hypot(me.x,me.z)*.78)
     const zone=state.relay?relayAt(state.time).zone:null
     const reach = zone?Math.min(345,Math.max(66,Math.hypot(me.x-zone.x,me.z-zone.z)+23)):Math.min(345,base + Math.max(0,me.y-9)*1.35 + edge*.92)
     const scale = (r-5)/reach
@@ -224,7 +228,7 @@ export function radar() {
     ctx.rotate(-yaw)
     field(ctx,map,me,r,scale,state.damageChunks,limits)
     if (stop) radarCourse(ctx, stop, me, scale, r - 5)
-    else objective(ctx, state, me, scale, r - 5)
+    else if(!state.clash) objective(ctx, state, me, scale, r - 5)
     ctx.restore()
     circle(ctx,0,0,(r-5)/2,null,'#cfecff44',.7)
     ctx.beginPath()

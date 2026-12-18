@@ -1,4 +1,5 @@
 import { arsenal } from './arsenal.mjs'
+import { clashSite } from './clash-site.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
 import { center, face, impact, pickTarget, range, sector, trace } from './sim-aim.mjs'
@@ -185,7 +186,9 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
 function ping(state, p, g, pressed) {
   if (pressed && !g.ping && state.time >= g.nextPing) {
     const target = state.players[p.target] ?? trace(state, p, Math.max(76, arsenal[p.weapon].range))
-    const { x, y, z } = target ? center(target) : state.relay ? relayAt(state.time).zone : { x: 0, y: 0, z: 0 }
+    const { x, y, z } = target ? center(target)
+      : state.clash ? clashSite
+      : state.relay ? relayAt(state.time).zone : { x: 0, y: 0, z: 0 }
     emit(state, 'ping', p, target, { x, y, z })
     g.nextPing = state.time + 2.5
   }
@@ -226,6 +229,8 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
 function eliminate(state, p, q, weapon, combo) {
   q.deaths++
   p.kills++
+  // Team totals outlive any pilot replacing a seat during a round.
+  if (state.clash) state.score[p.team]++
   q.respawn = respawnDelay
   q.shield = 0
   q.guard = 0
@@ -245,7 +250,7 @@ function eliminate(state, p, q, weapon, combo) {
 // same tick is a trade; lower numbered seats don't get a first-shot perk.
 export function resolveHits(state, strikes) {
   for (const { p, q, power, weapon, origin, push, combo = 0 } of strikes) {
-    if (!q.hp || q.invuln) continue
+    if (!q.hp || q.invuln || (state.clash && p.team === q.team)) continue
     const { scale, blocked } = mitigate(state, q, q[gun], power, origin)
     const amount = Math.min(q.hp, Math.max(1, Math.round(power * scale)))
     p.damage += amount

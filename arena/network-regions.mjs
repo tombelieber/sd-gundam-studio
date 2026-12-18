@@ -1,4 +1,4 @@
-import {isPublicRoom, isRegional, validRoom} from './network-admission.mjs'
+import {isPublicRoom, regionalIndex, validRoom} from './network-admission.mjs'
 
 // The index is part of the immutable invite format. Never reorder it.
 // Link affinity depends only on the link. Joining from a different edge
@@ -15,8 +15,7 @@ export function regionPrefix(region) {
 // Only a regional invite fixes a known preference. A public queue can
 // overflow to another region, and legacy room names carry no route marker.
 export function inviteRegion(room) {
-  if (!isRegional(room)) return ''
-  return areas[Number(room[room.startsWith('air-') ? 5 : 1])]
+  return areas[regionalIndex(room)] ?? ''
 }
 
 // Use only the Worker-supplied cf object, never a query parameter or header.
@@ -38,18 +37,20 @@ export function preferredRegion(cf) {
 export function publicShards(room, region) {
   const area = areas.indexOf(region)
   if (!isPublicRoom(room) || area < 0) throw Error('Invalid queue')
-  const relay = room === 'relay'
-  const pool = relay ? 'v2/relay/' : 'v2/public/'
   const order = proximity[area]
-  return (relay ? order : order.flatMap(i => pools[i])).map(i => pool + i)
+  // Relay and Clash occupy separate named matches in each two-slot
+  // regional shard. Existing session revocation keys stay valid on rollback.
+  if (room === 'relay' || room === 'clash') return order.map(i => 'v2/relay/' + i)
+  return order.flatMap(i => pools[i]).map(i => 'v2/public/' + i)
 }
 
 export async function roomShard(room) {
   if (!validRoom(room) || isPublicRoom(room)) throw Error('Invalid invite')
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(room))
   const byte = new Uint8Array(digest)[0]
-  if (!isRegional(room)) return 'invite/' + byte % 8
-  const group = pools[Number(room[room.startsWith('air-') ? 5 : 1])]
+  const index = regionalIndex(room)
+  if (index < 0) return 'invite/' + byte % 8
+  const group = pools[index]
   return 'v2/invite/' + group[byte % group.length]
 }
 

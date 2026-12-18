@@ -68,7 +68,7 @@ float serviceCore(vec2 p,float pitch,float seed,float detail,bool tower,bool lob
 // jambs in the frame plane to keep a real reveal when looking along a street.
 vec3 sash(vec3 pane,vec3 sill,vec3 light,vec2 metal,
           vec2 offset,vec2 edge,vec2 foot,vec2 aperture,vec2 pitch,
-          float detail,bool tower,bool apartment,bool lobby) {
+          float detail,bool tower,bool apartment,bool lobby,vec3 resident,float occupancy) {
   vec2 glassEdge = .5-abs(offset-.5);
   vec2 width = vec2(.008,.009)/pitch;
   vec2 jamb = glassEdge-aperture;
@@ -82,12 +82,22 @@ vec3 sash(vec3 pane,vec3 sill,vec3 light,vec2 metal,
   vec3 seal = mix(aluminium*.21,aluminium,max(bolt.x,bolt.y));
   vec3 inside = mix(pane,seal,max(rim.x,rim.y));
   vec2 mid = abs(offset-.5);
-  float mullion = line(mid.x,(tower?.0035:.006)/pitch.x,foot.x);
+  float mullion=line(mid.x,(tower?.0035:.006)/pitch.x,foot.x);
   if (apartment) {
-    float split = line(abs(offset.y-.342),.005/pitch.y,foot.y);
-    mullion=max(mullion,split);
-    float extra = line(abs(mid.x-.243),.0035/pitch.x,foot.x);
-    mullion=max(mullion,extra*metal.y);
+    float split=line(abs(offset.y-.342),.005/pitch.y,foot.y);
+    float extra=line(abs(mid.x-.243),.0035/pitch.x,foot.x);
+    mullion=max(mullion,max(split,extra*metal.y));
+  }
+  if (occupancy>.0) {
+    // Older pairs of casements and replacement sliders share a recess.
+    float pair=(1.-step(.55,resident.x))*.167*(1.-2.*aperture.x);
+    // Use a reconstruction footprint wider than one sample for metalwork.
+    // Bright narrow rails otherwise pulse during horizontal flight.
+    float bars=profile(mid.x-pair,.0054/pitch.x,foot.x*1.85);
+    float level=mix(.21+.09*resident.y,.62,step(apartment?.71:.86,resident.z));
+    float top=profile(offset.y-mix(aperture.y,1.-aperture.y,level),.005/pitch.y,foot.y*1.53);
+    bars=max(bars,step(apartment?.21:.5,max(resident.x,level))*top);
+    mullion=mix(mullion,bars,occupancy);
   }
   if (lobby) mullion=max(mullion,line(abs(mid.x-.25),.006,foot.x));
   if (!tower || metal.y>.5) inside=mix(inside,aluminium,mullion);

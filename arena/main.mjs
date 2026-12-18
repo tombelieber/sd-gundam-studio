@@ -2,6 +2,7 @@ import {debrief} from './debrief.mjs'
 import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
+import {modeName} from './battle-modes.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -55,7 +56,7 @@ const menu=hangar(opts,paths,{
   networkRoute:()=>session?.link?.routeInfo(),
   status:()=>({
     online:!!session?.link,flight:session?.state?.flight,room:session?.room,
-    chart:session?.state?.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
+    chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
   }),
   edit(key){
     settings.save()
@@ -111,7 +112,7 @@ function pause(chart=false){
   session.pausedWeapon=controls.weapon
   session.link?.send({yaw:pilot().yaw,pitch:pilot().pitch,weapon:controls.weapon,stow:pilot().stow})
   controls.deactivate()
-  if(chart===true&&session.state.airspace)ui.chart()
+  if(chart===true&&session.state.flight&&session.state.airspace)ui.chart()
   else ui.pause()
   sound.setVolume(opts.muted?0:opts.volume*.24)
 }
@@ -162,7 +163,7 @@ async function launch(mode,room,account){
   sound.unlock()
   const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer()}
   if(mode!=='online'){
-    current.state=createMatch(mode==='relay'?'relay':mode==='practice'?undefined:'flight')
+    current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
     join(current.state,0,opts.role,opts.name)
     enter()
     return
@@ -208,7 +209,7 @@ function result(state,me){
   disconnect()
   ui.clear()
   el('verdict').textContent=state.winner<0?t('Draw','和局'):state.winner===me.team?t('Victory','勝利'):t('Defeat','落敗')
-  el('score').textContent=(state.rtt==null?t('AI practice','AI 練習'):state.relay?t('Sky relay','維港接力'):t('Deck control','甲板搶點'))+
+  el('score').textContent=(state.rtt==null?t('AI practice','AI 練習'):modeName(state.clash?'clash':state.relay,t))+
     '　/　'+Math.floor(state.time/60)+':'+String(Math.floor(state.time%60)).padStart(2,'0')
   finalTable?.dispose()
   finalTable=scoreboard(el('tables'),lang())
@@ -228,7 +229,7 @@ addEventListener('popstate',()=>{
 })
 addEventListener('keydown',e=>{
   if(e.code==='KeyM'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
-    !e.target?.isContentEditable&&!e.target?.matches?.('input, textarea, select')&&session?.state?.airspace){
+    !e.target?.isContentEditable&&!e.target?.matches?.('input, textarea, select')&&session?.state?.flight&&session.state.airspace){
     if(ui.page==='chart')ui.dismiss()
     else if(!ui.page)pause(true)
     else if(ui.page==='pause')ui.chart(ui.pause)
@@ -273,8 +274,8 @@ function battle(dt){
   const spawn=events.find(e=>e.id===me.id&&e.type==='spawn')
   if(spawn){
     const zone=state.relay?relayAt(state.time).zone:null
-    const yaw=zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
-    const pitch=0
+    const yaw=state.clash?me.yaw:zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
+    const pitch=state.clash?me.pitch:0
     controls.rearm()
     controls.align(yaw,pitch)
     input.yaw=yaw;input.pitch=pitch

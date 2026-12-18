@@ -23,6 +23,8 @@ function inside(p, zone) {
 
 export function control(state, dt) {
   state.remaining = state.time < duration - 1e-7 ? duration - state.time : 0
+  // All hits, including trades, have resolved before the clock is checked.
+  if (state.clash) return finish(state)
   const relay = state.relay ? relayAt(state.time) : null
   if (relay?.opens) {
     state.owner = -1
@@ -51,11 +53,14 @@ export function control(state, dt) {
     state.score[owner] = Math.min(100, state.score[owner] + dt * 1.25)
     if (state.score[owner] >= 100) state.winner = owner
   }
+  finish(state, onPoint)
+}
 
+function finish(state, onPoint) {
   if (state.remaining > 0 || state.winner !== null) return
   const difference = state.score[0] - state.score[1]
   const leader = Math.abs(difference) < 1e-7 ? -1 : difference > 0 ? 0 : 1
-  if (state.time < duration + 25 - 1e-7 && (leader === -1 || onPoint[1 - leader].length)) {
+  if (state.time < duration + 25 - 1e-7 && (leader === -1 || onPoint?.[1 - leader].length)) {
     state.overtime = true
   } else {
     state.overtime = false

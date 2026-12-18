@@ -34,7 +34,7 @@ export function armamentOptics(scene,getPilot){
   const data=scene.userData.armamentLights=uniforms()
   const color=spectrum(rig.group,data)
   const rails=data.pulseLight.value.map((point,i)=>railOptics(scene,i,point))
-  const sockets=Array.from({length:hardpoints.length},()=>({point:V(),serial:-1}))
+  const sockets=Array.from({length:hardpoints.length},()=>({point:V(),serial:-1,retracted:-1,clock:0}))
   const dir=V(),target=V()
   let ports=0,count=0,rays=0,camera,reduced,inside,scale=unit
   // Reserve all materials before the renderer's compile pass. Even a
@@ -122,6 +122,7 @@ export function armamentOptics(scene,getPilot){
     }else if(e.weapon===5){
       const clock=phase(6.018,.29,1.74,.041)
       emit('veil',start,target,clock,.353,3.72,.93)
+      return clock
     }else{
       const second=e.weapon===2&&index===1
       const clock=phase(full?2.387:second?2.625:1.176,.19,full?3.61:2.03,.031)
@@ -169,10 +170,28 @@ export function armamentOptics(scene,getPilot){
       if(ports&(1<<i))continue
       ports|=1<<i
       const socket=sockets[i]
-      if(prime||socket.serial!==e.seed||t<=.012){
+      const fresh=prime||socket.serial!==e.seed||t<=.012
+      if(fresh){
+        socket.retracted=-1
+        socket.clock=0
         socket.point.copy(e.ports[i])
         socket.serial=e.seed
-      }else if(t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
+      }
+      // The guard takes away both sockets. Let the released ribbon cool
+      // from the last visible muzzle, even if the camera changes mid-shot.
+      if(e.weapon===5&&!prime&&!e.preview&&(socket.retracted>=0||p?.guard||pilot?.mesh.userData.gear?.shield>0)){
+        if(socket.retracted<0)socket.retracted=t
+        if(count+rays<cap){
+          // The pose can hold at the muzzle flash. Cool from the last
+          // displayed phase and never light a spent beam again.
+          const clock=Math.max(.353,socket.clock)+(t-socket.retracted)*1.74
+          const band=columns[cap-rays-1]
+          confirmedRibbon(band,socket.point,e.to,t,i,scale,inside,clock)
+          if(band.visible)rays++
+        }
+        continue
+      }
+      if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
         const live=getAnchor?.(e.id,hardpoints[i])
         if(live){
           if(i<5&&!e.preview)followBeam(socket.point,live,e)
@@ -194,7 +213,8 @@ export function armamentOptics(scene,getPilot){
       else{
         if(prime)target.copy(start).add(e.forward)
         else target.copy(e.to)
-        discharge(e,t,i,start,prime,sourceTime)
+        const clock=discharge(e,t,i,start,prime,sourceTime)
+        if(e.weapon===5)socket.clock=clock
       }
     }
     return true

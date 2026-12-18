@@ -81,7 +81,13 @@ export function firstPerson(scene,assets,fleet){
     // During a swap the spare shoulder can still be blending its old prop.
     // Use Studio's selected hand even on an immediate discharge.
     const kit=n['ZGMF-X20A']&&sets[gear.id]
-    const joined=linked&&kit?Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0):1
+    // Studio retracts both halves under either shield. During the blend the
+    // Set scales stay positive after the rear hand has already let go.
+    let joined=1
+    if(linked&&kit){
+      const folded=gear.shield>0||gear.panels.L>0||gear.panels.R>0
+      joined=folded?0:Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0)
+    }
     const position=(sx,sy,depth,scale)=>{
       frame.position.set((sx+x)*depth*halfX,(sy+y)*depth*halfY,-depth)
       frame.scale.setScalar(scale*size)

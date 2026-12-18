@@ -3,13 +3,13 @@ import styles from './scoreboard.css'
 const stats = ['kills', 'deaths', 'assists', 'damage', 'healing']
 const language = {
   en: {
-    teams: ['Your team', 'Rivals'], you: 'You', live: 'Zone control', overtime: 'Overtime',
+    teams: ['Your team', 'Rivals'], you: 'You', live: 'Zone control', clash: 'Kowloon Clash', unit: ' KO', overtime: 'Overtime',
     roles: ['Striker', 'Vanguard', 'Medic'], winning: 'Winner', draw: 'Draw', owner: 'Holding', contest: 'Contested',
     labels: ['Pilot', 'K', 'D', 'A', 'DMG', 'HEAL'],
     full: ['Pilot', 'Kills', 'Deaths', 'Assists', 'Damage dealt', 'Healing']
   },
   'zh-HK': {
-    teams: ['我方', '敵方'], you: '你', live: '據點爭奪', overtime: '加時',
+    teams: ['我方', '敵方'], you: '你', live: '據點爭奪', clash: '九龍激戰', unit: ' 擊破', overtime: '加時',
     roles: ['突擊', '防衛', '支援'], winning: '勝方', draw: '和局', owner: '佔領中', contest: '爭奪中',
     labels: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
     full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療']
@@ -79,10 +79,10 @@ function squad(parent, copy, side) {
     // Preserve 99% until the server actually awards the last point.
     const precision = final ? 100 : 1
     const shown = Math.floor(points * precision + 1e-8) / precision
-    const text = shown + '%'
+    const text = state.clash ? shown + copy.unit : shown + '%'
     if (score.textContent !== text) {
       write(score, text)
-      fill.style.transform = 'scaleX(' + shown / 100 + ')'
+      fill.style.transform = 'scaleX(' + (state.clash ? 1 : shown / 100) + ')'
     }
     // Stable seat order prevents a kill or a bot handoff moving a row under the eye.
     for (const player of state.players) {
@@ -113,7 +113,7 @@ export function scoreboard(root, lang = 'en') {
       const teams = append(panel, 'div', 'teams')
       squads = [0, 1].map(side => squad(teams, copy, side))
     }
-    write(mode, state.contested ? copy.contest : copy.live)
+    write(mode, state.clash ? copy.clash : state.contested ? copy.contest : copy.live)
     const secs = Math.ceil(state.remaining)
     write(clock, state.overtime ? copy.overtime : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'))
     for (const update of squads) update(state, me, final)

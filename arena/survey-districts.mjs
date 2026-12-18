@@ -199,7 +199,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       const distance = item.box.distanceToPoint(camera.position)
       const visible = !camera.isCamera || view.intersectsBox(item.box)
       item.score = distance + (visible ? 0 : 180)
-      if (item.region.flightOnly && !flightDistrict(item, state?.airspace, distance, pilot)) continue
+      if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot)) continue
       if (!item.base) continue
       if (item.detail) {
         const near = quality > 0 && item.score < reach + 55

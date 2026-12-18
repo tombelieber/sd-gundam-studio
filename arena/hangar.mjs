@@ -1,4 +1,5 @@
-import {isPublicRoom,isRelay} from './network-admission.mjs'
+import {roomMode,modeHint,modeName,modeIndex,publicMode,offlineMode,preferredMode} from './battle-modes.mjs'
+import {isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
 import {getInvitation} from './options.mjs'
 import {onlinePilot} from './auth-ui.mjs'
@@ -6,16 +7,16 @@ import {gameUpdates} from './game-updates.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
 export function hangar(options,paths,actions){
-  const ui=panel(options,actions)
+  const ui=panel(options,actions,paths)
   const codes=[]
   const account=onlinePilot(options,ui,()=>{
     codes.length=0
     update()
   })
-  const join=room=>account.require(isRelay(room),isPublicRoom(room)?'queue':'join',
+  const join=room=>account.require(roomMode(room),isPublicRoom(room)?'queue':'join',
     pilot=>actions.launch('online',room,pilot))
   let invite=getInvitation(location.href)
-  const relay=()=>invite?isRelay(invite):options.relay
+  const battle=()=>invite?roomMode(invite):preferredMode(options)
   const nodes=[...document.querySelectorAll('[data-zh]')].map(n=>[n,n.textContent])
   const buttons=[...el('roles').querySelectorAll('button')]
   function update(){
@@ -37,9 +38,9 @@ export function hangar(options,paths,actions){
     el('audio').setAttribute('aria-pressed',String(!muted))
     el('launchLabel').textContent=invite?t('Join room','加入房間'):t('Quick match','快速對戰')
     el('rules').disabled=!!invite
-    el('modeName').textContent=relay()?t('Sky relay','維港接力'):t('Deck control','甲板搶點')
+    el('modeName').textContent=modeName(battle(),t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
-    el('matchHint').textContent=relay()?t('3 aerial zones　·　AI fills open seats','3 個空中據點　·　AI 自動補位'):t('3 min control　·　AI fills open seats','3 分鐘搶點　·　AI 自動補位')
+    el('matchHint').textContent=modeHint(battle(),t)
     if(invite){
       el('invite').querySelector('span').textContent=t('Leave invite','取消邀請')
       el('matchHint').textContent=t('Friend room　·　AI fills open seats','朋友房　·　AI 自動補位')
@@ -72,16 +73,16 @@ export function hangar(options,paths,actions){
     actions.edit('volume')
     toast(options.muted?t('Sound off','已靜音'):t('Sound on','聲音已開啟'))
   }
-  el('quick').onclick=()=>join(invite||(relay()?'relay':'quick'))
-  el('drill').onclick=()=>actions.launch(relay()?'relay':'practice')
+  el('quick').onclick=()=>join(invite||publicMode(battle()))
+  el('drill').onclick=()=>actions.launch(offlineMode(battle()))
   el('explore').onclick=()=>actions.launch('flight')
   el('circuit').onclick=()=>actions.launch('circuit')
   el('rules').onclick=ui.modes
   el('invite').onclick=()=>{
     if(!invite){
-      const sky=relay()
-      return account.require(sky,'host',(pilot,take)=>
-        ui.invite(codes[+sky]??=createRoom(sky,pilot.region),take))
+      const choice=battle()
+      return account.require(choice,'host',(pilot,take)=>
+        ui.invite(codes[modeIndex(choice)]??=createRoom(choice,pilot.region),take))
     }
     invite=null
     const url=new URL(location.href)

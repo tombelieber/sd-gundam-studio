@@ -1,5 +1,5 @@
 import { preferredRegion, roomShard, publicShards, hintForKey } from './network-regions.mjs'
-import { isPublicRoom } from './network-admission.mjs'
+import { isClash, isPublicRoom } from './network-admission.mjs'
 import { roomEntry } from './auth.mjs'
 import { parseJoin } from './network-fast.mjs'
 
@@ -30,7 +30,8 @@ export async function route(request, env, room, rejected) {
 
     const entry = await roomEntry(request, env, key)
     if (entry instanceof Response) return entry
-    if (parseJoin(new URL(entry.url)) === false) {
+    const join = parseJoin(new URL(entry.url))
+    if (join === false || (join === null && isClash(room))) {
       return new Response(null, { status: 400 })
     }
 

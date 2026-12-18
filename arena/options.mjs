@@ -13,7 +13,8 @@ const inRange=(value,min,max,fallback)=>Number.isFinite(value)?Math.max(min,Math
 export function readOptions(data,name,reduced=false){
   return {
     name:cleanName(data?.name||name),role:inList(data?.role,[0,1,2]),
-    relay:data?.relay===true,
+    relay:data?.clash!==true&&data?.relay===true,
+    ...(data?.clash===true&&{clash:true}),
     quality:inList(data?.quality,['auto','2','1','0']),
     weather:inList(data?.weather,['auto','sun','storm','sunset','night']),
     volume:inRange(data?.volume,0,1,.6),sensitivity:inRange(data?.sensitivity,.2,4,1),

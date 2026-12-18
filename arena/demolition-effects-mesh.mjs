@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { seed } from './fx-shapes.mjs'
+import { compressBay,exposedSlab } from './demolition-effects-slab.mjs'
+import { towerCorners,towerRings } from './demolition-effects-crush.mjs'
 
 // Fragments use a fixed number of streams, independent of the number of impacts.
 // Local +Z points through the outer skin of the wall.
@@ -9,6 +11,7 @@ const vertexShader=`
   varying vec3 world,local,grid;
   varying vec2 course;
   varying vec4 skin;
+  ${compressBay}
   void main(){
     vec3 shape=position;
     float type=fract(center.w);
@@ -44,8 +47,14 @@ const vertexShader=`
     vec3 p=shape*span.xyz;
     local=p;
     grid=position;
-    world=center.xyz+p+2.*cross(turn.xyz,cross(turn.xyz,p)+turn.w*p);
-    skin=vec4(surface,type,mod(floor(center.w),4.),span.w);
+    vec3 offset=p+2.*cross(turn.xyz,cross(turn.xyz,p)+turn.w*p);
+    float heat=span.w;
+    if(span.w< -1.){
+      offset=compressBay(offset,-1.-span.w,position,profile.w);
+      heat=-1.-profile.w;
+    }
+    world=center.xyz+offset;
+    skin=vec4(surface,type,mod(floor(center.w),4.),heat);
     gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
   }
 `
@@ -63,6 +72,7 @@ const fragmentShader=`
     p+=dot(p,p.yxz+33.33);
     return fract((p.x+p.y)*p.z);
   }
+  ${exposedSlab}
   vec3 pane(vec3 V,vec3 N,float shine){
     vec3 r=reflect(-V,N);
     float horizon=smoothstep(-.4,.56,r.y);
@@ -95,7 +105,10 @@ const fragmentShader=`
     float seam=fract(local.z*13.+noise*.32);
     base*=1.+detail*(.82*(noise-.5)-.38*step(.91,seam));
     vec3 color=base*light;
-    if(skin.x>3.5){
+    float crush=max(0.,-1.-skin.w);
+    if(skin.x>4.5){
+      color=exposedSlab(grid.xz,step(skin.x,5.5),light,skin.y,crush);
+    }else if(skin.x>3.5){
       // Slumped curtain wall. Score the mullions with open floors, dark
       // spandrels and triangles of failed glazing close to broken edges.
       float distress=smoothstep(.025+.16*course.y,.62,-skin.w);
@@ -111,7 +124,7 @@ const fragmentShader=`
       float wound=grain(floor(local*.51)+skin.y);
       float fracture=paneNoise*.33+.63*wound+.11*noise;
       float zone=smoothstep(.06,.5,abs(grid.y));
-      float missing=distress*(.04+.28*zone);
+      float missing=distress*(.04+.36*zone)+.31*crush;
       if(fracture+missing>1.07-.07*distress)discard;
       float broken=smoothstep(.63,.79,fracture+.41*missing)*distress;
       float glass=mask.x*mask.y;
@@ -181,6 +194,7 @@ const fragmentShader=`
         color+=vec3(.41,.68,.77)*rim*glass*detail*climate.x;
       }
     }
+    if(crush>.67&&grain(floor(grid*14.)+skin.y)<smoothstep(.67,.997,crush))discard;
     color+=max(0.,skin.w)*vec3(2.78,.62,.077)*(.55+noise);
     float dist=length(cameraPosition-world);
     color=mix(color,sky,1.-exp(-climate.z*climate.z*dist*dist));
@@ -209,30 +223,21 @@ function geometry(kind){
     for(let i=1;i<r.length-1;i++)tri(r[0],r[i],r[i+1],s)
   }
   if(kind==='tower'){
-    // An entire bay remains a closed solid as it shears off. It includes
-    // the exposed floor slab, a recessed core and torn perimeter columns.
-    const footprint=[[-.34,-.5],[.34,-.5],[.50,-.34],[.50,.34],
-      [.34,.5],[-.34,.5],[-.50,.34],[-.50,-.34]]
-    const ring=(y,r)=>footprint.map(([x,z])=>[x*r,y,z*r])
-    const base=ring(-.50,.986),roof=ring(.50,.995)
-    cap(base,0)
-    cap(roof,0)
-    const lower=ring(-.47,1),upper=ring(.47,1)
-    strip(base,lower,4)
-    const middle=ring(-.17,1),shoulder=ring(.16,1),crown=ring(.334,1)
-    strip(lower,middle,4)
-    strip(middle,shoulder,4)
-    strip(shoulder,crown,4)
-    strip(crown,upper,4)
-    strip(upper,roof,4)
+    // Surfaces 5 and 6 separate the torn skin from recessed floor plates.
+    // Shell and landing solver share every corner of the curtain wall.
+    const ring=(y,r)=>towerCorners.map(([x,z])=>[x*r,y,z*r])
+    const shell=towerRings.map(([y,r])=>ring(y,r))
+    cap(shell[0],5)
+    cap(shell.at(-1),5)
+    for(let i=1;i<shell.length;i++)strip(shell[i-1],shell[i],4)
     const core=ring(-.49,.47)
     strip(core,ring(.49,.47),2)
     for(let i=-2;i<=2;i++){
       const slab=ring(i*.175,.974)
-      cap(slab,0)
+      cap(slab,6)
       strip(slab,ring(i*.175+.023,.974),0)
     }
-    for(const [index,[x,z]] of footprint.entries()){
+    for(const [index,[x,z]] of towerCorners.entries()){
       const band=(y,a)=>[[x-.006,y,z],[x+.006,y,z],[x+.006,y,z+.011],[x-.006,y,z+.011]]
         .map(([u,v,w])=>[u*a,v,w*a])
       strip(band(-.49,1.005),band(.48,1.005),2)

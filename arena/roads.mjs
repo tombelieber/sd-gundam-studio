@@ -67,7 +67,7 @@ export function roads(scene,pavement) {
       night.value = Math.max(weather?.night ?? 0,(weather?.rain ?? 0)*.48)
       clock.value=t%18
       lighting.update(scene,t,weather)
-      const flight=!!state?.airspace
+      const flight=!!state?.airspace&&!state.clash
       if(flight)enclosure().visible=true
       else if(shelter)shelter.visible=false
       move(t,camera,quality.value,flight)

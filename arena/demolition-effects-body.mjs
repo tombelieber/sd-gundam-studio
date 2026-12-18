@@ -1,6 +1,7 @@
 import { Quaternion } from 'three'
 import { clamp,seed,east,V } from './fx-shapes.mjs'
 import { floorAt } from './map.mjs'
+import { beginCrushing, reach, simulateCrushing } from './demolition-effects-crush.mjs'
 
 // Independent circular pools keep showers of glass from evicting major
 // pieces. Positions refer to the centre of mass; contact uses the rotated hull.
@@ -14,7 +15,7 @@ function body(){
     rotation:new Quaternion(),rest:new Quaternion(),age:0,life:0,
     key:0,skin:0,heat:0,spin:0,bounces:0,hinge:0,tip:0,next:0,
     floor:-Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
-    site:0,lower:0,upper:0,
+    site:0,lower:0,upper:0,duration:0,crush:0,
     tower:false,chip:false,wet:false,defer:false,asleep:false
   }
 }
@@ -39,6 +40,7 @@ export function fragments(kind,group){
   const pool=Array.from({length:limits[kind]},body)
   const tower=kind==='tower',major=tower||kind==='wall',glass=kind==='glass'
   const delta=new Quaternion()
+  const impact={x:0,z:0,dx:0,dz:0,extent:0,vertex:V()}
   const drag=glass?1.14:major?.17:.37
   let cursor=0,live=0
   function take(key,age,life,skin=0){
@@ -54,6 +56,7 @@ export function fragments(kind,group){
     b.rotation.identity()
     b.skin=(tower?4:0)+skin+.03+.94*seed(key)
     b.bounces=0
+    b.duration=b.crush=0
     b.hinge=0
     b.next=.47+.47*seed(key+48)
     b.asleep=false
@@ -69,6 +72,10 @@ export function fragments(kind,group){
     b.age+=dt
     if(b.age<0||b.age>=b.life)return
     dt=Math.min(dt,b.age)
+    if(b.duration){
+      simulateCrushing(b,dt,refresh,rows,floorAt)
+      return
+    }
     if(b.hinge>0&&before<b.hinge){
       const a=Math.max(0,before)/b.hinge,f=Math.min(1,b.age/b.hinge)
       const start=b.tip*a*a,end=b.tip*f*f,r=tower?b.radius:size.y*.45
@@ -114,7 +121,12 @@ export function fragments(kind,group){
         return
       }
     }
-    const height=extent(b)
+    let height=extent(b)
+    // A sloping tower's clipped corners, torn rim and taper can be metres
+    // from the bounding box. Test the actual rings in the landing band.
+    if(tower&&p.y<=b.floor+height+.08*Math.max(size.x,size.y,size.z)+.3){
+      height=reach(b,impact).extent
+    }
     // floorAt uses the pilot's minimum flight elevation over the water.
     // Only evaluate the eight wave bands when the hull reaches the sea.
     const wet=b.wet
@@ -132,11 +144,21 @@ export function fragments(kind,group){
     p.y=b.floor+height
     if(v.y>=0)return
     const speed=-v.y
+    if(tower){
+      // A leaning section drives a shear front instead of bouncing like
+      // a pane. Keep the debris plume on supported ground at roof edges.
+      if(Math.abs(floorAt(impact.x,impact.z,0,rows,b.floor+.01,0)-b.floor)>.09){
+        impact.x=p.x
+        impact.z=p.z
+      }
+      if(speed>2)land(b,speed,impact)
+      beginCrushing(b,speed)
+      return
+    }
     if(!b.bounces){
       flatten(b)
       contacts?.strike(b,speed,kind,false)
       if(major&&speed>2)land(b,speed)
-      if(tower)b.life=Math.min(b.life,b.age+.38)
     }
     b.bounces++
     v.y=Math.min(major?4:5,speed*(major?.16:glass?.31:.23))
@@ -176,7 +198,7 @@ export function fragments(kind,group){
       }else if(major&&!tower)shadow(b,fade)
       let k=count++*(tower?16:12)
       data[k++]=p.x
-      data[k++]=p.y
+      data[k++]=b.duration?b.floor+(p.y-b.floor)*fade:p.y
       data[k++]=p.z
       data[k++]=b.skin
       data[k++]=q.x
@@ -186,12 +208,15 @@ export function fragments(kind,group){
       data[k++]=size.x*fade
       data[k++]=size.y*fade
       data[k++]=size.z*fade
-      data[k++]=tower?-clamp(b.age*.86):major&&b.bounces?-1:b.heat*clamp(1-b.age*4)**2
+      // Negative span.w carries age in flight, then the support height
+      // below the centre on landing. profile.w advances the crush front.
+      data[k++]=b.duration?-1-(p.y-b.floor)*fade:tower?-clamp(b.age*.86)
+        :major&&b.bounces?-1:b.heat*clamp(1-b.age*4)**2
       if(tower){
         data[k++]=b.site
         data[k++]=b.lower
         data[k++]=b.upper
-        data[k++]=0
+        data[k++]=b.crush
       }
     }
     live=remaining

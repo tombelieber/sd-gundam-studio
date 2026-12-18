@@ -1,4 +1,5 @@
 import {damageChanges, mergeDamage} from './network-damage.mjs'
+import {clashBounds} from './clash-site.mjs'
 
 // Only input intent crosses from a pilot to the authority. All positions,
 // health, hit tests, cooldowns and scores flow in the opposite direction.
@@ -139,7 +140,8 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
     round(state.capture), state.contested, state.overtime, state.winner,
     state.players.map(packPlayer), events.map(packEvent)
   ]
-  if (state.relay || changes) frame.push(!!state.relay)
+  if (state.clash) frame.push('clash')
+  else if (state.relay || changes) frame.push(!!state.relay)
   if (changes) frame.push(changes)
   return JSON.stringify(frame)
 }
@@ -151,9 +153,10 @@ export function teamFrames(state, previousDamage) {
 }
 
 export function decodeFrame(data, previousDamage) {
-  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, relay, changes] = data
+  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, mode, changes] = data
   return {time, remaining, score, owner, capture, contested, overtime, winner,
-    ...(relay === true && {relay: true, flight: false}),
+    ...(mode === true && {relay: true, flight: false}),
+    ...(mode === 'clash' && {clash: true, flight: false, airspace: clashBounds}),
     damageChunks: mergeDamage(previousDamage, changes),
     players: players.map(unpackPlayer),
     events: events.map(e => unpackRow(eventKeys, e))}
