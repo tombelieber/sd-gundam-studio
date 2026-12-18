@@ -16,7 +16,7 @@ export const nightLandmarks = /* glsl */`
     float lamp = smoothstep(.32,.86,climate.y);
     vec3 lift = mix(vec3(.016,.033,.047),vec3(.031,.053,.081),fall);
     lift += vec3(.12,.16,.18)*kick*kick*kick;
-    return roof + lamp*n.y*lift;
+    return roof + lamp*n.y*lift*.61;
   }
 
   // Stone facades. Aim pools up the solid walls of the Cultural Centre
@@ -98,12 +98,12 @@ export const nightLandmarks = /* glsl */`
       float shaft = nfBand(edge,.086,across)+.42*nfBand(edge+.44,.041,across);
       float plant = min(min(abs(y-22.6),abs(y-40.9)),abs(y-76.9));
       float light = .47*nfBand(plant,.093,span);
-      float crown = nfBand(y-93.1,.12,span)+nfBand(y-95.52,.11,span);
+      float crown = nfBand(y-93.1,.056,span)+nfBand(y-95.52,.058,span);
       float wave = .5+.5*cos(.091*y-.249*programmeTime+.31*corner);
       vec3 blade = mix(vec3(.19,.49,1.),ice,wave);
-      vec3 spill = smoothstep(91.55,94.4,y)*vec3(.062,.154,.246);
+      vec3 spill = smoothstep(91.55,94.4,y)*vec3(.019,.037,.060);
       float bracket = .89+.11*clear;
-      return bracket*sides*(.61*blade*shaft+ice*(.74*crown)+vec3(.86,.80,.66)*light+spill);
+      return bracket*sides*(.61*blade*shaft+ice*(.32*crown)+vec3(.86,.80,.66)*light+spill);
     }
     if (abs(kind-6.)<.1 && y>5.9) {
       // Two IFC. Scalloped shoulders return into concentric steel ribs.
@@ -114,7 +114,7 @@ export const nightLandmarks = /* glsl */`
       float shoulders = nfBand(cut-.53,.082,1.32*across)+.27*nfBand(cut-1.38,.062,1.32*across);
       float blade = .35*shoulders*(1.-cap);
       vec3 neck = mix(vec3(.27,.49,.84),vec3(.91,.96,1.),cap);
-      return sides*(ice*blade+vec3(.68,.76,.74)*.29*nfBand(lift,.077,span)+neck*cap*.13);
+      return sides*(ice*blade+vec3(.68,.76,.74)*.29*nfBand(lift,.077,span)+neck*cap*.036);
     }
     if (abs(kind-14.)<.1 && y>3.55) {
       // The clock and the illuminated pyramid above 52.1 have their

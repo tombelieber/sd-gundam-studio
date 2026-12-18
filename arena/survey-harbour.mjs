@@ -60,7 +60,9 @@ export const harbourLights = /* glsl */`
     vec2 local = vec2(dot(d, vec2(.9972,-.0744)),dot(d, vec2(.0744,.9972)));
     float white = min(albedo.r,min(albedo.g,albedo.b));
     float panel = smoothstep(.10,.43,white)*smoothstep(.44,.81,n.y);
-    vec2 uv = local/vec2(.20,1.58);
+    // Fan the standing seams from the spine towards the harbour eaves.
+    float spread = 1.+.24*smoothstep(3.,30.,-local.y);
+    vec2 uv = vec2(local.x/spread,local.y+.018*local.x*local.x)/vec2(.20,1.58);
     vec2 fw = max(.57*fwidth(uv),vec2(.001));
     float near = 1.-smoothstep(.19,.58,fw.x);
     vec2 px = fract(uv)-.5;
@@ -76,7 +78,33 @@ export const harbourLights = /* glsl */`
     coat += sky*(.08+.44*sheen+.07*wet);
     coat += vec3(.86,.66,.41)*glint*(.52+near*.18*grain);
     coat += lamp*vec3(.014,.036,.065);
-    coat *= 1.+near*(.08*grain-.36*joint.x-.28*joint.y);
+    // A folded seam has a dark return and a separate sky-facing edge.
+    float course = mod(uv.x+4.,8.)-4.;
+    float valley = nfLine(course,.125,2.*fw.x);
+    float fold = nfLine(course-.16,.055,2.*fw.x);
+    float ridge = nfLine(local.x,.40,fw.x*.4);
+    float roll = dot(n,vec3(-.53,.66,.53));
+    coat *= (.62+.31*roll)*(1.+near*(.14*grain-.49*joint.x-.35*joint.y));
+    coat *= 1.-.48*valley-.19*ridge;
+    coat += (fold+.21*ridge)*mix(vec3(.32,.36,.41),vec3(.049,.088,.121),lamp);
+    // Warm spill on the lower perimeter of the outer shell.
+    float eave = 1.-smoothstep(6.65,9.7,vPoint.y);
+    coat += lamp*vec3(.32,.147,.048)*eave*eave;
     return mix(base,coat,panel);
+  }
+  // Only the underside of the harbour shell faces the warm foyer.
+  vec3 hallSoffit(vec3 base, vec3 n, float evening, vec3 footprint) {
+    vec2 q = mat2(.9972,.0744,-.0744,.9972)*(vPoint.xz-vec2(134.04,172.1));
+    float bay = q.x+.013*q.y*q.y;
+    float pixel = max(.002,footprint.x+.026*abs(q.y)*footprint.z);
+    float seam = nfLine(mod(bay+.16,.32)-.16,.011,pixel);
+    float rib = nfLine(mod(bay+1.28,2.56)-1.28,.06,pixel);
+    float head = smoothstep(5.,11.,vPoint.y)*smoothstep(3.,23.,-q.y);
+    float bounce = smoothstep(-31.,-20.,q.y)*(.32+.68*abs(n.y));
+    float wash = head*(.18+.82*bounce);
+    vec3 fill = mix(vec3(.052,.067,.085),vec3(.32,.146,.061),evening);
+    vec3 lining = base*.64+fill*(.12+.88*wash);
+    lining += vec3(.28,.134,.049)*rib*evening*wash;
+    return mix(base,lining*(1.-.31*seam-.35*rib),smoothstep(.36,.62,-n.y));
   }
 `

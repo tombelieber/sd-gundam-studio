@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Mesh, Scene, ShaderLib } from 'three'
+import { createBreachField } from './breach-field.mjs'
+import { districtWeather } from './survey-light.mjs'
+
+function shaderOf(material, source) {
+  const shader = { ...source, uniforms: {} }
+  material.onBeforeCompile(shader)
+  return shader
+}
+
+test('landmark profiles share the survey pass and retain destruction on colour and depth', t => {
+  const scene = new Scene()
+  const breach = createBreachField(scene)
+  t.after(() => breach.dispose())
+  const keys = new Set()
+  for (const rooms of [false, true]) for (const lots of [false, true]) {
+    const shared = {
+      ...(rooms && {rooms:{value:{}}, district:{value:{}}}),
+      ...(lots && {lots:{value:{}}}),
+    }
+    const weather = districtWeather(shared)
+    const material = weather.material(null)
+    const mesh = breach.mesh(new Mesh(undefined, material), 'vPoint', true)
+    t.after(() => {
+      mesh.geometry.dispose()
+      mesh.customDepthMaterial.dispose()
+      material.dispose()
+    })
+    keys.add(material.customProgramCacheKey())
+    const { fragmentShader: frag, uniforms } = shaderOf(material, ShaderLib.lambert)
+    const depth = shaderOf(mesh.customDepthMaterial, ShaderLib.depth)
+    assert.match(frag, /surfaceDamage = breachAt\(vPoint,true\)/)
+    assert.match(depth.fragmentShader, /surfaceDamage = breachAt\(vBreachPoint,true\)/)
+    assert.ok(frag.indexOf('float nfLine(') >= 0)
+    assert.ok(frag.indexOf('float nfLine(') < frag.indexOf('vec3 hallRoof('))
+    for (const name of ['bankTruss', 'ifcBlades', 'towerFrame', 'hallRoof', 'hallSoffit']) {
+      assert.equal(frag.split(name+'(').length, 3, name+' must be defined and called once')
+      assert.ok(!depth.fragmentShader.includes(name+'('))
+    }
+    assert.ok(frag.indexOf('result = bankTruss(') < frag.indexOf('gl_FragColor.rgb = breachFinish('))
+    weather.update(scene, {night:1, wet:.73}, 40)
+    assert.equal(uniforms.climate.value.y, 1)
+    assert.equal(uniforms.climate.value.w, .73)
+  }
+  assert.equal(keys.size, 4)
+})

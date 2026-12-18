@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Texture } from 'three'
+import { createGpuPacer } from './gpu-pacer.mjs'
 import { releaseImageOnUpload, downsampleChartPreview } from './texture-memory.mjs'
 import { surveyAtlas, loadOrthophoto } from './survey-format.mjs'
 import { drawChart } from './chart-surface.mjs'
@@ -36,6 +37,22 @@ for (const kind of ['bitmap', 'canvas']) {
     })
   }
 }
+
+test('dropping a district before its upload skips the closed bitmap and keeps the next slot', () => {
+  const uploads = []
+  const pacer = createGpuPacer({ initTexture: texture => uploads.push(texture) })
+  let closed = 0
+  const dropped = surveyAtlas({ close() { closed++ } })
+  const next = new Texture({})
+  pacer.enqueueTexture(dropped)
+  pacer.enqueueTexture(next)
+  dropped.dispose()
+  pacer.beginFrame()
+  assert.equal(pacer.pumpUploads(), true)
+  assert.deepEqual(uploads, [next])
+  assert.equal(dropped.image, null)
+  assert.equal(closed, 1)
+})
 
 test('survey atlas captures the live frame before closing without scheduling a new upload', () => {
   const events = []

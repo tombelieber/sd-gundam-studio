@@ -4,6 +4,7 @@ import { DoubleSide, MeshLambertMaterial, Vector3, Vector4 } from 'three'
 import { roomShader, occupancyShader } from './skyline-rooms.mjs'
 import { districtGlass, localGlass } from './skyline-reflections.mjs'
 import { cityLighting } from './skyline-lighting.mjs'
+import { towerProfiles } from './survey-towers.mjs'
 import { harbourLights } from './survey-harbour.mjs'
 import { curtainOptics } from './survey-optics.mjs'
 import { dayGlass, daySurvey } from './day-glass.mjs'
@@ -78,18 +79,17 @@ const light = /* glsl */`
     // clock, the exhibition hall and the upper ribs of the IFC crown.
     base += albedo * lamp * exp(-height*.44) * vec3(.61,.30,.11);
     base += albedo * climate.z * vec3(.48,.59,.85);
-    if (hall && n.y>.43 && vPoint.y>6.4 && vPoint.z<201.) return nfRoof(hallRoof(base,albedo,n,view,lamp),n,view);
+    if (hall && vPoint.y>6.4 && vPoint.z<201.) {
+      if (n.y>.43) return nfRoof(hallRoof(base,albedo,n,view,lamp),n,view);
+      if (n.y<-.36) return hallSoffit(base,n,evening,footprint3);
+    }
     if (kind>13.5 && kind<15.5 && vPoint.y>52.1) return plazaCrown(base,albedo,n,lamp,kind>14.5);
     if (feature) base += albedo * lamp * vec3(.35,.27,.16);
-    if (ifc) base += albedo * lamp * smoothstep(73.,81.,vPoint.y)*vec3(.78,.98,1.22);
+    if (ifc && vPoint.y>75.5) base = ifcBlades(base,albedo,n,lamp,footprint3.y);
     float steel = hsbc ? hsbcMasts(base,albedo,n,lamp) : 0.;
-    // Follow the white triangulated trusses in the Bank of China texture.
-    float brace = 0.;
-    if (bank) {
-      float white = min(albedo.r,min(albedo.g,albedo.b));
-      brace = smoothstep(.39,.74,white)*smoothstep(5.,11.,height);
-      base += brace * lamp * vec3(1.55,1.64,1.78);
-    }
+    // The photographed lattice otherwise bleeds across the live glazing.
+    bool truss = bank && vPoint.y>5.5 && vPoint.y<62.38 && abs(n.y)<.06;
+    if (truss) base *= .18;
     #ifdef SURVEY_LOTS
       vFace = n;
       base += streetLight(range);
@@ -132,7 +132,7 @@ const light = /* glsl */`
     if (hotelEast) window = .96;
     if (jardine) window = 1.;
     if (hall) window = max(window,.87*darkPanel);
-    if (bank) window *= 1.-brace;
+    if (truss) window = 1.;
     bool lobby = podium && height<1.13;
     if (podium) window = max(window,soft*(lobby?.94:.78+.15*blue));
     float layer = wall * mix(smoothstep(.36,1.9,height),smoothstep(.01,.10,height),podium?soft:0.) * window;
@@ -317,7 +317,7 @@ const light = /* glsl */`
       float glazingAmount = tower?.63:hall?.68:hotel?.49:.56;
       if (ifc||icc) glazingAmount = .89;
       if (admiralty) glazingAmount = .76;
-      if (bank||hsbc) glazingAmount = .54;
+      if (bank||hsbc) glazingAmount = truss ? .88 : .54;
       vision = vision*side + base*(tower?.065:.17);
       bool ccb = abs(kind-21.)<.1;
       vision += vec3(1.,.83,.61)*flare*(1.-cloud)*1.24;
@@ -354,6 +354,17 @@ const light = /* glsl */`
       pixel.x = min(pixel.x,max(.024,range*.00162));
       vec3 lighting = nfAccent(kind,n,pixel,clear);
       result += dusk*wall*(.54+.46*ao)*lighting;
+    }
+    if ((ifc || icc) && vPoint.y>8.) {
+      vec2 pixel = max(footprint*pitch*1.85,vec2(.002));
+      float flank = gaze.x/max(.28,facing);
+      result = towerFrame(result,ifc,flank,max(0.,dot(n,districtSun)),lamp,pixel);
+    }
+    if (truss) {
+      float width = max(footprint3.y,max(footprint3.x,footprint3.z));
+      vec3 blueGlass = result*vec3(.53,.76,.97);
+      blueGlass += vec3(.065,.09,.11)*(1.-clear)*detail*daylight;
+      result = bankTruss(blueGlass,n,lamp,width);
     }
     return centre ? centreLights(result,vPoint.y,lamp) : result;
   }
@@ -408,13 +419,13 @@ export function districtWeather(shared) {
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1
     if (lots) mat.defines.SURVEY_LOTS = 1
-    mat.customProgramCacheKey = () => 'harbour-survey-v13-' + interiors + '-' + lots
+    mat.customProgramCacheKey = () => 'harbour-survey-v14-' + interiors + '-' + lots
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms)
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
       const lit = interiors ? districtGlass + roomShader + occupancyShader : ''
       const trace = lots ? 'uniform vec3 sun; vec3 vFace, vFinish;\n' + cityLighting + localGlass : ''
-      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + harbourLights + nightGlass + nightLandmarks + surveyPanels + centralLights + dayGlass + daySurvey + curtainOptics + brickwork + terminal + light + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + inputs + trace + lit + harbourScreen + nightGlass + harbourLights + nightLandmarks + towerProfiles + surveyPanels + centralLights + dayGlass + daySurvey + curtainOptics + brickwork + terminal + light + shader.fragmentShader.replace(
         '#include <map_fragment>', /* glsl */`
         #include <map_fragment>
         if (jardineWindows(vSurveyFace.z)) {

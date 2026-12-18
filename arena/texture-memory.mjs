@@ -14,7 +14,9 @@ export function releaseImageOnUpload(texture, onBeforeRelease) {
     else if (typeof image.getContext === 'function' && typeof image.width === 'number') {
       image.width = image.height = 0
     }
-    if (uploaded && source.data === image) source.data = null
+    // A queued district may be disposed before the pacer reaches it.
+    // Leave no closed bitmap for a later initTexture call.
+    if (source.data === image) source.data = null
   }
   const prev = texture.onUpdate
   texture.onUpdate = tex => {
