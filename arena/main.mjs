@@ -43,6 +43,19 @@ const telemetry=createTelemetryClient(profiler)
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.link?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
+const roomMeta=()=>{
+  if(!session?.link)return null
+  const info=session.link.worldInfo?.()
+  return {
+    online:true,
+    room:session.room,
+    hardCap:info?.hardCap??session.state?.players?.length??10,
+    softCap:info?.softCap??10,
+    followCode:info?.followCode??null,
+    edge:info?.edge??'',
+    region:info?.region??''
+  }
+}
 const controls=input(view,{
   onIntent:input=>{
     if(session?.link&&!session.paused&&!session.finished)transmit(session,input)
@@ -50,7 +63,8 @@ const controls=input(view,{
   onMenu:pause,
   onScore(show){
     displayScores=show
-    if(!show)standings?.hide()
+    if(show&&active()&&!session.paused)standings?.show(session.state,pilot(),false,roomMeta())
+    else if(!show)standings?.hide()
   },
   onCycle(){
     toast(game.toggle()?t('Cockpit view','第一身駕駛艙'):t('External view','第三身視角'))
@@ -148,7 +162,7 @@ function resume(){
   profiler.resetGap()
   if(!history.state?.playing)history.pushState({playing:true},'')
   const p=pilot()
-  controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow,!!session.state.pvp)
+  controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow,!!session.state.pvp,!!session.link)
   controls.redeploy(!p.hp)
   delete session.pausedWeapon
   configure('volume')
@@ -323,7 +337,7 @@ function battle(dt){
   const weather=game.draw(state,me,events,input,dt,false,opts,view)
   if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
-  if(displayScores)standings.show(state,me)
+  if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
   Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,cockpit:game.cockpit,
     reduced:opts.reduced,online:!!cur.link,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,

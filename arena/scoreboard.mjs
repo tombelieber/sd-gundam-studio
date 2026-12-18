@@ -1,18 +1,37 @@
 import styles from './scoreboard.css'
+import {shouldShowStandings, formatRoomMeta, formatDistance, collectRoomRoster} from './room-roster.mjs'
 
 const stats = ['kills', 'deaths', 'assists', 'damage', 'healing']
 const language = {
   en: {
-    teams: ['Your team', 'Rivals'], you: 'You', live: 'Zone control', clash: 'Kowloon Clash', unit: ' KO', overtime: 'Overtime',
+    teams: ['Your team', 'Rivals'], you: 'You', far: 'Far', pilotFallback: 'Pilot',
+    live: 'Zone control', clash: 'Kowloon Clash', unit: ' KO', overtime: 'Overtime',
     roles: ['Striker', 'Vanguard', 'Medic'], winning: 'Winner', draw: 'Draw', owner: 'Holding', contest: 'Contested',
     labels: ['Pilot', 'K', 'D', 'A', 'DMG', 'HEAL'],
-    full: ['Pilot', 'Kills', 'Deaths', 'Assists', 'Damage dealt', 'Healing']
+    full: ['Pilot', 'Kills', 'Deaths', 'Assists', 'Damage dealt', 'Healing'],
+    rosterTitle: 'Room roster',
+    peacefulSub: 'Peaceful · No player damage',
+    pvpSub: 'Free-for-all PvP',
+    peacefulLabels: ['Pilot', 'Range', 'Alt'],
+    peacefulFull: ['Pilot', 'Distance', 'Altitude'],
+    pvpLabels: ['Pilot', 'K', 'D', 'DMG', 'Range'],
+    pvpFull: ['Pilot', 'Kills', 'Deaths', 'Damage dealt', 'Distance'],
+    more: n => `+ ${n} more pilots across Victoria Harbour`
   },
   'zh-HK': {
-    teams: ['我方', '敵方'], you: '你', live: '據點爭奪', clash: '九龍激戰', unit: ' 擊破', overtime: '加時',
+    teams: ['我方', '敵方'], you: '你', far: '遠處', pilotFallback: '機師',
+    live: '據點爭奪', clash: '九龍激戰', unit: ' 擊破', overtime: '加時',
     roles: ['突擊', '防衛', '支援'], winning: '勝方', draw: '和局', owner: '佔領中', contest: '爭奪中',
     labels: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
-    full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療']
+    full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
+    rosterTitle: '房間機師列表',
+    peacefulSub: '和平飛行 · 互不傷害',
+    pvpSub: '自由對戰',
+    peacefulLabels: ['機師', '距離', '高度'],
+    peacefulFull: ['機師', '距離', '高度'],
+    pvpLabels: ['機師', '擊破', '陣亡', '傷害', '距離'],
+    pvpFull: ['機師', '擊破', '陣亡', '傷害', '距離'],
+    more: n => `另外 ${n} 位機師位於維港遠處`
   }
 }
 
@@ -27,6 +46,17 @@ function append(parent, tag, cls, text) {
   if (text != null) write(el, text)
   parent.append(el)
   return el
+}
+
+function renderPills(container, meta) {
+  container.replaceChildren()
+  const items = [
+    meta.code ? meta.kind + ' ' + meta.code : meta.kind,
+    meta.route,
+    meta.pilots + ' / ' + meta.cap,
+    meta.ping
+  ].filter(Boolean)
+  for (const label of items) append(container, 'span', 'pill', label)
 }
 
 function row(body, copy) {
@@ -93,35 +123,142 @@ function squad(parent, copy, side) {
   }
 }
 
+function createRoomView(root, copy, lang, pvp) {
+  const zh = lang === 'zh-HK'
+  const panel = append(root, 'div', 'panel')
+  panel.lang = lang
+  const titleBar = append(panel, 'div', 'live-title stand-room-bar')
+  const titleText = append(titleBar, 'span', 'room-title')
+  const pills = append(titleBar, 'span', 'room-pills')
+
+  const card = append(panel, 'div', pvp ? 'room stand-room-pvp' : 'room')
+  const cap = append(card, 'div', 'banner')
+  append(cap, 'strong', '', copy.rosterTitle)
+  append(cap, 'span', 'status', pvp ? copy.pvpSub : copy.peacefulSub)
+  const count = append(cap, 'span', 'score')
+  append(append(card, 'div', 'meter'), 'div').style.transform = 'scaleX(1)'
+
+  const scroll = append(card, 'div', 'room-scroll')
+  const table = append(scroll, 'table', 'table stand-room-table')
+  table.setAttribute('aria-label', copy.rosterTitle)
+  const labels = pvp ? copy.pvpLabels : copy.peacefulLabels
+  const full = pvp ? copy.pvpFull : copy.peacefulFull
+  const header = append(append(table, 'thead'), 'tr')
+  labels.forEach((label, index) => {
+    const th = append(header, 'th', '', label)
+    th.scope = 'col'
+    th.setAttribute('aria-label', full[index])
+  })
+  const body = append(table, 'tbody')
+  const more = append(card, 'div', 'room-more')
+  more.hidden = true
+
+  return (state, me, room) => {
+    const meta = formatRoomMeta(state, room, lang)
+    write(titleText, meta.title)
+    renderPills(pills, meta)
+    write(count, meta.pilots + ' / ' + meta.cap)
+    const {rows, hidden} = collectRoomRoster(state, me, 24)
+    const frag = document.createDocumentFragment()
+    for (const entry of rows) {
+      const {player, isMe, distant, dist, alt} = entry
+      const tr = document.createElement('tr')
+      if (isMe) tr.className = 'stand-me'
+      else if (distant) tr.className = 'stand-out'
+      else if (pvp && player.hp <= 0) tr.className = 'stand-out'
+      const th = append(tr, 'th')
+      th.scope = 'row'
+      const pilot = append(th, 'div', 'pilot')
+      const roleIndex = Number.isInteger(player.role) && player.role >= 0 && player.role < copy.roles.length ? player.role : 0
+      const role = append(pilot, 'span', 'role')
+      role.dataset.role = roleIndex
+      role.setAttribute('role', 'img')
+      role.title = copy.roles[roleIndex]
+      role.setAttribute('aria-label', role.title)
+      append(pilot, 'bdi', 'name', player.name || copy.pilotFallback + ' #' + (player.id + 1))
+      const tagText = isMe ? copy.you : distant ? copy.far : ''
+      if (tagText) append(pilot, 'span', distant ? 'tag stand-tag-far' : 'tag', tagText)
+      const rangeText = isMe ? '—' : formatDistance(dist, zh)
+      if (pvp) {
+        append(tr, 'td', '', player.kills ?? 0)
+        append(tr, 'td', '', player.deaths ?? 0)
+        append(tr, 'td', '', player.damage ?? 0)
+        append(tr, 'td', '', rangeText)
+      } else {
+        append(tr, 'td', '', rangeText)
+        append(tr, 'td', '', alt == null ? '—' : alt + ' m')
+      }
+      frag.append(tr)
+    }
+    body.replaceChildren(frag)
+    if (hidden > 0) {
+      write(more, copy.more(hidden))
+      more.hidden = false
+    } else {
+      more.hidden = true
+    }
+  }
+}
+
 export function scoreboard(root, lang = 'en') {
   const copy = language[lang] || language.en
   const style = append(document.head, 'style', '', styles)
   root.classList.add('stand-root')
   root.hidden = true
-  let panel, mode, clock, squads, team
+  let panel, mode, pills, clock, squads, roomUpdate, team, layoutKind = '', lastRender = 0
 
-  function show(state, me, final = false) {
-    if (!state || !me || state.flight) return hide()
-    if (!panel || team !== me.team) {
+  function show(state, me, final = false, room = null) {
+    if (!shouldShowStandings(state, me, room)) return hide()
+    const isFlightRoom = !!(state.flight && room?.online)
+    const nextKind = isFlightRoom ? (state.pvp ? 'room-pvp' : 'room-peaceful') : 'teams'
+    const now = performance.now()
+    const opening = root.hidden
+    if (!opening && isFlightRoom && nextKind === layoutKind && now - lastRender < 200) return
+
+    if (nextKind !== layoutKind || (!isFlightRoom && (!panel || team !== me.team))) {
       root.replaceChildren()
-      team = me.team
-      panel = append(root, 'div', 'panel')
-      panel.lang = lang
-      const title = append(panel, 'div', 'live-title')
-      mode = append(title, 'span')
-      clock = append(title, 'span')
-      const teams = append(panel, 'div', 'teams')
-      squads = [0, 1].map(side => squad(teams, copy, side))
+      layoutKind = nextKind
+      if (isFlightRoom) {
+        team = undefined
+        roomUpdate = createRoomView(root, copy, lang, !!state.pvp)
+        panel = root.firstElementChild
+      } else {
+        roomUpdate = null
+        team = me.team
+        panel = append(root, 'div', 'panel')
+        panel.lang = lang
+        const title = append(panel, 'div', 'live-title')
+        mode = append(title, 'span')
+        pills = append(title, 'span', 'room-pills')
+        pills.hidden = true
+        clock = append(title, 'span')
+        const teams = append(panel, 'div', 'teams')
+        squads = [0, 1].map(side => squad(teams, copy, side))
+      }
     }
-    write(mode, state.clash ? copy.clash : state.contested ? copy.contest : copy.live)
-    const secs = Math.ceil(state.remaining)
-    write(clock, state.overtime ? copy.overtime : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'))
-    for (const update of squads) update(state, me, final)
+
+    if (isFlightRoom) {
+      roomUpdate(state, me, room)
+      lastRender = now
+    } else {
+      write(mode, state.clash ? copy.clash : state.contested ? copy.contest : copy.live)
+      if (room?.online && !final) {
+        renderPills(pills, formatRoomMeta(state, room, lang))
+        pills.hidden = false
+      } else {
+        pills.hidden = true
+      }
+      const secs = Math.ceil(state.remaining)
+      write(clock, state.overtime ? copy.overtime : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'))
+      for (const update of squads) update(state, me, final)
+    }
+
     root.classList.toggle('stand-live', !final)
     if (root.hidden) root.hidden = false
   }
 
   function hide() {
+    lastRender = 0
     if (!root.hidden) root.hidden = true
   }
 
@@ -129,6 +266,8 @@ export function scoreboard(root, lang = 'en') {
     style.remove()
     root.replaceChildren()
     root.classList.remove('stand-root', 'stand-live')
+    layoutKind = ''
+    lastRender = 0
     hide()
   }
 

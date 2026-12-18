@@ -134,6 +134,7 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
     [['V',view],['B',zh?'外部鏡頭':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:
     [['WASD',zh?'移動':'Move'],...(flight?[['B',zh?'切鏡':'Lens'],['H',zh?'隱藏介面':'Hide HUD']]:
       [['RMB',zh?'鎖定':'Lock'],['LMB',zh?'攻擊':'Fire']])]
+  if(opts.online)row2.push(['TAB',zh?'房間':'Room'])
   if(chart)row2.push(['M',zh?'地圖':'Map'])
   const room=opts.cockpit?w*.6:w-676*scale-2*pad
   const size=Math.min(scale,room/340)

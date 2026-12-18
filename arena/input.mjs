@@ -130,7 +130,7 @@ export function input(canvas, callbacks = {}) {
     lastWheel = e.timeStamp
   }, {signal, passive: false})
 
-  function activate(yaw, pitch, weapon = 2, flight = false, stow = false, pvp = false) {
+  function activate(yaw, pitch, weapon = 2, flight = false, stow = false, pvp = false, online = false) {
     release()
     active = true
     setGameModeActive(true)
@@ -139,7 +139,7 @@ export function input(canvas, callbacks = {}) {
     state.stow = stow
     canvas.style.touchAction = 'none'
     canvas.style.cursor = 'crosshair'
-    touch.show(flight, pvp)
+    touch.show(flight, pvp, online)
     if (matchMedia('(pointer: fine)').matches && navigator.userActivation?.isActive !== false) request()
   }
   function deactivate() {

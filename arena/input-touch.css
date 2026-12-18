@@ -165,7 +165,7 @@
   background: linear-gradient(165deg, #22cce3b8, #0b3343c9);
   box-shadow: inset 0 -2px #8cf9ff, 0 0 18px #42eaff70;
 }
-.pilot-free :is([data-action="score"], [data-action="ping"]), .pilot-free:not(.pilot-pvp) [data-action="lock"] { display: none }
+.pilot-free [data-action="ping"], .pilot-free:not(.pilot-online) [data-action="score"], .pilot-free:not(.pilot-pvp) [data-action="lock"] { display: none }
 .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 14px 14px 0 }
 @media (orientation: portrait) {
   .pilot-controls { --size: 44px; --pad: 12px }

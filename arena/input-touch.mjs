@@ -205,14 +205,16 @@ export function touchControls(canvas, state, signal) {
   }
   return {
     sync, clear, redeploy,
-    show(flight, pvp) {
+    show(flight, pvp, online = false) {
       hud.classList.toggle('pilot-pvp', !!pvp)
       hud.classList.toggle('pilot-free', flight)
+      hud.classList.toggle('pilot-online', !!online)
       zh = document.documentElement.lang.startsWith('zh')
       bank = cover = undefined
       for (const button of hud.querySelectorAll('button')) {
         const {action} = button.dataset
-        button.setAttribute('aria-label', zh ? chinese[action] : icons[action][0])
+        const label = action === 'score' && flight && online ? (zh ? '房間' : 'Room') : (zh ? chinese[action] : icons[action][0])
+        button.setAttribute('aria-label', label)
       }
       stickZone.setAttribute('aria-label', zh ? '移動' : 'Move')
       hud.hidden = !coarse.matches && !(innerWidth < 768 && navigator.maxTouchPoints)

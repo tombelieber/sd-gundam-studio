@@ -40,7 +40,7 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
     }
     const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
     const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room) || (validRegion(region) ? region : '')} : null
-    const worldInfo = () => ({hardCap, softCap, followCode})
+    const worldInfo = () => ({hardCap, softCap, followCode, edge: edgeColo, region: inviteRegion(room) || (validRegion(region) ? region : '')})
     function feedback(events) {
       if (!monitor) return
       for (const e of events) {

@@ -18,7 +18,7 @@ export function guide(t){
     ['X','Stow or draw','收起或拔出武裝'],
     ['M','Open the map and choose a destination in free flight','自由飛行時開啟地圖，選擇目的地'],
     ['H','Hide instruments in free flight','自由飛行時隱藏儀表'],
-    ['Tab','Hold for team stats','按住查看戰績'],
+    ['Tab','Hold for room & stats','按住查看房間及戰績'],
     ['Esc','Open menu','選單']
   ]
   return '<p>'+t('Hold the centre of the deck at A. Stay inside the ring, within 30 m of the deck. Reach 100% or lead at the end of three minutes to win.',
