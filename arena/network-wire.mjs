@@ -36,14 +36,17 @@ export function parseCommand(value) {
   }
 }
 
-// Consecutive presses can be one chord (raise shield then fire). The
-// corresponding releases can also share a tick. Never rewrite a pending
-// shot with a later guard, lock or weapon, or hide a down/up/down edge.
+// Consecutive edges on distinct controls can share a server tick, including
+// releasing one control and activating another (e.g. drop shield then fire).
+// Never rewrite a pending shot, stow or ping, skip an intermediate guard
+// stance, or hide any down/up/down or up/down/up edge on a control.
+const guardMask = 3 << 6
 function chord(start, previous, next) {
-  if (previous.fire || previous.stow) return false
-  if (previous.guard && next.guard && previous.guard !== next.guard) return false
-  const a = buttons(start) & 255, b = buttons(previous), c = buttons(next)
-  return ((a & b) === a && (b & c) === b) || ((a & b) === b && (b & c) === c)
+  if (previous.fire || previous.stow || previous.ping) return false
+  const a = buttons(start), b = buttons(previous), c = buttons(next)
+  const ag = a & guardMask, bg = b & guardMask, cg = c & guardMask
+  if (ag !== bg && bg !== cg) return false
+  return !(((a ^ b) & (b ^ c)) & ~guardMask)
 }
 
 // Coalesce aim and movement. A quick press and release inside one server
