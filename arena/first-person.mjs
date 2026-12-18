@@ -159,8 +159,10 @@ export function firstPerson(scene,assets,fleet){
       }else if(wrist&&elbow){
         const lift=gear.panels[side]
         const charge=act?.weapon===8||act?.weapon===6?1:0
-        position(sign*(.68-.134*lift)+sw,-.77+pulse+.38*lift-.65*stow+.073*charge,1.14-.18*lift,.347)
-        frame.rotation.set(1.5-.26*lift,PI-sign*(.16+lift*.52),sign*(.68+lift*.36),'YXZ')
+        position(sign*(.62-.12*lift)+sw,-.64+pulse+.28*lift-.65*stow+.073*charge,1.12-.16*lift,.347)
+        frame.rotation.set(.26+.08*lift+drag.pitch,sign*(.22+.82*lift)+drag.yaw,drag.roll,'YXZ')
+        frame.rotateX(PI/2)
+        frame.rotateY(-sign*(1.15+.22*lift))
         bind(pilot,side,'hand',wrist)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&n['Offset.'+side]){

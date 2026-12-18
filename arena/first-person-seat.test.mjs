@@ -210,3 +210,31 @@ test('the two halves stow together on guard and the counter uses only the free p
   check('twin', 2, 0, .55, 'L')
   check('linked', 5, 0, 0, 'LR')
 })
+
+test('unarmed cockpit hands point fingers forward and elbows back instead of reversing the forearm', () => {
+  const {pilot, step} = setup(), data = pilot.mesh.userData
+  const camInv = new T.Matrix4()
+  Object.assign(data.gear, {id:'burst', phase:'ready', panels:{L:0,R:0}, draw:1, shield:0})
+  data.cue = null
+  for(const side of ['L','R'])pilot.byName['Set.' + side].scale.setScalar(0)
+  pilot.root.updateMatrixWorld(true)
+  const view = step(4, [], 0)
+  // Camera is the one passed to step; recover its inverse from a fresh matching camera.
+  const cam = new T.PerspectiveCamera(70, 1.6, .08, 300)
+  cam.position.set(113, 23, -91)
+  cam.rotation.set(-.12, .27, 0, 'YXZ')
+  cam.updateMatrixWorld()
+  camInv.copy(cam.matrixWorld).invert()
+  for(const side of ['L','R']){
+    const hand = part(view, 'hand ' + side)
+    assert.equal(hand.visible, true)
+    const wristInCam = new T.Matrix4().multiplyMatrices(camInv, hand.matrix).multiply(pilot.byName['Wrist.' + side].matrixWorld)
+    const basis = new T.Matrix3().setFromMatrix4(wristInCam)
+    const fingers = new T.Vector3(0, -1, 0).applyMatrix3(basis).normalize()
+    const elbow = new T.Vector3(0, 1, 0).applyMatrix3(basis).normalize()
+    const thumb = new T.Vector3(side === 'L' ? 1 : -1, 0, 0).applyMatrix3(basis).normalize()
+    assert.ok(fingers.z < -0.5, `${side} fingers must point forward (-Z), got ${fingers.z}`)
+    assert.ok(elbow.z > 0.5, `${side} elbow must point back (+Z), got ${elbow.z}`)
+    assert.ok(thumb.y > 0.5, `${side} thumb must point up (+Y), got ${thumb.y}`)
+  }
+})
