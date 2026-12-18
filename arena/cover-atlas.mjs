@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 
 // The four large tiles are the hangars. Everything else shares one sheet so
@@ -265,8 +266,9 @@ export function coverAtlas() {
     weather(c,random,grain,i)
     c.restore()
   }
+  grain.width = grain.height = 0
   const texture=new CanvasTexture(sheet)
   texture.colorSpace=SRGBColorSpace
   texture.anisotropy=4
-  return texture
+  return releaseImageOnUpload(texture)
 }

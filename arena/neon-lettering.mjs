@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { shape,lightbox,banner,disc } from './neon-trade.mjs'
 import { shops } from './neon-signs.mjs'
@@ -247,5 +248,5 @@ export function lettering() {
   texture.name='Kowloon · baked enamel, handbent tubing and shop windows'
   texture.colorSpace=SRGBColorSpace
   texture.anisotropy=4
-  return texture
+  return releaseImageOnUpload(texture)
 }

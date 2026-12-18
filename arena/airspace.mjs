@@ -1,3 +1,5 @@
+import { downsampleChartPreview } from './texture-memory.mjs'
+import { autoMaxQuality, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
 import { createRenderer } from './webgl-context.mjs'
 import { retryLoad } from './boot-assets.mjs'
@@ -51,16 +53,19 @@ export async function airspace(canvas,paths,progress){
   renderer.info.autoReset=false
   const optics=lens(renderer)
   const loader=new T.TextureLoader()
-  async function imagery(spec){
+  async function imagery(spec,chartPreview=false){
     if(!spec)return
-    const texture=await loadOrthophoto(spec.url,loader).catch(()=>null)
+    let chartImage=null
+    const options=chartPreview?{onBeforeRelease:bitmap=>{chartImage=downsampleChartPreview(bitmap)}}:undefined
+    const texture=await loadOrthophoto(spec.url,loader,undefined,undefined,options).catch(()=>null)
     if(!texture)return
     const [west,north,width,height]=spec.rect
-    return {texture,west,north,east:west+width,south:north+height,rect:spec.rect}
+    return {texture,west,north,east:west+width,south:north+height,rect:spec.rect,
+      get chartImage(){return chartImage}}
   }
   const [sky,pavement,hills,playfield,volume,...models]=await Promise.all([
     retryLoad(()=>loader.loadAsync(paths.sky)),retryLoad(()=>loader.loadAsync(paths.pavement)),
-    imagery(paths.ortho?.hills),imagery(paths.ortho?.playfield),
+    imagery(paths.ortho?.hills,true),imagery(paths.ortho?.playfield),
     paths.clouds?fetch(paths.clouds).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null):null,
     ...paths.rigs.map(url=>url?retryLoad(()=>readRig(url)):null)
   ])
@@ -110,9 +115,14 @@ export async function airspace(canvas,paths,progress){
   const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
-  let q=2,mode='auto',slow=0,fast=0,clock=0
+  let q=2,mode='auto',clock=0
+  const budgetState={mode,q,slow:0}
   let width=0,height=0,pixel=0
   function resize(){
+    if(mode==='auto'){
+      const cap=autoMaxQuality()
+      if(q>cap){set(cap);return}
+    }
     const [w,h]=safeSize()
     camera.aspect=w/h
     camera.updateProjectionMatrix()
@@ -132,20 +142,19 @@ export async function airspace(canvas,paths,progress){
   }
   function set(q2){
     q=q2
+    budgetState.q=q
     for(let i=0;i<qualityTargets.length;++i)qualityTargets[i].setQuality?.(q)
     resize()
   }
   function quality(k){
     mode=k
-    fast=slow=0
-    set(k==='auto'?((innerWidth<850)?1:2):Number(k))
+    budgetState.mode=k
+    budgetState.slow=0
+    set(resolveQuality(k))
   }
   function budget(dt){
-    if(mode!=='auto'||document.hidden||dt<=0||dt>.18)return
-    slow=dt>.026?slow+dt:Math.max(0,slow-dt*.65)
-    fast=dt<.019?fast+dt:Math.max(0,fast-dt*2.3)
-    if(slow>1.35&&q>0){slow=fast=0;set(q-1)}
-    if(fast>9&&q<2){slow=fast=0;set(q+1)}
+    const nextQ=stepQualityBudget(budgetState,dt,document.hidden)
+    if(nextQ!==q)set(nextQ)
   }
   const angles={yaw:0,zoom:1}
   function display(p,t){

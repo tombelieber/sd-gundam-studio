@@ -1,0 +1,39 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { autoMaxQuality, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
+
+test('auto ceiling follows both viewport axes, pointer and reported memory', () => {
+  for (const [width, height, coarse, deviceMemory, cap] of [
+    [390, 844, false, 8, 1], [932, 430, false, 8, 1], [1024, 768, true, 8, 1],
+    [1440, 900, false, 4, 1], [1440, 900, false, 8, 2], [850, 768, false, 0, 2]
+  ]) {
+    const matchMedia = query => ({ matches: query === '(pointer: coarse)' && coarse })
+    const env = { width, height, matchMedia, deviceMemory }
+    assert.equal(autoMaxQuality(env), cap)
+    assert.equal(resolveQuality('auto', env), cap)
+    for (const mode of ['0', '1', '2']) assert.equal(resolveQuality(mode, env), Number(mode))
+  }
+})
+
+test('sustained slow frames lower quality and recovery never reallocates higher tiers', () => {
+  const state = { mode: 'auto', q: 2, slow: 0 }
+  for (const q of [2, 1]) {
+    for (let i = 0; i < 13; i++) assert.equal(stepQualityBudget(state, .1), q)
+    assert.equal(stepQualityBudget(state, .1), q - 1)
+    assert.equal(state.slow, 0)
+    for (let i = 0; i < 1200; i++) assert.equal(stepQualityBudget(state, .01), q - 1)
+  }
+  for (let i = 0; i < 20; i++) assert.equal(stepQualityBudget(state, .1), 0)
+})
+
+test('background, invalid, stalled and manual frames leave the budget untouched', () => {
+  const state = { mode: 'auto', q: 2, slow: 1.3 }
+  for (const dt of [0, -1, NaN, .181]) stepQualityBudget(state, dt)
+  stepQualityBudget(state, .1, true)
+  state.mode = '2'
+  stepQualityBudget(state, .1)
+  assert.deepEqual(state, { mode: '2', q: 2, slow: 1.3 })
+  state.mode = 'auto'
+  stepQualityBudget(state, .026)
+  assert.equal(state.slow, 1.3 - .026 * .65)
+})

@@ -331,3 +331,42 @@ test('district 17 defers handoff while camera eye is on overpass, rail deck, or 
 
   group.dispose()
 })
+
+for (const quality of [1, 2]) {
+  test(`Kowloon Clash Q${quality} keeps junction detail through a full turn and upgrades on approach`, async t => {
+    const scene = new Scene(), loads = [], evictions = []
+    const group = surveyDistricts(scene, assets(1, 3, 15), null, null, async (url, id, tier) => {
+      const data = packet()
+      if (tier === 'detail') {
+        loads.push(id)
+        data.map.addEventListener('dispose', () => evictions.push(id))
+      }
+      return data
+    })
+    t.after(() => group.dispose())
+    await group.ready
+    group.setQuality(quality)
+    const camera = new PerspectiveCamera(60, 1, .1, 500)
+    camera.position.set(128, 6, -120)
+    let time = 0
+    async function frame(yaw) {
+      camera.rotation.y = yaw
+      camera.updateMatrixWorld()
+      time += .05
+      group.update(time, .05, camera, {}, { clash: true })
+      await tick()
+    }
+    for (let i = 0; i < quality; i++) await frame(Math.PI)
+    const initial = [15, 1].slice(0, quality)
+    assert.deepEqual(loads, initial)
+    for (let i = 1; i <= 120; i++) await frame(Math.PI + i * Math.PI / 60)
+    assert.deepEqual(evictions, [])
+    assert.deepEqual(loads, initial)
+    camera.position.set(202, 6, -70)
+    await frame(0)
+    assert.deepEqual(evictions, [15])
+    assert.deepEqual(loads, [...initial, 3])
+    assert.ok(scene.getObjectByName('District 3 · detail').visible)
+    assert.ok(scene.getObjectByName('District 15 · base').visible)
+  })
+}

@@ -133,6 +133,7 @@ export function mixer(context) {
     for (const slot of voices[lane]) {
       if (slot.end > now) continue
       const src = context.createBufferSource()
+      src.onended = () => src.disconnect()
       const buffer = sample(name)
       const localMount = lane === 'pilot' && mountedGuns.includes(name)
       src.buffer = localMount ? mounted(name, buffer) : buffer
@@ -159,6 +160,7 @@ export function mixer(context) {
       if (approach) {
         // A single additional impulse for at most 160 ms per free voice.
         const front = context.createBufferSource()
+        front.onended = () => front.disconnect()
         front.buffer = sample('airfoil')
         front.connect(slot.pan)
         front.start(onset)

@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture } from 'three'
 
 // Small fictional tenant signs. The mask is shared by all buildings, including
@@ -27,7 +28,7 @@ export function tenantAtlas() {
   })
   const map = new CanvasTexture(canvas)
   map.name = 'Harbour • roof marquees'
-  return map
+  return releaseImageOnUpload(map)
 }
 
 export const detailShader = /* glsl */`

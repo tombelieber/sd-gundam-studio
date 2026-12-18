@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 
 // Four plans each for office, domestic, retail and lobby spaces. A separate
@@ -153,7 +154,7 @@ export function roomAtlas() {
   map.name = 'Victoria Harbour • room interiors'
   map.colorSpace = SRGBColorSpace
   map.anisotropy = 2
-  return map
+  return releaseImageOnUpload(map)
 }
 
 // A view ray in a room's local coordinate system meets its side, ceiling,

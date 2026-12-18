@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 
 // Painted panels and lit cabin strips share one atlas. The operators and
@@ -175,5 +176,5 @@ export function vehicleAtlas() {
   map.colorSpace=SRGBColorSpace
   map.anisotropy=4
   map.name='Harbour fleet • cabin and livery'
-  return map
+  return releaseImageOnUpload(map)
 }

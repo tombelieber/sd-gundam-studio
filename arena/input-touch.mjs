@@ -165,7 +165,12 @@ export function touchControls(canvas, state, signal) {
     press(p)
     release(p)
   }, {signal})
-  hud.addEventListener('contextmenu', e => e.preventDefault(), {signal})
+  hud.addEventListener('touchstart', e => {
+    if (!hud.hidden) e.preventDefault()
+  }, {signal, passive: false})
+  for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
+    hud.addEventListener(type, e => e.preventDefault(), {signal})
+  }
   const coarse = matchMedia('(any-pointer: coarse), (pointer: coarse)')
   function sync() {
     if (hud.hidden) return

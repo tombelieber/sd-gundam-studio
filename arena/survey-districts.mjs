@@ -7,6 +7,7 @@ import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
 
 const REACH = [0, 42, 118]
+const byDistance = (a, b) => a.distance - b.distance || a.score - b.score
 const byScore = (a, b) => a.score - b.score
 
 function destroy(mesh) {
@@ -30,7 +31,7 @@ function release(item) {
 function regionState(region,entry) {
   const [x0,z0,x1,z1] = region.bounds
   const box = new Box3(new Vector3(x0,-1,z0), new Vector3(x1,region.roof,z1))
-  return { region, entry, box, score: Infinity, hold: 0 }
+  return { region, entry, box, distance: Infinity, score: Infinity, hold: 0 }
 }
 
 // The fallback skyline remains in place until the entire replacement,
@@ -183,7 +184,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function setQuality(q) {
     q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
     quality = q
-    const resident = districts.filter(item => item.detail).sort(byScore)
+    const resident = districts.filter(item => item.detail).sort(byDistance)
     if (q <= resident.length) pending?.abort()
     for (let i=q; i<resident.length; ++i) release(resident[i])
     for (const item of districts) {
@@ -206,16 +207,17 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       const item = districts[i]
       const distance = item.box.distanceToPoint(camera.position)
       const visible = !camera.isCamera || view.intersectsBox(item.box)
+      item.distance = distance
       item.score = distance + (visible ? 0 : 180)
       if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot, camera.position)) continue
       if (!item.base) continue
       if (item.detail) {
-        const near = quality > 0 && item.score < reach + 55
+        const near = quality > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
         if (item.hold > 5) release(item)
         else {
           ++count
-          if (!worst || item.score > worst.score) worst = item
+          if (!worst || distance > worst.distance || (distance === worst.distance && item.score > worst.score)) worst = item
         }
       } else if (!item.degraded && item.entry.detail && item.score < reach &&
           (!next || item.score < next.score)) next = item
@@ -223,7 +225,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (!next || pending) return
     if (count >= quality) {
       // Hysteresis at a shared street avoids cycling 4K atlases every frame.
-      if (!worst || worst.score < next.score + 30 || (worst.hold > 0 && worst.hold < .45)) return
+      if (!worst || worst.distance < next.distance + 30 || (worst.hold > 0 && worst.hold < .45)) return
       release(worst)
     }
     pending = new AbortController()

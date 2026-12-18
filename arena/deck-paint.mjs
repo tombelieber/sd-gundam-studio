@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { DECK_X, DECK_Z, boxes } from './map.mjs'
 
@@ -120,5 +121,5 @@ export function deckPaint() {
   const texture = new CanvasTexture(canvas)
   texture.colorSpace=SRGBColorSpace
   texture.anisotropy=4
-  return texture
+  return releaseImageOnUpload(texture)
 }

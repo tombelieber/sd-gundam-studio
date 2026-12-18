@@ -1,3 +1,4 @@
+import {installGameModeGuards, setGameModeActive} from './game-mode-guards.mjs'
 import {pilotState} from './input-state.mjs'
 import {touchControls} from './input-touch.mjs'
 
@@ -67,9 +68,7 @@ export function input(canvas, callbacks = {}) {
     if (document.hidden) blur()
   }, {signal})
 
-  canvas.addEventListener('contextmenu', e => {
-    if (active) e.preventDefault()
-  }, {signal})
+  installGameModeGuards({canvas, isActive: () => active, signal})
 
   // Mouse events report secondary button changes while primary is still
   // held. A pointerdown-only handler would lose lock + fire combinations.
@@ -102,8 +101,9 @@ export function input(canvas, callbacks = {}) {
   }, {signal})
   canvas.addEventListener('wheel', e => {
     // A trackpad pinch also carries ctrlKey, without a physical dive key.
-    if (!active || e.metaKey || !e.deltaY || (e.ctrlKey && !state.controlDown)) return
+    if (!active || e.metaKey || !e.deltaY) return
     e.preventDefault()
+    if (e.ctrlKey && !state.controlDown) return
     if (e.timeStamp - lastWheel < 85) return
     state.cycleWeapon(Math.sign(e.deltaY))
     lastWheel = e.timeStamp
@@ -112,6 +112,7 @@ export function input(canvas, callbacks = {}) {
   function activate(yaw, pitch, weapon = 2, flight = false, stow = false) {
     release()
     active = true
+    setGameModeActive(true)
     state.align(yaw, pitch)
     state.weapon = weapon
     state.stow = stow
@@ -122,6 +123,7 @@ export function input(canvas, callbacks = {}) {
   }
   function deactivate() {
     active = locked = false
+    setGameModeActive(false)
     release()
     touch.hide()
     Object.assign(canvas.style, old)

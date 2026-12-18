@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
@@ -74,7 +75,7 @@ export async function surveyGeometry(h, bytes) {
   return g
 }
 
-export function surveyAtlas(bitmap) {
+export function surveyAtlas(bitmap, options) {
   // Upload one still frame through texImage2D. The immutable sRGB subimage
   // path can stall a flight for >100 ms on Metal at 4K. Keep sRGB in the
   // actual storage so mips filter in linear light. Do not decode it twice.
@@ -85,24 +86,23 @@ export function surveyAtlas(bitmap) {
   map.flipY = false
   map.anisotropy = 4
   map.setFrame(bitmap)
-  map.addEventListener('dispose', () => bitmap.close())
-  return map
+  return releaseImageOnUpload(map, options?.onBeforeRelease)
 }
 
-async function decodedOrthophoto(image, decode) {
+async function decodedOrthophoto(image, decode, options) {
   // ImageBitmap ignores UNPACK_FLIP_Y_WEBGL. Keep north at V=1 through
   // the decode and retain the corresponding world-space registration.
   const bitmap = await decode.call(globalThis, image, {
     imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none'
   })
-  const map = surveyAtlas(bitmap)
+  const map = surveyAtlas(bitmap, options)
   map.flipY = true
   return map
 }
 
-export async function orthophotoTexture(texture, decode = globalThis.createImageBitmap) {
+export async function orthophotoTexture(texture, decode = globalThis.createImageBitmap, options) {
   if (typeof decode === 'function') {
-    try { return await decodedOrthophoto(texture.image, decode) }
+    try { return await decodedOrthophoto(texture.image, decode, options) }
     catch { /* Use the original image when bitmap options are unsupported. */ }
   }
   texture.colorSpace = T.SRGBColorSpace
@@ -111,21 +111,21 @@ export async function orthophotoTexture(texture, decode = globalThis.createImage
   return texture
 }
 
-export async function loadOrthophoto(url, loader, decode = globalThis.createImageBitmap, request = globalThis.fetch) {
+export async function loadOrthophoto(url, loader, decode = globalThis.createImageBitmap, request = globalThis.fetch, options) {
   if (typeof decode !== 'function' || typeof request !== 'function') {
-    return orthophotoTexture(await loader.loadAsync(url), decode)
+    return orthophotoTexture(await loader.loadAsync(url), decode, options)
   }
   // Passing a large HTMLImageElement to createImageBitmap can force a
   // synchronous decode. Both compressed photos can decode concurrently.
   const response = await request(url, { mode: 'same-origin' })
   if (!response.ok) return null
   const bytes = await response.blob()
-  try { return await decodedOrthophoto(bytes, decode) }
+  try { return await decodedOrthophoto(bytes, decode, options) }
   catch {
     // A browser may accept an image but reject the same WebP as a Blob.
     // Reuse the downloaded bytes and keep the original image fallback.
     const local = URL.createObjectURL(bytes)
-    try { return await orthophotoTexture(await loader.loadAsync(local), decode) }
+    try { return await orthophotoTexture(await loader.loadAsync(local), decode, options) }
     finally { URL.revokeObjectURL(local) }
   }
 }
@@ -135,11 +135,13 @@ export async function fetchSurvey(url, id, tier, signal) {
   if (!response.ok) throw new Error('District package is unavailable')
   const data = new Uint8Array(await response.arrayBuffer())
   const { h, mesh, atlas } = readHeader(data, id, tier)
-  const geometry = await surveyGeometry(h, mesh)
+  const meshBytes = mesh.slice()
+  const atlasBlob = new Blob([atlas], { type: 'image/webp' })
+  const geometry = await surveyGeometry(h, meshBytes)
   let bitmap
   try {
     signal.throwIfAborted()
-    bitmap = await createImageBitmap(new Blob([atlas], { type: 'image/webp' }), {
+    bitmap = await createImageBitmap(atlasBlob, {
       colorSpaceConversion: 'none', premultiplyAlpha: 'none'
     })
     signal.throwIfAborted()

@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 /*! Street names © OpenStreetMap contributors, ODbL 1.0.
  * https://www.openstreetmap.org/copyright • Geofabrik HK, 2026-12-16.
  */
@@ -49,5 +50,5 @@ export function signAtlas() {
   tex.magFilter=LinearFilter
   tex.minFilter=LinearMipmapLinearFilter
   tex.anisotropy=2
-  return tex
+  return releaseImageOnUpload(tex)
 }

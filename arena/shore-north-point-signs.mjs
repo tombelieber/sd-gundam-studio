@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import * as T from 'three'
 
 const GATE_RANGE_SQ = 58 * 58
@@ -88,7 +89,7 @@ function buildSignTexture() {
   tex.anisotropy = 4
   tex.flipY = true
   tex.needsUpdate = true
-  return tex
+  return releaseImageOnUpload(tex)
 }
 
 function buildSignMesh(signs) {

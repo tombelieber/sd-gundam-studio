@@ -59,6 +59,7 @@ export function reflections(context, sink) {
         const tail = volley ? .17 : ray.material === 'wall' ? .47 : .371
         const power = level * ray.gain * (volley ? .63 : 1)
         const echo = context.createBufferSource()
+        echo.onended = () => echo.disconnect()
         channel.preview = preview
         channel.source = preview ? echo : null
         echo.buffer = buffer

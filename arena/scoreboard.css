@@ -1,4 +1,7 @@
 .stand-root {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   --pad: clamp(8px, 2.2vw, 18px);
   --row: clamp(24px, 4.5dvh, 36px);
   --head: clamp(28px, 5.5dvh, 43px);

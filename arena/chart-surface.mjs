@@ -45,7 +45,7 @@ function drawRoads(scale,ox,oy){
 // Reuse the photo already decoded for the terrain. An ImageBitmap is
 // stored bottom-up for the GPU, the HTMLImageElement fallback is not.
 function drawPhoto(ctx,photo,sx,sy,scale){
-  const image=photo?.texture.image
+  const image=photo?.chartImage ?? photo?.texture?.image
   if(!image?.width)return false
   const [west,north,w,h]=photo.rect
   ctx.save()

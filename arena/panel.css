@@ -1,3 +1,4 @@
+input,textarea,[contenteditable="true"],#body .copy-line{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 :root{--safe-top:env(safe-area-inset-top,0px);--action:#16384f;--faint:#b8cbdb;--infield:#072234}
 :root[data-theme=light]{--bg:#f1f8ff;--text:#092236;--rule:#58799255;--link:#006584;--action:#daebfa;--faint:#40566b;--infield:#fff}
 @media(prefers-color-scheme:light){

@@ -1,3 +1,4 @@
+import { releaseImageOnUpload } from './texture-memory.mjs'
 import { CanvasTexture, MeshBasicMaterial, SRGBColorSpace } from 'three'
 
 // The lamp batch carries the lit fascia of each ferry gate. There is one
@@ -37,7 +38,7 @@ function signSheet() {
   const texture = new CanvasTexture(sheet)
   texture.colorSpace = SRGBColorSpace
   texture.anisotropy = 4
-  return texture
+  return releaseImageOnUpload(texture)
 }
 
 // Keep all four faces identical. This dial is a separate lens set inside
