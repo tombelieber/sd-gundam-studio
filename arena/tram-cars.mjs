@@ -1,0 +1,304 @@
+import * as T from 'three'
+import { tramBody, tramMotion } from './tram-motion.mjs'
+
+// 6th-generation Garaventa/CWA Peak Tram half-unit (coupled pair per lane).
+// Local origin: rail top halfway between bogies; +Z outer cab, -Z gangway, +Y up.
+const srgb = (hex) => {
+  const c = new T.Color(hex)
+  return [c.r ** 2.2, c.g ** 2.2, c.b ** 2.2]
+}
+
+const C = {
+  greenDark: srgb(0x185239),
+  greenBody: srgb(0x1f6b49),
+  greenMid: srgb(0x267d55),
+  greenMullion: srgb(0x144530),
+  gold: srgb(0xd9b866),
+  cream: srgb(0xf0ede2),
+  roofWhite: srgb(0xf2f1ea),
+  roofEdge: srgb(0xdcdbd2),
+  skirt: srgb(0x3f454b),
+  bogie: srgb(0x262b31),
+  steel: srgb(0x88929b),
+  buffer: srgb(0x2c3238),
+  bellows: srgb(0x22262b),
+  glass: srgb(0x1d3540),
+  skylight: srgb(0x1c2f3b),
+  interior: srgb(0x7a5c3a),
+  headLamp: srgb(0x282e34),
+  markerLamp: srgb(0x24292e),
+  signPanel: srgb(0x1c282e),
+}
+
+// Bit flags for face culling when emitting closed/semi-closed panels.
+const ALL_FACES = 63
+const NO_BOTTOM = 63 & ~8 // three BoxGeometry face order: +x,-x,+y,-y,+z,-z
+
+function buildHalfCarGeometry() {
+  const unit = new T.BoxGeometry(1, 1, 1).toNonIndexed()
+  const uPos = unit.getAttribute('position')
+  const uNrm = unit.getAttribute('normal')
+  const pos = []
+  const nrm = []
+  const col = []
+  const partAttr = []
+
+  // Emit an oriented sub-box with optional roof crown/taper on top (+Y) face.
+  function emitBox(cx, cy, cz, sx, sy, sz, color, kind = 0, doorDir = 0, sideSign = 0, {
+    faces = ALL_FACES,
+    taperXTop = 1,
+    taperZTop = 1,
+  } = {}) {
+    for (let i = 0; i < uPos.count; i++) {
+      const faceBit = 1 << Math.floor(i / 6)
+      if (!(faces & faceBit)) continue
+      const lx = uPos.getX(i)
+      const ly = uPos.getY(i)
+      const lz = uPos.getZ(i)
+      const top = ly > 0 ? 1 : 0
+      const wx = cx + lx * sx * (top ? taperXTop : 1)
+      const wy = cy + ly * sy
+      const wz = cz + lz * sz * (top ? taperZTop : 1)
+      pos.push(wx, wy, wz)
+      nrm.push(uNrm.getX(i), uNrm.getY(i), uNrm.getZ(i))
+      col.push(color[0], color[1], color[2])
+      partAttr.push(kind, doorDir, sideSign, 0)
+    }
+  }
+
+  // Dark underframe skirt, floor slab & haulage cable anchor (clear of rails y>=0.045)
+  emitBox(0, 0.088, -0.02, 0.516, 0.068, 3.13, C.skirt, 0)
+  emitBox(0, 0.132, 0.015, 0.548, 0.026, 3.20, C.skirt, 0)
+
+  // Bogies at z = ±1.11u with flanged wheels sitting cleanly on the +-0.1594u rails
+  for (const bz of [-1.11, 1.11]) {
+    emitBox(0, 0.056, bz, 0.44, 0.064, 0.48, C.bogie, 0, 0, 0, { faces: NO_BOTTOM })
+    for (const wz of [-0.175, 0.175]) {
+      emitBox(0, 0.042, bz + wz, 0.348, 0.036, 0.036, C.bogie, 0)
+      for (const side of [-1, 1]) {
+        emitBox(side * 0.1594, 0.048, bz + wz, 0.026, 0.084, 0.092, C.steel, 0)
+      }
+    }
+  }
+
+  // Coupled inner gangway accordion bellows (-Z end: -1.638..-1.565, strictly within -1.65)
+  for (let k = 0; k < 3; k++) {
+    const zc = -1.585 - k * 0.018
+    const wRib = k % 2 === 0 ? 0.328 : 0.308
+    const hRib = k % 2 === 0 ? 0.468 : 0.446
+    emitBox(0, 0.372, zc, wRib, hRib, 0.016, C.bellows, 0)
+  }
+  // Inner bulkhead frame & recessed end wall
+  emitBox(0, 0.372, -1.562, 0.544, 0.468, 0.028, C.greenDark, 0)
+
+  // Lower body apron in Heritage Peak Tram Green + Signature Gold Pinstripes
+  // Main central cab+saloon length z in [-1.55, +1.595]
+  emitBox(0, 0.210, 0.022, 0.552, 0.132, 3.146, C.greenBody, 0)
+  // Double champagne-gold waist stripe wrapping both sides and outer cab nose
+  emitBox(0, 0.264, 0.024, 0.556, 0.012, 3.152, C.gold, 0)
+  emitBox(0, 0.283, 0.024, 0.556, 0.008, 3.152, C.gold, 0)
+  // Crisp cream belt sill & upper cantrail trim below the panoramic glass
+  emitBox(0, 0.296, 0.024, 0.554, 0.012, 3.150, C.greenDark, 0)
+  emitBox(0, 0.592, 0.024, 0.554, 0.016, 3.148, C.cream, 0)
+
+  // Warm interior bulkhead core visible inside the panoramic glass & opened doorways
+  emitBox(0, 0.425, 0.01, 0.44, 0.26, 2.98, C.interior, 6)
+
+  // Corner & intermediate window pillars along both flanks (6 panoramic bays + central doorway)
+  // Bay walls: outer panels at |x| = 0.268 with flush dark green corner posts and narrow mullions
+  for (const side of [-1, 1]) {
+    const xGlass = side * 0.268
+    const xPillar = side * 0.272
+    // Corner and end pillars
+    for (const pz of [-1.525, 1.568]) {
+      emitBox(xPillar, 0.444, pz, 0.014, 0.284, 0.068, C.greenDark, 0)
+    }
+    // Mullion uprights framing the 6 bays + center vestibule doorway [-0.21, +0.21]
+    for (const mz of [-1.18, -0.85, -0.52, -0.22, 0.22, 0.54, 0.88, 1.22]) {
+      emitBox(xPillar, 0.444, mz, 0.012, 0.284, 0.026, C.greenMullion, 0)
+    }
+    // Continuous panoramic side glass for aft and fore window zones (leaving center doorway clear for moving doors)
+    emitBox(xGlass, 0.442, -0.875, 0.014, 0.276, 1.27, C.glass, 1)
+    emitBox(xGlass, 0.442, 0.885, 0.014, 0.276, 1.30, C.glass, 1)
+
+    // Sliding bi-parting doors (center z in [-0.205, +0.205]); each leaf slides by 0.11u on platform side
+    for (const dDir of [-1, 1]) {
+      const zLeaf = dDir * 0.102
+      // Lower green door panel (kind 3 = animated opaque frame)
+      emitBox(side * 0.274, 0.216, zLeaf, 0.010, 0.146, 0.198, C.greenMid, 3, dDir, side)
+      // Door vertical frame stile & gold stripe continuation
+      emitBox(side * 0.276, 0.264, zLeaf, 0.010, 0.012, 0.198, C.gold, 3, dDir, side)
+      emitBox(side * 0.276, 0.444, zLeaf + dDir * 0.092, 0.010, 0.284, 0.014, C.greenDark, 3, dDir, side)
+      // Tall door glass (kind 2 = animated glass)
+      emitBox(side * 0.273, 0.442, zLeaf, 0.010, 0.272, 0.184, C.glass, 2, dDir, side)
+    }
+  }
+
+  // Front cab face (+Z = +1.595)
+  // Panoramic 3-pane cab windscreen + narrow green vertical mullions
+  emitBox(0, 0.442, 1.594, 0.520, 0.278, 0.018, C.glass, 1)
+  for (const mx of [-0.092, 0.092]) {
+    emitBox(mx, 0.444, 1.601, 0.020, 0.286, 0.014, C.greenDark, 0)
+  }
+  // Cab eyebrow visor & illuminated destination indicator box inside top left windshield
+  emitBox(-0.145, 0.556, 1.588, 0.115, 0.036, 0.018, C.signPanel, 6)
+
+  // Classic 3-lamp circular light cluster + under-apron LED bar + twin round buffers
+  emitBox(0, 0.212, 1.600, 0.044, 0.044, 0.016, C.headLamp, 4) // Center main headlamp
+  for (const lx of [-0.088, 0.088]) {
+    emitBox(lx, 0.198, 1.600, 0.030, 0.030, 0.016, C.markerLamp, 5) // Twin outer markers / tail lamps
+  }
+  // Low white LED bar between buffers
+  emitBox(0, 0.132, 1.602, 0.072, 0.016, 0.014, C.headLamp, 4)
+  // Twin round rubber/steel cab buffers (strictly <= 1.634u)
+  for (const bx of [-0.148, 0.148]) {
+    emitBox(bx, 0.112, 1.616, 0.056, 0.048, 0.034, C.buffer, 0)
+  }
+
+  // Crowned roof profile (strictly <= 0.668u high, <= 0.278u half-width)
+  // Roof lower cornice plate
+  emitBox(0, 0.608, 0.024, 0.548, 0.018, 3.160, C.roofEdge, 0, 0, 0, { taperXTop: 0.96, taperZTop: 0.995 })
+  // Signature curved panoramic skylight flanks on both shoulders (y = 0.617..0.654)
+  for (const side of [-1, 1]) {
+    emitBox(side * 0.195, 0.634, 0.024, 0.118, 0.034, 3.136, C.skylight, 1, 0, 0, { taperXTop: 0.82, taperZTop: 0.992 })
+  }
+  // Central white roof spine crowned cleanly up to y = 0.668 (strictly inside 0.680u envelope!)
+  emitBox(0, 0.642, 0.024, 0.296, 0.050, 3.140, C.roofWhite, 0, 0, 0, { taperXTop: 0.84, taperZTop: 0.992 })
+  // Twin discrete under-crown air vents (keep max y = 0.667)
+  for (const vz of [-0.82, 0.82]) {
+    emitBox(0, 0.664, vz, 0.110, 0.008, 0.160, C.roofEdge, 0)
+  }
+
+  unit.dispose()
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new T.Float32BufferAttribute(nrm, 3))
+  geo.setAttribute('color', new T.Float32BufferAttribute(col, 3))
+  geo.setAttribute('partAttr', new T.Float32BufferAttribute(partAttr, 4))
+  geo.computeBoundingBox()
+  geo.computeBoundingSphere()
+  return geo
+}
+
+export function tramCars() {
+  const geo = buildHalfCarGeometry()
+  const stateBuf = new Float32Array(16)
+  const carState = new T.InstancedBufferAttribute(stateBuf, 4)
+  carState.setUsage(T.DynamicDrawUsage)
+  geo.setAttribute('aCarState', carState)
+
+  const uNight = { value: 0 }
+  const mat = new T.MeshLambertMaterial({ vertexColors: true })
+  mat.customProgramCacheKey = () => 'peakTramCar_v1'
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = uNight
+    shader.vertexShader =
+      `attribute vec4 partAttr;
+attribute vec4 aCarState;
+varying vec4 vTramPart;
+varying vec4 vTramState;
+varying vec3 vTramLocal;\n` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vTramPart = partAttr;
+vTramState = aCarState;
+if ((partAttr.x > 1.5 && partAttr.x < 3.5) && (partAttr.z * aCarState.z > 0.5)) {
+  transformed.z += partAttr.y * aCarState.y * 0.105;
+}
+vTramLocal = transformed;`
+      )
+    shader.fragmentShader =
+      `uniform float uNight;
+varying vec4 vTramPart;
+varying vec4 vTramState;
+varying vec3 vTramLocal;\n` +
+      shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+{
+  float kind = floor(vTramPart.x + 0.5);
+  float nightGlow = clamp(uNight * 1.15 + 0.12, 0.0, 1.0);
+  if (kind == 1.0 || kind == 2.0) {
+    float fresnel = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
+    float bay = 0.72 + 0.28 * sin(vTramLocal.z * 11.2);
+    float seatWarmth = smoothstep(0.56, 0.30, vTramLocal.y);
+    vec3 skyTint = vec3(0.06, 0.12, 0.15) * (0.35 + fresnel) * (1.0 - uNight * 0.65);
+    vec3 cabinWarm = vec3(0.88, 0.62, 0.28) * nightGlow * (0.32 + 0.58 * seatWarmth) * bay;
+    if (vTramLocal.y > 0.595) cabinWarm *= 0.45;
+    totalEmissiveRadiance += skyTint + cabinWarm;
+  } else if (kind == 4.0) {
+    float lead = clamp(vTramState.x, 0.0, 1.0);
+    float dwellGlow = (1.0 - abs(vTramState.x)) * 0.28;
+    totalEmissiveRadiance += vec3(1.55, 1.48, 1.25) * (0.95 * lead + dwellGlow) * (0.55 + 0.75 * uNight);
+  } else if (kind == 5.0) {
+    float tail = clamp(-vTramState.x, 0.0, 1.0);
+    float lead = clamp(vTramState.x, 0.0, 1.0);
+    vec3 tailRed = vec3(2.4, 0.03, 0.02) * tail * (0.85 + 0.55 * uNight);
+    vec3 leadMark = vec3(1.10, 1.05, 0.85) * lead * 0.65 * (0.55 + 0.65 * uNight);
+    vec3 idleAmber = vec3(0.65, 0.42, 0.14) * (1.0 - abs(vTramState.x)) * 0.4 * (0.55 + 0.65 * uNight);
+    totalEmissiveRadiance += tailRed + leadMark + idleAmber;
+  } else if (kind == 6.0) {
+    float doorway = 1.0 - smoothstep(0.18, 0.34, abs(vTramLocal.z));
+    totalEmissiveRadiance += vec3(0.85, 0.64, 0.32) * (0.12 + 0.72 * nightGlow + 0.38 * doorway * vTramState.y);
+  }
+}`
+      )
+  }
+
+  const mesh = new T.InstancedMesh(geo, mat, 4)
+  mesh.name = 'Peak Tram • 6th-generation funicular fleet'
+  mesh.castShadow = false
+  mesh.receiveShadow = true
+  mesh.frustumCulled = false
+  mesh.userData.noReflection = true
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+
+  const mPose = {}
+  const bPose = {}
+  const euler = new T.Euler(0, 0, 0, 'YXZ')
+  const quat = new T.Quaternion()
+  const posVec = new T.Vector3()
+  const one = new T.Vector3(1, 1, 1)
+  const mat4 = new T.Matrix4()
+
+  function update(simTime = 0, weather = null) {
+    const t = Number.isFinite(simTime) ? simTime : 0
+    uNight.value = Math.max(weather?.night ?? 0, (weather?.rain ?? 0) * 0.48)
+    let idx = 0
+    for (let lane = 0; lane < 2; lane++) {
+      tramMotion(t, lane, mPose)
+      for (let unit = 0; unit < 2; unit++) {
+        tramBody(lane, mPose.s, unit, bPose)
+        // unit 1 outer cab (+Z) faces downhill (+T); unit 0 outer cab (+Z) faces uphill (-T).
+        if (unit === 1) euler.set(bPose.pitch, bPose.yaw, 0, 'YXZ')
+        else euler.set(-bPose.pitch, bPose.yaw + Math.PI, 0, 'YXZ')
+        quat.setFromEuler(euler)
+        posVec.set(bPose.x, bPose.y, bPose.z)
+        mat4.compose(posVec, quat, one)
+        mesh.setMatrixAt(idx, mat4)
+
+        const isLeading = mPose.dwell
+          ? 0
+          : mPose.direction > 0
+            ? (unit === 1 ? 1 : -1)
+            : (unit === 0 ? 1 : -1)
+        // Platform (-rx side): unit 1 has local +X = -rx, unit 0 has local +X = +rx.
+        const doorSideSign = unit === 1 ? 1 : -1
+        const o = idx * 4
+        stateBuf[o] = isLeading
+        stateBuf[o + 1] = mPose.doors
+        stateBuf[o + 2] = doorSideSign
+        stateBuf[o + 3] = mPose.dwell ? 0 : 1
+        idx++
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true
+    carState.needsUpdate = true
+  }
+
+  update(0, null)
+  mesh.userData.update = update
+  mesh.userData.setQuality = () => {}
+  return mesh
+}

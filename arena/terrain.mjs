@@ -12,6 +12,8 @@ import {outcrops} from './terrain-outcrop.mjs'
 import {hillDetails} from './terrain-details.mjs'
 import { peakWays } from './peak-ways.mjs'
 import { peakGrade } from './peak-grade.mjs'
+import { tramCars } from './tram-cars.mjs'
+import { tramStops } from './tram-stops.mjs'
 
 const clamp = T.MathUtils.clamp
 
@@ -117,7 +119,7 @@ export function terrain(scene, ortho) {
   const housing=districts(group,ortho,twilight,shade)
   const roads=approaches(twilight,shade)
   group.add(roads.mesh)
-  let summitStreets, summitQuality=0
+  let summitStreets, summitCars, summitStops, summitQuality=0
   const foothills = mountainMesh(0,material,shade)
   group.add(foothills, mountainMesh(1,material,shade), horizon(material), port(twilight))
   const details = hillDetails(group,shade,sunlight)
@@ -132,10 +134,16 @@ export function terrain(scene, ortho) {
       cliffs.userData.surveyPeak(active)
       if (active && !summitStreets) {
         summitStreets = peakWays()
+        summitCars = tramCars()
+        summitStops = tramStops()
         summitStreets.userData.setQuality(summitQuality)
-        group.add(summitStreets)
+        summitCars.userData.setQuality(summitQuality)
+        summitStops.userData.setQuality(summitQuality)
+        group.add(summitStreets, summitCars, summitStops)
       }
       if (summitStreets) summitStreets.visible = active
+      if (summitCars) summitCars.visible = active
+      if (summitStops) summitStops.visible = active && summitQuality >= 1
       const g = foothills.geometry
       const offset = active ? foothills.userData.summitOffset : 0
       g.setDrawRange(offset, active ? g.index.count - offset : foothills.userData.ordinaryCount)
@@ -143,16 +151,28 @@ export function terrain(scene, ortho) {
     setQuality(q) {
       summitQuality=q
       summitStreets?.userData.setQuality(q)
+      summitCars?.userData.setQuality(q)
+      if (summitStops) {
+        summitStops.userData.setQuality(q)
+        if (!summitStreets?.visible) summitStops.visible = false
+      }
       cliffs.visible=q!==0
       roads.mesh.visible=q!==0
       housing.setQuality(q)
       details.setQuality(q)
     },
-    update(t,dt,camera,weather) {
+    update(t,dt,camera,weather,state) {
       rain.value=weather?.wet ?? 0
       roads.clock.value=t
       if(weather?.sun) sunlight.value.set(weather.sun.x,weather.sun.y,weather.sun.z,1-(weather.cloud??0)*.74)
       twilight.value=T.MathUtils.smoothstep(weather?.night ?? 0,.46,.94)
+      if (summitCars?.visible) {
+        const simTime = Number.isFinite(state?.tramTime) ? state.tramTime : (Number.isFinite(state?.time) ? state.time : t)
+        summitCars.userData.update(simTime, weather)
+      }
+      if (summitStops?.visible) {
+        summitStops.userData.setNight(Math.max(weather?.night ?? 0, (weather?.rain ?? 0) * 0.48))
+      }
       details.update(t,camera,weather)
     },
     dispose() {
