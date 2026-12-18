@@ -116,7 +116,9 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
 
   function wings(e,t,anchor){
     const life=.423
-    if(t>=life||e.rank||e.preview||(e.self&&cockpit.value))return
+    if(t>=life||e.rank||e.preview)return
+    const inside=!!(e.self&&cockpit.value)
+    const slim=inside?.66:1
     const power=drop(t,.225,life)
     const arcEnd=e.to
     for(let k=0;k<8;k++){
@@ -130,13 +132,15 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
       a.lerpVectors(start,arcEnd,ease((t-.225)/(.96*(life-.225))))
-      sprite(start,.54,.48,beam,power*1.3,1)
-      ring(c.copy(start).addScaledVector(axis,.24),.34*ease(t/.16),.045,beam,power*.78,right,across)
-      line(a,arcEnd,.28,.17,beam,power*.65,power*.45)
-      line(a,arcEnd,.11,.075,jadeWhite,power*1.45,power*1.22)
+      sprite(start,.54*slim,.48*slim,beam,power*1.3,1)
+      ring(c.copy(start).addScaledVector(axis,.24*slim),.34*slim*ease(t/.16),.045*slim,beam,power*.78,right,across)
+      line(a,arcEnd,.28*slim,.17*slim,beam,power*.65,power*.45)
+      line(a,arcEnd,.11*slim,.075*slim,jadeWhite,power*1.45,power*1.22)
     }
-    ring(e.body,2.7*ease(t/.34),.082,e.enemy?coral:amber,power*.55,e.right,up)
-    ring(e.body,4.8*ease(t/.41),.072,e.enemy?rose:ice,power*.46,e.right,up)
+    if(!inside){
+      ring(e.body,2.7*ease(t/.34),.082,e.enemy?coral:amber,power*.55,e.right,up)
+      ring(e.body,4.8*ease(t/.41),.072,e.enemy?rose:ice,power*.46,e.right,up)
+    }
   }
 
   function discharge(e,t){
@@ -180,7 +184,7 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
     }
     if(full&&!e.rank){
-      if(!e.preview&&!(e.self&&cockpit.value))wings(e,t)
+      if(!e.preview)wings(e,t)
       else ring(e.body,4.29*ease(t/.41),.094,e.enemy?coral:ice,power*.77,e.right,up)
     }
   }

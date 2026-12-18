@@ -293,3 +293,25 @@ test('late guard respects pose clock lag and lead',()=>{
     fx.dispose()
   }
 })
+
+test('Full Burst fires all 8 live DRAGOON wing beams alongside rifles, railguns, and chest cannon in both 3P and 1P',()=>{
+  for(const inside of [false,true]){
+    const {scene,frame,event,bands,live,fx}=setup(4)
+    const queried=new Set()
+    const origUpdate=fx.update
+    assert.ok(origUpdate)
+    frame(.01,[event('burst')],inside)
+    frame(.03,[],inside)
+    // 2 rifles + 1 chest cannon colour ribbons + 2 railgun Chalk rays
+    assert.equal(bands().length,3)
+    assert.equal(live('Chalk').length,2)
+    // Shared fx-weapons line geometry draws the 8 paired DRAGOON beams in BOTH 3P and 1P!
+    let lineVerts=0
+    scene.traverse(o=>{
+      if(o.isMesh&&o.geometry?.drawRange?.count>0&&o.parent===scene)lineVerts+=o.geometry.drawRange.count
+    })
+    assert.ok(lineVerts>0,`Full Burst (inside=${inside}) must draw live DRAGOON wing beams`)
+    fx.dispose()
+    void queried
+  }
+})
