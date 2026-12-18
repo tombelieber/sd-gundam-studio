@@ -35,11 +35,18 @@ test('landmark profiles share the survey pass and retain destruction on colour a
     assert.match(depth.fragmentShader, /surfaceDamage = breachAt\(vBreachPoint,true\)/)
     assert.ok(frag.indexOf('float nfLine(') >= 0)
     assert.ok(frag.indexOf('float nfLine(') < frag.indexOf('vec3 hallRoof('))
-    for (const name of ['bankTruss', 'ifcBlades', 'towerFrame', 'hallRoof', 'hallSoffit']) {
+    for (const name of ['bankWeb', 'bankTruss', 'ifcBlades', 'ifcFrame', 'iccFrame', 'hallRoof', 'hallSoffit']) {
       assert.equal(frag.split(name+'(').length, 3, name+' must be defined and called once')
       assert.ok(!depth.fragmentShader.includes(name+'('))
     }
-    assert.ok(frag.indexOf('result = bankTruss(') < frag.indexOf('gl_FragColor.rgb = breachFinish('))
+    // Each tower starts with the current reflection and room lighting.
+    const finish = frag.indexOf('vec3 result = mix(base,finish,layer)')
+    const damage = frag.indexOf('gl_FragColor.rgb = breachFinish(')
+    assert.ok(finish >= 0)
+    for (const name of ['bankTruss', 'ifcFrame', 'iccFrame']) {
+      const profile = frag.indexOf('result = '+name+'(result,')
+      assert.ok(finish < profile && profile < damage, name+' must preserve glass and precede damage')
+    }
     weather.update(scene, {night:1, wet:.73}, 40)
     assert.equal(uniforms.climate.value.y, 1)
     assert.equal(uniforms.climate.value.w, .73)

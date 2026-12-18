@@ -87,9 +87,9 @@ const light = /* glsl */`
     if (feature) base += albedo * lamp * vec3(.35,.27,.16);
     if (ifc && vPoint.y>75.5) base = ifcBlades(base,albedo,n,lamp,footprint3.y);
     float steel = hsbc ? hsbcMasts(base,albedo,n,lamp) : 0.;
-    // The photographed lattice otherwise bleeds across the live glazing.
+    // Replace only the soft lattice in the survey, keeping the surrounding reflections.
     bool truss = bank && vPoint.y>5.5 && vPoint.y<62.38 && abs(n.y)<.06;
-    if (truss) base *= .18;
+    float web = truss ? bankWeb() : 1.;
     #ifdef SURVEY_LOTS
       vFace = n;
       base += streetLight(range);
@@ -132,7 +132,7 @@ const light = /* glsl */`
     if (hotelEast) window = .96;
     if (jardine) window = 1.;
     if (hall) window = max(window,.87*darkPanel);
-    if (truss) window = 1.;
+    if (truss) window = mix(1.,max(window,.50),smoothstep(.21,.44,web));
     bool lobby = podium && height<1.13;
     if (podium) window = max(window,soft*(lobby?.94:.78+.15*blue));
     float layer = wall * mix(smoothstep(.36,1.9,height),smoothstep(.01,.10,height),podium?soft:0.) * window;
@@ -141,6 +141,11 @@ const light = /* glsl */`
     vec2 origin = ifc ? vec2(-148.78,126.28) : icc ? vec2(-129.33,-274.14) : vec2(0.);
     // Align transoms with the strongest vertical repeats measured on the source facades.
     vec2 pitch = ifc ? vec2(.309,.877) : icc ? vec2(.316,.797) : hotel ? vec2(.53,.70) : vec2(.33+.09*seed,.72+.078*seed);
+    if (truss) {
+      // Eighteen bays per half-span, two lites per storey.
+      origin = bankCentre;
+      pitch = vec2(5.20/18.,.65);
+    }
     if (centre) pitch = vec2(.361,.740);
     if (atelier) pitch = vec2(.301,.689);
     if (plaza) pitch = vec2(.318,.723);
@@ -159,6 +164,7 @@ const light = /* glsl */`
     if (hall) pitch = vec2(.425,.75);
     if (lobby) pitch = vec2(.59,1.13);
     vec2 uv = vec2(dot(vPoint.xz-origin,tangent),(lobby?.13:ifc?.173:atelier?.103:0.)-vPoint.y)/pitch;
+    if (truss) uv.y += .02/pitch.y;
     if (exchange) uv.y = exchangeLevel(vPoint.y);
     if (jardine) {
       float aligned = abs(dot(tangent,vec2(.8481,.5298)));
@@ -317,7 +323,7 @@ const light = /* glsl */`
       float glazingAmount = tower?.63:hall?.68:hotel?.49:.56;
       if (ifc||icc) glazingAmount = .89;
       if (admiralty) glazingAmount = .76;
-      if (bank||hsbc) glazingAmount = truss ? .88 : .54;
+      if (bank||hsbc) glazingAmount = .54;
       vision = vision*side + base*(tower?.065:.17);
       bool ccb = abs(kind-21.)<.1;
       vision += vec3(1.,.83,.61)*flare*(1.-cloud)*1.24;
@@ -358,13 +364,13 @@ const light = /* glsl */`
     if ((ifc || icc) && vPoint.y>8.) {
       vec2 pixel = max(footprint*pitch*1.85,vec2(.002));
       float flank = gaze.x/max(.28,facing);
-      result = towerFrame(result,ifc,flank,max(0.,dot(n,districtSun)),lamp,pixel);
+      float sun = max(0.,dot(n,districtSun));
+      if (ifc) result = ifcFrame(result,flank,sun,lamp,pixel);
+      else result = iccFrame(result,sun,lamp,pixel,view.y);
     }
     if (truss) {
       float width = max(footprint3.y,max(footprint3.x,footprint3.z));
-      vec3 blueGlass = result*vec3(.53,.76,.97);
-      blueGlass += vec3(.065,.09,.11)*(1.-clear)*detail*daylight;
-      result = bankTruss(blueGlass,n,lamp,width);
+      result = bankTruss(result,web,n,base,lamp,width,uv,footprint);
     }
     return centre ? centreLights(result,vPoint.y,lamp) : result;
   }
@@ -419,7 +425,7 @@ export function districtWeather(shared) {
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1
     if (lots) mat.defines.SURVEY_LOTS = 1
-    mat.customProgramCacheKey = () => 'harbour-survey-v14-' + interiors + '-' + lots
+    mat.customProgramCacheKey = () => 'harbour-survey-v15-' + interiors + '-' + lots
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms)
       shader.vertexShader = varying + vertex + shader.vertexShader.replace('#include <begin_vertex>', locate)
