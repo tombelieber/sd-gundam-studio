@@ -77,7 +77,7 @@ export function forearms(world,assets){
         node.matrixWorldNeedsUpdate=true
       }
     }
-    panel(quiet?0:Math.min(.62,gear.shield*.45),time)
+    panel(quiet?0:Math.min(.40,gear.shield*.30),time)
   }
   for(const asset of assets)if(asset)geometries.set(asset,sections(asset))
   for(const side of ['L','R']){
