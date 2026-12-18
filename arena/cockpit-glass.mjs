@@ -107,9 +107,9 @@ const dropFragment=`
       color=texture2D(outside,clamp(samplePoint,.001,.999)).rgb;
     }
     float focus=smoothstep(.12,.67,-d.y);
-    color=color*(1.-.84*r2)+vec3(.19,.25,.29)*focus+vec3(1.6,1.6,1.51)*glint;
-    color+=vec3(.26,.32,.48)*climate.w;
-    gl_FragColor=vec4(color,edge*min(1.,fill+.16));
+    color=color*(1.-.38*r2)+vec3(.12,.16,.19)*focus*fill+vec3(.65,.68,.72)*glint*fill;
+    color+=vec3(.18,.22,.32)*climate.w*fill;
+    gl_FragColor=vec4(color,edge*clamp(fill,0.,1.));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

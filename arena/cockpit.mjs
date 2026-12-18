@@ -244,8 +244,8 @@ function interior(){
     u.arms.value.set(+(!!(p.guard&1)),+(!!(p.guard&2)))
     u.climate.value.set(w.rain,w.cloud,w.night,w.lightning)
     const wind=w.windX*camera.matrixWorld.elements[0]+w.windZ*camera.matrixWorld.elements[2]
-    // Residual water remains at the seal after the downpour ends.
-    const wet=smoothstep(w.wet??0,.57,.86)
+    // Residual water remains at the seal briefly after a downpour ends.
+    const wet=smoothstep(w.wet??0,.74,.95)
     u.flow.value.set(reduced?0:t,wind*.009,-.186+drive*.365,wet)
     const panorama=world.environment
     const photo=!!panorama?.isTexture&&!panorama.isCubeTexture&&!panorama.isRenderTargetTexture
