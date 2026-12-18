@@ -180,7 +180,7 @@ export function effects(scene,getAnchor,optics) {
         const source=state.players[e.id]
         const handled=optics?.paint(e,e.age,source,getAnchor)
         if(!handled||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source)
-        else if(e.type==='burst'&&!cockpit)paint.wings?.(e,e.age)
+        else if(e.type==='burst'&&!cockpit)paint.wings?.(e,e.age,getAnchor)
         if(e.surface){
           const elapsed=e.age-arsenal[e.weapon].flight
           if(elapsed>=0)strike.draw(e,elapsed)

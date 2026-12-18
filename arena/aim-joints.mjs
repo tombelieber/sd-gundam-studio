@@ -84,7 +84,7 @@ export function sightJoints(){
       swing(n['Offset.R'],a.railR,down,row(2),weight)
       swing(n['Offset.L'],a.railL,down,row(3),weight)
     }
-    if((w===6||w===3)&&active.clip==='Aurora'){
+    if(((w===6||w===3)&&active.clip==='Aurora')||(w===4&&active.clip==='Corona')){
       for(let i=0;i<8;i++){
         const suffix=(i>>1)+'.'+(i%2?'L':'R')
         const node=n['Plume'+suffix]

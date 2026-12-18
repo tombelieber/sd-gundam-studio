@@ -114,27 +114,29 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
     }
   }
 
-  function wings(e,t){
+  function wings(e,t,anchor){
     const life=.423
     if(t>=life||e.rank||e.preview||(e.self&&cockpit.value))return
     const power=drop(t,.225,life)
     const arcEnd=e.to
     for(let k=0;k<8;k++){
       const side=k%2?-1:1,row=k>>1
-      start.copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
+      const live=anchor?.(e.id,hardpoints[5+k])
+      if(live)start.copy(live)
+      else start.copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
         .addScaledVector(up,3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
       const beam=e.enemy?coral:row%2?jade:mint
       axis.subVectors(arcEnd,start).normalize()
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
       a.lerpVectors(start,arcEnd,ease((t-.225)/(.96*(life-.225))))
-      sprite(start,1.05,.92,beam,power*1.45,1)
-      ring(c.copy(start).addScaledVector(axis,.35),.52*ease(t/.16),.055,beam,power*.85,right,across)
-      line(a,arcEnd,.32,.19,beam,power*.68,power*.48)
-      line(a,arcEnd,.13,.085,jadeWhite,power*1.48,power*1.25)
+      sprite(start,.54,.48,beam,power*1.3,1)
+      ring(c.copy(start).addScaledVector(axis,.24),.34*ease(t/.16),.045,beam,power*.78,right,across)
+      line(a,arcEnd,.28,.17,beam,power*.65,power*.45)
+      line(a,arcEnd,.11,.075,jadeWhite,power*1.45,power*1.22)
     }
-    ring(e.body,2.7*ease(t/.34),.11,e.enemy?coral:amber,power*.92,e.right,up)
-    ring(e.body,4.8*ease(t/.41),.098,e.enemy?rose:ice,power*.82,e.right,up)
+    ring(e.body,2.7*ease(t/.34),.082,e.enemy?coral:amber,power*.55,e.right,up)
+    ring(e.body,4.8*ease(t/.41),.072,e.enemy?rose:ice,power*.46,e.right,up)
   }
 
   function discharge(e,t){

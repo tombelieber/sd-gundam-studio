@@ -1,10 +1,11 @@
-import { MathUtils } from 'three'
+import { MathUtils, Matrix4, Vector3 } from 'three'
 import { capture, restore, blend, record } from './articulation.mjs'
 import { contactTime } from './gesture.mjs'
 import { armTravel, gripWeight } from './weapon-blend-steps.mjs'
 
 const {smoothstep}=MathUtils
 const sides=['L','R']
+const burstHalo=[[3.1,6.4,.6],[6.4,4.6,1.4],[7.6,1.9,1.8],[6.2,-.5,1.2]]
 const rifle=id=>id==='twin'||id==='right'||id==='left'
 const arm=/^(Upper arm|Shoulder|Elbow|Wrist|Guard|Finger)/
 const frameCache=new WeakMap()
@@ -40,6 +41,8 @@ export function weaponBlend(rig,asset,studio) {
   const brace=bones.filter(b=>/^(ZGMF|Helmet|Pelvis|Thigh|Ankle|Knee|Skirt|Rear flap)/.test(b.name))
   const outside=bones.filter(b=>!/^(Upper arm|Elbow|Wrist)/.test(b.name))
   const spare=bones.filter(b=>arm.test(b.name)||/^(Set\.|Clasp|Slide|Extension)/.test(b.name))
+  const plumes=bones.filter(b=>/^Plume[0-3]\./.test(b.name)).map(b=>({b,row:Number(b.name[5]),side:b.name.endsWith('.L')?1:-1}))
+  const _inv=new Matrix4(),_pos=new Vector3()
   const {mix,stage}=armTravel(n)
   const initial=capture(bones),last=capture(bones)
   let prior='',lead='R',since=0,length=0,advance=0
@@ -130,6 +133,22 @@ export function weaponBlend(rig,asset,studio) {
       const kick=smoothstep(act.elapsed,0,.043)*(1-smoothstep(act.elapsed,.043,.219))
       n['ZGMF-X20A'].rotateX(-.084*kick)
       n.Helmet.rotateX(.056*kick)
+    }
+    if(shot&&f.id==='burst'&&act&&act.elapsed>=0&&n['ZGMF-X20A']){
+      const deploy=smoothstep(act.weight,0,.35)
+      const body=n['ZGMF-X20A']
+      body.updateMatrixWorld(true)
+      for(const {b,row,side} of plumes){
+        const [hx,hy,hz]=burstHalo[row]
+        _pos.set(side*hx,hy,hz).applyMatrix4(body.matrixWorld)
+        if(b.parent){
+          _inv.copy(b.parent.matrixWorld).invert()
+          _pos.applyMatrix4(_inv)
+        }
+        b.position.lerp(_pos,deploy)
+        b.scale.lerp(book.salvo[b.name][2],deploy)
+      }
+      body.updateMatrixWorld(true)
     }
     record(bones,last)
   }
