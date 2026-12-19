@@ -9,7 +9,10 @@ const at=(x,y,z)=>({x,y,z})
 test('the ferry channel clears a sightline under the real span and retains the elevated deck',()=>{
   const air=freeAirspace()
   const a=at(694,.6,-52),b=at(694,.6,-70)
-  assert.ok(obstruction(a,b)<1)
+  // A bullet can also fly below the deck outside the detailed flight
+  // district. The ordinary follow camera retains its conservative margin.
+  near(obstruction(a,b),1)
+  assert.ok(obstruction(a,b,.31)<1)
   for(const pad of [0,.31])near(obstruction(a,b,pad,[],air),1)
   near(floorAt(694,-58,0,[],Infinity,3.2,air),2.798)
   near(ceilingAt(694,-58,.92,[],-1,air),2.598)

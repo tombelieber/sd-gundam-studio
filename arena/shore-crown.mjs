@@ -182,7 +182,7 @@ export function closeTrees(group,trees,sites,wind,random) {
         transformed.x += .012*sin(phase+16.*position.x)*top;
         transformed.y += .055*sin(position.z*16.+age*31.)*top;
       }
-      if (instanceMatrix[1].y < .7 * length(instanceMatrix[0].xz)) {
+      if (length(instanceMatrix[1].xyz) < .7 * length(instanceMatrix[0].xyz)) {
         transformed.y = max(0., 1.42*transformed.y-.4);
       }
     `)
@@ -223,9 +223,18 @@ export function closeTrees(group,trees,sites,wind,random) {
     near.castShadow=q===2
     if(!q)clear()
   }
-  function update(camera) {
+  function update(camera,changed=false) {
     if(!quality||!camera?.position)return clear()
-    if(last.distanceToSquared(camera.position)<1.38)return
+    if(last.distanceToSquared(camera.position)<1.38) {
+      if(changed && near.visible) {
+        for(let k=0;k<near.count;k++) {
+          trees.getMatrixAt(matches[k].i,transform)
+          near.setMatrixAt(k,transform)
+        }
+        uploadRange(near.instanceMatrix,near.count*16)
+      }
+      return
+    }
     last.copy(camera.position)
     const radius=quality===2?32:17
     const radius2=radius*radius

@@ -1,4 +1,4 @@
-import { mergeDamage } from './network-damage.mjs'
+import { damageBytes, damagePairs as pairCount, mergeDamage, readDamage, writeDamage } from './network-damage.mjs'
 import { clashBounds } from './clash-site.mjs'
 
 export const BINARY_CMD_MAGIC = 0xb3
@@ -157,7 +157,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
       if (e[EVENT_EXTRA_KEYS[k]] != null) size += 4
     }
   }
-  if (changes?.length) size += (changes.length / 2) * 6
+  size += damageBytes(changes)
 
   const buf = new ArrayBuffer(size)
   const bytes = new Uint8Array(buf)
@@ -174,7 +174,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
   v.setUint8(26, (+!!state.contested) | (!!state.overtime << 1) | (modeBits << 2) | (!!state.pvp << 4))
   v.setUint8(27, players.length)
   v.setUint16(28, events.length, true)
-  v.setUint16(30, changes ? changes.length >> 1 : 0, true)
+  v.setUint16(30, pairCount(changes), true)
 
   let off = 32
   for (let i = 0; i < players.length; i++) {
@@ -230,12 +230,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
     }
   }
 
-  if (changes?.length) {
-    for (let i = 0; i < changes.length; i += 2) {
-      v.setUint32(off, changes[i], true); off += 4
-      v.setUint16(off, changes[i + 1], true); off += 2
-    }
-  }
+  if (changes) off = writeDamage(v,off,changes)
   return bytes.subarray(0, off)
 }
 
@@ -315,14 +310,7 @@ export function decodeBinaryFrame(data, previousDamage) {
     events[i] = ev
   }
 
-  let changes = null
-  if (damagePairs > 0) {
-    changes = new Array(damagePairs * 2)
-    for (let i = 0; i < changes.length; i += 2) {
-      changes[i] = v.getUint32(off, true); off += 4
-      changes[i + 1] = v.getUint16(off, true); off += 2
-    }
-  }
+  const changes = readDamage(v,off,damagePairs)
 
   return {
     time, remaining, score, owner, capture, contested, overtime, winner,

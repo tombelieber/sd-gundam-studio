@@ -175,6 +175,20 @@ test('moored typhoon shelter boats sink, char, omit when sunk, and respawn on be
   assert.ok(Math.abs(respawned.y-seaLevel)<.5)
   assert.ok(respawned.color.r>.7)
 
+  // A networked wreck follows the room clock even if the pilot turns away
+  // mid-sink, pauses rendering or enters the harbour after the blast.
+  const stamp=[[id,hp,undefined,5000]]
+  model.update(51,0,camera,storm,{time:51,damageChunks:stamp})
+  const at51=findBoat().y
+  model.update(53,2,camera,storm,{time:51,damageChunks:stamp})
+  assert.equal(findBoat().y,at51)
+  camera.position.set(0,150,0)
+  model.update(54,.01,camera,storm,{time:54,damageChunks:stamp})
+  assert.equal(shelter.visible,false)
+  camera.position.set(p.x,seaLevel+4,p.z+6)
+  model.update(55,.01,camera,storm,{time:55,damageChunks:stamp})
+  assert.equal(findBoat(),null)
+
   model.dispose()
   assert.equal(scene.children.length,0)
 })

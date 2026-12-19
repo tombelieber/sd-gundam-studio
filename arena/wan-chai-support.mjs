@@ -26,7 +26,7 @@ function bearing(a,b) {
 
 // Apply the storey's two-thirds failure rule to the supported area.
 // A hit on the roof alone never travels down through the deck.
-export function dropPanels(g,id,broken,write) {
+export function dropPanels(g,id,support,write) {
   const range=id===30310 ? crown : panels.get(g.site.lot)
   if(!range) return
   const lost=chunkById(id)
@@ -39,7 +39,7 @@ export function dropPanels(g,id,broken,write) {
       if(!bay) continue
       const area=bearing(bay,roof)
       total+=area
-      if(area && !broken(j)) remaining+=area
+      if(area) remaining+=area*support(bay,roof)
     }
     if(remaining*3<=total) write(i,roof.hp,gridForId(i))
   }

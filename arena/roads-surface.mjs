@@ -5,12 +5,12 @@ import { seaFront, portalPier, spanFace } from './roads-span.mjs'
 import * as T from 'three'
 import { asphalt } from './roads-markings.mjs'
 import { roadJunctions } from './roads-junctions.mjs'
-import { roadIndex } from './roads-index.mjs'
+import { pierFoot, pierPlan } from './road-piers.mjs'
 import { lightingPlan } from './roads-furniture.mjs'
 
 function bridgeWorks(network) {
-  const height = roadIndex(network)
-  const stone = [], shade = []
+  const select=pierPlan(network)
+  const stone = [], shade = [], anchors=[]
   const footing = new T.BoxGeometry().toNonIndexed().getAttribute('position')
   function face(a,b,c,d,k) {
     stone.push(...a,...b,...c,...c,...d,...a)
@@ -19,7 +19,7 @@ function bridgeWorks(network) {
   function pillar(p) {
     const top=p.y-.17
     if(p.slab)capFaces(eastCap(p),face)
-    const foot=p.foot??p.ground
+    const foot=pierFoot(p)
     const h=top-foot
     for (let j=0;j<footing.count;j++) {
       stone.push(p.x+.31*footing.getX(j),foot+h*(footing.getY(j)+.5),p.z+.31*footing.getZ(j))
@@ -27,12 +27,14 @@ function bridgeWorks(network) {
     }
   }
   function add(path) {
-    let prev, next = 5
+    let prev
+    const posts=select(path)
     for (const p of path) {
-      if (p.y>p.ground+.58 && p.s>=next && height(p.x,p.z,.24,p.y-.48)===-Infinity) {
-        if (seaFront(p) && p.y-p.ground>.68) portalPier(p,face)
+      if (posts.has(p)) {
+        const first=stone.length/3
+        if (seaFront(p) && p.y-p.ground>.68) portalPier({...p,ground:pierFoot(p)},face)
         else pillar(p)
-        next = p.s+7
+        anchors.push(first,stone.length/3,p.x,p.z)
       }
       const top=[],bottom=[],inner=[]
       for (const sign of [1,-1]) {
@@ -62,6 +64,14 @@ function bridgeWorks(network) {
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(stone,3))
     g.setAttribute('color',new T.Float32BufferAttribute(shade,3))
+    // Keep shafts and caps in the original draw. The per-vertex anchor
+    // distinguishes the cap from the intact deck it touches.
+    const anchor=new Float32Array(stone.length/3*2).fill(2048)
+    for(let i=0;i<anchors.length;i+=4) for(let j=anchors[i];j<anchors[i+1];j++) {
+      anchor[2*j]=anchors[i+2]
+      anchor[2*j+1]=anchors[i+3]
+    }
+    g.setAttribute('pierAnchor',new T.BufferAttribute(anchor,2))
     g.computeVertexNormals()
     const m=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
     m.name='Viaducts · fascia and pier caps'
@@ -142,8 +152,8 @@ export function roadSurface(group,network,paths,lighting,facades,crossings,scene
   const breachField=scene?.userData?.breachField
   if (breachField) {
     group.userData.breachField=breachField
-    breachField.patch(surf.material,'vRoad')
-    breachField.mesh(bridges)
+    breachField.patch(surf.material,'vRoad',false,true)
+    breachField.mesh(bridges,undefined,false,'viaduct')
   }
   group.add(surf,bridges)
   return { raised: bridges, asphalt: surf }

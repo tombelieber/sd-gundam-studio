@@ -68,6 +68,13 @@ test('vessel and foam batches remain finite through turns and dispose cleanly', 
       if (m.isInstancedMesh) {
         assert.ok(m.count <= m.instanceMatrix.count)
         assert.ok(m.instanceMatrix.array.every(Number.isFinite))
+        assert.ok(m.frustumCulled && m.boundingSphere?.radius>0)
+        const pose=new Matrix4()
+        for(let i=0;i<m.count;i++) {
+          m.getMatrixAt(i,pose)
+          const hull=m.geometry.boundingSphere.clone().applyMatrix4(pose)
+          assert.ok(hull.center.distanceTo(m.boundingSphere.center)+hull.radius<=m.boundingSphere.radius)
+        }
       } else {
         assert.equal(m.userData.noReflection,true)
         assert.ok(m.geometry.attributes.position.array.every(Number.isFinite))

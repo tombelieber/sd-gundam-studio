@@ -22,7 +22,7 @@ test('landmark profiles share the survey pass and retain destruction on colour a
     }
     const weather = districtWeather(shared)
     const material = weather.material(null)
-    const mesh = breach.mesh(new Mesh(undefined, material), 'vPoint', true)
+    const mesh = breach.mesh(new Mesh(undefined, material), 'vPoint', true, 'survey')
     t.after(() => {
       mesh.geometry.dispose()
       mesh.customDepthMaterial.dispose()
@@ -32,6 +32,11 @@ test('landmark profiles share the survey pass and retain destruction on colour a
     const { fragmentShader: frag, uniforms } = shaderOf(material, ShaderLib.lambert)
     const depth = shaderOf(mesh.customDepthMaterial, ShaderLib.depth)
     assert.match(frag, /surfaceDamage = breachAt\(vPoint,true\)/)
+    assert.equal(frag.split('surfaceDamage = breachAt(').length,2)
+    const cut=frag.indexOf('surfaceDamage = breachAt(')
+    assert.ok(frag.indexOf('pixelFootprint = fwidth(vPoint)')<cut)
+    assert.ok(cut<frag.indexOf('outgoingLight = weathered('))
+    assert.match(frag,/if \(channelEdge>=0\.\)\s+outgoingLight = weathered\(/)
     assert.match(depth.fragmentShader, /surfaceDamage = breachAt\(vBreachPoint,true\)/)
     assert.ok(frag.indexOf('float nfLine(') >= 0)
     assert.ok(frag.indexOf('float nfLine(') < frag.indexOf('vec3 hallRoof('))

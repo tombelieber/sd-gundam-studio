@@ -121,7 +121,7 @@ export function fortressContacts(register) {
   for(const path of [north,south,slot,cover]){
     const ring=path.map(p=>[p.x-p.dx,p.z-p.dz])
     for(let i=path.length-1;i>=0;i--)ring.push([path[i].x+path[i].dx,path[i].z+path[i].dz])
-    register({outline:ring,h:deckY,base:deckY-.2})
+    register({outline:ring,h:deckY,base:deckY-.2,deck:true})
     if(path===slot)continue
     // Open portals admit a shot through the lane beneath the roof. The
     // slot, side glazing and the roof barriers are separate solids.
@@ -137,7 +137,7 @@ export function fortressContacts(register) {
   // route joins the flat covered deck at precisely the original datum.
   for(let i=1;i<open.length;i++){
     const a=open[i-1],b=open[i]
-    register({base:b.y-.2,h:a.y,outline:[
+    register({base:b.y-.2,h:a.y,deck:'grade',outline:[
       [a.x-a.dx,a.z-a.dz],[b.x-b.dx,b.z-b.dz],
       [b.x+b.dx,b.z+b.dz],[a.x+a.dx,a.z+a.dz]
     ]})

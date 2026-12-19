@@ -45,6 +45,7 @@ export function roads(scene,pavement) {
   function enclosure() {
     if(!shelter) {
       shelter=fortressCover()
+      scene.userData.breachField?.patch(shelter.material,undefined,true,true)
       shelter.visible=false
       group.add(shelter)
     }

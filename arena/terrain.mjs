@@ -116,7 +116,7 @@ export function terrain(scene, ortho) {
   const twilight = {value:0}
   const group = new T.Group()
   group.name = 'Hong Kong relief'
-  const housing=districts(group,ortho,twilight,shade)
+  const housing=districts(group,ortho,twilight,shade,scene.userData.breachField)
   const roads=approaches(twilight,shade)
   group.add(roads.mesh)
   let summitStreets, summitCars, summitStops, summitQuality=0
@@ -134,7 +134,7 @@ export function terrain(scene, ortho) {
       cliffs.userData.surveyPeak(active)
       if (active && !summitStreets) {
         summitStreets = peakWays()
-        summitCars = tramCars()
+        summitCars = tramCars(scene.userData.breachField)
         summitStops = tramStops()
         summitStreets.userData.setQuality(summitQuality)
         summitCars.userData.setQuality(summitQuality)

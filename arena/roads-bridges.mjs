@@ -1,6 +1,8 @@
 import { bridgeLines } from './roads-flyovers.mjs'
+import { eastCorridor } from './roads-east.mjs'
+import { fortressRoads } from './roads-shelter.mjs'
 import { streetNetwork } from './roads-paths.mjs'
-import { roadIndex } from './roads-index.mjs'
+import { deckBounds, roadIndex } from './roads-index.mjs'
 
 export const BRIDGE_ID_BASE = 200_000
 export const BRIDGE_HP = 180
@@ -40,7 +42,19 @@ const elevated = roadIndex(bridgeNetwork, true, (ri, _n, a, b, width) => {
   return registerBridgeSpan(ri, bucket, a, b, width)
 })
 
-export const bridgeSpans = spanBoxes.map(s => Object.freeze({
+// Append the covered approaches and eastern extension after all existing
+// IDs. Their survey shells still provide the precise soffit and portal
+// outlines, but each roadway now has a single owner for load and damage.
+const originalEnd=nextSpanId
+const {north,south,open,bend,slot}=fortressRoads()
+const continuation=eastCorridor().slice(0,2).concat([north,south,open,bend,slot].map(path=>({path})))
+const covered=roadIndex(continuation,false,(ri,_n,a,b,width)=>{
+  const bucket=Math.floor((a.s+b.s)*.5/SPAN_LEN)
+  return registerBridgeSpan(bridgeNetwork.length+ri,bucket,a,b,width)
+})
+
+export const bridgeSpans = spanBoxes.map(s => s.box = Object.freeze({
+  segments: s.segments,
   id: s.id,
   building: 0,
   hp: s.hp,
@@ -49,13 +63,28 @@ export const bridgeSpans = spanBoxes.map(s => Object.freeze({
   staticProp: true,
   kind: 'bridge',
   subkind: 'viaduct',
-  x: (s.minX + s.maxX) * 0.5,
-  y: (s.loY + s.hiY) * 0.5,
-  z: (s.minZ + s.maxZ) * 0.5,
-  w: Math.max(1.2, s.maxX - s.minX),
-  h: Math.max(0.9, s.hiY - s.loY),
-  d: Math.max(1.2, s.maxZ - s.minZ)
+  flightOnly:s.id>=originalEnd,
+  ...deckBounds(s, .9)
 }))
+
+export const bridgeRay=elevated.ray
+export function deckRay(a,b,best,rows) {
+  const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z
+  return covered.ray(a,dx,dy,dz,bridgeRay(a,dx,dy,dz,best,rows),rows)
+}
+
+export function roadBearing(x,z,pad,rows,below=Infinity) {
+  const base=elevated(x,z,pad,below,rows)
+  return x>470-pad ? Math.max(base,covered(x,z,pad,below,rows)) : base
+}
+
+export function deckDamage(rows) {
+  return rows?.length && rows[0][0]<nextSpanId && rows.at(-1)[0]>=BRIDGE_ID_BASE
+}
+export function missingDeck(b,x,z,pad,rows) {
+  return b.deck && deckDamage(rows) &&
+    roadBearing(x,z,pad,rows,b.h+.15)<b.h-.15 && roadBearing(x,z,pad,null,b.h+.15)>=b.h-.15
+}
 
 export function bridgeAt(x, z, pad = 0, span, damageChunks = null) {
   if (Math.abs(x) + pad < 50 && Math.abs(z) + pad < 65) return -Infinity

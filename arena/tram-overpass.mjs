@@ -297,7 +297,7 @@ export function roadPasses(network, asphalt, viaduct, furniture) {
     while (root?.parent) root = root.parent;
     breachField = root?.userData?.breachField;
   }
-  breachField?.patch(mat);
+  breachField?.patch(mat,undefined,false,true);
   const mesh = new T.Mesh(geom, mat);
   mesh.castShadow = false;
   mesh.receiveShadow = true;

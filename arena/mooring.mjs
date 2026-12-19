@@ -1,6 +1,8 @@
 import { Color, DynamicDrawUsage, Group, InstancedMesh, MathUtils, Mesh, Object3D, Sphere, Vector3 } from 'three'
 import { seaLevel, waveHeight } from './water-height.mjs'
-import { chunkDamage } from './destruction.mjs'
+import { chunkById } from './destruction.mjs'
+import { damageRow } from './impact-body.mjs'
+import { capsize, reaction, sinceHit } from './impact-support.mjs'
 import {
   MOORED_BOAT_ID_BASE,
   MOORED_BOAT_ID_END,
@@ -23,8 +25,6 @@ import { build as houseboat } from './mooring-houseboat.mjs'
 import { build as dinghy } from './mooring-dinghy.mjs'
 
 const SINK_DURATION = 4.5
-const SINK_ROLL = 0.65
-const SINK_PITCH = 0.45
 const CHAR_COLOR = new Color(0x161412)
 
 const models={yacht,sloop,launch,speedboat,sampan,workboat,trawler,houseboat,dinghy}
@@ -90,6 +90,7 @@ export function moorings(scene,paint) {
     m.instanceMatrix.setUsage(DynamicDrawUsage)
     m.setColorAt(0,new Color())
     m.instanceColor.setUsage(DynamicDrawUsage)
+    scene.userData.breachField?.instances(m)
     m.count=0
     group.add(m)
     return m
@@ -118,7 +119,7 @@ export function moorings(scene,paint) {
       m.instanceColor.needsUpdate=true
     }
   }
-  function update(t,camera,weather,screen,breeze,damageChunks,dt=0) {
+  function update(t,camera,weather,screen,breeze,damageChunks,dt=0,simTime=t) {
     const step=Number.isFinite(dt)&&dt>0?dt:0
     const hasDamage=hasDamageInRange(damageChunks,MOORED_BOAT_ID_BASE,MOORED_BOAT_ID_END)
     const eye=camera.position, range=eye.distanceTo(centre.center)
@@ -128,12 +129,13 @@ export function moorings(scene,paint) {
         if(!hasDamage)sinking.clear()
         else if(step>0){
           for(const [id,slot] of sinking){
-            if(chunkDamage(damageChunks,id)===0){
+            const row=damageRow(damageChunks,id)
+            if(!row?.[1]){
               sinking.delete(id)
               continue
             }
             if(!slot.sunk){
-              slot.elapsed+=step
+              slot.elapsed=row?.[3]==null ? slot.elapsed+step : sinceHit(row,simTime)
               if(slot.elapsed>=SINK_DURATION)slot.sunk=true
             }
           }
@@ -156,18 +158,20 @@ export function moorings(scene,paint) {
       for(const p of cohort.sites){
         p.visible=false
         if(checkDamage){
-          const dmg=hasDamage?chunkDamage(damageChunks,p.id):0
+          const row=hasDamage?damageRow(damageChunks,p.id):undefined
+          const dmg=row?.[1]??0
+          p.response=row?.[2]?reaction(chunkById(p.id),row[2]):undefined
           let slot=sinking.get(p.id)
           if(slot&&dmg===0){
             sinking.delete(p.id)
             slot=undefined
           }else if(!slot&&dmg>=p.hp){
-            slot={elapsed:0,sunk:false}
+            slot={elapsed:sinceHit(row,simTime),sunk:false}
             sinking.set(p.id,slot)
           }
           if(slot){
             if(!slot.sunk){
-              slot.elapsed+=step
+              slot.elapsed=row?.[3]==null ? slot.elapsed+step : sinceHit(row,simTime)
               if(slot.elapsed>=SINK_DURATION)slot.sunk=true
             }
             if(slot.sunk)continue
@@ -192,19 +196,27 @@ export function moorings(scene,paint) {
         const close=p.close||cohort.type==='dinghy'
         const m=close?(cohort.near??=batch(cohort,true)):(cohort.far??=batch(cohort,false))
         const slot=checkDamage?sinking.get(p.id):undefined
+        const response=checkDamage?p.response:undefined
         if(slot){
           const norm=Math.min(1,slot.elapsed/SINK_DURATION)
           const ease=norm*norm*(3-2*norm)
           transform.position.set(p.x,MathUtils.lerp(seaLevel,seaLevel-p.sinkDepth,ease),p.z)
-          transform.rotation.set(SINK_PITCH*ease,p.yaw,p.rollSign*SINK_ROLL*ease,'YXZ')
+          capsize(transform.rotation,p.yaw,response,p.rollSign,ease)
           transform.scale.setScalar(p.scale)
           transform.updateMatrix()
           tintColor.lerpColors(p.tint,CHAR_COLOR,Math.min(1,.35+.65*ease))
           m.setColorAt(m.count,tintColor)
         }else{
           floatAt(transform,p,Math.hypot(eye.x-p.x,eye.z-p.z),t,weather,breeze)
+          if(response) {
+            transform.position.y-=response.sink
+            transform.rotation.x+=response.trim
+            transform.rotation.z+=response.list
+            transform.updateMatrix()
+          }
           m.setColorAt(m.count,p.tint)
         }
+        m.userData.bindCut?.(m.count,p.id)
         m.setMatrixAt(m.count++,transform.matrix)
       }
       finish(cohort.near)

@@ -10,15 +10,15 @@ import {marketContacts} from './shore-western-contacts.mjs'
 import {housingPlan} from './estate-plan.mjs'
 import {freeLimits,matchLimits,nearSummit} from './flight-limits.mjs'
 import {arsenal} from './arsenal.mjs'
+import {bindDistricts} from './chunk-layout.mjs'
 
-// Untimed free flights alone get this additional geometry. Do not register
-// these static shells with chunk-layout, which would renumber damage IDs.
+// Bind the extra free-flight geometry without renumbering the match map.
 export function freeAirspace() {
   const range=Math.max(...arsenal.map(w=>w?.range??0))
   const {x,z}=freeLimits
   const shells=[],southern=[]
   let firstX=Infinity,firstZ=Infinity,top=-Infinity
-  function register(cx,cz,w,d,base,h,angle,tint,trim) {
+  function register(cx,cz,w,d,base,h,angle,tint,trim,post=false) {
     // The three quality levels share the body. Small roof vents and trim
     // are omitted at low detail and carry no collision.
     if(trim || (Math.abs(cx)<matchLimits.x&&cz<z-32)) return
@@ -33,7 +33,7 @@ export function freeAirspace() {
       return
     }
     if(Math.abs(cx)-hw>x+range || Math.abs(cz)-hd>z+range) return
-    shells.push({x:cx,z:cz,w,d,base,h,u,v,hw,hd})
+    shells.push({x:cx,z:cz,w,d,base,h,u,v,hw,hd,post})
     firstX=Math.min(firstX,Math.abs(cx)-hw)
     top=Math.max(top,h)
   }
@@ -43,7 +43,7 @@ export function freeAirspace() {
 
   // The widened heads and narrow approaches leave two real cutouts per pier.
   // Keep the rendered ring intact where it extends across the flight limit.
-  function registerHull({id,base,h,outline, peak = false, peakHomes = false}) {
+  function registerHull({id,base,h,outline, peak = false, peakHomes = false,deck=false}) {
     let left=Infinity,right=-Infinity,north=Infinity,south=-Infinity
     for(const [x,z] of outline) {
       left=Math.min(left,x)
@@ -58,7 +58,7 @@ export function freeAirspace() {
       top = Math.max(top, h)
       return
     }
-    shells.push({pier:id,x:left+hw,z:north+hd,hw,hd,w:2*hw,d:2*hd,base,h,outline})
+    shells.push({pier:id,x:left+hw,z:north+hd,hw,hd,w:2*hw,d:2*hd,base,h,outline,deck})
     firstX=Math.min(firstX,Math.max(0,left,-right))
     top=Math.max(top,h)
   }
@@ -69,15 +69,17 @@ export function freeAirspace() {
   // Continue the measured shafts through the water. The road mesher's
   // apron datum (−1) is above the surface of the open channel (−3).
   function registerPost(x,z,w,d,base,h,angle) {
-    register(x,z,w,d,Math.min(base,-3.6),h,angle)
+    register(x,z,w,d,Math.min(base,-3.6),h,angle,null,false,true)
   }
-  const span=northPointSpan(registerHull,registerPost)
+  const plate=b=>registerHull({...b,deck:true})
+  const span=northPointSpan(plate,registerPost)
   for(const b of northPointBearings())register(b.x,b.z,b.w,b.d,b.base,b.h,b.angle)
-  eastContacts(registerHull,register,x+range)
+  eastContacts(plate,(...args)=>register(...args,null,false,true),x+range)
   fortressContacts(registerHull)
   peakSurfaces((part) => registerHull({ ...part, peak: true }))
   peakHomes((part) => registerHull({ ...part, peakHomes: true }))
   const peakStart=shells.length
   shells.push(...southern)
+  bindDistricts(shells)
   return {...freeLimits,shells,firstX,firstZ,peakStart,top,span}
 }

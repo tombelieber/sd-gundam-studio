@@ -156,8 +156,13 @@ test('a shot ending exactly on a rotated wall or at the floor of a breach still 
   const p=v(-156.23769550131823,10.23636,126.2223454234368)
   const hit=firstStructure(p,p)
   assert.equal(chunkBuilding(chunkById(hit.id).building).landmark.key,'ifc')
-  assert.ok(floorAt(p.x,p.z)>80)
-  assert.ok(nearby(p.x,p.z,0).some(slab=>slab.h>80))
+  // This rotated edge is on the projecting podium, outside the narrower
+  // glazed shaft. The old unbroken prism extended it to the tower crown.
+  close(floorAt(p.x,p.z),13)
+  close(Math.max(...nearby(p.x,p.z,0).map(slab=>slab.h)),13)
+  close(firstStructure({...p,y:85},p).y,13)
+  assert.equal(firstStructure({...p,y:85},{...p,y:13.001}),null)
+  assert.ok(floorAt(-148.78,126.28)>80)
   const surface=v(-104.17407612220288,21.044000000000004,253.32833106960211)
   const above={...surface,y:surface.y+.2}
   const hole=firstStructure(above,above)

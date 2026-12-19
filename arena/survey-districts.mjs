@@ -5,6 +5,8 @@ import { Box3, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Texture, Vector3 } 
 import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
+import { fallingSurvey } from './survey-fall.mjs'
+import { limitDistrictDraw } from './survey-range.mjs'
 
 const REACH = [0, 42, 118]
 const byDistance = (a, b) => a.distance - b.distance || a.score - b.score
@@ -42,6 +44,7 @@ function regionState(region,entry) {
 export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null) {
   const light = districtWeather(shared)
   const districts = []
+  const released=fallingSurvey(scene,light,id=>districts.find(item=>item.region.id===id)?.base)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
   let quality = 0, pending = null
@@ -52,7 +55,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
 
   function shell(geometry, map) {
     const mesh = new Mesh(geometry, light.material(map))
-    scene.userData.breachField?.mesh(mesh, 'vPoint', true)
+    scene.userData.breachField?.mesh(mesh, 'vPoint', true,'survey')
     return mesh
   }
 
@@ -63,6 +66,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (!districts.length || lifecycle.signal.aborted) return
     if (prepared) return prepared
     const sample = shell(new PlaneGeometry(), new Texture())
+    released.prepare(sample)
     const passes = [renderer.compileAsync(sample, camera, scene)]
     const depth = sample.customDepthMaterial
     if (depth) {
@@ -91,10 +95,14 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       mesh.name = 'District ' + region.id + ' · ' + tier
       mesh.position.fromArray(min)
       mesh.scale.setScalar(scale)
+      // Draw opaque surveyed facades first. Their intact pixels reject
+      // the neighbourhood behind them. Openings leave its depth untouched.
+      mesh.renderOrder = -1
       mesh.receiveShadow = true
       mesh.castShadow = quality > 0
       mesh.updateMatrix()
       mesh.matrixAutoUpdate = false
+      limitDistrictDraw(mesh)
       if (signal.aborted) {
         destroy(mesh)
         return
@@ -247,7 +255,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.score = distance + (visible ? 0 : 180)
       if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot, camera.position)) continue
       if (!item.base) continue
+      // The nearest surviving glass can reject far districts. Use the
+      // distance to the lot, independent of the atlas download order.
+      item.base.renderOrder=-1-1/(1+distance)
       if (item.detail) {
+        item.detail.renderOrder=item.base.renderOrder
         const near = quality > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
         if (item.hold > 5) release(item)
@@ -272,6 +284,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     })
   }
   function dispose() {
+    released.dispose()
     lifecycle.abort()
     pending?.abort()
     for (const item of districts) {
@@ -286,5 +299,5 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.base = item.detail = null
     }
   }
-  return { ready, prepare, update, setQuality, dispose }
+  return { ready, prepare, update, setQuality, dispose, released }
 }

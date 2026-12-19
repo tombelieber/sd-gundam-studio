@@ -141,7 +141,7 @@ export function cutSurfaces(cell,mask,building) {
         walls.push({
           bit,x:axis?a:at,z:axis?at:a,width:b-a,ux:axis,uz:1-axis,
           nx:axis?0:normal,nz:axis?normal:0,
-          low,high,base:band.low,pitch:band.pitch,roomKind:band.roomKind,
+          low,high,base:band.base??band.low,pitch:band.pitch,roomKind:band.roomKind,
           foundation:low===from?cell.plinth:undefined
         })
       }

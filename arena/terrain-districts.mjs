@@ -129,8 +129,9 @@ function housing(twilight,shade) {
   return {mesh,bodies}
 }
 
-export function districts(group,ortho,twilight,shade) {
+export function districts(group,ortho,twilight,shade,field) {
   const {mesh,bodies}=housing(twilight,shade)
+  field?.patch(mesh.material,'vPoint',true)
   const all=mesh.count
   group.add(lowlands(ortho),mesh)
   return {setQuality(q){mesh.count=q===0?bodies:all}}

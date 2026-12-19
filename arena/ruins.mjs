@@ -9,6 +9,7 @@ import { detail, hull } from './ruins-structure.mjs'
 import { bearingMask,core } from './ruins-core.mjs'
 import { rubble } from './ruins-rubble.mjs'
 import { ruinMaterial } from './ruins-light.mjs'
+import { crossSection, lining } from './ruins-section.mjs'
 
 // Two surfaces cover the whole active district. Keep the solid inner faces
 // visible in reflections; fine wires and individual flakes are camera-only.
@@ -148,18 +149,20 @@ function stream(scene,material,fine) {
 // only for broken cells and their direct neighbours, never on every shot.
 function destroyed(rows,previous) {
   const next=new Map(),added=[]
-  for (const [id,value] of rows) {
+  let changed=false
+  for (const [id,value,list] of rows) {
     const old=previous.get(id)
     const cell=old?.cell??chunkById(id)
-    if (!cell || value<cell.hp) continue
-    next.set(id,old??{cell})
+    if (!cell || value<cell.hp || cell.kind==='tree') continue
+    if(old && old.list!==list) changed=true
+    next.set(id,old && old.list===list ? old : {cell,list})
     if (!old) added.push(id)
   }
   if (next.size-added.length!==previous.size) {
     // A replay seek or a replaced arena may also put cells back.
     for (const row of next.values()) row.mask=undefined
   } else {
-    if (!added.length) return previous
+    if (!added.length && !changed) return previous
     for (const id of added) {
       for (let bit=1;bit<=32;bit*=2) {
         const adjacent=previous.get(chunkNeighbor(id,bit))
@@ -178,6 +181,8 @@ const byDist=(a,b)=>a.dist-b.dist
 
 export function ruins(scene,skyline) {
   const material=ruinMaterial(skyline)
+  material.defines.BREACH_INTERIOR=1
+  scene.userData.breachField?.patch(material,'point')
   const shell=stream(scene,material,false),edges=stream(scene,material,true)
   const last=new Vector3(),scratch=new Masonry()
   const cache=new Map(),plans=new Map(),keep=new Set()
@@ -199,6 +204,7 @@ export function ruins(scene,skyline) {
     }
     item.dist=dist
     item.cell=cell
+    item.list=building.list
     item.mask=mask
     planItems[itemCount++]=item
   }
@@ -221,10 +227,10 @@ export function ruins(scene,skyline) {
     const limit=Math.min(384,itemCount)
     const coreLim=coreRows[quality],coreR2=coreRadius[quality]**2,closeR2=closeRadius[quality]**2
     for (let i=0;i<limit;i++) {
-      const {cell,mask,dist}=planItems[i]
+      const {cell,mask,dist,list}=planItems[i]
       const prior=cache.get(cell.id)
-      const row=prior?.mask===mask?prior:{mask,cell}
-      const extra=i<coreLim && dist<coreR2 && !!(mask&sides)
+      const row=prior?.mask===mask && prior.list===list ? prior : {mask,cell,list}
+      const extra=!list && i<coreLim && dist<coreR2 && !!(mask&sides)
       if (extra && (recheck || row.bearing==null)) {
         const bearing=bearingMask(cell.id,mask,broken)
         if (bearing!==row.bearing) {
@@ -307,9 +313,11 @@ export function ruins(scene,skyline) {
         built=true
         row.shape=plans.get(cell.building)??envelope(cell)
         plans.set(cell.building,row.shape)
-        row.surface=cutSurfaces(cell,mask,row.shape)
+        row.section=row.list ? crossSection(cell,row.shape) : row.shape
+        row.surface=cutSurfaces(cell,mask,row.section)
         hull(scratch,row.surface)
-        rubble(scratch,row.surface,false)
+        if(row.list) lining(scratch,cell,row.list,row.section,false)
+        else rubble(scratch,row.surface,false)
         row.base=scratch.take()
       }
       coarseCount+=shell.sizeOf(row.base)
@@ -328,8 +336,11 @@ export function ruins(scene,skyline) {
         if (!row.detail) {
           if (defer) {pending=true;continue}
           built=true
-          detail(scratch,row.surface)
-          rubble(scratch,row.surface,true)
+          if(row.list) lining(scratch,cell,row.list,row.section,true)
+          else {
+            detail(scratch,row.surface)
+            rubble(scratch,row.surface,true)
+          }
           row.detail=scratch.take()
         }
         nearCount+=edges.sizeOf(row.detail)

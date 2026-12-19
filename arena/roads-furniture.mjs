@@ -162,7 +162,7 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
     while (root?.parent) root=root.parent
     breachField=root?.userData?.breachField
   }
-  breachField?.patch(mat)
+  breachField?.patch(mat,undefined,false,'fixture')
   const mesh=new T.Mesh(geo,mat)
   mesh.name='Tunnel portals · guide signs · streetlights'
   group.add(mesh)

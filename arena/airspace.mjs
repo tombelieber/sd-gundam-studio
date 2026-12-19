@@ -111,7 +111,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
   const emission=armamentOptics(scene,fleet.pilot)
   const hands=firstPerson(scene,models,fleet)
   const fx=effects(scene,hands.anchor,emission)
-  const demolition=demolitionEffects(scene),damage=ruins(scene,city.uniforms)
+  const demolition=demolitionEffects(scene,districts.released),damage=ruins(scene,city.uniforms)
   const track=tour(scene)
   const hull=deck(scene,renderer,pavement,undefined,pacer)
   const cargo=cover(scene),ocean=water(scene,renderer,pacer),spray=wakes(scene)
@@ -191,7 +191,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
     wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)
-    breaches.update(state)
+    breaches.update(state,events)
     for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
     const inside=!menu&&flight.cockpit&&me.hp>0
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide,weather,settings.reduced)
@@ -220,7 +220,12 @@ export async function airspace(canvas,paths,progress,profiler=null){
       motion.x=motion.z*(me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))*.008
       motion.y=motion.z*me.vy*.008
     }
-    optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
+    city.clip(camera)
+    try {
+      optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
+    } finally {
+      city.restore()
+    }
     if(inside&&cockpitConsole)pod.render(renderer,optics.colorMap)
     profiler?.markPhase(3)
     return weather

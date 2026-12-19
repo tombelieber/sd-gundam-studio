@@ -7,8 +7,10 @@ import { surveySlotsOf } from './survey-registry.mjs'
 // The horizontal extent is shared by all of its rotated collision slabs.
 const layouts=[null]
 const owners=new WeakMap()
+const outlying=new Map()
+const districtStart=400_000, districtSlots=256
 let next=1
-function register(site,landmark,slabs,ground) {
+function register(site,landmark,slabs,ground,base=next) {
   let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity
   for(const b of slabs) {
     left=Math.min(left,b.x-b.w*.5)
@@ -26,16 +28,18 @@ function register(site,landmark,slabs,ground) {
   const id=layouts.length
   const hp=site.kind==='cargo'?75:site.kind==='barrier'?95:site.kind==='bunker'?150:
     landmark ? 195 : strengthHeight>18 ? 145 : strengthHeight>7 ? 110 : 84
-  const grid={id,base:next,end:next+ny*stride,left,back,ground,plinth:slabs[0].base??ground,
+  const grid={id,base,end:base+ny*stride,left,back,ground,plinth:slabs[0].base??ground,
     nx,ny,nz,stride,cw:width/nx,ch:height/ny,cd:depth/nz,hp,site,landmark,
     glass:!site.kind&&strengthHeight>5&&landmark?.key!=='clock'&&landmark?.key!=='wheel'}
   for(const box of slabs) owners.set(box,grid)
+  if(slabs.length>1) grid.slabs=slabs
   if(slabs.length>1 && stride>1) {
     grid.columns=new Uint8Array(stride)
     for(const box of slabs) subdivide(box,grid)
   }
   layouts.push(grid)
-  next=grid.end
+  if(base<districtStart) next=grid.end
+  return grid
 }
 
 const subdivisions=new WeakMap()
@@ -44,7 +48,8 @@ export function columns(box) {
   let parts=subdivisions.get(box)
   if(parts) return parts
   parts=[]
-  subdivide(box,owners.get(box),parts)
+  const grid=owners.get(box)
+  subdivide(grid.envelope??box,grid,parts)
   subdivisions.set(box,parts)
   return parts
 }
@@ -71,8 +76,45 @@ for(const {site,landmark,start,end} of structures) {
   register(site,landmark,buildings.slice(start,end),site.ground??-1)
 }
 
+// The streaming city has its own namespace, separate from the permanent lot
+// numbers, traffic and craters. Reordering a survey must not move a saved
+// wound to a different building. Coincident copies of a post share one ID.
+export function bindDistricts(shells) {
+  for(const b of shells) {
+    if(b.deck) continue
+    let hash=2166136261
+    for(const v of [b.x,b.z,b.base,b.h,b.w,b.d,b.u??0,b.v??0]) {
+      hash=Math.imul(hash^Math.round(v*1000),16777619)
+    }
+    const key=hash&0x3fffff
+    let grid=outlying.get(key)
+    if(grid && grid.hash!==hash) throw new Error('District chunk collision at '+key)
+    if(!grid) {
+      const {x,z,h,base,w,d,u,v}=b
+      const lot=[x*10,z*10,(h-base)*10,0,0]
+      if(b.outline) {
+        for(const [a,c] of b.outline) lot.push((a-x)*10,(c-z)*10)
+      } else {
+        for(const [a,c] of [[-w,-d],[w,-d],[w,d],[-w,d]]) lot.push((a*u-c*v)*5,(a*v+c*u)*5)
+      }
+      const envelope={x,z,h,base,ground:base,w:b.hw*2,d:b.hd*2,lot}
+      grid=register(envelope,null,[envelope],base,districtStart+key*districtSlots)
+      grid.envelope=envelope
+      grid.shell=b
+      grid.hash=hash
+      outlying.set(key,grid)
+    }
+    owners.set(b,grid)
+  }
+}
+
 export function gridForId(id) {
-  if(!Number.isSafeInteger(id)||id<=0||id>=next) return null
+  if(!Number.isSafeInteger(id)||id<=0) return null
+  if(id>=districtStart) {
+    const grid=outlying.get(Math.floor((id-districtStart)/districtSlots))
+    return grid && id<grid.end ? grid : null
+  }
+  if(id>=next) return null
   let lo=1, hi=layouts.length
   while(lo<hi) {
     const mid=(lo+hi)>>>1
@@ -115,6 +157,7 @@ export function chunkById(id) {
   let faces=0
   for(let bit=1;bit<=32;bit*=2) if(!neighbor(g,id,bit)) faces|=bit
   return {id,building:g.id,hp:g.hp,glass:g.glass,faces,
+    ...(g.site.kind && {cover:true}),
     plinth:(faces&8) && g.plinth<g.ground ? g.plinth : undefined,
     x:g.left+(index%g.nx+.5)*g.cw,
     y:g.ground+(Math.floor(index/g.stride)+.5)*g.ch,

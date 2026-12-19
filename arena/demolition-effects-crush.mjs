@@ -1,4 +1,5 @@
 import { clamp, seed } from './fx-shapes.mjs'
+import { gravity } from './impact-support.mjs'
 
 // The same seven octagonal rings as the shader, including the torn rim
 // and the two taper profiles. Only evaluate this near a possible landing.
@@ -77,6 +78,12 @@ export const beginCrushing = (b, speed) => {
   const h = Math.hypot(vx, vz)
   const scale = h > MAX_SCRAPE ? MAX_SCRAPE / h : 1
   b.duration = .44 - .06 * clamp((speed - 5) / 45) - .06 * clamp((Math.max(b.size.x,b.size.y,b.size.z) - 1) / 21)
+  // Leave the lower shell in contact until the following tier has
+  // travelled its height. At low speed instant crushing leaves an air gap.
+  if (b.loaded) {
+    const time=(Math.sqrt(speed*speed+2*gravity*b.size.y)-speed)/gravity
+    b.duration=Math.max(b.duration,Math.min(1.5,1.16*time))
+  }
   b.crush = 0
   b.spin = 0
   b.bounces = 1

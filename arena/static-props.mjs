@@ -1,4 +1,7 @@
-import { BRIDGE_HP, BRIDGE_ID_BASE, bridgeSpans } from './roads-bridges.mjs'
+import { bodyRay, bodyContact, damageRow } from './impact-body.mjs'
+import { STEM_BASE, STEM_END, stemById } from './shore-stems.mjs'
+import { roadPiers, pierKey, PIER_BASE } from './road-piers.mjs'
+import { BRIDGE_HP, BRIDGE_ID_BASE, bridgeSpans, roadBearing } from './roads-bridges.mjs'
 import { OVERPASS_HP, OVERPASS_ID_BASE, overpassSpans } from './tram-decks.mjs'
 import { streetNetwork } from './roads-paths.mjs'
 import { roadLines } from './roads-data.mjs'
@@ -85,22 +88,6 @@ export function staticPropRespawnMs(id) {
   return MOORED_BOAT_RESPAWN_MS
 }
 
-function lowerBound(rows, id) {
-  let lo = 0, hi = rows.length
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1
-    if (rows[mid][0] < id) lo = mid + 1
-    else hi = mid
-  }
-  return lo
-}
-
-function lookupDamage(rows, id) {
-  if (!rows?.length) return 0
-  const row = rows[lowerBound(rows, id)]
-  return row?.[0] === id ? row[1] : 0
-}
-
 function lightingPlan({ path, length, elevated, lanes, speed }) {
   if (lanes < 2 || speed < 1 || length < 14) return null
   const interval = elevated ? 9 : 16
@@ -118,9 +105,11 @@ function buildStaticProps() {
   const byId = new Map()
   const grid = new Map()
   const moored = []
+  let top=-Infinity
 
   function addGridBox(box) {
     byId.set(box.id, box)
+    top=Math.max(top,box.y+box.h*.5)
     const x0 = Math.floor((box.x - box.w * 0.5) / CELL)
     const x1 = Math.floor((box.x + box.w * 0.5) / CELL)
     const z0 = Math.floor((box.z - box.d * 0.5) / CELL)
@@ -142,6 +131,11 @@ function buildStaticProps() {
   // 2. Street furniture: lamps, overhead gantries, transit shelters & signals
   const network = streetNetwork(roadLines)
   const paths = publicWays()
+  const piers=new Map()
+  for(const post of roadPiers(network,paths,bridgeSpans)) {
+    addGridBox(post)
+    piers.set(pierKey(post.x,post.z),post)
+  }
   const trams = tramRoutes(paths)
   const plan = stopPlan(network, trams)
 
@@ -163,6 +157,7 @@ function buildStaticProps() {
         const ay = p.y + (b.y - p.y) * u / segLen
         const r = width * 0.5 + 0.036
         const lx = ax + r * uz, lz = az - r * ux
+        const mount=elevated ? {x:ax+width*.45*uz,y:ay,z:az-width*.45*ux} : undefined
         addGridBox(Object.freeze({
           id: lampId++,
           building: 0,
@@ -172,6 +167,8 @@ function buildStaticProps() {
           staticProp: true,
           kind: 'furniture',
           subkind: 'lamp',
+          axisX:uz, axisZ:-ux,
+          mount,
           x: lx, y: ay + 0.9, z: lz,
           w: 0.72, h: 1.85, d: 0.72
         }))
@@ -186,6 +183,8 @@ function buildStaticProps() {
           staticProp: true,
           kind: 'furniture',
           subkind: 'gantry',
+          axisX:uz, axisZ:-ux, span:width,
+          mount,
           x: ax, y: ay + 1.0, z: az,
           w: Math.max(0.8, Math.abs(uz) * spanW + 0.45),
           h: 2.0,
@@ -208,6 +207,7 @@ function buildStaticProps() {
       staticProp: true,
       kind: 'furniture',
       subkind: s.rail ? 'tram-shelter' : 'bus-shelter',
+      axisX:s.dx, axisZ:s.dz,
       x: sx, y: s.y + 0.45, z: sz,
       w: Math.max(0.9, Math.abs(s.dx) * 2.1 + 0.6),
       h: s.rail ? 1.35 : 0.9,
@@ -226,6 +226,7 @@ function buildStaticProps() {
       staticProp: true,
       kind: 'furniture',
       subkind: 'signal',
+      axisX:s.dz, axisZ:-s.dx,
       x: sx, y: s.y + 0.48, z: sz,
       w: 0.45, h: 1.0, d: 0.45
     }))
@@ -243,7 +244,7 @@ function buildStaticProps() {
       glass: p.type === 'yacht' || p.type === 'houseboat' || p.type === 'launch',
       faces: 63,
       staticProp: true,
-      dynamic: true, // skipped by breach-index.mjs; animated by mooring.mjs InstancedMesh
+      dynamic: true, // Pose and local damage follow the moored instance.
       kind: 'boat',
       subkind: p.type,
       x: p.x, y: seaLevel + h * 0.5, z: p.z,
@@ -254,94 +255,86 @@ function buildStaticProps() {
     moored.push(meta)
   }
 
-  cachedProps = { byId, grid, moored }
+  cachedProps = { byId, grid, moored, piers, top }
   return cachedProps
 }
 
 export function staticPropById(id) {
   if (!isStaticPropId(id)) return null
+  if(id>=STEM_BASE && id<STEM_END) return stemById(id)
   return buildStaticProps().byId.get(id) ?? null
 }
 
-function rayAabbEntry(ax, ay, az, dx, dy, dz, box) {
-  const ox = ax - box.x, oy = ay - box.y, oz = az - box.z
-  const hx = box.w * 0.5, hy = box.h * 0.5, hz = box.d * 0.5
-  let enter = 0, exit = 1
-  if (dx === 0) { if (Math.abs(ox) > hx) return Infinity }
-  else {
-    const s = dx > 0 ? hx : -hx
-    enter = Math.max(enter, (-s - ox) / dx)
-    exit = Math.min(exit, (s - ox) / dx)
-    if (enter > exit) return Infinity
-  }
-  if (dz === 0) { if (Math.abs(oz) > hz) return Infinity }
-  else {
-    const s = dz > 0 ? hz : -hz
-    enter = Math.max(enter, (-s - oz) / dz)
-    exit = Math.min(exit, (s - oz) / dz)
-    if (enter > exit) return Infinity
-  }
-  if (dy === 0) { if (Math.abs(oy) > hy) return Infinity }
-  else {
-    const s = dy > 0 ? hy : -hy
-    enter = Math.max(enter, (-s - oy) / dy)
-    exit = Math.min(exit, (s - oy) / dy)
-  }
-  return enter <= exit ? Math.min(1, enter) : Infinity
+// A few offshore shafts also have surveyed pilot collision shells.
+// Consult the same owner instead of leaving an invisible second column.
+export function missingPier(b,rows) {
+  if(!b.post || !rows?.length || rows.at(-1)[0]<PIER_BASE || rows[0][0]>=OVERPASS_ID_BASE) return false
+  const post=buildStaticProps().piers.get(pierKey(b.x,b.z))
+  return !!post && damageRow(rows,post.id)?.[1]>=post.hp
 }
 
-function rayObbEntry(ax, ay, az, dx, dy, dz, b) {
-  const ox = ax - b.x, oy = ay - b.y, oz = az - b.z
-  const fx = b.s, fz = b.c
-  const lox = ox * fz - oz * fx
-  const loz = ox * fx + oz * fz
-  const ldx = dx * fz - dz * fx
-  const ldz = dx * fx + dz * fz
-  const hx = b.w * 0.5 + 0.12, hy = b.h * 0.5 + 0.12, hz = b.d * 0.5 + 0.12
-  let enter = 0, exit = 1
-  if (ldx === 0) { if (Math.abs(lox) > hx) return Infinity }
-  else {
-    const s = ldx > 0 ? hx : -hx
-    enter = Math.max(enter, (-s - lox) / ldx)
-    exit = Math.min(exit, (s - lox) / ldx)
-    if (enter > exit) return Infinity
+// A roadside fixture mounted on a missing slab is gone for the lifetime
+// of that gap. Derive this from the same ledger for shots, daylight, lights
+// and repair. No secondary network rows or independent respawn clocks.
+const fixtureCache=new WeakMap()
+export function fixtureDamage(rows) {
+  if (!rows?.length || rows.at(-1)[0]<BRIDGE_ID_BASE || rows[0][0]>=FURNITURE_ID_END) return
+  if (fixtureCache.has(rows)) return fixtureCache.get(rows)
+  const gone=new Set(), fallen=[], byDeck=new Map()
+  for (const [id,damage] of rows) {
+    if (id<BRIDGE_ID_BASE) continue
+    if (id>=STEM_BASE) break
+    const c=staticPropById(id)
+    if (!c || !damage) continue
+    if (c.kind==='furniture') {
+      if (damage>=c.hp) gone.add(id)
+      continue
+    }
+    if (!c.segments || c.subkind!=='viaduct') continue
+    const cx=Math.floor(c.x/CELL),cz=Math.floor(c.z/CELL)
+    for (let i=cx-1;i<=cx+1;i++) for (let j=cz-1;j<=cz+1;j++) {
+      const bin=cachedProps.grid.get(cellKey(i,j))
+      if (!bin) continue
+      for (const item of bin) {
+        const p=item.mount
+        if (!p || gone.has(item.id) || Math.abs(p.x-c.x)>c.w*.5 ||
+            Math.abs(p.z-c.z)>c.d*.5 || Math.abs(p.y-c.y)>c.h*.5) continue
+        if (roadBearing(p.x,p.z,.025,rows,p.y+.2)>=p.y-.16 ||
+            roadBearing(p.x,p.z,.025,null,p.y+.2)<p.y-.16) continue
+        gone.add(item.id)
+        if(damageRow(rows,item.id)?.[1]>=item.hp) continue
+        let attachments=byDeck.get(id)
+        if(!attachments) byDeck.set(id,attachments=[])
+        attachments.push(item)
+        fallen.push([item.id,item.hp])
+      }
+    }
   }
-  if (ldz === 0) { if (Math.abs(loz) > hz) return Infinity }
-  else {
-    const s = ldz > 0 ? hz : -hz
-    enter = Math.max(enter, (-s - loz) / ldz)
-    exit = Math.min(exit, (s - loz) / ldz)
-    if (enter > exit) return Infinity
-  }
-  if (dy === 0) { if (Math.abs(oy) > hy) return Infinity }
-  else {
-    const s = dy > 0 ? hy : -hy
-    enter = Math.max(enter, (-s - oy) / dy)
-    exit = Math.min(exit, (s - oy) / dy)
-  }
-  return enter <= exit ? Math.min(1, enter) : Infinity
+  const result=gone.size ? {gone,byDeck,display:fallen.length?rows.concat(fallen):rows} : null
+  fixtureCache.set(rows,result)
+  return result
 }
 
 // Weapon-only raycast against Phase 2 bridges, overpasses, street furniture, and moored boats.
-export function firstStaticProp(from, to, damageChunks) {
+export function firstStaticProp(from, to, damageChunks, airspace) {
   const ax = from.x, ay = from.y, az = from.z
   const dx = to.x - ax, dy = to.y - ay, dz = to.z - az
   const minY = Math.min(ay, to.y), maxY = Math.max(ay, to.y)
   const minX = Math.min(ax, to.x), maxX = Math.max(ax, to.x)
   const minZ = Math.min(az, to.z), maxZ = Math.max(az, to.z)
 
-  if (minY > 28) return null
-  const { grid, moored } = buildStaticProps()
+  const { grid, moored, top } = buildStaticProps()
+  if (minY>top) return null
+  const gone=fixtureDamage(damageChunks)?.gone
 
-  let bestT = Infinity
-  let best = null
+  const out = {t:Infinity}
 
   // 1. Spatial grid sweep for bridges, overpasses & street furniture
   const span = Math.max(Math.abs(dx), Math.abs(dz))
   const steps = Math.max(1, Math.ceil(span / CELL))
   for (let s = 0; s <= steps; s++) {
     const f = s / steps
-    if (f > bestT) break
+    if (f > out.t) break
     const cx = Math.floor((ax + dx * f) / CELL)
     const cz = Math.floor((az + dz * f) / CELL)
     for (let ox = -1; ox <= 1; ox++) {
@@ -350,13 +343,10 @@ export function firstStaticProp(from, to, damageChunks) {
         if (!bin) continue
         for (let i = 0; i < bin.length; i++) {
           const box = bin[i]
+          if (box.flightOnly && !airspace?.span) continue
+          if (box.mount && gone?.has(box.id)) continue
           if (box.y + box.h * 0.5 < minY || box.y - box.h * 0.5 > maxY) continue
-          if (lookupDamage(damageChunks, box.id) >= box.hp) continue
-          const t = rayAabbEntry(ax, ay, az, dx, dy, dz, box)
-          if (t < bestT) {
-            bestT = t
-            best = box
-          }
+          bodyRay(out,damageChunks,box,from,dx,dy,dz,box.x,box.y,box.z,0,1,box.w*.5,box.h*.5,box.d*.5)
         }
       }
     }
@@ -368,25 +358,8 @@ export function firstStaticProp(from, to, damageChunks) {
       const b = moored[i]
       const rad = b.d * 0.55
       if (b.x + rad < minX || b.x - rad > maxX || b.z + rad < minZ || b.z - rad > maxZ) continue
-      if (lookupDamage(damageChunks, b.id) >= b.hp) continue
-      const t = rayObbEntry(ax, ay, az, dx, dy, dz, b)
-      if (t < bestT) {
-        bestT = t
-        best = b
-      }
+      bodyRay(out,damageChunks,b,from,dx,dy,dz,b.x,b.y,b.z,b.s,b.c,b.w*.5+.12,b.h*.5+.12,b.d*.5+.12)
     }
   }
-
-  if (!best) return null
-  return {
-    id: best.id,
-    t: bestT,
-    x: ax + dx * bestT,
-    y: ay + dy * bestT,
-    z: az + dz * bestT,
-    staticProp: true,
-    dynamic: !!best.dynamic,
-    kind: best.kind,
-    subkind: best.subkind
-  }
+  return bodyContact(out,from,dx,dy,dz)
 }

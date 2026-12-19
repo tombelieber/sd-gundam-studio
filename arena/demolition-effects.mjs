@@ -7,10 +7,12 @@ import { dustClouds } from './demolition-effects-dust.mjs'
 import { debrisContacts } from './demolition-effects-contact.mjs'
 import { topple } from './demolition-effects-tower.mjs'
 import { collapseDust, impactVelocity } from './demolition-effects-crush.mjs'
+import { shear, splitFixture, splitPost, splitSpan, woundAt } from './demolition-effects-break.mjs'
+import { fixtureDamage } from './static-props.mjs'
 
 // The server owns solids. These are transient visual pieces shed from a
 // contacted face, never an additional wall for the camera or the pilots.
-export function demolitionEffects(scene){
+export function demolitionEffects(scene,released){
   const mesh=rubbleMesh(scene,limits)
   const bodies=Object.keys(limits).map((kind,i)=>fragments(kind,mesh.groups[i]))
   const [walls,stones,glass,towers]=bodies
@@ -84,12 +86,13 @@ export function demolitionEffects(scene){
     }
   }
 
-  function spray(group,count,key,area,energy,delay,secondary,steel=0,carry){
+  function spray(group,count,key,area,energy,delay,secondary,steel=0,carry,chipScale=1,wet=false){
     const pane=group===glass
     for(let i=0;i<count;i++){
       const k=key+i*43
-      const b=group.take(k,-delay-seed(k+1)*.068,1.63+seed(k+2)*1.74,steel)
-      const scale=.044+seed(k+3)**3*(pane?.31:.57)*energy
+      const life=wet?.27+.18*seed(k+2):1.63+seed(k+2)*1.74
+      const b=group.take(k,-delay-seed(k+1)*.068,life,steel)
+      const scale=(.044+seed(k+3)**3*(pane?.31:.57)*energy)*chipScale
       b.size.set(scale,scale*(.53+seed(k+4)*.86),scale*(pane?.021:steel?.11:.39+.43*seed(k+5)))
       const a=seed(k+6)*tau,r=seed(k+7)**.6
       offset.copy(side).multiplyScalar(Math.cos(a)*r).addScaledVector(vertical,Math.sin(a)*r)
@@ -97,6 +100,7 @@ export function demolitionEffects(scene){
       const speed=(pane?1.4:1)*energy*(1.1+seed(k+8)*6.4)/(scale+.76)
       b.v.copy(normal).multiplyScalar(speed).addScaledVector(offset,speed*1.35)
       b.v.y+=secondary?-1.8:1.14+2.58*seed(k+9)
+      if(wet) b.v.y=Math.min(b.v.y,1.55)
       if(carry)b.v.add(carry)
       b.axis.set(seed(k+10)-.5,seed(k+11)-.5,seed(k+12)-.5).normalize()
       b.rotation.setFromAxisAngle(b.axis,tau*seed(k+13))
@@ -105,11 +109,17 @@ export function demolitionEffects(scene){
     }
   }
 
-  function fracture(c,e,who,weight,originY,load){
+  function fracture(c,e,who,weight,originY,load,rows){
     const secondary=e.amount===0,opened=!e.blocked
     const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
-    plane(c,e,who,secondary)
-    const width=normal.x?c.d:c.w,height=normal.y?c.d:c.h
+    const cut=woundAt(c,e,rows)
+    if(cut){
+      normal.set(-cut.dx,-cut.dy,-cut.dz)
+      side.crossVectors(Math.abs(normal.y)>.96?east:up,normal).normalize()
+      vertical.crossVectors(normal,side)
+      first.set(cut.x,cut.y,cut.z).addScaledVector(normal,.045)
+    } else plane(c,e,who,secondary)
+    const width=Math.abs(normal.x)>.71?c.d:c.w,height=Math.abs(normal.y)>.71?c.d:c.h
     const area=Math.min(width,height)
     if(secondary){
       first.addScaledVector(side,(seed(key+52)-.5)*width*.87)
@@ -123,13 +133,17 @@ export function demolitionEffects(scene){
     // Keep the struck container's paint, including the offset upper row.
     const rust=(c.building-1+(e.y>=4?3:0))%6===2
     const steel=wheel?3:building?.kind==='cargo'?(rust?3:2):0
-    if(opened&&!reduced)panels(c,key,width,height,delay,secondary,energy,weight,steel||Number(c.glass&&!normal.y))
+    const pane=c.glass && Math.abs(normal.y)<.71
+    if(opened&&!reduced) {
+      if(cut) shear(walls,cut,key,first,normal,side,vertical,energy,weight,steel||Number(pane))
+      else panels(c,key,width,height,delay,secondary,energy,weight,steel||Number(pane))
+    }
     const amount=Math.round((opened?secondary?14:36:14)*energy*count)
-    const radius=Math.max(.11,Math.min(area*.29,opened?1.85:.61))
-    spray(stones,amount,key+336,radius,energy,delay,secondary,steel)
-    if(c.glass&&!normal.y)spray(glass,Math.round(amount*1.47),key+701,radius,energy,delay,secondary)
+    const radius=cut?Math.min(1.84,cut.radius*.77):Math.max(.11,Math.min(area*.29,opened?1.85:.61))
+    spray(stones,amount,key+336,radius,energy,delay,secondary,steel,undefined,cut?.48:.66)
+    if(pane)spray(glass,Math.round(amount*1.47),key+701,radius,energy,delay,secondary)
 
-    const size=opened?secondary?(3.7+.89*area)*(.67+.71*seed(key+29)):1.05+.28*area:1.15
+    const size=cut?.26+Math.min(1.32,cut.radius*.51):opened?secondary?(3.7+.89*area)*(.67+.71*seed(key+29)):1.05+.28*area:1.15
     const lobes=1+Math.round(count*(opened?secondary?2:7:2))
     for(let i=0;i<lobes;i++){
       const k=key+40*i
@@ -141,7 +155,7 @@ export function demolitionEffects(scene){
       const life=opened?(secondary?2.01:1.34)+seed(k+5)*.78:.86+seed(k+6)*.6
       const heat=i||secondary||reduced?0:energy
       dust.puff(k,first.x,first.y,first.z,offset.x,offset.y+.22,offset.z,r,life,
-        opened?secondary?.69:.66:.57,delay+(i?.025+.08*seed(k+7):0),heat)
+        cut && cut.weapon!==7?.34:opened?secondary?.69:.66:.57,delay+(i?.025+.08*seed(k+7):0),heat)
     }
   }
 
@@ -178,21 +192,29 @@ export function demolitionEffects(scene){
     }
   }
 
-  function dynamicFracture(c,e,weight){
+  function dynamicFracture(c,e,weight,shooter){
     const opened=!e.blocked, boat=c.kind==='boat'
     const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
     first.set(e.x,e.y,e.z)
     normal.copy(up)
-    side.copy(east)
-    vertical.set(0,0,1)
-    const energy=.78+(opened?.55:0)
+    if(shooter) {
+      offset.set(shooter.x-e.x,shooter.y+1.6-e.y,shooter.z-e.z)
+      if(offset.lengthSq()>.01) normal.copy(offset).normalize()
+    }
+    side.crossVectors(Math.abs(normal.y)>.96?east:up,normal).normalize()
+    vertical.crossVectors(normal,side)
+    const energy=.57+(opened?.58:0)
     const steel=boat?2:3
     const debrisCount=Math.round((opened?(boat?28:22):10)*weight)
-    const radius=boat?Math.min(2.4,c.w*.65):Math.min(1.1,c.d*.45)
-    spray(stones,debrisCount,key+336,radius,energy,0,false,steel)
-    if(c.glass)spray(glass,Math.round(debrisCount*1.1),key+701,radius,energy,0,false)
+    const radius=Math.min(boat?1.35:.55,c.w*(opened?.62:.22))
+    const scale=Math.min(.54,c.w*.27)
+    // Water damps a low hull strike. Small chips skim the surface and
+    // sink much sooner than glass shed from the wheelhouse.
+    const wet=boat && !opened && first.y<seaLevel+.57
+    spray(stones,debrisCount,key+336,radius,energy,0,false,steel,undefined,scale,wet)
+    if(c.glass)spray(glass,Math.round(debrisCount*1.1),key+701,radius,energy,0,false,0,undefined,scale,wet)
     // Bright explosion core + rising black smoke column.
-    const blastSize=opened?(boat?2.4:1.35):(boat?1.1:.65)
+    const blastSize=opened?(boat?2.4:1.35):.18+radius*.76
     const lobes=opened?(boat?8:6):3
     for(let i=0;i<lobes;i++){
       const k=key+43*i
@@ -253,11 +275,11 @@ export function demolitionEffects(scene){
     vertical.set(0,0,1)
     const energy=.75+(opened?.55:0)
     if(bridge){
-      if(opened&&!reduced)panels(c,key,Math.min(5,c.w),Math.min(5,c.d),0,false,energy,weight,0)
+      if(opened&&!reduced)splitSpan(stones,c,e,key,weight)
       const count=Math.round((opened?34:14)*energy*weight)
-      spray(stones,count,key+336,Math.min(2.4,Math.max(c.w,c.d)*.35),energy,0,false,0)
+      spray(stones,count,key+336,Math.min(opened?2.4:.43,Math.max(c.w,c.d)*.35),energy*.71,0,false,0,undefined,.33)
       const lobes=opened?7:3
-      const size=opened?2.4:1.1
+      const size=opened?1.82:.49
       for(let i=0;i<lobes;i++){
         const k=key+41*i, a=tau*(i+.4*seed(k+1))/lobes
         const dist=i?size*(.3+.65*seed(k+2)):0
@@ -265,8 +287,10 @@ export function demolitionEffects(scene){
           size*(i?.5+.5*seed(k+4):1.1),opened?2.2+seed(k+5)*.8:1.1,opened?.82:.56,i*.025,i===0&&!reduced?energy:0,.55)
       }
     }else{
+      if(opened && c.joints && !reduced) splitPost(stones,c,e,key)
+      if(opened && c.kind==='furniture' && !reduced) splitFixture(stones,c,key)
       const count=Math.round((opened?18:8)*energy*weight)
-      spray(stones,count,key+336,.55,energy,0,false,3)
+      spray(stones,count,key+336,.33,energy,0,false,3,undefined,.32)
       if(c.glass)spray(glass,Math.round(count*1.2),key+701,.55,energy,0,false)
       const lobes=opened?4:2
       for(let i=0;i<lobes;i++){
@@ -286,7 +310,7 @@ export function demolitionEffects(scene){
     vertical.set(0,0,1)
     const energy=.72+(opened?.52:0)
     const count=Math.round((opened?26:12)*energy*weight)
-    spray(stones,count,key+336,opened?1.45:.7,energy,0,false,0)
+    spray(stones,count,key+336,opened?1.45:.7,energy,0,false,0,undefined,.39)
     const blastSize=opened?1.65:.85
     const lobes=opened?6:3
     for(let i=0;i<lobes;i++){
@@ -334,7 +358,7 @@ export function demolitionEffects(scene){
         if(c.dynamic){
           const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
             *(distance>110?.25:distance>55?.6:1)
-          dynamicFracture(c,e,weight)
+          dynamicFracture(c,e,weight,state.players?.[e.id])
           if(!--left)break
           continue
         }
@@ -342,6 +366,10 @@ export function demolitionEffects(scene){
           const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
             *(distance>110?.25:distance>55?.6:1)
           staticPropFracture(c,e,weight)
+          if(c.segments && !reduced) {
+            const fittings=fixtureDamage(state.damageChunks)?.byDeck.get(c.id)
+            if(fittings) for(const part of fittings) splitFixture(stones,part,part.id*131)
+          }
           if(!--left)break
           continue
         }
@@ -362,7 +390,7 @@ export function demolitionEffects(scene){
         }
         const weight=(reduced?.19:quality===0?.4:quality===1?.69:1)
           *(distance>110?.21:distance>55?.55:1)
-        fracture(c,e,state.players?.[e.id]??me??camera.position,weight,originY,load)
+        fracture(c,e,state.players?.[e.id]??me??camera.position,weight,originY,load,state.damageChunks)
         if(!--left)break
       }
       for(const {first,last} of failures.values())topple(towers,first,last,state.damageChunks,quality)
@@ -373,11 +401,13 @@ export function demolitionEffects(scene){
     for(const pool of bodies){
       pool.update(step,state.damageChunks,load>0,camera,inside,land,dust.shadow,plume,contacts)
     }
+    released?.update(mesh.groups[3])
     if(plumes.length)stepPlumes(step)
     contacts.flush()
     dust.update(step,camera,inside,weather,reduced,quality,clock)
   }
   function clear(){
+    released?.clear()
     for(const pool of bodies)pool.clear()
     failures.clear()
     plumes.length=0

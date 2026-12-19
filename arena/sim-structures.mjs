@@ -4,6 +4,8 @@ import { firstStaticProp } from './static-props.mjs'
 import { firstRoadCrater } from './road-craters.mjs'
 import { blocked, obstruction } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
+import { estateHit } from './estate-contact.mjs'
+import { piercedStem } from './shore-stems.mjs'
 
 // Separate from pilot damage. Cover gives up faster to rails and charged
 // beams than to sustained rifle fire. A miss never charges a pilot's SP.
@@ -11,9 +13,29 @@ const force = [0, 55, 25, 100, 250, 145, 110, 160, 200, 18, 18]
 const cuts = [0, 55, 75, 105]
 const eventLimit = 32
 
-// Queue contacts against the same geometry for all ten pilots. A wall
-// breached this tick first admits projectiles and movement next tick.
-export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 1) {
+function structure(state,from,end) {
+  const {airspace,damageChunks}=state
+  const base=firstStructure(from,end,damageChunks,0,airspace)
+  if(!airspace?.shells) return base
+  const hit={id:0}
+  const t=estateHit(airspace,from,end,0,base?.t??Infinity,damageChunks,hit)
+  if(!hit.id) return base
+  return {id:hit.id,t,x:from.x+(end.x-from.x)*t,y:from.y+(end.y-from.y)*t,z:from.z+(end.z-from.z)*t}
+}
+
+// Pilot targeting has already ruled out terrain and building occlusion.
+// A bus, ferry or street fixture can still cross this line of fire.
+export function bodyBetween(state,from,end,time=state.time) {
+  // The funicular reaches the Peak well above both roads and lamps.
+  // Each index has its own vertical range.
+  const dyn=firstDynamic(from,end,time,state.damageChunks,state.airspace)
+  const prop=firstStaticProp(from,end,state.damageChunks,state.airspace)
+  return prop && (!dyn || prop.t<dyn.t) ? prop : dyn
+}
+
+// Aim delayed salvos at the same moving surface used for resolution.
+// Retest at arrival because the target or its support may have failed.
+export function surfaceContact(state,from,at,time=state.time) {
   const distance = range(from, at)
   if (distance < .001) return
   // Extend the segment by a millimeter to include faces hit exactly at t=1.
@@ -23,29 +45,43 @@ export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 
     y: at.y + (at.y - from.y) * k,
     z: at.z + (at.z - from.z) * k
   }
-  const structHit = firstStructure(from, end, state.damageChunks, 0, state.airspace)
-  const dynHit = firstDynamic(from, end, state.time, state.damageChunks, state.airspace)
-  const propHit = firstStaticProp(from, end, state.damageChunks)
-  let hit = structHit
-  if (dynHit && (!hit || dynHit.t < hit.t)) hit = dynHit
-  if (propHit && (!hit || propHit.t < hit.t)) hit = propHit
+  const structHit = structure(state,from,end)
+  const body = bodyBetween(state,from,end,time)
+  let hit = body && (!structHit || body.t<structHit.t) ? body : structHit
   if (!hit) {
     const craterHit = firstRoadCrater(from, at, state.damageChunks)
     if (craterHit && obstruction(from, at, 0, state.damageChunks, state.airspace) >= 1 - 1e-4) hit = craterHit
   }
   if (!hit || (!hit.crater && obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < hit.t)) return
+  return hit
+}
+
+// Queue contacts against the same geometry for every pilot. A wall
+// breached this tick first admits projectiles and movement next tick.
+export function contact(state, impacts, p, weapon, from, at, share = 1, combo = 1, clearPath = false) {
+  const hit=clearPath ? bodyBetween(state,from,at) : surfaceContact(state,from,at)
   const power = (weapon === 1 ? cuts[combo] : force[weapon]) * share
-  record(impacts, p, weapon, from, hit, power)
+  if(hit)record(impacts, p, weapon, from, hit, power)
+  const stem=piercedStem(from,hit??at,state.damageChunks)
+  if(stem)record(impacts,p,weapon,from,stem,power)
+  if(!hit) return
   if (!hit.dynamic && !hit.staticProp && !hit.crater && (weapon === 3 || weapon === 4 || weapon === 8)) {
     splash(state, impacts, p, weapon, from, hit, power)
   }
+  return {x:hit.x,y:hit.y,z:hit.z}
 }
 
-function record(impacts, p, weapon, from, hit, power) {
-  // Multiple remote beams intercepted by the same wall share one impact.
-  const prior = impacts.find(i => i.p === p && i.weapon === weapon && i.hit.id === hit.id)
-  if (prior) prior.power += power
-  else impacts.push({ p, weapon, hit, from, power })
+function record(impacts, p, weapon, from, hit, power, pressure = false) {
+  // Retain distinct trajectories even when a volley shares one damage cue.
+  const prior = impacts.find(i => i.p === p && i.weapon === weapon && i.hit.id === hit.id && i.pressure === pressure)
+  if (prior) {
+    if (!pressure) {
+      prior.rays ??= [{from: prior.from, hit: prior.hit, power: prior.power}]
+      prior.rays.push({from,hit,power})
+      prior.total = prior.power + power
+    }
+    prior.power += power
+  } else impacts.push({ p, weapon, hit, from, power, pressure })
 }
 
 // Blast pressure can break adjoining exposed panels. Cast a fresh ray
@@ -72,11 +108,11 @@ function splash(state, impacts, p, weapon, from, hit, power) {
     const end = {
       x: at.x + k * (at.x - from.x), y: at.y + k * (at.y - from.y), z: at.z + k * (at.z - from.z)
     }
-    const other = firstStructure(from, end, state.damageChunks, 0, state.airspace)
+    const other = structure(state,from,end)
     if (other?.id !== id) continue
     const d = range(hit, other)
     if (d >= radius || obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < other.t) continue
-    record(impacts, p, weapon, from, other, power * .55 * (1 - d / radius))
+    record(impacts, p, weapon, from, other, power * .55 * (1 - d / radius), true)
   }
 }
 
@@ -124,8 +160,12 @@ export function resolveStructures(state, impacts) {
   for (const impact of impacts) {
     const { hit, power } = impact
     const before = chunkDamage(state.damageChunks, hit.id)
-    const broken = applyDamage(state, hit.id, power)
-    const amount = chunkDamage(state.damageChunks, hit.id) - before
+    const rows = state.damageChunks
+    const broken = applyDamage(state, hit.id, power, impact)
+    // The actual tree and shadow topple from the shared timestamp. No
+    // masonry particles, extra draw or competing fracture cue is needed.
+    if(hit.kind==='tree')continue
+    const amount = chunkDamage(state.damageChunks, hit.id) - before || (rows !== state.damageChunks ? power : 0)
     if (amount > 0 && emitted < eventLimit) {
       fracture(state, impact, hit, amount, broken.includes(hit.id) ? 0 : 1)
       emitted++
@@ -140,6 +180,8 @@ export function resolveStructures(state, impacts) {
   for (let i = 0; i < samples; i++) {
     const index = Math.round(i * (failures.length - 1) / Math.max(1, samples - 1))
     const { impact, id } = failures[index]
-    fracture(state, impact, chunkById(id), 0, 0)
+    const post=impact.hit.subkind==='pier' && chunkById(impact.hit.id)
+    const at=post ? {id,x:post.x,y:post.crown,z:post.z} : chunkById(id)
+    fracture(state, impact, at, 0, 0)
   }
 }

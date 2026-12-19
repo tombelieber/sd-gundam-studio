@@ -1,6 +1,7 @@
 import { Quaternion } from 'three'
 import { clamp,seed,east,V } from './fx-shapes.mjs'
 import { floorAt } from './map.mjs'
+import { gravity } from './impact-support.mjs'
 import { beginCrushing, reach, simulateCrushing } from './demolition-effects-crush.mjs'
 
 // Independent circular pools keep showers of glass from evicting major
@@ -16,7 +17,7 @@ function body(){
     key:0,skin:0,heat:0,spin:0,bounces:0,hinge:0,tip:0,next:0,
     floor:-Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
     site:0,lower:0,upper:0,duration:0,crush:0,
-    tower:false,chip:false,wet:false,defer:false,asleep:false
+    tower:false,loaded:false,slab:false,chip:false,wet:false,defer:false,asleep:false
   }
 }
 
@@ -38,17 +39,17 @@ function flatten(b){
 
 export function fragments(kind,group){
   const pool=Array.from({length:limits[kind]},body)
-  const tower=kind==='tower',major=tower||kind==='wall',glass=kind==='glass'
+  const tower=kind==='tower',large=tower||kind==='wall',glass=kind==='glass'
   const delta=new Quaternion()
   const impact={x:0,z:0,dx:0,dz:0,extent:0,vertex:V()}
-  const drag=glass?1.14:major?.17:.37
   let cursor=0,live=0
   function take(key,age,life,skin=0){
     const b=pool[cursor]
     cursor=(cursor+1)%pool.length
     live=Math.max(live,cursor||pool.length)
     b.tower=tower
-    b.chip=b.wet=false
+    b.slab=skin<0
+    b.loaded=b.chip=b.wet=false
     b.key=key
     b.age=age
     b.life=life
@@ -63,11 +64,12 @@ export function fragments(kind,group){
     b.floor=-Infinity
     b.lastX=Infinity
     b.lastZ=Infinity
-    b.defer=!major
+    b.defer=!large && !b.slab
     return b
   }
   function simulate(b,dt,rows,refresh,land,contacts){
     const {p,v,size,rotation:q}=b
+    const major=large||b.slab
     const before=b.age
     b.age+=dt
     if(b.age<0||b.age>=b.life)return
@@ -86,9 +88,11 @@ export function fragments(kind,group){
       if(tower)q.premultiply(delta.setFromAxisAngle(b.axis,end-start))
       else q.multiply(delta.setFromAxisAngle(east,end-start))
       if(f<1)return
-      const speed=2*b.tip*r/b.hinge
-      v.addScaledVector(b.face,Math.cos(end)*speed*(tower?.36:.74))
-      v.y-=Math.sin(end)*speed
+      if(!tower){
+        const speed=2*b.tip*r/b.hinge
+        v.addScaledVector(b.face,Math.cos(end)*speed*.74)
+        v.y-=Math.sin(end)*speed
+      }
       dt=b.age-b.hinge
     }
     if(b.asleep&&!refresh)return
@@ -96,11 +100,19 @@ export function fragments(kind,group){
     if(!b.asleep){
       // Exact constant gravity with linear drag keeps flight independent
       // of display cadence until a surface changes the trajectory.
+      const drag=glass?1.14:major?.17:.37
       const damping=Math.exp(-drag*dt),travel=(1-damping)/drag
       p.addScaledVector(v,travel)
-      p.y-=19.6*(dt-travel)/drag
+      p.y-=gravity*(dt-travel)/drag
       v.multiplyScalar(damping)
-      v.y-=19.6*travel
+      v.y-=gravity*travel
+      // The airborne tiers share a falling pivot. Integrate the arc, not
+      // eight independent tangents that would pull the floors apart.
+      if(tower&&b.hinge){
+        const end=b.tip+(b.age-b.hinge)*b.spin,start=end-dt*b.spin
+        p.addScaledVector(b.face,b.radius*(Math.sin(end)-Math.sin(start)))
+        p.y+=b.radius*(Math.cos(end)-Math.cos(start))
+      }
       q.premultiply(delta.setFromAxisAngle(b.axis,b.spin*dt))
       if(b.bounces){
         b.spin*=Math.exp(-9*dt)
@@ -136,13 +148,18 @@ export function fragments(kind,group){
       return
     }
     if(wet){
-      contacts?.strike(b,-v.y,kind,true)
+      contacts?.strike(b,-v.y,b.slab?'wall':kind,true)
       // Harbour water absorbs the piece rather than bouncing it.
       b.life=0
       return
     }
     p.y=b.floor+height
     if(v.y>=0)return
+    if(tower&&b.hinge){
+      const turn=b.tip+(b.age-b.hinge)*b.spin
+      v.addScaledVector(b.face,b.radius*b.spin*Math.cos(turn))
+      v.y-=b.radius*b.spin*Math.sin(turn)
+    }
     const speed=-v.y
     if(tower){
       // A leaning section drives a shear front instead of bouncing like
@@ -151,13 +168,13 @@ export function fragments(kind,group){
         impact.x=p.x
         impact.z=p.z
       }
-      if(speed>2)land(b,speed,impact)
+      if(speed>2||b.loaded)land(b,speed,impact)
       beginCrushing(b,speed)
       return
     }
     if(!b.bounces){
       flatten(b)
-      contacts?.strike(b,speed,kind,false)
+      contacts?.strike(b,speed,b.slab?'wall':kind,false)
       if(major&&speed>2)land(b,speed)
     }
     b.bounces++
@@ -186,6 +203,7 @@ export function fragments(kind,group){
       remaining=i+1
       if(b.age<0&&b.defer)continue
       const {p,rotation:q,size}=b
+      const major=large||b.slab
       const radius=Math.max(size.x,size.y,size.z)*.6
       const distance=camera.position.distanceTo(p)
       const fade=clamp((distance-radius-(inside?2.5:1))*.75)
@@ -216,7 +234,10 @@ export function fragments(kind,group){
         data[k++]=b.site
         data[k++]=b.lower
         data[k++]=b.upper
-        data[k++]=b.crush
+        // Loaded floors buckle slowly at first, then fold as the mass
+        // above them picks up speed. Preserve the single-tier response.
+        const u=b.crush
+        data[k++]=b.loaded?u*(.15+.85*u*u):u
       }
     }
     live=remaining

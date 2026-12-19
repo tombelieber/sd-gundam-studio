@@ -7,6 +7,7 @@ import { arm, prepareWeapon, resolveHits, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
 import { resolveStructures } from './sim-structures.mjs'
+import { pilotInsideChunk } from './impact-support.mjs'
 import {
   DYNAMIC_ID_MAX,
   DYNAMIC_ID_MIN,
@@ -17,7 +18,9 @@ import {
 import {
   STATIC_PROP_ID_MAX,
   STATIC_PROP_ID_MIN,
+  isBridgeId,
   isStaticPropId,
+  staticPropById,
   staticPropRespawnMs
 } from './static-props.mjs'
 import {
@@ -50,13 +53,17 @@ function stepSoloDynamicRespawn(state) {
       next.push(row)
       continue
     }
-    let ts = stamps.get(id)
-    if (ts === undefined) {
-      ts = state.time
-      stamps.set(id, ts)
+    let stamp = stamps.get(id)
+    if (stamp?.row !== row) {
+      stamp = { row, time:state.time }
+      stamps.set(id, stamp)
     }
     const cd = (crater ? ROAD_CRATER_RESPAWN_MS : prop ? staticPropRespawnMs(id) : dynamicRespawnMs(id)) / 1000
-    if (state.time - ts >= cd) {
+    if (state.time - stamp.time >= cd) {
+      if (prop && isBridgeId(id) && pilotInsideChunk(state.players,staticPropById(id))) {
+        next.push(row)
+        continue
+      }
       stamps.delete(id)
       changed = true
       continue

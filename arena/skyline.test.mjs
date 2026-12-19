@@ -14,13 +14,25 @@ test('Victoria Harbour flight and weapons share the surveyed towers and transmis
   for (const tower of [...landmarks,...summitMasts]) {
     const {x,z,h} = tower
     assert.ok(nearBuildings(x,z,0).some(box=>box===tower || box.landmark===tower))
-    assert.ok(floorAt(x,z) >= h)
-    assert.ok(blocked({x,z,y:h+1},{x,z,y:h-.1}))
+    // The Bank's two aerials are offset from the centre of the podium.
+    const tips=tower.key==='bank' ? [[-103.64,261.33],[-100.55,262.22]] : [[x,z]]
+    for(const [u,v] of tips) {
+      assert.ok(floorAt(u,v) >= h)
+      assert.ok(blocked({x:u,z:v,y:h+1},{x:u,z:v,y:h-.1}))
+    }
   }
   for (const { x,z,w,d,h } of buildings) {
     assert.ok(w > 0 && d > 0 && Number.isFinite(h))
     assert.ok(Math.abs(x) - w/2 > 48 || Math.abs(z) - d/2 > 64)
   }
+})
+
+test('the gap between the two Bank aerials is open above their shared roof',()=>{
+  const x=-102.1,z=261.77
+  assert.ok(!blocked({x,z,y:74},{x,z,y:64}))
+  assert.equal(floorAt(x,z),63.2)
+  assert.ok(blocked({x,z,y:64},{x,z,y:62}))
+  assert.ok(!blocked({x:-101.58,z:259.90,y:74},{x:-101.58,z:259.90,y:65}))
 })
 
 test('grid queries match an exhaustive collision pass, even at tile boundaries', () => {
@@ -68,6 +80,14 @@ test('building geometry has finite bounds and releases its scene on teardown', (
   assert.notDeepEqual(data.slice(0,width*4),data.slice(width*4,width*8))
   const visible = () => group.children.filter(m=>m.visible).length
   const detailed = visible()
+  const before=group.children.map(m=>m.visible)
+  city.clip(camera)
+  assert.ok(visible()<detailed)
+  group.children.forEach((mesh,i)=>{
+    if(!mesh.frustumCulled) assert.equal(mesh.visible,before[i])
+  })
+  city.restore()
+  assert.deepEqual(group.children.map(m=>m.visible),before)
   city.setQuality(0)
   city.update(1,.016,camera,{night:1})
   assert.ok(visible() < detailed)

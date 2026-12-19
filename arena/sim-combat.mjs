@@ -5,7 +5,7 @@ import { relayAt } from './relay.mjs'
 import { center, face, impact, pickTarget, range, sector, trace } from './sim-aim.mjs'
 import { mitigate, posture } from './sim-defense.mjs'
 import { displace } from './sim-flight.mjs'
-import { contact } from './sim-structures.mjs'
+import { bodyBetween, contact, surfaceContact } from './sim-structures.mjs'
 
 export const respawnDelay = 3.5
 export const cooldowns = [7, 10, 8]
@@ -48,7 +48,8 @@ function salvo(state, p, g, spec) {
   const origin = center(p)
   if (!targets.length) {
     const at = impact(p, spec.range, state.damageChunks, state.airspace)
-    emit(state, 'missile', p, null, at, { weapon: p.weapon })
+    const hit=surfaceContact(state,origin,at,state.time+spec.flight)
+    emit(state, 'missile', p, null, hit ? {x:hit.x,y:hit.y,z:hit.z} : at, { weapon: p.weapon })
     g.salvo = { hits: [{ p, origin, at, weapon: p.weapon }], time: state.time + spec.flight }
     return
   }
@@ -57,7 +58,8 @@ function salvo(state, p, g, spec) {
   const hits = targets.map((q, i) => {
     const beams = Math.floor((8 + targets.length - 1 - i) / targets.length)
     const power = remote ? spec.power * beams / 8 : spec.power
-    emit(state, 'missile', p, q, center(q), { weapon: p.weapon })
+    const at=center(q), hit=bodyBetween(state,origin,at,state.time+spec.flight)
+    emit(state, 'missile', p, hit ? null : q, hit ? {x:hit.x,y:hit.y,z:hit.z} : at, { weapon: p.weapon })
     return { p, q, power, weapon: p.weapon, origin }
   })
   g.salvo = { hits, time: state.time + spec.flight }
@@ -86,11 +88,12 @@ function saber(state, p, g, strikes, spec, combo, impacts) {
       displace(p, (q.x - p.x) * scale, (q.z - p.z) * scale, (q.y - p.y) * scale, state.damageChunks, state.airspace)
     }
   }
-  const hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace) ? q : null
-  const at = hit ? center(hit) : impact(p, 4, state.damageChunks, state.airspace)
+  let hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace) ? q : null
+  let at = hit ? center(hit) : impact(p, 4, state.damageChunks, state.airspace)
+  const stop=contact(state, impacts, p, 1, center(p), at, 1, combo, !!hit)
+  if (stop) { at=stop; hit=null }
   emit(state, 'slash', p, hit, at, { weapon: 1, combo })
-  if (!hit) contact(state, impacts, p, 1, center(p), at, 1, combo)
-  else strikes.push({
+  if (hit) strikes.push({
     p, q: hit, weapon: 1, origin: center(p), power: [0, spec.power, 80, 114][combo], combo,
     push: combo === 3 ? 4 : 0
   })
@@ -110,14 +113,15 @@ function impulse(p, from, to, force, launch = false) {
 function guns(state, p, g, strikes, spec, impacts) {
   const weapon = p.weapon
   const origin = center(p)
-  const q = trace(state, p, spec.range)
-  const at = q ? center(q) : impact(p, spec.range, state.damageChunks, state.airspace)
+  let q = trace(state, p, spec.range)
+  let at = q ? center(q) : impact(p, spec.range, state.damageChunks, state.airspace)
+  const stop=contact(state, impacts, p, weapon, origin, at, 1, 1, !!q)
+  if (stop) { at=stop; q=null }
   const power = p.target < 0 ? spec.power : spec.lockPower
   const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
   if (weapon === 2) g.hand = 3 - g.hand
   emit(state, 'shot', p, q, at, hand ? { weapon, hand } : { weapon })
   if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0 })
-  else contact(state, impacts, p, weapon, origin, at)
   if (weapon === 8) {
     // Splash around the contact point. Require a clear path to the
     // shooter and impact, so the blast cannot cut through a corner.
@@ -128,6 +132,7 @@ function guns(state, p, g, strikes, spec, impacts) {
       const to = center(other)
       const d = range(at, to)
       if (d >= 7 || blocked(origin, to, 0, state.damageChunks, state.airspace) || blocked(near, to, 0, state.damageChunks, state.airspace)) continue
+      if (bodyBetween(state,origin,to)) continue
       strikes.push({ p, q: other, weapon, origin, power: Math.ceil(power * .7 * (1 - d / 7)) })
     }
   }
@@ -140,12 +145,14 @@ function burst(state, p, strikes, spec, impacts) {
   if (targets.length > 12) targets.length = 12
   if (!targets.length) {
     const at = impact(p, spec.range, state.damageChunks, state.airspace)
-    emit(state, 'burst', p, null, at, { weapon: 4 })
-    contact(state, impacts, p, 4, center(p), at)
+    const end = contact(state, impacts, p, 4, center(p), at)
+    emit(state, 'burst', p, null, end ?? at, { weapon: 4 })
   }
   for (const q of targets) {
-    emit(state, 'burst', p, q, center(q), { weapon: 4 })
-    strikes.push({ p, q, power: spec.power, origin: center(p), weapon: 4 })
+    const origin=center(p), at=center(q)
+    const stop=contact(state,impacts,p,4,origin,at,1,1,true)
+    emit(state, 'burst', p, stop ? null : q, stop ?? at, { weapon: 4 })
+    if (!stop) strikes.push({ p, q, power: spec.power, origin, weapon: 4 })
   }
 }
 
@@ -159,7 +166,9 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
       if (!q) contact(state, impacts, p, weapon, origin, hit.at)
       else if (blocked(origin, center(q), 0, state.damageChunks, state.airspace)) {
         contact(state, impacts, p, weapon, origin, center(q), hit.power / arsenal[weapon].power)
-      } else strikes.push(hit)
+      } else if (!contact(state,impacts,p,weapon,origin,center(q),hit.power/arsenal[weapon].power,1,true)) {
+        strikes.push(hit)
+      }
     }
     g.salvo = null
   }

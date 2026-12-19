@@ -1,5 +1,6 @@
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
+import { surveyPages } from './survey-pages.mjs'
 
 const READY = MeshoptDecoder.ready?.then(() => true, () => false)
 
@@ -42,14 +43,15 @@ export function attachSurveyWorker(port, deps = {}) {
       }
       checked(ok)
       checked(bitmap.width === h.resolution && bitmap.height === h.resolution)
-      const { slab, posBytes, indexOffset, u32 } = decodeMeshIntoSlab(decoder, h, raw)
+      const { slab, posBytes, indexOffset, u32, posArray, indexArray } = decodeMeshIntoSlab(decoder, h, raw)
+      const pages=surveyPages(posArray,indexArray)
       if (signal.aborted) {
         bitmap?.close?.()
         return
       }
       port.postMessage(
-        { reqId, ok: true, h, slab, posBytes, indexOffset, u32, bitmap },
-        [slab, bitmap]
+        { reqId, ok: true, h, slab, posBytes, indexOffset, u32, bitmap, pages },
+        pages ? [slab, bitmap, pages.buffer] : [slab, bitmap]
       )
     } catch (err) {
       bitmap?.close?.()
