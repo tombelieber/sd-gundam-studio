@@ -110,12 +110,18 @@ function inject(shader,uniforms,position,trim,depth,deck) {
   // for pixels on the intact side of the city.
   const lookup=`vec2 surfaceDamage = breachAt(${position},${trim});`
   const tone='#include <tonemapping_fragment>'
-  const source=shader.fragmentShader
+  let source=shader.fragmentShader
+  // The survey samples its UV derivatives before the cut. A missing pane
+  // or opaque bore wall needs no interior, glass or reflection lighting.
+  const facade='/* before facade lighting */'
+  const early=deck==='survey' && !depth && source.includes(facade)
+  if (early) source=source.replace(facade,`${lookup}
+        if (channelEdge>=0.)`)
   shader.fragmentShader = prefix+breachLookup+(depth ? '' : fissures)+(
     depth || !source.includes(tone)
       ? source.replace(/void\s+main\s*\(\s*\)\s*\{/, `$&\n ${lookup}`)
       : source.replace(tone,`
-          ${lookup}
+          ${early ? '' : lookup}
           gl_FragColor.rgb = breachFinish(gl_FragColor.rgb,${position},surfaceDamage);
           ${tone}`))
 }

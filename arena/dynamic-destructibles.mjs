@@ -139,6 +139,8 @@ export function firstDynamic(from, to, time, damageChunks, airspace) {
   const minZ = Math.min(az, to.z)
   const maxZ = Math.max(az, to.z)
 
+  const peak=maxY >= 1.5 && minY <= 85 && maxX >= -355 && minX <= -95 && maxZ >= 140 && minZ <= 475
+  if (minY>9.5 && !peak) return null
   const out = {t:Infinity}
 
   // 1. Active Harbour Boats (14 lanes — cheap OBB test when ray descends near sea level)
@@ -158,7 +160,7 @@ export function firstDynamic(from, to, time, damageChunks, airspace) {
   }
 
   // 2. Peak Tram (4 coupled half-units on Victoria Peak corridor)
-  if (maxY >= 1.5 && minY <= 85 && maxX >= -355 && minX <= -95 && maxZ >= 140 && minZ <= 475) {
+  if (peak) {
     for (let lane = 0; lane < 2; lane++) {
       tramMotion(tSim, lane, mPose)
       for (let unit = 0; unit < 2; unit++) {

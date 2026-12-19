@@ -255,7 +255,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.score = distance + (visible ? 0 : 180)
       if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot, camera.position)) continue
       if (!item.base) continue
+      // The nearest surviving glass can reject far districts. Use the
+      // distance to the lot, independent of the atlas download order.
+      item.base.renderOrder=-1-1/(1+distance)
       if (item.detail) {
+        item.detail.renderOrder=item.base.renderOrder
         const near = quality > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
         if (item.hold > 5) release(item)

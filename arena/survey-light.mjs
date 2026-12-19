@@ -444,7 +444,9 @@ export function districtWeather(shared) {
         // Use both UV axes to detect magnification. A stretched
         // texture can be dense in one direction and blurry in the other.
         float texels = abs(determinant(mat2(dx,dy)))*inversesqrt(max(.0001,.5*(dot(dx,dx)+dot(dy,dy))));
-        outgoingLight = weathered(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix),texels,fwidth(vPoint));
+        vec3 pixelFootprint = fwidth(vPoint);
+        /* before facade lighting */
+        outgoingLight = weathered(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix),texels,pixelFootprint);
         #include <opaque_fragment>
       `)
     }

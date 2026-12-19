@@ -105,9 +105,11 @@ function buildStaticProps() {
   const byId = new Map()
   const grid = new Map()
   const moored = []
+  let top=-Infinity
 
   function addGridBox(box) {
     byId.set(box.id, box)
+    top=Math.max(top,box.y+box.h*.5)
     const x0 = Math.floor((box.x - box.w * 0.5) / CELL)
     const x1 = Math.floor((box.x + box.w * 0.5) / CELL)
     const z0 = Math.floor((box.z - box.d * 0.5) / CELL)
@@ -253,7 +255,7 @@ function buildStaticProps() {
     moored.push(meta)
   }
 
-  cachedProps = { byId, grid, moored, piers }
+  cachedProps = { byId, grid, moored, piers, top }
   return cachedProps
 }
 
@@ -321,8 +323,8 @@ export function firstStaticProp(from, to, damageChunks, airspace) {
   const minX = Math.min(ax, to.x), maxX = Math.max(ax, to.x)
   const minZ = Math.min(az, to.z), maxZ = Math.max(az, to.z)
 
-  if (minY > 28) return null
-  const { grid, moored } = buildStaticProps()
+  const { grid, moored, top } = buildStaticProps()
+  if (minY>top) return null
   const gone=fixtureDamage(damageChunks)?.gone
 
   const out = {t:Infinity}

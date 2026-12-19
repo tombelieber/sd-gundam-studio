@@ -7,7 +7,8 @@ import { chunkById, chunkDamage, firstStructure } from './destruction.mjs'
 import { freeAirspace } from './free-airspace.mjs'
 import { gridOf, gridForId } from './chunk-layout.mjs'
 import { blocked, ceilingAt, floorAt, obstruction } from './map.mjs'
-import { contact, resolveStructures, surfaceContact } from './sim-structures.mjs'
+import { bodyBetween, contact, resolveStructures, surfaceContact } from './sim-structures.mjs'
+import { tramBody, tramMotion } from './tram-motion.mjs'
 import { channels } from './impact-channel.mjs'
 import { sectionLost, reaction, descent } from './impact-support.mjs'
 import { roadFalls, fallingPose } from './impact-traffic.mjs'
@@ -224,6 +225,28 @@ test('locking an enemy cannot skip a bus, then a follow-up ray fits through the 
     assert.equal(hits[0]?.q,pass?q:undefined)
     resolveStructures(s,impacts)
   }
+})
+
+test('the combat path reaches the Peak Tram above lowland traffic, including repeat fire through the same window',()=>{
+  const s=room(77)
+  const p=tramBody(0,tramMotion(s.time,0).s,1)
+  const point=d=>({x:p.x+p.rx*d,y:p.y+.36,z:p.z+p.rz*d})
+  const a=point(1.2),b=point(-1.2)
+  assert.ok(a.y>65)
+  assert.equal(bodyBetween(s,a,b)?.id,101001)
+  assert.equal(shoot(s,2,a,b)?.id,101001)
+  assert.equal(bodyBetween(s,a,b),null)
+  assert.equal(shoot(s,2,a,b),undefined)
+  assert.equal(s.damageChunks.length,1)
+  assert.equal(s.damageChunks[0][1],25)
+})
+
+test('a hillside streetlight is hittable up to its own top and misses just above the fixture',()=>{
+  const lamp=staticPropById(210097),s=room()
+  const point=(offset,z)=>({x:lamp.x,y:lamp.y+lamp.h*.5+offset,z:lamp.z+z})
+  assert.ok(point(-.16,0).y>40)
+  assert.equal(bodyBetween(s,point(.05,-1),point(.05,1)),null)
+  assert.equal(shoot(s,7,point(-.16,-1),point(-.16,1))?.id,lamp.id)
 })
 
 test('a bus retains a local perforation and a ferry lists only if pierced near the waterline',()=>{

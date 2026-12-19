@@ -26,7 +26,8 @@ function structure(state,from,end) {
 // Pilot targeting has already ruled out terrain and building occlusion.
 // A bus, ferry or street fixture can still cross this line of fire.
 export function bodyBetween(state,from,end,time=state.time) {
-  if (Math.min(from.y,end.y)>28) return
+  // The funicular reaches the Peak well above both roads and lamps.
+  // Each index has its own vertical range.
   const dyn=firstDynamic(from,end,time,state.damageChunks,state.airspace)
   const prop=firstStaticProp(from,end,state.damageChunks,state.airspace)
   return prop && (!dyn || prop.t<dyn.t) ? prop : dyn
