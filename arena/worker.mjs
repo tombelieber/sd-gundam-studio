@@ -2,6 +2,8 @@ import {damageChanges} from './network-damage.mjs'
 import {encodeBinaryFrame} from './network-binary.mjs'
 import {authRequest,readEntry} from './auth.mjs'
 import {telemetryRequest} from './telemetry.mjs'
+import {handleAnalyticsRequest} from './analytics-server.mjs'
+import {createRequestLog} from './request-log.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {probeStub, route} from './network-route.mjs'
@@ -30,37 +32,50 @@ function rejected(reason) {
   server.close(1000, reason)
   return new Response(null, {status: 101, webSocket: client})
 }
+const requestLog = createRequestLog()
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const started = Date.now()
     const url = new URL(request.url)
-    if (url.pathname.startsWith('/auth/')) return authRequest(request,env)
-    if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
-      return telemetryRequest(request, env)
-    }
-    if (url.pathname === '/battle/probe') {
-      if (request.method !== 'GET' || request.headers.has('Upgrade')) {
-        return new Response('Method not allowed', {status: 405})
+    let response
+    try {
+      if (url.pathname.startsWith('/auth/')) response = await authRequest(request, env)
+      else if (url.pathname === '/api/analytics') response = await handleAnalyticsRequest(request, env, ctx)
+      else if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
+        response = await telemetryRequest(request, env)
+      } else if (url.pathname === '/battle/probe') {
+        if (request.method !== 'GET' || request.headers.has('Upgrade')) {
+          response = new Response('Method not allowed', {status: 405})
+        } else {
+          const fetchSite = request.headers.get('Sec-Fetch-Site')
+          if (fetchSite && fetchSite !== 'same-origin') response = new Response('Forbidden', {status: 403})
+          else {
+            const region = url.searchParams.get('r')
+            if (!validRegion(region) || [...url.searchParams.keys()].length !== 1) {
+              response = new Response('Invalid region', {status: 400})
+            } else {
+              response = await probeStub(request, env, region).fetch(
+                new Request('https://probe.internal/probe', {headers: {'X-Arena-Probe': '1'}})
+              )
+            }
+          }
+        }
+      } else if (!url.pathname.startsWith('/battle/')) {
+        response = env.ASSETS ? await env.ASSETS.fetch(request) : new Response('Not found', {status: 404})
+      } else {
+        const room = url.pathname.slice('/battle/'.length)
+        if (!validRoom(room)) response = new Response('Invalid room', {status: 400})
+        else if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+          response = new Response('WebSocket required', {status: 426})
+        } else if (request.headers.get('Origin') !== url.origin) response = new Response('Forbidden', {status: 403})
+        else response = await route(request, env, room, rejected)
       }
-      const fetchSite = request.headers.get('Sec-Fetch-Site')
-      if (fetchSite && fetchSite !== 'same-origin') return new Response('Forbidden', {status: 403})
-      const region = url.searchParams.get('r')
-      if (!validRegion(region) || [...url.searchParams.keys()].length !== 1) {
-        return new Response('Invalid region', {status: 400})
-      }
-      return probeStub(request, env, region).fetch(
-        new Request('https://probe.internal/probe', {headers: {'X-Arena-Probe': '1'}})
-      )
+      requestLog.record(request, url, response, started, ctx)
+      return response
+    } catch (err) {
+      requestLog.record(request, url, undefined, started, ctx)
+      throw err
     }
-    if (!url.pathname.startsWith('/battle/')) {
-      return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', {status: 404})
-    }
-    const room = url.pathname.slice('/battle/'.length)
-    if (!validRoom(room)) return new Response('Invalid room', {status: 400})
-    if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
-      return new Response('WebSocket required', {status: 426})
-    }
-    if (request.headers.get('Origin') !== url.origin) return new Response('Forbidden', {status: 403})
-    return route(request, env, room, rejected)
   }
 }
 

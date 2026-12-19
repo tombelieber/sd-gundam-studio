@@ -34,6 +34,9 @@ fs.appendFileSync(site+'/shell.js','\n;'+feedback)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])fs.unlinkSync(path.join(dest,name))
 const hash=require('node:crypto').createHash('sha256').update(fs.readFileSync('publish/sw.js'))
 require('./reel/pack.cjs').packReel(input,site,hash)
+const securityHeaders=fs.readFileSync('publish/_headers','utf8')
+const reelHeaders=fs.existsSync(site+'/_headers')?fs.readFileSync(site+'/_headers','utf8').trimEnd()+'\n\n':''
+fs.writeFileSync(site+'/_headers',reelHeaders+securityHeaders)
 execFileSync(process.execPath,['arena/pack.mjs',input,dest],{stdio:['ignore','ignore','inherit']})
 const digest=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0,16)
 const playPath=site+'/play.html'

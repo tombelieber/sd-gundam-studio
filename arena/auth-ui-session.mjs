@@ -3,11 +3,13 @@ import {validTag} from './auth-binding.mjs'
 // Account data is display state. Only the worker can admit a room member.
 // An earlier lookup cannot overwrite a passkey operation or resume its room.
 export function sessionGate(request,update){
-  let session,pending,controller,expiry
+  let session,pending,controller,expiry,googleFlag=false
   let sequence=0
   const current=()=>session?.expiresAt>Date.now()?session.pilot:null
+  const googleEnabled=()=>googleFlag
   const stale=signal=>signal?.reason??new DOMException('Superseded','AbortError')
   function save(next){
+    if(typeof next?.google==='boolean')googleFlag=next.google
     const previous=session?.pilot
     clearTimeout(expiry)
     session=next
@@ -20,7 +22,7 @@ export function sessionGate(request,update){
     return pilot
   }
   async function perform(action,signal,name){
-    if(!['login','register','logout'].includes(action))throw new RangeError('Invalid action')
+    if(!['login','register','logout','rename'].includes(action))throw new RangeError('Invalid action')
     if(signal?.aborted)throw stale(signal)
     const id=++sequence
     controller?.abort()
@@ -71,5 +73,5 @@ export function sessionGate(request,update){
       if(elapsed>=0&&elapsed<=5000)return pilot
     }
   }
-  return {current,refresh,verify,perform,issueHostContinuation}
+  return {current,googleEnabled,refresh,verify,perform,issueHostContinuation}
 }

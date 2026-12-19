@@ -8,7 +8,17 @@ const dictionary=await fetch('en.json').then(r=>r.json())
 const keys=Object.keys(dictionary).sort((a,b)=>b.length-a.length)
 const pattern=new RegExp(keys.join('|'),'gu')
 const originals=new WeakMap()
-let english=localStorage.getItem('language')!=='zh-HK'
+let english=(()=>{
+ try{
+  const qp=new URLSearchParams(location.search).get('lang')
+  if(qp){if(/^zh/i.test(qp))return false;if(/^en/i.test(qp))return true}
+  const saved=localStorage.getItem('language')
+  if(saved){if(/^zh/i.test(saved))return false;if(/^en/i.test(saved))return true}
+  const list=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||'en']
+  for(const tag of list){if(/^zh\b/i.test(tag))return false;if(/^en\b/i.test(tag))return true}
+ }catch{}
+ return true
+})()
 let observer
 const attributes=['aria-label','title','alt','placeholder']
 function update(node,key,value){
@@ -60,7 +70,7 @@ function language(){
 toggle.onclick=()=>{
  english=!english
  language()
- localStorage.setItem('language',document.documentElement.lang)
+ localStorage.setItem('language',english?'en':'zh-HK')
 }
 const nav=document.querySelector('nav')
 for(const link of [...links,play])link?.addEventListener('click',event=>{

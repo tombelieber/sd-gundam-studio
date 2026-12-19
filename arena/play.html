@@ -31,8 +31,19 @@
   <link rel="preload" as="font" href="/sortie/mark.woff2" type="font/woff2" crossorigin>
   <link rel="preload" as="font" href="/sortie/label.woff2" type="font/woff2" crossorigin>
   <script>
-    try{document.documentElement.lang = localStorage.language === 'zh-HK' ? 'zh-HK' : 'en'
-    document.documentElement.dataset.theme=localStorage.studioTheme||'auto'}catch{}
+    try{
+      const pickLang=()=>{
+        const qp=new URLSearchParams(location.search).get('lang')
+        if(qp){if(/^zh/i.test(qp))return 'zh-HK';if(/^en/i.test(qp))return 'en'}
+        const saved=localStorage.getItem('language')
+        if(saved){if(/^zh/i.test(saved))return 'zh-HK';if(/^en/i.test(saved))return 'en'}
+        const list=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||'en']
+        for(const tag of list){if(/^zh\b/i.test(tag))return 'zh-HK';if(/^en\b/i.test(tag))return 'en'}
+        return 'en'
+      }
+      document.documentElement.lang=pickLang()
+      document.documentElement.dataset.theme=localStorage.studioTheme||'auto'
+    }catch{}
     const appearance=()=> {
       const mode=document.documentElement.dataset.theme||'auto'
       const light=mode==='light'||mode==='auto'&&matchMedia('(prefers-color-scheme: light)').matches
@@ -102,7 +113,7 @@
       </div>
       <div class="choice">
         <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="朋友房">Friend room</span></button>
-        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人飛行">Solo flight</span></button>
+        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人飛行">Solo flight</span><em class="free-tag" data-zh="免登入">NO LOGIN</em></button>
       </div>
       <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button></div>
     </section>
@@ -114,7 +125,7 @@
     <footer>
       <button id="pilot" aria-haspopup="dialog" aria-label="Sign in"><span id="pilotName" dir="auto"></span></button>
       <button id="reloadPlay" hidden data-zh="更新遊戲">Update game</button>
-      <span id="matchHint" data-zh="公開世界　·　全真人無 AI　·　共享拆樓">Open world　·　Real pilots only　·　No AI</span>
+      <span id="matchHint" data-zh="公開世界全真人（需登入） · 單人飛行免登入即玩">Open world · Real pilots (sign in) · Solo needs no login</span>
     </footer>
   </main>
   <section id="loading" aria-busy="true"><svg><use href="#wings"/></svg>

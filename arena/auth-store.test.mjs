@@ -12,7 +12,7 @@ function storage(t) {
   return createStore({
     sql:{
       exec(text,...args) {
-        if(text.startsWith('CREATE TABLE'))return db.exec(text)
+        if(text.startsWith('CREATE TABLE')||text.startsWith('ALTER TABLE'))return db.exec(text)
         const result=db.prepare(text).all(...args)
         return {toArray:()=>result}
       }

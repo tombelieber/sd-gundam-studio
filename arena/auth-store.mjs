@@ -39,6 +39,17 @@ export function createStore(storage) {
     'CREATE INDEX IF NOT EXISTS follow_owner ON follow_tokens(owner_session,room,shard);'+
     'CREATE INDEX IF NOT EXISTS follow_deadline ON follow_tokens(expires)'
   )
+  try{storage.sql.exec("ALTER TABLE credentials ADD COLUMN provider TEXT NOT NULL DEFAULT 'passkey'")}catch{}
+
+  function checkRate(purpose,client,now) {
+    return tx(()=>{
+      query('DELETE FROM rates WHERE rowid IN (SELECT rowid FROM rates WHERE expiry<=? ORDER BY expiry LIMIT 64)',now)
+      const {n}=first('SELECT COUNT(*) AS n FROM rates WHERE client=? AND purpose=? AND expiry>?',client,purpose,now)
+      if(n>=(limits[purpose]??limits.login))return false
+      query('INSERT INTO rates VALUES(?,?,?)',client,purpose,now+rateWindow)
+      return true
+    })
+  }
 
   function begin({flow,purpose,origin,challenge,handle,name,client},now) {
     return tx(()=>{
@@ -61,7 +72,7 @@ export function createStore(storage) {
   }
 
   function find(id) {
-    const row=first('SELECT * FROM credentials WHERE id=?',id)
+    const row=first("SELECT * FROM credentials WHERE id=? AND provider='passkey'",id)
     if(row)return {id,handle:row.handle,name:row.name,publicKey:new Uint8Array(row.public_key),counter:row.counter}
   }
 
@@ -70,9 +81,9 @@ export function createStore(storage) {
   function issue(key,register,hash,now) {
     return tx(()=>{
       const ok=register
-        ?first('INSERT INTO credentials VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id',
+        ?first("INSERT INTO credentials(id,handle,name,public_key,counter,provider) VALUES(?,?,?,?,?,'passkey') ON CONFLICT DO NOTHING RETURNING id",
           key.id,key.handle,key.name,new Uint8Array(key.publicKey).buffer,key.counter)
-        :first('UPDATE credentials SET counter=? WHERE id=? AND '+
+        :first("UPDATE credentials SET counter=? WHERE id=? AND provider='passkey' AND "+
           '((counter=0 AND ?=0) OR counter<?) RETURNING id',key.counter,key.id,key.counter,key.counter)
       if(!ok)return null
       const removed=query('DELETE FROM sessions WHERE token_hash IN ('+
@@ -81,6 +92,34 @@ export function createStore(storage) {
       const expiresAt=now+sessionSeconds*1000
       query('INSERT INTO sessions(token_hash,credential,created,expiry) VALUES(?,?,?,?)',hash,key.id,now,expiresAt)
       return {expiresAt,removed}
+    })
+  }
+
+  function issueGoogle({sub,defaultName,createHandle},hash,now) {
+    const id='google:'+sub
+    return tx(()=>{
+      let row=first("SELECT id,name FROM credentials WHERE id=? AND provider='google'",id)
+      const created=!row
+      if(!row){
+        query("INSERT INTO credentials(id,handle,name,public_key,counter,provider) VALUES(?,?,?,?,0,'google')",
+          id,createHandle(),defaultName,new Uint8Array(0))
+        row={id,name:defaultName}
+      }
+      const removed=query('DELETE FROM sessions WHERE token_hash IN ('+
+        'SELECT token_hash FROM sessions WHERE credential=? ORDER BY created DESC,token_hash DESC LIMIT -1 OFFSET ?) '+
+        'RETURNING token_hash,shards',id,maxSessions-1)
+      const expiresAt=now+sessionSeconds*1000
+      query('INSERT INTO sessions(token_hash,credential,created,expiry) VALUES(?,?,?,?)',hash,id,now,expiresAt)
+      return {name:row.name,expiresAt,removed,created}
+    })
+  }
+
+  function rename(hash,newName,now) {
+    return tx(()=>{
+      const row=first('SELECT s.credential,s.expiry AS expiresAt FROM sessions s WHERE s.token_hash=? AND s.expiry>?',hash,now)
+      if(!row)return null
+      query('UPDATE credentials SET name=? WHERE id=?',newName,row.credential)
+      return {name:newName,expiresAt:row.expiresAt}
     })
   }
 
@@ -137,5 +176,5 @@ export function createStore(storage) {
   function drop(hash) {
     return query('DELETE FROM sessions WHERE token_hash=? RETURNING token_hash,shards',hash)
   }
-  return {begin,consume,find,issue,session,resolveFollow,drop}
+  return {begin,checkRate,consume,find,issue,issueGoogle,rename,session,resolveFollow,drop}
 }

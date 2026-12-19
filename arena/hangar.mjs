@@ -2,19 +2,19 @@ import {roomMode,modeHint,modeName,modeShortName,modeIndex,publicMode,offlineMod
 import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
 import {getInvitation} from './options.mjs'
-import {onlinePilot} from './auth-ui.mjs'
+import {onlinePilot,takeAuthIntent} from './auth-ui.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
-export function hangar(options,paths,actions){
+export function hangar(options,paths,actions,analytics){
   const ui=panel(options,actions,paths)
   const codes=[]
   const account=onlinePilot(options,ui,()=>{
     codes.length=0
     update()
-  })
+  },{onSolo:()=>actions.launch('flight'),analytics})
   const join=room=>account.require(roomMode(room),isPublicRoom(room)?'queue':'join',
-    pilot=>actions.launch('online',room,pilot))
+    pilot=>actions.launch('online',room,pilot),{room})
   let invite=getInvitation(location.href)
   const battle=()=>invite?roomMode(invite):preferredMode(options)
   const nodes=[...document.querySelectorAll('[data-zh]')].map(n=>[n,n.textContent])
@@ -43,7 +43,9 @@ export function hangar(options,paths,actions){
     el('rules').disabled=!!invite
     el('modeName').textContent=modeShortName(choice,t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
-    el('matchHint').textContent=modeHint(choice,t)
+    el('matchHint').textContent=!pilot&&!invite&&openWorld
+      ?t('Open world · Real pilots (sign in) · Solo needs no login','公開世界全真人（需登入） · 單人飛行免登入即玩')
+      :modeHint(choice,t)
     el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
     if(invite){
       if(isFollow(invite))el('matchHint').textContent=t('Public world invite　·　Real pilots only · No AI','公開世界跟隨連結　·　全真人無 AI')
@@ -78,13 +80,23 @@ export function hangar(options,paths,actions){
     actions.edit('volume')
     toast(options.muted?t('Sound off','已靜音'):t('Sound on','聲音已開啟'))
   }
-  el('quick').onclick=()=>join(invite||publicMode(battle()))
+  el('quick').onclick=()=>{
+    analytics?.track('online_cta_clicked',{mode:battle(),invite:!!invite})
+    return join(invite||publicMode(battle()))
+  }
   el('drill').onclick=()=>{
     const active=isFlight(invite)?preferredMode(options):battle()
+    analytics?.track('solo_started',{source:'hangar_drill',mode:active})
     actions.launch(isOpenWorldMode(active)?'practice':offlineMode(active))
   }
-  el('explore').onclick=()=>actions.launch('flight')
-  el('circuit').onclick=()=>actions.launch('circuit')
+  el('explore').onclick=()=>{
+    analytics?.track('solo_started',{source:'hangar_solo'})
+    actions.launch('flight')
+  }
+  el('circuit').onclick=()=>{
+    analytics?.track('solo_started',{source:'hangar_circuit'})
+    actions.launch('circuit')
+  }
   el('rules').onclick=ui.modes
   el('invite').onclick=()=>{
     if(!invite){
@@ -107,11 +119,51 @@ export function hangar(options,paths,actions){
   })
   language()
   el('hangar').inert=true
+  async function handleOAuthReturn(){
+    const params=new URLSearchParams(location.hash.slice(1))
+    const ok=params.get('auth_ok')
+    const err=params.get('auth_error')
+    if(!ok&&!err)return false
+    params.delete('auth_ok')
+    params.delete('auth_error')
+    const nextHash=params.toString()
+    const cleanUrl=location.pathname+location.search+(nextHash?'#'+nextHash:'')
+    history.replaceState(history.state,'',cleanUrl)
+    if(err){
+      takeAuthIntent()
+      analytics?.track('auth_failed',{provider:'google',reason:err.slice(0,32)})
+      account.showError(err)
+      return true
+    }
+    const saved=takeAuthIntent()
+    await account.refresh()
+    const pilot=account.current()
+    if(!pilot){
+      account.showError('expired')
+      return true
+    }
+    analytics?.track('auth_completed',{provider:'google',action:saved?.action||'profile'})
+    toast(t('Signed in as '+pilot.name,'已登入：'+pilot.name))
+    if(!saved||saved.action==='profile')return true
+    if(saved.action==='host'){
+      const choice=saved.mode||battle()
+      account.require(choice,'host',(p,take)=>{
+        const codeFor=m=>(codes[modeIndex(m)]??=createRoom(m,p.region))
+        ui.invite(codeFor(choice),take,isOpenWorldMode(choice)?codeFor:null)
+      })
+      return true
+    }
+    const target=saved.room||invite||publicMode(saved.mode||battle())
+    join(target)
+    return true
+  }
   return {ui,update,join,recheck:account.refresh,ready(){
     for(const node of document.querySelectorAll('[data-play]'))node.disabled=false
     update()
     el('hangar').inert=false
-    account.refresh()
+    analytics?.startSession()
+    analytics?.track('hangar_viewed',{invite:!!invite,mode:battle()})
+    handleOAuthReturn().then(handled=>{if(!handled)account.refresh()}).catch(()=>{account.refresh()})
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}
 }

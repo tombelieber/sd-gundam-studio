@@ -4,9 +4,11 @@ import {hintForKey, preferredRegion, validRegion} from './network-regions.mjs'
 import {isFollow} from './network-admission.mjs'
 import {ingressColo} from './network-fast.mjs'
 import {sessionTag} from './auth-binding.mjs'
+import {finishGoogleAuth,googleConfigured,startGoogleAuth} from './auth-google.mjs'
 
 const codes={invalid:400,expired:401,unverified:403,rate:429,unavailable:503}
-const sessionPath='/auth/session',logoutPath='/auth/logout'
+const sessionPath='/auth/session',logoutPath='/auth/logout',profilePath='/auth/profile'
+const googleStartPath='/auth/google/start',googleCallbackPath='/auth/google/callback'
 const ceremony=/^\/auth\/(register|login)\/(options|verify)$/
 
 function accounts(env,site) {
@@ -16,21 +18,40 @@ function accounts(env,site) {
 
 export async function authRequest(request,env) {
   try{
-    const path=new URL(request.url).pathname
+    const url=new URL(request.url)
+    const path=url.pathname
+    if(path===googleStartPath||path===googleCallbackPath){
+      const local=url.protocol==='http:'&&url.hostname==='localhost'
+      if(!local&&url.origin!=='https://sd-gundam-studio.tomtang3.ai')throw new HttpError(403)
+      const db=accounts(env,{url})
+      return path===googleStartPath
+        ?startGoogleAuth(request,env,db)
+        :finishGoogleAuth(request,env,db)
+    }
     const action=ceremony.exec(path)
-    if(!action&&path!==sessionPath&&path!==logoutPath)throw new HttpError(404)
+    if(!action&&path!==sessionPath&&path!==logoutPath&&path!==profilePath)throw new HttpError(404)
     const site=checkSite(request,path===sessionPath?'GET':'POST')
     if(site.url.search||request.headers.has('Upgrade'))throw new HttpError(400)
+    const google=googleConfigured(env)
     if(path===sessionPath){
       const token=readToken(request,site)
-      if(!token)return reply({pilot:null})
+      if(!token)return reply({pilot:null,google})
       const digest=await hash(token)
       const state=await accounts(env,site).session(digest)
-      if(!state.pilot)return reply({pilot:null})
+      if(!state.pilot)return reply({pilot:null,google})
       return reply({pilot:state.pilot,expiresAt:state.expiresAt,
-        region:preferredRegion(request.cf),binding:await sessionTag(digest)})
+        region:preferredRegion(request.cf),binding:await sessionTag(digest),google})
     }
     const body=await readBody(request)
+    if(path===profilePath){
+      const token=readToken(request,site)
+      if(!token)return reply({error:'expired'},401)
+      const digest=await hash(token)
+      const updated=await accounts(env,site).rename(digest,body.name)
+      if(updated.error)return reply({error:updated.error},codes[updated.error]??400)
+      return reply({pilot:updated.pilot,expiresAt:updated.expiresAt,
+        region:preferredRegion(request.cf),binding:await sessionTag(digest),google})
+    }
     if(path===logoutPath){
       const token=readToken(request,site)
       if(token)await accounts(env,site).logout(await hash(token))

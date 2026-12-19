@@ -2,13 +2,14 @@ import {credentialFor} from './auth-ui-key.mjs'
 import {cleanName} from './options.mjs'
 import {validTag} from './auth-binding.mjs'
 
-const actions=new Set(['session','login','register','logout'])
+const actions=new Set(['session','login','register','logout','rename'])
 const errors=new Set(['invalid','expired','unverified','rate','unavailable'])
 const fail=code=>Object.assign(new Error(code),{code})
 
 function parsePilot(data,action){
   if(!data||data.error)throw fail('unavailable')
-  if(data.pilot===null&&(action==='session'||action==='logout'))return {pilot:null}
+  const google=typeof data.google==='boolean'?{google:data.google}:{}
+  if(data.pilot===null&&(action==='session'||action==='logout'))return {pilot:null,...google}
   const name=data.pilot?.name
   if(action==='logout'||typeof name!=='string'||!name||cleanName(name)!==name||
     !Number.isSafeInteger(data.expiresAt))throw fail('unavailable')
@@ -16,7 +17,7 @@ function parsePilot(data,action){
   const {region,binding}=data
   if(region!==undefined&&!['apac','wnam','enam','weur'].includes(region))throw fail('unavailable')
   if(binding!==undefined&&!validTag(binding))throw fail('unavailable')
-  return {pilot:{name,...(region!==undefined&&{region}),...(binding!==undefined&&{binding})},expiresAt:data.expiresAt}
+  return {pilot:{name,...(region!==undefined&&{region}),...(binding!==undefined&&{binding})},expiresAt:data.expiresAt,...google}
 }
 
 async function callApi(path,signal,body){
@@ -55,6 +56,10 @@ export async function requestPilot(action,signal,name){
   if(!actions.has(action))throw fail('invalid')
   if(action==='session')return parsePilot(await callApi('/auth/session',signal),action)
   if(action==='logout')return parsePilot(await callApi('/auth/logout',signal,{}),action)
+  if(action==='rename'){
+    if(!name||name!==cleanName(name))throw fail('invalid')
+    return parsePilot(await callApi('/auth/profile',signal,{name}),action)
+  }
   if(action==='register'&&(!name||name!==cleanName(name)))throw fail('invalid')
   const base='/auth/'+action
   const {options,flow}=await callApi(base+'/options',signal,action==='register'?{name}:{})??{}

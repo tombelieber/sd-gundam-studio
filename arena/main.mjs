@@ -21,6 +21,7 @@ import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
 import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
 import {createTelemetryClient} from './telemetry-client.mjs'
+import {createAnalyticsClient} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
@@ -40,6 +41,7 @@ const monitor=cadence()
 const profiler=createFrameProfiler()
 profiler.installObservers()
 const telemetry=createTelemetryClient(profiler)
+const analytics=createAnalyticsClient()
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.link?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
@@ -112,7 +114,7 @@ const menu=hangar(opts,paths,{
     if(!session&&history.state?.panel!==true)history.pushState({panel:true},'')
   },
   dismiss(){if(history.state?.panel)history.back()}
-})
+},analytics)
 const {ui}=menu
 
 function configure(key){
@@ -257,6 +259,11 @@ async function launch(mode,room,account){
         }
         if(!current.state){
           current.state=frame
+          analytics.track('room_joined',{
+            mode:frame.shared?(frame.pvp?'pvp':'flight'):(frame.clash?'clash':frame.relay?'relay':'deck'),
+            private_room:!isPublicRoom(room),
+            region:region||'auto'
+          })
           enter()
         }
       }
@@ -439,6 +446,7 @@ async function init(){
 }
 init().catch(error=>{
   console.error(error)
+  analytics.track('boot_error',{reason:String(error?.name||'error').slice(0,32)})
   const info=describeBootError(error,t)
   failed(info.title,info.detail)
 })

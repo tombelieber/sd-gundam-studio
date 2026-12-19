@@ -31,7 +31,7 @@ export function createTelemetryClient(profiler, {
   doc = globalThis.document,
   endpoint = '/telemetry/report',
   firstHeartbeatSec = 15,
-  heartbeatSec = 20,
+  heartbeatSec = 60,
   freezeAlertCooldownSec = 15,
   minFlushFrames = 120
 } = {}) {

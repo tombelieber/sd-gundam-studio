@@ -12,6 +12,17 @@ function callsign(raw) {
   const name=raw.normalize('NFKC').trim()
   return /^[\p{L}\p{N}\p{M}_. -]{1,16}$/u.test(name)&&/[\p{L}\p{N}]/u.test(name)?name:null
 }
+function randomHandle() {
+  const bytes=crypto.getRandomValues(new Uint8Array(32))
+  let bin=''
+  for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i])
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+}
+function fallbackPilotName() {
+  const n=new Uint16Array(1)
+  crypto.getRandomValues(n)
+  return 'Pilot '+(1000+(n[0]%9000))
+}
 
 // This object has no public URL. Only the edge worker can invoke its RPCs.
 // The account key is the random passkey handle, never the visible callsign.
@@ -66,6 +77,30 @@ export class PilotAccounts extends DurableObject {
     if(!issued)return {error:'unverified'}
     await this.#notify(issued.removed)
     return {pilot:{name:key.name},expiresAt:issued.expiresAt,token:secret}
+  }
+
+  async checkRate(purpose,client) {
+    const address=await hash(this.salt+':'+client)
+    return this.db.checkRate(purpose==='register'?'register':'login',address,Date.now())
+  }
+
+  async loginGoogle(sub,rawName) {
+    if(typeof sub!=='string'||!sub||sub.length>255)return {error:'invalid'}
+    const cleaned=callsign(typeof rawName==='string'?rawName.slice(0,16):'')??fallbackPilotName()
+    const secret=token()
+    const issued=this.db.issueGoogle({sub,defaultName:cleaned,createHandle:randomHandle},await hash(secret),Date.now())
+    if(!issued)return {error:'unavailable'}
+    await this.#notify(issued.removed)
+    return {pilot:{name:issued.name},expiresAt:issued.expiresAt,token:secret,created:issued.created}
+  }
+
+  rename(digest,rawName) {
+    if(!isToken(digest))return {error:'expired'}
+    const name=callsign(rawName)
+    if(!name)return {error:'invalid'}
+    const updated=this.db.rename(digest,name,Date.now())
+    if(!updated)return {error:'expired'}
+    return {pilot:{name:updated.name},expiresAt:updated.expiresAt}
   }
 
   session(digest) {

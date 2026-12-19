@@ -64,7 +64,7 @@ test('authentication routes reject cross-site forms, malformed or oversized bodi
 test('a signed-out session is anonymous and never cached',async()=>{
   const res=await worker.fetch(new Request(origin+'/auth/session'),anonymous)
   assert.equal(res.status,200)
-  assert.deepEqual(await res.json(),{pilot:null})
+  assert.deepEqual(await res.json(),{pilot:null,google:false})
   assert.match(res.headers.get('cache-control'),/no-store/)
 })
 const HEX32 = "0123456789abcdef0123456789abcdef"

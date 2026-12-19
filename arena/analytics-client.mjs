@@ -1,0 +1,142 @@
+const ALLOWED = new Set([
+  'session_started',
+  'hangar_viewed',
+  'solo_started',
+  'online_cta_clicked',
+  'auth_shown',
+  'auth_started',
+  'auth_completed',
+  'auth_failed',
+  'room_joined',
+  'invite_copied',
+  'boot_error'
+])
+
+const QA_KEY = 'pilotAnalyticsQa'
+const VISIT_KEY = 'pilotVisitId'
+const MAX_BATCH = 10
+const FLUSH_MS = 350
+
+function trackingAllowed() {
+  try {
+    return navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1' && window.doNotTrack !== '1'
+  } catch {
+    return true
+  }
+}
+
+function readQa() {
+  try {
+    const q = new URLSearchParams(location.search).get('analytics_qa')
+    if (q === '1') sessionStorage.setItem(QA_KEY, '1')
+    if (q === '0') sessionStorage.removeItem(QA_KEY)
+    return sessionStorage.getItem(QA_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function randomId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return '00000000-0000-4000-8000-' + Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+}
+
+function getVisitId() {
+  try {
+    let id = sessionStorage.getItem(VISIT_KEY)
+    if (!id || !/^[a-f0-9-]{36}$/i.test(id)) {
+      id = randomId()
+      sessionStorage.setItem(VISIT_KEY, id)
+    }
+    return id
+  } catch {
+    return randomId()
+  }
+}
+
+export function isInAppBrowser(ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '')) {
+  return /FBAN|FBAV|Instagram|Threads|Barcelona|LinkedInApp|MicroMessenger|Line\/|; wv\)/i.test(String(ua || ''))
+}
+
+function detectDevice() {
+  try {
+    const coarse = !!matchMedia('(pointer: coarse)').matches
+    const shortEdge = Math.min(Math.max(1, innerWidth || 0), Math.max(1, innerHeight || 0))
+    if (coarse) return shortEdge < 600 ? 'mobile' : 'tablet'
+    if ((innerWidth || 0) > 0) return 'desktop'
+  } catch {}
+  return 'unknown'
+}
+
+export function createAnalyticsClient({
+  endpoint = '/api/analytics',
+  fetchFn = globalThis.fetch?.bind(globalThis),
+  enabled = () => {
+    try {
+      return location.hostname === 'sd-gundam-studio.tomtang3.ai' || readQa()
+    } catch {
+      return false
+    }
+  }
+} = {}) {
+  const queue = []
+  let timer = null
+  const qa = readQa()
+  const visitId = getVisitId()
+  let sessionSent = false
+
+  function flush() {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+    if (!queue.length || typeof fetchFn !== 'function' || !trackingAllowed()) {
+      queue.length = 0
+      return
+    }
+    const batch = queue.splice(0, MAX_BATCH)
+    const body = JSON.stringify({ visitId, qa, events: batch })
+    try {
+      Promise.resolve(fetchFn(endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      })).catch(() => {})
+    } catch {}
+    if (queue.length) timer = setTimeout(flush, 50)
+  }
+
+  function track(event, properties = {}) {
+    if (!ALLOWED.has(event) || !trackingAllowed() || !enabled()) return
+    const clean = {
+      locale: document.documentElement?.lang || 'en',
+      device: detectDevice(),
+      in_app: isInAppBrowser(),
+      ...properties
+    }
+    queue.push({ id: randomId(), event, ts: Date.now(), properties: clean })
+    if (queue.length >= MAX_BATCH) flush()
+    else if (!timer) timer = setTimeout(flush, FLUSH_MS)
+  }
+
+  function startSession() {
+    if (sessionSent) return
+    sessionSent = true
+    let refHost = ''
+    try {
+      if (document.referrer) refHost = new URL(document.referrer).hostname.slice(0, 80)
+    } catch {}
+    track('session_started', { referrer_host: refHost })
+  }
+
+  try {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flush()
+    })
+  } catch {}
+
+  return { track, flush, startSession, isInApp: () => isInAppBrowser() }
+}
