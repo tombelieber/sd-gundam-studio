@@ -2,7 +2,7 @@ import {installSettings} from './install-sheet.mjs'
 import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {hitchPanel} from './hitch-panel.mjs'
-import {roomMode,modeName,preferredMode,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
+import {roomMode,modeName,preferredMode,openWorldModes,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
 import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {routeLabels} from './network-location.mjs'
 import {guide} from './pilot-guide.mjs'
@@ -212,40 +212,50 @@ export function panel(options,actions,paths){
   function modes() {
     const active = preferredMode(options)
     const sceneRe = /^\/sortie\/[0-9a-f]{16}\.webp$/i
-    const summaries = [
+    const checkSvg = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
+    const card = (id, mode, summary, artIndex) => {
+      const selected = mode === active
+      const raw = paths?.scenes?.[artIndex]
+      const art = typeof raw === 'string' && sceneRe.test(raw) ? raw : ''
+      const image = art ? `<img class="mode-art" alt="" src="${art}">` : ''
+      return `<button type="button" id="${id}" class="mode-option" aria-pressed="${selected}">${image}
+        <span class="mode-copy"><b>${modeName(mode, t)}</b><span>${summary}</span></span>
+        <span class="mode-check" aria-hidden="true">${selected ? checkSvg : ''}</span></button>`
+    }
+    const worldSummaries = [
+      t('Fly over Victoria Harbour and destroy buildings together. Real pilots only, no AI, no player damage.', '一齊飛越維港、試武器、共享拆樓。全真人無 AI，玩家互不傷害。'),
+      t('Free-for-all combat over Hong Kong. Real pilots only, no AI, 3.5s respawn.', '維港上空自由混戰。全真人無 AI，擊破後 3.5 秒重生。')
+    ]
+    const matchSummaries = [
       t('Take point A and hold it.', '守住甲板中央嘅 A 點得分。'),
       t('Capture three zones over the harbour.', '爭奪維港三個空中據點。'),
       t('Get the most KOs over Tsim Sha Tsui.', '喺尖沙咀上空比拼擊破數。')
     ]
-    const checkSvg = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
-
-    const cards = battleModes.map((mode, i) => {
-      const selected = mode === active
-      const raw = paths?.scenes?.[i]
-      const art = typeof raw === 'string' && sceneRe.test(raw) ? raw : ''
-      const image = art ? `<img class="mode-art" alt="" src="${art}">` : ''
-
-      return `<button type="button" id="type${i}" class="mode-option" aria-pressed="${selected}">${image}
-        <span class="mode-copy"><b>${modeName(mode, t)}</b><span>${summaries[i] || ''}</span></span>
-        <span class="mode-check" aria-hidden="true">${selected ? checkSvg : ''}</span></button>`
-    }).join('')
-
+    const worldCards = openWorldModes.map((mode, i) => card(`world${i}`, mode, worldSummaries[i], i + 1)).join('')
+    const matchCards = battleModes.map((mode, i) => card(`type${i}`, mode, matchSummaries[i], i)).join('')
+    const worldHeading = t('Open world · Real pilots only (No AI)', '開放世界 · 全真人無 AI')
+    const matchHeading = t('5v5 Matches · AI fills open seats', '5v5 對戰 · AI 自動補位')
     const footer = t(
-      '5v5 · 3 minutes per match. Play online or practise against AI.',
-      '5 對 5，每場三分鐘。可線上對戰或同 AI 練習。'
+      'Open world has zero AI and persistent shared destruction. 5v5 matches run 3 minutes with AI fill.',
+      '開放世界全真人無 AI，建築破壞會保留並逐步修復；5v5 對戰每場三分鐘，由 AI 補位。'
     )
 
-    show('modes', t('Battle mode', '對戰模式'), `<div class="mode-list">${cards}</div><p class="mode-footer">${footer}</p>`)
+    show('modes', t('Game mode', '遊戲模式'),
+      `<h3 class="mode-group">${worldHeading}</h3><div class="mode-list">${worldCards}</div>` +
+      `<h3 class="mode-group">${matchHeading}</h3><div class="mode-list">${matchCards}</div>` +
+      `<p class="mode-footer">${footer}</p>`)
 
-    battleModes.forEach((mode, i) => {
-      const btn = el(`type${i}`)
+    const bind = (id, mode) => {
+      const btn = el(id)
       if (!btn) return
       btn.onclick = () => {
         selectMode(options, mode)
         actions.edit('mode')
         dismiss()
       }
-    })
+    }
+    openWorldModes.forEach((mode, i) => bind(`world${i}`, mode))
+    battleModes.forEach((mode, i) => bind(`type${i}`, mode))
   }
   function flights(online,host,probe){
     const signal=show('flights',t('Fly together','多人自由飛行'),
@@ -288,16 +298,40 @@ export function panel(options,actions,paths){
     el('flyOnline').onclick=()=>online(choice)
     el('flyFriends').onclick=()=>host(choice)
   }
-  function invite(room,take){
-    const signal=show('invite',t('Friend room','朋友房')+'　/　'+modeName(roomMode(room),t),
-      '<p>'+(isPvp(room)?t('Share the link with friends. Every pilot is a target. Respawn after each KO.',
-        '分享連結畀朋友。所有機師都可以互相攻擊，擊破後自動重生。'):isFlight(room)?t('Copy the link for friends. Fly together without a timer or player damage.',
-        '複製連結畀朋友，一齊自由飛行。不限時，玩家互不傷害。'):t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the match with AI teammates and rivals.',
-        '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開戰，AI 會補齊兩隊。'))+'</p>'+
+  function invite(room,take,codeFor){
+    let current=room
+    const copyFor=r=>isPvp(r)
+      ?t('Share the link with friends. Real pilots only · No AI. Every pilot is a target with 3.5s respawn.',
+        '分享連結畀朋友。全真人私人房，冇 AI。所有機師都可以互相攻擊，擊破後 3.5 秒重生。')
+      :isFlight(r)
+        ?t('Copy the link for friends. Real pilots only · No AI. Fly together without a timer or player damage.',
+          '複製連結畀朋友。全真人私人房，冇 AI。不限時，一齊自由飛行同共享拆樓，玩家互不傷害。')
+        :t('Tap to copy your room link. Send it to up to nine friends. The first pilot to join starts the 5v5 match with AI teammates and rivals.',
+          '點擊連結就可以複製，分享畀最多九位朋友。首位機師入場即開 5v5 對戰，AI 會補齊兩隊。')
+    const switcher=codeFor
+      ?'<div class="panel-row">'+button('invitePeaceful',t('Peaceful','和平飛行'))+button('invitePvp',t('PvP','自由混戰'))+'</div>'
+      :''
+    const signal=show('invite',t('Friend room','朋友房')+'　/　'+modeName(roomMode(current),t),
+      switcher+'<p id="inviteDesc">'+copyFor(current)+'</p>'+
       linkMarkup()+button('enter',t('Join room','加入房間'),true))
-    copyLink(room)
+    function sync(target){
+      current=target
+      el('heading').textContent=t('Friend room','朋友房')+'　/　'+modeName(roomMode(current),t)
+      el('inviteDesc').textContent=copyFor(current)
+      if(codeFor){
+        const pvp=isPvp(current)
+        el('invitePeaceful').setAttribute('aria-pressed',String(!pvp))
+        el('invitePvp').setAttribute('aria-pressed',String(pvp))
+      }
+      copyLink(current)
+    }
+    sync(current)
+    if(codeFor){
+      el('invitePeaceful').onclick=()=>sync(codeFor('flight'))
+      el('invitePvp').onclick=()=>sync(codeFor('pvp'))
+    }
     el('enter').onclick=()=>{
-      if(!signal.aborted)actions.launch('online',room,take?.())
+      if(!signal.aborted)actions.launch('online',current,take?.())
     }
   }
   function chart(back=actions.resume){
@@ -315,7 +349,7 @@ export function panel(options,actions,paths){
     show('pause',shared?modeName(roomMode(room),t):online?t('In battle','對戰中'):t('Paused','已暫停'),
       (shared?'<p>'+t('Pilots in this world · ','世界人數 · ')+pilots+'/'+worldCap+'　'+t('Flight continues while this menu is open.','開啟選單期間世界會繼續運作。')+'</p>':
         online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
-      (canShare?(isFollow(shareTarget)?'<p>'+t('Invite a friend to this exact world:','邀請朋友加入同一個世界：')+'</p>':'')+linkMarkup():'')+
+      (canShare?(isFollow(shareTarget)?'<p>'+t('Invite a friend to this exact open world (real pilots only, no AI):','邀請朋友加入同一個公開世界（全真人無 AI）：')+'</p>':shared?'<p>'+t('Invite friends to this private room (real pilots only, no AI):','邀請朋友加入呢個私人房（全真人無 AI）：')+'</p>':'')+linkMarkup():'')+
       button('resume',t('Resume','繼續'),true)+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
@@ -364,11 +398,12 @@ export function panel(options,actions,paths){
       reasons['Already playing']=['Already flying here. Leave the other tab first.','已經喺呢個世界飛行。請先喺另一個分頁離場。']
       reasons['Sign in again']=['Sign in again to return to free flight.','請重新登入再加入自由飛行。']
     }
+    const expiredFollow=why==='World invite expired'&&isFollow(room)
     show('lost',t('Disconnected','連線中斷'),'<p>'+t(...(reasons[why]||[
       'No connection to the arena. You can still practise or fly offline.','未能連線到對戰伺服器。你仍然可以離線練習或自由飛行。'
-    ]))+'</p>'+button('rejoin',t('Try again','再試一次'),true)+
+    ]))+'</p>'+button('rejoin',expiredFollow?t('Join open world','加入公開世界'):t('Try again','再試一次'),true)+
       '<div class="panel-row">'+button('offline',isFlight(room)?t('Fly solo','單人飛行'):t('Practice vs AI','AI 練習'))+button('quit',t('Hangar','機庫'))+'</div>',actions.leave)
-    el('rejoin').onclick=()=>actions.launch('online',room)
+    el('rejoin').onclick=()=>actions.launch('online',expiredFollow?(isPvp(room)?'pvp':'flight'):room)
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }

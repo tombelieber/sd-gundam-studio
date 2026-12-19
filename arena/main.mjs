@@ -222,6 +222,7 @@ async function launch(mode,room,account){
     if(session!==current||current.abort.signal.aborted)return
     disconnect()
     current.state=null
+    game?.reset()
     el('hangar').hidden=false
     el('shade').className=''
     ui.disconnected(reason,room)
@@ -230,15 +231,25 @@ async function launch(mode,room,account){
   try{
     let region=cachedRegionProbe()?.best
     if(!region&&isFlight(room)&&isPublicRoom(room)){
-      region=(await probeRegions().catch(()=>null))?.best
+      region=(await Promise.race([
+        probeRegions().catch(()=>null),
+        new Promise(resolve=>setTimeout(()=>resolve(null),350))
+      ]))?.best
     }
     const link=await connect({
       room,role:opts.role,binding:account.binding,region,signal:current.abort.signal,onClose:lost,
+      onReady(api){
+        if(current!==session||current.abort.signal.aborted)return
+        current.id=api.id
+        current.shots=shotResponse(api.id)
+        current.link=api
+        api.diagnostics(opts.diagnostics&&!document.hidden)
+      },
       onFrame(frame,ack){
         if(current!==session||current.abort.signal.aborted)return
         if(frame.shared)frame.airspace=current.airspace??=freeAirspace()
         current.debrief.observe(frame,current.id)
-        current.shots.receive(frame,ack)
+        current.shots?.receive(frame,ack)
         current.frames.push(frame)
         if(!document.hidden){
           current.events.push(...frame.events)
@@ -251,10 +262,6 @@ async function launch(mode,room,account){
       }
     })
     if(current!==session||current.abort.signal.aborted)return link.close()
-    current.id=link.id
-    current.shots=shotResponse(link.id)
-    current.link=link
-    link.diagnostics(opts.diagnostics&&!document.hidden)
   }catch(error){lost(error.message)}
 }
 

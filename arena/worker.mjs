@@ -316,7 +316,8 @@ class MatchRoom {
         ? ['ready', id, colo, pilot.binding, {
             hard: this.hardCap,
             soft: this.softCap,
-            follow: pilot.followCode ?? null
+            follow: pilot.followCode ?? null,
+            ...(pilot.region && { region: pilot.region })
           }]
         : ['ready', id, colo, pilot.binding]
     this.send(session, JSON.stringify(readyMsg))
@@ -324,6 +325,11 @@ class MatchRoom {
     // Send the complete damage ledger without replaying impact effects.
     const initial = encodeFrame({...this.state, events: []}, undefined, damageChanges(this.state.damageChunks, [], !!this.state.shared))
     this.send(session, '[0,' + initial + ']')
+    if (this.slots[id] !== session) return
+    if (session.openWorld && this.state.shared && this.interest) {
+      session.binary = true
+      session.view = this.interest.createView()
+    }
   }
 
   reject(session, reason) {
@@ -337,9 +343,10 @@ class MatchRoom {
 
   run() {
     const now = Date.now()
+    const idleLimit = this.flight ? 30000 : 12000
     for (const s of this.sessions.values()) {
       if (s.pilot.expiresAt <= now) this.drop(s, 'Sign in again')
-      else if (now - s.last > 12000) this.drop(s, 'Connection timed out')
+      else if (now - s.last > idleLimit) this.drop(s, 'Connection timed out')
     }
     if (!this.state) return
     // Do not let a delayed timer create an unbounded simulation catch-up loop.

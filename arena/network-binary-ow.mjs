@@ -169,7 +169,12 @@ function distantSeat(id, prior) {
     x: prior?.x ?? 0,
     y: prior?.y ?? 0,
     z: prior?.z ?? 0,
-    vx: 0, vy: 0, vz: 0, yaw: prior?.yaw ?? 0, pitch: 0
+    vx: 0, vy: 0, vz: 0, yaw: prior?.yaw ?? 0, pitch: 0,
+    kills: prior?.kills ?? 0,
+    deaths: prior?.deaths ?? 0,
+    assists: prior?.assists ?? 0,
+    damage: prior?.damage ?? 0,
+    healing: prior?.healing ?? 0
   }
 }
 

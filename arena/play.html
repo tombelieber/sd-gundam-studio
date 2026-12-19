@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="game-revision" content="__PLAY_REV__">
   <meta name="theme-color" content="#061522">
-  <meta name="description" content="Play a 5v5 aerial control match with friends or fly through Hong Kong's Victoria Harbour in your browser. An unofficial fan project.">
+  <meta name="description" content="Fly with real players through Hong Kong's Victoria Harbour open world (no AI) or join a 5v5 aerial match in your browser. An unofficial fan project.">
   <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="SD Gundam Studio">
 <meta property="og:url" content="https://sd-gundam-studio.tomtang3.ai/play">
 <meta property="og:title" content="SD Gundam Browser · Victoria Harbour">
-<meta property="og:description" content="Fly over Hong Kong’s Victoria Harbour or join friends in a 5v5 aerial battle. An unofficial fan project.">
+<meta property="og:description" content="Fly with real players over Hong Kong’s Victoria Harbour open world (no AI) or join a 5v5 aerial battle. An unofficial fan project.">
 <meta property="og:image" content="https://sd-gundam-studio.tomtang3.ai/og-play.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
 <meta property="og:image:alt" content="SD Gundam Browser · Victoria Harbour">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SD Gundam Browser · Victoria Harbour">
-<meta name="twitter:description" content="Fly over Hong Kong’s Victoria Harbour or join friends in a 5v5 aerial battle. An unofficial fan project.">
+<meta name="twitter:description" content="Fly with real players over Hong Kong’s Victoria Harbour open world (no AI) or join a 5v5 aerial battle. An unofficial fan project.">
 <meta name="twitter:image" content="https://sd-gundam-studio.tomtang3.ai/og-play.png">
 <meta name="twitter:image:alt" content="SD Gundam Browser · Victoria Harbour">
 <title>Play SD Gundam Browser · Hong Kong</title>
@@ -93,18 +93,18 @@
       <div id="kit" aria-live="polite"></div>
       <div id="match">
       <button class="primary" id="quick" data-play disabled>
-        <span id="launchLabel" data-zh="快速對戰">Quick match</span><span class="format">5V5</span><svg><use href="#arrows"/></svg>
+        <span id="launchLabel" data-zh="自由飛行">Free flight</span><span class="format">OPEN</span><svg><use href="#arrows"/></svg>
       </button>
       <button id="rules" aria-haspopup="dialog" data-play disabled>
-        <span><small data-zh="對戰模式">Mode</small><span id="modeName">Deck control</span></span>
+        <span><small data-zh="模式">Mode</small><span id="modeName">Open world</span></span>
         <svg viewBox="0 0 16 10"><path d="m2 2 6 6 6-6" stroke="currentColor" fill="none" stroke-width="2"/></svg>
       </button>
       </div>
       <div class="choice">
         <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="朋友房">Friend room</span></button>
-        <button id="flyTogether" aria-haspopup="dialog" data-play disabled><svg><use href="#flight"/></svg><span data-zh="多人飛行">Fly together</span></button>
+        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人飛行">Solo flight</span></button>
       </div>
-      <div id="links"><button id="explore" data-play disabled data-zh="單人飛行">Solo flight</button><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button></div>
+      <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button></div>
     </section>
     <section id="callsign">
       <div class="serial" id="serial">ZGMF-X20A</div>
@@ -114,7 +114,7 @@
     <footer>
       <button id="pilot" aria-haspopup="dialog" aria-label="Sign in"><span id="pilotName" dir="auto"></span></button>
       <button id="reloadPlay" hidden data-zh="更新遊戲">Update game</button>
-      <span id="matchHint" data-zh="3 分鐘搶點　·　AI 自動補位">3 min control　·　AI fills open seats</span>
+      <span id="matchHint" data-zh="公開世界　·　全真人無 AI　·　共享拆樓">Open world　·　Real pilots only　·　No AI</span>
     </footer>
   </main>
   <section id="loading" aria-busy="true"><svg><use href="#wings"/></svg>

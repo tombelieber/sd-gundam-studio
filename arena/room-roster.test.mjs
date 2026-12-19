@@ -46,6 +46,20 @@ test('formatRoomMeta distinguishes public world, friend room, and public 5v5 mat
   assert.equal(pubWorld.cap, 100)
   assert.equal(pubWorld.ping, '16 ms')
 
+  const followedWorld = formatRoomMeta({flight: true, pvp: false, activeCount: 2, players: [pilot(0)]}, {
+    online: true, room: follow, hardCap: 100, followCode: follow, edge: 'HKG', region: 'apac'
+  }, 'zh-HK')
+  assert.equal(followedWorld.kind, '公開世界')
+  assert.equal(followedWorld.code, '#334455')
+  assert.equal(followedWorld.route, '香港 · HKG')
+
+  const followedPvp = formatRoomMeta({flight: true, pvp: true, activeCount: 3, players: [pilot(0)]}, {
+    online: true, room: 'fw-p-0123456789abcdef0123456789abcdef', hardCap: 100, region: 'wnam'
+  }, 'en')
+  assert.equal(followedPvp.kind, 'Public world')
+  assert.equal(followedPvp.code, '#ABCDEF')
+  assert.equal(followedPvp.route, 'Western North America')
+
   const friendRoom = formatRoomMeta({flight: true, pvp: true, activeCount: 4, players: [pilot(0)]}, {
     online: true, room: 'ffa-r0-0123456789abcdef0123456789c0ffee', hardCap: 64, edge: 'SIN', region: 'apac'
   }, 'en')

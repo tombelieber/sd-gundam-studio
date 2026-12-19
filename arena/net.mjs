@@ -16,7 +16,7 @@ export function createRoom(relay = false, region) {
   return (relay ? 'air-' : '') + prefix + invite
 }
 
-export async function connect({room = 'quick', role = 0, binding, region, binary = false, onFrame, onClose, signal}) {
+export async function connect({room = 'quick', role = 0, binding, region, binary = false, onReady, onFrame, onClose, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const flight = isFlight(room), pvp = isPvp(room)
   const relay = isRelay(room)
@@ -39,8 +39,8 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
       else monitor = undefined
     }
     const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
-    const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room) || (validRegion(region) ? region : '')} : null
-    const worldInfo = () => ({hardCap, softCap, followCode, edge: edgeColo, region: inviteRegion(room) || (validRegion(region) ? region : '')})
+    const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room) || worldRegion || (validRegion(region) ? region : '')} : null
+    const worldInfo = () => ({hardCap, softCap, followCode, edge: edgeColo, region: inviteRegion(room) || worldRegion || (validRegion(region) ? region : '')})
     function feedback(events) {
       if (!monitor) return
       for (const e of events) {
@@ -49,18 +49,35 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
         }
       }
     }
-    let edgeColo = ''
+    let edgeColo = '', worldRegion = ''
     let hardCap = capacity, softCap = capacity, followCode = null
     let damageChunks = []
     let lastState = null
     let resyncPending = false
     let active = true
     let id = -1
+    let lastPose = {yaw: 0, pitch: 0, weapon: 2, stow: false}
+    let keepaliveTimer
     const command = inputStream(flight)
     const cmdBuf = binary || flight ? new ArrayBuffer(BINARY_CMD_BYTES) : null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
     let lastFrame = performance.now()
     let rtt = 0
+
+    function isHidden() {
+      return typeof document !== 'undefined' && document.hidden
+    }
+    function onVisibility() {
+      if (!active || id === -1 || socket.readyState !== 1) return
+      if (!isHidden()) {
+        send(lastPose)
+        clearTimeout(timeout)
+        watchdog()
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+    }
 
     function finish(reason) {
       if (!active) return
@@ -69,6 +86,10 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
       shots.reset()
       sent.clear()
       clearTimeout(timeout)
+      clearInterval(keepaliveTimer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
       signal?.removeEventListener('abort', abort)
       socket.close()
       if (id === -1) reject(Error(reason || 'Connection cancelled'))
@@ -77,7 +98,8 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
     const abort = () => finish()
     signal?.addEventListener('abort', abort, {once: true})
     function watchdog() {
-      const wait = 6000 - (performance.now() - lastFrame)
+      const limit = isHidden() ? 20000 : 6000
+      const wait = limit - (performance.now() - lastFrame)
       if (wait <= 0) finish('Connection timed out')
       else timeout = setTimeout(watchdog, wait)
     }
@@ -88,6 +110,7 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
       const now = performance.now()
       const packet = command(input, now)
       if (!packet) return
+      lastPose = {yaw: packet[3], pitch: packet[4], weapon: packet[6], stow: !!(packet[5] & 256)}
       const seq = packet[0]
       sent.set(seq, now)
       sent.delete(seq - 128)
@@ -150,8 +173,15 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
           if (Number.isInteger(meta.hard) && meta.hard >= capacity && meta.hard <= flightCapacity) hardCap = meta.hard
           if (Number.isInteger(meta.soft) && meta.soft >= 1 && meta.soft <= hardCap) softCap = meta.soft
           if (isFollow(meta.follow)) followCode = meta.follow
+          if (validRegion(meta.region)) worldRegion = meta.region
         }
-        resolve({room, id, send, close: abort, diagnostics, report, routeInfo, worldInfo, feedback})
+        keepaliveTimer = setInterval(() => {
+          if (active && isHidden() && socket.readyState === 1) send(lastPose)
+        }, 4500)
+        keepaliveTimer.unref?.()
+        const api = {room, id, send, close: abort, diagnostics, report, routeInfo, worldInfo, feedback}
+        onReady?.(api)
+        resolve(api)
         return
       }
       lastFrame = performance.now()

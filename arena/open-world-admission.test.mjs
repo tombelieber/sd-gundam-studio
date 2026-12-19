@@ -373,3 +373,77 @@ test('100-seat PvP spawns do not repeat a 10-slot ring and combat credit works a
   assert.ok(victim.invuln > 0)
   assert.equal(victim.team, 64)
 })
+
+test('ow=1 fast join emits region metadata, switches to SGF4 binary on tick 1, ignores legacy hello, and allows 20s idle in free flight', async t => {
+  const { issuePilot, open, advance } = harness(t)
+  const { flightPacket, BINARY_OW_MAGIC } = await import('./network-wire.mjs')
+
+  const host = await issuePilot('HostBin')
+  const hostRes = await open('flight?v=3&role=0&ow=1&r=apac', host, { colo: 'SIN' })
+  assert.equal(hostRes.status, 101)
+  const sock = hostRes.webSocket.server
+  assert.equal(sock.packets[0][0], 'ready')
+  const meta = sock.packets[0][4]
+  assert.equal(meta.region, 'apac')
+  assert.ok(isFollow(meta.follow))
+
+  // Legacy hello echo must be silently ignored even though session.binary is already enabled.
+  sock.input([protocol, 0, 'Untrusted'])
+  assert.equal(sock.reason, undefined)
+
+  // Tick 1 immediately streams SGF4 binary (never 6+ JSON frames first).
+  advance(20)
+  const firstBin = sock.raw.find(frame => typeof frame !== 'string')
+  assert.ok(firstBin, 'Expected SGF4 binary frame immediately on tick 1')
+  const payload = firstBin.subarray(5)
+  assert.equal(new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(0, true), BINARY_OW_MAGIC)
+  const decoded = flightPacket(firstBin, [], null)
+  assert.equal(decoded.frame.shared, true)
+  assert.equal(decoded.frame.activeCount, 1)
+
+  // Follow join also receives region metadata.
+  const friend = await issuePilot('FriendBin')
+  const followRes = await open(meta.follow + '?v=3&role=1&ow=1', friend, { colo: 'LAX' })
+  assert.equal(followRes.status, 101)
+  assert.equal(followRes.webSocket.server.packets[0][4].region, 'apac')
+
+  // Idle 20s in free flight keeps socket alive; past 30s drops.
+  for (let i = 0; i < 20; i++) advance(1000)
+  assert.equal(sock.reason, undefined)
+  for (let i = 0; i < 12; i++) advance(1000)
+  assert.equal(sock.reason, 'Connection timed out')
+
+  // Competitive 5v5 retains 12s idle timeout.
+  const fighter = await issuePilot('Fighter')
+  const clashRes = await open('clash?v=3&role=0', fighter, { colo: 'SIN' })
+  const clashSock = clashRes.webSocket.server
+  assert.equal(clashSock.packets[0][0], 'ready')
+  for (let i = 0; i < 13; i++) advance(1000)
+  assert.equal(clashSock.reason, 'Connection timed out')
+})
+
+test('distantSeat preserves PvP kills, deaths, assists, and damage across SGF4 frames', async () => {
+  const { createInterestManager } = await import('./world-interest.mjs')
+  const { decodeOpenWorldFrame } = await import('./network-binary-ow.mjs')
+  const s = createMatch('pvp', 0.2, 100)
+  const me = join(s, 0, 0, 'Me')
+  const far = join(s, 1, 1, 'Sniper')
+  Object.assign(me, { x: 0, y: 20, z: 0 })
+  Object.assign(far, { x: 100, y: 20, z: 0, kills: 7, deaths: 2, assists: 3, damage: 1450, healing: 120 })
+  const mgr = createInterestManager(100)
+  const view = mgr.createView()
+  mgr.prepare(s)
+  const f1 = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), [], null)
+  assert.equal(f1.players[1].distant, false)
+  assert.equal(f1.players[1].kills, 7)
+
+  far.x = 900
+  mgr.prepare(s)
+  const f2 = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), f1.damageChunks, f1)
+  assert.equal(f2.players[1].distant, true)
+  assert.equal(f2.players[1].kills, 7)
+  assert.equal(f2.players[1].deaths, 2)
+  assert.equal(f2.players[1].assists, 3)
+  assert.equal(f2.players[1].damage, 1450)
+  assert.equal(f2.players[1].healing, 120)
+})

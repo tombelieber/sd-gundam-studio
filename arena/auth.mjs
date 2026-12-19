@@ -1,6 +1,6 @@
 import {checkSite,HttpError,isToken,readBody,readToken,reply,sessionCookie} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
-import {preferredRegion} from './network-regions.mjs'
+import {hintForKey, preferredRegion, validRegion} from './network-regions.mjs'
 import {isFollow} from './network-admission.mjs'
 import {ingressColo} from './network-fast.mjs'
 import {sessionTag} from './auth-binding.mjs'
@@ -70,6 +70,7 @@ export async function roomEntry(request,env,shard,opts) {
       :await db.admit(session,shard)
     if(!pilot||pilot.expiresAt<=Date.now())return reply({error:'expired'},401)
     const entry={...pilot,session,issued,colo:site.local?null:ingressColo(request.cf?.colo),
+      region:hintForKey(shard),
       binding:await sessionTag(session),
       ...(opts?.admission&&{admission:opts.admission})}
     return new Request(request.url,{headers:{
@@ -98,6 +99,7 @@ export async function followEntry(request,env,code) {
     const target=new URL(request.url)
     target.pathname='/battle/'+room
     const entry={...pilot,session,issued,colo:site.local?null:ingressColo(request.cf?.colo),
+      region:hintForKey(shard),
       binding:await sessionTag(session),follow:true,admission:'follow',followCode:code}
     return {
       room,
@@ -121,6 +123,7 @@ export function readEntry(request) {
        typeof actor.id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(actor.id)||
        typeof actor.name!=='string'||!/^[\p{L}\p{N}\p{M}_. -]{1,16}$/u.test(actor.name))return null
     if(actor.followCode!==undefined && !isFollow(actor.followCode))return null
+    if(actor.region!==undefined && !validRegion(actor.region))return null
     if(actor.admission!==undefined && !['soft','hard','follow'].includes(actor.admission))return null
     return actor
   }catch{return null}

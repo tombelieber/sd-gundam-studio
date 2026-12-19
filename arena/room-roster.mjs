@@ -24,16 +24,19 @@ export function formatDistance(meters, zh = false) {
 export function formatRoomMeta(state, room, lang = 'en') {
   const t = (en, zh) => (lang === 'zh-HK' ? zh : en)
   const rawRoom = room?.room || ''
-  const pub = isPublicRoom(rawRoom)
+  const follow = isFollow(rawRoom)
+  const pub = isPublicRoom(rawRoom) || follow
   const title = modeName(roomMode(rawRoom), t)
   const kind = state?.flight
     ? (pub ? t('Public world', '公開世界') : t('Friend room', '朋友房'))
     : (pub ? t('Public match', '公開對戰') : t('Friend room', '朋友房'))
   const code = pub && isFollow(room?.followCode)
     ? shortRoomCode(room.followCode)
-    : !pub
+    : follow
       ? shortRoomCode(rawRoom)
-      : ''
+      : !pub
+        ? shortRoomCode(rawRoom)
+        : ''
   const {entry, region} = routeLabels(t, {edge: room?.edge, region: room?.region})
   const route = entry || region
   const pilots = state?.flight

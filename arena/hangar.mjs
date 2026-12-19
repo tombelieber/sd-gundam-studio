@@ -1,7 +1,6 @@
-import {roomMode,modeHint,modeName,modeIndex,publicMode,offlineMode,preferredMode} from './battle-modes.mjs'
+import {roomMode,modeHint,modeName,modeShortName,modeIndex,publicMode,offlineMode,preferredMode,isOpenWorldMode} from './battle-modes.mjs'
 import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
-import {probeRegions} from './region-probe.mjs'
 import {getInvitation} from './options.mjs'
 import {onlinePilot} from './auth-ui.mjs'
 import {gameUpdates} from './game-updates.mjs'
@@ -37,16 +36,19 @@ export function hangar(options,paths,actions){
     el('audio').classList.toggle('silent',muted)
     el('audio').ariaLabel=muted?t('Enable sound','開啟聲音'):t('Mute sound','靜音')
     el('audio').setAttribute('aria-pressed',String(!muted))
-    el('launchLabel').textContent=isFollow(invite)?t('Join friend’s world','加入朋友世界'):invite?t('Join room','加入房間'):t('Quick match','快速對戰')
-    document.querySelector('#quick .format').textContent=isPvp(invite)?'PVP':isFlight(invite)?'CO-OP':'5V5'
+    const choice=battle()
+    const openWorld=isOpenWorldMode(choice)
+    el('launchLabel').textContent=isFollow(invite)?t('Join friend’s world','加入朋友世界'):invite?t('Join room','加入房間'):openWorld?t('Free flight','自由飛行'):t('Quick match','快速對戰')
+    document.querySelector('#quick .format').textContent=isPvp(invite)||choice==='pvp'?'PVP':isFlight(invite)||choice==='flight'?(invite&&!isFollow(invite)?'CO-OP':t('OPEN','真人')):'5V5'
     el('rules').disabled=!!invite
-    el('modeName').textContent=modeName(battle(),t)
+    el('modeName').textContent=modeShortName(choice,t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
-    el('matchHint').textContent=modeHint(battle(),t)
+    el('matchHint').textContent=modeHint(choice,t)
+    el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
     if(invite){
-      el('invite').querySelector('span').textContent=t('Leave invite','取消邀請')
-      if(isFollow(invite))el('matchHint').textContent=t('Public world invite　·　Joins your friend’s world','公開世界跟隨連結　·　加入朋友所在世界')
-      else if(!isFlight(invite))el('matchHint').textContent=t('Friend room　·　AI fills open seats','朋友房　·　AI 自動補位')
+      if(isFollow(invite))el('matchHint').textContent=t('Public world invite　·　Real pilots only · No AI','公開世界跟隨連結　·　全真人無 AI')
+      else if(isFlight(invite))el('matchHint').textContent=isPvp(invite)?t('Friend room PvP　·　Real pilots only · No AI','自由混戰朋友房　·　全真人無 AI'):t('Friend room　·　Real pilots only · No AI','自由飛行朋友房　·　全真人無 AI')
+      else el('matchHint').textContent=t('Friend room 5v5　·　AI fills open seats','5v5 朋友房　·　AI 自動補位')
     }
   }
   function language(){
@@ -77,20 +79,20 @@ export function hangar(options,paths,actions){
     toast(options.muted?t('Sound off','已靜音'):t('Sound on','聲音已開啟'))
   }
   el('quick').onclick=()=>join(invite||publicMode(battle()))
-  el('drill').onclick=()=>actions.launch(offlineMode(isFlight(invite)?preferredMode(options):battle()))
+  el('drill').onclick=()=>{
+    const active=isFlight(invite)?preferredMode(options):battle()
+    actions.launch(isOpenWorldMode(active)?'practice':offlineMode(active))
+  }
   el('explore').onclick=()=>actions.launch('flight')
-  el('flyTogether').onclick=()=>ui.flights(
-    join,
-    mode=>account.require(mode,'host',(pilot,take)=>ui.invite(createRoom(mode,pilot.region),take)),
-    probeRegions
-  )
   el('circuit').onclick=()=>actions.launch('circuit')
   el('rules').onclick=ui.modes
   el('invite').onclick=()=>{
     if(!invite){
       const choice=battle()
-      return account.require(choice,'host',(pilot,take)=>
-        ui.invite(codes[modeIndex(choice)]??=createRoom(choice,pilot.region),take))
+      return account.require(choice,'host',(pilot,take)=>{
+        const codeFor=m=>(codes[modeIndex(m)]??=createRoom(m,pilot.region))
+        ui.invite(codeFor(choice),take,isOpenWorldMode(choice)?codeFor:null)
+      })
     }
     invite=null
     const url=new URL(location.href)

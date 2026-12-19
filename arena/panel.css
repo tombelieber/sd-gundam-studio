@@ -211,5 +211,8 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #pointer{text-align:center;color:var(--link);font-size:13px}
 #body #installCopy{margin-bottom:0}
 
-#panel[data-page="flights"] #body .ghost[aria-pressed="true"]{color:var(--link);border-color:currentColor;background:color-mix(in srgb,var(--link) 13%,transparent);box-shadow:inset 0 -3px currentColor}
-#flightRules{margin:14px 0;min-height:2.8em}
+#panel[data-page="flights"] #body .ghost[aria-pressed="true"],#panel[data-page="invite"] #body .ghost[aria-pressed="true"]{color:var(--link);border-color:currentColor;background:color-mix(in srgb,var(--link) 13%,transparent);box-shadow:inset 0 -3px currentColor}
+#flightRules,#inviteDesc{margin:14px 0;min-height:2.8em}
+#body h3.mode-group{font-size:13px;letter-spacing:.08em;color:var(--link);margin:16px 0 8px}
+#body h3.mode-group:first-child{margin-top:0}
+#body h3.mode-group:lang(zh-HK){letter-spacing:.02em;font-family:inherit}

@@ -1,4 +1,4 @@
-import {modeName} from './battle-modes.mjs'
+import {modeName,isOpenWorldMode} from './battle-modes.mjs'
 import {el,t,toast} from './panel.mjs'
 import {cleanName} from './options.mjs'
 import {requestPilot} from './auth-ui-api.mjs'
@@ -85,10 +85,15 @@ export function onlinePilot(options,ui,update){
         '<p class="auth-context"><svg aria-hidden="true"><use href="#people"/></svg>'+intent(battle,mode)+'</p>'+
         '<div id="credentials"></div>'+(mode==='profile'?offlineButton():''))
       if(mode==='profile')el('editOffline').onclick=ui.callSign
+      const openWorld=isOpenWorldMode(battle)
       const reason={
-        host:t('Sign in to create a room for up to nine friends.','登入後可以開房，邀請最多九位朋友。'),
+        host:openWorld
+          ?t('Sign in to create a private room for friends (real pilots only, no AI).','登入後可以開全真人朋友房（無 AI）。')
+          :t('Sign in to create a 5v5 room for up to nine friends. AI fills open seats.','登入後可以開 5v5 朋友房，邀請最多九位朋友，空位由 AI 補齊。'),
         join:t('Sign in to join. Your invitation will stay open.','登入後會直接加入朋友嘅房間。'),
-        queue:t('Sign in to play online. Practice and free flight are always available offline.','網上對戰需要登入。AI 練習同自由飛行可以離線玩。'),
+        queue:openWorld
+          ?t('Sign in to join the open world with real pilots (no AI). Solo flight is always available offline.','登入後即可加入全真人公開世界（無 AI）。單人飛行隨時可以離線玩。')
+          :t('Sign in to play online. Practice and free flight are always available offline.','網上對戰需要登入。AI 練習同自由飛行可以離線玩。'),
         profile:t('Use a passkey to play online with other pilots.','使用通行密鑰登入，同其他機師一齊玩。')
       }[mode]
       mountLogin(el('credentials'),t,{
