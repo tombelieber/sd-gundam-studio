@@ -2,7 +2,7 @@ import {roomMode,modeHint,modeName,modeShortName,modeIndex,publicMode,offlineMod
 import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
 import {getInvitation} from './options.mjs'
-import {onlinePilot,takeAuthIntent} from './auth-ui.mjs'
+import {onlinePilot,rememberAuthMethod,takeAuthIntent} from './auth-ui.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
@@ -29,9 +29,9 @@ export function hangar(options,paths,actions,analytics){
     const hints=t(['Chase targets','Protect allies','Heal allies'],['追擊敵機','保護隊友','修復隊友'])
     el('kit').innerHTML='<strong>'+[420,560,390][role]+' HP</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
     const pilot=account.current()
-    el('pilotName').textContent=pilot?.name??t('Sign in','登入')
+    el('pilotName').textContent=pilot?.name??t('Sign in / Sign up','登入 / 註冊')
     el('pilot').classList.toggle('signed-in',!!pilot)
-    el('pilot').ariaLabel=pilot?t('Pilot account, ','機師帳戶，')+pilot.name:t('Sign in or edit offline name','登入或更改離線機師名稱')
+    el('pilot').ariaLabel=pilot?t('Pilot account, ','機師帳戶，')+pilot.name:t('Sign in or sign up','登入或註冊')
     const muted=options.muted||!options.volume
     el('audio').classList.toggle('silent',muted)
     el('audio').ariaLabel=muted?t('Enable sound','開啟聲音'):t('Mute sound','靜音')
@@ -44,7 +44,7 @@ export function hangar(options,paths,actions,analytics){
     el('modeName').textContent=modeShortName(choice,t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
     el('matchHint').textContent=!pilot&&!invite&&openWorld
-      ?t('Open world · Real pilots (sign in) · Solo needs no login','公開世界全真人（需登入） · 單人飛行免登入即玩')
+      ?t('Open world · Real pilots (sign in / sign up) · Solo needs no login','公開世界全真人（登入 / 註冊） · 單人飛行免登入即玩')
       :modeHint(choice,t)
     el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
     if(invite){
@@ -146,6 +146,7 @@ export function hangar(options,paths,actions,analytics){
       account.showError('expired')
       return true
     }
+    rememberAuthMethod('google')
     analytics?.track('auth_completed',{provider:'google',action:saved?.action||'profile'})
     toast(t('Signed in as '+pilot.name,'已登入：'+pilot.name))
     if(!saved||saved.action==='profile')return true
@@ -161,13 +162,15 @@ export function hangar(options,paths,actions,analytics){
     join(target)
     return true
   }
+  const hasOAuthReturn=/auth_(?:ok|error)=/.test(location.hash)
+  const bootRefresh=hasOAuthReturn?null:account.refresh()
   return {ui,update,join,recheck:account.refresh,ready(){
     for(const node of document.querySelectorAll('[data-play]'))node.disabled=false
     update()
     el('hangar').inert=false
     analytics?.startSession()
     analytics?.track('hangar_viewed',{invite:!!invite,mode:battle()})
-    handleOAuthReturn().then(handled=>{if(!handled)account.refresh()}).catch(()=>{account.refresh()})
+    handleOAuthReturn().then(handled=>{if(!handled&&!bootRefresh)account.refresh()}).catch(()=>{if(!bootRefresh)account.refresh()})
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}
 }

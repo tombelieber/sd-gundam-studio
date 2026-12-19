@@ -89,7 +89,7 @@ test('session cookies are host-only, HttpOnly and Secure on the public origin',(
   const request=new Request('https://sd-gundam-studio.tomtang3.ai/auth/session')
   const site=checkSite(request,'GET')
   const value=token(),header=sessionCookie(site,value)
-  assert.match(header,/^__Host-Pilot=[0-9a-f]{64}; Max-Age=604800; Path=\/; HttpOnly; SameSite=Lax; Secure$/)
+  assert.match(header,/^__Host-Pilot=[0-9a-f]{64}; Max-Age=7776000; Path=\/; HttpOnly; SameSite=Lax; Secure$/)
   assert.match(sessionCookie(site,''),/Max-Age=0;/)
   const pair=header.split(';')[0]
   const parse=cookie=>readToken(new Request(request,{headers:{cookie}}),site)
@@ -99,4 +99,17 @@ test('session cookies are host-only, HttpOnly and Secure on the public origin',(
   assert.equal(parse(pair+'; __Host-Pilot ='+value),null)
   assert.equal(parse('Pilot-local='+value),null)
   assert.throws(()=>checkSite(new Request('http://example.test/auth/session'),'GET'))
+})
+
+test('sessions slide forward to 90 days after the renewal threshold without churning earlier checks',t=>{
+  const db=storage(t)
+  const key={id:'slide',handle:'slider',publicKey:new Uint8Array([1,2,3]),counter:0,name:'Wing'}
+  db.issue(key,true,'tok',1)
+  const early=db.session('tok',2)
+  assert.equal(early.expiresAt,1+sessionSeconds*1000)
+  assert.equal(early.renewed,undefined)
+  const slid=db.session('tok',120_000)
+  assert.equal(slid.expiresAt,120_000+sessionSeconds*1000)
+  assert.equal(slid.renewed,true)
+  assert.equal(db.session('tok',120_000+sessionSeconds*1000),null)
 })

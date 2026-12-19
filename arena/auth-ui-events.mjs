@@ -10,6 +10,7 @@ export function onSessionChanges(refresh){
   }
   attach()
   addEventListener('online',refresh)
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()})
   addEventListener('pagehide',()=>{channel?.close();channel=null})
   addEventListener('pageshow',event=>{
     if(event.persisted){attach();refresh()}

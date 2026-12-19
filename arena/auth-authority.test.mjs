@@ -67,6 +67,25 @@ test('a signed-out session is anonymous and never cached',async()=>{
   assert.deepEqual(await res.json(),{pilot:null,google:false})
   assert.match(res.headers.get('cache-control'),/no-store/)
 })
+
+test('a renewed session re-issues the 90-day host-only cookie',async()=>{
+  const expiresAt=Date.now()+90*24*60*60*1000
+  const env={
+    PILOTS:{
+      idFromName:k=>k,
+      get:()=>({
+        session:async()=>({pilot:{name:'Ace'},expiresAt,renewed:true})
+      })
+    },
+    ROOMS:{idFromName:wrong,get:wrong}
+  }
+  const res=await worker.fetch(new Request(origin+'/auth/session',{headers:{Cookie:cookie}}),env)
+  assert.equal(res.status,200)
+  assert.equal(res.headers.get('Set-Cookie'),cookie+'; Max-Age=7776000; Path=/; HttpOnly; SameSite=Lax; Secure')
+  const data=await res.json()
+  assert.deepEqual(data.pilot,{name:'Ace'})
+  assert.equal(data.expiresAt,expiresAt)
+})
 const HEX32 = "0123456789abcdef0123456789abcdef"
 const ROUTES = [
   "quick",

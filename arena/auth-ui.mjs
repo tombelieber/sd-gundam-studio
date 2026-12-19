@@ -7,16 +7,28 @@ import {mountLogin} from './auth-ui-form.mjs'
 import {onSessionChanges} from './auth-ui-events.mjs'
 
 const AUTH_INTENT_KEY='pilotAuthIntent'
+const AUTH_METHOD_KEY='pilotAuthMethod'
+
+export function rememberAuthMethod(method){
+  if(method!=='google'&&method!=='passkey')return
+  try{localStorage.setItem(AUTH_METHOD_KEY,method)}catch{}
+}
+export function readAuthMethod(){
+  try{
+    const value=localStorage.getItem(AUTH_METHOD_KEY)
+    return value==='google'||value==='passkey'?value:null
+  }catch{return null}
+}
 
 function message(error,action){
   if(error?.name==='NotAllowedError'||error?.name==='AbortError'){
     return action==='login'
-      ?t('No passkey selected. Try again or create a pilot.','未選取通行密鑰。請再試，或者建立機師帳戶。')
+      ?t('No passkey selected. Try again, or tap Sign up with Passkey below.','未選取通行密鑰。請再試，或撳下面「Passkey 一鍵註冊」。')
       :t('Setup stopped before the passkey was saved. Please try again.','未完成設定通行密鑰，請再試。')
   }
   if(error?.name==='ConstraintError')return t(
     'Choose a passkey provider that supports device verification.','請選擇支援裝置身份驗證嘅通行密鑰供應商。')
-  if(error?.name==='InvalidStateError')return t('This device already has a passkey. Try signing in.','呢部裝置已有通行密鑰，請嘗試登入。')
+  if(error?.name==='InvalidStateError')return t('This device already has a passkey. Tap Sign in with Passkey above.','呢部裝置已有通行密鑰，請撳上面「Passkey 直接登入」。')
   if(error?.name==='SecurityError'||error?.name==='NotSupportedError')return t(
     'Open this page in an up-to-date browser that supports passkeys.','請用支援通行密鑰嘅最新版瀏覽器開啟呢一頁。')
   if(error?.code==='rate')return t('Too many attempts. Wait a moment and try again.','嘗試次數過多，請稍後再試。')
@@ -125,7 +137,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
     const next=pilot=>resume
       ?resume(pilot,mode==='host'?gate.issueHostContinuation(pilot):undefined)
       :signedIn(pilot)
-    if(mode==='profile'&&guest&&!warning)return prompt('')
+    if(mode==='profile'&&guest&&gate.isHydrated()&&!warning)return prompt('')
     if(warning)return prompt(warning)
     const signal=ui.show('auth',t('Connecting','連線中'),
       '<div class="busy" role="status" aria-busy="true">'+t('Checking your account…','正在核對帳戶…')+'</div>')
@@ -138,7 +150,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
       if(!signal.aborted)prompt(message(error))
     }
     function prompt(initialWarning=''){
-      const modal=ui.show('auth',t('Sign in','登入'),
+      const modal=ui.show('auth',t('Sign in / Sign up','登入 / 註冊'),
         '<p class="auth-context"><svg aria-hidden="true"><use href="#people"/></svg>'+intent(battle,mode)+'</p>'+
         '<div id="credentials"></div>'+(mode==='profile'?offlineButton():''))
       if(mode==='profile')el('editOffline').onclick=ui.callSign
@@ -146,13 +158,13 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
       analytics?.track('auth_shown',{mode:battle||mode,action:mode})
       const reason={
         host:openWorld
-          ?t('Sign in to create a private room for friends (real pilots only, no AI).','登入後可以開全真人朋友房（無 AI）。')
-          :t('Sign in to create a 5v5 room for up to nine friends. AI fills open seats.','登入後可以開 5v5 朋友房，邀請最多九位朋友，空位由 AI 補齊。'),
-        join:t('Sign in to join. Your invitation will stay open.','登入後會直接加入朋友嘅房間。'),
+          ?t('Sign in or sign up once to host a real-pilot friend room (no AI). You stay signed in automatically.','登入或註冊一次即可開全真人朋友房（無 AI），瀏覽器會自動保持登入。')
+          :t('Sign in or sign up once to host a 5v5 friend room. You stay signed in automatically.','登入或註冊一次即可開 5v5 朋友房，瀏覽器會自動保持登入。'),
+        join:t('Sign in or sign up once to join. Your invitation stays open and you stay signed in automatically.','登入或註冊一次即刻入房，瀏覽器會自動保持登入。'),
         queue:openWorld
-          ?t('Sign in to join real pilots in Victoria Harbour (no AI).','登入後即可以全真人連機飛維港（無 AI）。')
-          :t('Sign in to play online matches with other pilots.','登入後即可參與線上對戰。'),
-        profile:t('Sign in with a passkey or Google to play online with other pilots.','使用通行密鑰或 Google 登入，同其他機師一齊玩。')
+          ?t('Sign in or sign up once to fly with real pilots (no AI). You stay signed in automatically.','登入或註冊一次即可同真人連機飛維港（無 AI），之後會自動保持登入。')
+          :t('Sign in or sign up once for online matches. You stay signed in automatically.','登入或註冊一次即可參與線上對戰，之後會自動保持登入。'),
+        profile:t('Sign in or sign up with Google or a passkey. Your browser stays signed in automatically.','用 Google 或 Passkey 一次完成登入或註冊，瀏覽器會自動記住登入狀態。')
       }[mode]
       const soloAction=mode!=='profile'&&onSolo?()=>{
         analytics?.track('solo_started',{source:'auth_modal'})
@@ -162,6 +174,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
       mountLogin(el('credentials'),t,{
         name:options.name,reason,warning:initialWarning,
         googleEnabled:gate.googleEnabled(),
+        lastMethod:readAuthMethod(),
         onToast:toast,
         onSolo:soloAction,
         onGoogle(){
@@ -182,6 +195,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
           try{
             const pilot=await gate.perform(action,modal,name)
             if(modal.aborted)return
+            rememberAuthMethod('passkey')
             analytics?.track('auth_completed',{provider:'passkey',action})
             events.changed()
             next(pilot)

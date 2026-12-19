@@ -1,7 +1,7 @@
 const bodyLimit=12*1024
 const cookiePattern=/^[0-9a-f]{64}$/
 const jsonType=/^\s*application\/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?\s*$/i
-export const sessionSeconds=7*24*60*60
+export const sessionSeconds=90*24*60*60
 export const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
 export const isToken=value=>typeof value==='string' && cookiePattern.test(value)
 

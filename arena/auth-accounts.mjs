@@ -100,12 +100,12 @@ export class PilotAccounts extends DurableObject {
     if(!name)return {error:'invalid'}
     const updated=this.db.rename(digest,name,Date.now())
     if(!updated)return {error:'expired'}
-    return {pilot:{name:updated.name},expiresAt:updated.expiresAt}
+    return {pilot:{name:updated.name},expiresAt:updated.expiresAt,renewed:Boolean(updated.renewed)}
   }
 
   session(digest) {
     const current=this.db.session(digest,Date.now())
-    return current?{pilot:{name:current.name},expiresAt:current.expiresAt}:{pilot:null}
+    return current?{pilot:{name:current.name},expiresAt:current.expiresAt,renewed:Boolean(current.renewed)}:{pilot:null}
   }
 
   admit(digest,shard,followRoom) {

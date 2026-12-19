@@ -39,8 +39,12 @@ export async function authRequest(request,env) {
       const digest=await hash(token)
       const state=await accounts(env,site).session(digest)
       if(!state.pilot)return reply({pilot:null,google})
-      return reply({pilot:state.pilot,expiresAt:state.expiresAt,
-        region:preferredRegion(request.cf),binding:await sessionTag(digest),google})
+      return reply(
+        {pilot:state.pilot,expiresAt:state.expiresAt,
+          region:preferredRegion(request.cf),binding:await sessionTag(digest),google},
+        200,
+        state.renewed?sessionCookie(site,token):undefined
+      )
     }
     const body=await readBody(request)
     if(path===profilePath){
@@ -49,8 +53,12 @@ export async function authRequest(request,env) {
       const digest=await hash(token)
       const updated=await accounts(env,site).rename(digest,body.name)
       if(updated.error)return reply({error:updated.error},codes[updated.error]??400)
-      return reply({pilot:updated.pilot,expiresAt:updated.expiresAt,
-        region:preferredRegion(request.cf),binding:await sessionTag(digest),google})
+      return reply(
+        {pilot:updated.pilot,expiresAt:updated.expiresAt,
+          region:preferredRegion(request.cf),binding:await sessionTag(digest),google},
+        200,
+        updated.renewed?sessionCookie(site,token):undefined
+      )
     }
     if(path===logoutPath){
       const token=readToken(request,site)

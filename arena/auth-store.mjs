@@ -1,7 +1,7 @@
 import {sessionSeconds} from './auth-scope.mjs'
 
 const limits={register:20,login:60}
-const challengeTTL=120_000, rateWindow=600_000, maxSessions=8, followTTL=4*3600_000
+const challengeTTL=120_000, rateWindow=600_000, maxSessions=8, followTTL=4*3600_000, renewThresholdMs=60_000
 
 function randomFollowCode(room) {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -118,8 +118,10 @@ export function createStore(storage) {
     return tx(()=>{
       const row=first('SELECT s.credential,s.expiry AS expiresAt FROM sessions s WHERE s.token_hash=? AND s.expiry>?',hash,now)
       if(!row)return null
+      const nextExpiry=now+sessionSeconds*1000
       query('UPDATE credentials SET name=? WHERE id=?',newName,row.credential)
-      return {name:newName,expiresAt:row.expiresAt}
+      query('UPDATE sessions SET expiry=? WHERE token_hash=?',nextExpiry,hash)
+      return {name:newName,expiresAt:nextExpiry,renewed:true}
     })
   }
 
@@ -128,6 +130,13 @@ export function createStore(storage) {
       const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
         'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
       if(!row)return null
+      let renewed=false
+      const nextExpiry=now+sessionSeconds*1000
+      if(!shard && nextExpiry-row.expiresAt>=renewThresholdMs){
+        query('UPDATE sessions SET expiry=? WHERE token_hash=?',nextExpiry,hash)
+        row.expiresAt=nextExpiry
+        renewed=true
+      }
       if(shard){
         const shards=JSON.parse(row.shards)
         if(!shards.includes(shard)){
@@ -150,8 +159,8 @@ export function createStore(storage) {
         }
       }
       return followCode
-        ? {id:row.id,name:row.name,expiresAt:row.expiresAt,followCode}
-        : {id:row.id,name:row.name,expiresAt:row.expiresAt}
+        ? {id:row.id,name:row.name,expiresAt:row.expiresAt,followCode,...(renewed&&{renewed:true})}
+        : {id:row.id,name:row.name,expiresAt:row.expiresAt,...(renewed&&{renewed:true})}
     })
   }
 
