@@ -40,6 +40,8 @@ export function pierFinish(material, field) {
       vec3 ferrySurface(){
         // Gate zero identifies unrelated scenery in the shared batches.
         if (ferryPoint.w<.5) return breachHigh+vec3(1.);
+        // Surveyed outer piers carry their own world-space contact rings.
+        if (ferryPoint.w>254.5) return ferryPoint.xyz;
         vec4 limit=pierLimits[int(ferryPoint.w+.5)];
         vec3 p=ferryPoint.xyz;
         p.xz=clamp(p.xz,limit.xy,limit.zw);

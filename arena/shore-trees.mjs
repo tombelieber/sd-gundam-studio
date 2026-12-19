@@ -1,14 +1,7 @@
 import * as T from 'three'
-import { plantSites } from './shore-planting.mjs'
+import { plantingLayout, seeded } from './shore-stems.mjs'
+import { fallenTrees } from './shore-fall.mjs'
 import { closeTrees } from './shore-crown.mjs'
-
-function seeded() {
-  let value = 4131
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) >>> 0
-    return value / 4294967296
-  }
-}
 
 function texture(pixels, size) {
   const tex = new T.DataTexture(pixels, size, size)
@@ -95,15 +88,8 @@ function contact() {
 }
 
 export function plantings(group, foliage) {
-  const random = seeded()
-  const sites = plantSites(random, foliage)
-  // Deterministic thinning keeps all districts represented at lower quality.
-  for (let i = sites.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1))
-    const swap = sites[j]
-    sites[j] = sites[i]
-    sites[i] = swap
-  }
+  const {sites,seed}=plantingLayout(foliage)
+  const random=seeded(seed)
   const mat = new T.MeshBasicMaterial({ map: leafTexture(), alphaTest: .45, side: T.DoubleSide })
   const wind = { value: new T.Vector3() }
   // The mirror pass omits the hero branches. Keep a lightweight card in
@@ -116,7 +102,7 @@ export function plantings(group, foliage) {
     shader.vertexShader = 'uniform bool primaryView;\nattribute float replaced;\nuniform vec3 gardenWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       // The clipped shrubs keep their canopy down to the planter bed.
-      if (normal.y < .9 && instanceMatrix[1].y < .7 * length(instanceMatrix[0].xz)) {
+      if (normal.y < .9 && length(instanceMatrix[1].xyz) < .7 * length(instanceMatrix[0].xyz)) {
         vMapUv.y = .35 + uv.y * .65;
       }
       // Keep the extra overhead card out of the silhouette at eye level.
@@ -147,13 +133,13 @@ export function plantings(group, foliage) {
   shade.name = 'Tree contact shadows'
   const transform = new T.Object3D(), tint = new T.Color()
   let flat = 0
-  for (const [i, { x, z, y, size, bush }] of sites.entries()) {
+  for (const [i, { x, z, y, size, yaw, height, depth, r, g, b }] of sites.entries()) {
     transform.position.set(x, y, z)
-    transform.rotation.y = random() * Math.PI
-    transform.scale.set(size, size * (bush ? .42 + .21 * random() : .8 + .49 * random()), size * (.8 + .35 * random()))
+    transform.rotation.y = yaw
+    transform.scale.set(size, height, depth)
     transform.updateMatrix()
     trees.setMatrixAt(i, transform.matrix)
-    trees.setColorAt(i, tint.setRGB(.5 + random() * .36, .43 + random() * .34, .56 + random() * .31))
+    trees.setColorAt(i, tint.setRGB(r,g,b))
     shadowCounts[i + 1] = flat
     if (y !== -1) continue
     transform.position.set(x - size * .17, y + .02, z + size * .13)
@@ -169,6 +155,7 @@ export function plantings(group, foliage) {
   shade.computeBoundingSphere()
   group.add(trees, shade)
   const near = closeTrees(group,trees,sites,wind,random)
+  const fall = fallenTrees(trees,shade,shadowCounts,sites)
   return {
     setQuality(q) {
       near.setQuality(q)
@@ -177,9 +164,9 @@ export function plantings(group, foliage) {
       shade.count = shadowCounts[trees.count]
       shade.visible = q !== 0
     },
-    update(t, weather, camera) {
+    update(t, weather, camera, state) {
       activeCamera = camera
-      near.update(camera)
+      near.update(camera,fall(state?.damageChunks,state?.time??t))
       wind.value.set((weather?.windX ?? 0) * .004, (weather?.windZ ?? 0) * .004, t * 1.85)
       const daylight = 1 - (weather?.night ?? 0) * .78
       mat.color.setScalar(daylight * (1 - (weather?.cloud ?? 0) * .22) + (weather?.lightning ?? 0) * .8)

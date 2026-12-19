@@ -1,10 +1,13 @@
 import { DataTexture, FloatType, RGBAFormat, Vector3 } from 'three'
 import { enclosedPanel } from './wan-chai-support.mjs'
+import { channels } from './impact-channel.mjs'
+import { damageRow } from './impact-body.mjs'
+import { channelLookup } from './breach-channel.mjs'
 
 // Buckets are only a broad phase. Every candidate still gets an exact box
 // test against the simulation's world-space chunk, including hash collisions.
 // Taller buckets accommodate a downhill foundation up to nine units deep.
-// Each box needs at most 2×2×2 entries. Four list heads fit in each texel.
+// Most boxes need at most 2×2×2 entries. Four list heads fit in each texel.
 const cell = 12, vertical = 24, width = 256, heads = 16, texels = heads/4 + 2*8
 const tolerance = .08, rim = .55, mast = 2.8
 function bucket(x,y,z,mask) {
@@ -15,8 +18,26 @@ export function breachIndex(resolve) {
   const lower = new Vector3(), upper = new Vector3()
   const uniforms = {
     breachData:{value:null}, breachMask:{value:-1},
-    breachLow:{value:lower}, breachHigh:{value:upper}
+    breachLow:{value:lower}, breachHigh:{value:upper}, breachTime:{value:0}
   }
+  const heated = new WeakMap()
+  // A hit on another part of the same cell must not relight a cold hole.
+  // Only a fresh impact can heat the changed cuts. Late joins stay cold.
+  function cutTimes(list,id,time,events,prior) {
+    let times=heated.get(list)
+    if (times) return times
+    const fired=events?.some(e=>e.type==='fracture' && e.target===id && e.amount>0)
+    const old=fired && damageRow(prior,id)?.[2]
+    const saved=old && heated.get(old)
+    times=list.map(n=>{
+      if (!fired) return -100
+      const index=saved ? old.indexOf(n) : -1
+      return index<0 ? time : saved[index]
+    })
+    heated.set(list,times)
+    return times
+  }
+  const instances = new Map()
   let previous, capacity = 0
   function grow(count) {
     capacity = Math.max(16, 2**Math.ceil(Math.log2(count)))
@@ -27,9 +48,12 @@ export function breachIndex(resolve) {
     uniforms.breachData.value = next
   }
 
-  function update(chunks) {
+  function update(chunks,time=0,events) {
+    uniforms.breachTime.value = time
     if (previous===chunks) return
+    const prior=previous
     previous = chunks
+    instances.clear()
     uniforms.breachMask.value = -1
     if (!chunks?.length) return
     if (chunks.length > capacity) grow(chunks.length)
@@ -38,19 +62,98 @@ export function breachIndex(resolve) {
     data.fill(0,0,mask+1)
     lower.setScalar(Infinity)
     upper.setScalar(-Infinity)
-    let cursor = capacity*heads
-    for (const [id,damage] of chunks) {
+    let cursor = capacity*heads, world=false
+    for (const [id,damage,list] of chunks) {
       if (!(damage>0)) continue
       const chunk = resolve(id)
-      if (!chunk || chunk.dynamic) continue
+      if (!chunk || chunk.kind==='tree' || (chunk.dynamic && !list)) continue
       const { x,y,z,w,h,d,hp,faces=0 } = chunk
+      // A failed span stores its graded centreline in place of the cuts.
+      // AABB removal would swallow adjacent ramps and unrelated facades.
+      const deck=chunk.kind==='bridge' && damage>=hp && chunk.segments?.length
+      if (list && (deck || chunk.dynamic || (!chunk.staticProp && !chunk.cover) || damage<hp)) {
+        const cuts = deck ? chunk.segments : channels(chunk,list)
+        const start = cursor/4
+        const times=deck ? null : cutTimes(list,id,time,events,prior)
+        const stamp=times?.[0]??-100
+        for (let i=0;i<cuts.length;i++) {
+          const a=cuts[i]
+          data[cursor++] = a.x
+          data[cursor++] = a.y
+          data[cursor++] = a.z
+          if (deck) {
+            data[cursor++]=a.r
+            data[cursor++]=a.dx
+            data[cursor++]=a.dy
+            data[cursor++]=a.dz
+            data[cursor++]=(i===0?1:0)+(i===cuts.length-1?2:0)
+            continue
+          }
+          data[cursor++] = a.radius
+          data[cursor++] = a.dx*a.depth
+          data[cursor++] = a.dy*a.depth
+          data[cursor++] = a.dz*a.depth
+          const kind=chunk.dynamic ? 3 : chunk.crater ? 1 : chunk.segments ? 4 : chunk.joints ? 5 : chunk.staticProp ? 2 : 0
+          data[cursor++] = a.weapon+(a.through?16:0)+kind*32+Math.ceil(a.span*16)*256
+        }
+        // The link carries the first timestamp. One additional texel holds
+        // the other three only where there are multiple distinct openings.
+        if (times?.length>1) {
+          for(let j=0;j<4;j++) data[cursor++]=times[j]??-100
+        }
+        if (chunk.dynamic) {
+          instances.set(id,cursor/4)
+          data[cursor++]=-65536-start
+          data[cursor++]=cuts.length
+          data[cursor++]=stamp
+          data[cursor++]=0
+          continue
+        }
+        world=true
+        // A narrow cut on an eight-metre span shouldn't make the entire
+        // road run the impact shader. Bound the bore, chipped rim and
+        // photographic underskin, still respecting the shared seam limit.
+        let ax=x-w/2-2, bx=x+w/2+2, az=z-d/2-2, bz=z+d/2+2
+        let ay=(chunk.plinth ?? y-h/2)-2, by=y+h/2+2
+        if (!deck && chunk.segments && cuts.length===1) {
+          const a=cuts[0], end=a.depth+1.8
+          const margin=a.radius+Math.min(1.7,.45+.6*a.radius)+.32
+          ax=Math.max(ax,a.x+Math.min(0,a.dx*end)-margin)
+          bx=Math.min(bx,a.x+Math.max(0,a.dx*end)+margin)
+          ay=Math.max(ay,a.y+Math.min(0,a.dy*end)-margin)
+          by=Math.min(by,a.y+Math.max(0,a.dy*end)+margin)
+          az=Math.max(az,a.z+Math.min(0,a.dz*end)-margin)
+          bz=Math.min(bz,a.z+Math.max(0,a.dz*end)+margin)
+        }
+        lower.x=Math.min(lower.x,ax)
+        lower.y=Math.min(lower.y,ay)
+        lower.z=Math.min(lower.z,az)
+        upper.x=Math.max(upper.x,bx)
+        upper.y=Math.max(upper.y,by)
+        upper.z=Math.max(upper.z,bz)
+        for (let i=Math.floor(ax/cell);i<=Math.floor(bx/cell);++i) {
+          for (let j=Math.floor(ay/vertical);j<=Math.floor(by/vertical);++j) {
+            for (let k=Math.floor(az/cell);k<=Math.floor(bz/cell);++k) {
+              const head=bucket(i,j,k,mask)
+              data[cursor]=-65536-start
+              data[cursor+1]=deck ? -cuts.length : cuts.length
+              data[cursor+2]=stamp
+              data[cursor+3]=data[head]
+              data[head]=cursor/4
+              cursor+=4
+            }
+          }
+        }
+        continue
+      }
+      world=true
       // Broken chunks encode exterior faces above 1.0. Only decorative trim
       // can overhang the shell. Ground asphalt craters encode negative strength
       // in [-1, 0) so the shared road shader scorches without discarding.
       const open = !chunk.crater && damage>=hp && !enclosedPanel(id) ? faces : 0
       const strength = chunk.crater
         ? -Math.min(1, damage/hp)
-        : (damage>=hp ? 1+open : damage/hp)
+        : (damage>=hp ? 1+open+(chunk.joints?128:chunk.kind==='furniture'?64:0) : damage/hp)
       const ax = x-w/2-tolerance, bx = x+w/2+tolerance
       const ay = (chunk.plinth ?? y-h/2)-tolerance, by = y+h/2+tolerance
       const az = z-d/2-tolerance, bz = z+d/2+tolerance
@@ -79,18 +182,26 @@ export function breachIndex(resolve) {
         }
       }
     }
+    // Long, curved spans may straddle more buckets than a facade cell.
+    // Never upload a truncated chain (including on an all-bridge ledger).
+    if (cursor>data.length) {
+      grow(capacity*2)
+      previous=undefined
+      return update(chunks,time,events)
+    }
     if (cursor===capacity*heads) return
-    uniforms.breachMask.value = mask
+    if (world) uniforms.breachMask.value = mask
     uniforms.breachData.value.needsUpdate = true
   }
   function dispose() {
     previous = undefined
+    instances.clear()
     uniforms.breachData.value?.dispose()
     uniforms.breachData.value = null
     uniforms.breachMask.value = -1
     capacity = 0
   }
-  return { uniforms,update,dispose }
+  return { uniforms,update,dispose,instances }
 }
 
 export const breachLookup = /* glsl */`
@@ -101,8 +212,17 @@ export const breachLookup = /* glsl */`
   vec4 breachCell(int index) {
     return texelFetch(breachData,ivec2(index&255,index>>8),0);
   }
+  ${channelLookup}
 
   vec2 breachAt(vec3 point,bool trim) {
+    #ifdef BREACH_INSTANCE
+      vec2 impactMark=vec2(0.);
+      if (vCutSlot>.5) {
+        readChannels(point,breachCell(int(vCutSlot+.5)),impactMark);
+        if (channelEdge<0. && channelOpen && channelLiner<=0.) discard;
+      }
+      return impactMark;
+    #else
     if (breachMask<0 || any(lessThan(point,breachLow)) ||
         any(greaterThan(point,breachHigh))) return vec2(0.);
     uvec3 cell = uvec3(ivec3(floor(point / vec3(${cell}.,${vertical}.,${cell}.))));
@@ -112,7 +232,31 @@ export const breachLookup = /* glsl */`
     vec2 mark = vec2(0.);
     while (index>0) {
       vec4 lo = breachCell(index);
+      if (lo.x < -65536.) {
+        readChannels(point,lo,mark);
+        index = int(lo.w);
+        continue;
+      }
+      #ifdef BREACH_INTERIOR
+        index = int(lo.w);
+        continue;
+      #endif
       vec4 hi = breachCell(index+1);
+      if (hi.w>=129.) {
+        #ifdef BREACH_PIERS
+          if (distance(vPierAnchor,.5*(lo.xz+hi.xz))<.015) discard;
+        #endif
+        index=int(lo.w);
+        continue;
+      }
+      if (hi.w>=65.) {
+        #ifdef BREACH_FIXTURE
+          hi.w-=64.;
+        #else
+          index=int(lo.w);
+          continue;
+        #endif
+      }
       if (trim && hi.w>1.) {
         int faces = int(hi.w)-1;
         if ((faces&1)!=0) hi.x += ${rim};
@@ -150,6 +294,8 @@ export const breachLookup = /* glsl */`
       }
       index = int(lo.w);
     }
+    if (channelEdge<0. && channelOpen && channelLiner<=0.) discard;
     return mark;
+    #endif
   }
 `

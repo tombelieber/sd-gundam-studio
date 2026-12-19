@@ -204,3 +204,34 @@ test('corrupt JSON, unknown schema version and expired rows recover safely witho
   const remaining = storage.sql.exec('SELECT world_id FROM world_damage WHERE world_id LIKE ?', 'private:%').toArray()
   assert.equal(remaining.length, 0)
 })
+
+test('channel geometry persists and shrinks identically during live and offline repair', () => {
+  const storage = createCountingStorage()
+  const env = { WORLD_REPAIR_DELAY_MS: '1000', WORLD_REPAIR_INTERVAL_MS: '1000', WORLD_REPAIR_AMOUNT: '25' }
+  const now = 1_000_000
+  const ledger = createWorldDamage(storage,'flight',env)
+  const s = {damageChunks:ledger.load(now),players:[]}
+  const from = {x:-152,y:77,z:96}, to = {...from,z:145}
+  const hit = firstStructure(from,to,[])
+  applyDamage(s,hit.id,195,{hit,from,weapon:4})
+  assert.ok(s.damageChunks[0][2])
+  const offset = {...from,y:81}
+  const second = firstStructure(offset,{...offset,z:145},s.damageChunks)
+  assert.equal(second.id,hit.id)
+  storage.resetWrites()
+  ledger.noteDamage(s.damageChunks,now)
+  assert.equal(storage.writes,0)
+  ledger.persist(s.damageChunks,now)
+  applyDamage(s,second.id,25,{from:offset,hit:second,weapon:2})
+  assert.equal(ledger.noteDamage(s.damageChunks,now+100),true)
+  assert.equal(s.damageChunks[0][2].length,2)
+  ledger.persist(s.damageChunks,now+100)
+  const load = t => createWorldDamage(storage,'flight',env).load(now+t)
+  assert.deepEqual(load(1050),s.damageChunks)
+  assert.ok(ledger.stepRepair(s,now+1100))
+  assert.ok(ledger.stepRepair(s,now+2100))
+  assert.deepEqual(load(2100),s.damageChunks)
+  assert.equal(s.damageChunks[0][1],145)
+  assert.deepEqual(load(20000),[])
+  storage.db.close()
+})

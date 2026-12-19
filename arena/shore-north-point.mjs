@@ -334,11 +334,11 @@ export function northPoint(fittings) {
   pierRoofs(b)
   streetFacades(b)
 
-  const mesh = fittings.mount('North Point Ferry Piers • 東西碼頭', b, 860, true)
+  const mesh = fittings.mount('North Point Ferry Piers • 東西碼頭', b, 860, true, 'district')
   const updateGates = streetGates(mesh)
   const support = fabrication()
   crossheads(support)
-  const trestles = fittings.mount('North Point • viaduct bearings', support, 540, true)
+  const trestles = fittings.mount('North Point • viaduct bearings', support, 540, true, 'district')
   return (state, camera, weather) => {
     if (!state?.airspace || state.clash) {
       mesh.visible = false

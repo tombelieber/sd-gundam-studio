@@ -1,7 +1,32 @@
-import { gridForId } from './chunk-layout.mjs'
+import { gridForId,chunkById } from './chunk-layout.mjs'
 import { chunkDamage } from './destruction.mjs'
 import { orientation } from './lm-survey.mjs'
 import { seed,tau,up } from './fx-shapes.mjs'
+import { damageRow } from './impact-body.mjs'
+import { channels } from './impact-channel.mjs'
+
+// Tip towards the lost bearings. Weight a direct perforation by its area
+// and the position of the bore, including narrow one-column towers.
+function tilt(g,start,damage,x,z) {
+  const first=g.base+Math.max(0,start-1)*g.stride
+  let u=0,v=0
+  for(let i=0;i<g.stride;i++) {
+    const row=damageRow(damage,first+i)
+    if(!row || row[1]<g.hp) continue
+    const c=chunkById(first+i)
+    if(!c) continue
+    if(row[2]) {
+      for(const a of channels(c,row[2])) {
+        u+=(a.x-x)*a.radius**2
+        v+=(a.z-z)*a.radius**2
+      }
+    } else {
+      u+=c.x-x
+      v+=c.z-z
+    }
+  }
+  return Math.hypot(u,v)>.02?Math.atan2(v,u):tau*seed(g.id+751)
+}
 
 // Keep landmark bearing and dimensions during the transition from the
 // surveyed facade. A rotated tower's collision envelope can be much wider.
@@ -36,13 +61,14 @@ export function topple(towers,c,last,damage,quality){
   }
   if(!layers)return
   const {x,z,width,depth,yaw}=footprint(g)
-  const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:0
+  const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:g.landmark?.key==='bank'?3:0
   // Broad, shallow structures fail in bays instead of flying as one roof.
   const nx=Math.min(3,Math.ceil(width/19)),nz=Math.min(3,Math.ceil(depth/19))
   const tiers=Math.min(quality===0?3:8,layers,Math.floor(16/(nx*nz)))
-  const angle=tau*seed(c.building+751)
+  const angle=tilt(g,start,damage,x,z)
   const dx=Math.cos(angle),dz=Math.sin(angle)
-  const tip=.087+.081*seed(c.building+46)
+  const tip=.097+.071*seed(c.building+46)
+  const hinge=.61+.052*seed(c.building+47)
   for(let i=0;i<tiers;i++){
     const low=Math.floor(layers*i/tiers),high=Math.floor(layers*(i+1)/tiers)
     const height=(high-low)*g.ch,radius=(high+low)*g.ch*.5
@@ -62,9 +88,13 @@ export function topple(towers,c,last,damage,quality){
       b.radius=radius
       b.face.set(dx,0,dz)
       b.axis.set(dz,0,-dx)
-      b.spin=.21+.49*seed(key+1)
-      b.v.set((seed(key+2)-.5)*3.7,-1.62-i*.54,(seed(key+3)-.5)*3.7)
-      b.hinge=.51+.09*i/tiers
+      // Keep the upper floors nearly coupled until the first storeys
+      // buckle. A small shear gradient replaces independently flung boxes.
+      const load=1-i/tiers
+      b.loaded=i+1<tiers
+      b.spin=1.28*tip/hinge+(.005+.018*load)*(seed(key+1)-.5)
+      b.v.set((seed(key+2)-.5)*(.08+.28*load),-1.27-.34*load,(seed(key+3)-.5)*(.08+.28*load))
+      b.hinge=hinge
       b.tip=tip
     }
   }

@@ -1,4 +1,4 @@
-import { Group, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
+import { Frustum, Group, Matrix4, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
 import { reflectionAtlas } from './skyline-reflections.mjs'
 import { tenantAtlas } from './skyline-panes.mjs'
 import { roomAtlas } from './skyline-rooms.mjs'
@@ -52,11 +52,29 @@ export function skyline(scene) {
     mesh.userData.noReflection = true
     group.add(mesh)
   }
+  const tiles=group.children.filter(mesh=>mesh.material===material && mesh.frustumCulled && !mesh.castShadow)
+  for (const mesh of tiles) if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+  const frustum=new Frustum(), view=new Matrix4(), hidden=[]
   scene.add(group)
   return {
     // Survey districts use the same environment probes and interior sheets.
     // The skyline owns the resources, including their eventual disposal.
     uniforms,
+    // Long, low districts often pass the sphere test entirely outside the
+    // frame. Cull their fixed world bounds for the main pass only. Restore
+    // visibility before the next reflection or district swap.
+    clip(camera) {
+      frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      for (const mesh of tiles) {
+        if (!mesh.visible || frustum.intersectsBox(mesh.geometry.boundingBox)) continue
+        mesh.visible=false
+        hidden.push(mesh)
+      }
+    },
+    restore() {
+      for (const mesh of hidden) mesh.visible=true
+      hidden.length=0
+    },
     onReady(id, visible = true) {
       // Restore skyline proxies when leaving a flight-only district
       if (!visible) {

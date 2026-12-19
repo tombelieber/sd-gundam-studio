@@ -1,4 +1,4 @@
-import { mergeDamage } from './network-damage.mjs'
+import { damageBytes, damagePairs as pairCount, mergeDamage, readDamage, writeDamage } from './network-damage.mjs'
 
 export const BINARY_OW_MAGIC = 0x53474634 // 'SGF4'
 
@@ -94,7 +94,7 @@ export function encodeOpenWorldFrame({
       if (e[EVENT_EXTRA_KEYS[k]] != null) size += 4
     }
   }
-  if (damagePatch?.length) size += (damagePatch.length >> 1) * 6
+  size += damageBytes(damagePatch)
 
   const buf = new ArrayBuffer(size)
   const bytes = new Uint8Array(buf)
@@ -111,7 +111,7 @@ export function encodeOpenWorldFrame({
   v.setUint8(20, vacated.length)
   v.setUint8(21, distant.length)
   v.setUint16(22, events.length, true)
-  v.setUint16(24, damagePatch ? damagePatch.length >> 1 : 0, true)
+  v.setUint16(24, pairCount(damagePatch), true)
 
   let off = 26
   for (let i = 0; i < slices.length; i++) {
@@ -147,12 +147,7 @@ export function encodeOpenWorldFrame({
     }
   }
 
-  if (damagePatch?.length) {
-    for (let i = 0; i < damagePatch.length; i += 2) {
-      v.setUint32(off, damagePatch[i], true); off += 4
-      v.setUint16(off, damagePatch[i + 1], true); off += 2
-    }
-  }
+  if (damagePatch) off = writeDamage(v,off,damagePatch)
   return bytes.subarray(0, off)
 }
 
@@ -271,14 +266,7 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
     events[i] = ev
   }
 
-  let changes = null
-  if (damagePairs > 0) {
-    changes = new Array(damagePairs * 2)
-    for (let i = 0; i < changes.length; i += 2) {
-      changes[i] = v.getUint32(off, true); off += 4
-      changes[i + 1] = v.getUint16(off, true); off += 2
-    }
-  }
+  const changes = readDamage(v,off,damagePairs)
 
   const baseDamage = fullSync ? [] : (previousDamage ?? [])
   return {

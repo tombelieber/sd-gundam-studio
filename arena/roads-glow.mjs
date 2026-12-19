@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { vertexShader, fragmentShader } from './roads-headlights.mjs'
+import { LAMP_ID_BASE, TRANSIT_ID_BASE, fixtureDamage } from './static-props.mjs'
 
-export function streetGlow(group,lighting,lamps,signals) {
+export function streetGlow(group,lighting,lamps,signals,stops=0) {
   const capacity=1032
   const geo=new T.InstancedBufferGeometry()
   const data=[],index=[]
@@ -40,7 +41,8 @@ export function streetGlow(group,lighting,lamps,signals) {
     axes.setXYZW(n,dx,dy,dz,command)
     n++
   }
-  return (camera,quality,fleet,frustum,sphere)=>{
+  const lampCount=lamps.length-stops
+  return (camera,quality,fleet,frustum,sphere,rows)=>{
     n=0
     const {x,y,z}=camera
     const limit=quality===2 ? 99:quality===1 ? 57:27
@@ -57,10 +59,13 @@ export function streetGlow(group,lighting,lamps,signals) {
       }
     }
     if (quality>0) {
+      const gone=fixtureDamage(rows)?.gone
       const {uRoadNight,uRoadTime}=lighting.uniforms
-      for (const p of signals) {
+      for (let i=0;i<signals.length;i++) {
+        const p=signals[i]
         const a=p.x+p.dz*p.offset, c=p.z-p.dx*p.offset
         if ((a-x)**2+(p.y-y)**2+(c-z)**2>limit*limit) continue
+        if (gone?.has(TRANSIT_ID_BASE+stops+i)) continue
         sphere.center.set(a,p.y,c)
         if (!frustum.intersectsSphere(sphere)) continue
         const cycle=(uRoadTime.value+p.phase)%18
@@ -72,6 +77,7 @@ export function streetGlow(group,lighting,lamps,signals) {
         const lamp=lamps[i]
         const a=lamp[0], b=lamp[1], c=lamp[2]
         if ((a-x)**2+(b-y)**2+(c-z)**2>limit*limit) continue
+        if (gone?.has(i<lampCount ? LAMP_ID_BASE+i : TRANSIT_ID_BASE+i-lampCount)) continue
         sphere.center.set(a,b,c)
         if (frustum.intersectsSphere(sphere)) add(a,b,c,0,0,0,0,0)
       }

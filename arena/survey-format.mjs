@@ -3,6 +3,7 @@ import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
 import { decodeSurveyInWorker } from './survey-worker.mjs'
+import { surveyPages } from './survey-pages.mjs'
 
 export { readHeader }
 
@@ -10,7 +11,7 @@ export { readHeader }
 // The mesh uses a uniform world scale so the original normals need no correction.
 const decoder = MeshoptDecoder.ready?.then(() => true, () => false)
 
-function geometryFromSlab(h, posArray, faceArray, indexArray) {
+function geometryFromSlab(h, posArray, faceArray, indexArray, pages) {
   const pos = new T.InterleavedBuffer(posArray, 6)
   const face = new T.InterleavedBuffer(faceArray, 4)
   const g = new T.BufferGeometry()
@@ -20,6 +21,7 @@ function geometryFromSlab(h, posArray, faceArray, indexArray) {
   g.setAttribute('normal', new T.InterleavedBufferAttribute(face, 3, 0, true))
   g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(face, 1, 3))
   g.setIndex(new T.BufferAttribute(indexArray, 1))
+  if (pages) g.userData.surveyPages=pages
   // Precomputed local extents avoid a per-vertex bounding pass on arrival.
   const top = h.max ? new T.Vector3().fromArray(h.max)
     .sub(new T.Vector3().fromArray(h.min)).multiplyScalar(1 / h.scale) : new T.Vector3(1, 1, 1)
@@ -33,7 +35,7 @@ export async function surveyGeometry(h, bytes) {
   const { vertices, count, bytes: [a, b, c] } = h
   const raw = await unpackBytes(bytes, a + b + c)
   const { posArray, faceArray, indexArray } = decodeMeshIntoSlab(MeshoptDecoder, h, raw)
-  return geometryFromSlab(h, posArray, faceArray, indexArray)
+  return geometryFromSlab(h, posArray, faceArray, indexArray, surveyPages(posArray,indexArray))
 }
 
 export function surveyAtlas(bitmap, options) {
@@ -96,12 +98,12 @@ export async function fetchSurvey(url, id, tier, signal) {
   const workerJob = decodeSurveyInWorker(url, id, tier, signal)
   if (workerJob) {
     try {
-      const { h, slab, posBytes, indexOffset, u32, bitmap } = await workerJob
+      const { h, slab, posBytes, indexOffset, u32, bitmap, pages } = await workerJob
       const IndexType = u32 ? Uint32Array : Uint16Array
       const posArray = new Uint16Array(slab, 0, h.vertices * 6)
       const faceArray = new Int8Array(slab, posBytes, h.vertices * 4)
       const indexArray = new IndexType(slab, indexOffset, h.count)
-      const geometry = geometryFromSlab(h, posArray, faceArray, indexArray)
+      const geometry = geometryFromSlab(h, posArray, faceArray, indexArray, pages)
       const map = surveyAtlas(bitmap)
       return { geometry, map, scale: h.scale, min: h.min, resolution: h.resolution }
     } catch (error) {

@@ -3,7 +3,8 @@ import { queuePhase } from './roads-stops.mjs'
 import { streetGlow } from './roads-glow.mjs'
 import { closeVehicle } from './roads-coat.mjs'
 import { vehicleMesh } from './roads-fleet.mjs'
-import { chunkDamage } from './destruction.mjs'
+import { chunkById, chunkDamage } from './destruction.mjs'
+import { damageRow } from './impact-body.mjs'
 import {
   DING_TRAM_ID_BASE,
   VEHICLE_ID_END,
@@ -15,9 +16,8 @@ import {
   buildShelteredRoutes,
   sampleRoadCarPose,
 } from './road-vehicle-layout.mjs'
-import { BRIDGE_ID_BASE, BRIDGE_ID_END } from './static-props.mjs'
-import { bridgeAt } from './roads-bridges.mjs'
-import { terrainHeight } from './terrain-height.mjs'
+import { fallingPose, roadFalls } from './impact-traffic.mjs'
+import { descent, hitTime, reaction, sinceHit } from './impact-support.mjs'
 
 const WHEEL_RADIUS = [.067,.091,.073]
 const CHARRED_COLOR = new T.Color(0x161412)
@@ -44,7 +44,7 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
   const { routes: all, nextVehicleId } = buildRoadRoutes(network,trams,plan.controllers,extension)
   hydrateColors(all)
   hydrateColors(trams)
-  const glow=streetGlow(group,lighting,lamps,plan.signals)
+  const glow=streetGlow(group,lighting,lamps,plan.signals,plan.stops?.length)
   // Layover bays beside the Central ferry piers, clear of the moving lanes.
   const parked=PARKED_BUSES.map(b=>({...b,color:new T.Color(b.colorHex)}))
   const frame=new T.Object3D()
@@ -52,78 +52,55 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
   const sphere = new T.Sphere(new T.Vector3(),2.5)
   const detailed=[0,1,2].map(i=>closeVehicle(i,lighting,atlas))
   const fleet=[cars,buses,rail,...detailed]
+  for(const batch of fleet) group.userData.breachField?.instances(batch)
   const wrecks=new Map()
-  const bridgeFalls=new Map()
   const pose={x:0,y:0,z:0,yaw:0,pitch:0,heading:1,s:0,phase:0,length:1}
   let closeRange=24
   group.add(...fleet)
 
-  function draw(route,t,camera,range,damageChunks,hasRoadDamage,hasBridgeDamage) {
+  function draw(route,t,camera,range,damageChunks,hasRoadDamage,falls) {
     for (const car of route.cars) {
       const type=car.tram?2:car.bus?1:0
       const id=car.chunkId
-      const isWrecked=hasRoadDamage && chunkDamage(damageChunks,id)>=car.hp
+      const row=hasRoadDamage ? damageRow(damageChunks,id) : undefined
+      const response=row?.[2] && reaction(chunkById(id),row[2])
+      const isWrecked=(row?.[1]??0)>=car.hp
       let x, y, z, yaw, pitch, roll=0, damaged=isWrecked
-      if (isWrecked) {
+      if (fallingPose(falls?.get(id),t,pose)) {
+        x=pose.x;y=pose.y;z=pose.z;yaw=pose.yaw;pitch=pose.pitch;roll=pose.roll
+        damaged=true
+        if(y< -5) continue
+      } else if (isWrecked) {
         let w=wrecks.get(id)
         if (!w) {
-          sampleRoadCarPose(route,car,t,pose)
-          const rollSign=(id & 1) ? 1 : -1
-          const pitchSign=(id & 2) ? 1 : -1
+          sampleRoadCarPose(route,car,hitTime(row,t),pose)
+          const rollSign=Math.sign(response?.roll)||((id & 1) ? 1 : -1)
+          const pitchSign=Math.sign(response?.pitch)||((id & 2) ? 1 : -1)
           w={
             x:pose.x,
             y:pose.y,
             z:pose.z,
             yaw:pose.yaw,
-            pitch:pose.pitch + pitchSign * WRECK_PITCH,
+            pitch:pose.pitch,pitchDelta:pitchSign*WRECK_PITCH,
             roll:rollSign * WRECK_ROLL,
           }
           wrecks.set(id,w)
         }
-        x=w.x; y=w.y; z=w.z; yaw=w.yaw; pitch=w.pitch; roll=w.roll
+        const settle=row?.[3]==null ? 1 : Math.min(1,descent(.25,sinceHit(row,t))/.25)
+        x=w.x; y=w.y; z=w.z; yaw=w.yaw; pitch=w.pitch+w.pitchDelta*settle; roll=w.roll*settle
       } else {
-        const fall=hasBridgeDamage && !car.tram ? bridgeFalls.get(id) : null
-        if (fall) {
-          const elapsed=Math.max(0,t-fall.t0)
-          const fallY=Math.max(fall.groundY,fall.startY-7*elapsed*elapsed)
-          const dropSpan=Math.max(0.1,fall.startY-fall.groundY)
-          const frac=Math.min(1,(fall.startY-fallY)/dropSpan)
-          x=fall.x; y=fallY; z=fall.z; yaw=fall.yaw
-          pitch=fall.pitch+frac*fall.pitchDelta
-          roll=frac*fall.rollDelta
-          damaged=true
-        } else {
-          sampleRoadCarPose(route,car,t,pose)
-          x=pose.x; y=pose.y; z=pose.z; yaw=pose.yaw; pitch=pose.pitch
-        }
+        sampleRoadCarPose(route,car,t,pose)
+        x=pose.x; y=pose.y; z=pose.z; yaw=pose.yaw; pitch=pose.pitch
+      }
+      if(response && !isWrecked) {
+        y-=response.sink
+        roll+=response.list
+        pitch+=response.trim
       }
       const d2=(x-camera.x)**2+(z-camera.z)**2+(y-camera.y)**2
       if (d2>range*range || (car.tram && Math.abs(x)>613)) continue
       sphere.center.set(x,y,z)
       if (!frustum.intersectsSphere(sphere)) continue
-      if (!damaged && hasBridgeDamage && !car.tram && y>-0.45) {
-        const liveDeck=bridgeAt(x,z,0.15,null,damageChunks)
-        if (liveDeck<y-0.35) {
-          const intactDeck=bridgeAt(x,z,0.15,null,null)
-          if (intactDeck>=y-0.35) {
-            const g=terrainHeight(x,z)
-            const baseGround=Number.isFinite(g) ? Math.max(-0.98,g) : -0.98
-            const groundY=Math.min(y,Math.max(baseGround,liveDeck))
-            const rollSign=(id & 1) ? 1 : -1
-            const pitchSign=(id & 2) ? 1 : -1
-            const fall={
-              x, startY:y, groundY, z, yaw, pitch,
-              pitchDelta:pitchSign*0.22,
-              rollDelta:rollSign*0.28,
-              t0:t,
-            }
-            bridgeFalls.set(id,fall)
-            pitch+=fall.pitchDelta*0.25
-            roll=fall.rollDelta*0.25
-            damaged=true
-          }
-        }
-      }
       const high=detailed[type]
       const radius=closeRange*(type===0?1:1.33)
       const batch=d2<radius*radius && high.count<high.instanceMatrix.count ? high:fleet[type]
@@ -144,6 +121,7 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
           batch.geometry.attributes.drive.setXYZW(batch.count,spin,brake,Math.min(1,speed*.42),seed-Math.floor(seed))
         }
       }
+      batch.userData.bindCut?.(batch.count,id)
       batch.setMatrixAt(batch.count,frame.matrix)
       batch.setColorAt(batch.count,damaged ? CHARRED_COLOR : car.color)
       batch.count++
@@ -158,7 +136,6 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
     closeRange=quality===2?24:quality===1?12:0
     const range=quality===0 ? 72 : quality===1 ? 119 : 168
     const hasRoadDamage=hasDamageInRange(damageChunks,DING_TRAM_ID_BASE,VEHICLE_ID_END)
-    const hasBridgeDamage=hasDamageInRange(damageChunks,BRIDGE_ID_BASE,BRIDGE_ID_END)
     if (!hasRoadDamage) {
       if (wrecks.size) wrecks.clear()
     } else if (wrecks.size) {
@@ -166,26 +143,26 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
         if (chunkDamage(damageChunks,id)===0) wrecks.delete(id)
       }
     }
-    if (!hasBridgeDamage) {
-      if (bridgeFalls.size) bridgeFalls.clear()
-    } else if (bridgeFalls.size) {
-      for (const [id, f] of bridgeFalls) {
-        if (bridgeAt(f.x,f.z,0.15,null,damageChunks)>=f.startY-0.35) bridgeFalls.delete(id)
-      }
-    }
     for (const b of parked) {
       const id=b.chunkId
-      const isWrecked=hasRoadDamage && chunkDamage(damageChunks,id)>=b.hp
+      const row=hasRoadDamage ? damageRow(damageChunks,id) : undefined
+      const response=row?.[2] && reaction(chunkById(id),row[2])
+      const isWrecked=(row?.[1]??0)>=b.hp
       let x=b.x, y=b.y, z=b.z, yaw=b.yaw, pitch=0, roll=0
       if (isWrecked) {
         let w=wrecks.get(id)
         if (!w) {
-          const rollSign=(id & 1) ? 1 : -1
-          const pitchSign=(id & 2) ? 1 : -1
+          const rollSign=Math.sign(response?.roll)||((id & 1) ? 1 : -1)
+          const pitchSign=Math.sign(response?.pitch)||((id & 2) ? 1 : -1)
           w={x:b.x,y:b.y,z:b.z,yaw:b.yaw,pitch:pitchSign*WRECK_PITCH,roll:rollSign*WRECK_ROLL}
           wrecks.set(id,w)
         }
-        pitch=w.pitch; roll=w.roll
+        const settle=row?.[3]==null ? 1 : Math.min(1,descent(.25,sinceHit(row,t))/.25)
+        pitch=w.pitch*settle; roll=w.roll*settle
+      } else if(response) {
+        y-=response.sink
+        roll+=response.list
+        pitch+=response.trim
       }
       if ((x-pos.x)**2+(z-pos.z)**2+(pos.y-y)**2>range*range) continue
       sphere.center.set(x,y,z)
@@ -196,6 +173,7 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       const batch=pos.distanceToSquared(sphere.center)<closeRange*closeRange*1.7 ? detailed[1]:buses
       if (batch.count>=batch.instanceMatrix.count) continue
       batch.geometry.attributes.drive?.setXYZW(batch.count,0,0,0,Math.abs(x%1))
+      batch.userData.bindCut?.(batch.count,id)
       batch.setMatrixAt(batch.count,frame.matrix)
       batch.setColorAt(batch.count,isWrecked ? CHARRED_COLOR : b.color)
       batch.count++
@@ -207,14 +185,15 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       hydrateColors(covered)
     }
     const flows=flight ? covered : all
+    const falls=roadFalls(damageChunks,flows,t)
     for (let pass=0;pass<2;pass++) for (const p of flows) {
       const near=pos.x+50>=p.left && pos.x-50<=p.right && pos.z+50>=p.top && pos.z-50<=p.bottom
       if (near!==(pass===0)) continue
       if (pos.x+range<p.left || pos.x-range>p.right || pos.z+range<p.top || pos.z-range>p.bottom) continue
-      draw(p,t,pos,range,damageChunks,hasRoadDamage,hasBridgeDamage)
+      draw(p,t,pos,range,damageChunks,hasRoadDamage,falls)
     }
-    for (const p of trams) draw(p,t,pos,range,damageChunks,hasRoadDamage,false)
-    glow(pos,quality,fleet,frustum,sphere)
+    for (const p of trams) draw(p,t,pos,range,damageChunks,hasRoadDamage)
+    glow(pos,quality,fleet,frustum,sphere,damageChunks)
     for (let i=0;i<fleet.length;++i) {
       const batch=fleet[i]
       batch.visible=batch.count>0

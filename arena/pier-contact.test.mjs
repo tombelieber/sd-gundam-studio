@@ -6,6 +6,7 @@ import {freeAirspace} from './free-airspace.mjs'
 import {floorAt,obstruction} from './map.mjs'
 import {createMatch,step} from './sim.mjs'
 import {displace} from './sim-flight.mjs'
+import {gridForId} from './chunk-layout.mjs'
 
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b)
 const point=(x,z,y=0)=>({x,y,z})
@@ -49,7 +50,14 @@ test('both concave roofs block a shot, boom and displacement without changing or
     near(floorAt(hit.x+1,z,0,[],4,3.2,air),site.h)
     displace(p,15,0,0,[],air)
     assert.ok(p.x<hit.x-.92)
-    assert.deepEqual(s.damageChunks,[])
+    assert.equal(s.damageChunks.length,1)
+    const [[id,damage,cuts]]=s.damageChunks
+    assert.equal(gridForId(id).shell.outline,site.outline)
+    assert.equal(damage,25)
+    assert.equal(cuts.length,1)
+    const recess=obstruction(from,to,0,s.damageChunks,air)
+    assert.ok(recess>(hit.x-x)/12 && recess<1)
+    near(obstruction(from,to,0,s.damageChunks),1)
   }
   const region=freeAirspace()
   near(floorAt(688,-58,0,[],10,3.2,region),2.798)

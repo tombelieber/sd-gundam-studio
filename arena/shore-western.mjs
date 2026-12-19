@@ -271,5 +271,5 @@ export function westernMarket(fittings) {
   for (const s of SHEDS) shedDetails(b, s)
   courtDoors(b, PODIUM, -1, .78)
   operationalApron(b)
-  return fittings.mount('Western Wholesale Food Market • clerestories', b, 860, true)
+  return fittings.mount('Western Wholesale Food Market • clerestories', b, 860, true, 'district')
 }

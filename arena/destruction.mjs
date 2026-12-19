@@ -1,8 +1,12 @@
+import { solidColumn } from './impact-column.mjs'
 import { chunkById as staticChunkById, gridForId, gridOf, columns } from './chunk-layout.mjs'
 import { dynamicChunkById, isDynamicId } from './dynamic-destructibles.mjs'
 import { isStaticPropId, staticPropById } from './static-props.mjs'
 import { isRoadCraterId, roadCraterById } from './road-craters.mjs'
 import { dropPanels } from './wan-chai-support.mjs'
+import { channels, cutChannel, strikeTime } from './impact-channel.mjs'
+import { sectionLost, severed, survivingFraction } from './impact-support.mjs'
+import { sections,profileTime,roofAtProfile } from './impact-profiles.mjs'
 import { contactMargin as seam, nearBuildings } from './skyline-collision.mjs'
 import { boxes, DECK_X, DECK_Z } from './cover-layout.mjs'
 export { chunkNeighbor, chunkBuilding } from './chunk-layout.mjs'
@@ -47,6 +51,12 @@ function brokenGrid(rows,g) {
   return false
 }
 
+function supportedCell(g,id,rows) {
+  const row=rows[lowerBound(rows,id)]
+  if(row?.[0]!==id || row[1]<g.hp) return true
+  return !!row[2] && !g.site.kind && !sectionLost(chunkById(id),row[2])
+}
+
 // Flood a storey from the piers supported by the floor below. A connected
 // floor plate can cantilever across a hole, but cannot float if staggered
 // cuts on two adjacent storeys leave no common bearing points.
@@ -66,9 +76,9 @@ function cascade(g,id,rows,write) {
     for(let i=0;i<size;i++) {
       if(g.columns?.[i]===0) continue
       total++
-      if(chunkDamage(rows,base+i)>=g.hp) continue
+      if(!supportedCell(g,base+i,rows)) continue
       standing++
-      if(base===g.base || chunkDamage(rows,base+i-size)<g.hp) supported[count++]=i
+      if(base===g.base || supportedCell(g,base+i-size,rows)) supported[count++]=i
       else loose[i]=1
     }
     for(let j=0;j<count && count<standing;j++) {
@@ -92,18 +102,63 @@ function cascade(g,id,rows,write) {
   }
 }
 
-export function applyDamage(state,id,amount) {
+function drill(c,prior,impact,amount,breaking) {
+  if (!impact || impact.pressure) return breaking ? undefined : prior
+  const rays=impact.rays ?? [impact]
+  let cuts=prior
+  for(let i=0;i<rays.length;i++) {
+    const ray=rays[i]
+    const power=impact.rays ? amount*ray.power/impact.total : amount
+    cuts=cutChannel(c,cuts,ray.from,ray.hit,impact.weapon,power,breaking && i===rays.length-1)
+    if(!cuts) break
+  }
+  return cuts
+}
+
+// A deck may cantilever from a surviving neighbour. Only release its
+// weight when the last mounting fails. Record the torn joint at the
+// underside, with one common room time for the falling traffic and slab.
+function releaseDecks(post,rows,weapon,tick) {
+  const broken=[post.id]
+  for(const {deck,posts} of post.joints) {
+    const c=staticPropById(deck)
+    if(chunkDamage(rows,deck)>=c.hp ||
+       posts.some(id=>chunkDamage(rows,id)<post.hp)) continue
+    const i=lowerBound(rows,deck), existing=rows[i]?.[0]===deck
+    if(!existing && rows.length===MAX_DAMAGE_CHUNKS) return null
+    const joint={x:post.x,y:post.crown-.2,z:post.z}
+    const cuts=cutChannel(c,null,post,joint,weapon,c.hp,true)
+    const row=[deck,c.hp,cuts,tick]
+    if(existing) rows[i]=row
+    else rows.splice(i,0,row)
+    broken.push(deck)
+  }
+  return broken
+}
+
+export function applyDamage(state,id,amount,impact) {
   if(isDynamicId(id) || isStaticPropId(id) || isRoadCraterId(id)) {
     const meta=isDynamicId(id) ? dynamicChunkById(id) : isStaticPropId(id) ? staticPropById(id) : roadCraterById(id)
     if(!meta || !Number.isFinite(amount) || amount<=0) return []
     const previous=state.damageChunks??[]
     const before=chunkDamage(previous,id)
-    const damage=Math.min(meta.hp,before+Math.floor(amount))
+    let damage=Math.min(meta.hp,before+Math.floor(amount))
     if(damage<=before || (!before&&previous.length>=MAX_DAMAGE_CHUNKS)) return []
     const rows=previous.slice()
     const i=lowerBound(rows,id)
-    if(rows[i]?.[0]===id) rows[i]=[id,damage]
-    else rows.splice(i,0,[id,damage])
+    const cuts=drill(meta,before ? rows[i][2] : undefined,impact,amount,damage>=meta.hp)
+    if(damage<meta.hp && severed(meta,cuts)) damage=meta.hp
+    const row=cuts ? [id,damage,cuts] : [id,damage]
+    const tick=Math.round((state.time??0)*100)
+    if(cuts && (meta.dynamic || meta.kind==='bridge' || meta.kind==='tree')) row.push(tick)
+    if(rows[i]?.[0]===id) rows[i]=row
+    else rows.splice(i,0,row)
+    if(meta.joints && damage>=meta.hp) {
+      const released=releaseDecks(meta,rows,impact?.weapon??1,tick)
+      if(!released) return []
+      state.damageChunks=rows
+      return released
+    }
     state.damageChunks=rows
     return damage>=meta.hp ? [id] : []
   }
@@ -112,30 +167,58 @@ export function applyDamage(state,id,amount) {
   const previous=state.damageChunks??[]
   const before=chunkDamage(previous,id)
   const damage=Math.min(g.hp,before+Math.floor(amount))
-  if(damage<=before || (!before&&previous.length>=MAX_DAMAGE_CHUNKS)) return []
+  // Pressure and loss of support must not create a second piercing projectile.
+  const direct=impact && !impact.pressure
+  const prior=before ? previous[lowerBound(previous,id)][2] : undefined
+  if((damage<=before && !(direct && prior && before===g.hp && !g.site.kind)) ||
+     (!before&&previous.length>=MAX_DAMAGE_CHUNKS)) return []
+  const cuts=drill(direct && chunkById(id),prior,impact,amount,before<g.hp && damage===g.hp)
   const rows=previous.slice(), changed=[]
+  const repeated=before===g.hp
+  const wasSupport=repeated && supportedCell(g,id,previous)
   let full=false
   function write(index,value,owner=g) {
     const i=lowerBound(rows,index)
+    const row=index===id && cuts ? [index,value,cuts] : [index,value]
     if(rows[i]?.[0]===index) {
-      if(rows[i][1]>=value) return
-      rows[i]=[index,value]
+      if(rows[i][1]>=value) {
+        if (index===id && repeated) rows[i]=row
+        else if (index!==id && rows[i][2]) {
+          // A pierced but still load-bearing cell has just lost its base.
+          if (supportedCell(owner,index,rows)) changed.push(index)
+          rows[i]=row
+        }
+        return
+      }
+      rows[i]=row
     } else {
       if(rows.length===MAX_DAMAGE_CHUNKS) {
         full=true
         return
       }
-      rows.splice(i,0,[index,value])
+      rows.splice(i,0,row)
     }
     if(value===owner.hp) changed.push(index)
   }
   write(id,damage)
-  if(changed.length) cascade(g,id,rows,write)
-  if(changed.length) dropPanels(g,id,k=>chunkDamage(rows,k)>=g.hp,write)
+  const failed=damage===g.hp && (!repeated || wasSupport) && !supportedCell(g,id,rows)
+  if(failed) {
+    if(repeated) changed.push(id)
+    cascade(g,id,rows,write)
+  }
+  if(damage===g.hp && (failed || cuts)) {
+    // A narrow roof can lose its entire seat even when the rest of the
+    // supporting bay still stands. Only count the material beneath it.
+    dropPanels(g,id,(bay,roof)=>{
+      const row=rows[lowerBound(rows,bay.id)]
+      if(row?.[0]!==bay.id || row[1]<g.hp) return 1
+      return sectionLost(bay,row[2]) ? 0 : survivingFraction(bay,row[2],roof)
+    },write)
+  }
   // Never publish half a collapse if a very long session exhausts the
   // ledger. The support holds at one HP until the room resets.
   if(full) {
-    if(before<g.hp-1) return applyDamage(state,id,g.hp-1-before)
+    if(before<g.hp-1) return applyDamage(state,id,g.hp-1-before,impact)
     return []
   }
   state.damageChunks=rows
@@ -176,16 +259,24 @@ export function entry(a, dx, dy, dz, box, base, pad, roof = box.h) {
 
 const traceScratch=[]
 
-function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspace) {
+function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspace,start,stop=1) {
   if (airspace?.peak && box.peakProxy) return best
   if (airspace?.peakHomes && box.peakHomesProxy) return best
   if(box.h<low) return best
-  const broad=entry(a,dx,dy,dz,box,base,pad)
+  let broad=start??entry(a,dx,dy,dz,box,base,pad)
   if(broad>=best) return best
+  const profile=box.landmark && sections[box.landmark.key]
+  if(profile) {
+    const end={x:a.x+dx,y:a.y+dy,z:a.z+dz}
+    const far=1-entry(end,-dx,-dy,-dz,box,base,pad)
+    broad=profileTime(profile,a.x,a.y,a.z,dx,dy,dz,broad,far,pad)
+    if(broad>=best) return best
+    stop=1-profileTime(profile,end.x,end.y,end.z,-dx,-dy,-dz,1-far,1-broad,pad)
+  }
   if(!hit&&!rows?.length) return broad
   const g=gridOf(box)
   if(!g) return hit ? best : broad
-  const damaged=brokenGrid(rows,g)
+  const damaged=damagedGrid(rows,g)
   if(!hit&&!damaged) return broad
   const minLayer=Math.max(0,Math.ceil((low-g.ground)/g.ch)-1)
   const maxLayer=Math.min(g.ny-1,Math.max(0,Math.floor((high-g.ground)/g.ch)))
@@ -194,9 +285,20 @@ function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspac
     const cell=cols[c]
     for(let y=minLayer;y<=maxLayer;y++) {
       const id=g.base+cell.offset+y*g.stride
-      if(damaged&&chunkDamage(rows,id)>=g.hp) continue
       const bottom=y===0 ? g.plinth : g.ground+y*g.ch
-      const t=entry(a,dx,dy,dz,cell,bottom,pad,g.ground+(y+1)*g.ch)
+      const top=g.ground+(y+1)*g.ch
+      let t=Math.max(broad,entry(a,dx,dy,dz,cell,bottom,pad,top))
+      if(t>=best || t>stop+timeSeam) continue
+      if(damaged) {
+        const row=rows[lowerBound(rows,id)]
+        if(row?.[0]===id) {
+          if(row[2] && (!pad || row[1]>=g.hp) && !g.site.kind) {
+            const end={x:a.x+dx,y:a.y+dy,z:a.z+dz}
+            const exit=Math.min(stop,1-entry(end,-dx,-dy,-dz,cell,bottom,pad,top))
+            t=strikeTime(channels(chunkById(id),row[2]),a,dx,dy,dz,t,exit,pad)
+          } else if(row[1]>=g.hp) continue
+        }
+      }
       if(t<best) {
         best=t
         if(hit) hit.id=id
@@ -204,6 +306,13 @@ function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspac
     }
   }
   return best
+}
+
+// Keep the exact rotated or polygonal boundary while walking the surviving
+// cells inside it. A survey envelope alone would seal the pier recesses.
+export function traceDistrict(box,a,b,rows,pad,best,hit,start,stop) {
+  return testStructureBox(box,box.base,a,b.x-a.x,b.y-a.y,b.z-a.z,
+    Math.min(a.y,b.y)-pad-seam,Math.max(a.y,b.y)+pad+seam,rows,pad,best,hit,null,start,stop)
 }
 
 // Find the first surviving clipped cell. Intact buildings use the original
@@ -239,46 +348,33 @@ export function firstStructure(a,b,damageChunks,pad=0, airspace) {
   return {id:hit.id,t,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t}
 }
 
+export function envelopeRoof(box,x,z,pad) {
+  const profile=box.landmark && sections[box.landmark.key]
+  return profile ? Math.min(box.h,roofAtProfile(profile,x,z,pad)) : box.h
+}
+
 export function surfaceAt(box,x,z,pad,rows,feetY,bodyHeight,ceiling=false) {
   const g=gridOf(box)
+  const roof=envelopeRoof(box,x,z,pad)
   if(!brokenGrid(rows,g)) {
     // A podium and its elevated tower can be damaged independently. Even an
     // intact tower exposes its underside when the supporting floor opens.
     if(ceiling) return box.ground!=null && box.ground>=feetY-1e-6 ? box.ground : Infinity
     if(box.ground!=null && feetY+bodyHeight<=box.ground+1e-6) return -Infinity
-    return bodyHeight===0 && box.h>feetY+1e-6 ? -Infinity : box.h
+    return bodyHeight===0 && roof>feetY+1e-6 ? -Infinity : roof
   }
   let best=ceiling ? Infinity : -Infinity
-  const height=feetY+bodyHeight
-  for(const cell of columns(box)) {
-    if(Math.abs(cell.x-x)>pad+cell.w*.5+seam || Math.abs(cell.z-z)>pad+cell.d*.5+seam) continue
-    const first=g.base+cell.offset
-    if(ceiling) {
-      for(let i=Math.max(0,Math.ceil((feetY-g.ground-1e-6)/g.ch));i<g.ny;i++) {
-        if(chunkDamage(rows,first+i*g.stride)>=g.hp) continue
-        if(i>0 && chunkDamage(rows,first+(i-1)*g.stride)<g.hp) continue
-        const bottom=i===0 ? g.plinth : g.ground+i*g.ch
-        if(bottom<feetY-1e-6) continue
-        best=Math.min(best,bottom)
-        break
-      }
-    } else {
-      // A zero-height query is a falling fragment. It should land on an
-      // exposed roof below its origin, never on a floor inside a solid wall.
-      let roof=-Infinity
-      for(let i=g.ny-1;i>=0;i--) {
-        const top=g.ground+(i+1)*g.ch
-        if(top<=best && roof<=best) break
-        if(chunkDamage(rows,first+i*g.stride)>=g.hp) {
-          roof=-Infinity
-          continue
-        }
-        if(roof===-Infinity) roof=top
-        const bottom=i===0 ? g.plinth : top-g.ch
-        if(bodyHeight===0 ? roof<=feetY+1e-6 : bottom<height-1e-6) {
-          best=Math.max(best,roof)
-          break
-        }
+  const bands=[]
+  for (const cell of columns(box)) {
+    if (Math.abs(cell.x-x)>pad+cell.w*.5+seam || Math.abs(cell.z-z)>pad+cell.d*.5+seam) continue
+    solidColumn(g,cell.offset,rows,x,z,pad,bands)
+    for (let i=0;i<bands.length;i+=2) {
+      const lo=bands[i], hi=Math.min(roof,bands[i+1])
+      if(lo>=hi) break
+      if (ceiling) {
+        if (lo>=feetY-1e-6) { best=Math.min(best,lo); break }
+      } else if (bodyHeight===0 ? hi<=feetY+1e-6 : lo<feetY+bodyHeight-1e-6) {
+        best=Math.max(best,hi)
       }
     }
   }
@@ -289,21 +385,18 @@ export function surfaceAt(box,x,z,pad,rows,feetY,bodyHeight,ceiling=false) {
 // so a single hole in a tower yields two walls, not one box per floor.
 export function appendSolids(out,box,x,z,pad,rows) {
   const g=gridOf(box)
+  const roof=envelopeRoof(box,x,z,pad)
   if(!brokenGrid(rows,g)) {
-    out.push(box)
+    out.push(roof===box.h ? box : {...box,h:roof})
     return
   }
-  for(const cell of columns(box)) {
-    if(Math.abs(cell.x-x)>pad+cell.w*.5+seam || Math.abs(cell.z-z)>pad+cell.d*.5+seam) continue
-    let from=-1
-    for(let i=0;i<=g.ny;i++) {
-      if(i<g.ny && chunkDamage(rows,g.base+i*g.stride+cell.offset)<g.hp) {
-        if(from===-1) from=i
-      } else if(from!==-1) {
-        out.push({...box,x:cell.x,z:cell.z,w:cell.w,d:cell.d,
-          base:from===0 ? g.plinth : g.ground+from*g.ch,h:g.ground+i*g.ch})
-        from=-1
-      }
+  const bands=[]
+  for (const cell of columns(box)) {
+    if (Math.abs(cell.x-x)>pad+cell.w*.5+seam || Math.abs(cell.z-z)>pad+cell.d*.5+seam) continue
+    solidColumn(g,cell.offset,rows,x,z,pad,bands)
+    for (let i=0;i<bands.length;i+=2) {
+      if (bands[i]>=roof) break
+      out.push({...(g.envelope??box),x:cell.x,z:cell.z,w:cell.w,d:cell.d,base:bands[i],h:Math.min(roof,bands[i+1])})
     }
   }
 }

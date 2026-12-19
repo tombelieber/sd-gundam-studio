@@ -89,8 +89,8 @@ export function fabrication() {
 // coarser shoreline. Keep small fittings out of distant and mirror passes.
 export function quayDetails(group, texture, field) {
   const coatings = waterlinePaint(texture)
-  // The seven destructible boarding halls need a separate material. The
-  // promenade and quay furniture must never inherit a building's fractures.
+  // Destructible boarding halls and surveyed outer piers share the same
+  // material. Promenade furniture must never inherit a building's fractures.
   const halls = waterlinePaint(texture)
   const depth = field && new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})
   if(field) {
@@ -101,6 +101,7 @@ export function quayDetails(group, texture, field) {
   const chunks = []
   let quality = 2
   function mount(label, builder, range, reflect=false, gate=0) {
+    if(gate==='district') gate=255
     const mesh = new T.Mesh(builder.finish(), gate ? halls.material : coatings.material)
     if (gate && field) {
       const flags=new Uint8Array(mesh.geometry.getAttribute('position').count).fill(gate)

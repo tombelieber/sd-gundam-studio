@@ -34,6 +34,23 @@ function setup(){
   return {scene,camera,fx,me,state,shoot,update,group,count}
 }
 
+test('an unseated street light and arm descend with a lost span in the existing aggregate draw',()=>{
+  const {fx,state,update,camera,group}=setup()
+  const deck=chunkById(200910),lamp=chunkById(211418)
+  camera.position.set(lamp.x+4,lamp.y+3,lamp.z+5)
+  state.damageChunks=[[deck.id,deck.hp]]
+  const {center,span}=group('stone').attributes
+  const items=()=>Array.from({length:group('stone').instanceCount},(_,i)=>i).filter(i=>center.getW(i)< -2)
+  update([{type:'fracture',target:deck.id,id:0,x:deck.x,y:deck.y,z:deck.z,weapon:4,amount:deck.hp,blocked:0}])
+  assert.equal(items().length,2)
+  const pole=()=>items().find(i=>span.getY(i)>1.5)
+  const original=center.getY(pole())
+  assert.ok(Math.abs(original-lamp.y)<.1)
+  update([],10)
+  assert.ok(center.getY(pole())<original-.1)
+  fx.dispose()
+})
+
 test('a rifle strike sheds glass and stone while the floor remains supported',()=>{
   const {fx,shoot,state,update,count}=setup()
   const events=shoot(0,2)

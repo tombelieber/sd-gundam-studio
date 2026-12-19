@@ -4,7 +4,9 @@ import { wash } from './boats-wash.mjs'
 import { moorings } from './mooring.mjs'
 import { hulls, lanes } from './boats-routes.mjs'
 import { seaLevel, waveHeight } from './water-height.mjs'
-import { chunkDamage } from './destruction.mjs'
+import { chunkById } from './destruction.mjs'
+import { damageRow } from './impact-body.mjs'
+import { capsize, hitTime, reaction, sinceHit } from './impact-support.mjs'
 import {
   BOAT_ID_BASE,
   BOAT_ID_END,
@@ -14,8 +16,6 @@ import {
 } from './dynamic-destructibles.mjs'
 
 const SINK_DURATION = 5.5
-const SINK_ROLL = 0.65
-const SINK_PITCH = 0.45
 const SINK_DEPTH = 2.5
 const WHITE = new Color(0xffffff)
 const CHAR_COLOR = new Color(0x161412)
@@ -106,22 +106,24 @@ export function boats(scene) {
     const paths = laneEntries.filter(entry => entry.lane.type === type)
     const geometry = buildHull(type)
     geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+    // Include rotation about the waterline (including capsize) and wave heave.
+    const radius=geometry.boundingSphere.radius+geometry.boundingSphere.center.length()+.85
     const hullH = geometry.boundingBox ? geometry.boundingBox.max.y : 3
     const mesh = new InstancedMesh(geometry,paint,paths.length)
     mesh.name = 'Harbour • '+type
-    mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     for (let i=0;i<paths.length;i++) mesh.setColorAt(i,WHITE)
     mesh.instanceColor.setUsage(DynamicDrawUsage)
+    scene.userData.breachField?.instances(mesh)
     scene.add(mesh)
-    return { mesh, paths, hullH, colorDirty: false, ...hulls[type] }
+    return { mesh, paths, hullH, radius, colorDirty: false, ...hulls[type] }
   })
   const wake = wash(lanes)
   scene.add(wake.mesh)
   const transform = new Object3D(), pose = {}, visible = [], tintColor = new Color()
   const screen = new Frustum(), projected = new Matrix4(), volume = new Sphere()
   // Include mirror overscan and the trailing wash in the visibility test.
-  volume.radius = 30
   function update(t,dt,camera,weather,state) {
     const simTime = Number.isFinite(state?.time) ? state.time : t
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0
@@ -146,8 +148,11 @@ export function boats(scene) {
       for (let i=0;i<paths.length;i++) {
         const entry = paths[i]
         const slot = sinkSlots[entry.index]
+        let response
         if (checkDamage) {
-          const dmg = hasDamage ? chunkDamage(damageChunks, entry.id) : 0
+          const row = hasDamage ? damageRow(damageChunks,entry.id) : undefined
+          const dmg = row?.[1] ?? 0
+          if (row?.[2]) response=reaction(chunkById(entry.id),row[2])
           if (slot.sinking || slot.sunk) {
             if (dmg === 0) {
               slot.sinking = false
@@ -156,17 +161,17 @@ export function boats(scene) {
               affectedSlots--
             }
           } else if (dmg >= entry.hp) {
-            entry.lane.sample(simTime, pose)
+            entry.lane.sample(hitTime(row,simTime), pose)
             slot.x = pose.x
             slot.z = pose.z
             slot.yaw = Math.atan2(pose.dx, pose.dz)
             slot.sinking = true
             slot.sunk = false
-            slot.elapsed = 0
+            slot.elapsed = sinceHit(row,simTime)
             affectedSlots++
           }
           if (slot.sinking) {
-            slot.elapsed += step
+            slot.elapsed = row?.[3]==null ? slot.elapsed+step : sinceHit(row,simTime)
             if (slot.elapsed >= SINK_DURATION) {
               slot.sinking = false
               slot.sunk = true
@@ -176,11 +181,13 @@ export function boats(scene) {
             const ease = p * p * (3 - 2 * p)
             const y = MathUtils.lerp(seaLevel, seaLevel - hullH - SINK_DEPTH, ease)
             volume.center.set(slot.x, y, slot.z)
+            volume.radius=group.radius
             if (!screen.intersectsSphere(volume)) continue
             transform.position.set(slot.x, y, slot.z)
-            transform.rotation.set(SINK_PITCH * ease, slot.yaw, slot.rollSign * SINK_ROLL * ease, 'YXZ')
+            capsize(transform.rotation,slot.yaw,response,slot.rollSign,ease)
             transform.updateMatrix()
             const instanceIdx = mesh.count++
+            mesh.userData.bindCut?.(instanceIdx,entry.id)
             mesh.setMatrixAt(instanceIdx, transform.matrix)
             tintColor.lerpColors(WHITE, CHAR_COLOR, Math.min(1, 0.35 + 0.65 * ease))
             mesh.setColorAt(instanceIdx, tintColor)
@@ -193,8 +200,11 @@ export function boats(scene) {
         entry.lane.sample(simTime,pose)
         const {x,z,dx,dz} = pose
         volume.center.set(x,seaLevel,z)
+        volume.radius=30
         if (!screen.intersectsSphere(volume)) continue
         visible.push(entry.lane)
+        volume.radius=group.radius
+        if (!screen.intersectsSphere(volume)) continue
         const fade = 1-MathUtils.smoothstep(Math.hypot(x-camera.position.x,z-camera.position.z),7,34)
         if (fade > 0) {
           const bow = waveHeight(x+along*dx,z+along*dz,t,weather)
@@ -209,8 +219,14 @@ export function boats(scene) {
           transform.position.set(x,seaLevel,z)
           transform.rotation.set(0,Math.atan2(dx,dz),0,'YXZ')
         }
+        if (response) {
+          transform.position.y-=response.sink
+          transform.rotation.x+=response.trim
+          transform.rotation.z+=response.list
+        }
         transform.updateMatrix()
         const instanceIdx = mesh.count++
+        mesh.userData.bindCut?.(instanceIdx,entry.id)
         mesh.setMatrixAt(instanceIdx,transform.matrix)
         if (group.colorDirty) {
           mesh.setColorAt(instanceIdx, WHITE)
@@ -223,10 +239,16 @@ export function boats(scene) {
         colorUpdated = true
       }
       mesh.visible = mesh.count > 0
-      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
+      if (mesh.visible) {
+        mesh.instanceMatrix.needsUpdate = true
+        // The broad visibility test includes long wakes and mirror overscan.
+        // Only draw the hull when its moving batch reaches this camera.
+        mesh.computeBoundingSphere()
+        mesh.boundingSphere.radius+=.25 // sail flutter
+      }
       if (colorUpdated && mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
-    shelter.update(t,camera,weather,screen,breeze,damageChunks,step)
+    shelter.update(t,camera,weather,screen,breeze,damageChunks,step,simTime)
     wake.update(t,weather,visible,simTime)
   }
   function prepareFlight(renderer,camera) {

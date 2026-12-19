@@ -21,9 +21,9 @@ const vertexShader=`
       // storey heights still agree at both ends of each detached bay.
       float h=mix(profile.y,profile.z,shape.y+.5);
       course=vec2(profile.x,h);
-      if(profile.x>1.5){
+      if(profile.x==2.){
         shape.xz*=.898-.145*clamp((h-.082)/.848,0.,1.)-.017*smoothstep(.93,1.,h);
-      }else if(profile.x>.5){
+      }else if(profile.x==1.){
         float width=1.-.019*smoothstep(.337,.359,h)-.029*smoothstep(.566,.588,h)
           -.038*smoothstep(.707,.729,h)-.052*smoothstep(.838,.86,h)
           -.072*smoothstep(.86,.936,h)-.277*smoothstep(.936,1.,h);
@@ -36,6 +36,17 @@ const vertexShader=`
       shape.x*=.46+.54*type;
       shape.x+=shape.y*(type-.5)*.54;
       shape.y+=shape.x*(.45-type)*.41;
+    }else if(center.w< -2.){
+      // A bent steel pole or board, still aligned with its original road.
+      shape.x+=.014*sin(6.*shape.y+type*38.);
+    }else if(center.w<0.){
+      // Reuse the aggregate batch for concrete slabs. Expand its tapered
+      // caps to retain the width of the roadway and the column throat.
+      shape.xy*=1.+.56*abs(shape.z);
+      float torn=sin(shape.x*16.+type*17.)+.38*cos(31.*shape.y+type*12.);
+      shape.y+=.085*torn+.39*(type-.5)*shape.x;
+      shape.x+=.045*sin(19.*shape.y+type*42.);
+      shape.z+=.13*torn*abs(shape.y);
     }else if(span.x>.54){
       // Change the break angle, side and depth of neighbouring wall shards.
       float score=shape.x*shape.y;
@@ -54,7 +65,7 @@ const vertexShader=`
       heat=-1.-profile.w;
     }
     world=center.xyz+offset;
-    skin=vec4(surface,type,mod(floor(center.w),4.),heat);
+    skin=vec4(surface,type,center.w<0.?floor(center.w):mod(floor(center.w),4.),heat);
     gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
   }
 `
@@ -106,12 +117,19 @@ const fragmentShader=`
     base*=1.+detail*(.82*(noise-.5)-.38*step(.91,seam));
     vec3 color=base*light;
     float crush=max(0.,-1.-skin.w);
-    if(skin.x>4.5){
+    if(skin.z<0. && skin.x<1.5){
+      float top=smoothstep(.29,.41,grid.z);
+      float line=1.-smoothstep(.021,.036,abs(local.x+.42*(skin.y-.5)));
+      vec3 asphalt=mix(vec3(.09,.105,.128),vec3(.69,.64,.54),line*step(.46,skin.y));
+      vec3 mixStone=mix(vec3(.14,.155,.17),base,noise);
+      color=(skin.z< -1.5?mixStone:mix(mixStone,asphalt,top))*(.69+.66*noise)*light;
+      if(skin.z< -2.5)color=mix(vec3(.045,.071,.085),vec3(.26,.32,.33),noise)*light+.58*spec*climate.y;
+    }else if(skin.x>4.5){
       color=exposedSlab(grid.xz,step(skin.x,5.5),light,skin.y,crush);
     }else if(skin.x>3.5){
       // Slumped curtain wall. Score the mullions with open floors, dark
       // spandrels and triangles of failed glazing close to broken edges.
-      float distress=smoothstep(.025+.16*course.y,.62,-skin.w);
+      float distress=smoothstep(.09+.56*course.y,.98,-skin.w);
       vec2 uv=vec2(local.x+local.z*.76,local.y)*vec2(2.44,1.17);
       if(course.x>.5){
         uv.y=course.y*(course.x>1.5?115.:91.87);
@@ -147,7 +165,8 @@ const fragmentShader=`
           float fin=.52+.23*cos(4.6*uv.x);
           intact=mix(intact,fin*climate.x*vec3(.81,.86,.91),.63*smoothstep(.934,.974,course.y));
         }
-        color=mix(intact,color,.13+.87*distress);
+        vec3 failed=mix(color,vec3(dot(color,vec3(.26,.63,.11))),.26);
+        color=mix(intact,failed,.08+.77*distress+.13*crush);
       }
     }else if(skin.x>2.5){
       // Iron-green fracture edge around a thin, brighter polished face.

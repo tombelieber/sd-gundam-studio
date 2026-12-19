@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { tramBody, tramMotion } from './tram-motion.mjs'
-import { chunkDamage } from './destruction.mjs'
+import { damageRow } from './impact-body.mjs'
+import { descent, hitTime, reaction, sinceHit } from './impact-support.mjs'
 import {
+  dynamicChunkById,
   PEAK_TRAM_HP,
   PEAK_TRAM_ID_BASE,
   PEAK_TRAM_ID_END,
@@ -187,7 +189,7 @@ function buildHalfCarGeometry() {
   return geo
 }
 
-export function tramCars() {
+export function tramCars(breaches) {
   const geo = buildHalfCarGeometry()
   const stateBuf = new Float32Array(16)
   const carState = new T.InstancedBufferAttribute(stateBuf, 4)
@@ -263,6 +265,7 @@ varying vec3 vTramLocal;\n` +
   mesh.frustumCulled = false
   mesh.userData.noReflection = true
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  breaches?.instances(mesh)
 
   const mPose = {}
   const bPose = {}
@@ -272,17 +275,13 @@ varying vec3 vTramLocal;\n` +
   const one = new T.Vector3(1, 1, 1)
   const mat4 = new T.Matrix4()
 
-  const wrecked = new Uint8Array(4)
-  const wreckPos = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()]
-  const wreckQuat = [new T.Quaternion(), new T.Quaternion(), new T.Quaternion(), new T.Quaternion()]
-  let hasWrecks = false
+  const wreckAt = new Array(4)
+  const stopped = {}
 
   function update(simTime = 0, weather = null, damageChunks = null) {
     const t = Number.isFinite(simTime) ? simTime : 0
     uNight.value = Math.max(weather?.night ?? 0, (weather?.rain ?? 0) * 0.48)
     const hasPeakDamage = hasDamageInRange(damageChunks, PEAK_TRAM_ID_BASE, PEAK_TRAM_ID_END)
-    const checkDamage = hasPeakDamage || hasWrecks
-    let nextHasWrecks = false
     let idx = 0
     for (let lane = 0; lane < 2; lane++) {
       tramMotion(t, lane, mPose)
@@ -290,42 +289,36 @@ varying vec3 vTramLocal;\n` +
         // Platform (-rx side): unit 1 has local +X = -rx, unit 0 has local +X = +rx.
         const doorSideSign = unit === 1 ? 1 : -1
         const o = idx * 4
-        const dmg = checkDamage && hasPeakDamage ? chunkDamage(damageChunks, PEAK_TRAM_ID_BASE + idx) : 0
-        if (dmg >= PEAK_TRAM_HP) {
-          if (!wrecked[idx]) {
-            tramBody(lane, mPose.s, unit, bPose)
-            const side = idx % 2 === 0 ? 1 : -1
-            if (unit === 1) euler.set(bPose.pitch, bPose.yaw, 0, 'YXZ')
-            else euler.set(-bPose.pitch, bPose.yaw + Math.PI, 0, 'YXZ')
-            euler.z += side * 0.28
-            euler.x += lane === 0 ? 0.11 : -0.11
-            wreckQuat[idx].setFromEuler(euler)
-            wreckPos[idx].set(
-              bPose.x + bPose.rx * side * 0.14,
-              bPose.y - 0.04,
-              bPose.z + bPose.rz * side * 0.14
-            )
-            wrecked[idx] = 1
-          }
-          mat4.compose(wreckPos[idx], wreckQuat[idx], one)
-          mesh.setMatrixAt(idx, mat4)
-          stateBuf[o] = 0
-          stateBuf[o + 1] = 0
-          stateBuf[o + 2] = doorSideSign
-          stateBuf[o + 3] = 1
-          nextHasWrecks = true
-          idx++
-          continue
-        }
-        if (wrecked[idx] && dmg === 0) {
-          wrecked[idx] = 0
-        }
-        tramBody(lane, mPose.s, unit, bPose)
+        const id=PEAK_TRAM_ID_BASE+idx
+        mesh.userData.bindCut?.(idx,id)
+        const row=hasPeakDamage ? damageRow(damageChunks,id) : undefined
+        const response=row?.[2] && reaction(dynamicChunkById(id),row[2])
+        const wreck=(row?.[1]??0)>=PEAK_TRAM_HP
+        if (wreck) {
+          // A late observer sees the derailment at the same station. Keep
+          // the live pose separate for the other half of the coupled train.
+          wreckAt[idx]=row[3]==null ? wreckAt[idx]??t : hitTime(row,t)
+          tramMotion(wreckAt[idx],lane,stopped)
+        } else wreckAt[idx]=undefined
+        tramBody(lane, wreck ? stopped.s : mPose.s, unit, bPose)
         // unit 1 outer cab (+Z) faces downhill (+T); unit 0 outer cab (+Z) faces uphill (-T).
         if (unit === 1) euler.set(bPose.pitch, bPose.yaw, 0, 'YXZ')
         else euler.set(-bPose.pitch, bPose.yaw + Math.PI, 0, 'YXZ')
-        quat.setFromEuler(euler)
         posVec.set(bPose.x, bPose.y, bPose.z)
+        if (wreck) {
+          const f=row[3]==null ? 1 : descent(.38,sinceHit(row,t))/.38
+          const side=Math.sign(response?.roll)||(unit ? -1 : 1)
+          euler.z+=side*.28*f
+          euler.x+=(Math.sign(response?.pitch)||(lane ? -1 : 1))*.11*f
+          posVec.x+=bPose.rx*side*.14*f
+          posVec.z+=bPose.rz*side*.14*f
+          posVec.y-=.04*f
+        } else if(response) {
+          euler.x+=response.trim
+          euler.z+=response.list
+          posVec.y-=response.sink
+        }
+        quat.setFromEuler(euler)
         mat4.compose(posVec, quat, one)
         mesh.setMatrixAt(idx, mat4)
 
@@ -334,14 +327,13 @@ varying vec3 vTramLocal;\n` +
           : mPose.direction > 0
             ? (unit === 1 ? 1 : -1)
             : (unit === 0 ? 1 : -1)
-        stateBuf[o] = isLeading
-        stateBuf[o + 1] = mPose.doors
+        stateBuf[o] = wreck ? 0 : isLeading
+        stateBuf[o + 1] = wreck ? 0 : mPose.doors
         stateBuf[o + 2] = doorSideSign
-        stateBuf[o + 3] = 0
+        stateBuf[o + 3] = +wreck
         idx++
       }
     }
-    hasWrecks = nextHasWrecks
     mesh.instanceMatrix.needsUpdate = true
     carState.needsUpdate = true
   }

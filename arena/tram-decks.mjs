@@ -58,7 +58,7 @@ export const deckProfiles = Object.freeze([
   MACDONNELL_EAST_SPAN,
 ]);
 
-import { roadIndex } from './roads-index.mjs'
+import { deckBounds, roadIndex } from './roads-index.mjs'
 export const OVERPASS_ID_BASE = 209_000
 export const OVERPASS_HP = 140
 const OVERPASS_SPAN_LEN = 6
@@ -99,7 +99,8 @@ const queryDeck = roadIndex(deckNetwork, false, (ri, _n, a, b, width) => {
   return entry
 })
 
-export const overpassSpans = overpassBoxes.map(s => Object.freeze({
+export const overpassSpans = overpassBoxes.map(s => s.box = Object.freeze({
+  segments: s.segments,
   id: s.id,
   building: 0,
   hp: s.hp,
@@ -108,14 +109,10 @@ export const overpassSpans = overpassBoxes.map(s => Object.freeze({
   staticProp: true,
   kind: 'bridge',
   subkind: 'overpass',
-  x: (s.minX + s.maxX) * 0.5,
-  y: (s.loY + s.hiY) * 0.5,
-  z: (s.minZ + s.maxZ) * 0.5,
-  w: Math.max(1.2, s.maxX - s.minX),
-  h: Math.max(0.85, s.hiY - s.loY),
-  d: Math.max(1.2, s.maxZ - s.minZ)
+  ...deckBounds(s, .85)
 }))
 
+export const overpassRay=queryDeck.ray
 export function overpassAt(x, z, pad = 0, damageChunks = null) {
   return x >= -211 - pad && x <= -181 + pad && z >= 338 - pad && z <= 365 + pad ? queryDeck(x, z, pad, Infinity, damageChunks) : -Infinity
 }

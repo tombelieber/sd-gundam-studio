@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Mesh, MeshStandardMaterial, Scene, ShaderLib } from 'three'
+import { BoxGeometry, InstancedMesh, Mesh, MeshStandardMaterial, Scene, ShaderLib } from 'three'
+import { cutChannel } from './impact-channel.mjs'
 import { chunkById, MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 import { createBreachField } from './breach-field.mjs'
 import { breachIndex, breachLookup } from './breach-index.mjs'
@@ -62,6 +63,73 @@ test('negative coordinates, seam tolerance, surviving cover and dynamic texture 
   assert.equal(sample(index.uniforms,x,y,z),0)
   index.dispose()
   assert.equal(index.uniforms.breachData.value,null)
+})
+
+test('a moving cut follows its instance across batch reordering without reheating on a late join',()=>{
+  const field=createBreachField(new Scene())
+  const objects=new InstancedMesh(new BoxGeometry(),new MeshStandardMaterial(),12)
+  field.instances(objects)
+  const {cutSlot}=objects.geometry.attributes
+  const {bindCut}=objects.userData
+  const shader={...ShaderLib.standard,uniforms:{}}
+  objects.material.onBeforeCompile(shader)
+  const {breachData,breachTime,breachMask}=shader.uniforms
+  const id=100000, c=chunkById(id)
+  const line={localFrom:{x:0,y:.3,z:-10},localHit:{x:0,y:.3,z:-c.d/2}}
+  const list=cutChannel(c,undefined,null,line,2,25,false)
+  const rows=[[id,25,list]]
+  field.update({time:4,damageChunks:rows},[{type:'fracture',target:id,amount:25}])
+  bindCut(10,id)
+  const slot=cutSlot.getX(10)
+  assert.ok(slot>0)
+  assert.equal(breachMask.value,-1)
+  const heat=()=>breachData.value.image.data[4*slot+2]
+  assert.equal(heat(),4)
+  for(let i=10;i>=2;i--) {
+    bindCut(i,id+1)
+    bindCut(i-1,id)
+  }
+  assert.equal(cutSlot.getX(1),slot)
+  assert.equal(cutSlot.getX(10),0)
+  assert.deepEqual(cutSlot.updateRanges,[{start:1,count:10}])
+  field.update({time:7,damageChunks:rows.slice()})
+  assert.equal(heat(),4)
+  assert.equal(breachTime.value,7)
+  field.update({time:10,damageChunks:[[id,25,list.slice()]]})
+  assert.ok(heat()<0)
+  field.update({time:11,damageChunks:[]})
+  bindCut(1,id)
+  assert.equal(cutSlot.getX(1),0)
+  field.dispose()
+  objects.geometry.dispose()
+  objects.material.dispose()
+  objects.dispose()
+})
+
+test('only the newly struck channel glows on a multi-hit skin, including a repeat hit and late join',()=>{
+  const id=100000,c=chunkById(id)
+  const fire=(list,x)=>cutChannel(c,list,null,{
+    localFrom:{x,y:.25,z:-10},localHit:{x,y:.25,z:-c.d/2}
+  },2,25,false)
+  const index=breachIndex(chunkById)
+  const hit=[{type:'fracture',target:id,amount:25}]
+  const first=fire(undefined,-c.w*.4)
+  const second=fire(first,c.w*.4)
+  assert.equal(second.length,2)
+  const times=()=>{
+    const data=index.uniforms.breachData.value.image.data
+    const link=index.instances.get(id)*4
+    return [data[link+2],data[link-3]]
+  }
+  index.update([[id,25,first]],1,hit)
+  index.update([[id,50,second]],8,hit)
+  assert.deepEqual(times(),[1,8])
+  const third=fire(second,-c.w*.4)
+  index.update([[id,75,third]],10,hit)
+  assert.deepEqual(times(),[10,8])
+  index.update([[id,75,third.slice()]],11,[])
+  assert.deepEqual(times(),[-100,-100])
+  index.dispose()
 })
 
 test('a downhill plinth is removed only where the collision layout supplies it', () => {

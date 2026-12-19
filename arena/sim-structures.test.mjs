@@ -136,7 +136,12 @@ test('free flight breaches both IFC facades and respects the remaining floor and
   assert.ok(Number.isFinite(ceiling) && Math.abs(p.y + 3.2 - ceiling) < .001)
   step(s, [{ dive: true }], .5)
   assert.equal(p.y, floorAt(p.x, p.z, .92, s.damageChunks, p.y))
-  assert.ok(p.y > 10 && p.y < 15)
+  // The beam is centred at y=19. Stop on the lip of the 2.34-radius
+  // channel, including the pilot's .92 clearance, not the old cell floor.
+  const rise=Math.sqrt(2.34**2-.92**2)
+  assert.ok(Math.abs(p.y-(19-rise))<.03)
+  assert.ok(Math.abs(ceiling-(19+rise))<.03)
+  assert.ok(floorAt(-153, p.z, .92, s.damageChunks, p.y)>ceiling)
 })
 
 test('losing a load-bearing IFC floor collapses the unsupported tower with bounded debris cues', () => {

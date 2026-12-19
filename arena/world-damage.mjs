@@ -1,9 +1,11 @@
+import { pilotInsideChunk } from './impact-support.mjs'
 import { chunkById, chunkDamage, chunkNeighbor, MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 import { dynamicRespawnMs } from './dynamic-destructibles.mjs'
 import { isBridgeId, isStaticPropId, staticPropRespawnMs } from './static-props.mjs'
 import { isRoadCraterId, ROAD_CRATER_RESPAWN_MS } from './road-craters.mjs'
 import { isFlight, isPublicRoom } from './network-admission.mjs'
 import { repairConfig } from './world-config.mjs'
+import { validChannels, repairChannels } from './impact-channel.mjs'
 
 export const WORLD_DAMAGE_SCHEMA = 1
 const DOWN_FACE = 8
@@ -14,23 +16,6 @@ export function worldStorageId(room) {
   if (!isFlight(room)) return null
   if (isPublicRoom(room)) return 'public:' + room
   return 'private:' + room
-}
-
-function pilotInsideChunk(players, chunk) {
-  if (!players?.length || !chunk) return false
-  const hw = chunk.w * 0.5 + 1.25
-  const hd = chunk.d * 0.5 + 1.25
-  const loY = (chunk.plinth ?? chunk.y - chunk.h * 0.5) - 0.2
-  const hiY = chunk.y + chunk.h * 0.5 + 0.2
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i]
-    if (!p || p.vacant || !(p.hp > 0)) continue
-    if (Math.abs(p.x - chunk.x) <= hw && Math.abs(p.z - chunk.z) <= hd &&
-        p.y + 3.2 > loY && p.y < hiY) {
-      return true
-    }
-  }
-  return false
 }
 
 function sanitizeEntries(raw, fallbackTime) {
@@ -47,7 +32,9 @@ function sanitizeEntries(raw, fallbackTime) {
     const clamped = Math.max(1, Math.min(chunk.hp, Math.floor(dmg)))
     const ts = Number.isFinite(touched) && touched > 0 ? Math.min(fallbackTime, Math.floor(touched)) : fallbackTime
     const prev = byId.get(id)
-    if (!prev || clamped > prev[1]) byId.set(id, [id, clamped, ts])
+    const cuts = validChannels(item[3]) ? item[3] : undefined
+    const tick=cuts && (item[4]|0)===item[4] ? item[4] : undefined
+    if (!prev || clamped > prev[1]) byId.set(id, [id, clamped, ts, cuts, tick])
   }
   const list = [...byId.values()].sort((a, b) => a[0] - b[0])
   if (list.length > MAX_DAMAGE_CHUNKS) list.length = MAX_DAMAGE_CHUNKS
@@ -77,7 +64,7 @@ function advanceEntries(entries, now, config, players = null) {
       continue
     }
     if (chunk.dynamic || isProp || isCrater) {
-      if (isBridgeId(id) && dmg >= chunk.hp && pilotInsideChunk(players, chunk)) {
+      if (isBridgeId(id) && (dmg >= chunk.hp || entries[i][3]) && pilotInsideChunk(players, chunk)) {
         next.push(entries[i])
         continue
       }
@@ -105,7 +92,7 @@ function advanceEntries(entries, now, config, players = null) {
       // Advance touchedAt to reflect the elapsed repair steps so future
       // ticks/catch-ups remain deterministic without double-healing.
       const nextTouched = Math.min(now, quietSince + (steps - 1) * config.intervalMs - config.delayMs + config.intervalMs)
-      next.push([id, remaining, nextTouched])
+      next.push([id, remaining, nextTouched, repairChannels(entries[i][3],remaining,dmg)])
       rows[i] = [id, remaining]
     } else {
       rows[i] = [id, 0]
@@ -192,9 +179,10 @@ export function createWorldDamage(storage, room, env) {
     const baseTime = Number.isFinite(row.updated_at) ? Math.min(now, row.updated_at) : now
     const sanitized = sanitizeEntries(parsed, baseTime)
     const { entries, changed } = advanceEntries(sanitized, now, config, null)
-    const damageChunks = entries.map(([id, dmg, ts]) => {
+    const damageChunks = entries.map(([id, dmg, ts, cuts, tick]) => {
       touched.set(id, ts)
-      return [id, dmg]
+      if (tick!=null) return [id,dmg,cuts,tick<0 ? tick : -tick-1]
+      return cuts ? [id,dmg,cuts] : [id,dmg]
     })
     lastRows = damageChunks
     if (changed || entries.length !== (Array.isArray(parsed) ? parsed.length : 0)) dirty = true
@@ -204,16 +192,18 @@ export function createWorldDamage(storage, room, env) {
   // Called in-memory after simulation impacts; NEVER writes storage on tick.
   function noteDamage(damageChunks, now) {
     if (!worldId || damageChunks === lastRows) return false
-    const prevMap = new Map(lastRows)
+    const prevMap = new Map()
+    for (const row of lastRows) prevMap.set(row[0],row)
     let changed = false
     const seen = new Set()
     for (let i = 0; i < damageChunks.length; i++) {
       const [id, dmg] = damageChunks[i]
       seen.add(id)
-      const prevDmg = prevMap.get(id) ?? 0
-      if (dmg !== prevDmg) {
+      const previous = prevMap.get(id)
+      const prevDmg = previous?.[1] ?? 0
+      if (dmg !== prevDmg || previous?.[2] !== damageChunks[i][2]) {
         changed = true
-        if (dmg > prevDmg || !touched.has(id)) touched.set(id, now)
+        if (dmg >= prevDmg || !touched.has(id)) touched.set(id, now)
       }
     }
     for (const id of prevMap.keys()) {
@@ -252,7 +242,7 @@ export function createWorldDamage(storage, room, env) {
         continue
       }
       if (chunk.dynamic || isProp || isCrater) {
-        if (isBridgeId(id) && dmg >= chunk.hp && pilotInsideChunk(state.players, chunk)) {
+        if (isBridgeId(id) && (dmg >= chunk.hp || rows[i][2]) && pilotInsideChunk(state.players, chunk)) {
           next.push(rows[i])
           continue
         }
@@ -276,7 +266,8 @@ export function createWorldDamage(storage, room, env) {
       const remaining = Math.max(0, dmg - config.amount)
       changed = true
       if (remaining > 0) {
-        next.push([id, remaining])
+        const cuts = repairChannels(rows[i][2],remaining,dmg)
+        next.push(cuts ? [id, remaining, cuts] : [id, remaining])
         working[i] = [id, remaining]
       } else {
         touched.delete(id)
@@ -295,7 +286,12 @@ export function createWorldDamage(storage, room, env) {
   function persist(damageChunks, now = Date.now(), force = false) {
     if (!worldId || (!dirty && !force) || !ensureSchema()) return false
     const rows = damageChunks ?? lastRows ?? []
-    const payload = rows.map(([id, dmg]) => [id, dmg, touched.get(id) ?? now])
+    const payload = rows.map(([id, dmg, cuts, tick]) => {
+      const entry=[id,dmg,touched.get(id) ?? now]
+      if (cuts) entry.push(cuts)
+      if (tick!=null) entry.push(tick)
+      return entry
+    })
     const json = JSON.stringify(payload)
     const nextGen = generation + 1
     const expiresAt = now + (isPublic ? config.publicExpiryMs : config.privateExpiryMs)

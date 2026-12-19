@@ -192,7 +192,8 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
   else if (state.shared) tail = ',"flight"'
   else if (state.clash) tail = ',"clash"'
   else if (state.relay || changes) tail = state.relay ? ',true' : ',false'
-  if (changes) tail += ',' + JSON.stringify(changes)
+  if (changes) tail += ',' + JSON.stringify(changes.pairs ?? changes)
+  if (changes?.cuts) tail += ',' + JSON.stringify(changes.cuts)
   return '[' + encVal(state.time) + ',' + encVal(state.remaining) + ',[' + scoreStr + '],' +
     encVal(state.owner) + ',' + encVal(state.capture) + ',' + encVal(state.contested) + ',' +
     encVal(state.overtime) + ',' + encVal(state.winner) + ',[' + plStr + '],[' + evStr + ']' + tail + ']'
@@ -221,13 +222,13 @@ export function teamFrames(state, previousDamage) {
 }
 
 export function decodeFrame(data, previousDamage) {
-  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, mode, changes] = data
+  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, mode, changes, cuts] = data
   const shared = mode === 'flight' || mode === 'pvp'
   return {time, remaining, score, owner, capture, contested, overtime, winner,
     ...(shared && {shared: true, flight: true, pvp: mode === 'pvp'}),
     ...(mode === true && {relay: true, flight: false}),
     ...(mode === 'clash' && {clash: true, flight: false, airspace: clashBounds}),
-    damageChunks: mergeDamage(previousDamage, changes, shared),
+    damageChunks: mergeDamage(previousDamage, cuts ? {pairs:changes,cuts} : changes, shared),
     players: players.map((row, id) => shared && row === null
       ? {id, team: 0, hp: 0, name: '', vacant: true, x: 0, y: 0, z: 0}
       : unpackPlayer(row)),
