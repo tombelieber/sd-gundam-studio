@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {shouldShowStandings, shortRoomCode, formatDistance, formatRoomMeta, collectRoomRoster} from './room-roster.mjs'
+import {shouldShowStandings, shortRoomCode, formatDistance, formatRoomMeta, collectRoomRoster, buildMiniRoster} from './room-roster.mjs'
 
 function pilot(id, overrides = {}) {
   return {
@@ -104,4 +104,54 @@ test('collectRoomRoster pins self first, sorts peaceful by distance and PvP by k
   const pvp = collectRoomRoster({flight: true, pvp: true, activeCount: 5, players: [farAway, unnamedDistant, me, nearClose, nearFar, empty]}, me, 24)
   assert.deepEqual(pvp.rows.map(r => r.player.id), [2, 4, 3, 0, 1])
   assert.equal(pvp.hidden, 0)
+})
+
+test('buildMiniRoster hides offline mode, shows waiting copy solo, slices overflow, and excludes AI in 5v5', () => {
+  const me = pilot(2, {name: 'Tom', x: 0, y: 2, z: 0, team: 0})
+  assert.equal(buildMiniRoster({flight: true, players: [me]}, me, {online: false}), null)
+  assert.equal(buildMiniRoster({flight: true, players: [me]}, me, {online: true, maxRows: -1}), null)
+
+  const soloZh = buildMiniRoster({flight: true, activeCount: 1, players: [me]}, me, {online: true, maxRows: 4, zh: true})
+  assert.equal(soloZh.header, '房間 1 人')
+  assert.equal(soloZh.rows.length, 1)
+  assert.equal(soloZh.rows[0].tag, '你')
+  assert.equal(soloZh.footer, '已連線 · 等待機師加入')
+
+  const soloEn = buildMiniRoster({flight: true, activeCount: 1, players: [me]}, me, {online: true, maxRows: 4, zh: false})
+  assert.equal(soloEn.header, '1 IN ROOM')
+  assert.equal(soloEn.rows[0].tag, 'YOU')
+  assert.equal(soloEn.footer, 'Live · Waiting for pilots')
+
+  const swarm = [
+    me,
+    pilot(3, {name: 'Kira', x: 20, y: 2, z: 0}),
+    pilot(4, {name: 'Athrun', x: 60, y: 2, z: 0}),
+    pilot(5, {name: 'Shinn', x: 120, y: 2, z: 0}),
+    pilot(6, {name: 'Mu', x: 300, y: 2, z: 0}),
+    pilot(7, {name: 'Rey', distant: true})
+  ]
+  const desktop = buildMiniRoster({flight: true, activeCount: 6, players: swarm}, me, {online: true, maxRows: 4, zh: false, touch: false})
+  assert.equal(desktop.total, 6)
+  assert.equal(desktop.rows.length, 4)
+  assert.equal(desktop.hidden, 2)
+  assert.deepEqual(desktop.rows.map(r => r.name), ['Tom', 'Kira', 'Athrun', 'Shinn'])
+  assert.equal(desktop.rows[1].tag, '100 m')
+  assert.equal(desktop.footer, '+2 more · TAB')
+
+  const touchZh = buildMiniRoster({flight: true, activeCount: 6, players: swarm}, me, {online: true, maxRows: 4, zh: true, touch: true})
+  assert.equal(touchZh.footer, '另有 2 人')
+
+  const match = [
+    me,
+    pilot(0, {name: 'BotA', bot: true, team: 0}),
+    pilot(1, {name: 'AllyHuman', bot: false, team: 0, kills: 2, deaths: 1}),
+    pilot(4, {name: 'BotB', bot: true, team: 1}),
+    pilot(5, {name: 'EnemyHuman', bot: false, team: 1, kills: 3, deaths: 0})
+  ]
+  const fiveVFive = buildMiniRoster({flight: false, players: match}, me, {online: true, maxRows: 4, zh: false})
+  assert.equal(fiveVFive.total, 3)
+  assert.equal(fiveVFive.header, '3 IN ROOM')
+  assert.deepEqual(fiveVFive.rows.map(r => r.name), ['Tom', 'AllyHuman', 'EnemyHuman'])
+  assert.equal(fiveVFive.rows[1].tag, '2/1')
+  assert.equal(fiveVFive.rows[2].teamTone, 'rival')
 })

@@ -8,7 +8,7 @@ import {radar} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster} from './hud-tactical.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 // Leave the lower central console unobstructed by hints or the touch strip.
@@ -196,7 +196,7 @@ export function hud(canvas){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
-  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity
+  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity
   let tracking = null
   function resize(){
     layout=undefined
@@ -217,6 +217,8 @@ export function hud(canvas){
     joined=layout=undefined
     prevSp=0
     ultReadyAt=-Infinity
+    prevRoomCount=0
+    rosterPulseAt=-Infinity
     tracking = null
   }
   resize()
@@ -255,6 +257,35 @@ export function hud(canvas){
     }
     const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard)
     if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, lang, stop)
+    let miniRosterBox = null
+    if (opts.online) {
+      const curCount = state.flight
+        ? (state.activeCount ?? state.players.filter(p => p && !p.vacant).length)
+        : state.players.filter(p => p && !p.vacant && !p.bot).length
+      if (prevRoomCount > 0 && curCount > prevRoomCount) rosterPulseAt = t
+      prevRoomCount = curCount
+      if (!opts.scoresOpen && me.hp > 0) {
+        const pulseAge = t - rosterPulseAt
+        const pulse = opts.reduced || !(pulseAge >= 0 && pulseAge < 1.8) ? 0 : 1 - pulseAge / 1.8
+        const miniRight = rX + radius
+        const miniTop = (!track.active || w > 610) ? rY + radius + (small ? 7 : 10) : pad + safe
+        let miniMaxBottom = touch
+          ? h - pad - 54
+          : (opts.cockpit && opts.cockpitConsole ? h * consoleTop - 10 : h - pad - 108 * scale)
+        if (touch) {
+          const laneLeft = miniRight - (w < 360 ? 128 : 164)
+          for (const rect of [layout?.guard, layout?.fire, layout?.keys]) {
+            if (rect?.width && rect.right > laneLeft && rect.top > miniTop) {
+              miniMaxBottom = Math.min(miniMaxBottom, rect.top - 8)
+            }
+          }
+        }
+        miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, zh, touch, pulse)
+      }
+    } else {
+      prevRoomCount = 0
+      rosterPulseAt = -Infinity
+    }
     const left=touch?Math.max(8,layout.left):w<530?0:pad+106
     const gauge=Math.min(scale,(right-left)/328)
     const cx=clamp(w/2,left+164*gauge,right-164*gauge)
@@ -310,6 +341,7 @@ export function hud(canvas){
       if (!track.active || w > 610) reserve(rX - radius - 4, rY - radius - 4, (radius + 4) * 2, (radius + 4) * 2)
       if (!touch) reserve(pad, menuY, ctrl.width + 6, ctrl.height)
       if (compassBox) blocked.push(compassBox)
+      if (miniRosterBox) blocked.push(miniRosterBox)
       const netH = opts.diagnostics ? 52 : 27
       if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
       else reserve(x, y, 150, netH)

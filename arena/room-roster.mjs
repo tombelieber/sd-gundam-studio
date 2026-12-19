@@ -84,3 +84,89 @@ export function collectRoomRoster(state, me, maxRows = 24) {
   const hidden = Math.max(0, total - Math.min(rows.length, total))
   return {rows, total, shown: rows.length, hidden}
 }
+
+export function buildMiniRoster(state, me, {online = false, maxRows = 4, zh = false, touch = false} = {}) {
+  if (!online || !state || !me || maxRows < 0) return null
+  const fallback = zh ? '機師' : 'Pilot'
+  const you = zh ? '你' : 'YOU'
+  let total = 0
+  let rows = []
+  if (state.flight) {
+    const roster = collectRoomRoster(state, me, Math.max(1, maxRows))
+    total = roster.total
+    const entries = maxRows > 0 ? roster.rows.slice(0, maxRows) : []
+    rows = entries.map(({player, isMe, distant, dist}) => {
+      const dead = !!state.pvp && player.hp <= 0
+      const kills = player.kills ?? 0
+      let tag, tagTone
+      if (isMe) {
+        if (state.pvp && kills > 0) {
+          tag = kills + ' KO'
+          tagTone = 'gold'
+        } else {
+          tag = you
+          tagTone = 'self'
+        }
+      } else if (dead) {
+        tag = 'KO'
+        tagTone = 'ko'
+      } else {
+        tag = formatDistance(dist, zh)
+        tagTone = Number.isFinite(dist) && dist < 220 ? 'near' : distant ? 'far' : 'mid'
+      }
+      return {
+        id: player.id,
+        name: player.name || fallback + ' #' + (player.id + 1),
+        role: Number.isInteger(player.role) && player.role >= 0 && player.role <= 2 ? player.role : 0,
+        isMe,
+        teamTone: isMe ? 'self' : state.pvp ? 'pvp' : 'ally',
+        muted: (!isMe && distant) || dead,
+        tag,
+        tagTone
+      }
+    })
+  } else {
+    const humans = state.players.filter(p => p && !p.vacant && !p.bot)
+    total = humans.length
+    humans.sort((a, b) => {
+      const aMe = a.id === me.id
+      const bMe = b.id === me.id
+      if (aMe !== bMe) return aMe ? -1 : 1
+      const aAlly = a.team === me.team
+      const bAlly = b.team === me.team
+      if (aAlly !== bAlly) return aAlly ? -1 : 1
+      const kDiff = (b.kills ?? 0) - (a.kills ?? 0)
+      if (kDiff !== 0) return kDiff
+      return a.id - b.id
+    })
+    const shown = maxRows > 0 ? humans.slice(0, maxRows) : []
+    rows = shown.map(p => {
+      const isMe = p.id === me.id
+      const dead = p.hp <= 0
+      return {
+        id: p.id,
+        name: p.name || fallback + ' #' + (p.id + 1),
+        role: Number.isInteger(p.role) && p.role >= 0 && p.role <= 2 ? p.role : 0,
+        isMe,
+        teamTone: isMe ? 'self' : p.team === me.team ? 'ally' : 'rival',
+        muted: dead,
+        tag: dead ? 'KO' : isMe ? you : (p.kills ?? 0) + '/' + (p.deaths ?? 0),
+        tagTone: dead ? 'ko' : isMe ? 'self' : p.team === me.team ? 'near' : 'rival'
+      }
+    })
+  }
+  const hidden = maxRows > 0 ? Math.max(0, total - rows.length) : total
+  const header = zh ? `房間 ${total} 人` : `${total} IN ROOM`
+  let footer = ''
+  if (maxRows > 0) {
+    if (hidden > 0) {
+      footer = touch
+        ? (zh ? `另有 ${hidden} 人` : `+${hidden} more`)
+        : (zh ? `另有 ${hidden} 人 · TAB` : `+${hidden} more · TAB`)
+    } else if (total <= 1) {
+      footer = zh ? '已連線 · 等待機師加入' : 'Live · Waiting for pilots'
+    }
+  }
+  const footerTone = hidden > 0 ? 'more' : 'wait'
+  return {total, rows, hidden, header, footer, footerTone, pvp: !!state.pvp}
+}

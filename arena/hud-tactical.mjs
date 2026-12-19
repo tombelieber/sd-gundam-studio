@@ -1,5 +1,6 @@
 import {glass, traceRoundRect, type, blue, red, gold} from './instruments.mjs'
 import {glyph, weaponMark} from './weapon-readout.mjs'
+import {buildMiniRoster} from './room-roster.mjs'
 
 const white = '#f6fdff'
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
@@ -279,4 +280,150 @@ export function reticleResourceState(me, arsenal) {
   const lowBoost = boost < 20
   const boostFrac = clamp(boost / 100, 0, 1)
   return {recharging, ammoFrac, lowBoost, boostFrac}
+}
+
+export function miniRosterMaxRows(availableH, compact = false) {
+  const headerH = 24
+  const rowH = compact ? 18 : 20
+  const padH = 6
+  const footerReserve = 18
+  if (!(availableH >= headerH)) return -1
+  const cap = compact ? 3 : 4
+  for (let n = cap; n >= 1; n--) {
+    if (headerH + padH + n * rowH + footerReserve <= availableH) return n
+    if (n === 1 && headerH + padH + rowH <= availableH) return 1
+  }
+  return 0
+}
+
+// Persistent 2026 iOS Liquid Glass "mini-tab" room roster below the radar.
+export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opts, zh = false, touch = false, pulse = 0) {
+  const compact = touch || viewW < 900
+  const ultraNarrow = viewW < 360
+  const cardW = ultraNarrow ? 124 : compact ? 158 : 194
+  const availableH = maxBottom - topY
+  let rowBudget = miniRosterMaxRows(availableH, compact)
+  if (ultraNarrow && rowBudget > 2) rowBudget = 2
+  if (rowBudget < 0) return null
+
+  const data = buildMiniRoster(state, me, {online: !!opts?.online, maxRows: rowBudget, zh, touch})
+  if (!data) return null
+
+  const rowH = compact ? 18 : 20
+  const headerH = 24
+  let showFooter = Boolean(data.footer) && rowBudget > 0
+  let cardH = rowBudget === 0 ? headerH : headerH + 6 + data.rows.length * rowH + (showFooter ? 18 : 0)
+  if (topY + cardH > maxBottom && showFooter) {
+    showFooter = false
+    cardH = headerH + 6 + data.rows.length * rowH
+  }
+  if (topY + cardH > maxBottom) return null
+
+  const x0 = rightX - cardW
+  const rim = pulse > 0
+    ? `rgba(110,242,255,${(0.22 + 0.45 * pulse).toFixed(2)})`
+    : 'rgba(255,255,255,0.18)'
+
+  if (g.save) g.save()
+  glass(g, x0, topY, cardW, cardH, rowBudget === 0 ? 12 : 13, null, rim, true)
+
+  // Glowing live status beacon
+  const beaconColor = data.pvp ? '#ffb156' : data.total > 1 ? '#6df5c8' : blue
+  if (g.arc && g.beginPath && g.fill) {
+    g.beginPath()
+    g.arc(x0 + 11, topY + 12.5, 5, 0, Math.PI * 2)
+    g.fillStyle = data.pvp ? 'rgba(255,177,86,0.24)' : data.total > 1 ? 'rgba(109,245,200,0.24)' : 'rgba(93,232,255,0.24)'
+    g.fill()
+    g.beginPath()
+    g.arc(x0 + 11, topY + 12.5, 2.6, 0, Math.PI * 2)
+    g.fillStyle = beaconColor
+    g.fill()
+  }
+
+  type(g, data.header, x0 + 20, topY + 12.5, compact ? 11 : 11.5, white, 'left', cardW - (touch ? 56 : 58))
+
+  if (!touch) {
+    glass(g, rightX - 33, topY + 4.5, 26, 15, 4.5, 'rgba(255,255,255,0.11)', 'rgba(255,255,255,0.20)', false)
+    type(g, 'TAB', rightX - 20, topY + 12.5, 9.5, blue, 'center', 22)
+  } else if (!ultraNarrow && Number.isFinite(state?.rtt) && state.rtt > 0) {
+    type(g, Math.round(state.rtt) + 'ms', rightX - 8, topY + 12.5, 10, state.rtt < 60 ? '#7ef2b8' : 'rgba(218,238,250,0.75)', 'right', 34)
+  }
+
+  if (rowBudget > 0 && data.rows.length > 0) {
+    if (g.fillRect) {
+      g.fillStyle = 'rgba(255,255,255,0.09)'
+      g.fillRect(x0 + 8, topY + headerH - 0.5, cardW - 16, 1)
+    }
+    const tagColors = {
+      self: blue,
+      gold,
+      ko: red,
+      near: '#7ef2b8',
+      mid: 'rgba(218,238,250,0.82)',
+      far: 'rgba(186,210,228,0.58)',
+      rival: '#ff9ca3'
+    }
+    for (let i = 0; i < data.rows.length; i++) {
+      const row = data.rows[i]
+      const ry = topY + headerH + 3 + i * rowH
+      if (row.isMe) {
+        traceRoundRect(g, x0 + 4, ry + 1, cardW - 8, rowH - 2, 6)
+        g.fillStyle = 'rgba(93,232,255,0.14)'
+        g.fill()
+        traceRoundRect(g, x0 + 5.5, ry + 4, 2, rowH - 8, 1)
+        g.fillStyle = blue
+        g.fill()
+      }
+      if (g.arc && g.beginPath && g.fill) {
+        const dotColor = row.teamTone === 'rival'
+          ? red
+          : row.role === 2
+            ? '#7ef2b8'
+            : row.role === 1
+              ? '#9be8ff'
+              : row.teamTone === 'pvp' && !row.isMe
+                ? '#ffb156'
+                : blue
+        g.beginPath()
+        g.arc(x0 + 12.5, ry + rowH / 2, 2.3, 0, Math.PI * 2)
+        g.fillStyle = dotColor
+        g.fill()
+      }
+      type(
+        g,
+        row.name,
+        x0 + 19,
+        ry + rowH / 2 + 0.5,
+        compact ? 11 : 12,
+        row.muted ? 'rgba(205,224,238,0.62)' : white,
+        'left',
+        cardW - (ultraNarrow ? 58 : 74)
+      )
+      type(
+        g,
+        row.tag,
+        rightX - 8,
+        ry + rowH / 2 + 0.5,
+        compact ? 10 : 11,
+        tagColors[row.tagTone] || 'rgba(218,238,250,0.82)',
+        'right',
+        ultraNarrow ? 34 : 48
+      )
+    }
+    if (showFooter) {
+      const fy = topY + headerH + 3 + data.rows.length * rowH + 9
+      type(
+        g,
+        data.footer,
+        x0 + 10,
+        fy,
+        compact ? 10 : 10.5,
+        data.footerTone === 'more' ? '#8ce8ff' : 'rgba(196,222,238,0.68)',
+        'left',
+        cardW - 18
+      )
+    }
+  }
+  if (g.restore) g.restore()
+  return {left: x0, top: topY, right: rightX, bottom: topY + cardH}
 }
