@@ -37,9 +37,8 @@
         if(qp){if(/^zh/i.test(qp))return 'zh-HK';if(/^en/i.test(qp))return 'en'}
         const saved=localStorage.getItem('language')
         if(saved){if(/^zh/i.test(saved))return 'zh-HK';if(/^en/i.test(saved))return 'en'}
-        const list=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||'en']
-        for(const tag of list){if(/^zh\b/i.test(tag))return 'zh-HK';if(/^en\b/i.test(tag))return 'en'}
-        return 'en'
+        const primary=(navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||'en')
+        return /^zh\b/i.test(primary)?'zh-HK':'en'
       }
       document.documentElement.lang=pickLang()
       document.documentElement.dataset.theme=localStorage.studioTheme||'auto'
@@ -88,7 +87,7 @@
       <a id="home" href="/"><svg aria-hidden="true"><use href="#wings"/></svg>SD GUNDAM <i>STUDIO</i></a>
       <div class="utility">
         <button id="guide" data-zh="操作指南">Controls</button>
-        <button id="language">繁中</button>
+        <button id="language" aria-label="Language"><span class="lang-opt" data-lang="en">EN</span><i aria-hidden="true">/</i><span class="lang-opt" data-lang="zh-HK">繁</span></button>
         <button id="audio" aria-label="Sound"><svg><use href="#sound"/></svg></button>
         <button id="config" aria-label="Settings"><svg><use href="#gear"/></svg></button>
       </div>

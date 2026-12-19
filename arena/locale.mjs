@@ -10,11 +10,7 @@ export function detectLocale({ search = '', stored = null, languages = [], langu
     if (/^zh/i.test(stored)) return 'zh-HK'
     if (/^en/i.test(stored)) return 'en'
   }
-  const list = Array.isArray(languages) && languages.length ? languages : [language || 'en']
-  for (const tag of list) {
-    if (typeof tag !== 'string') continue
-    if (/^zh\b/i.test(tag)) return 'zh-HK'
-    if (/^en\b/i.test(tag)) return 'en'
-  }
+  const primary = (Array.isArray(languages) && languages.length ? languages[0] : '') || language || 'en'
+  if (typeof primary === 'string' && /^zh\b/i.test(primary)) return 'zh-HK'
   return 'en'
 }

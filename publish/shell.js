@@ -14,8 +14,8 @@ let english=(()=>{
   if(qp){if(/^zh/i.test(qp))return false;if(/^en/i.test(qp))return true}
   const saved=localStorage.getItem('language')
   if(saved){if(/^zh/i.test(saved))return false;if(/^en/i.test(saved))return true}
-  const list=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||'en']
-  for(const tag of list){if(/^zh\b/i.test(tag))return false;if(/^en\b/i.test(tag))return true}
+  const primary=(navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||'en')
+  return !/^zh\b/i.test(primary)
  }catch{}
  return true
 })()
@@ -45,7 +45,9 @@ function language(){
  localize(english)
  const lang=english?'en-US':'zh-HK'
  document.documentElement.lang=lang
- toggle.textContent=english?'繁中':'EN'
+ toggle.dataset.active=english?'en':'zh-HK'
+ for(const opt of toggle.querySelectorAll('.lang-opt'))opt.dataset.active=String(opt.dataset.lang===toggle.dataset.active)
+ toggle.ariaLabel=english?'Language: English — switch to 繁體中文':'語言：繁體中文 — 切換至 English'
  const notes=document.getElementById('image-notes')
  if(notes){
   notes.title=english?'Image notes':'圖像筆記'

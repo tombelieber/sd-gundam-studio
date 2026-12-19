@@ -36,6 +36,10 @@ header::after{content:"";position:absolute;bottom:-1px;left:var(--edge);height:2
 .utility button svg{filter:drop-shadow(0 1px 3px #021a2988)}
 #audio.silent{position:relative;opacity:.68}
 #audio.silent:before{content:"";width:26px;height:2px;background:white;position:absolute;transform:rotate(-48deg)}
+#language{gap:4px;padding:0 10px;font-variant-numeric:tabular-nums}
+#language i{font-style:normal;opacity:.4;font-size:12px}
+#language .lang-opt{opacity:.52;font-size:12px;line-height:1;padding:3px 5px;border-radius:99px;transition:opacity .15s,background .15s,color .15s}
+#language .lang-opt[data-active=true]{opacity:1;color:white;background:#5ee8ff2e;box-shadow:inset 0 0 0 1px #6deaff66}
 #launch{--title:min(8.5vw,12.8dvh,164px);position:absolute;top:49.5%;width:min(37vw,55dvh,700px);transform:translateY(-47%)}
 .region,#kit,.serial,#drag,#matchHint{font-weight:630;color:#d8e8f4}
 .region,.serial{display:flex;gap:11px;align-items:center;text-transform:uppercase;letter-spacing:.155em;font-size:clamp(10px,.87vw,15px)}

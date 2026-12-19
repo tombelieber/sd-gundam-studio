@@ -55,7 +55,11 @@ export function hangar(options,paths,actions,analytics){
   }
   function language(){
     for(const [node,en] of nodes)node.textContent=t(en,node.dataset.zh)
-    el('language').textContent=t('繁中','EN')
+    const activeLang=lang()==='zh-HK'?'zh-HK':'en'
+    const langBtn=el('language')
+    langBtn.dataset.active=activeLang
+    for(const opt of langBtn.querySelectorAll('.lang-opt'))opt.dataset.active=String(opt.dataset.lang===activeLang)
+    langBtn.ariaLabel=activeLang==='zh-HK'?'語言：繁體中文 — 切換至 English':'Language: English — switch to 繁體中文'
     el('roles').ariaLabel=t('Roles','定位')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')

@@ -131,6 +131,8 @@ footer{gap:8px}
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
  #kit{font-size:11px}
  .utility button{padding:0 6px;min-width:36px}
+ #language{padding:0 5px;gap:2px}
+ #language .lang-opt{font-size:11px;padding:2px 4px}
  #match #quick{padding-inline:5%}
  #links button{padding-inline:8px}
  #pilot{max-width:36%}
