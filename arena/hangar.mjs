@@ -170,6 +170,7 @@ export function hangar(options,paths,actions,analytics){
     el('hangar').inert=false
     analytics?.startSession()
     analytics?.track('hangar_viewed',{invite:!!invite,mode:battle()})
+    if(invite)analytics?.track('invite_landed',{mode:battle(),invite_kind:isFollow(invite)?'follow':'friend'})
     handleOAuthReturn().then(handled=>{if(!handled&&!bootRefresh)account.refresh()}).catch(()=>{if(!bootRefresh)account.refresh()})
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}

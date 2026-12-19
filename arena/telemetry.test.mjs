@@ -210,12 +210,12 @@ test('worker telemetry routes validate input, enforce Cloudflare Access on read/
     }
   }
 
-  // Non-local hosts MUST fail closed (403) when Access secrets are missing
-  assert.equal((await worker.fetch(new Request(origin + '/monitor'), envNoSecrets)).status, 403)
-  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary'), envNoSecrets)).status, 403)
+  // Public read/monitor endpoints are retired (404) — read/stream live exclusively inside the internal GM portal via DO RPC.
+  assert.equal((await worker.fetch(new Request(origin + '/monitor'), envNoSecrets)).status, 404)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary'), envNoSecrets)).status, 404)
   assert.equal((await worker.fetch(new Request(origin + '/telemetry/stream', {
     headers: { Origin: origin, Upgrade: 'websocket' }
-  }), envNoSecrets)).status, 403)
+  }), envNoSecrets)).status, 404)
 
   // Public POST /telemetry/report stays write-only (202) even with no Access token
   const preReport = await worker.fetch(new Request(origin + '/telemetry/report', {
@@ -225,6 +225,7 @@ test('worker telemetry routes validate input, enforce Cloudflare Access on read/
   }), envNoSecrets)
   assert.equal(preReport.status, 202)
 
+  // Even with a valid Access JWT, public worker returns 404 on retired routes.
   const env = { ...envNoSecrets, MONITOR_ACCESS_AUD: aud, MONITOR_ACCESS_ISSUER: issuer }
   const nowSec = Math.floor(Date.now() / 1000)
   const validJwt = await signer.sign({
@@ -234,57 +235,27 @@ test('worker telemetry routes validate input, enforce Cloudflare Access on read/
     iat: nowSec - 10,
     exp: nowSec + 300
   })
-
-  // Missing token -> 401 across all 3 protected endpoints
-  assert.equal((await worker.fetch(new Request(origin + '/monitor'), env)).status, 401)
-  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary'), env)).status, 401)
+  assert.equal((await worker.fetch(new Request(origin + '/monitor', {
+    headers: { 'Cf-Access-Jwt-Assertion': validJwt }
+  }), env)).status, 404)
+  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary', {
+    headers: { 'Cf-Access-Jwt-Assertion': validJwt }
+  }), env)).status, 404)
   assert.equal((await worker.fetch(new Request(origin + '/telemetry/stream', {
-    headers: { Origin: origin, Upgrade: 'websocket' }
-  }), env)).status, 401)
+    headers: { Origin: origin, Upgrade: 'websocket', 'Cf-Access-Jwt-Assertion': validJwt }
+  }), env)).status, 404)
 
-  // Wrong aud / tampered / expired JWT -> 403 across all 3 protected endpoints
-  const wrongAudJwt = await signer.sign({ aud: ['other-aud'], iss: issuer, exp: nowSec + 300 })
-  const expiredJwt = await signer.sign({ aud: [aud], iss: issuer, exp: nowSec - 120 })
-  const tamperedJwt = validJwt.slice(0, -4) + 'AAAA'
-  for (const badJwt of [wrongAudJwt, expiredJwt, tamperedJwt]) {
-    assert.equal((await worker.fetch(new Request(origin + '/monitor', {
-      headers: { 'Cf-Access-Jwt-Assertion': badJwt }
-    }), env)).status, 403)
-    assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary', {
-      headers: { 'Cf-Access-Jwt-Assertion': badJwt }
-    }), env)).status, 403)
-    assert.equal((await worker.fetch(new Request(origin + '/telemetry/stream', {
-      headers: { Origin: origin, Upgrade: 'websocket', 'Cf-Access-Jwt-Assertion': badJwt }
-    }), env)).status, 403)
-  }
-
-  // GET /monitor returns CSP-nonced live HTML dashboard for verified admin (including Access redirect navigation)
-  const monRes = await worker.fetch(new Request(origin + '/monitor', {
-    headers: {
-      'Cf-Access-Jwt-Assertion': validJwt,
-      'Sec-Fetch-Site': 'cross-site',
-      'Sec-Fetch-Mode': 'navigate'
-    }
-  }), env)
-  assert.equal(monRes.status, 200)
-  const csp = monRes.headers.get('Content-Security-Policy')
-  const nonce = /'nonce-([^']+)'/.exec(csp)?.[1]
-  assert.ok(nonce && csp.includes("connect-src 'self' ws: wss:"))
-  const html = await monRes.text()
-  assert.ok(html.includes(`<script nonce="${nonce}">`) && html.includes('/telemetry/stream'))
-  assert.ok(!html.includes('style="'), 'Strict style-src nonce requires zero inline style attributes')
-
-  // Connect live WebSocket monitor listener via CF_Authorization cookie fallback
-  const wsRes = await worker.fetch(new Request(origin + '/telemetry/stream?window=1h', {
-    headers: { Origin: origin, Upgrade: 'websocket', Cookie: `CF_Authorization=${validJwt}` }
-  }), env)
+  // Internal PilotAccounts DO stream & summary remain operational for the dedicated GM Worker
+  const wsRes = telemetryDO.fetch(new Request(origin + '/telemetry/stream?window=1h', {
+    headers: { Upgrade: 'websocket' }
+  }))
   assert.equal(wsRes.status, 101)
   const sock = sockets.at(-1)
   assert.equal(sock.sent.length, 1)
   assert.equal(sock.sent[0].type, 'init')
   assert.equal(sock.sent[0].summary.window, '1h')
 
-  // Reject cross-origin and bad telemetry uploads, accept unauthenticated valid upload & push over WS
+  // Reject cross-origin and bad telemetry uploads, accept unauthenticated valid upload & push over DO WS
   const badOrigin = await worker.fetch(new Request(origin + '/telemetry/report', {
     method: 'POST',
     headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
@@ -303,17 +274,8 @@ test('worker telemetry routes validate input, enforce Cloudflare Access on read/
   assert.equal(sock.sent[1].summary.samples, 2)
   assert.equal(sock.sent[1].event.cause, 'planar-mirror')
 
-  // Summary endpoint returns no-store aggregated report & rejects invalid window
-  const sumRes = await worker.fetch(new Request(origin + '/telemetry/summary?window=24h', {
-    headers: { 'Cf-Access-Jwt-Assertion': validJwt }
-  }), env)
-  assert.equal(sumRes.status, 200)
-  assert.match(sumRes.headers.get('cache-control'), /no-store/)
-  const sumJson = await sumRes.json()
+  const sumJson = telemetryDO.queryTelemetry('24h')
   assert.equal(sumJson.samples, 2)
-  assert.equal((await worker.fetch(new Request(origin + '/telemetry/summary?window=bogus', {
-    headers: { 'Cf-Access-Jwt-Assertion': validJwt }
-  }), env)).status, 400)
 })
 
 test('verifyMonitorAccess validates alg, issuer, nbf, key rotation, and localhost vs prod failure modes', async () => {

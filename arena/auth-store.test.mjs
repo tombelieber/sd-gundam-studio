@@ -113,3 +113,52 @@ test('sessions slide forward to 90 days after the renewal threshold without chur
   assert.equal(slid.renewed,true)
   assert.equal(db.session('tok',120_000+sessionSeconds*1000),null)
 })
+
+test('GM bans, unbans, force-logout, config kill switches, active rooms, and append-only audit log',t=>{
+  const db=storage(t)
+  const key={id:'cred-gm-1',handle:'handle-gm-1',publicKey:new Uint8Array([1,2,3]),counter:0,name:'Amuro'}
+  db.issue(key,true,'tok-gm-1',1000)
+  db.session('tok-gm-1',1001,'v3/flight/0/0')
+
+  const pilots=db.searchPilots('amuro',10,1002)
+  assert.equal(pilots.length,1)
+  assert.equal(pilots[0].handle,'handle-gm-1')
+  assert.equal(pilots[0].activeSessions,1)
+  assert.deepEqual(pilots[0].shards,['v3/flight/0/0'])
+  assert.equal(pilots[0].banned,false)
+
+  // Force logout revokes session and records audit
+  const logout=db.forceLogoutPilot({handle:'handle-gm-1',reason:'Suspected AFK',actor:'gm@test'},1003)
+  assert.equal(logout.ok,true)
+  assert.equal(logout.removed.length,1)
+  assert.equal(db.session('tok-gm-1',1004),null)
+
+  // Ban blocks login and existing session
+  db.issue({...key,counter:1},false,'tok-gm-2',1005)
+  const ban=db.banPilot({handle:'handle-gm-1',reason:'Griefing',actor:'gm@test',durationMs:60_000},1006)
+  assert.equal(ban.ok,true)
+  assert.equal(ban.removed.length,1)
+  assert.equal(db.session('tok-gm-2',1007),null)
+  assert.equal(db.issue({...key,counter:2},false,'tok-gm-3',1008).banned,true)
+
+  // Unban restores login
+  assert.equal(db.unbanPilot({handle:'handle-gm-1',reason:'Resolved',actor:'gm@test'},1009).ok,true)
+  assert.ok(db.issue({...key,counter:2},false,'tok-gm-3',1010).expiresAt)
+
+  // Kill switch config + audit
+  const cfg=db.setConfig({maintenance:{enabled:true,message:'Patching'},pausePvp:true},{actor:'gm@test',reason:'Deploy v2'},1011)
+  assert.equal(cfg.maintenance.enabled,true)
+  assert.equal(cfg.pausePvp,true)
+  assert.equal(cfg.pauseMatchmaking,false)
+
+  // Active room presence & overview
+  db.upsertActiveRoom({shard:'v3/flight/0/0',room:'flight',mode:'flight',region:'apac',players:12,softCap:64,hardCap:100,damagePct:24},1012)
+  const rooms=db.listActiveRooms(1013)
+  assert.equal(rooms.length,1)
+  assert.equal(rooms[0].players,12)
+  assert.equal(db.overview(1013).estimatedCcu,12)
+
+  // Audit entries are newest-first and contain all 4 actions
+  const audit=db.listAudit(10)
+  assert.deepEqual(audit.map(a=>a.action),['config_update','unban_pilot','ban_pilot','force_logout'])
+})

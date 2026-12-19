@@ -14,6 +14,7 @@ import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
 import {cachedRegionProbe,probeRegions} from './region-probe.mjs'
 import {isFlight,isPublicRoom} from './network-admission.mjs'
+import {roomMode} from './battle-modes.mjs'
 import {shotResponse} from './shot-response.mjs'
 import {smoother} from './network-smoothing.mjs'
 import {hangar,turntable} from './hangar.mjs'
@@ -45,6 +46,33 @@ const analytics=createAnalyticsClient()
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.link?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
+const sessionModeName=cur=>{
+  if(!cur)return 'unknown'
+  if(cur.link){
+    const s=cur.state
+    return s?.shared?(s.pvp?'pvp':'flight'):(s?.clash?'clash':s?.relay?'relay':'deck')
+  }
+  return cur.mode==='flight'?'solo_flight':(cur.mode||'practice')
+}
+const activePilotCount=state=>state?.shared?(state.activeCount??state.players.filter(p=>!p.vacant).length):(state?.players?.filter(p=>!p.vacant&&!p.bot).length||1)
+function sanitizeReason(reason){
+  return String(reason||'unknown').slice(0,48).replace(/[^A-Za-z0-9._:-]/g,'_')||'unknown'
+}
+function emitSessionSummary(cur,reason,flushNow=false){
+  if(!cur||!cur.entered||cur.summarySent)return
+  cur.summarySent=true
+  const rep=profiler.report()
+  analytics.track('session_summary',{
+    mode:sessionModeName(cur),
+    multiplayer:!!cur.link,
+    play_sec:Math.max(0,Math.min(86400,Math.round(cur.activeSec||0))),
+    room_peak_players:Math.max(0,Math.min(100,cur.peakPlayers||1)),
+    actions:Math.max(0,Math.min(10000,cur.actions||0)),
+    had_freeze:(rep.freezes120??0)>0,
+    leave_reason:sanitizeReason(reason)
+  })
+  if(flushNow)analytics.flush()
+}
 const roomMeta=()=>{
   if(!session?.link)return null
   const info=session.link.worldInfo?.()
@@ -141,6 +169,7 @@ function disconnect(){
 }
 function leave(){
   telemetry.flush('session-end')
+  emitSessionSummary(session,'leave',true)
   profiler.endSession(true,'leave')
   disconnect()
   session=null
@@ -192,6 +221,8 @@ function enter(){
     Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
   }
   if(session.mode==='circuit')game.track.start(p)
+  session.entered=true
+  session.peakPlayers=Math.max(session.peakPlayers||1,activePilotCount(session.state))
   el('hud').hidden=false
   standings?.dispose()
   standings=scoreboard(el('board'),lang())
@@ -213,7 +244,8 @@ async function launch(mode,room,account){
   el('results').hidden=true
   diagnostics.clean=false
   sound.unlock()
-  const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer()}
+  const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
+    activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
     join(current.state,0,opts.role,opts.name)
@@ -223,6 +255,12 @@ async function launch(mode,room,account){
   ui.connecting(room)
   function lost(reason){
     if(session!==current||current.abort.signal.aborted)return
+    if(current.entered)emitSessionSummary(current,'disconnect',true)
+    else analytics.track('room_join_failed',{
+      mode:roomMode(room),
+      private_room:!isPublicRoom(room),
+      reason:sanitizeReason(reason)
+    })
     disconnect()
     current.state=null
     game?.reset()
@@ -241,6 +279,7 @@ async function launch(mode,room,account){
     }
     const link=await connect({
       room,role:opts.role,binding:account.binding,region,signal:current.abort.signal,onClose:lost,
+      onNotice(msg){if(current===session&&msg)toast(String(msg).slice(0,160))},
       onReady(api){
         if(current!==session||current.abort.signal.aborted)return
         current.id=api.id
@@ -275,6 +314,7 @@ async function launch(mode,room,account){
 
 function result(state,me){
   telemetry.flush('session-end')
+  emitSessionSummary(session,'finish',true)
   profiler.endSession(true,'finish')
   session.finished=true
   disconnect()
@@ -317,7 +357,10 @@ document.addEventListener('visibilitychange',()=>{
   last=0
 })
 addEventListener('pagehide',()=>{
-  if(active())telemetry.flush('session-end')
+  if(active()){
+    telemetry.flush('session-end')
+    emitSessionSummary(session,'pagehide',true)
+  }
   if(session)leave()
 })
 function resize(){
@@ -334,6 +377,13 @@ function battle(dt){
   const cur=session
   let input=cur.paused?null:controls.sample(dt)
   if(cur.paused||!input)input={yaw:pilot().yaw,pitch:pilot().pitch,weapon:cur.pausedWeapon??pilot().weapon,stow:pilot().stow}
+  else{
+    cur.activeSec+=dt
+    const moved=input.move||input.strafe||input.boost||input.rise||input.fire||input.lock||input.burst||input.special
+    const turned=cur.lastYaw!==null&&(Math.abs(input.yaw-cur.lastYaw)>0.02||Math.abs(input.pitch-cur.lastPitch)>0.02)
+    cur.lastYaw=input.yaw;cur.lastPitch=input.pitch
+    if(moved||turned)cur.actions=Math.min(10000,(cur.actions||0)+1)
+  }
   if(cur.link){
     transmit(cur,input)
     cur.state=cur.frames.sample(dt,input,cur.id)
@@ -362,6 +412,22 @@ function battle(dt){
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
+  if(cur.entered&&!cur.paused){
+    const count=activePilotCount(state)
+    if(count>(cur.peakPlayers||1))cur.peakPlayers=count
+    if(!cur.milestoneSent&&!cur.crashed&&cur.activeSec>=60&&cur.actions>=3){
+      cur.milestoneSent=true
+      const rep=profiler.report()
+      const smooth=(rep.freezes120??0)===0&&(rep.total?.p95??0)<=25
+      analytics.track('play_milestone',{
+        milestone:'engaged_60s',
+        mode:sessionModeName(cur),
+        multiplayer:!!cur.link,
+        room_players:Math.max(1,Math.min(100,cur.peakPlayers||1)),
+        smooth
+      })
+    }
+  }
   Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,passiveShield:controls.passiveShield,cockpit:game.cockpit,cockpitConsole:game.console,
     reduced:opts.reduced,online:!!cur.link,scoresOpen:displayScores,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
     hitches:profiler.hitches50,maxSpike:profiler.maxMs})
@@ -414,6 +480,10 @@ el('retry').onclick=()=>location.reload()
 view.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
   profiler.noteContextLost()
+  if(session){
+    session.crashed=true
+    emitSessionSummary(session,'contextlost',true)
+  }
   telemetry.flush('contextlost')
   if(session)leave()
   failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))

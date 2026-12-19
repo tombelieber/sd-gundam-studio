@@ -74,3 +74,52 @@ test('handleAnalyticsRequest respects DNT/Sec-GPC, keeps guest events personless
   assert.equal(playerEvt.properties.$process_person_profile, true)
   assert.match(playerEvt.distinct_id, /^sd_gundam:player:[0-9a-f]{64}$/)
 })
+
+test('validateAnalyticsBatch supports North Star terminal events and bounded integers', () => {
+  const now = Date.now()
+  const ok = validateAnalyticsBatch({
+    visitId,
+    qa: false,
+    events: [
+      {
+        id: eventId,
+        event: 'play_milestone',
+        ts: now,
+        properties: {milestone: 'engaged_60s', mode: 'pvp', multiplayer: true, room_players: 8, smooth: true}
+      },
+      {
+        id: eventId,
+        event: 'session_summary',
+        ts: now,
+        properties: {mode: 'solo_flight', multiplayer: false, play_sec: 142, room_peak_players: 1, actions: 55, had_freeze: false, leave_reason: 'leave'}
+      },
+      {
+        id: eventId,
+        event: 'room_join_failed',
+        ts: now,
+        properties: {mode: 'flight', private_room: false, reason: 'Room_full'}
+      },
+      {
+        id: eventId,
+        event: 'invite_landed',
+        ts: now,
+        properties: {mode: 'flight', invite_kind: 'follow'}
+      }
+    ]
+  }, now)
+  assert.ok(ok)
+  assert.equal(ok.events.length, 4)
+  assert.deepEqual(ok.events[0].properties, {milestone: 'engaged_60s', mode: 'pvp', multiplayer: true, room_players: 8, smooth: true})
+  assert.deepEqual(ok.events[1].properties, {mode: 'solo_flight', multiplayer: false, play_sec: 142, room_peak_players: 1, actions: 55, had_freeze: false, leave_reason: 'leave'})
+
+  const dropped = validateAnalyticsBatch({
+    visitId,
+    events: [{
+      id: eventId,
+      event: 'session_summary',
+      ts: now,
+      properties: {play_sec: -1, room_peak_players: 99999, actions: 12.5, leave_reason: 'bad value with spaces'}
+    }]
+  }, now)
+  assert.deepEqual(dropped.events[0].properties, {})
+})

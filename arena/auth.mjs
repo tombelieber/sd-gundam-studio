@@ -1,12 +1,13 @@
 import {checkSite,HttpError,isToken,readBody,readToken,reply,sessionCookie} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
-import {hintForKey, preferredRegion, validRegion} from './network-regions.mjs'
+import {hintForKey, preferredRegion, validRegion, validShard} from './network-regions.mjs'
 import {isFollow} from './network-admission.mjs'
 import {ingressColo} from './network-fast.mjs'
 import {sessionTag} from './auth-binding.mjs'
 import {finishGoogleAuth,googleConfigured,startGoogleAuth} from './auth-google.mjs'
 
-const codes={invalid:400,expired:401,unverified:403,rate:429,unavailable:503}
+const codes={invalid:400,expired:401,unverified:403,banned:403,rate:429,unavailable:503,maintenance:503,paused:503}
+const statusPath='/auth/status'
 const sessionPath='/auth/session',logoutPath='/auth/logout',profilePath='/auth/profile'
 const googleStartPath='/auth/google/start',googleCallbackPath='/auth/google/callback'
 const ceremony=/^\/auth\/(register|login)\/(options|verify)$/
@@ -29,9 +30,18 @@ export async function authRequest(request,env) {
         :finishGoogleAuth(request,env,db)
     }
     const action=ceremony.exec(path)
-    if(!action&&path!==sessionPath&&path!==logoutPath&&path!==profilePath)throw new HttpError(404)
-    const site=checkSite(request,path===sessionPath?'GET':'POST')
+    if(!action&&path!==statusPath&&path!==sessionPath&&path!==logoutPath&&path!==profilePath)throw new HttpError(404)
+    const site=checkSite(request,path===sessionPath||path===statusPath?'GET':'POST')
     if(site.url.search||request.headers.has('Upgrade'))throw new HttpError(400)
+    if(path===statusPath){
+      const cfg=await accounts(env,site).gmGetConfig?.()
+      return reply({
+        maintenance:cfg?.maintenance??{enabled:false,message:''},
+        pauseMatchmaking:!!cfg?.pauseMatchmaking,
+        pausePvp:!!cfg?.pausePvp,
+        broadcast:cfg?.broadcast??null
+      })
+    }
     const google=googleConfigured(env)
     if(path===sessionPath){
       const token=readToken(request,site)
@@ -97,8 +107,9 @@ export async function roomEntry(request,env,shard,opts) {
     const pilot=opts?.followRoom
       ?await db.admit(session,shard,opts.followRoom)
       :await db.admit(session,shard)
+    if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
     if(!pilot||pilot.expiresAt<=Date.now())return reply({error:'expired'},401)
-    const entry={...pilot,session,issued,colo:site.local?null:ingressColo(request.cf?.colo),
+    const entry={...pilot,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
       region:hintForKey(shard),
       binding:await sessionTag(session),
       ...(opts?.admission&&{admission:opts.admission})}
@@ -122,12 +133,13 @@ export async function followEntry(request,env,code) {
     if(typeof db.admitFollow!=='function')return {error:'expired_follow'}
     const resolved=await db.admitFollow(session,code)
     if(!resolved)return reply({error:'expired'},401)
+    if(resolved.error==='maintenance'||resolved.error==='paused')return reply({error:resolved.error,message:resolved.message||''},503)
     if(resolved.error)return {error:resolved.error}
     if(resolved.expiresAt<=Date.now())return reply({error:'expired'},401)
     const {room,shard,...pilot}=resolved
     const target=new URL(request.url)
     target.pathname='/battle/'+room
-    const entry={...pilot,session,issued,colo:site.local?null:ingressColo(request.cf?.colo),
+    const entry={...pilot,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
       region:hintForKey(shard),
       binding:await sessionTag(session),follow:true,admission:'follow',followCode:code}
     return {
@@ -153,6 +165,7 @@ export function readEntry(request) {
        typeof actor.name!=='string'||!/^[\p{L}\p{N}\p{M}_. -]{1,16}$/u.test(actor.name))return null
     if(actor.followCode!==undefined && !isFollow(actor.followCode))return null
     if(actor.region!==undefined && !validRegion(actor.region))return null
+    if(actor.shard!==undefined && !validShard(actor.shard))return null
     if(actor.admission!==undefined && !['soft','hard','follow'].includes(actor.admission))return null
     return actor
   }catch{return null}

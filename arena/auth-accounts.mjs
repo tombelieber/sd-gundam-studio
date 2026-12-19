@@ -74,6 +74,7 @@ export class PilotAccounts extends DurableObject {
     if(!key)return {error:'unverified'}
     const secret=token()
     const issued=this.db.issue(key,register,await hash(secret),Date.now())
+    if(issued?.banned)return {error:'banned',reason:issued.reason,expires:issued.expires}
     if(!issued)return {error:'unverified'}
     await this.#notify(issued.removed)
     return {pilot:{name:key.name},expiresAt:issued.expiresAt,token:secret}
@@ -89,6 +90,7 @@ export class PilotAccounts extends DurableObject {
     const cleaned=callsign(typeof rawName==='string'?rawName.slice(0,16):'')??fallbackPilotName()
     const secret=token()
     const issued=this.db.issueGoogle({sub,defaultName:cleaned,createHandle:randomHandle},await hash(secret),Date.now())
+    if(issued?.banned)return {error:'banned',reason:issued.reason,expires:issued.expires}
     if(!issued)return {error:'unavailable'}
     await this.#notify(issued.removed)
     return {pilot:{name:issued.name},expiresAt:issued.expiresAt,token:secret,created:issued.created}
@@ -110,14 +112,25 @@ export class PilotAccounts extends DurableObject {
 
   admit(digest,shard,followRoom) {
     if(!validShard(shard)||!isToken(digest))return null
+    const now=Date.now()
+    const cfg=this.db.getConfig(now)
+    if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
+    const isPvpShard=followRoom==='pvp'||shard.startsWith('v2/pvp/')||shard.startsWith('v3/pvp/')
+    const isPublicShard=!shard.startsWith('invite/')&&!shard.startsWith('v2/invite/')
+    if(cfg.pausePvp&&isPvpShard)return {error:'paused',message:'PvP is temporarily paused.'}
+    if(cfg.pauseMatchmaking&&isPublicShard)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
     const mode = followRoom && validFlightShard(followRoom, shard) ? followRoom : undefined
-    return this.db.session(digest,Date.now(),shard,mode)
+    return this.db.session(digest,now,shard,mode)
   }
 
   admitFollow(digest,code) {
     if(!isFollow(code)||!isToken(digest))return {error:'expired_follow'}
+    const now=Date.now()
+    const cfg=this.db.getConfig(now)
+    if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
     const mode = followMode(code)
-    const result = this.db.resolveFollow(digest,code,mode,Date.now())
+    if(cfg.pausePvp&&mode==='pvp')return {error:'paused',message:'PvP is temporarily paused.'}
+    const result = this.db.resolveFollow(digest,code,mode,now)
     if(result && !result.error && !validFlightShard(result.room,result.shard)) return {error:'expired_follow'}
     return result
   }
@@ -135,6 +148,56 @@ export class PilotAccounts extends DurableObject {
   async logout(digest) {
     await this.#notify(this.db.drop(digest))
     return {pilot:null}
+  }
+
+  // Internal GM Live Ops RPCs (never exposed on HTTP fetch).
+  gmOverview() {
+    const now=Date.now()
+    return {...this.db.overview(now),config:this.db.getConfig(now)}
+  }
+
+  gmSearchPilots(q='',limit=30) {
+    return this.db.searchPilots(q,limit,Date.now())
+  }
+
+  async gmBanPilot(handle,reason,actor,durationMs=null) {
+    const res=this.db.banPilot({handle,reason,actor,durationMs},Date.now())
+    if(res?.ok&&res.removed?.length)await this.#notify(res.removed)
+    return res
+  }
+
+  gmUnbanPilot(handle,reason,actor) {
+    return this.db.unbanPilot({handle,reason,actor},Date.now())
+  }
+
+  async gmForceLogout(handle,reason,actor) {
+    const res=this.db.forceLogoutPilot({handle,reason,actor},Date.now())
+    if(res?.ok&&res.removed?.length)await this.#notify(res.removed)
+    return res
+  }
+
+  gmGetConfig() {
+    return this.db.getConfig(Date.now())
+  }
+
+  gmSetConfig(patch,actor,reason) {
+    return this.db.setConfig(patch,{actor,reason},Date.now())
+  }
+
+  gmListAudit(limit=100) {
+    return this.db.listAudit(limit)
+  }
+
+  gmRecordAudit(entry) {
+    return this.db.recordAudit(entry,Date.now())
+  }
+
+  gmNoteRoom(info) {
+    return this.db.upsertActiveRoom(info,Date.now())
+  }
+
+  gmListRooms() {
+    return this.db.listActiveRooms(Date.now())
   }
 
   #telemetry() {

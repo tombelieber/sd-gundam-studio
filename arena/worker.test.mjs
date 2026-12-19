@@ -553,3 +553,35 @@ test('60 Hz flight sends binary snapshots and private receipts alongside legacy 
     assert.equal(room.state,null)
   }
 })
+
+test('BattleRoom GM RPCs snapshot players, broadcast notices, kick, reset damage, and drain', async t => {
+  const {open, shards, advance} = harness(t)
+  const p1 = await open('flight', 'Lead', 'L'.repeat(43))
+  const p2 = await open('flight', 'Wing', 'W'.repeat(43))
+  p1.hello()
+  p2.hello()
+  const shard = shards.get('v2/flight/0/0')
+  const room = shard.matches.get('flight')
+  room.state.damageChunks = [[111, 20], [521, 15]]
+
+  const snap = shard.gmSnapshot()
+  assert.equal(snap.matches.length, 1)
+  assert.equal(snap.matches[0].occupied, 2)
+  assert.equal(snap.matches[0].damagedChunks, 2)
+  assert.deepEqual(snap.matches[0].players.map(p => p.name).sort(), ['Lead', 'Wing'])
+
+  assert.equal(shard.gmBroadcast('Maintenance in 5m').delivered, 2)
+  assert.deepEqual(p1.packets.at(-1), ['notice', 'Maintenance in 5m'])
+
+  assert.deepEqual(shard.gmResetWorld('flight'), {ok: true, room: 'flight'})
+  assert.deepEqual(room.state.damageChunks, [])
+
+  assert.deepEqual(shard.gmKick('W'.repeat(43), 'Rule violation'), {kicked: 1})
+  assert.equal(p2.reason, 'Rule violation')
+  assert.equal(shard.gmSnapshot().matches[0].occupied, 1)
+
+  advance(17)
+  assert.deepEqual(shard.gmDrain('flight', 'Patching'), {dropped: 1})
+  assert.equal(p1.reason, 'Patching')
+  assert.equal(shard.matches.size, 0)
+})

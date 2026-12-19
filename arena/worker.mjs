@@ -87,6 +87,7 @@ export class BattleRoom extends DurableObject {
   }
 
   matches = new Map()
+  shardKey = ''
 
   // Each ticket expires within five seconds, covering an upgrade racing logout.
   revoked = new Map()
@@ -99,6 +100,94 @@ export class BattleRoom extends DurableObject {
       }
     }
     this.prune()
+  }
+
+  // Internal GM Live Ops RPCs (never exposed via HTTP fetch).
+  gmSnapshot() {
+    const matches = []
+    for (const match of this.matches.values()) {
+      const players = []
+      for (const s of match.sessions.values()) {
+        if (s.id !== -1) {
+          players.push({
+            id: s.id,
+            handle: s.pilot.id,
+            name: s.pilot.name,
+            colo: s.pilot.colo || '',
+            region: s.pilot.region || '',
+            joinedAt: s.joinedAt || s.last
+          })
+        }
+      }
+      const mode = match.flight ? (isPvp(match.name) ? 'pvp' : 'flight')
+        : isClash(match.name) ? 'clash' : isRelay(match.name) ? 'relay' : 'deck'
+      const damagedChunks = match.state?.damageChunks?.length ?? 0
+      matches.push({
+        room: match.name,
+        mode,
+        occupied: match.sessions.size,
+        softCap: match.softCap,
+        hardCap: match.hardCap,
+        damagedChunks,
+        damagePct: Math.min(100, Math.round((damagedChunks / 500) * 100)),
+        players
+      })
+    }
+    return { shard: this.shardKey, matches }
+  }
+
+  gmKick(target, reason = 'Removed by GM') {
+    let kicked = 0
+    const cleanReason = String(reason || 'Removed by GM').slice(0, 120)
+    for (const match of this.matches.values()) {
+      for (const hold of [...match.sessions.values()]) {
+        if (hold.pilot.id === target || hold.pilot.session === target) {
+          match.send(hold, JSON.stringify(['error', cleanReason]))
+          match.drop(hold, cleanReason)
+          kicked++
+        }
+      }
+    }
+    return { kicked }
+  }
+
+  gmResetWorld(roomName) {
+    const match = this.matches.get(roomName)
+    if (!match || !match.state) return { ok: false, error: 'not_found' }
+    match.state.damageChunks = []
+    if (match.ledger) match.ledger.persist([], Date.now(), true)
+    match.reportPresence?.(true)
+    return { ok: true, room: roomName }
+  }
+
+  gmDrain(roomName, reason = 'Server maintenance') {
+    let dropped = 0
+    const cleanReason = String(reason || 'Server maintenance').slice(0, 120)
+    const targets = roomName ? [this.matches.get(roomName)].filter(Boolean) : [...this.matches.values()]
+    for (const match of targets) {
+      for (const hold of [...match.sessions.values()]) {
+        match.send(hold, JSON.stringify(['error', cleanReason]))
+        match.drop(hold, cleanReason)
+        dropped++
+      }
+    }
+    return { dropped }
+  }
+
+  gmBroadcast(message) {
+    const clean = String(message || '').trim().slice(0, 160)
+    if (!clean) return { delivered: 0 }
+    let delivered = 0
+    const frame = JSON.stringify(['notice', clean])
+    for (const match of this.matches.values()) {
+      for (const hold of match.sessions.values()) {
+        if (hold.id !== -1) {
+          match.send(hold, frame)
+          delivered++
+        }
+      }
+    }
+    return { delivered }
   }
 
   prune() {
@@ -121,6 +210,7 @@ export class BattleRoom extends DurableObject {
       return new Response(null, {status: 400})
     }
     if (initial && !validTag(pilot.binding)) return new Response(null, {status: 401})
+    if (pilot.shard && !this.shardKey) this.shardKey = pilot.shard
     let match = this.matches.get(name)
     if (!match) {
       if (this.matches.size >= roomsPerShard) return new Response(null, {status: 429})
@@ -128,7 +218,8 @@ export class BattleRoom extends DurableObject {
       match = new MatchRoom(name, () => this.matches.delete(name), {
         limits,
         ctx: this.ctx,
-        env: this.env
+        env: this.env,
+        shardKey: this.shardKey
       })
       this.matches.set(name, match)
     }
@@ -155,8 +246,10 @@ class MatchRoom {
     this.inputRate = this.flight ? 75 : inputsPerSecond
     this.onEmpty = onEmpty
     this.slots = Array(this.hardCap).fill(null)
+    this.shardKey = opts.shardKey || ''
     this.ledger = this.flight ? createWorldDamage(this.ctx?.storage, name, this.env) : null
     this.interest = this.openWorld ? createInterestManager(this.hardCap) : null
+    this.presenceTimer = null
   }
 
   sessions = new Map()
@@ -165,6 +258,41 @@ class MatchRoom {
   timer
   persistTimer
   nextTick = 0
+
+  reportPresence(immediate = false) {
+    if (!this.env?.PILOTS || !this.shardKey) return
+    const push = () => {
+      this.presenceTimer = null
+      const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'flight')
+        : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : 'deck'
+      let region = 'apac'
+      for (const s of this.sessions.values()) { if (s.pilot?.region) { region = s.pilot.region; break } }
+      const damaged = this.state?.damageChunks?.length ?? 0
+      const info = {
+        shard: this.shardKey,
+        room: this.name,
+        mode,
+        region,
+        players: this.sessions.size,
+        softCap: this.softCap,
+        hardCap: this.hardCap,
+        damagePct: Math.min(100, Math.round((damaged / 500) * 100))
+      }
+      try {
+        const ns = this.env.PILOTS
+        const stub = ns.get(ns.idFromName('accounts/https://sd-gundam-studio.tomtang3.ai'), {locationHint: 'apac'})
+        const p = stub.gmNoteRoom?.(info)
+        if (p && typeof p.catch === 'function') p.catch(() => {})
+        if (p && typeof this.ctx?.waitUntil === 'function') this.ctx.waitUntil(p)
+      } catch {}
+    }
+    if (immediate) {
+      if (this.presenceTimer) { clearTimeout(this.presenceTimer); this.presenceTimer = null }
+      push()
+      return
+    }
+    if (!this.presenceTimer) this.presenceTimer = setTimeout(push, 2000)
+  }
 
   admissionLimit(pilot) {
     if (!this.openWorld) return this.hardCap
@@ -239,7 +367,10 @@ class MatchRoom {
         this.publishedDamage = []
       }
     }
-    if (!this.sessions.size) this.onEmpty()
+    if (!this.sessions.size) {
+      this.reportPresence(true)
+      this.onEmpty()
+    } else this.reportPresence(false)
     try {
       session.socket.close(reason ? 1008 : 1000, reason)
     } catch {
@@ -320,9 +451,11 @@ class MatchRoom {
     if (id < 0 || id >= this.slots.length) return this.reject(session, 'Room full')
     join(this.state, id, role, pilot.name)
     session.id = id
+    session.joinedAt = now
     session.controls = controls(this.state.players[id])
     session.receipts = shotReceipts()
     this.slots[id] = session
+    this.reportPresence(this.sessions.size === 1)
     if (fast) session.echo = role
     const colo = ingressColo(pilot.colo)
     const readyMsg = !fast

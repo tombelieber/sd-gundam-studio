@@ -16,7 +16,7 @@ export function createRoom(relay = false, region) {
   return (relay ? 'air-' : '') + prefix + invite
 }
 
-export async function connect({room = 'quick', role = 0, binding, region, binary = false, onReady, onFrame, onClose, signal}) {
+export async function connect({room = 'quick', role = 0, binding, region, binary = false, onReady, onFrame, onClose, onNotice, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const flight = isFlight(room), pvp = isPvp(room)
   const relay = isRelay(room)
@@ -146,7 +146,7 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
         } else {
           ;[ack, body, extra, actual, meta] = JSON.parse(event.data)
         }
-        if (id !== -1 && ack !== 'error') {
+        if (id !== -1 && ack !== 'error' && ack !== 'notice') {
           frame ??= decodeFrame(body, damageChunks)
           if (!!frame.shared !== flight || !!frame.pvp !== pvp || !!frame.relay !== relay ||
               !!frame.clash !== clash || (flight && frame.players[id]?.id !== id) || frame.players[id]?.vacant) {
@@ -159,6 +159,10 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
         return finish('Incompatible arena version')
       }
       if (ack === 'error') return finish(body)
+      if (ack === 'notice') {
+        if (typeof body === 'string') onNotice?.(body)
+        return
+      }
       if (id === -1) {
         if (ack !== 'ready' || !Number.isInteger(body) || body < 0 || body >= maxSeats) {
           return finish('Incompatible arena version')

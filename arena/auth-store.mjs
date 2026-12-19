@@ -37,7 +37,20 @@ export function createStore(storage) {
       'owner_session TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,'+
       'expires INTEGER NOT NULL) STRICT;'+
     'CREATE INDEX IF NOT EXISTS follow_owner ON follow_tokens(owner_session,room,shard);'+
-    'CREATE INDEX IF NOT EXISTS follow_deadline ON follow_tokens(expires)'
+    'CREATE INDEX IF NOT EXISTS follow_deadline ON follow_tokens(expires);'+
+    'CREATE TABLE IF NOT EXISTS bans ('+
+      'handle TEXT PRIMARY KEY, name TEXT NOT NULL, reason TEXT NOT NULL,'+
+      'actor TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER) STRICT;'+
+    'CREATE TABLE IF NOT EXISTS gm_config ('+
+      'key TEXT PRIMARY KEY, value TEXT NOT NULL, updated INTEGER NOT NULL, actor TEXT NOT NULL) STRICT;'+
+    'CREATE TABLE IF NOT EXISTS gm_audit ('+
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, actor TEXT NOT NULL,'+
+      'action TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, details TEXT NOT NULL) STRICT;'+
+    'CREATE INDEX IF NOT EXISTS gm_audit_ts ON gm_audit(ts DESC);'+
+    'CREATE TABLE IF NOT EXISTS active_rooms ('+
+      'shard TEXT PRIMARY KEY, room TEXT NOT NULL, mode TEXT NOT NULL, region TEXT NOT NULL,'+
+      'players INTEGER NOT NULL, soft_cap INTEGER NOT NULL, hard_cap INTEGER NOT NULL,'+
+      'damage_pct INTEGER NOT NULL, updated INTEGER NOT NULL) STRICT'
   )
   try{storage.sql.exec("ALTER TABLE credentials ADD COLUMN provider TEXT NOT NULL DEFAULT 'passkey'")}catch{}
 
@@ -71,6 +84,23 @@ export function createStore(storage) {
       'RETURNING challenge,handle,name',flow,purpose,origin,now)
   }
 
+  function activeBan(handle,now) {
+    query('DELETE FROM bans WHERE expires IS NOT NULL AND expires<=?',now)
+    return first('SELECT handle,name,reason,actor,created,expires FROM bans WHERE handle=?',handle)??null
+  }
+
+  function recordAudit({actor,action,target,reason,details},now=Date.now()) {
+    const cleanActor=String(actor||'system').slice(0,120)
+    const cleanAction=String(action||'unknown').slice(0,48)
+    const cleanTarget=String(target||'').slice(0,160)
+    const cleanReason=String(reason||'').slice(0,200)
+    const cleanDetails=typeof details==='string'?details.slice(0,1000):JSON.stringify(details??{}).slice(0,1000)
+    return first(
+      'INSERT INTO gm_audit(ts,actor,action,target,reason,details) VALUES(?,?,?,?,?,?) RETURNING *',
+      now,cleanActor,cleanAction,cleanTarget,cleanReason,cleanDetails
+    )
+  }
+
   function find(id) {
     const row=first("SELECT * FROM credentials WHERE id=? AND provider='passkey'",id)
     if(row)return {id,handle:row.handle,name:row.name,publicKey:new Uint8Array(row.public_key),counter:row.counter}
@@ -80,6 +110,10 @@ export function createStore(storage) {
   // advanced the counter before this transaction starts. Compare on write too.
   function issue(key,register,hash,now) {
     return tx(()=>{
+      if(!register){
+        const ban=activeBan(key.handle,now)
+        if(ban)return {banned:true,reason:ban.reason,expires:ban.expires}
+      }
       const ok=register
         ?first("INSERT INTO credentials(id,handle,name,public_key,counter,provider) VALUES(?,?,?,?,?,'passkey') ON CONFLICT DO NOTHING RETURNING id",
           key.id,key.handle,key.name,new Uint8Array(key.publicKey).buffer,key.counter)
@@ -98,12 +132,16 @@ export function createStore(storage) {
   function issueGoogle({sub,defaultName,createHandle},hash,now) {
     const id='google:'+sub
     return tx(()=>{
-      let row=first("SELECT id,name FROM credentials WHERE id=? AND provider='google'",id)
+      let row=first("SELECT id,handle,name FROM credentials WHERE id=? AND provider='google'",id)
       const created=!row
       if(!row){
+        const handle=createHandle()
         query("INSERT INTO credentials(id,handle,name,public_key,counter,provider) VALUES(?,?,?,?,0,'google')",
-          id,createHandle(),defaultName,new Uint8Array(0))
-        row={id,name:defaultName}
+          id,handle,defaultName,new Uint8Array(0))
+        row={id,handle,name:defaultName}
+      }else{
+        const ban=activeBan(row.handle,now)
+        if(ban)return {banned:true,reason:ban.reason,expires:ban.expires}
       }
       const removed=query('DELETE FROM sessions WHERE token_hash IN ('+
         'SELECT token_hash FROM sessions WHERE credential=? ORDER BY created DESC,token_hash DESC LIMIT -1 OFFSET ?) '+
@@ -130,6 +168,7 @@ export function createStore(storage) {
       const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
         'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
       if(!row)return null
+      if(activeBan(row.id,now))return null
       let renewed=false
       const nextExpiry=now+sessionSeconds*1000
       if(!shard && nextExpiry-row.expiresAt>=renewThresholdMs){
@@ -173,6 +212,7 @@ export function createStore(storage) {
       const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
         'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
       if(!row)return null
+      if(activeBan(row.id,now))return null
       const shards=JSON.parse(row.shards)
       if(!shards.includes(target.shard)){
         shards.push(target.shard)
@@ -185,5 +225,224 @@ export function createStore(storage) {
   function drop(hash) {
     return query('DELETE FROM sessions WHERE token_hash=? RETURNING token_hash,shards',hash)
   }
-  return {begin,checkRate,consume,find,issue,issueGoogle,rename,session,resolveFollow,drop}
+
+  function parseJsonSafe(raw,fallback) {
+    try{return JSON.parse(raw)}catch{return fallback}
+  }
+
+  function getConfig(now=Date.now()) {
+    const rows=query('SELECT key,value,updated,actor FROM gm_config')
+    const out={
+      maintenance:{enabled:false,message:''},
+      pauseMatchmaking:false,
+      pausePvp:false,
+      broadcast:null,
+      updatedAt:0,
+      updatedBy:''
+    }
+    for(const r of rows){
+      if(r.updated>out.updatedAt){out.updatedAt=r.updated;out.updatedBy=r.actor}
+      if(r.key==='maintenance'){
+        const val=parseJsonSafe(r.value,null)
+        if(val&&typeof val==='object')out.maintenance={enabled:!!val.enabled,message:String(val.message||'').slice(0,160)}
+      }else if(r.key==='pause_matchmaking'){
+        out.pauseMatchmaking=r.value==='true'
+      }else if(r.key==='pause_pvp'){
+        out.pausePvp=r.value==='true'
+      }else if(r.key==='broadcast'){
+        const val=parseJsonSafe(r.value,null)
+        if(val&&typeof val==='object'&&val.message&&(!val.expires||val.expires>now)){
+          out.broadcast={id:String(val.id||''),message:String(val.message).slice(0,160),expires:val.expires??null}
+        }
+      }
+    }
+    return out
+  }
+
+  function setConfig(patch,{actor,reason},now=Date.now()) {
+    return tx(()=>{
+      const changes={}
+      const write=(k,v)=>query(
+        'INSERT INTO gm_config(key,value,updated,actor) VALUES(?,?,?,?) '+
+        'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated=excluded.updated,actor=excluded.actor',
+        k,v,now,String(actor||'gm').slice(0,120)
+      )
+      if(patch.maintenance&&typeof patch.maintenance==='object'){
+        const val={enabled:!!patch.maintenance.enabled,message:String(patch.maintenance.message||'').slice(0,160)}
+        write('maintenance',JSON.stringify(val))
+        changes.maintenance=val
+      }
+      if(typeof patch.pauseMatchmaking==='boolean'){
+        write('pause_matchmaking',patch.pauseMatchmaking?'true':'false')
+        changes.pauseMatchmaking=patch.pauseMatchmaking
+      }
+      if(typeof patch.pausePvp==='boolean'){
+        write('pause_pvp',patch.pausePvp?'true':'false')
+        changes.pausePvp=patch.pausePvp
+      }
+      if(patch.broadcast===null){
+        query("DELETE FROM gm_config WHERE key='broadcast'")
+        changes.broadcast=null
+      }else if(patch.broadcast&&typeof patch.broadcast==='object'&&typeof patch.broadcast.message==='string'){
+        const msg=patch.broadcast.message.trim().slice(0,160)
+        if(msg){
+          const ttlMs=Number.isFinite(patch.broadcast.ttlMs)?Math.max(60_000,Math.min(7*86400_000,patch.broadcast.ttlMs)):3600_000
+          const val={id:String(Date.now()),message:msg,expires:now+ttlMs}
+          write('broadcast',JSON.stringify(val))
+          changes.broadcast=val
+        }
+      }
+      recordAudit({actor,action:'config_update',target:'global',reason,details:changes},now)
+      return getConfig(now)
+    })
+  }
+
+  function searchPilots(q='',limit=30,now=Date.now()) {
+    const cap=Math.max(1,Math.min(100,Math.floor(Number(limit)||30)))
+    query('DELETE FROM bans WHERE expires IS NOT NULL AND expires<=?',now)
+    const term=String(q||'').trim().toLowerCase()
+    const rows=term
+      ?query(
+        'SELECT c.handle,c.name,c.provider,b.reason AS ban_reason,b.expires AS ban_expires,'+
+        'COUNT(CASE WHEN s.expiry>? THEN 1 END) AS active_sessions,'+
+        'MAX(CASE WHEN s.expiry>? THEN s.created END) AS last_created,'+
+        "GROUP_CONCAT(CASE WHEN s.expiry>? THEN s.shards END,'|') AS shards_joined "+
+        'FROM credentials c LEFT JOIN sessions s ON s.credential=c.id LEFT JOIN bans b ON b.handle=c.handle '+
+        'WHERE LOWER(c.name) LIKE ? OR LOWER(c.handle) LIKE ? OR LOWER(c.provider) LIKE ? '+
+        'GROUP BY c.id ORDER BY active_sessions DESC,last_created DESC,c.name ASC LIMIT ?',
+        now,now,now,'%'+term+'%','%'+term+'%','%'+term+'%',cap
+      )
+      :query(
+        'SELECT c.handle,c.name,c.provider,b.reason AS ban_reason,b.expires AS ban_expires,'+
+        'COUNT(CASE WHEN s.expiry>? THEN 1 END) AS active_sessions,'+
+        'MAX(CASE WHEN s.expiry>? THEN s.created END) AS last_created,'+
+        "GROUP_CONCAT(CASE WHEN s.expiry>? THEN s.shards END,'|') AS shards_joined "+
+        'FROM credentials c LEFT JOIN sessions s ON s.credential=c.id LEFT JOIN bans b ON b.handle=c.handle '+
+        'GROUP BY c.id ORDER BY (b.handle IS NOT NULL) DESC,active_sessions DESC,last_created DESC,c.name ASC LIMIT ?',
+        now,now,now,cap
+      )
+    return rows.map(r=>{
+      const shards=new Set()
+      if(typeof r.shards_joined==='string'){
+        for(const part of r.shards_joined.split('|')){
+          const arr=parseJsonSafe(part,[])
+          if(Array.isArray(arr))for(const k of arr)shards.add(k)
+        }
+      }
+      return {
+        handle:r.handle,
+        name:r.name,
+        provider:r.provider,
+        activeSessions:Number(r.active_sessions||0),
+        shards:[...shards],
+        banned:r.ban_reason!=null,
+        banReason:r.ban_reason??null,
+        banExpires:r.ban_expires??null,
+        lastCreated:r.last_created??null
+      }
+    })
+  }
+
+  function listActiveSessions(limit=50,now=Date.now()) {
+    const cap=Math.max(1,Math.min(100,Math.floor(Number(limit)||50)))
+    const rows=query(
+      'SELECT c.handle,c.name,c.provider,s.created,s.expiry,s.shards FROM sessions s '+
+      'JOIN credentials c ON c.id=s.credential WHERE s.expiry>? ORDER BY s.created DESC LIMIT ?',
+      now,cap
+    )
+    return rows.map(r=>({
+      handle:r.handle,
+      name:r.name,
+      provider:r.provider,
+      created:r.created,
+      expiry:r.expiry,
+      shards:parseJsonSafe(r.shards,[])
+    }))
+  }
+
+  function banPilot({handle,reason,actor,durationMs=null},now=Date.now()) {
+    return tx(()=>{
+      const pilot=first('SELECT id,handle,name FROM credentials WHERE handle=?',handle)
+      if(!pilot)return {error:'not_found'}
+      const expires=Number.isFinite(durationMs)&&durationMs>0?now+Math.floor(durationMs):null
+      const cleanReason=String(reason||'GM action').slice(0,200)
+      query(
+        'INSERT INTO bans(handle,name,reason,actor,created,expires) VALUES(?,?,?,?,?,?) '+
+        'ON CONFLICT(handle) DO UPDATE SET name=excluded.name,reason=excluded.reason,actor=excluded.actor,created=excluded.created,expires=excluded.expires',
+        pilot.handle,pilot.name,cleanReason,String(actor||'gm').slice(0,120),now,expires
+      )
+      const removed=query('DELETE FROM sessions WHERE credential=? RETURNING token_hash,shards',pilot.id)
+      recordAudit({actor,action:'ban_pilot',target:`${pilot.name} (${pilot.handle.slice(0,8)})`,reason:cleanReason,details:{handle:pilot.handle,expires,revokedSessions:removed.length}},now)
+      return {ok:true,removed,name:pilot.name,expires}
+    })
+  }
+
+  function unbanPilot({handle,reason,actor},now=Date.now()) {
+    return tx(()=>{
+      const deleted=first('DELETE FROM bans WHERE handle=? RETURNING handle,name',handle)
+      if(!deleted)return {error:'not_found'}
+      recordAudit({actor,action:'unban_pilot',target:`${deleted.name} (${deleted.handle.slice(0,8)})`,reason,details:{handle:deleted.handle}},now)
+      return {ok:true,name:deleted.name}
+    })
+  }
+
+  function forceLogoutPilot({handle,reason,actor},now=Date.now()) {
+    return tx(()=>{
+      const pilot=first('SELECT id,handle,name FROM credentials WHERE handle=?',handle)
+      if(!pilot)return {error:'not_found'}
+      const removed=query('DELETE FROM sessions WHERE credential=? RETURNING token_hash,shards',pilot.id)
+      recordAudit({actor,action:'force_logout',target:`${pilot.name} (${pilot.handle.slice(0,8)})`,reason,details:{handle:pilot.handle,revokedSessions:removed.length}},now)
+      return {ok:true,removed,name:pilot.name}
+    })
+  }
+
+  function upsertActiveRoom(info,now=Date.now()) {
+    if(!info||typeof info.shard!=='string')return false
+    if((info.players??0)<=0){
+      query('DELETE FROM active_rooms WHERE shard=? AND room=?',info.shard,String(info.room||''))
+      return true
+    }
+    query(
+      'INSERT INTO active_rooms(shard,room,mode,region,players,soft_cap,hard_cap,damage_pct,updated) '+
+      'VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(shard) DO UPDATE SET '+
+      'room=excluded.room,mode=excluded.mode,region=excluded.region,players=excluded.players,'+
+      'soft_cap=excluded.soft_cap,hard_cap=excluded.hard_cap,damage_pct=excluded.damage_pct,updated=excluded.updated',
+      info.shard,String(info.room||''),String(info.mode||''),String(info.region||''),
+      Math.max(0,Math.floor(info.players||0)),Math.max(0,Math.floor(info.softCap||10)),
+      Math.max(0,Math.floor(info.hardCap||10)),Math.max(0,Math.min(100,Math.floor(info.damagePct||0))),now
+    )
+    return true
+  }
+
+  function listActiveRooms(now=Date.now()) {
+    query('DELETE FROM active_rooms WHERE updated<?',now-300_000)
+    return query('SELECT shard,room,mode,region,players,soft_cap AS softCap,hard_cap AS hardCap,damage_pct AS damagePct,updated FROM active_rooms ORDER BY players DESC,updated DESC')
+  }
+
+  function listAudit(limit=100) {
+    const cap=Math.max(1,Math.min(200,Math.floor(Number(limit)||100)))
+    return query('SELECT id,ts,actor,action,target,reason,details FROM gm_audit ORDER BY id DESC LIMIT ?',cap)
+  }
+
+  function overview(now=Date.now()) {
+    query('DELETE FROM bans WHERE expires IS NOT NULL AND expires<=?',now)
+    query('DELETE FROM active_rooms WHERE updated<?',now-300_000)
+    const totalPilots=Number(first('SELECT COUNT(*) AS n FROM credentials')?.n||0)
+    const activeSessions=Number(first('SELECT COUNT(*) AS n FROM sessions WHERE expiry>?',now)?.n||0)
+    const activeBans=Number(first('SELECT COUNT(*) AS n FROM bans')?.n||0)
+    const rooms=query('SELECT COUNT(*) AS rooms,COALESCE(SUM(players),0) AS ccu FROM active_rooms')[0]
+    return {
+      totalPilots,
+      activeSessions,
+      activeBans,
+      activeRooms:Number(rooms?.rooms||0),
+      estimatedCcu:Number(rooms?.ccu||0)
+    }
+  }
+
+  return {
+    begin,checkRate,consume,find,issue,issueGoogle,rename,session,resolveFollow,drop,
+    activeBan,recordAudit,getConfig,setConfig,searchPilots,listActiveSessions,
+    banPilot,unbanPilot,forceLogoutPilot,upsertActiveRoom,listActiveRooms,listAudit,overview
+  }
 }

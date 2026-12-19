@@ -10,7 +10,11 @@ const ALLOWED_EVENTS = new Set([
   'auth_completed',
   'auth_failed',
   'room_joined',
+  'room_join_failed',
+  'play_milestone',
+  'session_summary',
   'invite_copied',
+  'invite_landed',
   'boot_error'
 ])
 
@@ -26,7 +30,17 @@ const ALLOWED_PROPS = new Set([
   'provider',
   'reason',
   'region',
-  'private_room'
+  'private_room',
+  'multiplayer',
+  'room_players',
+  'room_peak_players',
+  'play_sec',
+  'smooth',
+  'had_freeze',
+  'leave_reason',
+  'actions',
+  'invite_kind',
+  'milestone'
 ])
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -78,6 +92,7 @@ function sanitizeProps(raw) {
   for (const [k, v] of Object.entries(raw)) {
     if (!ALLOWED_PROPS.has(k)) continue
     if (typeof v === 'boolean') out[k] = v
+    else if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 86400) out[k] = v
     else if (typeof v === 'string' && SAFE_STR_RE.test(v)) out[k] = v
   }
   return out

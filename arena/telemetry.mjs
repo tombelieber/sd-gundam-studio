@@ -1,9 +1,6 @@
 import { HttpError, readBody, reply } from './auth-scope.mjs'
 import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
-import { WINDOWS } from './telemetry-store.mjs'
-import { renderMonitorHtml } from './monitor-page.mjs'
-import { verifyMonitorAccess } from './telemetry-access.mjs'
 
 const KINDS = new Set(['heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
 const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
@@ -117,35 +114,6 @@ export async function telemetryRequest(request, env) {
     const url = new URL(request.url)
     const path = url.pathname
 
-    if (path === '/monitor') {
-      const site = checkTelemetrySite(request, 'GET', true)
-      const access = await verifyMonitorAccess(request, env, site.local)
-      if (!access.ok) return denyAccess(access.status)
-      if (site.url.search || request.headers.has('Upgrade')) throw new HttpError(400)
-      const bytes = crypto.getRandomValues(new Uint8Array(18))
-      const nonce = btoa(String.fromCharCode(...bytes))
-      const csp = [
-        "default-src 'none'",
-        "frame-ancestors 'none'",
-        "base-uri 'none'",
-        "script-src 'nonce-" + nonce + "'",
-        "style-src 'nonce-" + nonce + "'",
-        "connect-src 'self' ws: wss:",
-        "img-src 'self' data:",
-        "font-src 'self'"
-      ].join('; ')
-      return new Response(renderMonitorHtml(nonce, site.url.origin), {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'X-Content-Type-Options': 'nosniff',
-          'Referrer-Policy': 'no-referrer',
-          'Content-Security-Policy': csp
-        }
-      })
-    }
-
     if (path === '/telemetry/report') {
       const site = checkTelemetrySite(request, 'POST')
       if (site.url.search || request.headers.has('Upgrade')) throw new HttpError(400)
@@ -161,32 +129,7 @@ export async function telemetryRequest(request, env) {
       return reply({ ok: true, id: result.event?.id ?? null }, 202)
     }
 
-    if (path === '/telemetry/summary') {
-      const site = checkTelemetrySite(request, 'GET')
-      const access = await verifyMonitorAccess(request, env, site.local)
-      if (!access.ok) return denyAccess(access.status)
-      if (request.headers.has('Upgrade')) throw new HttpError(400)
-      const win = site.url.searchParams.get('window') || '24h'
-      if (!Object.hasOwn(WINDOWS, win) || site.url.searchParams.size > 1 || (site.url.searchParams.size === 1 && !site.url.searchParams.has('window'))) {
-        throw new HttpError(400)
-      }
-      const data = await telemetryObject(env, site.url.origin).queryTelemetry(win)
-      return reply(data, 200)
-    }
-
-    if (path === '/telemetry/stream') {
-      const site = checkTelemetrySite(request, 'GET')
-      const access = await verifyMonitorAccess(request, env, site.local)
-      if (!access.ok) return denyAccess(access.status)
-      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
-        return new Response('WebSocket required', { status: 426 })
-      }
-      if (request.headers.get('Origin') !== site.url.origin) return new Response('Forbidden', { status: 403 })
-      const win = site.url.searchParams.get('window') || '24h'
-      if (!Object.hasOwn(WINDOWS, win)) throw new HttpError(400)
-      return telemetryObject(env, site.url.origin).fetch(request)
-    }
-
+    // Read/monitor surfaces moved to the dedicated internal GM portal via DO RPC.
     throw new HttpError(404)
   } catch (error) {
     if (error instanceof HttpError) return reply({ error: 'invalid' }, error.status)
