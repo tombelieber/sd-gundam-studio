@@ -407,7 +407,7 @@ test('GET /auth/session, POST /auth/logout, and passkey verify handle guest cook
   assert.ok(verCookies.some(c => c.startsWith('__Host-Pilot-Guest=; Max-Age=0')))
 })
 
-test('guest cookie admits ONLY public /battle/flight and fails closed (401) on PvP, 5v5, private rooms, follow invites, and profile rename', async () => {
+test('guest cookie admits ONLY public open-world /battle/flight and /battle/pvp and fails closed (401) on 5v5, private rooms, follow invites, and profile rename', async () => {
   const guestToken = '8'.repeat(64)
   const guestCookieStr = '__Host-Pilot-Guest=' + guestToken
   let forwarded = null
@@ -417,8 +417,9 @@ test('guest cookie admits ONLY public /battle/flight and fails closed (401) on P
       get: () => ({
         admit: async () => null,
         admitFollow: async () => null,
-        admitGuest: async (_hash, shard) => {
-          assert.match(shard, /^v[23]\/flight\//)
+        admitGuest: async (_hash, shard, mode) => {
+          assert.ok(mode === 'flight' || mode === 'pvp')
+          assert.match(shard, new RegExp(`^v[23]\\/${mode}\\/`))
           return {id: 'G'.repeat(43), name: 'Guest 5555', expiresAt: Date.now() + 60_000, guest: true}
         },
         rename: async () => assert.fail('guest must never reach rename')
@@ -435,29 +436,30 @@ test('guest cookie admits ONLY public /battle/flight and fails closed (401) on P
     }
   }
 
-  // Positive: /battle/flight admits guest and passes readEntry() with guest: true
-  const flightReq = room('flight?v=3&role=0&ow=1', {Cookie: guestCookieStr})
-  const flightRes = await worker.fetch(flightReq, guestEnv)
-  assert.equal(flightRes.status, 200)
-  assert.ok(forwarded)
-  const parsedEntry = readEntry(forwarded)
-  assert.ok(parsedEntry)
-  assert.equal(parsedEntry.guest, true)
-  assert.equal(parsedEntry.name, 'Guest 5555')
+  // Positive: /battle/flight and /battle/pvp admit guest and pass readEntry() with guest: true
+  for (const openPath of ['flight?v=3&role=0&ow=1', 'pvp?v=3&role=0&ow=1']) {
+    forwarded = null
+    const res = await worker.fetch(room(openPath, {Cookie: guestCookieStr}), guestEnv)
+    assert.equal(res.status, 200, openPath)
+    assert.ok(forwarded)
+    const parsedEntry = readEntry(forwarded)
+    assert.ok(parsedEntry)
+    assert.equal(parsedEntry.guest, true)
+    assert.equal(parsedEntry.name, 'Guest 5555')
+  }
 
-  // Positive even when stale __Host-Pilot cookie is also present on /battle/flight
+  // Positive even when stale __Host-Pilot cookie is also present on /battle/pvp
   forwarded = null
-  const mixedRes = await worker.fetch(room('flight?v=3&role=0&ow=1', {Cookie: `${cookie}; ${guestCookieStr}`}), guestEnv)
+  const mixedRes = await worker.fetch(room('pvp?v=3&role=0&ow=1', {Cookie: `${cookie}; ${guestCookieStr}`}), guestEnv)
   assert.equal(mixedRes.status, 200)
   assert.equal(readEntry(forwarded).guest, true)
 
-  // Negative: every non-public-flight room MUST return 401 and never touch ROOMS
+  // Negative: every non-public-open-world room MUST return 401 and never touch ROOMS
   const strictEnv = {
     PILOTS: guestEnv.PILOTS,
     ROOMS: {idFromName: wrong, get: wrong}
   }
   const blockedRoutes = [
-    'pvp?v=3&role=0&ow=1',
     'quick?v=3&role=0',
     'relay?v=3&role=0',
     'clash?v=3&role=0',

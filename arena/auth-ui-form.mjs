@@ -146,8 +146,8 @@ export function inAppGuideCopy(t,platform,{passkeysOk=true,hasGoogle=false,hasSo
       ?t('In-app browsers block Passkeys and may block Google login.','內置瀏覽器會阻擋 Passkey，亦可能阻擋 Google 登入。')
       :t('In-app browsers often block Passkeys.','內置瀏覽器經常阻擋 Passkey。')
     return reason+' '+t(
-      `Tap Guest above to fly online now, or ${openStep} / copy the link below to sign in.`,
-      `直接撳上面「一鍵訪客」即可連線飛維港；如需登入開房或玩 PvP，${openStep}或複製下面連結。`
+      `Tap Guest above to fly open world PvP now, or ${openStep} / copy the link below to sign in.`,
+      `直接撳上面「一鍵訪客」即可連線打維港百人混戰 PvP；如需自訂代號或開私人房，${openStep}或複製下面連結。`
     )
   }
   const passkeyNote=passkeysOk
@@ -429,8 +429,8 @@ export function mountLogin(body,t,tools){
     nodes.push(element('div',{id:'guestClaimBanner',className:'auth-claim-card'},'',
       element('div',{className:'auth-claim-head'},'',
         element('b',{},t('Flying as '+tools.guestName,'現正使用訪客身分：'+tools.guestName)),
-        element('p',{},t('Sign in with Google or Passkey to claim a permanent callsign, host friend rooms & play PvP.',
-          '用 Google 或 Passkey 登入即可綁定永久代號、開朋友房及玩 PvP。')))))
+        element('p',{},t('Sign in with Google or Passkey to claim a permanent callsign, host private friend rooms & join 5v5 matches.',
+          '用 Google 或 Passkey 登入即可綁定永久代號、開私人朋友房及參與 5v5 對戰。')))))
   }
   nodes.push(element('p',{className:'auth-lead'},tools.reason),error,recovery)
 
@@ -446,8 +446,8 @@ export function mountLogin(body,t,tools){
     guestBtn.onclick=()=>invokeGuest(guestBtn)
     if(guestHero){
       guestHint=element('p',{id:'guestHint',className:'auth-guest-note'},
-        t('Instant multiplayer over Victoria Harbour · Sign in anytime to claim your callsign & PvP.',
-          '即刻同真人連線飛維港 · 隨時可用 Google 或 Passkey 綁定永久代號及玩 PvP。'))
+        t('Instant 100-pilot open world PvP over Victoria Harbour · Sign in anytime to claim your callsign or host private rooms.',
+          '即刻連線玩維港百人混戰 PvP · 隨時可用 Google 或 Passkey 綁定永久代號或開私人朋友房。'))
     }
   }
   if(tools.googleEnabled){

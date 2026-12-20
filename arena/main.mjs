@@ -85,6 +85,7 @@ const roomMeta=()=>{
     hardCap:info?.hardCap??session.state?.players?.length??10,
     softCap:info?.softCap??10,
     followCode:info?.followCode??null,
+    slot:info?.slot??null,
     edge:info?.edge??'',
     region:info?.region??''
   }
@@ -122,6 +123,7 @@ const controls=input(view,{
 })
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
+  joinRoom:(room,target)=>menu.join(room,target),
   networkReport:()=>session?.link?.report(),
   networkRoute:()=>session?.link?.routeInfo(),
   frameReport:()=>profiler.report(),
@@ -130,9 +132,11 @@ const menu=hangar(opts,paths,{
   status:()=>{
     const info=session?.link?.worldInfo?.()
     return {
-      online:!!session?.link,flight:session?.state?.flight,room:session?.room,
+      online:!!session?.link,flight:session?.state?.flight,pvp:!!session?.state?.pvp,room:session?.room,
       pilots:session?.state?.shared ? (session.state.activeCount ?? session.state.players.filter(p=>!p.vacant).length) : 0,
       worldCap:info?.hardCap ?? session?.state?.players?.length ?? 10,
+      worldSlot:info?.slot ?? null,
+      worldRegion:info?.region ?? '',
       followCode:info?.followCode ?? null,
       chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
     }
@@ -242,16 +246,19 @@ function enter(){
   el('hangar').hidden=true
   profiler.startSession(modeCodeOf(session),game?.q??2)
   resume()
-  if(session.link&&session.guest&&session.room==='flight'){
+  if(session.link&&session.guest&&(session.room==='flight'||session.room==='pvp')){
     const who=session.accountName||p.name||'Guest'
-    toast(t('Flying as '+who+' · Sign in anytime for PvP & custom callsign',
-      '正以 '+who+' 自由飛行 · 隨時可登入自訂代號或玩 PvP'))
+    toast(session.room==='pvp'
+      ?t('Flying PvP as '+who+' · Sign in anytime to customize callsign or host rooms',
+        '正以 '+who+' 加入維港百人混戰 PvP · 隨時可登入自訂代號或開朋友房')
+      :t('Peaceful sightseeing as '+who+' (No PvP) · Sign in anytime for custom callsign',
+        '正以 '+who+' 進入純和平遊覽飛行 · 隨時可登入自訂代號或開朋友房'))
   }
 }
 
-async function launch(mode,room,account){
+async function launch(mode,room,account,target){
   if(!game)return
-  if(mode==='online'&&!account)return menu.join(room)
+  if(mode==='online'&&!account)return menu.join(room,target)
   disconnect()
   game.reset()
   if(!history.state?.playing){
@@ -261,7 +268,7 @@ async function launch(mode,room,account){
   el('results').hidden=true
   diagnostics.clean=false
   sound.unlock()
-  const current=session={mode,room,id:0,guest:Boolean(account?.guest),accountName:account?.name||'',abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
+  const current=session={mode,room,target:target||null,id:0,guest:Boolean(account?.guest),accountName:account?.name||'',abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
     activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
@@ -291,7 +298,8 @@ async function launch(mode,room,account){
     menu.recheck()
   }
   try{
-    let region=cachedRegionProbe()?.best
+    let region=target?.region||cachedRegionProbe()?.best
+    const slot=Number.isInteger(target?.slotIndex)?target.slotIndex:null
     if(!region&&isFlight(room)&&isPublicRoom(room)){
       region=(await Promise.race([
         probeRegions().catch(()=>null),
@@ -299,7 +307,7 @@ async function launch(mode,room,account){
       ]))?.best
     }
     const link=await connect({
-      room,role:opts.role,binding:account.binding,region,signal:current.abort.signal,onClose:lost,
+      room,role:opts.role,binding:account.binding,region,slot,signal:current.abort.signal,onClose:lost,
       onNotice(msg){if(current===session&&msg)toast(String(msg).slice(0,160))},
       onReady(api){
         if(current!==session||current.abort.signal.aborted)return

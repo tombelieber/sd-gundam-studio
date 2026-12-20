@@ -163,11 +163,13 @@ export function onlinePilot(options,ui,update,{onSolo,onGuestFlight,analytics}={
     }
   }
 
-  async function enterGuest(resume){
+  async function enterGuest(resume, mode = 'pvp'){
     const existing=current()
     if(existing)return resume(existing)
     const signal=ui.show('auth',t('Connecting','連線中'),
-      '<div class="busy" role="status" aria-busy="true">'+t('Joining free flight…','正在加入自由飛行…')+'</div>')
+      '<div class="busy" role="status" aria-busy="true">'+
+      (mode==='pvp'?t('Joining open world PvP…','正在加入百人自由混戰…'):t('Joining peaceful free flight…','正在加入純和平遊覽飛行…'))+
+      '</div>')
     try{
       if(!gate.isHydrated()){
         const verified=await gate.verify(signal)
@@ -182,7 +184,7 @@ export function onlinePilot(options,ui,update,{onSolo,onGuestFlight,analytics}={
       if(signal.aborted)return
       const msg=message(error,'guest')
       toast(msg)
-      return open('flight','queue',resume,{warning:msg})
+      return open(mode==='pvp'?'pvp':'flight','queue',resume,{warning:msg})
     }
   }
 

@@ -15,6 +15,7 @@ const ALLOWED_EVENTS = new Set([
   'session_summary',
   'invite_copied',
   'invite_landed',
+  'lobby_opened',
   'boot_error'
 ])
 

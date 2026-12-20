@@ -108,18 +108,29 @@
       </div>
       <div id="kit" aria-live="polite"></div>
       <div id="inviteBanner" hidden role="status"></div>
+      <div id="worldModeSwitch" role="group" aria-label="Open world mode">
+        <button type="button" data-world-mode="pvp" aria-pressed="true" data-play disabled>
+          <span class="wms-title" data-zh="⚔ 自由混戰 PvP">⚔ Free Flight PvP</span>
+          <em class="wms-sub" data-zh="百人大圖 · 可互攻">100-Pilot · Combat</em>
+        </button>
+        <button type="button" data-world-mode="flight" aria-pressed="false" data-play disabled>
+          <span class="wms-title" data-zh="🕊 遊覽飛行">🕊 Peaceful Only</span>
+          <em class="wms-sub" data-zh="純和平 · 無 PvP">Sightseeing · No PvP</em>
+        </button>
+      </div>
       <div id="match">
-      <button class="primary" id="quick" data-play disabled>
-        <span id="launchLabel" data-zh="自由飛行">Free flight</span><span class="format">OPEN</span><svg><use href="#arrows"/></svg>
+      <button class="primary" id="quick" data-mode-tone="pvp" data-play disabled>
+        <span id="launchLabel" data-zh="自由混戰">Free Flight PvP</span><span class="format">PVP · 100</span><svg><use href="#arrows"/></svg>
       </button>
       <button id="rules" aria-haspopup="dialog" data-play disabled>
-        <span><small data-zh="模式">Mode</small><span id="modeName">Open world</span></span>
+        <span><small data-zh="更多模式">Modes</small><span id="modeName">Open World PvP</span></span>
         <svg viewBox="0 0 16 10"><path d="m2 2 6 6 6-6" stroke="currentColor" fill="none" stroke-width="2"/></svg>
       </button>
       </div>
+      <button type="button" id="openLobby" class="lobby-strip" aria-haspopup="dialog" data-play disabled></button>
       <div class="choice">
-        <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="朋友房">Friend room</span></button>
-        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人飛行">Solo flight</span><em class="free-tag" data-zh="免登入">NO LOGIN</em></button>
+        <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="開私人朋友房">Own / Friend room</span></button>
+        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人遊覽">Solo flight</span><em class="free-tag" data-zh="免登入">NO LOGIN</em></button>
       </div>
       <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button></div>
     </section>
@@ -131,7 +142,7 @@
     <footer>
       <button id="pilot" aria-haspopup="dialog" aria-label="Sign in or sign up"><span id="pilotName" dir="auto"></span></button>
       <button id="reloadPlay" hidden data-zh="更新遊戲">Update game</button>
-      <span id="matchHint" data-zh="公開世界全真人（登入 / 註冊） · 單人飛行免登入即玩">Open world · Real pilots (sign in / sign up) · Solo needs no login</span>
+      <span id="matchHint" data-zh="維港百人混戰 PvP（全真人免登入即玩） · 亦可切換純和平遊覽">100-pilot Victoria Harbour PvP (instant real-player join) · Switch to Peaceful anytime</span>
     </footer>
   </main>
   <section id="loading" aria-busy="true"><svg><use href="#wings"/></svg>

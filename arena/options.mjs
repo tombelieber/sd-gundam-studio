@@ -13,7 +13,8 @@ const inRange=(value,min,max,fallback)=>Number.isFinite(value)?Math.max(min,Math
 export function readOptions(data,name,reduced=false){
   return {
     name:cleanName(data?.name||name),role:inList(data?.role,[0,1,2]),
-    mode:inList(data?.mode,['flight','pvp','deck','relay','clash']),
+    mode:inList(data?.mode,['pvp','flight','deck','relay','clash']),
+    modeVer:data?.modeVer===2?2:2,
     relay:data?.clash!==true&&data?.relay===true,
     ...(data?.clash===true&&{clash:true}),
     quality:inList(data?.quality,['auto','2','1','0']),
@@ -26,6 +27,8 @@ export function readOptions(data,name,reduced=false){
 export function preferences(){
   let data
   try{data=JSON.parse(localStorage.pilotOptions)}catch{}
+  // Migrate unversioned saved default ('flight') once to the new Open-World PvP default.
+  if(data&&data.modeVer!==2&&data.mode==='flight')data={...data,mode:'pvp',modeVer:2}
   const value=readOptions(data,'Pilot '+(1000+Math.floor(Math.random()*9000)),matchMedia('(prefers-reduced-motion: reduce)').matches)
   function save(){
     try{localStorage.pilotOptions=JSON.stringify(value)}catch{}

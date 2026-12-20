@@ -16,7 +16,7 @@ export function createRoom(relay = false, region) {
   return (relay ? 'air-' : '') + prefix + invite
 }
 
-export async function connect({room = 'quick', role = 0, binding, region, binary = false, onReady, onFrame, onClose, onNotice, signal}) {
+export async function connect({room = 'quick', role = 0, binding, region, slot = null, binary = false, onReady, onFrame, onClose, onNotice, signal}) {
   if (!validRoom(room)) throw Error('Invalid room')
   const flight = isFlight(room), pvp = isPvp(room)
   const relay = isRelay(room)
@@ -27,7 +27,8 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   if (![0, 1, 2].includes(role)) throw Error('Invalid role')
   const regionHint = flight && isPublicRoom(room) && validRegion(region) ? '&r=' + region : ''
-  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint : '')
+  const slotHint = regionHint && Number.isInteger(slot) && slot >= 0 && slot < 8 ? '&s=' + slot : ''
+  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '')
   const socket = new WebSocket(url)
   if (flight) socket.binaryType = 'arraybuffer'
   return new Promise((resolve, reject) => {
@@ -40,7 +41,7 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
     }
     const report = () => monitor?.snapshot(performance.now(), socket.bufferedAmount) ?? null
     const routeInfo = () => monitor ? {edge: edgeColo, region: inviteRegion(room) || worldRegion || (validRegion(region) ? region : '')} : null
-    const worldInfo = () => ({hardCap, softCap, followCode, edge: edgeColo, region: inviteRegion(room) || worldRegion || (validRegion(region) ? region : '')})
+    const worldInfo = () => ({hardCap, softCap, followCode, slot: worldSlot, edge: edgeColo, region: inviteRegion(room) || worldRegion || (validRegion(region) ? region : '')})
     function feedback(events) {
       if (!monitor) return
       for (const e of events) {
@@ -49,7 +50,7 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
         }
       }
     }
-    let edgeColo = '', worldRegion = ''
+    let edgeColo = '', worldRegion = '', worldSlot = null
     let hardCap = capacity, softCap = capacity, followCode = null
     let damageChunks = []
     let lastState = null
@@ -178,6 +179,7 @@ export async function connect({room = 'quick', role = 0, binding, region, binary
           if (Number.isInteger(meta.soft) && meta.soft >= 1 && meta.soft <= hardCap) softCap = meta.soft
           if (isFollow(meta.follow)) followCode = meta.follow
           if (validRegion(meta.region)) worldRegion = meta.region
+          if (Number.isInteger(meta.slot) && meta.slot >= 1 && meta.slot <= 8) worldSlot = meta.slot
         }
         keepaliveTimer = setInterval(() => {
           if (active && isHidden() && socket.readyState === 1) send(lastPose)

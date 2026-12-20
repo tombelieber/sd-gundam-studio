@@ -95,7 +95,14 @@ export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me 
 }
 
 // Single unified iOS 26 Liquid Glass capsule grouping ESC Menu + TAB Room + M Map.
-export function drawTopControls(g, x, y, opts, state, zh = false) {
+export function drawTopControls(g, x, y, opts, state, zh = false, compact = false) {
+  const modePill = state.flight
+    ? state.pvp
+      ? {tag: compact ? '⚔ PVP' : (zh ? '⚔ PVP 混戰' : '⚔ PVP FREE FLIGHT'), fg: '#ffbe82', bg: 'rgba(255,98,64,0.28)', rim: 'rgba(255,148,96,0.58)'}
+      : opts.online
+        ? {tag: compact ? (zh ? '🕊 純和平' : '🕊 PEACEFUL') : (zh ? '🕊 遊覽飛行 · 純和平' : '🕊 PEACEFUL ONLY'), fg: '#9cf6ff', bg: 'rgba(64,218,255,0.20)', rim: 'rgba(110,236,255,0.52)'}
+        : {tag: compact ? (zh ? '🕊 單人' : '🕊 SOLO') : (zh ? '🕊 單人遊覽' : '🕊 SOLO FLIGHT'), fg: '#c8ecff', bg: 'rgba(110,210,255,0.16)', rim: 'rgba(150,224,255,0.36)'}
+    : null
   const items = [['ESC', zh ? '選單' : 'MENU']]
   if (opts.online) {
     const pilots = state.flight
@@ -116,6 +123,15 @@ export function drawTopControls(g, x, y, opts, state, zh = false) {
 
   g.save()
   const h = 28
+  let modeW = 0
+  if (modePill) {
+    g.font = '800 11px Drive, "PingFang HK", sans-serif'
+    modeW = Math.ceil(g.measureText(modePill.tag).width) + 18
+    glass(g, x, y, modeW, h, h / 2, modePill.bg, modePill.rim, true)
+    type(g, modePill.tag, x + modeW / 2, y + 14.5, 11, modePill.fg, 'center', modeW - 10)
+  }
+  const gap = modePill ? 8 : 0
+  const ctrlX = x + modeW + gap
   const measured = items.map(([key, label]) => {
     g.font = '700 10px Drive, "PingFang HK", sans-serif'
     const kw = Math.ceil(g.measureText(key).width) + 9
@@ -124,10 +140,10 @@ export function drawTopControls(g, x, y, opts, state, zh = false) {
     return {key, label, kw, lw, total: kw + lw + 6}
   })
   const sepW = 11
-  const width = 12 + measured.reduce((s, m) => s + m.total, 0) + sepW * (measured.length - 1)
-  glass(g, x, y, width, h, h / 2)
+  const ctrlW = 12 + measured.reduce((s, m) => s + m.total, 0) + sepW * (measured.length - 1)
+  glass(g, ctrlX, y, ctrlW, h, h / 2)
 
-  let cur = x + 8
+  let cur = ctrlX + 8
   for (let i = 0; i < measured.length; i++) {
     const m = measured[i]
     if (i > 0) {
@@ -141,7 +157,7 @@ export function drawTopControls(g, x, y, opts, state, zh = false) {
     cur += m.total
   }
   g.restore()
-  return {width, height: h}
+  return {width: modeW + gap + ctrlW, height: h}
 }
 
 export function drawActionChips(g, x, y, opts, state, zh = false) {

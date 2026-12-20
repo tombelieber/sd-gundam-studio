@@ -7,7 +7,8 @@ import {createRequestLog} from './request-log.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {probeStub, route} from './network-route.mjs'
-import {validRegion} from './network-regions.mjs'
+import {lobbyRoomsRequest} from './lobby-api.mjs'
+import {parsePublicShard, validRegion} from './network-regions.mjs'
 import {shotReceipts} from './network-receipts.mjs'
 import {sandboxLimits} from './world-config.mjs'
 import {createWorldDamage} from './world-damage.mjs'
@@ -43,6 +44,8 @@ export default {
       else if (url.pathname === '/api/analytics') response = await handleAnalyticsRequest(request, env, ctx)
       else if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
         response = await telemetryRequest(request, env)
+      } else if (url.pathname === '/battle/rooms') {
+        response = await lobbyRoomsRequest(request, env)
       } else if (url.pathname === '/battle/probe') {
         if (request.method !== 'GET' || request.headers.has('Upgrade')) {
           response = new Response('Method not allowed', {status: 405})
@@ -243,7 +246,8 @@ export class BattleRoom extends DurableObject {
           limits,
           ctx: this.ctx,
           env: this.env,
-          shardKey: this.shardKey
+          shardKey: this.shardKey,
+          origin: pilot.origin
         })
         this.matches.set(name, match)
       }
@@ -279,9 +283,11 @@ class MatchRoom {
     this.onEmpty = onEmpty
     this.slots = Array(this.hardCap).fill(null)
     this.shardKey = opts.shardKey || ''
+    this.origin = opts.origin || 'https://sd-gundam-studio.tomtang3.ai'
     this.ledger = this.flight ? createWorldDamage(this.ctx?.storage, name, this.env) : null
     this.interest = this.openWorld ? createInterestManager(this.hardCap) : null
     this.presenceTimer = null
+    this.lastPresenceAt = 0
   }
 
   sessions = new Map()
@@ -295,6 +301,7 @@ class MatchRoom {
     if (!this.env?.PILOTS || !this.shardKey) return
     const push = () => {
       this.presenceTimer = null
+      this.lastPresenceAt = Date.now()
       const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'flight')
         : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : 'deck'
       let region = 'apac'
@@ -312,7 +319,7 @@ class MatchRoom {
       }
       try {
         const ns = this.env.PILOTS
-        const stub = ns.get(ns.idFromName('accounts/https://sd-gundam-studio.tomtang3.ai'), {locationHint: 'apac'})
+        const stub = ns.get(ns.idFromName('accounts/' + this.origin), {locationHint: 'apac'})
         const p = stub.gmNoteRoom?.(info)
         if (p && typeof p.catch === 'function') p.catch(() => {})
         if (p && typeof this.ctx?.waitUntil === 'function') this.ctx.waitUntil(p)
@@ -490,6 +497,7 @@ class MatchRoom {
     this.reportPresence(this.sessions.size === 1)
     if (fast) session.echo = role
     const colo = ingressColo(pilot.colo)
+    const parsedShard = isPublicRoom(this.name) ? parsePublicShard(this.shardKey) : null
     const readyMsg = !fast
       ? ['ready', id]
       : session.openWorld
@@ -497,7 +505,8 @@ class MatchRoom {
             hard: this.hardCap,
             soft: this.softCap,
             follow: pilot.followCode ?? null,
-            ...(pilot.region && { region: pilot.region })
+            ...(pilot.region && { region: pilot.region }),
+            ...(parsedShard && { slot: parsedShard.slot + 1 })
           }]
         : ['ready', id, colo, pilot.binding]
     this.send(session, JSON.stringify(readyMsg))
@@ -583,6 +592,9 @@ class MatchRoom {
         if (ended) this.drop(s)
       }
       if (this.state) this.state.events.length = 0
+    }
+    if (this.sessions.size > 0 && now - this.lastPresenceAt >= 60_000) {
+      this.reportPresence(false)
     }
     if (this.state) this.schedule()
   }

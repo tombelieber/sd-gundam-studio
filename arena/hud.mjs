@@ -297,7 +297,7 @@ export function hud(canvas){
       compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,zh,stop,me)
     }
     const menuY=(clockX<pad+98?80:pad)+safe
-    const ctrl=!touch?drawTopControls(g,pad,menuY,opts,state,zh):{width:0,height:0}
+    const ctrl=!touch?drawTopControls(g,pad,menuY,opts,state,zh,w<1100):{width:0,height:0}
     const meterX=touch?Math.max(left+3,pad):pad+ctrl.width+10
     const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad)+151
     const tools=layout?.tools

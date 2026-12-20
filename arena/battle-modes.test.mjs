@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  allModes, battleModes, isOpenWorldMode, modeHint, modeIndex, modeName, modeShortName,
+  allModes, battleModes, isOpenWorldMode, modeBadge, modeHint, modeIndex, modeName, modeShortName,
   offlineMode, openWorldModes, preferredMode, publicMode, roomMode, selectMode
 } from './battle-modes.mjs'
 import { readOptions } from './options.mjs'
@@ -18,44 +18,49 @@ const rooms = [
   [`fw-f-${raw}`, 'flight'], [`fw-p-${raw}`, 'pvp']
 ]
 
-test('mode metadata, indices, labels, and hints', () => {
-  assert.deepEqual(openWorldModes, ['flight', 'pvp'])
+test('mode metadata, indices, labels, badges, and hints distinguish PvP from Peaceful sightseeing', () => {
+  assert.deepEqual(openWorldModes, ['pvp', 'flight'])
   assert.deepEqual(battleModes, [false, true, 'clash'])
-  assert.deepEqual(allModes, ['flight', 'pvp', false, true, 'clash'])
+  assert.deepEqual(allModes, ['pvp', 'flight', false, true, 'clash'])
   assert.deepEqual(allModes.map(isOpenWorldMode), [true, true, false, false, false])
   assert.deepEqual(battleModes.map((m) => modeIndex(m)), [0, 1, 2])
-  assert.deepEqual(openWorldModes.map((m) => modeIndex(m)), [3, 4])
+  assert.deepEqual(openWorldModes.map((m) => modeIndex(m)), [4, 3])
   assert.equal(new Set(allModes.map(modeIndex)).size, allModes.length)
   assert.deepEqual(allModes.map((m) => offlineMode(m)), ['flight', 'flight', 'practice', 'relay', 'clash'])
-  assert.deepEqual(allModes.map((m) => publicMode(m)), ['flight', 'pvp', 'quick', 'relay', 'clash'])
+  assert.deepEqual(allModes.map((m) => publicMode(m)), ['pvp', 'flight', 'quick', 'relay', 'clash'])
   assert.deepEqual(battleModes.map((m) => modeName(m, en)), ['Deck control', 'Sky relay', 'Kowloon Clash'])
   assert.deepEqual(battleModes.map((m) => modeName(m, zh)), ['甲板搶點', '維港接力', '九龍激戰'])
-  assert.deepEqual(openWorldModes.map((m) => modeShortName(m, en)), ['Open world', 'Open world PvP'])
-  assert.deepEqual(openWorldModes.map((m) => modeShortName(m, zh)), ['和平世界', '自由混戰'])
+  assert.deepEqual(openWorldModes.map((m) => modeShortName(m, en)), ['Open World PvP', 'Peaceful Only'])
+  assert.deepEqual(openWorldModes.map((m) => modeShortName(m, zh)), ['百人混戰 PvP', '純遊覽飛行'])
+  assert.match(modeBadge('pvp', en), /pvp/i)
+  assert.match(modeBadge('flight', en), /no pvp/i)
+  assert.match(modeBadge('pvp', zh), /可互攻/)
+  assert.match(modeBadge('flight', zh), /純和平/)
   for (const t of [en, zh]) {
     const hints = allModes.map((m) => modeHint(m, t))
     assert.equal(new Set(hints).size, allModes.length)
     assert.ok(hints.every((h) => typeof h === 'string' && h.length > 0))
   }
-  assert.match(modeHint('flight', en), /no ai/i)
+  assert.match(modeHint('flight', en), /no pvp/i)
   assert.match(modeHint('pvp', en), /no ai/i)
-  assert.match(modeHint('flight', zh), /無 AI/)
-  assert.match(modeHint('pvp', zh), /無 AI/)
+  assert.match(modeHint('flight', zh), /遊覽飛行/)
+  assert.match(modeHint('pvp', zh), /百人/)
 })
 
-test('default preference is open-world free flight, legacy options migrate cleanly, and all transitions round-trip', () => {
-  assert.equal(preferredMode({}), 'flight')
-  assert.equal(preferredMode({ relay: false }), 'flight')
-  assert.equal(preferredMode({ relay: true, clash: true }), 'flight')
-  assert.equal(preferredMode(readOptions({}, 'Aster')), 'flight')
-  assert.equal(preferredMode(readOptions({ relay: false }, 'Aster')), 'flight')
-  assert.equal(preferredMode(readOptions({ relay: true, clash: true }, 'Aster')), 'flight')
-  assert.equal(preferredMode(readOptions({ mode: 'invalid' }, 'Aster')), 'flight')
+test('default preference is open-world free flight PvP, legacy options migrate cleanly, and all transitions round-trip', () => {
+  assert.equal(preferredMode({}), 'pvp')
+  assert.equal(preferredMode({ relay: false }), 'pvp')
+  assert.equal(preferredMode({ relay: true, clash: true }), 'pvp')
+  assert.equal(preferredMode(readOptions({}, 'Aster')), 'pvp')
+  assert.equal(preferredMode(readOptions({ relay: false }, 'Aster')), 'pvp')
+  assert.equal(preferredMode(readOptions({ relay: true, clash: true }, 'Aster')), 'pvp')
+  assert.equal(preferredMode(readOptions({ mode: 'invalid' }, 'Aster')), 'pvp')
   assert.equal(readOptions({ relay: true }, 'Aster').relay, true)
   assert.equal(readOptions({ clash: true }, 'Aster').clash, true)
   assert.equal(preferredMode(readOptions({ mode: 'clash', relay: true, clash: true }, 'Aster')), 'clash')
   assert.equal(preferredMode(readOptions({ mode: 'deck' }, 'Aster')), false)
   assert.equal(preferredMode(readOptions({ mode: 'relay' }, 'Aster')), true)
+  assert.equal(preferredMode(readOptions({ mode: 'flight' }, 'Aster')), 'flight')
   assert.equal(preferredMode(readOptions({ mode: 'pvp' }, 'Aster')), 'pvp')
   for (const from of [...allModes, 'both']) {
     const base = from === 'both' ? { relay: true, clash: true } : selectMode(readOptions({}, 'Aster'), from)

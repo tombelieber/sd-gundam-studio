@@ -1,8 +1,8 @@
 import { isPvp, isFlight, isClash, isRelay } from './network-admission.mjs'
 
 export const battleModes = Object.freeze([false, true, 'clash'])
-export const openWorldModes = Object.freeze(['flight', 'pvp'])
-export const allModes = Object.freeze(['flight', 'pvp', false, true, 'clash'])
+export const openWorldModes = Object.freeze(['pvp', 'flight'])
+export const allModes = Object.freeze(['pvp', 'flight', false, true, 'clash'])
 export const isOpenWorldMode = mode => mode === 'flight' || mode === 'pvp'
 
 export function roomMode(room) {
@@ -15,12 +15,12 @@ export function roomMode(room) {
 
 export function preferredMode(options) {
   switch (options?.mode) {
-    case 'flight': return 'flight'
     case 'pvp': return 'pvp'
+    case 'flight': return 'flight'
     case 'clash': return 'clash'
     case 'relay': return true
     case 'deck': return false
-    default: return 'flight'
+    default: return 'pvp'
   }
 }
 
@@ -32,6 +32,7 @@ export function selectMode(options, choice) {
   } else {
     options.mode = 'deck'
   }
+  options.modeVer = 2
   options.relay = choice === true || choice === 'relay'
   if (choice === 'clash') options.clash = true
   else delete options.clash
@@ -45,32 +46,38 @@ export function offlineMode(mode) {
 }
 
 export function publicMode(mode) {
-  if (mode === 'flight') return 'flight'
   if (mode === 'pvp') return 'pvp'
+  if (mode === 'flight') return 'flight'
   if (mode === 'clash') return 'clash'
   return mode === true ? 'relay' : 'quick'
 }
 
 export function modeName(mode, t) {
-  if (mode === 'pvp') return t('Free flight · PvP', '自由混戰')
-  if (mode === 'flight') return t('Free flight · Peaceful', '和平飛行')
+  if (mode === 'pvp') return t('Free Flight · PvP', '自由混戰 PvP')
+  if (mode === 'flight') return t('Peaceful Flight', '遊覽飛行')
   if (mode === 'clash') return t('Kowloon Clash', '九龍激戰')
   return mode === true ? t('Sky relay', '維港接力') : t('Deck control', '甲板搶點')
 }
 
 export function modeShortName(mode, t) {
-  if (mode === 'pvp') return t('Open world PvP', '自由混戰')
-  if (mode === 'flight') return t('Open world', '和平世界')
+  if (mode === 'pvp') return t('Open World PvP', '百人混戰 PvP')
+  if (mode === 'flight') return t('Peaceful Only', '純遊覽飛行')
   if (mode === 'clash') return t('Kowloon Clash', '九龍激戰')
   return mode === true ? t('Sky relay', '維港接力') : t('Deck control', '甲板搶點')
 }
 
+export function modeBadge(mode, t) {
+  if (mode === 'pvp') return t('PVP · COMBAT ON', 'PVP · 可互攻')
+  if (mode === 'flight') return t('PEACEFUL ONLY · NO PVP', '遊覽模式 · 純和平')
+  return t('5V5 MATCH · AI FILL', '5V5 小圖對戰 · AI 補位')
+}
+
 export function modeHint(mode, t) {
-  if (mode === 'pvp') return t('Open world PvP　·　Real pilots only　·　No AI', '公開自由混戰　·　全真人無 AI　·　3.5 秒重生')
-  if (mode === 'flight') return t('Open world　·　Real pilots only　·　No AI', '公開世界　·　全真人無 AI　·　共享拆樓')
-  if (mode === 'clash') return t('5v5　·　3 min knockout　·　AI fills open seats', '5v5　·　3 分鐘擊破戰　·　AI 自動補位')
-  if (mode === true) return t('5v5　·　3 aerial zones　·　AI fills open seats', '5v5　·　3 個空中據點　·　AI 自動補位')
-  return t('5v5　·　3 min control　·　AI fills open seats', '5v5　·　3 分鐘搶點　·　AI 自動補位')
+  if (mode === 'pvp') return t('100-pilot Victoria Harbour PvP　·　Real pilots only (No AI)　·　3.5s respawn', '維港百人大圖自由混戰　·　全真人無 AI　·　可互相攻擊　·　3.5 秒重生')
+  if (mode === 'flight') return t('Peaceful sightseeing only (No PvP)　·　Real pilots only　·　Shared destruction', '純遊覽飛行模式（不可互攻）　·　全真人無 AI　·　共享拆樓')
+  if (mode === 'clash') return t('5v5 small map　·　3 min knockout　·　AI fills open seats', '5v5 小地圖　·　3 分鐘擊破戰　·　AI 自動補位')
+  if (mode === true) return t('5v5 small map　·　3 aerial zones　·　AI fills open seats', '5v5 小地圖　·　3 個空中據點　·　AI 自動補位')
+  return t('5v5 small map　·　3 min control　·　AI fills open seats', '5v5 小地圖　·　3 分鐘搶點　·　AI 自動補位')
 }
 
 export function modeIndex(mode) {

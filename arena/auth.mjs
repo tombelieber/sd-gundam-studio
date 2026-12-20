@@ -192,7 +192,7 @@ export async function roomEntry(request,env,shard,opts) {
         :await db.admit(session,shard)
       if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
       if(pilot&&pilot.expiresAt>Date.now()){
-        const entry={...pilot,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
+        const entry={...pilot,session,issued,shard,origin:site.url.origin,colo:site.local?null:ingressColo(request.cf?.colo),
           region:hintForKey(shard),
           binding:await sessionTag(session),
           ...(opts?.admission&&{admission:opts.admission})}
@@ -201,14 +201,14 @@ export async function roomEntry(request,env,shard,opts) {
         }})
       }
     }
-    if(opts?.allowGuest===true&&opts?.followRoom==='flight'){
+    if(opts?.allowGuest===true&&(opts?.followRoom==='flight'||opts?.followRoom==='pvp')){
       const gToken=readGuestToken(request,site)
       if(gToken){
         const session=await hash(gToken)
-        const pilot=await db.admitGuest?.(session,shard)
+        const pilot=await db.admitGuest?.(session,shard,opts.followRoom)
         if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
         if(pilot&&pilot.expiresAt>Date.now()){
-          const entry={...pilot,guest:true,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
+          const entry={...pilot,guest:true,session,issued,shard,origin:site.url.origin,colo:site.local?null:ingressColo(request.cf?.colo),
             region:hintForKey(shard),
             binding:await sessionTag(session),
             ...(opts?.admission&&{admission:opts.admission})}
@@ -242,7 +242,7 @@ export async function followEntry(request,env,code) {
     const {room,shard,...pilot}=resolved
     const target=new URL(request.url)
     target.pathname='/battle/'+room
-    const entry={...pilot,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
+    const entry={...pilot,session,issued,shard,origin:site.url.origin,colo:site.local?null:ingressColo(request.cf?.colo),
       region:hintForKey(shard),
       binding:await sessionTag(session),follow:true,admission:'follow',followCode:code}
     return {
@@ -271,6 +271,8 @@ export function readEntry(request) {
     if(actor.shard!==undefined && !validShard(actor.shard))return null
     if(actor.admission!==undefined && !['soft','hard','follow'].includes(actor.admission))return null
     if(actor.guest!==undefined && typeof actor.guest!=='boolean')return null
+    if(actor.origin!==undefined && (typeof actor.origin!=='string' ||
+      (actor.origin!=='https://sd-gundam-studio.tomtang3.ai' && !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(actor.origin))))return null
     return actor
   }catch{return null}
 }

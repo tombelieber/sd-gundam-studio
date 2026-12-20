@@ -707,7 +707,7 @@ test('Worker catches transient DO/asset/route exceptions without throwing script
   wsRes.webSocket.server.leave()
 })
 
-test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/flight 101 -> PvP/profile 401 -> logout revokes live room', async t => {
+test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/pvp & /battle/flight 101 -> 5v5/profile 401 -> logout revokes live room', async t => {
   t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 1_700_000_000_000})
   const origResponse = globalThis.Response
   globalThis.Response = class extends origResponse {
@@ -787,7 +787,15 @@ test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/flight 
   const guestCookiePair = guestRes.headers.get('Set-Cookie').split(';')[0]
   assert.match(guestCookiePair, /^__Host-Pilot-Guest=[0-9a-f]{64}$/)
 
-  // 2. Connect to public /battle/flight as guest -> 101 & receives frame
+  // 2. Connect to public /battle/pvp AND /battle/flight as guest -> 101 & receives ready
+  const pvpRes = await router.fetch(new Request(origin + '/battle/pvp?v=3&role=0&ow=1', {
+    headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
+  }), env)
+  assert.equal(pvpRes.status, 101)
+  const pvpSock = pvpRes.webSocket.server
+  assert.ok(pvpSock.packets.find(p => Array.isArray(p) && p[0] === 'ready'))
+  pvpSock.leave()
+
   const wsRes = await router.fetch(new Request(origin + '/battle/flight?v=3&role=0&ow=1', {
     headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
   }), env)
@@ -797,11 +805,11 @@ test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/flight 
   assert.ok(ready)
   assert.equal(ready[6]?.followCode ?? null, null)
 
-  // 3. Guest rejected on /battle/pvp and /auth/profile
-  const pvpRes = await router.fetch(new Request(origin + '/battle/pvp?v=3&role=0&ow=1', {
+  // 3. Guest rejected on 5v5 (/battle/clash) and /auth/profile
+  const clashRes = await router.fetch(new Request(origin + '/battle/clash?v=3&role=0', {
     headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
   }), env)
-  assert.equal(pvpRes.status, 401)
+  assert.equal(clashRes.status, 401)
   const profRes = await router.fetch(new Request(origin + '/auth/profile', {
     method: 'POST',
     body: JSON.stringify({name: 'Attempt'}),
@@ -818,9 +826,11 @@ test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/flight 
   assert.equal(outRes.status, 200)
   assert.equal(sock.reason, 'Sign in again')
 
-  // 5. After logout, same guest cookie is rejected on /battle/flight
-  const afterOut = await router.fetch(new Request(origin + '/battle/flight?v=3&role=0&ow=1', {
-    headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
-  }), env)
-  assert.equal(afterOut.status, 401)
+  // 5. After logout, same guest cookie is rejected on /battle/pvp and /battle/flight
+  for (const path of ['/battle/pvp?v=3&role=0&ow=1', '/battle/flight?v=3&role=0&ow=1']) {
+    const afterOut = await router.fetch(new Request(origin + path, {
+      headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
+    }), env)
+    assert.equal(afterOut.status, 401)
+  }
 })

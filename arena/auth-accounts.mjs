@@ -5,7 +5,7 @@ import {token,isToken} from './auth-scope.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
 import {hintForKey, validFlightShard, validShard} from './network-regions.mjs'
-import {followMode, isFollow} from './network-admission.mjs'
+import {followMode, isFollow, isPublicRoom} from './network-admission.mjs'
 
 function callsign(raw) {
   if(typeof raw!=='string'||raw.length>64)return null
@@ -40,6 +40,7 @@ export class PilotAccounts extends DurableObject {
     this.rateSalt=null
     this.monitors=new Map()
     this.telemetryStore=null
+    this.publicRoomsCache=null
   }
 
   #db() {
@@ -150,11 +151,12 @@ export class PilotAccounts extends DurableObject {
     return current?{pilot:{name:current.name,guest:true},expiresAt:current.expiresAt}:{pilot:null}
   }
 
-  admitGuest(digest,shard) {
-    if(!validFlightShard('flight',shard)||!isToken(digest))return null
+  admitGuest(digest,shard,mode='flight') {
+    if((mode!=='flight'&&mode!=='pvp')||!validFlightShard(mode,shard)||!isToken(digest))return null
     const now=Date.now()
     const cfg=this.#db().getConfig(now)
     if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
+    if(mode==='pvp'&&cfg.pausePvp)return {error:'paused',message:'PvP is temporarily paused.'}
     if(cfg.pauseMatchmaking)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
     return this.#db().guestSession(digest,now,shard)
   }
@@ -253,11 +255,44 @@ export class PilotAccounts extends DurableObject {
   }
 
   gmNoteRoom(info) {
+    this.publicRoomsCache=null
     return this.#db().upsertActiveRoom(info,Date.now())
   }
 
   gmListRooms() {
     return this.#db().listActiveRooms(Date.now())
+  }
+
+  listPublicRooms() {
+    const now=Date.now()
+    const cfg=this.#db().getConfig(now)
+    let rooms
+    if(this.publicRoomsCache&&now-this.publicRoomsCache.at<2000&&now>=this.publicRoomsCache.at){
+      rooms=this.publicRoomsCache.rooms
+    }else{
+      const all=this.#db().listActiveRooms(now)
+      rooms=all
+        .filter(r=>isPublicRoom(r.room)&&validShard(r.shard)&&(r.players??0)>0)
+        .map(r=>({
+          shard:r.shard,
+          room:r.room,
+          mode:r.mode,
+          region:r.region,
+          players:r.players,
+          softCap:r.softCap,
+          hardCap:r.hardCap,
+          damagePct:r.damagePct,
+          updated:r.updated
+        }))
+      this.publicRoomsCache={at:now,rooms}
+    }
+    return {
+      rooms,
+      maintenance:cfg.maintenance,
+      pauseMatchmaking:!!cfg.pauseMatchmaking,
+      pausePvp:!!cfg.pausePvp,
+      updatedAt:now
+    }
   }
 
   #telemetry() {

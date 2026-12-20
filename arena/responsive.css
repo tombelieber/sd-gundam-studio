@@ -8,15 +8,18 @@
  #roles,.choice{gap:4px}
  #kit{gap:7px}
 }
-@media(min-aspect-ratio:94/100) and (max-height:680px){
+ @media(min-aspect-ratio:94/100) and (max-height:680px){
  :root{--head:49px;--edge:4vw}
  #launch{width:min(42vw,390px);top:50%;transform:translateY(-49%)}
- #launch h1{font-size:min(8.7vw,11dvh);margin:10px 0 18px}
- #kit{min-height:34px}
- #roles button,.choice button{min-height:38px;font-size:14px}
- #quick{min-height:50px}
- .choice{margin-top:6px}
- #links{margin:0}
+ #launch h1{font-size:min(8.4vw,10.2dvh);margin:8px 0 12px}
+ #kit{min-height:30px;margin:4px 0 6px}
+ #worldModeSwitch{margin-bottom:5px}
+ #worldModeSwitch button{min-height:34px;padding:3px 8px}
+ #roles button,.choice button{min-height:36px;font-size:14px}
+ #quick{min-height:46px}
+ .lobby-strip{margin-top:5px;padding:6px 10px;min-height:36px}
+ .choice{margin-top:5px}
+ #links{margin:2px 0 0}
  #unit{font-size:min(4.25vw,8dvh)}
 }
 @media(max-aspect-ratio:939/1000),(max-width:715px) and (min-height:495px){
@@ -61,13 +64,16 @@
  #pilot{font-size:12px}
  #roles svg{width:15px;height:15px}
 }
-@media(max-height:700px) and (orientation:portrait){
- #callsign{margin-bottom:8px}
- #kit{min-height:29px}
- #quick{min-height:44px}
- #roles button,.choice button{min-height:35px}
- .choice{margin-top:6px}
- #links button{font-size:12px;min-height:30px;padding-top:4px;padding-bottom:4px}
+ @media(max-height:700px) and (orientation:portrait){
+ #callsign{margin-bottom:6px}
+ #kit{min-height:28px}
+ #worldModeSwitch{margin-bottom:5px;gap:5px}
+ #worldModeSwitch button{min-height:36px;padding:3px 8px}
+ #quick{min-height:42px}
+ .lobby-strip{margin-top:5px;padding:6px 10px;min-height:36px}
+ #roles button,.choice button{min-height:34px}
+ .choice{margin-top:5px}
+ #links button{font-size:12px;min-height:28px;padding-top:3px;padding-bottom:3px}
 }
 @media(min-aspect-ratio:94/100) and (max-height:494px){
  :root{--edge:max(16px,env(safe-area-inset-left));--head:40px}
@@ -79,10 +85,15 @@
  #launch .region,#drag,.serial{display:none}
  #kit{min-height:22px;font-size:11px}
  #kit span{display:inline}
- #launch h1{font-size:min(7.6vw,10.9dvh);margin:0 0 11px}
- #roles button,.choice button{font-size:13px;min-height:32px;gap:3px;padding:0 4px}
+ #launch h1{font-size:min(7.2vw,9.4dvh);margin:0 0 8px}
+ #worldModeSwitch{margin-bottom:4px;gap:4px}
+ #worldModeSwitch button{min-height:28px;padding:2px 6px}
+ #worldModeSwitch .wms-sub{display:none}
+ .lobby-strip{margin-top:4px;padding:4px 8px;min-height:30px}
+ .lobby-strip-pill{display:none}
+ #roles button,.choice button{font-size:13px;min-height:30px;gap:3px;padding:0 4px}
  #roles svg,.choice svg{width:13px}
- #quick{min-height:38px;font-size:19px}
+ #quick{min-height:36px;font-size:18px}
  #links button{min-height:29px;padding:0;font-size:12px}
  #callsign{bottom:17%}
  #matchHint{font-size:11px}
@@ -132,6 +143,14 @@ footer{gap:8px}
 @media(max-width:390px){
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
  #kit{font-size:11px}
+ #worldModeSwitch{margin-bottom:5px;gap:5px}
+ #worldModeSwitch button{padding:4px 8px;min-height:36px}
+ #worldModeSwitch .wms-title{font-size:12px}
+ #worldModeSwitch .wms-sub{font-size:10px}
+ .lobby-strip{padding:6px 10px;gap:6px;margin-top:6px;min-height:38px}
+ .lobby-strip-title{font-size:12px}
+ .lobby-strip-meta{font-size:11px}
+ .lobby-strip-pill{font-size:10px}
  .utility button{padding:0 6px;min-width:36px}
  #language{padding:0 5px;gap:2px}
  #language .lang-opt{font-size:11px;padding:2px 4px}
@@ -147,6 +166,11 @@ footer{gap:8px}
  :root{--edge:10px}
  #roles button{font-size:12px}
  #roles svg{width:13px}
+ #worldModeSwitch{gap:4px}
+ #worldModeSwitch button{padding:4px 6px}
+ #worldModeSwitch .wms-title{font-size:11.5px}
+ #worldModeSwitch .wms-sub{font-size:9.5px}
+ .lobby-strip{padding:6px 8px}
  #links button{font-size:11px}
  #kit{gap:4px;padding-inline:4px}
  #body{padding-inline:14px}

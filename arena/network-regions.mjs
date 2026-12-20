@@ -53,6 +53,37 @@ export function publicShards(room, region, count = 2, openWorld = false) {
   return order.flatMap(i => pools[i]).map(i => 'v2/public/' + i)
 }
 
+export function publicShardAt(room, region, slot, count = 2, openWorld = false) {
+  const area = areas.indexOf(region)
+  const n = Math.max(2, Math.min(8, Math.floor(count) || 2))
+  const prefix = openWorld || n > 2 ? 'v3/' : 'v2/'
+  if ((room !== 'flight' && room !== 'pvp') || area < 0 || !Number.isInteger(slot) || slot < 0 || slot >= n) {
+    throw Error('Invalid public shard')
+  }
+  return prefix + room + '/' + slot + '/' + area
+}
+
+export function parsePublicShard(key) {
+  if (typeof key !== 'string') return null
+  const ow = /^(v[23])\/(flight|pvp)\/([0-7])\/([0-3])$/.exec(key)
+  if (ow) {
+    const slot = Number(ow[3])
+    if (ow[1] === 'v2' && slot > 1) return null
+    return {version: ow[1], kind: ow[2], slot, region: areas[Number(ow[4])]}
+  }
+  const pub = /^v2\/public\/([0-7])$/.exec(key)
+  if (pub) {
+    const idx = Number(pub[1])
+    const areaIdx = pools.findIndex(group => group.includes(idx))
+    return {version: 'v2', kind: 'quick', slot: pools[areaIdx].indexOf(idx), region: areas[areaIdx]}
+  }
+  const rel = /^v2\/relay\/([0-3])$/.exec(key)
+  if (rel) {
+    return {version: 'v2', kind: 'relay', slot: 0, region: areas[Number(rel[1])]}
+  }
+  return null
+}
+
 export async function roomShard(room) {
   if (!validRoom(room) || isPublicRoom(room)) throw Error('Invalid invite')
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(room))

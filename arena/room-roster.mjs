@@ -27,8 +27,9 @@ export function formatRoomMeta(state, room, lang = 'en') {
   const follow = isFollow(rawRoom)
   const pub = isPublicRoom(rawRoom) || follow
   const title = modeName(roomMode(rawRoom), t)
+  const slotLabel = pub && Number.isInteger(room?.slot) && room.slot >= 1 ? ` #${room.slot}` : ''
   const kind = state?.flight
-    ? (pub ? t('Public world', '公開世界') : t('Friend room', '朋友房'))
+    ? (pub ? t('Public world', '公開世界') + slotLabel : t('Friend room', '朋友房'))
     : (pub ? t('Public match', '公開對戰') : t('Friend room', '朋友房'))
   const code = pub && isFollow(room?.followCode)
     ? shortRoomCode(room.followCode)

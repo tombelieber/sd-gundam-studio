@@ -1,10 +1,58 @@
-import { preferredRegion, roomShard, publicShards, hintForKey, validRegion } from './network-regions.mjs'
+import { preferredRegion, roomShard, publicShards, publicShardAt, parsePublicShard, hintForKey, validFlightShard, validRegion } from './network-regions.mjs'
 import { isClash, isFlight, isFollow, isPublicRoom } from './network-admission.mjs'
 import { sandboxLimits } from './world-config.mjs'
 import { followEntry, roomEntry } from './auth.mjs'
 import { parseJoin } from './network-fast.mjs'
+import { fetchActivePublicRooms } from './lobby-api.mjs'
 
 const MAX_RETRY_MS = 5000
+
+// Fill active public open-world rooms 1-by-1 before starting a fresh empty room.
+// Priority: active non-full rooms in local region (fullest first), then active
+// non-full rooms in other regions (fullest first) so global low-CCU pilots meet
+// in one shared room, then local empty shards in slot order 0..maxShards-1.
+// Never appends empty shards from other regions (preserves region cap isolation).
+export function orderOpenWorldShards({ room, region, maxShards, openWorld, softCap, activeRooms = [] }) {
+  const localKeys = publicShards(room, region, maxShards, openWorld)
+  if (!Array.isArray(activeRooms) || activeRooms.length === 0) return localKeys
+  const prefix = (openWorld || maxShards > 2 ? 'v3/' : 'v2/') + room + '/'
+  const candidates = []
+  for (const r of activeRooms) {
+    if (!r || r.room !== room || !validFlightShard(room, r.shard) || !r.shard.startsWith(prefix)) continue
+    const players = Math.floor(Number(r.players) || 0)
+    if (players <= 0 || players >= softCap) continue
+    const parsed = parsePublicShard(r.shard)
+    if (!parsed || parsed.slot >= maxShards) continue
+    candidates.push({
+      shard: r.shard,
+      region: parsed.region,
+      slot: parsed.slot,
+      players
+    })
+  }
+  candidates.sort((a, b) => {
+    const aLocal = a.region === region ? 1 : 0
+    const bLocal = b.region === region ? 1 : 0
+    if (bLocal !== aLocal) return bLocal - aLocal
+    if (b.players !== a.players) return b.players - a.players
+    return a.slot - b.slot
+  })
+  const ordered = []
+  const seen = new Set()
+  for (const c of candidates) {
+    if (!seen.has(c.shard)) {
+      seen.add(c.shard)
+      ordered.push(c.shard)
+    }
+  }
+  for (const key of localKeys) {
+    if (!seen.has(key)) {
+      seen.add(key)
+      ordered.push(key)
+    }
+  }
+  return ordered
+}
 
 // Only creation can influence placement. Let a Hong Kong edge ask for
 // nearby compute on first use of a new APAC shard. Legacy IDs stay intact.
@@ -54,16 +102,57 @@ export async function route(request, env, room, rejected) {
   const region = isPublic && flight && parsed && parsed.openWorld && validRegion(parsed.region)
     ? parsed.region
     : preferredRegion(request.cf)
-  const keys = isPublic
-    ? (flight ? publicShards(room, region, limits.maxShards, limits.openWorld) : publicShards(room, region))
-    : [await roomShard(room)]
+
+  const directSlot = isPublic && flight && parsed && parsed.openWorld && Number.isInteger(parsed.slot)
+    ? parsed.slot
+    : null
+  if (directSlot !== null) {
+    if (!validRegion(parsed.region) || directSlot < 0 || directSlot >= limits.maxShards) {
+      return new Response(null, { status: 400 })
+    }
+    const directKey = publicShardAt(room, parsed.region, directSlot, limits.maxShards, limits.openWorld)
+    const entry = await roomEntry(request, env, directKey, {
+      followRoom: room,
+      admission: 'hard',
+      allowGuest: room === 'flight' || room === 'pvp'
+    })
+    if (entry instanceof Response) return entry
+    let res
+    try {
+      res = await roomStub(request, env, directKey).fetch(entry)
+    } catch {
+      console.warn({event: 'room_route_failed', kind: 'direct'})
+      return rejected('Server busy. Try again.')
+    }
+    if (res.status === 400 || res.status === 401 || res.status === 503) return res
+    if (res.status === 423) return rejected('Already playing')
+    if (res.status === 409) return rejected('Room full')
+    if (res.status >= 500) return rejected('Server busy. Try again.')
+    return res
+  }
+
+  let keys
+  if (isPublic && flight) {
+    const lobby = await fetchActivePublicRooms(env, url.origin)
+    keys = orderOpenWorldShards({
+      room,
+      region,
+      maxShards: limits.maxShards,
+      openWorld: limits.openWorld,
+      softCap: limits.soft,
+      activeRooms: lobby?.rooms ?? []
+    })
+  } else {
+    keys = isPublic ? publicShards(room, region) : [await roomShard(room)]
+  }
+
   const deadline = Date.now() + MAX_RETRY_MS
   let attempt = 0
   const softFull = []
 
   const tryShard = async (key, admission) => {
     const opts = isPublic && flight
-      ? { followRoom: room, admission, ...(room === 'flight' && { allowGuest: true }) }
+      ? { followRoom: room, admission, ...( (room === 'flight' || room === 'pvp') && { allowGuest: true } ) }
       : undefined
     const entry = opts ? await roomEntry(request, env, key, opts) : await roomEntry(request, env, key)
     if (entry instanceof Response) return entry
@@ -95,7 +184,7 @@ export async function route(request, env, room, rejected) {
     if (!isPublic && res.status === 429) return rejected('Friend rooms are busy. Try again.')
     if (!isPublic && res.status === 409) return rejected('Room full')
     if (isPublic && res.status === 409) {
-      if (flight && limits.openWorld && res.headers?.get?.('X-Room-Full') === 'soft') {
+      if (flight && limits.openWorld && res.headers?.get?.('X-Room-Full') === 'soft' && hintForKey(key) === region) {
         softFull.push(key)
       }
       continue

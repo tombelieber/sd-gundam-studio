@@ -7,23 +7,70 @@ import {isInAppBrowser,inAppPlatform,sanitizeAnalyticsReason} from './analytics-
 import {parseInviteLanding,trackInviteLandedOnce} from './invite.mjs'
 import {shortRoomCode} from './room-roster.mjs'
 import {gameUpdates} from './game-updates.mjs'
+import {fetchLobbyRooms,renderLobbyStrip} from './lobby-ui.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
 export function hangar(options,paths,actions,analytics){
-  const ui=panel(options,actions,paths,analytics)
+  let lobbyData=null
+  let lobbyPoll=null
+  const ui=panel(options,{...actions,openLobby:back=>openLobby(back)},paths,analytics)
   const codes=[]
   const account=onlinePilot(options,ui,()=>{
     codes.length=0
     update()
-  },{onSolo:()=>actions.launch('flight'),onGuestFlight:pilot=>actions.launch('online','flight',pilot),analytics})
-  const join=room=>{
-    if(room==='flight'){
+  },{onSolo:()=>actions.launch('flight'),onGuestFlight:pilot=>actions.launch('online','pvp',pilot),analytics})
+  const join=(room,target)=>{
+    if(room==='flight'||room==='pvp'){
       const cur=account.current()
-      if(cur)return actions.launch('online','flight',cur)
-      return account.enterGuest(pilot=>actions.launch('online','flight',pilot))
+      if(cur)return actions.launch('online',room,cur,target)
+      return account.enterGuest(pilot=>actions.launch('online',room,pilot,target),room)
     }
     return account.require(roomMode(room),isPublicRoom(room)?'queue':'join',
-      pilot=>actions.launch('online',room,pilot),{room})
+      pilot=>actions.launch('online',room,pilot,target),{room})
+  }
+  function hostOwnRoom(modeChoice){
+    const choice=modeChoice||battle()
+    return account.require(choice,'host',(pilot,take)=>{
+      const codeFor=m=>(codes[modeIndex(m)]??=createRoom(m,pilot.region))
+      ui.invite(codeFor(choice),take,isOpenWorldMode(choice)?codeFor:null)
+    })
+  }
+  function openLobby(back){
+    analytics?.track('lobby_opened',{source:back?'pause':'hangar'})
+    ui.lobby({
+      initialData:lobbyData,
+      onData(fresh){
+        lobbyData=fresh
+        renderLobbyStrip(el('openLobby'),lobbyData,t)
+      },
+      onJoinRoom(r){
+        analytics?.track('online_cta_clicked',{mode:r.mode,source:'lobby_room',region:r.region,room_players:r.players})
+        if(r.mode==='pvp'||r.mode==='flight'){
+          selectMode(options,r.mode)
+          actions.edit('mode')
+          return join(r.room,{region:r.region,slotIndex:r.slotIndex})
+        }
+        return join(r.room)
+      },
+      onQuickJoin(mode){
+        analytics?.track('online_cta_clicked',{mode,source:'lobby_quick'})
+        selectMode(options,mode)
+        actions.edit('mode')
+        return join(publicMode(mode))
+      },
+      onCreateOwn(mode){
+        return hostOwnRoom(mode)
+      },
+      done:back
+    })
+  }
+  async function refreshLobbyStrip(){
+    if(document.hidden||el('hangar')?.hidden)return
+    const fresh=await fetchLobbyRooms()
+    if(fresh.ok||!lobbyData){
+      lobbyData=fresh
+      renderLobbyStrip(el('openLobby'),lobbyData,t)
+    }
   }
   let inviteLanding=parseInviteLanding(location.href)
   let invite=inviteLanding.room
@@ -86,13 +133,13 @@ export function hangar(options,paths,actions,analytics){
         wrap.setAttribute('aria-label',t('In-app browser tip','內置瀏覽器提示'))
         dismiss.ariaLabel=t('Dismiss','關閉')
         copy.textContent=platform==='ios'
-          ?t('Free flight works right here · For PvP or saving a callsign, tap ••• → Open in Safari.',
-            '自由飛行免登入即可喺呢度起飛 · 玩 PvP 或自訂代號請點右上「•••」→ 用 Safari 開啟。')
+          ?t('Open world PvP & Peaceful work right here · For hosting private rooms or custom callsign, tap ••• → Open in Safari.',
+            '維港百人混戰 PvP 同遊覽飛行免登入即可起飛 · 如需開朋友房或自訂代號請點右上「•••」→ 用 Safari 開啟。')
           :platform==='android'
-            ?t('Free flight works right here · For PvP or saving a callsign, open in Chrome.',
-              '自由飛行免登入即可喺呢度起飛 · 玩 PvP 或自訂代號請用 Chrome 開啟。')
-            :t('Free flight works right here · For PvP or saving a callsign, open in Safari / Chrome.',
-              '自由飛行免登入即可喺呢度起飛 · 玩 PvP 或自訂代號請用 Safari / Chrome 開啟。')
+            ?t('Open world PvP & Peaceful work right here · For hosting private rooms or custom callsign, open in Chrome.',
+              '維港百人混戰 PvP 同遊覽飛行免登入即可起飛 · 如需開朋友房或自訂代號請用 Chrome 開啟。')
+            :t('Open world PvP & Peaceful work right here · For hosting private rooms or custom callsign, open in Safari / Chrome.',
+              '維港百人混戰 PvP 同遊覽飛行免登入即可起飛 · 如需開朋友房或自訂代號請用 Safari / Chrome 開啟。')
         if(openEl)openEl.textContent=t('Open in Chrome','用 Chrome 開啟')
         copyBtn.textContent=t('Copy link','複製連結')
         soloBtn.textContent=t('Solo · No login','單人免登入')
@@ -124,17 +171,44 @@ export function hangar(options,paths,actions,analytics){
     el('audio').setAttribute('aria-pressed',String(!muted))
     const choice=battle()
     const openWorld=isOpenWorldMode(choice)
-    el('launchLabel').textContent=isFollow(invite)?t('Join friend’s world','加入朋友世界'):invite?t('Join room','加入房間'):openWorld?t('Free flight','自由飛行'):t('Quick match','快速對戰')
-    document.querySelector('#quick .format').textContent=isPvp(invite)||choice==='pvp'?'PVP':isFlight(invite)||choice==='flight'?(invite&&!isFollow(invite)?'CO-OP':t('OPEN','真人')):'5V5'
+    const isPvpSelected=isPvp(invite)||(!invite&&choice==='pvp')
+    const isPeaceSelected=(isFlight(invite)&&!isPvp(invite))||(!invite&&choice==='flight')
+    const modeTone=isPvpSelected?'pvp':isPeaceSelected?'flight':'match'
+    el('quick').dataset.modeTone=modeTone
+    el('launchLabel').textContent=isFollow(invite)
+      ?t('Join friend’s world','加入朋友世界')
+      :invite
+        ?t('Join room','加入房間')
+        :isPvpSelected
+          ?t('Free Flight PvP','自由混戰 PvP')
+          :isPeaceSelected
+            ?t('Peaceful Flight','遊覽飛行')
+            :t('Quick match','快速對戰')
+    document.querySelector('#quick .format').textContent=isPvpSelected
+      ?'PVP · 100'
+      :isPeaceSelected
+        ?(invite&&!isFollow(invite)?'CO-OP':t('NO PVP','純和平'))
+        :'5V5'
+    const switchEl=el('worldModeSwitch')
+    if(switchEl){
+      switchEl.hidden=!!invite
+      for(const btn of switchEl.querySelectorAll('button[data-world-mode]')){
+        const active=btn.dataset.worldMode===choice
+        btn.setAttribute('aria-pressed',String(active))
+      }
+    }
     el('rules').disabled=!!invite
     el('modeName').textContent=modeShortName(choice,t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
-    el('matchHint').textContent=!invite&&choice==='flight'&&!signedIn
-      ?t('Open world · Fly with real pilots instantly (no sign-in needed)','公開維港全真人世界 · 免登入即時起飛（無 AI）')
-      :!signedIn&&!invite&&openWorld
-        ?t('Open world PvP · Real pilots (sign in / sign up) · Solo needs no login','維港自由混戰全真人（登入 / 註冊） · 單人飛行免登入即玩')
+    renderLobbyStrip(el('openLobby'),lobbyData,t)
+    el('matchHint').textContent=!invite&&choice==='pvp'&&!signedIn
+      ?t('⚔ 100-Pilot Victoria Harbour PvP · Real players instant join (no AI) · Switch to Peaceful anytime',
+        '⚔ 維港百人混戰 PvP · 全真人免登入即時開打（無 AI）· 隨時可切換純和平遊覽')
+      :!invite&&choice==='flight'&&!signedIn
+        ?t('🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction',
+          '🕊 純遊覽飛行模式（不可互攻）· 全真人免登入即時起飛 · 共享拆樓')
         :modeHint(choice,t)
-    el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
+    el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Own / Friend room','開私人朋友房')
     const banner=el('inviteBanner')
     if(banner){
       const showInvite=!!invite||inviteLanding.hasUtm
@@ -213,14 +287,16 @@ export function hangar(options,paths,actions,analytics){
     actions.launch('circuit')
   }
   el('rules').onclick=ui.modes
-  el('invite').onclick=()=>{
-    if(!invite){
-      const choice=battle()
-      return account.require(choice,'host',(pilot,take)=>{
-        const codeFor=m=>(codes[modeIndex(m)]??=createRoom(m,pilot.region))
-        ui.invite(codeFor(choice),take,isOpenWorldMode(choice)?codeFor:null)
-      })
+  el('openLobby').onclick=()=>openLobby()
+  for(const btn of el('worldModeSwitch').querySelectorAll('button[data-world-mode]')){
+    btn.onclick=()=>{
+      selectMode(options,btn.dataset.worldMode)
+      actions.edit('mode')
+      update()
     }
+  }
+  el('invite').onclick=()=>{
+    if(!invite)return hostOwnRoom(battle())
     invite=null
     inviteLanding=parseInviteLanding(location.origin+'/play')
     const url=new URL(location.href)
@@ -293,6 +369,9 @@ export function hangar(options,paths,actions,analytics){
     analytics?.track('hangar_viewed',{invite:!!invite||inviteLanding.hasUtm,mode:analyticsMode(battle())})
     if(inviteLanding.isInvite)trackInviteLandedOnce(inviteLanding,analytics,analyticsMode(battle()))
     handleOAuthReturn().then(handled=>{if(!handled&&!bootRefresh)account.refresh()}).catch(()=>{if(!bootRefresh)account.refresh()})
+    refreshLobbyStrip()
+    if(!lobbyPoll)lobbyPoll=setInterval(refreshLobbyStrip,15_000)
+    if(location.hash==='#lobby')openLobby()
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}
 }
