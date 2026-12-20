@@ -124,6 +124,9 @@ export async function route(request, env, room, rejected) {
       console.warn({event: 'room_route_failed', kind: 'direct'})
       return rejected('Server busy. Try again.')
     }
+    if (res.status === 503 && res.headers?.get?.('X-Shard-Error') === '1') {
+      return rejected('Server busy. Try again.')
+    }
     if (res.status === 400 || res.status === 401 || res.status === 503) return res
     if (res.status === 423) return rejected('Already playing')
     if (res.status === 409) return rejected('Room full')

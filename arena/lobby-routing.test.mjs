@@ -308,3 +308,59 @@ test('In-game HUD top controls and Tab room meta clearly display PvP vs Peaceful
   )
   assert.equal(meta.kind, '公開世界 #1')
 })
+
+test('Direct-slot BattleRoom X-Shard-Error 503 converts to WS rejection instead of raw HTTP 503', async t => {
+  const origResponse = globalThis.Response
+  const sockets = []
+  class Sock {
+    sent = []
+    accept() {}
+    send(msg) { this.sent.push(JSON.parse(msg)) }
+    close() {}
+  }
+  globalThis.Response = class MockRes {
+    constructor(body, init = {}) {
+      if (init.status === 101) {
+        this.status = 101
+        this.webSocket = init.webSocket
+        this.headers = new Headers()
+        return
+      }
+      return new origResponse(body, init)
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Sock()
+      sockets.push(server)
+      return [{server}, server]
+    }
+  }
+  const authBack = createSqliteStorage()
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+    authBack.db.close()
+  })
+  const env = {PVP_SOFT_CAP: '2', PVP_HARD_CAP: '20', PVP_MAX_SHARDS: '4'}
+  const accounts = new PilotAccounts({storage: authBack.storage}, env)
+  accounts.env = env
+  env.PILOTS = {idFromName: k => k, get: () => accounts}
+  env.ROOMS = {
+    idFromName: k => k,
+    get: () => ({
+      fetch: async () => new Response(null, {status: 503, headers: {'Cache-Control': 'no-store', 'X-Shard-Error': '1'}})
+    })
+  }
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const guestRes = await router.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST', body: '{}',
+    headers: {Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.77'}
+  }), env)
+  const g = guestRes.headers.get('Set-Cookie').split(';')[0]
+  const res = await router.fetch(new Request(origin + '/battle/pvp?v=3&role=0&ow=1&r=apac&s=0', {
+    headers: {Origin: origin, Upgrade: 'websocket', Cookie: g}
+  }), env)
+  assert.equal(res.status, 101)
+  assert.deepEqual(res.webSocket.server.sent, [['error', 'Server busy. Try again.']])
+})

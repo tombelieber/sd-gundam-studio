@@ -41,8 +41,10 @@ export function createWebGL2Context(canvas,preferred={}){
   const primaryPower=preferred.powerPreference==='default'?'default':'high-performance'
   const options=contextOptions(preferred)
   let reason=''
+  let blocked=false
   function capture(event){
     reason=event.statusMessage?.trim().slice(0,160)||reason
+    if(/blocked|context\s*loss|disabled/i.test(reason))blocked=true
   }
   canvas.addEventListener?.('webglcontextcreationerror',capture)
   try{
@@ -64,9 +66,13 @@ export function createWebGL2Context(canvas,preferred={}){
           degraded
         }
       }
+      if(blocked)break
     }
   }finally{
     canvas.removeEventListener?.('webglcontextcreationerror',capture)
+  }
+  if(blocked){
+    throw Object.assign(new Error('WebGL 2 is unavailable'),{code:'WEBGL2_UNAVAILABLE',reason,webgl1:false,blocked:true})
   }
   let webgl1=false
   try{webgl1=!!canvas.getContext('webgl')}catch{}

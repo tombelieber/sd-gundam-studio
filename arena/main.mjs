@@ -3,7 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
-import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
+import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -1474,7 +1474,7 @@ function battle(dt,rawFrameMs=dt*1000){
 const bootGate=createBootErrorGate()
 const CTX_RELOAD_KEY='sdGundamCtxReloadAt'
 let bootStage='boot'
-let contextLost=false,loopRunning=false,restoreTimer=null,resumeGraceTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
+let contextLost=false,contextLossBlocked=false,loopRunning=false,restoreTimer=null,resumeGraceTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
 const currentBootStage=()=>!game?bootStage:(session?.link?'online':session?'flight':'hangar')
 function canAutoReloadContext(){
   try{
@@ -1567,7 +1567,7 @@ view.addEventListener('webglcontextlost',e=>{
     if(session)leave()
     const info=describeBootError({code:'CONTEXT_LOST'},t)
     failed(info.title,info.detail)
-    if(!game&&canAutoReloadContext()){
+    if(!game&&!contextLossBlocked&&canAutoReloadContext()){
       restoreTimer=setTimeout(()=>{
         if(contextLost&&!game)location.reload()
       },2500)
@@ -1653,6 +1653,7 @@ async function init(){
   if(document.fonts?.ready){
     await Promise.race([document.fonts.ready.catch(()=>null),new Promise(resolve=>setTimeout(resolve,1500))])
   }
+  if(contextLost||game?.renderer?.getContext?.().isContextLost?.())throw Object.assign(new Error('WebGL context lost before first frame'),{code:'CONTEXT_LOST'})
   loopRunning=true
   frame(performance.now())
   bootStage='hangar'
@@ -1688,8 +1689,11 @@ async function init(){
 }
 init().catch(error=>{
   console.error(error)
-  const reason=classifyBootReason(error,{online:navigator?.onLine!==false})
-  if(reason==='context_lost'||reason==='out_of_memory')markLowGpuSession()
+  const blocked=isContextLossBlocked(error)
+  if(blocked)contextLossBlocked=true
+  const lostNow=contextLost||!!game?.renderer?.getContext?.().isContextLost?.()
+  const reason=classifyBootReason(error,{online:navigator?.onLine!==false,contextLost:lostNow})
+  if(reason==='context_lost'||reason==='out_of_memory'||blocked)markLowGpuSession()
   const detail=extractBootDetail(error)
   const gate=bootGate.onInitError(reason,{hidden:document.hidden})
   if(gate.track){
@@ -1701,6 +1705,6 @@ init().catch(error=>{
     addEventListener('online',()=>{if(!game)location.reload()},{once:true})
   }
   if(!gate.showUi)return
-  const info=describeBootError(resolveBootDisplayError(error,reason),t)
+  const info=describeBootError(blocked?error:resolveBootDisplayError(error,reason),t)
   failed(info.title,info.detail)
 })

@@ -5,7 +5,7 @@ import test from 'node:test'
 import { createTelemetryClient } from './telemetry-client.mjs'
 import { clearJwksCache, verifyMonitorAccess } from './telemetry-access.mjs'
 import { createTelemetryStore } from './telemetry-store.mjs'
-import { validateTelemetryReport } from './telemetry.mjs'
+import { telemetryRequest, validateTelemetryReport } from './telemetry.mjs'
 
 const hook = registerHooks({
   resolve(specifier, context, next) {
@@ -521,4 +521,49 @@ test('createTelemetryClient emits cause smooth and empty tag for p95 25ms smooth
   assert.equal(posts[1].body.verdict, 'smooth')
   assert.equal(posts[1].body.cause, 'smooth')
   assert.equal(posts[1].body.tag, '')
+})
+
+test('telemetryRequest retries transient DO errors twice with backoff and logs exhausted 503', async t => {
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
+  const delaysSeen = []
+  let attempts = 0
+  const envFailTwice = {
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        attempts++
+        if (attempts <= 2) return { ingestTelemetry: async () => { throw new Error('Durable Object reset') } }
+        return telemetryDO
+      }
+    }
+  }
+  const req = () => new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.10' },
+    body: JSON.stringify(samplePayload())
+  })
+  const okRes = await telemetryRequest(req(), envFailTwice, { sleep: async ms => { delaysSeen.push(ms) } })
+  assert.equal(okRes.status, 202)
+  assert.equal(attempts, 3)
+  assert.deepEqual(delaysSeen, [150, 400])
+
+  const logged = []
+  const origErr = console.error
+  console.error = (...args) => logged.push(args[0])
+  t.after(() => { console.error = origErr })
+  let failAttempts = 0
+  const envAlwaysFail = {
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        failAttempts++
+        return { ingestTelemetry: async () => { throw new Error('Durable Object overloaded') } }
+      }
+    }
+  }
+  const errRes = await telemetryRequest(req(), envAlwaysFail, { sleep: async () => {} })
+  assert.equal(errRes.status, 503)
+  assert.equal(failAttempts, 3)
+  assert.ok(logged.some(entry => entry?.event === 'telemetry_report_failed' && /overloaded/.test(entry.message)))
 })

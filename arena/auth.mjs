@@ -24,19 +24,27 @@ function isTransientDoError(err) {
   return /network connection lost|durable object|reset|overloaded/i.test(msg)
 }
 
-async function callAccounts(env,site,fn) {
-  try {
-    return await fn(accounts(env,site))
-  } catch (err) {
-    if (!isTransientDoError(err)) throw err
-    return await fn(accounts(env,site))
+const DO_RETRY_DELAYS_MS = [150, 400]
+
+async function callAccounts(env,site,fn,delays=DO_RETRY_DELAYS_MS,sleepFn=ms=>new Promise(r=>setTimeout(r,ms))) {
+  let lastErr
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fn(accounts(env,site))
+    } catch (err) {
+      lastErr = err
+      if (!isTransientDoError(err) || attempt === delays.length) throw err
+      await sleepFn(delays[attempt])
+    }
   }
+  throw lastErr
 }
 
 export async function authRequest(request,env) {
+  let path=''
   try{
     const url=new URL(request.url)
-    const path=url.pathname
+    path=url.pathname
     if(path===googleStartPath||path===googleCallbackPath){
       const local=url.protocol==='http:'&&url.hostname==='localhost'
       if(!local&&url.origin!=='https://sd-gundam-studio.tomtang3.ai')throw new HttpError(403)
@@ -170,6 +178,12 @@ export async function authRequest(request,env) {
       200,[sessionCookie(site,result.token),guestCookie(site,'')])
   }catch(error){
     if(error instanceof HttpError)return reply({error:'invalid'},error.status)
+    console.error({
+      event:'auth_request_failed',
+      path:String(path||'').slice(0,64),
+      name:String(error?.name||'Error').slice(0,48),
+      message:String(error?.message||error).slice(0,160)
+    })
     return reply({error:'unavailable'},503)
   }
 }
@@ -221,6 +235,11 @@ export async function roomEntry(request,env,shard,opts) {
     return reply({error:'expired'},401)
   }catch(error){
     if(error instanceof HttpError)return reply({error:'invalid'},error.status)
+    console.error({
+      event:'room_entry_failed',
+      name:String(error?.name||'Error').slice(0,48),
+      message:String(error?.message||error).slice(0,160)
+    })
     return reply({error:'unavailable'},503)
   }
 }
@@ -254,6 +273,11 @@ export async function followEntry(request,env,code) {
     }
   }catch(error){
     if(error instanceof HttpError)return reply({error:'invalid'},error.status)
+    console.error({
+      event:'follow_entry_failed',
+      name:String(error?.name||'Error').slice(0,48),
+      message:String(error?.message||error).slice(0,160)
+    })
     return reply({error:'unavailable'},503)
   }
 }

@@ -513,6 +513,8 @@ export const TH_DICT = {
   '5v5 small map　·　3 min control　·　AI fills open seats': '5v5 แผนที่เล็ก　·　ยึดจุด 3 นาที　·　AI เติมทีม',
   'Graphics interrupted. Restoring…': 'กราฟิกขัดข้อง กำลังกู้คืน…',
   'Waiting for graphics driver. Tap Reload if this persists.': 'รอไดรเวอร์กราฟิก หากค้างนานกดโหลดใหม่',
+  'Graphics was paused after repeated resets.': 'กราฟิก 3 มิติถูกหยุดชั่วคราวหลังรีเซ็ตซ้ำหลายครั้ง',
+  'Close and reopen this tab (or open in Chrome / Safari) instead of reloading.': 'กรุณาปิดแล้วเปิดแท็บนี้ใหม่ (หรือเปิดใน Chrome / Safari) แทนการรีโหลด',
   'WebGL 2 is unavailable in this browser.': 'เบราว์เซอร์นี้ไม่รองรับ WebGL 2',
   'Enable Graphics Acceleration in browser settings, then relaunch your browser.': 'เปิดการเร่งความเร็วกราฟิกในตั้งค่าแล้วรีสตาร์ทเบราว์เซอร์',
   'Could not compile 3D shaders.': 'คอมไพล์เชดเดอร์ 3 มิติไม่สำเร็จ',

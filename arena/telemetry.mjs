@@ -109,10 +109,33 @@ export function validateTelemetryReport(body, colo = null) {
   }
 }
 
-export async function telemetryRequest(request, env) {
+const DO_RETRY_DELAYS_MS = [150, 400]
+
+function isTransientDoError(err) {
+  if (!err || typeof err !== 'object') return false
+  if (err.retryable === true) return true
+  return /network connection lost|durable object|reset|overloaded/i.test(String(err.message || ''))
+}
+
+async function callTelemetryWithRetry(env, origin, fn, sleepFn = ms => new Promise(r => setTimeout(r, ms)), delays = DO_RETRY_DELAYS_MS) {
+  let lastErr
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fn(telemetryObject(env, origin))
+    } catch (err) {
+      lastErr = err
+      if (!isTransientDoError(err) || attempt === delays.length) throw err
+      await sleepFn(delays[attempt])
+    }
+  }
+  throw lastErr
+}
+
+export async function telemetryRequest(request, env, options = null) {
+  let path = ''
   try {
     const url = new URL(request.url)
-    const path = url.pathname
+    path = url.pathname
 
     if (path === '/telemetry/report') {
       const site = checkTelemetrySite(request, 'POST')
@@ -124,14 +147,15 @@ export async function telemetryRequest(request, env) {
       if (!sample) throw new HttpError(400)
       const addr = request.headers.get('CF-Connecting-IP') ?? 'local'
       const clientHash = await hash('telemetry:' + site.url.origin + ':' + addr)
-      let result
-      try {
-        result = await telemetryObject(env, site.url.origin).ingestTelemetry(sample, clientHash)
-      } catch (err) {
-        const transient = err?.retryable === true || /network connection lost|durable object|reset|overloaded/i.test(String(err?.message || ''))
-        if (!transient) throw err
-        result = await telemetryObject(env, site.url.origin).ingestTelemetry(sample, clientHash)
-      }
+      const sleepFn = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
+      const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
+      const result = await callTelemetryWithRetry(
+        env,
+        site.url.origin,
+        stub => stub.ingestTelemetry(sample, clientHash),
+        sleepFn,
+        delays
+      )
       if (!result?.accepted) return reply({ ok: false, error: result?.error || 'rate' }, 429)
       return reply({ ok: true, id: result.event?.id ?? null }, 202)
     }
@@ -140,6 +164,12 @@ export async function telemetryRequest(request, env) {
     throw new HttpError(404)
   } catch (error) {
     if (error instanceof HttpError) return reply({ error: 'invalid' }, error.status)
+    console.error({
+      event: 'telemetry_report_failed',
+      path: String(path || '').slice(0, 64),
+      name: String(error?.name || 'Error').slice(0, 48),
+      message: String(error?.message || error).slice(0, 160)
+    })
     return reply({ error: 'unavailable' }, 503)
   }
 }

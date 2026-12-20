@@ -71,6 +71,10 @@ async function loadTextureWithAbort(url,signal,loader){
   const blob=await res.blob()
   try{
     const bitmap=await createImageBitmap(blob,{imageOrientation:'flipY',colorSpaceConversion:'none',premultiplyAlpha:'none'})
+    if(!bitmap||bitmap.width===0||bitmap.height===0||bitmap.closed){
+      bitmap?.close?.()
+      return loader.loadAsync(url)
+    }
     const tex=new T.Texture(bitmap)
     tex.flipY=false
     tex.needsUpdate=true
@@ -88,7 +92,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
   const rendererOpts=coarseMobile||lowGpu
-    ?{antialias:false,...(lowGpu?{powerPreference:'default',desynchronized:false}:{})}
+    ?{antialias:false,powerPreference:'default',desynchronized:false}
     :{}
   const {renderer,degraded}=createRenderer(canvas,rendererOpts)
   const constrainedGpu=degraded||lowGpu
@@ -125,24 +129,35 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       get chartImage(){return chartImage}}
   }
   const textureLoadOpts={attempts:3,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:12000,timeoutScale:1.5,maxTimeoutMs:30000}
-  const rigLoadOpts={attempts:4,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:15000,timeoutScale:1.5,maxTimeoutMs:45000,tag:'rig0'}
+  const rigLoadOpts={attempts:4,delayMs:300,maxDelayMs:2500,jitterRatio:.2,timeoutMs:30000,timeoutScale:1.5,maxTimeoutMs:60000,tag:'rig0'}
   const optionalRigOpts={attempts:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:12000,timeoutScale:1.5,maxTimeoutMs:30000}
-  const loadCloudVolume=paths.clouds?retryLoad(signal=>
-    fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
-  {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000,tag:'clouds'}).catch(()=>null):null
-  const [sky,pavement,hills,playfield,volume,...models]=await Promise.all([
+  const rigUrls=Array.isArray(paths.rigs)?paths.rigs:[]
+  const rig0Url=rigUrls[0]??null
+  // Stage A: load critical core assets (sky, pavement, primary rig0) without contention from optional orthophotos.
+  const [sky,pavement,rig0]=await Promise.all([
     retryLoad(signal=>loadTextureWithAbort(paths.sky,signal,loader),{...textureLoadOpts,tag:'sky'})
       .catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()}),
     retryLoad(signal=>loadTextureWithAbort(paths.pavement,signal,loader),{...textureLoadOpts,tag:'pavement'})
       .catch(error=>{console.warn('Pavement texture fallback used',error);return fallbackPavementTexture()}),
-    imagery(paths.ortho?.hills,true,'ortho_hills'),imagery(paths.ortho?.playfield,false,'ortho_playfield'),
+    rig0Url?retryLoad(signal=>readRig(rig0Url,signal),rigLoadOpts):null
+  ])
+  progress(.35)
+  // Stage B: load non-fatal terrain imagery, cloud volume, and optional secondary rigs after rig0 settles.
+  const loadCloudVolume=paths.clouds?retryLoad(signal=>
+    fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
+  {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000,tag:'clouds'}).catch(()=>null):null
+  const [hills,playfield,volume,...optionalModels]=await Promise.all([
+    imagery(paths.ortho?.hills,true,'ortho_hills').catch(()=>null),
+    imagery(paths.ortho?.playfield,false,'ortho_playfield').catch(()=>null),
     loadCloudVolume,
-    ...paths.rigs.map((url,index)=>{
+    ...rigUrls.slice(1).map((url,idx)=>{
       if(!url)return null
-      const task=retryLoad(signal=>readRig(url,signal),index===0?rigLoadOpts:{...optionalRigOpts,tag:`rig${index}`})
-      return index===0?task:task.catch(error=>{console.warn('Optional rig load failed',index,error);return null})
+      const index=idx+1
+      return retryLoad(signal=>readRig(url,signal),{...optionalRigOpts,tag:`rig${index}`})
+        .catch(error=>{console.warn('Optional rig load failed',index,error);return null})
     })
   ])
+  const models=[rig0,...optionalModels]
   onStage?.('scene')
   // Let the browser paint the loader between CPU-heavy geometry batches.
   // Timers also make progress while the tab is offscreen.
@@ -395,18 +410,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   progress(.96)
   if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   try{
+    if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     await pod.prepare(renderer)
     if(coarseMobile||lowGpu){
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     }
+    if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     damage.prepare()
-    const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
-    ocean.reflection?.warmSize?.(oceanMirrorQ)
-    hull.mirror?.warmSize?.(q>=2?1:0)
     const warmTargets=[]
-    if(oceanMirrorQ>0&&ocean.reflection?.target)warmTargets.push(ocean.reflection.target)
-    if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
+    if(!coarseMobile&&!lowGpu){
+      const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
+      ocean.reflection?.warmSize?.(oceanMirrorQ)
+      hull.mirror?.warmSize?.(q>=2?1:0)
+      if(oceanMirrorQ>0&&ocean.reflection?.target)warmTargets.push(ocean.reflection.target)
+      if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
+    }
+    if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     if(coarseMobile||lowGpu){
       await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?2:3,isLost})
     }else{

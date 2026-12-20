@@ -516,6 +516,8 @@ export const KO_DICT = {
   '5v5 small map　·　3 min control　·　AI fills open seats': '5v5 소형 맵　·　3분 점령전　·　AI 보충',
   'Graphics interrupted. Restoring…': '그래픽이 중단되었습니다. 복구 중…',
   'Waiting for graphics driver. Tap Reload if this persists.': '그래픽 드라이버 응답 대기 중. 지속되면 새로고침하세요.',
+  'Graphics was paused after repeated resets.': '반복된 재설정으로 3D 그래픽이 일시 중지되었습니다.',
+  'Close and reopen this tab (or open in Chrome / Safari) instead of reloading.': '새로고침 대신 이 탭을 닫고 다시 열거나 Chrome / Safari에서 열어주세요.',
   'WebGL 2 is unavailable in this browser.': '이 브라우저에서는 WebGL 2를 사용할 수 없습니다.',
   'Enable Graphics Acceleration in browser settings, then relaunch your browser.': '브라우저 설정에서 그래픽 가속을 켜고 다시 시작하세요.',
   'Could not compile 3D shaders.': '3D 셰이더 컴파일에 실패했습니다.',

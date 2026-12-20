@@ -161,3 +161,23 @@ test('default powerPreference skips high-performance attempts for mobile and low
     {antialias:false,alpha:false,powerPreference:'default',desynchronized:true}
   ])
 })
+
+test('createWebGL2Context short-circuits immediately when context loss is blocked',()=>{
+  const calls=[],canvas=new EventTarget()
+  canvas.getContext=(type,attrs)=>{
+    calls.push([type,attrs])
+    canvas.dispatchEvent(Object.assign(new Event('webglcontextcreationerror'),{
+      statusMessage:'Web page caused context loss and was blocked'
+    }))
+    return null
+  }
+  assert.throws(()=>createWebGL2Context(canvas,{antialias:false,powerPreference:'default',desynchronized:false}),error=>{
+    assert.equal(error.code,'WEBGL2_UNAVAILABLE')
+    assert.equal(error.blocked,true)
+    assert.equal(error.webgl1,false)
+    assert.equal(error.reason,'Web page caused context loss and was blocked')
+    return true
+  })
+  assert.equal(calls.length,1)
+  assert.equal(calls[0][0],'webgl2')
+})

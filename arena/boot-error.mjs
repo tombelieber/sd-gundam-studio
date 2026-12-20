@@ -38,7 +38,17 @@ function readStatus(error){
   return Number.isInteger(parsed)&&parsed>=400&&parsed<=599?parsed:null
 }
 
-export function classifyBootReason(error,{online=true}={}){
+export function isContextLossBlocked(error){
+  const chain=collectErrorChain(error)
+  for(const item of chain){
+    if(item?.blocked===true)return true
+    const text=`${typeof item?.reason==='string'?item.reason:''} ${typeof item?.message==='string'?item.message:''}`
+    if(/context\s*loss.*blocked|was\s*blocked/i.test(text))return true
+  }
+  return false
+}
+
+export function classifyBootReason(error,{online=true,contextLost=false}={}){
   const chain=collectErrorChain(error)
   const codes=chain.map(item=>typeof item?.code==='string'?item.code.trim().toUpperCase():'').filter(Boolean)
   const names=chain.map(item=>typeof item?.name==='string'?item.name.trim():'').filter(Boolean)
@@ -46,7 +56,8 @@ export function classifyBootReason(error,{online=true}={}){
   const hasCode=target=>codes.includes(target)
   const hasName=target=>names.includes(target)
   const hasTypeError=chain.some(item=>item instanceof TypeError)
-  if(hasCode('CONTEXT_LOST')||/context\s*lost|contextlost/i.test(message))return 'context_lost'
+  if(contextLost===true||hasCode('CONTEXT_LOST')||/context\s*lost|contextlost/i.test(message)||
+    /argument\s+\d+.*shader.*webgl|must be an instance of webgl(?:shader|program)/i.test(message))return 'context_lost'
   if(hasCode('WEBGL2_UNAVAILABLE')||/webgl|context/i.test(message))return 'webgl_unavailable'
   if(hasCode('OUT_OF_MEMORY')||/out of memory|\boom\b|allocation failed|array\s*buffer.*memory|could not allocate/i.test(message)||
     hasName('RangeError')&&/memory|alloc|size/i.test(message))return 'out_of_memory'
@@ -107,6 +118,11 @@ export function describeBootError(error,t){
     code:'CONTEXT_LOST',
     title:t('Graphics interrupted. Restoring…','顯示中斷，正在自動恢復…'),
     detail:t('Waiting for graphics driver. Tap Reload if this persists.','正等待圖像驅動程式恢復，如持續未恢復可按重新載入。')
+  }
+  if(isContextLossBlocked(error))return {
+    code:'WEBGL2_UNAVAILABLE',
+    title:t('Graphics was paused after repeated resets.','3D 畫面因重複重設被瀏覽器暫停。'),
+    detail:t('Close and reopen this tab (or open in Chrome / Safari) instead of reloading.','請關閉並重新開啟呢個分頁（或改用 Chrome / Safari 開啟），而唔好重複重新載入。')
   }
   if(code==='WEBGL2_UNAVAILABLE'||/webgl|context/i.test(message))return {
     code:'WEBGL2_UNAVAILABLE',

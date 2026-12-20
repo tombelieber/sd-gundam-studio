@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryLoad } from './boot-assets.mjs'
-import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail, isLowGpuSession, LOW_GPU_KEY, LOW_GPU_TTL_MS, markLowGpuSession } from './boot-error.mjs'
+import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail, isContextLossBlocked, isLowGpuSession, LOW_GPU_KEY, LOW_GPU_TTL_MS, markLowGpuSession } from './boot-error.mjs'
 
 test('transient asset failures retry with increasing delays',async()=>{
   let calls=0
@@ -270,4 +270,25 @@ test('retryLoad escalates attempt timeout with timeoutScale and tags asset name 
   assert.equal(calls,2)
   assert.equal(seenAborts.length,2)
   assert.ok(seenAborts[1]>=seenAborts[0]-5,'second attempt timeout should not shrink')
+})
+
+test('classifyBootReason detects iOS null-shader TypeError and contextLost flag as context_lost',()=>{
+  const nullShaderErr=new TypeError("Argument 1 ('shader') to WebGL2RenderingContext.attachShader must be an instance of WebGLShader")
+  assert.equal(classifyBootReason(nullShaderErr), 'context_lost')
+  assert.equal(classifyBootReason(new Error('WebGL 2 is unavailable'),{contextLost:true}), 'context_lost')
+})
+
+test('isContextLossBlocked and describeBootError give close-and-reopen-tab recovery copy',()=>{
+  const blockedErr=Object.assign(new Error('WebGL 2 is unavailable'),{
+    code:'WEBGL2_UNAVAILABLE',
+    blocked:true,
+    reason:'Web page caused context loss and was blocked'
+  })
+  assert.equal(isContextLossBlocked(blockedErr),true)
+  assert.equal(isContextLossBlocked(new Error('Plain network timeout')),false)
+  const en=describeBootError(blockedErr,a=>a)
+  const zh=describeBootError(blockedErr,(_,b)=>b)
+  assert.equal(en.code,'WEBGL2_UNAVAILABLE')
+  assert.match(en.detail,/Close and reopen/i)
+  assert.match(zh.detail,/關閉並重新開啟/)
 })

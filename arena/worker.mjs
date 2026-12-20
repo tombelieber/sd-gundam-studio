@@ -346,7 +346,7 @@ export class BattleRoom extends DurableObject {
         name: String(err?.name || 'Error').slice(0, 48),
         message: String(err?.message || err).slice(0, 160)
       })
-      return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}})
+      return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store', 'X-Shard-Error': '1'}})
     }
   }
 }

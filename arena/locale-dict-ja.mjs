@@ -336,6 +336,8 @@ export const JA_DICT = {
   // Errors & Boot
   'Graphics interrupted. Restoring…': 'グラフィックが中断されました。復旧中…',
   'Waiting for graphics driver. Tap Reload if this persists.': 'グラフィックドライバの応答待ちです。続く場合は再読み込みを押してください。',
+  'Graphics was paused after repeated resets.': '繰り返しのリセットにより3D表示が一時停止されました。',
+  'Close and reopen this tab (or open in Chrome / Safari) instead of reloading.': '再読み込みせず、このタブを閉じて開き直すか、Chrome / Safari で開いてください。',
   'WebGL 2 is unavailable in this browser.': 'このブラウザではWebGL 2が利用できません。',
   'Enable Graphics Acceleration in browser settings, then relaunch your browser.': 'ブラウザ設定でグラフィックアクセラレーションを有効にして再起動してください。',
   'Could not compile 3D shaders.': '3Dシェーダーのコンパイルに失敗しました。',
