@@ -265,3 +265,115 @@ test('analytics client persists pilotVisitId in localStorage, migrates legacy se
   assert.equal(dntLocal.getItem('pilotVisitId'), null)
   assert.equal(dntSession.getItem('pilotVisitId'), null)
 })
+
+test('SOTA telemetry automatically captures CF edge geo, real $ip, navigator.language, UA/OS/Browser, viewport, and UTMs without PII', async () => {
+  const captured = []
+  const fetchFn = async (url, init) => {
+    captured.push({url, body: JSON.parse(init.body)})
+    return new Response(null, {status: 200})
+  }
+  const env = {
+    POSTHOG_PROJECT_TOKEN: 'phc_testtoken12345',
+    POSTHOG_HOST: 'https://us.i.posthog.com',
+    ANALYTICS_ID_KEY: 'k'.repeat(40),
+    ANALYTICS_ENVIRONMENT: 'production'
+  }
+  const payload = JSON.stringify({
+    visitId,
+    qa: false,
+    events: [{
+      id: eventId,
+      event: 'locale_changed',
+      ts: Date.now(),
+      properties: {
+        locale: 'ja',
+        from_locale: 'en',
+        locale_source: 'browser',
+        browser_language: 'ja-JP',
+        browser_language_prefix: 'ja',
+        browser_languages: 'ja-JP,en-US',
+        timezone: 'Asia/Tokyo',
+        viewport_w: 390,
+        viewport_h: 844,
+        screen_w: 390,
+        screen_h: 844,
+        dpr: 30,
+        orientation: 'portrait',
+        color_scheme: 'dark',
+        pathname: '/play',
+        referrer_host: 't.co',
+        utm_source: 'x_jp',
+        utm_campaign: 'launch',
+        pilotName: 'SecretPilot',
+        roomCode: 'private-999'
+      }
+    }]
+  })
+  const req = new Request(origin + '/api/analytics', {
+    method: 'POST',
+    headers: {
+      Origin: origin,
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.42',
+      'Accept-Language': 'ja-JP,ja;q=0.9,en-US;q=0.8',
+      'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'
+    },
+    body: payload
+  })
+  Object.defineProperty(req, 'cf', {
+    value: {
+      country: 'JP',
+      continent: 'AS',
+      region: 'Tokyo',
+      regionCode: '13',
+      city: 'Shibuya',
+      timezone: 'Asia/Tokyo',
+      colo: 'NRT',
+      httpProtocol: 'HTTP/3',
+      tlsVersion: 'TLSv1.3'
+    }
+  })
+  const res = await handleAnalyticsRequest(req, env, undefined, fetchFn)
+  assert.equal(res.status, 204)
+  assert.equal(captured.length, 1)
+  const props = captured[0].body.batch[0].properties
+  assert.equal(captured[0].body.batch[0].event, 'sd_gundam_locale_changed')
+  assert.equal(props.$ip, '203.0.113.42')
+  assert.equal(props.$geoip_disable, undefined)
+  assert.equal(props.cf_country, 'JP')
+  assert.equal(props.cf_city, 'Shibuya')
+  assert.equal(props.cf_colo, 'NRT')
+  assert.equal(props.cf_timezone, 'Asia/Tokyo')
+  assert.equal(props.$browser_language, 'ja-JP')
+  assert.equal(props.$browser_language_prefix, 'ja')
+  assert.equal(props.browser_languages, 'ja-JP,en-US')
+  assert.equal(props.accept_language_primary, 'ja-JP')
+  assert.equal(props.$browser, 'Mobile Safari')
+  assert.equal(props.$os, 'iOS')
+  assert.equal(props.$os_version, '18.2')
+  assert.equal(props.$device_type, 'Mobile')
+  assert.equal(props.$viewport_width, 390)
+  assert.equal(props.$viewport_height, 844)
+  assert.equal(props.$current_url, origin + '/play')
+  assert.equal(props.$referring_domain, 't.co')
+  assert.equal(props.$utm_source, 'x_jp')
+  assert.equal(props.$utm_campaign, 'launch')
+  assert.equal(props.schema_version, 2)
+  assert.equal(props.pilotName, undefined)
+  assert.equal(props.roomCode, undefined)
+
+  // Without CF-Connecting-IP -> disables PostHog worker IP lookup and fills $geoip_country_code from cf
+  const noIpReq = new Request(origin + '/api/analytics', {
+    method: 'POST',
+    headers: {Origin: origin, 'Content-Type': 'application/json', 'Accept-Language': 'ko-KR,ko;q=0.9'},
+    body: JSON.stringify({visitId, qa: false, events: [{id: eventId, event: 'hangar_viewed', ts: Date.now(), properties: {locale: 'ko'}}]})
+  })
+  Object.defineProperty(noIpReq, 'cf', {value: {country: 'KR', city: 'Seoul', timezone: 'Asia/Seoul', colo: 'ICN'}})
+  assert.equal((await handleAnalyticsRequest(noIpReq, env, undefined, fetchFn)).status, 204)
+  const noIpProps = captured[1].body.batch[0].properties
+  assert.equal(noIpProps.$ip, undefined)
+  assert.equal(noIpProps.$geoip_disable, true)
+  assert.equal(noIpProps.$geoip_country_code, 'KR')
+  assert.equal(noIpProps.$browser_language, 'ko-KR')
+  assert.equal(noIpProps.$browser_language_prefix, 'ko')
+})

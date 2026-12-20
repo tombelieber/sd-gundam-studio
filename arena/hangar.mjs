@@ -8,6 +8,7 @@ import {parseInviteLanding,trackInviteLandedOnce} from './invite.mjs'
 import {shortRoomCode} from './room-roster.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {fetchLobbyRooms,renderLobbyStrip} from './lobby-ui.mjs'
+import {mountLocalePicker} from './locale-picker.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
 export function hangar(options,paths,actions,analytics){
@@ -236,24 +237,28 @@ export function hangar(options,paths,actions,analytics){
       else el('matchHint').textContent=t('Friend room 5v5　·　AI fills open seats','5v5 朋友房　·　AI 自動補位')
     }
   }
+  let localePicker=null
   function language(){
     for(const [node,en] of nodes)node.textContent=t(en,node.dataset.zh)
-    const activeLang=lang()==='zh-HK'?'zh-HK':'en'
-    const langBtn=el('language')
-    langBtn.dataset.active=activeLang
-    for(const opt of langBtn.querySelectorAll('.lang-opt'))opt.dataset.active=String(opt.dataset.lang===activeLang)
-    langBtn.ariaLabel=activeLang==='zh-HK'?'語言：繁體中文 — 切換至 English':'Language: English — switch to 繁體中文'
+    localePicker?.sync()
     el('roles').ariaLabel=t('Roles','定位')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')
     inAppBanner?.sync()
     update()
   }
-  el('language').onclick=()=>{
-    document.documentElement.lang=t('zh-HK','en')
-    try{localStorage.language=lang()}catch{}
-    language()
-  }
+  localePicker=mountLocalePicker({
+    button:el('language'),
+    getLocale:()=>lang(),
+    onSelect(code){
+      const prev=lang()
+      document.documentElement.lang=code
+      document.documentElement.dataset.localeSource='manual'
+      try{localStorage.language=code}catch{}
+      if(prev!==code)analytics?.track('locale_changed',{from_locale:prev,locale:code})
+      language()
+    }
+  })
   for(const [i,b] of buttons.entries())b.onclick=()=>{
     options.role=i
     actions.edit('role')

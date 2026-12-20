@@ -9,6 +9,8 @@ import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
 import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster} from './hud-tactical.mjs'
+import {isZhLocale,normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 // Leave the lower central console unobstructed by hints or the touch strip.
@@ -108,11 +110,12 @@ function drawReticleArcs(g,w,h,p,opts,zh){
     g.lineWidth=shieldActive&&lit?5.5:4
     g.stroke()
   }
+  const code=typeof zh==='string'?(normalizeLocale(zh)||'en'):(zh?'zh-HK':'en')
   const sLabel=braceActive
-    ?(zh?'正面格擋':'FRONT BLOCK')
+    ?translate('FRONT BLOCK','正面格擋',code)
     :passiveActive
-      ?(zh?'光束盾 ON':'SHIELD ON')
-      :(zh?'盾牌':'SHIELD')
+      ?translate('SHIELD ON','光束盾 ON',code)
+      :translate('SHIELD','盾牌',code)
   type(g,sLabel,cx-r-14,cy,10.5,shieldActive?blue:'rgba(188,218,234,0.64)','right',72)
 
   // Right arc: Boost / Ammo (warm gold)
@@ -130,7 +133,7 @@ function drawReticleArcs(g,w,h,p,opts,zh){
     g.lineWidth=lit?5:4
     g.stroke()
   }
-  type(g,zh?'推進 / 彈藥':'BOOST / AMMO',cx+r+14,cy,10.5,'rgba(255,218,136,0.76)','left',96)
+  type(g,translate('BOOST / AMMO','推進 / 彈藥',code),cx+r+14,cy,10.5,'rgba(255,218,136,0.76)','left',96)
   g.restore()
 }
 
@@ -224,7 +227,8 @@ export function hud(canvas){
   resize()
   function draw(state,me,camera,events,dt,t,lang,weather,track,opts){
     const w=viewW||canvas.clientWidth,h=viewH||canvas.clientHeight
-    const zh=lang==='zh-HK', flight=state.flight
+    const code=normalizeLocale(lang)||'en'
+    const zh=isZhLocale(code), flight=state.flight
     const touch=document.documentElement.classList.contains('pilot-touch')
     const small=w<670||h<460
     const scale=clamp(Math.min(w/1220,h/760),.76,1.25)
@@ -244,7 +248,7 @@ export function hud(canvas){
     if(opts.cockpit&&!opts.cockpitConsole)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
-    if(me.hp>0&&opts.cockpit&&!touch)drawReticleArcs(g,w,h,me,opts,zh)
+    if(me.hp>0&&opts.cockpit&&!touch)drawReticleArcs(g,w,h,me,opts,code)
     track.draw(g,lang)
     const stop = me.hp ? course(state, track.active) : null
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)
@@ -297,7 +301,7 @@ export function hud(canvas){
       compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,zh,stop,me)
     }
     const menuY=(clockX<pad+98?80:pad)+safe
-    const ctrl=!touch?drawTopControls(g,pad,menuY,opts,state,zh,w<1100):{width:0,height:0}
+    const ctrl=!touch?drawTopControls(g,pad,menuY,opts,state,code,w<1100):{width:0,height:0}
     const meterX=touch?Math.max(left+3,pad):pad+ctrl.width+10
     const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad)+151
     const tools=layout?.tools
@@ -332,7 +336,7 @@ export function hud(canvas){
     if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh,stacked?compactY+104:0)
     else if(edge<10){
       plate(g,w/2-102,h*.29,200,28,ink)
-      type(g,zh?'空域邊界，請轉向':'AIRSPACE LIMIT • TURN BACK',w/2,h*.29+14,15,gold)
+      type(g,translate('AIRSPACE LIMIT • TURN BACK','空域邊界，請轉向',code),w/2,h*.29+14,15,gold)
     }
     const compactCockpit=opts.cockpit&&opts.cockpitConsole&&w<900
     const blocked = stop ? [layout?.tools, layout?.keys, layout?.fire, layout?.guard, layout?.stick].filter(Boolean) : null
@@ -364,7 +368,7 @@ export function hud(canvas){
       fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts,t))
       reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
     }
-    if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,zh,opts.reduced)
+    if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,code,opts.reduced)
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
     if(!touch&&!compactCockpit){

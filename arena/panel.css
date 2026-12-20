@@ -95,7 +95,7 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #pilot:before,#pilot:after{flex:none}
 #body .auth-context{display:flex;align-items:center;gap:10px;font:700 15px/1.35 var(--font);letter-spacing:.085em;color:var(--link);text-transform:uppercase;margin:0 0 14px}
 #body .auth-context svg{width:26px;height:26px}
-#body .auth-context:lang(zh-HK){letter-spacing:.01em}
+#body .auth-context:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){letter-spacing:.01em}
 #body .pilot-card{display:flex;gap:14px;align-items:center}
 .pilot-card svg{width:34px;height:34px;color:var(--link)}
 .pilot-card b{font:700 24px/1.2 var(--font);overflow-wrap:anywhere}
@@ -106,7 +106,7 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #body #authError{line-height:1.45;border:1px solid #ff725999;background:#ff725914;padding:3px 12px;margin:0 0 14px;font-weight:650;overflow-wrap:anywhere}
 #authError:empty{display:none}
 #body :is(#signIn,#registerPilot){line-height:1.17;white-space:normal;gap:.52em;padding-inline:10px;font-size:clamp(17px,5.7vw,23px)}
-#body :is(#signIn,#registerPilot):lang(zh-HK){font-size:clamp(16px,4vw,19px)}
+#body :is(#signIn,#registerPilot):is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:clamp(16px,4vw,19px)}
 #body :is(#logout,#signIn,#registerPilot){gap:10px}
 #body .auth-lead{color:var(--faint);font-size:14px;line-height:1.5;margin:0 0 12px}
 #body .auth-inapp{border:1px solid #ffbe5c88;background:#ffbe5c14;border-radius:10px;padding:11px 12px;margin:0 0 12px}
@@ -150,7 +150,7 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #hudInvite[data-placement="compact"]{left:50%;transform:translateX(-50%)}
 #hudInviteCopy,#hudInviteShare{height:30px;border-radius:999px;color:#f4fbff;background:linear-gradient(155deg,rgba(16,30,44,.72),rgba(6,15,26,.84));-webkit-backdrop-filter:blur(22px) saturate(185%);backdrop-filter:blur(22px) saturate(185%);border:1px solid rgba(130,232,255,.44);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 8px 24px rgba(0,12,26,.42);font:700 12px/1 var(--font);letter-spacing:.03em;white-space:nowrap}
 #hudInviteCopy{padding:0 12px 0 8px;gap:6px}
-#hudInviteCopy:lang(zh-HK){font-family:'PingFang HK','Noto Sans CJK TC',system-ui,sans-serif;letter-spacing:.01em}
+#hudInviteCopy:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-family:'PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;letter-spacing:.01em}
 #hudInviteShare{width:30px;padding:0}
 #hudInviteCopy svg,#hudInviteShare svg{width:14px;height:14px;color:#6deaff}
 #hudInviteKey{font:700 10px/1 Drive,system-ui,sans-serif;color:#6deaff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:5px;padding:2px 5px}
@@ -293,7 +293,7 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #flightRules,#inviteDesc{margin:14px 0;min-height:2.8em}
 #body h3.mode-group{font-size:13px;letter-spacing:.08em;color:var(--link);margin:16px 0 8px}
 #body h3.mode-group:first-child{margin-top:0}
-#body h3.mode-group:lang(zh-HK){letter-spacing:.02em;font-family:inherit}
+#body h3.mode-group:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){letter-spacing:.02em;font-family:inherit}
 
 /* Mode badges & pause mode banner */
 .mode-pill{display:inline-flex;align-items:center;align-self:flex-start;padding:2px 8px;border-radius:999px;font:800 10.5px/1.25 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',system-ui,sans-serif;font-style:normal;letter-spacing:.04em;text-transform:uppercase;margin-bottom:2px;border:1px solid rgba(109,234,255,.55);background:rgba(109,234,255,.18);color:#c2f7ff}

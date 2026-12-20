@@ -13,11 +13,14 @@ const ALLOWED = new Set([
   'session_summary',
   'invite_copied',
   'invite_landed',
+  'lobby_opened',
+  'locale_changed',
   'boot_error'
 ])
 
 const QA_KEY = 'pilotAnalyticsQa'
 const VISIT_KEY = 'pilotVisitId'
+const ATTRIBUTION_KEY = 'pilotAnalyticsAttribution'
 const VISIT_ID_RE = /^[a-f0-9-]{36}$/i
 const MAX_BATCH = 10
 const FLUSH_MS = 350
@@ -127,6 +130,25 @@ export function sanitizeAnalyticsReason(raw, fallback = 'unknown') {
   return SAFE_REASON_RE.test(cleaned) ? cleaned : fallback
 }
 
+export function detectInAppHost(ua, ref) {
+  const value = String(ua !== undefined ? ua : (typeof navigator !== 'undefined' ? navigator.userAgent : '') || '')
+  const rawRef = ref !== undefined ? ref : (typeof document !== 'undefined' ? document.referrer : '')
+  const host = referrerHost(rawRef)
+  if (/Barcelona|Threads/i.test(value) || /^l\.threads\.(?:com|net)$/i.test(host)) return 'threads'
+  if (/Instagram/i.test(value) || host === 'l.instagram.com') return 'instagram'
+  if (/FBAN|FBAV|FB_IAB|FBIOS|FB4A/i.test(value) || /^lm?\.facebook\.com$/i.test(host)) return 'facebook'
+  if (/Line\//i.test(value)) return 'line'
+  if (/MicroMessenger|WeChat/i.test(value)) return 'wechat'
+  if (/TikTok|BytedanceWebview|musical_ly/i.test(value)) return 'tiktok'
+  if (/Twitter/i.test(value)) return 'x'
+  if (/KAKAOTALK/i.test(value)) return 'kakaotalk'
+  if (/LinkedInApp/i.test(value)) return 'linkedin'
+  if (/Snapchat/i.test(value)) return 'snapchat'
+  if (/Weibo/i.test(value)) return 'weibo'
+  if (isInAppBrowser(value, rawRef)) return 'webview'
+  return 'none'
+}
+
 function detectDevice() {
   try {
     const coarse = !!matchMedia('(pointer: coarse)').matches
@@ -135,6 +157,122 @@ function detectDevice() {
     if ((innerWidth || 0) > 0) return 'desktop'
   } catch {}
   return 'unknown'
+}
+
+function cleanLangTag(raw) {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim().replace(/_/g, '-').slice(0, 32)
+  return /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/.test(trimmed) ? trimmed : ''
+}
+
+function cleanPath(raw) {
+  if (typeof raw !== 'string' || !raw.startsWith('/')) return ''
+  const path = raw.split(/[?#]/)[0].slice(0, 80)
+  return /^\/[A-Za-z0-9._/-]{0,79}$/.test(path) ? path : ''
+}
+
+function cleanTimezone(raw) {
+  if (typeof raw !== 'string') return ''
+  const tz = raw.trim().slice(0, 64)
+  return /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,3}$/.test(tz) ? tz : ''
+}
+
+function readAttribution() {
+  const out = {}
+  try {
+    const saved = sessionStorage.getItem(ATTRIBUTION_KEY)
+    if (saved) {
+      const parsed = JSON.parse(saved)
+      if (parsed && typeof parsed === 'object') Object.assign(out, parsed)
+    }
+  } catch {}
+  try {
+    if (typeof document !== 'undefined' && document.referrer && !out.referrer_host) {
+      const host = referrerHost(document.referrer).slice(0, 80)
+      if (host && host !== globalThis.location?.hostname) out.referrer_host = host
+    }
+    if (typeof location !== 'undefined' && location.search) {
+      const params = new URLSearchParams(location.search)
+      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+        const val = sanitizeAnalyticsReason(params.get(key) || '', '').slice(0, 48)
+        if (val) out[key] = val
+      }
+    }
+    if (Object.keys(out).length) {
+      try { sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(out)) } catch {}
+    }
+  } catch {}
+  return out
+}
+
+export function collectClientContext() {
+  const ctx = {
+    locale: cleanLangTag(globalThis.document?.documentElement?.lang || '') || 'en',
+    device: detectDevice(),
+    in_app: isInAppBrowser()
+  }
+  const inAppHost = detectInAppHost()
+  if (inAppHost !== 'none') ctx.in_app_host = inAppHost
+  try {
+    const localeSource = sanitizeAnalyticsReason(globalThis.document?.documentElement?.dataset?.localeSource || '', '')
+    if (localeSource) ctx.locale_source = localeSource
+  } catch {}
+  try {
+    const nav = globalThis.navigator
+    if (nav) {
+      const rawLangs = Array.isArray(nav.languages) && nav.languages.length
+        ? nav.languages.map(cleanLangTag).filter(Boolean).slice(0, 4)
+        : []
+      const primary = cleanLangTag(nav.language || '') || rawLangs[0] || ''
+      if (primary) {
+        ctx.browser_language = primary
+        ctx.browser_language_prefix = primary.split('-')[0].toLowerCase()
+      }
+      if (rawLangs.length) ctx.browser_languages = rawLangs.join(',').slice(0, 80)
+      if (typeof nav.maxTouchPoints === 'number' && Number.isFinite(nav.maxTouchPoints) && nav.maxTouchPoints >= 0) {
+        ctx.touch_points = Math.min(32, Math.round(nav.maxTouchPoints))
+      }
+      if (typeof nav.hardwareConcurrency === 'number' && Number.isFinite(nav.hardwareConcurrency) && nav.hardwareConcurrency > 0) {
+        ctx.cpu_cores = Math.min(256, Math.round(nav.hardwareConcurrency))
+      }
+      if (typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory) && nav.deviceMemory > 0) {
+        ctx.device_memory = Math.min(256, Math.round(nav.deviceMemory))
+      }
+      const net = sanitizeAnalyticsReason(nav.connection?.effectiveType || '', '')
+      if (net) ctx.net_type = net
+      if (nav.standalone === true) ctx.pwa_standalone = true
+    }
+  } catch {}
+  try {
+    const tz = cleanTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || '')
+    if (tz) ctx.timezone = tz
+  } catch {}
+  try {
+    if (typeof innerWidth === 'number' && innerWidth > 0 && typeof innerHeight === 'number' && innerHeight > 0) {
+      ctx.viewport_w = Math.min(16384, Math.round(innerWidth))
+      ctx.viewport_h = Math.min(16384, Math.round(innerHeight))
+      ctx.orientation = innerWidth >= innerHeight ? 'landscape' : 'portrait'
+    }
+    const scr = globalThis.screen
+    if (scr && typeof scr.width === 'number' && scr.width > 0 && typeof scr.height === 'number' && scr.height > 0) {
+      ctx.screen_w = Math.min(16384, Math.round(scr.width))
+      ctx.screen_h = Math.min(16384, Math.round(scr.height))
+    }
+    if (typeof devicePixelRatio === 'number' && Number.isFinite(devicePixelRatio) && devicePixelRatio > 0) {
+      ctx.dpr = Math.min(100, Math.round(devicePixelRatio * 10))
+    }
+  } catch {}
+  try {
+    if (typeof matchMedia === 'function') {
+      ctx.color_scheme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+      if (matchMedia('(display-mode: standalone)').matches) ctx.pwa_standalone = true
+    }
+  } catch {}
+  try {
+    const pathname = cleanPath(globalThis.location?.pathname || '')
+    if (pathname) ctx.pathname = pathname
+  } catch {}
+  return ctx
 }
 
 export function createAnalyticsClient({
@@ -152,6 +290,7 @@ export function createAnalyticsClient({
   let timer = null
   const qa = readQa()
   const visitId = getVisitId()
+  const attribution = readAttribution()
   let sessionSent = false
 
   function flush() {
@@ -181,9 +320,8 @@ export function createAnalyticsClient({
   function track(event, properties = {}) {
     if (!ALLOWED.has(event) || !trackingAllowed() || !enabled()) return
     const clean = {
-      locale: globalThis.document?.documentElement?.lang || 'en',
-      device: detectDevice(),
-      in_app: isInAppBrowser(),
+      ...attribution,
+      ...collectClientContext(),
       ...properties
     }
     if (event === 'auth_failed') {
@@ -207,14 +345,11 @@ export function createAnalyticsClient({
   function startSession() {
     if (sessionSent) return
     sessionSent = true
-    let refHost = ''
-    let utmSource = ''
+    let refHost = attribution.referrer_host || ''
     try {
-      if (document.referrer) refHost = new URL(document.referrer).hostname.slice(0, 80)
-      const rawUtm = new URLSearchParams(location.search).get('utm_source') || ''
-      if (rawUtm) utmSource = sanitizeAnalyticsReason(rawUtm, '').slice(0, 40)
+      if (!refHost && document.referrer) refHost = referrerHost(document.referrer).slice(0, 80)
     } catch {}
-    track('session_started', { referrer_host: refHost, ...(utmSource && { utm_source: utmSource }) })
+    track('session_started', { referrer_host: refHost })
   }
 
   try {

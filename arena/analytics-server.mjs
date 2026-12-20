@@ -16,13 +16,34 @@ const ALLOWED_EVENTS = new Set([
   'invite_copied',
   'invite_landed',
   'lobby_opened',
+  'locale_changed',
   'boot_error'
 ])
 
 const ALLOWED_PROPS = new Set([
   'locale',
+  'from_locale',
+  'locale_source',
+  'browser_language',
+  'browser_language_prefix',
+  'browser_languages',
   'device',
   'in_app',
+  'in_app_host',
+  'timezone',
+  'viewport_w',
+  'viewport_h',
+  'screen_w',
+  'screen_h',
+  'dpr',
+  'orientation',
+  'color_scheme',
+  'pwa_standalone',
+  'touch_points',
+  'cpu_cores',
+  'device_memory',
+  'net_type',
+  'pathname',
   'referrer_host',
   'invite',
   'mode',
@@ -45,11 +66,16 @@ const ALLOWED_PROPS = new Set([
   'boot_stage',
   'error_detail',
   'guest',
-  'utm_source'
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term'
 ])
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-const SAFE_STR_RE = /^[A-Za-z0-9._:-]{0,80}$/
+const SAFE_STR_RE = /^[A-Za-z0-9._:,/+-]{0,120}$/
+const SAFE_IP_RE = /^[0-9a-fA-F:.]{3,45}$/
 const MAX_BATCH = 10
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60_000
 const encoder = new TextEncoder()
@@ -132,6 +158,172 @@ export function validateAnalyticsBatch(body, now = Date.now()) {
   return {visitId: body.visitId.toLowerCase(), qa, events}
 }
 
+function cleanHeaderToken(raw, maxLen = 64) {
+  if (typeof raw !== 'string') return ''
+  return raw.trim().replace(/[^\w .-]+/g, '').slice(0, maxLen)
+}
+
+function parseAcceptLanguage(header) {
+  if (typeof header !== 'string' || !header.trim()) return { primary: '', list: '' }
+  const tags = []
+  for (const part of header.split(',')) {
+    const tag = part.split(';')[0].trim().replace(/_/g, '-')
+    if (/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/.test(tag) && !tags.includes(tag)) {
+      tags.push(tag)
+      if (tags.length >= 4) break
+    }
+  }
+  return { primary: tags[0] || '', list: tags.join(',') }
+}
+
+export function parseUserAgent(ua = '') {
+  const s = String(ua || '')
+  if (!s) return {}
+  let os = 'Unknown'
+  let osVersion = ''
+  const iosMatch = s.match(/(?:iPhone|iPad|iPod).*?OS (\d+[_\d]*)/i)
+  const androidMatch = s.match(/Android\s+([\d.]+)/i)
+  const macMatch = s.match(/Mac OS X (\d+[_\d]*)/i)
+  const winMatch = s.match(/Windows NT ([\d.]+)/i)
+  if (iosMatch) {
+    os = /iPad/i.test(s) ? 'iPadOS' : 'iOS'
+    osVersion = iosMatch[1].replace(/_/g, '.')
+  } else if (androidMatch) {
+    os = 'Android'
+    osVersion = androidMatch[1]
+  } else if (/CrOS/i.test(s)) {
+    os = 'ChromeOS'
+  } else if (macMatch) {
+    os = 'Mac OS X'
+    osVersion = macMatch[1].replace(/_/g, '.')
+  } else if (winMatch) {
+    os = 'Windows'
+    osVersion = winMatch[1]
+  } else if (/Linux/i.test(s)) {
+    os = 'Linux'
+  }
+
+  let browser = 'Unknown'
+  let browserVersion = ''
+  const rules = [
+    ['Threads In-App', /Barcelona\/([\d.]+)|Threads\/([\d.]+)/i],
+    ['Instagram In-App', /Instagram\s*([\d.]*)/i],
+    ['Facebook In-App', /(?:FBAV|FBAN)\/([\d.]+)/i],
+    ['Line In-App', /Line\/([\d.]+)/i],
+    ['WeChat', /MicroMessenger\/([\d.]+)/i],
+    ['TikTok In-App', /(?:TikTok|BytedanceWebview|musical_ly)[/ ]?([\d.]*)/i],
+    ['Edge', /Edg(?:A|iOS)?\/([\d.]+)/i],
+    ['Samsung Internet', /SamsungBrowser\/([\d.]+)/i],
+    ['Opera', /(?:OPR|OPT|OPiOS)\/([\d.]+)/i],
+    ['Firefox', /(?:Firefox|FxiOS)\/([\d.]+)/i],
+    ['Chrome iOS', /CriOS\/([\d.]+)/i],
+    ['Chrome', /Chrome\/([\d.]+)/i],
+    ['Mobile Safari', /Version\/([\d.]+).*Mobile.*Safari/i],
+    ['Safari', /Version\/([\d.]+).*Safari/i],
+    ['iOS WebView', /(?:iPhone|iPad|iPod).*AppleWebKit\/([\d.]+).*Mobile/i]
+  ]
+  for (const [name, re] of rules) {
+    const m = s.match(re)
+    if (m) {
+      browser = name
+      browserVersion = m[1] || m[2] || ''
+      break
+    }
+  }
+  const deviceType = /iPad|Tablet/i.test(s)
+    ? 'Tablet'
+    : /iPhone|iPod|Mobile|Android/i.test(s)
+      ? 'Mobile'
+      : 'Desktop'
+  const out = { $device_type: deviceType }
+  if (browser !== 'Unknown') out.$browser = browser
+  if (browserVersion) out.$browser_version = browserVersion.slice(0, 24)
+  if (os !== 'Unknown') out.$os = os
+  if (osVersion) out.$os_version = osVersion.slice(0, 24)
+  return out
+}
+
+export function extractServerContext(request, site) {
+  const ctx = {}
+  const cf = request?.cf && typeof request.cf === 'object' ? request.cf : null
+  const rawIp = (request.headers.get('CF-Connecting-IP') || '').trim()
+  if (rawIp && SAFE_IP_RE.test(rawIp)) {
+    ctx.$ip = rawIp
+  } else {
+    ctx.$geoip_disable = true
+  }
+  if (cf) {
+    const country = typeof cf.country === 'string' && /^[A-Z]{2}$/.test(cf.country.toUpperCase()) ? cf.country.toUpperCase() : ''
+    const continent = typeof cf.continent === 'string' && /^[A-Z]{2}$/.test(cf.continent.toUpperCase()) ? cf.continent.toUpperCase() : ''
+    const region = cleanHeaderToken(cf.region, 64)
+    const regionCode = cleanHeaderToken(cf.regionCode, 16)
+    const city = cleanHeaderToken(cf.city, 64)
+    const timezone = typeof cf.timezone === 'string' && /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,3}$/.test(cf.timezone) ? cf.timezone : ''
+    const colo = typeof cf.colo === 'string' && /^[A-Z]{3}$/.test(cf.colo.toUpperCase()) ? cf.colo.toUpperCase() : ''
+    const httpProtocol = cleanHeaderToken(cf.httpProtocol, 16)
+    const tlsVersion = cleanHeaderToken(cf.tlsVersion, 16)
+    if (country) {
+      ctx.cf_country = country
+      if (!ctx.$ip) ctx.$geoip_country_code = country
+    }
+    if (continent) {
+      ctx.cf_continent = continent
+      if (!ctx.$ip) ctx.$geoip_continent_code = continent
+    }
+    if (region) {
+      ctx.cf_region = region
+      if (!ctx.$ip) ctx.$geoip_subdivision_1_name = region
+    }
+    if (regionCode) ctx.cf_region_code = regionCode
+    if (city) {
+      ctx.cf_city = city
+      if (!ctx.$ip) ctx.$geoip_city_name = city
+    }
+    if (timezone) {
+      ctx.cf_timezone = timezone
+      if (!ctx.$ip) ctx.$geoip_time_zone = timezone
+    }
+    if (colo) ctx.cf_colo = colo
+    if (httpProtocol) ctx.cf_http_protocol = httpProtocol
+    if (tlsVersion) ctx.cf_tls_version = tlsVersion
+  }
+  const acceptLang = parseAcceptLanguage(request.headers.get('Accept-Language') || '')
+  if (acceptLang.primary) ctx.accept_language_primary = acceptLang.primary
+  if (acceptLang.list) ctx.accept_language = acceptLang.list
+  Object.assign(ctx, parseUserAgent(request.headers.get('User-Agent') || ''))
+  try {
+    const reqUrl = site?.url || new URL(request.url)
+    ctx.$host = reqUrl.hostname
+  } catch {}
+  ctx.$lib = 'sd-gundam-edge'
+  ctx.$lib_version = '2.0.0'
+  return ctx
+}
+
+function buildPosthogStandardProps(entryProps, serverCtx, site) {
+  const out = {}
+  const browserLang = entryProps.browser_language || serverCtx.accept_language_primary || ''
+  if (browserLang) {
+    out.$browser_language = browserLang
+    out.$browser_language_prefix = entryProps.browser_language_prefix || browserLang.split('-')[0].toLowerCase()
+  }
+  if (typeof entryProps.viewport_w === 'number') out.$viewport_width = entryProps.viewport_w
+  if (typeof entryProps.viewport_h === 'number') out.$viewport_height = entryProps.viewport_h
+  if (typeof entryProps.screen_w === 'number') out.$screen_width = entryProps.screen_w
+  if (typeof entryProps.screen_h === 'number') out.$screen_height = entryProps.screen_h
+  const tz = entryProps.timezone || serverCtx.cf_timezone || ''
+  if (tz) out.$timezone = tz
+  const pathname = typeof entryProps.pathname === 'string' && entryProps.pathname.startsWith('/') ? entryProps.pathname : '/play'
+  out.$pathname = pathname
+  const origin = site?.url?.origin || ''
+  if (origin) out.$current_url = origin + pathname
+  if (entryProps.referrer_host) out.$referring_domain = entryProps.referrer_host
+  for (const utm of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+    if (entryProps[utm]) out['$' + utm] = entryProps[utm]
+  }
+  return out
+}
+
 export async function handleAnalyticsRequest(request, env, ctx, fetchFn = globalThis.fetch) {
   let site
   try {
@@ -165,6 +357,7 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   const host = (typeof env.POSTHOG_HOST === 'string' && env.POSTHOG_HOST.trim())
     ? env.POSTHOG_HOST.trim().replace(/\/+$/, '')
     : 'https://us.i.posthog.com'
+  const serverCtx = extractServerContext(request, site)
 
   const send = (async () => {
     try {
@@ -178,10 +371,12 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
           distinct_id: distinctId,
           timestamp: new Date(entry.ts).toISOString(),
           properties: {
+            ...serverCtx,
             ...entry.properties,
+            ...buildPosthogStandardProps(entry.properties, serverCtx, site),
             product: 'sd_gundam_studio',
             environment: env.ANALYTICS_ENVIRONMENT || 'production',
-            schema_version: 1,
+            schema_version: 2,
             audience: parsed.qa ? 'internal' : 'unknown',
             is_qa: parsed.qa,
             identity_type: identity,

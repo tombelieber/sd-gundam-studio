@@ -5,6 +5,8 @@ import { relayAt } from './relay.mjs'
 import { Vector3 } from 'three'
 import { blocked } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
+import { translate } from './locale-translate.mjs'
+import { isZhLocale, normalizeLocale } from './locale.mjs'
 
 const white = '#f4fcff', ally = '#5ff0ff', foe = '#ff655d', alert = '#ffcc62'
 const ink = 'rgba(3,17,31,.88)'
@@ -253,7 +255,8 @@ export function targeting() {
     const cx = w / 2, cy = h / 2
     const scale = clamp(Math.min(w / 920, h / 680), .78, 1.18)
     const compact = w < 760 || h < 520
-    const zh = lang === 'zh-HK', reduced = !!opts.reduced
+    const code = normalizeLocale(lang) || 'en'
+    const zh = isZhLocale(code), reduced = !!opts.reduced
     for (const e of events) {
       if (e.type === 'ping' && state.players[e.id]?.team === me.team) {
         // A ping marks the reported position. Do not track enemies behind cover.
@@ -330,12 +333,13 @@ export function targeting() {
     const away=relay ? distance>goal.r : !below || me.y>6
     if (!state.flight && !state.clash && (away || pointPulse)) {
       const color = state.contested || pointPulse ? alert : state.owner < 0 ? white : state.owner === me.team ? ally : foe
-      const detail = below&&away ? me.y+1.6>goal.y ? (zh?'下降':'DESCEND') : (zh?'上升':'CLIMB') : Math.round(distance*5)+' m'
+      const detail = below&&away ? me.y+1.6>goal.y ? translate('DESCEND','下降',code) : translate('CLIMB','上升',code) : Math.round(distance*5)+' m'
       beacon(ctx,camera,w,h,scale,taken,goal,color,'ABC'[relay?.index??0],detail,reduced?0:pointPulse,locked&&!pointPulse)
     }
     if(relay?.switchIn<=10){
+      const sec = Math.ceil(relay.switchIn)
       beacon(ctx,camera,w,h,scale*.9,taken,relay.next,alert,'ABC'[relay.index+1],
-        (zh?'下一站 ':'NEXT ')+Math.ceil(relay.switchIn)+'s',0,false)
+        translate(`NEXT ${sec}s`, `下一站 ${sec}s`, code),0,false)
     }
 
     const labels = []

@@ -47,7 +47,11 @@
   font: 600 14px/1.2 var(--font); letter-spacing:.245em; color: #7adbe6;
   content:"VICTORIA HARBOUR";
 }
-#panel[data-page="chart"] .panel-head:lang(zh-HK)::after {content:"維多利亞港"}
+#panel[data-page="chart"] .panel-head:is(:lang(zh-HK),:lang(zh-TW))::after {content:"維多利亞港"}
+#panel[data-page="chart"] .panel-head:lang(zh-CN)::after {content:"维多利亚港"}
+#panel[data-page="chart"] .panel-head:lang(ja)::after {content:"ビクトリア・ハーバー"}
+#panel[data-page="chart"] .panel-head:lang(ko)::after {content:"빅토리아 하버"}
+#panel[data-page="chart"] .panel-head:lang(th)::after {content:"อ่าววิกตอเรีย"}
 #panel[data-page="chart"] #close {
   grid-column: 2; grid-row: 1 / span 2; justify-self: end;
   width: 44px; height: 44px; padding: 0; border: 1px solid var(--c-line); border-radius: 2px;

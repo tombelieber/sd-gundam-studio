@@ -1,4 +1,4 @@
-import {localize,offline} from './install.js'
+import {localize,offline,SUPPORTED_LOCALES,LOCALE_META,detectLocaleWithSource,hkToTw,hkToCn} from './install.js'
 const worker=offline().catch(()=>{})
 const frame=document.querySelector('iframe')
 const links=[...document.querySelectorAll('[target=stage]')]
@@ -8,19 +8,45 @@ const dictionary=await fetch('en.json').then(r=>r.json())
 const keys=Object.keys(dictionary).sort((a,b)=>b.length-a.length)
 const pattern=new RegExp(keys.join('|'),'gu')
 const originals=new WeakMap()
-let english=(()=>{
+
+const SHELL_COPY={
+ en:{views:['Viewer','Parts','Wings'],notesTitle:'Image notes',notes:'Notes',playLabel:'Play SD Gundam Browser',play:'Play',reelLabel:'Play the 16-second 4K reel',reel:'Reel'},
+ 'zh-HK':{views:['全機','零件','光翼'],notesTitle:'圖像筆記',notes:'筆記',playLabel:'對戰 · SD Gundam Browser',play:'對戰',reelLabel:'播放 16 秒 4K 示範',reel:'示範'},
+ 'zh-TW':{views:['全機','零件','光翼'],notesTitle:'圖像筆記',notes:'筆記',playLabel:'對戰 · SD Gundam Browser',play:'對戰',reelLabel:'播放 16 秒 4K 示範',reel:'示範'},
+ 'zh-CN':{views:['全机','零件','光翼'],notesTitle:'图像笔记',notes:'笔记',playLabel:'对战 · SD Gundam Browser',play:'对战',reelLabel:'播放 16 秒 4K 演示',reel:'演示'},
+ ja:{views:['全体','パーツ','光の翼'],notesTitle:'画像メモ',notes:'メモ',playLabel:'出撃 · SD Gundam Browser',play:'出撃',reelLabel:'16秒 4K 映像を再生',reel:'映像'},
+ ko:{views:['전체','파츠','빛의 날개'],notesTitle:'이미지 메모',notes:'메모',playLabel:'출격 · SD Gundam Browser',play:'플레이',reelLabel:'16초 4K 영상 재생',reel:'영상'},
+ th:{views:['เต็มตัว','ชิ้นส่วน','ปีกแสง'],notesTitle:'โน้ตรูปภาพ',notes:'โน้ต',playLabel:'เล่น · SD Gundam Browser',play:'เล่น',reelLabel:'เล่นวิดีโอ 4K 16 วินาที',reel:'วิดีโอ'}
+}
+
+const VIEWER_OVERRIDES={
+ ja:{'操控':'操作','主力':'メイン','左右手':'左右','切換武裝組':'武装切替','武裝快捷鍵':'武装キー','合體':'連結','雙劍':'サーベル','右槍':'右銃','左槍':'左銃','浮游炮':'ドラグーン','腰炮':'レール砲','胸炮':'胸砲','齊射':'一斉射撃','即時操控':'リアルタイム操作','拖動移動':'ドラッグ移動','選擇武器':'武装選択','雙光束槍':'二丁ライフル','合體長槍':'ロングライフル','雙光劍':'ツインサーベル','八翼浮游炮':'ドラグーン8基','腰部雙炮':'レールガン','胸口光束':'胸部ビーム','全火力':'フルバースト','收納':'収納','飛行':'飛行','開火':'発射','就緒':'準備完了','攻擊中':'攻撃中','光盾位置':'シールド','左盾':'左盾','右盾':'右盾','雙盾':'両盾','重設':'リセット','返回':'戻る','展開':'展開','關閉':'閉じる'},
+ ko:{'操控':'조작','主力':'메인','左右手':'양손','切換武裝組':'무장 전환','合體':'연결','雙劍':'사벨','右槍':'우측 총','左槍':'좌측 총','浮游炮':'드라군','腰炮':'레일건','胸炮':'흉부 포','齊射':'일제사격','選擇武器':'무장 선택','雙光束槍':'트윈 라이플','合體長槍':'롱 라이플','雙光劍':'트윈 사벨','八翼浮游炮':'드라군 8기','腰部雙炮':'레일건','胸口光束':'흉부 빔','全火力':'풀 버스트','收納':'수납','飛行':'비행','開火':'발사','就緒':'준비 완료','左盾':'좌 실드','右盾':'우 실드','雙盾':'양 실드','重設':'초기화','返回':'뒤로','關閉':'닫기'},
+ th:{'操控':'ควบคุม','主力':'หลัก','左右手':'สองมือ','雙劍':'เซเบอร์','浮游炮':'ดรากูน','腰炮':'เรลกัน','胸炮':'ปืนอก','齊射':'ยิงชุด','選擇武器':'เลือกอาวุธ','全火力':'ฟูลเบิร์สต์','收納':'เก็บอาวุธ','飛行':'บิน','開火':'ยิง','就緒':'พร้อม','重設':'รีเซ็ต','返回':'กลับ','關閉':'ปิด'}
+}
+
+let currentLocale=(()=>{
  try{
-  const qp=new URLSearchParams(location.search).get('lang')
-  if(qp){if(/^zh/i.test(qp))return false;if(/^en/i.test(qp))return true}
-  const saved=localStorage.getItem('language')
-  if(saved){if(/^zh/i.test(saved))return false;if(/^en/i.test(saved))return true}
-  const primary=(navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||'en')
-  return !/^zh\b/i.test(primary)
+  return detectLocaleWithSource({
+   search:location.search,
+   stored:localStorage.getItem('language'),
+   languages:navigator.languages,
+   language:navigator.language
+  }).locale
  }catch{}
- return true
+ return 'en'
 })()
+
 let observer
 const attributes=['aria-label','title','alt','placeholder']
+function translatePhrase(source){
+ if(currentLocale==='zh-HK')return source
+ if(currentLocale==='zh-TW')return hkToTw(source)
+ if(currentLocale==='zh-CN')return hkToCn(source)
+ const extra=VIEWER_OVERRIDES[currentLocale]
+ if(extra&&Object.hasOwn(extra,source))return extra[source]
+ return dictionary[source]??source.replace(pattern,k=>(extra&&Object.hasOwn(extra,k)?extra[k]:dictionary[k])).replace(/^1 parts\b/,'1 part').replaceAll('，',', ').replaceAll('。','. ')
+}
 function update(node,key,value){
  if(!value)return
  let record=originals.get(node)
@@ -28,7 +54,7 @@ function update(node,key,value){
  if(!record){record=new Map();originals.set(node,record)}
  const last=record.get(key)
  const source=last?.out===value?last.source:value
- const out=english?(dictionary[source]??source.replace(pattern,k=>dictionary[k]).replace(/^1 parts\b/,'1 part').replaceAll('，',', ').replaceAll('。','. ')):source
+ const out=translatePhrase(source)
  record.set(key,{source,out})
  if(out!==value){
   if(key)node.setAttribute(key,out)
@@ -41,38 +67,101 @@ function translate(node){
  for(const key of attributes)update(node,key,node.getAttribute(key))
  for(const child of node.childNodes)translate(child)
 }
+
+const langMenu=document.createElement('div')
+langMenu.className='lang-menu'
+langMenu.setAttribute('role','menu')
+langMenu.setAttribute('aria-label','Language')
+langMenu.hidden=true
+const menuItems=new Map()
+for(const code of SUPPORTED_LOCALES){
+ const meta=LOCALE_META[code]
+ const item=document.createElement('button')
+ item.type='button'
+ item.className='lang-menu-item'
+ item.setAttribute('role','menuitemradio')
+ item.dataset.lang=code
+ item.innerHTML=`<span>${meta.native}</span><span class="lang-code">${meta.short}</span>`
+ item.onclick=e=>{
+  e.stopPropagation()
+  closeLangMenu()
+  currentLocale=code
+  try{localStorage.setItem('language',code)}catch{}
+  language()
+  toggle.focus({preventScroll:true})
+ }
+ langMenu.append(item)
+ menuItems.set(code,item)
+}
+document.body.append(langMenu)
+toggle.setAttribute('aria-haspopup','menu')
+toggle.setAttribute('aria-expanded','false')
+function positionLangMenu(){
+ const rect=toggle.getBoundingClientRect()
+ const vw=window.innerWidth||390
+ const w=Math.min(220,vw-16)
+ langMenu.style.width=w+'px'
+ langMenu.style.left=Math.max(8,Math.min(rect.right-w,vw-w-8))+'px'
+ langMenu.style.top=Math.max(8,Math.min((window.innerHeight||700)-280,rect.bottom+6))+'px'
+}
+function closeLangMenu(){
+ if(langMenu.hidden)return
+ langMenu.hidden=true
+ toggle.setAttribute('aria-expanded','false')
+}
+toggle.onclick=e=>{
+ e.stopPropagation()
+ if(langMenu.hidden){
+  langMenu.hidden=false
+  positionLangMenu()
+  toggle.setAttribute('aria-expanded','true')
+  menuItems.get(currentLocale)?.focus({preventScroll:true})
+ }else closeLangMenu()
+}
+document.addEventListener('pointerdown',e=>{
+ if(!langMenu.hidden&&!langMenu.contains(e.target)&&!toggle.contains(e.target))closeLangMenu()
+})
+document.addEventListener('keydown',e=>{
+ if(!langMenu.hidden&&e.key==='Escape'){e.preventDefault();closeLangMenu();toggle.focus({preventScroll:true})}
+})
+window.addEventListener('resize',()=>{if(!langMenu.hidden)positionLangMenu()})
+
 function language(){
- localize(english)
- const lang=english?'en-US':'zh-HK'
- document.documentElement.lang=lang
- toggle.dataset.active=english?'en':'zh-HK'
- for(const opt of toggle.querySelectorAll('.lang-opt'))opt.dataset.active=String(opt.dataset.lang===toggle.dataset.active)
- toggle.ariaLabel=english?'Language: English — switch to 繁體中文':'語言：繁體中文 — 切換至 English'
+ localize(currentLocale)
+ const meta=LOCALE_META[currentLocale]||LOCALE_META.en
+ const copy=SHELL_COPY[currentLocale]||SHELL_COPY.en
+ document.documentElement.lang=meta.htmlLang
+ toggle.dataset.active=currentLocale
+ toggle.ariaLabel=`Language: ${meta.native}`
+ const cur=toggle.querySelector('.lang-current')
+ if(cur)cur.textContent=meta.short
+ for(const [code,item] of menuItems){
+  const active=code===currentLocale
+  item.setAttribute('aria-checked',String(active))
+  item.dataset.active=String(active)
+ }
  const notes=document.getElementById('image-notes')
  if(notes){
-  notes.title=english?'Image notes':'圖像筆記'
-  notes.setAttribute('aria-label',notes.title)
-  notes.querySelector('span').textContent=english?'Notes':'筆記'
+  notes.title=copy.notesTitle
+  notes.setAttribute('aria-label',copy.notesTitle)
+  notes.querySelector('span').textContent=copy.notes
  }
  if(play){
-  play.setAttribute('aria-label',english?'Play SD Gundam Browser':'對戰 · SD Gundam Browser')
-  play.querySelector('b').textContent=english?'Play':'對戰'
+  play.setAttribute('aria-label',copy.playLabel)
+  play.querySelector('b').textContent=copy.play
  }
  const film=document.getElementById('reel')
  if(film){
-  film.setAttribute('aria-label',english?'Play the 16-second 4K reel':'播放 16 秒 4K 示範')
-  film.querySelector('b').textContent=english?'Reel':'示範'
+  film.setAttribute('aria-label',copy.reelLabel)
+  film.querySelector('b').textContent=copy.reel
  }
- document.querySelector('#journal span').textContent=english?'SD GUNDAM STUDIO · ':'SD GUNDAM STUDIO · '
- links.forEach((a,i)=>a.textContent=(english?['Viewer','Parts','Wings']:['全機','零件','光翼'])[i])
+ document.querySelector('#journal span').textContent='SD GUNDAM STUDIO · '
+ links.forEach((a,i)=>a.textContent=copy.views[i])
  const doc=frame.contentDocument
- doc.documentElement.lang=lang
- translate(doc.documentElement)
-}
-toggle.onclick=()=>{
- english=!english
- language()
- localStorage.setItem('language',english?'en':'zh-HK')
+ if(doc){
+  doc.documentElement.lang=meta.htmlLang
+  translate(doc.documentElement)
+ }
 }
 const nav=document.querySelector('nav')
 for(const link of [...links,play])link?.addEventListener('click',event=>{

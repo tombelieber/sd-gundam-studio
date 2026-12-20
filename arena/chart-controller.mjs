@@ -3,6 +3,7 @@ import { drawChart } from './chart-surface.mjs'
 import { stops } from './flight-stops.mjs'
 import { skylineIcons } from './chart-icons.mjs'
 import { placeLabels } from './chart-labels.mjs'
+import { isZhLocale, normalizeLocale } from './locale.mjs'
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DEFAULT_STOP_ID = 'peak-tower';
@@ -43,6 +44,27 @@ const COPY = {
     clearCourse: '取消導航',
     metrics: (r, a, h) => `${r} 米  ·  海拔 ${a} 米  ·  方位 ${h}°`,
     pin: (n, r, a, h, wp) => `${n}，直線距離 ${r} 米，海拔 ${a} 米，航向 ${h}°${wp ? '，現時航點' : ''}`,
+  },
+  ja: {
+    marks: '目的地一覧',
+    setCourse: '目的地に設定',
+    clearCourse: 'ナビ解除',
+    metrics: (r, a, h) => `${r} m  ·  高度 ${a} m  ·  方位 ${h}°`,
+    pin: (n, r, a, h, wp) => `${n}、距離 ${r} m、高度 ${a} m、方位 ${h}°${wp ? '、現在の目的地' : ''}`,
+  },
+  ko: {
+    marks: '목적지 목록',
+    setCourse: '목적지 설정',
+    clearCourse: '경로 해제',
+    metrics: (r, a, h) => `${r} m  ·  고도 ${a} m  ·  방위 ${h}°`,
+    pin: (n, r, a, h, wp) => `${n}, 거리 ${r} m, 고도 ${a} m, 방위 ${h}°${wp ? ', 현재 목적지' : ''}`,
+  },
+  th: {
+    marks: 'จุดหมายบนแผนที่',
+    setCourse: 'ตั้งเป็นจุดหมาย',
+    clearCourse: 'ยกเลิกนำทาง',
+    metrics: (r, a, h) => `${r} ม.  ·  สูง ${a} ม.  ·  ทิศ ${h}°`,
+    pin: (n, r, a, h, wp) => `${n}, ระยะ ${r} ม., ความสูง ${a} ม., ทิศ ${h}°${wp ? ', จุดหมายปัจจุบัน' : ''}`,
   },
 };
 
@@ -141,8 +163,9 @@ export function openChart(root,signal,{pilot,region,photo},lang,resume){
     else delete region.waypoint
     resume()
   }
-  const isZh = lang === 'zh-HK';
-  const text = isZh ? COPY['zh-HK'] : COPY.en;
+  const code = normalizeLocale(lang) || 'en';
+  const isZh = isZhLocale(code);
+  const text = COPY[code] || (isZh ? COPY['zh-HK'] : COPY.en);
   const iconData=skylineIcons;
   const listenOpts = signal ? { signal } : undefined;
   const byId = new Map(stops.map((s) => [s.id, s]));

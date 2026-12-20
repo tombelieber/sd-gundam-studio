@@ -32,15 +32,33 @@
   <link rel="preload" as="font" href="/sortie/label.woff2" type="font/woff2" crossorigin>
   <script>
     try{
-      const pickLang=()=>{
-        const qp=new URLSearchParams(location.search).get('lang')
-        if(qp){if(/^zh/i.test(qp))return 'zh-HK';if(/^en/i.test(qp))return 'en'}
-        const saved=localStorage.getItem('language')
-        if(saved){if(/^zh/i.test(saved))return 'zh-HK';if(/^en/i.test(saved))return 'en'}
-        const primary=(navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||'en')
-        return /^zh\b/i.test(primary)?'zh-HK':'en'
+      const norm=raw=>{
+        if(typeof raw!=='string')return null
+        const s=raw.trim().replace(/_/g,'-').toLowerCase()
+        if(!s)return null
+        if(s==='en'||s.startsWith('en-'))return 'en'
+        if(s==='ja'||s.startsWith('ja-'))return 'ja'
+        if(s==='ko'||s.startsWith('ko-'))return 'ko'
+        if(s==='th'||s.startsWith('th-'))return 'th'
+        if(s==='zh'||s.startsWith('zh-')){
+          if(s.includes('-hans')||/^zh-(?:cn|sg)\b/.test(s))return 'zh-CN'
+          if(/^zh-(?:hant-)?tw\b/.test(s)||s==='zh-tw')return 'zh-TW'
+          return 'zh-HK'
+        }
+        return null
       }
-      document.documentElement.lang=pickLang()
+      const pickLang=()=>{
+        const qp=norm(new URLSearchParams(location.search).get('lang'))
+        if(qp)return [qp,'query']
+        const saved=norm(localStorage.getItem('language'))
+        if(saved)return [saved,'saved']
+        const primary=(navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||'')
+        const auto=norm(primary)
+        return auto?[auto,'browser']:['en','default']
+      }
+      const [picked,src]=pickLang()
+      document.documentElement.lang=picked
+      document.documentElement.dataset.localeSource=src
       document.documentElement.dataset.theme=localStorage.studioTheme||'auto'
     }catch{}
     const appearance=()=> {
@@ -87,13 +105,15 @@
     <button type="button" id="hudInviteCopy"><kbd id="hudInviteKey">I</kbd><svg aria-hidden="true"><use href="#link"/></svg><span id="hudInviteLabel">Challenge Friend</span></button>
     <button type="button" id="hudInviteShare" hidden aria-label="Share invite link"><svg aria-hidden="true"><use href="#share"/></svg></button>
   </div>
+  <div id="roomChat" hidden></div>
+  <div id="commWheel" hidden></div>
   <div id="board" hidden></div>
   <main id="hangar">
     <header>
       <a id="home" href="/"><svg aria-hidden="true"><use href="#wings"/></svg>SD GUNDAM <i>STUDIO</i></a>
       <div class="utility">
         <button id="guide" data-zh="操作指南">Controls</button>
-        <button id="language" aria-label="Language"><span class="lang-opt" data-lang="en">EN</span><i aria-hidden="true">/</i><span class="lang-opt" data-lang="zh-HK">繁</span></button>
+        <button id="language" aria-label="Language"><svg class="lang-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 2.8a14 14 0 0 1 0 18.4M12 2.8a14 14 0 0 0 0 18.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="lang-current">EN</span><span class="lang-caret" aria-hidden="true">▾</span></button>
         <button id="audio" aria-label="Sound"><svg><use href="#sound"/></svg></button>
         <button id="config" aria-label="Settings"><svg><use href="#gear"/></svg></button>
       </div>

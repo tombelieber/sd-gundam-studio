@@ -10,10 +10,12 @@ import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {cleanName} from './options.mjs'
 import {buildInviteUrl,canNativeShare,resolveShareTarget,shareOrCopyInvite} from './invite.mjs'
+import {normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
 
 export const el=id=>document.getElementById(id)
-export const lang=()=>document.documentElement.lang
-export const t=(en,zh)=>lang()==='zh-HK'?zh:en
+export const lang=()=>normalizeLocale(document.documentElement.lang)||'en'
+export const t=(en,zh)=>translate(en,zh,lang())
 let toastTimer
 export function toast(text,ms=2600){
   const n=el('notice')

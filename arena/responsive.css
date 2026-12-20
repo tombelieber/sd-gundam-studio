@@ -1,6 +1,6 @@
-:lang(zh-HK) #unit{font-weight:950;letter-spacing:.02em;line-height:1}
-:lang(zh-HK) :is(.primary,.ghost,.choice button,#roles button){font-family:'PingFang HK','Noto Sans CJK TC',system-ui,sans-serif;font-weight:800;font-style:normal}
-:lang(zh-HK) :is(.choice button,#roles button){font-size:clamp(14px,1.18vw,19px)}
+:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)) #unit{font-weight:950;letter-spacing:.02em;line-height:1}
+:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)) :is(.primary,.ghost,.choice button,#roles button){font-family:'PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;font-weight:800;font-style:normal}
+:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)) :is(.choice button,#roles button){font-size:clamp(14px,1.18vw,19px)}
 #pilot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48%}
 @media (max-width:1140px) and (min-aspect-ratio:94/100){
  #launch{width:max(332px,39vw)}
@@ -138,7 +138,7 @@ footer{gap:8px}
  #body dd,#body dt{min-width:0;overflow-wrap:anywhere}
  #links button{font-size:clamp(12px,2.4vw,16px)}
 }
-#match #quick:lang(zh-HK){font-size:clamp(15px,5.3cqw,36px);gap:.3em;padding:0 5%}
+#match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:clamp(15px,5.3cqw,36px);gap:.3em;padding:0 5%}
 #match #quick #launchLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:390px){
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
@@ -152,10 +152,11 @@ footer{gap:8px}
  .lobby-strip-meta{font-size:11px}
  .lobby-strip-pill{font-size:10px}
  .utility button{padding:0 6px;min-width:36px}
- #language{padding:0 5px;gap:2px}
- #language .lang-opt{font-size:11px;padding:2px 4px}
+ #language{padding:0 6px;gap:3px}
+ #language .lang-globe{width:13px;height:13px}
+ #language .lang-current{font-size:11px}
  #match #quick{padding-inline:5%}
- #match #quick:lang(zh-HK){font-size:15px}
+ #match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:15px}
  #links button{padding-inline:8px}
  #pilot{max-width:36%}
  #inviteBanner{padding:7px 10px;gap:8px;margin-bottom:6px}

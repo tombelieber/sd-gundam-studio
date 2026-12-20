@@ -1,6 +1,10 @@
 import {glass, traceRoundRect, type, blue, red, gold} from './instruments.mjs'
 import {glyph, weaponMark} from './weapon-readout.mjs'
 import {buildMiniRoster} from './room-roster.mjs'
+import {translate} from './locale-translate.mjs'
+import {normalizeLocale} from './locale.mjs'
+
+const resolveHudLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
 const white = '#f6fdff'
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
@@ -96,29 +100,32 @@ export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me 
 
 // Single unified iOS 26 Liquid Glass capsule grouping ESC Menu + TAB Room + M Map.
 export function drawTopControls(g, x, y, opts, state, zh = false, compact = false) {
+  const code = resolveHudLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const modePill = state.flight
     ? state.pvp
-      ? {tag: compact ? '⚔ PVP' : (zh ? '⚔ PVP 混戰' : '⚔ PVP FREE FLIGHT'), fg: '#ffbe82', bg: 'rgba(255,98,64,0.28)', rim: 'rgba(255,148,96,0.58)'}
+      ? {tag: compact ? '⚔ PVP' : tr('⚔ PVP FREE FLIGHT', '⚔ PVP 混戰'), fg: '#ffbe82', bg: 'rgba(255,98,64,0.28)', rim: 'rgba(255,148,96,0.58)'}
       : opts.online
-        ? {tag: compact ? (zh ? '🕊 純和平' : '🕊 PEACEFUL') : (zh ? '🕊 遊覽飛行 · 純和平' : '🕊 PEACEFUL ONLY'), fg: '#9cf6ff', bg: 'rgba(64,218,255,0.20)', rim: 'rgba(110,236,255,0.52)'}
-        : {tag: compact ? (zh ? '🕊 單人' : '🕊 SOLO') : (zh ? '🕊 單人遊覽' : '🕊 SOLO FLIGHT'), fg: '#c8ecff', bg: 'rgba(110,210,255,0.16)', rim: 'rgba(150,224,255,0.36)'}
+        ? {tag: compact ? tr('🕊 PEACEFUL', '🕊 純和平') : tr('🕊 PEACEFUL ONLY', '🕊 遊覽飛行 · 純和平'), fg: '#9cf6ff', bg: 'rgba(64,218,255,0.20)', rim: 'rgba(110,236,255,0.52)'}
+        : {tag: compact ? tr('🕊 SOLO', '🕊 單人') : tr('🕊 SOLO FLIGHT', '🕊 單人遊覽'), fg: '#c8ecff', bg: 'rgba(110,210,255,0.16)', rim: 'rgba(150,224,255,0.36)'}
     : null
-  const items = [['ESC', zh ? '選單' : 'MENU']]
+  const items = [['ESC', tr('MENU', '選單')]]
   if (opts.online) {
     const pilots = state.flight
       ? (state.activeCount ?? state.players.filter(p => p && !p.vacant).length)
       : state.players.filter(p => p && !p.vacant && !p.bot).length
     const cap = opts.worldCap ?? state.players.length
+    const roomWord = tr('ROOM', '房間')
     items.push([
       'TAB',
-      state.flight ? `${zh ? '房間' : 'ROOM'} ${pilots}/${cap}` : (zh ? '房間' : 'ROOM')
+      state.flight ? `${roomWord} ${pilots}/${cap}` : roomWord
     ])
   }
   if (state.flight && state.airspace) {
-    items.push(['M', zh ? '地圖' : 'MAP'])
+    items.push(['M', tr('MAP', '地圖')])
   }
   if (opts.cockpit) {
-    items.push(['Z', zh ? '駕駛艙' : 'COCKPIT'])
+    items.push(['Z', tr('COCKPIT', '駕駛艙')])
   }
 
   g.save()
@@ -270,10 +277,11 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   g.fillRect(x0, y, bw, 1)
   g.fillRect(x0, y + bh - 1, bw, 1)
 
-  glyph(g, 4, cx - (zh ? 84 : 104), y + bh / 2, 20, gold)
+  const code = resolveHudLang(zh)
+  glyph(g, 4, cx - (code !== 'en' ? 84 : 104), y + bh / 2, 20, gold)
   type(
     g,
-    zh ? '全彈發射就緒  ·  [4]' : 'FULL BURST READY  ·  [4]',
+    translate('FULL BURST READY  ·  [4]', '全彈發射就緒  ·  [4]', code),
     cx + 12,
     y + bh / 2,
     15,

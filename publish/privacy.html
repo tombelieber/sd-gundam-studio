@@ -8,9 +8,22 @@
 <title>Privacy Policy · SD Gundam Studio</title>
 <script>
   try{
-    const saved=localStorage.getItem('language')
-    const p=(navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||'en')
-    document.documentElement.lang=(saved&&/^zh/i.test(saved))||(!saved&&/^zh\b/i.test(p))?'zh-HK':'en'
+    const norm=raw=>{
+      if(typeof raw!=='string')return null
+      const s=raw.trim().replace(/_/g,'-').toLowerCase()
+      if(s==='ja'||s.startsWith('ja-'))return 'ja'
+      if(s==='ko'||s.startsWith('ko-'))return 'ko'
+      if(s==='th'||s.startsWith('th-'))return 'th'
+      if(s==='zh'||s.startsWith('zh-')){
+        if(s.includes('-hans')||/^zh-(?:cn|sg)\b/.test(s))return 'zh-CN'
+        if(/^zh-(?:hant-)?tw\b/.test(s)||s==='zh-tw')return 'zh-TW'
+        return 'zh-HK'
+      }
+      return s==='en'||s.startsWith('en-')?'en':null
+    }
+    const saved=norm(localStorage.getItem('language'))
+    const p=norm((navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||''))
+    document.documentElement.lang=saved||p||'en'
   }catch{}
 </script>
 <style>
@@ -21,9 +34,10 @@
   h2{margin:22px 0 8px;font-size:18px;color:#fff}
   p{margin:0 0 12px;color:#c9dceb}
   a{color:#6deaff}
-  .zh{display:none}
-  html[lang="zh-HK"] .en{display:none}
-  html[lang="zh-HK"] .zh{display:block}
+  .zh,.ja{display:none}
+  html[lang^="zh"] .en,html[lang="ja"] .en{display:none}
+  html[lang^="zh"] .zh{display:block}
+  html[lang="ja"] .ja{display:block}
 </style>
 </head>
 <body>
@@ -53,6 +67,19 @@
     <h2>聯絡及刪除資料</h2>
     <p>如有查詢或刪除帳戶要求，請電郵至 <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a>。</p>
     <p><a href="/play">← 返回遊戲</a></p>
+  </div>
+  <div class="ja">
+    <h1>プライバシーポリシー</h1>
+    <p><strong>SD Gundam Studio</strong> は <code>sd-gundam-studio.tomtang3.ai</code> で公開されている非公式ファン制作の3Dビューアー・ブラウザゲームです。</p>
+    <h2>ソロ飛行・ゲストプレイ</h2>
+    <p>機体の鑑賞や香港ビクトリア・ハーバーでのソロ飛行・オープンワールド参戦は、アカウント作成やメールアドレス不要で遊べます。</p>
+    <h2>オンラインログイン（パスキー / Googleログイン）</h2>
+    <p>フレンド部屋作成や専用コールサイン保存には、端末のパスキー（メール・パスワード不要）または任意のGoogleログインを利用できます。Googleログインでは <code>openid</code> と <code>profile</code> のみを取得し、メールアドレスや連絡先は取得しません。</p>
+    <h2>アナリティクス・診断情報</h2>
+    <p>品質向上のため、フレームレートやフリーズ診断、匿名化されたPostHog利用統計（国・言語・端末種別・画面遷移）を収集します。パイロット名・部屋コード・Google IDの原文はPostHogへ送信しません。GPC / DNT設定が有効なブラウザでは自動的に計測を停止します。</p>
+    <h2>お問い合わせ・データ削除</h2>
+    <p>アカウント削除やお問い合わせは <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a> までご連絡ください。</p>
+    <p><a href="/play">← ゲームに戻る</a></p>
   </div>
 </main>
 </body>

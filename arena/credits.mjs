@@ -1,3 +1,4 @@
+import { translate } from './locale-translate.mjs'
 // All labels and destinations are static. Never interpolate a room name or a pilot name here.
 const data = 'https://raw.githubusercontent.com/tombelieber/sd-gundam-studio/main/arena/'
 const layers = [
@@ -12,7 +13,7 @@ const layers = [
 const link = (href, label) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
 
 export function credits(lang) {
-  const t = (en, zh) => lang === 'zh-HK' ? zh : en
+  const t = (en, zh) => translate(en, zh, lang)
   const building = link('https://portal.csdi.gov.hk/csdi-webpage/dataset/landsd_rcd_1637211194312_35158',
     t('CSDI Portal · Building', '空間數據共享平台（CSDI）· 建築物'))
   const terrain = link('https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm',

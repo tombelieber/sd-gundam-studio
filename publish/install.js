@@ -1,8 +1,13 @@
 import {bindGuide} from '../arena/install-sheet.mjs'
+import {SUPPORTED_LOCALES,LOCALE_META,normalizeLocale,detectLocaleWithSource} from '../arena/locale.mjs'
+import {translate} from '../arena/locale-translate.mjs'
+import {hkToTw,hkToCn} from '../arena/locale-dict-zh.mjs'
+
+export {SUPPORTED_LOCALES,LOCALE_META,normalizeLocale,detectLocaleWithSource,translate,hkToTw,hkToCn}
 
 const $=id=>document.getElementById(id)
-let english=true,waiting,timer
-const text=(en,zh)=>english?en:zh
+let currentLocale='en',waiting,timer
+const text=(en,zh)=>translate(en,zh,currentLocale)
 for(const type of ['gesturestart','gesturechange']){
  document.addEventListener(type,e=>e.preventDefault(),{passive:false})
 }
@@ -30,7 +35,7 @@ $('update').onclick=()=>{
  navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true})
  waiting.postMessage('activate')
 }
-export function localize(en){english=en;render()}
+export function localize(lang){currentLocale=typeof lang==='boolean'?(lang?'en':'zh-HK'):(normalizeLocale(lang)||'en');render()}
 export function theme(){
  const mode=localStorage.studioTheme||'auto'
  const light=mode==='auto'?matchMedia('(prefers-color-scheme: light)').matches:mode==='light'

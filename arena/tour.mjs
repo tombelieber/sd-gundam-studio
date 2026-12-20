@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
 import { Circuit, elapsed, gates, radius } from './tour-route.mjs'
 import { rings } from './tour-rings.mjs'
+import { isZhLocale, normalizeLocale } from './locale.mjs'
+import { translate } from './locale-translate.mjs'
 
 const ink = '#07131fee'
 const gold = '#ffcc60'
@@ -19,7 +21,10 @@ function panel(ctx, x, y, w, h, color) {
   ctx.fill()
 }
 
-function lapBar(ctx, lap, zh, w, h) {
+function lapBar(ctx, lap, langOrZh, w, h) {
+  const code = typeof langOrZh === 'string' ? (normalizeLocale(langOrZh) || 'en') : (langOrZh ? 'zh-HK' : 'en')
+  const zh = isZhLocale(code)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const { index, time, finish, record, best, flash } = lap
   const gate = gates[index]
   const compact = h < 460 || w < 500
@@ -27,8 +32,8 @@ function lapBar(ctx, lap, zh, w, h) {
   const x = w / 2
   const color = flash > .2 || finish ? mint : gold
   const title = finish ? record
-    ? zh ? '個人最佳' : 'NEW BEST'
-    : zh ? '完成一圈' : 'LAP COMPLETE'
+    ? tr('NEW BEST', '個人最佳')
+    : tr('LAP COMPLETE', '完成一圈')
     : zh ? gate.zh : gate.en
   const counter = Math.min(index + 1, gates.length) + '/' + gates.length
   ctx.save()
@@ -50,9 +55,9 @@ function lapBar(ctx, lap, zh, w, h) {
     panel(ctx, -155 + i * 25.25, 33, 25, 3, i < index ? mint : i === index ? gold : '#132334aa')
   }
   if (finish || !lap.moving) {
-    const pb = best ? (zh ? '最佳 ' : 'BEST ') + elapsed(best) : ''
-    const go = zh ? '穿過金環 • 起步計時' : 'FLY THROUGH THE GOLD RINGS'
-    const done = record ? (zh ? '完成 12 個飛環' : '12 GATES CLEARED') : pb
+    const pb = best ? tr('BEST ' + elapsed(best), '最佳 ' + elapsed(best)) : ''
+    const go = tr('FLY THROUGH THE GOLD RINGS', '穿過金環 • 起步計時')
+    const done = record ? tr('12 GATES CLEARED', '完成 12 個飛環') : pb
     const text = finish ? done : go + (pb ? '   ' + pb : '')
     ctx.font = '700 11px ' + font
     const width = Math.min(290, ctx.measureText(text).width + 30)
@@ -150,7 +155,7 @@ export function tour(scene) {
     const w = ctx.canvas.clientWidth
     const h = ctx.canvas.clientHeight
     if (!lap.finish) guide(ctx, view, lap, w, h)
-    lapBar(ctx, lap, lang === 'zh-HK', w, h)
+    lapBar(ctx, lap, lang, w, h)
   }
   function dispose() {
     stop()
