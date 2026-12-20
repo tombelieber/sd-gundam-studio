@@ -5,6 +5,7 @@ import { driver } from './studio-driver.mjs'
 import { sets } from '../pilot/control.mjs'
 import { applyMotion, capture, record, restore, blend } from './articulation.mjs'
 import { gestures } from './gesture.mjs'
+import { applyEmotePose, emoteDuration, emoteWeightCurve } from './emote-poses.mjs'
 
 const {smoothstep,clamp,damp}=T.MathUtils
 const slots=['','blades','twin','wings','burst','linked','wings','waist','core','right','left']
@@ -14,32 +15,7 @@ const legs=/^(Thigh|Knee|Ankle|Rear flap|Skirt)/
 const props=/^(Trim|Bloom|Petal|Halo|Cameo|Set|Slide|Clasp|Extension|Plume|Veil)/
 const gunArm=/^(Shoulder|Upper arm|Elbow|Wrist|Finger|Set|Slide|Muzzle|Blade|Saber)/
 const disabled=.0001
-const EMOTE_DURATION=2.8
 const moveTo=(value,goal,step)=>value+clamp(goal-value,-step,step)
-const _down=new T.Vector3(0,-1,0)
-const _dir=new T.Vector3()
-const _qA=new T.Quaternion()
-const _qB=new T.Quaternion()
-const _eul=new T.Euler(0,0,0,'YXZ')
-
-function slerpDir(bone,x,y,z,w,twist=0){
-  if(!bone||w<=.0001)return
-  _dir.set(x,y,z)
-  if(_dir.lengthSq()<1e-8)return
-  _dir.normalize()
-  _qA.setFromUnitVectors(_down,_dir)
-  if(twist){
-    _qB.setFromAxisAngle(_down,twist)
-    _qA.multiply(_qB)
-  }
-  bone.quaternion.slerp(_qA,w)
-}
-
-function slerpEuler(bone,rx,ry,rz,w){
-  if(!bone||w<=.0001)return
-  _qA.setFromEuler(_eul.set(rx,ry,rz,'YXZ'))
-  bone.quaternion.slerp(_qA,w)
-}
 
 // Studio gestures use their original hierarchy, hand layer and release points.
 // The local view never drives physics or turns the server's aim direction.
@@ -83,6 +59,7 @@ export function sortiePose(rig,asset){
     }
     if(emoteDismissed===key&&!Number.isFinite(p.emoteElapsed))return 0
     emoteDismissed=''
+    const duration=emoteDuration(raw)
     if(Number.isFinite(p.emoteElapsed)){
       emoteClock=Math.max(0,p.emoteElapsed)
       lastEmoteKey=key
@@ -92,118 +69,12 @@ export function sortiePose(rig,asset){
     }else{
       emoteClock+=Math.max(0,dt||0)
     }
-    if(emoteClock>=EMOTE_DURATION){
+    if(emoteClock>=duration){
       emoteId=null
       return 0
     }
     emoteId=raw
-    const fadeIn=smoothstep(emoteClock,0,.22)
-    const fadeOut=1-smoothstep(emoteClock,EMOTE_DURATION-.35,EMOTE_DURATION)
-    return clamp(fadeIn*fadeOut,0,1)
-  }
-
-  function applyEmote(id,elapsed,w){
-    if(!id||w<=.0001)return
-    const uR=n['Upper arm.R'],eR=n['Elbow.R'],wR=n['Wrist.R'],sR=n['Shoulder.R']
-    const uL=n['Upper arm.L'],eL=n['Elbow.L'],wL=n['Wrist.L'],sL=n['Shoulder.L']
-    const head=n.Helmet
-    const hideProp=side=>{
-      const prop=n['Set.'+side]
-      if(prop&&w>.18)prop.scale.setScalar(Math.max(disabled,1-smoothstep(w,.18,.65)))
-    }
-    switch(id){
-      case 'hello':{
-        // Friendly raised right-arm Gundam wave + slight joyful head tilt.
-        hideProp('R')
-        const wave=Math.sin(elapsed*8.8)
-        sR?.rotateZ(-.22*w)
-        slerpDir(uR,-.72,.66,.26,w)
-        slerpEuler(eR,-1.35+.24*wave,.22,.28+.38*wave,w)
-        slerpEuler(wR,.18,.12,.22*wave,w)
-        body?.rotateY(-.10*w)
-        head?.rotateZ(-.11*w)
-        head?.rotateX(-.06*w+.05*Math.sin(elapsed*4.4)*w)
-        break
-      }
-      case 'salute':{
-        // Crisp mecha brow salute (right arm sharply bent to temple, left arm at attention).
-        hideProp('R')
-        sR?.rotateZ(-.18*w)
-        slerpDir(uR,-.58,.46,.67,w)
-        slerpEuler(eR,-2.05,.52,.36,w)
-        slerpEuler(wR,.14,-.35,0,w)
-        slerpDir(uL,.22,-.94,.16,w*.85)
-        slerpEuler(eL,-.22,0,0,w*.85)
-        head?.rotateX(-.08*w)
-        break
-      }
-      case 'thanks':{
-        // Respectful bow + warm hand-to-chest gesture.
-        hideProp('R')
-        const bow=Math.sin(clamp(elapsed/1.8,0,1)*Math.PI)
-        body?.rotateX(.22*bow*w)
-        head?.rotateX(.18*bow*w)
-        slerpDir(uR,-.32,-.52,.79,w)
-        slerpEuler(eR,-1.55,.68,.24,w)
-        break
-      }
-      case 'understood':{
-        // Sharp double tactical nod + quick brow acknowledgment.
-        hideProp('R')
-        const nod=Math.sin(elapsed*11.5)*Math.exp(-elapsed*1.2)
-        head?.rotateX(.22*nod*w)
-        slerpDir(uR,-.48,.28,.83,w)
-        slerpEuler(eR,-1.72,.42,.2,w)
-        break
-      }
-      case 'group':{
-        // Heroic skyward rallying arm pump.
-        hideProp('R')
-        const pump=Math.sin(elapsed*5.6)
-        sR?.rotateZ(-.32*w)
-        slerpDir(uR,-.28,.93,.22+.08*pump,w)
-        slerpEuler(eR,-.35+.16*pump,0,-.12,w)
-        body?.rotateX(-.07*w)
-        head?.rotateX(-.12*w)
-        break
-      }
-      case 'heal':{
-        // Support signal: raised open left hand + slight braced torso turn.
-        hideProp('L')
-        const pulse=Math.sin(elapsed*6.2)
-        sL?.rotateZ(.20*w)
-        slerpDir(uL,.56,.34,.75,w)
-        slerpEuler(eL,-1.28,-.32,-.18+.12*pulse,w)
-        body?.rotateY(.10*w)
-        break
-      }
-      case 'ult':{
-        // Heroic Full-Burst charge stance: both arms swept back/out, chest lifted proud.
-        sL?.rotateZ(.24*w)
-        sR?.rotateZ(-.24*w)
-        slerpDir(uL,.82,-.24,-.48,w)
-        slerpDir(uR,-.82,-.24,-.48,w)
-        slerpEuler(eL,-.88,-.25,0,w)
-        slerpEuler(eR,-.88,.25,0,w)
-        body?.rotateX(-.11*w)
-        head?.rotateX(-.14*w)
-        break
-      }
-      case 'gg':{
-        // Triumphant dual-arm victory V flourish.
-        hideProp('L');hideProp('R')
-        const cheer=Math.sin(elapsed*6.8)
-        sL?.rotateZ(.28*w)
-        sR?.rotateZ(-.28*w)
-        slerpDir(uL,.62,.76,.20,w)
-        slerpDir(uR,-.62,.76,.20,w)
-        slerpEuler(eL,-.52+.18*cheer,-.15,.12,w)
-        slerpEuler(eR,-.52-.18*cheer,.15,-.12,w)
-        body?.rotateX(-.08*w)
-        head?.rotateX(-.10*w)
-        break
-      }
-    }
+    return emoteWeightCurve(emoteClock,duration)
   }
 
   function gear(p,act,dt,menu){
@@ -368,10 +239,13 @@ export function sortiePose(rig,asset){
       n.Helmet?.rotateX(-impact*.23)
     }
     const emoteWeight=resolveEmote(p,act,f,scene,dt,menu)
-    f.emote=emoteWeight>.001?emoteId:null
-    f.emoteElapsed=emoteWeight>.001?emoteClock:0
-    f.emoting=emoteWeight
-    if(emoteWeight>.001)applyEmote(emoteId,emoteClock,emoteWeight)
+    const emoteActive=emoteWeight>.001&&!!emoteId
+    const ultPct=Number.isFinite(p?.emoteExtra?.ultPct)?p.emoteExtra.ultPct:(Number.isFinite(p?.sp)?p.sp:0)
+    f.emote=emoteActive?emoteId:null
+    f.emoteElapsed=emoteActive?emoteClock:0
+    f.emoting=emoteActive?emoteWeight:0
+    f.emoteOpts=emoteActive?{hideProps:true,ultPct,onGround:false,reduced}:null
+    if(emoteActive)applyEmotePose(n,emoteId,emoteClock,emoteWeight,f.emoteOpts)
     const shieldLevel=Math.max(f.shield,passivePanels.L,passivePanels.R)
     guard?.(pulse,t,!menu&&shieldLevel>.001)
     record(bones,last)

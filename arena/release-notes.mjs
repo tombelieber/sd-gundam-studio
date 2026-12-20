@@ -222,7 +222,7 @@ export const RELEASE_NOTES = Object.freeze([
         'Zoomable tactical radar (M): scroll wheel or + / - to zoom from 1.0× to 6.0×, drag to pan, and reset/center anytime — with glowing red enemy blips showing distance and altitude chevrons plus off-radar directional edge arrows on the minimap.',
         'Country/region flags, live ping & interactive roster (Tab / Tab + RMB): see every pilot’s country or region flag and color-coded live ping (ms) in both the Tab overlay and mini-roster — hold Tab to peek instantly, or hold Tab + right-click (RMB) to unlock your cursor, hover pilots for live stats, and click to @Mention, locate on map, or say hi.',
         'In-room text chat (Enter): press Enter anywhere in a room to open translucent frosted-glass chat (Esc to cancel, auto-fades when idle, locks flight inputs while typing so controls never misfire, plus a dedicated mobile Chat button).',
-        '8-slice Communication & Action Wheel (C): hold or tap C to pick Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game, or Salute — triggering 3D wave/salute animations, floating overhead speech bubbles, and room chat callouts while Ctrl stays Rapid Descend.',
+        '8-slice Communication & Action Wheel (C): hold or tap C to pick Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game, or Salute — triggering full-body 3D + Super DRAGOON wing choreography, floating overhead speech bubbles, and room chat callouts while Ctrl stays Rapid Descend. Salute and Good Game switch into a smooth 360° showcase orbit camera (instantly cancelling on any movement or attack), and all 8 emotes can also be previewed live in the 3D Studio Action Deck.',
         '10-second out-of-combat auto-heal: disengage from combat for 10 seconds to smoothly recover armor up to full HP, highlighted by a + AUTO-HEAL HUD indicator and emerald armor recovery glow.',
         '1st & 3rd-person MX2200 Beam Shield stance upgrade (E / F): 3rd-person E active guard and F outer shields now raise the arms cleanly forward so Strike Freedom’s authentic MX2200 Beam Shields project unmistakably in front of the suit; 1st-person E guard lifts both forearms into a braced guard posture with genuine forearm MX2200 Beam Shields that keep your center reticle crystal clear.'
       ],
@@ -230,7 +230,7 @@ export const RELEASE_NOTES = Object.freeze([
         '可縮放戰術雷達（M）：用滾輪或 + / - 喺 1.0× 至 6.0× 之間順滑縮放、拖曳平移及一鍵回中；發光紅點實時標示敵機距離同高度箭頭，小地圖邊緣亦附設視野外敵機方向箭嘴。',
         '機師國旗、實時延遲與滑鼠互動名單（Tab / Tab + 右鍵）：喺完整 Tab 房間名單同長駐迷你名單顯示每位機師嘅國家／地區旗幟與分色實時 Ping（ms）；長按 Tab 即時速覽，按住 Tab 加滑鼠右鍵（RMB）即可解鎖游標，移至機師檢視詳情並點擊 @點名對話、地圖定位或打招呼。',
         '房間即時文字對話（Enter）：喺房內任何時候按 Enter 即開半透明磨砂對話框（Esc 取消、閒置自動淡出）；打字期間自動鎖定飛行操控唔會誤射，手機版亦設有專屬對話掣。',
-        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟圓盤（打招呼、多謝、收到、集合、需要治療、大絕進度、打得好、敬禮動作），同步觸發 3D 揮手／敬禮動作、機頂氣泡同房間喊話；Ctrl 繼續保留做快速下降。',
+        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟圓盤（打招呼、多謝、收到、集合、需要治療、大絕進度、打得好、敬禮動作），觸發全機 3D 骨骼連八翼龍騎兵編排動作、機頂氣泡同房間喊話；Ctrl 繼續保留做快速下降。敬禮同打得好更支援 360° 正面特寫環視鏡頭（移動或開火即時取消），全部 8 款動作亦可喺 3D Studio 即時操控台隨時預覽。',
         '脫戰 10 秒自動回血：離開戰鬥 10 秒後自動平順修復裝甲直至滿血，期間畫面顯示 + AUTO-HEAL 提示，機身亦會散發翡翠綠修復光暈。',
         '第一／第三身 MX2200 光束盾架勢升級（E / F）：修正第三身舉盾可見度，E 主動格擋同 F 外側盾都會以正面舉盾架勢展開原汁原味嘅 MX2200 光束盾；第一身 E 格擋同步升級雙前臂舉盾姿勢，展現立體護臂同原版光束盾，同時保持中心準星視野通透清晰。'
       ],
@@ -238,7 +238,7 @@ export const RELEASE_NOTES = Object.freeze([
         '可縮放戰術雷達（M）：使用滾輪或 + / - 在 1.0× 至 6.0× 間平滑縮放、拖曳平移並可一鍵置中；發光紅點即時標示敵機距離與高度箭頭，小地圖邊緣也提供雷達外敵機方向指示。',
         '機師國旗、即時延遲與滑鼠互動名單（Tab / Tab + 右鍵）：在完整 Tab 房間名單與常駐迷你名單顯示每位機師的國家／地區旗幟與分色即時 Ping（ms）；按住 Tab 即時速覽，按住 Tab 加滑鼠右鍵（RMB）即可解鎖游標，懸停檢視詳情並點擊 @標記對話、地圖定位或打招呼。',
         '房間即時文字對話（Enter）：在房間內隨時按 Enter 開啟半透明磨砂對話框（Esc 取消、閒置自動淡出）；輸入時自動鎖定飛行按鍵避免誤觸，手機版也新增專屬對話按鈕。',
-        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟輪盤（打招呼、謝謝、收到、集合、需要治療、大絕進度、打得好、敬禮），觸發 3D 揮手／敬禮動畫、頭頂對話氣泡與房間喊話；Ctrl 維持快速下降。',
+        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟輪盤（打招呼、謝謝、收到、集合、需要治療、大絕進度、打得好、敬禮），觸發全機 3D 骨骼與八翼龍騎兵連動編排、頭頂對話氣泡與房間喊話；Ctrl 維持快速下降。敬禮與打得好更提供 360° 正面展示環視鏡頭（移動或攻擊即刻取消），全部 8 款動作也能在 3D Studio 即時操控台自由預覽。',
         '脫戰 10 秒自動回血：脫離戰鬥滿 10 秒即可自動平順回復裝甲至滿血，搭配 + AUTO-HEAL HUD 提示與翡翠綠裝甲修復光暈。',
         '第一／第三人稱 MX2200 光束盾姿態升級（E / F）：修復第三人稱護盾可見度，E 主動格擋與 F 外側盾皆會以正面舉盾姿態展開原版 MX2200 光束盾；第一人稱 E 格擋升級雙前臂防禦架勢與原汁原味前臂光束盾，保持中央準星視野清晰無遮擋。'
       ],
@@ -246,7 +246,7 @@ export const RELEASE_NOTES = Object.freeze([
         '可缩放战术雷达（M）：滚轮或 + / - 在 1.0× 至 6.0× 之间顺滑缩放、拖拽平移并可一键居中；发光红点实时标示敌机距离与高度箭头，小地图边缘同步显示雷达外敌机方向箭头。',
         '机师国旗、实时延迟与鼠标互动名单（Tab / Tab + 右键）：在完整 Tab 房间名单和常驻迷你名单中显示每位机师的国家／地区旗帜与分色实时 Ping（ms）；长按 Tab 即时速览，按住 Tab 加鼠标右键（RMB）即可解锁光标，悬停查看详情并点击 @提及聊天、地图定位或打招呼。',
         '房间实时文字聊天（Enter）：在房间内随时按 Enter 打开半透明磨砂聊天框（Esc 取消、闲置自动淡出）；输入期间自动锁定飞行按键防止误触，移动端也提供专属聊天按钮。',
-        '8 格动作与通信指令轮（C）：长按或点按 C 打开轮盘（打招呼、感谢、收到、集合、需要治疗、终极技能进度、打得好、敬礼），同步触发 3D 挥手／敬礼动作、头顶气泡与房间喊话；Ctrl 保持快速下降。',
+        '8 格动作与通信指令轮（C）：长按或点按 C 打开轮盘（打招呼、感谢、收到、集合、需要治疗、终极技能进度、打得好、敬礼），触发全机 3D 骨骼与八翼龙骑兵联动编排、头顶气泡与房间喊话；Ctrl 保持快速下降。敬礼与打得好更支持 360° 正面展示环视镜头（移动或攻击即时取消），全部 8 款动作亦可在 3D Studio 实时操控台自由预览。',
         '脱战 10 秒自动回血：脱离战斗满 10 秒后自动平稳恢复装甲至满血，并呈现 + AUTO-HEAL 界面提示与翡翠绿装甲修复光晕。',
         '第一／第三人称 MX2200 光束盾姿态升级（E / F）：修复第三人称护盾可见性，E 主动格挡与 F 外侧盾均会以正面举盾架势展开原版 MX2200 光束盾；第一人称 E 格挡升级双前臂防御姿态与原版前臂光束盾，中心准星视野通透无遮挡。'
       ],
@@ -254,7 +254,7 @@ export const RELEASE_NOTES = Object.freeze([
         'ズーム対応タクティカルレーダー（M）：ホイールや + / - で1.0×〜6.0×を滑らかに拡大縮小、ドラッグ移動・中央リセットに対応。距離と高度矢印付きの赤色敵マーカーに加え、ミニマップ外周にエリア外の敵方向矢印を表示。',
         '国旗・リアルタイムPing＆マウス操作対応名簿（Tab / Tab＋右クリック）：フルTabルーム一覧と常時ミニ名簿で各パイロットの国・地域フラグと色分けPing（ms）を表示。Tab長押しで即確認、Tab＋右クリック（RMB）でカーソルを解放して詳細表示や@メンション・マップ測位・挨拶ができます。',
         'ルーム内テキストチャット（Enter）：ルーム内でEnterを押すだけで半透明すりガラスのチャット欄を開閉（Escでキャンセル・無操作時は自動フェード）。入力中は機体操作を自動ロックし誤爆ゼロ、モバイル専用チャットボタンも搭載。',
-        '8方向コミュニケーション＆アクションホイール（C）：C長押し／タップで8種（Hello・Thanks・Understood・Group Up・Need Healing・Ultimate %・Good Game・Salute）を発動。3Dモーション、頭上吹き出し、ルームチャット通知が連動し、Ctrlは急降下のまま維持。',
+        '8方向コミュニケーション＆アクションホイール（C）：C長押し／タップで8種（Hello・Thanks・Understood・Group Up・Need Healing・Ultimate %・Good Game・Salute）を発動。全身3D骨格＆ドラグーン8翼の専用モーション、頭上吹き出し、ルームチャット通知が連動し、Ctrlは急降下のまま維持。SaluteとGood Gameでは360°正面ショーケースカメラが回り込み（移動・攻撃で即解除）、全8種のエモートは3D Studioアクションデッキでも自由にプレビューできます。',
         '10秒非戦闘オートヒール：戦闘から10秒離脱すると最大HPまで装甲を滑らかに自動回復。+ AUTO-HEAL表示とエメラルド色の装甲リペア発光でひと目で確認できます。',
         '1人称＆3人称MX2200ビームシールド構え刷新（E / F）：3人称の視認性を改善し、E正面ガード・F外側シールドともに前腕を前方に構えてオリジナルのMX2200ビームシールドをはっきり展開。1人称Eガードも両前腕の防御フォームに刷新し、中央レティクルをクリアに保ちます。'
       ],
@@ -262,7 +262,7 @@ export const RELEASE_NOTES = Object.freeze([
         '줌 전술 레이더(M): 휠 또는 + / -로 1.0×~6.0× 자유 확대·축소, 드래그 이동 및 중앙 복귀 지원. 거리·고도 화살표가 표시된 붉은 적 마커와 미니맵 외곽 방향 화살표로 레이더 밖 적까지 즉시 파악합니다.',
         '국가/지역 국기, 실시간 핑 & 마우스 인터랙티브 명단(Tab / Tab + 우클릭): 전체 Tab 방 목록과 상시 미니 명단에 모든 파일럿의 국기와 색상별 실시간 핑(ms)을 표시하며, Tab 홀드로 즉시 확인하고 Tab + 우클릭(RMB)으로 커서를 풀어 상세 확인·@멘션·지도 위치 확인·인사를 바로 실행할 수 있습니다.',
         '방 내 텍스트 채팅(Enter): 방 어디서나 Enter로 반투명 글라스 채팅을 열 수 있습니다(Esc 취소, 미사용 시 자동 페이드, 입력 중 조작 잠금으로 오발 방지, 모바일 전용 Chat 버튼 지원).',
-        '8방향 커뮤니케이션 & 액션 휠(C): C를 누르거나 길게 눌러 인사·감사·알겠음·집결·치유 필요·궁극기 %·GG·경례를 선택하면 3D 손인사/경례 모션, 머리 위 말풍선, 방 채팅 알림이 함께 출력됩니다(Ctrl은 급강하 유지).',
+        '8방향 커뮤니케이션 & 액션 휠(C): C를 누르거나 길게 눌러 인사·감사·알겠음·집결·치유 필요·궁극기 %·GG·경례를 선택하면 전신 3D 및 드라군 8익 전용 모션, 머리 위 말풍선, 방 채팅 알림이 함께 출력됩니다(Ctrl은 급강하 유지). 경례와 GG는 360° 정면 쇼케이스 오빗 카메라로 전환되며(이동·공격 시 즉시 해제), 8종 모션 모두 3D Studio 액션 덱에서도 바로 미리 볼 수 있습니다.',
         '10초 비전투 자동 회복: 전투에서 10초 벗어나면 최대 HP까지 장갑이 부드럽게 자동 회복되며, + AUTO-HEAL HUD 표시와 에메랄드 장갑 회복 광택이 활성화됩니다.',
         '1인칭 & 3인칭 MX2200 빔 실드 방어 자세 개선(E / F): 3인칭 시인성을 개선해 E 정면 가드와 F 외측 실드 모두 팔을 전방으로 들어 올리며 오리지널 MX2200 빔 실드를 선명하게 전개하고, 1인칭 E 가드도 양 팔뚝 가드 자세로 중앙 조준선을 깔끔하게 유지합니다.'
       ],
@@ -270,7 +270,7 @@ export const RELEASE_NOTES = Object.freeze([
         'แผนที่เรดาร์ยุทธวิธีซูมได้ (M): เลื่อนล้อเมาส์หรือกด + / - ซูมได้ตั้งแต่ 1.0×–6.0× ลากเลื่อนและรีเซ็ตกลับกลางได้ทุกเมื่อ พร้อมจุดศัตรูสีแดงเรืองแสงบอกระยะและลูกศรความสูง รวมถึงลูกศรขอบมินิแมปชี้ทิศศัตรูนอกระยะ',
         'ธงชาติ/ภูมิภาค ค่าปิงสด และรายชื่อแบบโต้ตอบด้วยเมาส์ (Tab / Tab + คลิกขวา): แสดงธงชาติและค่าปิงแบบแยกสี (ms) ทั้งในหน้าต่าง Tab และมินิรายชื่อ กด Tab ค้างเพื่อดูอย่างรวดเร็ว หรือกด Tab + คลิกขวา (RMB) เพื่อปลดล็อกเมาส์ ชี้ดูข้อมูลนักบิน และคลิก @เมนชันในแชท ระบุตำแหน่งบนแผนที่ หรือทักทายได้ทันที',
         'แชทข้อความในห้องแบบเรียลไทม์ (Enter): กด Enter ได้ทุกที่ในห้องเพื่อเปิดกล่องแชทกระจกฝ้าโปร่งแสง (กด Esc ยกเลิก, จางอัตโนมัติเมื่อไม่ได้ใช้งาน, ล็อกปุ่มบังคับระหว่างพิมพ์ไม่ให้เผลอยิง และมีปุ่มแชทสำหรับมือถือ)',
-        'วงล้อสื่อสารและท่าทาง 8 ช่อง (C): กดค้างหรือแตะ C เพื่อเลือก Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game หรือ Salute — แสดงแอนิเมชันโบกมือ/วันทยหัตถ์ 3D ฟองคำพูดเหนือหัว และข้อความในห้องแชท (ปุ่ม Ctrl ยังคงเป็นดิ่งลงเร็วเหมือนเดิม)',
+        'วงล้อสื่อสารและท่าทาง 8 ช่อง (C): กดค้างหรือแตะ C เพื่อเลือก Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game หรือ Salute — แสดงท่าทาง 3D เต็มตัวพร้อมปีกดรากูนทั้ง 8, ฟองคำพูดเหนือหัว และข้อความในห้องแชท (ปุ่ม Ctrl ยังคงเป็นดิ่งลงเร็วเหมือนเดิม) โดย Salute และ Good Game มาพร้อมกล้องหมุนโชว์ด้านหน้า 360° ที่ยกเลิกได้ทันทีเมื่อขยับหรือโจมตี และสามารถลองกดดูครบทั้ง 8 ท่าได้ใน 3D Studio Action Deck',
         'ฟื้นฟูเกราะอัตโนมัติหลังพ้นการต่อสู้ 10 วินาที: ออกจากการปะทะครบ 10 วินาที เกราะจะค่อยๆ ฟื้นฟูจนเต็ม HP พร้อมแถบสถานะ + AUTO-HEAL และแสงเกราะสีเขียวมรกต',
         'อัปเกรดท่าตั้งการ์ดโล่ลำแสง MX2200 ทั้งมุมมอง 1 และ 3 (E / F): ปรับท่าตั้งรับมุมมองที่ 3 ให้ทั้งการตั้งการ์ด E และโล่ข้าง F ยกแขนกางโล่ลำแสง MX2200 ต้นฉบับได้ชัดเจนเต็มตา ส่วนมุมมองที่ 1 ปุ่ม E ยกแขนตั้งการ์ดพร้อมโล่ลำแสงคู่โดยไม่บังเป้าเล็งตรงกลาง'
       ]

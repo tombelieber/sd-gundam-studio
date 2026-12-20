@@ -1,4 +1,5 @@
 import {loadout} from './loadout.mjs'
+import {EMOTE_BY_ID,emoteDuration,emoteWeightCurve} from '../arena/emote-poses.mjs'
 
 // Seconds on the original animation tracks. Windows can share a clip without
 // sharing a clock. A tap plays one window, holding repeats at the next recovery.
@@ -18,7 +19,7 @@ export const sets={
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const approach=(x,y,step)=>x+clamp(y-x,-step,step)
 export function pilot(){
- let id,rack,draw,armed,guarding,queued,strike,combo,clock
+ let id,rack,draw,armed,guarding,queued,strike,combo,clock,activeEmote
  let left,right
  let cover,flying,air,x,y,z,dx,dy,stride
  function reset(){
@@ -29,6 +30,7 @@ export function pilot(){
    draw=1
    guarding=queued=flying=false
    strike=null
+   activeEmote=null
    left=right=combo=clock=air=x=y=z=dx=dy=stride=0
  }
  reset()
@@ -37,10 +39,21 @@ export function pilot(){
    queued=false
    combo=0
  }
+ function cancelEmote(){
+   activeEmote=null
+ }
+ function emote(name){
+   if(typeof name!=='string'||!Object.hasOwn(EMOTE_BY_ID,name))return
+   cancel()
+   guarding=false
+   left=right=0
+   activeEmote={id:name,elapsed:0,duration:emoteDuration(name)}
+ }
  function switchTo(select){
    const last=rack.selected
    const next=select()
    if(!next)return
+   cancelEmote()
    if(next!==last){
      cancel()
      if(sets[next].hand)cover=sets[next].hand==='R'?'L':'R'
@@ -59,6 +72,7 @@ export function pilot(){
    selectCover(covers[(covers.indexOf(cover)+1)%covers.length])
  }
  function guard(held){
+   if(held)cancelEmote()
    if(held!==guarding)cancel()
    guarding=held
  }
@@ -68,6 +82,7 @@ export function pilot(){
    dx=dy=0
  }
  function equip(){
+   cancelEmote()
    cancel()
    armed=!armed
  }
@@ -76,6 +91,7 @@ export function pilot(){
    return hand&&id===rack.selected&&armed&&draw===1&&cover!=='both'&&cover!==hand
  }
  function attack(){
+   cancelEmote()
    if(guarding&&!freeHand())return
    armed=queued=true
  }
@@ -93,6 +109,14 @@ export function pilot(){
      z=clamp(z+dy*travel,-1,1)
    }
    stride+=Math.hypot(dx,dy)*dt*8.8
+   if(activeEmote){
+     if(guarding||left||right||repeat||Math.hypot(horizontal,vertical)>.05)activeEmote=null
+     else{
+       activeEmote.elapsed+=dt
+       if(activeEmote.elapsed>=activeEmote.duration)activeEmote=null
+       else return
+     }
+   }
    // Each arm can change direction partway through a lift. Switching
    // sides leaves a deployed panel on the unchanged arm undisturbed.
    const speed=dt/.265
@@ -123,7 +147,12 @@ export function pilot(){
  }
  function frame(){
    const set=sets[id],shield=Math.max(left,right)
-   const state={id,...rack.state(),cover,armed,draw,guarding,shield,panels:{L:left,R:right},clock,flying,air,x,y,z,dx,dy,stride}
+   const emoteId=activeEmote?activeEmote.id:null
+   const emoteElapsed=activeEmote?activeEmote.elapsed:0
+   const emoteDur=activeEmote?activeEmote.duration:0
+   const emoteWeight=activeEmote?emoteWeightCurve(emoteElapsed,emoteDur):0
+   const state={id,...rack.state(),cover,armed,draw,guarding,shield,panels:{L:left,R:right},clock,flying,air,x,y,z,dx,dy,stride,emote:emoteId,emoteElapsed,emoteDuration:emoteDur,emoteWeight}
+   if(activeEmote)return {...state,phase:'emote',clip:'Float',t:0}
    // A guard can interrupt Arrival at any point. Hold its exact sample
    // until both forearms have returned to the interrupted pose.
    const arrivalTime=set.pair&&(draw<1||id==='linked')?4.10+clamp((draw-.24)/.76)*(id==='linked'?1.96:.77):undefined
@@ -138,5 +167,5 @@ export function pilot(){
    }
    return {...state,phase:'ready',clip:set.clip,t:set.ready}
  }
- return {frame,reset,tick,attack,choose,digit,cycleBank,equip,selectCover,cycleCover,guard,releaseInputs,fly(){flying=!flying}}
+ return {frame,reset,tick,attack,choose,digit,cycleBank,equip,selectCover,cycleCover,guard,releaseInputs,emote,cancelEmote,fly(){flying=!flying}}
 }

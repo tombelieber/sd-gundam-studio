@@ -237,7 +237,15 @@ function studio(surface){
  })
  panel.controls(false)
  change()
- if(params.has('pilot')&&!state.clean)deck.toggle()
+ const startEmote=params.get('emote')
+ if((params.has('pilot')||startEmote)&&!state.clean){
+   deck.toggle()
+   if(params.has('v')){
+     const args=params.get('v').split(',').map(Number)
+     if(args.length===2&&args.every(Number.isFinite))view.orbit(args[0],clamp(args[1],-85,85))
+   }
+   if(startEmote)deck.emote(startEmote)
+ }
  tick(last)
  if(params.has('play')&&!deck.enabled)play()
 }

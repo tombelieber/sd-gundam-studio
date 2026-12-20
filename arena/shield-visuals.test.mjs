@@ -333,12 +333,19 @@ test('3D Comm Wheel emote poses animate hello, salute, and all 8 OW emotes clean
   assert.equal(rig.mesh.userData.gear.emote, 'salute')
   assert.ok(rig.mesh.userData.gear.emoting > 0.9)
   const beforeLoco = rig.byName['Upper arm.R'].quaternion.clone()
+  const beforeLocoLeaf = rig.byName['Leaf0.L'].quaternion.clone()
+  const beforeLocoKnee = rig.byName['Knee.R'].quaternion.clone()
   const paintLoco = poseLayers(rig, asset)
   paintLoco(p, {
-    free: 1, action: 0, release: 0, run: 1, air: 0, drive: 0.8, bank: 0.4, brake: 0.2,
-    liftOff: 0, steer: 0.3, swing: 0.8, lag: 0.2, climb: 0, height: 0
+    free: 1, action: 0, release: 0, run: 1, air: 1, drive: 0.8, bank: 0.4, brake: 0.2,
+    liftOff: 0.3, steer: 0.3, swing: 0.8, lag: 0.2, climb: 0, height: 8, open: 0
   })
   assert.ok(beforeLoco.angleTo(rig.byName['Upper arm.R'].quaternion) < 1e-6, 'locomotion must not overwrite active 3D emote arms')
+  assert.ok(beforeLocoLeaf.angleTo(rig.byName['Leaf0.L'].quaternion) < 1e-6, 'locomotion must not overwrite active 3D emote Super DRAGOON wing fans')
+  assert.ok(beforeLocoKnee.angleTo(rig.byName['Knee.R'].quaternion) < 1e-6, 'locomotion must not overwrite active 3D emote aerial legs')
+  for (const side of ['L', 'R']) {
+    assertAuthenticIrisShield(shieldMeshes(rig, side).optical, `post-emote ${side}`)
+  }
 
   rig.dispose()
 })

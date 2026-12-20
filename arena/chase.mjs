@@ -3,9 +3,15 @@ import {cameraLead} from './camera-lead.mjs'
 import {blocked,obstruction,floorAt} from './map.mjs'
 import {createSniperOptics} from './sniper-scope.mjs'
 import {createCollapseShake} from './collapse-feel.mjs'
+import {isShowcaseEmote} from './emote-poses.mjs'
 
-const {damp,clamp}=T.MathUtils
+const {damp,clamp,lerp,smoothstep}=T.MathUtils
 const SHOT_KICK={5:.19,7:.26,8:.29}
+const SHOWCASE_YAW_OFFSET=2.53 // ~145 deg heroic front-3/4 angle
+const SHOWCASE_RADIUS=8.4
+const SHOWCASE_RADIUS_PORTRAIT=10.6
+const SHOWCASE_HEIGHT=0.72
+const SHOWCASE_LOOK_Y=0.28
 
 // Peak-normalized two-pole impulse response for smooth, frame-rate-invariant camera recoil.
 function pulse(decay,rise){
@@ -54,16 +60,20 @@ function closeFocus(delta,d,along,right,up,side,height,boom,zero){
 export function chase(camera){
   const forward=new T.Vector3(),right=new T.Vector3(),back=new T.Vector3()
   const eye=new T.Vector3(),target=new T.Vector3(),pivot=new T.Vector3()
+  const showcaseEye=new T.Vector3(),altEye=new T.Vector3(),showcaseTarget=new T.Vector3()
   const limit=cameraLead()
   const up=new T.Vector3(0,1,0),flip=new T.Vector3()
   const recoil=pulse(15,110),rollKick=pulse(16,110)
   const collapseShake=createCollapseShake()
   let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0
   let near=0,release=0,zero=0,prior=0
+  let showcaseBlend=0,showcaseAnchorYaw=0,showcaseSide=1,showcaseOrbitYaw=0,showcaseOrbitPitch=0,showcaseWasActive=false
   const optics=createSniperOptics()
   let scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
   const reset=()=>{
     near=release=zero=prior=zoom=shock=roll=strike=0
+    showcaseBlend=showcaseAnchorYaw=showcaseOrbitYaw=showcaseOrbitPitch=0
+    showcaseSide=1;showcaseWasActive=false
     recoil.reset();rollKick.reset()
     collapseShake.reset()
     optics.reset()
@@ -120,12 +130,45 @@ export function chase(camera){
     const twist=reduced?0:rollKick.step(step)
     const quake=collapseShake.step(step,reduced)
     const portrait=camera.aspect<.92
-    const inside=(cockpit||scopedView)&&me.hp>0
+    const showcaseEmote=me.hp>0&&typeof me.emote==='string'&&isShowcaseEmote(me.emote)?me.emote:null
+    const hasMoveOrCombat=!!(
+      input?.fire||input?.lock||(input?.guard>0)||
+      Math.abs(input?.mx||0)>.01||Math.abs(input?.mz||0)>.01||
+      input?.jump||input?.boost||input?.dive||scopeState.active
+    )
+    const showcaseReq=input?.showcase
+    const showcaseActive=Boolean(
+      showcaseEmote&&!hasMoveOrCombat&&showcaseReq!==false&&(showcaseReq===undefined||showcaseReq.active!==false)
+    )
+    if(showcaseActive){
+      if(!showcaseWasActive){
+        showcaseAnchorYaw=Number.isFinite(me.yaw)?me.yaw:yaw
+        showcaseSide=1
+      }
+      if(showcaseReq&&typeof showcaseReq==='object'){
+        showcaseOrbitYaw=Number.isFinite(showcaseReq.orbitYaw)?showcaseReq.orbitYaw:0
+        showcaseOrbitPitch=clamp(Number.isFinite(showcaseReq.orbitPitch)?showcaseReq.orbitPitch:0,-.45,.55)
+      }else{
+        showcaseOrbitYaw=0
+        showcaseOrbitPitch=0
+      }
+      showcaseBlend=damp(showcaseBlend,1,reduced?18:8.5,step)
+      if(showcaseBlend>.998)showcaseBlend=1
+    }else{
+      const returnRate=hasMoveOrCombat?22:10.5
+      showcaseBlend=damp(showcaseBlend,0,reduced?24:returnRate,step)
+      if(showcaseBlend<.005||(hasMoveOrCombat&&(cockpit||input?.fire||input?.lock||input?.guard>0)))showcaseBlend=0
+    }
+    showcaseWasActive=showcaseActive
+    const showcaseView=showcaseBlend>.01&&me.hp>0&&!scopeState.active
+    const inside=((cockpit&&!showcaseView)||scopedView)&&me.hp>0
     const combat=(!state.flight||state.pvp)&&me.hp>0
     const width=portrait?0:Math.min(1,camera.aspect/1.55)
     const home=view===2, distant=view===1
-    const baseFov=(cockpit?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked)
-    const targetFov=scopeState.active?scopeState.fov:baseFov
+    const baseFov=(cockpit&&!showcaseView?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked)
+    const showcaseFov=portrait?58:48
+    const blendedFov=showcaseView?lerp(baseFov,showcaseFov,smoothstep(showcaseBlend,0,1)):baseFov
+    const targetFov=scopeState.active?scopeState.fov:blendedFov
     fov=damp(fov,targetFov,scopeState.active?18:9,dt)
     const scopeKickScale=scopedView?Math.max(.34,Math.min(.75,scopeState.fov/26)):1
     if(!reduced)camera.fov=Math.max(2.4,fov-(3.9*strike-3.6*kick)*scopeKickScale)
@@ -231,6 +274,42 @@ export function chase(camera){
     camera.lookAt(target)
     const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)
     roll=damp(roll,reduced?0:-.047*bank,7,dt)
+    if(showcaseView){
+      const sBlend=smoothstep(showcaseBlend,0,1)
+      const baseYaw=showcaseAnchorYaw
+      const baseRadius=cockpit?.4:Math.hypot(camera.position.x-pivot.x,camera.position.z-pivot.z)
+      const radius=lerp(baseRadius,portrait?SHOWCASE_RADIUS_PORTRAIT:SHOWCASE_RADIUS,sBlend)
+      const elev=clamp(.11+showcaseOrbitPitch*sBlend,-.35,.72)
+      const horiz=radius*Math.cos(elev)
+      const vert=radius*Math.sin(elev)+SHOWCASE_HEIGHT*sBlend
+      const placeShowcase=(out,yawSign)=>{
+        const angle=baseYaw+sBlend*(yawSign*SHOWCASE_YAW_OFFSET+showcaseOrbitYaw)
+        out.set(pivot.x-Math.sin(angle)*horiz,pivot.y+vert,pivot.z+Math.cos(angle)*horiz)
+        const eyeFloor=floorAt(out.x,out.z,0,damageChunks,Math.max(me.y,out.y),3.2,state.airspace)
+        const minCamY=Math.max(floor+.45,eyeFloor+.45,.6)
+        if(out.y<minCamY)out.y=minCamY
+        return {hit:obstruction(pivot,out,.35,damageChunks,state.airspace),minCamY}
+      }
+      let primary=placeShowcase(showcaseEye,showcaseSide)
+      if(!showcaseOrbitYaw&&showcaseActive&&primary.hit<.55){
+        const mirrored=placeShowcase(altEye,-showcaseSide)
+        if(mirrored.hit>primary.hit+.25){
+          showcaseSide=-showcaseSide
+          showcaseEye.copy(altEye)
+          primary=mirrored
+        }
+      }
+      if(primary.hit<1){
+        showcaseEye.lerpVectors(pivot,showcaseEye,Math.max(.18,primary.hit-.02))
+        if(showcaseEye.y<primary.minCamY)showcaseEye.y=primary.minCamY
+      }
+      camera.position.copy(showcaseEye)
+      showcaseTarget.set(pivot.x,pivot.y+SHOWCASE_LOOK_Y,pivot.z)
+      target.lerp(showcaseTarget,sBlend)
+      camera.lookAt(target)
+      camera.updateMatrixWorld()
+      return camera.position.distanceTo(pivot)<1.35
+    }
     if(!reduced&&quake.active){
       camera.rotateX(quake.pitch)
       camera.rotateY(quake.yaw)
@@ -243,6 +322,8 @@ export function chase(camera){
     update,reset,
     get cockpit(){return cockpit},
     get scope(){return scopeState},
+    get showcasing(){return showcaseBlend>.01&&!scopeState.active},
+    get showcase(){return {active:showcaseWasActive,blend:showcaseBlend,side:showcaseSide,orbitYaw:showcaseOrbitYaw,orbitPitch:showcaseOrbitPitch}},
     stepScopeZoom(delta){return optics.stepZoom(delta)},
     cycleScopeZoom(){return optics.cycleZoom()},
     ingestCollapse(impulses,origin,reduced=false){return collapseShake.ingest(impulses,origin,reduced)},

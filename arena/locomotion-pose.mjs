@@ -1,5 +1,6 @@
 import { liftTip } from './locomotion-clearance.mjs'
 import { pack } from './locomotion-pack.mjs'
+import { applyEmoteWings } from './emote-poses.mjs'
 import { Euler, Quaternion, Vector3, MathUtils } from 'three'
 
 const {clamp}=MathUtils
@@ -18,11 +19,11 @@ export function poseLayers(rig,asset){
   const lower=fly.filter(({b})=>legs.test(b.name))
   const belt=fly.find(({b})=>b===n.Pelvis).p
 
-  function flightLegs(m) {
+  function flightLegs(m,emoteCalm=1) {
     const air=m.air,drive=m.drive
     if(!air)return
-    const w=air*(1-m.action)
-    if(!w)return
+    const w=air*(1-m.action)*emoteCalm
+    if(w<=.0001)return
     // Comet carries a different bend and ankle rotation on each side.
     // Keep that asymmetry with no cycling of the original barrel roll.
     const sweep=clamp(.29+.68*drive+.16*m.liftOff,0,1)
@@ -49,13 +50,16 @@ export function poseLayers(rig,asset){
     const mantle=m.run*(1-m.air)
     const balance=(1-m.action)*m.free
     const emoteCalm=1-(gear?.emoting||0)
-    // Keep the head on the chosen line while the chassis catches up.
-    // Counter the bank less than the pitch so turns still read at speed.
-    const target=q.setFromEuler(e.set(-p.pitch*.73,-m.lag*.76,.13*m.bank,'YXZ'))
-    basis.copy(mesh.quaternion).multiply(body.quaternion).invert().multiply(target)
-    const difference=n.Helmet.quaternion.angleTo(basis)
-    const read=clamp(.34+.64*m.air+.41*Math.abs(m.lag),0,1)
-    n.Helmet.quaternion.slerp(basis,(1-m.action)*emoteCalm*Math.min(read,1.04/Math.max(.001,difference)))
+    // Keep the head on the chosen line while the chassis catches up,
+    // without overwriting active emote head/nod choreography.
+    const headMix=(1-m.action)*emoteCalm
+    if(headMix>.001){
+      const target=q.setFromEuler(e.set(-p.pitch*.73,-m.lag*.76,.13*m.bank,'YXZ'))
+      basis.copy(mesh.quaternion).multiply(body.quaternion).invert().multiply(target)
+      const difference=n.Helmet.quaternion.angleTo(basis)
+      const read=clamp(.34+.64*m.air+.41*Math.abs(m.lag),0,1)
+      n.Helmet.quaternion.slerp(basis,headMix*Math.min(read,1.04/Math.max(.001,difference)))
+    }
     const arms=balance*(1-m.release)*(1-(gear?.shield||0))*emoteCalm
     if(arms<.001)return
     for(const side of sides){
@@ -95,11 +99,16 @@ export function poseLayers(rig,asset){
 
   return function paint(p,m){
     const gear=mesh.userData.gear
-    const active=m.free*(1-m.action)
+    const emoting=clamp(gear?.emoting||0,0,1)
+    const emoteCalm=1-emoting
+    const active=m.free*(1-m.action)*emoteCalm
     n.Pelvis.rotateY(-(.4*m.steer+.164*m.swing)*active)
     n.Pelvis.rotateZ(-m.bank*(1-m.air)*.72*active)
-    flightLegs(m)
+    flightLegs(m,emoteCalm)
     wings(m,gear)
+    if(emoting>.001&&gear?.emote){
+      applyEmoteWings(n,gear.emote,gear.emoteElapsed||0,emoting,gear.emoteOpts||undefined)
+    }
     upperBody(m,p,gear)
   }
 }

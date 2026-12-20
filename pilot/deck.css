@@ -2,8 +2,17 @@
 #pilot{left:var(--edge);top:calc(var(--top) + clamp(54px,4vw + 14px,77px));color:var(--accent);gap:9px;padding:0 14px;border-radius:24px;min-height:40px;font-weight:700}
 kbd{font:600 10px/1.2 ui-monospace,monospace;letter-spacing:.03em;opacity:.77}
 #pilot kbd,#switches kbd,.shieldSide kbd{padding:2px 4px;box-shadow:inset 0 0 0 1px var(--hair);border-radius:4px}
-#deck{inset:auto 0 var(--bottom);margin-inline:auto;width:min(1016px,100% - 24px);border-radius:26px;padding:10px 14px;display:grid;align-items:center;gap:12px;grid-template-columns:80px minmax(0,1fr) minmax(0,255px) repeat(2,minmax(0,92px))}
+#deck{inset:auto 0 var(--bottom);margin-inline:auto;width:min(1016px,100% - 24px);border-radius:26px;padding:10px 14px;display:grid;align-items:center;gap:10px 12px;grid-template-columns:80px minmax(0,1fr) minmax(0,255px) repeat(2,minmax(0,92px))}
 #deck button{touch-action:none;user-select:none;-webkit-touch-callout:none}
+#emotes{grid-column:1/-1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;padding-bottom:8px;border-bottom:1px solid var(--hair)}
+#emotes button{min-width:0;min-height:34px;padding:4px 6px;border-radius:12px;gap:4px;font-size:11.5px;font-weight:700;color:var(--muted);background:var(--tint);box-shadow:inset 0 0 0 1px var(--hair);overflow:hidden}
+#emotes .emote-ico{flex:none;font-size:13px;line-height:1}
+#emotes .emote-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#emotes button[data-showcase=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,#ffd56b 42%,var(--hair))}
+#emotes button[aria-pressed=true]{color:var(--accent);background:var(--active);box-shadow:inset 0 0 0 1.5px var(--accent),0 0 16px var(--active)}
+#emotes button[data-showcase=true][aria-pressed=true]{color:#ffe494;background:color-mix(in srgb,#ffb84d 24%,transparent);box-shadow:inset 0 0 0 1.5px #ffd56b,0 0 16px #ffb84d55}
+:root[data-theme=paper] #emotes button[data-showcase=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,#b87400 45%,var(--hair))}
+:root[data-theme=paper] #emotes button[data-showcase=true][aria-pressed=true]{color:#7a4800;background:#ffb84d33;box-shadow:inset 0 0 0 1.5px #b87400,0 0 14px #ffb84d40}
 .steer{display:grid;justify-items:center;gap:4px}
 #stick{position:relative;background:var(--tint);border-radius:50%;width:68px;height:68px;color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair);cursor:move}
 #stick svg{width:94%;height:94%}
@@ -45,11 +54,14 @@ kbd{font:600 10px/1.2 ui-monospace,monospace;letter-spacing:.03em;opacity:.77}
 #guard{background:var(--active);color:var(--accent);box-shadow:inset 0 0 0 1px var(--hair)}
 #guard[aria-pressed=true],#switches [aria-pressed=true],#strike{background:var(--accent);color:var(--ink)}
 #strike[data-active=true]{filter:brightness(1.2);box-shadow:0 0 24px var(--active)}
-@media(hover:hover){#slots button:not([aria-pressed=true]):hover,#bank:hover,#switches button:not([aria-pressed=true]):hover{color:var(--accent);background:var(--over)}}
+@media(hover:hover){#slots button:not([aria-pressed=true]):hover,#bank:hover,#switches button:not([aria-pressed=true]):hover,#emotes button:not([aria-pressed=true]):hover{color:var(--accent);background:var(--over)}}
 :root:is(.clean,.minimal) :is(#pilot,#deck){display:none}
 body[aria-busy=true] :is(#pilot,#deck){visibility:hidden}
 @media(max-width:940px){
  #deck{gap:7px;padding:9px;grid-template-columns:74px minmax(0,1fr) minmax(0,212px) repeat(2,minmax(0,78px))}
+ #emotes{gap:4px;padding-bottom:6px}
+ #emotes button{min-height:31px;font-size:10.5px;padding:3px 4px;gap:3px}
+ #emotes .emote-ico{font-size:12px}
  .rack,#slots{gap:5px}
  .rack button{font-size:11px}
  #slots kbd{left:5px;top:5px;font-size:10px}
@@ -72,6 +84,8 @@ body[aria-busy=true] :is(#pilot,#deck){visibility:hidden}
  #guard{grid-row:3;grid-column:2}
  #strike{grid-row:3;grid-column:3}
  #switches{grid-column:1/-1;grid-row:4}
+ #emotes{grid-column:1/-1;grid-row:5;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:6px 0 0;border-bottom:0;border-top:1px solid var(--hair)}
+ #emotes button{min-height:36px;font-size:11px;padding:4px}
  #loadout{display:contents}
  .selectors{grid-column:1/-1;grid-row:2}
  #guard,#strike{height:76px;border-radius:16px;font-size:14px}
@@ -82,6 +96,9 @@ body[aria-busy=true] :is(#pilot,#deck){visibility:hidden}
  #stick{width:50px;height:50px}
  #modeState{font-size:10px}
  .steer,.rack,#loadout,.selectors,#switches,#guard,#strike{grid-column:auto;grid-row:auto}
+ #emotes{grid-column:1/-1;grid-row:auto;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;padding:0 0 4px;border-top:0;border-bottom:1px solid var(--hair)}
+ #emotes button{min-height:26px;font-size:10px;padding:2px 3px;gap:2px}
+ #emotes .emote-ico{font-size:11px}
  .rack,#slots{gap:3px}
  #loadout{display:grid;gap:4px}
  .rack button,#guard,#strike{height:65px;font-size:10px;gap:4px}

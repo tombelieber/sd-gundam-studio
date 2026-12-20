@@ -25,13 +25,30 @@ export const flightTick = 1 / 60
 
 export const CHAT_MAX_LENGTH = 160
 export const EMOTE_DURATION_MS = 2800
+export const EMOTE_SHOWCASE_DURATION_MS = 3800
 export const EMOTE_IDS = Object.freeze([
   'hello', 'thanks', 'understood', 'group', 'heal', 'ult', 'gg', 'salute'
 ])
+export const EMOTE_DURATION_BY_ID = Object.freeze({
+  hello: EMOTE_DURATION_MS,
+  thanks: EMOTE_DURATION_MS,
+  understood: EMOTE_DURATION_MS,
+  group: EMOTE_DURATION_MS,
+  heal: EMOTE_DURATION_MS,
+  ult: EMOTE_DURATION_MS,
+  gg: EMOTE_SHOWCASE_DURATION_MS,
+  salute: EMOTE_SHOWCASE_DURATION_MS
+})
 const EMOTE_SET = new Set(EMOTE_IDS)
 
 export function isValidEmote(id) {
   return typeof id === 'string' && EMOTE_SET.has(id)
+}
+
+export function getEmoteDurationMs(id) {
+  return typeof id === 'string' && Object.hasOwn(EMOTE_DURATION_BY_ID, id)
+    ? EMOTE_DURATION_BY_ID[id]
+    : EMOTE_DURATION_MS
 }
 
 export function sanitizeChatText(raw) {

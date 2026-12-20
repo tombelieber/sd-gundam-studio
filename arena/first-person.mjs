@@ -116,7 +116,7 @@ export function firstPerson(scene,assets,fleet){
       const owns=!kit||kit.pair&&(!kit.hand||kit.hand===side)
       const emoteW=gear.emoting||0
       const emoteId=emoteW>.01&&!guarding&&!act?gear.emote:null
-      const emoteArm=!!emoteId&&((side==='R'&&emoteId!=='heal')||(side==='L'&&(emoteId==='heal'||emoteId==='gg')))
+      const emoteArm=!!emoteId&&(side==='R'||emoteId==='heal'||emoteId==='ult'||emoteId==='gg')
       const gun=held&&!blades&&!guarding&&owns&&joined>.04&&!(emoteArm&&emoteW>.18)
       // Lower both halves together as the actor hands the rifle to its belt.
       const draw=gun&&kit?Math.min(gear.draw,linked?joined:set.scale.x):gear.draw
@@ -157,7 +157,7 @@ export function firstPerson(scene,assets,fleet){
             bind(pilot,side,'hand',wrist)
           }
         }
-      }else if(held&&blades&&!guarding){
+      }else if(held&&blades&&!guarding&&!(emoteArm&&emoteW>.18)){
         const swiping=act&&act.weapon===1&&(act.key==='finish'||(act.key==='back')===(side==='L'))
         const cut=swiping?Math.sin(PI*smoothstep(act.progress,0,.95)):0
         const anticipation=swiping&&act.elapsed<0?Math.sin(PI*clamp(-act.elapsed/.08,0,1)):0
@@ -195,35 +195,111 @@ export function firstPerson(scene,assets,fleet){
         const sigmaX=wings?(lead?-.10:-.04)-.08*cmdPush+.12*cmdFlick:0
         const sigmaY=wings?(lead?.15:.05)+.09*cmdPush+.03*cmdFlick:0
         const sigmaD=wings?(lead?-.04:.03)+.16*cmdPush:0
-        // 1st-person Comm Wheel emote gesture modulation (hello wave, salute, rally, victory).
-        let emX=0,emY=0,emD=0,emPitch=0,emYaw=0,emRoll=0
+        // 1st-person Comm Wheel emote gesture modulation for all 8 OW emotes
+        // (preserving center aiming reticle & authentic stage/iris.js forearm shields).
+        let emX=0,emY=0,emD=0,emPitch=0,emYaw=0,emRoll=0,emTwist=0
         if(emoteArm){
           const et=gear.emoteElapsed||0
-          if(emoteId==='hello'){
-            const wave=reduced?0:Math.sin(et*8.8)
-            emX=(-.12+.14*wave)*emoteW
-            emY=.48*emoteW
-            emD=-.08*emoteW
-            emPitch=.65*emoteW
-            emYaw=-.35*emoteW
-            emRoll=.48*wave*emoteW
-          }else if(emoteId==='salute'){
-            emX=-.20*emoteW
-            emY=.56*emoteW
-            emD=-.16*emoteW
-            emPitch=.78*emoteW
-            emYaw=-.52*emoteW
-            emRoll=-.32*emoteW
-          }else if(emoteId==='group'||emoteId==='gg'){
-            const pump=reduced?0:Math.sin(et*6.2)
-            emX=-.06*sign*emoteW
-            emY=(.44+.09*pump)*emoteW
-            emD=-.06*emoteW
-            emPitch=.52*emoteW
-          }else{
-            emX=-.10*sign*emoteW
-            emY=.24*emoteW
-            emPitch=.34*emoteW
+          switch(emoteId){
+            case 'hello':{
+              const wave=reduced?.2:Math.sin(et*9.2)
+              emX=(-.10+.14*wave)*emoteW
+              emY=.50*emoteW
+              emD=-.10*emoteW
+              emPitch=.72*emoteW
+              emYaw=-.34*emoteW
+              emRoll=.52*wave*emoteW
+              emTwist=-.45*emoteW
+              break
+            }
+            case 'salute':{
+              const snap=smoothstep(et,.06,.32)
+              emX=-.22*snap*emoteW
+              emY=.62*snap*emoteW
+              emD=-.18*snap*emoteW
+              emPitch=.86*snap*emoteW
+              emYaw=-.58*snap*emoteW
+              emRoll=-.36*snap*emoteW
+              emTwist=-.28*snap*emoteW
+              break
+            }
+            case 'thanks':{
+              const bow=smoothstep(et,.12,.72)*(1-smoothstep(et,1.95,2.55))
+              emX=-.26*emoteW
+              emY=(.20-.12*bow)*emoteW
+              emD=-.14*emoteW
+              emPitch=(.28-.18*bow)*emoteW
+              emYaw=-.78*emoteW
+              emRoll=-.28*emoteW
+              emTwist=.35*emoteW
+              break
+            }
+            case 'understood':{
+              const raise=smoothstep(et,.06,.28)*(1-smoothstep(et,1.15,1.48))
+              const nod=reduced?0:(Math.sin(clamp((et-.16)/.46,0,1)*PI)+.8*Math.sin(clamp((et-.70)/.46,0,1)*PI))
+              emX=-.14*emoteW
+              emY=(.14+.34*raise-.08*nod)*emoteW
+              emD=(-.12*raise+.04)*emoteW
+              emPitch=(.18+.56*raise)*emoteW
+              emYaw=-.38*emoteW
+              emRoll=-.18*raise*emoteW
+              break
+            }
+            case 'group':{
+              const p1=Math.sin(clamp((et-.12)/.72,0,1)*PI)
+              const p2=Math.sin(clamp((et-1.02)/.78,0,1)*PI)
+              const pump=reduced?.5:Math.max(p1,p2)
+              emX=-.08*emoteW
+              emY=(.38+.22*pump)*emoteW
+              emD=(-.08-.08*pump)*emoteW
+              emPitch=(.64+.24*pump)*emoteW
+              emYaw=-.18*emoteW
+              emRoll=.14*pump*emoteW
+              break
+            }
+            case 'heal':{
+              if(side==='L'){
+                const wave=reduced?.2:Math.sin(et*7.2)
+                emX=(.12-.12*wave)*emoteW
+                emY=.46*emoteW
+                emD=-.10*emoteW
+                emPitch=.68*emoteW
+                emYaw=.32*emoteW
+                emRoll=-.34*wave*emoteW
+                emTwist=-.42*emoteW
+              }else{
+                emX=-.22*emoteW
+                emY=.16*emoteW
+                emD=-.12*emoteW
+                emPitch=.24*emoteW
+                emYaw=-.68*emoteW
+                emRoll=.24*emoteW
+              }
+              break
+            }
+            case 'ult':{
+              const ultPct=Number.isFinite(gear.emoteOpts?.ultPct)?gear.emoteOpts.ultPct:(me.sp??0)
+              const boostU=ultPct>=85?1:.45
+              const surge=smoothstep(et,.12,.52)
+              const shimmer=reduced?0:Math.sin(et*(ultPct>=85?15:7))*.025*boostU
+              emX=sign*(.14+.08*boostU)*surge*emoteW
+              emY=(.28+.14*boostU+shimmer)*surge*emoteW
+              emD=(.12*surge-.06)*emoteW
+              emPitch=(.46+.16*boostU)*surge*emoteW
+              emYaw=sign*(.34+.12*boostU)*surge*emoteW
+              emRoll=-sign*.28*surge*emoteW
+              break
+            }
+            case 'gg':{
+              const pump=reduced?.3:Math.sin(et*6.8+(side==='R'?.55:0))
+              emX=sign*(-.04+.08*pump)*emoteW
+              emY=(.46+.16*pump)*emoteW
+              emD=(-.10-.05*pump)*emoteW
+              emPitch=(.62+.18*pump)*emoteW
+              emYaw=-sign*.22*emoteW
+              emRoll=sign*(.22+.18*pump)*emoteW
+              break
+            }
           }
         }
         // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
@@ -243,7 +319,7 @@ export function firstPerson(scene,assets,fleet){
           'YXZ'
         )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.52*guardEase))
+        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.52*guardEase+emTwist))
         bind(pilot,side,'hand',wrist,0,guarding)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){

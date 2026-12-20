@@ -280,7 +280,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     breaches.update(state,events)
     for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
     const scopedView=!menu&&flight.scope.open>.35&&me.hp>0
-    const inside=!menu&&flight.cockpit&&me.hp>0&&!scopedView
+    const inside=!menu&&flight.cockpit&&me.hp>0&&!scopedView&&!flight.showcasing
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask)
@@ -305,7 +305,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     pacer.pumpUploads(menu)
     profiler?.markPhase(2)
     const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
-    if(settings.reduced||menu||inside||scopedView||me.hp<=0)motion.set(0,0,0)
+    if(settings.reduced||menu||inside||scopedView||flight.showcasing||me.hp<=0)motion.set(0,0,0)
     else{
       const speed=Math.hypot(me.vx,me.vy,me.vz)
       const force=me.dashing?T.MathUtils.smoothstep(speed,14,55)*.67:0
@@ -442,6 +442,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
+    get showcasing(){return flight.showcasing},
     get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},
     collapseImpulses:demolition.impulses,

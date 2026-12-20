@@ -16,7 +16,8 @@ import {formatRoomMeta,shouldShowStandings} from './room-roster.mjs'
 import {createCommWheel} from './comm-wheel.mjs'
 import {createMapZoom,mapLimitsForState,hitTestStop} from './map-zoom.mjs'
 import {stops as flightStops} from './flight-stops.mjs'
-import {EMOTE_DURATION_MS} from './network-wire.mjs'
+import {getEmoteDurationMs} from './network-wire.mjs'
+import {isShowcaseEmote} from './emote-poses.mjs'
 import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
 import {createReconnectController,isRecoverableDisconnect} from './network-reconnect.mjs'
@@ -188,17 +189,58 @@ const roomChat=createRoomChat(el('roomChat'),{
   }
 })
 roomChat.setVisible(false)
+function hasShowcaseCancelInput(inp){
+  if(!inp)return false
+  return Math.abs(inp.mx||0)>.01||Math.abs(inp.mz||0)>.01||
+    !!inp.jump||!!inp.boost||!!inp.dive||!!inp.fire||!!inp.lock||(inp.guard>0)
+}
+function cancelLocalEmote(cur,alignControls=true){
+  if(!cur)return false
+  const had=!!(cur.localEmote||cur.showcase)
+  if(cur.showcase?.active){
+    const {bodyYaw,bodyPitch}=cur.showcase
+    cur.showcase=null
+    if(alignControls)controls.align(bodyYaw,bodyPitch)
+  }else{
+    cur.showcase=null
+  }
+  if(cur.localEmote){
+    cur.localEmoteCancelledUntil=Math.max(cur.localEmoteCancelledUntil||0,cur.localEmote.until||0)
+    cur.localEmote=null
+  }
+  const me=cur.state?.players?.[cur.id]
+  if(me){
+    me.emote=null;me.emoteUntil=0;me.emoteElapsed=0;me.emoteExtra=null
+  }
+  return had
+}
 function triggerEmote(emoteId,extra=null){
   if(!active()||session.paused)return false
   const me=pilot()
   if(!me)return false
   const now=performance.now()
+  const durMs=getEmoteDurationMs(emoteId)
   const ultPct=Math.max(0,Math.min(100,Math.round(extra?.ultPct??me.sp??0)))
   const payloadExtra=emoteId==='ult'?{ultPct}:null
-  session.localEmote={emote:emoteId,extra:payloadExtra,startedAt:now,until:now+EMOTE_DURATION_MS}
+  if(session.showcase?.active){
+    const {bodyYaw,bodyPitch}=session.showcase
+    session.showcase=null
+    controls.align(bodyYaw,bodyPitch)
+  }
+  session.localEmoteCancelledUntil=0
+  session.localEmote={emote:emoteId,extra:payloadExtra,startedAt:now,until:now+durMs,durationMs:durMs}
+  if(isShowcaseEmote(emoteId)&&me.hp>0){
+    const bodyYaw=Number.isFinite(me.yaw)?me.yaw:0
+    const bodyPitch=Number.isFinite(me.pitch)?me.pitch:0
+    controls.align(bodyYaw,bodyPitch)
+    session.showcase={
+      active:true,emote:emoteId,bodyYaw,bodyPitch,
+      prevInputYaw:bodyYaw,prevInputPitch:bodyPitch,orbitYaw:0,orbitPitch:0
+    }
+  }
   me.emote=emoteId
   me.emoteExtra=payloadExtra
-  me.emoteUntil=now+EMOTE_DURATION_MS
+  me.emoteUntil=now+durMs
   me.emoteElapsed=0
   session.events.push({type:'ping',id:me.id,target:-1,x:me.x,y:me.y+2,z:me.z})
   if(session.link){
@@ -315,8 +357,21 @@ function toggleMapOverlay(){
   if(!opened)controls.relock()
 }
 const controls=input(view,{
-  onIntent:(input,eventAt)=>{
-    if(session?.link&&!session.paused&&!session.finished)transmit(session,input,eventAt)
+  onIntent:(inp,eventAt)=>{
+    if(!session||session.paused||session.finished)return
+    let outgoing=inp
+    if(session.showcase?.active){
+      const {bodyYaw,bodyPitch}=session.showcase
+      if(hasShowcaseCancelInput(inp)){
+        cancelLocalEmote(session,true)
+        outgoing={...inp,yaw:bodyYaw,pitch:bodyPitch}
+      }else{
+        outgoing={...inp,yaw:bodyYaw,pitch:bodyPitch}
+      }
+    }else if(session.localEmote&&(inp?.fire||inp?.guard>0)){
+      cancelLocalEmote(session,false)
+    }
+    if(session.link)transmit(session,outgoing,eventAt)
   },
   onMenu(){
     if(scoreInteractive)return closeScoreboard(true)
@@ -435,6 +490,7 @@ function disconnect(){
   session?.pendingLink?.close()
   session?.link?.close()
   if(session){
+    cancelLocalEmote(session,false)
     session.pendingLink=null
     session.link=null
     session.reconnecting=false
@@ -487,6 +543,7 @@ function pause(chart=false){
   standings?.setInteractive(false)
   standings?.hide()
   session.paused=true
+  cancelLocalEmote(session,false)
   session.shots?.suspend()
   if(session.link)sound.cancelShots()
   session.pausedWeapon=controls.weapon
@@ -985,24 +1042,47 @@ function battle(dt,rawFrameMs=dt*1000){
     cur.lastYaw=input.yaw;cur.lastPitch=input.pitch
     if(moved||turned)cur.actions=Math.min(10000,(cur.actions||0)+1)
   }
+  let simInput=input,camInput=input
+  if(!cur.paused&&cur.showcase?.active){
+    const curMe=pilot()
+    if(!curMe?.hp||hasShowcaseCancelInput(input)){
+      const {bodyYaw,bodyPitch}=cur.showcase
+      cancelLocalEmote(cur,true)
+      input.yaw=bodyYaw
+      input.pitch=bodyPitch
+      simInput=input
+      camInput=input
+    }else{
+      const dy=Math.atan2(Math.sin(input.yaw-cur.showcase.prevInputYaw),Math.cos(input.yaw-cur.showcase.prevInputYaw))
+      const dp=input.pitch-cur.showcase.prevInputPitch
+      cur.showcase.prevInputYaw=input.yaw
+      cur.showcase.prevInputPitch=input.pitch
+      cur.showcase.orbitYaw+=dy
+      cur.showcase.orbitPitch=Math.max(-.45,Math.min(.55,cur.showcase.orbitPitch+dp*.75))
+      simInput={...input,yaw:cur.showcase.bodyYaw,pitch:cur.showcase.bodyPitch}
+      camInput={...simInput,showcase:{active:true,emote:cur.showcase.emote,orbitYaw:cur.showcase.orbitYaw,orbitPitch:cur.showcase.orbitPitch}}
+    }
+  }else if(!cur.paused&&cur.localEmote&&(input.fire||input.guard>0)){
+    cancelLocalEmote(cur,false)
+  }
   if(cur.link){
-    transmit(cur,input)
-    cur.state=cur.frames.sample(dt,input,cur.id)
-  }else if(cur.mode!=='online'&&!cur.paused)step(cur.state,[input],dt)
+    transmit(cur,simInput)
+    cur.state=cur.frames.sample(dt,simInput,cur.id)
+  }else if(cur.mode!=='online'&&!cur.paused)step(cur.state,[simInput],dt)
   const {state}=cur,me=pilot()
   const nowMs=performance.now()
   if(cur.localEmote){
     if(nowMs>=cur.localEmote.until||!me.hp){
-      cur.localEmote=null
-      if(!cur.link){
-        me.emote=null;me.emoteUntil=0;me.emoteElapsed=0;me.emoteExtra=null
-      }
-    }else if(!me.emote){
+      cancelLocalEmote(cur,true)
+      camInput=simInput
+    }else{
       me.emote=cur.localEmote.emote
       me.emoteExtra=cur.localEmote.extra
       me.emoteUntil=cur.localEmote.until
       me.emoteElapsed=Math.max(0,(nowMs-cur.localEmote.startedAt)/1000)
     }
+  }else if(cur.localEmoteCancelledUntil&&me.emote&&(!me.emoteUntil||me.emoteUntil<=cur.localEmoteCancelledUntil)){
+    me.emote=null;me.emoteUntil=0;me.emoteElapsed=0;me.emoteExtra=null
   }
   for(let i=0;i<state.players.length;i++){
     const p=state.players[i]
@@ -1010,8 +1090,9 @@ function battle(dt,rawFrameMs=dt*1000){
     if(p.emoteUntil>0){
       if(nowMs>=p.emoteUntil){
         p.emote=null;p.emoteUntil=0;p.emoteElapsed=0;p.emoteExtra=null
-      }else{
-        p.emoteElapsed=Math.max(0,(EMOTE_DURATION_MS-(p.emoteUntil-nowMs))/1000)
+      }else if(p!==me||!cur.localEmote){
+        const durMs=getEmoteDurationMs(p.emote)
+        p.emoteElapsed=Math.max(0,(durMs-(p.emoteUntil-nowMs))/1000)
       }
     }
   }
@@ -1020,14 +1101,18 @@ function battle(dt,rawFrameMs=dt*1000){
   const loss=cur.debrief.read()
   const events=cur.link?cur.events.splice(0):state.events.splice(0)
   const pan=cur.pan(loss,me.respawn,dt)
-  if(!me.hp)input={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
-  if(me.target>=0&&input.lock)controls.align(me.yaw,me.pitch)
+  if(!me.hp){
+    cancelLocalEmote(cur,false)
+    camInput={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
+  }
+  if(me.target>=0&&simInput.lock)controls.align(me.yaw,me.pitch)
   let spawn=null
   for(let i=0;i<events.length;i++){
     const ev=events[i]
     if(ev.id===me.id&&ev.type==='spawn'){spawn=ev;break}
   }
   if(spawn){
+    cancelLocalEmote(cur,false)
     const zone=state.relay?relayAt(state.time).zone:null
     const yaw=state.clash||state.pvp?me.yaw:zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
     const pitch=state.clash||state.pvp?me.pitch:0
@@ -1035,14 +1120,14 @@ function battle(dt,rawFrameMs=dt*1000){
     if(scoreInteractive)controls.setScoreInteractive(true)
     cur.link?.sendShield?.(0)
     controls.align(yaw,pitch)
-    input.yaw=yaw;input.pitch=pitch
+    camInput={...simInput,yaw,pitch,showcase:false}
   }
   const view=cur.shots?.sample(state,events)
   profiler.markPhase(0)
-  const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield,rawFrameMs)
+  const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   controls.aimScale=game.scope?.sensitivityScale??1
   if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
-  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
+  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,(game.cockpit&&!game.showcasing)||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
   if(cur.entered&&!cur.paused){

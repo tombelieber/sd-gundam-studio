@@ -506,20 +506,37 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
     assert.equal(optical.visible, true, `1P F passive ${s} authentic iris shield must be visible`)
   }
 
-  // Emote wave in 1P raises right wrist cleanly above ready stance without NaN or triggering shields.
-  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: null, emoteElapsed: 0, emoting: 0})
+  // All 8 OW emotes animate distinct, reticle-safe 1P hand gestures without NaN or triggering shields.
+  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: null, emoteElapsed: 0, emoting: 0, emoteOpts: null})
   const readyView = step([], 0, 0.5)
-  const readyWristY = new T.Vector3().setFromMatrixPosition(
-    new T.Matrix4().multiplyMatrices(camInv, part(readyView, 'hand R').matrix).multiply(byName['Wrist.R'].matrixWorld)
-  ).y
-  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: 'hello', emoteElapsed: 0.6, emoting: 1})
-  const waved = step([], 0, 0.6)
-  for (const s of ['L', 'R']) {
-    assert.equal(waved.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer').visible, false)
-  }
-  const wavePos = new T.Vector3().setFromMatrixPosition(
-    new T.Matrix4().multiplyMatrices(camInv, part(waved, 'hand R').matrix).multiply(byName['Wrist.R'].matrixWorld)
+  const wristCamPos = (v, s) => new T.Vector3().setFromMatrixPosition(
+    new T.Matrix4().multiplyMatrices(camInv, part(v, 'hand ' + s).matrix).multiply(byName['Wrist.' + s].matrixWorld)
   )
-  assert.ok(Number.isFinite(wavePos.x) && Number.isFinite(wavePos.y) && Number.isFinite(wavePos.z))
-  assert.ok(wavePos.y > readyWristY + 0.25, `1P hello emote should lift right wrist clearly above ready (${readyWristY.toFixed(2)}), got y=${wavePos.y.toFixed(2)}`)
+  const readyPosR = wristCamPos(readyView, 'R')
+  const readyPosL = wristCamPos(readyView, 'L')
+  const emoteSamples = {}
+  for (const id of ['hello', 'salute', 'thanks', 'understood', 'group', 'heal', 'ult', 'gg']) {
+    Object.assign(mesh.userData.gear, {
+      phase: 'ready', panels: {L: 0, R: 0}, shield: 0,
+      emote: id, emoteElapsed: 0.65, emoting: 1, emoteOpts: {ultPct: 100}
+    })
+    const v = step([], 0, 0.65)
+    for (const s of ['L', 'R']) {
+      assert.equal(v.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer').visible, false, `1P ${id} must not falsely show ${s} shield`)
+      const pCam = wristCamPos(v, s)
+      assert.ok(Number.isFinite(pCam.x) && Number.isFinite(pCam.y) && Number.isFinite(pCam.z), `1P ${id} ${s} wrist must be finite`)
+      const pNdc = pCam.clone().applyMatrix4(camera.projectionMatrix)
+      assert.ok(Math.abs(pNdc.x) >= 0.20 || pNdc.y <= -0.22, `1P ${id} ${s} hand must keep center reticle clear, got ndc=(${pNdc.x.toFixed(2)}, ${pNdc.y.toFixed(2)})`)
+    }
+    const pR = wristCamPos(v, 'R')
+    const pL = wristCamPos(v, 'L')
+    assert.ok(pR.distanceTo(readyPosR) > 0.08 || pL.distanceTo(readyPosL) > 0.08, `1P ${id} must visibly move hand(s) from ready stance`)
+    if (id === 'heal' || id === 'ult' || id === 'gg') {
+      assert.ok(pL.distanceTo(readyPosL) > 0.12, `1P ${id} must actively animate left foreground hand`)
+    }
+    emoteSamples[id] = {pR, pL, mR: part(v, 'hand R').matrix.clone(), mL: part(v, 'hand L').matrix.clone()}
+  }
+  assert.ok(emoteSamples.hello.pR.y > readyPosR.y + 0.25, `1P hello emote should lift right wrist clearly above ready (${readyPosR.y.toFixed(2)}), got y=${emoteSamples.hello.pR.y.toFixed(2)}`)
+  assert.ok(emoteSamples.salute.pR.distanceTo(emoteSamples.thanks.pR) > 0.15, '1P salute and thanks must be visually distinct')
+  assert.ok(emoteSamples.ult.pL.distanceTo(emoteSamples.gg.pL) > 0.12, '1P ult and gg must be visually distinct')
 })

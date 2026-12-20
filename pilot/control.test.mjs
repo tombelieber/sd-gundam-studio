@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {EMOTE_IDS,emoteDuration} from '../arena/emote-poses.mjs'
 import {pilot,sets} from './control.mjs'
 
 function advance(p,seconds,x=0,y=0){
@@ -229,4 +230,58 @@ test('a guard pauses the current hip sample even if a different set is selected'
    assert.ok(resumed.draw<moving.draw)
    assert.equal(advance(p,2).id,selection)
  }
+})
+
+test('all 8 studio emotes play smoothly, expose timing/weight, recover to ready, and cancel at 0ms on combat or movement',()=>{
+ assert.equal(EMOTE_IDS.length,8)
+ for(const id of EMOTE_IDS){
+   const p=pilot()
+   p.emote(id)
+   const start=p.frame()
+   assert.equal(start.phase,'emote',id)
+   assert.equal(start.emote,id)
+   assert.equal(start.emoteDuration,emoteDuration(id))
+   const mid=advance(p,emoteDuration(id)*0.45)
+   assert.equal(mid.phase,'emote',id)
+   assert.equal(mid.emote,id)
+   assert.ok(mid.emoteWeight>0.95,`expected peak weight for ${id}, got ${mid.emoteWeight}`)
+   assert.ok(Number.isFinite(mid.emoteElapsed)&&mid.emoteElapsed>0.8)
+   const done=advance(p,emoteDuration(id)*0.7)
+   assert.equal(done.phase,'ready',id)
+   assert.equal(done.emote,null)
+   assert.equal(done.emoteWeight,0)
+ }
+
+ const p=pilot()
+ p.emote('not-a-real-emote')
+ assert.equal(p.frame().phase,'ready')
+ assert.equal(p.frame().emote,null)
+
+ // Instant 0ms cancel on attack, guard, weapon switch, and directional movement
+ p.emote('salute')
+ advance(p,0.5)
+ assert.equal(p.frame().phase,'emote')
+ p.attack()
+ assert.notEqual(p.frame().phase,'emote')
+ assert.equal(p.frame().emote,null)
+
+ p.emote('gg')
+ advance(p,0.5)
+ p.guard(true)
+ assert.equal(p.frame().phase,'guard')
+ assert.equal(p.frame().emote,null)
+ p.guard(false)
+ advance(p,0.5)
+
+ p.emote('hello')
+ advance(p,0.4)
+ p.tick(1/60,1,0)
+ assert.notEqual(p.frame().phase,'emote')
+ assert.equal(p.frame().emote,null)
+
+ p.emote('thanks')
+ advance(p,0.4)
+ p.choose('blades')
+ assert.notEqual(p.frame().phase,'emote')
+ assert.equal(p.frame().emote,null)
 })

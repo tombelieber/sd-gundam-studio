@@ -3,7 +3,7 @@ import {weaponRack} from './rack.js'
 import {pilot} from './control.mjs'
 import {pilotRig} from './rig.js'
 
-const phases={ready:'就緒',attack:'攻擊中',draw:'取出中',stow:'收納中',stowed:'已收納',guard:'防禦中'}
+const phases={ready:'就緒',attack:'攻擊中',draw:'取出中',stow:'收納中',stowed:'已收納',guard:'防禦中',emote:'演出中'}
 const directions=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowRight','ArrowLeft'])
 const held=new Set([...directions,'ShiftLeft','ShiftRight','Space'])
 function text(el,value){
@@ -20,6 +20,7 @@ export function actionDeck(surface,view,ui,enter,leave){
  const {controls}=view
  const orbitButton=controls.mouseButtons.LEFT
  const stick=ui.stick.querySelector('i')
+ const emoteButtons=ui.emotes?[...ui.emotes.querySelectorAll('[data-emote]')]:[]
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  let rig,enabled=false,joystick,sx=0,sy=0,saved
  const focus=()=>ui.stage.focus({preventScroll:true})
@@ -35,6 +36,9 @@ export function actionDeck(surface,view,ui,enter,leave){
    if(ui.cover.value!==f.cover)ui.cover.value=f.cover
    if(ui.arsenal.value!==f.selected)ui.arsenal.value=f.selected
    if(ui.deck.dataset.phase!==f.phase)ui.deck.dataset.phase=f.phase
+   const emoteId=f.emote||''
+   if(ui.deck.dataset.emote!==emoteId)ui.deck.dataset.emote=emoteId
+   for(const btn of emoteButtons)press(btn,btn.dataset.emote===emoteId)
    const status=f.phase!=='ready'?phases[f.phase]:f.flying?'飛行中':f.dx||f.dy?'移動中':phases.ready
    text(ui.modeState,status)
    text(ui.equip.querySelector('span'),f.armed?'收納':'取出')
@@ -89,6 +93,13 @@ export function actionDeck(surface,view,ui,enter,leave){
  ui.equip.onclick=button(machine.equip)
  ui.cover.onchange=button(()=>machine.selectCover(ui.cover.value))
  ui.arsenal.onchange=button(()=>machine.choose(ui.arsenal.value))
+ function emote(id){
+   guards.clear();attacks.clear()
+   machine.emote(id)
+ }
+ for(const btn of emoteButtons){
+   btn.onclick=button(()=>emote(btn.dataset.emote))
+ }
  function hold(set,down,id){
    const old=set.size
    if(down)set.add(id)
@@ -173,7 +184,7 @@ export function actionDeck(surface,view,ui,enter,leave){
    const f=snapshot()
    update(f)
    if(reduced.matches&&f.clip==='Float')f.t=0
-   rig.paint(f,dt,state)
+   rig.paint(f,dt,reduced.matches?{...state,reduced:true}:state)
  }
- return {toggle,tick,snapshot,get enabled(){return enabled}}
+ return {toggle,tick,snapshot,emote,get enabled(){return enabled}}
 }

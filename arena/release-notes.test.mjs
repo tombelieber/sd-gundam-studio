@@ -182,6 +182,8 @@ test('v1.9 is the sole featured LATEST release and v1.8/v1.7 preserve all highli
   assert.match(enV17, /ping/i)
   assert.match(enV17, /text chat/i)
   assert.match(enV17, /8-slice/i)
+  assert.match(enV17, /showcase orbit camera/i)
+  assert.match(enV17, /3D Studio Action Deck/i)
   assert.match(enV17, /AUTO-HEAL/)
   assert.match(enV17, /MX2200/i)
 })

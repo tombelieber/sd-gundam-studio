@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {applyEmotePose} from '../arena/emote-poses.mjs'
 import {armLayer} from './arms.js'
 import {sets} from './control.mjs'
 import {safeArea} from '../stage/cameras.js'
@@ -49,11 +50,12 @@ export function pilotRig(surface,controls,dock){
    o.scale.lerp(c,k)
  }
  function step(f,dt){
-   const free=f.phase!=='attack'&&f.phase!=='guard'
+   const emoting=f.phase==='emote'&&!!f.emote
+   const free=f.phase!=='attack'&&f.phase!=='guard'&&!emoting
    motion=damp(motion,Math.hypot(f.dx,f.dy),14,dt)
    const walk=motion*(1-f.air)
    const bob=Math.sin(f.stride)
-   const flying=f.air*(free?1:.23)
+   const flying=f.air*(emoting?0:free?1:.23)
    const paused=f.arrivalTime!==undefined&&f.draw>0&&f.draw<1
    const fold=f.phase==='guard'&&!paused?smoothstep(f.shield,0,.86):0
    // Rear hip plates swing past the heels on the belt track. Shorten the
@@ -69,7 +71,7 @@ export function pilotRig(surface,controls,dock){
        blend(o,glide[key],f.phase==='guard'?f.air:flying)
        if(fold)blend(o,grip[key],fold)
      }
-     if(legs.test(key)&&(free||f.phase==='guard'||f.clip==='Crosslight')){
+     if(legs.test(key)&&(free||emoting||f.phase==='guard'||f.clip==='Crosslight')){
        restore(o,rest[key])
        const direction=key.endsWith('.L')?1:-1
        const toe=bob*direction*walk
@@ -136,7 +138,8 @@ export function pilotRig(surface,controls,dock){
    rect={l:0,r:0,t:Math.min(85,innerHeight*.11),b}
  }
  function paint(f,dt,state){
-   const token=f.phase+f.id+(f.phase==='guard'?f.cover:'')
+   const emoting=f.phase==='emote'&&!!f.emote
+   const token=f.phase+f.id+(f.phase==='guard'?f.cover:'')+(emoting?':'+f.emote:'')
    const changing=phase!==token
    if(changing)fade=phase?1:0
    phase=token
@@ -144,7 +147,8 @@ export function pilotRig(surface,controls,dock){
    const show=state.effects&&!state.clay
    const upper=f.phase==='guard'||f.phase==='attack'&&(f.id==='twin'||sets[f.id].hand)
    const frozen=f.arrivalTime!==undefined
-   if(frozen)surface.prepare('Arrival',f.arrivalTime,false)
+   if(emoting)surface.prepare('Float',0,false)
+   else if(frozen)surface.prepare('Arrival',f.arrivalTime,false)
    else if(upper||f.id==='core'&&f.phase!=='stowed')surface.prepare('Crosslight',0,false)
    else surface.prepare(f.clip,f.t,show&&f.phase==='attack')
    active=true
@@ -152,11 +156,22 @@ export function pilotRig(surface,controls,dock){
      const [a,b,c]=baseline[i]
      a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
    })
-   arms(n,f)
-   step(frozen?{...f,clip:'Arrival',t:f.arrivalTime}:f,dt)
+   if(emoting){
+     for(const side of pair){
+       for(const prefix of ['Set.','Halo.','Petal.','Bloom.']){
+         const node=n[prefix+side]
+         if(node)node.scale.setScalar(.0001)
+       }
+     }
+     step(f,dt)
+     applyEmotePose(n,f.emote,f.emoteElapsed,f.emoteWeight,{hideProps:true,ultPct:100,onGround:false,reduced:!!state.reduced})
+   }else{
+     arms(n,f)
+     step(frozen?{...f,clip:'Arrival',t:f.arrivalTime}:f,dt)
+   }
    fade=Math.max(0,fade-dt/(f.guarding?.12:.19))
    if(fade)tracks.forEach(([k,o],i)=>{
-     if((frozen||f.clip==='Arrival')&&(hand.test(k)||fans.test(k)||legs.test(k)||/^(Binder|Cameo|Slide|Clasp)/.test(k)))return
+     if(!emoting&&(frozen||f.clip==='Arrival')&&(hand.test(k)||fans.test(k)||legs.test(k)||/^(Binder|Cameo|Slide|Clasp)/.test(k)))return
      // Switching sides while held keeps the existing panel at full size.
      // Let only the newly selected panel grow as the elbow clears the shoulder.
      if(k.startsWith('Halo')){
@@ -166,27 +181,29 @@ export function pilotRig(surface,controls,dock){
      }
      // A prop is already seated on the first frame after guard. Restore
      // its authored finger curl immediately, even as the shoulder blends.
-     if(/^(Finger|Wrist)/.test(k)&&sets[f.id].pair&&f.phase!=='guard')return
+     if(!emoting&&/^(Finger|Wrist)/.test(k)&&sets[f.id].pair&&f.phase!=='guard')return
      if(!/^(Cameo|Set\.|Trim|Petal|Extension|Plume|Veil)/.test(k))blend(o,previous[i],smoothstep(fade,0,1))
    })
-   if(!frozen&&f.clip!=='Arrival'&&fade)clearFeet()
-   attachments(f)
+   if(!emoting&&!frozen&&f.clip!=='Arrival'&&fade)clearFeet()
+   if(!emoting)attachments(f)
    tracks.forEach(([,o],i)=>{
      const [a,b,c]=previous[i]
      a.copy(o.position);b.copy(o.quaternion);c.copy(o.scale)
    })
-   if(f.id==='blades'&&fade)clearWrist(f)
+   if(!emoting&&f.id==='blades'&&fade)clearWrist(f)
    if(!rect)layout()
    camera.aspect=innerWidth/Math.max(80,innerHeight-rect.t-rect.b)
    const reach=Math.abs(f.x)*1.75+Math.max(0,-f.z)*1.1
-   const span=(f.phase==='attack'&&f.id==='wings'?21.3:14.5)+reach
+   const wideEmote=emoting&&(f.emote==='ult'||f.emote==='gg'||f.emote==='group'||f.emote==='salute')
+   const span=(f.phase==='attack'&&f.id==='wings'?21.3:wideEmote?16.2:emoting?15.2:14.5)+reach
    width=width?damp(width,span,6,dt):span
    camera.zoom=40*Math.tan(T.MathUtils.degToRad(13))/Math.max(9.88+f.air*(.61+1.9*Math.abs(f.y)),width/camera.aspect,width*.675)
    camera.updateProjectionMatrix()
    safeArea(camera,rect)
    const fx=f.counter!==undefined?'Crosslight':f.phase==='attack'?({linked:'Link',waist:'Waist',core:'Core'}[f.id]??f.clip)
      :f.phase==='guard'?'Aegis':'Float'
-   surface.draw(fx,f.counter??f.t,{paper:state.paper,clay:state.clay,show,clock:f.clock,manual:f,energy:f.air*.46})
+   const emoteGlow=emoting?(f.emote==='ult'?.76:f.emote==='gg'||f.emote==='salute'||f.emote==='group'?.26:0)*f.emoteWeight:0
+   surface.draw(fx,f.counter??f.t,{paper:state.paper,clay:state.clay,show,clock:f.clock,manual:f,energy:Math.max(f.air*.46,emoteGlow)})
  }
  return {paint,layout,release,reset(){release();phase='';turn=motion=lean=width=0}}
 }
