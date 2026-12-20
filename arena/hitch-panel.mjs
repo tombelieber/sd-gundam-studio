@@ -16,18 +16,18 @@ export function hitchVerdict(t, report) {
       '偵測到建築地圖紋理上傳 GPU 引致卡頓，建議可調至「平衡」或「效能優先」畫質。'],
     'planar-mirror': ['Harbour/deck planar reflection pass spiked. Try Balanced or Performance graphics to disable mirror passes.',
       '偵測到水面／甲板反射通道負荷過高，建議轉用「平衡」或「效能優先」畫質。'],
-    'gpu-driver-stall': ['GPU driver or compositor waited between frames (high gap vs JS). Try lower Graphics tier.',
-      '偵測到 GPU 驅動或合成器等待延遲（外部間隔高於 JS 耗時），可嘗試降低畫質設定。'],
-    'world-cpu': ['CPU scene or building destruction update spiked.',
-      '偵測到建築破壞或場景物理更新 CPU 負荷過高。'],
+    'gpu-driver-stall': ['Graphics waited between frames. Try a lower Graphics setting.',
+      '偵測到畫面顯示等待延遲，可嘗試降低畫質設定。'],
+    'world-cpu': ['City destruction or scene physics spiked.',
+      '偵測到建築破壞或場景物理更新負荷過高。'],
     'render-draw': ['Main 3D render submission took too long. Try Adaptive or Performance graphics.',
       '偵測到主要 3D 繪製提交過重，建議轉用「自動調節」或「效能優先」畫質。'],
     'hud-audio': ['HUD canvas or audio step took longer than expected.',
       '偵測到 2D 儀表板或音效步驟耗時偏高。'],
-    'browser-longtask': ['Browser main-thread task delayed a frame (GC or background extension).',
-      '偵測到瀏覽器主執行緒長任務（GC 或其他擴充功能）拖慢畫面。'],
-    'driver-frame-drop': ['Display vsync skipped a frame with low JS load (background load or thermal throttle).',
-      '偵測到顯示同步跳幀但 JS 負荷唔高（可能係裝置降頻或背景工作）。']
+    'browser-longtask': ['Browser background task or memory cleanup delayed a frame.',
+      '偵測到瀏覽器背景工作或記憶體整理拖慢畫面。'],
+    'driver-frame-drop': ['Display skipped a frame while load was low (power saving or background app).',
+      '偵測到螢幕跳幀但負荷唔高（可能係裝置省電降頻或背景工作）。']
   }
   return t(...(map[report.verdict] || map['smooth']))
 }
@@ -42,7 +42,7 @@ function causeLabel(t, cause) {
     'render-draw': t('3D draw', '3D 繪製'),
     'hud-audio': t('HUD / audio', '儀表／音效'),
     'browser-longtask': t('Long task', '瀏覽器長任務'),
-    'driver-frame-drop': t('Vsync skip', '同步跳幀')
+    'driver-frame-drop': t('Display skip', '螢幕跳幀')
   }
   return labels[cause] || cause
 }
@@ -70,8 +70,8 @@ export function renderCrashBanner(t, crash) {
 
 export function hitchPanel({ show, t, button, el, read, reset, sync, back, toast }) {
   const details = t(
-    ['FPS / P50 / P95', 'Max freeze / P99', 'Hitches >33 / >50 / >120', 'GPU Progs / Tex / Geo', 'Draw calls / Tris', 'JS heap / Graphics'],
-    ['FPS / P50 / P95', '最長凍結 / P99', '卡頓 >33 / >50 / >120', 'GPU 程式／紋理／幾何', '繪製呼叫／三角形', 'JS 記憶體／畫質']
+    ['FPS / P50 / P95', 'Max freeze / P99', 'Hitches >33 / >50 / >120', 'GPU Progs / Tex / Geo', 'Draw calls / Tris', 'Memory / Graphics'],
+    ['FPS / P50 / P95', '最長凍結 / P99', '卡頓 >33 / >50 / >120', 'GPU 程式／紋理／幾何', '繪製呼叫／三角形', '記憶體／畫質']
   )
   const phaseNames = t(
     ['Simulation', 'World CPU', 'Mirror & Upload', 'Main 3D Render', 'HUD & Audio', 'GPU / Browser Gap'],

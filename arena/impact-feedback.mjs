@@ -1,4 +1,6 @@
 import { arsenal } from './arsenal.mjs'
+import { normalizeLocale } from './locale.mjs'
+import { translate } from './locale-translate.mjs'
 
 const time = { attack: .16, rise: .018, hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48 }
 const clamp = x => Math.max(0, Math.min(x, 1))
@@ -67,6 +69,7 @@ export function feedback() {
         const accumulate = previous && t - previous.t <= .46 && previous.type === e.type &&
           !!e.blocked === !!previous.blocked && t - previous.start < 1.15
         const number = { ...e, t, start: accumulate ? previous.start : t,
+          crit: Boolean(e.crit || (accumulate && previous.crit)),
           amount: e.amount + (accumulate ? previous.amount : 0),
           count: accumulate ? previous.count + 1 : 1 }
         numbers.set(key, number)
@@ -74,8 +77,8 @@ export function feedback() {
         // Later hits still register above their own contact immediately.
         const lethal = impact?.kill && t - impact.t < .145
         if (e.type === 'hit' && !lethal && (!impact || impact.t !== t ||
-          (!e.blocked && impact.blocked) || (!!e.blocked === impact.blocked && e.amount > impact.amount))) {
-          impact = { t, blocked: !!e.blocked, amount: e.amount, finisher: e.combo === 3 }
+          (!e.blocked && impact.blocked) || (!!e.blocked === impact.blocked && (e.crit && !impact.crit || e.amount > impact.amount)))) {
+          impact = { t, blocked: !!e.blocked, crit: Boolean(e.crit), amount: e.amount, finisher: e.combo === 3 }
         }
       }
       if (e.type === 'kill') {
@@ -110,14 +113,14 @@ function stroke(g, color, width) {
 // A blocked shot has open cyan corners. A lethal hit gets a red double strike.
 export function impactMark(g, impact, t, reduced) {
   if (!impact) return
-  const { kill, blocked, amount, finisher } = impact
+  const { kill, blocked, crit, amount, finisher } = impact
   const u = clamp((t - impact.t) / (kill ? time.finish : time.hit))
   const punch = reduced ? 0 : Math.max(0, 1 - u * 2) ** 2
-  const heavy = amount >= 80 || finisher
-  const tone = kill ? red : blocked ? cyan : heavy ? amber : light
-  const weight = kill ? 4.6 : heavy ? 4 : 3
-  const d = (kill ? 8 : 10) + punch * (heavy ? 7 : 4)
-  const reach = d + (kill ? 13 : heavy ? 11 : 8)
+  const heavy = crit || amount >= 80 || finisher
+  const tone = kill ? red : blocked ? cyan : crit ? '#ff595e' : heavy ? amber : light
+  const weight = kill ? 4.6 : crit ? 4.4 : heavy ? 4 : 3
+  const d = (kill ? 8 : crit ? 9 : 10) + punch * (heavy ? 7 : 4)
+  const reach = d + (kill ? 13 : crit ? 13 : heavy ? 11 : 8)
   g.save()
   g.globalAlpha = clamp((1 - u) * 2.25)
   g.lineCap = 'butt'
@@ -138,12 +141,18 @@ export function impactMark(g, impact, t, reduced) {
     g.rotate(Math.PI / 2)
   }
   stroke(g, tone, weight + punch)
-  if (kill && !reduced && u < .6) {
-    g.globalAlpha = clamp(1 - u / .6) * .78
-    g.strokeStyle = light
+  if (crit && !kill && !blocked) {
+    g.font = '800 11px Drive, system-ui, sans-serif'
+    g.textAlign = 'center'
+    g.fillStyle = amber
+    g.fillText('CRIT', 0, -reach - 8)
+  }
+  if ((kill || crit) && !reduced && u < .6) {
+    g.globalAlpha = clamp(1 - u / .6) * (kill ? .78 : .56)
+    g.strokeStyle = kill ? light : amber
     g.lineWidth = 1.2
     g.beginPath()
-    g.arc(0, 0, 24 + 56 * u, 0, tau)
+    g.arc(0, 0, (kill ? 24 : 18) + (kill ? 56 : 36) * u, 0, tau)
     g.stroke()
   }
   g.restore()
@@ -210,14 +219,23 @@ export function direction(g, incoming, camera, t, reduced, obstructed) {
 export function damageNumber(g, row, x, y, t, reduced) {
   const age = Math.max(0, t - row.t)
   const healing = row.type === 'heal'
-  const heavy = !healing && !row.blocked && row.amount >= 80
+  const crit = Boolean(row.crit && !healing && !row.blocked)
+  const heavy = !healing && !row.blocked && (crit || row.amount >= 80)
   const pop = reduced ? 0 : Math.max(0, 1 - age * 8) ** 2
-  const color = healing ? '#76ffd6' : row.blocked ? cyan : heavy ? amber : light
-  const size = (heavy ? 29 : 24) + pop * 6
+  const color = healing ? '#76ffd6' : row.blocked ? cyan : crit ? '#ffd166' : heavy ? amber : light
+  const size = (crit ? 32 : heavy ? 29 : 24) + pop * 6
   const label = (healing ? '+' : '') + row.amount
   g.save()
   g.globalAlpha = clamp((time.number - age) * 4.6)
   g.translate(x, y)
+  if (crit) {
+    g.font = '800 10.5px Drive, system-ui, sans-serif'
+    g.lineWidth = 2.8
+    g.strokeStyle = dark
+    g.fillStyle = '#ff6b6b'
+    g.strokeText('CRIT', 0, -size * 0.68)
+    g.fillText('CRIT', 0, -size * 0.68)
+  }
   g.font = 'italic 900 ' + size + 'px Drive, sans-serif'
   g.lineWidth = 3.8
   g.strokeStyle = dark
@@ -277,7 +295,8 @@ export function killConfirm(g, kills, y, t, zh, reduced) {
   g.shadowBlur = 7
   g.textAlign = 'left'
   g.fillStyle = '#ff9685'
-  g.fillText(zh ? '擊破' : 'KO', left + 6, top + .5, 36)
+  const koCode = typeof zh === 'string' ? (normalizeLocale(zh) || 'en') : (zh ? 'zh-HK' : 'en')
+  g.fillText(translate('KO', '擊破', koCode), left + 6, top + .5, 36)
   if (count) {
     g.fillStyle = amber
     g.fillText('×' + chain, left + 46, top + .5, 22)

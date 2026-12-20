@@ -591,11 +591,17 @@ export function createRoomChat(root, {
     return true
   }
 
+  function shouldAutoFocus() {
+    const mm = globalThis.window?.matchMedia || globalThis.matchMedia
+    if (typeof mm !== 'function') return true
+    return Boolean(mm('(pointer: fine)')?.matches)
+  }
+
   function open(prefillText) {
     if (!visible) return false
     if (opened) {
       applyPrefill(prefillText)
-      input.focus?.({preventScroll: true})
+      if (shouldAutoFocus()) input.focus?.({preventScroll: true})
       return true
     }
     opened = true
@@ -603,10 +609,10 @@ export function createRoomChat(root, {
     host.classList.remove('is-faded')
     host.classList.add('is-open')
     form.hidden = false
-    hint.hidden = false
+    hint.hidden = !shouldAutoFocus()
     const filled = applyPrefill(prefillText)
     onOpenChange?.(true)
-    input.focus?.({preventScroll: true})
+    if (shouldAutoFocus()) input.focus?.({preventScroll: true})
     if (filled) {
       const end = input.value.length
       input.setSelectionRange?.(end, end)

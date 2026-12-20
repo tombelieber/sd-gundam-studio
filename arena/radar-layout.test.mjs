@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { radarLayout } from './hud.mjs'
 import { freeLimits } from './flight-limits.mjs'
 import { radar, createMapZoom, classifyRadarContact, collectMinimapContacts } from './radar.mjs'
+import { suggestedInitialZoom, computeFullMapLayout } from './map-zoom.mjs'
 
 const PAD = 12
 const makeGuard = (w, h, pad = PAD) => ({ right: w - pad, width: 44, top: h - 405 })
@@ -106,4 +107,13 @@ test('minimap renders red enemy spots in Open World PvP and wide-scan badge when
   } finally {
     globalThis.OffscreenCanvas = origOffscreen
   }
+})
+
+test('suggestedInitialZoom zooms in on bounded Practice/Match arenas and touch map uses 44px close target', () => {
+  const matchLimits = { west: -160, east: 160, north: -120, south: undefined }
+  assert.equal(suggestedInitialZoom(matchLimits), 3.6)
+  assert.equal(suggestedInitialZoom(freeLimits), 1)
+
+  const layout = computeFullMapLayout(390, 844, { touch: true })
+  assert.ok(layout.buttons.close.width >= 44 && layout.buttons.close.height >= 44, 'touch full-map close button >= 44px')
 })

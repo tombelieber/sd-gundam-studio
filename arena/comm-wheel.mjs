@@ -1,4 +1,6 @@
 import styles from './comm-wheel.css'
+import {normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
 import {
   COMM_ITEMS,
   COMM_BY_ID,
@@ -22,6 +24,17 @@ export {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
+// Crisp stroke-based SVG icon paths (no clipped OS emojis inside wheel wedges).
+const COMM_ICON_PATHS = {
+  hello: 'M7 11V6a1.5 1.5 0 0 1 3 0v4m0-4V4.5a1.5 1.5 0 0 1 3 0V10m0-4a1.5 1.5 0 0 1 3 0v5m0-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6v-2a1.5 1.5 0 0 1 3 0',
+  thanks: 'M12 20s-7-4.5-7-9.5A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7 3.5C19 15.5 12 20 12 20Z',
+  understood: 'M5 12.5 9.5 17 19 7.5',
+  group: 'M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7 1a2.5 2.5 0 1 0 0-5m3.5 13v-1.2A3 3 0 0 0 18 14.3',
+  heal: 'M9 4h6v5h5v6h-5v5H9v-5H4V9h5Z',
+  ult: 'M13 2 4 14h6.5L10 22l10-12h-6.5Z',
+  gg: 'M12 3l2.6 5.4L20 9.2l-4 3.9.9 5.5-4.9-2.6L7.1 18.6l.9-5.5-4-3.9 5.4-.8Z',
+  salute: 'M12 3v18M4 12h16M7 7l10 10M17 7 7 17'
+}
 const COPY = {
   en: {
     cancel: 'Cancel',
@@ -40,7 +53,67 @@ const COPY = {
     mobileBtn: '動作',
     mobileAria: '開啟動作指令輪',
     wheelAria: '動作與通訊指令輪'
+  },
+  'zh-TW': {
+    cancel: '取消',
+    hintKey: 'C / ESC',
+    caption: '移動游標選擇 · 放開 C 或點擊觸發',
+    cooldown: s => `冷卻 ${s}s`,
+    mobileBtn: '動作',
+    mobileAria: '開啟動作指令輪',
+    wheelAria: '動作與通訊指令輪'
+  },
+  'zh-CN': {
+    cancel: '取消',
+    hintKey: 'C / ESC',
+    caption: '移动光标选择 · 松开 C 或点击触发',
+    cooldown: s => `冷却 ${s}s`,
+    mobileBtn: '动作',
+    mobileAria: '打开动作指令轮',
+    wheelAria: '动作与通讯指令轮'
+  },
+  ja: {
+    cancel: 'キャンセル',
+    hintKey: 'C / ESC',
+    caption: 'カーソルで選択 · Cを離すかクリック',
+    cooldown: s => `待機 ${s}s`,
+    mobileBtn: 'エモート',
+    mobileAria: 'アクションホイールを開く',
+    wheelAria: 'アクション・通信ホイール'
+  },
+  ko: {
+    cancel: '취소',
+    hintKey: 'C / ESC',
+    caption: '커서로 선택 · C를 떼거나 클릭',
+    cooldown: s => `대기 ${s}s`,
+    mobileBtn: '감정표현',
+    mobileAria: '커뮤니케이션 휠 열기',
+    wheelAria: '액션 및 커뮤니케이션 휠'
+  },
+  th: {
+    cancel: 'ยกเลิก',
+    hintKey: 'C / ESC',
+    caption: 'เลื่อนเพื่อเลือก · ปล่อย C หรือคลิก',
+    cooldown: s => `รอ ${s}s`,
+    mobileBtn: 'ท่าทาง',
+    mobileAria: 'เปิดวงล้อท่าทาง',
+    wheelAria: 'วงล้อสื่อสารและท่าทาง'
   }
+}
+
+function makeCommIconSvg(id) {
+  const svg = createSvgEl('svg', {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.9',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true'
+  })
+  const d = COMM_ICON_PATHS[id] || COMM_ICON_PATHS.salute
+  svg.append(createSvgEl('path', {d}))
+  return svg
 }
 
 function polarToSvg(degCompass, r) {
@@ -102,7 +175,7 @@ export function createCommWheel(root, {
   onTrigger = null,
   onOpenChange = null
 } = {}) {
-  let curLang = lang === 'zh-HK' ? 'zh-HK' : 'en'
+  let curLang = normalizeLocale(lang) || 'en'
   let opened = false
   let sticky = false
   let visible = true
@@ -145,6 +218,9 @@ export function createCommWheel(root, {
     const wedge = createSvgEl('path', {
       class: 'cwheel-wedge',
       d: buildWedgePath(i),
+      role: 'button',
+      tabindex: '0',
+      'aria-label': item.en,
       'data-index': i,
       'data-id': item.id,
       'data-tone': item.tone
@@ -166,7 +242,7 @@ export function createCommWheel(root, {
   })
   svg.append(pointer)
 
-  // HTML radial label overlay (crisp subpixel typography & native emoji)
+  // HTML radial label overlay (crisp subpixel typography & vector SVG icons)
   const itemsLayer = document.createElement('div')
   itemsLayer.className = 'cwheel-items'
   const itemNodes = COMM_ITEMS.map((item, i) => {
@@ -175,12 +251,13 @@ export function createCommWheel(root, {
     node.className = 'cwheel-item'
     node.dataset.index = String(i)
     node.dataset.id = item.id
+    node.dataset.tone = item.tone
     node.style.left = `${(50 + (x / 360) * 100).toFixed(2)}%`
     node.style.top = `${(50 + (y / 360) * 100).toFixed(2)}%`
 
     const icon = document.createElement('span')
     icon.className = 'cwheel-item-icon'
-    icon.textContent = item.icon
+    icon.append(makeCommIconSvg(item.id))
 
     const label = document.createElement('span')
     label.className = 'cwheel-item-label'
@@ -216,7 +293,8 @@ export function createCommWheel(root, {
   mobileBtn.className = 'cwheel-mobile-btn'
   mobileBtn.hidden = !showMobileToggle
   const mobileIcon = document.createElement('span')
-  mobileIcon.textContent = '👋'
+  mobileIcon.className = 'cwheel-item-icon'
+  mobileIcon.append(makeCommIconSvg('hello'))
   mobileIcon.setAttribute('aria-hidden', 'true')
   const mobileLabel = document.createElement('span')
   mobileBtn.append(mobileIcon, mobileLabel)
@@ -225,6 +303,18 @@ export function createCommWheel(root, {
 
   function getCopy() {
     return COPY[curLang] || COPY.en
+  }
+
+  function itemLabel(item) {
+    return translate(item.en, item.zh, curLang)
+  }
+
+  let activeHubIconId = ''
+  function setHubIcon(id) {
+    if (activeHubIconId === id) return
+    activeHubIconId = id
+    hubIcon.replaceChildren()
+    if (id) hubIcon.append(makeCommIconSvg(id))
   }
 
   function currentUltPct() {
@@ -240,7 +330,6 @@ export function createCommWheel(root, {
 
   function updateVisualState(now = performance.now()) {
     const c = getCopy()
-    const zh = curLang === 'zh-HK'
     const ultPct = currentUltPct()
     const cdRem = getCooldownRemaining(now)
 
@@ -263,8 +352,8 @@ export function createCommWheel(root, {
       pointer.setAttribute('transform', `rotate(${pointerAngleDeg.toFixed(1)})`)
       hub.dataset.active = 'true'
       hub.dataset.tone = activeItem.tone
-      hubIcon.textContent = activeItem.icon
-      hubTitle.textContent = zh ? activeItem.zh : activeItem.en
+      setHubIcon(activeItem.id)
+      hubTitle.textContent = itemLabel(activeItem)
       if (cdRem > 0) {
         hub.classList.add('is-cooldown')
         hubSub.textContent = c.cooldown((cdRem / 1000).toFixed(1))
@@ -276,7 +365,7 @@ export function createCommWheel(root, {
       pointer.classList.remove('is-visible')
       hub.dataset.active = 'false'
       delete hub.dataset.tone
-      hubIcon.textContent = ''
+      setHubIcon('')
       hubTitle.textContent = c.cancel
       if (cdRem > 0) {
         hub.classList.add('is-cooldown')
@@ -290,14 +379,15 @@ export function createCommWheel(root, {
 
   function applyCopy() {
     const c = getCopy()
-    const zh = curLang === 'zh-HK'
     host.lang = curLang
     backdrop.setAttribute('aria-label', c.wheelAria)
     caption.textContent = c.caption
     mobileLabel.textContent = c.mobileBtn
     mobileBtn.setAttribute('aria-label', c.mobileAria)
-    for (const entry of itemNodes) {
-      entry.label.textContent = zh ? entry.item.zh : entry.item.en
+    for (let i = 0; i < itemNodes.length; i++) {
+      const lbl = itemLabel(itemNodes[i].item)
+      itemNodes[i].label.textContent = lbl
+      wedges[i].setAttribute('aria-label', lbl)
     }
     updateVisualState()
   }
@@ -480,6 +570,22 @@ export function createCommWheel(root, {
       e.stopPropagation()
       e.stopImmediatePropagation?.()
       close()
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      e.stopPropagation()
+      selected = (selected + 1 + COMM_ITEMS.length) % COMM_ITEMS.length
+      pointerAngleDeg = COMM_ITEMS[selected].angleDeg
+      updateVisualState()
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      e.stopPropagation()
+      selected = (selected <= 0 ? COMM_ITEMS.length : selected) - 1
+      pointerAngleDeg = COMM_ITEMS[selected].angleDeg
+      updateVisualState()
+    } else if ((e.key === 'Enter' || e.key === ' ') && selected >= 0) {
+      e.preventDefault()
+      e.stopPropagation()
+      confirm()
     }
   }
 
@@ -516,7 +622,7 @@ export function createCommWheel(root, {
       host.hidden = !visible
     },
     setLang(nextLang) {
-      curLang = nextLang === 'zh-HK' ? 'zh-HK' : 'en'
+      curLang = normalizeLocale(nextLang) || 'en'
       applyCopy()
     },
     getElements: () => ({root: host, backdrop, stage, svg, hub, mobileBtn, wedges, items: itemNodes}),

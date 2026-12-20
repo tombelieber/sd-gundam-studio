@@ -2,6 +2,10 @@ import { arsenal } from './arsenal.mjs'
 import { banks } from './input-state.mjs'
 import { cooldowns } from './sim-combat.mjs'
 import { blue, gold, glass, hairBar, type } from './instruments.mjs'
+import { normalizeLocale } from './locale.mjs'
+import { translate } from './locale-translate.mjs'
+
+const resolveWeaponLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
 const white = '#faffff', frost = '#bcdaea'
 const names = [null, ['DUAL BLADES', '雙刀'], ['TWIN RIFLES', '雙槍'], null, ['FULL BURST', '全彈發射'],
@@ -40,15 +44,19 @@ export function glyph(g, id, x, y, size, color) {
 }
 
 export function weaponMark(id, role, zh) {
-  const name = (id === 3 ? roles[role] : names[id])[+zh]
+  const pair = id === 3 ? roles[role] : names[id]
+  const name = translate(pair[0], pair[1], resolveWeaponLang(zh))
   return {name, icon: id === 3 && role ? 10 + role : id}
 }
 
 function shortLabel(id, role, zh) {
-  return (id === 3 ? shortRoles[role] : shortNames[id])[+zh]
+  const pair = id === 3 ? shortRoles[role] : shortNames[id]
+  return translate(pair[0], pair[1], resolveWeaponLang(zh))
 }
 
 export function selection(p, opts, zh) {
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const selected = opts.weapon ?? p.weapon
   const index = banks[opts.bank]?.includes(selected) ? opts.bank : banks.findIndex(bank => bank.includes(selected))
   // Guard redirects fire to the free arm. Keep the four slots pointing to
@@ -56,49 +64,42 @@ export function selection(p, opts, zh) {
   const id = p.guard === 1 || p.guard === 2 ? 8 + p.guard : selected
   const cover = p.guard || opts.cover || 1
   const full = p.guard === 3
-  const weapon = weaponMark(id, p.role, zh)
-  const name = p.stow ? (zh ? '武裝收起' : 'STOWED') : full ? (zh ? '雙臂防守' : 'FULL GUARD') : weapon.name
+  const weapon = weaponMark(id, p.role, code)
+  const name = p.stow ? tr('STOWED', '武裝收起') : full ? tr('FULL GUARD', '雙臂防守') : weapon.name
   const cost = arsenal[id].cost
   const available = id === 3 ? !p.skill : id === 4 ? p.sp >= 100 : p.ammo >= cost
-  const hand = hands[cover][+zh]
-  const detail = p.stow ? (zh ? '攻擊拔槍' : 'FIRE TO DRAW') :
-    full ? (zh ? '消耗推進能量' : 'DRAINS BOOST') :
-    p.guard ? (zh ? hand + '臂防守' : hand + ' GUARD') :
-    cost && !available ? (zh ? '充能中' : 'RECHARGING') :
-    cost ? (zh ? '消耗 ' + cost + ' 格' : cost + (cost > 1 ? ' CELLS' : ' CELL')) :
-    id === 1 ? (zh ? '三連擊' : '3-HIT COMBO') :
-    id === 4 ? (zh ? '必殺技' : 'SPECIAL') : (zh ? '機體技能' : 'ROLE SKILL')
+  const hand = tr(hands[cover][0], hands[cover][1])
+  const detail = p.stow ? tr('FIRE TO DRAW', '攻擊拔槍') :
+    full ? tr('DRAINS BOOST', '消耗推進能量') :
+    p.guard ? (code === 'en' ? hand + ' GUARD' : hand + tr(' GUARD', '臂防守')) :
+    cost && !available ? tr('RECHARGING', '充能中') :
+    cost ? (code === 'en' ? cost + (cost > 1 ? ' CELLS' : ' CELL') : tr('CELLS', '消耗') + ' ' + cost) :
+    id === 1 ? tr('3-HIT COMBO', '三連擊') :
+    id === 4 ? tr('SPECIAL', '必殺技') : tr('ROLE SKILL', '機體技能')
   return { id, selected, bank: index, name, available, detail, hand,
     icon: full ? 11 : weapon.icon, cost }
 }
 
 function status(p, id, zh) {
-  if (id === 1) return zh ? '近戰' : 'MELEE'
-  if (id === 3) return p.skill > 0 ? Math.ceil(p.skill) + 's' : zh ? '就緒' : 'READY'
+  const code = resolveWeaponLang(zh)
+  if (id === 1) return translate('MELEE', '近戰', code)
+  if (id === 3) return p.skill > 0 ? Math.ceil(p.skill) + 's' : translate('READY', '就緒', code)
   if (id === 4) return Math.floor(p.sp) + '%'
   return String(p.ammo)
 }
 
-function skewCard(g, x, y, w, h, slant, fill, stroke, lineWidth = 1.2, glow = null) {
+// Modernized translucent Liquid Glass weapon capsule (replaces opaque skewed plate).
+function skewCard(g, x, y, w, h, _slant, fill, stroke, lineWidth = 1.2, glow = null) {
   if (!g.beginPath) return
   g.save()
-  g.beginPath()
-  g.moveTo(x + slant, y)
-  g.lineTo(x + w + slant, y)
-  g.lineTo(x + w, y + h)
-  g.lineTo(x, y + h)
-  g.closePath()
-  if (fill) {
-    g.fillStyle = fill
-    g.fill()
+  if (glow) {
+    g.shadowColor = glow
+    g.shadowBlur = 12
   }
-  if (stroke) {
-    if (glow) {
-      g.shadowColor = glow
-      g.shadowBlur = 12
-    }
+  glass(g, x, y, w, h, 11, fill || null, stroke || 'rgba(255,255,255,0.22)', true)
+  if (stroke && lineWidth > 1.4 && g.stroke) {
     g.strokeStyle = stroke
-    g.lineWidth = lineWidth
+    g.lineWidth = lineWidth - 0.5
     g.stroke()
   }
   g.restore()
@@ -172,8 +173,9 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
   type(g, pct + '%', 0, 5, ready ? 19 : 18, white, 'center', 56, true)
 
   // Bottom [Q] Full Burst pill
-  const label = zh ? '全彈發射' : 'FULL BURST'
-  const pw = zh ? 84 : 96
+  const code = resolveWeaponLang(zh)
+  const label = translate('FULL BURST', '全彈發射', code)
+  const pw = code !== 'en' ? 92 : 96
   glass(g, -pw / 2, r + 9, pw, 20, 10,
     ready ? 'rgba(12,42,64,0.82)' : 'rgba(8,22,36,0.58)',
     ready ? 'rgba(93,232,255,0.72)' : 'rgba(255,255,255,0.2)', false)
@@ -204,15 +206,15 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
       : 'rgba(255,255,255,0.24)'
   skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? gold : null)
   // Top keycap badge (1/2/3/4)
-  keyCap(g, x + w / 2 + slant, y - 2, String(index + 1), active)
-  // Weapon 5 sniper optic micro-badge (top-left of card, aligned with card slant)
+  keyCap(g, x + w / 2, y - 2, String(index + 1), active)
+  // Weapon 5 sniper optic micro-badge (top-left of card)
   if (id === 5) {
-    glass(g, x + 9, y + 4, 24, 13, 4, 'rgba(93,232,255,0.24)', 'rgba(93,232,255,0.72)', false)
-    type(g, '16×', x + 21, y + 10.5, 8.5, '#e8fbff', 'center', 22, true)
+    glass(g, x + 4, y + 4, 24, 13, 4, 'rgba(93,232,255,0.24)', 'rgba(93,232,255,0.72)', false)
+    type(g, '16×', x + 16, y + 10.5, 8.5, '#e8fbff', 'center', 22, true)
   }
   // Weapon glyph inside card
   const tone = active ? white : tint
-  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2 + slant * 0.5, y + 20, 26, tone)
+  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2, y + 20, 26, tone)
   // Slim progress hairBar along bottom inside edge
   hairBar(g, x + 6, y + h - 6, w - 10, 2.5, level, active ? gold : accent, 'rgba(255,255,255,0.16)', ultReady || active)
   // Clear readable weapon name directly underneath the card
@@ -220,28 +222,32 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
 }
 
 function shieldCard(g, p, opts, zh) {
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const brace = p.guard > 0
   const passive = (opts?.passiveShield || 0) > 0
   const active = brace || passive
   const x = -72, y = -126, w = 64, h = 40, slant = 10
-  const fill = brace ? 'rgba(93,232,255,0.36)' : passive ? 'rgba(93,232,255,0.22)' : 'rgba(8,22,36,0.56)'
-  const rim = active ? 'rgba(140,243,255,0.95)' : 'rgba(255,255,255,0.24)'
+  const fill = brace ? 'rgba(93,232,255,0.34)' : passive ? 'rgba(93,232,255,0.20)' : 'rgba(8,22,36,0.48)'
+  const rim = active ? 'rgba(140,243,255,0.92)' : 'rgba(255,255,255,0.24)'
   skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? blue : null)
-  keyCap(g, x + w / 2 + slant, y - 2, brace ? 'E' : 'F', active)
-  glyph(g, 11, x + w / 2 + slant * 0.5, y + 17, 21, active ? white : frost)
-  type(g, brace ? (zh ? '正面格擋' : 'BLOCK') : (zh ? '光束盾' : 'SHIELD'), x + w / 2 + slant * 0.35, y + 32, 10, active ? white : frost, 'center', 54)
+  keyCap(g, x + w / 2, y - 2, brace ? 'E' : 'F', active)
+  glyph(g, 11, x + w / 2, y + 17, 21, active ? white : frost)
+  type(g, brace ? tr('BLOCK', '正面格擋') : tr('SHIELD', '光束盾'), x + w / 2, y + 32, 10, active ? white : frost, 'center', 54)
   const sub = brace
-    ? (zh ? '正面防禦中' : 'FRONT BLOCK')
+    ? tr('FRONT BLOCK', '正面防禦中')
     : passive
-      ? (zh ? '開 · E 正面格擋' : 'ON · E BLOCK')
-      : (zh ? '關 · E 正面格擋' : 'OFF · E BLOCK')
+      ? tr('ON · E BLOCK', '開 · E 正面格擋')
+      : tr('OFF · E BLOCK', '關 · E 正面格擋')
   type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 84)
 }
 
 function snipeBadge(g, zh, t = 0, reduced = false) {
   if (!g.beginPath) return
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const pulse = reduced ? 0.7 : 0.55 + 0.45 * Math.sin(t * 3.8)
-  const w = zh ? 132 : 138
+  const w = code !== 'en' ? 136 : 138
   const h = 28
   const x = -346
   const y = -114
@@ -267,8 +273,8 @@ function snipeBadge(g, zh, t = 0, reduced = false) {
   g.lineWidth = 0.9
   g.stroke()
   // Keycap + readable action label
-  keyCap(g, x + 41, y + 14, zh ? '右鍵' : 'RMB', true)
-  type(g, zh ? '狙擊鏡 16×' : 'SNIPE · 16×', x + 60, y + 14.5, 11, '#f4fcff', 'left', w - 64, true)
+  keyCap(g, x + 41, y + 14, tr('RMB', '右鍵'), true)
+  type(g, tr('SNIPE · 16×', '狙擊鏡 16×'), x + 60, y + 14.5, 11, '#f4fcff', 'left', w - 64, true)
   g.restore()
 }
 
@@ -304,13 +310,13 @@ export function weapons(g, p, zh, opts, t = 0) {
 
   // Compact [R] Loadout Bank Switcher (換裝 A/B/C) on the left edge of the 4 cards
   const bx = x, by = -62, bw = 56, bh = 44, slant = 10
-  skewCard(g, bx, by, bw, bh, slant, 'rgba(8,22,36,0.52)', 'rgba(93,232,255,0.34)', 1.1)
-  keyCap(g, bx + bw / 2 + slant, by - 2, 'R', false)
-  type(g, 'ABC'[bank], bx + bw / 2 + slant * 0.45, by + 20, 17, white, 'center', 36, true)
+  skewCard(g, bx, by, bw, bh, slant, 'rgba(8,22,36,0.48)', 'rgba(93,232,255,0.34)', 1.1)
+  keyCap(g, bx + bw / 2, by - 2, 'R', false)
+  type(g, 'ABC'[bank], bx + bw / 2, by + 20, 17, white, 'center', 36, true)
   for (let i = 0; i < 3; i++) {
     hairBar(g, bx + 9 + i * 13, by + bh - 8, 9, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
   }
-  type(g, zh ? '換裝' : 'BANK', bx + bw / 2, by + bh + 11, 11, frost, 'center', 54)
+  type(g, translate('BANK', '換裝', resolveWeaponLang(zh)), bx + bw / 2, by + bh + 11, 11, frost, 'center', 54)
 
   // 4 slanted weapon cards with icons & readable names underneath
   for (let i = 0; i < 4; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
@@ -319,7 +325,9 @@ export function weapons(g, p, zh, opts, t = 0) {
 // Above touch controls, leave the control strip to show the four slot icons.
 // The only changing numbers are HP, boost, the active resource and special.
 export function compact(g, p, zh, flight, opts, stack = false) {
-  const { id, name, available } = selection(p, opts, zh)
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const { id, name, available } = selection(p, opts, code)
   const low = p.hp < .27 * p.maxHp
   const healing = Boolean(p.autoHealing) && p.hp > 0 && p.hp < p.maxHp
   const tone = low ? '#ff6255' : healing ? '#5ef2a6' : white
@@ -330,18 +338,18 @@ export function compact(g, p, zh, flight, opts, stack = false) {
   if (flight) {
     const speed = Math.round(Math.hypot(p.vx, p.vy, p.vz) * 18)
     type(g, speed + ' km/h', -131, 13, 15, white, 'left')
-    type(g, (zh ? '高度 ' : 'ALT ') + Math.round(5 * (p.y + 3)) + ' m', -131, 29, 13, blue, 'left')
+    type(g, tr('ALT ', '高度 ') + Math.round(5 * (p.y + 3)) + ' m', -131, 29, 13, blue, 'left')
   } else {
     type(g, Math.round(p.hp) + (healing ? ' +' : ' HP'), -132, 13, 14, tone, 'left', 48)
     hairBar(g, -82, 10, 68, 6, p.hp / p.maxHp, tone, 'rgba(255,255,255,0.16)', low || healing)
-    type(g, zh ? '推進' : 'BOOST', -132, 29, 12, blue, 'left')
+    type(g, tr('BOOST', '推進'), -132, 29, 12, blue, 'left')
     hairBar(g, -82, 26, 68, 5, p.boost / 100, p.boost < 20 ? gold : blue, 'rgba(255,255,255,0.16)', p.boost < 20)
   }
   if (stack) g.translate(-136, 46)
-  const label = p.guard === 3 ? Math.floor(p.boost) + '%' : status(p, id, zh)
+  const label = p.guard === 3 ? Math.floor(p.boost) + '%' : status(p, id, code)
   type(g, name, 0, 13, 14, white, 'left', 90)
   type(g, label, 131, 13, 14, available ? blue : gold, 'right', 38)
-  type(g, zh ? '全彈發射' : 'FULL BURST', -2, 29, 11.5, gold, 'left', 54)
+  type(g, tr('FULL BURST', '全彈發射'), -2, 29, 11.5, gold, 'left', 54)
   type(g, Math.floor(p.sp) + '%', 132, 29, 12, gold, 'right', 36)
   hairBar(g, 56, 26.5, 36, 5, p.sp / 100, gold, 'rgba(255,212,100,0.22)', p.sp >= 100)
 }

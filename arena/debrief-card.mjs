@@ -1,12 +1,16 @@
 import { respawnDelay } from './sim-combat.mjs'
-import { plate, type, fontStyle, blue, red } from './instruments.mjs'
+import { glass, hairBar, plate, type, fontStyle, blue, red } from './instruments.mjs'
 import { glyph, weaponMark } from './weapon-readout.mjs'
+import { normalizeLocale } from './locale.mjs'
+import { translate } from './locale-translate.mjs'
 
 const white = '#f5fdff'
-const NAVY = 'rgba(4,19,32,0.94)'
+const GLASS_FILL = 'rgba(8,22,36,0.72)'
+const GLASS_RIM = 'rgba(154,228,255,0.28)'
 const RULE = 'rgba(255,255,255,0.16)'
 const TRACK = 'rgba(255,255,255,0.14)'
 const MUTED = '#c3deec'
+const resolveDebriefLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
 export function debriefRect(w, h, report, touch = false) {
   const pad = 10
@@ -54,20 +58,24 @@ function pilotSignature(g, pilotName, bot, x, y, w, color, compact) {
 }
 
 function drawBar(g, x, y, w, frac) {
-  plate(g, x, y, w, 4, TRACK, 2)
-  if (frac > 0) plate(g, x, y, Math.max(2, w * frac), 4, blue, 2)
+  hairBar(g, x, y, w, 4, frac, blue, TRACK, true)
 }
 
 export function drawDebrief(g, w, h, remaining, report, zh = false, touch = false) {
-  const { x, y, w: bw, h: bh, compact, slant } = debriefRect(w, h, report, touch)
+  const code = resolveDebriefLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const { x, y, w: bw, h: bh, compact } = debriefRect(w, h, report, touch)
   const sec = Math.max(0, Number.isFinite(remaining) ? remaining : 0)
   const frac = Math.min(1, sec / respawnDelay)
   const timer = (Math.ceil(sec * 10 - 1e-7) / 10).toFixed(1)
-  const redeploy = zh ? '重新出擊' : 'REDEPLOY'
+  const redeploy = tr('REDEPLOY', '重新出擊')
 
   g.save()
-  plate(g, x, y, bw, bh, NAVY, slant)
-  plate(g, x, y, 4, bh, report ? red : blue, slant)
+  glass(g, x, y, bw, bh, compact ? 14 : 18, GLASS_FILL, GLASS_RIM, true)
+  if (g.fillRect) {
+    g.fillStyle = report ? red : blue
+    g.fillRect(x + 2, y + 12, 3, Math.max(12, bh - 24))
+  }
 
   if (!report) {
     const cx = x + bw / 2
@@ -78,10 +86,10 @@ export function drawDebrief(g, w, h, remaining, report, zh = false, touch = fals
     return
   }
 
-  const by = zh ? '擊破者' : 'ELIMINATED BY'
+  const by = tr('ELIMINATED BY', '擊破者')
   const dmg = Number.isFinite(report.final) ? Math.max(0, Math.round(report.final)) : 0
-  const hit = dmg ? `${zh ? '最後一擊' : 'FINAL HIT'}  ${dmg}` : ''
-  const wpn = weaponMark(report.weapon, report.role, zh)
+  const hit = dmg ? `${tr('FINAL HIT', '最後一擊')}  ${dmg}` : ''
+  const wpn = weaponMark(report.weapon, report.role, code)
   const pilot = report.name
 
   if (compact) {

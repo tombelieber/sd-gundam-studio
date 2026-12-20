@@ -336,3 +336,37 @@ test('room-chat renders structured room-state events, XSS safety, 7 locales, ded
   assert.equal(log.children.length, 0)
   assert.equal(statusBar.hidden, true)
 })
+
+test('room-chat skips auto-focus on coarse touch pointers', async t => {
+  const hooks = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default '.rchat-root{}'", shortCircuit: true}
+    }
+  })
+  t.after(() => hooks.deregister())
+
+  const {doc} = createFakeDom()
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const prevWin = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  t.after(() => {
+    if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc)
+    else delete globalThis.document
+    if (prevWin) Object.defineProperty(globalThis, 'window', prevWin)
+    else delete globalThis.window
+  })
+  globalThis.document = doc
+  globalThis.window = {matchMedia: q => ({matches: false, media: q})}
+
+  const {createRoomChat} = await import('./room-chat.mjs')
+  const mount = doc.createElement('div')
+  const chat = createRoomChat(mount, {lang: 'en', onSend() {}})
+  t.after(() => chat.dispose())
+  const {input} = chat.getElements()
+  let focused = 0
+  input.focus = () => { focused++ }
+  chat.open()
+  assert.equal(chat.isOpen(), true)
+  assert.equal(focused, 0, 'coarse touch devices must not auto-focus chat input on open')
+  chat.close()
+})

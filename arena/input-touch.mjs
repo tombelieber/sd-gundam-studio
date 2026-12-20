@@ -1,5 +1,7 @@
 import styles from './input-touch.css'
 import {banks, stick} from './input-state.mjs'
+import {normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
 
 const icons = {
   menu: ['Menu', 'M8 5v14M16 5v14'],
@@ -58,7 +60,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
   const thumb = stickZone.firstElementChild
   const keys = Object.fromEntries([...hud.querySelectorAll('button')].map(el => [el.dataset.action, el]))
   const pointers = new Map()
-  let stickId, selected, bank, cover, stow, zh
+  let stickId, selected, bank, cover, stow, curLang = 'en'
   function toggle(name, active) {
     state.action(name + '-switch', name, active)
     keys[name].setAttribute('aria-pressed', String(active))
@@ -181,13 +183,16 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     hud.addEventListener(type, e => e.preventDefault(), {signal})
   }
   const coarse = matchMedia('(any-pointer: coarse), (pointer: coarse)')
+  function tr(en, zhText) {
+    return translate(en, zhText, curLang)
+  }
   function sync() {
     if (hud.hidden) return
     if (cover !== state.cover) {
       cover = state.cover
-      const side = (zh ? ['', '左', '右', '雙'] : ['', 'L', 'R', 'LR'])[cover]
+      const side = tr(['', 'L', 'R', 'LR'], ['', '左', '右', '雙'])[cover]
       keys.cover.querySelector('span').textContent = side
-      keys.cover.setAttribute('aria-label', (zh ? chinese.cover : icons.cover[0]) + ' · ' + side)
+      keys.cover.setAttribute('aria-label', tr(icons.cover[0], chinese.cover) + ' · ' + side)
     }
     if (stow !== state.stow) {
       stow = state.stow
@@ -197,12 +202,12 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     selected = state.weapon
     bank = state.bank
     keys.bank.querySelector('span').textContent = 'ABC'[bank]
-    keys.bank.setAttribute('aria-label', (zh ? chinese.bank : icons.bank[0]) + ' · ' + 'ABC'[bank])
+    keys.bank.setAttribute('aria-label', tr(icons.bank[0], chinese.bank) + ' · ' + 'ABC'[bank])
     banks[bank].forEach((id, index) => {
       const button = keys[index + 1]
       button.dataset.weapon = id
       button.querySelector('path').setAttribute('d', icons[id][1])
-      button.setAttribute('aria-label', (index + 1) + ' · ' + (zh ? chinese[id] : icons[id][0]))
+      button.setAttribute('aria-label', (index + 1) + ' · ' + tr(icons[id][0], chinese[id]))
       button.setAttribute('aria-pressed', String(id === selected))
     })
   }
@@ -221,14 +226,14 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
       hud.classList.toggle('pilot-pvp', !!pvp)
       hud.classList.toggle('pilot-free', flight)
       hud.classList.toggle('pilot-online', !!online)
-      zh = document.documentElement.lang.startsWith('zh')
+      curLang = normalizeLocale(document.documentElement.lang) || 'en'
       bank = cover = undefined
       for (const button of hud.querySelectorAll('button')) {
         const {action} = button.dataset
-        const label = action === 'score' && flight && online ? (zh ? '房間' : 'Room') : (zh ? chinese[action] : icons[action][0])
+        const label = action === 'score' && flight && online ? tr('Room', '房間') : tr(icons[action][0], chinese[action])
         button.setAttribute('aria-label', label)
       }
-      stickZone.setAttribute('aria-label', zh ? '移動' : 'Move')
+      stickZone.setAttribute('aria-label', tr('Move', '移動'))
       hud.hidden = !coarse.matches && !(innerWidth < 768 && navigator.maxTouchPoints)
       sync()
       document.documentElement.classList.toggle('pilot-touch', !hud.hidden)

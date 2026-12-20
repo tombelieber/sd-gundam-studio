@@ -26,6 +26,8 @@ const titles={
   k11:['Victoria Dockside','尖沙咀海濱'],wheel:['Observation Wheel','香港摩天輪'],hopewell:['Hopewell Centre','合和中心']
 }
 function bearing(g,w,h,p,cam,zh){
+  const code=typeof zh==='string'?(normalizeLocale(zh)||'en'):(zh?'zh-HK':'en')
+  const isZh=isZhLocale(code)
   let aim=.26,hasChosen=false
   for(const b of landmarks){
     v.set(b.x,b.h+1,b.z).project(cam)
@@ -46,7 +48,8 @@ function bearing(g,w,h,p,cam,zh){
   g.strokeStyle=blue;g.lineWidth=1.5
   g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,cy+offset);g.stroke()
   plate(g,cx-2,cy-2,4,4,blue,0)
-  const label=titles[b.key][+zh]+'   '+d+' m'
+  const title=translate(titles[b.key][0],titles[b.key][1],code)
+  const label=(isZh||code==='en'?title:title)+'   '+d+' m'
   g.font='700 15px Drive, "PingFang HK", sans-serif'
   let measured=labelWidthCache.get(label)
   if(measured===undefined){
@@ -55,7 +58,7 @@ function bearing(g,w,h,p,cam,zh){
     labelWidthCache.set(label,measured)
   }
   const len=Math.min(w*.72,measured+23)
-  plate(g,cx-len/2-2,cy+offset-14,len,27,ink)
+  glass(g,cx-len/2,cy+offset-14,len,27,13.5,'rgba(6,20,34,0.68)','rgba(148,228,255,0.28)',false)
   type(g,label,cx,cy+offset,15,blue,'center',len-14)
   g.restore()
 }
@@ -184,16 +187,16 @@ function touchLayout(w,h,cockpit){
 }
 // In short portrait view the right thumb reaches the usual radar lane.
 // Use the space beside the clock, using the measured button position.
-export function radarLayout(w,h,pad,safe,touch,flight,guard){
+export function radarLayout(w,h,pad,safe,touch,flight,guard,safeRight=0){
   let radius=Math.round(clamp(Math.min(w*.052,h*.083),35,88))
   const below=(w<510||touch&&(w<640||h>w))&&!flight
   let top=Math.max(pad,below?80:0)+safe
-  if(guard&&guard.width&&guard.right>w-pad-radius*2-5&&guard.top<top+radius*2+5){
+  const rX=w-pad-safeRight-radius
+  if(guard&&guard.width&&guard.right>rX-radius-5&&guard.top<top+radius*2+5){
     top=Math.max(safe,Math.min(safe+pad,guard.top-65))
     radius=Math.min(radius,Math.max(1,Math.floor((guard.top-5-top)*.5)))
   }
-  const rX=w-pad-radius
-  return {rX,rY:top+radius,radius,right:top-safe>65?w-8:rX-radius-8}
+  return {rX,rY:top+radius,radius,right:top-safe>65?w-safeRight-8:rX-radius-8}
 }
 
 export function hud(canvas,mapZoom=createMapZoom()){
@@ -253,9 +256,14 @@ export function hud(canvas,mapZoom=createMapZoom()){
     }
     g.clearRect(0,0,w,h)
     const stop = me.hp ? course(state, track.active) : null
+    const insets=opts?.safeInsets||null
+    const safe=Number.isFinite(insets?.top)?insets.top:(opts?.safe||0)
+    const safeRight=Number.isFinite(insets?.right)?insets.right:0
+    const safeLeft=Number.isFinite(insets?.left)?insets.left:0
+    const safeBottom=Number.isFinite(insets?.bottom)?insets.bottom:0
     if(opts.clean&&flight){
       if(mapZoom.open){
-        const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe:opts.safe||0,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
+        const res=map.drawFullMap(g,state,me,w,h,mapZoom,code,{now:t,safe,safeLeft,safeRight,safeBottom,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
         lastFullMapViewport=res?.viewport??null
       }else lastFullMapViewport=null
       return
@@ -269,29 +277,28 @@ export function hud(canvas,mapZoom=createMapZoom()){
     }
     if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
-    sights.draw(g,state,me,camera,events,dt,t,lang,opts)
-    const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh})
-    if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,zh)
-    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,zh,opts.reduced)
+    sights.draw(g,state,me,camera,events,dt,t,code,opts)
+    const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
+    if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,code)
+    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,code,opts.reduced)
     else if(me.hp>0&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
       const since = t - sniperEquipAt
       if (since >= 0 && since < 6.5) {
         const a = Math.min(1, since / 0.25) * Math.min(1, (6.5 - since) / 0.8)
-        drawSniperPrompt(g, w, h, a, zh, touch, !!opts.reduced, t)
+        drawSniperPrompt(g, w, h, a, code, touch, !!opts.reduced, t)
       }
     }
     if(me.hp>0&&opts.cockpit&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code)
-    track.draw(g,lang)
-    if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)
+    track.draw(g,code)
+    if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, code)
     g.save()
     g.textBaseline='middle'
-    const safe=opts.safe||0
     if(!touch)layout=null
     else if(!layout||layout.cockpit!==opts.cockpit||(!layout.keys&&me.hp)){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
     }
-    const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard)
-    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, zh?'zh-HK':'en', stop, {now:t,mapZoom,reduced:!!opts.reduced})
+    const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight)
+    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, code, stop, {now:t,mapZoom,reduced:!!opts.reduced})
     let miniRosterBox = null
     if (opts.online) {
       const curCount = state.flight
@@ -305,8 +312,8 @@ export function hud(canvas,mapZoom=createMapZoom()){
         const miniRight = rX + radius
         const miniTop = (!track.active || w > 610) ? rY + radius + (small ? 7 : 10) : pad + safe
         let miniMaxBottom = touch
-          ? h - pad - 54
-          : (opts.cockpit && opts.cockpitConsole ? h * consoleTop - 10 : h - pad - 108 * scale)
+          ? h - pad - safeBottom - 54
+          : (opts.cockpit && opts.cockpitConsole ? h * consoleTop - 10 : h - pad - safeBottom - 108 * scale)
         if (touch) {
           const laneLeft = miniRight - (w < 360 ? 128 : 164)
           for (const rect of [layout?.guard, layout?.fire, layout?.keys]) {
@@ -315,34 +322,34 @@ export function hud(canvas,mapZoom=createMapZoom()){
             }
           }
         }
-        miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, zh, touch, pulse)
+        miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, code, touch, pulse)
       }
     } else {
       prevRoomCount = 0
       rosterPulseAt = -Infinity
     }
-    const left=touch?Math.max(8,layout.left):w<530?0:pad+106
+    const left=touch?Math.max(8+safeLeft,layout.left):w<530?safeLeft:pad+safeLeft+106
     const gauge=Math.min(scale,(right-left)/328)
     const cx=clamp(w/2,left+164*gauge,right-164*gauge)
     const clockX=flight?right:cx-164*gauge
     let compassBox=null
     if(!flight){
-      fit(g,cx,Math.min(22,h*.022)+safe,gauge,()=>clock(g,state,me,zh))
+      fit(g,cx,Math.min(22,h*.022)+safe,gauge,()=>clock(g,state,me,code))
     }else if(!touch||right-left>=220){
-      compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,zh,stop,me)
+      compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,code,stop,me)
     }
-    const menuY=(clockX<pad+98?80:pad)+safe
-    const ctrl=!touch?drawTopControls(g,pad,menuY,opts,state,code,w<1100):{width:0,height:0}
-    const meterX=touch?Math.max(left+3,pad):pad+ctrl.width+10
-    const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad)+151
+    const menuY=(clockX<pad+safeLeft+98?80:pad)+safe
+    const ctrl=!touch?drawTopControls(g,pad+safeLeft,menuY,opts,state,code,w<1100):{width:0,height:0}
+    const meterX=touch?Math.max(left+3,pad+safeLeft):pad+safeLeft+ctrl.width+10
+    const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad+safeLeft)+151
     const tools=layout?.tools
     const vertical=tools&&tools.height>100
-    const x=vertical?tools.right+8:inline?meterX:pad
+    const x=vertical?tools.right+8:inline?meterX:pad+safeLeft
     const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6
     // The short landscape deck reserves a gap below the stick, beside the weapon row.
-    const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-5)/150):0
-    if(dock>0)fit(g,pad,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,zh))
-    else metrics(g,x,y,state,opts,zh)
+    const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-safeLeft-5)/150):0
+    if(dock>0)fit(g,pad+safeLeft,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,code))
+    else metrics(g,x,y,state,opts,code)
     const feedY=Math.max(inline?menuY+ctrl.height+10:y+(opts.diagnostics?58:32),60+safe)
     for(const e of events){
       if(e.type!=='kill')continue
@@ -352,13 +359,14 @@ export function hud(canvas,mapZoom=createMapZoom()){
       feed.length=Math.min(4,feed.length)
     }
     while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()
-    if(!small&&!(touch&&tall))drawKillFeed(g,feed,pad,feedY,me,state,t,zh)
+    const compactFeed=small||(touch&&tall)
+    drawKillFeed(g,feed,pad+safeLeft,compactFeed?feedY+2:feedY,me,state,t,code,{compact:compactFeed,maxRows:compactFeed?2:4,maxWidth:compactFeed?Math.min(220,w-pad*2-safeLeft-safeRight-12):252})
     if (!me.hp) {
       g.fillStyle = '#130e1c40'
       g.fillRect(0, 0, w, h)
-      drawDebrief(g, w, h, me.respawn, opts.loss, zh, touch)
+      drawDebrief(g, w, h, me.respawn, opts.loss, code, touch)
       if (mapZoom.open) {
-        const res = map.drawFullMap(g, state, me, w, h, mapZoom, zh ? 'zh-HK' : 'en', { now: t, safe, stop, photo: opts.photo, reduced: !!opts.reduced, touch })
+        const res = map.drawFullMap(g, state, me, w, h, mapZoom, code, { now: t, safe, safeLeft, safeRight, safeBottom, stop, photo: opts.photo, reduced: !!opts.reduced, touch })
         lastFullMapViewport = res?.viewport ?? null
       } else {
         lastFullMapViewport = null
@@ -372,51 +380,56 @@ export function hud(canvas,mapZoom=createMapZoom()){
     const compactY=y+(opts.diagnostics?56:31)
     if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh,stacked?compactY+104:0)
     else if(edge<10){
-      plate(g,w/2-102,h*.29,200,28,ink)
-      type(g,translate('AIRSPACE LIMIT • TURN BACK','空域邊界，請轉向',code),w/2,h*.29+14,15,gold)
+      glass(g,w/2-112,h*.29,224,28,14,'rgba(8,22,36,0.68)','rgba(255,212,100,0.48)',false)
+      type(g,translate('AIRSPACE LIMIT • TURN BACK','空域邊界，請轉向',code),w/2,h*.29+14,14,gold,'center',208)
     }
     const compactCockpit=opts.cockpit&&opts.cockpitConsole&&w<900
     const blocked = stop ? [layout?.tools, layout?.keys, layout?.fire, layout?.guard, layout?.stick].filter(Boolean) : null
     const reserve = stop ? (left, top, width, height) => blocked.push({ left, top, right: left + width, bottom: top + height }) : null
     if (reserve) {
       if (!track.active || w > 610) reserve(rX - radius - 4, rY - radius - 4, (radius + 4) * 2, (radius + 4) * 2)
-      if (!touch) reserve(pad, menuY, ctrl.width + 6, ctrl.height)
+      if (!touch) reserve(pad + safeLeft, menuY, ctrl.width + 6, ctrl.height)
       if (compassBox) blocked.push(compassBox)
       if (miniRosterBox) blocked.push(miniRosterBox)
       const netH = opts.diagnostics ? 52 : 27
-      if (dock > 0) reserve(pad, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
+      if (dock > 0) reserve(pad + safeLeft, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
       else reserve(x, y, 150, netH)
     }
+    let showStandaloneAutoHeal=false
     if(stacked){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
-      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,zh,cruising,opts,true))
+      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,code,cruising,opts,true))
       reserve?.(Math.max(x, tools.right + 8), compactY, 152, 84)
+      showStandaloneAutoHeal=true
     }else if(touch||w<550||compactCockpit){
-      const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65,s:Math.min(1,(w-24)/296)}
-      fit(g,box.x,box.y,box.s,()=>compact(g,me,zh,cruising,opts))
+      const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65-safeBottom,s:Math.min(1,(w-24)/296)}
+      fit(g,box.x,box.y,box.s,()=>compact(g,me,code,cruising,opts))
       reserve?.(box.x - 146 * box.s, box.y, 292 * box.s, 41 * box.s)
+      showStandaloneAutoHeal=true
     }else{
-      const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad)/332):scale
-      fit(g,pad,h-pad,size,()=>cruising?velocity(g,me,weather,zh):armor(g,me,zh,t,trail,opts))
+      const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad-safeLeft)/332):scale
+      fit(g,pad+safeLeft,h-pad-safeBottom,size,()=>cruising?velocity(g,me,weather,code):armor(g,me,code,t,trail,opts))
       if(!(opts.cockpit&&opts.cockpitConsole)){
-        fit(g,w/2,h-pad-46*size,size,()=>ultRing(g,me,zh,t,opts.reduced))
+        fit(g,w/2,h-pad-safeBottom-46*size,size,()=>ultRing(g,me,code,t,opts.reduced))
       }
-      fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts,t))
-      reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
+      fit(g,w-pad-safeRight,h-pad-safeBottom,size,()=>weapons(g,me,code,opts,t))
+      reserve?.(0, h - pad - safeBottom - 104 * scale, w, pad + safeBottom + 104 * scale)
+      showStandaloneAutoHeal=cruising
     }
-    if(me.hp>0&&me.autoHealing&&me.hp<me.maxHp){
-      drawAutoHealBadge(g,me,w,h,t,zh,{scale,touch,reduced:!!opts.reduced})
+    if(showStandaloneAutoHeal&&me.hp>0&&me.autoHealing&&me.hp<me.maxHp){
+      const ahY=touch&&layout?.y?Math.max(safe+54,layout.y-28):undefined
+      drawAutoHealBadge(g,me,w,h,t,code,{scale,touch,reduced:!!opts.reduced,y:ahY,safeBottom})
     }
     if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,code,opts.reduced)
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
     if(!touch&&!compactCockpit&&!mapZoom.open){
-      const hintY=opts.cockpit&&opts.cockpitConsole?h*consoleTop:h-pad-106*scale
-      hints(g,w,h,pad,hintY,age,scale,flight,zh,opts,me.stow,true)
+      const hintY=opts.cockpit&&opts.cockpitConsole?h*consoleTop:h-pad-safeBottom-106*scale
+      hints(g,w,h,pad,hintY,age,scale,flight,code,opts,me.stow,true)
     }
     if(mapZoom.open){
-      const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
+      const res=map.drawFullMap(g,state,me,w,h,mapZoom,code,{now:t,safe,safeLeft,safeRight,safeBottom,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
       lastFullMapViewport=res?.viewport??null
     }else{
       lastFullMapViewport=null

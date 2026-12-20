@@ -13,6 +13,10 @@ import { SNIPER_STEALTH_TAG_RANGE, isStealthSniping } from './sniper-scope.mjs'
 import { paintHills } from './chart-relief.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 import { glass, traceRoundRect, type } from './instruments.mjs'
+import { isZhLocale, normalizeLocale } from './locale.mjs'
+import { translate } from './locale-translate.mjs'
+
+const resolveRadarLang = (lang) => normalizeLocale(lang) || 'en'
 import {
   MAP_ZOOM_MIN,
   MAP_ZOOM_MAX,
@@ -447,7 +451,7 @@ function bezel(g, r, yaw, lang) {
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   g.font = '700 10px system-ui,sans-serif'
-  g.fillText(lang === 'zh-HK' ? '北' : 'N', nx, ny)
+  g.fillText(translate('N', '北', resolveRadarLang(lang)), nx, ny)
 }
 
 function addLimitsSubpath(g, limits, ox, oy, scale) {
@@ -840,9 +844,11 @@ function drawFullMapScaleBar(g, layout, scale) {
   const barW = Math.max(32, Math.min(132, Math.round(distM * pxPerM)))
   const pad = layout.compact ? 10 : 14
   const rightX = layout.frame.x + layout.frame.width - pad
-  const bottomY = layout.compact
-    ? layout.legend.y - 10
-    : layout.frame.y + layout.frame.height - pad - 34
+  const bottomY = layout.shortLandscape
+    ? layout.frame.y + layout.frame.height - pad - 10
+    : layout.compact
+      ? layout.legend.y - 10
+      : layout.frame.y + layout.frame.height - pad - 34
 
   const bx = rightX - barW
   const by = bottomY
@@ -923,7 +929,7 @@ export function radar() {
     drawMinimapContacts(ctx, state, me, r - 4, scale, yaw, now, reduced)
     ctx.restore()
     if (zoomMult > 1.15 && r >= 36) {
-      const tag = lang === 'zh-HK' ? '廣域' : 'WIDE'
+      const tag = translate('WIDE', '廣域', resolveRadarLang(lang))
       glass(ctx, -18, r - 17, 36, 12, 6, 'rgba(6, 24, 40, 0.72)', 'rgba(130, 232, 255, 0.42)', false)
       type(ctx, tag, 0, r - 11, 8.5, ally, 'center', 32)
     }
@@ -947,10 +953,18 @@ export function radar() {
 
   function drawFullMap(ctx, state, me, width, height, mapZoom, lang = 'en', opts = null) {
     if (!ctx || !state || !me || !(width > 0) || !(height > 0)) return null
-    const zh = lang === 'zh-HK'
+    const code = resolveRadarLang(lang)
+    const tr = (en, zhText) => translate(en, zhText, code)
+    const zh = isZhLocale(code)
     const now = Number.isFinite(opts?.now) ? opts.now : (state.time || 0)
     const reduced = Boolean(opts?.reduced)
-    const layout = computeFullMapLayout(width, height, { safe: opts?.safe || 0, touch: !!opts?.touch })
+    const layout = computeFullMapLayout(width, height, {
+      safe: opts?.safe || 0,
+      safeLeft: opts?.safeLeft || 0,
+      safeRight: opts?.safeRight || 0,
+      safeBottom: opts?.safeBottom || 0,
+      touch: !!opts?.touch
+    })
     lastFullMapLayout = layout
     if (mapZoom && typeof mapZoom === 'object') {
       try { mapZoom.lastLayout = layout } catch { /* read-only snapshot */ }
@@ -1059,21 +1073,21 @@ export function radar() {
 
     // 3. Top-Left Floating Header Capsule (Title + Live Enemy Radar Counter)
     const title = state.clash
-      ? (zh ? '尖沙咀 · 戰術地圖' : 'TSIM SHA TSUI · TACTICAL MAP')
+      ? tr('TSIM SHA TSUI · TACTICAL MAP', '尖沙咀 · 戰術地圖')
       : state.pvp
-        ? (zh ? '維多利亞港 · PVP 雷達地圖' : 'VICTORIA HARBOUR · PVP RADAR')
+        ? tr('VICTORIA HARBOUR · PVP RADAR', '維多利亞港 · PVP 雷達地圖')
         : peaceful
-          ? (zh ? '維多利亞港 · 飛行地圖' : 'VICTORIA HARBOUR · FLIGHT MAP')
-          : (zh ? '維多利亞港 · 戰術雷達' : 'VICTORIA HARBOUR · TACTICAL MAP')
+          ? tr('VICTORIA HARBOUR · FLIGHT MAP', '維多利亞港 · 飛行地圖')
+          : tr('VICTORIA HARBOUR · TACTICAL MAP', '維多利亞港 · 戰術雷達')
     const countText = peaceful
-      ? (zh ? `${contacts.neutralCount + 1} 名機師` : `${contacts.neutralCount + 1} PILOTS`)
-      : (zh ? `${contacts.enemyCount} 名敵機` : `${contacts.enemyCount} ${contacts.enemyCount === 1 ? 'ENEMY' : 'ENEMIES'}`)
+      ? `${contacts.neutralCount + 1} ${tr('PILOTS', '名機師')}`
+      : `${contacts.enemyCount} ${tr(contacts.enemyCount === 1 ? 'ENEMY' : 'ENEMIES', '名敵機')}`
 
-    const headerPillW = Math.min(layout.header.width, layout.compact ? 256 : 420)
+    const headerPillW = Math.min(layout.header.width, layout.narrow ? layout.header.width : layout.compact ? 290 : 420)
     glass(ctx, layout.header.x, layout.header.y, headerPillW, layout.header.height, 14, 'rgba(8, 26, 42, 0.72)', 'rgba(160, 232, 255, 0.28)', true)
-    const badgeW = layout.compact ? 84 : 106
-    const titleMaxW = Math.max(80, headerPillW - badgeW - 26)
-    type(ctx, title, layout.header.x + 14, layout.header.y + layout.header.height * 0.5, layout.compact ? 12 : 14, pearl, 'left', titleMaxW, true)
+    const badgeW = layout.narrow ? 72 : layout.compact ? 84 : 106
+    const titleMaxW = Math.max(64, headerPillW - badgeW - 24)
+    type(ctx, layout.narrow ? tr('TACTICAL MAP', '戰術地圖') : title, layout.header.x + 12, layout.header.y + layout.header.height * 0.5, layout.narrow ? 11.5 : layout.compact ? 12 : 14, pearl, 'left', titleMaxW, true)
 
     // Live threat / pilot pill on right side of header
     const badgeX = layout.header.x + headerPillW - badgeW - 8
@@ -1171,8 +1185,8 @@ export function radar() {
     drawFullMapScaleBar(ctx, layout, viewport.scale)
     if (!layout.compact) {
       const hint = opts?.touch
-        ? (zh ? '雙指縮放 · 拖曳平移 · M 關閉' : 'Pinch Zoom · Drag Pan · M Close')
-        : (zh ? '滾輪縮放 · 拖曳平移 · +/- · M 關閉' : 'Scroll Zoom · Drag Pan · +/- · M Close')
+        ? tr('Pinch Zoom · Drag Pan · Tap ✕', '雙指縮放 · 拖曳平移 · 輕觸 ✕')
+        : tr('Scroll Zoom · Drag Pan · +/- · M Close', '滾輪縮放 · 拖曳平移 · +/- · M 關閉')
       const hintW = Math.min(280, Math.max(180, layout.frame.width - leg.width - 48))
       const hx = layout.frame.x + layout.frame.width - 14 - hintW
       const hy = leg.y + 3

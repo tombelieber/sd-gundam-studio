@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" style="touch-action:manipulation;touch-action:pan-x pan-y">
+<html lang="en" style="touch-action:manipulation">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -74,6 +74,7 @@
       window.firstPlay=!navigator.serviceWorker.controller
       window.gameWorker=navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>null)
     }
+    addEventListener('gesturestart',e=>e.preventDefault(),{passive:false})
   </script>
   <style>/*ARENA_CSS*/</style>
 </head>

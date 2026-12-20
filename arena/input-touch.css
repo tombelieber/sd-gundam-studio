@@ -81,29 +81,36 @@
   display: flex;
 }
 .pilot-controls .pilot-tools button {
-  width: clamp(30px,5.2vw,34px);
-  height: 40px;
-  background: #081a2c80;
+  width: clamp(36px,6vw,44px);
+  height: 44px;
+  background: linear-gradient(155deg, rgba(16,38,58,0.68), rgba(6,18,30,0.78));
   border: 0;
   border-radius: 0;
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.16);
 }
 .pilot-tools button:first-child { border-radius: 14px 0 0 14px }
 .pilot-tools button:last-child { border-radius: 0 14px 14px 0 }
 .pilot-weapons {
   left: 50%;
   bottom: var(--bottom);
-  transform: translateX(-50%) skewX(-8deg);
+  transform: translateX(-50%);
   display: flex;
-  gap: 3px;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(14,34,54,0.52), rgba(5,15,26,0.64));
+  border: 1px solid rgba(154,228,255,0.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 8px 22px rgba(0,8,20,0.34);
 }
 .pilot-controls .pilot-weapons button {
   position: relative;
-  border-radius: 5px;
-  border-color: #d9f3ff78;
-  width: clamp(34px, 6.1vw, 48px);
+  border-radius: 12px;
+  border-color: rgba(180,232,255,0.24);
+  background: rgba(255,255,255,0.06);
+  width: clamp(38px, 6.4vw, 48px);
+  height: 44px;
 }
-.pilot-weapons button > * { transform: skewX(8deg) }
+.pilot-weapons button > * { transform: none }
 .pilot-weapons button > span {
   position: absolute;
   left: 4px;
@@ -138,17 +145,17 @@
 .pilot-actions {
   right: var(--right);
   bottom: var(--bottom);
-  width: calc(var(--size) * 3.48);
-  height: calc(var(--size) * 3.15);
+  width: calc(var(--size) * 3.85);
+  height: calc(var(--size) * 3.55);
 }
 .pilot-actions button { position: absolute }
 .pilot-actions [data-action="jump"] { right: 0; top: 0 }
 .pilot-actions [data-action="dive"] { right: 0; bottom: 0 }
-.pilot-actions [data-action="boost"] { right: 59%; bottom: 0 }
-.pilot-actions [data-action="lock"] { left: 0; top: 4% }
+.pilot-actions [data-action="boost"] { left: 0; bottom: 0 }
+.pilot-actions [data-action="lock"] { left: 0; top: 2% }
 .pilot-controls [data-action="fire"] {
   right: 29%;
-  top: 25%;
+  top: 18%;
   width: calc(var(--size) * 1.55);
   height: calc(var(--size) * 1.55);
   border: 2px solid #effbffdf;
@@ -167,12 +174,18 @@
 }
 .pilot-free [data-action="ping"], .pilot-free:not(.pilot-online) [data-action="score"], .pilot-free:not(.pilot-pvp) [data-action="lock"] { display: none }
 .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 14px 14px 0 }
+@media (max-width: 640px) {
+  body:has(.rchat-root.is-open) .pilot-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 @media (orientation: portrait) {
   .pilot-controls { --size: 44px; --pad: 12px }
-  .pilot-controls .pilot-weapons button { width: 43px }
-  .pilot-controls .pilot-tools button { width: 40px }
+  .pilot-controls .pilot-weapons button { width: 42px }
+  .pilot-controls .pilot-tools button { width: 44px; height: 44px }
   .pilot-defense { bottom: calc(var(--bottom) + 164px) }
-  .pilot-actions, .pilot-controls .pilot-stick { bottom: calc(var(--bottom) + 54px) }
+  .pilot-actions, .pilot-controls .pilot-stick { bottom: calc(var(--bottom) + 56px) }
   .pilot-controls .pilot-tools { flex-direction: column; top: max(72px, env(safe-area-inset-top)) }
   .pilot-tools button:first-child { border-radius: 14px 14px 0 0 }
   .pilot-tools button:last-child, .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 0 14px 14px }
@@ -181,15 +194,15 @@
   .pilot-defense {
     left: auto;
     right: var(--right);
-    bottom: calc(var(--bottom) + 253px);
+    bottom: calc(var(--bottom) + 258px);
     flex-direction: column;
   }
 }
 @media (max-height: 390px) and (orientation: landscape) {
   .pilot-controls { --size: 42px; --pad: 10px }
   .pilot-controls .pilot-tools { top: max(10px, env(safe-area-inset-top)); flex-direction: row }
-  .pilot-controls .pilot-tools button { width: clamp(30px,5.2vw,34px) }
-  .pilot-controls .pilot-weapons button { width: clamp(34px,6.1vw,44px) }
+  .pilot-controls .pilot-tools button { width: clamp(34px,5.6vw,40px); height: 40px }
+  .pilot-controls .pilot-weapons button { width: clamp(34px,6.1vw,44px); height: 40px }
   .pilot-defense { bottom: calc(var(--bottom) + 106px) }
   .pilot-tools button:first-child { border-radius: 14px 0 0 14px }
   .pilot-tools button:last-child, .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 14px 14px 0 }
