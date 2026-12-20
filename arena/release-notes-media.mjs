@@ -7,6 +7,58 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-sniper-3d-instant-hit': Object.freeze([
+    {
+      id: 'v18-sniper-beam',
+      kind: 'compare',
+      slider: true,
+      before: M('v18-sniper-beam-before.webp'),
+      after: M('v18-sniper-beam-after.webp'),
+      title: {
+        en: '3D Volumetric Sniper Beam & Instant Impact Fireball',
+        'zh-HK': 'AAA 3D 立體狙擊光柱 & 0ms 目標火球爆裂',
+        'zh-TW': 'AAA 3D 立體狙擊光柱 & 0ms 目標火球爆裂',
+        'zh-CN': 'AAA 3D 立体狙击光柱 & 0ms 目标火球爆裂',
+        ja: '3D立体プラズマ狙撃ビーム＆0ms目標火球爆発',
+        ko: '3D 입체 플라즈마 저격 빔 & 0ms 목표 화염구 폭발',
+        th: 'ลำแสงสไนเปอร์พลาสมา 3 มิติ & ลูกไฟระเบิดทันที 0ms'
+      },
+      caption: {
+        en: 'Before: flat 2D rings floating off the lower-right lens edge. After: dense 3D volumetric plasma beam firing straight into dead-center crosshair with an immediate 3D target fireball.',
+        'zh-HK': '更新前：平面 2D 光環配右下角浮動光線。更新後：高密度 3D 立體等離子光柱由槍管直插準星正中，目標即時爆出 3D 湍流火球。',
+        'zh-TW': '更新前：平面 2D 光環配右下角浮動光線。更新後：高密度 3D 立體電漿光柱由槍管直射準星中央，目標即時炸出 3D 湍流火球。',
+        'zh-CN': '更新前：平面 2D 光环配右下角浮动光线。更新后：高密度 3D 立体等离子光柱由枪管直射准星中央，目标即时炸出 3D 湍流火球。',
+        ja: '改善前：平面2Dリングが画面右下に浮いていた。改善後：3D立体プラズマ光柱が照準中央へ一直線に走り、目標に即座に3D火球が炸裂。',
+        ko: '이전: 우측 하단에 떠 보이던 평면 2D 링. 이후: 3D 입체 플라즈마 빔이 조준점 중앙으로 직진하며 목표에 즉시 3D 화염구가 폭발합니다.',
+        th: 'ก่อนหน้า: วงแหวนแบน 2 มิติลอยอยู่มุมขวาล่าง หลังอัปเดต: ลำแสงพลาสมา 3 มิติพุ่งตรงเข้ากลางเป้าพร้อมลูกไฟระเบิดบนเป้าหมายทันที'
+      }
+    },
+    {
+      id: 'v18-sniper-muzzle',
+      kind: 'compare',
+      slider: true,
+      before: M('v18-sniper-muzzle-before.webp'),
+      after: M('v18-sniper-muzzle-after.webp'),
+      title: {
+        en: 'World-Locked Rifle Muzzle (Zero Drift on Quick-Scope)',
+        'zh-HK': '世界座標實鎖槍口（瞬狙鬆鏡零彎曲甩槍）',
+        'zh-TW': '世界座標鎖定槍口（瞬狙放鏡零彎曲脫槍）',
+        'zh-CN': '世界坐标锁定枪口（瞬狙松镜零弯曲脱枪）',
+        ja: 'ワールド固定銃口（移動・瞬撃でもブレ＆ズレなし）',
+        ko: '월드 고정 총구 (이동·퀵스코프 시 휘어짐 제로)',
+        th: 'ล็อกปากกระบอกปืนตามพิกัดโลก (ไม่เบี้ยวหรือหลุดเมื่อควิกสโคป)'
+      },
+      caption: {
+        en: 'Before: moving or releasing the scope bent the afterglow away from the rifle. After: beam origin locks directly onto Strike Freedom’s real 3D right-hand linked rifle muzzle.',
+        'zh-HK': '更新前：郁鏡頭或者鬆鏡條光束會變形飄走。更新後：起點實鎖突擊自由右手 3D 合體長槍槍口，鬆鏡後依然筆直連去目標。',
+        'zh-TW': '更新前：轉動視角或放開瞄準鏡時光束會偏移彎曲。更新後：起點實鎖攻擊自由右手 3D 合體長槍槍口，放鏡後依然筆直貫穿目標。',
+        'zh-CN': '更新前：转动视角或松开瞄准镜时光束会偏移弯曲。更新后：起点实锁强袭自由右手 3D 合体长枪枪口，松镜后依然笔直贯穿目标。',
+        ja: '改善前：視点移動やスコープ解除で残光が銃からズレていた。改善後：発射位置を実銃口にロックし、解除後も一直線に目標へ伸びます。',
+        ko: '이전: 시점 이동이나 줌 해제 시 잔광이 총에서 벗어나 휘어짐. 이후: 실제 3D 총구에 기점이 고정되어 줌을 풀어도 목표까지 일직선을 유지합니다.',
+        th: 'ก่อนหน้า: ขยับกล้องหรือปล่อยสโคปแล้วลำแสงเบี้ยวหลุดจากปืน หลังอัปเดต: ล็อกจุดกำเนิดที่ปากกระบอกปืน 3 มิติจริง ลำแสงตรงเป๊ะจนถึงเป้าหมาย'
+      }
+    }
+  ]),
   '2026-12-21-tactical-social-shields': Object.freeze([
     {
       id: 'v17-shield-3p',

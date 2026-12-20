@@ -114,7 +114,7 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
 
 test('every visual diff asset exists on disk, uses compressed WebP, and stays under 250 KB', () => {
   const paths = allMediaAssetPaths()
-  assert.equal(paths.length, 25)
+  assert.equal(paths.length, 29)
   for (const p of paths) {
     assert.match(p, /^\/updates-media\/[a-z0-9-]+\.webp$/)
     const diskPath = 'publish' + p
@@ -137,26 +137,39 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.7 is the sole featured LATEST release and covers all 6 tactical, social, and shield upgrades', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-tactical-social-shields')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.7')
+test('v1.8 is the sole featured LATEST release and v1.7 preserves all 6 tactical, social, and shield upgrades', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-sniper-3d-instant-hit')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.8')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
+
+  const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enLatest, /0ms/i)
+  assert.match(enLatest, /3D volumetric plasma beam/i)
+  assert.match(enLatest, /quick-scope/i)
+  assert.match(enLatest, /world-locked/i)
+
+  const v17 = RELEASE_NOTES.find(r => r.id === '2026-12-21-tactical-social-shields')
+  assert.ok(v17)
+  assert.equal(v17.version, 'v1.7')
+  assert.equal(v17.featured, false)
+  assert.notEqual(v17.badge.en, 'LATEST')
+
   const v16 = RELEASE_NOTES.find(r => r.id === '2026-12-20-sniper-i18n')
   assert.ok(v16)
   assert.equal(v16.featured, false)
   assert.notEqual(v16.badge.en, 'LATEST')
 
-  const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
-  assert.match(enLatest, /1\.0×.*6\.0×/i)
-  assert.match(enLatest, /red enemy blips/i)
-  assert.match(enLatest, /flag/i)
-  assert.match(enLatest, /ping/i)
-  assert.match(enLatest, /text chat/i)
-  assert.match(enLatest, /8-slice/i)
-  assert.match(enLatest, /AUTO-HEAL/)
-  assert.match(enLatest, /MX2200/i)
+  const enV17 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-tactical-social-shields')).join(' ')
+  assert.match(enV17, /1\.0×.*6\.0×/i)
+  assert.match(enV17, /red enemy blips/i)
+  assert.match(enV17, /flag/i)
+  assert.match(enV17, /ping/i)
+  assert.match(enV17, /text chat/i)
+  assert.match(enV17, /8-slice/i)
+  assert.match(enV17, /AUTO-HEAL/)
+  assert.match(enV17, /MX2200/i)
 })
 
 test('key play tips cover sniper 16x/340 crit, 4-phase collapse, 100-pilot PvP, and 7 locales', () => {

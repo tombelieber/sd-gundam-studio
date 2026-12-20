@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-tactical-social-shields',
-    version: 'v1.7',
+    id: '2026-12-21-sniper-3d-instant-hit',
+    version: 'v1.8',
     date: '2026-12-21',
-    category: 'multiplayer',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Instant Sniper Hitscan, 3D Volumetric Plasma Beam & World-Locked Rifle Muzzle',
+      'zh-HK': '狙擊 0ms 即時命中 · 3D 立體等離子光柱 · 實槍口鎖定升級',
+      'zh-TW': '狙擊 0ms 即時命中 · 3D 立體電漿光柱 · 實槍口鎖定升級',
+      'zh-CN': '狙击 0ms 即时命中 · 3D 立体等离子光柱 · 实枪口锁定升级',
+      ja: 'スナイパー0ms即着弾・3D立体プラズマビーム＆銃口ワールドロック刷新',
+      ko: '저격 0ms 즉발 히트스캔 · 3D 입체 플라즈마 빔 & 총구 월드 고정 업그레이드',
+      th: 'สไนเปอร์โดนทันที 0ms · ลำแสงพลาสมา 3 มิติ · ล็อกปากกระบอกปืนสมจริง'
+    },
+    summary: {
+      en: 'Major Weapon 5 Sniper Scope feel and visual overhaul: zero-latency instant target impacts even in online rooms, true 3D volumetric plasma beam discharge with turbulent target fireballs, and a world-locked rifle muzzle that stays razor-straight when moving or quick-scoping.',
+      'zh-HK': 'Weapon 5 狙擊模式手感與視覺全面升級：線上對戰一樣實現 0ms 即時命中爆裂、換上真正 3D 立體高密度等離子光柱同目標火球，並將槍口起點鎖死喺世界座標，移動同瞬狙光束都筆直實淨。',
+      'zh-TW': 'Weapon 5 狙擊模式手感與視覺全面升級：線上對戰同樣實現 0ms 即時命中爆裂、換上真正 3D 立體高密度電漿光柱與目標火球，並將槍口起點鎖定於世界座標，移動或瞬狙時光束依然筆直俐落。',
+      'zh-CN': 'Weapon 5 狙击模式手感与视觉全面升级：线上对战同样实现 0ms 即时命中爆裂、升级真正 3D 立体高密度等离子光柱与目标火球，并将枪口起点锁定于世界坐标，移动或瞬狙时光束始终笔直扎实。',
+      ja: '武装5スナイパーの手触りと迫力を全面刷新！オンライン対戦でも0ms即着弾＆爆発エフェクトが即座に発生し、立体3Dプラズマビーム＋目標の乱流火球、さらに移動やクイックスコープでもブレないワールド固定銃口を実現しました。',
+      ko: '무장 5 저격 모드의 타격감과 비주얼을 전면 업그레이드했습니다! 온라인 대전에서도 0ms 즉발 적중과 3D 화염구 폭발이 즉시 터지며, 입체 3D 플라즈마 빔과 이동·퀵스코프 중에도 흔들리지 않는 월드 고정 총구가 적용되었습니다.',
+      th: 'อัปเกรดฟีลลิ่งและภาพสไนเปอร์อาวุธ 5 ครั้งใหญ่: ยิงโดนระเบิดทันที 0ms แม้ในห้องออนไลน์ เปลี่ยนเป็นลำแสงพลาสมา 3 มิติพร้อมลูกไฟระเบิดบนเป้าหมาย และล็อกปากกระบอกปืนตามพิกัดโลกให้ลำแสงตรงเป๊ะแม้เคลื่อนที่หรือควิกสโคป'
+    },
+    highlights: {
+      en: [
+        'Instant 0ms online hit response: scoped shots trace both rival suits and cover immediately on trigger pull, snapping the beam cleanly onto the target with zero-delay impact fireballs and synchronized hit/crit audio.',
+        'Quick-scope responsiveness: releasing right-click right as you pull left-click preserves your instant scoped shot and charge instead of falling back to a hip-fire windup.',
+        '3D volumetric plasma beam & target explosion: replaces flat 2D rings with a full 3D HDR plasma beam tuned across 2×–16× zoom (zero lens-glare washout) plus turbulent 3D fireballs, smoke, and flying debris on impact.',
+        'World-locked rifle muzzle: locks the shot origin at fire time to your under-optic barrel in 1st-person and Strike Freedom’s real 3D right-hand rifle muzzle in 3rd-person, eliminating rubber-hose beam drift.'
+      ],
+      'zh-HK': [
+        '0ms 即時命中打擊感：線上開鏡開火即時鎖定敵機同掩體，第 0 幀截停光束並即刻爆出目標火球，命中同暴擊音效零延遲同步響起。',
+        '極速瞬狙零前搖：快速開鏡開火即鬆右鍵（瞬狙）依然保留即時狙擊蓄力同 0ms 瞬發，唔會誤跌落普通腰射前搖。',
+        '3D 立體等離子光柱與爆裂：全面換上真正 3D 立體高能量電漿光束（2×–16× 自動防反光調校），命中目標即爆出 3D 湍流火球、濃煙同飛濺金屬碎片。',
+        '槍口世界座標鎖死：開火一刻即鎖死 1P 鏡下右肩槍管與 3P 真實右手合體長槍槍口，開槍後郁鏡頭或鬆鏡都零彎曲、零甩槍。'
+      ],
+      'zh-TW': [
+        '0ms 即時命中打擊感：線上開鏡開火即時偵測敵機與掩體，第 0 幀截停光束並立刻炸出目標火球，命中與暴擊音效零延遲同步觸發。',
+        '極速瞬狙零前搖：快速開鏡射擊並立即放開右鍵（瞬狙）仍會保留即時狙擊蓄力與 0ms 瞬發，不會誤落回普通腰射前搖。',
+        '3D 立體電漿光柱與爆裂：全面換上真正 3D 立體高能量電漿光束（2×–16× 自動防反光調校），命中目標立即炸出 3D 湍流火球、濃煙與飛濺碎片。',
+        '槍口世界座標鎖定：開火瞬間即鎖定 1P 鏡下右肩槍管與 3P 真實右手合體長槍槍口，射擊後轉動視角或放開瞄準鏡完全不彎曲、不脫槍。'
+      ],
+      'zh-CN': [
+        '0ms 即时命中打击感：线上开镜开火即时侦测敌机与掩体，第 0 帧截停光束并立刻炸出目标火球，命中与暴击音效零延迟同步触发。',
+        '极速瞬狙零前摇：快速开镜射击并立即松开右键（瞬狙）仍会保留即时狙击蓄力与 0ms 瞬发，不会误落回普通腰射前摇。',
+        '3D 立体等离子光柱与爆裂：全面换上真正 3D 立体高能量等离子光束（2×–16× 自动防反光调校），命中目标立即炸出 3D 湍流火球、浓烟与飞溅碎片。',
+        '枪口世界坐标锁定：开火瞬间即锁定 1P 镜下右肩枪管与 3P 真实右手合体长枪枪口，射击后转动视角或松开瞄准镜完全不弯曲、不脱枪。'
+      ],
+      ja: [
+        '0ms即着弾レスポンス：オンラインでもトリガー瞬間に敵機と遮蔽物を即時判定し、ビーム先端の着弾停止・3D火球爆発・ヒット／クリティカルSEが遅延ゼロで同時発動。',
+        'クイックスコープ対応：射撃と同時に右クリックを離す瞬撃でもチャージと即発射を維持し、腰だめ溜めに落ちません。',
+        '3D立体プラズマビーム＆目標爆発：平面リングを廃し、2×〜16×の倍率に合わせてまぶしさを抑えた立体3Dプラズマ光柱と乱流火球・黒煙・破片を実装。',
+        '銃口ワールドロック：発射瞬間の1人称鏡下バレルと3人称実銃口を空間固定し、移動やスコープ解除時のゴム引きズレを完全解消。'
+      ],
+      ko: [
+        '0ms 즉발 적중 응답: 온라인에서도 격발 즉시 적 기체와 엄폐물을 판정해 0프레임에 빔 종단·3D 화염구 폭발·타격/치명타 사운드가 지연 없이 동시 발동합니다.',
+        '퀵스코프 즉발 유지: 사격과 동시에 우클릭을 떼는 퀵스코프에서도 차지와 즉시 발사를 유지해 일반 사격 선딜로 떨어지지 않습니다.',
+        '3D 입체 플라즈마 빔 & 폭발: 평면 링을 제거하고 2×~16× 배율에 맞춰 눈부심을 억제한 3D 입체 플라즈마 빔과 난류 화염구·연기·파편을 적용했습니다.',
+        '총구 월드 고정: 발사 순간 1인칭 조준경 하단 총열과 3인칭 실제 오른손 총구에 기점을 고정해 이동·줌 해제 시 빔이 휘거나 떨어지는 현상을 완전히 없앴습니다.'
+      ],
+      th: [
+        'ยิงโดนทันที 0ms แม้ในห้องออนไลน์: ตรวจจับหุ่นศัตรูและที่กำบังทันทีที่ลั่นไก หยุดลำแสงที่ตัวเป้าหมายพร้อมระเบิดลูกไฟ 3 มิติและเสียงคริติคอลแบบไร้ดีเลย์',
+        'รองรับควิกสโคปเต็มรูปแบบ: ปล่อยคลิกขวาทันทีหลังคลิกซ้ายยังคงพลังชาร์จและการยิงทันที ไม่หลุดกลับไปติดหน่วงยิงปกติ',
+        'ลำแสงพลาสมา 3 มิติและระเบิดเต็มพลัง: แทนที่วงแหวนแบน 2 มิติด้วยลำแสงพลาสมา 3 มิติที่ปรับแสงอัตโนมัติตามซูม 2×–16× พร้อมลูกไฟ ควัน และเศษโลหะ',
+        'ล็อกปากกระบอกปืนตามพิกัดโลก: ล็อกจุดกำเนิดลำแสงที่ลำกล้องมุมมอง 1 และปากกระบอกปืนมือขวา 3 มิติจริง ไม่เบี้ยวหรือหลุดจากปืนเมื่อขยับกล้อง'
+      ]
+    },
+    tip: {
+      en: { keys: ['5', 'Hold RMB', 'LMB'], text: 'Equip Weapon 5, hold RMB to charge, snap onto a rival at any zoom (2×–16×), and click LMB — you can even release RMB immediately for crisp quick-scopes!' },
+      'zh-HK': { keys: ['5', '長按 RMB', 'LMB'], text: '揀 Weapon 5 長按右鍵蓄力，推到 4×–16× 瞄準敵機一撳左鍵即爆 3D 火球——開火即鬆右鍵玩瞬狙一樣 0ms 即時命中！' },
+      'zh-TW': { keys: ['5', '按住 RMB', 'LMB'], text: '切換 Weapon 5 按住右鍵蓄力，調整至 4×–16× 瞄準敵機點擊左鍵即刻爆出 3D 火球——射擊後立刻放開右鍵瞬狙同樣 0ms 即時命中！' },
+      'zh-CN': { keys: ['5', '长按 RMB', 'LMB'], text: '切换 Weapon 5 长按右键蓄力，调至 4×–16× 瞄准敌机点击左键立刻爆出 3D 火球——射击后立即松开右键瞬狙同样 0ms 即时命中！' },
+      ja: { keys: ['5', 'RMB長押し', 'LMB'], text: '武装5で右クリック長押しチャージ→4×〜16×で敵を狙って左クリック！撃った瞬間に右クリックを離すクイックスコープでも0ms即着弾します。' },
+      ko: { keys: ['5', 'RMB 홀드', 'LMB'], text: '무장 5에서 우클릭 홀드로 차지한 뒤 4×~16×로 적을 겨냥해 좌클릭! 격발 직후 우클릭을 떼는 퀵스코프도 0ms로 즉시 적중합니다.' },
+      th: { keys: ['5', 'กด RMB ค้าง', 'LMB'], text: 'เลือกอาวุธ 5 กดคลิกขวาค้างชาร์จ ซูม 4×–16× แล้วคลิกซ้ายระเบิดลูกไฟ 3 มิติทันที — ปล่อยคลิกขวาทำควิกสโคปก็โดนทันที 0ms!' }
+    }
+  },
+  {
+    id: '2026-12-21-tactical-social-shields',
+    version: 'v1.7',
+    date: '2026-12-21',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'TACTICAL & SOCIAL',
+      'zh-HK': '戰術與社交',
+      'zh-TW': '戰術與社交',
+      'zh-CN': '战术与社交',
+      ja: '戦術・ソーシャル',
+      ko: '전술·소셜',
+      th: 'ยุทธวิธี & โซเชียล'
     },
     title: {
       en: 'Tactical Radar Zoom, Flags & Ping, Chat, Emotes, Auto-Heal & Beam Shields',
