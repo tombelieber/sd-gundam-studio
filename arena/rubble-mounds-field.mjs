@@ -1,4 +1,5 @@
 import { chunkById, gridForId } from './chunk-layout.mjs'
+import { SINGLE_LAYER_MIN_H } from './destruction.mjs'
 import { isDynamicId } from './dynamic-destructibles.mjs'
 import { isStaticPropId } from './static-props.mjs'
 import { isRoadCraterId } from './road-craters.mjs'
@@ -129,6 +130,36 @@ function evaluateGrid(g, rows, startIdx, endIdx, out) {
       layerDamage[layer] += Math.min(1, dmg / g.hp)
     }
     if (!cuts) layerUncut[layer]++
+  }
+
+  if (ny === 1) {
+    if (layerFailed[0] * 3 < activeCols * 2) return
+    const eff = Math.min(1, layerDamage[0] / activeCols)
+    const collapsedHeight = eff * g.ch
+    const peak = Math.min(MAX_PEAK, Math.max(1.0, 0.18 * collapsedHeight))
+    const fp = buildingFootprint(g)
+    if (g.ground <= 0 && !isLand(fp.x, fp.z)) return
+    const angle = collapseTilt(g, 0, rows, fp.x, fp.z)
+    const shift = Math.min(2.2, peak * 0.2)
+    const sx = fp.x + Math.cos(angle) * shift
+    const sz = fp.z + Math.sin(angle) * shift
+    const keepOnLand = g.ground <= 0 && !isLand(sx, sz)
+    const mx = keepOnLand ? fp.x : sx
+    const mz = keepOnLand ? fp.z : sz
+    const spill = Math.min(4.2, Math.max(1.4, peak * 0.62))
+    const rx = fp.width * 0.5 + spill
+    const rz = fp.depth * 0.5 + spill
+    const boundX = Math.abs(fp.cos) * rx + Math.abs(fp.sin) * rz
+    const boundZ = Math.abs(fp.sin) * rx + Math.abs(fp.cos) * rz
+    out.push({
+      id: g.id, x: mx, z: mz, baseY: g.ground, peak, rx, rz,
+      cos: fp.cos, sin: fp.sin, boundX, boundZ,
+      a: deterministicSeed(g.id * 173 + 11) * TAU,
+      b: deterministicSeed(g.id * 173 + 29) * TAU,
+      c: deterministicSeed(g.id * 173 + 53) * TAU,
+      angle, glass: g.glass ? 1 : 0, collapsedHeight
+    })
+    return
   }
 
   // Detect full-storey upper collapse (>= 2/3 of any upper storey failed).
@@ -291,7 +322,7 @@ function deriveMounds(rows) {
     }
     let j = i + 1
     while (j < n && ordered[j][0] < g.end) j++
-    if (!g.site.kind && g.ny >= 2 && g.landmark?.key !== 'wheel') {
+    if (!g.site.kind && (g.ny >= 2 || (g.ch >= SINGLE_LAYER_MIN_H && g.site.base === undefined)) && g.landmark?.key !== 'wheel') {
       evaluateGrid(g, ordered, i, j, items)
     }
     i = j

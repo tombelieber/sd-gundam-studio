@@ -1,6 +1,8 @@
 import { clamp,seed,tau,V,east,up } from './fx-shapes.mjs'
-import { chunkById,chunkBuilding } from './destruction.mjs'
+import { chunkById,chunkBuilding,SINGLE_LAYER_MIN_H } from './destruction.mjs'
 import { gridForId } from './chunk-layout.mjs'
+import { damageRow } from './impact-body.mjs'
+import { SNIPER_INTEREST_RANGE } from './sniper-scope.mjs'
 import { isDynamicId } from './dynamic-destructibles.mjs'
 import { isRoadCraterId } from './road-craters.mjs'
 import { seaLevel } from './water-height.mjs'
@@ -21,6 +23,10 @@ export function demolitionEffects(scene,released){
   const [walls,stones,glass,towers]=bodies
   const failures=new Map()
   const directIds=new Set()
+  const failedIds=new Set()
+  const collapseHorizon=SNIPER_INTEREST_RANGE
+  const horizDist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+  const wasErased=(g,id,list)=>{const r=damageRow(list,id);return Boolean(r&&r[1]>=g.hp&&!r[2])}
   const plumes=[]
   const impulsePool=Array.from({length:24},()=>({kind:'impact',x:0,y:0,z:0,mass:0,speed:0}))
   const impulses=[]
@@ -190,12 +196,12 @@ export function demolitionEffects(scene,released){
       normal.copy(up)
       side.copy(east)
       vertical.set(0,0,1)
-      const amount=quality===2?19:9
+      const amount=reduced?3:quality===2?19:9
       impactVelocity(b,impact,momentum)
       spray(stones,amount,b.key+91,Math.min(8,b.size.x*.4),1.46,0,false,0,momentum)
       if(b.skin>=5)spray(glass,amount,b.key+371,Math.min(6,b.size.z*.4),1.15,0,false,0,momentum)
       collapseDust(dust,b,impact,speed)
-      emitImpulse('impact',impact.x,b.floor,impact.z,b.size.x*b.size.y*b.size.z,speed)
+      if(!reduced)emitImpulse('impact',impact.x,b.floor,impact.z,b.size.x*b.size.y*b.size.z,speed)
       return
     }
     const r=Math.min(4,.22*Math.max(b.size.x,b.size.y)+.061*speed)
@@ -413,6 +419,7 @@ export function demolitionEffects(scene,released){
     if(load||rowsChanged){
       failures.clear()
       directIds.clear()
+      failedIds.clear()
       let left=32
       if(load){
         for(const e of events){
@@ -421,15 +428,35 @@ export function demolitionEffects(scene,released){
           if(!c)continue
           if(e.amount>0)directIds.add(c.id)
           const distance=camera.position.distanceTo(e)
-          // Never drop secondary collapse bounds due to the particle budget
-          // cap or tall-tower height exceeding the close debris radius.
-          if(e.amount===0&&!e.blocked&&!reduced&&!c.dynamic&&!c.staticProp&&!c.crater&&distance<=260){
-            const window=failures.get(c.building)
-            if(!window)failures.set(c.building,{first:c,last:c.id,cells:null,eventCount:1})
-            else{
-              if(c.id<window.first.id)window.first=c
-              if(c.id>window.last)window.last=c.id
-              window.eventCount++
+          const hDist=horizDist(camera.position,e)
+          // Never drop secondary collapse bounds or AABB-erased upper/tall single-layer
+          // collapses due to particle budget, sniper scope range, or reduced motion.
+          if(!e.blocked&&!c.dynamic&&!c.staticProp&&!c.crater&&hDist<=collapseHorizon){
+            if(e.amount===0){
+              const window=failures.get(c.building)
+              if(!window)failures.set(c.building,{first:c,last:c.id,cells:null,eventCount:1})
+              else{
+                if(c.id<window.first.id)window.first=c
+                if(c.id>window.last)window.last=c.id
+                window.eventCount++
+              }
+            }else if(!failedIds.has(c.id)){
+              const g=gridForId(c.id)
+              if(g&&!g.site.kind&&g.landmark?.key!=='wheel'&&
+                 (c.id-g.base>=g.stride||(g.ny===1&&g.ch>=SINGLE_LAYER_MIN_H))&&
+                 wasErased(g,c.id,rows)&&(!prevRows||!wasErased(g,c.id,prevRows))){
+                failedIds.add(c.id)
+                let window=failures.get(g.id)
+                if(!window){
+                  window={first:c,last:c.id,cells:[c.id],eventCount:1}
+                  failures.set(g.id,window)
+                }else{
+                  if(c.id<window.first.id)window.first=c
+                  if(c.id>window.last)window.last=c.id
+                  ;(window.cells??=[]).push(c.id)
+                  window.eventCount++
+                }
+              }
             }
           }
           if(!left||distance>190)continue
@@ -465,9 +492,9 @@ export function demolitionEffects(scene,released){
         }
       }
       // Authoritative transition fallback: if network event caps, frame
-      // coalescing or distance culling dropped secondary collapse cues,
-      // reconcile newly collapsed upper storeys directly from damageChunks.
-      if(rowsChanged&&rows?.length&&!reduced){
+      // coalescing, pressure splash or sniper-range culling dropped collapse
+      // cues, reconcile newly AABB-erased storeys directly from damageChunks.
+      if(rowsChanged&&rows?.length){
         let j=0
         for(let i=0;i<rows.length;i++){
           const row=rows[i],id=row[0]
@@ -475,12 +502,15 @@ export function demolitionEffects(scene,released){
           const prev=prevRows[j]?.[0]===id?prevRows[j]:null
           if(row[2]||isDynamicId(id)||isStaticPropId(id)||isRoadCraterId(id))continue
           const g=gridForId(id)
-          if(!g||g.site.kind||row[1]<g.hp)continue
-          if(prev&&!cellStanding(g,id,prevRows))continue
-          if(directIds.has(id))continue
-          if(id-g.base<g.stride)continue
+          if(!g||g.site.kind||g.landmark?.key==='wheel'||row[1]<g.hp)continue
+          const isUpper=id-g.base>=g.stride
+          const isTallSingle=g.ny===1&&g.ch>=SINGLE_LAYER_MIN_H
+          if(!isUpper&&!isTallSingle)continue
+          if(prev&&prev[1]>=g.hp&&!prev[2])continue
+          if(failedIds.has(id))continue
           const c=chunkById(id)
-          if(!c||camera.position.distanceTo(c)>260)continue
+          if(!c||horizDist(camera.position,c)>collapseHorizon)continue
+          failedIds.add(id)
           let window=failures.get(g.id)
           if(!window){
             window={first:c,last:id,cells:[id],eventCount:0}
@@ -493,13 +523,17 @@ export function demolitionEffects(scene,released){
         }
       }
       for(const {first,last,cells,eventCount} of failures.values()){
-        const release=topple(towers,first,last,rows,quality,cells)
-        if(release&&!reduced&&camera.position.distanceTo(first)<=240){
-          baseRupture(release,first.building*503+first.id)
-          const height=release.layers*first.h
-          emitImpulse('yield',release.x,release.y,release.z,release.width*release.depth*height,Math.min(18,1.5+.18*height))
+        const release=topple(towers,first,last,rows,quality,cells,reduced)
+        if(release&&!reduced){
+          if(horizDist(camera.position,first)<=450){
+            baseRupture(release,first.building*503+first.id)
+          }
+          if(camera.position.distanceTo(first)<=240){
+            const height=release.layers*first.h
+            emitImpulse('yield',release.x,release.y,release.z,release.width*release.depth*height,Math.min(18,1.5+.18*height))
+          }
         }
-        if(!eventCount&&left>0){
+        if(!eventCount&&!reduced&&left>0){
           const distance=camera.position.distanceTo(first)
           if(distance<=220){
             const weight=(quality===0?.4:quality===1?.69:1)*(distance>110?.21:distance>55?.55:1)
@@ -556,6 +590,7 @@ export function demolitionEffects(scene,released){
     for(const pool of bodies)pool.clear()
     failures.clear()
     directIds.clear()
+    failedIds.clear()
     prevRows=null
     prevTime=null
     plumes.length=0

@@ -513,3 +513,156 @@ test('close-range and cockpit views keep falling skyscrapers visible at full sca
   }
   fx.dispose()
 })
+
+test('tall single-layer (ny === 1, >=17.5m) harbour buildings topple visibly without vanishing or double-spawning',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  // TST id=55: surveyed 1-col ny === 1 building (38m tall, ch = 7.6).
+  const b55=buildings.map(b=>gridOf(b)).find(g=>g&&g.id===55)
+  assert.ok(b55&&b55.ny===1&&b55.ch>=3.5)
+  const c55=chunkById(b55.base)
+  camera.position.set(c55.x,c55.y+12,c55.z-30)
+  update([],1)
+  state.events=[]
+  resolveStructures(state,[{p:me,weapon:4,hit:{id:c55.id,x:c55.x,y:c55.y,z:c55.z-c55.d/2},from:{x:c55.x,y:c55.y,z:c55.z-20},power:250,pressure:false}])
+  const row55=state.damageChunks.find(r=>r[0]===c55.id)
+  assert.ok(row55&&row55[1]>=b55.hp&&!row55[2],'failed tall ny===1 building must clear cuts so static mesh AABB-erases cleanly')
+  update(state.events,1)
+  assert.equal(count('tower'),1,'collapsed 38m ny===1 building must spawn a falling tower')
+  const startY55=group('tower').attributes.center.getY(0)
+  update([],50)
+  assert.equal(count('tower'),1,'38m ny===1 collapse must stay visible through hinge and crush')
+  assert.ok(group('tower').attributes.center.getY(0)<startY55)
+  // Settled collapse must finish cleanly while dust lingers and must not re-spawn on follow-up frames.
+  update([],55)
+  assert.equal(count('tower'),0)
+  assert.ok(count('dust')>0)
+  state.damageChunks=state.damageChunks.slice()
+  update([],1)
+  assert.equal(count('tower'),0,'already collapsed ny===1 building must not double-spawn')
+
+  // Central id=103: multi-col ny === 1 building (40m tall) — partial splash bay then full collapse.
+  const b103=buildings.map(b=>gridOf(b)).find(g=>g&&g.id===103)
+  assert.ok(b103&&b103.ny===1&&b103.stride>=2&&b103.ch>=3.5)
+  const activeCols=[]
+  for(let i=0;i<b103.stride;i++) if(b103.columns?.[i]!==0) activeCols.push(i)
+  const c0=chunkById(b103.base+activeCols[0])
+  camera.position.set(c0.x,c0.y+15,c0.z-40)
+  state.events=[]
+  resolveStructures(state,[{p:me,weapon:4,hit:{id:c0.id,x:c0.x,y:c0.y,z:c0.z-c0.d/2},from:{x:c0.x,y:c0.y,z:c0.z-20},power:250,pressure:true}])
+  update(state.events,1)
+  const firstCount=count('tower')
+  assert.ok(firstCount>=1,'pressure-erased ny===1 bay must spawn a falling section')
+  for(const col of activeCols.slice(1)){
+    const c=chunkById(b103.base+col)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:4,hit:{id:c.id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:true}])
+    update(state.events,1)
+  }
+  assert.ok(count('tower')>firstCount,'remaining ny===1 bays must spawn as they fail')
+  fx.dispose()
+})
+
+test('pressure splash AABB-erased upper storeys on ny >= 2 buildings emit falling bays instead of vanishing',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  // Two IFC layer 1 single bay AABB-erased by pressure splash while layer 0 stands.
+  const ifc=buildings.map(b=>gridOf(b)).find(g=>g?.landmark?.key==='ifc')
+  assert.ok(ifc)
+  const upperId=ifc.base+ifc.stride
+  const upper=chunkById(upperId)
+  camera.position.set(upper.x,upper.y+10,upper.z-40)
+  update([],1)
+  state.events=[]
+  resolveStructures(state,[{p:me,weapon:4,hit:{id:upperId,x:upper.x,y:upper.y,z:upper.z-upper.d/2},from:{x:upper.x,y:upper.y,z:upper.z-20},power:250,pressure:true}])
+  update(state.events,1)
+  assert.ok(count('tower')>=1,'pressure-erased upper bay on IFC must spawn a falling section')
+  const startY=group('tower').attributes.center.getY(0)
+  update([],50)
+  assert.ok(count('tower')>=1&&group('tower').attributes.center.getY(0)<startY)
+
+  // Harbour ny === 2 building (id=1243): pressure splash on layer 1 while layer 0 stands.
+  fx.clear()
+  const b1243=buildings.map(b=>gridOf(b)).find(g=>g&&g.id===1243)
+  assert.ok(b1243&&b1243.ny===2)
+  const topId=b1243.base+b1243.stride
+  const top=chunkById(topId)
+  camera.position.set(top.x,top.y+8,top.z-30)
+  update([],1)
+  state.events=[]
+  resolveStructures(state,[{p:me,weapon:4,hit:{id:topId,x:top.x,y:top.y,z:top.z-top.d/2},from:{x:top.x,y:top.y,z:top.z-20},power:250,pressure:true}])
+  update(state.events,1)
+  assert.ok(count('tower')>=1,'pressure-erased layer 1 on ny===2 building must topple visibly')
+  fx.dispose()
+})
+
+test('sniper-range collapses (400u-780u) stay visible at full scale via both events and damage transitions',()=>{
+  const {fx,state,me,camera,shoot,update,group,count}=setup()
+  // Stand 700u north across the harbour (well past old 260u cull, inside 900u sniper horizon).
+  camera.position.set(-151,28,125-700)
+  const events=shoot(79)
+  update(events,1)
+  assert.ok(count('tower')>1,'sniper-range IFC collapse at 700u must spawn visible tiers')
+  const {span,profile}=group('tower').attributes
+  for(let i=0;i<count('tower');i++){
+    const expectedH=81.4*(profile.getZ(i)-profile.getY(i))
+    assert.ok(Math.abs(span.getY(i)-expectedH)<1e-3,'700u falling tower must stay full scale without shrinking')
+  }
+  const topY=group('tower').attributes.center.getY(count('tower')-1)
+  update([],50)
+  assert.ok(count('tower')>1&&group('tower').attributes.center.getY(count('tower')-1)<topY)
+
+  // Also verify authoritative rowsChanged fallback at 650u with zero fracture events.
+  fx.clear()
+  const bank=buildings.map(b=>gridOf(b)).find(g=>g?.landmark?.key==='bank')
+  assert.ok(bank)
+  camera.position.set(bank.left,bank.ground+30,bank.back-650)
+  update([],1)
+  for(const offset of [0,1,2]){
+    const id=bank.base+offset,c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:300,pressure:true}])
+    update([],1)
+  }
+  assert.ok(count('tower')>1,'zero-event collapse at 650u must still topple via authoritative fallback')
+  fx.dispose()
+})
+
+test('reduced motion still animates building collapses calmly without vanishing or screen shake impulses',()=>{
+  const {fx,camera,shoot,update,group,count}=setup()
+  camera.position.set(-170,32,39)
+  const events=shoot(79)
+  update(events,1,true)
+  assert.ok(count('tower')>=1&&count('tower')<=3,'reduced motion must animate a calm bounded collapse instead of vanishing')
+  assert.equal(fx.impulses.length,0,'reduced motion must suppress camera-shake collapse impulses')
+  const top=count('tower')-1
+  const startY=group('tower').attributes.center.getY(top)
+  update([],60,true)
+  assert.ok(count('tower')>=1&&group('tower').attributes.center.getY(top)<startY,'reduced motion tower must descend visibly')
+  fx.dispose()
+})
+
+test('Phase 1 hinge stays phase-locked across all tiers to prevent photogrammetry facade tier-seam tearing',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  const g=buildings.map(b=>gridOf(b)).find(x=>x&&x.id===293)
+  assert.ok(g)
+  camera.position.set(g.left-30,g.ground+30,g.back-50)
+  update([],1)
+  const active=[]
+  for(let i=0;i<g.stride;i++) if(!g.columns||g.columns[i]!==0) active.push(i)
+  for(const col of active.slice(0,3)){
+    const id=g.base+col,c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:400,pressure:true}])
+    update(state.events,1)
+  }
+  assert.equal(count('tower'),5)
+  // Advance into mid-Phase 1 (~0.42s): all 5 tiers must share identical hinge tilt quaternion.
+  update([],25)
+  const turn=group('tower').attributes.turn
+  const q0x=turn.getX(0),q0y=turn.getY(0),q0z=turn.getZ(0),q0w=turn.getW(0)
+  assert.ok(Math.abs(q0w)<0.9999,'tower must have measurable Phase 1 tilt by 0.42s')
+  for(let i=1;i<5;i++){
+    const dot=Math.abs(q0x*turn.getX(i)+q0y*turn.getY(i)+q0z*turn.getZ(i)+q0w*turn.getW(i))
+    assert.ok(dot>0.999999,`tier ${i} diverged during Phase 1 hinge (dot=${dot})`)
+  }
+  fx.dispose()
+})

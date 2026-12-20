@@ -11,6 +11,7 @@ import { contactMargin as seam, nearBuildings } from './skyline-collision.mjs'
 import { boxes, DECK_X, DECK_Z } from './cover-layout.mjs'
 export { chunkNeighbor, chunkBuilding } from './chunk-layout.mjs'
 export const MAX_DAMAGE_CHUNKS=4096
+export const SINGLE_LAYER_MIN_H=3.5
 
 export function chunkById(id) {
   if (isDynamicId(id)) return dynamicChunkById(id)
@@ -93,6 +94,12 @@ function cascade(g,id,rows,write) {
     }
     // Losing two thirds of a storey fails the remaining load paths above.
     if(count*3<=total) {
+      if(g.ny===1 && !g.site.kind && g.ch>=SINGLE_LAYER_MIN_H && g.landmark?.key!=='wheel') {
+        for(let i=0;i<size;i++) {
+          if(g.columns?.[i]!==0) write(g.base+i,g.hp,g,true)
+        }
+        return
+      }
       for(let i=base+size;i<g.end;i++) {
         if(g.columns?.[(i-g.base)%size]!==0) write(i,g.hp)
       }
@@ -177,12 +184,12 @@ export function applyDamage(state,id,amount,impact) {
   const repeated=before===g.hp
   const wasSupport=repeated && supportedCell(g,id,previous)
   let full=false
-  function write(index,value,owner=g) {
+  function write(index,value,owner=g,clearCuts=false) {
     const i=lowerBound(rows,index)
-    const row=index===id && cuts ? [index,value,cuts] : [index,value]
+    const row=(index===id && cuts && !clearCuts) ? [index,value,cuts] : [index,value]
     if(rows[i]?.[0]===index) {
       if(rows[i][1]>=value) {
-        if (index===id && repeated) rows[i]=row
+        if (index===id && (repeated || clearCuts)) rows[i]=row
         else if (index!==id && rows[i][2]) {
           // A pierced but still load-bearing cell has just lost its base.
           if (supportedCell(owner,index,rows)) changed.push(index)

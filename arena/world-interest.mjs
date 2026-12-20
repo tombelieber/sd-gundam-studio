@@ -85,12 +85,13 @@ export function createInterestManager(seatCap) {
     return sliceWithName[id]
   }
 
-  function filterEvents(me, state, rawEvents, threatSet) {
+  function filterEvents(me, state, rawEvents, threatSet, observerScoping = false) {
     if (!rawEvents.length) return []
     const urgent = []
     const nearby = []
     const evR2 = EVENT_RADIUS * EVENT_RADIUS
     const fracR2 = FRACTURE_RADIUS * FRACTURE_RADIUS
+    const sniperR2 = SNIPER_INTEREST_RANGE * SNIPER_INTEREST_RANGE
     for (let i = 0; i < rawEvents.length; i++) {
       const e = rawEvents[i]
       const isFracture = e.type === 'fracture'
@@ -114,9 +115,18 @@ export function createInterestManager(seatCap) {
         }
         continue
       }
-      const d2 = (e.x - me.x) ** 2 + (e.y - me.y) ** 2 + (e.z - me.z) ** 2
-      const limit = isFracture ? fracR2 : evR2
-      if (d2 <= limit) nearby.push({ e, d2 })
+      const dx = e.x - me.x, dz = e.z - me.z
+      if (isFracture) {
+        // Secondary collapse cues and fractures inside an active sniper optic
+        // cone reach out to SNIPER_INTEREST_RANGE (horizontal XZ) so distant
+        // skyscraper collapses animate cleanly across the harbour.
+        const h2 = dx * dx + dz * dz
+        const limit = (e.amount === 0 || (observerScoping && inSniperCone(me, e, 0.84))) ? sniperR2 : fracR2
+        if (h2 <= limit) nearby.push({ e, d2: h2 })
+      } else {
+        const d2 = dx * dx + (e.y - me.y) ** 2 + dz * dz
+        if (d2 <= evR2) nearby.push({ e, d2 })
+      }
     }
     if (urgent.length >= MAX_EVENTS_PER_TICK) {
       if (urgent.length === MAX_EVENTS_PER_TICK) return urgent
@@ -152,14 +162,14 @@ export function createInterestManager(seatCap) {
 
     const threatSet = new Set()
     if (me.target >= 0 && me.target < players.length) threatSet.add(me.target)
-    const events = filterEvents(me, state, state.events, threatSet)
+    const observerScoping = Boolean((sniperStateOf(me)?.scoping ?? me.scoping) && me.weapon === SNIPER_WEAPON)
+    const events = filterEvents(me, state, state.events, threatSet, observerScoping)
 
     const nearR2 = NEAR_RADIUS * NEAR_RADIUS
     const midR2 = MID_RADIUS * MID_RADIUS
     const farR2 = FAR_RADIUS * FAR_RADIUS
     const reenterR2 = REENTER_RADIUS * REENTER_RADIUS
     const sniperR2 = SNIPER_INTEREST_RANGE * SNIPER_INTEREST_RANGE
-    const observerScoping = Boolean((sniperStateOf(me)?.scoping ?? me.scoping) && me.weapon === SNIPER_WEAPON)
 
     const slices = []
     const vacated = []

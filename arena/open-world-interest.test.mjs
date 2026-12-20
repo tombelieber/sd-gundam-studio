@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createMatch, join, leave, step } from './sim.mjs'
 import { applyDamage, firstStructure } from './destruction.mjs'
 import { createInterestManager, FAR_RADIUS } from './world-interest.mjs'
+import { sniperStateOf } from './sniper-scope.mjs'
 import { decodeOpenWorldFrame } from './network-binary-ow.mjs'
 import { smoother } from './network-smoothing.mjs'
 import { flightTick } from './network-wire.mjs'
@@ -230,4 +231,37 @@ test('SGF4 event cap preserves top secondary collapse cue and never promotes chu
   assert.equal(f.events.length, 36)
   assert.ok(f.events.some(e => e.type === 'fracture' && e.amount === 0 && e.target === 92),
     'highest secondary collapse cue must survive MAX_EVENTS_PER_TICK trimming')
+})
+
+test('SGF4 delivers distant (400u-800u) secondary collapse cues and sniper-cone fractures to observers', () => {
+  const s = createMatch('pvp', 0.2, 100)
+  const me = join(s, 0, 0, 'Observer')
+  Object.assign(me, { x: 0, y: 20, z: 0, yaw: 0, pitch: 0, weapon: 5, scoping: false })
+  const shooter = join(s, 1, 1, 'Sniper')
+  Object.assign(shooter, { x: 0, y: 20, z: -650, yaw: Math.PI, pitch: 0 })
+  const mgr = createInterestManager(100)
+  const view = mgr.createView()
+  mgr.prepare(s)
+  let prev = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), [], null)
+
+  // Secondary collapse cue (amount === 0) at 650u reaches observer even while un-scoped,
+  // while non-collapse direct chip (amount > 0) at 650u stays filtered out until scoped in.
+  s.events = [
+    { type: 'fracture', id: 1, target: 600, x: 0, y: 40, z: -650, amount: 0, weapon: 4, blocked: 0 },
+    { type: 'fracture', id: 1, target: 601, x: 0, y: 20, z: -650, amount: 120, weapon: 5, blocked: 0 }
+  ]
+  mgr.prepare(s)
+  const unscoped = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), prev.damageChunks, prev)
+  assert.ok(unscoped.events.some(e => e.type === 'fracture' && e.target === 600 && e.amount === 0),
+    'secondary collapse cue at 650u must reach observer')
+  assert.ok(!unscoped.events.some(e => e.type === 'fracture' && e.target === 601),
+    'direct chip at 650u stays culled when observer is not scoping')
+
+  // When observer scopes Weapon 5 toward the 650u target, direct fracture cues arrive too.
+  sniperStateOf(me, true).scoping = true
+  prev = unscoped
+  mgr.prepare(s)
+  const scoped = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), prev.damageChunks, prev)
+  assert.ok(scoped.events.some(e => e.type === 'fracture' && e.target === 601),
+    'scoped sniper optic cone must receive distant direct fracture cues out to 900u')
 })

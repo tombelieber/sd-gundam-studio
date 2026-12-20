@@ -3,6 +3,7 @@ import { clamp,seed,east,V } from './fx-shapes.mjs'
 import { floorAt, groundAt } from './map.mjs'
 import { gravity } from './impact-support.mjs'
 import { beginCrushing, reach, simulateCrushing } from './demolition-effects-crush.mjs'
+import { SNIPER_INTEREST_RANGE } from './sniper-scope.mjs'
 
 // Massive structures collapse under 1G Earth gravity with structural drag,
 // keeping small glass/stone debris snappy at arcade 2G.
@@ -212,7 +213,7 @@ export function fragments(kind,group){
         impact.x=p.x
         impact.z=p.z
       }
-      if(speed>1.5||b.loaded)land(b,speed,impact)
+      if(speed>1.5||b.loaded||b.hinge)land(b,speed,impact)
       beginCrushing(b,speed,accel)
       return
     }
@@ -250,10 +251,11 @@ export function fragments(kind,group){
       const major=large||b.slab
       const radius=Math.max(size.x,size.y,size.z)*.6
       const distance=camera.position.distanceTo(p)
+      const towerDist=tower?Math.hypot(p.x-camera.position.x,p.z-camera.position.z):distance
       // Do not shrink or cull a falling skyscraper when the pilot hovers near
-      // its base; match far fade to the open-world fracture horizon.
+      // its base; match far fade to the open-world sniper collapse horizon.
       const near=tower?1:clamp((distance-radius-(inside?2.5:1))*.75)
-      const far=tower?clamp((265-distance)/30):clamp((213-distance)/25)
+      const far=tower?clamp((SNIPER_INTEREST_RANGE+20-towerDist)/60):clamp((213-distance)/25)
       const fade=near*far*clamp((b.life-b.age)/(tower?.35:major?.62:.29))
         *(major&&b.defer?clamp(b.age/.086):1)
       if(fade<.01)continue

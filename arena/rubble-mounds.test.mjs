@@ -69,7 +69,7 @@ test('derives deterministic rubble mounds purely from damageChunks with exact pe
   assert.equal(rubbleFloorAt(-150, 125, []), -Infinity)
   assert.equal(rubbleRay({ x: -150, y: 2, z: 100 }, 0, 0, 50, Infinity, []), Infinity)
 
-  // 2. Deck cover (site.kind !== undefined), 1-storey roofs (ny < 2), and Observation Wheel produce NO mounds.
+  // 2. Deck cover (site.kind !== undefined), low 1-storey sheds (ny === 1, ch < 3.5), and Observation Wheel produce NO mounds.
   const deckState = { damageChunks: [] }
   const deckHit = firstStructure({ x: 14, y: 3, z: 30 }, { x: 14, y: 3, z: 45 }, [])
   applyDamage(deckState, deckHit.id, chunkById(deckHit.id).hp)
@@ -81,11 +81,24 @@ test('derives deterministic rubble mounds purely from damageChunks with exact pe
   collapseBuilding(wheelState, wheel, 0)
   assert.equal(activeRubbleMounds(wheelState.damageChunks).length, 0)
 
-  const oneStorey = findGrid(g => !g.site.kind && g.ny === 1)
-  assert.ok(oneStorey)
+  const lowShed = findGrid(g => !g.site.kind && g.ny === 1 && g.ch < 3.5)
+  assert.ok(lowShed)
   const lowState = { damageChunks: [] }
-  collapseBuilding(lowState, oneStorey, 0)
+  collapseBuilding(lowState, lowShed, 0)
   assert.equal(activeRubbleMounds(lowState.damageChunks).length, 0)
+
+  // 2b. Tall ny === 1 harbour buildings (ch >= 3.5, 17.5m–40m) leave a proportional rubble mound
+  //     when collapsed, while a non-fatal graze leaves 0 mounds.
+  const tallSingle = findGrid(g => g.id === 55)
+  assert.ok(tallSingle && tallSingle.ny === 1 && tallSingle.ch >= 3.5)
+  const grazeState = { damageChunks: [] }
+  applyDamage(grazeState, tallSingle.base, Math.floor(tallSingle.hp * 0.4))
+  assert.equal(activeRubbleMounds(grazeState.damageChunks).length, 0)
+  const singleState = { damageChunks: [] }
+  collapseBuilding(singleState, tallSingle, 0)
+  const singleMounds = activeRubbleMounds(singleState.damageChunks)
+  assert.equal(singleMounds.length, 1)
+  assert.ok(singleMounds[0].peak >= 1.0 && singleMounds[0].peak < 1.8)
 
   // 3. Single-wall breach (no upper-storey collapse) produces NO mound.
   const ifc = findGrid(g => g.landmark?.key === 'ifc')
