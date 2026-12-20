@@ -178,12 +178,28 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.13 is the sole featured LATEST release and v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-aaa-polish-overhaul')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.13')
+test('v1.14 is the sole featured LATEST release and v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-sota-building-collapse-physics')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.14')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
+
+  const enV114 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV114, /4-phase/i)
+  assert.match(enV114, /gravity-torque/i)
+  assert.match(enV114, /Real Hong Kong.*Facade/i)
+  assert.match(enV114, /rubble/i)
+  assert.match(enV114, /domino/i)
+  assert.match(enV114, /Reduce Motion/i)
+  assert.match(enV114, /seismic camera shake/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-sota-building-collapse-physics'].length, 4)
+
+  const v113 = RELEASE_NOTES.find(r => r.id === '2026-12-21-aaa-polish-overhaul')
+  assert.ok(v113)
+  assert.equal(v113.version, 'v1.13')
+  assert.equal(v113.featured, false)
+  assert.notEqual(v113.badge.en, 'LATEST')
 
   const v112 = RELEASE_NOTES.find(r => r.id === '2026-12-21-collapse-rubble-feedback')
   assert.ok(v112)

@@ -7,6 +7,125 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-sota-building-collapse-physics': Object.freeze([
+    {
+      id: 'v114-facade-collapse',
+      kind: 'compare',
+      slider: true,
+      before: M('v114-facade-before.webp'),
+      after: M('v114-facade-after.webp'),
+      title: {
+        en: 'Real Hong Kong Building Facades Preserved Mid-Collapse',
+        'zh-HK': '普通高樓倒塌保留真實香港建築外牆',
+        'zh-TW': '一般高樓倒塌保留真實香港建築外牆',
+        'zh-CN': '普通高楼倒塌保留真实香港建筑外墙',
+        ja: '倒壊中も実在の香港ビル外装ファサードをそのまま保持',
+        ko: '붕괴 중에도 실제 홍콩 빌딩 외벽 질감 그대로 유지',
+        th: 'คงลายอาคารฮ่องกงจริงตลอดการล้มของตึกระฟ้า'
+      },
+      caption: {
+        en: 'Before: ordinary falling skyscrapers switched to a plain generic grid block mid-fall. After: authentic Hong Kong waterfront glass and concrete facades stay intact through the entire gravity-torque topple and dust plumes.',
+        'zh-HK': '更新前：普通高樓一倒塌就換成單調格仔通用外牆。更新後：由傾斜到砸地全程保留真實香港海濱玻璃同混凝土外牆連滾滾塵暴。',
+        'zh-TW': '更新前：一般高樓開始崩塌時會切換為單調的通用格狀方塊。更新後：從傾斜到墜地全程保留真實香港海濱玻璃與混凝土外牆及滾滾塵雲。',
+        'zh-CN': '更新前：普通高楼开始倒塌时会切换为单调的通用格状方块。更新后：从倾斜到砸地全程保留真实香港海滨玻璃与混凝土外墙及滚滚尘云。',
+        ja: '改善前：通常の高層ビルは倒壊と同時に簡素な汎用グリッドブロックへ切り替わっていた。改善後：実在する香港のガラス・コンクリート外装のまま重力転倒と砂塵プルームを描写します。',
+        ko: '이전: 일반 고층 빌딩은 붕괴와 동시에 단순한 격자 블록으로 전환되었습니다. 이후: 실제 홍콩 해변 유리·콘크리트 외벽을 그대로 유지한 채 중력 전도와 먼지 기둥이 펼쳐집니다.',
+        th: 'ก่อนหน้า: ตึกสูงทั่วไปจะสลับเป็นบล็อกตารางเรียบ ๆ ทันทีที่เริ่มล้ม หลังอัปเดต: คงลายกระจกและคอนกรีตจริงของอาคารริมอ่าวฮ่องกงครบตลอดการล้มพร้อมกลุ่มฝุ่นหนาแน่น'
+      }
+    },
+    {
+      id: 'v114-rubble-cover',
+      kind: 'compare',
+      slider: true,
+      before: M('v114-rubble-before.webp'),
+      after: M('v114-rubble-after.webp'),
+      title: {
+        en: 'Persistent 3D Concrete & Steel-Rebar Rubble Cover',
+        'zh-HK': '常駐 3D 混凝土鋼筋瓦礫掩體',
+        'zh-TW': '常駐 3D 混凝土鋼筋瓦礫掩體',
+        'zh-CN': '常驻 3D 混凝土钢筋瓦砾掩体',
+        ja: '戦術カバーになる常駐3Dコンクリート＆鉄筋瓦礫マウンド',
+        ko: '엄폐물로 활용되는 지속형 3D 콘크리트·철근 잔해 더미',
+        th: 'กองซากคอนกรีตและเหล็กเส้น 3 มิติที่ใช้เป็นที่กำบังได้จริง'
+      },
+      caption: {
+        en: 'Before: collapsed towers left only a flat low patch on bare asphalt. After: massive 3D concrete mounds spiked with steel rebar stay on the street as walkable battlefield cover until city reconstruction restores the block.',
+        'zh-HK': '更新前：高樓倒塌後只剩馬路上一細攤扁平碎石。更新後：原地堆出高大、插滿鋼筋、可企可避彈嘅 3D 混凝土瓦礫丘，直至城市重建復原街區。',
+        'zh-TW': '更新前：高樓崩塌後地面僅殘留扁平稀疏碎塊。更新後：原地形成高大且佈滿外露鋼筋的 3D 混凝土瓦礫堆，可供站立與掩護直到城市重建恢復街區。',
+        'zh-CN': '更新前：高楼倒塌后地面仅残留扁平稀疏碎块。更新后：原地形成高大且布满外露钢筋的 3D 混凝土瓦砾堆，可供站立与掩护直到城市重建恢复街区。',
+        ja: '改善前：崩壊後は路上に平たい小さな破片が少し残るだけだった。改善後：鉄筋が突き出した巨大な3Dコンクリート瓦礫マウンドが残り、街が復興するまで登れる遮蔽物として機能します。',
+        ko: '이전: 붕괴 후 아스팔트 위에 납작한 작은 파편만 남았습니다. 이후: 철근이 솟은 거대한 3D 콘크리트 잔해 더미가 남아 도시 복구 전까지 밟고 숨을 수 있는 실전 엄폐물이 됩니다.',
+        th: 'ก่อนหน้า: หลังตึกถล่มเหลือเพียงเศษหินแบน ๆ เล็กน้อยบนพื้นถนน หลังอัปเดต: ก่อตัวเป็นเนินซากคอนกรีต 3 มิติขนาดมหึมาพร้อมเหล็กเส้นที่เดินขึ้นและใช้เป็นที่กำบังได้จริงจนกว่าเมืองจะฟื้นฟู'
+      }
+    },
+    {
+      id: 'v114-sniper-harbour-collapse',
+      kind: 'compare',
+      slider: true,
+      before: M('v114-sniper-collapse-before.webp'),
+      after: M('v114-sniper-collapse-after.webp'),
+      title: {
+        en: 'Long-Range Sniper Scope Cross-Harbour Collapse (Zero Vanish)',
+        'zh-HK': '跨海長距狙擊開鏡零蒸發倒塌（Two IFC 實景）',
+        'zh-TW': '跨海長距狙擊開鏡零蒸發倒塌（國金二期實景）',
+        'zh-CN': '跨海远距狙击开镜零消失倒塌（国金二期实景）',
+        ja: 'ハーバー越し遠距離スナイパー狙撃でも消滅ゼロ崩壊',
+        ko: '빅토리아 하버 너머 원거리 저격 스코프 증발 제로 붕괴',
+        th: 'ส่องสไนเปอร์ข้ามฝั่งอ่าววิกตอเรียเห็นตึกถล่มเต็มตาไม่หายวับ'
+      },
+      caption: {
+        en: 'Before: destroying Two IFC from across Victoria Harbour through the 4× Long-Range Optic made the landmark vanish into thin air. After: the full 412 m skyscraper visibly leans and collapses straight across your sniper reticle with rising dust plumes.',
+        'zh-HK': '更新前：喺九龍隔海開 4× 遠距狙擊鏡打爆國金二期時，整棟地標會憑空蒸發。更新後：412 米高樓直接喺狙擊準星內真實傾側倒下兼捲起濃塵！',
+        'zh-TW': '更新前：從對岸開啟 4× 長距瞄準鏡擊毀國金二期時，整棟地標會瞬間憑空蒸發。更新後：412 公尺超高大樓直接在狙擊準星內清晰傾斜崩塌並冒出滾滾塵雲！',
+        'zh-CN': '更新前：从对岸开启 4× 远距瞄准镜击毁国金二期时，整栋地标会瞬间凭空消失。更新后：412 米超高大楼直接在狙击准星内清晰倾斜倒塌并卷起滚滚尘云！',
+        ja: '改善前：対岸から4×ロングレンジ光学照準でTwo IFCを破壊すると、超高層ビルが忽然と消えていた。改善後：412mのランドマークが砂塵を上げながら照準の真ん前で豪快に傾き倒壊します。',
+        ko: '이전: 하버 건너편에서 4× 원거리 스코프로 Two IFC를 파괴하면 랜드마크가 허공으로 사라졌습니다. 이후: 412m 초고층 빌딩이 조준선 한가운데에서 먼지 기둥과 함께 웅장하게 기울며 붕괴합니다.',
+        th: 'ก่อนหน้า: เมื่อยิง Two IFC ข้ามอ่าวผ่านสโคป 4× อาคารแลนด์มาร์กจะหายวับไปในอากาศ หลังอัปเดต: ตึกระฟ้าสูง 412 เมตรเอียงถล่มพร้อมกลุ่มฝุ่นให้เห็นเต็มตากลางเส้นเล็งสไนเปอร์'
+      }
+    },
+    {
+      id: 'v114-domino-cascade',
+      kind: 'pair',
+      left: M('v114-domino-stage1.webp'),
+      right: M('v114-domino-stage2.webp'),
+      leftLabel: {
+        en: 'Stage 1 · Primary Tower Impact',
+        'zh-HK': '階段 1 · 主樓側傾砸中鄰樓',
+        'zh-TW': '階段 1 · 主樓側傾撞擊鄰樓',
+        'zh-CN': '阶段 1 · 主楼侧倾撞击邻楼',
+        ja: '段階1・主ビルの隣接衝突',
+        ko: '1단계 · 주 빌딩 인접 충돌',
+        th: 'ระยะที่ 1 · ตึกหลักล้มฟาดตึกข้างเคียง'
+      },
+      rightLabel: {
+        en: 'Stage 2 · Domino Chain Topple',
+        'zh-HK': '階段 2 · 骨牌連鎖壓冧鄰樓',
+        'zh-TW': '階段 2 · 骨牌連鎖壓垮鄰樓',
+        'zh-CN': '阶段 2 · 骨牌连锁压垮邻楼',
+        ja: '段階2・遅延ドミノ連鎖倒壊',
+        ko: '2단계 · 지연 도미노 연쇄 붕괴',
+        th: 'ระยะที่ 2 · โดมิโนล้มตามเป็นลูกโซ่'
+      },
+      title: {
+        en: 'Delayed Building-to-Building Domino Cascade',
+        'zh-HK': '延遲建築間骨牌連鎖倒塌',
+        'zh-TW': '延遲建築間骨牌連鎖倒塌',
+        'zh-CN': '延迟建筑间骨牌连锁倒塌',
+        ja: '隣接ビルへ伝播する遅延ドミノ連鎖倒壊',
+        ko: '이웃 빌딩으로 번지는 지연 도미노 연쇄 붕괴',
+        th: 'โดมิโนตึกถล่มต่อเนื่องจากแรงกระแทกอาคารข้างเคียง'
+      },
+      caption: {
+        en: 'Left: Two IFC topples sideways across Central and slams into a neighbouring tower in clouds of dust. Right: moments later, the struck neighbour buckles and topples forward in a delayed domino chain while Two IFC’s 3D rubble mound already sits in the foreground.',
+        'zh-HK': '左圖：國金二期向中環街區側傾，捲起大片塵雲重砸隔離大廈。右圖：數刻之後受撞鄰樓承力崩潰向前骨牌式倒塌，前景已經堆起國金二期嘅 3D 混凝土瓦礫堆。',
+        'zh-TW': '左圖：國金二期朝中環街區側傾，捲起滾滾塵雲重擊鄰近大樓。右圖：片刻後遭撞擊的鄰樓承重崩解向前骨牌式傾倒，前景已留下國金二期巨大的 3D 瓦礫堆。',
+        'zh-CN': '左图：国金二期朝中环街区侧倾，卷起滚滚尘云重击邻近大楼。右图：片刻后遭撞击的邻楼承重崩解向前骨牌式倾倒，前景已留下国金二期巨大的 3D 瓦砾堆。',
+        ja: '左：Two IFCが中環の街区へ横倒しになり、砂塵を上げながら隣接ビルへ激突。右：その直後、衝撃を受けた隣ビルが時間差でドミノ倒壊し、手前にはすでにTwo IFCの3D瓦礫マウンドが形成されています。',
+        ko: '왼쪽: Two IFC가 센트럴 도심으로 쓰러지며 먼지 폭풍 속에서 이웃 빌딩을 강타합니다. 오른쪽: 잠시 뒤 충격을 받은 옆 건물이 시간차 도미노로 앞으로 무너지며, 앞쪽에는 이미 Two IFC의 3D 잔해 더미가 자리 잡았습니다.',
+        th: 'ซ้าย: Two IFC ล้มพาดเข้าใส่ตึกข้างเคียงในย่านเซ็นทรัลท่ามกลางกลุ่มฝุ่นหนาแน่น ขวา: เพียงชั่วอึดใจตึกที่ถูกกระแทกก็หักล้มตามเป็นโดมิโน ขณะที่ด้านหน้ากลายเป็นกองซากคอนกรีต 3 มิติของ Two IFC แล้ว'
+      }
+    }
+  ]),
   '2026-12-21-aaa-polish-overhaul': Object.freeze([
     {
       id: 'v113-shield-1p',
