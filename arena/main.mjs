@@ -760,7 +760,7 @@ function battle(dt){
   const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield)
   controls.aimScale=game.scope?.sensitivityScale??1
   if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
-  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit||game.scope?.open>.35,game.scope?.cues)
+  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
   if(cur.entered&&!cur.paused){

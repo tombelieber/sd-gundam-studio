@@ -4,6 +4,7 @@ import { airfoil, inertial } from './audio-front.mjs'
 import { swings } from './audio-saber.mjs'
 import { resonance } from './audio-resonance.mjs'
 import { impacts } from './audio-impacts.mjs'
+import { collapsePatches } from './audio-collapse.mjs'
 import { emitters, winding, shot, burst, missile } from './audio-armament.mjs'
 
 // One-shot voices are synthesized once and cached per AudioContext. Keeping
@@ -172,6 +173,7 @@ const patches = {
     bell(.038, .118, .48, 370, 202, .002, 1.96)
   },
   ...impacts,
+  ...collapsePatches,
   ...emitters,
   charged({ notes }) { notes([440, 660, 988, 1320], .084, .41, .41) },
   critical({ bell }) {

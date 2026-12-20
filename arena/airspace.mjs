@@ -270,10 +270,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
     if(menu){
-      if(!inMenu){demolition.clear();inMenu=true}
+      if(!inMenu){demolition.clear();flight.resetCollapse();inMenu=true}
     }else{
-      if(inMenu){demolition.clear();inMenu=false}
+      if(inMenu){demolition.clear();flight.resetCollapse();inMenu=false}
       demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
+      if(demolition.impulses.length)flight.ingestCollapse(demolition.impulses,camera.position,settings.reduced)
     }
     const before=track.index
     track.update(clock,dt,camera,weather,state,me)
@@ -425,5 +426,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},
+    collapseImpulses:demolition.impulses,
     get q(){return q},get clock(){return clock}}
 }

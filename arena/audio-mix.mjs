@@ -160,7 +160,7 @@ export function mixer(context) {
   const voices = {
     result: pool(1, compressor), ui: pool(4, compressor),
     pilot: pool(11, pilot), field, incoming: [...pool(5, near), ...field],
-    charge: pool(1, pilot),
+    charge: pool(1, pilot), collapse: pool(4, world),
     contact: pool(5, dry), finish: pool(3, dry), surface: pool(6, surface)
   }
   function play(name, gain, pan = 0, pitch = 1, lane = 'ui', delay = 0, hidden = false, preview) {
