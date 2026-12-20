@@ -43,7 +43,8 @@ const ALLOWED_PROPS = new Set([
   'milestone',
   'boot_stage',
   'error_detail',
-  'guest'
+  'guest',
+  'utm_source'
 ])
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i

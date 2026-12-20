@@ -1,4 +1,4 @@
-import {isInAppBrowser,inAppPlatform} from './analytics-client.mjs'
+import {isInAppBrowser,inAppPlatform,isGoogleWebViewBlocked} from './analytics-client.mjs'
 import {canUsePasskeys,isPasskeySessionBlocked,markPasskeySessionBlocked} from './auth-ui-key.mjs'
 
 function element(tag,props,text,...children){
@@ -12,7 +12,16 @@ const button=(id,className,text,onclick,type='button')=>element('button',{id,typ
 export function playShareUrl(loc=globalThis.location){
   if(!loc)return '/play'
   const hash=typeof loc.hash==='string'&&loc.hash.includes('room=')?loc.hash:''
-  return `${loc.origin}/play${hash}`
+  let search=''
+  try{
+    const qp=new URLSearchParams(loc.search||'')
+    const keep=new URLSearchParams()
+    if(qp.get('utm_source')==='room_invite')keep.set('utm_source','room_invite')
+    if(qp.get('mode'))keep.set('mode',qp.get('mode'))
+    const qs=keep.toString()
+    if(qs)search='?'+qs
+  }catch{}
+  return `${loc.origin}/play${search}${hash}`
 }
 
 export function androidChromeIntentUrl(url,loc=globalThis.location){
@@ -114,7 +123,33 @@ function flightIcon(){
   return svg
 }
 
-export function inAppGuideCopy(t,platform,{passkeysOk=true,hasGoogle=false,hasSolo=false}={}){
+function guestIcon(){
+  const ns='http://www.w3.org/2000/svg'
+  const svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  const path=document.createElementNS(ns,'path')
+  path.setAttribute('fill','currentColor')
+  path.setAttribute('d','M13 2 4 14h6l-1 8 9-12h-6l1-8Z')
+  svg.append(path)
+  return svg
+}
+
+export function inAppGuideCopy(t,platform,{passkeysOk=true,hasGoogle=false,hasSolo=false,hasGuest=false,googleBlocked=false}={}){
+  if(hasGuest){
+    const openStep=platform==='ios'
+      ?t('tap ••• or Share → Open in Safari','點右上「•••」或分享掣 → 用 Safari 開啟')
+      :platform==='android'
+        ?t('tap Open in Chrome (or ⋮ → Open in Chrome)','撳「用 Chrome 開啟」（或點右上「⋮」→ 用 Chrome 開啟）')
+        :t('open in Safari / Chrome','用 Safari / Chrome 開啟')
+    const reason=googleBlocked
+      ?t('In-app browsers block Passkeys and may block Google login.','內置瀏覽器會阻擋 Passkey，亦可能阻擋 Google 登入。')
+      :t('In-app browsers often block Passkeys.','內置瀏覽器經常阻擋 Passkey。')
+    return reason+' '+t(
+      `Tap Guest above to fly online now, or ${openStep} / copy the link below to sign in.`,
+      `直接撳上面「一鍵訪客」即可連線飛維港；如需登入開房或玩 PvP，${openStep}或複製下面連結。`
+    )
+  }
   const passkeyNote=passkeysOk
     ?t('Passkeys often fail inside in-app browsers.','內置瀏覽器好易阻擋 Passkey。')
     :t('Passkeys are unavailable in this in-app browser.','呢個內置瀏覽器唔支援 Passkey。')
@@ -139,7 +174,7 @@ export function inAppGuideCopy(t,platform,{passkeysOk=true,hasGoogle=false,hasSo
   return passkeyNote+' '+t(capEn,capZh)
 }
 
-function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=false,hasSolo=false}={}){
+function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=false,hasSolo=false,hasGuest=false,googleBlocked=false}={}){
   const url=playShareUrl()
   const intentUrl=platform==='android'?androidChromeIntentUrl(url):null
   const copyBadgeText=platform==='ios'
@@ -158,7 +193,7 @@ function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=
     style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0;gap:10px;border-color:#ffbe5c88;background:rgba(255,190,92,.14)',
     ariaLabel:t('Copy link','複製連結')+' '+url},'',copyContent,copyIcon())
   copyBtn.onclick=()=>copyTextWithFallback(copyBtn,url,label,onCopy,t)
-  const parts=[element('p',{style:'margin:0 0 8px;overflow-wrap:anywhere'},inAppGuideCopy(t,platform,{passkeysOk,hasGoogle,hasSolo}))]
+  const parts=[element('p',{style:'margin:0 0 8px;overflow-wrap:anywhere'},inAppGuideCopy(t,platform,{passkeysOk,hasGoogle,hasSolo,hasGuest,googleBlocked}))]
   if(intentUrl){
     const openBtn=element('a',{
       id:'inAppOpenChrome',
@@ -174,16 +209,25 @@ function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=
     style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:10px 0 12px'},'',...parts)
 }
 
-function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,googleBtn=null,googleDivider=null,soloBtn=null,onCreatePasskey=null}={}){
+function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,guestBtn=null,guestHint=null,googleBtn=null,googleDivider=null,soloBtn=null,onCreatePasskey=null,onGuestClick=null}={}){
   const actions=[]
   const url=playShareUrl()
+  const hasRecoverGuest=!!tools.onGuest
   const hasRecoverGoogle=!!tools.googleEnabled
   const hasRecoverSolo=!!tools.onSolo
+  if(hasRecoverGuest){
+    const guestRec=element('button',{
+      type:'button',id:'recoverGuest',className:'primary',
+      style:'box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;max-width:100%;min-height:46px;margin:0;padding:8px 12px;font-size:15px;font-weight:800;border-radius:8px;white-space:normal'
+    },'',guestIcon(),element('span',{},t('Fly online free flight as Guest · 1-Tap','一鍵訪客免登入連線飛維港')))
+    guestRec.onclick=()=>onGuestClick?.(guestRec)
+    actions.push(guestRec)
+  }
   if(onCreatePasskey){
     const regBtn=element('button',{
       type:'button',
       id:'recoverPasskeyRegister',
-      className:'primary',
+      className:hasRecoverGuest?'ghost':'primary',
       style:'box-sizing:border-box;width:100%;max-width:100%;min-height:44px;margin:0;padding:8px 12px;font-size:15px;font-weight:800;border-radius:8px;white-space:normal',
       onclick:onCreatePasskey
     },t('New here? Create a Passkey','未註冊？改用 Passkey 一鍵註冊'))
@@ -236,6 +280,8 @@ function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,google
     box.hidden=true
     box.replaceChildren()
     if(inAppBanner)inAppBanner.hidden=false
+    if(guestBtn)guestBtn.hidden=false
+    if(guestHint)guestHint.hidden=false
     if(googleBtn)googleBtn.hidden=false
     if(googleDivider)googleDivider.hidden=false
     if(soloBtn)soloBtn.hidden=false
@@ -253,6 +299,8 @@ function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,google
   box.replaceChildren(heading,stack)
   // Avoid duplicating visible CTAs across the banner, recovery panel, and form.
   if(inAppBanner)inAppBanner.hidden=true
+  if(guestBtn)guestBtn.hidden=hasRecoverGuest
+  if(guestHint)guestHint.hidden=hasRecoverGuest
   if(googleBtn)googleBtn.hidden=hasRecoverGoogle
   if(googleDivider)googleDivider.hidden=hasRecoverGoogle
   if(soloBtn)soloBtn.hidden=hasRecoverSolo
@@ -261,6 +309,7 @@ function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,google
 export function mountLogin(body,t,tools){
   let busy=false
   const inApp=isInAppBrowser()
+  const googleBlocked=isGoogleWebViewBlocked()
   const platform=inAppPlatform()
   let passkeysOk=typeof tools.passkeysSupported==='boolean'
     ?tools.passkeysSupported
@@ -272,15 +321,28 @@ export function mountLogin(body,t,tools){
     hidden:true,
     style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:0 0 12px'
   })
-  let inAppBanner=null
-  let googleBtn=null
-  let googleDivider=null
-  let soloBtn=null
-  let sign=null
-  let input=null
-  let submit=null
-  let signupForm=null
-  const refs=extra=>({inAppBanner,googleBtn,googleDivider,soloBtn,...extra})
+  let inAppBanner=null,guestBtn=null,guestHint=null,googleBtn=null,googleDivider=null,soloBtn=null,sign=null,input=null,submit=null,signupForm=null
+  async function invokeGuest(active){
+    if(busy||!tools.onGuest)return
+    busy=true
+    error.textContent=''
+    const controls=body.parentElement.querySelectorAll('button,input')
+    for(const control of controls)control.disabled=true
+    active.setAttribute('aria-busy','true')
+    try{
+      const result=await tools.onGuest()
+      const msg=typeof result==='string'?result:(result?.message||'')
+      if(msg)error.textContent=msg
+    }finally{
+      busy=false
+      if(active.isConnected){
+        for(const control of controls)control.disabled=false
+        if(!passkeysOk)disablePasskeyControls()
+        active.removeAttribute('aria-busy')
+      }
+    }
+  }
+  const refs=extra=>({inAppBanner,guestBtn,guestHint,googleBtn,googleDivider,soloBtn,onGuestClick:invokeGuest,...extra})
   function disablePasskeyControls(){
     passkeysOk=false
     if(sign){
@@ -302,6 +364,8 @@ export function mountLogin(body,t,tools){
     error.textContent=''
     recovery.hidden=true
     if(inAppBanner)inAppBanner.hidden=false
+    if(guestBtn)guestBtn.hidden=false
+    if(guestHint)guestHint.hidden=false
     if(googleBtn)googleBtn.hidden=false
     if(googleDivider)googleDivider.hidden=false
     if(soloBtn)soloBtn.hidden=false
@@ -330,6 +394,8 @@ export function mountLogin(body,t,tools){
         onCreatePasskey:offerCreate?()=>{
           recovery.hidden=true
           error.textContent=''
+          if(guestBtn)guestBtn.hidden=false
+          if(guestHint)guestHint.hidden=false
           if(googleBtn)googleBtn.hidden=false
           if(googleDivider)googleDivider.hidden=false
           if(soloBtn)soloBtn.hidden=false
@@ -357,12 +423,37 @@ export function mountLogin(body,t,tools){
       }
     }
   }
-  tools.heading(t('Sign in / Sign up','登入 / 註冊'))
-  const nodes=[element('p',{className:'auth-lead'},tools.reason),error,recovery]
+  tools.heading(tools.onGuest?t('Join online','連線遊玩'):t('Sign in / Sign up','登入 / 註冊'))
+  const nodes=[]
+  if(tools.guestName){
+    nodes.push(element('div',{id:'guestClaimBanner',className:'auth-claim-card'},'',
+      element('div',{className:'auth-claim-head'},'',
+        element('b',{},t('Flying as '+tools.guestName,'現正使用訪客身分：'+tools.guestName)),
+        element('p',{},t('Sign in with Google or Passkey to claim a permanent callsign, host friend rooms & play PvP.',
+          '用 Google 或 Passkey 登入即可綁定永久代號、開朋友房及玩 PvP。')))))
+  }
+  nodes.push(element('p',{className:'auth-lead'},tools.reason),error,recovery)
 
+  const guestHero=!!tools.onGuest&&(inApp||(!passkeysOk&&!tools.googleEnabled))
+  const googleFirstNoPasskey=!inApp&&!passkeysOk&&!!tools.googleEnabled
+  if(tools.onGuest){
+    const labelText=guestHero
+      ?t('Fly open world now as Guest','免登入 · 一鍵訪客連線飛維港')
+      :t('Quick fly open world as Guest · No login','一鍵訪客連線飛維港 · 免登入')
+    const badge=guestHero?element('em',{className:'guest-pill'},t('1-TAP','一鍵')):null
+    guestBtn=element('button',{id:'guestPlay',type:'button',className:guestHero?'primary':'ghost auth-guest-btn'},'',
+      guestIcon(),element('span',{},labelText),...(badge?[badge]:[]))
+    guestBtn.onclick=()=>invokeGuest(guestBtn)
+    if(guestHero){
+      guestHint=element('p',{id:'guestHint',className:'auth-guest-note'},
+        t('Instant multiplayer over Victoria Harbour · Sign in anytime to claim your callsign & PvP.',
+          '即刻同真人連線飛維港 · 隨時可用 Google 或 Passkey 綁定永久代號及玩 PvP。'))
+    }
+  }
   if(tools.googleEnabled){
-    googleBtn=element('button',{id:'googleSignIn',type:'button',className:'ghost'},'',
-      googleIcon(),element('span',{},t('Continue with Google','以 Google 登入 / 註冊')))
+    const recBadge=googleFirstNoPasskey?element('em',{className:'google-rec-pill'},t('1-TAP','推薦')):null
+    googleBtn=element('button',{id:'googleSignIn',type:'button',className:googleFirstNoPasskey?'ghost auth-google-primary':'ghost'},'',
+      googleIcon(),element('span',{},t('Continue with Google','以 Google 登入 / 註冊')),...(recBadge?[recBadge]:[]))
     if(inApp){
       googleBtn.style.cssText='box-sizing:border-box;width:100%;max-width:100%;min-height:48px;font-weight:800;background:#131314;color:#f1f3f4;border:1px solid #8e918f;box-shadow:none'
     }
@@ -373,14 +464,13 @@ export function mountLogin(body,t,tools){
       googleBtn.setAttribute('aria-busy','true')
       tools.onGoogle?.()
     }
-    googleDivider=element('div',{className:'auth-divider'},t('or Passkey · Face ID / Touch ID','或免密碼 Passkey（Face ID / 指紋）'))
+    if(passkeysOk){
+      googleDivider=element('div',{className:'auth-divider'},t('or Passkey · Face ID / Touch ID','或免密碼 Passkey（Face ID / 指紋）'))
+    }
   }
   if(inApp){
     inAppBanner=inAppCard(t,tools.onToast,{
-      platform,
-      passkeysOk,
-      hasGoogle:!!tools.googleEnabled,
-      hasSolo:!!tools.onSolo
+      platform,passkeysOk,hasGoogle:!!tools.googleEnabled,hasSolo:!!tools.onSolo,hasGuest:!!tools.onGuest,googleBlocked
     })
   }
   if(tools.onSolo){
@@ -394,11 +484,22 @@ export function mountLogin(body,t,tools){
       tools.onSolo()
     }
   }
-  // In-app browsers show Google above the warning card, then Solo, then collapsed Passkey fallback.
-  if(googleBtn)nodes.push(googleBtn)
-  if(inAppBanner)nodes.push(inAppBanner)
-  if(inApp&&soloBtn)nodes.push(soloBtn)
-  if(!inApp&&googleDivider)nodes.push(googleDivider)
+  if(inApp){
+    if(guestBtn)nodes.push(guestBtn)
+    if(guestHint)nodes.push(guestHint)
+    if(googleBtn)nodes.push(googleBtn)
+    if(inAppBanner)nodes.push(inAppBanner)
+    if(soloBtn)nodes.push(soloBtn)
+  }else if(!passkeysOk){
+    if(googleBtn)nodes.push(googleBtn)
+    if(guestBtn)nodes.push(guestBtn)
+    if(guestHint)nodes.push(guestHint)
+    if(soloBtn)nodes.push(soloBtn)
+  }else{
+    if(googleBtn)nodes.push(googleBtn)
+    if(guestBtn)nodes.push(guestBtn)
+    if(googleDivider)nodes.push(googleDivider)
+  }
 
   const preferPasskeySignIn=passkeysOk&&!inApp&&tools.lastMethod==='passkey'
   sign=button(
@@ -454,6 +555,13 @@ export function mountLogin(body,t,tools){
       className:'auth-passkey-details'
     },'',element('summary',{},summaryText),element('div',{className:'auth-passkey-inner'},'',...passkeyItems))
     nodes.push(passkeyDetails)
+  }else if(!passkeysOk){
+    const passkeyDetails=element('details',{
+      id:'unsupportedPasskeyDetails',
+      className:'auth-passkey-details'
+    },'',element('summary',{},t('Passkey · Not supported in this browser','Passkey（此瀏覽器暫唔支援）')),
+      element('div',{className:'auth-passkey-inner'},'',...passkeyItems))
+    nodes.push(passkeyDetails)
   }else{
     nodes.push(...passkeyItems)
     if(soloBtn)nodes.push(soloBtn)
@@ -463,8 +571,12 @@ export function mountLogin(body,t,tools){
   error.textContent=tools.warning||''
   if(tools.warning)renderRecovery(recovery,tools.initialError||null,tools,t,inApp,platform,refs())
   const inAppFocus=inAppBanner?.querySelector?.('a,button')||null
-  const focusTarget=preferPasskeySignIn&&!inApp
-    ?sign
-    :(googleBtn||(inApp?(inAppFocus||soloBtn||sign):(passkeysOk?submit:(soloBtn||sign))))
-  focusTarget.focus({preventScroll:true})
+  const focusTarget=guestHero
+    ?guestBtn
+    :(googleFirstNoPasskey
+      ?googleBtn
+      :(preferPasskeySignIn&&!inApp
+        ?sign
+        :(googleBtn||(inApp?(inAppFocus||soloBtn||sign):(passkeysOk?submit:(guestBtn||soloBtn||sign))))))
+  focusTarget?.focus?.({preventScroll:true})
 }

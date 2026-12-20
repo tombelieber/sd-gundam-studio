@@ -1,20 +1,21 @@
-import {roomMode,modeHint,modeName,modeShortName,modeIndex,publicMode,offlineMode,preferredMode,isOpenWorldMode} from './battle-modes.mjs'
+import {roomMode,modeHint,modeName,modeShortName,modeIndex,publicMode,offlineMode,preferredMode,selectMode,isOpenWorldMode} from './battle-modes.mjs'
 import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
-import {getInvitation} from './options.mjs'
 import {onlinePilot,rememberAuthMethod,takeAuthIntent} from './auth-ui.mjs'
 import {playShareUrl,androidChromeIntentUrl,copyTextWithFallback} from './auth-ui-form.mjs'
 import {isInAppBrowser,inAppPlatform,sanitizeAnalyticsReason} from './analytics-client.mjs'
+import {parseInviteLanding,trackInviteLandedOnce} from './invite.mjs'
+import {shortRoomCode} from './room-roster.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
 export function hangar(options,paths,actions,analytics){
-  const ui=panel(options,actions,paths)
+  const ui=panel(options,actions,paths,analytics)
   const codes=[]
   const account=onlinePilot(options,ui,()=>{
     codes.length=0
     update()
-  },{onSolo:()=>actions.launch('flight'),analytics})
+  },{onSolo:()=>actions.launch('flight'),onGuestFlight:pilot=>actions.launch('online','flight',pilot),analytics})
   const join=room=>{
     if(room==='flight'){
       const cur=account.current()
@@ -24,7 +25,9 @@ export function hangar(options,paths,actions,analytics){
     return account.require(roomMode(room),isPublicRoom(room)?'queue':'join',
       pilot=>actions.launch('online',room,pilot),{room})
   }
-  let invite=getInvitation(location.href)
+  let inviteLanding=parseInviteLanding(location.href)
+  let invite=inviteLanding.room
+  if(!invite&&inviteLanding.modeParam)selectMode(options,inviteLanding.modeParam)
   const battle=()=>invite?roomMode(invite):preferredMode(options)
   const nodes=[...document.querySelectorAll('[data-zh]')].map(n=>[n,n.textContent])
   const buttons=[...el('roles').querySelectorAll('button')]
@@ -111,6 +114,7 @@ export function hangar(options,paths,actions,analytics){
       ?(pilot.guest?t(pilot.name+' · Sign in',pilot.name+' · 登入'):pilot.name)
       :t('Sign in / Sign up','登入 / 註冊')
     el('pilot').classList.toggle('signed-in',signedIn)
+    el('pilot').classList.toggle('is-guest',Boolean(pilot?.guest))
     el('pilot').ariaLabel=pilot
       ?(pilot.guest?t('Guest pilot, '+pilot.name+'. Sign in or sign up','訪客機師，'+pilot.name+'。登入或註冊'):t('Pilot account, ','機師帳戶，')+pilot.name)
       :t('Sign in or sign up','登入或註冊')
@@ -131,6 +135,27 @@ export function hangar(options,paths,actions,analytics){
         ?t('Open world PvP · Real pilots (sign in / sign up) · Solo needs no login','維港自由混戰全真人（登入 / 註冊） · 單人飛行免登入即玩')
         :modeHint(choice,t)
     el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
+    const banner=el('inviteBanner')
+    if(banner){
+      const showInvite=!!invite||inviteLanding.hasUtm
+      banner.hidden=!showInvite
+      if(showInvite){
+        const codeTag=invite?shortRoomCode(invite):''
+        const kindLabel=isFollow(invite)
+          ?t('Friend’s world invite','朋友世界邀請')
+          :invite
+            ?t('Friend room invite','朋友房邀請')
+            :t('Friend challenge invite','朋友挑戰邀請')
+        const subText=signedIn
+          ?t('Room locked in · Tap Join below to enter immediately.','已鎖定朋友房間 · 撳下面即刻入場。')
+          :invite
+            ?t('Room locked in · Sign in with Google/Passkey, or jump into open world as Guest.','已鎖定房間 · 可用 Google / Passkey 入房，或免登入訪客直飛維港。')
+            :t('Instant Guest free flight ready · Tap below to fly over Victoria Harbour!','免登入訪客自由飛行已就緒 · 撳下面即刻飛維港！')
+        banner.innerHTML=
+          '<span class="invite-beacon" aria-hidden="true"></span>'+
+          '<div class="invite-banner-copy"><strong>'+kindLabel+(codeTag?' <em>'+codeTag+'</em>':'')+'</strong><span>'+subText+'</span></div>'
+      }
+    }
     if(invite){
       if(isFollow(invite))el('matchHint').textContent=t('Public world invite　·　Real pilots only · No AI','公開世界跟隨連結　·　全真人無 AI')
       else if(isFlight(invite))el('matchHint').textContent=isPvp(invite)?t('Friend room PvP　·　Real pilots only · No AI','自由混戰朋友房　·　全真人無 AI'):t('Friend room　·　Real pilots only · No AI','自由飛行朋友房　·　全真人無 AI')
@@ -197,14 +222,19 @@ export function hangar(options,paths,actions,analytics){
       })
     }
     invite=null
+    inviteLanding=parseInviteLanding(location.origin+'/play')
     const url=new URL(location.href)
     url.searchParams.delete('room')
+    url.searchParams.delete('utm_source')
+    url.searchParams.delete('mode')
     if(new URLSearchParams(url.hash.slice(1)).has('room'))url.hash=''
     history.replaceState(history.state,'',url)
     language()
   }
   addEventListener('hashchange',()=>{
-    invite=getInvitation(location.href)
+    inviteLanding=parseInviteLanding(location.href)
+    invite=inviteLanding.room
+    if(inviteLanding.isInvite)trackInviteLandedOnce(inviteLanding,analytics,analyticsMode(battle()))
     language()
   })
   language()
@@ -220,7 +250,12 @@ export function hangar(options,paths,actions,analytics){
     const cleanUrl=location.pathname+location.search+(nextHash?'#'+nextHash:'')
     history.replaceState(history.state,'',cleanUrl)
     if(err){
-      takeAuthIntent()
+      const saved=takeAuthIntent()
+      if(saved?.room&&!invite){
+        invite=saved.room
+        inviteLanding=parseInviteLanding(location.origin+'/play?utm_source=room_invite#room='+encodeURIComponent(saved.room))
+        update()
+      }
       analytics?.track('auth_failed',{provider:'google',reason:sanitizeAnalyticsReason(err)})
       account.showError(err)
       return true
@@ -255,8 +290,8 @@ export function hangar(options,paths,actions,analytics){
     update()
     el('hangar').inert=false
     analytics?.startSession()
-    analytics?.track('hangar_viewed',{invite:!!invite,mode:analyticsMode(battle())})
-    if(invite)analytics?.track('invite_landed',{mode:analyticsMode(battle()),invite_kind:isFollow(invite)?'follow':'friend'})
+    analytics?.track('hangar_viewed',{invite:!!invite||inviteLanding.hasUtm,mode:analyticsMode(battle())})
+    if(inviteLanding.isInvite)trackInviteLandedOnce(inviteLanding,analytics,analyticsMode(battle()))
     handleOAuthReturn().then(handled=>{if(!handled&&!bootRefresh)account.refresh()}).catch(()=>{if(!bootRefresh)account.refresh()})
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}

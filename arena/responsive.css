@@ -127,6 +127,8 @@ footer{gap:8px}
  #body dd,#body dt{min-width:0;overflow-wrap:anywhere}
  #links button{font-size:clamp(12px,2.4vw,16px)}
 }
+#match #quick:lang(zh-HK){font-size:clamp(15px,5.3cqw,36px);gap:.3em;padding:0 5%}
+#match #quick #launchLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:390px){
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
  #kit{font-size:11px}
@@ -134,8 +136,12 @@ footer{gap:8px}
  #language{padding:0 5px;gap:2px}
  #language .lang-opt{font-size:11px;padding:2px 4px}
  #match #quick{padding-inline:5%}
+ #match #quick:lang(zh-HK){font-size:15px}
  #links button{padding-inline:8px}
  #pilot{max-width:36%}
+ #inviteBanner{padding:7px 10px;gap:8px;margin-bottom:6px}
+ .invite-banner-copy strong{font-size:12px}
+ .invite-banner-copy span{font-size:11px}
 }
 @media(max-width:340px){
  :root{--edge:10px}

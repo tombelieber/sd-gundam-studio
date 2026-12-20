@@ -75,12 +75,18 @@
       <symbol id="people" viewBox="0 0 24 24"><path d="M2 20v-2a6 6 0 0 1 12 0v2m3-7q5 .7 5 6M15 4a3.5 3.5 0 1 1 0 7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="7" r="3.3" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
       <symbol id="flight" viewBox="0 0 24 24"><path d="M3 14 21 3 12 22l-2.5-6-6.5-2Z" fill="none" stroke-width="1.8" stroke="currentColor"/><path d="m9 16 11-12" stroke="currentColor"/></symbol>
       <symbol id="copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></g></symbol>
+      <symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-8 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></g></symbol>
       <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3ZM16 9a4 4 0 0 1 0 6m2-10a9 9 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
     </defs>
   </svg>
   <canvas id="space" aria-label="Victoria Harbour 3D"></canvas>
   <div id="shade"></div>
   <canvas id="hud" hidden aria-hidden="true"></canvas>
+  <div id="hudInvite" hidden role="region" aria-label="Room invite">
+    <button type="button" id="hudInviteCopy"><kbd id="hudInviteKey">I</kbd><svg aria-hidden="true"><use href="#link"/></svg><span id="hudInviteLabel">Challenge Friend</span></button>
+    <button type="button" id="hudInviteShare" hidden aria-label="Share invite link"><svg aria-hidden="true"><use href="#share"/></svg></button>
+  </div>
   <div id="board" hidden></div>
   <main id="hangar">
     <header>
@@ -101,6 +107,7 @@
         <button data-role="2" aria-pressed="false"><svg><use href="#heal"/></svg><span data-zh="支援">Medic</span></button>
       </div>
       <div id="kit" aria-live="polite"></div>
+      <div id="inviteBanner" hidden role="status"></div>
       <div id="match">
       <button class="primary" id="quick" data-play disabled>
         <span id="launchLabel" data-zh="自由飛行">Free flight</span><span class="format">OPEN</span><svg><use href="#arrows"/></svg>

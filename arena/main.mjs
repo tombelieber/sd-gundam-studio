@@ -10,6 +10,7 @@ import {createMatch,join,step} from './sim.mjs'
 import {input} from './input.mjs'
 import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
+import {createRoomInviteHud} from './room-invite-hud.mjs'
 import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
 import {cachedRegionProbe,probeRegions} from './region-probe.mjs'
@@ -88,6 +89,8 @@ const roomMeta=()=>{
     region:info?.region??''
   }
 }
+const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,onToast:toast,t,analytics})
+const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean})
 const controls=input(view,{
   onIntent:input=>{
     if(session?.link&&!session.paused&&!session.finished)transmit(session,input)
@@ -167,6 +170,7 @@ function disconnect(){
   standings?.hide()
   finalTable?.hide()
   instruments.clear()
+  inviteHud.hide()
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
 function leave(){
@@ -193,6 +197,7 @@ function pause(chart=false){
   session.pausedWeapon=controls.weapon
   session.link?.send({yaw:pilot().yaw,pitch:pilot().pitch,weapon:controls.weapon,stow:pilot().stow})
   controls.deactivate()
+  inviteHud.hide()
   if(chart===true&&session.state.flight&&session.state.airspace)ui.chart()
   else ui.pause()
   sound.setVolume(opts.muted?0:opts.volume*.24)
@@ -209,10 +214,14 @@ function resume(){
   delete session.pausedWeapon
   configure('volume')
   sound.unlock()
+  syncInviteHud()
   last=0
 }
 function toggleHud(){
-  if(active()&&session.state.flight)diagnostics.clean=!diagnostics.clean
+  if(active()&&session.state.flight){
+    diagnostics.clean=!diagnostics.clean
+    syncInviteHud()
+  }
 }
 
 function enter(){
@@ -228,7 +237,7 @@ function enter(){
   session.peakPlayers=Math.max(session.peakPlayers||1,activePilotCount(session.state))
   el('hud').hidden=false
   standings?.dispose()
-  standings=scoreboard(el('board'),lang())
+  standings=scoreboard(el('board'),lang(),{onInvite:()=>inviteHud.copy('roster')})
   el('shade').className='in-game'
   el('hangar').hidden=true
   profiler.startSession(modeCodeOf(session),game?.q??2)
@@ -317,6 +326,7 @@ async function launch(mode,room,account){
             guest:Boolean(current.guest),
             region:region||'auto'
           })
+          analytics.flush()
           enter()
         }
       }
@@ -359,6 +369,10 @@ addEventListener('keydown',e=>{
     else if(ui.page==='pause')ui.chart(ui.pause)
   }
   if(!e.repeat&&e.code==='KeyH'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey)toggleHud()
+  if(!e.repeat&&e.code==='KeyI'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
+    !e.target?.isContentEditable&&!e.target?.matches?.('input, textarea, select')&&active()&&session.link){
+    inviteHud.copy('hud')
+  }
   if(e.code==='Escape'&&session?.finished)leave()
 })
 addEventListener('blur',pause)
@@ -386,6 +400,7 @@ function resize(){
   profiler.resetGap()
   game?.resize()
   instruments.resize()
+  syncInviteHud()
   diagnostics.safe=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0
   last=0
 }
