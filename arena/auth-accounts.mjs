@@ -23,6 +23,11 @@ function fallbackPilotName() {
   crypto.getRandomValues(n)
   return 'Pilot '+(1000+(n[0]%9000))
 }
+function fallbackGuestName() {
+  const n=new Uint16Array(1)
+  crypto.getRandomValues(n)
+  return 'Guest '+(1000+(n[0]%9000))
+}
 
 // This object has no public URL. Only the edge worker can invoke its RPCs.
 // The account key is the random passkey handle, never the visible callsign.
@@ -103,6 +108,38 @@ export class PilotAccounts extends DurableObject {
     const updated=this.db.rename(digest,name,Date.now())
     if(!updated)return {error:'expired'}
     return {pilot:{name:updated.name},expiresAt:updated.expiresAt,renewed:Boolean(updated.renewed)}
+  }
+
+  async issueGuest(client) {
+    const now=Date.now()
+    const cfg=this.db.getConfig(now)
+    if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
+    if(cfg.pauseMatchmaking)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
+    const address=await hash(this.salt+':'+client)
+    const secret=token()
+    const issued=this.db.issueGuest({
+      createHandle:randomHandle,
+      defaultName:fallbackGuestName(),
+      client:address
+    },await hash(secret),now)
+    if(issued?.rateLimited)return {error:'rate'}
+    if(!issued)return {error:'unavailable'}
+    return {pilot:{name:issued.name,guest:true},expiresAt:issued.expiresAt,token:secret}
+  }
+
+  guestSession(digest) {
+    if(!isToken(digest))return {pilot:null}
+    const current=this.db.guestSession(digest,Date.now())
+    return current?{pilot:{name:current.name,guest:true},expiresAt:current.expiresAt}:{pilot:null}
+  }
+
+  admitGuest(digest,shard) {
+    if(!validFlightShard('flight',shard)||!isToken(digest))return null
+    const now=Date.now()
+    const cfg=this.db.getConfig(now)
+    if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
+    if(cfg.pauseMatchmaking)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
+    return this.db.guestSession(digest,now,shard)
   }
 
   session(digest) {

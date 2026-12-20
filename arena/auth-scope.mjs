@@ -2,8 +2,10 @@ const bodyLimit=12*1024
 const cookiePattern=/^[0-9a-f]{64}$/
 const jsonType=/^\s*application\/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?\s*$/i
 export const sessionSeconds=90*24*60*60
+export const guestSessionSeconds=2*60*60
 export const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
 export const isToken=value=>typeof value==='string' && cookiePattern.test(value)
+export const guestCookieName=site=>site.local?'Pilot-Guest-local':'__Host-Pilot-Guest'
 
 export class HttpError extends Error {
   constructor(status) {
@@ -32,7 +34,13 @@ export function sessionCookie(site,value) {
   return site.cookie+'='+value+'; Max-Age='+ttl+'; Path=/; HttpOnly; SameSite=Lax'+(site.local?'':'; Secure')
 }
 
-export function readToken(request,site) {
+export function guestCookie(site,value) {
+  if(value!==''&&!isToken(value))throw new TypeError('Invalid session')
+  const ttl=value?guestSessionSeconds:0
+  return guestCookieName(site)+'='+value+'; Max-Age='+ttl+'; Path=/; HttpOnly; SameSite=Lax'+(site.local?'':'; Secure')
+}
+
+function readNamedToken(request,cookieName) {
   const raw=request.headers.get('Cookie')
   if(!raw||raw.length>16384)return null
   let result=null
@@ -40,12 +48,20 @@ export function readToken(request,site) {
     const item=part.trim()
     const split=item.indexOf('=')
     const name=(split<0?item:item.slice(0,split)).trim()
-    if(name.toLowerCase()!==site.cookie.toLowerCase())continue
+    if(name.toLowerCase()!==cookieName.toLowerCase())continue
     const value=item.slice(split+1)
-    if(split!==name.length||name!==site.cookie||result!==null||!isToken(value))return null
+    if(split!==name.length||name!==cookieName||result!==null||!isToken(value))return null
     result=value
   }
   return result
+}
+
+export function readToken(request,site) {
+  return readNamedToken(request,site.cookie)
+}
+
+export function readGuestToken(request,site) {
+  return readNamedToken(request,guestCookieName(site))
 }
 
 export async function readBody(request) {
@@ -77,7 +93,11 @@ export async function readBody(request) {
 }
 
 export function reply(body,status=200,cookie) {
-  const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
-  if(cookie)headers['Set-Cookie']=cookie
+  const headers=new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+  if(Array.isArray(cookie)){
+    for(const item of cookie)if(item)headers.append('Set-Cookie',item)
+  }else if(cookie){
+    headers.append('Set-Cookie',cookie)
+  }
   return new Response(JSON.stringify(body),{status,headers})
 }

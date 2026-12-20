@@ -15,7 +15,7 @@ export function sessionGate(request,update){
     clearTimeout(expiry)
     session=next
     const pilot=current()
-    if(previous?.name!==pilot?.name||previous?.binding!==pilot?.binding||previous?.region!==pilot?.region)update()
+    if(previous?.name!==pilot?.name||Boolean(previous?.guest)!==Boolean(pilot?.guest)||previous?.binding!==pilot?.binding||previous?.region!==pilot?.region)update()
     if(pilot){
       expiry=setTimeout(()=>save(current()?session:null),Math.min(next.expiresAt-Date.now(),2147483647))
       expiry.unref?.()
@@ -23,7 +23,7 @@ export function sessionGate(request,update){
     return pilot
   }
   async function perform(action,signal,name){
-    if(!['login','register','logout','rename'].includes(action))throw new RangeError('Invalid action')
+    if(!['login','register','logout','rename','guest'].includes(action))throw new RangeError('Invalid action')
     if(signal?.aborted)throw stale(signal)
     const id=++sequence
     controller?.abort()
@@ -64,7 +64,7 @@ export function sessionGate(request,update){
   // A new request or a different login invalidates this callback immediately.
   function issueHostContinuation(pilot){
     const issuedSequence=sequence,issuedAt=performance.now()
-    const fresh=validTag(pilot?.binding)&&pilot===current()&&!pending&&!controller
+    const fresh=validTag(pilot?.binding)&&!pilot?.guest&&pilot===current()&&!pending&&!controller
     let consumed=false
     return ()=>{
       if(consumed)return

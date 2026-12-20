@@ -9,6 +9,7 @@ const hooks = registerHooks({
   }
 })
 const {default:worker,BattleRoom}=await import('./worker.mjs')
+const {readEntry}=await import('./auth.mjs')
 hooks.deregister()
 
 const origin='https://sd-gundam-studio.tomtang3.ai'
@@ -260,4 +261,224 @@ test("revoked account aborts public retry", async () => {
   assert.equal(res.status, 401)
   assert.equal(roomAttempts, 1)
   assert.equal(admitCalls, 2)
+})
+
+test('POST /auth/guest issues ephemeral guest cookie, reuses without burning rate, never downgrades authed pilots, and clears stale cookies', async () => {
+  const guestToken = '7'.repeat(64)
+  const guestCookieStr = '__Host-Pilot-Guest=' + guestToken
+  const expiresAt = Date.now() + 2 * 60 * 60 * 1000
+  let issueCalls = 0
+  const env = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        session: async digest => (digest ? {pilot: null} : {pilot: null}),
+        guestSession: async () => ({pilot: {name: 'Guest 4242', guest: true}, expiresAt}),
+        issueGuest: async () => {
+          issueCalls += 1
+          return {pilot: {name: 'Guest 1010', guest: true}, expiresAt, token: guestToken}
+        }
+      })
+    },
+    ROOMS: {idFromName: wrong, get: wrong}
+  }
+
+  // Cross-site POST /auth/guest is rejected
+  const cross = await worker.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST', body: '{}', headers: {Origin: 'https://evil.example', 'Content-Type': 'application/json'}
+  }), env)
+  assert.equal(cross.status, 403)
+
+  // Fresh anonymous POST /auth/guest mints __Host-Pilot-Guest
+  const minted = await worker.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST', body: '{}', headers: {Origin: origin, 'Content-Type': 'application/json'}
+  }), env)
+  assert.equal(minted.status, 200)
+  assert.equal(issueCalls, 1)
+  const mintedData = await minted.json()
+  assert.deepEqual(mintedData.pilot, {name: 'Guest 1010', guest: true})
+  assert.equal(mintedData.expiresAt, expiresAt)
+  assert.match(minted.headers.get('Set-Cookie'), /^__Host-Pilot-Guest=7{64}; Max-Age=7200; Path=\/; HttpOnly; SameSite=Lax; Secure$/)
+
+  // Calling POST /auth/guest again with valid guest cookie reuses without burning rate limit
+  const reused = await worker.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST', body: '{}', headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: guestCookieStr}
+  }), env)
+  assert.equal(reused.status, 200)
+  assert.equal(issueCalls, 1)
+  assert.equal(reused.headers.get('Set-Cookie'), null)
+  assert.deepEqual((await reused.json()).pilot, {name: 'Guest 4242', guest: true})
+
+  // Stale __Host-Pilot cookie gets cleared when minting fresh guest
+  const staleRes = await worker.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST', body: '{}', headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: cookie}
+  }), {
+    ...env,
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        session: async () => ({pilot: null}),
+        guestSession: async () => ({pilot: null}),
+        issueGuest: async () => ({pilot: {name: 'Guest 2020', guest: true}, expiresAt, token: guestToken})
+      })
+    }
+  })
+  assert.equal(staleRes.status, 200)
+  const staleCookies = staleRes.headers.getSetCookie()
+  assert.ok(staleCookies.some(c => c.startsWith('__Host-Pilot=; Max-Age=0')))
+  assert.ok(staleCookies.some(c => c.startsWith('__Host-Pilot-Guest=' + guestToken)))
+
+  // Valid authed pilot NEVER gets downgraded to guest
+  const authedEnv = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        session: async () => ({pilot: {name: 'Real Ace'}, expiresAt}),
+        issueGuest: async () => assert.fail('must not issue guest for authed pilot')
+      })
+    },
+    ROOMS: {idFromName: wrong, get: wrong}
+  }
+  const kept = await worker.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST', body: '{}', headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: cookie}
+  }), authedEnv)
+  assert.equal(kept.status, 200)
+  assert.equal(kept.headers.get('Set-Cookie'), null)
+  assert.deepEqual((await kept.json()).pilot, {name: 'Real Ace'})
+
+  // Rate limit -> 429, maintenance -> 503, paused -> 503
+  for (const [error, status] of [['rate', 429], ['maintenance', 503], ['paused', 503]]) {
+    const errRes = await worker.fetch(new Request(origin + '/auth/guest', {
+      method: 'POST', body: '{}', headers: {Origin: origin, 'Content-Type': 'application/json'}
+    }), {
+      PILOTS: {idFromName: k => k, get: () => ({issueGuest: async () => ({error, message: 'busy'})})},
+      ROOMS: {idFromName: wrong, get: wrong}
+    })
+    assert.equal(errRes.status, status, error)
+  }
+})
+
+test('GET /auth/session, POST /auth/logout, and passkey verify handle guest cookies cleanly', async () => {
+  const guestToken = '6'.repeat(64)
+  const guestCookieStr = '__Host-Pilot-Guest=' + guestToken
+  const expiresAt = Date.now() + 3600_000
+  const loggedOut = []
+  const env = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        session: async () => ({pilot: null}),
+        guestSession: async () => ({pilot: {name: 'Guest 7777', guest: true}, expiresAt}),
+        logout: async digest => { loggedOut.push(digest); return {pilot: null} },
+        verify: async () => ({pilot: {name: 'New Passkey'}, expiresAt, token: '5'.repeat(64)})
+      })
+    },
+    ROOMS: {idFromName: wrong, get: wrong}
+  }
+
+  // GET /auth/session returns guest when only guest cookie present (no Set-Cookie renewal)
+  const sessRes = await worker.fetch(new Request(origin + '/auth/session', {headers: {Cookie: guestCookieStr}}), env)
+  assert.equal(sessRes.status, 200)
+  assert.equal(sessRes.headers.get('Set-Cookie'), null)
+  const sessData = await sessRes.json()
+  assert.deepEqual(sessData.pilot, {name: 'Guest 7777', guest: true})
+  assert.ok(sessData.binding)
+
+  // POST /auth/logout revokes both tokens and clears both cookies
+  const outRes = await worker.fetch(new Request(origin + '/auth/logout', {
+    method: 'POST', body: '{}', headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: `${cookie}; ${guestCookieStr}`}
+  }), env)
+  assert.equal(outRes.status, 200)
+  assert.equal(loggedOut.length, 2)
+  const outCookies = outRes.headers.getSetCookie()
+  assert.ok(outCookies.some(c => c.startsWith('__Host-Pilot=; Max-Age=0')))
+  assert.ok(outCookies.some(c => c.startsWith('__Host-Pilot-Guest=; Max-Age=0')))
+
+  // Passkey verify revokes old guest and clears __Host-Pilot-Guest while setting __Host-Pilot
+  loggedOut.length = 0
+  const verRes = await worker.fetch(new Request(origin + '/auth/login/verify', {
+    method: 'POST', body: JSON.stringify({flow: '1'.repeat(64), credential: {}}),
+    headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: guestCookieStr}
+  }), env)
+  assert.equal(verRes.status, 200)
+  assert.equal(loggedOut.length, 1)
+  const verCookies = verRes.headers.getSetCookie()
+  assert.ok(verCookies.some(c => c.startsWith('__Host-Pilot=' + '5'.repeat(64))))
+  assert.ok(verCookies.some(c => c.startsWith('__Host-Pilot-Guest=; Max-Age=0')))
+})
+
+test('guest cookie admits ONLY public /battle/flight and fails closed (401) on PvP, 5v5, private rooms, follow invites, and profile rename', async () => {
+  const guestToken = '8'.repeat(64)
+  const guestCookieStr = '__Host-Pilot-Guest=' + guestToken
+  let forwarded = null
+  const guestEnv = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        admit: async () => null,
+        admitFollow: async () => null,
+        admitGuest: async (_hash, shard) => {
+          assert.match(shard, /^v[23]\/flight\//)
+          return {id: 'G'.repeat(43), name: 'Guest 5555', expiresAt: Date.now() + 60_000, guest: true}
+        },
+        rename: async () => assert.fail('guest must never reach rename')
+      })
+    },
+    ROOMS: {
+      idFromName: k => k,
+      get: () => ({
+        fetch: req => {
+          forwarded = req
+          return new Response(null, {status: 200})
+        }
+      })
+    }
+  }
+
+  // Positive: /battle/flight admits guest and passes readEntry() with guest: true
+  const flightReq = room('flight?v=3&role=0&ow=1', {Cookie: guestCookieStr})
+  const flightRes = await worker.fetch(flightReq, guestEnv)
+  assert.equal(flightRes.status, 200)
+  assert.ok(forwarded)
+  const parsedEntry = readEntry(forwarded)
+  assert.ok(parsedEntry)
+  assert.equal(parsedEntry.guest, true)
+  assert.equal(parsedEntry.name, 'Guest 5555')
+
+  // Positive even when stale __Host-Pilot cookie is also present on /battle/flight
+  forwarded = null
+  const mixedRes = await worker.fetch(room('flight?v=3&role=0&ow=1', {Cookie: `${cookie}; ${guestCookieStr}`}), guestEnv)
+  assert.equal(mixedRes.status, 200)
+  assert.equal(readEntry(forwarded).guest, true)
+
+  // Negative: every non-public-flight room MUST return 401 and never touch ROOMS
+  const strictEnv = {
+    PILOTS: guestEnv.PILOTS,
+    ROOMS: {idFromName: wrong, get: wrong}
+  }
+  const blockedRoutes = [
+    'pvp?v=3&role=0&ow=1',
+    'quick?v=3&role=0',
+    'relay?v=3&role=0',
+    'clash?v=3&role=0',
+    `${HEX32}?v=3&role=0`,
+    `air-${HEX32}?v=3&role=0`,
+    `fly-r0-${HEX32}?v=3&role=0`,
+    `ffa-r0-${HEX32}?v=3&role=0`,
+    `city-r0-${HEX32}?v=3&role=0`,
+    `fw-f-${HEX32}?v=3&role=0&ow=1`,
+    `fw-p-${HEX32}?v=3&role=0&ow=1`
+  ]
+  for (const r of blockedRoutes) {
+    const res = await worker.fetch(room(r, {Cookie: guestCookieStr}), strictEnv)
+    assert.equal(res.status, 401, 'guest must be rejected on /battle/' + r)
+  }
+
+  // Negative: POST /auth/profile MUST return 401 for guest cookie
+  const profileRes = await worker.fetch(new Request(origin + '/auth/profile', {
+    method: 'POST',
+    body: JSON.stringify({name: 'Hacked'}),
+    headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: guestCookieStr}
+  }), strictEnv)
+  assert.equal(profileRes.status, 401)
 })

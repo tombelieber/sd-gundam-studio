@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {createStore} from './auth-store.mjs'
-import {checkSite,readToken,sessionCookie,sessionSeconds,token} from './auth-scope.mjs'
+import {checkSite,guestCookie,guestSessionSeconds,readGuestToken,readToken,sessionCookie,sessionSeconds,token} from './auth-scope.mjs'
 
 // Run the production queries, including DELETE RETURNING and counter guards,
 // on a disposable in-memory SQLite database.
@@ -161,4 +161,81 @@ test('GM bans, unbans, force-logout, config kill switches, active rooms, and app
   // Audit entries are newest-first and contain all 4 actions
   const audit=db.listAudit(10)
   assert.deepEqual(audit.map(a=>a.action),['config_update','unban_pilot','ban_pilot','force_logout'])
+})
+
+test('guest cookies stay isolated from __Host-Pilot and obey strict host-only parsing',()=>{
+  const request=new Request('https://sd-gundam-studio.tomtang3.ai/auth/guest')
+  const site=checkSite(request,'GET')
+  const value=token(),header=guestCookie(site,value)
+  assert.match(header,/^__Host-Pilot-Guest=[0-9a-f]{64}; Max-Age=7200; Path=\/; HttpOnly; SameSite=Lax; Secure$/)
+  assert.match(guestCookie(site,''),/^__Host-Pilot-Guest=; Max-Age=0;/)
+  const pair=header.split(';')[0]
+  const req=cookie=>new Request(request,{headers:{cookie}})
+  assert.equal(readGuestToken(req(pair),site),value)
+  // readToken MUST ignore guest cookie completely
+  assert.equal(readToken(req(pair),site),null)
+  assert.equal(readGuestToken(req(pair+'; '+pair),site),null)
+  assert.equal(readGuestToken(req('Pilot-Guest-local='+value),site),null)
+  // Both cookies present independently
+  const pilotTok=token()
+  const both=req(`__Host-Pilot=${pilotTok}; ${pair}`)
+  assert.equal(readToken(both,site),pilotTok)
+  assert.equal(readGuestToken(both,site),value)
+})
+
+test('guest sessions are rate-limited, pruned, isolated from rename/follow/session, and respect bans',t=>{
+  const db=storage(t)
+  let seq=0
+  const nextHandle=()=>String(++seq).padStart(43,'G')
+  const t0=1_000_000
+  const issued=db.issueGuest({createHandle:nextHandle,defaultName:'Guest 1001',client:'ip-a'},'gtok-1',t0)
+  assert.equal(issued.guest,true)
+  assert.equal(issued.name,'Guest 1001')
+  assert.equal(issued.expiresAt,t0+guestSessionSeconds*1000)
+
+  // Guest token works in guestSession, tracks shards, NEVER renews 90d expiry, NEVER creates follow_tokens
+  const active=db.guestSession('gtok-1',t0+120_000,'v3/flight/0/0')
+  assert.equal(active.id,issued.id)
+  assert.equal(active.name,'Guest 1001')
+  assert.equal(active.guest,true)
+  assert.equal(active.expiresAt,t0+guestSessionSeconds*1000)
+  assert.equal(active.renewed,undefined)
+  assert.equal(active.followCode,undefined)
+
+  // Guest token MUST be rejected by session(), rename(), and resolveFollow()
+  assert.equal(db.session('gtok-1',t0+120_000),null)
+  assert.equal(db.rename('gtok-1','Sneaky',t0+120_000),null)
+  const ownerKey={id:'owner-cred',handle:'O'.repeat(43),publicKey:new Uint8Array([1]),counter:0,name:'Host'}
+  db.issue(ownerKey,true,'owner-tok',t0)
+  const ownerAdm=db.session('owner-tok',t0+1000,'v3/flight/0/0','flight')
+  assert.ok(ownerAdm?.followCode)
+  assert.equal(db.resolveFollow('gtok-1',ownerAdm.followCode,'flight',t0+2000),null)
+
+  // Guest respects bans
+  const ban=db.banPilot({handle:issued.id,reason:'Spam',actor:'gm@test'},t0+3000)
+  assert.equal(ban.ok,true)
+  assert.equal(ban.removed.length,1)
+  assert.equal(db.guestSession('gtok-1',t0+3001),null)
+
+  // Rate limit: 30 per 10-minute window per client IP; 31st blocked; other IP allowed
+  for(let i=1;i<30;i++){
+    const res=db.issueGuest({createHandle:nextHandle,defaultName:'Guest '+(1001+i),client:'ip-a'},'gtok-r-'+i,t0+4000+i)
+    assert.equal(res.guest,true,'attempt '+i)
+  }
+  const blocked=db.issueGuest({createHandle:nextHandle,defaultName:'Guest 9999',client:'ip-a'},'gtok-over',t0+5000)
+  assert.deepEqual(blocked,{rateLimited:true})
+  const otherIp=db.issueGuest({createHandle:nextHandle,defaultName:'Guest 2001',client:'ip-b'},'gtok-b',t0+5000)
+  assert.equal(otherIp.guest,true)
+
+  // Expiry & orphan pruning after 2h TTL
+  const afterExpiry=t0+guestSessionSeconds*1000+10_000
+  assert.equal(db.guestSession('gtok-b',afterExpiry),null)
+  const fresh=db.issueGuest({createHandle:nextHandle,defaultName:'Guest 3001',client:'ip-a'},'gtok-fresh',afterExpiry)
+  assert.equal(fresh.guest,true)
+  // Expired unbanned guest credentials should have been pruned while banned guest & real owner remain
+  const remaining=db.searchPilots('',100,afterExpiry+1)
+  assert.ok(remaining.some(p=>p.handle===issued.id&&p.banned))
+  assert.ok(remaining.some(p=>p.handle===ownerKey.handle))
+  assert.ok(remaining.some(p=>p.handle===fresh.id))
+  assert.ok(!remaining.some(p=>p.handle===otherIp.id))
 })

@@ -1,4 +1,5 @@
-import {sessionCookie} from './auth-scope.mjs'
+import {guestCookie,readGuestToken,sessionCookie} from './auth-scope.mjs'
+import {hash} from './auth-digest.mjs'
 
 const FLOW_TTL_SEC = 10 * 60
 const JWKS_TTL_MS = 5 * 60_000
@@ -294,5 +295,9 @@ export async function finishGoogleAuth(request, env, accountsStub, deps = {}) {
     return fail('unavailable', 'session_issue')
   }
   if (!result || result.error || !result.token) return fail('unavailable', 'session_issue')
-  return redirectResponse('/play#auth_ok=google', [clearFlow, sessionCookie(site, result.token)])
+  const gToken = readGuestToken(request, site)
+  if (gToken && typeof accountsStub?.logout === 'function') {
+    try { await accountsStub.logout(await hash(gToken)) } catch {}
+  }
+  return redirectResponse('/play#auth_ok=google', [clearFlow, sessionCookie(site, result.token), guestCookie(site, '')])
 }

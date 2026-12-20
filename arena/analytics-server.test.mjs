@@ -67,10 +67,18 @@ test('handleAnalyticsRequest respects DNT/Sec-GPC, keeps guest events personless
   assert.equal(guestEvt.properties.$process_person_profile, false)
   assert.match(guestEvt.distinct_id, /^sd_gundam:visit:[0-9a-f]{64}$/)
 
+  // Guest cookie ONLY -> MUST remain personless 'visit' identity
+  assert.equal((await handleAnalyticsRequest(makeReq({Cookie: '__Host-Pilot-Guest=' + 'b'.repeat(64)}), env, undefined, fetchFn)).status, 204)
+  assert.equal(captured.length, 2)
+  const guestCookieEvt = captured[1].body.batch[0]
+  assert.equal(guestCookieEvt.properties.identity_type, 'visit')
+  assert.equal(guestCookieEvt.properties.$process_person_profile, false)
+  assert.match(guestCookieEvt.distinct_id, /^sd_gundam:visit:[0-9a-f]{64}$/)
+
   // Signed-in pilot cookie -> player identity
   assert.equal((await handleAnalyticsRequest(makeReq({Cookie: '__Host-Pilot=' + 'a'.repeat(64)}), env, undefined, fetchFn)).status, 204)
-  assert.equal(captured.length, 2)
-  const playerEvt = captured[1].body.batch[0]
+  assert.equal(captured.length, 3)
+  const playerEvt = captured[2].body.batch[0]
   assert.equal(playerEvt.properties.identity_type, 'player')
   assert.equal(playerEvt.properties.$process_person_profile, true)
   assert.match(playerEvt.distinct_id, /^sd_gundam:player:[0-9a-f]{64}$/)
@@ -98,7 +106,7 @@ test('validateAnalyticsBatch supports North Star terminal events and bounded int
         id: eventId,
         event: 'room_join_failed',
         ts: now,
-        properties: {mode: 'flight', private_room: false, reason: 'Room_full'}
+        properties: {mode: 'flight', private_room: false, guest: true, reason: 'Room_full'}
       },
       {
         id: eventId,
@@ -112,6 +120,7 @@ test('validateAnalyticsBatch supports North Star terminal events and bounded int
   assert.equal(ok.events.length, 4)
   assert.deepEqual(ok.events[0].properties, {milestone: 'engaged_60s', mode: 'pvp', multiplayer: true, room_players: 8, smooth: true})
   assert.deepEqual(ok.events[1].properties, {mode: 'solo_flight', multiplayer: false, play_sec: 142, room_peak_players: 1, actions: 55, had_freeze: false, leave_reason: 'leave'})
+  assert.deepEqual(ok.events[2].properties, {mode: 'flight', private_room: false, guest: true, reason: 'Room_full'})
 
   const dropped = validateAnalyticsBatch({
     visitId,

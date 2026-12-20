@@ -1,6 +1,6 @@
-import {sessionSeconds} from './auth-scope.mjs'
+import {guestSessionSeconds,sessionSeconds} from './auth-scope.mjs'
 
-const limits={register:20,login:60}
+const limits={register:20,login:60,guest:30}
 const challengeTTL=120_000, rateWindow=600_000, maxSessions=8, followTTL=4*3600_000, renewThresholdMs=60_000
 
 function randomFollowCode(room) {
@@ -152,9 +152,52 @@ export function createStore(storage) {
     })
   }
 
+  function issueGuest({createHandle,defaultName,client},hash,now) {
+    return tx(()=>{
+      for(const table of ['challenges','rates','sessions']){
+        query('DELETE FROM '+table+' WHERE rowid IN (SELECT rowid FROM '+table+
+          ' WHERE expiry<=? ORDER BY expiry LIMIT 64)',now)
+      }
+      query(
+        "DELETE FROM credentials WHERE id IN ("+
+        "SELECT id FROM credentials WHERE provider='guest' "+
+        'AND id NOT IN (SELECT credential FROM sessions) '+
+        'AND handle NOT IN (SELECT handle FROM bans) LIMIT 64)'
+      )
+      const {n}=first("SELECT COUNT(*) AS n FROM rates WHERE client=? AND purpose='guest' AND expiry>?",client,now)
+      if(n>=limits.guest)return {rateLimited:true}
+      query("INSERT INTO rates VALUES(?,'guest',?)",client,now+rateWindow)
+      const handle=createHandle()
+      const id='guest:'+handle
+      const expiresAt=now+guestSessionSeconds*1000
+      query("INSERT INTO credentials(id,handle,name,public_key,counter,provider) VALUES(?,?,?,?,0,'guest')",
+        id,handle,defaultName,new Uint8Array(0))
+      query('INSERT INTO sessions(token_hash,credential,created,expiry) VALUES(?,?,?,?)',hash,id,now,expiresAt)
+      return {id:handle,name:defaultName,expiresAt,guest:true}
+    })
+  }
+
+  function guestSession(hash,now,shard) {
+    return tx(()=>{
+      const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
+        "JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>? AND c.provider='guest'",hash,now)
+      if(!row)return null
+      if(activeBan(row.id,now))return null
+      if(shard){
+        const shards=JSON.parse(row.shards)
+        if(!shards.includes(shard)){
+          shards.push(shard)
+          query('UPDATE sessions SET shards=? WHERE token_hash=?',JSON.stringify(shards),hash)
+        }
+      }
+      return {id:row.id,name:row.name,expiresAt:row.expiresAt,guest:true}
+    })
+  }
+
   function rename(hash,newName,now) {
     return tx(()=>{
-      const row=first('SELECT s.credential,s.expiry AS expiresAt FROM sessions s WHERE s.token_hash=? AND s.expiry>?',hash,now)
+      const row=first('SELECT s.credential,s.expiry AS expiresAt FROM sessions s '+
+        "JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>? AND c.provider!='guest'",hash,now)
       if(!row)return null
       const nextExpiry=now+sessionSeconds*1000
       query('UPDATE credentials SET name=? WHERE id=?',newName,row.credential)
@@ -166,7 +209,7 @@ export function createStore(storage) {
   function session(hash,now,shard,followRoom) {
     return tx(()=>{
       const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
-        'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
+        "JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>? AND c.provider!='guest'",hash,now)
       if(!row)return null
       if(activeBan(row.id,now))return null
       let renewed=false
@@ -210,7 +253,7 @@ export function createStore(storage) {
         'WHERE f.code=? AND f.room=? AND f.expires>? AND os.expiry>?',code,mode,now,now)
       if(!target)return {error:'expired_follow'}
       const row=first('SELECT c.handle AS id,c.name,s.expiry AS expiresAt,s.shards FROM sessions s '+
-        'JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>?',hash,now)
+        "JOIN credentials c ON c.id=s.credential WHERE s.token_hash=? AND s.expiry>? AND c.provider!='guest'",hash,now)
       if(!row)return null
       if(activeBan(row.id,now))return null
       const shards=JSON.parse(row.shards)
@@ -441,7 +484,7 @@ export function createStore(storage) {
   }
 
   return {
-    begin,checkRate,consume,find,issue,issueGoogle,rename,session,resolveFollow,drop,
+    begin,checkRate,consume,find,issue,issueGoogle,issueGuest,guestSession,rename,session,resolveFollow,drop,
     activeBan,recordAudit,getConfig,setConfig,searchPilots,listActiveSessions,
     banPilot,unbanPilot,forceLogoutPilot,upsertActiveRoom,listActiveRooms,listAudit,overview
   }

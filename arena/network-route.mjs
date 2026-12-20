@@ -63,7 +63,7 @@ export async function route(request, env, room, rejected) {
 
   const tryShard = async (key, admission) => {
     const opts = isPublic && flight
-      ? { followRoom: room, admission }
+      ? { followRoom: room, admission, ...(room === 'flight' && { allowGuest: true }) }
       : undefined
     const entry = opts ? await roomEntry(request, env, key, opts) : await roomEntry(request, env, key)
     if (entry instanceof Response) return entry

@@ -42,7 +42,8 @@ const ALLOWED_PROPS = new Set([
   'invite_kind',
   'milestone',
   'boot_stage',
-  'error_detail'
+  'error_detail',
+  'guest'
 ])
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i

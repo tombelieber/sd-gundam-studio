@@ -111,6 +111,7 @@ test('Google OAuth callback validates flow cookie, state, cross-site redirect, a
   })
 
   const issuedCalls = []
+  const revokedGuests = []
   const fetchFn = async url => {
     if (String(url).includes('/token')) return Response.json({id_token: idToken})
     if (String(url).includes('/certs')) return Response.json({keys: [signer.jwk]})
@@ -119,23 +120,26 @@ test('Google OAuth callback validates flow cookie, state, cross-site redirect, a
 
   const ok = await finishGoogleAuth(
     new Request(`${origin}/auth/google/callback?state=${encodeURIComponent(state)}&code=good-code`, {
-      headers: {Cookie: flowCookiePair, 'Sec-Fetch-Site': 'cross-site'}
+      headers: {Cookie: `${flowCookiePair}; __Host-Pilot-Guest=${'b'.repeat(64)}`, 'Sec-Fetch-Site': 'cross-site'}
     }),
     env,
     {
       loginGoogle: async (sub, name) => {
         issuedCalls.push({sub, name})
         return {token: 'a'.repeat(64), pilot: {name}, expiresAt: nowMs + 60000}
-      }
+      },
+      logout: async digest => { revokedGuests.push(digest) }
     },
     {nowMs, fetchFn}
   )
   assert.equal(ok.status, 303)
   assert.equal(ok.headers.get('Location'), '/play#auth_ok=google')
   assert.deepEqual(issuedCalls, [{sub: '1234567890', name: 'Kira'}])
+  assert.equal(revokedGuests.length, 1)
   const setCookies = ok.headers.getSetCookie()
   assert.ok(setCookies.some(c => c.startsWith('__Host-Pilot-OAuth=; Max-Age=0')))
   assert.ok(setCookies.some(c => c.startsWith('__Host-Pilot=' + 'a'.repeat(64))))
+  assert.ok(setCookies.some(c => c.startsWith('__Host-Pilot-Guest=; Max-Age=0')))
 
   // Wrong nonce / audience / expiry fail verification
   const badNonce = await signer.sign({

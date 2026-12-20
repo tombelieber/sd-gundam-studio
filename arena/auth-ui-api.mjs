@@ -2,8 +2,8 @@ import {credentialFor,canUsePasskeys} from './auth-ui-key.mjs'
 import {cleanName} from './options.mjs'
 import {validTag} from './auth-binding.mjs'
 
-const actions=new Set(['session','login','register','logout','rename'])
-const errors=new Set(['invalid','expired','unverified','rate','unavailable'])
+const actions=new Set(['session','login','register','logout','rename','guest'])
+const errors=new Set(['invalid','expired','unverified','rate','unavailable','maintenance','paused'])
 const fail=code=>Object.assign(new Error(code),{code})
 
 function parsePilot(data,action){
@@ -15,9 +15,10 @@ function parsePilot(data,action){
     !Number.isSafeInteger(data.expiresAt))throw fail('unavailable')
   if(data.expiresAt<=Date.now())throw fail('expired')
   const {region,binding}=data
+  const guest=data.pilot?.guest===true
   if(region!==undefined&&!['apac','wnam','enam','weur'].includes(region))throw fail('unavailable')
   if(binding!==undefined&&!validTag(binding))throw fail('unavailable')
-  return {pilot:{name,...(region!==undefined&&{region}),...(binding!==undefined&&{binding})},expiresAt:data.expiresAt,...google}
+  return {pilot:{name,...(guest&&{guest:true}),...(region!==undefined&&{region}),...(binding!==undefined&&{binding})},expiresAt:data.expiresAt,...google}
 }
 
 async function callApi(path,signal,body){
@@ -55,6 +56,7 @@ async function callApi(path,signal,body){
 export async function requestPilot(action,signal,name){
   if(!actions.has(action))throw fail('invalid')
   if(action==='session')return parsePilot(await callApi('/auth/session',signal),action)
+  if(action==='guest')return parsePilot(await callApi('/auth/guest',signal,{}),action)
   if(action==='logout')return parsePilot(await callApi('/auth/logout',signal,{}),action)
   if(action==='rename'){
     if(!name||name!==cleanName(name))throw fail('invalid')

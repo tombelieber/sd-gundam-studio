@@ -15,8 +15,15 @@ export function hangar(options,paths,actions,analytics){
     codes.length=0
     update()
   },{onSolo:()=>actions.launch('flight'),analytics})
-  const join=room=>account.require(roomMode(room),isPublicRoom(room)?'queue':'join',
-    pilot=>actions.launch('online',room,pilot),{room})
+  const join=room=>{
+    if(room==='flight'){
+      const cur=account.current()
+      if(cur)return actions.launch('online','flight',cur)
+      return account.enterGuest(pilot=>actions.launch('online','flight',pilot))
+    }
+    return account.require(roomMode(room),isPublicRoom(room)?'queue':'join',
+      pilot=>actions.launch('online',room,pilot),{room})
+  }
   let invite=getInvitation(location.href)
   const battle=()=>invite?roomMode(invite):preferredMode(options)
   const nodes=[...document.querySelectorAll('[data-zh]')].map(n=>[n,n.textContent])
@@ -76,13 +83,13 @@ export function hangar(options,paths,actions,analytics){
         wrap.setAttribute('aria-label',t('In-app browser tip','內置瀏覽器提示'))
         dismiss.ariaLabel=t('Dismiss','關閉')
         copy.textContent=platform==='ios'
-          ?t('In-app browser limits sign-in · Tap ••• → Open in Safari, or fly solo.',
-            '內置瀏覽器限制登入 · 點右上「•••」→ 用 Safari 開啟，或直接單人飛行。')
+          ?t('Free flight works right here · For PvP or saving a callsign, tap ••• → Open in Safari.',
+            '自由飛行免登入即可喺呢度起飛 · 玩 PvP 或自訂代號請點右上「•••」→ 用 Safari 開啟。')
           :platform==='android'
-            ?t('In-app browser limits sign-in · Open in Chrome, or fly solo.',
-              '內置瀏覽器限制登入 · 請用 Chrome 開啟，或直接單人飛行。')
-            :t('In-app browser limits sign-in · Open in Safari / Chrome, or fly solo.',
-              '內置瀏覽器限制登入 · 請用 Safari / Chrome 開啟，或直接單人飛行。')
+            ?t('Free flight works right here · For PvP or saving a callsign, open in Chrome.',
+              '自由飛行免登入即可喺呢度起飛 · 玩 PvP 或自訂代號請用 Chrome 開啟。')
+            :t('Free flight works right here · For PvP or saving a callsign, open in Safari / Chrome.',
+              '自由飛行免登入即可喺呢度起飛 · 玩 PvP 或自訂代號請用 Safari / Chrome 開啟。')
         if(openEl)openEl.textContent=t('Open in Chrome','用 Chrome 開啟')
         copyBtn.textContent=t('Copy link','複製連結')
         soloBtn.textContent=t('Solo · No login','單人免登入')
@@ -99,9 +106,14 @@ export function hangar(options,paths,actions,analytics){
     const hints=t(['Chase targets','Protect allies','Heal allies'],['追擊敵機','保護隊友','修復隊友'])
     el('kit').innerHTML='<strong>'+[420,560,390][role]+' HP</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
     const pilot=account.current()
-    el('pilotName').textContent=pilot?.name??t('Sign in / Sign up','登入 / 註冊')
-    el('pilot').classList.toggle('signed-in',!!pilot)
-    el('pilot').ariaLabel=pilot?t('Pilot account, ','機師帳戶，')+pilot.name:t('Sign in or sign up','登入或註冊')
+    const signedIn=Boolean(pilot&&!pilot.guest)
+    el('pilotName').textContent=pilot
+      ?(pilot.guest?t(pilot.name+' · Sign in',pilot.name+' · 登入'):pilot.name)
+      :t('Sign in / Sign up','登入 / 註冊')
+    el('pilot').classList.toggle('signed-in',signedIn)
+    el('pilot').ariaLabel=pilot
+      ?(pilot.guest?t('Guest pilot, '+pilot.name+'. Sign in or sign up','訪客機師，'+pilot.name+'。登入或註冊'):t('Pilot account, ','機師帳戶，')+pilot.name)
+      :t('Sign in or sign up','登入或註冊')
     const muted=options.muted||!options.volume
     el('audio').classList.toggle('silent',muted)
     el('audio').ariaLabel=muted?t('Enable sound','開啟聲音'):t('Mute sound','靜音')
@@ -113,9 +125,11 @@ export function hangar(options,paths,actions,analytics){
     el('rules').disabled=!!invite
     el('modeName').textContent=modeShortName(choice,t)
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
-    el('matchHint').textContent=!pilot&&!invite&&openWorld
-      ?t('Open world · Real pilots (sign in / sign up) · Solo needs no login','公開世界全真人（登入 / 註冊） · 單人飛行免登入即玩')
-      :modeHint(choice,t)
+    el('matchHint').textContent=!invite&&choice==='flight'&&!signedIn
+      ?t('Open world · Fly with real pilots instantly (no sign-in needed)','公開維港全真人世界 · 免登入即時起飛（無 AI）')
+      :!signedIn&&!invite&&openWorld
+        ?t('Open world PvP · Real pilots (sign in / sign up) · Solo needs no login','維港自由混戰全真人（登入 / 註冊） · 單人飛行免登入即玩')
+        :modeHint(choice,t)
     el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
     if(invite){
       if(isFollow(invite))el('matchHint').textContent=t('Public world invite　·　Real pilots only · No AI','公開世界跟隨連結　·　全真人無 AI')
@@ -214,7 +228,7 @@ export function hangar(options,paths,actions,analytics){
     const saved=takeAuthIntent()
     await account.refresh()
     const pilot=account.current()
-    if(!pilot){
+    if(!pilot||pilot.guest){
       account.showError('expired')
       return true
     }

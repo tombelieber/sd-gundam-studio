@@ -644,3 +644,33 @@ test('host continuation becomes stale on signout, refresh with same name, and pe
   const settled = await inflight
   assert.equal(settled.name, refreshed.name)
 })
+
+test('requestPilot and sessionGate handle ephemeral guest issuance, upgrade transitions, and deny host continuation for guests', async t => {
+  const expiresAt = Date.now() + 7200_000
+  const binding = 'c'.repeat(32)
+  const calls = stubFetch(t, [
+    Response.json({pilot: {name: 'Guest 1234', guest: true}, expiresAt, region: 'apac', binding, google: true}),
+    Response.json({error: 'maintenance'}, {status: 503}),
+    Response.json({error: 'paused'}, {status: 503})
+  ])
+  const parsed = await requestPilot('guest')
+  assert.deepEqual(parsed.pilot, {name: 'Guest 1234', guest: true, region: 'apac', binding})
+  assert.equal(calls[0].path, '/auth/guest')
+  assert.equal(calls[0].method, 'POST')
+  await assert.rejects(requestPilot('guest'), {code: 'maintenance'})
+  await assert.rejects(requestPilot('guest'), {code: 'paused'})
+
+  const updates = []
+  const guestAcc = {pilot: {name: 'Guest 1234', guest: true, binding}, expiresAt}
+  const authedAcc = {pilot: {name: 'Guest 1234', binding}, expiresAt}
+  const gate = sessionGate(async action => action === 'guest' ? guestAcc : authedAcc, () => updates.push(gate.current()))
+  const gPilot = await gate.perform('guest', new AbortController().signal)
+  assert.equal(gPilot.guest, true)
+  assert.equal(updates.length, 1)
+  // Guest MUST NOT receive a host continuation
+  assert.equal(gate.issueHostContinuation(gPilot)(), undefined)
+  // Upgrading from guest -> signed-in (even with identical name/binding) triggers update()
+  const aPilot = await gate.perform('login', new AbortController().signal)
+  assert.equal(aPilot.guest, undefined)
+  assert.equal(updates.length, 2)
+})

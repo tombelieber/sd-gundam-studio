@@ -59,6 +59,8 @@ export function authErrorMessage(error,action,inApp=isInAppBrowser()){
     return t('Your device could not complete the passkey check. Try again or use another option below.',
       '裝置未能完成 Passkey 驗證，請再試或改用下面嘅替代方法。')
   if(code==='rate')return t('Too many attempts. Wait a moment and try again.','嘗試次數過多，請稍後再試。')
+  if(code==='maintenance')return t('Servers are undergoing maintenance. Try again shortly or fly solo.','伺服器維護中，請稍後再試或直接單人飛行。')
+  if(code==='paused')return t('Public matchmaking is temporarily paused. Try again shortly or fly solo.','公開配對暫時暫停，請稍後再試或直接單人飛行。')
   if(code==='expired')return t('Your session expired. Sign in again to continue.','登入已過期，請重新登入。')
   if(code==='google_unavailable')return t('Google sign-in is not enabled yet. Use a 1-tap passkey or fly solo.','Google 登入暫未啟用，可用一鍵 Passkey 或直接單人飛行。')
   if(code==='google_cancelled')return t('Google sign-in was cancelled. Try again or use a passkey.','已取消 Google 登入。可再試或改用通行密鑰。')
@@ -98,6 +100,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
   const events=onSessionChanges(refresh)
   const profile=()=>open(false,'profile')
   const current=()=>gate.current()
+  const isSignedIn=p=>Boolean(p)&&!p.guest
 
   function signedIn(pilot){
     const signal=ui.show('profile',t('Pilot account','機師帳戶'),
@@ -160,8 +163,31 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
     }
   }
 
+  async function enterGuest(resume){
+    const existing=current()
+    if(existing)return resume(existing)
+    const signal=ui.show('auth',t('Connecting','連線中'),
+      '<div class="busy" role="status" aria-busy="true">'+t('Joining free flight…','正在加入自由飛行…')+'</div>')
+    try{
+      if(!gate.isHydrated()){
+        const verified=await gate.verify(signal)
+        if(signal.aborted)return
+        if(verified)return resume(verified)
+      }
+      const pilot=await gate.perform('guest',signal)
+      if(signal.aborted)return
+      events.changed()
+      return resume(pilot)
+    }catch(error){
+      if(signal.aborted)return
+      const msg=message(error,'guest')
+      toast(msg)
+      return open('flight','queue',resume,{warning:msg})
+    }
+  }
+
   async function open(battle,mode,resume,{warning='',errorCode='',room=null}={}){
-    const guest=!current()
+    const guest=!isSignedIn(current())
     const next=pilot=>resume
       ?resume(pilot,mode==='host'?gate.issueHostContinuation(pilot):undefined)
       :signedIn(pilot)
@@ -172,7 +198,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
     try{
       const pilot=await gate.verify(signal)
       if(signal.aborted)return
-      if(pilot)return next(pilot)
+      if(isSignedIn(pilot))return next(pilot)
       prompt(guest?'':message({code:'expired'}))
     }catch(error){
       if(!signal.aborted)prompt(message(error))
@@ -238,5 +264,5 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
       })
     }
   }
-  return {require:open,current,profile,refresh,showError:(code)=>open(false,'profile',undefined,{warning:message({code}),errorCode:code})}
+  return {require:open,enterGuest,current,profile,refresh,showError:(code)=>open(false,'profile',undefined,{warning:message({code}),errorCode:code})}
 }

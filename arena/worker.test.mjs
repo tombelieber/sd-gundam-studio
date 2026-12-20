@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {registerHooks} from 'node:module'
 import {test} from 'node:test'
+import {DatabaseSync} from 'node:sqlite'
 import {decodeFrame, protocol} from './network-wire.mjs'
 import {relayAt} from './relay.mjs'
 
@@ -16,7 +17,7 @@ const hook = registerHooks({
     return next(specifier, context)
   }
 })
-const {default: router, BattleRoom} = await import('./worker.mjs')
+const {default: router, BattleRoom, PilotAccounts} = await import('./worker.mjs')
 hook.deregister()
 
 class Socket {
@@ -704,4 +705,122 @@ test('Worker catches transient DO/asset/route exceptions without throwing script
   assert.equal(wsRes.status, 101)
   assert.equal(triedShards.length, 2)
   wsRes.webSocket.server.leave()
+})
+
+test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/flight 101 -> PvP/profile 401 -> logout revokes live room', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 1_700_000_000_000})
+  const origResponse = globalThis.Response
+  globalThis.Response = class extends origResponse {
+    constructor(body, init) {
+      if (init?.status === 101) {
+        super(null, {status: 200})
+        Object.defineProperty(this, 'status', {value: 101})
+        this.webSocket = init.webSocket
+        return
+      }
+      super(body, init)
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Socket()
+      return [{server}, server]
+    }
+  }
+  const sqlDb = new DatabaseSync(':memory:')
+  const kvMap = new Map()
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+    sqlDb.close()
+  })
+
+  const shards = new Map()
+  const roomsNs = {
+    idFromName: key => key,
+    get(key) {
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  const storage = {
+    kv: {
+      get: k => kvMap.get(k),
+      put: (k, v) => kvMap.set(k, v)
+    },
+    sql: {
+      exec(text, ...args) {
+        if (text.startsWith('CREATE TABLE') || text.startsWith('ALTER TABLE')) return sqlDb.exec(text)
+        const result = sqlDb.prepare(text).all(...args)
+        return {toArray: () => result}
+      }
+    },
+    transactionSync(fn) {
+      sqlDb.exec('BEGIN')
+      try {
+        const res = fn()
+        sqlDb.exec('COMMIT')
+        return res
+      } catch (e) {
+        sqlDb.exec('ROLLBACK')
+        throw e
+      }
+    }
+  }
+  const env = {ROOMS: roomsNs}
+  const accounts = new PilotAccounts({storage}, env)
+  accounts.env = env
+  env.PILOTS = {idFromName: k => k, get: () => accounts}
+
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+
+  // 1. Mint guest via POST /auth/guest
+  const guestRes = await router.fetch(new Request(origin + '/auth/guest', {
+    method: 'POST',
+    body: '{}',
+    headers: {Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10'}
+  }), env)
+  assert.equal(guestRes.status, 200)
+  const guestJson = await guestRes.json()
+  assert.equal(guestJson.pilot.guest, true)
+  assert.match(guestJson.pilot.name, /^Guest \d{4}$/)
+  const guestCookiePair = guestRes.headers.get('Set-Cookie').split(';')[0]
+  assert.match(guestCookiePair, /^__Host-Pilot-Guest=[0-9a-f]{64}$/)
+
+  // 2. Connect to public /battle/flight as guest -> 101 & receives frame
+  const wsRes = await router.fetch(new Request(origin + '/battle/flight?v=3&role=0&ow=1', {
+    headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
+  }), env)
+  assert.equal(wsRes.status, 101)
+  const sock = wsRes.webSocket.server
+  const ready = sock.packets.find(p => Array.isArray(p) && p[0] === 'ready')
+  assert.ok(ready)
+  assert.equal(ready[6]?.followCode ?? null, null)
+
+  // 3. Guest rejected on /battle/pvp and /auth/profile
+  const pvpRes = await router.fetch(new Request(origin + '/battle/pvp?v=3&role=0&ow=1', {
+    headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
+  }), env)
+  assert.equal(pvpRes.status, 401)
+  const profRes = await router.fetch(new Request(origin + '/auth/profile', {
+    method: 'POST',
+    body: JSON.stringify({name: 'Attempt'}),
+    headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: guestCookiePair}
+  }), env)
+  assert.equal(profRes.status, 401)
+
+  // 4. Logout revokes guest session AND kicks live room connection
+  const outRes = await router.fetch(new Request(origin + '/auth/logout', {
+    method: 'POST',
+    body: '{}',
+    headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: guestCookiePair}
+  }), env)
+  assert.equal(outRes.status, 200)
+  assert.equal(sock.reason, 'Sign in again')
+
+  // 5. After logout, same guest cookie is rejected on /battle/flight
+  const afterOut = await router.fetch(new Request(origin + '/battle/flight?v=3&role=0&ow=1', {
+    headers: {Origin: origin, Upgrade: 'websocket', Cookie: guestCookiePair}
+  }), env)
+  assert.equal(afterOut.status, 401)
 })

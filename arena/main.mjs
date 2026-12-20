@@ -66,6 +66,7 @@ function emitSessionSummary(cur,reason,flushNow=false){
   analytics.track('session_summary',{
     mode:sessionModeName(cur),
     multiplayer:!!cur.link,
+    guest:Boolean(cur.guest),
     play_sec:Math.max(0,Math.min(86400,Math.round(cur.activeSec||0))),
     room_peak_players:Math.max(0,Math.min(100,cur.peakPlayers||1)),
     actions:Math.max(0,Math.min(10000,cur.actions||0)),
@@ -232,6 +233,11 @@ function enter(){
   el('hangar').hidden=true
   profiler.startSession(modeCodeOf(session),game?.q??2)
   resume()
+  if(session.link&&session.guest&&session.room==='flight'){
+    const who=session.accountName||p.name||'Guest'
+    toast(t('Flying as '+who+' · Sign in anytime for PvP & custom callsign',
+      '正以 '+who+' 自由飛行 · 隨時可登入自訂代號或玩 PvP'))
+  }
 }
 
 async function launch(mode,room,account){
@@ -246,7 +252,7 @@ async function launch(mode,room,account){
   el('results').hidden=true
   diagnostics.clean=false
   sound.unlock()
-  const current=session={mode,room,id:0,abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
+  const current=session={mode,room,id:0,guest:Boolean(account?.guest),accountName:account?.name||'',abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
     activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
@@ -262,6 +268,7 @@ async function launch(mode,room,account){
       analytics.track('room_join_failed',{
         mode:analyticsMode(roomMode(room)),
         private_room:!isPublicRoom(room),
+        guest:Boolean(current.guest),
         reason:sanitizeReason(reason)
       })
       analytics.flush()
@@ -307,6 +314,7 @@ async function launch(mode,room,account){
           analytics.track('room_joined',{
             mode:frame.shared?(frame.pvp?'pvp':'flight'):(frame.clash?'clash':frame.relay?'relay':'deck'),
             private_room:!isPublicRoom(room),
+            guest:Boolean(current.guest),
             region:region||'auto'
           })
           enter()

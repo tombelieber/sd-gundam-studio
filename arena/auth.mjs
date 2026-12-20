@@ -1,4 +1,4 @@
-import {checkSite,HttpError,isToken,readBody,readToken,reply,sessionCookie} from './auth-scope.mjs'
+import {checkSite,guestCookie,HttpError,isToken,readBody,readGuestToken,readToken,reply,sessionCookie} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
 import {hintForKey, preferredRegion, validRegion, validShard} from './network-regions.mjs'
 import {isFollow} from './network-admission.mjs'
@@ -8,7 +8,7 @@ import {finishGoogleAuth,googleConfigured,startGoogleAuth} from './auth-google.m
 
 const codes={invalid:400,expired:401,unverified:403,banned:403,rate:429,unavailable:503,maintenance:503,paused:503}
 const statusPath='/auth/status'
-const sessionPath='/auth/session',logoutPath='/auth/logout',profilePath='/auth/profile'
+const sessionPath='/auth/session',logoutPath='/auth/logout',profilePath='/auth/profile',guestPath='/auth/guest'
 const googleStartPath='/auth/google/start',googleCallbackPath='/auth/google/callback'
 const ceremony=/^\/auth\/(register|login)\/(options|verify)$/
 
@@ -46,7 +46,7 @@ export async function authRequest(request,env) {
         :await finishGoogleAuth(request,env,db)
     }
     const action=ceremony.exec(path)
-    if(!action&&path!==statusPath&&path!==sessionPath&&path!==logoutPath&&path!==profilePath)throw new HttpError(404)
+    if(!action&&path!==statusPath&&path!==sessionPath&&path!==logoutPath&&path!==profilePath&&path!==guestPath)throw new HttpError(404)
     const site=checkSite(request,path===sessionPath||path===statusPath?'GET':'POST')
     if(site.url.search||request.headers.has('Upgrade'))throw new HttpError(400)
     if(path===statusPath){
@@ -61,18 +61,78 @@ export async function authRequest(request,env) {
     const google=googleConfigured(env)
     if(path===sessionPath){
       const token=readToken(request,site)
-      if(!token)return reply({pilot:null,google})
-      const digest=await hash(token)
-      const state=await callAccounts(env,site,db=>db.session(digest))
-      if(!state.pilot)return reply({pilot:null,google})
-      return reply(
-        {pilot:state.pilot,expiresAt:state.expiresAt,
-          region:preferredRegion(request.cf),binding:await sessionTag(digest),google},
-        200,
-        state.renewed?sessionCookie(site,token):undefined
-      )
+      if(token){
+        const digest=await hash(token)
+        const state=await callAccounts(env,site,db=>db.session(digest))
+        if(state?.pilot){
+          return reply(
+            {pilot:state.pilot,expiresAt:state.expiresAt,
+              region:preferredRegion(request.cf),binding:await sessionTag(digest),google},
+            200,
+            state.renewed?sessionCookie(site,token):undefined
+          )
+        }
+      }
+      const gToken=readGuestToken(request,site)
+      if(gToken){
+        const gDigest=await hash(gToken)
+        const gState=await callAccounts(env,site,db=>db.guestSession?.(gDigest))
+        if(gState?.pilot){
+          return reply(
+            {pilot:gState.pilot,expiresAt:gState.expiresAt,
+              region:preferredRegion(request.cf),binding:await sessionTag(gDigest),google},
+            200
+          )
+        }
+      }
+      return reply({pilot:null,google})
     }
     const body=await readBody(request)
+    if(path===guestPath){
+      const token=readToken(request,site)
+      let stalePilotCookie=false
+      if(token){
+        const digest=await hash(token)
+        const state=await callAccounts(env,site,db=>db.session(digest))
+        if(state?.pilot){
+          return reply(
+            {pilot:state.pilot,expiresAt:state.expiresAt,
+              region:preferredRegion(request.cf),binding:await sessionTag(digest),google},
+            200,
+            state.renewed?sessionCookie(site,token):undefined
+          )
+        }
+        stalePilotCookie=true
+      }
+      const gToken=readGuestToken(request,site)
+      if(gToken){
+        const gDigest=await hash(gToken)
+        const gState=await callAccounts(env,site,db=>db.guestSession?.(gDigest))
+        if(gState?.pilot){
+          return reply(
+            {pilot:gState.pilot,expiresAt:gState.expiresAt,
+              region:preferredRegion(request.cf),binding:await sessionTag(gDigest),google},
+            200,
+            stalePilotCookie?sessionCookie(site,''):undefined
+          )
+        }
+      }
+      const clientIp=request.headers.get('CF-Connecting-IP')??'local'
+      const result=await callAccounts(env,site,db=>db.issueGuest(clientIp))
+      if(!result||result.error){
+        const code=result?.error??'unavailable'
+        return reply({error:code,...(result?.message&&{message:result.message})},codes[code]??503)
+      }
+      const cookies=stalePilotCookie
+        ?[sessionCookie(site,''),guestCookie(site,result.token)]
+        :guestCookie(site,result.token)
+      return reply(
+        {pilot:result.pilot,expiresAt:result.expiresAt,
+          region:preferredRegion(request.cf),binding:await sessionTag(await hash(result.token)),google},
+        200,
+        cookies
+      )
+    }
     if(path===profilePath){
       const token=readToken(request,site)
       if(!token)return reply({error:'expired'},401)
@@ -88,8 +148,11 @@ export async function authRequest(request,env) {
     }
     if(path===logoutPath){
       const token=readToken(request,site)
-      if(token)await accounts(env,site).logout(await hash(token))
-      return reply({pilot:null},200,sessionCookie(site,''))
+      const gToken=readGuestToken(request,site)
+      const db=accounts(env,site)
+      if(token)await db.logout(await hash(token))
+      if(gToken)await db.logout(await hash(gToken))
+      return reply({pilot:null},200,[sessionCookie(site,''),guestCookie(site,'')])
     }
     const [,purpose,step]=action
     const clientIp=request.headers.get('CF-Connecting-IP')??'local'
@@ -98,9 +161,13 @@ export async function authRequest(request,env) {
       :await accounts(env,site).verify(purpose,site.url.origin,body)
     if(result.error)return reply({error:result.error},codes[result.error]??503)
     if(step==='options')return reply({options:result.options,flow:result.flow})
+    const gToken=readGuestToken(request,site)
+    if(gToken){
+      try{await accounts(env,site).logout?.(await hash(gToken))}catch{}
+    }
     return reply({pilot:result.pilot,expiresAt:result.expiresAt,
       region:preferredRegion(request.cf),binding:await sessionTag(await hash(result.token))},
-      200,sessionCookie(site,result.token))
+      200,[sessionCookie(site,result.token),guestCookie(site,'')])
   }catch(error){
     if(error instanceof HttpError)return reply({error:'invalid'},error.status)
     return reply({error:'unavailable'},503)
@@ -114,24 +181,44 @@ export async function roomEntry(request,env,shard,opts) {
   try{
     const site=checkSite(request,'GET')
     const token=readToken(request,site)
-    if(!token)return reply({error:'expired'},401)
     // Start the ticket clock before crossing the object boundary. A delayed
     // reply must not make an earlier admission outlive a logout tombstone.
     const issued=Date.now()
-    const session=await hash(token)
     const db=accounts(env,site)
-    const pilot=opts?.followRoom
-      ?await db.admit(session,shard,opts.followRoom)
-      :await db.admit(session,shard)
-    if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
-    if(!pilot||pilot.expiresAt<=Date.now())return reply({error:'expired'},401)
-    const entry={...pilot,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
-      region:hintForKey(shard),
-      binding:await sessionTag(session),
-      ...(opts?.admission&&{admission:opts.admission})}
-    return new Request(request.url,{headers:{
-      Upgrade:'websocket',[header]:encodeURIComponent(JSON.stringify(entry))
-    }})
+    if(token){
+      const session=await hash(token)
+      const pilot=opts?.followRoom
+        ?await db.admit(session,shard,opts.followRoom)
+        :await db.admit(session,shard)
+      if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
+      if(pilot&&pilot.expiresAt>Date.now()){
+        const entry={...pilot,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
+          region:hintForKey(shard),
+          binding:await sessionTag(session),
+          ...(opts?.admission&&{admission:opts.admission})}
+        return new Request(request.url,{headers:{
+          Upgrade:'websocket',[header]:encodeURIComponent(JSON.stringify(entry))
+        }})
+      }
+    }
+    if(opts?.allowGuest===true&&opts?.followRoom==='flight'){
+      const gToken=readGuestToken(request,site)
+      if(gToken){
+        const session=await hash(gToken)
+        const pilot=await db.admitGuest?.(session,shard)
+        if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
+        if(pilot&&pilot.expiresAt>Date.now()){
+          const entry={...pilot,guest:true,session,issued,shard,colo:site.local?null:ingressColo(request.cf?.colo),
+            region:hintForKey(shard),
+            binding:await sessionTag(session),
+            ...(opts?.admission&&{admission:opts.admission})}
+          return new Request(request.url,{headers:{
+            Upgrade:'websocket',[header]:encodeURIComponent(JSON.stringify(entry))
+          }})
+        }
+      }
+    }
+    return reply({error:'expired'},401)
   }catch(error){
     if(error instanceof HttpError)return reply({error:'invalid'},error.status)
     return reply({error:'unavailable'},503)
@@ -183,6 +270,7 @@ export function readEntry(request) {
     if(actor.region!==undefined && !validRegion(actor.region))return null
     if(actor.shard!==undefined && !validShard(actor.shard))return null
     if(actor.admission!==undefined && !['soft','hard','follow'].includes(actor.admission))return null
+    if(actor.guest!==undefined && typeof actor.guest!=='boolean')return null
     return actor
   }catch{return null}
 }
