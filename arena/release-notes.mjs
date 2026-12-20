@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-sniper-single-beam-audio',
-    version: 'v1.15',
+    id: '2026-12-21-collapse-complete-topple',
+    version: 'v1.16',
     date: '2026-12-21',
-    category: 'combat',
+    category: 'physics',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,100 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Complete 1G Building Topple, Low-Rise & Top-Floor Collapse Fix, and Faster Update Alerts',
+      'zh-HK': '全港低樓與頂層完整 1G 傾倒修正 · 告別瞬壓蒸發 · 即時更新提示',
+      'zh-TW': '全港低樓與頂層完整 1G 傾倒修正 · 告別瞬間壓扁消失 · 即時更新提示',
+      'zh-CN': '全港低楼与顶层完整 1G 倾倒修正 · 告别瞬间压扁消失 · 即时更新提示',
+      ja: '低層・最上階の完全1G倒壊修正・即時圧壊＆消失ゼロ化・更新通知の高速化',
+      ko: '저층·최상층 완전 1G 전도 수정 · 즉시 압괴 및 소멸 제거 · 업데이트 알림 개선',
+      th: 'แก้ปัญหาตึกเตี้ยและชั้นบนสุดถล่มหาย · ล้มเอียง 1G เต็มรูปแบบ & แจ้งอัปเดตไวขึ้น'
+    },
+    summary: {
+      en: 'Fixed the remaining ways buildings could vanish or pancake instantly on impact: 2-to-5 storey harbour buildings, top-floor direct hits, and remaining ground-floor stubs now lean through a full 1G topple before crushing, waterfront towers splash and sink smoothly instead of blinking out, falling debris resumes dropping off ledges, and open browser tabs now spot new game updates right when you switch back.',
+      'zh-HK': '徹底修正埋最後幾個會令建築物突然消失或一秒壓扁嘅情況：全港 2–5 層中低樓、單列高樓頂層直擊、以及倒塌後剩返嘅底層樁柱依家都會完整經歷 1G 傾倒再化為瓦礫山；臨海高樓跌落海會濺起水花再緩慢沉沒，滑離天台邊緣亦會繼續跌落路面；同時長時間開住遊戲分頁切返黎會即時顯示「更新遊戲」提示。',
+      'zh-TW': '徹底修正剩餘會讓建築物突然消失或瞬間壓扁的情況：全港 2–5 層中低樓、單列高樓頂層直擊與殘留底層樁柱現在都會完整經歷 1G 傾倒再化為瓦礫堆；臨海高樓墜海會濺起水花再平穩下沉，滑離平台邊緣也會繼續落下；同時長時間開啟的遊戲分頁切回時會立即顯示「更新遊戲」提示。',
+      'zh-CN': '彻底修正剩余会让建筑物突然消失或瞬间压扁的情况：全港 2–5 层中低楼、单列高楼顶层直击与残留底层柱体如今都会完整经历 1G 倾倒再化为瓦砾堆；临海高楼坠海会溅起水花并平稳下沉，滑离平台边缘也会继续下落；同时长时间打开的游戏标签页切回后会立即显示“更新游戏”提示。',
+      ja: '残っていた建物の瞬間圧壊や消失パターンを根絶。2〜5階建ての中低層ビル、細長いタワーの最上階直撃、残った1階土台までしっかり1Gで傾倒してから瓦礫化し、海沿いの建物も水しぶきを上げて自然に沈み込みます。さらに、開いたままのタブでも復帰直後に更新ボタンを即表示します。',
+      ko: '남아 있던 건물의 즉시 압괴 및 소멸 원인을 모두 해결했습니다. 2~5층 중저층 건물, 좁은 타워의 최상층 직격, 남은 1층 기단까지 모두 1G로 끝까지 기울어진 뒤 잔해로 붕괴하며, 해안가 건물도 물보라와 함께 자연스럽게 가라앉습니다. 또한 오래 열어 둔 탭에 돌아올 때 새 업데이트 알림이 즉시 표시됩니다.',
+      th: 'แก้ปัญหาตึกหายหรือยุบตัวทันทีที่เหลืออยู่ทั้งหมด: ตึก 2–5 ชั้น การยิงตรงชั้นบนสุด และฐานชั้นล่างที่เหลือจะเอียงล้มตามแรงโน้มถ่วง 1G เต็มจังหวะก่อนยุบเป็นกองซาก ตึกริมอ่าวจะสาดน้ำและค่อยๆ จมลงแทนการหายวับ เศษตึกที่ไถลพ้นขอบดาดฟ้าจะร่วงลงสู่ถนนต่อทันที และแท็บที่เปิดค้างไว้จะแจ้งเตือนให้อัปเดตเกมทันทีเมื่อสลับกลับมา'
+    },
+    highlights: {
+      en: [
+        '2–5 storey harbour buildings now topple & leave rubble: over 2,600 mid-low buildings across Victoria Harbour now lean past 30° under real 1G torque and leave proportional ground-level rubble mounds instead of vanishing.',
+        'Full 1G tilt on ground & 2-storey collapses: base-level and 2-storey towers no longer crush flat on the first frame after yield — they drop cleanly through sheared floors and complete a full visible tilt into the street.',
+        'Top-floor hits & remaining ground stubs: direct beam or rail strikes on narrow upper floors and surviving base stubs now clear cleanly and tumble instead of disappearing silently.',
+        'Smooth waterfront sinks & ledge drops: collapsing coastal buildings splash and settle into the harbour instead of vanishing in one frame, and debris sliding off podium edges continues falling to street level.',
+        'Instant stale-tab update detection: returning to the game tab or back to the Hangar now checks right away and reveals the Update Game button whenever a newer build is ready.'
+      ],
+      'zh-HK': [
+        '2–5 層中低樓完整倒塌兼留瓦礫：涵蓋全港超過 2,600 棟原本會憑空消失嘅低層建築，依家會按 1G 重力傾倒超過 30° 並留低相應高度瓦礫山。',
+        '告別第一幀瞬間壓扁：底層與 2 層高樓唔再喺開始傾側嘅第一刻就壓平消失，而係穿過被打斷嘅樓層完整傾倒砸落路面。',
+        '頂層直擊與底層殘樁都會跌：打中細長高樓頂層或者拆剩嘅底層樁柱，唔再靜靜消失，全部有齊真實倒塌動畫。',
+        '墮海濺水緩沉 & 邊緣續跌：臨海建築倒落海會先濺起水花再緩慢沉沒，喺高台邊滑出嘅建築塊亦會繼續跌落街道。',
+        '舊分頁即時更新提示：切返遊戲分頁或返回機庫時會即刻檢查新版本，唔再畀舊快取卡住睇唔到最新修正。'
+      ],
+      'zh-TW': [
+        '2–5 層中低樓完整傾倒並留瓦礫：涵蓋全港超過 2,600 棟原本會憑空消失的低矮建築，現在會以 1G 重力傾倒超過 30° 並留下等比瓦礫堆。',
+        '告別第一幀瞬間壓扁：底層與 2 層高樓不再於開始傾斜的瞬間就壓平消失，而是穿過斷裂樓層完整傾倒砸向路面。',
+        '頂層直擊與底層殘餘柱體同樣倒塌：擊中細長高樓頂層或拆剩的底層柱體不再無聲消失，皆具備完整傾倒動畫。',
+        '墜海濺水緩沉與邊緣續落：臨海建築墜入海中會先濺起水花再平穩下沉，從高台邊緣滑出的建築塊也會繼續墜落街道。',
+        '舊分頁即時更新提示：切回遊戲分頁或返回機庫時會立即檢查新版本，避免被舊版快取遮蔽最新修正。'
+      ],
+      'zh-CN': [
+        '2–5 层中低楼完整倾倒并留瓦砾：覆盖全港超过 2,600 栋原本会凭空消失的中低层建筑，现在会以 1G 重力倾倒超过 30° 并留下等比瓦砾堆。',
+        '告别第一帧瞬间压扁：底层与 2 层高楼不再在开始倾斜的瞬间就压平消失，而是穿过断裂楼层完整倾倒砸向路面。',
+        '顶层直击与底层残留柱体同样倒塌：击中细长高楼顶层或拆剩的底层柱体不再无声消失，均有完整倾倒动画。',
+        '坠海溅水缓沉与边缘续落：临海建筑坠入海中会先溅起水花再平稳下沉，从高台边缘滑出的建筑块也会继续坠落街道。',
+        '旧标签页即时更新提示：切回游戏标签页或返回机库时会立即检查新版本，避免旧缓存挡住最新修复。'
+      ],
+      ja: [
+        '2〜5階建ての中低層ビルも完全倒壊＆瓦礫化：ビクトリア・ハーバー全域の2,600棟以上が消えることなく1Gトルクで30°以上傾き、高さに応じた瓦礫山を残します。',
+        '初フレームの即時圧壊を解消：1階・2階建ての崩壊が傾き始めと同時に潰れず、破断階を通り抜けて路面までダイナミックに倒れます。',
+        '最上階直撃＆残存1階部分の崩壊：細長いビルの最上階や残った土台を撃ち抜いた際も無音で消えず、しっかり落下アニメーションを再生。',
+        '着水時の自然な沈み込みと段差落下：海へ倒れた建物が1フレームで消えず水しぶきとともに沈み、段差から滑った塊も路面まで落ち続けます。',
+        '古いタブでの更新検出を高速化：タブへ戻るか格納庫に戻った瞬間に新しいビルドを確認し、すぐ「更新」ボタンを表示します。'
+      ],
+      ko: [
+        '2~5층 중저층 건물 완전 전도 및 잔해 생성: 빅토리아 하버 전역 2,600채 이상의 중저층 건물이 사라지지 않고 1G 토크로 30° 이상 기울어지며 비례 잔해 더미를 남깁니다.',
+        '첫 프레임 즉시 압괴 해결: 바닥층·2층 건물이 기울자마자 납작해지지 않고 파단된 층을 지나 도로까지 힘 있게 기울어집니다.',
+        '최상층 직격 및 잔존 기단 붕괴: 좁은 타워의 최상층이나 남은 1층 기단을 파괴해도 조용히 사라지지 않고 실제 전도 애니메이션이 재생됩니다.',
+        '수면 착수 침몰 및 턱 낙하 이어가기: 해안가 건물이 한 프레임에 사라지지 않고 물보라를 일으키며 가라앉고, 단차에서 미끄러진 잔해도 도로까지 계속 낙하합니다.',
+        '오래된 탭 업데이트 감지 개선: 탭으로 복귀하거나 격납고로 돌아오면 즉시 새 버전을 확인해 업데이트 버튼을 바로 띄웁니다.'
+      ],
+      th: [
+        'ตึก 2–5 ชั้นล้มเอียงจริงพร้อมกองซาก: ตึกเตี้ยกว่า 2,600 แห่งทั่วอ่าววิกตอเรียจะเอียงล้มกว่า 30° ด้วยแรงโน้มถ่วง 1G และทิ้งกองซากตามสัดส่วนแทนการหายวับ',
+        'แก้ยุบตัวแบนในเฟรมแรก: ตึกชั้นล่างและ 2 ชั้นจะไม่ยุบแบนทันทีที่เริ่มเอียง แต่จะร่วงผ่านชั้นที่ขาดแล้วล้มฟาดถนนอย่างเต็มจังหวะ',
+        'ยิงชั้นบนสุดและตอฐานที่เหลือก็ล้มจริง: การยิงตรงชั้นบนของตึกแคบหรือฐานชั้นล่างที่เหลืออยู่จะไม่หายเงียบๆ แต่แสดงแอนิเมชันพังทลายครบ',
+        'ตกน้ำสาดแล้วค่อยจม & ไถลขอบร่วงต่อ: ตึกริมอ่าวจะสาดน้ำและค่อยๆ จมลงแทนหายในเฟรมเดียว และเศษตึกที่ไถลหลุดขอบจะตกต่อจนถึงพื้นถนน',
+        'แจ้งอัปเดตไวขึ้นสำหรับแท็บที่เปิดค้าง: เมื่อสลับกลับมาที่แท็บเกมหรือหน้าโรงเก็บ ระบบจะเช็กเวอร์ชันใหม่และโชว์ปุ่มอัปเดตทันที'
+      ]
+    },
+    tip: {
+      en: { keys: ['4', '5'], text: 'Try hitting the side of a low Central building or the top floor of a narrow tower with Full Burst (4) or Sniper (5) — watch it lean all the way down into rubble. If an old tab was left open, tap Update Game in the Hangar!' },
+      'zh-HK': { keys: ['4', '5'], text: '試下用全彈齊射（4）或狙擊槍（5）打中環低層大樓側面或者細長高樓頂層，睇住成棟樓按 1G 重力完整傾倒變瓦礫！如果分頁開咗好耐，記得喺機庫撳「更新遊戲」。' },
+      'zh-TW': { keys: ['4', '5'], text: '試著用全彈齊射（4）或狙擊槍（5）射擊中環低樓側面或細長高樓頂層，觀賞整棟樓依 1G 重力完整傾倒化為瓦礫！若分頁開啟已久，請在機庫點擊「更新遊戲」。' },
+      'zh-CN': { keys: ['4', '5'], text: '试试用全弹齐射（4）或狙击枪（5）射击中环低楼侧面或细长高楼顶层，欣赏整栋楼按 1G 重力完整倾倒化为瓦砾！若标签页开启已久，请在机库点击“更新游戏”。' },
+      ja: { keys: ['4', '5'], text: 'セントラルの低層ビルや細長いタワーの最上階をフルバースト（4）やスナイパー（5）で撃って、1Gで最後まで倒れ込む迫力を体験してください！長く開いたタブは格納庫の「更新」ボタンから最新にできます。' },
+      ko: { keys: ['4', '5'], text: '센트럴의 저층 건물이나 좁은 타워 최상층을 풀 버스트(4)나 스나이퍼(5)로 노려 1G로 끝까지 기울어지는 붕괴를 확인해 보세요! 오래 열린 탭은 격납고의 업데이트 버튼으로 바로 최신화할 수 있습니다.' },
+      th: { keys: ['4', '5'], text: 'ลองใช้ฟูลเบิร์สต์ (4) หรือสไนเปอร์ (5) ยิงข้างตึกเตี้ยหรือชั้นบนสุดของตึกแคบในย่านเซ็นทรัล เพื่อดูตึกเอียงล้ม 1G เต็มรูปแบบจนเป็นกองซาก หากเปิดแท็บทิ้งไว้นาน กดปุ่มอัปเดตเกมในโรงเก็บได้เลย!' }
+    }
+  },
+  {
+    id: '2026-12-21-sniper-single-beam-audio',
+    version: 'v1.15',
+    date: '2026-12-21',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘強化',
+      ko: '전투 강화',
+      th: 'การต่อสู้'
     },
     title: {
       en: 'Single Clean Sniper Beam & Overcharged Linked Rifle Audio',

@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-collapse-complete-topple': Object.freeze([
+    {
+      id: 'v116-collapse-topple',
+      kind: 'compare',
+      slider: true,
+      before: M('v116-collapse-before.webp'),
+      after: M('v116-collapse-after.webp'),
+      title: {
+        en: 'Full 1G Topple Instead of Instant Mid-Collapse Crush',
+        'zh-HK': '完整 1G 傾倒修正（告別瞬間壓扁消失）',
+        'zh-TW': '完整 1G 傾倒修正（告別瞬間壓扁消失）',
+        'zh-CN': '完整 1G 倾倒修正（告别瞬间压扁消失）',
+        ja: '即時圧壊を解消し、1Gで最後まで傾倒する崩壊',
+        ko: '즉시 압괴 제거 및 완전한 1G 전도 붕괴',
+        th: 'ล้มเอียง 1G เต็มจังหวะแทนการยุบตัวทันที'
+      },
+      caption: {
+        en: 'Before: lower and 2-storey sections crushed early right after yielding. After: full-height facades stay crisp through a weighty 1G tilt into the roadway with rolling dust clouds.',
+        'zh-HK': '更新前：底層與 2 層建築開始傾側後極快壓扁沉沒。更新後：實景外牆保持清晰，按真實 1G 重力完整傾側砸落路面並捲起塵暴。',
+        'zh-TW': '更新前：底層與 2 層建築開始傾斜後過快壓扁下沉。更新後：實景外牆保持清晰，依真實 1G 重力完整傾倒砸落路面並捲起塵暴。',
+        'zh-CN': '更新前：底层与 2 层建筑开始倾斜后过快压扁下沉。更新后：实景外墙保持清晰，按真实 1G 重力完整倾倒砸落路面并卷起尘暴。',
+        ja: '改善前：低層や2階建ての崩壊が傾き始め直後に潰れがちでした。改善後：実景ファサードを保ったまま1Gの重厚な傾倒で路面へ倒れ込みます。',
+        ko: '이전: 저층 및 2층 구간이 기울기 시작 직후 빠르게 눌려 사라졌습니다. 이후: 실제 외벽을 선명하게 유지하며 1G 중력으로 끝까지 기울어진 뒤 도로를 강타합니다.',
+        th: 'ก่อนหน้า: ตึกเตี้ยและตึก 2 ชั้นยุบตัวแบนเร็วเกินไป หลังอัปเดต: ผนังตึกคมชัดตลอดการเอียงล้ม 1G เต็มจังหวะก่อนฟาดลงถนนพร้อมฝุ่นฟุ้ง'
+      }
+    },
+    {
+      id: 'v116-collapse-rubble',
+      kind: 'single',
+      src: M('v116-collapse-rubble.webp'),
+      tag: {
+        en: '3D RUBBLE',
+        'zh-HK': '3D 瓦礫',
+        'zh-TW': '3D 瓦礫',
+        'zh-CN': '3D 瓦砾',
+        ja: '3D 瓦礫',
+        ko: '3D 잔해',
+        th: 'ซากตึก 3D'
+      },
+      title: {
+        en: 'Climbable 3D Rubble Mound After Collapse',
+        'zh-HK': '倒塌後保留實質 3D 瓦礫山掩體',
+        'zh-TW': '倒塌後保留實體 3D 瓦礫掩體',
+        'zh-CN': '倒塌后保留实体 3D 瓦砾掩体',
+        ja: '倒壊後に残る登坂可能な3D瓦礫カバー',
+        ko: '붕괴 후 남는 3D 잔해 엄폐물',
+        th: 'กองซากตึก 3D ใช้เป็นที่กำบังหลังถล่ม'
+      },
+      caption: {
+        en: 'Once a building finishes its 1G topple across the avenue, exposed rebar and a proportional 3D rubble mound anchor right onto the street — including for 2–5 storey harbour buildings.',
+        'zh-HK': '當整棟建築完整傾倒落路面後，會留低帶鋼筋嘅 3D 瓦礫山掩體；全港 2–5 層中低樓倒塌後同樣會留低比例相稱嘅瓦礫堆。',
+        'zh-TW': '整棟建築完整傾倒落地後會留下含鋼筋細節的 3D 瓦礫掩體，全港 2–5 層中低樓倒塌後也會留下比例合適的瓦礫堆。',
+        'zh-CN': '整栋建筑完整倾倒落地后会留下带钢筋细节的 3D 瓦砾掩体，全港 2–5 层中低楼倒塌后同样会留下比例合适的瓦砾堆。',
+        ja: '建物が通りへ倒壊しきると、鉄筋の見える3D瓦礫山が道路に定着。2〜5階建ての中低層ビルでもサイズに応じた瓦礫が残ります。',
+        ko: '건물이 도로로 완전히 무너진 뒤에는 철근이 드러난 3D 잔해 엄폐물이 현장에 남으며, 2~5층 중저층 건물도 규모에 맞는 잔해를 형성합니다.',
+        th: 'เมื่อตึกล้มฟาดถนนเสร็จสมบูรณ์ จะทิ้งกองซาก 3D พร้อมเหล็กเส้นไว้ใช้กำบังได้จริง รวมทั้งตึกเตี้ย 2–5 ชั้นทั่วอ่าว'
+      }
+    }
+  ]),
   '2026-12-21-sniper-single-beam-audio': Object.freeze([
     {
       id: 'v115-sniper-single-beam',

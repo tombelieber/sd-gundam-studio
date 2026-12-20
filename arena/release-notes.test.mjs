@@ -178,14 +178,25 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.15 is the sole featured LATEST release and v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-sniper-single-beam-audio')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.15')
+test('v1.16 is the sole featured LATEST release and v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-collapse-complete-topple')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.16')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV115 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV116 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV116, /2–5 storey/i)
+  assert.match(enV116, /waterfront/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-collapse-complete-topple'].length, 2)
+
+  const v115 = RELEASE_NOTES.find(r => r.id === '2026-12-21-sniper-single-beam-audio')
+  assert.ok(v115)
+  assert.equal(v115.version, 'v1.15')
+  assert.equal(v115.featured, false)
+  assert.notEqual(v115.badge.en, 'LATEST')
+
+  const enV115 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-sniper-single-beam-audio')).join(' ')
   assert.match(enV115, /Single Clean Sniper Beam/i)
   assert.match(enV115, /Overcharged Linked Rifle/i)
   assert.match(enV115, /0ms/i)
