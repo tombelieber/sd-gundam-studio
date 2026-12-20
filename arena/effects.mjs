@@ -75,6 +75,13 @@ export function effects(scene,getAnchor,optics) {
       // Online 0ms local scoped preview: trace BOTH enemies and terrain immediately
       // so the beam stops on the target and bursts on frame 0 instead of waiting for RTT.
       if(e.preview){
+        // Clear any stale unconfirmed self preview so a single trigger never stacks 2 beams.
+        for(const prev of pool){
+          if(prev!==e&&prev.type==='shot'&&prev.scoped&&prev.self){
+            if(prev.preview)prev.type=''
+            else prev.life=Math.min(prev.life,prev.age+.18)
+          }
+        }
         const end=impact(p,SNIPER_SCOPED_RANGE,state.damageChunks,state.airspace)
         const wallDist=e.body.distanceTo(end)
         const foeHit=traceSniper(state,p,SNIPER_SCOPED_RANGE)
@@ -89,10 +96,12 @@ export function effects(scene,getAnchor,optics) {
           e.surface=e.to.y>-2.95&&wallDist<SNIPER_SCOPED_RANGE-.03
           e.previewHit=false
         }
-      }else if(e.confirmation){
-        // Reconcile existing 0ms scoped preview smoothly without spawning a duplicate beam.
+      }else if(e.self){
+        // Reconcile ANY authoritative self scoped shot against an existing 0ms local preview
+        // (even if confirmation flag wasn't set due to quick-scope or ack timing) so we
+        // strictly render ONE beam per sniper shot — never 2–3 overlapping beams.
         for(const prev of pool){
-          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.scoped&&prev.self&&prev.age<.45){
+          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.scoped&&prev.self&&prev.age<.65){
             prev.preview=false
             prev.confirmation=true
             prev.target=target
@@ -101,6 +110,12 @@ export function effects(scene,getAnchor,optics) {
             if(target<0)prev.previewHit=false
             e.type=''
             return
+          }
+        }
+        // Softly dissolve any older lingering self beam when firing a fresh shot.
+        for(const prev of pool){
+          if(prev!==e&&prev.type==='shot'&&prev.scoped&&prev.self){
+            prev.life=Math.min(prev.life,prev.age+.18)
           }
         }
       }

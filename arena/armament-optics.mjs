@@ -189,7 +189,7 @@ export function armamentOptics(scene,getPilot){
       }
       // The guard takes away both sockets. Let the released ribbon cool
       // from the last visible muzzle, even if the camera changes mid-shot.
-      if(e.weapon===5&&!prime&&!e.preview&&(socket.retracted>=0||p?.guard||pilot?.mesh.userData.gear?.shield>0)){
+      if(e.weapon===5&&!e.scoped&&!prime&&!e.preview&&(socket.retracted>=0||p?.guard||pilot?.mesh.userData.gear?.shield>0)){
         if(socket.retracted<0)socket.retracted=t
         if(count+rays<cap){
           // The pose can hold at the muzzle flash. Cool from the last
@@ -201,7 +201,7 @@ export function armamentOptics(scene,getPilot){
         }
         continue
       }
-      if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon&&!(e.scoped&&inside)){
+      if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon&&!e.scoped){
         const live=getAnchor?.(e.id,hardpoints[i],liveAnchor)
         if(live){
           if(i<5&&!e.preview)followBeam(socket.point,live,e)

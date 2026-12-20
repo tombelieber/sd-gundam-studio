@@ -17,6 +17,8 @@ import {
 import { createMatch, step } from './sim.mjs'
 import { createInterestManager } from './world-interest.mjs'
 import { decodeOpenWorldFrame } from './network-binary-ow.mjs'
+import { Scene, PerspectiveCamera, Vector3 } from 'three'
+import { effects } from './effects.mjs'
 import { visibleContact } from './radar.mjs'
 import { shotResponse } from './shot-response.mjs'
 import { synth } from './audio-patches.mjs'
@@ -215,6 +217,46 @@ test('online shotResponse fires 0ms scoped preview with hand:3 and scoped:true w
   const view = sr.sample(frame, [], 1016)
   assert.ok(view?.events.some(e => e.type === 'shot' && e.preview && e.weapon === 5 && e.hand === 3 && e.scoped), '0ms scoped preview emitted immediately')
   assert.equal(view?.events.some(e => e.type === 'prime'), false, 'no prime event on scoped shot')
+})
+
+test('online scoped preview + server shot always reconcile to strictly 1 beam (never 2-3)', () => {
+  const scene = new Scene()
+  const camera = new PerspectiveCamera(13, 16 / 9, 0.1, 2000)
+  camera.position.set(0, 121.6, 200)
+  camera.lookAt(0, 121.6, -200)
+  camera.updateMatrixWorld()
+
+  const painted = []
+  const mockOptics = {
+    begin() {},
+    paint(e, t) {
+      if (e.self && e.scoped && t <= 0.74) {
+        painted.push({ seed: e.seed, t, toZ: e.to.z })
+        return true
+      }
+      return e.self && e.scoped
+    },
+    finish() {},
+    clear() {},
+    dispose() {}
+  }
+
+  const fx = effects(scene, () => new Vector3(1, 121.4, 198.5), mockOptics)
+  const me = { id: 0, hp: 420, team: 0, x: 0, y: 120, z: 200, yaw: 0, pitch: 0, weapon: 5 }
+  const foe = { id: 1, hp: 420, team: 1, x: 0, y: 120, z: -200, yaw: Math.PI, pitch: 0, weapon: 2 }
+  const state = { time: 1, players: [me, foe], damageChunks: [], airspace: null }
+
+  // Frame 1: 0ms local scoped preview
+  painted.length = 0
+  fx.update(state, [{ type: 'shot', id: 0, target: -1, weapon: 5, hand: 3, scoped: true, preview: true, seq: 1 }], me, 1 / 60, 1.0, camera, true)
+  assert.equal(painted.length, 1, 'exactly 1 beam on preview frame')
+
+  // Frame 2 (60ms later): server shot arrives WITHOUT confirmation flag (worst-case online race)
+  painted.length = 0
+  fx.update(state, [{ type: 'shot', id: 0, target: 1, x: 0, y: 121.6, z: -200, weapon: 5, hand: 3, scoped: true }], me, 0.06, 1.06, camera, true)
+  assert.equal(painted.length, 1, 'server shot must reconcile into existing preview -> strictly 1 beam, never 2')
+
+  fx.dispose()
 })
 
 test('OW sniper audio patches synthesize clean finite non-silent buffers', () => {

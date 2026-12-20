@@ -185,8 +185,9 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       if(scoped){
         // 1) World-locked 3D dissipating ionized vapour wake (no 2D flat rings!).
         // When Studio 3D volumetric `veil` shader is active on self (0..0.74s), let
-        // Studio own the bright discharge and fade the slender ionized wake in smoothly.
-        const wakeGate=studioActive?ease((t-.18)/.24):1
+        // Studio own the single primary discharge cleanly without overlapping dual beams,
+        // and cross-fade the cooling ionized wake in only after veil begins cooling (0.54s+).
+        const wakeGate=studioActive?ease((t-.54)/.2):1
         if(trail>.01&&wakeGate>.01){
           const wake=trail*wakeGate
           const selfView=e.self&&cockpit.value

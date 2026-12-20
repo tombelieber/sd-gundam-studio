@@ -11,7 +11,7 @@ export function shotResponse(id) {
   let step
   const pending = [], lowers = [], seen = new WeakSet()
   let pilot, received = -Infinity, down = false, readyAt = 0, nextHand = 1
-  let combo = 0, chainUntil = 0, chargingUntil = 0, time = -1, closed = false
+  let combo = 0, chainUntil = 0, chargingUntil = 0, time = -1, closed = false, lastScopedAt = -Infinity
 
   function lower(r) {
     if (r.shown && !r.cancelled) lowers.push({type: 'lower', seq: r.seq, weapon: r.weapon})
@@ -23,6 +23,7 @@ export function shotResponse(id) {
     // Preserve a held trigger across death. A newly live pilot must
     // release it before another cosmetic edge can begin.
     readyAt = chainUntil = chargingUntil = combo = 0
+    lastScopedAt = -Infinity
     nextHand = 1
   }
 
@@ -35,6 +36,9 @@ export function shotResponse(id) {
   function sent(seq, sample, now = performance.now()) {
     if (closed || !Number.isSafeInteger(seq) || seq < 1) return
     const input = sample.intent ?? sample
+    if (pilot?.hp && (input.weapon ?? pilot.weapon) === 5 && input.lock && !input.guard && !input.stow && !pilot.dashing) {
+      lastScopedAt = now
+    }
     const edge = !!input.fire && !down
     down = !!input.fire
     if (input.guard || input.stow) {
@@ -54,7 +58,8 @@ export function shotResponse(id) {
     }
     const weapon = selectShot(pilot, input, reserved)
     if (!weapon || (weapon === 3 && pending.some(r => r.weapon === 3))) return
-    const scopedSnipe = weapon === 5 && !!input.lock && !input.guard && !input.stow && !pilot.dashing
+    const scopedSnipe = weapon === 5 && !input.guard && !input.stow && !pilot.dashing &&
+      (!!input.lock || now - lastScopedAt <= 120)
     const type = scopedSnipe ? 'shot' : pressType(weapon)
     pending.push({
       seq, weapon, type, at: now, guard: input.guard || 0, scoped: scopedSnipe,
