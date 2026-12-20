@@ -190,7 +190,7 @@ export function chase(camera){
     forward.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
     right.set(Math.cos(yaw),0,Math.sin(yaw))
     back.crossVectors(right,forward)
-    if(cockpit&&me.hp>0){
+    if(cockpit&&me.hp>0&&!showcaseView){
       // Same sightline as the server's target ray. The panel has an isolated
       // close frustum, so the view can sit inside the pilot collision radius.
       const floor=floorAt(me.x,me.z,0,state.damageChunks,me.y,3.2,state.airspace)

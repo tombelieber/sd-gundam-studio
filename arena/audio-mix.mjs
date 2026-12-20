@@ -145,7 +145,7 @@ export function mixer(context) {
     }
     return samples.get(name)
   }
-  const mountedGuns = ['rails', 'linked', 'sniperShot']
+  const mountedGuns = ['rails', 'linked']
   const early = ['shot', 'rails', 'linked', 'sniperShot', 'core', 'burst', 'sniperCrit']
   const order = [...early, ...patchNames.filter(name => !early.includes(name))]
   let warm = 0

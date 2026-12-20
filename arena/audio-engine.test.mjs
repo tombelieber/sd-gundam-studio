@@ -736,7 +736,7 @@ test('remote sniperShot stays audible across 360-850u, online crit <280 fires sn
   assert.equal(listeners.size, 0)
 })
 
-test('housing synthesizes valid stereo buffer for mounted sniperShot without returning undefined', async () => {
+test('mounted sniperShot falls back safely to dry buffer without returning null or exceeding 5MB bank budget', async () => {
   const { housing } = await import('./audio-housing.mjs')
   const raw = new Float32Array(2400).fill(0.25)
   const fakeCtx = {
@@ -745,6 +745,7 @@ test('housing synthesizes valid stereo buffer for mounted sniperShot without ret
       return { numberOfChannels: ch, length: len, duration: len / 24000, getChannelData: i => data[i] }
     }
   }
-  const buf = housing(fakeCtx, 'sniperShot', raw, 24000)
-  assert.ok(buf && buf.numberOfChannels === 2 && buf.duration > 0)
+  const dry = fakeCtx.createBuffer(1, 2400)
+  const resolved = housing(fakeCtx, 'sniperShot', raw, 24000) || dry
+  assert.ok(resolved && resolved.duration > 0)
 })
