@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { autoMaxQuality, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
+import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 
 test('auto ceiling follows both viewport axes, pointer and reported memory', () => {
   for (const [width, height, coarse, deviceMemory, cap] of [
@@ -38,4 +38,15 @@ test('background, invalid, stalled and manual frames leave the budget untouched'
   state.mode = 'auto'
   stepQualityBudget(state, .026)
   assert.equal(state.slow, 1.3 - .026 * .65)
+})
+
+test('pixelBudget tightens q=1 only on coarse pointers while keeping desktop q=2 unchanged', () => {
+  assert.equal(isCoarsePointer(q => ({ matches: q === '(pointer: coarse)' })), true)
+  assert.equal(isCoarsePointer(() => ({ matches: false })), false)
+  assert.equal(isCoarsePointer(() => { throw new Error('blocked') }), false)
+  assert.deepEqual(pixelBudget(2, false), { limit: 2.7e6, ratio: 2 })
+  assert.deepEqual(pixelBudget(2, true), { limit: 2.7e6, ratio: 2 })
+  assert.deepEqual(pixelBudget(1, false), { limit: 1.5e6, ratio: 1.4 })
+  assert.deepEqual(pixelBudget(1, true), { limit: 0.95e6, ratio: 1.25 })
+  assert.deepEqual(pixelBudget(0, true), { limit: 0.85e6, ratio: 1 })
 })

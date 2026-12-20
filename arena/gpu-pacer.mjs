@@ -75,9 +75,11 @@ export function createGpuPacer(renderer, profiler = null) {
   function pumpUploads(isMenu = false) {
     if (!renderer?.initTexture || readyCallback) return false
     if (queue.length === 0) return false
+    if (renderer.getContext?.().isContextLost?.()) return false
     if (slotClaimedFrame === frameIndex) return false
     const cooldown = isMenu ? 2 : 4
     if (frameIndex - lastUploadFrame < cooldown) return false
+    if (!isMenu && prevFrameMs > 30 && frameIndex - lastUploadFrame < 12) return false
     if (!isMenu && prevFrameMs > 24 && frameIndex - lastUploadFrame < 8) return false
 
     while (queue.length) {

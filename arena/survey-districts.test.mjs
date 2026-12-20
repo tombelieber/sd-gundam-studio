@@ -102,6 +102,24 @@ test('adjacent high-resolution districts can be demoted without losing their bas
   group.dispose()
 })
 
+test('coarse mobile skips 4K detail atlas downloads at q<=1', async () => {
+  const scene = new Scene()
+  const requested = []
+  const group = surveyDistricts(scene,assets(1),null,null,async (url,id,tier)=>{
+    requested.push(tier)
+    return packet()
+  },null,{coarseMobile:true})
+  group.setQuality(1)
+  await group.ready
+  const shared = {position:{x:155,y:6,z:-62}}
+  for (let k=0;k<3;++k) { group.update(k,.016,shared,{}); await tick() }
+  assert.deepEqual(requested,['base'])
+  group.setQuality(2)
+  group.update(4,.016,shared,{}); await tick()
+  assert.deepEqual(requested,['base','detail'])
+  group.dispose()
+})
+
 test('a successful base alone retires a fallback, with bounded parallelism and one signal', async () => {
   const scene = new Scene(), ready = []
   const ids = surveyRegistry.map(region=>region.id)

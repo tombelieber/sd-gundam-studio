@@ -32,7 +32,7 @@ export function movingSky(renderer,volume,dome){
   function setQuality(quality){
     if(q===quality)return
     q=quality
-    const w=[0,768,1344][q]
+    const w=[0,512,1344][q]
     dome.frontBlend.value=-1
     last=-10
     for(const target of targets)target.setSize(w||1,w/4||1)
@@ -40,7 +40,7 @@ export function movingSky(renderer,volume,dome){
   function update(eye,t,{cloud,sun,night}){
     if(!q)return
     const elapsed=t-last
-    const period=q===2?1/12:1/7
+    const period=q===2?1/12:1/4
     const reset=elapsed<0||elapsed>.35||uniforms.uEye.value.distanceToSquared(eye)>1024||
       Math.abs(cloud-uniforms.uCloud.value)>.22||Math.abs(night-uniforms.uNight.value)>.15
     if(reset||elapsed>=period-1e-6){

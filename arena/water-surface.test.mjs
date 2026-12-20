@@ -250,3 +250,27 @@ test('short waves stay detailed without repeating in a coarse texture mip', () =
   }
   map.dispose()
 })
+
+test('coarse mobile gates off planar sea mirror at q<=1 while keeping desktop intact', () => {
+  const {scene,camera,renderer}=fixture()
+  const mobile=water(scene,renderer,null,{coarseMobile:true})
+  assert.equal(mobile.mirrorQuality(0),0)
+  assert.equal(mobile.mirrorQuality(1),0)
+  assert.equal(mobile.mirrorQuality(2),2)
+  mobile.setQuality(1)
+  mobile.update(0,1/60,camera,calm)
+  assert.equal(mobile.reflection.active,false)
+  assert.equal(renderer.passes,0)
+  mobile.setQuality(2)
+  mobile.update(.2,1/60,camera,calm)
+  assert.equal(mobile.reflection.active,true)
+  assert.equal(renderer.passes,1)
+  mobile.dispose()
+
+  const desktop=water(scene,renderer,null,{coarseMobile:false})
+  assert.equal(desktop.mirrorQuality(1),1)
+  desktop.setQuality(1)
+  desktop.update(.4,1/60,camera,calm)
+  assert.equal(desktop.reflection.active,true)
+  desktop.dispose()
+})

@@ -115,8 +115,8 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     // Snap sizes so dynamic resolution does not thrash framebuffer allocations.
     const maxEdge = quality > 1 ? 640 : 352
     const ratio = Math.max(.25, Math.min(4, size.x / Math.max(1, size.y)))
-    const width = Math.round(maxEdge * Math.min(1, ratio) / 16) * 16
-    const height = Math.round(maxEdge * Math.min(1, 1 / ratio) / 16) * 16
+    const width = Math.max(16, Math.round(maxEdge * Math.min(1, ratio) / 16) * 16)
+    const height = Math.max(16, Math.round(maxEdge * Math.min(1, 1 / ratio) / 16) * 16)
     if (target.width !== width || target.height !== height) target.setSize(width, height)
   }
 
@@ -138,9 +138,11 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       active = false
       return
     }
-    const recent = active && t >= last && t - last < (quality > 1 ? .031 : .061) &&
+    const maxAge = quality > 1 ? .031 : .095
+    const maxDistSq = quality > 1 ? 9 : 16
+    const recent = active && t >= last && t - last < maxAge &&
         lastDirection.dot(direction) > .992 &&
-        aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < 9
+        aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < maxDistSq
     if (recent || (pacer && !pacer.claimMirrorSlot())) {
       if (active && reproject) {
         // Translation in the previous reflected camera's clip space.

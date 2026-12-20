@@ -1,6 +1,6 @@
 import { createGpuPacer } from './gpu-pacer.mjs'
 import { downsampleChartPreview } from './texture-memory.mjs'
-import { autoMaxQuality, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
+import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
 import { createRenderer } from './webgl-context.mjs'
 import { retryLoad } from './boot-assets.mjs'
@@ -38,8 +38,6 @@ import { cockpit } from './cockpit.mjs'
 import { neon } from './neon.mjs'
 import { readRig } from './model.mjs'
 
-const PIXEL_LIMIT=[.85,1.5,2.7]
-const PIXEL_RATIO=[1,1.4,2]
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
 export async function airspace(canvas,paths,progress,profiler=null){
@@ -53,8 +51,9 @@ export async function airspace(canvas,paths,progress,profiler=null){
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.05
   renderer.info.autoReset=false
+  const coarseMobile=isCoarsePointer()
   const pacer=createGpuPacer(renderer,profiler)
-  const optics=lens(renderer)
+  const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
   async function imagery(spec,chartPreview=false){
     if(!spec)return
@@ -106,7 +105,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
-  },city.uniforms,undefined,pacer)
+  },city.uniforms,undefined,pacer,{coarseMobile})
   const relief=terrain(scene,hills)
   await yieldToBrowser()
   const quays=shores(scene,ground)
@@ -125,7 +124,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
   const demolition=demolitionEffects(scene,districts.released),damage=ruins(scene,city.uniforms)
   const track=tour(scene)
   const hull=deck(scene,renderer,pavement,undefined,pacer)
-  const cargo=cover(scene),ocean=water(scene,renderer,pacer),spray=wakes(scene)
+  const cargo=cover(scene),ocean=water(scene,renderer,pacer,{coarseMobile}),spray=wakes(scene)
   const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   let cockpitConsole=false
@@ -141,8 +140,8 @@ export async function airspace(canvas,paths,progress,profiler=null){
     const [w,h]=safeSize()
     camera.aspect=w/h
     camera.updateProjectionMatrix()
-    const limit=PIXEL_LIMIT[q]*1e6
-    const scale=Math.min(devicePixelRatio,PIXEL_RATIO[q],Math.sqrt(limit/(w*h)))
+    const {limit,ratio:maxRatio}=pixelBudget(q,coarseMobile)
+    const scale=Math.min(devicePixelRatio,maxRatio,Math.sqrt(limit/(w*h)))
     // Three floors scaled dimensions, even for a 1px background viewport.
     const ratio=Math.max(scale,1/w,1/h)
     // A pixel ratio change through setPixelRatio also resizes the old
@@ -275,14 +274,18 @@ export async function airspace(canvas,paths,progress,profiler=null){
   try{
     await pod.prepare(renderer)
     damage.prepare()
-    ocean.reflection?.warmSize?.(q)
-    hull.mirror?.warmSize?.(q)
-    pacer.warmBoot(scene,camera,optics.frameBuffer,[ocean.reflection?.target,hull.mirror?.target])
+    const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
+    ocean.reflection?.warmSize?.(oceanMirrorQ)
+    hull.mirror?.warmSize?.(q>=2?1:0)
+    const warmTargets=[]
+    if(oceanMirrorQ>0&&ocean.reflection?.target)warmTargets.push(ocean.reflection.target)
+    if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
+    pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false
+  let linked=false,linking=null
   function prepareFlight(){
     if(linked)return
     // Start the harbour-only variants before the first active frame. No
@@ -295,7 +298,30 @@ export async function airspace(canvas,paths,progress,profiler=null){
       linked=true
     }finally{renderer.setRenderTarget(target)}
   }
-  return {draw,reset,prepareFlight,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
+  async function prepareFlightAsync(){
+    if(linked||isLost())return
+    if(linking)return linking
+    linking=(async()=>{
+      const target=renderer.getRenderTarget()
+      try{
+        renderer.setRenderTarget(optics.frameBuffer??null)
+        await traffic.prepareFlightAsync?.(renderer,camera)
+        renderer.setRenderTarget(target)
+        await yieldToBrowser()
+        if(isLost()||linked)return
+        renderer.setRenderTarget(optics.frameBuffer??null)
+        await streets.prepareFlightAsync?.(renderer,camera)
+        linked=true
+      }catch(error){
+        console.warn('Async flight prewarm skipped',error)
+      }finally{
+        renderer.setRenderTarget(target)
+        linking=null
+      }
+    })()
+    return linking
+  }
+  return {draw,reset,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},

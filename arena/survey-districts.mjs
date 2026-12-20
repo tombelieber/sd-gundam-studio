@@ -41,12 +41,13 @@ function regionState(region,entry) {
 
 // The fallback skyline remains in place until the entire replacement,
 // including its decoded texture, is ready. This never holds up the match.
-export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null) {
+export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null, options = null) {
   const light = districtWeather(shared)
   const districts = []
   const released=fallingSurvey(scene,light,id=>districts.find(item=>item.region.id===id)?.base)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
+  const coarseMobile = !!options?.coarseMobile
   let quality = 0, pending = null
   for (const region of surveyRegistry) {
     const entry = paths?.survey?.find(asset => asset.id === region.id)
@@ -241,7 +242,8 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (!districts.length || lifecycle.signal.aborted) return
     // The mast and museum use the shared match clock, including late joins.
     light.update(scene, weather, state?.time ?? t)
-    const reach = REACH[quality]
+    // Skip mid-flight 4K detail atlas uploads on coarse/mobile q<=1 to prevent >120ms mipmap stalls.
+    const reach = (coarseMobile && quality <= 1) ? 0 : REACH[quality]
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix)

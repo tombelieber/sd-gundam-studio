@@ -222,6 +222,7 @@ function enter(){
   }
   if(session.mode==='circuit')game.track.start(p)
   session.entered=true
+  session.entering=true
   session.peakPlayers=Math.max(session.peakPlayers||1,activePilotCount(session.state))
   el('hud').hidden=false
   standings?.dispose()
@@ -459,13 +460,17 @@ function frame(now){
       }
     }
     last=now
-    if(profile)profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
+    const transitionFrame=profile&&!!session?.entering
+    if(profile&&!transitionFrame)profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
     if(playing)battle(dt)
     else{
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
     }
-    if(profile){
+    if(transitionFrame){
+      session.entering=false
+      profiler.resetGap()
+    }else if(profile){
       profiler.endFrame(performance.now(),game.renderer.info,pilot(),game.pendingUploads?.())
       telemetry.tick(dt,true)
     }
@@ -565,6 +570,9 @@ async function init(){
   requestAnimationFrame(()=>{
     if(contextLost)return
     preparePrograms(game.renderer,()=>!session,window,4000)
+    const prewarm=()=>{if(!contextLost&&!session)game?.prepareFlightAsync?.()}
+    if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(prewarm,{timeout:2000})
+    else setTimeout(prewarm,650)
     el('loading').style.opacity='0'
     el('loading').ariaBusy='false'
     clearTimeout(loadFadeTimer)

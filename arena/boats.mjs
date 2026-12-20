@@ -261,6 +261,15 @@ export function boats(scene) {
     try { renderer.compile(samples,camera,scene) }
     finally { samples.clear(); tinted.dispose() }
   }
+  async function prepareFlightAsync(renderer,camera) {
+    if (!renderer.compileAsync) return prepareFlight(renderer,camera)
+    const geometry = fleet[0].mesh.geometry
+    const tinted = new InstancedMesh(geometry,paint,1)
+    tinted.setColorAt(0,new Color())
+    const samples = new Group().add(new Mesh(geometry,paint),tinted)
+    try { await renderer.compileAsync(samples,camera,scene) }
+    finally { samples.clear(); tinted.dispose() }
+  }
   function dispose() {
     for (const {mesh} of fleet) {
       mesh.removeFromParent()
@@ -273,5 +282,5 @@ export function boats(scene) {
     wake.mesh.geometry.dispose()
     wake.mesh.material.dispose()
   }
-  return { update, prepareFlight, dispose, setQuality:shelter.setQuality }
+  return { update, prepareFlight, prepareFlightAsync, dispose, setQuality:shelter.setQuality }
 }

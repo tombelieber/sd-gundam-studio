@@ -125,13 +125,17 @@ export function inAppGuideCopy(t,platform,{passkeysOk=true,hasGoogle=false,hasSo
       :t('open in Safari / Chrome','用 Safari / Chrome 開啟')
   const enSteps=[]
   const zhSteps=[]
-  if(hasGoogle){enSteps.push('try Google below');zhSteps.push('用下面 Google 登入')}
+  if(hasGoogle){enSteps.push('try Google above');zhSteps.push('用上面 Google 登入')}
   enSteps.push(openStep,'copy the link below')
   zhSteps.push(openStep,'複製下面連結')
-  if(hasSolo){enSteps.push('or fly solo');zhSteps.push('或單人飛行')}
-  const joinEn=enSteps.length>1?enSteps.slice(0,-1).join(', ')+' '+enSteps.at(-1):enSteps[0]
+  if(hasSolo){enSteps.push('fly solo');zhSteps.push('單人飛行')}
+  const joinEn=enSteps.length>2
+    ?enSteps.slice(0,-1).join(', ')+', or '+enSteps.at(-1)
+    :enSteps.join(' or ')
   const capEn=joinEn[0].toUpperCase()+joinEn.slice(1)+'.'
-  const capZh=zhSteps.join('、')+'。'
+  const capZh=zhSteps.length>1
+    ?zhSteps.slice(0,-1).join('、')+'，或'+zhSteps.at(-1)+'。'
+    :zhSteps[0]+'。'
   return passkeyNote+' '+t(capEn,capZh)
 }
 
@@ -156,7 +160,7 @@ function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=
   parts.push(copyBtn)
   return element('div',{id:'inAppAuthBanner',className:'auth-inapp',role:'region',
     ariaLabel:t('Browser sign-in tip','瀏覽器登入提示'),
-    style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0'},'',...parts)
+    style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:10px 0 12px'},'',...parts)
 }
 
 function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,googleBtn=null,googleDivider=null,soloBtn=null}={}){
@@ -291,17 +295,7 @@ export function mountLogin(body,t,tools){
     }
   }
   tools.heading(t('Sign in / Sign up','登入 / 註冊'))
-  const nodes=[element('p',{className:'auth-lead'},tools.reason)]
-  if(inApp){
-    inAppBanner=inAppCard(t,tools.onToast,{
-      platform,
-      passkeysOk,
-      hasGoogle:!!tools.googleEnabled,
-      hasSolo:!!tools.onSolo
-    })
-    nodes.push(inAppBanner)
-  }
-  nodes.push(error,recovery)
+  const nodes=[element('p',{className:'auth-lead'},tools.reason),error,recovery]
 
   if(tools.googleEnabled){
     googleBtn=element('button',{id:'googleSignIn',type:'button',className:'ghost'},'',
@@ -314,8 +308,19 @@ export function mountLogin(body,t,tools){
       tools.onGoogle?.()
     }
     googleDivider=element('div',{className:'auth-divider'},t('or Passkey · Face ID / Touch ID','或免密碼 Passkey（Face ID / 指紋）'))
-    nodes.push(googleBtn,googleDivider)
   }
+  if(inApp){
+    inAppBanner=inAppCard(t,tools.onToast,{
+      platform,
+      passkeysOk,
+      hasGoogle:!!tools.googleEnabled,
+      hasSolo:!!tools.onSolo
+    })
+  }
+  // In-app browsers show Google above the warning card so 1-tap sign-in sits above the fold.
+  if(googleBtn)nodes.push(googleBtn)
+  if(inAppBanner)nodes.push(inAppBanner)
+  if(googleDivider)nodes.push(googleDivider)
 
   const preferPasskeySignIn=passkeysOk&&tools.lastMethod==='passkey'
   const sign=button('signIn',preferPasskeySignIn?'primary':'ghost',t('Sign in with Passkey','Passkey 直接登入'),()=>invoke(sign,'login'))

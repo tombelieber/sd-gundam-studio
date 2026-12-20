@@ -44,3 +44,33 @@ test('the direct renderer keeps the foreground on devices without float targets'
   assert.deepEqual(draw(2,true,()=>{foreground++}),{frames:1,flag:null})
   assert.equal(foreground,1)
 })
+
+test('keepHdrOnDrop avoids mid-flight HDR target removal on q 1->0 while dropping bloom',()=>{
+  const screen=new Scene(),camera=new PerspectiveCamera()
+  const weather={sun:new Vector3(0,1,-1),night:0,cloud:0}
+  const draws=[]
+  const optics=lens({
+    extensions:{has:()=>true},
+    domElement:{width:600,height:900},
+    setRenderTarget(){},
+    render(o){draws.push(o.material?.uniforms?.withBloom?.value??null)}
+  },{keepHdrOnDrop:true})
+
+  optics.resize(0)
+  assert.equal(optics.frameBuffer,null)
+
+  optics.resize(1)
+  const hdr=optics.frameBuffer
+  assert.ok(hdr)
+  draws.length=0
+  optics.render(screen,camera,0,weather,null,new Vector3(),false)
+  assert.equal(draws.length,7)
+  assert.equal(draws.at(-1),true)
+
+  optics.resize(0)
+  assert.ok(optics.frameBuffer)
+  draws.length=0
+  optics.render(screen,camera,0,weather,null,new Vector3(),false)
+  assert.equal(draws.length,2)
+  assert.equal(draws.at(-1),false)
+})

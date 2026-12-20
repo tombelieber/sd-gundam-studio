@@ -128,7 +128,14 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
     }
   }
   let covered
-  return (t,camera,quality,flight,damageChunks) => {
+  function ensureCovered() {
+    if (!covered) {
+      covered=buildShelteredRoutes(all,nextVehicleId)
+      hydrateColors(covered)
+    }
+    return covered
+  }
+  const update = (t,camera,quality,flight,damageChunks) => {
     for (const batch of fleet) batch.count=0
     camera.updateWorldMatrix(true,false)
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
@@ -180,11 +187,7 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
     }
     // Submit nearby routes before the far side of a busy district. When a
     // batch fills up, important cars close to the player always win a slot.
-    if (flight && !covered) {
-      covered=buildShelteredRoutes(all,nextVehicleId)
-      hydrateColors(covered)
-    }
-    const flows=flight ? covered : all
+    const flows=flight ? ensureCovered() : all
     const falls=roadFalls(damageChunks,flows,t)
     for (let pass=0;pass<2;pass++) for (const p of flows) {
       const near=pos.x+50>=p.left && pos.x-50<=p.right && pos.z+50>=p.top && pos.z-50<=p.bottom
@@ -203,4 +206,6 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       syncAttr(batch.instanceColor,batch.count)
     }
   }
+  update.prepare = ensureCovered
+  return update
 }

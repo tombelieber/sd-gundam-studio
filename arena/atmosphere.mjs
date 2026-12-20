@@ -130,7 +130,25 @@ export function atmosphere(scene,texture,renderer,volume){
   const indigo=new T.Color(0x2d4967),silver=new T.Color(0x9ec4ff),cool=new T.Color(0x8ab5e2)
   const target=new T.Vector3()
   const climateSample=[0,0,0,0]
-  let breeze=0,radius=47,ready=false
+  let breeze=0,radius=47,ready=false,quality=2,shadowFrame=0,shadowMenu=null
+  const lastShadowTarget=new T.Vector3(Infinity,Infinity,Infinity)
+  const SHADOW_SIZES=[512,1024,2048]
+  function setQuality(q){
+    const next=Math.max(0,Math.min(2,Math.round(Number(q)||0)))
+    quality=next
+    const size=SHADOW_SIZES[next]
+    if(light.mapSize.x!==size||light.mapSize.y!==size){
+      light.mapSize.set(size,size)
+      if(light.map){light.map.dispose();light.map=null}
+      shadowFrame=0
+      lastShadowTarget.set(Infinity,Infinity,Infinity)
+    }
+    if(renderer?.shadowMap){
+      renderer.shadowMap.autoUpdate=next===2
+      renderer.shadowMap.needsUpdate=true
+    }
+    banks.setQuality(next)
+  }
   function update(t,dt,camera,mode,me,menu=false,reduced=false){
     const climate=climateAt(t,mode,climateSample)
     if(ready){
@@ -179,7 +197,17 @@ export function atmosphere(scene,texture,renderer,volume){
     sun.position.copy(target).addScaledVector(dir,142)
     sun.target.position.copy(target)
     sun.target.updateMatrixWorld()
+    if(renderer?.shadowMap&&quality<2){
+      shadowFrame++
+      const moved=target.distanceToSquared(lastShadowTarget)>(quality===1?4:36)
+      const cadence=quality===1?2:10
+      if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
+        renderer.shadowMap.needsUpdate=true
+        shadowMenu=menu
+        lastShadowTarget.copy(target)
+      }
+    }
     return weather
   }
-  return {update,weather,setQuality:banks.setQuality}
+  return {update,weather,setQuality}
 }

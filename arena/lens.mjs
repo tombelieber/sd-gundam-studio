@@ -52,7 +52,7 @@ const soft=`
 const finish=`
   varying vec2 uvScreen;
   uniform sampler2D world,nearGlow,farGlow,depthMap,shadeMap;
-  uniform bool withShade,distantAA;
+  uniform bool withShade,withBloom,distantAA;
   uniform vec3 momentum;
   ${velocityBlur}
   uniform vec2 pixel;
@@ -105,8 +105,10 @@ const finish=`
       float visibility=mix(1.,indirect.a,.86);
       c=c*visibility+indirect.rgb;
     }
-    vec3 bloom=texture2D(nearGlow,p).rgb*.166+texture2D(farGlow,p).rgb*.216;
-    c+=bloom*(1.+.26*night);
+    if(withBloom){
+      vec3 bloom=texture2D(nearGlow,p).rgb*.166+texture2D(farGlow,p).rgb*.216;
+      c+=bloom*(1.+.26*night);
+    }
     float l=dot(c,vec3(.2126,.7152,.0722));
     vec2 radius=p-.5;
     c=mix(vec3(l),c,1.065);
@@ -120,7 +122,8 @@ const finish=`
   }
 `
 
-export function lens(renderer){
+export function lens(renderer,options=null){
+  const keepHdrOnDrop=!!options?.keepHdrOnDrop
   if(!renderer.extensions.has('EXT_color_buffer_float'))return {
     resize(){},render(scene,camera,focus,weather,foreground){renderer.render(scene,camera);foreground?.(renderer,camera)}
   }
@@ -132,7 +135,7 @@ export function lens(renderer){
   const pixel=new T.Vector2(),stride=new T.Vector2()
   const maps={pixel,stride,inputImage:null,world:null,nearGlow:null,farGlow:null,depthMap:null,
     focus:0,night:0,clipZ:new T.Vector2(),tanHalfFov:new T.Vector2(),
-    momentum:new T.Vector3(),withShade:false,distantAA:false,shadeMap:null,sunUv:new T.Vector2(),sunlight:0,tint:new T.Color()}
+    momentum:new T.Vector3(),withShade:false,withBloom:true,distantAA:false,shadeMap:null,sunUv:new T.Vector2(),sunlight:0,tint:new T.Color()}
   const uniforms=Object.fromEntries(Object.entries(maps).map(([k,value])=>[k,{value}]))
   function material(fragmentShader){
     return new T.ShaderMaterial({uniforms,depthWrite:false,depthTest:false,vertexShader,fragmentShader})
@@ -140,26 +143,35 @@ export function lens(renderer){
   const threshold=material(bright),scatter=material(soft),compose=material(finish)
   const shadowing=material(shade),sunScreen=new T.Vector3()
   const amber=new T.Color(1,.464,.181)
-  let level=-1,full,light,pass,wide,widePass,shadeTarget
+  let level=-1,hdrActive=false,full,light,pass,wide,widePass,shadeTarget
   function resize(q){
     const w=renderer.domElement.width,h=renderer.domElement.height
-    if(level===q&&(q===0||full.width===w&&full.height===h))return
+    const useHdr=q>0||(keepHdrOnDrop&&hdrActive)
+    if(level===q&&(!useHdr||(full&&full.width===w&&full.height===h)))return
     for(const target of [full,light,pass,wide,widePass,shadeTarget])target?.dispose()
+    full=light=pass=wide=widePass=shadeTarget=null
     level=q
-    if(!q)return
+    if(!useHdr)return
+    hdrActive=true
     pixel.set(1/w,1/h)
     full=new T.WebGLRenderTarget(w,h,{
       depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType),
       type:T.HalfFloatType,samples:q===2?4:0
     })
+    uniforms.world.value=full.texture
+    uniforms.depthMap.value=full.depthTexture
+    if(q===0){
+      uniforms.nearGlow.value=full.texture
+      uniforms.farGlow.value=full.texture
+      uniforms.shadeMap.value=null
+      return
+    }
     const target=k=>new T.WebGLRenderTarget(Math.ceil(w/k),Math.ceil(h/k),{
       depthBuffer:false,type:T.HalfFloatType
     })
     light=target(4);pass=target(4);wide=target(8);widePass=target(8)
     shadeTarget=q===2?new T.WebGLRenderTarget(Math.ceil(w/2),Math.ceil(h/2),{depthBuffer:false}):null
     uniforms.shadeMap.value=shadeTarget?.texture??null
-    uniforms.world.value=full.texture
-    uniforms.depthMap.value=full.depthTexture
     uniforms.nearGlow.value=light.texture
     uniforms.farGlow.value=wide.texture
   }
@@ -177,20 +189,23 @@ export function lens(renderer){
     draw(output,scatter)
   }
   function render(scene,camera,focus,weather,foreground,motion,high=false){
-    if(level<=0){
+    if(!full){
       renderer.render(scene,camera)
       foreground?.(renderer,camera)
       return
     }
+    const useBloom=level>0&&!!light&&!!wide
     uniforms.distantAA.value=level===2&&high&&!foreground&&!focus
-    uniforms.focus.value=focus
-    uniforms.momentum.value.copy(motion)
+    uniforms.focus.value=level>0?focus:0
+    if(level>0)uniforms.momentum.value.copy(motion)
+    else uniforms.momentum.value.set(0,0,0)
     uniforms.clipZ.value.set(camera.near,camera.far)
     uniforms.night.value=weather.night
     renderer.setRenderTarget(full)
     renderer.render(scene,camera)
     foreground?.(renderer,camera)
     uniforms.withShade.value=level===2
+    uniforms.withBloom.value=useBloom
     if(level===2){
       // The foreground clears depth for cockpit hands. In that view
       // sample contact only, never project the sun through a building.
@@ -206,10 +221,12 @@ export function lens(renderer){
       }
       draw(shadeTarget,shadowing)
     }
-    draw(light,threshold)
-    soften(light,pass,light,.8)
-    soften(light,widePass,wide,1.86)
+    if(useBloom){
+      draw(light,threshold)
+      soften(light,pass,light,.8)
+      soften(light,widePass,wide,1.86)
+    }
     draw(null,compose)
   }
-  return {resize,render,get frameBuffer(){return level>0?full:null},get colorMap(){return level>0?full.texture:null}}
+  return {resize,render,get frameBuffer(){return full??null},get colorMap(){return full?full.texture:null}}
 }

@@ -4,7 +4,7 @@ import {requestPilot} from './auth-ui-api.mjs'
 import {sessionGate} from './auth-ui-session.mjs'
 import {unwrapAuthError, PASSTHROUGH_ERROR_CODE} from './auth-ui-key.mjs'
 import {isInAppBrowser, inAppPlatform, sanitizeAnalyticsReason, createAnalyticsClient} from './analytics-client.mjs'
-import {androidChromeIntentUrl,inAppGuideCopy,copyTextWithFallback} from './auth-ui-form.mjs'
+import {androidChromeIntentUrl,inAppGuideCopy,copyTextWithFallback,mountLogin} from './auth-ui-form.mjs'
 
 const valid=()=>({pilot:{name:'Flight 5'},expiresAt:Date.now()+60000})
 const guest={pilot:null}
@@ -228,17 +228,151 @@ test('authErrorMessage unwraps passthrough and WebAuthnError causes instead of f
   }
 })
 
-test('inAppGuideCopy omits unrendered Google/Solo references and copyTextWithFallback stays honest',async()=>{
+test('inAppGuideCopy formats all four Google/Solo combos cleanly in EN and zh-HK',()=>{
   const en=(a)=>a
-  const noExtras=inAppGuideCopy(en,'ios',{passkeysOk:false,hasGoogle:false,hasSolo:false})
-  assert.doesNotMatch(noExtras,/Google/i)
-  assert.doesNotMatch(noExtras,/solo/i)
-  assert.match(noExtras,/Open in Safari/i)
+  const zh=(_a,b)=>b
 
-  const withExtras=inAppGuideCopy(en,'android',{passkeysOk:false,hasGoogle:true,hasSolo:true})
-  assert.match(withExtras,/Google below/i)
-  assert.match(withExtras,/Open in Chrome/i)
-  assert.match(withExtras,/solo/i)
+  // {hasGoogle: false, hasSolo: false}
+  const ff=inAppGuideCopy(en,'ios',{passkeysOk:false,hasGoogle:false,hasSolo:false})
+  assert.doesNotMatch(ff,/Google/i)
+  assert.doesNotMatch(ff,/solo/i)
+  assert.match(ff,/Open in Safari or copy the link below\.$/)
+  const ffOther=inAppGuideCopy(en,'other',{passkeysOk:true,hasGoogle:false,hasSolo:false})
+  assert.match(ffOther,/Open in Safari \/ Chrome or copy the link below\.$/)
+  const ffZh=inAppGuideCopy(zh,'ios',{passkeysOk:false,hasGoogle:false,hasSolo:false})
+  assert.doesNotMatch(ffZh,/Google/i)
+  assert.doesNotMatch(ffZh,/單人/)
+  assert.match(ffZh,/，或複製下面連結。$/)
+
+  // {hasGoogle: false, hasSolo: true}
+  const ft=inAppGuideCopy(en,'android',{passkeysOk:false,hasGoogle:false,hasSolo:true})
+  assert.doesNotMatch(ft,/Google/i)
+  assert.match(ft,/Tap Open in Chrome \(or ⋮ → Open in Chrome\), copy the link below, or fly solo\.$/)
+  const ftZh=inAppGuideCopy(zh,'android',{passkeysOk:false,hasGoogle:false,hasSolo:true})
+  assert.doesNotMatch(ftZh,/Google/i)
+  assert.match(ftZh,/、複製下面連結，或單人飛行。$/)
+
+  // {hasGoogle: true, hasSolo: false}
+  const tf=inAppGuideCopy(en,'ios',{passkeysOk:false,hasGoogle:true,hasSolo:false})
+  assert.match(tf,/Try Google above, tap ••• or Share → Open in Safari, or copy the link below\.$/)
+  assert.doesNotMatch(tf,/Google below/i)
+  assert.doesNotMatch(tf,/solo/i)
+  const tfZh=inAppGuideCopy(zh,'ios',{passkeysOk:false,hasGoogle:true,hasSolo:false})
+  assert.match(tfZh,/用上面 Google 登入、/)
+  assert.match(tfZh,/，或複製下面連結。$/)
+  assert.doesNotMatch(tfZh,/單人/)
+
+  // {hasGoogle: true, hasSolo: true}
+  const tt=inAppGuideCopy(en,'android',{passkeysOk:false,hasGoogle:true,hasSolo:true})
+  assert.match(tt,/Try Google above, tap Open in Chrome \(or ⋮ → Open in Chrome\), copy the link below, or fly solo\.$/)
+  assert.doesNotMatch(tt,/Google below/i)
+  const ttZh=inAppGuideCopy(zh,'android',{passkeysOk:false,hasGoogle:true,hasSolo:true})
+  assert.match(ttZh,/用上面 Google 登入、/)
+  assert.match(ttZh,/、複製下面連結，或單人飛行。$/)
+})
+
+test('mountLogin places Google above the in-app banner with zero duplicate CTAs',()=>{
+  function makeNode(tag){
+    const node={
+      tagName:tag.toUpperCase(),
+      id:'',
+      className:'',
+      textContent:'',
+      hidden:false,
+      disabled:false,
+      attributes:{},
+      children:[],
+      style:{},
+      append(...kids){this.children.push(...kids)},
+      prepend(...kids){this.children.unshift(...kids)},
+      replaceChildren(...kids){this.children=[...kids]},
+      setAttribute(k,v){this.attributes[k]=String(v)},
+      removeAttribute(k){delete this.attributes[k]},
+      focus(){},
+      querySelectorAll(){return []}
+    }
+    return node
+  }
+  const prevDoc=globalThis.document
+  const prevNav=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+  const prevLoc=globalThis.location
+  globalThis.document={createElement:makeNode,createElementNS:(_ns,tag)=>makeNode(tag)}
+  globalThis.location={protocol:'https:',origin:'https://sd-gundam-studio.tomtang3.ai',hash:''}
+
+  const collectIds=node=>{
+    const ids=[]
+    if(node?.id)ids.push(node.id)
+    for(const child of node?.children||[])ids.push(...collectIds(child))
+    return ids
+  }
+  const collectText=node=>(node?.textContent||'')+(node?.children||[]).map(collectText).join(' ')
+  const en=a=>a
+
+  try{
+    // Instagram iOS In-App Browser with Google + Solo enabled
+    Object.defineProperty(globalThis,'navigator',{
+      configurable:true,
+      value:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 330.0.0.0'}
+    })
+    const body=makeNode('div')
+    body.parentElement=makeNode('div')
+    mountLogin(body,en,{
+      heading(){},reason:'Sign in to play',name:'',passkeysSupported:false,
+      googleEnabled:true,onGoogle(){},onSolo(){},onToast(){},run:async()=>''
+    })
+    const ids=collectIds(body)
+    const gIdx=ids.indexOf('googleSignIn')
+    const bIdx=ids.indexOf('inAppAuthBanner')
+    const sIdx=ids.indexOf('signIn')
+    assert.ok(gIdx>-1&&bIdx>-1&&sIdx>-1)
+    assert.ok(gIdx<bIdx,'Google button must render above in-app banner')
+    assert.ok(bIdx<sIdx,'In-app banner must render before Passkey sign-in')
+    assert.equal(ids.filter(id=>id==='googleSignIn').length,1)
+    assert.equal(ids.filter(id=>id==='inAppCopyLink').length,1)
+    assert.equal(ids.filter(id=>id==='flySoloNow').length,1)
+    const bannerNode=body.children.find(n=>n.id==='inAppAuthBanner')
+    assert.match(collectText(bannerNode),/Google above/i)
+
+    // In-App Browser without Google or Solo
+    const bodyNoGoogle=makeNode('div')
+    bodyNoGoogle.parentElement=makeNode('div')
+    mountLogin(bodyNoGoogle,en,{
+      heading(){},reason:'Sign in to play',name:'',passkeysSupported:false,
+      googleEnabled:false,onToast(){},run:async()=>''
+    })
+    const ngIds=collectIds(bodyNoGoogle)
+    assert.equal(ngIds.indexOf('googleSignIn'),-1)
+    assert.equal(ngIds.indexOf('flySoloNow'),-1)
+    assert.equal(ngIds.filter(id=>id==='inAppAuthBanner').length,1)
+    const ngBanner=bodyNoGoogle.children.find(n=>n.id==='inAppAuthBanner')
+    assert.match(collectText(ngBanner),/Open in Safari or copy the link below\./)
+    assert.doesNotMatch(collectText(ngBanner),/Google/i)
+
+    // Normal Safari browser keeps Google first and omits in-app banner
+    Object.defineProperty(globalThis,'navigator',{
+      configurable:true,
+      value:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1'}
+    })
+    const bodySafari=makeNode('div')
+    bodySafari.parentElement=makeNode('div')
+    mountLogin(bodySafari,en,{
+      heading(){},reason:'Sign in to play',name:'',passkeysSupported:true,
+      googleEnabled:true,onGoogle(){},onSolo(){},onToast(){},run:async()=>''
+    })
+    const sfIds=collectIds(bodySafari)
+    assert.equal(sfIds.indexOf('inAppAuthBanner'),-1)
+    assert.ok(sfIds.indexOf('googleSignIn')<sfIds.indexOf('signIn'))
+  }finally{
+    if(prevDoc===undefined)delete globalThis.document
+    else globalThis.document=prevDoc
+    if(prevNav)Object.defineProperty(globalThis,'navigator',prevNav)
+    else delete globalThis.navigator
+    if(prevLoc===undefined)delete globalThis.location
+    else globalThis.location=prevLoc
+  }
+})
+
+test('copyTextWithFallback stays honest when clipboard and execCommand both fail',async()=>{
 
   const prevNav=globalThis.navigator
   const prevDoc=globalThis.document

@@ -61,7 +61,14 @@ export function roads(scene,pavement) {
       crossings?.switchTo(active)
     },
     prepareFlight(renderer,camera) {
+      move.prepare?.()
       renderer.compile(enclosure(),camera,scene)
+    },
+    async prepareFlightAsync(renderer,camera) {
+      move.prepare?.()
+      const mesh=enclosure()
+      if(renderer.compileAsync)await renderer.compileAsync(mesh,camera,scene)
+      else renderer.compile(mesh,camera,scene)
     },
     setQuality(q) {
       quality.value = Math.max(0,Math.min(2,Math.round(q)))

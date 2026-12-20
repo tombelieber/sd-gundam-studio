@@ -28,7 +28,8 @@ function seaGrid() {
   return geometry
 }
 
-export function water(scene,renderer,pacer=null) {
+export function water(scene,renderer,pacer=null,options=null) {
+  const coarseMobile = !!options?.coarseMobile
   const reflection = planarMirror(scene,renderer,seaLevel,true,pacer)
   const field = rippleField()
   const drift = new Vector2(), wind = new Vector2()
@@ -52,11 +53,12 @@ export function water(scene,renderer,pacer=null) {
   scene.add(mesh)
   let quality = 2, last
   const previous = new Vector2()
+  const mirrorQuality = q => (coarseMobile && q <= 1 ? 0 : q)
 
   function update(t,dt,camera,weather,state,me,pressure) {
     if(pressure)uniforms.uJet.value.copy(pressure)
     else pilotPressure(uniforms.uJet.value, me)
-    if (quality>0) field.update(t,dt,state,me,camera)
+    if (quality>0 && (!coarseMobile || quality>1 || camera.position.y<12)) field.update(t,dt,state,me,camera)
     else field.clear()
     const {sun,rain,windX,windZ,lightning,night,cloud} = weather
     uniforms.uSun.value.copy(sun)
@@ -86,12 +88,13 @@ export function water(scene,renderer,pacer=null) {
     // scene pass for a strip of sea completely hidden behind platform walls.
     const onDeck = Math.abs(p.x)<32 && Math.abs(p.z)<48 && p.y<8
     breakers.update(camera,onDeck ? 0 : quality)
-    reflection.update(t,camera,onDeck ? 0 : quality)
+    // Gate full-scene planar mirror off on coarse/mobile q<=1 GPUs; sky/env fallback remains active.
+    reflection.update(t,camera,onDeck ? 0 : mirrorQuality(quality))
     uniforms.uReflected.value = reflection.active
   }
 
   return {
-    update, reflection, impacts:field.impacts, clear:field.clear,
+    update, reflection, mirrorQuality, impacts:field.impacts, clear:field.clear,
     setQuality(q) { quality = q },
     dispose() {
       mesh.removeFromParent()
