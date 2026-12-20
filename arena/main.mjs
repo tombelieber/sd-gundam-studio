@@ -315,8 +315,8 @@ function toggleMapOverlay(){
   if(!opened)controls.relock()
 }
 const controls=input(view,{
-  onIntent:input=>{
-    if(session?.link&&!session.paused&&!session.finished)transmit(session,input)
+  onIntent:(input,eventAt)=>{
+    if(session?.link&&!session.paused&&!session.finished)transmit(session,input,eventAt)
   },
   onMenu(){
     if(scoreInteractive)return closeScoreboard(true)
@@ -423,8 +423,8 @@ function configure(key){
   controls.sensitivity=opts.sensitivity
   preview.players[0].role=opts.role
 }
-function transmit(cur,input){
-  const seq=cur.link.send(input)
+function transmit(cur,input,eventAt){
+  const seq=cur.link.send(input,eventAt)
   if(seq&&!cur.paused)cur.shots.sent(seq,input)
 }
 function disconnect(){
