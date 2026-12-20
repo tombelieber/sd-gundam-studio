@@ -74,7 +74,7 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
       let resolveBlob
       blobPromise = new Promise(r => { resolveBlob = r })
       try {
-        image.toBlob(blob => resolveBlob(blob || null), 'image/webp', 0.9)
+        image.toBlob(blob => resolveBlob(blob || null), 'image/png')
       } catch {
         resolveBlob(null)
       }
