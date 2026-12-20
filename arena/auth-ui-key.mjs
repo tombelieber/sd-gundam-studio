@@ -7,6 +7,17 @@ export const PASSTHROUGH_ERROR_CODE = 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY'
 
 const nonEmptyStr = value => (typeof value === 'string' && value.trim() ? value.trim() : '')
 
+let sessionPasskeyBlocked = false
+export function markPasskeySessionBlocked() {
+  sessionPasskeyBlocked = true
+}
+export function isPasskeySessionBlocked() {
+  return sessionPasskeyBlocked
+}
+export function resetPasskeySessionBlocked() {
+  sessionPasskeyBlocked = false
+}
+
 export function unwrapAuthError(error){
   if(!error||typeof error!=='object'){
     return {
@@ -18,11 +29,20 @@ export function unwrapAuthError(error){
       reason:sanitizeAnalyticsReason(typeof error==='string'?error:'')
     }
   }
-  const cause=error.cause&&typeof error.cause==='object'?error.cause:null
+  const chain=[]
+  const seen=new Set()
+  let cur=error
+  while(cur&&typeof cur==='object'&&!seen.has(cur)&&chain.length<5){
+    seen.add(cur)
+    chain.push(cur)
+    cur=cur.cause
+  }
   const errCode=nonEmptyStr(error.code)
   const errName=nonEmptyStr(error.name)
-  const causeCode=nonEmptyStr(cause?.code)
-  const causeName=nonEmptyStr(cause?.name)
+  const causes=chain.slice(1)
+  const causeCode=causes.map(c=>nonEmptyStr(c?.code)).find(c=>c&&c!==PASSTHROUGH_ERROR_CODE)||''
+  const causeName=causes.map(c=>nonEmptyStr(c?.name)).find(n=>n&&n!=='WebAuthnError'&&n!=='Error')
+    ||causes.map(c=>nonEmptyStr(c?.name)).find(Boolean)||''
   const isPassthrough=errCode===PASSTHROUGH_ERROR_CODE
   const rawReason=isPassthrough
     ?(causeName||causeCode||errCode||errName)
@@ -38,6 +58,7 @@ export function unwrapAuthError(error){
 }
 
 export function canUsePasskeys(){
+  if(globalThis.isSecureContext===false)return false
   return browserSupportsWebAuthn()&&typeof globalThis.navigator!=='undefined'&&!!globalThis.navigator.credentials
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {requestPilot} from './auth-ui-api.mjs'
 import {sessionGate} from './auth-ui-session.mjs'
-import {unwrapAuthError, PASSTHROUGH_ERROR_CODE} from './auth-ui-key.mjs'
+import {unwrapAuthError, PASSTHROUGH_ERROR_CODE, resetPasskeySessionBlocked} from './auth-ui-key.mjs'
 import {isInAppBrowser, inAppPlatform, sanitizeAnalyticsReason, createAnalyticsClient} from './analytics-client.mjs'
 import {androidChromeIntentUrl,inAppGuideCopy,copyTextWithFallback,mountLogin} from './auth-ui-form.mjs'
 
@@ -119,6 +119,15 @@ test('unwrapAuthError unwraps passthrough WebAuthnError and ignores legacy DOMEx
   assert.equal(u3.name,'InvalidStateError')
   assert.equal(u3.code,'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED')
   assert.equal(u3.reason,'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED')
+
+  const nestedPassthrough={
+    name:'WebAuthnError',
+    code:PASSTHROUGH_ERROR_CODE,
+    cause:new Error('Wrapped',{cause:new DOMException('Blocked by webview','NotAllowedError')})
+  }
+  const u4=unwrapAuthError(nestedPassthrough)
+  assert.equal(u4.name,'NotAllowedError')
+  assert.equal(u4.reason,'NotAllowedError')
 
   for(const bad of [null,undefined,0,'',{}, {code:'   '}, {name:'bad reason!'}]){
     const res=unwrapAuthError(bad)
@@ -330,6 +339,9 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
     assert.equal(ids.filter(id=>id==='googleSignIn').length,1)
     assert.equal(ids.filter(id=>id==='inAppCopyLink').length,1)
     assert.equal(ids.filter(id=>id==='flySoloNow').length,1)
+    const dIdx=ids.indexOf('inAppPasskeyFallback')
+    const soloIdx=ids.indexOf('flySoloNow')
+    assert.ok(bIdx<soloIdx&&soloIdx<dIdx&&dIdx<sIdx,'IAB layout must place Solo above collapsed Passkey fallback')
     const bannerNode=body.children.find(n=>n.id==='inAppAuthBanner')
     assert.match(collectText(bannerNode),/Google above/i)
 
@@ -395,7 +407,8 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
       globalThis.document.createElement=origCreate
     }
 
-    // Normal Safari browser keeps Google first and omits in-app banner
+    // Normal Safari browser keeps Google first, omits in-app banner, puts Sign Up before Sign In for first-time users,
+    // and locks passkey controls after a runtime NotSupportedError
     Object.defineProperty(globalThis,'navigator',{
       configurable:true,
       value:{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1'}
@@ -408,7 +421,51 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
     })
     const sfIds=collectIds(bodySafari)
     assert.equal(sfIds.indexOf('inAppAuthBanner'),-1)
-    assert.ok(sfIds.indexOf('googleSignIn')<sfIds.indexOf('signIn'))
+    assert.ok(sfIds.indexOf('googleSignIn')<sfIds.indexOf('registerPilot'))
+    assert.ok(sfIds.indexOf('registerPilot')<sfIds.indexOf('signIn'),'first-time visitor sees Sign up before Sign in')
+
+    // Returning passkey user keeps Sign In first
+    const bodyReturning=makeNode('div')
+    bodyReturning.parentElement=makeNode('div')
+    mountLogin(bodyReturning,en,{
+      heading(){},reason:'Sign in to play',name:'Ace',passkeysSupported:true,lastMethod:'passkey',
+      googleEnabled:true,onGoogle(){},onSolo(){},onToast(){},run:async()=>''
+    })
+    const retIds=collectIds(bodyReturning)
+    assert.ok(retIds.indexOf('signIn')<retIds.indexOf('registerPilot'),'returning passkey pilot sees Sign in first')
+
+    // Runtime NotSupportedError locks out passkey controls so user cannot dead-click repeatedly
+    let attemptCount=0
+    const bodyLock=makeNode('div')
+    bodyLock.parentElement=makeNode('div')
+    const prevCreate2=globalThis.document.createElement
+    globalThis.document.createElement=tag=>{
+      const n=prevCreate2(tag)
+      n.isConnected=true
+      n.querySelector=()=>null
+      return n
+    }
+    try{
+      mountLogin(bodyLock,en,{
+        heading(){},reason:'Sign in to play',name:'Ace',passkeysSupported:true,
+        googleEnabled:true,onGoogle(){},onSolo(){},onToast(){},
+        run:async()=>{
+          attemptCount++
+          return {message:'Passkeys restricted',error:{name:'NotSupportedError',code:''}}
+        }
+      })
+      const signBtn=findById(bodyLock,'signIn')
+      const regBtn=findById(bodyLock,'registerPilot')
+      await signBtn.onclick()
+      assert.equal(attemptCount,1)
+      assert.equal(signBtn.disabled,true)
+      assert.equal(regBtn.disabled,true)
+      await signBtn.onclick()
+      assert.equal(attemptCount,1,'locked passkey button must not re-invoke run after NotSupportedError')
+    }finally{
+      globalThis.document.createElement=prevCreate2
+      resetPasskeySessionBlocked()
+    }
   }finally{
     if(prevDoc===undefined)delete globalThis.document
     else globalThis.document=prevDoc

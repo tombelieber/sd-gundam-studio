@@ -1,5 +1,5 @@
 import {isInAppBrowser,inAppPlatform} from './analytics-client.mjs'
-import {canUsePasskeys} from './auth-ui-key.mjs'
+import {canUsePasskeys,isPasskeySessionBlocked,markPasskeySessionBlocked} from './auth-ui-key.mjs'
 
 function element(tag,props,text,...children){
   const node=Object.assign(document.createElement(tag),props)
@@ -163,11 +163,21 @@ function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=
     style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:10px 0 12px'},'',...parts)
 }
 
-function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,googleBtn=null,googleDivider=null,soloBtn=null}={}){
+function renderRecovery(box,info,tools,t,inApp,platform,{inAppBanner=null,googleBtn=null,googleDivider=null,soloBtn=null,onCreatePasskey=null}={}){
   const actions=[]
   const url=playShareUrl()
   const hasRecoverGoogle=!!tools.googleEnabled
   const hasRecoverSolo=!!tools.onSolo
+  if(onCreatePasskey){
+    const regBtn=element('button',{
+      type:'button',
+      id:'recoverPasskeyRegister',
+      className:'primary',
+      style:'box-sizing:border-box;width:100%;max-width:100%;min-height:44px;margin:0;padding:8px 12px;font-size:15px;font-weight:800;border-radius:8px;white-space:normal',
+      onclick:onCreatePasskey
+    },t('New here? Create a Passkey','未註冊？改用 Passkey 一鍵註冊'))
+    actions.push(regBtn)
+  }
   if(hasRecoverGoogle){
     const gBtn=element('button',{
       type:'button',
@@ -241,7 +251,9 @@ export function mountLogin(body,t,tools){
   let busy=false
   const inApp=isInAppBrowser()
   const platform=inAppPlatform()
-  const passkeysOk=typeof tools.passkeysSupported==='boolean'?tools.passkeysSupported:canUsePasskeys()
+  let passkeysOk=typeof tools.passkeysSupported==='boolean'
+    ?tools.passkeysSupported
+    :(canUsePasskeys()&&!isPasskeySessionBlocked())
   const error=element('p',{id:'authError',role:'alert'})
   const recovery=element('div',{
     id:'authRecovery',
@@ -253,7 +265,26 @@ export function mountLogin(body,t,tools){
   let googleBtn=null
   let googleDivider=null
   let soloBtn=null
-  const refs=()=>({inAppBanner,googleBtn,googleDivider,soloBtn})
+  let sign=null
+  let input=null
+  let submit=null
+  let signupForm=null
+  const refs=extra=>({inAppBanner,googleBtn,googleDivider,soloBtn,...extra})
+  function disablePasskeyControls(){
+    passkeysOk=false
+    if(sign){
+      sign.disabled=true
+      sign.setAttribute('aria-disabled','true')
+      sign.style.cssText='opacity:.52;cursor:not-allowed'
+    }
+    if(input)input.disabled=true
+    if(submit){
+      submit.disabled=true
+      submit.setAttribute('aria-disabled','true')
+      submit.style.cssText='background:var(--action);color:var(--text);border:1px solid var(--rule);box-shadow:none;opacity:.52;cursor:not-allowed'
+    }
+    if(signupForm)signupForm.style.opacity='.78'
+  }
   async function invoke(active,action,name){
     if(busy||!passkeysOk)return
     busy=true
@@ -269,15 +300,36 @@ export function mountLogin(body,t,tools){
     active.setAttribute('aria-busy','true')
     active.textContent=t('Confirm on your device','請喺裝置確認')
     let result=null
+    let blockedNow=false
     try{
       result=await tools.run(action,name)
       const msg=typeof result==='string'?result:(result?.message||'')
       error.textContent=msg
-      if(msg)renderRecovery(recovery,result?.error||null,tools,t,inApp,platform,refs())
+      const errName=result?.error?.name
+      const errCode=result?.error?.code
+      blockedNow=errName==='NotSupportedError'||errName==='SecurityError'||
+        errCode==='ERROR_AUTHENTICATOR_NO_SUPPORTED_PUBKEYCREDPARAMS_ALG'
+      if(blockedNow){
+        if(typeof tools.passkeysSupported!=='boolean')markPasskeySessionBlocked()
+        passkeysOk=false
+      }
+      const offerCreate=!inApp&&passkeysOk&&action==='login'&&
+        (errName==='NotAllowedError'||errName==='AbortError'||errCode==='ERROR_CEREMONY_ABORTED')
+      if(msg)renderRecovery(recovery,result?.error||null,tools,t,inApp,platform,refs({
+        onCreatePasskey:offerCreate?()=>{
+          recovery.hidden=true
+          error.textContent=''
+          if(googleBtn)googleBtn.hidden=false
+          if(googleDivider)googleDivider.hidden=false
+          if(soloBtn)soloBtn.hidden=false
+          input?.focus?.({preventScroll:true})
+        }:null
+      }))
     }finally{
       busy=false
       if(active.isConnected){
         for(const control of controls)control.disabled=false
+        if(blockedNow||!passkeysOk)disablePasskeyControls()
         active.removeAttribute('aria-busy')
         active.textContent=label
         const code=result?.error?.code
@@ -287,8 +339,8 @@ export function mountLogin(body,t,tools){
         }else if(result?.message){
           const firstAction=recovery.querySelector('a,button')
           if(firstAction)firstAction.focus({preventScroll:true})
-          else active.focus({preventScroll:true})
-        }else{
+          else if(!active.disabled)active.focus({preventScroll:true})
+        }else if(!active.disabled){
           active.focus({preventScroll:true})
         }
       }
@@ -317,14 +369,30 @@ export function mountLogin(body,t,tools){
       hasSolo:!!tools.onSolo
     })
   }
-  // In-app browsers show Google above the warning card so 1-tap sign-in sits above the fold.
+  if(tools.onSolo){
+    soloBtn=element('button',{id:'flySoloNow',type:'button',className:'ghost'},'',
+      flightIcon(),element('span',{},t('Fly solo in Hong Kong now · No sign-in','免登入 · 直接單人飛維港')))
+    soloBtn.onclick=()=>{
+      if(busy)return
+      tools.onSolo()
+    }
+  }
+  // In-app browsers show Google above the warning card, then Solo, then collapsed Passkey fallback.
   if(googleBtn)nodes.push(googleBtn)
   if(inAppBanner)nodes.push(inAppBanner)
-  if(googleDivider)nodes.push(googleDivider)
+  if(inApp&&soloBtn)nodes.push(soloBtn)
+  if(!inApp&&googleDivider)nodes.push(googleDivider)
 
   const preferPasskeySignIn=passkeysOk&&tools.lastMethod==='passkey'
-  const sign=button('signIn',preferPasskeySignIn?'primary':'ghost',t('Sign in with Passkey','Passkey 直接登入'),()=>invoke(sign,'login'))
-  const input=element('input',{
+  sign=button(
+    'signIn',
+    preferPasskeySignIn?'primary':'ghost',
+    preferPasskeySignIn
+      ?t('Sign in with Passkey','Passkey 直接登入')
+      :t('Already have a Passkey? Sign in','已有 Passkey？直接登入'),
+    ()=>invoke(sign,'login')
+  )
+  input=element('input',{
     id:'playerName',type:'text',maxLength:32,required:true,dir:'auto',spellcheck:false,
     autocomplete:'off',enterKeyHint:'done',value:tools.name
   })
@@ -332,20 +400,13 @@ export function mountLogin(body,t,tools){
   const nameRow=element('div',{className:'auth-name-row'},'',
     element('label',{htmlFor:'playerName'},t('Callsign','機師代號')),input)
   const demotePasskey=!passkeysOk||(inApp&&tools.googleEnabled)
-  const submit=button('registerPilot',demotePasskey?'ghost':'primary',t('Sign up with Passkey','Passkey 一鍵註冊'),null,'submit')
+  submit=button('registerPilot',demotePasskey?'ghost':'primary',t('Sign up with Passkey','Passkey 一鍵註冊'),null,'submit')
   if(demotePasskey){
     submit.style.cssText='background:var(--action);color:var(--text);border:1px solid var(--rule);box-shadow:none'
   }
-  const signupForm=element('form',{className:'auth-signup-card'},'',nameRow,submit)
+  signupForm=element('form',{className:'auth-signup-card'},'',nameRow,submit)
   if(!passkeysOk){
-    sign.disabled=true
-    sign.setAttribute('aria-disabled','true')
-    sign.style.cssText='opacity:.52;cursor:not-allowed'
-    input.disabled=true
-    submit.disabled=true
-    submit.setAttribute('aria-disabled','true')
-    submit.style.cssText='background:var(--action);color:var(--text);border:1px solid var(--rule);box-shadow:none;opacity:.52;cursor:not-allowed'
-    signupForm.style.opacity='.78'
+    disablePasskeyControls()
     const note=tools.googleEnabled
       ?(inApp
         ?t('Passkeys are blocked in this in-app browser — use Google above or open in Safari / Chrome.',
@@ -366,24 +427,27 @@ export function mountLogin(body,t,tools){
     e.preventDefault()
     invoke(submit,'register',input.value.normalize('NFKC').trim())
   }
-  nodes.push(sign,signupForm)
-
-  if(tools.onSolo){
-    soloBtn=element('button',{id:'flySoloNow',type:'button',className:'ghost'},'',
-      flightIcon(),element('span',{},t('Fly solo in Hong Kong now · No sign-in','免登入 · 直接單人飛維港')))
-    soloBtn.onclick=()=>{
-      if(busy)return
-      tools.onSolo()
-    }
-    nodes.push(soloBtn)
+  const passkeyItems=preferPasskeySignIn?[sign,signupForm]:[signupForm,sign]
+  if(inApp&&(tools.googleEnabled||tools.onSolo)){
+    const summaryText=passkeysOk
+      ?t('Passkey · Often blocked in in-app browsers (expand to try)','Passkey（內置瀏覽器通常唔支援 · 展開試用）')
+      :t('Passkey · Unavailable in this in-app browser','Passkey（此內置瀏覽器唔支援）')
+    const passkeyDetails=element('details',{
+      id:'inAppPasskeyFallback',
+      className:'auth-passkey-details'
+    },'',element('summary',{},summaryText),element('div',{className:'auth-passkey-inner'},'',...passkeyItems))
+    nodes.push(passkeyDetails)
+  }else{
+    nodes.push(...passkeyItems)
+    if(soloBtn)nodes.push(soloBtn)
   }
 
   body.replaceChildren(...nodes)
   error.textContent=tools.warning||''
   if(tools.warning)renderRecovery(recovery,tools.initialError||null,tools,t,inApp,platform,refs())
   const inAppFocus=inAppBanner?.querySelector?.('a,button')||null
-  const focusTarget=preferPasskeySignIn
+  const focusTarget=preferPasskeySignIn&&!inApp
     ?sign
-    :(googleBtn||(passkeysOk?submit:(inAppFocus||soloBtn||sign)))
+    :(googleBtn||(inApp?(inAppFocus||soloBtn||sign):(passkeysOk?submit:(soloBtn||sign))))
   focusTarget.focus({preventScroll:true})
 }
