@@ -49,9 +49,121 @@ export function weaponBlend(rig,asset,studio) {
   const _bodyQ=new Quaternion(),_parentQ=new Quaternion(),_targetQ=new Quaternion(),_bankQ=new Quaternion()
   const _forwardX=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),Math.PI/2)
   const _zAxis=new Vector3(0,0,1)
+  const _armX=new Vector3(),_armY=new Vector3(),_armZ=new Vector3(),_armM=new Matrix4()
+  const _downAxis=new Vector3(0,-1,0),_upperQ=new Quaternion(),_elbowQ=new Quaternion(),_wristQ=new Quaternion()
+  const _haloQ=new Quaternion()
   const {mix,stage}=armTravel(n)
   const initial=capture(bones),last=capture(bones)
   let prior='',lead='R',since=0,length=0,advance=0
+
+  // Compute an exact orthonormal bone quaternion in ZGMF-X20A body space where local -Y
+  // aligns with `along` (shoulder->elbow or elbow->wrist) and local +Z aligns with `normal`
+  // (MX2200 beam shield face normal).
+  function armBasis(alongX,alongY,alongZ,normX,normY,normZ,out){
+    _armY.set(-alongX,-alongY,-alongZ).normalize()
+    _armZ.set(normX,normY,normZ).normalize()
+    _armZ.addScaledVector(_armY,-_armZ.dot(_armY))
+    if(_armZ.lengthSq()<1e-6)_armZ.set(0,0,1)
+    _armZ.normalize()
+    _armX.crossVectors(_armY,_armZ).normalize()
+    _armZ.crossVectors(_armX,_armY).normalize()
+    _armM.makeBasis(_armX,_armY,_armZ)
+    return out.setFromRotationMatrix(_armM)
+  }
+
+  function applyGuardStance(f){
+    const body=n['ZGMF-X20A']
+    if(!body)return
+    const pL=f.panels?.L||0,pR=f.panels?.R||0
+    const passiveL=f.passive?.L||0,passiveR=f.passive?.R||0
+    const activeBoth=pL>0.01&&pR>0.01
+    const activeMax=Math.max(pL,pR)
+    const braceW=smoothstep(activeMax,0,0.85)
+    if(braceW>0.001){
+      // Heroic braced defensive lean into the shield line (subtle left lead on single/dual guard).
+      const leadYaw=pL>pR?-0.16:pR>pL?0.16:-0.08
+      body.rotateX(0.085*braceW)
+      body.rotateY(leadYaw*braceW)
+      n.Helmet?.rotateY(-leadYaw*0.65*braceW)
+      n.Helmet?.rotateX(-0.06*braceW)
+    }
+    for(const side of sides){
+      const sign=side==='L'?1:-1
+      const active=side==='L'?pL:pR
+      const passive=side==='L'?passiveL:passiveR
+      const w=smoothstep(active,0,0.88)
+      const pw=smoothstep(passive,0,0.92)
+      const shoulder=n['Shoulder.'+side]
+      const upper=n['Upper arm.'+side]
+      const elbow=n['Elbow.'+side]
+      const wrist=n['Wrist.'+side]
+      const guardNode=n['Guard.'+side]
+      const halo=n['Halo.'+side]
+      const setNode=n['Set.'+side]
+      if(w>0.001&&upper&&elbow){
+        // Iconic Strike Freedom Beam Shield guard: lift shoulder & upper arm boldly forward
+        // and wide enough to clear the wings/torso, sweep forearm across front-outer silhouette,
+        // and face the MX2200 emitter (+Z) decisively FORWARD (+0.93..+0.96 Z) so the glowing
+        // beam shield protects incoming frontal fire AND reads unmistakably from 3P chase view.
+        if(shoulder){
+          shoulder.rotateZ(sign*0.24*w)
+          shoulder.rotateY(-sign*0.16*w)
+        }
+        const singleGuard=!activeBoth
+        // Upper arm sweeps boldly forward & up so elbows clear the wings/torso unmistakably.
+        const uX=sign*(singleGuard?0.58:0.66),uY=singleGuard?0.22:0.20,uZ=singleGuard?0.78:0.72
+        // Forearm sweeps ACROSS the front guard plane (high X/Y, low Z) so its perpendicular
+        // MX2200 beam shield face (+Z) aims ~95% straight FORWARD toward incoming fire AND reads
+        // broadside-on from the 3rd-person chase camera!
+        const fX=-sign*(singleGuard?0.88:0.84),fY=singleGuard?0.42:0.48,fZ=singleGuard?0.21:0.24
+        const nX=sign*(singleGuard?0.20:0.26),nY=0.08,nZ=singleGuard?0.97:0.96
+        _armY.set(uX,uY,uZ).normalize()
+        _upperQ.setFromUnitVectors(_downAxis,_armY)
+        armBasis(fX,fY,fZ,nX,nY,nZ,_elbowQ)
+        // Express Elbow local rotation relative to Upper arm target orientation.
+        _targetQ.copy(_upperQ).invert().multiply(_elbowQ)
+        upper.quaternion.slerp(_upperQ,w)
+        elbow.quaternion.slerp(_targetQ,w)
+        if(wrist){
+          _wristQ.setFromAxisAngle(_downAxis,-Math.PI*sign)
+          wrist.quaternion.slerp(_wristQ,w)
+        }
+        if(guardNode){
+          guardNode.position.set(0,-0.073,0.229)
+          guardNode.quaternion.identity()
+        }
+        if(setNode&&w>0.12)setNode.scale.setScalar(0.0001)
+        if(halo){
+          // Project MX2200 energy shield forward, higher & wider of the forearms so the twin
+          // curved cyan shields frame the Strike Freedom boldly past its wings and helmet.
+          const targetScale=singleGuard?1.62:1.52
+          halo.position.set(-sign*0.62*w,-0.36,0.236+0.96*w)
+          halo.quaternion.identity()
+          halo.scale.setScalar(Math.max(0.0001,targetScale*smoothstep(active,0.05,0.95)))
+        }
+      }else if(pw>0.001&&halo){
+        // Passive outer-forearm Beam Shield (F toggle): keep full weapon articulation intact
+        // while aligning Halo cleanly outward-and-forward in body space so both shields blaze
+        // unmistakably from behind (3P chase camera) and from opponents regardless of weapon pose.
+        halo.position.set(sign*0.32*pw,-0.22,0.236+0.55*pw)
+        if(halo.parent){
+          body.updateMatrixWorld(true)
+          body.getWorldQuaternion(_bodyQ)
+          halo.parent.getWorldQuaternion(_parentQ)
+          armBasis(-sign*0.64,0.58,0.50,sign*0.44,0.12,0.89,_haloQ)
+          _haloQ.premultiply(_bodyQ).premultiply(_parentQ.invert())
+          halo.quaternion.identity().slerp(_haloQ,pw)
+        }else{
+          halo.quaternion.identity()
+        }
+        halo.scale.setScalar(Math.max(0.0001,1.32*smoothstep(passive,0.05,0.92)))
+      }else if(halo){
+        halo.position.set(0,-0.281,0.236)
+        halo.quaternion.identity()
+        if(active<=0.001)halo.scale.setScalar(0.0001)
+      }
+    }
+  }
 
   function raise(f,act,reduced) {
     const single=f.cover==='R'?'L':f.cover==='L'?'R':f.id==='left'?'L':f.id==='right'?'R':''
@@ -88,16 +200,15 @@ export function weaponBlend(rig,asset,studio) {
       if(f.id==='wings')for(const b of brace)restore(b,ready[b.name])
       if(f.id==='blades')for(const side of sides)n['Bloom.'+side].scale.y=1
     }
-    const guard=f.phase==='guard'&&f.cover==='both'&&f.draw===1
-    if(rifle(f.id)&&(guard||f.phase==='stowed')){
+    if(rifle(f.id)&&f.phase==='stowed'){
       for(const side of sides){
         if(f.id==='left'&&side==='R'||f.id==='right'&&side==='L')continue
-        stage(side,book[side],guard,guard?.52*f.shield:.56)
+        stage(side,book[side],false,.56)
       }
       return ''
     }
     const counter=f.phase==='guard'&&(f.cover==='L'||f.cover==='R')
-    if(f.draw===1&&(rifle(f.id)||counter))return raise(f,act,reduced)
+    if(f.draw===1&&(rifle(f.id)&&f.phase!=='guard'||counter))return raise(f,act,reduced)
     return ''
   }
 
@@ -135,6 +246,7 @@ export function weaponBlend(rig,asset,studio) {
     }
     const transfer=f.phase==='stow'||f.phase==='draw'
     if((!shot&&length&&(since<.5||transfer))||emitter)mix(last,14*f.dt,false,emitter)
+    applyGuardStance(f)
     if(!reduced&&shot&&f.id==='linked'&&act.elapsed>0){
       const kick=smoothstep(act.elapsed,0,.043)*(1-smoothstep(act.elapsed,.043,.219))
       n['ZGMF-X20A'].rotateX(-.084*kick)

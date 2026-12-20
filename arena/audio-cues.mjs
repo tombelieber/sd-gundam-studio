@@ -7,7 +7,7 @@ import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 // an explosion at the victim; incoming damage should indicate the attacker.
 const level = {
   shot: .31, slash: .4, missile: .45, burst: .42, shield: .42, heal: .4,
-  dash: .32, land: .28, kill: .58, hit: .38, spawn: .32, guard: .39
+  dash: .32, land: .28, kill: .58, hit: .38, spawn: .32, guard: .43
 }
 const fireLevel = {
   shot: .33, sidearm: .32, linked: .37, rails: .38, core: .41,
@@ -178,7 +178,10 @@ export function cues(mix) {
     }
     if (id !== me.id || !Object.hasOwn(level, type)) return
     if (type === 'guard') {
-      if (event.guard) sound('guard', level.guard, .07, guardSide(event.guard), drift(.038), 'pilot')
+      if (event.guard) {
+        const gain = event.guard === 3 ? level.guard * 1.07 : level.guard
+        sound('guard', gain, .07, guardSide(event.guard), drift(.032), 'pilot')
+      }
       return
     }
     if (type === 'land') return sound(landing(event), level.land, .1, 0, drift(.065), 'pilot')

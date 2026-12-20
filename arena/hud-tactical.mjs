@@ -1,13 +1,206 @@
 import {glass, traceRoundRect, type, blue, red, gold} from './instruments.mjs'
 import {glyph, weaponMark} from './weapon-readout.mjs'
 import {buildMiniRoster} from './room-roster.mjs'
+import {pingColor} from './country-flag.mjs'
 import {translate} from './locale-translate.mjs'
 import {normalizeLocale} from './locale.mjs'
 
 const resolveHudLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
 const white = '#f6fdff'
+const emerald = '#5ef2a6'
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+
+// 100% Overwatch-style 8-slice Communication & Action Wheel catalog (12:00 clockwise).
+// Kept DOM/CSS-free here so HUD Canvas, Room Chat, and Comm Wheel share one source of truth.
+export const COMM_ITEMS = Object.freeze([
+  Object.freeze({
+    id: 'hello',
+    icon: '👋',
+    angleDeg: 0,
+    en: 'Hello',
+    zh: '打招呼',
+    chatEn: 'Hello!',
+    chatZh: '哈囉！',
+    bubbleEn: 'Hello!',
+    bubbleZh: '哈囉！',
+    tone: 'cyan',
+    has3dPose: true
+  }),
+  Object.freeze({
+    id: 'thanks',
+    icon: '🙏',
+    angleDeg: 45,
+    en: 'Thanks',
+    zh: '多謝',
+    chatEn: 'Thanks!',
+    chatZh: '多謝！',
+    bubbleEn: 'Thanks!',
+    bubbleZh: '多謝！',
+    tone: 'cyan',
+    has3dPose: true
+  }),
+  Object.freeze({
+    id: 'understood',
+    icon: '🫡',
+    angleDeg: 90,
+    en: 'Understood',
+    zh: '收到',
+    chatEn: 'Understood.',
+    chatZh: '收到！',
+    bubbleEn: 'Understood',
+    bubbleZh: '收到！',
+    tone: 'cyan',
+    has3dPose: true
+  }),
+  Object.freeze({
+    id: 'group',
+    icon: '🤝',
+    angleDeg: 135,
+    en: 'Group Up',
+    zh: '集合',
+    chatEn: 'Group up with me!',
+    chatZh: '跟我集合！',
+    bubbleEn: 'Group Up!',
+    bubbleZh: '集合！',
+    tone: 'cyan',
+    has3dPose: true
+  }),
+  Object.freeze({
+    id: 'heal',
+    icon: '💚',
+    angleDeg: 180,
+    en: 'Need Healing',
+    zh: '需要治療',
+    chatEn: 'I need healing!',
+    chatZh: '我需要治療！',
+    bubbleEn: 'Need Healing!',
+    bubbleZh: '需要治療！',
+    tone: 'emerald',
+    has3dPose: false
+  }),
+  Object.freeze({
+    id: 'ult',
+    icon: '⚡',
+    angleDeg: 225,
+    en: 'Ultimate',
+    zh: '大絕進度',
+    chatEn: 'Ultimate status',
+    chatZh: '大絕進度',
+    bubbleEn: 'Ult',
+    bubbleZh: '大絕',
+    tone: 'gold',
+    has3dPose: false
+  }),
+  Object.freeze({
+    id: 'gg',
+    icon: '🔥',
+    angleDeg: 270,
+    en: 'Good Game',
+    zh: '打得好',
+    chatEn: 'Good game!',
+    chatZh: '打得好！',
+    bubbleEn: 'Good Game!',
+    bubbleZh: '打得好！',
+    tone: 'gold',
+    has3dPose: true
+  }),
+  Object.freeze({
+    id: 'salute',
+    icon: '✨',
+    angleDeg: 315,
+    en: 'Salute',
+    zh: '敬禮動作',
+    chatEn: 'Pilot salute!',
+    chatZh: '機師敬禮！',
+    bubbleEn: 'Salute!',
+    bubbleZh: '敬禮！',
+    tone: 'gold',
+    has3dPose: true
+  })
+])
+
+export const COMM_BY_ID = Object.freeze(
+  Object.fromEntries(COMM_ITEMS.map(item => [item.id, item]))
+)
+
+export function getCommItem(emoteId) {
+  if (typeof emoteId !== 'string') return null
+  return Object.hasOwn(COMM_BY_ID, emoteId) ? COMM_BY_ID[emoteId] : null
+}
+
+/**
+ * Resolve a cursor vector (dx, dy) from the wheel center into an 8-wedge index (0..7)
+ * starting at 12:00 clockwise, or -1 if inside the center cancel deadzone.
+ */
+export function selectCommSlice(dx, dy, deadzone = 26) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return -1
+  const dist = Math.hypot(dx, dy)
+  if (dist < deadzone) return -1
+  const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360
+  return Math.floor(((deg + 22.5) % 360) / 45)
+}
+
+function clampUltPct(ultPct) {
+  if (!Number.isFinite(ultPct)) return 0
+  return Math.max(0, Math.min(100, Math.round(ultPct)))
+}
+
+export function formatCommChatLine(emoteId, {lang = 'en', ultPct} = {}) {
+  const item = getCommItem(emoteId)
+  if (!item) return ''
+  const code = resolveHudLang(lang)
+  if (item.id === 'ult') {
+    const pct = clampUltPct(ultPct)
+    if (pct >= 100) {
+      if (code === 'ja') return `${item.icon} フルバースト準備完了！(100%)`
+      if (code === 'ko') return `${item.icon} 풀 버스트 준비 완료! (100%)`
+      if (code === 'th') return `${item.icon} ฟูลเบิร์สต์พร้อมแล้ว! (100%)`
+      return `${item.icon} ${translate('Ultimate is ready! (100%)', '大絕（全彈發射）已就緒！(100%)', code)}`
+    }
+    if (code === 'ja') return `${item.icon} 必殺ゲージ充電中 (${pct}%)`
+    if (code === 'ko') return `${item.icon} 궁극기 충전 중 (${pct}%)`
+    if (code === 'th') return `${item.icon} กำลังชาร์จอัลติ (${pct}%)`
+    return `${item.icon} ${translate(`Ultimate charging (${pct}%)`, `大絕充能中 (${pct}%)`, code)}`
+  }
+  return `${item.icon} ${translate(item.chatEn, item.chatZh, code)}`
+}
+
+export function formatCommBubble(emoteId, {lang = 'en', ultPct} = {}) {
+  const item = getCommItem(emoteId)
+  if (!item) return ''
+  const code = resolveHudLang(lang)
+  if (item.id === 'ult') {
+    const pct = clampUltPct(ultPct)
+    if (pct >= 100) {
+      if (code === 'ja') return `${item.icon} 必殺 100%!`
+      if (code === 'ko') return `${item.icon} 궁극기 100%!`
+      if (code === 'th') return `${item.icon} อัลติ 100%!`
+      return `${item.icon} ${translate('ULT 100%!', '大絕就緒 100%', code)}`
+    }
+    if (code === 'ja') return `${item.icon} 必殺 ${pct}%`
+    if (code === 'ko') return `${item.icon} 궁극기 ${pct}%`
+    if (code === 'th') return `${item.icon} อัลติ ${pct}%`
+    return `${item.icon} ${translate(`ULT ${pct}%`, `大絕 ${pct}%`, code)}`
+  }
+  return `${item.icon} ${translate(item.bubbleEn, item.bubbleZh, code)}`
+}
+
+function drawEmoji(g, emoji, x, y, size, align = 'left') {
+  if (!emoji) return
+  if (g.save) {
+    g.save()
+    g.shadowColor = 'rgba(2,10,20,0.65)'
+    g.shadowBlur = 4
+    g.shadowOffsetX = 0
+    g.shadowOffsetY = 1
+  }
+  g.textAlign = align
+  g.fillStyle = white
+  g.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`
+  g.fillText(emoji, x, y)
+  if (g.restore) g.restore()
+}
 
 export function headingDegrees(yaw) {
   if (!Number.isFinite(yaw)) return 0
@@ -306,6 +499,225 @@ export function reticleResourceState(me, arsenal) {
   return {recharging, ammoFrac, lowBoost, boostFrac}
 }
 
+export function autoHealState(player, now = 0, reduced = false) {
+  if (!player) return {active: false, pulse: 0, delayRemaining: 0}
+  const hp = Number(player.hp)
+  const maxHp = Number(player.maxHp) || 300
+  const delayRemaining = Number.isFinite(player.healDelayRemaining)
+    ? Math.max(0, player.healDelayRemaining)
+    : 0
+  const active = Boolean(player.autoHealing) && hp > 0 && hp < maxHp
+  if (!active) return {active: false, pulse: 0, delayRemaining}
+  const t = Number.isFinite(now) ? now : 0
+  const pulse = reduced ? 0.85 : 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(t * 5.4))
+  return {active: true, pulse, delayRemaining: 0}
+}
+
+/**
+ * Render a clean emerald Liquid Glass "+ AUTO-HEAL" pill near the bottom-left HP readout
+ * when `player.autoHealing` is active (out-of-combat passive regeneration).
+ */
+export function drawAutoHealBadge(g, player, width, height, now = 0, zh = false, opts = {}) {
+  const state = autoHealState(player, now, !!opts?.reduced)
+  if (!state.active) return null
+
+  const scale = Number.isFinite(opts?.scale)
+    ? opts.scale
+    : clamp(Math.min(width / 1220, height / 760), 0.76, 1.25)
+  const pad = Math.round(clamp(Math.min(height, width) * 0.037, 12, 52))
+  const compact = width < 550 || Boolean(opts?.touch)
+  const label = translate('AUTO-HEAL', '自動修復中', resolveHudLang(zh))
+  const pillW = compact ? 96 : 112
+  const pillH = compact ? 22 : 24
+  const x = Number.isFinite(opts?.x)
+    ? opts.x
+    : compact
+      ? Math.round((width - pillW) / 2)
+      : pad
+  const y = Number.isFinite(opts?.y)
+    ? opts.y
+    : compact
+      ? Math.max(44, height - 118)
+      : Math.round(height - pad - 102 * scale)
+
+  if (g.save) g.save()
+  const rimAlpha = (0.42 + 0.36 * state.pulse).toFixed(2)
+  const bgAlpha = (0.28 + 0.14 * state.pulse).toFixed(2)
+  glass(
+    g,
+    x,
+    y,
+    pillW,
+    pillH,
+    pillH / 2,
+    `rgba(16, 86, 58, ${bgAlpha})`,
+    `rgba(94, 242, 166, ${rimAlpha})`,
+    true
+  )
+
+  // Glowing medical cross icon inside left side of pill
+  const cx = x + 13
+  const cy = y + pillH / 2
+  if (g.fillRect) {
+    g.fillStyle = emerald
+    g.fillRect(cx - 4.5, cy - 1.4, 9, 2.8)
+    g.fillRect(cx - 1.4, cy - 4.5, 2.8, 9)
+  }
+
+  type(
+    g,
+    label,
+    x + 24,
+    cy + 0.5,
+    compact ? 10.5 : 11.5,
+    '#b6ffd8',
+    'left',
+    pillW - 32
+  )
+
+  if (g.restore) g.restore()
+  return {left: x, top: y, right: x + pillW, bottom: y + pillH}
+}
+
+const EMOTE_TONE_STYLES = Object.freeze({
+  cyan: {
+    bg: 'rgba(10, 42, 62, 0.72)',
+    rim: 'rgba(93, 232, 255, 0.78)',
+    fg: '#e8fbff',
+    accent: blue
+  },
+  emerald: {
+    bg: 'rgba(12, 56, 42, 0.76)',
+    rim: 'rgba(94, 242, 166, 0.82)',
+    fg: '#d8ffeb',
+    accent: emerald
+  },
+  gold: {
+    bg: 'rgba(56, 40, 10, 0.76)',
+    rim: 'rgba(255, 212, 100, 0.84)',
+    fg: '#fff3c9',
+    accent: gold
+  }
+})
+
+/**
+ * Project active player emotes (`player.emote` + `emoteElapsed` or `emoteUntil`) into screen coordinates
+ * for `drawOverheadEmotes`. Compatible with Three.js cameras (matrixWorldInverse + projectionMatrix).
+ */
+export function collectOverheadEmotes(players, camera, width, height, nowMs = 0, {meId = -1, zh = false, durationMs = 2800} = {}) {
+  if (!Array.isArray(players) || !camera?.matrixWorldInverse || !camera?.projectionMatrix) return []
+  const m = camera.matrixWorldInverse.elements
+  const f = (height * camera.projectionMatrix.elements[5]) / 2
+  const near = camera.near ?? 0.1
+  const far = camera.far ?? 5000
+  const lang = zh ? 'zh-HK' : 'en'
+  const out = []
+
+  for (const p of players) {
+    if (!p || p.vacant || !p.emote) continue
+    const item = getCommItem(p.emote)
+    if (!item) continue
+    let elapsedSec = -1
+    const durSec = durationMs / 1000
+    if (Number.isFinite(p.emoteUntil) && p.emoteUntil > 0 && Number.isFinite(nowMs) && nowMs > 0) {
+      const remMs = p.emoteUntil - nowMs
+      if (remMs <= 0) continue
+      elapsedSec = Math.max(0, (durationMs - remMs) / 1000)
+    } else if (Number.isFinite(p.emoteElapsed) && p.emoteElapsed >= 0 && p.emoteElapsed < durSec) {
+      elapsedSec = p.emoteElapsed
+    } else {
+      continue
+    }
+
+    const wx = p.x || 0
+    const wy = (p.y || 0) + 2.8
+    const wz = p.z || 0
+    const vx = m[0] * wx + m[4] * wy + m[8] * wz + m[12]
+    const vy = m[1] * wx + m[5] * wy + m[9] * wz + m[13]
+    const vz = m[2] * wx + m[6] * wy + m[10] * wz + m[14]
+    const depth = -vz
+    if (!(depth > near && depth < far)) continue
+    const k = f / depth
+    const sx = width / 2 + k * vx
+    const sy = height / 2 - k * vy
+    if (sx < -80 || sx > width + 80 || sy < -60 || sy > height + 60) continue
+
+    const progress = clamp(elapsedSec / durSec, 0, 1)
+    const fadeIn = clamp(elapsedSec / 0.16, 0, 1)
+    const fadeOut = clamp((durSec - elapsedSec) / 0.42, 0, 1)
+    const ultPct = p.emoteExtra?.ultPct ?? p.sp ?? 0
+    out.push({
+      pilotId: p.id,
+      x: clamp(sx, 72, Math.max(72, width - 72)),
+      y: clamp(sy - 14 - Math.min(10, elapsedSec * 5), 34, Math.max(34, height - 44)),
+      emoteId: item.id,
+      icon: item.icon,
+      text: formatCommBubble(item.id, {lang, ultPct}),
+      tone: item.tone,
+      progress,
+      alpha: Math.min(fadeIn, fadeOut),
+      scale: 0.84 + 0.16 * fadeIn,
+      isMe: p.id === meId,
+      depth
+    })
+  }
+  out.sort((a, b) => b.depth - a.depth)
+  return out
+}
+
+/**
+ * Draw Overwatch-style floating speech/icon callout pills projected above pilots' heads.
+ * Accepts either output of `collectOverheadEmotes` or lightweight `{x, y, emoteId, text, icon, tone, alpha, ultPct}` items.
+ */
+export function drawOverheadEmotes(g, emotes, width, height, now = 0, zh = false) {
+  if (!Array.isArray(emotes) || emotes.length === 0) return 0
+  const lang = zh ? 'zh-HK' : 'en'
+  let count = 0
+
+  for (const entry of emotes) {
+    if (!entry || !Number.isFinite(entry.x) || !Number.isFinite(entry.y)) continue
+    const alpha = Number.isFinite(entry.alpha) ? clamp(entry.alpha, 0, 1) : 1
+    if (alpha <= 0.02) continue
+
+    const item = entry.emoteId ? getCommItem(entry.emoteId) : null
+    const text = entry.text || (item ? formatCommBubble(item.id, {lang, ultPct: entry.ultPct}) : '')
+    if (!text) continue
+
+    const tone = entry.tone || item?.tone || 'cyan'
+    const palette = EMOTE_TONE_STYLES[tone] || EMOTE_TONE_STYLES.cyan
+    const popScale = Number.isFinite(entry.scale) ? entry.scale : 1
+
+    if (g.save) g.save()
+    g.globalAlpha = alpha
+    g.font = '700 12px Drive, "PingFang HK", sans-serif'
+    const measured = g.measureText ? g.measureText(text).width : text.length * 7.2
+    const pillW = clamp(Math.ceil(measured) + 24, 72, Math.min(200, width - 24))
+    const pillH = 26
+    const cx = clamp(entry.x, pillW / 2 + 8, Math.max(pillW / 2 + 8, width - pillW / 2 - 8))
+    const cy = clamp(entry.y, pillH + 8, Math.max(pillH + 8, height - 16))
+    const x0 = cx - (pillW * popScale) / 2
+    const y0 = cy - pillH * popScale
+
+    glass(g, x0, y0, pillW * popScale, pillH * popScale, (pillH * popScale) / 2, palette.bg, palette.rim, true)
+
+    // Small downward speech-bubble caret
+    if (g.beginPath && g.moveTo && g.lineTo && g.fill) {
+      g.beginPath()
+      g.moveTo(cx - 5, cy - 0.5)
+      g.lineTo(cx + 5, cy - 0.5)
+      g.lineTo(cx, cy + 5.5)
+      g.closePath()
+      g.fillStyle = palette.rim
+      g.fill()
+    }
+
+    type(g, text, cx, y0 + (pillH * popScale) / 2 + 0.5, 12, palette.fg, 'center', pillW - 14)
+    if (g.restore) g.restore()
+    count++
+  }
+  return count
+}
+
 export function miniRosterMaxRows(availableH, compact = false) {
   const headerH = 24
   const rowH = compact ? 18 : 20
@@ -321,16 +733,23 @@ export function miniRosterMaxRows(availableH, compact = false) {
 }
 
 // Persistent 2026 iOS Liquid Glass "mini-tab" room roster below the radar.
+// Shows each pilot's country flag to the LEFT of their name and color-coded live ping on the right.
 export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opts, zh = false, touch = false, pulse = 0) {
   const compact = touch || viewW < 900
   const ultraNarrow = viewW < 360
-  const cardW = ultraNarrow ? 124 : compact ? 158 : 194
+  const cardW = ultraNarrow ? 124 : compact ? 158 : 218
   const availableH = maxBottom - topY
   let rowBudget = miniRosterMaxRows(availableH, compact)
   if (ultraNarrow && rowBudget > 2) rowBudget = 2
   if (rowBudget < 0) return null
 
-  const data = buildMiniRoster(state, me, {online: !!opts?.online, maxRows: rowBudget, zh, touch})
+  const data = buildMiniRoster(state, me, {
+    online: !!opts?.online,
+    maxRows: rowBudget,
+    zh,
+    touch,
+    room: opts?.room || null
+  })
   if (!data) return null
 
   const rowH = compact ? 18 : 20
@@ -370,7 +789,7 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     glass(g, rightX - 33, topY + 4.5, 26, 15, 4.5, 'rgba(255,255,255,0.11)', 'rgba(255,255,255,0.20)', false)
     type(g, 'TAB', rightX - 20, topY + 12.5, 9.5, blue, 'center', 22)
   } else if (!ultraNarrow && Number.isFinite(state?.rtt) && state.rtt > 0) {
-    type(g, Math.round(state.rtt) + 'ms', rightX - 8, topY + 12.5, 10, state.rtt < 60 ? '#7ef2b8' : 'rgba(218,238,250,0.75)', 'right', 34)
+    type(g, Math.round(state.rtt) + 'ms', rightX - 8, topY + 12.5, 10, state.rtt < 60 ? emerald : 'rgba(218,238,250,0.75)', 'right', 34)
   }
 
   if (rowBudget > 0 && data.rows.length > 0) {
@@ -390,6 +809,7 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     for (let i = 0; i < data.rows.length; i++) {
       const row = data.rows[i]
       const ry = topY + headerH + 3 + i * rowH
+      const midY = ry + rowH / 2 + 0.5
       if (row.isMe) {
         traceRoundRect(g, x0 + 4, ry + 1, cardW - 8, rowH - 2, 6)
         g.fillStyle = 'rgba(93,232,255,0.14)'
@@ -398,7 +818,9 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
         g.fillStyle = blue
         g.fill()
       }
-      if (g.arc && g.beginPath && g.fill) {
+
+      const showDot = !(ultraNarrow && row.flag)
+      if (showDot && g.arc && g.beginPath && g.fill) {
         const dotColor = row.teamTone === 'rival'
           ? red
           : row.role === 2
@@ -409,30 +831,40 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
                 ? '#ffb156'
                 : blue
         g.beginPath()
-        g.arc(x0 + 12.5, ry + rowH / 2, 2.3, 0, Math.PI * 2)
+        g.arc(x0 + (compact ? 9.5 : 11), ry + rowH / 2, 2.2, 0, Math.PI * 2)
         g.fillStyle = dotColor
         g.fill()
       }
-      type(
-        g,
-        row.name,
-        x0 + 19,
-        ry + rowH / 2 + 0.5,
-        compact ? 11 : 12,
-        row.muted ? 'rgba(205,224,238,0.62)' : white,
-        'left',
-        cardW - (ultraNarrow ? 58 : 74)
-      )
-      type(
-        g,
-        row.tag,
-        rightX - 8,
-        ry + rowH / 2 + 0.5,
-        compact ? 10 : 11,
-        tagColors[row.tagTone] || 'rgba(218,238,250,0.82)',
-        'right',
-        ultraNarrow ? 34 : 48
-      )
+
+      // Country/region flag directly to the LEFT of the pilot's name
+      let nameX = x0 + (compact ? 16 : 18)
+      if (row.flag) {
+        const flagX = ultraNarrow ? x0 + 7 : compact ? x0 + 15 : x0 + 17
+        drawEmoji(g, row.flag, flagX, midY, compact ? 10.5 : 11.5, 'left')
+        nameX = flagX + (ultraNarrow ? 15 : 17)
+      }
+
+      const hasPing = Boolean(row.pingText)
+      const rightEdge = rightX - (ultraNarrow ? 6 : 7)
+
+      if (!compact && hasPing) {
+        // Desktop: compact tag + color-coded live ping on the right
+        type(g, row.pingText, rightEdge, midY, 10.5, pingColor(row.pingTone), 'right', 36)
+        type(g, row.tag, rightEdge - 39, midY, 10, tagColors[row.tagTone] || 'rgba(218,238,250,0.82)', 'right', 38)
+        const nameMaxW = Math.max(36, rightEdge - 82 - nameX)
+        type(g, row.name, nameX, midY, 11.5, row.muted ? 'rgba(205,224,238,0.62)' : white, 'left', nameMaxW)
+      } else {
+        // Compact / mobile / no-ping fallback: show color-coded ping (or KO if dead, or tag if ping unknown)
+        const showPingPrimary = hasPing && row.tagTone !== 'ko'
+        const rightText = showPingPrimary ? row.pingText : row.tag
+        const rightCol = showPingPrimary
+          ? pingColor(row.pingTone)
+          : (tagColors[row.tagTone] || 'rgba(218,238,250,0.82)')
+        const rightMaxW = ultraNarrow ? 32 : 42
+        type(g, rightText, rightEdge, midY, compact ? 10 : 10.5, rightCol, 'right', rightMaxW)
+        const nameMaxW = Math.max(28, rightEdge - rightMaxW - 4 - nameX)
+        type(g, row.name, nameX, midY, compact ? 10.5 : 11.5, row.muted ? 'rgba(205,224,238,0.62)' : white, 'left', nameMaxW)
+      }
     }
     if (showFooter) {
       const fy = topY + headerH + 3 + data.rows.length * rowH + 9

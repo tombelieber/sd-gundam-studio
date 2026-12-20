@@ -20,7 +20,7 @@ export function firstPerson(scene,assets,fleet){
     plume0:'pod0',plume1:'pod1',plume2:'pod2',plume3:'pod3'}
   const scratch=new T.Matrix4(),translation=new T.Matrix4(),podTarget=new T.Vector3(),podAimDir=new T.Vector3()
   const camInv=new T.Matrix4()
-  let pilotId=-1,lean=0,boost=0,thrust=0
+  let pilotId=-1,lean=0,boost=0,thrust=0,guardImpact=0,prevGuard=0
   let px=0,py=0,phx=0,phy=0,psize=1
 
   function portVec(id){
@@ -60,9 +60,19 @@ export function firstPerson(scene,assets,fleet){
     if(pilotId!==me.id){
       sway.reset()
       recoil.reset()
-      lean=boost=thrust=0
+      lean=boost=thrust=guardImpact=prevGuard=0
     }
     pilotId=me.id
+    guardImpact*=Math.exp(-Math.max(0,dt||0)*7.5)
+    const activeGuardNow=Math.max(gear.panels?.L||0,gear.panels?.R||0,gear.shield||0)
+    if(activeGuardNow>.03&&prevGuard<=.03)guardImpact=Math.max(guardImpact,.45)
+    prevGuard=activeGuardNow
+    if(events?.length){
+      for(let i=0;i<events.length;i++){
+        const ev=events[i]
+        if(ev&&ev.type==='hit'&&ev.target===me.id&&ev.blocked)guardImpact=1
+      }
+    }
     operator.begin(pilot,camera,weather,me.ammo)
     const power=reduced?.21:1
     lean=damp(lean,clamp((me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))/30,-1,1),10,dt)
@@ -104,7 +114,10 @@ export function firstPerson(scene,assets,fleet){
       const holder=blades?n['Petal.'+side]:set
       const held=holder&&holder.scale.x>.04&&holder.scale.y>.04&&holder.scale.z>.04
       const owns=!kit||kit.pair&&(!kit.hand||kit.hand===side)
-      const gun=held&&!blades&&!guarding&&owns&&joined>.04
+      const emoteW=gear.emoting||0
+      const emoteId=emoteW>.01&&!guarding&&!act?gear.emote:null
+      const emoteArm=!!emoteId&&((side==='R'&&emoteId!=='heal')||(side==='L'&&(emoteId==='heal'||emoteId==='gg')))
+      const gun=held&&!blades&&!guarding&&owns&&joined>.04&&!(emoteArm&&emoteW>.18)
       // Lower both halves together as the actor hands the rifle to its belt.
       const draw=gun&&kit?Math.min(gear.draw,linked?joined:set.scale.x):gear.draw
       const stow=1-smoothstep(draw,.18,1)
@@ -161,6 +174,10 @@ export function firstPerson(scene,assets,fleet){
         bind(pilot,side,'hand',holder)
       }else if(wrist&&elbow){
         const lift=gear.panels[side]
+        const guardEase=smoothstep(lift,0,1)
+        const guardSpring=guardEase+(reduced?0:Math.sin(guardEase*PI)*.045)
+        const guardBreath=guarding&&!reduced?Math.sin(t*4.6+sign*.6)*.011*guardEase:0
+        const blockKick=guarding&&!reduced?guardImpact*.045*guardEase:0
         const charge=act?.weapon===8?1:0
         const core=gear.id==='core'&&!guarding?1:0
         const wings=gear.id==='wings'&&!guarding?1:0
@@ -178,23 +195,55 @@ export function firstPerson(scene,assets,fleet){
         const sigmaX=wings?(lead?-.10:-.04)-.08*cmdPush+.12*cmdFlick:0
         const sigmaY=wings?(lead?.15:.05)+.09*cmdPush+.03*cmdFlick:0
         const sigmaD=wings?(lead?-.04:.03)+.16*cmdPush:0
+        // 1st-person Comm Wheel emote gesture modulation (hello wave, salute, rally, victory).
+        let emX=0,emY=0,emD=0,emPitch=0,emYaw=0,emRoll=0
+        if(emoteArm){
+          const et=gear.emoteElapsed||0
+          if(emoteId==='hello'){
+            const wave=reduced?0:Math.sin(et*8.8)
+            emX=(-.12+.14*wave)*emoteW
+            emY=.48*emoteW
+            emD=-.08*emoteW
+            emPitch=.65*emoteW
+            emYaw=-.35*emoteW
+            emRoll=.48*wave*emoteW
+          }else if(emoteId==='salute'){
+            emX=-.20*emoteW
+            emY=.56*emoteW
+            emD=-.16*emoteW
+            emPitch=.78*emoteW
+            emYaw=-.52*emoteW
+            emRoll=-.32*emoteW
+          }else if(emoteId==='group'||emoteId==='gg'){
+            const pump=reduced?0:Math.sin(et*6.2)
+            emX=-.06*sign*emoteW
+            emY=(.44+.09*pump)*emoteW
+            emD=-.06*emoteW
+            emPitch=.52*emoteW
+          }else{
+            emX=-.10*sign*emoteW
+            emY=.24*emoteW
+            emPitch=.34*emoteW
+          }
+        }
         // Wrist local axes: -Y = fingers, +Y = elbow, +Z = palm, -Z = shield emitter.
         // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
-        // Waist hands rest cleanly outside & above the twin hip railguns with zero overlap.
+        // On active E guard, raise smoothly into a heroic braced shield stance framing lower-left/right
+        // foreground while keeping the center aiming reticle 100% open & unobstructed.
         position(
-          sign*(.68+.12*core+.12*waist-.10*lift+sigmaX)+sw+levitateX,
-          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.18*lift-.65*stow+.073*charge,
-          1.12+.04*waist+.06*lift+sigmaD,
+          sign*(.68+.12*core+.12*waist-.14*guardSpring+sigmaX)+sw+levitateX+emX,
+          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.25*guardSpring+guardBreath-blockKick-.65*stow+.073*charge+emY,
+          1.12+.04*waist-.04*guardSpring+blockKick*1.4+sigmaD+emD,
           .347
         )
         frame.rotation.set(
-          .18+.10*lift+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+drag.pitch,
-          sign*(-.06-.20*core-.12*waist+.88*lift+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+drag.yaw,
-          drag.roll+sign*(wings?.08*cmdFlick:0),
+          .18+.13*guardEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
+          sign*(-.06-.20*core-.12*waist+.94*guardEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
+          drag.roll+sign*(wings?.08*cmdFlick:0)-sign*.06*guardEase+emRoll,
           'YXZ'
         )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.48*lift))
+        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.52*guardEase))
         bind(pilot,side,'hand',wrist,0,guarding)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){
@@ -248,7 +297,7 @@ export function firstPerson(scene,assets,fleet){
         }
       }
     }
-    operator.shields(pilot,gear,t,reduced,passiveShield)
+    operator.shields(pilot,gear,t,reduced,passiveShield,guardImpact)
   }
   return {update,anchor,render:operator.render,prepare:operator.prepare}
 }

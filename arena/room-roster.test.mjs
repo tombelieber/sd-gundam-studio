@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {shouldShowStandings, shortRoomCode, formatDistance, formatRoomMeta, collectRoomRoster, buildMiniRoster} from './room-roster.mjs'
+import {registerHooks} from 'node:module'
+import {
+  shouldShowStandings,
+  shortRoomCode,
+  formatDistance,
+  formatRoomMeta,
+  collectRoomRoster,
+  buildMiniRoster,
+  resolvePlayerPing,
+  resolvePlayerRegion
+} from './room-roster.mjs'
 
 function pilot(id, overrides = {}) {
   return {
@@ -154,4 +164,203 @@ test('buildMiniRoster hides offline mode, shows waiting copy solo, slices overfl
   assert.deepEqual(fiveVFive.rows.map(r => r.name), ['Tom', 'AllyHuman', 'EnemyHuman'])
   assert.equal(fiveVFive.rows[1].tag, '2/1')
   assert.equal(fiveVFive.rows[2].teamTone, 'rival')
+})
+
+test('resolvePlayerPing, resolvePlayerRegion, collectRoomRoster, and buildMiniRoster expose country flags and live ping', () => {
+  const me = pilot(0, {name: 'Tom', country: 'HK', ping: 22})
+  const jp = pilot(1, {name: 'Kira', country: 'JP', ping: 78, x: 10, y: 2, z: 0})
+  const us = pilot(2, {name: 'Ace', country: 'US', ping: 165, x: 20, y: 2, z: 0})
+  const bot = pilot(3, {name: 'GundamAI', bot: true, country: null, ping: null, x: 30, y: 2, z: 0})
+  const fallbackMe = pilot(4, {name: 'LocalMe', country: null, ping: null})
+
+  const state = {flight: true, pvp: true, activeCount: 4, rtt: 19, edgeColo: 'HKG', players: [me, jp, us, bot]}
+  const room = {online: true, edge: 'HKG', region: 'apac'}
+
+  assert.equal(resolvePlayerPing(me, state, true), 22)
+  assert.equal(resolvePlayerPing(fallbackMe, state, true), 19)
+  assert.equal(resolvePlayerPing(bot, state, false), null)
+  assert.equal(resolvePlayerRegion(fallbackMe, state, room, true, 'en').flag, '🇭🇰')
+  assert.equal(resolvePlayerRegion(bot, state, room, false, 'en').flag, '🤖')
+
+  const roster = collectRoomRoster(state, me, 24, room, 'en')
+  assert.equal(roster.rows[0].flag, '🇭🇰')
+  assert.equal(roster.rows[0].country, 'HK')
+  assert.equal(roster.rows[0].pingText, '22ms')
+  assert.equal(roster.rows[0].pingTone, 'good')
+  assert.equal(roster.rows[1].flag, '🇯🇵')
+  assert.equal(roster.rows[1].pingText, '78ms')
+  assert.equal(roster.rows[1].pingTone, 'warn')
+  assert.equal(roster.rows[2].flag, '🇺🇸')
+  assert.equal(roster.rows[2].pingText, '165ms')
+  assert.equal(roster.rows[2].pingTone, 'bad')
+  assert.equal(roster.rows[3].flag, '🤖')
+  assert.equal(roster.rows[3].pingText, 'BOT')
+  assert.equal(roster.rows[3].pingTone, 'bot')
+
+  const mini = buildMiniRoster(state, me, {online: true, maxRows: 4, zh: false, room})
+  assert.equal(mini.rows[0].flag, '🇭🇰')
+  assert.equal(mini.rows[0].pingText, '22ms')
+  assert.equal(mini.rows[0].pingTone, 'good')
+  assert.equal(mini.rows[1].flag, '🇯🇵')
+  assert.equal(mini.rows[1].pingText, '78ms')
+  assert.equal(mini.rows[1].pingTone, 'warn')
+  assert.equal(mini.rows[2].flag, '🇺🇸')
+  assert.equal(mini.rows[2].pingText, '165ms')
+  assert.equal(mini.rows[2].pingTone, 'bad')
+})
+
+test('scoreboard renders country flag LEFT of username and color-coded PING column across all modes', async t => {
+  const hooks = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default '.stand-root{}'", shortCircuit: true}
+    }
+  })
+  t.after(() => hooks.deregister())
+
+  class FakeClassList {
+    constructor() { this.set = new Set() }
+    add(...names) { for (const n of names) for (const p of String(n || '').split(/\s+/)) if (p) this.set.add(p) }
+    remove(...names) { for (const n of names) this.set.delete(n) }
+    toggle(name, force) {
+      const on = force === undefined ? !this.set.has(name) : Boolean(force)
+      if (on) this.set.add(name); else this.set.delete(name)
+      return on
+    }
+    contains(name) { return this.set.has(name) }
+  }
+  class FakeEl extends EventTarget {
+    constructor(tag) {
+      super()
+      this.tagName = tag.toUpperCase()
+      this.children = []
+      this.parentElement = null
+      this.classList = new FakeClassList()
+      this.dataset = {}
+      this.attributes = new Map()
+      this.style = {setProperty(k, v) { this[k] = v }}
+      this.hidden = false
+      this._text = ''
+    }
+    set className(v) { this.classList.set = new Set(String(v || '').split(/\s+/).filter(Boolean)) }
+    get className() { return [...this.classList.set].join(' ') }
+    set textContent(v) { this._text = String(v ?? '') }
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join('') : this._text }
+    get firstElementChild() { return this.children[0] || null }
+    setAttribute(k, v) { this.attributes.set(k, String(v)) }
+    getAttribute(k) { return this.attributes.get(k) ?? null }
+    removeAttribute(k) { this.attributes.delete(k) }
+    append(...nodes) {
+      for (const n of nodes) {
+        if (n.tagName === '#FRAGMENT') {
+          this.append(...n.children)
+          n.children = []
+        } else {
+          n.parentElement = this
+          this.children.push(n)
+        }
+      }
+    }
+    replaceChildren(...nodes) {
+      for (const c of this.children) c.parentElement = null
+      this.children = []
+      this.append(...nodes)
+    }
+    remove() {
+      if (!this.parentElement) return
+      const idx = this.parentElement.children.indexOf(this)
+      if (idx >= 0) this.parentElement.children.splice(idx, 1)
+      this.parentElement = null
+    }
+    findAll(pred, acc = []) {
+      if (pred(this)) acc.push(this)
+      for (const c of this.children) c.findAll(pred, acc)
+      return acc
+    }
+  }
+
+  const head = new FakeEl('head')
+  const body = new FakeEl('body')
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  t.after(() => {
+    if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc)
+    else delete globalThis.document
+  })
+  globalThis.document = {
+    head,
+    body,
+    createElement: tag => new FakeEl(tag),
+    createDocumentFragment: () => new FakeEl('#fragment')
+  }
+
+  const {scoreboard} = await import('./scoreboard.mjs')
+  const root = document.createElement('div')
+  body.append(root)
+  const board = scoreboard(root, 'en')
+  t.after(() => board.dispose())
+
+  // 1. Open World PvP mode
+  const me = pilot(0, {name: 'Tom', country: 'HK', ping: 24, kills: 3, damage: 600})
+  const jp = pilot(1, {name: 'Kira', country: 'JP', ping: 88, x: 20, kills: 1, damage: 250})
+  board.show(
+    {flight: true, pvp: true, activeCount: 2, rtt: 24, players: [me, jp]},
+    me,
+    false,
+    {online: true, room: 'pvp', edge: 'HKG', region: 'apac', hardCap: 100}
+  )
+  const pvpHeaders = root.findAll(el => el.tagName === 'TH' && el.scope === 'col')
+  assert.deepEqual(pvpHeaders.map(th => th.textContent), ['Pilot', 'K', 'D', 'DMG', 'Range', 'PING'])
+  const pvpPilots = root.findAll(el => el.classList.contains('stand-pilot'))
+  assert.equal(pvpPilots.length, 2)
+  // Verify flag sits directly to the LEFT of name
+  const flagIdx = pvpPilots[0].children.findIndex(c => c.classList.contains('stand-flag'))
+  const nameIdx = pvpPilots[0].children.findIndex(c => c.classList.contains('stand-name'))
+  assert.ok(flagIdx >= 0 && nameIdx === flagIdx + 1)
+  assert.equal(pvpPilots[0].children[flagIdx].textContent, '🇭🇰')
+  assert.equal(pvpPilots[1].children[flagIdx].textContent, '🇯🇵')
+  const pvpPings = root.findAll(el => el.classList.contains('stand-stat-ping'))
+  assert.equal(pvpPings[0].textContent, '24ms')
+  assert.equal(pvpPings[0].dataset.pingTone, 'good')
+  assert.equal(pvpPings[1].textContent, '88ms')
+  assert.equal(pvpPings[1].dataset.pingTone, 'warn')
+
+  // 2. Peaceful Sightseeing mode
+  board.show(
+    {flight: true, pvp: false, activeCount: 2, rtt: 24, players: [me, jp]},
+    me,
+    false,
+    {online: true, room: 'flight', edge: 'HKG', region: 'apac', hardCap: 100}
+  )
+  const peaceHeaders = root.findAll(el => el.tagName === 'TH' && el.scope === 'col')
+  assert.deepEqual(peaceHeaders.map(th => th.textContent), ['Pilot', 'Range', 'Alt', 'PING'])
+
+  // 3. Team Zone Control / Clash mode (humans + bots)
+  const allyBot = pilot(2, {name: 'WingBot', team: 0, bot: true, country: null, ping: null})
+  const rival = pilot(3, {name: 'EnemyUS', team: 1, bot: false, country: 'US', ping: 162})
+  board.show(
+    {
+      flight: false,
+      clash: true,
+      score: [12, 9],
+      remaining: 180,
+      overtime: false,
+      winner: null,
+      rtt: 24,
+      players: [me, allyBot, rival]
+    },
+    me,
+    false,
+    {online: true, room: 'clash', edge: 'HKG', region: 'apac', hardCap: 10}
+  )
+  const teamTables = root.findAll(el => el.classList.contains('stand-team-table'))
+  assert.equal(teamTables.length, 2)
+  const teamHeaders = teamTables[0].findAll(el => el.tagName === 'TH' && el.scope === 'col')
+  assert.deepEqual(teamHeaders.map(th => th.textContent), ['Pilot', 'K', 'D', 'A', 'DMG', 'HEAL', 'PING'])
+  const allTeamPings = root.findAll(el => el.classList.contains('stand-stat-ping'))
+  assert.equal(allTeamPings.map(c => c.textContent).join(','), '24ms,BOT,162ms')
+  assert.equal(allTeamPings[1].dataset.pingTone, 'bot')
+  assert.equal(allTeamPings[2].dataset.pingTone, 'bad')
+  // Verify bot gets clean 🤖 badge without faking a country, and rival gets 🇺🇸
+  const teamFlags = root.findAll(el => el.classList.contains('stand-flag'))
+  assert.deepEqual(teamFlags.map(f => f.textContent), ['🇭🇰', '🤖', '🇺🇸'])
 })

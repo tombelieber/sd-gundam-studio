@@ -19,17 +19,29 @@ import { bodyBetween, contact, surfaceContact } from './sim-structures.mjs'
 
 export const respawnDelay = 3.5
 export const cooldowns = [7, 10, 8]
+export const autoHealDelay = 10
+export const autoHealRate = 0.06
 const gun = Symbol('weapons')
 const identity = Symbol('identity')
 const charge = (p, amount) => { p.sp = Math.min(100, p.sp + amount) }
+
+function touchCombat(p, now) {
+  const g = p?.[gun]
+  if (!g) return
+  g.lastCombatAt = now
+  g.outOfCombatSec = 0
+  g.healDelayRemaining = autoHealDelay
+  p.autoHealing = false
+}
 
 function emit(state, type, p, q, at, data) {
   state.events.push({ type, id: p.id, target: q?.id ?? -1, ...at, ...data })
 }
 
-export function arm(p) {
+export function arm(p, now = 0) {
   p.guard = 0
   p.stow = false
+  p.autoHealing = false
   const s = sniperStateOf(p, true)
   s.scoping = false
   s.charge = 0
@@ -37,7 +49,23 @@ export function arm(p) {
   p[identity] ??= Symbol()
   p[gun] = {
     selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
-    pending: null, salvo: null, brokenUntil: 0, ping: false, nextPing: 0, contributors: new Map()
+    pending: null, salvo: null, brokenUntil: 0, ping: false, nextPing: 0,
+    lastCombatAt: now, outOfCombatSec: 0, healDelayRemaining: autoHealDelay,
+    contributors: new Map()
+  }
+  if (!Object.getOwnPropertyDescriptor(p, 'outOfCombatSec')) {
+    Object.defineProperties(p, {
+      outOfCombatSec: {
+        configurable: true,
+        enumerable: false,
+        get() { return this[gun]?.outOfCombatSec ?? 0 }
+      },
+      healDelayRemaining: {
+        configurable: true,
+        enumerable: false,
+        get() { return this[gun]?.healDelayRemaining ?? autoHealDelay }
+      }
+    })
   }
 }
 
@@ -268,6 +296,7 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
     if (spec.windup && !(scoping && weapon === SNIPER_WEAPON)) {
       const combo = weapon === 1 ? (g.chain > 0 ? g.combo % 3 + 1 : 1) : 0
       g.pending = { weapon, combo, time: state.time + spec.windup }
+      if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
       emit(state, 'prime', p, state.players[p.target], center(p), { weapon, combo })
       return
     }
@@ -278,6 +307,7 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
   g.pending = null
   g.cooldown = scoping && weapon === SNIPER_WEAPON ? SNIPER_SCOPED_RECOVERY : spec.recovery
   p.ammo -= spec.cost
+  if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
   switch (weapon) {
     case 1: saber(state, p, g, strikes, spec, combo, impacts); break
     case 3: skill(state, p, g, spec); break
@@ -295,6 +325,7 @@ function eliminate(state, p, q, weapon, combo) {
   q.respawn = respawnDelay
   q.shield = 0
   q.guard = 0
+  q.autoHealing = false
   q.dashing = false
   q.vx = q.vy = q.vz = 0
   q.target = -1
@@ -316,6 +347,8 @@ export function resolveHits(state, strikes) {
     const amount = Math.min(q.hp, Math.max(1, Math.round(power * scale)))
     p.damage += amount
     q.hp -= amount
+    touchCombat(p, state.time)
+    touchCombat(q, state.time)
     if (weapon !== 4) charge(p, amount * .052)
     charge(q, amount * .018)
     q[gun].contributors.set(p.id, { key: p[identity], time: state.time })
@@ -330,5 +363,34 @@ export function resolveHits(state, strikes) {
     if (!p.hp) continue
     displace(p, v.x, v.z, v.y, state.damageChunks, state.airspace)
     if (v.launch) p.vy = 8
+  }
+}
+
+export function stepAutoHeal(state, dt) {
+  const now = state.time
+  for (const p of state.players) {
+    const g = p[gun]
+    if (!g) continue
+    if (p.vacant || p.hp <= 0) {
+      p.autoHealing = false
+      g.outOfCombatSec = 0
+      g.healDelayRemaining = autoHealDelay
+      continue
+    }
+    const outSec = Math.max(0, now - g.lastCombatAt)
+    g.outOfCombatSec = outSec
+    g.healDelayRemaining = Math.max(0, autoHealDelay - outSec)
+    if (p.hp < p.maxHp && outSec >= autoHealDelay - 1e-8) {
+      const nextHp = p.hp + p.maxHp * autoHealRate * dt
+      if (nextHp >= p.maxHp - 1e-6) {
+        p.hp = p.maxHp
+        p.autoHealing = false
+      } else {
+        p.hp = nextHp
+        p.autoHealing = true
+      }
+    } else {
+      p.autoHealing = false
+    }
   }
 }

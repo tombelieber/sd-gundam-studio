@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { radarLayout } from './hud.mjs'
+import { freeLimits } from './flight-limits.mjs'
+import { radar, createMapZoom, classifyRadarContact, collectMinimapContacts } from './radar.mjs'
 
 const PAD = 12
 const makeGuard = (w, h, pad = PAD) => ({ right: w - pad, width: 44, top: h - 405 })
@@ -37,5 +39,71 @@ test('short portraits keep >=5px guard clearance and constrain score lane when t
       assert.ok(guardClearance(out, guard) >= 5)
       if (top < 65) assert.ok(out.right <= out.rX - out.radius - 8)
     }
+  }
+})
+
+function fakeCanvas(width = 100, height = 100) {
+  const fills = []
+  const texts = []
+  let fillStyle = ''
+  const noop = () => {}
+  const ctx = new Proxy({
+    get fillStyle() { return fillStyle },
+    set fillStyle(v) { fillStyle = v },
+    fill() { fills.push(fillStyle) },
+    fillRect() { fills.push(fillStyle) },
+    fillText(t) { texts.push(String(t)) },
+    measureText(t) { return { width: String(t).length * 6 } },
+    createLinearGradient() { return { addColorStop: noop } },
+    createRadialGradient() { return { addColorStop: noop } }
+  }, { get: (obj, k) => (k in obj ? obj[k] : noop) })
+  return { width, height, getContext: () => ctx, fills, texts, ctx }
+}
+
+test('minimap renders red enemy spots in Open World PvP and wide-scan badge when zoomed out', () => {
+  const origOffscreen = globalThis.OffscreenCanvas
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) {
+      const c = fakeCanvas(w, h)
+      this.width = w
+      this.height = h
+      this.getContext = c.getContext
+    }
+  }
+  try {
+    const r = radar()
+    const mapZoom = createMapZoom({ minimapWide: true })
+    const me = { id: 0, team: 0, x: 0, y: 18, z: 0, yaw: 0, hp: 420 }
+    const nearEnemy = { id: 1, team: 0, x: 40, y: 30, z: -20, hp: 420, name: 'Rival' }
+    const farEnemy = { id: 2, team: 2, x: 520, y: 18, z: 0, hp: 420, name: 'FarRival' }
+    const pvpState = {
+      time: 8,
+      flight: true,
+      shared: true,
+      pvp: true,
+      airspace: freeLimits,
+      damageChunks: [],
+      players: [me, nearEnemy, farEnemy]
+    }
+    assert.equal(classifyRadarContact(pvpState, me, nearEnemy), 'enemy')
+    const collected = collectMinimapContacts(pvpState, me, 56, 0.25)
+    assert.equal(collected.onRadar.length, 1)
+    assert.equal(collected.offRadar.length, 1)
+
+    const out = fakeCanvas(400, 400)
+    r.draw(out.ctx, pvpState, me, 200, 200, 60, 0, 'en', null, { now: 8, mapZoom })
+    assert.ok(out.fills.includes('#ff4545'), 'minimap must draw unmistakable #ff4545 red spot')
+    assert.ok(out.texts.includes('WIDE'), 'wide minimap zoom must display WIDE indicator')
+    assert.deepEqual(r.getMinimapRect(), { x: 140, y: 140, width: 120, height: 120, cx: 200, cy: 200, r: 60 })
+
+    // Peaceful sightseeing keeps pilots cyan, never red
+    const peacefulOut = fakeCanvas(400, 400)
+    r.draw(peacefulOut.ctx, { ...pvpState, pvp: false }, me, 200, 200, 60, 0, 'en', null, { now: 8 })
+    assert.equal(peacefulOut.fills.includes('#ff4545'), false)
+    assert.ok(peacefulOut.fills.includes('#54ebff'))
+
+    r.dispose()
+  } finally {
+    globalThis.OffscreenCanvas = origOffscreen
   }
 })

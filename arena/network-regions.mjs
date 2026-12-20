@@ -37,6 +37,52 @@ export function preferredRegion(cf) {
 export const regions = Object.freeze(['apac', 'wnam', 'enam', 'weur'])
 export const validRegion = region => typeof region === 'string' && regions.includes(region)
 
+const COLO_COUNTRY = Object.freeze({
+  // APAC
+  HKG: 'HK', MFM: 'MO', TPE: 'TW', KHH: 'TW',
+  NRT: 'JP', HND: 'JP', KIX: 'JP', OKA: 'JP', FUK: 'JP',
+  ICN: 'KR', SIN: 'SG', KUL: 'MY', BKK: 'TH', MNL: 'PH',
+  CGK: 'ID', SGN: 'VN', HAN: 'VN',
+  SYD: 'AU', MEL: 'AU', BNE: 'AU', PER: 'AU', AKL: 'NZ',
+  BOM: 'IN', DEL: 'IN', MAA: 'IN', BLR: 'IN',
+  PVG: 'CN', PEK: 'CN', CAN: 'CN', SZX: 'CN',
+  // North America
+  LAX: 'US', SEA: 'US', SJC: 'US', SFO: 'US', PDX: 'US', PHX: 'US',
+  LAS: 'US', SLC: 'US', DEN: 'US', SAN: 'US', HNL: 'US',
+  IAD: 'US', EWR: 'US', JFK: 'US', ORD: 'US', MIA: 'US', BOS: 'US',
+  ATL: 'US', DFW: 'US', IAH: 'US',
+  YVR: 'CA', YYZ: 'CA', YUL: 'CA', YOW: 'CA', MEX: 'MX',
+  // South America
+  GRU: 'BR', GIG: 'BR', EZE: 'AR', SCL: 'CL', BOG: 'CO',
+  // Europe & Middle East & Africa
+  LHR: 'GB', LGW: 'GB', MAN: 'GB', EDI: 'GB', DUB: 'IE',
+  CDG: 'FR', MRS: 'FR', FRA: 'DE', MUC: 'DE', HAM: 'DE', BER: 'DE',
+  AMS: 'NL', BRU: 'BE', MAD: 'ES', BCN: 'ES', LIS: 'PT',
+  FCO: 'IT', MXP: 'IT', ZRH: 'CH', VIE: 'AT',
+  ARN: 'SE', CPH: 'DK', OSL: 'NO', HEL: 'FI',
+  WAW: 'PL', PRG: 'CZ', IST: 'TR', DXB: 'AE', JNB: 'ZA'
+})
+
+export function normalizeCountry(code) {
+  if (typeof code !== 'string') return ''
+  const clean = code.trim().toUpperCase()
+  if (!/^[A-Z]{2}$/.test(clean) || clean === 'XX' || clean === 'T1') return ''
+  return clean
+}
+
+export function coloToCountry(colo) {
+  if (typeof colo !== 'string') return ''
+  const key = colo.trim().toUpperCase()
+  return Object.hasOwn(COLO_COUNTRY, key) ? COLO_COUNTRY[key] : ''
+}
+
+export function resolveCountry(cf, fallbackColo, defaultCountry = 'HK') {
+  return normalizeCountry(cf?.country) ||
+    coloToCountry(cf?.colo) ||
+    coloToCountry(fallbackColo) ||
+    defaultCountry
+}
+
 export function publicShards(room, region, count = 2, openWorld = false) {
   const area = areas.indexOf(region)
   if (!isPublicRoom(room) || area < 0) throw Error('Invalid queue')

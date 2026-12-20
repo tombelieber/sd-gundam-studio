@@ -834,3 +834,314 @@ test('Full-stack guest lifecycle: POST /auth/guest -> BattleRoom /battle/pvp & /
     assert.equal(afterOut.status, 401)
   }
 })
+
+test('BattleRoom captures cf.country + colo fallback, replicates per-pilot ping/shield, and broadcasts rate-limited chat & OW emotes', async t => {
+  const {EMOTE_IDS} = await import('./network-wire.mjs')
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 100000})
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+      this.headers = new Headers(init?.headers)
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Socket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+  })
+
+  const shards = new Map()
+  let next = 0
+  const rooms = {
+    idFromName: name => name,
+    get(key) {
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  async function joinRoom(path, callsign, cf) {
+    const origin = 'https://sd-gundam-studio.tomtang3.ai'
+    const serial = String(++next)
+    const pilot = {id: serial.padStart(43, 'S'), name: callsign, expiresAt: Date.now() + 600000}
+    const env = {
+      PILOTS: {idFromName: k => k, get: () => ({admit: async () => pilot})},
+      ROOMS: rooms
+    }
+    const req = new Request(origin + '/battle/' + path, {
+      headers: {Origin: origin, Upgrade: 'websocket', Cookie: '__Host-Pilot=' + serial.padStart(64, 'a')}
+    })
+    if (cf) Object.defineProperty(req, 'cf', {value: cf})
+    const res = await router.fetch(req, env)
+    assert.equal(res.status, 101)
+    return res.webSocket.server
+  }
+
+  // 1. Country capture: JP via cf.country, TW via cf.colo fallback (TPE), HK default when missing
+  const room = 'air-' + 'd'.repeat(32)
+  const jp = await joinRoom(`${room}?v=3&role=0`, 'Amuro', {country: 'jp', colo: 'NRT'})
+  const tw = await joinRoom(`${room}?v=3&role=1`, 'Kira', {country: 'XX', colo: 'TPE'})
+  const hk = await joinRoom(`${room}?v=3&role=2`, 'Athrun', null)
+
+  assert.equal(jp.packets[0][0], 'ready')
+  assert.equal(jp.packets[0][4].country, 'JP')
+  assert.equal(tw.packets[0][4].country, 'TW')
+  assert.equal(hk.packets[0][4].country, 'HK')
+  // Late joiner ready meta carries existing pilots' country entries
+  const hkReadyRoster = hk.packets[0][4].roster
+  assert.deepEqual(
+    hkReadyRoster.map(r => [r[0], r[1]]).sort((a, b) => a[0] - b[0]),
+    [[jp.packets[0][1], 'JP'], [tw.packets[0][1], 'TW'], [hk.packets[0][1], 'HK']].sort((a, b) => a[0] - b[0])
+  )
+
+  // 2. Live per-pilot ping via ['ping', ts, rttMs] & ['rtt', ms] + clamping 0..9999 + shield sync
+  jp.input(['ping', 1234, 42.6])
+  assert.deepEqual(jp.packets.find(p => p[0] === 'pong'), ['pong', 1234])
+  tw.input(['rtt', 15000]) // clamps to 9999
+  hk.input(['rtt', -5]) // clamps to 0
+  t.mock.timers.tick(1600)
+  const rosterPkt = jp.packets.filter(p => p[0] === 'roster').at(-1)
+  assert.ok(rosterPkt)
+  const byId = new Map(rosterPkt[1].map(r => [r[0], r]))
+  assert.equal(byId.get(jp.packets[0][1])[2], 43)
+  assert.equal(byId.get(tw.packets[0][1])[2], 9999)
+  assert.equal(byId.get(hk.packets[0][1])[2], 0)
+
+  // Passive shield toggle (F) replicates to social peers
+  jp.input(['shield', 3])
+  const shieldRoster = tw.packets.filter(p => p[0] === 'roster').at(-1)
+  const jpRow = shieldRoster[1].find(r => r[0] === jp.packets[0][1])
+  assert.equal(jpRow[3], 3)
+
+  // 3. Room-scoped text chat: tuple + object format, sanitization, 160-char cap, empty drop, 4-burst/1.5s rate limit
+  jp.input(['chat', '  Hello\nWorld\u0007\u202e!  '])
+  tw.input({type: 'chat', text: 'A'.repeat(210)})
+  hk.input(['chat', '   \n\t\u0000  ']) // empty after sanitize -> dropped
+  const jpChats = jp.packets.filter(p => p[0] === 'chat').map(p => p[1])
+  const twChats = tw.packets.filter(p => p[0] === 'chat').map(p => p[1])
+  assert.equal(jpChats.length, 2)
+  assert.equal(twChats.length, 2)
+  assert.equal(jpChats[0].name, 'Amuro')
+  assert.equal(jpChats[0].country, 'JP')
+  assert.equal(jpChats[0].text, 'Hello World!')
+  assert.equal(jpChats[0].kind, 'chat')
+  assert.equal(jpChats[1].text.length, 160)
+  assert.equal(jpChats[1].country, 'TW')
+
+  // Rate limit: 4-burst total (jp already sent 1 -> 3 more succeed, 5th drops without disconnecting!)
+  jp.input(['chat', 'msg 2'])
+  jp.input(['chat', 'msg 3'])
+  jp.input(['chat', 'msg 4'])
+  jp.input(['chat', 'msg 5 dropped'])
+  assert.equal(jp.reason, undefined)
+  assert.equal(tw.packets.filter(p => p[0] === 'chat' && p[1].name === 'Amuro').length, 4)
+  // After 1.5s refill, 1 more succeeds
+  t.mock.timers.tick(1550)
+  jp.input(['chat', 'msg after refill'])
+  assert.equal(tw.packets.filter(p => p[0] === 'chat' && p[1].name === 'Amuro').length, 5)
+
+  // 4. OW Comm/Action Wheel emotes: allowlist validation, ultPct extra, rate limit, late-joiner handoff
+  jp.input(['emote', 'not-allowed'])
+  assert.equal(tw.packets.filter(p => p[0] === 'emote').length, 0)
+  jp.input(['emote', 'hello'])
+  tw.input({type: 'emote', emoteId: 'ult', extra: {ultPct: 87}})
+  const emotes = hk.packets.filter(p => p[0] === 'emote').map(p => p[1])
+  assert.equal(emotes.length, 2)
+  assert.equal(emotes[0].emoteId, 'hello')
+  assert.equal(emotes[0].country, 'JP')
+  assert.equal(emotes[1].emoteId, 'ult')
+  assert.deepEqual(emotes[1].extra, {ultPct: 87})
+  assert.equal(EMOTE_IDS.length, 8)
+
+  // Late joiner receives active emote + remaining ms in ready roster
+  const late = await joinRoom(`${room}?v=3&role=0`, 'Lacus', {country: 'SG'})
+  const lateRoster = late.packets[0][4].roster
+  const lateJp = lateRoster.find(r => r[0] === jp.packets[0][1])
+  assert.equal(lateJp[4], 'hello')
+  assert.ok(lateJp[5] > 0 && lateJp[5] <= 2800)
+
+  // Rate limit on emotes (4 burst / 1.5s refill)
+  hk.input(['emote', 'hello'])
+  hk.input(['emote', 'thanks'])
+  hk.input(['emote', 'understood'])
+  hk.input(['emote', 'gg'])
+  hk.input(['emote', 'salute']) // 5th burst dropped
+  assert.equal(hk.reason, undefined)
+  assert.equal(late.packets.filter(p => p[0] === 'emote' && p[1].name === 'Athrun').length, 4)
+
+  // Verify gmSnapshot exposes country & ping
+  const shard = [...shards.values()][0]
+  const snap = shard.gmSnapshot()
+  const snapJp = snap.matches[0].players.find(p => p.name === 'Amuro')
+  assert.equal(snapJp.country, 'JP')
+  assert.equal(snapJp.ping, 43)
+
+  for (const s of [jp, tw, hk, late]) s.leave()
+})
+
+test('net.mjs hydrates player country, ping (null for bots), passiveShield, emote timing, and chat/emote APIs', async t => {
+  const {connect} = await import('./net.mjs')
+  const {createMatch, join} = await import('./sim.mjs')
+  const {encodeFrame} = await import('./network-wire.mjs')
+  let now = 1000, socket
+  const sent = [], frames = [], chats = [], emotes = []
+  const originals = {WebSocket: globalThis.WebSocket, location: globalThis.location}
+  t.mock.method(performance, 'now', () => now)
+  globalThis.location = new URL('https://example.org')
+  globalThis.WebSocket = class {
+    constructor() { socket = this }
+    readyState = 1
+    bufferedAmount = 0
+    send(data) { sent.push(JSON.parse(data)) }
+    close() { this.readyState = 3 }
+    receive(value) { this.onmessage({data: JSON.stringify(value)}) }
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(originals)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+
+  const binding = 'b'.repeat(32)
+  const pending = connect({
+    room: 'relay',
+    binding,
+    onFrame: f => frames.push(f),
+    onChat: m => chats.push(m),
+    onEmote: m => emotes.push(m)
+  })
+  socket.onopen()
+  sent.length = 0
+  socket.receive(['ready', 0, 'HKG', binding, {country: 'HK', roster: [[0, 'HK', 24, 0], [5, 'JP', 58, 3]]}])
+  const api = await pending
+  t.after(api.close)
+  assert.equal(api.country(), 'HK')
+
+  // sendChat, sendEmote, sendShield validation & wire format
+  assert.equal(api.sendChat('  GG!  '), true)
+  assert.equal(api.sendChat('   '), false)
+  assert.equal(api.sendEmote('hello'), true)
+  assert.equal(api.sendEmote('ult', {ultPct: 91}), true)
+  assert.equal(api.sendEmote('invalid'), false)
+  assert.equal(api.sendShield(3), true)
+  assert.deepEqual(sent, [
+    ['chat', 'GG!'],
+    ['emote', 'hello'],
+    ['emote', 'ult', {ultPct: 91}],
+    ['shield', 3]
+  ])
+
+  // Incoming chat + emote + pong
+  socket.receive(['chat', {id: 'c-1', pilotId: 5, name: 'Amuro', country: 'JP', team: 1, text: 'Hi!', ts: 1000, kind: 'chat'}])
+  assert.equal(chats.length, 1)
+  assert.equal(chats[0].text, 'Hi!')
+  now = 1050
+  socket.receive(['emote', {pilotId: 5, name: 'Amuro', country: 'JP', team: 1, emoteId: 'salute', extra: null, ts: 1050, durationMs: 2800}])
+  assert.equal(emotes.length, 1)
+
+  // Frame hydration: human players get country/ping/passiveShield/emote, bots get null country & ping
+  const state = createMatch('relay')
+  join(state, 0, 0, 'Self')
+  join(state, 5, 0, 'Amuro')
+  state.players[0].autoHealing = true
+  now = 1550
+  socket.receive([0, JSON.parse(encodeFrame(state))])
+  const f = frames.at(-1)
+  assert.equal(f.players[0].country, 'HK')
+  assert.equal(f.players[0].ping, 24)
+  assert.equal(f.players[0].passiveShield, 3)
+  assert.equal(f.players[0].autoHealing, true)
+  assert.equal(f.players[5].country, 'JP')
+  assert.equal(f.players[5].ping, 58)
+  assert.equal(f.players[5].passiveShield, 3)
+  assert.equal(f.players[5].emote, 'salute')
+  assert.equal(f.players[5].emoteUntil, 3850)
+  assert.ok(Math.abs(f.players[5].emoteElapsed - 0.5) < 0.01)
+  // Bot seat 1 has null country & ping
+  assert.equal(f.players[1].bot, true)
+  assert.equal(f.players[1].country, null)
+  assert.equal(f.players[1].ping, null)
+
+  // After emote expires (now > 3850), emote clears cleanly
+  now = 4000
+  socket.receive([0, JSON.parse(encodeFrame(state))])
+  assert.equal(frames.at(-1).players[5].emote, null)
+  assert.equal(frames.at(-1).players[5].emoteUntil, 0)
+  assert.equal(frames.at(-1).players[5].emoteElapsed, 0)
+})
+
+test('client-supplied X-Pilot-Country header cannot spoof country when cf.country is absent, XX, or T1', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 200000})
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+      this.headers = new Headers(init?.headers)
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Socket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+  })
+
+  const shards = new Map()
+  let next = 0
+  const rooms = {
+    idFromName: name => name,
+    get(key) {
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  async function connectSpoofed(room, cf, spoofHeader = 'JP') {
+    const origin = 'https://sd-gundam-studio.tomtang3.ai'
+    const serial = String(++next)
+    const pilot = {id: serial.padStart(43, 'X'), name: 'Spoof' + serial, expiresAt: Date.now() + 600000}
+    const env = {
+      PILOTS: {idFromName: k => k, get: () => ({admit: async () => pilot})},
+      ROOMS: rooms
+    }
+    const req = new Request(origin + '/battle/' + room + '?v=3&role=0', {
+      headers: {
+        Origin: origin,
+        Upgrade: 'websocket',
+        Cookie: '__Host-Pilot=' + serial.padStart(64, 'c'),
+        'X-Pilot-Country': spoofHeader
+      }
+    })
+    if (cf) Object.defineProperty(req, 'cf', {value: cf})
+    const res = await router.fetch(req, env)
+    assert.equal(res.status, 101)
+    return res.webSocket.server
+  }
+
+  const room = 'air-' + 'e'.repeat(32)
+  // 1. Missing cf -> ignores spoofed X-Pilot-Country: JP, defaults to HK
+  const noCf = await connectSpoofed(room, null, 'JP')
+  assert.equal(noCf.packets[0][4].country, 'HK')
+  // 2. cf.country = 'XX' with colo 'TPE' -> ignores spoofed JP, falls back to TW via colo
+  const xxTpe = await connectSpoofed(room, {country: 'XX', colo: 'TPE'}, 'JP')
+  assert.equal(xxTpe.packets[0][4].country, 'TW')
+  // 3. cf.country = 'T1' (Tor) with no colo -> ignores spoofed US, defaults to HK
+  const tor = await connectSpoofed(room, {country: 'T1'}, 'US')
+  assert.equal(tor.packets[0][4].country, 'HK')
+  // 4. Valid cf.country = 'SG' -> uses trusted SG, ignoring spoofed JP
+  const validSg = await connectSpoofed(room, {country: 'SG', colo: 'SIN'}, 'JP')
+  assert.equal(validSg.packets[0][4].country, 'SG')
+
+  for (const s of [noCf, xxTpe, tor, validSg]) s.leave()
+})

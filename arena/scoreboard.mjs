@@ -1,10 +1,18 @@
 import styles from './scoreboard.css'
-import {shouldShowStandings, formatRoomMeta, formatDistance, collectRoomRoster} from './room-roster.mjs'
+import {
+  shouldShowStandings,
+  formatRoomMeta,
+  formatDistance,
+  collectRoomRoster,
+  resolvePlayerPing,
+  resolvePlayerRegion
+} from './room-roster.mjs'
+import {pingTone, formatPing, pingBars} from './country-flag.mjs'
 
 const stats = ['kills', 'deaths', 'assists', 'damage', 'healing']
-const teamStatKeys = ['pilot', 'k', 'd', 'a', 'dmg', 'heal']
-const pvpStatKeys = ['pilot', 'k', 'd', 'dmg', 'range']
-const peacefulStatKeys = ['pilot', 'range', 'alt']
+const teamStatKeys = ['pilot', 'k', 'd', 'a', 'dmg', 'heal', 'ping']
+const pvpStatKeys = ['pilot', 'k', 'd', 'dmg', 'range', 'ping']
+const peacefulStatKeys = ['pilot', 'range', 'alt', 'ping']
 const language = {
   en: {
     teams: ['Your team', 'Rivals'], you: 'You', far: 'Far', pilotFallback: 'Pilot',
@@ -12,15 +20,15 @@ const language = {
     roles: ['Striker', 'Vanguard', 'Medic'], winning: 'Winner', draw: 'Draw', owner: 'Holding', contest: 'Contested',
     ko: 'KO', ace: '#1', mvp: '★',
     lead: d => '+' + d + ' Lead', trail: d => '-' + d + ' Trail', tied: 'Tied',
-    labels: ['Pilot', 'K', 'D', 'A', 'DMG', 'HEAL'],
-    full: ['Pilot', 'Kills', 'Deaths', 'Assists', 'Damage dealt', 'Healing'],
+    labels: ['Pilot', 'K', 'D', 'A', 'DMG', 'HEAL', 'PING'],
+    full: ['Pilot', 'Kills', 'Deaths', 'Assists', 'Damage dealt', 'Healing', 'Ping (ms)'],
     rosterTitle: 'Room roster',
     peacefulSub: '🕊 Peaceful Sightseeing Only · No PvP Damage',
     pvpSub: '⚔ Open World PvP · Combat ON · 3.5s Respawn',
-    peacefulLabels: ['Pilot', 'Range', 'Alt'],
-    peacefulFull: ['Pilot', 'Distance', 'Altitude'],
-    pvpLabels: ['Pilot', 'K', 'D', 'DMG', 'Range'],
-    pvpFull: ['Pilot', 'Kills', 'Deaths', 'Damage dealt', 'Distance'],
+    peacefulLabels: ['Pilot', 'Range', 'Alt', 'PING'],
+    peacefulFull: ['Pilot', 'Distance', 'Altitude', 'Ping (ms)'],
+    pvpLabels: ['Pilot', 'K', 'D', 'DMG', 'Range', 'PING'],
+    pvpFull: ['Pilot', 'Kills', 'Deaths', 'Damage dealt', 'Distance', 'Ping (ms)'],
     more: n => `+ ${n} more pilots across Victoria Harbour`,
     invite: 'Copy Invite',
     copied: 'Copied!'
@@ -31,15 +39,15 @@ const language = {
     roles: ['突擊', '防衛', '支援'], winning: '勝方', draw: '和局', owner: '佔領中', contest: '爭奪中',
     ko: 'KO', ace: '#1', mvp: '★',
     lead: d => '領先 +' + d, trail: d => '落後 -' + d, tied: '平手',
-    labels: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
-    full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療'],
+    labels: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療', '延遲'],
+    full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療', '延遲 (ms)'],
     rosterTitle: '房間機師列表',
     peacefulSub: '🕊 純遊覽飛行模式 · 不可互相傷害',
     pvpSub: '⚔ 百人自由混戰 PvP · 可互相攻擊 · 3.5 秒重生',
-    peacefulLabels: ['機師', '距離', '高度'],
-    peacefulFull: ['機師', '距離', '高度'],
-    pvpLabels: ['機師', '擊破', '陣亡', '傷害', '距離'],
-    pvpFull: ['機師', '擊破', '陣亡', '傷害', '距離'],
+    peacefulLabels: ['機師', '距離', '高度', '延遲'],
+    peacefulFull: ['機師', '距離', '高度', '延遲 (ms)'],
+    pvpLabels: ['機師', '擊破', '陣亡', '傷害', '距離', '延遲'],
+    pvpFull: ['機師', '擊破', '陣亡', '傷害', '距離', '延遲 (ms)'],
     more: n => `另外 ${n} 位機師位於維港遠處`,
     invite: '複製邀請',
     copied: '已複製！'
@@ -62,7 +70,7 @@ function append(parent, tag, cls, text) {
 function pingTier(rtt, label) {
   const ms = Number.isFinite(rtt) ? rtt : Number.parseFloat(label)
   if (!Number.isFinite(ms)) return ''
-  return ms < 50 ? 'good' : ms < 110 ? 'mid' : 'high'
+  return ms < 60 ? 'good' : ms <= 130 ? 'mid' : 'high'
 }
 
 function renderPills(container, meta, includeOccupancy = true, rtt = NaN) {
@@ -89,23 +97,74 @@ function appendRoleBadge(parent) {
   return {badge, role}
 }
 
+function appendFlagSpan(parent) {
+  const flag = append(parent, 'span', 'flag')
+  flag.setAttribute('role', 'img')
+  return flag
+}
+
+function updateFlagSpan(node, region) {
+  write(node, region.flag || '')
+  if (region.title) {
+    if (node.title !== region.title) node.title = region.title
+    node.setAttribute('aria-label', region.title)
+  } else {
+    if (node.title) node.title = ''
+    node.removeAttribute('aria-label')
+  }
+  if (region.code) node.dataset.code = region.code
+  else delete node.dataset.code
+  node.classList.toggle('stand-flag-bot', Boolean(region.isBot && !region.code))
+}
+
+function createPingCell(tr) {
+  const td = append(tr, 'td', 'stat-ping')
+  const wrap = append(td, 'span', 'ping-wrap')
+  const bars = append(wrap, 'span', 'ping-bars')
+  bars.setAttribute('aria-hidden', 'true')
+  const b1 = document.createElement('i')
+  const b2 = document.createElement('i')
+  const b3 = document.createElement('i')
+  bars.append(b1, b2, b3)
+  const val = append(wrap, 'span', 'ping-ms')
+  return {td, bars, b1, b2, b3, val}
+}
+
+function updatePingCell(pingCell, pingMs, isBot) {
+  const tone = pingTone(pingMs, isBot)
+  const text = formatPing(pingMs, isBot)
+  const level = pingBars(pingMs, isBot)
+  pingCell.td.dataset.pingTone = tone
+  pingCell.td.dataset.bars = String(level)
+  write(pingCell.val, text)
+  const showBars = tone === 'good' || tone === 'warn' || tone === 'bad'
+  pingCell.bars.hidden = !showBars
+  if (showBars) {
+    pingCell.b1.classList.toggle('is-lit', level >= 1)
+    pingCell.b2.classList.toggle('is-lit', level >= 2)
+    pingCell.b3.classList.toggle('is-lit', level >= 3)
+  }
+}
+
 function proxLevel(isMe, dist) {
   if (isMe) return 'self'
   if (!Number.isFinite(dist)) return 'far'
   return dist < 150 ? 'near' : dist <= 400 ? 'mid' : 'far'
 }
 
-function row(body, copy) {
+function row(body, copy, lang) {
   const tr = append(body, 'tr')
   const pilot = append(append(tr, 'th'), 'div', 'pilot')
   pilot.parentElement.scope = 'row'
   const {badge, role} = appendRoleBadge(pilot)
+  const flag = appendFlagSpan(pilot)
   const name = append(pilot, 'bdi', 'name')
   const tag = append(pilot, 'span', 'tag')
   const stateTag = append(pilot, 'span', 'tag')
   const statClasses = ['stat-k', 'stat-d', 'stat-a', 'stat-dmg', 'stat-heal']
   const cells = stats.map((_, i) => append(tr, 'td', statClasses[i]))
-  return (player, id, final, summary) => {
+  const pingCell = createPingCell(tr)
+  return (player, id, final, summary, state, room) => {
     const mine = player.id === id
     const dead = !final && player.hp <= 0
     tr.classList.toggle('stand-me', mine)
@@ -117,7 +176,9 @@ function row(body, copy) {
       role.title = copy.roles[roleIndex]
       role.setAttribute('aria-label', role.title)
     }
-    write(name, player.name)
+    const region = resolvePlayerRegion(player, state, room, mine, lang)
+    updateFlagSpan(flag, region)
+    write(name, player.name || copy.pilotFallback + ' #' + (player.id + 1))
     write(tag, mine ? copy.you : player.bot ? 'AI' : '')
     tag.classList.toggle('stand-tag-you', mine)
     if (dead) {
@@ -154,10 +215,12 @@ function row(body, copy) {
         cell.style.setProperty('--pct', has ? (value / summary.maxHeal).toFixed(3) : '0')
       }
     }
+    const pingMs = resolvePlayerPing(player, state, mine)
+    updatePingCell(pingCell, pingMs, !!player.bot)
   }
 }
 
-function squad(parent, copy, side) {
+function squad(parent, copy, side, lang) {
   const team = append(parent, 'div', side ? 'rivals' : 'allies')
   const cap = append(team, 'div', 'banner')
   append(cap, 'strong', '', copy.teams[side])
@@ -165,7 +228,7 @@ function squad(parent, copy, side) {
   const score = append(cap, 'span', 'score')
   const bar = append(team, 'div', 'meter')
   const fill = append(bar, 'div')
-  const table = append(team, 'table', 'table')
+  const table = append(team, 'table', 'table stand-team-table')
   table.setAttribute('aria-label', copy.teams[side])
   const header = append(append(table, 'thead'), 'tr')
   copy.labels.forEach((label, index) => {
@@ -176,7 +239,7 @@ function squad(parent, copy, side) {
   })
   const body = append(table, 'tbody')
   const rows = new Map()
-  return (state, me, final) => {
+  return (state, me, final, room) => {
     const index = side ? 1 - me.team : me.team
     const points = state.score[index]
     const otherPoints = state.score[1 - index]
@@ -224,8 +287,8 @@ function squad(parent, copy, side) {
     const summary = {maxKills, maxDmg, maxHeal, mvpId}
     // Stable seat order prevents a kill or a bot handoff moving a row under the eye.
     for (const player of members) {
-      if (!rows.has(player.id)) rows.set(player.id, row(body, copy))
-      rows.get(player.id)(player, me.id, final, summary)
+      if (!rows.has(player.id)) rows.set(player.id, row(body, copy, lang))
+      rows.get(player.id)(player, me.id, final, summary, state, room)
     }
   }
 }
@@ -301,7 +364,7 @@ function createRoomView(root, copy, lang, pvp, onInvite) {
     write(countCap, '/ ' + meta.cap)
     const occRatio = Math.max(0.03, Math.min(1, meta.pilots / Math.max(1, meta.cap)))
     meterFill.style.transform = 'scaleX(' + occRatio.toFixed(3) + ')'
-    const {rows, hidden} = collectRoomRoster(state, me, 24)
+    const {rows, hidden} = collectRoomRoster(state, me, 24, room, lang)
     let topKills = 0, maxDmg = 0, aceId = -1, aceDmg = -1, maxAlt = 120
     for (const entry of rows) {
       const p = entry.player
@@ -320,7 +383,7 @@ function createRoomView(root, copy, lang, pvp, onInvite) {
     }
     const frag = document.createDocumentFragment()
     for (const entry of rows) {
-      const {player, isMe, distant, dist, alt} = entry
+      const {player, isMe, distant, dist, alt, ping, country, flag, regionTitle} = entry
       const dead = pvp && player.hp <= 0
       const tr = document.createElement('tr')
       if (isMe) tr.className = 'stand-me'
@@ -334,6 +397,8 @@ function createRoomView(root, copy, lang, pvp, onInvite) {
       role.dataset.role = roleIndex
       role.title = copy.roles[roleIndex]
       role.setAttribute('aria-label', role.title)
+      const flagSpan = appendFlagSpan(pilot)
+      updateFlagSpan(flagSpan, {code: country, flag, title: regionTitle, isBot: !!player.bot})
       append(pilot, 'bdi', 'name', player.name || copy.pilotFallback + ' #' + (player.id + 1))
       if (isMe) append(pilot, 'span', 'tag stand-tag-you', copy.you)
       else if (distant) append(pilot, 'span', 'tag stand-tag-far', copy.far)
@@ -380,6 +445,8 @@ function createRoomView(root, copy, lang, pvp, onInvite) {
           }
         }
       }
+      const pingCell = createPingCell(tr)
+      updatePingCell(pingCell, ping, !!player.bot)
       frag.append(tr)
     }
     body.replaceChildren(frag)
@@ -428,7 +495,7 @@ export function scoreboard(root, lang = 'en', {onInvite} = {}) {
         if (inviteBtn) inviteBtn.hidden = true
         clock = append(title, 'span')
         const teams = append(panel, 'div', 'teams')
-        squads = [0, 1].map(side => squad(teams, copy, side))
+        squads = [0, 1].map(side => squad(teams, copy, side, lang))
       }
     }
 
@@ -447,7 +514,7 @@ export function scoreboard(root, lang = 'en', {onInvite} = {}) {
       }
       const secs = Math.ceil(state.remaining)
       write(clock, state.overtime ? copy.overtime : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'))
-      for (const update of squads) update(state, me, final)
+      for (const update of squads) update(state, me, final, room)
     }
 
     root.classList.toggle('stand-live', !final)

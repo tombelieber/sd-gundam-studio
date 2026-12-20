@@ -3,7 +3,7 @@ import { botInput } from './bots.mjs'
 import { clashBounds } from './clash-site.mjs'
 import { clashSpawn } from './clash-spawn.mjs'
 import { relayAt } from './relay.mjs'
-import { arm, prepareWeapon, resolveHits, updateWeapon } from './sim-combat.mjs'
+import { arm, prepareWeapon, resolveHits, stepAutoHeal, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
 import { resolveStructures } from './sim-structures.mjs'
@@ -74,7 +74,7 @@ function stepSoloDynamicRespawn(state) {
 }
 
 export { pickTarget } from './sim-aim.mjs'
-export { cooldowns } from './sim-combat.mjs'
+export { autoHealDelay, autoHealRate, cooldowns } from './sim-combat.mjs'
 
 const callsigns = ['Comet', 'Bastion', 'Iris', 'Echo', 'Kodiak', 'Nova', 'Talon', 'Sol', 'Vega', 'Flint']
 const roles = [0, 1, 2, 0, 1]
@@ -85,7 +85,7 @@ function zoneAt(state) {
   return state.relay ? relayAt(state.time).zone : null
 }
 
-function deploy(p, zone) {
+function deploy(p, zone, now = 0) {
   const side = p.team ? -1 : 1
   Object.assign(p, {
     x: lanes[p.id % 5] * side, y: 0, z: 53 * side, vx: 0, vy: 0, vz: 0,
@@ -99,15 +99,15 @@ function deploy(p, zone) {
     p.yaw = Math.atan2(zone.x - p.x, p.z - zone.z)
   }
   resetMotion(p)
-  arm(p)
+  arm(p, now)
   return p
 }
 
-function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id] ?? ('Pilot ' + (id + 1))) {
+function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id] ?? ('Pilot ' + (id + 1)), now = 0) {
   return deploy({
     id, team: id < 5 ? 0 : 1, role, bot, name, maxHp: armor[role],
     skill: 0, sp: 0, kills: 0, deaths: 0, assists: 0, damage: 0, healing: 0
-  }, zone)
+  }, zone, now)
 }
 
 // Stable seat indices keep remote pilots and effects attached to their owner.
@@ -189,13 +189,13 @@ function replace(state, p) {
 export function join(state, id, role, name) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
   if (![0, 1, 2].includes(role)) throw new RangeError('Invalid role')
-  return replace(state, pilot(id, false, zoneAt(state), role, name || 'Pilot'))
+  return replace(state, pilot(id, false, zoneAt(state), role, name || 'Pilot', state.time))
 }
 
 export function leave(state, id) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
   if (state.shared) return replace(state, emptySeat(id))
-  return replace(state, pilot(id, true, zoneAt(state)))
+  return replace(state, pilot(id, true, zoneAt(state), undefined, undefined, state.time))
 }
 
 function event(state, p, type) {
@@ -211,7 +211,7 @@ function tick(state, inputs, dt) {
     if (!p.hp) {
       p.respawn = Math.max(0, p.respawn - dt)
       if (p.respawn > 1e-8) continue
-      deploy(p, zoneAt(state))
+      deploy(p, zoneAt(state), state.time)
       if (state.shared) launchFlight(state, p)
       if (state.clash) clashSpawn(p, state)
       // Keep the new spawn heading clear of input from the previous life.
@@ -227,6 +227,7 @@ function tick(state, inputs, dt) {
   for (const p of state.players) prepareWeapon(state, p, commands[p.id], dt, strikes, impacts)
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)
   resolveHits(state, strikes)
+  stepAutoHeal(state, dt)
   resolveStructures(state, impacts)
   if (!state.shared && state.flight && state.damageChunks?.length) stepSoloDynamicRespawn(state)
   if (!state.flight) control(state, dt)

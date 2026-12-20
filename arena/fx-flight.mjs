@@ -251,6 +251,37 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
         ring(a,1.25,.033,tint,gain,east,north,start,2.22)
         ring(a,1.25,.033,tint,gain,east,north,start+Math.PI,2.22)
       }
+      const guardMask=(p.guard||0)|(p.passiveShield||0)
+      if(guardMask>0&&!(p.id===me.id&&cockpit)){
+        const tint=p.team===me.team?ice:coral
+        for(let s=0;s<2;s++){
+          const bit=1<<s
+          if(!(guardMask&bit))continue
+          const activeE=!!(p.guard&bit)
+          const sock=getAnchor?.(p.id,s?'shieldR':'shieldL',a)
+          if(!sock)local(a,p,s?-.9:.9,1.95,.82)
+          else if(sock!==a)a.copy(sock)
+          const hum=reduced?1:.88+.12*Math.sin(t*11+p.id*2.1+s*1.7)
+          const coreR=activeE?.62:.46
+          sprite(a,coreR,coreR,tint,(activeE?.86:.60)*hum,1)
+          if(!reduced){
+            const sparkCount=activeE?4:2
+            for(let k=0;k<sparkCount;k++){
+              const n=p.id*41+s*17+k*11
+              const phase=(seed(n)+t*(1.8+seed(n+1)*1.4))%1
+              const theta=phase*Math.PI*2+k*1.57
+              const rad=(activeE?.95:.72)*(.55+.45*seed(n+2))
+              b.copy(a)
+              b.x+=Math.cos(theta)*rad*.65-p.vx*phase*.045
+              b.y+=Math.sin(theta)*rad*.95-p.vy*phase*.045
+              b.z+=Math.sin(theta+1.1)*rad*.45-p.vz*phase*.045
+              const fade=(1-phase)*(activeE?.72:.48)
+              line(a,b,activeE?.048:.034,.006,tint,fade*.38,fade)
+              sprite(b,.18,.18,k===0?gold:tint,fade*.75,1)
+            }
+          }
+        }
+      }
     }
     nozzles.commit()
   }

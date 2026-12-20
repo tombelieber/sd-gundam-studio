@@ -14,7 +14,32 @@ const legs=/^(Thigh|Knee|Ankle|Rear flap|Skirt)/
 const props=/^(Trim|Bloom|Petal|Halo|Cameo|Set|Slide|Clasp|Extension|Plume|Veil)/
 const gunArm=/^(Shoulder|Upper arm|Elbow|Wrist|Finger|Set|Slide|Muzzle|Blade|Saber)/
 const disabled=.0001
+const EMOTE_DURATION=2.8
 const moveTo=(value,goal,step)=>value+clamp(goal-value,-step,step)
+const _down=new T.Vector3(0,-1,0)
+const _dir=new T.Vector3()
+const _qA=new T.Quaternion()
+const _qB=new T.Quaternion()
+const _eul=new T.Euler(0,0,0,'YXZ')
+
+function slerpDir(bone,x,y,z,w,twist=0){
+  if(!bone||w<=.0001)return
+  _dir.set(x,y,z)
+  if(_dir.lengthSq()<1e-8)return
+  _dir.normalize()
+  _qA.setFromUnitVectors(_down,_dir)
+  if(twist){
+    _qB.setFromAxisAngle(_down,twist)
+    _qA.multiply(_qB)
+  }
+  bone.quaternion.slerp(_qA,w)
+}
+
+function slerpEuler(bone,rx,ry,rz,w){
+  if(!bone||w<=.0001)return
+  _qA.setFromEuler(_eul.set(rx,ry,rz,'YXZ'))
+  bone.quaternion.slerp(_qA,w)
+}
 
 // Studio gestures use their original hierarchy, hand layer and release points.
 // The local view never drives physics or turns the server's aim direction.
@@ -36,10 +61,149 @@ export function sortiePose(rig,asset){
   const saved=capture(bones),last=capture(bones)
   const action=gestures(native)
   const panels={L:0,R:0}
+  const passivePanels={L:0,R:0}
   let active,travel=1,transition=0,was='',mounted=false,glide=0
+  let emoteId=null,emoteClock=0,lastEmoteKey='',emoteDismissed=''
   function sample(clip,time){
     for(let i=0;i<bones.length;i++)pose(i,'rest')
     return applyMotion(motion,bones,clip,time)
+  }
+
+  function resolveEmote(p,act,f,scene,dt,menu){
+    const raw=typeof p?.emote==='string'&&p.emote?p.emote:null
+    if(!raw){
+      emoteId=null;emoteClock=0;lastEmoteKey='';emoteDismissed=''
+      return 0
+    }
+    const key=raw+':'+(Number.isFinite(p.emoteUntil)?Math.round(p.emoteUntil):0)
+    const blocked=menu||scene.spawn>=0||!!act||f.guarding||f.shield>0||p.hp===0
+    if(blocked){
+      emoteId=null;emoteClock=0;emoteDismissed=key
+      return 0
+    }
+    if(emoteDismissed===key&&!Number.isFinite(p.emoteElapsed))return 0
+    emoteDismissed=''
+    if(Number.isFinite(p.emoteElapsed)){
+      emoteClock=Math.max(0,p.emoteElapsed)
+      lastEmoteKey=key
+    }else if(key!==lastEmoteKey){
+      emoteClock=0
+      lastEmoteKey=key
+    }else{
+      emoteClock+=Math.max(0,dt||0)
+    }
+    if(emoteClock>=EMOTE_DURATION){
+      emoteId=null
+      return 0
+    }
+    emoteId=raw
+    const fadeIn=smoothstep(emoteClock,0,.22)
+    const fadeOut=1-smoothstep(emoteClock,EMOTE_DURATION-.35,EMOTE_DURATION)
+    return clamp(fadeIn*fadeOut,0,1)
+  }
+
+  function applyEmote(id,elapsed,w){
+    if(!id||w<=.0001)return
+    const uR=n['Upper arm.R'],eR=n['Elbow.R'],wR=n['Wrist.R'],sR=n['Shoulder.R']
+    const uL=n['Upper arm.L'],eL=n['Elbow.L'],wL=n['Wrist.L'],sL=n['Shoulder.L']
+    const head=n.Helmet
+    const hideProp=side=>{
+      const prop=n['Set.'+side]
+      if(prop&&w>.18)prop.scale.setScalar(Math.max(disabled,1-smoothstep(w,.18,.65)))
+    }
+    switch(id){
+      case 'hello':{
+        // Friendly raised right-arm Gundam wave + slight joyful head tilt.
+        hideProp('R')
+        const wave=Math.sin(elapsed*8.8)
+        sR?.rotateZ(-.22*w)
+        slerpDir(uR,-.72,.66,.26,w)
+        slerpEuler(eR,-1.35+.24*wave,.22,.28+.38*wave,w)
+        slerpEuler(wR,.18,.12,.22*wave,w)
+        body?.rotateY(-.10*w)
+        head?.rotateZ(-.11*w)
+        head?.rotateX(-.06*w+.05*Math.sin(elapsed*4.4)*w)
+        break
+      }
+      case 'salute':{
+        // Crisp mecha brow salute (right arm sharply bent to temple, left arm at attention).
+        hideProp('R')
+        sR?.rotateZ(-.18*w)
+        slerpDir(uR,-.58,.46,.67,w)
+        slerpEuler(eR,-2.05,.52,.36,w)
+        slerpEuler(wR,.14,-.35,0,w)
+        slerpDir(uL,.22,-.94,.16,w*.85)
+        slerpEuler(eL,-.22,0,0,w*.85)
+        head?.rotateX(-.08*w)
+        break
+      }
+      case 'thanks':{
+        // Respectful bow + warm hand-to-chest gesture.
+        hideProp('R')
+        const bow=Math.sin(clamp(elapsed/1.8,0,1)*Math.PI)
+        body?.rotateX(.22*bow*w)
+        head?.rotateX(.18*bow*w)
+        slerpDir(uR,-.32,-.52,.79,w)
+        slerpEuler(eR,-1.55,.68,.24,w)
+        break
+      }
+      case 'understood':{
+        // Sharp double tactical nod + quick brow acknowledgment.
+        hideProp('R')
+        const nod=Math.sin(elapsed*11.5)*Math.exp(-elapsed*1.2)
+        head?.rotateX(.22*nod*w)
+        slerpDir(uR,-.48,.28,.83,w)
+        slerpEuler(eR,-1.72,.42,.2,w)
+        break
+      }
+      case 'group':{
+        // Heroic skyward rallying arm pump.
+        hideProp('R')
+        const pump=Math.sin(elapsed*5.6)
+        sR?.rotateZ(-.32*w)
+        slerpDir(uR,-.28,.93,.22+.08*pump,w)
+        slerpEuler(eR,-.35+.16*pump,0,-.12,w)
+        body?.rotateX(-.07*w)
+        head?.rotateX(-.12*w)
+        break
+      }
+      case 'heal':{
+        // Support signal: raised open left hand + slight braced torso turn.
+        hideProp('L')
+        const pulse=Math.sin(elapsed*6.2)
+        sL?.rotateZ(.20*w)
+        slerpDir(uL,.56,.34,.75,w)
+        slerpEuler(eL,-1.28,-.32,-.18+.12*pulse,w)
+        body?.rotateY(.10*w)
+        break
+      }
+      case 'ult':{
+        // Heroic Full-Burst charge stance: both arms swept back/out, chest lifted proud.
+        sL?.rotateZ(.24*w)
+        sR?.rotateZ(-.24*w)
+        slerpDir(uL,.82,-.24,-.48,w)
+        slerpDir(uR,-.82,-.24,-.48,w)
+        slerpEuler(eL,-.88,-.25,0,w)
+        slerpEuler(eR,-.88,.25,0,w)
+        body?.rotateX(-.11*w)
+        head?.rotateX(-.14*w)
+        break
+      }
+      case 'gg':{
+        // Triumphant dual-arm victory V flourish.
+        hideProp('L');hideProp('R')
+        const cheer=Math.sin(elapsed*6.8)
+        sL?.rotateZ(.28*w)
+        sR?.rotateZ(-.28*w)
+        slerpDir(uL,.62,.76,.20,w)
+        slerpDir(uR,-.62,.76,.20,w)
+        slerpEuler(eL,-.52+.18*cheer,-.15,.12,w)
+        slerpEuler(eR,-.52-.18*cheer,.15,-.12,w)
+        body?.rotateX(-.08*w)
+        head?.rotateX(-.10*w)
+        break
+      }
+    }
   }
 
   function gear(p,act,dt,menu){
@@ -47,6 +211,7 @@ export function sortiePose(rig,asset){
     if(!active||menu||act){active=next;travel=1}
     // A lingering shield fade cannot swallow the first authorized shot.
     const guarding=p.guard||(!act&&p.shield?3:0)
+    const passiveMask=menu?0:(p.passiveShield||0)
     if(act&&!guarding)panels.L=panels.R=0
     // A counter can follow a two-panel guard on the same simulation tick.
     if(act?.weapon===9&&guarding===1)panels.R=0
@@ -54,6 +219,9 @@ export function sortiePose(rig,asset){
     const lift=dt/.134
     panels.L=moveTo(panels.L,guarding&1?1:0,lift)
     panels.R=moveTo(panels.R,guarding&2?1:0,lift)
+    const passiveLift=dt/.14
+    passivePanels.L=moveTo(passivePanels.L,passiveMask&1?1:0,passiveLift)
+    passivePanels.R=moveTo(passivePanels.R,passiveMask&2?1:0,passiveLift)
     if(!guarding){
       const retract=p.stow||active!==next
       const duration=sets[active].draw*(native?.54:.28)
@@ -65,7 +233,7 @@ export function sortiePose(rig,asset){
     const shield=Math.max(panels.L,panels.R)
     const arrivalTime=data.pair&&(draw<1||active==='linked')?
       4.10+clamp((draw-.24)/.76,0,1)*(active==='linked'?1.96:.77):undefined
-    const f={id:active,guarding:!!guarding,cover:['','L','R','both'][guarding],panels,shield,draw,phase:act?'attack':'ready',clip:act?.clip??data.clip,t:act?.time??data.ready}
+    const f={id:active,guarding:!!guarding,cover:['','L','R','both'][guarding],panels,passive:passivePanels,passiveMask,shield,draw,phase:act?'attack':'ready',clip:act?.clip??data.clip,t:act?.time??data.ready,emote:null,emoteElapsed:0,emoting:0}
     if(guarding||shield>0){
       f.phase='guard';f.clip='Aegis';f.t=.74+.64*shield;f.arrivalTime=arrivalTime
       if(act&&(act.weapon===9||act.weapon===10)&&(studio||(!p.stow&&guarding===act.weapon-8)))f.counter=act.time
@@ -199,10 +367,20 @@ export function sortiePose(rig,asset){
       n['Upper arm.'+(side>0?'L':'R')]?.rotateX(-impact*.39)
       n.Helmet?.rotateX(-impact*.23)
     }
-    guard?.(pulse,t)
+    const emoteWeight=resolveEmote(p,act,f,scene,dt,menu)
+    f.emote=emoteWeight>.001?emoteId:null
+    f.emoteElapsed=emoteWeight>.001?emoteClock:0
+    f.emoting=emoteWeight
+    if(emoteWeight>.001)applyEmote(emoteId,emoteClock,emoteWeight)
+    const shieldLevel=Math.max(f.shield,passivePanels.L,passivePanels.R)
+    guard?.(pulse,t,{
+      enabled:!menu&&shieldLevel>.001,
+      modeL:panels.L>.01?1:.72,
+      modeR:panels.R>.01?1:.72
+    })
     record(bones,last)
     mounted=true
-    return {hit,pulse,glow:act?.weight||0}
+    return {hit,pulse:Math.max(pulse,shieldLevel*.26),glow:act?.weight||0}
   }
   const prior=capture(bones)
   function recordPrior(){

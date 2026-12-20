@@ -30,11 +30,21 @@ export function requestLowLatencyPointerLock(canvas) {
   }
 }
 
+function isTextTarget(node) {
+  if (!node || typeof node !== 'object') return false
+  if (node.isContentEditable) return true
+  const tag = typeof node.tagName === 'string' ? node.tagName.toUpperCase() : ''
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (typeof node.matches === 'function' && node.matches('input, textarea, select')) return true
+  return false
+}
+
 export function input(canvas, callbacks = {}) {
   const events = new AbortController()
   const {signal} = events
   let active = false, locked = false, requesting = false, dragging = false
-  const pollPad = () => active && document.hasFocus() ? gamepad() : null
+  let commOpen = false, overlayOpen = false, suppressMenuUnlock = false
+  const pollPad = () => active && !state.chatOpen && !overlayOpen && document.hasFocus() ? gamepad() : null
   const state = pilotState({...callbacks, pollPad})
   const touch = touchControls(canvas, state, signal)
   const old = {cursor: canvas.style.cursor, touchAction: canvas.style.touchAction}
@@ -43,7 +53,45 @@ export function input(canvas, callbacks = {}) {
     state.reset()
     touch.clear()
     dragging = false
+    commOpen = false
+    overlayOpen = false
+    suppressMenuUnlock = false
     lastWheel = -Infinity
+  }
+  function exitLockQuietly() {
+    if (typeof document !== 'undefined' && document.pointerLockElement === canvas) {
+      suppressMenuUnlock = true
+      document.exitPointerLock()
+    }
+  }
+  function setChatOpen(open) {
+    const next = !!open
+    state.setChatOpen(next)
+    if (next) {
+      commOpen = false
+      dragging = false
+      touch.clear()
+      exitLockQuietly()
+    }
+  }
+  function setCommOpen(open) {
+    commOpen = !!open
+  }
+  function setOverlayOpen(open) {
+    overlayOpen = !!open
+    if (overlayOpen) {
+      commOpen = false
+      dragging = false
+      state.releaseKeys()
+      touch.clear()
+      exitLockQuietly()
+    }
+  }
+  function relock() {
+    if (active && !state.chatOpen && !overlayOpen &&
+        typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) {
+      request()
+    }
   }
   function request() {
     if (!canvas.requestPointerLock || requesting || document.pointerLockElement) return
@@ -63,19 +111,33 @@ export function input(canvas, callbacks = {}) {
     locked = document.pointerLockElement === canvas
     if (locked && !active) document.exitPointerLock()
     if (!locked && active && hadLock) {
-      release()
-      callbacks.onMenu?.()
+      const quiet = suppressMenuUnlock || state.chatOpen || overlayOpen
+      suppressMenuUnlock = false
+      if (quiet) {
+        dragging = false
+        touch.clear()
+      } else {
+        release()
+        callbacks.onMenu?.()
+      }
+    } else {
+      suppressMenuUnlock = false
     }
   }, {signal})
   function keyboard(e) {
     if (!active) return
     const down = e.type === 'keydown'
+    // While chat is open or focus is in any text field, never capture or
+    // preventDefault keys so typing never triggers weapons, flight, or UI.
+    if (state.chatOpen || isTextTarget(e.target) ||
+        (typeof document !== 'undefined' && isTextTarget(document.activeElement))) {
+      return
+    }
     // Control is a flight key. Handle its combinations with movement in
     // play, leave Command and browser text fields alone, never drop keyup.
     // macOS may swallow keyup while Command is down.
     if (down && e.metaKey) return state.releaseKeys()
-    if (down && (e.isComposing || e.altKey ||
-      e.target.isContentEditable || e.target.matches?.('input, textarea, select'))) return
+    if (down && (e.isComposing || e.altKey)) return
     if (state.key(e.code, down, e.timeStamp, e.repeat)) e.preventDefault()
   }
   window.addEventListener('keydown', keyboard, {signal})
@@ -89,13 +151,17 @@ export function input(canvas, callbacks = {}) {
     if (document.hidden) blur()
   }, {signal})
 
-  installGameModeGuards({canvas, isActive: () => active, signal})
+  installGameModeGuards({canvas, isActive: () => active && !state.chatOpen && !overlayOpen, signal})
 
   // Mouse events report secondary button changes while primary is still
   // held. A pointerdown-only handler would lose lock + fire combinations.
   canvas.addEventListener('mousedown', e => {
-    if (!active || e.sourceCapabilities?.firesTouchEvents || e.button > 2) return
+    if (!active || state.chatOpen || overlayOpen || e.sourceCapabilities?.firesTouchEvents || e.button > 2) return
     e.preventDefault()
+    if (commOpen) {
+      if (e.button === 0) callbacks.onCommConfirm?.()
+      return
+    }
     if (e.button === 1) {
       state.action('mouse1', 'ping', true)
       state.action('mouse1', 'ping', false)
@@ -111,7 +177,12 @@ export function input(canvas, callbacks = {}) {
     dragging = !!(e.buttons & 3)
   }, {signal})
   document.addEventListener('mousemove', e => {
-    if (!active || (!locked && !dragging) || !document.hasFocus() || e.sourceCapabilities?.firesTouchEvents) return
+    if (!active || state.chatOpen || overlayOpen || !document.hasFocus() || e.sourceCapabilities?.firesTouchEvents) return
+    if (commOpen) {
+      if (locked || dragging || e.movementX || e.movementY) callbacks.onCommMove?.(e.movementX, e.movementY, e)
+      return
+    }
+    if (!locked && !dragging) return
     // A fallback drag can leave the browser and release outside the window.
     if (!locked) {
       if (!(e.buttons & 1)) state.action('mouse0', 'fire', false)
@@ -122,7 +193,7 @@ export function input(canvas, callbacks = {}) {
   }, {signal})
   canvas.addEventListener('wheel', e => {
     // A trackpad pinch also carries ctrlKey, without a physical dive key.
-    if (!active || e.metaKey || !e.deltaY) return
+    if (!active || state.chatOpen || overlayOpen || commOpen || e.metaKey || !e.deltaY) return
     e.preventDefault()
     if (e.ctrlKey && !state.controlDown) return
     if (e.timeStamp - lastWheel < 85) return
@@ -162,11 +233,14 @@ export function input(canvas, callbacks = {}) {
   }
   return {
     sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
+    setChatOpen, setCommOpen, setOverlayOpen, relock,
     get bank() { return state.bank },
     get cover() { return state.cover },
     get passiveShield() { return state.passiveShield },
     get weapon() { return state.weapon },
     get locked() { return active && locked },
+    get chatOpen() { return state.chatOpen },
+    get commOpen() { return commOpen || state.commOpen },
     get sensitivity() { return state.sensitivity },
     set sensitivity(v) { state.sensitivity = v },
     get aimScale() { return state.aimScale },

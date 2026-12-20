@@ -1,7 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {headingDegrees, compassBearing, compassCardinals, killFeedColors, lowHpAlpha, reticleResourceState, miniRosterMaxRows, drawMiniRoster} from './hud-tactical.mjs'
+import {
+  headingDegrees,
+  compassBearing,
+  compassCardinals,
+  killFeedColors,
+  lowHpAlpha,
+  reticleResourceState,
+  miniRosterMaxRows,
+  drawMiniRoster,
+  autoHealState,
+  drawAutoHealBadge,
+  COMM_ITEMS,
+  selectCommSlice,
+  formatCommChatLine,
+  formatCommBubble,
+  collectOverheadEmotes,
+  drawOverheadEmotes
+} from './hud-tactical.mjs'
 import {arsenal} from './arsenal.mjs'
+
+function makeMockCtx(drawn = []) {
+  const noop = () => {}
+  return new Proxy({
+    createLinearGradient: () => ({addColorStop: noop}),
+    fillText: text => drawn.push(String(text)),
+    measureText: text => ({width: String(text).length * 6})
+  }, {get: (obj, key) => obj[key] ?? noop})
+}
 
 test('headingDegrees and compassBearing normalize yaw and bearings to [0, 360)', () => {
   assert.equal(headingDegrees(0), 0)
@@ -57,33 +83,35 @@ test('reticleResourceState reports recharging ammo and critically low boost', ()
   assert.equal(ok.lowBoost, false)
 })
 
-test('miniRosterMaxRows and drawMiniRoster respect height, width, and compact fallbacks', () => {
+test('miniRosterMaxRows and drawMiniRoster render country flags left of names and color-coded live ping', () => {
   assert.equal(miniRosterMaxRows(20, false), -1)
   assert.equal(miniRosterMaxRows(30, false), 0)
   assert.equal(miniRosterMaxRows(160, false), 4)
   assert.equal(miniRosterMaxRows(160, true), 3)
 
   const drawn = []
-  const noop = () => {}
-  const g = new Proxy({
-    createLinearGradient: () => ({addColorStop: noop}),
-    fillText: text => drawn.push(text),
-    measureText: text => ({width: String(text).length * 6})
-  }, {get: (obj, key) => obj[key] ?? noop})
+  const g = makeMockCtx(drawn)
 
-  const me = {id: 0, team: 0, role: 0, name: 'Tom', x: 0, y: 2, z: 0, hp: 420, kills: 0, deaths: 0}
-  const p2 = {id: 1, team: 0, role: 1, name: 'Kira', x: 20, y: 2, z: 0, hp: 420, kills: 0, deaths: 0}
-  const p3 = {id: 2, team: 0, role: 2, name: 'Athrun', x: 40, y: 2, z: 0, hp: 420, kills: 0, deaths: 0}
+  const me = {id: 0, team: 0, role: 0, name: 'Tom', country: 'HK', ping: 22, x: 0, y: 2, z: 0, hp: 420, kills: 0, deaths: 0}
+  const p2 = {id: 1, team: 0, role: 1, name: 'Kira', country: 'JP', ping: 74, x: 20, y: 2, z: 0, hp: 420, kills: 0, deaths: 0}
+  const p3 = {id: 2, team: 0, role: 2, name: 'Athrun', country: 'US', ping: 148, x: 40, y: 2, z: 0, hp: 420, kills: 0, deaths: 0}
   const state = {flight: true, pvp: false, activeCount: 3, rtt: 22, players: [me, p2, p3]}
 
   const desktop = drawMiniRoster(g, 1244, 150, 560, 1280, state, me, {online: true}, true, false, 0)
-  assert.ok(desktop && desktop.right === 1244 && desktop.right - desktop.left === 194 && desktop.bottom <= 560)
+  assert.ok(desktop && desktop.right === 1244 && desktop.right - desktop.left === 218 && desktop.bottom <= 560)
   assert.ok(drawn.includes('房間 3 人') && drawn.includes('TAB') && drawn.includes('Kira'))
+  assert.ok(drawn.includes('🇭🇰') && drawn.includes('🇯🇵') && drawn.includes('🇺🇸'))
+  assert.ok(drawn.includes('22ms') && drawn.includes('74ms') && drawn.includes('148ms'))
+
+  // Verify flag is drawn before the name (left of name)
+  assert.ok(drawn.indexOf('🇭🇰') < drawn.indexOf('Tom'))
+  assert.ok(drawn.indexOf('🇯🇵') < drawn.indexOf('Kira'))
 
   drawn.length = 0
   const mobile = drawMiniRoster(g, 378, 92, 340, 390, state, me, {online: true}, false, true, 0)
   assert.ok(mobile && mobile.right === 378 && mobile.right - mobile.left === 158 && mobile.bottom <= 340)
   assert.ok(drawn.includes('3 IN ROOM') && !drawn.includes('TAB'))
+  assert.ok(drawn.includes('🇭🇰') && drawn.includes('22ms'))
 
   const narrow = drawMiniRoster(g, 308, 92, 300, 320, state, me, {online: true}, false, true, 0)
   assert.ok(narrow && narrow.right === 308 && narrow.right - narrow.left === 124 && narrow.bottom <= 300)
@@ -93,4 +121,79 @@ test('miniRosterMaxRows and drawMiniRoster respect height, width, and compact fa
 
   assert.equal(drawMiniRoster(g, 308, 92, 110, 320, state, me, {online: true}, false, true, 0), null)
   assert.equal(drawMiniRoster(g, 1244, 150, 560, 1280, state, me, {online: false}, false, false, 0), null)
+})
+
+test('autoHealState and drawAutoHealBadge activate only when player.autoHealing is true and injured', () => {
+  assert.equal(autoHealState({hp: 200, maxHp: 300, autoHealing: false}).active, false)
+  assert.equal(autoHealState({hp: 300, maxHp: 300, autoHealing: true}).active, false)
+  assert.equal(autoHealState({hp: 0, maxHp: 300, autoHealing: true}).active, false)
+
+  const active = autoHealState({hp: 180, maxHp: 300, autoHealing: true}, 1.2, false)
+  assert.equal(active.active, true)
+  assert.ok(active.pulse > 0.5 && active.pulse <= 1.0)
+
+  const drawn = []
+  const g = makeMockCtx(drawn)
+  assert.equal(drawAutoHealBadge(g, {hp: 180, maxHp: 300, autoHealing: false}, 1280, 720, 1.0, false), null)
+
+  const boxEn = drawAutoHealBadge(g, {hp: 180, maxHp: 300, autoHealing: true}, 1280, 720, 1.0, false)
+  assert.ok(boxEn && boxEn.right > boxEn.left && boxEn.bottom > boxEn.top)
+  assert.ok(drawn.includes('AUTO-HEAL'))
+
+  drawn.length = 0
+  const boxZh = drawAutoHealBadge(g, {hp: 180, maxHp: 300, autoHealing: true}, 390, 844, 1.0, true, {touch: true})
+  assert.ok(boxZh && boxZh.left >= 0 && boxZh.right <= 390)
+  assert.ok(drawn.includes('自動修復中'))
+})
+
+test('comm catalog, slice angle math, and overhead emote projection & drawing work accurately', () => {
+  assert.equal(COMM_ITEMS.length, 8)
+  assert.equal(selectCommSlice(0, 0), -1)
+  assert.equal(selectCommSlice(10, -10, 26), -1)
+  assert.equal(selectCommSlice(0, -60), 0) // Hello (12:00)
+  assert.equal(selectCommSlice(60, -60), 1) // Thanks (1:30)
+  assert.equal(selectCommSlice(60, 0), 2) // Understood (3:00)
+  assert.equal(selectCommSlice(60, 60), 3) // Group Up (4:30)
+  assert.equal(selectCommSlice(0, 60), 4) // Need Healing (6:00)
+  assert.equal(selectCommSlice(-60, 60), 5) // Ult Status (7:30)
+  assert.equal(selectCommSlice(-60, 0), 6) // Good Game (9:00)
+  assert.equal(selectCommSlice(-60, -60), 7) // Salute (10:30)
+
+  assert.equal(formatCommChatLine('hello', {lang: 'en'}), '👋 Hello!')
+  assert.equal(formatCommChatLine('hello', {lang: 'zh-HK'}), '👋 哈囉！')
+  assert.equal(formatCommChatLine('ult', {lang: 'en', ultPct: 100}), '⚡ Ultimate is ready! (100%)')
+  assert.equal(formatCommChatLine('ult', {lang: 'en', ultPct: 64}), '⚡ Ultimate charging (64%)')
+  assert.equal(formatCommBubble('ult', {lang: 'zh-HK', ultPct: 100}), '⚡ 大絕就緒 100%')
+
+  // Identity camera looking down -Z
+  const identity = [
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1
+  ]
+  const proj = new Float32Array(16)
+  proj[5] = 1.732
+  const cam = {
+    near: 0.1,
+    far: 1000,
+    matrixWorldInverse: {elements: identity},
+    projectionMatrix: {elements: proj}
+  }
+  const players = [
+    {id: 1, x: 0, y: 0, z: -20, emote: 'hello', emoteUntil: 5000, emoteExtra: null},
+    {id: 2, x: 2, y: 0, z: -25, emote: 'ult', emoteElapsed: 0.5, emoteExtra: {ultPct: 88}},
+    {id: 3, x: 0, y: 0, z: 20, emote: 'hello', emoteUntil: 5000} // behind camera -> skipped
+  ]
+  const projected = collectOverheadEmotes(players, cam, 1280, 720, 3000, {meId: 1, zh: false})
+  assert.equal(projected.length, 2)
+  assert.equal(projected[0].emoteId, 'ult') // sorted back-to-front by depth
+  assert.equal(projected[1].emoteId, 'hello')
+
+  const drawn = []
+  const g = makeMockCtx(drawn)
+  const count = drawOverheadEmotes(g, projected, 1280, 720, 3000, false)
+  assert.equal(count, 2)
+  assert.ok(drawn.includes('👋 Hello!'))
+  assert.ok(drawn.includes('⚡ ULT 88%'))
 })

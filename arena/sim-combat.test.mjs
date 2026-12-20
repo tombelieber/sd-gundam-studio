@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createMatch, join, pickTarget, step } from './sim.mjs'
+import { autoHealDelay, autoHealRate, createMatch, join, pickTarget, step } from './sim.mjs'
+import { decodeBinaryFrame, decodeFrame, decodeOpenWorldFrame, encodeBinaryFrame, encodeFrame, encodeOpenWorldFrame } from './network-wire.mjs'
+import { encodePilotName, encodePilotSlice } from './network-binary-ow.mjs'
 
 const aim = { weapon: 2, fire: true, yaw: 0, pitch: 0 }
 const special = { ...aim, weapon: 3 }
@@ -205,4 +207,89 @@ test('in aerial combat a locked saber can close vertically, not just along the g
   assert.equal(q.hp, q.maxHp - 68)
   assert.ok(p.y > 64 && p.y < q.y)
   assert.equal(p.boost, 95)
+})
+
+test('out-of-combat auto-heal waits 10s, heals smoothly up to maxHp, resets on combat, and skips dead pilots', () => {
+  const { s, p, q, inputs } = duel()
+  assert.equal(autoHealDelay, 10)
+  assert.equal(autoHealRate, 0.06)
+
+  // Deal damage to q at t ≈ 0.033s
+  inputs[0] = aim
+  step(s, inputs)
+  const damagedHp = q.maxHp - 40
+  assert.equal(q.hp, damagedHp)
+  assert.equal(q.autoHealing, false)
+  assert.equal(q.outOfCombatSec, 0)
+  assert.equal(q.healDelayRemaining, 10)
+
+  // Stop fighting and wait 9.5 seconds -> NO auto-heal yet
+  inputs[0] = {}
+  step(s, inputs, 9.5)
+  assert.equal(q.hp, damagedHp)
+  assert.equal(q.autoHealing, false)
+  assert.ok(q.outOfCombatSec >= 9.4 && q.outOfCombatSec < 10)
+  assert.ok(q.healDelayRemaining > 0 && q.healDelayRemaining <= 0.6)
+
+  // Advance 1.5 seconds more (total 11.0s out of combat -> 1.0s of healing)
+  step(s, inputs, 1.5)
+  const expectedAfter1s = damagedHp + q.maxHp * autoHealRate * 1.0
+  assert.ok(q.hp > damagedHp, 'should start healing after 10s out of combat')
+  assert.ok(Math.abs(q.hp - expectedAfter1s) < 2.0, `smooth rate expected ~${expectedAfter1s}, got ${q.hp}`)
+  assert.equal(q.autoHealing, true)
+  assert.equal(q.healDelayRemaining, 0)
+  assert.ok(q.outOfCombatSec >= 10.9)
+
+  // Verify autoHealing bit round-trips across JSON, SGF3 binary, and SGF4 open-world binary frames
+  const jsonDecoded = decodeFrame(JSON.parse(encodeFrame(s)))
+  assert.equal(jsonDecoded.players[q.id].autoHealing, true)
+  assert.equal(jsonDecoded.players[p.id].autoHealing, false)
+  const binDecoded = decodeBinaryFrame(encodeBinaryFrame(s))
+  assert.equal(binDecoded.players[q.id].autoHealing, true)
+  assert.equal(binDecoded.players[p.id].autoHealing, false)
+  const owSlice = encodePilotSlice(q, encodePilotName(q.name), true)
+  const owFrame = decodeOpenWorldFrame(encodeOpenWorldFrame({
+    state: { ...s, shared: true, pvp: true },
+    seq: 1, baseSeq: 0, activeCount: 1, slices: [owSlice], vacated: [], distant: [], events: [], damagePatch: null
+  }), [], null)
+  assert.equal(owFrame.players[q.id].autoHealing, true)
+
+  // Firing a combat weapon resets the 10s timer and pauses auto-heal immediately
+  const hpBeforeShot = q.hp
+  inputs[5] = { weapon: 2, fire: true, yaw: 0, pitch: 0.9 }
+  step(s, inputs)
+  assert.equal(q.autoHealing, false)
+  assert.equal(q.outOfCombatSec, 0)
+  assert.equal(q.healDelayRemaining, 10)
+  inputs[5] = {}
+  step(s, inputs, 5)
+  assert.equal(q.hp, hpBeforeShot)
+  assert.equal(q.autoHealing, false)
+
+  // Taking damage also resets the 10s timer
+  inputs[0] = aim
+  step(s, inputs)
+  const afterSecondHit = q.hp
+  assert.ok(afterSecondHit < hpBeforeShot)
+  assert.equal(q.autoHealing, false)
+  assert.equal(q.outOfCombatSec, 0)
+  inputs[0] = {}
+  step(s, inputs, 9.5)
+  assert.equal(q.hp, afterSecondHit)
+
+  // Wait long enough to heal fully -> caps strictly at maxHp and clears autoHealing
+  step(s, inputs, 20)
+  assert.equal(q.hp, q.maxHp)
+  assert.equal(q.autoHealing, false)
+
+  // Dead pilots do NOT auto-heal while awaiting respawn
+  q.hp = 10
+  inputs[0] = aim
+  step(s, inputs)
+  assert.equal(q.hp, 0)
+  assert.ok(q.respawn > 3)
+  inputs[0] = {}
+  step(s, inputs, 2)
+  assert.equal(q.hp, 0)
+  assert.equal(q.autoHealing, false)
 })

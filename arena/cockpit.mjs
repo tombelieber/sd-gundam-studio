@@ -77,6 +77,10 @@ export function helmetMotion(){
       if(e.type==='hit'&&e.target===p.id){
         alarm=Math.max(alarm,e.blocked?.26:1)
         impact.kick(e.blocked?.2:.72,1.35)
+        if(e.blocked){
+          flash=ice
+          light=Math.min(1,Math.max(light,.38))
+        }
       }
       if(e.id!==p.id)continue
       if(e.type==='spawn'){
@@ -241,7 +245,8 @@ function interior(){
     u.flash.value.set(f.flash[0],f.flash[1],f.flash[2],f.muzzle)
     u.effects.value.set(f.light,Math.max(emergency,f.alarm),drive,
       reduced?0:emergency*(1+Math.sin(7*t)))
-    u.arms.value.set(+(!!(p.guard&1)),+(!!(p.guard&2)))
+    const shieldMask=(p.guard||0)|(p.passiveShield||0)
+    u.arms.value.set(+(!!(shieldMask&1)),+(!!(shieldMask&2)))
     u.climate.value.set(w.rain,w.cloud,w.night,w.lightning)
     const wind=w.windX*camera.matrixWorld.elements[0]+w.windZ*camera.matrixWorld.elements[2]
     // Residual water remains at the seal briefly after a downpour ends.

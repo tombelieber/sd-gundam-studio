@@ -8,7 +8,7 @@ import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {probeStub, route} from './network-route.mjs'
 import {lobbyRoomsRequest} from './lobby-api.mjs'
-import {parsePublicShard, validRegion} from './network-regions.mjs'
+import {normalizeCountry, parsePublicShard, resolveCountry, validRegion} from './network-regions.mjs'
 import {shotReceipts} from './network-receipts.mjs'
 import {sandboxLimits} from './world-config.mjs'
 import {createWorldDamage} from './world-damage.mjs'
@@ -17,13 +17,41 @@ export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
-import {BINARY_CMD_BYTES, controls, decodeBinaryCommand, encodeFrame, parseCommand, parseHello, teamFrames, tick, flightTick} from './network-wire.mjs'
+import {
+  BINARY_CMD_BYTES, EMOTE_DURATION_MS, clampPing, controls, decodeBinaryCommand, encodeFrame,
+  isValidEmote, parseCommand, parseHello, sanitizeChatText, sanitizeEmoteExtra, teamFrames, tick, flightTick
+} from './network-wire.mjs'
 
 const roomsPerShard = 2
 const inputBurst = 60
 const inputsPerSecond = 48
+const socialBurst = 4
+const socialRefillMs = 1500
 const lateReason = 'Match nearly over. Try again.'
 const outdatedReason = 'Invalid pilot or outdated client'
+
+function wrapRoomsWithCountry(env, country) {
+  const rooms = env.ROOMS
+  return {
+    ...env,
+    ROOMS: {
+      idFromName: name => rooms.idFromName(name),
+      get(id, options) {
+        const stub = options !== undefined ? rooms.get(id, options) : rooms.get(id)
+        return {
+          fetch(req, init) {
+            const headers = new Headers(req.headers)
+            headers.delete('X-Pilot-Country')
+            if (country) headers.set('X-Pilot-Country', country)
+            const next = new Request(req.url, {method: req.method, headers})
+            if (req.cf) Object.defineProperty(next, 'cf', {value: req.cf})
+            return init !== undefined ? stub.fetch(next, init) : stub.fetch(next)
+          }
+        }
+      }
+    }
+  }
+}
 
 // WebSocket clients cannot inspect the body of a failed HTTP upgrade.
 function rejected(reason) {
@@ -85,7 +113,18 @@ export default {
         else if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
           response = new Response('WebSocket required', {status: 426})
         } else if (request.headers.get('Origin') !== url.origin) response = new Response('Forbidden', {status: 403})
-        else response = await route(request, env, room, rejected)
+        else {
+          const edgeCountry = normalizeCountry(request.cf?.country)
+          let cleanRequest = request
+          if (request.headers.has('X-Pilot-Country')) {
+            const headers = new Headers(request.headers)
+            headers.delete('X-Pilot-Country')
+            cleanRequest = new Request(request.url, {method: request.method, headers})
+            if (request.cf) Object.defineProperty(cleanRequest, 'cf', {value: request.cf})
+          }
+          const routedEnv = env?.ROOMS ? wrapRoomsWithCountry(env, edgeCountry) : env
+          response = await route(cleanRequest, routedEnv, room, rejected)
+        }
       }
       requestLog.record(request, url, response, started, ctx)
       return response
@@ -141,6 +180,8 @@ export class BattleRoom extends DurableObject {
             name: s.pilot.name,
             colo: s.pilot.colo || '',
             region: s.pilot.region || '',
+            country: s.country || 'HK',
+            ping: s.ping ?? null,
             joinedAt: s.joinedAt || s.last
           })
         }
@@ -251,7 +292,11 @@ export class BattleRoom extends DurableObject {
         })
         this.matches.set(name, match)
       }
-      return match.open(pilot, initial)
+      const country = resolveCountry(
+        {country: request.cf?.country || request.headers.get('X-Pilot-Country'), colo: request.cf?.colo},
+        pilot.colo
+      )
+      return match.open(pilot, initial, country)
     } catch (err) {
       console.error({
         event: 'battle_room_exception',
@@ -296,6 +341,99 @@ class MatchRoom {
   timer
   persistTimer
   nextTick = 0
+  chatSeq = 0
+  lastRosterPushAt = 0
+  rosterDirty = false
+
+  rosterEntries(now = Date.now()) {
+    const list = []
+    for (const s of this.slots) {
+      if (!s || s.id === -1) continue
+      const emoteRem = s.emote && s.emoteUntil > now ? Math.max(0, s.emoteUntil - now) : 0
+      if (emoteRem > 0) {
+        list.push([s.id, s.country, s.ping, s.passiveShield, s.emote, emoteRem, s.emoteExtra])
+      } else {
+        list.push([s.id, s.country, s.ping, s.passiveShield])
+      }
+    }
+    return list
+  }
+
+  sendRoster(session, now = Date.now()) {
+    this.send(session, JSON.stringify(['roster', this.rosterEntries(now)]))
+  }
+
+  broadcastRoster(now = Date.now(), exclude = null) {
+    let hasSocial = false
+    for (const s of this.slots) {
+      if (s && s !== exclude && s.social) { hasSocial = true; break }
+    }
+    if (!hasSocial) return
+    const wire = JSON.stringify(['roster', this.rosterEntries(now)])
+    for (const s of this.slots) {
+      if (s && s !== exclude && s.social) this.send(s, wire)
+    }
+    this.lastRosterPushAt = now
+    this.rosterDirty = false
+  }
+
+  consumeSocial(session, kind, now) {
+    const tokKey = kind + 'Tokens'
+    const lastKey = kind + 'Last'
+    const refilled = Math.min(socialBurst, session[tokKey] + Math.max(0, now - session[lastKey]) / socialRefillMs)
+    session[lastKey] = now
+    if (refilled < 1) {
+      session[tokKey] = refilled
+      return false
+    }
+    session[tokKey] = refilled - 1
+    return true
+  }
+
+  handleChat(session, rawText, now) {
+    const text = sanitizeChatText(rawText)
+    if (!text) return
+    if (!this.consumeSocial(session, 'chat', now)) return
+    const msg = {
+      id: 'c-' + (++this.chatSeq),
+      pilotId: session.id,
+      name: session.pilot.name,
+      country: session.country,
+      team: this.state?.players?.[session.id]?.team ?? 0,
+      text,
+      ts: now,
+      kind: 'chat'
+    }
+    const wire = JSON.stringify(['chat', msg])
+    for (const s of this.slots) {
+      if (s && s.id !== -1) this.send(s, wire)
+    }
+  }
+
+  handleEmote(session, emoteId, extra, now) {
+    if (!isValidEmote(emoteId)) return
+    if (!this.consumeSocial(session, 'emote', now)) return
+    const player = this.state?.players?.[session.id]
+    const cleanExtra = sanitizeEmoteExtra(emoteId, extra, player?.sp)
+    session.emote = emoteId
+    session.emoteExtra = cleanExtra
+    session.emoteAt = now
+    session.emoteUntil = now + EMOTE_DURATION_MS
+    const msg = {
+      pilotId: session.id,
+      name: session.pilot.name,
+      country: session.country,
+      team: player?.team ?? 0,
+      emoteId,
+      extra: cleanExtra,
+      ts: now,
+      durationMs: EMOTE_DURATION_MS
+    }
+    const wire = JSON.stringify(['emote', msg])
+    for (const s of this.slots) {
+      if (s && s.id !== -1) this.send(s, wire)
+    }
+  }
 
   reportPresence(immediate = false) {
     if (!this.env?.PILOTS || !this.shardKey) return
@@ -341,7 +479,7 @@ class MatchRoom {
     return this.softCap
   }
 
-  open(pilot, initial) {
+  open(pilot, initial, country) {
     for (const hold of this.sessions.values()) {
       if (hold.pilot.id === pilot.id) return new Response(null, {status: 423})
     }
@@ -357,9 +495,16 @@ class MatchRoom {
       return rejected(outdatedReason)
     }
     const [client, socket] = Object.values(new WebSocketPair())
+    const now = Date.now()
     const session = {
-      pilot, socket, id: -1, tokens: inputBurst, last: Date.now(), ack: 0,
-      openWorld: !!initial?.openWorld, view: null
+      pilot, socket, id: -1, tokens: inputBurst, last: now, ack: 0,
+      openWorld: !!initial?.openWorld, view: null,
+      country: resolveCountry({country}, pilot.colo),
+      ping: null, passiveShield: 0,
+      emote: null, emoteExtra: null, emoteAt: 0, emoteUntil: 0,
+      social: false, sentRoster: false,
+      chatTokens: socialBurst, chatLast: now,
+      emoteTokens: socialBurst, emoteLast: now
     }
     this.sessions.set(socket, session)
     if (!initial) session.handshake = setTimeout(() => this.drop(session, 'Join timed out'), 5000)
@@ -367,7 +512,7 @@ class MatchRoom {
     socket.addEventListener('message', event => this.message(session, event.data))
     socket.addEventListener('close', () => this.drop(session))
     socket.addEventListener('error', () => this.drop(session, 'Connection lost'))
-    if (initial) this.admit(session, initial.role, Date.now(), true)
+    if (initial) this.admit(session, initial.role, now, true)
     return new Response(null, {status: 101, webSocket: client})
   }
 
@@ -396,8 +541,10 @@ class MatchRoom {
     clearTimeout(session.handshake)
     if (session.id !== -1) {
       this.slots[session.id] = null
-      if (this.slots.some(Boolean)) leave(this.state, session.id)
-      else {
+      if (this.slots.some(Boolean)) {
+        leave(this.state, session.id)
+        this.broadcastRoster(Date.now())
+      } else {
         clearTimeout(this.timer)
         clearTimeout(this.persistTimer)
         this.persistTimer = undefined
@@ -438,7 +585,7 @@ class MatchRoom {
       if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
       return
     }
-    if (data.length > 256) {
+    if (data.length > 640) {
       return this.drop(session, 'Input limit exceeded')
     }
     let value
@@ -455,6 +602,70 @@ class MatchRoom {
     // Client-requested full open-world resync after sequence gap.
     if (Array.isArray(value) && value.length === 1 && value[0] === 'resync' && this.interest && session.view) {
       this.interest.requestResync(session.view)
+      return
+    }
+    // Room-scoped text chat: ['chat', text] or {type: 'chat', text}
+    if ((Array.isArray(value) && value[0] === 'chat') ||
+        (value && typeof value === 'object' && !Array.isArray(value) && value.type === 'chat')) {
+      session.social = true
+      this.handleChat(session, Array.isArray(value) ? value[1] : value.text, now)
+      return
+    }
+    // Room-scoped OW Comm/Action Wheel emote: ['emote', emoteId, extra?] or {type: 'emote', emoteId, extra?}
+    if ((Array.isArray(value) && value[0] === 'emote') ||
+        (value && typeof value === 'object' && !Array.isArray(value) && value.type === 'emote')) {
+      session.social = true
+      const emoteId = Array.isArray(value) ? value[1] : value.emoteId
+      const extra = Array.isArray(value) ? value[2] : value.extra
+      this.handleEmote(session, emoteId, extra, now)
+      return
+    }
+    // Heartbeat ping-pong & live RTT reporting: ['ping', ts, rttMs?] or ['rtt', rttMs]
+    if (Array.isArray(value) && value[0] === 'ping' && value.length >= 2 && value.length <= 3) {
+      const ts = typeof value[1] === 'number' && Number.isFinite(value[1]) ? value[1] : null
+      if (ts === null) return
+      session.social = true
+      if (value.length === 3 && value[2] != null) {
+        const ms = clampPing(value[2])
+        if (ms !== null && ms !== session.ping) {
+          session.ping = ms
+          this.rosterDirty = true
+        }
+      }
+      this.send(session, JSON.stringify(['pong', ts]))
+      if (!session.sentRoster) {
+        session.sentRoster = true
+        this.sendRoster(session, now)
+      }
+      if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
+        this.broadcastRoster(now)
+      }
+      return
+    }
+    if (Array.isArray(value) && value[0] === 'rtt' && value.length === 2) {
+      const ms = clampPing(value[1])
+      session.social = true
+      if (ms !== null && ms !== session.ping) {
+        session.ping = ms
+        this.rosterDirty = true
+      }
+      if (!session.sentRoster) {
+        session.sentRoster = true
+        this.sendRoster(session, now)
+      }
+      if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
+        this.broadcastRoster(now)
+      }
+      return
+    }
+    // Passive dual beam shield toggle (F) replication for 3rd-person remote pilots: ['shield', mask]
+    if (Array.isArray(value) && value[0] === 'shield' && value.length === 2) {
+      const mask = Number.isInteger(value[1]) && value[1] >= 0 && value[1] <= 3 ? value[1] : 0
+      session.social = true
+      if (session.passiveShield !== mask) {
+        session.passiveShield = mask
+        this.broadcastRoster(now)
+      }
       return
     }
     // A new client still sends one hello so an old worker can accept it.
@@ -498,23 +709,27 @@ class MatchRoom {
     if (fast) session.echo = role
     const colo = ingressColo(pilot.colo)
     const parsedShard = isPublicRoom(this.name) ? parsePublicShard(this.shardKey) : null
+    const readyMeta = {
+      country: session.country,
+      roster: this.rosterEntries(now),
+      ...(session.openWorld ? {
+        hard: this.hardCap,
+        soft: this.softCap,
+        follow: pilot.followCode ?? null,
+        ...(pilot.region && { region: pilot.region }),
+        ...(parsedShard && { slot: parsedShard.slot + 1 })
+      } : {})
+    }
     const readyMsg = !fast
       ? ['ready', id]
-      : session.openWorld
-        ? ['ready', id, colo, pilot.binding, {
-            hard: this.hardCap,
-            soft: this.softCap,
-            follow: pilot.followCode ?? null,
-            ...(pilot.region && { region: pilot.region }),
-            ...(parsedShard && { slot: parsedShard.slot + 1 })
-          }]
-        : ['ready', id, colo, pilot.binding]
+      : ['ready', id, colo, pilot.binding, readyMeta]
     this.send(session, JSON.stringify(readyMsg))
     if (this.slots[id] !== session) return
     // Send the complete damage ledger without replaying impact effects.
     const initial = encodeFrame({...this.state, events: []}, undefined, damageChanges(this.state.damageChunks, [], !!this.state.shared))
     this.send(session, '[0,' + initial + ']')
     if (this.slots[id] !== session) return
+    this.broadcastRoster(now, session)
     if (session.openWorld && this.state.shared && this.interest) {
       session.binary = true
       session.view = this.interest.createView()
@@ -592,6 +807,9 @@ class MatchRoom {
         if (ended) this.drop(s)
       }
       if (this.state) this.state.events.length = 0
+    }
+    if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
+      this.broadcastRoster(now)
     }
     if (this.sessions.size > 0 && now - this.lastPresenceAt >= 60_000) {
       this.reportPresence(false)

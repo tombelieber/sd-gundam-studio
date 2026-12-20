@@ -98,6 +98,7 @@ export function actions({line,sprite,ring}) {
       }
     }else if(type==='shield'){
       ring(to,8*ease(1-gain),.18,color,gain)
+      ring(to,5.8*ease(1-gain),.085,cream,gain*.62)
     }else if(type==='capture'){
       ring(to,11+6*ease(1-gain),.36,color,gain)
     }else{

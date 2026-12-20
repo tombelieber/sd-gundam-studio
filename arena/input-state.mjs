@@ -5,10 +5,11 @@ const directions = {
 }
 export const banks = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 2, 4]]
 const keys = {
-  ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'dive',
+  ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'comm',
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
   ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyB: 'lens',
-  KeyE: 'guard', KeyF: 'shield', KeyX: 'stow', KeyZ: 'console'
+  KeyE: 'guard', KeyF: 'shield', KeyX: 'stow', KeyZ: 'console',
+  Enter: 'chat', NumpadEnter: 'chat'
 }
 for (let n = 0; n <= 9; n++) keys['Digit' + n] = keys['Numpad' + n] = n || 10
 const padActions = ['jump', 'dive', null, 'cycle', 'boost', 'next', 'lock', 'fire',
@@ -50,26 +51,31 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onIntent, pollPad} = {}) {
-  const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set()
+export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
+  const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set(), comms = new Set()
   const selected = [2, 5, 9]
-  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false
+  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false, chatOpen = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
   let touchX = 0, touchZ = 0, dash = null
   let triggers, lastPad, ping
-  function reset() {
+  function clearHeld() {
     if (scoring.size) onScore?.(false)
     scoring.clear()
+    if (comms.size) onComm?.(false)
+    comms.clear()
     pressed.clear()
     taps.clear()
     locks.clear()
     touchX = touchZ = 0
     dash = null
-    lastPad = null
     ping = false
-    padX = chord = stow = shieldOn = false
     triggers = {jump: trigger(), boost: trigger(), dive: trigger(), fire: trigger(), ping: trigger(), guard: trigger()}
+  }
+  function reset() {
+    clearHeld()
+    lastPad = null
+    padX = chord = stow = shieldOn = chatOpen = false
   }
   reset()
 
@@ -84,13 +90,14 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     if (pressed.has(source) === down) return
     if (down) pressed.add(source)
     else pressed.delete(source)
-    if (name === 'lock' || name === 'score') {
-      const held = name === 'lock' ? locks : scoring
+    if (name === 'lock' || name === 'score' || name === 'comm') {
+      const held = name === 'lock' ? locks : name === 'score' ? scoring : comms
       const before = !!held.size
       if (down) held.add(source)
       else held.delete(source)
       if (name === 'score' && before !== !!held.size) onScore?.(!!held.size)
-      if (name === 'score' || before === !!held.size) return
+      if (name === 'comm' && before !== !!held.size) onComm?.(!!held.size)
+      if (name !== 'lock' || before === !!held.size) return
     } else if (triggers[name]) {
       if (down && (name === 'guard' || name === 'fire')) stow = false
       const before = triggers[name].held
@@ -124,6 +131,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
       if (name === 'cycle') return onCycle?.()
       if (name === 'console') return onConsole?.()
       if (name === 'menu') return onMenu?.()
+      if (name === 'chat') return onChat?.()
       if (selected[bank] === oldWeapon && oldStow === stow && !(name === 'cover' && triggers.guard.held)) return
     } else return
     if (immediate) emit()
@@ -151,7 +159,17 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     taps.clear()
     emit()
   }
+  function setChatOpen(open) {
+    const next = !!open
+    if (chatOpen === next) return
+    chatOpen = next
+    if (chatOpen) {
+      clearHeld()
+      emit()
+    }
+  }
   function key(code, down, now, repeat = false) {
+    if (chatOpen) return false
     if (down && repeat) return !!(directions[code] || keys[code])
     return updateKey(code, down, now, true)
   }
@@ -251,7 +269,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     return command
   }
   return {
-    reset, action, key, releaseKeys, sample, turn, align, cycleWeapon, move,
+    reset, action, key, releaseKeys, setChatOpen, sample, turn, align, cycleWeapon, move,
     get weapon() { return selected[bank] },
     set weapon(v) { select(Number.isInteger(v) && v >= 1 && v <= 10 ? v : 2) },
     get bank() { return bank },
@@ -259,6 +277,8 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     get passiveShield() { return shieldOn ? cover : 0 },
     get controlDown() { return pressed.has('ControlLeft') || pressed.has('ControlRight') },
     get lockHeld() { return !!locks.size },
+    get chatOpen() { return chatOpen },
+    get commOpen() { return !!comms.size },
     get stow() { return stow },
     set stow(v) { stow = !!v },
     get sensitivity() { return sensitivity },

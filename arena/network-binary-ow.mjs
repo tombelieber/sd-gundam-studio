@@ -58,7 +58,7 @@ export function encodePilotSlice(p, nameBytes, includeName) {
   v.setUint8(off++, p.id)
   v.setUint8(off++, p.team)
   v.setUint8(off++, p.role)
-  v.setUint8(off++, (+!!p.bot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (includeName ? 32 : 0))
+  v.setUint8(off++, (+!!p.bot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (includeName ? 32 : 0) | (!!p.autoHealing << 6))
   v.setInt8(off++, p.target)
   v.setUint8(off++, p.weapon)
   v.setUint32(off, lo, true); off += 4
@@ -226,7 +226,7 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
       hp: 0, maxHp: 0, boost: 0, ammo: 0, skill: 0, sp: 0,
       weapon, target, respawn: 0, shield: 0, invuln: 0,
       dashing: !!(sf & 2), kills: 0, deaths: 0, assists: 0, damage: 0, healing: 0,
-      guard: (sf >> 2) & 3, stow: !!(sf & 16), vacant: false, distant: false
+      guard: (sf >> 2) & 3, stow: !!(sf & 16), autoHealing: !!(sf & 64), vacant: false, distant: false
     }
     for (let k = 0; k < PLAYER_NUM_KEYS.length; k++) {
       const tag = (k < 16 ? (lo >>> (k * 2)) : (hi >>> ((k - 16) * 2))) & 3

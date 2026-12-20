@@ -19,6 +19,46 @@ export const protocol = 3
 export const tick = 1 / 30
 export const flightTick = 1 / 60
 
+export const CHAT_MAX_LENGTH = 160
+export const EMOTE_DURATION_MS = 2800
+export const EMOTE_IDS = Object.freeze([
+  'hello', 'thanks', 'understood', 'group', 'heal', 'ult', 'gg', 'salute'
+])
+const EMOTE_SET = new Set(EMOTE_IDS)
+
+export function isValidEmote(id) {
+  return typeof id === 'string' && EMOTE_SET.has(id)
+}
+
+export function sanitizeChatText(raw) {
+  if (typeof raw !== 'string') return ''
+  // Replace CR/LF/tab with spaces, strip other C0/C1 control & bidi override chars.
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, '')
+    .trim()
+  if (!cleaned) return ''
+  return [...cleaned].slice(0, CHAT_MAX_LENGTH).join('').trim()
+}
+
+export function sanitizeEmoteExtra(emoteId, extra, fallbackUltPct) {
+  if (emoteId !== 'ult') return null
+  let pct = null
+  if (typeof extra === 'number' && Number.isFinite(extra)) pct = extra
+  else if (extra && typeof extra === 'object' && typeof extra.ultPct === 'number' && Number.isFinite(extra.ultPct)) {
+    pct = extra.ultPct
+  } else if (typeof fallbackUltPct === 'number' && Number.isFinite(fallbackUltPct)) {
+    pct = fallbackUltPct
+  }
+  if (pct === null) return null
+  return { ultPct: Math.max(0, Math.min(100, Math.round(pct))) }
+}
+
+export function clampPing(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null
+  return Math.max(0, Math.min(9999, Math.round(ms)))
+}
+
 export function parseHello(value) {
   if (!Array.isArray(value) || value.length !== 3) return null
   const [version, role, raw] = value
@@ -130,6 +170,7 @@ function unpackPlayer(row) {
   const stance = row[playerKeys.length]
   p.guard = stance & 3
   p.stow = !!(stance & 4)
+  p.autoHealing = !!(stance & 8)
   return p
 }
 
@@ -150,7 +191,7 @@ function encPlayer(p) {
     if (i) s += ','
     s += encVal(p[playerKeys[i]])
   }
-  const stance = p.guard | (!!p.stow << 2)
+  const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
   if (stance) s += ',' + stance
   return '[' + s + ']'
 }

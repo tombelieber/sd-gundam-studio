@@ -11,6 +11,11 @@ import {input} from './input.mjs'
 import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
 import {createRoomInviteHud} from './room-invite-hud.mjs'
+import {createRoomChat} from './room-chat.mjs'
+import {createCommWheel} from './comm-wheel.mjs'
+import {createMapZoom,mapLimitsForState,hitTestStop} from './map-zoom.mjs'
+import {stops as flightStops} from './flight-stops.mjs'
+import {EMOTE_DURATION_MS} from './network-wire.mjs'
 import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
 import {cachedRegionProbe,probeRegions} from './region-probe.mjs'
@@ -34,9 +39,13 @@ const settings=preferences()
 const opts=settings.value
 const sound=audio()
 const view=el('space')
-const instruments=hud(el('hud'))
+const hudCanvas=el('hud')
+const mapZoom=createMapZoom()
+const instruments=hud(hudCanvas,mapZoom)
+const uiLang=()=>/^zh/i.test(lang())?'zh-HK':'en'
 const preview=createMatch('flight')
-let game,session,standings,finalTable,displayScores=false,last=0
+let game,session,standings,finalTable,displayScores=false,last=0,localChatSeq=0
+const mapPointers=new Map()
 const active=()=>!!session?.state&&!session.finished
 const pilot=()=>session.state.players[session.id]
 const monitor=cadence()
@@ -87,17 +96,126 @@ const roomMeta=()=>{
     followCode:info?.followCode??null,
     slot:info?.slot??null,
     edge:info?.edge??'',
-    region:info?.region??''
+    region:info?.region??'',
+    country:session.link.country?.()||''
   }
 }
 const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,onToast:toast,t,analytics})
-const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean})
+const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open})
+function chatTeamTone(pilotId,team){
+  if(!session?.state)return 'neutral'
+  const me=pilot()
+  if(me&&pilotId===me.id)return 'self'
+  if(session.state.pvp)return 'rival'
+  if(session.state.flight)return 'ally'
+  return me&&team===me.team?'ally':'rival'
+}
+const roomChat=createRoomChat(el('roomChat'),{
+  lang:uiLang(),
+  online:false,
+  onSend(text){
+    if(!active()||session.paused)return
+    const me=pilot()
+    if(session.link){
+      session.link.sendChat(text)
+    }else if(me){
+      roomChat.pushMessage({
+        id:'local-'+(++localChatSeq),
+        pilotId:me.id,
+        name:me.name||opts.name||t('Pilot','機師'),
+        country:me.country||null,
+        team:me.team,
+        teamTone:'self',
+        text,
+        ts:Date.now(),
+        kind:'chat'
+      })
+    }
+  },
+  onOpenChange(open){
+    controls.setChatOpen(open)
+    if(!open&&active()&&!session.paused&&!mapZoom.open&&!ui.page)controls.relock()
+  }
+})
+roomChat.setVisible(false)
+const commWheel=createCommWheel(el('commWheel'),{
+  lang:uiLang(),
+  getUltPct:()=>active()?(pilot()?.sp??0):0,
+  onOpenChange(open){
+    controls.setCommOpen(open)
+  },
+  onTrigger({emoteId,extra}){
+    if(!active()||session.paused)return
+    const me=pilot()
+    if(!me)return
+    const now=performance.now()
+    const ultPct=Math.max(0,Math.min(100,Math.round(extra?.ultPct??me.sp??0)))
+    const payloadExtra=emoteId==='ult'?{ultPct}:null
+    session.localEmote={emote:emoteId,extra:payloadExtra,startedAt:now,until:now+EMOTE_DURATION_MS}
+    me.emote=emoteId
+    me.emoteExtra=payloadExtra
+    me.emoteUntil=now+EMOTE_DURATION_MS
+    me.emoteElapsed=0
+    session.events.push({type:'ping',id:me.id,target:-1,x:me.x,y:me.y+2,z:me.z})
+    if(session.link){
+      session.link.sendEmote(emoteId,payloadExtra)
+    }else{
+      roomChat.pushEmote({
+        pilotId:me.id,
+        name:me.name||opts.name||t('Pilot','機師'),
+        country:me.country||null,
+        team:me.team,
+        teamTone:'self',
+        emoteId,
+        extra:payloadExtra,
+        ts:Date.now()
+      })
+    }
+  }
+})
+commWheel.setVisible(false)
+function syncMapOverlay(){
+  const open=mapZoom.open&&active()&&!session.paused
+  if(!open&&mapZoom.open)mapZoom.closeMap()
+  hudCanvas.classList.toggle('map-open',open)
+  hudCanvas.classList.toggle('map-dragging',open&&mapZoom.dragging)
+  hudCanvas.classList.toggle('map-hover-btn',open&&!!mapZoom.hoverControl)
+  controls.setOverlayOpen(open)
+  syncInviteHud()
+}
+function closeMapOverlay(relock=false){
+  if(!mapZoom.open)return
+  mapPointers.clear()
+  mapZoom.closeMap()
+  syncMapOverlay()
+  if(relock&&active()&&!session.paused&&!ui.page&&!roomChat.isOpen())controls.relock()
+}
+function toggleMapOverlay(){
+  if(!active()||session.paused||ui.page||roomChat.isOpen())return
+  if(commWheel.isOpen())commWheel.close()
+  if(displayScores){
+    displayScores=false
+    standings?.hide()
+  }
+  const me=pilot()
+  const limits=mapLimitsForState(session.state,me)
+  const opened=mapZoom.toggleMap(me,limits)
+  mapPointers.clear()
+  syncMapOverlay()
+  if(!opened)controls.relock()
+}
 const controls=input(view,{
   onIntent:input=>{
     if(session?.link&&!session.paused&&!session.finished)transmit(session,input)
   },
-  onMenu:pause,
+  onMenu(){
+    if(mapZoom.open)return closeMapOverlay(true)
+    if(roomChat.isOpen()){roomChat.close({clearInput:true});return}
+    if(commWheel.isOpen()){commWheel.close();return}
+    pause()
+  },
   onScore(show){
+    if(show&&mapZoom.open)return
     displayScores=show
     if(show&&active()&&!session.paused)standings?.show(session.state,pilot(),false,roomMeta())
     else if(!show)standings?.hide()
@@ -106,11 +224,28 @@ const controls=input(view,{
     toast(game.toggle()?t('Cockpit view','第一身駕駛艙'):t('External view','第三身視角'))
   },
   onCover(side){
+    if(controls.passiveShield)session?.link?.sendShield?.(controls.passiveShield)
     toast(t(['Left shield','Right shield','Both shields'],['左手盾','右手盾','雙手盾'])[side-1])
   },
   onShield(mask){
+    session?.link?.sendShield?.(mask)
     const label=mask?t(['Left beam shield ON','Right beam shield ON','Dual beam shields ON'],['左光束盾 開啟','右光束盾 開啟','雙光束盾 開啟'])[mask-1]:t('Beam shields OFF','光束盾 關閉')
     toast(label)
+  },
+  onChat(){
+    if(!active()||session.paused||ui.page||mapZoom.open)return
+    if(commWheel.isOpen())commWheel.close()
+    roomChat.open()
+  },
+  onComm(down){
+    if(down&&(!active()||session.paused||ui.page||mapZoom.open||roomChat.isOpen()))return
+    commWheel.handleCommKey(down)
+  },
+  onCommMove(dx,dy,e){
+    commWheel.handleCommMove(dx,dy,e)
+  },
+  onCommConfirm(){
+    commWheel.confirm()
   },
   onConsole(){
     if(!game.cockpit)return
@@ -172,6 +307,14 @@ function disconnect(){
   session?.shots?.close()
   session?.abort.abort()
   session?.link?.close()
+  mapPointers.clear()
+  mapZoom.closeMap()
+  hudCanvas.classList.remove('map-open','map-dragging','map-hover-btn')
+  roomChat.close({clearInput:true})
+  roomChat.clear()
+  roomChat.setVisible(false)
+  commWheel.close()
+  commWheel.setVisible(false)
   controls.deactivate()
   displayScores=false
   standings?.hide()
@@ -198,6 +341,13 @@ function leave(){
 function pause(chart=false){
   if(!active()||ui.page)return
   profiler.resetGap()
+  mapPointers.clear()
+  mapZoom.closeMap()
+  hudCanvas.classList.remove('map-open','map-dragging','map-hover-btn')
+  roomChat.close({clearInput:true})
+  roomChat.setVisible(false)
+  commWheel.close()
+  commWheel.setVisible(false)
   session.paused=true
   session.shots?.suspend()
   if(session.link)sound.cancelShots()
@@ -221,12 +371,21 @@ function resume(){
   delete session.pausedWeapon
   configure('volume')
   sound.unlock()
-  syncInviteHud()
+  const curLang=uiLang()
+  roomChat.setLang(curLang)
+  roomChat.setOnline(!!session.link)
+  roomChat.setVisible(!diagnostics.clean)
+  commWheel.setLang(curLang)
+  commWheel.setVisible(!diagnostics.clean)
+  session.link?.sendShield?.(controls.passiveShield)
+  syncMapOverlay()
   last=0
 }
 function toggleHud(){
   if(active()&&session.state.flight){
     diagnostics.clean=!diagnostics.clean
+    roomChat.setVisible(!diagnostics.clean)
+    commWheel.setVisible(!diagnostics.clean)
     syncInviteHud()
   }
 }
@@ -244,7 +403,12 @@ function enter(){
   session.peakPlayers=Math.max(session.peakPlayers||1,activePilotCount(session.state))
   el('hud').hidden=false
   standings?.dispose()
-  standings=scoreboard(el('board'),lang(),{onInvite:()=>inviteHud.copy('roster')})
+  standings=scoreboard(el('board'),uiLang(),{onInvite:()=>inviteHud.copy('roster')})
+  roomChat.clear()
+  roomChat.setLang(uiLang())
+  roomChat.setOnline(!!session.link)
+  roomChat.pushSystem(t('Enter: Room chat · Hold C: Comm wheel · M: Radar map','Enter 房間對話 · 長按 C 動作指令輪 · M 戰術雷達地圖'))
+  commWheel.setLang(uiLang())
   el('shade').className='in-game'
   el('hangar').hidden=true
   profiler.startSession(modeCodeOf(session),game?.q??2)
@@ -312,6 +476,20 @@ async function launch(mode,room,account,target){
     const link=await connect({
       room,role:opts.role,binding:account.binding,region,slot,signal:current.abort.signal,onClose:lost,
       onNotice(msg){if(current===session&&msg)toast(String(msg).slice(0,160))},
+      onChat(msg){
+        if(current!==session||current.abort.signal.aborted)return
+        roomChat.pushMessage({...msg,teamTone:chatTeamTone(msg.pilotId,msg.team)})
+      },
+      onEmote(msg){
+        if(current!==session||current.abort.signal.aborted)return
+        roomChat.pushEmote({...msg,teamTone:chatTeamTone(msg.pilotId,msg.team)})
+        if(msg.pilotId!==current.id){
+          const p=current.state?.players?.[msg.pilotId]
+          if(p&&!p.vacant&&!p.distant){
+            current.events.push({type:'ping',id:msg.pilotId,target:-1,x:p.x,y:p.y+2,z:p.z})
+          }
+        }
+      },
       onReady(api){
         if(current!==session||current.abort.signal.aborted)return
         current.id=api.id
@@ -357,7 +535,7 @@ function result(state,me){
   el('score').textContent=(state.rtt==null?t('AI practice','AI 練習'):modeName(state.clash?'clash':state.relay,t))+
     '　/　'+Math.floor(state.time/60)+':'+String(Math.floor(state.time%60)).padStart(2,'0')
   finalTable?.dispose()
-  finalTable=scoreboard(el('tables'),lang())
+  finalTable=scoreboard(el('tables'),uiLang())
   finalTable.show(state,me,true)
   el('results').hidden=false
   el('again').focus({preventScroll:true})
@@ -372,16 +550,117 @@ addEventListener('popstate',()=>{
     else leave()
   }else ui.clear()
 })
-addEventListener('keydown',e=>{
-  if(e.code==='KeyM'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
-    !e.target?.isContentEditable&&!e.target?.matches?.('input, textarea, select')&&session?.state?.flight&&session.state.airspace){
-    if(ui.page==='chart')ui.dismiss()
-    else if(!ui.page)pause(true)
-    else if(ui.page==='pause')ui.chart(ui.pause)
+hudCanvas.addEventListener('wheel',e=>{
+  if(!mapZoom.open||!active()||session.paused)return
+  e.preventDefault()
+  e.stopPropagation()
+  const limits=mapLimitsForState(session.state,pilot())
+  mapZoom.handleWheel(e.deltaY,e.clientX,e.clientY,mapZoom.lastLayout,limits)
+},{passive:false})
+hudCanvas.addEventListener('pointerdown',e=>{
+  if(!mapZoom.open||!active()||session.paused)return
+  if(e.pointerType==='mouse'&&e.button!==0)return
+  e.preventDefault()
+  e.stopPropagation()
+  try{hudCanvas.setPointerCapture?.(e.pointerId)}catch{}
+  mapPointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+  const limits=mapLimitsForState(session.state,pilot())
+  if(mapPointers.size===2){
+    const [p1,p2]=[...mapPointers.values()]
+    mapZoom.beginPinch(p1,p2,mapZoom.lastLayout?.viewport,limits)
+  }else if(mapPointers.size===1){
+    mapZoom.handlePointerDown(e.clientX,e.clientY,mapZoom.lastLayout)
   }
-  if(!e.repeat&&e.code==='KeyH'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey)toggleHud()
+  hudCanvas.classList.toggle('map-dragging',mapZoom.dragging)
+  hudCanvas.classList.toggle('map-hover-btn',!!mapZoom.hoverControl)
+})
+hudCanvas.addEventListener('pointermove',e=>{
+  if(!mapZoom.open||!active()||session.paused)return
+  const limits=mapLimitsForState(session.state,pilot())
+  if(mapPointers.has(e.pointerId))mapPointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+  if(mapZoom.pinching&&mapPointers.size>=2){
+    const [p1,p2]=[...mapPointers.values()]
+    mapZoom.movePinch(p1,p2,mapZoom.lastLayout?.viewport,limits)
+  }else{
+    mapZoom.handlePointerMove(e.clientX,e.clientY,mapZoom.lastLayout,limits)
+  }
+  hudCanvas.classList.toggle('map-dragging',mapZoom.dragging)
+  hudCanvas.classList.toggle('map-hover-btn',!!mapZoom.hoverControl)
+})
+function endMapPointer(e){
+  if(!mapZoom.open){mapPointers.clear();return}
+  const had=mapPointers.delete(e.pointerId)
+  if(mapZoom.pinching){
+    if(mapPointers.size<2)mapZoom.endPinch()
+    hudCanvas.classList.toggle('map-dragging',mapZoom.dragging)
+    return
+  }
+  if(!had)return
+  const me=pilot()
+  const limits=mapLimitsForState(session.state,me)
+  const res=mapZoom.handlePointerUp(e.clientX,e.clientY,mapZoom.lastLayout,me,limits)
+  if(res.action==='mapClick'&&session.state.flight&&session.state.airspace){
+    const vp=instruments.getFullMapViewport?.()
+    const picked=hitTestStop(e.clientX,e.clientY,vp,flightStops,24)
+    if(picked){
+      session.state.airspace.waypoint=picked
+      const label=Array.isArray(picked.name)?picked.name[uiLang()==='zh-HK'?1:0]:picked.name
+      toast(t('Waypoint set: ','已設定目的地：')+label)
+    }
+  }
+  if(res.action==='close'){
+    syncMapOverlay()
+    controls.relock()
+  }else{
+    hudCanvas.classList.toggle('map-dragging',mapZoom.dragging)
+    hudCanvas.classList.toggle('map-hover-btn',!!mapZoom.hoverControl)
+  }
+}
+hudCanvas.addEventListener('pointerup',endMapPointer)
+hudCanvas.addEventListener('pointercancel',endMapPointer)
+
+addEventListener('keydown',e=>{
+  if(roomChat.isOpen()){
+    if((e.code==='Escape'||e.key==='Escape')&&!e.isComposing){
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      roomChat.close({clearInput:true})
+    }
+    return
+  }
+  if(mapZoom.open&&active()&&!session.paused){
+    if(e.metaKey||e.altKey||e.isComposing)return
+    const me=pilot()
+    const limits=mapLimitsForState(session.state,me)
+    const res=mapZoom.handleKey(e.code,me,limits,mapZoom.lastLayout)
+    if(res.handled){
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+      if(res.action==='close'){
+        syncMapOverlay()
+        controls.relock()
+      }
+      return
+    }
+    if(e.code==='Enter'||e.code==='NumpadEnter'||e.code==='KeyC'||e.code==='KeyQ'||e.code==='KeyE'||e.code==='KeyF'||e.code==='Space'||e.code==='Tab'){
+      e.preventDefault()
+      e.stopPropagation()
+      e.stopImmediatePropagation()
+    }
+  }
+},true)
+addEventListener('keydown',e=>{
+  const typing=roomChat.isOpen()||e.target?.isContentEditable||e.target?.matches?.('input, textarea, select')
+  if(e.code==='KeyM'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&!typing&&active()){
+    if(ui.page==='chart')ui.dismiss()
+    else if(ui.page==='pause'){resume();toggleMapOverlay()}
+    else if(!ui.page&&!session.paused)toggleMapOverlay()
+  }
+  if(!e.repeat&&e.code==='KeyH'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!typing)toggleHud()
   if(!e.repeat&&e.code==='KeyI'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
-    !e.target?.isContentEditable&&!e.target?.matches?.('input, textarea, select')&&active()&&session.link){
+    !typing&&active()&&session.link&&!mapZoom.open){
     inviteHud.copy('hud')
   }
   if(e.code==='Escape'&&session?.finished)leave()
@@ -434,6 +713,31 @@ function battle(dt){
     cur.state=cur.frames.sample(dt,input,cur.id)
   }else if(!cur.paused)step(cur.state,[input],dt)
   const {state}=cur,me=pilot()
+  const nowMs=performance.now()
+  if(cur.localEmote){
+    if(nowMs>=cur.localEmote.until||!me.hp){
+      cur.localEmote=null
+      if(!cur.link){
+        me.emote=null;me.emoteUntil=0;me.emoteElapsed=0;me.emoteExtra=null
+      }
+    }else if(!me.emote){
+      me.emote=cur.localEmote.emote
+      me.emoteExtra=cur.localEmote.extra
+      me.emoteUntil=cur.localEmote.until
+      me.emoteElapsed=Math.max(0,(nowMs-cur.localEmote.startedAt)/1000)
+    }
+  }
+  for(let i=0;i<state.players.length;i++){
+    const p=state.players[i]
+    if(!p||p.vacant||!p.emote)continue
+    if(p.emoteUntil>0){
+      if(nowMs>=p.emoteUntil){
+        p.emote=null;p.emoteUntil=0;p.emoteElapsed=0;p.emoteExtra=null
+      }else{
+        p.emoteElapsed=Math.max(0,(EMOTE_DURATION_MS-(p.emoteUntil-nowMs))/1000)
+      }
+    }
+  }
   if(!cur.link)cur.debrief.observe(state,cur.id)
   controls.redeploy(!me.hp)
   const loss=cur.debrief.read()
@@ -447,6 +751,7 @@ function battle(dt){
     const yaw=state.clash||state.pvp?me.yaw:zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
     const pitch=state.clash||state.pvp?me.pitch:0
     controls.rearm()
+    cur.link?.sendShield?.(0)
     controls.align(yaw,pitch)
     input.yaw=yaw;input.pitch=pitch
   }
@@ -475,7 +780,7 @@ function battle(dt){
     }
   }
   Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,passiveShield:controls.passiveShield,cockpit:game.cockpit,cockpitConsole:game.console,scope:game.scope,
-    reduced:opts.reduced,online:!!cur.link,scoresOpen:displayScores,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
+    reduced:opts.reduced,online:!!cur.link,room:roomMeta(),photo:game.photo,scoresOpen:displayScores,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
     hitches:profiler.hitches50,maxSpike:profiler.maxMs})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
   profiler.markPhase(4)

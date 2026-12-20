@@ -5,7 +5,10 @@ import {createRoom} from './net.mjs'
 import {roomStub} from './network-route.mjs'
 import {getInvitation} from './options.mjs'
 import {isRegional, isRelay, validRoom} from './network-admission.mjs'
-import {hintForKey, preferredRegion, publicShards, roomShard, validShard} from './network-regions.mjs'
+import {
+  coloToCountry, hintForKey, normalizeCountry, preferredRegion, publicShards,
+  resolveCountry, roomShard, validShard
+} from './network-regions.mjs'
 
 const areas = ['apac', 'wnam', 'enam', 'weur']
 const key = 'a'.repeat(32)
@@ -89,4 +92,27 @@ test('roomStub omits locationHint only for trusted HKG ingress on v2/ apac keys'
   for (const badReq of [null, undefined, {}, { cf: null }, { cf: {} }, { cf: { colo: 'hkg' } }, { cf: { colo: 42 } }]) {
     assert.deepEqual(roomStub(badReq, env, 'v2/invite/0'), ['id:v2/invite/0', { locationHint: 'apac' }])
   }
+})
+
+test('country resolution prefers cf.country, falls back to colo mapping, and defaults to HK locally', () => {
+  assert.equal(normalizeCountry('jp'), 'JP')
+  assert.equal(normalizeCountry(' us '), 'US')
+  assert.equal(normalizeCountry('XX'), '')
+  assert.equal(normalizeCountry('T1'), '')
+  assert.equal(normalizeCountry('USA'), '')
+  assert.equal(normalizeCountry(null), '')
+
+  assert.equal(coloToCountry('HKG'), 'HK')
+  assert.equal(coloToCountry('nrt'), 'JP')
+  assert.equal(coloToCountry('TPE'), 'TW')
+  assert.equal(coloToCountry('SIN'), 'SG')
+  assert.equal(coloToCountry('LAX'), 'US')
+  assert.equal(coloToCountry('LHR'), 'GB')
+  assert.equal(coloToCountry('ZZZ'), '')
+
+  assert.equal(resolveCountry({ country: 'tw', colo: 'HKG' }, 'NRT'), 'TW')
+  assert.equal(resolveCountry({ country: 'XX', colo: 'NRT' }, 'HKG'), 'JP')
+  assert.equal(resolveCountry({ colo: 'SJC' }), 'US')
+  assert.equal(resolveCountry(null, 'TPE'), 'TW')
+  assert.equal(resolveCountry(null, null), 'HK')
 })

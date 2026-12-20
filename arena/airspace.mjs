@@ -239,8 +239,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     camera.setViewOffset(width,height,mobile?width*.077:-width*.15,mobile?height*.184:height*.012,width,height)
     camera.updateMatrixWorld()
   }
-  function draw(state,me,events,input,dt,menu,settings,view,passiveShield=0){
+  function draw(state,me,events,input,dt,menu,settings,view,passiveShield){
     const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
+    const passiveMask=passiveShield!==undefined?passiveShield:(actor?.passiveShield??0)
+    if(!menu&&actor&&passiveShield!==undefined){
+      actor.passiveShield=passiveMask
+      const slot=pose?.players?.[actor.id]
+      if(slot&&slot!==actor)slot.passiveShield=passiveMask
+    }
     renderer.info.reset()
     pacer.beginFrame(dt*1000)
     clock+=dt
@@ -259,7 +265,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const inside=!menu&&flight.cockpit&&me.hp>0&&!scopedView
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
-    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveShield)
+    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
     if(menu){
       if(!inMenu){demolition.clear();inMenu=true}

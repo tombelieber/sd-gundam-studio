@@ -5,11 +5,11 @@ import {targeting} from './targeting.mjs'
 import {drawSniperScope} from './sniper-scope.mjs'
 import {flightWarning} from './flight-warning.mjs'
 import {matchLimits} from './flight-limits.mjs'
-import {radar} from './radar.mjs'
+import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster,drawAutoHealBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
 
@@ -196,12 +196,13 @@ export function radarLayout(w,h,pad,safe,touch,flight,guard){
   return {rX,rY:top+radius,radius,right:top-safe>65?w-8:rX-radius-8}
 }
 
-export function hud(canvas){
+export function hud(canvas,mapZoom=createMapZoom()){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
   let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity
   let tracking = null
+  let lastFullMapViewport = null
   function resize(){
     layout=undefined
     const d=Math.min(2,devicePixelRatio)
@@ -216,6 +217,8 @@ export function hud(canvas){
   function clear(){
     feed.length=0
     sights.clear()
+    mapZoom.closeMap()
+    lastFullMapViewport = null
     canvas.hidden=true
     trail=1
     joined=layout=undefined
@@ -238,6 +241,7 @@ export function hud(canvas){
     joined??=t
     const age=t-joined
     const cruising=flight&&!state.pvp
+    mapZoom.step(dt,!!opts.reduced,mapZoom.lastLayout?.viewport,mapLimitsForState(state,me))
     if(!me.hp){ultReadyAt=-Infinity;prevSp=0}
     else{
       if(!cruising&&prevSp<100&&me.sp>=100)ultReadyAt=t
@@ -245,15 +249,23 @@ export function hud(canvas){
       prevSp=me.sp
     }
     g.clearRect(0,0,w,h)
-    if(opts.clean&&flight)return
+    const stop = me.hp ? course(state, track.active) : null
+    if(opts.clean&&flight){
+      if(mapZoom.open){
+        const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe:opts.safe||0,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
+        lastFullMapViewport=res?.viewport??null
+      }else lastFullMapViewport=null
+      return
+    }
     const scoped = Boolean(opts.scope && opts.scope.open > 0.45)
     if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
+    const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh})
+    if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,zh)
     if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,zh,opts.reduced)
     if(me.hp>0&&opts.cockpit&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code)
     track.draw(g,lang)
-    const stop = me.hp ? course(state, track.active) : null
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)
     g.save()
     g.textBaseline='middle'
@@ -263,7 +275,7 @@ export function hud(canvas){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
     }
     const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard)
-    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, lang, stop)
+    if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, zh?'zh-HK':'en', stop, {now:t,mapZoom,reduced:!!opts.reduced})
     let miniRosterBox = null
     if (opts.online) {
       const curCount = state.flight
@@ -329,6 +341,12 @@ export function hud(canvas){
       g.fillStyle = '#130e1c40'
       g.fillRect(0, 0, w, h)
       drawDebrief(g, w, h, me.respawn, opts.loss, zh, touch)
+      if (mapZoom.open) {
+        const res = map.drawFullMap(g, state, me, w, h, mapZoom, zh ? 'zh-HK' : 'en', { now: t, safe, stop, photo: opts.photo, reduced: !!opts.reduced, touch })
+        lastFullMapViewport = res?.viewport ?? null
+      } else {
+        lastFullMapViewport = null
+      }
       g.restore()
       return
     }
@@ -371,14 +389,28 @@ export function hud(canvas){
       fit(g,w-pad,h-pad,size,()=>weapons(g,me,zh,opts,t))
       reserve?.(0, h - pad - 104 * scale, w, pad + 104 * scale)
     }
+    if(me.hp>0&&me.autoHealing&&me.hp<me.maxHp){
+      drawAutoHealBadge(g,me,w,h,t,zh,{scale,touch,reduced:!!opts.reduced})
+    }
     if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,code,opts.reduced)
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
-    if(!touch&&!compactCockpit){
+    if(!touch&&!compactCockpit&&!mapZoom.open){
       const hintY=opts.cockpit&&opts.cockpitConsole?h*consoleTop:h-pad-106*scale
-      hints(g,w,h,pad,hintY,age,scale,flight,zh,opts,me.stow,flight&&!!state.airspace)
+      hints(g,w,h,pad,hintY,age,scale,flight,zh,opts,me.stow,true)
+    }
+    if(mapZoom.open){
+      const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
+      lastFullMapViewport=res?.viewport??null
+    }else{
+      lastFullMapViewport=null
     }
     g.restore()
   }
-  return {draw,resize,clear}
+  return {
+    draw,resize,clear,mapZoom,
+    getMinimapRect:()=>map.getMinimapRect(),
+    getFullMapLayout:()=>map.getFullMapLayout(),
+    getFullMapViewport:()=>lastFullMapViewport
+  }
 }

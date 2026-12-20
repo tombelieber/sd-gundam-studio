@@ -277,7 +277,8 @@ export function weapons(g, p, zh, opts, t = 0) {
 export function compact(g, p, zh, flight, opts, stack = false) {
   const { id, name, available } = selection(p, opts, zh)
   const low = p.hp < .27 * p.maxHp
-  const tone = low ? '#ff6255' : white
+  const healing = Boolean(p.autoHealing) && p.hp > 0 && p.hp < p.maxHp
+  const tone = low ? '#ff6255' : healing ? '#5ef2a6' : white
   if (stack) {
     glass(g, -146, 0, 146, 42, 13)
     glass(g, -146, 46, 146, 42, 13)
@@ -287,8 +288,8 @@ export function compact(g, p, zh, flight, opts, stack = false) {
     type(g, speed + ' km/h', -131, 13, 15, white, 'left')
     type(g, (zh ? '高度 ' : 'ALT ') + Math.round(5 * (p.y + 3)) + ' m', -131, 29, 13, blue, 'left')
   } else {
-    type(g, p.hp + ' HP', -132, 13, 14, tone, 'left', 48)
-    hairBar(g, -82, 10, 68, 6, p.hp / p.maxHp, tone, 'rgba(255,255,255,0.16)', low)
+    type(g, Math.round(p.hp) + (healing ? ' +' : ' HP'), -132, 13, 14, tone, 'left', 48)
+    hairBar(g, -82, 10, 68, 6, p.hp / p.maxHp, tone, 'rgba(255,255,255,0.16)', low || healing)
     type(g, zh ? '推進' : 'BOOST', -132, 29, 12, blue, 'left')
     hairBar(g, -82, 26, 68, 5, p.boost / 100, p.boost < 20 ? gold : blue, 'rgba(255,255,255,0.16)', p.boost < 20)
   }

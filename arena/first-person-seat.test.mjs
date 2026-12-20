@@ -388,3 +388,127 @@ test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume a
     assert.ok(sign * normal.x > 0.75, `${s} Guard +Z must stay strictly outward during Sigma fire gesture`)
   }
 })
+
+test('1P E guard locks forearm & shield axes forward, clears center aiming reticle, and flashes on blocked hit', () => {
+  const world = new T.Scene(), camera = new T.PerspectiveCamera(68, 16 / 9, .08, 300)
+  camera.position.set(12, 18, -24)
+  camera.rotation.set(-.08, .31, 0, 'YXZ')
+  camera.updateMatrixWorld()
+  const camInv = camera.matrixWorld.clone().invert()
+  const root = new T.Group(), bones = [], byName = {}, anchors = {}
+  const add = (name, p) => {
+    const b = new T.Bone(); b.name = name; p.add(b); byName[name] = b; bones.push(b); return b
+  }
+  const hub = add('ZGMF-X20A', root)
+  for (const s of ['R', 'L']) {
+    const elbow = add('Elbow.' + s, add('Upper arm.' + s, hub))
+    const wrist = add('Wrist.' + s, elbow)
+    wrist.position.set(0, -1.034, 0)
+    const guard = add('Guard.' + s, elbow)
+    guard.position.set(0, -.073, .229)
+    const halo = add('Halo.' + s, guard)
+    halo.position.set(0, -.281, .236)
+    halo.scale.setScalar(.0001)
+    add('Set.' + s, wrist).scale.setScalar(0)
+  }
+  root.updateMatrixWorld(true)
+  const pos = [], skin = [], weight = [], idx = []
+  bones.forEach((_, i) => {
+    pos.push(i, 0, 0, i + .1, 0, 0, i, .1, 0)
+    skin.push(i, 0, 0, 0, i, 0, 0, 0, i, 0, 0, 0)
+    weight.push(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+    idx.push(i * 3, i * 3 + 1, i * 3 + 2)
+  })
+  const geo = new T.BufferGeometry().setIndex(idx)
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(skin, 4))
+  geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4))
+  const asset = {links: bones.map(b => [b.name]), lod: [geo]}, mesh = new T.Group()
+  mesh.skeleton = new T.Skeleton(bones)
+  mesh.userData.gear = {id: 'twin', phase: 'ready', panels: {L: 0, R: 0}, draw: 1, shield: 0}
+  mesh.userData.cue = null
+  const pilot = {root, mesh, byName, anchors, asset, mat: {userData: {edgeLight: {value: new T.Vector3()}}}}
+  const fp = firstPerson(world, [asset], {pilot: () => pilot, anchor: () => null})
+  let view
+  const renderer = {autoClear: true, clearDepth(){}, render(s){view = s}}
+  const step = (ev = [], passive = 0, t = 0) => {
+    fp.update(true, pilotState(2), ev, 1 / 60, t, camera, {}, false, [], passive)
+    fp.render(renderer, camera)
+    return view
+  }
+
+  // OFF: shields and peripheral arc stay strictly hidden.
+  const off = step([], 0, 0)
+  const arc = off.getObjectByName('First person guard arc')
+  assert.equal(arc.visible, false)
+  for (const s of ['L', 'R']) {
+    const halo = off.getObjectByName('First person Halo.' + s)
+    assert.equal(halo.getObjectByName('BeamShieldField.' + s).visible, false)
+    assert.equal(halo.getObjectByName('BeamShieldRim.' + s).visible, false)
+    assert.equal(halo.getObjectByName('BeamShieldCore.' + s).visible, false)
+  }
+
+  // Active E Guard (dual): forearms & shields rise cleanly, shield normals point decisively forward (-Z),
+  // and center aiming reticle (|ndcX| < 0.35 && |ndcY| < 0.35) stays 100% unobstructed.
+  Object.assign(mesh.userData.gear, {phase: 'guard', panels: {L: 1, R: 1}, shield: 1})
+  const on = step([], 0, 0.25)
+  assert.equal(arc.visible, true)
+  assert.ok(arc.material.uniforms.strength.value > 0.7)
+  for (const s of ['L', 'R']) {
+    const sign = s === 'R' ? 1 : -1
+    const hand = part(on, 'hand ' + s)
+    const cuff = part(on, 'cuff ' + s)
+    const halo = on.getObjectByName('First person Halo.' + s)
+    const field = halo.getObjectByName('BeamShieldField.' + s)
+    const rim = halo.getObjectByName('BeamShieldRim.' + s)
+    const core = halo.getObjectByName('BeamShieldCore.' + s)
+    assert.equal(field.visible && rim.visible && core.visible, true)
+    assert.ok(field.material.uniforms.strength.value > 0.75)
+
+    // Camera-space bone local axes for Wrist & Guard & Halo
+    const wristInCam = new T.Matrix4().multiplyMatrices(camInv, hand.matrix).multiply(byName['Wrist.' + s].matrixWorld)
+    const basis = new T.Matrix3().setFromMatrix4(wristInCam)
+    const fingers = new T.Vector3(0, -1, 0).applyMatrix3(basis).normalize()
+    const shieldAxis = new T.Vector3(0, 0, -1).applyMatrix3(basis).normalize()
+    const thumb = new T.Vector3(s === 'L' ? 1 : -1, 0, 0).applyMatrix3(basis).normalize()
+    assert.ok(shieldAxis.z < -0.7, `${s} wrist shield axis must face forward (-Z), got ${shieldAxis.z}`)
+    assert.ok(fingers.z < -0.3, `${s} wrist fingers must point forward (-Z), got ${fingers.z}`)
+    assert.ok(thumb.y > 0.55, `${s} wrist thumb must point up (+Y), got ${thumb.y}`)
+
+    const guardInCam = new T.Matrix4().multiplyMatrices(camInv, cuff.matrix).multiply(byName['Guard.' + s].matrixWorld)
+    const guardN = new T.Vector3(0, 0, 1).transformDirection(guardInCam).normalize()
+    assert.ok(guardN.z < -0.7, `${s} Guard +Z emitter must face forward (-Z) on E guard, got ${guardN.z}`)
+
+    const haloInCam = new T.Matrix4().multiplyMatrices(camInv, halo.matrix)
+    const haloPos = new T.Vector3().setFromMatrixPosition(haloInCam)
+    const haloNdc = haloPos.clone().applyMatrix4(camera.projectionMatrix)
+    const wristPos = new T.Vector3().setFromMatrixPosition(wristInCam)
+    const wristNdc = wristPos.clone().applyMatrix4(camera.projectionMatrix)
+    assert.ok(sign * haloNdc.x > 0.45, `${s} shield must stay clear of center reticle X, got ndcX=${haloNdc.x}`)
+    assert.ok(haloNdc.y < -0.35, `${s} shield must stay in lower foreground below reticle, got ndcY=${haloNdc.y}`)
+    assert.ok(sign * wristNdc.x > 0.35, `${s} hand must stay clear of center reticle X, got ndcX=${wristNdc.x}`)
+  }
+
+  // Blocked hit flashes impact uniform on both forearm shields and peripheral arc.
+  const baseStrength = on.getObjectByName('First person Halo.L').getObjectByName('BeamShieldField.L').material.uniforms.strength.value
+  const blocked = step([{type: 'hit', id: 1, target: 0, blocked: 1}], 0, 0.35)
+  const hitField = blocked.getObjectByName('First person Halo.L').getObjectByName('BeamShieldField.L')
+  assert.ok(hitField.material.uniforms.impact.value > 0.9, 'blocked hit must trigger shield impact flash')
+  assert.ok(hitField.material.uniforms.strength.value > baseStrength + 0.15, 'blocked hit must boost shield glow')
+  assert.ok(arc.material.uniforms.impact.value > 0.9, 'blocked hit must pulse 1P peripheral guard arc')
+
+  // Emote wave in 1P raises right wrist cleanly above ready stance without NaN or triggering shields.
+  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: null, emoteElapsed: 0, emoting: 0})
+  const readyView = step([], 0, 0.5)
+  const readyWristY = new T.Vector3().setFromMatrixPosition(
+    new T.Matrix4().multiplyMatrices(camInv, part(readyView, 'hand R').matrix).multiply(byName['Wrist.R'].matrixWorld)
+  ).y
+  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: 'hello', emoteElapsed: 0.6, emoting: 1})
+  const waved = step([], 0, 0.6)
+  assert.equal(arc.visible, false)
+  const wavePos = new T.Vector3().setFromMatrixPosition(
+    new T.Matrix4().multiplyMatrices(camInv, part(waved, 'hand R').matrix).multiply(byName['Wrist.R'].matrixWorld)
+  )
+  assert.ok(Number.isFinite(wavePos.x) && Number.isFinite(wavePos.y) && Number.isFinite(wavePos.z))
+  assert.ok(wavePos.y > readyWristY + 0.25, `1P hello emote should lift right wrist clearly above ready (${readyWristY.toFixed(2)}), got y=${wavePos.y.toFixed(2)}`)
+})

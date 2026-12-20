@@ -1,6 +1,7 @@
 import {isPublicRoom, isFollow} from './network-admission.mjs'
 import {roomMode, modeName} from './battle-modes.mjs'
 import {routeLabels} from './network-location.mjs'
+import {playerFlagInfo, pingTone, formatPing, pingBars} from './country-flag.mjs'
 
 export function shouldShowStandings(state, me, room) {
   if (!state || !me) return false
@@ -19,6 +20,20 @@ export function formatDistance(meters, zh = false) {
   if (!Number.isFinite(meters)) return zh ? '遠處' : 'Far'
   if (meters < 1000) return Math.round(meters) + ' m'
   return (meters / 1000).toFixed(1) + ' km'
+}
+
+export function resolvePlayerPing(player, state, isMe = false) {
+  if (!player || player.bot) return null
+  if (Number.isFinite(player.ping) && player.ping >= 0) return Math.round(player.ping)
+  if (Number.isFinite(player.rttMs) && player.rttMs >= 0) return Math.round(player.rttMs)
+  if (Number.isFinite(player.rtt) && player.rtt >= 0) return Math.round(player.rtt)
+  if (isMe && Number.isFinite(state?.rtt) && state.rtt >= 0) return Math.round(state.rtt)
+  return null
+}
+
+export function resolvePlayerRegion(player, state, room, isMe = false, lang = 'en') {
+  const fallback = isMe ? (room?.edge || state?.edgeColo || '') : ''
+  return playerFlagInfo(player, {fallback, lang})
 }
 
 export function formatRoomMeta(state, room, lang = 'en') {
@@ -48,7 +63,7 @@ export function formatRoomMeta(state, room, lang = 'en') {
   return {title, kind, code, route, pilots, cap, ping}
 }
 
-export function collectRoomRoster(state, me, maxRows = 24) {
+export function collectRoomRoster(state, me, maxRows = 24, room = null, lang = 'en') {
   const active = state.players.filter(p => p && !p.vacant)
   const total = state.activeCount ?? active.length
   const pvp = !!state.pvp
@@ -57,7 +72,23 @@ export function collectRoomRoster(state, me, maxRows = 24) {
     const distant = !isMe && !!p.distant
     const dist = isMe ? 0 : distant ? Infinity : Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) * 5
     const alt = distant ? null : Math.max(0, Math.round(5 * (p.y + 3)))
-    return {player: p, isMe, distant, dist, alt}
+    const ping = resolvePlayerPing(p, state, isMe)
+    const region = resolvePlayerRegion(p, state, room, isMe, lang)
+    return {
+      player: p,
+      isMe,
+      distant,
+      dist,
+      alt,
+      ping,
+      pingText: formatPing(ping, !!p.bot),
+      pingTone: pingTone(ping, !!p.bot),
+      pingBars: pingBars(ping, !!p.bot),
+      country: region.code,
+      flag: region.flag,
+      regionLabel: region.label,
+      regionTitle: region.title
+    }
   })
   entries.sort((a, b) => {
     if (a.isMe !== b.isMe) return a.isMe ? -1 : 1
@@ -86,17 +117,18 @@ export function collectRoomRoster(state, me, maxRows = 24) {
   return {rows, total, shown: rows.length, hidden}
 }
 
-export function buildMiniRoster(state, me, {online = false, maxRows = 4, zh = false, touch = false} = {}) {
+export function buildMiniRoster(state, me, {online = false, maxRows = 4, zh = false, touch = false, room = null} = {}) {
   if (!online || !state || !me || maxRows < 0) return null
+  const lang = zh ? 'zh-HK' : 'en'
   const fallback = zh ? '機師' : 'Pilot'
   const you = zh ? '你' : 'YOU'
   let total = 0
   let rows = []
   if (state.flight) {
-    const roster = collectRoomRoster(state, me, Math.max(1, maxRows))
+    const roster = collectRoomRoster(state, me, Math.max(1, maxRows), room, lang)
     total = roster.total
     const entries = maxRows > 0 ? roster.rows.slice(0, maxRows) : []
-    rows = entries.map(({player, isMe, distant, dist}) => {
+    rows = entries.map(({player, isMe, distant, dist, ping, pingTone: pTone, country, flag, regionTitle}) => {
       const dead = !!state.pvp && player.hp <= 0
       const kills = player.kills ?? 0
       let tag, tagTone
@@ -123,7 +155,13 @@ export function buildMiniRoster(state, me, {online = false, maxRows = 4, zh = fa
         teamTone: isMe ? 'self' : state.pvp ? 'pvp' : 'ally',
         muted: (!isMe && distant) || dead,
         tag,
-        tagTone
+        tagTone,
+        country,
+        flag,
+        regionTitle,
+        ping,
+        pingText: ping != null ? formatPing(ping, false) : '',
+        pingTone: pTone
       }
     })
   } else {
@@ -144,6 +182,8 @@ export function buildMiniRoster(state, me, {online = false, maxRows = 4, zh = fa
     rows = shown.map(p => {
       const isMe = p.id === me.id
       const dead = p.hp <= 0
+      const ping = resolvePlayerPing(p, state, isMe)
+      const region = resolvePlayerRegion(p, state, room, isMe, lang)
       return {
         id: p.id,
         name: p.name || fallback + ' #' + (p.id + 1),
@@ -152,7 +192,13 @@ export function buildMiniRoster(state, me, {online = false, maxRows = 4, zh = fa
         teamTone: isMe ? 'self' : p.team === me.team ? 'ally' : 'rival',
         muted: dead,
         tag: dead ? 'KO' : isMe ? you : (p.kills ?? 0) + '/' + (p.deaths ?? 0),
-        tagTone: dead ? 'ko' : isMe ? 'self' : p.team === me.team ? 'near' : 'rival'
+        tagTone: dead ? 'ko' : isMe ? 'self' : p.team === me.team ? 'near' : 'rival',
+        country: region.code,
+        flag: region.flag,
+        regionTitle: region.title,
+        ping,
+        pingText: ping != null ? formatPing(ping, false) : '',
+        pingTone: pingTone(ping, false)
       }
     })
   }

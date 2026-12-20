@@ -169,29 +169,40 @@ export function clock(g,s,p,zh){
 
 export function armor(g,p,zh,t,trail,opts){
   const low=p.hp<.27*p.maxHp
-  const accent=low?red:p.shield>0?gold:blue
+  const healing=Boolean(p.autoHealing)&&p.hp>0&&p.hp<p.maxHp
+  const healPulse=healing?(opts?.reduced?0.85:0.6+0.4*(0.5+0.5*Math.sin(t*5.4))):0
+  const emerald='#5ef2a6'
+  const accent=low?red:healing?emerald:p.shield>0?gold:blue
   const width=248
-  const hpColor=low?red:white
+  const hpColor=low?red:healing?'#c6ffe2':white
   const boostColor=p.boost<20?gold:blue
   const side=(zh?['','左','右','雙臂']:['','L','R','L + R'])[p.guard]
   const tag=p.invuln>0?(zh?'保護中':'PROTECTED'):
     p.guard?(zh?'防守 ':'GUARD ')+side:
-    p.shield>0?(zh?'護盾 ':'SHIELD ')+p.shield.toFixed(1):p.name
+    p.shield>0?(zh?'護盾 ':'SHIELD ')+p.shield.toFixed(1):
+    healing?(zh?'+ 自動修復':'+ AUTO-HEAL'):p.name
   // Overwatch 2 / Marvel Rivals box-free hero HP anchored over sleek rounded glass bars.
-  type(g,p.hp,2,-52,40,low?red:white,'left',84,true)
+  type(g,Math.round(p.hp),2,-52,40,low?red:healing?'#d8ffea':white,'left',84,true)
   type(g,'/ '+p.maxHp,width>100?74:70,-48,16,'rgba(226,242,252,0.78)','left')
   const tagText=String(tag||'')
   if(tagText){
-    if(low||p.guard||p.shield>0||p.invuln>0){
-      glass(g,width-96,-61,96,20,10,low?'rgba(255,98,85,0.22)':'rgba(93,232,255,0.18)',low?'rgba(255,130,120,0.52)':'rgba(140,240,255,0.42)',false)
-      type(g,tagText,width-48,-51,11,low?'#ffd8d4':accent,'center',88,false)
+    if(low||p.guard||p.shield>0||p.invuln>0||healing){
+      const fill=low?'rgba(255,98,85,0.22)':healing?`rgba(24,116,74,${(0.24+0.14*healPulse).toFixed(2)})`:'rgba(93,232,255,0.18)'
+      const rim=low?'rgba(255,130,120,0.52)':healing?`rgba(94,242,166,${(0.45+0.35*healPulse).toFixed(2)})`:'rgba(140,240,255,0.42)'
+      glass(g,width-96,-61,96,20,10,fill,rim,false)
+      type(g,tagText,width-48,-51,11,low?'#ffd8d4':healing?'#b8ffda':accent,'center',88,false)
     }else{
       type(g,tagText,width,-50,14,'rgba(232,246,255,0.88)','right',120,false)
     }
   }
   const barY=-29, barH=9
   hairBar(g,0,barY,width,barH,trail,'rgba(255,188,142,0.68)','rgba(8,22,36,0.42)',false)
-  hairBar(g,0,barY,width,barH,p.hp/p.maxHp,hpColor,null,low)
+  hairBar(g,0,barY,width,barH,p.hp/p.maxHp,hpColor,null,low||healing)
+  if(healing){
+    if(g.save){g.save();g.globalAlpha=0.35+0.4*healPulse}
+    hairBar(g,0,barY,width,barH,p.hp/p.maxHp,emerald,null,true)
+    if(g.restore)g.restore()
+  }
   if(g.fillRect){
     g.fillStyle='rgba(4,14,24,0.45)'
     for(let i=1;i<10;i++)g.fillRect(Math.round(width*i/10),barY+1,1,barH-2)
@@ -200,7 +211,7 @@ export function armor(g,p,zh,t,trail,opts){
   // Soft specular edge over HP bar
   if(g.stroke){
     traceRoundRect(g,0.5,barY+0.5,width-1,barH-1,barH/2)
-    g.strokeStyle=low?'rgba(255,112,96,0.55)':'rgba(255,255,255,0.24)'
+    g.strokeStyle=low?'rgba(255,112,96,0.55)':healing?`rgba(94,242,166,${(0.45+0.35*healPulse).toFixed(2)})`:'rgba(255,255,255,0.24)'
     g.lineWidth=1
     g.stroke()
   }
@@ -213,6 +224,10 @@ export function armor(g,p,zh,t,trail,opts){
     if(g.save){g.save(); g.globalAlpha=pulse}
     hairBar(g,0,barY-4,width,2,1,red,null,true)
     if(g.restore)g.restore()
+  }else if(healing){
+    if(g.save){g.save(); g.globalAlpha=0.5+0.45*healPulse}
+    hairBar(g,0,barY-4,width,2,p.hp/p.maxHp,emerald,null,true)
+    if(g.restore)g.restore()
   }
 }
 
@@ -223,15 +238,14 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   const later=age>=6.5
   const view=opts.cockpit?(zh?'第三身':'External'):(zh?'駕駛艙':'Cockpit')
   const row=later?
-    [['Q',zh?'全彈':'Ult'],['R',zh?'換裝':'Bank'],['F',zh?'光束盾':'Shield'],['E',zh?'正面擋':'Brace'],['G',(zh?'盾 ':'Side ')+(zh?['','左','右','雙']:['','L','R','LR'])[opts.cover||1]]]:
-    [['SHIFT',zh?'推進':'Boost'],['SPACE',zh?'上升':'Up'],['CTRL / C',zh?'下降':'Down'],['V',view]]
+    [['Q',zh?'全彈':'Ult'],['R',zh?'換裝':'Bank'],['E',zh?'舉盾擋':'Guard'],['F',zh?'光束盾':'Shield'],['C',zh?'動作輪':'Comm']]:
+    [['SHIFT',zh?'推進':'Boost'],['SPACE',zh?'上升':'Up'],['CTRL',zh?'下降':'Down'],['V',view]]
   const rmbLabel=opts.weapon===5?(zh?'狙擊鏡':'Scope'):(zh?'鎖定':'Lock')
   const row2=later?
-    [['V',view],['B',zh?'外部鏡頭':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:
-    [['WASD',zh?'移動':'Move'],...(flight?[['B',zh?'切鏡':'Lens'],['H',zh?'隱藏介面':'Hide HUD']]:
-      [['RMB',rmbLabel],['LMB',zh?'攻擊':'Fire']])]
+    [['ENTER',zh?'對話':'Chat'],['M',zh?'雷達圖':'Map'],['B',zh?'切鏡':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:
+    [['WASD',zh?'移動':'Move'],...(flight?[['C',zh?'動作':'Comm'],['M',zh?'地圖':'Map']]:
+      [['RMB',rmbLabel],['LMB',zh?'攻擊':'Fire'],['M',zh?'地圖':'Map']])]
   if(opts.online)row2.push(['TAB',zh?'房間':'Room'])
-  if(chart)row2.push(['M',zh?'地圖':'Map'])
   const room=opts.cockpit?w*.6:w-676*scale-2*pad
   const size=Math.min(scale,room/340)
   if(size<.7)return

@@ -30,7 +30,7 @@
   user-select: none;
 }
 .stand-panel {
-  width: min(100%, 840px);
+  width: min(100%, 860px);
   margin-inline: auto;
   container-type: inline-size;
   text-shadow: 0 1px 6px rgba(2, 8, 18, 0.65);
@@ -227,8 +227,16 @@
   font-weight: 500;
   color: rgba(242, 248, 255, 0.92);
 }
-.stand-table tr > :first-child {width: 40%; padding-left: var(--pad); text-align: left}
-.stand-table tr > :nth-last-child(-n+2) {width: 15%}
+
+/* Team table 7-column widths: Pilot 36% + K 8% + D 8% + A 8% + DMG 14% + HEAL 14% + PING 12% = 100% */
+.stand-table tr > :first-child {width: 36%; padding-left: var(--pad); text-align: left}
+.stand-team-table tr > :nth-child(2),
+.stand-team-table tr > :nth-child(3),
+.stand-team-table tr > :nth-child(4) {width: 8%}
+.stand-team-table tr > :nth-child(5),
+.stand-team-table tr > :nth-child(6) {width: 14%}
+.stand-team-table tr > :nth-child(7) {width: 12%; padding-right: var(--pad)}
+
 .stand-table thead tr {
   background: rgba(255, 255, 255, 0.06);
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
@@ -248,6 +256,7 @@
 .stand-table thead th[data-stat="heal"] {color: #7ef2b8}
 .stand-table thead th[data-stat="range"] {color: #9de8ff}
 .stand-table thead th[data-stat="alt"] {color: #c4ecff}
+.stand-table thead th[data-stat="ping"] {color: #88f7c4}
 
 /* Semantic stat storytelling colors */
 .stand-table td.stand-stat-k {color: #ffd447; font-weight: 700}
@@ -261,6 +270,58 @@
 .stand-table td.stand-stat-alt {position: relative; color: #d6f4ff; font-weight: 600}
 .stand-table td.stand-stat-alt small {font-size: 11px; font-weight: 500; color: rgba(204, 232, 248, 0.66)}
 .stand-table td.stand-zero {color: rgba(204, 224, 240, 0.34); font-weight: 500}
+
+/* FPS color-coded PING column with signal bars */
+.stand-table td.stand-stat-ping {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.stand-ping-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+.stand-ping-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+  flex-shrink: 0;
+}
+.stand-ping-bars[hidden] {display: none}
+.stand-ping-bars i {
+  display: block;
+  width: 2.2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 0.2s ease;
+}
+.stand-ping-bars i:nth-child(1) {height: 4px}
+.stand-ping-bars i:nth-child(2) {height: 7px}
+.stand-ping-bars i:nth-child(3) {height: 10px}
+.stand-ping-bars i.is-lit {
+  background: currentColor;
+  box-shadow: 0 0 6px color-mix(in srgb, currentColor 65%, transparent);
+}
+.stand-ping-ms {
+  font-variant-numeric: tabular-nums;
+}
+.stand-stat-ping[data-ping-tone="good"] {color: #5ef2a6}
+.stand-stat-ping[data-ping-tone="warn"] {color: #ffd166}
+.stand-stat-ping[data-ping-tone="bad"] {color: #ff6b78; font-weight: 700}
+.stand-stat-ping[data-ping-tone="bot"] {
+  color: rgba(196, 214, 232, 0.52);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.stand-stat-ping[data-ping-tone="none"] {
+  color: rgba(196, 214, 232, 0.38);
+  font-weight: 500;
+}
 
 /* Proportional inline micro-bars */
 .stand-table td.stand-has-bar::after {
@@ -325,8 +386,23 @@
 .stand-pilot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
+}
+.stand-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.48));
+}
+.stand-flag:empty {display: none}
+.stand-flag-bot {
+  font-size: 13px;
+  opacity: 0.84;
 }
 .stand-name {
   overflow: hidden;
@@ -335,6 +411,7 @@
   font-size: 14px;
   font-weight: 550;
   color: rgba(248, 252, 255, 0.96);
+  min-width: 0;
 }
 .stand-out .stand-pilot {
   opacity: 0.62;
@@ -481,6 +558,23 @@
 .stand-live-title .stand-pill-ping[data-tier="high"] {color: #ffadb5}
 .stand-live-title .stand-pill-ping[data-tier="high"]::before {background: #ff6b78; box-shadow: 0 0 8px #ff6b78}
 
+.stand-invite-btn {
+  pointer-events: auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(93, 232, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(93, 232, 255, 0.45);
+  color: #dffbff;
+  font: 700 11px/1.2 -apple-system, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.stand-invite-btn.is-copied {
+  background: rgba(94, 242, 166, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(94, 242, 166, 0.56);
+  color: #a4ffd0;
+}
+
 .stand-room-scroll {
   max-height: min(58dvh, 430px);
   overflow-y: auto;
@@ -494,12 +588,21 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
-.stand-room-table tr > :first-child {width: 54%}
-.stand-room-table tr > :not(:first-child) {width: 23%; padding-right: 4px}
-.stand-room-pvp .stand-room-table tr > :first-child {width: 44%}
-.stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 14%; padding-right: 2px}
-.stand-room-pvp .stand-room-table tr > :last-child {padding-right: var(--pad)}
-.stand-room-table tr > :last-child {padding-right: var(--pad)}
+
+/* Peaceful room 4 cols: Pilot 48% + Range 18% + Alt 18% + PING 16% = 100% */
+.stand-room-table tr > :first-child {width: 48%}
+.stand-room-table tr > :nth-child(2),
+.stand-room-table tr > :nth-child(3) {width: 18%; padding-right: 4px}
+.stand-room-table tr > :nth-child(4) {width: 16%; padding-right: var(--pad)}
+
+/* PvP room 6 cols: Pilot 38% + K 9% + D 9% + DMG 14% + Range 16% + PING 14% = 100% */
+.stand-room-pvp .stand-room-table tr > :first-child {width: 38%}
+.stand-room-pvp .stand-room-table tr > :nth-child(2),
+.stand-room-pvp .stand-room-table tr > :nth-child(3) {width: 9%; padding-right: 2px}
+.stand-room-pvp .stand-room-table tr > :nth-child(4) {width: 14%; padding-right: 2px}
+.stand-room-pvp .stand-room-table tr > :nth-child(5) {width: 16%; padding-right: 2px}
+.stand-room-pvp .stand-room-table tr > :nth-child(6) {width: 14%; padding-right: var(--pad)}
+
 .stand-room-more {
   padding: 9px var(--pad) 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.11);
@@ -511,6 +614,7 @@
   text-align: center;
 }
 .stand-room-more[hidden] {display: none}
+
 @container (max-width: 520px) {
   .stand-root {--pad: 12px; --row: clamp(28px, 4.6dvh, 36px)}
   .stand-live .stand-live-title {
@@ -528,17 +632,33 @@
   .stand-banner strong {font-size: 14px}
   .stand-score {font-size: 17px}
   .stand-score em {font-size: 20px}
-  .stand-pilot {gap: 6px}
+  .stand-pilot {gap: 5px}
+  .stand-flag {font-size: 14px}
   .stand-name {font-size: 13px}
   .stand-table td {font-size: 12.5px}
+  .stand-table td.stand-stat-ping {font-size: 11.5px}
+  .stand-ping-wrap {gap: 4px}
   .stand-role-badge {width: 20px; height: 20px; border-radius: 6px}
   .stand-role {width: 10px; height: 10px}
   .stand-table thead th {font-size: 10px; letter-spacing: 0.04em}
   .stand-room {font-size: 13px}
-  .stand-room-table tr > :first-child {width: 50%}
-  .stand-room-table tr > :not(:first-child) {width: 25%}
-  .stand-room-pvp .stand-room-table tr > :first-child {width: 42%}
-  .stand-room-pvp .stand-room-table tr > :not(:first-child) {width: 14.5%}
+  .stand-team-table tr > :first-child {width: 34%}
+  .stand-team-table tr > :nth-child(2),
+  .stand-team-table tr > :nth-child(3),
+  .stand-team-table tr > :nth-child(4) {width: 8%}
+  .stand-team-table tr > :nth-child(5) {width: 15%}
+  .stand-team-table tr > :nth-child(6) {width: 14%}
+  .stand-team-table tr > :nth-child(7) {width: 13%}
+  .stand-room-table tr > :first-child {width: 44%}
+  .stand-room-table tr > :nth-child(2),
+  .stand-room-table tr > :nth-child(3) {width: 19%}
+  .stand-room-table tr > :nth-child(4) {width: 18%}
+  .stand-room-pvp .stand-room-table tr > :first-child {width: 36%}
+  .stand-room-pvp .stand-room-table tr > :nth-child(2),
+  .stand-room-pvp .stand-room-table tr > :nth-child(3) {width: 9%}
+  .stand-room-pvp .stand-room-table tr > :nth-child(4) {width: 14%}
+  .stand-room-pvp .stand-room-table tr > :nth-child(5) {width: 17%}
+  .stand-room-pvp .stand-room-table tr > :nth-child(6) {width: 15%}
 }
 @container (max-width: 420px) {
   .stand-allies, .stand-rivals, .stand-room {border-radius: 18px}
@@ -553,23 +673,49 @@
   .stand-room .stand-status {font-size: 10.5px}
   .stand-room .stand-score em {font-size: 17px}
   .stand-room .stand-score small {font-size: 11px}
-  .stand-room .stand-pilot {gap: 4px; min-width: 0}
-  .stand-room .stand-name {font-size: 11.5px}
-  .stand-room .stand-table td {font-size: 11.5px}
-  .stand-room .stand-role-badge {width: 17px; height: 17px; border-radius: 5px}
-  .stand-room .stand-role {width: 8.5px; height: 8.5px}
-  .stand-room .stand-tag:not(:empty) {padding: 1.5px 4.5px; font-size: 8px}
-  .stand-room-table thead th {font-size: 9.5px; letter-spacing: 0.01em}
-  .stand-room-table td.stand-stat-range[data-prox="near"]::before {width: 4px; height: 4px; margin-right: 3px}
-  .stand-room-pvp .stand-room-table tr > :first-child {width: 37%}
-  .stand-room-pvp .stand-room-table tr > :nth-child(2),
-  .stand-room-pvp .stand-room-table tr > :nth-child(3) {width: 11.5%; padding-right: 1px}
-  .stand-room-pvp .stand-room-table tr > :nth-child(4) {width: 17%; padding-right: 2px}
-  .stand-room-pvp .stand-room-table tr > :last-child {width: 23%; padding-right: var(--pad)}
-  .stand-room-pvp .stand-room-table td.stand-stat-range {font-size: 10.5px}
-  .stand-teams {font-size: 12px}
-  .stand-table thead th {font-size: 9.5px; letter-spacing: 0}
+  .stand-pilot {gap: 4px; min-width: 0}
+  .stand-flag {font-size: 12.5px}
+  .stand-name {font-size: 11.5px}
+  .stand-table td {font-size: 11px}
+  .stand-table td.stand-stat-ping {font-size: 10px}
+  .stand-ping-wrap {gap: 3px}
+  .stand-ping-bars {display: none}
+  .stand-stat-ping[data-ping-tone="good"] .stand-ping-ms::before,
+  .stand-stat-ping[data-ping-tone="warn"] .stand-ping-ms::before,
+  .stand-stat-ping[data-ping-tone="bad"] .stand-ping-ms::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin-right: 3px;
+    border-radius: 999px;
+    background: currentColor;
+    vertical-align: middle;
+  }
+  .stand-role-badge {width: 17px; height: 17px; border-radius: 5px}
+  .stand-role {width: 8.5px; height: 8.5px}
   .stand-tag:not(:empty) {padding: 1.5px 4.5px; font-size: 8px}
+  .stand-table thead th {font-size: 9px; letter-spacing: 0}
+  .stand-room-table td.stand-stat-range[data-prox="near"]::before {width: 4px; height: 4px; margin-right: 3px}
+  .stand-team-table tr > :first-child {width: 33%}
+  .stand-team-table tr > :nth-child(2),
+  .stand-team-table tr > :nth-child(3),
+  .stand-team-table tr > :nth-child(4) {width: 8%}
+  .stand-team-table tr > :nth-child(5) {width: 15%}
+  .stand-team-table tr > :nth-child(6) {width: 14%}
+  .stand-team-table tr > :nth-child(7) {width: 14%}
+  .stand-room-table tr > :first-child {width: 42%}
+  .stand-room-table tr > :nth-child(2) {width: 20%}
+  .stand-room-table tr > :nth-child(3) {width: 19%}
+  .stand-room-table tr > :nth-child(4) {width: 19%}
+  .stand-room-pvp .stand-room-table tr > :first-child {width: 34%}
+  .stand-room-pvp .stand-room-table tr > :nth-child(2),
+  .stand-room-pvp .stand-room-table tr > :nth-child(3) {width: 8.5%; padding-right: 1px}
+  .stand-room-pvp .stand-room-table tr > :nth-child(4) {width: 14%; padding-right: 1px}
+  .stand-room-pvp .stand-room-table tr > :nth-child(5) {width: 18%; padding-right: 2px}
+  .stand-room-pvp .stand-room-table tr > :nth-child(6) {width: 17%; padding-right: var(--pad)}
+  .stand-room-pvp .stand-room-table td.stand-stat-range {font-size: 10px}
+  .stand-teams {font-size: 12px}
   .stand-status {font-size: 10.5px}
 }
 @media (max-height: 490px) {

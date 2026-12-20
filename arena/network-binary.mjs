@@ -184,7 +184,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
     v.setUint8(off, p.id); off++
     v.setUint8(off, p.team); off++
     v.setUint8(off, p.role); off++
-    v.setUint8(off, (+!!p.bot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4)); off++
+    v.setUint8(off, (+!!p.bot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (!!p.autoHealing << 5)); off++
     v.setInt8(off, p.target); off++
     v.setUint8(off, p.weapon); off++
     v.setUint32(off, lo, true); off += 4
@@ -276,7 +276,7 @@ export function decodeBinaryFrame(data, previousDamage) {
       hp: 0, maxHp: 0, boost: 0, ammo: 0, skill: 0, sp: 0,
       weapon, target, respawn: 0, shield: 0, invuln: 0,
       dashing: !!(sf & 2), kills: 0, deaths: 0, assists: 0, damage: 0, healing: 0,
-      guard: (sf >> 2) & 3, stow: !!(sf & 16)
+      guard: (sf >> 2) & 3, stow: !!(sf & 16), autoHealing: !!(sf & 32)
     }
     for (let k = 0; k < PLAYER_NUM_KEYS.length; k++) {
       const tag = (k < 16 ? (lo >>> (k * 2)) : (hi >>> ((k - 16) * 2))) & 3

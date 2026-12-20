@@ -1,0 +1,327 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import * as T from 'three'
+import { suit } from './model.mjs'
+import { sortiePose } from './sortie-pose.mjs'
+import { poseLayers } from './locomotion-pose.mjs'
+import { flight } from './fx-flight.mjs'
+
+function makeStrikeFreedomAsset() {
+  const links = []
+  const rest = []
+  const byName = {}
+  const add = (name, parentName, p = [0, 0, 0], q = [0, 0, 0, 1], s = [1, 1, 1]) => {
+    const idx = links.length
+    const parent = parentName == null ? -1 : byName[parentName]
+    links.push([name, parent])
+    byName[name] = idx
+    rest.push({
+      p: new T.Vector3(...p),
+      q: new T.Quaternion(...q).normalize(),
+      s: new T.Vector3(...s)
+    })
+    return idx
+  }
+
+  add('ZGMF-X20A', null, [0, 0.01, -0.14])
+  add('Helmet', 'ZGMF-X20A', [0, 1.638, 0.246])
+  add('Pelvis', 'ZGMF-X20A', [0, -0.846, -0.025])
+  add('Backpack', 'ZGMF-X20A', [0, 0.3, -0.7])
+  for (const side of ['L', 'R']) {
+    const s = side === 'L' ? 1 : -1
+    add('Shoulder.' + side, 'ZGMF-X20A', [s * 1.173, 0.222, -0.056])
+    add('Upper arm.' + side, 'ZGMF-X20A', [s * 1.31, 0.047, 0.041], [-0.205, -s * 0.08, s * 0.365, 0.904])
+    add('Elbow.' + side, 'Upper arm.' + side, [0, -0.882, 0], [-0.03, s * 0.80, -s * 0.31, 0.50])
+    add('Guard.' + side, 'Elbow.' + side, [0, -0.073, 0.229])
+    add('Halo.' + side, 'Guard.' + side, [0, -0.281, 0.236], [0, 0, 0, 1], [0.0001, 0.0001, 0.0001])
+    add('Wrist.' + side, 'Elbow.' + side, [-s * 0.037, -1.051, -0.013], [0, s * 0.99, s * 0.14, 0])
+    add('Set.' + side, 'Wrist.' + side, [0, -0.239, 0.195])
+    add('Slide.' + side, 'Set.' + side, [0, 1.8, -0.2])
+    add('Clasp.' + side, 'Set.' + side, [0, 0.4, 0])
+    add('Extension.' + side, 'Set.' + side, [0, 2.2, 0])
+    add('Petal.' + side, 'Wrist.' + side, [0, -0.1, 0], [0, 0, 0, 1], [0.0001, 0.0001, 0.0001])
+    add('Bloom.' + side, 'Petal.' + side, [0, 0.1, 0], [0, 0, 0, 1], [0.0001, 0.0001, 0.0001])
+    add('Trim.' + side, 'Pelvis', [s * 0.6, 0, 0])
+    add('Binder.' + side, 'Pelvis', [s * 0.7, 0, -0.1])
+    add('Cameo.' + side, 'Binder.' + side, [0, 0, 0])
+    add('Sash.' + side, 'Pelvis', [s * 0.65, -0.2, 0.1])
+    add('Offset.' + side, 'Sash.' + side, [0, -0.52, 0])
+    add('Thigh.' + side, 'Pelvis', [s * 0.55, -0.45, 0])
+    add('Knee.' + side, 'Thigh.' + side, [0, -1.2, 0])
+    add('Ankle.' + side, 'Knee.' + side, [0, -1.3, 0])
+    add('Skirt.' + side, 'Pelvis', [s * 0.6, -0.1, 0.2])
+    add('Rear flap.' + side, 'Pelvis', [s * 0.4, -0.1, -0.3])
+    add('Dorsal.' + side, 'Backpack', [s * 0.4, 0.4, -0.2])
+    add('Leaf0.' + side, 'Dorsal.' + side, [0, 0.3, 0])
+    add('Leaf1.' + side, 'Dorsal.' + side, [0, -0.3, 0])
+    for (let i = 0; i < 4; i++) {
+      add('Fan' + i + '.' + side, i < 2 ? 'Leaf0.' + side : 'Leaf1.' + side, [0, 0.4, 0])
+      add('Plume' + i + '.' + side, 'Fan' + i + '.' + side, [0, 0.6, 0])
+      add('Veil' + i + '.' + side, 'Fan' + i + '.' + side, [0, 1.0, 0], [0, 0, 0, 1], [0, 0, 0])
+    }
+    for (let f = 1; f <= 5; f++) {
+      for (let j = 1; j <= 3; j++) {
+        add(`Finger ${f}.${j}.${side}`, j === 1 ? 'Wrist.' + side : `Finger ${f}.${j - 1}.${side}`, [0, -0.1, 0])
+      }
+    }
+  }
+
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3))
+  const clonePose = () => rest.map(v => ({ p: v.p.clone(), q: v.q.clone(), s: v.s.clone() }))
+  return {
+    links,
+    top: 3.424,
+    bottom: -4.791,
+    hasFinish: false,
+    lod: [geo, geo, geo, geo],
+    poses: { rest: clonePose(), bind: clonePose(), aim: clonePose(), fly: clonePose() },
+    motion: {}
+  }
+}
+
+function buildRig(enemy = false) {
+  globalThis.innerWidth = 1280
+  globalThis.innerHeight = 720
+  const asset = makeStrikeFreedomAsset()
+  const rig = suit(asset, enemy)
+  const pose = sortiePose(rig, asset)
+  const run = (p, frames = 20, events = []) => {
+    for (let i = 0; i < frames; i++) {
+      if (i === 0) for (const e of events) pose.event(e, p, [p], false)
+      pose.animate(p, 1 / 60, i / 60, false, 0, 0, 0, 0, 0, false)
+      pose.tick(p, 1 / 60)
+    }
+    rig.root.updateMatrixWorld(true)
+  }
+  return { asset, rig, pose, run }
+}
+
+function shieldMeshes(rig, side) {
+  const halo = rig.byName['Halo.' + side]
+  return {
+    halo,
+    field: halo.getObjectByName('BeamShieldField.' + side),
+    rim: halo.getObjectByName('BeamShieldRim.' + side),
+    core: halo.getObjectByName('BeamShieldCore.' + side)
+  }
+}
+
+function assertAllBonesFinite(rig) {
+  for (const b of rig.bones) {
+    for (const v of [b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w, b.scale.x, b.scale.y, b.scale.z]) {
+      assert.ok(Number.isFinite(v), `Bone ${b.name} has non-finite transform`)
+    }
+  }
+}
+
+test('3rd-person E guard produces an unmistakable forward guard stance and luminous forward-facing Beam Shields', () => {
+  const { rig, run } = buildRig(false)
+  const p = { id: 0, weapon: 2, guard: 0, passiveShield: 0, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420 }
+  const chaseCamPos = new T.Vector3(-2.55, 2.34, -9.18)
+
+  // OFF baseline
+  run(p, 20)
+  assertAllBonesFinite(rig)
+  const offElbowL = new T.Vector3().setFromMatrixPosition(rig.byName['Elbow.L'].matrixWorld)
+  const offUpperLQ = rig.byName['Upper arm.L'].quaternion.clone()
+  const offHaloLPos = new T.Vector3().setFromMatrixPosition(rig.byName['Halo.L'].matrixWorld)
+  for (const side of ['L', 'R']) {
+    const { halo, field, rim, core } = shieldMeshes(rig, side)
+    assert.ok(halo.scale.x < 0.002, `${side} Halo must be stowed when guard is OFF`)
+    assert.equal(field.visible || rim.visible || core.visible, false, `${side} shield layers must be hidden when OFF`)
+    assert.equal(field.material.uniforms.strength.value, 0)
+  }
+
+  // E Active Front Guard (guard = 3)
+  p.guard = 3
+  run(p, 20, [{ type: 'guard', id: 0, guard: 3 }])
+  assertAllBonesFinite(rig)
+  const onElbowL = new T.Vector3().setFromMatrixPosition(rig.byName['Elbow.L'].matrixWorld)
+  const onUpperLQ = rig.byName['Upper arm.L'].quaternion.clone()
+  const onHaloLPos = new T.Vector3().setFromMatrixPosition(rig.byName['Halo.L'].matrixWorld)
+
+  // Unmistakable arm/forearm angular & positional delta between OFF and ON
+  const armAngleDelta = offUpperLQ.angleTo(onUpperLQ)
+  const elbowShift = offElbowL.distanceTo(onElbowL)
+  const haloShift = offHaloLPos.distanceTo(onHaloLPos)
+  assert.ok(armAngleDelta > 0.55, `Expected bold Upper arm angular delta on E guard, got ${armAngleDelta.toFixed(3)} rad`)
+  assert.ok(elbowShift > 0.25, `Expected unmistakable Elbow displacement on E guard, got ${elbowShift.toFixed(3)} m`)
+  assert.ok(onElbowL.z > offElbowL.z + 0.18, `Elbow must swing boldly forward (+Z) on E guard`)
+  assert.ok(onElbowL.y > offElbowL.y + 0.12, `Elbow must lift higher (+Y) on E guard`)
+  assert.ok(haloShift > 0.5, `Expected large Halo forward projection on E guard, got ${haloShift.toFixed(3)} m`)
+
+  for (const side of ['L', 'R']) {
+    const { halo, field, rim, core } = shieldMeshes(rig, side)
+    assert.ok(halo.scale.x >= 1.4, `${side} Halo must deploy to bold 3P scale, got ${halo.scale.x}`)
+    assert.equal(field.visible && rim.visible && core.visible, true, `${side} shield field, rim & emitter core must all be visible`)
+    assert.ok(field.material.uniforms.strength.value > 0.9, `${side} shield shader strength must activate, got ${field.material.uniforms.strength.value}`)
+
+    // Beam shield normal (+Z) must face decisively FORWARD (never edge-on sideways!)
+    const pos = new T.Vector3().setFromMatrixPosition(halo.matrixWorld)
+    const normal = new T.Vector3(0, 0, 1).transformDirection(halo.matrixWorld).normalize()
+    assert.ok(normal.z > 0.85, `${side} Beam Shield normal must face boldly forward (+Z), got ${normal.toArray()}`)
+    const viewDir = pos.clone().sub(chaseCamPos).normalize()
+    const camDot = Math.abs(viewDir.dot(normal))
+    assert.ok(camDot > 0.78, `${side} Beam Shield must read broadside from 3P chase camera, got dot=${camDot.toFixed(2)}`)
+  }
+
+  // Blocked hit triggers bright impact ripple on deployed 3P shield
+  run(p, 2, [{ type: 'hit', id: 1, target: 0, amount: 60, blocked: 1 }])
+  const hitField = shieldMeshes(rig, 'L').field
+  assert.ok(hitField.material.uniforms.impact.value > 0.6, 'blocked hit must trigger 3P shield impact ripple')
+
+  // Single-arm left guard (guard = 1): L shield ON & forward, R shield OFF
+  p.guard = 1
+  run(p, 20)
+  assert.equal(shieldMeshes(rig, 'L').field.visible, true)
+  assert.ok(shieldMeshes(rig, 'L').halo.scale.x >= 1.45)
+  assert.equal(shieldMeshes(rig, 'R').field.visible, false)
+  assert.ok(shieldMeshes(rig, 'R').halo.scale.x < 0.002)
+
+  // Release E: stows cleanly back to hidden
+  p.guard = 0
+  run(p, 20)
+  for (const side of ['L', 'R']) {
+    const { halo, field, rim, core } = shieldMeshes(rig, side)
+    assert.equal(field.visible || rim.visible || core.visible, false)
+    assert.ok(halo.scale.x < 0.002)
+  }
+  rig.dispose()
+})
+
+test('3rd-person F passiveShield deploys luminous forearm Beam Shields for both ally and enemy rigs without locking weapons', () => {
+  const ally = buildRig(false)
+  const foe = buildRig(true)
+  const p = { id: 0, weapon: 2, guard: 0, passiveShield: 3, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420 }
+  ally.run(p, 20)
+  foe.run(p, 20)
+
+  for (const side of ['L', 'R']) {
+    const a = shieldMeshes(ally.rig, side)
+    const f = shieldMeshes(foe.rig, side)
+    assert.equal(a.field.visible && a.rim.visible && a.core.visible, true, `Ally passive ${side} shield must be visible in 3P`)
+    assert.ok(a.halo.scale.x >= 1.2, `Passive ${side} shield must deploy cleanly in 3P`)
+    assert.ok(a.field.material.uniforms.strength.value > 0.8)
+    const normal = new T.Vector3(0, 0, 1).transformDirection(a.halo.matrixWorld).normalize()
+    assert.ok(normal.z > 0.65, `Passive ${side} shield should angle forward-outward for 3P readability, got z=${normal.z}`)
+    // Ally uses cyan-aqua primary, enemy uses crimson-rose primary
+    assert.ok(a.field.material.uniforms.primaryColor.value.b > a.field.material.uniforms.primaryColor.value.r)
+    assert.ok(f.field.material.uniforms.primaryColor.value.r > f.field.material.uniforms.primaryColor.value.b)
+  }
+  // Toggle F OFF: cleanly hides again
+  p.passiveShield = 0
+  ally.run(p, 20)
+  for (const side of ['L', 'R']) {
+    assert.equal(shieldMeshes(ally.rig, side).field.visible, false)
+  }
+  ally.rig.dispose()
+  foe.rig.dispose()
+})
+
+test('3rd-person shield FX emits emitter glow and plasma sparks for local 3P and remote pilots, suppressed in local 1P cockpit', () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera()
+  camera.position.set(0, 8, 22)
+  const me = { id: 0, team: 0, hp: 420, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, invuln: 0, guard: 3, passiveShield: 0 }
+  const remote = { id: 1, team: 1, hp: 420, x: 6, y: 2, z: -4, vx: 4, vy: 0, vz: -2, yaw: 0, invuln: 0, guard: 0, passiveShield: 3 }
+  const state = { players: [me, remote], damageChunks: [] }
+  const sockets = {
+    '0:shieldL': new T.Vector3(0.8, 2.2, 0.9),
+    '0:shieldR': new T.Vector3(-0.8, 2.2, 0.9),
+    '1:shieldL': new T.Vector3(6.8, 4.1, -3.5),
+    '1:shieldR': new T.Vector3(5.2, 4.1, -3.5)
+  }
+  let lines = [], sprites = []
+  const engine = flight(scene, {
+    line: (a, b, w, end, tint, power) => lines.push({ a: a.clone(), b: b.clone(), power, tint }),
+    sprite: (a, w, h, tint, power) => sprites.push({ p: a.clone(), w, power, tint }),
+    ring: () => {}
+  }, (id, name) => sockets[id + ':' + name] ?? null)
+
+  // 3rd person: both local (E guard) and remote (F passive shield) emit forearm emitter flares & plasma sparks
+  engine.update(state, me, 1.2, camera, false, false)
+  assert.ok(sprites.some(s => s.p.distanceTo(sockets['0:shieldL']) < 0.01 && s.w > 0.5), 'local 3P E guard must emit shield core flare')
+  assert.ok(sprites.some(s => s.p.distanceTo(sockets['1:shieldL']) < 0.01 && s.w > 0.4), 'remote pilot F shield must emit shield core flare')
+  assert.ok(lines.length >= 10, `expected plasma spark lines from active shields, got ${lines.length}`)
+
+  // 1st person cockpit: local 3P sparks suppressed while remote pilot shield FX still renders
+  lines = []; sprites = []
+  engine.update(state, me, 1.3, camera, false, true)
+  assert.equal(sprites.some(s => s.p.distanceTo(sockets['0:shieldL']) < 0.01), false, 'local 3P shield flare must not render inside 1P cockpit')
+  assert.ok(sprites.some(s => s.p.distanceTo(sockets['1:shieldL']) < 0.01), 'remote pilot shield flare must remain visible from 1P cockpit')
+  engine.dispose()
+})
+
+test('3D Comm Wheel emote poses animate hello, salute, and all 8 OW emotes cleanly with zero NaN and instant combat/guard cancel', () => {
+  const { asset, rig, run } = buildRig(false)
+  const p = { id: 0, weapon: 2, guard: 0, passiveShield: 0, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420, emote: null, emoteElapsed: 0 }
+
+  // Neutral baseline
+  run(p, 15)
+  const neutralUpperR = rig.byName['Upper arm.R'].quaternion.clone()
+  const neutralElbowR = rig.byName['Elbow.R'].quaternion.clone()
+  const neutralWristRPos = new T.Vector3().setFromMatrixPosition(rig.byName['Wrist.R'].matrixWorld)
+
+  // Hello wave: right arm lifts high and oscillates smoothly between two time samples
+  p.emote = 'hello'
+  p.emoteElapsed = 0.55
+  run(p, 2)
+  assertAllBonesFinite(rig)
+  assert.equal(rig.mesh.userData.gear.emote, 'hello')
+  assert.ok(rig.mesh.userData.gear.emoting > 0.9)
+  const helloUpperR = rig.byName['Upper arm.R'].quaternion.clone()
+  const helloElbowT1 = rig.byName['Elbow.R'].quaternion.clone()
+  const helloWristPos = new T.Vector3().setFromMatrixPosition(rig.byName['Wrist.R'].matrixWorld)
+  assert.ok(neutralUpperR.angleTo(helloUpperR) > 0.6, 'hello emote must lift right arm boldly')
+  assert.ok(helloWristPos.y > neutralWristRPos.y + 0.15, 'hello emote must raise right wrist above neutral carry')
+
+  p.emoteElapsed = 0.90
+  run(p, 2)
+  const helloElbowT2 = rig.byName['Elbow.R'].quaternion.clone()
+  assert.ok(helloElbowT1.angleTo(helloElbowT2) > 0.15, 'hello emote must visibly wave the forearm over time')
+
+  // Salute: crisp distinct pose from both neutral and hello
+  p.emote = 'salute'
+  p.emoteElapsed = 0.70
+  run(p, 2)
+  assertAllBonesFinite(rig)
+  assert.equal(rig.mesh.userData.gear.emote, 'salute')
+  assert.ok(neutralElbowR.angleTo(rig.byName['Elbow.R'].quaternion) > 0.5, 'salute must bend right elbow sharply')
+  assert.ok(helloUpperR.angleTo(rig.byName['Upper arm.R'].quaternion) > 0.2, 'salute pose must be distinct from hello wave')
+
+  // All 8 OW emotes run cleanly without NaN
+  for (const id of ['hello', 'salute', 'thanks', 'understood', 'group', 'heal', 'ult', 'gg']) {
+    p.emote = id
+    p.emoteElapsed = 0.85
+    run(p, 2)
+    assertAllBonesFinite(rig)
+    assert.equal(rig.mesh.userData.gear.emote, id)
+    assert.ok(rig.mesh.userData.gear.emoting > 0.8)
+  }
+
+  // Raising E guard immediately cancels emote modulation
+  p.emote = 'hello'
+  p.emoteElapsed = 0.7
+  p.guard = 3
+  run(p, 3)
+  assert.equal(rig.mesh.userData.gear.emote, null)
+  assert.equal(rig.mesh.userData.gear.emoting, 0)
+  assert.equal(shieldMeshes(rig, 'L').field.visible, true)
+
+  // After releasing guard and letting panels retract, emote resumes cleanly and locomotion preserves emote arm pose
+  p.guard = 0
+  p.emote = 'salute'
+  p.emoteElapsed = 0.7
+  run(p, 12)
+  assert.equal(rig.mesh.userData.gear.emote, 'salute')
+  assert.ok(rig.mesh.userData.gear.emoting > 0.9)
+  const beforeLoco = rig.byName['Upper arm.R'].quaternion.clone()
+  const paintLoco = poseLayers(rig, asset)
+  paintLoco(p, {
+    free: 1, action: 0, release: 0, run: 1, air: 0, drive: 0.8, bank: 0.4, brake: 0.2,
+    liftOff: 0, steer: 0.3, swing: 0.8, lag: 0.2, climb: 0, height: 0
+  })
+  assert.ok(beforeLoco.angleTo(rig.byName['Upper arm.R'].quaternion) < 1e-6, 'locomotion must not overwrite active 3D emote arms')
+
+  rig.dispose()
+})
