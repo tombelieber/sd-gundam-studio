@@ -276,6 +276,8 @@ varying vec3 vTramLocal;\n` +
   const mat4 = new T.Matrix4()
 
   const wreckAt = new Array(4)
+  const respawnAt = new Array(4)
+  const scaleVec = new T.Vector3(1, 1, 1)
   const stopped = {}
 
   function update(simTime = 0, weather = null, damageChunks = null) {
@@ -298,8 +300,12 @@ varying vec3 vTramLocal;\n` +
           // A late observer sees the derailment at the same station. Keep
           // the live pose separate for the other half of the coupled train.
           wreckAt[idx]=row[3]==null ? wreckAt[idx]??t : hitTime(row,t)
+          respawnAt[idx]=undefined
           tramMotion(wreckAt[idx],lane,stopped)
-        } else wreckAt[idx]=undefined
+        } else {
+          if (wreckAt[idx]!==undefined) respawnAt[idx]=t
+          wreckAt[idx]=undefined
+        }
         tramBody(lane, wreck ? stopped.s : mPose.s, unit, bPose)
         // unit 1 outer cab (+Z) faces downhill (+T); unit 0 outer cab (+Z) faces uphill (-T).
         if (unit === 1) euler.set(bPose.pitch, bPose.yaw, 0, 'YXZ')
@@ -319,7 +325,13 @@ varying vec3 vTramLocal;\n` +
           posVec.y-=response.sink
         }
         quat.setFromEuler(euler)
-        mat4.compose(posVec, quat, one)
+        const rAt=respawnAt[idx]
+        if (rAt!==undefined) {
+          const age=t-rAt
+          if (age>=0.55||age<0) { respawnAt[idx]=undefined; scaleVec.setScalar(1) }
+          else scaleVec.setScalar(Math.max(0.001, T.MathUtils.smoothstep(age, 0, 0.55)))
+        } else scaleVec.setScalar(1)
+        mat4.compose(posVec, quat, scaleVec)
         mesh.setMatrixAt(idx, mat4)
 
         const isLeading = mPose.dwell

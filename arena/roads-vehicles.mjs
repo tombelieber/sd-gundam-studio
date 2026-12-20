@@ -53,9 +53,9 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
   const detailed=[0,1,2].map(i=>closeVehicle(i,lighting,atlas))
   const fleet=[cars,buses,rail,...detailed]
   for(const batch of fleet) group.userData.breachField?.instances(batch)
-  const wrecks=new Map()
+  const wrecks=new Map(), respawns=new Map()
   const pose={x:0,y:0,z:0,yaw:0,pitch:0,heading:1,s:0,phase:0,length:1}
-  let closeRange=24
+  let closeRange=24, lastTime=NaN
   group.add(...fleet)
 
   function draw(route,t,camera,range,damageChunks,hasRoadDamage,falls) {
@@ -107,6 +107,12 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       if (batch.count>=batch.instanceMatrix.count) continue
       frame.rotation.set(pitch,yaw,roll,'YXZ')
       frame.position.set(x,y,z)
+      const respawnStart=respawns.get(id)
+      if(respawnStart!==undefined&&!damaged){
+        const age=t-respawnStart
+        if(age>=0.5||age<0){respawns.delete(id);frame.scale.setScalar(1)}
+        else frame.scale.setScalar(Math.max(0.001,T.MathUtils.smoothstep(age,0,0.5)))
+      }else frame.scale.setScalar(1)
       frame.updateMatrix()
       if (batch===high) {
         const seed=car.offset*437.93
@@ -144,12 +150,19 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
     const range=quality===0 ? 72 : quality===1 ? 119 : 168
     const hasRoadDamage=hasDamageInRange(damageChunks,DING_TRAM_ID_BASE,VEHICLE_ID_END)
     if (!hasRoadDamage) {
-      if (wrecks.size) wrecks.clear()
+      if (wrecks.size) {
+        if (Number.isFinite(lastTime)) for (const id of wrecks.keys()) respawns.set(id,t)
+        wrecks.clear()
+      }
     } else if (wrecks.size) {
       for (const id of wrecks.keys()) {
-        if (chunkDamage(damageChunks,id)===0) wrecks.delete(id)
+        if (chunkDamage(damageChunks,id)===0) {
+          respawns.set(id,t)
+          wrecks.delete(id)
+        }
       }
     }
+    lastTime=t
     for (const b of parked) {
       const id=b.chunkId
       const row=hasRoadDamage ? damageRow(damageChunks,id) : undefined
@@ -176,6 +189,12 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       if (!frustum.intersectsSphere(sphere)) continue
       frame.rotation.set(pitch,yaw,roll,'YXZ')
       frame.position.copy(sphere.center)
+      const pRespawn=respawns.get(id)
+      if(pRespawn!==undefined&&!isWrecked){
+        const age=t-pRespawn
+        if(age>=0.5||age<0){respawns.delete(id);frame.scale.setScalar(1)}
+        else frame.scale.setScalar(Math.max(0.001,T.MathUtils.smoothstep(age,0,0.5)))
+      }else frame.scale.setScalar(1)
       frame.updateMatrix()
       const batch=pos.distanceToSquared(sphere.center)<closeRange*closeRange*1.7 ? detailed[1]:buses
       if (batch.count>=batch.instanceMatrix.count) continue

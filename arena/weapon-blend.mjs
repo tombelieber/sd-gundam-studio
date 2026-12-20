@@ -54,7 +54,7 @@ export function weaponBlend(rig,asset,studio) {
   const _haloQ=new Quaternion()
   const {mix,stage}=armTravel(n)
   const initial=capture(bones),last=capture(bones)
-  let prior='',lead='R',since=0,length=0,advance=0
+  let prior='',lead='R',since=0,length=0,advance=0,podDeploy=0,podInitialized=false
 
   // Compute an exact orthonormal bone quaternion in ZGMF-X20A body space where local -Y
   // aligns with `along` (shoulder->elbow or elbow->wrist) and local +Z aligns with `normal`
@@ -116,7 +116,7 @@ export function weaponBlend(rig,asset,studio) {
         // MX2200 beam shield face (+Z) aims ~95% straight FORWARD toward incoming fire AND reads
         // broadside-on from the 3rd-person chase camera!
         const fX=-sign*(singleGuard?0.88:0.84),fY=singleGuard?0.42:0.48,fZ=singleGuard?0.21:0.24
-        const nX=sign*(singleGuard?0.20:0.26),nY=0.08,nZ=singleGuard?0.97:0.96
+        const nX=sign*(singleGuard?0.12:0.10),nY=0.08,nZ=singleGuard?0.99:0.99
         _armY.set(uX,uY,uZ).normalize()
         _upperQ.setFromUnitVectors(_downAxis,_armY)
         armBasis(fX,fY,fZ,nX,nY,nZ,_elbowQ)
@@ -134,18 +134,19 @@ export function weaponBlend(rig,asset,studio) {
         }
         if(setNode&&w>0.12)setNode.scale.setScalar(0.0001)
         if(halo){
-          // Project MX2200 energy shield forward, higher & wider of the forearms so the twin
-          // curved cyan shields frame the Strike Freedom boldly past its wings and helmet.
-          const targetScale=singleGuard?1.62:1.52
-          halo.position.set(-sign*0.62*w,-0.36,0.236+0.96*w)
+          // Seat the authentic Studio MX2200 beam shield directly at the canonical Halo
+          // gem offset (0, -0.281, 0.236) on Guard so its central aperture aligns over the
+          // raised faceted red forearm gem with zero detachment.
+          const targetScale=singleGuard?1.48:1.38
+          halo.position.set(0,-0.281,0.236)
           halo.quaternion.identity()
           halo.scale.setScalar(Math.max(0.0001,targetScale*smoothstep(active,0.05,0.95)))
         }
       }else if(pw>0.001&&halo){
-        // Passive outer-forearm Beam Shield (F toggle): keep full weapon articulation intact
-        // while aligning Halo cleanly outward-and-forward in body space so both shields blaze
-        // unmistakably from behind (3P chase camera) and from opponents regardless of weapon pose.
-        halo.position.set(sign*0.32*pw,-0.22,0.236+0.55*pw)
+        // Passive outer-forearm Beam Shield (F toggle): keep the aperture anchored directly
+        // over the Guard red emitter gem while rotating cleanly in place to face forward-outward
+        // in body space so both shields read clearly from behind and from opponents.
+        halo.position.set(0,-0.281,0.236)
         if(halo.parent){
           body.updateMatrixWorld(true)
           body.getWorldQuaternion(_bodyQ)
@@ -156,7 +157,7 @@ export function weaponBlend(rig,asset,studio) {
         }else{
           halo.quaternion.identity()
         }
-        halo.scale.setScalar(Math.max(0.0001,1.32*smoothstep(passive,0.05,0.92)))
+        halo.scale.setScalar(Math.max(0.0001,1.24*smoothstep(passive,0.05,0.92)))
       }else if(halo){
         halo.position.set(0,-0.281,0.236)
         halo.quaternion.identity()
@@ -247,10 +248,18 @@ export function weaponBlend(rig,asset,studio) {
     const transfer=f.phase==='stow'||f.phase==='draw'
     if((!shot&&length&&(since<.5||transfer))||emitter)mix(last,14*f.dt,false,emitter)
     applyGuardStance(f)
-    if(!reduced&&shot&&f.id==='linked'&&act.elapsed>0){
-      const kick=smoothstep(act.elapsed,0,.043)*(1-smoothstep(act.elapsed,.043,.219))
-      n['ZGMF-X20A'].rotateX(-.084*kick)
-      n.Helmet.rotateX(.056*kick)
+    if(!reduced&&shot&&act.elapsed>0){
+      if(f.id==='linked'){
+        const kick=smoothstep(act.elapsed,0,.043)*(1-smoothstep(act.elapsed,.043,.219))
+        n['ZGMF-X20A'].rotateX(-.084*kick)
+        n.Helmet.rotateX(.056*kick)
+      }else if(act.weapon===4||act.weapon===7||act.weapon===8){
+        const mag=act.weapon===8?.11:act.weapon===4?.095:.075
+        const span=act.weapon===8?.28:.22
+        const kick=smoothstep(act.elapsed,0,.038)*(1-smoothstep(act.elapsed,.038,span))
+        n['ZGMF-X20A']?.rotateX(-mag*kick)
+        n.Helmet?.rotateX(mag*.62*kick)
+      }
     }
     // Xiphias 3 electromagnetic railgun barrel telescoping & linear recoil slide:
     // Keep Offset strictly collinear with Sash (0° bend). On prime, rack/extend barrel forward
@@ -272,13 +281,23 @@ export function weaponBlend(rig,asset,studio) {
       }
     }
     const haloReady=(f.id==='wings'||f.id==='burst')&&!f.guarding&&f.draw>.25&&n['ZGMF-X20A']
-    if(haloReady){
-      // Keep DRAGOON pods & Wings of Light continuously deployed from ready through fire
-      // (no intermediate retract/re-launch animation when firing from ready stance).
-      const deploy=smoothstep(f.draw,.25,.92)
+    const haloGoal=haloReady?smoothstep(f.draw,.25,.92):0
+    if(!podInitialized){
+      podDeploy=haloGoal
+      podInitialized=true
+    }else if(haloGoal>=podDeploy){
+      podDeploy=haloGoal
+    }else{
+      const retractStep=(f.dt||1/60)/(f.guarding?.18:.24)
+      podDeploy=Math.max(0,podDeploy-retractStep)
+    }
+    if(podDeploy>.001&&n['ZGMF-X20A']){
+      // Keep DRAGOON pods & Wings of Light continuously deployed from ready through fire,
+      // and smoothly arc pods outward when re-docking on guard/mid-swap to avoid torso clipping.
+      const deploy=podDeploy
       const body=n['ZGMF-X20A']
       const clock=f.clock||0
-      const firingHalo=shot&&act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
+      const firingHalo=haloReady&&shot&&act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
       // Wings of Light (Voiture Lumiere) automatically ignite whenever DRAGOON pods are detached.
       for(const v of veils)v.scale.lerp(book.salvo[v.name][2],deploy)
       // Sigma-style staggered telekinetic command gesture on DRAGOON fire in 3rd person.
@@ -297,6 +316,7 @@ export function weaponBlend(rig,asset,studio) {
       }
       body.updateMatrixWorld(true)
       body.getWorldQuaternion(_bodyQ)
+      const arcOut=Math.sin(deploy*Math.PI)*1.15
       for(const {b,row,side} of plumes){
         const [hx,hy,hz]=dragoonHalo[row]
         const bob=reduced?0:Math.sin(clock*2.2+row*1.15+side)*.14
@@ -304,7 +324,7 @@ export function weaponBlend(rig,asset,studio) {
         const podKick=firingHalo&&!reduced
           ?smoothstep(act.elapsed-delay,0,.035)*(1-smoothstep(act.elapsed-delay,.035,.26))
           :0
-        _pos.set(side*hx,hy+bob,hz-.58*podKick).applyMatrix4(body.matrixWorld)
+        _pos.set(side*(hx+(1-deploy)*arcOut),hy+bob,hz-.58*podKick-(1-deploy)*.85).applyMatrix4(body.matrixWorld)
         if(b.parent){
           _inv.copy(b.parent.matrixWorld).invert()
           _pos.applyMatrix4(_inv)
@@ -327,6 +347,8 @@ export function weaponBlend(rig,asset,studio) {
   function reset(){
     prior=''
     lead='R'
+    podDeploy=0
+    podInitialized=false
   }
   return {paint,reset}
 }

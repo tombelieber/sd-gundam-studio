@@ -108,8 +108,11 @@ export function sortiePose(rig,asset){
     const uL=n['Upper arm.L'],eL=n['Elbow.L'],wL=n['Wrist.L'],sL=n['Shoulder.L']
     const head=n.Helmet
     const hideProp=side=>{
-      const prop=n['Set.'+side]
-      if(prop&&w>.18)prop.scale.setScalar(Math.max(disabled,1-smoothstep(w,.18,.65)))
+      const scale=Math.max(disabled,1-smoothstep(w,.18,.65))
+      for(const prefix of ['Set.','Petal.','Bloom.']){
+        const prop=n[prefix+side]
+        if(prop&&w>.18)prop.scale.setScalar(scale)
+      }
     }
     switch(id){
       case 'hello':{
@@ -179,6 +182,7 @@ export function sortiePose(rig,asset){
       }
       case 'ult':{
         // Heroic Full-Burst charge stance: both arms swept back/out, chest lifted proud.
+        hideProp('L');hideProp('R')
         sL?.rotateZ(.24*w)
         sR?.rotateZ(-.24*w)
         slerpDir(uL,.82,-.24,-.48,w)
@@ -207,7 +211,10 @@ export function sortiePose(rig,asset){
   }
 
   function gear(p,act,dt,menu){
-    const next=slots[act?.weapon||p.weapon]||'twin'
+    const weaponId=act?.weapon||p.weapon
+    // Vanguard Barrier (role=1) and Medic Heal (role=2) must NOT map weapon 3 to 'wings'
+    // or deploy 8 attack DRAGOON pods.
+    const next=weaponId===3&&p.role===1?'core':weaponId===3&&p.role===2?'twin':(slots[weaponId]||'twin')
     if(!active||menu||act){active=next;travel=1}
     // A lingering shield fade cannot swallow the first authorized shot.
     const guarding=p.guard||(!act&&p.shield?3:0)

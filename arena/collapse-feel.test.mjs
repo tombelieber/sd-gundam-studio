@@ -270,3 +270,28 @@ test('demolitionEffects emits zero-alloc reused impulses for Phase 0 strain, Pha
   assert.equal(fx.impulses.length, 0)
   fx.dispose()
 })
+
+test('demolitionEffects emits impulses for non-building fractures and tree snaps', () => {
+  const scene = new Scene()
+  const camera = new PerspectiveCamera()
+  camera.position.set(0, 10, 0)
+  const fx = demolitionEffects(scene)
+  const state = createMatch('flight', 0.34)
+  const me = state.players[0]
+
+  // Tree snap fracture emits lightweight strain impulse without masonry debris
+  fx.update(state, [{ type: 'fracture', id: 0, target: 999999, weapon: 1, x: 10, y: 2, z: 0, amount: 0, blocked: 0, kind: 'tree' }], me, 1 / 60, 1, camera, false, undefined, false)
+  assert.ok(fx.impulses.some(imp => imp.kind === 'strain' && imp.mass > 0), 'tree snap should emit strain impulse')
+
+  // Dynamic vehicle / boat fracture emits impact impulse
+  const boatChunk = 210000
+  const boat = chunkById(boatChunk)
+  if (boat) {
+    camera.position.set(boat.x, boat.y + 10, boat.z + 12)
+    fx.update(state, [{ type: 'fracture', id: 0, target: boatChunk, weapon: 5, x: boat.x, y: boat.y, z: boat.z, amount: 200, blocked: 0 }], me, 1 / 60, 2, camera, false, undefined, false)
+    assert.ok(fx.impulses.some(imp => imp.kind === 'impact' && imp.mass > 100), 'boat fracture should emit impact impulse')
+  }
+
+  fx.clear()
+  fx.dispose()
+})

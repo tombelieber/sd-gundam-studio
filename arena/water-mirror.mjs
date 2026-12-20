@@ -164,9 +164,19 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     last = t
   }
 
+  function recover() {
+    active = false
+    waitingForShadows = false
+    last = -Infinity
+    lastPosition.set(0, 0, 0)
+    lastDirection.set(0, 0, 0)
+    delta.set(0, 0, 0, 0)
+    target.dispose()
+  }
+
   return {
     matrix, delta, depthRow, depth:target.depthTexture, texture:target.texture, target, warmSize,
-    get active() { return active }, update,
+    get active() { return active }, update, recover,
     dispose() { active = false; target.dispose() },
   }
 }

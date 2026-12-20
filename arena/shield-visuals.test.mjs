@@ -164,11 +164,15 @@ test('3rd-person E guard produces an unmistakable forward guard stance with auth
   assert.ok(elbowShift > 0.25, `Expected unmistakable Elbow displacement on E guard, got ${elbowShift.toFixed(3)} m`)
   assert.ok(onElbowL.z > offElbowL.z + 0.18, `Elbow must swing boldly forward (+Z) on E guard`)
   assert.ok(onElbowL.y > offElbowL.y + 0.12, `Elbow must lift higher (+Y) on E guard`)
-  assert.ok(haloShift > 0.5, `Expected large Halo forward projection on E guard, got ${haloShift.toFixed(3)} m`)
+  assert.ok(haloShift > 0.25, `Expected Halo to move cleanly forward with the Guard arm, got ${haloShift.toFixed(3)} m`)
 
   for (const side of ['L', 'R']) {
     const { halo, optical } = shieldMeshes(rig, side)
-    assert.ok(halo.scale.x >= 1.4, `${side} Halo must deploy to bold 3P scale, got ${halo.scale.x}`)
+    // Gem-aligned seating: Halo must remain strictly at canonical (0, -0.281, 0.236) on Guard
+    // so stage/iris.js's central aperture frames the raised red forearm gem with zero detachment.
+    assert.ok(halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5, `${side} Halo must seat directly over Guard red gem socket`)
+    assert.ok(halo.quaternion.angleTo(new T.Quaternion()) < 1e-5, `${side} active Halo must align flat with Guard face`)
+    assert.ok(halo.scale.x >= 1.3 && halo.scale.x <= 1.55, `${side} Halo must deploy to bold gem-aligned 3P scale, got ${halo.scale.x}`)
     assert.equal(optical.visible, true, `${side} authentic iris shield must be visible`)
     assert.ok(optical.material.uniforms.strength.value > 0.7, `${side} iris shader strength must activate, got ${optical.material.uniforms.strength.value}`)
 
@@ -188,13 +192,23 @@ test('3rd-person E guard produces an unmistakable forward guard stance with auth
   assert.ok(hitOptical.material.uniforms.seed.value > 0.6, 'blocked hit must trigger authentic 3P iris impact seed pulse')
   assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.15, 'blocked hit must boost authentic 3P iris glow')
 
-  // Single-arm left guard (guard = 1): L shield ON & forward, R shield OFF
+  // Single-arm left guard (guard = 1): L shield ON & gem-seated forward, R shield OFF
   p.guard = 1
   run(p, 20)
   assert.equal(shieldMeshes(rig, 'L').optical.visible, true)
+  assert.ok(shieldMeshes(rig, 'L').halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5)
   assert.ok(shieldMeshes(rig, 'L').halo.scale.x >= 1.45)
   assert.equal(shieldMeshes(rig, 'R').optical.visible, false)
   assert.ok(shieldMeshes(rig, 'R').halo.scale.x < 0.002)
+
+  // Single-arm right guard (guard = 2): R shield ON & gem-seated forward, L shield OFF
+  p.guard = 2
+  run(p, 20)
+  assert.equal(shieldMeshes(rig, 'R').optical.visible, true)
+  assert.ok(shieldMeshes(rig, 'R').halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5)
+  assert.ok(shieldMeshes(rig, 'R').halo.scale.x >= 1.45)
+  assert.equal(shieldMeshes(rig, 'L').optical.visible, false)
+  assert.ok(shieldMeshes(rig, 'L').halo.scale.x < 0.002)
 
   // Release E: stows cleanly back to hidden
   p.guard = 0
@@ -221,7 +235,9 @@ test('3rd-person F passiveShield deploys authentic stage/iris.js forearm Beam Sh
     assertAuthenticIrisShield(f.optical, `Enemy passive 3P ${side}`)
     assert.equal(a.optical.visible, true, `Ally passive ${side} shield must be visible in 3P`)
     assert.equal(f.optical.visible, true, `Enemy passive ${side} shield must be visible in 3P`)
-    assert.ok(a.halo.scale.x >= 1.2, `Passive ${side} shield must deploy cleanly in 3P`)
+    assert.ok(a.halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5, `Ally passive ${side} Halo must seat over Guard gem`)
+    assert.ok(f.halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5, `Enemy passive ${side} Halo must seat over Guard gem`)
+    assert.ok(a.halo.scale.x >= 1.15 && a.halo.scale.x <= 1.35, `Passive ${side} shield must deploy cleanly in 3P`)
     assert.ok(a.optical.material.uniforms.strength.value > 0.7)
     const normal = new T.Vector3(0, 0, 1).transformDirection(a.halo.matrixWorld).normalize()
     assert.ok(normal.z > 0.65, `Passive ${side} shield should angle forward-outward for 3P readability, got z=${normal.z}`)

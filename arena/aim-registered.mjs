@@ -22,7 +22,7 @@ export function aimRegistered(fleet){
     let hits=0
     for(const event of events){
       if(event.id!==p.id||!weapons.has(event.type)||event.weapon!==cue.weapon||hits>=8)continue
-      if(event.preview){targets.length=0;continue}
+      if(event.preview)continue
       if(!hits||event.type==='shot'){targets.length=0;hits=0}
       const to=points[hits++].copy(event)
       targets.push(to)
@@ -80,7 +80,7 @@ export function aimRegistered(fleet){
       // Aurora aims the detached pivots. Corona first turns the torso.
       const orbit=cue?.clip==='Aurora'
       if(orbit)clearPlumes(pilot,p,state,dt)
-      actor.pose(pilot,memo.targets,focus,quiet,memo.ready)
+      actor.pose(pilot,memo.targets,focus,quiet,memo.ready,dt)
       if(!orbit)clearPlumes(pilot,p,state,dt)
     }
     return contacts
