@@ -32,6 +32,7 @@ function predictor(tick) {
   const hX = new Float64Array(HIST_CAP)
   const hY = new Float64Array(HIST_CAP)
   const hZ = new Float64Array(HIST_CAP)
+  const cmdLog = []
   const est = {x: 0, y: 0, z: 0}
 
   function atTime(t) {
@@ -52,13 +53,38 @@ function predictor(tick) {
 
   function reset(p) {
     head = count = 0
+    cmdLog.length = 0
     local = {...p}
     errX = errY = errZ = 0
   }
 
-  function reconcile(p, lag) {
-    // A server snapshot already includes one step of this command.
-    // At low latency its end can even be ahead of the last rendered pose.
+  function reconcile(frame, p, lag) {
+    // Prefer exact ack-based input replay when both frame.ack and seq-tagged inputs exist.
+    const ack = Number.isSafeInteger(frame.ack) ? frame.ack : null
+    if (ack !== null && cmdLog.length) {
+      let drop = 0
+      while (drop < cmdLog.length && cmdLog[drop].seq <= ack) drop++
+      if (drop > 0) cmdLog.splice(0, drop)
+      if (drop > 0 || cmdLog.length) {
+        const replayed = {...p}
+        const flight = !!frame.flight
+        for (let i = 0; i < cmdLog.length; i++) {
+          const entry = cmdLog[i]
+          const steps = Math.ceil(entry.dt / tick)
+          for (let s = 0; s < steps; s++) {
+            move(replayed, entry.input, entry.dt / steps, flight, frame.damageChunks, frame.airspace)
+          }
+        }
+        if (distance(replayed, local) > 4) return reset(p)
+        errX = replayed.x - local.x
+        errY = replayed.y - local.y
+        errZ = replayed.z - local.z
+        local.boost = replayed.boost
+        local.guard = replayed.guard
+        return
+      }
+    }
+    // Fallback RTT wall-clock lookup for legacy frames without per-command seq/ack.
     const delta = tick - clamp(lag, 0, .45)
     let estimate
     if (delta <= 0) {
@@ -96,12 +122,16 @@ function predictor(tick) {
 
   return (frame, p, input, dt, stale) => {
     if (!local || !count || replaced(local, p) || stale) reset(p)
-    else if (base !== frame) reconcile(p, (frame.rtt || 0) / 1000)
+    else if (base !== frame) reconcile(frame, p, (frame.rtt || 0) / 1000)
     base = frame
     if (!p.hp || stale || !input) return p
     correct(dt, frame.damageChunks, frame.airspace)
     const steps = Math.ceil(dt / tick)
     for (let i = 0; i < steps; i++) move(local, input, dt / steps, !!frame.flight, frame.damageChunks, frame.airspace)
+    if (Number.isSafeInteger(input.seq)) {
+      cmdLog.push({seq: input.seq, input: {...input}, dt})
+      if (cmdLog.length > HIST_CAP) cmdLog.shift()
+    }
     clock += dt
     // Bound history by elapsed time as well as count. At 240 Hz a raw
     // 64-pose ring would lose the origin of a 320 ms acknowledgement.
@@ -151,6 +181,11 @@ export function smoother() {
   let receipt, offset, regular = 0, lead = 0
   const segCache = Array.from({length: MAX_SLOTS}, () => ({from: null, to: null, clear: true}))
   const segFrom = {x: 0, y: 0, z: 0}, segTo = {x: 0, y: 0, z: 0}
+  const seatRef = new Array(MAX_SLOTS).fill(null)
+  const seatTime = new Float64Array(MAX_SLOTS)
+  const extrapEnd = {x: 0, y: 0, z: 0}
+  const extrapOrigin = {x: 0, y: 0, z: 0}
+  const MAX_EXTRAP_SEC = 0.12
   // Only draw a path between actual poses. A corner, thin wall or a
   // freshly opened barrier can split a segment even when its ends fit.
   function clearSegment(a, b, damageChunks, airspace) {
@@ -169,6 +204,8 @@ export function smoother() {
       spawnAny = false
       extraSpawns = null
       for (let i = 0; i < segCache.length; i++) segCache[i].from = segCache[i].to = null
+      seatRef.fill(null)
+      seatTime.fill(0)
       tick = state.shared ? flightTick : matchTick
       cursor = state.time - 1.5 * tick
       predict = predictor(tick)
@@ -208,6 +245,18 @@ export function smoother() {
         ;(extraSpawns ??= new Map()).set(e.id, {yaw: syaw, pitch: spitch})
       }
     }
+    for (let i = 0; i < state.players.length && i < MAX_SLOTS; i++) {
+      const p = state.players[i]
+      if (!p || p.vacant || p.distant) {
+        seatRef[i] = null
+        seatTime[i] = state.time
+        continue
+      }
+      if (seatRef[i] !== p) {
+        seatRef[i] = p
+        seatTime[i] = state.time
+      }
+    }
     age = 0
     latest = state
     frames.push(state)
@@ -222,7 +271,8 @@ export function smoother() {
     const rate = clamp(1 + (target - cursor) * 4, .9, 1.1)
     cursor = clamp(cursor + dt * rate, frames[0].time, latest.time)
     while (frames.length > 2 && frames[1].time <= cursor) frames.shift()
-    if (dt > .020 || age > .055) regular = 0
+    if (age > .055) regular = 0
+    else if (dt > .020) regular = Math.max(0, regular - 5)
     // Only live seats have a known local observer. Keep a larger
     // reserve for unsynchronised views and never run out before the
     // ordinary playout cursor, even if the following packet stalls.
@@ -253,6 +303,22 @@ export function smoother() {
       if (p.id !== id) {
         const from = a.players[i], to = b.players[i]
         if (!from || !to || from.vacant || to.vacant || from.distant || to.distant) return p
+        // Bounded velocity dead-reckoning (<=120ms) when a mid/far-tier pilot
+        // holds the same snapshot across staggered 20 Hz / 6 Hz updates.
+        if (i < MAX_SLOTS && from === to && to.hp > 0 && !replaced(to, p)) {
+          const speed = Math.hypot(to.vx || 0, to.vy || 0, to.vz || 0)
+          const extra = clamp(display + Math.min(age, MAX_EXTRAP_SEC) - seatTime[i], 0, MAX_EXTRAP_SEC)
+          if (speed > 0.5 && extra > 0.001) {
+            const dx = (to.vx || 0) * extra, dy = (to.vy || 0) * extra, dz = (to.vz || 0) * extra
+            if (Math.hypot(dx, dy, dz) <= maxJump) {
+              extrapOrigin.x = to.x; extrapOrigin.y = to.y + 1.6; extrapOrigin.z = to.z
+              extrapEnd.x = to.x + dx; extrapEnd.y = to.y + 1.6 + dy; extrapEnd.z = to.z + dz
+              if (!blocked(extrapOrigin, extrapEnd, .92, latest.damageChunks, latest.airspace)) {
+                return {...p, x: to.x + dx, y: to.y + dy, z: to.z + dz}
+              }
+            }
+          }
+        }
         let fraction = k
         if (seated && k > 0 && k < 1 && distance(from, to) > .001 &&
             !clearSegment(from, to, a.damageChunks, a.airspace)) fraction = 1

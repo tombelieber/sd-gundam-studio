@@ -17,7 +17,7 @@ function tap(context, sink) {
   return {high, low, beam, trim, end: -1}
 }
 
-export const weapons = new Set(['shot','rails','core','burst','linked','missile','remoteGun','sidearm','repeatLeft','repeater'])
+export const weapons = new Set(['shot','rails','core','burst','linked','sniperShot','missile','remoteGun','sidearm','repeatLeft','repeater'])
 
 export function reflections(context, sink) {
   const pool = []
@@ -65,10 +65,13 @@ export function reflections(context, sink) {
         echo.buffer = buffer
         echo.playbackRate.value = pitch
         echo.connect(channel.high)
+        channel.low.frequency.cancelScheduledValues?.(onset)
         channel.low.frequency.setValueAtTime(ray.hz, start)
         channel.ray = ray
         channel.start = start
+        channel.beam.pan.cancelScheduledValues?.(onset)
         channel.beam.pan.setValueAtTime(ray.pan, onset)
+        channel.trim.gain.cancelScheduledValues?.(onset)
         channel.trim.gain.setValueAtTime(power, start)
         channel.trim.gain.setTargetAtTime(0, start + tail*.34, tail*.105)
         echo.start(start, 0, tail*pitch)

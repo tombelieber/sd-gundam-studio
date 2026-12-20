@@ -2,7 +2,7 @@ import { arsenal } from './arsenal.mjs'
 import { clashSite } from './clash-site.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
-import { center, face, impact, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
+import { aimPoint, center, face, impact, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
 import {
   SNIPER_CHARGE_DURATION,
   SNIPER_REVEAL_DURATION,
@@ -51,6 +51,7 @@ export function arm(p, now = 0) {
   p[gun] = {
     selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
     pending: null, salvo: null, brokenUntil: 0, ping: false, nextPing: 0,
+    fireBuffer: 0, fireBufferWeapon: p.weapon, lastFire: false,
     lastCombatAt: now, outOfCombatSec: 0, healDelayRemaining: autoHealDelay,
     contributors: new Map()
   }
@@ -166,7 +167,7 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false) {
   } else {
     q = trace(state, p, reach)
   }
-  let at = q ? center(q) : impact(p, reach, state.damageChunks, state.airspace)
+  let at = q ? aimPoint(state, p, q) : impact(p, reach, state.damageChunks, state.airspace)
   const stop=contact(state, impacts, p, weapon, origin, at, 1, 1, !!q)
   if (stop) { at=stop; q=null; crit=false }
   const s = sniperStateOf(p, true)
@@ -258,6 +259,16 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   p.yaw = input.yaw ?? p.yaw
   p.pitch = input.pitch ?? p.pitch
   const trigger = posture(state, p, input, g)
+  const fireEdge = trigger && !g.lastFire
+  g.lastFire = !!trigger
+  g.fireBuffer = Math.max(0, (g.fireBuffer || 0) - dt)
+  if (p.stow || p.guard === 3 || g.selected !== g.fireBufferWeapon) {
+    g.fireBuffer = 0
+  } else if (fireEdge && g.cooldown > 1e-8 && g.cooldown <= 0.10) {
+    g.fireBuffer = 0.10
+    g.fireBufferWeapon = g.selected
+  }
+  const wantsFire = trigger || (g.fireBuffer > 0 && !p.stow && p.guard !== 3 && g.selected === g.fireBufferWeapon)
   const scoping = isSniperActive(p, input)
   s.scoping = scoping
   if (scoping) {
@@ -271,7 +282,7 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   ) {
     s.charge = 0
   }
-  g.ready = trigger && g.cooldown <= 1e-8 && p.ammo >= arsenal[p.weapon].cost &&
+  g.ready = wantsFire && g.cooldown <= 1e-8 && p.ammo >= arsenal[p.weapon].cost &&
     (p.weapon !== 3 || !p.skill) && (p.weapon !== 4 || p.sp >= 100)
   if (g.ready) p.invuln = 0
 }
@@ -319,6 +330,7 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
   // discharge tick. Guarding or stowing can cancel it before ammo is spent.
   const combo = g.pending?.combo
   g.pending = null
+  g.fireBuffer = 0
   g.cooldown = scopedShot ? SNIPER_SCOPED_RECOVERY : spec.recovery
   p.ammo -= spec.cost
   if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)

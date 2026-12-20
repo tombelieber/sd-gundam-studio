@@ -131,6 +131,8 @@ export function createWorldDamage(storage, room, env) {
   let nextRepairAt = 0
   let lastRows = []
   const touched = new Map() // chunkId -> last damaged/repaired anchor ms
+  const scratchPrevMap = new Map()
+  const scratchSeen = new Set()
 
   function ensureSchema() {
     if (schemaReady) return true
@@ -192,22 +194,26 @@ export function createWorldDamage(storage, room, env) {
   // Called in-memory after simulation impacts; NEVER writes storage on tick.
   function noteDamage(damageChunks, now) {
     if (!worldId || damageChunks === lastRows) return false
-    const prevMap = new Map()
-    for (const row of lastRows) prevMap.set(row[0],row)
+    scratchPrevMap.clear()
+    for (let i = 0; i < lastRows.length; i++) {
+      const row = lastRows[i]
+      scratchPrevMap.set(row[0], row)
+    }
     let changed = false
-    const seen = new Set()
+    scratchSeen.clear()
     for (let i = 0; i < damageChunks.length; i++) {
-      const [id, dmg] = damageChunks[i]
-      seen.add(id)
-      const previous = prevMap.get(id)
+      const row = damageChunks[i]
+      const id = row[0], dmg = row[1]
+      scratchSeen.add(id)
+      const previous = scratchPrevMap.get(id)
       const prevDmg = previous?.[1] ?? 0
-      if (dmg !== prevDmg || previous?.[2] !== damageChunks[i][2]) {
+      if (dmg !== prevDmg || previous?.[2] !== row[2]) {
         changed = true
         if (dmg >= prevDmg || !touched.has(id)) touched.set(id, now)
       }
     }
-    for (const id of prevMap.keys()) {
-      if (!seen.has(id)) {
+    for (const id of scratchPrevMap.keys()) {
+      if (!scratchSeen.has(id)) {
         touched.delete(id)
         changed = true
       }

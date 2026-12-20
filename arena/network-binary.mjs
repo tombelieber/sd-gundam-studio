@@ -23,10 +23,12 @@ const EVENT_TYPES = [
 ]
 const EVENT_CODE = new Map(EVENT_TYPES.map((name, idx) => [name, idx]))
 const EVENT_EXTRA_KEYS = [
-  'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard'
+  'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard',
+  'crit', 'scoped', 'charge'
 ]
 // Float32 for continuous spatial fields (< 0.0001 precision around [-1000,1000]), uint/int for integers.
 const EVENT_FLOAT_MASK = (1 << 2) | (1 << 3) | (1 << 4)
+const EVENT_BOOL_MASK = (1 << 11) | (1 << 12)
 const PLAYER_NUM_KEYS = [
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch',
   'hp', 'maxHp', 'boost', 'ammo', 'skill', 'sp',
@@ -225,7 +227,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
       if (!(mask & (1 << k))) continue
       const val = e[EVENT_EXTRA_KEYS[k]]
       if (EVENT_FLOAT_MASK & (1 << k)) v.setFloat32(off, val, true)
-      else v.setInt32(off, val, true)
+      else v.setInt32(off, (EVENT_BOOL_MASK & (1 << k)) ? (val ? 1 : 0) : val, true)
       off += 4
     }
   }
@@ -304,7 +306,11 @@ export function decodeBinaryFrame(data, previousDamage) {
     const ev = { type }
     for (let k = 0; k < EVENT_EXTRA_KEYS.length; k++) {
       if (!(mask & (1 << k))) continue
-      ev[EVENT_EXTRA_KEYS[k]] = (EVENT_FLOAT_MASK & (1 << k)) ? v.getFloat32(off, true) : v.getInt32(off, true)
+      ev[EVENT_EXTRA_KEYS[k]] = (EVENT_FLOAT_MASK & (1 << k))
+        ? v.getFloat32(off, true)
+        : (EVENT_BOOL_MASK & (1 << k))
+          ? Boolean(v.getInt32(off, true))
+          : v.getInt32(off, true)
       off += 4
     }
     events[i] = ev

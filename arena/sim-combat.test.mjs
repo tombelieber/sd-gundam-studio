@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { autoHealDelay, autoHealRate, createMatch, join, pickTarget, step } from './sim.mjs'
+import { autoHealDelay, autoHealRate, createMatch, join, pickTarget, setPilotLag, step } from './sim.mjs'
 import { decodeBinaryFrame, decodeFrame, decodeOpenWorldFrame, encodeBinaryFrame, encodeFrame, encodeOpenWorldFrame } from './network-wire.mjs'
 import { encodePilotName, encodePilotSlice } from './network-binary-ow.mjs'
 
@@ -292,4 +292,72 @@ test('out-of-combat auto-heal waits 10s, heals smoothly up to maxHp, resets on c
   step(s, inputs, 2)
   assert.equal(q.hp, 0)
   assert.equal(q.autoHealing, false)
+})
+
+test('server lag compensation rewinds moving targets cleanly at 80-120ms RTT on 30Hz and 60Hz', () => {
+  for (const [mode, dt, rttMs] of [['relay', 1 / 30, 120], ['pvp', 1 / 60, 100]]) {
+    const s = createMatch(mode, 0.2)
+    const p = join(s, 0, 0, 'Shooter')
+    const q = join(s, mode === 'pvp' ? 1 : 5, 0, 'Runner')
+    for (const a of s.players) {
+      if (a !== p && a !== q) Object.assign(a, { x: 400, y: 120, z: 400, invuln: 0 })
+    }
+    Object.assign(p, { x: 0, y: 30, z: 0, yaw: 0, pitch: 0, invuln: 0, weapon: 2, ammo: 12 })
+    Object.assign(q, { x: -12, y: 30, z: -40, yaw: Math.PI / 2, pitch: 0, invuln: 0, vx: 60, vy: 0, vz: 0 })
+    const moveInputs = s.players.map(() => ({}))
+    moveInputs[q.id] = { mx: 0, mz: 1, yaw: Math.PI / 2, pitch: 0, boost: true }
+    const interpMs = mode === 'pvp' ? 25 : 33
+    const lagSec = Math.min(0.18, (rttMs / 2 + interpMs) / 1000)
+    const totalTicks = Math.round(0.3 / dt)
+    const sampleTick = totalTicks - Math.round(lagSec / dt)
+    let pastX = q.x
+    for (let i = 0; i < totalTicks; i++) {
+      step(s, moveInputs, dt)
+      if (i === sampleTick) pastX = q.x
+    }
+    assert.ok(Math.abs(q.x - pastX) > 3.5, `runner moved far enough (${Math.abs(q.x - pastX).toFixed(2)}u)`)
+    const aimYaw = Math.atan2(pastX - p.x, -(q.z - p.z))
+    const aimPitch = Math.atan2(q.y - p.y, Math.hypot(pastX - p.x, q.z - p.z))
+    const beforeHp = q.hp
+    // Without lag comp, aiming at where the runner was `lagSec` ago misses.
+    const missInputs = s.players.map(() => ({}))
+    missInputs[p.id] = { weapon: 2, fire: true, yaw: aimYaw, pitch: aimPitch }
+    missInputs[q.id] = moveInputs[q.id]
+    setPilotLag(s, p.id, 0)
+    step(s, missInputs, dt)
+    assert.equal(q.hp, beforeHp, `${mode} without lag comp misses moving target`)
+
+    // Wait cooldown & re-run crossing with server RTT lag compensation enabled.
+    setPilotLag(s, p.id, rttMs, interpMs)
+    step(s, s.players.map(() => ({})), 0.35)
+    p.ammo = 12
+    Object.assign(q, { x: -12, y: 30, z: -40, vx: 60, vy: 0, vz: 0 })
+    let aimPastX = q.x
+    for (let i = 0; i < totalTicks; i++) {
+      step(s, moveInputs, dt)
+      if (i === sampleTick) aimPastX = q.x
+    }
+    const hitYaw = Math.atan2(aimPastX - p.x, -(q.z - p.z))
+    const hitPitch = Math.atan2(q.y - p.y, Math.hypot(aimPastX - p.x, q.z - p.z))
+    const shotInputs = s.players.map(() => ({}))
+    shotInputs[p.id] = { weapon: 2, fire: true, yaw: hitYaw, pitch: hitPitch }
+    shotInputs[q.id] = moveInputs[q.id]
+    step(s, shotInputs, dt)
+    assert.ok(q.hp < beforeHp, `${mode} @ ${rttMs}ms RTT lag comp hits moving target`)
+  }
+})
+
+test('100ms fire input buffer fires on the tick cooldown clears after early tap release', () => {
+  const s = createMatch('pvp', 0.2)
+  const p = join(s, 0, 0, 'Tapper')
+  Object.assign(p, { x: 0, y: 30, z: 0, invuln: 0, weapon: 2, ammo: 12 })
+  step(s, [{ weapon: 2, fire: true }], 1 / 60)
+  assert.equal(p.ammo, 11)
+  // Step until ~0.06s remains on weapon 2 cooldown (recovery ~0.2s -> wait 0.14s)
+  step(s, [{}], 0.14)
+  assert.equal(p.ammo, 11)
+  // Tap and immediately release during the last 100ms of cooldown.
+  step(s, [{ weapon: 2, fire: true }], 1 / 60)
+  step(s, [{ weapon: 2, fire: false }], 0.08)
+  assert.equal(p.ammo, 10, 'buffered tap discharged once cooldown cleared')
 })

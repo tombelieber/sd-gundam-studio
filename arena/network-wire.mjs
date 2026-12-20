@@ -154,7 +154,8 @@ const playerKeys = [
 ]
 const round = value => typeof value === 'number' ? Math.round(value * 1000) / 1000 : value
 const eventKeys = [
-  'type', 'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard'
+  'type', 'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard',
+  'crit', 'scoped', 'charge'
 ]
 
 function unpackRow(keys, values) {

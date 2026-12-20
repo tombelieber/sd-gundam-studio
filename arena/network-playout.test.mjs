@@ -70,3 +70,32 @@ test('continuous jitter, a growing queue and low refresh suppress the early view
     }
   }
 })
+
+test('stale mid/far-tier pilots extrapolate up to 120ms via velocity without teleporting', () => {
+  const s = smoother()
+  const runner = { id: 1, team: 1, hp: 420, name: 'Far', deaths: 0, role: 0, bot: false,
+    x: 0, y: 20, z: 0, vx: 60, vy: 0, vz: 0, yaw: 0, pitch: 0 }
+  const self = { id: 0, team: 0, hp: 420, name: 'Me', deaths: 0, role: 0, bot: false,
+    x: 0, y: 20, z: 260, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 }
+  // Initial snapshot sets runner ref.
+  s.push({ time: 0, shared: true, pvp: true, players: [self, runner], winner: null, events: [] }, 0)
+  // Next 6 frames keep the EXACT same runner object reference (6 Hz far-tier delta).
+  for (let i = 1; i <= 6; i++) {
+    const t = i / 60
+    s.push({ time: t, shared: true, pvp: true, players: [{ ...self }, runner], winner: null, events: [] }, t * 1000)
+    const view = s.sample(1 / 60, null, 0)
+    assert.ok(view.players[1].x > 0, `tick ${i} extrapolated smoothly`)
+    assert.ok(view.players[1].x <= 60 * 0.12 + 0.01, `tick ${i} capped at 120ms`)
+  }
+})
+
+test('single frame hitch decays regular softly instead of collapsing to zero', () => {
+  const {send, draw} = pair()
+  for (let i = 0; i < 200; i++) {
+    if (i % 2 === 0) send(i / 2)
+    // One 26ms render hitch at frame 150 should not wipe out the early reserve.
+    const dt = i === 150 ? 0.026 : 1 / 60
+    const {early, normal} = draw(dt)
+    if (i === 165) assert.ok(early > normal + 0.004, 'early view recovers within ~5 ticks after a single 26ms hitch')
+  }
+})

@@ -8,7 +8,7 @@ import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
 // an explosion at the victim; incoming damage should indicate the attacker.
 const level = {
   shot: .31, slash: .4, missile: .45, burst: .42, shield: .42, heal: .4,
-  dash: .32, land: .28, kill: .58, hit: .38, spawn: .32, guard: .43
+  dash: .32, land: .28, kill: .58, hit: .38, spawn: .32, guard: .43, prime: .26
 }
 const fireLevel = {
   shot: .33, sidearm: .32, linked: .37, rails: .38, core: .41,
@@ -36,7 +36,7 @@ export function passing(state, me, camera) {
   if (!me?.hp || !state || state.winner != null) return null
   let gain = 0, source
   for (const p of state.players) {
-    if (!p?.hp || p.team === me.team) continue
+    if (!p?.hp || p.distant || p.team === me.team) continue
     const speed = Math.hypot(p.vx, p.vy, p.vz)
     if (speed <= 14) continue
     const distance = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z)
@@ -122,7 +122,7 @@ export function cues(mix) {
       const shielded = !!strike.blocked
       const gain = shielded ? .39 + force * .08 : .48 + force * .12
       const sniperStrike = strike.weapon === 5 && (strike.crit || (strike.amount ?? 0) >= 170)
-      const delay = !fired || sniperStrike ? 0 : strike.weapon === 1 ? .038 : .022
+      const delay = 0
       const barrier = shielded && target?.shield > 0 && !target?.guard
       const pitch = shielded
         ? (barrier ? .94 : 1.04) * drift(.032)
@@ -131,10 +131,10 @@ export function cues(mix) {
       lastContactBlocked = shielded
       sound(impact(strike), gain, .061, direction, pitch, 'contact', 'contact', delay)
       if (!shielded && strike.weapon === 5 && (strike.crit || (strike.amount ?? 0) >= 280)) {
-        sound('sniperCrit', .58, .08, direction * .5, drift(.018), 'contact', 'sniperCrit', delay)
+        sound('sniperCrit', .58, .08, direction * .5, drift(.018), 'contact', 'sniperCrit', 0)
       }
     }
-    if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', strike ? .073 : 0)
+    if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', 0)
     // The tactile snap is immediate. The second, positional wave travels
     // back from the struck armour. A blocked shot never tears the hull.
     const hit = kill ?? strike
@@ -181,6 +181,15 @@ export function cues(mix) {
       if (state.players[id]?.team === me.team) {
         const {pan} = hearing(event, me, camera)
         sound('ping', .24, .28, pan * .68, target >= 0 ? 1.16 : 1)
+      }
+      return
+    }
+    if (type === 'emote') {
+      const sameTeam = state.players[id]?.team === me.team
+      const socialPvp = !!state.pvp && (event.emote === 'hello' || event.emote === 'gg' || event.emote === 'salute' || event.emote === 'thanks')
+      if (sameTeam || socialPvp) {
+        const {pan} = hearing(state.players[id] ?? event, me, camera)
+        sound('ping', .18, .35, pan * .5, event.emote === 'gg' ? 1.25 : 1.08, 'ui', 'emote-' + id)
       }
       return
     }
@@ -240,13 +249,19 @@ export function cues(mix) {
     const [name, , bias] = gun
     if (name === 'shot') hand = event.hand === 1 ? 1 : event.hand === 2 ? -1 : -hand
     const pan = name === 'shot' ? hand * .24 : name === 'slash' ? -.3 : bias
-    const pitch = name === 'slash' ? .97 : name === 'backhand' ? 1.04 : name === 'scythe' ? .93 :
-      name === 'remoteGun' ? 1 : drift(.048)
+    const pitch = name === 'slash' ? .97 * drift(.05)
+      : name === 'backhand' ? 1.04 * drift(.05)
+      : name === 'scythe' ? .93 * drift(.05)
+      : name === 'remoteGun' ? drift(.05)
+      : drift(.048)
     const continued = name === 'shot' && now - lastRound < .4
     lastRound = name === 'shot' ? now : -1
     const voice = continued ? hand < 0 ? 'repeatLeft' : 'repeater' : name
+    const cooldownKey = name === 'sidearm'
+      ? (event.weapon === 9 ? 'sidearmR' : event.weapon === 10 ? 'sidearmL' : 'sidearm')
+      : name
     roundSeq = event.preview ? event.seq : undefined
-    sound(voice, fireLevel[name] ?? level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', name, 0, false, roundSeq)
+    sound(voice, fireLevel[name] ?? level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', cooldownKey, 0, false, roundSeq)
   }
 
   // Rank competing cues of the same type before reserving a field voice.
@@ -258,31 +273,47 @@ export function cues(mix) {
     if (type === 'hit' && (target === me.id || id === me.id)) return
     if (id === me.id || (type === 'kill' && target === me.id)) return
     if (type === 'guard' && !event.guard) return
+    if (type === 'prime' && !arsenal[event.weapon]?.windup) return
     const impact = type === 'hit' || type === 'kill'
     const origin = impact ? event : state.players[id] ?? event
-    if ((type === 'shot' || type === 'burst') && target !== me.id && origin.team !== me.team) {
+    if ((type === 'shot' || type === 'burst' || type === 'missile') && target !== me.id && origin.team !== me.team) {
       const closest = flyby(origin, event, me)
       if (closest) {
         const near = hearing(closest, me, camera)
         sound('flyby', .27 - near.distance * .032, .22, near.pan, drift(.09), 'pilot')
       }
     }
-    const {pan, gain, distance} = hearing(origin, me, camera)
+    const {pan, gain: baseGain, distance} = hearing(origin, me, camera)
     const sniperShot = type === 'shot' && event.weapon === 5 && (event.scoped || event.hand === 3)
-    if (distance > (sniperShot ? 360 : impact && type === 'hit' ? 16 : 100)) return
+    const gain = sniperShot ? 1 / (1 + (distance / 180) ** 1.15) : baseGain
+    if (distance > (sniperShot ? 850 : impact && type === 'hit' ? 16 : 100)) return
     const threat = target === me.id && state.players[id]?.team !== me.team
-    const scale = type === 'hit' ? .2 : type === 'kill' ? .57 : threat ? .62 :
-      state.players[id]?.team === me.team ? .24 : .38
+    const scale = type === 'hit' ? .2 : type === 'kill' ? .57 : type === 'prime' ? .32 : threat ? .62 :
+      state.players[id]?.team === me.team ? .24 : (sniperShot ? .52 : .38)
     const volume = gain * level[type] * scale
     const rank = volume + (threat ? .4 : 0)
-    const threshold = threat ? .008 : type === 'hit' ? .052 : type === 'kill' ? .018 : .032
-    if (volume < threshold || field.get(type)?.rank >= rank) return
-    const pitch = drift(.09) * (1 - Math.min(.22, distance * .003))
+    const threshold = threat ? .008 : sniperShot ? .006 : type === 'hit' ? .052 : type === 'kill' ? .018 : .032
+    const fieldKey = type === 'shot'
+      ? (sniperShot ? 'sniperShot' : event.weapon === 7 ? 'rails' : event.weapon === 8 ? 'core' : 'shot')
+      : type
+    if (threat) {
+      for (const [k, existing] of field) {
+        if (!existing.threat && existing.type === type) field.delete(k)
+      }
+    } else if (type === 'shot') {
+      for (const existing of field.values()) {
+        if (existing.threat && existing.type === type) return
+      }
+    }
+    if (volume < threshold || field.get(fieldKey)?.rank >= rank) return
+    const pitch = drift(.09) * (1 - Math.min(.22, distance * (sniperShot ? .00025 : .003)))
     const gap = type === 'burst' ? .13 : type === 'shot' ? .054 : .09
-    const name = type === 'land' ? landing(event) :
-      muzzle(event)?.[0] ?? (event.blocked ? 'deflect' : type)
-    const emitter = !threat && muzzle(event) ? origin : null
-    field.set(type, {name, rank, volume, gap, pan, pitch, threat, emitter, delay: threat ? 0 : distance * .0014})
+    const name = sniperShot ? 'sniperShot'
+      : type === 'prime' ? ('prime' + event.weapon)
+      : type === 'land' ? landing(event)
+      : muzzle(event)?.[0] ?? (event.blocked ? 'deflect' : type)
+    const emitter = !threat && (muzzle(event) || type === 'prime') ? origin : null
+    field.set(fieldKey, {type, name, rank, volume, gap, pan, pitch, threat, emitter, delay: threat ? 0 : distance * .0014})
   }
 
   function status(state, me) {
@@ -324,6 +355,7 @@ export function cues(mix) {
     previous = {
       alive: me.hp > 0, dashing: me.dashing, vy: me.vy,
       id: me.id, time: state.time, target: me.target, weapon: me.weapon,
+      guard: me.guard || 0,
       sp: me.sp, overtime: state.overtime, winner: state.winner
     }
   }

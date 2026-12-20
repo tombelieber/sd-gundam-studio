@@ -14,6 +14,7 @@ export function softStop(context, destination) {
   const input = context.createGain()
   input.gain.value = .4
   const clip = context.createWaveShaper()
+  clip.oversample = '4x'
   clip.curve = Float32Array.from({length:2561}, (_, i) => shoulder((i - 1280) / 512))
   input.connect(clip).connect(destination)
   return input

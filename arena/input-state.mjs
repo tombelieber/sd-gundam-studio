@@ -8,7 +8,7 @@ const keys = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'comm',
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
   ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyB: 'lens',
-  KeyE: 'guard', KeyF: 'shield', KeyX: 'stow', KeyZ: 'console',
+  KeyE: 'guard', KeyF: 'shield', KeyG: 'cover', KeyX: 'stow', KeyZ: 'console',
   Enter: 'chat', NumpadEnter: 'chat'
 }
 for (let n = 0; n <= 9; n++) keys['Digit' + n] = keys['Numpad' + n] = n || 10
@@ -42,7 +42,7 @@ function trigger() {
     },
     read(dt) {
       age += dt
-      if (pending.length && age >= .036) {
+      if (pending.length && age >= .034) {
         active = pending.shift()
         age = 0
       }

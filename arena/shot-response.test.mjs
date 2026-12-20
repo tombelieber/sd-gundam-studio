@@ -74,13 +74,20 @@ test('all ten slots use their real simulation event once, with and without a rou
 test('only an accepted edge can warm a funded and available weapon', () => {
   for (const [config, input] of [
     [{hp:0}, {}], [{ammo:0}, {}], [{ammo:2}, {weapon:5}], [{sp:99}, {weapon:4}],
-    [{skill:.03}, {weapon:3}], [{role:1}, {weapon:3}], [{role:2}, {weapon:3}],
+    [{skill:.03}, {weapon:3}],
     [{boost:7}, {guard:1}], [{}, {guard:3}], [{}, {weapon:11}], [{}, {stow:true}],
     [{}, {intent:{weapon:2, fire:false}}]
   ]) {
     const {sent, view} = seat(config)
     sent(1, {weapon:2, fire:true, ...input}, 0)
     assert.equal(view(0).events.length, 0)
+  }
+  for (const [role, expectedType] of [[1, 'shield'], [2, 'heal']]) {
+    const {sent, view} = seat({role, skill: 0})
+    sent(1, {weapon:3, fire:true}, 0)
+    const ev = view(0).events[0]
+    assert.equal(ev?.type, expectedType)
+    assert.equal(ev?.preview, true)
   }
   const {sent, view} = seat()
   sent(undefined, {fire:true,weapon:2}, 0)
@@ -250,4 +257,22 @@ test('a held charge and a dry trigger wait for the real release or reload', () =
   dry.packet(700, 2, [], {ammo:1})
   dry.sent(3, {weapon:2, fire:true}, 705)
   assert.equal(dry.view(710).events[0].hand, 2)
+})
+
+test('quick-scope 120ms grace and dash-quickscope predict instant scoped shot without prime5', () => {
+  const {sent, view} = seat({weapon: 5, dashing: true})
+  // Scoping on frame 0 while dashing.
+  sent(1, {weapon: 5, lock: true, fire: false}, 10)
+  // Fast release RMB -> click LMB within 120ms grace window.
+  sent(2, {weapon: 5, lock: false, fire: true}, 90)
+  const ev = view(91).events[0]
+  assert.equal(ev?.type, 'shot')
+  assert.equal(ev?.scoped, true)
+  assert.equal(ev?.hand, 3)
+
+  // After 120ms grace expires, hip-fire falls back to prime windup.
+  const late = seat({weapon: 5})
+  late.sent(1, {weapon: 5, lock: true, fire: false}, 10)
+  late.sent(2, {weapon: 5, lock: false, fire: true}, 160)
+  assert.equal(late.view(161).events[0]?.type, 'prime')
 })
