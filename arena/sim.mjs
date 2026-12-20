@@ -7,6 +7,7 @@ import { arm, prepareWeapon, resolveHits, stepAutoHeal, updateWeapon } from './s
 import { control, duration } from './sim-control.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
 import { resolveStructures } from './sim-structures.mjs'
+import { stepCollapseHazards } from './collapse-hazards.mjs'
 import { pilotInsideChunk } from './impact-support.mjs'
 import {
   DYNAMIC_ID_MAX,
@@ -229,6 +230,8 @@ function tick(state, inputs, dt) {
   resolveHits(state, strikes)
   stepAutoHeal(state, dt)
   resolveStructures(state, impacts)
+  // Stream #1 (rubble-hazards): step active falling-building hazards.
+  stepCollapseHazards(state, dt)
   if (!state.shared && state.flight && state.damageChunks?.length) stepSoloDynamicRespawn(state)
   if (!state.flight) control(state, dt)
 }

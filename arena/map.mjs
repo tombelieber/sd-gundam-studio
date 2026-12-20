@@ -10,6 +10,7 @@ import { contactMargin, nearBuildings } from './skyline-collision.mjs'
 import { austinGrade } from './austin-grade.mjs'
 import { boxes,DECK_X,DECK_Z } from './cover-layout.mjs'
 import { appendSolids, entry, envelopeRoof, traceStructures, surfaceAt } from './destruction.mjs'
+import { rubbleFloorAt, rubbleRay } from './rubble-mounds-field.mjs'
 export { boxes,DECK_X,DECK_Z }
 
 function ridgeGrade(x, z, peak, homes) {
@@ -98,6 +99,10 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
         top = Math.max(top,roof)
       }
     }
+    if (damageChunks?.length) {
+      const rubble = rubbleFloorAt(x, z, damageChunks, feetY, bodyHeight)
+      if (rubble > top) top = rubble
+    }
   }
   return airspace?.shells ? estateFloor(airspace,x,z,pad,feetY,bodyHeight,top,damageChunks) : top
 }
@@ -164,6 +169,9 @@ function firstHit(a, b, pad, damageChunks,airspace) {
   if (Math.min(a.y, b.y) < 0) best = entry(a, dx, dy, dz, platform, -3, pad)
   best = traceStructures(a, b, damageChunks, pad, best, null, airspace)
   if (onDeck(a.x, a.z, -pad) && onDeck(b.x, b.z, -pad)) return best
+  if (damageChunks?.length && best > 0) {
+    best = rubbleRay(a, dx, dy, dz, best, damageChunks, pad)
+  }
   const length = Math.hypot(dx,dz)
   if (best > 0 && low <= 125) {
     if (!pad && low<=28) {
