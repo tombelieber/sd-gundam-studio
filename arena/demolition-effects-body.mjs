@@ -7,6 +7,9 @@ import { beginCrushing, reach, simulateCrushing } from './demolition-effects-cru
 // Massive structures collapse under 1G Earth gravity with structural drag,
 // keeping small glass/stone debris snappy at arcade 2G.
 export const towerGravity=9.81
+// Tower collapse landing/crushing ignores persistent rubble mounds so falling
+// storeys descend to the actual street/podium rather than catching on their own rubble.
+const towerFloorAt=(x,z,r,rows,y,h)=>floorAt(x,z,r,rows,y,h,undefined,true)
 
 // Independent circular pools keep showers of glass from evicting major
 // pieces. 48 tower slots allow up to 6 concurrent skyscrapers to collapse
@@ -91,7 +94,7 @@ export function fragments(kind,group){
     if(b.age<0||b.age>=b.life)return
     dt=Math.min(dt,b.age)
     if(b.duration){
-      simulateCrushing(b,dt,refresh,rows,floorAt)
+      simulateCrushing(b,dt,refresh,rows,towerFloorAt)
       return
     }
     if(b.hinge>0&&before<b.hinge){
@@ -158,7 +161,7 @@ export function fragments(kind,group){
     const tolerance=major?.22:1
     if(refresh||Math.abs(p.x-b.lastX)+Math.abs(p.z-b.lastZ)>tolerance){
       const probeY=tower&&b.floorCap<Infinity?Math.min(oldY+.01,b.floorCap):oldY+.01
-      let nextFloor=floorAt(p.x,p.z,0,rows,probeY,0)
+      let nextFloor=floorAt(p.x,p.z,0,rows,probeY,0,undefined,tower)
       if(tower&&b.floorCap<Infinity&&nextFloor>b.floorCap+.05){
         const terrain=groundAt(p.x,p.z)
         nextFloor=terrain<-2.5?terrain:Math.max(terrain,b.ground)
@@ -205,7 +208,7 @@ export function fragments(kind,group){
       // A leaning section drives a shear front instead of bouncing like
       // a pane. Keep the debris plume on supported ground at roof edges.
       const edgeProbe=b.floorCap<Infinity?Math.min(b.floor+.01,b.floorCap):b.floor+.01
-      if(Math.abs(floorAt(impact.x,impact.z,0,rows,edgeProbe,0)-b.floor)>.09){
+      if(Math.abs(floorAt(impact.x,impact.z,0,rows,edgeProbe,0,undefined,true)-b.floor)>.09){
         impact.x=p.x
         impact.z=p.z
       }
