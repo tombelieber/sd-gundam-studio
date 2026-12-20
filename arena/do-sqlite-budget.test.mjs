@@ -96,8 +96,8 @@ function assertNoFullTableScan(plans, allowedPatterns = []) {
   for (const [sql, details] of plans) {
     if (allowedPatterns.some(re => re.test(sql))) continue
     for (const line of details) {
-      if (/\bSCAN\b/.test(line) && !/\bCONSTANT ROW\b/.test(line) && !/\bUSING (?:COVERING )?INDEX\b/.test(line)) {
-        assert.fail(`Unindexed full-table SCAN detected:\nSQL: ${sql}\nPLAN: ${JSON.stringify(details)}`)
+      if (/\bSCAN\b/.test(line) && !/\bCONSTANT ROW\b/.test(line)) {
+        assert.fail(`Table/index SCAN detected on hotpath:\nSQL: ${sql}\nPLAN: ${JSON.stringify(details)}`)
       }
     }
   }
@@ -306,7 +306,12 @@ test('auth store hotpaths avoid full-table scans at scale, cache gm_config, and 
   )
   assert.equal(backing.executed.length, 0, 'Rate-limited guest floods must execute zero SQL queries')
 
-  // Verify zero unindexed table scans on all hotpaths (only 1-time gm_config load scans tiny <=4-row config table)
+  // Guest logout (drop) prunes unbanned guest credential in O(1) without scanning active guests
+  const droppedGuest = store.drop('g-1')
+  assert.equal(droppedGuest.length, 1)
+  assert.equal(backing.db.prepare("SELECT COUNT(*) AS n FROM credentials WHERE id LIKE 'guest:%'").get().n, 29)
+
+  // Verify ZERO table OR index scans on all hotpaths (only 1-time gm_config load scans tiny <=4-row config table)
   assertNoFullTableScan(backing.plans, [/^SELECT key,value,updated,actor FROM gm_config$/])
 })
 

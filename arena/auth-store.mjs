@@ -20,7 +20,6 @@ export function createStore(storage) {
   const tx=fn=>storage.transactionSync(fn)
   const rates=createRateWindow({windowMs:rateWindow,limit:limits.login,maxKeys:8192})
   let lastCleanupAt=-Infinity
-  let lastGuestSweepAt=-Infinity
   let lastFollowCleanupAt=-Infinity
   let configCache=null
   storage.sql.exec(
@@ -72,7 +71,7 @@ export function createStore(storage) {
     )
   }
 
-  function pruneOrphanGuests(expiredSessions,now) {
+  function pruneOrphanGuests(expiredSessions) {
     for(const row of expiredSessions){
       if(typeof row.credential==='string'&&row.credential.startsWith('guest:')){
         query(
@@ -83,14 +82,6 @@ export function createStore(storage) {
         )
       }
     }
-    if(now-lastGuestSweepAt<cleanupIntervalMs&&now>=lastGuestSweepAt)return
-    lastGuestSweepAt=now
-    query(
-      'DELETE FROM credentials WHERE id IN ('+
-      "SELECT c.id FROM credentials c WHERE c.provider='guest' "+
-      'AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.credential=c.id) '+
-      'AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.handle=c.handle) LIMIT 64)'
-    )
   }
 
   function checkRate(purpose,client,now) {
@@ -101,7 +92,7 @@ export function createStore(storage) {
   function begin({flow,purpose,origin,challenge,handle,name,client},now) {
     if(!rates.take(`${purpose}:${client}`,now,limits[purpose]??limits.login))return false
     return tx(()=>{
-      pruneExpired(now)
+      pruneOrphanGuests(pruneExpired(now))
       query('INSERT INTO challenges VALUES(?,?,?,?,?,?,?)',flow,purpose,origin,challenge,
         handle??null,name??null,now+challengeTTL)
       return true
@@ -189,8 +180,7 @@ export function createStore(storage) {
   function issueGuest({createHandle,defaultName,client},hash,now) {
     if(!rates.take(`guest:${client}`,now,limits.guest))return {rateLimited:true}
     return tx(()=>{
-      const expired=pruneExpired(now)
-      pruneOrphanGuests(expired,now)
+      pruneOrphanGuests(pruneExpired(now))
       const handle=createHandle()
       const id='guest:'+handle
       const expiresAt=now+guestSessionSeconds*1000
@@ -293,7 +283,11 @@ export function createStore(storage) {
   }
 
   function drop(hash) {
-    return query('DELETE FROM sessions WHERE token_hash=? RETURNING token_hash,shards',hash)
+    return tx(()=>{
+      const removed=query('DELETE FROM sessions WHERE token_hash=? RETURNING credential,token_hash,shards',hash)
+      pruneOrphanGuests(removed)
+      return removed.map(({token_hash,shards})=>({token_hash,shards}))
+    })
   }
 
   function parseJsonSafe(raw,fallback) {
