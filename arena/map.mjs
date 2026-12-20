@@ -69,7 +69,7 @@ export function hasNearbyAbove(x, z, radius, low, airspace) {
 
 // Pad expands solid volumes with a square horizontal footprint. Keep the
 // common on-deck movement query allocation-free, including the approach lanes.
-export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2, airspace) {
+export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=3.2, airspace, ignoreRubble = false) {
   let top = groundAt(x, z, pad, airspace)
   if (onDeck(x, z, pad)) {
     for (let i = 0; i < boxes.length; ++i) {
@@ -99,7 +99,7 @@ export function floorAt(x, z, pad = 0, damageChunks, feetY=Infinity, bodyHeight=
         top = Math.max(top,roof)
       }
     }
-    if (damageChunks?.length) {
+    if (!ignoreRubble && damageChunks?.length) {
       const rubble = rubbleFloorAt(x, z, damageChunks, feetY, bodyHeight)
       if (rubble > top) top = rubble
     }
