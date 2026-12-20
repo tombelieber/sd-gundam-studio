@@ -7,12 +7,13 @@ import { towerCorners,towerRings } from './demolition-effects-crush.mjs'
 // Local +Z points through the outer skin of the wall.
 const vertexShader=`
   attribute vec4 center,turn,span,profile;
-  attribute float surface;
+  attribute float surface,hide;
   varying vec3 world,local,grid;
   varying vec2 course;
   varying vec4 skin;
   ${compressBay}
   void main(){
+    if(hide>.5){world=local=grid=vec3(0.);course=vec2(0.);skin=vec4(0.);gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 shape=position;
     float type=fract(center.w);
     course=vec2(0.);
@@ -305,11 +306,16 @@ function geometry(kind){
   return shape
 }
 
-export function batch(scene,name,shape,material,capacity,channels){
+export function batch(scene,name,shape,material,capacity,channels,masked=false){
   const stride=channels.length*4
   const buffer=new T.InstancedInterleavedBuffer(new Float32Array(capacity*stride),stride)
   buffer.setUsage(T.DynamicDrawUsage)
   channels.forEach((name,i)=>shape.setAttribute(name,new T.InterleavedBufferAttribute(buffer,4,i*4)))
+  if(masked){
+    const hide=new T.InstancedBufferAttribute(new Float32Array(capacity),1)
+    hide.setUsage(T.DynamicDrawUsage)
+    shape.setAttribute('hide',hide)
+  }
   const mesh=new T.Mesh(shape,material)
   mesh.name=name
   mesh.frustumCulled=false
@@ -337,9 +343,10 @@ export function rubbleMesh(scene,limits){
     panorama:{value:null},reflection:{value:0}}
   const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
   material.defaultAttributeValues.profile=[0,0,0,0]
+  material.defaultAttributeValues.hide=[0]
   const groups=Object.entries(limits).map(([kind,count])=>batch(scene,
     'Falling '+kind,geometry(kind),material,count,
-    kind==='tower'?['center','turn','span','profile']:['center','turn','span']))
+    kind==='tower'?['center','turn','span','profile']:['center','turn','span'],kind==='tower'))
   function update(weather){
     if(weather?.sun)sun.copy(weather.sun)
     else sun.set(.76,.61,-.21)

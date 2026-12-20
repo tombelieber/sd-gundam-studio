@@ -22,7 +22,7 @@ function body(){
     key:0,skin:0,heat:0,spin:0,bounces:0,hinge:0,tip:0,next:0,
     floor:-Infinity,ground:-Infinity,floorCap:Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
     angle:0,torque:0,
-    site:0,lower:0,upper:0,duration:0,crush:0,
+    site:0,lower:0,upper:0,duration:0,crush:0,buildingId:0,grid:null,full:false,
     tower:false,loaded:false,slab:false,chip:false,wet:false,defer:false,asleep:false
   }
 }
@@ -46,6 +46,8 @@ function flatten(b){
 export function fragments(kind,group){
   const pool=Array.from({length:limits[kind]},body)
   const tower=kind==='tower',large=tower||kind==='wall',glass=kind==='glass'
+  const meta=tower?Array.from({length:limits[kind]},()=>({buildingId:0,grid:null,full:false})):null
+  if(meta)group.meta=meta
   const delta=new Quaternion()
   const impact={x:0,z:0,dx:0,dz:0,extent:0,vertex:V()}
   let cursor=0,live=0
@@ -64,6 +66,10 @@ export function fragments(kind,group){
     b.skin=(tower?4:0)+skin+.03+.94*seed(key)
     b.bounces=0
     b.duration=b.crush=0
+    b.site=b.lower=b.upper=0
+    b.buildingId=0
+    b.grid=null
+    b.full=false
     b.hinge=0
     b.angle=0
     b.torque=0
@@ -276,6 +282,10 @@ export function fragments(kind,group){
         // above them picks up speed. Preserve the single-tier response.
         const u=b.crush
         data[k++]=b.loaded?u*(.15+.85*u*u):u
+        const m=meta[count-1]
+        m.buildingId=b.buildingId
+        m.grid=b.grid
+        m.full=b.full
       }
     }
     live=remaining
@@ -283,7 +293,8 @@ export function fragments(kind,group){
     group.upload(count)
   }
   function clear(){
-    for(const b of pool)b.life=b.age=0
+    for(const b of pool){b.life=b.age=0;b.grid=null;b.buildingId=0;b.full=false}
+    if(meta)for(const m of meta){m.buildingId=0;m.grid=null;m.full=false}
     cursor=live=0
     group.upload(0)
   }
