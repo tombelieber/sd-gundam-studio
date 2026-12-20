@@ -141,6 +141,16 @@ export function createAnalyticsClient({
     }
     if (event === 'auth_failed') {
       clean.reason = sanitizeAnalyticsReason(clean.reason)
+    } else if (event === 'boot_error') {
+      clean.reason = sanitizeAnalyticsReason(clean.reason, 'init_failed')
+      if (clean.boot_stage !== undefined) clean.boot_stage = sanitizeAnalyticsReason(clean.boot_stage, 'unknown')
+      if (clean.error_detail !== undefined) {
+        const detail = sanitizeAnalyticsReason(clean.error_detail, '')
+        if (detail) clean.error_detail = detail
+        else delete clean.error_detail
+      }
+    } else if (event === 'room_join_failed') {
+      clean.reason = sanitizeAnalyticsReason(clean.reason)
     }
     queue.push({ id: randomId(), event, ts: Date.now(), properties: clean })
     if (queue.length >= MAX_BATCH) flush()

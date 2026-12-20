@@ -228,5 +228,11 @@ export function lens(renderer,options=null){
     }
     draw(null,compose)
   }
-  return {resize,render,get frameBuffer(){return full??null},get colorMap(){return full?full.texture:null}}
+  function recover(){
+    for(const target of [full,light,pass,wide,widePass,shadeTarget])target?.dispose()
+    full=light=pass=wide=widePass=shadeTarget=null
+    level=-1
+    hdrActive=false
+  }
+  return {resize,render,recover,get frameBuffer(){return full??null},get colorMap(){return full?full.texture:null}}
 }

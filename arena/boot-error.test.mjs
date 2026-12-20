@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryLoad } from './boot-assets.mjs'
-import { describeBootError, classifyBootReason, createBootErrorGate } from './boot-error.mjs'
+import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail } from './boot-error.mjs'
 
 test('transient asset failures retry with increasing delays',async()=>{
   let calls=0
@@ -182,4 +182,62 @@ test('createBootErrorGate deduplicates boot context_lost and blocks delayed cont
   assert.deepEqual(g5.onInitError('context_lost',{hidden:false}),{track:true,showUi:true})
   const g6=createBootErrorGate()
   assert.deepEqual(g6.onInitError('context_lost',{hidden:true}),{track:false,showUi:true})
+
+  // 6. Background resume grace window marks context_lost as resumeFromHidden instead of immediately tracking
+  const g7=createBootErrorGate({hiddenGraceMs:2500})
+  g7.onVisibilityChange(true,1000)
+  g7.onVisibilityChange(false,5000)
+  assert.deepEqual(g7.onContextLost({hidden:false,hasGame:true,now:5400}),{ignore:false,track:false,resumeFromHidden:true})
+  g7.onContextRestored()
+  assert.deepEqual(g7.onContextLost({hidden:false,hasGame:true,now:8000}),{ignore:false,track:true})
+})
+
+test('classifyBootReason walks multi-level cause.cause chains and extractBootDetail stays zero-PII',()=>{
+  const deepTimeout=new Error('Boot failed',{
+    cause:new Error('Asset pipeline failed',{
+      cause:Object.assign(new Error('Asset fetch timed out after 15000ms'),{name:'TimeoutError',code:'ASSET_FETCH_TIMEOUT',asset:'rig0'})
+    })
+  })
+  assert.equal(classifyBootReason(deepTimeout), 'asset_fetch_timeout')
+  const detailRig=extractBootDetail(deepTimeout)
+  assert.match(detailRig,SAFE_STR_RE)
+  assert.match(detailRig,/^rig0:/)
+
+  const deep503=new Error('Boot failed',{
+    cause:new Error('Load wrapper',{cause:Object.assign(new Error('HTTP 503'),{status:503})})
+  })
+  assert.equal(classifyBootReason(deep503),'asset_fetch_503')
+
+  const webglErr=Object.assign(new Error('WebGL 2 is unavailable'),{
+    code:'WEBGL2_UNAVAILABLE',
+    webgl1:true,
+    reason:'Could not create context at https://evil.example/secret user@example.com /Users/tom/dev'
+  })
+  const detailGl=extractBootDetail(webglErr)
+  assert.match(detailGl,SAFE_STR_RE)
+  assert.match(detailGl,/^webgl1_only/)
+  assert.doesNotMatch(detailGl,/evil\.example|user@|Users/i)
+})
+
+test('retryLoad escalates attempt timeout with timeoutScale and tags asset name on exhaustion',async()=>{
+  const seenAborts=[]
+  let calls=0
+  await assert.rejects(retryLoad(signal=>{
+    calls++
+    const started=Date.now()
+    return new Promise((_,reject)=>{
+      signal?.addEventListener('abort',()=>{
+        seenAborts.push(Date.now()-started)
+        reject(signal.reason)
+      },{once:true})
+    })
+  },{attempts:2,delayMs:1,timeoutMs:15,timeoutScale:2,maxTimeoutMs:60,tag:'rig0',sleep:()=>Promise.resolve()}),error=>{
+    assert.equal(error.code,'ASSET_LOAD_FAILED')
+    assert.equal(error.asset,'rig0')
+    assert.equal(error.cause?.code,'ASSET_FETCH_TIMEOUT')
+    return true
+  })
+  assert.equal(calls,2)
+  assert.equal(seenAborts.length,2)
+  assert.ok(seenAborts[1]>=seenAborts[0]-5,'second attempt timeout should not shrink')
 })

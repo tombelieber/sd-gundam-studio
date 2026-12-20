@@ -219,5 +219,14 @@ export function atmosphere(scene,texture,renderer,volume){
     }
     return weather
   }
-  return {update,weather,setQuality}
+  function recover(){
+    if(texture)texture.needsUpdate=true
+    if(light.map){light.map.dispose();light.map=null}
+    shadowFrame=0
+    shadowMenu=null
+    lastShadowTarget.set(Infinity,Infinity,Infinity)
+    if(renderer?.shadowMap)renderer.shadowMap.needsUpdate=true
+    banks.recover?.()
+  }
+  return {update,weather,setQuality,recover}
 }

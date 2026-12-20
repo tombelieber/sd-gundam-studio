@@ -40,7 +40,9 @@ const ALLOWED_PROPS = new Set([
   'leave_reason',
   'actions',
   'invite_kind',
-  'milestone'
+  'milestone',
+  'boot_stage',
+  'error_detail'
 ])
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -113,6 +115,9 @@ export function validateAnalyticsBatch(body, now = Date.now()) {
     const properties = sanitizeProps(item.properties)
     if (item.event === 'auth_failed' && !properties.reason) {
       properties.reason = 'unknown'
+    }
+    if (item.event === 'boot_error' && !properties.reason) {
+      properties.reason = 'init_failed'
     }
     events.push({
       id: item.id.toLowerCase(),

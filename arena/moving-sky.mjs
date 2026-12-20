@@ -67,5 +67,14 @@ export function movingSky(renderer,volume,dome){
     }
     dome.frontBlend.value=Math.min(1,(t-last)/period)
   }
-  return {setQuality,update}
+  function recover(){
+    field.needsUpdate=true
+    dome.frontBlend.value=-1
+    last=-10
+    const prev=q
+    q=-1
+    for(const target of targets)target.dispose()
+    if(prev>=0)setQuality(prev)
+  }
+  return {setQuality,update,recover}
 }

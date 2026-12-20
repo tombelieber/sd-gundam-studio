@@ -155,13 +155,14 @@ export function hangar(options,paths,actions,analytics){
     actions.edit('volume')
     toast(options.muted?t('Sound off','已靜音'):t('Sound on','聲音已開啟'))
   }
+  const analyticsMode=m=>m===true?'relay':m===false?'deck':String(m||'unknown')
   el('quick').onclick=()=>{
-    analytics?.track('online_cta_clicked',{mode:battle(),invite:!!invite})
+    analytics?.track('online_cta_clicked',{mode:analyticsMode(battle()),invite:!!invite})
     return join(invite||publicMode(battle()))
   }
   el('drill').onclick=()=>{
     const active=isFlight(invite)?preferredMode(options):battle()
-    analytics?.track('solo_started',{source:'hangar_drill',mode:active})
+    analytics?.track('solo_started',{source:'hangar_drill',mode:analyticsMode(active)})
     actions.launch(isOpenWorldMode(active)?'practice':offlineMode(active))
   }
   el('explore').onclick=()=>{
@@ -240,8 +241,8 @@ export function hangar(options,paths,actions,analytics){
     update()
     el('hangar').inert=false
     analytics?.startSession()
-    analytics?.track('hangar_viewed',{invite:!!invite,mode:battle()})
-    if(invite)analytics?.track('invite_landed',{mode:battle(),invite_kind:isFollow(invite)?'follow':'friend'})
+    analytics?.track('hangar_viewed',{invite:!!invite,mode:analyticsMode(battle())})
+    if(invite)analytics?.track('invite_landed',{mode:analyticsMode(battle()),invite_kind:isFollow(invite)?'follow':'friend'})
     handleOAuthReturn().then(handled=>{if(!handled&&!bootRefresh)account.refresh()}).catch(()=>{if(!bootRefresh)account.refresh()})
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}

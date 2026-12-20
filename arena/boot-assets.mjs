@@ -42,6 +42,9 @@ export async function retryLoad(load,{
   maxDelayMs=2500,
   jitterRatio=0,
   timeoutMs=0,
+  timeoutScale=1,
+  maxTimeoutMs=0,
+  tag='',
   signal,
   random=Math.random,
   sleep=ms=>new Promise(r=>setTimeout(r,ms))
@@ -50,13 +53,19 @@ export async function retryLoad(load,{
     if(signal?.aborted){
       throw signal.reason||new DOMException('Stopped','AbortError')
     }
+    const attemptTimeout=timeoutMs>0
+      ?(timeoutScale>1
+        ?Math.min(maxTimeoutMs>0?maxTimeoutMs:Infinity,Math.round(timeoutMs*(timeoutScale**(attempt-1))))
+        :timeoutMs)
+      :0
     try{
-      return await withAttemptTimeout(load,timeoutMs,signal)
+      return await withAttemptTimeout(load,attemptTimeout,signal)
     }catch(error){
       const callerAborted=!!signal?.aborted
       const status=error?.status
       if(callerAborted||error?.name==='AbortError'||error?.code==='WEBGL2_UNAVAILABLE'||
         error?.code==='CONTEXT_LOST'||isNonRetryableStatus(status)){
+        if(tag&&error&&typeof error==='object'&&!error.asset)try{error.asset=tag}catch{}
         throw error
       }
       if(attempt===attempts){
@@ -64,6 +73,7 @@ export async function retryLoad(load,{
           code:'ASSET_LOAD_FAILED'
         })
         if(Number.isInteger(status))tagged.status=status
+        if(tag)tagged.asset=tag
         throw tagged
       }
       const expDelay=Math.min(maxDelayMs,delayMs*(2**(attempt-1)))

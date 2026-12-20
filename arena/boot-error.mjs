@@ -1,47 +1,103 @@
 const SAFE_REASON_RE=/^[A-Za-z0-9._:-]{1,80}$/
 
-function sanitizeBootToken(raw){
-  const cleaned=String(raw||'').trim().replace(/[^A-Za-z0-9._:-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,64)
-  return SAFE_REASON_RE.test(cleaned)?cleaned:'init_failed'
+function sanitizeBootToken(raw,fallback='init_failed',maxLen=64){
+  const cleaned=String(raw||'').trim().replace(/[^A-Za-z0-9._:-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,maxLen)
+  return SAFE_REASON_RE.test(cleaned)?cleaned:fallback
+}
+
+function stripSensitiveText(raw){
+  return String(raw||'')
+    .replace(/https?:\/\/\S+/gi,'')
+    .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g,'')
+    .replace(/(?:\/[A-Za-z0-9._-]+){2,}/g,'')
+    .replace(/\b\d{5,}\b/g,'')
+    .trim()
+}
+
+export function collectErrorChain(error,maxDepth=5){
+  const chain=[]
+  const seen=new Set()
+  let cur=error
+  while(cur&&typeof cur==='object'&&!seen.has(cur)&&chain.length<maxDepth){
+    seen.add(cur)
+    chain.push(cur)
+    cur=cur.cause
+  }
+  return chain
 }
 
 function readStatus(error){
-  const direct=error?.status
-  if(Number.isInteger(direct)&&direct>=100&&direct<=599)return direct
-  const nested=error?.cause?.status
-  if(Number.isInteger(nested)&&nested>=100&&nested<=599)return nested
-  const text=`${error?.message||''} ${error?.cause?.message||''}`
+  const chain=collectErrorChain(error)
+  for(const item of chain){
+    const s=item?.status
+    if(Number.isInteger(s)&&s>=100&&s<=599)return s
+  }
+  const text=chain.map(item=>item?.message||'').join(' ')
   const match=text.match(/\bHTTP\s+([45]\d{2})\b|\b([45]\d{2})\b(?=\s+(?:not found|error|unavailable|gateway|bad))/i)
   const parsed=match?Number(match[1]||match[2]):NaN
   return Number.isInteger(parsed)&&parsed>=400&&parsed<=599?parsed:null
 }
 
 export function classifyBootReason(error,{online=true}={}){
-  const code=String(error?.code||error?.cause?.code||'').toUpperCase()
-  const name=String(error?.name||'')
-  const causeName=String(error?.cause?.name||'')
-  const message=`${error?.message||''} ${error?.cause?.message||''}`.trim()
-  if(code==='CONTEXT_LOST'||/context\s*lost|contextlost/i.test(message))return 'context_lost'
-  if(code==='WEBGL2_UNAVAILABLE'||/webgl|context/i.test(message))return 'webgl_unavailable'
-  if(code==='OUT_OF_MEMORY'||/out of memory|\boom\b|allocation failed|array\s*buffer.*memory|could not allocate/i.test(message)||
-    (name==='RangeError'||causeName==='RangeError')&&/memory|alloc|size/i.test(message))return 'out_of_memory'
-  if(code==='SHADER_COMPILE_FAILED'||/shader|compile|program\s*link|glsl/i.test(message))return 'shader_compile'
-  if(code==='NETWORK_OFFLINE'||(!online&&(code==='ASSET_LOAD_FAILED'||code==='ASSET_FETCH_TIMEOUT'||
-    error instanceof TypeError||error?.cause instanceof TypeError||/fetch|network|load|unavailable|offline/i.test(message))))
+  const chain=collectErrorChain(error)
+  const codes=chain.map(item=>typeof item?.code==='string'?item.code.trim().toUpperCase():'').filter(Boolean)
+  const names=chain.map(item=>typeof item?.name==='string'?item.name.trim():'').filter(Boolean)
+  const message=chain.map(item=>typeof item?.message==='string'?item.message:'').join(' ').trim()
+  const hasCode=target=>codes.includes(target)
+  const hasName=target=>names.includes(target)
+  const hasTypeError=chain.some(item=>item instanceof TypeError)
+  if(hasCode('CONTEXT_LOST')||/context\s*lost|contextlost/i.test(message))return 'context_lost'
+  if(hasCode('WEBGL2_UNAVAILABLE')||/webgl|context/i.test(message))return 'webgl_unavailable'
+  if(hasCode('OUT_OF_MEMORY')||/out of memory|\boom\b|allocation failed|array\s*buffer.*memory|could not allocate/i.test(message)||
+    hasName('RangeError')&&/memory|alloc|size/i.test(message))return 'out_of_memory'
+  if(hasCode('SHADER_COMPILE_FAILED')||/shader|compile|program\s*link|glsl/i.test(message))return 'shader_compile'
+  if(hasCode('NETWORK_OFFLINE')||(!online&&(hasCode('ASSET_LOAD_FAILED')||hasCode('ASSET_FETCH_TIMEOUT')||
+    hasTypeError||/fetch|network|load|unavailable|offline/i.test(message))))
     return 'network_offline'
-  if(code==='ASSET_FETCH_TIMEOUT'||name==='TimeoutError'||causeName==='TimeoutError'||/timed?\s*out|timeout/i.test(message))
+  if(hasCode('ASSET_FETCH_TIMEOUT')||hasName('TimeoutError')||/timed?\s*out|timeout/i.test(message))
     return 'asset_fetch_timeout'
   const status=readStatus(error)
   if(status)return `asset_fetch_${status}`
   if(/\bnot found\b/i.test(message))return 'asset_fetch_404'
   if(/decompression|gzip|corrupt|incomplete model|version mismatch/i.test(message))return 'asset_decompress'
-  if(code==='ASSET_LOAD_FAILED'||(error instanceof TypeError&&/fetch|network|load/i.test(message))||
-    (error?.cause instanceof TypeError&&/fetch|network|load/i.test(message))||
+  if(hasCode('ASSET_LOAD_FAILED')||(hasTypeError&&/fetch|network|load/i.test(message))||
     /unavailable|incomplete|network/i.test(message))return 'asset_load_failed'
-  if(name==='AbortError'||causeName==='AbortError')return 'init_aborted'
-  if(code&&code!=='INIT_FAILED')return sanitizeBootToken(code.toLowerCase())
-  if(name&&name!=='Error'&&name!=='TypeError')return sanitizeBootToken(name.toLowerCase())
+  if(hasName('AbortError'))return 'init_aborted'
+  const nonGenericCode=codes.find(c=>c!=='INIT_FAILED')
+  if(nonGenericCode)return sanitizeBootToken(nonGenericCode.toLowerCase())
+  const nonGenericName=names.find(n=>n!=='Error'&&n!=='TypeError')
+  if(nonGenericName)return sanitizeBootToken(nonGenericName.toLowerCase())
   return 'init_failed'
+}
+
+export function extractBootDetail(error){
+  const chain=collectErrorChain(error)
+  if(!chain.length)return ''
+  const asset=chain.map(item=>typeof item?.asset==='string'?item.asset.trim():'').find(Boolean)
+  const leaf=chain.at(-1)
+  const webglErr=chain.find(item=>item?.code==='WEBGL2_UNAVAILABLE')
+  if(webglErr){
+    const parts=[]
+    if(webglErr.webgl1)parts.push('webgl1_only')
+    if(typeof webglErr.reason==='string'&&webglErr.reason.trim()){
+      const clean=sanitizeBootToken(stripSensitiveText(webglErr.reason),'',48)
+      if(clean)parts.push(clean)
+    }
+    return parts.length?sanitizeBootToken(parts.join(':'),'',80):''
+  }
+  const leafName=typeof leaf?.name==='string'&&leaf.name.trim()?leaf.name.trim():''
+  const leafCode=typeof leaf?.code==='string'&&leaf.code.trim()?leaf.code.trim().toLowerCase():''
+  const leafStatus=Number.isInteger(leaf?.status)?`http_${leaf.status}`:''
+  const cleanMsg=stripSensitiveText(leaf?.message||chain[0]?.message||'')
+  const msgToken=cleanMsg?sanitizeBootToken(cleanMsg.split(/\s+/).slice(0,6).join('_'),'',44):''
+  const parts=[]
+  if(asset)parts.push(sanitizeBootToken(asset,'',20))
+  if(leafStatus)parts.push(leafStatus)
+  else if(leafCode&&leafCode!=='asset_load_failed'&&leafCode!=='init_failed')parts.push(sanitizeBootToken(leafCode,'',32))
+  else if(leafName&&leafName!=='Error')parts.push(sanitizeBootToken(leafName,'',28))
+  if(msgToken&&!parts.some(p=>msgToken.toLowerCase().includes(p.toLowerCase())))parts.push(msgToken)
+  if(!parts.length&&msgToken)parts.push(msgToken)
+  return parts.length?sanitizeBootToken(parts.join(':'),'',80):''
 }
 
 export function describeBootError(error,t){
@@ -85,20 +141,32 @@ export function describeBootError(error,t){
   }
 }
 
-export function createBootErrorGate(){
+export function createBootErrorGate({hiddenGraceMs=2500}={}){
   let bootFailed=false
   let contextLost=false
   let contextLostTracked=false
+  let wasHidden=false
+  let visibleSince=null
   return {
     isContextLost:()=>contextLost,
     isBootFailed:()=>bootFailed,
-    onContextLost({hidden=false,hasGame=false}={}){
+    onVisibilityChange(hidden,now=Date.now()){
+      if(hidden){
+        wasHidden=true
+        visibleSince=null
+      }else if(wasHidden){
+        wasHidden=false
+        visibleSince=now
+      }
+    },
+    onContextLost({hidden=false,hasGame=false,now=Date.now()}={}){
       if(bootFailed&&!hasGame)return {ignore:true,track:false}
       const alreadyLost=contextLost
       contextLost=true
-      const track=!hidden&&!alreadyLost
+      const resumeFromHidden=!hidden&&visibleSince!==null&&(now-visibleSince)<=hiddenGraceMs
+      const track=!hidden&&!alreadyLost&&!resumeFromHidden
       if(track&&!hasGame)contextLostTracked=true
-      return {ignore:false,track}
+      return resumeFromHidden?{ignore:false,track:false,resumeFromHidden:true}:{ignore:false,track}
     },
     onContextRestored(){
       contextLost=false

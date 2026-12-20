@@ -183,7 +183,8 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
         '<div id="credentials"></div>'+(mode==='profile'?offlineButton():''))
       if(mode==='profile')el('editOffline').onclick=ui.callSign
       const openWorld=isOpenWorldMode(battle)
-      analytics?.track('auth_shown',{mode:battle||mode,action:mode})
+      const modeLabel=battle===true?'relay':battle===false?mode:String(battle||mode)
+      analytics?.track('auth_shown',{mode:modeLabel,action:mode})
       const reason={
         host:openWorld
           ?t('Sign in or sign up once to host a real-pilot friend room (no AI). You stay signed in automatically.','登入或註冊一次即可開全真人朋友房（無 AI），瀏覽器會自動保持登入。')

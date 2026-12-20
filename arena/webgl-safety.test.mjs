@@ -72,6 +72,8 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
 
   // 1. Error telemetry classification & numeric DOMException.code guard
   assert.ok(main.includes('classifyBootReason('),'main.mjs must classify boot_error via classifyBootReason')
+  assert.ok(main.includes('extractBootDetail('),'main.mjs must attach zero-PII error_detail on boot_error')
+  assert.ok(main.includes('boot_stage:'),'main.mjs must attach boot_stage on boot_error')
   assert.ok(main.includes('createBootErrorGate('),'main.mjs must deduplicate boot_error via createBootErrorGate')
   assert.equal(/analytics\.track\(\s*['"]boot_error['"][^)]*error\?\.name/.test(main),false,'boot_error must not log raw error?.name')
   for(const [name,src] of [['auth-ui.mjs',authUi],['hangar.mjs',hangar]]){
@@ -80,12 +82,17 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
 
   // 2. WebGL2 context-loss recovery & degraded-GPU / zero-recompile guards
   assert.ok(main.includes('webglcontextlost')&&main.includes('webglcontextrestored'),'main.mjs must handle webglcontextrestored')
+  assert.ok(main.includes('recoverContext?.()')&&airspace.includes('recoverContext'),'airspace.mjs/main.mjs must rebuild targets on context restore')
   assert.ok(/\{\s*renderer\s*,\s*degraded\s*\}\s*=\s*createRenderer/.test(airspace),'airspace.mjs must honor degraded WebGL2 flag')
   assert.ok(airspace.includes('keepHdrOnDrop:true')||airspace.includes('keepHdrOnDrop: true'),'airspace.mjs must keep HDR target on q:1->0 drop')
 
-  // 3. Passkey passthrough & pre-options capability guard
+  // 3. Passkey passthrough, pre-options capability, & Worker await guards
+  const authServer=read('arena/auth.mjs')
+  const workerSrc=read('arena/worker.mjs')
   assert.ok(authKey.includes('ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY'),'auth-ui-key.mjs must unwrap SimpleWebAuthn passthrough errors')
   assert.ok(authApi.includes('canUsePasskeys()'),'auth-ui-api.mjs must check canUsePasskeys() before /options fetch')
+  assert.ok(authServer.includes('await startGoogleAuth')&&authServer.includes('await finishGoogleAuth'),'auth.mjs must await Google OAuth handlers inside try/catch')
+  assert.equal(/catch\s*\(\s*err\s*\)\s*\{[^}]*\bthrow\s+err\b/.test(workerSrc),false,'worker.mjs fetch must not re-throw uncaught scriptThrewException')
 
   // 4. Mobile freeze budget & telemetry delta guards
   const telemetryClient=read('arena/telemetry-client.mjs')

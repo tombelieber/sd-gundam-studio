@@ -10,7 +10,7 @@ import { decodeMotion } from './articulation.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
 
 export async function readRig(url, signal) {
-  const res = await fetch(url, signal ? { signal } : undefined)
+  const res = await fetch(url, signal ? { signal, priority: 'high' } : { priority: 'high' })
   if (!res.ok) throw Object.assign(Error(`Model unavailable (HTTP ${res.status})`), { status: res.status })
   const data = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   const n = new DataView(data).getUint32(0, true)

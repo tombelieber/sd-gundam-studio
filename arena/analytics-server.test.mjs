@@ -128,8 +128,12 @@ test('validateAnalyticsBatch supports North Star terminal events and bounded int
     events: [
       {id: eventId, event: 'auth_failed', ts: now, properties: {provider: 'passkey', reason: null}},
       {id: eventId, event: 'auth_failed', ts: now, properties: {provider: 'passkey', reason: 'bad reason!'}},
-      {id: eventId, event: 'auth_failed', ts: now, properties: {provider: 'passkey', reason: 'NotAllowedError'}}
+      {id: eventId, event: 'auth_failed', ts: now, properties: {provider: 'passkey', reason: 'NotAllowedError'}},
+      {id: eventId, event: 'boot_error', ts: now, properties: {reason: 'asset_fetch_timeout', boot_stage: 'assets', error_detail: 'rig0:asset_fetch_timeout'}},
+      {id: eventId, event: 'boot_error', ts: now, properties: {reason: null, boot_stage: 'bad stage!', error_detail: 'contains spaces!'}}
     ]
   }, now)
-  assert.deepEqual(authFallback.events.map(e => e.properties.reason), ['unknown', 'unknown', 'NotAllowedError'])
+  assert.deepEqual(authFallback.events.slice(0, 3).map(e => e.properties.reason), ['unknown', 'unknown', 'NotAllowedError'])
+  assert.deepEqual(authFallback.events[3].properties, {reason: 'asset_fetch_timeout', boot_stage: 'assets', error_detail: 'rig0:asset_fetch_timeout'})
+  assert.deepEqual(authFallback.events[4].properties, {reason: 'init_failed'})
 })

@@ -3,7 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
-import {classifyBootReason,createBootErrorGate,describeBootError} from './boot-error.mjs'
+import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -55,6 +55,7 @@ const sessionModeName=cur=>{
   return cur.mode==='flight'?'solo_flight':(cur.mode||'practice')
 }
 const activePilotCount=state=>state?.shared?(state.activeCount??state.players.filter(p=>!p.vacant).length):(state?.players?.filter(p=>!p.vacant&&!p.bot).length||1)
+const analyticsMode=m=>m===true?'relay':m===false?'deck':String(m||'unknown')
 function sanitizeReason(reason){
   return String(reason||'unknown').slice(0,48).replace(/[^A-Za-z0-9._:-]/g,'_')||'unknown'
 }
@@ -257,11 +258,14 @@ async function launch(mode,room,account){
   function lost(reason){
     if(session!==current||current.abort.signal.aborted)return
     if(current.entered)emitSessionSummary(current,'disconnect',true)
-    else analytics.track('room_join_failed',{
-      mode:roomMode(room),
-      private_room:!isPublicRoom(room),
-      reason:sanitizeReason(reason)
-    })
+    else{
+      analytics.track('room_join_failed',{
+        mode:analyticsMode(roomMode(room)),
+        private_room:!isPublicRoom(room),
+        reason:sanitizeReason(reason)
+      })
+      analytics.flush()
+    }
     disconnect()
     current.state=null
     game?.reset()
@@ -310,7 +314,7 @@ async function launch(mode,room,account){
       }
     })
     if(current!==session||current.abort.signal.aborted)return link.close()
-  }catch(error){lost(error.message)}
+  }catch(error){lost(error?.message||'Connection failed')}
 }
 
 function result(state,me){
@@ -351,6 +355,7 @@ addEventListener('keydown',e=>{
 })
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
+  bootGate.onVisibilityChange(document.hidden)
   if(document.hidden){
     if(active()&&!session.paused)telemetry.flush('session-end')
     if(active())profiler.endSession(true,'hidden')
@@ -441,7 +446,19 @@ function battle(dt){
   profiler.markPhase(4)
 }
 const bootGate=createBootErrorGate()
-let contextLost=false,loopRunning=false,restoreTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
+const CTX_RELOAD_KEY='sdGundamCtxReloadAt'
+let bootStage='boot'
+let contextLost=false,loopRunning=false,restoreTimer=null,resumeGraceTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
+const currentBootStage=()=>!game?bootStage:(session?.link?'online':session?'flight':'hangar')
+function canAutoReloadContext(){
+  try{
+    const prev=Number(sessionStorage.getItem(CTX_RELOAD_KEY)||0)
+    const now=Date.now()
+    if(prev&&now-prev<60_000)return false
+    sessionStorage.setItem(CTX_RELOAD_KEY,String(now))
+    return true
+  }catch{return false}
+}
 function startLoop(){
   if(loopRunning||contextLost||!game)return
   loopRunning=true
@@ -504,54 +521,77 @@ view.addEventListener('webglcontextlost',e=>{
   if(gate.ignore)return
   contextLost=true
   clearTimeout(restoreTimer)
-  if(gate.track){
-    profiler.noteContextLost()
-    analytics.track('boot_error',{reason:'context_lost'})
-    analytics.flush()
-    if(session){
-      session.crashed=true
-      emitSessionSummary(session,'contextlost',true)
+  clearTimeout(resumeGraceTimer)
+  resumeGraceTimer=null
+  const stage=gate.resumeFromHidden?'background_resume':currentBootStage()
+  const showContextLost=trackNow=>{
+    if(trackNow){
+      profiler.noteContextLost()
+      analytics.track('boot_error',{reason:'context_lost',boot_stage:stage})
+      analytics.flush()
+      if(session){
+        session.crashed=true
+        emitSessionSummary(session,'contextlost',true)
+      }
+      telemetry.flush('contextlost')
     }
-    telemetry.flush('contextlost')
+    if(session)leave()
+    const info=describeBootError({code:'CONTEXT_LOST'},t)
+    failed(info.title,info.detail)
+    restoreTimer=setTimeout(()=>{
+      if(contextLost){
+        failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
+          t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+      }
+    },6000)
   }
-  if(session)leave()
-  const info=describeBootError({code:'CONTEXT_LOST'},t)
-  failed(info.title,info.detail)
-  restoreTimer=setTimeout(()=>{
-    if(contextLost){
-      failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
-        t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
-    }
-  },6000)
+  if(gate.resumeFromHidden&&game){
+    // iOS/Android WebViews often fire a queued background eviction right as the tab wakes;
+    // wait briefly for seamless restore before disrupting the player or logging a boot error.
+    resumeGraceTimer=setTimeout(()=>{
+      resumeGraceTimer=null
+      if(contextLost)showContextLost(true)
+    },1500)
+    return
+  }
+  showContextLost(gate.track)
 })
 view.addEventListener('webglcontextrestored',()=>{
   clearTimeout(restoreTimer)
   restoreTimer=null
+  const silentResume=!!resumeGraceTimer
+  clearTimeout(resumeGraceTimer)
+  resumeGraceTimer=null
   bootGate.onContextRestored()
   contextLost=false
   if(!game){
-    location.reload()
+    if(canAutoReloadContext()){location.reload();return}
+    failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
+      t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
     return
   }
   try{
+    game.recoverContext?.()
     if(opts.quality==='auto')game.quality('0')
-    game.reset()
+    if(!silentResume)game.reset()
     resize()
-    el('hangar').hidden=false
-    el('shade').className=''
-    el('loading').style.opacity='0'
-    el('loading').ariaBusy='false'
-    clearTimeout(loadFadeTimer)
-    loadFadeTimer=setTimeout(()=>{
-      if(!contextLost){
-        el('loading').hidden=true
-        if(!menuReady){menuReady=true;menu.ready()}
-        else{el('hangar').inert=false;menu.update()}
-      }
-    },350)
+    if(!silentResume){
+      el('hangar').hidden=false
+      el('shade').className=''
+      el('loading').style.opacity='0'
+      el('loading').ariaBusy='false'
+      clearTimeout(loadFadeTimer)
+      loadFadeTimer=setTimeout(()=>{
+        if(!contextLost){
+          el('loading').hidden=true
+          if(!menuReady){menuReady=true;menu.ready()}
+          else{el('hangar').inert=false;menu.update()}
+        }
+      },350)
+      toast(t('Graphics restored.','畫面已恢復。'))
+    }
     last=0
     startLoop()
-    toast(t('Graphics restored.','畫面已恢復。'))
   }catch(error){
     console.error(error)
     failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))
@@ -567,8 +607,10 @@ function resolveBootDisplayError(error,reason){
 async function init(){
   const bar=document.querySelector('progress')
   if(bar){bar.hidden=false;bar.value=20}
-  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler)
+  bootStage='renderer'
+  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage})
   if(contextLost)throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
+  bootStage='first_frame'
   configure()
   turntable(game,()=>!session&&!ui.page)
   resize()
@@ -577,6 +619,7 @@ async function init(){
   }
   loopRunning=true
   frame(performance.now())
+  bootStage='hangar'
   if(bar)bar.value=100
   requestAnimationFrame(()=>{
     if(contextLost)return
@@ -610,9 +653,10 @@ async function init(){
 init().catch(error=>{
   console.error(error)
   const reason=classifyBootReason(error,{online:navigator?.onLine!==false})
+  const detail=extractBootDetail(error)
   const gate=bootGate.onInitError(reason,{hidden:document.hidden})
   if(gate.track){
-    analytics.track('boot_error',{reason})
+    analytics.track('boot_error',{reason,boot_stage:bootStage,...(detail&&{error_detail:detail})})
     analytics.flush()
   }
   if(reason==='network_offline'&&!offlineReloadBound){

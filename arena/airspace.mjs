@@ -40,7 +40,47 @@ import { readRig } from './model.mjs'
 
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
-export async function airspace(canvas,paths,progress,profiler=null){
+function fallbackSkyTexture(){
+  const tex=new T.DataTexture(new Uint8Array([
+    140,190,235,255, 185,218,244,255,
+    100,155,215,255,  70,125,195,255
+  ]),2,2,T.RGBAFormat)
+  tex.magFilter=tex.minFilter=T.LinearFilter
+  tex.needsUpdate=true
+  return tex
+}
+
+function fallbackPavementTexture(){
+  const tex=new T.DataTexture(new Uint8Array([
+    102,108,114,255, 96,102,108,255,
+     96,102,108,255, 102,108,114,255
+  ]),2,2,T.RGBAFormat)
+  tex.wrapS=tex.wrapT=T.RepeatWrapping
+  tex.magFilter=tex.minFilter=T.LinearFilter
+  tex.needsUpdate=true
+  return tex
+}
+
+async function loadTextureWithAbort(url,signal,loader){
+  if(typeof fetch!=='function'||typeof createImageBitmap!=='function'){
+    return loader.loadAsync(url)
+  }
+  const res=await fetch(url,{mode:'same-origin',priority:'high',...(signal?{signal}:{})})
+  if(!res.ok)throw Object.assign(new Error(`Texture unavailable (HTTP ${res.status})`),{status:res.status})
+  const blob=await res.blob()
+  try{
+    const bitmap=await createImageBitmap(blob,{imageOrientation:'flipY',colorSpaceConversion:'none',premultiplyAlpha:'none'})
+    const tex=new T.Texture(bitmap)
+    tex.flipY=false
+    tex.needsUpdate=true
+    return tex
+  }catch{
+    return loader.loadAsync(url)
+  }
+}
+
+export async function airspace(canvas,paths,progress,profiler=null,onStage=null){
+  onStage?.('renderer')
   const scene=new T.Scene()
   const [initialWidth,initialHeight]=safeSize()
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
@@ -55,33 +95,40 @@ export async function airspace(canvas,paths,progress,profiler=null){
   const pacer=createGpuPacer(renderer,profiler)
   const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
-  async function imagery(spec,chartPreview=false){
+  onStage?.('assets')
+  async function imagery(spec,chartPreview=false,tag='ortho'){
     if(!spec)return
     let chartImage=null
     const options=chartPreview?{onBeforeRelease:bitmap=>{chartImage=downsampleChartPreview(bitmap)}}:undefined
-    const texture=await loadOrthophoto(spec.url,loader,undefined,undefined,options).catch(()=>null)
+    const texture=await retryLoad(
+      ()=>loadOrthophoto(spec.url,loader,undefined,undefined,options),
+      {attempts:2,delayMs:400,maxDelayMs:1500,jitterRatio:.2,timeoutMs:20000,tag}
+    ).catch(()=>null)
     if(!texture)return
     const [west,north,width,height]=spec.rect
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect,
       get chartImage(){return chartImage}}
   }
-  const textureLoadOpts={attempts:4,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:12000}
-  const rigLoadOpts={attempts:4,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:15000}
-  const optionalRigOpts={attempts:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:12000}
+  const textureLoadOpts={attempts:3,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:12000,timeoutScale:1.5,maxTimeoutMs:30000}
+  const rigLoadOpts={attempts:4,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:15000,timeoutScale:1.5,maxTimeoutMs:45000,tag:'rig0'}
+  const optionalRigOpts={attempts:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:12000,timeoutScale:1.5,maxTimeoutMs:30000}
   const loadCloudVolume=paths.clouds?retryLoad(signal=>
     fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
-  {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000}).catch(()=>null):null
+  {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000,tag:'clouds'}).catch(()=>null):null
   const [sky,pavement,hills,playfield,volume,...models]=await Promise.all([
-    retryLoad(()=>loader.loadAsync(paths.sky),textureLoadOpts),
-    retryLoad(()=>loader.loadAsync(paths.pavement),textureLoadOpts),
-    imagery(paths.ortho?.hills,true),imagery(paths.ortho?.playfield),
+    retryLoad(signal=>loadTextureWithAbort(paths.sky,signal,loader),{...textureLoadOpts,tag:'sky'})
+      .catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()}),
+    retryLoad(signal=>loadTextureWithAbort(paths.pavement,signal,loader),{...textureLoadOpts,tag:'pavement'})
+      .catch(error=>{console.warn('Pavement texture fallback used',error);return fallbackPavementTexture()}),
+    imagery(paths.ortho?.hills,true,'ortho_hills'),imagery(paths.ortho?.playfield,false,'ortho_playfield'),
     loadCloudVolume,
     ...paths.rigs.map((url,index)=>{
       if(!url)return null
-      const task=retryLoad(signal=>readRig(url,signal),index===0?rigLoadOpts:optionalRigOpts)
+      const task=retryLoad(signal=>readRig(url,signal),index===0?rigLoadOpts:{...optionalRigOpts,tag:`rig${index}`})
       return index===0?task:task.catch(error=>{console.warn('Optional rig load failed',index,error);return null})
     })
   ])
+  onStage?.('scene')
   // Let the browser paint the loader between CPU-heavy geometry batches.
   // Timers also make progress while the tab is offscreen.
   const yieldToBrowser=()=>new Promise(resolve=>setTimeout(resolve,0))
@@ -253,6 +300,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     flight.reset()
   }
   progress(.87)
+  onStage?.('shaders')
   await yieldToBrowser()
   quality('auto')
   const isLost=()=>!!renderer.getContext?.().isContextLost?.()
@@ -321,7 +369,15 @@ export async function airspace(canvas,paths,progress,profiler=null){
     })()
     return linking
   }
-  return {draw,reset,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
+  function recoverContext(){
+    width=0;height=0;pixel=0
+    optics.recover?.()
+    skybox.recover?.()
+    if(pavement&&!pavement.image?.closed)pavement.needsUpdate=true
+    if(ocean.reflection?.target)ocean.reflection.target.dispose?.()
+    if(hull.mirror?.target)hull.mirror.target.dispose?.()
+  }
+  return {draw,reset,recoverContext,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},
