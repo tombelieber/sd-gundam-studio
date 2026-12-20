@@ -178,14 +178,26 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.14 is the sole featured LATEST release and v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-sota-building-collapse-physics')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.14')
+test('v1.15 is the sole featured LATEST release and v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-sniper-single-beam-audio')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.15')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV114 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV115 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV115, /Single Clean Sniper Beam/i)
+  assert.match(enV115, /Overcharged Linked Rifle/i)
+  assert.match(enV115, /0ms/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-sniper-single-beam-audio'].length, 1)
+
+  const v114 = RELEASE_NOTES.find(r => r.id === '2026-12-21-sota-building-collapse-physics')
+  assert.ok(v114)
+  assert.equal(v114.version, 'v1.14')
+  assert.equal(v114.featured, false)
+  assert.notEqual(v114.badge.en, 'LATEST')
+
+  const enV114 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-sota-building-collapse-physics')).join(' ')
   assert.match(enV114, /4-phase/i)
   assert.match(enV114, /gravity-torque/i)
   assert.match(enV114, /Real Hong Kong.*Facade/i)

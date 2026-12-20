@@ -7,6 +7,50 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-sniper-single-beam-audio': Object.freeze([
+    {
+      id: 'v115-sniper-single-beam',
+      kind: 'pair',
+      left: M('v115-sniper-single-1p.webp'),
+      right: M('v115-sniper-single-3p.webp'),
+      leftLabel: {
+        en: '1st-Person Scope (4×)',
+        'zh-HK': '第一身狙擊鏡（4×）',
+        'zh-TW': '第一人稱狙擊鏡（4×）',
+        'zh-CN': '第一人称狙击镜（4×）',
+        ja: '1人称スコープ（4×）',
+        ko: '1인칭 스코프 (4×)',
+        th: 'กล้องมุมมองที่ 1 (4×)'
+      },
+      rightLabel: {
+        en: '3rd-Person Quick-Scope',
+        'zh-HK': '第三身瞬狙鬆鏡',
+        'zh-TW': '第三人稱瞬狙放鏡',
+        'zh-CN': '第三人称瞬狙松镜',
+        ja: '3人称クイックスコープ',
+        ko: '3인칭 퀵스코프',
+        th: 'มุมมองที่ 3 ควิกสโคป'
+      },
+      title: {
+        en: 'Strictly Single 3D Plasma Beam (1st-Person & Quick-Scope)',
+        'zh-HK': '嚴格單一 3D 立體狙擊光柱（開鏡 & 瞬狙實機）',
+        'zh-TW': '嚴格單一 3D 立體狙擊光柱（開鏡 & 瞬狙實機）',
+        'zh-CN': '严格单一 3D 立体狙击光柱（开镜 & 瞬狙实机）',
+        ja: '単一クリア3Dプラズマ光柱（1人称＆クイックスコープ実機）',
+        ko: '단일 3D 플라즈마 저격 빔 (1인칭 & 퀵스코프 실기)',
+        th: 'ลำแสงพลาสมา 3 มิติเส้นเดียวคมกริบ (มุมมอง 1 และ 3)'
+      },
+      caption: {
+        en: 'Every scoped shot fires strictly one dense 3D volumetric beam straight into dead center with an instant target fireball and overcharged Linked Rifle roar — zero duplicate beams even on rapid quick-scope release.',
+        'zh-HK': '每一槍都只射出嚴格單一條高密度 3D 等離子光柱直插準星火球，配超載合體長槍立體音爆，連射同瞬狙鬆鏡都零重疊、零分叉。',
+        'zh-TW': '每一槍皆僅射出嚴格單一條高密度 3D 電漿光柱直射準星火球，搭配超載合體長槍立體音爆，連射與瞬狙放鏡皆零重疊、零分叉。',
+        'zh-CN': '每一枪都仅射出严格单一条高密度 3D 等离子光柱直射准星火球，搭配超载合体长枪立体音爆，连射与瞬狙松镜均零重叠、零分叉。',
+        ja: '1射ごとに高密度3Dプラズマ光柱1本のみが中央火球へ一直線。過充電連結ライフルの立体轟音とともに、クイックスコープ解除時も重複・分岐ゼロです。',
+        ko: '매 발사마다 고밀도 3D 플라즈마 광선 단 한 줄이 중앙 화염구로 직진하며 과충전 연결 라이플 입체 포효가 터집니다. 퀵스코프 해제 시에도 중복·분기 제로.',
+        th: 'ทุกนัดยิงลำแสงพลาสมา 3 มิติเพียงเส้นเดียวตรงเข้ากลางลูกไฟเป้าหมายพร้อมเสียงปืนยาวโอเวอร์ชาร์จ ไม่มีลำแสงซ้อนหรือแยกแฉกแม้ปล่อยสโคปทันที'
+      }
+    }
+  ]),
   '2026-12-21-sota-building-collapse-physics': Object.freeze([
     {
       id: 'v114-facade-collapse',

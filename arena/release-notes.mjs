@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-sota-building-collapse-physics',
-    version: 'v1.14',
+    id: '2026-12-21-sniper-single-beam-audio',
+    version: 'v1.15',
     date: '2026-12-21',
-    category: 'physics',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Single Clean Sniper Beam & Overcharged Linked Rifle Audio',
+      'zh-HK': '單一純淨 3D 狙擊光束 · 超載合體長槍立體音爆升級',
+      'zh-TW': '單一純淨 3D 狙擊光束 · 超載合體長槍立體音爆升級',
+      'zh-CN': '单一纯净 3D 狙击光束 · 超载合体长枪立体音爆升级',
+      ja: '単一クリア3D狙撃ビーム＆過充電連結ライフル立体轟音アップグレード',
+      ko: '단일 클린 3D 저격 빔 & 과충전 연결 라이플 입체 사운드 업그레이드',
+      th: 'ลำแสงสไนเปอร์ 3 มิติเส้นเดียวคมกริบ & เสียงปืนยาวโอเวอร์ชาร์จกระหึ่มเต็มพลัง'
+    },
+    summary: {
+      en: 'Polished Weapon 5 Sniper Scope to flagship quality: fixed duplicate overlapping beams in online play so every shot fires strictly one razor-straight 3D plasma lance, and rebuilt sniper fire audio on Strike Freedom’s real stereo-housed Linked Rifle roar layered with a 0ms overcharged sub-bass bore punch.',
+      'zh-HK': 'Weapon 5 狙擊模式再進化：徹底修復線上偶發出現 2–3 條重疊光束嘅問題，每一槍都係嚴格單一、筆直實淨嘅 3D 立體等離子光柱；同時將開火音效回歸正版合體長槍立體機匣共鳴同維港回音，並比普通射擊再推高 30% 加上 0ms 超低音槍膛衝擊！',
+      'zh-TW': 'Weapon 5 狙擊模式再次進化：徹底修復線上偶發出現 2–3 條重疊光束的問題，每一槍皆為嚴格單一、筆直俐落的 3D 立體電漿光柱；同時將開火音效回歸原版合體長槍立體機匣共鳴與維港回音，並較普通射擊提升 30% 疊加 0ms 超低音槍膛衝擊！',
+      'zh-CN': 'Weapon 5 狙击模式再次进化：彻底修复线上偶发出现 2–3 条重叠光束的问题，每一枪都是严格单一、笔直利落的 3D 立体等离子光柱；同时将开火音效回归原版合体长枪立体机匣共鸣与维港回音，并比普通射击提升 30% 叠加 0ms 超低音枪膛冲击！',
+      ja: '武装5スナイパーをさらに磨き上げました！オンライン対戦で稀に2〜3本重なって見えていたビームを完全修正し、どの瞬間も厳密に1本の鮮烈な3Dプラズマ光柱へ統一。発射音も実銃ステレオ共振＆ハーバー残響の連結ライフル轟音を30%強化し、0ms重低音ボアパンチを重ねました。',
+      ko: '무장 5 저격 모드를 플래그십 수준으로 다듬었습니다! 온라인에서 빔이 2~3줄 겹쳐 보이던 현상을 완벽히 해결해 매 발사마다 단 한 줄의 선명한 3D 플라즈마 광선만 발사되며, 사격음도 실제 스테레오 하우징과 하버 잔향이 살아 있는 연결 라이플 포효를 30% 강화하고 0ms 초저음 총열 펀치를 더했습니다.',
+      th: 'ขัดเกลาสไนเปอร์อาวุธ 5 สู่ระดับเรือธง: แก้บั๊กลำแสงซ้อนกัน 2–3 เส้นในห้องออนไลน์ให้ทุกนัดพุ่งออกไปเป็นลำแสงพลาสมา 3 มิติเส้นเดียวคมกริบ และอัปเกรดเสียงยิงให้ใช้เสียงปืนยาวเชื่อมต่อต้นฉบับแบบสเตอริโอพร้อมเสียงสะท้อนอ่าว แรงขึ้น 30% ซ้อนด้วยแรงกระแทกซับเบส 0ms!'
+    },
+    highlights: {
+      en: [
+        'Strictly single 3D sniper beam per shot: unconditional online preview-to-server reconciliation and clean handoff from the 3D plasma discharge to the cooling vapour wake eliminate any split or stacked beams during rapid fire or quick-scopes.',
+        'Locked muzzle throughout quick-scope release: releasing right-click right after firing keeps the beam anchored straight out of Strike Freedom’s real 3D rifle barrel with zero V-split or drift.',
+        'Authentic overcharged Linked Rifle sound: layers Strike Freedom’s real stereo-housed, harbour-reflected Linked Rifle voice (+30% louder and deeper than hip-fire) with a crisp 0ms supersonic bore crack and sub-bass recoil thump.'
+      ],
+      'zh-HK': [
+        '嚴格單一 3D 狙擊光束：線上預覽與伺服器確認全面對齊合併，並消除主光柱同餘煙重疊時段，無論連射定瞬狙都只見乾淨俐落嘅單一條光柱。',
+        '瞬狙鬆鏡零分叉：開槍即鬆右鍵（瞬狙）期間鎖死槍口起點，唔會出現雙線 V 字分叉或甩槍飄移。',
+        '正版超載合體長槍立體音爆：回歸原版合體長槍立體機匣共鳴同建築回音（比普通腰射更重手高 30%、音調更深沉），同步疊加 0ms 高壓音爆裂聲同超低音重擊。'
+      ],
+      'zh-TW': [
+        '嚴格單一 3D 狙擊光束：線上預覽與伺服器確認全面對齊合併，並消除主光柱與餘煙重疊區間，無論連射或瞬狙都只呈現乾淨俐落的單一光柱。',
+        '瞬狙放鏡零分叉：開火即放開右鍵（瞬狙）期間鎖定槍口起點，徹底杜絕雙線分叉或脫槍飄移。',
+        '原版超載合體長槍立體音爆：回歸原版合體長槍立體機匣共鳴與建築回音（較普通腰射更厚實提升 30%、音色更深沉），同步疊加 0ms 高壓音爆裂聲與超低音重擊。'
+      ],
+      'zh-CN': [
+        '严格单一 3D 狙击光束：线上预览与服务器确认全面对齐合并，并消除主光柱与余烟重叠区间，无论连射或瞬狙都只呈现干净利落的单一光柱。',
+        '瞬狙松镜零分叉：开火即松开右键（瞬狙）期间锁定枪口起点，彻底杜绝双线分叉或脱枪漂移。',
+        '原版超载合体长枪立体音爆：回归原版合体长枪立体机匣共鸣与建筑回音（较普通腰射更厚实提升 30%、音色更深沉），同步叠加 0ms 高压音爆裂声与超低音重击。'
+      ],
+      ja: [
+        '1射につき厳密に1本の3D狙撃ビーム：オンラインの先行予測とサーバー確定を完全統合し、主光柱と残煙の重複を解消。連射やクイックスコープでもブレない1本を描画。',
+        'クイックスコープ解除時も分岐ゼロ：発射直後に右クリックを離しても銃口起点を固定し、V字ズレや脱銃を防止。',
+        '過充電連結ライフルの立体轟音：ステレオ共振＆建築残響を備えた本物の連結ライフル発射音を腰だめ比+30%・重厚ピッチへ強化し、0ms超低音ボアパンチをレイヤー。'
+      ],
+      ko: [
+        '발사당 단 1줄의 3D 저격 빔: 온라인 즉시 프리뷰와 서버 확정을 완전 통합하고 주 광선과 잔광 겹침을 제거해 연사나 퀵스코프에서도 깔끔한 단일 광선만 출력됩니다.',
+        '퀵스코프 해제 시 분기 제로: 사격 직후 우클릭을 떼어도 총구 기점이 고정되어 V자 갈라짐이나 총구 이탈이 없습니다.',
+        '과충전 연결 라이플 입체 사운드: 스테레오 하우징과 하버 반사음이 살아 있는 정통 연결 라이플 사운드를 일반 사격 대비 +30% 더 묵직하게 강화하고 0ms 초저음 총열 충격을 결합했습니다.'
+      ],
+      th: [
+        'ลำแสงสไนเปอร์ 3 มิติเส้นเดียวต่อนัด: รวมพรีวิวก่อนเซิร์ฟเวอร์กับข้อมูลยืนยันแบบสมบูรณ์และตัดช่วงซ้อนทับของควันลำแสง ไม่ว่าจะยิงต่อเนื่องหรือควิกสโคปก็คมชัดเพียงเส้นเดียว',
+        'ปล่อยสโคปทันทีไม่มีลำแสงแยกแฉก: ล็อกจุดปากกระบอกปืนแน่นตลอดนัด ไม่มีอาการเบี้ยวหรือแยกเป็นสองเส้น',
+        'เสียงปืนยาวโอเวอร์ชาร์จเต็มพลัง: ใช้เสียงปืนยาวเชื่อมต่อต้นฉบับแบบสเตอริโอพร้อมเสียงสะท้อนตึก (ดังและทุ้มกว่ายิงปกติ 30%) ซ้อนด้วยเสียงแตกอากาศและซับเบส 0ms'
+      ]
+    },
+    tip: {
+      en: { keys: ['5', 'Hold RMB', 'LMB'], text: 'Compare hip-fire LMB vs. scoped Hold RMB + LMB on Weapon 5 — hear the deeper overcharged Linked Rifle roar and enjoy a single razor-straight 3D plasma beam every shot!' },
+      'zh-HK': { keys: ['5', '長按 RMB', 'LMB'], text: '揀 Weapon 5 試下普通左鍵同長按右鍵狙擊對比——感受超載合體長槍更深沉厚實嘅立體音爆，兼每一槍筆直乾淨嘅單一 3D 光柱！' },
+      'zh-TW': { keys: ['5', '按住 RMB', 'LMB'], text: '切換 Weapon 5 比較普通左鍵與按住右鍵狙擊——感受超載合體長槍更深沉厚實的立體音爆，以及每一槍筆直乾淨的單一 3D 光柱！' },
+      'zh-CN': { keys: ['5', '长按 RMB', 'LMB'], text: '切换 Weapon 5 对比普通左键与长按右键狙击——感受超载合体长枪更深沉厚实的立体音爆，以及每一枪笔直干净的单一 3D 光柱！' },
+      ja: { keys: ['5', 'RMB長押し', 'LMB'], text: '武装5で通常射撃と右クリック長押し狙撃を聞き比べてみよう！重厚な過充電ライフル轟音と単一の3Dプラズマ光柱が爽快です。' },
+      ko: { keys: ['5', 'RMB 홀드', 'LMB'], text: '무장 5에서 일반 사격과 우클릭 홀드 저격을 비교해 보세요! 훨씬 묵직한 과충전 라이플 포효와 단 한 줄의 3D 플라즈마 빔을 체감할 수 있습니다.' },
+      th: { keys: ['5', 'กด RMB ค้าง', 'LMB'], text: 'ลองเทียบเสียงยิงปกติกับซูมสไนเปอร์อาวุธ 5 — ฟังเสียงปืนยาวโอเวอร์ชาร์จที่ทุ้มหนักกว่าเดิมพร้อมลำแสง 3 มิติเส้นเดียวคมกริบทุกนัด!' }
+    }
+  },
+  {
+    id: '2026-12-21-sota-building-collapse-physics',
+    version: 'v1.14',
+    date: '2026-12-21',
+    category: 'physics',
+    featured: false,
+    badge: {
+      en: 'COLLAPSE PHYSICS',
+      'zh-HK': '倒塌物理',
+      'zh-TW': '崩塌物理',
+      'zh-CN': '倒塌物理',
+      ja: '崩壊物理',
+      ko: '붕괴 물리',
+      th: 'ฟิสิกส์ตึกถล่ม'
     },
     title: {
       en: 'Zero-Vanish 4-Phase Building Collapses, Real HK Facades, 3D Rubble Cover & Domino Cascades',
