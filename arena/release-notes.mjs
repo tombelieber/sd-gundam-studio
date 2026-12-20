@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-emotes-studio-tab-interact',
-    version: 'v1.11',
+    id: '2026-12-21-collapse-rubble-feedback',
+    version: 'v1.12',
     date: '2026-12-21',
-    category: 'multiplayer',
+    category: 'physics',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Zero-Vanishing Building Collapse, 3D Rubble Cover & 7-Language Feedback Box',
+      'zh-HK': '建築物零憑空消失倒塌 · 3D 瓦礫山掩體 · 7 語言意見箱',
+      'zh-TW': '建築物零憑空消失坍塌 · 3D 瓦礫掩體 · 7 語言意見箱',
+      'zh-CN': '建筑物零凭空消失坍塌 · 3D 瓦砾掩体 · 7 语言意见箱',
+      ja: '建物崩壊の消失ゼロ修正・3D瓦礫カバー＆7言語フィードバック箱',
+      ko: '건물 붕괴 소실 제로 수정 · 3D 잔해 엄폐물 & 7개 국어 피드백 함',
+      th: 'แก้ปัญหาตึกถล่มหายกลางอากาศ · ที่กำบังซากตึก 3D & กล่องข้อเสนอแนะ 7 ภาษา'
+    },
+    summary: {
+      en: 'Harbour destruction is now seamless from the first crack to the final dust cloud: skyscrapers, waterfront landmarks, and single-storey buildings never vanish mid-fall — even under Full Burst shockwaves or long-range sniper hits — leaving climbable 3D rubble mounds, 4K debris facades, seismic rumbles, and domino chains. Plus, send private bug reports or ideas anytime right from the Hangar in all 7 languages.',
+      'zh-HK': '維港拆樓體驗由頭到尾零破綻！由單層樓到摩天大廈，就算俾全彈齊射或者超遠距離狙擊打中都唔再憑空消失或穿窿，完整倒塌後仲會留低可企可躲嘅 3D 瓦礫山、實景混凝土碎片、地震音效震感同兩段骨牌連鎖。同時機庫同更新頁已加入 7 語言私密意見箱，隨時直接回報 bug 同諗法。',
+      'zh-TW': '維多利亞港的建築破壞現在從頭到尾連貫真實！無論單層建築或摩天大樓，即使遭到全彈齊射或超遠距離狙擊也不再憑空消失或破洞，完整倒塌後還會留下可攀登掩護的 3D 瓦礫堆、高畫質碎裂外牆、地震震動音效與兩段骨牌連鎖。機庫與更新頁也新增 7 語言私密意見箱，隨時直接回報問題或建議。',
+      'zh-CN': '维多利亚港的建筑破坏现已全程连贯真实！无论是单层建筑还是摩天大楼，即使遭到全弹齐射或超远距离狙击也不再凭空消失或破洞，完整倒塌后还会留下可攀登掩护的 3D 瓦砾堆、高清碎裂外墙、地震震动音效与两段骨牌连锁。机库与更新页同时新增 7 语言私密意见箱，随时直接反馈问题或建议。',
+      ja: '港の破壊表現が最初から最後まで途切れなくリアルに！低層建物から超高層ビルまで、フルバーストの衝撃波や超長距離狙撃を受けても途中で消えず、登って遮蔽にできる3D瓦礫の山、高精細な外壁破片、重低音の揺れ、2段階ドミノ倒壊を残します。さらにハンガーと更新ページから7言語対応の非公開フィードバックを送信できます。',
+      ko: '항구의 파괴 연출이 첫 균열부터 마지막 먼지 구름까지 끊김 없이 이어집니다! 단층 건물과 초고층 빌딩 모두 풀버스트 충격파나 장거리 저격에도 중간에 사라지지 않으며, 올라타고 엄폐할 수 있는 3D 잔해 더미, 고해상도 외벽 파편, 지진 진동 사운드, 2단계 도미노 연쇄 붕괴를 남깁니다. 또한 격납고와 업데이트 페이지에서 7개 국어로 비공개 피드백을 보낼 수 있습니다.',
+      th: 'การทำลายตึกเหนืออ่าวสมจริงต่อเนื่องตั้งแต่รอยร้าวแรกจนฝุ่นจาง! ทั้งตึกชั้นเดียวและตึกระฟ้าจะไม่หายกลางอากาศอีกต่อไปแม้โดนคลื่นฟูลเบิร์สต์หรือสไนเปอร์ระยะไกล พร้อมกองซากปรักหักพัง 3D ที่ปีนและใช้เป็นที่กำบังได้ เศษผนังความละเอียดสูง เสียงและแรงสั่นสะเทือนแผ่นดินไหว รวมถึงการถล่มแบบโดมิโน 2 ต่อ นอกจากนี้ยังส่งข้อเสนอแนะแบบส่วนตัวได้ครบ 7 ภาษาจากหน้าโรงเก็บและหน้าอัปเดต'
+    },
+    highlights: {
+      en: [
+        'Zero-vanishing collapse across every building tier: single-storey waterfront structures, Space Museum wings, Full Burst shockwaves, and 450 m+ sniper hits now fall continuously with zero mid-air disappearance or facade tier tearing.',
+        'Climbable 3D rubble mounds & 4K debris facades: collapsed towers leave solid tactical mounds you can land on or take cover behind, paired with detailed glass and concrete slab textures that taper away smoothly during world repair.',
+        '2-stage skyscraper domino chains & seismic feel: heavy towers leaning into nearby buildings trigger controlled secondary collapses with distance-scaled bass rumble and subtle camera shockwaves (fully respecting reduced-motion settings).',
+        'Private 7-language in-game Feedback Box: click Feedback right from the Hangar or /updates page to send bug reports, balance notes, or feature ideas directly to the creator without leaving the game.'
+      ],
+      'zh-HK': [
+        '全維港建築零憑空消失：修復單層樓、太空館、全彈齊射氣浪同 450m+ 超遠狙擊擊中後嘅消失問題，Phase 1 裂縫外牆亦唔再撕裂穿窿。',
+        '可企可躲 3D 瓦礫山 & 4K 實景碎片：大廈倒塌後會喺現場生成實體瓦礫山掩體，配合高解像玻璃同石屎外牆材質，世界修復時平滑消退。',
+        '兩段骨牌連鎖 & 地震音效震感：高樓倒向鄰近大廈會引發最多兩段連鎖倒塌，並按距離帶出低頻轟鳴同鏡頭微震（開啟減少動態時完全靜止）。',
+        '7 語言私密意見箱：喺機庫或者 /updates 頁直接撳「意見回饋」，揀 Bug／建議／平衡性／好評即可直寄作者，完全私密唔會公開。'
+      ],
+      'zh-TW': [
+        '全港建築零憑空消失：修復單層建築、太空館、全彈齊射氣浪與 450m+ 超遠狙擊命中後的消失問題，第一階段裂縫外牆也不再撕裂破洞。',
+        '可攀登掩護 3D 瓦礫堆 & 4K 實景碎片：大樓倒塌後會在現場留下實體瓦礫掩體，搭配高解析玻璃與混凝土外牆材質，世界修復時平滑消退。',
+        '兩段骨牌連鎖 & 地震音效震動：高樓倒向鄰近大樓會觸發最多兩段連鎖倒塌，並依距離產生低頻轟鳴與鏡頭震感（開啟減少動態時完全關閉）。',
+        '7 語言私密意見箱：在機庫或 /updates 頁面直接點擊「意見回饋」，選擇問題／建議／平衡性／好評即可直寄作者，完全私密不會公開。'
+      ],
+      'zh-CN': [
+        '全港建筑零凭空消失：修复单层建筑、太空馆、全弹齐射气浪与 450m+ 超远狙击命中后的消失问题，第一阶段裂缝外墙也不再撕裂破洞。',
+        '可攀登掩护 3D 瓦砾堆 & 4K 实景碎片：大楼倒塌后会在现场留下实体瓦砾掩体，搭配高清玻璃与混凝土外墙材质，世界修复时平滑消退。',
+        '两段骨牌连锁 & 地震音效震动：高楼倒向邻近大楼会触发最多两段连锁倒塌，并按距离产生低频轰鸣与镜头震感（开启减少动态时完全关闭）。',
+        '7 语言私密意见箱：在机库或 /updates 页面直接点击「意见反馈」，选择问题／建议／平衡性／好评即可直寄作者，完全私密不会公开。'
+      ],
+      ja: [
+        '全建物の消失ゼロ崩壊：低層建物、宇宙博物館、フルバースト衝撃波、450m超の長距離狙撃でも途中で消えず、第1段階の外壁ひび割れも裂けません。',
+        '登れる3D瓦礫カバー＆4K破片：倒壊後の跡地には着地や遮蔽に使える立体瓦礫の山が残り、高精細なガラス・コンクリート外壁と共に修復時へ滑らかに戻ります。',
+        '2段階ドミノ倒壊＆地震サウンド：高い建物が隣へ倒れ込むと最大2段階の連鎖崩壊が発生し、距離に応じた重低音と微振動を演出（モーション軽減設定に対応）。',
+        '7言語対応の非公開フィードバック箱：ハンガーや /updates ページからバグ報告・バランス調整案・アイデアをいつでも開発者へ直接送信できます。'
+      ],
+      ko: [
+        '모든 건물 붕괴 소실 제로: 단층 건물, 우주박물관, 풀버스트 충격파, 450m+ 장거리 저격 시에도 중간에 사라지지 않으며 1단계 외벽 균열이 찢어지지 않습니다.',
+        '등반·엄폐 가능한 3D 잔해 더미 & 4K 파편: 붕괴 후 실제로 착지하고 숨을 수 있는 잔해 엄폐물이 생성되며, 고해상도 유리·콘크리트 파편이 복구 시 부드럽게 사라집니다.',
+        '2단계 도미노 연쇄 붕괴 & 지진 체감: 대형 빌딩이 인근 건물로 쓰러지면 최대 2단계 연쇄 붕괴와 거리 기반 저음 굉음·화면 진동이 적용됩니다(모션 감소 설정 준수).',
+        '7개 국어 비공개 피드백 함: 격납고나 /updates 페이지에서 버그 제보, 밸런스 의견, 아이디어를 공개 노출 없이 제작자에게 바로 보낼 수 있습니다.'
+      ],
+      th: [
+        'ตึกถล่มต่อเนื่องไม่หายกลางอากาศ: แก้ไขทั้งตึกชั้นเดียว พิพิธภัณฑ์อวกาศ คลื่นฟูลเบิร์สต์ และกระสุนสไนเปอร์ระยะ 450 ม.+ พร้อมผนังช่วงแรกที่แตกร้าวเนียนไม่ฉีกขาด',
+        'กองซากตึก 3D ปีนและบังกระสุนได้ & พื้นผิว 4K: หลังตึกถล่มจะเกิดเนินซากที่ลงจอดหรือใช้กำบังได้จริง พร้อมลวดลายกระจกและคอนกรีตคมชัดที่ค่อย ๆ ฟื้นฟูเมื่อซ่อมเมือง',
+        'โดมิโนถล่มต่อเนื่อง 2 ต่อ & สั่นสะเทือนแผ่นดินไหว: ตึกสูงที่ล้มใส่ตึกข้างเคียงจะทำให้ถล่มต่อเนื่องได้สูงสุด 2 ต่อ พร้อมเสียงคำรามทุ้มและแรงสั่นตามระยะทาง',
+        'กล่องข้อเสนอแนะส่วนตัว 7 ภาษา: กดปุ่ม Feedback จากหน้าโรงเก็บหรือหน้า /updates เพื่อส่งรายงานบั๊ก ข้อเสนอแนะ หรือไอเดียถึงผู้พัฒนาโดยตรงแบบไม่เผยแพร่สาธารณะ'
+      ]
+    },
+    tip: {
+      en: { keys: ['Weapon 5', 'Feedback'], text: 'Try hitting a waterfront skyscraper base from 450 m with Weapon 5 to watch the continuous collapse and rubble cover, then share any bugs or ideas via Hangar → Feedback.' },
+      'zh-HK': { keys: ['Weapon 5', '意見回饋'], text: '試下喺 450m 外用 Weapon 5 射向維港大廈底部睇完整倒塌同瓦礫山掩體；有 bug 或新諗法隨時喺機庫撳「意見回饋」講我聽！' },
+      'zh-TW': { keys: ['Weapon 5', '意見回饋'], text: '試著從 450m 外用 Weapon 5 射擊港邊大樓底座，感受完整的倒塌與瓦礫掩體；若有任何問題或點子歡迎從機庫點擊「意見回饋」告訴我們！' },
+      'zh-CN': { keys: ['Weapon 5', '意见反馈'], text: '试着从 450m 外用 Weapon 5 射击港边大楼底座，感受完整的倒塌与瓦砾掩体；若有任何问题或想法欢迎从机库点击「意见反馈」告诉我们！' },
+      ja: { keys: ['Weapon 5', 'Feedback'], text: '450m離れた位置から Weapon 5 で港のビル低層を撃って連続崩壊と瓦礫カバーを体験！気づいた点はハンガーの Feedback から気軽にどうぞ。' },
+      ko: { keys: ['Weapon 5', 'Feedback'], text: '450m 거리에서 Weapon 5로 항구 빌딩 하단을 맞춰 연속 붕괴와 잔해 엄폐물을 확인하고, 발견한 버그나 아이디어는 격납고의 Feedback으로 바로 보내주세요.' },
+      th: { keys: ['Weapon 5', 'Feedback'], text: 'ลองยิงฐานตึกระฟ้าริมอ่าวจากระยะ 450 ม. ด้วย Weapon 5 เพื่อดูตึกถล่มต่อเนื่องและซากกำบัง แล้วแจ้งบั๊กหรือไอเดียได้ที่เมนู Feedback ในโรงเก็บ' }
+    }
+  },
+  {
+    id: '2026-12-21-emotes-studio-tab-interact',
+    version: 'v1.11',
+    date: '2026-12-21',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'EMOTES',
+      'zh-HK': '動作',
+      'zh-TW': '動作',
+      'zh-CN': '动作',
+      ja: 'エモート',
+      ko: '감정표현',
+      th: 'ท่าทาง'
     },
     title: {
       en: 'Full-Body 8-Emote Choreography, 3D Studio Action Deck & Tab+RMB Interactive Roster',

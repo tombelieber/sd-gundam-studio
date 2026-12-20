@@ -1,3 +1,4 @@
 #!/bin/sh
 set -eu
-npm test
+node scripts/check-release-notes-sync.mjs --require-synced --require-bump-on-player-change
+npm test -- --test-concurrency=6

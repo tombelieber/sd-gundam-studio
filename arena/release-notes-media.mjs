@@ -7,6 +7,58 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-collapse-rubble-feedback': Object.freeze([
+    {
+      id: 'v112-collapse',
+      kind: 'compare',
+      slider: true,
+      before: M('v112-collapse-before.webp'),
+      after: M('v112-collapse-after.webp'),
+      title: {
+        en: 'Zero-Vanishing Building Collapse & Rolling Dust Plumes',
+        'zh-HK': '建築物零憑空消失倒塌 & 濃密塵浪',
+        'zh-TW': '建築物零憑空消失坍塌 & 濃密塵浪',
+        'zh-CN': '建筑物零凭空消失坍塌 & 浓密尘浪',
+        ja: '建物崩壊の消失ゼロ修正＆砂煙表現',
+        ko: '건물 붕괴 소실 제로 수정 & 먼지 구름 연출',
+        th: 'ตึกถล่มต่อเนื่องไม่หายกลางอากาศ & กลุ่มฝุ่นสมจริง'
+      },
+      caption: {
+        en: 'Before: damaged waterfront walls could vanish into floating cutouts mid-collapse. After: structures buckle continuously into concrete slabs and rolling dust clouds.',
+        'zh-HK': '更新前：受損維港建築偶爾會穿窿或者凌空消失。更新後：完整連續倒塌成石屎瓦礫同濃密塵浪。',
+        'zh-TW': '更新前：受損港邊建築偶爾會破洞或凌空消失。更新後：完整連續倒塌成混凝土瓦礫與濃密塵浪。',
+        'zh-CN': '更新前：受损港边建筑偶尔会破洞或凌空消失。更新后：完整连续倒塌成混凝土瓦砾与浓密尘浪。',
+        ja: '改善前：損傷した建物が途中で消えて空洞になることがあった。改善後：破片と砂煙を伴って最後まで連続崩壊。',
+        ko: '이전: 손상된 건물이 붕괴 도중 구멍처럼 사라지곤 했습니다. 이후: 파편과 먼지 구름을 남기며 끝까지 연속 붕괴합니다.',
+        th: 'ก่อนหน้า: อาคารที่เสียหายอาจหายเป็นช่องโหว่กลางอากาศ หลังอัปเดต: ถล่มต่อเนื่องพร้อมเศษคอนกรีตและกลุ่มฝุ่นจนจบ'
+      }
+    },
+    {
+      id: 'v112-feedback',
+      kind: 'compare',
+      slider: true,
+      before: M('v112-feedback-before.webp'),
+      after: M('v112-feedback-after.webp'),
+      title: {
+        en: 'Private 7-Language In-Game Feedback Box',
+        'zh-HK': '7 語言私密遊戲意見箱',
+        'zh-TW': '7 語言私密遊戲意見箱',
+        'zh-CN': '7 语言私密游戏意见箱',
+        ja: '7言語対応の非公開フィードバック箱',
+        ko: '7개 국어 비공개 인게임 피드백 함',
+        th: 'กล่องข้อเสนอแนะส่วนตัว 7 ภาษา'
+      },
+      caption: {
+        en: 'Before: no direct way to report bugs or balance ideas from the Hangar. After: send private feedback in any of 7 languages without leaving the game.',
+        'zh-HK': '更新前：機庫冇直接回報 bug 同建議嘅入口。更新後：隨時用 7 種語言私密直寄作者，唔使跳出遊戲。',
+        'zh-TW': '更新前：機庫沒有直接回報問題與建議的入口。更新後：隨時以 7 種語言私密直寄作者，不需離開遊戲。',
+        'zh-CN': '更新前：机库没有直接反馈问题与建议的入口。更新後：随时用 7 种语言私密直寄作者，无需离开游戏。',
+        ja: '改善前：ハンガーから直接バグや提案を送れなかった。改善後：ゲームを離れず7言語で非公開送信が可能。',
+        ko: '이전: 격납고에서 바로 버그나 의견을 보낼 수 없었습니다. 이후: 게임을 떠나지 않고 7개 국어로 비공개 전송 가능.',
+        th: 'ก่อนหน้า: ไม่มีช่องทางแจ้งบั๊กหรือไอเดียโดยตรงในโรงเก็บ หลังอัปเดต: ส่งข้อเสนอแนะส่วนตัวได้ครบ 7 ภาษาโดยไม่ต้องออกจากเกม'
+      }
+    }
+  ]),
   '2026-12-21-emotes-studio-tab-interact': Object.freeze([
     {
       id: 'v111-studio-hello-salute',
