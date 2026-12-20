@@ -184,7 +184,7 @@ test('stealth concealment hides stationary scoping sniper beyond 42u until they 
 })
 
 test('OW sniper audio patches synthesize clean finite non-silent buffers', () => {
-  for (const name of ['scopeIn', 'scopeOut', 'scopeZoom', 'scopeTick', 'scopeReady', 'sniperCrit']) {
+  for (const name of ['scopeIn', 'scopeOut', 'scopeZoom', 'scopeTick', 'scopeReady', 'sniperCrit', 'sniperShot']) {
     const buf = synth(name)
     assert.ok(buf.length > 500, `${name} length`)
     let peak = 0

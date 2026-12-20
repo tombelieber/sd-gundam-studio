@@ -135,6 +135,8 @@ export function createSniperOptics() {
   let charge = 0
   let readyPulse = 0
   let critPulse = 0
+  let shotFlash = 0
+  let hitFlash = 0
   let recoilCooldown = 0
   let pendingZoomDelta = 0
   let lastRevealUntil = 0
@@ -147,6 +149,8 @@ export function createSniperOptics() {
     charge = 0
     readyPulse = 0
     critPulse = 0
+    shotFlash = 0
+    hitFlash = 0
     recoilCooldown = 0
     pendingZoomDelta = 0
     lastRevealUntil = 0
@@ -185,13 +189,17 @@ export function createSniperOptics() {
       for (let i = 0; i < events.length; i++) {
         const e = events[i]
         if (e.id !== me.id) continue
-        if (e.type === 'shot' && e.weapon === SNIPER_WEAPON && (e.scoped || active)) {
+        if (e.type === 'shot' && e.weapon === SNIPER_WEAPON && (e.scoped || e.hand === 3 || active)) {
           firedScoped = true
+          shotFlash = 1
           lastRevealUntil = Math.max(lastRevealUntil, (now || 0) + SNIPER_REVEAL_DURATION)
         }
-        if (e.type === 'hit' && e.weapon === SNIPER_WEAPON && e.crit) {
-          critHit = true
-          critPulse = 1
+        if (e.type === 'hit' && e.weapon === SNIPER_WEAPON) {
+          hitFlash = 1
+          if (e.crit || (e.amount ?? 0) >= 280) {
+            critHit = true
+            critPulse = 1
+          }
         }
       }
     }
@@ -204,7 +212,9 @@ export function createSniperOptics() {
 
     recoilCooldown = Math.max(0, recoilCooldown - step)
     readyPulse = Math.max(0, readyPulse - step * 2.2)
-    critPulse = Math.max(0, critPulse - step * 2.8)
+    critPulse = Math.max(0, critPulse - step * 2.4)
+    shotFlash = Math.max(0, shotFlash - step * 6.5)
+    hitFlash = Math.max(0, hitFlash - step * 3.8)
 
     const prevCharge = charge
     const auth = sniperStateOf(me)
@@ -249,6 +259,8 @@ export function createSniperOptics() {
       phase: sniperPhase(charge),
       readyPulse,
       critPulse,
+      shotFlash,
+      hitFlash,
       stealth,
       revealLeft,
       rangeInfo,
@@ -416,18 +428,51 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
     ctx.stroke()
   }
 
-  // Crit confirmation X flash
+  // Discharge optical lens recoil bloom + impact confirmation flash (SDGO heavy punch!)
+  if (!reduced && scope.shotFlash > 0.01) {
+    const sf = scope.shotFlash
+    const bloom = ctx.createRadialGradient(cx, cy, 4, cx, cy, aperture * 0.95)
+    bloom.addColorStop(0, `rgba(220, 255, 245, ${(sf * 0.34).toFixed(3)})`)
+    bloom.addColorStop(0.35, `rgba(95, 240, 255, ${(sf * 0.14).toFixed(3)})`)
+    bloom.addColorStop(1, 'rgba(95, 240, 255, 0)')
+    ctx.fillStyle = bloom
+    ctx.fillRect(0, 0, w, h)
+    // Crisp expanding discharge ring around crosshair
+    ctx.beginPath()
+    ctx.arc(cx, cy, 14 + (1 - sf) * 68, 0, Math.PI * 2)
+    ctx.strokeStyle = `rgba(180, 255, 240, ${(sf * 0.72).toFixed(3)})`
+    ctx.lineWidth = 2.6 * sf + 0.8
+    ctx.stroke()
+  }
+
+  // Body hit crisp white-cyan X hitmarker flash inside scope
+  if (scope.hitFlash > 0.01 && !(scope.critPulse > 0.01)) {
+    const s = 12 + (1 - scope.hitFlash) * 8
+    ctx.save()
+    ctx.globalAlpha = alpha * scope.hitFlash
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      drawInkLine(ctx, cx + sx * 5, cy + sy * 5, cx + sx * s, cy + sy * s, '#f4fcff', 2.2)
+    }
+    ctx.restore()
+  }
+
+  // Crit confirmation X flash (bold crimson-gold double-chevron burst)
   if (scope.critPulse > 0.01) {
-    const s = 14 + (1 - scope.critPulse) * 10
+    const s = 17 + (1 - scope.critPulse) * 14
     ctx.save()
     ctx.globalAlpha = alpha * scope.critPulse
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      drawInkLine(ctx, cx + sx * 6, cy + sy * 6, cx + sx * s, cy + sy * s, '#ff595e', 2.6)
+      drawInkLine(ctx, cx + sx * 6, cy + sy * 6, cx + sx * s, cy + sy * s, '#ff595e', 3.0)
     }
-    ctx.font = '800 12px system-ui, sans-serif'
+    ctx.beginPath()
+    ctx.arc(cx, cy, 12 + (1 - scope.critPulse) * 34, 0, Math.PI * 2)
+    ctx.strokeStyle = `rgba(255, 209, 102, ${(scope.critPulse * 0.85).toFixed(3)})`
+    ctx.lineWidth = 2.2
+    ctx.stroke()
+    ctx.font = '800 13px system-ui, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillStyle = '#ffd166'
-    ctx.fillText(zh ? '暴擊 CRIT' : 'CRIT', cx, cy - 26)
+    ctx.fillText(zh ? '暴擊 CRIT' : 'CRIT', cx, cy - 28)
     ctx.restore()
   }
 

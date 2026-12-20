@@ -52,10 +52,11 @@ export function shotResponse(id) {
     }
     const weapon = selectShot(pilot, input, reserved)
     if (!weapon || (weapon === 3 && pending.some(r => r.weapon === 3))) return
-    const type = pressType(weapon)
+    const scopedSnipe = weapon === 5 && !!input.lock && !input.guard && !input.stow && !pilot.dashing
+    const type = scopedSnipe ? 'shot' : pressType(weapon)
     pending.push({
       seq, weapon, type, at: now, guard: input.guard || 0,
-      hand: weapon === 2 ? hand : weapon >= 9 ? weapon - 8 : undefined,
+      hand: scopedSnipe ? 3 : weapon === 2 ? hand : weapon >= 9 ? weapon - 8 : undefined,
       combo: weapon === 1 ? (now < chainUntil ? combo % 3 + 1 : 1) : undefined,
       shown: false, accepted: false, cancelled: false
     })

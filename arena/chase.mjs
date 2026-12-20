@@ -94,8 +94,9 @@ export function chase(camera){
           }
           if(e.type==='shot'){
             const w=e.weapon||me.weapon
-            const amount=(SHOT_KICK[w]||.091)
-            recoil.kick(amount,.34)
+            const scopedShot=w===5&&(e.scoped||e.hand===3||scopeState.active)
+            const amount=scopedShot?.34:(SHOT_KICK[w]||.091)
+            recoil.kick(amount,.42)
             const hand=e.hand===1?1:e.hand===2?-1:w===9?1:w===10?-1:0
             if(hand)rollKick.kick(hand*amount*.085,.028)
           }
@@ -126,8 +127,8 @@ export function chase(camera){
     const baseFov=(cockpit?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked)
     const targetFov=scopeState.active?scopeState.fov:baseFov
     fov=damp(fov,targetFov,scopeState.active?18:9,dt)
-    const scopeKickScale=scopedView?Math.max(.18,scopeState.fov/54):1
-    if(!reduced)camera.fov=Math.max(2.4,fov-(3.9*strike-2.3*kick)*scopeKickScale)
+    const scopeKickScale=scopedView?Math.max(.34,Math.min(.75,scopeState.fov/26)):1
+    if(!reduced)camera.fov=Math.max(2.4,fov-(3.9*strike-3.6*kick)*scopeKickScale)
     if(reduced)camera.fov=fov
     camera.updateProjectionMatrix()
     pivot.set(me.x,me.y+1.6,me.z)
@@ -140,9 +141,9 @@ export function chase(camera){
       camera.position.copy(pivot)
       camera.lookAt(target.copy(pivot).add(forward))
       if(!reduced){
-        const rScale=scopedView?Math.max(.22,scopeState.fov/54):1
+        const rScale=scopedView?Math.max(.32,Math.sqrt(scopeState.fov/54)):1
         if(quake.joltY)camera.position.y+=quake.joltY*.45*rScale
-        camera.rotateX((kick*.048+shock*.024*Math.cos(t*92)+quake.pitch)*rScale)
+        camera.rotateX((kick*.056+shock*.024*Math.cos(t*92)+quake.pitch)*rScale)
         if(quake.yaw)camera.rotateY(quake.yaw*rScale)
         camera.rotateZ((twist+shock*.036*Math.sin(t*78)+quake.roll)*rScale)
       }

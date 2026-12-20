@@ -1,5 +1,6 @@
 import { armor } from './aim-contact.mjs'
 import { arsenal } from './arsenal.mjs'
+import { impact } from './sim-aim.mjs'
 import { SNIPER_BEAM_LIFE, SNIPER_SCOPED_RANGE, SNIPER_WEAPON } from './sniper-scope.mjs'
 import { floorAt,obstruction } from './map.mjs'
 import { brush } from './fx-brush.mjs'
@@ -67,9 +68,29 @@ export function effects(scene,getAnchor,optics) {
     e.scoped=false
     e.body.set(p.x,p.y+1.6,p.z)
     e.to.set(event.x??p.x,event.y??p.y+1.6,event.z??p.z)
-    if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||event.hand===3||e.body.distanceTo(e.to)>125)){
+    if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||event.hand===3||(!e.preview&&e.body.distanceTo(e.to)>125))){
       e.scoped=true
       e.life=SNIPER_BEAM_LIFE
+      // Online 0ms local scoped preview: project straight along aim ray so the
+      // sniper beam blasts immediately from the right-hand barrel instead of waiting.
+      if(e.preview){
+        const end=impact(p,SNIPER_SCOPED_RANGE,state.damageChunks,state.airspace)
+        e.to.set(end.x,end.y,end.z)
+        e.surface=e.to.y>-2.95&&e.body.distanceTo(e.to)<SNIPER_SCOPED_RANGE-.03
+      }else if(e.confirmation){
+        // Reconcile existing 0ms scoped preview smoothly without spawning a duplicate beam.
+        for(const prev of pool){
+          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.scoped&&prev.self&&prev.age<.45){
+            prev.preview=false
+            prev.confirmation=true
+            prev.target=target
+            prev.to.copy(e.to)
+            prev.surface=target<0&&e.to.y>-2.95&&prev.body.distanceTo(e.to)<SNIPER_SCOPED_RANGE-.03
+            e.type=''
+            return
+          }
+        }
+      }
     }
     e.forward.set(Math.sin(p.yaw),0,-Math.cos(p.yaw))
     e.right.set(Math.cos(p.yaw),0,Math.sin(p.yaw))
@@ -100,8 +121,9 @@ export function effects(scene,getAnchor,optics) {
         e.division=counts[group]
       }
       launch(e,p,getAnchor)
-      // A preview has a real socket but no ray, surface, armour or impact.
-      if(e.preview)return
+      // A preview has a real socket but no ray, surface, armour or impact —
+      // except scoped sniper previews which already traced their straight ray.
+      if(e.preview&&!e.scoped)return
       if(target<0){
         // Range exhaustion is not a contact. A genuine miss against a
         // wall, roof or the deck leaves a short-lived hot footprint.

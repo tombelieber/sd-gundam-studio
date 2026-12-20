@@ -232,6 +232,10 @@ export function cues(mix) {
     }
     const gun = muzzle(event)
     if (!gun) return sound(type, level[type], .1, 0, drift(.065), 'pilot')
+    if (type === 'shot' && event.weapon === 5 && (event.scoped || event.hand === 3)) {
+      roundSeq = event.preview ? event.seq : undefined
+      return sound('sniperShot', .52, .08, 0, drift(.022), 'pilot', 'sniperShot', 0, false, roundSeq)
+    }
     const [name, , bias] = gun
     if (name === 'shot') hand = event.hand === 1 ? 1 : event.hand === 2 ? -1 : -hand
     const pan = name === 'shot' ? hand * .24 : name === 'slash' ? -.3 : bias

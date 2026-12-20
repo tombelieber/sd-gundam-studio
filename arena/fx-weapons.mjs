@@ -155,26 +155,28 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
 
   function discharge(e,t,_source,camera){
     const w=e.weapon,full=w===4,linked=w===5,scoped=!!e.scoped&&linked
-    const hold=full?.225:w===8?.18:scoped?.22:linked?.105:w===7?.082:.084
-    const coreLife=hold+(full||linked||w===8?.24:.135)
+    const hold=full?.225:w===8?.18:scoped?.28:linked?.105:w===7?.082:.084
+    const coreLife=hold+(full||linked||w===8?.28:.135)
     const life=scoped?2.8:coreLife
     if(t>=life)return
     const power=t<coreLife?drop(t,hold,coreLife):0
-    const trail=scoped?clamp(1-(t-.16)/2.6):0
+    const trail=scoped?clamp(1-(t-.2)/2.55):0
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
       const rail=i===2||i===3,chest=i===4
       const color=rail?e.enemy?fire:amber:chest?ruby:e.enemy?coral:linked?mint:jade
-      const width=(rail?.237:chest?.66:scoped?.78:linked?.49:.294)*(1+.21*Math.sin(17*t))
+      const width=(rail?.237:chest?.66:scoped?.95:linked?.49:.294)*(1+.21*Math.sin(17*t))
       start.copy(e.ports[i])
       if(scoped&&!e.self&&_source&&start.distanceToSquared(e.body)>225){
         local(start,_source,1.14,1.42,1.58)
       }
-      if(e.preview)end.copy(start).add(e.forward)
+      if(e.preview&&!scoped)end.copy(start).add(e.forward)
       else end.copy(e.to)
-      // First-person scoped shot: anchor muzzle cleanly at the lower-right sniper
-      // rifle hold position in camera space so the beam fires from the right hand
-      // straight into the center crosshair across all 2x/4x/8x/16x zoom levels.
-      if(scoped&&e.self&&cockpit.value&&camera?.matrixWorld){
+      // First-person scoped shot: ALWAYS anchor muzzle cleanly at the lower-right sniper
+      // rifle barrel in camera space (even during quick-scope release) so the beam fires
+      // straight from your right-hand sniper hold into the dead-center crosshair across 2x-16x.
+      const firstPersonScoped=scoped&&e.self&&camera?.matrixWorld&&(cockpit.value||camera.position.distanceToSquared(e.body)<12)
+      let fpScale=1
+      if(firstPersonScoped){
         const m=camera.matrixWorld.elements
         const camRx=m[0],camRy=m[1],camRz=m[2]
         const camUx=m[4],camUy=m[5],camUz=m[6]
@@ -182,8 +184,10 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
         const dFwd=3.0
         const halfH=dFwd*Math.tan(((camera.fov||26)*Math.PI)/360)
         const aspect=Math.max(1,camera.aspect||1.6)
-        const offR=halfH*aspect*.82
-        const offD=halfH*.96
+        const offR=halfH*aspect*.78
+        const offD=halfH*.92
+        // Keep beam visually thick, heavy and dense across every FOV (2x -> 16x).
+        fpScale=Math.max(.08,Math.min(1,halfH/.52))
         start.copy(camera.position)
         start.x+=camFx*dFwd+camRx*offR-camUx*offD
         start.y+=camFy*dFwd+camRy*offR-camUy*offD
@@ -192,36 +196,68 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       axis.subVectors(end,start).normalize()
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
-      if(e.preview){
+      if(e.preview&&!scoped){
         muzzle(e,t,power,color,.91,false)
         continue
       }
       const beamDist=start.distanceTo(end)
       const segs=scoped&&beamDist>35?Math.min(18,Math.max(6,Math.ceil(beamDist/42))):1
-      // Scoped sniper shot leaves a bold, razor-straight full-map ionized trail (2.6s)
-      // subdivided into collinear segments so distant observers see the exact sniper perch.
+      // SDGO / G Gen Eternal-inspired high-density sniper beam:
+      // 1) Dense lingering straight ionized plasma wake (2.55s) pointing directly back to perch.
       if(scoped&&trail>.01){
-        const outerW=(e.self&&cockpit.value?.16:.56)+(e.self&&cockpit.value?.12:.46)*(1-trail)
-        const innerW=(e.self&&cockpit.value?.05:.22)+.14*trail
+        const outerW=(firstPersonScoped?.24*fpScale:.72)+(firstPersonScoped?.18*fpScale:.56)*(1-trail)
+        const midW=(firstPersonScoped?.12*fpScale:.38)*(.65+.35*trail)
+        const innerW=(firstPersonScoped?.055*fpScale:.18)*(.5+.5*trail)
         const outerCol=e.enemy?coral:ice
+        const midCol=e.enemy?rose:mint
         const coreCol=e.enemy?rose:jadeWhite
-        straightBeam(start,end,outerW,outerW*.82,outerCol,trail*.68,trail*.52,segs)
-        straightBeam(start,end,innerW,innerW*.75,coreCol,trail*1.12,trail*.88,segs)
-        // Remote sniper perch beacon flare so harbour players spot where the shot came from.
-        if(!e.self&&t<.65){
-          const flare=clamp(1-t/.65)
-          sprite(start,3.4*flare+1.2,3.4*flare+1.2,e.enemy?coral:mint,flare*1.45,1,.22)
-          sprite(start,7.2*flare+1.8,.9*flare+.35,e.enemy?rose:jadeWhite,flare*1.15,1,0)
+        straightBeam(start,end,outerW,outerW*.78,outerCol,trail*.72,trail*.56,segs)
+        straightBeam(start,end,midW,midW*.74,midCol,trail*.95,trail*.75,segs)
+        straightBeam(start,end,innerW,innerW*.68,coreCol,trail*1.25,trail*.98,segs)
+        // Remote sniper perch beacon flare so harbour players immediately spot the sniper!
+        if(!e.self&&t<.75){
+          const flare=clamp(1-t/.75)
+          sprite(start,4.2*flare+1.5,4.2*flare+1.5,e.enemy?coral:mint,flare*1.6,1,.22)
+          sprite(start,8.8*flare+2.2,1.1*flare+.4,e.enemy?rose:jadeWhite,flare*1.3,1,0)
         }
       }
       if(power<=.005)continue
-      // Hitscan resolves at discharge. A residual filament pulls off the
-      // muzzle rather than arriving after the hit was already confirmed.
       if(scoped){
-        const sw=e.self&&cockpit.value?.24:width
-        straightBeam(start,end,sw*1.85,sw*1.45,e.enemy?coral:jade,power*.92,power*.64,segs)
-        straightBeam(start,end,sw*1.05,sw*.85,color,power*1.75,power*1.5,segs)
-        straightBeam(start,end,sw*.38,sw*.24,e.enemy?rose:jadeWhite,power*1.68,power*1.45,segs)
+        // 2) Explosive solid white-hot sniper cannon core + saturated plasma jacket (thick near barrel -> lance into target).
+        const sNear=firstPersonScoped?.58*fpScale:width*1.35
+        const sFar=firstPersonScoped?Math.max(.32,.52*fpScale):width*.95
+        const surge=1+.38*drop(t,0,.14)
+        straightBeam(start,end,sNear*1.95*surge,sFar*1.65*surge,e.enemy?coral:jade,power*1.12,power*.88,segs)
+        straightBeam(start,end,sNear*1.15*surge,sFar*.98*surge,color,power*1.85,power*1.65,segs)
+        straightBeam(start,end,sNear*.52*surge,sFar*.42*surge,e.enemy?rose:jadeWhite,power*2.0,power*1.85,segs)
+
+        // 3) Concentric plasma shockwave rings blasting forward along the barrel bore (SDGO signature feel!)
+        if(t<.34){
+          const ringFade=drop(t,.04,.34)
+          const ringCount=firstPersonScoped?3:4
+          for(let rIdx=0;rIdx<ringCount;rIdx++){
+            const travel=(firstPersonScoped?(2.2+rIdx*4.5)*fpScale+t*36*fpScale:(2.4+rIdx*7.5)+t*55)
+            if(travel>=beamDist*.85)continue
+            c.copy(start).addScaledVector(axis,travel)
+            const rad=(firstPersonScoped?.34*fpScale:.95)*(1+rIdx*.32+t*4.8)
+            const rw=firstPersonScoped?.055*fpScale:.16
+            ring(c,rad,rw,rIdx%2?color:jadeWhite,ringFade*(1-rIdx*.18)*1.15,right,across,t*14+rIdx,5.4)
+          }
+        }
+
+        // 4) High-impact supernova flash + cross-flare + dual shockwave rings at the target impact point!
+        if(e.target>=0||e.surface){
+          const impScale=Math.max(1.8,Math.min(7.5,beamDist*.018))
+          const impPower=drop(t,.02,.42)
+          if(impPower>.02){
+            sprite(end,impScale*2.8*surge,impScale*2.6*surge,color,impPower*1.85,1,.25)
+            sprite(end,impScale*5.6*surge,impScale*.72,jadeWhite,impPower*1.65,1,.12)
+            sprite(end,impScale*4.2*surge,impScale*.62,e.enemy?coral:gold,impPower*1.35,1,-1.15)
+            const ringR=impScale*(.65+2.6*ease(t/.36))
+            ring(end,ringR,impScale*.14,color,impPower*1.25,right,across,e.seed+t*8,5.6)
+            ring(end,ringR*.72,impScale*.11,jadeWhite,impPower*1.15,right,up,e.seed-t*11,5.2)
+          }
+        }
       }else{
         a.lerpVectors(start,end,ease((t-hold)/(.96*(coreLife-hold))))
         if(chest||linked){
@@ -238,9 +274,9 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       }
       // Five overlapping muzzle cones would sit right on the visor.
       if(!e.confirmation&&!(full&&e.self&&cockpit.value)&&!(scoped&&e.self)){
-        muzzle(e,t,power,color,full?1.15:chest?1.33:scoped?1.65:linked?1.16:rail?.8:.91,chest||linked||rail)
+        muzzle(e,t,power,color,full?1.15:chest?1.33:scoped?1.85:linked?1.16:rail?.8:.91,chest||linked||rail)
       }
-      if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
+      if(!scoped&&(e.target>=0||e.surface))sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
     }
     if(full&&!e.rank){
       if(!e.preview)wings(e,t)
