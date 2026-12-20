@@ -10,13 +10,13 @@ const pattern=new RegExp(keys.join('|'),'gu')
 const originals=new WeakMap()
 
 const SHELL_COPY={
- en:{views:['Viewer','Parts','Wings'],notesTitle:'Image notes',notes:'Notes',playLabel:'Play SD Gundam Browser',play:'Play',reelLabel:'Play the 16-second 4K reel',reel:'Reel'},
- 'zh-HK':{views:['全機','零件','光翼'],notesTitle:'圖像筆記',notes:'筆記',playLabel:'對戰 · SD Gundam Browser',play:'對戰',reelLabel:'播放 16 秒 4K 示範',reel:'示範'},
- 'zh-TW':{views:['全機','零件','光翼'],notesTitle:'圖像筆記',notes:'筆記',playLabel:'對戰 · SD Gundam Browser',play:'對戰',reelLabel:'播放 16 秒 4K 示範',reel:'示範'},
- 'zh-CN':{views:['全机','零件','光翼'],notesTitle:'图像笔记',notes:'笔记',playLabel:'对战 · SD Gundam Browser',play:'对战',reelLabel:'播放 16 秒 4K 演示',reel:'演示'},
- ja:{views:['全体','パーツ','光の翼'],notesTitle:'画像メモ',notes:'メモ',playLabel:'出撃 · SD Gundam Browser',play:'出撃',reelLabel:'16秒 4K 映像を再生',reel:'映像'},
- ko:{views:['전체','파츠','빛의 날개'],notesTitle:'이미지 메모',notes:'메모',playLabel:'출격 · SD Gundam Browser',play:'플레이',reelLabel:'16초 4K 영상 재생',reel:'영상'},
- th:{views:['เต็มตัว','ชิ้นส่วน','ปีกแสง'],notesTitle:'โน้ตรูปภาพ',notes:'โน้ต',playLabel:'เล่น · SD Gundam Browser',play:'เล่น',reelLabel:'เล่นวิดีโอ 4K 16 วินาที',reel:'วิดีโอ'}
+ en:{views:['Viewer','Parts','Wings'],notesTitle:'Image notes',notes:'Notes',updatesTitle:"What's New",updates:'Updates',playLabel:'Play SD Gundam Browser',play:'Play',reelLabel:'Play the 16-second 4K reel',reel:'Reel'},
+ 'zh-HK':{views:['全機','零件','光翼'],notesTitle:'圖像筆記',notes:'筆記',updatesTitle:'最新更新',updates:'更新',playLabel:'對戰 · SD Gundam Browser',play:'對戰',reelLabel:'播放 16 秒 4K 示範',reel:'示範'},
+ 'zh-TW':{views:['全機','零件','光翼'],notesTitle:'圖像筆記',notes:'筆記',updatesTitle:'最新更新',updates:'更新',playLabel:'對戰 · SD Gundam Browser',play:'對戰',reelLabel:'播放 16 秒 4K 示範',reel:'示範'},
+ 'zh-CN':{views:['全机','零件','光翼'],notesTitle:'图像笔记',notes:'笔记',updatesTitle:'最新更新',updates:'更新',playLabel:'对战 · SD Gundam Browser',play:'对战',reelLabel:'播放 16 秒 4K 演示',reel:'演示'},
+ ja:{views:['全体','パーツ','光の翼'],notesTitle:'画像メモ',notes:'メモ',updatesTitle:'アップデート',updates:'更新',playLabel:'出撃 · SD Gundam Browser',play:'出撃',reelLabel:'16秒 4K 映像を再生',reel:'映像'},
+ ko:{views:['전체','파츠','빛의 날개'],notesTitle:'이미지 메모',notes:'메모',updatesTitle:'새 소식',updates:'업데이트',playLabel:'출격 · SD Gundam Browser',play:'플레이',reelLabel:'16초 4K 영상 재생',reel:'영상'},
+ th:{views:['เต็มตัว','ชิ้นส่วน','ปีกแสง'],notesTitle:'โน้ตรูปภาพ',notes:'โน้ต',updatesTitle:'มีอะไรใหม่',updates:'อัปเดต',playLabel:'เล่น · SD Gundam Browser',play:'เล่น',reelLabel:'เล่นวิดีโอ 4K 16 วินาที',reel:'วิดีโอ'}
 }
 
 const VIEWER_OVERRIDES={
@@ -145,6 +145,12 @@ function language(){
   notes.title=copy.notesTitle
   notes.setAttribute('aria-label',copy.notesTitle)
   notes.querySelector('span').textContent=copy.notes
+ }
+ const updates=document.getElementById('updates')
+ if(updates){
+  updates.title=copy.updatesTitle
+  updates.setAttribute('aria-label',copy.updatesTitle)
+  updates.querySelector('span').textContent=copy.updates
  }
  if(play){
   play.setAttribute('aria-label',copy.playLabel)

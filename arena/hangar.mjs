@@ -9,6 +9,7 @@ import {shortRoomCode} from './room-roster.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {fetchLobbyRooms,renderLobbyStrip} from './lobby-ui.mjs'
 import {mountLocalePicker} from './locale-picker.mjs'
+import {syncWhatsNewButton} from './whats-new.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
 export function hangar(options,paths,actions,analytics){
@@ -241,6 +242,7 @@ export function hangar(options,paths,actions,analytics){
   function language(){
     for(const [node,en] of nodes)node.textContent=t(en,node.dataset.zh)
     localePicker?.sync()
+    syncWhatsNewButton(el('whatsNew'),lang())
     el('roles').ariaLabel=t('Roles','定位')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')
@@ -263,6 +265,14 @@ export function hangar(options,paths,actions,analytics){
     options.role=i
     actions.edit('role')
     update()
+  }
+  el('whatsNew').onclick=()=>{
+    ui.whatsNew(()=>{
+      ui.clear()
+      actions.dismiss()
+      syncWhatsNewButton(el('whatsNew'),lang())
+    })
+    syncWhatsNewButton(el('whatsNew'),lang())
   }
   el('guide').onclick=()=>ui.help()
   el('config').onclick=()=>ui.settings()

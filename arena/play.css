@@ -39,6 +39,11 @@ header::after{content:"";position:absolute;bottom:-1px;left:var(--edge);height:2
 .utility button svg{filter:drop-shadow(0 1px 3px #021a2988)}
 #audio.silent{position:relative;opacity:.68}
 #audio.silent:before{content:"";width:26px;height:2px;background:white;position:absolute;transform:rotate(-48deg)}
+#whatsNew{position:relative;gap:6px;padding:0 12px;border-color:rgba(130,232,255,.46);background:linear-gradient(155deg,rgba(40,94,132,.48),rgba(6,24,42,.74));-webkit-backdrop-filter:blur(20px) saturate(190%);backdrop-filter:blur(20px) saturate(190%);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 6px 18px rgba(0,18,36,.34);color:#eefaff}
+#whatsNew svg{width:17px;height:17px;color:#78eeff;flex:none}
+#whatsNew .wn-label{font-size:13px;font-weight:750;letter-spacing:.01em;white-space:nowrap}
+#whatsNew.has-unread{border-color:rgba(109,234,255,.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 0 18px rgba(73,225,255,.26)}
+#whatsNew .wn-dot{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:999px;background:#59f0ff;box-shadow:0 0 0 2px rgba(6,21,34,.92),0 0 10px #59f0ff;pointer-events:none}
 #language{gap:5px;padding:0 10px;font-variant-numeric:tabular-nums}
 #language .lang-globe{width:15px;height:15px;flex:none;opacity:.88}
 #language .lang-current{font-size:12px;font-weight:750;line-height:1;letter-spacing:.02em;white-space:nowrap}

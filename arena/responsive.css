@@ -140,6 +140,11 @@ footer{gap:8px}
 }
 #match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:clamp(15px,5.3cqw,36px);gap:.3em;padding:0 5%}
 #match #quick #launchLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:640px){
+ #whatsNew .wn-label{display:none}
+ #whatsNew{padding:0 8px;min-width:38px}
+ #whatsNew .wn-dot{top:4px;right:4px;width:7px;height:7px}
+}
 @media(max-width:390px){
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
  #kit{font-size:11px}
@@ -152,6 +157,9 @@ footer{gap:8px}
  .lobby-strip-meta{font-size:11px}
  .lobby-strip-pill{font-size:10px}
  .utility button{padding:0 6px;min-width:36px}
+ #whatsNew{padding:0 8px;min-width:36px}
+ #whatsNew .wn-label{display:none}
+ #whatsNew .wn-dot{top:4px;right:4px;width:7px;height:7px}
  #language{padding:0 6px;gap:3px}
  #language .lang-globe{width:13px;height:13px}
  #language .lang-current{font-size:11px}

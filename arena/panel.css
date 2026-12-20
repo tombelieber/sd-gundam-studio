@@ -374,3 +374,49 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
  .lobby-filters,.lobby-starters,.lobby-footer{grid-template-columns:minmax(0,1fr)}
  .lobby-region-select{width:100%}
 }
+
+/* What's New — 2026 iOS Liquid Glass release notes modal */
+@media(min-width:768px){
+ #panel[data-page="whats-new"]{width:min(680px,94%)}
+}
+#panel[data-page="whats-new"] #body{padding-top:16px}
+.wn-wrap{display:flex;flex-direction:column;gap:12px;min-width:0}
+#body p.wn-lead{margin:0;font-size:14px;line-height:1.5;color:var(--faint)}
+.wn-top-actions{display:flex;flex-direction:column;gap:8px;min-width:0}
+.wn-full-link{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:38px;padding:6px 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--link) 62%,transparent);background:color-mix(in srgb,var(--link) 15%,transparent);color:var(--link);font-size:13px;font-weight:800;letter-spacing:.01em;text-decoration:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.wn-full-link:hover{border-color:var(--link);background:color-mix(in srgb,var(--link) 24%,transparent)}
+#body .wn-share-row{margin:0;min-height:40px;padding:8px 11px;border-radius:11px;font-size:12.5px;gap:10px}
+#body .wn-share-row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#body .wn-share-row svg{width:16px;height:16px;flex:none;color:var(--link)}
+.wn-filters{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.wn-filter-btn{min-height:34px;padding:5px 12px;border-radius:999px;border:1px solid var(--rule);background:color-mix(in srgb,var(--infield) 82%,transparent);color:var(--faint);font-size:12.5px;font-weight:750;transition:background .16s,border-color .16s,color .16s}
+.wn-filter-btn:hover{border-color:var(--link);color:var(--text)}
+.wn-filter-btn[aria-pressed="true"]{border-color:color-mix(in srgb,var(--link) 78%,transparent);background:color-mix(in srgb,var(--link) 18%,transparent);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.24)}
+.wn-list{display:flex;flex-direction:column;gap:12px;min-width:0}
+.wn-card{display:flex;flex-direction:column;gap:9px;min-width:0;padding:15px 16px;border-radius:16px;border:1px solid var(--rule);background:linear-gradient(150deg,color-mix(in srgb,var(--link) 9%,transparent),color-mix(in srgb,var(--action) 68%,transparent) 55%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 10px 26px rgba(0,12,26,.16)}
+.wn-card[data-featured="true"]{border-color:color-mix(in srgb,var(--link) 62%,transparent);background:linear-gradient(145deg,color-mix(in srgb,var(--link) 16%,transparent),color-mix(in srgb,var(--action) 78%,transparent) 62%);box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 14px 32px rgba(0,18,36,.22)}
+.wn-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.wn-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.wn-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border:1px solid color-mix(in srgb,var(--link) 56%,transparent);background:color-mix(in srgb,var(--link) 16%,transparent);color:var(--link)}
+.wn-badge[data-tone="physics"]{border-color:rgba(255,176,72,.58);background:rgba(255,162,48,.18);color:light-dark(#8a4b00,#ffd494)}
+.wn-badge[data-tone="multiplayer"]{border-color:rgba(255,118,78,.62);background:rgba(255,94,54,.2);color:light-dark(#9f280b,#ffd0b8)}
+.wn-badge[data-tone="performance"]{border-color:rgba(72,226,158,.56);background:rgba(56,214,142,.18);color:light-dark(#06633a,#94f7c8)}
+.wn-version{font-weight:800;color:var(--text)}
+.wn-new-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:850;letter-spacing:.05em;background:linear-gradient(115deg,#ff8c42,#ff5436);color:#fff}
+.wn-anchor-copy{flex:none;width:34px;height:34px;min-height:34px;padding:0;border-radius:999px;border:1px solid var(--rule);background:color-mix(in srgb,var(--infield) 82%,transparent);color:var(--link)}
+.wn-anchor-copy:hover{border-color:var(--link);background:color-mix(in srgb,var(--link) 18%,transparent)}
+.wn-anchor-copy svg{width:15px;height:15px}
+#body h3.wn-card-title{margin:0;font:800 18px/1.28 -apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;text-transform:none;letter-spacing:-.01em;color:var(--text);overflow-wrap:anywhere}
+#body p.wn-card-summary{margin:0;font-size:13.5px;line-height:1.5;color:var(--faint)}
+#body ul.wn-highlights{margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:5px}
+#body ul.wn-highlights li{margin:0;font-size:13px;line-height:1.48;color:var(--text);overflow-wrap:anywhere}
+.wn-tip{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--link) 40%,transparent);background:color-mix(in srgb,var(--infield) 72%,transparent)}
+.wn-tip-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.wn-tip-label{font-size:10.5px;font-weight:850;letter-spacing:.06em;text-transform:uppercase;color:var(--link)}
+.wn-tip-keys{display:inline-flex;flex-wrap:wrap;gap:4px}
+.wn-tip-keys kbd{font-size:11px;padding:2px 6px;border-radius:6px;background:var(--action);border:1px solid var(--rule);color:var(--text)}
+#body .wn-tip p{margin:0;font-size:12.5px;line-height:1.48;color:var(--text)}
+@media(max-width:420px){
+ .wn-card{padding:13px 13px}
+ #body h3.wn-card-title{font-size:16.5px}
+}

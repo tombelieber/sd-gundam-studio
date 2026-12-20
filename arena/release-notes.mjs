@@ -1,0 +1,663 @@
+import { SUPPORTED_LOCALES, normalizeLocale } from './locale.mjs'
+
+export const RELEASE_NOTES_STORAGE_KEY = 'sdgundam.whatsNewSeen'
+export const RELEASE_NOTES_PATH = '/updates'
+
+export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'multiplayer', 'performance'])
+
+// Single public source of truth for both the in-hangar "What's New" modal
+// and the standalone /updates shareable page. Keep strictly player-facing:
+// no commit SHAs, private paths, server/infra internals, or ops jargon.
+export const RELEASE_NOTES = Object.freeze([
+  {
+    id: '2026-12-20-sniper-i18n',
+    version: 'v1.6',
+    date: '2026-12-20',
+    category: 'combat',
+    featured: true,
+    badge: {
+      en: 'LATEST',
+      'zh-HK': '最新',
+      'zh-TW': '最新',
+      'zh-CN': '最新',
+      ja: '最新',
+      ko: '최신',
+      th: 'ล่าสุด'
+    },
+    title: {
+      en: '16× Sniper Scope & 7-Language UI',
+      'zh-HK': '16× 狙擊鏡登場 · 7 國語言介面',
+      'zh-TW': '16× 狙擊鏡登場 · 7 國語言介面',
+      'zh-CN': '16× 狙击镜登场 · 7 国语言界面',
+      ja: '16倍スナイパースコープ & 7言語対応',
+      ko: '16배 저격 스코프 & 7개 언어 지원',
+      th: 'กล้องสไนเปอร์ 16× และรองรับ 7 ภาษา'
+    },
+    summary: {
+      en: 'Strike Freedom Weapon 5 now transforms into a long-range optical sniper with 3-stage charge, stealth ambush, and 4,250 m reach — while the entire game now speaks 7 languages.',
+      'zh-HK': '突擊自由 Weapon 5 合體長槍新增光學狙擊鏡，支援 16 倍變焦、三段蓄力同 4,250 米全圖射程；全遊戲同步支援 7 種語言隨時切換。',
+      'zh-TW': '攻擊自由 Weapon 5 合體長槍新增光學狙擊鏡，支援 16 倍變焦、三段蓄力與 4,250 公尺全圖射程；全遊戲同步支援 7 種語言隨時切換。',
+      'zh-CN': '强袭自由 Weapon 5 合体长枪新增光学狙击镜，支持 16 倍变焦、三段蓄力与 4,250 米全图射程；全游戏同步支持 7 种语言随时切换。',
+      ja: 'ストライクフリーダムの武装5（連結ロングライフル）が最大16倍・射程4,250mの光学スナイパーに対応。さらにゲーム全体が7言語に自動＆手動対応しました。',
+      ko: '스트라이크 프리덤 무장 5(연결 롱 라이플)에 최대 16배·사거리 4,250m 광학 저격 스코프가 추가되었으며, 전체 UI가 7개 언어를 지원합니다.',
+      th: 'อาวุธ 5 ของสไตรค์ฟรีดอมรองรับกล้องสไนเปอร์ซูมสูงสุด 16× ระยะยิง 4,250 ม. พร้อมรองรับภาษาในเกมครบ 7 ภาษาแล้ว'
+    },
+    highlights: {
+      en: [
+        'Optical 4-step zoom (2× / 4× / 8× / 16×) on mouse wheel with automatic FOV-matched aim sensitivity.',
+        '1.0s 3-stage charge scales from 110 to 240 body damage and delivers a 420-damage critical core hit, with rising charge audio and metallic crit chime.',
+        'Stealth vs. counterplay: holding steady behind cover shrinks enemy radar detection, while every shot leaves a razor-straight 2.0s beam trail and reveals you for 4.0s.',
+        'Original third-person hip-fire on Weapon 5 stays 100% intact when not holding right-click — all other 9 weapons keep standard lock-on.',
+        'Switch anytime between English, 繁體中文（香港）, 繁體中文（台灣）, 简体中文, 日本語, 한국어, and ภาษาไทย (auto-detected on first visit).'
+      ],
+      'zh-HK': [
+        '滾輪 4 段光學變焦（2× / 4× / 8× / 16×），瞄準靈敏度自動跟隨縮放等比微調，遠距離一樣穩陣。',
+        '1.0 秒三段蓄力：身體傷害由 110 升至 240，滿蓄核心暴擊高達 420 一槍秒殺，配升頻蓄力聲同清脆暴擊叮聲。',
+        '潛行伏擊與反制：低速開鏡時敵方偵測距離大幅縮細；一開火即喺空中留低 2.0 秒筆直光柱並暴露位置 4.0 秒，逼狙擊手即刻轉點。',
+        '唔按住右鍵依然完整保留原本第三身合體長槍盲射；其餘 9 件武器照舊維持右鍵鎖定。',
+        '支援 7 種語言即時切換（English、繁(港)、繁(台)、简中、日本語、한국어、ไทย），初次進入會自動跟隨瀏覽器語言。'
+      ],
+      'zh-TW': [
+        '滾輪 4 段光學變焦（2× / 4× / 8× / 16×），瞄準靈敏度隨縮放自動等比調整，超遠距鎖定依然滑順。',
+        '1.0 秒三段蓄力：身體傷害從 110 升至 240，滿蓄核心暴擊高達 420 一擊致命，搭配升頻蓄力音與清脆暴擊提示音。',
+        '潛行伏擊與反制：低速開鏡時大幅縮小敵方雷達偵測範圍；開火瞬間會留下 2.0 秒筆直光柱並暴露位置 4.0 秒，考驗走位換點。',
+        '不按住右鍵時完整保留原本第三人稱合體長槍射擊手感；其餘 9 件武裝維持右鍵鎖定。',
+        '支援 7 種語言即時切換（English、繁(港)、繁(台)、简中、日本語、한국어、ไทย），首次開啟自動偵測瀏覽器語言。'
+      ],
+      'zh-CN': [
+        '滚轮 4 段光学变焦（2× / 4× / 8× / 16×），瞄准灵敏度随缩放自动等比调整，超远距瞄准依然稳定。',
+        '1.0 秒三段蓄力：身体伤害从 110 升至 240，满蓄核心暴击高达 420 一击必杀，配合升频蓄力音与清脆暴击叮声。',
+        '潜行伏击与反制：低速开镜大幅缩小敌方雷达侦测距离；开火后留下 2.0 秒笔直光束轨迹并暴露位置 4.0 秒，鼓励打一枪换一个点。',
+        '不按住右键时完整保留原有第三人称合体长枪射击手感；其余 9 件武装照常使用右键锁定。',
+        '支持 7 种语言即时切换（English、繁(港)、繁(台)、简中、日本語、한국어、ไทย），首次访问自动匹配浏览器语言。'
+      ],
+      ja: [
+        'ホイールで4段階ズーム（2× / 4× / 8× / 16×）。倍率に応じてAIM感度を自動補正。',
+        '1.0秒の3段階チャージで胴体110〜240、最大クリティカルは420ダメージの一撃必殺。昇音チャージSE＆ヒット音付き。',
+        'ステルス＆カウンター：静止狙撃中は敵レーダー探知範囲が縮小。発射すると2.0秒間直線ビームの軌跡が残り、4.0秒間位置が露出します。',
+        '右クリックを押さない通常腰だめ射撃もそのまま維持。他9武装の右クリックロックオンは変更なし。',
+        '英語・繁體中文(香港/台湾)・簡体中文・日本語・한국어・ไทยの7言語をいつでも切替可能。'
+      ],
+      ko: [
+        '마우스 휠 4단계 광학 줌(2× / 4× / 8× / 16×) 및 배율 연동 감도 자동 보정.',
+        '1.0초 3단계 차지로 몸통 110→240, 풀 차지 코어 치명타 420 데미지 한 방 격파! 상승 차지음과 명쾌한 치명타 효과음 포함.',
+        '은신과 반격: 저속 조준 중 적 탐지 범위 축소. 발사 시 2.0초 직선 빔 궤적이 남고 4.0초 동안 위치가 노출됩니다.',
+        '우클릭을 누르지 않으면 기존 3인칭 롱 라이플 사격 그대로 사용 가능하며, 나머지 9개 무장은 기존 락온을 유지합니다.',
+        '영어, 번체(홍콩/대만), 간체, 일본어, 한국어, 태국어 등 7개 언어를 언제든 전환할 수 있습니다.'
+      ],
+      th: [
+        'ซูม 4 ระดับด้วยล้อเมาส์ (2× / 4× / 8× / 16×) ปรับความไวเมาส์ตามระยะซูมให้อัตโนมัติ',
+        'ชาร์จ 3 ระดับใน 1.0 วินาที ทำดาเมจลำตัว 110→240 และคริติคอล 420 ดาเมจปิดฉากในนัดเดียว พร้อมเสียงชาร์จและเสียงคริติคอล',
+        'ซ่อนตัวและแก้ทาง: เล็งนิ่งๆ ลดระยะตรวจจับของศัตรู แต่เมื่อยิงจะทิ้งลำแสงตรง 2.0 วิ และเปิดเผยตำแหน่ง 4.0 วิ',
+        'ยิงแบบไม่กดคลิกขวาได้เหมือนเดิมทุกประการ ส่วนอาวุธอื่นอีก 9 ชิ้นยังคงใช้ระบบล็อกเป้าหมายตามปกติ',
+        'สลับได้ครบ 7 ภาษา: อังกฤษ, จีนตัวเต็ม (ฮ่องกง/ไต้หวัน), จีนตัวย่อ, ญี่ปุ่น, เกาหลี และไทย'
+      ]
+    },
+    tip: {
+      en: { keys: ['5', 'Hold RMB', 'Wheel'], text: 'Press 5 (or Bank B → 1), hold RMB to open the scope, scroll to 16×, wait for the gold 100% ring (420 crit), fire, then boost to new cover before EXPOSED ends.' },
+      'zh-HK': { keys: ['5', '長按 RMB', '滾輪'], text: '撳 5 揀合體長槍，長按滑鼠右鍵開鏡並滾輪推到 16×，等準星變金 100% 一槍 420 暴擊，開火後趁「已暴露」完之前即刻加速換掩體！' },
+      'zh-TW': { keys: ['5', '按住 RMB', '滾輪'], text: '按 5 切換合體長槍，按住右鍵開鏡並滾輪拉到 16×，等準星變金 100% 轟出 420 暴擊，開火後趁暴露結束前立刻加速轉移掩體！' },
+      'zh-CN': { keys: ['5', '长按 RMB', '滚轮'], text: '按 5 切换合体长枪，长按右键开镜并用滚轮拉至 16×，等准星变金 100% 打出 420 暴击，开火后趁暴露结束前立刻加速换点！' },
+      ja: { keys: ['5', 'RMB長押し', 'ホイール'], text: '「5」でロングライフルを選択し、右クリック長押し＋ホイールで16×へ。金色100%で420クリティカルを放ち、露出が終わる前にすぐブースト移動！' },
+      ko: { keys: ['5', 'RMB 홀드', '휠'], text: '5번으로 롱 라이플을 선택하고 우클릭 홀드 + 휠로 16× 확대! 금색 100%에서 420 치명타를 쏘고 노출이 끝나기 전에 즉시 이동하세요.' },
+      th: { keys: ['5', 'กด RMB ค้าง', 'ล้อเมาส์'], text: 'กด 5 เลือกปืนยาว กดคลิกขวาค้างแล้วเลื่อนล้อเมาส์ไปที่ 16× รอวงแหวนสีทอง 100% ยิงคริติคอล 420 แล้วรีบบูสต์ย้ายตำแหน่งทันที!' }
+    }
+  },
+  {
+    id: '2026-12-20-collapse-physics',
+    version: 'v1.5',
+    date: '2026-12-20',
+    category: 'physics',
+    featured: false,
+    badge: {
+      en: 'PHYSICS',
+      'zh-HK': '物理升級',
+      'zh-TW': '物理升級',
+      'zh-CN': '物理升级',
+      ja: '物理演算',
+      ko: '물리 엔진',
+      th: 'ฟิสิกส์'
+    },
+    title: {
+      en: '4-Phase Gravity-Torque Building Collapse',
+      'zh-HK': '4 階段真實重力力矩建築倒塌',
+      'zh-TW': '4 階段真實重力力矩建築倒塌',
+      'zh-CN': '4 阶段真实重力力矩建筑倒塌',
+      ja: '4段階・重力トルクによるリアルビル崩壊',
+      ko: '4단계 중력 토크 빌딩 붕괴 물리',
+      th: 'ระบบตึกถล่มสมจริง 4 ระยะด้วยแรงโน้มถ่วง'
+    },
+    summary: {
+      en: 'Victoria Harbour skyscrapers now buckle, lean under real 1G gravity torque, crack floor-by-floor, and slam onto the waterfront in rolling dust storms — with zero mid-air vanishing.',
+      'zh-HK': '維港摩天大廈依家會經歷應力預警、地基屈曲、1G 真實重力力矩傾倒到砸落地面塵暴，密集區再唔會凌空壓扁或蒸發，仲可同時倒塌最多 6 棟高樓！',
+      'zh-TW': '維港摩天大樓現在會經歷應力預警、地基屈曲、1G 真實重力力矩傾倒到墜地塵暴，密集區不再凌空消失，最多可同時崩塌 6 棟高樓！',
+      'zh-CN': '维港摩天大楼现在会经历应力预警、地基屈曲、1G 真实重力力矩倾倒到砸地尘暴，密集区不再凌空消失，最多可同时倒塌 6 栋高楼！',
+      ja: 'ビクトリア・ハーバーの高層ビルが実重力1Gのトルクで傾き、下層から順番に砕けながら砂塵とともに倒壊。密集地でも空中で消えず、最大6棟同時崩壊に対応。',
+      ko: '빅토리아 하버 고층 빌딩이 실제 1G 중력 토크로 기울어지며 층별로 파쇄되고 먼지 폭풍과 함께 붕괴합니다. 도심에서도 공중 소멸 없이 최대 6채가 동시 붕괴합니다.',
+      th: 'ตึกระฟ้าอ่าววิกตอเรียจะสั่นเตือน เอนถล่มด้วยแรงโน้มถ่วง 1G แตกไล่ทีละชั้น และกระแทกพื้นพร้อมฝุ่นฟุ้งโดยไม่หายกลางอากาศ ถล่มพร้อมกันได้สูงสุด 6 ตึก'
+    },
+    highlights: {
+      en: [
+        'Phase 0 warning: damage a tower’s base pillars to ≤55% and upper floors shed warning dust and glass before collapse.',
+        'Phase 1 buckling & fracture wave: collapse scales smoothly with building height and ripples upward from the foundation.',
+        'Phase 2 real 1G gravity torque: tall landmarks like Two IFC take a weighty ~5 seconds to lean, accelerate, and topple.',
+        'Phase 3 & 4 dense-city fidelity: buildings stay intact with realistic harbour textures all the way to street impact and dust clouds, even when 6 towers fall at once or battles get chaotic.',
+        'Wing & staggered-hit support: partial-wing demolitions and uneven foundation hits now physically topple instead of popping out of sight.'
+      ],
+      'zh-HK': [
+        'Phase 0 預警：打到地基承重柱剩 ≤55% 時，上層會先跌灰塵同玻璃碎提醒即將倒塌。',
+        'Phase 1 屈曲斷裂波：按樓高慣性由底層向上逐層傳遞斷裂，配環形地基爆塵圈。',
+        'Phase 2 真實 1G 重力力矩：國金二期等高樓以約 5 秒重量感慢慢傾側加速倒下，不再急墜似積木。',
+        'Phase 3–4 密集區零蒸發：中環貼住隔離樓倒塌都唔會半空消失，實景外牆保留到砸地捲起塵暴，最多 6 棟同時倒塌。',
+        '局部翼樓與錯位破壞：打冧寬樓其中一翼或唔同層柱位，一樣會向失去支撐嗰邊物理傾倒。'
+      ],
+      'zh-TW': [
+        'Phase 0 預警：地基承重柱降至 ≤55% 時，上層會先落下灰塵與玻璃碎預告倒塌。',
+        'Phase 1 屈曲斷裂波：依樓高慣性由底層向上逐層傳遞斷裂並爆出地基塵圈。',
+        'Phase 2 真實 1G 重力力矩：國金二期等高樓約 5 秒完成重量感十足的傾倒加速過程。',
+        'Phase 3–4 密集區不蒸發：貼鄰高樓也能完整落地捲起塵暴，並保留實景貼圖，最多 6 棟高樓同時崩塌。',
+        '局部翼樓與錯位破壞：單側翼樓或錯層柱位被打爆都會自然向外傾覆。'
+      ],
+      'zh-CN': [
+        'Phase 0 预警：地基承重柱降至 ≤55% 时，上层会先掉落灰尘与碎玻璃提示即将倒塌。',
+        'Phase 1 屈曲断裂波：按楼高惯性由底层向上逐层传递断裂，伴随环形地基爆尘圈。',
+        'Phase 2 真实 1G 重力力矩：国金二期等高楼约 5 秒完成充满重量感的倾倒加速过程。',
+        'Phase 3–4 密集区不消失：紧邻高楼也能完整砸地并卷起尘暴，实景外墙完好保留，最多 6 栋高楼同时倒塌。',
+        '局部翼楼与错位破坏：单侧翼楼或错层柱位被打爆同样会向失衡一侧物理倾倒。'
+      ],
+      ja: [
+        'Phase 0 予兆：基礎柱が55%以下になると、上層から粉塵とガラス片が先行落下。',
+        'Phase 1 圧壊ウェーブ：ビルの高さに応じた慣性で下層から上層へ破断が伝播。',
+        'Phase 2 1G重力トルク：Two IFCなどの超高層は約5秒かけて重厚に加速転倒。',
+        'Phase 3–4 密集地でも消滅ゼロ：隣接ビルの屋根で途中カットされず実景テクスチャのまま地上まで落下、最大6棟同時崩壊。',
+        '片翼・段違い破壊対応：広いビルの一部だけ壊しても傾く方向へ自然に倒壊します。'
+      ],
+      ko: [
+        'Phase 0 사전 경고: 기초 기둥이 55% 이하로 손상되면 상층부에서 먼지와 유리 파편이 먼저 떨어집니다.',
+        'Phase 1 좌굴·파단파: 건물 높이에 비례해 아래층에서 위층으로 붕괴가 전파됩니다.',
+        'Phase 2 실제 1G 중력 토크: Two IFC 같은 초고층은 약 5초에 걸쳐 묵직하게 기울며 쓰러집니다.',
+        'Phase 3–4 도심 공중 소멸 제로: 옆 건물에 닿아도 중간에 사라지지 않고 실제 외벽 텍스처 그대로 지면에 충돌하며, 최대 6채 동시 붕괴.',
+        '날개동·엇갈린 파괴 지원: 넓은 건물의 한쪽만 부숴도 지지력을 잃은 방향으로 자연스럽게 넘어집니다.'
+      ],
+      th: [
+        'ระยะ 0 เตือนก่อนถล่ม: เมื่อเสาฐานเหลือ ≤55% ชั้นบนจะมีฝุ่นและเศษกระจกร่วงลงมาเตือน',
+        'ระยะ 1 แรงบิดและการร้าวไล่ชั้น: การถล่มไล่จากชั้นล่างขึ้นบนตามความสูงจริงของตึก',
+        'ระยะ 2 แรงโน้มถ่วง 1G สมจริง: ตึกสูงอย่าง Two IFC ใช้เวลาประมาณ 5 วินาทีในการเอียงและล้มอย่างมีน้ำหนัก',
+        'ระยะ 3–4 ไม่หายกลางอากาศ: แม้ตึกจะเบียดกันในโซน Central ก็ยังถล่มลงถึงพื้นครบทุกชั้นพร้อมกลุ่มฝุ่น รองรับพร้อมกันสูงสุด 6 ตึก',
+        'ทำลายปีกอาคารบางส่วนได้: ยิงฐานไม่เท่ากันหรือถล่มปีกข้างเดียว ตึกก็จะเอียงล้มไปทางฝั่งที่ไร้ค้ำยัน'
+      ]
+    },
+    tip: {
+      en: { keys: ['Q', 'Railgun'], text: 'Aim low at two corner columns of a waterfront tower first — watch the Phase 0 warning dust fall, then back up to see the full 1G topple across the harbour.' },
+      'zh-HK': { keys: ['Q', '腰砲'], text: '先用腰砲或步槍集中打爆海濱高樓底部兩隻角柱，睇住上層落警告塵再拉遠距離，即可近賞完整 1G 重力倒塌！' },
+      'zh-TW': { keys: ['Q', '腰砲'], text: '先瞄準海濱大樓底部兩側柱位集中輸出，看到上層落下警告塵後拉開距離，就能欣賞完整的 1G 倒塌演出！' },
+      'zh-CN': { keys: ['Q', '腰炮'], text: '先瞄准海滨大楼底部两侧柱位集中输出，看到上层掉落预警灰尘后拉开距离，即可观赏完整的 1G 倒塌效果！' },
+      ja: { keys: ['Q', 'レールガン'], text: 'まずビルの角柱2本を集中的に破壊！上層から予兆の粉塵が出たら少し引いて、迫力の1G転倒を見届けましょう。' },
+      ko: { keys: ['Q', '레일건'], text: '해변 빌딩의 모서리 기둥 2개를 먼저 노려 보세요. 상층 경고 먼지가 떨어질 때 뒤로 물러나면 1G 붕괴를 한눈에 볼 수 있습니다!' },
+      th: { keys: ['Q', 'เรลกัน'], text: 'เล็งยิงเสามุมด้านล่างของตึก 2 ต้นก่อน พอเห็นฝุ่นเตือนจากชั้นบนให้ถอยออกมาดูฉากตึกล้ม 1G แบบเต็มตา!' }
+    }
+  },
+  {
+    id: '2026-12-20-open-world-lobby',
+    version: 'v1.4',
+    date: '2026-12-20',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'MULTIPLAYER',
+      'zh-HK': '百人連線',
+      'zh-TW': '百人連線',
+      'zh-CN': '百人联机',
+      ja: 'マルチプレイ',
+      ko: '멀티플레이',
+      th: 'ผู้เล่นหลายคน'
+    },
+    title: {
+      en: '100-Pilot Victoria Harbour PvP & Live Lobby',
+      'zh-HK': '百人維港混戰 PvP 預設 · 實時遊戲大廳',
+      'zh-TW': '百人維港混戰 PvP 預設 · 即時遊戲大廳',
+      'zh-CN': '百人维港混战 PvP 默认 · 实时游戏大厅',
+      ja: '最大100人ビクトリア・ハーバーPvP & リアルタイムロビー',
+      ko: '최대 100인 빅토리아 하버 PvP & 실시간 로비',
+      th: 'โหมด PvP 100 คนอ่าววิกตอเรียและล็อบบี้ห้องสด'
+    },
+    summary: {
+      en: 'Jump straight into 100-pilot open-world PvP with no login required, toggle Peaceful Sightseeing anytime, and browse every live room in the new Game Lobby.',
+      'zh-HK': '一開遊戲即默認進入 100 人維港自由混戰 PvP（全真人免登入），亦可一鍵切換純和平遊覽，並喺全新「遊戲大廳」直睇所有公開房人數同破壞度。',
+      'zh-TW': '開啟遊戲即預設 100 人維港自由混戰 PvP（全真人免登入），也可一鍵切換純和平飛行，並在全新「遊戲大廳」直看所有公開房人數與破壞度。',
+      'zh-CN': '打开游戏即默认 100 人维港自由混战 PvP（全真人免登录），也可一键切换纯和平游览，并在全新“游戏大厅”查看所有公开房人数与破坏度。',
+      ja: 'ログイン不要で最大100人のビクトリア・ハーバー自由戦闘PvPに即出撃。平和飛行モードとのワンタップ切替や、部屋状況が見えるゲームロビーを追加。',
+      ko: '로그인 없이 최대 100인 빅토리아 하버 자유전투 PvP에 바로 출격! 평화 비행 모드 원탭 전환과 실시간 방 목록을 볼 수 있는 게임 로비가 추가되었습니다.',
+      th: 'กระโดดเข้าสู่สนาม PvP 100 คนเหนืออ่าววิกตอเรียได้ทันทีไม่ต้องล็อกอิน สลับโหมดบินชมวิวสงบได้ในคลิกเดียว พร้อมล็อบบี้ดูห้องสดทั้งหมด'
+    },
+    highlights: {
+      en: [
+        'Two-way hangar toggle: switch between orange 100-Pilot Free Flight PvP (3.5s respawn) and ice-blue Peaceful Sightseeing (no PvP, shared building destruction).',
+        'Live Game Lobby: filter by mode and region, check real-time pilot count bars and harbour damage %, jump straight into any open room, or spin up a private friend room.',
+        'Smart room packing: matchmaking fills Room #1 first so you always find real pilots together before opening Room #2.',
+        'Zero-login guest play: jump into public 100-pilot PvP or Peaceful worlds immediately — sign in only when hosting private rooms or claiming a custom callsign.'
+      ],
+      'zh-HK': [
+        '主畫面直覺雙開關：紅橙色「自由混戰 PvP（百人・3.5 秒重生）」同冰藍色「遊覽飛行（純和平・共享拆樓）」一撳即換。',
+        '全新玩家遊戲大廳：支援按模式及地區篩選，實時睇到各公開房人數進度條與破壞度百分比，亦可一鍵開私人朋友房。',
+        '智能集中配對：優先將玩家集中填滿 1 號房再開啟新房，唔再分散變空房，開波即有對手。',
+        '免登入訪客直飛：公開百人 PvP 同和平世界免登入即入；想開私人房或保留專屬機師代號時先至登入。'
+      ],
+      'zh-TW': [
+        '主畫面雙向開關：紅橙色「自由混戰 PvP（百人・3.5 秒重生）」與冰藍色「和平飛行（無 PvP・共享破壞）」一鍵切換。',
+        '全新遊戲大廳：可依模式與地區篩選，即時查看公開房人數條與破壞度百分比，或建立專屬好友房。',
+        '集中配對機制：優先填滿 1 號公開房後再開新房，進場就能遇到更多真人機師。',
+        '免登入訪客直飛：公開百人 PvP 與和平世界皆免登入即玩；建立私人房或保存專屬代號時再登入即可。'
+      ],
+      'zh-CN': [
+        '主界面双向开关：红橙色“自由混战 PvP（百人・3.5 秒重生）”与冰蓝色“和平飞行（无 PvP・共享拆楼）”一键切换。',
+        '全新游戏大厅：支持按模式与地区筛选，实时查看各公开房人数进度条和破坏度百分比，也可创建私人好友房。',
+        '智能集中匹配：优先填满 1 号公开房再开启新房，不再分散成空房。',
+        '免登录访客直飞：公开百人 PvP 与和平世界免登录即进；仅在开私人房或保存专属代号时需要登录。'
+      ],
+      ja: [
+        '2ウェイ切替：PvP（最大100人・3.5秒リスポーン）と平和飛行（ダメージなし・建物破壊共有）をワンタップで切替。',
+        'リアルタイムロビー：モード／地域フィルター、人数バー、都市破壊率を確認して好きな部屋へ直接合流。プライベート部屋も作成可能。',
+        '自動集中マッチング：まず1号室を優先的に埋めてから2号室を開くため、いつでも多くのパイロットと遊べます。',
+        'ログイン不要ゲスト出撃：公開PvP・平和飛行はそのまま即参加OK。'
+      ],
+      ko: [
+        '원탭 모드 전환: 100인 자유전투 PvP(3.5초 리스폰)와 평화 비행(공격 불가·건물 파괴 공유)을 즉시 전환.',
+        '실시간 게임 로비: 모드·지역별 필터, 인원 게이지, 도시 파괴율을 보고 원하는 방에 바로 입장하거나 비공개 친구 방 생성 가능.',
+        '자동 집중 매칭: 1번 방을 먼저 채운 뒤 새 방을 열어 항상 활기찬 전장을 만듭니다.',
+        '비로그인 게스트 출격: 공개 PvP와 평화 비행은 로그인 없이 즉시 플레이 가능.'
+      ],
+      th: [
+        'สวิตช์สลับโหมดทันที: เลือกระหว่าง PvP 100 คน (เกิดใหม่ 3.5 วิ) กับโหมดบินชมวิวสงบ (ไม่ยิงผู้เล่น แต่ถล่มตึกร่วมกันได้)',
+        'ล็อบบี้ห้องสด: กรองตามโหมดและภูมิภาค ดูหลอดจำนวนผู้เล่นและ % ความเสียหายของเมืองแล้วกดเข้าห้องได้ทันที',
+        'จัดห้องรวมคนอัตโนมัติ: เติมห้อง #1 ให้เต็มก่อนเปิดห้อง #2 เพื่อเจอผู้เล่นจริงพร้อมกันเสมอ',
+        'เล่นแบบ Guest ไม่ต้องล็อกอิน: เข้าห้องสาธารณะได้ทันที ล็อกอินเฉพาะตอนเปิดห้องส่วนตัวหรือจองชื่อคอลไซน์'
+      ]
+    },
+    tip: {
+      en: { keys: ['Tab', 'Esc'], text: 'Check the live lobby strip right under Play to hop straight into the busiest room. Hold Tab in flight to view everyone in your room.' },
+      'zh-HK': { keys: ['Tab', 'Esc'], text: '主畫面 Play 下面嘅實時大廳條可以直接撳入最多人嘅房；飛行期間長按 Tab 即可睇晒同房機師名單。' },
+      'zh-TW': { keys: ['Tab', 'Esc'], text: '主畫面 Play 下方的即時大廳列可直接進入最多人的房間；飛行中按住 Tab 可查看同房機師名單。' },
+      'zh-CN': { keys: ['Tab', 'Esc'], text: '主界面 Play 下方的实时大厅栏可直接点进人数最多的房间；飞行时按住 Tab 可查看同房机师名单。' },
+      ja: { keys: ['Tab', 'Esc'], text: 'Play下のロビー帯から一番賑わう部屋へ直接合流！飛行中はTab長押しでルーム一覧を確認できます。' },
+      ko: { keys: ['Tab', 'Esc'], text: 'Play 버튼 아래 로비 바에서 가장 붐비는 방으로 바로 입장하세요. 비행 중 Tab을 누르면 현재 방 목록을 봅니다.' },
+      th: { keys: ['Tab', 'Esc'], text: 'กดแถบล็อบบี้ใต้ปุ่ม Play เพื่อเข้าห้องที่คนเยอะที่สุดได้ทันที ระหว่างบินกด Tab ค้างเพื่อดูรายชื่อนักบินในห้อง' }
+    }
+  },
+  {
+    id: '2026-12-20-mobile-smoothness',
+    version: 'v1.3',
+    date: '2026-12-20',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'MOBILE',
+      'zh-HK': '流暢度',
+      'zh-TW': '流暢度',
+      'zh-CN': '流畅度',
+      ja: '快適化',
+      ko: '최적화',
+      th: 'ประสิทธิภาพ'
+    },
+    title: {
+      en: 'Mobile WebGL Smoothness & Safe Recovery',
+      'zh-HK': '手機 WebGL 大幅順暢化 · 自動安全復原',
+      'zh-TW': '手機 WebGL 大幅順暢化 · 自動安全復原',
+      'zh-CN': '手机 WebGL 大幅流畅化 · 自动安全恢复',
+      ja: 'モバイルWebGL大幅最適化 & 自動セーフリカバリー',
+      ko: '모바일 WebGL 최적화 & 자동 안전 복구',
+      th: 'ปรับความลื่น WebGL บนมือถือและระบบกู้คืนอัตโนมัติ'
+    },
+    summary: {
+      en: 'Phones run cooler, smoother, and recover automatically if graphics memory runs tight — while desktop keeps full high-detail quality untouched.',
+      'zh-HK': '全面消除手機起飛卡頓同過量記憶體佔用，萬一 GPU 重置亦會自動切入省電安全模式復原，桌面版高畫質零妥協；IG / Threads 內置瀏覽器亦更順暢易用。',
+      'zh-TW': '大幅減少手機起飛卡頓與記憶體佔用，萬一圖形記憶體重置也會自動切換安全模式復原，桌機高畫質不受影響；IG / Threads 內建瀏覽器體驗更順暢。',
+      'zh-CN': '大幅消除手机起飞卡顿与多余显存占用，若图形环境重置会自动切换安全模式恢复，桌面端高画质不受影响；IG / Threads 内置浏览器也更顺畅。',
+      ja: 'モバイル時の引っかかりとメモリ消費を大幅削減。万が一GPUリセットが起きても自動でセーフモードへ復旧します。デスクトップ高画質はそのまま維持。',
+      ko: '모바일 출발 시 끊김과 메모리 사용량을 크게 줄였고, 그래픽 리셋 시 자동으로 안전 모드로 복구됩니다. 데스크톱 고화질은 그대로 유지됩니다.',
+      th: 'ลดอาการกระตุกและกินหน่วยความจำบนมือถือ พร้อมกู้คืนเข้า Safe Mode อัตโนมัติหากกราฟิกรีเซ็ต โดยที่คุณภาพเดสก์ท็อปยังคงคมชัดเต็มที่'
+    },
+    highlights: {
+      en: [
+        'Eliminated redundant mobile display buffering to cut memory load with zero loss in crispness.',
+        'Adaptive shadows, lighter mobile sea/sky passes, and background road pre-warming remove launch stutters and mid-flight quality-drop freezes.',
+        'Automatic Safe Mode recovery restores play if a phone graphics context resets — desktop keeps full anti-aliasing and crisp shadows.',
+        'Clearer Google Sign-In, Copy Link for Safari/Chrome, and instant Solo Flight buttons when opening links inside Instagram or Threads.'
+      ],
+      'zh-HK': [
+        '移除手機冗餘畫面緩衝，清晰度不變同時顯著減低顯示記憶體負擔。',
+        '自適應陰影、輕量化手機海面與天空、以及背景預熱道路資料，減少起飛同自動降質時嘅凍結卡頓。',
+        '萬一手機圖形重置會自動重入 Safe 模式（像素減半保流暢），桌面版維持最高畫質同反鋸齒。',
+        '由 IG / Threads 內置瀏覽器開啟時，將 Google 登入、複製連結開 Safari / Chrome 及免登入單飛按鈕放到最當眼位置。'
+      ],
+      'zh-TW': [
+        '移除手機多餘的顯示緩衝，清晰度不變同時大幅降低記憶體負擔。',
+        '自適應陰影、輕量海面與天空、加上背景預載道路，減少起飛與降質瞬間的停頓。',
+        '若手機圖形重置將自動切換安全模式保流暢，桌機版維持完整高畫質。',
+        '從 IG / Threads 內建瀏覽器開啟時，Google 登入、複製連結開瀏覽器與免登入單飛按鈕一目了然。'
+      ],
+      'zh-CN': [
+        '移除手机冗余画面缓冲，清晰度不变的同时显著降低显存占用。',
+        '自适应阴影、轻量海面与天空、以及后台预热道路，消除起飞与降质瞬间的卡顿。',
+        '手机图形环境重置时自动进入安全模式保障流畅，桌面端维持完整高画质。',
+        '从 IG / Threads 内置浏览器打开时，Google 登录、复制链接用外部浏览器打开及免登录单飞按钮一目了然。'
+      ],
+      ja: [
+        'モバイルで冗長だったバッファ処理を削減し、画質を保ったままメモリ負荷を軽減。',
+        '適応シャドウ・軽量な海/空描画・道路データの裏読みで、出撃時と画質低下時のフリーズを抑制。',
+        'GPUリセット時は自動で省電力セーフモードに復帰。PC版は高画質そのまま。',
+        'Instagram / Threads内ブラウザでもGoogleログイン・外部ブラウザ用リンクコピー・ソロ飛行ボタンをすぐ押せるよう改善。'
+      ],
+      ko: [
+        '모바일 중복 디스플레이 버퍼를 제거해 선명도는 유지하면서 메모리 부담을 줄였습니다.',
+        '적응형 그림자, 경량 바다/하늘 패스, 백그라운드 도로 예열로 출발·품질 전환 끊김을 해소.',
+        '그래픽 컨텍스트 리셋 시 자동 안전 모드로 복구하며, 데스크톱은 풀 품질을 유지합니다.',
+        'Instagram/Threads 인앱 브라우저에서도 Google 로그인, 외부 브라우저 링크 복사, 즉시 솔로 비행을 상단에 배치했습니다.'
+      ],
+      th: [
+        'ตัดบัฟเฟอร์ซ้ำซ้อนบนมือถือ ลดภาระหน่วยความจำโดยที่ความคมชัดไม่ลดลง',
+        'ปรับเงาอัตโนมัติ ลดความหนักของผืนน้ำและท้องฟ้าบนมือถือ พร้อมเตรียมถนนล่วงหน้าในพื้นหลังเพื่อลดอาการสะดุด',
+        'กู้คืนเข้า Safe Mode อัตโนมัติเมื่อกราฟิกรีเซ็ต ส่วนเดสก์ท็อปยังคมชัดเต็มประสิทธิภาพ',
+        'เปิดลิงก์จาก Instagram/Threads จะเห็นปุ่ม Google, คัดลอกลิงก์เปิด Safari/Chrome และปุ่มบินเดี่ยวทันที'
+      ]
+    },
+    tip: {
+      en: { keys: ['Safari', 'Chrome'], text: 'Playing from Instagram or Threads? Public 100-pilot worlds work right inside the app — open in Safari or Chrome anytime for full-screen smoothness and private rooms.' },
+      'zh-HK': { keys: ['Safari', 'Chrome'], text: '喺 IG / Threads 撳入嚟都可以直飛百人維港！想用全螢幕更順暢或開私人房，點右上「•••」轉去 Safari / Chrome 開啟就搞掂。' },
+      'zh-TW': { keys: ['Safari', 'Chrome'], text: '從 IG / Threads 點進來就能直接飛維港！想享全螢幕更順暢或開私人房，點右上「•••」用 Safari / Chrome 開啟即可。' },
+      'zh-CN': { keys: ['Safari', 'Chrome'], text: '从 IG / Threads 点进来就能直接飞维港！想体验更流畅的全屏或开私人房，点右上“•••”转用 Safari / Chrome 打开即可。' },
+      ja: { keys: ['Safari', 'Chrome'], text: 'Instagram / Threads内からでもそのまま出撃できますが、SafariやChromeで開くとより快適でプライベート部屋も作れます。' },
+      ko: { keys: ['Safari', 'Chrome'], text: 'Instagram / Threads 안에서도 바로 플레이 가능하며, Safari/Chrome으로 열면 더욱 쾌적하고 비공개 방도 만들 수 있습니다.' },
+      th: { keys: ['Safari', 'Chrome'], text: 'เล่นจาก Instagram/Threads ได้ทันที แต่หากเปิดใน Safari หรือ Chrome จะลื่นไหลเต็มจอและสร้างห้องส่วนตัวได้ครับ' }
+    }
+  },
+  {
+    id: '2026-12-19-arsenal-hud',
+    version: 'v1.2',
+    date: '2026-12-19',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '武裝與 HUD',
+      'zh-TW': '武裝與 HUD',
+      'zh-CN': '武装与 HUD',
+      ja: '武装・HUD',
+      ko: '무장·HUD',
+      th: 'อาวุธ & HUD'
+    },
+    title: {
+      en: '13-Barrel Full Burst, Holo-Visor HUD & Straight Railguns',
+      'zh-HK': '13 砲真全彈齊射 · Holo-Visor HUD · 筆直磁軌腰砲',
+      'zh-TW': '13 砲真全彈齊射 · Holo-Visor HUD · 筆直磁軌腰砲',
+      'zh-CN': '13 炮真全弹齐射 · Holo-Visor HUD · 笔直磁轨腰炮',
+      ja: '13門フルバースト・ホロバイザーHUD・直線レールガン',
+      ko: '13문 풀 버스트 · 홀로바이저 HUD · 직선 레일건',
+      th: 'ฟูลเบิร์สต์ 13 กระบอก · HUD แบบใหม่ · เรลกันเส้นตรง'
+    },
+    summary: {
+      en: 'A massive combat-feel overhaul: 13-barrel Full Burst in both 1st and 3rd person, Wings of Light DRAGOON halos, dead-straight railguns, Holo-Visor HUD, and intuitive dual-shield controls.',
+      'zh-HK': '全面重做戰鬥手感：第一／第三身真正 13 砲齊發、光之翼龍騎兵陣列、滑軌筆直腰砲、極簡 Holo-Visor HUD，並拆開 F 雙盾開關同 E 即時正面格擋。',
+      'zh-TW': '全面翻新戰鬥手感：第一／第三人稱真正 13 砲齊發、光之翼龍騎兵陣列、滑軌筆直腰砲、極簡 Holo-Visor HUD，並拆分 F 雙盾開關與 E 即時正面格擋。',
+      'zh-CN': '全面升级战斗手感：第一／第三人称真正 13 炮齐发、光之翼龙骑兵阵列、滑轨笔直腰炮、极简 Holo-Visor HUD，并拆分 F 双盾开关与 E 即时正面格挡。',
+      ja: '1人称/3人称で本物の13門フルバースト、光の翼＆8基ドラグーン即時展開、滑走リロード付き直線レールガン、洗練されたホロバイザーHUDを一挙実装。',
+      ko: '1·3인칭 실제 13문 풀 버스트, 빛의 날개 & 8기 드라군 즉시 전개, 슬라이드 리로드 직선 레일건, 새로운 홀로바이저 HUD를 한꺼번에 적용했습니다.',
+      th: 'ยกเครื่องฟีลการต่อสู้ครั้งใหญ่: ฟูลเบิร์สต์ 13 กระบอกทั้งมุมมอง 1 และ 3 ปีกแสงดรากูน เรลกันเส้นตรง และ HUD ใหม่สไตล์โฮโลไวเซอร์'
+    },
+    highlights: {
+      en: [
+        'True 13-barrel Full Burst (Q): 8 detached DRAGOON pods + 2 Twin Rifles + 2 Hip Railguns + 1 Chest Cannon converge straight onto your reticle in both 1st and 3rd person.',
+        'Wings of Light & zero-windup DRAGOONs: switching to DRAGOONs immediately deploys all 8 forward-aiming pods in formation with glowing wing veils and sweeping command hand gestures.',
+        'Dead-straight Xiphias 3 railguns: hip-mounted railguns stay razor-straight at every angle with sliding reload extension, electric arcs, and sonic shockwave rings.',
+        'Holo-Visor HUD & split shields: named weapon cards, circular Q ultimate ring, reticle shield/boost arcs, F passive dual outer shield toggle, E hold front block, R weapon bank switch, and Z 3D cockpit shell toggle.',
+        'Cleaner cockpit framing: crystal-clear dry-weather visor edges, relaxed forward-facing forearms, symmetrical Dual Beam Saber grips, and translucent beam shields you can see straight through.'
+      ],
+      'zh-HK': [
+        '真正 13 砲全彈齊射（Q）：第一及第三身同步射出 8 隻龍騎兵＋雙步槍＋雙腰砲＋胸砲，全部筆直匯聚中心準星。',
+        '光之翼＋零延遲龍騎兵：切換即自動點亮光之翼同展開 8 炮前傾陣列，零收回多餘動畫兼配指揮推掌手勢。',
+        '筆直旗魚 3 式腰砲：任何角度都保持直線唔彎曲，配前管滑出上膛感、電磁火花同音爆衝擊波環。',
+        'Holo-Visor HUD 與盾牌分鍵：F 單掣開關常駐外側雙盾（照樣可以開火）、E 長按即時正面格擋、R 切換武器庫、Z 隨時開關 3D 實體駕駛艙。',
+        '駕駛艙細節打磨：晴天/黃昏邊緣零水珠雜訊、自然前伸手臂與對稱光劍握姿、半透明光束盾擋住同時依然睇清目標。'
+      ],
+      'zh-TW': [
+        '真正 13 砲全彈齊射（Q）：第一與第三人稱同步射出 8 枚龍騎兵＋雙步槍＋雙腰砲＋胸砲，筆直匯聚準星。',
+        '光之翼＋零延遲龍騎兵：切換即自動點亮光之翼與 8 炮前傾陣列，零回收延遲並加入指揮推掌手勢。',
+        '筆直旗魚 3 式腰砲：任何角度皆維持直線，搭配滑軌上膛、電磁火花與音爆衝擊環。',
+        'Holo-Visor HUD 與盾牌分鍵：F 切換常駐外側雙盾（可繼續射擊）、E 按住即時正面格擋、R 切換武器組、Z 開關 3D 駕駛艙外殼。',
+        '駕駛艙視野優化：乾燥天氣邊緣零雜點、自然前伸雙臂與對稱光劍握姿、半透明光束盾不遮擋目標。'
+      ],
+      'zh-CN': [
+        '真正 13 炮全弹齐射（Q）：第一与第三人称同步射出 8 枚龙骑兵＋双步枪＋双腰炮＋胸炮，笔直汇聚准星。',
+        '光之翼＋零延迟龙骑兵：切换即自动点亮光之翼与 8 炮前倾阵列，无回收延迟并加入指挥推掌手势。',
+        '笔直旗鱼 3 式腰炮：任何角度皆保持直线，搭配滑轨上膛、电磁火花与音爆冲击环。',
+        'Holo-Visor HUD 与护盾分键：F 开关常驻外侧双盾（可继续开火）、E 长按即时正面格挡、R 切换武器组、Z 开关 3D 驾驶舱外壳。',
+        '驾驶舱视野优化：晴天边缘无杂点、自然前伸双臂与对称光剑握姿、半透明光束盾不遮挡目标。'
+      ],
+      ja: [
+        '本物の13門フルバースト（Q）：ドラグーン8基＋ライフル2＋腰レールガン2＋胸砲1が1人称・3人称とも照準へ真っ直ぐ収束。',
+        '光の翼＆ゼロ遅延ドラグーン：切替と同時に光の翼が点灯し8基が前方展開。余分な回収アニメ無しで即発射。',
+        '直線クスィフィアス3レールガン：どの角度でも曲がらず、スライド装填・電弧・衝撃波リングを搭載。',
+        'ホロバイザーHUD＆盾分離：Fで常時サイド双盾ON/OFF（射撃継続可）、E長押しで即座に正面ガード、Rで武装バンク切替、Zで3Dコックピット切替。',
+        'コックピット視認性改善：晴天エッジの結露ノイズを除去し、自然な腕姿勢・対称サーベル・透けて見える半透明シールドへ。'
+      ],
+      ko: [
+        '진짜 13문 풀 버스트(Q): 드라군 8기 + 라이플 2 + 허리 레일건 2 + 흉부 포 1이 1·3인칭 모두 조준점으로 곧장 수렴.',
+        '빛의 날개 & 제로 딜레이 드라군: 전환 즉시 빛의 날개가 켜지고 8기가 전방 대형으로 전개되어 회수 모션 없이 바로 발사.',
+        '직선 크시피어스 3 레일건: 어떤 각도에서도 휘지 않으며 슬라이드 장전, 전기 아크, 음속 충격파 링 구현.',
+        '홀로바이저 HUD & 실드 분리: F로 외측 양 실드 상시 토글(사격 유지), E 홀드로 즉시 정면 방어, R로 무장 뱅크 전환, Z로 3D 조종석 전환.',
+        '조종석 시인성 개선: 맑은 날 가장자리 얼룩 제거, 자연스러운 팔 각도, 대칭 사벨 그립, 반투명 빔 실드 적용.'
+      ],
+      th: [
+        'ฟูลเบิร์สต์ 13 กระบอกแท้ (Q): ดรากูน 8 + ไรเฟิล 2 + เรลกันเอว 2 + ปืนอก 1 รวมลำแสงตรงเข้าเป้าทั้งมุมมอง 1 และ 3',
+        'ปีกแสง & ดรากูนไร้ดีเลย์: สลับปุ๊บปีกแสงติดพร้อม 8 พ็อดเรียงตัวเล็งเป้า ยิงได้ทันทีไม่มีแอนิเมชันเก็บกลับ',
+        'เรลกันเอวเส้นตรงทุกมุม: มีกลไกรางเลื่อนบรรจุกระสุน ประกายไฟฟ้า และวงคลื่นกระแทกโซนิก',
+        'HUD โฮโลไวเซอร์ & แยกปุ่มโล่: F เปิด/ปิดโล่ข้างแบบค้าง (ยังยิงได้), E กดค้างยกโล่กันหน้า, R สลับชุดอาวุธ, Z เปิด/ปิดห้องนักบิน 3D',
+        'มุมมองห้องนักบินใสขึ้น: ขอบกระจกสะอาดในวันอากาศแห้ง ท่าจับดาบสมมาตร และโล่แสงโปร่งใสเห็นศัตรูทะลุได้'
+      ]
+    },
+    tip: {
+      en: { keys: ['Q', 'F', 'E', 'R', 'Z'], text: 'Keep F toggled ON for outer flank protection while firing any weapon — tap E to block straight ahead in a pinch, and press Q once to enter the 4-barrel Full Burst ready stance.' },
+      'zh-HK': { keys: ['Q', 'F', 'E', 'R', 'Z'], text: '開局先撳 F 長開兩邊外側光束盾（照樣可以開槍），遇重擊即刻長按 E 正面格擋；按一下 Q 展開四管預備姿勢，瞄準完再左鍵 13 砲齊發！' },
+      'zh-TW': { keys: ['Q', 'F', 'E', 'R', 'Z'], text: '開場先按 F 常駐開啟外側雙盾（不影響開火），危急時按住 E 正面格擋；按一下 Q 展開四管預備姿勢，瞄好再按左鍵 13 砲齊發！' },
+      'zh-CN': { keys: ['Q', 'F', 'E', 'R', 'Z'], text: '开局先按 F 常驻开启外侧双盾（不影响开火），危急时长按 E 正面格挡；按一下 Q 展开四管预备姿势，瞄准后左键 13 炮齐发！' },
+      ja: { keys: ['Q', 'F', 'E', 'R', 'Z'], text: 'まずはFで外側の双盾を常時ON（射撃OK）。被弾しそうな時だけE長押しで正面ガードし、Qで13門フルバースト構えから一斉射撃！' },
+      ko: { keys: ['Q', 'F', 'E', 'R', 'Z'], text: '시작할 때 F로 양측 외곽 실드를 켜 두고(사격 가능), 위기 순간엔 E 홀드로 정면 방어! Q로 준비 자세 후 좌클릭 13문 일제사격!' },
+      th: { keys: ['Q', 'F', 'E', 'R', 'Z'], text: 'เริ่มเกมกด F เปิดโล่ข้างทิ้งไว้ได้เลย (ยิงได้ปกติ) กด E ค้างเมื่อต้องการบล็อกด้านหน้า และกด Q ตั้งท่าเตรียมยิงฟูลเบิร์สต์ 13 กระบอก!' }
+    }
+  }
+])
+
+export const LATEST_RELEASE_ID = RELEASE_NOTES[0].id
+
+export const RELEASE_UI_COPY = Object.freeze({
+  en: {
+    pageTitle: "What's New · SD Gundam Studio",
+    navLabel: 'Updates',
+    buttonTitle: "What's New",
+    heroEyebrow: 'RELEASE NOTES · VICTORIA HARBOUR',
+    heroTitle: "WHAT'S NEW",
+    heroLead: 'Every player-visible upgrade shipped to Strike Freedom, Victoria Harbour destruction, 100-pilot PvP, and mobile smoothness — with practical pilot tips.',
+    playNow: 'Play Now',
+    studioHome: '3D Studio',
+    fullPage: 'Open full page ↗',
+    shareLabel: 'Share this page',
+    copyLink: 'Copy link',
+    copied: 'Link copied',
+    copyRelease: 'Copy link to update',
+    playTip: 'PILOT TIP',
+    latestChip: 'NEW',
+    quickTipsHeading: 'Quick Combat & Play Tips',
+    filters: { all: 'All', combat: 'Combat', physics: 'Physics', multiplayer: 'Multiplayer', performance: 'Performance' },
+    footerNote: 'Unofficial fan project · WIP. No copyright infringement intended.',
+    privacy: 'Privacy'
+  },
+  'zh-HK': {
+    pageTitle: '最新更新 · SD Gundam Studio',
+    navLabel: '更新',
+    buttonTitle: '最新更新',
+    heroEyebrow: '更新日誌 · 維多利亞港',
+    heroTitle: '最新更新',
+    heroLead: '整理晒突擊自由武裝、4 階段建築倒塌、百人維港混戰 PvP 同手機流暢度嘅全部玩家有感升級，附實戰操控貼士。',
+    playNow: '即刻開打',
+    studioHome: '3D 展示',
+    fullPage: '開啟完整頁面 ↗',
+    shareLabel: '分享呢頁更新',
+    copyLink: '複製連結',
+    copied: '已複製連結',
+    copyRelease: '複製呢條更新連結',
+    playTip: '實戰貼士',
+    latestChip: '新',
+    quickTipsHeading: '快速實戰貼士',
+    filters: { all: '全部', combat: '戰鬥武裝', physics: '倒塌物理', multiplayer: '百人連線', performance: '流暢優化' },
+    footerNote: '非官方同人作品，製作中，無意侵犯版權。',
+    privacy: '私隱政策'
+  },
+  'zh-TW': {
+    pageTitle: '最新更新 · SD Gundam Studio',
+    navLabel: '更新',
+    buttonTitle: '最新更新',
+    heroEyebrow: '更新日誌 · 維多利亞港',
+    heroTitle: '最新更新',
+    heroLead: '彙整攻擊自由武裝、4 階段建築崩塌、百人維港混戰 PvP 與手機流暢度等所有玩家有感升級，並附上實戰小技巧。',
+    playNow: '立即出擊',
+    studioHome: '3D 展示',
+    fullPage: '開啟完整頁面 ↗',
+    shareLabel: '分享更新頁面',
+    copyLink: '複製連結',
+    copied: '已複製連結',
+    copyRelease: '複製此則更新連結',
+    playTip: '實戰技巧',
+    latestChip: '新',
+    quickTipsHeading: '快速實戰技巧',
+    filters: { all: '全部', combat: '戰鬥武裝', physics: '崩塌物理', multiplayer: '百人連線', performance: '流暢優化' },
+    footerNote: '非官方同人作品，製作中，無意侵犯版權。',
+    privacy: '隱私權政策'
+  },
+  'zh-CN': {
+    pageTitle: '最新更新 · SD Gundam Studio',
+    navLabel: '更新',
+    buttonTitle: '最新更新',
+    heroEyebrow: '更新日志 · 维多利亚港',
+    heroTitle: '最新更新',
+    heroLead: '汇总强袭自由武装、4 阶段建筑倒塌、百人维港混战 PvP 与手机流畅度等全部玩家可见升级，并附实用操作技巧。',
+    playNow: '立即出击',
+    studioHome: '3D 展示',
+    fullPage: '打开完整页面 ↗',
+    shareLabel: '分享更新页面',
+    copyLink: '复制链接',
+    copied: '已复制链接',
+    copyRelease: '复制这条更新链接',
+    playTip: '实战技巧',
+    latestChip: '新',
+    quickTipsHeading: '快速实战技巧',
+    filters: { all: '全部', combat: '战斗武装', physics: '倒塌物理', multiplayer: '百人联机', performance: '流畅优化' },
+    footerNote: '非官方同人作品，制作中，无意侵犯版权。',
+    privacy: '隐私政策'
+  },
+  ja: {
+    pageTitle: 'アップデート情報 · SD Gundam Studio',
+    navLabel: '更新',
+    buttonTitle: 'アップデート',
+    heroEyebrow: 'リリースノート · ビクトリア・ハーバー',
+    heroTitle: '最新アップデート',
+    heroLead: 'ストライクフリーダムの武装、4段階ビル崩壊、100人PvP、モバイル最適化など、プレイヤー体感の強化点をまとめました。',
+    playNow: '今すぐ出撃',
+    studioHome: '3Dビュー',
+    fullPage: 'フルページを開く ↗',
+    shareLabel: 'このページを共有',
+    copyLink: 'リンクをコピー',
+    copied: 'コピーしました',
+    copyRelease: 'この更新リンクをコピー',
+    playTip: 'プレイのコツ',
+    latestChip: 'NEW',
+    quickTipsHeading: 'クイック攻略ヒント',
+    filters: { all: 'すべて', combat: '武装・戦闘', physics: '崩壊物理', multiplayer: 'マルチ', performance: '快適化' },
+    footerNote: '非公式ファン制作・開発中。著作権侵害の意図はありません。',
+    privacy: 'プライバシー'
+  },
+  ko: {
+    pageTitle: '업데이트 소식 · SD Gundam Studio',
+    navLabel: '업데이트',
+    buttonTitle: '새 소식',
+    heroEyebrow: '릴리즈 노트 · 빅토리아 하버',
+    heroTitle: '최신 업데이트',
+    heroLead: '스트라이크 프리덤 무장, 4단계 빌딩 붕괴, 100인 PvP, 모바일 최적화 등 플레이어가 바로 체감할 수 있는 변화를 정리했습니다.',
+    playNow: '지금 출격',
+    studioHome: '3D 스튜디오',
+    fullPage: '전체 페이지 열기 ↗',
+    shareLabel: '페이지 공유',
+    copyLink: '링크 복사',
+    copied: '링크 복사됨',
+    copyRelease: '이 업데이트 링크 복사',
+    playTip: '플레이 팁',
+    latestChip: 'NEW',
+    quickTipsHeading: '핵심 전투 팁',
+    filters: { all: '전체', combat: '전투·무장', physics: '붕괴 물리', multiplayer: '멀티플레이', performance: '최적화' },
+    footerNote: '비공식 팬 프로젝트 · 개발 중.',
+    privacy: '개인정보'
+  },
+  th: {
+    pageTitle: 'อัปเดตล่าสุด · SD Gundam Studio',
+    navLabel: 'อัปเดต',
+    buttonTitle: 'มีอะไรใหม่',
+    heroEyebrow: 'บันทึกการอัปเดต · อ่าววิกตอเรีย',
+    heroTitle: 'มีอะไรใหม่',
+    heroLead: 'รวมทุกการอัปเกรดที่ผู้เล่นสัมผัสได้จริง ทั้งกล้องสไนเปอร์ 16× ตึกถล่ม 4 ระยะ PvP 100 คน และความลื่นบนมือถือ พร้อมทิปการเล่น',
+    playNow: 'เล่นเลย',
+    studioHome: 'สตูดิโอ 3D',
+    fullPage: 'เปิดหน้าเต็ม ↗',
+    shareLabel: 'แชร์หน้านี้',
+    copyLink: 'คัดลอกลิงก์',
+    copied: 'คัดลอกแล้ว',
+    copyRelease: 'คัดลอกลิงก์อัปเดตนี้',
+    playTip: 'ทิปการเล่น',
+    latestChip: 'ใหม่',
+    quickTipsHeading: 'ทิปการเล่นด่วน',
+    filters: { all: 'ทั้งหมด', combat: 'การต่อสู้', physics: 'ฟิสิกส์', multiplayer: 'หลายคน', performance: 'ความลื่น' },
+    footerNote: 'โปรเจกต์แฟนเมดไม่เป็นทางการ · กำลังพัฒนา',
+    privacy: 'ความเป็นส่วนตัว'
+  }
+})
+
+function pickLocale(map, locale) {
+  return map[locale] ?? map.en
+}
+
+export function getLatestReleaseId() {
+  return LATEST_RELEASE_ID
+}
+
+export function hasUnreadRelease(storedId, latestId = LATEST_RELEASE_ID) {
+  return typeof storedId !== 'string' || storedId.trim() !== latestId
+}
+
+export function formatReleaseShareUrl(origin, releaseId = '', locale = '') {
+  const base = String(origin || 'https://sd-gundam-studio.tomtang3.ai').replace(/\/+$/, '')
+  const url = new URL(RELEASE_NOTES_PATH, base + '/')
+  const code = normalizeLocale(locale)
+  if (code && SUPPORTED_LOCALES.includes(code) && code !== 'en') {
+    url.searchParams.set('lang', code)
+  }
+  if (releaseId && /^[a-z0-9-]+$/i.test(releaseId)) {
+    url.hash = releaseId
+  }
+  return url.toString()
+}
+
+export function resolveReleaseNotes(rawLocale = 'en') {
+  const locale = normalizeLocale(rawLocale) || 'en'
+  const ui = pickLocale(RELEASE_UI_COPY, locale)
+  const releases = RELEASE_NOTES.map(entry => ({
+    id: entry.id,
+    version: entry.version,
+    date: entry.date,
+    category: entry.category,
+    featured: Boolean(entry.featured),
+    badge: pickLocale(entry.badge, locale),
+    title: pickLocale(entry.title, locale),
+    summary: pickLocale(entry.summary, locale),
+    highlights: [...pickLocale(entry.highlights, locale)],
+    tip: { ...pickLocale(entry.tip, locale) }
+  }))
+  return { locale, latestId: LATEST_RELEASE_ID, ui, releases }
+}

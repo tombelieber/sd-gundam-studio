@@ -8,6 +8,7 @@ import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {routeLabels} from './network-location.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
+import {markLatestReleaseSeen,mountWhatsNewPanel} from './whats-new.mjs'
 import {cleanName} from './options.mjs'
 import {buildInviteUrl,canNativeShare,resolveShareTarget,shareOrCopyInvite} from './invite.mjs'
 import {normalizeLocale} from './locale.mjs'
@@ -103,6 +104,13 @@ export function panel(options,actions,paths,analytics){
   function help(done){
     show('guide',t('Controls','操作指南'),guide(t)+button('mapCredits',t('Map & credits','地圖及鳴謝')),done)
     el('mapCredits').onclick=()=>about(()=>help(done))
+  }
+  function whatsNew(done){
+    markLatestReleaseSeen()
+    const signal=show('whats-new',t("What's New",'最新更新'),'',done)
+    const title=mountWhatsNewPanel({body,locale:lang(),toast})
+    el('heading').textContent=title
+    return signal
   }
   function callSign(){
     show('name',t('Offline pilot','離線機師名稱'),
@@ -446,5 +454,5 @@ export function panel(options,actions,paths,analytics){
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }
-  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,get page(){return page}}
+  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,whatsNew,get page(){return page}}
 }

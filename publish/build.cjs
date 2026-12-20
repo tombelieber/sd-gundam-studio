@@ -20,7 +20,15 @@ for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['w
  if(clean.includes('model/gltf-binary')&&page==='Kit'&&clean.includes('X20A-'))throw Error('export enabled')
  fs.writeFileSync(site+'/'+page+'.html',clean)
 }
-for(const file of ['index.html','privacy.html','shell.js','en.json','manifest.webmanifest','icon-192.png','icon-512.png','og-studio.png','og-play.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
+for(const file of ['index.html','privacy.html','updates.html','shell.js','en.json','manifest.webmanifest','icon-192.png','icon-512.png','og-studio.png','og-play.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
+// Bundle standalone shareable release notes page from the single source module.
+require('esbuild').buildSync({
+ entryPoints:['publish/updates.mjs'],bundle:true,minify:true,format:'esm',target:'es2022',outfile:site+'/updates.js'
+})
+for(const file of ['updates.html','updates.js']){
+ const text=fs.readFileSync(site+'/'+file,'utf8')
+ if(/\/Users\/|\.blend\b/.test(text))throw Error('Private path in '+file)
+}
 // Inline the shared install guide so offline startup needs no new request.
 require('esbuild').buildSync({
  entryPoints:['publish/install.js'],bundle:true,format:'esm',target:'es2022',outfile:site+'/install.js'
