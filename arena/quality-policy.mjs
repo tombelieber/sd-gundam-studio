@@ -2,8 +2,11 @@ export function autoMaxQuality({
   width = globalThis.innerWidth || 0,
   height = globalThis.innerHeight || 0,
   matchMedia = globalThis.matchMedia,
-  deviceMemory = globalThis.navigator?.deviceMemory
+  deviceMemory = globalThis.navigator?.deviceMemory,
+  degraded = false
 } = {}) {
+  const veryLowMemory = Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 2
+  if (degraded || veryLowMemory) return 0
   const shortEdge = Math.min(Math.max(1, width), Math.max(1, height))
   const coarse = !!matchMedia?.('(pointer: coarse)')?.matches
   const lowMemory = Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4

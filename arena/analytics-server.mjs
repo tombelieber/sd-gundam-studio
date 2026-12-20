@@ -110,11 +110,15 @@ export function validateAnalyticsBatch(body, now = Date.now()) {
     if (typeof item.id !== 'string' || !UUID_RE.test(item.id)) return null
     if (typeof item.ts !== 'number' || !Number.isSafeInteger(item.ts) ||
         item.ts < now - SEVEN_DAYS_MS || item.ts > now + 120_000) return null
+    const properties = sanitizeProps(item.properties)
+    if (item.event === 'auth_failed' && !properties.reason) {
+      properties.reason = 'unknown'
+    }
     events.push({
       id: item.id.toLowerCase(),
       event: item.event,
       ts: item.ts,
-      properties: sanitizeProps(item.properties)
+      properties
     })
   }
   return {visitId: body.visitId.toLowerCase(), qa, events}

@@ -2,9 +2,11 @@ import {modeName,isOpenWorldMode} from './battle-modes.mjs'
 import {el,t,toast} from './panel.mjs'
 import {cleanName} from './options.mjs'
 import {requestPilot} from './auth-ui-api.mjs'
+import {unwrapAuthError} from './auth-ui-key.mjs'
 import {sessionGate} from './auth-ui-session.mjs'
 import {mountLogin} from './auth-ui-form.mjs'
 import {onSessionChanges} from './auth-ui-events.mjs'
+import {isInAppBrowser} from './analytics-client.mjs'
 
 const AUTH_INTENT_KEY='pilotAuthIntent'
 const AUTH_METHOD_KEY='pilotAuthMethod'
@@ -20,24 +22,50 @@ export function readAuthMethod(){
   }catch{return null}
 }
 
-function message(error,action){
-  if(error?.name==='NotAllowedError'||error?.name==='AbortError'){
+export function authErrorMessage(error,action,inApp=isInAppBrowser()){
+  const {name,code}=unwrapAuthError(error)
+  if(name==='NotAllowedError'||name==='AbortError'||code==='ERROR_CEREMONY_ABORTED'){
+    if(inApp)return t(
+      'This in-app browser blocked or cancelled the passkey prompt. Open in Safari / Chrome using the link below, or fly solo now.',
+      '內置瀏覽器阻擋或取消咗 Passkey 驗證。請複製連結用 Safari / Chrome 開啟，或直接單人飛行。')
     return action==='login'
       ?t('No passkey selected. Try again, or tap Sign up with Passkey below.','未選取通行密鑰。請再試，或撳下面「Passkey 一鍵註冊」。')
-      :t('Setup stopped before the passkey was saved. Please try again.','未完成設定通行密鑰，請再試。')
+      :t('Setup stopped before the passkey was saved. Try again or pick another option below.','未完成設定通行密鑰，請再試或揀下面嘅替代方法。')
   }
-  if(error?.name==='ConstraintError')return t(
-    'Choose a passkey provider that supports device verification.','請選擇支援裝置身份驗證嘅通行密鑰供應商。')
-  if(error?.name==='InvalidStateError')return t('This device already has a passkey. Tap Sign in with Passkey above.','呢部裝置已有通行密鑰，請撳上面「Passkey 直接登入」。')
-  if(error?.name==='SecurityError'||error?.name==='NotSupportedError')return t(
-    'Open this page in an up-to-date browser that supports passkeys.','請用支援通行密鑰嘅最新版瀏覽器開啟呢一頁。')
-  if(error?.code==='rate')return t('Too many attempts. Wait a moment and try again.','嘗試次數過多，請稍後再試。')
-  if(error?.code==='expired')return t('Your session expired. Sign in again to continue.','登入已過期，請重新登入。')
-  if(error?.code==='google_unavailable')return t('Google sign-in is not enabled yet. Use a 1-tap passkey or fly solo.','Google 登入暫未啟用，可用一鍵 Passkey 或直接單人飛行。')
-  if(error?.code==='google_cancelled')return t('Google sign-in was cancelled. Try again or use a passkey.','已取消 Google 登入。可再試或改用通行密鑰。')
-  if(error?.code==='invalid'||error?.code==='unverified')return t('Verification failed. Try again.','未能驗證身份，請再試一次。')
+  if(name==='ConstraintError'||
+    code==='ERROR_AUTHENTICATOR_MISSING_DISCOVERABLE_CREDENTIAL_SUPPORT'||
+    code==='ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT'||
+    code==='ERROR_AUTO_REGISTER_USER_VERIFICATION_FAILURE'){
+    return inApp
+      ?t('This in-app browser cannot verify your device for passkeys. Copy the link to open in Safari / Chrome, or fly solo.',
+        '呢個內置瀏覽器唔支援裝置 Passkey 驗證。請複製連結用 Safari / Chrome 開啟，或直接單人飛行。')
+      :t('Choose a passkey provider that supports device verification, or pick another option below.',
+        '請選擇支援裝置身份驗證嘅通行密鑰供應商，或改用下面嘅替代方法。')
+  }
+  if(name==='InvalidStateError'||code==='ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED')
+    return t('This device already has a passkey. Tap Sign in with Passkey above.','呢部裝置已有通行密鑰，請撳上面「Passkey 直接登入」。')
+  if(name==='SecurityError'||name==='NotSupportedError'||
+    code==='ERROR_AUTHENTICATOR_NO_SUPPORTED_PUBKEYCREDPARAMS_ALG'||
+    code==='ERROR_MALFORMED_PUBKEYCREDPARAMS'||
+    code==='ERROR_INVALID_DOMAIN'||
+    code==='ERROR_INVALID_RP_ID'){
+    return inApp
+      ?t('Passkeys are restricted inside this in-app browser. Copy the link to open in Safari / Chrome, or fly solo.',
+        '呢個內置瀏覽器限制咗 Passkey。請複製連結去 Safari / Chrome 開啟，或直接單人飛行。')
+      :t('This browser cannot run passkeys here. Open in an up-to-date Safari / Chrome, or pick another option below.',
+        '呢個瀏覽器暫時唔支援 Passkey。請用最新版 Safari / Chrome 開啟，或改用下面嘅替代方法。')
+  }
+  if(name==='UnknownError'||code==='ERROR_AUTHENTICATOR_GENERAL_ERROR')
+    return t('Your device could not complete the passkey check. Try again or use another option below.',
+      '裝置未能完成 Passkey 驗證，請再試或改用下面嘅替代方法。')
+  if(code==='rate')return t('Too many attempts. Wait a moment and try again.','嘗試次數過多，請稍後再試。')
+  if(code==='expired')return t('Your session expired. Sign in again to continue.','登入已過期，請重新登入。')
+  if(code==='google_unavailable')return t('Google sign-in is not enabled yet. Use a 1-tap passkey or fly solo.','Google 登入暫未啟用，可用一鍵 Passkey 或直接單人飛行。')
+  if(code==='google_cancelled')return t('Google sign-in was cancelled. Try again or use a passkey.','已取消 Google 登入。可再試或改用通行密鑰。')
+  if(code==='invalid'||code==='unverified')return t('Verification failed. Try again.','未能驗證身份，請再試一次。')
   return t('Cannot reach the server. Check your connection and try again.','未能連線到伺服器，請檢查網絡再試。')
 }
+const message=authErrorMessage
 
 function intent(battle,mode){
   if(mode==='profile')return t('Pilot account','機師帳戶')
@@ -132,7 +160,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
     }
   }
 
-  async function open(battle,mode,resume,{warning='',room=null}={}){
+  async function open(battle,mode,resume,{warning='',errorCode='',room=null}={}){
     const guest=!current()
     const next=pilot=>resume
       ?resume(pilot,mode==='host'?gate.issueHostContinuation(pilot):undefined)
@@ -173,6 +201,7 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
       }:null
       mountLogin(el('credentials'),t,{
         name:options.name,reason,warning:initialWarning,
+        initialError:errorCode?unwrapAuthError({code:errorCode}):null,
         googleEnabled:gate.googleEnabled(),
         lastMethod:readAuthMethod(),
         onToast:toast,
@@ -200,12 +229,13 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
             events.changed()
             next(pilot)
           }catch(error){
-            analytics?.track('auth_failed',{provider:'passkey',action,reason:error?.code||error?.name||'unknown'})
-            if(!modal.aborted)return message(error,action)
+            const info=unwrapAuthError(error)
+            analytics?.track('auth_failed',{provider:'passkey',action,reason:info.reason})
+            if(!modal.aborted)return {message:message(error,action),error:info,action}
           }
         }
       })
     }
   }
-  return {require:open,current,profile,refresh,showError:(code)=>open(false,'profile',undefined,{warning:message({code})})}
+  return {require:open,current,profile,refresh,showError:(code)=>open(false,'profile',undefined,{warning:message({code}),errorCode:code})}
 }

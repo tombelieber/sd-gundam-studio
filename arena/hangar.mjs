@@ -3,6 +3,8 @@ import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
 import {getInvitation} from './options.mjs'
 import {onlinePilot,rememberAuthMethod,takeAuthIntent} from './auth-ui.mjs'
+import {playShareUrl,androidChromeIntentUrl,copyTextWithFallback} from './auth-ui-form.mjs'
+import {isInAppBrowser,inAppPlatform,sanitizeAnalyticsReason} from './analytics-client.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
@@ -19,6 +21,74 @@ export function hangar(options,paths,actions,analytics){
   const battle=()=>invite?roomMode(invite):preferredMode(options)
   const nodes=[...document.querySelectorAll('[data-zh]')].map(n=>[n,n.textContent])
   const buttons=[...el('roles').querySelectorAll('button')]
+  const inAppBanner=isInAppBrowser()?(()=>{
+    const platform=inAppPlatform()
+    const shareUrl=playShareUrl()
+    const intentUrl=platform==='android'?androidChromeIntentUrl(shareUrl):null
+    const wrap=document.createElement('div')
+    wrap.id='inAppBanner'
+    wrap.setAttribute('role','region')
+    wrap.style.cssText='box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:6px 0 0;padding:8px 10px;border-radius:10px;border:1px solid #ffbe5c88;background:rgba(6,24,38,.86);backdrop-filter:blur(14px);color:#f3f8fc;display:flex;flex-direction:column;gap:6px;pointer-events:auto;font-size:12px;line-height:1.35;overflow:hidden'
+    const top=document.createElement('div')
+    top.style.cssText='display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0'
+    const copy=document.createElement('span')
+    copy.id='inAppBannerText'
+    copy.style.cssText='min-width:0;overflow-wrap:anywhere;flex:1'
+    const dismiss=document.createElement('button')
+    dismiss.type='button'
+    dismiss.id='inAppBannerClose'
+    dismiss.textContent='×'
+    dismiss.style.cssText='flex:none;width:24px;height:24px;min-height:24px;padding:0;margin:0;border-radius:999px;border:1px solid #c6d8e055;background:rgba(255,255,255,.08);color:#d7e7f2;font-size:15px;line-height:1;display:grid;place-items:center'
+    dismiss.onclick=()=>{wrap.remove()}
+    top.append(copy,dismiss)
+    const row=document.createElement('div')
+    row.style.cssText='display:flex;flex-wrap:wrap;gap:6px;width:100%;min-width:0'
+    const btnStyle='box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:32px;padding:4px 9px;border-radius:7px;font-size:12px;font-weight:750;line-height:1.2;white-space:normal;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid #ffbe5c88;background:rgba(255,190,92,.16);color:#ffe4b5'
+    let openEl=null
+    if(intentUrl){
+      openEl=document.createElement('a')
+      openEl.id='inAppBannerOpen'
+      openEl.href=intentUrl
+      openEl.style.cssText=btnStyle+';background:linear-gradient(115deg,#e73c27,#ff6346);border-color:#ffb492;color:#fff'
+      row.append(openEl)
+    }
+    const copyBtn=document.createElement('button')
+    copyBtn.type='button'
+    copyBtn.id='inAppBannerCopy'
+    copyBtn.style.cssText=btnStyle
+    copyBtn.onclick=()=>copyTextWithFallback(copyBtn,playShareUrl(),null,toast,t)
+    const soloBtn=document.createElement('button')
+    soloBtn.type='button'
+    soloBtn.id='inAppBannerSolo'
+    soloBtn.style.cssText=btnStyle+';border-color:#49e1ff88;background:rgba(73,225,255,.14);color:#b8f4ff'
+    soloBtn.onclick=()=>{
+      analytics?.track('solo_started',{source:'inapp_banner'})
+      actions.launch('flight')
+    }
+    row.append(copyBtn,soloBtn)
+    wrap.append(top,row)
+    const links=el('links')
+    if(links?.parentElement)links.parentElement.append(wrap)
+    else el('hangar').append(wrap)
+    return {
+      sync(){
+        if(!wrap.isConnected)return
+        wrap.setAttribute('aria-label',t('In-app browser tip','內置瀏覽器提示'))
+        dismiss.ariaLabel=t('Dismiss','關閉')
+        copy.textContent=platform==='ios'
+          ?t('In-app browser limits sign-in · Tap ••• → Open in Safari, or fly solo.',
+            '內置瀏覽器限制登入 · 點右上「•••」→ 用 Safari 開啟，或直接單人飛行。')
+          :platform==='android'
+            ?t('In-app browser limits sign-in · Open in Chrome, or fly solo.',
+              '內置瀏覽器限制登入 · 請用 Chrome 開啟，或直接單人飛行。')
+            :t('In-app browser limits sign-in · Open in Safari / Chrome, or fly solo.',
+              '內置瀏覽器限制登入 · 請用 Safari / Chrome 開啟，或直接單人飛行。')
+        if(openEl)openEl.textContent=t('Open in Chrome','用 Chrome 開啟')
+        copyBtn.textContent=t('Copy link','複製連結')
+        soloBtn.textContent=t('Solo · No login','單人免登入')
+      }
+    }
+  })():null
   function update(){
     const role=options.role
     const model=paths.rigs[role]?role:0
@@ -63,6 +133,7 @@ export function hangar(options,paths,actions,analytics){
     el('roles').ariaLabel=t('Roles','定位')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')
+    inAppBanner?.sync()
     update()
   }
   el('language').onclick=()=>{
@@ -135,7 +206,7 @@ export function hangar(options,paths,actions,analytics){
     history.replaceState(history.state,'',cleanUrl)
     if(err){
       takeAuthIntent()
-      analytics?.track('auth_failed',{provider:'google',reason:err.slice(0,32)})
+      analytics?.track('auth_failed',{provider:'google',reason:sanitizeAnalyticsReason(err)})
       account.showError(err)
       return true
     }

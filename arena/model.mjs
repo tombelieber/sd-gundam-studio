@@ -9,9 +9,9 @@ import { rigPaint } from './rig-paint.mjs'
 import { decodeMotion } from './articulation.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
 
-export async function readRig(url) {
-  const res = await fetch(url)
-  if (!res.ok) throw Error('Model unavailable')
+export async function readRig(url, signal) {
+  const res = await fetch(url, signal ? { signal } : undefined)
+  if (!res.ok) throw Object.assign(Error(`Model unavailable (HTTP ${res.status})`), { status: res.status })
   const data = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   const n = new DataView(data).getUint32(0, true)
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n)))

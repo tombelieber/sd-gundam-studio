@@ -5,7 +5,7 @@ import { autoMaxQuality, resolveQuality, stepQualityBudget } from './quality-pol
 test('auto ceiling follows both viewport axes, pointer and reported memory', () => {
   for (const [width, height, coarse, deviceMemory, cap] of [
     [390, 844, false, 8, 1], [932, 430, false, 8, 1], [1024, 768, true, 8, 1],
-    [1440, 900, false, 4, 1], [1440, 900, false, 8, 2], [850, 768, false, 0, 2]
+    [1440, 900, false, 4, 1], [1440, 900, false, 2, 0], [1440, 900, false, 8, 2], [850, 768, false, 0, 2]
   ]) {
     const matchMedia = query => ({ matches: query === '(pointer: coarse)' && coarse })
     const env = { width, height, matchMedia, deviceMemory }
@@ -13,6 +13,8 @@ test('auto ceiling follows both viewport axes, pointer and reported memory', () 
     assert.equal(resolveQuality('auto', env), cap)
     for (const mode of ['0', '1', '2']) assert.equal(resolveQuality(mode, env), Number(mode))
   }
+  assert.equal(autoMaxQuality({ width: 1440, height: 900, deviceMemory: 8, degraded: true }), 0)
+  assert.equal(resolveQuality('auto', { width: 1440, height: 900, deviceMemory: 8, degraded: true }), 0)
 })
 
 test('sustained slow frames lower quality and recovery never reallocates higher tiers', () => {

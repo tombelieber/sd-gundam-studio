@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryLoad } from './boot-assets.mjs'
-import { describeBootError } from './boot-error.mjs'
+import { describeBootError, classifyBootReason } from './boot-error.mjs'
 
 test('transient asset failures retry with increasing delays',async()=>{
   let calls=0
@@ -58,3 +58,97 @@ for(const [code,errors,en,zh] of cases){
     }
   })
 }
+
+const SAFE_STR_RE=/^[A-Za-z0-9._:-]{0,80}$/
+
+test('retryLoad uses bounded exponential backoff with optional jitter',async()=>{
+  let calls=0
+  const delays=[]
+  const result=await retryLoad(async()=>{
+    if(++calls<5)throw new TypeError('Failed to fetch')
+    return 'ok'
+  },{attempts:5,delayMs:250,maxDelayMs:800,sleep:ms=>delays.push(ms)})
+  assert.equal(result,'ok')
+  assert.deepEqual(delays,[250,500,800,800])
+
+  calls=0
+  const jitterDelays=[]
+  await retryLoad(async()=>{
+    if(++calls<3)throw new Error('temporary 503')
+    return 'ok'
+  },{attempts:3,delayMs:100,jitterRatio:.2,random:()=>1,sleep:ms=>jitterDelays.push(ms)})
+  assert.deepEqual(jitterDelays,[120,240])
+})
+
+test('retryLoad times out hung attempts and retries with ASSET_FETCH_TIMEOUT cause',async()=>{
+  let calls=0
+  const aborted=[]
+  await assert.rejects(retryLoad(signal=>{
+    calls++
+    return new Promise((_,reject)=>{
+      signal?.addEventListener('abort',()=>{aborted.push(calls);reject(signal.reason)},{once:true})
+    })
+  },{attempts:2,delayMs:1,timeoutMs:15,sleep:()=>Promise.resolve()}),error=>{
+    assert.equal(error.code,'ASSET_LOAD_FAILED')
+    assert.equal(error.cause?.code,'ASSET_FETCH_TIMEOUT')
+    return true
+  })
+  assert.equal(calls,2)
+  assert.deepEqual(aborted,[1,2])
+})
+
+test('retryLoad bypasses non-retryable 404 errors and preserves HTTP status',async()=>{
+  let calls=0
+  const notFound=Object.assign(new Error('Model unavailable (HTTP 404)'),{status:404})
+  await assert.rejects(retryLoad(()=>{calls++;throw notFound},{sleep:assert.fail}),e=>e===notFound)
+  assert.equal(calls,1)
+})
+
+test('retryLoad exhausts retryable 503 errors while preserving HTTP status',async()=>{
+  let calls=0
+  const busy=Object.assign(new Error('Model unavailable (HTTP 503)'),{status:503})
+  await assert.rejects(retryLoad(()=>{calls++;throw busy},{attempts:2,delayMs:1,sleep:()=>Promise.resolve()}),error=>{
+    assert.equal(error.code,'ASSET_LOAD_FAILED')
+    assert.equal(error.status,503)
+    assert.equal(error.cause,busy)
+    return true
+  })
+  assert.equal(calls,2)
+})
+
+test('classifyBootReason produces specific SAFE_STR_RE reasons for boot failures',()=>{
+  const matrix=[
+    [Object.assign(new Error('WebGL 2 is unavailable'),{code:'WEBGL2_UNAVAILABLE'}),{},'webgl_unavailable'],
+    [Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'}),{},'context_lost'],
+    [new Error('Shader compile failed'),{},'shader_compile'],
+    [Object.assign(new Error('Out of memory'),{name:'RangeError'}),{},'out_of_memory'],
+    [Object.assign(new Error('Asset fetch timed out'),{name:'TimeoutError',code:'ASSET_FETCH_TIMEOUT'}),{},'asset_fetch_timeout'],
+    [Object.assign(new Error('Asset load failed',{cause:Object.assign(new Error('Asset fetch timed out'),{name:'TimeoutError',code:'ASSET_FETCH_TIMEOUT'})}),{code:'ASSET_LOAD_FAILED'}),{},'asset_fetch_timeout'],
+    [Object.assign(new Error('Model unavailable (HTTP 404)'),{status:404}),{},'asset_fetch_404'],
+    [Object.assign(new Error('Asset load failed',{cause:Object.assign(new Error('Model unavailable (HTTP 503)'),{status:503})}),{code:'ASSET_LOAD_FAILED',status:503}),{},'asset_fetch_503'],
+    [new TypeError('Failed to fetch'),{online:false},'network_offline'],
+    [new Error('Incomplete model'),{},'asset_decompress'],
+    [new TypeError('Load failed'),{},'asset_load_failed'],
+    [new DOMException('Stopped','AbortError'),{},'init_aborted'],
+    [new Error('Unexpected state'),{},'init_failed'],
+    [Object.assign(new Error('boom'),{code:'WEIRD code/with spaces & unicode 壞掉!'+'x'.repeat(100)}),{},null],
+    [undefined,{},'init_failed']
+  ]
+  for(const [error,opts,expected] of matrix){
+    const reason=classifyBootReason(error,opts)
+    assert.match(reason,SAFE_STR_RE)
+    assert.ok(reason.length>0)
+    if(expected!==null)assert.equal(reason,expected)
+  }
+})
+
+test('describeBootError handles new explicit recovery codes in EN and zh-HK',()=>{
+  for(const code of ['CONTEXT_LOST','SHADER_COMPILE_FAILED','NETWORK_OFFLINE','ASSET_FETCH_TIMEOUT']){
+    const en=describeBootError({code},a=>a)
+    const zh=describeBootError({code},(_,b)=>b)
+    assert.equal(en.code,code)
+    assert.equal(zh.code,code)
+    assert.ok(en.title&&en.detail)
+    assert.ok(zh.title&&zh.detail)
+  }
+})

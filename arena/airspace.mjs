@@ -46,7 +46,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
   const scene=new T.Scene()
   const [initialWidth,initialHeight]=safeSize()
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
-  const {renderer}=createRenderer(canvas)
+  const {renderer,degraded}=createRenderer(canvas)
   renderer.debug.checkShaderErrors=false
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
@@ -66,11 +66,22 @@ export async function airspace(canvas,paths,progress,profiler=null){
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect,
       get chartImage(){return chartImage}}
   }
+  const textureLoadOpts={attempts:4,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:12000}
+  const rigLoadOpts={attempts:4,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:15000}
+  const optionalRigOpts={attempts:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:12000}
+  const loadCloudVolume=paths.clouds?retryLoad(signal=>
+    fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
+  {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000}).catch(()=>null):null
   const [sky,pavement,hills,playfield,volume,...models]=await Promise.all([
-    retryLoad(()=>loader.loadAsync(paths.sky)),retryLoad(()=>loader.loadAsync(paths.pavement)),
+    retryLoad(()=>loader.loadAsync(paths.sky),textureLoadOpts),
+    retryLoad(()=>loader.loadAsync(paths.pavement),textureLoadOpts),
     imagery(paths.ortho?.hills,true),imagery(paths.ortho?.playfield),
-    paths.clouds?fetch(paths.clouds).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null):null,
-    ...paths.rigs.map(url=>url?retryLoad(()=>readRig(url)):null)
+    loadCloudVolume,
+    ...paths.rigs.map((url,index)=>{
+      if(!url)return null
+      const task=retryLoad(signal=>readRig(url,signal),index===0?rigLoadOpts:optionalRigOpts)
+      return index===0?task:task.catch(error=>{console.warn('Optional rig load failed',index,error);return null})
+    })
   ])
   // Let the browser paint the loader between CPU-heavy geometry batches.
   // Timers also make progress while the tab is offscreen.
@@ -124,7 +135,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
   let width=0,height=0,pixel=0
   function resize(){
     if(mode==='auto'){
-      const cap=autoMaxQuality()
+      const cap=autoMaxQuality({degraded})
       if(q>cap){set(cap);return}
     }
     const [w,h]=safeSize()
@@ -154,7 +165,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
     mode=k
     budgetState.mode=k
     budgetState.slow=0
-    set(resolveQuality(k))
+    set(resolveQuality(k,{degraded}))
   }
   function budget(dt){
     const nextQ=stepQualityBudget(budgetState,dt,document.hidden)
@@ -245,6 +256,8 @@ export async function airspace(canvas,paths,progress,profiler=null){
   progress(.87)
   await yieldToBrowser()
   quality('auto')
+  const isLost=()=>!!renderer.getContext?.().isContextLost?.()
+  if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   // Compile into the same HDR target as a sortie. Otherwise Three caches
   // display-space programs and repeats the work on the first low pass.
   const old=renderer.getRenderTarget()
@@ -253,13 +266,22 @@ export async function airspace(canvas,paths,progress,profiler=null){
   try{
     await Promise.all([renderer.compileAsync(scene,camera),districts.prepare(renderer,camera)])
     await hands.prepare(renderer,camera,seated)
+  }catch(error){
+    if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile',{cause:error}),{code:'CONTEXT_LOST'})
+    throw Object.assign(new Error(error?.message||'Shader compile failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }finally{renderer.setRenderTarget(old)}
   progress(.96)
-  await pod.prepare(renderer)
-  damage.prepare()
-  ocean.reflection?.warmSize?.(q)
-  hull.mirror?.warmSize?.(q)
-  pacer.warmBoot(scene,camera,optics.frameBuffer,[ocean.reflection?.target,hull.mirror?.target])
+  if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
+  try{
+    await pod.prepare(renderer)
+    damage.prepare()
+    ocean.reflection?.warmSize?.(q)
+    hull.mirror?.warmSize?.(q)
+    pacer.warmBoot(scene,camera,optics.frameBuffer,[ocean.reflection?.target,hull.mirror?.target])
+  }catch(error){
+    if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
+    throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
+  }
   let linked=false
   function prepareFlight(){
     if(linked)return
@@ -273,7 +295,7 @@ export async function airspace(canvas,paths,progress,profiler=null){
       linked=true
     }finally{renderer.setRenderTarget(target)}
   }
-  return {draw,reset,prepareFlight,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,
+  return {draw,reset,prepareFlight,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},

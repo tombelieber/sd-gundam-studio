@@ -58,8 +58,26 @@ function getVisitId() {
   }
 }
 
+const IN_APP_RE = /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Threads|Barcelona|LinkedInApp|MicroMessenger|WeChat|Line\/|Twitter|TikTok|BytedanceWebview|musical_ly|KAKAOTALK|Snapchat|Weibo|;\s*wv\)/i
+const ANDROID_WEBVIEW_RE = /Android.*Version\/\d+\.\d+.*Chrome\/\d+/i
+const SAFE_REASON_RE = /^[A-Za-z0-9._:-]{1,80}$/
+
 export function isInAppBrowser(ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '')) {
-  return /FBAN|FBAV|Instagram|Threads|Barcelona|LinkedInApp|MicroMessenger|Line\/|; wv\)/i.test(String(ua || ''))
+  const value = String(ua || '')
+  return IN_APP_RE.test(value) || ANDROID_WEBVIEW_RE.test(value)
+}
+
+export function inAppPlatform(ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '')) {
+  const value = String(ua || '')
+  if (/iPhone|iPad|iPod/i.test(value)) return 'ios'
+  if (/Android/i.test(value)) return 'android'
+  return 'other'
+}
+
+export function sanitizeAnalyticsReason(raw, fallback = 'unknown') {
+  if (typeof raw !== 'string') return fallback
+  const cleaned = raw.trim().replace(/[^A-Za-z0-9._:-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80)
+  return SAFE_REASON_RE.test(cleaned) ? cleaned : fallback
 }
 
 function detectDevice() {
@@ -116,10 +134,13 @@ export function createAnalyticsClient({
   function track(event, properties = {}) {
     if (!ALLOWED.has(event) || !trackingAllowed() || !enabled()) return
     const clean = {
-      locale: document.documentElement?.lang || 'en',
+      locale: globalThis.document?.documentElement?.lang || 'en',
       device: detectDevice(),
       in_app: isInAppBrowser(),
       ...properties
+    }
+    if (event === 'auth_failed') {
+      clean.reason = sanitizeAnalyticsReason(clean.reason)
     }
     queue.push({ id: randomId(), event, ts: Date.now(), properties: clean })
     if (queue.length >= MAX_BATCH) flush()

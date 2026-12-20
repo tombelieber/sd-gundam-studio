@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {requestPilot} from './auth-ui-api.mjs'
 import {sessionGate} from './auth-ui-session.mjs'
+import {unwrapAuthError, PASSTHROUGH_ERROR_CODE} from './auth-ui-key.mjs'
+import {isInAppBrowser, inAppPlatform, sanitizeAnalyticsReason, createAnalyticsClient} from './analytics-client.mjs'
+import {androidChromeIntentUrl,inAppGuideCopy,copyTextWithFallback} from './auth-ui-form.mjs'
 
 const valid=()=>({pilot:{name:'Flight 5'},expiresAt:Date.now()+60000})
 const guest={pilot:null}
@@ -48,13 +51,225 @@ test('Reject abandoned operations, malformed accounts and denial before opening 
   assert.equal(calls.length,0)
   for(const code of ['unavailable','unavailable','unavailable','unavailable','expired'])
     await assert.rejects(requestPilot('session'),{code})
-  await assert.rejects(requestPilot('login'),{code:'rate'})
-  await assert.rejects(requestPilot('register',undefined,'Flight 5'),{code:'unavailable'})
+  const hadCredentials=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+  Object.defineProperty(globalThis,'navigator',{
+    configurable:true,
+    value:{credentials:{create:async()=>null,get:async()=>null}}
+  })
+  const hadPK=globalThis.PublicKeyCredential
+  globalThis.PublicKeyCredential=class PublicKeyCredential{}
+  try{
+    await assert.rejects(requestPilot('login'),{code:'rate'})
+    await assert.rejects(requestPilot('register',undefined,'Flight 5'),{code:'unavailable'})
+  }finally{
+    if(hadCredentials)Object.defineProperty(globalThis,'navigator',hadCredentials)
+    else delete globalThis.navigator
+    if(hadPK===undefined)delete globalThis.PublicKeyCredential
+    else globalThis.PublicKeyCredential=hadPK
+  }
   await assert.rejects(requestPilot('logout'),{code:'unavailable'})
   assert.deepEqual(calls.slice(5).map(c=>[c.path,c.method,JSON.parse(c.body)]),[
     ['/auth/login/options','POST',{}],['/auth/register/options','POST',{name:'Flight 5'}],
     ['/auth/logout','POST',{}]
   ])
+})
+
+test('requestPilot fails fast with NotSupportedError before fetching options when WebAuthn is unavailable',async t=>{
+  const calls=stubFetch(t,[])
+  await assert.rejects(requestPilot('login'),err=>err.name==='NotSupportedError')
+  await assert.rejects(requestPilot('register',undefined,'Flight 5'),err=>err.name==='NotSupportedError')
+  assert.equal(calls.length,0)
+})
+
+test('unwrapAuthError unwraps passthrough WebAuthnError and ignores legacy DOMException numeric codes',()=>{
+  const safeRe=/^[A-Za-z0-9._:-]{1,80}$/
+
+  const notAllowed=new DOMException('User cancelled','NotAllowedError')
+  const wrapped={name:'WebAuthnError',code:PASSTHROUGH_ERROR_CODE,cause:notAllowed}
+  const u1=unwrapAuthError(wrapped)
+  assert.equal(u1.isPassthrough,true)
+  assert.equal(u1.name,'NotAllowedError')
+  assert.equal(u1.reason,'NotAllowedError')
+  assert.match(u1.reason,safeRe)
+
+  const passthroughCode=unwrapAuthError({
+    name:'WebAuthnError',
+    code:PASSTHROUGH_ERROR_CODE,
+    cause:{code:'CUSTOM_AUTH_FAIL'}
+  })
+  assert.equal(passthroughCode.reason,'CUSTOM_AUTH_FAIL')
+  assert.match(passthroughCode.reason,safeRe)
+
+  const passthroughNoCause=unwrapAuthError({name:'WebAuthnError',code:PASSTHROUGH_ERROR_CODE})
+  assert.equal(passthroughNoCause.reason,PASSTHROUGH_ERROR_CODE)
+
+  const notSupported=new DOMException('Passkeys unavailable','NotSupportedError')
+  assert.equal(typeof notSupported.code,'number')
+  const u2=unwrapAuthError(notSupported)
+  assert.equal(u2.name,'NotSupportedError')
+  assert.equal(u2.reason,'NotSupportedError')
+  assert.match(u2.reason,safeRe)
+
+  const registered={
+    name:'WebAuthnError',
+    code:'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED',
+    cause:new DOMException('Already registered','InvalidStateError')
+  }
+  const u3=unwrapAuthError(registered)
+  assert.equal(u3.name,'InvalidStateError')
+  assert.equal(u3.code,'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED')
+  assert.equal(u3.reason,'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED')
+
+  for(const bad of [null,undefined,0,'',{}, {code:'   '}, {name:'bad reason!'}]){
+    const res=unwrapAuthError(bad)
+    assert.ok(res.reason&&res.reason.length>0)
+    assert.match(res.reason,safeRe)
+  }
+  assert.equal(sanitizeAnalyticsReason('weird error / message'),'weird_error_message')
+  assert.equal(sanitizeAnalyticsReason(9),'unknown')
+})
+
+test('analytics client always emits non-null SAFE_STR_RE reason on auth_failed',async()=>{
+  const sent=[]
+  const client=createAnalyticsClient({
+    endpoint:'/api/analytics',
+    enabled:()=>true,
+    fetchFn:async(_url,init)=>{sent.push(JSON.parse(init.body));return new Response(null,{status:204})}
+  })
+  client.track('auth_failed',{provider:'passkey',action:'register',reason:null})
+  client.track('auth_failed',{provider:'passkey',action:'login',reason:9})
+  client.track('auth_failed',{provider:'google',reason:'bad value with spaces!'})
+  client.flush()
+  assert.equal(sent.length,1)
+  const reasons=sent[0].events.map(e=>e.properties.reason)
+  assert.deepEqual(reasons,['unknown','unknown','bad_value_with_spaces'])
+})
+
+test('isInAppBrowser and inAppPlatform detect social WebViews without flagging Safari or Chrome',()=>{
+  const inAppUAs=[
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 330.0.0.0',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Barcelona 330.0.0.0',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Threads',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBDV/iPhone15,2]',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/124.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/124.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.49',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Line/14.5.0',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 FB_IAB/FB4A;FBAV/460.0.0.0'
+  ]
+  for(const ua of inAppUAs)assert.equal(isInAppBrowser(ua),true,ua)
+
+  const normalUAs=[
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+  ]
+  for(const ua of normalUAs)assert.equal(isInAppBrowser(ua),false,ua)
+
+  assert.equal(inAppPlatform(inAppUAs[0]),'ios')
+  assert.equal(inAppPlatform(inAppUAs[4]),'android')
+  assert.equal(inAppPlatform(normalUAs[2]),'other')
+
+  const loc={protocol:'https:',origin:'https://sd-gundam-studio.tomtang3.ai'}
+  const intent=androidChromeIntentUrl('https://sd-gundam-studio.tomtang3.ai/play#room=abc',loc)
+  assert.match(intent,/^intent:\/\/sd-gundam-studio\.tomtang3\.ai\/play#room=abc#Intent;scheme=https;package=com\.android\.chrome;/)
+  assert.equal(androidChromeIntentUrl('https://evil.example/phish',loc),null)
+  assert.equal(androidChromeIntentUrl('javascript:alert(1)',loc),null)
+})
+
+test('authErrorMessage unwraps passthrough and WebAuthnError causes instead of falling back to server unreachable',async()=>{
+  const prevDoc=globalThis.document
+  const prevMatchMedia=globalThis.matchMedia
+  const prevAddListener=globalThis.addEventListener
+  globalThis.document={documentElement:{lang:'en'}}
+  globalThis.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
+  globalThis.addEventListener=()=>{}
+  try{
+    const {authErrorMessage}=await import('./auth-ui.mjs')
+    const wrappedCancel={
+      name:'WebAuthnError',
+      code:PASSTHROUGH_ERROR_CODE,
+      cause:new DOMException('User cancelled','NotAllowedError')
+    }
+    const msgNormal=authErrorMessage(wrappedCancel,'login',false)
+    assert.match(msgNormal,/No passkey selected/i)
+    assert.doesNotMatch(msgNormal,/Cannot reach the server/i)
+
+    const msgInApp=authErrorMessage(wrappedCancel,'register',true)
+    assert.match(msgInApp,/in-app browser/i)
+    assert.match(msgInApp,/Safari \/ Chrome/i)
+
+    const msgAlready={
+      name:'WebAuthnError',
+      code:'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED',
+      cause:new DOMException('Already registered','InvalidStateError')
+    }
+    assert.match(authErrorMessage(msgAlready,'register',false),/already has a passkey/i)
+
+    const msgNotSupported=new DOMException('Passkeys unavailable','NotSupportedError')
+    assert.match(authErrorMessage(msgNotSupported,'register',true),/restricted inside this in-app browser/i)
+
+    const msgConstraint={
+      name:'WebAuthnError',
+      code:'ERROR_AUTHENTICATOR_MISSING_DISCOVERABLE_CREDENTIAL_SUPPORT',
+      cause:new DOMException('No discoverable','ConstraintError')
+    }
+    assert.match(authErrorMessage(msgConstraint,'register',false),/passkey provider/i)
+
+    globalThis.document.documentElement.lang='zh-HK'
+    assert.match(authErrorMessage(msgNotSupported,'register',true),/內置瀏覽器限制/)
+    assert.match(authErrorMessage(wrappedCancel,'login',false),/未選取通行密鑰/)
+  }finally{
+    if(prevDoc===undefined)delete globalThis.document
+    else globalThis.document=prevDoc
+    if(prevMatchMedia===undefined)delete globalThis.matchMedia
+    else globalThis.matchMedia=prevMatchMedia
+    if(prevAddListener===undefined)delete globalThis.addEventListener
+    else globalThis.addEventListener=prevAddListener
+  }
+})
+
+test('inAppGuideCopy omits unrendered Google/Solo references and copyTextWithFallback stays honest',async()=>{
+  const en=(a)=>a
+  const noExtras=inAppGuideCopy(en,'ios',{passkeysOk:false,hasGoogle:false,hasSolo:false})
+  assert.doesNotMatch(noExtras,/Google/i)
+  assert.doesNotMatch(noExtras,/solo/i)
+  assert.match(noExtras,/Open in Safari/i)
+
+  const withExtras=inAppGuideCopy(en,'android',{passkeysOk:false,hasGoogle:true,hasSolo:true})
+  assert.match(withExtras,/Google below/i)
+  assert.match(withExtras,/Open in Chrome/i)
+  assert.match(withExtras,/solo/i)
+
+  const prevNav=globalThis.navigator
+  const prevDoc=globalThis.document
+  let toasted=''
+  const removed=[]
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async()=>{throw new Error('blocked')}}}})
+  globalThis.document={
+    activeElement:null,
+    execCommand:()=>false,
+    createElement:()=>({
+      value:'',
+      style:{},
+      setAttribute(){},
+      select(){},
+      setSelectionRange(){},
+      remove(){removed.push(true)}
+    }),
+    body:{append(){}}
+  }
+  try{
+    const ok=await copyTextWithFallback(null,'https://sd-gundam-studio.tomtang3.ai/play',null,m=>{toasted=m},(a)=>a)
+    assert.equal(ok,false)
+    assert.equal(removed.length,1)
+    assert.match(toasted,/Could not copy/i)
+    assert.doesNotMatch(toasted,/Link selected/i)
+  }finally{
+    if(prevNav)Object.defineProperty(globalThis,'navigator',prevNav)
+    else delete globalThis.navigator
+    if(prevDoc===undefined)delete globalThis.document
+    else globalThis.document=prevDoc
+  }
 })
 
 test('A late refresh cannot replace a passkey login or resume the previous join',async()=>{

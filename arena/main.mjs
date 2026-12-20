@@ -3,7 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
-import {describeBootError} from './boot-error.mjs'
+import {classifyBootReason,describeBootError} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -434,7 +434,14 @@ function battle(dt){
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
   profiler.markPhase(4)
 }
+let contextLost=false,loopRunning=false,restoreTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
+function startLoop(){
+  if(loopRunning||contextLost||!game)return
+  loopRunning=true
+  requestAnimationFrame(frame)
+}
 function frame(now){
+  if(contextLost){loopRunning=false;return}
   const ms=now-last
   const playing=active()
   const idle=playing&&session.paused&&!session.link
@@ -467,6 +474,8 @@ function frame(now){
 }
 
 function failed(text,detail=''){
+  clearTimeout(loadFadeTimer)
+  loadFadeTimer=null
   el('loading').hidden=false
   el('loading').style.opacity='1'
   el('loading').ariaBusy='false'
@@ -474,50 +483,121 @@ function failed(text,detail=''){
   el('loadDetail').textContent=detail
   el('loadDetail').hidden=!detail
   el('retry').hidden=false
-  document.querySelector('progress').hidden=true
+  const bar=document.querySelector('progress')
+  if(bar)bar.hidden=true
 }
 el('retry').onclick=()=>location.reload()
 view.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
+  contextLost=true
+  clearTimeout(restoreTimer)
   profiler.noteContextLost()
+  analytics.track('boot_error',{reason:'context_lost'})
+  analytics.flush()
   if(session){
     session.crashed=true
     emitSessionSummary(session,'contextlost',true)
   }
   telemetry.flush('contextlost')
   if(session)leave()
-  failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))
+  const info=describeBootError({code:'CONTEXT_LOST'},t)
+  failed(info.title,info.detail)
+  restoreTimer=setTimeout(()=>{
+    if(contextLost){
+      failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
+        t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+    }
+  },6000)
 })
+view.addEventListener('webglcontextrestored',()=>{
+  clearTimeout(restoreTimer)
+  restoreTimer=null
+  contextLost=false
+  if(!game){
+    location.reload()
+    return
+  }
+  try{
+    if(opts.quality==='auto')game.quality('0')
+    game.reset()
+    resize()
+    el('hangar').hidden=false
+    el('shade').className=''
+    el('loading').style.opacity='0'
+    el('loading').ariaBusy='false'
+    clearTimeout(loadFadeTimer)
+    loadFadeTimer=setTimeout(()=>{
+      if(!contextLost){
+        el('loading').hidden=true
+        if(!menuReady){menuReady=true;menu.ready()}
+        else{el('hangar').inert=false;menu.update()}
+      }
+    },350)
+    last=0
+    startLoop()
+    toast(t('Graphics restored.','畫面已恢復。'))
+  }catch(error){
+    console.error(error)
+    failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'))
+  }
+})
+function resolveBootDisplayError(error,reason){
+  if(reason==='network_offline')return Object.assign(new Error(error?.message||'Network offline',{cause:error}),{code:'NETWORK_OFFLINE'})
+  if(reason==='context_lost')return Object.assign(new Error(error?.message||'Context lost',{cause:error}),{code:'CONTEXT_LOST'})
+  if(reason==='asset_fetch_timeout')return Object.assign(new Error(error?.message||'Asset fetch timed out',{cause:error}),{code:'ASSET_FETCH_TIMEOUT'})
+  if(reason==='shader_compile')return Object.assign(new Error(error?.message||'Shader compile failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
+  return error
+}
 async function init(){
   const bar=document.querySelector('progress')
-  bar.value=20
-  game=await airspace(view,paths,p=>{bar.value=p*100},profiler)
+  if(bar){bar.hidden=false;bar.value=20}
+  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler)
+  if(contextLost)throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   configure()
   turntable(game,()=>!session&&!ui.page)
   resize()
-  await document.fonts.ready
+  if(document.fonts?.ready){
+    await Promise.race([document.fonts.ready.catch(()=>null),new Promise(resolve=>setTimeout(resolve,1500))])
+  }
+  loopRunning=true
   frame(performance.now())
-  bar.value=100
+  if(bar)bar.value=100
   requestAnimationFrame(()=>{
+    if(contextLost)return
     preparePrograms(game.renderer,()=>!session,window,4000)
     el('loading').style.opacity='0'
     el('loading').ariaBusy='false'
-    setTimeout(()=>{el('loading').hidden=true;menu.ready();telemetry.scheduleCrashUpload()},350)
+    clearTimeout(loadFadeTimer)
+    loadFadeTimer=setTimeout(()=>{
+      if(contextLost)return
+      el('loading').hidden=true
+      if(!menuReady){menuReady=true;menu.ready()}
+      telemetry.scheduleCrashUpload()
+    },350)
   })
-  if(window.firstPlay){
+  if(window.firstPlay&&navigator.serviceWorker?.ready){
     // Backfill only the startup files. Neighbourhoods are cached as they stream in.
+    const moduleSrc=document.querySelector('script[type=module][src]')?.getAttribute('src')
     const assets=[
       ...Object.values(paths).filter(path=>typeof path==='string'),
-      ...Object.values(paths.ortho).map(({url})=>url),...paths.rigs.filter(Boolean),
-      ...Array.from(document.querySelectorAll('link[as=font]'),link=>link.getAttribute('href')),
-      document.querySelector('script[type=module][src]').getAttribute('src')
+      ...Object.values(paths.ortho||{}).map(entry=>entry?.url).filter(Boolean),
+      ...(paths.rigs||[]).filter(Boolean),
+      ...Array.from(document.querySelectorAll('link[as=font]'),link=>link.getAttribute('href')).filter(Boolean),
+      ...(moduleSrc?[moduleSrc]:[])
     ]
     navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage({type:'cache-play',assets})).catch(()=>{})
   }
 }
 init().catch(error=>{
   console.error(error)
-  analytics.track('boot_error',{reason:String(error?.name||'error').slice(0,32)})
-  const info=describeBootError(error,t)
+  const reason=classifyBootReason(error,{online:navigator?.onLine!==false})
+  analytics.track('boot_error',{reason})
+  analytics.flush()
+  if(reason==='network_offline'&&!offlineReloadBound){
+    offlineReloadBound=true
+    addEventListener('online',()=>{if(!game)location.reload()},{once:true})
+  }
+  if(reason==='context_lost'&&contextLost)return
+  const info=describeBootError(resolveBootDisplayError(error,reason),t)
   failed(info.title,info.detail)
 })

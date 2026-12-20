@@ -1,4 +1,4 @@
-import {credentialFor} from './auth-ui-key.mjs'
+import {credentialFor,canUsePasskeys} from './auth-ui-key.mjs'
 import {cleanName} from './options.mjs'
 import {validTag} from './auth-binding.mjs'
 
@@ -61,6 +61,7 @@ export async function requestPilot(action,signal,name){
     return parsePilot(await callApi('/auth/profile',signal,{name}),action)
   }
   if(action==='register'&&(!name||name!==cleanName(name)))throw fail('invalid')
+  if(!canUsePasskeys())throw new DOMException('Passkeys unavailable','NotSupportedError')
   const base='/auth/'+action
   const {options,flow}=await callApi(base+'/options',signal,action==='register'?{name}:{})??{}
   if(typeof flow!=='string'||!flow||typeof options?.challenge!=='string')throw fail('unavailable')
