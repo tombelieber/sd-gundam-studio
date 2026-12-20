@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {cameraLead} from './camera-lead.mjs'
 import {blocked,obstruction,floorAt} from './map.mjs'
+import {createSniperOptics} from './sniper-scope.mjs'
 
 const {damp,clamp}=T.MathUtils
 const SHOT_KICK={5:.19,7:.26,8:.29}
@@ -57,14 +58,20 @@ export function chase(camera){
   const recoil=pulse(15,110),rollKick=pulse(16,110)
   let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0
   let near=0,release=0,zero=0,prior=0
+  const optics=createSniperOptics()
+  let scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
   const reset=()=>{
     near=release=zero=prior=zoom=shock=roll=strike=0
     recoil.reset();rollKick.reset()
+    optics.reset()
+    scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
     dist=side=1;fov=54
   }
   function update(me,input,dt,events,t,state,reduced=false){
     const step=Number.isFinite(dt)&&dt>0?dt:0
-    const locked=me.target>=0&&!!input.lock
+    scopeState=optics.update(me,input,events,step,state?.time??t,state,reduced)
+    const scopedView=scopeState.open>.35&&me.hp>0
+    const locked=!scopeState.active&&me.target>=0&&!!input.lock
     const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
     const accel=Math.min(1,Math.hypot(me.vx,me.vy,me.vz)/53)
     const shift=me.hp===0?0:me.dashing?(state.airspace?accel:1):accel*.44
@@ -106,12 +113,15 @@ export function chase(camera){
     const kick=reduced?0:recoil.step(step)
     const twist=reduced?0:rollKick.step(step)
     const portrait=camera.aspect<.92
-    const inside=cockpit&&me.hp>0
+    const inside=(cockpit||scopedView)&&me.hp>0
     const combat=(!state.flight||state.pvp)&&me.hp>0
     const width=portrait?0:Math.min(1,camera.aspect/1.55)
     const home=view===2, distant=view===1
-    fov=damp(fov,(inside?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked),9,dt)
-    if(!reduced)camera.fov=fov-3.9*strike+2.3*kick
+    const baseFov=(cockpit?(portrait?78:68):portrait?65:home?49:54)+(reduced?0:shift*8)-4*Number(locked)
+    const targetFov=scopeState.active?scopeState.fov:baseFov
+    fov=damp(fov,targetFov,scopeState.active?18:9,dt)
+    const scopeKickScale=scopedView?Math.max(.18,scopeState.fov/54):1
+    if(!reduced)camera.fov=Math.max(2.4,fov-(3.9*strike-2.3*kick)*scopeKickScale)
     if(reduced)camera.fov=fov
     camera.updateProjectionMatrix()
     pivot.set(me.x,me.y+1.6,me.z)
@@ -124,8 +134,9 @@ export function chase(camera){
       camera.position.copy(pivot)
       camera.lookAt(target.copy(pivot).add(forward))
       if(!reduced){
-        camera.rotateX(kick*.048+shock*.024*Math.cos(t*92))
-        camera.rotateZ(twist+shock*.036*Math.sin(t*78))
+        const rScale=scopedView?Math.max(.22,scopeState.fov/54):1
+        camera.rotateX((kick*.048+shock*.024*Math.cos(t*92))*rScale)
+        camera.rotateZ((twist+shock*.036*Math.sin(t*78))*rScale)
       }
       camera.updateMatrixWorld()
       return true
@@ -217,6 +228,9 @@ export function chase(camera){
   return {
     update,reset,
     get cockpit(){return cockpit},
+    get scope(){return scopeState},
+    stepScopeZoom(delta){return optics.stepZoom(delta)},
+    cycleScopeZoom(){return optics.cycleZoom()},
     toggle(){cockpit=!cockpit;reset();return cockpit},
     cycle(){if(!cockpit)view=(view+1)%3;cockpit=false;reset();return view}
   }

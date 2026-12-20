@@ -1,0 +1,599 @@
+import { obstruction } from './map.mjs'
+import { center, traceSniper } from './sim-aim.mjs'
+
+export const SNIPER_WEAPON = 5
+export const SNIPER_ZOOMS = Object.freeze([2, 4, 8, 16])
+export const SNIPER_FOVS = Object.freeze([26, 13, 6.5, 3.2])
+export const SNIPER_BASE_FOV = 54
+export const SNIPER_CHARGE_DURATION = 1.0
+export const SNIPER_SCOPED_RANGE = 850
+export const SNIPER_SCOPED_RECOVERY = 0.85
+export const SNIPER_BEAM_LIFE = 2.0
+export const SNIPER_REVEAL_DURATION = 4.0
+export const SNIPER_STEALTH_TAG_RANGE = 42
+export const SNIPER_STEALTH_SPEED = 6
+export const SNIPER_INTEREST_RANGE = 900
+
+// Simulator-only sniper state stored on a Symbol so network keyframes stay pure.
+const SNIPER_STATE = Symbol('sniper')
+
+export function sniperStateOf(pilot, create = false) {
+  if (!pilot) return null
+  let s = pilot[SNIPER_STATE]
+  if (!s && create) {
+    s = { scoping: false, charge: 0, revealUntil: 0 }
+    pilot[SNIPER_STATE] = s
+  }
+  return s || null
+}
+
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
+const lerp = (a, b, t) => a + (b - a) * t
+const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * Math.max(0, dt)))
+
+export function isSniperActive(pilot, input) {
+  return Boolean(
+    pilot &&
+    pilot.hp > 0 &&
+    pilot.weapon === SNIPER_WEAPON &&
+    !pilot.stow &&
+    !pilot.guard &&
+    !pilot.dashing &&
+    input?.lock
+  )
+}
+
+export function clampZoomIndex(index) {
+  const n = Number.isFinite(index) ? Math.round(index) : 0
+  return clamp(n, 0, SNIPER_ZOOMS.length - 1)
+}
+
+export function sniperZoomForIndex(index) {
+  return SNIPER_ZOOMS[clampZoomIndex(index)]
+}
+
+export function sniperFovForIndex(index) {
+  return SNIPER_FOVS[clampZoomIndex(index)]
+}
+
+export function sniperSensitivityScale(fov, baseFov = SNIPER_BASE_FOV) {
+  if (!Number.isFinite(fov) || !Number.isFinite(baseFov) || fov <= 0 || baseFov <= 0) return 1
+  const ratio = Math.tan((fov * Math.PI) / 360) / Math.tan((baseFov * Math.PI) / 360)
+  return clamp(ratio, 0.04, 1)
+}
+
+export function sniperPhase(charge) {
+  const c = clamp(charge || 0, 0, 1)
+  if (c >= 0.995) return 2
+  if (c >= 0.4) return 1
+  return 0
+}
+
+export function sniperDamage(charge, crit = false) {
+  const c = clamp(charge || 0, 0, 1)
+  const body = Math.round(110 + 130 * c)
+  return crit ? Math.round(body * 1.75) : body
+}
+
+export function isStealthSniping(pilot, now = 0) {
+  if (!pilot || pilot.hp <= 0) return false
+  const s = sniperStateOf(pilot)
+  const scoping = s ? s.scoping : Boolean(pilot.scoping)
+  if (!scoping) return false
+  const revealUntil = s ? s.revealUntil : (pilot.sniperRevealUntil ?? 0)
+  if (revealUntil > now) return false
+  const speed = Math.hypot(pilot.vx || 0, pilot.vy || 0, pilot.vz || 0)
+  return speed <= SNIPER_STEALTH_SPEED
+}
+
+export function inSniperCone(observer, target, minCos = 0.84) {
+  if (!observer || !target) return false
+  const dx = target.x - observer.x
+  const dy = target.y - observer.y
+  const dz = target.z - observer.z
+  const dist = Math.hypot(dx, dy, dz)
+  if (dist < 1e-4) return true
+  const cp = Math.cos(observer.pitch || 0)
+  const fx = Math.sin(observer.yaw || 0) * cp
+  const fy = Math.sin(observer.pitch || 0)
+  const fz = -Math.cos(observer.yaw || 0) * cp
+  return (dx * fx + dy * fy + dz * fz) / dist >= minCos
+}
+
+export function sniperRangefinder(state, me, maxRange = SNIPER_SCOPED_RANGE) {
+  if (!state || !me) return { distance: maxRange, target: null, crit: false, inRange: true }
+  const hit = traceSniper(state, me, maxRange)
+  if (hit?.target) {
+    return {
+      distance: hit.distance,
+      target: hit.target,
+      crit: hit.crit,
+      inRange: hit.distance <= maxRange
+    }
+  }
+  const origin = center(me)
+  const cp = Math.cos(me.pitch || 0)
+  const vx = Math.sin(me.yaw || 0) * cp
+  const vy = Math.sin(me.pitch || 0)
+  const vz = -Math.cos(me.yaw || 0) * cp
+  const end = {
+    x: origin.x + vx * maxRange,
+    y: origin.y + vy * maxRange,
+    z: origin.z + vz * maxRange
+  }
+  const t = obstruction(origin, end, 0, state.damageChunks, state.airspace)
+  const distance = t * maxRange
+  return { distance, target: null, crit: false, inRange: distance <= maxRange }
+}
+
+export function createSniperOptics() {
+  let active = false
+  let open = 0
+  let zoomIndex = 0
+  let zoomDisplay = 0
+  let charge = 0
+  let readyPulse = 0
+  let critPulse = 0
+  let recoilCooldown = 0
+  let pendingZoomDelta = 0
+  let lastRevealUntil = 0
+
+  function reset() {
+    active = false
+    open = 0
+    zoomIndex = 0
+    zoomDisplay = 0
+    charge = 0
+    readyPulse = 0
+    critPulse = 0
+    recoilCooldown = 0
+    pendingZoomDelta = 0
+    lastRevealUntil = 0
+  }
+
+  function stepZoom(delta) {
+    if (!delta) return false
+    const next = clampZoomIndex(zoomIndex + (delta > 0 ? 1 : -1))
+    if (next === zoomIndex) return false
+    zoomIndex = next
+    pendingZoomDelta = delta > 0 ? 1 : -1
+    return true
+  }
+
+  function cycleZoom() {
+    zoomIndex = (zoomIndex + 1) % SNIPER_ZOOMS.length
+    pendingZoomDelta = 1
+    return SNIPER_ZOOMS[zoomIndex]
+  }
+
+  function update(me, input, events, dt, now, state, reduced = false) {
+    const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 1 / 60
+    const nextActive = isSniperActive(me, input)
+    const scopeIn = nextActive && !active
+    const scopeOut = !nextActive && active
+    active = nextActive
+
+    const targetOpen = active ? 1 : 0
+    open = reduced ? targetOpen : damp(open, targetOpen, active ? 18 : 20, step)
+    if (Math.abs(open - targetOpen) < 0.004) open = targetOpen
+    zoomDisplay = reduced ? zoomIndex : damp(zoomDisplay, zoomIndex, 16, step)
+
+    let firedScoped = false
+    let critHit = false
+    if (events?.length && me) {
+      for (let i = 0; i < events.length; i++) {
+        const e = events[i]
+        if (e.id !== me.id) continue
+        if (e.type === 'shot' && e.weapon === SNIPER_WEAPON && (e.scoped || active)) {
+          firedScoped = true
+          lastRevealUntil = Math.max(lastRevealUntil, (now || 0) + SNIPER_REVEAL_DURATION)
+        }
+        if (e.type === 'hit' && e.weapon === SNIPER_WEAPON && e.crit) {
+          critHit = true
+          critPulse = 1
+        }
+      }
+    }
+
+    if (firedScoped) {
+      charge = 0
+      recoilCooldown = 0.24
+      readyPulse = 0
+    }
+
+    recoilCooldown = Math.max(0, recoilCooldown - step)
+    readyPulse = Math.max(0, readyPulse - step * 2.2)
+    critPulse = Math.max(0, critPulse - step * 2.8)
+
+    const prevCharge = charge
+    const auth = sniperStateOf(me)
+    if (active && recoilCooldown <= 0) {
+      if (auth && Number.isFinite(auth.charge) && auth.charge >= 0) {
+        // Blend smoothly with authoritative server charge when available.
+        charge = Math.max(auth.charge, Math.min(1, charge + step / SNIPER_CHARGE_DURATION))
+        if (Math.abs(charge - auth.charge) > 0.28) charge = auth.charge
+      } else {
+        charge = Math.min(1, charge + step / SNIPER_CHARGE_DURATION)
+      }
+    } else if (!active) {
+      charge = 0
+    }
+
+    const tick50 = active && prevCharge < 0.5 && charge >= 0.5
+    const tick75 = active && prevCharge < 0.75 && charge >= 0.75
+    const ready100 = active && prevCharge < 0.995 && charge >= 0.995
+    if (ready100) readyPulse = 1
+
+    const zoomChanged = pendingZoomDelta !== 0
+    const zoomPitch = 0.92 + zoomIndex * 0.14
+    pendingZoomDelta = 0
+
+    const revealLeft = Math.max(0, Math.max(auth?.revealUntil ?? 0, lastRevealUntil) - (now || 0))
+    const stealth = active && revealLeft <= 0 &&
+      Math.hypot(me?.vx || 0, me?.vy || 0, me?.vz || 0) <= SNIPER_STEALTH_SPEED
+
+    const rangeInfo = active && open > 0.35 && state && me
+      ? sniperRangefinder(state, me, SNIPER_SCOPED_RANGE)
+      : null
+
+    return {
+      active,
+      open,
+      zoomIndex,
+      zoomDisplay,
+      zoom: SNIPER_ZOOMS[zoomIndex],
+      fov: SNIPER_FOVS[zoomIndex],
+      sensitivityScale: active ? sniperSensitivityScale(SNIPER_FOVS[zoomIndex]) : 1,
+      charge,
+      phase: sniperPhase(charge),
+      readyPulse,
+      critPulse,
+      stealth,
+      revealLeft,
+      rangeInfo,
+      cues: {
+        active,
+        charge,
+        scopeIn,
+        scopeOut,
+        zoomChanged,
+        zoomPitch,
+        tick50,
+        tick75,
+        ready100,
+        critHit
+      }
+    }
+  }
+
+  return {
+    reset,
+    stepZoom,
+    cycleZoom,
+    update,
+    get active() { return active },
+    get open() { return open },
+    get zoomIndex() { return zoomIndex },
+    get zoom() { return SNIPER_ZOOMS[zoomIndex] },
+    get fov() { return SNIPER_FOVS[zoomIndex] },
+    get charge() { return charge }
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+}
+
+function drawInkLine(ctx, x1, y1, x2, y2, color, width = 1.2) {
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x2, y2)
+  ctx.strokeStyle = 'rgba(3, 12, 24, 0.84)'
+  ctx.lineWidth = width + 2
+  ctx.stroke()
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.stroke()
+}
+
+export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced = false) {
+  if (!scope || !(scope.open > 0.02)) return
+  const alpha = clamp(scope.open, 0, 1)
+  const cx = w / 2
+  const cy = h / 2
+  const minDim = Math.min(w, h)
+  const aperture = minDim * (0.44 + (1 - alpha) * 0.14)
+  const compact = w < 720 || h < 480
+  const charge = clamp(scope.charge || 0, 0, 1)
+  const phase = scope.phase ?? sniperPhase(charge)
+  const chargeColor = phase === 2 ? '#ffd166' : phase === 1 ? '#5ff0ff' : '#e6f6ff'
+  const readyGlow = phase === 2 ? (reduced ? 0.55 : 0.45 + 0.3 * Math.sin(t * 9)) : 0
+  const targetLocked = Boolean(scope.rangeInfo?.target)
+  const critAligned = Boolean(scope.rangeInfo?.crit)
+
+  ctx.save()
+  ctx.globalAlpha = alpha
+
+  // 1. Deep sapphire optical vignette — preserves faint peripheral motion while focusing the lens.
+  const vig = ctx.createRadialGradient(cx, cy, aperture * 0.78, cx, cy, Math.hypot(cx, cy) * 1.05)
+  vig.addColorStop(0, 'rgba(4, 12, 24, 0)')
+  vig.addColorStop(0.56, 'rgba(4, 13, 27, 0.22)')
+  vig.addColorStop(0.76, 'rgba(3, 10, 22, 0.82)')
+  vig.addColorStop(1, 'rgba(2, 7, 16, 0.94)')
+  ctx.fillStyle = vig
+  ctx.fillRect(0, 0, w, h)
+
+  // 2. Frosted Liquid Glass circular optical aperture + top-left specular Fresnel rim.
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(cx, cy, aperture, 0, Math.PI * 2)
+  ctx.strokeStyle = phase === 2 ? 'rgba(255, 209, 102, 0.34)' : 'rgba(135, 226, 255, 0.24)'
+  ctx.lineWidth = 1.6
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.arc(cx, cy, aperture + 4, -Math.PI * 0.88, -Math.PI * 0.18)
+  ctx.strokeStyle = 'rgba(224, 248, 255, 0.26)'
+  ctx.lineWidth = 1.4
+  ctx.stroke()
+
+  // Subtle Gundam SEED OS perimeter degree ticks (12 radial ticks around bezel).
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6
+    const major = i % 3 === 0
+    const r0 = aperture - (major ? 12 : 6)
+    const r1 = aperture - 2
+    ctx.beginPath()
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0)
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1)
+    ctx.strokeStyle = major ? 'rgba(170, 238, 255, 0.48)' : 'rgba(140, 212, 245, 0.22)'
+    ctx.lineWidth = major ? 1.5 : 1
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  // 3. Precision hairline crosshair + mil-dot stadia marks.
+  const gap = 8 + (1 - charge) * 6
+  const innerSpan = Math.min(aperture * 0.82, 240)
+  const hairColor = critAligned ? '#ff6f61' : targetLocked ? '#ffd166' : 'rgba(232, 250, 255, 0.9)'
+
+  // Horizontal & vertical primary hairlines
+  drawInkLine(ctx, cx - innerSpan, cy, cx - gap, cy, 'rgba(190, 238, 255, 0.55)', 1)
+  drawInkLine(ctx, cx + gap, cy, cx + innerSpan, cy, 'rgba(190, 238, 255, 0.55)', 1)
+  drawInkLine(ctx, cx, cy - innerSpan * 0.72, cx, cy - gap, 'rgba(190, 238, 255, 0.55)', 1)
+  drawInkLine(ctx, cx, cy + gap, cx, cy + innerSpan * 0.72, 'rgba(190, 238, 255, 0.55)', 1)
+
+  // Inner sharp ticks along horizontal/vertical axes (mil-dots)
+  for (let i = 1; i <= 4; i++) {
+    const step = i * 24
+    if (step >= innerSpan - 12) break
+    const tick = i % 2 === 0 ? 5 : 3
+    drawInkLine(ctx, cx - step, cy - tick, cx - step, cy + tick, 'rgba(160, 232, 255, 0.48)', 1)
+    drawInkLine(ctx, cx + step, cy - tick, cx + step, cy + tick, 'rgba(160, 232, 255, 0.48)', 1)
+    if (i <= 3) {
+      drawInkLine(ctx, cx - tick, cy + step, cx + tick, cy + step, 'rgba(160, 232, 255, 0.48)', 1)
+    }
+  }
+
+  // Dynamic Widowmaker focusing chevrons (contract smoothly as charge -> 100%)
+  const chevDist = 26 + (1 - charge) * 32
+  const chevSize = 7
+  for (const sign of [-1, 1]) {
+    ctx.beginPath()
+    ctx.moveTo(cx + sign * (chevDist + chevSize), cy - chevSize)
+    ctx.lineTo(cx + sign * chevDist, cy)
+    ctx.lineTo(cx + sign * (chevDist + chevSize), cy + chevSize)
+    ctx.strokeStyle = 'rgba(3, 12, 24, 0.8)'
+    ctx.lineWidth = 3.2
+    ctx.stroke()
+    ctx.strokeStyle = chargeColor
+    ctx.lineWidth = 1.6
+    ctx.stroke()
+  }
+
+  // Center luminous aim dot
+  ctx.beginPath()
+  ctx.arc(cx, cy, critAligned ? 2.5 : 1.8, 0, Math.PI * 2)
+  ctx.fillStyle = hairColor
+  ctx.fill()
+  if (critAligned || phase === 2) {
+    ctx.beginPath()
+    ctx.arc(cx, cy, critAligned ? 8 : 5 + readyGlow * 2, 0, Math.PI * 2)
+    ctx.strokeStyle = critAligned ? 'rgba(255, 101, 93, 0.85)' : `rgba(255, 209, 102, ${0.45 + readyGlow * 0.4})`
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+  }
+
+  // Ready pulse expanding ring on hitting 100%
+  if (!reduced && scope.readyPulse > 0.01) {
+    const pr = 18 + (1 - scope.readyPulse) * 44
+    ctx.beginPath()
+    ctx.arc(cx, cy, pr, 0, Math.PI * 2)
+    ctx.strokeStyle = `rgba(255, 209, 102, ${scope.readyPulse * 0.8})`
+    ctx.lineWidth = 2.2
+    ctx.stroke()
+  }
+
+  // Crit confirmation X flash
+  if (scope.critPulse > 0.01) {
+    const s = 14 + (1 - scope.critPulse) * 10
+    ctx.save()
+    ctx.globalAlpha = alpha * scope.critPulse
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      drawInkLine(ctx, cx + sx * 6, cy + sy * 6, cx + sx * s, cy + sy * s, '#ff595e', 2.6)
+    }
+    ctx.font = '800 12px system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#ffd166'
+    ctx.fillText(zh ? '暴擊 CRIT' : 'CRIT', cx, cy - 26)
+    ctx.restore()
+  }
+
+  // 4. OW Widowmaker 3-Phase Curved Charge Arc (bottom inner arc — zero eye travel)
+  const arcR = compact ? 42 : 54
+  const startA = Math.PI * 0.24
+  const endA = Math.PI * 0.76
+  const sweep = endA - startA
+  // Background glass track
+  ctx.beginPath()
+  ctx.arc(cx, cy, arcR, startA, endA)
+  ctx.strokeStyle = 'rgba(6, 18, 34, 0.72)'
+  ctx.lineWidth = 6.5
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(cx, cy, arcR, startA, endA)
+  ctx.strokeStyle = 'rgba(180, 232, 255, 0.22)'
+  ctx.lineWidth = 2.2
+  ctx.stroke()
+  // Active charge fill (left -> right across bottom arc, i.e., endA -> startA)
+  if (charge > 0.01) {
+    const fillFrom = endA - sweep * charge
+    ctx.beginPath()
+    ctx.arc(cx, cy, arcR, fillFrom, endA)
+    ctx.strokeStyle = chargeColor
+    ctx.lineWidth = phase === 2 ? 4.2 : 3.2
+    ctx.stroke()
+  }
+  // Phase milestone notches (40% and 75%)
+  for (const mark of [0.4, 0.75]) {
+    const a = endA - sweep * mark
+    ctx.beginPath()
+    ctx.moveTo(cx + Math.cos(a) * (arcR - 4.5), cy + Math.sin(a) * (arcR - 4.5))
+    ctx.lineTo(cx + Math.cos(a) * (arcR + 4.5), cy + Math.sin(a) * (arcR + 4.5))
+    ctx.strokeStyle = charge >= mark ? chargeColor : 'rgba(200, 235, 255, 0.45)'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+  }
+  // Charge % numeric readout right beside bottom arc
+  const pct = Math.round(charge * 100)
+  ctx.font = `800 ${compact ? 12 : 14}px ui-monospace, SFMono-Regular, Menlo, monospace`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = 'rgba(3, 12, 24, 0.85)'
+  ctx.fillText(`${pct}%`, cx + 1, cy + arcR + 17)
+  ctx.fillStyle = chargeColor
+  ctx.fillText(`${pct}%`, cx, cy + arcR + 16)
+  if (phase === 2) {
+    ctx.font = `700 ${compact ? 9 : 10}px system-ui, sans-serif`
+    ctx.fillStyle = '#ffd166'
+    ctx.fillText(zh ? '滿蓄 · 一擊必殺' : 'MAX CHARGE', cx, cy + arcR + 30)
+  }
+
+  // 5. Right-Side Vertical Liquid Glass Magnification Rail (2x / 4x / 8x / 16x)
+  const railW = compact ? 44 : 52
+  const railH = compact ? 138 : 168
+  const railX = Math.min(w - railW - 14, cx + aperture + (compact ? -14 : 18))
+  const railY = cy - railH / 2
+  ctx.save()
+  roundRect(ctx, railX, railY, railW, railH, 14)
+  ctx.fillStyle = 'rgba(7, 18, 34, 0.56)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(175, 232, 255, 0.28)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  // Sliding frosted highlight pill
+  const slotPad = 14
+  const usableH = railH - slotPad * 2
+  const activeRatio = 1 - clamp(scope.zoomDisplay ?? scope.zoomIndex ?? 0, 0, SNIPER_ZOOMS.length - 1) / (SNIPER_ZOOMS.length - 1)
+  const pillY = railY + slotPad + activeRatio * usableH
+  roundRect(ctx, railX + 5, pillY - 12, railW - 10, 24, 9)
+  ctx.fillStyle = 'rgba(95, 240, 255, 0.22)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(95, 240, 255, 0.72)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (let i = 0; i < SNIPER_ZOOMS.length; i++) {
+    const rev = SNIPER_ZOOMS.length - 1 - i
+    const y = railY + slotPad + (rev / (SNIPER_ZOOMS.length - 1)) * usableH
+    const selected = i === scope.zoomIndex
+    ctx.font = `${selected ? '800' : '600'} ${selected ? 12 : 10}px ui-monospace, SFMono-Regular, Menlo, monospace`
+    ctx.fillStyle = selected ? '#f4fcff' : 'rgba(182, 214, 236, 0.62)'
+    ctx.fillText(`${SNIPER_ZOOMS[i]}×`, railX + railW / 2, y)
+  }
+  ctx.font = '600 9px system-ui, sans-serif'
+  ctx.fillStyle = 'rgba(175, 220, 245, 0.68)'
+  ctx.fillText(zh ? '滾輪縮放' : 'SCROLL', railX + railW / 2, railY + railH + 12)
+  ctx.restore()
+
+  // 6. Upper-Aperture Minimal Optic Header + Capacitor Energy Pips (clear of top scoreboard/compass)
+  const topY = Math.max(92, cy - aperture + (compact ? 22 : 28))
+  const headText = zh ? 'MA-M21KF · 光學狙擊鏡' : 'MA-M21KF · LONG-RANGE OPTIC'
+  ctx.save()
+  ctx.font = `700 ${compact ? 10 : 11}px ui-monospace, SFMono-Regular, Menlo, monospace`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const headW = Math.max(178, ctx.measureText(headText).width + 26)
+  roundRect(ctx, cx - headW / 2, topY - 12, headW, 24, 12)
+  ctx.fillStyle = 'rgba(7, 18, 34, 0.58)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(175, 232, 255, 0.28)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.fillStyle = 'rgba(226, 248, 255, 0.94)'
+  ctx.fillText(headText, cx, topY)
+
+  // 4 shot-capacity pips (each shot = 3 capacitor units)
+  const ammo = Math.max(0, Math.min(12, Math.floor(me?.ammo ?? 12)))
+  const pipW = 24
+  const pipGap = 6
+  const pipsTotal = 4 * pipW + 3 * pipGap
+  const pipX0 = cx - pipsTotal / 2
+  const pipY = topY + 18
+  for (let i = 0; i < 4; i++) {
+    const fill = clamp((ammo - i * 3) / 3, 0, 1)
+    const px = pipX0 + i * (pipW + pipGap)
+    roundRect(ctx, px, pipY, pipW, 4, 2)
+    ctx.fillStyle = 'rgba(140, 200, 235, 0.22)'
+    ctx.fill()
+    if (fill > 0) {
+      roundRect(ctx, px, pipY, pipW * fill, 4, 2)
+      ctx.fillStyle = fill >= 1 ? '#5ff0ff' : '#ffcc62'
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+
+  // 7. Lower-Aperture Live Laser Rangefinder + Stealth / Exposure Pill (clear of bottom Ult ring)
+  const botY = Math.min(h - 118, cy + aperture - (compact ? 26 : 34))
+  const distM = Math.round((scope.rangeInfo?.distance ?? SNIPER_SCOPED_RANGE) * 5)
+  const leftText = `${distM.toLocaleString('en-US')} m  ·  ${scope.zoom}×`
+  const statusLabel = scope.revealLeft > 0
+    ? (zh ? `光束暴露 ${scope.revealLeft.toFixed(1)}s` : `EXPOSED ${scope.revealLeft.toFixed(1)}s`)
+    : scope.stealth
+      ? (zh ? '潛行伏擊' : 'STEALTH')
+      : (zh ? '光學直瞄' : 'OPTIC')
+  const statusColor = scope.revealLeft > 0 ? '#ff8a5b' : scope.stealth ? '#5ef2b6' : '#9edbff'
+
+  ctx.save()
+  ctx.font = `700 ${compact ? 11 : 12}px ui-monospace, SFMono-Regular, Menlo, monospace`
+  ctx.textBaseline = 'middle'
+  const leftW = ctx.measureText(leftText).width
+  const rightW = ctx.measureText(statusLabel).width
+  const dividerGap = 18
+  const pillW = Math.max(204, leftW + rightW + dividerGap + 30)
+  const pillX = cx - pillW / 2
+  roundRect(ctx, pillX, botY - 14, pillW, 28, 14)
+  ctx.fillStyle = 'rgba(7, 18, 34, 0.68)'
+  ctx.fill()
+  ctx.strokeStyle = critAligned ? 'rgba(255, 101, 93, 0.72)' : 'rgba(175, 232, 255, 0.3)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+
+  const contentStart = cx - (leftW + dividerGap + rightW) / 2
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#f2fbff'
+  ctx.fillText(leftText, contentStart, botY)
+  ctx.fillStyle = 'rgba(175, 220, 245, 0.35)'
+  ctx.fillRect(contentStart + leftW + dividerGap / 2 - 0.5, botY - 6, 1, 12)
+  ctx.fillStyle = statusColor
+  ctx.fillText(statusLabel, contentStart + leftW + dividerGap, botY)
+  ctx.restore()
+
+  ctx.restore()
+}

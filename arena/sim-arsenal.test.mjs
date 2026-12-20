@@ -42,18 +42,27 @@ test('committed taps discharge on the advertised tick, then enforce recovery acr
   }
 })
 
-test('the linked rifle rewards long manual shots beyond the standard lock range', () => {
-  for (const [d, expected] of [[65, 106], [110, 132], [123, 0]]) {
+test('the linked rifle preserves hip-fire range and enters whole-map sniper scope on RMB', () => {
+  // Unscoped hip-fire (RMB off) keeps 120u range and 132 manual damage.
+  for (const [d, expected] of [[65, 132], [110, 132], [123, 0]]) {
     const { p, q, inputs, tick, events } = duel(5)
     Object.assign(p, { y: 70, z: d / 2 })
     Object.assign(q, { y: 70, z: -d / 2 })
-    inputs[0].lock = true
+    inputs[0].lock = false
     inputs[0].ping = true
     tick(7)
     assert.equal(q.maxHp - q.hp, expected)
-    assert.equal(p.target, d < 76 ? q.id : -1)
+    assert.equal(p.target, -1)
     assert.equal(events('ping')[0].target, d <= 120 ? q.id : -1)
   }
+  // Scoped mode (RMB held) disables auto-lock and reaches far beyond 120u.
+  const { p, q, inputs, tick } = duel(5)
+  Object.assign(p, { y: 70, z: 200 })
+  Object.assign(q, { y: 70, z: -200 })
+  inputs[0].lock = true
+  tick(2)
+  assert.equal(p.target, -1)
+  assert.ok(q.hp < q.maxHp, 'scoped linked rifle hits at 400u')
 })
 
 test('stow and guard cancel a charge, empty magazines cannot prime, and a shot draws from stow', () => {

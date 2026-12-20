@@ -67,3 +67,37 @@ export function sector(state, p, reach, cosine) {
 export function trace(state, p, reach) {
   return candidates(state, p, p, reach, 0, true)[0]
 }
+
+// Precision optical raycast for scoped Weapon 5 sniping.
+// Tighter angular tolerance than shoulder hip-fire, plus head/upper-core crit zone.
+export function traceSniper(state, p, reach) {
+  const origin = center(p)
+  const v = direction(p.yaw, p.pitch)
+  let best = null
+  for (const q of state.players) {
+    if (!q || q.vacant || q.team === p.team || q.hp <= 0 || q.invuln) continue
+    const body = center(q)
+    const dx = body.x - origin.x
+    const dy = body.y - origin.y
+    const dz = body.z - origin.z
+    const along = dx * v.x + dy * v.y + dz * v.z
+    if (along <= 0 || along > reach) continue
+    const d = Math.hypot(dx, dy, dz)
+    if (d > reach) continue
+    const perp2 = d * d - along * along
+    const bodyTol = 1.2 + d * 0.0024
+    if (perp2 > bodyTol * bodyTol) continue
+    if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
+    // Check head / upper-torso crit center (y + 2.25 vs body y + 1.6)
+    const headDy = (q.y + 2.25) - origin.y
+    const headAlong = dx * v.x + headDy * v.y + dz * v.z
+    const headD2 = dx * dx + headDy * headDy + dz * dz
+    const headPerp2 = Math.max(0, headD2 - headAlong * headAlong)
+    const critTol = 0.78 + d * 0.00095
+    const crit = headAlong > 0 && headPerp2 <= critTol * critTol
+    if (!best || d < best.distance) {
+      best = { target: q, distance: d, crit }
+    }
+  }
+  return best
+}

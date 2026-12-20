@@ -2,6 +2,7 @@ import {drawDebrief} from './debrief-card.mjs'
 import { Vector3 } from 'three'
 import { course, drawCourse } from './waypoint.mjs'
 import {targeting} from './targeting.mjs'
+import {drawSniperScope} from './sniper-scope.mjs'
 import {flightWarning} from './flight-warning.mjs'
 import {matchLimits} from './flight-limits.mjs'
 import {radar} from './radar.mjs'
@@ -241,10 +242,12 @@ export function hud(canvas){
     }
     g.clearRect(0,0,w,h)
     if(opts.clean&&flight)return
-    if(opts.cockpit&&!opts.cockpitConsole)drawHoloVisorEdges(g,w,h)
+    const scoped = Boolean(opts.scope && opts.scope.open > 0.45)
+    if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
-    if(me.hp>0&&opts.cockpit&&!touch)drawReticleArcs(g,w,h,me,opts,zh)
+    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,zh,opts.reduced)
+    if(me.hp>0&&opts.cockpit&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,zh)
     track.draw(g,lang)
     const stop = me.hp ? course(state, track.active) : null
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)

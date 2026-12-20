@@ -219,16 +219,17 @@ export function armor(g,p,zh,t,trail,opts){
 // Key legends appear at deployment and then clear the center. The italic
 // numeric face is reserved for readings, so key tips stay legible at speed.
 export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
-  if(!opts.hints||opts.cockpit||age>=14||h<420||w<670)return
+  if(!opts.hints||opts.cockpit||opts.scope?.open>.2||age>=14||h<420||w<670)return
   const later=age>=6.5
   const view=opts.cockpit?(zh?'第三身':'External'):(zh?'駕駛艙':'Cockpit')
   const row=later?
     [['Q',zh?'全彈':'Ult'],['R',zh?'換裝':'Bank'],['F',zh?'光束盾':'Shield'],['E',zh?'正面擋':'Brace'],['G',(zh?'盾 ':'Side ')+(zh?['','左','右','雙']:['','L','R','LR'])[opts.cover||1]]]:
     [['SHIFT',zh?'推進':'Boost'],['SPACE',zh?'上升':'Up'],['CTRL / C',zh?'下降':'Down'],['V',view]]
+  const rmbLabel=opts.weapon===5?(zh?'狙擊鏡':'Scope'):(zh?'鎖定':'Lock')
   const row2=later?
     [['V',view],['B',zh?'外部鏡頭':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:
     [['WASD',zh?'移動':'Move'],...(flight?[['B',zh?'切鏡':'Lens'],['H',zh?'隱藏介面':'Hide HUD']]:
-      [['RMB',zh?'鎖定':'Lock'],['LMB',zh?'攻擊':'Fire']])]
+      [['RMB',rmbLabel],['LMB',zh?'攻擊':'Fire']])]
   if(opts.online)row2.push(['TAB',zh?'房間':'Room'])
   if(chart)row2.push(['M',zh?'地圖':'Map'])
   const room=opts.cockpit?w*.6:w-676*scale-2*pad

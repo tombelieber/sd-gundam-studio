@@ -135,6 +135,37 @@ const patches = {
   },
   ping({ notes }) { notes([932, 698], .085, .235, .5) },
   lock({ notes }) { notes([1396, 1864], .052, .095, .34) },
+  // Overwatch Widowmaker-inspired optical scope shutter, magnification click,
+  // phased charge ticks, 100% harmonic chime, and metallic crit "dink".
+  scopeIn({ bell, wash }) {
+    wash(0, .11, .42, 4200, 1450, .004)
+    bell(.004, .11, .28, 520, 920, .005, .35)
+    bell(.032, .12, .22, 1180, 1480, .006, .18)
+  },
+  scopeOut({ bell, wash }) {
+    wash(0, .08, .34, 2400, 760, .003)
+    bell(.002, .085, .24, 980, 480, .003, .28)
+  },
+  scopeZoom({ bell, wash }) {
+    wash(0, .036, .36, 5800, 2200, .001)
+    bell(0, .048, .34, 1520, 1280, .001, .42)
+  },
+  scopeTick({ bell }) {
+    bell(0, .072, .26, 1240, 1320, .002, .12)
+    bell(.004, .055, .14, 2480, 2640, .002, .05)
+  },
+  scopeReady({ bell, wash }) {
+    wash(0, .14, .22, 1800, 5600, .012)
+    bell(0, .34, .42, 880, 880, .004, .16)
+    bell(.014, .32, .36, 1320, 1320, .005, .12)
+    bell(.028, .28, .28, 1760, 1760, .006, .08)
+  },
+  sniperCrit({ bell, wash }) {
+    wash(0, .065, .48, 7200, 2400, .001)
+    bell(0, .24, .56, 2160, 2080, .001, .35)
+    bell(.008, .21, .42, 3240, 3160, .001, .22)
+    bell(.016, .16, .26, 4320, 4200, .001, .1)
+  },
   equip({ bell, wash }) {
     wash(0, .094, .84, 4600, 760)
     bell(.003, .089, .39, 760, 327, .001, 2.77)

@@ -1,0 +1,196 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  SNIPER_FOVS,
+  SNIPER_SCOPED_RANGE,
+  SNIPER_STEALTH_TAG_RANGE,
+  SNIPER_ZOOMS,
+  createSniperOptics,
+  inSniperCone,
+  isSniperActive,
+  isStealthSniping,
+  sniperDamage,
+  sniperPhase,
+  sniperSensitivityScale,
+  sniperStateOf
+} from './sniper-scope.mjs'
+import { createMatch, step } from './sim.mjs'
+import { createInterestManager } from './world-interest.mjs'
+import { decodeOpenWorldFrame } from './network-binary-ow.mjs'
+import { visibleContact } from './radar.mjs'
+import { synth } from './audio-patches.mjs'
+
+test('scope activation is exclusive to Weapon 5 + RMB and yields to dash/guard/stow', () => {
+  const pilot = { hp: 420, weapon: 5, stow: false, guard: 0, dashing: false }
+  assert.equal(isSniperActive(pilot, { lock: true }), true)
+  assert.equal(isSniperActive(pilot, { lock: false }), false)
+  assert.equal(isSniperActive({ ...pilot, weapon: 2 }, { lock: true }), false)
+  assert.equal(isSniperActive({ ...pilot, dashing: true }, { lock: true }), false)
+  assert.equal(isSniperActive({ ...pilot, guard: 1 }, { lock: true }), false)
+  assert.equal(isSniperActive({ ...pilot, stow: true }, { lock: true }), false)
+})
+
+test('4-stage whole-map zoom, FOV scaling, and 3-phase OW charge audio cues', () => {
+  const optics = createSniperOptics()
+  const pilot = { id: 0, hp: 420, weapon: 5, stow: false, guard: 0, dashing: false, x: 0, y: 20, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 }
+
+  // Enter scope
+  let s = optics.update(pilot, { lock: true }, [], 0.1, 1.0, null, false)
+  assert.equal(s.active, true)
+  assert.equal(s.cues.scopeIn, true)
+  assert.equal(s.zoom, SNIPER_ZOOMS[0])
+  assert.equal(s.fov, SNIPER_FOVS[0])
+  assert.equal(s.phase, 0)
+
+  // Step zoom up to 16x and check sensitivity scales down smoothly
+  assert.equal(optics.stepZoom(1), true)
+  assert.equal(optics.stepZoom(1), true)
+  assert.equal(optics.stepZoom(1), true)
+  assert.equal(optics.stepZoom(1), false) // clamped at 16x
+  assert.equal(optics.zoom, 16)
+  const scale16 = sniperSensitivityScale(SNIPER_FOVS[3])
+  const scale2 = sniperSensitivityScale(SNIPER_FOVS[0])
+  assert.ok(scale16 < scale2 && scale16 > 0.04 && scale2 < 0.6)
+
+  // Charge through 50%, 75%, and 100% milestones
+  let saw50 = false, saw75 = false, saw100 = false
+  for (let i = 0; i < 20; i++) {
+    s = optics.update(pilot, { lock: true }, [], 0.06, 1.1 + i * 0.06, null, false)
+    if (s.cues.tick50) saw50 = true
+    if (s.cues.tick75) saw75 = true
+    if (s.cues.ready100) saw100 = true
+  }
+  assert.equal(saw50, true)
+  assert.equal(saw75, true)
+  assert.equal(saw100, true)
+  assert.equal(s.phase, 2)
+  assert.equal(s.stealth, true)
+
+  // Firing resets charge and exposes sniper
+  s = optics.update(pilot, { lock: true }, [{ type: 'shot', id: 0, weapon: 5, scoped: true }], 0.05, 2.5, null, false)
+  assert.equal(s.charge, 0)
+  assert.equal(s.stealth, false)
+  assert.ok(s.revealLeft > 3.5)
+
+  // Release RMB exits scope
+  s = optics.update(pilot, { lock: false }, [], 0.05, 2.6, null, false)
+  assert.equal(s.active, false)
+  assert.equal(s.cues.scopeOut, true)
+})
+
+test('sniper damage curve supports 420 one-shot full-charge crit and 240 body', () => {
+  assert.equal(sniperPhase(0.2), 0)
+  assert.equal(sniperPhase(0.6), 1)
+  assert.equal(sniperPhase(1.0), 2)
+  assert.equal(sniperDamage(0, false), 110)
+  assert.equal(sniperDamage(1, false), 240)
+  assert.equal(sniperDamage(1, true), 420)
+})
+
+test('authoritative sim: Weapon 5 scoped hits at 500u with 420 crit while Weapon 2 keeps RMB lock and Weapon 5 hip-fire works normally', () => {
+  const state = createMatch('deck')
+  const shooter = state.players[0]
+  const enemy = state.players[5]
+  // Put both high above buildings with unobstructed sightline
+  for (const p of state.players) {
+    if (p !== shooter && p !== enemy) { p.hp = 0; p.respawn = 99 }
+  }
+  Object.assign(shooter, { x: 0, y: 120, z: 250, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: 420, maxHp: 420, ammo: 12, invuln: 0, weapon: 5 })
+  Object.assign(enemy, { x: 0, y: 120, z: -250, vx: 0, vy: 0, vz: 0, hp: 420, maxHp: 420, invuln: 0, guard: 0, shield: 0, bot: false })
+
+  // 1. Charge in scope for 1.1s (500u apart - far beyond 120u hip-fire range!)
+  // Aim directly at enemy head/upper-core (dy = +0.65 over 500u)
+  const critPitch = Math.atan2(0.65, 500)
+  for (let i = 0; i < 66; i++) {
+    step(state, [{ weapon: 5, lock: true, fire: false, yaw: 0, pitch: critPitch }], 1 / 60)
+    shooter.x = 0; shooter.y = 120; shooter.z = 250; shooter.vx = shooter.vy = shooter.vz = 0
+    enemy.x = 0; enemy.y = 120; enemy.z = -250; enemy.vx = enemy.vy = enemy.vz = 0
+  }
+  assert.equal(sniperStateOf(shooter)?.scoping, true)
+  assert.equal(shooter.target, -1) // no auto-lock when scoping
+  assert.ok((sniperStateOf(shooter)?.charge ?? 0) >= 0.99)
+
+  // 2. Pull trigger -> instant hitscan 500u crit one-shot kill (420 dmg)!
+  state.events.length = 0
+  step(state, [{ weapon: 5, lock: true, fire: true, yaw: 0, pitch: critPitch }], 1 / 60)
+  const shot = state.events.find(e => e.type === 'shot' && e.id === 0)
+  const hit = state.events.find(e => e.type === 'hit' && e.id === 0)
+  assert.ok(shot?.scoped, 'scoped shot event emitted')
+  assert.equal(shot?.crit, true)
+  assert.equal(hit?.amount, 420)
+  assert.equal(enemy.hp, 0, 'full-charge crit one-shots 420 HP target at 500u')
+  assert.equal(sniperStateOf(shooter)?.charge, 0, 'charge resets on fire')
+  assert.ok((sniperStateOf(shooter)?.revealUntil ?? 0) > state.time, 'firing reveals stealth sniper')
+
+  // 3. Weapon 2 with RMB still locks onto close target normally (zero conflict)
+  Object.assign(enemy, { x: 0, y: 120, z: 210, hp: 420, respawn: 0, invuln: 0 })
+  step(state, [{ weapon: 2, lock: true, fire: false, yaw: 0, pitch: 0 }], 1 / 60)
+  assert.equal(sniperStateOf(shooter)?.scoping, false)
+  assert.equal(shooter.target, enemy.id, 'Weapon 2 RMB preserves auto-lock')
+})
+
+test('world-interest syncs whole-map targets inside sniper optic cone and broadcasts scoped sniper shots globally', () => {
+  const state = createMatch('pvp')
+  const shooter = state.players[0]
+  const victim = state.players[1]
+  const bystander = state.players[2]
+  for (const p of state.players) {
+    if (p.id > 2) p.vacant = true
+    else p.vacant = false
+  }
+  // Place victim 700u away (beyond default FAR_RADIUS=520u) right in shooter's forward cone
+  Object.assign(shooter, { x: 0, y: 90, z: 350, yaw: 0, pitch: 0, hp: 420, weapon: 5, scoping: true, name: 'Sniper' })
+  Object.assign(victim, { x: 0, y: 90, z: -350, yaw: Math.PI, pitch: 0, hp: 420, weapon: 2, scoping: false, name: 'Target' })
+  Object.assign(bystander, { x: 300, y: 90, z: 0, yaw: 0, pitch: 0, hp: 420, weapon: 2, scoping: false, name: 'Harbour' })
+  assert.equal(inSniperCone(shooter, victim), true)
+
+  const mgr = createInterestManager(state.players.length)
+  const sniperView = mgr.createView()
+  const bystanderView = mgr.createView()
+
+  state.events.push({ type: 'shot', id: 0, target: 1, x: 0, y: 91.6, z: -350, weapon: 5, scoped: true })
+  mgr.prepare(state)
+
+  // Sniper sees 700u target as active (not distant)
+  const sniperFrame = decodeOpenWorldFrame(mgr.buildFrame(sniperView, 0, state))
+  assert.ok(sniperFrame.players.some(p => p.id === 1 && !p.distant), 'scoping observer syncs 700u target in cone')
+
+  // Bystander 460u away from impact STILL receives global scoped sniper beam event
+  const bystanderFrame = decodeOpenWorldFrame(mgr.buildFrame(bystanderView, 2, state))
+  assert.ok(bystanderFrame.events.some(e => e.type === 'shot' && e.weapon === 5), 'harbour bystander sees scoped exposure beam')
+})
+
+test('stealth concealment hides stationary scoping sniper beyond 42u until they fire', () => {
+  const state = createMatch('deck')
+  const observer = state.players[0]
+  const sniper = state.players[5]
+  Object.assign(observer, { x: 0, y: 120, z: 0, hp: 420, team: 0 })
+  Object.assign(sniper, { x: 0, y: 120, z: -80, vx: 0, vy: 0, vz: 0, hp: 420, team: 1 })
+  Object.assign(sniperStateOf(sniper, true), { scoping: true, revealUntil: 0 })
+
+  assert.equal(isStealthSniping(sniper, state.time), true)
+  assert.equal(visibleContact(state, observer, sniper), false, 'concealed beyond 42u while stationary scoping')
+
+  // Once within 42u -> spotted
+  sniper.z = -(SNIPER_STEALTH_TAG_RANGE - 4)
+  assert.equal(visibleContact(state, observer, sniper), true)
+
+  // Back at 80u after firing -> exposed for 4s
+  sniper.z = -80
+  sniperStateOf(sniper, true).revealUntil = state.time + 4
+  assert.equal(isStealthSniping(sniper, state.time), false)
+  assert.equal(visibleContact(state, observer, sniper), true, 'exposed on radar/tags after firing')
+})
+
+test('OW sniper audio patches synthesize clean finite non-silent buffers', () => {
+  for (const name of ['scopeIn', 'scopeOut', 'scopeZoom', 'scopeTick', 'scopeReady', 'sniperCrit']) {
+    const buf = synth(name)
+    assert.ok(buf.length > 500, `${name} length`)
+    let peak = 0
+    for (let i = 0; i < buf.length; i++) {
+      assert.ok(Number.isFinite(buf[i]), `${name} finite sample`)
+      peak = Math.max(peak, Math.abs(buf[i]))
+    }
+    assert.ok(peak > 0.05, `${name} audible peak`)
+  }
+})

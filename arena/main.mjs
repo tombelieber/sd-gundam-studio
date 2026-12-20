@@ -119,6 +119,9 @@ const controls=input(view,{
   onLens(){
     const labels=t(['Shoulder view','Wide view','Chase view'],['肩後視角','廣角視角','追蹤視角'])
     toast(labels[game.cycle()])
+  },
+  onScopeZoom(delta){
+    game?.stepScopeZoom?.(delta)
   }
 })
 const menu=hangar(opts,paths,{
@@ -450,8 +453,9 @@ function battle(dt){
   const view=cur.shots?.sample(state,events)
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield)
+  controls.aimScale=game.scope?.sensitivityScale??1
   if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
-  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit)
+  sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit||game.scope?.open>.35,game.scope?.cues)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
   if(cur.entered&&!cur.paused){
@@ -470,7 +474,7 @@ function battle(dt){
       })
     }
   }
-  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,passiveShield:controls.passiveShield,cockpit:game.cockpit,cockpitConsole:game.console,
+  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,passiveShield:controls.passiveShield,cockpit:game.cockpit,cockpitConsole:game.console,scope:game.scope,
     reduced:opts.reduced,online:!!cur.link,scoresOpen:displayScores,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
     hitches:profiler.hitches50,maxSpike:profiler.maxMs})
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)

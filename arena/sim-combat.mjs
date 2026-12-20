@@ -2,7 +2,17 @@ import { arsenal } from './arsenal.mjs'
 import { clashSite } from './clash-site.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
-import { center, face, impact, pickTarget, range, sector, trace } from './sim-aim.mjs'
+import { center, face, impact, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
+import {
+  SNIPER_CHARGE_DURATION,
+  SNIPER_REVEAL_DURATION,
+  SNIPER_SCOPED_RANGE,
+  SNIPER_SCOPED_RECOVERY,
+  SNIPER_WEAPON,
+  isSniperActive,
+  sniperDamage,
+  sniperStateOf
+} from './sniper-scope.mjs'
 import { mitigate, posture } from './sim-defense.mjs'
 import { displace } from './sim-flight.mjs'
 import { bodyBetween, contact, surfaceContact } from './sim-structures.mjs'
@@ -20,6 +30,10 @@ function emit(state, type, p, q, at, data) {
 export function arm(p) {
   p.guard = 0
   p.stow = false
+  const s = sniperStateOf(p, true)
+  s.scoping = false
+  s.charge = 0
+  s.revealUntil = 0
   p[identity] ??= Symbol()
   p[gun] = {
     selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
@@ -110,18 +124,38 @@ function impulse(p, from, to, force, launch = false) {
   v.launch ||= launch
 }
 
-function guns(state, p, g, strikes, spec, impacts) {
+function guns(state, p, g, strikes, spec, impacts, scoped = false) {
   const weapon = p.weapon
   const origin = center(p)
-  let q = trace(state, p, spec.range)
-  let at = q ? center(q) : impact(p, spec.range, state.damageChunks, state.airspace)
+  const reach = scoped ? SNIPER_SCOPED_RANGE : spec.range
+  let q = null
+  let crit = false
+  if (scoped) {
+    const hit = traceSniper(state, p, reach)
+    q = hit?.target ?? null
+    crit = Boolean(hit?.crit)
+  } else {
+    q = trace(state, p, reach)
+  }
+  let at = q ? center(q) : impact(p, reach, state.damageChunks, state.airspace)
   const stop=contact(state, impacts, p, weapon, origin, at, 1, 1, !!q)
-  if (stop) { at=stop; q=null }
-  const power = p.target < 0 ? spec.power : spec.lockPower
+  if (stop) { at=stop; q=null; crit=false }
+  const s = sniperStateOf(p, true)
+  const chargeLevel = scoped ? Math.max(0, Math.min(1, s.charge || 0)) : 0
+  const power = scoped
+    ? sniperDamage(chargeLevel, crit)
+    : (p.target < 0 ? spec.power : spec.lockPower)
   const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
   if (weapon === 2) g.hand = 3 - g.hand
-  emit(state, 'shot', p, q, at, hand ? { weapon, hand } : { weapon })
-  if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0 })
+  if (scoped) {
+    s.charge = 0
+    s.revealUntil = state.time + SNIPER_REVEAL_DURATION
+  }
+  const shotData = scoped
+    ? { weapon, scoped: true, charge: Math.round(chargeLevel * 100), crit }
+    : (hand ? { weapon, hand } : { weapon })
+  emit(state, 'shot', p, q, at, shotData)
+  if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0, crit })
   if (weapon === 8) {
     // Splash around the contact point. Require a clear path to the
     // shooter and impact, so the blast cannot cut through a corner.
@@ -172,7 +206,12 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
     }
     g.salvo = null
   }
-  if (!p.hp) return
+  const s = sniperStateOf(p, true)
+  if (!p.hp) {
+    s.scoping = false
+    s.charge = 0
+    return
+  }
   p.shield = Math.max(0, p.shield - dt)
   p.invuln = Math.max(0, p.invuln - dt)
   charge(p, dt * (state.flight ? 15 : .9))
@@ -188,6 +227,15 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   p.yaw = input.yaw ?? p.yaw
   p.pitch = input.pitch ?? p.pitch
   const trigger = posture(state, p, input, g)
+  const scoping = isSniperActive(p, input)
+  s.scoping = scoping
+  if (scoping) {
+    if (g.cooldown <= 0.25) {
+      s.charge = Math.min(1, (s.charge || 0) + dt / SNIPER_CHARGE_DURATION)
+    }
+  } else {
+    s.charge = 0
+  }
   g.ready = trigger && g.cooldown <= 1e-8 && p.ammo >= arsenal[p.weapon].cost &&
     (p.weapon !== 3 || !p.skill) && (p.weapon !== 4 || p.sp >= 100)
   if (g.ready) p.invuln = 0
@@ -208,13 +256,16 @@ function ping(state, p, g, pressed) {
 export function updateWeapon(state, p, input, strikes, impacts = []) {
   const g = p[gun]
   if (!p.hp) return
-  p.target = input.lock ? pickTarget(state, p, input) : -1
+  const scoping = isSniperActive(p, input)
+  sniperStateOf(p, true).scoping = scoping
+  p.target = input.lock && !scoping ? pickTarget(state, p, input) : -1
   if (p.target >= 0) face(p, state.players[p.target])
   if (!state.flight) ping(state, p, g, input.ping)
   const weapon = p.weapon, spec = arsenal[weapon]
   if (!g.pending) {
     if (!g.ready) return
-    if (spec.windup) {
+    // Scoped Weapon 5 fires instant hitscan on LMB pull (already charged in optic).
+    if (spec.windup && !(scoping && weapon === SNIPER_WEAPON)) {
       const combo = weapon === 1 ? (g.chain > 0 ? g.combo % 3 + 1 : 1) : 0
       g.pending = { weapon, combo, time: state.time + spec.windup }
       emit(state, 'prime', p, state.players[p.target], center(p), { weapon, combo })
@@ -225,14 +276,14 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
   // discharge tick. Guarding or stowing can cancel it before ammo is spent.
   const combo = g.pending?.combo
   g.pending = null
-  g.cooldown = spec.recovery
+  g.cooldown = scoping && weapon === SNIPER_WEAPON ? SNIPER_SCOPED_RECOVERY : spec.recovery
   p.ammo -= spec.cost
   switch (weapon) {
     case 1: saber(state, p, g, strikes, spec, combo, impacts); break
     case 3: skill(state, p, g, spec); break
     case 4: burst(state, p, strikes, spec, impacts); break
     case 6: salvo(state, p, g, spec); break
-    default: guns(state, p, g, strikes, spec, impacts)
+    default: guns(state, p, g, strikes, spec, impacts, scoping && weapon === SNIPER_WEAPON)
   }
 }
 
@@ -259,7 +310,7 @@ function eliminate(state, p, q, weapon, combo) {
 // Resolve damage after every pilot has fired. A lethal exchange in the
 // same tick is a trade; lower numbered seats don't get a first-shot perk.
 export function resolveHits(state, strikes) {
-  for (const { p, q, power, weapon, origin, push, combo = 0 } of strikes) {
+  for (const { p, q, power, weapon, origin, push, combo = 0, crit = false } of strikes) {
     if (!q.hp || q.invuln || (state.shared && !state.pvp) || ((state.shared || state.clash) && p.team === q.team)) continue
     const { scale, blocked } = mitigate(state, q, q[gun], power, origin)
     const amount = Math.min(q.hp, Math.max(1, Math.round(power * scale)))
@@ -268,7 +319,7 @@ export function resolveHits(state, strikes) {
     if (weapon !== 4) charge(p, amount * .052)
     charge(q, amount * .018)
     q[gun].contributors.set(p.id, { key: p[identity], time: state.time })
-    emit(state, 'hit', p, q, center(q), { amount, weapon, combo, blocked })
+    emit(state, 'hit', p, q, center(q), crit && !blocked ? { amount, weapon, combo, blocked, crit: true } : { amount, weapon, combo, blocked })
     if (!q.hp) eliminate(state, p, q, weapon, combo)
     else if (push) impulse(q, origin, center(q), push * scale, weapon === 1 && !blocked)
   }

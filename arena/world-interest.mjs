@@ -1,5 +1,6 @@
 import { damageChanges } from './network-damage.mjs'
 import { encodeOpenWorldFrame, encodePilotName, encodePilotSlice } from './network-binary-ow.mjs'
+import { SNIPER_INTEREST_RANGE, SNIPER_WEAPON, inSniperCone, sniperStateOf } from './sniper-scope.mjs'
 
 // Spatial relevance tiers (world units; 1 unit = 5 m in HUD scale).
 // Near pilots + active threats receive full 60 Hz updates; mid-range pilots
@@ -104,6 +105,15 @@ export function createInterestManager(seatCap) {
         if (urgent.length < 16) urgent.push(e)
         continue
       }
+      // Scoped long-range sniper beams broadcast across the harbour so victims
+      // and observers can trace the luminous beam back to the sniper's perch.
+      if (e.type === 'shot' && e.weapon === SNIPER_WEAPON && e.scoped) {
+        if (urgent.length < 24) {
+          urgent.push(e)
+          if (e.id >= 0 && e.id !== me.id) threatSet.add(e.id)
+        }
+        continue
+      }
       const d2 = (e.x - me.x) ** 2 + (e.y - me.y) ** 2 + (e.z - me.z) ** 2
       const limit = isFracture ? fracR2 : evR2
       if (d2 <= limit) nearby.push({ e, d2 })
@@ -148,6 +158,8 @@ export function createInterestManager(seatCap) {
     const midR2 = MID_RADIUS * MID_RADIUS
     const farR2 = FAR_RADIUS * FAR_RADIUS
     const reenterR2 = REENTER_RADIUS * REENTER_RADIUS
+    const sniperR2 = SNIPER_INTEREST_RANGE * SNIPER_INTEREST_RANGE
+    const observerScoping = Boolean((sniperStateOf(me)?.scoping ?? me.scoping) && me.weapon === SNIPER_WEAPON)
 
     const slices = []
     const vacated = []
@@ -194,7 +206,8 @@ export function createInterestManager(seatCap) {
       const d2 = dist2(me, p)
       const isThreat = threatSet.has(id) || p.target === observerId
       const wasDistant = view.known[id] === STATE_DISTANT
-      const inRange = isThreat || d2 <= (wasDistant ? reenterR2 : farR2)
+      const inOptic = observerScoping && d2 <= sniperR2 && inSniperCone(me, p, 0.84)
+      const inRange = isThreat || inOptic || d2 <= (wasDistant ? reenterR2 : farR2)
 
       if (!inRange) {
         if (fullSync || view.known[id] !== STATE_DISTANT) {
@@ -211,8 +224,8 @@ export function createInterestManager(seatCap) {
         continue
       }
 
-      if (d2 <= nearR2) nearList.push({ id, d2, stale: tickCount - view.lastSent[id] })
-      else if (d2 <= midR2) midList.push({ id, d2, stale: tickCount - view.lastSent[id] })
+      if (d2 <= nearR2 || (inOptic && inSniperCone(me, p, 0.985))) nearList.push({ id, d2, stale: tickCount - view.lastSent[id] })
+      else if (d2 <= midR2 || inOptic) midList.push({ id, d2, stale: tickCount - view.lastSent[id] })
       else farList.push({ id, d2, stale: tickCount - view.lastSent[id] })
     }
 

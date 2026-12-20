@@ -144,15 +144,17 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
   }
 
   function discharge(e,t){
-    const w=e.weapon,full=w===4,linked=w===5
-    const hold=full?.225:w===8?.18:linked?.105:w===7?.082:.084
-    const life=hold+(full||linked||w===8?.198:.135)
+    const w=e.weapon,full=w===4,linked=w===5,scoped=!!e.scoped&&linked
+    const hold=full?.225:w===8?.18:scoped?.16:linked?.105:w===7?.082:.084
+    const coreLife=hold+(full||linked||w===8?.198:.135)
+    const life=scoped?2.0:coreLife
     if(t>=life)return
-    const power=drop(t,hold,life)
+    const power=t<coreLife?drop(t,hold,coreLife):0
+    const trail=scoped?clamp(1-(t-.12)/1.85):0
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
       const rail=i===2||i===3,chest=i===4
       const color=rail?e.enemy?fire:amber:chest?ruby:e.enemy?coral:linked?mint:jade
-      const width=(rail?.237:chest?.66:linked?.49:.294)*(1+.21*Math.sin(17*t))
+      const width=(rail?.237:chest?.66:scoped?.62:linked?.49:.294)*(1+.21*Math.sin(17*t))
       start.copy(e.ports[i])
       if(e.preview)end.copy(start).add(e.forward)
       else end.copy(e.to)
@@ -163,9 +165,18 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
         muzzle(e,t,power,color,.91,false)
         continue
       }
+      // Scoped sniper shot leaves a razor-straight full-map ionized trail (1.85s)
+      // so victims and harbour flyers can trace the exact sniper perch.
+      if(scoped&&trail>.01){
+        const outerW=.26+.34*(1-trail)
+        const innerW=.09+.08*trail
+        line(start,end,outerW,outerW*.72,e.enemy?coral:ice,trail*.44,trail*.32)
+        line(start,end,innerW,innerW*.6,e.enemy?rose:jadeWhite,trail*.78,trail*.55)
+      }
+      if(power<=.005)continue
       // Hitscan resolves at discharge. A residual filament pulls off the
       // muzzle rather than arriving after the hit was already confirmed.
-      a.lerpVectors(start,end,ease((t-hold)/(.96*(life-hold))))
+      a.lerpVectors(start,end,scoped?0:ease((t-hold)/(.96*(coreLife-hold))))
       if(chest||linked){
         line(a,end,width*1.74,width*1.32,chest?cobalt:jade,power*.78,power*.46)
         line(a,end,width*.96,width*.76,color,power*1.57)
@@ -174,11 +185,11 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
         line(a,end,width*1.68,width*1.21,color,power*.42,power*.34)
         line(a,end,width,width*.74,color,power*1.42,power*1.23)
       }
-      if((!(full&&e.self&&cockpit.value))&&(chest||linked||rail)){
+      if((!(full&&e.self&&cockpit.value))&&!(scoped&&e.self)&&(chest||linked||rail)){
         pressure(e,t,power,width,chest?ice:jadeWhite,rail)
       }
       // Five overlapping muzzle cones would sit right on the visor.
-      if(!e.confirmation&&!(full&&e.self&&cockpit.value)){
+      if(!e.confirmation&&!(full&&e.self&&cockpit.value)&&!(scoped&&e.self)){
         muzzle(e,t,power,color,full?1.15:chest?1.33:linked?1.16:rail?.8:.91,chest||linked||rail)
       }
       if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)

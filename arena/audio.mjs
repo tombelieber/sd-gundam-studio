@@ -68,10 +68,13 @@ export function audio() {
     adjust()
   }
 
-  function update(state, events, me, dt, t, camera, weather, inside) {
-    if (!state || !me?.hp || state.winner != null) mix?.stopPreview()
+  function update(state, events, me, dt, t, camera, weather, inside, scopeCues) {
+    if (!state || !me?.hp || state.winner != null) {
+      mix?.stopPreview()
+      mix?.scopeHum?.(false, 0)
+    }
     if (!conduct || !volume || doc?.hidden || context.state !== 'running') return
-    conduct(state, events, me, dt, t, camera, weather, inside)
+    conduct(state, events, me, dt, t, camera, weather, inside, scopeCues)
   }
 
   function dispose() {

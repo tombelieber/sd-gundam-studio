@@ -1,5 +1,6 @@
 import { armor } from './aim-contact.mjs'
 import { arsenal } from './arsenal.mjs'
+import { SNIPER_BEAM_LIFE, SNIPER_SCOPED_RANGE, SNIPER_WEAPON } from './sniper-scope.mjs'
 import { floorAt,obstruction } from './map.mjs'
 import { brush } from './fx-brush.mjs'
 import { V, shapes } from './fx-shapes.mjs'
@@ -13,7 +14,7 @@ import { launch, weapons } from './fx-weapons.mjs'
 function record() {
   return {
     type:'',age:0,life:0,id:0,target:-1,seed:0,combo:1,amount:0,enemy:false,local:false,self:false,
-    weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,
+    weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,scoped:false,
     surface:false,markLimit:2,ground:0,arrived:false,ports:Array.from({length:13},V),
     to:V(),body:V(),right:V(),forward:V(),normal:V(),
   }
@@ -63,8 +64,13 @@ export function effects(scene,getAnchor,optics) {
     e.surface=false
     e.arrived=false
     e.blocked=!!event.blocked
+    e.scoped=false
     e.body.set(p.x,p.y+1.6,p.z)
     e.to.set(event.x??p.x,event.y??p.y+1.6,event.z??p.z)
+    if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||e.body.distanceTo(e.to)>125)){
+      e.scoped=true
+      e.life=SNIPER_BEAM_LIFE
+    }
     e.forward.set(Math.sin(p.yaw),0,-Math.cos(p.yaw))
     e.right.set(Math.cos(p.yaw),0,Math.sin(p.yaw))
     if(type==='dash'||type==='land'){
@@ -99,12 +105,13 @@ export function effects(scene,getAnchor,optics) {
       if(target<0){
         // Range exhaustion is not a contact. A genuine miss against a
         // wall, roof or the deck leaves a short-lived hot footprint.
-        e.surface=e.to.y> -2.95&&e.body.distanceTo(e.to)<arsenal[e.weapon].range-.03
+        const maxRange=e.scoped?SNIPER_SCOPED_RANGE:arsenal[e.weapon].range
+        e.surface=e.to.y> -2.95&&e.body.distanceTo(e.to)<maxRange-.03
         if(e.surface){
           const breaking=events.some(h=>h.type==='fracture'&&!h.blocked&&h.id===id&&h.amount
             &&h.weapon===e.weapon&&e.to.distanceToSquared(h)<.08)
           surface(e,state.damageChunks,breaking,state.airspace)
-          if(e.surface)e.life=1.22+arsenal[e.weapon].flight
+          if(e.surface)e.life=Math.max(e.life,1.22+arsenal[e.weapon].flight)
         }
       }else if(type!=='missile'){
         e.blocked=events.some(h=>h.type==='hit'&&h.id===id&&h.target===target&&h.blocked)
@@ -174,14 +181,15 @@ export function effects(scene,getAnchor,optics) {
     for(let priority=1;priority>=0;priority--){
       for(let i=1;i<=pool.length;i++){
         const e=pool[(cursor+pool.length-i)%pool.length]
-        if(!e.type||Number(e.local)!==priority||camera.position.distanceToSquared(e.to)>340**2)continue
+        if(!e.type||Number(e.local)!==priority)continue
+        if(!e.scoped&&camera.position.distanceToSquared(e.to)>340**2)continue
         if(e.type==='hit'||e.type==='kill'){
           strike.draw(e,e.age,e.type==='kill')
           continue
         }
         if(e.type==='missile'&&!e.preview)track(e,state,events)
         const source=state.players[e.id]
-        const handled=optics?.paint(e,e.age,source,getAnchor)
+        const handled=!e.scoped&&optics?.paint(e,e.age,source,getAnchor)
         if(!handled||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source)
         else if(e.type==='burst')paint.wings?.(e,e.age,getAnchor)
         if(e.surface){

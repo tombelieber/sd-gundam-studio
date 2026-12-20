@@ -5,6 +5,7 @@ import { relayAt } from './relay.mjs'
 import { Vector3 } from 'three'
 import { blocked } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
+import { SNIPER_SCOPED_RANGE, SNIPER_STEALTH_TAG_RANGE, isStealthSniping } from './sniper-scope.mjs'
 
 const white = '#f4fcff', ally = '#5ff0ff', foe = '#ff655d', alert = '#ffcc62'
 const ink = 'rgba(3,17,31,.88)'
@@ -272,11 +273,14 @@ export function targeting() {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.globalAlpha = 1
+    const scoped = Boolean(opts.scope && opts.scope.open > 0.45)
     if (state.flight && !state.shared) {
-      ctx.globalAlpha = .62
-      ctx.translate(cx, cy)
-      ctx.scale(scale, scale)
-      reticle(ctx, false, strikes, me, t, reduced)
+      if (!scoped) {
+        ctx.globalAlpha = .62
+        ctx.translate(cx, cy)
+        ctx.scale(scale, scale)
+        reticle(ctx, false, strikes, me, t, reduced)
+      }
       ctx.restore()
       return
     }
@@ -284,14 +288,17 @@ export function targeting() {
     peripheral(ctx, strikes.incoming, camera, w, h, t, reduced)
     const raw = []
     const muzzle = center(me)
+    const maxTagRange = scoped ? SNIPER_SCOPED_RANGE : 120
     for (const p of state.players) {
       if (!p || p.vacant || p.distant || p.id === me.id || p.hp <= 0) continue
+      const enemy = p.team !== me.team
       const distance = range(p, me)
-      if (distance > 120) continue
+      if (distance > maxTagRange) continue
+      // Stealth corner/mountain snipers stay concealed beyond 42u until they fire.
+      if (enemy && isStealthSniping(p, state.time) && distance > SNIPER_STEALTH_TAG_RANGE) continue
       const middle = center(p)
       const spot = project(middle, camera, w, h)
       if (!spot.inside) continue
-      const enemy = p.team !== me.team
       const locked = enemy && p.id === me.target && !p.invuln
       raw.push({ p, distance, enemy, spot, middle, locked })
     }
@@ -367,7 +374,7 @@ export function targeting() {
       const near = ([tx, ty]) => Math.abs(across - tx) < 54 * scale && Math.abs(down - ty) < 29 * scale
       return down < 68 || down > h - 72 || taken.some(near) || labels.some(near)
     })
-    reticle(ctx, locked, strikes, me, t, reduced)
+    if (!scoped) reticle(ctx, locked, strikes, me, t, reduced)
     killConfirm(ctx, strikes.kills, h < 510 ? 56 : 104, t, zh, reduced)
     ctx.restore()
   }
