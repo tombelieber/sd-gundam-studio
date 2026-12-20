@@ -92,10 +92,10 @@ export async function authRequest(request,env) {
       return reply({pilot:null},200,sessionCookie(site,''))
     }
     const [,purpose,step]=action
-    const db=accounts(env,site)
+    const clientIp=request.headers.get('CF-Connecting-IP')??'local'
     const result=step==='options'
-      ?await db.begin(purpose,site.url.origin,body.name,request.headers.get('CF-Connecting-IP')??'local')
-      :await db.verify(purpose,site.url.origin,body)
+      ?await callAccounts(env,site,db=>db.begin(purpose,site.url.origin,body.name,clientIp))
+      :await accounts(env,site).verify(purpose,site.url.origin,body)
     if(result.error)return reply({error:result.error},codes[result.error]??503)
     if(step==='options')return reply({options:result.options,flow:result.flow})
     return reply({pilot:result.pilot,expiresAt:result.expiresAt,

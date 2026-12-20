@@ -622,6 +622,28 @@ test('Worker catches transient DO/asset/route exceptions without throwing script
   assert.equal(sessionCalls, 2)
   assert.equal((await sessRes.json()).pilot.name, 'Kira')
 
+  // 2b. /auth/login/options retries once on fresh DO stub after transient Network connection lost
+  let optCalls = 0
+  const envOptRetry = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        begin: async () => {
+          optCalls += 1
+          if (optCalls === 1) throw new Error('Network connection lost.')
+          return {options: {challenge: 'abc'}, flow: 'f'.repeat(64)}
+        }
+      })
+    }
+  }
+  const optRes = await router.fetch(new Request(origin + '/auth/login/options', {
+    method: 'POST',
+    headers: {Origin: origin, 'Content-Type': 'application/json'},
+    body: '{}'
+  }), envOptRetry)
+  assert.equal(optRes.status, 200)
+  assert.equal(optCalls, 2)
+
   // 3. /battle/probe catches DO fetch error and returns 503 instead of throwing
   const envProbeErr = {
     ROOMS: {
