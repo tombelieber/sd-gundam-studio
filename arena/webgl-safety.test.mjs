@@ -72,6 +72,7 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
 
   // 1. Error telemetry classification & numeric DOMException.code guard
   assert.ok(main.includes('classifyBootReason('),'main.mjs must classify boot_error via classifyBootReason')
+  assert.ok(main.includes('createBootErrorGate('),'main.mjs must deduplicate boot_error via createBootErrorGate')
   assert.equal(/analytics\.track\(\s*['"]boot_error['"][^)]*error\?\.name/.test(main),false,'boot_error must not log raw error?.name')
   for(const [name,src] of [['auth-ui.mjs',authUi],['hangar.mjs',hangar]]){
     assert.equal(/(?:error|err)\?\.code\s*\|\|/.test(src),false,name+': bare error?.code || leaks numeric DOMException.code')

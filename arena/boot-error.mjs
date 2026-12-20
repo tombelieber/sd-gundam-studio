@@ -84,3 +84,32 @@ export function describeBootError(error,t){
     detail:t('Reload the page or update your browser.','請重新載入頁面或更新瀏覽器。')
   }
 }
+
+export function createBootErrorGate(){
+  let bootFailed=false
+  let contextLost=false
+  let contextLostTracked=false
+  return {
+    isContextLost:()=>contextLost,
+    isBootFailed:()=>bootFailed,
+    onContextLost({hidden=false,hasGame=false}={}){
+      if(bootFailed&&!hasGame)return {ignore:true,track:false}
+      const alreadyLost=contextLost
+      contextLost=true
+      const track=!hidden&&!alreadyLost
+      if(track&&!hasGame)contextLostTracked=true
+      return {ignore:false,track}
+    },
+    onContextRestored(){
+      contextLost=false
+      contextLostTracked=false
+    },
+    onInitError(reason,{hidden=false}={}){
+      bootFailed=true
+      if(reason==='context_lost'&&(contextLost||contextLostTracked||hidden)){
+        return {track:false,showUi:!contextLost}
+      }
+      return {track:true,showUi:true}
+    }
+  }
+}

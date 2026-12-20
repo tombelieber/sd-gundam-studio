@@ -271,7 +271,7 @@ test('inAppGuideCopy formats all four Google/Solo combos cleanly in EN and zh-HK
   assert.match(ttZh,/、複製下面連結，或單人飛行。$/)
 })
 
-test('mountLogin places Google above the in-app banner with zero duplicate CTAs',()=>{
+test('mountLogin places Google above the in-app banner with zero duplicate CTAs',async()=>{
   function makeNode(tag){
     const node={
       tagName:tag.toUpperCase(),
@@ -347,6 +347,53 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
     const ngBanner=bodyNoGoogle.children.find(n=>n.id==='inAppAuthBanner')
     assert.match(collectText(ngBanner),/Open in Safari or copy the link below\./)
     assert.doesNotMatch(collectText(ngBanner),/Google/i)
+
+    // When passkeys are unavailable, Passkey controls stay disabled so IAB users cannot dead-click NotSupportedError
+    const findById=(node,id)=>{
+      if(node?.id===id)return node
+      for(const child of node?.children||[]){
+        const hit=findById(child,id)
+        if(hit)return hit
+      }
+      return null
+    }
+    let runCalls=0
+    const focused=[]
+    const bodyNoPk=makeNode('div')
+    bodyNoPk.parentElement=makeNode('div')
+    const origCreate=globalThis.document.createElement
+    globalThis.document.createElement=tag=>{
+      const n=origCreate(tag)
+      n.focus=()=>{focused.push(n.id||n.tagName)}
+      n.querySelector=sel=>{
+        if(sel==='a,button'){
+          for(const child of n.children||[]){
+            if(child.tagName==='A'||child.tagName==='BUTTON')return child
+          }
+        }
+        return null
+      }
+      return n
+    }
+    try{
+      mountLogin(bodyNoPk,en,{
+        heading(){},reason:'Sign in to play',name:'Pilot',passkeysSupported:false,
+        googleEnabled:false,onSolo(){},onToast(){},run:async()=>{runCalls++;return ''}
+      })
+      const signNode=findById(bodyNoPk,'signIn')
+      const inputNode=findById(bodyNoPk,'playerName')
+      const regNode=findById(bodyNoPk,'registerPilot')
+      assert.equal(signNode.disabled,true)
+      assert.equal(signNode.attributes['aria-disabled'],'true')
+      assert.equal(inputNode.disabled,true)
+      assert.equal(regNode.disabled,true)
+      assert.equal(regNode.attributes['aria-disabled'],'true')
+      await signNode.onclick?.()
+      assert.equal(runCalls,0,'disabled passkey button must not invoke run')
+      assert.equal(focused.at(-1),'inAppCopyLink','focus must skip disabled passkey button when Google is off')
+    }finally{
+      globalThis.document.createElement=origCreate
+    }
 
     // Normal Safari browser keeps Google first and omits in-app banner
     Object.defineProperty(globalThis,'navigator',{

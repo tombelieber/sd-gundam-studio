@@ -3,7 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
-import {classifyBootReason,describeBootError} from './boot-error.mjs'
+import {classifyBootReason,createBootErrorGate,describeBootError} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -440,6 +440,7 @@ function battle(dt){
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
   profiler.markPhase(4)
 }
+const bootGate=createBootErrorGate()
 let contextLost=false,loopRunning=false,restoreTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
 function startLoop(){
   if(loopRunning||contextLost||!game)return
@@ -499,10 +500,11 @@ function failed(text,detail=''){
 el('retry').onclick=()=>location.reload()
 view.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
-  const wasHidden=document.hidden
+  const gate=bootGate.onContextLost({hidden:document.hidden,hasGame:!!game})
+  if(gate.ignore)return
   contextLost=true
   clearTimeout(restoreTimer)
-  if(!wasHidden){
+  if(gate.track){
     profiler.noteContextLost()
     analytics.track('boot_error',{reason:'context_lost'})
     analytics.flush()
@@ -525,6 +527,7 @@ view.addEventListener('webglcontextlost',e=>{
 view.addEventListener('webglcontextrestored',()=>{
   clearTimeout(restoreTimer)
   restoreTimer=null
+  bootGate.onContextRestored()
   contextLost=false
   if(!game){
     location.reload()
@@ -607,13 +610,16 @@ async function init(){
 init().catch(error=>{
   console.error(error)
   const reason=classifyBootReason(error,{online:navigator?.onLine!==false})
-  analytics.track('boot_error',{reason})
-  analytics.flush()
+  const gate=bootGate.onInitError(reason,{hidden:document.hidden})
+  if(gate.track){
+    analytics.track('boot_error',{reason})
+    analytics.flush()
+  }
   if(reason==='network_offline'&&!offlineReloadBound){
     offlineReloadBound=true
     addEventListener('online',()=>{if(!game)location.reload()},{once:true})
   }
-  if(reason==='context_lost'&&contextLost)return
+  if(!gate.showUi)return
   const info=describeBootError(resolveBootDisplayError(error,reason),t)
   failed(info.title,info.detail)
 })

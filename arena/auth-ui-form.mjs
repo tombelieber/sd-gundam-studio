@@ -255,7 +255,7 @@ export function mountLogin(body,t,tools){
   let soloBtn=null
   const refs=()=>({inAppBanner,googleBtn,googleDivider,soloBtn})
   async function invoke(active,action,name){
-    if(busy)return
+    if(busy||!passkeysOk)return
     busy=true
     error.textContent=''
     recovery.hidden=true
@@ -338,6 +338,14 @@ export function mountLogin(body,t,tools){
   }
   const signupForm=element('form',{className:'auth-signup-card'},'',nameRow,submit)
   if(!passkeysOk){
+    sign.disabled=true
+    sign.setAttribute('aria-disabled','true')
+    sign.style.cssText='opacity:.52;cursor:not-allowed'
+    input.disabled=true
+    submit.disabled=true
+    submit.setAttribute('aria-disabled','true')
+    submit.style.cssText='background:var(--action);color:var(--text);border:1px solid var(--rule);box-shadow:none;opacity:.52;cursor:not-allowed'
+    signupForm.style.opacity='.78'
     const note=tools.googleEnabled
       ?(inApp
         ?t('Passkeys are blocked in this in-app browser — use Google above or open in Safari / Chrome.',
@@ -373,6 +381,9 @@ export function mountLogin(body,t,tools){
   body.replaceChildren(...nodes)
   error.textContent=tools.warning||''
   if(tools.warning)renderRecovery(recovery,tools.initialError||null,tools,t,inApp,platform,refs())
-  const focusTarget=preferPasskeySignIn?sign:(googleBtn||submit)
+  const inAppFocus=inAppBanner?.querySelector?.('a,button')||null
+  const focusTarget=preferPasskeySignIn
+    ?sign
+    :(googleBtn||(passkeysOk?submit:(inAppFocus||soloBtn||sign)))
   focusTarget.focus({preventScroll:true})
 }

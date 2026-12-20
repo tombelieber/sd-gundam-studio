@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryLoad } from './boot-assets.mjs'
-import { describeBootError, classifyBootReason } from './boot-error.mjs'
+import { describeBootError, classifyBootReason, createBootErrorGate } from './boot-error.mjs'
 
 test('transient asset failures retry with increasing delays',async()=>{
   let calls=0
@@ -151,4 +151,35 @@ test('describeBootError handles new explicit recovery codes in EN and zh-HK',()=
     assert.ok(en.title&&en.detail)
     assert.ok(zh.title&&zh.detail)
   }
+})
+
+test('createBootErrorGate deduplicates boot context_lost and blocks delayed context_lost after webgl_unavailable',()=>{
+  // 1. Visible webglcontextlost during init followed by init().catch(CONTEXT_LOST)
+  const g1=createBootErrorGate()
+  assert.deepEqual(g1.onContextLost({hidden:false,hasGame:false}),{ignore:false,track:true})
+  assert.deepEqual(g1.onInitError('context_lost',{hidden:false}),{track:false,showUi:false})
+
+  // 2. Hidden webglcontextlost during init followed by init().catch(CONTEXT_LOST)
+  const g2=createBootErrorGate()
+  assert.deepEqual(g2.onContextLost({hidden:true,hasGame:false}),{ignore:false,track:false})
+  assert.deepEqual(g2.onInitError('context_lost',{hidden:false}),{track:false,showUi:false})
+
+  // 3. webgl_unavailable in init().catch followed by delayed webglcontextlost on failed canvas
+  const g3=createBootErrorGate()
+  assert.deepEqual(g3.onInitError('webgl_unavailable',{hidden:false}),{track:true,showUi:true})
+  assert.deepEqual(g3.onContextLost({hidden:false,hasGame:false}),{ignore:true,track:false})
+
+  // 4. Runtime webglcontextlost deduplicates before restore and resets after restore
+  const g4=createBootErrorGate()
+  assert.deepEqual(g4.onContextLost({hidden:false,hasGame:true}),{ignore:false,track:true})
+  assert.deepEqual(g4.onContextLost({hidden:false,hasGame:true}),{ignore:false,track:false})
+  g4.onContextRestored()
+  assert.equal(g4.isContextLost(),false)
+  assert.deepEqual(g4.onContextLost({hidden:false,hasGame:true}),{ignore:false,track:true})
+
+  // 5. Direct CONTEXT_LOST thrown in init without prior event tracks once when visible, skips when hidden
+  const g5=createBootErrorGate()
+  assert.deepEqual(g5.onInitError('context_lost',{hidden:false}),{track:true,showUi:true})
+  const g6=createBootErrorGate()
+  assert.deepEqual(g6.onInitError('context_lost',{hidden:true}),{track:false,showUi:true})
 })
