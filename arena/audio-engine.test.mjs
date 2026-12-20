@@ -226,7 +226,7 @@ test('charge lengths follow the simulation and guard/stow cancel without hit fee
     me.weapon = 8
     tick(0)
     const prime = {id:0, type:'prime', weapon:8}
-    assert.equal(tick(.1, [prime])[0].name, 'prime8')
+    assert.deepEqual(tick(.1, [prime]).map(x => x.name), ['prime8'])
     Object.assign(me, interruption)
     const canceled = tick(.15, [prime]).map(x => x.name)
     assert.ok(canceled.includes('stopCharge'))
@@ -748,4 +748,23 @@ test('mounted sniperShot falls back safely to dry buffer without returning null 
   const dry = fakeCtx.createBuffer(1, 2400)
   const resolved = housing(fakeCtx, 'sniperShot', raw, 24000) || dry
   assert.ok(resolved && resolved.duration > 0)
+})
+
+test('local and remote prime cues emit only valid patches and mixer ignores unknown patch names', () => {
+  const valid = new Set(patchNames)
+  for (const [slot, weapon] of arsenal.entries()) {
+    if (!weapon?.windup) continue
+    const {me, tick} = fixture()
+    me.weapon = slot
+    tick(0)
+    const localCues = tick(0.1, [{id: 0, type: 'prime', weapon: slot}])
+    assert.deepEqual(localCues.map(c => c.name), ['prime' + slot], `local weapon ${slot}`)
+    assert.ok(valid.has(localCues[0].name))
+    const remoteCues = tick(0.3, [{id: 1, type: 'prime', weapon: slot, x: -12, y: 0, z: 0}]).filter(c => c.lane)
+    for (const c of remoteCues) assert.ok(valid.has(c.name), `remote weapon ${slot}: ${c.name}`)
+  }
+  const {context} = mockAudioContext()
+  const mix = mixer(context)
+  assert.equal(mix.play('prime', .26, 0, 1, 'pilot'), false)
+  assert.equal(mix.play('missingPatch', .26, 0, 1, 'pilot'), false)
 })

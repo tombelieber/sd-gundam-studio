@@ -136,7 +136,9 @@ export function mixer(context) {
     if (!mounts.has(name)) mounts.set(name, housing(context, name, buffer.getChannelData(0), sampleRate) || buffer)
     return mounts.get(name)
   }
+  const validPatches = new Set(patchNames)
   function sample(name) {
+    if (!validPatches.has(name)) return null
     if (!samples.has(name)) {
       const sound = synth(name)
       const buffer = context.createBuffer(1, sound.length, sampleRate)

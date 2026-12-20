@@ -222,6 +222,8 @@ export function cues(mix) {
       return
     }
     if (id !== me.id || !Object.hasOwn(level, type)) return
+    // Own windup cues are handled by tick() on the 'charge' lane via 'prime' + weapon.
+    if (type === 'prime') return
     if (type === 'guard') {
       if (event.guard) {
         const gain = event.guard === 3 ? level.guard * 1.07 : level.guard
