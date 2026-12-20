@@ -94,7 +94,7 @@ export function takeAuthIntent(){
   }catch{return null}
 }
 
-export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
+export function onlinePilot(options,ui,update,{onSolo,onGuestFlight,analytics}={}){
   const gate=sessionGate(requestPilot,update)
   const refresh=()=>gate.refresh().catch(()=>{})
   const events=onSessionChanges(refresh)
@@ -226,13 +226,32 @@ export function onlinePilot(options,ui,update,{onSolo,analytics}={}){
         ui.dismiss()
         onSolo()
       }:null
+      const guestAction=mode!=='profile'&&onGuestFlight?async()=>{
+        if(modal.aborted)return
+        analytics?.track('auth_started',{provider:'guest',action:mode})
+        try{
+          const existing=current()
+          const pilot=existing||await gate.perform('guest',modal)
+          if(modal.aborted)return
+          analytics?.track('auth_completed',{provider:'guest',action:mode})
+          events.changed()
+          onGuestFlight(pilot)
+        }catch(error){
+          const info=unwrapAuthError(error)
+          analytics?.track('auth_failed',{provider:'guest',action:mode,reason:info.reason})
+          if(!modal.aborted)return {message:message(error,'guest'),error:info,action:'guest'}
+        }
+      }:null
+      const activeGuest=current()?.guest?current().name:''
       mountLogin(el('credentials'),t,{
         name:options.name,reason,warning:initialWarning,
         initialError:errorCode?unwrapAuthError({code:errorCode}):null,
         googleEnabled:gate.googleEnabled(),
         lastMethod:readAuthMethod(),
+        guestName:activeGuest,
         onToast:toast,
         onSolo:soloAction,
+        onGuest:guestAction,
         onGoogle(){
           analytics?.track('auth_started',{provider:'google',action:mode})
           saveAuthIntent({action:mode,mode:battle||null,room})

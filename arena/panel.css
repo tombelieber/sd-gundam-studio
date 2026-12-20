@@ -87,6 +87,7 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 /* Online identity and passkeys */
 #pilot:after{content:'›';font-size:20px;line-height:1;margin-top:-3px}
 #pilot:not(.signed-in):before{background:#103649;border:1px solid var(--ice);box-shadow:0 0 8px #50dbff88}
+#pilot.is-guest:before{background:#ffbe5c;border:0;box-shadow:0 0 0 4px #ffbe5c29,0 0 12px #ffbe5caa}
 #reloadPlay{color:var(--ice);gap:7px}
 #reloadPlay:before{content:'↻';font-size:19px;line-height:1}
 #reloadPlay:not([hidden])+#matchHint{display:none}
@@ -114,9 +115,51 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #body .auth-inapp .copy-line svg{width:16px;height:16px;flex:none}
 #body .auth-divider{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:12px;letter-spacing:.04em;color:var(--faint)}
 #body .auth-divider::before,#body .auth-divider::after{content:"";flex:1;height:1px;background:var(--rule)}
-#body #googleSignIn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;margin:0;font-size:16px;font-weight:750;background:#131314;color:#f1f3f4;border:1px solid #8e918f;border-radius:8px;width:100%}
+#body #googleSignIn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;margin:0;font-size:16px;font-weight:750;background:#131314;color:#f1f3f4;border:1px solid #8e918f;border-radius:8px;width:100%;padding:8px 12px;white-space:normal}
 #body #googleSignIn:hover{background:#242426;border-color:#c6c9cc}
+#body #googleSignIn.auth-google-primary{border-color:#68c7ff;box-shadow:0 0 0 1px rgba(104,199,255,.38),0 10px 24px -12px rgba(66,133,244,.65)}
 #body #googleSignIn svg{width:18px;height:18px}
+#body #guestPlay{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;max-width:100%;min-width:0;margin:0;padding:10px 14px;border-radius:10px;white-space:normal;text-align:center;line-height:1.2}
+#body #guestPlay.primary{min-height:52px;font-size:clamp(15px,4.2vw,18px);font-weight:850;background:linear-gradient(115deg,#ff8b3d,#ff5230 42%,#e53124);color:#fff;border:1px solid #ffbe8f;box-shadow:inset 0 1px #fff5,0 10px 24px -10px #ff5a3cb0}
+#body #guestPlay.primary:hover{filter:brightness(1.08)}
+#body #guestPlay.auth-guest-btn{min-height:46px;margin-top:10px;font-size:15px;font-weight:750;border:1px solid color-mix(in srgb,var(--link) 55%,transparent);background:color-mix(in srgb,var(--link) 13%,transparent);color:var(--text);border-radius:8px}
+#body #guestPlay.auth-guest-btn:hover{border-color:var(--link);background:color-mix(in srgb,var(--link) 22%,transparent)}
+#body #guestPlay svg{width:18px;height:18px;flex:none}
+#body .guest-pill,#body .google-rec-pill{font:800 10px/1 system-ui,-apple-system,sans-serif;font-style:normal;letter-spacing:.05em;padding:3px 7px;border-radius:999px;white-space:nowrap;flex:none}
+#body .guest-pill{background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.45);color:#fff}
+#body .google-rec-pill{background:#4285f4;color:#fff}
+#body .auth-guest-note{font-size:12px;line-height:1.4;color:var(--faint);margin:6px 0 10px;text-align:center}
+#body #guestPlay+#googleSignIn{margin-top:10px}
+#body .auth-claim-card{display:flex;flex-direction:column;gap:6px;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--link) 48%,transparent);background:color-mix(in srgb,var(--link) 10%,transparent)}
+#body .auth-claim-head b{display:block;font-size:13.5px;color:var(--text);margin-bottom:2px}
+#body .auth-claim-head p{font-size:12.5px;line-height:1.4;color:var(--faint);margin:0}
+#body .share-invite-box{display:flex;flex-direction:column;gap:8px;margin:12px 0 14px}
+#body .share-actions{display:flex;gap:8px;width:100%;min-width:0}
+#body .share-cta-btn{margin:0;flex:1 1 auto;min-width:0;min-height:46px;padding:8px 12px;gap:8px;font-size:15px;font-weight:800;border-radius:8px;border:1px solid color-mix(in srgb,var(--link) 68%,transparent);background:color-mix(in srgb,var(--link) 16%,transparent);color:var(--text);white-space:normal}
+#body .share-cta-btn:hover{border-color:var(--link);background:color-mix(in srgb,var(--link) 25%,transparent)}
+#body .share-cta-btn svg,#body .share-native-btn svg{width:18px;height:18px;color:var(--link)}
+#body .share-native-btn{margin:0;flex:none;width:48px;min-height:46px;padding:0;border-radius:8px;border:1px solid var(--rule);background:var(--action)}
+#body .share-invite-box .copy-line{margin:0;min-height:42px;font-size:12.5px;padding:9px 11px}
+#inviteBanner{display:flex;align-items:center;gap:10px;width:100%;max-width:100%;min-width:0;margin:0 0 8px;padding:8px 12px;border-radius:10px;border:1px solid #6deaff80;background:linear-gradient(125deg,rgba(14,56,80,.84),rgba(5,21,36,.92));-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);box-shadow:inset 0 1px rgba(255,255,255,.22),0 8px 20px -10px rgba(0,200,255,.45);pointer-events:auto}
+.invite-beacon{width:8px;height:8px;border-radius:999px;flex:none;background:#6df5c8;box-shadow:0 0 0 3px rgba(109,245,200,.25),0 0 10px #6df5c8}
+.invite-banner-copy{min-width:0;display:flex;flex-direction:column;gap:2px}
+.invite-banner-copy strong{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;line-height:1.25;color:#f6fdff}
+.invite-banner-copy strong em{font:800 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-style:normal;color:#041524;background:#6deaff;padding:2px 6px;border-radius:999px;letter-spacing:.04em}
+.invite-banner-copy span{font-size:11.5px;line-height:1.3;color:#c9e8fa;overflow-wrap:anywhere}
+#hudInvite{position:fixed;z-index:35;display:inline-flex;align-items:center;gap:5px;pointer-events:auto;user-select:none}
+#hudInvite[data-placement="compact"]{left:50%;transform:translateX(-50%)}
+#hudInviteCopy,#hudInviteShare{height:30px;border-radius:999px;color:#f4fbff;background:linear-gradient(155deg,rgba(16,30,44,.72),rgba(6,15,26,.84));-webkit-backdrop-filter:blur(22px) saturate(185%);backdrop-filter:blur(22px) saturate(185%);border:1px solid rgba(130,232,255,.44);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 8px 24px rgba(0,12,26,.42);font:700 12px/1 var(--font);letter-spacing:.03em;white-space:nowrap}
+#hudInviteCopy{padding:0 12px 0 8px;gap:6px}
+#hudInviteCopy:lang(zh-HK){font-family:'PingFang HK','Noto Sans CJK TC',system-ui,sans-serif;letter-spacing:.01em}
+#hudInviteShare{width:30px;padding:0}
+#hudInviteCopy svg,#hudInviteShare svg{width:14px;height:14px;color:#6deaff}
+#hudInviteKey{font:700 10px/1 Drive,system-ui,sans-serif;color:#6deaff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:5px;padding:2px 5px}
+#hudInviteCopy:hover,#hudInviteShare:hover{border-color:#6deaff;background:linear-gradient(155deg,rgba(18,58,82,.82),rgba(8,26,42,.9))}
+#hudInviteCopy.is-copied{border-color:#6df5c8;color:#9ffad0;box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 0 16px rgba(109,245,200,.45)}
+#hudInviteCopy.is-copied svg{color:#6df5c8}
+.stand-invite-btn{pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;border:1px solid rgba(104,230,255,.55);background:rgba(56,232,255,.16);color:#e8fbff;font:700 11px/1.2 -apple-system,"SF Pro Text","PingFang HK",system-ui,sans-serif;letter-spacing:.03em;white-space:nowrap}
+.stand-invite-btn:hover{background:rgba(56,232,255,.28);border-color:#84f0ff}
+.stand-invite-btn.is-copied{background:rgba(94,242,166,.22);border-color:#6df5c8;color:#a8ffcf}
 #body #signIn{width:100%;min-height:46px;margin:0;font-size:clamp(15px,4vw,17px);font-weight:750;border-radius:8px;clip-path:none;box-shadow:none;text-shadow:none}
 #body #signIn.ghost{background:var(--action);color:var(--text);border:1px solid var(--rule);background-image:none}
 #body #signIn.ghost:hover{border-color:var(--link)}

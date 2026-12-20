@@ -21,7 +21,9 @@ const language = {
     peacefulFull: ['Pilot', 'Distance', 'Altitude'],
     pvpLabels: ['Pilot', 'K', 'D', 'DMG', 'Range'],
     pvpFull: ['Pilot', 'Kills', 'Deaths', 'Damage dealt', 'Distance'],
-    more: n => `+ ${n} more pilots across Victoria Harbour`
+    more: n => `+ ${n} more pilots across Victoria Harbour`,
+    invite: 'Copy Invite',
+    copied: 'Copied!'
   },
   'zh-HK': {
     teams: ['我方', '敵方'], you: '你', far: '遠處', pilotFallback: '機師',
@@ -38,7 +40,9 @@ const language = {
     peacefulFull: ['機師', '距離', '高度'],
     pvpLabels: ['機師', '擊破', '陣亡', '傷害', '距離'],
     pvpFull: ['機師', '擊破', '陣亡', '傷害', '距離'],
-    more: n => `另外 ${n} 位機師位於維港遠處`
+    more: n => `另外 ${n} 位機師位於維港遠處`,
+    invite: '複製邀請',
+    copied: '已複製！'
   }
 }
 
@@ -226,7 +230,31 @@ function squad(parent, copy, side) {
   }
 }
 
-function createRoomView(root, copy, lang, pvp) {
+function createInvitePill(parent, copy, onInvite) {
+  if (!onInvite) return null
+  const btn = append(parent, 'button', 'invite-btn', copy.invite)
+  btn.type = 'button'
+  btn.setAttribute('aria-label', copy.invite)
+  let timer = null
+  btn.addEventListener('pointerdown', e => e.stopPropagation())
+  btn.addEventListener('click', async e => {
+    e.stopPropagation()
+    const res = await onInvite()
+    if (res?.ok && btn.isConnected) {
+      write(btn, copy.copied)
+      btn.classList.add('is-copied')
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!btn.isConnected) return
+        write(btn, copy.invite)
+        btn.classList.remove('is-copied')
+      }, 1800)
+    }
+  })
+  return btn
+}
+
+function createRoomView(root, copy, lang, pvp, onInvite) {
   const zh = lang === 'zh-HK'
   const panel = append(root, 'div', 'panel')
   panel.lang = lang
@@ -236,6 +264,7 @@ function createRoomView(root, copy, lang, pvp) {
   beacon.setAttribute('aria-hidden', 'true')
   const titleText = append(titleGroup, 'span', 'room-title')
   const pills = append(titleBar, 'span', 'room-pills')
+  createInvitePill(titleBar, copy, onInvite)
 
   const card = append(panel, 'div', pvp ? 'room stand-room-pvp' : 'room')
   const cap = append(card, 'div', 'banner')
@@ -363,12 +392,12 @@ function createRoomView(root, copy, lang, pvp) {
   }
 }
 
-export function scoreboard(root, lang = 'en') {
+export function scoreboard(root, lang = 'en', {onInvite} = {}) {
   const copy = language[lang] || language.en
   const style = append(document.head, 'style', '', styles)
   root.classList.add('stand-root')
   root.hidden = true
-  let panel, mode, pills, clock, squads, roomUpdate, team, layoutKind = '', lastRender = 0
+  let panel, mode, pills, inviteBtn, clock, squads, roomUpdate, team, layoutKind = '', lastRender = 0
 
   function show(state, me, final = false, room = null) {
     if (!shouldShowStandings(state, me, room)) return hide()
@@ -383,7 +412,8 @@ export function scoreboard(root, lang = 'en') {
       layoutKind = nextKind
       if (isFlightRoom) {
         team = undefined
-        roomUpdate = createRoomView(root, copy, lang, !!state.pvp)
+        inviteBtn = null
+        roomUpdate = createRoomView(root, copy, lang, !!state.pvp, onInvite)
         panel = root.firstElementChild
       } else {
         roomUpdate = null
@@ -394,6 +424,8 @@ export function scoreboard(root, lang = 'en') {
         mode = append(title, 'span')
         pills = append(title, 'span', 'room-pills')
         pills.hidden = true
+        inviteBtn = createInvitePill(title, copy, onInvite)
+        if (inviteBtn) inviteBtn.hidden = true
         clock = append(title, 'span')
         const teams = append(panel, 'div', 'teams')
         squads = [0, 1].map(side => squad(teams, copy, side))
@@ -408,8 +440,10 @@ export function scoreboard(root, lang = 'en') {
       if (room?.online && !final) {
         renderPills(pills, formatRoomMeta(state, room, lang), true, state.rtt)
         pills.hidden = false
+        if (inviteBtn) inviteBtn.hidden = false
       } else {
         pills.hidden = true
+        if (inviteBtn) inviteBtn.hidden = true
       }
       const secs = Math.ceil(state.remaining)
       write(clock, state.overtime ? copy.overtime : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'))

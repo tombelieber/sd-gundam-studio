@@ -8,18 +8,19 @@ import {routeLabels} from './network-location.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {cleanName} from './options.mjs'
+import {buildInviteUrl,canNativeShare,resolveShareTarget,shareOrCopyInvite} from './invite.mjs'
 
 export const el=id=>document.getElementById(id)
 export const lang=()=>document.documentElement.lang
 export const t=(en,zh)=>lang()==='zh-HK'?zh:en
 let toastTimer
-export function toast(text){
+export function toast(text,ms=2600){
   const n=el('notice')
   el('panel').open?el('panel').append(n):document.body.append(n)
   n.textContent=text
   n.className='visible'
   clearTimeout(toastTimer)
-  toastTimer=setTimeout(()=>{n.className=''},2000)
+  toastTimer=setTimeout(()=>{n.className=''},ms)
 }
 const button=(id,text,primary=false)=>'<button class="'+(primary?'primary':'ghost')+'" id="'+id+'">'+text+'</button>'
 
@@ -50,7 +51,7 @@ function onBackdrop(dialog,dismiss,signal){
   },{signal})
 }
 
-export function panel(options,actions,paths){
+export function panel(options,actions,paths,analytics){
   const dialog=el('panel'),body=el('body')
   let page='',exit,prevFocus,view
   function clear(){
@@ -185,30 +186,33 @@ export function panel(options,actions,paths){
     el('done').onclick=dismiss
     el('mapCredits').onclick=()=>about(()=>settings(done))
   }
-  function copyLink(room){
-    const url=new URL('/play',location.href)
-    url.hash=new URLSearchParams({room}).toString()
+  function copyLink(shareInput,source='lobby'){
+    const params=typeof shareInput==='string'?{room:shareInput}:(shareInput||{})
+    const href=buildInviteUrl(params)
     const copy=el('shareRoom')
-    copy.querySelector('span').textContent=url.href
-    copy.ariaLabel=t('Copy invitation link','複製邀請連結')
-    copy.onclick=async()=>{
-      copy.setAttribute('aria-busy','true')
-      try{
-        await navigator.clipboard.writeText(url.href)
-        if(copy.isConnected)toast(t('Invite copied','已複製邀請連結'))
-      }catch{
-        if(!copy.isConnected)return
-        const r=document.createRange(),s=getSelection()
-        r.selectNodeContents(copy.querySelector('span'))
-        s.removeAllRanges()
-        s.addRange(r)
-        let ok=false
-        try{ok=document.execCommand('copy')}catch{}
-        toast(ok?t('Invite copied','已複製邀請連結'):t('Select and copy the link','請選取並複製連結'))
-      }finally{copy.removeAttribute('aria-busy')}
+    const primaryCopy=el('shareRoomCta')
+    const nativeShare=el('shareRoomNative')
+    if(copy){
+      copy.querySelector('span').textContent=href
+      copy.ariaLabel=t('Copy invitation link','複製邀請連結')
+      copy.onclick=()=>shareOrCopyInvite({...params,source,button:copy,selectNode:copy.querySelector('span'),onToast:toast,t,analytics})
+    }
+    if(primaryCopy){
+      primaryCopy.onclick=()=>shareOrCopyInvite({...params,source,button:primaryCopy,selectNode:copy?.querySelector('span')||null,onToast:toast,t,analytics})
+    }
+    if(nativeShare){
+      nativeShare.hidden=!canNativeShare()
+      nativeShare.onclick=()=>shareOrCopyInvite({...params,source,useNativeShare:true,button:nativeShare,onToast:toast,t,analytics})
     }
   }
-  const linkMarkup=()=>'<button class="copy-line" id="shareRoom"><span></span><svg><use href="#copy"/></svg></button>'
+  const linkMarkup=(ctaText='')=>
+    '<div class="share-invite-box">'+
+      '<div class="share-actions">'+
+        '<button type="button" class="ghost share-cta-btn" id="shareRoomCta"><svg aria-hidden="true"><use href="#link"/></svg><span>'+(ctaText||t('Copy invite link · Challenge friend','一鍵複製邀請連結 · 約朋友入房'))+'</span></button>'+
+        '<button type="button" class="ghost share-native-btn" id="shareRoomNative" hidden aria-label="'+t('Share invite link','分享邀請連結')+'"><svg aria-hidden="true"><use href="#share"/></svg></button>'+
+      '</div>'+
+      '<button type="button" class="copy-line" id="shareRoom"><span></span><svg aria-hidden="true"><use href="#copy"/></svg></button>'+
+    '</div>'
   function modes() {
     const active = preferredMode(options)
     const sceneRe = /^\/sortie\/[0-9a-f]{16}\.webp$/i
@@ -323,7 +327,7 @@ export function panel(options,actions,paths){
         el('invitePeaceful').setAttribute('aria-pressed',String(!pvp))
         el('invitePvp').setAttribute('aria-pressed',String(pvp))
       }
-      copyLink(current)
+      copyLink({room:current},'lobby')
     }
     sync(current)
     if(codeFor){
@@ -342,14 +346,14 @@ export function panel(options,actions,paths){
   }
   function pause(){
     const {online,flight,room,pilots,worldCap=10,followCode,chart:canNavigate}=actions.status()
-    const shareTarget=online&&!isPublicRoom(room)?room:(online&&flight&&followCode?followCode:null)
-    const canShare=!!shareTarget
+    const shareInfo=online?resolveShareTarget({room,followCode}):null
+    const canShare=!!shareInfo
     const again=()=>pause()
     const shared=online&&flight
     show('pause',shared?modeName(roomMode(room),t):online?t('In battle','對戰中'):t('Paused','已暫停'),
       (shared?'<p>'+t('Pilots in this world · ','世界人數 · ')+pilots+'/'+worldCap+'　'+t('Flight continues while this menu is open.','開啟選單期間世界會繼續運作。')+'</p>':
         online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
-      (canShare?(isFollow(shareTarget)?'<p>'+t('Invite a friend to this exact open world (real pilots only, no AI):','邀請朋友加入同一個公開世界（全真人無 AI）：')+'</p>':shared?'<p>'+t('Invite friends to this private room (real pilots only, no AI):','邀請朋友加入呢個私人房（全真人無 AI）：')+'</p>':'')+linkMarkup():'')+
+      (canShare?(shareInfo.kind==='follow'?'<p>'+t('Invite a friend to this exact open world (real pilots only, no AI):','邀請朋友加入同一個公開世界（全真人無 AI）：')+'</p>':shareInfo.kind==='friend'?'<p>'+t('Invite friends to this private room (real pilots only, no AI):','邀請朋友加入呢個私人房（全真人無 AI）：')+'</p>':'<p>'+t('Challenge a friend to join this battle mode:','邀請朋友加入呢個對戰模式：')+'</p>')+linkMarkup(t('Copy invite link · Challenge friend','一鍵複製邀請連結 · 約朋友入房')):'')+
       button('resume',t('Resume','繼續'),true)+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
@@ -372,7 +376,7 @@ export function panel(options,actions,paths){
       if(!shared)el('lap').onclick=()=>actions.launch('circuit')
       el('clearView').onclick=()=>{actions.toggle();actions.resume()}
     }
-    if(canShare)copyLink(shareTarget)
+    if(canShare)copyLink({room,followCode},'pause')
     el('resume').focus()
   }
   function connecting(room){

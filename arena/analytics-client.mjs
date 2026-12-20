@@ -68,13 +68,50 @@ export function getVisitId() {
   return id
 }
 
-const IN_APP_RE = /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Threads|Barcelona|LinkedInApp|MicroMessenger|WeChat|Line\/|Twitter|TikTok|BytedanceWebview|musical_ly|KAKAOTALK|Snapchat|Weibo|;\s*wv\)/i
+const IN_APP_RE = /FBAN|FBAV|FB_IAB|FBIOS|FB4A|Instagram|Threads|Barcelona|LinkedInApp|MicroMessenger|WeChat|Line\/|Twitter|TikTok|BytedanceWebview|musical_ly|KAKAOTALK|Snapchat|Weibo|;\s*wv\)/i
 const ANDROID_WEBVIEW_RE = /Android.*Version\/\d+\.\d+.*Chrome\/\d+/i
+const IOS_WEBVIEW_RE = /(?:iPhone|iPad|iPod).*AppleWebKit\/[\d.]+/i
+const IOS_STANDARD_BROWSER_RE = /(?:Safari|CriOS|FxiOS|EdgiOS|OPiOS)\//i
+const IN_APP_REFERRER_RE = /^(?:l\.threads\.(?:com|net)|l\.instagram\.com|lm?\.facebook\.com)$/i
+const DESKTOP_UA_RE = /(?:Macintosh|Windows NT|X11|CrOS)/i
+const MOBILE_UA_RE = /(?:iPhone|iPad|iPod|Android|Mobile)/i
+const IN_APP_REF_KEY = 'pilotInAppRef'
 const SAFE_REASON_RE = /^[A-Za-z0-9._:-]{1,80}$/
 
-export function isInAppBrowser(ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '')) {
+function referrerHost(ref) {
+  if (typeof ref !== 'string' || !ref.trim()) return ''
+  try {
+    return new URL(ref).hostname.toLowerCase()
+  } catch {
+    return ref.trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#]/)[0]
+  }
+}
+
+export function isGoogleWebViewBlocked(ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '')) {
   const value = String(ua || '')
-  return IN_APP_RE.test(value) || ANDROID_WEBVIEW_RE.test(value)
+  if (IN_APP_RE.test(value) || ANDROID_WEBVIEW_RE.test(value)) return true
+  return IOS_WEBVIEW_RE.test(value) && !IOS_STANDARD_BROWSER_RE.test(value)
+}
+
+export function isInAppBrowser(ua, ref) {
+  const live = ua === undefined && ref === undefined
+  const value = String(ua !== undefined ? ua : (typeof navigator !== 'undefined' ? navigator.userAgent : '') || '')
+  if (isGoogleWebViewBlocked(value)) return true
+  const rawRef = ref !== undefined ? ref : (typeof document !== 'undefined' ? document.referrer : '')
+  const host = referrerHost(rawRef)
+  const isDesktopOnly = DESKTOP_UA_RE.test(value) && !MOBILE_UA_RE.test(value)
+  if (host && IN_APP_REFERRER_RE.test(host) && !isDesktopOnly) {
+    if (live) {
+      try { sessionStorage.setItem(IN_APP_REF_KEY, '1') } catch {}
+    }
+    return true
+  }
+  if (live) {
+    try {
+      if (sessionStorage.getItem(IN_APP_REF_KEY) === '1') return true
+    } catch {}
+  }
+  return false
 }
 
 export function inAppPlatform(ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '')) {
@@ -171,10 +208,13 @@ export function createAnalyticsClient({
     if (sessionSent) return
     sessionSent = true
     let refHost = ''
+    let utmSource = ''
     try {
       if (document.referrer) refHost = new URL(document.referrer).hostname.slice(0, 80)
+      const rawUtm = new URLSearchParams(location.search).get('utm_source') || ''
+      if (rawUtm) utmSource = sanitizeAnalyticsReason(rawUtm, '').slice(0, 40)
     } catch {}
-    track('session_started', { referrer_host: refHost })
+    track('session_started', { referrer_host: refHost, ...(utmSource && { utm_source: utmSource }) })
   }
 
   try {
