@@ -92,11 +92,12 @@ export function createInterestManager(seatCap) {
     const fracR2 = FRACTURE_RADIUS * FRACTURE_RADIUS
     for (let i = 0; i < rawEvents.length; i++) {
       const e = rawEvents[i]
-      const touchesSelf = e.id === me.id || e.target === me.id
+      const isFracture = e.type === 'fracture'
+      const touchesSelf = e.id === me.id || (!isFracture && e.target === me.id)
       if (touchesSelf) {
         urgent.push(e)
         if (e.id >= 0 && e.id !== me.id) threatSet.add(e.id)
-        if (e.target >= 0 && e.target !== me.id) threatSet.add(e.target)
+        if (!isFracture && e.target >= 0 && e.target !== me.id) threatSet.add(e.target)
         continue
       }
       if (e.type === 'kill') {
@@ -104,10 +105,21 @@ export function createInterestManager(seatCap) {
         continue
       }
       const d2 = (e.x - me.x) ** 2 + (e.y - me.y) ** 2 + (e.z - me.z) ** 2
-      const limit = e.type === 'fracture' ? fracR2 : evR2
+      const limit = isFracture ? fracR2 : evR2
       if (d2 <= limit) nearby.push({ e, d2 })
     }
-    if (urgent.length >= MAX_EVENTS_PER_TICK) return urgent.slice(0, MAX_EVENTS_PER_TICK)
+    if (urgent.length >= MAX_EVENTS_PER_TICK) {
+      if (urgent.length === MAX_EVENTS_PER_TICK) return urgent
+      const trimmed = urgent.slice(0, MAX_EVENTS_PER_TICK)
+      // Preserve the highest secondary fracture cue if multi-tick bursts overflowed.
+      for (let i = urgent.length - 1; i >= MAX_EVENTS_PER_TICK; i--) {
+        if (urgent[i].type === 'fracture' && urgent[i].amount === 0) {
+          trimmed[MAX_EVENTS_PER_TICK - 1] = urgent[i]
+          break
+        }
+      }
+      return trimmed
+    }
     if (!nearby.length) return urgent
     if (urgent.length + nearby.length > MAX_EVENTS_PER_TICK) {
       nearby.sort((a, b) => a.d2 - b.d2)

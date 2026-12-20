@@ -181,7 +181,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const flight=chase(camera),pod=cockpit(scene)
   let cockpitConsole=false
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
-  let q=2,mode='auto',clock=0
+  let q=2,mode='auto',clock=0,inMenu=false
   const budgetState={mode,q,slow:0}
   let width=0,height=0,pixel=0
   function resize(){
@@ -260,7 +260,12 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveShield)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside,weather,settings.reduced)
-    demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
+    if(menu){
+      if(!inMenu){demolition.clear();inMenu=true}
+    }else{
+      if(inMenu){demolition.clear();inMenu=false}
+      demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
+    }
     const before=track.index
     track.update(clock,dt,camera,weather,state,me)
     pod.update(inside&&cockpitConsole,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
@@ -296,6 +301,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     wings?.reset()
     fleet.reset()
     fx.clear()
+    inMenu=false
     demolition.clear()
     damage.clear()
     spray.clear()

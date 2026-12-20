@@ -4,6 +4,9 @@ import { PerspectiveCamera,Scene,Vector3 } from 'three'
 import { demolitionEffects } from './demolition-effects.mjs'
 import { fragments,limits } from './demolition-effects-body.mjs'
 import { chunkById,firstStructure,applyDamage } from './destruction.mjs'
+import { gridOf } from './chunk-layout.mjs'
+import { buildings } from './skyline-collision.mjs'
+import { resolveStructures } from './sim-structures.mjs'
 import { createMatch,step } from './sim.mjs'
 import { surface } from './fx-impacts.mjs'
 import { effects } from './effects.mjs'
@@ -294,5 +297,116 @@ test('falling IFC sections preserve the original roof and defer secondary claddi
   assert.equal(count('wall'),0)
   update([],32)
   assert.ok(count('wall')>1)
+  fx.dispose()
+})
+
+test('staggered foundation and lower-storey failure still topples the entire upper tower',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  const ifc=buildings.map(b=>gridOf(b)).find(g=>g?.landmark?.key==='ifc')
+  camera.position.set(-170,32,39)
+  update([],1)
+  const blast=id=>{
+    const c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:4,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false}])
+    update(state.events,1)
+  }
+  // Destroy two foundation columns on layer 0, then stagger two hits on layer 1
+  // so layer 1 drops a loose pier while one pier stands and layers 2..10 collapse.
+  blast(ifc.base)
+  blast(ifc.base+1)
+  blast(ifc.base+ifc.stride+2)
+  blast(ifc.base+ifc.stride+1)
+  const tower=group('tower')
+  assert.ok(count('tower')>1,'upper IFC storeys must topple instead of vanishing')
+  assert.equal(tower.attributes.profile.getX(0),1)
+  assert.equal(tower.attributes.profile.getZ(tower.instanceCount-1),1)
+  const topY=tower.attributes.center.getY(tower.instanceCount-1)
+  update([],45)
+  assert.ok(tower.attributes.center.getY(tower.instanceCount-1)<topY)
+  fx.dispose()
+})
+
+test('partial unsupported wing collapse topples a sized section instead of vanishing',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  // Building 12067 has columns [1,1,1,0,1,1]: blowing out the [0,1] foundation
+  // and severing bridge column 2 detaches a 2-storey wing while [4,5] stand.
+  const wing=buildings.map(b=>gridOf(b)).find(g=>g&&g.id===12067)
+  assert.ok(wing)
+  camera.position.set(wing.left+20,wing.ground+20,wing.back-40)
+  update([],1)
+  const blast=id=>{
+    const c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:300,pressure:true}])
+    update(state.events,1)
+  }
+  blast(wing.base)
+  blast(wing.base+1)
+  blast(wing.base+2*wing.stride+2)
+  blast(wing.base+wing.stride+2)
+  assert.ok(count('tower')>=1,'unsupported wing must spawn a falling bay section')
+  const startY=group('tower').attributes.center.getY(0)
+  update([],30)
+  assert.ok(group('tower').attributes.center.getY(0)<startY)
+  fx.dispose()
+})
+
+test('authoritative damage transitions trigger collapse animation even when events are dropped or coalesced, without replaying late-join history or repair',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  const ifc=buildings.map(b=>gridOf(b)).find(g=>g?.landmark?.key==='ifc')
+  camera.position.set(-170,32,39)
+  // Establish baseline on frame 0, then destroy foundation while dropping all fracture events.
+  update([],1)
+  for(const offset of [0,1,2]){
+    const id=ifc.base+offset,c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:4,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false}])
+    update([],1)
+  }
+  assert.ok(count('tower')>1,'zero-event damage transition must still topple IFC')
+  assert.equal(group('tower').attributes.profile.getZ(count('tower')-1),1)
+  const topY=group('tower').attributes.center.getY(count('tower')-1)
+  update([],15)
+  assert.ok(count('dust')>0)
+  assert.ok(group('tower').attributes.center.getY(count('tower')-1)<topY)
+
+  // Late joiner seeing pre-existing collapsed damage on frame 0 must NOT replay old collapses.
+  fx.clear()
+  update([],1)
+  assert.equal(count('tower'),0)
+
+  // Open-world repair removing/lowering damage chunks must NOT trigger collapses.
+  state.damageChunks=state.damageChunks.slice(0,-5)
+  update([],1)
+  assert.equal(count('tower'),0)
+
+  // Resuming a backgrounded tab after >3s must re-baseline without replaying old collapses.
+  const bank=buildings.map(b=>gridOf(b)).find(g=>g?.landmark?.key==='bank')
+  assert.ok(bank)
+  camera.position.set(bank.left+20,bank.ground+30,bank.back-40)
+  state.time+=12
+  for(const offset of [0,1,2]){
+    const id=bank.base+offset,c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:300,pressure:true}])
+  }
+  update([],1)
+  assert.equal(count('tower'),0,'tab-resume jump must re-baseline instead of replaying stale collapses')
+  fx.dispose()
+})
+
+test('close-range and cockpit views keep falling skyscrapers visible at full scale',()=>{
+  const {fx,state,me,camera,shoot,group,count}=setup()
+  const events=shoot(79)
+  // Hover right outside the IFC facade in cockpit view.
+  camera.position.set(-149,14,116)
+  fx.update(state,events,me,1/60,1/60,camera,true)
+  assert.ok(count('tower')>1)
+  const {span,profile}=group('tower').attributes
+  for(let i=0;i<count('tower');i++){
+    const expectedH=81.4*(profile.getZ(i)-profile.getY(i))
+    assert.ok(Math.abs(span.getY(i)-expectedH)<1e-3,'near camera must not shrink falling skyscraper')
+  }
   fx.dispose()
 })

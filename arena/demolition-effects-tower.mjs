@@ -1,9 +1,17 @@
 import { gridForId,chunkById } from './chunk-layout.mjs'
-import { chunkDamage } from './destruction.mjs'
 import { orientation } from './lm-survey.mjs'
 import { seed,tau,up } from './fx-shapes.mjs'
 import { damageRow } from './impact-body.mjs'
 import { channels } from './impact-channel.mjs'
+import { sectionLost } from './impact-support.mjs'
+
+// Match destruction.mjs supportedCell: a pierced wall with >=50% surviving
+// bearing still stands and must not be miscounted as collapsed.
+export function cellStanding(g,id,damage) {
+  const row=damageRow(damage,id)
+  if(!row || row[1]<g.hp) return true
+  return !!row[2] && !g.site.kind && !sectionLost(chunkById(id),row[2])
+}
 
 // Tip towards the lost bearings. Weight a direct perforation by its area
 // and the position of the bore, including narrow one-column towers.
@@ -11,11 +19,12 @@ function tilt(g,start,damage,x,z) {
   const first=g.base+Math.max(0,start-1)*g.stride
   let u=0,v=0
   for(let i=0;i<g.stride;i++) {
+    if(g.columns?.[i]===0) continue
+    if(cellStanding(g,first+i,damage)) continue
     const row=damageRow(damage,first+i)
-    if(!row || row[1]<g.hp) continue
     const c=chunkById(first+i)
     if(!c) continue
-    if(row[2]) {
+    if(row?.[2]) {
       for(const a of channels(c,row[2])) {
         u+=(a.x-x)*a.radius**2
         v+=(a.z-z)*a.radius**2
@@ -40,32 +49,10 @@ function footprint(g){
   return {x:g.left+width*.5,z:g.back+depth*.5,width,depth,yaw:0}
 }
 
-// Secondary events are sampled across the tower by the simulation. Rebuild
-// contiguous released storeys only between this event's first and last
-// samples. Older failures above that interval must never reappear.
-export function topple(towers,c,last,damage,quality){
-  const g=gridForId(c.id)
-  if(g.landmark?.key==='wheel')return
-  const start=Math.floor((c.id-g.base)/g.stride)
-  const end=Math.floor((last-g.base)/g.stride)
-  let layers=0
-  for(let j=start;j<=end;j++){
-    const base=g.base+j*g.stride
-    let supported=false
-    for(let i=0;i<g.stride;i++){
-      if(g.columns?.[i]===0)continue
-      if(chunkDamage(damage,base+i)<g.hp){supported=true;break}
-    }
-    if(supported)break
-    layers++
-  }
-  if(!layers)return
-  const {x,z,width,depth,yaw}=footprint(g)
-  const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:g.landmark?.key==='bank'?3:0
+function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,quality){
   // Broad, shallow structures fail in bays instead of flying as one roof.
   const nx=Math.min(3,Math.ceil(width/19)),nz=Math.min(3,Math.ceil(depth/19))
   const tiers=Math.min(quality===0?3:8,layers,Math.floor(16/(nx*nz)))
-  const angle=tilt(g,start,damage,x,z)
   const dx=Math.cos(angle),dz=Math.sin(angle)
   const tip=.097+.071*seed(c.building+46)
   const hinge=.61+.052*seed(c.building+47)
@@ -98,4 +85,77 @@ export function topple(towers,c,last,damage,quality){
       b.tip=tip
     }
   }
+}
+
+// Secondary events and authoritative damage transitions describe collapsed
+// storeys. Rebuild contiguous full-footprint releases first (advancing past
+// any partially-standing transition storey), and fall back to a sized bay
+// topple when an unsupported wing or overhang peels off a wider building.
+export function topple(towers,c,last,damage,quality,cells=null){
+  const g=gridForId(c.id)
+  if(!g || g.landmark?.key==='wheel')return
+  const rawStart=Math.floor((c.id-g.base)/g.stride)
+  const rawEnd=Math.floor((last-g.base)/g.stride)
+  let fullStart=-1,fullLayers=0
+  for(let j=rawStart;j<=rawEnd;j++){
+    const base=g.base+j*g.stride
+    let standing=false
+    for(let i=0;i<g.stride;i++){
+      if(g.columns?.[i]===0)continue
+      if(cellStanding(g,base+i,damage)){standing=true;break}
+    }
+    if(!standing){
+      if(fullStart<0)fullStart=j
+      fullLayers++
+    }else if(fullStart>=0)break
+  }
+  if(fullLayers>0){
+    const {x,z,width,depth,yaw}=footprint(g)
+    const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:g.landmark?.key==='bank'?3:0
+    const angle=tilt(g,fullStart,damage,x,z)
+    emitTiers(towers,g,c,fullStart,fullLayers,x,z,width,depth,yaw,site,angle,quality)
+    return
+  }
+  // Partial wing / cantilever collapse: only a subset of columns lost support
+  // while the rest of the building remains standing.
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity
+  let minL=Infinity,maxL=-Infinity,found=0,unsupportedBase=false
+  const visit=id=>{
+    if(id<g.base || id>=g.end)return
+    const row=damageRow(damage,id)
+    if(!row || row[1]<g.hp || row[2])return
+    const k=id-g.base, layer=Math.floor(k/g.stride)
+    if(layer<rawStart || layer>rawEnd)return
+    const col=k%g.stride
+    if(g.columns?.[col]===0)return
+    if(layer>0 && !cellStanding(g,id-g.stride,damage))unsupportedBase=true
+    const cx=col%g.nx, cz=Math.floor(col/g.nx)
+    if(cx<minX)minX=cx; if(cx>maxX)maxX=cx
+    if(cz<minZ)minZ=cz; if(cz>maxZ)maxZ=cz
+    if(layer<minL)minL=layer; if(layer>maxL)maxL=layer
+    found++
+  }
+  if(cells?.length){
+    for(let i=0;i<cells.length;i++) visit(cells[i])
+  }else{
+    for(let j=rawStart;j<=rawEnd;j++){
+      const base=g.base+j*g.stride
+      for(let i=0;i<g.stride;i++) visit(base+i)
+    }
+  }
+  if(!found || (minL>0 && !unsupportedBase && maxL===minL))return
+  const width=(maxX-minX+1)*g.cw, depth=(maxZ-minZ+1)*g.cd
+  const x=g.left+(minX+maxX+1)*.5*g.cw, z=g.back+(minZ+maxZ+1)*.5*g.cd
+  // Peel outward away from the surviving columns on the lowest failing storey.
+  let sx=0,sz=0,sc=0
+  const base=g.base+minL*g.stride
+  for(let i=0;i<g.stride;i++){
+    if(g.columns?.[i]===0 || !cellStanding(g,base+i,damage))continue
+    sx+=g.left+(i%g.nx+.5)*g.cw
+    sz+=g.back+(Math.floor(i/g.nx)+.5)*g.cd
+    sc++
+  }
+  const ux=sc?x-sx/sc:0, uz=sc?z-sz/sc:0
+  const angle=Math.hypot(ux,uz)>.02?Math.atan2(uz,ux):tilt(g,minL,damage,x,z)
+  emitTiers(towers,g,c,minL,maxL-minL+1,x,z,width,depth,0,0,angle,quality)
 }

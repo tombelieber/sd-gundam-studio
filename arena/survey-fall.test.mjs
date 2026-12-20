@@ -43,6 +43,22 @@ test('surveyed releases use the original UVs, replace one draw and leave distric
     assert.equal(shader.uniforms.dropCount.value,2)
     assert.ok(shader.uniforms.dropLimit.value.w>shader.uniforms.dropLimit.value.y)
   }
+  // Ring-buffer wrap puts upper tiers ahead of lower tiers; sorting preserves the survey skin.
+  const wrapped=new Float32Array(64)
+  wrapped.set([0,30,0,5,0,0,0,1,12,10,12,0,1,.4,.6,0],0)
+  wrapped.set([0,40,0,5,0,0,0,1,12,10,12,0,1,.6,.8,0],16)
+  wrapped.set([0,10,0,5,0,0,0,1,12,10,12,0,1,.1,.2,0],32)
+  wrapped.set([0,20,0,5,0,0,0,1,12,10,12,0,1,.2,.4,0],48)
+  mesh.geometry.instanceCount=4
+  mesh.visible=true
+  released.update({mesh,data:wrapped})
+  assert.equal(mesh.visible,false)
+  assert.equal(scene.children[0].visible,true)
+  assert.equal(shader.uniforms.dropCount.value,4)
+  for(let j=1;j<4;j++) {
+    assert.ok(shader.uniforms.dropPose.value[j*16+3]>shader.uniforms.dropPose.value[(j-1)*16+3])
+  }
+  mesh.geometry.instanceCount=2
   // Mixed collapses cannot be drawn with a single atlas. Keep the shared
   // debris batch, with no overlapping duplicate of the last tower.
   data[28]=1

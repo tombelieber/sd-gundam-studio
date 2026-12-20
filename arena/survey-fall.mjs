@@ -74,6 +74,7 @@ function skinGeometry(source,kind) {
 
 export function fallingSurvey(scene,light,sources) {
   const frames=new Float32Array(limit*16)
+  const order=new Uint8Array(limit)
   const dropPose={value:frames},dropLimit={value:new Vector4()},dropCount={value:0}
   const turn=new Quaternion(), bearing=new Quaternion(), up=new Vector3(0,1,0)
   let skin,active,site,paint
@@ -132,29 +133,44 @@ export function fallingSurvey(scene,light,sources) {
     clear()
     const count=mesh.geometry.instanceCount, profile=data[12]
     if(!count || count>limit || !profiles[profile]) return
+    for(let j=0;j<count;j++) {
+      if(data[j*16+12]!==profile) return
+      order[j]=j
+    }
+    // Sort by ascending rest elevation so ring-buffer wrap preserves the survey skin.
     for(let j=1;j<count;j++) {
-      if(data[j*16+12]!==profile || data[j*16+13]<=data[(j-1)*16+13])return
+      const idx=order[j], low=data[idx*16+13]
+      let k=j-1
+      while(k>=0 && data[order[k]*16+13]>low) {
+        order[k+1]=order[k]
+        k--
+      }
+      order[k+1]=idx
+    }
+    for(let j=1;j<count;j++) {
+      if(data[order[j]*16+13]<=data[order[j-1]*16+13]) return
     }
     if(!install(profile))return
     const {x,z,w,d,h}=site
-    const top=data[(count-1)*16+14]
-    dropLimit.value.set(x,data[13]*h,z,top>.999? h+3:top*h)
+    const firstIdx=order[0], lastIdx=order[count-1]
+    const top=data[lastIdx*16+14]
+    dropLimit.value.set(x,data[firstIdx*16+13]*h,z,top>.999? h+3:top*h)
     dropCount.value=count
     for(let j=0;j<count;j++) {
-      const i=j*16,low=data[i+13]*h,high=data[i+14]*h
-      frames[i]=data[i]
-      frames[i+1]=data[i+1]
-      frames[i+2]=data[i+2]
-      frames[i+3]=low
-      turn.fromArray(data,i+4).multiply(bearing).toArray(frames,i+4)
-      frames[i+8]=high
-      frames[i+9]=(low+high)*.5
-      frames[i+10]=data[i+11]
-      frames[i+11]=data[i+15]
-      frames[i+12]=w
-      frames[i+13]=high-low
-      frames[i+14]=d
-      frames[i+15]=data[i+9]/Math.max(.01,high-low)
+      const src=order[j]*16, dst=j*16, low=data[src+13]*h, high=data[src+14]*h
+      frames[dst]=data[src]
+      frames[dst+1]=data[src+1]
+      frames[dst+2]=data[src+2]
+      frames[dst+3]=low
+      turn.fromArray(data,src+4).multiply(bearing).toArray(frames,dst+4)
+      frames[dst+8]=high
+      frames[dst+9]=(low+high)*.5
+      frames[dst+10]=data[src+11]
+      frames[dst+11]=data[src+15]
+      frames[dst+12]=w
+      frames[dst+13]=high-low
+      frames[dst+14]=d
+      frames[dst+15]=data[src+9]/Math.max(.01,high-low)
     }
     mesh.visible=false
     skin.visible=true

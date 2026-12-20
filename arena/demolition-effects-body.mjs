@@ -206,8 +206,11 @@ export function fragments(kind,group){
       const major=large||b.slab
       const radius=Math.max(size.x,size.y,size.z)*.6
       const distance=camera.position.distanceTo(p)
-      const fade=clamp((distance-radius-(inside?2.5:1))*.75)
-        *clamp((213-distance)/25)*clamp((b.life-b.age)/(tower?.35:major?.62:.29))
+      // Do not shrink or cull a falling skyscraper when the pilot hovers near
+      // its base; match far fade to the open-world fracture horizon.
+      const near=tower?1:clamp((distance-radius-(inside?2.5:1))*.75)
+      const far=tower?clamp((265-distance)/30):clamp((213-distance)/25)
+      const fade=near*far*clamp((b.life-b.age)/(tower?.35:major?.62:.29))
         *(major&&b.defer?clamp(b.age/.086):1)
       if(fade<.01)continue
       if(tower&&b.age>b.next&&!b.bounces){

@@ -175,13 +175,31 @@ export function resolveStructures(state, impacts) {
     }
   }
   // The ledger records every failed cell. Bound only transient debris
-  // cues, and reserve priority for actual points of impact.
+  // cues, and reserve priority for actual points of impact while keeping
+  // the bottom-to-top endpoints for every collapsing building.
   const samples = Math.min(failures.length, eventLimit - emitted)
-  for (let i = 0; i < samples; i++) {
-    const index = Math.round(i * (failures.length - 1) / Math.max(1, samples - 1))
-    const { impact, id } = failures[index]
-    const post=impact.hit.subkind==='pier' && chunkById(impact.hit.id)
-    const at=post ? {id,x:post.x,y:post.crown,z:post.z} : chunkById(id)
-    fracture(state, impact, at, 0, 0)
+  if (samples > 0) {
+    const picked = new Set()
+    const spans = new Map()
+    for (let i = 0; i < failures.length; i++) {
+      const building = chunkById(failures[i].id)?.building ?? 0
+      const span = spans.get(building)
+      if (!span) spans.set(building, [i, i])
+      else span[1] = i
+    }
+    for (const [lo, hi] of spans.values()) {
+      if (picked.size < samples) picked.add(lo)
+      if (picked.size < samples) picked.add(hi)
+    }
+    for (let i = 0; i < samples && picked.size < samples; i++) {
+      picked.add(Math.round(i * (failures.length - 1) / Math.max(1, samples - 1)))
+    }
+    const ordered = [...picked].sort((a, b) => a - b)
+    for (const index of ordered) {
+      const { impact, id } = failures[index]
+      const post = impact.hit.subkind === 'pier' && chunkById(impact.hit.id)
+      const at = post ? { id, x: post.x, y: post.crown, z: post.z } : chunkById(id)
+      fracture(state, impact, at, 0, 0)
+    }
   }
 }

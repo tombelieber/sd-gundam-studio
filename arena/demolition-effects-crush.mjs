@@ -103,10 +103,12 @@ export const simulateCrushing = (b, dt, refresh, rows, levelAt) => {
   if (refresh || dx * dx + dz * dz > .0169) {
     b.lastX = b.p.x
     b.lastZ = b.p.z
-    if (Math.abs(levelAt(b.p.x, b.p.z, 0, rows, b.floor + .01, 0) - b.floor) > .08) {
+    const ground = levelAt(b.p.x, b.p.z, 0, rows, b.floor + .5, 0)
+    if (ground < b.floor - .6 || ground > b.floor + 1.5) {
       b.life = 0
       return
     }
+    b.floor = ground
   }
   b.crush = clamp(b.crush + dt / b.duration)
   if (b.crush >= 1) b.life = 0

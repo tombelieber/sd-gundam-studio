@@ -204,3 +204,30 @@ test('client effects, wakes, contact decals and cockpit optic handle 100 seats (
   fx.dispose()
   wk.dispose()
 })
+
+test('SGF4 event cap preserves top secondary collapse cue and never promotes chunk IDs as distant threats', () => {
+  const s = createMatch('pvp', 0.2, 100)
+  const me = join(s, 0, 0, 'Pilot 0')
+  Object.assign(me, { x: 0, y: 20, z: 0 })
+  const farPilot = join(s, 63, 0, 'Pilot 63')
+  Object.assign(farPilot, { x: FAR_RADIUS + 200, y: 20, z: 0 })
+  const mgr = createInterestManager(100)
+  const view = mgr.createView()
+  mgr.prepare(s)
+  let prev = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), [], null)
+  assert.equal(prev.players[63].distant, true)
+
+  // Emit >36 urgent events in a single burst (shots + secondary tower fractures).
+  // Target chunk ID 63 collides numerically with distant seat 63 and must not promote it.
+  s.events = []
+  for (let i = 0; i < 12; i++) s.events.push({ type: 'shot', id: 0, target: -1, x: 0, y: 20, z: 0, weapon: 4 })
+  for (let i = 0; i < 30; i++) {
+    s.events.push({ type: 'fracture', id: 0, target: 63 + i, x: 10, y: 10 + i * 2, z: 10, amount: 0, weapon: 4, blocked: 0 })
+  }
+  mgr.prepare(s)
+  const f = decodeOpenWorldFrame(mgr.buildFrame(view, 0, s), prev.damageChunks, prev)
+  assert.equal(f.players[63].distant, true, 'fracture chunk target must not promote seat 63')
+  assert.equal(f.events.length, 36)
+  assert.ok(f.events.some(e => e.type === 'fracture' && e.amount === 0 && e.target === 92),
+    'highest secondary collapse cue must survive MAX_EVENTS_PER_TICK trimming')
+})

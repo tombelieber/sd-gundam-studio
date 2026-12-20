@@ -1,5 +1,5 @@
 import { rubbleMesh } from './demolition-effects-mesh.mjs'
-import { reach, collapseDust, impactVelocity } from './demolition-effects-crush.mjs'
+import { reach, collapseDust, impactVelocity, simulateCrushing } from './demolition-effects-crush.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, Quaternion, Vector3, Euler, PerspectiveCamera } from 'three'
@@ -163,4 +163,19 @@ test('impactVelocity pure sliding, saturation cap, and input immutability', () =
   impactVelocity(fast, impact, out)
   assert.ok(Math.hypot(out.x, out.z) < 6 && Math.hypot(out.x, out.z) > 5.9)
   assert.equal(out.y, 0.5)
+})
+
+test('simulateCrushing follows sloped streets instead of vanishing, and ends if support drops away', () => {
+  const b = {
+    p: new Vector3(0, 5, 0), v: new Vector3(2, 0, 0),
+    floor: 10, lastX: 0, lastZ: 0, duration: 1, crush: 0, life: 5
+  }
+  // Gentle 15% slope (~0.15m over 1m) must keep crushing alive.
+  for (let i = 0; i < 20; i++) {
+    simulateCrushing(b, 1 / 60, false, [], (x) => 10 + 0.15 * x)
+  }
+  assert.ok(b.life > 0 && b.crush > 0 && b.floor > 10)
+  // Genuine collapse of the floor beneath (>0.6m drop) terminates the crush.
+  simulateCrushing(b, 1 / 60, true, [], () => 2)
+  assert.equal(b.life, 0)
 })

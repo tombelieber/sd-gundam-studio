@@ -1,14 +1,17 @@
 import { clamp,seed,tau,V,east,up } from './fx-shapes.mjs'
 import { chunkById,chunkBuilding } from './destruction.mjs'
+import { gridForId } from './chunk-layout.mjs'
+import { isDynamicId } from './dynamic-destructibles.mjs'
+import { isRoadCraterId } from './road-craters.mjs'
 import { seaLevel } from './water-height.mjs'
 import { rubbleMesh } from './demolition-effects-mesh.mjs'
 import { fragments,limits } from './demolition-effects-body.mjs'
 import { dustClouds } from './demolition-effects-dust.mjs'
 import { debrisContacts } from './demolition-effects-contact.mjs'
-import { topple } from './demolition-effects-tower.mjs'
+import { cellStanding, topple } from './demolition-effects-tower.mjs'
 import { collapseDust, impactVelocity } from './demolition-effects-crush.mjs'
 import { shear, splitFixture, splitPost, splitSpan, woundAt } from './demolition-effects-break.mjs'
-import { fixtureDamage } from './static-props.mjs'
+import { fixtureDamage, isStaticPropId } from './static-props.mjs'
 
 // The server owns solids. These are transient visual pieces shed from a
 // contacted face, never an additional wall for the camera or the pilots.
@@ -17,12 +20,13 @@ export function demolitionEffects(scene,released){
   const bodies=Object.keys(limits).map((kind,i)=>fragments(kind,mesh.groups[i]))
   const [walls,stones,glass,towers]=bodies
   const failures=new Map()
+  const directIds=new Set()
   const plumes=[]
   const dust=dustClouds(scene,mesh.uniforms)
   const contacts=debrisContacts(dust,stones,glass)
   const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
   const momentum=V()
-  let quality=2,reduced=false
+  let quality=2,reduced=false,prevRows=null,prevTime=null
 
   function plane(c,e,source,secondary){
     // For progressive failure there is no contact ray. Use an exposed
@@ -340,66 +344,118 @@ export function demolitionEffects(scene,released){
     if(!state)return clear()
     if(motion&&!reduced)clear()
     reduced=motion
+    const rows=state.damageChunks
+    const now=Number.isFinite(state.time)?state.time:null
+    const continuous=prevTime===null||now===null||(now>=prevTime-1e-4&&now-prevTime<=3)
+    const rowsChanged=prevRows!==null&&continuous&&rows!==prevRows
     let originY=Infinity,load=0
     for(const e of events){
       if(e.type!=='fracture'||!Number.isFinite(e.y))continue
       originY=Math.min(originY,e.y)
       load++
     }
-    if(load){
+    if(load||rowsChanged){
       failures.clear()
+      directIds.clear()
       let left=32
-      for(const e of events){
-        if(e.type!=='fracture'||!Number.isFinite(e.x+e.y+e.z+e.amount+e.weapon))continue
-        const distance=camera.position.distanceTo(e)
-        if(distance>190)continue
-        const c=chunkById(e.target)
-        if(!c)continue
-        if(c.dynamic){
-          const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
-            *(distance>110?.25:distance>55?.6:1)
-          dynamicFracture(c,e,weight,state.players?.[e.id])
-          if(!--left)break
-          continue
-        }
-        if(c.staticProp){
-          const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
-            *(distance>110?.25:distance>55?.6:1)
-          staticPropFracture(c,e,weight)
-          if(c.segments && !reduced) {
-            const fittings=fixtureDamage(state.damageChunks)?.byDeck.get(c.id)
-            if(fittings) for(const part of fittings) splitFixture(stones,part,part.id*131)
+      if(load){
+        for(const e of events){
+          if(e.type!=='fracture'||!Number.isFinite(e.x+e.y+e.z+e.amount+e.weapon))continue
+          const c=chunkById(e.target)
+          if(!c)continue
+          if(e.amount>0)directIds.add(c.id)
+          const distance=camera.position.distanceTo(e)
+          // Never drop secondary collapse bounds due to the particle budget
+          // cap or tall-tower height exceeding the close debris radius.
+          if(e.amount===0&&!e.blocked&&!reduced&&!c.dynamic&&!c.staticProp&&!c.crater&&distance<=260){
+            const window=failures.get(c.building)
+            if(!window)failures.set(c.building,{first:c,last:c.id,cells:null,eventCount:1})
+            else{
+              if(c.id<window.first.id)window.first=c
+              if(c.id>window.last)window.last=c.id
+              window.eventCount++
+            }
           }
-          if(!--left)break
-          continue
-        }
-        if(c.crater){
-          const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
-            *(distance>110?.25:distance>55?.6:1)
-          craterFracture(c,e,weight)
-          if(!--left)break
-          continue
-        }
-        if(e.amount===0&&!e.blocked&&!reduced){
-          const window=failures.get(c.building)
-          if(!window)failures.set(c.building,{first:c,last:c.id})
-          else{
-            if(c.id<window.first.id)window.first=c
-            if(c.id>window.last)window.last=c.id
+          if(!left||distance>190)continue
+          if(c.dynamic){
+            const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
+              *(distance>110?.25:distance>55?.6:1)
+            dynamicFracture(c,e,weight,state.players?.[e.id])
+            left--
+            continue
           }
+          if(c.staticProp){
+            const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
+              *(distance>110?.25:distance>55?.6:1)
+            staticPropFracture(c,e,weight)
+            if(c.segments && !reduced) {
+              const fittings=fixtureDamage(rows)?.byDeck.get(c.id)
+              if(fittings) for(const part of fittings) splitFixture(stones,part,part.id*131)
+            }
+            left--
+            continue
+          }
+          if(c.crater){
+            const weight=(reduced?.24:quality===0?.45:quality===1?.72:1)
+              *(distance>110?.25:distance>55?.6:1)
+            craterFracture(c,e,weight)
+            left--
+            continue
+          }
+          const weight=(reduced?.19:quality===0?.4:quality===1?.69:1)
+            *(distance>110?.21:distance>55?.55:1)
+          fracture(c,e,state.players?.[e.id]??me??camera.position,weight,originY,load,rows)
+          left--
         }
-        const weight=(reduced?.19:quality===0?.4:quality===1?.69:1)
-          *(distance>110?.21:distance>55?.55:1)
-        fracture(c,e,state.players?.[e.id]??me??camera.position,weight,originY,load,state.damageChunks)
-        if(!--left)break
       }
-      for(const {first,last} of failures.values())topple(towers,first,last,state.damageChunks,quality)
+      // Authoritative transition fallback: if network event caps, frame
+      // coalescing or distance culling dropped secondary collapse cues,
+      // reconcile newly collapsed upper storeys directly from damageChunks.
+      if(rowsChanged&&rows?.length&&!reduced){
+        let j=0
+        for(let i=0;i<rows.length;i++){
+          const row=rows[i],id=row[0]
+          while(j<prevRows.length&&prevRows[j][0]<id)j++
+          const prev=prevRows[j]?.[0]===id?prevRows[j]:null
+          if(row[2]||isDynamicId(id)||isStaticPropId(id)||isRoadCraterId(id))continue
+          const g=gridForId(id)
+          if(!g||g.site.kind||row[1]<g.hp)continue
+          if(prev&&!cellStanding(g,id,prevRows))continue
+          if(directIds.has(id))continue
+          if(id-g.base<g.stride)continue
+          const c=chunkById(id)
+          if(!c||camera.position.distanceTo(c)>260)continue
+          let window=failures.get(g.id)
+          if(!window){
+            window={first:c,last:id,cells:[id],eventCount:0}
+            failures.set(g.id,window)
+          }else{
+            if(id<window.first.id)window.first=c
+            if(id>window.last)window.last=id
+            ;(window.cells??= []).push(id)
+          }
+        }
+      }
+      for(const {first,last,cells,eventCount} of failures.values()){
+        topple(towers,first,last,rows,quality,cells)
+        if(!eventCount&&left>0){
+          const distance=camera.position.distanceTo(first)
+          if(distance<=220){
+            const weight=(quality===0?.4:quality===1?.69:1)*(distance>110?.21:distance>55?.55:1)
+            fracture(first,{type:'fracture',id:0,target:first.id,weapon:4,x:first.x,y:first.y,z:first.z,amount:0,blocked:0},
+              me??camera.position,weight,first.y,Math.max(1,cells?.length??1),rows)
+            left--
+          }
+        }
+      }
     }
+    prevRows=rows??null
+    prevTime=now
     mesh.update(weather)
     const step=Math.max(0,Math.min(dt,.1))
-    contacts.begin(step,clock,weather,camera.position,quality,reduced,state.damageChunks)
+    contacts.begin(step,clock,weather,camera.position,quality,reduced,rows)
     for(const pool of bodies){
-      pool.update(step,state.damageChunks,load>0,camera,inside,land,dust.shadow,plume,contacts)
+      pool.update(step,rows,load>0||rowsChanged,camera,inside,land,dust.shadow,plume,contacts)
     }
     released?.update(mesh.groups[3])
     if(plumes.length)stepPlumes(step)
@@ -410,6 +466,9 @@ export function demolitionEffects(scene,released){
     released?.clear()
     for(const pool of bodies)pool.clear()
     failures.clear()
+    directIds.clear()
+    prevRows=null
+    prevTime=null
     plumes.length=0
     contacts.clear()
     dust.clear()
