@@ -7,6 +7,134 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-emotes-studio-tab-interact': Object.freeze([
+    {
+      id: 'v111-studio-hello-salute',
+      kind: 'pair',
+      left: M('v111-studio-hello.webp'),
+      right: M('v111-studio-salute.webp'),
+      leftLabel: {
+        en: 'Hello Wave',
+        'zh-HK': '打招呼揮手',
+        'zh-TW': '打招呼揮手',
+        'zh-CN': '打招呼挥手',
+        ja: 'Hello 手振り',
+        ko: 'Hello 손인사',
+        th: 'โบกมือ Hello'
+      },
+      rightLabel: {
+        en: 'Pilot Salute',
+        'zh-HK': '機師敬禮',
+        'zh-TW': '機師敬禮',
+        'zh-CN': '机师敬礼',
+        ja: 'Salute 敬礼',
+        ko: 'Salute 경례',
+        th: 'วันทยหัตถ์ Salute'
+      },
+      title: {
+        en: '3D Studio Action Deck: Hello Wave & Pilot Salute',
+        'zh-HK': '3D Studio 動作操控台：打招呼揮手 & 機師敬禮',
+        'zh-TW': '3D Studio 動作操控台：打招呼揮手 & 機師敬禮',
+        'zh-CN': '3D Studio 动作操控台：打招呼挥手 & 机师敬礼',
+        ja: '3D Studio アクションデッキ：Hello 手振り & Pilot 敬礼',
+        ko: '3D Studio 액션 덱: Hello 손인사 & 파일럿 경례',
+        th: 'แผงท่าทาง 3D Studio: โบกมือ Hello & วันทยหัตถ์ Salute'
+      },
+      caption: {
+        en: 'Toggle Pilot mode right on the 3D Studio homepage to trigger all 8 full-body skeletal animations — including articulated finger waves and crisp brow salutes — under bright studio lighting.',
+        'zh-HK': '喺 3D Studio 首頁開啟 Pilot 模式即可觸發全部 8 款全身骨骼動作，連可動手指揮手同俐落機師敬禮都可以喺棚燈下 360° 細睇。',
+        'zh-TW': '在 3D Studio 首頁開啟 Pilot 模式即可觸發全部 8 款全身骨骼動作，連可動手指揮手與俐落機師敬禮皆可在棚燈下 360° 欣賞。',
+        'zh-CN': '在 3D Studio 首页开启 Pilot 模式即可触发全部 8 款全身骨骼动作，连可动手指挥手与利落机师敬礼均可在棚灯下 360° 细看。',
+        ja: '3D StudioトップでPilotモードを開けば、可動指の手振りや凛々しい敬礼を含む全8種の全身骨格モーションをスタジオ照明下で自在にプレビューできます。',
+        ko: '3D Studio 홈 화면에서 Pilot 모드를 켜면 관절 손가락 손인사와 절도 있는 경례를 포함한 8종 전신 골격 모션을 밝은 스튜디오 조명 아래에서 바로 확인할 수 있습니다.',
+        th: 'เปิดโหมด Pilot จากหน้าแรก 3D Studio เพื่อลองกดทั้ง 8 ท่าโครงกระดูกเต็มตัว ทั้งโบกมือนิ้วขยับได้และท่าวันทยหัตถ์คมชัดใต้แสงสตูดิโอ'
+      }
+    },
+    {
+      id: 'v111-studio-ult-gg',
+      kind: 'pair',
+      left: M('v111-studio-ult.webp'),
+      right: M('v111-studio-gg.webp'),
+      leftLabel: {
+        en: 'HiMAT 8-Wing Ultimate',
+        'zh-HK': '八翼展開 · 大絕蓄能',
+        'zh-TW': '八翼展開 · 大絕蓄能',
+        'zh-CN': '八翼展开 · 终极蓄能',
+        ja: 'HiMAT 8翼・アルティメット',
+        ko: 'HiMAT 8익 · 궁극기',
+        th: 'ปีก HiMAT 8 แฉก · อัลติ'
+      },
+      rightLabel: {
+        en: 'Victory Good Game',
+        'zh-HK': '勝利歡呼 · Good Game',
+        'zh-TW': '勝利歡呼 · Good Game',
+        'zh-CN': '胜利欢呼 · Good Game',
+        ja: '勝利ポーズ · Good Game',
+        ko: '승리 포즈 · Good Game',
+        th: 'ท่าฉลองชัย · Good Game'
+      },
+      title: {
+        en: 'Full-Body Wing Choreography: HiMAT 8-Wing Ultimate & Victory Good Game',
+        'zh-HK': '全身八翼連動編排：HiMAT 大絕展翼 & 勝利 Good Game',
+        'zh-TW': '全身八翼連動編排：HiMAT 大絕展翼 & 勝利 Good Game',
+        'zh-CN': '全身八翼联动编排：HiMAT 终极展翼 & 胜利 Good Game',
+        ja: '全身＆8翼連動振付：HiMAT アルティメット展開 & 勝利 Good Game',
+        ko: '전신 & 8익 연동 모션: HiMAT 궁극기 전개 & 승리 Good Game',
+        th: 'ท่าประสานปีกเต็มตัว: กางปีก HiMAT 8 แฉก Ultimate & ฉลองชัย Good Game'
+      },
+      caption: {
+        en: 'Every emote coordinates arms, torso, aerial hover stance, and all 8 Super DRAGOON wing fans — from a dramatic full-spread Ultimate power-up to double golden-fist Victory Good Game cheers.',
+        'zh-HK': '每款動作都會協調雙臂、軀幹、空中懸浮架勢同全部 8 隻超級龍騎兵翼片——由霸氣全展開嘅大絕蓄能姿勢到高舉雙金拳嘅 Good Game 慶祝動作一氣呵成。',
+        'zh-TW': '每款動作皆協調雙臂、軀幹、空中懸浮姿態與全部 8 枚超級龍騎兵翼片——從氣勢全開的大絕蓄能展翼到高舉雙金拳的 Good Game 勝利歡呼一氣呵成。',
+        'zh-CN': '每款动作都会协同双臂、躯干、空中悬浮姿态与全部 8 枚超级龙骑兵翼片——从气势全开的终极蓄能展翼到高举双金拳的 Good Game 胜利欢呼一气呵成。',
+        ja: '腕・胴体・空中ホバー姿勢・スーパードラグーン8翼がすべて連動。迫力の全翼展開アルティメットから両拳を掲げるGood Game勝利ポーズまでダイナミックに決まります。',
+        ko: '팔·상체·공중 부유 자세와 슈퍼 드라군 8익이 모두 연동되어, 웅장한 전익 전개 궁극기부터 양손 황금 주먹을 치켜드는 Good Game 승리 세리머니까지 역동적으로 연출됩니다.',
+        th: 'ทุกท่าผสานแขน ลำตัว ท่าลอยตัว และปีก Super DRAGOON ทั้ง 8 แฉกอย่างลงตัว ตั้งแต่ท่ากางปีกเต็มพลัง Ultimate ไปจนถึงท่าชูหมัดทองคู่ฉลองชัย Good Game'
+      }
+    },
+    {
+      id: 'v111-arena-orbit-tab',
+      kind: 'pair',
+      left: M('v111-arena-orbit.webp'),
+      right: M('v111-tab-interactive.webp'),
+      leftLabel: {
+        en: '3/4 Showcase Orbit',
+        'zh-HK': '3/4 英雄環視鏡頭',
+        'zh-TW': '3/4 英雄環視鏡頭',
+        'zh-CN': '3/4 英雄环视镜头',
+        ja: '3/4 ショーケース視点',
+        ko: '3/4 쇼케이스 오빗',
+        th: 'กล้องหมุนโชว์ 3/4'
+      },
+      rightLabel: {
+        en: 'Tab + RMB Interactive Roster',
+        'zh-HK': 'Tab + 右鍵互動名單',
+        'zh-TW': 'Tab + 右鍵互動名單',
+        'zh-CN': 'Tab + 右键互动名单',
+        ja: 'Tab+右クリック名簿',
+        ko: 'Tab+우클릭 명단',
+        th: 'รายชื่อ Tab + คลิกขวา'
+      },
+      title: {
+        en: 'Live Showcase Orbit Camera & Hold Tab + RMB Interactive Roster',
+        'zh-HK': '實戰 360° 英雄環視鏡頭 & 按住 Tab + 右鍵互動名單',
+        'zh-TW': '實戰 360° 英雄環視鏡頭 & 按住 Tab + 右鍵互動名單',
+        'zh-CN': '实战 360° 英雄环视镜头 & 按住 Tab + 右键互动名单',
+        ja: '実戦360°ショーケースカメラ & Tab+右クリック対話型名簿',
+        ko: '실전 360° 쇼케이스 오빗 카메라 & Tab+우클릭 인터랙티브 명단',
+        th: 'กล้องหมุนโชว์ 360° ในสนามจริง & รายชื่อโต้ตอบ Tab + คลิกขวา'
+      },
+      caption: {
+        en: 'Left: live Salute orbit smoothly frames Strike Freedom from a right-front 3/4 hero angle with both hand props stowed cleanly. Right: hold Tab + Right-Click to inspect pilot stats in a frosted-glass detail card and trigger @Mention, Locate on Map, or Say Hi.',
+        'zh-HK': '左圖：維港實戰發動敬禮自動切去右前 3/4 英雄環視角度並乾淨收起雙手武裝。右圖：按住 Tab 加右鍵即時檢視磨砂機師詳情卡，並點擊 @點名對話、地圖定位或打招呼。',
+        'zh-TW': '左圖：維多利亞港實戰觸發敬禮時自動切換右前 3/4 英雄環視角度並乾淨收起雙手武裝。右圖：按住 Tab 加右鍵即時檢視磨砂機師詳情卡，點擊可 @標記對話、地圖定位或打招呼。',
+        'zh-CN': '左图：维多利亚港实战触发敬礼时自动切换右前 3/4 英雄环视角度并干净收起双手武装。右图：按住 Tab 加右键实时查看磨砂机师详情卡，点击可 @提及聊天、地图定位或打招呼。',
+        ja: '左：戦場で敬礼すると右前3/4のヒーロー視点へ滑らかに回り込み両手武装も自動収納。右：Tab＋右クリックで半透明詳細カードから戦績を確認し、@メンション・マップ測位・挨拶を即実行。',
+        ko: '왼쪽: 실전에서 경례 시 우측 전방 3/4 히어로 각도로 부드럽게 회전하며 양손 무장을 깔끔하게 수납합니다. 오른쪽: Tab + 우클릭으로 반투명 상세 카드에서 전적을 확인하고 @멘션·지도 위치 확인·인사를 바로 실행할 수 있습니다.',
+        th: 'ซ้าย: กด Salute ในสนามจริง กล้องหมุนมุมฮีโร่ด้านหน้าขวา 3/4 พร้อมเก็บอาวุธสองมือไม่ให้เกะกะ ขวา: กด Tab + คลิกขวาดูสถิตินักบินในการ์ดกระจกฝ้า แล้วกด @เมนชัน ระบุตำแหน่งบนแผนที่ หรือทักทายได้ทันที'
+      }
+    }
+  ]),
   '2026-12-21-replay-studio': Object.freeze([
     {
       id: 'v110-replay-browser',

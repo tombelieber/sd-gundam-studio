@@ -54,7 +54,7 @@ test('release notes stay strictly player-facing with zero internal jargon, SHAs,
     /\bsessionstorage\b/i,
     /\bhmac\b/i,
     /\bpii\b/i,
-    /\b(?:8a42ca3|721319e|62a9426|f1e0f31|128a087|0dcde5b|a2358a7|42b9c91|6a1b30d|d99488e|ea84917|671dfe7|4cce1ea|e987930|d234631|a1597ad|c1388e9|fe68622|7f26744|9fffe70|4ed5c54|faf74b3|0df192f|c87b574|afed477|349796e|288c481|ea185ab|cc92c48)\b/i
+    /\b(?:8a42ca3|721319e|62a9426|f1e0f31|128a087|0dcde5b|a2358a7|42b9c91|6a1b30d|d99488e|ea84917|671dfe7|4cce1ea|e987930|d234631|a1597ad|c1388e9|fe68622|7f26744|9fffe70|4ed5c54|faf74b3|0df192f|c87b574|afed477|349796e|288c481|ea185ab|cc92c48|83a3aa6|59bbb1a|bcd08dd|6493a58|f63c605|0425f10|0120592|bb7804c)\b/i
   ]
 
   const allText = [...collectStrings(RELEASE_NOTES), ...collectStrings(RELEASE_UI_COPY), ...collectStrings(RELEASE_MEDIA)]
@@ -112,9 +112,50 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
   assert.equal(hkSlang.test(twUiBlob), false, `HK slang leaked in zh-TW UI copy: ${twUiBlob}`)
 })
 
-test('every visual diff asset exists on disk, uses compressed WebP, and stays under 250 KB', () => {
+test('anti-race invariants: monotonic descending versions, sole top featured/LATEST card, and verified media under 250 KB', () => {
+  const parseVersion = v => {
+    const match = /^v(\d+)\.(\d+)$/.exec(String(v))
+    assert.ok(match, `Invalid release version format: ${v}`)
+    return [Number(match[1]), Number(match[2])]
+  }
+
+  // Strictly monotonic descending version order (no duplicates or out-of-order entries)
+  for (let i = 0; i < RELEASE_NOTES.length - 1; i++) {
+    const [curMaj, curMin] = parseVersion(RELEASE_NOTES[i].version)
+    const [nextMaj, nextMin] = parseVersion(RELEASE_NOTES[i + 1].version)
+    const strictlyGreater = curMaj > nextMaj || (curMaj === nextMaj && curMin > nextMin)
+    assert.equal(
+      strictlyGreater,
+      true,
+      `Release versions must be strictly descending: index ${i} (${RELEASE_NOTES[i].version}) vs index ${i + 1} (${RELEASE_NOTES[i + 1].version})`
+    )
+  }
+
+  // Exactly one featured card, and it MUST be index 0
+  const featuredEntries = RELEASE_NOTES.filter(r => r.featured === true)
+  assert.equal(featuredEntries.length, 1, 'Exactly one release may have featured: true')
+  assert.equal(RELEASE_NOTES[0].featured, true, 'RELEASE_NOTES[0] must be featured: true')
+
+  // Exactly one LATEST (en) badge (and localized latest badge), and it MUST be index 0
+  const latestBadgeEntries = RELEASE_NOTES.filter(r => r.badge?.en === 'LATEST')
+  assert.equal(latestBadgeEntries.length, 1, 'Exactly one release may carry badge.en === "LATEST"')
+  assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST', 'RELEASE_NOTES[0] must carry badge.en === "LATEST"')
+  for (const locale of SUPPORTED_LOCALES) {
+    const topLabel = RELEASE_NOTES[0].badge[locale]
+    const dupes = RELEASE_NOTES.slice(1).filter(r => r.badge?.[locale] === topLabel)
+    assert.equal(dupes.length, 0, `Only RELEASE_NOTES[0] may carry latest badge (${locale}: ${topLabel})`)
+  }
+
+  // Top release MUST have non-empty visual media
+  const topMedia = RELEASE_MEDIA[RELEASE_NOTES[0].id]
+  assert.ok(
+    Array.isArray(topMedia) && topMedia.length >= 1,
+    `Top release ${RELEASE_NOTES[0].id} (${RELEASE_NOTES[0].version}) must have non-empty media in RELEASE_MEDIA`
+  )
+
+  // Every media file referenced across RELEASE_MEDIA must exist on disk and stay strictly < 250 KB (256000 bytes)
   const paths = allMediaAssetPaths()
-  assert.equal(paths.length, 37)
+  assert.equal(paths.length, 43)
   for (const p of paths) {
     assert.match(p, /^\/updates-media\/[a-z0-9-]+\.webp$/)
     const diskPath = 'publish' + p
@@ -137,17 +178,33 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.10 is the sole featured LATEST release and v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-replay-studio')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.10')
+test('v1.11 is the sole featured LATEST release and v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-emotes-studio-tab-interact')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.11')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
   const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
-  assert.match(enLatest, /6-character share codes/i)
-  assert.match(enLatest, /Free-Cam/i)
-  assert.match(enLatest, /Clean Feed/i)
+  assert.match(enLatest, /Full-Body 8-Emote/i)
+  assert.match(enLatest, /Showcase Orbit Camera/i)
+  assert.match(enLatest, /3D Studio Action Deck/i)
+  assert.match(enLatest, /Hold Tab \+ Right-Click/i)
+  assert.match(enLatest, /@Mention/i)
+  assert.match(enLatest, /Locate on Map/i)
+  assert.match(enLatest, /Say Hi/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-emotes-studio-tab-interact'].length, 3)
+
+  const v110 = RELEASE_NOTES.find(r => r.id === '2026-12-21-replay-studio')
+  assert.ok(v110)
+  assert.equal(v110.version, 'v1.10')
+  assert.equal(v110.featured, false)
+  assert.notEqual(v110.badge.en, 'LATEST')
+
+  const enV110 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-replay-studio')).join(' ')
+  assert.match(enV110, /6-character share codes/i)
+  assert.match(enV110, /Free-Cam/i)
+  assert.match(enV110, /Clean Feed/i)
 
   const v19 = RELEASE_NOTES.find(r => r.id === '2026-12-21-low-latency-reconnect')
   assert.ok(v19)
@@ -193,8 +250,6 @@ test('v1.10 is the sole featured LATEST release and v1.9/v1.8/v1.7 preserve all 
   assert.match(enV17, /ping/i)
   assert.match(enV17, /text chat/i)
   assert.match(enV17, /8-slice/i)
-  assert.match(enV17, /showcase orbit camera/i)
-  assert.match(enV17, /3D Studio Action Deck/i)
   assert.match(enV17, /AUTO-HEAL/)
   assert.match(enV17, /MX2200/i)
 })
@@ -244,6 +299,8 @@ test('public release notes and /updates page avoid third-party game or brand IP 
     /\bValorant\b/i,
     /\bApex\s+Legends\b/i,
     /\bCall\s+of\s+Duty\b/i,
+    /\bWarzone\b/i,
+    /\bCS2\b/i,
     /Liquid\s+Glass/i,
     /液態玻璃/,
     /液态玻璃/,
