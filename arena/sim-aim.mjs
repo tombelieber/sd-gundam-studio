@@ -1,6 +1,17 @@
+import {
+  BODY_CENTER_Y,
+  HEAD_CENTER_Y,
+  HIT_RAY_BASE_TOL,
+  HIT_RAY_DIST_TOL,
+  SNIPER_BODY_BASE_TOL,
+  SNIPER_BODY_DIST_TOL,
+  SNIPER_CRIT_BASE_TOL,
+  SNIPER_CRIT_DIST_TOL,
+  resolveTargetForHit
+} from './lag-comp.mjs'
 import { blocked, obstruction } from './map.mjs'
 
-export const center = p => ({ x: p.x, y: p.y + 1.6, z: p.z })
+export const center = p => ({ x: p.x, y: p.y + BODY_CENTER_Y, z: p.z })
 export const range = (p, q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)
 
 function direction(yaw, pitch) {
@@ -10,6 +21,14 @@ function direction(yaw, pitch) {
     y: Math.sin(pitch),
     z: -Math.cos(yaw) * horizontal
   }
+}
+
+function writeDirection(yaw, pitch, out) {
+  const horizontal = Math.cos(pitch)
+  out.x = Math.sin(yaw) * horizontal
+  out.y = Math.sin(pitch)
+  out.z = -Math.cos(yaw) * horizontal
+  return out
 }
 
 // A miss still needs to end at the visible surface, even when a player is
@@ -33,20 +52,83 @@ function visible(state, p, q) {
   return q && q.team !== p.team && q.hp > 0 && !q.invuln && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace)
 }
 
-function candidates(state, p, look, reach, minCosine, ray) {
-  const v = direction(look.yaw ?? p.yaw, look.pitch ?? p.pitch)
+function candidates(state, p, look, reach, minCosine, ray, lagCtx) {
+  const useLag = !!(lagCtx && lagCtx.history && lagCtx.rewindMs > 0)
+  const v = useLag
+    ? writeDirection(look.yaw ?? p.yaw, look.pitch ?? p.pitch, lagCtx.dirScratch)
+    : direction(look.yaw ?? p.yaw, look.pitch ?? p.pitch)
+  const origin = useLag ? lagCtx.originScratch : null
+  const body = useLag ? lagCtx.bodyScratch : null
+  const targetOut = useLag ? lagCtx.targetScratch : null
+  if (useLag) {
+    origin.x = p.x
+    origin.y = p.y + BODY_CENTER_Y
+    origin.z = p.z
+  }
+  if (ray && useLag) {
+    lagCtx.hasHitPos = false
+    let bestQ = null
+    let bestD = Infinity
+    let bestX = 0
+    let bestY = 0
+    let bestZ = 0
+    for (let i = 0; i < state.players.length; i++) {
+      const q = state.players[i]
+      if (!q || q.team === p.team || q.hp <= 0 || q.invuln) continue
+      if (!resolveTargetForHit(lagCtx, q, targetOut)) continue
+      const dx = targetOut.x - p.x
+      const dy = targetOut.y - p.y
+      const dz = targetOut.z - p.z
+      const d = Math.hypot(dx, dy, dz)
+      if (d > reach || d >= bestD) continue
+      const along = dx * v.x + dy * v.y + dz * v.z
+      const cosine = d > .001 ? along / d : 1
+      if (cosine < minCosine) continue
+      // Manual fire rewards placing the reticle on a body, with a small
+      // distance-dependent allowance for the shoulder-mounted camera.
+      const tol = HIT_RAY_BASE_TOL + d * HIT_RAY_DIST_TOL
+      if (d * d - along * along > tol * tol) continue
+      body.x = targetOut.x
+      body.y = targetOut.y + targetOut.centerY
+      body.z = targetOut.z
+      if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
+      bestQ = q
+      bestD = d
+      bestX = body.x
+      bestY = body.y
+      bestZ = body.z
+    }
+    if (bestQ) {
+      lagCtx.hasHitPos = true
+      lagCtx.hitX = bestX
+      lagCtx.hitY = bestY
+      lagCtx.hitZ = bestZ
+      return [bestQ]
+    }
+    return []
+  }
   const hits = []
   for (const q of state.players) {
     if (q.team === p.team || q.hp <= 0 || q.invuln) continue
-    const d = range(p, q)
+    let tx = q.x, ty = q.y, tz = q.z, tcy = BODY_CENTER_Y
+    if (useLag) {
+      if (!resolveTargetForHit(lagCtx, q, targetOut)) continue
+      tx = targetOut.x; ty = targetOut.y; tz = targetOut.z; tcy = targetOut.centerY
+    }
+    const dx = tx - p.x, dy = ty - p.y, dz = tz - p.z
+    const d = Math.hypot(dx, dy, dz)
     if (d > reach) continue
-    const along = (q.x - p.x) * v.x + (q.y - p.y) * v.y + (q.z - p.z) * v.z
+    const along = dx * v.x + dy * v.y + dz * v.z
     const cosine = d > .001 ? along / d : 1
     if (cosine < minCosine) continue
     // Manual fire rewards placing the reticle on a body, with a small
     // distance-dependent allowance for the shoulder-mounted camera.
-    if (ray && d * d - along * along > (1.45 + d * .014) ** 2) continue
-    if (blocked(center(p), center(q), 0, state.damageChunks, state.airspace)) continue
+    const tol = HIT_RAY_BASE_TOL + d * HIT_RAY_DIST_TOL
+    if (ray && d * d - along * along > tol * tol) continue
+    if (useLag) {
+      body.x = tx; body.y = ty + tcy; body.z = tz
+      if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
+    } else if (blocked(center(p), center(q), 0, state.damageChunks, state.airspace)) continue
     hits.push({ q, rank: ray ? d : d + (1 - cosine) * 105 })
   }
   return hits.sort((a, b) => a.rank - b.rank).map(hit => hit.q)
@@ -60,23 +142,49 @@ export function pickTarget(state, p, input = p) {
   return candidates(state, p, input, 76, .848, false)[0]?.id ?? -1
 }
 
-export function sector(state, p, reach, cosine) {
-  return candidates(state, p, p, reach, cosine, false)
+export function sector(state, p, reach, cosine, lagCtx) {
+  return candidates(state, p, p, reach, cosine, false, lagCtx)
 }
 
-export function trace(state, p, reach) {
-  return candidates(state, p, p, reach, 0, true)[0]
+export function trace(state, p, reach, lagCtx) {
+  return candidates(state, p, p, reach, 0, true, lagCtx)[0]
 }
 
 // Precision optical raycast for scoped Weapon 5 sniping.
 // Tighter angular tolerance than shoulder hip-fire, plus head/upper-core crit zone.
-export function traceSniper(state, p, reach) {
-  const origin = center(p)
-  const v = direction(p.yaw, p.pitch)
+export function traceSniper(state, p, reach, lagCtx) {
+  const useLag = !!(lagCtx && lagCtx.history && lagCtx.rewindMs > 0)
+  const origin = useLag ? lagCtx.originScratch : center(p)
+  const targetOut = useLag ? lagCtx.targetScratch : null
+  const bodyScratch = useLag ? lagCtx.bodyScratch : null
+  if (useLag) {
+    origin.x = p.x
+    origin.y = p.y + BODY_CENTER_Y
+    origin.z = p.z
+    lagCtx.hasHitPos = false
+  }
+  const v = useLag
+    ? writeDirection(p.yaw, p.pitch, lagCtx.dirScratch)
+    : direction(p.yaw, p.pitch)
   let best = null
+  let bestX = 0
+  let bestY = 0
+  let bestZ = 0
   for (const q of state.players) {
     if (!q || q.vacant || q.team === p.team || q.hp <= 0 || q.invuln) continue
-    const body = center(q)
+    let ty = q.y, thy = HEAD_CENTER_Y
+    let body
+    if (useLag) {
+      if (!resolveTargetForHit(lagCtx, q, targetOut)) continue
+      ty = targetOut.y
+      thy = targetOut.headY
+      bodyScratch.x = targetOut.x
+      bodyScratch.y = targetOut.y + targetOut.centerY
+      bodyScratch.z = targetOut.z
+      body = bodyScratch
+    } else {
+      body = center(q)
+    }
     const dx = body.x - origin.x
     const dy = body.y - origin.y
     const dz = body.z - origin.z
@@ -85,19 +193,30 @@ export function traceSniper(state, p, reach) {
     const d = Math.hypot(dx, dy, dz)
     if (d > reach) continue
     const perp2 = d * d - along * along
-    const bodyTol = 1.55 + d * 0.0045
+    const bodyTol = SNIPER_BODY_BASE_TOL + d * SNIPER_BODY_DIST_TOL
     if (perp2 > bodyTol * bodyTol) continue
     if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
     // Check head / upper-torso crit center (y + 2.25 vs body y + 1.6)
-    const headDy = (q.y + 2.25) - origin.y
+    const headDy = (ty + thy) - origin.y
     const headAlong = dx * v.x + headDy * v.y + dz * v.z
     const headD2 = dx * dx + headDy * headDy + dz * dz
     const headPerp2 = Math.max(0, headD2 - headAlong * headAlong)
-    const critTol = 0.78 + d * 0.00095
+    const critTol = SNIPER_CRIT_BASE_TOL + d * SNIPER_CRIT_DIST_TOL
     const crit = headAlong > 0 && headPerp2 <= critTol * critTol
     if (!best || d < best.distance) {
       best = { target: q, distance: d, crit }
+      if (useLag) {
+        bestX = body.x
+        bestY = body.y
+        bestZ = body.z
+      }
     }
+  }
+  if (useLag && best) {
+    lagCtx.hasHitPos = true
+    lagCtx.hitX = bestX
+    lagCtx.hitY = bestY
+    lagCtx.hitZ = bestZ
   }
   return best
 }

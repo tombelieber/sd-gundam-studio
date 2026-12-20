@@ -1,5 +1,6 @@
 import { arsenal } from './arsenal.mjs'
 import { clashSite } from './clash-site.mjs'
+import { createLagQuery, resolveTargetForHit } from './lag-comp.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
 import { center, face, impact, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
@@ -84,9 +85,9 @@ function pulse(state, p) {
   emit(state, 'heal', p, p, center(p), { amount: total })
 }
 
-function salvo(state, p, g, spec) {
+function salvo(state, p, g, spec, lagCtx) {
   const remote = p.weapon === 6
-  const targets = sector(state, p, spec.range, remote ? .68 : .93)
+  const targets = sector(state, p, spec.range, remote ? .68 : .93, lagCtx)
   targets.length = Math.min(remote ? 8 : 1, targets.length)
   const origin = center(p)
   if (!targets.length) {
@@ -101,38 +102,52 @@ function salvo(state, p, g, spec) {
   const hits = targets.map((q, i) => {
     const beams = Math.floor((8 + targets.length - 1 - i) / targets.length)
     const power = remote ? spec.power * beams / 8 : spec.power
-    const at=center(q), hit=bodyBetween(state,origin,at,state.time+spec.flight)
+    let at
+    if (lagCtx && resolveTargetForHit(lagCtx, q, lagCtx.targetScratch)) {
+      at = { x: lagCtx.targetScratch.x, y: lagCtx.targetScratch.y + lagCtx.targetScratch.centerY, z: lagCtx.targetScratch.z }
+    } else {
+      at = center(q)
+    }
+    const hit=bodyBetween(state,origin,at,state.time+spec.flight)
     emit(state, 'missile', p, hit ? null : q, hit ? {x:hit.x,y:hit.y,z:hit.z} : at, { weapon: p.weapon })
     return { p, q, power, weapon: p.weapon, origin }
   })
   g.salvo = { hits, time: state.time + spec.flight }
 }
 
-function skill(state, p, g, spec) {
+function skill(state, p, g, spec, lagCtx) {
   p.skill = cooldowns[p.role]
   if (p.role === 2) pulse(state, p)
   else if (p.role === 1) {
     p.shield = 4
     emit(state, 'shield', p, p, center(p))
-  } else salvo(state, p, g, spec)
+  } else salvo(state, p, g, spec, lagCtx)
 }
 
-function saber(state, p, g, strikes, spec, combo, impacts) {
-  const q = sector(state, p, spec.range, .38)[0]
+function saber(state, p, g, strikes, spec, combo, impacts, lagCtx) {
+  const q = sector(state, p, spec.range, .38, lagCtx)[0]
   g.combo = combo
   g.chain = .75
   if (combo === 3) g.cooldown = .62
+  let targetPose = null
   if (q) {
-    face(p, q)
-    const d = range(p, q)
+    if (lagCtx && resolveTargetForHit(lagCtx, q, lagCtx.targetScratch)) {
+      targetPose = lagCtx.targetScratch
+    }
+    const aimAt = targetPose ?? q
+    face(p, aimAt)
+    const d = range(p, aimAt)
     if (d > 2.45 && p.boost >= 5) {
       p.boost -= 5
       const scale = (d - 2.45) / d
-      displace(p, (q.x - p.x) * scale, (q.z - p.z) * scale, (q.y - p.y) * scale, state.damageChunks, state.airspace)
+      displace(p, (aimAt.x - p.x) * scale, (aimAt.z - p.z) * scale, (aimAt.y - p.y) * scale, state.damageChunks, state.airspace)
     }
   }
-  let hit = q && range(p, q) <= 4.6 && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace) ? q : null
-  let at = hit ? center(hit) : impact(p, 4, state.damageChunks, state.airspace)
+  const hitCenter = q
+    ? (targetPose ? { x: targetPose.x, y: targetPose.y + targetPose.centerY, z: targetPose.z } : center(q))
+    : null
+  let hit = q && range(p, targetPose ?? q) <= 4.6 && !blocked(center(p), hitCenter, 0, state.damageChunks, state.airspace) ? q : null
+  let at = hit ? hitCenter : impact(p, 4, state.damageChunks, state.airspace)
   const stop=contact(state, impacts, p, 1, center(p), at, 1, combo, !!hit)
   if (stop) { at=stop; hit=null }
   emit(state, 'slash', p, hit, at, { weapon: 1, combo })
@@ -153,20 +168,23 @@ function impulse(p, from, to, force, launch = false) {
   v.launch ||= launch
 }
 
-function guns(state, p, g, strikes, spec, impacts, scoped = false) {
+function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null) {
   const weapon = p.weapon
   const origin = center(p)
   const reach = scoped ? SNIPER_SCOPED_RANGE : spec.range
+  if (lagCtx) lagCtx.hasHitPos = false
   let q = null
   let crit = false
   if (scoped) {
-    const hit = traceSniper(state, p, reach)
+    const hit = traceSniper(state, p, reach, lagCtx)
     q = hit?.target ?? null
     crit = Boolean(hit?.crit)
   } else {
-    q = trace(state, p, reach)
+    q = trace(state, p, reach, lagCtx)
   }
-  let at = q ? center(q) : impact(p, reach, state.damageChunks, state.airspace)
+  let at = q
+    ? (lagCtx?.hasHitPos ? { x: lagCtx.hitX, y: lagCtx.hitY, z: lagCtx.hitZ } : center(q))
+    : impact(p, reach, state.damageChunks, state.airspace)
   const stop=contact(state, impacts, p, weapon, origin, at, 1, 1, !!q)
   if (stop) { at=stop; q=null; crit=false }
   const s = sniperStateOf(p, true)
@@ -194,7 +212,13 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false) {
       z: at.z + (origin.z - at.z) * .001 }
     for (const other of state.players) {
       if (other === q || other.team === p.team || !other.hp || other.invuln) continue
-      const to = center(other)
+      let to
+      if (lagCtx) {
+        if (!resolveTargetForHit(lagCtx, other, lagCtx.targetScratch)) continue
+        to = { x: lagCtx.targetScratch.x, y: lagCtx.targetScratch.y + lagCtx.targetScratch.centerY, z: lagCtx.targetScratch.z }
+      } else {
+        to = center(other)
+      }
       const d = range(at, to)
       if (d >= 7 || blocked(origin, to, 0, state.damageChunks, state.airspace) || blocked(near, to, 0, state.damageChunks, state.airspace)) continue
       if (bodyBetween(state,origin,to)) continue
@@ -204,9 +228,9 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false) {
   if (weapon === 7 || weapon === 8) impulse(p, at, origin, weapon === 7 ? .65 : 1.2)
 }
 
-function burst(state, p, strikes, spec, impacts) {
+function burst(state, p, strikes, spec, impacts, lagCtx) {
   p.sp = 0
-  const targets = sector(state, p, spec.range, .48)
+  const targets = sector(state, p, spec.range, .48, lagCtx)
   if (targets.length > 12) targets.length = 12
   if (!targets.length) {
     const at = impact(p, spec.range, state.damageChunks, state.airspace)
@@ -214,7 +238,14 @@ function burst(state, p, strikes, spec, impacts) {
     emit(state, 'burst', p, null, end ?? at, { weapon: 4 })
   }
   for (const q of targets) {
-    const origin=center(p), at=center(q)
+    const origin=center(p)
+    let at
+    if (lagCtx) {
+      if (!resolveTargetForHit(lagCtx, q, lagCtx.targetScratch)) continue
+      at = { x: lagCtx.targetScratch.x, y: lagCtx.targetScratch.y + lagCtx.targetScratch.centerY, z: lagCtx.targetScratch.z }
+    } else {
+      at = center(q)
+    }
     const stop=contact(state,impacts,p,4,origin,at,1,1,true)
     emit(state, 'burst', p, stop ? null : q, stop ?? at, { weapon: 4 })
     if (!stop) strikes.push({ p, q, power: spec.power, origin, weapon: 4 })
@@ -322,12 +353,20 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
   g.cooldown = scopedShot ? SNIPER_SCOPED_RECOVERY : spec.recovery
   p.ammo -= spec.cost
   if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
+  const lagCtx = state.lagComp && !p.bot
+    ? createLagQuery(
+        state.lagComp,
+        p.id,
+        input,
+        Number.isFinite(state.lagCompNowMs) ? state.lagCompNowMs : state.time * 1000
+      )
+    : null
   switch (weapon) {
-    case 1: saber(state, p, g, strikes, spec, combo, impacts); break
-    case 3: skill(state, p, g, spec); break
-    case 4: burst(state, p, strikes, spec, impacts); break
-    case 6: salvo(state, p, g, spec); break
-    default: guns(state, p, g, strikes, spec, impacts, scopedShot)
+    case 1: saber(state, p, g, strikes, spec, combo, impacts, lagCtx); break
+    case 3: skill(state, p, g, spec, lagCtx); break
+    case 4: burst(state, p, strikes, spec, impacts, lagCtx); break
+    case 6: salvo(state, p, g, spec, lagCtx); break
+    default: guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx)
   }
 }
 
