@@ -367,6 +367,14 @@ export const JA_DICT = {
   'Nearby worlds are full. Try again or create a friend room.': '近隣ワールドが満員です。再試行するかフレンド部屋を作成してください。',
   'The server took too long to respond.': 'サーバーの応答がタイムアウトしました。',
   'Reload this page for the latest version.': '最新版を読み込むためページを再読み込みしてください。',
+  'Connection unstable (packet burst). Try again.': '通信が不安定でした。もう一度お試しください。',
+  'Your network fell behind the server. Try again.': '通信速度が低下しました。接続を確認して再試行してください。',
+  'Server is undergoing brief maintenance. Try again shortly.': 'サーバーは一時メンテナンス中です。少ししてからお試しください。',
+  'You were removed from the room.': 'ルームから退出されました。',
+  'Server is busy right now. Try again in a moment.': 'サーバーが混雑しています。少ししてから再試行してください。',
+  'Waiting for network…': 'ネットワーク復旧待ち…',
+  'Reconnected': '再接続しました',
+  'Connection restored': '接続が復旧しました',
   'No connection to the arena. You can still practise or fly offline.': 'サーバーに接続できません。オフラインで練習戦やソロ飛行を楽しめます。',
 
   // HUD & Flight Map & Touch

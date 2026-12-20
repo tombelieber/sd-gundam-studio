@@ -295,5 +295,13 @@ export const TH_DICT = {
   'Add to Home Screen': 'เพิ่มไปยังหน้าจอโฮม',
   'Add to Dock': 'เพิ่มไปยัง Dock',
   'Install': 'ติดตั้ง',
-  'Platform': 'อุปกรณ์'
+  'Platform': 'อุปกรณ์',
+  'Connection unstable (packet burst). Try again.': 'การเชื่อมต่อไม่เสถียร กรุณาลองใหม่อีกครั้ง',
+  'Your network fell behind the server. Try again.': 'เครือข่ายช้าเกินไป กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่',
+  'Server is undergoing brief maintenance. Try again shortly.': 'เซิร์ฟเวอร์กำลังปรับปรุงชั่วคราว กรุณาลองใหม่ในอีกสักครู่',
+  'You were removed from the room.': 'คุณถูกนำออกจากห้องแล้ว',
+  'Server is busy right now. Try again in a moment.': 'เซิร์ฟเวอร์กำลังหนาแน่น กรุณาลองใหม่ในอีกสักครู่',
+  'Waiting for network…': 'กำลังรอเครือข่ายกลับมา…',
+  'Reconnected': 'เชื่อมต่อใหม่แล้ว',
+  'Connection restored': 'กู้คืนการเชื่อมต่อแล้ว'
 }

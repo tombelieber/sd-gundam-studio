@@ -300,5 +300,13 @@ export const KO_DICT = {
   'Add to Home Screen': '홈 화면에 추가',
   'Add to Dock': 'Dock에 추가',
   'Install': '설치',
-  'Platform': '기기'
+  'Platform': '기기',
+  'Connection unstable (packet burst). Try again.': '네트워크가 불안정합니다. 다시 시도해 주세요.',
+  'Your network fell behind the server. Try again.': '네트워크 속도가 느립니다. 연결을 확인하고 다시 시도해 주세요.',
+  'Server is undergoing brief maintenance. Try again shortly.': '서버가 잠시 점검 중입니다. 잠시 후 다시 시도해 주세요.',
+  'You were removed from the room.': '방에서 퇴장되었습니다.',
+  'Server is busy right now. Try again in a moment.': '서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.',
+  'Waiting for network…': '네트워크 복구 대기 중…',
+  'Reconnected': '재연결 완료',
+  'Connection restored': '연결이 복구되었습니다'
 }

@@ -19,6 +19,7 @@ import {stops as flightStops} from './flight-stops.mjs'
 import {EMOTE_DURATION_MS} from './network-wire.mjs'
 import {scoreboard} from './scoreboard.mjs'
 import {connect} from './net.mjs'
+import {createReconnectController,isRecoverableDisconnect} from './network-reconnect.mjs'
 import {cachedRegionProbe,probeRegions} from './region-probe.mjs'
 import {isFlight,isPublicRoom} from './network-admission.mjs'
 import {roomMode} from './battle-modes.mjs'
@@ -56,12 +57,13 @@ const telemetry=createTelemetryClient(profiler)
 const analytics=createAnalyticsClient()
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
-const modeCodeOf=cur=>!cur?0:cur.link?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
+const modeCodeOf=cur=>!cur?0:cur.mode==='online'?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
 const sessionModeName=cur=>{
   if(!cur)return 'unknown'
-  if(cur.link){
+  if(cur.mode==='online'){
     const s=cur.state
-    return s?.shared?(s.pvp?'pvp':'flight'):(s?.clash?'clash':s?.relay?'relay':'deck')
+    if(s)return s.shared?(s.pvp?'pvp':'flight'):(s.clash?'clash':s.relay?'relay':'deck')
+    return analyticsMode(roomMode(cur.room))
   }
   return cur.mode==='flight'?'solo_flight':(cur.mode||'practice')
 }
@@ -70,21 +72,41 @@ const analyticsMode=m=>m===true?'relay':m===false?'deck':String(m||'unknown')
 function sanitizeReason(reason){
   return String(reason||'unknown').slice(0,48).replace(/[^A-Za-z0-9._:-]/g,'_')||'unknown'
 }
-function emitSessionSummary(cur,reason,flushNow=false){
+function emitSessionSummary(cur,reason,flushNow=false,disconnectReason=null){
   if(!cur||!cur.entered||cur.summarySent)return
   cur.summarySent=true
   const rep=profiler.report()
-  analytics.track('session_summary',{
+  const props={
     mode:sessionModeName(cur),
-    multiplayer:!!cur.link,
+    multiplayer:cur.mode==='online',
     guest:Boolean(cur.guest),
     play_sec:Math.max(0,Math.min(86400,Math.round(cur.activeSec||0))),
     room_peak_players:Math.max(0,Math.min(100,cur.peakPlayers||1)),
     actions:Math.max(0,Math.min(10000,cur.actions||0)),
     had_freeze:(rep.freezes120??0)>0,
     leave_reason:sanitizeReason(reason)
-  })
+  }
+  if(disconnectReason)props.disconnect_reason=sanitizeReason(disconnectReason)
+  if(cur.reconnectCount>0)props.reconnect_count=Math.min(999,cur.reconnectCount)
+  analytics.track('session_summary',props)
   if(flushNow)analytics.flush()
+}
+function setReconnectUi(state){
+  const box=el('reconnecting')
+  if(!box)return
+  if(!state?.active){
+    box.hidden=true
+    return
+  }
+  const label=el('reconnectLabel')
+  const cancel=el('reconnectCancel')
+  if(label){
+    label.textContent=state.waitingOnline
+      ?t('Waiting for network…','等待網絡恢復…')
+      :t(`Reconnecting… (${state.attempt}/${state.maxAttempts})`,`重新連線中… (${state.attempt}/${state.maxAttempts})`)
+  }
+  if(cancel)cancel.textContent=t('Cancel','取消')
+  box.hidden=false
 }
 const roomMeta=()=>{
   if(!session?.link)return null
@@ -395,9 +417,17 @@ function transmit(cur,input){
   if(seq&&!cur.paused)cur.shots.sent(seq,input)
 }
 function disconnect(){
+  setReconnectUi(null)
+  session?.reconnector?.cancel()
   session?.shots?.close()
   session?.abort.abort()
+  session?.pendingLink?.close()
   session?.link?.close()
+  if(session){
+    session.pendingLink=null
+    session.link=null
+    session.reconnecting=false
+  }
   mapPointers.clear()
   mapZoom.closeMap()
   hudCanvas.classList.remove('map-open','map-dragging','map-hover-btn')
@@ -544,7 +574,8 @@ async function launch(mode,room,account,target){
   diagnostics.clean=false
   sound.unlock()
   const current=session={mode,room,target:target||null,id:0,guest:Boolean(account?.guest),accountName:account?.name||'',abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
-    notifiedOvertime:false,activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null}
+    notifiedOvertime:false,activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null,
+    reconnectCount:0,reconnecting:false,pendingLink:null,reconnector:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
     join(current.state,0,opts.role,opts.name)
@@ -552,9 +583,13 @@ async function launch(mode,room,account,target){
     return
   }
   ui.connecting(room)
-  function lost(reason){
+  let activeRegion=target?.region||cachedRegionProbe()?.best||''
+  let activeSlot=Number.isInteger(target?.slotIndex)?target.slotIndex:null
+
+  function fatalLost(reason){
     if(session!==current||current.abort.signal.aborted)return
-    if(current.entered)emitSessionSummary(current,'disconnect',true)
+    setReconnectUi(null)
+    if(current.entered)emitSessionSummary(current,'disconnect',true,reason)
     else{
       analytics.track('room_join_failed',{
         mode:analyticsMode(roomMode(room)),
@@ -572,17 +607,44 @@ async function launch(mode,room,account,target){
     ui.disconnected(reason,room)
     menu.recheck()
   }
-  try{
-    let region=target?.region||cachedRegionProbe()?.best
-    const slot=Number.isInteger(target?.slotIndex)?target.slotIndex:null
-    if(!region&&isFlight(room)&&isPublicRoom(room)){
-      region=(await Promise.race([
-        probeRegions().catch(()=>null),
-        new Promise(resolve=>setTimeout(()=>resolve(null),350))
-      ]))?.best
+
+  function openOnlineSocket({isReconnect=false,dropSlot=false,attempt=0,initialReason='',signal=current.abort.signal}={}){
+    let socketApi=null
+    let settled=false
+    let resolveFirst,rejectFirst
+    const firstFrame=new Promise((resolve,reject)=>{resolveFirst=resolve;rejectFirst=reject})
+    const useSlot=dropSlot?null:activeSlot
+    const onSocketClose=reason=>{
+      if(session!==current||current.abort.signal.aborted||current.finished)return
+      if(!settled){
+        settled=true
+        if(current.pendingLink===socketApi)current.pendingLink=null
+        rejectFirst(Error(reason||'Connection lost'))
+        return
+      }
+      if(current.link!==socketApi)return
+      current.link=null
+      current.shots?.suspend()
+      sound.cancelShots()
+      if(current.entered&&isRecoverableDisconnect(reason)){
+        current.reconnecting=true
+        current.reconnector.start(reason)
+      }else{
+        fatalLost(reason)
+      }
     }
-    const link=await connect({
-      room,role:opts.role,binding:account.binding,region,slot,signal:current.abort.signal,onClose:lost,
+    const onAttemptAbort=()=>{
+      if(!settled){
+        settled=true
+        socketApi?.close()
+        if(current.pendingLink===socketApi)current.pendingLink=null
+        rejectFirst(Error('Connection cancelled'))
+      }
+    }
+    if(signal!==current.abort.signal)signal.addEventListener('abort',onAttemptAbort,{once:true})
+    connect({
+      room,role:opts.role,binding:account.binding,region:activeRegion||undefined,slot:useSlot,signal:current.abort.signal,
+      onClose:onSocketClose,
       onNotice(msg){
         if(current!==session||!msg)return
         const clean=String(msg).slice(0,160)
@@ -591,6 +653,7 @@ async function launch(mode,room,account,target){
       },
       onChat(msg){
         if(current!==session||current.abort.signal.aborted)return
+        if(socketApi&&current.link&&current.link!==socketApi)return
         roomChat.pushMessage({...msg,teamTone:msg.kind==='system'&&!(msg.pilotId>=0)?'neutral':chatTeamTone(msg.pilotId,msg.team)})
         if(msg.kind==='system'&&Number.isInteger(msg.occupied)&&current.entered){
           syncChatRoomStatus(current.state)
@@ -598,6 +661,7 @@ async function launch(mode,room,account,target){
       },
       onEmote(msg){
         if(current!==session||current.abort.signal.aborted)return
+        if(socketApi&&current.link&&current.link!==socketApi)return
         roomChat.pushEmote({...msg,teamTone:chatTeamTone(msg.pilotId,msg.team)})
         if(msg.pilotId!==current.id){
           const p=current.state?.players?.[msg.pilotId]
@@ -607,15 +671,60 @@ async function launch(mode,room,account,target){
         }
       },
       onReady(api){
-        if(current!==session||current.abort.signal.aborted)return
-        current.id=api.id
-        current.shots=shotResponse(api.id)
-        current.link=api
-        api.diagnostics(opts.diagnostics&&!document.hidden)
+        if(current!==session||current.abort.signal.aborted||signal.aborted){api.close();return}
+        socketApi=api
+        const info=api.worldInfo?.()
+        if(info?.region)activeRegion=info.region
+        if(Number.isInteger(info?.slot)&&info.slot>=1&&info.slot<=8)activeSlot=info.slot-1
+        if(isReconnect){
+          current.pendingLink=api
+        }else{
+          current.id=api.id
+          current.shots=shotResponse(api.id)
+          current.link=api
+          api.diagnostics(opts.diagnostics&&!document.hidden)
+        }
       },
       onFrame(frame,ack){
-        if(current!==session||current.abort.signal.aborted)return
+        if(current!==session||current.abort.signal.aborted||signal.aborted)return
         if(frame.shared)frame.airspace=current.airspace??=freeAirspace()
+        if(!settled){
+          settled=true
+          if(isReconnect){
+            if(!socketApi)return
+            current.id=socketApi.id
+            current.link=socketApi
+            current.pendingLink=null
+            current.reconnecting=false
+            current.shots?.close()
+            current.shots=shotResponse(socketApi.id)
+            current.frames=smoother()
+            current.events.length=0
+            current.reconnectCount=(current.reconnectCount||0)+1
+            socketApi.diagnostics(opts.diagnostics&&!document.hidden)
+            socketApi.sendShield?.(controls.passiveShield)
+            current.debrief.observe(frame,current.id)
+            current.shots?.receive(frame,ack)
+            current.frames.push(frame)
+            current.state=frame
+            syncChatRoomStatus(frame)
+            setReconnectUi(null)
+            toast(t('Reconnected','已重新連線'))
+            roomChat.pushSystem(t('Connection restored','連線已恢復'))
+            analytics.track('room_reconnected',{
+              mode:sessionModeName(current),
+              private_room:!isPublicRoom(room),
+              guest:Boolean(current.guest),
+              reason:sanitizeReason(initialReason),
+              attempt
+            })
+            analytics.flush()
+            resolveFirst(true)
+            return
+          }
+          resolveFirst(true)
+        }
+        if(socketApi&&current.link!==socketApi)return
         current.debrief.observe(frame,current.id)
         current.shots?.receive(frame,ack)
         current.frames.push(frame)
@@ -629,7 +738,7 @@ async function launch(mode,room,account,target){
             mode:frame.shared?(frame.pvp?'pvp':'flight'):(frame.clash?'clash':frame.relay?'relay':'deck'),
             private_room:!isPublicRoom(room),
             guest:Boolean(current.guest),
-            region:region||'auto'
+            region:activeRegion||'auto'
           })
           analytics.flush()
           enter()
@@ -641,9 +750,39 @@ async function launch(mode,room,account,target){
           }
         }
       }
+    }).catch(err=>{
+      if(!settled){
+        settled=true
+        rejectFirst(err)
+      }
     })
-    if(current!==session||current.abort.signal.aborted)return link.close()
-  }catch(error){lost(error?.message||'Connection failed')}
+    return firstFrame.finally(()=>{
+      if(signal!==current.abort.signal)signal.removeEventListener('abort',onAttemptAbort)
+    })
+  }
+
+  current.reconnector=createReconnectController({
+    signal:current.abort.signal,
+    attemptConnect:({attempt,dropSlot,initialReason,signal})=>
+      openOnlineSocket({isReconnect:true,dropSlot,attempt,initialReason,signal}),
+    onState:state=>{
+      if(session!==current||current.abort.signal.aborted)return
+      current.reconnecting=!!state.active
+      setReconnectUi(state)
+    },
+    onGiveUp:reason=>fatalLost(reason)
+  })
+
+  try{
+    if(!activeRegion&&isFlight(room)&&isPublicRoom(room)){
+      activeRegion=(await Promise.race([
+        probeRegions().catch(()=>null),
+        new Promise(resolve=>setTimeout(()=>resolve(null),350))
+      ]))?.best||''
+    }
+    if(current!==session||current.abort.signal.aborted)return
+    await openOnlineSocket({isReconnect:false})
+  }catch(error){fatalLost(error?.message||'Connection failed')}
 }
 
 function result(state,me){
@@ -664,6 +803,7 @@ function result(state,me){
 }
 el('again').onclick=()=>launch(session.mode,session.room)
 el('back').onclick=leave
+if(el('reconnectCancel'))el('reconnectCancel').onclick=leave
 
 addEventListener('popstate',()=>{
   if(session){
@@ -833,7 +973,7 @@ function battle(dt){
   if(cur.link){
     transmit(cur,input)
     cur.state=cur.frames.sample(dt,input,cur.id)
-  }else if(!cur.paused)step(cur.state,[input],dt)
+  }else if(cur.mode!=='online'&&!cur.paused)step(cur.state,[input],dt)
   const {state}=cur,me=pilot()
   const nowMs=performance.now()
   if(cur.localEmote){
@@ -882,7 +1022,7 @@ function battle(dt){
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield)
   controls.aimScale=game.scope?.sensitivityScale??1
-  if(opts.diagnostics&&view?.events.length)cur.link.feedback(view.events)
+  if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
@@ -896,7 +1036,7 @@ function battle(dt){
       analytics.track('play_milestone',{
         milestone:'engaged_60s',
         mode:sessionModeName(cur),
-        multiplayer:!!cur.link,
+        multiplayer:cur.mode==='online',
         room_players:Math.max(1,Math.min(100,cur.peakPlayers||1)),
         smooth
       })

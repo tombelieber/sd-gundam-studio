@@ -57,7 +57,7 @@ export async function connect({
       }
     }
     let edgeColo = '', worldRegion = '', worldSlot = null
-    let myCountry = '', myPassiveShield = 0
+    let myCountry = '', myPassiveShield = 0, serverSocial = false
     let hardCap = capacity, softCap = capacity, followCode = null
     let damageChunks = []
     let lastState = null
@@ -72,6 +72,8 @@ export async function connect({
     const cmdBuf = binary || flight ? new ArrayBuffer(BINARY_CMD_BYTES) : null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
     let lastFrame = performance.now()
+    let lastActivity = lastFrame
+    let resumeGraceUntil = 0
     let rtt = 0
 
     function rosterSnapshot() {
@@ -173,14 +175,14 @@ export async function connect({
     }
 
     function sendPing() {
-      if (!active || id === -1 || socket.readyState !== 1 || socket.bufferedAmount > 8192) return
+      if (!active || !serverSocial || id === -1 || socket.readyState !== 1 || socket.bufferedAmount > 8192) return
       const now = Math.round(performance.now())
       const reported = rtt > 0 ? clampPing(rtt) : null
       socket.send(JSON.stringify(reported !== null ? ['ping', now, reported] : ['ping', now]))
     }
 
     function sendChat(text) {
-      if (!active || id === -1 || socket.readyState !== 1) return false
+      if (!active || !serverSocial || id === -1 || socket.readyState !== 1) return false
       const clean = sanitizeChatText(text)
       if (!clean) return false
       socket.send(JSON.stringify(['chat', clean]))
@@ -188,7 +190,7 @@ export async function connect({
     }
 
     function sendEmote(emoteId, extra) {
-      if (!active || id === -1 || socket.readyState !== 1) return false
+      if (!active || !serverSocial || id === -1 || socket.readyState !== 1) return false
       if (!isValidEmote(emoteId)) return false
       const cleanExtra = sanitizeEmoteExtra(emoteId, extra)
       socket.send(JSON.stringify(cleanExtra ? ['emote', emoteId, cleanExtra] : ['emote', emoteId]))
@@ -200,7 +202,7 @@ export async function connect({
       myPassiveShield = clean
       const existing = rosterMeta.get(id)
       if (existing) existing.passiveShield = clean
-      if (!active || id === -1 || socket.readyState !== 1) return false
+      if (!active || !serverSocial || id === -1 || socket.readyState !== 1) return false
       socket.send(JSON.stringify(['shield', clean]))
       return true
     }
@@ -211,7 +213,13 @@ export async function connect({
     function onVisibility() {
       if (!active || id === -1 || socket.readyState !== 1) return
       if (!isHidden()) {
+        // Grant a foreground grace window before evaluating watchdog so
+        // returning from a >6s background pause never self-kills a live socket
+        // ahead of queued WebSocket frames.
+        const now = performance.now()
+        resumeGraceUntil = Math.max(resumeGraceUntil, now + 6000)
         send(lastPose)
+        sendPing()
         clearTimeout(timeout)
         watchdog()
       }
@@ -241,8 +249,9 @@ export async function connect({
     const abort = () => finish()
     signal?.addEventListener('abort', abort, {once: true})
     function watchdog() {
-      const limit = isHidden() ? 20000 : 6000
-      const wait = limit - (performance.now() - lastFrame)
+      const now = performance.now()
+      const limit = isHidden() ? (flight ? 25000 : 15000) : 12000
+      const wait = Math.max(limit - (now - lastActivity), resumeGraceUntil - now)
       if (wait <= 0) finish('Connection timed out')
       else timeout = setTimeout(watchdog, wait)
     }
@@ -309,23 +318,27 @@ export async function connect({
         return
       }
       if (ack === 'pong') {
+        lastActivity = performance.now()
         if (typeof body === 'number' && Number.isFinite(body)) {
-          const sample = performance.now() - body
+          const sample = lastActivity - body
           if (sample >= 0 && sample <= 9999) rtt = rtt ? rtt * .75 + sample * .25 : sample
         }
         return
       }
       if (ack === 'roster') {
-        if (Array.isArray(body)) applyRoster(body, performance.now())
+        lastActivity = performance.now()
+        if (Array.isArray(body)) applyRoster(body, lastActivity)
         return
       }
       if (ack === 'chat') {
+        lastActivity = performance.now()
         if (body && typeof body === 'object' && (typeof body.text === 'string' || typeof body.event === 'string')) onChat?.(body)
         return
       }
       if (ack === 'emote') {
+        lastActivity = performance.now()
         if (body && typeof body === 'object' && isValidEmote(body.emoteId) && Number.isInteger(body.pilotId)) {
-          const now = performance.now()
+          const now = lastActivity
           const durationMs = Number.isFinite(body.durationMs) && body.durationMs > 0
             ? Math.min(10000, body.durationMs)
             : EMOTE_DURATION_MS
@@ -350,10 +363,13 @@ export async function connect({
         if (!sameLogin(binding, actual)) return finish('Sign in again')
         clearTimeout(timeout)
         lastFrame = performance.now()
+        lastActivity = lastFrame
         watchdog()
         id = body
         edgeColo = edgeCode(extra)
         myCountry = coloToCountry(edgeColo) || 'HK'
+        serverSocial = Boolean(meta && typeof meta === 'object' &&
+          (meta.social === true || typeof meta.country === 'string' || Array.isArray(meta.roster)))
         if (meta && typeof meta === 'object') {
           if (Number.isInteger(meta.hard) && meta.hard >= capacity && meta.hard <= flightCapacity) hardCap = meta.hard
           if (Number.isInteger(meta.soft) && meta.soft >= 1 && meta.soft <= hardCap) softCap = meta.soft
@@ -371,13 +387,18 @@ export async function connect({
           })
         }
         keepaliveTimer = setInterval(() => {
-          if (active && isHidden() && socket.readyState === 1) send(lastPose)
+          if (active && isHidden() && socket.readyState === 1) {
+            send(lastPose)
+            sendPing()
+          }
         }, 4500)
         keepaliveTimer.unref?.()
-        pingInitTimer = setTimeout(sendPing, 80)
-        pingInitTimer.unref?.()
-        pingTimer = setInterval(sendPing, 2000)
-        pingTimer.unref?.()
+        if (serverSocial) {
+          pingInitTimer = setTimeout(sendPing, 40)
+          pingInitTimer.unref?.()
+          pingTimer = setInterval(sendPing, 2000)
+          pingTimer.unref?.()
+        }
         const api = {
           room, id, send, sendChat, sendEmote, sendShield,
           country: () => myCountry, roster: rosterSnapshot,
@@ -388,6 +409,7 @@ export async function connect({
         return
       }
       lastFrame = performance.now()
+      lastActivity = lastFrame
       monitor?.packet(lastFrame, frame.time, sent.get(ack), socket.bufferedAmount)
       if (sent.has(ack)) {
         const sample = lastFrame - sent.get(ack)

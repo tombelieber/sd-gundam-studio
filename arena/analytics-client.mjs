@@ -9,6 +9,7 @@ const ALLOWED = new Set([
   'auth_failed',
   'room_joined',
   'room_join_failed',
+  'room_reconnected',
   'play_milestone',
   'session_summary',
   'invite_copied',

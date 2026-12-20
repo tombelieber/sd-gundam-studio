@@ -73,6 +73,11 @@ function translateDynamic(en, zh, code) {
     if (code === 'ko') return `최고 기록 ${m[1]}`
     if (code === 'th') return `สถิติดีสุด ${m[1]}`
   }
+  if ((m = en.match(/^Reconnecting… \((\d+\/\d+)\)$/))) {
+    if (code === 'ja') return `再接続中… (${m[1]})`
+    if (code === 'ko') return `재연결 중… (${m[1]})`
+    if (code === 'th') return `กำลังเชื่อมต่อใหม่… (${m[1]})`
+  }
   return null
 }
 

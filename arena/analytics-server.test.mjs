@@ -377,3 +377,34 @@ test('SOTA telemetry automatically captures CF edge geo, real $ip, navigator.lan
   assert.equal(noIpProps.$browser_language, 'ko-KR')
   assert.equal(noIpProps.$browser_language_prefix, 'ko')
 })
+
+test('validateAnalyticsBatch accepts room_reconnected and session_summary disconnect_reason/reconnect_count', () => {
+  const now = Date.now()
+  const ok = validateAnalyticsBatch({
+    visitId,
+    qa: false,
+    events: [
+      {
+        id: eventId,
+        event: 'room_reconnected',
+        ts: now,
+        properties: {mode: 'pvp', private_room: false, guest: false, reason: 'Connection_lost', attempt: 1}
+      },
+      {
+        id: eventId,
+        event: 'session_summary',
+        ts: now,
+        properties: {
+          mode: 'pvp', multiplayer: true, play_sec: 120, room_peak_players: 8, actions: 40,
+          had_freeze: false, leave_reason: 'disconnect', disconnect_reason: 'Connection_timed_out', reconnect_count: 2
+        }
+      }
+    ]
+  }, now)
+  assert.ok(ok)
+  assert.equal(ok.events.length, 2)
+  assert.equal(ok.events[0].event, 'room_reconnected')
+  assert.equal(ok.events[0].properties.attempt, 1)
+  assert.equal(ok.events[1].properties.disconnect_reason, 'Connection_timed_out')
+  assert.equal(ok.events[1].properties.reconnect_count, 2)
+})

@@ -449,7 +449,14 @@ export function panel(options,actions,paths,analytics){
       'Match nearly over. Try again.':['That battle is ending. Try the next one.','呢場對戰即將完結，請加入下一場。'],
       'All matches are busy':['All public matches are full.','所有公開對戰已滿。'],
       'Connection timed out':['The server took too long to respond.','伺服器未有回應。'],
-      'Invalid pilot or outdated client':['Reload this page for the latest version.','請重新載入最新版本。']
+      'Invalid pilot or outdated client':['Reload this page for the latest version.','請重新載入最新版本。'],
+      'Incompatible arena version':['Reload this page for the latest version.','請重新載入最新版本。'],
+      'Input limit exceeded':['Connection unstable (packet burst). Try again.','網絡波動導致封包異常，請再試一次。'],
+      'Network too slow':['Your network fell behind the server. Try again.','網絡速度過慢，請檢查連線後再試。'],
+      'Server maintenance':['Server is undergoing brief maintenance. Try again shortly.','伺服器正在短暫維護，請稍後再試。'],
+      'Removed by GM':['You were removed from the room.','你已被移出房間。'],
+      'Server busy. Try again.':['Server is busy right now. Try again in a moment.','伺服器暫時繁忙，請稍後再試。'],
+      'Server temporarily unavailable. Try again.':['Server is busy right now. Try again in a moment.','伺服器暫時繁忙，請稍後再試。']
     }
     if(isFlight(room)){
       reasons['Room full']=['This world is full.','呢個世界已滿。']

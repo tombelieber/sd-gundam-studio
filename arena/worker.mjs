@@ -24,12 +24,20 @@ import {
 } from './network-wire.mjs'
 
 const roomsPerShard = 2
-const inputBurst = 60
+const inputBurst = 75
+const flightInputBurst = 180
 const inputsPerSecond = 48
+const controlBurst = 24
+const controlRate = 12
 const socialBurst = 4
 const socialRefillMs = 1500
+const staleSeatMs = 5000
 const lateReason = 'Match nearly over. Try again.'
 const outdatedReason = 'Invalid pilot or outdated client'
+const loggedDrops = new Set([
+  'Input limit exceeded', 'Invalid command', 'Invalid message',
+  'Network too slow', 'Connection timed out', 'Connection lost'
+])
 
 function wrapRoomsWithCountry(env, country) {
   const rooms = env.ROOMS
@@ -328,6 +336,7 @@ class MatchRoom {
     this.env = opts.env
     this.tick = this.flight ? flightTick : tick
     this.inputRate = this.flight ? 75 : inputsPerSecond
+    this.inputBurst = this.flight ? flightInputBurst : inputBurst
     this.onEmpty = onEmpty
     this.slots = Array(this.hardCap).fill(null)
     this.shardKey = opts.shardKey || ''
@@ -409,7 +418,7 @@ class MatchRoom {
     }
     const wire = JSON.stringify(['chat', msg])
     for (const s of this.slots) {
-      if (s && s.id !== -1) this.send(s, wire)
+      if (s && s.id !== -1 && s.social) this.send(s, wire)
     }
   }
 
@@ -434,7 +443,7 @@ class MatchRoom {
     }
     const wire = JSON.stringify(['emote', msg])
     for (const s of this.slots) {
-      if (s && s.id !== -1) this.send(s, wire)
+      if (s && s.id !== -1 && s.social) this.send(s, wire)
     }
   }
 
@@ -522,25 +531,61 @@ class MatchRoom {
     return this.softCap
   }
 
+  consumeInput(session, now) {
+    session.tokens = Math.min(this.inputBurst, session.tokens + Math.max(0, now - session.inputLast) * this.inputRate / 1000) - 1
+    session.inputLast = now
+    return session.tokens >= 0
+  }
+
+  consumeControl(session, now) {
+    const refilled = Math.min(controlBurst, session.controlTokens + Math.max(0, now - session.controlLast) * controlRate / 1000)
+    session.controlLast = now
+    if (refilled < 1) {
+      session.controlTokens = refilled
+      return false
+    }
+    session.controlTokens = refilled - 1
+    return true
+  }
+
   open(pilot, initial, country) {
-    for (const hold of this.sessions.values()) {
-      if (hold.pilot.id === pilot.id) return new Response(null, {status: 423})
+    const now = Date.now()
+    let replaced = false
+    for (const hold of [...this.sessions.values()]) {
+      if (hold.pilot.id !== pilot.id) continue
+      // Replace a half-open stale socket (silent >= 5s while live clients ping
+      // every 2-4.5s) so network handoffs reconnect immediately instead of 423.
+      if (now - hold.last >= staleSeatMs) {
+        this.drop(hold, 'Replaced by reconnect', {silent: true, replacing: true})
+        replaced = true
+        continue
+      }
+      return new Response(null, {status: 423})
+    }
+    const cleanupIfEmpty = () => {
+      if (replaced && !this.sessions.size) {
+        this.reportPresence(true)
+        this.onEmpty()
+      }
     }
     const occupied = this.sessions.size
     if (!canJoin(this.name, this.state, occupied, this.hardCap)) {
+      cleanupIfEmpty()
       return new Response(null, {status: 409, headers: {'X-Room-Full': 'hard'}})
     }
     const limit = this.admissionLimit(pilot)
     if (occupied >= limit) {
+      cleanupIfEmpty()
       return new Response(null, {status: 409, headers: {'X-Room-Full': 'soft'}})
     }
     if (this.openWorld && initial && !initial.openWorld) {
+      cleanupIfEmpty()
       return rejected(outdatedReason)
     }
     const [client, socket] = Object.values(new WebSocketPair())
-    const now = Date.now()
     const session = {
-      pilot, socket, id: -1, tokens: inputBurst, last: now, ack: 0,
+      pilot, socket, id: -1, tokens: this.inputBurst, inputLast: now,
+      controlTokens: controlBurst, controlLast: now, last: now, ack: 0,
       openWorld: !!initial?.openWorld, view: null,
       country: resolveCountry({country}, pilot.colo),
       ping: null, passiveShield: 0,
@@ -582,8 +627,20 @@ class MatchRoom {
   drop(session, reason = '', opts = {}) {
     if (!this.sessions.delete(session.socket)) return
     clearTimeout(session.handshake)
+    const now = Date.now()
+    if (loggedDrops.has(reason) && !opts.silent) {
+      const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'flight')
+        : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : 'deck'
+      console.warn({
+        event: 'battle_room_drop',
+        mode,
+        reason,
+        connectedSec: session.joinedAt ? Math.max(0, Math.round((now - session.joinedAt) / 1000)) : 0,
+        idleMs: Math.max(0, now - (session.last || now)),
+        tokens: Math.round(session.tokens ?? 0)
+      })
+    }
     if (session.id !== -1) {
-      const now = Date.now()
       const leavingTeam = this.state?.players?.[session.id]?.team ?? 0
       const matchRunning = this.state?.winner === null
       this.slots[session.id] = null
@@ -614,10 +671,12 @@ class MatchRoom {
         this.publishedDamage = []
       }
     }
-    if (!this.sessions.size) {
-      this.reportPresence(true)
-      this.onEmpty()
-    } else this.reportPresence(false)
+    if (!opts.replacing) {
+      if (!this.sessions.size) {
+        this.reportPresence(true)
+        this.onEmpty()
+      } else this.reportPresence(false)
+    }
     try {
       session.socket.close(reason ? 1008 : 1000, reason)
     } catch {
@@ -629,10 +688,9 @@ class MatchRoom {
     if (!this.sessions.has(session.socket)) return
     const now = Date.now()
     if (session.pilot.expiresAt <= now) return this.drop(session, 'Sign in again')
-    session.tokens = Math.min(inputBurst, session.tokens + (now - session.last) * this.inputRate / 1000) - 1
     session.last = now
-    if (session.tokens < 0) return this.drop(session, 'Input limit exceeded')
     if (typeof data !== 'string') {
+      if (!this.consumeInput(session, now)) return this.drop(session, 'Input limit exceeded')
       if (session.id === -1 || !(data instanceof ArrayBuffer || ArrayBuffer.isView(data)) ||
           data.byteLength !== BINARY_CMD_BYTES) {
         return this.drop(session, 'Input limit exceeded')
@@ -662,6 +720,7 @@ class MatchRoom {
     }
     // Client-requested full open-world resync after sequence gap.
     if (Array.isArray(value) && value.length === 1 && value[0] === 'resync' && this.interest && session.view) {
+      if (!this.consumeControl(session, now)) return
       this.interest.requestResync(session.view)
       return
     }
@@ -669,6 +728,7 @@ class MatchRoom {
     if ((Array.isArray(value) && value[0] === 'chat') ||
         (value && typeof value === 'object' && !Array.isArray(value) && value.type === 'chat')) {
       session.social = true
+      if (!this.consumeControl(session, now)) return
       this.handleChat(session, Array.isArray(value) ? value[1] : value.text, now)
       return
     }
@@ -676,6 +736,7 @@ class MatchRoom {
     if ((Array.isArray(value) && value[0] === 'emote') ||
         (value && typeof value === 'object' && !Array.isArray(value) && value.type === 'emote')) {
       session.social = true
+      if (!this.consumeControl(session, now)) return
       const emoteId = Array.isArray(value) ? value[1] : value.emoteId
       const extra = Array.isArray(value) ? value[2] : value.extra
       this.handleEmote(session, emoteId, extra, now)
@@ -686,6 +747,7 @@ class MatchRoom {
       const ts = typeof value[1] === 'number' && Number.isFinite(value[1]) ? value[1] : null
       if (ts === null) return
       session.social = true
+      if (!this.consumeControl(session, now)) return
       if (value.length === 3 && value[2] != null) {
         const ms = clampPing(value[2])
         if (ms !== null && ms !== session.ping) {
@@ -706,6 +768,7 @@ class MatchRoom {
     if (Array.isArray(value) && value[0] === 'rtt' && value.length === 2) {
       const ms = clampPing(value[1])
       session.social = true
+      if (!this.consumeControl(session, now)) return
       if (ms !== null && ms !== session.ping) {
         session.ping = ms
         this.rosterDirty = true
@@ -723,6 +786,7 @@ class MatchRoom {
     if (Array.isArray(value) && value[0] === 'shield' && value.length === 2) {
       const mask = Number.isInteger(value[1]) && value[1] >= 0 && value[1] <= 3 ? value[1] : 0
       session.social = true
+      if (!this.consumeControl(session, now)) return
       if (session.passiveShield !== mask) {
         session.passiveShield = mask
         this.broadcastRoster(now)
@@ -731,6 +795,7 @@ class MatchRoom {
     }
     // A new client still sends one hello so an old worker can accept it.
     if (session.echo != null && firstEcho(session, value)) return
+    if (!this.consumeInput(session, now)) return this.drop(session, 'Input limit exceeded')
     if (session.binary) return this.drop(session, 'Invalid command')
     const command = parseCommand(value)
     if (command) session.receipts.note(command)
@@ -771,6 +836,7 @@ class MatchRoom {
     const colo = ingressColo(pilot.colo)
     const parsedShard = isPublicRoom(this.name) ? parsePublicShard(this.shardKey) : null
     const readyMeta = {
+      social: true,
       country: session.country,
       roster: this.rosterEntries(now),
       ...(session.openWorld ? {
@@ -816,75 +882,86 @@ class MatchRoom {
   }
 
   run() {
-    const now = Date.now()
-    const idleLimit = this.flight ? 30000 : 12000
-    for (const s of this.sessions.values()) {
-      if (s.pilot.expiresAt <= now) this.drop(s, 'Sign in again')
-      else if (now - s.last > idleLimit) this.drop(s, 'Connection timed out')
-    }
-    if (!this.state) return
-    // Do not let a delayed timer create an unbounded simulation catch-up loop.
-    const stepMs = this.tick * 1000
-    let advanced = 0
-    while (now >= this.nextTick && advanced < 4) {
-      const inputs = this.slots.map(s => {
-        if (!s) return null
-        const input = s.controls.sample(now)
-        s.ack = input.seq
-        return input
-      })
-      const start = this.state.events.length
-      step(this.state, inputs, this.tick)
-      for (const s of this.slots) {
-        if (s) s.receipts.sample(inputs[s.id], this.state, s.id, start)
+    try {
+      const now = Date.now()
+      const idleLimit = this.flight ? 30000 : 12000
+      for (const s of this.sessions.values()) {
+        if (s.pilot.expiresAt <= now) this.drop(s, 'Sign in again')
+        else if (now - s.last > idleLimit) this.drop(s, 'Connection timed out')
       }
-      this.nextTick += stepMs
-      advanced++
-      if (this.state.winner !== null) break
-    }
-    if (this.nextTick <= now) this.nextTick = now + stepMs
-    if (advanced) {
-      if (this.ledger) {
-        const damaged = this.ledger.noteDamage(this.state.damageChunks, now)
-        const repaired = this.ledger.stepRepair(this.state, now)
-        if (damaged || repaired) this.schedulePersist()
-      }
-      const allowRepair = !!this.state.shared
-      const needLegacyBinary = !this.interest && this.slots.some(s => s?.binary)
-      const needInterest = !!this.interest && this.slots.some(s => s?.binary)
-      const needJson = this.slots.some(s => s && !s.binary)
-      const binary = needLegacyBinary
-        ? encodeBinaryFrame(this.state, undefined, damageChanges(this.state.damageChunks, this.publishedDamage, allowRepair))
-        : null
-      if (needInterest) this.interest.prepare(this.state)
-      const frames = needJson ? teamFrames(this.state, this.publishedDamage) : null
-      this.publishedDamage = this.state.damageChunks
-      const ended = this.state.winner !== null
-      if (ended && isPublicRoom(this.name)) {
-        for (const s of this.sessions.values()) if (s.id === -1) this.reject(s, lateReason)
-      }
-      for (const s of this.slots) {
-        if (!s) continue
-        if (s.binary && this.interest && s.view) {
-          const owFrame = this.interest.buildFrame(s.view, s.id, this.state)
-          if (owFrame) this.send(s, s.receipts.packet(owFrame, s.ack))
-        } else if (s.binary) {
-          this.send(s, s.receipts.packet(binary, s.ack))
-        } else {
-          const frame = frames[this.state.shared ? 0 : this.state.players[s.id].team]
-          this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
+      if (!this.state) return
+      // Do not let a delayed timer create an unbounded simulation catch-up loop.
+      const stepMs = this.tick * 1000
+      let advanced = 0
+      while (now >= this.nextTick && advanced < 4) {
+        const inputs = this.slots.map(s => {
+          if (!s) return null
+          const input = s.controls.sample(now)
+          s.ack = input.seq
+          return input
+        })
+        const start = this.state.events.length
+        step(this.state, inputs, this.tick)
+        for (const s of this.slots) {
+          if (s) s.receipts.sample(inputs[s.id], this.state, s.id, start)
         }
-        if (ended) this.drop(s, '', {silent: true})
+        this.nextTick += stepMs
+        advanced++
+        if (this.state.winner !== null) break
       }
-      if (this.state) this.state.events.length = 0
+      if (this.nextTick <= now) this.nextTick = now + stepMs
+      if (advanced) {
+        if (this.ledger) {
+          const damaged = this.ledger.noteDamage(this.state.damageChunks, now)
+          const repaired = this.ledger.stepRepair(this.state, now)
+          if (damaged || repaired) this.schedulePersist()
+        }
+        const allowRepair = !!this.state.shared
+        const needLegacyBinary = !this.interest && this.slots.some(s => s?.binary)
+        const needInterest = !!this.interest && this.slots.some(s => s?.binary)
+        const needJson = this.slots.some(s => s && !s.binary)
+        const binary = needLegacyBinary
+          ? encodeBinaryFrame(this.state, undefined, damageChanges(this.state.damageChunks, this.publishedDamage, allowRepair))
+          : null
+        if (needInterest) this.interest.prepare(this.state)
+        const frames = needJson ? teamFrames(this.state, this.publishedDamage) : null
+        this.publishedDamage = this.state.damageChunks
+        const ended = this.state.winner !== null
+        if (ended && isPublicRoom(this.name)) {
+          for (const s of this.sessions.values()) if (s.id === -1) this.reject(s, lateReason)
+        }
+        for (const s of this.slots) {
+          if (!s) continue
+          if (s.binary && this.interest && s.view) {
+            const owFrame = this.interest.buildFrame(s.view, s.id, this.state)
+            if (owFrame) this.send(s, s.receipts.packet(owFrame, s.ack))
+          } else if (s.binary) {
+            this.send(s, s.receipts.packet(binary, s.ack))
+          } else {
+            const frame = frames[this.state.shared ? 0 : this.state.players[s.id].team]
+            this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
+          }
+          if (ended) this.drop(s, '', {silent: true})
+        }
+        if (this.state) this.state.events.length = 0
+      }
+      if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
+        this.broadcastRoster(now)
+      }
+      if (this.sessions.size > 0 && now - this.lastPresenceAt >= 60_000) {
+        this.reportPresence(false)
+      }
+    } catch (err) {
+      console.error({
+        event: 'match_room_tick_error',
+        room: this.name.slice(0, 32),
+        name: String(err?.name || 'Error').slice(0, 48),
+        message: String(err?.message || err).slice(0, 160)
+      })
+      if (this.nextTick <= Date.now()) this.nextTick = Date.now() + this.tick * 1000
+    } finally {
+      if (this.state) this.schedule()
     }
-    if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
-      this.broadcastRoster(now)
-    }
-    if (this.sessions.size > 0 && now - this.lastPresenceAt >= 60_000) {
-      this.reportPresence(false)
-    }
-    if (this.state) this.schedule()
   }
 
   send(session, value) {

@@ -965,6 +965,8 @@ test('BattleRoom captures cf.country + colo fallback, replicates per-pilot ping/
   const lateJp = lateRoster.find(r => r[0] === jp.packets[0][1])
   assert.equal(lateJp[4], 'hello')
   assert.ok(lateJp[5] > 0 && lateJp[5] <= 2800)
+  // Opt late joiner into social updates before asserting broadcast delivery
+  late.input(['ping', 1235])
 
   // Rate limit on emotes (4 burst / 1.5s refill)
   hk.input(['emote', 'hello'])
@@ -1299,4 +1301,101 @@ test('net.mjs forwards structured system room-state chat events without text pro
   assert.equal(chats.length, 1)
   assert.equal(chats[0].event, 'join')
   assert.equal(chats[0].name, 'Kira')
+})
+
+test('BattleRoom shields legacy non-social sockets from chat/emote, replaces stale zombie seats, and tolerates 60Hz TCP bursts', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 400000})
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+      this.headers = new Headers(init?.headers)
+    }
+  }
+  class BinaryAwareSocket {
+    events = {}
+    packets = []
+    bufferedAmount = 0
+    accept() {}
+    addEventListener(name, fn) { this.events[name] = fn }
+    send(data) { this.packets.push(typeof data === 'string' ? JSON.parse(data) : data) }
+    close(code, reason) { this.reason = reason }
+    input(data) { this.events.message({data: typeof data === 'string' || ArrayBuffer.isView(data) || data instanceof ArrayBuffer ? data : JSON.stringify(data)}) }
+    leave() { this.events.close() }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new BinaryAwareSocket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+  })
+
+  const {encodeBinaryCommand} = await import('./network-binary.mjs')
+  const shards = new Map()
+  let next = 0
+  const rooms = {
+    idFromName: name => name,
+    get(key) {
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  async function joinOw(room, name, accountId) {
+    const origin = 'https://sd-gundam-studio.tomtang3.ai'
+    const serial = String(++next)
+    const id = accountId || serial.padStart(43, 'R')
+    const pilot = {id, name, expiresAt: Date.now() + 600000}
+    const env = {
+      PILOTS: {idFromName: k => k, get: () => ({admit: async () => pilot})},
+      ROOMS: rooms
+    }
+    const req = new Request(origin + '/battle/' + room + '?v=3&role=0&ow=1', {
+      headers: {Origin: origin, Upgrade: 'websocket', Cookie: '__Host-Pilot=' + serial.padStart(64, 'f')}
+    })
+    const res = await router.fetch(req, env)
+    assert.equal(res.status, 101)
+    return res.webSocket.server
+  }
+
+  const room = 'ffa-r0-' + '9'.repeat(32)
+  const pilotId = 'Z'.repeat(43)
+  // 1. Legacy socket (never sends ping/chat/emote/shield) + readyMeta.social === true
+  const legacy = await joinOw(room, 'Legacy', pilotId)
+  assert.equal(legacy.packets[0][4].social, true)
+  const social = await joinOw(room, 'Modern')
+  social.input(['ping', 1000])
+  social.input(['chat', 'hello world'])
+  social.input(['emote', 'salute'])
+  // Legacy socket MUST NOT receive ['chat', ...] or ['emote', ...] (prevents pre-social tab crash)
+  assert.equal(legacy.packets.some(p => Array.isArray(p) && (p[0] === 'chat' || p[0] === 'emote')), false)
+  assert.equal(social.packets.some(p => Array.isArray(p) && p[0] === 'chat' && p[1].text === 'hello world'), true)
+  assert.equal(social.packets.some(p => Array.isArray(p) && p[0] === 'emote' && p[1].emoteId === 'salute'), true)
+
+  // 2. 60Hz TCP coalesced burst (140 binary commands + interleaved pings in one ms) does NOT kick
+  for (let i = 1; i <= 140; i++) {
+    social.input(encodeBinaryCommand([i, 0, 1, 0.01 * i, 0, 0, 2]))
+    if (i % 35 === 0) social.input(['ping', 1000 + i, 45])
+  }
+  assert.equal(social.reason, undefined)
+
+  // 3. Stale zombie seat replacement (>5s silent) succeeds instead of 423, even when solo in room
+  social.leave()
+  // Active duplicate (<5s) is still rejected with Already playing
+  const dupActive = await joinOw(room, 'Legacy', pilotId)
+  assert.deepEqual(dupActive.packets, [['error', 'Already playing']])
+  // Advance 5.5s with no packets from legacy -> reconnect replaces stale zombie hold cleanly
+  t.mock.timers.tick(5500)
+  const reclaimed = await joinOw(room, 'Legacy', pilotId)
+  assert.equal(reclaimed.packets[0][0], 'ready')
+  assert.equal(legacy.reason, 'Replaced by reconnect')
+  // Match stays registered in shard (did not get deleted by onEmpty during solo replacement!)
+  const shard = [...shards.values()][0]
+  assert.equal(shard.matches.has(room), true)
+  reclaimed.leave()
+  assert.equal(shard.matches.size, 0)
 })
