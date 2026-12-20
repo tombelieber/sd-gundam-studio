@@ -27,6 +27,7 @@ export function demolitionEffects(scene,released){
   const collapseHorizon=SNIPER_INTEREST_RANGE
   const horizDist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
   const wasErased=(g,id,list)=>{const r=damageRow(list,id);return Boolean(r&&r[1]>=g.hp&&!r[2])}
+  const hasStandingAbove=(g,id,list)=>{const above=id+g.stride;return above<g.end&&cellStanding(g,above,list)}
   const plumes=[]
   const impulsePool=Array.from({length:24},()=>({kind:'impact',x:0,y:0,z:0,mass:0,speed:0}))
   const impulses=[]
@@ -484,8 +485,10 @@ export function demolitionEffects(scene,released){
               }
             }else if(!failedIds.has(c.id)){
               const g=gridForId(c.id)
+              const isUpper=g&&c.id-g.base>=g.stride
+              const isExposedGround=g&&c.id-g.base<g.stride&&g.ch>=SINGLE_LAYER_MIN_H&&!hasStandingAbove(g,c.id,rows)
               if(g&&!g.site.kind&&g.landmark?.key!=='wheel'&&
-                 (c.id-g.base>=g.stride||(g.ny===1&&g.ch>=SINGLE_LAYER_MIN_H))&&
+                 (isUpper||isExposedGround)&&
                  wasErased(g,c.id,rows)&&(!prevRows||!wasErased(g,c.id,prevRows))){
                 failedIds.add(c.id)
                 let window=failures.get(g.id)
@@ -546,8 +549,8 @@ export function demolitionEffects(scene,released){
           const g=gridForId(id)
           if(!g||g.site.kind||g.landmark?.key==='wheel'||row[1]<g.hp)continue
           const isUpper=id-g.base>=g.stride
-          const isTallSingle=g.ny===1&&g.ch>=SINGLE_LAYER_MIN_H
-          if(!isUpper&&!isTallSingle)continue
+          const isExposedGround=id-g.base<g.stride&&g.ch>=SINGLE_LAYER_MIN_H&&!hasStandingAbove(g,id,rows)
+          if(!isUpper&&!isExposedGround)continue
           if(prev&&prev[1]>=g.hp&&!prev[2])continue
           if(failedIds.has(id))continue
           const c=chunkById(id)

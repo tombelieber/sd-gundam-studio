@@ -18,6 +18,9 @@ const crown = [30311,30311]
 export function enclosedPanel(id) {
   return id>=harbour[0] && id<=harbour[1]
 }
+export function hasMeasuredPanels(lot) {
+  return panels.has(lot)
+}
 
 const overlap = (x,w,u,d)=>Math.max(0,Math.min(x+w/2,u+d/2)-Math.max(x-w/2,u-d/2))
 function bearing(a,b) {

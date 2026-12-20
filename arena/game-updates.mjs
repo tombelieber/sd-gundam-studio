@@ -49,6 +49,8 @@ export async function gameUpdates(hangar,button){
   addEventListener('offline',display)
   addEventListener('pageshow',e=>{if(e.persisted)refresh()})
   addEventListener('popstate',refresh)
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+  new MutationObserver(()=>{if(!hangar.hidden)refresh()}).observe(hangar,{attributes:true,attributeFilter:['hidden']})
   button.onclick=()=>{
     if(!ready||button.disabled||hangar.hidden||!navigator.onLine)return
     button.disabled=true

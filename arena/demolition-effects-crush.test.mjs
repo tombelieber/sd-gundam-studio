@@ -165,19 +165,24 @@ test('impactVelocity pure sliding, saturation cap, and input immutability', () =
   assert.equal(out.y, 0.5)
 })
 
-test('simulateCrushing follows sloped streets instead of vanishing, and ends if support drops away', () => {
+test('simulateCrushing follows sloped streets and resumes free-fall when support drops away', () => {
   const b = {
     p: new Vector3(0, 5, 0), v: new Vector3(2, 0, 0),
-    floor: 10, lastX: 0, lastZ: 0, duration: 1, crush: 0, life: 5
+    floor: 10, lastX: 0, lastZ: 0, duration: 1, crush: 0, life: 5, bounces: 1
   }
   // Gentle 15% slope (~0.15m over 1m) must keep crushing alive.
   for (let i = 0; i < 20; i++) {
     simulateCrushing(b, 1 / 60, false, [], (x) => 10 + 0.15 * x)
   }
   assert.ok(b.life > 0 && b.crush > 0 && b.floor > 10)
-  // Genuine collapse of the floor beneath (>0.6m drop) terminates the crush.
+  // Genuine collapse of the floor beneath (>0.6m drop) resumes falling instead of vanishing mid-air.
   simulateCrushing(b, 1 / 60, true, [], () => 2)
-  assert.equal(b.life, 0)
+  assert.ok(b.life > 0)
+  assert.equal(b.duration, 0)
+  assert.equal(b.crush, 0)
+  assert.equal(b.bounces, 0)
+  assert.equal(b.floor, 2)
+  assert.ok(b.v.y <= -1.5)
 })
 
 test('hinged gravity-torque tower collapse accelerates spin and converges across 30/60/120Hz', () => {
@@ -212,6 +217,43 @@ test('hinged gravity-torque tower collapse accelerates spin and converges across
   const [r30, r60, r120] = [30, 60, 120].map(sim)
   assert.ok(r60.spinLate > r60.spinAfterHinge + 0.05, 'gravitational tipping torque must accelerate spin in Phase 2')
   assert.ok(r60.landedAt > 1.8 && r60.endAt > 2.4, '1G hinged collapse must progress across multiple seconds')
+  assert.ok(Math.abs(r30.landedAt - r120.landedAt) <= 2 / 30 && Math.abs(r60.landedAt - r120.landedAt) <= 2 / 60)
+  assert.ok(Math.abs(r30.endAt - r120.endAt) <= 2 / 30 && Math.abs(r60.endAt - r120.endAt) <= 2 / 60)
+})
+
+test('basePivot 1G topple reaches >=0.55 rad, stays visible >1.8s, and converges across 30/60/120Hz', () => {
+  const sim = (hz) => {
+    const group = { data: new Float32Array(limits.tower * 16), upload(n) { this.count = n } }
+    const fx = fragments('tower', group)
+    const cam = new PerspectiveCamera()
+    cam.position.set(0, 12, 45)
+    const b = fx.take(73, 0, 9.5)
+    b.p.set(0, 3, 0)
+    b.v.set(0, -0.35, 0)
+    b.size.set(8, 6, 8)
+    b.radius = 3
+    b.face.set(1, 0, 0)
+    b.axis.set(0, 0, -1)
+    b.hinge = 0.72
+    b.tip = 0.16
+    b.spin = 0.35
+    b.torque = 1.0
+    b.ground = 0
+    b.floorCap = 0.35
+    b.basePivot = true
+    b.toppleAngle = 0.65
+    let maxAngle = 0, landedAt = 0
+    for (let i = 1; i <= hz * 6; i++) {
+      const t = i / hz
+      fx.update(1 / hz, [], false, cam, false, () => { if (!landedAt) landedAt = t }, noop, noop)
+      if (b.angle > maxAngle) maxAngle = b.angle
+      if (group.count === 0) return { landedAt, endAt: t, maxAngle }
+    }
+    return { landedAt, endAt: 6, maxAngle }
+  }
+  const [r30, r60, r120] = [30, 60, 120].map(sim)
+  assert.ok(r60.maxAngle >= 0.55, `expected basePivot tilt >= 0.55 rad, got ${r60.maxAngle}`)
+  assert.ok(r60.endAt > 1.8, `expected basePivot collapse visible > 1.8s, got ${r60.endAt}`)
   assert.ok(Math.abs(r30.landedAt - r120.landedAt) <= 2 / 30 && Math.abs(r60.landedAt - r120.landedAt) <= 2 / 60)
   assert.ok(Math.abs(r30.endAt - r120.endAt) <= 2 / 30 && Math.abs(r60.endAt - r120.endAt) <= 2 / 60)
 })

@@ -3,7 +3,7 @@ import { chunkById as staticChunkById, gridForId, gridOf, columns } from './chun
 import { dynamicChunkById, isDynamicId } from './dynamic-destructibles.mjs'
 import { isStaticPropId, staticPropById } from './static-props.mjs'
 import { isRoadCraterId, roadCraterById } from './road-craters.mjs'
-import { dropPanels } from './wan-chai-support.mjs'
+import { dropPanels, hasMeasuredPanels } from './wan-chai-support.mjs'
 import { channels, cutChannel, strikeTime } from './impact-channel.mjs'
 import { sectionLost, severed, survivingFraction } from './impact-support.mjs'
 import { sections,profileTime,roofAtProfile } from './impact-profiles.mjs'
@@ -11,7 +11,7 @@ import { contactMargin as seam, nearBuildings } from './skyline-collision.mjs'
 import { boxes, DECK_X, DECK_Z } from './cover-layout.mjs'
 export { chunkNeighbor, chunkBuilding } from './chunk-layout.mjs'
 export const MAX_DAMAGE_CHUNKS=4096
-export const SINGLE_LAYER_MIN_H=3.5
+export const SINGLE_LAYER_MIN_H=1.0
 
 export function chunkById(id) {
   if (isDynamicId(id)) return dynamicChunkById(id)
@@ -94,11 +94,20 @@ function cascade(g,id,rows,write) {
     }
     // Losing two thirds of a storey fails the remaining load paths above.
     if(count*3<=total) {
-      if(g.ny===1 && !g.site.kind && g.ch>=SINGLE_LAYER_MIN_H && g.landmark?.key!=='wheel') {
-        for(let i=0;i<size;i++) {
-          if(g.columns?.[i]!==0) write(g.base+i,g.hp,g,true)
+      if(!g.site.kind && g.ch>=SINGLE_LAYER_MIN_H && g.landmark?.key!=='wheel' && !hasMeasuredPanels(g.site.lot)) {
+        let hasStandingAbove=false
+        for(let i=base+size;i<g.end;i++) {
+          if(g.columns?.[(i-g.base)%size]!==0 && supportedCell(g,i,rows)) {
+            hasStandingAbove=true
+            break
+          }
         }
-        return
+        if(!hasStandingAbove) {
+          for(let i=0;i<size;i++) {
+            if(g.columns?.[i]!==0) write(base+i,g.hp,g,true)
+          }
+          return
+        }
       }
       for(let i=base+size;i<g.end;i++) {
         if(g.columns?.[(i-g.base)%size]!==0) write(i,g.hp)

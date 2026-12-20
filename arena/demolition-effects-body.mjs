@@ -25,9 +25,9 @@ function body(){
     rotation:new Quaternion(),rest:new Quaternion(),age:0,life:0,
     key:0,skin:0,heat:0,spin:0,bounces:0,hinge:0,tip:0,next:0,
     floor:-Infinity,ground:-Infinity,floorCap:Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
-    angle:0,torque:0,
+    angle:0,torque:0,toppleAngle:0,
     site:0,lower:0,upper:0,duration:0,crush:0,buildingId:0,grid:null,full:false,
-    tower:false,loaded:false,slab:false,chip:false,wet:false,defer:false,asleep:false
+    tower:false,loaded:false,slab:false,chip:false,wet:false,defer:false,asleep:false,basePivot:false
   }
 }
 
@@ -77,6 +77,8 @@ export function fragments(kind,group){
     b.hinge=0
     b.angle=0
     b.torque=0
+    b.toppleAngle=0
+    b.basePivot=false
     b.next=.47+.47*seed(key+48)
     b.asleep=false
     b.floor=-Infinity
@@ -123,6 +125,43 @@ export function fragments(kind,group){
     if(b.asleep&&!refresh)return
     const oldY=p.y
     const accel=tower&&b.hinge?towerGravity:gravity
+    if(tower&&b.hinge&&b.basePivot){
+      const start=b.angle
+      let dTheta=b.spin*dt
+      if(b.torque>0){
+        const alpha=b.torque*Math.sin(Math.min(1.45,Math.max(.1,start)))
+        const nextSpin=Math.min(.92,b.spin+alpha*dt)
+        dTheta=.5*(b.spin+nextSpin)*dt
+        b.spin=nextSpin
+      }
+      const end=start+dTheta
+      b.angle=end
+      p.addScaledVector(b.face,b.radius*(Math.sin(end)-Math.sin(start)))
+      p.y+=b.radius*(Math.cos(end)-Math.cos(start))-1.15*dt*Math.sin(end)
+      q.premultiply(delta.setFromAxisAngle(b.axis,dTheta))
+      if(end>=b.toppleAngle||p.y<=b.ground+b.radius*.35){
+        const probeY=b.floorCap<Infinity?Math.min(oldY+.01,b.floorCap):oldY+.01
+        let nextFloor=floorAt(p.x,p.z,0,rows,probeY,0,undefined,true)
+        if(b.floorCap<Infinity&&nextFloor>b.floorCap+.05){
+          const terrain=groundAt(p.x,p.z)
+          nextFloor=terrain<-2.5?terrain:Math.max(terrain,b.ground)
+        }
+        b.floor=nextFloor
+        b.wet=b.floor< -2.5
+        b.basePivot=false
+        reach(b,impact)
+        const speed=Math.max(4,b.radius*b.spin*Math.sin(end)+2)
+        const edgeProbe=b.floorCap<Infinity?Math.min(b.floor+.01,b.floorCap):b.floor+.01
+        if(Math.abs(floorAt(impact.x,impact.z,0,rows,edgeProbe,0,undefined,true)-b.floor)>.09){
+          impact.x=p.x
+          impact.z=p.z
+        }
+        if(b.wet)contacts?.strike(b,speed,'wall',true)
+        land(b,speed,impact)
+        beginCrushing(b,speed,accel)
+      }
+      return
+    }
     if(!b.asleep){
       // Exact constant gravity with linear drag keeps flight independent
       // of display cadence until a surface changes the trajectory.
@@ -192,7 +231,14 @@ export function fragments(kind,group){
       return
     }
     if(wet){
+      const speed=Math.max(2,-v.y)
       contacts?.strike(b,-v.y,b.slab?'wall':kind,true)
+      if(tower){
+        reach(b,impact)
+        land(b,speed,impact)
+        beginCrushing(b,speed,accel)
+        return
+      }
       // Harbour water absorbs the piece rather than bouncing it.
       b.life=0
       return

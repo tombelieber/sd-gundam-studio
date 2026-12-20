@@ -1,5 +1,6 @@
 import { chunkById, gridForId } from './chunk-layout.mjs'
 import { SINGLE_LAYER_MIN_H } from './destruction.mjs'
+import { hasMeasuredPanels } from './wan-chai-support.mjs'
 import { isDynamicId } from './dynamic-destructibles.mjs'
 import { isStaticPropId } from './static-props.mjs'
 import { isRoadCraterId } from './road-craters.mjs'
@@ -136,7 +137,7 @@ function evaluateGrid(g, rows, startIdx, endIdx, out) {
     if (layerFailed[0] * 3 < activeCols * 2) return
     const eff = Math.min(1, layerDamage[0] / activeCols)
     const collapsedHeight = eff * g.ch
-    const peak = Math.min(MAX_PEAK, Math.max(1.0, 0.18 * collapsedHeight))
+    const peak = Math.min(MAX_PEAK, Math.max(Math.min(1.0, 0.38 * collapsedHeight), 0.18 * collapsedHeight))
     const fp = buildingFootprint(g)
     if (g.ground <= 0 && !isLand(fp.x, fp.z)) return
     const angle = collapseTilt(g, 0, rows, fp.x, fp.z)
@@ -322,7 +323,8 @@ function deriveMounds(rows) {
     }
     let j = i + 1
     while (j < n && ordered[j][0] < g.end) j++
-    if (!g.site.kind && (g.ny >= 2 || (g.ch >= SINGLE_LAYER_MIN_H && g.site.base === undefined)) && g.landmark?.key !== 'wheel') {
+    const elevatedBase = g.site.base !== undefined && g.site.base > 0.1
+    if (!g.site.kind && (g.ny >= 2 || (g.ch >= SINGLE_LAYER_MIN_H && !elevatedBase && !hasMeasuredPanels(g.site.lot))) && g.landmark?.key !== 'wheel') {
       evaluateGrid(g, ordered, i, j, items)
     }
     i = j

@@ -107,7 +107,11 @@ export const simulateCrushing = (b, dt, refresh, rows, levelAt) => {
     const probeY = b.floorCap < Infinity ? Math.min(b.floor + .5, b.floorCap) : b.floor + .5
     const ground = levelAt(b.p.x, b.p.z, 0, rows, probeY, 0)
     if (ground < b.floor - .6) {
-      b.life = 0
+      b.floor = ground
+      b.duration = 0
+      b.crush = 0
+      b.bounces = 0
+      b.v.y = Math.min(b.v.y, -1.5)
       return
     }
     if (ground <= b.floor + 1.5) b.floor = ground

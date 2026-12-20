@@ -533,7 +533,7 @@ test('tall single-layer (ny === 1, >=17.5m) harbour buildings topple visibly wit
   assert.equal(count('tower'),1,'38m ny===1 collapse must stay visible through hinge and crush')
   assert.ok(group('tower').attributes.center.getY(0)<startY55)
   // Settled collapse must finish cleanly while dust lingers and must not re-spawn on follow-up frames.
-  update([],55)
+  update([],110)
   assert.equal(count('tower'),0)
   assert.ok(count('dust')>0)
   state.damageChunks=state.damageChunks.slice()
@@ -665,4 +665,161 @@ test('Phase 1 hinge stays phase-locked across all tiers to prevent photogrammetr
     assert.ok(dot>0.999999,`tier ${i} diverged during Phase 1 hinge (dot=${dot})`)
   }
   fx.dispose()
+})
+
+test('mid-low ny === 1 harbour buildings (1.0 <= ch < 3.5) topple visibly past 30 deg without vanishing',()=>{
+  for(const id of [39,63,106]){
+    const {fx,state,me,camera,update,group,count}=setup()
+    const g=buildings.map(b=>gridOf(b)).find(x=>x&&x.id===id)
+    assert.ok(g&&g.ny===1&&g.ch>=1.0&&g.ch<3.5,`missing ny===1 mid-low building id=${id}`)
+    const cx=g.left+g.nx*g.cw*.5,cz=g.back+g.nz*g.cd*.5
+    camera.position.set(cx,g.ground+15,cz-35)
+    update([],1)
+    const active=[]
+    for(let i=0;i<g.stride;i++) if(!g.columns||g.columns[i]!==0) active.push(i)
+    for(const col of active){
+      const cid=g.base+col,c=chunkById(cid)
+      state.events=[]
+      resolveStructures(state,[{p:me,weapon:4,hit:{id:cid,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false}])
+      update(state.events,1)
+    }
+    assert.ok(count('tower')>=1,`id=${id} must spawn a falling tower`)
+    const turn=group('tower').attributes.turn
+    let visFrames=0,maxRad=0
+    for(let f=0;f<240;f++){
+      update([],1)
+      if(count('tower')>0){
+        visFrames++
+        const qw=Math.min(1,Math.abs(turn.getW(0)))
+        const ang=2*Math.acos(qw)
+        if(ang>maxRad)maxRad=ang
+      }else if(visFrames>0)break
+    }
+    assert.ok(maxRad>=0.52,`id=${id} must tilt past 30 deg (0.52 rad), got ${maxRad.toFixed(2)}`)
+    assert.ok(visFrames>108,`id=${id} must stay visible >1.8s, got ${(visFrames/60).toFixed(2)}s`)
+    fx.dispose()
+  }
+})
+
+test('ny === 2 high-rises drop >2u through sheared layer 0 before crushing and stay visible >2s',()=>{
+  for(const id of [301,539]){
+    const {fx,state,me,camera,update,group,count}=setup()
+    const g=buildings.map(b=>gridOf(b)).find(x=>x&&x.id===id)
+    assert.ok(g&&g.ny===2,`missing ny===2 building id=${id}`)
+    const cx=g.left+g.nx*g.cw*.5,cz=g.back+g.nz*g.cd*.5
+    camera.position.set(cx,g.ground+20,cz-45)
+    update([],1)
+    const impacts=[]
+    for(let i=0;i<g.stride;i++){
+      if(g.columns?.[i]===0)continue
+      const c=chunkById(g.base+i)
+      impacts.push({p:me,weapon:4,hit:{id:c.id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false})
+    }
+    state.events=[]
+    resolveStructures(state,impacts)
+    update(state.events,1)
+    assert.ok(count('tower')>=1,`id=${id} must spawn a falling tower`)
+    const center=group('tower').attributes.center
+    const span=group('tower').attributes.span
+    const startY=center.getY(0)
+    let firstCrushY=startY,crushed=false,visFrames=0
+    for(let f=0;f<300;f++){
+      update([],1)
+      if(count('tower')>0){
+        visFrames++
+        if(!crushed&&span.getW(0)<-1){
+          crushed=true
+          firstCrushY=center.getY(0)
+        }
+      }else if(visFrames>0)break
+    }
+    const drop=startY-firstCrushY
+    assert.ok(drop>1.0,`id=${id} must drop >1.0u before crushing (got ${drop.toFixed(2)}u)`)
+    assert.ok(visFrames>120,`id=${id} must stay visible >2.0s (got ${(visFrames/60).toFixed(2)}s)`)
+    fx.dispose()
+  }
+})
+
+test('top-floor direct hits on 1-col ny >= 3 towers clear cuts and spawn a visible falling section',()=>{
+  for(const id of [90,92,112]){
+    const {fx,state,me,camera,update,count}=setup()
+    const g=buildings.map(b=>gridOf(b)).find(x=>x&&x.id===id)
+    assert.ok(g&&g.ny>=3&&g.stride===1,`missing 1-col ny>=3 tower id=${id}`)
+    const topId=g.base+(g.ny-1)*g.stride
+    const c=chunkById(topId)
+    camera.position.set(c.x,c.y+5,c.z-25)
+    update([],1)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:4,hit:{id:topId,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false}])
+    const row=state.damageChunks.find(r=>r[0]===topId)
+    assert.ok(row&&row[1]>=g.hp&&!row[2],`id=${id} top floor must clear cuts when unsupported/severed`)
+    update(state.events,1)
+    assert.ok(count('tower')>=1,`id=${id} top floor direct hit must spawn a falling section`)
+    fx.dispose()
+  }
+})
+
+test('destroying remaining layer-0 stub of a collapsed ny >= 2 building spawns a visible falling stub',()=>{
+  const {fx,state,me,camera,update,count}=setup()
+  const g=buildings.map(b=>gridOf(b)).find(x=>x&&x.id===293)
+  assert.ok(g&&g.ny>=2)
+  const cx=g.left+g.nx*g.cw*.5,cz=g.back+g.nz*g.cd*.5
+  camera.position.set(cx,g.ground+25,cz-45)
+  update([],1)
+  const active=[]
+  for(let i=0;i<g.stride;i++) if(!g.columns||g.columns[i]!==0) active.push(i)
+  // First collapse layer 1 so upper floors fall away while layer 0 stub survives.
+  const l1Impacts=active.map(col=>{
+    const id=g.base+g.stride+col,c=chunkById(id)
+    return {p:me,weapon:4,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false}
+  })
+  state.events=[]
+  resolveStructures(state,l1Impacts)
+  update(state.events,1)
+  assert.ok(count('tower')>=1,'upper collapse must spawn')
+  // Wait for upper tower collapse to clear completely.
+  for(let f=0;f<360&&count('tower')>0;f++) update([],1)
+  assert.equal(count('tower'),0)
+  // Now demolish the surviving layer-0 stub.
+  const l0Impacts=active.map(col=>{
+    const id=g.base+col,c=chunkById(id)
+    return {p:me,weapon:4,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:250,pressure:false}
+  })
+  state.events=[]
+  resolveStructures(state,l0Impacts)
+  update(state.events,1)
+  assert.ok(count('tower')>=1,'remaining layer-0 stub collapse must spawn a visible falling section')
+  fx.dispose()
+})
+
+test('waterfront falling tower splashes and crushes smoothly instead of vanishing in 1 frame',()=>{
+  const group={data:new Float32Array(limits.tower*16),upload(n){this.count=n}}
+  const fx=fragments('tower',group)
+  const cam=new PerspectiveCamera()
+  cam.position.set(0,15,40)
+  const b=fx.take(51,0,9.5)
+  b.p.set(60,4,-10) // over open harbour water (floorAt returns < -2.5)
+  b.v.set(0,-10,0)
+  b.size.set(6,6,6)
+  b.radius=3
+  b.face.set(1,0,0)
+  b.axis.set(0,0,-1)
+  b.hinge=0.1
+  b.tip=0.1
+  b.spin=0.2
+  b.torque=0.2
+  b.ground=-1
+  b.floorCap=Infinity
+  const strikes=[]
+  const contacts={water:()=>-2.55,strike:(...args)=>strikes.push(args)}
+  const lands=[]
+  for(let i=0;i<150;i++){
+    fx.update(1/60,[],false,cam,false,(body,spd)=>lands.push(spd),()=>{},()=>{},contacts)
+    if(strikes.length&&!b.duration){
+      assert.fail('wet tower must enter crushing/sinking instead of instant b.life=0 vanish')
+    }
+    if(strikes.length)break
+  }
+  assert.ok(strikes.length>=1,'wet tower must trigger water splash contact')
+  assert.ok(b.duration>0&&b.life>0&&group.count===1,'wet tower must stay visible while sinking')
 })

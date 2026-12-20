@@ -62,7 +62,9 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
   const hinge=Math.min(1.02,Math.max(.72,.60+.042*Math.sqrt(totalH)+.05*seed(c.building+47)))
   const torque=(1.45*9.81/Math.max(14,totalH))*(reduced?.45:1)
   const baseY=g.ground+start*g.ch
-  const floorCap=baseY+.5
+  const floorCap=g.ground+Math.max(0,start-1)*g.ch+.35
+  const basePivot=start===0
+  const toppleAngle=reduced?.34:Math.min(.78,.58+.16*seed(c.building+49))
   for(let i=0;i<tiers;i++){
     const low=Math.floor(layers*i/tiers),high=Math.floor(layers*(i+1)/tiers)
     const height=(high-low)*g.ch,radius=(high+low)*g.ch*.5
@@ -90,6 +92,8 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
       b.axis.set(dz,0,-dx)
       b.ground=g.ground
       b.floorCap=floorCap
+      b.basePivot=basePivot
+      b.toppleAngle=toppleAngle
       b.angle=0
       b.torque=torque
       // Keep the upper floors coupled through Phase 1 yield, then carry
@@ -118,12 +122,12 @@ export function topple(towers,c,last,damage,quality,cells=null,reduced=false){
   const rawEnd=Math.floor((last-g.base)/g.stride)
   let activeCols=0
   for(let i=0;i<g.stride;i++) if(g.columns?.[i]!==0) activeCols++
-  // On tall single-layer (ny === 1) multi-column buildings, if earlier bays
-  // already fell, emit only the newly failed cells instead of re-spawning the
-  // entire footprint.
-  const skipFullSingle=g.ny===1&&cells?.length>0&&cells.length<activeCols
+  // On single-layer (ny === 1) or exposed ground-level multi-column buildings,
+  // if earlier bays already fell, emit only the newly failed cells instead of
+  // re-spawning the entire footprint.
+  const skipFullLayer=rawStart===rawEnd&&(g.ny===1||rawStart===0)&&cells?.length>0&&cells.length<activeCols
   let fullStart=-1,fullLayers=0
-  if(!skipFullSingle){
+  if(!skipFullLayer){
     for(let j=rawStart;j<=rawEnd;j++){
       const base=g.base+j*g.stride
       let standing=false

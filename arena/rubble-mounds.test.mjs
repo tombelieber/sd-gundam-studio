@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { PerspectiveCamera, Scene } from 'three'
-import { applyDamage, chunkById, firstStructure } from './destruction.mjs'
+import { applyDamage, chunkById, firstStructure, SINGLE_LAYER_MIN_H } from './destruction.mjs'
 import { gridOf } from './chunk-layout.mjs'
 import { buildings } from './skyline-collision.mjs'
 import { blocked, floorAt, obstruction } from './map.mjs'
@@ -69,7 +69,7 @@ test('derives deterministic rubble mounds purely from damageChunks with exact pe
   assert.equal(rubbleFloorAt(-150, 125, []), -Infinity)
   assert.equal(rubbleRay({ x: -150, y: 2, z: 100 }, 0, 0, 50, Infinity, []), Infinity)
 
-  // 2. Deck cover (site.kind !== undefined), low 1-storey sheds (ny === 1, ch < 3.5), and Observation Wheel produce NO mounds.
+  // 2. Deck cover (site.kind !== undefined), very low sheds (ny === 1, ch < SINGLE_LAYER_MIN_H), and Observation Wheel produce NO mounds.
   const deckState = { damageChunks: [] }
   const deckHit = firstStructure({ x: 14, y: 3, z: 30 }, { x: 14, y: 3, z: 45 }, [])
   applyDamage(deckState, deckHit.id, chunkById(deckHit.id).hp)
@@ -81,11 +81,20 @@ test('derives deterministic rubble mounds purely from damageChunks with exact pe
   collapseBuilding(wheelState, wheel, 0)
   assert.equal(activeRubbleMounds(wheelState.damageChunks).length, 0)
 
-  const lowShed = findGrid(g => !g.site.kind && g.ny === 1 && g.ch < 3.5)
+  const lowShed = findGrid(g => !g.site.kind && g.ny === 1 && g.ch < SINGLE_LAYER_MIN_H)
   assert.ok(lowShed)
   const lowState = { damageChunks: [] }
   collapseBuilding(lowState, lowShed, 0)
   assert.equal(activeRubbleMounds(lowState.damageChunks).length, 0)
+
+  // 2a. Mid-low ny === 1 harbour buildings (1.0 <= ch < 3.5, 5m–17.5m) leave a proportional mound.
+  const midLowSingle = findGrid(g => !g.site.kind && g.ny === 1 && g.ch >= SINGLE_LAYER_MIN_H && g.ch < 3.5 && !(g.site.base > g.ground + 0.1))
+  assert.ok(midLowSingle)
+  const midLowState = { damageChunks: [] }
+  collapseBuilding(midLowState, midLowSingle, 0)
+  const midLowMounds = activeRubbleMounds(midLowState.damageChunks)
+  assert.equal(midLowMounds.length, 1)
+  assert.ok(midLowMounds[0].peak >= 0.4 && midLowMounds[0].peak <= 1.0)
 
   // 2b. Tall ny === 1 harbour buildings (ch >= 3.5, 17.5m–40m) leave a proportional rubble mound
   //     when collapsed, while a non-fatal graze leaves 0 mounds.
