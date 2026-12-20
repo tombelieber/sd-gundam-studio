@@ -53,7 +53,7 @@ test('release notes stay strictly player-facing with zero internal jargon, SHAs,
     /\bsessionstorage\b/i,
     /\bhmac\b/i,
     /\bpii\b/i,
-    /\b(?:0dcde5b|a2358a7|42b9c91|6a1b30d|d99488e|ea84917|671dfe7|4cce1ea|e987930|d234631|a1597ad|c1388e9|fe68622|7f26744|9fffe70|4ed5c54|faf74b3|0df192f|c87b574|afed477|349796e|288c481|ea185ab|cc92c48)\b/i
+    /\b(?:62a9426|f1e0f31|128a087|0dcde5b|a2358a7|42b9c91|6a1b30d|d99488e|ea84917|671dfe7|4cce1ea|e987930|d234631|a1597ad|c1388e9|fe68622|7f26744|9fffe70|4ed5c54|faf74b3|0df192f|c87b574|afed477|349796e|288c481|ea185ab|cc92c48)\b/i
   ]
 
   const allText = [...collectStrings(RELEASE_NOTES), ...collectStrings(RELEASE_UI_COPY)]
@@ -112,6 +112,28 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(formatReleaseShareUrl('https://sd-gundam-studio.tomtang3.ai/', '2026-12-20-sniper-i18n', 'zh-HK'),
     'https://sd-gundam-studio.tomtang3.ai/updates?lang=zh-HK#2026-12-20-sniper-i18n')
   assert.equal(RELEASE_NOTES_PATH, '/updates')
+})
+
+test('v1.7 is the sole featured LATEST release and covers all 6 tactical, social, and shield upgrades', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-tactical-social-shields')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.7')
+  assert.equal(RELEASE_NOTES[0].featured, true)
+  assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
+  assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
+  const v16 = RELEASE_NOTES.find(r => r.id === '2026-12-20-sniper-i18n')
+  assert.ok(v16)
+  assert.equal(v16.featured, false)
+  assert.notEqual(v16.badge.en, 'LATEST')
+
+  const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enLatest, /1\.0×.*6\.0×/i)
+  assert.match(enLatest, /red enemy blips/i)
+  assert.match(enLatest, /flag/i)
+  assert.match(enLatest, /ping/i)
+  assert.match(enLatest, /Liquid Glass chat|text chat/i)
+  assert.match(enLatest, /8-slice/i)
+  assert.match(enLatest, /AUTO-HEAL/)
+  assert.match(enLatest, /MX2200/i)
 })
 
 test('key play tips cover sniper 16x/420 crit, 4-phase collapse, 100-pilot PvP, and 7 locales', () => {

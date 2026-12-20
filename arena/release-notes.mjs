@@ -10,10 +10,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-20-sniper-i18n',
-    version: 'v1.6',
-    date: '2026-12-20',
-    category: 'combat',
+    id: '2026-12-21-tactical-social-shields',
+    version: 'v1.7',
+    date: '2026-12-21',
+    category: 'multiplayer',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -23,6 +23,107 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Tactical Radar Zoom, Flags & Ping, Chat, Emotes, Auto-Heal & Beam Shields',
+      'zh-HK': '縮放雷達 · 國旗延遲 · 房間對話與動作輪 · 脫戰回血 · 光束盾升級',
+      'zh-TW': '縮放雷達 · 國旗延遲 · 房間對話與指令輪 · 脫戰回血 · 光束盾升級',
+      'zh-CN': '缩放雷达 · 国旗延迟 · 房间聊天与指令轮 · 脱战回血 · 光束盾升级',
+      ja: 'ズームレーダー・国旗＆Ping・チャット＆エモート輪・自動回復・ビームシールド刷新',
+      ko: '줌 레이더 · 국기/핑 · 채팅 & 감정표현 휠 · 자동 회복 · 빔 실드 개선',
+      th: 'เรดาร์ซูม · ธงชาติ/ปิง · แชทและวงล้อท่าทาง · ฮีลอัตโนมัติ · โล่ลำแสงโฉมใหม่'
+    },
+    summary: {
+      en: 'A major tactical, social, and defense update: zoomable GTA-style radar with glowing red enemy blips, country flags and live ping, Liquid Glass room chat, an 8-slice Overwatch-style comm & emote wheel, 10-second out-of-combat auto-heal, and radiant 1st/3rd-person MX2200 beam shields.',
+      'zh-HK': '六大戰術、社交與防禦體驗一次到位：GTA 式可縮放敵情雷達、機師國旗同實時延遲、液態玻璃房間對話、8 格動作指令輪、脫戰 10 秒自動回血，仲有第一／第三身全面煥新嘅 MX2200 六角光束盾。',
+      'zh-TW': '六大戰術、社交與防禦體驗一次到位：GTA 風格可縮放敵情雷達、機師國旗與即時延遲、液態玻璃房間對話、8 格動作指令輪、脫戰 10 秒自動回血，以及第一／第三人稱全面煥新的 MX2200 六角光束盾。',
+      'zh-CN': '六大战术、社交与防御体验全面升级：GTA 风格可缩放敌情雷达、机师国旗与实时延迟、液态玻璃房间聊天、8 格动作指令轮、脱战 10 秒自动回血，以及第一／第三人称全面焕新的 MX2200 六角光束盾。',
+      ja: '戦術・ソーシャル・防御の6大要素を一挙強化！GTA風ズームレーダーと赤色敵マーカー、国旗＆リアルタイムPing表示、部屋チャット、8方向エモート＆通信ホイール、10秒非戦闘自動回復、そして1・3人称MX2200ビームシールドを刷新しました。',
+      ko: '전술·소셜·방어 6대 업그레이드! GTA 스타일 줌 레이더와 붉은 적 마커, 국기 및 실시간 핑, 리퀴드 글라스 방 채팅, 8방향 감정표현·통신 휠, 10초 비전투 자동 회복, 그리고 1·3인칭 MX2200 빔 실드 전면 개편이 적용되었습니다.',
+      th: 'อัปเกรด 6 ระบบใหญ่ด้านยุทธวิธี โซเชียล และการป้องกัน: แผนที่เรดาร์ซูมสไตล์ GTA พร้อมจุดศัตรูสีแดง, ธงชาติและค่าปิงสด, แชทห้องแบบ Liquid Glass, วงล้อสื่อสารและท่าทาง 8 ช่อง, ฟื้นเกราะอัตโนมัติหลังพ้นการต่อสู้ 10 วินาที และโล่ลำแสง MX2200 โฉมใหม่ทั้งมุมมอง 1 และ 3'
+    },
+    highlights: {
+      en: [
+        'GTA-style zoomable tactical radar (M): scroll wheel or + / - to zoom from 1.0× to 6.0×, drag to pan, and reset/center anytime — with glowing red enemy blips showing distance and altitude chevrons plus off-radar directional edge arrows on the minimap.',
+        'Country/region flags & live ping (Tab & mini-roster): see every pilot’s country or region flag to the left of their name alongside color-coded live FPS ping (ms) in both the full Tab room overlay and the always-on mini-roster.',
+        'In-room text chat (Enter): press Enter anywhere in a room to open translucent Liquid Glass chat (Esc to cancel, auto-fades when idle, locks flight inputs while typing so controls never misfire, plus a dedicated mobile Chat button).',
+        'Overwatch-style 8-slice Communication & Action Wheel (C): hold or tap C to pick Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game, or Salute — triggering 3D wave/salute animations, floating overhead speech bubbles, and room chat callouts while Ctrl stays Rapid Descend.',
+        '10-second out-of-combat auto-heal: disengage from combat for 10 seconds to smoothly recover armor up to full HP, highlighted by a + AUTO-HEAL HUD indicator and emerald armor recovery glow.',
+        '1st & 3rd-person MX2200 Beam Shield overhaul (E / F): 3rd-person E active guard and F outer shields now project unmistakable luminous 3D hexagonal energy barriers with a raised guard stance; 1st-person E guard adds twin sculpted forearm hex shields and a peripheral energy arc that keeps your center reticle crystal clear.'
+      ],
+      'zh-HK': [
+        'GTA 式可縮放戰術雷達（M）：用滾輪或 + / - 喺 1.0× 至 6.0× 之間順滑縮放、拖曳平移及一鍵回中；發光紅點實時標示敵機距離同高度箭頭，小地圖邊緣亦附設視野外敵機方向箭嘴。',
+        '機師國旗與實時延遲（Tab 及迷你名單）：無論喺完整 Tab 房間名單定長駐迷你名單，每位機師名字左邊都會顯示國家／地區旗幟，並附帶分色實時 Ping（ms）數值。',
+        '房間即時文字對話（Enter）：喺房內任何時候按 Enter 即開半透明液態玻璃對話框（Esc 取消、閒置自動淡出）；打字期間自動鎖定飛行操控唔會誤射，手機版亦設有專屬對話掣。',
+        'Overwatch 式 8 格動作與通訊指令輪（C）：長按或點按 C 開啟圓盤（打招呼、多謝、收到、集合、需要治療、大絕進度、打得好、敬禮動作），同步觸發 3D 揮手／敬禮動作、機頂氣泡同房間喊話；Ctrl 繼續保留做快速下降。',
+        '脫戰 10 秒自動回血：離開戰鬥 10 秒後自動平順修復裝甲直至滿血，期間畫面顯示 + AUTO-HEAL 提示，機身亦會散發翡翠綠修復光暈。',
+        '第一／第三身 MX2200 光束盾全面煥新（E / F）：修正第三身舉盾可見度，E 主動格擋同 F 外側盾都會展開搶眼發光 3D 六角光束護盾配舉盾架勢；第一身 E 格擋加入雙前臂立體六角光盾與外圍能量弧，中心準星視野依然通透清晰。'
+      ],
+      'zh-TW': [
+        'GTA 風格可縮放戰術雷達（M）：使用滾輪或 + / - 在 1.0× 至 6.0× 間平滑縮放、拖曳平移並可一鍵置中；發光紅點即時標示敵機距離與高度箭頭，小地圖邊緣也提供雷達外敵機方向指示。',
+        '機師國旗與即時延遲（Tab 與迷你名單）：在完整 Tab 房間名單與常駐迷你名單中，每位機師名稱左側都會顯示國家／地區旗幟，並搭配分色即時 Ping（ms）數值。',
+        '房間即時文字對話（Enter）：在房間內隨時按 Enter 開啟半透明液態玻璃對話框（Esc 取消、閒置自動淡出）；輸入時自動鎖定飛行按鍵避免誤觸，手機版也新增專屬對話按鈕。',
+        'Overwatch 風格 8 格動作與通訊指令輪（C）：長按或點按 C 開啟輪盤（打招呼、謝謝、收到、集合、需要治療、大絕進度、打得好、敬禮），觸發 3D 揮手／敬禮動畫、頭頂對話氣泡與房間喊話；Ctrl 維持快速下降。',
+        '脫戰 10 秒自動回血：脫離戰鬥滿 10 秒即可自動平順回復裝甲至滿血，搭配 + AUTO-HEAL HUD 提示與翡翠綠裝甲修復光暈。',
+        '第一／第三人稱 MX2200 光束盾全面革新（E / F）：修復第三人稱護盾可見度，E 主動格擋與 F 光束盾皆會展開耀眼發光的 3D 六角能量屏障與舉盾姿態；第一人稱 E 格擋換上雙前臂立體六角光盾與外圍能量弧，保持中央準星視野清晰無遮擋。'
+      ],
+      'zh-CN': [
+        'GTA 风格可缩放战术雷达（M）：滚轮或 + / - 在 1.0× 至 6.0× 之间顺滑缩放、拖拽平移并可一键居中；发光红点实时标示敌机距离与高度箭头，小地图边缘同步显示雷达外敌机方向箭头。',
+        '机师国旗与实时延迟（Tab 与迷你名单）：在完整 Tab 房间名单和常驻迷你名单中，每位机师名称左侧均显示国家／地区旗帜，并附分色实时 Ping（ms）延迟。',
+        '房间实时文字聊天（Enter）：在房间内随时按 Enter 打开半透明液态玻璃聊天框（Esc 取消、闲置自动淡出）；输入期间自动锁定飞行按键防止误触，移动端也提供专属聊天按钮。',
+        'Overwatch 风格 8 格动作与通信指令轮（C）：长按或点按 C 打开轮盘（打招呼、感谢、收到、集合、需要治疗、终极技能进度、打得好、敬礼），同步触发 3D 挥手／敬礼动作、头顶气泡与房间喊话；Ctrl 保持快速下降。',
+        '脱战 10 秒自动回血：脱离战斗满 10 秒后自动平稳恢复装甲至满血，并呈现 + AUTO-HEAL 界面提示与翡翠绿装甲修复光晕。',
+        '第一／第三人称 MX2200 光束盾全面革新（E / F）：修复第三人称护盾可见性，E 主动格挡与 F 光束盾均会展开醒目发光的 3D 六角能量屏障与举盾架势；第一人称 E 格挡升级为双前臂立体六角光盾与外围能量弧，中心准星视野通透无遮挡。'
+      ],
+      ja: [
+        'GTA風ズーム対応タクティカルレーダー（M）：ホイールや + / - で1.0×〜6.0×を滑らかに拡大縮小、ドラッグ移動・中央リセットに対応。距離と高度矢印付きの赤色敵マーカーに加え、ミニマップ外周にエリア外の敵方向矢印を表示。',
+        '国旗＆リアルタイムPing表示（Tab＆ミニ名簿）：フルTabルーム一覧と常時表示ミニ名簿の両方で、各パイロット名の左側に国・地域フラグと色分けされたリアルタイムPing（ms）を表示。',
+        'ルーム内テキストチャット（Enter）：ルーム内でEnterを押すだけで半透明リキッドグラスのチャット欄を開閉（Escでキャンセル・無操作時は自動フェード）。入力中は機体操作を自動ロックし誤爆ゼロ、モバイル専用チャットボタンも搭載。',
+        'Overwatch風8方向コミュニケーション＆アクションホイール（C）：C長押し／タップで8種（Hello・Thanks・Understood・Group Up・Need Healing・Ultimate %・Good Game・Salute）を発動。3Dモーション、頭上吹き出し、ルームチャット通知が連動し、Ctrlは急降下のまま維持。',
+        '10秒非戦闘オートヒール：戦闘から10秒離脱すると最大HPまで装甲を滑らかに自動回復。+ AUTO-HEAL表示とエメラルド色の装甲リペア発光でひと目で確認できます。',
+        '1人称＆3人称MX2200ビームシールド刷新（E / F）：3人称の視認性を修正し、E正面ガード・F外側シールドともに高輝度3D六角エネルギーバリアと構えポーズを展開。1人称Eガードも両前腕の立体ヘックス盾＋外周アークで中央レティクルをクリアに保ちます。'
+      ],
+      ko: [
+        'GTA 스타일 줌 전술 레이더(M): 휠 또는 + / -로 1.0×~6.0× 자유 확대·축소, 드래그 이동 및 중앙 복귀 지원. 거리·고도 화살표가 표시된 붉은 적 마커와 미니맵 외곽 방향 화살표로 레이더 밖 적까지 즉시 파악합니다.',
+        '국가/지역 국기 & 실시간 핑(Tab·미니 명단): 전체 Tab 방 목록과 상시 미니 명단 모두에서 모든 파일럿 이름 왼쪽에 국가/지역 국기와 색상별 실시간 핑(ms)을 표시합니다.',
+        '방 내 텍스트 채팅(Enter): 방 어디서나 Enter로 반투명 리퀴드 글라스 채팅을 열 수 있습니다(Esc 취소, 미사용 시 자동 페이드, 입력 중 조작 잠금으로 오발 방지, 모바일 전용 Chat 버튼 지원).',
+        '오버워치 스타일 8방향 커뮤니케이션 & 액션 휠(C): C를 누르거나 길게 눌러 인사·감사·알겠음·집결·치유 필요·궁극기 %·GG·경례를 선택하면 3D 손인사/경례 모션, 머리 위 말풍선, 방 채팅 알림이 함께 출력됩니다(Ctrl은 급강하 유지).',
+        '10초 비전투 자동 회복: 전투에서 10초 벗어나면 최대 HP까지 장갑이 부드럽게 자동 회복되며, + AUTO-HEAL HUD 표시와 에메랄드 장갑 회복 광택이 활성화됩니다.',
+        '1인칭 & 3인칭 MX2200 빔 실드 전면 개편(E / F): 3인칭 시인성을 개선해 E 정면 가드와 F 외측 실드 모두 선명한 발광 3D 육각 에너지 배리어와 방어 자세를 전개하며, 1인칭 E 가드도 양 팔뚝 입체 육각 실드와 외곽 에너지 아크로 중앙 조준선을 깔끔하게 유지합니다.'
+      ],
+      th: [
+        'แผนที่เรดาร์ยุทธวิธีซูมได้สไตล์ GTA (M): เลื่อนล้อเมาส์หรือกด + / - ซูมได้ตั้งแต่ 1.0×–6.0× ลากเลื่อนและรีเซ็ตกลับกลางได้ทุกเมื่อ พร้อมจุดศัตรูสีแดงเรืองแสงบอกระยะและลูกศรความสูง รวมถึงลูกศรขอบมินิแมปชี้ทิศศัตรูนอกระยะ',
+        'ธงชาติ/ภูมิภาคและค่าปิงสด (Tab & มินิรายชื่อ): แสดงธงชาติหรือภูมิภาคด้านซ้ายของชื่อนักบินทุกคนพร้อมค่าปิงแบบแยกสี (ms) ทั้งในหน้าต่างห้อง Tab เต็มและมินิรายชื่อบนหน้าจอ',
+        'แชทข้อความในห้องแบบเรียลไทม์ (Enter): กด Enter ได้ทุกที่ในห้องเพื่อเปิดกล่องแชทโปร่งแสงสไตล์ Liquid Glass (กด Esc ยกเลิก, จางอัตโนมัติเมื่อไม่ได้ใช้งาน, ล็อกปุ่มบังคับระหว่างพิมพ์ไม่ให้เผลอยิง และมีปุ่มแชทสำหรับมือถือ)',
+        'วงล้อสื่อสารและท่าทาง 8 ช่องสไตล์ Overwatch (C): กดค้างหรือแตะ C เพื่อเลือก Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game หรือ Salute — แสดงแอนิเมชันโบกมือ/วันทยหัตถ์ 3D ฟองคำพูดเหนือหัว และข้อความในห้องแชท (ปุ่ม Ctrl ยังคงเป็นดิ่งลงเร็วเหมือนเดิม)',
+        'ฟื้นฟูเกราะอัตโนมัติหลังพ้นการต่อสู้ 10 วินาที: ออกจากการปะทะครบ 10 วินาที เกราะจะค่อยๆ ฟื้นฟูจนเต็ม HP พร้อมแถบสถานะ + AUTO-HEAL และแสงเกราะสีเขียวมรกต',
+        'ยกเครื่องโล่ลำแสง MX2200 ทั้งมุมมอง 1 และ 3 (E / F): แก้การมองเห็นในมุมมองที่ 3 ให้ทั้งการตั้งการ์ด E และโล่ข้าง F กางม่านพลังงานหกเหลี่ยม 3D สว่างคมชัดพร้อมท่าตั้งรับ ส่วนมุมมองที่ 1 ปุ่ม E เพิ่มโล่หกเหลี่ยมคู่บนแขนและวงพลังงานรอบนอกโดยไม่บังเป้าเล็งตรงกลาง'
+      ]
+    },
+    tip: {
+      en: { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: 'Open M and scroll to zoom in on red enemy blips, hold C to salute or call Group Up, tap Enter to chat mid-flight, hold E to raise twin MX2200 hex shields, and slip behind cover for 10s to trigger Auto-Heal.' },
+      'zh-HK': { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: '按 M 滾輪放大睇清紅點敵機，長按 C 敬禮或叫隊友集合，隨時按 Enter 喺房內傾計，遇襲長按 E 舉起六角光束盾，再閃入掩體脫戰 10 秒自動回滿血！' },
+      'zh-TW': { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: '按 M 滾輪放大鎖定紅點敵機，按住 C 敬禮或呼喊集合，隨時按 Enter 房內聊天，遇襲按住 E 舉起六角光束盾，躲入掩體脫戰 10 秒就能自動回滿裝甲！' },
+      'zh-CN': { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: '按 M 滚轮放大锁定红点敌机，长按 C 敬礼或呼叫集合，随时按 Enter 房内聊天，遇袭长按 E 举起六角光束盾，躲入掩体脱战 10 秒即可自动回满装甲！' },
+      ja: { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: 'M＋ホイールで赤い敵マーカーを拡大確認し、Cで敬礼や集合コール、Enterでチャット！被弾しそうならEで六角ビームシールドを展開し、10秒遮蔽物に隠れてオートヒールしよう。' },
+      ko: { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: 'M과 휠로 붉은 적 마커를 확대해 확인하고, C로 경례·집결 신호, Enter로 방 채팅! 공격받을 땐 E로 육각 빔 실드를 전개하고 10초간 엄폐해 자동 회복을 노려 보세요.' },
+      th: { keys: ['M', 'Enter', 'C', 'E', 'Tab'], text: 'กด M แล้วซูมดูจุดศัตรูสีแดง กด C ค้างเพื่อส่งท่าทางหรือเรียกเพื่อน กด Enter แชทกลางอากาศ กด E ยกโล่หกเหลี่ยม MX2200 แล้วหลบหลังตึก 10 วิให้ Auto-Heal เติมเลือดเต็ม!' }
+    }
+  },
+  {
+    id: '2026-12-20-sniper-i18n',
+    version: 'v1.6',
+    date: '2026-12-20',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'SNIPER & UI',
+      'zh-HK': '狙擊與多語',
+      'zh-TW': '狙擊與多語',
+      'zh-CN': '狙击与多语',
+      ja: '狙撃・多言語',
+      ko: '저격·다국어',
+      th: 'สไนเปอร์ & ภาษา'
     },
     title: {
       en: '16× Sniper Scope & 7-Language UI',
