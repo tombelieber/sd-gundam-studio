@@ -447,12 +447,17 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
 
   const body = nodes['ZGMF-X20A'] || nodes.Kite || nodes.Breaker || nodes.Body || nodes.Torso || nodes.Chest
   const head = nodes.Helmet || nodes.Head
+  // Hide held hand weapons on BOTH hands during full-body emotes so neither rifle nor
+  // saber can clip through Strike Freedom's skirt, thigh, hip, chest, or helmet.
+  if (hideProps) {
+    hideHandProps(nodes, 'L', w)
+    hideHandProps(nodes, 'R', w)
+  }
 
   switch (id) {
     case 'hello': {
       // 1. Energetic high-overhead right-arm Gundam wave (clearly above shoulder & wings!),
       //    left hand poised on hip/akimbo, cheerful torso turn + head tilt, gentle hover bounce.
-      if (hideProps) hideHandProps(nodes, 'R', w)
       const wave = reduced ? 0.25 : Math.sin(t * 9.2)
       const waveLag = reduced ? 0.2 : Math.sin(t * 9.2 - 0.55)
       const bounce = reduced || onGround ? 0 : Math.sin(t * 4.6)
@@ -497,7 +502,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
       // 2. Iconic Gundam SEED crisp brow salute (Showcase Emote — 3.8s):
       //    Right knife-hand snaps smartly to right V-fin temple, left arm disciplined at attention,
       //    proud chest lift, heroic contrapposto aerial stance, symmetric V-crest wings.
-      if (hideProps) hideHandProps(nodes, 'R', w)
       const snap = smoothstep(t, 0.06, 0.34)
       const breath = reduced ? 0 : Math.sin(t * 2.4) * 0.025
 
@@ -541,7 +545,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
       // 3. Respectful Gundam gratitude bow (~28-32° torso + head bow):
       //    Right open palm warm across chest reactor, left arm gracefully swept back-outward,
       //    wings folding softly inward, knees softened.
-      if (hideProps) hideHandProps(nodes, 'R', w)
       const bow = smoothstep(t, 0.12, 0.72) * (1 - smoothstep(t, 1.95, 2.55))
 
       if (body) slerpEuler(body, 0.48 * bow, -0.05 * bow, 0, w, 'YXZ')
@@ -581,7 +584,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
     case 'understood': {
       // 4. Tactical Copy: decisive double head nod + sharp right forearm tactical raise & crisp snap down
       //    + synchronized sharp wing pulse.
-      if (hideProps) hideHandProps(nodes, 'R', w)
       const nod1 = Math.sin(clamp((t - 0.16) / 0.46, 0, 1) * Math.PI)
       const nod2 = Math.sin(clamp((t - 0.70) / 0.46, 0, 1) * Math.PI) * 0.85
       const nod = reduced ? 0.35 : (nod1 + nod2)
@@ -622,7 +624,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
     case 'group': {
       // 5. Rally Commander: right arm thrust skyward pumping rhythmically twice,
       //    chest arched upward, energetic upward hover thrust, wings flaring wide skyward.
-      if (hideProps) hideHandProps(nodes, 'R', w)
       const p1 = Math.sin(clamp((t - 0.12) / 0.72, 0, 1) * Math.PI)
       const p2 = Math.sin(clamp((t - 1.02) / 0.78, 0, 1) * Math.PI)
       const pump = reduced ? 0.55 : Math.max(p1, p2)
@@ -665,10 +666,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
     case 'heal': {
       // 6. Emergency Support Signal: braced defensive crouch/lean,
       //    raised open LEFT palm beacon wave + RIGHT arm guarding chest, wings pulled tightly in.
-      if (hideProps) {
-        hideHandProps(nodes, 'L', w)
-        hideHandProps(nodes, 'R', w)
-      }
       const wave = reduced ? 0.2 : Math.sin(t * 7.2)
 
       if (body) {
@@ -710,10 +707,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
     case 'ult': {
       // 7. HiMAT Full-Burst Power Stance: both arms swept boldly back-and-outward,
       //    chest & head thrust proud, braced aerial power stance, ALL 8 wings fanned wide open!
-      if (hideProps) {
-        hideHandProps(nodes, 'L', w)
-        hideHandProps(nodes, 'R', w)
-      }
       const highCharge = ultPct >= 85 ? 1 : clamp(ultPct / 100, 0, 1) * 0.45
       const surge = smoothstep(t, 0.14, 0.56)
       const tremor = reduced ? 0 : Math.sin(t * (highCharge >= 0.9 ? 16 : 7)) * (highCharge >= 0.9 ? 0.03 : 0.012)
@@ -751,10 +744,6 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
       // 8. Triumphant Victory Flourish (Showcase Emote — 3.8s):
       //    Exuberant dual-arm overhead V-cheer / double fist pump, playful triumphant leg tuck,
       //    panoramic Super DRAGOON wing celebration wave!
-      if (hideProps) {
-        hideHandProps(nodes, 'L', w)
-        hideHandProps(nodes, 'R', w)
-      }
       const lift = smoothstep(t, 0.06, 0.34)
       const pumpL = reduced ? 0.3 : Math.sin(t * 6.8)
       const pumpR = reduced ? 0.3 : Math.sin(t * 6.8 + 0.55)

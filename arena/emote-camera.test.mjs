@@ -42,10 +42,11 @@ test('network-wire preserves EMOTE_DURATION_MS backwards compatibility and maps 
   assert.equal(getEmoteDurationMs('unknown'), 2800)
 })
 
-test('OW2 showcase emotes (salute & gg) smoothly orbit to heroic front-3/4 angle while quick comms keep combat chase cam', () => {
+test('OW2 showcase emotes (salute & gg) smoothly orbit to heroic right-front 3/4 angle while quick comms keep combat chase cam', () => {
   for (const showcaseId of ['salute', 'gg']) {
     const { camera, follow, me, step } = makeContext({ yaw: 0.4 })
     const forward = new Vector3(Math.sin(me.yaw), 0, -Math.cos(me.yaw)).normalize()
+    const right = new Vector3(Math.cos(me.yaw), 0, Math.sin(me.yaw)).normalize()
     const pivot = new Vector3(me.x, me.y + 1.6, me.z)
 
     // Baseline 3P chase cam sits behind pilot
@@ -54,7 +55,7 @@ test('OW2 showcase emotes (salute & gg) smoothly orbit to heroic front-3/4 angle
     const behindDir = camera.position.clone().sub(pivot).setY(0).normalize()
     assert.ok(behindDir.dot(forward) < -0.8, 'normal 3P camera must sit behind Strike Freedom')
 
-    // Trigger showcase emote: smoothly sweeps around (never clipping through torso) to heroic front-3/4 (~145 deg)
+    // Trigger showcase emote: smoothly sweeps around (never clipping through torso) to heroic right-front 3/4 (~-154 deg)
     me.emote = showcaseId
     let minRadius = Infinity
     for (let i = 0; i < 45; i++) {
@@ -64,12 +65,15 @@ test('OW2 showcase emotes (salute & gg) smoothly orbit to heroic front-3/4 angle
     }
     assert.ok(minRadius > 4.5, `${showcaseId} spherical orbit must never cut through torso, minRadius=${minRadius.toFixed(2)}`)
     assert.equal(follow.showcasing, true)
+    assert.equal(follow.showcase.side, -1, `${showcaseId} must default to right-front 3/4 so saluting right arm is unobstructed`)
     assert.ok(follow.showcase.blend > 0.95)
 
     const frontDir = camera.position.clone().sub(pivot).setY(0).normalize()
     const frontDot = frontDir.dot(forward)
-    // cos(35 deg) = 0.819 (145 deg from behind -> 35 deg off front)
-    assert.ok(frontDot > 0.7 && frontDot < 0.92, `${showcaseId} must settle at heroic front-3/4 angle, got dot=${frontDot.toFixed(3)}`)
+    const rightDot = frontDir.dot(right)
+    // cos(26.4 deg) = 0.895 (154 deg from behind -> 26 deg right of nose)
+    assert.ok(frontDot > 0.78 && frontDot < 0.95, `${showcaseId} must settle at heroic front-3/4 angle, got dot=${frontDot.toFixed(3)}`)
+    assert.ok(rightDot > 0.25 && rightDot < 0.65, `${showcaseId} must frame Strike Freedom's right-front side unobstructed, got rightDot=${rightDot.toFixed(3)}`)
 
     // Pilot center stays framed cleanly near screen center
     const projected = new Vector3(me.x, me.y + 1.88, me.z).project(camera)

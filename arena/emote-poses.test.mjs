@@ -172,7 +172,11 @@ test('all 8 emotes produce distinct, deterministic 3D full-body + Super DRAGOON 
         assert.ok(nodes['Guard.L'].quaternion.angleTo(beforeGuardL) < 1e-9, `${em.id} must not alter Guard.L`)
 
         if (opts.hideProps === false) {
+          assert.equal(nodes['Set.L'].scale.x, 1, `${em.id} hideProps:false must leave Set.L untouched`)
           assert.equal(nodes['Set.R'].scale.x, 1, `${em.id} hideProps:false must leave Set.R untouched`)
+        } else if (w > 0.7) {
+          assert.ok(nodes['Set.L'].scale.x < 0.002, `${em.id} hideProps:true must hide Set.L to prevent hip/thigh clipping`)
+          assert.ok(nodes['Set.R'].scale.x < 0.002, `${em.id} hideProps:true must hide Set.R to prevent helmet/chest clipping`)
         }
       }
     }

@@ -7,7 +7,7 @@ import {isShowcaseEmote} from './emote-poses.mjs'
 
 const {damp,clamp,lerp,smoothstep}=T.MathUtils
 const SHOT_KICK={5:.19,7:.26,8:.29}
-const SHOWCASE_YAW_OFFSET=2.53 // ~145 deg heroic front-3/4 angle
+const SHOWCASE_YAW_OFFSET=2.68 // ~154 deg heroic right-front 3/4 angle (~26 deg right of nose)
 const SHOWCASE_RADIUS=8.4
 const SHOWCASE_RADIUS_PORTRAIT=10.6
 const SHOWCASE_HEIGHT=0.72
@@ -67,13 +67,13 @@ export function chase(camera){
   const collapseShake=createCollapseShake()
   let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0
   let near=0,release=0,zero=0,prior=0
-  let showcaseBlend=0,showcaseAnchorYaw=0,showcaseSide=1,showcaseOrbitYaw=0,showcaseOrbitPitch=0,showcaseWasActive=false
+  let showcaseBlend=0,showcaseAnchorYaw=0,showcaseSide=-1,showcaseOrbitYaw=0,showcaseOrbitPitch=0,showcaseWasActive=false
   const optics=createSniperOptics()
   let scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
   const reset=()=>{
     near=release=zero=prior=zoom=shock=roll=strike=0
     showcaseBlend=showcaseAnchorYaw=showcaseOrbitYaw=showcaseOrbitPitch=0
-    showcaseSide=1;showcaseWasActive=false
+    showcaseSide=-1;showcaseWasActive=false
     recoil.reset();rollKick.reset()
     collapseShake.reset()
     optics.reset()
@@ -143,7 +143,7 @@ export function chase(camera){
     if(showcaseActive){
       if(!showcaseWasActive){
         showcaseAnchorYaw=Number.isFinite(me.yaw)?me.yaw:yaw
-        showcaseSide=1
+        showcaseSide=-1
       }
       if(showcaseReq&&typeof showcaseReq==='object'){
         showcaseOrbitYaw=Number.isFinite(showcaseReq.orbitYaw)?showcaseReq.orbitYaw:0
