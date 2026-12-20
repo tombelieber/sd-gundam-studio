@@ -699,7 +699,7 @@ class MatchRoom {
       }
       const command = decodeBinaryCommand(data)
       if (!command) return this.drop(session, 'Invalid command')
-      session.binary = true
+      if (data.byteLength === BINARY_CMD_EX_BYTES || this.state.shared) session.binary = true
       if (this.state.shared && this.interest && !session.view) session.view = this.interest.createView()
       if (command.rttMs !== undefined) {
         const clampedRtt = clampPing(command.rttMs)
