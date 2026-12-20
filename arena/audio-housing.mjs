@@ -68,7 +68,7 @@ function railReturn(wet, dry, rate) {
 // environment and other pilots still receive one point source. Bake it
 // on the original clock so a rejected prediction cuts the entire wave.
 export function housing(context, name, samples, rate) {
-  if (name !== 'rails' && name !== 'linked') return
+  if (name !== 'rails' && name !== 'linked' && name !== 'sniperShot') return
   const rail = name === 'rails'
   const width = rail ? .63 : .72
   const buffer = context.createBuffer(2, samples.length, rate)

@@ -132,7 +132,8 @@ export function mixer(context) {
   // Start warming the two large discharges during their charge window.
   // No synthesis on the hot path once a buffer is in the bank.
   function mounted(name, buffer) {
-    if (!mounts.has(name)) mounts.set(name, housing(context, name, buffer.getChannelData(0), sampleRate))
+    if (!buffer) return null
+    if (!mounts.has(name)) mounts.set(name, housing(context, name, buffer.getChannelData(0), sampleRate) || buffer)
     return mounts.get(name)
   }
   function sample(name) {
@@ -233,6 +234,7 @@ export function mixer(context) {
       const buffer = sample(name)
       const localMount = lane === 'pilot' && mountedGuns.includes(name)
       src.buffer = localMount ? mounted(name, buffer) : buffer
+      if (!src.buffer) return false
       src.playbackRate.value = pitch
       if (hidden && !slot.cover) {
         slot.cover = context.createBiquadFilter()
