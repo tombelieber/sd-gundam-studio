@@ -389,7 +389,7 @@ function strikePilot(state, h, p) {
   p.hp -= amount
 
   const attacker = h.attackerId >= 0 ? state.players?.[h.attackerId] : null
-  const enemyAttacker = attacker && attacker !== p && !attacker.vacant && (!state.clash || attacker.team !== p.team)
+  const enemyAttacker = attacker && attacker !== p && !attacker.vacant && (state.pvp || attacker.team !== p.team)
     ? attacker : null
   const sourceId = enemyAttacker ? enemyAttacker.id : p.id
   if (enemyAttacker) enemyAttacker.damage = (enemyAttacker.damage || 0) + amount

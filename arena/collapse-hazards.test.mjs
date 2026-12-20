@@ -365,3 +365,40 @@ test('100-pilot PvP collapse respects invuln, Guardian barrier mitigation, outsi
   assert.equal(wHazards[0].buildingId, 12067)
   assert.ok(Number.isFinite(wHazards[0].angle) && wHazards[0].impactAt > wHazards[0].sweepAt)
 })
+
+test('team modes (relay & deck) never award kill or damage credit for crushing an allied teammate', () => {
+  const ifc = findGrid(g => g.landmark?.key === 'ifc')
+  assert.ok(ifc)
+
+  for (const mode of ['relay', 'deck']) {
+    const state = createMatch(mode, 0.35)
+    const attacker = join(state, 0, 0, 'AllyA')
+    const ally = join(state, 1, 0, 'AllyB')
+    const enemy = join(state, 5, 0, 'Rival')
+    assert.equal(attacker.team, ally.team)
+    assert.notEqual(attacker.team, enemy.team)
+
+    blastBuildingToCollapse(state, attacker, ifc, [0, 1, 2], 0)
+    const [h] = activeCollapseHazards(state)
+    assert.ok(h)
+
+    const spotX = h.x + h.dirX * (h.halfAlong + 8)
+    const spotZ = h.z + h.dirZ * (h.halfAlong + 8)
+    Object.assign(ally, { x: spotX, y: h.ground, z: spotZ, vx: 0, vy: 0, vz: 0, hp: 150, invuln: 0 })
+    Object.assign(enemy, { x: spotX + 1, y: h.ground, z: spotZ, vx: 0, vy: 0, vz: 0, hp: 150, invuln: 0 })
+
+    state.events.length = 0
+    state.time = h.impactAt + 0.02
+    stepCollapseHazards(state, 1 / 30)
+
+    // Both caught pilots are crushed, but attacker ONLY gets credit for the enemy (not the ally!).
+    assert.equal(ally.hp, 0)
+    assert.equal(enemy.hp, 0)
+    assert.equal(attacker.kills, 1, `${mode} must credit only enemy crush, not teammate`)
+    assert.equal(attacker.damage, 150, `${mode} must credit damage only for enemy crush, not teammate`)
+    const allyKill = state.events.find(e => e.type === 'kill' && e.target === ally.id)
+    const enemyKill = state.events.find(e => e.type === 'kill' && e.target === enemy.id)
+    assert.equal(allyKill?.id, ally.id, `${mode} ally crush must be attributed as self/environmental, not teammate kill`)
+    assert.equal(enemyKill?.id, attacker.id, `${mode} enemy crush must be attributed to attacker`)
+  }
+})
