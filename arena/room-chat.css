@@ -159,24 +159,26 @@
   font-style: normal;
   font-size: 12px;
   gap: 0 5px;
+  border-radius: 3px 9px 9px 3px;
+  border-left: 2.5px solid #6deaff;
   background: linear-gradient(90deg, rgba(10, 26, 42, 0.62) 0%, rgba(8, 20, 34, 0.24) 84%, rgba(8, 20, 34, 0) 100%);
-  box-shadow: inset 2.5px 0 0 #6deaff;
+  box-shadow: none;
 }
 .rchat-line.is-event[data-event="join"] {
+  border-left-color: #5ef2a6;
   background: linear-gradient(90deg, rgba(12, 42, 36, 0.62) 0%, rgba(8, 24, 24, 0.24) 84%, rgba(8, 24, 24, 0) 100%);
-  box-shadow: inset 2.5px 0 0 #5ef2a6;
 }
 .rchat-line.is-event[data-event="leave"],
 .rchat-line.is-event[data-event="disconnect"],
 .rchat-line.is-event[data-event="kick"] {
+  border-left-color: rgba(255, 138, 152, 0.85);
   background: linear-gradient(90deg, rgba(44, 18, 26, 0.58) 0%, rgba(22, 12, 18, 0.22) 84%, rgba(22, 12, 18, 0) 100%);
-  box-shadow: inset 2.5px 0 0 rgba(255, 138, 152, 0.78);
 }
 .rchat-line.is-event[data-event="notice"],
 .rchat-line.is-event[data-event="overtime"],
 .rchat-line.is-event[data-event="world_reset"] {
+  border-left-color: #ffd464;
   background: linear-gradient(90deg, rgba(44, 34, 14, 0.62) 0%, rgba(24, 20, 10, 0.24) 84%, rgba(24, 20, 10, 0) 100%);
-  box-shadow: inset 2.5px 0 0 #ffd464;
 }
 .rchat-ev-icon {
   font-size: 11px;
@@ -375,7 +377,7 @@
     font-size: 12px;
   }
   .rchat-log {
-    max-height: 124px;
+    max-height: 156px;
   }
   .rchat-root.is-open {
     top: max(62px, calc(env(safe-area-inset-top) + 58px));

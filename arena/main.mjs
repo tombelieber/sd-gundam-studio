@@ -102,7 +102,7 @@ const roomMeta=()=>{
   }
 }
 const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,onToast:toast,t,analytics})
-const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open})
+const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open&&!roomChat?.isOpen?.()})
 function chatTeamTone(pilotId,team){
   if(!session?.state)return 'neutral'
   const me=pilot()
@@ -150,6 +150,7 @@ const roomChat=createRoomChat(el('roomChat'),{
   },
   onOpenChange(open){
     controls.setChatOpen(open)
+    syncInviteHud()
     if(!open&&active()&&!session.paused&&!mapZoom.open&&!ui.page)controls.relock()
   }
 })
