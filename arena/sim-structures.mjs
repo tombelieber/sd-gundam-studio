@@ -6,6 +6,7 @@ import { blocked, obstruction } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 import { estateHit } from './estate-contact.mjs'
 import { piercedStem } from './shore-stems.mjs'
+import { scheduleDominoes } from './domino-cascade.mjs'
 
 // Separate from pilot damage. Cover gives up faster to rails and charged
 // beams than to sustained rifle fire. A miss never charges a pilot's SP.
@@ -202,4 +203,5 @@ export function resolveStructures(state, impacts) {
       fracture(state, impact, at, 0, 0)
     }
   }
+  if (failures.length) scheduleDominoes(state, failures)
 }

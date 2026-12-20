@@ -7,6 +7,7 @@ import { arm, prepareWeapon, resolveHits, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
 import { resolveStructures } from './sim-structures.mjs'
+import { stepDominoes } from './domino-cascade.mjs'
 import { pilotInsideChunk } from './impact-support.mjs'
 import {
   DYNAMIC_ID_MAX,
@@ -228,6 +229,7 @@ function tick(state, inputs, dt) {
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)
   resolveHits(state, strikes)
   resolveStructures(state, impacts)
+  stepDominoes(state)
   if (!state.shared && state.flight && state.damageChunks?.length) stepSoloDynamicRespawn(state)
   if (!state.flight) control(state, dt)
 }
