@@ -9,6 +9,7 @@ import {routeLabels} from './network-location.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {markLatestReleaseSeen,mountWhatsNewPanel} from './whats-new.mjs'
+import {mountFeedbackForm,resolveFeedbackCopy} from './feedback-ui.mjs'
 import {cleanName} from './options.mjs'
 import {buildInviteUrl,canNativeShare,resolveShareTarget,shareOrCopyInvite} from './invite.mjs'
 import {normalizeLocale} from './locale.mjs'
@@ -105,10 +106,21 @@ export function panel(options,actions,paths,analytics){
     show('guide',t('Controls','操作指南'),guide(t)+button('mapCredits',t('Map & credits','地圖及鳴謝')),done)
     el('mapCredits').onclick=()=>about(()=>help(done))
   }
-  function whatsNew(done){
+  function feedback(done,contextGetter){
+    const copy=resolveFeedbackCopy(lang())
+    const signal=show('feedback',copy.modalTitle,'',done)
+    mountFeedbackForm({container:body,locale:lang(),surface:'hangar',toast,getContext:contextGetter})
+    return signal
+  }
+  function whatsNew(done,contextGetter){
     markLatestReleaseSeen()
     const signal=show('whats-new',t("What's New",'最新更新'),'',done)
-    const title=mountWhatsNewPanel({body,locale:lang(),toast})
+    const title=mountWhatsNewPanel({
+      body,
+      locale:lang(),
+      toast,
+      onOpenFeedback:()=>feedback(done,contextGetter)
+    })
     el('heading').textContent=title
     return signal
   }
@@ -454,5 +466,5 @@ export function panel(options,actions,paths,analytics){
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }
-  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,whatsNew,get page(){return page}}
+  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,whatsNew,feedback,get page(){return page}}
 }

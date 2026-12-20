@@ -10,6 +10,7 @@ import {gameUpdates} from './game-updates.mjs'
 import {fetchLobbyRooms,renderLobbyStrip} from './lobby-ui.mjs'
 import {mountLocalePicker} from './locale-picker.mjs'
 import {syncWhatsNewButton} from './whats-new.mjs'
+import {syncFeedbackButton} from './feedback-ui.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
 
 export function hangar(options,paths,actions,analytics){
@@ -243,6 +244,7 @@ export function hangar(options,paths,actions,analytics){
     for(const [node,en] of nodes)node.textContent=t(en,node.dataset.zh)
     localePicker?.sync()
     syncWhatsNewButton(el('whatsNew'),lang())
+    syncFeedbackButton(el('feedbackBtn'),lang())
     el('roles').ariaLabel=t('Roles','定位')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')
@@ -266,13 +268,24 @@ export function hangar(options,paths,actions,analytics){
     actions.edit('role')
     update()
   }
+  const feedbackContext=()=>({
+    pilotName:(el('pilotName')?.textContent||options.name||'').trim().slice(0,24),
+    revision:document.documentElement.dataset.gameRevision||'',
+    viewport:`${window.innerWidth}x${window.innerHeight}`
+  })
   el('whatsNew').onclick=()=>{
     ui.whatsNew(()=>{
       ui.clear()
       actions.dismiss()
       syncWhatsNewButton(el('whatsNew'),lang())
-    })
+    },feedbackContext)
     syncWhatsNewButton(el('whatsNew'),lang())
+  }
+  el('feedbackBtn').onclick=()=>{
+    ui.feedback(()=>{
+      ui.clear()
+      actions.dismiss()
+    },feedbackContext)
   }
   el('guide').onclick=()=>ui.help()
   el('config').onclick=()=>ui.settings()

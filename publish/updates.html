@@ -249,6 +249,39 @@ dialog.wn-lightbox::backdrop{background:rgba(2,8,16,.84);backdrop-filter:blur(8p
 .tip-box-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .tip-box-label{font-size:11px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
 .tip-box p{margin:0;font-size:13.5px;line-height:1.52}
+.fb-section{margin-top:34px;padding:22px;border-radius:20px;border:1px solid color-mix(in srgb,var(--accent) 34%,var(--line));background:var(--panel);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px}
+.fb-section-head{display:flex;flex-direction:column;gap:4px}
+.fb-section-head h2{margin:0;font-size:20px;font-weight:850;letter-spacing:-.015em}
+.fb-section-head p{margin:0;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.fb-wrap{display:flex;flex-direction:column;gap:13px;min-width:0}
+.fb-privacy{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--accent) 36%,transparent);background:color-mix(in srgb,var(--accent) 10%,transparent);font-size:12.5px;line-height:1.45}
+.fb-privacy svg{width:16px;height:16px;flex:none;margin-top:1px;color:var(--accent)}
+.fb-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fb-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fb-label-text{font-size:12.5px;font-weight:750}
+.fb-counter{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.fb-cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0}
+@media(max-width:480px){.fb-cats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fb-cat{min-height:38px;padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--infield);color:var(--muted);font-size:12.5px;font-weight:750;cursor:pointer}
+.fb-cat:hover{border-color:var(--accent);color:var(--fg)}
+.fb-cat[aria-pressed="true"]{border-color:color-mix(in srgb,var(--accent) 78%,transparent);background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--fg)}
+.fb-textarea,.fb-input{width:100%;box-sizing:border-box;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--infield);color:var(--fg);font:500 14px/1.5 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;resize:vertical}
+.fb-textarea{min-height:108px}
+.fb-textarea:focus,.fb-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.fb-hp{position:fixed;left:-10000px;top:auto;width:1px;height:1px;opacity:0;pointer-events:none}
+.fb-error{margin:0;padding:8px 11px;border-radius:10px;border:1px solid rgba(255,104,96,.55);background:rgba(255,78,66,.14);color:light-dark(#9a1c14,#ffb9b4);font-size:12.5px;line-height:1.45}
+.fb-error[hidden]{display:none!important}
+.fb-foot{display:flex;justify-content:flex-end}
+.fb-submit{min-height:44px;min-width:148px;padding:0 20px;border-radius:999px;border:0;background:linear-gradient(120deg,#ff8c42,#ff5436);color:#fff;font-size:14px;font-weight:800;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 8px 22px rgba(255,84,54,.28)}
+.fb-submit:hover{filter:brightness(1.06)}
+.fb-submit:disabled{opacity:.65;cursor:wait}
+.fb-done{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:24px 16px;border-radius:16px;border:1px solid color-mix(in srgb,var(--accent) 42%,transparent);background:var(--infield)}
+.fb-done-icon{width:44px;height:44px;color:var(--accent)}
+.fb-done-icon svg{width:44px;height:44px}
+.fb-done h3{margin:0;font-size:19px;font-weight:850}
+.fb-done p{margin:0;max-width:46ch;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.fb-again{margin-top:6px;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:13px;font-weight:750;cursor:pointer}
+.fb-again:hover{border-color:var(--accent);color:var(--accent)}
 footer{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12.5px;color:var(--muted)}
 footer nav{display:flex;flex-wrap:wrap;gap:14px}
 footer a{color:var(--accent);font-weight:650}

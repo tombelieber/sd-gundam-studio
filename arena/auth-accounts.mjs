@@ -1,6 +1,7 @@
 import {DurableObject} from 'cloudflare:workers'
 import {createStore} from './auth-store.mjs'
 import {createTelemetryStore, WINDOWS} from './telemetry-store.mjs'
+import {createFeedbackStore} from './feedback-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
@@ -40,6 +41,7 @@ export class PilotAccounts extends DurableObject {
     this.rateSalt=null
     this.monitors=new Map()
     this.telemetryStore=null
+    this.feedbackStore=null
     this.publicRoomsCache=null
   }
 
@@ -333,6 +335,27 @@ export class PilotAccounts extends DurableObject {
       }
     }
     return result
+  }
+
+  #feedback() {
+    if(!this.feedbackStore)this.feedbackStore=createFeedbackStore(this.storage)
+    return this.feedbackStore
+  }
+
+  submitFeedback(entry, clientHash) {
+    return this.#feedback().submit(entry, clientHash)
+  }
+
+  listFeedback(opts) {
+    return this.#feedback().list(opts)
+  }
+
+  updateFeedbackStatus(id, status) {
+    return this.#feedback().updateStatus(id, status)
+  }
+
+  recordFeedbackDelivery(id, delivery) {
+    return this.#feedback().recordDelivery(id, delivery)
   }
 
   queryTelemetry(windowKey='24h') {

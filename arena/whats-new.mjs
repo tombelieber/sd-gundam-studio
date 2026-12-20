@@ -8,6 +8,7 @@ import {
   resolveReleaseNotes
 } from './release-notes.mjs'
 import { bindVisualGallery, renderVisualGallery } from './release-notes-visuals.mjs'
+import { resolveFeedbackCopy } from './feedback-ui.mjs'
 
 export function readSeenReleaseId() {
   try {
@@ -113,9 +114,10 @@ function renderReleaseCard(entry, ui, origin, locale, index) {
   )
 }
 
-export function mountWhatsNewPanel({ body, locale, toast, origin = location.origin }) {
+export function mountWhatsNewPanel({ body, locale, toast, origin = location.origin, onOpenFeedback }) {
   const data = resolveReleaseNotes(locale)
   const { ui, releases } = data
+  const fbCopy = resolveFeedbackCopy(data.locale)
   const fullUrl = formatReleaseShareUrl(origin, '', data.locale)
   const fullHref = data.locale === 'en' ? RELEASE_NOTES_PATH : `${RELEASE_NOTES_PATH}?lang=${encodeURIComponent(data.locale)}`
   let activeCategory = 'all'
@@ -125,12 +127,18 @@ export function mountWhatsNewPanel({ body, locale, toast, origin = location.orig
     const chips = RELEASE_CATEGORIES.map(cat =>
       `<button type="button" class="wn-filter-btn" data-cat="${cat}" aria-pressed="${String(activeCategory === cat)}">${esc(ui.filters[cat])}</button>`
     ).join('')
+    const fbLink = typeof onOpenFeedback === 'function'
+      ? `<button type="button" class="wn-feedback-link" data-open-feedback="1">${esc(fbCopy.openFeedbackCta)}</button>`
+      : ''
 
     body.innerHTML =
       `<div class="wn-wrap">` +
         `<p class="wn-lead">${esc(ui.heroLead)}</p>` +
         `<div class="wn-top-actions">` +
-          `<a class="wn-full-link" href="${esc(fullHref)}" target="_blank" rel="noopener">${esc(ui.fullPage)}</a>` +
+          `<div class="wn-top-row">` +
+            `<a class="wn-full-link" href="${esc(fullHref)}" target="_blank" rel="noopener">${esc(ui.fullPage)}</a>` +
+            fbLink +
+          `</div>` +
           `<button type="button" class="copy-line wn-share-row" data-copy-url="${esc(fullUrl)}"><span>${esc(fullUrl)}</span><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#copy"/></svg></button>` +
         `</div>` +
         `<div class="wn-filters" role="group" aria-label="${esc(ui.buttonTitle)}">${chips}</div>` +
@@ -149,6 +157,8 @@ export function mountWhatsNewPanel({ body, locale, toast, origin = location.orig
         copyReleaseUrl(btn.dataset.copyUrl, toast, ui.copied, span)
       }
     }
+    const openFb = body.querySelector('[data-open-feedback]')
+    if (openFb && typeof onOpenFeedback === 'function') openFb.onclick = () => onOpenFeedback()
     bindVisualGallery(body, ui)
   }
 

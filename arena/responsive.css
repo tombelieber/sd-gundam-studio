@@ -144,6 +144,8 @@ footer{gap:8px}
  #whatsNew .wn-label{display:none}
  #whatsNew{padding:0 8px;min-width:38px}
  #whatsNew .wn-dot{top:4px;right:4px;width:7px;height:7px}
+ #feedbackBtn .fb-label{display:none}
+ #feedbackBtn{padding:0 8px;min-width:38px}
 }
 @media(max-width:390px){
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
@@ -160,6 +162,8 @@ footer{gap:8px}
  #whatsNew{padding:0 8px;min-width:36px}
  #whatsNew .wn-label{display:none}
  #whatsNew .wn-dot{top:4px;right:4px;width:7px;height:7px}
+ #feedbackBtn{padding:0 7px;min-width:36px}
+ #feedbackBtn .fb-label{display:none}
  #language{padding:0 6px;gap:3px}
  #language .lang-globe{width:13px;height:13px}
  #language .lang-current{font-size:11px}
@@ -170,6 +174,12 @@ footer{gap:8px}
  #inviteBanner{padding:7px 10px;gap:8px;margin-bottom:6px}
  .invite-banner-copy strong{font-size:12px}
  .invite-banner-copy span{font-size:11px}
+}
+@media(max-width:360px){
+ #home svg{width:34px}
+ .utility{gap:2px}
+ .utility button{min-width:32px;padding:0 5px}
+ #whatsNew,#feedbackBtn{min-width:32px;padding:0 5px}
 }
 @media(max-width:340px){
  :root{--edge:10px}

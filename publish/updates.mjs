@@ -6,6 +6,7 @@ import {
 } from '../arena/release-notes.mjs'
 import { copyReleaseUrl, markLatestReleaseSeen } from '../arena/whats-new.mjs'
 import { bindVisualGallery, renderVisualGallery } from '../arena/release-notes-visuals.mjs'
+import { mountFeedbackForm, resolveFeedbackCopy } from '../arena/feedback-ui.mjs'
 
 for (const type of ['gesturestart', 'gesturechange']) {
   document.addEventListener(type, e => e.preventDefault(), { passive: false })
@@ -153,6 +154,7 @@ function render() {
   }
 
   const pageUrl = formatReleaseShareUrl(location.origin, '', locale)
+  const fbCopy = resolveFeedbackCopy(locale)
   const filtered = activeCategory === 'all' ? releases : releases.filter(r => r.category === activeCategory)
   const playHref = locale === 'en' ? '/play' : `/play?lang=${encodeURIComponent(locale)}`
   $('navPlay').href = playHref
@@ -208,9 +210,16 @@ function render() {
     `<section class="tips-grid" aria-label="${esc(ui.quickTipsHeading)}">${quickTips}</section>` +
     `<div class="filters" role="group" aria-label="${esc(ui.buttonTitle)}">${filterHtml}</div>` +
     `<section class="timeline" aria-label="${esc(ui.buttonTitle)}">${cardsHtml}</section>` +
+    `<section class="fb-section" id="feedback" aria-labelledby="fbHeading">` +
+      `<div class="fb-section-head">` +
+        `<h2 id="fbHeading">${esc(fbCopy.updatesHeading)}</h2>` +
+        `<p>${esc(fbCopy.updatesLead)}</p>` +
+      `</div>` +
+      `<div id="fbMount"></div>` +
+    `</section>` +
     `<footer>` +
       `<span>${esc(ui.footerNote)}</span>` +
-      `<nav aria-label="Footer"><a href="/">${esc(ui.studioHome)}</a><a href="${esc(playHref)}">${esc(ui.playNow)}</a><a href="/privacy">${esc(ui.privacy)}</a></nav>` +
+      `<nav aria-label="Footer"><a href="/">${esc(ui.studioHome)}</a><a href="${esc(playHref)}">${esc(ui.playNow)}</a><a href="#feedback">${esc(fbCopy.navLabel)}</a><a href="/privacy">${esc(ui.privacy)}</a></nav>` +
     `</footer>`
 
   for (const btn of app.querySelectorAll('.filter-btn')) {
@@ -225,6 +234,16 @@ function render() {
     }
   }
   bindVisualGallery(app, ui)
+  const fbMount = $('fbMount')
+  if (fbMount) {
+    mountFeedbackForm({
+      container: fbMount,
+      locale,
+      surface: 'updates',
+      toast,
+      getContext: () => ({ viewport: `${window.innerWidth}x${window.innerHeight}` })
+    })
+  }
 }
 
 markLatestReleaseSeen()

@@ -3,6 +3,7 @@ import {encodeBinaryFrame} from './network-binary.mjs'
 import {authRequest,readEntry} from './auth.mjs'
 import {telemetryRequest} from './telemetry.mjs'
 import {handleAnalyticsRequest} from './analytics-server.mjs'
+import {feedbackRequest} from './feedback.mjs'
 import {createRequestLog} from './request-log.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
@@ -70,6 +71,7 @@ export default {
     try {
       if (url.pathname.startsWith('/auth/')) response = await authRequest(request, env)
       else if (url.pathname === '/api/analytics') response = await handleAnalyticsRequest(request, env, ctx)
+      else if (url.pathname === '/api/feedback') response = await feedbackRequest(request, env, ctx)
       else if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
         response = await telemetryRequest(request, env)
       } else if (url.pathname === '/battle/rooms') {
