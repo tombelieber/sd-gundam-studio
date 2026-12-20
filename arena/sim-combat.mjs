@@ -179,8 +179,10 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false) {
     s.charge = 0
     s.revealUntil = state.time + SNIPER_REVEAL_DURATION
   }
+  // Encode scoped sniper shots with hand: 3 so legacy binary wire formats
+  // (SGF3/SGF4) transmit the scoped flag to all remote observers without breaking protocol.
   const shotData = scoped
-    ? { weapon, scoped: true, charge: Math.round(chargeLevel * 100), crit }
+    ? { weapon, hand: 3, scoped: true, charge: Math.round(chargeLevel * 100), crit }
     : (hand ? { weapon, hand } : { weapon })
   emit(state, 'shot', p, q, at, shotData)
   if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0, crit })

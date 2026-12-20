@@ -263,7 +263,8 @@ export function cues(mix) {
       }
     }
     const {pan, gain, distance} = hearing(origin, me, camera)
-    if (distance > (impact && type === 'hit' ? 16 : 100)) return
+    const sniperShot = type === 'shot' && event.weapon === 5 && (event.scoped || event.hand === 3)
+    if (distance > (sniperShot ? 360 : impact && type === 'hit' ? 16 : 100)) return
     const threat = target === me.id && state.players[id]?.team !== me.team
     const scale = type === 'hit' ? .2 : type === 'kill' ? .57 : threat ? .62 :
       state.players[id]?.team === me.team ? .24 : .38
