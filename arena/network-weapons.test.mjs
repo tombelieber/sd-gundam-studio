@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {arsenal} from './arsenal.mjs'
 import {connect} from './net.mjs'
-import {buttons, controls, decodeFrame, encodeFrame, parseCommand, protocol, teamFrames, tick} from './network-wire.mjs'
+import {buttons, controls, decodeBinaryFrame, decodeFrame, decodeOpenWorldFrame, encodeBinaryFrame, encodeFrame, encodeOpenWorldFrame, parseCommand, protocol, teamFrames, tick} from './network-wire.mjs'
+import {encodePilotName, encodePilotSlice} from './network-binary-ow.mjs'
 import {createMatch, join, step} from './sim.mjs'
 
 test('all ten weapon slots preserve every legal combination of nine control bits', () => {
@@ -157,4 +158,32 @@ test('browser sends stance edges immediately and caps rapid wheel traffic below 
   link.send({guard: 0, fire: false, weapon: 9})
   assert.equal(sent.length, count + 2)
   assert(sent.every((packet, i) => parseCommand(packet)?.seq === i + 1))
+})
+
+test('crit, scoped, and charge round-trip across JSON, SGF3, and SGF4 wire formats', () => {
+  const state = createMatch('pvp')
+  Object.assign(state.players[0], { vacant: false, hp: 420, maxHp: 420, name: 'Sniper', weapon: 5 })
+  Object.assign(state.players[1], { vacant: false, hp: 180, maxHp: 420, name: 'Target', weapon: 2 })
+  const sniperShot = { type: 'shot', id: 0, target: 1, x: 0, y: 20, z: -200, weapon: 5, hand: 3, scoped: true, crit: true, charge: 64 }
+  const sniperHit = { type: 'hit', id: 0, target: 1, x: 0, y: 20, z: -200, amount: 210, weapon: 5, blocked: 0, crit: true }
+  state.events.push(sniperShot, sniperHit)
+
+  // JSON
+  const jsonDecoded = decodeFrame(JSON.parse(encodeFrame(state)))
+  assert.deepEqual(jsonDecoded.events[0], sniperShot)
+  assert.deepEqual(jsonDecoded.events[1], sniperHit)
+
+  // SGF3
+  const sgf3Decoded = decodeBinaryFrame(encodeBinaryFrame(state))
+  assert.deepEqual(sgf3Decoded.events[0], sniperShot)
+  assert.deepEqual(sgf3Decoded.events[1], sniperHit)
+
+  // SGF4
+  const slices = [0, 1].map(id => encodePilotSlice(state.players[id], encodePilotName(state.players[id].name), true))
+  const sgf4Decoded = decodeOpenWorldFrame(encodeOpenWorldFrame({
+    state, seq: 1, baseSeq: 0, activeCount: 2, slices, vacated: [], distant: [],
+    events: state.events, damagePatch: null
+  }))
+  assert.deepEqual(sgf4Decoded.events[0], sniperShot)
+  assert.deepEqual(sgf4Decoded.events[1], sniperHit)
 })

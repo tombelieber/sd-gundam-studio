@@ -67,7 +67,7 @@ export function mixer(context) {
   near.connect(surface)
   const diffuse = room(context, [pilot, surface], world)
   const air = atmosphere(context, world)
-  let cabin = false, axis
+  let cabin = false, axis, idle = false
   let space = spaceAt(null), sampleSpaceAt = -1
   let scopeOsc = null, scopeFilter = null, scopeGain = null
   function ensureScopeHum() {
@@ -144,16 +144,54 @@ export function mixer(context) {
     }
     return samples.get(name)
   }
-  const mountedGuns = ['rails', 'linked']
-  const early = ['shot', ...mountedGuns]
+  const mountedGuns = ['rails', 'linked', 'sniperShot']
+  const early = ['shot', 'rails', 'linked', 'sniperShot', 'core', 'burst', 'sniperCrit']
   const order = [...early, ...patchNames.filter(name => !early.includes(name))]
   let warm = 0
+  function makePanner() {
+    if (typeof context.createPanner === 'function') {
+      const node = context.createPanner()
+      node.panningModel = 'HRTF'
+      node.distanceModel = 'linear'
+      node.refDistance = 1
+      node.maxDistance = 1000
+      node.rolloffFactor = 0
+      return { node, hrtf: true }
+    }
+    return { node: context.createStereoPanner(), hrtf: false }
+  }
+  function setSlotPan(slot, pan, onset, rampTo, rampEnd) {
+    if (slot.hrtf) {
+      const angle = Math.max(-1, Math.min(1, pan)) * (Math.PI / 2)
+      const px = Math.sin(angle) * 3, pz = -Math.cos(angle) * 3
+      const xParam = slot.pan.positionX, zParam = slot.pan.positionZ
+      if (xParam && zParam) {
+        xParam.cancelScheduledValues?.(onset)
+        zParam.cancelScheduledValues?.(onset)
+        xParam.setValueAtTime(px, onset)
+        zParam.setValueAtTime(pz, onset)
+        if (rampTo !== undefined && rampEnd !== undefined) {
+          const endAngle = Math.max(-1, Math.min(1, rampTo)) * (Math.PI / 2)
+          xParam.linearRampToValueAtTime(Math.sin(endAngle) * 3, rampEnd)
+          zParam.linearRampToValueAtTime(-Math.cos(endAngle) * 3, rampEnd)
+        }
+        return
+      }
+      slot.pan.setPosition?.(px, 0, pz)
+      return
+    }
+    slot.pan.pan.cancelScheduledValues?.(onset)
+    slot.pan.pan.setValueAtTime(pan, onset)
+    if (rampTo !== undefined && rampEnd !== undefined) {
+      slot.pan.pan.linearRampToValueAtTime(rampTo, rampEnd)
+    }
+  }
   function pool(count, bus) {
     return Array.from({length:count}, () => {
-      const pan = context.createStereoPanner()
+      const { node: pan, hrtf } = makePanner()
       const gain = channel(context, bus, 0)
       pan.connect(gain)
-      return {pan, gain, end: -1}
+      return {pan, hrtf, gain, end: -1, start: -1, level: 0}
     })
   }
   const field = pool(12, distant)
@@ -171,8 +209,25 @@ export function mixer(context) {
         if (prior.volley && prior.end > now) follow(prior.gain.gain, gain * .28, now, .057)
       }
     }
-    for (const slot of voices[lane]) {
-      if (slot.end > now) continue
+    const lanePool = voices[lane]
+    let slot = lanePool.find(s => s.end <= now)
+    // Preempt the quietest / oldest active voice when a louder sound arrives on a full pool.
+    if (!slot && (lane === 'collapse' || lane === 'surface' || lane === 'field' || lane === 'pilot')) {
+      let victim = null, victimScore = Infinity
+      for (const candidate of lanePool) {
+        if (candidate.preview != null) continue
+        const remaining = Math.max(0, candidate.end - now)
+        const score = (candidate.level || 0) * (1 + remaining)
+        if (score < victimScore) { victimScore = score; victim = candidate }
+      }
+      if (victim && (gain > victim.level + .01 || (lane === 'collapse' && now - victim.start > .25))) {
+        try { victim.source?.stop?.(now) } catch {}
+        victim.source = null
+        slot = victim
+      }
+    }
+    if (!slot) return false
+    {
       const src = context.createBufferSource()
       src.onended = () => src.disconnect()
       const buffer = sample(name)
@@ -187,7 +242,7 @@ export function mixer(context) {
       }
       src.connect(hidden ? slot.cover : slot.pan)
       slot.preview = preview
-      slot.source = preview || lane === 'charge' ? src : null
+      slot.source = preview || lane === 'charge' || lane === 'collapse' ? src : null
       slot.gain.gain.cancelScheduledValues(now)
       const gun = lane === 'pilot' && weapons.has(name)
       const swing = lane === 'pilot' && (name === 'slash' || name === 'backhand' || name === 'scythe')
@@ -200,26 +255,35 @@ export function mixer(context) {
       else if (swing) follow(slot.gain.gain, gain, onset + .034, .022)
       if (approach) {
         // A single additional impulse for at most 160 ms per free voice.
+        // Route through occlusion filter when the incoming shot is behind cover.
         const front = context.createBufferSource()
         front.onended = () => front.disconnect()
         front.buffer = sample('airfoil')
-        front.connect(slot.pan)
+        front.connect(hidden && slot.cover ? slot.cover : slot.pan)
         front.start(onset)
         follow(slot.gain.gain, gain, onset + .084, .033)
       }
       slot.volley = volley
-      slot.pan.pan.cancelScheduledValues(now)
-      slot.pan.pan.setValueAtTime(pan, onset)
+      slot.level = gain
+      slot.start = onset
       if (lane === 'pilot' && (swing || name === 'remoteGun' || slot.volley)) {
         const angle = name === 'remoteGun' ? -.57 : -pan * (swing ? 1.6 : .43)
-        slot.pan.pan.linearRampToValueAtTime(angle, onset + .173)
-        slot.pan.pan.linearRampToValueAtTime(name === 'remoteGun' ? .49 : 0, onset + .432)
+        setSlotPan(slot, pan, onset, angle, onset + .173)
+        if (slot.hrtf) {
+          const endAngle = (name === 'remoteGun' ? .49 : 0) * (Math.PI / 2)
+          slot.pan.positionX?.linearRampToValueAtTime(Math.sin(endAngle) * 3, onset + .432)
+          slot.pan.positionZ?.linearRampToValueAtTime(-Math.cos(endAngle) * 3, onset + .432)
+        } else {
+          slot.pan.pan.linearRampToValueAtTime(name === 'remoteGun' ? .49 : 0, onset + .432)
+        }
+      } else {
+        setSlotPan(slot, pan, onset)
       }
       let duration = src.buffer.duration / pitch
       // Leave the full tails on incoming shots and cockpit events. A soft
       // release on incidental field sounds keeps successive attacks distinct.
-      if (lane === 'field' && name !== 'thunder') {
-        const tail = name === 'kill' || name === 'burst' ? .56 : .235
+      if (lane === 'field' && name !== 'thunder' && name !== 'sniperShot') {
+        const tail = name === 'kill' || name === 'burst' || name === 'core' ? .56 : .235
         if (duration > tail) {
           duration = tail
           follow(slot.gain.gain, 0, onset + duration - .071, .012)
@@ -239,7 +303,6 @@ export function mixer(context) {
       }
       return true
     }
-    return false
   }
   return {
     play,
@@ -263,8 +326,20 @@ export function mixer(context) {
       slot.source.stop(slot.end)
     },
     scopeHum,
+    setIdle(nextIdle) {
+      const flag = !!nextIdle
+      if (idle === flag) return
+      idle = flag
+      const at = context.currentTime
+      if (idle) {
+        scopeHum(false, 0)
+        diffuse(at, 0)
+        air(at, null, 0, null, space, null, false, axis)
+      }
+    },
     volume(level) { follow(master.gain, level, context.currentTime, .017) },
     ambience(me, t, weather, pass, damageChunks) {
+      if (idle) return
       const at = context.currentTime
       if (at >= sampleSpaceAt) {
         sampleSpaceAt = at + .15

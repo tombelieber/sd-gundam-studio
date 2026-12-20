@@ -22,12 +22,13 @@ export function selectShot(p, input, reserved = 0) {
   }
   const spec = arsenal[w]
   if (!spec || !(p.ammo - reserved >= spec.cost)) return 0
-  if (w === 3 && (p.role !== 0 || p.skill !== 0)) return 0
+  if (w === 3 && p.skill !== 0) return 0
   if (w === 4 && !(p.sp >= 100)) return 0
   return w
 }
 
-export function pressType(w) {
+export function pressType(w, role = 0) {
   if (arsenal[w].windup) return 'prime'
-  return w === 3 ? 'missile' : 'shot'
+  if (w === 3) return role === 1 ? 'shield' : role === 2 ? 'heal' : 'missile'
+  return 'shot'
 }

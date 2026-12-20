@@ -223,7 +223,7 @@ export function input(canvas, callbacks = {}) {
     if (!active || state.chatOpen || overlayOpen || scoreInteractive || commOpen || e.metaKey || !e.deltaY) return
     e.preventDefault()
     if (e.ctrlKey && !state.controlDown) return
-    if (e.timeStamp - lastWheel < 85) return
+    if (e.timeStamp - lastWheel < 35) return
     if (state.weapon === 5 && state.lockHeld && callbacks.onScopeZoom) {
       // Scroll up zooms IN (2x -> 4x -> 8x -> 16x); scroll down zooms OUT.
       callbacks.onScopeZoom(e.deltaY < 0 ? 1 : -1)

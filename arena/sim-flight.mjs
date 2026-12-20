@@ -50,22 +50,33 @@ export function resetMotion(p) {
 // button edges and cooldowns live on the pilot, outside the wire snapshot.
 export function move(p, input, dt, flight = false, damageChunks, airspace) {
   const m = p[motor] ??= {
-    jump: false, boost: p.dashing, rest: 0, dash: 0, delay: 0, lift: 0, airJump: true
+    jump: false, boost: p.dashing, rest: 0, dash: 0, delay: 0, lift: 0, airJump: true,
+    boostBuffer: 0, bufMx: 0, bufMz: 1, bufYaw: p.yaw
   }
   const cruise = flight || airspace?.clash || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
   const floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
   const grounded = p.y <= floor + .001
   if (grounded) m.airJump = true
-  const start = input.boost && !m.boost && m.rest <= 0 && (cruise || p.boost >= 20)
   m.rest = Math.max(0, m.rest - dt)
   m.dash = Math.max(0, m.dash - dt)
   m.delay = Math.max(0, m.delay - dt)
+  m.boostBuffer = Math.max(0, (m.boostBuffer || 0) - dt)
+  const boostEdge = !!input.boost && !m.boost
+  if (boostEdge && m.rest > 0 && m.rest <= 0.10) {
+    m.boostBuffer = 0.10
+    m.bufMx = input.mx || 0
+    m.bufMz = input.mz || (m.bufMx ? 0 : 1)
+    m.bufYaw = input.yaw ?? p.yaw
+  }
+  const start = (boostEdge || m.boostBuffer > 0) && m.rest <= 0 && (cruise || p.boost >= 20)
   if (start) {
+    const fromBuffer = !boostEdge && m.boostBuffer > 0
+    m.boostBuffer = 0
     m.dash = .2
     m.rest = .32
-    m.mx = input.mx || 0
-    m.mz = input.mz || (m.mx ? 0 : 1)
-    m.yaw = input.yaw ?? p.yaw
+    m.mx = fromBuffer ? m.bufMx : (input.mx || 0)
+    m.mz = fromBuffer ? m.bufMz : (input.mz || (m.mx ? 0 : 1))
+    m.yaw = fromBuffer ? m.bufYaw : (input.yaw ?? p.yaw)
     if (!cruise) p.boost -= 20
   }
   const sprint = !!input.boost && (cruise || (m.boost && p.dashing && p.boost > 0))
