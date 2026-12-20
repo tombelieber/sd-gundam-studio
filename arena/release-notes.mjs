@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-sniper-3d-instant-hit',
-    version: 'v1.8',
+    id: '2026-12-21-low-latency-reconnect',
+    version: 'v1.9',
     date: '2026-12-21',
-    category: 'combat',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Ultra-Responsive Combat Engine & Seamless Auto-Reconnect',
+      'zh-HK': '超低延遲戰鬥引擎升級 · 斷線無縫自動重連',
+      'zh-TW': '超低延遲戰鬥引擎升級 · 斷線無縫自動重連',
+      'zh-CN': '超低延迟战斗引擎升级 · 断线无缝自动重连',
+      ja: '超低遅延バトルエンジン刷新＆シームレス自動再接続',
+      ko: '초저지연 전투 엔진 업그레이드 & 매끄러운 자동 재연결',
+      th: 'อัปเกรดเอนจินการรบตอบสนองไว & ต่อห้องใหม่อัตโนมัติแบบไร้รอยต่อ'
+    },
+    summary: {
+      en: 'Battles feel faster, lighter, and fairer across desktop and mobile: 2× faster online match updates with up to 60% smaller network packets, fairer lag-compensated hit registration, smoother adaptive resolution stability, lighter memory usage, and seamless in-place reconnection if your signal briefly drops.',
+      'zh-HK': '桌面同手機對戰手感更爽更輕更穩：線上對戰更新頻率倍增兼封包瘦身高達 60%、加入更公平嘅命中補償判定、激戰自動穩定畫質清晰度、記憶體負擔進一步下降，網絡短暫波動仲會原地無縫自動重連，唔使重新排房。',
+      'zh-TW': '桌面與手機對戰體驗更流暢輕快：線上對戰更新頻率倍增並精簡高達 60% 傳輸資料、導入更公平的延遲補償命中判定、激戰時自動平衡流暢度與清晰度、降低記憶體負擔，並在網路短暫波動時原地無縫自動重連。',
+      'zh-CN': '桌面与手机对战体验更加顺滑轻快：线上对战更新频率倍增并精简高达 60% 传输数据、加入更公平的延迟补偿命中判定、激战时自动平衡流畅度与清晰度、降低内存负担，并在网络短暂波动时原地无缝自动重连。',
+      ja: 'PC・スマホ両方で操作感と安定性が大幅アップ！オンライン対戦の更新レート倍増＆最大60%のデータ軽量化、より公平な遅延補正ヒット判定、激戦時の自動解像度バランス調整、メモリ負荷低減に加え、通信が途切れてもその場でシームレスに自動再接続できるようになりました。',
+      ko: 'PC와 모바일 모두 더 빠르고 가벼우며 안정적인 전투가 펼쳐집니다! 온라인 대전 갱신 주기 2배 향상 및 최대 60% 데이터 경량화, 더 공정해진 지연 보정 적중 판정, 난전 중 자동 해상도 안정화, 메모리 사용량 절감, 그리고 네트워크가 잠시 끊겨도 그 자리에서 자연스럽게 다시 연결되는 자동 재연결 기능을 적용했습니다.',
+      th: 'การรบลื่นไหล เบาเครื่อง และยุติธรรมยิ่งขึ้นทั้งบนคอมและมือถือ: อัปเดตการแข่งขันออนไลน์เร็วขึ้น 2 เท่าพร้อมลดขนาดข้อมูลสูงสุด 60% ตรวจจับการยิงชนแม่นยำขึ้นด้วยระบบชดเชยจังหวะ ปรับความคมชัดอัตโนมัติให้เฟรมนิ่ง ลดการใช้หน่วยความจำ และต่อห้องใหม่อัตโนมัติทันทีหากเน็ตสะดุดชั่วคราว'
+    },
+    highlights: {
+      en: [
+        '2× faster online combat & compact traffic: arena matches now run twice as smoothly while compact network packets shrink command traffic by up to 60% and room updates by ~50–59% across all modes.',
+        'Fairer lag-compensated hit detection: bounded rewind checks with safety guards against teleports and respawns help well-timed shots register accurately across varied connections.',
+        'Crisper aiming, adaptive clarity & lighter memory: high-refresh pointer handling and immediate button response cut trigger delay, gentle adaptive resolution steadies big team fights, and memory usage dropped ~9.5% on desktop (~4.8% on mobile) in arena benchmarks.',
+        'Seamless auto-reconnect & clearer status HUD: brief signal drops automatically rejoin your match in place; the top-left HUD displays a localized RECONNECTING status across all 7 languages, and the mobile reconnect pill clears the Invite button by 14px (fixing the prior 12px overlap).'
+      ],
+      'zh-HK': [
+        '線上更新倍增兼封包大幅瘦身：競技場對戰更新頻率提升一倍，所有模式嘅操控封包縮細高達 60%、房間狀態同步縮細約 50–59%。',
+        '更公平嘅命中補償判定：設有限額回溯並防範瞬移同重生異常，令唔同網絡延遲下準時開火都一樣命中實淨。',
+        '極速瞄準、穩幀清晰度與更低記憶體負擔：升級高回報率滑鼠追蹤同即時按鍵傳送，激戰時平順微調清晰度；競技場實測記憶體佔用桌面降低約 9.5%（手機約 4.8%）。',
+        '斷線無縫自動重連與清晰狀態提示：短暫斷線會原地自動重連返同一間房，左上角即時顯示 7 國語言「重新連線中」，手機版提示條亦留出 14px 空位唔再遮擋邀請掣（修正之前重疊 12px）。'
+      ],
+      'zh-TW': [
+        '線上更新倍增與傳輸封包瘦身：競技場對戰更新頻率提升一倍，全模式操作資料縮減高達 60%、房間狀態同步縮減約 50–59%。',
+        '更公平的延遲補償命中判定：具備安全上限與瞬移／重生防護機制，在不同網路環境下抓準時機射擊依然精準生效。',
+        '極速瞄準、穩幀清晰度與更低記憶體負擔：升級高輪詢率滑鼠追蹤與即時按鍵送出，激戰時平滑調節清晰度；競技場實測記憶體用量桌機降低約 9.5%（手機約 4.8%）。',
+        '斷線無縫自動重連與清楚狀態提示：短暫中斷時會原地自動連回原房間，左上角即時顯示 7 種語言「重新連線中」，手機版提示條也與邀請按鈕保持 14px 間距不再重疊（修正先前重疊 12px）。'
+      ],
+      'zh-CN': [
+        '线上更新倍增与传输封包瘦身：竞技场对战更新频率提升一倍，全模式操作数据缩减高达 60%、房间状态同步缩减约 50–59%。',
+        '更公平的延迟补偿命中判定：具备安全上限与瞬移／重生防护机制，在不同网络环境下抓准时机射击依然精准命中。',
+        '极速瞄准、稳帧清晰度与更低内存负担：升级高回报率鼠标追踪与即时按键发送，激战时平滑调节清晰度；竞技场实测内存占用桌面端降低约 9.5%（移动端约 4.8%）。',
+        '断线无缝自动重连与清晰状态提示：短暂中断时会原地自动重连回原房间，左上角实时显示 7 种语言“重新联机中”，手机端提示条也与邀请按钮保持 14px 间距不再重叠（修复此前重叠 12px）。'
+      ],
+      ja: [
+        '2倍レートのオンライン更新＆大幅データ軽量化：アリーナの試合更新を倍速化し、全モードで操作通信を最大60%、ルーム同期データを約50〜59%削減しました。',
+        'より公平な遅延補正ヒット判定：ワープ・リスポーン境界を守る上限付き補正により、回線差があってもタイミング良く撃った一撃が素直にヒットします。',
+        'キレのあるエイム・安定解像度・省メモリ化：高ポーリングレート追従と入力即時送信で応答を短縮し、乱戦時は解像度を穏やかに調整。アリーナ実測メモリもPCで約9.5%、スマホで約4.8%軽減。',
+        'シームレス自動再接続＆見やすいHUD：瞬断時はその場で元の試合へ自動復帰。左上に7言語対応の「再接続中」を表示し、スマホでは招待ボタンの下に14pxの余白を確保（従来の12px重なりを解消）。'
+      ],
+      ko: [
+        '2배 빠른 온라인 전투 & 데이터 경량화: 아레나 갱신 속도를 두 배로 높이고 모든 모드에서 입력 전송량을 최대 60%, 방 상태 동기화를 약 50~59% 줄였습니다.',
+        '더 공정한 지연 보정 적중 판정: 순간이동·리스폰 구간을 보호하는 상한 보정으로 네트워크 환경이 달라도 정확한 타이밍의 사격이 깔끔하게 들어갑니다.',
+        '즉각적인 조준·안정 해상도·메모리 절감: 고주사율 마우스 추적과 즉시 입력 전송으로 지연을 줄이고, 난전 시 해상도를 부드럽게 조절하며 아레나 실측 메모리를 PC 약 9.5%(모바일 약 4.8%) 절감했습니다.',
+        '매끄러운 자동 재연결 & 깔끔한 상태 HUD: 일시적 끊김 시 원래 방에 자동 복귀하며 좌측 상단에 7개 언어 ‘재연결 중’이 표시되고, 모바일 안내 바는 초대 버튼 아래 14px 간격을 확보해 겹침(기존 12px)을 완전히 해소했습니다.'
+      ],
+      th: [
+        'อัปเดตออนไลน์เร็วขึ้น 2 เท่า & ประหยัดข้อมูลสูงสุด 60%: เพิ่มความถี่การอัปเดตแมตช์เป็นสองเท่า ลดขนาดคำสั่งบังคับได้สูงสุด 60% และข้อมูลซิงก์ห้องลงราว 50–59% ในทุกโหมด',
+        'ตรวจจับการยิงชนยุติธรรมขึ้น: ชดเชยจังหวะพร้อมตัวป้องกันการเทเลพอร์ตและเกิดใหม่ ทำให้ยิงจังหวะเป๊ะแล้วโดนจริงแม้ความเร็วเน็ตต่างกัน',
+        'เล็งติดมือ ภาพนิ่ง & กินหน่วยความจำน้อยลง: รองรับเมาส์ความถี่สูงและส่งปุ่มทันที ปรับความละเอียดอัตโนมัติอย่างนุ่มนวล พร้อมลดการใช้หน่วยความจำลงราว 9.5% บนคอม (4.8% บนมือถือ)',
+        'ต่อห้องใหม่อัตโนมัติ & แถบสถานะอ่านง่าย: หากเน็ตสะดุดชั่วคราวจะดึงกลับเข้าห้องเดิมทันที มุมซ้ายบนแสดงสถานะกำลังเชื่อมต่อครบ 7 ภาษา และป้ายมือถือเว้นระยะห่างจากปุ่มชวนเพื่อน 14px (แก้ปัญหาทับซ้อนเดิม 12px)'
+      ]
+    },
+    tip: {
+      en: { keys: ['Esc', 'Auto'], text: 'Stay in the match if your mobile signal blinks — your pilot reconnects automatically in the background without losing your room, or tap Cancel anytime to return to the hangar.' },
+      'zh-HK': { keys: ['Esc', '自動'], text: '手機轉 Wi-Fi／5G 或網絡閃斷唔使急住離開，畫面會喺背景自動幫你重連返同一場對戰；想隨時退出亦可以撳「取消」返機庫。' },
+      'zh-TW': { keys: ['Esc', '自動'], text: '手機切換 Wi-Fi／5G 或網路短暫閃斷時不用急著離開，系統會在背景自動連回同一場對戰；隨時也可點擊「取消」返回機庫。' },
+      'zh-CN': { keys: ['Esc', '自动'], text: '手机切换 Wi-Fi／5G 或网络短暂闪断时无需退出，系统会在后台自动重连回同一场对战；也可随时点击“取消”返回机库。' },
+      ja: { keys: ['Esc', '自動'], text: 'Wi-Fi／5Gの切替や瞬断が起きてもそのまま待てば元の試合へ自動復帰します。抜けたい時は「キャンセル」でいつでも格納庫に戻れます。' },
+      ko: { keys: ['Esc', '자동'], text: 'Wi-Fi/5G 전환이나 일시적인 끊김이 생겨도 잠시 기다리면 원래 경기에 자동 복귀하며, 언제든 ‘취소’를 눌러 격납고로 돌아갈 수 있습니다.' },
+      th: { keys: ['Esc', 'อัตโนมัติ'], text: 'หากสลับ Wi-Fi/5G หรือเน็ตสะดุดชั่วคราว รอสักครู่ระบบจะพากลับเข้าห้องเดิมให้อัตโนมัติ หรือแตะ “ยกเลิก” เพื่อกลับโรงเก็บได้ทุกเมื่อ' }
+    }
+  },
+  {
+    id: '2026-12-21-sniper-3d-instant-hit',
+    version: 'v1.8',
+    date: '2026-12-21',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'SNIPER & 3D',
+      'zh-HK': '狙擊與 3D',
+      'zh-TW': '狙擊與 3D',
+      'zh-CN': '狙击与 3D',
+      ja: '狙撃・3D',
+      ko: '저격·3D',
+      th: 'สไนเปอร์ & 3D'
     },
     title: {
       en: 'Instant Sniper Hitscan, 3D Volumetric Plasma Beam & World-Locked Rifle Muzzle',

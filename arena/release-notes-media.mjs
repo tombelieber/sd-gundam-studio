@@ -7,6 +7,76 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-low-latency-reconnect': Object.freeze([
+    {
+      id: 'v19-mobile-reconnect',
+      kind: 'pair',
+      portrait: true,
+      left: M('v19-mobile-arena.webp'),
+      right: M('v19-mobile-reconnect.webp'),
+      leftLabel: {
+        en: '390px Active Arena',
+        'zh-HK': '390px 實戰畫面',
+        'zh-TW': '390px 實戰畫面',
+        'zh-CN': '390px 实战画面',
+        ja: '390px バトル画面',
+        ko: '390px 실전 화면',
+        th: 'สนามรบมือถือ 390px'
+      },
+      rightLabel: {
+        en: 'Auto-Reconnect (+14px)',
+        'zh-HK': '自動重連（留位 +14px）',
+        'zh-TW': '自動重連（間距 +14px）',
+        'zh-CN': '自动重连（间距 +14px）',
+        ja: '自動再接続（余白+14px）',
+        ko: '자동 재연결 (+14px 여백)',
+        th: 'ต่อห้องใหม่ (+14px)'
+      },
+      title: {
+        en: 'Mobile Auto-Reconnect Pill (Zero Overlap with Invite)',
+        'zh-HK': '手機自動重連提示條（與邀請掣零重疊）',
+        'zh-TW': '手機自動重連提示條（與邀請按鈕零重疊）',
+        'zh-CN': '手机自动重连提示条（与邀请按钮零重叠）',
+        ja: 'スマホ自動再接続ピル（招待ボタンと重なりゼロ）',
+        ko: '모바일 자동 재연결 안내 바 (초대 버튼 겹침 제로)',
+        th: 'ป้ายต่อห้องใหม่อัตโนมัติบนมือถือ (ไม่บังปุ่มชวนเพื่อน)'
+      },
+      caption: {
+        en: 'Live 390px mobile layout check: the Invite pill sits cleanly above the Reconnecting capsule with a +14px gap (previously overlapped by 12px) and a one-tap Cancel button.',
+        'zh-HK': '390px 手機版實機排版驗證：「邀請」掣與下方「重新連線中」膠囊保持 14px 清晰間距（修正先前 12px 重疊），並支援一撳取消返回機庫。',
+        'zh-TW': '390px 手機版實機排版驗證：「邀請」按鈕與下方「重新連線中」膠囊維持 14px 清楚間距（修正先前 12px 重疊），並支援一鍵取消返回機庫。',
+        'zh-CN': '390px 手机端实机排版验证：“邀请”按钮与下方“重新联机中”胶囊保持 14px 清晰间距（修复此前 12px 重叠），并支持一键取消返回机库。',
+        ja: '390pxスマホ実機レイアウト検証：招待ボタンと「再接続中」カプセルの間に14pxの余白を確保（従来の12px重なりを解消）し、ワンタップでキャンセル可能。',
+        ko: '390px 모바일 실제 레이아웃 검증: 초대 버튼과 ‘재연결 중’ 캡슐 사이에 14px 여백을 확보(기존 12px 겹침 해소)했으며 한 번에 취소할 수 있습니다.',
+        th: 'ตรวจจัดวางจริงบนมือถือ 390px: ปุ่มชวนเพื่อนและแถบกำลังเชื่อมต่อเว้นระยะห่าง 14px ชัดเจน (แก้ปัญหาทับซ้อนเดิม 12px) พร้อมปุ่มยกเลิกในแตะเดียว'
+      }
+    },
+    {
+      id: 'v19-arena-engine',
+      kind: 'compare',
+      slider: true,
+      before: M('v19-arena-before.webp'),
+      after: M('v19-arena-after.webp'),
+      title: {
+        en: 'Desktop Active Arena Engine Upgrade',
+        'zh-HK': '桌面版實戰引擎升級對比',
+        'zh-TW': '桌面版實戰引擎升級對比',
+        'zh-CN': '桌面端实战引擎升级对比',
+        ja: 'PC版バトルエンジン刷新（実戦キャプチャ）',
+        ko: 'PC 실전 전투 엔진 업그레이드 비교',
+        th: 'เปรียบเทียบฉากรบจริงบนคอมหลังอัปเกรดเอนจิน'
+      },
+      caption: {
+        en: 'Visuals remain full fidelity while the underlying engine jumps to 2× faster match updates, up to 60% smaller network packets, fairer hit registration, and ~9.5% lighter memory usage on desktop.',
+        'zh-HK': '保留原有全 3D 畫質細節，同時底層升級至 2 倍對戰更新頻率、封包縮細高達 60%、更公平命中補償判定，並將桌面記憶體佔用減輕約 9.5%。',
+        'zh-TW': '保留完整 3D 畫質細節，同時升級 2 倍對戰更新頻率、傳輸資料縮減高達 60%、更公平的命中補償判定，並降低約 9.5% 桌機記憶體用量。',
+        'zh-CN': '保留完整 3D 画质细节，同时升级 2 倍对战更新频率、传输数据缩减高达 60%、更公平的命中补偿判定，并降低约 9.5% 桌面端内存占用。',
+        ja: '3Dグラフィック品質はそのままに、対戦更新レートを2倍化・通信データ最大60%削減・公平な遅延補正判定・PCメモリ使用量約9.5%軽減を実現しました。',
+        ko: '3D 그래픽 디테일은 그대로 유지하면서 대전 갱신 속도 2배, 전송 데이터 최대 60% 절감, 공정한 적중 보정, PC 메모리 사용량 약 9.5% 절감을 달성했습니다.',
+        th: 'คงความคมชัด 3D เต็มรูปแบบ พร้อมอัปเกรดความถี่การรบ 2 เท่า ลดขนาดข้อมูลสูงสุด 60% ตรวจจับกระสุนแม่นขึ้น และลดหน่วยความจำบนคอมลงราว 9.5%'
+      }
+    }
+  ]),
   '2026-12-21-sniper-3d-instant-hit': Object.freeze([
     {
       id: 'v18-sniper-beam',

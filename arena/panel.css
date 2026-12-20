@@ -166,6 +166,9 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 @media(max-width:640px){
  #reconnecting,#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting{top:calc(var(--safe-top) + 92px)}
 }
+@media(orientation:portrait) and (min-width:620px) and (max-width:640px){
+ .pilot-touch body>#reconnecting:not([hidden])~#notice{top:calc(138px + var(--safe-top))}
+}
 #reconnecting .reconnect-ring{width:14px;height:14px;border-radius:999px;border:2px solid rgba(109,234,255,.3);border-top-color:#6deaff;animation:rotate .75s infinite linear;flex:none}
 #reconnectLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #reconnectCancel{min-height:28px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:750;color:#d6ecfa;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);white-space:nowrap}

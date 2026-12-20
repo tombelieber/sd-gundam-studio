@@ -114,7 +114,7 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
 
 test('every visual diff asset exists on disk, uses compressed WebP, and stays under 250 KB', () => {
   const paths = allMediaAssetPaths()
-  assert.equal(paths.length, 29)
+  assert.equal(paths.length, 33)
   for (const p of paths) {
     assert.match(p, /^\/updates-media\/[a-z0-9-]+\.webp$/)
     const diskPath = 'publish' + p
@@ -137,18 +137,32 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.8 is the sole featured LATEST release and v1.7 preserves all 6 tactical, social, and shield upgrades', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-sniper-3d-instant-hit')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.8')
+test('v1.9 is the sole featured LATEST release and v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-low-latency-reconnect')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.9')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
   const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
-  assert.match(enLatest, /0ms/i)
-  assert.match(enLatest, /3D volumetric plasma beam/i)
-  assert.match(enLatest, /quick-scope/i)
-  assert.match(enLatest, /world-locked/i)
+  assert.match(enLatest, /2× faster/i)
+  assert.match(enLatest, /60%/i)
+  assert.match(enLatest, /lag-compensated/i)
+  assert.match(enLatest, /auto-reconnect/i)
+  assert.match(enLatest, /RECONNECTING/i)
+  assert.match(enLatest, /14px/i)
+
+  const v18 = RELEASE_NOTES.find(r => r.id === '2026-12-21-sniper-3d-instant-hit')
+  assert.ok(v18)
+  assert.equal(v18.version, 'v1.8')
+  assert.equal(v18.featured, false)
+  assert.notEqual(v18.badge.en, 'LATEST')
+
+  const enV18 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-sniper-3d-instant-hit')).join(' ')
+  assert.match(enV18, /0ms/i)
+  assert.match(enV18, /3D volumetric plasma beam/i)
+  assert.match(enV18, /quick-scope/i)
+  assert.match(enV18, /world-locked/i)
 
   const v17 = RELEASE_NOTES.find(r => r.id === '2026-12-21-tactical-social-shields')
   assert.ok(v17)
