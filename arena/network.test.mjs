@@ -3,8 +3,12 @@ import assert from 'node:assert/strict'
 import {canJoin, chooseSeat, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {createRoom} from './net.mjs'
 import {
-  buttons, controls, decodeFrame, encodeFrame, parseCommand, parseHello, protocol, teamFrames, tick
+  BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, BINARY_CMD_EX_MAGIC, buttons, controls,
+  decodeBinaryCommand, decodeBinaryFrame, decodeFrame, encodeBinaryCommand, encodeBinaryCommandEx,
+  encodeBinaryFrame, encodeFrame, flightTick, parseCommand, parseHello, protocol, teamFrames, tick
 } from './network-wire.mjs'
+import {connect} from './net.mjs'
+import {inputStream} from './network-input.mjs'
 import {smoother} from './network-smoothing.mjs'
 import {boxes, floorAt} from './map.mjs'
 import {createMatch, join, step} from './sim.mjs'
@@ -266,4 +270,140 @@ test('during a packet gap local prediction respects deck cover and stops extrapo
   }
   assert(closest < pilot.z - 1)
   assert.equal(s.sample(tick, input, 0).players[0].z, pilot.z)
+})
+
+test('extended 20-byte binary command encodes sub-tick offset and RTT hint while keeping 16-byte legacy decode', () => {
+  const cmd16 = encodeBinaryCommand([7, -0.5, 0.75, 1.25, -0.4, 129, 5])
+  assert.equal(cmd16.byteLength, BINARY_CMD_BYTES)
+  const dec16 = decodeBinaryCommand(cmd16)
+  assert.equal(dec16.seq, 7)
+  assert.equal(dec16.weapon, 5)
+  assert.equal(dec16.fire, true)
+  assert.equal(dec16.guard, 2)
+  assert.equal(dec16.subTickOffsetMs, undefined)
+  assert.equal(dec16.rttMs, undefined)
+
+  const reusable = new ArrayBuffer(BINARY_CMD_EX_BYTES)
+  const cmd20 = encodeBinaryCommandEx([42, 0.25, -1, -2.1, 0.3, 257, 2], 8.37, 54, reusable)
+  assert.equal(cmd20.byteLength, BINARY_CMD_EX_BYTES)
+  assert.equal(cmd20[0], BINARY_CMD_EX_MAGIC)
+  const dec20 = decodeBinaryCommand(cmd20)
+  assert.equal(dec20.seq, 42)
+  assert.equal(dec20.fire, true)
+  assert.equal(dec20.stow, true)
+  assert.equal(dec20.subTickOffsetMs, 8.37)
+  assert.equal(dec20.rttMs, 54)
+  assert.ok(Math.abs(dec20.mx - 0.25) < 0.0001)
+  assert.ok(Math.abs(dec20.yaw + 2.1) < 0.0002)
+
+  // Unset RTT decodes as undefined; clamped max subTickOffsetMs does not overflow u16.
+  const unset = decodeBinaryCommand(encodeBinaryCommandEx([43, 0, 0, 0, 0, 0, 2], 9999, null))
+  assert.equal(unset.subTickOffsetMs, 655.35)
+  assert.equal(unset.rttMs, undefined)
+
+  // Reject mismatched magic/length or out-of-range RTT (> 9999 and != 0xffff).
+  const badMagic = cmd20.slice()
+  badMagic[0] = 0xb3
+  assert.equal(decodeBinaryCommand(badMagic), null)
+  const badRtt = cmd20.slice()
+  new DataView(badRtt.buffer).setUint16(18, 12000, true)
+  assert.equal(decodeBinaryCommand(badRtt), null)
+  assert.equal(decodeBinaryCommand(new Uint8Array(18)), null)
+})
+
+test('inputStream.setRate(60) upgrades aim cadence and smoother locks onto 60 Hz Arena snapshots', () => {
+  const send = inputStream(false)
+  send.setRate(60)
+  let sentCount = 0
+  for (let i = 0; i < 120; i++) {
+    if (send({yaw: i / 1000}, i * (1000 / 60))) sentCount++
+  }
+  assert.ok(sentCount >= 118, `expected ~120 60Hz samples, got ${sentCount}`)
+
+  const s = smoother()
+  const base = createMatch()
+  for (let i = 0; i < 8; i++) {
+    base.time = i * flightTick
+    s.push({...structuredClone(base), hz: 60}, i * (1000 / 60))
+  }
+  const sample = s.sample(flightTick, empty, 0)
+  assert.equal(sample.hz, 60)
+
+  // Auto-detects 60 Hz spacing even without explicit hz flag
+  const auto = smoother()
+  for (let i = 0; i < 8; i++) {
+    base.time = i * flightTick
+    auto.push(structuredClone(base), i * (1000 / 60))
+  }
+  assert.ok(Math.abs(auto.sample(flightTick, empty, 0).time - 7 * flightTick) < 1e-6)
+})
+
+test('connect() auto-upgrades Arena to binary on readyMeta.bin and still handles JSON deploy-skew frames', async t => {
+  let now = 100, socket
+  const sent = [], frames = []
+  const originals = {WebSocket: globalThis.WebSocket, location: globalThis.location}
+  t.mock.method(performance, 'now', () => now)
+  globalThis.location = new URL('https://example.org/play/')
+  globalThis.WebSocket = class {
+    constructor() { socket = this }
+    readyState = 1
+    bufferedAmount = 0
+    send(data) { sent.push(data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)) : JSON.parse(data)) }
+    close() { this.readyState = 3 }
+    receiveRaw(data) { this.onmessage({data}) }
+    receiveJson(val) { this.onmessage({data: JSON.stringify(val)}) }
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(originals)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+
+  const binding = 'f'.repeat(32)
+  const pending = connect({room: 'quick', role: 0, binding, onFrame: f => frames.push(f)})
+  socket.onopen()
+  sent.length = 0
+  socket.receiveJson(['ready', 0, 'HKG', binding, {social: true, bin: true, hz: 60, country: 'HK', roster: [[0, 'HK', 20, 0]]}])
+  const link = await pending
+  t.after(link.close)
+  assert.equal(socket.binaryType, 'arraybuffer')
+
+  // First fire edge uses 20-byte extended binary command with sub-tick dispatch offset.
+  now = 104
+  link.send({fire: true, weapon: 5, yaw: 0.4}, 101.5)
+  const firstCmd = sent.at(-1)
+  assert.ok(firstCmd instanceof Uint8Array)
+  assert.equal(firstCmd.byteLength, BINARY_CMD_EX_BYTES)
+  const decodedFirst = decodeBinaryCommand(firstCmd)
+  assert.equal(decodedFirst.fire, true)
+  assert.equal(decodedFirst.weapon, 5)
+  assert.equal(decodedFirst.subTickOffsetMs, 2.5)
+
+  // Steady aim packet (no edge, no fire, within 500ms RTT push window) uses compact 16-byte datagram.
+  now = 122
+  link.send({fire: false, weapon: 5, yaw: 0.42}) // release edge -> 20B
+  now = 140
+  link.send({fire: false, weapon: 5, yaw: 0.45}) // steady aim -> 16B
+  assert.equal(sent.at(-1).byteLength, BINARY_CMD_BYTES)
+
+  // Incoming binary SGF3 snapshot decodes cleanly with ack + hz = 60.
+  const state = createMatch()
+  join(state, 0, 0, 'Ace')
+  state.time = flightTick
+  const body = encodeBinaryFrame(state, 0, null)
+  const pkt = new Uint8Array(5 + body.byteLength)
+  new DataView(pkt.buffer).setUint32(0, decodedFirst.seq, true)
+  pkt[4] = 0
+  pkt.set(body, 5)
+  socket.receiveRaw(pkt.buffer)
+  assert.equal(frames.length, 1)
+  assert.equal(frames[0].hz, 60)
+  assert.equal(frames[0].players[0].name, 'Ace')
+
+  // Deploy-skew fallback: JSON frame arriving on the same socket still decodes cleanly.
+  state.time = 2 * flightTick
+  socket.receiveJson([decodedFirst.seq, JSON.parse(encodeFrame(state))])
+  assert.equal(frames.length, 2)
+  assert.equal(frames[1].hz, 60)
 })

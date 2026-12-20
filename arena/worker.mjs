@@ -19,14 +19,14 @@ import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, va
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
 import {
-  BINARY_CMD_BYTES, EMOTE_DURATION_MS, clampPing, controls, decodeBinaryCommand, encodeFrame,
-  isValidEmote, parseCommand, parseHello, sanitizeChatText, sanitizeEmoteExtra, teamFrames, tick, flightTick
+  BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, EMOTE_DURATION_MS, arenaTick, clampPing, controls,
+  decodeBinaryCommand, encodeFrame, isValidEmote, parseCommand, parseHello, sanitizeChatText,
+  sanitizeEmoteExtra, teamFrames
 } from './network-wire.mjs'
 
 const roomsPerShard = 2
-const inputBurst = 75
-const flightInputBurst = 180
-const inputsPerSecond = 48
+const inputBurst = 180
+const inputsPerSecond = 75
 const controlBurst = 24
 const controlRate = 12
 const socialBurst = 4
@@ -334,9 +334,9 @@ class MatchRoom {
     this.openWorld = this.limits.openWorld
     this.ctx = opts.ctx
     this.env = opts.env
-    this.tick = this.flight ? flightTick : tick
-    this.inputRate = this.flight ? 75 : inputsPerSecond
-    this.inputBurst = this.flight ? flightInputBurst : inputBurst
+    this.tick = arenaTick
+    this.inputRate = inputsPerSecond
+    this.inputBurst = inputBurst
     this.onEmpty = onEmpty
     this.slots = Array(this.hardCap).fill(null)
     this.shardKey = opts.shardKey || ''
@@ -691,17 +691,20 @@ class MatchRoom {
     session.last = now
     if (typeof data !== 'string') {
       if (!this.consumeInput(session, now)) return this.drop(session, 'Input limit exceeded')
-      if (session.id === -1 || !(data instanceof ArrayBuffer || ArrayBuffer.isView(data)) ||
-          data.byteLength !== BINARY_CMD_BYTES) {
+      if (session.id === -1 || !this.state || !(data instanceof ArrayBuffer || ArrayBuffer.isView(data)) ||
+          (data.byteLength !== BINARY_CMD_BYTES && data.byteLength !== BINARY_CMD_EX_BYTES)) {
         return this.drop(session, 'Input limit exceeded')
       }
       const command = decodeBinaryCommand(data)
-      if (this.state.shared) {
-        session.binary = true
-        if (this.interest && !session.view) session.view = this.interest.createView()
+      if (!command) return this.drop(session, 'Invalid command')
+      session.binary = true
+      if (this.state.shared && this.interest && !session.view) session.view = this.interest.createView()
+      if (command.rttMs !== undefined) {
+        const clampedRtt = clampPing(command.rttMs)
+        if (clampedRtt !== null) session.cmdRtt = clampedRtt
       }
-      if (command) session.receipts.note(command)
-      if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
+      session.receipts.note(command)
+      if (!session.controls.receive(command, now)) this.drop(session, 'Invalid command')
       return
     }
     if (data.length > 640) {
@@ -837,6 +840,8 @@ class MatchRoom {
     const parsedShard = isPublicRoom(this.name) ? parsePublicShard(this.shardKey) : null
     const readyMeta = {
       social: true,
+      bin: true,
+      hz: Math.round(1 / this.tick),
       country: session.country,
       roster: this.rosterEntries(now),
       ...(session.openWorld ? {
@@ -920,9 +925,16 @@ class MatchRoom {
         const needLegacyBinary = !this.interest && this.slots.some(s => s?.binary)
         const needInterest = !!this.interest && this.slots.some(s => s?.binary)
         const needJson = this.slots.some(s => s && !s.binary)
-        const binary = needLegacyBinary
-          ? encodeBinaryFrame(this.state, undefined, damageChanges(this.state.damageChunks, this.publishedDamage, allowRepair))
+        const hasPing = needLegacyBinary && !this.state.shared && this.state.events.some(e => e.type === 'ping')
+        const binaryDelta = needLegacyBinary
+          ? damageChanges(this.state.damageChunks, this.publishedDamage, allowRepair)
           : null
+        const binaryBlue = needLegacyBinary
+          ? encodeBinaryFrame(this.state, this.state.shared ? undefined : 0, binaryDelta)
+          : null
+        const binaryRed = hasPing
+          ? encodeBinaryFrame(this.state, 1, binaryDelta)
+          : binaryBlue
         if (needInterest) this.interest.prepare(this.state)
         const frames = needJson ? teamFrames(this.state, this.publishedDamage) : null
         this.publishedDamage = this.state.damageChunks
@@ -936,7 +948,8 @@ class MatchRoom {
             const owFrame = this.interest.buildFrame(s.view, s.id, this.state)
             if (owFrame) this.send(s, s.receipts.packet(owFrame, s.ack))
           } else if (s.binary) {
-            this.send(s, s.receipts.packet(binary, s.ack))
+            const bFrame = this.state.shared || this.state.players[s.id].team === 0 ? binaryBlue : binaryRed
+            this.send(s, s.receipts.packet(bFrame, s.ack))
           } else {
             const frame = frames[this.state.shared ? 0 : this.state.players[s.id].team]
             this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')

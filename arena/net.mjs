@@ -1,7 +1,8 @@
 import {capacity, flightCapacity, isFollow, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {
-  BINARY_CMD_BYTES, EMOTE_DURATION_MS, clampPing, decodeFrame, encodeBinaryCommand,
-  flightPacket, isValidEmote, protocol, sanitizeChatText, sanitizeEmoteExtra
+  BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, EMOTE_DURATION_MS, clampPing, decodeFrame,
+  encodeBinaryCommand, encodeBinaryCommandEx, flightPacket, isValidEmote, protocol,
+  sanitizeChatText, sanitizeEmoteExtra
 } from './network-wire.mjs'
 import {coloToCountry, inviteRegion, normalizeCountry, regionPrefix, validRegion} from './network-regions.mjs'
 import {edgeCode, shotClock} from './network-receipts.mjs'
@@ -20,7 +21,7 @@ export function createRoom(relay = false, region) {
 }
 
 export async function connect({
-  room = 'quick', role = 0, binding, region, slot = null, binary = false,
+  room = 'quick', role = 0, binding, region, slot = null, binary = 'auto',
   onReady, onFrame, onClose, onNotice, onChat, onEmote, onRoster, signal
 }) {
   if (!validRoom(room)) throw Error('Invalid room')
@@ -36,7 +37,8 @@ export async function connect({
   const slotHint = regionHint && Number.isInteger(slot) && slot >= 0 && slot < 8 ? '&s=' + slot : ''
   url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '')
   const socket = new WebSocket(url)
-  if (flight) socket.binaryType = 'arraybuffer'
+  let useBinary = binary === true || (binary !== false && flight)
+  if (useBinary) socket.binaryType = 'arraybuffer'
   return new Promise((resolve, reject) => {
     const sent = new Map()
     const shots = shotClock()
@@ -58,6 +60,7 @@ export async function connect({
     }
     let edgeColo = '', worldRegion = '', worldSlot = null
     let myCountry = '', myPassiveShield = 0, serverSocial = false
+    let serverBinEx = false, serverHz = flight ? 60 : 30
     let hardCap = capacity, softCap = capacity, followCode = null
     let damageChunks = []
     let lastState = null
@@ -65,11 +68,13 @@ export async function connect({
     let active = true
     let id = -1
     let lastPose = {yaw: 0, pitch: 0, weapon: 2, stow: false}
+    let lastCmdBits = -1, lastRttPushAt = -Infinity
     let keepaliveTimer, pingInitTimer, pingTimer
     const rosterMeta = new Map()
     const combatClock = new Map()
     const command = inputStream(flight)
-    const cmdBuf = binary || flight ? new ArrayBuffer(BINARY_CMD_BYTES) : null
+    let cmdBuf = useBinary ? new ArrayBuffer(BINARY_CMD_BYTES) : null
+    let cmdBufEx = null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
     let lastFrame = performance.now()
     let lastActivity = lastFrame
@@ -256,21 +261,40 @@ export async function connect({
       else timeout = setTimeout(watchdog, wait)
     }
 
-    function send(input) {
+    function send(input, eventAt) {
       if (!active || socket.readyState !== 1) return
       if (socket.bufferedAmount > 8192) return monitor?.buffer(socket.bufferedAmount)
       const now = performance.now()
       const packet = command(input, now)
       if (!packet) return
-      lastPose = {yaw: packet[3], pitch: packet[4], weapon: packet[6], stow: !!(packet[5] & 256)}
+      const bits = packet[5]
+      const isEdge = bits !== lastCmdBits
+      lastCmdBits = bits
+      lastPose = {yaw: packet[3], pitch: packet[4], weapon: packet[6], stow: !!(bits & 256)}
       const seq = packet[0]
       sent.set(seq, now)
       sent.delete(seq - 128)
-      socket.send(cmdBuf ? encodeBinaryCommand(packet, cmdBuf) : JSON.stringify(packet))
+      if (useBinary && cmdBuf) {
+        const sendEx = cmdBufEx && (isEdge || (bits & 1) || now - lastRttPushAt >= 500)
+        if (sendEx) {
+          const tickMs = 1000 / serverHz
+          const dispatchMs = Number.isFinite(eventAt) && now >= eventAt && now - eventAt <= 250
+            ? now - eventAt
+            : 0
+          const subTickMs = Math.min(tickMs, Math.max(0, dispatchMs))
+          const reportedRtt = rtt > 0 ? Math.min(9999, Math.round(rtt)) : null
+          lastRttPushAt = now
+          socket.send(encodeBinaryCommandEx(packet, subTickMs, reportedRtt, cmdBufEx))
+        } else {
+          socket.send(encodeBinaryCommand(packet, cmdBuf))
+        }
+      } else {
+        socket.send(JSON.stringify(packet))
+      }
       shots.send(packet, now)
       if (monitor) {
         monitor.buffer(socket.bufferedAmount)
-        if (packet[5] & 1) monitor.sent(seq, now)
+        if (bits & 1) monitor.sent(seq, now)
       }
       return seq
     }
@@ -285,7 +309,7 @@ export async function connect({
       if (!active) return
       let ack, body, extra, actual, meta, frame
       try {
-        if (flight && id !== -1 && typeof event.data !== 'string') {
+        if (id !== -1 && typeof event.data !== 'string') {
           ;({ack, frame, marks: extra} = flightPacket(event.data, damageChunks, lastState))
           if (frame?.resync) {
             if (!resyncPending && socket.readyState === 1) {
@@ -370,6 +394,16 @@ export async function connect({
         myCountry = coloToCountry(edgeColo) || 'HK'
         serverSocial = Boolean(meta && typeof meta === 'object' &&
           (meta.social === true || typeof meta.country === 'string' || Array.isArray(meta.roster)))
+        const serverBin = Boolean(meta && typeof meta === 'object' && meta.bin === true)
+        serverBinEx = serverBin || Boolean(meta && typeof meta === 'object' && meta.cmdEx === true)
+        if (meta && typeof meta === 'object' && (meta.hz === 60 || meta.hz === 30)) serverHz = meta.hz
+        if (serverHz === 60) command.setRate(60)
+        if (binary !== false && (binary === true || flight || serverBin)) {
+          useBinary = true
+          cmdBuf ??= new ArrayBuffer(BINARY_CMD_BYTES)
+          if (serverBinEx) cmdBufEx ??= new ArrayBuffer(BINARY_CMD_EX_BYTES)
+          if (socket.binaryType !== 'arraybuffer') socket.binaryType = 'arraybuffer'
+        }
         if (meta && typeof meta === 'object') {
           if (Number.isInteger(meta.hard) && meta.hard >= capacity && meta.hard <= flightCapacity) hardCap = meta.hard
           if (Number.isInteger(meta.soft) && meta.soft >= 1 && meta.soft <= hardCap) softCap = meta.soft
@@ -417,6 +451,7 @@ export async function connect({
         sent.delete(ack)
       }
       frame.rtt = Math.round(rtt)
+      if (serverHz === 60) frame.hz = 60
       frame.edgeColo = edgeColo
       frame.shotMs = shots.frame(frame, id, ack, extra, lastFrame)
       hydrateFrame(frame, lastFrame)

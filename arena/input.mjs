@@ -11,23 +11,49 @@ function gamepad() {
   }
 }
 
+const RAW_SUPPRESS_MS = 120
+const monotonicNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
+  ? performance.now()
+  : Date.now()
+
 export function requestLowLatencyPointerLock(canvas) {
   try {
     const pending = canvas.requestPointerLock({ unadjustedMovement: true })
     if (pending && typeof pending.catch === 'function') {
       return pending.catch(err => {
-        if (err?.name === 'NotSupportedError') {
-          try { return canvas.requestPointerLock?.()?.catch?.(() => {}) } catch {}
+        if (err?.name === 'NotSupportedError' || err instanceof TypeError) {
+          try {
+            const retry = canvas.requestPointerLock?.()
+            return retry && typeof retry.catch === 'function' ? retry.catch(() => {}) : retry
+          } catch {}
         }
       })
     }
     return pending
   } catch (err) {
     if (err?.name === 'NotSupportedError' || err instanceof TypeError) {
-      try { return canvas.requestPointerLock?.()?.catch?.(() => {}) } catch {}
+      try {
+        const retry = canvas.requestPointerLock?.()
+        return retry && typeof retry.catch === 'function' ? retry.catch(() => {}) : retry
+      } catch {}
     }
     throw err
   }
+}
+
+export function readPointerDelta(e) {
+  let dx = 0, dy = 0
+  if (typeof e?.getCoalescedEvents === 'function') {
+    const list = e.getCoalescedEvents()
+    if (list && list.length > 0) {
+      for (let i = 0; i < list.length; i++) {
+        dx += list[i].movementX || 0
+        dy += list[i].movementY || 0
+      }
+      if (dx !== 0 || dy !== 0) return [dx, dy]
+    }
+  }
+  return [e?.movementX || 0, e?.movementY || 0]
 }
 
 function isTextTarget(node) {
@@ -47,8 +73,16 @@ export function input(canvas, callbacks = {}) {
   const pollPad = () => active && !state.chatOpen && !overlayOpen && !scoreInteractive && document.hasFocus() ? gamepad() : null
   const state = pilotState({...callbacks, pollPad})
   const touch = touchControls(canvas, state, signal, {onScoreToggle: callbacks.onScoreToggle})
-  const old = {cursor: canvas.style.cursor, touchAction: canvas.style.touchAction}
+  const old = {
+    cursor: canvas.style.cursor,
+    touchAction: canvas.style.touchAction,
+    userSelect: canvas.style.userSelect,
+    webkitUserSelect: canvas.style.webkitUserSelect,
+    webkitTouchCallout: canvas.style.webkitTouchCallout,
+    overscrollBehavior: canvas.style.overscrollBehavior
+  }
   let lastWheel = -Infinity
+  let lastRawAt = -Infinity, lastPointerAt = -Infinity
   function release() {
     state.reset()
     touch.clear()
@@ -58,6 +92,8 @@ export function input(canvas, callbacks = {}) {
     scoreInteractive = false
     suppressMenuUnlock = false
     lastWheel = -Infinity
+    lastRawAt = -Infinity
+    lastPointerAt = -Infinity
   }
   function exitLockQuietly() {
     if (typeof document !== 'undefined' && document.pointerLockElement === canvas) {
@@ -180,44 +216,62 @@ export function input(canvas, callbacks = {}) {
       return
     }
     if (e.button === 2 && state.scoreHeld) {
-      state.action('mouse2', 'lock', true)
+      state.action('mouse2', 'lock', true, true, e.timeStamp)
       return
     }
     if (e.button === 1) {
-      state.action('mouse1', 'ping', true)
-      state.action('mouse1', 'ping', false)
+      state.action('mouse1', 'ping', true, true, e.timeStamp)
+      state.action('mouse1', 'ping', false, true, e.timeStamp)
       return
     }
     dragging = true
-    state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', true)
+    state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', true, true, e.timeStamp)
     request()
   }, {signal})
   window.addEventListener('mousedown', e => {
     if (!active || state.chatOpen || overlayOpen || scoreInteractive || e.button !== 2 || !state.scoreHeld) return
     if (e.target === canvas) return
     e.preventDefault()
-    state.action('mouse2', 'lock', true)
+    state.action('mouse2', 'lock', true, true, e.timeStamp)
   }, {signal})
   window.addEventListener('mouseup', e => {
     if (!active || e.button === 1 || e.button > 2) return
-    state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', false)
+    state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', false, true, e.timeStamp)
     dragging = !!(e.buttons & 3)
   }, {signal})
-  document.addEventListener('mousemove', e => {
-    if (!active || state.chatOpen || overlayOpen || scoreInteractive || !document.hasFocus() || e.sourceCapabilities?.firesTouchEvents) return
+  function handleLookMove(e, source) {
+    if (!active || state.chatOpen || overlayOpen || scoreInteractive || !document.hasFocus() ||
+        e.sourceCapabilities?.firesTouchEvents || e.pointerType === 'touch') return
+    const now = monotonicNow()
+    if (source === 'raw') {
+      lastRawAt = now
+    } else if (source === 'pointer') {
+      if (now - lastRawAt < RAW_SUPPRESS_MS) return
+      lastPointerAt = now
+    } else {
+      if (now - lastRawAt < RAW_SUPPRESS_MS || now - lastPointerAt < RAW_SUPPRESS_MS) return
+    }
+    const [dx, dy] = source === 'mouse' ? [e.movementX || 0, e.movementY || 0] : readPointerDelta(e)
     if (commOpen) {
-      if (locked || dragging || e.movementX || e.movementY) callbacks.onCommMove?.(e.movementX, e.movementY, e)
+      if (locked || dragging || dx || dy) callbacks.onCommMove?.(dx, dy, e)
       return
     }
     if (!locked && !dragging) return
     // A fallback drag can leave the browser and release outside the window.
     if (!locked) {
-      if (!(e.buttons & 1)) state.action('mouse0', 'fire', false)
-      if (!(e.buttons & 2)) state.action('mouse2', 'lock', false)
+      if (!(e.buttons & 1)) state.action('mouse0', 'fire', false, true, e.timeStamp)
+      if (!(e.buttons & 2)) state.action('mouse2', 'lock', false, true, e.timeStamp)
       if (!(e.buttons & 3)) { dragging = false; return }
     }
-    state.turn(e.movementX * .00245, -e.movementY * .00245)
-  }, {signal})
+    if (dx || dy) state.turn(dx * .00245, -dy * .00245)
+  }
+  const hasRawPointer = typeof document !== 'undefined' &&
+    ('onpointerrawupdate' in document || (typeof window !== 'undefined' && 'onpointerrawupdate' in window))
+  if (hasRawPointer) {
+    document.addEventListener('pointerrawupdate', e => handleLookMove(e, 'raw'), {signal, passive: true})
+  }
+  document.addEventListener('pointermove', e => handleLookMove(e, 'pointer'), {signal, passive: true})
+  document.addEventListener('mousemove', e => handleLookMove(e, 'mouse'), {signal})
   canvas.addEventListener('wheel', e => {
     // A trackpad pinch also carries ctrlKey, without a physical dive key.
     if (!active || state.chatOpen || overlayOpen || scoreInteractive || commOpen || e.metaKey || !e.deltaY) return
@@ -228,7 +282,7 @@ export function input(canvas, callbacks = {}) {
       // Scroll up zooms IN (2x -> 4x -> 8x -> 16x); scroll down zooms OUT.
       callbacks.onScopeZoom(e.deltaY < 0 ? 1 : -1)
     } else {
-      state.cycleWeapon(Math.sign(e.deltaY))
+      state.cycleWeapon(Math.sign(e.deltaY), true, e.timeStamp)
     }
     lastWheel = e.timeStamp
   }, {signal, passive: false})
@@ -242,6 +296,10 @@ export function input(canvas, callbacks = {}) {
     state.stow = stow
     canvas.style.touchAction = 'none'
     canvas.style.cursor = 'crosshair'
+    canvas.style.userSelect = 'none'
+    canvas.style.webkitUserSelect = 'none'
+    canvas.style.webkitTouchCallout = 'none'
+    canvas.style.overscrollBehavior = 'none'
     touch.show(flight, pvp, online)
     if (matchMedia('(pointer: fine)').matches && navigator.userActivation?.isActive !== false) request()
   }

@@ -4,11 +4,14 @@ import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
 export {
   BINARY_CMD_BYTES,
+  BINARY_CMD_EX_BYTES,
+  BINARY_CMD_EX_MAGIC,
   BINARY_CMD_MAGIC,
   BINARY_FRAME_MAGIC,
   decodeBinaryCommand,
   decodeBinaryFrame,
   encodeBinaryCommand,
+  encodeBinaryCommandEx,
   encodeBinaryFrame
 } from './network-binary.mjs'
 export {BINARY_OW_MAGIC, decodeOpenWorldFrame, encodeOpenWorldFrame} from './network-binary-ow.mjs'
@@ -17,6 +20,7 @@ export {BINARY_OW_MAGIC, decodeOpenWorldFrame, encodeOpenWorldFrame} from './net
 // health, hit tests, cooldowns and scores flow in the opposite direction.
 export const protocol = 3
 export const tick = 1 / 30
+export const arenaTick = 1 / 60
 export const flightTick = 1 / 60
 
 export const CHAT_MAX_LENGTH = 160

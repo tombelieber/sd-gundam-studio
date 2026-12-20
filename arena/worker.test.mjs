@@ -248,8 +248,8 @@ test('private relay and deck share the shard limit and retain separate matches',
   assert.equal(match.state.relay, true)
   assert.equal(shard.matches.get(a).state.relay, undefined)
   for (const boundary of [60, 120]) {
-    Object.assign(match.state, {time: boundary - 1 / 30, owner: 0, capture: -1, score: [30, 20]})
-    advance(34)
+    Object.assign(match.state, {time: boundary - 1 / 60, owner: 0, capture: -1, score: [30, 20]})
+    advance(17)
     const frame = decodeFrame(relay.packets.at(-1)[1])
     assert.equal(frame.relay, true)
     assert.equal(frame.time, boundary)
@@ -280,18 +280,18 @@ test('private relay and deck share the shard limit and retain separate matches',
   assert.equal(shard.matches.size, 0)
 })
 
-test('bursty input stays playable while a sustained flood loses its seat', async t => {
+test('bursty 60Hz input stays playable while a sustained flood loses its seat', async t => {
   const {open, advance} = harness(t)
   const s = await open()
   s.hello()
   const send = i => s.input([i, 0, 1, .001 * i, 0, i % 4, i % 4 + 1])
   for (let i = 1; i <= 350; i++) {
-    advance(22)
+    advance(16)
     send(i)
   }
   assert.equal(s.reason, undefined)
-  for (let i = 351; i <= 750 && !s.reason; i++) {
-    advance(16)
+  for (let i = 351; i <= 1200 && !s.reason; i++) {
+    advance(10)
     send(i)
   }
   assert.equal(s.reason, 'Input limit exceeded')
@@ -1398,4 +1398,67 @@ test('BattleRoom shields legacy non-social sockets from chat/emote, replaces sta
   assert.equal(shard.matches.has(room), true)
   reclaimed.leave()
   assert.equal(shard.matches.size, 0)
+})
+
+test('60Hz Arena modes advertise bin+hz, coexist with JSON clients, preserve team pings, and accept 20B extended commands', async t => {
+  const {open, advance, shards} = harness(t)
+  const {encodeBinaryCommand, encodeBinaryCommandEx, flightPacket} = await import('./network-wire.mjs')
+
+  const blueBin = await open('relay?v=3&role=0', 'BlueBin')
+  const redBin = await open('relay?v=3&role=1', 'RedBin')
+  const blueJson = await open('relay?v=3&role=0', 'BlueJson')
+
+  const meta = blueBin.packets[0][4]
+  assert.equal(meta.bin, true)
+  assert.equal(meta.hz, 60)
+
+  const match = shards.get('v2/relay/0').matches.get('relay')
+  assert.equal(match.tick, 1 / 60)
+
+  const blueId = blueBin.packets[0][1]
+  const redId = redBin.packets[0][1]
+  const blueGot = [], redGot = []
+  blueBin.send = data => blueGot.push(data)
+  redBin.send = data => redGot.push(data)
+
+  // Send 16B legacy binary command and 20B extended binary command with sub-tick + RTT hint
+  blueBin.events.message({data: encodeBinaryCommandEx([1, 0, 1, 0.5, 0, 1, 2], 4.25, 38)})
+  redBin.events.message({data: encodeBinaryCommand([1, 0, -1, -0.5, 0, 0, 2])})
+  blueJson.input([1, 0, 0, 0, 0, 0, 2])
+  assert.equal(match.slots[blueId].cmdRtt, 38)
+
+  // Inject team pings and verify binary clients get team-filtered SGF3 frames while JSON client gets JSON
+  match.state.events.push(
+    {type: 'ping', id: blueId, target: -1, x: 1, y: 2, z: 3},
+    {type: 'ping', id: redId, target: -1, x: 4, y: 5, z: 6}
+  )
+  advance(17)
+  assert.ok(blueGot[0] instanceof Uint8Array)
+  assert.ok(redGot[0] instanceof Uint8Array)
+  const bDec = flightPacket(blueGot[0])
+  const rDec = flightPacket(redGot[0])
+  assert.equal(bDec.ack, 1)
+  assert.equal(rDec.ack, 1)
+  assert.equal(bDec.frame.relay, true)
+  assert.deepEqual(bDec.frame.events.filter(e => e.type === 'ping').map(e => e.id), [blueId])
+  assert.deepEqual(rDec.frame.events.filter(e => e.type === 'ping').map(e => e.id), [redId])
+  // Legacy JSON client still receives JSON frame with only blue ping
+  const jLast = blueJson.packets.at(-1)
+  assert.equal(jLast[0], 1)
+  assert.deepEqual(decodeFrame(jLast[1]).events.filter(e => e.type === 'ping').map(e => e.id), [blueId])
+
+  // Invalid extended RTT or wrong binary length drops cleanly
+  const bad = await open('quick?v=3&role=0', 'BadCmd')
+  const raw = encodeBinaryCommandEx([1, 0, 0, 0, 0, 0, 2], 1, 50)
+  new DataView(raw.buffer).setUint16(18, 12000, true)
+  bad.events.message({data: raw})
+  assert.equal(bad.reason, 'Invalid command')
+
+  const wrongLen = await open('quick?v=3&role=0', 'WrongLen')
+  wrongLen.events.message({data: new Uint8Array(18)})
+  assert.equal(wrongLen.reason, 'Input limit exceeded')
+
+  blueBin.leave()
+  redBin.leave()
+  blueJson.leave()
 })

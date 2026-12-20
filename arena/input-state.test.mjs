@@ -591,3 +591,151 @@ test('input() Hold Tab keeps pointer lock, Hold Tab + RMB unlocks cursor quietly
   assert.equal(toggles, 1)
   ctrl.dispose()
 })
+
+test('requestLowLatencyPointerLock falls back on async TypeError/NotSupportedError and sync TypeError', async () => {
+  const {requestLowLatencyPointerLock} = await import('./input.mjs')
+  for (const err of [Object.assign(new Error('nope'), {name: 'NotSupportedError'}), new TypeError('bad opts')]) {
+    const calls = []
+    await requestLowLatencyPointerLock({
+      requestPointerLock(opts) {
+        calls.push(opts)
+        if (opts) return Promise.reject(err)
+        return Promise.resolve()
+      }
+    })
+    assert.deepEqual(calls, [{unadjustedMovement: true}, undefined])
+  }
+  const syncCalls = []
+  requestLowLatencyPointerLock({
+    requestPointerLock(opts) {
+      syncCalls.push(opts)
+      if (opts) throw new TypeError('legacy')
+      return undefined
+    }
+  })
+  assert.deepEqual(syncCalls, [{unadjustedMovement: true}, undefined])
+})
+
+test('input() uses pointerrawupdate coalesced deltas without double-counting, falls back cleanly, forwards edgeAt, and scopes canvas guards', async t => {
+  const cssHook = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default ''", shortCircuit: true}
+    }
+  })
+  t.after(() => cssHook.deregister())
+
+  let now = 100
+  t.mock.method(performance, 'now', () => now)
+  const listeners = {window: new Map(), document: new Map(), canvas: new Map()}
+  const add = (bucket, type, fn) => {
+    if (!listeners[bucket].has(type)) listeners[bucket].set(type, new Set())
+    listeners[bucket].get(type).add(fn)
+  }
+  const emit = (bucket, type, event) => {
+    for (const fn of [...(listeners[bucket].get(type) ?? [])]) fn(event)
+  }
+  const canvas = {
+    style: {userSelect: 'text', touchAction: 'auto'},
+    parentElement: {appendChild() {}},
+    addEventListener(type, fn, opts) { add('canvas', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.canvas.get(type)?.delete(fn)) },
+    requestPointerLock() {
+      globalThis.document.pointerLockElement = canvas
+      emit('document', 'pointerlockchange', {})
+      return Promise.resolve()
+    }
+  }
+  const touchActions = ['menu','score','cycle','lens','ping','bank','1','2','3','4','swap','guard','cover','stow','lock','boost','jump','dive','fire']
+  const mkBtn = action => ({
+    style: {}, hidden: false, textContent: '',
+    classList: {toggle() {}, add() {}, remove() {}},
+    setAttribute() {}, getAttribute: () => null,
+    querySelector: () => ({textContent: '', setAttribute() {}}),
+    addEventListener() {}, setPointerCapture() {}, closest() { return this },
+    dataset: {action}
+  })
+  const mkEl = () => {
+    const el = {
+      style: {}, hidden: false, innerHTML: '', className: '',
+      classList: {toggle() {}, add() {}, remove() {}},
+      setAttribute() {}, getAttribute: () => null, addEventListener() {},
+      append() {}, appendChild() {}, remove() {}, querySelectorAll: () => touchActions.map(mkBtn), dataset: {}
+    }
+    el.firstElementChild = {style: {}}
+    el.querySelector = () => el
+    return el
+  }
+  const prev = {window: globalThis.window, document: globalThis.document, matchMedia: globalThis.matchMedia}
+  globalThis.matchMedia = () => ({matches: true})
+  globalThis.window = {
+    onpointerrawupdate: null,
+    addEventListener(type, fn, opts) { add('window', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.window.get(type)?.delete(fn)) },
+    getSelection: () => ({removeAllRanges() {}})
+  }
+  globalThis.document = {
+    onpointerrawupdate: null,
+    activeElement: null, pointerLockElement: null, hidden: false,
+    body: {append() {}}, head: {append() {}},
+    documentElement: {lang: 'en', classList: {toggle() {}, add() {}, remove() {}}},
+    createElement: mkEl, hasFocus: () => true,
+    addEventListener(type, fn, opts) { add('document', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.document.get(type)?.delete(fn)) },
+    exitPointerLock() { globalThis.document.pointerLockElement = null; emit('document', 'pointerlockchange', {}) }
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+
+  const {input} = await import('./input.mjs')
+  const intents = []
+  const ctrl = input(canvas, {onIntent: (snap, edgeAt) => intents.push({snap, edgeAt})})
+  ctrl.activate(0, 0)
+  // Gameplay-scoped canvas guards active
+  assert.equal(canvas.style.touchAction, 'none')
+  assert.equal(canvas.style.userSelect, 'none')
+  assert.equal(canvas.style.webkitTouchCallout, 'none')
+  assert.equal(canvas.style.overscrollBehavior, 'none')
+
+  // 1000 Hz pointerrawupdate with 3 coalesced deltas; trailing pointermove + mousemove suppressed (no double count!)
+  emit('document', 'pointerrawupdate', {
+    pointerType: 'mouse', movementX: 99, movementY: 0,
+    getCoalescedEvents: () => [{movementX: 10, movementY: 0}, {movementX: 15, movementY: -5}, {movementX: 5, movementY: -5}]
+  })
+  now += 2
+  emit('document', 'pointermove', {pointerType: 'mouse', movementX: 30, movementY: -10})
+  emit('document', 'mousemove', {movementX: 30, movementY: -10})
+  const afterRaw = ctrl.sample(1 / 60)
+  assert.ok(Math.abs(afterRaw.yaw - 30 * .00245) < 1e-6)
+  assert.ok(Math.abs(afterRaw.pitch - 10 * .00245) < 1e-6)
+
+  // Chromium quirk: coalesced entries all zero -> falls back to outer movementX/movementY
+  emit('document', 'pointerrawupdate', {
+    pointerType: 'mouse', movementX: 10, movementY: 0,
+    getCoalescedEvents: () => [{movementX: 0, movementY: 0}]
+  })
+  assert.ok(Math.abs(ctrl.sample(1 / 60).yaw - 40 * .00245) < 1e-6)
+
+  // After suppression window, pointermove works and suppresses trailing mousemove
+  now += 200
+  emit('document', 'pointermove', {pointerType: 'mouse', movementX: 10, movementY: 0})
+  emit('document', 'mousemove', {movementX: 10, movementY: 0})
+  assert.ok(Math.abs(ctrl.sample(1 / 60).yaw - 50 * .00245) < 1e-6)
+
+  // Immediate edge dispatch forwards hardware e.timeStamp as edgeAt
+  emit('canvas', 'mousedown', {button: 0, timeStamp: 301.25, preventDefault() {}})
+  assert.equal(intents.length, 1)
+  assert.equal(intents[0].snap.fire, true)
+  assert.equal(intents[0].edgeAt, 301.25)
+  emit('window', 'mouseup', {button: 0, buttons: 0, timeStamp: 304.5})
+  assert.equal(intents.length, 2)
+  assert.equal(intents[1].snap.fire, false)
+  assert.equal(intents[1].edgeAt, 304.5)
+
+  // Deactivate restores original canvas styles (never leaks onto menus/scoreboard)
+  ctrl.deactivate()
+  assert.equal(canvas.style.userSelect, 'text')
+  assert.equal(canvas.style.touchAction, 'auto')
+  ctrl.dispose()
+})

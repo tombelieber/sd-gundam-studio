@@ -86,7 +86,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
   function turn(dx, up) {
     align(yaw + dx * sensitivity * aimScale, pitch + up * sensitivity * aimScale)
   }
-  function action(source, name, down, immediate = true) {
+  function action(source, name, down, immediate = true, eventAt) {
     // Hold Tab + Right-Click upgrades instant peek into hands-free mouse-interactive roster
     // without triggering lock-on or sniper scope.
     if (name === 'lock' && down && scoring.size && !scoreInteractive) {
@@ -140,7 +140,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       if (name === 'chat') return onChat?.()
       if (selected[bank] === oldWeapon && oldStow === stow && !(name === 'cover' && triggers.guard.held)) return
     } else return
-    if (immediate) emit()
+    if (immediate) emit(eventAt)
   }
   // Explicit slots stay in their bank, including the two shared weapons.
   // Wheel and direct keys follow a weapon into its native bank when needed.
@@ -154,9 +154,9 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     bank = target
     selected[bank] = next
   }
-  function cycleWeapon(delta, immediate = true) {
+  function cycleWeapon(delta, immediate = true, eventAt) {
     select((selected[bank] + 9 + delta) % 10 + 1)
-    if (immediate) emit()
+    if (immediate) emit(eventAt)
   }
   function releaseKeys() {
     for (const code of pressed) {
@@ -209,11 +209,11 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
         pressed.delete(code)
         triggers.boost.set(code, false)
       }
-      if (immediate) emit()
+      if (immediate) emit(now)
       return true
     }
     if (!keys[code]) return false
-    action(code, keys[code], down, immediate)
+    action(code, keys[code], down, immediate, now)
     return true
   }
 
@@ -242,10 +242,10 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
   }
   // DOM events can arrive between frames. Send current levels at once
   // without advancing local tap queues, camera rotation or pad chords.
-  function emit() {
+  function emit(eventAt) {
     if (!onIntent) return
     const pad = pollPad ? pollPad() : lastPad
-    onIntent(snapshot(pad?.axes))
+    onIntent(snapshot(pad?.axes), eventAt)
     ping = false
   }
   function snapshot(axes, dt) {

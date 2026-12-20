@@ -3,7 +3,12 @@ import { clashBounds } from './clash-site.mjs'
 
 export const BINARY_CMD_MAGIC = 0xb3
 export const BINARY_CMD_BYTES = 16
+export const BINARY_CMD_EX_MAGIC = 0xb4
+export const BINARY_CMD_EX_BYTES = 20
 export const BINARY_FRAME_MAGIC = 0x53474633 // 'SGF3'
+const MAX_SUBTICK_MS = 655.35
+const RTT_UNSET = 0xffff
+const NAME_CACHE_MAX = 256
 
 const TAU = Math.PI * 2
 const HALF_PI = Math.PI / 2
@@ -39,6 +44,20 @@ const TAG_M16 = 2
 const TAG_F32 = 3
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
+const nameCache = new Map()
+let scratchTagsLo = new Uint32Array(16)
+let scratchTagsHi = new Uint16Array(16)
+
+function cachedNameBytes(name) {
+  const key = String(name ?? 'Pilot')
+  let bytes = nameCache.get(key)
+  if (!bytes) {
+    bytes = encoder.encode(key).subarray(0, 255)
+    if (nameCache.size >= NAME_CACHE_MAX) nameCache.clear()
+    nameCache.set(key, bytes)
+  }
+  return bytes
+}
 
 function classifyField(v) {
   if (v === 0) return TAG_ZERO
@@ -88,7 +107,50 @@ export function encodeBinaryCommand(cmd, target = new ArrayBuffer(BINARY_CMD_BYT
   return new Uint8Array(buf, offset, BINARY_CMD_BYTES)
 }
 
-/** Parse and validate a 16-byte Little-Endian command packet. */
+/**
+ * Encode one 7-tuple or command object plus sub-tick fire offset (0.01 ms
+ * resolution, 0..655.35 ms) and optional RTT hint into a 20-byte Little-Endian
+ * datagram (`0xb4`). Reuse `target` for 0 allocations.
+ */
+export function encodeBinaryCommandEx(cmd, subTickMs = 0, rttMs = null, target = new ArrayBuffer(BINARY_CMD_EX_BYTES)) {
+  const isArr = Array.isArray(cmd)
+  const seq = isArr ? cmd[0] : cmd.seq
+  const mx = isArr ? cmd[1] : cmd.mx
+  const mz = isArr ? cmd[2] : cmd.mz
+  const yaw = isArr ? cmd[3] : cmd.yaw
+  const pitch = isArr ? cmd[4] : cmd.pitch
+  const bits = isArr ? cmd[5] : (
+    (+!!cmd.fire) | (!!cmd.lock << 1) | (!!cmd.jump << 2) |
+    (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
+    ((cmd.guard & 3) << 6) | (!!cmd.stow << 8)
+  )
+  const weapon = isArr ? cmd[6] : cmd.weapon
+  if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
+      !Number.isFinite(mx) || !Number.isFinite(mz) ||
+      !Number.isFinite(yaw) || !Number.isFinite(pitch) ||
+      !Number.isInteger(bits) || bits < 0 || bits > 511 ||
+      !Number.isInteger(weapon) || weapon < 1 || weapon > 10) {
+    throw new RangeError('Invalid command packet')
+  }
+  const qSub = Number.isFinite(subTickMs) ? Math.round(clamp(subTickMs, 0, MAX_SUBTICK_MS) * 100) : 0
+  const qRtt = Number.isFinite(rttMs) && rttMs >= 0 ? Math.min(9999, Math.round(rttMs)) : RTT_UNSET
+  const buf = target instanceof ArrayBuffer ? target : target.buffer
+  const offset = target instanceof ArrayBuffer ? 0 : target.byteOffset
+  const view = new DataView(buf, offset, BINARY_CMD_EX_BYTES)
+  view.setUint8(0, BINARY_CMD_EX_MAGIC)
+  view.setUint8(1, weapon)
+  view.setUint16(2, bits, true)
+  view.setUint32(4, seq, true)
+  view.setInt16(8, Math.round(clamp(mx, -1, 1) * UNIT_TO_I16), true)
+  view.setInt16(10, Math.round(clamp(mz, -1, 1) * UNIT_TO_I16), true)
+  view.setInt16(12, Math.round(wrapSignedPi(yaw) * YAW_TO_I16), true)
+  view.setInt16(14, Math.round(clamp(pitch, -HALF_PI, HALF_PI) * PITCH_TO_I16), true)
+  view.setUint16(16, qSub, true)
+  view.setUint16(18, qRtt, true)
+  return new Uint8Array(buf, offset, BINARY_CMD_EX_BYTES)
+}
+
+/** Parse and validate a 16-byte (`0xb3`) or 20-byte (`0xb4`) Little-Endian command packet. */
 export function decodeBinaryCommand(data) {
   let buf, offset, len
   if (data instanceof ArrayBuffer) {
@@ -96,14 +158,16 @@ export function decodeBinaryCommand(data) {
   } else if (ArrayBuffer.isView(data)) {
     buf = data.buffer; offset = data.byteOffset; len = data.byteLength
   } else return null
-  if (len !== BINARY_CMD_BYTES) return null
-  const view = new DataView(buf, offset, BINARY_CMD_BYTES)
-  if (view.getUint8(0) !== BINARY_CMD_MAGIC) return null
+  if (len !== BINARY_CMD_BYTES && len !== BINARY_CMD_EX_BYTES) return null
+  const view = new DataView(buf, offset, len)
+  const magic = view.getUint8(0)
+  const isEx = len === BINARY_CMD_EX_BYTES
+  if (magic !== (isEx ? BINARY_CMD_EX_MAGIC : BINARY_CMD_MAGIC)) return null
   const weapon = view.getUint8(1)
   const bits = view.getUint16(2, true)
   const seq = view.getUint32(4, true)
   if (seq < 1 || bits > 511 || weapon < 1 || weapon > 10) return null
-  return {
+  const cmd = {
     seq,
     mx: clamp(view.getInt16(8, true) * I16_TO_UNIT, -1, 1),
     mz: clamp(view.getInt16(10, true) * I16_TO_UNIT, -1, 1),
@@ -119,6 +183,15 @@ export function decodeBinaryCommand(data) {
     guard: (bits >> 6) & 3,
     stow: !!(bits & 256)
   }
+  if (isEx) {
+    cmd.subTickOffsetMs = view.getUint16(16, true) / 100
+    const rawRtt = view.getUint16(18, true)
+    if (rawRtt !== RTT_UNSET) {
+      if (rawRtt > 9999) return null
+      cmd.rttMs = rawRtt
+    }
+  }
+  return cmd
 }
 
 /** Fixed-point Little-Endian binary snapshot encoder (~65-72% smaller than JSON). */
@@ -129,12 +202,21 @@ export function encodeBinaryFrame(state, team, changes = null) {
     if (e.type !== 'ping' || (team !== undefined && state.players[e.id]?.team === team)) events.push(e)
   }
   const players = state.players
-  const nameBytesList = players.map(p => encoder.encode(String(p.name ?? 'Pilot')).subarray(0, 255))
-  const eventTypeBytes = events.map(e => EVENT_CODE.has(e.type) ? null : encoder.encode(String(e.type)))
+  const nameBytesList = new Array(players.length)
+  for (let i = 0; i < players.length; i++) {
+    nameBytesList[i] = players[i].vacant ? null : cachedNameBytes(players[i].name)
+  }
+  const eventTypeBytes = events.length
+    ? events.map(e => EVENT_CODE.has(e.type) ? null : encoder.encode(String(e.type)))
+    : null
 
   let size = 32
-  const tagsLo = new Uint32Array(players.length)
-  const tagsHi = new Uint16Array(players.length)
+  if (scratchTagsLo.length < players.length) {
+    scratchTagsLo = new Uint32Array(players.length)
+    scratchTagsHi = new Uint16Array(players.length)
+  }
+  const tagsLo = scratchTagsLo
+  const tagsHi = scratchTagsHi
   for (let i = 0; i < players.length; i++) {
     const p = players[i]
     if (p.vacant) { size++; continue }

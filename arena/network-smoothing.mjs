@@ -148,7 +148,7 @@ export function smoother() {
   // Keep the regular playout cursor as a fallback. An early presentation
   // is always bracketed by real snapshots and leaves a reserve of
   // motion, even on the first unexpectedly late packet.
-  let receipt, offset, regular = 0, lead = 0
+  let receipt, offset, regular = 0, lead = 0, sixtyStreak = 0
   const segCache = Array.from({length: MAX_SLOTS}, () => ({from: null, to: null, clear: true}))
   const segFrom = {x: 0, y: 0, z: 0}, segTo = {x: 0, y: 0, z: 0}
   // Only draw a path between actual poses. A corner, thin wall or a
@@ -169,15 +169,24 @@ export function smoother() {
       spawnAny = false
       extraSpawns = null
       for (let i = 0; i < segCache.length; i++) segCache[i].from = segCache[i].to = null
-      tick = state.shared ? flightTick : matchTick
+      tick = state.shared || state.hz === 60 ? flightTick : matchTick
       cursor = state.time - 1.5 * tick
       predict = predictor(tick)
-      regular = lead = 0
+      regular = lead = sixtyStreak = 0
       offset = at / 1000 - state.time
     } else {
       const advance = state.time - latest.time
       const elapsed = (at - receipt) / 1000
       const jitter = Math.abs(elapsed - advance)
+      if (tick !== flightTick && Math.abs(advance - flightTick) < .0025) {
+        if (++sixtyStreak >= 4) {
+          tick = flightTick
+          predict = predictor(tick)
+          sixtyStreak = 0
+        }
+      } else {
+        sixtyStreak = 0
+      }
       // A growing queue can add a few milliseconds to every interval.
       // Compare clock differences only. Client and server epochs differ.
       const delta = at / 1000 - state.time
