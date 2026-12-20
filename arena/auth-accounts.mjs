@@ -34,15 +34,32 @@ function fallbackGuestName() {
 export class PilotAccounts extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env)
+    this.ctx=ctx
     this.storage=ctx.storage
-    this.db=createStore(ctx.storage)
+    this.authStore=null
+    this.rateSalt=null
     this.monitors=new Map()
     this.telemetryStore=null
-    this.salt=ctx.storage.kv.get('rate-salt')
-    if(!this.salt){
-      this.salt=token()
-      ctx.storage.kv.put('rate-salt',this.salt)
+  }
+
+  #db() {
+    if(!this.authStore)this.authStore=createStore(this.storage)
+    return this.authStore
+  }
+
+  #salt() {
+    if(!this.rateSalt){
+      this.rateSalt=this.storage.kv.get('rate-salt')
+      if(!this.rateSalt){
+        this.rateSalt=token()
+        this.storage.kv.put('rate-salt',this.rateSalt)
+      }
     }
+    return this.rateSalt
+  }
+
+  #hibernates() {
+    return typeof this.ctx?.acceptWebSocket==='function'&&typeof this.ctx?.getWebSockets==='function'
   }
 
   async begin(purpose,origin,rawName,client) {
@@ -51,17 +68,17 @@ export class PilotAccounts extends DurableObject {
     if(purpose==='register'&&!name)return {error:'invalid'}
     const flow=token()
     const [digest,address,options]=await Promise.all([
-      hash(flow),hash(this.salt+':'+client),
+      hash(flow),hash(this.#salt()+':'+client),
       name?registrationOptions(origin,name):loginOptions(origin)
     ])
-    const ok=this.db.begin({flow:digest,purpose,origin,client:address,name,
+    const ok=this.#db().begin({flow:digest,purpose,origin,client:address,name,
       handle:options.user?.id,challenge:options.challenge},Date.now())
     return ok?{options,flow}:{error:'rate'}
   }
 
   async verify(purpose,origin,body) {
     if(!isToken(body.flow))return {error:'invalid'}
-    const pending=this.db.consume(await hash(body.flow),purpose,origin,Date.now())
+    const pending=this.#db().consume(await hash(body.flow),purpose,origin,Date.now())
     if(!pending)return {error:'expired'}
     const register=purpose==='register'
     const response=body.credential
@@ -71,14 +88,14 @@ export class PilotAccounts extends DurableObject {
         const created=await enrol(origin,pending.challenge,response)
         if(created)key={...created,name:pending.name,handle:pending.handle}
       }else if(typeof response?.id==='string'&&response.id.length<=1366){
-        key=await authenticate(origin,pending.challenge,response,this.db.find(response.id))
+        key=await authenticate(origin,pending.challenge,response,this.#db().find(response.id))
       }
     }catch{
       return {error:'unverified'}
     }
     if(!key)return {error:'unverified'}
     const secret=token()
-    const issued=this.db.issue(key,register,await hash(secret),Date.now())
+    const issued=this.#db().issue(key,register,await hash(secret),Date.now())
     if(issued?.banned)return {error:'banned',reason:issued.reason,expires:issued.expires}
     if(!issued)return {error:'unverified'}
     await this.#notify(issued.removed)
@@ -86,15 +103,15 @@ export class PilotAccounts extends DurableObject {
   }
 
   async checkRate(purpose,client) {
-    const address=await hash(this.salt+':'+client)
-    return this.db.checkRate(purpose==='register'?'register':'login',address,Date.now())
+    const address=await hash(this.#salt()+':'+client)
+    return this.#db().checkRate(purpose==='register'?'register':'login',address,Date.now())
   }
 
   async loginGoogle(sub,rawName) {
     if(typeof sub!=='string'||!sub||sub.length>255)return {error:'invalid'}
     const cleaned=callsign(typeof rawName==='string'?rawName.slice(0,16):'')??fallbackPilotName()
     const secret=token()
-    const issued=this.db.issueGoogle({sub,defaultName:cleaned,createHandle:randomHandle},await hash(secret),Date.now())
+    const issued=this.#db().issueGoogle({sub,defaultName:cleaned,createHandle:randomHandle},await hash(secret),Date.now())
     if(issued?.banned)return {error:'banned',reason:issued.reason,expires:issued.expires}
     if(!issued)return {error:'unavailable'}
     await this.#notify(issued.removed)
@@ -105,19 +122,19 @@ export class PilotAccounts extends DurableObject {
     if(!isToken(digest))return {error:'expired'}
     const name=callsign(rawName)
     if(!name)return {error:'invalid'}
-    const updated=this.db.rename(digest,name,Date.now())
+    const updated=this.#db().rename(digest,name,Date.now())
     if(!updated)return {error:'expired'}
     return {pilot:{name:updated.name},expiresAt:updated.expiresAt,renewed:Boolean(updated.renewed)}
   }
 
   async issueGuest(client) {
     const now=Date.now()
-    const cfg=this.db.getConfig(now)
+    const cfg=this.#db().getConfig(now)
     if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
     if(cfg.pauseMatchmaking)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
-    const address=await hash(this.salt+':'+client)
+    const address=await hash(this.#salt()+':'+client)
     const secret=token()
-    const issued=this.db.issueGuest({
+    const issued=this.#db().issueGuest({
       createHandle:randomHandle,
       defaultName:fallbackGuestName(),
       client:address
@@ -129,45 +146,45 @@ export class PilotAccounts extends DurableObject {
 
   guestSession(digest) {
     if(!isToken(digest))return {pilot:null}
-    const current=this.db.guestSession(digest,Date.now())
+    const current=this.#db().guestSession(digest,Date.now())
     return current?{pilot:{name:current.name,guest:true},expiresAt:current.expiresAt}:{pilot:null}
   }
 
   admitGuest(digest,shard) {
     if(!validFlightShard('flight',shard)||!isToken(digest))return null
     const now=Date.now()
-    const cfg=this.db.getConfig(now)
+    const cfg=this.#db().getConfig(now)
     if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
     if(cfg.pauseMatchmaking)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
-    return this.db.guestSession(digest,now,shard)
+    return this.#db().guestSession(digest,now,shard)
   }
 
   session(digest) {
-    const current=this.db.session(digest,Date.now())
+    const current=this.#db().session(digest,Date.now())
     return current?{pilot:{name:current.name},expiresAt:current.expiresAt,renewed:Boolean(current.renewed)}:{pilot:null}
   }
 
   admit(digest,shard,followRoom) {
     if(!validShard(shard)||!isToken(digest))return null
     const now=Date.now()
-    const cfg=this.db.getConfig(now)
+    const cfg=this.#db().getConfig(now)
     if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
     const isPvpShard=followRoom==='pvp'||shard.startsWith('v2/pvp/')||shard.startsWith('v3/pvp/')
     const isPublicShard=!shard.startsWith('invite/')&&!shard.startsWith('v2/invite/')
     if(cfg.pausePvp&&isPvpShard)return {error:'paused',message:'PvP is temporarily paused.'}
     if(cfg.pauseMatchmaking&&isPublicShard)return {error:'paused',message:'New public matchmaking is temporarily paused.'}
     const mode = followRoom && validFlightShard(followRoom, shard) ? followRoom : undefined
-    return this.db.session(digest,now,shard,mode)
+    return this.#db().session(digest,now,shard,mode)
   }
 
   admitFollow(digest,code) {
     if(!isFollow(code)||!isToken(digest))return {error:'expired_follow'}
     const now=Date.now()
-    const cfg=this.db.getConfig(now)
+    const cfg=this.#db().getConfig(now)
     if(cfg.maintenance.enabled)return {error:'maintenance',message:cfg.maintenance.message}
     const mode = followMode(code)
     if(cfg.pausePvp&&mode==='pvp')return {error:'paused',message:'PvP is temporarily paused.'}
-    const result = this.db.resolveFollow(digest,code,mode,now)
+    const result = this.#db().resolveFollow(digest,code,mode,now)
     if(result && !result.error && !validFlightShard(result.room,result.shard)) return {error:'expired_follow'}
     return result
   }
@@ -189,58 +206,58 @@ export class PilotAccounts extends DurableObject {
   }
 
   async logout(digest) {
-    await this.#notify(this.db.drop(digest))
+    await this.#notify(this.#db().drop(digest))
     return {pilot:null}
   }
 
   // Internal GM Live Ops RPCs (never exposed on HTTP fetch).
   gmOverview() {
     const now=Date.now()
-    return {...this.db.overview(now),config:this.db.getConfig(now)}
+    return {...this.#db().overview(now),config:this.#db().getConfig(now)}
   }
 
   gmSearchPilots(q='',limit=30) {
-    return this.db.searchPilots(q,limit,Date.now())
+    return this.#db().searchPilots(q,limit,Date.now())
   }
 
   async gmBanPilot(handle,reason,actor,durationMs=null) {
-    const res=this.db.banPilot({handle,reason,actor,durationMs},Date.now())
+    const res=this.#db().banPilot({handle,reason,actor,durationMs},Date.now())
     if(res?.ok&&res.removed?.length)await this.#notify(res.removed)
     return res
   }
 
   gmUnbanPilot(handle,reason,actor) {
-    return this.db.unbanPilot({handle,reason,actor},Date.now())
+    return this.#db().unbanPilot({handle,reason,actor},Date.now())
   }
 
   async gmForceLogout(handle,reason,actor) {
-    const res=this.db.forceLogoutPilot({handle,reason,actor},Date.now())
+    const res=this.#db().forceLogoutPilot({handle,reason,actor},Date.now())
     if(res?.ok&&res.removed?.length)await this.#notify(res.removed)
     return res
   }
 
   gmGetConfig() {
-    return this.db.getConfig(Date.now())
+    return this.#db().getConfig(Date.now())
   }
 
   gmSetConfig(patch,actor,reason) {
-    return this.db.setConfig(patch,{actor,reason},Date.now())
+    return this.#db().setConfig(patch,{actor,reason},Date.now())
   }
 
   gmListAudit(limit=100) {
-    return this.db.listAudit(limit)
+    return this.#db().listAudit(limit)
   }
 
   gmRecordAudit(entry) {
-    return this.db.recordAudit(entry,Date.now())
+    return this.#db().recordAudit(entry,Date.now())
   }
 
   gmNoteRoom(info) {
-    return this.db.upsertActiveRoom(info,Date.now())
+    return this.#db().upsertActiveRoom(info,Date.now())
   }
 
   gmListRooms() {
-    return this.db.listActiveRooms(Date.now())
+    return this.#db().listActiveRooms(Date.now())
   }
 
   #telemetry() {
@@ -248,21 +265,35 @@ export class PilotAccounts extends DurableObject {
     return this.telemetryStore
   }
 
+  #monitorSockets() {
+    if(this.#hibernates()){
+      return this.ctx.getWebSockets('telemetry').map(sock=>{
+        const att=typeof sock.deserializeAttachment==='function'?sock.deserializeAttachment():null
+        const win=att&&typeof att.win==='string'&&Object.hasOwn(WINDOWS,att.win)?att.win:'24h'
+        return [sock,win]
+      })
+    }
+    return [...this.monitors.entries()].map(([sock,meta])=>[sock,meta.win])
+  }
+
   ingestTelemetry(sample, clientHash) {
     const result=this.#telemetry().ingest(sample, clientHash)
-    if(result?.accepted&&this.monitors.size){
-      const cache=new Map()
-      for(const [sock,meta] of this.monitors){
-        try{
-          let summary=cache.get(meta.win)
-          if(!summary){
-            summary=this.#telemetry().summary(meta.win)
-            cache.set(meta.win,summary)
+    if(result?.accepted){
+      const targets=this.#monitorSockets()
+      if(targets.length){
+        const cache=new Map()
+        for(const [sock,win] of targets){
+          try{
+            let summary=cache.get(win)
+            if(!summary){
+              summary=this.#telemetry().summary(win)
+              cache.set(win,summary)
+            }
+            sock.send(JSON.stringify({type:'update',summary,event:result.event}))
+          }catch{
+            this.monitors.delete(sock)
+            try{sock.close(1011)}catch{}
           }
-          sock.send(JSON.stringify({type:'update',summary,event:result.event}))
-        }catch{
-          this.monitors.delete(sock)
-          try{sock.close(1011)}catch{}
         }
       }
     }
@@ -273,6 +304,35 @@ export class PilotAccounts extends DurableObject {
     return this.#telemetry().summary(windowKey)
   }
 
+  #handleMonitorControl(ws,data,onWindow) {
+    if(typeof data!=='string'||data.length>64){
+      this.monitors.delete(ws)
+      try{ws.close(1008,'Invalid control frame')}catch{}
+      return
+    }
+    try{
+      const msg=JSON.parse(data)
+      if(msg&&typeof msg.window==='string'&&Object.hasOwn(WINDOWS,msg.window)){
+        onWindow(msg.window)
+        ws.send(JSON.stringify({type:'summary',summary:this.#telemetry().summary(msg.window)}))
+      }
+    }catch{}
+  }
+
+  webSocketMessage(ws,message) {
+    this.#handleMonitorControl(ws,message,win=>{
+      ws.serializeAttachment?.({win})
+    })
+  }
+
+  webSocketClose(ws,code,reason) {
+    try{ws.close(code,reason)}catch{}
+  }
+
+  webSocketError(ws) {
+    try{ws.close(1011)}catch{}
+  }
+
   fetch(request) {
     const url=new URL(request.url)
     if(url.pathname!=='/telemetry/stream'||request.headers.get('Upgrade')?.toLowerCase()!=='websocket'){
@@ -280,12 +340,26 @@ export class PilotAccounts extends DurableObject {
     }
     const reqWin=url.searchParams.get('window')||'24h'
     const win=Object.hasOwn(WINDOWS,reqWin)?reqWin:'24h'
+    const [client,server]=Object.values(new WebSocketPair())
+    if(this.#hibernates()){
+      const open=this.ctx.getWebSockets('telemetry')
+      if(open.length>=16){
+        try{open[0].close(1000,'Replaced')}catch{}
+      }
+      this.ctx.acceptWebSocket(server,['telemetry'])
+      server.serializeAttachment?.({win})
+      try{
+        server.send(JSON.stringify({type:'init',summary:this.#telemetry().summary(win)}))
+      }catch{
+        try{server.close(1011)}catch{}
+      }
+      return new Response(null,{status:101,webSocket:client})
+    }
     if(this.monitors.size>=16){
       const oldest=this.monitors.keys().next().value
       this.monitors.delete(oldest)
       try{oldest.close(1000,'Replaced')}catch{}
     }
-    const [client,server]=Object.values(new WebSocketPair())
     const meta={win}
     this.monitors.set(server,meta)
     server.accept()
@@ -293,18 +367,7 @@ export class PilotAccounts extends DurableObject {
     server.addEventListener('close',drop)
     server.addEventListener('error',drop)
     server.addEventListener('message',event=>{
-      if(typeof event.data!=='string'||event.data.length>64){
-        drop()
-        try{server.close(1008,'Invalid control frame')}catch{}
-        return
-      }
-      try{
-        const msg=JSON.parse(event.data)
-        if(msg&&typeof msg.window==='string'&&Object.hasOwn(WINDOWS,msg.window)){
-          meta.win=msg.window
-          server.send(JSON.stringify({type:'summary',summary:this.#telemetry().summary(meta.win)}))
-        }
-      }catch{}
+      this.#handleMonitorControl(server,event.data,nextWin=>{meta.win=nextWin})
     })
     try{
       server.send(JSON.stringify({type:'init',summary:this.#telemetry().summary(meta.win)}))

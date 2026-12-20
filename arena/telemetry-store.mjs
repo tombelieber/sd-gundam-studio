@@ -1,9 +1,12 @@
+import { createRateWindow } from './rate-window.mjs'
+
 export const WINDOWS = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000 }
 const BUCKET_MS = 300_000
 const RETENTION_MS = 14 * 86_400_000
 const RATE_WINDOW_MS = 600_000
 const RATE_LIMIT = 40
 const MAX_EVENTS = 400
+const EVENT_PRUNE_EVERY = 32
 
 const r1 = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : 0)
 
@@ -11,12 +14,11 @@ export function createTelemetryStore(storage) {
   const query = (sql, ...args) => storage.sql.exec(sql, ...args).toArray()
   const first = (...args) => query(...args)[0]
   const tx = fn => storage.transactionSync(fn)
+  const rates = createRateWindow({ windowMs: RATE_WINDOW_MS, limit: RATE_LIMIT, maxKeys: 4096 })
+  let lastPrunedBucket = -1
+  let lastPrunedEventId = 0
 
   storage.sql.exec(
-    'CREATE TABLE IF NOT EXISTS telemetry_rates (' +
-      'client TEXT NOT NULL, expiry INTEGER NOT NULL) STRICT;' +
-    'CREATE INDEX IF NOT EXISTS telemetry_rate_lookup ON telemetry_rates(client, expiry);' +
-    'CREATE INDEX IF NOT EXISTS telemetry_rate_expiry ON telemetry_rates(expiry);' +
     'CREATE TABLE IF NOT EXISTS telemetry_buckets (' +
       'bucket INTEGER NOT NULL, revision TEXT NOT NULL, mode TEXT NOT NULL,' +
       'samples INTEGER NOT NULL, frames INTEGER NOT NULL, smooth INTEGER NOT NULL,' +
@@ -35,23 +37,15 @@ export function createTelemetryStore(storage) {
       'freezes120 INTEGER NOT NULL, freezes250 INTEGER NOT NULL, verdict TEXT NOT NULL,' +
       'cause TEXT NOT NULL, tag TEXT NOT NULL, programs INTEGER NOT NULL, textures INTEGER NOT NULL,' +
       'heap_mb INTEGER NOT NULL) STRICT;' +
-    'CREATE INDEX IF NOT EXISTS telemetry_events_ts ON telemetry_events(ts DESC)'
+    'DROP INDEX IF EXISTS telemetry_events_ts;' +
+    'CREATE INDEX IF NOT EXISTS telemetry_events_ts_id ON telemetry_events(ts DESC, id DESC);' +
+    'CREATE INDEX IF NOT EXISTS telemetry_events_incidents ON telemetry_events(ts DESC, id DESC) ' +
+      "WHERE kind IN ('crash-recovery', 'contextlost', 'freeze-alert') OR freezes120 > 0 OR p95 > 28"
   )
 
   function ingest(sample, clientHash, now = Date.now()) {
+    if (!rates.take(clientHash, now)) return { accepted: false, error: 'rate' }
     return tx(() => {
-      query(
-        'DELETE FROM telemetry_rates WHERE rowid IN (' +
-          'SELECT rowid FROM telemetry_rates WHERE expiry <= ? ORDER BY expiry LIMIT 64)',
-        now
-      )
-      const { n } = first(
-        'SELECT COUNT(*) AS n FROM telemetry_rates WHERE client = ? AND expiry > ?',
-        clientHash, now
-      )
-      if (n >= RATE_LIMIT) return { accepted: false, error: 'rate' }
-      query('INSERT INTO telemetry_rates VALUES(?, ?)', clientHash, now + RATE_WINDOW_MS)
-
       const bucket = Math.floor(now / BUCKET_MS) * BUCKET_MS
       const isCrash = sample.kind === 'crash-recovery' || sample.kind === 'contextlost' ? 1 : 0
       const isSmooth = !isCrash && sample.freezes120 === 0 && sample.p95 <= 25 && sample.hitches50 <= 1 ? 1 : 0
@@ -97,14 +91,17 @@ export function createTelemetryStore(storage) {
         sample.cause, sample.tag, sample.programs, sample.textures, sample.heapMb
       )
 
-      const cutoff = bucket - RETENTION_MS
-      query('DELETE FROM telemetry_buckets WHERE bucket < ?', cutoff)
-      query('DELETE FROM telemetry_causes WHERE bucket < ?', cutoff)
-      query(
-        'DELETE FROM telemetry_events WHERE id NOT IN (' +
-          'SELECT id FROM telemetry_events ORDER BY id DESC LIMIT ?)',
-        MAX_EVENTS
-      )
+      if (bucket !== lastPrunedBucket) {
+        const cutoff = bucket - RETENTION_MS
+        query('DELETE FROM telemetry_buckets WHERE bucket < ?', cutoff)
+        query('DELETE FROM telemetry_causes WHERE bucket < ?', cutoff)
+        lastPrunedBucket = bucket
+      }
+      if (inserted && inserted.id > MAX_EVENTS &&
+          (lastPrunedEventId === 0 || inserted.id - lastPrunedEventId >= EVENT_PRUNE_EVERY || inserted.id < lastPrunedEventId)) {
+        query('DELETE FROM telemetry_events WHERE id <= ?', inserted.id - MAX_EVENTS)
+        lastPrunedEventId = inserted.id
+      }
 
       return { accepted: true, event: inserted }
     })
@@ -168,13 +165,13 @@ export function createTelemetryStore(storage) {
     )
 
     const recentRows = query(
-      'SELECT * FROM telemetry_events WHERE ts >= ? ORDER BY id DESC LIMIT 30',
+      'SELECT * FROM telemetry_events WHERE ts >= ? ORDER BY ts DESC, id DESC LIMIT 30',
       since
     )
     const incidentRows = query(
       'SELECT * FROM telemetry_events WHERE ts >= ? AND ' +
         "(kind IN ('crash-recovery', 'contextlost', 'freeze-alert') OR freezes120 > 0 OR p95 > 28) " +
-        'ORDER BY id DESC LIMIT 20',
+        'ORDER BY ts DESC, id DESC LIMIT 20',
       since
     )
 

@@ -1,7 +1,9 @@
 import {guestSessionSeconds,sessionSeconds} from './auth-scope.mjs'
+import {createRateWindow} from './rate-window.mjs'
 
 const limits={register:20,login:60,guest:30}
 const challengeTTL=120_000, rateWindow=600_000, maxSessions=8, followTTL=4*3600_000, renewThresholdMs=60_000
+const cleanupIntervalMs=60_000
 
 function randomFollowCode(room) {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -16,6 +18,11 @@ export function createStore(storage) {
   const query=(sql,...args)=>storage.sql.exec(sql,...args).toArray()
   const first=(...args)=>query(...args)[0]
   const tx=fn=>storage.transactionSync(fn)
+  const rates=createRateWindow({windowMs:rateWindow,limit:limits.login,maxKeys:8192})
+  let lastCleanupAt=-Infinity
+  let lastGuestSweepAt=-Infinity
+  let lastFollowCleanupAt=-Infinity
+  let configCache=null
   storage.sql.exec(
     'CREATE TABLE IF NOT EXISTS credentials ('+
       'id TEXT PRIMARY KEY, handle TEXT UNIQUE NOT NULL, name TEXT NOT NULL,'+
@@ -24,9 +31,6 @@ export function createStore(storage) {
       'flow TEXT PRIMARY KEY, purpose TEXT NOT NULL, origin TEXT NOT NULL, challenge TEXT NOT NULL,'+
       'handle TEXT, name TEXT, expiry INTEGER NOT NULL) STRICT;'+
     'CREATE INDEX IF NOT EXISTS challenge_deadline ON challenges(expiry);'+
-    'CREATE TABLE IF NOT EXISTS rates (client TEXT NOT NULL, purpose TEXT NOT NULL, expiry INTEGER NOT NULL) STRICT;'+
-    'CREATE INDEX IF NOT EXISTS rate_client ON rates(client,purpose,expiry);'+
-    'CREATE INDEX IF NOT EXISTS rate_deadline ON rates(expiry);'+
     'CREATE TABLE IF NOT EXISTS sessions ('+
       'token_hash TEXT PRIMARY KEY, credential TEXT NOT NULL REFERENCES credentials(id) ON DELETE CASCADE,'+
       'created INTEGER NOT NULL, expiry INTEGER NOT NULL, shards TEXT NOT NULL DEFAULT \'[]\') STRICT;'+
@@ -41,6 +45,7 @@ export function createStore(storage) {
     'CREATE TABLE IF NOT EXISTS bans ('+
       'handle TEXT PRIMARY KEY, name TEXT NOT NULL, reason TEXT NOT NULL,'+
       'actor TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER) STRICT;'+
+    'CREATE INDEX IF NOT EXISTS bans_expires ON bans(expires) WHERE expires IS NOT NULL;'+
     'CREATE TABLE IF NOT EXISTS gm_config ('+
       'key TEXT PRIMARY KEY, value TEXT NOT NULL, updated INTEGER NOT NULL, actor TEXT NOT NULL) STRICT;'+
     'CREATE TABLE IF NOT EXISTS gm_audit ('+
@@ -50,29 +55,53 @@ export function createStore(storage) {
     'CREATE TABLE IF NOT EXISTS active_rooms ('+
       'shard TEXT PRIMARY KEY, room TEXT NOT NULL, mode TEXT NOT NULL, region TEXT NOT NULL,'+
       'players INTEGER NOT NULL, soft_cap INTEGER NOT NULL, hard_cap INTEGER NOT NULL,'+
-      'damage_pct INTEGER NOT NULL, updated INTEGER NOT NULL) STRICT'
+      'damage_pct INTEGER NOT NULL, updated INTEGER NOT NULL) STRICT;'+
+    'CREATE INDEX IF NOT EXISTS active_rooms_updated ON active_rooms(updated)'
   )
   try{storage.sql.exec("ALTER TABLE credentials ADD COLUMN provider TEXT NOT NULL DEFAULT 'passkey'")}catch{}
+  storage.sql.exec("CREATE INDEX IF NOT EXISTS credentials_guest ON credentials(id) WHERE provider='guest'")
+
+  function pruneExpired(now) {
+    if(now-lastCleanupAt<cleanupIntervalMs&&now>=lastCleanupAt)return []
+    lastCleanupAt=now
+    query('DELETE FROM challenges WHERE rowid IN (SELECT rowid FROM challenges WHERE expiry<=? ORDER BY expiry LIMIT 64)',now)
+    return query(
+      'DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions WHERE expiry<=? ORDER BY expiry LIMIT 64) '+
+      'RETURNING credential',
+      now
+    )
+  }
+
+  function pruneOrphanGuests(expiredSessions,now) {
+    for(const row of expiredSessions){
+      if(typeof row.credential==='string'&&row.credential.startsWith('guest:')){
+        query(
+          "DELETE FROM credentials WHERE id=? AND provider='guest' "+
+          'AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.credential=credentials.id) '+
+          'AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.handle=credentials.handle)',
+          row.credential
+        )
+      }
+    }
+    if(now-lastGuestSweepAt<cleanupIntervalMs&&now>=lastGuestSweepAt)return
+    lastGuestSweepAt=now
+    query(
+      'DELETE FROM credentials WHERE id IN ('+
+      "SELECT c.id FROM credentials c WHERE c.provider='guest' "+
+      'AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.credential=c.id) '+
+      'AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.handle=c.handle) LIMIT 64)'
+    )
+  }
 
   function checkRate(purpose,client,now) {
-    return tx(()=>{
-      query('DELETE FROM rates WHERE rowid IN (SELECT rowid FROM rates WHERE expiry<=? ORDER BY expiry LIMIT 64)',now)
-      const {n}=first('SELECT COUNT(*) AS n FROM rates WHERE client=? AND purpose=? AND expiry>?',client,purpose,now)
-      if(n>=(limits[purpose]??limits.login))return false
-      query('INSERT INTO rates VALUES(?,?,?)',client,purpose,now+rateWindow)
-      return true
-    })
+    const cap=limits[purpose]??limits.login
+    return rates.take(`${purpose}:${client}`,now,cap)
   }
 
   function begin({flow,purpose,origin,challenge,handle,name,client},now) {
+    if(!rates.take(`${purpose}:${client}`,now,limits[purpose]??limits.login))return false
     return tx(()=>{
-      for(const table of ['challenges','rates','sessions']){
-        query('DELETE FROM '+table+' WHERE rowid IN (SELECT rowid FROM '+table+
-          ' WHERE expiry<=? ORDER BY expiry LIMIT 64)',now)
-      }
-      const {n}=first('SELECT COUNT(*) AS n FROM rates WHERE client=? AND purpose=? AND expiry>?',client,purpose,now)
-      if(n>=limits[purpose])return false
-      query('INSERT INTO rates VALUES(?,?,?)',client,purpose,now+rateWindow)
+      pruneExpired(now)
       query('INSERT INTO challenges VALUES(?,?,?,?,?,?,?)',flow,purpose,origin,challenge,
         handle??null,name??null,now+challengeTTL)
       return true
@@ -85,8 +114,13 @@ export function createStore(storage) {
   }
 
   function activeBan(handle,now) {
-    query('DELETE FROM bans WHERE expires IS NOT NULL AND expires<=?',now)
-    return first('SELECT handle,name,reason,actor,created,expires FROM bans WHERE handle=?',handle)??null
+    const ban=first('SELECT handle,name,reason,actor,created,expires FROM bans WHERE handle=?',handle)??null
+    if(!ban)return null
+    if(ban.expires!==null&&ban.expires<=now){
+      query('DELETE FROM bans WHERE handle=? AND expires IS NOT NULL AND expires<=?',handle,now)
+      return null
+    }
+    return ban
   }
 
   function recordAudit({actor,action,target,reason,details},now=Date.now()) {
@@ -153,20 +187,10 @@ export function createStore(storage) {
   }
 
   function issueGuest({createHandle,defaultName,client},hash,now) {
+    if(!rates.take(`guest:${client}`,now,limits.guest))return {rateLimited:true}
     return tx(()=>{
-      for(const table of ['challenges','rates','sessions']){
-        query('DELETE FROM '+table+' WHERE rowid IN (SELECT rowid FROM '+table+
-          ' WHERE expiry<=? ORDER BY expiry LIMIT 64)',now)
-      }
-      query(
-        "DELETE FROM credentials WHERE id IN ("+
-        "SELECT id FROM credentials WHERE provider='guest' "+
-        'AND id NOT IN (SELECT credential FROM sessions) '+
-        'AND handle NOT IN (SELECT handle FROM bans) LIMIT 64)'
-      )
-      const {n}=first("SELECT COUNT(*) AS n FROM rates WHERE client=? AND purpose='guest' AND expiry>?",client,now)
-      if(n>=limits.guest)return {rateLimited:true}
-      query("INSERT INTO rates VALUES(?,'guest',?)",client,now+rateWindow)
+      const expired=pruneExpired(now)
+      pruneOrphanGuests(expired,now)
       const handle=createHandle()
       const id='guest:'+handle
       const expiresAt=now+guestSessionSeconds*1000
@@ -228,7 +252,10 @@ export function createStore(storage) {
       }
       let followCode
       if(shard && (followRoom==='flight'||followRoom==='pvp')){
-        query('DELETE FROM follow_tokens WHERE rowid IN (SELECT rowid FROM follow_tokens WHERE expires<=? ORDER BY expires LIMIT 16)',now)
+        if(now-lastFollowCleanupAt>=cleanupIntervalMs||now<lastFollowCleanupAt){
+          query('DELETE FROM follow_tokens WHERE rowid IN (SELECT rowid FROM follow_tokens WHERE expires<=? ORDER BY expires LIMIT 16)',now)
+          lastFollowCleanupAt=now
+        }
         const expires=Math.min(row.expiresAt,now+followTTL)
         const existing=first('SELECT code FROM follow_tokens WHERE owner_session=? AND room=? AND shard=? AND expires>?',hash,followRoom,shard,now)
         if(existing){
@@ -273,33 +300,48 @@ export function createStore(storage) {
     try{return JSON.parse(raw)}catch{return fallback}
   }
 
-  function getConfig(now=Date.now()) {
+  function loadConfigCache() {
+    if(configCache)return configCache
     const rows=query('SELECT key,value,updated,actor FROM gm_config')
-    const out={
+    const cached={
       maintenance:{enabled:false,message:''},
       pauseMatchmaking:false,
       pausePvp:false,
-      broadcast:null,
+      rawBroadcast:null,
       updatedAt:0,
       updatedBy:''
     }
     for(const r of rows){
-      if(r.updated>out.updatedAt){out.updatedAt=r.updated;out.updatedBy=r.actor}
+      if(r.updated>cached.updatedAt){cached.updatedAt=r.updated;cached.updatedBy=r.actor}
       if(r.key==='maintenance'){
         const val=parseJsonSafe(r.value,null)
-        if(val&&typeof val==='object')out.maintenance={enabled:!!val.enabled,message:String(val.message||'').slice(0,160)}
+        if(val&&typeof val==='object')cached.maintenance={enabled:!!val.enabled,message:String(val.message||'').slice(0,160)}
       }else if(r.key==='pause_matchmaking'){
-        out.pauseMatchmaking=r.value==='true'
+        cached.pauseMatchmaking=r.value==='true'
       }else if(r.key==='pause_pvp'){
-        out.pausePvp=r.value==='true'
+        cached.pausePvp=r.value==='true'
       }else if(r.key==='broadcast'){
         const val=parseJsonSafe(r.value,null)
-        if(val&&typeof val==='object'&&val.message&&(!val.expires||val.expires>now)){
-          out.broadcast={id:String(val.id||''),message:String(val.message).slice(0,160),expires:val.expires??null}
+        if(val&&typeof val==='object'&&val.message){
+          cached.rawBroadcast={id:String(val.id||''),message:String(val.message).slice(0,160),expires:val.expires??null}
         }
       }
     }
-    return out
+    configCache=cached
+    return cached
+  }
+
+  function getConfig(now=Date.now()) {
+    const c=loadConfigCache()
+    const b=c.rawBroadcast&&(!c.rawBroadcast.expires||c.rawBroadcast.expires>now)?{...c.rawBroadcast}:null
+    return {
+      maintenance:{...c.maintenance},
+      pauseMatchmaking:c.pauseMatchmaking,
+      pausePvp:c.pausePvp,
+      broadcast:b,
+      updatedAt:c.updatedAt,
+      updatedBy:c.updatedBy
+    }
   }
 
   function setConfig(patch,{actor,reason},now=Date.now()) {
@@ -336,6 +378,7 @@ export function createStore(storage) {
         }
       }
       recordAudit({actor,action:'config_update',target:'global',reason,details:changes},now)
+      configCache=null
       return getConfig(now)
     })
   }
