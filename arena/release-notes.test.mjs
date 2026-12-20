@@ -153,7 +153,7 @@ test('v1.7 is the sole featured LATEST release and covers all 6 tactical, social
   assert.match(enLatest, /red enemy blips/i)
   assert.match(enLatest, /flag/i)
   assert.match(enLatest, /ping/i)
-  assert.match(enLatest, /Liquid Glass chat|text chat/i)
+  assert.match(enLatest, /text chat/i)
   assert.match(enLatest, /8-slice/i)
   assert.match(enLatest, /AUTO-HEAL/)
   assert.match(enLatest, /MX2200/i)
@@ -181,4 +181,50 @@ test('public release notes are wired into hangar, Studio shell, and publish buil
   assert.match(buildCjs, /publish\/updates\.mjs/)
   assert.match(buildCjs, /updates-media/)
   assert.match(buildCjs, /file==='updates-media'/)
+})
+
+test('public release notes and /updates page avoid third-party game or brand IP wording', () => {
+  const forbiddenIp = [
+    /\bGTA\b/i,
+    /Grand\s+Theft/i,
+    /\bOverwatch\b/i,
+    /オーバーウォッチ/,
+    /오버워치/,
+    /โอเวอร์วอตช์/,
+    /\bOW2?\b/,
+    /\bWidowmaker\b/i,
+    /ウィドウメーカー/,
+    /위도우메이커/,
+    /奪命女/,
+    /夺命女/,
+    /黑百合/,
+    /\bMarvel\s+Rivals\b/i,
+    /\bPUBG\b/i,
+    /\bFortnite\b/i,
+    /\bValorant\b/i,
+    /\bApex\s+Legends\b/i,
+    /\bCall\s+of\s+Duty\b/i,
+    /Liquid\s+Glass/i,
+    /液態玻璃/,
+    /液态玻璃/,
+    /リキッドグラス/,
+    /리퀴드\s*글라스/
+  ]
+  const rawUpdatesHtml = fs.readFileSync('publish/updates.html', 'utf8')
+    .replaceAll('-apple-system', '')
+    .replaceAll('Apple SD Gothic Neo', '')
+    .replace(/apple-mobile-web-app-[a-z-]+/g, '')
+    .replaceAll('apple-touch-icon', '')
+    .replace(/twitter:[a-z:]+/g, '')
+  const allPublicText = [
+    ...collectStrings(RELEASE_NOTES),
+    ...collectStrings(RELEASE_UI_COPY),
+    ...collectStrings(RELEASE_MEDIA),
+    rawUpdatesHtml
+  ]
+  for (const text of allPublicText) {
+    for (const rule of forbiddenIp) {
+      assert.equal(rule.test(text), false, `Third-party IP/brand term (${rule}) leaked in: ${text}`)
+    }
+  }
 })

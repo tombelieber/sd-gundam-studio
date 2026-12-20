@@ -66,9 +66,9 @@ export const RELEASE_MEDIA = Object.freeze({
       after: M('v17-map-after.webp'),
       title: {
         en: 'Zoomable PvP Radar Map (M)',
-        'zh-HK': 'GTA 式可縮放敵人雷達地圖 (M)',
-        'zh-TW': 'GTA 式可縮放敵人雷達地圖 (M)',
-        'zh-CN': 'GTA 式可缩放敌人雷达地图 (M)',
+        'zh-HK': '可縮放敵人雷達地圖 (M)',
+        'zh-TW': '可縮放敵人雷達地圖 (M)',
+        'zh-CN': '可缩放敌人雷达地图 (M)',
         ja: 'ズーム対応PvPレーダーマップ (M)',
         ko: '확대/축소 PvP 레이더 맵 (M)',
         th: 'แผนที่เรดาร์ PvP ซูมได้ (M)'
