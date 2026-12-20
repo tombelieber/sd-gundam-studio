@@ -29,6 +29,7 @@ import { aimRegistered } from './aim-registered.mjs'
 import { formation } from './formation.mjs'
 import { armamentOptics } from './armament-optics.mjs'
 import { ruins } from './ruins.mjs'
+import { rubbleMoundsMesh } from './rubble-mounds.mjs'
 import { demolitionEffects } from './demolition-effects.mjs'
 import { effects } from './effects.mjs'
 import { chase } from './chase.mjs'
@@ -174,10 +175,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const hands=firstPerson(scene,models,fleet)
   const fx=effects(scene,hands.anchor,emission)
   const demolition=demolitionEffects(scene,districts.released),damage=ruins(scene,city.uniforms)
+  const rubble=rubbleMoundsMesh(scene,city.uniforms)
   const track=tour(scene)
   const hull=deck(scene,renderer,pavement,undefined,pacer)
   const cargo=cover(scene),ocean=water(scene,renderer,pacer,{coarseMobile}),spray=wakes(scene)
-  const all=[...building,damage,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
+  const all=[...building,damage,rubble,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   let cockpitConsole=false
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
@@ -305,6 +307,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     inMenu=false
     demolition.clear()
     damage.clear()
+    rubble.clear()
     spray.clear()
     ocean.clear?.()
     track.stop()

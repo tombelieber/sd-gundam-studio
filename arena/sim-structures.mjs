@@ -6,6 +6,7 @@ import { blocked, obstruction } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 import { estateHit } from './estate-contact.mjs'
 import { piercedStem } from './shore-stems.mjs'
+import { registerCollapseHazards } from './collapse-hazards.mjs'
 
 // Separate from pilot damage. Cover gives up faster to rails and charged
 // beams than to sustained rifle fire. A miss never charges a pilot's SP.
@@ -202,4 +203,6 @@ export function resolveStructures(state, impacts) {
       fracture(state, impact, at, 0, 0)
     }
   }
+  // Stream #1 (rubble-hazards): track falling-building hazard envelopes.
+  if (failures.length) registerCollapseHazards(state, failures)
 }
