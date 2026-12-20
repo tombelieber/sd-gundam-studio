@@ -31,6 +31,9 @@
 }
 .stand-live.stand-interactive {
   pointer-events: auto;
+  align-items: start;
+  align-content: start;
+  padding-top: max(clamp(28px, 6.5dvh, 64px), env(safe-area-inset-top));
   background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.62));
 }
 .stand-panel {
@@ -43,6 +46,7 @@
 .stand-live.stand-interactive .stand-panel {
   display: flex;
   flex-direction: column;
+  max-height: calc(100dvh - max(clamp(28px, 6.5dvh, 64px), env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
   min-height: 0;
 }
 .stand-live-title {display: none}
@@ -156,7 +160,7 @@
 .stand-live.stand-interactive .stand-teams {
   overflow-y: auto;
   overflow-x: hidden;
-  max-height: min(62dvh, 520px);
+  max-height: min(56dvh, 460px);
   min-height: 0;
 }
 .stand-allies, .stand-room {--team: #38e8ff; --wash: rgba(56, 232, 255, 0.18)}
@@ -1135,6 +1139,8 @@
 }
 @media (max-height: 490px) {
   .stand-live {--row: clamp(18px, 6dvh, 26px); --head: clamp(24px, 7.6dvh, 32px)}
+  .stand-live.stand-interactive {padding-top: max(10px, env(safe-area-inset-top))}
+  .stand-live.stand-interactive .stand-panel {max-height: calc(100dvh - 20px)}
   .stand-live:not(.stand-interactive) .stand-live-title {display: none}
   .stand-live.stand-interactive .stand-live-title {margin-bottom: 6px; min-height: 34px; padding: 4px 10px}
   .stand-live .stand-teams {gap: 6px; font-size: 12px}

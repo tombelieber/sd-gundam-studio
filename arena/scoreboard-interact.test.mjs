@@ -295,3 +295,68 @@ test('interactive scoreboard supports peek hint, RMB unlock, hover inspection ca
   zhMention.dispatchEvent(new Event('click'))
   assert.equal(mentions[mentions.length - 1].name, 'EnemyAce')
 })
+
+test('interactive scoreboard top-anchors layout and ignores touch pre-click hover to prevent mid-tap jump', async t => {
+  const css = fs.readFileSync('arena/scoreboard.css', 'utf8')
+  const interactiveRule = css.match(/\.stand-live\.stand-interactive\s*\{[^}]+\}/)
+  assert.ok(interactiveRule, 'expected .stand-live.stand-interactive rule in scoreboard.css')
+  assert.match(interactiveRule[0], /align-items:\s*start/)
+  assert.match(interactiveRule[0], /align-content:\s*start/)
+
+  const hooks = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default '.stand-root{}'", shortCircuit: true}
+    }
+  })
+  t.after(() => hooks.deregister())
+
+  const {doc, body} = createFakeDom()
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  t.after(() => {
+    if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc)
+    else delete globalThis.document
+  })
+  globalThis.document = doc
+
+  const {scoreboard} = await import('./scoreboard.mjs')
+  const root = doc.createElement('div')
+  body.append(root)
+  const board = scoreboard(root, 'en')
+  t.after(() => board.dispose())
+
+  const me = pilot(0, {name: 'Tom', country: 'HK', ping: 22})
+  const bastion = pilot(1, {name: 'Bastion', country: 'JP', ping: 44, team: 0})
+  const echo = pilot(3, {name: 'Echo', country: 'US', ping: 112, team: 1})
+  board.show({
+    flight: false, clash: true, score: [0, 0], remaining: 180, overtime: false, winner: null, rtt: 22,
+    players: [me, bastion, echo]
+  }, me, false, null)
+  board.setInteractive(true)
+
+  const bastionRow = root.findOne(el => el.tagName === 'TR' && el.dataset.pilotId === '1')
+  const inspector = root.findOne(el => el.classList.contains('stand-inspector'))
+  assert.equal(inspector.hidden, true)
+
+  // Simulate mobile touch tap sequence: touch pointerenter + pointerdown + synthetic mouseenter
+  const touchEnter = new Event('pointerenter')
+  Object.defineProperty(touchEnter, 'pointerType', {value: 'touch'})
+  bastionRow.dispatchEvent(touchEnter)
+  const touchDown = new Event('pointerdown')
+  Object.defineProperty(touchDown, 'pointerType', {value: 'touch'})
+  bastionRow.dispatchEvent(touchDown)
+  bastionRow.dispatchEvent(new Event('mouseenter'))
+
+  // Inspector MUST remain hidden before click completes so rows cannot jump mid-tap
+  assert.equal(inspector.hidden, true, 'touch hover must not un-hide inspector before click')
+
+  // Completing the tap via click cleanly selects Bastion and reveals both action row & inspector
+  bastionRow.dispatchEvent(new Event('click'))
+  assert.equal(bastionRow.classList.contains('stand-selected'), true)
+  assert.equal(inspector.hidden, false)
+  assert.equal(inspector.dataset.pilotId, '1')
+  assert.equal(inspector.dataset.mode, 'selected')
+  const actionRow = root.findOne(el => el.classList.contains('stand-action-row'))
+  assert.ok(actionRow)
+  assert.equal(actionRow.dataset.pilotId, '1')
+})

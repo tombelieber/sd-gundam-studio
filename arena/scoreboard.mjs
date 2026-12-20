@@ -529,11 +529,30 @@ function createInspector(panel, copy) {
 }
 
 function bindInteractiveRow(tr, getId, interaction) {
-  const onEnter = () => {
+  let touchSuppressUntil = 0
+  const onPointerDown = e => {
+    if (e?.pointerType === 'touch') touchSuppressUntil = performance.now() + 700
+  }
+  const onPointerEnter = e => {
+    if (e?.pointerType === 'touch') {
+      touchSuppressUntil = performance.now() + 700
+      return
+    }
     const id = getId()
     if (id != null) interaction.hover(id)
   }
-  const onLeave = () => {
+  const onMouseEnter = () => {
+    if (performance.now() < touchSuppressUntil) return
+    const id = getId()
+    if (id != null) interaction.hover(id)
+  }
+  const onPointerLeave = e => {
+    if (e?.pointerType === 'touch') return
+    const id = getId()
+    if (id != null) interaction.unhover(id)
+  }
+  const onMouseLeave = () => {
+    if (performance.now() < touchSuppressUntil) return
     const id = getId()
     if (id != null) interaction.unhover(id)
   }
@@ -552,10 +571,11 @@ function bindInteractiveRow(tr, getId, interaction) {
       if (id != null) interaction.toggleSelect(id)
     }
   }
-  tr.addEventListener('pointerenter', onEnter)
-  tr.addEventListener('mouseenter', onEnter)
-  tr.addEventListener('pointerleave', onLeave)
-  tr.addEventListener('mouseleave', onLeave)
+  tr.addEventListener('pointerdown', onPointerDown)
+  tr.addEventListener('pointerenter', onPointerEnter)
+  tr.addEventListener('mouseenter', onMouseEnter)
+  tr.addEventListener('pointerleave', onPointerLeave)
+  tr.addEventListener('mouseleave', onMouseLeave)
   tr.addEventListener('click', onClick)
   tr.addEventListener('keydown', onKeyDown)
 }
