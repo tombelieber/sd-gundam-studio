@@ -2,13 +2,35 @@ import { BufferAttribute, BufferGeometry, Mesh, Quaternion, Vector3, Vector4 } f
 import { landmarks } from './landmarks.mjs'
 import { orientation } from './lm-survey.mjs'
 import { compressBay } from './demolition-effects-slab.mjs'
+import { surveyDistrictOf, surveyLandmarkOf } from './survey-registry.mjs'
+import { pageSize } from './survey-pages.mjs'
 
-// Each of these towers is independently labelled in the district mesh.
-// Use the resident survey, including the roof, masts, UVs and day/night
-// finish, in place of the generic falling block draw. Never fetch an asset
-// on impact. Concurrent or unlabelled failures use the bounded shared batch.
+// Landmark profiles are labelled by surfaceClass in their district mesh.
+// Normal Hong Kong buildings extract a zero-copy index-only BufferGeometry
+// directly from their containing resident district mesh, sharing all vertex
+// buffers and the district atlas texture (0 extra VRAM). Up to 4 concurrent
+// collapsing towers render with real photogrammetry; overflow, partial wings,
+// multi-bay spans, or un-surveyed buildings stay in the generic tower batch.
 const profiles = [null,['ifc',2,6],['icc',8,10],['bank',10,9]]
+const upAxis=new Vector3(0,1,0)
+const profileMeta=profiles.map(entry=>{
+  if(!entry) return null
+  const [key,districtId,kind]=entry
+  const site=landmarks.find(s=>s.key===key)
+  const {cos,sin}=orientation(site)
+  return {
+    districtId,kind,site,
+    bearing:new Quaternion().setFromAxisAngle(upAxis,-Math.atan2(sin,cos))
+  }
+})
 const limit=16
+const maxSlots=4
+const maxCache=12
+const maxGroups=48
+const footprintPad=.35
+const floorPad=.5
+const roofPad=3.2
+
 const vertex=/* glsl */`
   uniform vec4 dropPose[64];
   uniform vec4 dropLimit;
@@ -52,12 +74,26 @@ const torn=/* glsl */`
   #include <alphatest_fragment>
 `
 
+function wrapSharedGeometry(attributes,ids,parts) {
+  if(!parts.length) return null
+  const g=new BufferGeometry()
+  for(const name of Object.keys(attributes)) g.setAttribute(name,attributes[name])
+  g.setIndex(new BufferAttribute(new ids.constructor(parts),1))
+  return g
+}
+
+function disposeSkinGeometry(geometry) {
+  if(!geometry) return
+  for(const name of Object.keys(geometry.attributes)) geometry.deleteAttribute(name)
+  geometry.dispose()
+}
+
 // Retain the source's interleaved attributes. Only this short index belongs
 // to the detached skin. No re-packing, UV projection or texture duplication.
 function skinGeometry(source,kind) {
   const {attributes,index}=source.geometry
   const tags=attributes.surfaceClass
-  if(!tags || !index) return
+  if(!tags || !index) return null
   const ids=index.array, values=tags.data?.array
   const stride=tags.data?.stride??1, offset=tags.offset??0
   const parts=[]
@@ -65,26 +101,172 @@ function skinGeometry(source,kind) {
     if((values ? values[ids[i]*stride+offset] : tags.getX(ids[i]))!==kind) continue
     parts.push(ids[i],ids[i+1],ids[i+2])
   }
-  if(!parts.length) return
-  const g=new BufferGeometry()
-  for(const name of Object.keys(attributes))g.setAttribute(name,attributes[name])
-  g.setIndex(new BufferAttribute(new ids.constructor(parts),1))
-  return g
+  return wrapSharedGeometry(attributes,ids,parts)
+}
+
+// Extract a zero-copy index-only skin for any normal Hong Kong building (or
+// non-profile surveyed landmark) from its resident district mesh.
+function skinGeometryByFootprint(source,grid) {
+  const {attributes,index}=source.geometry
+  const pos=attributes.position
+  if(!pos || !index) return null
+  if(source.matrixAutoUpdate) source.updateMatrix()
+  const ids=index.array
+  const tags=attributes.surfaceClass
+  const tagValues=tags?.data?.array
+  const tagStride=tags?.data?.stride??1, tagOffset=tags?.offset??0
+  const excludeHero=!grid.landmark
+  const width=grid.nx*grid.cw, depth=grid.nz*grid.cd
+  const minX=grid.left-footprintPad, maxX=grid.left+width+footprintPad
+  const minZ=grid.back-footprintPad, maxZ=grid.back+depth+footprintPad
+  const minY=grid.ground-floorPad, maxY=grid.ground+grid.ny*grid.ch+roofPad
+  const slabs=grid.slabs && grid.slabs.length>1 ? grid.slabs : null
+  const m=source.matrix.elements
+  const parts=[]
+
+  const posArr=pos.data?.array
+  const uniformScale=pos.normalized && posArr instanceof Uint16Array &&
+    m[1]===0 && m[2]===0 && m[4]===0 && m[6]===0 && m[8]===0 && m[9]===0 &&
+    m[0]>0 && Math.abs(m[0]-m[5])<1e-6 && Math.abs(m[0]-m[10])<1e-6
+  if(uniformScale) {
+    const scale=m[0], invScale=65535/scale
+    const ox=m[12], oy=m[13], oz=m[14]
+    const qx0=(minX-ox)*invScale, qx1=(maxX-ox)*invScale
+    const qy0=(minY-oy)*invScale, qy1=(maxY-oy)*invScale
+    const qz0=(minZ-oz)*invScale, qz1=(maxZ-oz)*invScale
+    if(qx1<0 || qx0>65535 || qy1<0 || qy0>65535 || qz1<0 || qz0>65535) return null
+    const posStride=pos.data.stride, posOffset=pos.offset
+    const pages=source.geometry.userData?.surveyPages
+    const numPages=pages ? pages.length/6 : 1
+    const scaleOver65535=scale/65535
+    for(let p=0;p<numPages;p++) {
+      if(pages) {
+        const o=p*6
+        if(pages[o+3]<qx0 || pages[o]>qx1 ||
+           pages[o+4]<qy0 || pages[o+1]>qy1 ||
+           pages[o+5]<qz0 || pages[o+2]>qz1) continue
+      }
+      const start=pages ? p*pageSize : 0
+      const end=pages ? Math.min(ids.length,start+pageSize) : ids.length
+      for(let i=start;i<end;i+=3) {
+        const a=ids[i], b=ids[i+1], c=ids[i+2]
+        if(tags) {
+          const k=tagValues ? tagValues[a*tagStride+tagOffset] : tags.getX(a)
+          if(k===0 || (excludeHero && (k===6 || k===9 || k===10))) continue
+        }
+        const ka=a*posStride+posOffset, kb=b*posStride+posOffset, kc=c*posStride+posOffset
+        const cx=(posArr[ka]+posArr[kb]+posArr[kc])*(1/3)
+        if(cx<qx0 || cx>qx1) continue
+        const cz=(posArr[ka+2]+posArr[kb+2]+posArr[kc+2])*(1/3)
+        if(cz<qz0 || cz>qz1) continue
+        const cy=(posArr[ka+1]+posArr[kb+1]+posArr[kc+1])*(1/3)
+        if(cy<qy0 || cy>qy1) continue
+        if(slabs) {
+          const wx=ox+cx*scaleOver65535, wz=oz+cz*scaleOver65535
+          let hit=false
+          for(let s=0;s<slabs.length;s++) {
+            const sl=slabs[s]
+            if(Math.abs(wx-sl.x)<=sl.w*.5+footprintPad &&
+               Math.abs(wz-sl.z)<=sl.d*.5+footprintPad) {
+              hit=true
+              break
+            }
+          }
+          if(!hit) continue
+        }
+        parts.push(a,b,c)
+      }
+    }
+  } else {
+    for(let i=0;i<ids.length;i+=3) {
+      const a=ids[i], b=ids[i+1], c=ids[i+2]
+      if(tags) {
+        const k=tagValues ? tagValues[a*tagStride+tagOffset] : tags.getX(a)
+        if(k===0 || (excludeHero && (k===6 || k===9 || k===10))) continue
+      }
+      const px=(pos.getX(a)+pos.getX(b)+pos.getX(c))*(1/3)
+      const py=(pos.getY(a)+pos.getY(b)+pos.getY(c))*(1/3)
+      const pz=(pos.getZ(a)+pos.getZ(b)+pos.getZ(c))*(1/3)
+      const wx=m[0]*px+m[4]*py+m[8]*pz+m[12]
+      if(wx<minX || wx>maxX) continue
+      const wz=m[2]*px+m[6]*py+m[10]*pz+m[14]
+      if(wz<minZ || wz>maxZ) continue
+      const wy=m[1]*px+m[5]*py+m[9]*pz+m[13]
+      if(wy<minY || wy>maxY) continue
+      if(slabs) {
+        let hit=false
+        for(let s=0;s<slabs.length;s++) {
+          const sl=slabs[s]
+          if(Math.abs(wx-sl.x)<=sl.w*.5+footprintPad &&
+             Math.abs(wz-sl.z)<=sl.d*.5+footprintPad) {
+            hit=true
+            break
+          }
+        }
+        if(!hit) continue
+      }
+      parts.push(a,b,c)
+    }
+  }
+  return wrapSharedGeometry(attributes,ids,parts)
+}
+
+function sortAscending(indices,count,data) {
+  // Sort by ascending rest elevation so ring-buffer wrap preserves the survey skin.
+  for(let j=1;j<count;j++) {
+    const idx=indices[j], low=data[idx*16+13]
+    let k=j-1
+    while(k>=0 && data[indices[k]*16+13]>low) {
+      indices[k+1]=indices[k]
+      k--
+    }
+    indices[k+1]=idx
+  }
+  for(let j=1;j<count;j++) {
+    if(data[indices[j]*16+13]<=data[indices[j-1]*16+13]) return false
+  }
+  return true
 }
 
 export function fallingSurvey(scene,light,sources) {
-  const frames=new Float32Array(limit*16)
-  const order=new Uint8Array(limit)
-  const dropPose={value:frames},dropLimit={value:new Vector4()},dropCount={value:0}
-  const turn=new Quaternion(), bearing=new Quaternion(), up=new Vector3(0,1,0)
-  let skin,active,site,paint
-  function prepare(sample) {
-    paint=light.material(sample.material.map)
+  const slots=Array.from({length:maxSlots},()=>{
+    const frames=new Float32Array(limit*16)
+    return {
+      frames,
+      dropPose:{value:frames},
+      dropLimit:{value:new Vector4()},
+      dropCount:{value:0},
+      paint:null,
+      mesh:null,
+      source:null,
+      districtId:0,
+      cacheKey:0,
+      buildingKey:0
+    }
+  })
+  const groups=Array.from({length:maxGroups},()=>({
+    key:0,buildingId:0,profile:0,grid:null,full:false,
+    count:0,indices:new Uint8Array(limit),overflow:false,slot:-1
+  }))
+  const legacyOrder=new Uint8Array(limit)
+  const slotUsed=new Uint8Array(maxSlots)
+  let covered=new Uint8Array(64)
+  const cache=new Map()
+  const placeholderGeometry=new BufferGeometry()
+  let placeholderMap=null, hideDirty=false
+  const turn=new Quaternion(), bearing=new Quaternion()
+
+  function createPaint(slot,map) {
+    const paint=light.material(map)
     const compile=paint.onBeforeCompile, key=paint.customProgramCacheKey()
     paint.customProgramCacheKey=()=>key+'|released'
     paint.onBeforeCompile=(shader,renderer)=>{
       compile.call(paint,shader,renderer)
-      Object.assign(shader.uniforms,{dropPose,dropLimit,dropCount})
+      Object.assign(shader.uniforms,{
+        dropPose:slot.dropPose,
+        dropLimit:slot.dropLimit,
+        dropCount:slot.dropCount
+      })
       shader.vertexShader=vertex+shader.vertexShader
         .replace('#include <beginnormal_vertex>',identify)
         .replace('#include <project_vertex>',position)
@@ -95,85 +277,373 @@ export function fallingSurvey(scene,light,sources) {
           outgoingLight*=1.-.29*strain-.47*fallState.y;
           #include <opaque_fragment>`)
     }
+    slot.paint=paint
+    return paint
+  }
+
+  function prepare(sample) {
+    placeholderMap=sample.material?.map??null
+    const paint=createPaint(slots[0],placeholderMap)
     sample.add(new Mesh(sample.geometry,paint))
   }
-  function clear() {
-    if(skin) skin.visible=false
+
+  function detachSlot(slot) {
+    if(slot.mesh) {
+      slot.mesh.visible=false
+      slot.mesh.geometry=placeholderGeometry
+    }
+    if(slot.paint) slot.paint.map=placeholderMap
+    slot.source=null
+    slot.districtId=0
+    slot.cacheKey=0
+    slot.buildingKey=0
   }
-  function release() {
-    if(!skin) return
-    skin.removeFromParent()
-    for(const name of Object.keys(skin.geometry.attributes))skin.geometry.deleteAttribute(name)
-    skin.geometry.dispose()
-    active=skin=null
-  }
-  function install(profile) {
-    const [key,id,kind]=profiles[profile]
-    const source=sources(id)
-    if(!source || !paint) return false
-    if(active===source) return true
-    const geometry=skinGeometry(source,kind)
+
+  function inUseGeometry(geometry) {
     if(!geometry) return false
-    release()
-    active=source
-    paint.map=source.material.map
-    skin=new Mesh(geometry,paint)
-    skin.name='Released survey facade'
-    skin.matrixAutoUpdate=false
-    skin.matrix.copy(source.matrix)
-    skin.frustumCulled=false
-    skin.receiveShadow=true
-    site=landmarks.find(s=>s.key===key)
-    const {cos,sin}=orientation(site)
-    bearing.setFromAxisAngle(up,-Math.atan2(sin,cos))
-    scene.add(skin)
+    for(let s=0;s<maxSlots;s++) {
+      if(slots[s].mesh?.geometry===geometry) return true
+    }
+    return false
+  }
+
+  function getCached(cacheKey,districtId,source,kind,grid) {
+    const existing=cache.get(cacheKey)
+    if(existing) {
+      if(existing.source===source) {
+        cache.delete(cacheKey)
+        cache.set(cacheKey,existing)
+        return existing.geometry
+      }
+      cache.delete(cacheKey)
+      for(let s=0;s<maxSlots;s++) {
+        if(slots[s].mesh?.geometry===existing.geometry) detachSlot(slots[s])
+      }
+      disposeSkinGeometry(existing.geometry)
+    }
+    const geometry=kind ? skinGeometry(source,kind) : skinGeometryByFootprint(source,grid)
+    if(cache.size>=maxCache) {
+      for(const [oldKey,oldEntry] of cache) {
+        if(inUseGeometry(oldEntry.geometry)) continue
+        cache.delete(oldKey)
+        disposeSkinGeometry(oldEntry.geometry)
+        break
+      }
+    }
+    cache.set(cacheKey,{key:cacheKey,districtId,source,geometry})
+    return geometry
+  }
+
+  function invalidate(staleSource) {
+    if(!staleSource) return
+    for(let s=0;s<maxSlots;s++) {
+      if(slots[s].source===staleSource) detachSlot(slots[s])
+    }
+    for(const [key,entry] of cache) {
+      if(entry.source===staleSource) {
+        cache.delete(key)
+        disposeSkinGeometry(entry.geometry)
+      }
+    }
+  }
+
+  function sweepStaleSources() {
+    for(let s=0;s<maxSlots;s++) {
+      const slot=slots[s]
+      if(slot.source && sources(slot.districtId)!==slot.source) detachSlot(slot)
+    }
+    for(const [key,entry] of cache) {
+      if(sources(entry.districtId)!==entry.source) {
+        cache.delete(key)
+        for(let s=0;s<maxSlots;s++) {
+          if(slots[s].mesh?.geometry===entry.geometry) detachSlot(slots[s])
+        }
+        disposeSkinGeometry(entry.geometry)
+      }
+    }
+  }
+
+  function mountSlot(slot,districtId,cacheKey,source,geometry) {
+    if(!slot.paint) createPaint(slot,source.material.map)
+    slot.paint.map=source.material.map
+    if(!slot.mesh) {
+      slot.mesh=new Mesh(geometry,slot.paint)
+      slot.mesh.name='Released survey facade'
+      slot.mesh.matrixAutoUpdate=false
+      slot.mesh.frustumCulled=false
+      slot.mesh.receiveShadow=true
+      scene.add(slot.mesh)
+    } else if(slot.mesh.geometry!==geometry) {
+      slot.mesh.geometry=geometry
+    }
+    if(source.matrixAutoUpdate) source.updateMatrix()
+    slot.mesh.matrix.copy(source.matrix)
+    slot.mesh.matrixWorldNeedsUpdate=true
+    slot.mesh.visible=true
+    slot.source=source
+    slot.districtId=districtId
+    slot.cacheKey=cacheKey
+    slot.buildingKey=cacheKey
+  }
+
+  function fillFrame(frames,dst,data,src,low,high,w,d) {
+    frames[dst]=data[src]
+    frames[dst+1]=data[src+1]
+    frames[dst+2]=data[src+2]
+    frames[dst+3]=low
+    turn.fromArray(data,src+4).multiply(bearing).toArray(frames,dst+4)
+    frames[dst+8]=high
+    frames[dst+9]=(low+high)*.5
+    frames[dst+10]=data[src+11]
+    frames[dst+11]=data[src+15]
+    frames[dst+12]=w
+    frames[dst+13]=high-low
+    frames[dst+14]=d
+    frames[dst+15]=data[src+9]/Math.max(.01,high-low)
+  }
+
+  function bindProfile(slot,profile,indices,count,data) {
+    const info=profileMeta[profile]
+    if(!info) return false
+    const {districtId,kind,site,bearing:profileBearing}=info
+    const source=sources(districtId)
+    if(!source) return false
+    const cacheKey=-profile
+    const geometry=getCached(cacheKey,districtId,source,kind,null)
+    if(!geometry) return false
+    const {x,z,w,d,h}=site
+    bearing.copy(profileBearing)
+    const firstIdx=indices[0], lastIdx=indices[count-1]
+    const top=data[lastIdx*16+14]
+    slot.dropLimit.value.set(x,data[firstIdx*16+13]*h,z,top>.999?h+3:top*h)
+    slot.dropCount.value=count
+    for(let j=0;j<count;j++) {
+      const src=indices[j]*16, dst=j*16, low=data[src+13]*h, high=data[src+14]*h
+      fillFrame(slot.frames,dst,data,src,low,high,w,d)
+    }
+    mountSlot(slot,districtId,cacheKey,source,geometry)
     return true
   }
-  function update({mesh,data}) {
-    clear()
-    const count=mesh.geometry.instanceCount, profile=data[12]
-    if(!count || count>limit || !profiles[profile]) return
+
+  function bindGrid(slot,cacheKey,grid,indices,count,data) {
+    const districtId=grid.districtId??(grid.landmark?surveyLandmarkOf(grid.landmark.key):surveyDistrictOf(grid.site?.lot))
+    if(!districtId) return false
+    const source=sources(districtId)
+    if(!source) return false
+    const geometry=getCached(cacheKey,districtId,source,0,grid)
+    if(!geometry) return false
+    const lm=grid.landmark
+    const gridW=grid.nx*grid.cw, gridD=grid.nz*grid.cd
+    const x=lm?lm.x:grid.left+gridW*.5
+    const z=lm?lm.z:grid.back+gridD*.5
+    const w=lm?lm.w:gridW
+    const d=lm?lm.d:gridD
+    const ground=grid.ground??0
+    const spanH=Math.max(.01,grid.ny*grid.ch)
+    const topY=ground+spanH
+    if(lm) {
+      const {cos,sin}=orientation(lm)
+      bearing.setFromAxisAngle(upAxis,-Math.atan2(sin,cos))
+    } else {
+      bearing.identity()
+    }
+    const firstIdx=indices[0], lastIdx=indices[count-1]
+    const lowFrac=data[firstIdx*16+13], topFrac=data[lastIdx*16+14]
+    const lowLimit=lowFrac<=.001?ground-floorPad:ground+lowFrac*spanH
+    const highLimit=topFrac>.999?topY+roofPad:ground+topFrac*spanH
+    slot.dropLimit.value.set(x,lowLimit,z,highLimit)
+    slot.dropCount.value=count
     for(let j=0;j<count;j++) {
-      if(data[j*16+12]!==profile) return
-      order[j]=j
+      const src=indices[j]*16, dst=j*16
+      const low=ground+data[src+13]*spanH
+      const high=ground+data[src+14]*spanH
+      fillFrame(slot.frames,dst,data,src,low,high,w,d)
     }
-    // Sort by ascending rest elevation so ring-buffer wrap preserves the survey skin.
-    for(let j=1;j<count;j++) {
-      const idx=order[j], low=data[idx*16+13]
-      let k=j-1
-      while(k>=0 && data[order[k]*16+13]>low) {
-        order[k+1]=order[k]
-        k--
-      }
-      order[k+1]=idx
-    }
-    for(let j=1;j<count;j++) {
-      if(data[order[j]*16+13]<=data[order[j-1]*16+13]) return
-    }
-    if(!install(profile))return
-    const {x,z,w,d,h}=site
-    const firstIdx=order[0], lastIdx=order[count-1]
-    const top=data[lastIdx*16+14]
-    dropLimit.value.set(x,data[firstIdx*16+13]*h,z,top>.999? h+3:top*h)
-    dropCount.value=count
-    for(let j=0;j<count;j++) {
-      const src=order[j]*16, dst=j*16, low=data[src+13]*h, high=data[src+14]*h
-      frames[dst]=data[src]
-      frames[dst+1]=data[src+1]
-      frames[dst+2]=data[src+2]
-      frames[dst+3]=low
-      turn.fromArray(data,src+4).multiply(bearing).toArray(frames,dst+4)
-      frames[dst+8]=high
-      frames[dst+9]=(low+high)*.5
-      frames[dst+10]=data[src+11]
-      frames[dst+11]=data[src+15]
-      frames[dst+12]=w
-      frames[dst+13]=high-low
-      frames[dst+14]=d
-      frames[dst+15]=data[src+9]/Math.max(.01,high-low)
-    }
-    mesh.visible=false
-    skin.visible=true
+    mountSlot(slot,districtId,cacheKey,source,geometry)
+    return true
   }
-  return {prepare,update,clear,dispose(){release();paint?.dispose()}}
+
+  function bindGroup(slot,grp,data) {
+    return grp.profile
+      ? bindProfile(slot,grp.profile,grp.indices,grp.count,data)
+      : bindGrid(slot,grp.key,grp.grid,grp.indices,grp.count,data)
+  }
+
+  function clearHideAttr(hideAttr) {
+    if(!hideAttr || !hideDirty) return
+    hideAttr.array.fill(0)
+    hideAttr.clearUpdateRanges()
+    hideAttr.addUpdateRange(0,hideAttr.count)
+    hideAttr.needsUpdate=true
+    hideDirty=false
+  }
+
+  function clear() {
+    for(let s=0;s<maxSlots;s++) {
+      if(slots[s].mesh) slots[s].mesh.visible=false
+      slots[s].buildingKey=0
+    }
+  }
+
+  function update({mesh,data,meta}) {
+    sweepStaleSources()
+    for(let s=0;s<maxSlots;s++) {
+      if(slots[s].mesh) slots[s].mesh.visible=false
+    }
+    const count=mesh.geometry.instanceCount
+    const hideAttr=mesh.geometry.attributes?.hide
+    if(!count || !slots[0].paint) {
+      for(let s=0;s<maxSlots;s++) slots[s].buildingKey=0
+      clearHideAttr(hideAttr)
+      return
+    }
+    // Legacy 2-field signature ({ mesh, data } without metadata): preserve exact
+    // single-atlas behavior including mixed-collapse fallback.
+    if(!meta) {
+      for(let s=0;s<maxSlots;s++) slots[s].buildingKey=0
+      clearHideAttr(hideAttr)
+      const profile=data[12]
+      if(count>limit || !profiles[profile]) return
+      for(let j=0;j<count;j++) {
+        if(data[j*16+12]!==profile) return
+        legacyOrder[j]=j
+      }
+      if(!sortAscending(legacyOrder,count,data)) return
+      if(!bindProfile(slots[0],profile,legacyOrder,count,data)) return
+      mesh.visible=false
+      return
+    }
+
+    if(count>covered.length) covered=new Uint8Array(count)
+    covered.fill(0,0,count)
+    slotUsed.fill(0)
+
+    let groupCount=0
+    for(let i=0;i<count;i++) {
+      const m=meta[i]
+      const profile=data[i*16+12]
+      const bId=m?.buildingId??0
+      const key=profiles[profile] ? -profile : (bId>0 && m?.full && m?.grid ? bId : 0)
+      if(!key) continue
+      let grp=null
+      for(let g=0;g<groupCount;g++) {
+        if(groups[g].key===key) { grp=groups[g]; break }
+      }
+      if(!grp) {
+        if(groupCount>=groups.length) continue
+        grp=groups[groupCount++]
+        grp.key=key
+        grp.buildingId=bId
+        grp.profile=profiles[profile]?profile:0
+        grp.grid=m?.grid??null
+        grp.full=!!m?.full
+        grp.count=0
+        grp.overflow=false
+        grp.slot=-1
+      }
+      if(grp.count<limit) grp.indices[grp.count++]=i
+      else grp.overflow=true
+    }
+
+    // Keep already-bound buildings on their existing slots first (zero flicker).
+    for(let g=0;g<groupCount;g++) {
+      const grp=groups[g]
+      if(grp.overflow || !grp.count || !sortAscending(grp.indices,grp.count,data)) {
+        grp.count=0
+        continue
+      }
+      for(let s=0;s<maxSlots;s++) {
+        if(!slotUsed[s] && slots[s].buildingKey===grp.key) {
+          if(bindGroup(slots[s],grp,data)) {
+            slotUsed[s]=1
+            grp.slot=s
+          }
+          break
+        }
+      }
+    }
+
+    // Assign newly arriving buildings to free slots (landmarks first, then normal buildings).
+    for(let pass=0;pass<2;pass++) {
+      for(let g=0;g<groupCount;g++) {
+        const grp=groups[g]
+        if(!grp.count || grp.slot>=0) continue
+        if(pass===0 ? !grp.profile : !!grp.profile) continue
+        let free=-1
+        for(let s=0;s<maxSlots;s++) {
+          if(!slotUsed[s]) { free=s; break }
+        }
+        if(free<0) break
+        if(bindGroup(slots[free],grp,data)) {
+          slotUsed[free]=1
+          grp.slot=free
+        }
+      }
+    }
+
+    for(let s=0;s<maxSlots;s++) {
+      if(!slotUsed[s]) slots[s].buildingKey=0
+    }
+
+    let coveredCount=0
+    for(let g=0;g<groupCount;g++) {
+      const grp=groups[g]
+      if(grp.slot<0) continue
+      for(let j=0;j<grp.count;j++) {
+        covered[grp.indices[j]]=1
+        coveredCount++
+      }
+    }
+
+    if(coveredCount===count) {
+      mesh.visible=false
+      clearHideAttr(hideAttr)
+    } else if(coveredCount===0) {
+      mesh.visible=true
+      clearHideAttr(hideAttr)
+    } else {
+      mesh.visible=true
+      if(hideAttr) {
+        for(let i=0;i<count;i++) hideAttr.array[i]=covered[i]
+        hideAttr.clearUpdateRanges()
+        hideAttr.addUpdateRange(0,count)
+        hideAttr.needsUpdate=true
+        hideDirty=true
+      } else {
+        for(let i=0;i<count;i++) {
+          if(covered[i]) {
+            const off=i*16
+            data[off+8]=0
+            data[off+9]=0
+            data[off+10]=0
+          }
+        }
+      }
+    }
+  }
+
+  function dispose() {
+    for(let s=0;s<maxSlots;s++) {
+      const slot=slots[s]
+      if(slot.mesh) {
+        slot.mesh.removeFromParent()
+        slot.mesh.geometry=placeholderGeometry
+        slot.mesh=null
+      }
+      if(slot.paint) {
+        slot.paint.map=placeholderMap
+        slot.paint.dispose()
+        slot.paint=null
+      }
+      slot.source=null
+      slot.districtId=0
+      slot.cacheKey=0
+      slot.buildingKey=0
+    }
+    for(const entry of cache.values()) disposeSkinGeometry(entry.geometry)
+    cache.clear()
+    placeholderGeometry.dispose()
+  }
+
+  return {prepare,update,clear,invalidate,dispose}
 }

@@ -49,12 +49,13 @@ function footprint(g){
   return {x:g.left+width*.5,z:g.back+depth*.5,width,depth,yaw:0}
 }
 
-function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,quality){
+function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,quality,full=false){
   // Broad, shallow structures fail in bays instead of flying as one roof.
   const nx=Math.min(3,Math.ceil(width/19)),nz=Math.min(3,Math.ceil(depth/19))
   const tiers=Math.min(quality===0?3:8,layers,Math.floor(16/(nx*nz)))
   const dx=Math.cos(angle),dz=Math.sin(angle)
   const totalH=Math.max(g.ch,layers*g.ch)
+  const spanH=Math.max(.01,g.ny*g.ch)
   // Phase 1 rotational inertia scales with sqrt(H): taller skyscrapers take
   // longer to overcome inertia before tearing loose from the sheared base.
   const tip=.13+.075*seed(c.building+46)
@@ -75,8 +76,11 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
       // Original storey heights remain fixed in the falling section's
       // local frame, so its setbacks follow the roof as it tips.
       b.site=site
-      b.lower=site?(baseY+low*g.ch)/g.site.h:0
-      b.upper=site?(baseY+high*g.ch)/g.site.h:1
+      b.buildingId=g.id
+      b.grid=g
+      b.full=full
+      b.lower=site?(baseY+low*g.ch)/g.site.h:(baseY+low*g.ch-g.ground)/spanH
+      b.upper=site?(baseY+high*g.ch)/g.site.h:(baseY+high*g.ch-g.ground)/spanH
       b.size.set(width*.99/nx,height,depth*.99/nz)
       b.rotation.setFromAxisAngle(up,yaw)
       b.p.set(x+Math.cos(yaw)*u+Math.sin(yaw)*v,baseY+radius,
@@ -128,7 +132,7 @@ export function topple(towers,c,last,damage,quality,cells=null){
     const {x,z,width,depth,yaw}=footprint(g)
     const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:g.landmark?.key==='bank'?3:0
     const angle=tilt(g,fullStart,damage,x,z)
-    return emitTiers(towers,g,c,fullStart,fullLayers,x,z,width,depth,yaw,site,angle,quality)
+    return emitTiers(towers,g,c,fullStart,fullLayers,x,z,width,depth,yaw,site,angle,quality,true)
   }
   // Partial wing / cantilever collapse: only a subset of columns lost support
   // while the rest of the building remains standing.
@@ -171,5 +175,5 @@ export function topple(towers,c,last,damage,quality,cells=null){
   }
   const ux=sc?x-sx/sc:0, uz=sc?z-sz/sc:0
   const angle=Math.hypot(ux,uz)>.02?Math.atan2(uz,ux):tilt(g,minL,damage,x,z)
-  return emitTiers(towers,g,c,minL,maxL-minL+1,x,z,width,depth,0,0,angle,quality)
+  return emitTiers(towers,g,c,minL,maxL-minL+1,x,z,width,depth,0,0,angle,quality,false)
 }

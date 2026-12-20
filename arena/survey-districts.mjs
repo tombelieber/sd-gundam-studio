@@ -21,10 +21,11 @@ function destroy(mesh) {
   mesh.customDepthMaterial?.dispose()
 }
 
-function release(item) {
+function release(item, onEvict) {
   if (item.base && item.baseReady !== false && (!item.region.flightOnly || item.owner)) {
     item.base.visible = true
   }
+  if (item.detail) onEvict?.(item.detail)
   destroy(item.detail)
   item.detail = null
   item.detailReady = false
@@ -44,7 +45,13 @@ function regionState(region,entry) {
 export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null, options = null) {
   const light = districtWeather(shared)
   const districts = []
-  const released=fallingSurvey(scene,light,id=>districts.find(item=>item.region.id===id)?.base)
+  const released=fallingSurvey(scene,light,id=>{
+    const item=districts.find(entry=>entry.region.id===id)
+    if(!item || (item.region.flightOnly && !item.owner)) return null
+    if(item.detail && item.detailReady) return item.detail
+    return item.base && item.baseReady ? item.base : null
+  })
+  const evict=item=>release(item,released.invalidate)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
   const coarseMobile = !!options?.coarseMobile
@@ -188,7 +195,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         item.pending = null
       }
       // Release detail before hiding base in case release unhides base
-      if (item.detail) release(item)
+      if (item.detail) evict(item)
       if (item.base && item.base.visible) item.base.visible = false
       if (!item.base && item.fetching) {
         item.fetching.abort()
@@ -231,7 +238,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     quality = q
     const resident = districts.filter(item => item.detail).sort(byDistance)
     if (q <= resident.length) pending?.abort()
-    for (let i=q; i<resident.length; ++i) release(resident[i])
+    for (let i=q; i<resident.length; ++i) evict(resident[i])
     for (const item of districts) {
       if (item.base) item.base.castShadow = q > 0
       if (item.detail) item.detail.castShadow = q > 0
@@ -264,7 +271,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         item.detail.renderOrder=item.base.renderOrder
         const near = quality > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
-        if (item.hold > 5) release(item)
+        if (item.hold > 5) evict(item)
         else {
           ++count
           if (!worst || distance > worst.distance || (distance === worst.distance && item.score > worst.score)) worst = item
@@ -276,7 +283,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (count >= quality) {
       // Hysteresis at a shared street avoids cycling 4K atlases every frame.
       if (!worst || worst.distance < next.distance + 30 || (worst.hold > 0 && worst.hold < .45)) return
-      release(worst)
+      evict(worst)
     }
     pending = new AbortController()
     if (next.region.flightOnly) next.pending = pending
