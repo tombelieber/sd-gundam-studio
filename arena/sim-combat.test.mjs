@@ -5,7 +5,7 @@ import { createMatch, join, pickTarget, step } from './sim.mjs'
 const aim = { weapon: 2, fire: true, yaw: 0, pitch: 0 }
 const special = { ...aim, weapon: 3 }
 function duel(role = 0) {
-  const s = createMatch()
+  const s = createMatch(undefined, .25)
   const inputs = s.players.map(() => ({}))
   const p = join(s, 0, role, 'Kite')
   const q = join(s, 5, 0, 'Wave')
@@ -53,7 +53,8 @@ test('manual hits, ammunition, cooldown and charging obey the simulation clock',
   step(s, inputs, 6)
   assert.equal(q.hp, q.maxHp - 40)
   assert.ok(p.ammo <= 1)
-  step(s, [], 6)
+  inputs[0] = {}
+  step(s, inputs, 6)
   assert.equal(p.ammo, 12)
 })
 
@@ -136,7 +137,9 @@ test('simultaneous lethal hits trade fairly and both pilots respawn with protect
     assert.equal(pilot.damage, 18)
     assert.equal(pilot.respawn, 3.5)
   }
-  step(s, [], 3.5)
+  inputs[0] = {}
+  inputs[5] = {}
+  step(s, inputs, 3.5)
   for (const pilot of [p, q]) {
     assert.equal(pilot.hp, pilot.maxHp)
     assert.equal(pilot.ammo, 12)
