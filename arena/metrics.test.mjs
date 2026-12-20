@@ -46,3 +46,31 @@ test('network details appear only for online diagnostic mode in both languages',
     assert.ok(simple.includes('18 ms') && !simple.includes('129 ms') && !simple.includes('HKG'))
   }
 })
+
+test('top-left HUD pill displays localized RECONNECTING instead of LOCAL across all 7 locales', () => {
+  const expected={
+    en:'RECONNECTING',
+    'zh-HK':'重新連線中',
+    'zh-TW':'重新連線中',
+    'zh-CN':'重新联机中',
+    ja:'再接続中',
+    ko:'재연결 중',
+    th:'กำลังเชื่อมต่อ'
+  }
+  const state={rtt:18,edgeColo:'HKG',shotMs:129}
+  for(const [lang,text] of Object.entries(expected)){
+    const zh=lang==='zh-HK'||lang==='zh-TW'||lang==='zh-CN'
+    for(const online of [false,true]){
+      for(const diagnostics of [false,true]){
+        const labels=[]
+        const g={beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},
+          fillText(label){ labels.push(String(label)) }}
+        metrics(g,0,0,state,{online,reconnecting:true,diagnostics,quality:2,fps:60,p95:16.7},zh,lang)
+        assert.ok(labels.includes(text),`Expected ${text} for ${lang} (online=${online}, diag=${diagnostics}), got ${labels.join(', ')}`)
+        assert.ok(!labels.includes('LOCAL') && !labels.includes('本機'),`LOCAL leaked during reconnect for ${lang}`)
+        assert.ok(!labels.includes('HKG'),`Stale edge leaked during reconnect for ${lang}`)
+        if(diagnostics)assert.ok(labels.includes('P95'),`Missing P95 diagnostic row during reconnect for ${lang}`)
+      }
+    }
+  }
+})

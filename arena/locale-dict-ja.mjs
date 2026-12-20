@@ -373,6 +373,7 @@ export const JA_DICT = {
   'You were removed from the room.': 'ルームから退出されました。',
   'Server is busy right now. Try again in a moment.': 'サーバーが混雑しています。少ししてから再試行してください。',
   'Waiting for network…': 'ネットワーク復旧待ち…',
+  'RECONNECTING': '再接続中',
   'Reconnected': '再接続しました',
   'Connection restored': '接続が復旧しました',
   'No connection to the arena. You can still practise or fly offline.': 'サーバーに接続できません。オフラインで練習戦やソロ飛行を楽しめます。',

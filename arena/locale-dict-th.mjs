@@ -302,6 +302,7 @@ export const TH_DICT = {
   'You were removed from the room.': 'คุณถูกนำออกจากห้องแล้ว',
   'Server is busy right now. Try again in a moment.': 'เซิร์ฟเวอร์กำลังหนาแน่น กรุณาลองใหม่ในอีกสักครู่',
   'Waiting for network…': 'กำลังรอเครือข่ายกลับมา…',
+  'RECONNECTING': 'กำลังเชื่อมต่อ',
   'Reconnected': 'เชื่อมต่อใหม่แล้ว',
   'Connection restored': 'กู้คืนการเชื่อมต่อแล้ว'
 }
