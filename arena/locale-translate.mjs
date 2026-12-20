@@ -63,6 +63,51 @@ function translateDynamic(en, zh, code) {
     if (code === 'ko') return `${m[1]}명 접속 중 · ${m[2]}개 방`
     if (code === 'th') return `ออนไลน์ ${m[1]} คน · ${m[2]} ห้อง`
   }
+  if ((m = en.match(/^(\d+) live rooms? · (\d+) online$/))) {
+    if (code === 'ja') return `稼働中 ${m[1]} 部屋 · ${m[2]} 人オンライン`
+    if (code === 'ko') return `활성 방 ${m[1]}개 · ${m[2]}명 접속 중`
+    if (code === 'th') return `ห้องออนไลน์ ${m[1]} ห้อง · ผู้เล่น ${m[2]} คน`
+  }
+  if ((m = en.match(/^(\d+) active rooms? · (\d+) pilots? online$/))) {
+    if (code === 'ja') return `稼働中 ${m[1]} 部屋 · ${m[2]} 名オンライン`
+    if (code === 'ko') return `활성 방 ${m[1]}개 · 파일럿 ${m[2]}명 접속 중`
+    if (code === 'th') return `ห้องที่เปิด ${m[1]} ห้อง · นักบิน ${m[2]} คนออนไลน์`
+  }
+  if ((m = en.match(/^Ultimate charging \((\d+)%\)$/))) {
+    if (code === 'ja') return `必殺ゲージ充電中 (${m[1]}%)`
+    if (code === 'ko') return `궁극기 충전 중 (${m[1]}%)`
+    if (code === 'th') return `กำลังชาร์จอัลติ (${m[1]}%)`
+  }
+  if ((m = en.match(/^ULT (\d+)%$/))) {
+    if (code === 'ja') return `必殺 ${m[1]}%`
+    if (code === 'ko') return `궁극기 ${m[1]}%`
+    if (code === 'th') return `อัลติ ${m[1]}%`
+  }
+  if ((m = en.match(/^Flying PvP as (.+) · Sign in anytime to customize callsign or host rooms$/))) {
+    if (code === 'ja') return `${m[1]} でPvP参戦中 · ログインで名前変更や部屋作成が可能`
+    if (code === 'ko') return `${m[1]}로 PvP 참가 중 · 로그인하여 콜사인 변경 및 방 생성 가능`
+    if (code === 'th') return `เข้าเล่น PvP ในชื่อ ${m[1]} · ล็อกอินได้ทุกเมื่อเพื่อเปลี่ยนชื่อหรือสร้างห้อง`
+  }
+  if ((m = en.match(/^Peaceful sightseeing as (.+) \(No PvP\) · Sign in anytime for custom callsign$/))) {
+    if (code === 'ja') return `${m[1]} で平和飛行中（PvPなし）· ログインで名前変更が可能`
+    if (code === 'ko') return `${m[1]}로 평화 비행 중 (PvP 없음) · 로그인하여 콜사인 변경 가능`
+    if (code === 'th') return `บินชมเมืองในชื่อ ${m[1]} (ไม่มี PvP) · ล็อกอินได้ทุกเมื่อเพื่อเปลี่ยนชื่อ`
+  }
+  if ((m = en.match(/^OPENS IN (\d+)s$/))) {
+    if (code === 'ja') return `開放まで ${m[1]}秒`
+    if (code === 'ko') return `개방까지 ${m[1]}초`
+    if (code === 'th') return `เปิดใน ${m[1]} วิ`
+  }
+  if ((m = en.match(/^DEFEND ([ABC])$/))) {
+    if (code === 'ja') return `拠点 ${m[1]} 防衛`
+    if (code === 'ko') return `거점 ${m[1]} 방어`
+    if (code === 'th') return `ป้องกันจุด ${m[1]}`
+  }
+  if ((m = en.match(/^CAPTURE ([ABC])$/))) {
+    if (code === 'ja') return `拠点 ${m[1]} 確保`
+    if (code === 'ko') return `거점 ${m[1]} 점령`
+    if (code === 'th') return `ยึดจุด ${m[1]}`
+  }
   if ((m = en.match(/^NEXT (\d+)s$/))) {
     if (code === 'ja') return `次まで ${m[1]}秒`
     if (code === 'ko') return `다음 ${m[1]}초`

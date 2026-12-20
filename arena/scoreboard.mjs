@@ -8,6 +8,8 @@ import {
   resolvePlayerRegion
 } from './room-roster.mjs'
 import {pingTone, formatPing, pingBars} from './country-flag.mjs'
+import {isZhLocale, normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
 
 const stats = ['kills', 'deaths', 'assists', 'damage', 'healing']
 const teamStatKeys = ['pilot', 'k', 'd', 'a', 'dmg', 'heal', 'ping']
@@ -36,7 +38,7 @@ const language = {
     hintPeek: 'RMB · Use Mouse',
     hintInteractive: 'Tab / Esc · Return',
     closeAria: 'Close roster',
-    suitName: 'ZGMF-X20A Strike Freedom',
+    suitName: 'Mobile Suit',
     regionUnknown: 'Unknown region',
     aiPilot: 'AI Pilot',
     pingTiers: {good: 'Good', warn: 'Fair', bad: 'High', bot: 'AI', none: 'Syncing'},
@@ -73,7 +75,7 @@ const language = {
     hintPeek: '按右鍵使用滑鼠',
     hintInteractive: 'Tab / Esc · 返回',
     closeAria: '關閉房間名單',
-    suitName: 'ZGMF-X20A 突擊自由',
+    suitName: '機體',
     regionUnknown: '未知地區',
     aiPilot: 'AI 機師',
     pingTiers: {good: '良好', warn: '一般', bad: '偏高', bot: 'AI', none: '同步中'},
@@ -88,6 +90,207 @@ const language = {
     actionLocate: '地圖定位',
     actionWave: '打招呼',
     statChips: {kda: '擊/亡/助', kd: '擊/亡', dmg: '傷害', heal: '治療', range: '距離', alt: '高度'}
+  },
+  'zh-TW': {
+    teams: ['我方', '敵方'], you: '你', far: '遠處', pilotFallback: '機師',
+    live: '據點爭奪', clash: '九龍激戰', unit: ' 擊破', overtime: '延長賽',
+    roles: ['突擊', '防衛', '支援'], winning: '勝方', draw: '和局', owner: '佔領中', contest: '爭奪中',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => '領先 +' + d, trail: d => '落後 -' + d, tied: '平手',
+    labels: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療', '延遲'],
+    full: ['機師', '擊破', '陣亡', '助攻', '傷害', '治療', '延遲 (ms)'],
+    rosterTitle: '房間機師名單',
+    peacefulSub: '🕊 純和平觀光飛行 · 不造成玩家傷害',
+    pvpSub: '⚔ 百人開放混戰 PvP · 可互相攻擊 · 3.5 秒重生',
+    peacefulLabels: ['機師', '距離', '高度', '延遲'],
+    peacefulFull: ['機師', '距離', '高度', '延遲 (ms)'],
+    pvpLabels: ['機師', '擊破', '陣亡', '傷害', '距離', '延遲'],
+    pvpFull: ['機師', '擊破', '陣亡', '傷害', '距離', '延遲 (ms)'],
+    more: n => `另有 ${n} 位機師位於維港遠處`,
+    invite: '複製邀請',
+    copied: '已複製！',
+    hintPeek: '按右鍵使用滑鼠',
+    hintInteractive: 'Tab / Esc · 返回',
+    closeAria: '關閉房間名單',
+    suitName: '機體',
+    regionUnknown: '未知地區',
+    aiPilot: 'AI 機師',
+    pingTiers: {good: '良好', warn: '一般', bad: '偏高', bot: 'AI', none: '同步中'},
+    statusActive: '作戰中',
+    statusFlying: '飛行中',
+    statusDistant: '維港遠處',
+    statusRespawning: s => (s > 0 ? `重生中 · ${s}s` : '擊破 · 重生中'),
+    clickHint: '點擊機師開啟快捷操作',
+    actionMentionAria: name => `在對話提及 ${name}`,
+    actionChat: '房間對話',
+    actionChatAria: '開啟房間對話',
+    actionLocate: '地圖定位',
+    actionWave: '打招呼',
+    statChips: {kda: '擊/亡/助', kd: '擊/亡', dmg: '傷害', heal: '治療', range: '距離', alt: '高度'}
+  },
+  'zh-CN': {
+    teams: ['我方', '敌方'], you: '你', far: '远处', pilotFallback: '机师',
+    live: '据点争夺', clash: '九龙激战', unit: ' 击破', overtime: '加时',
+    roles: ['突击', '重装', '支援'], winning: '胜方', draw: '平局', owner: '占领中', contest: '争夺中',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => '领先 +' + d, trail: d => '落后 -' + d, tied: '平手',
+    labels: ['机师', '击破', '阵亡', '助攻', '伤害', '治疗', '延迟'],
+    full: ['机师', '击破', '阵亡', '助攻', '伤害', '治疗', '延迟 (ms)'],
+    rosterTitle: '房间机师列表',
+    peacefulSub: '🕊 纯和平观光飞行 · 无玩家伤害',
+    pvpSub: '⚔ 百人自由混战 PvP · 可互相攻击 · 3.5 秒重生',
+    peacefulLabels: ['机师', '距离', '高度', '延迟'],
+    peacefulFull: ['机师', '距离', '高度', '延迟 (ms)'],
+    pvpLabels: ['机师', '击破', '阵亡', '伤害', '距离', '延迟'],
+    pvpFull: ['机师', '击破', '阵亡', '伤害', '距离', '延迟 (ms)'],
+    more: n => `另外 ${n} 位机师位于维港远处`,
+    invite: '复制邀请',
+    copied: '已复制！',
+    hintPeek: '按右键使用鼠标',
+    hintInteractive: 'Tab / Esc · 返回',
+    closeAria: '关闭房间名单',
+    suitName: '机体',
+    regionUnknown: '未知地区',
+    aiPilot: 'AI 机师',
+    pingTiers: {good: '良好', warn: '一般', bad: '偏高', bot: 'AI', none: '同步中'},
+    statusActive: '作战中',
+    statusFlying: '飞行中',
+    statusDistant: '维港远处',
+    statusRespawning: s => (s > 0 ? `重生中 · ${s}s` : '击破 · 重生中'),
+    clickHint: '点击机师开启快捷操作',
+    actionMentionAria: name => `在聊天提及 ${name}`,
+    actionChat: '房间聊天',
+    actionChatAria: '打开房间聊天',
+    actionLocate: '地图定位',
+    actionWave: '打招呼',
+    statChips: {kda: '击/亡/助', kd: '击/亡', dmg: '伤害', heal: '治疗', range: '距离', alt: '高度'}
+  },
+  ja: {
+    teams: ['自チーム', '相手'], you: 'あなた', far: '遠方', pilotFallback: 'パイロット',
+    live: 'エリア制圧', clash: '九龍クラッシュ', unit: ' 撃墜', overtime: '延長戦',
+    roles: ['強襲', '重装', '支援'], winning: '勝利', draw: '引き分け', owner: '確保中', contest: '争奪中',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => 'リード +' + d, trail: d => 'ビハインド -' + d, tied: '同点',
+    labels: ['機師', '撃墜', '被撃墜', '支援', 'ダメ', '回復', 'PING'],
+    full: ['パイロット', '撃墜', '被撃墜', 'アシスト', 'ダメージ', '回復', '遅延 (ms)'],
+    rosterTitle: 'ルーム参加者',
+    peacefulSub: '🕊 平和観光飛行 · PvPダメージなし',
+    pvpSub: '⚔ 100人自由対戦 PvP · 戦闘ON · 3.5秒復活',
+    peacefulLabels: ['機師', '距離', '高度', 'PING'],
+    peacefulFull: ['パイロット', '距離', '高度', '遅延 (ms)'],
+    pvpLabels: ['機師', '撃墜', '被撃墜', 'ダメ', '距離', 'PING'],
+    pvpFull: ['パイロット', '撃墜', '被撃墜', 'ダメージ', '距離', '遅延 (ms)'],
+    more: n => `他 ${n} 名がビクトリア・ハーバー遠方に展開中`,
+    invite: '招待コピー',
+    copied: 'コピー済！',
+    hintPeek: '右クリックでマウス操作',
+    hintInteractive: 'Tab / Esc · 戻る',
+    closeAria: '名簿を閉じる',
+    suitName: '機体',
+    regionUnknown: '不明な地域',
+    aiPilot: 'AI パイロット',
+    pingTiers: {good: '良好', warn: '普通', bad: '高め', bot: 'AI', none: '同期中'},
+    statusActive: '戦闘中',
+    statusFlying: '飛行中',
+    statusDistant: '遠方',
+    statusRespawning: s => (s > 0 ? `リスポーン · ${s}s` : '撃墜 · 復活中'),
+    clickHint: 'クリックでクイック操作',
+    actionMentionAria: name => `チャットで ${name} にメンション`,
+    actionChat: 'ルームチャット',
+    actionChatAria: 'ルームチャットを開く',
+    actionLocate: 'マップで表示',
+    actionWave: '挨拶',
+    statChips: {kda: 'K/D/A', kd: 'K/D', dmg: 'ダメ', heal: '回復', range: '距離', alt: '高度'}
+  },
+  ko: {
+    teams: ['아군', '적군'], you: '나', far: '원거리', pilotFallback: '파일럿',
+    live: '거점 점령', clash: '구룡 클래시', unit: ' 격추', overtime: '오버타임',
+    roles: ['돌격', '중장갑', '지원'], winning: '승리', draw: '무승부', owner: '점령 중', contest: '교전 중',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => '리드 +' + d, trail: d => '열세 -' + d, tied: '동점',
+    labels: ['파일럿', 'K', 'D', 'A', '피해', '치유', 'PING'],
+    full: ['파일럿', '격추', '사망', '어시스트', '피해량', '치유량', '지연 (ms)'],
+    rosterTitle: '방 참가자 목록',
+    peacefulSub: '🕊 평화 관광 비행 · PvP 피해 없음',
+    pvpSub: '⚔ 100인 자유 PvP · 전투 ON · 3.5초 부활',
+    peacefulLabels: ['파일럿', '거리', '고도', 'PING'],
+    peacefulFull: ['파일럿', '거리', '고도', '지연 (ms)'],
+    pvpLabels: ['파일럿', 'K', 'D', '피해', '거리', 'PING'],
+    pvpFull: ['파일럿', '격추', '사망', '피해량', '거리', '지연 (ms)'],
+    more: n => `외 ${n}명이 빅토리아 하버 원거리에 있습니다`,
+    invite: '초대 복사',
+    copied: '복사됨!',
+    hintPeek: '우클릭 · 마우스 사용',
+    hintInteractive: 'Tab / Esc · 돌아가기',
+    closeAria: '명단 닫기',
+    suitName: '기체',
+    regionUnknown: '알 수 없는 지역',
+    aiPilot: 'AI 파일럿',
+    pingTiers: {good: '양호', warn: '보통', bad: '높음', bot: 'AI', none: '동기화 중'},
+    statusActive: '전투 중',
+    statusFlying: '비행 중',
+    statusDistant: '원거리',
+    statusRespawning: s => (s > 0 ? `부활 대기 · ${s}s` : '격추 · 부활 중'),
+    clickHint: '클릭하여 빠른 작업 열기',
+    actionMentionAria: name => `채팅에서 ${name} 멘션`,
+    actionChat: '방 채팅',
+    actionChatAria: '방 채팅 열기',
+    actionLocate: '지도에서 찾기',
+    actionWave: '인사',
+    statChips: {kda: 'K/D/A', kd: 'K/D', dmg: '피해', heal: '치유', range: '거리', alt: '고도'}
+  },
+  th: {
+    teams: ['ทีมเรา', 'ฝ่ายตรงข้าม'], you: 'คุณ', far: 'ระยะไกล', pilotFallback: 'นักบิน',
+    live: 'ยึดพื้นที่', clash: 'ศึกเกาลูน', unit: ' กำจัด', overtime: 'ต่อเวลา',
+    roles: ['จู่โจม', 'แนวหน้า', 'สนับสนุน'], winning: 'ชนะ', draw: 'เสมอ', owner: 'กำลังยึด', contest: 'กำลังแย่งชิง',
+    ko: 'KO', ace: '#1', mvp: '★',
+    lead: d => 'นำ +' + d, trail: d => 'ตาม -' + d, tied: 'เสมอ',
+    labels: ['นักบิน', 'K', 'D', 'A', 'ดาเมจ', 'ฮีล', 'PING'],
+    full: ['นักบิน', 'กำจัด', 'ตาย', 'ช่วยเหลือ', 'ดาเมจ', 'ฮีล', 'ปิง (ms)'],
+    rosterTitle: 'รายชื่อนักบินในห้อง',
+    peacefulSub: '🕊 โหมดชมวิวสงบ · ไม่มีดาเมจ PvP',
+    pvpSub: '⚔ โอเพนเวิลด์ PvP · เปิดการต่อสู้ · เกิดใหม่ 3.5 วิ',
+    peacefulLabels: ['นักบิน', 'ระยะ', 'ความสูง', 'PING'],
+    peacefulFull: ['นักบิน', 'ระยะทาง', 'ความสูง', 'ปิง (ms)'],
+    pvpLabels: ['นักบิน', 'K', 'D', 'ดาเมจ', 'ระยะ', 'PING'],
+    pvpFull: ['นักบิน', 'กำจัด', 'ตาย', 'ดาเมจ', 'ระยะทาง', 'ปิง (ms)'],
+    more: n => `อีก ${n} คนอยู่อีกฝั่งของอ่าววิกตอเรีย`,
+    invite: 'คัดลอกเชิญ',
+    copied: 'คัดลอกแล้ว!',
+    hintPeek: 'คลิกขวา · ใช้เมาส์',
+    hintInteractive: 'Tab / Esc · กลับ',
+    closeAria: 'ปิดรายชื่อ',
+    suitName: 'หุ่นรบ',
+    regionUnknown: 'ไม่ทราบภูมิภาค',
+    aiPilot: 'นักบิน AI',
+    pingTiers: {good: 'ดี', warn: 'ปานกลาง', bad: 'สูง', bot: 'AI', none: 'ซิงค์'},
+    statusActive: 'กำลังรบ',
+    statusFlying: 'กำลังบิน',
+    statusDistant: 'ระยะไกล',
+    statusRespawning: s => (s > 0 ? `เกิดใหม่ · ${s}s` : 'ถูกกำจัด · เกิดใหม่'),
+    clickHint: 'คลิกนักบินเพื่อเปิดเมนูด่วน',
+    actionMentionAria: name => `แท็ก ${name} ในแชท`,
+    actionChat: 'แชทห้อง',
+    actionChatAria: 'เปิดแชทห้อง',
+    actionLocate: 'ชี้เป้าบนแผนที่',
+    actionWave: 'ทักทาย',
+    statChips: {kda: 'K/D/A', kd: 'K/D', dmg: 'ดาเมจ', heal: 'ฮีล', range: 'ระยะ', alt: 'ความสูง'}
+  }
+}
+
+function localizeMeta(meta, lang) {
+  const code = normalizeLocale(lang) || 'en'
+  if (code === 'en' || !meta) return meta
+  const mapKind = k => {
+    if (!k) return k
+    const m = k.match(/^(Public world|Friend room|Public match)(.*)$/)
+    if (!m) return k
+    return translate(m[1], m[1] === 'Public world' ? '公開世界' : m[1] === 'Public match' ? '公開對戰' : '朋友房', code) + m[2]
+  }
+  return {
+    ...meta,
+    title: meta.title ? translate(meta.title, meta.title, code) : meta.title,
+    kind: mapKind(meta.kind)
   }
 }
 
@@ -273,7 +476,14 @@ function createInvitePill(parent, copy, onInvite) {
   btn.addEventListener('mousedown', e => e.stopPropagation())
   btn.addEventListener('click', async e => {
     e.stopPropagation()
-    const res = await onInvite()
+    if (btn.getAttribute('aria-busy') === 'true') return
+    btn.setAttribute('aria-busy', 'true')
+    let res
+    try {
+      res = await onInvite()
+    } finally {
+      btn.removeAttribute('aria-busy')
+    }
     if (res?.ok && btn.isConnected !== false) {
       write(btn, copy.copied)
       btn.classList.add('is-copied')
@@ -594,7 +804,7 @@ function teamRow(body, copy, lang, interaction) {
   const pingCell = createPingCell(tr)
   let currentId = null
   bindInteractiveRow(tr, () => currentId, interaction)
-  const zh = lang === 'zh-HK'
+  const zh = isZhLocale(lang)
   return {
     tr,
     update(player, me, final, summary, state, room) {
@@ -899,7 +1109,7 @@ function createRoomRow(pvp, copy, zh, interaction) {
 }
 
 function createRoomView(root, copy, lang, pvp, callbacks, interaction) {
-  const zh = lang === 'zh-HK'
+  const zh = isZhLocale(lang)
   const panel = append(root, 'div', 'panel')
   panel.lang = lang
   const titleBar = append(panel, 'div', 'live-title stand-room-bar')
@@ -946,7 +1156,7 @@ function createRoomView(root, copy, lang, pvp, callbacks, interaction) {
     headCtrls,
     inspector,
     update(state, me, room, detailsMap) {
-      const meta = formatRoomMeta(state, room, lang)
+      const meta = localizeMeta(formatRoomMeta(state, room, lang), lang)
       write(titleText, meta.title)
       renderPills(pills, meta, false, state.rtt)
       headCtrls.sync(interaction.isInteractive(), false, true)
@@ -1007,7 +1217,9 @@ function createRoomView(root, copy, lang, pvp, callbacks, interaction) {
 }
 
 export function scoreboard(root, lang = 'en', {onInvite, onClose, onMention, onLocate, onWave} = {}) {
-  const copy = language[lang] || language.en
+  const loc = normalizeLocale(lang) || 'en'
+  const copy = language[loc] || language.en
+  lang = loc
   const style = append(document.head, 'style', '', styles)
   root.classList.add('stand-root')
   root.hidden = true
@@ -1153,7 +1365,7 @@ export function scoreboard(root, lang = 'en', {onInvite, onClose, onMention, onL
       write(mode, state.clash ? copy.clash : state.contested ? copy.contest : copy.live)
       const showOnlineMeta = Boolean(room?.online && !final)
       if (showOnlineMeta) {
-        renderPills(pills, formatRoomMeta(state, room, lang), true, state.rtt)
+        renderPills(pills, localizeMeta(formatRoomMeta(state, room, lang), lang), true, state.rtt)
         pills.hidden = false
       } else {
         pills.hidden = true

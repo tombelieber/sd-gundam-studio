@@ -1,7 +1,7 @@
 :is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)) #unit{font-weight:950;letter-spacing:.02em;line-height:1}
 :is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)) :is(.primary,.ghost,.choice button,#roles button){font-family:'PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;font-weight:800;font-style:normal}
 :is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)) :is(.choice button,#roles button){font-size:clamp(14px,1.18vw,19px)}
-#pilot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:48%}
+#pilot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:58%;flex:0 0 auto}
 @media (max-width:1140px) and (min-aspect-ratio:94/100){
  #launch{width:max(332px,39vw)}
  #launch h1{font-size:min(8.6vw,12.7dvh)}
@@ -47,21 +47,21 @@
  #drag{display:none}
  #links{justify-content:center;gap:14px;margin-top:.5dvh}
  #links button{min-height:clamp(31px,4.9dvh,61px);font-size:clamp(13px,2.5vw,18px)}
- #matchHint{font-size:clamp(11px,1.95vw,15px);letter-spacing:0;white-space:nowrap}
- #pilot{font-size:13px;max-width:38%;padding:0}
- #pilot:before{width:6px;height:7px;margin-right:6px}
- #pilot:after{margin-left:4px}
+ #matchHint{font-size:clamp(10px,1.95vw,14px);letter-spacing:0;white-space:normal}
+ #pilot{font-size:13px;max-width:62%;padding:0 10px;min-height:44px}
+ #pilot:before{width:7px;height:7px;margin-right:6px}
+ #pilot:after{margin-left:5px}
  #launch .region{bottom:auto;top:calc(var(--head) + env(safe-area-inset-top) + 2.2dvh);right:var(--edge);width:34vw;text-align:right;line-height:1.6;display:block}
  #launch .stripes{display:none}
 }
 @media(max-width:485px){
  #home{font-size:0;gap:0}
- #home svg{width:43px}
+ #home svg{width:38px}
  #home i{display:none}
- .utility button{min-width:42px}
- #matchHint{font-size:10px}
+ .utility button{min-width:38px;min-height:44px}
+ #matchHint{font-size:10px;line-height:1.2}
  #kit{font-size:12px}
- #pilot{font-size:12px}
+ #pilot{font-size:12px;max-width:64%;padding:0 10px}
  #roles svg{width:15px;height:15px}
 }
  @media(max-height:700px) and (orientation:portrait){
@@ -110,7 +110,8 @@
 #launch,#launch button,#kit span,#matchHint,.panel-head h2,#body,.app-info>span{min-width:0}
 #matchHint{white-space:normal;text-align:right;line-height:1.25}
 footer{gap:8px}
-#modeName,#launchLabel,#links button,.choice button,#roles button{overflow-wrap:anywhere;white-space:normal}
+#modeName,#links button,.choice button,#roles button{overflow-wrap:anywhere;white-space:normal}
+#launchLabel{white-space:nowrap}
 #roles button,.choice button{padding-inline:3px}
 #explore .free-tag{font-size:9px;padding:2px 5px}
 #rules>span{min-width:0}
@@ -133,19 +134,20 @@ footer{gap:8px}
  #pilot{padding-inline:10px}
  #kit{margin:5px 0}
 }
-@media(max-width:768px){
+@media(max-width:767px){
+ #hangar::before{content:"";position:fixed;inset:0 0 auto;height:max(12px,env(safe-area-inset-top));background:#061522;z-index:2;pointer-events:none}
  #body .panel-row button{overflow-wrap:anywhere}
  #body dd,#body dt{min-width:0;overflow-wrap:anywhere}
  #links button{font-size:clamp(12px,2.4vw,16px)}
 }
-#match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:clamp(15px,5.3cqw,36px);gap:.3em;padding:0 5%}
-#match #quick #launchLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:clamp(14px,4.8cqw,28px);gap:.3em;padding:0 12px}
+#match #quick #launchLabel{white-space:nowrap;overflow:visible;text-overflow:clip}
 @media(max-width:640px){
  #whatsNew .wn-label{display:none}
- #whatsNew{padding:0 8px;min-width:38px}
- #whatsNew .wn-dot{top:4px;right:4px;width:7px;height:7px}
+ #whatsNew{padding:0 8px;min-width:38px;min-height:44px}
+ #whatsNew .wn-dot{top:6px;right:6px;width:7px;height:7px}
  #feedbackBtn .fb-label{display:none}
- #feedbackBtn{padding:0 8px;min-width:38px}
+ #feedbackBtn{padding:0 8px;min-width:38px;min-height:44px}
 }
 @media(max-width:390px){
  #roles button{font-size:13px;gap:3px;letter-spacing:0}
@@ -158,28 +160,36 @@ footer{gap:8px}
  .lobby-strip-title{font-size:12px}
  .lobby-strip-meta{font-size:11px}
  .lobby-strip-pill{font-size:10px}
- .utility button{padding:0 6px;min-width:36px}
- #whatsNew{padding:0 8px;min-width:36px}
+ .utility button{padding:0 5px;min-width:36px;min-height:44px}
+ #whatsNew{padding:0 7px;min-width:36px;min-height:44px}
  #whatsNew .wn-label{display:none}
- #whatsNew .wn-dot{top:4px;right:4px;width:7px;height:7px}
- #feedbackBtn{padding:0 7px;min-width:36px}
+ #whatsNew .wn-dot{top:6px;right:5px;width:7px;height:7px}
+ #feedbackBtn{padding:0 7px;min-width:36px;min-height:44px}
  #feedbackBtn .fb-label{display:none}
- #language{padding:0 6px;gap:3px}
+ #language{padding:0 6px;gap:3px;min-height:44px}
  #language .lang-globe{width:13px;height:13px}
  #language .lang-current{font-size:11px}
- #match #quick{padding-inline:5%}
- #match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:15px}
- #links button{padding-inline:8px}
- #pilot{max-width:36%}
+ #match #quick{padding-inline:10px;font-size:14px}
+ #match #quick .format{display:none}
+ #match #quick:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-size:14px}
+ #links button{padding-inline:8px;min-height:38px}
+ #pilot{max-width:none;flex:0 0 auto;padding:0 10px}
+ #matchHint{font-size:9.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
  #inviteBanner{padding:7px 10px;gap:8px;margin-bottom:6px}
  .invite-banner-copy strong{font-size:12px}
  .invite-banner-copy span{font-size:11px}
 }
 @media(max-width:360px){
- #home svg{width:34px}
+ #home svg{width:30px}
  .utility{gap:2px}
- .utility button{min-width:32px;padding:0 5px}
- #whatsNew,#feedbackBtn{min-width:32px;padding:0 5px}
+ .utility button{min-width:34px;min-height:44px;padding:0 4px}
+ #whatsNew,#feedbackBtn{min-width:34px;min-height:44px;padding:0 4px}
+ #callsign{margin-bottom:4px;padding:4px 9px}
+ #unit{font-size:clamp(20px,6vw,26px);margin-top:2px}
+ .serial{font-size:10px;letter-spacing:.12em}
+ #match #quick{font-size:13px;padding-inline:9px;gap:4px}
+ #matchHint{display:none}
+ footer{justify-content:flex-start}
 }
 @media(max-width:340px){
  :root{--edge:10px}

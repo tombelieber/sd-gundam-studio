@@ -229,3 +229,23 @@ test('OW sniper audio patches synthesize clean finite non-silent buffers', () =>
     assert.ok(peak > 0.05, `${name} audible peak`)
   }
 })
+
+test('sniper optics aligns recoilCooldown to 0.60s and pulses blocked/kill feedback', () => {
+  const optics = createSniperOptics()
+  const me = { id: 1, weapon: 5, hp: 420, x: 0, y: 40, z: 0, yaw: 0, pitch: 0 }
+  const input = { lock: true, fire: false, weapon: 5 }
+  let snap = optics.update(me, input, [{ id: 1, type: 'shot', weapon: 5, scoped: true, hand: 3 }], 0.05, 1.0, null, false)
+  // Step 0.50s (5 x 0.1s) — still inside 0.60s cooldown so charge must stay 0
+  for (let i = 0; i < 5; i++) snap = optics.update(me, input, [], 0.1, 1.1 + i * 0.1, null, false)
+  assert.equal(snap.charge, 0, 'charge stays paused during 0.60s server-aligned recoilCooldown')
+  // Step past 0.60s cooldown (2 x 0.1s = 0.70s total) -> charge begins advancing
+  for (let i = 0; i < 2; i++) snap = optics.update(me, input, [], 0.1, 1.6 + i * 0.1, null, false)
+  assert.ok(snap.charge > 0, 'charge resumes immediately past 0.60s')
+
+  snap = optics.update(me, input, [
+    { id: 1, type: 'hit', weapon: 5, blocked: true },
+    { id: 1, type: 'kill', weapon: 5 }
+  ], 0.016, 1.8, null, false)
+  assert.ok(snap.blockedPulse > 0.8, 'blocked hit pulses inside scope')
+  assert.ok(snap.killPulse > 0.8, 'kill confirmation pulses inside scope')
+})

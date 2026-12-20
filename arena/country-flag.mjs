@@ -1,4 +1,7 @@
-// Country/region flag emoji, Cloudflare colo fallback, and FPS ping helpers.
+import {isZhLocale, normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
+
+// Country/region flag emoji, edge colo fallback, and FPS ping helpers.
 // Pure DOM-free module safe for browser, Worker, and Node unit tests.
 
 const INVALID_CODES = new Set(['XX', 'T1', 'A1', 'A2', 'O1', 'ZZ'])
@@ -147,7 +150,8 @@ export function countryLabel(codeOrColo, lang = 'en') {
   const code = normalizeCountryCode(codeOrColo)
   if (!code) return ''
   if (Object.hasOwn(COUNTRY_NAMES, code)) {
-    return lang === 'zh-HK' ? COUNTRY_NAMES[code][1] : COUNTRY_NAMES[code][0]
+    const loc = normalizeLocale(lang) || 'en'
+    return isZhLocale(loc) ? translate(COUNTRY_NAMES[code][0], COUNTRY_NAMES[code][1], loc) : COUNTRY_NAMES[code][0]
   }
   return code
 }
@@ -171,7 +175,7 @@ export function playerFlagInfo(player, {fallback = '', lang = 'en'} = {}) {
       code: '',
       flag: '🤖',
       label: 'AI',
-      title: lang === 'zh-HK' ? 'AI 機師' : 'AI Pilot',
+      title: translate('AI Pilot', 'AI 機師', lang),
       isBot: true
     }
   }

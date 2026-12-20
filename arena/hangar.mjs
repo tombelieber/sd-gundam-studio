@@ -153,8 +153,8 @@ export function hangar(options,paths,actions,analytics){
     const role=options.role
     const model=paths.rigs[role]?role:0
     for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(role===i))
-    el('serial').textContent=['ZGMF-X20A','BRK-01','KTE-02'][model]
-    el('unit').textContent=t(['Strike Freedom','Breaker','Kite'],['突擊自由高達','Breaker','Kite'])[model]
+    el('serial').textContent=['ZGMF-X20A'][0]
+    el('unit').textContent=t('Strike Freedom','突擊自由高達')
     const skills=t(['Tracking missiles','Barrier field','Repair pulse'],['追蹤彈齊射','範圍護盾','修復脈衝'])
     const hints=t(['Chase targets','Protect allies','Heal allies'],['追擊敵機','保護隊友','修復隊友'])
     el('kit').innerHTML='<strong>'+[420,560,390][role]+' HP</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'

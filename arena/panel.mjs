@@ -213,28 +213,31 @@ export function panel(options,actions,paths,analytics){
     const params=typeof shareInput==='string'?{room:shareInput}:(shareInput||{})
     const href=buildInviteUrl(params)
     const copy=el('shareRoom')
-    const primaryCopy=el('shareRoomCta')
     const nativeShare=el('shareRoomNative')
     if(copy){
       copy.querySelector('span').textContent=href
       copy.ariaLabel=t('Copy invitation link','複製邀請連結')
-      copy.onclick=()=>shareOrCopyInvite({...params,source,button:copy,selectNode:copy.querySelector('span'),onToast:toast,t,analytics})
-    }
-    if(primaryCopy){
-      primaryCopy.onclick=()=>shareOrCopyInvite({...params,source,button:primaryCopy,selectNode:copy?.querySelector('span')||null,onToast:toast,t,analytics})
+      copy.onclick=async ()=>{
+        copy.setAttribute('aria-busy','true')
+        try{await shareOrCopyInvite({...params,source,button:copy,selectNode:copy.querySelector('span'),onToast:toast,t,analytics})}
+        finally{copy.removeAttribute('aria-busy')}
+      }
     }
     if(nativeShare){
       nativeShare.hidden=!canNativeShare()
-      nativeShare.onclick=()=>shareOrCopyInvite({...params,source,useNativeShare:true,button:nativeShare,onToast:toast,t,analytics})
+      nativeShare.onclick=async ()=>{
+        nativeShare.setAttribute('aria-busy','true')
+        try{await shareOrCopyInvite({...params,source,useNativeShare:true,button:nativeShare,onToast:toast,t,analytics})}
+        finally{nativeShare.removeAttribute('aria-busy')}
+      }
     }
   }
-  const linkMarkup=(ctaText='')=>
+  const linkMarkup=()=>
     '<div class="share-invite-box">'+
       '<div class="share-actions">'+
-        '<button type="button" class="ghost share-cta-btn" id="shareRoomCta"><svg aria-hidden="true"><use href="#link"/></svg><span>'+(ctaText||t('Copy invite link · Challenge friend','一鍵複製邀請連結 · 約朋友入房'))+'</span></button>'+
+        '<button type="button" class="copy-line" id="shareRoom" style="flex:1 1 auto;margin:0"><span></span><svg aria-hidden="true"><use href="#copy"/></svg></button>'+
         '<button type="button" class="ghost share-native-btn" id="shareRoomNative" hidden aria-label="'+t('Share invite link','分享邀請連結')+'"><svg aria-hidden="true"><use href="#share"/></svg></button>'+
       '</div>'+
-      '<button type="button" class="copy-line" id="shareRoom"><span></span><svg aria-hidden="true"><use href="#copy"/></svg></button>'+
     '</div>'
   function modes() {
     const active = preferredMode(options)
@@ -406,7 +409,7 @@ export function panel(options,actions,paths,analytics){
       modePillHtml+
       (shared?'<p>'+t('Flight continues while this menu is open.','開啟選單期間世界會繼續運作。')+'</p>':
         online?'<p>'+t('The match is still running. Leaving gives your seat to an AI pilot.','對戰繼續進行中。離場後由 AI 接替。')+'</p>':'')+
-      (canShare?(shareInfo.kind==='follow'?'<p>'+t('Invite a friend to this exact open world (real pilots only, no AI):','邀請朋友加入同一個公開世界（全真人無 AI）：')+'</p>':shareInfo.kind==='friend'?'<p>'+t('Invite friends to this private room (real pilots only, no AI):','邀請朋友加入呢個私人房（全真人無 AI）：')+'</p>':'<p>'+t('Challenge a friend to join this battle mode:','邀請朋友加入呢個對戰模式：')+'</p>')+linkMarkup(t('Copy invite link · Challenge friend','一鍵複製邀請連結 · 約朋友入房')):'')+
+      (canShare?(shareInfo.kind==='follow'?'<p>'+t('Invite a friend to this exact open world (real pilots only, no AI):','邀請朋友加入同一個公開世界（全真人無 AI）：')+'</p>':shareInfo.kind==='friend'?'<p>'+t('Invite friends to this private room (real pilots only, no AI):','邀請朋友加入呢個私人房（全真人無 AI）：')+'</p>':'<p>'+t('Challenge a friend to join this battle mode:','邀請朋友加入此對戰模式：')+'</p>')+linkMarkup():'')+
       button('resume',t('Resume','繼續'),true)+
       (actions.openLobby?button('pauseLobby',t('Game Lobby · Switch room','遊戲大廳 · 切換房間')):'')+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+

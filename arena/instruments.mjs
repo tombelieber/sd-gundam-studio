@@ -1,6 +1,10 @@
 import {relayAt} from './relay.mjs'
+import {normalizeLocale} from './locale.mjs'
+import {translate} from './locale-translate.mjs'
 
-export const blue='#5de8ff', red='#ff6255', ink='#041521df', gold='#ffd464'
+const resolveInstLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
+
+export const blue='#5de8ff', red='#ff6255', ink='#041521cc', gold='#ffd464'
 const white='#f6fdff'
 export function traceRoundRect(g,x,y,w,h,r=10){
   const rad=Math.max(0,Math.min(r,w/2,h/2))
@@ -99,75 +103,82 @@ export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
 }
 
 function clashStrip(g, state, self, zh) {
+  const code = resolveInstLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const diff = state.score[self.team] - state.score[1-self.team]
   const lead = Math.abs(diff)
   const ot = state.overtime
   const intro = state.time < 5
-  const span = intro ? 116 : ot ? 96 : 76
-  plate(g,-span,42,span*2,25,ink,4)
-  if(diff)plate(g,diff>0?-span:span-4,42,4,25,diff>0?blue:red,1)
+  const span = intro ? 120 : ot ? 100 : 82
+  glass(g,-span,43,span*2,24,12,'rgba(8,22,36,0.58)','rgba(255,255,255,0.22)',true)
+  if(diff){
+    g.fillStyle=diff>0?blue:red
+    g.fillRect(diff>0?-span+6:span-9,48,3,14)
+  }
   const gap = !diff
-    ? (zh ? '平手' : 'TIED')
+    ? tr('TIED', '平手')
     : diff > 0
-      ? (zh ? `領先 ${lead}` : `LEAD ${lead}`)
-      : (zh ? `落後 ${lead}` : `DOWN ${lead}`)
+      ? tr('LEAD', '領先') + ' ' + lead
+      : tr('DOWN', '落後') + ' ' + lead
   const text = intro
-    ? (zh ? '尖沙咀  /  擊破最多敵機就贏' : 'TSIM SHA TSUI  /  TEAM KOs')
+    ? tr('TSIM SHA TSUI  /  TEAM KOs', '尖沙咀  /  擊破最多敵機就贏')
     : ot
-      ? (zh ? `下一隊領先就贏` : `NEXT LEAD WINS`)
-      : (zh ? `九龍激戰 · ${gap}` : `CLASH · ${gap}`)
-  type(g, text, 0, 55, 15, white, 'center', span*2-16, ot)
+      ? tr('NEXT LEAD WINS', '下一隊領先就贏')
+      : `${tr('CLASH', '九龍激戰')} · ${gap}`
+  type(g, text, 0, 55.5, 13.5, white, 'center', span*2-18, ot)
 }
 
 export function clock(g,s,p,zh){
+  const code = resolveInstLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const secs=Math.ceil(s.remaining)
   for(let i=0;i<2;i++){
     const team=i?1-p.team:p.team
-    const x=i?43:-161
+    const x=i?44:-159
     const fill=i?red:blue
     const own=s.owner===team
     const value=Math.floor(s.score[team])
-    const flank=g.createLinearGradient(x+(i?115:0),0,x+(i?0:115),0)
-    flank.addColorStop(0,i?'#913824c9':'#104a65c9')
-    flank.addColorStop(.74,ink)
-    plate(g,x,0,115,35,flank)
-    if(s.clash)plate(g,x+2,34,113,3,fill,1)
-    else{
-      plate(g,x+2,34,113,4,'#163044',1)
-      plate(g,x+2+(i?0:113*(1-s.score[team]/100)),34,113*s.score[team]/100,4,fill,1)
+    const tint=i?'rgba(128,36,28,0.44)':'rgba(14,72,102,0.44)'
+    glass(g,x,0,115,35,12,tint,own?fill:'rgba(255,255,255,0.22)',true)
+    if(s.clash){
+      hairBar(g,x+6,30,103,2.5,1,fill,null,own)
+    }else{
+      hairBar(g,x+6,30,103,3,s.score[team]/100,fill,'rgba(255,255,255,0.16)',own)
     }
-    type(g,s.clash?String(value):value+'%',x+(i?32:89),18,25,fill,'center',56,true)
+    type(g,s.clash?String(value):value+'%',x+(i?32:86),16.5,24,fill,'center',56,true)
     for(const a of s.players){
       if(a.team!==team)continue
       const id=a.id%5
-      plate(g,x+(i?62+9*id:13+9*id),13,6,9,!a.hp?'#597182':a.id===p.id?white:fill,2)
+      g.fillStyle=!a.hp?'rgba(120,145,165,0.45)':a.id===p.id?white:fill
+      g.fillRect(x+(i?62+9*id:12+9*id),12,6,8)
     }
-    if(own)plate(g,x+4,0,115,2,fill,1)
   }
-  plate(g,-40,0,80,38,s.overtime?'#b33425':ink)
-  type(g,s.overtime?(zh?'加時':'OVERTIME'):Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0'),2,19,s.overtime?17:28,white,'center',73,true)
-  if(s.clash)return clashStrip(g,s,p,zh)
+  glass(g,-40,0,80,38,14,s.overtime?'rgba(179,52,37,0.78)':'rgba(6,20,34,0.68)',s.overtime?'rgba(255,156,140,0.68)':'rgba(255,255,255,0.28)',true)
+  type(g,s.overtime?tr('OVERTIME','加時'):Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0'),0,19.5,s.overtime?15:26,white,'center',72,true)
+  if(s.clash)return clashStrip(g,s,p,code)
   const defend=s.owner===p.team
   const relay=s.relay?relayAt(s.time):null
   const zone=relay?.zone
   const here=p.hp&&(zone?Math.hypot(p.x-zone.x,p.y+1.6-zone.y,p.z-zone.z)<=zone.r:p.y<=6&&Math.hypot(p.x,p.z)<=11)
   const label='ABC'[relay?.index??0]
-  const places=zh?['中環','尖沙咀','灣仔']:['CENTRAL','TSIM SHA TSUI','WAN CHAI']
-  const title=relay?.opens?(zh?'開放倒數 ':'OPENS IN ')+Math.ceil(relay.opens)+'s':
-    s.contested?(zh?'爭奪中':'CONTESTED'):defend?(zh?'防守 '+label+' 點':'DEFEND '+label):
-    here?(zh?'佔領中':'CAPTURING'):zh?'佔領 '+label+' 點':'CAPTURE '+label
-  const size=zone?194:124
-  plate(g,-size/2-2,44,size,24,ink)
-  type(g,title,zone?-40:1,56,15,s.contested||relay?.opens?gold:defend?blue:white,'center',100)
-  if(zone)type(g,places[relay.index],53,56,13,'#add9e5','center',79)
+  const places=tr(['CENTRAL','TSIM SHA TSUI','WAN CHAI'],['中環','尖沙咀','灣仔'])
+  const title=relay?.opens?tr('OPENS IN ','開放倒數 ')+Math.ceil(relay.opens)+'s':
+    s.contested?tr('CONTESTED','爭奪中'):defend?tr('DEFEND ','防守 ')+label:
+    here?tr('CAPTURING','佔領中'):tr('CAPTURE ','佔領 ')+label
+  const size=zone?198:128
+  glass(g,-size/2,44,size,24,12,'rgba(8,22,36,0.58)','rgba(255,255,255,0.22)',true)
+  type(g,title,zone?-40:0,56.5,14,s.contested||relay?.opens?gold:defend?blue:white,'center',102)
+  if(zone)type(g,places[relay.index],54,56.5,12.5,'#add9e5','center',78)
   if(s.capture){
-    const width=Math.abs(s.capture)*124
+    const width=Math.abs(s.capture)*120
     const ally=(s.capture<0)===(p.team===0)
-    plate(g,-63+(124-width)/2,68,width,3,ally?blue:red,1)
+    hairBar(g,-width/2,69,width,2.5,1,ally?blue:red,null,true)
   }
 }
 
 export function armor(g,p,zh,t,trail,opts){
+  const code = resolveInstLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const low=p.hp<.27*p.maxHp
   const healing=Boolean(p.autoHealing)&&p.hp>0&&p.hp<p.maxHp
   const healPulse=healing?(opts?.reduced?0.85:0.6+0.4*(0.5+0.5*Math.sin(t*5.4))):0
@@ -176,12 +187,13 @@ export function armor(g,p,zh,t,trail,opts){
   const width=248
   const hpColor=low?red:healing?'#c6ffe2':white
   const boostColor=p.boost<20?gold:blue
-  const side=(zh?['','左','右','雙臂']:['','L','R','L + R'])[p.guard]
-  const tag=p.invuln>0?(zh?'保護中':'PROTECTED'):
-    p.guard?(zh?'防守 ':'GUARD ')+side:
-    p.shield>0?(zh?'護盾 ':'SHIELD ')+p.shield.toFixed(1):
-    healing?(zh?'+ 自動修復':'+ AUTO-HEAL'):p.name
-  // Overwatch 2 / Marvel Rivals box-free hero HP anchored over sleek rounded glass bars.
+  const side=tr(['','L','R','L + R'],['','左','右','雙臂'])[p.guard]
+  const tag=p.invuln>0?tr('PROTECTED','保護中'):
+    p.guard?tr('GUARD ','防守 ')+side:
+    p.shield>0?tr('SHIELD ','護盾 ')+p.shield.toFixed(1):
+    healing?tr('+ AUTO-HEAL','+ 自動修復'):p.name
+  // Soft smoked backing scrim behind hero HP readout so bright sky/deck stripes never hurt legibility.
+  glass(g,-10,-72,width+20,82,16,'rgba(4,16,28,0.34)','rgba(255,255,255,0.12)',false)
   type(g,Math.round(p.hp),2,-52,40,low?red:healing?'#d8ffea':white,'left',84,true)
   type(g,'/ '+p.maxHp,width>100?74:70,-48,16,'rgba(226,242,252,0.78)','left')
   const tagText=String(tag||'')
@@ -216,7 +228,7 @@ export function armor(g,p,zh,t,trail,opts){
     g.stroke()
   }
   const by=-11
-  type(g,zh?'推進':'BOOST',2,by+2,11,boostColor,'left',38)
+  type(g,tr('BOOST','推進'),2,by+2,11,boostColor,'left',42)
   hairBar(g,44,by-1,width-82,5,p.boost/100,boostColor,'rgba(255,255,255,0.16)',p.boost<20)
   type(g,Math.floor(p.boost)+'%',width,by+2,12,boostColor,'right',34)
   if(low){
@@ -235,17 +247,19 @@ export function armor(g,p,zh,t,trail,opts){
 // numeric face is reserved for readings, so key tips stay legible at speed.
 export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   if(!opts.hints||opts.cockpit||opts.scope?.open>.2||age>=14||h<420||w<670)return
+  const code=resolveInstLang(zh)
+  const tr=(en,zhText)=>translate(en,zhText,code)
   const later=age>=6.5
-  const view=opts.cockpit?(zh?'第三身':'External'):(zh?'駕駛艙':'Cockpit')
+  const view=opts.cockpit?tr('External','第三身'):tr('Cockpit','駕駛艙')
   const row=later?
-    [['Q',zh?'全彈':'Ult'],['R',zh?'換裝':'Bank'],['E',zh?'舉盾擋':'Guard'],['F',zh?'光束盾':'Shield'],['C',zh?'動作輪':'Comm']]:
-    [['SHIFT',zh?'推進':'Boost'],['SPACE',zh?'上升':'Up'],['CTRL',zh?'下降':'Down'],['V',view]]
-  const rmbLabel=opts.weapon===5?(zh?'狙擊鏡':'Scope'):(zh?'鎖定':'Lock')
+    [['Q',tr('Ult','全彈')],['R',tr('Bank','換裝')],['E',tr('Guard','舉盾擋')],['F',tr('Shield','光束盾')],['C',tr('Comm','動作輪')]]:
+    [['SHIFT',tr('Boost','推進')],['SPACE',tr('Up','上升')],['CTRL',tr('Down','下降')],['V',view]]
+  const rmbLabel=opts.weapon===5?tr('Scope','狙擊鏡'):tr('Lock','鎖定')
   const row2=later?
-    [['ENTER',zh?'對話':'Chat'],['M',zh?'雷達圖':'Map'],['B',zh?'切鏡':'Lens'],...(flight?[['H',zh?'隱藏介面':'Hide HUD']]:[['T',zh?'標記':'Ping']])]:
-    [['WASD',zh?'移動':'Move'],...(flight?[['C',zh?'動作':'Comm'],['M',zh?'地圖':'Map']]:
-      [['RMB',rmbLabel],['LMB',zh?'攻擊':'Fire'],['M',zh?'地圖':'Map']])]
-  if(opts.online)row2.push(['TAB',zh?'房間':'Room'])
+    [['ENTER',tr('Chat','對話')],['M',tr('Map','雷達圖')],['B',tr('Lens','切鏡')],...(flight?[['H',tr('Hide HUD','隱藏介面')]]:[['T',tr('Ping','標記')]])]:
+    [['WASD',tr('Move','移動')],...(flight?[['C',tr('Comm','動作')],['M',tr('Map','地圖')]]:
+      [['RMB',rmbLabel],['LMB',tr('Fire','攻擊')],['M',tr('Map','地圖')]])]
+  if(opts.online)row2.push(['TAB',tr('Room','房間')])
   const room=opts.cockpit?w*.6:w-676*scale-2*pad
   const size=Math.min(scale,room/340)
   if(size<.7)return
@@ -288,11 +302,12 @@ export function networkReadout(state,online){
 }
 
 export function readings(state,opts,zh){
+  const code=resolveInstLang(zh)
   const online=opts.online??(state.rtt!=null)
   const ping=online&&state.rtt>0?delay(state.rtt):'—'
   const fps=Number.isFinite(opts.fps)&&opts.fps>0?Math.round(opts.fps):'—'
   const tail=Number.isFinite(opts.p95)&&opts.p95>0?opts.p95.toFixed(1)+' ms':'—'
-  const tier=(zh?['低','中','高']:['LOW','MED','HIGH'])[opts.quality]??'—'
+  const tier=translate(['LOW','MED','HIGH'],['低','中','高'],code)[opts.quality]??'—'
   return {fps,ping,online,tail,tier}
 }
 
@@ -301,6 +316,8 @@ const detail='#081b2be9'
 
 // Preserve the same footprint on narrow touch screens and in the cockpit.
 function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
+  const code=resolveInstLang(zh)
+  const tr=(en,zhText)=>translate(en,zhText,code)
   glass(g,x,y,152,54,12)
   type(g,fps,x+30,y+11,15,white,'right',24)
   type(g,'FPS',x+34,y+11,10,label,'left')
@@ -310,15 +327,15 @@ function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
     g.fillRect(x+95,y+5,1,11)
     g.fillRect(x+10,y+21,132,1)
   }
-  type(g,zh?'接入':'EDGE',x+100,y+11,10,label,'left',22)
+  type(g,tr('EDGE','接入'),x+100,y+11,10,label,'left',22)
   type(g,edge,x+144,y+11,12,edge==='—'?label:white,'right',22)
   function column(cx,key,value,tint){
     type(g,key,x+cx,y+30,10,label,'center',44)
     type(g,value,x+cx,y+44,13,value==='—'?label:tint,'center',44)
   }
   column(27,'P95',tail,white)
-  column(76,zh?'輸入確認':'INPUT ACK',ping,white)
-  column(125,zh?'開火確認':'SHOT ACK',shot,blue)
+  column(76,tr('INPUT ACK','輸入確認'),ping,white)
+  column(125,tr('SHOT ACK','開火確認'),shot,blue)
   if(g.fillRect){
     g.fillStyle='rgba(255,255,255,0.16)'
     g.fillRect(x+51,y+26,1,21)
@@ -330,10 +347,12 @@ function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
 // Shot ACK ends at the matching authoritative local discharge event.
 // Default telemetry floats box-free with subtle text shadow (Overwatch 2 style).
 export function metrics(g,x,y,state,opts,zh){
-  const data=readings(state,opts,zh)
+  const code=resolveInstLang(zh)
+  const tr=(en,zhText)=>translate(en,zhText,code)
+  const data=readings(state,opts,code)
   const {fps,ping,online,tail,tier}=data
   if(online&&opts.diagnostics){
-    advanced(g,x,y,data,networkReadout(state,online),zh)
+    advanced(g,x,y,data,networkReadout(state,online),code)
     return
   }
   type(g,fps,x+24,y+14,15,white,'right',28)
@@ -343,13 +362,13 @@ export function metrics(g,x,y,state,opts,zh){
     g.fillRect(x+56,y+7,1,13)
   }
   if(online){
-    type(g,zh?'輸入確認':'INPUT ACK',x+64,y+14,10,'rgba(216,236,248,0.78)','left',42)
+    type(g,tr('INPUT ACK','輸入確認'),x+64,y+14,10,'rgba(216,236,248,0.78)','left',42)
     type(g,ping,x+142,y+14,14,white,'right',36)
   }else{
     traceRoundRect(g,x+68,y+11,6,6,3)
     g.fillStyle=blue
     g.fill()
-    type(g,zh?'本機':'LOCAL',x+104,y+14,13,blue)
+    type(g,tr('LOCAL','本機'),x+104,y+14,13,blue)
   }
   if(opts.diagnostics){
     glass(g,x,y+28,148,22,11)

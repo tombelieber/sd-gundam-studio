@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-US" style="touch-action:manipulation;touch-action:pan-x pan-y">
+<html lang="en-US" style="touch-action:manipulation">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -17,7 +17,7 @@
 }
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="description" content="Rotate Strike Freedom in 3D, inspect individual parts, and light up its wings in this unofficial fan studio.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SD Gundam Studio">
@@ -92,7 +92,7 @@ nav[aria-busy=true]::after{content:"";position:absolute;bottom:0;left:0;height:2
 }
 @media(max-width:590px){
  :root{--bar:92px}
- nav{display:grid;grid-template-columns:1fr repeat(6,auto);grid-template-rows:44px 44px;gap:0;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+ nav{display:grid;grid-template-columns:minmax(0,1fr) repeat(6,auto);grid-template-rows:44px 44px;gap:0;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
  #journal{justify-self:start}
  .views{grid-row:2;grid-column:1/-1}
  .views a{flex:1}

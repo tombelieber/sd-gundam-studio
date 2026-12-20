@@ -152,9 +152,15 @@ export function mountWhatsNewPanel({ body, locale, toast, origin = location.orig
       }
     }
     for (const btn of body.querySelectorAll('[data-copy-url]')) {
-      btn.onclick = () => {
-        const span = btn.querySelector('span')
-        copyReleaseUrl(btn.dataset.copyUrl, toast, ui.copied, span)
+      btn.onclick = async () => {
+        if (btn.getAttribute('aria-busy') === 'true') return
+        btn.setAttribute('aria-busy', 'true')
+        try {
+          const span = btn.querySelector('span')
+          await copyReleaseUrl(btn.dataset.copyUrl, toast, ui.copied, span)
+        } finally {
+          btn.removeAttribute('aria-busy')
+        }
       }
     }
     const openFb = body.querySelector('[data-open-feedback]')

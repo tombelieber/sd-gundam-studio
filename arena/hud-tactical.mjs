@@ -83,7 +83,7 @@ export const COMM_ITEMS = Object.freeze([
     id: 'ult',
     icon: '⚡',
     angleDeg: 225,
-    en: 'Ultimate',
+    en: 'Ultimate Status',
     zh: '大絕進度',
     chatEn: 'Ultimate status',
     chatZh: '大絕進度',
@@ -216,9 +216,13 @@ export function compassBearing(from, to) {
 }
 
 export function compassCardinals(zh = false) {
-  return zh
-    ? ['北', '東北', '東', '東南', '南', '西南', '西', '西北']
-    : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+  const code = resolveHudLang(zh)
+  if (code === 'zh-HK' || code === 'zh-TW') return ['北', '東北', '東', '東南', '南', '西南', '西', '西北']
+  if (code === 'zh-CN') return ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
+  if (code === 'ja') return ['北', '北東', '東', '南東', '南', '南西', '西', '北西']
+  if (code === 'ko') return ['북', '북동', '동', '남동', '남', '남서', '서', '북서']
+  if (code === 'th') return ['น', 'ตน.', 'ตอ.', 'ตต.', 'ต', 'ตต.', 'ต', 'ตต.']
+  return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 }
 
 function wrapDeltaDeg(deg) {
@@ -382,35 +386,58 @@ export function killFeedColors(item, me, pvp = false) {
   }
 }
 
-// Floating borderless kill feed (Overwatch 2 / Marvel Rivals style); own events get a soft glass highlight.
-export function drawKillFeed(g, feed, pad, feedY, me, state, t, zh = false) {
+function clipFeedName(g, raw, maxW) {
+  const s = String(raw || '')
+  if (!g.measureText || g.measureText(s).width <= maxW) return s
+  const chars = [...s]
+  while (chars.length > 1 && g.measureText(chars.join('') + '…').width > maxW) chars.pop()
+  return chars.join('') + '…'
+}
+
+// Floating borderless kill feed (Overwatch 2 / Marvel Rivals style); own events get a soft glass highlight + YOU tag.
+export function drawKillFeed(g, feed, pad, feedY, me, state, t, zh = false, opts = {}) {
   if (!feed.length) return
+  const code = resolveHudLang(zh)
+  const compact = Boolean(opts?.compact)
+  const maxRows = Number.isInteger(opts?.maxRows) ? opts.maxRows : (compact ? 2 : 4)
+  const rowH = compact ? 22 : 24
+  const rowGap = compact ? 24 : 26
+  const w = Number.isFinite(opts?.maxWidth) ? opts.maxWidth : (compact ? 216 : 252)
+  const youText = translate('YOU', '你', code)
   g.save()
-  for (const [i, item] of feed.entries()) {
+  const rows = feed.slice(0, maxRows)
+  for (const [i, item] of rows.entries()) {
     const elapsed = t - item.t
-    const y = feedY + i * 26
+    const y = feedY + i * rowGap
     const {killerColor, victimColor, accent} = killFeedColors(item, me, !!state.pvp)
-    const w = 238
+    const killerMe = item.killerId === me?.id
+    const victimMe = item.victimId === me?.id
     g.globalAlpha = clamp((4.5 - elapsed) * 3, 0, 1)
     if (accent) {
-      const tint = accent === blue ? 'rgba(93,232,255,0.16)' : 'rgba(255,98,85,0.18)'
-      glass(g, pad, y, w, 24, 12, tint, accent === blue ? 'rgba(140,240,255,0.34)' : 'rgba(255,130,120,0.34)', false)
-      traceRoundRect(g, pad + 3, y + 5, 2.5, 14, 1.25)
+      const tint = accent === blue ? 'rgba(93,232,255,0.18)' : 'rgba(255,98,85,0.20)'
+      glass(g, pad, y, w, rowH, rowH / 2, tint, accent === blue ? 'rgba(140,240,255,0.38)' : 'rgba(255,130,120,0.38)', false)
+      traceRoundRect(g, pad + 3, y + 4, 2.5, rowH - 8, 1.25)
       g.fillStyle = accent
       g.fill()
     } else {
       const fade = g.createLinearGradient(pad, 0, pad + w, 0)
-      fade.addColorStop(0, 'rgba(6,18,30,0.34)')
-      fade.addColorStop(0.75, 'rgba(6,18,30,0.16)')
+      fade.addColorStop(0, 'rgba(6,18,30,0.40)')
+      fade.addColorStop(0.78, 'rgba(6,18,30,0.18)')
       fade.addColorStop(1, 'rgba(6,18,30,0)')
-      traceRoundRect(g, pad, y, w, 24, 12)
+      traceRoundRect(g, pad, y, w, rowH, rowH / 2)
       g.fillStyle = fade
       g.fill()
     }
-    type(g, item.name, pad + 98, y + 12.5, 13, killerColor, 'right', 86)
-    const mark = weaponMark(item.weapon || 2, item.killerRole ?? 0, zh)
-    glyph(g, mark.icon, pad + 119, y + 12, 21, accent || '#e6f4fc')
-    type(g, item.target, pad + 140, y + 12.5, 13, victimColor, 'left', 86)
+    const fontSize = compact ? 11.5 : 13
+    const iconX = pad + Math.round(w * 0.5)
+    const nameBudget = Math.max(46, Math.round(w * 0.5) - 24)
+    g.font = `700 ${fontSize}px Drive, "PingFang HK", sans-serif`
+    const kLabel = killerMe ? `${youText}` : clipFeedName(g, item.name, nameBudget)
+    const vLabel = victimMe ? `${youText}` : clipFeedName(g, item.target, nameBudget)
+    type(g, kLabel, iconX - 18, y + rowH / 2 + 0.5, fontSize, killerColor, 'right', nameBudget, killerMe)
+    const mark = weaponMark(item.weapon || 2, item.killerRole ?? 0, code)
+    glyph(g, mark.icon, iconX, y + rowH / 2, compact ? 18 : 21, accent || '#e6f4fc')
+    type(g, vLabel, iconX + 18, y + rowH / 2 + 0.5, fontSize, victimColor, 'left', nameBudget, victimMe)
   }
   g.restore()
 }
@@ -446,7 +473,11 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   const alpha = Math.min(fadeIn, fadeOut)
   if (alpha <= 0.01) return
   const slide = reduced ? 0 : (1 - fadeIn) * 8
-  const bw = Math.min(w - 28, zh ? 290 : 320)
+  const code = resolveHudLang(zh)
+  const label = translate('FULL BURST READY  ·  [4]', '全彈發射就緒  ·  [4]', code)
+  g.font = 'italic 900 15px Drive, "PingFang HK", sans-serif'
+  const textW = Math.min(w - 84, g.measureText ? g.measureText(label).width : label.length * 9)
+  const bw = Math.min(w - 24, Math.max(248, Math.ceil(textW) + 74))
   const bh = 36
   const cx = w / 2
   const y = Math.round(h * 0.22 - bh / 2 - slide)
@@ -455,8 +486,8 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   g.globalAlpha = alpha
   const sweep = g.createLinearGradient(x0, 0, x0 + bw, 0)
   sweep.addColorStop(0, 'rgba(26,20,8,0)')
-  sweep.addColorStop(0.22, 'rgba(26,20,8,0.44)')
-  sweep.addColorStop(0.78, 'rgba(26,20,8,0.44)')
+  sweep.addColorStop(0.22, 'rgba(26,20,8,0.48)')
+  sweep.addColorStop(0.78, 'rgba(26,20,8,0.48)')
   sweep.addColorStop(1, 'rgba(26,20,8,0)')
   g.fillStyle = sweep
   g.fillRect(x0, y, bw, bh)
@@ -470,17 +501,17 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   g.fillRect(x0, y, bw, 1)
   g.fillRect(x0, y + bh - 1, bw, 1)
 
-  const code = resolveHudLang(zh)
-  glyph(g, 4, cx - (code !== 'en' ? 84 : 104), y + bh / 2, 20, gold)
+  const iconX = cx - textW / 2 - 6
+  glyph(g, 4, iconX, y + bh / 2, 20, gold)
   type(
     g,
-    translate('FULL BURST READY  ·  [4]', '全彈發射就緒  ·  [4]', code),
+    label,
     cx + 12,
     y + bh / 2,
     15,
     gold,
     'center',
-    bw - 48,
+    bw - 52,
     true
   )
   g.restore()
@@ -529,6 +560,7 @@ export function drawAutoHealBadge(g, player, width, height, now = 0, zh = false,
   const label = translate('AUTO-HEAL', '自動修復中', resolveHudLang(zh))
   const pillW = compact ? 96 : 112
   const pillH = compact ? 22 : 24
+  const safeBottom = Number.isFinite(opts?.safeBottom) ? opts.safeBottom : 0
   const x = Number.isFinite(opts?.x)
     ? opts.x
     : compact
@@ -537,7 +569,7 @@ export function drawAutoHealBadge(g, player, width, height, now = 0, zh = false,
   const y = Number.isFinite(opts?.y)
     ? opts.y
     : compact
-      ? Math.max(44, height - 118)
+      ? Math.max(44, height - safeBottom - 236)
       : Math.round(height - pad - 102 * scale)
 
   if (g.save) g.save()
@@ -610,7 +642,7 @@ export function collectOverheadEmotes(players, camera, width, height, nowMs = 0,
   const f = (height * camera.projectionMatrix.elements[5]) / 2
   const near = camera.near ?? 0.1
   const far = camera.far ?? 5000
-  const lang = zh ? 'zh-HK' : 'en'
+  const lang = resolveHudLang(zh)
   const out = []
 
   for (const p of players) {
@@ -671,7 +703,7 @@ export function collectOverheadEmotes(players, camera, width, height, nowMs = 0,
  */
 export function drawOverheadEmotes(g, emotes, width, height, now = 0, zh = false) {
   if (!Array.isArray(emotes) || emotes.length === 0) return 0
-  const lang = zh ? 'zh-HK' : 'en'
+  const lang = resolveHudLang(zh)
   let count = 0
 
   for (const entry of emotes) {

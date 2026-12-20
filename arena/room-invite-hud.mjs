@@ -2,7 +2,7 @@ import {canNativeShare, resolveShareTarget, shareOrCopyInvite} from './invite.mj
 import {radarLayout} from './hud.mjs'
 
 // Live 2026 iOS Liquid Glass 1-click "Copy Invite Link / Challenge Friend" HUD capsule.
-export function createRoomInviteHud({root, getRoomMeta, onToast, t, analytics}) {
+export function createRoomInviteHud({root, getRoomMeta, getSafeInsets, onToast, t, analytics}) {
   if (!root) {
     return {sync() {}, copy: async () => ({ok: false}), hide() {}}
   }
@@ -18,18 +18,20 @@ export function createRoomInviteHud({root, getRoomMeta, onToast, t, analytics}) 
     const h = Math.max(1, window.innerHeight || 800)
     const touch = document.documentElement.classList.contains('pilot-touch')
     const pad = Math.round(Math.min(52, Math.max(12, Math.min(h, w) * 0.037)))
-    const safe = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0
+    const insets = typeof getSafeInsets === 'function' ? getSafeInsets() : null
+    const safeTop = Number.isFinite(insets?.top) ? insets.top : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0)
+    const safeRight = Number.isFinite(insets?.right) ? insets.right : 0
     if (touch || w < 860) {
       root.dataset.placement = 'compact'
-      root.style.top = (Math.max(48, pad + 32) + safe) + 'px'
+      root.style.top = (Math.max(48, pad + 32) + safeTop) + 'px'
       root.style.right = ''
       return
     }
-    const {rX, radius} = radarLayout(w, h, pad, safe, false, true, null)
+    const {rX, radius} = radarLayout(w, h, pad, safeTop, false, true, null, safeRight)
     const radarLeft = rX - radius
-    const rightOffset = Math.max(pad, Math.round(w - radarLeft + 12))
+    const rightOffset = Math.max(pad + safeRight, Math.round(w - radarLeft + 12))
     root.dataset.placement = 'desktop'
-    root.style.top = (pad + safe) + 'px'
+    root.style.top = (pad + safeTop) + 'px'
     root.style.right = rightOffset + 'px'
   }
 
