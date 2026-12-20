@@ -174,7 +174,12 @@ export function rigOptics(scene){
       epoch++
     }
     Object.assign(actor,reader)
-    const t=T.MathUtils.clamp(cue.time,0,actor.clips[clip].duration)
+    const action=actor.clips?.[clip]
+    if(!action){
+      strokes.draw('',0)
+      return
+    }
+    const t=T.MathUtils.clamp(cue.time,0,action.duration)
     strokes.prepare(clip,t,edits)
     actor.nodes=nodes
     strokes.draw(clip,t)
