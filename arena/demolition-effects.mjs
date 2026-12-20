@@ -22,6 +22,8 @@ export function demolitionEffects(scene,released){
   const failures=new Map()
   const directIds=new Set()
   const plumes=[]
+  const impulsePool=Array.from({length:24},()=>({kind:'impact',x:0,y:0,z:0,mass:0,speed:0}))
+  const impulses=[]
   const dust=dustClouds(scene,mesh.uniforms)
   const contacts=debrisContacts(dust,stones,glass)
   const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
@@ -174,6 +176,14 @@ export function demolitionEffects(scene,released){
       r*.53*Math.sin(a),r,1.39+seed(key+2),.88,0,0)
   }
 
+  function emitImpulse(kind,x,y,z,mass,speed){
+    if(impulses.length>=impulsePool.length)return
+    if(!Number.isFinite(x+y+z+mass+speed)||mass<=0)return
+    const slot=impulsePool[impulses.length]
+    slot.kind=kind;slot.x=x;slot.y=y;slot.z=z;slot.mass=mass;slot.speed=speed
+    impulses.push(slot)
+  }
+
   function land(b,speed,impact){
     if(b.tower){
       first.set(impact.x,b.floor+.21,impact.z)
@@ -185,6 +195,7 @@ export function demolitionEffects(scene,released){
       spray(stones,amount,b.key+91,Math.min(8,b.size.x*.4),1.46,0,false,0,momentum)
       if(b.skin>=5)spray(glass,amount,b.key+371,Math.min(6,b.size.z*.4),1.15,0,false,0,momentum)
       collapseDust(dust,b,impact,speed)
+      emitImpulse('impact',impact.x,b.floor,impact.z,b.size.x*b.size.y*b.size.z,speed)
       return
     }
     const r=Math.min(4,.22*Math.max(b.size.x,b.size.y)+.061*speed)
@@ -379,9 +390,13 @@ export function demolitionEffects(scene,released){
     const chips=Math.max(2,Math.round(8*weight))
     spray(stones,chips,key+211,Math.min(1.6,above.w*.35),.42,.04,true,0,undefined,.55)
     if(above.glass)spray(glass,Math.round(chips*1.3),key+419,Math.min(1.8,above.w*.38),.48,.05,true)
+    const layer=Math.floor((c.id-g.base)/g.stride)
+    const mass=g.cw*g.nx*g.cd*g.nz*g.ch*Math.max(1,g.ny-layer-1)
+    emitImpulse('strain',above.x,baseY,above.z,mass,0)
   }
 
   function update(state,events,me,dt,clock,camera,inside=false,weather,motion=false){
+    impulses.length=0
     if(!state)return clear()
     if(motion&&!reduced)clear()
     reduced=motion
@@ -481,6 +496,8 @@ export function demolitionEffects(scene,released){
         const release=topple(towers,first,last,rows,quality,cells)
         if(release&&!reduced&&camera.position.distanceTo(first)<=240){
           baseRupture(release,first.building*503+first.id)
+          const height=release.layers*first.h
+          emitImpulse('yield',release.x,release.y,release.z,release.width*release.depth*height,Math.min(18,1.5+.18*height))
         }
         if(!eventCount&&left>0){
           const distance=camera.position.distanceTo(first)
@@ -542,6 +559,7 @@ export function demolitionEffects(scene,released){
     prevRows=null
     prevTime=null
     plumes.length=0
+    impulses.length=0
     contacts.clear()
     dust.clear()
   }
@@ -550,5 +568,5 @@ export function demolitionEffects(scene,released){
     dust.dispose()
   }
   function setQuality(q){quality=q}
-  return {setQuality,update,clear,dispose,splashes:contacts.splashes}
+  return {setQuality,update,clear,dispose,splashes:contacts.splashes,impulses}
 }

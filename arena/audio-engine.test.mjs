@@ -5,6 +5,7 @@ import { cues, flyby, hearing, passing } from './audio-cues.mjs'
 import { peakLimit, shoulder, softStop } from './audio-headroom.mjs'
 import { mixer, spaceAt } from './audio-mix.mjs'
 import { airflow, patchNames, sampleRate, synth } from './audio-patches.mjs'
+import { collapseAudioParams } from './audio-collapse.mjs'
 import { arsenal } from './arsenal.mjs'
 import { applyDamage, firstStructure } from './destruction.mjs'
 
@@ -483,7 +484,8 @@ test('mixer enforces fixed voice budgets, schedules focus at contact onset, and 
   const budgets = [
     ['result', 'won', 1], ['ui', 'lock', 4], ['charge', 'prime8', 1],
     ['pilot', 'shot', 11], ['contact', 'confirm', 5], ['finish', 'down', 3],
-    ['surface', 'spall', 6], ['field', 'shot', 12], ['incoming', 'shot', 17]
+    ['surface', 'spall', 6], ['field', 'shot', 12], ['incoming', 'shot', 17],
+    ['collapse', 'collapseImpact', 4]
   ]
   for (const [lane, name, cap] of budgets) {
     context.currentTime += 5
@@ -570,4 +572,121 @@ test('softStop and shoulder preserve the -1 dBFS peak ceiling and dry contact he
   assert.ok((compressedBed + dryPeak) * input.gain.value < 1)
   assert.ok(shoulder(compressedBed + dryPeak) > shoulder(compressedBed))
   assert.ok(shoulder(compressedBed + dryPeak) <= peakLimit)
+})
+
+test('structural collapse voices are spectrally distinct, deterministic, spatialized and mass/distance scaled', () => {
+  const names = ['collapseStrain', 'collapseYield', 'collapseImpact']
+  for (const name of names) {
+    const a = synth(name), b = synth(name)
+    assert.deepEqual(a, b, name)
+    let peak = 0
+    for (const v of a) {
+      assert.ok(Number.isFinite(v), name)
+      peak = Math.max(peak, Math.abs(v))
+    }
+    assert.ok(peak > .2 && peak <= 1, name)
+    assert.ok(Math.abs(a[0]) < 1e-6 && Math.abs(a.at(-1)) < 1e-6, name)
+  }
+
+  // Phase 0 strain is mid/high steel-creak & crackle; Phase 1 yield and Phase 3 impact are low/sub seismic roars.
+  const strainSpec = bandEnergy(synth('collapseStrain'))
+  const yieldSpec = bandEnergy(synth('collapseYield'))
+  const impactSpec = bandEnergy(synth('collapseImpact'))
+  assert.ok(strainSpec.tilt > yieldSpec.tilt * 1.8, 'strain must sit brighter/more metallic than yield shear roar')
+  assert.ok(strainSpec.tilt > impactSpec.tilt * 1.8, 'strain must sit brighter/more metallic than seismic impact')
+  assert.ok(synth('collapseImpact').length > synth('collapseYield').length)
+  assert.ok(synth('collapseYield').length > synth('collapseStrain').length)
+
+  // Distance attenuation, mass scaling, and speed scaling.
+  const ifcNear = collapseAudioParams({ kind: 'impact', mass: 18320, speed: 34 }, 60)
+  const ifcFar = collapseAudioParams({ kind: 'impact', mass: 18320, speed: 34 }, 180)
+  const ifcSlow = collapseAudioParams({ kind: 'impact', mass: 18320, speed: 6 }, 60)
+  const shedNear = collapseAudioParams({ kind: 'impact', mass: 15, speed: 8 }, 60)
+  const shedFar = collapseAudioParams({ kind: 'impact', mass: 15, speed: 8 }, 180)
+  assert.ok(ifcNear && ifcFar && ifcSlow && shedNear)
+  assert.ok(ifcNear.gain > ifcFar.gain && ifcNear.gain <= .56)
+  assert.ok(ifcNear.gain > ifcSlow.gain)
+  assert.ok(ifcNear.gain > shedNear.gain * 3)
+  assert.ok(ifcNear.pitch < shedNear.pitch, 'larger structural mass must resonate at lower pitch')
+  assert.ok(ifcFar.delay > ifcNear.delay)
+  assert.equal(shedFar, null, 'tiny distant shed below audible floor must not waste a WebAudio voice')
+
+  // Spatial pan and empty-events Phase 3 delivery through cues().
+  const calls = []
+  const me = { x: 0, y: 10, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, id: 0, team: 0, target: -1, hp: 400, maxHp: 400, weapon: 2, sp: 50 }
+  const state = { players: [me], time: 0, winner: null }
+  const conduct = cues({
+    play(name, gain, pan, pitch, lane, delay) {
+      calls.push({ name, gain, pan, pitch, lane, delay })
+      return true
+    },
+    stopCharge() {},
+    ambience() {}
+  })
+  conduct(state, [], me, 1 / 60, 0, null, null, false, null, null)
+  calls.length = 0
+
+  // Even when server events === [], collapse impulses still emit spatialized voices.
+  conduct(state, [], me, 1 / 60, 1.0, null, null, false, null, [
+    { kind: 'strain', x: -45, y: 10, z: 0, mass: 12000, speed: 0 },
+    { kind: 'yield', x: 50, y: 0, z: 0, mass: 16000, speed: 12 },
+    { kind: 'impact', x: -60, y: 0, z: 0, mass: 18320, speed: 34 }
+  ])
+  assert.deepEqual(calls.map(c => c.name), ['collapseImpact', 'collapseYield', 'collapseStrain'])
+  assert.ok(calls.every(c => c.lane === 'collapse' && c.gain > 0 && c.gain <= .56))
+  assert.ok(calls[0].pan < 0 && calls[1].pan > 0 && calls[2].pan < 0)
+
+  // Flipping camera right axis reverses stereo pan.
+  calls.length = 0
+  conduct(state, [], me, 1 / 60, 2.0, { matrixWorld: { elements: [-1, 0, 0] } }, null, false, null, [
+    { kind: 'impact', x: -60, y: 0, z: 0, mass: 18320, speed: 34 }
+  ])
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0].pan > 0)
+})
+
+test('collapse audio rate-limits bursts and caps polyphony under 4 simultaneous collapsing towers', () => {
+  const { context, sources } = mockAudioContext()
+  const mix = mixer(context)
+  const conduct = cues(mix)
+  const me = { x: 0, y: 15, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, id: 0, team: 0, target: -1, hp: 400, maxHp: 400, weapon: 2, sp: 50 }
+  const state = { players: [me], time: 0, winner: null }
+  conduct(state, [], me, 1 / 60, 0, null, null, false, null, null)
+  sources.length = 0
+
+  // 4 simultaneous nearby skyscrapers emitting strain + yield + rapid multi-tier impacts.
+  const fourTowers = [
+    { kind: 'strain', x: 30, y: 10, z: 10, mass: 18000, speed: 0 },
+    { kind: 'strain', x: -35, y: 10, z: -12, mass: 15000, speed: 0 },
+    { kind: 'yield', x: 30, y: 0, z: 10, mass: 18000, speed: 14 },
+    { kind: 'yield', x: -35, y: 0, z: -12, mass: 15000, speed: 12 },
+    { kind: 'yield', x: 25, y: 0, z: -30, mass: 14000, speed: 11 },
+    { kind: 'yield', x: -28, y: 0, z: 32, mass: 20000, speed: 15 },
+    { kind: 'impact', x: 30, y: 0, z: 10, mass: 2400, speed: 28 },
+    { kind: 'impact', x: -35, y: 0, z: -12, mass: 2200, speed: 31 },
+    { kind: 'impact', x: 25, y: 0, z: -30, mass: 2100, speed: 34 },
+    { kind: 'impact', x: -28, y: 0, z: 32, mass: 2600, speed: 36 }
+  ]
+
+  // Fire across 10 consecutive frames (~0.16s total): polyphony must never exceed 4 WebAudio nodes!
+  for (let f = 1; f <= 10; f++) {
+    const t = f * 0.02
+    context.currentTime = t
+    state.time = t
+    conduct(state, [], me, 0.02, t, null, null, false, null, fourTowers)
+  }
+  // At most 4 concurrent collapse voices can be active in the 4-slot collapse pool.
+  assert.ok(sources.length >= 3 && sources.length <= 4, `expected 3-4 capped collapse sources, got ${sources.length}`)
+  for (const s of sources) {
+    assert.ok(s.buffer && s.buffer.length > 0 && Number.isFinite(s.when) && s.duration > 0.75)
+  }
+
+  // Once the 4 tails finish, the pool recovers cleanly for subsequent collapses.
+  context.currentTime = 6.0
+  state.time = 6.0
+  const before = sources.length
+  conduct(state, [], me, 1 / 60, 6.0, null, null, false, null, [
+    { kind: 'impact', x: 40, y: 0, z: 0, mass: 18320, speed: 32 }
+  ])
+  assert.equal(sources.length, before + 1)
 })

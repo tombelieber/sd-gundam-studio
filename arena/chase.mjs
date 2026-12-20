@@ -2,6 +2,7 @@ import * as T from 'three'
 import {cameraLead} from './camera-lead.mjs'
 import {blocked,obstruction,floorAt} from './map.mjs'
 import {createSniperOptics} from './sniper-scope.mjs'
+import {createCollapseShake} from './collapse-feel.mjs'
 
 const {damp,clamp}=T.MathUtils
 const SHOT_KICK={5:.19,7:.26,8:.29}
@@ -56,6 +57,7 @@ export function chase(camera){
   const limit=cameraLead()
   const up=new T.Vector3(0,1,0),flip=new T.Vector3()
   const recoil=pulse(15,110),rollKick=pulse(16,110)
+  const collapseShake=createCollapseShake()
   let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0
   let near=0,release=0,zero=0,prior=0
   const optics=createSniperOptics()
@@ -63,6 +65,7 @@ export function chase(camera){
   const reset=()=>{
     near=release=zero=prior=zoom=shock=roll=strike=0
     recoil.reset();rollKick.reset()
+    collapseShake.reset()
     optics.reset()
     scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
     dist=side=1;fov=54
@@ -77,6 +80,7 @@ export function chase(camera){
     const shift=me.hp===0?0:me.dashing?(state.airspace?accel:1):accel*.44
     if(reduced){
       recoil.reset();rollKick.reset()
+      collapseShake.reset()
       strike=shock=0
     }else{
       let burst=false
@@ -84,6 +88,7 @@ export function chase(camera){
         if(e.id===me.id){
           if(e.type==='spawn'){
             recoil.reset();rollKick.reset()
+            collapseShake.reset()
             strike=shock=0;burst=false
             continue
           }
@@ -112,6 +117,7 @@ export function chase(camera){
     shock=Math.max(0,shock-step)
     const kick=reduced?0:recoil.step(step)
     const twist=reduced?0:rollKick.step(step)
+    const quake=collapseShake.step(step,reduced)
     const portrait=camera.aspect<.92
     const inside=(cockpit||scopedView)&&me.hp>0
     const combat=(!state.flight||state.pvp)&&me.hp>0
@@ -135,8 +141,10 @@ export function chase(camera){
       camera.lookAt(target.copy(pivot).add(forward))
       if(!reduced){
         const rScale=scopedView?Math.max(.22,scopeState.fov/54):1
-        camera.rotateX((kick*.048+shock*.024*Math.cos(t*92))*rScale)
-        camera.rotateZ((twist+shock*.036*Math.sin(t*78))*rScale)
+        if(quake.joltY)camera.position.y+=quake.joltY*.45*rScale
+        camera.rotateX((kick*.048+shock*.024*Math.cos(t*92)+quake.pitch)*rScale)
+        if(quake.yaw)camera.rotateY(quake.yaw*rScale)
+        camera.rotateZ((twist+shock*.036*Math.sin(t*78)+quake.roll)*rScale)
       }
       camera.updateMatrixWorld()
       return true
@@ -205,6 +213,7 @@ export function chase(camera){
     dist=Math.min(damp(dist,1,7,dt),Math.max(.035,hit-.013))
     camera.position.lerpVectors(pivot,eye,dist)
     if(shock)camera.position.addScaledVector(right,shock*.6*Math.sin(113*t)).addScaledVector(up,shock*.4*Math.cos(99*t))
+    if(!reduced&&quake.joltY)camera.position.y+=quake.joltY
     // Passing under the nose drops a close subject from the aim cone.
     // Ease only the vacant sight line, in inverse distance to keep the
     // view change even. A live subject or a lock takes over immediately.
@@ -221,7 +230,11 @@ export function chase(camera){
     camera.lookAt(target)
     const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)
     roll=damp(roll,reduced?0:-.047*bank,7,dt)
-    camera.rotateZ(roll+twist+strike*.023*Math.sin(t*78))
+    if(!reduced&&quake.active){
+      camera.rotateX(quake.pitch)
+      camera.rotateY(quake.yaw)
+    }
+    camera.rotateZ(roll+twist+strike*.023*Math.sin(t*78)+(reduced?0:quake.roll))
     camera.updateMatrixWorld()
     return dist*behind<2.45
   }
@@ -231,6 +244,8 @@ export function chase(camera){
     get scope(){return scopeState},
     stepScopeZoom(delta){return optics.stepZoom(delta)},
     cycleScopeZoom(){return optics.cycleZoom()},
+    ingestCollapse(impulses,origin,reduced=false){return collapseShake.ingest(impulses,origin,reduced)},
+    resetCollapse(){collapseShake.reset()},
     toggle(){cockpit=!cockpit;reset();return cockpit},
     cycle(){if(!cockpit)view=(view+1)%3;cockpit=false;reset();return view}
   }

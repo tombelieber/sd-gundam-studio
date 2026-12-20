@@ -1,4 +1,5 @@
 import { contacts, guardSide, impact, incomingHit, muzzle } from './audio-weapons.mjs'
+import { collapseAudioParams } from './audio-collapse.mjs'
 import { arsenal } from './arsenal.mjs'
 import { blocked, groundAt } from './map.mjs'
 import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
@@ -73,6 +74,40 @@ export function cues(mix) {
   let lastDash = -Infinity, lastContactBlocked = false
   let winding = 0, windingUntil = 0, lastRound = -1, roundSeq
   const drift = amount => 1 + amount * (Math.random() * 2 - 1)
+  const collapseBest = {
+    strain: { patch: '', key: '', gap: 0, gain: 0, pan: 0, pitch: 1, delay: 0 },
+    yield: { patch: '', key: '', gap: 0, gain: 0, pan: 0, pitch: 1, delay: 0 },
+    impact: { patch: '', key: '', gap: 0, gain: 0, pan: 0, pitch: 1, delay: 0 }
+  }
+  const collapseProbe = { patch: '', key: '', gap: 0, gain: 0, pitch: 1, delay: 0 }
+  const collapsePhases = ['impact', 'yield', 'strain']
+
+  function collapse(impulses, me, camera) {
+    if (!impulses?.length) return
+    collapseBest.strain.gain = 0
+    collapseBest.yield.gain = 0
+    collapseBest.impact.gain = 0
+    for (let i = 0; i < impulses.length; i++) {
+      const imp = impulses[i]
+      const slot = collapseBest[imp?.kind]
+      if (!slot) continue
+      const { pan, distance } = hearing(imp, me, camera)
+      const cue = collapseAudioParams(imp, distance, collapseProbe)
+      if (!cue || cue.gain <= slot.gain) continue
+      slot.patch = cue.patch
+      slot.key = cue.key
+      slot.gap = cue.gap
+      slot.gain = cue.gain
+      slot.pan = pan
+      slot.pitch = cue.pitch
+      slot.delay = cue.delay
+    }
+    for (let i = 0; i < collapsePhases.length; i++) {
+      const slot = collapseBest[collapsePhases[i]]
+      if (slot.gain <= 0) continue
+      sound(slot.patch, slot.gain, slot.gap, slot.pan, slot.pitch * drift(.045), 'collapse', slot.key, slot.delay)
+    }
+  }
 
   function sound(name, gain, gap, pan = 0, pitch = 1, lane = 'ui', key = name, delay = 0, hidden = false, preview) {
     if (now < (due.get(key) ?? -1)) return
@@ -284,7 +319,7 @@ export function cues(mix) {
     }
   }
 
-  return (state, events, me, dt, t, camera, weather, inside = false, scopeCues = null) => {
+  return (state, events, me, dt, t, camera, weather, inside = false, scopeCues = null, collapseImpulses = null) => {
     mix.listener?.(me, camera, damage(state), inside)
     const time = Number.isFinite(t) ? t : now + dt
     if (time < now) {
@@ -326,6 +361,7 @@ export function cues(mix) {
       return
     }
     status(state, me)
+    collapse(collapseImpulses, me, camera)
     if (!events?.length) return
     const volley = contacts(events, me.id)
     if (winding && (volley.fired || events.some(e =>
