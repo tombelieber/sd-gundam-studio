@@ -43,10 +43,10 @@ export function input(canvas, callbacks = {}) {
   const events = new AbortController()
   const {signal} = events
   let active = false, locked = false, requesting = false, dragging = false
-  let commOpen = false, overlayOpen = false, suppressMenuUnlock = false
-  const pollPad = () => active && !state.chatOpen && !overlayOpen && document.hasFocus() ? gamepad() : null
+  let commOpen = false, overlayOpen = false, scoreInteractive = false, suppressMenuUnlock = false
+  const pollPad = () => active && !state.chatOpen && !overlayOpen && !scoreInteractive && document.hasFocus() ? gamepad() : null
   const state = pilotState({...callbacks, pollPad})
-  const touch = touchControls(canvas, state, signal)
+  const touch = touchControls(canvas, state, signal, {onScoreToggle: callbacks.onScoreToggle})
   const old = {cursor: canvas.style.cursor, touchAction: canvas.style.touchAction}
   let lastWheel = -Infinity
   function release() {
@@ -55,6 +55,7 @@ export function input(canvas, callbacks = {}) {
     dragging = false
     commOpen = false
     overlayOpen = false
+    scoreInteractive = false
     suppressMenuUnlock = false
     lastWheel = -Infinity
   }
@@ -87,8 +88,20 @@ export function input(canvas, callbacks = {}) {
       exitLockQuietly()
     }
   }
+  function setScoreInteractive(open) {
+    const next = !!open
+    scoreInteractive = next
+    state.setScoreInteractive(next)
+    touch.setScoreActive?.(next)
+    if (next) {
+      commOpen = false
+      dragging = false
+      touch.clear(true)
+      exitLockQuietly()
+    }
+  }
   function relock() {
-    if (active && !state.chatOpen && !overlayOpen &&
+    if (active && !state.chatOpen && !overlayOpen && !scoreInteractive &&
         typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) {
       request()
     }
@@ -111,7 +124,7 @@ export function input(canvas, callbacks = {}) {
     locked = document.pointerLockElement === canvas
     if (locked && !active) document.exitPointerLock()
     if (!locked && active && hadLock) {
-      const quiet = suppressMenuUnlock || state.chatOpen || overlayOpen
+      const quiet = suppressMenuUnlock || state.chatOpen || overlayOpen || scoreInteractive
       suppressMenuUnlock = false
       if (quiet) {
         dragging = false
@@ -151,15 +164,23 @@ export function input(canvas, callbacks = {}) {
     if (document.hidden) blur()
   }, {signal})
 
-  installGameModeGuards({canvas, isActive: () => active && !state.chatOpen && !overlayOpen, signal})
+  installGameModeGuards({canvas, isActive: () => active && !state.chatOpen && !overlayOpen && !scoreInteractive, signal})
+  // Never spawn a native browser context menu during Hold Tab + RMB or while interactive scoreboard is open.
+  document.addEventListener('contextmenu', e => {
+    if (active && (scoreInteractive || state.scoreHeld)) e.preventDefault()
+  }, {signal})
 
   // Mouse events report secondary button changes while primary is still
   // held. A pointerdown-only handler would lose lock + fire combinations.
   canvas.addEventListener('mousedown', e => {
-    if (!active || state.chatOpen || overlayOpen || e.sourceCapabilities?.firesTouchEvents || e.button > 2) return
+    if (!active || state.chatOpen || overlayOpen || scoreInteractive || e.sourceCapabilities?.firesTouchEvents || e.button > 2) return
     e.preventDefault()
     if (commOpen) {
       if (e.button === 0) callbacks.onCommConfirm?.()
+      return
+    }
+    if (e.button === 2 && state.scoreHeld) {
+      state.action('mouse2', 'lock', true)
       return
     }
     if (e.button === 1) {
@@ -171,13 +192,19 @@ export function input(canvas, callbacks = {}) {
     state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', true)
     request()
   }, {signal})
+  window.addEventListener('mousedown', e => {
+    if (!active || state.chatOpen || overlayOpen || scoreInteractive || e.button !== 2 || !state.scoreHeld) return
+    if (e.target === canvas) return
+    e.preventDefault()
+    state.action('mouse2', 'lock', true)
+  }, {signal})
   window.addEventListener('mouseup', e => {
     if (!active || e.button === 1 || e.button > 2) return
     state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', false)
     dragging = !!(e.buttons & 3)
   }, {signal})
   document.addEventListener('mousemove', e => {
-    if (!active || state.chatOpen || overlayOpen || !document.hasFocus() || e.sourceCapabilities?.firesTouchEvents) return
+    if (!active || state.chatOpen || overlayOpen || scoreInteractive || !document.hasFocus() || e.sourceCapabilities?.firesTouchEvents) return
     if (commOpen) {
       if (locked || dragging || e.movementX || e.movementY) callbacks.onCommMove?.(e.movementX, e.movementY, e)
       return
@@ -193,7 +220,7 @@ export function input(canvas, callbacks = {}) {
   }, {signal})
   canvas.addEventListener('wheel', e => {
     // A trackpad pinch also carries ctrlKey, without a physical dive key.
-    if (!active || state.chatOpen || overlayOpen || commOpen || e.metaKey || !e.deltaY) return
+    if (!active || state.chatOpen || overlayOpen || scoreInteractive || commOpen || e.metaKey || !e.deltaY) return
     e.preventDefault()
     if (e.ctrlKey && !state.controlDown) return
     if (e.timeStamp - lastWheel < 85) return
@@ -233,7 +260,7 @@ export function input(canvas, callbacks = {}) {
   }
   return {
     sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
-    setChatOpen, setCommOpen, setOverlayOpen, relock,
+    setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, relock,
     get bank() { return state.bank },
     get cover() { return state.cover },
     get passiveShield() { return state.passiveShield },
@@ -241,6 +268,8 @@ export function input(canvas, callbacks = {}) {
     get locked() { return active && locked },
     get chatOpen() { return state.chatOpen },
     get commOpen() { return commOpen || state.commOpen },
+    get scoreHeld() { return state.scoreHeld },
+    get scoreInteractive() { return scoreInteractive },
     get sensitivity() { return state.sensitivity },
     set sensitivity(v) { state.sensitivity = v },
     get aimScale() { return state.aimScale },

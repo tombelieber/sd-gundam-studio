@@ -43,7 +43,7 @@ function button(id) {
   return `<button type="button" tabindex="-1" data-action="${id}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${tag ? '<span>' + tag + '</span>' : ''}</button>`
 }
 
-export function touchControls(canvas, state, signal) {
+export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
   const hud = document.createElement('div')
   hud.className = 'pilot-controls'
   hud.hidden = true
@@ -74,6 +74,12 @@ export function touchControls(canvas, state, signal) {
   function press({el, name, id}) {
     if (name === 'lock' || name === 'guard') {
       toggle(name, el.getAttribute('aria-pressed') !== 'true')
+    } else if (name === 'score') {
+      if (onScoreToggle) {
+        onScoreToggle()
+      } else {
+        toggle(name, el.getAttribute('aria-pressed') !== 'true')
+      }
     } else {
       if (name === 'stow') toggle('guard', false)
       el.classList.add('lit')
@@ -81,7 +87,7 @@ export function touchControls(canvas, state, signal) {
     }
   }
   function release({el, name, id}) {
-    if (!name || name === 'lock' || name === 'guard') return
+    if (!name || name === 'lock' || name === 'guard' || name === 'score') return
     state.action(id, name, false)
     el.classList.remove('lit')
   }
@@ -160,7 +166,10 @@ export function touchControls(canvas, state, signal) {
     if (!el) return
     const key = el.dataset.action
     if (waiting && !isWaitAllowed(key)) return
-    if (key === 'score') return toggle(key, el.getAttribute('aria-pressed') !== 'true')
+    if (key === 'score') {
+      if (onScoreToggle) return onScoreToggle()
+      return toggle(key, el.getAttribute('aria-pressed') !== 'true')
+    }
     const p = {el, name: Number(key) || key, id: 'activate'}
     press(p)
     release(p)
@@ -197,14 +206,17 @@ export function touchControls(canvas, state, signal) {
       button.setAttribute('aria-pressed', String(id === selected))
     })
   }
-  function clear() {
+  function clear(keepScore = false) {
     for (const pointerId of pointers.keys()) up({pointerId})
     toggle('lock', false)
     toggle('guard', false)
-    toggle('score', false)
+    if (!keepScore) toggle('score', false)
+  }
+  function setScoreActive(open) {
+    keys.score?.setAttribute('aria-pressed', String(!!open))
   }
   return {
-    sync, clear, redeploy,
+    sync, clear, redeploy, setScoreActive,
     show(flight, pvp, online = false) {
       hud.classList.toggle('pilot-pvp', !!pvp)
       hud.classList.toggle('pilot-free', flight)

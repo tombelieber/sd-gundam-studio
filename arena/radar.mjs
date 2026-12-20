@@ -993,14 +993,38 @@ export function radar() {
     // Draw contacts (allies/neutrals first, then glowing red enemy spots on top!)
     const enemyR = layout.compact ? 4.4 : 5.0
     const allyR = layout.compact ? 3.5 : 4.0
+    const focusId = Number.isInteger(mapZoom?.focusedPilotId) ? mapZoom.focusedPilotId : null
     let labeledEnemies = 0
     for (let i = 0; i < contacts.inside.length; i++) {
       const item = contacts.inside[i]
+      const isFocused = focusId !== null && item.p.id === focusId
       drawContactBlip(ctx, item, item.sx, item.sy, item.hostile ? enemyR : allyR, now, reduced, true)
 
-      // Show crisp callsign + distance tags for closest enemies (or zoomed in >= 2.1x)
+      if (isFocused) {
+        const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(now * 5.2)
+        const ringR = (item.hostile ? enemyR : allyR) + 7 + pulse * 4
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(item.sx, item.sy, ringR, 0, Math.PI * 2)
+        ctx.strokeStyle = item.hostile ? 'rgba(255, 214, 102, 0.92)' : 'rgba(110, 242, 255, 0.95)'
+        ctx.lineWidth = 2
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(item.sx, item.sy, ringR + 5, 0, Math.PI * 2)
+        ctx.strokeStyle = item.hostile ? 'rgba(255, 110, 96, 0.42)' : 'rgba(110, 242, 255, 0.34)'
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // Show crisp callsign + distance tags for focused pilot, closest enemies, or zoomed in >= 2.1x
       const isTopEnemy = item.hostile && (contacts.inside.length - i <= 5 || viewport.zoom >= 2.1 || item.locked)
-      if (isTopEnemy && labeledEnemies < 10) {
+      if (isFocused) {
+        const call = item.p.name ? String(item.p.name).slice(0, 14) : (zh ? '機師' : 'PILOT')
+        const tag = `${call} · ${item.distMeters}m`
+        const ty = item.sy + (item.elevation < 0 ? 22 : 16)
+        type(ctx, tag, item.sx, ty, 10.5, gold, 'center', 148)
+      } else if (isTopEnemy && labeledEnemies < 10) {
         labeledEnemies++
         const call = item.p.name ? String(item.p.name).slice(0, 12) : (zh ? '敵機' : 'HOSTILE')
         const tag = `${call} · ${item.distMeters}m`

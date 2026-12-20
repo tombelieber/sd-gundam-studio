@@ -579,9 +579,22 @@ export function createRoomChat(root, {
     statusBar.hidden = false
   }
 
-  function open() {
+  function applyPrefill(prefillText) {
+    if (typeof prefillText !== 'string' || !prefillText.length) return false
+    // Strip control chars while preserving intentional trailing spaces (e.g. '@Pilot ').
+    // eslint-disable-next-line no-control-regex
+    const clean = prefillText.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, maxLength)
+    if (!clean.trim()) return false
+    input.value = clean
+    const end = clean.length
+    input.setSelectionRange?.(end, end)
+    return true
+  }
+
+  function open(prefillText) {
     if (!visible) return false
     if (opened) {
+      applyPrefill(prefillText)
       input.focus?.({preventScroll: true})
       return true
     }
@@ -591,8 +604,13 @@ export function createRoomChat(root, {
     host.classList.add('is-open')
     form.hidden = false
     hint.hidden = false
+    const filled = applyPrefill(prefillText)
     onOpenChange?.(true)
     input.focus?.({preventScroll: true})
+    if (filled) {
+      const end = input.value.length
+      input.setSelectionRange?.(end, end)
+    }
     scrollToBottom()
     return true
   }

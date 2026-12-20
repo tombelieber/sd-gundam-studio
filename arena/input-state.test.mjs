@@ -345,3 +345,249 @@ test('input() suppresses gameplay keys when activeElement is a text input, exits
   ctrl.setOverlayOpen(false)
   ctrl.dispose()
 })
+
+test('pilotState Hold Tab peek vs Hold Tab + RMB interactive mode suppresses lock/combat and closes on Tab or Esc without onMenu', () => {
+  const scores = []
+  let interacts = 0, closes = 0, menus = 0, chats = 0, comms = 0
+  const c = pilotState({
+    onScore: show => scores.push(show),
+    onScoreInteract: () => interacts++,
+    onScoreClose: () => closes++,
+    onMenu: () => menus++,
+    onChat: () => chats++,
+    onComm: () => comms++
+  })
+
+  // 1. Instant Hold Tab peek -> releases cleanly on keyup
+  assert.equal(c.key('Tab', true, 10), true)
+  assert.equal(c.scoreHeld, true)
+  assert.equal(c.scoreInteractive, false)
+  assert.deepEqual(scores, [true])
+  assert.equal(c.key('Tab', false, 50), true)
+  assert.equal(c.scoreHeld, false)
+  assert.deepEqual(scores, [true, false])
+
+  // 2. Hold Tab + RMB triggers onScoreInteract WITHOUT engaging lock-on / sniper scope
+  c.key('KeyW', true, 80)
+  c.key('Tab', true, 100)
+  assert.equal(c.scoreHeld, true)
+  c.action('mouse2', 'lock', true)
+  assert.equal(interacts, 1)
+  assert.equal(c.lockHeld, false)
+  assert.equal(c.sample(.04).lock, false)
+
+  // 3. Entering interactive mode clears movement/fire/lock WITHOUT closing via onScore(false)
+  c.setScoreInteractive(true)
+  assert.equal(c.scoreInteractive, true)
+  assert.equal(c.scoreHeld, false)
+  assert.deepEqual(scores, [true, false, true])
+  const frozen = c.sample(.04)
+  assert.equal(frozen.mz, 0)
+  assert.equal(frozen.lock, false)
+
+  // 4. Releasing Tab while interactive keeps scoreboard open hands-free (no close fired!)
+  assert.equal(c.key('Tab', false, 140), true)
+  assert.equal(closes, 0)
+  assert.equal(c.scoreInteractive, true)
+
+  // 5. Gameplay keys are suppressed while interactive
+  for (const code of ['KeyW', 'KeyE', 'KeyQ', 'KeyF', 'KeyC', 'Enter', 'Space', 'Digit5']) {
+    assert.equal(c.key(code, true, 160), false, code)
+    assert.equal(c.key(code, false, 170), false, code)
+  }
+  assert.equal(chats, 0)
+  assert.equal(comms, 0)
+  assert.equal(menus, 0)
+  assert.equal(c.sample(.04).mz, 0)
+
+  // 6. Autorepeat Tab / Esc ignored; fresh Escape closes interactive mode WITHOUT firing onMenu
+  assert.equal(c.key('Escape', true, 180, true), true)
+  assert.equal(closes, 0)
+  assert.equal(c.key('Escape', true, 190, false), true)
+  assert.equal(closes, 1)
+  assert.equal(menus, 0)
+
+  // 7. Fresh Tab keydown also closes interactive mode cleanly
+  assert.equal(c.key('Tab', true, 200, false), true)
+  assert.equal(closes, 2)
+  c.setScoreInteractive(false)
+  // Trailing Tab keyup after closing is a clean no-op
+  c.key('Tab', false, 220)
+  assert.deepEqual(scores, [true, false, true])
+})
+
+test('input() Hold Tab keeps pointer lock, Hold Tab + RMB unlocks cursor quietly without pause menu, and Esc/Tab/touch toggle cleanly', async t => {
+  const cssHook = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default ''", shortCircuit: true}
+    }
+  })
+  t.after(() => cssHook.deregister())
+
+  const listeners = {window: new Map(), document: new Map(), canvas: new Map()}
+  const add = (bucket, type, fn) => {
+    if (!listeners[bucket].has(type)) listeners[bucket].set(type, new Set())
+    listeners[bucket].get(type).add(fn)
+  }
+  const emit = (bucket, type, event) => {
+    for (const fn of [...(listeners[bucket].get(type) ?? [])]) fn(event)
+  }
+  let lockRequests = 0
+  const canvas = {
+    style: {},
+    parentElement: {appendChild() {}},
+    addEventListener(type, fn, opts) { add('canvas', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.canvas.get(type)?.delete(fn)) },
+    requestPointerLock() {
+      lockRequests++
+      globalThis.document.pointerLockElement = canvas
+      emit('document', 'pointerlockchange', {})
+      return Promise.resolve()
+    }
+  }
+  const touchActions = ['menu','score','cycle','lens','ping','bank','1','2','3','4','swap','guard','cover','stow','lock','boost','jump','dive','fire']
+  const touchButtons = new Map()
+  const mkBtn = action => {
+    const attrs = new Map()
+    const btn = {
+      style: {}, hidden: false, textContent: '',
+      classList: {toggle() {}, add() {}, remove() {}},
+      setAttribute(k, v) { attrs.set(k, String(v)) },
+      getAttribute: k => attrs.get(k) ?? null,
+      querySelector: () => ({textContent: '', setAttribute() {}}),
+      addEventListener() {},
+      setPointerCapture() {},
+      closest: () => btn,
+      dataset: {action}
+    }
+    touchButtons.set(action, btn)
+    return btn
+  }
+  const hudListeners = new Map()
+  const mkEl = () => {
+    const el = {
+      style: {}, hidden: false, innerHTML: '', className: '',
+      classList: {toggle() {}, add() {}, remove() {}},
+      setAttribute() {}, getAttribute: () => null,
+      addEventListener(type, fn) {
+        if (!hudListeners.has(type)) hudListeners.set(type, new Set())
+        hudListeners.get(type).add(fn)
+      },
+      append() {}, appendChild() {}, remove() {},
+      querySelectorAll: () => touchActions.map(mkBtn),
+      dataset: {}
+    }
+    el.firstElementChild = {style: {}}
+    el.querySelector = () => el
+    return el
+  }
+  const prev = {window: globalThis.window, document: globalThis.document, matchMedia: globalThis.matchMedia}
+  globalThis.matchMedia = () => ({matches: true})
+  globalThis.window = {
+    addEventListener(type, fn, opts) { add('window', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.window.get(type)?.delete(fn)) },
+    getSelection: () => ({removeAllRanges() {}})
+  }
+  globalThis.document = {
+    activeElement: null,
+    pointerLockElement: null,
+    hidden: false,
+    body: {append() {}},
+    head: {append() {}},
+    documentElement: {lang: 'en', classList: {toggle() {}, add() {}, remove() {}}},
+    createElement: mkEl,
+    hasFocus: () => true,
+    addEventListener(type, fn, opts) { add('document', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.document.get(type)?.delete(fn)) },
+    exitPointerLock() {
+      globalThis.document.pointerLockElement = null
+      emit('document', 'pointerlockchange', {})
+    }
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+
+  const {input} = await import('./input.mjs')
+  const scores = []
+  let menus = 0, interacts = 0, closes = 0, toggles = 0, scopeZooms = 0
+  const ctrl = input(canvas, {
+    onMenu: () => menus++,
+    onScore: show => scores.push(show),
+    onScoreInteract: () => {
+      interacts++
+      ctrl.setScoreInteractive(true)
+    },
+    onScoreClose: () => {
+      closes++
+      ctrl.setScoreInteractive(false)
+      ctrl.relock()
+    },
+    onScoreToggle: () => toggles++,
+    onScopeZoom: d => { scopeZooms += d }
+  })
+  ctrl.activate(0, 0, 5) // Equip sniper weapon 5 to verify zero scope misfire
+  assert.equal(ctrl.locked, true)
+  const initialLockRequests = lockRequests
+
+  // 1. Hold Tab peek keeps pointer lock intact (never drops lock or triggers relock cooldown)
+  let tabPrevented = false
+  emit('window', 'keydown', {type: 'keydown', code: 'Tab', timeStamp: 10, target: canvas, preventDefault() { tabPrevented = true }})
+  assert.equal(tabPrevented, true)
+  assert.equal(ctrl.locked, true)
+  assert.equal(ctrl.scoreHeld, true)
+  assert.deepEqual(scores, [true])
+  emit('window', 'keyup', {type: 'keyup', code: 'Tab', timeStamp: 50, target: canvas, preventDefault() {}})
+  assert.equal(ctrl.locked, true)
+  assert.equal(lockRequests, initialLockRequests)
+  assert.deepEqual(scores, [true, false])
+
+  // 2. Hold Tab + RMB unlocks pointer quietly without onMenu, without lock/sniper, and blocks contextmenu
+  emit('window', 'keydown', {type: 'keydown', code: 'Tab', timeStamp: 100, target: canvas, preventDefault() {}})
+  emit('canvas', 'mousedown', {button: 2, target: canvas, preventDefault() {}})
+  assert.equal(interacts, 1)
+  assert.equal(ctrl.scoreInteractive, true)
+  assert.equal(ctrl.locked, false)
+  assert.equal(menus, 0)
+  assert.equal(ctrl.sample(.04).lock, false)
+  assert.equal(lockRequests, initialLockRequests)
+
+  // Contextmenu fired right after RMB is suppressed cleanly
+  let ctxPrevented = false
+  emit('document', 'contextmenu', {preventDefault() { ctxPrevented = true }})
+  assert.equal(ctxPrevented, true)
+
+  // Releasing Tab & RMB keeps interactive mode open
+  emit('window', 'mouseup', {button: 2, buttons: 0})
+  emit('window', 'keyup', {type: 'keyup', code: 'Tab', timeStamp: 150, target: canvas, preventDefault() {}})
+  assert.equal(ctrl.scoreInteractive, true)
+  assert.equal(ctrl.locked, false)
+
+  // Combat mouse clicks, wheel, and mousemove do not turn/fire/zoom while interactive
+  const yawBefore = ctrl.sample(.04).yaw
+  emit('canvas', 'mousedown', {button: 0, preventDefault() {}})
+  emit('document', 'mousemove', {movementX: 60, movementY: -30})
+  emit('canvas', 'wheel', {deltaY: -100, timeStamp: 250, preventDefault() {}})
+  assert.equal(ctrl.sample(.04).fire, false)
+  assert.equal(ctrl.sample(.04).yaw, yawBefore)
+  assert.equal(scopeZooms, 0)
+
+  // 3. Pressing Escape closes interactive mode and relocks without firing onMenu
+  emit('window', 'keydown', {type: 'keydown', code: 'Escape', timeStamp: 300, target: canvas, preventDefault() {}})
+  assert.equal(closes, 1)
+  assert.equal(menus, 0)
+  assert.equal(ctrl.scoreInteractive, false)
+  assert.equal(ctrl.locked, true)
+
+  // 4. Touch Room/Scoreboard button triggers onScoreToggle on pointerdown and stays open on pointerup
+  const scoreBtn = touchButtons.get('score')
+  for (const fn of hudListeners.get('pointerdown') ?? []) {
+    fn({currentTarget: scoreBtn, target: scoreBtn, pointerType: 'touch', pointerId: 7, clientX: 20, clientY: 20, preventDefault() {}})
+  }
+  for (const fn of hudListeners.get('pointerup') ?? []) {
+    fn({pointerId: 7})
+  }
+  assert.equal(toggles, 1)
+  ctrl.dispose()
+})

@@ -29,16 +29,27 @@
   pointer-events: none;
   user-select: none;
 }
+.stand-live.stand-interactive {
+  pointer-events: auto;
+  background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.62));
+}
 .stand-panel {
   width: min(100%, 860px);
+  max-height: calc(100dvh - 24px);
   margin-inline: auto;
   container-type: inline-size;
   text-shadow: 0 1px 6px rgba(2, 8, 18, 0.65);
+}
+.stand-live.stand-interactive .stand-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 .stand-live-title {display: none}
 .stand-live .stand-live-title {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 10px 14px;
@@ -61,7 +72,8 @@
 .stand-live .stand-live-title::before,
 .stand-allies::before,
 .stand-rivals::before,
-.stand-room::before {
+.stand-room::before,
+.stand-inspector::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -82,11 +94,70 @@
   pointer-events: none;
   z-index: 2;
 }
-.stand-live-title > span:last-child {letter-spacing: 0.02em; font-size: 15px}
+.stand-clock {letter-spacing: 0.02em; font-size: 15px; white-space: nowrap}
+.stand-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.stand-head-actions[hidden] {display: none}
+.stand-interact-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(93, 232, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(93, 232, 255, 0.38);
+  color: #bceeff;
+  font: 700 10.5px/1.2 -apple-system, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  white-space: nowrap;
+}
+.stand-interact-hint[data-mode="interactive"] {
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: rgba(232, 244, 255, 0.88);
+}
+.pilot-touch .stand-interact-hint {display: none}
+.stand-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 0 0 1px rgba(255, 255, 255, 0.20);
+  color: #f4fbff;
+  font: 400 20px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+}
+.stand-close-btn[hidden] {display: none}
+.stand-close-btn:hover {
+  background: rgba(255, 92, 114, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 0 0 1px rgba(255, 118, 134, 0.62);
+  color: #ffffff;
+}
+.stand-close-btn:active {transform: scale(0.93)}
+.stand-close-btn:focus-visible {outline: 2px solid #68e8ff; outline-offset: 2px}
 .stand-teams {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+.stand-live.stand-interactive .stand-teams {
+  overflow-y: auto;
+  overflow-x: hidden;
+  max-height: min(62dvh, 520px);
+  min-height: 0;
 }
 .stand-allies, .stand-room {--team: #38e8ff; --wash: rgba(56, 232, 255, 0.18)}
 .stand-rivals {--team: #ff5c72; --wash: rgba(255, 92, 114, 0.18)}
@@ -376,6 +447,28 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 .stand-table tbody tr:first-child {box-shadow: none}
+.stand-table tbody tr.stand-row-interactive {
+  cursor: pointer;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
+}
+.stand-table tbody tr.stand-row-interactive:hover {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--team, #38e8ff) 18%, rgba(255, 255, 255, 0.08)) 0%, rgba(255, 255, 255, 0.09) 62%, rgba(255, 255, 255, 0.04) 100%);
+  box-shadow:
+    inset 2px 0 0 color-mix(in srgb, var(--team, #38e8ff) 82%, #ffffff),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+}
+.stand-table tbody tr.stand-row-interactive:focus-visible {
+  outline: 2px solid #68e8ff;
+  outline-offset: -2px;
+}
+.stand-table tbody tr.stand-selected {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--team, #38e8ff) 30%, rgba(255, 255, 255, 0.10)) 0%, rgba(110, 232, 255, 0.12) 56%, rgba(255, 255, 255, 0.05) 100%);
+  box-shadow:
+    inset 3px 0 0 #70f0ff,
+    inset 0 1px 0 rgba(168, 242, 255, 0.34),
+    inset 0 -1px 0 rgba(168, 242, 255, 0.18);
+}
 .stand-table tbody tr.stand-me {
   background: linear-gradient(90deg, color-mix(in srgb, var(--team) 26%, rgba(255, 255, 255, 0.08)) 0%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.03) 100%);
   box-shadow:
@@ -383,6 +476,294 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     inset 0 -1px 0 rgba(255, 255, 255, 0.12);
 }
+.stand-table tbody tr.stand-me.stand-selected {
+  box-shadow:
+    inset 3px 0 0 #7ef4ff,
+    inset 0 1px 0 rgba(168, 242, 255, 0.42),
+    inset 0 -1px 0 rgba(168, 242, 255, 0.22);
+}
+
+/* Inline Liquid Glass Quick-Action Bar expanded beneath clicked pilot row */
+.stand-table tbody tr.stand-action-row {
+  background: linear-gradient(115deg, rgba(16, 36, 54, 0.68) 0%, rgba(10, 18, 28, 0.80) 100%);
+  box-shadow:
+    inset 3px 0 0 #70f0ff,
+    inset 0 1px 0 rgba(140, 236, 255, 0.20),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+}
+.stand-table tbody tr.stand-action-row > td.stand-action-cell,
+.stand-team-table tbody tr.stand-action-row > td.stand-action-cell,
+.stand-room-table tbody tr.stand-action-row > td.stand-action-cell,
+.stand-room-pvp .stand-room-table tbody tr.stand-action-row > td.stand-action-cell {
+  width: auto;
+  height: auto;
+  padding: 7px var(--pad);
+  text-align: left;
+  white-space: normal;
+}
+.stand-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.stand-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 5px 11px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.20);
+  color: #f4fbff;
+  font: 700 11.5px/1.2 -apple-system, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+}
+.stand-act-btn:hover {
+  background: rgba(255, 255, 255, 0.20);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 0 1px rgba(130, 236, 255, 0.56);
+  transform: translateY(-0.5px);
+}
+.stand-act-btn:active {transform: scale(0.96)}
+.stand-act-btn:focus-visible {outline: 2px solid #68e8ff; outline-offset: 2px}
+.stand-act-mention {
+  background: rgba(74, 212, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 0 0 1px rgba(96, 224, 255, 0.48);
+  color: #dff9ff;
+}
+.stand-act-mention:hover {
+  background: rgba(74, 212, 255, 0.30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(124, 238, 255, 0.78);
+}
+.stand-act-locate {
+  background: rgba(78, 230, 158, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(94, 242, 166, 0.44);
+  color: #d6ffea;
+}
+.stand-act-locate:hover {
+  background: rgba(78, 230, 158, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 0 1px rgba(116, 248, 182, 0.74);
+}
+.stand-act-wave {
+  background: rgba(255, 206, 92, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 214, 112, 0.46);
+  color: #fff2c8;
+}
+.stand-act-wave:hover {
+  background: rgba(255, 206, 92, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 0 1px rgba(255, 224, 134, 0.76);
+}
+.stand-act-icon {
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.stand-act-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Liquid Glass Player Inspection Card (hover / selected pilot telemetry) */
+.stand-inspector {
+  position: relative;
+  margin-top: 10px;
+  padding: 11px var(--pad);
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgba(20, 28, 38, 0.80) 0%, rgba(10, 13, 19, 0.88) 58%, rgba(6, 8, 12, 0.92) 100%);
+  -webkit-backdrop-filter: blur(40px) saturate(185%) brightness(1.04);
+  backdrop-filter: blur(40px) saturate(185%) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 46px rgba(0, 0, 0, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.stand-inspector[hidden] {display: none}
+.stand-insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.stand-insp-id {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.stand-insp-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.50));
+}
+.stand-insp-flag:empty {display: none}
+.stand-insp-flag-bot {font-size: 17px}
+.stand-insp-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.stand-insp-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.stand-insp-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.stand-insp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(94, 242, 166, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(94, 242, 166, 0.38);
+  color: #8cf8c2;
+  white-space: nowrap;
+}
+.stand-insp-status[data-state="ko"] {
+  background: rgba(255, 92, 114, 0.20);
+  box-shadow: inset 0 0 0 1px rgba(255, 110, 128, 0.46);
+  color: #ffb0b8;
+}
+.stand-insp-status[data-state="distant"] {
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: rgba(220, 236, 250, 0.80);
+}
+.stand-insp-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11.5px;
+  color: rgba(212, 232, 248, 0.78);
+  min-width: 0;
+}
+.stand-insp-region {
+  font-weight: 600;
+  color: rgba(236, 248, 255, 0.92);
+}
+.stand-insp-sep {opacity: 0.45}
+.stand-insp-suit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stand-insp-ping {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.stand-insp-ping-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  flex-shrink: 0;
+}
+.stand-insp-ping[data-ping-tone="good"] {color: #5ef2a6}
+.stand-insp-ping[data-ping-tone="warn"] {color: #ffd166}
+.stand-insp-ping[data-ping-tone="bad"] {color: #ff6b78}
+.stand-insp-ping[data-ping-tone="bot"] {color: rgba(196, 214, 232, 0.76)}
+.stand-insp-ping[data-ping-tone="none"] {color: rgba(196, 214, 232, 0.60)}
+.stand-insp-ping-tier {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.84;
+}
+.stand-insp-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.stand-insp-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.stand-insp-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  white-space: nowrap;
+}
+.stand-insp-chip[hidden] {display: none}
+.stand-insp-chip-k {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(206, 228, 245, 0.68);
+}
+.stand-insp-chip-v {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f6fbff;
+}
+.stand-insp-chip[data-tone="gold"] .stand-insp-chip-v {color: #ffd97d}
+.stand-insp-chip[data-tone="dmg"] .stand-insp-chip-v {color: #ffbe80}
+.stand-insp-chip[data-tone="heal"] .stand-insp-chip-v {color: #7ef2b8}
+.stand-insp-chip[data-tone="range"] .stand-insp-chip-v {color: #8beeff}
+.stand-insp-chip[data-tone="alt"] .stand-insp-chip-v {color: #d6f4ff}
+.stand-insp-cta {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(178, 228, 252, 0.78);
+  white-space: nowrap;
+}
+.stand-insp-cta[hidden] {display: none}
 .stand-pilot {
   display: flex;
   align-items: center;
@@ -559,8 +940,8 @@
 .stand-live-title .stand-pill-ping[data-tier="high"]::before {background: #ff6b78; box-shadow: 0 0 8px #ff6b78}
 
 .stand-invite-btn {
-  pointer-events: auto;
   padding: 5px 11px;
+  border: 0;
   border-radius: 999px;
   background: rgba(93, 232, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(93, 232, 255, 0.45);
@@ -568,7 +949,15 @@
   font: 700 11px/1.2 -apple-system, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   letter-spacing: 0.03em;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
 }
+.stand-invite-btn:hover {
+  background: rgba(93, 232, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), inset 0 0 0 1px rgba(124, 240, 255, 0.72);
+}
+.stand-invite-btn:active {transform: scale(0.96)}
+.stand-invite-btn[hidden] {display: none}
 .stand-invite-btn.is-copied {
   background: rgba(94, 242, 166, 0.24);
   box-shadow: inset 0 0 0 1px rgba(94, 242, 166, 0.56);
@@ -583,10 +972,14 @@
   -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
   mask-image: linear-gradient(180deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
 }
+.stand-interactive .stand-room-scroll,
 .pilot-touch .stand-room-scroll {
+  max-height: min(46dvh, 360px);
   pointer-events: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 /* Peaceful room 4 cols: Pilot 48% + Range 18% + Alt 18% + PING 16% = 100% */
@@ -626,6 +1019,14 @@
   .stand-room-bar {font-size: 12px; gap: 6px 8px}
   .stand-room-bar > span:last-child {font-size: inherit; letter-spacing: normal}
   .stand-room-pills {margin-left: 0}
+  .stand-head-actions {margin-left: auto; gap: 6px}
+  .stand-interact-hint[data-mode="interactive"] {display: none}
+  .stand-close-btn {width: 34px; height: 34px; font-size: 21px}
+  .stand-inspector {padding: 10px 12px; border-radius: 16px; gap: 7px}
+  .stand-insp-name {font-size: 13.5px}
+  .stand-insp-meta {font-size: 11px}
+  .stand-insp-ping {padding: 4px 9px; font-size: 11px}
+  .stand-act-btn {padding: 5px 9px; font-size: 11px}
   .stand-live-title .stand-pill {font-size: 10.5px; padding: 3px 8px}
   .stand-teams {--pad: 12px; font-size: 13px}
   .stand-banner {font-size: 14px; gap: 8px}
@@ -717,17 +1118,33 @@
   .stand-room-pvp .stand-room-table td.stand-stat-range {font-size: 10px}
   .stand-teams {font-size: 12px}
   .stand-status {font-size: 10.5px}
+  .stand-interact-hint {font-size: 9.5px; padding: 3px 7px}
+  .stand-invite-btn {font-size: 10px; padding: 4px 8px}
+  .stand-close-btn {width: 30px; height: 30px; font-size: 18px}
+  .stand-action-bar {gap: 5px}
+  .stand-act-btn {padding: 4.5px 8px; font-size: 10.5px}
+  .stand-inspector {padding: 8px 10px; border-radius: 14px; gap: 6px}
+  .stand-insp-flag {font-size: 17px}
+  .stand-insp-name {font-size: 12.5px}
+  .stand-insp-meta {font-size: 10px}
+  .stand-insp-status {font-size: 9.5px; padding: 1.5px 6px}
+  .stand-insp-ping {padding: 3.5px 8px; font-size: 10.5px}
+  .stand-insp-chip {padding: 3px 7px; gap: 4px}
+  .stand-insp-chip-k {font-size: 8.5px}
+  .stand-insp-chip-v {font-size: 11px}
 }
 @media (max-height: 490px) {
   .stand-live {--row: clamp(18px, 6dvh, 26px); --head: clamp(24px, 7.6dvh, 32px)}
-  .stand-live .stand-live-title {display: none}
+  .stand-live:not(.stand-interactive) .stand-live-title {display: none}
+  .stand-live.stand-interactive .stand-live-title {margin-bottom: 6px; min-height: 34px; padding: 4px 10px}
   .stand-live .stand-teams {gap: 6px; font-size: 12px}
   .stand-live .stand-banner {font-size: 12px}
   .stand-live .stand-score, .stand-live .stand-score em {font-size: 15px}
   .stand-live .stand-table thead th {font-size: 10px}
+  .stand-inspector {margin-top: 6px; padding: 7px 10px; gap: 5px}
 }
 @media (prefers-reduced-transparency: reduce) {
-  .stand-allies, .stand-rivals, .stand-room, .stand-live .stand-live-title {
+  .stand-allies, .stand-rivals, .stand-room, .stand-live .stand-live-title, .stand-inspector {
     background: #0b0c10;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

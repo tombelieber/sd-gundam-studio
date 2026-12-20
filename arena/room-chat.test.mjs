@@ -205,6 +205,15 @@ test('room-chat sanitizes text, prevents XSS via textContent, handles Enter/Esca
   // Bilingual switch
   chat.setLang('zh-HK')
   assert.equal(mount.lang, 'zh-HK')
+
+  // open(prefillText) prefills @Mention cleanly (preserving trailing space & sanitizing control chars)
+  chat.open('@Kira\x00 ')
+  assert.equal(chat.isOpen(), true)
+  assert.equal(input.value, '@Kira  ')
+  chat.open('@Athrun ')
+  assert.equal(input.value, '@Athrun ')
+  chat.close({clearInput: true})
+  assert.equal(input.value, '')
 })
 
 test('room-chat renders structured room-state events, XSS safety, 7 locales, dedup, and statusBar memoization', async t => {

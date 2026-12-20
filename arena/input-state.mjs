@@ -51,16 +51,16 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set(), comms = new Set()
   const selected = [2, 5, 9]
-  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false, chatOpen = false
+  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false, chatOpen = false, scoreInteractive = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
   let touchX = 0, touchZ = 0, dash = null
   let triggers, lastPad, ping
-  function clearHeld() {
-    if (scoring.size) onScore?.(false)
+  function clearHeld(notifyScore = true) {
+    if (notifyScore && scoring.size) onScore?.(false)
     scoring.clear()
     if (comms.size) onComm?.(false)
     comms.clear()
@@ -75,7 +75,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
   function reset() {
     clearHeld()
     lastPad = null
-    padX = chord = stow = shieldOn = chatOpen = false
+    padX = chord = stow = shieldOn = chatOpen = scoreInteractive = false
   }
   reset()
 
@@ -87,6 +87,12 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     align(yaw + dx * sensitivity * aimScale, pitch + up * sensitivity * aimScale)
   }
   function action(source, name, down, immediate = true) {
+    // Hold Tab + Right-Click upgrades instant peek into hands-free mouse-interactive roster
+    // without triggering lock-on or sniper scope.
+    if (name === 'lock' && down && scoring.size && !scoreInteractive) {
+      onScoreInteract?.()
+      return
+    }
     if (pressed.has(source) === down) return
     if (down) pressed.add(source)
     else pressed.delete(source)
@@ -168,8 +174,24 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
       emit()
     }
   }
+  function setScoreInteractive(open) {
+    const next = !!open
+    if (scoreInteractive === next) return
+    scoreInteractive = next
+    if (scoreInteractive) {
+      clearHeld(false)
+      emit()
+    }
+  }
   function key(code, down, now, repeat = false) {
     if (chatOpen) return false
+    if (scoreInteractive) {
+      if (code === 'Tab' || code === 'Escape') {
+        if (down && !repeat) onScoreClose?.()
+        return true
+      }
+      return false
+    }
     if (down && repeat) return !!(directions[code] || keys[code])
     return updateKey(code, down, now, true)
   }
@@ -269,7 +291,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     return command
   }
   return {
-    reset, action, key, releaseKeys, setChatOpen, sample, turn, align, cycleWeapon, move,
+    reset, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, align, cycleWeapon, move,
     get weapon() { return selected[bank] },
     set weapon(v) { select(Number.isInteger(v) && v >= 1 && v <= 10 ? v : 2) },
     get bank() { return bank },
@@ -277,6 +299,8 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     get passiveShield() { return shieldOn ? cover : 0 },
     get controlDown() { return pressed.has('ControlLeft') || pressed.has('ControlRight') },
     get lockHeld() { return !!locks.size },
+    get scoreHeld() { return !!scoring.size },
+    get scoreInteractive() { return scoreInteractive },
     get chatOpen() { return chatOpen },
     get commOpen() { return !!comms.size },
     get stow() { return stow },

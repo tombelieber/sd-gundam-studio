@@ -21,7 +21,7 @@ export function guide(t){
     ['C','Hold or tap for Communication & Action Wheel (Hello, Salute, Ult %)','長按或點按開啟動作指令輪（打招呼、敬禮、大絕進度等）'],
     [t('M  /  Scroll','M  /  滾輪'),'Open zoomable tactical radar map (Scroll / +/- zoom, drag pan, red enemy spots)','開啟可縮放戰術雷達地圖（滾輪／+/- 縮放、拖曳平移、紅點標示敵機）'],
     ['H','Hide instruments in free flight','自由飛行時隱藏儀表'],
-    ['Tab','Hold for room roster, country flags, ping & stats','按住查看房間名單、國旗、延遲及戰績'],
+    ['Tab','Hold to peek room roster • Hold Tab + Right click to unlock cursor, inspect & click pilots','按住速覽房間名單 • 按住 Tab 加滑鼠右鍵解鎖游標，檢視及點擊機師快捷操作'],
     ['Esc','Open menu','選單']
   ]
   return '<p>'+t('Hold the centre of the deck at A. Stay inside the ring, within 30 m of the deck. Reach 100% or lead at the end of three minutes to win.',

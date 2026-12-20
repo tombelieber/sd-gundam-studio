@@ -462,7 +462,8 @@ export function createMapZoom(initial = {}) {
     minimapMult: initial.minimapWide ? MINIMAP_WIDE_MULT : MINIMAP_COMPACT_MULT,
     hoverControl: null,
     downHit: null,
-    lastLayout: null
+    lastLayout: null,
+    focusedPilotId: null
   }
 
   function applyTargetClamp(rect, limits) {
@@ -488,6 +489,7 @@ export function createMapZoom(initial = {}) {
     state.pinching = false
     state.hoverControl = null
     state.downHit = null
+    state.focusedPilotId = Number.isInteger(opts?.focusPilotId) ? opts.focusPilotId : null
     return true
   }
 
@@ -498,6 +500,7 @@ export function createMapZoom(initial = {}) {
     state.pinching = false
     state.hoverControl = null
     state.downHit = null
+    state.focusedPilotId = null
     return false
   }
 
@@ -567,8 +570,14 @@ export function createMapZoom(initial = {}) {
     state.targetZoom = MAP_ZOOM_MIN
     state.targetCx = Number.isFinite(me?.x) ? me.x : bounds.cx
     state.targetCz = Number.isFinite(me?.z) ? me.z : bounds.cz
+    state.focusedPilotId = null
     applyTargetClamp(vpRect, bounds)
     return { cx: state.targetCx, cz: state.targetCz, zoom: state.targetZoom }
+  }
+
+  function setFocusedPilot(pilotId) {
+    state.focusedPilotId = Number.isInteger(pilotId) ? pilotId : null
+    return state.focusedPilotId
   }
 
   function beginDrag(sx, sy) {
@@ -794,7 +803,8 @@ export function createMapZoom(initial = {}) {
       pinching: state.pinching,
       minimapWide: state.minimapWide,
       minimapMult: state.minimapMult,
-      hoverControl: state.hoverControl
+      hoverControl: state.hoverControl,
+      focusedPilotId: state.focusedPilotId
     }
   }
 
@@ -815,6 +825,7 @@ export function createMapZoom(initial = {}) {
     set hoverControl(v) { state.hoverControl = v },
     get lastLayout() { return state.lastLayout },
     set lastLayout(v) { state.lastLayout = v },
+    get focusedPilotId() { return state.focusedPilotId },
     openMap,
     closeMap,
     toggleMap,
@@ -824,6 +835,7 @@ export function createMapZoom(initial = {}) {
     zoomAt,
     centerOn,
     reset,
+    setFocusedPilot,
     beginDrag,
     moveDrag,
     endDrag,
