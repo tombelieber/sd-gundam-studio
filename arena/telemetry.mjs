@@ -124,7 +124,14 @@ export async function telemetryRequest(request, env) {
       if (!sample) throw new HttpError(400)
       const addr = request.headers.get('CF-Connecting-IP') ?? 'local'
       const clientHash = await hash('telemetry:' + site.url.origin + ':' + addr)
-      const result = await telemetryObject(env, site.url.origin).ingestTelemetry(sample, clientHash)
+      let result
+      try {
+        result = await telemetryObject(env, site.url.origin).ingestTelemetry(sample, clientHash)
+      } catch (err) {
+        const transient = err?.retryable === true || /network connection lost|durable object|reset|overloaded/i.test(String(err?.message || ''))
+        if (!transient) throw err
+        result = await telemetryObject(env, site.url.origin).ingestTelemetry(sample, clientHash)
+      }
       if (!result?.accepted) return reply({ ok: false, error: result?.error || 'rate' }, 429)
       return reply({ ok: true, id: result.event?.id ?? null }, 202)
     }

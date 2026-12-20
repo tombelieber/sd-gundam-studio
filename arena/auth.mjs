@@ -17,6 +17,22 @@ function accounts(env,site) {
   return ns.get(ns.idFromName('accounts/'+site.url.origin),{locationHint:'apac'})
 }
 
+function isTransientDoError(err) {
+  if (!err || typeof err !== 'object') return false
+  if (err.retryable === true) return true
+  const msg = String(err.message || '')
+  return /network connection lost|durable object|reset|overloaded/i.test(msg)
+}
+
+async function callAccounts(env,site,fn) {
+  try {
+    return await fn(accounts(env,site))
+  } catch (err) {
+    if (!isTransientDoError(err)) throw err
+    return await fn(accounts(env,site))
+  }
+}
+
 export async function authRequest(request,env) {
   try{
     const url=new URL(request.url)
@@ -26,15 +42,15 @@ export async function authRequest(request,env) {
       if(!local&&url.origin!=='https://sd-gundam-studio.tomtang3.ai')throw new HttpError(403)
       const db=accounts(env,{url})
       return path===googleStartPath
-        ?startGoogleAuth(request,env,db)
-        :finishGoogleAuth(request,env,db)
+        ?await startGoogleAuth(request,env,db)
+        :await finishGoogleAuth(request,env,db)
     }
     const action=ceremony.exec(path)
     if(!action&&path!==statusPath&&path!==sessionPath&&path!==logoutPath&&path!==profilePath)throw new HttpError(404)
     const site=checkSite(request,path===sessionPath||path===statusPath?'GET':'POST')
     if(site.url.search||request.headers.has('Upgrade'))throw new HttpError(400)
     if(path===statusPath){
-      const cfg=await accounts(env,site).gmGetConfig?.()
+      const cfg=await callAccounts(env,site,db=>db.gmGetConfig?.())
       return reply({
         maintenance:cfg?.maintenance??{enabled:false,message:''},
         pauseMatchmaking:!!cfg?.pauseMatchmaking,
@@ -47,7 +63,7 @@ export async function authRequest(request,env) {
       const token=readToken(request,site)
       if(!token)return reply({pilot:null,google})
       const digest=await hash(token)
-      const state=await accounts(env,site).session(digest)
+      const state=await callAccounts(env,site,db=>db.session(digest))
       if(!state.pilot)return reply({pilot:null,google})
       return reply(
         {pilot:state.pilot,expiresAt:state.expiresAt,

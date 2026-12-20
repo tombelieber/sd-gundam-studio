@@ -35,10 +35,17 @@ export async function route(request, env, room, rejected) {
     if (resolved instanceof Response) return resolved
     if (resolved.error) return rejected('World invite expired')
     if (parsed === false) return new Response(null, { status: 400 })
-    const res = await roomStub(request, env, resolved.shard).fetch(resolved.entry)
+    let res
+    try {
+      res = await roomStub(request, env, resolved.shard).fetch(resolved.entry)
+    } catch {
+      console.warn({event: 'room_route_failed', kind: 'follow'})
+      return rejected('Server busy. Try again.')
+    }
     if (res.status === 423) return rejected('Already playing')
     if (res.status === 409) return rejected('Room full')
     if (res.status === 429) return rejected('Friend rooms are busy. Try again.')
+    if (res.status >= 500) return rejected('Server busy. Try again.')
     return res
   }
 
@@ -64,14 +71,25 @@ export async function route(request, env, room, rejected) {
     if (join === false || (join === null && isClash(room))) {
       return new Response(null, { status: 400 })
     }
-    return roomStub(request, env, key).fetch(entry)
+    try {
+      return await roomStub(request, env, key).fetch(entry)
+    } catch {
+      console.warn({event: 'room_route_failed', kind: isPublic ? 'public' : 'private'})
+      return new Response(null, { status: 503, headers: { 'X-Shard-Error': '1' } })
+    }
   }
 
+  let shardErrors = 0
   for (const key of keys) {
     if (attempt > 0 && Date.now() >= deadline) break
     attempt += 1
 
     const res = await tryShard(key, isPublic && flight && limits.openWorld ? 'soft' : undefined)
+    if (res.status === 503 && res.headers?.get?.('X-Shard-Error') === '1') {
+      shardErrors += 1
+      if (!isPublic) return rejected('Server busy. Try again.')
+      continue
+    }
     if (res.status === 400 || res.status === 401 || res.status === 503) return res
     if (res.status === 423) return rejected('Already playing')
     if (!isPublic && res.status === 429) return rejected('Friend rooms are busy. Try again.')
@@ -91,11 +109,15 @@ export async function route(request, env, room, rejected) {
   for (const key of softFull) {
     if (Date.now() >= deadline) break
     const res = await tryShard(key, 'hard')
+    if (res.status === 503 && res.headers?.get?.('X-Shard-Error') === '1') {
+      shardErrors += 1
+      continue
+    }
     if (res.status === 400 || res.status === 401 || res.status === 503) return res
     if (res.status === 423) return rejected('Already playing')
     if (res.status === 409) continue
     return res
   }
 
-  return rejected('All matches are busy')
+  return rejected(shardErrors > 0 && softFull.length === 0 ? 'Server busy. Try again.' : 'All matches are busy')
 }

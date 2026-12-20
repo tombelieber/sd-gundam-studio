@@ -203,7 +203,13 @@ export async function startGoogleAuth(request, env, accountsStub, deps = {}) {
   if (!googleConfigured(env)) return redirectResponse('/play#auth_error=google_unavailable')
   const nowMs = deps.nowMs ?? Date.now()
   if (typeof accountsStub?.checkRate === 'function') {
-    const allowed = await accountsStub.checkRate('login', request.headers.get('CF-Connecting-IP') ?? 'local')
+    let allowed
+    try {
+      allowed = await accountsStub.checkRate('login', request.headers.get('CF-Connecting-IP') ?? 'local')
+    } catch {
+      console.warn({event: 'google_login_failure', stage: 'rate_limit', reason: 'unavailable'})
+      return redirectResponse('/play#auth_error=unavailable')
+    }
     if (!allowed) return redirectResponse('/play#auth_error=rate')
   }
   const state = randomB64url(32)
@@ -281,7 +287,12 @@ export async function finishGoogleAuth(request, env, accountsStub, deps = {}) {
     return fail('unavailable', 'identity_verify')
   }
   if (!verified) return fail('unverified', 'identity_verify')
-  const result = await accountsStub.loginGoogle(verified.sub, verified.name)
+  let result
+  try {
+    result = await accountsStub.loginGoogle(verified.sub, verified.name)
+  } catch {
+    return fail('unavailable', 'session_issue')
+  }
   if (!result || result.error || !result.token) return fail('unavailable', 'session_issue')
   return redirectResponse('/play#auth_ok=google', [clearFlow, sessionCookie(site, result.token)])
 }

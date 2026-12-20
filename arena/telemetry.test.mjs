@@ -439,3 +439,26 @@ test('createTelemetryClient auto-uploads crash-recovery, active heartbeats, free
   assert.equal(posts[3].body.cause, 'contextlost')
   assert.equal(posts[3].body.device, 'mobile')
 })
+
+test('POST /telemetry/report recovers transparently from transient DO disconnect on fresh stub retry', async t => {
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
+  let retryAttempt = 0
+  const envRetryOnce = {
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        retryAttempt++
+        if (retryAttempt === 1) return { ingestTelemetry: async () => { throw new Error('Network connection lost.') } }
+        return telemetryDO
+      }
+    }
+  }
+  const res = await worker.fetch(new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.9' },
+    body: JSON.stringify(samplePayload())
+  }), envRetryOnce)
+  assert.equal(res.status, 202)
+  assert.equal(retryAttempt, 2)
+})

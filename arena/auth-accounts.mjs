@@ -137,10 +137,16 @@ export class PilotAccounts extends DurableObject {
 
   async #notify(revoked) {
     for(const {token_hash,shards} of revoked){
-      await Promise.all(JSON.parse(shards).map(async key=>{
-        const ns=this.env.ROOMS
-        const stub=ns.get(ns.idFromName(key),{locationHint:hintForKey(key)})
-        await stub.revoke(token_hash)
+      let list=[]
+      try{list=JSON.parse(shards)}catch{continue}
+      await Promise.allSettled(list.map(async key=>{
+        try{
+          const ns=this.env.ROOMS
+          const stub=ns.get(ns.idFromName(key),{locationHint:hintForKey(key)})
+          await stub.revoke(token_hash)
+        }catch{
+          console.warn({event:'room_revoke_failed'})
+        }
       }))
     }
   }

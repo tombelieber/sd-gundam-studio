@@ -162,3 +162,50 @@ test('Google accounts stay isolated from WebAuthn passkeys and preserve renamed 
   assert.equal(second.created, false)
   assert.equal(second.name, 'Strike Ace')
 })
+
+test('Google OAuth start and callback catch transient DO RPC failures and redirect cleanly', async () => {
+  clearGoogleJwksCache()
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const env = {GOOGLE_CLIENT_ID: 'cid.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'csec-1234', OAUTH_FLOW_SECRET: 'f'.repeat(32)}
+
+  const startRes = await startGoogleAuth(
+    new Request(origin + '/auth/google/start'),
+    env,
+    {checkRate: async () => { throw new Error('Network connection lost.') }}
+  )
+  assert.equal(startRes.status, 303)
+  assert.equal(startRes.headers.get('Location'), '/play#auth_error=unavailable')
+
+  const signer = await makeRsaSigner('g-key-err')
+  const nowMs = Date.now()
+  const okStart = await startGoogleAuth(new Request(origin + '/auth/google/start'), env, {checkRate: async () => true}, {nowMs})
+  const authUrl = new URL(okStart.headers.get('Location'))
+  const state = authUrl.searchParams.get('state')
+  const nonce = authUrl.searchParams.get('nonce')
+  const flowCookiePair = okStart.headers.get('Set-Cookie').split(';')[0]
+  const idToken = await signer.sign({
+    iss: 'https://accounts.google.com',
+    aud: env.GOOGLE_CLIENT_ID,
+    sub: '999',
+    nonce,
+    given_name: 'Athrun',
+    exp: Math.floor(nowMs / 1000) + 300
+  })
+  const fetchFn = async url => {
+    if (String(url).includes('/token')) return Response.json({id_token: idToken})
+    if (String(url).includes('/certs')) return Response.json({keys: [signer.jwk]})
+    throw new Error('Unexpected URL ' + url)
+  }
+
+  const cbRes = await finishGoogleAuth(
+    new Request(`${origin}/auth/google/callback?state=${encodeURIComponent(state)}&code=good`, {
+      headers: {Cookie: flowCookiePair, 'Sec-Fetch-Site': 'cross-site'}
+    }),
+    env,
+    {loginGoogle: async () => { throw new Error('Network connection lost.') }},
+    {nowMs, fetchFn}
+  )
+  assert.equal(cbRes.status, 303)
+  assert.equal(cbRes.headers.get('Location'), '/play#auth_error=unavailable')
+  assert.ok(cbRes.headers.getSetCookie().some(c => c.startsWith('__Host-Pilot-OAuth=; Max-Age=0')))
+})

@@ -54,14 +54,28 @@ export default {
             if (!validRegion(region) || [...url.searchParams.keys()].length !== 1) {
               response = new Response('Invalid region', {status: 400})
             } else {
-              response = await probeStub(request, env, region).fetch(
-                new Request('https://probe.internal/probe', {headers: {'X-Arena-Probe': '1'}})
-              )
+              try {
+                response = await probeStub(request, env, region).fetch(
+                  new Request('https://probe.internal/probe', {headers: {'X-Arena-Probe': '1'}})
+                )
+              } catch {
+                console.warn({event: 'probe_failed', region})
+                response = new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}})
+              }
             }
           }
         }
       } else if (!url.pathname.startsWith('/battle/')) {
-        response = env.ASSETS ? await env.ASSETS.fetch(request) : new Response('Not found', {status: 404})
+        if (env.ASSETS) {
+          try {
+            response = await env.ASSETS.fetch(request)
+          } catch {
+            console.warn({event: 'assets_fetch_failed', path: url.pathname.slice(0, 64)})
+            response = new Response('Service temporarily unavailable', {status: 503, headers: {'Cache-Control': 'no-store'}})
+          }
+        } else {
+          response = new Response('Not found', {status: 404})
+        }
       } else {
         const room = url.pathname.slice('/battle/'.length)
         if (!validRoom(room)) response = new Response('Invalid room', {status: 400})
@@ -73,8 +87,17 @@ export default {
       requestLog.record(request, url, response, started, ctx)
       return response
     } catch (err) {
-      requestLog.record(request, url, undefined, started, ctx)
-      throw err
+      console.error({
+        event: 'studio_worker_exception',
+        path: url.pathname.slice(0, 64),
+        name: String(err?.name || 'Error').slice(0, 48),
+        message: String(err?.message || err).slice(0, 160)
+      })
+      response = url.pathname.startsWith('/battle/') && request.headers.get('Upgrade')?.toLowerCase() === 'websocket'
+        ? rejected('Server temporarily unavailable. Try again.')
+        : new Response('Service temporarily unavailable', {status: 503, headers: {'Cache-Control': 'no-store'}})
+      requestLog.record(request, url, response, started, ctx)
+      return response
     }
   }
 }
@@ -196,34 +219,43 @@ export class BattleRoom extends DurableObject {
   }
 
   fetch(request) {
-    const url = new URL(request.url)
-    if (url.pathname === '/probe' && request.headers.get('X-Arena-Probe') === '1') {
-      return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
-    }
-    this.prune()
-    const pilot = readEntry(request)
-    if (!pilot || this.revoked.has(pilot.session)) return new Response(null, {status: 401})
-    const name = url.pathname.slice('/battle/'.length)
-    const flight = isFlight(name)
-    const initial = parseJoin(url, flight)
-    if (!validRoom(name) || initial === false || (initial === null && isClash(name))) {
-      return new Response(null, {status: 400})
-    }
-    if (initial && !validTag(pilot.binding)) return new Response(null, {status: 401})
-    if (pilot.shard && !this.shardKey) this.shardKey = pilot.shard
-    let match = this.matches.get(name)
-    if (!match) {
-      if (this.matches.size >= roomsPerShard) return new Response(null, {status: 429})
-      const limits = sandboxLimits(name, this.env)
-      match = new MatchRoom(name, () => this.matches.delete(name), {
-        limits,
-        ctx: this.ctx,
-        env: this.env,
-        shardKey: this.shardKey
+    try {
+      const url = new URL(request.url)
+      if (url.pathname === '/probe' && request.headers.get('X-Arena-Probe') === '1') {
+        return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
+      }
+      this.prune()
+      const pilot = readEntry(request)
+      if (!pilot || this.revoked.has(pilot.session)) return new Response(null, {status: 401})
+      const name = url.pathname.slice('/battle/'.length)
+      const flight = isFlight(name)
+      const initial = parseJoin(url, flight)
+      if (!validRoom(name) || initial === false || (initial === null && isClash(name))) {
+        return new Response(null, {status: 400})
+      }
+      if (initial && !validTag(pilot.binding)) return new Response(null, {status: 401})
+      if (pilot.shard && !this.shardKey) this.shardKey = pilot.shard
+      let match = this.matches.get(name)
+      if (!match) {
+        if (this.matches.size >= roomsPerShard) return new Response(null, {status: 429})
+        const limits = sandboxLimits(name, this.env)
+        match = new MatchRoom(name, () => this.matches.delete(name), {
+          limits,
+          ctx: this.ctx,
+          env: this.env,
+          shardKey: this.shardKey
+        })
+        this.matches.set(name, match)
+      }
+      return match.open(pilot, initial)
+    } catch (err) {
+      console.error({
+        event: 'battle_room_exception',
+        name: String(err?.name || 'Error').slice(0, 48),
+        message: String(err?.message || err).slice(0, 160)
       })
-      this.matches.set(name, match)
+      return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}})
     }
-    return match.open(pilot, initial)
   }
 }
 

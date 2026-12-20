@@ -585,3 +585,101 @@ test('BattleRoom GM RPCs snapshot players, broadcast notices, kick, reset damage
   assert.equal(p1.reason, 'Patching')
   assert.equal(shard.matches.size, 0)
 })
+
+test('Worker catches transient DO/asset/route exceptions without throwing scriptThrewException', async t => {
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const cookie = '__Host-Pilot=' + 'a'.repeat(64)
+
+  // 1. /auth/google/start catches rejected DO checkRate (regression for missing await in auth.mjs)
+  const envGoogleErr = {
+    GOOGLE_CLIENT_ID: 'cid.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'csec-1234',
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({checkRate: async () => { throw new Error('Network connection lost.') }})
+    }
+  }
+  const googleRes = await router.fetch(new Request(origin + '/auth/google/start'), envGoogleErr)
+  assert.equal(googleRes.status, 303)
+  assert.equal(googleRes.headers.get('Location'), '/play#auth_error=unavailable')
+
+  // 2. /auth/session retries once on fresh DO stub after transient Network connection lost
+  let sessionCalls = 0
+  const envSessionRetry = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({
+        session: async () => {
+          sessionCalls += 1
+          if (sessionCalls === 1) throw new Error('Network connection lost.')
+          return {pilot: {name: 'Kira'}, expiresAt: Date.now() + 60000, renewed: false}
+        }
+      })
+    }
+  }
+  const sessRes = await router.fetch(new Request(origin + '/auth/session', {headers: {Cookie: cookie}}), envSessionRetry)
+  assert.equal(sessRes.status, 200)
+  assert.equal(sessionCalls, 2)
+  assert.equal((await sessRes.json()).pilot.name, 'Kira')
+
+  // 3. /battle/probe catches DO fetch error and returns 503 instead of throwing
+  const envProbeErr = {
+    ROOMS: {
+      idFromName: k => k,
+      get: () => ({fetch: async () => { throw new Error('Network connection lost.') }})
+    }
+  }
+  const probeRes = await router.fetch(new Request(origin + '/battle/probe?r=apac'), envProbeErr)
+  assert.equal(probeRes.status, 503)
+
+  // 4. ASSETS.fetch error returns 503 instead of throwing
+  const envAssetsErr = {
+    ASSETS: {fetch: async () => { throw new Error('Transient asset failure') }}
+  }
+  const assetRes = await router.fetch(new Request(origin + '/play'), envAssetsErr)
+  assert.equal(assetRes.status, 503)
+
+  // 5. Public room route fails over to second healthy shard when first shard DO throws
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+      this.headers = new Headers(init?.headers)
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Socket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+  })
+  const triedShards = []
+  const healthyShard = new BattleRoom()
+  const envFailover = {
+    PILOTS: {
+      idFromName: k => k,
+      get: () => ({admit: async () => ({id: 'Z'.repeat(43), name: 'Ace', expiresAt: Date.now() + 60000})})
+    },
+    ROOMS: {
+      idFromName: k => k,
+      get(key) {
+        triedShards.push(key)
+        if (triedShards.length === 1) {
+          return {fetch: async () => { throw new Error('Network connection lost.') }}
+        }
+        return healthyShard
+      }
+    }
+  }
+  const wsRes = await router.fetch(new Request(origin + '/battle/flight', {
+    headers: {Origin: origin, Upgrade: 'websocket', Cookie: cookie}
+  }), envFailover)
+  assert.equal(wsRes.status, 101)
+  assert.equal(triedShards.length, 2)
+  wsRes.webSocket.server.leave()
+})
