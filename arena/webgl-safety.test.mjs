@@ -57,3 +57,37 @@ test('WebGL guard distinguishes executable calls from comments and literal examp
     'viewer.js: vague WebGL 2 message','viewer.js: use createRenderer','viewer.js: clamp camera dimensions'
   ])
 })
+
+test('production boot, auth, telemetry, and mobile freeze invariants stay locked',()=>{
+  const read=rel=>readFileSync(join(root,rel),'utf8')
+  const main=read('arena/main.mjs')
+  const airspace=read('arena/airspace.mjs')
+  const atmosphere=read('arena/atmosphere.mjs')
+  const water=read('arena/water.mjs')
+  const districts=read('arena/survey-districts.mjs')
+  const authUi=read('arena/auth-ui.mjs')
+  const authKey=read('arena/auth-ui-key.mjs')
+  const authApi=read('arena/auth-ui-api.mjs')
+  const hangar=read('arena/hangar.mjs')
+
+  // 1. Error telemetry classification & numeric DOMException.code guard
+  assert.ok(main.includes('classifyBootReason('),'main.mjs must classify boot_error via classifyBootReason')
+  assert.equal(/analytics\.track\(\s*['"]boot_error['"][^)]*error\?\.name/.test(main),false,'boot_error must not log raw error?.name')
+  for(const [name,src] of [['auth-ui.mjs',authUi],['hangar.mjs',hangar]]){
+    assert.equal(/(?:error|err)\?\.code\s*\|\|/.test(src),false,name+': bare error?.code || leaks numeric DOMException.code')
+  }
+
+  // 2. WebGL2 context-loss recovery & degraded-GPU / zero-recompile guards
+  assert.ok(main.includes('webglcontextlost')&&main.includes('webglcontextrestored'),'main.mjs must handle webglcontextrestored')
+  assert.ok(/\{\s*renderer\s*,\s*degraded\s*\}\s*=\s*createRenderer/.test(airspace),'airspace.mjs must honor degraded WebGL2 flag')
+  assert.ok(airspace.includes('keepHdrOnDrop:true')||airspace.includes('keepHdrOnDrop: true'),'airspace.mjs must keep HDR target on q:1->0 drop')
+
+  // 3. Passkey passthrough & pre-options capability guard
+  assert.ok(authKey.includes('ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY'),'auth-ui-key.mjs must unwrap SimpleWebAuthn passthrough errors')
+  assert.ok(authApi.includes('canUsePasskeys()'),'auth-ui-api.mjs must check canUsePasskeys() before /options fetch')
+
+  // 4. Mobile freeze budget guards
+  assert.ok(/SHADOW_SIZES\s*=\s*\[\s*512\s*,\s*1024\s*,\s*2048\s*\]/.test(atmosphere),'atmosphere.mjs must scale shadow map sizes by quality')
+  assert.ok(water.includes('coarseMobile')&&water.includes('<= 1'),'water.mjs must gate planar mirror on coarseMobile q<=1')
+  assert.ok(districts.includes('coarseMobile')&&districts.includes('<= 1'),'survey-districts.mjs must gate 4K detail atlas on coarseMobile q<=1')
+})
