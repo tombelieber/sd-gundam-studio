@@ -142,6 +142,10 @@ test('rubbleFloorAt and rubbleRay provide walkable elevation and solid tactical 
   assert.ok(Math.abs(moundHeightAt(m, m.x, m.z) - peakY) < 1e-6)
   assert.ok(Math.abs(rubbleFloorAt(m.x, m.z, rows) - peakY) < 1e-6)
   assert.ok(Math.abs(floorAt(m.x, m.z, 0.92, rows) - peakY) < 1e-6)
+  // Passing ignoreRubble = true bypasses the mound so falling tower tiers descend all the way to ground.
+  const withoutRubble = floorAt(m.x, m.z, 0, rows, Infinity, 0, undefined, true)
+  assert.ok(withoutRubble < peakY - 5, `ignoreRubble=true must return underlying ground (${withoutRubble}) instead of mound (${peakY})`)
+  assert.ok(Math.abs(withoutRubble - m.baseY) < 0.05)
 
   // Mid-slope height is strictly between baseY and peakY and tapers to -Infinity outside ellipse.
   const midH = rubbleFloorAt(m.x + m.rx * 0.5, m.z, rows)
