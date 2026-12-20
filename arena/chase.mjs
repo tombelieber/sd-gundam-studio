@@ -5,7 +5,7 @@ import {createSniperOptics} from './sniper-scope.mjs'
 import {createCollapseShake} from './collapse-feel.mjs'
 
 const {damp,clamp}=T.MathUtils
-const SHOT_KICK={5:.19,7:.26,8:.29}
+const SHOT_KICK={3:.14,5:.19,6:.12,7:.26,8:.29}
 
 // Peak-normalized two-pole impulse response for smooth, frame-rate-invariant camera recoil.
 function pulse(decay,rise){
@@ -58,17 +58,21 @@ export function chase(camera){
   const up=new T.Vector3(0,1,0),flip=new T.Vector3()
   const recoil=pulse(15,110),rollKick=pulse(16,110)
   const collapseShake=createCollapseShake()
-  let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,roll=0,fov=54,strike=0
+  let cockpit=false,zoom=0,view=0,shock=0,dist=1,side=1,targetSide=1,roll=0,fov=54,strike=0
   let near=0,release=0,zero=0,prior=0
   const optics=createSniperOptics()
   let scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
+  const resetView=()=>{
+    near=release=zero=prior=zoom=0
+    dist=1;side=targetSide=1
+  }
   const reset=()=>{
     near=release=zero=prior=zoom=shock=roll=strike=0
     recoil.reset();rollKick.reset()
     collapseShake.reset()
     optics.reset()
     scopeState={active:false,open:0,zoomIndex:0,zoomDisplay:0,zoom:2,fov:26,sensitivityScale:1,charge:0,phase:0,readyPulse:0,critPulse:0,stealth:false,revealLeft:0,rangeInfo:null,cues:{active:false,charge:0,scopeIn:false,scopeOut:false,zoomChanged:false,zoomPitch:1,tick50:false,tick75:false,ready100:false,critHit:false}}
-    dist=side=1;fov=54
+    dist=side=targetSide=1;fov=54
   }
   function update(me,input,dt,events,t,state,reduced=false){
     const step=Number.isFinite(dt)&&dt>0?dt:0
@@ -83,13 +87,13 @@ export function chase(camera){
       collapseShake.reset()
       strike=shock=0
     }else{
-      let burst=false
+      let burst=false,salvoKick=false,droneKick=false
       for(const e of events){
         if(e.id===me.id){
           if(e.type==='spawn'){
             recoil.reset();rollKick.reset()
             collapseShake.reset()
-            strike=shock=0;burst=false
+            strike=shock=0;burst=salvoKick=droneKick=false
             continue
           }
           if(e.type==='shot'){
@@ -100,6 +104,11 @@ export function chase(camera){
             const hand=e.hand===1?1:e.hand===2?-1:w===9?1:w===10?-1:0
             if(hand)rollKick.kick(hand*amount*.085,.028)
           }
+          if(e.type==='missile'){
+            const w=e.weapon||me.weapon
+            if(w===3&&!salvoKick){salvoKick=true;recoil.kick(SHOT_KICK[3],.36)}
+            else if(w===6&&!droneKick){droneKick=true;recoil.kick(SHOT_KICK[6],.34)}
+          }
           if(e.type==='hit'){
             const weight=e.blocked?.32:e.weapon===1?(e.combo===3?1:.62):Math.min(.61,(e.amount||30)*.0048)
             strike=Math.max(strike,weight)
@@ -109,7 +118,10 @@ export function chase(camera){
           if(e.type==='burst'){
             if(!burst){burst=true;recoil.kick(.24,.34)}
           }
-          if(e.type==='slash')recoil.kick(.24,.34)
+          if(e.type==='slash'){
+            const slashKick=e.combo===3?.32:e.combo===2?.20:.14
+            recoil.kick(slashKick,.42)
+          }
         }
         if(e.type==='hit'&&e.target===me.id)shock=Math.max(shock,.145)
       }
@@ -135,17 +147,17 @@ export function chase(camera){
     forward.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
     right.set(Math.cos(yaw),0,Math.sin(yaw))
     back.crossVectors(right,forward)
-    if(inside){
+    if(cockpit&&me.hp>0){
       // Same sightline as the server's target ray. The panel has an isolated
       // close frustum, so the view can sit inside the pilot collision radius.
+      const floor=floorAt(me.x,me.z,0,state.damageChunks,me.y,3.2,state.airspace)
       camera.position.copy(pivot)
       camera.lookAt(target.copy(pivot).add(forward))
       if(!reduced){
-        const rScale=scopedView?Math.max(.32,Math.sqrt(scopeState.fov/54)):1
-        if(quake.joltY)camera.position.y+=quake.joltY*.45*rScale
-        camera.rotateX((kick*.056+shock*.024*Math.cos(t*92)+quake.pitch)*rScale)
-        if(quake.yaw)camera.rotateY(quake.yaw*rScale)
-        camera.rotateZ((twist+shock*.036*Math.sin(t*78)+quake.roll)*rScale)
+        if(quake.joltY)camera.position.y=Math.max(floor+.35,camera.position.y+quake.joltY*.45)
+        camera.rotateX(kick*.056+shock*.024*Math.cos(t*92)+quake.pitch)
+        if(quake.yaw)camera.rotateY(quake.yaw)
+        camera.rotateZ(twist+shock*.036*Math.sin(t*78)+quake.roll)
       }
       camera.updateMatrixWorld()
       return true
@@ -172,7 +184,7 @@ export function chase(camera){
           continue
         }
         const depth=closeFocus(target,d,along,right,back,side*offset,mount,reachBack,zero)
-        if(depth<reach&&!blocked(pivot,target.add(pivot),0,state.damageChunks))reach=depth
+        if(depth<reach&&!blocked(pivot,target.add(pivot),0,state.damageChunks,state.airspace))reach=depth
       }
     }
     // Limit only manual rack focus when a close pilot steps out of
@@ -202,19 +214,34 @@ export function chase(camera){
     eye.copy(pivot).addScaledVector(forward,-behind).addScaledVector(back,height).addScaledVector(right,lateral)
     // Retract immediately on contact, release more slowly. A second sweep on
     // the opposite shoulder can recover behind a narrow door or a parapet.
+    // Smoothly damp shoulder-swap lateral offset instead of snapping in 1 frame.
     let hit=obstruction(pivot,eye,.31,damageChunks,state.airspace)
-    if(side<0||(!me.dashing&&hit<.52)){
+    if(targetSide<0||(!me.dashing&&hit<.52)){
       flip.copy(eye).addScaledVector(right,-2*lateral)
       const other=obstruction(pivot,flip,.31,damageChunks,state.airspace)
-      if(!me.dashing&&side>0&&other>hit+.25)side=-1
-      if(!me.dashing&&side<0&&(hit>.97||other+.16<hit))side=1
-      if(side<0){eye.copy(flip);hit=other}
+      if(!me.dashing&&targetSide>0&&other>hit+.25)targetSide=-1
+      if(!me.dashing&&targetSide<0&&(hit>.97||other+.16<hit))targetSide=1
+    }
+    side=damp(side,targetSide,10,step)
+    if(Math.abs(side-1)>1e-4){
+      eye.addScaledVector(right,(side-1)*lateral)
+      hit=obstruction(pivot,eye,.31,damageChunks,state.airspace)
     }
     hit=limit(me,input,dt,state,pivot,eye,hit)
     dist=Math.min(damp(dist,1,7,dt),Math.max(.035,hit-.013))
     camera.position.lerpVectors(pivot,eye,dist)
-    if(shock)camera.position.addScaledVector(right,shock*.6*Math.sin(113*t)).addScaledVector(up,shock*.4*Math.cos(99*t))
-    if(!reduced&&quake.joltY)camera.position.y+=quake.joltY
+    // Smoothly blend camera position from 3P chase to pivot across scope open (zero 9.18m teleport).
+    const scopeBlend=scopeState.open>0&&me.hp>0?T.MathUtils.smoothstep(scopeState.open,0,1):0
+    if(scopeBlend>0)camera.position.lerp(pivot,scopeBlend)
+    const rScale=scopedView?Math.max(.32,Math.sqrt(scopeState.fov/54)):1
+    if(shock)camera.position.addScaledVector(right,shock*.6*rScale*Math.sin(113*t)).addScaledVector(up,shock*.4*rScale*Math.cos(99*t))
+    if(!reduced&&quake.joltY)camera.position.y+=quake.joltY*(scopeBlend>0?1-.55*scopeBlend:1)*rScale
+    // Clamp camera against floor and obstructions AFTER shake/quake offsets.
+    camera.position.y=Math.max(floor+.35,camera.position.y)
+    if(scopeBlend<1){
+      const clampedHit=obstruction(pivot,camera.position,.2,damageChunks,state.airspace)
+      if(clampedHit<1)camera.position.lerpVectors(pivot,camera.position,Math.max(.035,clampedHit-.013))
+    }
     // Passing under the nose drops a close subject from the aim cone.
     // Ease only the vacant sight line, in inverse distance to keep the
     // view change even. A live subject or a lock takes over immediately.
@@ -227,17 +254,19 @@ export function chase(camera){
       else reach=1/((1-w)/(length+near)+w/(length+reach))-length
     }
     prior=manual?reach:0
-    target.copy(pivot).addScaledVector(forward,reach).addScaledVector(up,kick*1.7)
+    target.copy(pivot).addScaledVector(forward,reach)
     camera.lookAt(target)
     const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)
-    roll=damp(roll,reduced?0:-.047*bank,7,dt)
-    if(!reduced&&quake.active){
-      camera.rotateX(quake.pitch)
-      camera.rotateY(quake.yaw)
+    roll=damp(roll,reduced?0:-.047*bank*(1-scopeBlend),7,dt)
+    // Pitch-invariant angular recoil instead of world-up 1/reach offset.
+    const angularKick=kick*(scopedView?.056:portrait?.042:.036)*rScale
+    if(angularKick||(!reduced&&quake.active)||shock&&scopedView){
+      camera.rotateX(angularKick+(scopedView?shock*.024*Math.cos(t*92)*rScale:0)+(reduced?0:quake.pitch*rScale))
+      if(!reduced&&quake.yaw)camera.rotateY(quake.yaw*rScale)
     }
-    camera.rotateZ(roll+twist+strike*.023*Math.sin(t*78)+(reduced?0:quake.roll))
+    camera.rotateZ(roll+twist+(strike*.023+(scopedView?shock*.036*rScale:0))*Math.sin(t*78)+(reduced?0:quake.roll*rScale))
     camera.updateMatrixWorld()
-    return dist*behind<2.45
+    return scopedView||dist*behind<2.45
   }
   return {
     update,reset,
@@ -247,7 +276,7 @@ export function chase(camera){
     cycleScopeZoom(){return optics.cycleZoom()},
     ingestCollapse(impulses,origin,reduced=false){return collapseShake.ingest(impulses,origin,reduced)},
     resetCollapse(){collapseShake.reset()},
-    toggle(){cockpit=!cockpit;reset();return cockpit},
-    cycle(){if(!cockpit)view=(view+1)%3;cockpit=false;reset();return view}
+    toggle(){cockpit=!cockpit;resetView();return cockpit},
+    cycle(){if(!cockpit)view=(view+1)%3;cockpit=false;resetView();return view}
   }
 }

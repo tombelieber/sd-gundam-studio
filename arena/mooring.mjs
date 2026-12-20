@@ -163,6 +163,7 @@ export function moorings(scene,paint) {
           p.response=row?.[2]?reaction(chunkById(p.id),row[2]):undefined
           let slot=sinking.get(p.id)
           if(slot&&dmg===0){
+            p.respawnElapsed=0
             sinking.delete(p.id)
             slot=undefined
           }else if(!slot&&dmg>=p.hp){
@@ -176,6 +177,10 @@ export function moorings(scene,paint) {
             }
             if(slot.sunk)continue
           }
+        }
+        if(p.respawnElapsed!==undefined){
+          p.respawnElapsed+=step
+          if(p.respawnElapsed>=0.5)p.respawnElapsed=undefined
         }
         volume.center.set(p.x,seaLevel,p.z)
         volume.radius=p.radius
@@ -208,6 +213,11 @@ export function moorings(scene,paint) {
           m.setColorAt(m.count,tintColor)
         }else{
           floatAt(transform,p,Math.hypot(eye.x-p.x,eye.z-p.z),t,weather,breeze)
+          if(p.respawnElapsed!==undefined){
+            const fade=MathUtils.smoothstep(p.respawnElapsed,0,0.5)
+            transform.scale.multiplyScalar(Math.max(0.001,fade))
+            transform.updateMatrix()
+          }
           if(response) {
             transform.position.y-=response.sink
             transform.rotation.x+=response.trim
@@ -223,6 +233,29 @@ export function moorings(scene,paint) {
       finish(cohort.far)
     }
   }
+  async function prepareFlightAsync(renderer,camera){
+    if(!cohorts)initialize()
+    const compile=renderer?.compileAsync
+    if(!compile)return
+    const sample=cohorts[0]
+    const samples=new Group()
+    const created=[]
+    if(wall){
+      const w=new Mesh(wall.geometry,paint)
+      samples.add(w)
+    }
+    if(sample){
+      const m=batch(sample,false)
+      m.count=1
+      created.push(m)
+      samples.add(m)
+    }
+    try{await compile.call(renderer,samples,camera,scene)}
+    finally{
+      samples.clear()
+      for(const m of created)m.dispose()
+    }
+  }
   function dispose(){
     sinking.clear()
     group.removeFromParent()
@@ -232,5 +265,5 @@ export function moorings(scene,paint) {
     }
     group.clear()
   }
-  return {update, dispose, setQuality:q=>{quality=q}}
+  return {update, prepareFlightAsync, dispose, setQuality:q=>{quality=q}}
 }

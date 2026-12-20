@@ -1,5 +1,5 @@
 import { createGpuPacer } from './gpu-pacer.mjs'
-import { downsampleChartPreview } from './texture-memory.mjs'
+import { downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery } from './texture-memory.mjs'
 import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
 import { createRenderer } from './webgl-context.mjs'
@@ -111,6 +111,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       {attempts:2,delayMs:400,maxDelayMs:1500,jitterRatio:.2,timeoutMs:20000,tag}
     ).catch(()=>null)
     if(!texture)return
+    registerTextureRecovery(texture,async()=>{
+      const fresh=await loadOrthophoto(spec.url,loader,undefined,undefined,undefined).catch(()=>null)
+      if(!fresh)return null
+      const data=fresh.source?.data??null
+      if(data)fresh.source.data=null
+      fresh.dispose()
+      return data
+    })
     const [west,north,width,height]=spec.rect
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect,
       get chartImage(){return chartImage}}
@@ -256,15 +264,15 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(menu)display(me,clock)
     else {
       if(camera.view?.enabled)camera.clearViewOffset()
-      hide=flight.update(me,input,dt,cues,clock,state,settings.reduced)
+      hide=flight.update(actor,input,dt,cues,clock,state,settings.reduced)
       budget(dt)
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
     wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)
     breaches.update(state,events)
     for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
-    const scopedView=!menu&&flight.scope.open>.35&&me.hp>0
-    const inside=!menu&&flight.cockpit&&me.hp>0&&!scopedView
+    const scopedView=!menu&&flight.scope.open>.35&&actor.hp>0
+    const inside=!menu&&flight.cockpit&&actor.hp>0&&!scopedView
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask)
@@ -403,6 +411,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(isLost()||linked)return
         renderer.setRenderTarget(optics.frameBuffer??null)
         await streets.prepareFlightAsync?.(renderer,camera)
+        renderer.setRenderTarget(target)
+        await yieldToBrowser()
+        if(isLost()||linked)return
+        renderer.setRenderTarget(optics.frameBuffer??null)
+        await relief.prepareFlightAsync?.(renderer,camera)
         linked=true
       }catch(error){
         console.warn('Async flight prewarm skipped',error)
@@ -417,11 +430,52 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     width=0;height=0;pixel=0
     optics.recover?.()
     skybox.recover?.()
-    if(pavement&&!pavement.image?.closed)pavement.needsUpdate=true
-    if(ocean.reflection?.target)ocean.reflection.target.dispose?.()
-    if(hull.mirror?.target)hull.mirror.target.dispose?.()
+    if(ocean.reflection?.recover)ocean.reflection.recover()
+    else if(ocean.reflection?.target)ocean.reflection.target.dispose?.()
+    if(hull.mirror?.recover)hull.mirror.recover()
+    else if(hull.mirror?.target)hull.mirror.target.dispose?.()
+    // Re-flag all textures that still retain CPU backing data (breachIndex,
+    // dustClouds, rain, skyline procedural DataTextures, pavement, sky).
+    const seen=new Set()
+    const mark=tex=>{
+      if(!tex||!tex.isTexture||seen.has(tex))return
+      seen.add(tex)
+      const data=tex.source?.data
+      if(data&&!data.closed)tex.needsUpdate=true
+    }
+    mark(sky)
+    mark(pavement)
+    mark(breaches?.index)
+    const matTexKeys=['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','envMap']
+    scene.traverse(obj=>{
+      const mats=Array.isArray(obj.material)?obj.material:obj.material?[obj.material]:[]
+      for(const mat of mats){
+        for(const k of matTexKeys)mark(mat[k])
+        if(mat.uniforms){
+          for(const k in mat.uniforms)mark(mat.uniforms[k]?.value)
+        }
+      }
+    })
+    recoverRegisteredTextures(renderer)
+    if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true
+    resize()
   }
-  return {draw,reset,recoverContext,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
+  function dispose(){
+    wings?.reset?.()
+    fx.clear?.()
+    demolition.dispose?.()
+    damage.dispose?.()
+    rubble.dispose?.()
+    for(const sys of all)sys.dispose?.()
+    fleet.clear?.()
+    ocean.dispose?.()
+    hull.dispose?.()
+    spray.dispose?.()
+    breaches.dispose?.()
+    optics.recover?.()
+    renderer.renderLists?.dispose?.()
+  }
+  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,

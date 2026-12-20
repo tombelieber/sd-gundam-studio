@@ -1,6 +1,6 @@
 import { Matrix4, Quaternion, Vector3, MathUtils } from 'three'
 import { worldAim } from './aim-swing.mjs'
-import { recoilTrace } from './recoil.mjs'
+import { recoilChannel } from './recoil.mjs'
 
 const up=new Vector3(0,1,0),down=new Vector3(0,-1,0),vent=new Vector3(0,.025,1)
 const identity=new Quaternion()
@@ -10,6 +10,16 @@ export function sightJoints(){
   const o=new Vector3(),d=new Vector3(),p=new Vector3(),s=new Vector3(),v=new Vector3()
   const saved=new Matrix4(),effect=new Matrix4(),sight=new Vector3()
   const solve=worldAim()
+  const recoils=new WeakMap()
+
+  function getRecoil(rig){
+    let r=recoils.get(rig)
+    if(!r){
+      r={L:recoilChannel(),R:recoilChannel(),lastKey:'',lastElapsed:Infinity}
+      recoils.set(rig,r)
+    }
+    return r
+  }
 
   function swing(joint,muzzle,axis,target,amount,pivot=joint){
     if(!joint||!muzzle||amount<.0001)return false
@@ -42,7 +52,8 @@ export function sightJoints(){
       shoulder.rotateX(-recoil.pitch*.87)
       elbow.rotateX(recoil.pitch*.55+recoil.wrist.z)
       wrist.rotateZ((side==='R'?1:-1)*recoil.twist)
-      n[linked?'Slide.R':'Slide.'+side].position.y-=recoil.barrelPiston
+      const slide=n[linked?'Slide.R':'Slide.'+side]
+      if(slide)slide.position.y-=recoil.barrelPiston
       shoulder.updateMatrixWorld(true)
       if(linked)join()
     }
@@ -69,7 +80,7 @@ export function sightJoints(){
     body.updateMatrixWorld(true)
   }
 
-  function pose(rig,targets,focus,quiet,ready){
+  function pose(rig,targets,focus,quiet,ready,dt=1/60){
     const active=rig.mesh.userData.cue,gear=rig.mesh.userData.gear
     if(!gear||gear.draw<.76)return
     const draw=MathUtils.smoothstep(gear.draw,.76,1)
@@ -90,7 +101,7 @@ export function sightJoints(){
       swing(n['Sash.L']||n['Offset.L'],a.railL,down,railFire?row(3):focus,aimWeight)
     }
     const dragoonReady=(gear.id==='wings'||gear.id==='burst')&&!gear.guarding
-    const dragoonFire=((w===6||w===3)&&active?.clip==='Aurora')||(w===4&&active?.clip==='Corona')
+    const dragoonFire=((w===6||w===3)&&active?.clip==='Aurora'&&active?.key!=='rescue')||(w===4&&active?.clip==='Corona')
     if(dragoonReady||dragoonFire){
       const aimWeight=dragoonFire?Math.max(draw*ready,weight):draw*ready
       for(let i=0;i<8;i++){
@@ -101,8 +112,31 @@ export function sightJoints(){
       }
     }
 
-    const heavy=w===4||w===5
-    const recoil=!quiet&&t>0&&(heavy||w===2||w===9||w===10)?recoilTrace(heavy?'heavy':'rifle',t):null
+    // Stateful 3P recoil so rapid shots superpose smoothly instead of snapping to 0,
+    // including heavy kickback for W4 Full Burst, W5 Sniper, W7 Railguns, and W8 Chest Cannon.
+    const heavy=w===4||w===5||w===7||w===8
+    const rState=getRecoil(rig)
+    const step=Number.isFinite(dt)&&dt>0?dt:1/60
+    const firing=w===10||active?.key==='rifleL'?'L':'R'
+    const recoilKey=active&&t>=0?(active.key||'')+':'+w:''
+    if(quiet){
+      rState.L.reset();rState.R.reset();rState.lastKey='';rState.lastElapsed=Infinity
+    }else if(recoilKey&&(heavy||w===2||w===9||w===10)&&(recoilKey!==rState.lastKey||t<rState.lastElapsed-1e-4)){
+      const profile=w===7?'railgun':heavy?'heavy':'rifle'
+      const amount=w===8?1.08:w===4?.9:w===7?.85:1
+      if(heavy){rState.L.trigger(amount,profile);rState.R.trigger(amount,profile)}
+      else rState[firing].trigger(amount,profile)
+      rState.lastKey=recoilKey
+      rState.lastElapsed=t
+    }else if(recoilKey){
+      rState.lastElapsed=t
+    }else{
+      rState.lastKey=''
+      rState.lastElapsed=Infinity
+    }
+    const recoilL=quiet?null:rState.L.advance(step)
+    const recoilR=quiet?null:rState.R.advance(step)
+    const hasRecoil=r=>r&&(r.pitch>1e-5||r.wrist.z>1e-5||r.barrelPiston>1e-5)
     if(gear.id==='linked'){
       const rear=n['Set.L'],front=n['Set.R']
       if(gear.guarding||front.scale.x<.01||rear.scale.x<.01)return
@@ -111,11 +145,10 @@ export function sightJoints(){
       saved.copy(rear.matrixWorld).invert().multiply(front.matrixWorld)
       const joined=MathUtils.smoothstep(saved.elements[13],1.17,3.38)
       const tracking=t<0?weight*weight:weight
-      rifle(rig,'L',row(0),draw*Math.max(.925*ready*joined,tracking),recoil,true)
+      rifle(rig,'L',row(0),draw*Math.max(.925*ready*joined,tracking),hasRecoil(recoilL)?recoilL:null,true)
       return
     }
     if(w!==4&&gear.id!=='twin'&&gear.id!=='left'&&gear.id!=='right')return
-    const firing=w===10||active?.key==='rifleL'?'L':'R'
     // Evaluate the hand-off in torso space. Banking or diving should never
     // turn the raised hand into the trailing hand.
     effect.copy(n['ZGMF-X20A'].matrixWorld).invert()
@@ -125,7 +158,8 @@ export function sightJoints(){
       const goal=used?row(side==='R'?0:1):focus
       const rise=d.copy(up).transformDirection(a['gun'+side].matrixWorld).transformDirection(effect).y
       const rest=w===4?0:.41+.57*MathUtils.smoothstep(rise,-.51,-.01)
-      rifle(rig,side,goal,draw*Math.max(ready*rest,used?weight:0),used?recoil:null,false)
+      const rec=side==='L'?recoilL:recoilR
+      rifle(rig,side,goal,draw*Math.max(ready*rest,used?weight:0),hasRecoil(rec)?rec:null,false)
     }
   }
   return {pose}

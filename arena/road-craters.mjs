@@ -16,6 +16,16 @@ export const ROAD_CRATER_ID_END = ROAD_CRATER_ID_BASE + CRATER_GRID_W * CRATER_G
 
 export const ROAD_CRATER_HP = 60
 export const ROAD_CRATER_RESPAWN_MS = 45_000
+export const ROAD_CRATER_FADE_S = 0.6
+
+export function craterRespawnScale(damageRow, simTime) {
+  if (!damageRow || damageRow[1] >= ROAD_CRATER_HP) return 1
+  if (!Number.isFinite(damageRow[3]) || !Number.isFinite(simTime)) return 1
+  const elapsed = simTime - damageRow[3]
+  if (elapsed < 0 || elapsed >= ROAD_CRATER_FADE_S) return 1
+  const u = elapsed / ROAD_CRATER_FADE_S
+  return Math.max(0.001, u * u * (3 - 2 * u))
+}
 
 export function isRoadCraterId(id) {
   return Number.isSafeInteger(id) && id >= ROAD_CRATER_ID_BASE && id < ROAD_CRATER_ID_END

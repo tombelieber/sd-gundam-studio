@@ -312,6 +312,7 @@ test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume a
   camera.updateMatrixWorld()
   const camInv = camera.matrixWorld.clone().invert()
   const root = new T.Group(), bones = [], byName = {}, anchors = {}
+  root.scale.setScalar(.392)
   const add = (name, p) => {
     const b = new T.Bone(); b.name = name; p.add(b); byName[name] = b; bones.push(b); return b
   }
@@ -324,6 +325,10 @@ test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume a
     guard.position.set(0, -.073, .229)
     const set = add('Set.' + s, wrist)
     set.scale.setScalar(0)
+    const sash = add('Sash.' + s, hub)
+    sash.position.set(s === 'L' ? 0.65 : -0.65, -0.2, 0.1)
+    const offset = add('Offset.' + s, sash)
+    offset.position.set(0, -0.52, 0)
     for (let i = 0; i < 4; i++) {
       const plume = add('Plume' + i + '.' + s, hub)
       const tip = new T.Object3D()
@@ -354,7 +359,7 @@ test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume a
   const renderer = {autoClear: true, clearDepth(){}, render(s){view = s}}
   const targetWorld = new T.Vector3(0, 0, -48).applyMatrix4(camera.matrixWorld)
 
-  // Standby: all 8 pods visible, registered in ports, and aimed at targetWorld.
+  // Standby: all 8 pods visible, registered in ports, inside |ndc| <= 0.88, and aimed at targetWorld.
   fp.update(true, pilotState(6), [], 1 / 60, 0, camera, {}, false, [targetWorld])
   fp.render(renderer, camera)
   const readyHandRPos = new T.Vector3().setFromMatrixPosition(new T.Matrix4().multiplyMatrices(camInv, part(view, 'hand R').matrix))
@@ -367,11 +372,48 @@ test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume a
       assert.ok(tip, `plume${i}${s} anchor must resolve in 1P ports`)
       const podWorld = new T.Matrix4().multiplyMatrices(pod.matrix, byName['Plume' + i + '.' + s].matrixWorld)
       const podPos = new T.Vector3().setFromMatrixPosition(podWorld)
+      const podNdc = podPos.clone().applyMatrix4(camInv).applyMatrix4(camera.projectionMatrix)
+      assert.ok(Math.abs(podNdc.x) <= 0.88 && Math.abs(podNdc.y) <= 0.88, `1P pod${i}${s} clipped viewport edge: ndc=(${podNdc.x.toFixed(2)}, ${podNdc.y.toFixed(2)})`)
       const podFwd = new T.Vector3(0, 1, 0).transformDirection(podWorld).normalize()
       const toTarget = targetWorld.clone().sub(podPos).normalize()
       assert.ok(podFwd.dot(toTarget) > 0.995, `1P pod${i}${s} must aim at crosshair target, dot=${podFwd.dot(toTarget)}`)
     }
   }
+
+  // Multi-target distribution: with 3 targets, all 8 pods aim at contacts[(i*2 + (s==='L'?1:0)) % contacts.length].
+  const multiTargets = [
+    new T.Vector3(-12, 4, -42).applyMatrix4(camera.matrixWorld),
+    new T.Vector3(14, -2, -55).applyMatrix4(camera.matrixWorld),
+    new T.Vector3(0, 8, -36).applyMatrix4(camera.matrixWorld)
+  ]
+  fp.update(true, pilotState(6), [], 1 / 60, 0.02, camera, {}, false, multiTargets)
+  fp.render(renderer, camera)
+  for (const s of ['R', 'L']) {
+    for (let i = 0; i < 4; i++) {
+      const pod = part(view, 'pod' + i + ' ' + s)
+      const podWorld = new T.Matrix4().multiplyMatrices(pod.matrix, byName['Plume' + i + '.' + s].matrixWorld)
+      const podPos = new T.Vector3().setFromMatrixPosition(podWorld)
+      const podFwd = new T.Vector3(0, 1, 0).transformDirection(podWorld).normalize()
+      const expected = multiTargets[(i * 2 + (s === 'L' ? 1 : 0)) % multiTargets.length]
+      const toExpected = expected.clone().sub(podPos).normalize()
+      assert.ok(podFwd.dot(toExpected) > 0.995, `1P pod${i}${s} must aim at assigned multi-target, dot=${podFwd.dot(toExpected)}`)
+    }
+  }
+
+  // Full Burst / Waist hip railguns stay cleanly inside |ndc| <= 0.88.
+  mesh.userData.gear.id = 'waist'
+  fp.update(true, pilotState(7), [], 1 / 60, 0.04, camera, {}, false, [targetWorld])
+  fp.render(renderer, camera)
+  for (const s of ['R', 'L']) {
+    const rail = part(view, 'rail ' + s)
+    assert.equal(rail.visible, true, `1P rail ${s} must be visible`)
+    const railWorld = new T.Matrix4().multiplyMatrices(rail.matrix, byName['Sash.' + s].matrixWorld)
+    const railNdc = new T.Vector3().setFromMatrixPosition(railWorld).applyMatrix4(camInv).applyMatrix4(camera.projectionMatrix)
+    assert.ok(Math.abs(railNdc.x) <= 0.88 && Math.abs(railNdc.y) <= 0.88, `1P rail ${s} clipped viewport edge: ndc=(${railNdc.x.toFixed(2)}, ${railNdc.y.toFixed(2)})`)
+  }
+  mesh.userData.gear.id = 'wings'
+  fp.update(true, pilotState(6), [], 1 / 60, 0.04, camera, {}, false, [targetWorld])
+  fp.render(renderer, camera)
 
   // Firing beat: Sigma command gesture thrusts lead right hand forward & flicks wrist while Guard stays outward.
   mesh.userData.gear.phase = 'attack'
@@ -396,6 +438,7 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
   camera.updateMatrixWorld()
   const camInv = camera.matrixWorld.clone().invert()
   const root = new T.Group(), bones = [], byName = {}, anchors = {}
+  root.scale.setScalar(.392)
   const add = (name, p) => {
     const b = new T.Bone(); b.name = name; p.add(b); byName[name] = b; bones.push(b); return b
   }
@@ -489,6 +532,22 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
     assert.ok(sign * haloNdc.x > 0.45, `${s} shield must stay clear of center reticle X, got ndcX=${haloNdc.x}`)
     assert.ok(haloNdc.y < -0.35, `${s} shield must stay in lower foreground below reticle, got ndcY=${haloNdc.y}`)
     assert.ok(sign * wristNdc.x > 0.35, `${s} hand must stay clear of center reticle X, got ndcX=${wristNdc.x}`)
+    // Verify ALL 4 corners of the authentic 2.84 x 4.79 Halo plane (translated (0, -0.479, 0))
+    // remain in front of the near plane and clear of the center aiming reticle (|ndcX| >= 0.28).
+    const corners = [
+      new T.Vector3(-1.42, -0.479 - 2.395, 0),
+      new T.Vector3( 1.42, -0.479 - 2.395, 0),
+      new T.Vector3(-1.42, -0.479 + 2.395, 0),
+      new T.Vector3( 1.42, -0.479 + 2.395, 0)
+    ]
+    let minAbsX = Infinity
+    for (const c of corners) {
+      const pCam = c.applyMatrix4(haloInCam)
+      assert.ok(pCam.z < -camera.near, `${s} Halo corner must stay in front of near plane, got z=${pCam.z}`)
+      const pNdc = pCam.clone().applyMatrix4(camera.projectionMatrix)
+      minAbsX = Math.min(minAbsX, sign * pNdc.x)
+    }
+    assert.ok(minAbsX >= 0.28, `${s} Halo inner edge must keep center reticle 100% clear (|ndcX| >= 0.28), got ${minAbsX.toFixed(3)}`)
   }
 
   // Blocked hit flashes authentic stage/iris.js seed & strength uniforms on forearm shields.

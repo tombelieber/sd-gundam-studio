@@ -96,6 +96,7 @@ export function boats(scene) {
     sinking: false,
     sunk: false,
     elapsed: 0,
+    respawnElapsed: undefined,
     x: 0,
     z: 0,
     yaw: 0,
@@ -163,6 +164,7 @@ export function boats(scene) {
               slot.sinking = false
               slot.sunk = false
               slot.elapsed = 0
+              slot.respawnElapsed = 0
               affectedSlots--
             }
           } else if (dmg >= entry.hp) {
@@ -202,6 +204,10 @@ export function boats(scene) {
           }
           if (slot.sunk) continue
         }
+        if (slot.respawnElapsed !== undefined) {
+          slot.respawnElapsed += step
+          if (slot.respawnElapsed >= 0.55) slot.respawnElapsed = undefined
+        }
         entry.lane.sample(simTime,pose)
         const {x,z,dx,dz} = pose
         volume.center.set(x,seaLevel,z)
@@ -228,6 +234,11 @@ export function boats(scene) {
           transform.position.y-=response.sink
           transform.rotation.x+=response.trim
           transform.rotation.z+=response.list
+        }
+        if (slot.respawnElapsed !== undefined) {
+          transform.scale.setScalar(Math.max(0.001, MathUtils.smoothstep(slot.respawnElapsed, 0, 0.55)))
+        } else {
+          transform.scale.setScalar(1)
         }
         transform.updateMatrix()
         const instanceIdx = mesh.count++
@@ -274,6 +285,7 @@ export function boats(scene) {
     const samples = new Group().add(new Mesh(geometry,paint),tinted)
     try { await renderer.compileAsync(samples,camera,scene) }
     finally { samples.clear(); tinted.dispose() }
+    await shelter.prepareFlightAsync?.(renderer,camera)
   }
   function dispose() {
     for (const {mesh} of fleet) {

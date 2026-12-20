@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Texture } from 'three'
 import { createGpuPacer } from './gpu-pacer.mjs'
-import { releaseImageOnUpload, downsampleChartPreview } from './texture-memory.mjs'
+import { releaseImageOnUpload, downsampleChartPreview, recoverRegisteredTextures, recoveryRegistrySize } from './texture-memory.mjs'
 import { surveyAtlas, loadOrthophoto } from './survey-format.mjs'
 import { drawChart } from './chart-surface.mjs'
 
@@ -101,4 +101,23 @@ test('flight chart draws the bounded north-up preview without flipping twice', t
   drawChart(ctx, 500, 400, { scale: 2, ox: 0, oy: 0 },
     { chartImage, texture: { image: null }, rect: [-100, -80, 200, 160] })
   assert.deepEqual(calls.slice(0, 1), [['draw', canvas, 0, 0, 400, 320]])
+})
+
+test('recovery registry restores freed textures on context restore and cleans up on dispose', async () => {
+  const fresh = { id: 'restored-bitmap' }
+  const initialSize = recoveryRegistrySize()
+  const tex = new Texture({ close() {} })
+  const reuploaded = []
+  releaseImageOnUpload(tex, null, () => fresh)
+  tex.onUpdate(tex)
+  assert.equal(tex.source.data, null)
+  assert.equal(recoveryRegistrySize(), initialSize + 1)
+
+  const count = recoverRegisteredTextures({ initTexture: t => reuploaded.push(t) })
+  assert.ok(count >= 1)
+  assert.equal(tex.source.data, fresh)
+  assert.deepEqual(reuploaded, [tex])
+
+  tex.dispose()
+  assert.equal(recoveryRegistrySize(), initialSize)
 })

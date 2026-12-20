@@ -148,6 +148,38 @@ export function terrain(scene, ortho) {
       const offset = active ? foothills.userData.summitOffset : 0
       g.setDrawRange(offset, active ? g.index.count - offset : foothills.userData.ordinaryCount)
     },
+    async prepareFlightAsync(renderer,camera) {
+      if (!summitStreets) {
+        summitStreets = peakWays()
+        summitCars = tramCars(scene.userData.breachField)
+        summitStops = tramStops()
+        summitStreets.userData.setQuality(summitQuality)
+        summitCars.userData.setQuality(summitQuality)
+        summitStops.userData.setQuality(summitQuality)
+        summitStreets.visible = false
+        summitCars.visible = false
+        summitStops.visible = false
+        group.add(summitStreets, summitCars, summitStops)
+      }
+      const compile = renderer?.compileAsync
+      if (!compile) return
+      const temp = new T.Group()
+      const savedParents = []
+      const items = [summitStreets, summitCars, summitStops]
+      for (const obj of items) {
+        savedParents.push([obj, obj.parent, obj.visible])
+        obj.visible = true
+        temp.add(obj)
+      }
+      try {
+        await compile.call(renderer, temp, camera, scene)
+      } finally {
+        for (const [obj, parent, vis] of savedParents) {
+          obj.visible = vis
+          parent?.add(obj)
+        }
+      }
+    },
     setQuality(q) {
       summitQuality=q
       summitStreets?.userData.setQuality(q)

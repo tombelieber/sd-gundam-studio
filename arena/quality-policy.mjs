@@ -8,14 +8,19 @@ export function autoMaxQuality({
   height = globalThis.innerHeight || 0,
   matchMedia = globalThis.matchMedia,
   deviceMemory = globalThis.navigator?.deviceMemory,
+  hardwareConcurrency = globalThis.navigator?.hardwareConcurrency,
   degraded = false
 } = {}) {
-  const veryLowMemory = Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 2
-  if (degraded || veryLowMemory) return 0
+  const hasMemory = Number.isFinite(deviceMemory) && deviceMemory > 0
+  const veryLowMemory = hasMemory && deviceMemory <= 2
+  // Safari/Firefox omit navigator.deviceMemory; fall back to CPU core count when available.
+  const veryLowCpu = !hasMemory && deviceMemory === undefined && Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 && hardwareConcurrency <= 2
+  if (degraded || veryLowMemory || veryLowCpu) return 0
   const shortEdge = Math.min(Math.max(1, width), Math.max(1, height))
   const coarse = isCoarsePointer(matchMedia)
-  const lowMemory = Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4
-  return (width < 850 || shortEdge < 768 || coarse || lowMemory) ? 1 : 2
+  const lowMemory = hasMemory && deviceMemory <= 4
+  const lowCpu = !hasMemory && deviceMemory === undefined && Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 && hardwareConcurrency <= 4
+  return (width < 850 || shortEdge < 768 || coarse || lowMemory || lowCpu) ? 1 : 2
 }
 
 export function pixelBudget(q, coarse = false) {
@@ -30,12 +35,34 @@ export function resolveQuality(mode, env) {
 }
 
 export function stepQualityBudget(state, dt, hidden = false) {
-  if (state.mode !== 'auto' || hidden || !(dt > 0) || dt > 0.18) return state.q
-  state.slow = dt > 0.026 ? state.slow + dt : Math.max(0, state.slow - dt * 0.65)
-  // A faster frame after a drop is no reason to reallocate MSAA and atlases.
+  if (state.mode !== 'auto' || hidden || !(dt > 0)) return state.q
+  if (dt > 0.18) {
+    // Allow opt-in sustained-freeze downgrade while keeping default tab-switch spikes ignored.
+    if (state.allowFreezeStep && dt <= 1.5) {
+      state.slow += 0.18
+      state.fast = 0
+      if (state.slow > 1.35 && state.q > 0) {
+        state.slow = 0
+        state.q -= 1
+      }
+    }
+    return state.q
+  }
+  const weight = dt > 0.12 ? dt * 1.65 : dt
+  state.slow = dt > 0.026 ? state.slow + weight : Math.max(0, state.slow - dt * 0.65)
+  // A faster frame after a drop is no reason to reallocate MSAA and atlases by default.
   if (state.slow > 1.35 && state.q > 0) {
     state.slow = 0
+    state.fast = 0
     state.q -= 1
+  } else if (state.allowRecovery && dt < 0.014 && state.q < (state.maxQ ?? 2)) {
+    state.fast = (state.fast || 0) + dt
+    if (state.fast > 18) {
+      state.fast = 0
+      state.q += 1
+    }
+  } else if (state.allowRecovery) {
+    state.fast = 0
   }
   return state.q
 }

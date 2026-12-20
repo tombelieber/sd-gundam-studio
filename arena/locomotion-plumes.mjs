@@ -24,7 +24,9 @@ export function plumeClearance() {
     const swivel=cue?.clip==='Aurora'
     let units=cache.get(pilot)
     if(!units){
-      if(!swivel&&cue?.clip!=='Corona'&&cue?.key!=='rescue')return
+      const gear=pilot.mesh.userData.gear
+      const readyWings=(gear?.id==='wings'||gear?.id==='burst')&&!gear?.guarding&&gear?.draw>.25
+      if(!swivel&&!readyWings&&cue?.clip!=='Corona'&&cue?.key!=='rescue')return
       units=carriers(pilot)
       cache.set(pilot,units)
     }

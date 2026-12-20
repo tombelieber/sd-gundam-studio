@@ -49,13 +49,16 @@ export function poseLayers(rig,asset){
     const mantle=m.run*(1-m.air)
     const balance=(1-m.action)*m.free
     const emoteCalm=1-(gear?.emoting||0)
-    // Keep the head on the chosen line while the chassis catches up.
-    // Counter the bank less than the pitch so turns still read at speed.
-    const target=q.setFromEuler(e.set(-p.pitch*.73,-m.lag*.76,.13*m.bank,'YXZ'))
-    basis.copy(mesh.quaternion).multiply(body.quaternion).invert().multiply(target)
-    const difference=n.Helmet.quaternion.angleTo(basis)
-    const read=clamp(.34+.64*m.air+.41*Math.abs(m.lag),0,1)
-    n.Helmet.quaternion.slerp(basis,(1-m.action)*emoteCalm*Math.min(read,1.04/Math.max(.001,difference)))
+    // Keep the head on the chosen line while the chassis catches up without overwriting
+    // active fire/recoil/emote head rotations.
+    const headMix=(1-m.action)*(1-m.release)*emoteCalm
+    if(headMix>.001){
+      const target=q.setFromEuler(e.set(-p.pitch*.73,-m.lag*.76,.13*m.bank,'YXZ'))
+      basis.copy(mesh.quaternion).multiply(body.quaternion).invert().multiply(target)
+      const difference=n.Helmet.quaternion.angleTo(basis)
+      const read=clamp(.34+.64*m.air+.41*Math.abs(m.lag),0,1)
+      n.Helmet.quaternion.slerp(basis,headMix*Math.min(read,1.04/Math.max(.001,difference)))
+    }
     const arms=balance*(1-m.release)*(1-(gear?.shield||0))*emoteCalm
     if(arms<.001)return
     for(const side of sides){

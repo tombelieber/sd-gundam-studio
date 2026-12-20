@@ -164,7 +164,7 @@ export function recoilRig() {
           if (seen & bit) continue
           seen |= bit
         }
-        const weight = w === 5 ? 0.71 : w === 4 ? 0.59 : w === 6 ? 0.29 : 0.64
+        const weight = w === 5 ? 0.71 : w === 8 ? 0.78 : w === 7 ? 0.68 : w === 4 ? 0.59 : w === 3 ? 0.42 : w === 6 ? 0.29 : 0.64
         const profile = w === 7 ? 'railgun' : 'heavy'
         hands.R.trigger(weight, profile)
         hands.L.trigger(weight, profile)
