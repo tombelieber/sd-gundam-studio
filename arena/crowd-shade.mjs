@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 
 // Project each shoe separately. The local contact gets softer during toe
 // lift while the directional shadow follows the moving heel and shoulders.
@@ -93,7 +94,10 @@ export function shadows(group,capacity) {
       mesh.visible = n>0
       g.instanceCount=n
       if (!n) return
-      stands.needsUpdate=soles.needsUpdate=step.needsUpdate=true
+      const span=n*4
+      uploadRange(stands,span)
+      uploadRange(soles,span)
+      uploadRange(step,span)
       const {sun,cloud,night}=weather
       const factor=-.31/Math.max(.36,sun.y)
       sunVector.value.set(factor*sun.x,factor*sun.z,(1-cloud)*(1-night))

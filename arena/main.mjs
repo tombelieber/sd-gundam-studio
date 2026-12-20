@@ -67,7 +67,18 @@ const sessionModeName=cur=>{
   }
   return cur.mode==='flight'?'solo_flight':(cur.mode||'practice')
 }
-const activePilotCount=state=>state?.shared?(state.activeCount??state.players.filter(p=>!p.vacant).length):(state?.players?.filter(p=>!p.vacant&&!p.bot).length||1)
+const activePilotCount=state=>{
+  const players=state?.players
+  if(!players)return 1
+  if(state.shared&&state.activeCount!=null)return state.activeCount
+  let count=0
+  if(state.shared){
+    for(let i=0;i<players.length;i++)if(players[i]&&!players[i].vacant)count++
+    return count
+  }
+  for(let i=0;i<players.length;i++)if(players[i]&&!players[i].vacant&&!players[i].bot)count++
+  return count||1
+}
 const analyticsMode=m=>m===true?'relay':m===false?'deck':String(m||'unknown')
 function sanitizeReason(reason){
   return String(reason||'unknown').slice(0,48).replace(/[^A-Za-z0-9._:-]/g,'_')||'unknown'
@@ -958,6 +969,10 @@ function resize(){
 }
 addEventListener('resize',resize)
 visualViewport?.addEventListener('resize',resize)
+if(typeof ResizeObserver==='function'&&view){
+  const viewObserver=new ResizeObserver(()=>resize())
+  viewObserver.observe(view)
+}
 
 function battle(dt){
   const cur=session
@@ -1007,7 +1022,11 @@ function battle(dt){
   const pan=cur.pan(loss,me.respawn,dt)
   if(!me.hp)input={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
   if(me.target>=0&&input.lock)controls.align(me.yaw,me.pitch)
-  const spawn=events.find(e=>e.id===me.id&&e.type==='spawn')
+  let spawn=null
+  for(let i=0;i<events.length;i++){
+    const ev=events[i]
+    if(ev.id===me.id&&ev.type==='spawn'){spawn=ev;break}
+  }
   if(spawn){
     const zone=state.relay?relayAt(state.time).zone:null
     const yaw=state.clash||state.pvp?me.yaw:zone?Math.atan2(zone.x-spawn.x,spawn.z-zone.z):me.team?Math.PI:0
@@ -1042,9 +1061,27 @@ function battle(dt){
       })
     }
   }
-  Object.assign(diagnostics,{loss,bank:controls.bank,weapon:controls.weapon,cover:controls.cover,passiveShield:controls.passiveShield,cockpit:game.cockpit,cockpitConsole:game.console,scope:game.scope,
-    reduced:opts.reduced,online:!!cur.link,room:roomMeta(),photo:game.photo,scoresOpen:displayScores,worldCap:cur.link?.worldInfo?.()?.hardCap??state.players.length,quality:game.q,markers:opts.markers,hints:opts.hints,diagnostics:opts.diagnostics,
-    hitches:profiler.hitches50,maxSpike:profiler.maxMs})
+  diagnostics.loss=loss
+  diagnostics.bank=controls.bank
+  diagnostics.weapon=controls.weapon
+  diagnostics.cover=controls.cover
+  diagnostics.passiveShield=controls.passiveShield
+  diagnostics.cockpit=game.cockpit
+  diagnostics.cockpitConsole=game.console
+  diagnostics.scope=game.scope
+  diagnostics.reduced=opts.reduced
+  diagnostics.online=!!cur.link
+  diagnostics.reconnecting=!!cur.reconnecting
+  diagnostics.room=roomMeta()
+  diagnostics.photo=game.photo
+  diagnostics.scoresOpen=displayScores
+  diagnostics.worldCap=cur.link?.worldInfo?.()?.hardCap??state.players.length
+  diagnostics.quality=game.q
+  diagnostics.markers=opts.markers
+  diagnostics.hints=opts.hints
+  diagnostics.diagnostics=opts.diagnostics
+  diagnostics.hitches=profiler.hitches50
+  diagnostics.maxSpike=profiler.maxMs
   instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
   profiler.markPhase(4)
 }

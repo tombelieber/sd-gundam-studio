@@ -1,4 +1,5 @@
 import { Color, DoubleSide, Group, Mesh, DynamicDrawUsage, Frustum, InstancedMesh, MathUtils, Matrix4, MeshStandardMaterial, Object3D, Sphere } from 'three'
+import { uploadRange } from './zero-copy.mjs'
 import { buildHull } from './boats-hulls.mjs'
 import { wash } from './boats-wash.mjs'
 import { moorings } from './mooring.mjs'
@@ -238,20 +239,24 @@ export function boats(scene) {
           colorUpdated = true
         }
       }
+      let fullColorReset = false
       if (affectedSlots === 0 && group.colorDirty) {
         for (let i=0;i<paths.length;i++) mesh.setColorAt(i,WHITE)
         group.colorDirty = false
         colorUpdated = true
+        fullColorReset = true
       }
       mesh.visible = mesh.count > 0
       if (mesh.visible) {
-        mesh.instanceMatrix.needsUpdate = true
+        uploadRange(mesh.instanceMatrix, mesh.count * 16)
         // The broad visibility test includes long wakes and mirror overscan.
         // Only draw the hull when its moving batch reaches this camera.
         mesh.computeBoundingSphere()
         mesh.boundingSphere.radius+=.25 // sail flutter
       }
-      if (colorUpdated && mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      if (colorUpdated && mesh.instanceColor) {
+        uploadRange(mesh.instanceColor, (fullColorReset ? paths.length : mesh.count) * 3)
+      }
     }
     shelter.update(t,camera,weather,screen,breeze,damageChunks,step,simTime)
     wake.update(t,weather,visible,simTime)

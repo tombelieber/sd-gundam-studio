@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGpuPacer } from './gpu-pacer.mjs'
+import { createDrsController, createGpuPacer } from './gpu-pacer.mjs'
 
 function makeRenderer() {
   const uploaded = []
@@ -101,4 +101,97 @@ test('warmBootAsync aborts mid-batch when context is lost and restores frustumCu
   assert.equal(yields, 1)
   assert.equal(ctx.renders, 0)
   assert.ok(scene.meshes.every(m => m.frustumCulled === true))
+})
+
+test('gpu pacer enforces single-slot mutual exclusion between mirror and texture upload', () => {
+  const ctx = makeRenderer()
+  const pacer = createGpuPacer(ctx.renderer)
+  let readyCalls = 0
+  pacer.enqueueTexture({ id: 'late-tex', image: {} }, 0, 0, () => { readyCalls++ })
+
+  pacer.beginFrame(16.6)
+  assert.equal(pacer.claimMirrorSlot(), true)
+  assert.equal(pacer.claimMirrorSlot(), false)
+  // Same frame already claimed by mirror — upload must wait.
+  assert.equal(pacer.pumpUploads(false), false)
+  assert.equal(ctx.uploaded.length, 0)
+
+  pacer.beginFrame(16.6)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(ctx.uploaded, ['late-tex'])
+  // Same frame already claimed by upload — mirror must wait.
+  assert.equal(pacer.claimMirrorSlot(), false)
+  assert.equal(readyCalls, 0)
+
+  // Deferred onUploaded fires on the next frame (1-frame decoupling).
+  pacer.beginFrame(16.6)
+  assert.equal(readyCalls, 1)
+  assert.equal(pacer.pendingCount(), 0)
+})
+
+test('DRS controller uses hysteresis deadband, cooldowns, bounds, and ignores spikes/hidden tabs', () => {
+  const drs = createDrsController({ coarseMobile: false, minScale: 0.72, maxScale: 1.0 })
+  assert.equal(drs.scale, 1.0)
+  assert.equal(drs.targetHz, 60)
+
+  // Hidden tabs and >180ms spikes are ignored completely.
+  for (let i = 0; i < 40; i++) assert.equal(drs.sample(30, true), false)
+  assert.equal(drs.sample(450, false), false)
+  assert.equal(drs.scale, 1.0)
+
+  // Deadband: frames slightly above 16.67ms (19ms = 1.14x) must NOT oscillate down.
+  for (let i = 0; i < 60; i++) assert.equal(drs.sample(19, false), false)
+  assert.equal(drs.scale, 1.0)
+
+  // Sustained slow frames (~24ms) step down once, then cooldown blocks immediate repeat drops.
+  let dropped = false
+  for (let i = 0; i < 25; i++) {
+    if (drs.sample(24, false)) { dropped = true; break }
+  }
+  assert.equal(dropped, true)
+  assert.equal(drs.scale, 0.92)
+  // Immediate next slow frames stay blocked by cooldown (1000ms + 20 samples).
+  for (let i = 0; i < 15; i++) assert.equal(drs.sample(24, false), false)
+  assert.equal(drs.scale, 0.92)
+
+  // Sustained pressure drops down to minScale and never goes below floor.
+  for (let i = 0; i < 400; i++) drs.sample(28, false)
+  assert.equal(drs.scale, 0.72)
+  assert.ok(drs.applyBudget(1.0) >= 0.75)
+  assert.ok(drs.applyBudget(2.0) >= 1.44)
+
+  // Calm headroom recovers slowly upward only after upCooldownMs (3000ms) + 60 samples.
+  let steppedUp = false
+  for (let i = 0; i < 250; i++) {
+    if (drs.sample(10.8, false)) { steppedUp = true; break }
+  }
+  assert.equal(steppedUp, true)
+  assert.ok(drs.scale > 0.72 && drs.scale <= 1.0)
+
+  // Manual quality mode resets scale to 1.0 and locks DRS off.
+  drs.setEnabled(false)
+  assert.equal(drs.scale, 1.0)
+  for (let i = 0; i < 60; i++) assert.equal(drs.sample(40, false), false)
+  assert.equal(drs.applyBudget(2.0), 2.0)
+})
+
+test('DRS controller detects 120Hz and 240Hz desktop frame pacing and guards mobile floor', () => {
+  const drs120 = createDrsController({ coarseMobile: false })
+  for (let i = 0; i < 30; i++) drs120.sample(8.2, false)
+  assert.equal(drs120.targetHz, 120)
+  let dropped120 = false
+  for (let i = 0; i < 40; i++) {
+    if (drs120.sample(12.2, false)) { dropped120 = true; break }
+  }
+  assert.equal(dropped120, true)
+  assert.ok(drs120.scale < 1.0)
+
+  const drs240 = createDrsController({ coarseMobile: false })
+  for (let i = 0; i < 30; i++) drs240.sample(4.1, false)
+  assert.equal(drs240.targetHz, 240)
+
+  const drsMob = createDrsController({ coarseMobile: true })
+  for (let i = 0; i < 400; i++) drsMob.sample(28, false)
+  assert.equal(drsMob.scale, 0.68)
+  assert.equal(drsMob.applyBudget(0.85), 0.65)
 })

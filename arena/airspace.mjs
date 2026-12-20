@@ -1,4 +1,4 @@
-import { createGpuPacer } from './gpu-pacer.mjs'
+import { createDrsController, createGpuPacer } from './gpu-pacer.mjs'
 import { downsampleChartPreview } from './texture-memory.mjs'
 import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
@@ -88,7 +88,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
   const rendererOpts=coarseMobile||lowGpu
-    ?{antialias:false,...(lowGpu?{powerPreference:'default'}:{})}
+    ?{antialias:false,...(lowGpu?{powerPreference:'default',desynchronized:false}:{})}
     :{}
   const {renderer,degraded}=createRenderer(canvas,rendererOpts)
   const constrainedGpu=degraded||lowGpu
@@ -99,6 +99,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   renderer.toneMappingExposure=1.05
   renderer.info.autoReset=false
   const pacer=createGpuPacer(renderer,profiler)
+  const drs=createDrsController({coarseMobile})
   const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
   onStage?.('assets')
@@ -185,32 +186,43 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
   let q=2,mode='auto',clock=0,inMenu=false
   const budgetState={mode,q,slow:0}
-  let width=0,height=0,pixel=0
+  let width=0,height=0,pixel=0,cachedW=initialWidth,cachedH=initialHeight,cachedDpr=devicePixelRatio||1
+  function applyBufferSize(forceOptics=false){
+    const w=cachedW,h=cachedH
+    const {limit,ratio:maxRatio}=pixelBudget(q,coarseMobile)
+    const baseScale=Math.min(cachedDpr,maxRatio,Math.sqrt(limit/(w*h)))
+    const scaled=mode==='auto'?drs.applyBudget(baseScale):baseScale
+    // Three floors scaled dimensions, even for a 1px background viewport.
+    const ratio=Math.max(scaled,1/w,1/h)
+    // A pixel ratio change through setPixelRatio also resizes the old
+    // viewport. Apply both dimensions once, including on monitor changes.
+    if(width!==w||height!==h||Math.abs(pixel-ratio)>=0.015){
+      width=w
+      height=h
+      pixel=ratio
+      renderer.setDrawingBufferSize(width,height,pixel)
+      optics.resize(q)
+      return
+    }
+    if(forceOptics)optics.resize(q)
+  }
   function resize(){
     if(mode==='auto'){
       const cap=autoMaxQuality({degraded:constrainedGpu})
       if(q>cap){set(cap);return}
     }
     const [w,h]=safeSize()
+    cachedW=w
+    cachedH=h
+    cachedDpr=devicePixelRatio||1
     camera.aspect=w/h
     camera.updateProjectionMatrix()
-    const {limit,ratio:maxRatio}=pixelBudget(q,coarseMobile)
-    const scale=Math.min(devicePixelRatio,maxRatio,Math.sqrt(limit/(w*h)))
-    // Three floors scaled dimensions, even for a 1px background viewport.
-    const ratio=Math.max(scale,1/w,1/h)
-    // A pixel ratio change through setPixelRatio also resizes the old
-    // viewport. Apply both dimensions once, including on monitor changes.
-    if(width!==w||height!==h||pixel!==ratio){
-      width=w
-      height=h
-      pixel=ratio
-      renderer.setDrawingBufferSize(width,height,pixel)
-    }
-    optics.resize(q)
+    applyBufferSize(true)
   }
   function set(q2){
     q=q2
     budgetState.q=q
+    drs.reset()
     for(let i=0;i<qualityTargets.length;++i)qualityTargets[i].setQuality?.(q)
     resize()
   }
@@ -218,11 +230,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     mode=k
     budgetState.mode=k
     budgetState.slow=0
+    drs.setEnabled(k==='auto')
     set(resolveQuality(k,{degraded:constrainedGpu}))
   }
   function budget(dt){
-    const nextQ=stepQualityBudget(budgetState,dt,document.hidden)
-    if(nextQ!==q)set(nextQ)
+    const hidden=document.hidden
+    const nextQ=stepQualityBudget(budgetState,dt,hidden)
+    if(nextQ!==q){set(nextQ);return}
+    if(mode==='auto'&&drs.sample(dt*1000,hidden))applyBufferSize(false)
   }
   const angles={yaw:0,zoom:1}
   function display(p,t){
@@ -415,6 +430,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   function recoverContext(){
     width=0;height=0;pixel=0
+    drs.reset()
     optics.recover?.()
     skybox.recover?.()
     if(pavement&&!pavement.image?.closed)pavement.needsUpdate=true
@@ -423,6 +439,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   return {draw,reset,recoverContext,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
+    get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWebGL2Context, createRenderer } from './webgl-context.mjs'
 
-test('WebGL 2 relaxes antialiasing before GPU preference and stops on success',()=>{
+test('WebGL 2 relaxes desynchronized then antialiasing before GPU preference and stops on success',()=>{
   const context={},calls=[]
   const canvas={
     getContext(type,attrs){
@@ -13,10 +13,36 @@ test('WebGL 2 relaxes antialiasing before GPU preference and stops on success',(
   }
   assert.deepEqual(createWebGL2Context(canvas),{context,antialias:false,alpha:false,degraded:true})
   assert.deepEqual(calls,[
+    {antialias:true,alpha:false,powerPreference:'high-performance',desynchronized:true},
     {antialias:true,alpha:false,powerPreference:'high-performance'},
     {antialias:false,alpha:false,powerPreference:'high-performance'},
     {antialias:false,alpha:false,powerPreference:'default'}
   ])
+})
+
+test('desynchronized fallback preserves full quality without marking GPU degraded',()=>{
+  const context={},calls=[]
+  const canvas={
+    getContext(type,attrs){
+      calls.push(attrs)
+      if(attrs.desynchronized)throw new Error('desynchronized unsupported')
+      return context
+    }
+  }
+  assert.deepEqual(createWebGL2Context(canvas),{context,antialias:true,alpha:false,degraded:false})
+  assert.deepEqual(calls,[
+    {antialias:true,alpha:false,powerPreference:'high-performance',desynchronized:true},
+    {antialias:true,alpha:false,powerPreference:'high-performance'}
+  ])
+
+  const silentCtx={getContextAttributes:()=>({desynchronized:false})}
+  assert.deepEqual(createWebGL2Context({getContext:()=>silentCtx}),
+    {context:silentCtx,antialias:true,alpha:false,degraded:false})
+
+  const explicitOffCalls=[]
+  assert.deepEqual(createWebGL2Context({getContext:(t,a)=>{explicitOffCalls.push(a);return context}},{desynchronized:false}),
+    {context,antialias:true,alpha:false,degraded:false})
+  assert.deepEqual(explicitOffCalls,[{antialias:true,alpha:false,powerPreference:'high-performance'}])
 })
 
 test('renderer receives the recovered alpha context after driver exceptions',()=>{
@@ -32,11 +58,11 @@ test('renderer receives the recovered alpha context after driver exceptions',()=
   assert.equal(renderer.options.context,context)
 })
 
-test('preferred context keeps antialiasing and removes the temporary listener',()=>{
+test('preferred context keeps antialiasing, enables desynchronized, and removes the temporary listener',()=>{
   const context={},canvas=new EventTarget()
   canvas.getContext=()=>context
   let reads=0
-  assert.deepEqual(createWebGL2Context(canvas),{context,antialias:true,alpha:false,degraded:false})
+  assert.deepEqual(createWebGL2Context(canvas),{context,antialias:true,alpha:false,desynchronized:true,degraded:false})
   const event=new Event('webglcontextcreationerror')
   Object.defineProperty(event,'statusMessage',{get(){reads++;return 'late'}})
   canvas.dispatchEvent(event)
@@ -54,7 +80,7 @@ test('context failure preserves bounded WebGL 2 diagnostics and probes WebGL 1 l
   assert.throws(()=>createWebGL2Context(canvas),{
     code:'WEBGL2_UNAVAILABLE',reason:'x'.repeat(160),webgl1:true
   })
-  assert.equal(calls.length,5)
+  assert.equal(calls.length,6)
   assert.deepEqual(calls.slice(-2),[['webgl2',{antialias:false,alpha:true}],['webgl',undefined]])
   assert.throws(()=>createWebGL2Context({getContext(){throw Error()}}),{
     code:'WEBGL2_UNAVAILABLE',reason:'',webgl1:false
@@ -119,6 +145,7 @@ test('default powerPreference skips high-performance attempts for mobile and low
   assert.deepEqual(createWebGL2Context(canvas,{powerPreference:'default'}),
     {context,antialias:false,alpha:false,degraded:true})
   assert.deepEqual(calls,[
+    {antialias:true,alpha:false,powerPreference:'default',desynchronized:true},
     {antialias:true,alpha:false,powerPreference:'default'},
     {antialias:false,alpha:false,powerPreference:'default'}
   ])
@@ -129,8 +156,8 @@ test('default powerPreference skips high-performance attempts for mobile and low
     return context
   }}
   assert.deepEqual(createWebGL2Context(canvas2,{antialias:false,powerPreference:'default'}),
-    {context,antialias:false,alpha:false,degraded:false})
+    {context,antialias:false,alpha:false,desynchronized:true,degraded:false})
   assert.deepEqual(calls2,[
-    {antialias:false,alpha:false,powerPreference:'default'}
+    {antialias:false,alpha:false,powerPreference:'default',desynchronized:true}
   ])
 })

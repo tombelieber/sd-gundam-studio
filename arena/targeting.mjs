@@ -13,6 +13,23 @@ const white = '#f4fcff', ally = '#5ff0ff', foe = '#ff655d', alert = '#ffcc62'
 const ink = 'rgba(3,17,31,.88)'
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 const tau = Math.PI * 2
+const canvasSizes = new WeakMap()
+function readCanvasSize(canvas) {
+  let cached = canvasSizes.get(canvas)
+  if (cached) return cached
+  if (typeof ResizeObserver === 'function' && typeof canvas.nodeType === 'number') {
+    const entry = { w: canvas.clientWidth || 0, h: canvas.clientHeight || 0 }
+    const ro = new ResizeObserver(() => {
+      entry.w = canvas.clientWidth || 0
+      entry.h = canvas.clientHeight || 0
+    })
+    try { ro.observe(canvas) } catch {}
+    cached = entry
+    canvasSizes.set(canvas, cached)
+    return cached
+  }
+  return { w: canvas.clientWidth, h: canvas.clientHeight }
+}
 const world = new Vector3()
 const point = { x: 0, y: 1, z: 0 }
 
@@ -251,7 +268,7 @@ export function targeting() {
   }
 
   function draw(ctx, state, me, camera, events, dt, t, lang, opts = {}) {
-    const w = ctx.canvas.clientWidth, h = ctx.canvas.clientHeight
+    const { w, h } = readCanvasSize(ctx.canvas)
     if (!w || !h || !me || !state) return
     const cx = w / 2, cy = h / 2
     const scale = clamp(Math.min(w / 920, h / 680), .78, 1.18)
