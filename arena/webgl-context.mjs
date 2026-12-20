@@ -2,9 +2,12 @@ import * as T from 'three'
 
 export const webgl2UnavailableMessage='瀏覽器未能啟用 WebGL 2。請喺瀏覽器設定開啟「圖像加速」，再重新啟動瀏覽器。'
 
-function contextOptions({antialias=true,alpha=false,preserveDrawingBuffer=false}){
+function contextOptions({antialias=true,alpha=false,preserveDrawingBuffer=false,powerPreference='high-performance'}){
   const capture=preserveDrawingBuffer?{preserveDrawingBuffer:true}:{}
-  const options=[
+  const options=powerPreference==='default'?[
+    {antialias,alpha,powerPreference:'default',...capture},
+    {antialias:false,alpha,powerPreference:'default',...capture}
+  ]:[
     {antialias,alpha,powerPreference:'high-performance',...capture},
     {antialias:false,alpha,powerPreference:'high-performance',...capture},
     {antialias:false,alpha,powerPreference:'default',...capture}

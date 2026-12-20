@@ -3,7 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
-import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail} from './boot-error.mjs'
+import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -548,6 +548,7 @@ view.addEventListener('webglcontextlost',e=>{
   resumeGraceTimer=null
   const stage=gate.resumeFromHidden?'background_resume':currentBootStage()
   const showContextLost=trackNow=>{
+    markLowGpuSession()
     if(trackNow){
       profiler.noteContextLost()
       analytics.track('boot_error',{reason:'context_lost',boot_stage:stage})
@@ -561,6 +562,12 @@ view.addEventListener('webglcontextlost',e=>{
     if(session)leave()
     const info=describeBootError({code:'CONTEXT_LOST'},t)
     failed(info.title,info.detail)
+    if(!game&&canAutoReloadContext()){
+      restoreTimer=setTimeout(()=>{
+        if(contextLost&&!game)location.reload()
+      },2500)
+      return
+    }
     restoreTimer=setTimeout(()=>{
       if(contextLost){
         failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
@@ -631,7 +638,8 @@ async function init(){
   const bar=document.querySelector('progress')
   if(bar){bar.hidden=false;bar.value=20}
   bootStage='renderer'
-  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage})
+  const lowGpu=isLowGpuSession()
+  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage},{lowGpu})
   if(contextLost)throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   bootStage='first_frame'
   configure()
@@ -676,6 +684,7 @@ async function init(){
 init().catch(error=>{
   console.error(error)
   const reason=classifyBootReason(error,{online:navigator?.onLine!==false})
+  if(reason==='context_lost'||reason==='out_of_memory')markLowGpuSession()
   const detail=extractBootDetail(error)
   const gate=bootGate.onInitError(reason,{hidden:document.hidden})
   if(gate.track){

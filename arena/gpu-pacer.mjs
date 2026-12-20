@@ -102,6 +102,32 @@ export function createGpuPacer(renderer, profiler = null) {
     return false
   }
 
+  function renderScissorWarmup(scene, camera, frameBuffer, saved) {
+    const prevTarget = renderer.getRenderTarget?.() ?? null
+    const face = renderer.getActiveCubeFace?.() ?? 0
+    const mip = renderer.getActiveMipmapLevel?.() ?? 0
+    const clear = renderer.autoClear
+    const scissorEnabled = renderer.getScissorTest?.() ?? false
+    const scissor = scissorEnabled && renderer.getScissor ? renderer.getScissor(new Vector4()) : null
+    const prevShadowNeedsUpdate = renderer.shadowMap ? renderer.shadowMap.needsUpdate : false
+    try {
+      renderer.autoClear = false
+      renderer.setRenderTarget?.(frameBuffer ?? null)
+      renderer.setScissor?.(0, 0, 0, 0)
+      renderer.setScissorTest?.(true)
+      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true
+      renderer.render(scene, camera)
+    } finally {
+      for (let i = 0; i < saved.length; i++) saved[i].frustumCulled = true
+      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate
+      renderer.setScissorTest?.(scissorEnabled)
+      if (scissor) renderer.setScissor?.(scissor)
+      renderer.setRenderTarget?.(prevTarget, face, mip)
+      renderer.autoClear = clear
+      renderer.info?.reset?.()
+    }
+  }
+
   function warmBoot(scene, camera, frameBuffer, mirrorTargets = []) {
     if (!renderer || !scene || !camera) return
     for (let i = 0; i < mirrorTargets.length; i++) {
@@ -128,29 +154,55 @@ export function createGpuPacer(renderer, profiler = null) {
         try { renderer.initTexture(tex) } catch {}
       }
     }
-    const prevTarget = renderer.getRenderTarget?.() ?? null
-    const face = renderer.getActiveCubeFace?.() ?? 0
-    const mip = renderer.getActiveMipmapLevel?.() ?? 0
-    const clear = renderer.autoClear
-    const scissorEnabled = renderer.getScissorTest?.() ?? false
-    const scissor = scissorEnabled && renderer.getScissor ? renderer.getScissor(new Vector4()) : null
-    const prevShadowNeedsUpdate = renderer.shadowMap ? renderer.shadowMap.needsUpdate : false
-    try {
-      renderer.autoClear = false
-      renderer.setRenderTarget?.(frameBuffer ?? null)
-      renderer.setScissor?.(0, 0, 0, 0)
-      renderer.setScissorTest?.(true)
-      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true
-      renderer.render(scene, camera)
-    } finally {
-      for (let i = 0; i < saved.length; i++) saved[i].frustumCulled = true
-      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate
-      renderer.setScissorTest?.(scissorEnabled)
-      if (scissor) renderer.setScissor?.(scissor)
-      renderer.setRenderTarget?.(prevTarget, face, mip)
-      renderer.autoClear = clear
-      renderer.info?.reset?.()
+    renderScissorWarmup(scene, camera, frameBuffer, saved)
+  }
+
+  async function warmBootAsync(scene, camera, frameBuffer, mirrorTargets = [], { yieldFn = null, batchSize = 3, isLost = null } = {}) {
+    if (!renderer || !scene || !camera || isLost?.()) return
+    let initializedTarget = false
+    for (let i = 0; i < mirrorTargets.length; i++) {
+      if (isLost?.()) return
+      const target = mirrorTargets[i]
+      if (target && renderer.initRenderTarget) {
+        initializedTarget = true
+        try { renderer.initRenderTarget(target) } catch {}
+      }
     }
+    if (initializedTarget && yieldFn) await yieldFn()
+    if (isLost?.()) return
+    const textures = new Set()
+    const seen = new Set()
+    const saved = []
+    scene.traverse(node => {
+      if (node.visible && node.material) collectTextures(node.material, textures, seen)
+      if ((node.isMesh || node.isPoints || node.isLine) && node.frustumCulled) {
+        saved.push(node)
+        node.frustumCulled = false
+      }
+    })
+    if (scene.environment?.isTexture && scene.environment.image && !scene.environment.isRenderTargetTexture) {
+      textures.add(scene.environment)
+    }
+    const list = [...textures]
+    const chunk = Math.max(1, Math.round(batchSize) || 3)
+    if (renderer.initTexture) {
+      for (let i = 0; i < list.length; i += chunk) {
+        if (isLost?.()) {
+          for (let j = 0; j < saved.length; j++) saved[j].frustumCulled = true
+          return
+        }
+        const end = Math.min(list.length, i + chunk)
+        for (let j = i; j < end; j++) {
+          try { renderer.initTexture(list[j]) } catch {}
+        }
+        if (yieldFn) await yieldFn()
+      }
+    }
+    if (isLost?.()) {
+      for (let j = 0; j < saved.length; j++) saved[j].frustumCulled = true
+      return
+    }
+    renderScissorWarmup(scene, camera, frameBuffer, saved)
   }
 
   return {
@@ -160,6 +212,7 @@ export function createGpuPacer(renderer, profiler = null) {
     noteEvent,
     pumpUploads,
     warmBoot,
+    warmBootAsync,
     pendingCount: () => queue.length + (readyCallback ? 1 : 0)
   }
 }

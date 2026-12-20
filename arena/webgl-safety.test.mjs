@@ -106,4 +106,6 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   assert.ok(telemetryClient.includes('rep.total.p95 <= 25'),'telemetry-client.mjs fallback must use 25ms smooth p95 threshold')
   assert.ok(water.includes('coarseMobile')&&water.includes('<= 1'),'water.mjs must gate planar mirror on coarseMobile q<=1')
   assert.ok(districts.includes('coarseMobile')&&districts.includes('<= 1'),'survey-districts.mjs must gate 4K detail atlas on coarseMobile q<=1')
+  assert.ok(airspace.includes('warmBootAsync')&&airspace.includes('coarseMobile||lowGpu')&&airspace.includes('antialias:false'),'airspace.mjs must drop mobile MSAA backbuffer and pace shader warmup')
+  assert.ok(main.includes('isLowGpuSession(')&&main.includes('markLowGpuSession('),'main.mjs must persist low-GPU safe mode after context_lost')
 })

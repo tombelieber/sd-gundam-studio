@@ -79,19 +79,24 @@ async function loadTextureWithAbort(url,signal,loader){
   }
 }
 
-export async function airspace(canvas,paths,progress,profiler=null,onStage=null){
+export async function airspace(canvas,paths,progress,profiler=null,onStage=null,options=null){
   onStage?.('renderer')
   const scene=new T.Scene()
   const [initialWidth,initialHeight]=safeSize()
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
-  const {renderer,degraded}=createRenderer(canvas)
+  const coarseMobile=isCoarsePointer()
+  const lowGpu=!!options?.lowGpu
+  const rendererOpts=coarseMobile||lowGpu
+    ?{antialias:false,...(lowGpu?{powerPreference:'default'}:{})}
+    :{}
+  const {renderer,degraded}=createRenderer(canvas,rendererOpts)
+  const constrainedGpu=degraded||lowGpu
   renderer.debug.checkShaderErrors=false
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.05
   renderer.info.autoReset=false
-  const coarseMobile=isCoarsePointer()
   const pacer=createGpuPacer(renderer,profiler)
   const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
@@ -181,7 +186,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null)
   let width=0,height=0,pixel=0
   function resize(){
     if(mode==='auto'){
-      const cap=autoMaxQuality({degraded})
+      const cap=autoMaxQuality({degraded:constrainedGpu})
       if(q>cap){set(cap);return}
     }
     const [w,h]=safeSize()
@@ -211,7 +216,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null)
     mode=k
     budgetState.mode=k
     budgetState.slow=0
-    set(resolveQuality(k,{degraded}))
+    set(resolveQuality(k,{degraded:constrainedGpu}))
   }
   function budget(dt){
     const nextQ=stepQualityBudget(budgetState,dt,document.hidden)
@@ -311,8 +316,22 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null)
   renderer.setRenderTarget(optics.frameBuffer??null)
   const seated=fleet.prepare()
   try{
-    await Promise.all([renderer.compileAsync(scene,camera),districts.prepare(renderer,camera)])
-    await hands.prepare(renderer,camera,seated)
+    if(coarseMobile||lowGpu){
+      await renderer.compileAsync(scene,camera)
+      renderer.setRenderTarget(old)
+      await yieldToBrowser()
+      if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile'),{code:'CONTEXT_LOST'})
+      renderer.setRenderTarget(optics.frameBuffer??null)
+      await districts.prepare(renderer,camera)
+      renderer.setRenderTarget(old)
+      await yieldToBrowser()
+      if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile'),{code:'CONTEXT_LOST'})
+      renderer.setRenderTarget(optics.frameBuffer??null)
+      await hands.prepare(renderer,camera,seated)
+    }else{
+      await Promise.all([renderer.compileAsync(scene,camera),districts.prepare(renderer,camera)])
+      await hands.prepare(renderer,camera,seated)
+    }
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader compile failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
@@ -321,6 +340,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null)
   if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   try{
     await pod.prepare(renderer)
+    if(coarseMobile||lowGpu){
+      await yieldToBrowser()
+      if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
+    }
     damage.prepare()
     const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
     ocean.reflection?.warmSize?.(oceanMirrorQ)
@@ -328,7 +351,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null)
     const warmTargets=[]
     if(oceanMirrorQ>0&&ocean.reflection?.target)warmTargets.push(ocean.reflection.target)
     if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
-    pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
+    if(coarseMobile||lowGpu){
+      await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?2:3,isLost})
+    }else{
+      pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
+    }
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})

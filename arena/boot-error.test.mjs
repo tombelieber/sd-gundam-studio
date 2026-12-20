@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryLoad } from './boot-assets.mjs'
-import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail } from './boot-error.mjs'
+import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail, isLowGpuSession, LOW_GPU_KEY, LOW_GPU_TTL_MS, markLowGpuSession } from './boot-error.mjs'
 
 test('transient asset failures retry with increasing delays',async()=>{
   let calls=0
@@ -217,6 +217,36 @@ test('classifyBootReason walks multi-level cause.cause chains and extractBootDet
   assert.match(detailGl,SAFE_STR_RE)
   assert.match(detailGl,/^webgl1_only/)
   assert.doesNotMatch(detailGl,/evil\.example|user@|Users/i)
+})
+
+test('markLowGpuSession and isLowGpuSession enforce TTL and survive missing/corrupt storage',()=>{
+  const map=new Map()
+  const storage={
+    getItem:k=>map.has(k)?map.get(k):null,
+    setItem:(k,v)=>map.set(k,String(v)),
+    removeItem:k=>map.delete(k)
+  }
+  assert.equal(isLowGpuSession(storage,10_000),false)
+  markLowGpuSession(storage,10_000)
+  assert.equal(map.get(LOW_GPU_KEY),'10000')
+  assert.equal(isLowGpuSession(storage,10_000+LOW_GPU_TTL_MS-1),true)
+  assert.equal(isLowGpuSession(storage,10_000+LOW_GPU_TTL_MS),false)
+  assert.equal(map.has(LOW_GPU_KEY),false)
+
+  // Future timestamp (clock skew) or corrupt value clears latch safely.
+  map.set(LOW_GPU_KEY,'not-a-number')
+  assert.equal(isLowGpuSession(storage,10_000),false)
+  assert.equal(map.has(LOW_GPU_KEY),false)
+  map.set(LOW_GPU_KEY,'999999')
+  assert.equal(isLowGpuSession(storage,10_000),false)
+  assert.equal(map.has(LOW_GPU_KEY),false)
+
+  // Null or throwing storage never throws.
+  assert.doesNotThrow(()=>markLowGpuSession(null,10_000))
+  assert.equal(isLowGpuSession(null,10_000),false)
+  const broken={getItem(){throw Error('blocked')},setItem(){throw Error('blocked')},removeItem(){throw Error('blocked')}}
+  assert.doesNotThrow(()=>markLowGpuSession(broken,10_000))
+  assert.equal(isLowGpuSession(broken,10_000),false)
 })
 
 test('retryLoad escalates attempt timeout with timeoutScale and tags asset name on exhaustion',async()=>{

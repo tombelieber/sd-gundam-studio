@@ -141,6 +141,24 @@ export function describeBootError(error,t){
   }
 }
 
+export const LOW_GPU_KEY='sdGundamLowGpuAt'
+export const LOW_GPU_TTL_MS=30*60_000
+
+export function markLowGpuSession(storage=globalThis.sessionStorage,now=Date.now()){
+  try{storage?.setItem?.(LOW_GPU_KEY,String(now))}catch{}
+}
+
+export function isLowGpuSession(storage=globalThis.sessionStorage,now=Date.now(),ttlMs=LOW_GPU_TTL_MS){
+  try{
+    const raw=storage?.getItem?.(LOW_GPU_KEY)
+    if(!raw)return false
+    const prev=Number(raw)
+    if(Number.isFinite(prev)&&now-prev>=0&&now-prev<ttlMs)return true
+    try{storage?.removeItem?.(LOW_GPU_KEY)}catch{}
+    return false
+  }catch{return false}
+}
+
 export function createBootErrorGate({hiddenGraceMs=2500}={}){
   let bootFailed=false
   let contextLost=false

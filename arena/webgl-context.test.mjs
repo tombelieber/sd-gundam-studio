@@ -109,3 +109,28 @@ test('transparent viewer without capture tries the plain alpha context only once
     {antialias:false,alpha:true}
   ])
 })
+
+test('default powerPreference skips high-performance attempts for mobile and low-GPU recovery',()=>{
+  const context={},calls=[]
+  const canvas={getContext(type,attrs){
+    calls.push(attrs)
+    return attrs.antialias?null:context
+  }}
+  assert.deepEqual(createWebGL2Context(canvas,{powerPreference:'default'}),
+    {context,antialias:false,alpha:false,degraded:true})
+  assert.deepEqual(calls,[
+    {antialias:true,alpha:false,powerPreference:'default'},
+    {antialias:false,alpha:false,powerPreference:'default'}
+  ])
+
+  const calls2=[]
+  const canvas2={getContext(type,attrs){
+    calls2.push(attrs)
+    return context
+  }}
+  assert.deepEqual(createWebGL2Context(canvas2,{antialias:false,powerPreference:'default'}),
+    {context,antialias:false,alpha:false,degraded:false})
+  assert.deepEqual(calls2,[
+    {antialias:false,alpha:false,powerPreference:'default'}
+  ])
+})
