@@ -92,13 +92,21 @@ test('the authority produces a sampled full-height progressive collapse and sett
   const top=tower.instanceCount-1
   const {center}=tower.attributes
   const x=center.getX(top),z=center.getZ(top),y=center.getY(top)
-  update([],35)
+  // Phase 1 -> early Phase 2 (~0.83s): heavy yield and measurable lean.
+  update([],50)
+  assert.ok(count('tower')>1)
   assert.ok(Math.hypot(x-center.getX(top),z-center.getZ(top))>2)
   assert.ok(center.getY(top)<y)
-  update([],185)
+  const midY=center.getY(top)
+  // Mid Phase 2 (~2.25s): tall skyscraper must still be actively falling, not instant.
+  update([],85)
+  assert.ok(count('tower')>1,'tall skyscraper collapse must remain an active multi-second process')
+  assert.ok(center.getY(top)<midY-5)
+  // Phase 3/4 (~5.0s): all tiers finish progressive pancaking while ground dust lingers.
+  update([],165)
   assert.equal(count('tower'),0)
   assert.ok(count('dust')>0)
-  update([],210)
+  update([],240)
   assert.ok(scene.children.every(m=>!m.visible))
   fx.dispose()
   assert.equal(scene.children.length,0)
@@ -393,6 +401,101 @@ test('authoritative damage transitions trigger collapse animation even when even
   }
   update([],1)
   assert.equal(count('tower'),0,'tab-resume jump must re-baseline instead of replaying stale collapses')
+  fx.dispose()
+})
+
+test('dense-city skyscrapers descend coherently without mid-air rooftop crushing or mid-fall deletion',()=>{
+  const {fx,state,me,camera,update,group,count}=setup()
+  const g=buildings.map(b=>gridOf(b)).find(x=>x&&x.id===293)
+  assert.ok(g)
+  camera.position.set(g.left-30,g.ground+30,g.back-50)
+  update([],1)
+  const active=[]
+  for(let i=0;i<g.stride;i++)if(!g.columns||g.columns[i]!==0)active.push(i)
+  for(const col of active.slice(0,3)){
+    const id=g.base+col,c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:400,pressure:true}])
+    update(state.events,1)
+  }
+  const initialCount=count('tower')
+  assert.equal(initialCount,5)
+  const tower=group('tower')
+  const startY0=tower.attributes.center.getY(0)
+  const maxAllowedCrushY=g.ground+g.ch*2+3
+  // Track every frame through Phase 1 & Phase 2: no tier may jump upward or
+  // start crushing in mid-air on an adjacent skyscraper's roof.
+  for(let f=0;f<105;f++){
+    update([],1)
+    assert.equal(count('tower'),initialCount,'no middle tier may vanish mid-fall at frame '+f)
+    assert.ok(tower.attributes.center.getY(0)<=startY0+.05,'bottom tier must not pop upward on stub contact')
+    for(let i=0;i<count('tower');i++){
+      if(tower.attributes.profile.getW(i)>0){
+        assert.ok(tower.attributes.center.getY(i)<=maxAllowedCrushY,'tier must not crush in mid-air on neighbour roof')
+      }
+    }
+  }
+  // Phase 3/4 completes cleanly to 0 tiers while dust lingers.
+  update([],140)
+  assert.equal(count('tower'),0)
+  assert.ok(count('dust')>0)
+  fx.dispose()
+})
+
+test('concurrent multi-building collapses stay alive simultaneously without ring-buffer eviction',()=>{
+  const {fx,state,me,camera,update,count}=setup()
+  const seen=new Set()
+  const picks=[]
+  for(const b of buildings){
+    const g=gridOf(b)
+    if(!g||seen.has(g.id)||g.site.kind||g.ny<5)continue
+    if(Math.hypot(g.left+170,g.back-110)>=180)continue
+    seen.add(g.id)
+    picks.push(g)
+    if(picks.length===4)break
+  }
+  assert.equal(picks.length,4)
+  camera.position.set(-170,40,110)
+  update([],1)
+  let expected=0
+  for(const g of picks){
+    const active=[]
+    for(let i=0;i<g.stride;i++)if(!g.columns||g.columns[i]!==0)active.push(i)
+    const before=count('tower')
+    for(const col of active){
+      const id=g.base+col,c=chunkById(id)
+      state.events=[]
+      resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:400,pressure:true}])
+      update(state.events,1)
+    }
+    const added=count('tower')-before
+    assert.ok(added>=4,'each collapsed tower must add its own tiers')
+    expected+=added
+  }
+  assert.ok(expected>16&&limits.tower>=48,'pool must hold >16 concurrent tiers without evicting earlier buildings')
+  assert.equal(count('tower'),expected)
+  fx.dispose()
+})
+
+test('half-destroyed foundation emits Phase 0 structural strain dust/debris before total collapse',()=>{
+  const {fx,state,me,camera,update,count}=setup()
+  const ifc=buildings.map(b=>gridOf(b)).find(g=>g?.landmark?.key==='ifc')
+  camera.position.set(-154,14,98)
+  update([],1)
+  const hit=col=>{
+    const id=ifc.base+col,c=chunkById(id)
+    state.events=[]
+    resolveStructures(state,[{p:me,weapon:5,hit:{id,x:c.x,y:c.y,z:c.z-c.d/2},from:{x:c.x,y:c.y,z:c.z-20},power:400,pressure:true}])
+    update(state.events,1)
+  }
+  hit(0)
+  update([],40)
+  const dustBefore=count('dust')
+  hit(1) // 2 of 4 columns lost (50% remaining <= 55% strain threshold), still standing!
+  assert.equal(count('tower'),0,'building must still stand at 50% foundation')
+  update([],10)
+  assert.ok(count('dust')>dustBefore,'Phase 0 strain must shed settling masonry dust above lost bay')
+  assert.ok(count('stone')>0&&count('glass')>0,'Phase 0 strain must shed warning chips and glass')
   fx.dispose()
 })
 

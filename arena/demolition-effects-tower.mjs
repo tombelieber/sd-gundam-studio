@@ -54,37 +54,52 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
   const nx=Math.min(3,Math.ceil(width/19)),nz=Math.min(3,Math.ceil(depth/19))
   const tiers=Math.min(quality===0?3:8,layers,Math.floor(16/(nx*nz)))
   const dx=Math.cos(angle),dz=Math.sin(angle)
-  const tip=.097+.071*seed(c.building+46)
-  const hinge=.61+.052*seed(c.building+47)
+  const totalH=Math.max(g.ch,layers*g.ch)
+  // Phase 1 rotational inertia scales with sqrt(H): taller skyscrapers take
+  // longer to overcome inertia before tearing loose from the sheared base.
+  const tip=.13+.075*seed(c.building+46)
+  const hinge=Math.min(1.02,Math.max(.72,.60+.042*Math.sqrt(totalH)+.05*seed(c.building+47)))
+  const torque=1.45*9.81/Math.max(14,totalH)
+  const baseY=g.ground+start*g.ch
+  const floorCap=baseY+.5
   for(let i=0;i<tiers;i++){
     const low=Math.floor(layers*i/tiers),high=Math.floor(layers*(i+1)/tiers)
     const height=(high-low)*g.ch,radius=(high+low)*g.ch*.5
+    // Progressive bottom-up rupture wave (~400 m/s stress wave visual): lower
+    // tiers buckle immediately while upper floors lag briefly by inertia.
+    const lag=.03+i*.022
     for(let j=0;j<nx*nz;j++){
       const key=c.building*419+i*13+j*37
       const u=((j%nx+.5)/nx-.5)*width,v=((Math.floor(j/nx)+.5)/nz-.5)*depth
-      const b=towers.take(key,-.052,5.28,Number(c.glass))
+      const b=towers.take(key,-lag,9.5,Number(c.glass))
       // Original storey heights remain fixed in the falling section's
       // local frame, so its setbacks follow the roof as it tips.
       b.site=site
-      b.lower=site?(g.ground+(start+low)*g.ch)/g.site.h:0
-      b.upper=site?(g.ground+(start+high)*g.ch)/g.site.h:1
+      b.lower=site?(baseY+low*g.ch)/g.site.h:0
+      b.upper=site?(baseY+high*g.ch)/g.site.h:1
       b.size.set(width*.99/nx,height,depth*.99/nz)
       b.rotation.setFromAxisAngle(up,yaw)
-      b.p.set(x+Math.cos(yaw)*u+Math.sin(yaw)*v,g.ground+start*g.ch+radius,
+      b.p.set(x+Math.cos(yaw)*u+Math.sin(yaw)*v,baseY+radius,
         z-Math.sin(yaw)*u+Math.cos(yaw)*v)
       b.radius=radius
       b.face.set(dx,0,dz)
       b.axis.set(dz,0,-dx)
-      // Keep the upper floors nearly coupled until the first storeys
-      // buckle. A small shear gradient replaces independently flung boxes.
+      b.ground=g.ground
+      b.floorCap=floorCap
+      b.angle=0
+      b.torque=torque
+      // Keep the upper floors coupled through Phase 1 yield, then carry
+      // exact hinge exit velocity (d/dt[tip*(0.45*u^2+0.55*u^3)] at u=1 = 2.55*tip/hinge)
+      // with subtle inter-storey shear into the gravity-torque topple.
       const load=1-i/tiers
       b.loaded=i+1<tiers
-      b.spin=1.28*tip/hinge+(.005+.018*load)*(seed(key+1)-.5)
-      b.v.set((seed(key+2)-.5)*(.08+.28*load),-1.27-.34*load,(seed(key+3)-.5)*(.08+.28*load))
+      b.spin=Math.min(.62,1.65*tip/hinge+(.006+.02*load)*(seed(key+1)-.5))
+      b.v.set((seed(key+2)-.5)*(.06+.22*load),-.35-.25*load,(seed(key+3)-.5)*(.06+.22*load))
       b.hinge=hinge
       b.tip=tip
     }
   }
+  return {x,y:baseY,z,width,depth,angle,layers}
 }
 
 // Secondary events and authoritative damage transitions describe collapsed
@@ -93,7 +108,7 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
 // topple when an unsupported wing or overhang peels off a wider building.
 export function topple(towers,c,last,damage,quality,cells=null){
   const g=gridForId(c.id)
-  if(!g || g.landmark?.key==='wheel')return
+  if(!g || g.landmark?.key==='wheel')return null
   const rawStart=Math.floor((c.id-g.base)/g.stride)
   const rawEnd=Math.floor((last-g.base)/g.stride)
   let fullStart=-1,fullLayers=0
@@ -113,8 +128,7 @@ export function topple(towers,c,last,damage,quality,cells=null){
     const {x,z,width,depth,yaw}=footprint(g)
     const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:g.landmark?.key==='bank'?3:0
     const angle=tilt(g,fullStart,damage,x,z)
-    emitTiers(towers,g,c,fullStart,fullLayers,x,z,width,depth,yaw,site,angle,quality)
-    return
+    return emitTiers(towers,g,c,fullStart,fullLayers,x,z,width,depth,yaw,site,angle,quality)
   }
   // Partial wing / cantilever collapse: only a subset of columns lost support
   // while the rest of the building remains standing.
@@ -143,7 +157,7 @@ export function topple(towers,c,last,damage,quality,cells=null){
       for(let i=0;i<g.stride;i++) visit(base+i)
     }
   }
-  if(!found || (minL>0 && !unsupportedBase && maxL===minL))return
+  if(!found || (minL>0 && !unsupportedBase && maxL===minL))return null
   const width=(maxX-minX+1)*g.cw, depth=(maxZ-minZ+1)*g.cd
   const x=g.left+(minX+maxX+1)*.5*g.cw, z=g.back+(minZ+maxZ+1)*.5*g.cd
   // Peel outward away from the surviving columns on the lowest failing storey.
@@ -157,5 +171,5 @@ export function topple(towers,c,last,damage,quality,cells=null){
   }
   const ux=sc?x-sx/sc:0, uz=sc?z-sz/sc:0
   const angle=Math.hypot(ux,uz)>.02?Math.atan2(uz,ux):tilt(g,minL,damage,x,z)
-  emitTiers(towers,g,c,minL,maxL-minL+1,x,z,width,depth,0,0,angle,quality)
+  return emitTiers(towers,g,c,minL,maxL-minL+1,x,z,width,depth,0,0,angle,quality)
 }

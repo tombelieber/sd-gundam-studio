@@ -153,6 +153,12 @@ const fragmentShader=`
       face=mix(face,vec3(.008,.012,.021),broken);
       vec3 frame=vec3(.21,.25,.27)*(.69+.36*paneNoise)*light;
       color=mix(frame,face,glass*mix(.65,1.,skin.z));
+      if(course.x<.5){
+        // Keep generic falling towers matched to Hong Kong's slate-teal
+        // photogrammetry facades and darken progressively under shear stress.
+        vec3 slate=vec3(dot(color,vec3(.28,.59,.13)))*vec3(.92,.99,1.03);
+        color=mix(color,slate,.42)*(1.-.18*distress-.22*crush);
+      }
       if(course.x>.5){
         // The initial reflection survives until the adjacent fastenings
         // give way. Bright fins around Two IFC close over the light well.

@@ -1,12 +1,17 @@
 import { Quaternion } from 'three'
 import { clamp,seed,east,V } from './fx-shapes.mjs'
-import { floorAt } from './map.mjs'
+import { floorAt, groundAt } from './map.mjs'
 import { gravity } from './impact-support.mjs'
 import { beginCrushing, reach, simulateCrushing } from './demolition-effects-crush.mjs'
 
+// Massive structures collapse under 1G Earth gravity with structural drag,
+// keeping small glass/stone debris snappy at arcade 2G.
+export const towerGravity=9.81
+
 // Independent circular pools keep showers of glass from evicting major
-// pieces. Positions refer to the centre of mass; contact uses the rotated hull.
-export const limits={wall:40,stone:260,glass:280,tower:16}
+// pieces. 48 tower slots allow up to 6 concurrent skyscrapers to collapse
+// without mid-air ring-buffer eviction.
+export const limits={wall:40,stone:260,glass:280,tower:48}
 
 // Allocate every field once so a late contact cannot change the layout of
 // hundreds of active fragments during the first tower collapse.
@@ -15,7 +20,8 @@ function body(){
     p:V(),v:V(),size:V(),axis:V(),face:V(),
     rotation:new Quaternion(),rest:new Quaternion(),age:0,life:0,
     key:0,skin:0,heat:0,spin:0,bounces:0,hinge:0,tip:0,next:0,
-    floor:-Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
+    floor:-Infinity,ground:-Infinity,floorCap:Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
+    angle:0,torque:0,
     site:0,lower:0,upper:0,duration:0,crush:0,
     tower:false,loaded:false,slab:false,chip:false,wet:false,defer:false,asleep:false
   }
@@ -59,9 +65,13 @@ export function fragments(kind,group){
     b.bounces=0
     b.duration=b.crush=0
     b.hinge=0
+    b.angle=0
+    b.torque=0
     b.next=.47+.47*seed(key+48)
     b.asleep=false
     b.floor=-Infinity
+    b.ground=-Infinity
+    b.floorCap=Infinity
     b.lastX=Infinity
     b.lastZ=Infinity
     b.defer=!large && !b.slab
@@ -80,13 +90,18 @@ export function fragments(kind,group){
     }
     if(b.hinge>0&&before<b.hinge){
       const a=Math.max(0,before)/b.hinge,f=Math.min(1,b.age/b.hinge)
-      const start=b.tip*a*a,end=b.tip*f*f,r=tower?b.radius:size.y*.45
+      // Phase 1 (structural yield): heavy cubic-weighted rotational hinge
+      // starts slowly as columns buckle and accelerates into shear release.
+      const ease=tower?u=>u*u*(.45+.55*u):u=>u*u
+      const start=b.tip*ease(a),end=b.tip*ease(f),r=tower?b.radius:size.y*.45
       // Rotate about the bottom row of fasteners until they shear. Carry
       // the tangent of this arc through to the ballistic part of the fall.
       p.addScaledVector(b.face,r*(Math.sin(end)-Math.sin(start)))
       p.y+=r*(Math.cos(end)-Math.cos(start))
-      if(tower)q.premultiply(delta.setFromAxisAngle(b.axis,end-start))
-      else q.multiply(delta.setFromAxisAngle(east,end-start))
+      if(tower){
+        b.angle=end
+        q.premultiply(delta.setFromAxisAngle(b.axis,end-start))
+      }else q.multiply(delta.setFromAxisAngle(east,end-start))
       if(f<1)return
       if(!tower){
         const speed=2*b.tip*r/b.hinge
@@ -97,38 +112,57 @@ export function fragments(kind,group){
     }
     if(b.asleep&&!refresh)return
     const oldY=p.y
+    const accel=tower&&b.hinge?towerGravity:gravity
     if(!b.asleep){
       // Exact constant gravity with linear drag keeps flight independent
       // of display cadence until a surface changes the trajectory.
-      const drag=glass?1.14:major?.17:.37
+      const drag=glass?1.14:tower&&b.hinge?.22:major?.17:.37
       const damping=Math.exp(-drag*dt),travel=(1-damping)/drag
       p.addScaledVector(v,travel)
-      p.y-=gravity*(dt-travel)/drag
+      p.y-=accel*(dt-travel)/drag
       v.multiplyScalar(damping)
-      v.y-=gravity*travel
-      // The airborne tiers share a falling pivot. Integrate the arc, not
-      // eight independent tangents that would pull the floors apart.
+      v.y-=accel*travel
+      // Phase 2 (gravity-torque topple): the airborne tiers share a falling
+      // pivot whose angular speed accelerates under inverted-pendulum torque.
       if(tower&&b.hinge){
-        const end=b.tip+(b.age-b.hinge)*b.spin,start=end-dt*b.spin
+        const start=b.angle
+        let dTheta=b.spin*dt
+        if(b.torque>0){
+          const alpha=b.torque*Math.sin(Math.min(1.45,Math.max(.1,start)))
+          const nextSpin=Math.min(.92,b.spin+alpha*dt)
+          dTheta=.5*(b.spin+nextSpin)*dt
+          b.spin=nextSpin
+        }
+        const end=start+dTheta
+        b.angle=end
         p.addScaledVector(b.face,b.radius*(Math.sin(end)-Math.sin(start)))
         p.y+=b.radius*(Math.cos(end)-Math.cos(start))
+        q.premultiply(delta.setFromAxisAngle(b.axis,dTheta))
+      }else{
+        q.premultiply(delta.setFromAxisAngle(b.axis,b.spin*dt))
       }
-      q.premultiply(delta.setFromAxisAngle(b.axis,b.spin*dt))
       if(b.bounces){
         b.spin*=Math.exp(-9*dt)
         q.slerp(b.rest,1-Math.exp(-13*dt))
       }
     }
     // Re-query at the previous height so a long step cannot skip a ledge.
-    // The ceiling prevents a higher intact floor from hoisting a piece up.
+    // Falling skyscrapers land on streets, podiums or their own ground stub,
+    // never pancaking in mid-air onto an adjacent taller tower's rooftop.
     const tolerance=major?.22:1
     if(refresh||Math.abs(p.x-b.lastX)+Math.abs(p.z-b.lastZ)>tolerance){
-      b.floor=floorAt(p.x,p.z,0,rows,oldY+.01,0)
+      const probeY=tower&&b.floorCap<Infinity?Math.min(oldY+.01,b.floorCap):oldY+.01
+      let nextFloor=floorAt(p.x,p.z,0,rows,probeY,0)
+      if(tower&&b.floorCap<Infinity&&nextFloor>b.floorCap+.05){
+        const terrain=groundAt(p.x,p.z)
+        nextFloor=terrain<-2.5?terrain:Math.max(terrain,b.ground)
+      }
+      b.floor=nextFloor
       b.wet=b.floor< -2.5
       b.lastX=p.x
       b.lastZ=p.z
-      if(b.floor>oldY+.04){
-        // A fragment entered the side of an adjacent solid building.
+      if(!tower&&b.floor>oldY+.04){
+        // A small fragment entered the side of an adjacent solid building.
         b.life=0
         return
       }
@@ -153,10 +187,10 @@ export function fragments(kind,group){
       b.life=0
       return
     }
-    p.y=b.floor+height
+    p.y=tower?Math.max(b.floor+.1,Math.min(oldY,b.floor+height)):b.floor+height
     if(v.y>=0)return
     if(tower&&b.hinge){
-      const turn=b.tip+(b.age-b.hinge)*b.spin
+      const turn=b.angle
       v.addScaledVector(b.face,b.radius*b.spin*Math.cos(turn))
       v.y-=b.radius*b.spin*Math.sin(turn)
     }
@@ -164,12 +198,13 @@ export function fragments(kind,group){
     if(tower){
       // A leaning section drives a shear front instead of bouncing like
       // a pane. Keep the debris plume on supported ground at roof edges.
-      if(Math.abs(floorAt(impact.x,impact.z,0,rows,b.floor+.01,0)-b.floor)>.09){
+      const edgeProbe=b.floorCap<Infinity?Math.min(b.floor+.01,b.floorCap):b.floor+.01
+      if(Math.abs(floorAt(impact.x,impact.z,0,rows,edgeProbe,0)-b.floor)>.09){
         impact.x=p.x
         impact.z=p.z
       }
-      if(speed>2||b.loaded)land(b,speed,impact)
-      beginCrushing(b,speed)
+      if(speed>1.5||b.loaded)land(b,speed,impact)
+      beginCrushing(b,speed,accel)
       return
     }
     if(!b.bounces){

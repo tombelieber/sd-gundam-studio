@@ -72,17 +72,18 @@ export function reach(b, out) {
 const CRUSH_DECAY = Math.LN2 / .08
 const MAX_SCRAPE = .25 * CRUSH_DECAY
 
-export const beginCrushing = (b, speed) => {
+export const beginCrushing = (b, speed, accel = gravity) => {
   const vx = b.v.x * .15
   const vz = b.v.z * .15
   const h = Math.hypot(vx, vz)
   const scale = h > MAX_SCRAPE ? MAX_SCRAPE / h : 1
-  b.duration = .44 - .06 * clamp((speed - 5) / 45) - .06 * clamp((Math.max(b.size.x,b.size.y,b.size.z) - 1) / 21)
+  const baseDur = b.hinge ? .72 : .44
+  b.duration = baseDur - .06 * clamp((speed - 5) / 45) - .06 * clamp((Math.max(b.size.x,b.size.y,b.size.z) - 1) / 21)
   // Leave the lower shell in contact until the following tier has
   // travelled its height. At low speed instant crushing leaves an air gap.
   if (b.loaded) {
-    const time=(Math.sqrt(speed*speed+2*gravity*b.size.y)-speed)/gravity
-    b.duration=Math.max(b.duration,Math.min(1.5,1.16*time))
+    const time=(Math.sqrt(speed*speed+2*accel*b.size.y)-speed)/accel
+    b.duration=Math.max(b.duration,Math.min(1.85,1.18*time))
   }
   b.crush = 0
   b.spin = 0
@@ -103,12 +104,13 @@ export const simulateCrushing = (b, dt, refresh, rows, levelAt) => {
   if (refresh || dx * dx + dz * dz > .0169) {
     b.lastX = b.p.x
     b.lastZ = b.p.z
-    const ground = levelAt(b.p.x, b.p.z, 0, rows, b.floor + .5, 0)
-    if (ground < b.floor - .6 || ground > b.floor + 1.5) {
+    const probeY = b.floorCap < Infinity ? Math.min(b.floor + .5, b.floorCap) : b.floor + .5
+    const ground = levelAt(b.p.x, b.p.z, 0, rows, probeY, 0)
+    if (ground < b.floor - .6) {
       b.life = 0
       return
     }
-    b.floor = ground
+    if (ground <= b.floor + 1.5) b.floor = ground
   }
   b.crush = clamp(b.crush + dt / b.duration)
   if (b.crush >= 1) b.life = 0

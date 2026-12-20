@@ -340,6 +340,47 @@ export function demolitionEffects(scene,released){
     }
   }
 
+  function baseRupture(release,key){
+    // Phase 1 shear-plane blowout: vent an expanding collar of concrete dust
+    // from the failed foundation hinge as the upper structure begins to lean.
+    const span=Math.min(18,Math.max(release.width,release.depth))
+    const lobes=quality===0?2:4
+    for(let i=0;i<lobes;i++){
+      const k=key+i*67
+      const a=release.angle+(i/lobes)*tau+(seed(k)-.5)*.38
+      const r=span*(.24+.14*seed(k+1))
+      const px=release.x+Math.cos(a)*release.width*.38
+      const pz=release.z+Math.sin(a)*release.depth*.38
+      dust.puff(k,px,release.y+.35,pz,Math.cos(a)*(1.4+r*.55),.55+.45*seed(k+2),
+        Math.sin(a)*(1.4+r*.55),Math.min(7.5,2.2+span*.22),2.1+seed(k+3)*.8,.78,i*.04,0,.65)
+    }
+  }
+
+  function strainWarning(c,g,rows,weight){
+    // Phase 0 structural warning: when half the foundation piers have failed
+    // but the building still stands, shed dust and chips from the storey above.
+    const aboveId=c.id+g.stride
+    if(aboveId>=g.end)return
+    const above=chunkById(aboveId)
+    if(!above||!cellStanding(g,aboveId,rows))return
+    const key=above.id*157+73
+    const baseY=above.y-above.h*.46
+    const n=quality===0?1:3
+    for(let i=0;i<n;i++){
+      const k=key+i*53
+      const ox=(seed(k+1)-.5)*above.w*.75,oz=(seed(k+2)-.5)*above.d*.75
+      dust.puff(k,above.x+ox,baseY,above.z+oz,ox*.35,-.45-.3*seed(k+3),oz*.35,
+        1.1+.65*seed(k+4),1.25+.55*seed(k+5),.52,.04+i*.06,0,.35)
+    }
+    first.set(above.x,baseY,above.z)
+    normal.set(0,-1,0)
+    side.copy(east)
+    vertical.set(0,0,1)
+    const chips=Math.max(2,Math.round(8*weight))
+    spray(stones,chips,key+211,Math.min(1.6,above.w*.35),.42,.04,true,0,undefined,.55)
+    if(above.glass)spray(glass,Math.round(chips*1.3),key+419,Math.min(1.8,above.w*.38),.48,.05,true)
+  }
+
   function update(state,events,me,dt,clock,camera,inside=false,weather,motion=false){
     if(!state)return clear()
     if(motion&&!reduced)clear()
@@ -437,7 +478,10 @@ export function demolitionEffects(scene,released){
         }
       }
       for(const {first,last,cells,eventCount} of failures.values()){
-        topple(towers,first,last,rows,quality,cells)
+        const release=topple(towers,first,last,rows,quality,cells)
+        if(release&&!reduced&&camera.position.distanceTo(first)<=240){
+          baseRupture(release,first.building*503+first.id)
+        }
         if(!eventCount&&left>0){
           const distance=camera.position.distanceTo(first)
           if(distance<=220){
@@ -445,6 +489,34 @@ export function demolitionEffects(scene,released){
             fracture(first,{type:'fracture',id:0,target:first.id,weapon:4,x:first.x,y:first.y,z:first.z,amount:0,blocked:0},
               me??camera.position,weight,first.y,Math.max(1,cells?.length??1),rows)
             left--
+          }
+        }
+      }
+      // Emit pre-collapse structural strain debris when a direct hit brings a
+      // surviving storey to <=55% bearing piers without collapsing it yet.
+      if(!reduced&&directIds.size&&rows?.length){
+        for(const id of directIds){
+          if(isDynamicId(id)||isStaticPropId(id)||isRoadCraterId(id))continue
+          const g=gridForId(id)
+          if(!g||g.site.kind||g.ny<2||failures.has(g.id))continue
+          if(cellStanding(g,id,rows))continue
+          const layer=Math.floor((id-g.base)/g.stride)
+          if(layer+1>=g.ny)continue
+          const base=g.base+layer*g.stride
+          let total=0,standing=0
+          for(let i=0;i<g.stride;i++){
+            if(g.columns?.[i]===0)continue
+            total++
+            if(cellStanding(g,base+i,rows))standing++
+          }
+          if(standing>0&&standing*100<=total*55){
+            const c=chunkById(id)
+            if(!c)continue
+            const distance=camera.position.distanceTo(c)
+            if(distance<=160){
+              const weight=(quality===0?.4:quality===1?.69:1)*(distance>110?.25:distance>55?.6:1)
+              strainWarning(c,g,rows,weight)
+            }
           }
         }
       }

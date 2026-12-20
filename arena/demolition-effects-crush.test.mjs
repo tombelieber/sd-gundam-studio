@@ -179,3 +179,39 @@ test('simulateCrushing follows sloped streets instead of vanishing, and ends if 
   simulateCrushing(b, 1 / 60, true, [], () => 2)
   assert.equal(b.life, 0)
 })
+
+test('hinged gravity-torque tower collapse accelerates spin and converges across 30/60/120Hz', () => {
+  const sim = (hz) => {
+    const group = { data: new Float32Array(limits.tower * 16), upload(n) { this.count = n } }
+    const fx = fragments('tower', group)
+    const cam = new PerspectiveCamera()
+    cam.position.set(0, 20, 60)
+    const b = fx.take(41, 0, 9.5)
+    b.p.set(0, 24, 0)
+    b.v.set(0, -0.4, 0)
+    b.size.set(10, 12, 10)
+    b.radius = 20
+    b.face.set(1, 0, 0)
+    b.axis.set(0, 0, -1)
+    b.hinge = 0.85
+    b.tip = 0.16
+    b.spin = 0.3
+    b.torque = 0.45
+    b.ground = 0
+    b.floorCap = 4
+    let spinAfterHinge = 0, spinLate = 0, landedAt = 0
+    for (let i = 1; i <= hz * 6; i++) {
+      const t = i / hz
+      fx.update(1 / hz, [], false, cam, false, () => { if (!landedAt) landedAt = t }, noop, noop)
+      if (!spinAfterHinge && t >= 1.0) spinAfterHinge = b.spin
+      if (!spinLate && t >= 1.8) spinLate = b.spin
+      if (group.count === 0) return { landedAt, endAt: t, spinAfterHinge, spinLate }
+    }
+    return { landedAt, endAt: 6, spinAfterHinge, spinLate }
+  }
+  const [r30, r60, r120] = [30, 60, 120].map(sim)
+  assert.ok(r60.spinLate > r60.spinAfterHinge + 0.05, 'gravitational tipping torque must accelerate spin in Phase 2')
+  assert.ok(r60.landedAt > 1.8 && r60.endAt > 2.4, '1G hinged collapse must progress across multiple seconds')
+  assert.ok(Math.abs(r30.landedAt - r120.landedAt) <= 2 / 30 && Math.abs(r60.landedAt - r120.landedAt) <= 2 / 60)
+  assert.ok(Math.abs(r30.endAt - r120.endAt) <= 2 / 30 && Math.abs(r60.endAt - r120.endAt) <= 2 / 60)
+})
