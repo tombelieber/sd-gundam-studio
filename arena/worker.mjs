@@ -19,7 +19,7 @@ import {createInterestManager} from './world-interest.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
-import {createMatch, join, leave, step} from './sim.mjs'
+import {createMatch, join, leave, setPilotLag, step} from './sim.mjs'
 import {createLagComp, evictPilot, recordPilot, recordWorld, setPilotRtt} from './lag-comp.mjs'
 import {
   BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, EMOTE_DURATION_MS, arenaTick, clampPing, controls,
@@ -1023,6 +1023,7 @@ class MatchRoom {
           if (!s) return null
           const input = s.controls.sample(now)
           s.ack = input.seq
+          setPilotLag(this.state, s.id, s.ping, this.state.shared ? 25 : 33)
           return input
         })
         const start = this.state.events.length

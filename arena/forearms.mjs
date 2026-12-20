@@ -60,7 +60,8 @@ export function forearms(world,assets){
   const _pivot=new T.Vector3(),_forearm=new T.Vector3(),_curN=new T.Vector3(),_desN=new T.Vector3()
   const _cross=new T.Vector3(),_rot=new T.Matrix4(),_q=new T.Quaternion(),_tmpM=new T.Matrix4()
   const _camRot=new T.Matrix3(),_haloPos=new T.Vector3(),_haloQ=new T.Quaternion(),_haloS=new T.Vector3()
-  const _offsetM=new T.Matrix4()
+  const _offsetM=new T.Matrix4(),_pX=new T.Vector3(),_pY=new T.Vector3(),_pZ=new T.Vector3(),_pM=new T.Matrix4()
+  const _camQ=new T.Quaternion()
   const nodes={}
   for(const key of ['Halo.L','Halo.R']){
     const guard=nodes[key]=new T.Group()
@@ -133,8 +134,27 @@ export function forearms(world,assets){
           _tmpM.multiply(_offsetM)
         }
         _tmpM.decompose(_haloPos,_haloQ,_haloS)
-        const baseScale=Math.max(_haloS.x,_haloS.y,_haloS.z,part.matrix.getMaxScaleOnAxis()*0.68)
-        const shieldScale=baseScale*(activeOn?0.62:0.50)*deploy
+        // Use true world-space scale from part.matrix * anchor.matrixWorld only —
+        // never mix in part.matrix.getMaxScaleOnAxis() which carries 1/rootScale (2.551x).
+        const baseScale=Math.max(_haloS.x,_haloS.y,_haloS.z)
+        const shieldScale=baseScale*(activeOn?0.54:0.42)*deploy
+        if(activeOn){
+          // Raise the active 1P E-guard shields slightly so both MX2200 discs visibly
+          // frame left/right sides while keeping the center reticle wide open.
+          _pY.set(0,0.06,0).applyQuaternion(_camQ.setFromRotationMatrix(cam))
+          _haloPos.add(_pY)
+        }
+        if(passiveOn&&!activeOn){
+          // Match 3P passive F shield forward-outward orientation in camera space
+          // while keeping the central aperture seated directly over the Guard gem.
+          const sign=side==='L'?1:-1
+          _pZ.set(sign*.44,.12,-.89).normalize()
+          _pY.set(0,1,0).addScaledVector(_pZ,-_pZ.y).normalize()
+          _pX.crossVectors(_pY,_pZ).normalize()
+          _pY.crossVectors(_pZ,_pX).normalize()
+          _pM.makeBasis(_pX,_pY,_pZ)
+          _haloQ.setFromRotationMatrix(_pM).premultiply(_camQ.setFromRotationMatrix(cam))
+        }
         node.matrix.compose(_haloPos,_haloQ,_haloS.setScalar(shieldScale))
         node.matrixWorldNeedsUpdate=true
       }else{
@@ -202,9 +222,9 @@ export function forearms(world,assets){
     paints.userData.panelWet.value=weather.rain??0
     paints.userData.edgeLight.value.copy(pilot.mat.userData.edgeLight.value)
   }
-  function place(side,part,frame,base,frontBrace=false){
+  function place(side,part,frame,base,frontBrace=false,alignGuard=false){
     const mesh=arms[side][part]
-    if(!mesh.geometry||!base||base.matrixWorld.determinant()<1e-10)return
+    if(!mesh.geometry||!base||Math.abs(base.matrixWorld.determinant())<1e-18)return
     mesh.matrix.multiplyMatrices(cam,frame)
     // The third-person transfer moves Set relative to its wrist and fades
     // it by scaling. In the cockpit use the seated wrist, even mid-transfer.
@@ -228,7 +248,7 @@ export function forearms(world,assets){
           const sign=side==='R'?1:-1
           shoulder.set(sign*.702,-.72,-.23).applyMatrix4(cam)
           connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
-          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
+          if(frontBrace||alignGuard)alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
           shoulder.set(sign*.59,-.86,-.055).applyMatrix4(cam)
           connect(upper.matrix,cuff.matrix,bicep,elbow,shoulder)
           upper.matrixWorldNeedsUpdate=upper.visible=true
@@ -241,7 +261,7 @@ export function forearms(world,assets){
           shoulder.set(sign*(frontBrace?1.18:.84),frontBrace?-.66:-.96,frontBrace?-.76:.12).applyMatrix4(cam)
           connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
           alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
-        }else{
+        }else if(frontBrace||alignGuard){
           alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
         }
         cuff.matrixWorldNeedsUpdate=cuff.visible=true

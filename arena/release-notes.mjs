@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-replay-studio',
-    version: 'v1.10',
+    id: '2026-12-21-aaa-polish-overhaul',
+    version: 'v1.11',
     date: '2026-12-21',
-    category: 'multiplayer',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,100 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: '3D Volumetric Combat VFX, Mobile & Glass HUD Overhaul, 7-Language Parity & Crisp 3D Audio',
+      'zh-HK': '全武器 3D 立體光束升級 · 手機與玻璃介面大翻新 · 7 語言全面對齊 · 3D 空間音效進化',
+      'zh-TW': '全武器 3D 立體光束升級 · 手機與玻璃介面大翻新 · 7 語言全面對齊 · 3D 空間音效進化',
+      'zh-CN': '全武器 3D 立体光束升级 · 手机与玻璃界面大翻新 · 7 语言全面对齐 · 3D 空间音效进化',
+      ja: '全武装3D立体ビーム刷新・モバイル＆ガラスHUD全面改善・7言語完全対応・立体音響強化',
+      ko: '전 무장 3D 입체 빔 업그레이드 · 모바일 & 글래스 HUD 개편 · 7개 언어 완벽 지원 · 입체 사운드 강화',
+      th: 'อัปเกรดลำแสง 3 มิติทุกอาวุธ · ยกเครื่อง HUD มือถือและกระจกใส · รองรับครบ 7 ภาษา · ระบบเสียง 3 มิติคมชัด'
+    },
+    summary: {
+      en: 'Our biggest overall polish update yet: every rival suit now projects crisp 3D volumetric beams and cleaner shields, first-person beam shields and remote pods frame your sightline cleanly, mobile controls and chat are rebuilt for zero overlap and zero accidental zoom, all 7 languages now cover the entire HUD and scoreboard, and combat feel gets instant feedback, smoother hit registration, and 3D spatial audio.',
+      'zh-HK': '史上最大規模全方位打磨更新：全場敵我機體全面升級 3D 立體光束與通透護盾；第一人稱光束盾與浮遊砲重新精準構圖唔遮準星；手機按鍵同聊天室零重疊、零誤放大；7 種語言全面覆蓋機庫、HUD 同計分板；同時帶來更即時嘅打擊回饋、流暢連線命中同 3D 空間音效。',
+      'zh-TW': '史上最大規模全方位打磨更新：全場敵我機體全面升級 3D 立體光束與通透護盾；第一人稱光束盾與浮游砲重新精準構圖不遮準星；手機按鍵與聊天室零重疊、零誤放大；7 種語言全面覆蓋機庫、HUD 與計分板；同時帶來更即時的打擊回饋、流暢連線命中與 3D 空間音效。',
+      'zh-CN': '史上最大规模全方位打磨更新：全场敌我机体全面升级 3D 立体光束与通透护盾；第一人称光束盾与浮游炮重新精准构图不遮准星；手机按键与聊天室零重叠、零误放大；7 种语言全面覆盖机库、HUD 与计分板；同时带来更即时的打击反馈、流畅联机命中与 3D 空间音效。',
+      ja: 'これまでで最大規模の総合ポリッシュ！全機体のビームが立体3D表現になり視界を遮らない護盾へ進化。1人称シールド＆遠隔ポッドの配置を最適化し、モバイル操作とチャットは重なり・誤拡大ゼロへ刷新。7言語をHUD・スコアボードまで完全対応し、即応の打撃感・滑らかな命中判定・立体音響を強化しました。',
+      ko: '역대 최대 규모의 종합 폴리시 업데이트! 모든 기체의 빔이 선명한 3D 입체 광선과 깔끔한 방어막으로 개선되고, 1인칭 빔 실드와 원격 포드가 조준선을 가리지 않도록 정돈되었습니다. 모바일 조작과 채팅은 겹침·오작동 확대 없이 쾌적해졌으며, 7개 언어가 HUD와 점수판 전체에 적용되고 즉발 타격감·부드러운 명중 판정·3D 입체 사운드가 강화되었습니다.',
+      th: 'อัปเดตขัดเกลาครั้งใหญ่ที่สุด! ทุกหุ่นในสนามแสดงลำแสง 3 มิติและโล่โปร่งใสคมชัด มุมมองบุคคลที่ 1 จัดตำแหน่งโล่และพอดระยะไกลไม่บังเป้า ปุ่มมือถือและแชทไร้การทับซ้อนและไม่ซูมหลุด รองรับครบ 7 ภาษาทั่วทั้งหน้าจอและตารางคะแนน พร้อมแรงกระแทกที่ตอบสนองทันทีและการได้ยินเสียง 3 มิติรอบทิศทาง'
+    },
+    highlights: {
+      en: [
+        '3D volumetric beams & cleaner shields: rival suits now fire true 3D volumetric beams, Full Burst fires every wing and hip railgun cleanly across multiple targets, flat 2D rings are replaced by 3D bursts and directional streaks, and protective domes stay crisp and see-through.',
+        'Precision 1st-person & 3rd-person framing: properly scaled forearm beam shields keep your center reticle completely clear, 3rd-person shields sit directly on the forearm emitters, and remote pods frame neatly inside the viewport while aiming at multiple targets.',
+        'Mobile & frosted glass UI overhaul: full readable Start and Sign-in buttons even on 320px screens, zero-overlap 44px touch Chat & Emote buttons in portrait and landscape, 16px chat input preventing mobile browser zoom, auto-zoomed tactical arena map, and a frosted glass Comm Wheel with crisp vector icons.',
+        'Full 7-language coverage: English, Hong Kong Cantonese, Traditional Chinese, Simplified Chinese, Japanese, Korean, and Thai now translate the hangar, tactical HUD, compass, weapon bars, comm wheel, and scoreboard consistently.',
+        'Responsive combat & 3D spatial audio: smoother online hit registration and instant fire feedback, quick-scope responsiveness, long-range supersonic rifle audio with stereo housing, zero-delay hit/kill cues, and resilient mobile audio unlock.'
+      ],
+      'zh-HK': [
+        '3D 立體光束與通透護盾：敵我機體全面升級 3D 立體光束、全彈齊射完整展開雙腰砲同 8 道羽翼齊射並分散鎖定多目標；全面告別平面 2D 光環，護盾穹頂更通透唔遮海港天際線。',
+        '1P / 3P 護盾與浮遊砲精準構圖：修正第一人稱雙光束盾尺寸完全讓出中心準星、第三人稱光束盾精準貼合前臂發射寶石，8 個浮遊砲整齊收斂喺畫面內並精準瞄準各目標。',
+        '手機排版與玻璃質感全面翻新：就算 320px 窄芒都完整顯示出發同登入按鈕、直橫芒 44px 對話／表情制零重疊、輸入框 16px 杜絕誤放大、戰術地圖預設 3.6× 聚焦戰區，指令輪盤換上磨砂玻璃與清晰向量圖示。',
+        '7 種語言真正全覆蓋：英文、香港粵語、繁體中文、簡體中文、日文、韓文、泰文全面覆蓋機庫、指南針、武器列、指令輪盤同計分板，修正各語言漏字同用語差異。',
+        '更流暢戰鬥與 3D 空間音效：提升線上移動目標命中手感與即刻開火回饋、加強瞬狙與輸入緩衝、重炮與長距離狙擊聲更具立體層次、命中同擊墜提示零延遲，並強化手機音效自動恢復。'
+      ],
+      'zh-TW': [
+        '3D 立體光束與通透護盾：敵我機體全面升級 3D 立體光束、全彈齊射完整展開雙腰砲與 8 道羽翼光束並分散鎖定多目標；全面移除平面 2D 光環，護盾穹頂更加通透清晰。',
+        '1P / 3P 護盾與浮游砲精準構圖：修正第一人稱雙光束盾尺寸完全淨空中央準星、第三人稱光束盾精準貼合前臂發射核心，8 具浮游砲整齊呈現於視野內並精準鎖定多目標。',
+        '手機排版與玻璃質感全面翻新：即使在 320px 小螢幕也能完整顯示開始與登入按鈕、直橫向 44px 對話／表情鈕零重疊、輸入框 16px 防止誤放大、戰術地圖預設 3.6× 聚焦戰區，指令輪盤升級為霧面玻璃與向量圖示。',
+        '7 種語言真正全覆蓋：英文、香港粵語、繁體中文、簡體中文、日文、韓文、泰文全面覆蓋機庫、指南針、武器列、指令輪盤與計分板，修正缺漏與區域用語。',
+        '更流暢戰鬥與 3D 空間音效：提升線上移動目標命中手感與即時開火回饋、強化瞬狙與輸入緩衝、長距離狙擊音效具備立體共鳴與更遠衰減距離、命中與擊破音效零延遲。'
+      ],
+      'zh-CN': [
+        '3D 立体光束与通透护盾：敌我机体全面升级 3D 立体光束、全弹齐射完整展开双腰炮与 8 道羽翼光束并分散锁定多目标；全面移除平面 2D 光环，护盾穹顶更加通透清晰。',
+        '1P / 3P 护盾与浮游炮精准构图：修正第一人称双光束盾尺寸完全净空中央准星、第三人称光束盾精准贴合前臂发射核心，8 具浮游炮整齐呈现在视野内并精准锁定多目标。',
+        '手机排版与玻璃质感全面翻新：即使在 320px 小屏也能完整显示开始与登录按钮、竖横屏 44px 对话/表情按钮零重叠、输入框 16px 防止误放大、战术地图默认 3.6× 聚焦战区，指令轮盘升级为磨砂玻璃与矢量图标。',
+        '7 种语言真正全覆盖：英文、香港粤语、繁体中文、简体中文、日文、韩文、泰文全面覆盖机库、指南针、武器栏、指令轮盘与计分板，并全面校对简体用字。',
+        '更流畅战斗与 3D 空间音效：提升线上移动目标命中手感与即时开火反馈、强化瞬狙与输入缓冲、长距离狙击音效具备立体共鸣与更远听距、命中与击破音效零延迟。'
+      ],
+      ja: [
+        '3D立体ビーム＆クリアな護盾：敵味方とも本格的な3D立体ビームを放ち、フルバーストは両腰レールガンと8基の翼ビームを複数目標へ分散照射。平面2Dリングを廃し、護盾ドームも視界良好な透明リムへ刷新しました。',
+        '1人称・3人称の精密構図：1人称ビームシールドを適正サイズに整えて中央レティクルを完全確保、3人称シールドを前腕エミッターへ密着配置し、遠隔ポッドも画面内に収めて各目標へ照準。',
+        'モバイル＆フロストガラスUI刷新：320px端末でも開始・ログインボタンが切れず表示、縦横とも重なりゼロの44pxチャット／エモートボタン、誤ズームを防ぐ16px入力欄、戦域へ自動ズームする3.6×戦術マップ、ベクターアイコン付きガラス製コマンド輪を実装。',
+        '7言語完全対応：英語・香港広東語・繁体字・簡体字・日本語・韓国語・タイ語を格納庫から戦術HUD・コンパス・武装バー・コマンド輪・スコアボードまで統一翻訳。',
+        '応答性と3D空間オーディオ強化：オンラインの移動目標への命中手触りと即時射撃フィードバックを向上、クイックスコープ＆入力バッファを整備し、遠距離狙撃の立体音響と遅延ゼロのヒット／撃破SEを実現。'
+      ],
+      ko: [
+        '3D 입체 빔 & 투명한 방어막: 모든 기체가 선명한 3D 입체 빔을 발사하며, 풀 버스트는 양쪽 레일건과 8개 날개 빔을 여러 표적에 분산 조사합니다. 평면 2D 링을 제거하고 방어막 돔도 시야를 가리지 않는 깔끔한 림으로 개선했습니다.',
+        '1인칭·3인칭 정밀 구도: 1인칭 빔 실드 크기를 최적화해 중앙 조준점을 완벽히 비웠고, 3인칭 실드는 팔뚝 방출기에 정확히 밀착시켰으며, 원격 포드도 화면 안에 단정하게 배치해 다중 표적을 조준합니다.',
+        '모바일 & 글래스 UI 전면 개편: 320px 화면에서도 시작·로그인 버튼이 잘리지 않으며, 가로·세로 모두 겹침 없는 44px 채팅/감정표현 버튼, 오작동 확대를 막는 16px 입력창, 3.6× 자동 확대 전술 지도, 벡터 아이콘이 적용된 반투명 글래스 휠을 제공합니다.',
+        '7개 언어 완벽 통일: 영어, 홍콩 광둥어, 번체 중국어, 간체 중국어, 일본어, 한국어, 태국어로 격납고·HUD·나침반·무장 바·감정표현 휠·점수판까지 빠짐없이 번역되었습니다.',
+        '즉각적 전투 감각 & 3D 입체 사운드: 온라인 이동 표적 명중감과 즉발 사격 피드백을 개선하고, 퀵스코프·입력 버퍼, 원거리 저격 스테레오 하우징, 지연 없는 적중/격추 사운드를 적용했습니다.'
+      ],
+      th: [
+        'ลำแสง 3 มิติและโล่โปร่งใส: หุ่นทุกตัวแสดงลำแสง 3 มิติคมชัด ฟูลเบิร์สต์ยิงเรลกันคู่และลำแสงปีก 8 เส้นกระจายใส่หลายเป้าหมาย แทนที่วงแหวนแบน 2 มิติด้วยเอฟเฟกต์ 3 มิติ และปรับโดมป้องกันให้มองทะลุชัดเจน',
+        'จัดวางโล่และพอดมุมมอง 1 และ 3 สมส่วน: โล่ลำแสงมุมมองบุคคลที่ 1 ไม่บังเป้ากลาง โล่มุมมองบุคคลที่ 3 แนบสนิทกับคริสตัลแขน และพอดระยะไกลเรียงสวยในหน้าจอพร้อมเล็งหลายเป้าหมาย',
+        'ยกเครื่อง UI มือถือและกระจกฝ้า: ปุ่มเริ่มและเข้าสู่ระบบอ่านครบแม้หน้าจอ 320px ปุ่มแชทและอีโมต 44px ไม่ทับซ้อนทั้งแนวตั้งและแนวนอน ช่องพิมพ์ 16px ป้องกันเบราว์เซอร์ซูม แผนที่ยุทธวิธีซูมอัตโนมัติ 3.6× และวงล้อคำสั่งกระจกฝ้าไอคอนคมชัด',
+        'รองรับครบ 7 ภาษาเต็มรูปแบบ: อังกฤษ กวางตุ้ง จีนตัวเต็ม จีนตัวย่อ ญี่ปุ่น เกาหลี และไทย ครอบคลุมตั้งแต่โรงเก็บหุ่น เข็มทิศ แถบอาวุธ วงล้อคำสั่ง ไปจนถึงตารางคะแนน',
+        'ตอบสนองทันใจและเสียง 3 มิติ: ปรับปรุงความแม่นยำในการยิงเป้าเคลื่อนที่ออนไลน์และฟีลลิ่งยิงทันที เพิ่มอินพุตบัฟเฟอร์ เสียงสไนเปอร์ระยะไกลแบบสเตอริโอ และเสียงโดน/โค่นศัตรูแบบไร้ดีเลย์'
+      ]
+    },
+    tip: {
+      en: { keys: ['E', 'C', 'M'], text: 'Hold E in 1st-person to see the newly framed forearm beam shields, hold C to try the glass Comm Wheel, and press M for the auto-zoomed tactical arena map!' },
+      'zh-HK': { keys: ['E', 'C', 'M'], text: '切換第一人稱按住 E 感受完全唔遮準星嘅雙光束盾、長按 C 試玩全新磨砂玻璃指令輪盤、撳 M 打開預設 3.6× 戰區雷達地圖！' },
+      'zh-TW': { keys: ['E', 'C', 'M'], text: '切換第一人稱按住 E 體驗不遮準星的雙光束盾、按住 C 試用全新霧面玻璃指令輪盤、按 M 開啟預設 3.6× 戰區戰術地圖！' },
+      'zh-CN': { keys: ['E', 'C', 'M'], text: '切换第一人称按住 E 体验不遮准星的双光束盾、按住 C 试用全新磨砂玻璃指令轮盘、按 M 打开默认 3.6× 战区战术地图！' },
+      ja: { keys: ['E', 'C', 'M'], text: '1人称でE長押しすると視界を遮らない新バランスシールド、C長押しでガラス製コマンド輪、Mキーで自動ズーム戦術マップを体験できます！' },
+      ko: { keys: ['E', 'C', 'M'], text: '1인칭에서 E 홀드로 조준점을 비운 새 빔 실드를 확인하고, C 홀드로 글래스 감정표현 휠, M 키로 3.6× 자동 확대 전술 지도를 열어보세요!' },
+      th: { keys: ['E', 'C', 'M'], text: 'กด E ค้างในมุมมองที่ 1 เพื่อดูโล่ลำแสงที่ไม่บังเป้า กด C ค้างลองวงล้อกระจกฝ้าใหม่ และกด M เปิดแผนที่ยุทธวิธีซูมอัตโนมัติ 3.6×!' }
+    }
+  },
+  {
+    id: '2026-12-21-replay-studio',
+    version: 'v1.10',
+    date: '2026-12-21',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'REPLAYS',
+      'zh-HK': '重播',
+      'zh-TW': '重播',
+      'zh-CN': '回放',
+      ja: 'リプレイ',
+      ko: '리플레이',
+      th: 'รีเพลย์'
     },
     title: {
       en: 'Match Replays, 6-Character Share Codes & 3D Free-Cam Director',

@@ -31,30 +31,42 @@ function cueName(e,weapon,studio){
 }
 export const contactTime=key=>cues[key][2]
 
-function cueTime(key,weapon,time,studio){
+function cueTime(key,weapon,time,studio,stopped=false){
   const [clip,a,b,c,d,length]=cues[key]
   const delay=arsenal[weapon].windup
   const v=clamp(time/length)
   const pos=time<0?lerp(a,b,ease(1+time/(delay||1))):
     v<.4?lerp(b,c,v/.4):lerp(c,d,(v-.4)/.6)
   const commit=time<0?clamp(1+time/(delay||1)):1-ease((v-.62)/.38)
-  // Hold the linked barrel across the return, before Arrival separates it.
-  // The Rose end keys lead into another camera angle. Finish the wrist arc
-  // during recovery and let the next combo start from that physical pose.
+  // Keep `time` (3D rig pose clock) monotonic and tightly bounded to the ready stance
+  // so linked barrels never split and wings never retract/re-launch mid-fire.
+  // Drive Studio volumetric beam shaders with monotonic `beamTime` across the full exposure.
   let track=pos
+  let beamTrack=pos
   if(studio&&time>=0){
-    if(key==='link')track=b+.12*Math.sin(Math.PI*v)*(1-v)
-    if(key==='cut')track=lerp(b,1.344,v)
-    if(key==='back')track=lerp(b,2.50,v)
-    // Fire directly from the deployed ready stance without playing extra stow/re-launch cycles.
-    if(key==='drones'||key==='salvo')track=b+.24*Math.sin(Math.PI*v)*(1-v)
-    if(key==='all')track=b+.18*Math.sin(Math.PI*v)*(1-v)
+    if(key==='link'){
+      track=lerp(b,b+.085,v)
+      beamTrack=lerp(b,Math.min(d,b+.58),v)
+    }
+    if(key==='cut')track=beamTrack=lerp(b,1.344,v)
+    if(key==='back')track=beamTrack=lerp(b,2.50,v)
+    if(key==='drones'||key==='salvo'){
+      track=lerp(b,b+.28,v)
+      beamTrack=lerp(b,c,v)
+    }
+    if(key==='all'){
+      track=lerp(b,b+.28,v)
+      beamTrack=lerp(b,c,v)
+    }
     // Advance rails through Corona's extended firing window (b..c) so electromagnetic
     // railOptics lightning arcs, white-hot slug, and Mach vapour play in full without folding.
-    if(key==='rails')track=lerp(b,c,v)
-    if(key==='beam')track=b+.16*Math.sin(Math.PI*v)*(1-v)
+    if(key==='rails')track=beamTrack=lerp(b,c,v)
+    if(key==='beam'){
+      track=lerp(b,b+.28,v)
+      beamTrack=lerp(b,lerp(c,d,.58),v)
+    }
   }
-  return {key,clip,time:track,contact:b,commit,weapon,elapsed:time,progress:v,weight:1-ease((v-.69)/.31)}
+  return {key,clip,time:track,beamTime:beamTrack,contact:b,commit,weapon,elapsed:time,progress:v,weight:1-ease((v-.69)/.31),stopped}
 }
 
 export function gestures(studio=true){
@@ -98,7 +110,7 @@ export function gestures(studio=true){
     spawn=-1
   }
   function sample(p){
-    const act=key?cueTime(key,weapon,age,studio):null
+    const act=key?cueTime(key,weapon,age,studio,stop>0):null
     const impact=hit*Math.exp(-13*rattle)*Math.sin(rattle*39)
     return {act,impact,side,pulse,hit:hit*Math.exp(-21*rattle),spawn,stopped:stop>0}
   }

@@ -3,6 +3,7 @@ import { botInput } from './bots.mjs'
 import { clashBounds } from './clash-site.mjs'
 import { clashSpawn } from './clash-spawn.mjs'
 import { relayAt } from './relay.mjs'
+import { recordHistory } from './sim-aim.mjs'
 import { arm, prepareWeapon, resolveHits, stepAutoHeal, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
@@ -75,7 +76,7 @@ function stepSoloDynamicRespawn(state) {
   if (changed) state.damageChunks = next
 }
 
-export { pickTarget } from './sim-aim.mjs'
+export { pickTarget, recordHistory, rewindPos, setPilotLag } from './sim-aim.mjs'
 export { autoHealDelay, autoHealRate, cooldowns } from './sim-combat.mjs'
 
 const callsigns = ['Comet', 'Bastion', 'Iris', 'Echo', 'Kodiak', 'Nova', 'Talon', 'Sol', 'Vega', 'Flint']
@@ -225,6 +226,7 @@ function tick(state, inputs, dt) {
     if (flags & 2) event(state, p, 'land')
   }
   if (!state.shared || state.pvp) separate(state.players, state.damageChunks, state.airspace)
+  recordHistory(state)
   const strikes = [], impacts = []
   for (const p of state.players) prepareWeapon(state, p, commands[p.id], dt, strikes, impacts)
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)

@@ -14,7 +14,7 @@ const vertexShader=`
     detail=mark;
     vec4 p=viewMatrix*vec4(position,1.);
     ink=dye;
-    ink.a*=smoothstep(1.55,4.,-p.z)*(1.-smoothstep(85.,175.,-p.z));
+    ink.a*=smoothstep(1.55,4.,-p.z)*(1.-smoothstep(450.,980.,-p.z));
     gl_Position=projectionMatrix*p;
   }
 `

@@ -7,6 +7,158 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-aaa-polish-overhaul': Object.freeze([
+    {
+      id: 'v111-shield-1p',
+      kind: 'compare',
+      slider: true,
+      before: M('v111-shield-1p-before.webp'),
+      after: M('v111-shield-1p-after.webp'),
+      title: {
+        en: '1st-Person Beam Shield Framing (E Guard)',
+        'zh-HK': '第一人稱 E 光束盾比例重調（準星 100% 淨空）',
+        'zh-TW': '第一人稱 E 光束盾比例重調（準星 100% 淨空）',
+        'zh-CN': '第一人称 E 光束盾比例重调（准星 100% 净空）',
+        ja: '1人称ビームシールド最適化（照準完全クリア）',
+        ko: '1인칭 빔 실드 비율 최적화 (조준점 100% 확보)',
+        th: 'ปรับสัดส่วนโล่ลำแสงมุมมองที่ 1 (เป้ากลางโล่ง 100%)'
+      },
+      caption: {
+        en: 'Before: oversized 1st-person guard shields crowded the lower screen. After: true-scale forearm beam shields frame both corners cleanly while leaving the center reticle wide open.',
+        'zh-HK': '更新前：第一人稱護盾比例過大遮擋畫面。更新後：還原真實比例並整齊收納於兩側，中心準星 100% 通透清晰。',
+        'zh-TW': '更新前：第一人稱護盾比例過大遮蔽畫面。更新後：還原真實比例並整齊收斂於兩側，中央準星 100% 清晰無阻。',
+        'zh-CN': '更新前：第一人称护盾比例过大遮挡画面。更新后：还原真实比例并整齐收敛于两侧，中央准星 100% 清晰无阻。',
+        ja: '改善前：1人称シールドが過大で視界を圧迫。改善後：実寸スケールで左右下に収め、中央レティクルを完全に確保。',
+        ko: '이전: 과도하게 커진 1인칭 실드가 시야를 가림. 이후: 정교한 실측 비율로 양쪽 하단에 정돈해 중앙 조준선을 완벽히 확보했습니다.',
+        th: 'ก่อนหน้า: โล่มุมมองที่ 1 ใหญ่เกินไปจนบังหน้าจอ หลังอัปเดต: ปรับสัดส่วนจริงให้แนบขอบล่างซ้ายขวา เปิดพื้นที่เป้ากลางชัดเจน'
+      }
+    },
+    {
+      id: 'v111-comm-wheel',
+      kind: 'compare',
+      slider: true,
+      before: M('v111-comm-wheel-before.webp'),
+      after: M('v111-comm-wheel-after.webp'),
+      title: {
+        en: 'Frosted Glass Comm Wheel & Vector Icons',
+        'zh-HK': '磨砂玻璃指令輪盤與向量圖示',
+        'zh-TW': '霧面玻璃指令輪盤與向量圖示',
+        'zh-CN': '磨砂玻璃指令轮盘与矢量图标',
+        ja: 'フロストガラス製コマンド輪＆ベクターアイコン',
+        ko: '반투명 글래스 감정표현 휠 & 벡터 아이콘',
+        th: 'วงล้อคำสั่งกระจกฝ้าและไอคอนเวกเตอร์คมชัด'
+      },
+      caption: {
+        en: 'Before: flat opaque wheel with clipped system emojis. After: translucent frosted glass wheel with crisp vector icons matching the combat HUD.',
+        'zh-HK': '更新前：實色深灰底配會被截斷嘅系統表情圖案。更新後：通透磨砂玻璃質感配銳利向量圖示，與戰鬥介面融為一體。',
+        'zh-TW': '更新前：實色深灰底搭配會裁切的系統表情符號。更新後：通透霧面玻璃質感搭配銳利向量圖示，完美融合戰鬥介面。',
+        'zh-CN': '更新前：实色深灰底搭配易裁切的系统表情符号。更新后：通透磨砂玻璃质感搭配锐利矢量图标，完美融合战斗界面。',
+        ja: '改善前：不透明なグレー地で絵文字が途切れていた。改善後：透過フロストガラスと鮮明なベクターアイコンへ刷新。',
+        ko: '이전: 불투명한 배경에 잘린 시스템 이모지. 이후: 투명한 반투명 글래스와 선명한 벡터 아이콘으로 전투 HUD와 통일했습니다.',
+        th: 'ก่อนหน้า: วงล้อสีทึบพร้อมอิโมจิระบบที่ถูกตัดขอบ หลังอัปเดต: กระจกฝ้าโปร่งใสพร้อมไอคอนเวกเตอร์คมชัดเข้าชุดกับ HUD'
+      }
+    },
+    {
+      id: 'v111-mobile-hangar',
+      kind: 'compare',
+      slider: true,
+      before: M('v111-mobile-hangar-before.webp'),
+      after: M('v111-mobile-hangar-after.webp'),
+      title: {
+        en: 'Mobile Hangar Buttons (Zero Truncation)',
+        'zh-HK': '手機機庫按鈕完整顯示（零截斷）',
+        'zh-TW': '手機機庫按鈕完整顯示（零截斷）',
+        'zh-CN': '手机机库按钮完整显示（零截断）',
+        ja: 'モバイル格納庫ボタン改善（文字切れゼロ）',
+        ko: '모바일 격납고 버튼 개선 (텍스트 잘림 제로)',
+        th: 'ปุ่มโรงเก็บหุ่นบนมือถืออ่านครบ (ไม่ตัดคำ)'
+      },
+      caption: {
+        en: 'Before: launch and sign-in buttons truncated with ellipses on narrow phones. After: full readable labels from 320px phones to widescreen desktop.',
+        'zh-HK': '更新前：窄芒手機嘅出發同登入按鈕會出現省略號截字。更新後：由 320px 小手機到寬芒電腦都完整清晰易讀。',
+        'zh-TW': '更新前：窄螢幕手機的開始與登入按鈕出現省略號截字。更新後：從 320px 小螢幕到寬螢幕電腦都完整易讀。',
+        'zh-CN': '更新前：窄屏手机的开始与登录按钮出现省略号截字。更新后：从 320px 小屏到宽屏电脑都完整易读。',
+        ja: '改善前：幅の狭いスマホで開始・ログインボタンが省略表示。改善後：320px端末からデスクトップまで全文クリアに表示。',
+        ko: '이전: 좁은 스마트폰에서 시작 및 로그인 버튼이 말줄임 처리됨. 이후: 320px 화면부터 데스크톱까지 전체 문구가 깔끔하게 표시됩니다.',
+        th: 'ก่อนหน้า: ปุ่มเริ่มและเข้าสู่ระบบถูกตัดด้วยจุดไข่ปลาบนจอแคบ หลังอัปเดต: อ่านได้ครบทุกคำตั้งแต่หน้าจอ 320px จนถึงเดสก์ท็อป'
+      }
+    },
+    {
+      id: 'v111-mobile-chat',
+      kind: 'compare',
+      slider: true,
+      before: M('v111-mobile-chat-before.webp'),
+      after: M('v111-mobile-chat-after.webp'),
+      title: {
+        en: 'Mobile Chat Drawer & 44px Touch Buttons',
+        'zh-HK': '手機聊天抽屜與 44px 零重疊觸控鍵',
+        'zh-TW': '手機聊天抽屜與 44px 零重疊觸控鍵',
+        'zh-CN': '手机聊天抽屉与 44px 零重叠触控键',
+        ja: 'モバイルチャット＆44px重なりゼロ操作ボタン',
+        ko: '모바일 채팅 창 & 44px 겹침 없는 터치 버튼',
+        th: 'ช่องแชทมือถือและปุ่มสัมผัส 44px ไม่ทับซ้อน'
+      },
+      caption: {
+        en: 'Before: chat overlapped top tools and touch buttons crowded the stick. After: 16px anti-zoom input, hidden background tools while chatting, and clean 44px buttons.',
+        'zh-HK': '更新前：開聊天會疊住左上工具列，表情制逼埋搖桿。更新後：16px 防誤放大輸入框、開對話自動讓位工具列，按鍵加大至 44px 零重疊。',
+        'zh-TW': '更新前：開啟聊天會遮住左上工具列，表情鈕擠到搖桿旁。更新後：16px 防誤放大輸入框、對話時自動收起工具列，並升級 44px 零重疊按鈕。',
+        'zh-CN': '更新前：打开聊天会遮住左上工具栏，表情键挤到摇杆旁。更新后：16px 防误放大输入框、对话时自动隐藏工具栏，并升级 44px 零重叠按钮。',
+        ja: '改善前：チャットが上部ツールに重なりボタンも窮屈。改善後：誤拡大防止の16px入力欄、ツール自動退避、44pxクリア配置へ刷新。',
+        ko: '이전: 채팅창이 상단 도구를 가리고 버튼이 스틱과 겹침. 이후: 확대 방지 16px 입력창, 대화 중 도구 숨김, 44px 여유 배치가 적용되었습니다.',
+        th: 'ก่อนหน้า: แชททับแถบเครื่องมือและปุ่มอีโมตเบียดจอย หลังอัปเดต: ช่องพิมพ์ 16px กันซูม ซ่อนเครื่องมือระหว่างพิมพ์ และปุ่ม 44px เว้นระยะชัดเจน'
+      }
+    },
+    {
+      id: 'v111-map-zoom',
+      kind: 'compare',
+      slider: true,
+      before: M('v111-map-zoom-before.webp'),
+      after: M('v111-map-zoom-after.webp'),
+      title: {
+        en: 'Auto-Focused Tactical Arena Map (3.6×)',
+        'zh-HK': '戰術雷達地圖自動聚焦戰區（3.6×）',
+        'zh-TW': '戰術雷達地圖自動聚焦戰區（3.6×）',
+        'zh-CN': '战术雷达地图自动聚焦战区（3.6×）',
+        ja: '戦術マップ自動ズーム（3.6×）',
+        ko: '전술 지도 자동 줌 포커스 (3.6×)',
+        th: 'แผนที่ยุทธวิธีซูมอัตโนมัติ (3.6×)'
+      },
+      caption: {
+        en: 'Before: opening the full map showed the whole harbour with pilots stacked in one tiny blob. After: automatically zooms to 3.6× on active arena matches for instant readability.',
+        'zh-HK': '更新前：打開地圖預設成個海港遠景，所有機體逼埋一點。更新後：對戰模式自動拉近至 3.6× 戰區比例，敵我位置一目了然。',
+        'zh-TW': '更新前：開啟地圖預設全港遠景，所有機體擠成一團。更新後：對戰模式自動拉近至 3.6× 戰區比例，敵我位置一目了然。',
+        'zh-CN': '更新前：打开地图默认全港远景，所有机体挤成一团。更新后：对战模式自动拉近至 3.6× 战区比例，敌我位置一目了然。',
+        ja: '改善前：全体マップが広すぎて機体アイコンが団子状。改善後：対戦アリーナを3.6×へ自動拡大し位置関係が一目瞭然。',
+        ko: '이전: 전체 지도가 너무 멀어 기체 아이콘이 한곳에 뭉침. 이후: 대전 시 3.6×로 자동 확대되어 아군·적군 위치를 즉시 파악할 수 있습니다.',
+        th: 'ก่อนหน้า: เปิดแผนที่แล้วเห็นทั้งท่าเรือจนไอคอนทับกันเป็นก้อน หลังอัปเดต: ซูมอัตโนมัติ 3.6× เฉพาะโซนต่อสู้ อ่านตำแหน่งได้ทันที'
+      }
+    },
+    {
+      id: 'v111-ko-scoreboard',
+      kind: 'compare',
+      slider: true,
+      before: M('v111-ko-scoreboard-before.webp'),
+      after: M('v111-ko-scoreboard-after.webp'),
+      title: {
+        en: 'Complete 7-Language HUD & Scoreboard Parity',
+        'zh-HK': '7 種語言 HUD 同計分板全面對齊',
+        'zh-TW': '7 種語言 HUD 與計分板全面對齊',
+        'zh-CN': '7 种语言 HUD 与计分板全面对齐',
+        ja: '7言語HUD＆スコアボード完全翻訳',
+        ko: '7개 언어 HUD & 점수판 완벽 현지화',
+        th: 'แปลครบ 7 ภาษาทั้ง HUD และตารางคะแนน'
+      },
+      caption: {
+        en: 'Before: non-English locales still showed English HUD, compass, and scoreboard labels. After: 100% localized across all 7 languages (Korean example shown).',
+        'zh-HK': '更新前：部分非中文介面嘅計分板、指南針同武器名稱仍顯示英文。更新後：7 種語言 100% 全面在地化（圖為韓文實拍）。',
+        'zh-TW': '更新前：部分非中文介面的計分板、指南針與武器名稱仍顯示英文。更新後：7 種語言 100% 全面在地化（圖為韓文實拍）。',
+        'zh-CN': '更新前：部分非中文界面的计分板、指南针与武器名称仍显示英文。更新后：7 种语言 100% 全面本地化（图为韩文实拍）。',
+        ja: '改善前：一部言語でスコアボードやHUDに英語が混在。改善後：全7言語で完全ローカライズ（写真は韓国語の例）。',
+        ko: '이전: 일부 언어에서 점수판·나침반·무장명이 영어로 표시됨. 이후: 7개 언어 모두 100% 현지화 완료(사진은 한국어 예시).',
+        th: 'ก่อนหน้า: บางภาษายังมีคำอังกฤษปนในตารางคะแนนและเข็มทิศ หลังอัปเดต: แปลครบ 100% ทั้ง 7 ภาษา (ภาพตัวอย่างภาษาเกาหลี)'
+      }
+    }
+  ]),
   '2026-12-21-replay-studio': Object.freeze([
     {
       id: 'v110-replay-browser',

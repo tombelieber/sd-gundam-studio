@@ -16,7 +16,9 @@ import {
   formatCommChatLine,
   formatCommBubble,
   collectOverheadEmotes,
-  drawOverheadEmotes
+  drawOverheadEmotes,
+  drawKillFeed,
+  drawUltCallout
 } from './hud-tactical.mjs'
 import {arsenal} from './arsenal.mjs'
 
@@ -196,4 +198,37 @@ test('comm catalog, slice angle math, and overhead emote projection & drawing wo
   assert.equal(count, 2)
   assert.ok(drawn.includes('👋 Hello!'))
   assert.ok(drawn.includes('⚡ ULT 88%'))
+})
+
+test('7-locale compass, compact mobile kill feed with YOU tag, and drawUltCallout locale handling', () => {
+  assert.equal(compassCardinals('en')[0], 'N')
+  assert.equal(compassCardinals('zh-HK')[0], '北')
+  assert.equal(compassCardinals('ja')[0], '北')
+  assert.equal(compassCardinals('ko')[0], '북')
+  assert.equal(compassCardinals('th')[0], 'น')
+
+  const drawn = []
+  const g = makeMockCtx(drawn)
+  const me = {id: 1, team: 0}
+  const feed = [
+    {name: 'VeryLongPilotCallsignOne', target: 'Me', weapon: 1, killerId: 2, victimId: 1, killerTeam: 1, victimTeam: 0, t: 0.6},
+    {name: 'Me', target: 'TargetTwo', weapon: 5, killerId: 1, victimId: 3, killerTeam: 0, victimTeam: 1, t: 0.8},
+    {name: 'Third', target: 'Fourth', weapon: 2, killerId: 4, victimId: 5, killerTeam: 0, victimTeam: 1, t: 0.9}
+  ]
+  const origPath2D = globalThis.Path2D
+  globalThis.Path2D = class {}
+  try {
+    drawKillFeed(g, feed, 12, 84, me, {pvp: true}, 1.0, 'en', {compact: true, maxRows: 2, maxWidth: 210})
+    assert.ok(drawn.includes('YOU'), 'self kill feed rows display crisp YOU badge')
+    assert.ok(drawn.some(t => t.endsWith('…')), 'long pilot names truncate with ellipsis in compact mobile kill feed')
+    assert.equal(drawn.includes('Third'), false, 'compact mobile kill feed caps to 2 rows')
+
+    drawn.length = 0
+    drawUltCallout(g, 1280, 720, 0.4, 'en', false)
+    assert.ok(drawn.some(t => /FULL BURST|ULTIMATE/i.test(t)), 'string locale "en" must render English ult callout, not Chinese')
+    assert.equal(drawn.some(t => /全彈|大絕/.test(t)), false)
+  } finally {
+    if (origPath2D === undefined) delete globalThis.Path2D
+    else globalThis.Path2D = origPath2D
+  }
 })

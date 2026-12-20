@@ -32,10 +32,10 @@ export function firstPerson(scene,assets,fleet){
     frame.position.set((sx+px)*depth*phx,(sy+py)*depth*phy,-depth)
     frame.scale.setScalar(scale*psize)
   }
-  function bind(pilot,side,part,base,offset=0,frontBrace=false){
+  function bind(pilot,side,part,base,offset=0,frontBrace=false,alignGuard=false){
     frame.updateMatrix()
     const pose=offset?scratch.copy(frame.matrix).multiply(translation.makeTranslation(0,offset,0)):frame.matrix
-    const mat=operator.place(side,part,pose,base,frontBrace)
+    const mat=operator.place(side,part,pose,base,frontBrace,alignGuard)
     if(!mat)return
     for(const prefix in parts){
       if(parts[prefix]!==part)continue
@@ -53,7 +53,8 @@ export function firstPerson(scene,assets,fleet){
 
   function update(inside,me,events,dt,t,camera,weather,reduced,contacts,passiveShield=0){
     ports.clear()
-    if(!inside){pilotId=-1;return}
+    // Preserve sway/recoil/pilotId across brief scope transitions; reset only on pilot change.
+    if(!inside)return
     const pilot=fleet.pilot(me.id)
     const n=pilot.byName,gear=pilot.mesh.userData.gear,act=pilot.mesh.userData.cue
     if(!gear)return
@@ -109,6 +110,7 @@ export function firstPerson(scene,assets,fleet){
       const hard=trace.barrelPiston*power
       const roll=trace.twist*power
       const guarding=gear.panels[side]>.03
+      const passiveSide=!!(passiveShield&(side==='L'?1:2))
       const set=n['Set.'+side]
       const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
       const holder=blades?n['Petal.'+side]:set
@@ -125,8 +127,8 @@ export function firstPerson(scene,assets,fleet){
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power
       if(gun){
-        // Skip mounting once the wrist and hip socket separate during dock.
-        const docked=n['ZGMF-X20A']&&!act&&!gear.shield&&gear.draw<=.24&&
+        // Keep cuff/forearm mounted whenever passive F shield is active, even if stowed (X).
+        const docked=n['ZGMF-X20A']&&!act&&!gear.shield&&!passiveSide&&gear.draw<=.24&&
           (gear.phase==='draw'||gear.phase==='stow'||gear.phase==='stowed')
         if(!docked){
           // The joined rifle has two barrels on one axis. The rear receiver
@@ -147,14 +149,14 @@ export function firstPerson(scene,assets,fleet){
           const front=(linked?3.406:0)+seat
           aim(frame,pilot,camera,contacts,side,false,front)
           if(!linked||side==='L'){
-            bind(pilot,side,'rifle',set,seat)
-            bind(pilot,side,'hand',set,seat)
+            bind(pilot,side,'rifle',set,seat,false,passiveSide)
+            bind(pilot,side,'hand',set,seat,false,passiveSide)
           }else{
-            bind(pilot,side,'rifle',set,front)
+            bind(pilot,side,'rifle',set,front,false,passiveSide)
             // Keep the free wrist clear of the weapon display during the join.
             frame.rotation.set(2.38,-.25,-.74,'YXZ')
             position(.61+sw,-.508+.36*kick-.86*stow,forward,.31)
-            bind(pilot,side,'hand',wrist)
+            bind(pilot,side,'hand',wrist,0,false,passiveSide)
           }
         }
       }else if(held&&blades&&!guarding&&!(emoteArm&&emoteW>.18)){
@@ -171,7 +173,7 @@ export function firstPerson(scene,assets,fleet){
           sign*(.18+1.18*cut-.23*anticipation)+drag.yaw,
           -sign*(.55-.38*cut-stow*.24-.10*run)+drag.roll,'YXZ')
         frame.rotateY(PI);frame.rotateX(PI/2)
-        bind(pilot,side,'hand',holder)
+        bind(pilot,side,'hand',holder,0,false,passiveSide)
       }else if(wrist&&elbow){
         const lift=gear.panels[side]
         const guardEase=smoothstep(lift,0,1)
@@ -320,7 +322,7 @@ export function firstPerson(scene,assets,fleet){
         )
         frame.rotateX(PI/2)
         frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.52*guardEase+emTwist))
-        bind(pilot,side,'hand',wrist,0,guarding)
+        bind(pilot,side,'hand',wrist,0,guarding,passiveSide)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){
         const burstRail=gear.id==='burst'
@@ -330,7 +332,7 @@ export function firstPerson(scene,assets,fleet){
         // (Offset: 0 -> -1.68) visibly extends forward below & inside the visible forearms without blocking view.
         const railDepth=usesSash?(burstRail?.98:.92):.84
         const railScale=usesSash?(burstRail?.27:.29):(burstRail?.42:.44)
-        position(sign*(burstRail?.42:.46),(burstRail?-1.02:-.98)-.55*stow+1.15*kick,railDepth,railScale)
+        position(sign*(burstRail?.42:.46),(burstRail?-.80:-.74)-.55*stow+1.15*kick,railDepth,railScale)
         frame.rotation.set(.10+climb,sign*.05,-sign*.05,'YXZ')
         frame.rotateY(PI);frame.rotateX(-PI/2)
         aim(frame,pilot,camera,contacts,side,true)
@@ -344,10 +346,10 @@ export function firstPerson(scene,assets,fleet){
         const firingHalo=act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
         camInv.copy(camera.matrixWorld).invert()
         const tiers=[
-          {sx:.91,sy:.53,d:2.16,roll:-.30},
-          {sx:1.00,sy:.36,d:2.06,roll:-.19},
-          {sx:1.05,sy:.19,d:1.98,roll:-.08},
-          {sx:1.00,sy:.02,d:2.06,roll:.05}
+          {sx:.72,sy:.52,d:2.16,roll:-.26},
+          {sx:.81,sy:.36,d:2.06,roll:-.17},
+          {sx:.86,sy:.20,d:1.98,roll:-.08},
+          {sx:.80,sy:.04,d:2.06,roll:.05}
         ]
         for(let i=0;i<tiers.length;i++){
           const plume=n['Plume'+i+'.'+side]
@@ -360,14 +362,15 @@ export function firstPerson(scene,assets,fleet){
             :0
           const depth=tier.d+.22*(1-deploy)-.18*podKick
           position(sign*(tier.sx+.14*(1-deploy))+sw,tier.sy+bob-.12*(1-deploy),depth,.148*deploy)
-          // Converge every pod cleanly onto the live crosshair target (not arbitrary inward skew).
-          const contact=contacts?.[i*2+(side==='L'?1:0)]||contacts?.[0]
+          // Converge every pod cleanly across active multi-targets. Apply sway before solve
+          // (already reflected in frame.position; idle fallback sways podTarget prior to solve).
+          const contact=contacts?.length?contacts[(i*2+(side==='L'?1:0))%contacts.length]:null
           if(contact)podTarget.copy(contact).applyMatrix4(camInv)
-          else podTarget.set(0,0,-48)
+          else podTarget.set(-drag.yaw*12,drag.pitch*12,-48)
           podAimDir.subVectors(podTarget,frame.position).normalize()
           const yaw=Math.atan2(-podAimDir.x,-podAimDir.z)
           const pitch=Math.asin(clamp(podAimDir.y,-.98,.98))
-          frame.rotation.set(pitch+drag.pitch,yaw+drag.yaw,drag.roll+sign*tier.roll,'YXZ')
+          frame.rotation.set(pitch,yaw,drag.roll+sign*tier.roll,'YXZ')
           frame.rotateY(PI);frame.rotateX(PI/2)
           bind(pilot,side,'pod'+i,plume)
         }

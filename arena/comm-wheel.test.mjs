@@ -175,4 +175,21 @@ test('comm-wheel supports hold-C flick-release, quick-tap sticky mode, dynamic U
   assert.equal(resSalute.chatText, '✨ 機師敬禮！')
   assert.equal(openStates[0], true)
   assert.equal(openStates.at(-1), false)
+
+  // 5. SVG icons, ARIA attributes, and 7-locale labels
+  wheel.setLang('ja')
+  const findWedge = node => {
+    if (!node) return null
+    const cls = String(node.className || node.getAttribute?.('class') || '')
+    if (cls.split(/\s+/).includes('cwheel-wedge')) return node
+    for (const ch of node.children || []) {
+      const hit = findWedge(ch)
+      if (hit) return hit
+    }
+    return null
+  }
+  const wedge = findWedge(mount)
+  assert.ok(wedge, 'comm wheel renders wedge elements')
+  assert.equal(wedge.getAttribute('role'), 'button')
+  assert.ok(wedge.getAttribute('aria-label')?.length > 0)
 })

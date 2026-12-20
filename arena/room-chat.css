@@ -26,8 +26,8 @@
   padding: 6px 10px;
   border-radius: 12px;
   background: linear-gradient(155deg, rgba(16, 26, 40, 0.78), rgba(7, 12, 22, 0.88));
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 0 0 1px rgba(109, 234, 255, 0.24),
@@ -110,9 +110,9 @@
   pointer-events: auto;
   padding: 9px 10px;
   border-radius: 16px;
-  background: linear-gradient(155deg, rgba(12, 18, 28, 0.72), rgba(6, 10, 18, 0.82));
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  background: linear-gradient(155deg, rgba(12, 18, 28, 0.74), rgba(6, 10, 18, 0.84));
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
     inset 0 0 0 1px rgba(255, 255, 255, 0.14),
@@ -276,8 +276,8 @@
   padding: 6px 7px 6px 10px;
   border-radius: 14px;
   background: linear-gradient(155deg, rgba(16, 24, 38, 0.84), rgba(7, 11, 20, 0.92));
-  -webkit-backdrop-filter: blur(34px) saturate(185%);
-  backdrop-filter: blur(34px) saturate(185%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  backdrop-filter: blur(16px) saturate(165%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
     inset 0 0 0 1px rgba(109, 234, 255, 0.52),
@@ -304,19 +304,19 @@
 .rchat-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
+  height: 36px;
   border: 0;
   outline: none;
   background: transparent;
   color: #ffffff;
-  font: 500 13.5px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
+  font: 500 16px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   caret-color: #5de8ff;
   -webkit-user-select: text;
   user-select: text;
 }
 .rchat-input::placeholder {
   color: rgba(204, 228, 244, 0.58);
-  font-size: 12px;
+  font-size: 14px;
 }
 .rchat-send {
   flex-shrink: 0;
@@ -340,26 +340,33 @@
   letter-spacing: 0.02em;
 }
 .rchat-hint[hidden] {display: none !important}
+.pilot-touch .rchat-hint {display: none !important}
+@media (pointer: coarse) {
+  .rchat-hint {display: none !important}
+}
 
-/* Compact mobile/touch chat toggle pill */
+/* Compact mobile/touch chat toggle pill (>= 44px touch target) */
 .rchat-mobile-btn {
   display: none;
   pointer-events: auto;
   align-self: flex-start;
   align-items: center;
-  gap: 5px;
-  padding: 6px 11px;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 68px;
+  padding: 0 14px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(155deg, rgba(16, 24, 38, 0.72), rgba(6, 12, 22, 0.82));
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
-  backdrop-filter: blur(24px) saturate(175%);
+  background: linear-gradient(155deg, rgba(16, 28, 44, 0.72), rgba(6, 14, 24, 0.84));
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    inset 0 0 0 1px rgba(109, 234, 255, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(109, 234, 255, 0.42),
     0 8px 20px rgba(0, 0, 0, 0.42);
   color: #e4f8ff;
-  font: 700 11.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
+  font: 700 12.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   cursor: pointer;
 }
 .pilot-touch .rchat-mobile-btn:not([hidden]) {
@@ -371,9 +378,9 @@
 
 @media (max-width: 640px) {
   .rchat-root {
-    left: max(10px, env(safe-area-inset-left));
-    bottom: max(154px, calc(env(safe-area-inset-bottom) + 154px));
-    width: min(300px, calc(100vw - 20px));
+    left: max(12px, env(safe-area-inset-left));
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 166px);
+    width: min(300px, calc(100vw - 24px));
     font-size: 12px;
   }
   .rchat-log {
@@ -385,22 +392,47 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(356px, calc(100vw - 20px));
+    z-index: 42;
   }
   .rchat-mobile-btn:not([hidden]) {
     display: inline-flex;
   }
 }
+@media (max-height: 499px) and (orientation: landscape) {
+  .rchat-root {
+    left: max(10px, env(safe-area-inset-left));
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 160px);
+    width: min(280px, 42vw);
+  }
+  .rchat-root.is-open {
+    top: max(54px, calc(env(safe-area-inset-top) + 46px));
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(380px, calc(100vw - 24px));
+    z-index: 42;
+  }
+}
+@media (max-width: 552px) and (orientation: landscape) {
+  .rchat-root {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 210px);
+  }
+}
 @media (max-width: 360px) {
   .rchat-root {
-    width: calc(100vw - 16px);
-    left: 8px;
+    width: calc(100vw - 20px);
+    left: max(10px, env(safe-area-inset-left));
   }
   .rchat-root.is-open {
     width: calc(100vw - 16px);
     left: 50%;
   }
   .rchat-chan {display: none}
-  .rchat-input {font-size: 12.5px}
+}
+@media (pointer: coarse) {
+  .rchat-hint {
+    display: none !important;
+  }
 }
 @media (prefers-reduced-transparency: reduce) {
   .rchat-status,

@@ -397,7 +397,7 @@ export function targeting() {
       return down < 68 || down > h - 72 || taken.some(near) || labels.some(near)
     })
     if (!scoped) reticle(ctx, locked, strikes, me, t, reduced)
-    killConfirm(ctx, strikes.kills, h < 510 ? 56 : 104, t, zh, reduced)
+    killConfirm(ctx, strikes.kills, h < 510 ? 56 : 104, t, code, reduced)
     ctx.restore()
   }
   return { draw, clear }

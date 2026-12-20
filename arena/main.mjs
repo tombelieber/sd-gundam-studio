@@ -51,7 +51,21 @@ const view=el('space')
 const hudCanvas=el('hud')
 const mapZoom=createMapZoom()
 const instruments=hud(hudCanvas,mapZoom)
-const uiLang=()=>/^zh/i.test(lang())?'zh-HK':'en'
+const uiLang=()=>lang()
+const readSafeInsets=()=>{
+  if(typeof document==='undefined'||!document.body)return {top:0,right:0,bottom:0,left:0}
+  const probe=readSafeInsets._el||(readSafeInsets._el=Object.assign(document.createElement('div'),{
+    style:'position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'
+  }))
+  if(!probe.isConnected)document.body.append(probe)
+  const cs=getComputedStyle(probe)
+  return {
+    top:parseFloat(cs.paddingTop)||0,
+    right:parseFloat(cs.paddingRight)||0,
+    bottom:parseFloat(cs.paddingBottom)||0,
+    left:parseFloat(cs.paddingLeft)||0
+  }
+}
 const preview=createMatch('flight')
 let game,session,standings,finalTable,displayScores=false,scoreInteractive=false,last=0,localChatSeq=0
 const mapPointers=new Map()
@@ -63,7 +77,7 @@ profiler.installObservers()
 const telemetry=createTelemetryClient(profiler)
 const analytics=createAnalyticsClient()
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
-const diagnostics={fps:0,clean:false,safe:0,hitches:0,maxSpike:0}
+const diagnostics={fps:0,clean:false,safe:0,safeInsets:{top:0,right:0,bottom:0,left:0},hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.mode==='online'?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
 const sessionModeName=cur=>{
   if(!cur)return 'unknown'
@@ -141,7 +155,7 @@ const roomMeta=()=>{
     country:session.link.country?.()||''
   }
 }
-const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,onToast:toast,t,analytics})
+const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,getSafeInsets:readSafeInsets,onToast:toast,t,analytics})
 const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open&&!roomChat?.isOpen?.()&&!scoreInteractive})
 function chatTeamTone(pilotId,team){
   if(!session?.state)return 'neutral'
@@ -157,10 +171,13 @@ function syncChatRoomStatus(state=session?.state){
     return null
   }
   if(session.link){
-    const meta=formatRoomMeta(state,roomMeta(),uiLang())
-    const label=[meta.title,meta.kind,meta.code].filter(Boolean).join(' · ')
-    roomChat.setRoomStatus({online:true,label,occupied:meta.pilots,hardCap:meta.cap})
-    return {online:true,label,occupied:meta.pilots,hardCap:meta.cap}
+    const raw=formatRoomMeta(state,roomMeta(),uiLang())
+    const kindParts=raw.kind?.match(/^(Public world|Friend room|Public match)(.*)$/)
+    const title=raw.title?t(raw.title,raw.title):''
+    const kind=kindParts?t(kindParts[1],kindParts[1]==='Public world'?'公開世界':kindParts[1]==='Public match'?'公開對戰':'朋友房')+kindParts[2]:raw.kind
+    const label=[title,kind,raw.code].filter(Boolean).join(' · ')
+    roomChat.setRoomStatus({online:true,label,occupied:raw.pilots,hardCap:raw.cap})
+    return {online:true,label,occupied:raw.pilots,hardCap:raw.cap}
   }
   const label=session.mode==='flight'?modeName('flight',t):session.mode==='clash'?modeName('clash',t):session.mode==='relay'?modeName(true,t):t('AI practice','AI 練習')
   roomChat.setRoomStatus({online:false,label})
@@ -827,7 +844,9 @@ function enter(){
   if(roomStatus?.label){
     roomChat.pushRoomEvent({event:'welcome',local:!roomStatus.online,roomLabel:roomStatus.label,occupied:roomStatus.occupied,hardCap:roomStatus.hardCap})
   }
-  roomChat.pushSystem(t('Enter: Room chat · Hold C: Comm wheel · M: Radar map','Enter 房間對話 · 長按 C 動作指令輪 · M 戰術雷達地圖'))
+  if(!globalThis.matchMedia?.('(pointer: coarse)')?.matches){
+    roomChat.pushSystem(t('Enter: Room chat · Hold C: Comm wheel · M: Radar map','Enter 房間對話 · 長按 C 動作指令輪 · M 戰術雷達地圖'))
+  }
   commWheel.setLang(uiLang())
   el('shade').className='in-game'
   el('hangar').hidden=true
@@ -1168,7 +1187,7 @@ function endMapPointer(e){
     const picked=hitTestStop(e.clientX,e.clientY,vp,flightStops,24)
     if(picked){
       session.state.airspace.waypoint=picked
-      const label=Array.isArray(picked.name)?picked.name[uiLang()==='zh-HK'?1:0]:picked.name
+      const label=Array.isArray(picked.name)?picked.name[/^zh/i.test(uiLang())?1:0]:picked.name
       toast(t('Waypoint set: ','已設定目的地：')+label)
     }
   }
@@ -1302,7 +1321,8 @@ function resize(){
   game?.resize()
   instruments.resize()
   syncInviteHud()
-  diagnostics.safe=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0
+  diagnostics.safeInsets=readSafeInsets()
+  diagnostics.safe=diagnostics.safeInsets.top
   last=0
 }
 addEventListener('resize',resize)

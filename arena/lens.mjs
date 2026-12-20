@@ -147,15 +147,19 @@ export function lens(renderer,options=null){
   function resize(q){
     const w=renderer.domElement.width,h=renderer.domElement.height
     const useHdr=q>0||(keepHdrOnDrop&&hdrActive)
-    if(level===q&&(!useHdr||(full&&full.width===w&&full.height===h)))return
+    // Downscale the retained HDR target on q===0 so we avoid mid-flight shader
+    // recompilation while cutting HalfFloat fillrate overhead cleanly.
+    const tw=q===0?Math.max(1,Math.ceil(w*.75)):w
+    const th=q===0?Math.max(1,Math.ceil(h*.75)):h
+    if(level===q&&(!useHdr||(full&&full.width===tw&&full.height===th)))return
     for(const target of [full,light,pass,wide,widePass,shadeTarget])target?.dispose()
     full=light=pass=wide=widePass=shadeTarget=null
     level=q
     if(!useHdr)return
     hdrActive=true
-    pixel.set(1/w,1/h)
-    full=new T.WebGLRenderTarget(w,h,{
-      depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType),
+    pixel.set(1/tw,1/th)
+    full=new T.WebGLRenderTarget(tw,th,{
+      depthTexture:new T.DepthTexture(tw,th,T.UnsignedIntType),
       type:T.HalfFloatType,samples:q===2?4:0
     })
     uniforms.world.value=full.texture

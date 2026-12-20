@@ -78,8 +78,8 @@ test('F toggles dual passive beam shields ON/OFF without blocking weapons, E hol
   c.action('mouse0', 'fire', true)
   a = c.sample(.04)
   assert.deepEqual([a.guard, a.weapon, a.fire], [3, 6, true])
-  // KeyG is no longer bound to clunky keyboard side cycling
-  assert.equal(c.key('KeyG', true), false)
+  // KeyG cycles PC cover stance cleanly without interfering with guard/weapons
+  assert.equal(c.key('KeyG', true), true)
   c.action('mouse0', 'fire', false)
   c.key('KeyE', false)
   a = c.sample(.04)

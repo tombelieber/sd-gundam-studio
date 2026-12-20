@@ -11,7 +11,7 @@ export function shotResponse(id) {
   let step
   const pending = [], lowers = [], seen = new WeakSet()
   let pilot, received = -Infinity, down = false, readyAt = 0, nextHand = 1
-  let combo = 0, chainUntil = 0, chargingUntil = 0, time = -1, closed = false, lastScopedAt = -Infinity
+  let combo = 0, chainUntil = 0, chargingUntil = 0, lastScopedAt = -Infinity, time = -1, closed = false
 
   function lower(r) {
     if (r.shown && !r.cancelled) lowers.push({type: 'lower', seq: r.seq, weapon: r.weapon})
@@ -45,6 +45,9 @@ export function shotResponse(id) {
       chargingUntil = 0
       for (const r of pending) if (r.type === 'prime') lower(r)
     }
+    if (input.weapon === 5 && input.lock && !input.guard && !input.stow) {
+      lastScopedAt = now
+    }
     if (!edge || !pilot?.hp || now - received > 300 || now < readyAt ||
         now < chargingUntil || pending.length >= 6) return
 
@@ -58,9 +61,10 @@ export function shotResponse(id) {
     }
     const weapon = selectShot(pilot, input, reserved)
     if (!weapon || (weapon === 3 && pending.some(r => r.weapon === 3))) return
-    const scopedSnipe = weapon === 5 && !input.guard && !input.stow && !pilot.dashing &&
-      (!!input.lock || now - lastScopedAt <= 120)
-    const type = scopedSnipe ? 'shot' : pressType(weapon)
+    // Mirror sim-combat.mjs quick-scope grace (120ms) and allow dash-quickscopes.
+    const scopedSnipe = weapon === 5 && !input.guard && !input.stow &&
+      (!!input.lock || (now - lastScopedAt <= 120 && now >= lastScopedAt))
+    const type = scopedSnipe ? 'shot' : pressType(weapon, pilot.role)
     pending.push({
       seq, weapon, type, at: now, guard: input.guard || 0, scoped: scopedSnipe,
       hand: scopedSnipe ? 3 : weapon === 2 ? hand : weapon >= 9 ? weapon - 8 : undefined,
@@ -85,6 +89,13 @@ export function shotResponse(id) {
       if (event.id !== id) continue
       const {type, weapon} = event
       if (type === 'heal' || type === 'shield') {
+        const r = pending.find(row => row.weapon === 3 && row.type === type &&
+          (event.fireSeq != null ? row.seq === event.fireSeq : row.seq <= ack))
+        if (r) {
+          if (r.shown) seen.add(event)
+          r.accepted = true
+          r.released = true
+        }
         readyAt = now + recovery(3, undefined, step)
         continue
       }

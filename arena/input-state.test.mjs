@@ -739,3 +739,16 @@ test('input() uses pointerrawupdate coalesced deltas without double-counting, fa
   assert.equal(canvas.style.touchAction, 'auto')
   ctrl.dispose()
 })
+
+test('KeyG cycles cover stance (1->2->3->1) for PC counter rifles while preserving V/R/E/F', () => {
+  const covers = []
+  const c = pilotState({ onCover: v => covers.push(v) })
+  assert.equal(c.cover, 3)
+  c.key('KeyG', true, 10)
+  c.key('KeyG', false, 20)
+  c.key('KeyG', true, 30)
+  c.key('KeyG', false, 40)
+  c.key('KeyG', true, 50)
+  assert.deepEqual(covers, [1, 2, 3])
+  assert.equal(c.cover, 3)
+})

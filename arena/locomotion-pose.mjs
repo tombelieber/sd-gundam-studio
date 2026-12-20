@@ -50,9 +50,9 @@ export function poseLayers(rig,asset){
     const mantle=m.run*(1-m.air)
     const balance=(1-m.action)*m.free
     const emoteCalm=1-(gear?.emoting||0)
-    // Keep the head on the chosen line while the chassis catches up,
-    // without overwriting active emote head/nod choreography.
-    const headMix=(1-m.action)*emoteCalm
+    // Keep the head on the chosen line while the chassis catches up without overwriting
+    // active fire/recoil/emote head rotations.
+    const headMix=(1-m.action)*(1-m.release)*emoteCalm
     if(headMix>.001){
       const target=q.setFromEuler(e.set(-p.pitch*.73,-m.lag*.76,.13*m.bank,'YXZ'))
       basis.copy(mesh.quaternion).multiply(body.quaternion).invert().multiply(target)

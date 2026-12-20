@@ -1,6 +1,7 @@
 import { armor } from './aim-contact.mjs'
 import { arsenal } from './arsenal.mjs'
-import { center, impact, traceSniper } from './sim-aim.mjs'
+import { center, impact, trace, traceSniper } from './sim-aim.mjs'
+import { bodyBetween } from './sim-structures.mjs'
 import { SNIPER_BEAM_LIFE, SNIPER_SCOPED_RANGE, SNIPER_WEAPON } from './sniper-scope.mjs'
 import { floorAt,obstruction } from './map.mjs'
 import { brush } from './fx-brush.mjs'
@@ -15,7 +16,7 @@ import { launch, weapons } from './fx-weapons.mjs'
 function record() {
   return {
     type:'',age:0,life:0,id:0,target:-1,seed:0,combo:1,amount:0,enemy:false,local:false,self:false,
-    weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,scoped:false,
+    weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,crit:false,scoped:false,
     surface:false,markLimit:2,ground:0,arrived:false,ports:Array.from({length:13},V),
     to:V(),body:V(),right:V(),forward:V(),normal:V(),
   }
@@ -66,47 +67,83 @@ export function effects(scene,getAnchor,optics) {
     e.previewHit=false
     e.arrived=false
     e.blocked=!!event.blocked
+    e.crit=!!event.crit
     e.scoped=false
     e.body.set(p.x,p.y+1.6,p.z)
     e.to.set(event.x??p.x,event.y??p.y+1.6,event.z??p.z)
-    if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||event.hand===3||(!e.preview&&e.body.distanceTo(e.to)>125))){
-      e.scoped=true
-      e.life=SNIPER_BEAM_LIFE
-      // Online 0ms local scoped preview: trace BOTH enemies and terrain immediately
-      // so the beam stops on the target and bursts on frame 0 instead of waiting for RTT.
-      if(e.preview){
-        // Clear any stale unconfirmed self preview so a single trigger never stacks 2 beams.
-        for(const prev of pool){
-          if(prev!==e&&prev.type==='shot'&&prev.scoped&&prev.self){
-            if(prev.preview)prev.type=''
-            else prev.life=Math.min(prev.life,prev.age+.18)
+    if(type==='shot'&&(e.weapon===SNIPER_WEAPON||e.weapon===2||e.weapon===9||e.weapon===10)){
+      const rttSec=Math.max(0,(state.rtt||0)/1000)
+      const dedupeWindow=Math.max(.65,rttSec+.20)
+      const isScopedSniper=e.weapon===SNIPER_WEAPON&&(event.scoped||event.hand===3||(!e.preview&&e.body.distanceTo(e.to)>125))
+      if(isScopedSniper){
+        e.scoped=true
+        e.life=SNIPER_BEAM_LIFE
+      }
+      const canPreview=e.preview&&(isScopedSniper||e.weapon===2||e.weapon===9||e.weapon===10)
+      // Online 0ms local preview: trace enemies, terrain, AND destructible props on frame 0
+      // so the beam stops on the true contact and respects rival shield/guard state.
+      if(canPreview){
+        if(isScopedSniper){
+          // Clear any stale unconfirmed self preview so a single trigger never stacks 2 beams.
+          for(const prev of pool){
+            if(prev!==e&&prev.type==='shot'&&prev.scoped&&prev.self){
+              if(prev.preview)prev.type=''
+              else prev.life=Math.min(prev.life,prev.age+.18)
+            }
           }
         }
-        const end=impact(p,SNIPER_SCOPED_RANGE,state.damageChunks,state.airspace)
+        const maxRange=isScopedSniper?SNIPER_SCOPED_RANGE:arsenal[e.weapon].range
+        const end=impact(p,maxRange,state.damageChunks,state.airspace)
         const wallDist=e.body.distanceTo(end)
-        const foeHit=traceSniper(state,p,SNIPER_SCOPED_RANGE)
-        if(foeHit?.target&&foeHit.distance<=wallDist+.15){
-          const body=center(foeHit.target)
-          e.target=foeHit.target.id
-          e.to.set(body.x,body.y,body.z)
+        let foe=null,hitDist=wallDist
+        if(isScopedSniper){
+          const foeHit=traceSniper(state,p,maxRange)
+          if(foeHit?.target&&foeHit.distance<=wallDist+.15){
+            foe=foeHit.target
+            hitDist=foeHit.distance
+          }
+        }else{
+          const q=trace(state,p,maxRange)
+          if(q){
+            const qDist=e.body.distanceTo(center(q))
+            if(qDist<=wallDist+.15){foe=q;hitDist=qDist}
+          }
+        }
+        const rawEnd=foe?center(foe):end
+        const propHit=bodyBetween(state,{x:e.body.x,y:e.body.y,z:e.body.z},rawEnd)
+        if(propHit){
+          e.target=-1
+          e.to.set(propHit.x,propHit.y,propHit.z)
+          e.surface=true
+          e.previewHit=false
+          e.blocked=false
+        }else if(foe){
+          e.target=foe.id
+          e.to.set(rawEnd.x,rawEnd.y,rawEnd.z)
           e.surface=false
           e.previewHit=true
+          e.blocked=!!(foe.shield>0||foe.guard>0)
         }else{
+          e.target=-1
           e.to.set(end.x,end.y,end.z)
-          e.surface=e.to.y>-2.95&&wallDist<SNIPER_SCOPED_RANGE-.03
+          e.surface=e.to.y>-2.95&&hitDist<maxRange-.03
           e.previewHit=false
+          e.blocked=false
         }
-      }else if(e.self){
+      }else if(e.self&&e.scoped){
         // Reconcile ANY authoritative self scoped shot against an existing 0ms local preview
         // (even if confirmation flag wasn't set due to quick-scope or ack timing) so we
         // strictly render ONE beam per sniper shot — never 2–3 overlapping beams.
+        // Non-scoped confirmations (W2/W9/W10) keep their own confirmedRibbon & late-ack check.
         for(const prev of pool){
-          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.scoped&&prev.self&&prev.age<.65){
+          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.scoped&&prev.self&&prev.weapon===e.weapon&&prev.age<dedupeWindow){
             prev.preview=false
             prev.confirmation=true
             prev.target=target
+            prev.blocked=!!event.blocked
             prev.to.copy(e.to)
-            prev.surface=target<0&&e.to.y>-2.95&&prev.body.distanceTo(e.to)<SNIPER_SCOPED_RANGE-.03
+            const maxRange=e.scoped?SNIPER_SCOPED_RANGE:arsenal[e.weapon].range
+            prev.surface=target<0&&e.to.y>-2.95&&prev.body.distanceTo(e.to)<maxRange-.03
             if(target<0)prev.previewHit=false
             e.type=''
             return
@@ -159,15 +196,17 @@ export function effects(scene,getAnchor,optics) {
         // Cross right x forward -> local camera up
         const ux=-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy
         const uLen=Math.hypot(ux,uy,uz)||1
+        const targetDist=e.body.distanceTo(e.to)
+        const muzzleFwd=targetDist<2.5?Math.max(.35,targetDist*.45):2.15
         e.ports[0].set(
-          e.body.x+fx*2.15+rx*.16-(ux/uLen)*.26,
-          e.body.y+fy*2.15-(uy/uLen)*.26,
-          e.body.z+fz*2.15+rz*.16-(uz/uLen)*.26
+          e.body.x+fx*muzzleFwd+rx*.16-(ux/uLen)*.26,
+          e.body.y+fy*muzzleFwd-(uy/uLen)*.26,
+          e.body.z+fz*muzzleFwd+rz*.16-(uz/uLen)*.26
         )
       }
-      // A preview has a real socket but no ray, surface, armour or impact —
-      // except scoped sniper previews which already traced their straight ray.
-      if(e.preview&&!e.scoped)return
+      // Previews for instant weapons (scoped W5, W2, W9, W10) already traced their ray;
+      // other non-traced previews keep socket-only flash until confirmation.
+      if(e.preview&&!(e.scoped||e.weapon===2||e.weapon===9||e.weapon===10))return
       if(e.target<0){
         // Range exhaustion is not a contact. A genuine miss against a
         // wall, roof or the deck leaves a short-lived hot footprint.
@@ -180,16 +219,19 @@ export function effects(scene,getAnchor,optics) {
           if(e.surface)e.life=Math.max(e.life,1.22+arsenal[e.weapon].flight)
         }
       }else if(type!=='missile'){
-        e.blocked=events.some(h=>h.type==='hit'&&h.id===id&&h.target===e.target&&h.blocked)
+        if(!e.preview)e.blocked=events.some(h=>h.type==='hit'&&h.id===id&&h.target===e.target&&h.blocked)
         armor(e,state.players[e.target],getAnchor)
       }
     }
     if(type==='hit'||type==='kill'){
-      if(type==='hit'&&e.self&&e.weapon===SNIPER_WEAPON){
-        // If our 0ms scoped preview already fired the visual impact burst on this
-        // target, avoid spawning a delayed duplicate fireball when the server confirms.
+      if(type==='hit'&&e.self&&(e.weapon===SNIPER_WEAPON||e.weapon===2||e.weapon===9||e.weapon===10)){
+        const rttSec=Math.max(0,(state.rtt||0)/1000)
+        const dedupeWindow=Math.max(.45,rttSec+.15)
+        // If our 0ms preview already fired the visual impact burst on this target
+        // with matching blocked state, skip spawning a delayed duplicate fireball.
+        // Never let an unblocked preview swallow an authoritative blocked:true hit.
         for(const prev of pool){
-          if(prev!==e&&prev.type==='shot'&&prev.previewHit&&prev.self&&prev.target===target&&prev.age<.35){
+          if(prev!==e&&prev.type==='shot'&&prev.previewHit&&prev.self&&prev.weapon===e.weapon&&prev.target===target&&prev.blocked===!!event.blocked&&prev.age<dedupeWindow){
             e.type=''
             return
           }
@@ -258,7 +300,7 @@ export function effects(scene,getAnchor,optics) {
       for(let i=1;i<=pool.length;i++){
         const e=pool[(cursor+pool.length-i)%pool.length]
         if(!e.type||Number(e.local)!==priority)continue
-        const longSniper=e.scoped||((e.type==='hit'||e.type==='kill')&&e.weapon===SNIPER_WEAPON&&(e.amount>=170||e.type==='kill'))
+        const longSniper=e.scoped||((e.type==='hit'||e.type==='kill')&&e.weapon===SNIPER_WEAPON&&(e.crit||e.amount>=170||e.type==='kill'))
         if(!longSniper&&camera.position.distanceToSquared(e.to)>340**2)continue
         if(e.type==='hit'||e.type==='kill'){
           strike.draw(e,e.age,e.type==='kill')

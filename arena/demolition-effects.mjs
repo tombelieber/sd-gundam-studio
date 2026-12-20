@@ -213,6 +213,34 @@ export function demolitionEffects(scene,released){
     }
   }
 
+  function pushPlume(entry){
+    if(plumes.length>=16){
+      // Softly fade the oldest smoke plume over 0.6s instead of popping it instantly.
+      let oldest=plumes[0]
+      for(let i=1;i<plumes.length;i++)if(plumes[i].age>oldest.age)oldest=plumes[i]
+      if(oldest)oldest.life=Math.min(oldest.life,oldest.age+.6)
+      if(plumes.length>=22)plumes.shift()
+    }
+    plumes.push(entry)
+  }
+
+  function treeFracture(c,e,weight){
+    const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
+    first.set(e.x,e.y,e.z)
+    normal.copy(up)
+    side.copy(east)
+    vertical.set(0,0,1)
+    const chips=Math.max(4,Math.round(12*weight))
+    spray(stones,chips,key+336,.55,.68,0,false,0,undefined,.28)
+    const lobes=quality===0?2:4
+    for(let i=0;i<lobes;i++){
+      const k=key+41*i,a=tau*(i+.35*seed(k+1))/lobes
+      dust.puff(k,first.x,first.y+.6,first.z,Math.cos(a)*1.1,.8+seed(k+2)*1.2,Math.sin(a)*1.1,
+        .95+.55*seed(k+3),1.15+seed(k+4)*.5,.62,i*.03,0,.22)
+    }
+    emitImpulse('strain',first.x,first.y,first.z,120,6)
+  }
+
   function dynamicFracture(c,e,weight,shooter){
     const opened=!e.blocked, boat=c.kind==='boat'
     const key=131*c.id+e.weapon*19+Math.round(e.amount)*719
@@ -255,13 +283,15 @@ export function demolitionEffects(scene,released){
       if(contacts.splashes.length<5)contacts.splashes.push({type:'land',x:first.x,y:seaLevel,z:first.z})
     }
     if(opened&&!reduced){
-      if(plumes.length>=16)plumes.shift()
-      plumes.push({
+      pushPlume({
         id:c.id,x:first.x,y:first.y+.25,z:first.z,
         age:0,life:boat?5.2:9.5,next:0,boat,
         size:boat?Math.min(2.2,c.w*.7):Math.min(1.15,c.d*.48),
         key:key+1201
       })
+    }
+    if(opened){
+      emitImpulse('impact',first.x,first.y,first.z,boat?1200:380,boat?18:14)
     }
   }
 
@@ -320,6 +350,9 @@ export function demolitionEffects(scene,released){
           opened?.95:.55,1.2+seed(k+3)*.5,opened?.74:.5,i*.02,i===0&&!reduced?energy*1.2:0,.28)
       }
     }
+    if(opened){
+      emitImpulse('impact',first.x,first.y,first.z,bridge?2200:180,bridge?20:11)
+    }
   }
 
   function craterFracture(c,e,weight){
@@ -347,13 +380,15 @@ export function demolitionEffects(scene,released){
       dust.puff(k,first.x,first.y+.1,first.z,vx,vy,vz,r,life,opened?.84:.58,i*.026,heat,tone)
     }
     if(opened&&!reduced){
-      if(plumes.length>=16)plumes.shift()
-      plumes.push({
+      pushPlume({
         id:c.id,x:first.x,y:first.y+.18,z:first.z,
         age:0,life:8.0,next:0,boat:false,
         size:1.15,
         key:key+1201
       })
+    }
+    if(opened){
+      emitImpulse('impact',first.x,first.y,first.z,650,16)
     }
   }
 
@@ -425,9 +460,16 @@ export function demolitionEffects(scene,released){
         for(const e of events){
           if(e.type!=='fracture'||!Number.isFinite(e.x+e.y+e.z+e.amount+e.weapon))continue
           const c=chunkById(e.target)
+          const distance=camera.position.distanceTo(e)
+          if(e.kind==='tree'){
+            if(!left||distance>190)continue
+            const weight=(reduced?.2:quality===0?.42:quality===1?.7:1)*(distance>110?.25:distance>55?.6:1)
+            treeFracture(c??{id:e.target||0},e,weight)
+            left--
+            continue
+          }
           if(!c)continue
           if(e.amount>0)directIds.add(c.id)
-          const distance=camera.position.distanceTo(e)
           const hDist=horizDist(camera.position,e)
           // Never drop secondary collapse bounds or AABB-erased upper/tall single-layer
           // collapses due to particle budget, sniper scope range, or reduced motion.

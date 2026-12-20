@@ -78,7 +78,10 @@ export function sortiePose(rig,asset){
   }
 
   function gear(p,act,dt,menu){
-    const next=slots[act?.weapon||p.weapon]||'twin'
+    const weaponId=act?.weapon||p.weapon
+    // Vanguard Barrier (role=1) and Medic Heal (role=2) must NOT map weapon 3 to 'wings'
+    // or deploy 8 attack DRAGOON pods.
+    const next=weaponId===3&&p.role===1?'core':weaponId===3&&p.role===2?'twin':(slots[weaponId]||'twin')
     if(!active||menu||act){active=next;travel=1}
     // A lingering shield fade cannot swallow the first authorized shot.
     const guarding=p.guard||(!act&&p.shield?3:0)

@@ -57,9 +57,9 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px 14px;
-  background: linear-gradient(155deg, rgba(22, 23, 28, 0.74) 0%, rgba(10, 11, 15, 0.82) 55%, rgba(5, 6, 9, 0.88) 100%);
-  -webkit-backdrop-filter: blur(36px) saturate(180%) brightness(1.04);
-  backdrop-filter: blur(36px) saturate(180%) brightness(1.04);
+  background: linear-gradient(155deg, rgba(22, 23, 28, 0.78) 0%, rgba(10, 11, 15, 0.86) 55%, rgba(5, 6, 9, 0.90) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
   border-radius: 999px;
   margin-bottom: 12px;
   padding: 6px 12px 6px var(--pad);
@@ -130,8 +130,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  min-width: 36px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   margin: 0;
   border: 0;
@@ -170,12 +172,12 @@
   position: relative;
   background: linear-gradient(
     160deg,
-    rgba(16, 17, 22, 0.74) 0%,
-    rgba(9, 10, 14, 0.82) 48%,
-    rgba(5, 6, 9, 0.88) 100%
+    rgba(16, 17, 22, 0.78) 0%,
+    rgba(9, 10, 14, 0.85) 48%,
+    rgba(5, 6, 9, 0.90) 100%
   );
-  -webkit-backdrop-filter: blur(42px) saturate(185%) brightness(1.02);
-  backdrop-filter: blur(42px) saturate(185%) brightness(1.02);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
   border-radius: 24px;
   overflow: hidden;
   box-shadow:
@@ -581,9 +583,9 @@
   margin-top: 10px;
   padding: 11px var(--pad);
   border-radius: 20px;
-  background: linear-gradient(155deg, rgba(20, 28, 38, 0.80) 0%, rgba(10, 13, 19, 0.88) 58%, rgba(6, 8, 12, 0.92) 100%);
-  -webkit-backdrop-filter: blur(40px) saturate(185%) brightness(1.04);
-  backdrop-filter: blur(40px) saturate(185%) brightness(1.04);
+  background: linear-gradient(155deg, rgba(20, 28, 38, 0.82) 0%, rgba(10, 13, 19, 0.90) 58%, rgba(6, 8, 12, 0.94) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
     inset 0 -1px 0 rgba(255, 255, 255, 0.08),
@@ -1025,7 +1027,7 @@
   .stand-room-pills {margin-left: 0}
   .stand-head-actions {margin-left: auto; gap: 6px}
   .stand-interact-hint[data-mode="interactive"] {display: none}
-  .stand-close-btn {width: 34px; height: 34px; font-size: 21px}
+  .stand-close-btn {width: 44px; height: 44px; font-size: 22px}
   .stand-inspector {padding: 10px 12px; border-radius: 16px; gap: 7px}
   .stand-insp-name {font-size: 13.5px}
   .stand-insp-meta {font-size: 11px}
@@ -1124,7 +1126,7 @@
   .stand-status {font-size: 10.5px}
   .stand-interact-hint {font-size: 9.5px; padding: 3px 7px}
   .stand-invite-btn {font-size: 10px; padding: 4px 8px}
-  .stand-close-btn {width: 30px; height: 30px; font-size: 18px}
+  .stand-close-btn {width: 44px; height: 44px; font-size: 21px}
   .stand-action-bar {gap: 5px}
   .stand-act-btn {padding: 4.5px 8px; font-size: 10.5px}
   .stand-inspector {padding: 8px 10px; border-radius: 14px; gap: 6px}

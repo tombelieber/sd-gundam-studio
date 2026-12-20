@@ -9,8 +9,8 @@ import { sightMask } from './armament-sight.mjs'
 // The stage attaches four optical layers to each Veil hinge. Retain the
 // meshes between respawns and copy the live matrices. The effects need no
 // second skinned model, materials, layer switch on the main camera or GLB.
-function vanes(scene){
-  const rig=lightRig(scene)
+function vanes(scene,groupName='Pilot light'){
+  const rig=lightRig(scene,groupName)
   const wings=[]
   for(const side of [-1,1]){
     for(let i=0;i<4;i++){
@@ -29,8 +29,11 @@ function vanes(scene){
   rig.connect()
   const sight=sightMask()
   for(const {effects} of wings){
-    sight.attach(effects[0].material)
-    sight.attach(effects[1].material)
+    // Attach sightMask to ALL layers (0 sheet, 1 spine, 2 stardust, 3 fragments)
+    // so Wings of Light never obscure the reticle in any view.
+    for(const layer of effects){
+      if(layer?.material?.uniforms)sight.attach(layer.material)
+    }
   }
   function clear(){lamps.sample(0,0,0,false)}
   function show(nodes,time,shock,quiet,aimed,aspect){
@@ -110,6 +113,27 @@ function seat(group,nodes,clip){
   }
 }
 
+export function wingPool(scene,maxCount=4){
+  const slots=Array.from({length:maxCount},()=>vanes(scene,'Remote wing light'))
+  let used=0
+  function clear(){
+    for(let i=0;i<slots.length;i++)slots[i].clear()
+    used=0
+  }
+  function draw(pilot,time,aimed=false,aspect=1){
+    if(used>=slots.length||!pilot?.mesh.visible||!pilot.byName?.['ZGMF-X20A'])return false
+    const cue=pilot.mesh.userData.cue
+    const shock=cue?.clip==='Aurora'?.864*Math.exp(-(((cue.time-1.156)/.087)**2)):
+      cue?.clip==='Corona'?.64*Math.exp(-(((cue.time-1.297)/.083)**2)):0
+    slots[used++].show(pilot.byName,time,shock,true,aimed,aspect)
+    return true
+  }
+  function dispose(){
+    for(const s of slots)s.dispose()
+  }
+  return {clear,draw,dispose}
+}
+
 export function rigOptics(scene){
   const wings=vanes(scene),rig=lightRig(scene)
   const actor={}
@@ -150,7 +174,12 @@ export function rigOptics(scene){
       epoch++
     }
     Object.assign(actor,reader)
-    const t=T.MathUtils.clamp(cue.time,0,actor.clips[clip].duration)
+    const action=actor.clips?.[clip]
+    if(!action){
+      strokes.draw('',0)
+      return
+    }
+    const t=T.MathUtils.clamp(cue.time,0,action.duration)
     strokes.prepare(clip,t,edits)
     actor.nodes=nodes
     strokes.draw(clip,t)

@@ -31,8 +31,8 @@ export function launch(e,p,getAnchor){
   for(let i=e.first+e.rank;i<e.limit;i+=e.division)mount(e.ports[i],p,i,getAnchor)
 }
 
-export function weapons({line,sprite,ring,cockpit},getAnchor){
-  const axis=V(),right=V(),across=V(),a=V(),b=V(),c=V(),d=V(),start=V(),end=V()
+export function weapons({line,sprite,cockpit},getAnchor){
+  const axis=V(),right=V(),across=V(),a=V(),b=V(),c=V(),d=V(),start=V(),end=V(),dest=V()
 
   function prime(e,t,p){
     const duration=arsenal[e.weapon]?.windup
@@ -63,55 +63,55 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
   function muzzle(e,t,power,color,r,heavy){
     const gain=power*drop(t,.029,heavy?.21:.136)
     if(gain<.01)return
-    sprite(start,1.42*r,1.18*r,color,gain*1.54,1,-.28)
-    sprite(start,2.45*r,.4*r,color,gain*.93,1,.08)
+    sprite(start,1.52*r,1.24*r,color,gain*1.58,1,-.28)
+    sprite(start,2.65*r,.44*r,color,gain*.98,1,.08)
     if(e.self&&cockpit.value)return
-    const radius=.69*r*ease((t+.016)/.14)
+    const radius=.74*r*ease((t+.016)/.14)
     const travel=3.62*t*r
-    c.copy(start).addScaledVector(axis,travel)
-    ring(c,radius,.057*r,color,gain,right,across,t*17,5.1)
+    c.copy(start).addScaledVector(axis,travel*.45)
+    // Layered 3D volumetric plasma muzzle burst + directional shock spikes (no flat 2D rings).
+    sprite(c,radius*(heavy?1.45:1.05),radius*(heavy?1.15:.85),color,gain*(heavy?.95:.65),4,e.seed*.01,t*2.6)
     if(heavy){
-      c.addScaledVector(axis,.72*r)
-      ring(c,radius*.61,.084*r,color,.81*gain,right,across,-t*23,4.8)
+      c.copy(start).addScaledVector(axis,travel*.95)
+      sprite(c,radius*1.05,radius*.92,fog,gain*.42,2,e.seed*.03+t,t*1.8)
     }
-    for(let i=0;i<(heavy?10:6);i++){
-      const angle=2.4*i+e.seed,rim=radius*(.65+.68*seed(i+e.seed))
+    const spikes=heavy?10:6
+    for(let i=0;i<spikes;i++){
+      const angle=2.4*i+e.seed+t*6,rim=radius*(.65+.68*seed(i+e.seed))
       a.copy(start).addScaledVector(right,Math.sin(angle)*rim)
         .addScaledVector(across,Math.cos(angle)*rim).addScaledVector(axis,travel)
-      b.copy(a).addScaledVector(axis,r*(.43+seed(e.seed+i+42)))
-      line(start,a,.014,.058*r,color,gain*.34,gain)
-      line(a,b,.065*r,.008,color,gain,.04)
+      b.copy(a).addScaledVector(axis,r*(.48+seed(e.seed+i+42)))
+      line(start,a,.018,.062*r,color,gain*.42,gain)
+      line(a,b,.068*r,.008,color,gain*1.05,.04)
     }
   }
 
   function pressure(e,t,gain,r,color,rail){
     const distance=start.distanceTo(end)
     if(distance<1||gain<.025)return
-    const turns=Math.min(4.4,.188*distance)
     const length=Math.min(distance*.91,29)
-    // Charged plasma leaves a twisting sheath. Rail projectiles instead
-    // punch a sequence of short shock cones through the vapour.
+    // Charged plasma emits a clean straight concentric volumetric core + sheath.
+    // Rail projectiles leave forward-swept Mach vapour plumes and shock needles.
     if(rail){
       for(let i=0;i<3;i++){
-        const phase=(.16+i*.27)+.35*t
+        const phase=(.14+i*.27)+.35*t
+        const puffR=(.34+t*1.85)*r
         c.copy(start).addScaledVector(axis,length*phase)
-        ring(c,(.18+t*2.75)*r,.061,fog,gain*.65,right,across,i,4.8)
+        sprite(c,puffR*1.45,puffR*.95,fog,gain*.34,2,e.seed*.02+i*1.9,i+t*1.5)
+        for(let s=0;s<4;s++){
+          const ang=s*Math.PI*.5+i*.8+e.seed
+          a.copy(c).addScaledVector(right,Math.cos(ang)*puffR*.35).addScaledVector(across,Math.sin(ang)*puffR*.35)
+          b.copy(c).addScaledVector(axis,-puffR*1.4).addScaledVector(right,Math.cos(ang)*puffR*1.35).addScaledVector(across,Math.sin(ang)*puffR*1.35)
+          line(a,b,.065*r,.008,fog,gain*.52,.04)
+        }
       }
       return
     }
-    const radius=r*(.35+1.33*ease(t/.22))
-    const segments=Math.max(16,Math.ceil(16*turns))
-    for(let j=0;j<2;j++){
-      for(let k=0;k<=segments;k++){
-        const f=k/segments
-        const phase=f*turns*6.283+e.seed+t*21+j*Math.PI
-        const width=radius*(1-f*.77)*(.87+.13*Math.sin(phase*.33))
-        b.copy(start).addScaledVector(axis,f*length)
-          .addScaledVector(across,width*Math.sin(phase)).addScaledVector(right,width*Math.cos(phase))
-        if(k)line(a,b,.059,.045,color,gain*.73*(1-f))
-        a.copy(b)
-      }
-    }
+    const sheathW=r*(1.35+.55*ease(t/.18))
+    const outerW=r*(2.05+.85*ease(t/.22))
+    b.copy(start).addScaledVector(axis,length)
+    line(start,b,outerW,outerW*.55,color,gain*.38,gain*.08)
+    line(start,b,sheathW,sheathW*.42,color,gain*.72,gain*.18)
   }
 
   function wings(e,t,anchor){
@@ -120,26 +120,40 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
     const inside=!!(e.self&&cockpit.value)
     const slim=inside?.66:1
     const power=drop(t,.225,life)
-    const arcEnd=e.to
+    const resolve=anchor||getAnchor
+    const snap=e.wingSeed!==e.seed
+    if(snap)e.wingSeed=e.seed
+    const fanTargets=Array.isArray(e.targets)&&e.targets.length?e.targets:null
     for(let k=0;k<8;k++){
       const side=k%2?-1:1,row=k>>1
-      const live=anchor?.(e.id,hardpoints[5+k])
-      if(live)start.copy(live)
-      else start.copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
-        .addScaledVector(up,3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
+      if(snap){
+        const live=resolve?.(e.id,hardpoints[5+k])
+        if(live)e.ports[5+k].copy(live)
+        else e.ports[5+k].copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
+          .addScaledVector(up,3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
+      }
+      start.copy(e.ports[5+k])
+      const tgt=fanTargets?fanTargets[k%fanTargets.length]:e.to
+      dest.set(tgt.x,tgt.y,tgt.z)
       const beam=e.enemy?coral:row%2?jade:mint
-      axis.subVectors(arcEnd,start).normalize()
+      axis.subVectors(dest,start).normalize()
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
-      a.lerpVectors(start,arcEnd,ease((t-.225)/(.96*(life-.225))))
-      sprite(start,.54*slim,.48*slim,beam,power*1.3,1)
-      ring(c.copy(start).addScaledVector(axis,.24*slim),.34*slim*ease(t/.16),.045*slim,beam,power*.78,right,across)
-      line(a,arcEnd,.28*slim,.17*slim,beam,power*.65,power*.45)
-      line(a,arcEnd,.11*slim,.075*slim,jadeWhite,power*1.45,power*1.22)
+      a.lerpVectors(start,dest,ease((t-.225)/(.96*(life-.225))))
+      sprite(start,.72*slim,.64*slim,beam,power*1.45,1)
+      sprite(c.copy(start).addScaledVector(axis,.3*slim),.52*slim,.52*slim,jadeWhite,power*.72,1)
+      line(a,dest,.42*slim,.24*slim,beam,power*.42,power*.28)
+      line(a,dest,.24*slim,.15*slim,beam,power*.82,power*.58)
+      line(a,dest,.10*slim,.068*slim,jadeWhite,power*1.55,power*1.28)
     }
     if(!inside){
-      ring(e.body,2.7*ease(t/.34),.082,e.enemy?coral:amber,power*.55,e.right,up)
-      ring(e.body,4.8*ease(t/.41),.072,e.enemy?rose:ice,power*.46,e.right,up)
+      sprite(e.body,3.2*ease(t/.3),2.1*ease(t/.3),e.enemy?coral:ice,power*.46,1)
+      for(let s=0;s<8;s++){
+        const ang=s*(Math.PI*2/8)+e.seed*.13+t*1.2
+        a.copy(e.body).addScaledVector(e.right,Math.cos(ang)*1.8).addScaledVector(up,Math.sin(ang)*1.8)
+        b.copy(e.body).addScaledVector(e.right,Math.cos(ang)*4.6*ease(t/.36)).addScaledVector(up,Math.sin(ang)*4.6*ease(t/.36))
+        line(a,b,.11,.012,s%2?(e.enemy?rose:ice):(e.enemy?coral:amber),power*.62,.04)
+      }
     }
   }
 
@@ -267,8 +281,17 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
     }
     if(full&&!e.rank){
-      if(!e.preview)wings(e,t)
-      else ring(e.body,4.29*ease(t/.41),.094,e.enemy?coral:ice,power*.77,e.right,up)
+      if(!e.preview)wings(e,t,getAnchor)
+      else{
+        const burstCol=e.enemy?coral:ice
+        sprite(e.body,3.8*ease(t/.32),2.4*ease(t/.32),burstCol,power*.68,1)
+        for(let s=0;s<8;s++){
+          const ang=s*(Math.PI*2/8)+e.seed*.11
+          a.copy(e.body).addScaledVector(e.right,Math.cos(ang)*1.2).addScaledVector(up,Math.sin(ang)*1.2)
+          b.copy(e.body).addScaledVector(e.right,Math.cos(ang)*4.3*ease(t/.38)).addScaledVector(up,Math.sin(ang)*4.3*ease(t/.38))
+          line(a,b,.12,.012,burstCol,power*.74,.05)
+        }
+      }
     }
   }
 
@@ -284,38 +307,67 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       const head=clamp(phase),tail=clamp(phase-.61)
       start.copy(e.ports[i])
       if(e.preview){
-        sprite(start,.81,.73,color,drop(phase,.04,.5),1)
+        sprite(start,.92,.82,color,drop(phase,.04,.5),1)
         continue
       }
       const fade=clamp((1.61-phase)*1.84)
       if(remote){
         a.lerpVectors(start,e.to,tail)
         b.lerpVectors(start,e.to,head)
-        line(a,b,.24,.15,color,.72*fade,.52*fade)
-        line(a,b,.11,.075,e.enemy?coral:jadeWhite,1.38*fade,1.18*fade)
+        line(a,b,.36,.22,color,.48*fade,.34*fade)
+        line(a,b,.24,.15,color,.85*fade,.62*fade)
+        line(a,b,.11,.075,e.enemy?coral:jadeWhite,1.45*fade,1.22*fade)
         if(phase<1){
-          sprite(b,.84,.73,color,1.41,1)
-          if(!e.confirmation)sprite(start,.81,.73,color,drop(phase,.04,.5),1)
-        }else sprite(b,.91,.79,color,.39*fade)
+          sprite(b,.92,.82,color,1.45,1)
+          if(!e.confirmation)sprite(start,.86,.78,color,drop(phase,.04,.5),1)
+        }else sprite(b,.98,.84,color,.45*fade)
         continue
       }
+      // Weapon 3 (Striker Salvo): real 3D elongated glowing plasma-warhead missile bolts
+      // with layered volumetric exhaust contrails and turbulent fiery arrival burst.
       const r=radius*sign*(.38+row*.29)
+      const arcLift=radius*(1.16-row*.33)
       for(let j=0;j<=17;j++){
         const f=j/17,u=tail+(head-tail)*f
         const arc=Math.sin(u*Math.PI)
         b.lerpVectors(start,e.to,u).addScaledVector(e.right,r*arc)
-        b.y+=radius*(remote?1.25-row*.67:1.16-row*.33)*arc
-        const width=.046+.146*f
-        if(j)line(a,b,width,width,color,f*.97*fade)
-        if(j&&j%4===0&&!remote)sprite(b,.27,.23,fog,fade*(1-f)*.45,2,j*.3,slot+u*.67)
-        if(j===16)d.copy(b)
+        b.y+=arcLift*arc
+        const wOuter=(.095+.26*f)
+        const wCore=(.032+.11*f)
+        if(j){
+          line(a,b,wOuter,wOuter,e.enemy?coral:fire,f*.55*fade,f*.72*fade)
+          line(a,b,wCore,wCore,e.enemy?rose:color,f*1.12*fade,f*1.38*fade)
+        }
+        if(j&&j%3===0){
+          const trailGain=fade*(1-f*.55)
+          sprite(b,.46+.38*(1-f),.42+.32*(1-f),fog,trailGain*.48,2,j*.37+t*1.1,slot+u*.79)
+          if(f>.55)sprite(b,.34+.22*f,.3+.2*f,e.enemy?coral:fire,trailGain*.68,4,j*.5,slot+t*3.2)
+        }
+        if(j===14)d.copy(b)
         a.copy(b)
       }
       if(phase<1){
-        line(d,b,.027,.145,remote?ice:fire,fade*.69,fade*1.56)
-        sprite(b,.84,.73,color,1.41,1)
-        if(!e.confirmation)sprite(start,.81,.73,color,drop(phase,.04,.5),1)
-      }else sprite(b,.91,.79,color,.39*fade)
+        // Elongated incandescent warhead dart + exhaust plume cone aligned to tangent.
+        axis.subVectors(b,d).normalize()
+        c.copy(b).addScaledVector(axis,.95)
+        line(d,c,.06,.34,e.enemy?coral:fire,fade*.75,fade*1.65)
+        line(d,c,.025,.14,e.enemy?rose:jadeWhite,fade*.9,fade*1.85)
+        sprite(b,1.25,.82,color,1.55,1)
+        sprite(c,2.1,.44,e.enemy?rose:jadeWhite,1.35,1)
+        sprite(d,.88,.72,e.enemy?coral:fire,fade*1.1,4,e.seed*.02+slot,t*4.1)
+        if(!e.confirmation)sprite(start,.94,.82,color,drop(phase,.04,.5),1)
+      }else{
+        // Fiery plasma warhead arrival burst cluster (turbulent core + directional sparks).
+        const burst=clamp(1-(phase-1)/.61)
+        sprite(b,1.85*(.6+.8*(1-burst)),1.65*(.6+.8*(1-burst)),e.enemy?coral:fire,burst*1.35,4,slot+e.seed*.01,(phase-1)*1.7)
+        sprite(b,1.35,1.2,color,burst*.95,1)
+        for(let s=0;s<4;s++){
+          const ang=s*1.57+e.seed+slot
+          a.copy(b).addScaledVector(e.right,Math.cos(ang)*(1.6*(1-burst)+.4))
+          a.y+=Math.sin(ang)*(1.6*(1-burst)+.4)
+          line(b,a,.09,.01,s%2?color:fire,burst*1.1,.05)
+        }
+      }
     }
   }
   return {prime,shot:discharge,burst:discharge,missile,wings}

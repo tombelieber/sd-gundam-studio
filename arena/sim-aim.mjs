@@ -14,6 +14,115 @@ import { blocked, obstruction } from './map.mjs'
 export const center = p => ({ x: p.x, y: p.y + BODY_CENTER_Y, z: p.z })
 export const range = (p, q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)
 
+const HISTORY_CAP = 18 // 300ms @ 60 Hz, 600ms @ 30 Hz
+const MAX_REWIND_MS = 180
+const historySym = Symbol('poseHistory')
+const lagSym = Symbol('pilotLagMs')
+const rewindScratch = { x: 0, y: 0, z: 0 }
+
+export function setPilotLag(state, id, rttMs, interpDelayMs = state?.shared ? 25 : 33) {
+  const p = state?.players?.[id]
+  if (!p) return
+  const rtt = Number.isFinite(rttMs) && rttMs > 0 ? rttMs : 0
+  p[lagSym] = rtt > 0 ? Math.max(0, Math.min(MAX_REWIND_MS, rtt / 2 + interpDelayMs)) : 0
+}
+
+export function getPilotLag(p) {
+  return p?.[lagSym] ?? 0
+}
+
+export function recordHistory(state) {
+  const players = state?.players
+  if (!players?.length) return
+  const count = players.length
+  let h = state[historySym]
+  if (!h || h.cap !== count) {
+    h = state[historySym] = {
+      cap: count,
+      head: 0,
+      len: 0,
+      times: new Float64Array(HISTORY_CAP),
+      slots: Array.from({ length: HISTORY_CAP }, () => ({
+        x: new Float64Array(count),
+        y: new Float64Array(count),
+        z: new Float64Array(count),
+        alive: new Uint8Array(count),
+        deaths: new Uint32Array(count)
+      }))
+    }
+  }
+  const idx = h.head
+  h.head = (idx + 1) % HISTORY_CAP
+  if (h.len < HISTORY_CAP) h.len++
+  h.times[idx] = state.time
+  const slot = h.slots[idx]
+  for (let i = 0; i < count; i++) {
+    const p = players[i]
+    if (!p || p.vacant || p.hp <= 0) {
+      slot.alive[i] = 0
+      continue
+    }
+    slot.alive[i] = 1
+    slot.x[i] = p.x
+    slot.y[i] = p.y
+    slot.z[i] = p.z
+    slot.deaths[i] = p.deaths | 0
+  }
+}
+
+export function rewindPos(state, shooter, target, out = { x: 0, y: 0, z: 0 }) {
+  out.x = target.x
+  out.y = target.y
+  out.z = target.z
+  const lagMs = shooter?.[lagSym] ?? 0
+  if (lagMs <= 0) return out
+  const h = state?.[historySym]
+  if (!h || h.len < 2 || target.id < 0 || target.id >= h.cap) return out
+  const want = state.time - Math.min(MAX_REWIND_MS / 1000, lagMs / 1000)
+  if (want >= state.time) return out
+  const id = target.id
+  const curDeaths = target.deaths | 0
+  let newerIdx = (h.head - 1 + HISTORY_CAP) % HISTORY_CAP
+  let newerT = h.times[newerIdx]
+  if (want >= newerT) return out
+  let found = false
+  for (let step = 1; step < h.len; step++) {
+    const olderIdx = (h.head - 1 - step + HISTORY_CAP * 2) % HISTORY_CAP
+    const olderT = h.times[olderIdx]
+    if (olderT <= want && want <= newerT) {
+      const a = h.slots[olderIdx]
+      const b = h.slots[newerIdx]
+      if (a.alive[id] && b.alive[id] && a.deaths[id] === curDeaths && b.deaths[id] === curDeaths) {
+        const dx = b.x[id] - a.x[id], dy = b.y[id] - a.y[id], dz = b.z[id] - a.z[id]
+        if (dx * dx + dy * dy + dz * dz <= 256) {
+          const k = newerT > olderT ? (want - olderT) / (newerT - olderT) : 1
+          out.x = a.x[id] + dx * k
+          out.y = a.y[id] + dy * k
+          out.z = a.z[id] + dz * k
+        }
+      }
+      found = true
+      break
+    }
+    newerIdx = olderIdx
+    newerT = olderT
+  }
+  if (!found && want < newerT && state.time - newerT <= 0.28) {
+    const oldest = h.slots[newerIdx]
+    if (oldest.alive[id] && oldest.deaths[id] === curDeaths) {
+      out.x = oldest.x[id]
+      out.y = oldest.y[id]
+      out.z = oldest.z[id]
+    }
+  }
+  return out
+}
+
+export function aimPoint(state, shooter, target) {
+  const rq = rewindPos(state, shooter, target, rewindScratch)
+  return { x: rq.x, y: rq.y + 1.6, z: rq.z }
+}
+
 function direction(yaw, pitch) {
   const horizontal = Math.cos(pitch)
   return {

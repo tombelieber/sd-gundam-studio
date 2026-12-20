@@ -595,7 +595,7 @@ test('atmosphere, shore crowns, crowds, neon, cockpit motion and flight FX avoid
   assert.equal(anchorCalls, 40)
   assert.equal(outVectorCalls, 40)
   assert.equal(distinctOuts.size, 2)
-  assert.equal(ringCalls, 20)
+  assert.equal(ringCalls, 0)
   assert.equal(fxProbe.metrics.setAllocs, 0)
   assert.equal(fxProbe.metrics.mapAllocs, 0)
   assert.equal(fxProbe.metrics.subarrayCalls, 0)

@@ -130,20 +130,40 @@ export function computeMapViewport(mapState, rect, limits) {
   return { baseScale, scale, zoom, ox, oy, cx, cz, bounds, rect: vp, worldToScreen, screenToWorld }
 }
 
+export function suggestedInitialZoom(limits, rect = null, me = null) {
+  const bounds = worldBounds(limits)
+  // Practice / Match arenas are smaller than the full Victoria Harbour open world.
+  // Fit nicely so pilots don't collapse into a blob at 1.0x!
+  if (!limits?.south && bounds.width <= 720 && bounds.height <= 560) {
+    return clampZoom(3.6)
+  }
+  if (me && !limits?.south && bounds.width <= 1200) {
+    return clampZoom(2.4)
+  }
+  if (rect?.width && rect.width < 460 && !limits?.south) {
+    return clampZoom(2.2)
+  }
+  return MAP_ZOOM_MIN
+}
+
 export function computeFullMapLayout(width, height, opts = {}) {
   const w = Math.max(1, Math.round(width || 0))
   const h = Math.max(1, Math.round(height || 0))
   const safe = Math.max(0, Number(opts?.safe) || 0)
+  const safeLeft = Math.max(0, Number(opts?.safeLeft) || 0)
+  const safeRight = Math.max(0, Number(opts?.safeRight) || 0)
+  const safeBottom = Math.max(0, Number(opts?.safeBottom) || 0)
   const compact = w < 640 || h < 500
   const narrow = w < 420
+  const shortLandscape = h < 440 && w > h
 
   const marginX = compact ? 8 : Math.round(clamp(w * 0.045, 16, 52))
   const topMargin = (compact ? 8 : Math.round(clamp(h * 0.045, 16, 40))) + safe
-  const bottomMargin = compact ? 10 : Math.round(clamp(h * 0.045, 16, 40))
+  const bottomMargin = (compact ? 10 : Math.round(clamp(h * 0.045, 16, 40))) + safeBottom
 
-  const frameW = Math.max(240, Math.min(1320, w - marginX * 2))
+  const frameW = Math.max(240, Math.min(1320, w - marginX * 2 - safeLeft - safeRight))
   const frameH = Math.max(220, Math.min(840, h - topMargin - bottomMargin))
-  const frameX = Math.round((w - frameW) * 0.5)
+  const frameX = Math.round(safeLeft + (w - safeLeft - safeRight - frameW) * 0.5)
   const frameY = Math.round(topMargin + Math.max(0, (h - topMargin - bottomMargin - frameH) * 0.5))
   const frame = { x: frameX, y: frameY, width: frameW, height: frameH, radius: compact ? 14 : 18 }
 
@@ -157,8 +177,8 @@ export function computeFullMapLayout(width, height, opts = {}) {
   }
 
   const pad = compact ? 10 : 14
-  const btn = compact ? 36 : 40
-  const headerH = compact ? 38 : 44
+  const btn = opts?.touch ? 44 : compact ? 36 : 40
+  const headerH = compact ? 40 : 44
   const closeRect = {
     id: 'close',
     x: frame.x + frame.width - pad - btn,
@@ -175,12 +195,12 @@ export function computeFullMapLayout(width, height, opts = {}) {
 
   // Right-side GTA V vertical zoom & center stack
   const stackW = btn + 8
-  const zoomLabelH = compact ? 22 : 24
-  const gap = 6
+  const zoomLabelH = compact ? 20 : 24
+  const gap = shortLandscape ? 4 : 6
   const stackX = frame.x + frame.width - pad - stackW
   const stackTotalH = btn + 4 + zoomLabelH + 4 + btn + gap + btn + gap + btn + 12
-  const minStackY = closeRect.y + closeRect.height + 10
-  const maxStackY = Math.max(minStackY, frame.y + frame.height - (compact ? 58 : 66) - stackTotalH)
+  const minStackY = closeRect.y + closeRect.height + 8
+  const maxStackY = Math.max(minStackY, frame.y + frame.height - (shortLandscape ? 46 : compact ? 58 : 66) - stackTotalH)
   const idealStackY = Math.round(frame.y + (frame.height - stackTotalH) * 0.5)
   const stackY = clamp(idealStackY, minStackY, maxStackY)
   const bx = stackX + 4
@@ -202,7 +222,7 @@ export function computeFullMapLayout(width, height, opts = {}) {
   const legendH = compact ? 30 : 34
   const legendW = narrow
     ? Math.max(150, frame.width - pad * 2)
-    : Math.min(compact ? 310 : 420, frame.width - pad * 2 - (compact ? 0 : 210))
+    : Math.min(compact ? 310 : 420, frame.width - pad * 2 - (compact ? 110 : 210))
   const legend = {
     x: frame.x + pad,
     y: frame.y + frame.height - pad - legendH,
@@ -210,7 +230,7 @@ export function computeFullMapLayout(width, height, opts = {}) {
     height: legendH
   }
 
-  return { width: w, height: h, compact, narrow, frame, viewport, header, legend, zoomBar, buttons }
+  return { width: w, height: h, compact, narrow, shortLandscape, frame, viewport, header, legend, zoomBar, buttons }
 }
 
 export function hitTestRect(sx, sy, rect) {
@@ -475,8 +495,8 @@ export function createMapZoom(initial = {}) {
 
   function openMap(me, limits, opts = {}) {
     const bounds = worldBounds(limits)
-    const z = clampZoom(opts?.zoom ?? MAP_ZOOM_MIN)
     const rect = opts?.rect ?? state.lastLayout?.viewport ?? null
+    const z = clampZoom(opts?.zoom ?? suggestedInitialZoom(limits, rect, me))
     const rawCx = Number.isFinite(me?.x) ? me.x : bounds.cx
     const rawCz = Number.isFinite(me?.z) ? me.z : bounds.cz
     const c = clampPan(rawCx, rawCz, z, rect, bounds)

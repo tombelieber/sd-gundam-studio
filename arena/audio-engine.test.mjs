@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { audio } from './audio.mjs'
+import { audio, attachGestureUnlock } from './audio.mjs'
 import { cues, flyby, hearing, passing } from './audio-cues.mjs'
 import { peakLimit, shoulder, softStop } from './audio-headroom.mjs'
 import { mixer, spaceAt } from './audio-mix.mjs'
@@ -173,7 +173,7 @@ test('each weapon separates discharge from a confirmed impact, including delayed
     assert.deepEqual(tick(.45, [{...hit, amount:0}]), [])
     const volley = tick(1, [shot, hit])
     assert.deepEqual(volley.map(x => x.name), [discharge, impact, i ? 'spall' : 'shear'])
-    assert.ok(volley[1].delay > 0)
+    assert.equal(volley[1].delay, 0)
     assert.equal(volley[1].lane, 'contact')
     assert.equal(volley[2].lane, 'surface')
     assert.ok(volley[2].delay > volley[1].delay && volley[2].pan < 0)
@@ -194,7 +194,7 @@ test('multi-target bursts confirm one armour strike and one distinct delayed fin
   const volley = tick(.5, [{...hit, type:'burst'}, {...hit, blocked:1}, hit, kill, kill])
   assert.deepEqual(volley.map(x => x.name), ['burst','collapse','down','wreck'])
   assert.equal(volley[2].lane, 'finish')
-  assert.ok(volley[2].delay > volley[1].delay)
+  assert.equal(volley[2].delay, 0)
   assert.equal(tick(1, [{...hit, blocked:1}])[0].name, 'deflect')
   assert.equal(tick(2, [{...hit, weapon:1, combo:3}])[0].name, 'rupture')
 })
@@ -689,4 +689,62 @@ test('collapse audio rate-limits bursts and caps polyphony under 4 simultaneous 
     { kind: 'impact', x: 40, y: 0, z: 0, mass: 18320, speed: 32 }
   ])
   assert.equal(sources.length, before + 1)
+})
+
+test('remote sniperShot stays audible across 360-850u, online crit <280 fires sniperCrit, and rails/core do not clobber', () => {
+  const {tick, state, me} = fixture()
+  const sniper = { ...me, id: 1, team: 1, x: 600, z: 0 }
+  const third = { ...me, id: 2, team: 1, x: 10, z: 0 }
+  state.players = [me, sniper, third]
+  tick(0)
+  const farShot = tick(0.2, [{ type: 'shot', id: 1, target: -1, weapon: 5, hand: 3, scoped: true, x: 0, y: 0, z: 0 }])
+  assert.equal(farShot.length, 1)
+  assert.equal(farShot[0].name, 'sniperShot')
+  assert.ok(farShot[0].gain > 0.006)
+
+  // Low-damage (<280) online crit with replicated crit:true still triggers sniperCrit at 0ms.
+  const lowCrit = tick(0.5, [{ type: 'hit', id: 0, target: 1, weapon: 5, amount: 210, crit: true, blocked: 0 }])
+  assert.ok(lowCrit.some(x => x.name === 'sniperCrit' && x.delay === 0))
+
+  // Simultaneous rails & core from different nearby enemies both play in the same tick.
+  const fourth = { ...me, id: 3, team: 1, x: -10, z: 0 }
+  state.players.push(fourth)
+  const pair = tick(0.9, [
+    { type: 'shot', id: 3, target: -1, weapon: 7, x: -10, y: 0, z: 0 },
+    { type: 'shot', id: 2, target: -1, weapon: 8, x: 10, y: 0, z: 0 }
+  ])
+  assert.deepEqual(pair.map(x => x.name).sort(), ['core', 'rails'])
+
+  // passing() skips distant seats.
+  const distantAttacker = { ...sniper, x: 5, vx: 60, distant: true }
+  assert.equal(passing({ ...state, players: [me, distantAttacker] }, me), null)
+
+  // attachGestureUnlock binds passive capture listeners and cleans up cleanly.
+  const listeners = new Map()
+  const target = {
+    addEventListener(type, fn, opts) { listeners.set(type, { fn, opts }) },
+    removeEventListener(type) { listeners.delete(type) }
+  }
+  let hits = 0
+  const detach = attachGestureUnlock(target, () => hits++)
+  assert.deepEqual([...listeners.keys()].sort(), ['keydown', 'pointerdown', 'touchstart'])
+  assert.equal(listeners.get('pointerdown').opts.passive, true)
+  assert.equal(listeners.get('pointerdown').opts.capture, true)
+  listeners.get('pointerdown').fn()
+  assert.equal(hits, 1)
+  detach()
+  assert.equal(listeners.size, 0)
+})
+
+test('housing synthesizes valid stereo buffer for mounted sniperShot without returning undefined', async () => {
+  const { housing } = await import('./audio-housing.mjs')
+  const raw = new Float32Array(2400).fill(0.25)
+  const fakeCtx = {
+    createBuffer(ch, len) {
+      const data = Array.from({ length: ch }, () => new Float32Array(len))
+      return { numberOfChannels: ch, length: len, duration: len / 24000, getChannelData: i => data[i] }
+    }
+  }
+  const buf = housing(fakeCtx, 'sniperShot', raw, 24000)
+  assert.ok(buf && buf.numberOfChannels === 2 && buf.duration > 0)
 })

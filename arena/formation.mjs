@@ -109,9 +109,9 @@ function pilot(asset,enemy){
     const low=menu?1:Math.max(0,1-Math.abs(p.y)*.13)
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,
       smoothstep(weather.night,.46,.68),(.2+.17*moon)*low*(1+.12*sway))
-    const index=menu?0:hero?(quality===0?1:0):distance<(quality===2?16:9)?1:distance<58?2:3
+    const index=menu?0:hero?(quality===0?1:0):distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
     mesh.geometry=asset.lod[index]
-    mesh.castShadow=index<=2&&distance<65
+    mesh.castShadow=quality===2?index<=2&&distance<65:index<=1&&distance<38
     const {hit,pulse,glow}=moving
       ?gestures.animate(p,dt,t,false,0,0,0,0,0,reduced)
       :gestures.animate(p,dt,t,menu,run,tilt,walk,spin,air,reduced)

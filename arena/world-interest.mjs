@@ -35,8 +35,18 @@ export function createInterestManager(seatCap) {
   const sliceNoName = new Array(cap).fill(null)
   const sliceWithName = new Array(cap).fill(null)
   let tickCount = 0
-  let activeIds = []
+  const activeIds = []
   let activeCount = 0
+  const threatSet = new Set()
+  const urgentBuf = []
+  const nearbyBuf = []
+  const slicesBuf = []
+  const vacatedBuf = []
+  const distantBuf = []
+  const nearBuf = []
+  const midBuf = []
+  const farBuf = []
+  const includedBuf = new Uint8Array(cap)
 
   function createView() {
     return {
@@ -56,7 +66,7 @@ export function createInterestManager(seatCap) {
   // Called once per 60 Hz server tick before building per-observer packets.
   function prepare(state) {
     tickCount++
-    activeIds = []
+    activeIds.length = 0
     const players = state.players
     for (let i = 0; i < players.length; i++) {
       const p = players[i]
@@ -87,8 +97,10 @@ export function createInterestManager(seatCap) {
 
   function filterEvents(me, state, rawEvents, threatSet, observerScoping = false) {
     if (!rawEvents.length) return []
-    const urgent = []
-    const nearby = []
+    const urgent = urgentBuf
+    const nearby = nearbyBuf
+    urgent.length = 0
+    nearby.length = 0
     const evR2 = EVENT_RADIUS * EVENT_RADIUS
     const fracR2 = FRACTURE_RADIUS * FRACTURE_RADIUS
     const sniperR2 = SNIPER_INTEREST_RANGE * SNIPER_INTEREST_RANGE
@@ -130,15 +142,16 @@ export function createInterestManager(seatCap) {
     }
     if (urgent.length >= MAX_EVENTS_PER_TICK) {
       if (urgent.length === MAX_EVENTS_PER_TICK) return urgent
-      const trimmed = urgent.slice(0, MAX_EVENTS_PER_TICK)
-      // Preserve the highest secondary fracture cue if multi-tick bursts overflowed.
+      let keptFracture = null
       for (let i = urgent.length - 1; i >= MAX_EVENTS_PER_TICK; i--) {
         if (urgent[i].type === 'fracture' && urgent[i].amount === 0) {
-          trimmed[MAX_EVENTS_PER_TICK - 1] = urgent[i]
+          keptFracture = urgent[i]
           break
         }
       }
-      return trimmed
+      urgent.length = MAX_EVENTS_PER_TICK
+      if (keptFracture) urgent[MAX_EVENTS_PER_TICK - 1] = keptFracture
+      return urgent
     }
     if (!nearby.length) return urgent
     if (urgent.length + nearby.length > MAX_EVENTS_PER_TICK) {
@@ -160,7 +173,7 @@ export function createInterestManager(seatCap) {
     view.seq = seq
     view.needsFullSync = false
 
-    const threatSet = new Set()
+    threatSet.clear()
     if (me.target >= 0 && me.target < players.length) threatSet.add(me.target)
     const observerScoping = Boolean((sniperStateOf(me)?.scoping ?? me.scoping) && me.weapon === SNIPER_WEAPON)
     const events = filterEvents(me, state, state.events, threatSet, observerScoping)
@@ -171,10 +184,14 @@ export function createInterestManager(seatCap) {
     const reenterR2 = REENTER_RADIUS * REENTER_RADIUS
     const sniperR2 = SNIPER_INTEREST_RANGE * SNIPER_INTEREST_RANGE
 
-    const slices = []
-    const vacated = []
-    const distant = []
-    const included = new Uint8Array(players.length)
+    const slices = slicesBuf
+    const vacated = vacatedBuf
+    const distant = distantBuf
+    slices.length = 0
+    vacated.length = 0
+    distant.length = 0
+    const included = includedBuf.length === players.length ? includedBuf : new Uint8Array(players.length)
+    included.fill(0)
 
     const emitPilot = (id, forceName = false) => {
       if (included[id]) return
@@ -205,9 +222,12 @@ export function createInterestManager(seatCap) {
     }
 
     // 3. Bucket other occupied pilots by spatial distance & threat status.
-    const nearList = []
-    const midList = []
-    const farList = []
+    const nearList = nearBuf
+    const midList = midBuf
+    const farList = farBuf
+    nearList.length = 0
+    midList.length = 0
+    farList.length = 0
 
     for (let k = 0; k < activeIds.length; k++) {
       const id = activeIds[k]

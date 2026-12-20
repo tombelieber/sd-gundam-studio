@@ -4,7 +4,9 @@ input,textarea,[contenteditable="true"],#body .copy-line{-webkit-user-select:tex
 @media(prefers-color-scheme:light){
  :root:not([data-theme=dark]){--bg:#f1f8ff;--text:#092236;--rule:#58799255;--link:#006584;--action:#daebfa;--faint:#40566b;--infield:#fff}
 }
-#panel{border:1px solid var(--rule);color:var(--text);background:linear-gradient(145deg,color-mix(in srgb,var(--link) 8%,transparent),transparent 35%),color-mix(in srgb,var(--bg) 93%,transparent);backdrop-filter:blur(26px) saturate(150%);padding:0;width:min(500px,94%);max-width:none;border-radius:16px;max-height:min(84dvh,790px);overflow:clip;box-shadow:0 24px 90px #0008,inset 0 1px #fff3}
+/* In-game modals (Pause, Settings, Controls, etc.) always match the dark translucent Liquid Glass HUD. */
+html.in-game #panel{--bg:rgba(7,18,32,.84);--text:#f3f9ff;--rule:rgba(130,224,255,.26);--link:#6deaff;--action:rgba(255,255,255,.10);--faint:rgba(206,228,245,.80);--infield:rgba(5,16,28,.82);color-scheme:dark;border-color:rgba(140,232,255,.32);background:linear-gradient(155deg,rgba(18,40,62,.82),rgba(6,16,28,.90));box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 24px 72px rgba(0,8,18,.68)}
+#panel{border:1px solid var(--rule);color:var(--text);background:linear-gradient(145deg,color-mix(in srgb,var(--link) 8%,transparent),transparent 35%),color-mix(in srgb,var(--bg) 93%,transparent);backdrop-filter:blur(16px) saturate(145%);-webkit-backdrop-filter:blur(16px) saturate(145%);padding:0;width:min(500px,94%);max-width:none;border-radius:16px;max-height:min(84dvh,790px);overflow:clip;box-shadow:0 24px 72px #0008,inset 0 1px #fff3}
 #panel[open]{display:flex;flex-direction:column;animation:rise .18s ease-out}
 #panel::backdrop{background:#01102085;backdrop-filter:blur(6px)}
 @keyframes rise{from{opacity:.15;transform:translateY(10px)}}
@@ -35,7 +37,7 @@ h2{font-size:36px;line-height:1.05;overflow-wrap:anywhere}
 kbd{font:700 13px/1.4 system-ui;color:var(--text);border:1px solid var(--rule);padding:3px 6px;background:var(--action);border-radius:4px}
 #prefs label{min-height:53px;border-bottom:1px solid var(--rule);display:flex;align-items:center;justify-content:space-between;gap:10px}
 #prefs label:first-child{padding-top:0}
-input,select{background:var(--infield);accent-color:#047995;color:var(--text);font-size:16px;border:1px solid var(--rule);border-radius:6px;min-height:38px;padding:0 10px}
+input,select,textarea{background:var(--infield);accent-color:#047995;color:var(--text);font-size:16px;border:1px solid var(--rule);border-radius:6px;min-height:38px;padding:0 10px}
 select{min-width:39%;max-width:52%}
 #identity{width:100%;padding:12px;margin:13px 0 10px}
 input[type=range]{width:42%;padding:0}
@@ -56,23 +58,25 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #notice{position:fixed;top:max(13%,70px);left:50%;width:max-content;max-width:90%;transform:translate(-50%,-12px);background:#06192af5;color:white;padding:10px 20px;font-weight:660;font-size:14px;border-radius:7px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:55;box-shadow:0 4px 22px #001a384f}
 #panel #notice{position:absolute;top:14px}
 #notice.visible{opacity:1;transform:translate(-50%,0)}
+/* Keep live system toast clear of the top-anchored interactive Tab scoreboard. */
+body:has(#board.stand-live:not([hidden]))>#notice{top:auto;bottom:max(18px,env(safe-area-inset-bottom))}
 /* Keep the live notice below the clock and out of the touch controls.
    Dialog notices are children of the panel and retain their own position. */
-.pilot-touch body>#notice{top:calc(max(13dvh,70px) + var(--safe-top));text-align:center}
+.pilot-touch body>#notice{top:calc(max(13dvh,70px) + env(safe-area-inset-top));text-align:center}
 @media(max-width:620px){
  .pilot-touch body>#notice{font-size:13px;line-height:1.3;padding:5px 10px;max-width:calc(100vw - 120px)}
 }
 @media(orientation:portrait) and (width < 620px){
- .pilot-touch body>#notice{top:calc(138px + var(--safe-top))}
+ .pilot-touch body>#notice{top:calc(118px + env(safe-area-inset-top))}
 }
-/* Match the stacked and narrow touch layouts in hud.mjs. The two extra
-   instrument rows displace a battle notice to just below the reticle. */
+/* Match the stacked and narrow touch layouts in hud.mjs. Keep toast clear above
+   the mobile HP/Boost/Ammo bar on compact portrait and short landscape phones. */
 @media(orientation:portrait) and (width < 620px) and (height < 712px),
       (orientation:landscape) and (width < 553px) and (height < 500px){
- .pilot-touch body>#notice{top:calc(50dvh + 40px)}
+ .pilot-touch body>#notice{top:calc(104px + env(safe-area-inset-top))}
 }
 @media(orientation:portrait) and (width < 620px) and (height < 712px){
- .pilot-touch .pilot-free~#notice{top:calc(166px + var(--safe-top))}
+ .pilot-touch .pilot-free~#notice{top:calc(114px + env(safe-area-inset-top))}
 }
 @media(max-width:767px){
  #panel{margin:auto 0 0;bottom:0;width:100%;border-radius:20px 20px 0 0;max-height:calc(100dvh - max(18px,env(safe-area-inset-top)))}
@@ -508,7 +512,7 @@ dialog.wn-lightbox::backdrop{background:rgba(2,8,16,.84);backdrop-filter:blur(8p
 .fb-cat{min-height:38px;padding:6px 8px;border-radius:10px;border:1px solid var(--rule);background:color-mix(in srgb,var(--infield) 84%,transparent);color:var(--faint);font-size:12.5px;font-weight:750;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
 .fb-cat:hover{border-color:var(--link);color:var(--text)}
 .fb-cat[aria-pressed="true"]{border-color:color-mix(in srgb,var(--link) 82%,transparent);background:color-mix(in srgb,var(--link) 20%,transparent);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.24)}
-.fb-textarea,.fb-input{width:100%;box-sizing:border-box;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--rule);background:color-mix(in srgb,var(--infield) 90%,transparent);color:var(--text);font:500 14px/1.5 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;resize:vertical}
+.fb-textarea,.fb-input{width:100%;box-sizing:border-box;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--rule);background:color-mix(in srgb,var(--infield) 90%,transparent);color:var(--text);font:500 16px/1.5 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;resize:vertical}
 .fb-textarea{min-height:112px}
 .fb-textarea:focus,.fb-input:focus{outline:none;border-color:var(--link);box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 22%,transparent)}
 .fb-hp{position:fixed;left:-10000px;top:auto;width:1px;height:1px;opacity:0;pointer-events:none}
@@ -525,3 +529,9 @@ dialog.wn-lightbox::backdrop{background:rgba(2,8,16,.84);backdrop-filter:blur(8p
 #body .fb-done p{margin:0;max-width:44ch;font-size:13.5px;line-height:1.5;color:var(--faint)}
 .fb-again{margin-top:6px;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--rule);background:color-mix(in srgb,var(--infield) 86%,transparent);color:var(--text);font-size:13px;font-weight:750;cursor:pointer}
 .fb-again:hover{border-color:var(--link);color:var(--link)}
+@media(prefers-reduced-transparency:reduce){
+ #panel,html.in-game #panel,#panel::backdrop,#results,#inviteBanner,#hudInviteCopy,#hudInviteShare,#reconnecting,.wn-img-pill,dialog.wn-lightbox,dialog.wn-lightbox::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ #panel{background:var(--bg)}
+ html.in-game #panel{background:#071220}
+ #reconnecting,#hudInviteCopy,#hudInviteShare{background:#0a1c2e}
+}

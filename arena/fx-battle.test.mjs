@@ -180,7 +180,7 @@ test('one authoritative trigger samples the actual firing sockets exactly once',
   check(5,['gunR'])
   check(7,['railR','railL'])
   check(8,['chest'])
-  check(4,['gunR','gunL','railR','railL','chest'],'burst')
+  check(4,['gunR','gunL','railR','railL','chest','plume0R','plume0L','plume1R','plume1L','plume2R','plume2L','plume3R','plume3L'],'burst')
   fx.dispose()
 })
 

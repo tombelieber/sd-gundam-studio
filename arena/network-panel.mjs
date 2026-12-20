@@ -32,7 +32,7 @@ export function networkPanel({show, t, button, el, read, route, back, dismiss}) 
     '</th></tr></thead><tbody>' +
     names.map(name => '<tr><th scope="row">'+ name +'</th><td></td><td></td><td></td></tr>').join('') +
     '</tbody></table><dl>' + details.map(name => '<div><dt>'+name+'</dt><dd></dd></div>').join('') +
-    '<div hidden><dt>'+t('Cloudflare entry', 'Cloudflare 接入點')+'</dt><dd></dd></div>'+
+    '<div hidden><dt>'+t('Edge relay', '邊緣節點')+'</dt><dd></dd></div>'+
     '<div hidden><dt>'+t('Room preference', '房間地區偏好')+'</dt><dd></dd></div>'+
     '</dl><p>'+t(
       'From send to confirmation, including network, browser and game ticks. Shots include windup. Local cue ends at preview frame submission, before display.',

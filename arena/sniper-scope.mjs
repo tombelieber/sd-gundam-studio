@@ -1,5 +1,9 @@
 import { obstruction } from './map.mjs'
 import { center, traceSniper } from './sim-aim.mjs'
+import { normalizeLocale } from './locale.mjs'
+import { translate } from './locale-translate.mjs'
+
+const resolveScopeLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
 export const SNIPER_WEAPON = 5
 export const SNIPER_ZOOMS = Object.freeze([2, 4, 8, 16])
@@ -135,6 +139,8 @@ export function createSniperOptics() {
   let charge = 0
   let readyPulse = 0
   let critPulse = 0
+  let blockedPulse = 0
+  let killPulse = 0
   let shotFlash = 0
   let hitFlash = 0
   let recoilCooldown = 0
@@ -149,6 +155,8 @@ export function createSniperOptics() {
     charge = 0
     readyPulse = 0
     critPulse = 0
+    blockedPulse = 0
+    killPulse = 0
     shotFlash = 0
     hitFlash = 0
     recoilCooldown = 0
@@ -196,23 +204,31 @@ export function createSniperOptics() {
         }
         if (e.type === 'hit' && e.weapon === SNIPER_WEAPON) {
           hitFlash = 1
-          if (e.crit || (e.amount ?? 0) >= 280) {
+          if (e.blocked) {
+            blockedPulse = 1
+          } else if (e.crit || (e.amount ?? 0) >= 280) {
             critHit = true
             critPulse = 1
           }
+        }
+        if (e.type === 'kill' && e.weapon === SNIPER_WEAPON) {
+          killPulse = 1
         }
       }
     }
 
     if (firedScoped) {
       charge = 0
-      recoilCooldown = 0.24
+      // Align client charge delay with server sim-combat.mjs SNIPER_SCOPED_RECOVERY - 0.25 (0.60s).
+      recoilCooldown = 0.60
       readyPulse = 0
     }
 
     recoilCooldown = Math.max(0, recoilCooldown - step)
     readyPulse = Math.max(0, readyPulse - step * 2.2)
     critPulse = Math.max(0, critPulse - step * 2.4)
+    blockedPulse = Math.max(0, blockedPulse - step * 2.6)
+    killPulse = Math.max(0, killPulse - step * 2.0)
     shotFlash = Math.max(0, shotFlash - step * 6.5)
     hitFlash = Math.max(0, hitFlash - step * 3.8)
 
@@ -259,6 +275,8 @@ export function createSniperOptics() {
       phase: sniperPhase(charge),
       readyPulse,
       critPulse,
+      blockedPulse,
+      killPulse,
       shotFlash,
       hitFlash,
       stealth,
@@ -312,18 +330,22 @@ function drawInkLine(ctx, x1, y1, x2, y2, color, width = 1.2) {
 
 export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced = false) {
   if (!scope || !(scope.open > 0.02)) return
+  const code = resolveScopeLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const alpha = clamp(scope.open, 0, 1)
   const cx = w / 2
   const cy = h / 2
   const minDim = Math.min(w, h)
   const aperture = minDim * (0.44 + (1 - alpha) * 0.14)
   const compact = w < 720 || h < 480
+  const portrait = h > w
   const charge = clamp(scope.charge || 0, 0, 1)
   const phase = scope.phase ?? sniperPhase(charge)
   const chargeColor = phase === 2 ? '#ffd166' : phase === 1 ? '#5ff0ff' : '#e6f6ff'
   const readyGlow = phase === 2 ? (reduced ? 0.55 : 0.45 + 0.3 * Math.sin(t * 9)) : 0
   const targetLocked = Boolean(scope.rangeInfo?.target)
   const critAligned = Boolean(scope.rangeInfo?.crit)
+  const arcR = compact ? 42 : 54
 
   ctx.save()
   ctx.globalAlpha = alpha
@@ -371,20 +393,24 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   const innerSpan = Math.min(aperture * 0.82, 240)
   const hairColor = critAligned ? '#ff6f61' : targetLocked ? '#ffd166' : 'rgba(232, 250, 255, 0.9)'
 
-  // Horizontal & vertical primary hairlines
+  // Horizontal & vertical primary hairlines (break bottom vertical hairline before charge arc / % readout / rangefinder)
+  const topHairEnd = Math.max(gap + 8, Math.min(innerSpan * 0.72, cy - (Math.max(92, cy - aperture + (compact ? 22 : 28)) + 36)))
+  const botHairBreak = Math.min(innerSpan * 0.72, arcR - 6)
   drawInkLine(ctx, cx - innerSpan, cy, cx - gap, cy, 'rgba(190, 238, 255, 0.55)', 1)
   drawInkLine(ctx, cx + gap, cy, cx + innerSpan, cy, 'rgba(190, 238, 255, 0.55)', 1)
-  drawInkLine(ctx, cx, cy - innerSpan * 0.72, cx, cy - gap, 'rgba(190, 238, 255, 0.55)', 1)
-  drawInkLine(ctx, cx, cy + gap, cx, cy + innerSpan * 0.72, 'rgba(190, 238, 255, 0.55)', 1)
+  drawInkLine(ctx, cx, cy - topHairEnd, cx, cy - gap, 'rgba(190, 238, 255, 0.55)', 1)
+  if (botHairBreak > gap + 4) {
+    drawInkLine(ctx, cx, cy + gap, cx, cy + botHairBreak, 'rgba(190, 238, 255, 0.55)', 1)
+  }
 
-  // Inner sharp ticks along horizontal/vertical axes (mil-dots)
+  // Inner sharp ticks along horizontal/vertical axes (mil-dots; skip vertical ticks inside charge text gap)
   for (let i = 1; i <= 4; i++) {
     const step = i * 24
     if (step >= innerSpan - 12) break
     const tick = i % 2 === 0 ? 5 : 3
     drawInkLine(ctx, cx - step, cy - tick, cx - step, cy + tick, 'rgba(160, 232, 255, 0.48)', 1)
     drawInkLine(ctx, cx + step, cy - tick, cx + step, cy + tick, 'rgba(160, 232, 255, 0.48)', 1)
-    if (i <= 3) {
+    if (i <= 2 && step < botHairBreak - 4) {
       drawInkLine(ctx, cx - tick, cy + step, cx + tick, cy + step, 'rgba(160, 232, 255, 0.48)', 1)
     }
   }
@@ -446,13 +472,30 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   }
 
   // Body hit crisp white-cyan X hitmarker flash inside scope
-  if (scope.hitFlash > 0.01 && !(scope.critPulse > 0.01)) {
+  if (scope.hitFlash > 0.01 && !(scope.critPulse > 0.01) && !(scope.blockedPulse > 0.01) && !(scope.killPulse > 0.01)) {
     const s = 12 + (1 - scope.hitFlash) * 8
     ctx.save()
     ctx.globalAlpha = alpha * scope.hitFlash
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       drawInkLine(ctx, cx + sx * 5, cy + sy * 5, cx + sx * s, cy + sy * s, '#f4fcff', 2.2)
     }
+    ctx.restore()
+  }
+
+  // Blocked shot feedback (open cyan shield corners + BLOCKED label)
+  if (scope.blockedPulse > 0.01) {
+    const bp = scope.blockedPulse
+    const d = 10 + (1 - bp) * 6
+    ctx.save()
+    ctx.globalAlpha = alpha * bp
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      drawInkLine(ctx, cx + sx * (d - 3), cy + sy * (d + 5), cx + sx * (d + 5), cy + sy * (d + 5), '#5de8ff', 2.2)
+      drawInkLine(ctx, cx + sx * (d + 5), cy + sy * (d + 5), cx + sx * (d + 5), cy + sy * (d - 3), '#5de8ff', 2.2)
+    }
+    ctx.font = '800 11px system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#8ef5ff'
+    ctx.fillText(tr('BLOCKED', '格擋'), cx, cy - 28)
     ctx.restore()
   }
 
@@ -463,6 +506,7 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
     ctx.globalAlpha = alpha * scope.critPulse
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       drawInkLine(ctx, cx + sx * 6, cy + sy * 6, cx + sx * s, cy + sy * s, '#ff595e', 3.0)
+      drawInkLine(ctx, cx + sx * (s + 3), cy + sy * (s + 3), cx + sx * (s + 7), cy + sy * (s + 7), '#ffd166', 2.2)
     }
     ctx.beginPath()
     ctx.arc(cx, cy, 12 + (1 - scope.critPulse) * 34, 0, Math.PI * 2)
@@ -472,12 +516,28 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
     ctx.font = '800 13px system-ui, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillStyle = '#ffd166'
-    ctx.fillText(zh ? '暴擊 CRIT' : 'CRIT', cx, cy - 28)
+    ctx.fillText(tr('CRIT', '暴擊 CRIT'), cx, cy - 28)
+    ctx.restore()
+  }
+
+  // Kill confirmation burst inside scope (crimson double-strike + KO tag)
+  if (scope.killPulse > 0.01) {
+    const kp = scope.killPulse
+    const s = 15 + (1 - kp) * 16
+    ctx.save()
+    ctx.globalAlpha = alpha * kp
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      drawInkLine(ctx, cx + sx * 6, cy + sy * 6, cx + sx * s, cy + sy * s, '#ff4d45', 3.4)
+      drawInkLine(ctx, cx + sx * (s + 3), cy + sy * (s + 3), cx + sx * (s + 8), cy + sy * (s + 8), '#ff9c8a', 2.4)
+    }
+    ctx.font = '900 13px system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#ff7b70'
+    ctx.fillText(tr('KO', '擊破'), cx, cy - (scope.critPulse > 0.01 ? 46 : 28))
     ctx.restore()
   }
 
   // 4. OW Widowmaker 3-Phase Curved Charge Arc (bottom inner arc — zero eye travel)
-  const arcR = compact ? 42 : 54
   const startA = Math.PI * 0.24
   const endA = Math.PI * 0.76
   const sweep = endA - startA
@@ -522,16 +582,21 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   ctx.fillStyle = chargeColor
   ctx.fillText(`${pct}%`, cx, cy + arcR + 16)
   if (phase === 2) {
-    ctx.font = `700 ${compact ? 9 : 10}px system-ui, sans-serif`
+    ctx.font = `700 ${compact ? 9.5 : 10.5}px system-ui, sans-serif`
     ctx.fillStyle = '#ffd166'
-    ctx.fillText(zh ? '滿蓄 · 破甲暴擊' : 'MAX CHARGE', cx, cy + arcR + 30)
+    ctx.fillText(tr('MAX CHARGE', '滿蓄 · 破甲暴擊'), cx, cy + arcR + 30)
   }
 
   // 5. Right-Side Vertical Liquid Glass Magnification Rail (2x / 4x / 8x / 16x)
+  // On portrait phones, dock it higher above the right-side defense buttons & clear of the crosshair.
   const railW = compact ? 44 : 52
-  const railH = compact ? 138 : 168
-  const railX = Math.min(w - railW - 14, cx + aperture + (compact ? -14 : 18))
-  const railY = cy - railH / 2
+  const railH = compact ? 128 : 168
+  const railX = portrait
+    ? w - railW - 12
+    : Math.min(w - railW - 14, cx + aperture + (compact ? 6 : 18))
+  const railY = portrait
+    ? Math.max(92, cy - aperture - 10)
+    : cy - railH / 2
   ctx.save()
   roundRect(ctx, railX, railY, railW, railH, 14)
   ctx.fillStyle = 'rgba(7, 18, 34, 0.56)'
@@ -564,12 +629,12 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   }
   ctx.font = '600 9px system-ui, sans-serif'
   ctx.fillStyle = 'rgba(175, 220, 245, 0.68)'
-  ctx.fillText(zh ? '滾輪縮放' : 'SCROLL', railX + railW / 2, railY + railH + 12)
+  ctx.fillText(portrait ? tr('ZOOM', '縮放') : tr('SCROLL', '滾輪縮放'), railX + railW / 2, railY + railH + 12)
   ctx.restore()
 
   // 6. Upper-Aperture Minimal Optic Header + Capacitor Energy Pips (clear of top scoreboard/compass)
   const topY = Math.max(92, cy - aperture + (compact ? 22 : 28))
-  const headText = zh ? 'MA-M21KF · 光學狙擊鏡' : 'MA-M21KF · LONG-RANGE OPTIC'
+  const headText = tr('LONG-RANGE OPTIC', '長距離光學狙擊鏡')
   ctx.save()
   ctx.font = `700 ${compact ? 10 : 11}px ui-monospace, SFMono-Regular, Menlo, monospace`
   ctx.textAlign = 'center'
@@ -610,10 +675,10 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   const distM = Math.round((scope.rangeInfo?.distance ?? SNIPER_SCOPED_RANGE) * 5)
   const leftText = `${distM.toLocaleString('en-US')} m  ·  ${scope.zoom}×`
   const statusLabel = scope.revealLeft > 0
-    ? (zh ? `光束暴露 ${scope.revealLeft.toFixed(1)}s` : `EXPOSED ${scope.revealLeft.toFixed(1)}s`)
+    ? tr('EXPOSED', '光束暴露') + ` ${scope.revealLeft.toFixed(1)}s`
     : scope.stealth
-      ? (zh ? '潛行伏擊' : 'STEALTH')
-      : (zh ? '光學直瞄' : 'OPTIC')
+      ? tr('STEALTH', '潛行伏擊')
+      : tr('OPTIC', '光學直瞄')
   const statusColor = scope.revealLeft > 0 ? '#ff8a5b' : scope.stealth ? '#5ef2b6' : '#9edbff'
 
   ctx.save()
@@ -648,11 +713,13 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
 // when equipping Weapon 5 so players immediately discover Hold RMB -> 2x-16x Sniper Scope.
 export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, reduced = false, t = 0) {
   if (!(alpha > 0.02) || !w || !h) return
+  const code = resolveScopeLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const cx = w / 2
   const cy = h / 2 + 48
   const pulse = reduced ? 0.75 : 0.6 + 0.4 * Math.sin(t * 4.2)
-  const keyText = touch ? (zh ? '準星鍵' : 'LOCK') : (zh ? '按住右鍵' : 'HOLD RMB')
-  const actionText = zh ? '開狙擊鏡 · 2×–16×' : 'SNIPER SCOPE · 2×–16×'
+  const keyText = touch ? tr('LOCK', '準星鍵') : tr('HOLD RMB', '按住右鍵')
+  const actionText = tr('SNIPER SCOPE · 2×–16×', '開狙擊鏡 · 2×–16×')
 
   ctx.save()
   ctx.globalAlpha = clamp(alpha, 0, 1)

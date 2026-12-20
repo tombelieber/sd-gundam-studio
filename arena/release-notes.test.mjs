@@ -114,7 +114,7 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
 
 test('every visual diff asset exists on disk, uses compressed WebP, and stays under 250 KB', () => {
   const paths = allMediaAssetPaths()
-  assert.equal(paths.length, 37)
+  assert.equal(paths.length, 49)
   for (const p of paths) {
     assert.match(p, /^\/updates-media\/[a-z0-9-]+\.webp$/)
     const diskPath = 'publish' + p
@@ -137,17 +137,29 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.10 is the sole featured LATEST release and v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-replay-studio')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.10')
+test('v1.11 is the sole featured LATEST release and v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-aaa-polish-overhaul')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.11')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
   const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
-  assert.match(enLatest, /6-character share codes/i)
-  assert.match(enLatest, /Free-Cam/i)
-  assert.match(enLatest, /Clean Feed/i)
+  assert.match(enLatest, /3D volumetric beams/i)
+  assert.match(enLatest, /320px/i)
+  assert.match(enLatest, /7-language/i)
+  assert.match(enLatest, /spatial audio/i)
+
+  const v110 = RELEASE_NOTES.find(r => r.id === '2026-12-21-replay-studio')
+  assert.ok(v110)
+  assert.equal(v110.version, 'v1.10')
+  assert.equal(v110.featured, false)
+  assert.notEqual(v110.badge.en, 'LATEST')
+
+  const enV110 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-replay-studio')).join(' ')
+  assert.match(enV110, /6-character share codes/i)
+  assert.match(enV110, /Free-Cam/i)
+  assert.match(enV110, /Clean Feed/i)
 
   const v19 = RELEASE_NOTES.find(r => r.id === '2026-12-21-low-latency-reconnect')
   assert.ok(v19)

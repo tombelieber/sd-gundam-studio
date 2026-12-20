@@ -1,16 +1,45 @@
 import { cues } from './audio-cues.mjs'
 import { mixer } from './audio-mix.mjs'
 
+const GESTURE_EVENTS = ['pointerdown', 'touchstart', 'keydown']
+
+export function attachGestureUnlock(target = globalThis.window, onGesture) {
+  if (!target?.addEventListener || typeof onGesture !== 'function') return () => {}
+  const opts = { capture: true, passive: true }
+  const handler = () => { onGesture() }
+  for (const type of GESTURE_EVENTS) target.addEventListener(type, handler, opts)
+  return () => {
+    for (const type of GESTURE_EVENTS) target.removeEventListener(type, handler, opts)
+  }
+}
+
 // No AudioContext or playback before a gesture. Web Audio may be disabled,
 // including on a browser with a perfectly usable renderer.
 export function audio() {
   const doc = globalThis.document
   const idle = globalThis.requestIdleCallback && globalThis.cancelIdleCallback
   let context, mix, conduct, timer, warm, disposed = false, volume = .75
+  let detachGesture = null
 
   function cancelShots() {
     mix?.stopPreview()
     mix?.stopCharge()
+  }
+
+  function recoverOnGesture() {
+    if (disposed || !volume || doc?.hidden) return
+    if (!context) {
+      unlock()
+      return
+    }
+    // Recover from both iOS Safari 'interrupted' and 'suspended' states.
+    if (context.state !== 'running') context.resume().catch(() => {})
+  }
+
+  function bindGesture(target = globalThis.window) {
+    detachGesture?.()
+    detachGesture = attachGestureUnlock(target, recoverOnGesture)
+    return detachGesture
   }
 
   function adjust() {
@@ -37,6 +66,9 @@ export function audio() {
   function queue() {
     warm = idle ? globalThis.requestIdleCallback(prepare, {timeout: 320}) : setTimeout(prepare, 65)
   }
+
+  // Automatically wire iOS/browser gesture recovery on init.
+  bindGesture()
 
   async function unlock() {
     if (disposed || !volume) return false
@@ -69,9 +101,13 @@ export function audio() {
   }
 
   function update(state, events, me, dt, t, camera, weather, inside, scopeCues, collapseImpulses) {
-    if (!state || !me?.hp || state.winner != null) {
+    const active = Boolean(state && me?.hp && state.winner == null)
+    if (!active) {
       mix?.stopPreview()
       mix?.scopeHum?.(false, 0)
+      mix?.setIdle?.(true)
+    } else {
+      mix?.setIdle?.(false)
     }
     if (!conduct || !volume || doc?.hidden || context.state !== 'running') return
     conduct(state, events, me, dt, t, camera, weather, inside, scopeCues, collapseImpulses)
@@ -80,6 +116,8 @@ export function audio() {
   function dispose() {
     if (disposed) return
     disposed = true
+    detachGesture?.()
+    detachGesture = null
     clearTimeout(timer)
     if (idle && warm != null) globalThis.cancelIdleCallback(warm)
     else clearTimeout(warm)
@@ -88,5 +126,5 @@ export function audio() {
     mix = conduct = context = null
   }
 
-  return { unlock, setVolume, update, dispose, cancelShots }
+  return { unlock, setVolume, update, dispose, cancelShots, attachGestureUnlock: bindGesture }
 }

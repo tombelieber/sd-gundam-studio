@@ -57,6 +57,9 @@ test('the shared recoil point clears a frozen burst, preserves the next release 
   }
   const next=launch(me.z-8)
   for(const [i,p] of tick(next,1/240).entries())near(p,v().copy(next[i]))
-  assert.equal(tick([{...next[0],preview:true}]).length,0)
+  // Preview shots must neither wipe nor overwrite the confirmed target lock.
+  for(const [i,p] of tick([{...next[0],preview:true}]).entries())near(p,v().copy(next[i]))
+  assert.equal(tick([]).length,2)
+  cue.weapon=2
   assert.equal(tick([]).length,0)
 })

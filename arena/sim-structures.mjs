@@ -144,11 +144,13 @@ function covered(state, impact) {
   return false
 }
 
-function fracture(state, impact, at, amount, blocked) {
-  state.events.push({
+function fracture(state, impact, at, amount, blocked, kind) {
+  const ev = {
     type: 'fracture', id: impact.p.id, target: at.id, weapon: impact.weapon,
     x: at.x, y: at.y, z: at.z, amount, blocked
-  })
+  }
+  if (kind) ev.kind = kind
+  state.events.push(ev)
 }
 
 export function resolveStructures(state, impacts) {
@@ -164,9 +166,16 @@ export function resolveStructures(state, impacts) {
     const before = chunkDamage(state.damageChunks, hit.id)
     const rows = state.damageChunks
     const broken = applyDamage(state, hit.id, power, impact)
-    // The actual tree and shadow topple from the shared timestamp. No
-    // masonry particles, extra draw or competing fracture cue is needed.
-    if(hit.kind==='tree')continue
+    // The actual tree and shadow topple from the shared timestamp. Emit a
+    // lightweight tree fracture cue so audio/VFX play wood snap & leaf burst
+    // without spawning masonry particles or competing collapse bounds.
+    if(hit.kind==='tree'){
+      if(emitted<eventLimit){
+        fracture(state,impact,hit,0,broken.includes(hit.id)?0:1,'tree')
+        emitted++
+      }
+      continue
+    }
     const amount = chunkDamage(state.damageChunks, hit.id) - before || (rows !== state.damageChunks ? power : 0)
     if (amount > 0 && emitted < eventLimit) {
       fracture(state, impact, hit, amount, broken.includes(hit.id) ? 0 : 1)

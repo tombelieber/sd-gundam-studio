@@ -45,6 +45,20 @@ const COPY = {
     metrics: (r, a, h) => `${r} 米  ·  海拔 ${a} 米  ·  方位 ${h}°`,
     pin: (n, r, a, h, wp) => `${n}，直線距離 ${r} 米，海拔 ${a} 米，航向 ${h}°${wp ? '，現時航點' : ''}`,
   },
+  'zh-TW': {
+    marks: '目的地',
+    setCourse: '設定目的地',
+    clearCourse: '取消導航',
+    metrics: (r, a, h) => `${r} 公尺  ·  海拔 ${a} 公尺  ·  方位 ${h}°`,
+    pin: (n, r, a, h, wp) => `${n}，直線距離 ${r} 公尺，海拔 ${a} 公尺，航向 ${h}°${wp ? '，目前航點' : ''}`,
+  },
+  'zh-CN': {
+    marks: '目的地',
+    setCourse: '设为目的地',
+    clearCourse: '取消导航',
+    metrics: (r, a, h) => `${r} 米  ·  海拔 ${a} 米  ·  方位 ${h}°`,
+    pin: (n, r, a, h, wp) => `${n}，直线距离 ${r} 米，海拔 ${a} 米，航向 ${h}°${wp ? '，当前航点' : ''}`,
+  },
   ja: {
     marks: '目的地一覧',
     setCourse: '目的地に設定',
