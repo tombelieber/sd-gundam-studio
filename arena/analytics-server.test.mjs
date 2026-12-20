@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createAnalyticsClient, getVisitId} from './analytics-client.mjs'
 import {handleAnalyticsRequest, validateAnalyticsBatch} from './analytics-server.mjs'
 
 const origin = 'https://sd-gundam-studio.tomtang3.ai'
@@ -136,4 +137,122 @@ test('validateAnalyticsBatch supports North Star terminal events and bounded int
   assert.deepEqual(authFallback.events.slice(0, 3).map(e => e.properties.reason), ['unknown', 'unknown', 'NotAllowedError'])
   assert.deepEqual(authFallback.events[3].properties, {reason: 'asset_fetch_timeout', boot_stage: 'assets', error_detail: 'rig0:asset_fetch_timeout'})
   assert.deepEqual(authFallback.events[4].properties, {reason: 'init_failed'})
+})
+
+function makeMemoryStorage() {
+  const map = new Map()
+  return {
+    map,
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)) },
+    removeItem: k => { map.delete(k) }
+  }
+}
+
+function withBrowserGlobals({localStorage, sessionStorage, search = '', navigator = {}, window = {}, document = null}, fn) {
+  const keys = ['localStorage', 'sessionStorage', 'location', 'navigator', 'window', 'document']
+  const saved = new Map(keys.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+  const values = {
+    localStorage,
+    sessionStorage,
+    location: {hostname: 'sd-gundam-studio.tomtang3.ai', search},
+    navigator,
+    window,
+    document: document ?? {documentElement: {lang: 'en'}, referrer: '', hidden: false, addEventListener: () => {}}
+  }
+  for (const [k, v] of Object.entries(values)) {
+    Object.defineProperty(globalThis, k, {configurable: true, writable: true, value: v})
+  }
+  try {
+    return fn()
+  } finally {
+    for (const k of keys) {
+      const desc = saved.get(k)
+      if (desc) Object.defineProperty(globalThis, k, desc)
+      else delete globalThis[k]
+    }
+  }
+}
+
+test('analytics client persists pilotVisitId in localStorage, migrates legacy sessionStorage, degrades safely, and keeps QA in sessionStorage', () => {
+  // 1. Two separate sessions (fresh sessionStorage, shared localStorage) reuse the same pilotVisitId
+  const sharedLocal = makeMemoryStorage()
+  const bodies = []
+  const fetchFn = async (_url, init) => {
+    bodies.push(JSON.parse(init.body))
+    return new Response(null, {status: 204})
+  }
+  withBrowserGlobals({localStorage: sharedLocal, sessionStorage: makeMemoryStorage()}, () => {
+    const c1 = createAnalyticsClient({fetchFn, enabled: () => true})
+    c1.track('hangar_viewed')
+    c1.flush()
+  })
+  withBrowserGlobals({localStorage: sharedLocal, sessionStorage: makeMemoryStorage()}, () => {
+    const c2 = createAnalyticsClient({fetchFn, enabled: () => true})
+    c2.track('hangar_viewed')
+    c2.flush()
+  })
+  assert.equal(bodies.length, 2)
+  assert.match(bodies[0].visitId, /^[a-f0-9-]{36}$/i)
+  assert.equal(bodies[0].visitId, bodies[1].visitId)
+  assert.equal(sharedLocal.getItem('pilotVisitId'), bodies[0].visitId)
+
+  // 2. Legacy sessionStorage pilotVisitId migrates seamlessly into localStorage
+  const legacyId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+  const migrateLocal = makeMemoryStorage()
+  const migrateSession = makeMemoryStorage()
+  migrateSession.setItem('pilotVisitId', legacyId)
+  const migratedBodies = []
+  withBrowserGlobals({localStorage: migrateLocal, sessionStorage: migrateSession}, () => {
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { migratedBodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+  })
+  assert.equal(migrateLocal.getItem('pilotVisitId'), legacyId)
+  assert.equal(migratedBodies[0].visitId, legacyId)
+
+  // 3. Throwing localStorage degrades gracefully to sessionStorage without crashing
+  const fallbackSession = makeMemoryStorage()
+  const throwingLocal = {
+    getItem() { throw new Error('SecurityError') },
+    setItem() { throw new Error('QuotaExceededError') }
+  }
+  withBrowserGlobals({localStorage: throwingLocal, sessionStorage: fallbackSession}, () => {
+    const first = getVisitId()
+    const second = getVisitId()
+    assert.match(first, /^[a-f0-9-]{36}$/i)
+    assert.equal(first, second)
+    assert.equal(fallbackSession.getItem('pilotVisitId'), first)
+  })
+
+  // 4. pilotAnalyticsQa stays strictly in sessionStorage, never localStorage
+  const qaLocal = makeMemoryStorage()
+  const qaSession = makeMemoryStorage()
+  withBrowserGlobals({localStorage: qaLocal, sessionStorage: qaSession, search: '?analytics_qa=1'}, () => {
+    const qaBodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { qaBodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(qaBodies[0].qa, true)
+  })
+  assert.equal(qaSession.getItem('pilotAnalyticsQa'), '1')
+  assert.equal(qaLocal.getItem('pilotAnalyticsQa'), null)
+
+  // 5. DNT / Sec-GPC prevents persisting pilotVisitId into storage
+  const dntLocal = makeMemoryStorage()
+  const dntSession = makeMemoryStorage()
+  withBrowserGlobals({localStorage: dntLocal, sessionStorage: dntSession, navigator: {doNotTrack: '1'}}, () => {
+    assert.match(getVisitId(), /^[a-f0-9-]{36}$/i)
+  })
+  withBrowserGlobals({localStorage: dntLocal, sessionStorage: dntSession, navigator: {globalPrivacyControl: true}}, () => {
+    assert.match(getVisitId(), /^[a-f0-9-]{36}$/i)
+  })
+  assert.equal(dntLocal.getItem('pilotVisitId'), null)
+  assert.equal(dntSession.getItem('pilotVisitId'), null)
 })

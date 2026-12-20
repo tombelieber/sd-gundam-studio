@@ -18,6 +18,7 @@ const ALLOWED = new Set([
 
 const QA_KEY = 'pilotAnalyticsQa'
 const VISIT_KEY = 'pilotVisitId'
+const VISIT_ID_RE = /^[a-f0-9-]{36}$/i
 const MAX_BATCH = 10
 const FLUSH_MS = 350
 
@@ -45,17 +46,26 @@ function randomId() {
   return '00000000-0000-4000-8000-' + Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
 }
 
-function getVisitId() {
+export function getVisitId() {
+  if (!trackingAllowed()) return randomId()
+  let id = null
   try {
-    let id = sessionStorage.getItem(VISIT_KEY)
-    if (!id || !/^[a-f0-9-]{36}$/i.test(id)) {
-      id = randomId()
-      sessionStorage.setItem(VISIT_KEY, id)
-    }
-    return id
+    const stored = localStorage.getItem(VISIT_KEY)
+    if (stored && VISIT_ID_RE.test(stored)) return stored
+  } catch {}
+  try {
+    const legacy = sessionStorage.getItem(VISIT_KEY)
+    if (legacy && VISIT_ID_RE.test(legacy)) id = legacy
+  } catch {}
+  if (!id) id = randomId()
+  try {
+    localStorage.setItem(VISIT_KEY, id)
   } catch {
-    return randomId()
+    try {
+      sessionStorage.setItem(VISIT_KEY, id)
+    } catch {}
   }
+  return id
 }
 
 const IN_APP_RE = /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Threads|Barcelona|LinkedInApp|MicroMessenger|WeChat|Line\/|Twitter|TikTok|BytedanceWebview|musical_ly|KAKAOTALK|Snapchat|Weibo|;\s*wv\)/i

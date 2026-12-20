@@ -142,10 +142,21 @@ export function inAppGuideCopy(t,platform,{passkeysOk=true,hasGoogle=false,hasSo
 function inAppCard(t,onCopy,{platform=inAppPlatform(),passkeysOk=true,hasGoogle=false,hasSolo=false}={}){
   const url=playShareUrl()
   const intentUrl=platform==='android'?androidChromeIntentUrl(url):null
-  const label=element('span',{style:'min-width:0;overflow-wrap:anywhere'},url)
+  const copyBadgeText=platform==='ios'
+    ?t('Copy link for Safari','複製連結去 Safari 開啟')
+    :platform==='android'
+      ?t('Copy link for Chrome','複製連結去 Chrome 開啟')
+      :t('Copy link for Safari / Chrome','複製連結去 Safari / Chrome 開啟')
+  const copyBadge=element('span',{
+    style:'display:inline-flex;align-items:center;font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;color:var(--text);color:light-dark(#7a4200,#ffcf80)'
+  },copyBadgeText)
+  const label=element('span',{style:'min-width:0;overflow-wrap:anywhere;word-break:break-word;font-size:12px;font-weight:600'},url)
+  const copyContent=element('span',{
+    style:'display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;flex:1'
+  },'',copyBadge,label)
   const copyBtn=element('button',{type:'button',id:'inAppCopyLink',className:'copy-line',
-    style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0',
-    ariaLabel:t('Copy link','複製連結')+' '+url},'',label,copyIcon())
+    style:'box-sizing:border-box;width:100%;max-width:100%;min-width:0;gap:10px;border-color:#ffbe5c88;background:rgba(255,190,92,.14)',
+    ariaLabel:t('Copy link','複製連結')+' '+url},'',copyContent,copyIcon())
   copyBtn.onclick=()=>copyTextWithFallback(copyBtn,url,label,onCopy,t)
   const parts=[element('p',{style:'margin:0 0 8px;overflow-wrap:anywhere'},inAppGuideCopy(t,platform,{passkeysOk,hasGoogle,hasSolo}))]
   if(intentUrl){
@@ -352,6 +363,9 @@ export function mountLogin(body,t,tools){
   if(tools.googleEnabled){
     googleBtn=element('button',{id:'googleSignIn',type:'button',className:'ghost'},'',
       googleIcon(),element('span',{},t('Continue with Google','以 Google 登入 / 註冊')))
+    if(inApp){
+      googleBtn.style.cssText='box-sizing:border-box;width:100%;max-width:100%;min-height:48px;font-weight:800;background:#131314;color:#f1f3f4;border:1px solid #8e918f;box-shadow:none'
+    }
     googleBtn.onclick=()=>{
       if(busy)return
       busy=true
@@ -372,6 +386,9 @@ export function mountLogin(body,t,tools){
   if(tools.onSolo){
     soloBtn=element('button',{id:'flySoloNow',type:'button',className:'ghost'},'',
       flightIcon(),element('span',{},t('Fly solo in Hong Kong now · No sign-in','免登入 · 直接單人飛維港')))
+    if(inApp){
+      soloBtn.style.cssText='box-sizing:border-box;border-color:#49e1ff88;background:rgba(73,225,255,.14);color:#e6fbff;color:light-dark(#005b78,#e6fbff)'
+    }
     soloBtn.onclick=()=>{
       if(busy)return
       tools.onSolo()
@@ -383,7 +400,7 @@ export function mountLogin(body,t,tools){
   if(inApp&&soloBtn)nodes.push(soloBtn)
   if(!inApp&&googleDivider)nodes.push(googleDivider)
 
-  const preferPasskeySignIn=passkeysOk&&tools.lastMethod==='passkey'
+  const preferPasskeySignIn=passkeysOk&&!inApp&&tools.lastMethod==='passkey'
   sign=button(
     'signIn',
     preferPasskeySignIn?'primary':'ghost',
@@ -399,7 +416,7 @@ export function mountLogin(body,t,tools){
   input.setAttribute('aria-label',t('Pilot callsign (can rename anytime)','機師代號（隨時可改）'))
   const nameRow=element('div',{className:'auth-name-row'},'',
     element('label',{htmlFor:'playerName'},t('Callsign','機師代號')),input)
-  const demotePasskey=!passkeysOk||(inApp&&tools.googleEnabled)
+  const demotePasskey=!passkeysOk||inApp
   submit=button('registerPilot',demotePasskey?'ghost':'primary',t('Sign up with Passkey','Passkey 一鍵註冊'),null,'submit')
   if(demotePasskey){
     submit.style.cssText='background:var(--action);color:var(--text);border:1px solid var(--rule);box-shadow:none'
@@ -428,9 +445,9 @@ export function mountLogin(body,t,tools){
     invoke(submit,'register',input.value.normalize('NFKC').trim())
   }
   const passkeyItems=preferPasskeySignIn?[sign,signupForm]:[signupForm,sign]
-  if(inApp&&(tools.googleEnabled||tools.onSolo)){
+  if(inApp){
     const summaryText=passkeysOk
-      ?t('Passkey · Often blocked in in-app browsers (expand to try)','Passkey（內置瀏覽器通常唔支援 · 展開試用）')
+      ?t('Passkey · Blocked in most in-app browsers','Passkey（大部分內置瀏覽器會阻擋）')
       :t('Passkey · Unavailable in this in-app browser','Passkey（此內置瀏覽器唔支援）')
     const passkeyDetails=element('details',{
       id:'inAppPasskeyFallback',

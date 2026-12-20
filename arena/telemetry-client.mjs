@@ -117,6 +117,7 @@ export function createTelemetryClient(profiler, {
 
   function buildLivePayload(kind, rep) {
     const worst = rep.worst?.[0]
+    const isSmooth = kind !== 'contextlost' && rep.verdict === 'smooth'
     return {
       kind,
       revision,
@@ -134,8 +135,8 @@ export function createTelemetryClient(profiler, {
       freezes120: rep.freezes120,
       freezes250: rep.freezes250,
       verdict: rep.verdict || 'smooth',
-      cause: kind === 'contextlost' ? 'contextlost' : (worst?.cause || rep.verdict || 'smooth'),
-      tag: cleanTag(worst?.event, worst?.eventArg),
+      cause: kind === 'contextlost' ? 'contextlost' : (isSmooth ? 'smooth' : (worst?.cause || rep.verdict || 'smooth')),
+      tag: isSmooth ? '' : cleanTag(worst?.event, worst?.eventArg),
       programs: rep.gpu.programs || 0,
       textures: rep.gpu.textures || 0,
       heapMb: Number.isFinite(rep.heapMb) ? rep.heapMb : -1
@@ -173,7 +174,7 @@ export function createTelemetryClient(profiler, {
     lastSentFreezes120 = rep.freezes120
     lastSentFreezes250 = rep.freezes250 || 0
 
-    const smoothInterval = deltaFreezes120 === 0 && deltaHitches50 === 0 && rep.total.p95 <= 22
+    const smoothInterval = deltaFreezes120 === 0 && deltaHitches50 === 0 && rep.total.p95 <= 25
     const deltaRep = {
       ...rep,
       frames: deltaFrames,

@@ -479,7 +479,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   }
 
   function dominantVerdict(totalStats, worstList, recentList) {
-    if (freezes120 === 0 && hitches50 === 0 && totalStats.p95 <= 22) return 'smooth'
+    if (freezes120 === 0 && hitches50 === 0 && totalStats.p95 <= 25) return 'smooth'
     const counts = new Map()
     for (const row of worstList) counts.set(row.cause, (counts.get(row.cause) || 0) + row.totalMs)
     for (const row of recentList) counts.set(row.cause, (counts.get(row.cause) || 0) + row.totalMs * 0.5)
@@ -538,7 +538,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   function intervalStats() {
     const total = ringStats(totalRing, scratch, ringCursor, ringCount)
     const { heapMb } = readMemory(host)
-    const verdict = (ivFreezes120 === 0 && ivHitches50 === 0 && total.p95 <= 22)
+    const verdict = (ivFreezes120 === 0 && ivHitches50 === 0 && total.p95 <= 25)
       ? 'smooth'
       : ivHasWorst ? ivWorst.cause : 'driver-frame-drop'
     return {
@@ -555,7 +555,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       total,
       gpu: { ...currentGpu },
       heapMb,
-      worst: ivHasWorst ? [exportHitch(ivWorst)] : []
+      worst: verdict === 'smooth' ? [] : (ivHasWorst ? [exportHitch(ivWorst)] : [])
     }
   }
 

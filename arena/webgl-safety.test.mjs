@@ -95,10 +95,15 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   assert.equal(/catch\s*\(\s*err\s*\)\s*\{[^}]*\bthrow\s+err\b/.test(workerSrc),false,'worker.mjs fetch must not re-throw uncaught scriptThrewException')
 
   // 4. Mobile freeze budget & telemetry delta guards
+  const analyticsClient=read('arena/analytics-client.mjs')
   const telemetryClient=read('arena/telemetry-client.mjs')
   assert.ok(/SHADOW_SIZES\s*=\s*\[\s*512\s*,\s*1024\s*,\s*2048\s*\]/.test(atmosphere),'atmosphere.mjs must scale shadow map sizes by quality')
   assert.ok(atmosphere.includes('quality===0')&&atmosphere.includes('shadowMenu!==menu||!light.map'),'atmosphere.mjs must skip continuous q=0 flight shadow updates')
+  assert.ok(analyticsClient.includes('localStorage.getItem(VISIT_KEY)')&&analyticsClient.includes('localStorage.setItem(VISIT_KEY,'),'analytics-client.mjs must persist VISIT_KEY in localStorage')
+  assert.ok(analyticsClient.includes('sessionStorage.getItem(QA_KEY)')&&analyticsClient.includes('sessionStorage.setItem(QA_KEY,')&&!/localStorage\.(?:get|set|remove)Item\(\s*QA_KEY\b/.test(analyticsClient),'analytics-client.mjs must keep QA_KEY strictly in sessionStorage')
   assert.ok(telemetryClient.includes('intervalStats')&&telemetryClient.includes('commitInterval'),'telemetry-client.mjs must emit interval deltas, not cumulative totals')
+  assert.ok(telemetryClient.includes("rep.verdict === 'smooth'")&&telemetryClient.includes("isSmooth ? 'smooth'")&&telemetryClient.includes("isSmooth ? ''"),'telemetry-client.mjs must preserve cause: smooth and clear tag when verdict is smooth')
+  assert.ok(telemetryClient.includes('rep.total.p95 <= 25'),'telemetry-client.mjs fallback must use 25ms smooth p95 threshold')
   assert.ok(water.includes('coarseMobile')&&water.includes('<= 1'),'water.mjs must gate planar mirror on coarseMobile q<=1')
   assert.ok(districts.includes('coarseMobile')&&districts.includes('<= 1'),'survey-districts.mjs must gate 4K detail atlas on coarseMobile q<=1')
 })

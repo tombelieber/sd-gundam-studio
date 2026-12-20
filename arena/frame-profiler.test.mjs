@@ -252,3 +252,40 @@ test('hitchPanel renders metrics, empty state, crash banner, Copy JSON and Back 
     assert.ok(aborted)
   }
 })
+
+test('frameProfiler treats p95 <= 25 with zero 50ms hitches and a 39ms frame as smooth with empty worst', () => {
+  let now = 100
+  const host = { performance: { now: () => now } }
+  const profiler = createFrameProfiler({ storage: memoryStorage(), host, wallClock: () => 1700000000000 })
+  profiler.startSession(2, 2)
+
+  // 19 baseline frames (first frame 1ms jsMs, 18 frames at 25ms total) + 1 sub-50ms 39ms GPU gap frame
+  const gpuInfo = { programs: [1], memory: { textures: 1, geometries: 1 }, render: { calls: 10, triangles: 1000 } }
+  profiler.beginFrame(now, 2, 2)
+  now += 1
+  profiler.endFrame(now, gpuInfo)
+  let prevStart = 100
+  for (let i = 0; i < 18; i++) {
+    prevStart += 25
+    now = prevStart
+    profiler.beginFrame(now, 2, 2)
+    now += 1
+    profiler.endFrame(now, gpuInfo)
+  }
+  prevStart += 39
+  now = prevStart
+  profiler.beginFrame(now, 2, 2)
+  now += 2
+  profiler.endFrame(now, gpuInfo)
+
+  const iv = profiler.intervalStats()
+  assert.equal(iv.frames, 20)
+  assert.equal(iv.total.p95, 25)
+  assert.equal(iv.maxMs, 39)
+  assert.equal(iv.hitches33, 1)
+  assert.equal(iv.hitches50, 0)
+  assert.equal(iv.freezes120, 0)
+  assert.equal(iv.verdict, 'smooth')
+  assert.deepEqual(iv.worst, [])
+  assert.equal(profiler.report().verdict, 'smooth')
+})

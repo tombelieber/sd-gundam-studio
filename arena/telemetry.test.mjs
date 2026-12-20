@@ -462,3 +462,63 @@ test('POST /telemetry/report recovers transparently from transient DO disconnect
   assert.equal(res.status, 202)
   assert.equal(retryAttempt, 2)
 })
+
+test('createTelemetryClient emits cause smooth and empty tag for p95 25ms smooth intervals even with sub-50ms worst entry', async () => {
+  const posts = []
+  const fetchFn = async (url, init) => {
+    posts.push({ url, init, body: JSON.parse(init.body) })
+    return { ok: true }
+  }
+  const sub50Worst = [{ totalMs: 39, cause: 'gpu-driver-stall', event: 'district-detail', eventArg: 4 }]
+
+  // intervalStats path
+  const ivClient = createTelemetryClient({
+    previousCrash: null,
+    freezes250: 0,
+    intervalStats: () => ({
+      mode: 'flight', quality: 2, frames: 240, fpsAvg: 59,
+      total: { p50: 16.9, p95: 25, p99: 39, max: 39 }, maxMs: 39,
+      hitches33: 1, hitches50: 0, freezes120: 0, freezes250: 0,
+      verdict: 'smooth', gpu: { programs: 40, textures: 50 }, heapMb: 180,
+      worst: sub50Worst
+    }),
+    commitInterval: () => {}
+  }, {
+    fetchFn,
+    host: { innerWidth: 1280, innerHeight: 800 },
+    doc: { querySelector: () => ({ content: 'rev1234' }) },
+    minFlushFrames: 120
+  })
+
+  assert.equal(await ivClient.flush('heartbeat'), true)
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].body.p95, 25)
+  assert.equal(posts[0].body.verdict, 'smooth')
+  assert.equal(posts[0].body.cause, 'smooth')
+  assert.equal(posts[0].body.tag, '')
+
+  // report() fallback path with p95 === 25
+  const repClient = createTelemetryClient({
+    previousCrash: null,
+    freezes250: 0,
+    report: () => ({
+      mode: 'flight', quality: 2, frames: 240, fpsAvg: 59,
+      total: { p50: 16.9, p95: 25, p99: 39, max: 39 }, maxMs: 39,
+      hitches33: 1, hitches50: 0, freezes120: 0, freezes250: 0,
+      verdict: 'gpu-driver-stall', gpu: { programs: 40, textures: 50 }, heapMb: 180,
+      worst: sub50Worst
+    })
+  }, {
+    fetchFn,
+    host: { innerWidth: 1280, innerHeight: 800 },
+    doc: { querySelector: () => ({ content: 'rev1234' }) },
+    minFlushFrames: 120
+  })
+
+  assert.equal(await repClient.flush('heartbeat'), true)
+  assert.equal(posts.length, 2)
+  assert.equal(posts[1].body.p95, 25)
+  assert.equal(posts[1].body.verdict, 'smooth')
+  assert.equal(posts[1].body.cause, 'smooth')
+  assert.equal(posts[1].body.tag, '')
+})

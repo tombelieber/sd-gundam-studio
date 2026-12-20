@@ -344,23 +344,34 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
     assert.ok(bIdx<soloIdx&&soloIdx<dIdx&&dIdx<sIdx,'IAB layout must place Solo above collapsed Passkey fallback')
     const bannerNode=body.children.find(n=>n.id==='inAppAuthBanner')
     assert.match(collectText(bannerNode),/Google above/i)
+    assert.match(collectText(bannerNode),/Copy link for Safari/i)
+    const googleNode=body.children.find(n=>n.id==='googleSignIn')
+    const soloNode=body.children.find(n=>n.id==='flySoloNow')
+    assert.match(googleNode.style.cssText,/min-height:48px/)
+    assert.match(soloNode.style.cssText,/#49e1ff88/)
 
-    // In-App Browser without Google or Solo
+    // In-App Browser without Google or Solo (e.g. Profile/Account modal) STILL collapses Passkey
     const bodyNoGoogle=makeNode('div')
     bodyNoGoogle.parentElement=makeNode('div')
     mountLogin(bodyNoGoogle,en,{
       heading(){},reason:'Sign in to play',name:'',passkeysSupported:false,
-      googleEnabled:false,onToast(){},run:async()=>''
+      googleEnabled:false,onSolo:undefined,onToast(){},run:async()=>''
     })
     const ngIds=collectIds(bodyNoGoogle)
     assert.equal(ngIds.indexOf('googleSignIn'),-1)
     assert.equal(ngIds.indexOf('flySoloNow'),-1)
     assert.equal(ngIds.filter(id=>id==='inAppAuthBanner').length,1)
+    const ngDetails=bodyNoGoogle.children.find(n=>n.id==='inAppPasskeyFallback')
+    assert.ok(ngDetails,'inApp without Google/Solo must still collapse Passkey into #inAppPasskeyFallback')
+    assert.ok(!ngDetails.open,'#inAppPasskeyFallback must stay collapsed by default')
+    const ngDetailsIds=collectIds(ngDetails)
+    assert.ok(ngDetailsIds.includes('signIn')&&ngDetailsIds.includes('registerPilot'))
+    assert.match(collectText(ngDetails),/Passkey · Unavailable in this in-app browser/)
     const ngBanner=bodyNoGoogle.children.find(n=>n.id==='inAppAuthBanner')
     assert.match(collectText(ngBanner),/Open in Safari or copy the link below\./)
     assert.doesNotMatch(collectText(ngBanner),/Google/i)
 
-    // When passkeys are unavailable, Passkey controls stay disabled so IAB users cannot dead-click NotSupportedError
+    // In-App Browser with passkeysSupported:true and lastMethod:'passkey' still collapses and demotes both buttons
     const findById=(node,id)=>{
       if(node?.id===id)return node
       for(const child of node?.children||[]){
@@ -369,6 +380,22 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
       }
       return null
     }
+    const bodyIabPk=makeNode('div')
+    bodyIabPk.parentElement=makeNode('div')
+    mountLogin(bodyIabPk,en,{
+      heading(){},reason:'Sign in to play',name:'Ace',passkeysSupported:true,lastMethod:'passkey',
+      googleEnabled:false,onSolo:undefined,onToast(){},run:async()=>''
+    })
+    const iabPkDetails=bodyIabPk.children.find(n=>n.id==='inAppPasskeyFallback')
+    assert.ok(iabPkDetails,'inApp with passkeysSupported:true must still collapse Passkey')
+    assert.ok(!iabPkDetails.open)
+    assert.match(collectText(iabPkDetails),/Passkey · Blocked in most in-app browsers/)
+    const iabPkIds=collectIds(iabPkDetails)
+    assert.ok(iabPkIds.indexOf('registerPilot')<iabPkIds.indexOf('signIn'),'inApp must not prioritize passkey sign-in over collapsed signup form')
+    assert.equal(findById(iabPkDetails,'signIn').className,'ghost','inApp #signIn must remain demoted')
+    assert.equal(findById(iabPkDetails,'registerPilot').className,'ghost','inApp #registerPilot must remain demoted')
+
+    // When passkeys are unavailable, Passkey controls stay disabled so IAB users cannot dead-click NotSupportedError
     let runCalls=0
     const focused=[]
     const bodyNoPk=makeNode('div')
@@ -421,8 +448,10 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
     })
     const sfIds=collectIds(bodySafari)
     assert.equal(sfIds.indexOf('inAppAuthBanner'),-1)
+    assert.equal(sfIds.indexOf('inAppPasskeyFallback'),-1,'standard browser must keep Passkey expanded')
     assert.ok(sfIds.indexOf('googleSignIn')<sfIds.indexOf('registerPilot'))
     assert.ok(sfIds.indexOf('registerPilot')<sfIds.indexOf('signIn'),'first-time visitor sees Sign up before Sign in')
+    assert.equal(findById(bodySafari,'registerPilot').className,'primary')
 
     // Returning passkey user keeps Sign In first
     const bodyReturning=makeNode('div')
@@ -432,7 +461,9 @@ test('mountLogin places Google above the in-app banner with zero duplicate CTAs'
       googleEnabled:true,onGoogle(){},onSolo(){},onToast(){},run:async()=>''
     })
     const retIds=collectIds(bodyReturning)
+    assert.equal(retIds.indexOf('inAppPasskeyFallback'),-1,'standard browser must keep Passkey expanded')
     assert.ok(retIds.indexOf('signIn')<retIds.indexOf('registerPilot'),'returning passkey pilot sees Sign in first')
+    assert.equal(findById(bodyReturning,'signIn').className,'primary')
 
     // Runtime NotSupportedError locks out passkey controls so user cannot dead-click repeatedly
     let attemptCount=0
