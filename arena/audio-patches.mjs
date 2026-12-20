@@ -167,16 +167,14 @@ const patches = {
     bell(.008, .16, .42, 3240, 3160, .001, .22)
     bell(.014, .12, .26, 4320, 4200, .001, .1)
   },
-  // Heavy SDGO / Gundam sniper discharge: sub-bass bore punch + crisp plasma crack + resonant tail.
-  sniperShot({ bell, wash, grit, flow }) {
-    grit(0, .055, 9, .95, .78)
-    wash(0, .12, 1.35, 8400, 1420, .001)
-    bell(0, .34, 1.15, 168, 42, .001, 2.2)
-    bell(.004, .22, .62, 620, 145, .001, 1.45)
-    flow(.01, 3.8, 1.45, [
-      [0, 2850, 0], [.016, 3920, 1], [.068, 2460, .82], [.17, 1480, .54], [.36, 520, .2], [.46, 220, 0]
-    ])
-    wash(.03, .36, .92, 3400, 260, .006)
+  // Overcharged sniper bore punch layered onto Strike Freedom's real `linked` voice:
+  // instant supersonic barrel crack + deep sub-bass recoil thump (zero tonal clash).
+  sniperShot({ bell, wash, grit }) {
+    grit(0, .048, 10, 1.05, .82)
+    wash(0, .095, 1.45, 9200, 1650, .0006)
+    bell(0, .28, 1.25, 142, 38, .0008, 2.3)
+    bell(.003, .16, .68, 420, 118, .001, 1.55)
+    wash(.018, .22, .85, 2200, 210, .004)
   },
   equip({ bell, wash }) {
     wash(0, .094, .84, 4600, 760)

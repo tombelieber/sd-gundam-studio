@@ -12,7 +12,7 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 export const RELEASE_NOTES = Object.freeze([
   {
     id: '2026-12-21-aaa-polish-overhaul',
-    version: 'v1.11',
+    version: 'v1.13',
     date: '2026-12-21',
     category: 'combat',
     featured: true,
@@ -105,16 +105,190 @@ export const RELEASE_NOTES = Object.freeze([
     }
   },
   {
+    id: '2026-12-21-collapse-rubble-feedback',
+    version: 'v1.12',
+    date: '2026-12-21',
+    category: 'physics',
+    featured: false,
+    badge: {
+      en: 'PHYSICS',
+      'zh-HK': '物理',
+      'zh-TW': '物理',
+      'zh-CN': '物理',
+      ja: '物理',
+      ko: '물리',
+      th: 'ฟิสิกส์'
+    },
+    title: {
+      en: 'Zero-Vanishing Building Collapse, 3D Rubble Cover & 7-Language Feedback Box',
+      'zh-HK': '建築物零憑空消失倒塌 · 3D 瓦礫山掩體 · 7 語言意見箱',
+      'zh-TW': '建築物零憑空消失坍塌 · 3D 瓦礫掩體 · 7 語言意見箱',
+      'zh-CN': '建筑物零凭空消失坍塌 · 3D 瓦砾掩体 · 7 语言意见箱',
+      ja: '建物崩壊の消失ゼロ修正・3D瓦礫カバー＆7言語フィードバック箱',
+      ko: '건물 붕괴 소실 제로 수정 · 3D 잔해 엄폐물 & 7개 국어 피드백 함',
+      th: 'แก้ปัญหาตึกถล่มหายกลางอากาศ · ที่กำบังซากตึก 3D & กล่องข้อเสนอแนะ 7 ภาษา'
+    },
+    summary: {
+      en: 'Harbour destruction is now seamless from the first crack to the final dust cloud: skyscrapers, waterfront landmarks, and single-storey buildings never vanish mid-fall — even under Full Burst shockwaves or long-range sniper hits — leaving climbable 3D rubble mounds, 4K debris facades, seismic rumbles, and domino chains. Plus, send private bug reports or ideas anytime right from the Hangar in all 7 languages.',
+      'zh-HK': '維港拆樓體驗由頭到尾零破綻！由單層樓到摩天大廈，就算俾全彈齊射或者超遠距離狙擊打中都唔再憑空消失或穿窿，完整倒塌後仲會留低可企可躲嘅 3D 瓦礫山、實景混凝土碎片、地震音效震感同兩段骨牌連鎖。同時機庫同更新頁已加入 7 語言私密意見箱，隨時直接回報 bug 同諗法。',
+      'zh-TW': '維多利亞港的建築破壞現在從頭到尾連貫真實！無論單層建築或摩天大樓，即使遭到全彈齊射或超遠距離狙擊也不再憑空消失或破洞，完整倒塌後還會留下可攀登掩護的 3D 瓦礫堆、高畫質碎裂外牆、地震震動音效與兩段骨牌連鎖。機庫與更新頁也新增 7 語言私密意見箱，隨時直接回報問題或建議。',
+      'zh-CN': '维多利亚港的建筑破坏现已全程连贯真实！无论是单层建筑还是摩天大楼，即使遭到全弹齐射或超远距离狙击也不再凭空消失或破洞，完整倒塌后还会留下可攀登掩护的 3D 瓦砾堆、高清碎裂外墙、地震震动音效与两段骨牌连锁。机库与更新页同时新增 7 语言私密意见箱，随时直接反馈问题或建议。',
+      ja: '港の破壊表現が最初から最後まで途切れなくリアルに！低層建物から超高層ビルまで、フルバーストの衝撃波や超長距離狙撃を受けても途中で消えず、登って遮蔽にできる3D瓦礫の山、高精細な外壁破片、重低音の揺れ、2段階ドミノ倒壊を残します。さらにハンガーと更新ページから7言語対応の非公開フィードバックを送信できます。',
+      ko: '항구의 파괴 연출이 첫 균열부터 마지막 먼지 구름까지 끊김 없이 이어집니다! 단층 건물과 초고층 빌딩 모두 풀버스트 충격파나 장거리 저격에도 중간에 사라지지 않으며, 올라타고 엄폐할 수 있는 3D 잔해 더미, 고해상도 외벽 파편, 지진 진동 사운드, 2단계 도미노 연쇄 붕괴를 남깁니다. 또한 격납고와 업데이트 페이지에서 7개 국어로 비공개 피드백을 보낼 수 있습니다.',
+      th: 'การทำลายตึกเหนืออ่าวสมจริงต่อเนื่องตั้งแต่รอยร้าวแรกจนฝุ่นจาง! ทั้งตึกชั้นเดียวและตึกระฟ้าจะไม่หายกลางอากาศอีกต่อไปแม้โดนคลื่นฟูลเบิร์สต์หรือสไนเปอร์ระยะไกล พร้อมกองซากปรักหักพัง 3D ที่ปีนและใช้เป็นที่กำบังได้ เศษผนังความละเอียดสูง เสียงและแรงสั่นสะเทือนแผ่นดินไหว รวมถึงการถล่มแบบโดมิโน 2 ต่อ นอกจากนี้ยังส่งข้อเสนอแนะแบบส่วนตัวได้ครบ 7 ภาษาจากหน้าโรงเก็บและหน้าอัปเดต'
+    },
+    highlights: {
+      en: [
+        'Zero-vanishing collapse across every building tier: single-storey waterfront structures, Space Museum wings, Full Burst shockwaves, and 450 m+ sniper hits now fall continuously with zero mid-air disappearance or facade tier tearing.',
+        'Climbable 3D rubble mounds & 4K debris facades: collapsed towers leave solid tactical mounds you can land on or take cover behind, paired with detailed glass and concrete slab textures that taper away smoothly during world repair.',
+        '2-stage skyscraper domino chains & seismic feel: heavy towers leaning into nearby buildings trigger controlled secondary collapses with distance-scaled bass rumble and subtle camera shockwaves (fully respecting reduced-motion settings).',
+        'Private 7-language in-game Feedback Box: click Feedback right from the Hangar or /updates page to send bug reports, balance notes, or feature ideas directly to the creator without leaving the game.'
+      ],
+      'zh-HK': [
+        '全維港建築零憑空消失：修復單層樓、太空館、全彈齊射氣浪同 450m+ 超遠狙擊擊中後嘅消失問題，Phase 1 裂縫外牆亦唔再撕裂穿窿。',
+        '可企可躲 3D 瓦礫山 & 4K 實景碎片：大廈倒塌後會喺現場生成實體瓦礫山掩體，配合高解像玻璃同石屎外牆材質，世界修復時平滑消退。',
+        '兩段骨牌連鎖 & 地震音效震感：高樓倒向鄰近大廈會引發最多兩段連鎖倒塌，並按距離帶出低頻轟鳴同鏡頭微震（開啟減少動態時完全靜止）。',
+        '7 語言私密意見箱：喺機庫或者 /updates 頁直接撳「意見回饋」，揀 Bug／建議／平衡性／好評即可直寄作者，完全私密唔會公開。'
+      ],
+      'zh-TW': [
+        '全港建築零憑空消失：修復單層建築、太空館、全彈齊射氣浪與 450m+ 超遠狙擊命中後的消失問題，第一階段裂縫外牆也不再撕裂破洞。',
+        '可攀登掩護 3D 瓦礫堆 & 4K 實景碎片：大樓倒塌後會在現場留下實體瓦礫掩體，搭配高解析玻璃與混凝土外牆材質，世界修復時平滑消退。',
+        '兩段骨牌連鎖 & 地震音效震動：高樓倒向鄰近大樓會觸發最多兩段連鎖倒塌，並依距離產生低頻轟鳴與鏡頭震感（開啟減少動態時完全關閉）。',
+        '7 語言私密意見箱：在機庫或 /updates 頁面直接點擊「意見回饋」，選擇問題／建議／平衡性／好評即可直寄作者，完全私密不會公開。'
+      ],
+      'zh-CN': [
+        '全港建筑零凭空消失：修复单层建筑、太空馆、全弹齐射气浪与 450m+ 超远狙击命中后的消失问题，第一阶段裂缝外墙也不再撕裂破洞。',
+        '可攀登掩护 3D 瓦砾堆 & 4K 实景碎片：大楼倒塌后会在现场留下实体瓦砾掩体，搭配高清玻璃与混凝土外墙材质，世界修复时平滑消退。',
+        '两段骨牌连锁 & 地震音效震动：高楼倒向邻近大楼会触发最多两段连锁倒塌，并按距离产生低频轰鸣与镜头震感（开启减少动态时完全关闭）。',
+        '7 语言私密意见箱：在机库或 /updates 页面直接点击「意见反馈」，选择问题／建议／平衡性／好评即可直寄作者，完全私密不会公开。'
+      ],
+      ja: [
+        '全建物の消失ゼロ崩壊：低層建物、宇宙博物館、フルバースト衝撃波、450m超の長距離狙撃でも途中で消えず、第1段階の外壁ひび割れも裂けません。',
+        '登れる3D瓦礫カバー＆4K破片：倒壊後の跡地には着地や遮蔽に使える立体瓦礫の山が残り、高精細なガラス・コンクリート外壁と共に修復時へ滑らかに戻ります。',
+        '2段階ドミノ倒壊＆地震サウンド：高い建物が隣へ倒れ込むと最大2段階の連鎖崩壊が発生し、距離に応じた重低音と微振動を演出（モーション軽減設定に対応）。',
+        '7言語対応の非公開フィードバック箱：ハンガーや /updates ページからバグ報告・バランス調整案・アイデアをいつでも開発者へ直接送信できます。'
+      ],
+      ko: [
+        '모든 건물 붕괴 소실 제로: 단층 건물, 우주박물관, 풀버스트 충격파, 450m+ 장거리 저격 시에도 중간에 사라지지 않으며 1단계 외벽 균열이 찢어지지 않습니다.',
+        '등반·엄폐 가능한 3D 잔해 더미 & 4K 파편: 붕괴 후 실제로 착지하고 숨을 수 있는 잔해 엄폐물이 생성되며, 고해상도 유리·콘크리트 파편이 복구 시 부드럽게 사라집니다.',
+        '2단계 도미노 연쇄 붕괴 & 지진 체감: 대형 빌딩이 인근 건물로 쓰러지면 최대 2단계 연쇄 붕괴와 거리 기반 저음 굉음·화면 진동이 적용됩니다(모션 감소 설정 준수).',
+        '7개 국어 비공개 피드백 함: 격납고나 /updates 페이지에서 버그 제보, 밸런스 의견, 아이디어를 공개 노출 없이 제작자에게 바로 보낼 수 있습니다.'
+      ],
+      th: [
+        'ตึกถล่มต่อเนื่องไม่หายกลางอากาศ: แก้ไขทั้งตึกชั้นเดียว พิพิธภัณฑ์อวกาศ คลื่นฟูลเบิร์สต์ และกระสุนสไนเปอร์ระยะ 450 ม.+ พร้อมผนังช่วงแรกที่แตกร้าวเนียนไม่ฉีกขาด',
+        'กองซากตึก 3D ปีนและบังกระสุนได้ & พื้นผิว 4K: หลังตึกถล่มจะเกิดเนินซากที่ลงจอดหรือใช้กำบังได้จริง พร้อมลวดลายกระจกและคอนกรีตคมชัดที่ค่อย ๆ ฟื้นฟูเมื่อซ่อมเมือง',
+        'โดมิโนถล่มต่อเนื่อง 2 ต่อ & สั่นสะเทือนแผ่นดินไหว: ตึกสูงที่ล้มใส่ตึกข้างเคียงจะทำให้ถล่มต่อเนื่องได้สูงสุด 2 ต่อ พร้อมเสียงคำรามทุ้มและแรงสั่นตามระยะทาง',
+        'กล่องข้อเสนอแนะส่วนตัว 7 ภาษา: กดปุ่ม Feedback จากหน้าโรงเก็บหรือหน้า /updates เพื่อส่งรายงานบั๊ก ข้อเสนอแนะ หรือไอเดียถึงผู้พัฒนาโดยตรงแบบไม่เผยแพร่สาธารณะ'
+      ]
+    },
+    tip: {
+      en: { keys: ['Weapon 5', 'Feedback'], text: 'Try hitting a waterfront skyscraper base from 450 m with Weapon 5 to watch the continuous collapse and rubble cover, then share any bugs or ideas via Hangar → Feedback.' },
+      'zh-HK': { keys: ['Weapon 5', '意見回饋'], text: '試下喺 450m 外用 Weapon 5 射向維港大廈底部睇完整倒塌同瓦礫山掩體；有 bug 或新諗法隨時喺機庫撳「意見回饋」講我聽！' },
+      'zh-TW': { keys: ['Weapon 5', '意見回饋'], text: '試著從 450m 外用 Weapon 5 射擊港邊大樓底座，感受完整的倒塌與瓦礫掩體；若有任何問題或點子歡迎從機庫點擊「意見回饋」告訴我們！' },
+      'zh-CN': { keys: ['Weapon 5', '意见反馈'], text: '试着从 450m 外用 Weapon 5 射击港边大楼底座，感受完整的倒塌与瓦砾掩体；若有任何问题或想法欢迎从机库点击「意见反馈」告诉我们！' },
+      ja: { keys: ['Weapon 5', 'Feedback'], text: '450m離れた位置から Weapon 5 で港のビル低層を撃って連続崩壊と瓦礫カバーを体験！気づいた点はハンガーの Feedback から気軽にどうぞ。' },
+      ko: { keys: ['Weapon 5', 'Feedback'], text: '450m 거리에서 Weapon 5로 항구 빌딩 하단을 맞춰 연속 붕괴와 잔해 엄폐물을 확인하고, 발견한 버그나 아이디어는 격납고의 Feedback으로 바로 보내주세요.' },
+      th: { keys: ['Weapon 5', 'Feedback'], text: 'ลองยิงฐานตึกระฟ้าริมอ่าวจากระยะ 450 ม. ด้วย Weapon 5 เพื่อดูตึกถล่มต่อเนื่องและซากกำบัง แล้วแจ้งบั๊กหรือไอเดียได้ที่เมนู Feedback ในโรงเก็บ' }
+    }
+  },
+  {
+    id: '2026-12-21-emotes-studio-tab-interact',
+    version: 'v1.11',
+    date: '2026-12-21',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'EMOTES',
+      'zh-HK': '動作',
+      'zh-TW': '動作',
+      'zh-CN': '动作',
+      ja: 'エモート',
+      ko: '감정표현',
+      th: 'ท่าทาง'
+    },
+    title: {
+      en: 'Full-Body 8-Emote Choreography, 3D Studio Action Deck & Tab+RMB Interactive Roster',
+      'zh-HK': '8 款全機 3D 動作編排 · 3D Studio 動作操控台 · Tab+右鍵互動名單',
+      'zh-TW': '8 款全身 3D 動作編排 · 3D Studio 動作操控台 · Tab+右鍵互動名單',
+      'zh-CN': '8 款全身 3D 动作编排 · 3D Studio 动作操控台 · Tab+右键互动名单',
+      ja: '全身8種3Dエモート振付・3D Studioアクションデッキ＆Tab+右クリック名簿操作',
+      ko: '전신 8종 3D 감정표현 모션 · 3D Studio 액션 덱 & Tab+우클릭 인터랙티브 명단',
+      th: 'ท่าทาง 3D เต็มตัว 8 แบบ · แผงท่าทาง 3D Studio & รายชื่อโต้ตอบ Tab+คลิกขวา'
+    },
+    summary: {
+      en: 'Express yourself in Victoria Harbour and preview every move in studio lighting: all 8 C-wheel actions now drive bespoke full-body 3D and Super DRAGOON wing choreography with a smooth 360° Showcase Orbit Camera for Salute and Good Game, a live 3D Studio Action Deck on the homepage, and a hands-free Hold Tab + Right-Click interactive room roster.',
+      'zh-HK': '無論喺維港實戰定 3D Studio 展示廳都更有戲！C 鍵輪盤全部 8 款動作全面升級為全機 3D 骨骼連八翼龍騎兵編排，敬禮同打得好自帶 360° 英雄特寫環視鏡頭；首頁 3D Studio 新增即時動作操控台，房間名單亦升級按住 Tab 加右鍵即解鎖滑鼠互動！',
+      'zh-TW': '無論在維多利亞港實戰或 3D Studio 展示廳都更具表現力！C 鍵輪盤全部 8 款動作升級為全身 3D 骨骼與八翼龍騎兵編排，敬禮與打得好具備 360° 英雄展示環視鏡頭；首頁 3D Studio 新增即時動作操控台，房間名單也升級為按住 Tab 加右鍵即時滑鼠互動！',
+      'zh-CN': '无论在维多利亚港实战还是 3D Studio 展示厅都更具表现力！C 键轮盘全部 8 款动作升级为全身 3D 骨骼与八翼龙骑兵编排，敬礼与打得好配备 360° 英雄展示环视镜头；首页 3D Studio 新增实时动作操控台，房间名单同步升级按住 Tab 加右键即时鼠标互动！',
+      ja: 'ビクトリア・ハーバーの戦場でもスタジオ照明でも機体の表現力が大幅進化！Cキー輪の全8種が全身3D骨格＆スーパードラグーン8翼の専用振付に対応し、SaluteとGood Gameは360°ショーケースカメラで美しく映えます。トップの3D Studioアクションデッキと、Tab長押し＋右クリックのインタラクティブ名簿も同時実装しました。',
+      ko: '빅토리아 하버 전장과 3D 스튜디오 모두에서 기체 표현력이 한층 풍부해졌습니다! C 휠 8종 동작이 전신 3D 골격과 슈퍼 드라군 8익 전용 모션으로 업그레이드되었고, 경례와 Good Game은 360° 쇼케이스 오빗 카메라로 연출됩니다. 홈 화면 3D Studio 액션 덱과 Tab 홀드 + 우클릭 인터랙티브 명단도 함께 만나 보세요.',
+      th: 'ถ่ายทอดอารมณ์ได้เต็มที่ทั้งในสนามรบอ่าววิกตอเรียและหน้าสตูดิโอ 3 มิติ! ท่าทางวงล้อปุ่ม C ทั้ง 8 แบบขับเคลื่อนโครงกระดูก 3D เต็มตัวพร้อมปีก Super DRAGOON ทั้ง 8 แฉก เสริมกล้องหมุนโชว์ 360° สำหรับ Salute และ Good Game, แผงท่าทาง 3D Studio Action Deck บนหน้าแรก และรายชื่อห้องแบบกด Tab ค้าง + คลิกขวาเพื่อโต้ตอบด้วยเมาส์ได้ทันที'
+    },
+    highlights: {
+      en: [
+        'Full-Body 8-Emote 3D Choreography (C Wheel): all 8 actions (Hello, Salute, Thanks, Understood, Group Up, Need Healing, Ultimate, Good Game) now drive bespoke full-body skeletal motion across arms, articulated fingers, head, torso, aerial stance, and all 8 Super DRAGOON wing fans — paired with distinct 1st-person cockpit hand gestures that keep center aim completely unobstructed.',
+        'Showcase Orbit Camera (Salute & Good Game): triggering showcase emotes smoothly orbits to a right-front 3/4 hero angle with free 360° camera look — cleanly pulling out from 1st-person cockpit and hiding both hand weapons for zero clipping, while any movement, fire, or guard input snaps straight back to combat in 0 ms.',
+        '3D Studio Action Deck Preview: toggle Pilot mode right on the 3D Studio homepage to trigger and freely orbit around all 8 emotes under crisp studio lighting, powered by the exact same skeletal animation engine as live Arena matches.',
+        'Hold Tab + Right-Click Interactive Roster: hold Tab for zero-interruption combat peeks, or press Right-Click (RMB) while holding Tab to unlock the cursor hands-free with zero layout jump on desktop and mobile — hover any pilot for a frosted-glass detail card, or click a row to @Mention in room chat, Locate on Map, or Say Hi.'
+      ],
+      'zh-HK': [
+        '8 款全機 3D 動作編排（C 鍵輪盤）：Hello、Salute、Thanks、Understood、Group Up、Need Healing、Ultimate 同 Good Game 全部具備專屬全身骨骼演出——雙臂、可動手指、頭部、軀幹、空中架勢連 8 隻超級龍騎兵羽翼同步展開，第一身駕駛艙亦配搭專屬手勢，完全唔會遮住正中準星。',
+        '360° 英雄特寫環視鏡頭（敬禮 & 打得好）：使出展示動作時鏡頭自動滑去右前 3/4 英雄角度並開放 360° 自由環視，第一身視角會順滑拉出兼收起雙手武裝零穿模；隨時移動、開火或舉盾即喺 0 ms 秒返戰鬥視角。',
+        '3D Studio 動作操控台即時預覽：直接喺 3D Studio 首頁開啟 Pilot 操控模式，喺明亮棚燈下逐一點擊並 360° 環視全部 8 款動作，底層與實戰競技場共用同一套全身骨骼動畫引擎。',
+        '按住 Tab + 右鍵互動房間名單：平時長按 Tab 零干擾速覽戰況；按住 Tab 期間撳滑鼠右鍵（RMB）即無縫解鎖游標（桌面同手機零跳位），移去任何機師即彈出磨砂詳情卡，點擊可一鍵 @點名對話、地圖定位或打招呼。'
+      ],
+      'zh-TW': [
+        '8 款全身 3D 動作編排（C 鍵輪盤）：Hello、Salute、Thanks、Understood、Group Up、Need Healing、Ultimate 與 Good Game 皆具備專屬全身骨骼演出——雙臂、可動手指、頭部、軀幹、空中架勢連同 8 枚超級龍騎兵羽翼同步展開，第一人稱駕駛艙也搭配獨立手勢且完全不遮擋中央準星。',
+        '360° 英雄展示環視鏡頭（敬禮 & 打得好）：觸發展示動作時鏡頭平滑環繞至右前 3/4 英雄角度並支援 360° 自由觀看，第一人稱視角會自然拉出並收起雙手武裝避免穿模；按下移動、射擊或格擋鍵即於 0 ms 秒切回戰鬥狀態。',
+        '3D Studio 動作操控台即時預覽：直接在 3D Studio 首頁開啟 Pilot 模式，於棚拍光影下逐一觸發並 360° 旋轉檢視全部 8 款動作，採用與線上競技場完全相同的全身骨骼動畫引擎。',
+        '按住 Tab + 右鍵互動房間名單：按住 Tab 即可無干擾速覽戰況；按住 Tab 同時點擊右鍵（RMB）即可免切窗解鎖游標（桌機與手機零版面跳動），滑鼠懸停檢視磨砂玻璃機師詳情卡，點擊即可 @標記聊天、地圖定位或打招呼。'
+      ],
+      'zh-CN': [
+        '8 款全身 3D 动作编排（C 键轮盘）：Hello、Salute、Thanks、Understood、Group Up、Need Healing、Ultimate 与 Good Game 均拥有专属全身骨骼演出——双臂、可动手指、头部、躯干、空中姿态连同 8 枚超级龙骑兵羽翼同步展开，第一人称驾驶舱亦配备独立手势且完全不遮挡中心准星。',
+        '360° 英雄展示环视镜头（敬礼 & 打得好）：触发展示动作时镜头平滑环绕至右前 3/4 英雄视角并支持 360° 自由观察，第一人称视角会顺滑拉出并隐藏双手武装杜绝穿模；任意移动、开火或举盾输入均可在 0 ms 内立刻切回战斗。',
+        '3D Studio 动作操控台实时预览：直接在 3D Studio 首页开启 Pilot 模式，在棚拍灯光下逐一触发并 360° 环视全部 8 款动作，底层与线上竞技场共用同一套全身骨骼动画引擎。',
+        '按住 Tab + 右键互动房间名单：长按 Tab 即可零干扰速览战局；按住 Tab 同时点击右键（RMB）即可免切窗解锁光标（桌面与移动端零布局跳动），悬停查看磨砂玻璃机师详情卡，点击行即可 @提及聊天、地图定位或打招呼。'
+      ],
+      ja: [
+        '全身8種3Dエモート振付（Cホイール）：Hello・Salute・Thanks・Understood・Group Up・Need Healing・Ultimate・Good Gameの全8種が、腕・可動指・頭部・胴体・空中姿勢・スーパードラグーン8翼まで連動する専用3D骨格モーションに対応。1人称コックピットでも中央照準を妨げない専用ハンドモーションを再生します。',
+        '360°ショーケースオビットカメラ（Salute＆Good Game）：ショーケース系エモートを発動すると右前3/4のヒーローアングルへ滑らかに回り込み360°自在に鑑賞可能。1人称からも自然に引き、両手武装を収納して干渉ゼロ。移動・射撃・ガード入力で0 ms即座に戦闘へ復帰します。',
+        '3D Studio アクションデッキプレビュー：3D StudioトップでPilotモードを開くだけで、スタジオ照明のもと全8種のエモートを自在に再生＆360°確認可能。実戦アリーナと完全に同じ骨格アニメーションエンジンで動作します。',
+        'Tab長押し＋右クリック インタラクティブ名簿：Tab長押しで戦闘を止めずに戦況確認でき、Tabを押しながら右クリック（RMB）でカーソルを即解放（PC・モバイルともレイアウトズレゼロ）。パイロットにホバーで半透明すりガラス詳細カードを表示し、クリックでルームチャットへ@メンション・マップ測位・挨拶を送れます。'
+      ],
+      ko: [
+        '전신 8종 3D 감정표현 모션(C 휠): Hello·Salute·Thanks·Understood·Group Up·Need Healing·Ultimate·Good Game 8종 모두가 팔·관절 손가락·머리·상체·공중 자세 및 슈퍼 드라군 8익까지 연동되는 전용 전신 골격 애니메이션으로 구동되며, 1인칭 조종석에서도 중앙 조준을 가리지 않는 전용 손동작이 재생됩니다.',
+        '360° 쇼케이스 오빗 카메라(Salute & Good Game): 쇼케이스 감정표현 실행 시 우측 전방 3/4 히어로 구도로 부드럽게 회전하며 360° 자유 시점을 제공합니다. 1인칭에서도 자연스럽게 빠져나오고 양손 무장을 숨겨 겹침이 없으며, 이동·사격·가드 입력 시 0 ms 만에 즉시 전투로 복귀합니다.',
+        '3D Studio 액션 덱 미리보기: 3D Studio 첫 화면에서 Pilot 모드를 켜면 스튜디오 조명 아래 8종 감정표현을 직접 실행하고 360° 돌려 볼 수 있으며, 라이브 아레나와 완전히 동일한 골격 애니메이션 엔진을 사용합니다.',
+        'Tab 홀드 + 우클릭 인터랙티브 명단: Tab 홀드로 전투 흐름을 끊지 않고 빠르게 확인하고, Tab을 누른 채 우클릭(RMB)하면 커서가 즉시 해제됩니다(데스크톱·모바일 레이아웃 흔들림 제로). 파일럿에 마우스를 올리면 반투명 글라스 상세 카드가 열리며, 클릭해 방 채팅 @멘션·지도 위치 확인·인사를 바로 실행할 수 있습니다.'
+      ],
+      th: [
+        'ท่าทาง 3D เต็มตัว 8 แบบ (วงล้อ C): ทั้ง 8 ท่า (Hello, Salute, Thanks, Understood, Group Up, Need Healing, Ultimate, Good Game) ขับเคลื่อนโครงกระดูก 3D เต็มตัวตั้งแต่แขน นิ้วมือ ศีรษะ ลำตัว ท่าลอยตัว ไปจนถึงปีก Super DRAGOON ทั้ง 8 แฉก พร้อมท่ามือมุมมองห้องนักบินที่ไม่บังจุดเล็งตรงกลาง',
+        'กล้องหมุนโชว์ 360° (Salute & Good Game): เมื่อกดท่าโชว์ กล้องจะหมุนนุ่มนวลไปมุมฮีโร่ด้านหน้าขวา 3/4 พร้อมให้หมุนดูรอบตัว 360° ดึงมุมกล้องออกจากห้องนักบิน 1P และซ่อนอาวุธสองมืออัตโนมัติไม่ให้ซ้อนทับ และคืนสู่โหมดรบทันทีใน 0 ms เมื่อขยับ ยิง หรือตั้งการ์ด',
+        'พรีวิวท่าทางบน 3D Studio Action Deck: เปิดโหมด Pilot ได้ทันทีจากหน้าแรก 3D Studio เพื่อลองกดและหมุนดูทั้ง 8 ท่าใต้แสงสตูดิโอคมชัด โดยใช้เอนจินโครงกระดูก 3D ชุดเดียวกับห้องแข่งจริงทุกประการ',
+        'รายชื่อห้องแบบโต้ตอบด้วย Tab ค้าง + คลิกขวา: กด Tab ค้างเพื่อเช็กสกอร์โดยไม่ขัดจังหวะการบิน หรือกดคลิกขวา (RMB) ระหว่างกด Tab ค้างเพื่อปลดล็อกเมาส์แบบไร้การกระตุกของเลย์เอาต์ทั้งบนคอมและมือถือ ชี้ที่นักบินเพื่อดูการ์ดรายละเอียดกระจกฝ้าโปร่งแสง หรือคลิกแถวเพื่อ @เมนชันในแชท ระบุตำแหน่งบนแผนที่ หรือกดทักทายทันที'
+      ]
+    },
+    tip: {
+      en: { keys: ['C', 'Tab + RMB', 'Studio Pilot'], text: 'Hold C and pick Salute or Good Game for a 360° hero showcase orbit (any move or shot cancels in 0 ms), preview all 8 moves in 3D Studio Pilot mode, or hold Tab + RMB mid-match to click any pilot for @Mention, Locate on Map, or Say Hi!' },
+      'zh-HK': { keys: ['C', 'Tab + 右鍵', 'Studio Pilot'], text: '長按 C 揀敬禮或打得好即享 360° 英雄環視特寫（隨時移動或開火 0 ms 取消），亦可喺 3D Studio 開 Pilot 模式試晒 8 款動作；實戰按住 Tab 加右鍵即可點擊機師 @點名、地圖定位或打招呼！' },
+      'zh-TW': { keys: ['C', 'Tab + 右鍵', 'Studio Pilot'], text: '按住 C 選擇敬禮或打得好即可體驗 360° 英雄環視特寫（移動或開火 0 ms 取消），也能在 3D Studio 開啟 Pilot 模式預覽全 8 款動作；實戰中按住 Tab 加右鍵即可點擊機師 @標記、地圖定位或打招呼！' },
+      'zh-CN': { keys: ['C', 'Tab + 右键', 'Studio Pilot'], text: '长按 C 选择敬礼或打得好即可体验 360° 英雄环视特写（移动或开火 0 ms 取消），也能在 3D Studio 开启 Pilot 模式预览全部 8 款动作；实战中按住 Tab 加右键即可点击机师 @提及、地图定位或打招呼！' },
+      ja: { keys: ['C', 'Tab + RMB', 'Studio Pilot'], text: 'C長押しでSaluteやGood Gameを選ぶと360°ショーケース視点へ（移動・攻撃で0 ms復帰）！3D StudioのPilotモードで全8種を試し、対戦中はTab＋右クリックで@メンションやマップ測位を使おう！' },
+      ko: { keys: ['C', 'Tab + RMB', 'Studio Pilot'], text: 'C 홀드로 경례나 Good Game을 선택해 360° 쇼케이스 뷰를 감상하세요(이동·사격 시 0 ms 복귀). 3D Studio Pilot 모드에서 8종 모션을 미리 보고, 전투 중 Tab + 우클릭으로 @멘션과 지도 위치 확인도 바로 써 보세요!' },
+      th: { keys: ['C', 'Tab + RMB', 'Studio Pilot'], text: 'กด C ค้างแล้วเลือก Salute หรือ Good Game เพื่อชมมุมกล้องฮีโร่ 360° (ขยับหรือยิงยกเลิกได้ทันทีใน 0 ms) ลองครบ 8 ท่าในโหมด Pilot บน 3D Studio หรือกด Tab + คลิกขวาขณะแข่งเพื่อ @เมนชันและระบุตำแหน่งบนแผนที่ได้ทันที!' }
+    }
+  },
+  {
     id: '2026-12-21-replay-studio',
     version: 'v1.10',
     date: '2026-12-21',
     category: 'multiplayer',
     featured: false,
     badge: {
-      en: 'REPLAYS',
-      'zh-HK': '重播',
-      'zh-TW': '重播',
-      'zh-CN': '回放',
+      en: 'REPLAY STUDIO',
+      'zh-HK': '重播導演',
+      'zh-TW': '重播導演',
+      'zh-CN': '回放导演',
       ja: 'リプレイ',
       ko: '리플레이',
       th: 'รีเพลย์'
@@ -401,57 +575,57 @@ export const RELEASE_NOTES = Object.freeze([
     highlights: {
       en: [
         'Zoomable tactical radar (M): scroll wheel or + / - to zoom from 1.0× to 6.0×, drag to pan, and reset/center anytime — with glowing red enemy blips showing distance and altitude chevrons plus off-radar directional edge arrows on the minimap.',
-        'Country/region flags, live ping & interactive roster (Tab / Tab + RMB): see every pilot’s country or region flag and color-coded live ping (ms) in both the Tab overlay and mini-roster — hold Tab to peek instantly, or hold Tab + right-click (RMB) to unlock your cursor, hover pilots for live stats, and click to @Mention, locate on map, or say hi.',
+        'Country/region flags & live ping (Tab & mini-roster): see every pilot’s country or region flag to the left of their name alongside color-coded live ping (ms) in both the full Tab room overlay and the always-on mini-roster.',
         'In-room text chat (Enter): press Enter anywhere in a room to open translucent frosted-glass chat (Esc to cancel, auto-fades when idle, locks flight inputs while typing so controls never misfire, plus a dedicated mobile Chat button).',
-        '8-slice Communication & Action Wheel (C): hold or tap C to pick Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game, or Salute — triggering full-body 3D + Super DRAGOON wing choreography, floating overhead speech bubbles, and room chat callouts while Ctrl stays Rapid Descend. Salute and Good Game switch into a smooth 360° showcase orbit camera (instantly cancelling on any movement or attack), and all 8 emotes can also be previewed live in the 3D Studio Action Deck.',
+        '8-slice Communication & Action Wheel (C): hold or tap C to pick Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game, or Salute — triggering 3D wave/salute animations, floating overhead speech bubbles, and room chat callouts while Ctrl stays Rapid Descend.',
         '10-second out-of-combat auto-heal: disengage from combat for 10 seconds to smoothly recover armor up to full HP, highlighted by a + AUTO-HEAL HUD indicator and emerald armor recovery glow.',
         '1st & 3rd-person MX2200 Beam Shield stance upgrade (E / F): 3rd-person E active guard and F outer shields now raise the arms cleanly forward so Strike Freedom’s authentic MX2200 Beam Shields project unmistakably in front of the suit; 1st-person E guard lifts both forearms into a braced guard posture with genuine forearm MX2200 Beam Shields that keep your center reticle crystal clear.'
       ],
       'zh-HK': [
         '可縮放戰術雷達（M）：用滾輪或 + / - 喺 1.0× 至 6.0× 之間順滑縮放、拖曳平移及一鍵回中；發光紅點實時標示敵機距離同高度箭頭，小地圖邊緣亦附設視野外敵機方向箭嘴。',
-        '機師國旗、實時延遲與滑鼠互動名單（Tab / Tab + 右鍵）：喺完整 Tab 房間名單同長駐迷你名單顯示每位機師嘅國家／地區旗幟與分色實時 Ping（ms）；長按 Tab 即時速覽，按住 Tab 加滑鼠右鍵（RMB）即可解鎖游標，移至機師檢視詳情並點擊 @點名對話、地圖定位或打招呼。',
+        '機師國旗與實時延遲（Tab 同迷你名單）：喺完整 Tab 房間名單同長駐迷你名單顯示每位機師嘅國家／地區旗幟與分色實時 Ping（ms）。',
         '房間即時文字對話（Enter）：喺房內任何時候按 Enter 即開半透明磨砂對話框（Esc 取消、閒置自動淡出）；打字期間自動鎖定飛行操控唔會誤射，手機版亦設有專屬對話掣。',
-        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟圓盤（打招呼、多謝、收到、集合、需要治療、大絕進度、打得好、敬禮動作），觸發全機 3D 骨骼連八翼龍騎兵編排動作、機頂氣泡同房間喊話；Ctrl 繼續保留做快速下降。敬禮同打得好更支援 360° 正面特寫環視鏡頭（移動或開火即時取消），全部 8 款動作亦可喺 3D Studio 即時操控台隨時預覽。',
+        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟圓盤（打招呼、多謝、收到、集合、需要治療、大絕進度、打得好、敬禮動作），同步觸發 3D 揮手／敬禮動作、機頂氣泡同房間喊話；Ctrl 繼續保留做快速下降。',
         '脫戰 10 秒自動回血：離開戰鬥 10 秒後自動平順修復裝甲直至滿血，期間畫面顯示 + AUTO-HEAL 提示，機身亦會散發翡翠綠修復光暈。',
         '第一／第三身 MX2200 光束盾架勢升級（E / F）：修正第三身舉盾可見度，E 主動格擋同 F 外側盾都會以正面舉盾架勢展開原汁原味嘅 MX2200 光束盾；第一身 E 格擋同步升級雙前臂舉盾姿勢，展現立體護臂同原版光束盾，同時保持中心準星視野通透清晰。'
       ],
       'zh-TW': [
         '可縮放戰術雷達（M）：使用滾輪或 + / - 在 1.0× 至 6.0× 間平滑縮放、拖曳平移並可一鍵置中；發光紅點即時標示敵機距離與高度箭頭，小地圖邊緣也提供雷達外敵機方向指示。',
-        '機師國旗、即時延遲與滑鼠互動名單（Tab / Tab + 右鍵）：在完整 Tab 房間名單與常駐迷你名單顯示每位機師的國家／地區旗幟與分色即時 Ping（ms）；按住 Tab 即時速覽，按住 Tab 加滑鼠右鍵（RMB）即可解鎖游標，懸停檢視詳情並點擊 @標記對話、地圖定位或打招呼。',
+        '機師國旗與即時延遲（Tab 與迷你名單）：在完整 Tab 房間名單與常駐迷你名單顯示每位機師的國家／地區旗幟與分色即時 Ping（ms）。',
         '房間即時文字對話（Enter）：在房間內隨時按 Enter 開啟半透明磨砂對話框（Esc 取消、閒置自動淡出）；輸入時自動鎖定飛行按鍵避免誤觸，手機版也新增專屬對話按鈕。',
-        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟輪盤（打招呼、謝謝、收到、集合、需要治療、大絕進度、打得好、敬禮），觸發全機 3D 骨骼與八翼龍騎兵連動編排、頭頂對話氣泡與房間喊話；Ctrl 維持快速下降。敬禮與打得好更提供 360° 正面展示環視鏡頭（移動或攻擊即刻取消），全部 8 款動作也能在 3D Studio 即時操控台自由預覽。',
+        '8 格動作與通訊指令輪（C）：長按或點按 C 開啟輪盤（打招呼、謝謝、收到、集合、需要治療、大絕進度、打得好、敬禮），同步觸發 3D 揮手／敬禮動作、頭頂對話氣泡與房間喊話；Ctrl 維持快速下降。',
         '脫戰 10 秒自動回血：脫離戰鬥滿 10 秒即可自動平順回復裝甲至滿血，搭配 + AUTO-HEAL HUD 提示與翡翠綠裝甲修復光暈。',
         '第一／第三人稱 MX2200 光束盾姿態升級（E / F）：修復第三人稱護盾可見度，E 主動格擋與 F 外側盾皆會以正面舉盾姿態展開原版 MX2200 光束盾；第一人稱 E 格擋升級雙前臂防禦架勢與原汁原味前臂光束盾，保持中央準星視野清晰無遮擋。'
       ],
       'zh-CN': [
         '可缩放战术雷达（M）：滚轮或 + / - 在 1.0× 至 6.0× 之间顺滑缩放、拖拽平移并可一键居中；发光红点实时标示敌机距离与高度箭头，小地图边缘同步显示雷达外敌机方向箭头。',
-        '机师国旗、实时延迟与鼠标互动名单（Tab / Tab + 右键）：在完整 Tab 房间名单和常驻迷你名单中显示每位机师的国家／地区旗帜与分色实时 Ping（ms）；长按 Tab 即时速览，按住 Tab 加鼠标右键（RMB）即可解锁光标，悬停查看详情并点击 @提及聊天、地图定位或打招呼。',
+        '机师国旗与实时延迟（Tab 与迷你名单）：在完整 Tab 房间名单和常驻迷你名单中显示每位机师的国家／地区旗帜与分色实时 Ping（ms）。',
         '房间实时文字聊天（Enter）：在房间内随时按 Enter 打开半透明磨砂聊天框（Esc 取消、闲置自动淡出）；输入期间自动锁定飞行按键防止误触，移动端也提供专属聊天按钮。',
-        '8 格动作与通信指令轮（C）：长按或点按 C 打开轮盘（打招呼、感谢、收到、集合、需要治疗、终极技能进度、打得好、敬礼），触发全机 3D 骨骼与八翼龙骑兵联动编排、头顶气泡与房间喊话；Ctrl 保持快速下降。敬礼与打得好更支持 360° 正面展示环视镜头（移动或攻击即时取消），全部 8 款动作亦可在 3D Studio 实时操控台自由预览。',
+        '8 格动作与通信指令轮（C）：长按或点按 C 打开轮盘（打招呼、感谢、收到、集合、需要治疗、终极技能进度、打得好、敬礼），同步触发 3D 挥手／敬礼动作、头顶气泡与房间喊话；Ctrl 保持快速下降。',
         '脱战 10 秒自动回血：脱离战斗满 10 秒后自动平稳恢复装甲至满血，并呈现 + AUTO-HEAL 界面提示与翡翠绿装甲修复光晕。',
         '第一／第三人称 MX2200 光束盾姿态升级（E / F）：修复第三人称护盾可见性，E 主动格挡与 F 外侧盾均会以正面举盾架势展开原版 MX2200 光束盾；第一人称 E 格挡升级双前臂防御姿态与原版前臂光束盾，中心准星视野通透无遮挡。'
       ],
       ja: [
         'ズーム対応タクティカルレーダー（M）：ホイールや + / - で1.0×〜6.0×を滑らかに拡大縮小、ドラッグ移動・中央リセットに対応。距離と高度矢印付きの赤色敵マーカーに加え、ミニマップ外周にエリア外の敵方向矢印を表示。',
-        '国旗・リアルタイムPing＆マウス操作対応名簿（Tab / Tab＋右クリック）：フルTabルーム一覧と常時ミニ名簿で各パイロットの国・地域フラグと色分けPing（ms）を表示。Tab長押しで即確認、Tab＋右クリック（RMB）でカーソルを解放して詳細表示や@メンション・マップ測位・挨拶ができます。',
+        '国旗＆リアルタイムPing表示（Tab＆ミニ名簿）：フルTabルーム一覧と常時ミニ名簿で各パイロットの国・地域フラグと色分けPing（ms）を表示。',
         'ルーム内テキストチャット（Enter）：ルーム内でEnterを押すだけで半透明すりガラスのチャット欄を開閉（Escでキャンセル・無操作時は自動フェード）。入力中は機体操作を自動ロックし誤爆ゼロ、モバイル専用チャットボタンも搭載。',
-        '8方向コミュニケーション＆アクションホイール（C）：C長押し／タップで8種（Hello・Thanks・Understood・Group Up・Need Healing・Ultimate %・Good Game・Salute）を発動。全身3D骨格＆ドラグーン8翼の専用モーション、頭上吹き出し、ルームチャット通知が連動し、Ctrlは急降下のまま維持。SaluteとGood Gameでは360°正面ショーケースカメラが回り込み（移動・攻撃で即解除）、全8種のエモートは3D Studioアクションデッキでも自由にプレビューできます。',
+        '8方向コミュニケーション＆アクションホイール（C）：C長押し／タップで8種（Hello・Thanks・Understood・Group Up・Need Healing・Ultimate %・Good Game・Salute）を発動。3Dモーション、頭上吹き出し、ルームチャット通知が連動し、Ctrlは急降下のまま維持。',
         '10秒非戦闘オートヒール：戦闘から10秒離脱すると最大HPまで装甲を滑らかに自動回復。+ AUTO-HEAL表示とエメラルド色の装甲リペア発光でひと目で確認できます。',
         '1人称＆3人称MX2200ビームシールド構え刷新（E / F）：3人称の視認性を改善し、E正面ガード・F外側シールドともに前腕を前方に構えてオリジナルのMX2200ビームシールドをはっきり展開。1人称Eガードも両前腕の防御フォームに刷新し、中央レティクルをクリアに保ちます。'
       ],
       ko: [
         '줌 전술 레이더(M): 휠 또는 + / -로 1.0×~6.0× 자유 확대·축소, 드래그 이동 및 중앙 복귀 지원. 거리·고도 화살표가 표시된 붉은 적 마커와 미니맵 외곽 방향 화살표로 레이더 밖 적까지 즉시 파악합니다.',
-        '국가/지역 국기, 실시간 핑 & 마우스 인터랙티브 명단(Tab / Tab + 우클릭): 전체 Tab 방 목록과 상시 미니 명단에 모든 파일럿의 국기와 색상별 실시간 핑(ms)을 표시하며, Tab 홀드로 즉시 확인하고 Tab + 우클릭(RMB)으로 커서를 풀어 상세 확인·@멘션·지도 위치 확인·인사를 바로 실행할 수 있습니다.',
+        '국가/지역 국기 & 실시간 핑(Tab·미니 명단): 전체 Tab 방 목록과 상시 미니 명단에 모든 파일럿의 국기와 색상별 실시간 핑(ms)을 표시합니다.',
         '방 내 텍스트 채팅(Enter): 방 어디서나 Enter로 반투명 글라스 채팅을 열 수 있습니다(Esc 취소, 미사용 시 자동 페이드, 입력 중 조작 잠금으로 오발 방지, 모바일 전용 Chat 버튼 지원).',
-        '8방향 커뮤니케이션 & 액션 휠(C): C를 누르거나 길게 눌러 인사·감사·알겠음·집결·치유 필요·궁극기 %·GG·경례를 선택하면 전신 3D 및 드라군 8익 전용 모션, 머리 위 말풍선, 방 채팅 알림이 함께 출력됩니다(Ctrl은 급강하 유지). 경례와 GG는 360° 정면 쇼케이스 오빗 카메라로 전환되며(이동·공격 시 즉시 해제), 8종 모션 모두 3D Studio 액션 덱에서도 바로 미리 볼 수 있습니다.',
+        '8방향 커뮤니케이션 & 액션 휠(C): C를 누르거나 길게 눌러 인사·감사·알겠음·집결·치유 필요·궁극기 %·GG·경례를 선택하면 3D 손인사/경례 모션, 머리 위 말풍선, 방 채팅 알림이 함께 출력됩니다(Ctrl은 급강하 유지).',
         '10초 비전투 자동 회복: 전투에서 10초 벗어나면 최대 HP까지 장갑이 부드럽게 자동 회복되며, + AUTO-HEAL HUD 표시와 에메랄드 장갑 회복 광택이 활성화됩니다.',
         '1인칭 & 3인칭 MX2200 빔 실드 방어 자세 개선(E / F): 3인칭 시인성을 개선해 E 정면 가드와 F 외측 실드 모두 팔을 전방으로 들어 올리며 오리지널 MX2200 빔 실드를 선명하게 전개하고, 1인칭 E 가드도 양 팔뚝 가드 자세로 중앙 조준선을 깔끔하게 유지합니다.'
       ],
       th: [
         'แผนที่เรดาร์ยุทธวิธีซูมได้ (M): เลื่อนล้อเมาส์หรือกด + / - ซูมได้ตั้งแต่ 1.0×–6.0× ลากเลื่อนและรีเซ็ตกลับกลางได้ทุกเมื่อ พร้อมจุดศัตรูสีแดงเรืองแสงบอกระยะและลูกศรความสูง รวมถึงลูกศรขอบมินิแมปชี้ทิศศัตรูนอกระยะ',
-        'ธงชาติ/ภูมิภาค ค่าปิงสด และรายชื่อแบบโต้ตอบด้วยเมาส์ (Tab / Tab + คลิกขวา): แสดงธงชาติและค่าปิงแบบแยกสี (ms) ทั้งในหน้าต่าง Tab และมินิรายชื่อ กด Tab ค้างเพื่อดูอย่างรวดเร็ว หรือกด Tab + คลิกขวา (RMB) เพื่อปลดล็อกเมาส์ ชี้ดูข้อมูลนักบิน และคลิก @เมนชันในแชท ระบุตำแหน่งบนแผนที่ หรือทักทายได้ทันที',
+        'ธงชาติ/ภูมิภาคและค่าปิงสด (Tab & มินิรายชื่อ): แสดงธงชาติและค่าปิงแบบแยกสี (ms) ทั้งในหน้าต่าง Tab และมินิรายชื่อ',
         'แชทข้อความในห้องแบบเรียลไทม์ (Enter): กด Enter ได้ทุกที่ในห้องเพื่อเปิดกล่องแชทกระจกฝ้าโปร่งแสง (กด Esc ยกเลิก, จางอัตโนมัติเมื่อไม่ได้ใช้งาน, ล็อกปุ่มบังคับระหว่างพิมพ์ไม่ให้เผลอยิง และมีปุ่มแชทสำหรับมือถือ)',
-        'วงล้อสื่อสารและท่าทาง 8 ช่อง (C): กดค้างหรือแตะ C เพื่อเลือก Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game หรือ Salute — แสดงท่าทาง 3D เต็มตัวพร้อมปีกดรากูนทั้ง 8, ฟองคำพูดเหนือหัว และข้อความในห้องแชท (ปุ่ม Ctrl ยังคงเป็นดิ่งลงเร็วเหมือนเดิม) โดย Salute และ Good Game มาพร้อมกล้องหมุนโชว์ด้านหน้า 360° ที่ยกเลิกได้ทันทีเมื่อขยับหรือโจมตี และสามารถลองกดดูครบทั้ง 8 ท่าได้ใน 3D Studio Action Deck',
+        'วงล้อสื่อสารและท่าทาง 8 ช่อง (C): กดค้างหรือแตะ C เพื่อเลือก Hello, Thanks, Understood, Group Up, Need Healing, Ultimate %, Good Game หรือ Salute — แสดงแอนิเมชันโบกมือ/วันทยหัตถ์ 3D ฟองคำพูดเหนือหัว และข้อความในห้องแชท (ปุ่ม Ctrl ยังคงเป็นดิ่งลงเร็วเหมือนเดิม)',
         'ฟื้นฟูเกราะอัตโนมัติหลังพ้นการต่อสู้ 10 วินาที: ออกจากการปะทะครบ 10 วินาที เกราะจะค่อยๆ ฟื้นฟูจนเต็ม HP พร้อมแถบสถานะ + AUTO-HEAL และแสงเกราะสีเขียวมรกต',
         'อัปเกรดท่าตั้งการ์ดโล่ลำแสง MX2200 ทั้งมุมมอง 1 และ 3 (E / F): ปรับท่าตั้งรับมุมมองที่ 3 ให้ทั้งการตั้งการ์ด E และโล่ข้าง F ยกแขนกางโล่ลำแสง MX2200 ต้นฉบับได้ชัดเจนเต็มตา ส่วนมุมมองที่ 1 ปุ่ม E ยกแขนตั้งการ์ดพร้อมโล่ลำแสงคู่โดยไม่บังเป้าเล็งตรงกลาง'
       ]

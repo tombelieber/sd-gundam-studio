@@ -735,5 +735,6 @@ export const TH_DICT = {
   'BOTH': 'คู่',
   'LEFT': 'ซ้าย',
   'RIGHT': 'ขวา',
-  'CELLS': 'หน่วย'
+  'CELLS': 'หน่วย',
+  "Fan Demo · @tomtang3.ai": "เดโมแฟนเมดไม่แสวงหากำไร · @tomtang3.ai"
 }

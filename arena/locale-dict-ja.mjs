@@ -745,5 +745,6 @@ export const JA_DICT = {
   'BOTH': '両腕',
   'LEFT': '左',
   'RIGHT': '右',
-  'CELLS': '消費'
+  'CELLS': '消費',
+  "Fan Demo · @tomtang3.ai": "非商用ファンデモ · @tomtang3.ai"
 }

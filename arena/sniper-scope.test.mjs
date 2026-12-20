@@ -19,6 +19,7 @@ import { createInterestManager } from './world-interest.mjs'
 import { decodeOpenWorldFrame } from './network-binary-ow.mjs'
 import { Scene, PerspectiveCamera, Vector3 } from 'three'
 import { effects } from './effects.mjs'
+import { cues as audioCues } from './audio-cues.mjs'
 import { visibleContact } from './radar.mjs'
 import { shotResponse } from './shot-response.mjs'
 import { synth } from './audio-patches.mjs'
@@ -257,6 +258,38 @@ test('online scoped preview + server shot always reconcile to strictly 1 beam (n
   assert.equal(painted.length, 1, 'server shot must reconcile into existing preview -> strictly 1 beam, never 2')
 
   fx.dispose()
+})
+
+test('scoped sniper shot layers hotter stereo-housed linked rifle voice + 0ms overcharged bore punch', () => {
+  const emitted = []
+  const update = audioCues({
+    play(name, gain, _pan, pitch, _lane, delay) {
+      emitted.push({ name, gain, pitch, delay })
+      return true
+    },
+    stopCharge() {},
+    ambience() {}
+  })
+  const me = { id: 0, hp: 420, maxHp: 420, team: 0, x: 0, y: 10, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, weapon: 5, target: -1 }
+  const state = { time: 0, winner: null, players: [me], damageChunks: [] }
+  update(state, [], me, 1 / 60, 0)
+
+  // Baseline hip-fire Weapon 5
+  emitted.length = 0
+  state.time = 1
+  update(state, [{ type: 'shot', id: 0, target: -1, weapon: 5 }], me, 1 / 60, 1)
+  const hipLinked = emitted.find(e => e.name === 'linked')
+  assert.ok(hipLinked, 'hip-fire emits linked voice')
+
+  // Scoped Weapon 5
+  emitted.length = 0
+  state.time = 2
+  update(state, [{ type: 'shot', id: 0, target: -1, weapon: 5, hand: 3, scoped: true }], me, 1 / 60, 2)
+  const scopedLinked = emitted.find(e => e.name === 'linked')
+  const punch = emitted.find(e => e.name === 'sniperShot')
+  assert.ok(scopedLinked, 'scoped shot keeps authentic linked beam rifle voice (housing + reflections)')
+  assert.ok(scopedLinked.gain > hipLinked.gain, 'scoped linked voice is strictly stronger than hip-fire')
+  assert.ok(punch && punch.delay === 0, '0ms overcharged bore punch layered alongside linked')
 })
 
 test('OW sniper audio patches synthesize clean finite non-silent buffers', () => {

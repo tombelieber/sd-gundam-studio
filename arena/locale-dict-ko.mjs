@@ -735,5 +735,6 @@ export const KO_DICT = {
   'BOTH': '양팔',
   'LEFT': '좌',
   'RIGHT': '우',
-  'CELLS': '소모'
+  'CELLS': '소모',
+  "Fan Demo · @tomtang3.ai": "비영리 팬 데모 · @tomtang3.ai"
 }

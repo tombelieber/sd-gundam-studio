@@ -1,6 +1,7 @@
 const fs=require('node:fs')
 const path=require('node:path')
 const {execFileSync}=require('node:child_process')
+execFileSync(process.execPath,['scripts/check-release-notes-sync.mjs','--require-synced','--require-bump-on-player-change','--check-working-tree'],{stdio:'inherit'})
 const input=path.resolve(process.argv[2]||'output')
 fs.mkdirSync('output',{recursive:true})
 const dest=fs.mkdtempSync('output/web-')
