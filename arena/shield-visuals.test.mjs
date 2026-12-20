@@ -99,12 +99,24 @@ function buildRig(enemy = false) {
 
 function shieldMeshes(rig, side) {
   const halo = rig.byName['Halo.' + side]
+  const optical = halo.getObjectByName('Optical layer')
   return {
     halo,
-    field: halo.getObjectByName('BeamShieldField.' + side),
-    rim: halo.getObjectByName('BeamShieldRim.' + side),
-    core: halo.getObjectByName('BeamShieldCore.' + side)
+    optical,
+    syntheticField: halo.getObjectByName('BeamShieldField.' + side),
+    syntheticRim: halo.getObjectByName('BeamShieldRim.' + side),
+    syntheticCore: halo.getObjectByName('BeamShieldCore.' + side)
   }
+}
+
+function assertAuthenticIrisShield(optical, label) {
+  assert.ok(optical, `${label}: must attach authentic stage/iris.js Optical layer mesh`)
+  assert.equal(optical.material.side, T.DoubleSide, `${label}: must remain DoubleSide for 3P chase-cam visibility`)
+  assert.equal(optical.geometry.type, 'PlaneGeometry', `${label}: must preserve authentic stage/iris.js PlaneGeometry`)
+  assert.ok(Math.abs(optical.geometry.parameters.width - 2.84) < 1e-4, `${label}: width must match stage/iris.js (2.84)`)
+  assert.ok(Math.abs(optical.geometry.parameters.height - 4.79) < 1e-4, `${label}: height must match stage/iris.js (4.79)`)
+  assert.ok(optical.material.fragmentShader.includes('aperture'), `${label}: must use authentic stage/iris.js red-gem aperture shader`)
+  assert.equal(optical.material.fragmentShader.includes('hexDist'), false, `${label}: must NEVER use synthetic hexDist shader`)
 }
 
 function assertAllBonesFinite(rig) {
@@ -115,7 +127,7 @@ function assertAllBonesFinite(rig) {
   }
 }
 
-test('3rd-person E guard produces an unmistakable forward guard stance and luminous forward-facing Beam Shields', () => {
+test('3rd-person E guard produces an unmistakable forward guard stance with authentic stage/iris.js Beam Shields', () => {
   const { rig, run } = buildRig(false)
   const p = { id: 0, weapon: 2, guard: 0, passiveShield: 0, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420 }
   const chaseCamPos = new T.Vector3(-2.55, 2.34, -9.18)
@@ -127,10 +139,13 @@ test('3rd-person E guard produces an unmistakable forward guard stance and lumin
   const offUpperLQ = rig.byName['Upper arm.L'].quaternion.clone()
   const offHaloLPos = new T.Vector3().setFromMatrixPosition(rig.byName['Halo.L'].matrixWorld)
   for (const side of ['L', 'R']) {
-    const { halo, field, rim, core } = shieldMeshes(rig, side)
+    const { halo, optical, syntheticField, syntheticRim, syntheticCore } = shieldMeshes(rig, side)
+    assertAuthenticIrisShield(optical, `3P ${side}`)
+    assert.equal(syntheticField, undefined, `${side} must not attach synthetic BeamShieldField`)
+    assert.equal(syntheticRim, undefined, `${side} must not attach synthetic BeamShieldRim`)
+    assert.equal(syntheticCore, undefined, `${side} must not attach synthetic BeamShieldCore`)
     assert.ok(halo.scale.x < 0.002, `${side} Halo must be stowed when guard is OFF`)
-    assert.equal(field.visible || rim.visible || core.visible, false, `${side} shield layers must be hidden when OFF`)
-    assert.equal(field.material.uniforms.strength.value, 0)
+    assert.equal(optical.visible, false, `${side} authentic iris shield must be hidden when OFF`)
   }
 
   // E Active Front Guard (guard = 3)
@@ -152,10 +167,10 @@ test('3rd-person E guard produces an unmistakable forward guard stance and lumin
   assert.ok(haloShift > 0.5, `Expected large Halo forward projection on E guard, got ${haloShift.toFixed(3)} m`)
 
   for (const side of ['L', 'R']) {
-    const { halo, field, rim, core } = shieldMeshes(rig, side)
+    const { halo, optical } = shieldMeshes(rig, side)
     assert.ok(halo.scale.x >= 1.4, `${side} Halo must deploy to bold 3P scale, got ${halo.scale.x}`)
-    assert.equal(field.visible && rim.visible && core.visible, true, `${side} shield field, rim & emitter core must all be visible`)
-    assert.ok(field.material.uniforms.strength.value > 0.9, `${side} shield shader strength must activate, got ${field.material.uniforms.strength.value}`)
+    assert.equal(optical.visible, true, `${side} authentic iris shield must be visible`)
+    assert.ok(optical.material.uniforms.strength.value > 0.7, `${side} iris shader strength must activate, got ${optical.material.uniforms.strength.value}`)
 
     // Beam shield normal (+Z) must face decisively FORWARD (never edge-on sideways!)
     const pos = new T.Vector3().setFromMatrixPosition(halo.matrixWorld)
@@ -163,34 +178,36 @@ test('3rd-person E guard produces an unmistakable forward guard stance and lumin
     assert.ok(normal.z > 0.85, `${side} Beam Shield normal must face boldly forward (+Z), got ${normal.toArray()}`)
     const viewDir = pos.clone().sub(chaseCamPos).normalize()
     const camDot = Math.abs(viewDir.dot(normal))
-    assert.ok(camDot > 0.78, `${side} Beam Shield must read broadside from 3P chase camera, got dot=${camDot.toFixed(2)}`)
+    assert.ok(camDot >= 0.85, `${side} Beam Shield must read broadside from 3P chase camera, got dot=${camDot.toFixed(2)}`)
   }
 
-  // Blocked hit triggers bright impact ripple on deployed 3P shield
+  // Blocked hit triggers authentic stage/iris.js radial strike / ripple via seed uniform
+  const baseStrength = shieldMeshes(rig, 'L').optical.material.uniforms.strength.value
   run(p, 2, [{ type: 'hit', id: 1, target: 0, amount: 60, blocked: 1 }])
-  const hitField = shieldMeshes(rig, 'L').field
-  assert.ok(hitField.material.uniforms.impact.value > 0.6, 'blocked hit must trigger 3P shield impact ripple')
+  const hitOptical = shieldMeshes(rig, 'L').optical
+  assert.ok(hitOptical.material.uniforms.seed.value > 0.6, 'blocked hit must trigger authentic 3P iris impact seed pulse')
+  assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.15, 'blocked hit must boost authentic 3P iris glow')
 
   // Single-arm left guard (guard = 1): L shield ON & forward, R shield OFF
   p.guard = 1
   run(p, 20)
-  assert.equal(shieldMeshes(rig, 'L').field.visible, true)
+  assert.equal(shieldMeshes(rig, 'L').optical.visible, true)
   assert.ok(shieldMeshes(rig, 'L').halo.scale.x >= 1.45)
-  assert.equal(shieldMeshes(rig, 'R').field.visible, false)
+  assert.equal(shieldMeshes(rig, 'R').optical.visible, false)
   assert.ok(shieldMeshes(rig, 'R').halo.scale.x < 0.002)
 
   // Release E: stows cleanly back to hidden
   p.guard = 0
   run(p, 20)
   for (const side of ['L', 'R']) {
-    const { halo, field, rim, core } = shieldMeshes(rig, side)
-    assert.equal(field.visible || rim.visible || core.visible, false)
+    const { halo, optical } = shieldMeshes(rig, side)
+    assert.equal(optical.visible, false)
     assert.ok(halo.scale.x < 0.002)
   }
   rig.dispose()
 })
 
-test('3rd-person F passiveShield deploys luminous forearm Beam Shields for both ally and enemy rigs without locking weapons', () => {
+test('3rd-person F passiveShield deploys authentic stage/iris.js forearm Beam Shields for both ally and enemy rigs without locking weapons', () => {
   const ally = buildRig(false)
   const foe = buildRig(true)
   const p = { id: 0, weapon: 2, guard: 0, passiveShield: 3, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420 }
@@ -200,20 +217,20 @@ test('3rd-person F passiveShield deploys luminous forearm Beam Shields for both 
   for (const side of ['L', 'R']) {
     const a = shieldMeshes(ally.rig, side)
     const f = shieldMeshes(foe.rig, side)
-    assert.equal(a.field.visible && a.rim.visible && a.core.visible, true, `Ally passive ${side} shield must be visible in 3P`)
+    assertAuthenticIrisShield(a.optical, `Ally passive 3P ${side}`)
+    assertAuthenticIrisShield(f.optical, `Enemy passive 3P ${side}`)
+    assert.equal(a.optical.visible, true, `Ally passive ${side} shield must be visible in 3P`)
+    assert.equal(f.optical.visible, true, `Enemy passive ${side} shield must be visible in 3P`)
     assert.ok(a.halo.scale.x >= 1.2, `Passive ${side} shield must deploy cleanly in 3P`)
-    assert.ok(a.field.material.uniforms.strength.value > 0.8)
+    assert.ok(a.optical.material.uniforms.strength.value > 0.7)
     const normal = new T.Vector3(0, 0, 1).transformDirection(a.halo.matrixWorld).normalize()
     assert.ok(normal.z > 0.65, `Passive ${side} shield should angle forward-outward for 3P readability, got z=${normal.z}`)
-    // Ally uses cyan-aqua primary, enemy uses crimson-rose primary
-    assert.ok(a.field.material.uniforms.primaryColor.value.b > a.field.material.uniforms.primaryColor.value.r)
-    assert.ok(f.field.material.uniforms.primaryColor.value.r > f.field.material.uniforms.primaryColor.value.b)
   }
   // Toggle F OFF: cleanly hides again
   p.passiveShield = 0
   ally.run(p, 20)
   for (const side of ['L', 'R']) {
-    assert.equal(shieldMeshes(ally.rig, side).field.visible, false)
+    assert.equal(shieldMeshes(ally.rig, side).optical.visible, false)
   }
   ally.rig.dispose()
   foe.rig.dispose()
@@ -306,7 +323,7 @@ test('3D Comm Wheel emote poses animate hello, salute, and all 8 OW emotes clean
   run(p, 3)
   assert.equal(rig.mesh.userData.gear.emote, null)
   assert.equal(rig.mesh.userData.gear.emoting, 0)
-  assert.equal(shieldMeshes(rig, 'L').field.visible, true)
+  assert.equal(shieldMeshes(rig, 'L').optical.visible, true)
 
   // After releasing guard and letting panels retract, emote resumes cleanly and locomotion preserves emote arm pose
   p.guard = 0

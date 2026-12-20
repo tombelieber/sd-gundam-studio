@@ -373,11 +373,7 @@ export function sortiePose(rig,asset){
     f.emoting=emoteWeight
     if(emoteWeight>.001)applyEmote(emoteId,emoteClock,emoteWeight)
     const shieldLevel=Math.max(f.shield,passivePanels.L,passivePanels.R)
-    guard?.(pulse,t,{
-      enabled:!menu&&shieldLevel>.001,
-      modeL:panels.L>.01?1:.72,
-      modeR:panels.R>.01?1:.72
-    })
+    guard?.(pulse,t,!menu&&shieldLevel>.001)
     record(bones,last)
     mounted=true
     return {hit,pulse:Math.max(pulse,shieldLevel*.26),glow:act?.weight||0}

@@ -437,33 +437,35 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
     return view
   }
 
-  // OFF: shields and peripheral arc stay strictly hidden.
+  // OFF: authentic stage/iris.js shields stay strictly hidden, and synthetic hex arc overlay must NOT exist.
   const off = step([], 0, 0)
-  const arc = off.getObjectByName('First person guard arc')
-  assert.equal(arc.visible, false)
+  assert.equal(off.getObjectByName('First person guard arc'), undefined, 'synthetic hex guardArc overlay must be removed')
   for (const s of ['L', 'R']) {
     const halo = off.getObjectByName('First person Halo.' + s)
-    assert.equal(halo.getObjectByName('BeamShieldField.' + s).visible, false)
-    assert.equal(halo.getObjectByName('BeamShieldRim.' + s).visible, false)
-    assert.equal(halo.getObjectByName('BeamShieldCore.' + s).visible, false)
+    const optical = halo.getObjectByName('Optical layer')
+    assert.ok(optical, `1P ${s} must attach authentic stage/iris.js Optical layer`)
+    assert.equal(optical.material.side, T.DoubleSide)
+    assert.equal(optical.geometry.type, 'PlaneGeometry')
+    assert.ok(Math.abs(optical.geometry.parameters.width - 2.84) < 1e-4)
+    assert.ok(Math.abs(optical.geometry.parameters.height - 4.79) < 1e-4)
+    assert.ok(optical.material.fragmentShader.includes('aperture'), '1P shield must use authentic stage/iris.js shader')
+    assert.equal(optical.material.fragmentShader.includes('hexDist'), false, '1P shield must NEVER use synthetic hexDist shader')
+    assert.equal(halo.getObjectByName('BeamShieldField.' + s), undefined)
+    assert.equal(optical.visible, false)
   }
 
-  // Active E Guard (dual): forearms & shields rise cleanly, shield normals point decisively forward (-Z),
+  // Active E Guard (dual): forearms & authentic iris shields rise cleanly, shield normals point decisively forward (-Z),
   // and center aiming reticle (|ndcX| < 0.35 && |ndcY| < 0.35) stays 100% unobstructed.
   Object.assign(mesh.userData.gear, {phase: 'guard', panels: {L: 1, R: 1}, shield: 1})
   const on = step([], 0, 0.25)
-  assert.equal(arc.visible, true)
-  assert.ok(arc.material.uniforms.strength.value > 0.7)
   for (const s of ['L', 'R']) {
     const sign = s === 'R' ? 1 : -1
     const hand = part(on, 'hand ' + s)
     const cuff = part(on, 'cuff ' + s)
     const halo = on.getObjectByName('First person Halo.' + s)
-    const field = halo.getObjectByName('BeamShieldField.' + s)
-    const rim = halo.getObjectByName('BeamShieldRim.' + s)
-    const core = halo.getObjectByName('BeamShieldCore.' + s)
-    assert.equal(field.visible && rim.visible && core.visible, true)
-    assert.ok(field.material.uniforms.strength.value > 0.75)
+    const optical = halo.getObjectByName('Optical layer')
+    assert.equal(optical.visible, true)
+    assert.ok(optical.material.uniforms.strength.value > 0.72)
 
     // Camera-space bone local axes for Wrist & Guard & Halo
     const wristInCam = new T.Matrix4().multiplyMatrices(camInv, hand.matrix).multiply(byName['Wrist.' + s].matrixWorld)
@@ -489,13 +491,20 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
     assert.ok(sign * wristNdc.x > 0.35, `${s} hand must stay clear of center reticle X, got ndcX=${wristNdc.x}`)
   }
 
-  // Blocked hit flashes impact uniform on both forearm shields and peripheral arc.
-  const baseStrength = on.getObjectByName('First person Halo.L').getObjectByName('BeamShieldField.L').material.uniforms.strength.value
+  // Blocked hit flashes authentic stage/iris.js seed & strength uniforms on forearm shields.
+  const baseStrength = on.getObjectByName('First person Halo.L').getObjectByName('Optical layer').material.uniforms.strength.value
   const blocked = step([{type: 'hit', id: 1, target: 0, blocked: 1}], 0, 0.35)
-  const hitField = blocked.getObjectByName('First person Halo.L').getObjectByName('BeamShieldField.L')
-  assert.ok(hitField.material.uniforms.impact.value > 0.9, 'blocked hit must trigger shield impact flash')
-  assert.ok(hitField.material.uniforms.strength.value > baseStrength + 0.15, 'blocked hit must boost shield glow')
-  assert.ok(arc.material.uniforms.impact.value > 0.9, 'blocked hit must pulse 1P peripheral guard arc')
+  const hitOptical = blocked.getObjectByName('First person Halo.L').getObjectByName('Optical layer')
+  assert.ok(hitOptical.material.uniforms.seed.value > 0.9, 'blocked hit must trigger authentic iris shield impact seed pulse')
+  assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.12, 'blocked hit must boost authentic iris shield glow')
+
+  // Passive F shield in 1P also displays authentic stage/iris.js shield while keeping center clear.
+  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0})
+  const passiveView = step([], 3, 0.45)
+  for (const s of ['L', 'R']) {
+    const optical = passiveView.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer')
+    assert.equal(optical.visible, true, `1P F passive ${s} authentic iris shield must be visible`)
+  }
 
   // Emote wave in 1P raises right wrist cleanly above ready stance without NaN or triggering shields.
   Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: null, emoteElapsed: 0, emoting: 0})
@@ -505,7 +514,9 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
   ).y
   Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: 'hello', emoteElapsed: 0.6, emoting: 1})
   const waved = step([], 0, 0.6)
-  assert.equal(arc.visible, false)
+  for (const s of ['L', 'R']) {
+    assert.equal(waved.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer').visible, false)
+  }
   const wavePos = new T.Vector3().setFromMatrixPosition(
     new T.Matrix4().multiplyMatrices(camInv, part(waved, 'hand R').matrix).multiply(byName['Wrist.R'].matrixWorld)
   )
