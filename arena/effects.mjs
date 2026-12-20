@@ -67,7 +67,7 @@ export function effects(scene,getAnchor,optics) {
     e.scoped=false
     e.body.set(p.x,p.y+1.6,p.z)
     e.to.set(event.x??p.x,event.y??p.y+1.6,event.z??p.z)
-    if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||e.body.distanceTo(e.to)>125)){
+    if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||event.hand===3||e.body.distanceTo(e.to)>125)){
       e.scoped=true
       e.life=SNIPER_BEAM_LIFE
     }
@@ -190,7 +190,7 @@ export function effects(scene,getAnchor,optics) {
         if(e.type==='missile'&&!e.preview)track(e,state,events)
         const source=state.players[e.id]
         const handled=!e.scoped&&optics?.paint(e,e.age,source,getAnchor)
-        if(!handled||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source)
+        if(!handled||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source,camera)
         else if(e.type==='burst')paint.wings?.(e,e.age,getAnchor)
         if(e.surface){
           const elapsed=e.age-arsenal[e.weapon].flight

@@ -78,16 +78,16 @@ test('4-stage whole-map zoom, FOV scaling, and 3-phase OW charge audio cues', ()
   assert.equal(s.cues.scopeOut, true)
 })
 
-test('sniper damage curve supports 420 one-shot full-charge crit and 240 body', () => {
+test('sniper damage curve leaves full-HP targets on a sliver (340 crit, 210 body)', () => {
   assert.equal(sniperPhase(0.2), 0)
   assert.equal(sniperPhase(0.6), 1)
   assert.equal(sniperPhase(1.0), 2)
-  assert.equal(sniperDamage(0, false), 110)
-  assert.equal(sniperDamage(1, false), 240)
-  assert.equal(sniperDamage(1, true), 420)
+  assert.equal(sniperDamage(0, false), 95)
+  assert.equal(sniperDamage(1, false), 210)
+  assert.equal(sniperDamage(1, true), 340)
 })
 
-test('authoritative sim: Weapon 5 scoped hits at 500u with 420 crit while Weapon 2 keeps RMB lock and Weapon 5 hip-fire works normally', () => {
+test('authoritative sim: Weapon 5 scoped hits at 500u for 340 crit (leaving 80 HP sliver) with hand:3 wire flag while Weapon 2 keeps RMB lock', () => {
   const state = createMatch('deck')
   const shooter = state.players[0]
   const enemy = state.players[5]
@@ -110,15 +110,16 @@ test('authoritative sim: Weapon 5 scoped hits at 500u with 420 crit while Weapon
   assert.equal(shooter.target, -1) // no auto-lock when scoping
   assert.ok((sniperStateOf(shooter)?.charge ?? 0) >= 0.99)
 
-  // 2. Pull trigger -> instant hitscan 500u crit one-shot kill (420 dmg)!
+  // 2. Pull trigger -> instant hitscan 500u crit deals 340 dmg (leaves 80 HP sliver!)
   state.events.length = 0
   step(state, [{ weapon: 5, lock: true, fire: true, yaw: 0, pitch: critPitch }], 1 / 60)
   const shot = state.events.find(e => e.type === 'shot' && e.id === 0)
   const hit = state.events.find(e => e.type === 'hit' && e.id === 0)
   assert.ok(shot?.scoped, 'scoped shot event emitted')
+  assert.equal(shot?.hand, 3, 'hand:3 wire flag set for SGF4 remote beam visibility')
   assert.equal(shot?.crit, true)
-  assert.equal(hit?.amount, 420)
-  assert.equal(enemy.hp, 0, 'full-charge crit one-shots 420 HP target at 500u')
+  assert.equal(hit?.amount, 340)
+  assert.equal(enemy.hp, 80, 'full-charge crit leaves 420 HP target on 80 HP sliver (留一線血)')
   assert.equal(sniperStateOf(shooter)?.charge, 0, 'charge resets on fire')
   assert.ok((sniperStateOf(shooter)?.revealUntil ?? 0) > state.time, 'firing reveals stealth sniper')
 
@@ -148,16 +149,16 @@ test('world-interest syncs whole-map targets inside sniper optic cone and broadc
   const sniperView = mgr.createView()
   const bystanderView = mgr.createView()
 
-  state.events.push({ type: 'shot', id: 0, target: 1, x: 0, y: 91.6, z: -350, weapon: 5, scoped: true })
+  state.events.push({ type: 'shot', id: 0, target: 1, x: 0, y: 91.6, z: -350, weapon: 5, hand: 3, scoped: true })
   mgr.prepare(state)
 
   // Sniper sees 700u target as active (not distant)
   const sniperFrame = decodeOpenWorldFrame(mgr.buildFrame(sniperView, 0, state))
   assert.ok(sniperFrame.players.some(p => p.id === 1 && !p.distant), 'scoping observer syncs 700u target in cone')
 
-  // Bystander 460u away from impact STILL receives global scoped sniper beam event
+  // Bystander 460u away from impact STILL receives global scoped sniper beam event WITH hand:3 wire marker
   const bystanderFrame = decodeOpenWorldFrame(mgr.buildFrame(bystanderView, 2, state))
-  assert.ok(bystanderFrame.events.some(e => e.type === 'shot' && e.weapon === 5), 'harbour bystander sees scoped exposure beam')
+  assert.ok(bystanderFrame.events.some(e => e.type === 'shot' && e.weapon === 5 && e.hand === 3), 'harbour bystander receives scoped exposure beam with hand:3 marker')
 })
 
 test('stealth concealment hides stationary scoping sniper beyond 42u until they fire', () => {

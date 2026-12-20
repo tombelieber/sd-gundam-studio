@@ -8,8 +8,8 @@ export const SNIPER_BASE_FOV = 54
 export const SNIPER_CHARGE_DURATION = 1.0
 export const SNIPER_SCOPED_RANGE = 850
 export const SNIPER_SCOPED_RECOVERY = 0.85
-export const SNIPER_BEAM_LIFE = 2.0
-export const SNIPER_REVEAL_DURATION = 4.0
+export const SNIPER_BEAM_LIFE = 2.8
+export const SNIPER_REVEAL_DURATION = 4.5
 export const SNIPER_STEALTH_TAG_RANGE = 42
 export const SNIPER_STEALTH_SPEED = 6
 export const SNIPER_INTEREST_RANGE = 900
@@ -71,8 +71,9 @@ export function sniperPhase(charge) {
 
 export function sniperDamage(charge, crit = false) {
   const c = clamp(charge || 0, 0, 1)
-  const body = Math.round(110 + 130 * c)
-  return crit ? Math.round(body * 1.75) : body
+  const body = Math.round(95 + 115 * c)
+  // Full-charge crit deals 340 (leaves a full 420 HP pilot on a sliver of 80 HP).
+  return crit ? Math.round(body * 1.619) : body
 }
 
 export function isStealthSniping(pilot, now = 0) {
@@ -478,7 +479,7 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   if (phase === 2) {
     ctx.font = `700 ${compact ? 9 : 10}px system-ui, sans-serif`
     ctx.fillStyle = '#ffd166'
-    ctx.fillText(zh ? '滿蓄 · 一擊必殺' : 'MAX CHARGE', cx, cy + arcR + 30)
+    ctx.fillText(zh ? '滿蓄 · 破甲暴擊' : 'MAX CHARGE', cx, cy + arcR + 30)
   }
 
   // 5. Right-Side Vertical Liquid Glass Magnification Rail (2x / 4x / 8x / 16x)

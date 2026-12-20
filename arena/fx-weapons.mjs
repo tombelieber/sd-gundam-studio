@@ -143,21 +143,52 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
     }
   }
 
-  function discharge(e,t){
+  function straightBeam(from,to,wStart,wEnd,color,aStart,aEnd,segments=1){
+    if(segments<=1)return line(from,to,wStart,wEnd,color,aStart,aEnd)
+    for(let s=0;s<segments;s++){
+      const u0=s/segments,u1=(s+1)/segments
+      a.lerpVectors(from,to,u0)
+      b.lerpVectors(from,to,u1)
+      line(a,b,wStart+(wEnd-wStart)*u0,wStart+(wEnd-wStart)*u1,color,aStart+(aEnd-aStart)*u0,aStart+(aEnd-aStart)*u1)
+    }
+  }
+
+  function discharge(e,t,_source,camera){
     const w=e.weapon,full=w===4,linked=w===5,scoped=!!e.scoped&&linked
-    const hold=full?.225:w===8?.18:scoped?.16:linked?.105:w===7?.082:.084
-    const coreLife=hold+(full||linked||w===8?.198:.135)
-    const life=scoped?2.0:coreLife
+    const hold=full?.225:w===8?.18:scoped?.22:linked?.105:w===7?.082:.084
+    const coreLife=hold+(full||linked||w===8?.24:.135)
+    const life=scoped?2.8:coreLife
     if(t>=life)return
     const power=t<coreLife?drop(t,hold,coreLife):0
-    const trail=scoped?clamp(1-(t-.12)/1.85):0
+    const trail=scoped?clamp(1-(t-.16)/2.6):0
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
       const rail=i===2||i===3,chest=i===4
       const color=rail?e.enemy?fire:amber:chest?ruby:e.enemy?coral:linked?mint:jade
-      const width=(rail?.237:chest?.66:scoped?.62:linked?.49:.294)*(1+.21*Math.sin(17*t))
+      const width=(rail?.237:chest?.66:scoped?.78:linked?.49:.294)*(1+.21*Math.sin(17*t))
       start.copy(e.ports[i])
+      if(scoped&&!e.self&&_source&&start.distanceToSquared(e.body)>225){
+        local(start,_source,1.14,1.42,1.58)
+      }
       if(e.preview)end.copy(start).add(e.forward)
       else end.copy(e.to)
+      // First-person scoped shot: anchor muzzle cleanly at the lower-right sniper
+      // rifle hold position in camera space so the beam fires from the right hand
+      // straight into the center crosshair across all 2x/4x/8x/16x zoom levels.
+      if(scoped&&e.self&&cockpit.value&&camera?.matrixWorld){
+        const m=camera.matrixWorld.elements
+        const camRx=m[0],camRy=m[1],camRz=m[2]
+        const camUx=m[4],camUy=m[5],camUz=m[6]
+        const camFx=-m[8],camFy=-m[9],camFz=-m[10]
+        const dFwd=3.0
+        const halfH=dFwd*Math.tan(((camera.fov||26)*Math.PI)/360)
+        const aspect=Math.max(1,camera.aspect||1.6)
+        const offR=halfH*aspect*.82
+        const offD=halfH*.96
+        start.copy(camera.position)
+        start.x+=camFx*dFwd+camRx*offR-camUx*offD
+        start.y+=camFy*dFwd+camRy*offR-camUy*offD
+        start.z+=camFz*dFwd+camRz*offR-camUz*offD
+      }
       axis.subVectors(end,start).normalize()
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
@@ -165,32 +196,49 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
         muzzle(e,t,power,color,.91,false)
         continue
       }
-      // Scoped sniper shot leaves a razor-straight full-map ionized trail (1.85s)
-      // so victims and harbour flyers can trace the exact sniper perch.
+      const beamDist=start.distanceTo(end)
+      const segs=scoped&&beamDist>35?Math.min(18,Math.max(6,Math.ceil(beamDist/42))):1
+      // Scoped sniper shot leaves a bold, razor-straight full-map ionized trail (2.6s)
+      // subdivided into collinear segments so distant observers see the exact sniper perch.
       if(scoped&&trail>.01){
-        const outerW=.26+.34*(1-trail)
-        const innerW=.09+.08*trail
-        line(start,end,outerW,outerW*.72,e.enemy?coral:ice,trail*.44,trail*.32)
-        line(start,end,innerW,innerW*.6,e.enemy?rose:jadeWhite,trail*.78,trail*.55)
+        const outerW=(e.self&&cockpit.value?.16:.56)+(e.self&&cockpit.value?.12:.46)*(1-trail)
+        const innerW=(e.self&&cockpit.value?.05:.22)+.14*trail
+        const outerCol=e.enemy?coral:ice
+        const coreCol=e.enemy?rose:jadeWhite
+        straightBeam(start,end,outerW,outerW*.82,outerCol,trail*.68,trail*.52,segs)
+        straightBeam(start,end,innerW,innerW*.75,coreCol,trail*1.12,trail*.88,segs)
+        // Remote sniper perch beacon flare so harbour players spot where the shot came from.
+        if(!e.self&&t<.65){
+          const flare=clamp(1-t/.65)
+          sprite(start,3.4*flare+1.2,3.4*flare+1.2,e.enemy?coral:mint,flare*1.45,1,.22)
+          sprite(start,7.2*flare+1.8,.9*flare+.35,e.enemy?rose:jadeWhite,flare*1.15,1,0)
+        }
       }
       if(power<=.005)continue
       // Hitscan resolves at discharge. A residual filament pulls off the
       // muzzle rather than arriving after the hit was already confirmed.
-      a.lerpVectors(start,end,scoped?0:ease((t-hold)/(.96*(coreLife-hold))))
-      if(chest||linked){
-        line(a,end,width*1.74,width*1.32,chest?cobalt:jade,power*.78,power*.46)
-        line(a,end,width*.96,width*.76,color,power*1.57)
-        line(a,end,width*.31,width*.17,chest?rose:jadeWhite,power*1.48)
+      if(scoped){
+        const sw=e.self&&cockpit.value?.24:width
+        straightBeam(start,end,sw*1.85,sw*1.45,e.enemy?coral:jade,power*.92,power*.64,segs)
+        straightBeam(start,end,sw*1.05,sw*.85,color,power*1.75,power*1.5,segs)
+        straightBeam(start,end,sw*.38,sw*.24,e.enemy?rose:jadeWhite,power*1.68,power*1.45,segs)
       }else{
-        line(a,end,width*1.68,width*1.21,color,power*.42,power*.34)
-        line(a,end,width,width*.74,color,power*1.42,power*1.23)
+        a.lerpVectors(start,end,ease((t-hold)/(.96*(coreLife-hold))))
+        if(chest||linked){
+          line(a,end,width*1.74,width*1.32,chest?cobalt:jade,power*.78,power*.46)
+          line(a,end,width*.96,width*.76,color,power*1.57)
+          line(a,end,width*.31,width*.17,chest?rose:jadeWhite,power*1.48)
+        }else{
+          line(a,end,width*1.68,width*1.21,color,power*.42,power*.34)
+          line(a,end,width,width*.74,color,power*1.42,power*1.23)
+        }
       }
       if((!(full&&e.self&&cockpit.value))&&!(scoped&&e.self)&&(chest||linked||rail)){
         pressure(e,t,power,width,chest?ice:jadeWhite,rail)
       }
       // Five overlapping muzzle cones would sit right on the visor.
       if(!e.confirmation&&!(full&&e.self&&cockpit.value)&&!(scoped&&e.self)){
-        muzzle(e,t,power,color,full?1.15:chest?1.33:linked?1.16:rail?.8:.91,chest||linked||rail)
+        muzzle(e,t,power,color,full?1.15:chest?1.33:scoped?1.65:linked?1.16:rail?.8:.91,chest||linked||rail)
       }
       if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
     }

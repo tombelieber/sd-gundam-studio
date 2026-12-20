@@ -21,9 +21,13 @@ const lineVertex = `
     // sword exchanges, but fade the much larger beam cones at the visor.
     float fine=1.-smoothstep(.074,.146,abs(direction.w));
     float nearFade=smoothstep(.7+cockpit*.36,2.15+cockpit*1.28,-p.z);
-    ink.a*=mix(nearFade,smoothstep(.78,1.89,-p.z),cockpit*fine)*(1.-smoothstep(110.,280.,-p.z));
-    ink.a*=mix(.4,1.,smoothstep(0.,limit+.0001,radius));
-    gl_Position=projectionMatrix*vec4(p+side*crossSection*max(limit,radius),1.);
+    // Long-range sniper beams must remain unmistakably visible across the full
+    // Victoria Harbour map (up to 900u / 4,500m) instead of vanishing at 280u.
+    float farFade=1.-smoothstep(520.,1200.,-p.z);
+    ink.a*=mix(nearFade,smoothstep(.78,1.89,-p.z),cockpit*fine)*farFade;
+    float minW=abs(direction.w)>.34 ? screen*.0042 : limit;
+    ink.a*=mix(.4,1.,smoothstep(0.,minW+.0001,radius));
+    gl_Position=projectionMatrix*vec4(p+side*crossSection*max(minW,radius),1.);
   }`
 
 const lineFragment = `
@@ -55,7 +59,7 @@ const spriteVertex = `
     q=corner.xy;
     config=shape;
     ink=dye;
-    ink.a*=smoothstep(.7+cockpit,2.4+cockpit*2.3,-p.z)*(1.-smoothstep(110.,280.,-p.z));
+    ink.a*=smoothstep(.7+cockpit,2.4+cockpit*2.3,-p.z)*(1.-smoothstep(520.,1200.,-p.z));
     // A nearby detonation must leave enough room to see the reticle.
     float limit=max(.01,-p.z)*mix(1.15,.52,cockpit)/projectionMatrix[1][1];
     ink.a*=mix(.44,1.,smoothstep(1.7,7.5,-p.z));
