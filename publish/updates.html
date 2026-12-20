@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#061522">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="description" content="Latest updates and pilot tips for SD Gundam Browser: zoomable radar map, country flags & live ping, room chat, 8-slice emote wheel, 10s auto-heal, MX2200 beam shields, 16× sniper scope, and 100-pilot Victoria Harbour PvP.">
+<meta name="description" content="Visual Before/After release notes and pilot tips for SD Gundam Browser: 3D hex beam shields, zoomable radar map, comm wheel, 16× sniper scope, 4-phase building collapse, and 100-pilot PvP.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SD Gundam Studio">
 <meta property="og:url" content="https://sd-gundam-studio.tomtang3.ai/updates">
 <meta property="og:title" content="What's New · SD Gundam Studio & Browser">
-<meta property="og:description" content="Zoomable radar map, country flags & live ping, room chat, 8-slice emote wheel, 10s auto-heal, MX2200 beam shields, 16× sniper scope, and 100-pilot Victoria Harbour PvP — plus practical pilot tips.">
+<meta property="og:description" content="See every upgrade Before & After: 3D hex beam shields, GTA radar map, room chat & comm wheel, 16× sniper scope, 4-phase building collapse, and 100-pilot Victoria Harbour PvP.">
 <meta property="og:image" content="https://sd-gundam-studio.tomtang3.ai/og-play.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="SD Gundam Browser · What's New Release Notes">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="What's New · SD Gundam Studio & Browser">
-<meta name="twitter:description" content="Zoomable radar map, country flags & live ping, room chat, 8-slice emote wheel, 10s auto-heal, MX2200 beam shields, 16× sniper scope, and 100-pilot Victoria Harbour PvP.">
+<meta name="twitter:description" content="See every upgrade Before & After: 3D hex beam shields, GTA radar map, room chat & comm wheel, 16× sniper scope, 4-phase building collapse, and 100-pilot PvP.">
 <meta name="twitter:image" content="https://sd-gundam-studio.tomtang3.ai/og-play.png">
 <meta name="twitter:image:alt" content="SD Gundam Browser · What's New Release Notes">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -203,6 +203,48 @@ h1{margin:0;font-size:clamp(32px,6vw,54px);line-height:1.03;font-weight:950;lett
 .card-summary{margin:0;font-size:15px;line-height:1.58;color:var(--muted)}
 .highlights{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:7px}
 .highlights li{font-size:14.5px;line-height:1.55;overflow-wrap:anywhere}
+/* Visual Before/After gallery, interactive swipe slider & lightbox */
+.wn-visuals{display:flex;flex-direction:column;gap:14px;min-width:0;margin:4px 0}
+.wn-visual{margin:0;display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--infield)}
+.wn-visual-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0}
+.wn-visual-title{font-size:13.5px;font-weight:800;color:var(--fg);min-width:0;overflow-wrap:anywhere}
+.wn-view-toggle{display:inline-flex;gap:2px;padding:2px;border-radius:999px;border:1px solid var(--line);background:var(--surface);flex:none}
+.wn-view-toggle button{min-height:28px;padding:3px 11px;border-radius:999px;font-size:11.5px;font-weight:750;color:var(--muted);white-space:nowrap}
+.wn-view-toggle button[aria-pressed="true"]{background:var(--accent-bg);color:var(--fg);box-shadow:inset 0 0 0 1px var(--accent)}
+.wn-compare-grid[hidden],.wn-slider-stage[hidden]{display:none!important}
+.wn-compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.wn-compare-grid.wn-pair-portrait{max-width:480px}
+.wn-frame{position:relative;display:block;width:100%;min-width:0;padding:0;margin:0;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#04101d;aspect-ratio:16/9;cursor:zoom-in}
+.wn-frame.wn-frame-portrait{aspect-ratio:390/844}
+.wn-frame:hover{border-color:var(--accent)}
+.wn-frame img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .22s ease}
+.wn-frame:hover img{transform:scale(1.02)}
+.wn-img-pill{position:absolute;top:8px;left:8px;z-index:2;padding:3px 8px;border-radius:999px;font:800 10.5px/1.25 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);pointer-events:none}
+.wn-pill-before{background:rgba(12,20,30,.78);border:1px solid rgba(255,255,255,.3);color:#e6eef6}
+.wn-pill-after{background:rgba(6,44,62,.84);border:1px solid rgba(100,231,255,.78);color:#9bf3ff;box-shadow:0 0 14px rgba(73,225,255,.32)}
+.wn-pill-neutral{background:rgba(14,28,44,.78);border:1px solid rgba(170,214,244,.38);color:#eaf6ff}
+.wn-pill-right{left:auto;right:8px}
+.wn-zoom-cue{position:absolute;right:8px;bottom:8px;z-index:2;width:26px;height:26px;display:grid;place-items:center;border-radius:999px;background:rgba(4,16,28,.74);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:13px;line-height:1;opacity:.88;pointer-events:none}
+.wn-slider-stage{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid var(--accent);background:#04101d;user-select:none;touch-action:pan-y}
+.wn-slider-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.wn-slider-before-clip{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos,50%)) 0 0);pointer-events:none}
+.wn-slider-divider{position:absolute;top:0;bottom:0;left:var(--pos,50%);width:2px;margin-left:-1px;background:#72eeff;box-shadow:0 0 14px rgba(100,231,255,.95);pointer-events:none;z-index:3}
+.wn-slider-knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:999px;display:grid;place-items:center;background:rgba(6,24,42,.88);border:1.5px solid #72eeff;color:#fff;box-shadow:0 4px 16px rgba(0,12,26,.55)}
+.wn-slider-knob svg{width:16px;height:16px}
+.wn-slider-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:ew-resize;z-index:4}
+.wn-visual-cap{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
+dialog.wn-lightbox{position:fixed;inset:0;margin:auto;width:min(96vw,1160px);max-width:none;max-height:92dvh;padding:14px;border-radius:20px;border:1px solid rgba(130,224,255,.4);background:rgba(4,14,26,.95);color:#eef8ff;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 28px 90px rgba(0,0,0,.78);overflow:auto}
+dialog.wn-lightbox[open]{display:flex;flex-direction:column;gap:10px;align-items:center}
+dialog.wn-lightbox::backdrop{background:rgba(2,8,16,.84);backdrop-filter:blur(8px)}
+.wn-lightbox-close{position:sticky;top:0;align-self:flex-end;width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid rgba(255,255,255,.32);background:rgba(16,38,58,.9);color:#fff;font:300 26px/1 system-ui;z-index:2}
+.wn-lightbox-close:hover{border-color:#72eeff;color:#72eeff}
+.wn-lightbox-img{display:block;max-width:100%;max-height:76dvh;width:auto;height:auto;border-radius:10px;object-fit:contain}
+.wn-lightbox-cap{margin:0;max-width:74ch;text-align:center;font-size:14px;line-height:1.52;color:#cfe4f5}
+@media(max-width:560px){
+  .wn-compare-grid{grid-template-columns:minmax(0,1fr)}
+  .wn-compare-grid.wn-pair-portrait{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wn-visual{padding:10px}
+}
 .tip-box{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-radius:14px;border:1px solid color-mix(in srgb,var(--accent) 36%,transparent);background:var(--infield)}
 .tip-box-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .tip-box-label{font-size:11px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}

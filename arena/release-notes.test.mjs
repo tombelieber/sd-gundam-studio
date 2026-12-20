@@ -13,6 +13,7 @@ import {
   hasUnreadRelease,
   resolveReleaseNotes
 } from './release-notes.mjs'
+import { RELEASE_MEDIA, allMediaAssetPaths } from './release-notes-media.mjs'
 
 function collectStrings(obj, out = []) {
   if (typeof obj === 'string') {
@@ -53,10 +54,10 @@ test('release notes stay strictly player-facing with zero internal jargon, SHAs,
     /\bsessionstorage\b/i,
     /\bhmac\b/i,
     /\bpii\b/i,
-    /\b(?:62a9426|f1e0f31|128a087|0dcde5b|a2358a7|42b9c91|6a1b30d|d99488e|ea84917|671dfe7|4cce1ea|e987930|d234631|a1597ad|c1388e9|fe68622|7f26744|9fffe70|4ed5c54|faf74b3|0df192f|c87b574|afed477|349796e|288c481|ea185ab|cc92c48)\b/i
+    /\b(?:8a42ca3|721319e|62a9426|f1e0f31|128a087|0dcde5b|a2358a7|42b9c91|6a1b30d|d99488e|ea84917|671dfe7|4cce1ea|e987930|d234631|a1597ad|c1388e9|fe68622|7f26744|9fffe70|4ed5c54|faf74b3|0df192f|c87b574|afed477|349796e|288c481|ea185ab|cc92c48)\b/i
   ]
 
-  const allText = [...collectStrings(RELEASE_NOTES), ...collectStrings(RELEASE_UI_COPY)]
+  const allText = [...collectStrings(RELEASE_NOTES), ...collectStrings(RELEASE_UI_COPY), ...collectStrings(RELEASE_MEDIA)]
   for (const text of allText) {
     for (const rule of forbidden) {
       assert.equal(rule.test(text), false, `Forbidden internal term (${rule}) leaked in: ${text}`)
@@ -74,6 +75,14 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
     assert.ok(resolved.ui.fullPage.length > 0)
     assert.ok(resolved.ui.copyLink.length > 0)
     assert.ok(resolved.ui.copied.length > 0)
+    assert.ok(resolved.ui.before.length > 0)
+    assert.ok(resolved.ui.after.length > 0)
+    assert.ok(resolved.ui.sideBySide.length > 0)
+    assert.ok(resolved.ui.sliderMode.length > 0)
+    assert.ok(resolved.ui.moreVisuals.length > 0)
+    assert.ok(resolved.ui.hideVisuals.length > 0)
+    assert.ok(resolved.ui.zoomHint.length > 0)
+    assert.ok(resolved.ui.closeLightbox.length > 0)
     for (const cat of RELEASE_CATEGORIES) {
       assert.ok(resolved.ui.filters[cat]?.length > 0, `Missing filter label for ${locale}:${cat}`)
     }
@@ -87,18 +96,32 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
       assert.ok(entry.highlights.length >= 3)
       assert.ok(entry.tip.keys.length >= 1)
       assert.ok(entry.tip.text.length > 10)
+      assert.ok(Array.isArray(entry.visuals) && entry.visuals.length >= 1, `Missing visuals for ${entry.id}`)
       if (locale !== 'en') {
         assert.notEqual(entry.title, resolveReleaseNotes('en').releases.find(r => r.id === entry.id).title,
           `Untranslated title for ${locale}:${entry.id}`)
       }
       if (locale === 'zh-TW') {
-        const twBlob = [entry.badge, entry.title, entry.summary, ...entry.highlights, entry.tip.text].join(' ')
+        const twVisualBlob = entry.visuals.flatMap(v => [v.title, v.caption, v.leftLabel, v.rightLabel, v.tag].filter(Boolean)).join(' ')
+        const twBlob = [entry.badge, entry.title, entry.summary, ...entry.highlights, entry.tip.text, twVisualBlob].join(' ')
         assert.equal(hkSlang.test(twBlob), false, `HK slang leaked in zh-TW release ${entry.id}: ${twBlob}`)
       }
     }
   }
   const twUiBlob = collectStrings(RELEASE_UI_COPY['zh-TW']).join(' ')
   assert.equal(hkSlang.test(twUiBlob), false, `HK slang leaked in zh-TW UI copy: ${twUiBlob}`)
+})
+
+test('every visual diff asset exists on disk, uses compressed WebP, and stays under 250 KB', () => {
+  const paths = allMediaAssetPaths()
+  assert.equal(paths.length, 25)
+  for (const p of paths) {
+    assert.match(p, /^\/updates-media\/[a-z0-9-]+\.webp$/)
+    const diskPath = 'publish' + p
+    assert.equal(fs.existsSync(diskPath), true, `Missing media file: ${diskPath}`)
+    const size = fs.statSync(diskPath).size
+    assert.ok(size > 5000 && size < 250 * 1024, `Unexpected asset size for ${diskPath}: ${size} bytes`)
+  }
 })
 
 test('unread indicator, fallback locale, and share URLs behave deterministically', () => {
@@ -136,10 +159,10 @@ test('v1.7 is the sole featured LATEST release and covers all 6 tactical, social
   assert.match(enLatest, /MX2200/i)
 })
 
-test('key play tips cover sniper 16x/420 crit, 4-phase collapse, 100-pilot PvP, and 7 locales', () => {
+test('key play tips cover sniper 16x/340 crit, 4-phase collapse, 100-pilot PvP, and 7 locales', () => {
   const enAll = collectStrings(resolveReleaseNotes('en').releases).join(' ')
   assert.match(enAll, /16×/)
-  assert.match(enAll, /420/)
+  assert.match(enAll, /340/)
   assert.match(enAll, /Weapon 5/)
   assert.match(enAll, /Hold RMB/i)
   assert.match(enAll, /4-phase|Phase 0/i)
@@ -156,4 +179,6 @@ test('public release notes are wired into hangar, Studio shell, and publish buil
   assert.match(indexHtml, /href="\/updates"/)
   assert.match(buildCjs, /updates\.html/)
   assert.match(buildCjs, /publish\/updates\.mjs/)
+  assert.match(buildCjs, /updates-media/)
+  assert.match(buildCjs, /file==='updates-media'/)
 })

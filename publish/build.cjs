@@ -29,6 +29,15 @@ for(const file of ['updates.html','updates.js']){
  const text=fs.readFileSync(site+'/'+file,'utf8')
  if(/\/Users\/|\.blend\b/.test(text))throw Error('Private path in '+file)
 }
+const updatesMediaSrc='publish/updates-media'
+if(fs.existsSync(updatesMediaSrc)){
+ const updatesMediaDest=site+'/updates-media'
+ fs.mkdirSync(updatesMediaDest,{recursive:true})
+ for(const file of fs.readdirSync(updatesMediaSrc).sort()){
+  if(!file.endsWith('.webp'))continue
+  fs.copyFileSync(updatesMediaSrc+'/'+file,updatesMediaDest+'/'+file)
+ }
+}
 // Inline the shared install guide so offline startup needs no new request.
 require('esbuild').buildSync({
  entryPoints:['publish/install.js'],bundle:true,format:'esm',target:'es2022',outfile:site+'/install.js'
@@ -57,7 +66,7 @@ const assets=fs.readdirSync(site+'/sortie').sort()
 for(const file of assets)hash.update(file).update(fs.readFileSync(site+'/sortie/'+file))
 const views={}
 for(const file of fs.readdirSync(site).sort()){
- if(file==='reel'||file==='sortie')continue
+ if(file==='reel'||file==='sortie'||file==='updates-media')continue
  const bytes=fs.readFileSync(site+'/'+file)
  hash.update(bytes)
  if(/^(Kit|Freedom|Wings)\.html$/.test(file))views[file]=digest(bytes)

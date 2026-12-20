@@ -7,6 +7,7 @@ import {
   hasUnreadRelease,
   resolveReleaseNotes
 } from './release-notes.mjs'
+import { bindVisualGallery, renderVisualGallery } from './release-notes-visuals.mjs'
 
 export function readSeenReleaseId() {
   try {
@@ -85,6 +86,7 @@ export async function copyReleaseUrl(url, toast, copiedText, selectNode) {
 function renderReleaseCard(entry, ui, origin, locale, index) {
   const keys = entry.tip.keys.map(k => `<kbd>${esc(k)}</kbd>`).join('')
   const items = entry.highlights.map(line => `<li>${esc(line)}</li>`).join('')
+  const visualsHtml = renderVisualGallery(entry.visuals, ui, { compact: true, eagerFirst: index === 0 })
   const shareUrl = formatReleaseShareUrl(origin, entry.id, locale)
   return (
     `<article class="wn-card" data-category="${esc(entry.category)}" data-featured="${entry.featured ? 'true' : 'false'}">` +
@@ -101,6 +103,7 @@ function renderReleaseCard(entry, ui, origin, locale, index) {
       `</div>` +
       `<h3 class="wn-card-title">${esc(entry.title)}</h3>` +
       `<p class="wn-card-summary">${esc(entry.summary)}</p>` +
+      visualsHtml +
       `<ul class="wn-highlights">${items}</ul>` +
       `<div class="wn-tip">` +
         `<div class="wn-tip-head"><span class="wn-tip-label">${esc(ui.playTip)}</span><span class="wn-tip-keys">${keys}</span></div>` +
@@ -146,6 +149,7 @@ export function mountWhatsNewPanel({ body, locale, toast, origin = location.orig
         copyReleaseUrl(btn.dataset.copyUrl, toast, ui.copied, span)
       }
     }
+    bindVisualGallery(body, ui)
   }
 
   render()

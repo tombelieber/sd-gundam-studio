@@ -5,6 +5,7 @@ import {
   resolveReleaseNotes
 } from '../arena/release-notes.mjs'
 import { copyReleaseUrl, markLatestReleaseSeen } from '../arena/whats-new.mjs'
+import { bindVisualGallery, renderVisualGallery } from '../arena/release-notes-visuals.mjs'
 
 for (const type of ['gesturestart', 'gesturechange']) {
   document.addEventListener(type, e => e.preventDefault(), { passive: false })
@@ -183,6 +184,7 @@ function render() {
         `</div>` +
         `<h3>${esc(r.title)}</h3>` +
         `<p class="card-summary">${esc(r.summary)}</p>` +
+        renderVisualGallery(r.visuals, ui, { compact: false, eagerFirst: idx === 0 }) +
         `<ul class="highlights">${r.highlights.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` +
         `<div class="tip-box">` +
           `<div class="tip-box-head"><span class="tip-box-label">${esc(ui.playTip)}</span><span class="tip-keys">${r.tip.keys.map(k => `<kbd>${esc(k)}</kbd>`).join('')}</span></div>` +
@@ -222,6 +224,7 @@ function render() {
       copyReleaseUrl(btn.dataset.copyUrl, toast, ui.copied, btn.querySelector('span'))
     }
   }
+  bindVisualGallery(app, ui)
 }
 
 markLatestReleaseSeen()

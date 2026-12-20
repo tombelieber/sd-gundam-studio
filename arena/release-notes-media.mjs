@@ -1,0 +1,496 @@
+import { normalizeLocale } from './locale.mjs'
+
+// Pure player-facing visual diff gallery metadata shared by the in-hangar
+// "What's New" modal and the standalone /updates page.
+// Zero internal commit SHAs, private paths, or ops/infra jargon.
+
+const M = file => `/updates-media/${file}`
+
+export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-tactical-social-shields': Object.freeze([
+    {
+      id: 'v17-shield-3p',
+      kind: 'compare',
+      slider: true,
+      before: M('v17-shield-3p-before.webp'),
+      after: M('v17-shield-3p-after.webp'),
+      title: {
+        en: '3rd-Person Beam Shield (E / F)',
+        'zh-HK': '第三人稱 E / F 立體光束盾',
+        'zh-TW': '第三人稱 E / F 立體光束盾',
+        'zh-CN': '第三人称 E / F 立体光束盾',
+        ja: '3人称 立体ビームシールド (E / F)',
+        ko: '3인칭 입체 빔 실드 (E / F)',
+        th: 'โล่ลำแสงสามมิติมุมมองบุคคลที่ 3 (E / F)'
+      },
+      caption: {
+        en: 'Before: nearly invisible from behind. After: glowing 3D hexagonal MX2200 energy shield visible to every pilot.',
+        'zh-HK': '更新前：背後幾乎睇唔到有開盾。更新後：立體發光六角 MX2200 光束盾同舉臂防禦架勢一眼睇清。',
+        'zh-TW': '更新前：從背後幾乎看不到盾牌。更新後：立體發光六角 MX2200 光束盾與舉臂防禦架勢一目了然。',
+        'zh-CN': '更新前：从背后几乎看不到盾牌。更新后：立体发光六角 MX2200 光束盾与举臂防御架势清晰可见。',
+        ja: '改善前：背面からほぼ見えなかった盾。改善後：発光する立体六角MX2200シールドが敵味方からはっきり見えます。',
+        ko: '이전: 뒤에서 거의 보이지 않던 실드. 이후: 입체로 빛나는 육각 MX2200 빔 실드가 뚜렷하게 표시됩니다.',
+        th: 'ก่อนหน้า: แทบมองไม่เห็นจากด้านหลัง หลังอัปเดต: โล่พลังงานหกเหลี่ยม MX2200 เรืองแสงชัดเจนทุกมุม'
+      }
+    },
+    {
+      id: 'v17-shield-1p',
+      kind: 'compare',
+      slider: true,
+      before: M('v17-shield-1p-before.webp'),
+      after: M('v17-shield-1p-after.webp'),
+      title: {
+        en: '1st-Person Cockpit Shield (E)',
+        'zh-HK': '第一人稱立體六角護盾 (E)',
+        'zh-TW': '第一人稱立體六角護盾 (E)',
+        'zh-CN': '第一人称立体六角护盾 (E)',
+        ja: '1人称 立体ヘキサシールド (E)',
+        ko: '1인칭 입체 육각 실드 (E)',
+        th: 'โล่หกเหลี่ยมมุมมองห้องนักบิน (E)'
+      },
+      caption: {
+        en: 'Upgraded from flat corner glare to dual 3D hexagonal shields with glowing ruby emitters — center reticle stays crystal clear.',
+        'zh-HK': '由底角扁平貼圖升級為雙臂立體六角能量盾配粉紅發射核，正中準星視野完全無遮擋。',
+        'zh-TW': '從底角扁平貼圖升級為雙臂立體六角能量盾搭配發光核心，中央準星視野完全通透。',
+        'zh-CN': '从底角扁平贴图升级为双臂立体六角能量盾与发光核心，中央准星视野完全清晰。',
+        ja: '平面的な端の貼付から、ルビー発光コア付きの立体六角シールドへ進化。中央照準の視界はクリアなまま。',
+        ko: '평면 테두리에서 루비 발광 코어가 달린 입체 육각 실드로 업그레이드. 중앙 조준선은 선명하게 유지됩니다.',
+        th: 'อัปเกรดจากภาพแบนมุมล่างเป็นโล่หกเหลี่ยมสามมิติพร้อมแกนเรืองแสง จุดเล็งตรงกลางยังโล่งใสชัดเจน'
+      }
+    },
+    {
+      id: 'v17-map',
+      kind: 'compare',
+      slider: true,
+      before: M('v17-map-before.webp'),
+      after: M('v17-map-after.webp'),
+      title: {
+        en: 'Zoomable PvP Radar Map (M)',
+        'zh-HK': 'GTA 式可縮放敵人雷達地圖 (M)',
+        'zh-TW': 'GTA 式可縮放敵人雷達地圖 (M)',
+        'zh-CN': 'GTA 式可缩放敌人雷达地图 (M)',
+        ja: 'ズーム対応PvPレーダーマップ (M)',
+        ko: '확대/축소 PvP 레이더 맵 (M)',
+        th: 'แผนที่เรดาร์ PvP ซูมได้ (M)'
+      },
+      caption: {
+        en: 'Zoom 1×–6× with scroll or +/-, drag to pan, and spot live enemy pilots as pulsing red dots with distance labels.',
+        'zh-HK': '由靜態地圖升級為支援 1×–6× 縮放、拖曳平移，並即時以紅點加距離標示維港敵機位置。',
+        'zh-TW': '由靜態地圖升級為支援 1×–6× 縮放、拖曳平移，並即時以紅點與距離標示維港敵機位置。',
+        'zh-CN': '由静态地图升级为支持 1×–6× 缩放、拖拽平移，并实时以红点和距离标出维港敌机位置。',
+        ja: '固定マップから1×〜6×ズーム＆ドラッグ移動に対応。敵パイロットの位置と距離を赤いパルス点で即時表示。',
+        ko: '고정 지도에서 1×~6× 줌과 드래그 이동 지원. 적 파일럿 위치와 거리가 빨간 점으로 실시간 표시됩니다.',
+        th: 'ซูมได้ 1×–6× ลากเลื่อนได้ พร้อมจุดแดงและระยะบอกตำแหน่งศัตรูแบบเรียลไทม์ทั่วอ่าววิกตอเรีย'
+      }
+    },
+    {
+      id: 'v17-tab',
+      kind: 'compare',
+      slider: true,
+      before: M('v17-tab-before.webp'),
+      after: M('v17-tab-after.webp'),
+      title: {
+        en: 'Flags & Live Ping in Tab Roster',
+        'zh-HK': 'Tab 房間名單：國旗與即時 Ping',
+        'zh-TW': 'Tab 房間名單：國旗與即時 Ping',
+        'zh-CN': 'Tab 房间名单：国旗与实时 Ping',
+        ja: 'Tab一覧：国旗 & リアルタイムPing',
+        ko: 'Tab 목록: 국기 및 실시간 핑',
+        th: 'ตาราง Tab: ธงชาติและค่า Ping สด'
+      },
+      caption: {
+        en: 'See every pilot’s region flag beside their name plus color-coded latency bars right in the room scoreboard.',
+        'zh-HK': '每位機師名左邊新增地區國旗，並加入 FPS 式三格色碼延遲欄。',
+        'zh-TW': '每位機師名稱左側新增地區國旗，並加入 FPS 式三格色碼延遲欄位。',
+        'zh-CN': '每位机师名称左侧新增地区国旗，并加入 FPS 式三格色码延迟栏。',
+        ja: 'プレイヤー名の横に地域国旗と色分けされたリアルタイムPingバーを追加。',
+        ko: '파일럿 이름 옆에 지역 국기와 색상별 지연 시간(Ping) 막대가 표시됩니다.',
+        th: 'แสดงธงภูมิภาคข้างชื่อนักบินพร้อมแถบสีค่า Ping แบบเรียลไทม์ในตารางห้อง'
+      }
+    },
+    {
+      id: 'v17-comm-wheel',
+      kind: 'single',
+      src: M('v17-comm-wheel.webp'),
+      tag: {
+        en: 'NEW · C KEY',
+        'zh-HK': '新功能 · C 鍵',
+        'zh-TW': '新功能 · C 鍵',
+        'zh-CN': '新功能 · C 键',
+        ja: '新機能 · Cキー',
+        ko: '신기능 · C 키',
+        th: 'ใหม่ · ปุ่ม C'
+      },
+      title: {
+        en: '8-Way Comm Wheel & Room Chat (Enter)',
+        'zh-HK': '8 向動作輪盤 (C) & 房間聊天 (Enter)',
+        'zh-TW': '8 向動作輪盤 (C) & 房間聊天 (Enter)',
+        'zh-CN': '8 向动作轮盘 (C) & 房间聊天 (Enter)',
+        ja: '8方向コミュホイール (C) & ルームチャット (Enter)',
+        ko: '8방향 소통 휠 (C) & 방 채팅 (Enter)',
+        th: 'วงล้อคำสั่ง 8 ทิศ (C) และแชทห้อง (Enter)'
+      },
+      caption: {
+        en: 'Hold C to trigger Hello, Thanks, Ultimate %, Group Up, or Salute with 3D wave animations and overhead chat bubbles.',
+        'zh-HK': '長按 C 彈出 8 向溝通輪盤，觸發 3D 揮手／敬禮動作、機體頭頂氣泡同聊天廣播。',
+        'zh-TW': '長按 C 叫出 8 向溝通輪盤，觸發 3D 揮手／敬禮動作、機體頭頂氣泡與聊天廣播。',
+        'zh-CN': '长按 C 呼出 8 向沟通轮盘，触发 3D 挥手／敬礼动作、机体头顶气泡与聊天广播。',
+        ja: 'C長押しで挨拶・感謝・ウルト%などを送信。3Dの挙手・敬礼モーションと頭上吹き出しが連動。',
+        ko: 'C를 길게 눌러 인사·감사·궁극기 % 등을 보내고 3D 손인사/경례 모션과 말풍선을 띄우세요.',
+        th: 'กด C ค้างเพื่อส่งข้อความทักทาย ขอบคุณ หรือ % อัลติ พร้อมแอนิเมชันโบกมือ/ทำความเคารพ 3 มิติ'
+      }
+    }
+  ]),
+  '2026-12-20-sniper-i18n': Object.freeze([
+    {
+      id: 'v16-sniper-scope',
+      kind: 'compare',
+      slider: true,
+      before: M('v16-sniper-before.webp'),
+      after: M('v16-sniper-8x-after.webp'),
+      title: {
+        en: 'Weapon 5 + Hold RMB → Optical Sniper Scope',
+        'zh-HK': 'Weapon 5 長按 RMB：光學狙擊鏡對比',
+        'zh-TW': 'Weapon 5 按住 RMB：光學狙擊鏡對比',
+        'zh-CN': 'Weapon 5 长按 RMB：光学狙击镜对比',
+        ja: '武装5＋右クリック長押し：光学スナイパースコープ',
+        ko: '무장 5 + 우클릭 홀드: 광학 저격 스코프',
+        th: 'อาวุธ 5 + กด RMB ค้าง: กล้องสไนเปอร์ออปติคอล'
+      },
+      caption: {
+        en: 'Before: no optical zoom on Weapon 5. After: crystal-clear 2×–16× glass scope with gold 100% charge ring and STEALTH indicator.',
+        'zh-HK': '更新前：合體長槍右鍵冇放大鏡。更新後：2×–16× 玻璃狙擊鏡、金色滿蓄圈同 STEALTH 潛行提示。',
+        'zh-TW': '更新前：合體長槍右鍵沒有放大鏡。更新後：2×–16× 玻璃狙擊鏡、金色滿蓄環與 STEALTH 潛行提示。',
+        'zh-CN': '更新前：合体长枪右键无放大镜。更新后：2×–16× 玻璃狙击镜、金色满蓄环与 STEALTH 潜行提示。',
+        ja: '改善前：ズームなし。改善後：2×〜16×の光学スコープ、金色100%チャージリング、STEALTH表示を搭載。',
+        ko: '이전: 줌 기능 없음. 이후: 2×~16× 광학 스코프, 금색 100% 차지 링, STEALTH 표시 지원.',
+        th: 'ก่อนหน้า: ไม่มีกล้องซูม หลังอัปเดต: กล้องซูม 2×–16× พร้อมวงชาร์จสีทอง 100% และสถานะ STEALTH'
+      }
+    },
+    {
+      id: 'v16-sniper-fire',
+      kind: 'single',
+      src: M('v16-sniper-16x-fire.webp'),
+      tag: {
+        en: '16× FULL ZOOM',
+        'zh-HK': '16× 極限變焦',
+        'zh-TW': '16× 極限變焦',
+        'zh-CN': '16× 极限变焦',
+        ja: '16倍フルズーム',
+        ko: '16배 최대 줌',
+        th: 'ซูมเต็ม 16×'
+      },
+      title: {
+        en: '16× Cross-Harbour Shot & Beam Trail Reveal',
+        'zh-HK': '16× 跨海射穿大廈與光束暴露',
+        'zh-TW': '16× 跨海穿透與光束暴露',
+        'zh-CN': '16× 跨海穿透与光束暴露',
+        ja: '16倍長距離射撃 & 軌跡ビーム露出',
+        ko: '16배 초장거리 사격 및 빔 궤적 노출',
+        th: 'ยิงข้ามฝั่ง 16× และลำแสงเผยตำแหน่ง'
+      },
+      caption: {
+        en: 'Full-zoom shot punches straight through towers 671 m away and leaves a glowing beam trail that briefly reveals your perch.',
+        'zh-HK': '16× 滿蓄一槍直穿 671 米外大廈，空中留低筆直光柱兼觸發 EXPOSED 提示，考驗打一槍換一個點。',
+        'zh-TW': '16× 滿蓄一擊貫穿 671 公尺外大樓，空中留下筆直光柱並觸發 EXPOSED 提示，考驗換點走位。',
+        'zh-CN': '16× 满蓄一枪贯穿 671 米外大楼，空中留下笔直光柱并触发 EXPOSED 提示，考验打一枪换一个点。',
+        ja: '16倍フルチャージ弾が671m先のビルを貫通。直線ビームの軌跡が残って位置が露出するため、射撃後の移動がカギ。',
+        ko: '16배 풀 차지 샷이 671m 밖 빌딩을 관통하며, 직선 빔 궤적이 남아 사격 후 즉시 이동해야 합니다.',
+        th: 'ยิงซูม 16× ทะลุตึกไกล 671 ม. ทิ้งลำแสงตรงและขึ้นสถานะ EXPOSED ให้รีบย้ายตำแหน่งทันที'
+      }
+    }
+  ]),
+  '2026-12-20-collapse-physics': Object.freeze([
+    {
+      id: 'v15-collapse-dense',
+      kind: 'compare',
+      slider: true,
+      before: M('v15-collapse-before.webp'),
+      after: M('v15-collapse-after.webp'),
+      title: {
+        en: 'Dense Central Collapse — No Mid-Air Vanishing',
+        'zh-HK': '密集區大樓倒塌：修復凌空壓扁與消失',
+        'zh-TW': '密集區大樓崩塌：修復凌空消失',
+        'zh-CN': '密集区大楼倒塌：修复凌空消失',
+        ja: '密集地のビル崩壊：空中消滅を完全修正',
+        ko: '도심 밀집 구역 붕괴: 공중 소멸 수정',
+        th: 'ตึกถล่มโซนแออัด: แก้ปัญหาหายกลางอากาศ'
+      },
+      caption: {
+        en: 'Before: mid-floors vanished into thin air near neighboring roofs. After: intact tower leans under 1G torque and slams the roadway.',
+        'zh-HK': '更新前：傾斜掂到隔離高樓會半空蒸發剩藍塊。更新後：整棟保持實景質感按 1G 重力倒落天橋捲起塵暴。',
+        'zh-TW': '更新前：傾斜碰到鄰棟時中層會在半空消失。更新後：整棟保留實景質感依 1G 重力砸落道路捲起塵暴。',
+        'zh-CN': '更新前：倾斜碰到邻楼时中层会在半空消失。更新后：整栋保留实景质感按 1G 重力砸落道路卷起尘暴。',
+        ja: '改善前：隣ビル付近で中層階が消滅。改善後：実景テクスチャを保ったまま1Gトルクで道路へ倒壊します。',
+        ko: '이전: 옆 건물에 닿으면 중간층이 공중에서 사라짐. 이후: 실제 외벽 그대로 1G 중력으로 도로에 쓰러집니다.',
+        th: 'ก่อนหน้า: ชั้นกลางหายวับกลางอากาศ หลังอัปเดต: ถล่มลงถนนทั้งหลังด้วยแรงโน้มถ่วง 1G พร้อมกลุ่มฝุ่น'
+      }
+    },
+    {
+      id: 'v15-ifc-topple',
+      kind: 'single',
+      src: M('v15-ifc-topple.webp'),
+      tag: {
+        en: '1G PHYSICS',
+        'zh-HK': '1G 真實重力',
+        'zh-TW': '1G 真實重力',
+        'zh-CN': '1G 真实重力',
+        ja: '1G物理演算',
+        ko: '1G 중력 물리',
+        th: 'ฟิสิกส์ 1G'
+      },
+      title: {
+        en: 'Two IFC 5-Second Phased Topple',
+        'zh-HK': '國金二期 ~5 秒 4 階段傾倒實拍',
+        'zh-TW': '國金二期約 5 秒 4 階段傾倒',
+        'zh-CN': '国金二期约 5 秒 4 阶段倾倒',
+        ja: 'Two IFC 約5秒の4段階倒壊シーン',
+        ko: 'Two IFC 약 5초 4단계 전도 장면',
+        th: 'ฉาก Two IFC ถล่ม 4 ระยะใช้เวลา ~5 วินาที'
+      },
+      caption: {
+        en: 'Upward fracture wave, realistic ~5-second gravity acceleration, and rolling waterfront dust clouds across up to 6 falling towers.',
+        'zh-HK': '由底向上逐層斷裂、充滿重量感嘅傾側加速與漫天塵雲，支援最多 6 棟摩天樓同時倒塌。',
+        'zh-TW': '由底向上逐層斷裂、具重量感的傾倒加速與塵雲擴散，最多支援 6 棟高樓同時崩塌。',
+        'zh-CN': '由底向上逐层断裂、富有重量感的倾倒加速与尘云扩散，最多支持 6 栋高楼同时倒塌。',
+        ja: '下層からの破断波と重厚な加速転倒、砂塵の広がりまで再現。最大6棟の同時倒壊に対応。',
+        ko: '아래에서 위로 퍼지는 파단파와 묵직한 전도 가속, 먼지 구름까지 최대 6채 동시 붕괴 지원.',
+        th: 'แตกไล่ชั้นจากล่างขึ้นบน ล้มอย่างมีน้ำหนักพร้อมกลุ่มฝุ่นริมอ่าว รองรับสูงสุด 6 ตึกพร้อมกัน'
+      }
+    }
+  ]),
+  '2026-12-20-open-world-lobby': Object.freeze([
+    {
+      id: 'v14-hangar-pvp',
+      kind: 'compare',
+      slider: true,
+      before: M('v14-hangar-before.webp'),
+      after: M('v14-hangar-after.webp'),
+      title: {
+        en: 'Hangar Default: 100-Pilot PvP + Peaceful Toggle',
+        'zh-HK': '機庫升級：預設百人混戰 PvP + 雙模式開關',
+        'zh-TW': '機庫升級：預設百人混戰 PvP + 雙模式開關',
+        'zh-CN': '机库升级：默认百人混战 PvP + 双模式开关',
+        ja: '格納庫刷新：100人PvPデフォルト & 平和切替',
+        ko: '격납고 개편: 100인 PvP 기본 & 평화 전환',
+        th: 'หน้าโรงเก็บใหม่: PvP 100 คน + สลับโหมดสงบ'
+      },
+      caption: {
+        en: 'Before: Peaceful hidden in a dropdown. After: instant red PvP / blue Peaceful toggle plus a live room strip right below Play.',
+        'zh-HK': '更新前：睇唔到邊間房有人。更新後：紅橙 PvP／冰藍和平一撳即換，下面直顯實時在線房數與人數。',
+        'zh-TW': '更新前：看不到活躍房間。更新後：紅橙 PvP／冰藍和平一鍵切換，下方直顯即時房間與人數。',
+        'zh-CN': '更新前：看不到活跃房间。更新后：红橙 PvP／冰蓝和平一键切换，下方直显实时房间与人数。',
+        ja: '改善前：平和飛行がデフォルトで部屋数不明。改善後：PvP/平和を即切替でき、Play下にリアルタイム部屋帯を表示。',
+        ko: '이전: 방 현황 확인 불가. 이후: PvP/평화 즉시 전환 및 Play 아래 실시간 방 현황 바 표시.',
+        th: 'ก่อนหน้า: ไม่เห็นห้องที่เปิดอยู่ หลังอัปเดต: สลับ PvP/สงบได้ทันทีพร้อมแถบห้องสดใต้ปุ่ม Play'
+      }
+    },
+    {
+      id: 'v14-lobby-modal',
+      kind: 'single',
+      src: M('v14-lobby-dark.webp'),
+      tag: {
+        en: 'LIVE LOBBY',
+        'zh-HK': '實時大廳',
+        'zh-TW': '即時大廳',
+        'zh-CN': '实时大厅',
+        ja: 'ライブ・ロビー',
+        ko: '실시간 로비',
+        th: 'ล็อบบี้ห้องสด'
+      },
+      title: {
+        en: 'Player Game Lobby with Occupancy & Damage %',
+        'zh-HK': '玩家遊戲大廳：人數條與城市破壞度',
+        'zh-TW': '玩家遊戲大廳：人數條與城市破壞度',
+        'zh-CN': '玩家游戏大厅：人数条与城市破坏度',
+        ja: '人数バー・破壊率が見えるゲームロビー',
+        ko: '인원 게이지와 파괴율이 보이는 게임 로비',
+        th: 'ล็อบบี้ดูหลอดคนและ % ความเสียหายของเมือง'
+      },
+      caption: {
+        en: 'Filter by mode or region, see live pilot counts and city damage %, jump straight into any room, or host a private friend room.',
+        'zh-HK': '支援按模式與地區篩選、直睇各房人數同破壞度，一撳直接入指定公開房或開私人朋友房。',
+        'zh-TW': '可依模式與地區篩選、直看各房人數與破壞度，一鍵進入指定公開房或建立私人好友房。',
+        'zh-CN': '支持按模式与地区筛选、直看各房人数与破坏度，一键进入指定公开房或创建私人好友房。',
+        ja: 'モード・地域で絞り込み、各部屋の人数と都市破壊率を見て好きな部屋へ即合流可能。',
+        ko: '모드/지역 필터로 방 인원과 도시 파괴율을 확인하고 바로 입장하거나 비공개 방을 만들 수 있습니다.',
+        th: 'กรองโหมดและภูมิภาค ดูจำนวนคนกับ % ความเสียหาย แล้วกดเข้าห้องหรือสร้างห้องส่วนตัวได้เลย'
+      }
+    }
+  ]),
+  '2026-12-20-mobile-smoothness': Object.freeze([
+    {
+      id: 'v13-mobile-pair',
+      kind: 'pair',
+      portrait: true,
+      left: M('v13-mobile-hangar.webp'),
+      right: M('v13-mobile-flight.webp'),
+      leftLabel: {
+        en: '390px Mobile Hangar',
+        'zh-HK': '390px 手機機庫',
+        'zh-TW': '390px 手機機庫',
+        'zh-CN': '390px 手机机库',
+        ja: '390px モバイル格納庫',
+        ko: '390px 모바일 격납고',
+        th: 'โรงเก็บมือถือ 390px'
+      },
+      rightLabel: {
+        en: 'Smooth Solo Flight',
+        'zh-HK': '流暢單人飛維港',
+        'zh-TW': '流暢單人飛維港',
+        'zh-CN': '流畅单人飞维港',
+        ja: '快適なソロ飛行',
+        ko: '쾌적한 솔로 비행',
+        th: 'บินเดี่ยวลื่นไหล'
+      },
+      title: {
+        en: 'Phone-First Touch Layout & Lighter Graphics',
+        'zh-HK': '手機直度零溢出與輕量流暢渲染',
+        'zh-TW': '手機直式零溢出與輕量流暢渲染',
+        'zh-CN': '手机竖屏零溢出与轻量流畅渲染',
+        ja: 'スマホ縦画面最適化 & 軽量レンダリング',
+        ko: '모바일 세로 최적화 & 경량 렌더링',
+        th: 'หน้าจอมือถือไม่ล้นจอและเรนเดอร์เบาขึ้น'
+      },
+      caption: {
+        en: 'Lower memory footprint, zero mid-flight quality-drop stutters, and automatic Safe Mode recovery — desktop stays full detail.',
+        'zh-HK': '減低顯示記憶體負擔、消除降質凍結並支援自動安全模式復原；桌面版繼續保持最高畫質。',
+        'zh-TW': '降低顯示記憶體負擔、減少降質停頓並支援安全模式復原；桌機版維持最高畫質。',
+        'zh-CN': '降低显存负担、消除降质停顿并支持安全模式恢复；桌面端维持最高画质。',
+        ja: 'メモリ負荷を下げ、画質低下時の引っかかりを解消。GPUリセット時は自動でセーフモード復旧します。',
+        ko: '메모리 부담을 줄이고 품질 전환 끊김을 해소했으며, 리셋 시 자동으로 안전 모드로 복구됩니다.',
+        th: 'กินหน่วยความจำน้อยลง ลดอาการสะดุดตอนปรับคุณภาพ และเข้า Safe Mode อัตโนมัติหากกราฟิกรีเซ็ต'
+      }
+    }
+  ]),
+  '2026-12-19-arsenal-hud': Object.freeze([
+    {
+      id: 'v12-dragoon-wol',
+      kind: 'compare',
+      slider: true,
+      before: M('v12-dragoon-before.webp'),
+      after: M('v12-dragoon-after.webp'),
+      title: {
+        en: 'Wings of Light & Instant DRAGOON Fire',
+        'zh-HK': '光之翼同步點亮 · 龍騎兵零延遲開火',
+        'zh-TW': '光之翼同步點亮 · 龍騎兵零延遲開火',
+        'zh-CN': '光之翼同步点亮 · 龙骑兵零延迟开火',
+        ja: '光の翼点灯 & ドラグーン即発射',
+        ko: '빛의 날개 점등 & 드라군 즉시 발사',
+        th: 'ปีกแสงติดพร้อมดรากูนยิงไร้ดีเลย์'
+      },
+      caption: {
+        en: 'Before: dark folded wings while firing. After: full glowing Wings of Light ignite automatically with 8 forward-aiming pods.',
+        'zh-HK': '更新前：出龍騎兵時光之翼未亮。更新後：切換即亮起全開光之翼與 8 炮前傾瞄準陣列。',
+        'zh-TW': '更新前：展開龍騎兵時光之翼未亮。更新後：切換即亮起光之翼與 8 砲前傾瞄準陣列。',
+        'zh-CN': '更新前：展开龙骑兵时光之翼未亮。更新后：切换即亮起光之翼与 8 炮前倾瞄准阵列。',
+        ja: '改善前：ドラグーン展開時も翼が暗いまま。改善後：光の翼が自動点灯し8基が前方を向いて即発射。',
+        ko: '이전: 드라군 전개 시 날개가 어두움. 이후: 빛의 날개가 즉시 점등되고 8기가 전방을 향해 발사.',
+        th: 'ก่อนหน้า: ปีกแสงไม่สว่าง หลังอัปเดต: ปีกแสงติดอัตโนมัติพร้อมดรากูน 8 พ็อดเล็งตรงไปข้างหน้า'
+      }
+    },
+    {
+      id: 'v12-fullburst-1p',
+      kind: 'compare',
+      slider: true,
+      before: M('v12-rifles-before.webp'),
+      after: M('v12-fullburst-1p-after.webp'),
+      title: {
+        en: '1st-Person Rifles → 13-Barrel Full Burst (Q)',
+        'zh-HK': '第一人稱雙步槍 → 13 砲真全彈齊射 (Q)',
+        'zh-TW': '第一人稱雙步槍 → 13 砲真全彈齊射 (Q)',
+        'zh-CN': '第一人称双步枪 → 13 炮真全弹齐射 (Q)',
+        ja: '1人称 2挺ライフル → 13門フルバースト (Q)',
+        ko: '1인칭 트윈 라이플 → 13문 풀 버스트 (Q)',
+        th: 'ไรเฟิลคู่ → ฟูลเบิร์สต์ 13 กระบอก (Q)'
+      },
+      caption: {
+        en: 'All 8 DRAGOON pods + 2 Twin Rifles + 2 Hip Railguns + 1 Chest Cannon converge dead-straight on your reticle.',
+        'zh-HK': '8 隻龍騎兵＋雙步槍＋雙腰砲＋胸砲全部同步筆直匯聚去正中準星。',
+        'zh-TW': '8 枚龍騎兵＋雙步槍＋雙腰砲＋胸砲全部同步筆直匯聚至中央準星。',
+        'zh-CN': '8 枚龙骑兵＋双步枪＋双腰炮＋胸炮全部同步笔直汇聚至中央准星。',
+        ja: 'ドラグーン8基＋ライフル2＋腰レールガン2＋胸砲1が照準へ真っ直ぐ同時収束。',
+        ko: '드라군 8기 + 라이플 2 + 허리 레일건 2 + 흉부 포 1이 조준점으로 동시에 직선 수렴.',
+        th: 'ดรากูน 8 + ไรเฟิล 2 + เรลกันเอว 2 + ปืนอก 1 รวมลำแสงตรงเข้ากลางเป้าพร้อมกัน'
+      }
+    },
+    {
+      id: 'v12-railguns',
+      kind: 'single',
+      src: M('v12-railguns-after.webp'),
+      tag: {
+        en: 'XIPHIAS 3',
+        'zh-HK': '旗魚 3 式',
+        'zh-TW': '旗魚 3 式',
+        'zh-CN': '旗鱼 3 式',
+        ja: 'クスィフィアス3',
+        ko: '크시피어스 3',
+        th: 'ซิเฟียส 3'
+      },
+      title: {
+        en: 'Dead-Straight Hip Railguns with Shockwave Rings',
+        'zh-HK': '筆直滑軌磁軌腰砲與音爆衝擊波環',
+        'zh-TW': '筆直滑軌磁軌腰砲與音爆衝擊波環',
+        'zh-CN': '笔直滑轨磁轨腰炮与音爆冲击波环',
+        ja: '直線レールガン & 電磁アーク・衝撃波リング',
+        ko: '직선 레일건 & 전기 아크·충격파 링',
+        th: 'เรลกันเอวเส้นตรงพร้อมวงคลื่นกระแทกโซนิก'
+      },
+      caption: {
+        en: 'Straight barrel recoil at every aim angle, paired with electric arcs and sonic shockwave rings.',
+        'zh-HK': '任何瞄準角度都筆直唔彎，配前管滑出上膛感、電磁火花與音爆環。',
+        'zh-TW': '任何瞄準角度皆保持筆直，搭配滑軌上膛、電磁火花與音爆環。',
+        'zh-CN': '任何瞄准角度都保持笔直，搭配滑轨上膛、电磁火花与音爆环。',
+        ja: 'どんな角度でも曲がらない直線弾道。電磁アークと音速衝撃波リングを完備。',
+        ko: '어떤 각도에서도 휘지 않는 직선 궤적과 전기 아크, 음속 충격파 링 구현.',
+        th: 'ยิงตรงทุกมุมมองพร้อมประกายไฟฟ้าและวงคลื่นกระแทกโซนิกสุดสะใจ'
+      }
+    }
+  ])
+})
+
+function pick(map, locale) {
+  return map[locale] ?? map.en
+}
+
+export function resolveReleaseMedia(releaseId, rawLocale = 'en') {
+  const locale = normalizeLocale(rawLocale) || 'en'
+  const items = RELEASE_MEDIA[releaseId]
+  if (!items) return []
+  return items.map(item => {
+    const base = {
+      id: item.id,
+      kind: item.kind,
+      title: pick(item.title, locale),
+      caption: pick(item.caption, locale)
+    }
+    if (item.kind === 'compare') {
+      return { ...base, before: item.before, after: item.after, slider: item.slider !== false }
+    }
+    if (item.kind === 'pair') {
+      return {
+        ...base,
+        portrait: Boolean(item.portrait),
+        left: item.left,
+        right: item.right,
+        leftLabel: pick(item.leftLabel, locale),
+        rightLabel: pick(item.rightLabel, locale)
+      }
+    }
+    return { ...base, src: item.src, tag: pick(item.tag, locale) }
+  })
+}
+
+export function allMediaAssetPaths() {
+  const paths = new Set()
+  for (const items of Object.values(RELEASE_MEDIA)) {
+    for (const item of items) {
+      if (item.before) paths.add(item.before)
+      if (item.after) paths.add(item.after)
+      if (item.left) paths.add(item.left)
+      if (item.right) paths.add(item.right)
+      if (item.src) paths.add(item.src)
+    }
+  }
+  return [...paths].sort()
+}

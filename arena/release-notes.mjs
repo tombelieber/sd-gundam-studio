@@ -1,4 +1,5 @@
 import { SUPPORTED_LOCALES, normalizeLocale } from './locale.mjs'
+import { resolveReleaseMedia } from './release-notes-media.mjs'
 
 export const RELEASE_NOTES_STORAGE_KEY = 'sdgundam.whatsNewSeen'
 export const RELEASE_NOTES_PATH = '/updates'
@@ -146,62 +147,62 @@ export const RELEASE_NOTES = Object.freeze([
     highlights: {
       en: [
         'Optical 4-step zoom (2× / 4× / 8× / 16×) on mouse wheel with automatic FOV-matched aim sensitivity.',
-        '1.0s 3-stage charge scales from 110 to 240 body damage and delivers a 420-damage critical core hit, with rising charge audio and metallic crit chime.',
-        'Stealth vs. counterplay: holding steady behind cover shrinks enemy radar detection, while every shot leaves a razor-straight 2.0s beam trail and reveals you for 4.0s.',
+        '1.0s 3-stage charge scales from 95 to 210 body damage and delivers a 340-damage critical core hit (leaving a 420 HP rival on a sliver of 80 HP), with rising charge audio and metallic crit chime.',
+        'Stealth vs. counterplay: holding steady behind cover shrinks enemy radar detection, while every shot leaves a razor-straight 2.8s beam trail and reveals you for 4.5s.',
         'Original third-person hip-fire on Weapon 5 stays 100% intact when not holding right-click — all other 9 weapons keep standard lock-on.',
         'Switch anytime between English, 繁體中文（香港）, 繁體中文（台灣）, 简体中文, 日本語, 한국어, and ภาษาไทย (auto-detected on first visit).'
       ],
       'zh-HK': [
         '滾輪 4 段光學變焦（2× / 4× / 8× / 16×），瞄準靈敏度自動跟隨縮放等比微調，遠距離一樣穩陣。',
-        '1.0 秒三段蓄力：身體傷害由 110 升至 240，滿蓄核心暴擊高達 420 一槍秒殺，配升頻蓄力聲同清脆暴擊叮聲。',
-        '潛行伏擊與反制：低速開鏡時敵方偵測距離大幅縮細；一開火即喺空中留低 2.0 秒筆直光柱並暴露位置 4.0 秒，逼狙擊手即刻轉點。',
+        '1.0 秒三段蓄力：身體傷害由 95 升至 210，滿蓄核心暴擊高達 340（令 420 HP 敵機只剩 80 HP 殘血），配升頻蓄力聲同清脆暴擊叮聲。',
+        '潛行伏擊與反制：低速開鏡時敵方偵測距離大幅縮細；一開火即喺空中留低 2.8 秒筆直光柱並暴露位置 4.5 秒，逼狙擊手即刻轉點。',
         '唔按住右鍵依然完整保留原本第三身合體長槍盲射；其餘 9 件武器照舊維持右鍵鎖定。',
         '支援 7 種語言即時切換（English、繁(港)、繁(台)、简中、日本語、한국어、ไทย），初次進入會自動跟隨瀏覽器語言。'
       ],
       'zh-TW': [
         '滾輪 4 段光學變焦（2× / 4× / 8× / 16×），瞄準靈敏度隨縮放自動等比調整，超遠距鎖定依然滑順。',
-        '1.0 秒三段蓄力：身體傷害從 110 升至 240，滿蓄核心暴擊高達 420 一擊致命，搭配升頻蓄力音與清脆暴擊提示音。',
-        '潛行伏擊與反制：低速開鏡時大幅縮小敵方雷達偵測範圍；開火瞬間會留下 2.0 秒筆直光柱並暴露位置 4.0 秒，考驗走位換點。',
+        '1.0 秒三段蓄力：身體傷害從 95 升至 210，滿蓄核心暴擊高達 340（讓 420 HP 敵機僅剩 80 HP 殘血），搭配升頻蓄力音與清脆暴擊提示音。',
+        '潛行伏擊與反制：低速開鏡時大幅縮小敵方雷達偵測範圍；開火瞬間會留下 2.8 秒筆直光柱並暴露位置 4.5 秒，考驗走位換點。',
         '不按住右鍵時完整保留原本第三人稱合體長槍射擊手感；其餘 9 件武裝維持右鍵鎖定。',
         '支援 7 種語言即時切換（English、繁(港)、繁(台)、简中、日本語、한국어、ไทย），首次開啟自動偵測瀏覽器語言。'
       ],
       'zh-CN': [
         '滚轮 4 段光学变焦（2× / 4× / 8× / 16×），瞄准灵敏度随缩放自动等比调整，超远距瞄准依然稳定。',
-        '1.0 秒三段蓄力：身体伤害从 110 升至 240，满蓄核心暴击高达 420 一击必杀，配合升频蓄力音与清脆暴击叮声。',
-        '潜行伏击与反制：低速开镜大幅缩小敌方雷达侦测距离；开火后留下 2.0 秒笔直光束轨迹并暴露位置 4.0 秒，鼓励打一枪换一个点。',
+        '1.0 秒三段蓄力：身体伤害从 95 升至 210，满蓄核心暴击高达 340（让 420 HP 敌机仅剩 80 HP 残血），配合升频蓄力音与清脆暴击叮声。',
+        '潜行伏击与反制：低速开镜大幅缩小敌方雷达侦测距离；开火后留下 2.8 秒笔直光束轨迹并暴露位置 4.5 秒，鼓励打一枪换一个点。',
         '不按住右键时完整保留原有第三人称合体长枪射击手感；其余 9 件武装照常使用右键锁定。',
         '支持 7 种语言即时切换（English、繁(港)、繁(台)、简中、日本語、한국어、ไทย），首次访问自动匹配浏览器语言。'
       ],
       ja: [
         'ホイールで4段階ズーム（2× / 4× / 8× / 16×）。倍率に応じてAIM感度を自動補正。',
-        '1.0秒の3段階チャージで胴体110〜240、最大クリティカルは420ダメージの一撃必殺。昇音チャージSE＆ヒット音付き。',
-        'ステルス＆カウンター：静止狙撃中は敵レーダー探知範囲が縮小。発射すると2.0秒間直線ビームの軌跡が残り、4.0秒間位置が露出します。',
+        '1.0秒の3段階チャージで胴体95〜210、最大クリティカルは340ダメージ（HP420の敵を残り80まで削る）。昇音チャージSE＆ヒット音付き。',
+        'ステルス＆カウンター：静止狙撃中は敵レーダー探知範囲が縮小。発射すると2.8秒間直線ビームの軌跡が残り、4.5秒間位置が露出します。',
         '右クリックを押さない通常腰だめ射撃もそのまま維持。他9武装の右クリックロックオンは変更なし。',
         '英語・繁體中文(香港/台湾)・簡体中文・日本語・한국어・ไทยの7言語をいつでも切替可能。'
       ],
       ko: [
         '마우스 휠 4단계 광학 줌(2× / 4× / 8× / 16×) 및 배율 연동 감도 자동 보정.',
-        '1.0초 3단계 차지로 몸통 110→240, 풀 차지 코어 치명타 420 데미지 한 방 격파! 상승 차지음과 명쾌한 치명타 효과음 포함.',
-        '은신과 반격: 저속 조준 중 적 탐지 범위 축소. 발사 시 2.0초 직선 빔 궤적이 남고 4.0초 동안 위치가 노출됩니다.',
+        '1.0초 3단계 차지로 몸통 95→210, 풀 차지 코어 치명타 340 데미지(HP 420 적을 80으로 제압). 상승 차지음과 명쾌한 치명타 효과음 포함.',
+        '은신과 반격: 저속 조준 중 적 탐지 범위 축소. 발사 시 2.8초 직선 빔 궤적이 남고 4.5초 동안 위치가 노출됩니다.',
         '우클릭을 누르지 않으면 기존 3인칭 롱 라이플 사격 그대로 사용 가능하며, 나머지 9개 무장은 기존 락온을 유지합니다.',
         '영어, 번체(홍콩/대만), 간체, 일본어, 한국어, 태국어 등 7개 언어를 언제든 전환할 수 있습니다.'
       ],
       th: [
         'ซูม 4 ระดับด้วยล้อเมาส์ (2× / 4× / 8× / 16×) ปรับความไวเมาส์ตามระยะซูมให้อัตโนมัติ',
-        'ชาร์จ 3 ระดับใน 1.0 วินาที ทำดาเมจลำตัว 110→240 และคริติคอล 420 ดาเมจปิดฉากในนัดเดียว พร้อมเสียงชาร์จและเสียงคริติคอล',
-        'ซ่อนตัวและแก้ทาง: เล็งนิ่งๆ ลดระยะตรวจจับของศัตรู แต่เมื่อยิงจะทิ้งลำแสงตรง 2.0 วิ และเปิดเผยตำแหน่ง 4.0 วิ',
+        'ชาร์จ 3 ระดับใน 1.0 วินาที ทำดาเมจลำตัว 95→210 และคริติคอล 340 ดาเมจ (เหลือ HP ศัตรูแค่ 80 จาก 420) พร้อมเสียงชาร์จและเสียงคริติคอล',
+        'ซ่อนตัวและแก้ทาง: เล็งนิ่งๆ ลดระยะตรวจจับของศัตรู แต่เมื่อยิงจะทิ้งลำแสงตรง 2.8 วิ และเปิดเผยตำแหน่ง 4.5 วิ',
         'ยิงแบบไม่กดคลิกขวาได้เหมือนเดิมทุกประการ ส่วนอาวุธอื่นอีก 9 ชิ้นยังคงใช้ระบบล็อกเป้าหมายตามปกติ',
         'สลับได้ครบ 7 ภาษา: อังกฤษ, จีนตัวเต็ม (ฮ่องกง/ไต้หวัน), จีนตัวย่อ, ญี่ปุ่น, เกาหลี และไทย'
       ]
     },
     tip: {
-      en: { keys: ['5', 'Hold RMB', 'Wheel'], text: 'Press 5 (or Bank B → 1), hold RMB to open the scope, scroll to 16×, wait for the gold 100% ring (420 crit), fire, then boost to new cover before EXPOSED ends.' },
-      'zh-HK': { keys: ['5', '長按 RMB', '滾輪'], text: '撳 5 揀合體長槍，長按滑鼠右鍵開鏡並滾輪推到 16×，等準星變金 100% 一槍 420 暴擊，開火後趁「已暴露」完之前即刻加速換掩體！' },
-      'zh-TW': { keys: ['5', '按住 RMB', '滾輪'], text: '按 5 切換合體長槍，按住右鍵開鏡並滾輪拉到 16×，等準星變金 100% 轟出 420 暴擊，開火後趁暴露結束前立刻加速轉移掩體！' },
-      'zh-CN': { keys: ['5', '长按 RMB', '滚轮'], text: '按 5 切换合体长枪，长按右键开镜并用滚轮拉至 16×，等准星变金 100% 打出 420 暴击，开火后趁暴露结束前立刻加速换点！' },
-      ja: { keys: ['5', 'RMB長押し', 'ホイール'], text: '「5」でロングライフルを選択し、右クリック長押し＋ホイールで16×へ。金色100%で420クリティカルを放ち、露出が終わる前にすぐブースト移動！' },
-      ko: { keys: ['5', 'RMB 홀드', '휠'], text: '5번으로 롱 라이플을 선택하고 우클릭 홀드 + 휠로 16× 확대! 금색 100%에서 420 치명타를 쏘고 노출이 끝나기 전에 즉시 이동하세요.' },
-      th: { keys: ['5', 'กด RMB ค้าง', 'ล้อเมาส์'], text: 'กด 5 เลือกปืนยาว กดคลิกขวาค้างแล้วเลื่อนล้อเมาส์ไปที่ 16× รอวงแหวนสีทอง 100% ยิงคริติคอล 420 แล้วรีบบูสต์ย้ายตำแหน่งทันที!' }
+      en: { keys: ['5', 'Hold RMB', 'Wheel'], text: 'Press 5 (or Bank B → 1), hold RMB to open the scope, scroll to 16×, wait for the gold 100% ring (340 crit), fire, then boost to new cover before EXPOSED ends.' },
+      'zh-HK': { keys: ['5', '長按 RMB', '滾輪'], text: '撳 5 揀合體長槍，長按滑鼠右鍵開鏡並滾輪推到 16×，等準星變金 100% 一槍 340 破甲暴擊，開火後趁「已暴露」完之前即刻加速換掩體！' },
+      'zh-TW': { keys: ['5', '按住 RMB', '滾輪'], text: '按 5 切換合體長槍，按住右鍵開鏡並滾輪拉到 16×，等準星變金 100% 轟出 340 破甲暴擊，開火後趁暴露結束前立刻加速轉移掩體！' },
+      'zh-CN': { keys: ['5', '长按 RMB', '滚轮'], text: '按 5 切换合体长枪，长按右键开镜并用滚轮拉至 16×，等准星变金 100% 打出 340 破甲暴击，开火后趁暴露结束前立刻加速换点！' },
+      ja: { keys: ['5', 'RMB長押し', 'ホイール'], text: '「5」でロングライフルを選択し、右クリック長押し＋ホイールで16×へ。金色100%で340クリティカルを放ち、露出が終わる前にすぐブースト移動！' },
+      ko: { keys: ['5', 'RMB 홀드', '휠'], text: '5번으로 롱 라이플을 선택하고 우클릭 홀드 + 휠로 16× 확대! 금색 100%에서 340 치명타를 쏘고 노출이 끝나기 전에 즉시 이동하세요.' },
+      th: { keys: ['5', 'กด RMB ค้าง', 'ล้อเมาส์'], text: 'กด 5 เลือกปืนยาว กดคลิกขวาค้างแล้วเลื่อนล้อเมาส์ไปที่ 16× รอวงแหวนสีทอง 100% ยิงคริติคอล 340 แล้วรีบบูสต์ย้ายตำแหน่งทันที!' }
     }
   },
   {
@@ -577,7 +578,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: "What's New",
     heroEyebrow: 'RELEASE NOTES · VICTORIA HARBOUR',
     heroTitle: "WHAT'S NEW",
-    heroLead: 'Every player-visible upgrade shipped to Strike Freedom, Victoria Harbour destruction, 100-pilot PvP, and mobile smoothness — with practical pilot tips.',
+    heroLead: 'Every player-visible upgrade shipped to Strike Freedom, Victoria Harbour destruction, 100-pilot PvP, and mobile smoothness — with real Before/After screenshots and practical pilot tips.',
     playNow: 'Play Now',
     studioHome: '3D Studio',
     fullPage: 'Open full page ↗',
@@ -590,7 +591,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: 'Quick Combat & Play Tips',
     filters: { all: 'All', combat: 'Combat', physics: 'Physics', multiplayer: 'Multiplayer', performance: 'Performance' },
     footerNote: 'Unofficial fan project · WIP. No copyright infringement intended.',
-    privacy: 'Privacy'
+    privacy: 'Privacy',
+    before: 'Before',
+    after: 'After',
+    sideBySide: 'Side by Side',
+    sliderMode: 'Swipe',
+    moreVisuals: 'More screenshots',
+    hideVisuals: 'Hide extra screenshots',
+    zoomHint: 'Tap to zoom',
+    closeLightbox: 'Close preview'
   },
   'zh-HK': {
     pageTitle: '最新更新 · SD Gundam Studio',
@@ -598,7 +607,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: '最新更新',
     heroEyebrow: '更新日誌 · 維多利亞港',
     heroTitle: '最新更新',
-    heroLead: '整理晒突擊自由武裝、4 階段建築倒塌、百人維港混戰 PvP 同手機流暢度嘅全部玩家有感升級，附實戰操控貼士。',
+    heroLead: '整理晒突擊自由武裝、4 階段建築倒塌、百人維港混戰 PvP 同手機流暢度嘅全部玩家有感升級，附實戰操控貼士同前後對比圖。',
     playNow: '即刻開打',
     studioHome: '3D 展示',
     fullPage: '開啟完整頁面 ↗',
@@ -611,7 +620,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: '快速實戰貼士',
     filters: { all: '全部', combat: '戰鬥武裝', physics: '倒塌物理', multiplayer: '百人連線', performance: '流暢優化' },
     footerNote: '非官方同人作品，製作中，無意侵犯版權。',
-    privacy: '私隱政策'
+    privacy: '私隱政策',
+    before: '更新前',
+    after: '更新後',
+    sideBySide: '左右對比',
+    sliderMode: '拉桿對比',
+    moreVisuals: '更多對比圖',
+    hideVisuals: '收起額外圖片',
+    zoomHint: '點擊放大',
+    closeLightbox: '關閉預覽'
   },
   'zh-TW': {
     pageTitle: '最新更新 · SD Gundam Studio',
@@ -619,7 +636,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: '最新更新',
     heroEyebrow: '更新日誌 · 維多利亞港',
     heroTitle: '最新更新',
-    heroLead: '彙整攻擊自由武裝、4 階段建築崩塌、百人維港混戰 PvP 與手機流暢度等所有玩家有感升級，並附上實戰小技巧。',
+    heroLead: '彙整攻擊自由武裝、4 階段建築崩塌、百人維港混戰 PvP 與手機流暢度等所有玩家有感升級，並附上實戰小技巧與前後對比圖。',
     playNow: '立即出擊',
     studioHome: '3D 展示',
     fullPage: '開啟完整頁面 ↗',
@@ -632,7 +649,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: '快速實戰技巧',
     filters: { all: '全部', combat: '戰鬥武裝', physics: '崩塌物理', multiplayer: '百人連線', performance: '流暢優化' },
     footerNote: '非官方同人作品，製作中，無意侵犯版權。',
-    privacy: '隱私權政策'
+    privacy: '隱私權政策',
+    before: '更新前',
+    after: '更新後',
+    sideBySide: '左右對比',
+    sliderMode: '滑桿對比',
+    moreVisuals: '更多對比圖',
+    hideVisuals: '收起額外圖片',
+    zoomHint: '點擊放大',
+    closeLightbox: '關閉預覽'
   },
   'zh-CN': {
     pageTitle: '最新更新 · SD Gundam Studio',
@@ -640,7 +665,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: '最新更新',
     heroEyebrow: '更新日志 · 维多利亚港',
     heroTitle: '最新更新',
-    heroLead: '汇总强袭自由武装、4 阶段建筑倒塌、百人维港混战 PvP 与手机流畅度等全部玩家可见升级，并附实用操作技巧。',
+    heroLead: '汇总强袭自由武装、4 阶段建筑倒塌、百人维港混战 PvP 与手机流畅度等全部玩家可见升级，并附实用操作技巧与前后对比图。',
     playNow: '立即出击',
     studioHome: '3D 展示',
     fullPage: '打开完整页面 ↗',
@@ -653,7 +678,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: '快速实战技巧',
     filters: { all: '全部', combat: '战斗武装', physics: '倒塌物理', multiplayer: '百人联机', performance: '流畅优化' },
     footerNote: '非官方同人作品，制作中，无意侵犯版权。',
-    privacy: '隐私政策'
+    privacy: '隐私政策',
+    before: '更新前',
+    after: '更新后',
+    sideBySide: '左右对比',
+    sliderMode: '滑杆对比',
+    moreVisuals: '更多对比图',
+    hideVisuals: '收起额外图片',
+    zoomHint: '点击放大',
+    closeLightbox: '关闭预览'
   },
   ja: {
     pageTitle: 'アップデート情報 · SD Gundam Studio',
@@ -661,7 +694,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: 'アップデート',
     heroEyebrow: 'リリースノート · ビクトリア・ハーバー',
     heroTitle: '最新アップデート',
-    heroLead: 'ストライクフリーダムの武装、4段階ビル崩壊、100人PvP、モバイル最適化など、プレイヤー体感の強化点をまとめました。',
+    heroLead: 'ストライクフリーダムの武装、4段階ビル崩壊、100人PvP、モバイル最適化など、プレイヤー体感の強化点を比較画像つきでまとめました。',
     playNow: '今すぐ出撃',
     studioHome: '3Dビュー',
     fullPage: 'フルページを開く ↗',
@@ -674,7 +707,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: 'クイック攻略ヒント',
     filters: { all: 'すべて', combat: '武装・戦闘', physics: '崩壊物理', multiplayer: 'マルチ', performance: '快適化' },
     footerNote: '非公式ファン制作・開発中。著作権侵害の意図はありません。',
-    privacy: 'プライバシー'
+    privacy: 'プライバシー',
+    before: '改善前',
+    after: '改善後',
+    sideBySide: '並べて比較',
+    sliderMode: 'スライダー',
+    moreVisuals: 'その他の画像',
+    hideVisuals: '追加画像を閉じる',
+    zoomHint: 'タップで拡大',
+    closeLightbox: 'プレビューを閉じる'
   },
   ko: {
     pageTitle: '업데이트 소식 · SD Gundam Studio',
@@ -682,7 +723,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: '새 소식',
     heroEyebrow: '릴리즈 노트 · 빅토리아 하버',
     heroTitle: '최신 업데이트',
-    heroLead: '스트라이크 프리덤 무장, 4단계 빌딩 붕괴, 100인 PvP, 모바일 최적화 등 플레이어가 바로 체감할 수 있는 변화를 정리했습니다.',
+    heroLead: '스트라이크 프리덤 무장, 4단계 빌딩 붕괴, 100인 PvP, 모바일 최적화 등 플레이어가 바로 체감할 수 있는 변화를 전후 비교 이미지로 정리했습니다.',
     playNow: '지금 출격',
     studioHome: '3D 스튜디오',
     fullPage: '전체 페이지 열기 ↗',
@@ -695,7 +736,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: '핵심 전투 팁',
     filters: { all: '전체', combat: '전투·무장', physics: '붕괴 물리', multiplayer: '멀티플레이', performance: '최적화' },
     footerNote: '비공식 팬 프로젝트 · 개발 중.',
-    privacy: '개인정보'
+    privacy: '개인정보',
+    before: '이전',
+    after: '이후',
+    sideBySide: '나란히 보기',
+    sliderMode: '슬라이더',
+    moreVisuals: '스크린샷 더 보기',
+    hideVisuals: '추가 이미지 닫기',
+    zoomHint: '탭하여 확대',
+    closeLightbox: '미리보기 닫기'
   },
   th: {
     pageTitle: 'อัปเดตล่าสุด · SD Gundam Studio',
@@ -703,7 +752,7 @@ export const RELEASE_UI_COPY = Object.freeze({
     buttonTitle: 'มีอะไรใหม่',
     heroEyebrow: 'บันทึกการอัปเดต · อ่าววิกตอเรีย',
     heroTitle: 'มีอะไรใหม่',
-    heroLead: 'รวมทุกการอัปเกรดที่ผู้เล่นสัมผัสได้จริง ทั้งกล้องสไนเปอร์ 16× ตึกถล่ม 4 ระยะ PvP 100 คน และความลื่นบนมือถือ พร้อมทิปการเล่น',
+    heroLead: 'รวมทุกการอัปเกรดที่ผู้เล่นสัมผัสได้จริง พร้อมภาพเปรียบเทียบก่อน–หลังและทิปการเล่น',
     playNow: 'เล่นเลย',
     studioHome: 'สตูดิโอ 3D',
     fullPage: 'เปิดหน้าเต็ม ↗',
@@ -716,7 +765,15 @@ export const RELEASE_UI_COPY = Object.freeze({
     quickTipsHeading: 'ทิปการเล่นด่วน',
     filters: { all: 'ทั้งหมด', combat: 'การต่อสู้', physics: 'ฟิสิกส์', multiplayer: 'หลายคน', performance: 'ความลื่น' },
     footerNote: 'โปรเจกต์แฟนเมดไม่เป็นทางการ · กำลังพัฒนา',
-    privacy: 'ความเป็นส่วนตัว'
+    privacy: 'ความเป็นส่วนตัว',
+    before: 'ก่อนหน้า',
+    after: 'หลังอัปเดต',
+    sideBySide: 'เทียบข้างกัน',
+    sliderMode: 'สไลเดอร์',
+    moreVisuals: 'ดูภาพเพิ่มเติม',
+    hideVisuals: 'ซ่อนภาพเพิ่มเติม',
+    zoomHint: 'แตะเพื่อขยาย',
+    closeLightbox: 'ปิดภาพตัวอย่าง'
   }
 })
 
@@ -758,7 +815,8 @@ export function resolveReleaseNotes(rawLocale = 'en') {
     title: pickLocale(entry.title, locale),
     summary: pickLocale(entry.summary, locale),
     highlights: [...pickLocale(entry.highlights, locale)],
-    tip: { ...pickLocale(entry.tip, locale) }
+    tip: { ...pickLocale(entry.tip, locale) },
+    visuals: resolveReleaseMedia(entry.id, locale)
   }))
   return { locale, latestId: LATEST_RELEASE_ID, ui, releases }
 }
