@@ -86,8 +86,11 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   assert.ok(authKey.includes('ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY'),'auth-ui-key.mjs must unwrap SimpleWebAuthn passthrough errors')
   assert.ok(authApi.includes('canUsePasskeys()'),'auth-ui-api.mjs must check canUsePasskeys() before /options fetch')
 
-  // 4. Mobile freeze budget guards
+  // 4. Mobile freeze budget & telemetry delta guards
+  const telemetryClient=read('arena/telemetry-client.mjs')
   assert.ok(/SHADOW_SIZES\s*=\s*\[\s*512\s*,\s*1024\s*,\s*2048\s*\]/.test(atmosphere),'atmosphere.mjs must scale shadow map sizes by quality')
+  assert.ok(atmosphere.includes('quality===0')&&atmosphere.includes('shadowMenu!==menu||!light.map'),'atmosphere.mjs must skip continuous q=0 flight shadow updates')
+  assert.ok(telemetryClient.includes('intervalStats')&&telemetryClient.includes('commitInterval'),'telemetry-client.mjs must emit interval deltas, not cumulative totals')
   assert.ok(water.includes('coarseMobile')&&water.includes('<= 1'),'water.mjs must gate planar mirror on coarseMobile q<=1')
   assert.ok(districts.includes('coarseMobile')&&districts.includes('<= 1'),'survey-districts.mjs must gate 4K detail atlas on coarseMobile q<=1')
 })

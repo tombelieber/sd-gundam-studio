@@ -63,6 +63,28 @@ test('frameProfiler captures >1s freezes, sub-phases, GPU deltas, and resetGap b
   assert.equal(rep.worst[0].event, 'district-detail')
   assert.equal(rep.worst[0].eventArg, 12)
   assert.deepEqual(rep.worst[0].pos, [13, 24, -32])
+
+  // Interval stats isolate per-interval spikes while keeping session report cumulative
+  const iv1 = profiler.intervalStats()
+  assert.equal(iv1.frames, 3)
+  assert.equal(iv1.freezes120, 1)
+  assert.equal(iv1.hitches50, 1)
+  assert.equal(iv1.maxMs, 1450)
+  profiler.commitInterval()
+  const iv2 = profiler.intervalStats()
+  assert.equal(iv2.frames, 0)
+  assert.equal(iv2.freezes120, 0)
+  assert.equal(iv2.maxMs, 0)
+  now = 9017
+  profiler.beginFrame(now, 5, 2)
+  now = 9024
+  profiler.endFrame(now, { programs: [1, 2, 3], memory: { textures: 11, geometries: 6 }, render: { calls: 42, triangles: 51000 } })
+  const iv3 = profiler.intervalStats()
+  assert.equal(iv3.frames, 1)
+  assert.equal(iv3.freezes120, 0)
+  assert.equal(iv3.hitches50, 0)
+  assert.equal(profiler.report().frames, 4)
+  assert.equal(profiler.report().freezes120, 1)
 })
 
 test('frameProfiler persists unclean freeze black-box across reload and guards against PII', () => {

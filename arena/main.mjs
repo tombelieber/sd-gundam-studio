@@ -351,7 +351,12 @@ addEventListener('keydown',e=>{
 })
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&active()&&!session.paused)telemetry.flush('session-end')
+  if(document.hidden){
+    if(active()&&!session.paused)telemetry.flush('session-end')
+    if(active())profiler.endSession(true,'hidden')
+  }else if(active()){
+    profiler.startSession(modeCodeOf(session),game?.q??2)
+  }
   profiler.resetGap()
   session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(document.hidden)pause()
@@ -494,16 +499,19 @@ function failed(text,detail=''){
 el('retry').onclick=()=>location.reload()
 view.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
+  const wasHidden=document.hidden
   contextLost=true
   clearTimeout(restoreTimer)
-  profiler.noteContextLost()
-  analytics.track('boot_error',{reason:'context_lost'})
-  analytics.flush()
-  if(session){
-    session.crashed=true
-    emitSessionSummary(session,'contextlost',true)
+  if(!wasHidden){
+    profiler.noteContextLost()
+    analytics.track('boot_error',{reason:'context_lost'})
+    analytics.flush()
+    if(session){
+      session.crashed=true
+      emitSessionSummary(session,'contextlost',true)
+    }
+    telemetry.flush('contextlost')
   }
-  telemetry.flush('contextlost')
   if(session)leave()
   const info=describeBootError({code:'CONTEXT_LOST'},t)
   failed(info.title,info.detail)

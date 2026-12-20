@@ -41,7 +41,7 @@ export function roads(scene,pavement) {
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
   const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
-  let shelter, crossings
+  let shelter, crossings, frameParity = 0, lastSimTime = NaN
   function enclosure() {
     if(!shelter) {
       shelter=fortressCover()
@@ -72,6 +72,7 @@ export function roads(scene,pavement) {
     },
     setQuality(q) {
       quality.value = Math.max(0,Math.min(2,Math.round(q)))
+      frameParity = 0
       signs.visible = quality.value > 0
     },
     update(t,dt,camera,weather,state) {
@@ -87,6 +88,11 @@ export function roads(scene,pavement) {
       if(flight)enclosure().visible=true
       else if(shelter)shelter.visible=false
       const simTime = Number.isFinite(state?.time) ? state.time : t
+      const hasDmg = !!(state?.damageChunks && state.damageChunks.length)
+      const continuous = simTime > lastSimTime && simTime - lastSimTime < 0.05
+      const parity = frameParity++
+      if (quality.value === 0 && !hasDmg && continuous && parity > 0 && (parity & 1) === 1) return
+      lastSimTime = simTime
       move(simTime,camera,quality.value,flight,state?.damageChunks)
     },
     dispose() {

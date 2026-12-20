@@ -199,12 +199,22 @@ export function atmosphere(scene,texture,renderer,volume){
     sun.target.updateMatrixWorld()
     if(renderer?.shadowMap&&quality<2){
       shadowFrame++
-      const moved=target.distanceToSquared(lastShadowTarget)>(quality===1?4:36)
-      const cadence=quality===1?2:10
-      if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
-        renderer.shadowMap.needsUpdate=true
-        shadowMenu=menu
-        lastShadowTarget.copy(target)
+      if(quality===0){
+        // Render shadow map once in hangar / once on mode switch; skip continuous re-renders in q=0 flight.
+        if(shadowMenu!==menu||!light.map){
+          renderer.shadowMap.needsUpdate=true
+          shadowMenu=menu
+          lastShadowTarget.copy(target)
+        }
+      }else{
+        const moveLimit=menu?4:144
+        const moved=target.distanceToSquared(lastShadowTarget)>moveLimit
+        const cadence=menu?2:6
+        if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
+          renderer.shadowMap.needsUpdate=true
+          shadowMenu=menu
+          lastShadowTarget.copy(target)
+        }
       }
     }
     return weather

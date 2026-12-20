@@ -123,6 +123,7 @@ export function boats(scene) {
   scene.add(wake.mesh)
   const transform = new Object3D(), pose = {}, visible = [], tintColor = new Color()
   const screen = new Frustum(), projected = new Matrix4(), volume = new Sphere()
+  let quality = 2, frameParity = 0, lastSimTime = NaN
   // Include mirror overscan and the trailing wash in the visibility test.
   function update(t,dt,camera,weather,state) {
     const simTime = Number.isFinite(state?.time) ? state.time : t
@@ -130,6 +131,10 @@ export function boats(scene) {
     const damageChunks = state?.damageChunks
     const hasDamage = hasDamageInRange(damageChunks, BOAT_ID_BASE, BOAT_ID_END)
     const checkDamage = affectedSlots > 0 || hasDamage
+    const continuous = simTime > lastSimTime && simTime - lastSimTime < 0.05
+    const parity = frameParity++
+    if (quality === 0 && !checkDamage && continuous && parity > 0 && (parity & 1) === 1) return
+    lastSimTime = simTime
     visible.length = 0
     camera.updateMatrixWorld()
     projected.copy(camera.projectionMatrix)
@@ -205,7 +210,7 @@ export function boats(scene) {
         visible.push(entry.lane)
         volume.radius=group.radius
         if (!screen.intersectsSphere(volume)) continue
-        const fade = 1-MathUtils.smoothstep(Math.hypot(x-camera.position.x,z-camera.position.z),7,34)
+        const fade = quality === 0 ? 0 : 1-MathUtils.smoothstep(Math.hypot(x-camera.position.x,z-camera.position.z),7,34)
         if (fade > 0) {
           const bow = waveHeight(x+along*dx,z+along*dz,t,weather)
           const stern = waveHeight(x-along*dx,z-along*dz,t,weather)
@@ -282,5 +287,10 @@ export function boats(scene) {
     wake.mesh.geometry.dispose()
     wake.mesh.material.dispose()
   }
-  return { update, prepareFlight, prepareFlightAsync, dispose, setQuality:shelter.setQuality }
+  function setQuality(q) {
+    quality = Math.max(0, Math.min(2, Math.round(Number(q) || 0)))
+    frameParity = 0
+    shelter.setQuality(quality)
+  }
+  return { update, prepareFlight, prepareFlightAsync, dispose, setQuality }
 }

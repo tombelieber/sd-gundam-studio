@@ -48,5 +48,6 @@ test('pixelBudget tightens q=1 only on coarse pointers while keeping desktop q=2
   assert.deepEqual(pixelBudget(2, true), { limit: 2.7e6, ratio: 2 })
   assert.deepEqual(pixelBudget(1, false), { limit: 1.5e6, ratio: 1.4 })
   assert.deepEqual(pixelBudget(1, true), { limit: 0.95e6, ratio: 1.25 })
-  assert.deepEqual(pixelBudget(0, true), { limit: 0.85e6, ratio: 1 })
+  assert.deepEqual(pixelBudget(0, false), { limit: 0.85e6, ratio: 1 })
+  assert.deepEqual(pixelBudget(0, true), { limit: 0.48e6, ratio: 0.85 })
 })

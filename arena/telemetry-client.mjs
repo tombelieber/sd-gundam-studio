@@ -48,8 +48,10 @@ export function createTelemetryClient(profiler, {
   let lastAlertAt = -Infinity
   let lastAlertFreezes = 0
   let lastSentFrames = 0
+  let lastSentHitches33 = 0
   let lastSentHitches50 = 0
   let lastSentFreezes120 = 0
+  let lastSentFreezes250 = 0
 
   function post(payload) {
     if (typeof fetchFn !== 'function') return Promise.resolve(false)
@@ -141,21 +143,49 @@ export function createTelemetryClient(profiler, {
   }
 
   function flush(kind = 'session-end') {
+    if (typeof profiler.intervalStats === 'function') {
+      const iv = profiler.intervalStats()
+      if (kind === 'heartbeat' && iv.frames < minFlushFrames) return Promise.resolve(false)
+      if (kind === 'session-end' && iv.frames < minFlushFrames && iv.hitches50 <= 0 && iv.freezes120 <= 0) {
+        return Promise.resolve(false)
+      }
+      if (kind === 'freeze-alert' && iv.frames < 10) return Promise.resolve(false)
+      profiler.commitInterval?.()
+      return post(buildLivePayload(kind, iv))
+    }
+
     const rep = profiler.report()
-    const deltaFrames = rep.frames - lastSentFrames
-    const deltaHitches = rep.hitches50 - lastSentHitches50
-    const deltaFreezes = rep.freezes120 - lastSentFreezes120
+    const deltaFrames = Math.max(0, rep.frames - lastSentFrames)
+    const deltaHitches33 = Math.max(0, (rep.hitches33 || 0) - lastSentHitches33)
+    const deltaHitches50 = Math.max(0, rep.hitches50 - lastSentHitches50)
+    const deltaFreezes120 = Math.max(0, rep.freezes120 - lastSentFreezes120)
+    const deltaFreezes250 = Math.max(0, (rep.freezes250 || 0) - lastSentFreezes250)
 
     if (kind === 'heartbeat' && deltaFrames < minFlushFrames) return Promise.resolve(false)
-    if (kind === 'session-end' && deltaFrames < minFlushFrames && deltaHitches <= 0 && deltaFreezes <= 0) {
+    if (kind === 'session-end' && deltaFrames < minFlushFrames && deltaHitches50 <= 0 && deltaFreezes120 <= 0) {
       return Promise.resolve(false)
     }
     if (kind === 'freeze-alert' && deltaFrames < 10) return Promise.resolve(false)
 
     lastSentFrames = rep.frames
+    lastSentHitches33 = rep.hitches33 || 0
     lastSentHitches50 = rep.hitches50
     lastSentFreezes120 = rep.freezes120
-    return post(buildLivePayload(kind, rep))
+    lastSentFreezes250 = rep.freezes250 || 0
+
+    const smoothInterval = deltaFreezes120 === 0 && deltaHitches50 === 0 && rep.total.p95 <= 22
+    const deltaRep = {
+      ...rep,
+      frames: deltaFrames,
+      hitches33: deltaHitches33,
+      hitches50: deltaHitches50,
+      freezes120: deltaFreezes120,
+      freezes250: deltaFreezes250,
+      maxMs: smoothInterval ? Math.min(rep.maxMs, rep.total.max || rep.total.p99 || rep.maxMs) : rep.maxMs,
+      verdict: smoothInterval ? 'smooth' : (rep.verdict || 'driver-frame-drop'),
+      worst: smoothInterval ? [] : rep.worst
+    }
+    return post(buildLivePayload(kind, deltaRep))
   }
 
   function tick(dt, playing) {

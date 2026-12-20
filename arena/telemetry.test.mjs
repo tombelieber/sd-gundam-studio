@@ -391,18 +391,35 @@ test('createTelemetryClient auto-uploads crash-recovery, active heartbeats, free
   await new Promise(r => setImmediate(r))
   assert.equal(posts.length, 1)
   assert.equal(posts[0].body.kind, 'heartbeat')
+  assert.equal(posts[0].body.frames, 900)
   assert.equal(posts[0].body.revision, 'rev1234')
   assert.equal(posts[0].init.credentials, 'omit')
   assert.equal(posts[0].init.keepalive, true)
 
-  // Immediate freeze alert when freezes250 increments
+  // Immediate freeze alert when freezes250 increments (emits strictly delta counts)
   freezes250 = 1
   freezes120 = 1
+  hitches50 = 2
   frames = 1000
   client.tick(0.016, true)
   await new Promise(r => setImmediate(r))
   assert.equal(posts.length, 2)
   assert.equal(posts[1].body.kind, 'freeze-alert')
+  assert.equal(posts[1].body.frames, 100)
+  assert.equal(posts[1].body.hitches50, 2)
+  assert.equal(posts[1].body.freezes120, 1)
+  assert.equal(posts[1].body.freezes250, 1)
+
+  // Subsequent smooth interval does NOT leak prior spike counts or verdict
+  frames = 1300
+  assert.equal(await client.flush('heartbeat'), true)
+  assert.equal(posts.length, 3)
+  assert.equal(posts[2].body.frames, 300)
+  assert.equal(posts[2].body.hitches50, 0)
+  assert.equal(posts[2].body.freezes120, 0)
+  assert.equal(posts[2].body.freezes250, 0)
+  assert.equal(posts[2].body.verdict, 'smooth')
+  assert.equal(posts[2].body.cause, 'smooth')
 
   // Crash-recovery auto-uploads on next session when previousCrash is present
   crash = {
@@ -417,8 +434,8 @@ test('createTelemetryClient auto-uploads crash-recovery, active heartbeats, free
   crashClient.scheduleCrashUpload(10)
   assert.equal(timers.length, 1)
   await timers[0]()
-  assert.equal(posts.length, 3)
-  assert.equal(posts[2].body.kind, 'crash-recovery')
-  assert.equal(posts[2].body.cause, 'contextlost')
-  assert.equal(posts[2].body.device, 'mobile')
+  assert.equal(posts.length, 4)
+  assert.equal(posts[3].body.kind, 'crash-recovery')
+  assert.equal(posts[3].body.cause, 'contextlost')
+  assert.equal(posts[3].body.device, 'mobile')
 })

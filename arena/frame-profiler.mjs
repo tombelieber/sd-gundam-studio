@@ -191,6 +191,9 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   let ringCursor = 0, ringCount = 0
   let recentCursor = 0, recentCount = 0, worstCount = 0
   let totalFrames = 0, hitches33 = 0, hitches50 = 0, freezes120 = 0, freezes250 = 0, maxMs = 0
+  let ivFrames = 0, ivHitches33 = 0, ivHitches50 = 0, ivFreezes120 = 0, ivFreezes250 = 0, ivMaxMs = 0
+  let ivHasWorst = false
+  const ivWorst = emptyHitch()
   let prevStart = 0, prevEnd = 0, frameStart = 0, phaseStart = 0, eventWindowFloor = 0
   let frameMode = 0, frameQuality = 0
   let phaseSim = 0, phaseWorld = 0, phaseMirror = 0, phaseRender = 0, phaseHud = 0
@@ -304,9 +307,15 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     }
   }
 
+  function resetInterval() {
+    ivFrames = ivHitches33 = ivHitches50 = ivFreezes120 = ivFreezes250 = ivMaxMs = 0
+    ivHasWorst = false
+  }
+
   function reset() {
     ringCursor = ringCount = recentCursor = recentCount = worstCount = 0
     totalFrames = hitches33 = hitches50 = freezes120 = freezes250 = maxMs = 0
+    resetInterval()
     eventCursor = eventCount = 0
     prevGpu.ready = false
     previousUncleanSession = null
@@ -394,6 +403,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
 
     const totalMs = curTotalMs > 0 ? curTotalMs : jsMs
     totalFrames++
+    ivFrames++
     totalRing[ringCursor] = totalMs
     jsRing[ringCursor] = jsMs
     gapRing[ringCursor] = curGapMs
@@ -406,10 +416,11 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     if (ringCount < RING_SIZE) ringCount++
 
     if (totalMs > maxMs) maxMs = totalMs
-    if (totalMs >= 33.4) hitches33++
-    if (totalMs >= 50) hitches50++
-    if (totalMs >= CRITICAL_FREEZE_MS) freezes120++
-    if (totalMs >= 250) freezes250++
+    if (totalMs > ivMaxMs) ivMaxMs = totalMs
+    if (totalMs >= 33.4) { hitches33++; ivHitches33++ }
+    if (totalMs >= 50) { hitches50++; ivHitches50++ }
+    if (totalMs >= CRITICAL_FREEZE_MS) { freezes120++; ivFreezes120++ }
+    if (totalMs >= 250) { freezes250++; ivFreezes250++ }
 
     if (totalMs >= 33.4 || jsMs >= 22) {
       const { bestCode, bestArg } = latestEventSince(eventWindowFloor)
@@ -440,6 +451,10 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       recentCursor = (recentCursor + 1) % HITCH_CAP
       if (recentCount < HITCH_CAP) recentCount++
       insertWorst(scratchHitch)
+      if (!ivHasWorst || totalMs > ivWorst.totalMs) {
+        copyHitch(ivWorst, scratchHitch)
+        ivHasWorst = true
+      }
 
       if (sessionActive && totalMs >= CRITICAL_FREEZE_MS) {
         checkpoint(true, false, 'freeze', t)
@@ -520,6 +535,30 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     }
   }
 
+  function intervalStats() {
+    const total = ringStats(totalRing, scratch, ringCursor, ringCount)
+    const { heapMb } = readMemory(host)
+    const verdict = (ivFreezes120 === 0 && ivHitches50 === 0 && total.p95 <= 22)
+      ? 'smooth'
+      : ivHasWorst ? ivWorst.cause : 'driver-frame-drop'
+    return {
+      mode: MODE_NAMES[sessionMode] || 'hangar',
+      quality: sessionQuality,
+      frames: ivFrames,
+      fpsAvg: total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0,
+      maxMs: round1(ivMaxMs),
+      hitches33: ivHitches33,
+      hitches50: ivHitches50,
+      freezes120: ivFreezes120,
+      freezes250: ivFreezes250,
+      verdict,
+      total,
+      gpu: { ...currentGpu },
+      heapMb,
+      worst: ivHasWorst ? [exportHitch(ivWorst)] : []
+    }
+  }
+
   return {
     beginFrame,
     markPhase,
@@ -532,6 +571,8 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     reset,
     installObservers,
     report,
+    intervalStats,
+    commitInterval: resetInterval,
     dispose() {
       observer?.disconnect?.()
       observer = null
