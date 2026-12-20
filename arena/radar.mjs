@@ -8,6 +8,7 @@ import { chunkDamage, damagedGrid } from './destruction.mjs'
 import { roadLines } from './roads-data.mjs'
 import { coast } from './shore-data.mjs'
 import { center, range } from './sim-aim.mjs'
+import { SNIPER_STEALTH_TAG_RANGE, isStealthSniping } from './sniper-scope.mjs'
 
 const tau = 2 * Math.PI
 const ally = '#54ebff', threat = '#ff695c', gold = '#ffd081'
@@ -148,7 +149,9 @@ function objective(g,state,me,scale,r) {
 // position. Enemy contacts require a clear sight line at the pilot's height.
 export function visibleContact(state,me,p,eye=center(me)) {
   if (!p || p.vacant || p.distant || p.id===me.id || p.hp<=0) return false
-  return p.team===me.team || (range(me,p)<=120 && !blocked(eye,center(p),0,state.damageChunks, state.airspace))
+  if (p.team===me.team) return true
+  const limit = isStealthSniping(p, state.time) ? SNIPER_STEALTH_TAG_RANGE : 120
+  return range(me,p)<=limit && !blocked(eye,center(p),0,state.damageChunks, state.airspace)
 }
 
 function contacts(g,state,me,r,scale,yaw) {

@@ -126,7 +126,12 @@ export function input(canvas, callbacks = {}) {
     e.preventDefault()
     if (e.ctrlKey && !state.controlDown) return
     if (e.timeStamp - lastWheel < 85) return
-    state.cycleWeapon(Math.sign(e.deltaY))
+    if (state.weapon === 5 && state.lockHeld && callbacks.onScopeZoom) {
+      // Scroll up zooms IN (2x -> 4x -> 8x -> 16x); scroll down zooms OUT.
+      callbacks.onScopeZoom(e.deltaY < 0 ? 1 : -1)
+    } else {
+      state.cycleWeapon(Math.sign(e.deltaY))
+    }
     lastWheel = e.timeStamp
   }, {signal, passive: false})
 
@@ -164,6 +169,8 @@ export function input(canvas, callbacks = {}) {
     get locked() { return active && locked },
     get sensitivity() { return state.sensitivity },
     set sensitivity(v) { state.sensitivity = v },
+    get aimScale() { return state.aimScale },
+    set aimScale(v) { state.aimScale = v },
     dispose() {
       deactivate()
       events.abort()

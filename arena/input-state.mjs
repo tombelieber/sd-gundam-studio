@@ -55,7 +55,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
   const selected = [2, 5, 9]
   let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false
   let padX = false, chord = false
-  let yaw = 0, pitch = 0, sensitivity = 1
+  let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
   let touchX = 0, touchZ = 0, dash = null
   let triggers, lastPad, ping
   function reset() {
@@ -78,7 +78,7 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     pitch = Number.isFinite(p) ? Math.max(-1.53, Math.min(1.53, p)) : 0
   }
   function turn(dx, up) {
-    align(yaw + dx * sensitivity, pitch + up * sensitivity)
+    align(yaw + dx * sensitivity * aimScale, pitch + up * sensitivity * aimScale)
   }
   function action(source, name, down, immediate = true) {
     if (pressed.has(source) === down) return
@@ -258,9 +258,12 @@ export function pilotState({onScore, onCycle, onLens, onCover, onShield, onConso
     get cover() { return cover },
     get passiveShield() { return shieldOn ? cover : 0 },
     get controlDown() { return pressed.has('ControlLeft') || pressed.has('ControlRight') },
+    get lockHeld() { return !!locks.size },
     get stow() { return stow },
     set stow(v) { stow = !!v },
     get sensitivity() { return sensitivity },
-    set sensitivity(v) { if (Number.isFinite(v)) sensitivity = Math.max(.2, Math.min(4, v)) }
+    set sensitivity(v) { if (Number.isFinite(v)) sensitivity = Math.max(.2, Math.min(4, v)) },
+    get aimScale() { return aimScale },
+    set aimScale(v) { if (Number.isFinite(v)) aimScale = Math.max(.04, Math.min(1, v)) }
   }
 }

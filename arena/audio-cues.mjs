@@ -94,6 +94,9 @@ export function cues(mix) {
       if (!shielded && lastContactBlocked) due.delete('contact')
       lastContactBlocked = shielded
       sound(impact(strike), gain, .061, direction, pitch, 'contact', 'contact', delay)
+      if (!shielded && strike.weapon === 5 && (strike.crit || (strike.amount ?? 0) >= 280)) {
+        sound('sniperCrit', .58, .08, direction * .5, drift(.018), 'contact', 'sniperCrit', delay)
+      }
     }
     if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', strike ? .073 : 0)
     // The tactile snap is immediate. The second, positional wave travels
@@ -281,7 +284,7 @@ export function cues(mix) {
     }
   }
 
-  return (state, events, me, dt, t, camera, weather, inside = false) => {
+  return (state, events, me, dt, t, camera, weather, inside = false, scopeCues = null) => {
     mix.listener?.(me, camera, damage(state), inside)
     const time = Number.isFinite(t) ? t : now + dt
     if (time < now) {
@@ -291,6 +294,17 @@ export function cues(mix) {
       thunder = Infinity
     }
     now = time
+    if (scopeCues) {
+      if (scopeCues.scopeIn) sound('scopeIn', .28, .08, 0, 1, 'ui', 'scopeIn')
+      if (scopeCues.scopeOut) sound('scopeOut', .22, .08, 0, 1, 'ui', 'scopeOut')
+      if (scopeCues.zoomChanged) sound('scopeZoom', .24, .05, 0, scopeCues.zoomPitch || 1, 'ui', 'scopeZoom')
+      if (scopeCues.tick50) sound('scopeTick', .22, .08, 0, 1.0, 'ui', 'scopeTick50')
+      if (scopeCues.tick75) sound('scopeTick', .26, .08, 0, 1.24, 'ui', 'scopeTick75')
+      if (scopeCues.ready100) sound('scopeReady', .38, .15, 0, 1.0, 'ui', 'scopeReady')
+      mix.scopeHum?.(Boolean(scopeCues.active && me?.hp > 0 && state?.winner == null), scopeCues.charge || 0)
+    } else {
+      mix.scopeHum?.(false, 0)
+    }
     if (now >= (due.get('air') ?? -1)) {
       mix.ambience(state?.winner != null ? null : me, now, weather, passing(state, me, camera), damage(state))
       due.set('air', now + .032)

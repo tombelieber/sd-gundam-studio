@@ -69,6 +69,47 @@ export function mixer(context) {
   const air = atmosphere(context, world)
   let cabin = false, axis
   let space = spaceAt(null), sampleSpaceAt = -1
+  let scopeOsc = null, scopeFilter = null, scopeGain = null
+  function ensureScopeHum() {
+    if (scopeOsc) return true
+    try {
+      const osc = context.createOscillator()
+      const filter = context.createBiquadFilter()
+      const gain = context.createGain()
+      osc.type = 'triangle'
+      osc.frequency.value = 185
+      filter.type = 'bandpass'
+      filter.frequency.value = 620
+      filter.Q.value = 2.4
+      gain.gain.value = 0
+      osc.connect(filter)
+      filter.connect(gain)
+      gain.connect(pilot)
+      osc.start()
+      scopeOsc = osc
+      scopeFilter = filter
+      scopeGain = gain
+      return true
+    } catch {
+      return false
+    }
+  }
+  function scopeHum(active, charge = 0) {
+    const now = context.currentTime
+    if (!active) {
+      if (scopeGain) follow(scopeGain.gain, 0, now, .025)
+      return
+    }
+    if (!ensureScopeHum()) return
+    const c = unit(charge)
+    // Smooth OW-style rising harmonic charge hum; settles softly once at 100%.
+    const freq = 185 + c * 455
+    const filterFreq = 520 + c * 1750
+    const level = c >= 0.995 ? 0.036 : 0.028 + c * 0.068
+    follow(scopeOsc.frequency, freq, now, .035)
+    follow(scopeFilter.frequency, filterFreq, now, .04)
+    follow(scopeGain.gain, level, now, .03)
+  }
 
   // Dry contacts share only the final soft limiter, so distant explosions
   // cannot compress a hit. A finishing blow holds space across its two beats.
@@ -214,12 +255,14 @@ export function mixer(context) {
       returns.stopPreview(now, seq)
     },
     stopCharge() {
+      scopeHum(false, 0)
       const slot = voices.charge[0], now = context.currentTime
       if (slot.end <= now) return
       follow(slot.gain.gain, 0, now, .003)
       slot.end = now + .016
       slot.source.stop(slot.end)
     },
+    scopeHum,
     volume(level) { follow(master.gain, level, context.currentTime, .017) },
     ambience(me, t, weather, pass, damageChunks) {
       const at = context.currentTime
