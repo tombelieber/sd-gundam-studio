@@ -5,7 +5,7 @@ import { swipeRibbon } from './saber-sweep.mjs'
 import { arsenal } from './arsenal.mjs'
 import { launch, hardpoints } from './fx-weapons.mjs'
 import { edgeOptics } from './armament-optics-trim.mjs'
-import { rigOptics } from './armament-optics-rig.mjs'
+import { rigOptics, wingPool } from './armament-optics-rig.mjs'
 import { coatLights } from './armament-optics-coat.mjs'
 import { lightRig } from './armament-optics-material.mjs'
 import { railOptics } from './armament-optics-pulse.mjs'
@@ -15,50 +15,84 @@ import { railOptics } from './armament-optics-pulse.mjs'
 // Timing is relative to a server release. No local FX can award a hit.
 const unit=.392
 const cap=10 // eight outgoing carriers plus two newly drawn swords
+const remoteCap=16 // bounded Studio volumetric pool for concurrent remote pilots
+const wingCap=8 // dedicated Studio volumetric jade ribbons for Full Burst wings
+const REMOTE_PILOT_CAP=6
 const V=()=>new T.Vector3()
 const vector=()=>new T.Vector4(0,0,0,0)
-// Track a live nozzle until the shutter closes. Recoil must move the hot
-// origin, but the cooling tail and the server's contact stay in world space.
-const hold=[0,0,.122,0,.309,.189,.407,.284,.293,.125,.154]
+// Track a live nozzle only during the initial recoil kick (never across full flight).
+// Scoped beams stay 100% world-locked to their fire-time muzzle anchor.
+const hold=[0,0,.07,0,.07,.07,.035,.04,.04,.07,.07]
 const SIDES=['R','L']
-const uniforms=()=>({
+const uniforms=(size=cap)=>({
   lightCount:{value:0},opticalCover:{value:0},strength:{value:0},scale:{value:unit},
   pulseLight:{value:[vector(),vector()]},
-  lightPoint:{value:Array.from({length:cap},vector)},
-  lightColor:{value:Array.from({length:cap},vector)}
+  lightPoint:{value:Array.from({length:size},vector)},
+  lightColor:{value:Array.from({length:size},vector)}
 })
 
 export function armamentOptics(scene,getPilot){
   const rig=lightRig(scene),trails=rigOptics(scene),edges=edgeOptics(scene)
+  const remoteRig=lightRig(scene,'Remote pilot light')
+  const wingRig=lightRig(scene,'Full burst wing light')
+  const remoteWings=wingPool(scene,4)
   const bladeTrack=swipeRibbon(T,scene)
   const guardPoint=V(),endPoint=V(),liveAnchor=V(),bladeBase=V(),bladeTip=V()
-  const data=scene.userData.armamentLights=uniforms()
+  const data=scene.userData.armamentLights=uniforms(cap)
+  const remoteData=uniforms(remoteCap)
+  const wingData=uniforms(wingCap)
   const color=spectrum(rig.group,data)
+  const remoteColor=spectrum(remoteRig.group,remoteData)
+  const wingColor=spectrum(wingRig.group,wingData)
   const rails=data.pulseLight.value.map((point,i)=>railOptics(scene,i,point))
+  const remoteRails=remoteData.pulseLight.value.map((point,i)=>railOptics(scene,i,point,'Remote pilot light'))
   const sockets=Array.from({length:hardpoints.length},()=>({point:V(),serial:-1,retracted:-1,clock:0}))
+  const remoteSockets=new Map()
+  const remoteActivePilots=new Set()
+  const remoteWingIds=new Set()
+  const burstWingPorts=Array.from({length:8},V)
+  let burstWingSeed=-1
   const dir=V(),target=V()
-  let ports=0,count=0,rays=0,camera,reduced,inside,scale=unit
+  let ports=0,count=0,rays=0,remoteCount=0,wingCount=0,remoteRailMask=0,camera,reduced,inside,scale=unit
   // Reserve all materials before the renderer's compile pass. Even a
   // delayed network snapshot cannot allocate tiles during the firefight.
   dir.set(0,0,1)
   for(let i=0;i<cap;i++)color.emit('mint',target,dir,-.43,.27)
   color.clear()
+  for(let i=0;i<remoteCap;i++)remoteColor.emit('mint',target,dir,-.43,.27)
+  remoteColor.clear()
+  for(let i=0;i<wingCap;i++)wingColor.emit('jade',target,dir,-.43,.27)
+  wingColor.clear()
   rig.connect()
+  remoteRig.connect()
+  wingRig.connect()
   const columns=rig.group.children.filter(o=>o.name==='Colour ribbon')
+  const remoteColumns=remoteRig.group.children.filter(o=>o.name==='Colour ribbon')
+  const wingColumns=wingRig.group.children.filter(o=>o.name==='Colour ribbon')
   const ink=rig.group.getObjectByName('Light filaments')
+  const remoteInk=remoteRig.group.getObjectByName('Light filaments')
+  const wingInk=wingRig.group.getObjectByName('Light filaments')
 
   function clear(){
     bladeTrack.clear()
     trails.reset()
+    remoteSockets.clear()
+    burstWingSeed=-1
     clearLights()
   }
   function clearLights(){
     while(rays)columns[cap-rays--].visible=false
     color.clear()
+    remoteColor.clear()
+    wingColor.clear()
     trails.clear()
+    remoteWings.clear()
     edges.clear()
     for(const rail of rails)rail.clear()
-    count=ports=0
+    for(const rail of remoteRails)rail.clear()
+    remoteActivePilots.clear()
+    remoteWingIds.clear()
+    count=ports=remoteCount=wingCount=remoteRailMask=0
   }
   function begin(view,cockpit,quiet){
     clearLights()
@@ -66,46 +100,109 @@ export function armamentOptics(scene,getPilot){
     reduced=quiet
     inside=cockpit
     scale=unit*(cockpit?.58:1)
-    data.strength.value=(cockpit?.49:.62)*(quiet?.54:1)
+    const str=(cockpit?.49:.62)*(quiet?.54:1)
+    const gain=(cockpit?1.13:1.42)*(quiet?.64:1)
+    data.strength.value=str
     data.scale.value=scale
-    rig.gain.value=(cockpit?1.13:1.42)*(quiet?.64:1)
+    rig.gain.value=gain
+    remoteData.strength.value=str*.85
+    remoteData.scale.value=unit
+    remoteRig.gain.value=1.32*(quiet?.64:1)
+    wingData.strength.value=str*.72
+    wingData.scale.value=scale
+    wingRig.gain.value=gain*.92
   }
-  function emit(kind,origin,end,t,hold,seed,size){
+  function scopedFovScale(){
+    return inside?Math.max(.26,Math.min(1,((camera?.fov||26)/26))):1
+  }
+  function emit(kind,origin,end,t,holdLen,seed,size,enemy=false,remotePool=false,scopedBeam=false){
     const length=dir.subVectors(end,origin).length()
-    if(count+rays>=cap||length<.018||t<-.43||t>hold+.54)return
+    if(length<.018||t<-.43||t>holdLen+.54)return false
     dir.multiplyScalar(1/length)
-    color.emit(kind,origin,dir,t,hold,seed,size*scale,length)
+    const s=remotePool?unit:scale
+    if(remotePool){
+      if(remoteCount>=remoteCap)return false
+      remoteColor.emit(kind,origin,dir,t,holdLen,seed,size*s,length)
+      const band=remoteColumns[remoteCount++]
+      if(!band?.visible)return true
+      const u=band.material.uniforms
+      if(enemy){
+        u.edge.value.set(1,.08,.12)
+        u.tint.value.set(1,.54,.38)
+      }
+      u.aperture.value=1
+      if(kind==='rose')return true
+      u.span.value.x=u.origin.value.distanceTo(end)
+      u.span.value.y=Math.min(1.86,u.span.value.y)
+      if(t<holdLen)u.light.value.z=Math.max(.82,u.light.value.z)
+      return true
+    }
+    if(count+rays>=cap)return false
+    color.emit(kind,origin,dir,t,holdLen,seed,size*s,length)
     const band=columns[count++]
-    if(!band.visible)return
+    if(!band.visible)return true
     const u=band.material.uniforms
-    // Looking along the axis projects a wide fan onto the reticle. Narrow
-    // that projection in first person without moving the hot endpoints.
-    u.aperture.value=inside?(kind==='veil'?.32:kind==='mint'?1.19:kind==='jade'?1.22:1):1
-    if(kind==='rose')return
+    // Looking along the axis projects a wide fan onto the reticle. Scale scoped
+    // veil aperture with zoom FOV so 2x-16x never washes out >50% of viewport height.
+    const fovScale=scopedBeam?scopedFovScale():1
+    u.aperture.value=inside?(kind==='veil'?(scopedBeam?.26*fovScale:.32):kind==='mint'?1.19:kind==='jade'?1.22:1):1
+    if(kind==='rose')return true
     // Straight fire is instantaneous. Preserve the departure at the barrel
     // but bind its far end to the real contact through the entire exposure.
     u.span.value.x=u.origin.value.distanceTo(end)
     u.span.value.y=Math.min(1.86,u.span.value.y)
-    if(t<hold)u.light.value.z=Math.max(.82,u.light.value.z)
+    if(t<holdLen)u.light.value.z=Math.max(.82,u.light.value.z)
+    return true
   }
 
-  function remote(e,t,index,start,prime,sourceTime){
+  function emitWingBeam(origin,end,t,holdLen,seed,size,enemy){
+    const length=dir.subVectors(end,origin).length()
+    if(wingCount>=wingCap||length<.018||t<-.43||t>holdLen+.54)return
+    dir.multiplyScalar(1/length)
+    wingColor.emit('jade',origin,dir,t,holdLen,seed,size*scale,length)
+    const band=wingColumns[wingCount++]
+    if(!band?.visible)return
+    const u=band.material.uniforms
+    if(enemy){
+      u.edge.value.set(1,.08,.12)
+      u.tint.value.set(1,.54,.38)
+    }
+    u.aperture.value=inside?.82:1
+    u.span.value.x=u.origin.value.distanceTo(end)
+    u.span.value.y=Math.min(1.42,u.span.value.y)
+    if(t<holdLen)u.light.value.z=Math.max(.82,u.light.value.z)
+  }
+
+  function getRemoteSocket(id,i){
+    const key=id*16+i
+    let s=remoteSockets.get(key)
+    if(!s){
+      if(remoteSockets.size>=96)remoteSockets.delete(remoteSockets.keys().next().value)
+      s={point:V(),serial:-1,retracted:-1,clock:0}
+      remoteSockets.set(key,s)
+    }
+    return s
+  }
+
+  function remote(e,t,index,start,prime,sourceTime,isRemote=false){
     const row=(index-5)>>1,side=index%2?-1:1
     const delay=.035*row
     const flight=arsenal[6].flight
-    const hold=.294+.013*row
+    const holdLen=.294+.013*row
     const progress=T.MathUtils.clamp((t-delay)/(flight-delay),0,1)
-    const source=sourceTime==null?.061+progress*(hold-.061):sourceTime-2.957-delay
+    const fallback=.061+progress*(holdLen-.061)
+    // Never pin row 3 at 0.061s when cue.time lags behind flight progress.
+    const source=sourceTime==null?fallback:Math.max(fallback,sourceTime-2.957-delay)
     const clock=prime?t/arsenal[6].windup*.19-delay:t<delay?t-delay:
-      T.MathUtils.clamp(source,.061,hold)+Math.max(0,t-flight)*1.93
+      T.MathUtils.clamp(source,.061,holdLen)+Math.max(0,t-flight)*1.93
     // These eight independent apertures are timed projectiles. A line to
     // the end of the shot would visually confirm damage before interception.
     target.lerpVectors(start,e.to,progress)
     if(!progress)target.copy(start).add(e.forward)
-    emit('jade',start,target,clock,hold,row+side*4,.851)
+    return emit('jade',start,target,clock,holdLen,row+side*4,.851,e.enemy,isRemote,false)
   }
 
-  function discharge(e,t,index,start,prime,sourceTime){
+  function discharge(e,t,index,start,prime,sourceTime,isRemote=false){
     // Sample by the same absolute second as the moving part. A server
     // contact can occur during a brief pose freeze. Show the leading edge
     // immediately then let the two clocks meet on the next bright frame.
@@ -115,28 +212,41 @@ export function armamentOptics(scene,getPilot){
     }
     const full=e.weapon===4
     if(index===2||index===3){
-      const clock=phase(2.423,.181,full?3.35:3.81,0)
-      rails[index-2].paint(camera,start,target,clock,scale,rig.gain.value,reduced)
+      const side=index-2
+      // For Full Burst, align onset to 2.387 so railR and railL (shift=2/30) both
+      // cross into [0, 0.242) and >0.094s Mach vapour without railL staying invisible.
+      const clock=phase(full?2.387:2.423,.181,full?2.42:3.81,0)
+      if(isRemote){
+        if(remoteRailMask&(1<<side))return clock
+        remoteRailMask|=1<<side
+        remoteRails[side].paint(camera,start,target,clock,unit,remoteRig.gain.value,reduced)
+        return clock
+      }
+      rails[side].paint(camera,start,target,clock,scale,rig.gain.value,reduced)
+      return clock
     }else if(index===4){
-      const clock=phase(2.429,.32,full?3.61:3.11,full?-.006:.014)
-      emit('ruby',start,target,clock,full?1.122:.865,2.87,full?1.38:.95)
+      const clock=phase(2.429,.32,full?2.325:1.52,full?-.006:.014)
+      emit('ruby',start,target,clock,full?1.122:.865,2.87,full?1.38:.95,e.enemy,isRemote,false)
+      return clock
     }else if(e.weapon===5){
       if(e.scoped){
         // Instant 0ms full-length Studio 3D volumetric `veil` plasma beam:
         // start clock at 0.115 (past the 0..0.111 travel ramp & blinding ball peak)
         // and scale gently by sniper zoom FOV so 2x-16x stays razor-sharp with zero flashbang glare.
-        const fovScale=inside?Math.max(.26,Math.min(1,((camera?.fov||26)/26))):1
+        const fovScale=isRemote?1:scopedFovScale()
         const clock=t*1.12+.115
-        emit('veil',start,target,clock,.52,3.72,.82*fovScale)
+        emit('veil',start,target,clock,.52,3.72,.82*fovScale,e.enemy,isRemote,true)
         return clock
       }
-      const clock=phase(6.018,.29,1.74,.041)
-      emit('veil',start,target,clock,.353,3.72,.93)
+      const clock=phase(6.018,.29,1.09,.041)
+      emit('veil',start,target,clock,.353,3.72,.93,e.enemy,isRemote,false)
       return clock
     }else{
-      const second=e.weapon===2&&index===1
-      const clock=phase(full?2.387:second?2.625:1.176,.19,full?3.61:2.03,.031)
-      emit('mint',start,target,clock,full?1.073:second?.329:.27,index?.31:3.72,full?1.42:1.09)
+      // Sync Weapon 10 (Counter Rifle L, index=1) hold duration (.329) with shot-ribbon.mjs.
+      const second=(e.weapon===2||e.weapon===10)&&index===1
+      const clock=phase(full?2.387:second?2.625:1.176,.19,full?2.42:2.03,.031)
+      emit('mint',start,target,clock,full?1.073:second?.329:.27,index?.31:3.72,full?1.42:1.09,e.enemy,isRemote,false)
+      return clock
     }
   }
 
@@ -150,25 +260,40 @@ export function armamentOptics(scene,getPilot){
 
   function paint(e,t,p,getAnchor){
     const prime=e.type==='prime'
-    if(!e.self||e.weapon===3)return false
+    // Weapon 3 (Striker Salvo) renders real 3D plasma-warhead missiles in fx-weapons.mjs.
+    if(e.weapon===3)return false
     const pilot=getPilot?.(e.id)
     if(pilot&&!pilot.byName['ZGMF-X20A'])return false
     // The exterior uses the Studio trail. The cockpit has a separate
     // wrist path, so its two blades trace their own edges instead.
-    if(e.weapon===1)return e.type==='slash'&&(inside||!!pilot)
+    if(e.weapon===1)return e.self&&e.type==='slash'&&(inside||!!pilot)
     if(!prime&&e.type!=='shot'&&e.type!=='burst'&&e.type!=='missile')return false
+    const isRemote=!e.self
+    // Track remote pilots firing Full Burst or DRAGOONs for Studio Wings of Light shaders.
+    if(isRemote&&(e.weapon===4||e.weapon===6)&&remoteWingIds.size<4)remoteWingIds.add(e.id)
+    // Bounded remote Studio volumetric pool (up to 6 concurrent remote pilots; gracefully
+    // falls back to fx-weapons.mjs crisp 3D tapered beams — never flat 2D rings — when full).
+    if(isRemote){
+      if(!remoteActivePilots.has(e.id)&&remoteActivePilots.size>=REMOTE_PILOT_CAP)return false
+      const needed=e.weapon===6?Math.min(8,e.limit-e.first):1
+      if(remoteCount+needed>remoteCap&&!(e.weapon===4&&remoteCount<remoteCap))return false
+      remoteActivePilots.add(e.id)
+    }
     if(prime){
       const windup=arsenal[e.weapon]?.windup
       if(!windup||t>=windup||!p?.hp||p.guard||p.stow||p.weapon!==e.weapon)return true
       t-=windup
       launch(e,p,getAnchor)
-    }else if(t>(e.scoped?.74:e.weapon===6?.66:.47))return true
+    }else{
+      const cutoff=e.scoped?.74:e.weapon===4?.78:e.weapon===8?.78:e.weapon===5?.72:e.weapon===6?.66:.47
+      if(t>cutoff)return true
+    }
     const cue=pilot?.mesh.userData.cue
-    const sourceTime=cue?.weapon===e.weapon&&Math.abs(cue.elapsed-t)<.085?cue.time:null
+    const sourceTime=cue?.weapon===e.weapon&&Math.abs(cue.elapsed-t)<.085?(cue.beamTime??cue.time):null
     // Newest first in the effects queue. Prevent an older charge or a
     // retried snapshot from lighting the same physical socket a second time.
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
-      if(e.confirmation&&i<2&&!e.scoped){
+      if(!isRemote&&e.confirmation&&i<2&&!e.scoped){
         if(count+rays<cap){
           const live=t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon
           const at=live&&getAnchor?.(e.id,hardpoints[i],liveAnchor)
@@ -177,9 +302,11 @@ export function armamentOptics(scene,getPilot){
         }
         continue
       }
-      if(ports&(1<<i))continue
-      ports|=1<<i
-      const socket=sockets[i]
+      if(!isRemote){
+        if(ports&(1<<i))continue
+        ports|=1<<i
+      }
+      const socket=isRemote?getRemoteSocket(e.id,i):sockets[i]
       const fresh=prime||socket.serial!==e.seed||t<=.012
       if(fresh){
         socket.retracted=-1
@@ -189,11 +316,9 @@ export function armamentOptics(scene,getPilot){
       }
       // The guard takes away both sockets. Let the released ribbon cool
       // from the last visible muzzle, even if the camera changes mid-shot.
-      if(e.weapon===5&&!prime&&!e.preview&&(socket.retracted>=0||p?.guard||pilot?.mesh.userData.gear?.shield>0)){
+      if(!isRemote&&e.weapon===5&&!prime&&!e.preview&&(socket.retracted>=0||p?.guard||pilot?.mesh.userData.gear?.shield>0)){
         if(socket.retracted<0)socket.retracted=t
         if(count+rays<cap){
-          // The pose can hold at the muzzle flash. Cool from the last
-          // displayed phase and never light a spent beam again.
           const clock=Math.max(.353,socket.clock)+(t-socket.retracted)*1.74
           const band=columns[cap-rays-1]
           confirmedRibbon(band,socket.point,e.to,t,i,scale,inside,clock)
@@ -201,7 +326,8 @@ export function armamentOptics(scene,getPilot){
         }
         continue
       }
-      if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon&&!(e.scoped&&inside)){
+      // Freeze world-space muzzle origin for scoped beams (even if exiting scope mid-beam).
+      if(!fresh&&!e.scoped&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
         const live=getAnchor?.(e.id,hardpoints[i],liveAnchor)
         if(live){
           if(i<5&&!e.preview)followBeam(socket.point,live,e)
@@ -219,12 +345,34 @@ export function armamentOptics(scene,getPilot){
         }
         continue
       }
-      if(i>=5)remote(e,t,i,start,prime,sourceTime)
+      if(i>=5)remote(e,t,i,start,prime,sourceTime,isRemote)
       else{
         if(prime)target.copy(start).add(e.forward)
         else target.copy(e.to)
-        const clock=discharge(e,t,i,start,prime,sourceTime)
+        const clock=discharge(e,t,i,start,prime,sourceTime,isRemote)
         if(e.weapon===5)socket.clock=clock
+      }
+    }
+    // Emit Studio HDR volumetric jade ribbons for self Full Burst 8 wing beams.
+    if(!isRemote&&e.weapon===4&&!prime&&!e.preview&&!e.rank&&t<.423){
+      if(burstWingSeed!==e.seed){
+        burstWingSeed=e.seed
+        for(let k=0;k<8;k++){
+          const side=k%2?-1:1,row=k>>1
+          const live=getAnchor?.(e.id,hardpoints[5+k],liveAnchor)
+          if(live)burstWingPorts[k].copy(live)
+          else burstWingPorts[k].copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
+            .addScaledVector(new T.Vector3(0,1,0),3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
+        }
+      }
+      const fanTargets=Array.isArray(e.targets)&&e.targets.length?e.targets:null
+      for(let k=0;k<8;k++){
+        const tgt=fanTargets?fanTargets[k%fanTargets.length]:e.to
+        target.set(tgt.x,tgt.y,tgt.z)
+        const row=k>>1,side=k%2?-1:1
+        const delay=.025*row
+        const clock=t<delay?t-delay:.061+Math.min(1,(t-delay)/.34)*.28
+        emitWingBeam(burstWingPorts[k],target,clock,.36,row+side*4,.78,e.enemy)
       }
     }
     return true
@@ -234,7 +382,13 @@ export function armamentOptics(scene,getPilot){
     const pilot=getPilot?.(me.id)
     if(pilot&&!pilot.byName['ZGMF-X20A'])return
     coatLights(pilot?.mat,data)
-    trails.draw(pilot,t,reduced,inside||!me.hp,me.target>=0,camera.aspect)
+    // Activate sightMask in 3P free-aim as well as locked-on combat views.
+    const aimed=me.target>=0||(!inside&&me.hp>0&&!me.stow)
+    trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect)
+    for(const rid of remoteWingIds){
+      const rp=getPilot?.(rid)
+      if(rp)remoteWings.draw(rp,t,false,camera.aspect)
+    }
     if(!inside&&me.hp>0&&pilot?.mesh.visible&&pilot.byName['ZGMF-X20A']){
       const quiet=reduced||pilot.mesh.geometry===pilot.asset.lod[1]
       edges.draw(camera,pilot,me,t,scale,quiet)
@@ -243,6 +397,7 @@ export function armamentOptics(scene,getPilot){
     if(!inside||!blades||reduced)bladeTrack.clear()
     if(blades){
       const cue=pilot?.mesh.userData.cue
+      const frozen=Boolean(cue?.stopped)
       for(let s=0;s<2;++s){
         const side=SIDES[s]
         const base=getAnchor?.(me.id,s?'bladeL':'bladeR',bladeBase)
@@ -253,22 +408,32 @@ export function armamentOptics(scene,getPilot){
           if(base&&tip){
             guardPoint.copy(base).applyMatrix4(camera.matrixWorldInverse)
             endPoint.copy(tip).applyMatrix4(camera.matrixWorldInverse)
-            bladeTrack.tick(hand,guardPoint,endPoint,t,active&&cue.elapsed>=0?cue.weight:0)
-          }else bladeTrack.tick(hand,guardPoint,endPoint,t,0,true)
+            bladeTrack.tick(hand,guardPoint,endPoint,t,active&&cue.elapsed>=0?cue.weight:0,false,frozen)
+          }else bladeTrack.tick(hand,guardPoint,endPoint,t,0,true,frozen)
         }
         if(base&&tip&&base.distanceToSquared(tip)>.06)emit('rose',base,tip,.25+t,1.25+t,side==='R'?.6:-.6,1.09)
       }
     }
     color.flush()
-    if(reduced)ink.visible=false
+    remoteColor.flush()
+    wingColor.flush()
+    if(reduced){
+      ink.visible=false
+      remoteInk.visible=false
+      wingInk.visible=false
+    }
   }
 
   function dispose(){
     for(const rail of rails)rail.dispose()
+    for(const rail of remoteRails)rail.dispose()
     bladeTrack.dispose()
     trails.dispose()
+    remoteWings.dispose()
     edges.dispose()
     rig.dispose()
+    remoteRig.dispose()
+    wingRig.dispose()
     if(scene.userData.armamentLights===data)delete scene.userData.armamentLights
   }
   return {clear,begin,paint,finish,dispose}

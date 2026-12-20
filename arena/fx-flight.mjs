@@ -40,18 +40,19 @@ function barriers(scene) {
       }
       void main() {
         float d=length(view);
-        float edge=pow(1.-min(1.,abs(dot(view/max(d,.001),normalize(radial)))),3.);
+        float edge=pow(1.-min(1.,abs(dot(view/max(d,.001),normalize(radial)))),4.5);
         float pulse=abs(fract(.45*radial.y-.46*clock)-.5);
-        float band=exp(-1300.*pulse*pulse);
+        float band=exp(-1800.*pulse*pulse);
         float f=hex(grid);
         float w=max(.01,fwidth(f));
         float tile=smoothstep(.48-w,.48+w,f)*(1.-smoothstep(.13,.32,w));
-        float strength=(.018+.59*edge+.061*band+tile*(.08+.19*band+.21*edge));
-        strength*=smoothstep(.4,2.,d)*(gl_FrontFacing?1.:.36);
+        // Clean Fresnel rim-only protective lattice so the battlefield skyline stays crystal clear.
+        float strength=(.42*edge+.05*band*edge+tile*(.06*band+.18*edge));
+        strength*=smoothstep(.6,2.2,d)*(gl_FrontFacing?1.:.18);
         gl_FragColor=vec4(dye,1.);
         #include <colorspace_fragment>
         gl_FragColor.rgb*=strength;
-        gl_FragColor.a=.73*strength;
+        gl_FragColor.a=.32*strength;
       }`,
   })
   const SHIELD_CAP=24
@@ -68,7 +69,7 @@ function barriers(scene) {
     let count=0
     for(const p of players){
       if(p.vacant||p.distant||!(p.shield>0&&p.hp>0)||count>=SHIELD_CAP)continue
-      matrix.makeScale(8,8,8).setPosition(p.x,p.y+1.6,p.z)
+      matrix.makeScale(3.6,3.8,3.6).setPosition(p.x,p.y+1.6,p.z)
       mesh.setMatrixAt(count,matrix)
       color.fromArray(p.team===me.team?ice:coral)
       mesh.setColorAt(count++,color.multiplyScalar(clamp(p.shield*4)))
@@ -92,7 +93,7 @@ const samples=16, period=1/60
 function trail(){
   return {path:Array.from({length:samples},V),head:0,last:-1,next:0,previous:V()}
 }
-export function flight(scene,{line,sprite,ring},getAnchor) {
+export function flight(scene,{line,sprite},getAnchor) {
   const shield=barriers(scene)
   const nozzles=plume(T,scene)
   const MAX_SEATS=100, MAX_REMOTE_JETS=20
@@ -244,12 +245,17 @@ export function flight(scene,{line,sprite,ring},getAnchor) {
       jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
       jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
       if(p.invuln>0){
-        const gain=clamp(p.invuln*2)*(p.id===me.id?.17:.32)
-        const start=reduced?0:t*.69
+        const gain=clamp(p.invuln*2)*(p.id===me.id?.22:.38)
+        const start=reduced?0:t*2.1
         const tint=p.team===me.team?ice:coral
-        a.set(p.x,p.y+.105,p.z)
-        ring(a,1.25,.033,tint,gain,east,north,start,2.22)
-        ring(a,1.25,.033,tint,gain,east,north,start+Math.PI,2.22)
+        for(let k=0;k<4;k++){
+          const ang=start+k*Math.PI*.5
+          const ca=Math.cos(ang),sa=Math.sin(ang)
+          a.set(p.x+ca*1.25,p.y+.35+.35*Math.sin(t*3+k),p.z+sa*1.25)
+          b.set(p.x+Math.cos(ang-.45)*1.25,a.y-.18,p.z+Math.sin(ang-.45)*1.25)
+          line(a,b,.042,.006,tint,gain,.03)
+          sprite(a,.24,.24,tint,gain*.9,1)
+        }
       }
       const guardMask=(p.guard||0)|(p.passiveShield||0)
       if(guardMask>0&&!(p.id===me.id&&cockpit)){

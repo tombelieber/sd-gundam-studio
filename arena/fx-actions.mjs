@@ -2,12 +2,12 @@ import { V,ice,coral,rose,jade,mint,cream,fog,east,north,up,
   seed,clamp,ease } from './fx-shapes.mjs'
 
 export const lifespan={
-  prime:.32,guard:.28,shot:.44,slash:.31,missile:.66,burst:.47,hit:.92,kill:1.94,
+  prime:.32,guard:.28,shot:.76,slash:.31,missile:.66,burst:.78,hit:.92,kill:1.94,
   heal:1.04,shield:.43,spawn:.59,dash:.38,land:.48,capture:.88
 }
 
-export function actions({line,sprite,ring}) {
-  const a=V(),b=V(),side=V(),dir=V(),center=V(),edge=V()
+export function actions({line,sprite},getAnchor) {
+  const a=V(),b=V(),side=V(),dir=V(),center=V(),edge=V(),anchorV=V()
   function slash(e,t) {
     const {body,right,forward,combo}=e
     const sign=combo===2?-1:1
@@ -19,7 +19,9 @@ export function actions({line,sprite,ring}) {
     if(gain<=0)return
     dir.crossVectors(right,forward).normalize()
     side.copy(right).multiplyScalar(sign).addScaledVector(dir,combo===3?.09:.46*sign).normalize()
-    center.copy(body).addScaledVector(forward,.13)
+    const blade=getAnchor?.(e.id,combo===2?'bladeL':'bladeR',anchorV)
+    if(blade)center.copy(blade)
+    else center.copy(body).addScaledVector(right,sign*.92).addScaledVector(up,.14).addScaledVector(forward,.52)
     const start=(trailing-.5)*2.96,end=(progress-.5)*2.96
     const alphas=[1.45,.55,.38,.24,.14]
     for(let row=0;row<5;row++){
@@ -46,23 +48,44 @@ export function actions({line,sprite,ring}) {
         .addScaledVector(up,(seed(e.seed+k+9)-.5)*.9)
       line(a,b,.07,.012,cream,gain*(1-u*.45))
     }
-    if(combo===3)ring(center,4.6*ease(t/.26),.14,color,gain*.82,side,forward)
+    if(combo===3){
+      const flare=gain*ease(1-t/.28)
+      sprite(center,3.2*ease(t/.2),1.05*ease(t/.2),color,flare*1.2,1,0)
+      sprite(center,1.9,1.9,cream,flare*.9,4,e.seed*.01,t*2.1)
+      for(let k=0;k<12;k++){
+        const ang=k*(Math.PI*2/12)+e.seed*.17
+        const r0=reach*.42*ease(t/.18),r1=reach*(1.05+.32*seed(e.seed+k+31))*ease((t+.03)/.26)
+        a.copy(center).addScaledVector(side,Math.sin(ang)*r0).addScaledVector(forward,Math.cos(ang)*r0)
+        b.copy(center).addScaledVector(side,Math.sin(ang)*r1).addScaledVector(forward,Math.cos(ang)*r1)
+          .addScaledVector(dir,(seed(e.seed+k+43)-.5)*1.1)
+        line(a,b,.12,.01,k%2?color:cream,gain*1.1,.08)
+      }
+    }
   }
   function heal(e,t) {
     const gain=clamp(1.32-t*1.36)
-    const r=16*ease(t/.92)
+    const r=12*ease(t/.92)
     const color=e.enemy?coral:jade
-    ring(e.to,r,.15,color,gain)
-    ring(e.to,r*.94,.061,e.enemy?rose:mint,gain*.6)
-    for(let i=0;i<20;i++){
+    const accent=e.enemy?rose:mint
+    // Volumetric vertical healing beacon + rising plasma motes (no flat 2D rings).
+    sprite(e.to,2.2+r*.18,2.2+r*.18,color,gain*.75,1)
+    for(let c=0;c<4;c++){
+      const ang=c*Math.PI*.5+t*2.1+e.seed
+      a.copy(e.to).addScaledVector(east,Math.cos(ang)*(.9+r*.28)).addScaledVector(north,Math.sin(ang)*(.9+r*.28))
+      a.y+=.2
+      b.copy(a)
+      b.y+=4.8*gain+1.4
+      line(a,b,.14,.025,c%2?accent:color,gain*.68,.04)
+    }
+    for(let i=0;i<22;i++){
       const age=t-.28*seed(e.seed+i)
       if(age<0)continue
       const radius=(i%3===0?.15:.47)*r*(.48+.52*seed(i+e.seed+4))
       a.copy(e.to)
-      a.x+=radius*Math.sin(i*2.4)
-      a.z+=radius*Math.cos(i*2.4)
-      a.y+=age*3-1
-      sprite(a,.34,.34,color,.83*Math.sin(Math.PI*clamp(age/.74)),3)
+      a.x+=radius*Math.sin(i*2.4+age*.8)
+      a.z+=radius*Math.cos(i*2.4+age*.8)
+      a.y+=age*3.6-.8
+      sprite(a,.42,.42,i%3===0?accent:color,.88*Math.sin(Math.PI*clamp(age/.74)),3)
     }
   }
   function pulse(e,t) {
@@ -75,39 +98,75 @@ export function actions({line,sprite,ring}) {
       a.y+=dash?1.61:.086
       dir.crossVectors(right,forward).normalize()
       const r=(dash?2.4:3.7)*ease(1-gain)
-      ring(a,r,.129,dash?color:fog,gain*.78,dash?right:east,dash?dir:north)
+      // Directional aero slipstream streaks instead of flat concentric circles.
+      for(let k=0;k<(dash?8:10);k++){
+        const angle=k*(Math.PI*2/(dash?8:10))+e.seed
+        const ca=Math.cos(angle),sa=Math.sin(angle)
+        const baseR=r*(dash?.55:.42),tipR=r*(dash?1.15:1.35)
+        if(dash){
+          b.copy(a).addScaledVector(right,ca*baseR).addScaledVector(dir,sa*baseR)
+          edge.copy(b).addScaledVector(forward,-(1.8+1.6*(1-gain)))
+          line(b,edge,.09,.008,color,gain*.75,.04)
+        }else{
+          b.copy(a).addScaledVector(east,ca*baseR).addScaledVector(north,sa*baseR)
+          edge.copy(a).addScaledVector(east,ca*tipR).addScaledVector(north,sa*tipR).addScaledVector(up,.25*(1-gain))
+          line(b,edge,.08,.012,fog,gain*.62,.04)
+        }
+      }
       if(to.y-e.ground>.34||e.ground< -2.5){
-        // A pressure front leaves brief condensation around its edge.
-        // Only a solid surface underneath can kick up a carpet of dust.
         if(dash)for(let i=0;i<7;i++){
           const angle=i*2.4+e.seed
           b.copy(a).addScaledVector(right,r*Math.cos(angle))
             .addScaledVector(dir,r*Math.sin(angle))
             .addScaledVector(forward,-.7*(1-gain)*seed(e.seed+i))
-          sprite(b,.72,.26,fog,gain*.135,2,angle+.5*Math.PI,i+t*2)
+          sprite(b,.72,.26,fog,gain*.18,2,angle+.5*Math.PI,i+t*2)
         }
         return
       }
       for(let i=0;i<10;i++){
         const k=e.seed+i*6
-        const r=(1-gain)*(2.4+3.87*seed(k))
-        b.copy(to).addScaledVector(right,Math.cos(i*2.4)*r)
-          .addScaledVector(forward,Math.sin(i*2.4)*r)
+        const rad=(1-gain)*(2.4+3.87*seed(k))
+        b.copy(to).addScaledVector(right,Math.cos(i*2.4)*rad)
+          .addScaledVector(forward,Math.sin(i*2.4)*rad)
         b.y+=.17+t*1.66*seed(k+1)
-        sprite(b,1.4,.75,fog,gain*.27,2,i*.23+t,k%17)
+        sprite(b,1.4,.75,fog,gain*.29,2,i*.23+t,k%17)
       }
     }else if(type==='shield'){
-      ring(to,8*ease(1-gain),.18,color,gain)
-      ring(to,5.8*ease(1-gain),.085,cream,gain*.62)
+      // Radial deflection spark burst + translucent barrier bloom.
+      const rad=3.6*ease(1-gain)
+      sprite(to,2.4+rad*.35,2.4+rad*.35,color,gain*.95,1)
+      for(let k=0;k<10;k++){
+        const ang=k*(Math.PI*2/10)+t*2.6+e.seed
+        const elev=(seed(e.seed+k+5)-.5)*1.4
+        a.copy(to).addScaledVector(east,Math.cos(ang)*rad*.45).addScaledVector(north,Math.sin(ang)*rad*.45)
+        a.y+=1.4+elev*.6
+        b.copy(a).addScaledVector(east,Math.cos(ang)*rad*.75).addScaledVector(north,Math.sin(ang)*rad*.75)
+        b.y+=elev*.8
+        line(a,b,.11,.012,k%2?color:cream,gain*.86,.04)
+      }
     }else if(type==='capture'){
-      ring(to,11+6*ease(1-gain),.36,color,gain)
+      // Rising vertical capture beacon streaks + bright core flare.
+      sprite(to,3.2,3.2,color,gain*.9,1)
+      for(let k=0;k<8;k++){
+        const ang=k*(Math.PI*2/8)+t*1.3
+        const rad=4.2+2.4*ease(1-gain)
+        a.copy(to).addScaledVector(east,Math.cos(ang)*rad).addScaledVector(north,Math.sin(ang)*rad)
+        b.copy(a)
+        b.y+=7.5*gain+1.5
+        line(a,b,.26,.04,k%2?color:cream,gain*.75,.04)
+      }
     }else{
       a.copy(to)
       a.y+=.1+(1-gain)*3.62
-      ring(a,1.59,.17,color,gain)
+      sprite(a,2.6,2.6,color,gain*1.05,1)
       b.copy(a)
       b.y+=5*gain
       line(a,b,.57,.8,color,.57*gain,0)
+      for(let k=0;k<6;k++){
+        const ang=k*(Math.PI*2/6)+t*3.2
+        edge.copy(a).addScaledVector(east,Math.cos(ang)*1.8*ease(1-gain)).addScaledVector(north,Math.sin(ang)*1.8*ease(1-gain))
+        line(a,edge,.1,.015,cream,gain*.8,.04)
+      }
     }
   }
   return {slash,heal,shield:pulse,spawn:pulse,land:pulse,dash:pulse,capture:pulse}
