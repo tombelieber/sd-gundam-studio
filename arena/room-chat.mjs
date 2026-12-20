@@ -1,6 +1,12 @@
 import styles from './room-chat.css'
 import {countryToFlag} from './country-flag.mjs'
 import {formatCommChatLine, getCommItem} from './hud-tactical.mjs'
+import {normalizeLocale} from './locale.mjs'
+
+const ROOM_EVENTS = new Set([
+  'join', 'leave', 'disconnect', 'kick', 'welcome', 'notice', 'world_reset', 'overtime'
+])
+const PILOT_EVENTS = new Set(['join', 'leave', 'disconnect', 'kick'])
 
 const COPY = {
   en: {
@@ -14,7 +20,16 @@ const COPY = {
     mobileBtn: 'Chat',
     mobileAria: 'Open room chat',
     regionAria: 'Room text chat',
-    pilotFallback: 'Pilot'
+    pilotFallback: 'Pilot',
+    joined: 'joined the room',
+    left: 'left the room',
+    disconnected: 'disconnected',
+    kicked: 'was removed from the room',
+    welcomePrefix: 'Joined',
+    localWelcomePrefix: 'Entered',
+    worldReset: 'Victoria Harbour landmarks restored',
+    overtime: 'Overtime! Clear the zone to win',
+    noticeTag: '[Notice]'
   },
   'zh-HK': {
     roomTag: '[房間]',
@@ -27,8 +42,145 @@ const COPY = {
     mobileBtn: '對話',
     mobileAria: '開啟房間對話',
     regionAria: '房間文字對話',
-    pilotFallback: '機師'
+    pilotFallback: '機師',
+    joined: '已加入房間',
+    left: '已離開房間',
+    disconnected: '已斷線',
+    kicked: '已被移出房間',
+    welcomePrefix: '已加入',
+    localWelcomePrefix: '已進入',
+    worldReset: '維港建築已全部修復',
+    overtime: '加時賽！佔領或清空據點即可獲勝',
+    noticeTag: '[公告]'
+  },
+  'zh-TW': {
+    roomTag: '[房間]',
+    localTag: '[本機]',
+    roomChan: '房間',
+    localChan: '本機',
+    placeholder: '輸入訊息 · 按 Enter 傳送',
+    hint: 'Enter 傳送 · Esc 取消',
+    send: '傳送',
+    mobileBtn: '對話',
+    mobileAria: '開啟房間對話',
+    regionAria: '房間文字對話',
+    pilotFallback: '機師',
+    joined: '已加入房間',
+    left: '已離開房間',
+    disconnected: '已斷線',
+    kicked: '已被移出房間',
+    welcomePrefix: '已加入',
+    localWelcomePrefix: '已進入',
+    worldReset: '維港建築已全部修復',
+    overtime: '延長賽！佔領或清空據點即可獲勝',
+    noticeTag: '[公告]'
+  },
+  'zh-CN': {
+    roomTag: '[房间]',
+    localTag: '[本地]',
+    roomChan: '房间',
+    localChan: '本地',
+    placeholder: '输入消息 · 按 Enter 发送',
+    hint: 'Enter 发送 · Esc 取消',
+    send: '发送',
+    mobileBtn: '聊天',
+    mobileAria: '打开房间聊天',
+    regionAria: '房间文字聊天',
+    pilotFallback: '机师',
+    joined: '已加入房间',
+    left: '已离开房间',
+    disconnected: '已断线',
+    kicked: '已被移出房间',
+    welcomePrefix: '已加入',
+    localWelcomePrefix: '已进入',
+    worldReset: '维港建筑已全部修复',
+    overtime: '加时赛！占领或清空据点即可获胜',
+    noticeTag: '[公告]'
+  },
+  ja: {
+    roomTag: '[ルーム]',
+    localTag: '[ローカル]',
+    roomChan: 'ルーム',
+    localChan: 'ローカル',
+    placeholder: 'メッセージ入力 · Enter で送信',
+    hint: 'Enter 送信 · Esc キャンセル',
+    send: '送信',
+    mobileBtn: 'チャット',
+    mobileAria: 'ルームチャットを開く',
+    regionAria: 'ルームテキストチャット',
+    pilotFallback: 'パイロット',
+    joined: 'がルームに参加しました',
+    left: 'がルームを退出しました',
+    disconnected: 'の接続が切れました',
+    kicked: 'がルームから退出させられました',
+    welcomePrefix: '参加:',
+    localWelcomePrefix: '開始:',
+    worldReset: 'ビクトリア・ハーバーの建造物が修復されました',
+    overtime: 'オーバータイム！エリアを制圧して勝利せよ',
+    noticeTag: '[お知らせ]'
+  },
+  ko: {
+    roomTag: '[방]',
+    localTag: '[로컬]',
+    roomChan: '방',
+    localChan: '로컬',
+    placeholder: '메시지 입력 · Enter 로 전송',
+    hint: 'Enter 전송 · Esc 취소',
+    send: '전송',
+    mobileBtn: '채팅',
+    mobileAria: '방 채팅 열기',
+    regionAria: '방 텍스트 채팅',
+    pilotFallback: '파일럿',
+    joined: '님이 방에 입장했습니다',
+    left: '님이 방을 나갔습니다',
+    disconnected: '님의 연결이 끊어졌습니다',
+    kicked: '님이 방에서 퇴장되었습니다',
+    welcomePrefix: '입장:',
+    localWelcomePrefix: '시작:',
+    worldReset: '빅토리아 하버 건물이 복구되었습니다',
+    overtime: '오버타임! 거점을 점령해 승리하세요',
+    noticeTag: '[공지]'
+  },
+  th: {
+    roomTag: '[ห้อง]',
+    localTag: '[โลคัล]',
+    roomChan: 'ห้อง',
+    localChan: 'โลคัล',
+    placeholder: 'พิมพ์ข้อความ · กด Enter เพื่อส่ง',
+    hint: 'Enter ส่ง · Esc ยกเลิก',
+    send: 'ส่ง',
+    mobileBtn: 'แชท',
+    mobileAria: 'เปิดแชทห้อง',
+    regionAria: 'แชทข้อความในห้อง',
+    pilotFallback: 'นักบิน',
+    joined: 'เข้าร่วมห้องแล้ว',
+    left: 'ออกจากห้องแล้ว',
+    disconnected: 'หลุดการเชื่อมต่อ',
+    kicked: 'ถูกนำออกจากห้อง',
+    welcomePrefix: 'เข้าร่วม',
+    localWelcomePrefix: 'เข้าสู่',
+    worldReset: 'อาคารอ่าววิกตอเรียได้รับการซ่อมแซมแล้ว',
+    overtime: 'ต่อเวลาพิเศษ! ยึดพื้นที่เพื่อชนะ',
+    noticeTag: '[ประกาศ]'
   }
+}
+
+function eventIcon(event) {
+  if (event === 'join') return '→'
+  if (event === 'leave' || event === 'disconnect' || event === 'kick') return '←'
+  if (event === 'welcome') return '●'
+  if (event === 'notice') return '📢'
+  if (event === 'world_reset') return '✦'
+  if (event === 'overtime') return '⚡'
+  return ''
+}
+
+function eventActionText(event, copy) {
+  if (event === 'join') return copy.joined
+  if (event === 'leave') return copy.left
+  if (event === 'disconnect') return copy.disconnected
+  if (event === 'kick') return copy.kicked
+  return ''
 }
 
 /**
@@ -46,18 +198,43 @@ export function sanitizeChatText(raw, maxLength = 160) {
  * Normalize an incoming chat / emote / system payload into a render-ready entry.
  */
 export function formatChatEntry(msg, {lang = 'en', maxLength = 160} = {}) {
-  const copy = COPY[lang] || COPY.en
-  const kind = msg?.kind === 'system' ? 'system' : msg?.kind === 'emote' ? 'emote' : 'chat'
-  const text = sanitizeChatText(String(msg?.text ?? ''), maxLength)
+  const code = normalizeLocale(lang) || 'en'
+  const copy = COPY[code] || COPY.en
+  const event = typeof msg?.event === 'string' && ROOM_EVENTS.has(msg.event) ? msg.event : ''
+  const kind = event
+    ? 'system'
+    : (msg?.kind === 'system' ? 'system' : msg?.kind === 'emote' ? 'emote' : 'chat')
+  const isPilotEvent = PILOT_EVENTS.has(event)
+  const occupied = Number.isInteger(msg?.occupied) && msg.occupied >= 0 ? msg.occupied : null
+  const hardCap = Number.isInteger(msg?.hardCap) && msg.hardCap > 0 ? msg.hardCap : null
+  const roomLabel = sanitizeChatText(String(msg?.roomLabel ?? ''), 80)
+  const local = Boolean(msg?.local)
+  const rawText = sanitizeChatText(String(msg?.text ?? ''), maxLength)
+
+  let text = rawText
+  if (event === 'world_reset') text = copy.worldReset
+  else if (event === 'overtime') text = copy.overtime
+  else if (event === 'welcome') {
+    const prefix = local ? copy.localWelcomePrefix : copy.welcomePrefix
+    text = roomLabel ? `${prefix} ${roomLabel}` : (rawText || prefix)
+  } else if (isPilotEvent) {
+    text = eventActionText(event, copy)
+  } else if (event === 'notice') {
+    if (!rawText) return null
+    text = rawText
+  }
+
   if (!text) return null
+
   const country = typeof msg?.country === 'string' ? msg.country.trim().toUpperCase() : ''
   const flag = msg?.flag || (country ? countryToFlag(country) : '')
-  const name = kind === 'system'
-    ? ''
-    : sanitizeChatText(
-        String(msg?.name || (Number.isInteger(msg?.pilotId) ? `${copy.pilotFallback} #${msg.pilotId + 1}` : copy.pilotFallback)),
+  const needName = kind !== 'system' || isPilotEvent
+  const name = needName
+    ? sanitizeChatText(
+        String(msg?.name || (Number.isInteger(msg?.pilotId) && msg.pilotId >= 0 ? `${copy.pilotFallback} #${msg.pilotId + 1}` : copy.pilotFallback)),
         32
       )
+    : ''
   const item = msg?.emoteId ? getCommItem(msg.emoteId) : null
   const tone = msg?.tone || item?.tone || ''
   return {
@@ -71,6 +248,11 @@ export function formatChatEntry(msg, {lang = 'en', maxLength = 160} = {}) {
     text,
     ts: Number.isFinite(msg?.ts) ? msg.ts : Date.now(),
     kind,
+    event,
+    occupied,
+    hardCap,
+    roomLabel,
+    local,
     emoteId: msg?.emoteId || '',
     tone
   }
@@ -90,11 +272,12 @@ export function createRoomChat(root, {
   onSend = null,
   onOpenChange = null
 } = {}) {
-  let curLang = lang === 'zh-HK' ? 'zh-HK' : 'en'
+  let curLang = normalizeLocale(lang) || 'en'
   let isOnline = Boolean(online)
   let opened = false
   let visible = true
   let fadeTimer = null
+  let statusMemo = {online: null, label: '', count: '', visible: false}
   const messages = []
   const seenIds = new Set()
 
@@ -107,6 +290,27 @@ export function createRoomChat(root, {
   host.classList.add('rchat-root')
   host.setAttribute('role', 'region')
   if (ownContainer) (root || document.body).append(host)
+
+  const statusBar = document.createElement('div')
+  statusBar.className = 'rchat-status'
+  statusBar.hidden = true
+
+  const statusMain = document.createElement('div')
+  statusMain.className = 'rchat-status-main'
+
+  const statusDot = document.createElement('span')
+  statusDot.className = 'rchat-status-dot'
+  statusDot.setAttribute('aria-hidden', 'true')
+
+  const statusLabel = document.createElement('span')
+  statusLabel.className = 'rchat-status-label'
+
+  statusMain.append(statusDot, statusLabel)
+
+  const statusCount = document.createElement('span')
+  statusCount.className = 'rchat-status-count'
+
+  statusBar.append(statusMain, statusCount)
 
   const log = document.createElement('div')
   log.className = 'rchat-log'
@@ -148,7 +352,7 @@ export function createRoomChat(root, {
   const mobileLabel = document.createElement('span')
   mobileBtn.append(mobileIcon, mobileLabel)
 
-  host.append(log, form, hint, mobileBtn)
+  host.append(statusBar, log, form, hint, mobileBtn)
 
   function getCopy() {
     return COPY[curLang] || COPY.en
@@ -203,6 +407,57 @@ export function createRoomChat(root, {
       if (entry.tone) row.dataset.tone = entry.tone
     } else if (entry.kind === 'system') {
       row.classList.add('is-system')
+      if (entry.event) {
+        row.classList.add('is-event')
+        row.dataset.event = entry.event
+      }
+    }
+
+    if (entry.kind === 'system' && entry.event) {
+      const icon = document.createElement('span')
+      icon.className = 'rchat-ev-icon'
+      icon.setAttribute('aria-hidden', 'true')
+      icon.textContent = eventIcon(entry.event)
+      row.append(icon)
+
+      if (PILOT_EVENTS.has(entry.event)) {
+        if (entry.flag) {
+          const flag = document.createElement('span')
+          flag.className = 'rchat-flag'
+          flag.textContent = entry.flag
+          if (entry.country) flag.title = entry.country
+          row.append(flag)
+        }
+        const nameSpan = document.createElement('bdi')
+        nameSpan.className = 'rchat-name'
+        nameSpan.dataset.tone = entry.teamTone
+        nameSpan.textContent = entry.name
+        const msgSpan = document.createElement('span')
+        msgSpan.className = 'rchat-ev-msg'
+        msgSpan.textContent = entry.text
+        row.append(nameSpan, msgSpan)
+      } else if (entry.event === 'notice') {
+        const tag = document.createElement('span')
+        tag.className = 'rchat-ev-tag'
+        tag.textContent = c.noticeTag
+        const textSpan = document.createElement('span')
+        textSpan.className = 'rchat-text'
+        textSpan.textContent = entry.text
+        row.append(tag, textSpan)
+      } else {
+        const msgSpan = document.createElement('span')
+        msgSpan.className = 'rchat-ev-msg'
+        msgSpan.textContent = entry.text
+        row.append(msgSpan)
+      }
+
+      if (entry.occupied !== null && entry.hardCap !== null) {
+        const count = document.createElement('span')
+        count.className = 'rchat-ev-count'
+        count.textContent = `${entry.occupied}/${entry.hardCap}`
+        row.append(count)
+      }
+      return row
     }
 
     if (entry.kind === 'system') {
@@ -281,6 +536,47 @@ export function createRoomChat(root, {
 
   function pushSystem(text) {
     return pushMessage({kind: 'system', text})
+  }
+
+  function pushRoomEvent(evt) {
+    if (!evt || typeof evt !== 'object') return null
+    return pushMessage({...evt, kind: 'system'})
+  }
+
+  function setRoomStatus(info) {
+    if (!info || !info.label) {
+      if (statusMemo.visible) {
+        statusBar.hidden = true
+        statusMemo = {online: null, label: '', count: '', visible: false}
+      }
+      return
+    }
+    const onlineFlag = Boolean(info.online)
+    const label = sanitizeChatText(String(info.label), 80)
+    if (!label) {
+      if (statusMemo.visible) {
+        statusBar.hidden = true
+        statusMemo = {online: null, label: '', count: '', visible: false}
+      }
+      return
+    }
+    const countText = onlineFlag && Number.isInteger(info.occupied) && info.occupied >= 0 && Number.isInteger(info.hardCap) && info.hardCap > 0
+      ? `${info.occupied}/${info.hardCap}`
+      : (onlineFlag ? '' : getCopy().localChan)
+    if (
+      statusMemo.visible &&
+      statusMemo.online === onlineFlag &&
+      statusMemo.label === label &&
+      statusMemo.count === countText
+    ) {
+      return
+    }
+    statusMemo = {online: onlineFlag, label, count: countText, visible: true}
+    statusBar.dataset.mode = onlineFlag ? 'online' : 'local'
+    statusLabel.textContent = label
+    statusCount.textContent = countText
+    statusCount.hidden = !countText
+    statusBar.hidden = false
   }
 
   function open() {
@@ -364,6 +660,7 @@ export function createRoomChat(root, {
   input.addEventListener('keyup', onInputKeyUp)
   form.addEventListener('pointerdown', onStopPointer)
   form.addEventListener('mousedown', onStopPointer)
+  statusBar.addEventListener('pointerdown', onStopPointer)
   log.addEventListener('pointerdown', onStopPointer)
   mobileBtn.addEventListener('pointerdown', onStopPointer)
   mobileBtn.addEventListener('click', onMobileClick)
@@ -380,6 +677,8 @@ export function createRoomChat(root, {
     pushMessage,
     pushEmote,
     pushSystem,
+    pushRoomEvent,
+    setRoomStatus,
     poke: wakeFeed,
     setVisible(next) {
       visible = Boolean(next)
@@ -387,8 +686,14 @@ export function createRoomChat(root, {
       host.hidden = !visible
     },
     setLang(nextLang) {
-      curLang = nextLang === 'zh-HK' ? 'zh-HK' : 'en'
+      curLang = normalizeLocale(nextLang) || 'en'
       applyCopy()
+      if (statusMemo.visible && !statusMemo.online) {
+        const countText = getCopy().localChan
+        statusMemo = {...statusMemo, count: countText}
+        statusCount.textContent = countText
+        statusCount.hidden = !countText
+      }
     },
     setOnline(nextOnline) {
       isOnline = Boolean(nextOnline)
@@ -400,9 +705,10 @@ export function createRoomChat(root, {
       seenIds.clear()
       log.replaceChildren()
       host.classList.remove('is-faded')
+      setRoomStatus(null)
     },
     getMessages: () => messages.slice(),
-    getElements: () => ({root: host, log, form, input, sendBtn, mobileBtn}),
+    getElements: () => ({root: host, statusBar, log, form, input, sendBtn, mobileBtn}),
     dispose() {
       clearFadeTimer()
       if (opened) close({clearInput: true})
@@ -411,6 +717,7 @@ export function createRoomChat(root, {
       input.removeEventListener('keyup', onInputKeyUp)
       form.removeEventListener('pointerdown', onStopPointer)
       form.removeEventListener('mousedown', onStopPointer)
+      statusBar.removeEventListener('pointerdown', onStopPointer)
       log.removeEventListener('pointerdown', onStopPointer)
       mobileBtn.removeEventListener('pointerdown', onStopPointer)
       mobileBtn.removeEventListener('click', onMobileClick)

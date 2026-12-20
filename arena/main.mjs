@@ -12,6 +12,7 @@ import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
 import {createRoomInviteHud} from './room-invite-hud.mjs'
 import {createRoomChat} from './room-chat.mjs'
+import {formatRoomMeta} from './room-roster.mjs'
 import {createCommWheel} from './comm-wheel.mjs'
 import {createMapZoom,mapLimitsForState,hitTestStop} from './map-zoom.mjs'
 import {stops as flightStops} from './flight-stops.mjs'
@@ -110,8 +111,23 @@ function chatTeamTone(pilotId,team){
   if(session.state.flight)return 'ally'
   return me&&team===me.team?'ally':'rival'
 }
+function syncChatRoomStatus(state=session?.state){
+  if(!session||!state){
+    roomChat.setRoomStatus(null)
+    return null
+  }
+  if(session.link){
+    const meta=formatRoomMeta(state,roomMeta(),uiLang())
+    const label=[meta.title,meta.kind,meta.code].filter(Boolean).join(' · ')
+    roomChat.setRoomStatus({online:true,label,occupied:meta.pilots,hardCap:meta.cap})
+    return {online:true,label,occupied:meta.pilots,hardCap:meta.cap}
+  }
+  const label=session.mode==='flight'?modeName('flight',t):session.mode==='clash'?modeName('clash',t):session.mode==='relay'?modeName(true,t):t('AI practice','AI 練習')
+  roomChat.setRoomStatus({online:false,label})
+  return {online:false,label,occupied:null,hardCap:null}
+}
 const roomChat=createRoomChat(el('roomChat'),{
-  lang:uiLang(),
+  lang:lang(),
   online:false,
   onSend(text){
     if(!active()||session.paused)return
@@ -372,8 +388,9 @@ function resume(){
   configure('volume')
   sound.unlock()
   const curLang=uiLang()
-  roomChat.setLang(curLang)
+  roomChat.setLang(lang())
   roomChat.setOnline(!!session.link)
+  syncChatRoomStatus(session.state)
   roomChat.setVisible(!diagnostics.clean)
   commWheel.setLang(curLang)
   commWheel.setVisible(!diagnostics.clean)
@@ -405,8 +422,12 @@ function enter(){
   standings?.dispose()
   standings=scoreboard(el('board'),uiLang(),{onInvite:()=>inviteHud.copy('roster')})
   roomChat.clear()
-  roomChat.setLang(uiLang())
+  roomChat.setLang(lang())
   roomChat.setOnline(!!session.link)
+  const roomStatus=syncChatRoomStatus(session.state)
+  if(roomStatus?.label){
+    roomChat.pushRoomEvent({event:'welcome',local:!roomStatus.online,roomLabel:roomStatus.label,occupied:roomStatus.occupied,hardCap:roomStatus.hardCap})
+  }
   roomChat.pushSystem(t('Enter: Room chat · Hold C: Comm wheel · M: Radar map','Enter 房間對話 · 長按 C 動作指令輪 · M 戰術雷達地圖'))
   commWheel.setLang(uiLang())
   el('shade').className='in-game'
@@ -436,7 +457,7 @@ async function launch(mode,room,account,target){
   diagnostics.clean=false
   sound.unlock()
   const current=session={mode,room,target:target||null,id:0,guest:Boolean(account?.guest),accountName:account?.name||'',abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
-    activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null}
+    notifiedOvertime:false,activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
     join(current.state,0,opts.role,opts.name)
@@ -475,10 +496,18 @@ async function launch(mode,room,account,target){
     }
     const link=await connect({
       room,role:opts.role,binding:account.binding,region,slot,signal:current.abort.signal,onClose:lost,
-      onNotice(msg){if(current===session&&msg)toast(String(msg).slice(0,160))},
+      onNotice(msg){
+        if(current!==session||!msg)return
+        const clean=String(msg).slice(0,160)
+        toast(clean)
+        if(current.entered)roomChat.pushRoomEvent({event:'notice',text:clean})
+      },
       onChat(msg){
         if(current!==session||current.abort.signal.aborted)return
-        roomChat.pushMessage({...msg,teamTone:chatTeamTone(msg.pilotId,msg.team)})
+        roomChat.pushMessage({...msg,teamTone:msg.kind==='system'&&!(msg.pilotId>=0)?'neutral':chatTeamTone(msg.pilotId,msg.team)})
+        if(msg.kind==='system'&&Number.isInteger(msg.occupied)&&current.entered){
+          syncChatRoomStatus(current.state)
+        }
       },
       onEmote(msg){
         if(current!==session||current.abort.signal.aborted)return
@@ -517,6 +546,12 @@ async function launch(mode,room,account,target){
           })
           analytics.flush()
           enter()
+        }else{
+          syncChatRoomStatus(frame)
+          if(!frame.shared&&frame.overtime&&!current.notifiedOvertime&&current.entered){
+            current.notifiedOvertime=true
+            roomChat.pushRoomEvent({event:'overtime'})
+          }
         }
       }
     })

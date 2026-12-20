@@ -320,7 +320,7 @@ export async function connect({
         return
       }
       if (ack === 'chat') {
-        if (body && typeof body === 'object' && typeof body.text === 'string') onChat?.(body)
+        if (body && typeof body === 'object' && (typeof body.text === 'string' || typeof body.event === 'string')) onChat?.(body)
         return
       }
       if (ack === 'emote') {
@@ -374,7 +374,7 @@ export async function connect({
           if (active && isHidden() && socket.readyState === 1) send(lastPose)
         }, 4500)
         keepaliveTimer.unref?.()
-        pingInitTimer = setTimeout(sendPing, 300)
+        pingInitTimer = setTimeout(sendPing, 80)
         pingInitTimer.unref?.()
         pingTimer = setInterval(sendPing, 2000)
         pingTimer.unref?.()

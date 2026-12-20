@@ -17,6 +17,76 @@
 .rchat-root *, .rchat-root {box-sizing: border-box}
 .rchat-root[hidden] {display: none !important}
 
+/* Open-only live room status header strip */
+.rchat-status {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, rgba(16, 26, 40, 0.78), rgba(7, 12, 22, 0.88));
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(109, 234, 255, 0.24),
+    0 10px 26px rgba(0, 0, 0, 0.40);
+  min-width: 0;
+  max-width: 100%;
+  pointer-events: auto;
+}
+.rchat-root.is-open .rchat-status:not([hidden]) {
+  display: flex;
+}
+.rchat-status-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.rchat-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #5ef2a6;
+  box-shadow: 0 0 8px rgba(94, 242, 166, 0.82);
+}
+.rchat-status[data-mode="local"] .rchat-status-dot {
+  background: #9bb8cc;
+  box-shadow: 0 0 6px rgba(155, 184, 204, 0.45);
+}
+.rchat-status-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  color: rgba(240, 250, 255, 0.96);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.rchat-status-count {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  color: #b8f6ff;
+  background: rgba(93, 232, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(93, 232, 255, 0.34);
+}
+.rchat-status[data-mode="local"] .rchat-status-count {
+  color: rgba(214, 232, 246, 0.86);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.rchat-status-count[hidden] {display: none !important}
+
 .rchat-log {
   display: flex;
   flex-direction: column;
@@ -83,6 +153,75 @@
   color: rgba(196, 226, 246, 0.86);
   font-size: 12px;
   font-style: italic;
+}
+.rchat-line.is-event {
+  align-items: center;
+  font-style: normal;
+  font-size: 12px;
+  gap: 0 5px;
+  background: linear-gradient(90deg, rgba(10, 26, 42, 0.62) 0%, rgba(8, 20, 34, 0.24) 84%, rgba(8, 20, 34, 0) 100%);
+  box-shadow: inset 2.5px 0 0 #6deaff;
+}
+.rchat-line.is-event[data-event="join"] {
+  background: linear-gradient(90deg, rgba(12, 42, 36, 0.62) 0%, rgba(8, 24, 24, 0.24) 84%, rgba(8, 24, 24, 0) 100%);
+  box-shadow: inset 2.5px 0 0 #5ef2a6;
+}
+.rchat-line.is-event[data-event="leave"],
+.rchat-line.is-event[data-event="disconnect"],
+.rchat-line.is-event[data-event="kick"] {
+  background: linear-gradient(90deg, rgba(44, 18, 26, 0.58) 0%, rgba(22, 12, 18, 0.22) 84%, rgba(22, 12, 18, 0) 100%);
+  box-shadow: inset 2.5px 0 0 rgba(255, 138, 152, 0.78);
+}
+.rchat-line.is-event[data-event="notice"],
+.rchat-line.is-event[data-event="overtime"],
+.rchat-line.is-event[data-event="world_reset"] {
+  background: linear-gradient(90deg, rgba(44, 34, 14, 0.62) 0%, rgba(24, 20, 10, 0.24) 84%, rgba(24, 20, 10, 0) 100%);
+  box-shadow: inset 2.5px 0 0 #ffd464;
+}
+.rchat-ev-icon {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: #6deaff;
+  flex-shrink: 0;
+}
+.rchat-line.is-event[data-event="join"] .rchat-ev-icon {color: #5ef2a6}
+.rchat-line.is-event[data-event="leave"] .rchat-ev-icon,
+.rchat-line.is-event[data-event="disconnect"] .rchat-ev-icon,
+.rchat-line.is-event[data-event="kick"] .rchat-ev-icon {color: #ff9aa6}
+.rchat-line.is-event[data-event="notice"] .rchat-ev-icon,
+.rchat-line.is-event[data-event="overtime"] .rchat-ev-icon,
+.rchat-line.is-event[data-event="world_reset"] .rchat-ev-icon {color: #ffd464}
+.rchat-ev-tag {
+  color: #ffd464;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.rchat-ev-msg {
+  color: rgba(218, 238, 250, 0.90);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rchat-line.is-event[data-event="welcome"] .rchat-ev-msg {
+  color: #d8f6ff;
+  font-weight: 600;
+}
+.rchat-line.is-event[data-event="overtime"] .rchat-ev-msg,
+.rchat-line.is-event[data-event="world_reset"] .rchat-ev-msg {
+  color: #ffe9a8;
+  font-weight: 600;
+}
+.rchat-ev-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(220, 240, 252, 0.88);
+  flex-shrink: 0;
 }
 
 .rchat-tag {
@@ -262,6 +401,7 @@
   .rchat-input {font-size: 12.5px}
 }
 @media (prefers-reduced-transparency: reduce) {
+  .rchat-status,
   .rchat-root.is-open .rchat-log,
   .rchat-form,
   .rchat-mobile-btn {

@@ -206,3 +206,124 @@ test('room-chat sanitizes text, prevents XSS via textContent, handles Enter/Esca
   chat.setLang('zh-HK')
   assert.equal(mount.lang, 'zh-HK')
 })
+
+test('room-chat renders structured room-state events, XSS safety, 7 locales, dedup, and statusBar memoization', async t => {
+  const hooks = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default '.rchat-root{}'", shortCircuit: true}
+    }
+  })
+  t.after(() => hooks.deregister())
+
+  const {doc} = createFakeDom()
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  t.after(() => {
+    if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc)
+    else delete globalThis.document
+  })
+  globalThis.document = doc
+
+  const {createRoomChat, formatChatEntry} = await import('./room-chat.mjs')
+
+  // Multi-locale formatting across all 7 supported locales
+  const cases = [
+    ['en', 'joined the room', 'left the room', 'disconnected', 'was removed from the room'],
+    ['zh-HK', '已加入房間', '已離開房間', '已斷線', '已被移出房間'],
+    ['zh-TW', '已加入房間', '已離開房間', '已斷線', '已被移出房間'],
+    ['zh-CN', '已加入房间', '已离开房间', '已断线', '已被移出房间'],
+    ['ja', 'がルームに参加しました', 'がルームを退出しました', 'の接続が切れました', 'がルームから退出させられました'],
+    ['ko', '님이 방에 입장했습니다', '님이 방을 나갔습니다', '님의 연결이 끊어졌습니다', '님이 방에서 퇴장되었습니다'],
+    ['th', 'เข้าร่วมห้องแล้ว', 'ออกจากห้องแล้ว', 'หลุดการเชื่อมต่อ', 'ถูกนำออกจากห้อง']
+  ]
+  for (const [locale, joined, left, disc, kicked] of cases) {
+    assert.equal(formatChatEntry({event: 'join', name: 'Amuro'}, {lang: locale}).text, joined)
+    assert.equal(formatChatEntry({event: 'leave', name: 'Amuro'}, {lang: locale}).text, left)
+    assert.equal(formatChatEntry({event: 'disconnect', name: 'Amuro'}, {lang: locale}).text, disc)
+    assert.equal(formatChatEntry({event: 'kick', name: 'Amuro'}, {lang: locale}).text, kicked)
+  }
+
+  // Fallback notice without text is dropped safely
+  assert.equal(formatChatEntry({event: 'notice', text: '   '}), null)
+
+  const mount = doc.createElement('div')
+  doc.body.append(mount)
+  const chat = createRoomChat(mount, {lang: 'en', maxMessages: 20, fadeAfterMs: 0})
+  t.after(() => chat.dispose())
+
+  const {statusBar, log} = chat.getElements()
+  assert.equal(statusBar.hidden, true)
+
+  // setRoomStatus renders label + occupancy and clears on chat.clear()
+  chat.setRoomStatus({online: true, label: 'Free Flight · PvP · Public world #1', occupied: 4, hardCap: 100})
+  assert.equal(statusBar.hidden, false)
+  assert.equal(statusBar.dataset.mode, 'online')
+  assert.ok(statusBar.textContent.includes('Free Flight · PvP · Public world #1'))
+  assert.ok(statusBar.textContent.includes('4/100'))
+  // Identical memoized call keeps text unchanged
+  chat.setRoomStatus({online: true, label: 'Free Flight · PvP · Public world #1', occupied: 4, hardCap: 100})
+  assert.ok(statusBar.textContent.includes('4/100'))
+
+  // Local mode status updates dynamically with setLang
+  chat.setRoomStatus({online: false, label: 'AI practice'})
+  assert.equal(statusBar.dataset.mode, 'local')
+  assert.ok(statusBar.textContent.includes('Local'))
+  chat.setLang('zh-HK')
+  assert.ok(statusBar.textContent.includes('本機'))
+  chat.setLang('en')
+
+  // Structured events: welcome, join (with XSS name), leave, disconnect, kick, notice, world_reset, overtime
+  const xssName = '<img src=x onerror=alert(1)>'
+  chat.pushRoomEvent({event: 'welcome', roomLabel: 'Free Flight · PvP', occupied: 1, hardCap: 100})
+  const j1 = chat.pushRoomEvent({id: 'e-1', event: 'join', pilotId: 1, name: xssName, country: 'JP', teamTone: 'rival', occupied: 2, hardCap: 100})
+  assert.ok(j1)
+  // Dedup by event id
+  assert.equal(chat.pushRoomEvent({id: 'e-1', event: 'join', pilotId: 1, name: xssName, occupied: 2, hardCap: 100}), null)
+  chat.pushRoomEvent({id: 'e-2', event: 'leave', pilotId: 1, name: 'Kira', country: 'HK', teamTone: 'ally', occupied: 1, hardCap: 100})
+  chat.pushRoomEvent({id: 'e-3', event: 'disconnect', pilotId: 2, name: 'Athrun', country: 'TW', teamTone: 'ally', occupied: 1, hardCap: 100})
+  chat.pushRoomEvent({id: 'e-4', event: 'kick', pilotId: 3, name: 'Shinn', occupied: 1, hardCap: 100})
+  chat.pushRoomEvent({id: 'e-5', event: 'notice', text: '<script>bad()</script> Maintenance in 5m'})
+  chat.pushRoomEvent({id: 'e-6', event: 'world_reset'})
+  chat.pushRoomEvent({id: 'e-7', event: 'overtime'})
+
+  assert.equal(log.children.length, 8)
+  const [welcomeEl, joinEl, leaveEl, discEl, kickEl, noticeEl, resetEl, otEl] = log.children
+
+  assert.ok(welcomeEl.classList.contains('is-event'))
+  assert.equal(welcomeEl.dataset.event, 'welcome')
+  assert.ok(welcomeEl.textContent.includes('Joined Free Flight · PvP'))
+  assert.ok(welcomeEl.textContent.includes('1/100'))
+
+  assert.equal(joinEl.dataset.event, 'join')
+  assert.ok(joinEl.textContent.includes('→'))
+  assert.ok(joinEl.textContent.includes('🇯🇵'))
+  assert.ok(joinEl.textContent.includes(xssName))
+  assert.ok(joinEl.textContent.includes('joined the room'))
+  assert.ok(joinEl.textContent.includes('2/100'))
+
+  assert.equal(leaveEl.dataset.event, 'leave')
+  assert.ok(leaveEl.textContent.includes('←'))
+  assert.ok(leaveEl.textContent.includes('🇭🇰'))
+  assert.ok(leaveEl.textContent.includes('left the room'))
+
+  assert.equal(discEl.dataset.event, 'disconnect')
+  assert.ok(discEl.textContent.includes('disconnected'))
+
+  assert.equal(kickEl.dataset.event, 'kick')
+  assert.ok(kickEl.textContent.includes('was removed from the room'))
+
+  assert.equal(noticeEl.dataset.event, 'notice')
+  assert.ok(noticeEl.textContent.includes('[Notice]'))
+  assert.ok(noticeEl.textContent.includes('<script>bad()</script> Maintenance in 5m'))
+
+  assert.equal(resetEl.dataset.event, 'world_reset')
+  assert.ok(resetEl.textContent.includes('Victoria Harbour landmarks restored'))
+
+  assert.equal(otEl.dataset.event, 'overtime')
+  assert.ok(otEl.textContent.includes('Overtime!'))
+
+  // clear() also resets status bar
+  chat.clear()
+  assert.equal(log.children.length, 0)
+  assert.equal(statusBar.hidden, true)
+})

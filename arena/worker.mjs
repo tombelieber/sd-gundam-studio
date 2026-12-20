@@ -210,7 +210,7 @@ export class BattleRoom extends DurableObject {
       for (const hold of [...match.sessions.values()]) {
         if (hold.pilot.id === target || hold.pilot.session === target) {
           match.send(hold, JSON.stringify(['error', cleanReason]))
-          match.drop(hold, cleanReason)
+          match.drop(hold, cleanReason, {event: 'kick'})
           kicked++
         }
       }
@@ -224,6 +224,7 @@ export class BattleRoom extends DurableObject {
     match.state.damageChunks = []
     if (match.ledger) match.ledger.persist([], Date.now(), true)
     match.reportPresence?.(true)
+    match.broadcastRoomEvent?.('world_reset', {now: Date.now()})
     return { ok: true, room: roomName }
   }
 
@@ -234,7 +235,7 @@ export class BattleRoom extends DurableObject {
     for (const match of targets) {
       for (const hold of [...match.sessions.values()]) {
         match.send(hold, JSON.stringify(['error', cleanReason]))
-        match.drop(hold, cleanReason)
+        match.drop(hold, cleanReason, {silent: true})
         dropped++
       }
     }
@@ -435,6 +436,46 @@ class MatchRoom {
     }
   }
 
+  occupiedCount() {
+    let n = 0
+    for (const s of this.slots) if (s && s.id !== -1) n++
+    return n
+  }
+
+  broadcastRoomEvent(event, {pilotId = -1, name = '', country = '', team = -1, occupied = this.occupiedCount(), now = Date.now(), exclude = null} = {}) {
+    let hasSocial = false
+    for (const s of this.slots) {
+      if (s && s !== exclude && s.id !== -1 && s.social) { hasSocial = true; break }
+    }
+    if (!hasSocial) return
+    const countStr = `(${occupied}/${this.hardCap})`
+    const who = name || (pilotId >= 0 ? `Pilot #${pilotId + 1}` : 'Pilot')
+    let text = ''
+    if (event === 'join') text = `${who} joined the room ${countStr}`
+    else if (event === 'leave') text = `${who} left the room ${countStr}`
+    else if (event === 'disconnect') text = `${who} disconnected ${countStr}`
+    else if (event === 'kick') text = `${who} was removed from the room ${countStr}`
+    else if (event === 'world_reset') text = 'Victoria Harbour landmarks restored'
+    if (!text) return
+    const msg = {
+      id: 'e-' + (++this.chatSeq),
+      kind: 'system',
+      event,
+      pilotId,
+      name,
+      country,
+      team,
+      occupied,
+      hardCap: this.hardCap,
+      text,
+      ts: now
+    }
+    const wire = JSON.stringify(['chat', msg])
+    for (const s of this.slots) {
+      if (s && s !== exclude && s.id !== -1 && s.social) this.send(s, wire)
+    }
+  }
+
   reportPresence(immediate = false) {
     if (!this.env?.PILOTS || !this.shardKey) return
     const push = () => {
@@ -536,14 +577,32 @@ class MatchRoom {
     if (typeof this.ctx?.waitUntil === 'function') this.ctx.waitUntil(task)
   }
 
-  drop(session, reason = '') {
+  drop(session, reason = '', opts = {}) {
     if (!this.sessions.delete(session.socket)) return
     clearTimeout(session.handshake)
     if (session.id !== -1) {
+      const now = Date.now()
+      const leavingTeam = this.state?.players?.[session.id]?.team ?? 0
+      const matchRunning = this.state?.winner === null
       this.slots[session.id] = null
       if (this.slots.some(Boolean)) {
         leave(this.state, session.id)
-        this.broadcastRoster(Date.now())
+        this.broadcastRoster(now)
+        if (!opts.silent && matchRunning) {
+          const event = opts.event === 'kick'
+            ? 'kick'
+            : (reason === 'Connection timed out' || reason === 'Connection lost' || reason === 'Network too slow')
+              ? 'disconnect'
+              : 'leave'
+          this.broadcastRoomEvent(event, {
+            pilotId: session.id,
+            name: session.pilot.name,
+            country: session.country,
+            team: leavingTeam,
+            occupied: this.occupiedCount(),
+            now
+          })
+        }
       } else {
         clearTimeout(this.timer)
         clearTimeout(this.persistTimer)
@@ -730,6 +789,15 @@ class MatchRoom {
     this.send(session, '[0,' + initial + ']')
     if (this.slots[id] !== session) return
     this.broadcastRoster(now, session)
+    this.broadcastRoomEvent('join', {
+      pilotId: id,
+      name: pilot.name,
+      country: session.country,
+      team: this.state?.players?.[id]?.team ?? 0,
+      occupied: this.occupiedCount(),
+      now,
+      exclude: session
+    })
     if (session.openWorld && this.state.shared && this.interest) {
       session.binary = true
       session.view = this.interest.createView()
@@ -804,7 +872,7 @@ class MatchRoom {
           const frame = frames[this.state.shared ? 0 : this.state.players[s.id].team]
           this.send(s, '[' + s.ack + ',' + frame + s.receipts.tail() + ']')
         }
-        if (ended) this.drop(s)
+        if (ended) this.drop(s, '', {silent: true})
       }
       if (this.state) this.state.events.length = 0
     }

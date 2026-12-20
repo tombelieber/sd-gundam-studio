@@ -1145,3 +1145,158 @@ test('client-supplied X-Pilot-Country header cannot spoof country when cf.countr
 
   for (const s of [noCf, xxTpe, tor, validSg]) s.leave()
 })
+
+test('BattleRoom broadcasts structured room-state events to social peers without spamming legacy sockets or drains', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 300000})
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+      this.headers = new Headers(init?.headers)
+    }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new Socket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+  })
+
+  const shards = new Map()
+  let next = 0
+  const rooms = {
+    idFromName: name => name,
+    get(key) {
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  async function joinRoom(path, name, cf, accountId) {
+    const origin = 'https://sd-gundam-studio.tomtang3.ai'
+    const serial = String(++next)
+    const id = accountId || serial.padStart(43, 'E')
+    const pilot = {id, name, expiresAt: Date.now() + 600000}
+    const env = {
+      PILOTS: {idFromName: k => k, get: () => ({admit: async () => pilot})},
+      ROOMS: rooms
+    }
+    const req = new Request(origin + '/battle/' + path, {
+      headers: {Origin: origin, Upgrade: 'websocket', Cookie: '__Host-Pilot=' + serial.padStart(64, 'e')}
+    })
+    if (cf) Object.defineProperty(req, 'cf', {value: cf})
+    const res = await router.fetch(req, env)
+    assert.equal(res.status, 101)
+    return res.webSocket.server
+  }
+
+  const eventsOf = sock => sock.packets.filter(p => Array.isArray(p) && p[0] === 'chat' && p[1]?.kind === 'system').map(p => p[1])
+
+  const room = 'air-' + 'f'.repeat(32)
+  // Legacy non-social socket stays completely silent on room events
+  const legacy = await joinRoom(`${room}?v=3&role=0`, 'Legacy', {country: 'HK'})
+  // Social host opts in via ping
+  const host = await joinRoom(`${room}?v=3&role=0`, 'Amuro', {country: 'JP'})
+  host.input(['ping', 100])
+  assert.equal(eventsOf(host).length, 0)
+
+  // Joining pilot triggers 'join' on social host, NOT on joining pilot or legacy socket
+  const kira = await joinRoom(`${room}?v=3&role=1`, 'Kira', {country: 'TW'})
+  kira.input(['ping', 101])
+  assert.equal(eventsOf(kira).length, 0)
+  assert.equal(eventsOf(legacy).length, 0)
+  const hostJoins = eventsOf(host)
+  assert.equal(hostJoins.length, 1)
+  assert.equal(hostJoins[0].event, 'join')
+  assert.equal(hostJoins[0].name, 'Kira')
+  assert.equal(hostJoins[0].country, 'TW')
+  assert.equal(hostJoins[0].occupied, 3)
+  assert.equal(hostJoins[0].hardCap, 10)
+  assert.equal(hostJoins[0].text, 'Kira joined the room (3/10)')
+
+  // Clean leave broadcasts 'leave' with decremented occupied count
+  kira.leave()
+  const afterLeave = eventsOf(host).at(-1)
+  assert.equal(afterLeave.event, 'leave')
+  assert.equal(afterLeave.name, 'Kira')
+  assert.equal(afterLeave.occupied, 2)
+  assert.equal(afterLeave.text, 'Kira left the room (2/10)')
+
+  // Transport error / timeout broadcasts 'disconnect'
+  const athrun = await joinRoom(`${room}?v=3&role=1`, 'Athrun', {country: 'SG'})
+  const shard = [...shards.values()][0]
+  const match = shard.matches.get(room)
+  const athrunSession = [...match.sessions.values()].find(s => s.pilot.name === 'Athrun')
+  match.drop(athrunSession, 'Connection timed out')
+  const afterDisc = eventsOf(host).at(-1)
+  assert.equal(afterDisc.event, 'disconnect')
+  assert.equal(afterDisc.name, 'Athrun')
+  assert.equal(afterDisc.occupied, 2)
+  assert.equal(afterDisc.text, 'Athrun disconnected (2/10)')
+
+  // gmKick broadcasts 'kick'
+  const shinnId = 'K'.repeat(43)
+  await joinRoom(`${room}?v=3&role=1`, 'Shinn', {country: 'US'}, shinnId)
+  assert.deepEqual(shard.gmKick(shinnId, 'AFK'), {kicked: 1})
+  const afterKick = eventsOf(host).at(-1)
+  assert.equal(afterKick.event, 'kick')
+  assert.equal(afterKick.name, 'Shinn')
+  assert.equal(afterKick.occupied, 2)
+  assert.equal(afterKick.text, 'Shinn was removed from the room (2/10)')
+
+  // gmResetWorld broadcasts 'world_reset'
+  assert.deepEqual(shard.gmResetWorld(room), {ok: true, room})
+  const afterReset = eventsOf(host).at(-1)
+  assert.equal(afterReset.event, 'world_reset')
+  assert.equal(afterReset.text, 'Victoria Harbour landmarks restored')
+
+  // gmDrain suppresses leave spam
+  const countBeforeDrain = eventsOf(host).length
+  assert.deepEqual(shard.gmDrain(room, 'Patching'), {dropped: 2})
+  assert.equal(eventsOf(host).length, countBeforeDrain)
+  assert.equal(eventsOf(legacy).length, 0)
+  void athrun
+})
+
+test('net.mjs forwards structured system room-state chat events without text property', async t => {
+  const {connect} = await import('./net.mjs')
+  let socket
+  const chats = []
+  const originals = {WebSocket: globalThis.WebSocket, location: globalThis.location}
+  globalThis.location = new URL('https://example.org')
+  globalThis.WebSocket = class {
+    constructor() { socket = this }
+    readyState = 1
+    bufferedAmount = 0
+    send() {}
+    close() { this.readyState = 3 }
+    receive(value) { this.onmessage({data: JSON.stringify(value)}) }
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(originals)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+
+  const binding = 'c'.repeat(32)
+  const pending = connect({
+    room: 'relay',
+    binding,
+    onFrame: () => {},
+    onChat: m => chats.push(m)
+  })
+  socket.onopen()
+  socket.receive(['ready', 0, 'HKG', binding, {country: 'HK', roster: [[0, 'HK', 20, 0]]}])
+  const api = await pending
+  t.after(api.close)
+
+  socket.receive(['chat', {id: 'e-9', kind: 'system', event: 'join', pilotId: 1, name: 'Kira', country: 'JP', occupied: 2, hardCap: 10}])
+  assert.equal(chats.length, 1)
+  assert.equal(chats[0].event, 'join')
+  assert.equal(chats[0].name, 'Kira')
+})
