@@ -1421,13 +1421,17 @@ test('60Hz Arena modes advertise bin+hz, coexist with JSON clients, preserve tea
   blueBin.send = data => blueGot.push(data)
   redBin.send = data => redGot.push(data)
 
-  // Send 16B legacy binary command and 20B extended binary command with sub-tick + RTT hint
+  // Send 20B extended binary command (opts Arena sessions into binary SGF3 snapshots) and a legacy 16B 0xb3 client
+  const redLegacyBin = await open('relay?v=3&role=1', 'RedLegacyBin')
   blueBin.events.message({data: encodeBinaryCommandEx([1, 0, 1, 0.5, 0, 1, 2], 4.25, 38)})
-  redBin.events.message({data: encodeBinaryCommand([1, 0, -1, -0.5, 0, 0, 2])})
+  redBin.events.message({data: encodeBinaryCommandEx([1, 0, -1, -0.5, 0, 0, 2], 0, null)})
+  redLegacyBin.events.message({data: encodeBinaryCommand([1, 0, 0, 0, 0, 0, 2])})
   blueJson.input([1, 0, 0, 0, 0, 0, 2])
   assert.equal(match.slots[blueId].cmdRtt, 38)
+  // Follow-up steady 16B 0xb3 command keeps binary mode active once opted in via 0xb4
+  blueBin.events.message({data: encodeBinaryCommand([2, 0, 1, 0.52, 0, 1, 2])})
 
-  // Inject team pings and verify binary clients get team-filtered SGF3 frames while JSON client gets JSON
+  // Inject team pings and verify binary clients get team-filtered SGF3 frames while JSON & legacy 16B Arena clients get JSON
   match.state.events.push(
     {type: 'ping', id: blueId, target: -1, x: 1, y: 2, z: 3},
     {type: 'ping', id: redId, target: -1, x: 4, y: 5, z: 6}
@@ -1437,11 +1441,14 @@ test('60Hz Arena modes advertise bin+hz, coexist with JSON clients, preserve tea
   assert.ok(redGot[0] instanceof Uint8Array)
   const bDec = flightPacket(blueGot[0])
   const rDec = flightPacket(redGot[0])
-  assert.equal(bDec.ack, 1)
+  assert.equal(bDec.ack, 2)
   assert.equal(rDec.ack, 1)
   assert.equal(bDec.frame.relay, true)
   assert.deepEqual(bDec.frame.events.filter(e => e.type === 'ping').map(e => e.id), [blueId])
   assert.deepEqual(rDec.frame.events.filter(e => e.type === 'ping').map(e => e.id), [redId])
+  // Legacy 16B Arena client (pre-Option-A binary:true) stays on JSON snapshots safely
+  assert.equal(redLegacyBin.packets.at(-1)[0], 1)
+  assert.deepEqual(decodeFrame(redLegacyBin.packets.at(-1)[1]).events.filter(e => e.type === 'ping').map(e => e.id), [redId])
   // Legacy JSON client still receives JSON frame with only blue ping
   const jLast = blueJson.packets.at(-1)
   assert.equal(jLast[0], 1)
@@ -1460,6 +1467,7 @@ test('60Hz Arena modes advertise bin+hz, coexist with JSON clients, preserve tea
 
   blueBin.leave()
   redBin.leave()
+  redLegacyBin.leave()
   blueJson.leave()
 })
 
