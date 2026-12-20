@@ -235,7 +235,11 @@ export function cues(mix) {
     if (!gun) return sound(type, level[type], .1, 0, drift(.065), 'pilot')
     if (type === 'shot' && event.weapon === 5 && (event.scoped || event.hand === 3)) {
       roundSeq = event.preview ? event.seq : undefined
-      return sound('sniperShot', .52, .08, 0, drift(.022), 'pilot', 'sniperShot', 0, false, roundSeq)
+      // Layer Strike Freedom's real stereo-housed + reflected `linked` beam rifle voice
+      // (30% hotter and deeper than hip-fire) with a tight 0ms overcharged bore punch.
+      sound('linked', .48, .08, 0, .94 * drift(.018), 'pilot', 'linked', 0, false, roundSeq)
+      sound('sniperShot', .42, .08, 0, drift(.022), 'pilot', 'sniperShot', 0, false, roundSeq)
+      return
     }
     const [name, , bias] = gun
     if (name === 'shot') hand = event.hand === 1 ? 1 : event.hand === 2 ? -1 : -hand
