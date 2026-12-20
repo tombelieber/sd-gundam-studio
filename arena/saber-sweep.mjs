@@ -12,7 +12,7 @@ export function swipeRibbon(THREE, scene) {
 
   const mat = new THREE.ShaderMaterial({
     transparent: true,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
@@ -48,6 +48,8 @@ export function swipeRibbon(THREE, scene) {
         float a = glove * tipCap * life * body * w;
         if (a < 0.002) discard;
         gl_FragColor = vec4(col * (1.0 + core * 0.55), clamp(a, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`
   });
 
@@ -96,15 +98,29 @@ export function swipeRibbon(THREE, scene) {
   };
 
   const anchor = (s, gx, gy, gz, dx, dy, dz, len, t) => {
-    s.head = 0; s.count = 0; s.init = true; s.lastT = t;
+    s.head = 0; s.count = 0; s.init = true; s.lastT = t; s.frozenAt = -1;
     push(s, gx, gy, gz, dx, dy, dz, len, t, 0, 0);
     s.mesh.visible = false;
     s.geo.setDrawRange(0, 0);
   };
 
-  const tick = (side, g, t, timeSeconds, intensity, reset = false) => {
+  const tick = (side, g, t, timeSeconds, intensity, reset = false, frozen = false) => {
     const s = sides[side];
     if (!s || !g || !t) return;
+    if (frozen && s.init && s.count >= 2 && !reset) {
+      if (s.frozenAt < 0) s.frozenAt = timeSeconds;
+      s.mesh.visible = true;
+      return;
+    }
+    if (!frozen && s.frozenAt >= 0) {
+      const pause = Math.max(0, timeSeconds - s.frozenAt);
+      for (let k = 0; k < s.count; k++) {
+        const idx = (s.head - s.count + MAX_S + k) % MAX_S;
+        s.tm[idx] += pause;
+      }
+      s.lastT += pause;
+      s.frozenAt = -1;
+    }
     const gx = g.x, gy = g.y, gz = g.z, tx = t.x, ty = t.y, tz = t.z;
     if (!Number.isFinite(gx + gy + gz + tx + ty + tz + timeSeconds)) return;
     const vx = tx - gx, vy = ty - gy, vz = tz - gz;

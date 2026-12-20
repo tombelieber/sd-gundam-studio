@@ -5,8 +5,8 @@ import { lightRig } from './armament-optics-material.mjs'
 // One gallery pulse per rail. In a burst each half may be assigned a
 // different target. The actor's socket is in world space, but the etched
 // arcs, barrel vapour and hot projectile are authored at Studio scale.
-export function railOptics(scene,side,light){
-  const rig=lightRig(scene),node=new T.Object3D()
+export function railOptics(scene,side,light,groupName='Pilot light'){
+  const rig=lightRig(scene,groupName),node=new T.Object3D()
   const eye=new T.PerspectiveCamera()
   // Studio indexes the two sides for spark seeds, roll and firing delay.
   // Keep only this side populated so its independently aimed rail cannot
@@ -39,7 +39,8 @@ export function railOptics(scene,side,light){
     z.crossVectors(x,y)
     node.matrixWorld.makeBasis(x,y,z)
     node.matrixWorld.setPosition(z.copy(offset).applyMatrix4(node.matrixWorld))
-    pulse.draw(time,reduced?1:3)
+    // Single-shot discharge: never trigger Studio's ghost 2nd/3rd pulses at +0.4s/+0.8s.
+    pulse.draw(time,1)
     if(light.w>0){
       light.x=light.x*scale+origin.x
       light.y=light.y*scale+origin.y

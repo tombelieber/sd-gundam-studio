@@ -60,7 +60,7 @@ export function surface(e,rows,breaking=false,airspace){
   }else if(normal.lengthSq()<.001)normal.copy(up)
 }
 
-export function impacts({line,sprite,ring,chip,stamp}){
+export function impacts({line,sprite,chip,stamp}){
   const x=V(),y=V(),a=V(),b=V(),c=V(),v=V(),dust=V(),wind=V()
   const eye=V()
   let cockpit=false
@@ -145,7 +145,7 @@ export function impacts({line,sprite,ring,chip,stamp}){
     const {to}=e
     const sniperImpact=e.weapon===5&&(e.scoped||e.amount>=170)
     const heavy=e.weapon===8||e.weapon===4||e.weapon===3||sniperImpact
-    const count=kill?17:sniperImpact?11:heavy?7:3
+    const count=kill?17:e.weapon===8?13:sniperImpact?11:heavy?8:5
     for(let i=0;i<count;i++){
       const n=e.seed+43*i
       const delay=i===0?0:seed(n)*(kill?.177:.071)
@@ -170,8 +170,12 @@ export function impacts({line,sprite,ring,chip,stamp}){
         sprite(dust,radius,radius*.92,i%2?soot:smoke,dim*(kill?.67:.43)*power,2,spin,n%59+.54*age)
       }
       if(hotAge<1){
-        const gain=power*fading(hotAge,.39,1)*(kill?1:heavy?.81:.54)
-        sprite(dust,r*(kill?1.26:1.15),r*(.82+.39*seed(n+9)),i%3?hot:fire,gain,4,-spin,n%43+hotAge)
+        const gain=power*fading(hotAge,.39,1)*(kill?1:heavy?.88:.62)
+        sprite(dust,r*(kill?1.26:1.18),r*(.84+.39*seed(n+9)),i%3?hot:fire,gain,4,-spin,n%43+hotAge)
+        if(i===0&&hotAge<.55){
+          // Inner depth-offset incandescent core cluster for multi-layered 3D fireball volume.
+          sprite(to,r*.88,r*.82,cream,gain*1.08,1,spin*.5)
+        }
       }
     }
   }
@@ -199,12 +203,19 @@ export function impacts({line,sprite,ring,chip,stamp}){
       }
     }else if(weapon===8||weapon===4||weapon===5){
       const tint=weapon===8?ice:weapon===4?rose:mint
-      const radius=size*(.32+1.37*ease(t/.22))
-      for(let i=0;i<3;i++){
-        const angle=e.seed+t*6+i*2.095
-        ring(to,radius,.122,tint,k*.92,x,y,angle,1.48)
-        c.copy(to).addScaledVector(x,Math.sin(angle)*radius*.89).addScaledVector(y,Math.cos(angle)*radius*.89)
-        sprite(c,.72,.53,tint,k*.92,1,angle)
+      const radius=size*(.38+1.37*ease(t/.22))
+      // Multi-layer 3D turbulent plasma burst + directional energy streaks (no flat 2D rings).
+      sprite(to,radius*1.08,radius*.96,tint,k*1.12,4,e.seed*.01,t*2.8)
+      sprite(to,radius*1.65,radius*.34,cream,k*1.25,1,e.seed*.05+t*1.4)
+      for(let i=0;i<6;i++){
+        const angle=e.seed+t*5+i*1.047
+        const elev=.15+.45*seed(e.seed+i+17)
+        a.copy(to).addScaledVector(x,Math.sin(angle)*radius*.24).addScaledVector(y,Math.cos(angle)*radius*.24)
+        b.copy(to).addScaledVector(x,Math.sin(angle)*radius*1.18).addScaledVector(y,Math.cos(angle)*radius*1.18)
+          .addScaledVector(e.normal,radius*elev)
+        line(a,b,.11*Math.max(.7,size*.45),.008,i%2?tint:cream,k*1.28,.06)
+        c.lerpVectors(a,b,.82)
+        sprite(c,.62,.48,tint,k*.82,1,angle)
       }
     }
   }
@@ -217,7 +228,8 @@ export function impacts({line,sprite,ring,chip,stamp}){
     const distance=eye.distanceTo(to)
     const view=cockpit?clamp((distance-3.4)/7.8):clamp((distance-2.)/5.5)
     const sniperImpact=weapon===5&&(e.scoped||e.amount>=170)
-    const force=kill?2.26:blocked?1.09:e.surface?(weapon===8||sniperImpact?1.85:1.1):sniperImpact?2.05:Math.min(1.75,.89+.0051*e.amount)
+    // Scale W8 Chest Cannon impact burst to visually match its 7u splash radius.
+    const force=kill?2.26:blocked?1.09:weapon===8?3.15:e.surface?(sniperImpact?1.85:1.1):sniperImpact?2.05:Math.min(1.75,.89+.0051*e.amount)
     const scale=.61+.39*view,size=force*scale
     const tint=blocked?enemy?ice:coral:weapon===1?rose:weapon===8?coral:weapon===6?jade:gold
     const power=(e.local?1:.81)*(.52+.48*view)
@@ -247,9 +259,18 @@ export function impacts({line,sprite,ring,chip,stamp}){
     if(t<.34){
       const r=size*(kill?3:1.96)*ease(t/.34)
       const fade=fading(t,.068,.34)
-      ring(to,r,.103,blocked?tint:fog,fade*.73,x,y,e.seed,5.52)
-      if(blocked||kill)ring(to,r*.77,.13,tint,fade*.93,x,y,t*11,3.47)
-      if(kill)ring(to,r*1.13,.24,cream,fade)
+      const spikes=kill?12:blocked?10:8
+      // Volumetric shock burst + radial 3D directional spikes (replaces flat 2D rings).
+      sprite(to,r*.92,r*.84,blocked?tint:fog,fade*(blocked?.78:.44),blocked?1:2,e.seed*.02+t,t*2.4)
+      if(kill)sprite(to,r*1.18,r*1.06,cream,fade*.96,4,e.seed*.04,t*3.1)
+      for(let s=0;s<spikes;s++){
+        const ang=s*(Math.PI*2/spikes)+e.seed*.31+t*2.2
+        const depth=(blocked?.38:.22+.55*seed(e.seed+s+19))*r
+        a.copy(to).addScaledVector(x,Math.cos(ang)*r*.28).addScaledVector(y,Math.sin(ang)*r*.28)
+        b.copy(to).addScaledVector(x,Math.cos(ang)*r*1.12).addScaledVector(y,Math.sin(ang)*r*1.12)
+          .addScaledVector(normal,depth)
+        line(a,b,blocked?.12:.095,.008,s%2?(blocked?tint:cream):(kill?cream:tint),fade*1.18,.04)
+      }
     }
     if(!blocked&&!kill)signature(e,t,size,power)
     fan(e,t,force,power,kill)

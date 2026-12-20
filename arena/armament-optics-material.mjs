@@ -15,9 +15,9 @@ function focus(source){
 // Studio renders light in its own linear compositor. The arena draws in the
 // depth-tested scene. Apply the output transform on direct-to-screen GPUs,
 // leaving HDR in scene space for the lens pass.
-export function lightRig(scene){
+export function lightRig(scene,name='Pilot light'){
   const group=new T.Group()
-  group.name='Pilot light'
+  group.name=name
   group.userData.noReflection=true
   scene.add(group)
   const gain={value:1}
