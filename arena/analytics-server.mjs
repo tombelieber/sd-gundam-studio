@@ -1,4 +1,5 @@
-import {checkSite, HttpError, readBody, readToken} from './auth-scope.mjs'
+import {checkSite, HttpError, readBody, readGuestToken, readToken} from './auth-scope.mjs'
+import {hash} from './auth-digest.mjs'
 
 const ALLOWED_EVENTS = new Set([
   'session_started',
@@ -350,59 +351,83 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   if (!parsed) {
     return new Response(null, {status: 400, headers: {'Cache-Control': 'no-store'}})
   }
-  if (!posthogReady(env)) {
-    return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
-  }
   const sessionToken = readToken(request, site)
-  const identity = sessionToken ? 'player' : 'visit'
-  const actor = sessionToken || parsed.visitId
-  const scope = identity + (parsed.qa ? ':qa' : '')
-  const secret = env.ANALYTICS_ID_KEY
-  const host = (typeof env.POSTHOG_HOST === 'string' && env.POSTHOG_HOST.trim())
-    ? env.POSTHOG_HOST.trim().replace(/\/+$/, '')
-    : 'https://us.i.posthog.com'
-  const serverCtx = extractServerContext(request, site)
+  const guestToken = sessionToken ? null : readGuestToken(request, site)
+  const hasGuestEvent = parsed.events.some(e => e.properties?.guest === true)
+  const tier = sessionToken ? 'signed_in' : (guestToken || hasGuestEvent) ? 'guest' : 'anonymous'
 
-  const send = (async () => {
-    try {
-      const actorHash = toHex(await hmacSign(secret, scope, actor))
-      const distinctId = `sd_gundam:${identity}:${actorHash}`
-      const batch = await Promise.all(parsed.events.map(async entry => {
-        const uuid = uuidFromBytes(await hmacSign(secret, 'event', `${scope}:${distinctId}:${entry.event}:${entry.id}`))
-        return {
-          event: 'sd_gundam_' + entry.event,
-          uuid,
-          distinct_id: distinctId,
-          timestamp: new Date(entry.ts).toISOString(),
-          properties: {
-            ...serverCtx,
-            ...entry.properties,
-            ...buildPosthogStandardProps(entry.properties, serverCtx, site),
-            product: 'sd_gundam_studio',
-            environment: env.ANALYTICS_ENVIRONMENT || 'production',
-            schema_version: 2,
-            audience: parsed.qa ? 'internal' : 'unknown',
-            is_qa: parsed.qa,
-            identity_type: identity,
-            capture_source: 'web',
-            $process_person_profile: identity === 'player'
+  const tasks = []
+
+  // First-party aggregate play stats for ALL users (signed-in, online guest, and solo/anonymous)
+  if (!parsed.qa && env?.PILOTS) {
+    tasks.push((async () => {
+      try {
+        const rawActor = sessionToken || parsed.visitId
+        const actorHash = (await hash(`play:${site.url.origin}:${rawActor}`)).slice(0, 32)
+        const id = env.PILOTS.idFromName('telemetry/' + site.url.origin)
+        const stub = env.PILOTS.get(id, {locationHint: 'apac'})
+        await stub.recordPlayStats(actorHash, tier, parsed.events)
+      } catch {
+        console.warn({event: 'play_stats_record_failed', count: parsed.events.length})
+      }
+    })())
+  }
+
+  if (posthogReady(env)) {
+    const identity = sessionToken ? 'player' : 'visit'
+    const actor = sessionToken || parsed.visitId
+    const scope = identity + (parsed.qa ? ':qa' : '')
+    const secret = env.ANALYTICS_ID_KEY
+    const host = (typeof env.POSTHOG_HOST === 'string' && env.POSTHOG_HOST.trim())
+      ? env.POSTHOG_HOST.trim().replace(/\/+$/, '')
+      : 'https://us.i.posthog.com'
+    const serverCtx = extractServerContext(request, site)
+
+    tasks.push((async () => {
+      try {
+        const actorHash = toHex(await hmacSign(secret, scope, actor))
+        const distinctId = `sd_gundam:${identity}:${actorHash}`
+        const batch = await Promise.all(parsed.events.map(async entry => {
+          const uuid = uuidFromBytes(await hmacSign(secret, 'event', `${scope}:${distinctId}:${entry.event}:${entry.id}`))
+          return {
+            event: 'sd_gundam_' + entry.event,
+            uuid,
+            distinct_id: distinctId,
+            timestamp: new Date(entry.ts).toISOString(),
+            properties: {
+              ...serverCtx,
+              ...entry.properties,
+              ...buildPosthogStandardProps(entry.properties, serverCtx, site),
+              product: 'sd_gundam_studio',
+              environment: env.ANALYTICS_ENVIRONMENT || 'production',
+              schema_version: 2,
+              audience: parsed.qa ? 'internal' : 'unknown',
+              is_qa: parsed.qa,
+              identity_type: identity,
+              user_tier: tier,
+              capture_source: 'web',
+              $process_person_profile: identity === 'player'
+            }
           }
-        }
-      }))
-      const res = await fetchFn(host + '/batch/', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({api_key: env.POSTHOG_PROJECT_TOKEN, batch}),
-        redirect: 'manual',
-        signal: AbortSignal.timeout(2500)
-      })
-      if (!res?.ok) console.warn({event: 'studio_posthog_delivery_failed', status: res?.status ?? 0, count: batch.length})
-    } catch {
-      console.warn({event: 'studio_posthog_delivery_failed', count: parsed.events.length})
-    }
-  })()
+        }))
+        const res = await fetchFn(host + '/batch/', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({api_key: env.POSTHOG_PROJECT_TOKEN, batch}),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(2500)
+        })
+        if (!res?.ok) console.warn({event: 'studio_posthog_delivery_failed', status: res?.status ?? 0, count: batch.length})
+      } catch {
+        console.warn({event: 'studio_posthog_delivery_failed', count: parsed.events.length})
+      }
+    })())
+  }
 
-  if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(send)
-  else await send
+  if (tasks.length) {
+    const done = Promise.allSettled(tasks)
+    if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(done)
+    else await done
+  }
   return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
 }

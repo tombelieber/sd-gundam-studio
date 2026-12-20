@@ -508,11 +508,18 @@ export function createStore(storage) {
     query('DELETE FROM bans WHERE expires IS NOT NULL AND expires<=?',now)
     query('DELETE FROM active_rooms WHERE updated<?',now-300_000)
     const totalPilots=Number(first('SELECT COUNT(*) AS n FROM credentials')?.n||0)
+    const registeredPilots=Number(first("SELECT COUNT(*) AS n FROM credentials WHERE provider!='guest'")?.n||0)
+    const activeGuestPilots=Number(first(
+      "SELECT COUNT(DISTINCT s.credential) AS n FROM sessions s JOIN credentials c ON c.id=s.credential WHERE s.expiry>? AND c.provider='guest'",
+      now
+    )?.n||0)
     const activeSessions=Number(first('SELECT COUNT(*) AS n FROM sessions WHERE expiry>?',now)?.n||0)
     const activeBans=Number(first('SELECT COUNT(*) AS n FROM bans')?.n||0)
     const rooms=query('SELECT COUNT(*) AS rooms,COALESCE(SUM(players),0) AS ccu FROM active_rooms')[0]
     return {
       totalPilots,
+      registeredPilots,
+      activeGuestPilots,
       activeSessions,
       activeBans,
       activeRooms:Number(rooms?.rooms||0),

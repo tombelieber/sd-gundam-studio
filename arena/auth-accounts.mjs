@@ -1,6 +1,7 @@
 import {DurableObject} from 'cloudflare:workers'
 import {createStore} from './auth-store.mjs'
 import {createTelemetryStore, WINDOWS} from './telemetry-store.mjs'
+import {createPlayStatsStore} from './play-stats-store.mjs'
 import {createFeedbackStore} from './feedback-store.mjs'
 import {createReplayStore} from './replay-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
@@ -42,6 +43,7 @@ export class PilotAccounts extends DurableObject {
     this.rateSalt=null
     this.monitors=new Map()
     this.telemetryStore=null
+    this.playStatsStore=null
     this.feedbackStore=null
     this.replayStore=null
     this.publicRoomsCache=null
@@ -416,6 +418,19 @@ export class PilotAccounts extends DurableObject {
 
   queryTelemetry(windowKey='24h') {
     return this.#telemetry().summary(windowKey)
+  }
+
+  #playStats() {
+    if(!this.playStatsStore)this.playStatsStore=createPlayStatsStore(this.storage)
+    return this.playStatsStore
+  }
+
+  recordPlayStats(actorHash, tier, events) {
+    return this.#playStats().recordBatch(actorHash, tier, events)
+  }
+
+  queryPlayStats(windowKey='24h') {
+    return this.#playStats().summary(windowKey)
   }
 
   #handleMonitorControl(ws,data,onWindow) {
