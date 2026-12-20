@@ -205,6 +205,11 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
   skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? gold : null)
   // Top keycap badge (1/2/3/4)
   keyCap(g, x + w / 2 + slant, y - 2, String(index + 1), active)
+  // Weapon 5 sniper optic micro-badge (top-left of card, aligned with card slant)
+  if (id === 5) {
+    glass(g, x + 9, y + 4, 24, 13, 4, 'rgba(93,232,255,0.24)', 'rgba(93,232,255,0.72)', false)
+    type(g, '16×', x + 21, y + 10.5, 8.5, '#e8fbff', 'center', 22, true)
+  }
   // Weapon glyph inside card
   const tone = active ? white : tint
   glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2 + slant * 0.5, y + 20, 26, tone)
@@ -233,12 +238,51 @@ function shieldCard(g, p, opts, zh) {
   type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 84)
 }
 
+function snipeBadge(g, zh, t = 0, reduced = false) {
+  if (!g.beginPath) return
+  const pulse = reduced ? 0.7 : 0.55 + 0.45 * Math.sin(t * 3.8)
+  const w = zh ? 132 : 138
+  const h = 28
+  const x = -346
+  const y = -114
+  g.save()
+  glass(g, x, y, w, h, 14, 'rgba(8,24,42,0.72)', `rgba(95,240,255,${(0.45 + 0.35 * pulse).toFixed(3)})`, false)
+  // Miniature mouse icon with glowing right-click button
+  const mx = x + 15, my = y + 6.5
+  g.beginPath()
+  g.roundRect(mx - 6, my, 12, 15, 5)
+  g.strokeStyle = 'rgba(210,242,255,0.85)'
+  g.lineWidth = 1.2
+  g.stroke()
+  g.beginPath()
+  g.roundRect(mx + 0.5, my + 0.8, 5, 6.5, [0, 4, 0, 0])
+  g.fillStyle = '#5ff0ff'
+  g.fill()
+  g.beginPath()
+  g.moveTo(mx, my + 1)
+  g.lineTo(mx, my + 7.5)
+  g.moveTo(mx - 5.5, my + 7.5)
+  g.lineTo(mx + 5.5, my + 7.5)
+  g.strokeStyle = 'rgba(210,242,255,0.55)'
+  g.lineWidth = 0.9
+  g.stroke()
+  // Keycap + readable action label
+  keyCap(g, x + 41, y + 14, zh ? '右鍵' : 'RMB', true)
+  type(g, zh ? '狙擊鏡 16×' : 'SNIPE · 16×', x + 60, y + 14.5, 11, '#f4fcff', 'left', w - 64, true)
+  g.restore()
+}
+
 export function weapons(g, p, zh, opts, t = 0) {
   const pick = selection(p, opts, zh)
   const { id, cost, available, bank } = pick
   const guarded = p.guard === 3
   const ammo = cost && !guarded
   const x = -346
+
+  // Persistent Liquid Glass RMB Snipe indicator whenever Weapon 5 is equipped (unscoped)
+  if (pick.selected === 5 && !p.stow && !p.guard && !(opts?.scope?.open > 0.35)) {
+    snipeBadge(g, zh, t, !!opts?.reduced)
+  }
 
   // Big floating Marvel Rivals / Overwatch ammo readout above the weapon cards
   if (ammo) {

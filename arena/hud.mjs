@@ -2,7 +2,7 @@ import {drawDebrief} from './debrief-card.mjs'
 import { Vector3 } from 'three'
 import { course, drawCourse } from './waypoint.mjs'
 import {targeting} from './targeting.mjs'
-import {drawSniperScope} from './sniper-scope.mjs'
+import {drawSniperPrompt,drawSniperScope} from './sniper-scope.mjs'
 import {flightWarning} from './flight-warning.mjs'
 import {matchLimits} from './flight-limits.mjs'
 import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
@@ -200,7 +200,7 @@ export function hud(canvas,mapZoom=createMapZoom()){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
-  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity
+  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity,prevWeapon=0,sniperEquipAt=-Infinity,sniperUsed=false
   let tracking = null
   let lastFullMapViewport = null
   function resize(){
@@ -226,6 +226,9 @@ export function hud(canvas,mapZoom=createMapZoom()){
     ultReadyAt=-Infinity
     prevRoomCount=0
     rosterPulseAt=-Infinity
+    prevWeapon=0
+    sniperEquipAt=-Infinity
+    sniperUsed=false
     tracking = null
   }
   resize()
@@ -258,12 +261,25 @@ export function hud(canvas,mapZoom=createMapZoom()){
       return
     }
     const scoped = Boolean(opts.scope && opts.scope.open > 0.45)
+    if (scoped) sniperUsed = true
+    const curWeapon = opts.weapon ?? me.weapon
+    if (curWeapon !== prevWeapon) {
+      if (curWeapon === 5) sniperEquipAt = t
+      prevWeapon = curWeapon
+    }
     if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
     sights.draw(g,state,me,camera,events,dt,t,lang,opts)
     const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh})
     if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,zh)
     if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,zh,opts.reduced)
+    else if(me.hp>0&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
+      const since = t - sniperEquipAt
+      if (since >= 0 && since < 6.5) {
+        const a = Math.min(1, since / 0.25) * Math.min(1, (6.5 - since) / 0.8)
+        drawSniperPrompt(g, w, h, a, zh, touch, !!opts.reduced, t)
+      }
+    }
     if(me.hp>0&&opts.cockpit&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code)
     track.draw(g,lang)
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)

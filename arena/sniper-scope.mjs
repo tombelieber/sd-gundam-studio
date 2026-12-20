@@ -598,3 +598,79 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
 
   ctx.restore()
 }
+
+// Clean eye-level Liquid Glass micro-prompt shown briefly beneath the center reticle
+// when equipping Weapon 5 so players immediately discover Hold RMB -> 2x-16x Sniper Scope.
+export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, reduced = false, t = 0) {
+  if (!(alpha > 0.02) || !w || !h) return
+  const cx = w / 2
+  const cy = h / 2 + 48
+  const pulse = reduced ? 0.75 : 0.6 + 0.4 * Math.sin(t * 4.2)
+  const keyText = touch ? (zh ? '準星鍵' : 'LOCK') : (zh ? '按住右鍵' : 'HOLD RMB')
+  const actionText = zh ? '開狙擊鏡 · 2×–16×' : 'SNIPER SCOPE · 2×–16×'
+
+  ctx.save()
+  ctx.globalAlpha = clamp(alpha, 0, 1)
+  ctx.textBaseline = 'middle'
+  ctx.font = '800 11px system-ui, "PingFang HK", sans-serif'
+  const keyW = ctx.measureText(keyText).width + 14
+  ctx.font = '700 11.5px system-ui, "PingFang HK", sans-serif'
+  const actW = ctx.measureText(actionText).width
+  const iconW = touch ? 0 : 18
+  const padX = 12
+  const gap = 8
+  const pillW = padX * 2 + iconW + (iconW ? 4 : 0) + keyW + gap + actW
+  const pillH = 28
+  const px = cx - pillW / 2
+  const py = cy - pillH / 2
+
+  roundRect(ctx, px, py, pillW, pillH, 14)
+  ctx.fillStyle = 'rgba(7, 20, 36, 0.72)'
+  ctx.fill()
+  ctx.strokeStyle = `rgba(95, 240, 255, ${(0.42 + 0.34 * pulse).toFixed(3)})`
+  ctx.lineWidth = 1.25
+  ctx.stroke()
+
+  let cursor = px + padX
+  if (!touch) {
+    const mx = cursor + 6
+    const my = cy - 7.5
+    ctx.beginPath()
+    ctx.roundRect(mx - 6, my, 12, 15, 5)
+    ctx.strokeStyle = 'rgba(218, 245, 255, 0.9)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(mx + 0.5, my + 0.8, 5, 6.5, [0, 4, 0, 0])
+    ctx.fillStyle = '#5ff0ff'
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(mx, my + 1)
+    ctx.lineTo(mx, my + 7.5)
+    ctx.moveTo(mx - 5.5, my + 7.5)
+    ctx.lineTo(mx + 5.5, my + 7.5)
+    ctx.strokeStyle = 'rgba(218, 245, 255, 0.5)'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+    cursor += iconW + 4
+  }
+
+  // Highlighted key pill
+  roundRect(ctx, cursor, cy - 9, keyW, 18, 6)
+  ctx.fillStyle = 'rgba(95, 240, 255, 0.22)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(95, 240, 255, 0.72)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.font = '800 10.5px system-ui, "PingFang HK", sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#e8fbff'
+  ctx.fillText(keyText, cursor + keyW / 2, cy + 0.5)
+
+  cursor += keyW + gap
+  ctx.font = '700 11.5px system-ui, "PingFang HK", sans-serif'
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#f4fcff'
+  ctx.fillText(actionText, cursor, cy + 0.5)
+  ctx.restore()
+}

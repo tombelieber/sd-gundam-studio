@@ -5,7 +5,7 @@ export function guide(t){
     [t('Space','空格'),'Jump twice • hold to climb','可跳兩次，長按上升'],
     ['Ctrl','Hold to descend','長按下降'],
     [t('Left click','滑鼠左鍵'),'Fire the selected weapon','使用已選武裝'],
-    [t('Right click','滑鼠右鍵'),'Hold to track a target','按住鎖定目標'],
+    [t('Right click','滑鼠右鍵'),'Hold to lock target • On Weapon 5 (Linked Rifle): hold to open 2×–16× Sniper Scope (Scroll to zoom)','按住鎖定目標 • 切換合體長槍（5）時按住開 2×–16× 狙擊鏡（滾輪縮放）'],
     [t('1 – 4  /  Wheel','1 – 4  /  滾輪'),'Select weapon','選擇武裝'],
     ['R','Cycle four-slot weapon banks','切換四格武器組'],
     ['Q','Select Full Burst ultimate','選擇全彈發射必殺技'],
