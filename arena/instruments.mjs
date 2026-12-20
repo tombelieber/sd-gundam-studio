@@ -1,4 +1,5 @@
 import {relayAt} from './relay.mjs'
+import {translate} from './locale-translate.mjs'
 
 export const blue='#5de8ff', red='#ff6255', ink='#041521df', gold='#ffd464'
 const white='#f6fdff'
@@ -329,10 +330,11 @@ function advanced(g,x,y,{fps,ping,tail,tier},{edge,shot},zh){
 // Input ACK measures a command round trip including server scheduling.
 // Shot ACK ends at the matching authoritative local discharge event.
 // Default telemetry floats box-free with subtle text shadow (Overwatch 2 style).
-export function metrics(g,x,y,state,opts,zh){
+export function metrics(g,x,y,state,opts,zh,lang=zh?'zh-HK':'en'){
   const data=readings(state,opts,zh)
   const {fps,ping,online,tail,tier}=data
-  if(online&&opts.diagnostics){
+  const reconnecting=Boolean(opts.reconnecting)
+  if(online&&!reconnecting&&opts.diagnostics){
     advanced(g,x,y,data,networkReadout(state,online),zh)
     return
   }
@@ -342,7 +344,13 @@ export function metrics(g,x,y,state,opts,zh){
     g.fillStyle='rgba(255,255,255,0.28)'
     g.fillRect(x+56,y+7,1,13)
   }
-  if(online){
+  if(reconnecting){
+    traceRoundRect(g,x+68,y+11,6,6,3)
+    g.fillStyle=gold
+    g.fill()
+    const statusLabel=translate('RECONNECTING','重新連線中',lang)
+    type(g,statusLabel,x+80,y+14,12,gold,'left',68)
+  }else if(online){
     type(g,zh?'輸入確認':'INPUT ACK',x+64,y+14,10,'rgba(216,236,248,0.78)','left',42)
     type(g,ping,x+142,y+14,14,white,'right',36)
   }else{

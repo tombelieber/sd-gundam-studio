@@ -307,6 +307,7 @@ export const KO_DICT = {
   'You were removed from the room.': '방에서 퇴장되었습니다.',
   'Server is busy right now. Try again in a moment.': '서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.',
   'Waiting for network…': '네트워크 복구 대기 중…',
+  'RECONNECTING': '재연결 중',
   'Reconnected': '재연결 완료',
   'Connection restored': '연결이 복구되었습니다'
 }

@@ -341,8 +341,8 @@ export function hud(canvas,mapZoom=createMapZoom()){
     const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6
     // The short landscape deck reserves a gap below the stick, beside the weapon row.
     const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-5)/150):0
-    if(dock>0)fit(g,pad,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,zh))
-    else metrics(g,x,y,state,opts,zh)
+    if(dock>0)fit(g,pad,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,zh,code))
+    else metrics(g,x,y,state,opts,zh,code)
     const feedY=Math.max(inline?menuY+ctrl.height+10:y+(opts.diagnostics?58:32),60+safe)
     for(const e of events){
       if(e.type!=='kill')continue

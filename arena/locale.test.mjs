@@ -60,6 +60,13 @@ test('translate resolves authentic copy across all 7 locales including arrays an
   assert.equal(translate('Damage 42%', '破壞度 42%', 'ko'), '파괴율 42%')
   assert.equal(translate('Public Room #1 · ', '公開房 #1 · ', 'th'), 'ห้องสาธารณะ #1 · ')
   assert.equal(translate('Signed in as Kira', '已登入：Kira', 'ja'), 'ログイン完了：Kira')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'en'), 'RECONNECTING')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'zh-HK'), '重新連線中')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'zh-TW'), '重新連線中')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'zh-CN'), '重新联机中')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'ja'), '再接続中')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'ko'), '재연결 중')
+  assert.equal(translate('RECONNECTING', '重新連線中', 'th'), 'กำลังเชื่อมต่อ')
 
   // zh-TW removes HK Cantonese slang while keeping Traditional Chinese
   const twSentence = translate('Unlisted key', '呢個內置瀏覽器唔支援，請撳下面分享畀朋友。', 'zh-TW')
