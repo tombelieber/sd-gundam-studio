@@ -28,7 +28,9 @@ test('a round crosses leaves and shears a trunk without granting cover or striki
   const queue=[]
   assert.equal(contact(state,queue,{id:0},2,from,end),undefined)
   resolveStructures(state,queue)
-  assert.equal(state.events.length,0)
+  assert.equal(state.events.length,1)
+  assert.equal(state.events[0].type,'fracture')
+  assert.equal(state.events[0].kind,'tree')
   const [[id,dmg,,tick]]=state.damageChunks
   assert.equal(id,tree)
   assert.equal(dmg,c.hp)

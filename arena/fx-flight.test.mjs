@@ -13,7 +13,7 @@ function setup(){
   const sockets={jetL:new Vector3(.2,1.9,.6),jetR:new Vector3(-.2,1.6,.6)}
   let lines,sprites,rings
   const engine=flight(scene,{
-    line:(a,b,w,end,tint,power)=>lines.push({w,power,length:a.distanceTo(b)}),
+    line:(a,b,w,end,tint,power)=>lines.push({w,power,length:a.distanceTo(b),y:Math.max(a.y,b.y)}),
     sprite:(a,w,h,tint,power)=>sprites.push({w,h,power,p:a.clone()}),
     ring:(a,r,w,tint,power)=>rings.push({r,w,power,y:a.y})
   },(_,name)=>sockets[name])
@@ -40,13 +40,16 @@ test('idle, running and strafing show two small nozzle lights without an exhaust
   engine.dispose()
 })
 
-test('the spawn protection cue stays below the ankles and fades before expiry',()=>{
+test('the spawn protection cue uses orbiting 3D arcs/sparks below the knee and fades before expiry',()=>{
   const {draw,engine}=setup()
-  const {rings}=draw({invuln:1})
-  assert.equal(rings.length,2)
-  assert.ok(rings.every(r=>r.y<.15&&r.power<.2&&r.w<.04))
-  assert.ok(draw({invuln:.1}).rings[0].power<rings[0].power)
-  assert.equal(draw({invuln:0}).rings.length,0)
+  const {rings,lines,sprites}=draw({invuln:1})
+  assert.equal(rings.length,0)
+  assert.equal(lines.length,4)
+  assert.ok(sprites.length>=4)
+  assert.ok(lines.every(l=>l.y<.75))
+  const fading=draw({invuln:.1})
+  assert.ok(fading.lines[0].power<lines[0].power)
+  assert.equal(draw({invuln:0}).lines.length,0)
   engine.dispose()
 })
 

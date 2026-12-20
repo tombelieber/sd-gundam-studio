@@ -121,10 +121,11 @@ export function effects(scene,getAnchor,optics) {
           e.previewHit=false
           e.blocked=false
         }
-      }else if(e.confirmation){
-        // Reconcile existing 0ms preview smoothly without spawning a duplicate beam.
+      }else if(e.confirmation&&e.scoped){
+        // Reconcile existing 0ms scoped preview smoothly without spawning a duplicate beam.
+        // Non-scoped confirmations (W2/W9/W10) keep their own confirmedRibbon & late-ack check.
         for(const prev of pool){
-          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.self&&prev.weapon===e.weapon&&prev.scoped===e.scoped&&prev.age<dedupeWindow){
+          if(prev!==e&&prev.type==='shot'&&prev.preview&&prev.scoped&&prev.self&&prev.weapon===e.weapon&&prev.age<dedupeWindow){
             prev.preview=false
             prev.confirmation=true
             prev.target=target

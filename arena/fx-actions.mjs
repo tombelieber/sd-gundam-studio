@@ -119,7 +119,7 @@ export function actions({line,sprite},getAnchor) {
           b.copy(a).addScaledVector(right,r*Math.cos(angle))
             .addScaledVector(dir,r*Math.sin(angle))
             .addScaledVector(forward,-.7*(1-gain)*seed(e.seed+i))
-          sprite(b,.72,.26,fog,gain*.18,2,angle+.5*Math.PI,i+t*2)
+          sprite(b,.72,.26,fog,gain*.135,2,angle+.5*Math.PI,i+t*2)
         }
         return
       }
