@@ -1462,3 +1462,56 @@ test('60Hz Arena modes advertise bin+hz, coexist with JSON clients, preserve tea
   redBin.leave()
   blueJson.leave()
 })
+
+test('BattleRoom wires lag-comp history, RTT updates, seat eviction, and sub-tick rewind hit registration end-to-end', async t => {
+  const {open, advance, shards} = harness(t)
+  const {encodeBinaryCommandEx, flightPacket} = await import('./network-wire.mjs')
+  const {getPilotRtt, hasPilot, recordPilot} = await import('./lag-comp.mjs')
+
+  const shooter = await open('quick?v=3&role=0', 'Sniper')
+  const target = await open('quick?v=3&role=1', 'Runner')
+  const shooterId = shooter.packets[0][1]
+  const targetId = target.packets[0][1]
+  const match = shards.get('v2/public/0').matches.get('quick')
+  assert.ok(match.state.lagComp)
+  assert.equal(hasPilot(match.state.lagComp, targetId), true)
+
+  // Report 120ms RTT -> 60ms one-way + 25ms (1.5 * 60Hz tick) interp delay = 85ms rewind
+  shooter.input(['ping', 100, 120])
+  assert.equal(getPilotRtt(match.state.lagComp, shooterId), 120)
+
+  // Place shooter high over clear deck airspace facing North (-Z, yaw = 0) at (0, 25, 20), target moving East along z = -20
+  const sp = match.state.players[shooterId]
+  const tp = match.state.players[targetId]
+  Object.assign(sp, {x: 0, y: 25, z: 20, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, invuln: 0, weapon: 5})
+  Object.assign(tp, {x: 0, y: 25, z: -20, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, invuln: 0})
+  // Seed smooth historical motion over 120ms (from x=0 at t=0ms to x=6 at t=120ms -> at rewind ~85ms ago, x is ~2.5; at live t=137ms, x is 6 — clear miss without rewind!)
+  match.state.time = 0.12
+  for (let i = 0; i <= 12; i++) {
+    const tMs = i * 10
+    const x = i * 0.5
+    recordPilot(match.state.lagComp, targetId, {...tp, x}, tMs)
+    recordPilot(match.state.lagComp, shooterId, sp, tMs)
+  }
+  tp.x = 6
+  // Keep other bots out of the way so only our target can be hit
+  for (const p of match.state.players) {
+    if (p.id !== shooterId && p.id !== targetId) { p.x = 80; p.z = 80 }
+  }
+  const hpBefore = tp.hp
+
+  // Send 20B extended command: scoped sniper (weapon 5, lock + fire bits = 3), aiming straight at x=2.5 (where target was ~85ms ago, well clear of live x=6!)
+  const got = []
+  shooter.send = data => got.push(data)
+  shooter.events.message({data: encodeBinaryCommandEx([1, 0, 0, Math.atan2(2.5, 40), 0, 3, 5], 0, 120)})
+  advance(17)
+
+  const decoded = flightPacket(got[0])
+  assert.equal(decoded.ack, 1)
+  assert.ok(tp.hp < hpBefore, `expected rewind hit (hp ${tp.hp} < ${hpBefore})`)
+
+  // Evicting pilot clears it from lag-comp history cleanly
+  target.leave()
+  assert.equal(hasPilot(match.state.lagComp, targetId), false)
+  shooter.leave()
+})

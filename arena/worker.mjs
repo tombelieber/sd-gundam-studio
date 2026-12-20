@@ -18,6 +18,7 @@ export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {createMatch, join, leave, step} from './sim.mjs'
+import {createLagComp, evictPilot, recordPilot, recordWorld, setPilotRtt} from './lag-comp.mjs'
 import {
   BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, EMOTE_DURATION_MS, arenaTick, clampPing, controls,
   decodeBinaryCommand, encodeFrame, isValidEmote, parseCommand, parseHello, sanitizeChatText,
@@ -641,6 +642,7 @@ class MatchRoom {
       })
     }
     if (session.id !== -1) {
+      if (this.state?.lagComp) evictPilot(this.state.lagComp, session.id)
       const leavingTeam = this.state?.players?.[session.id]?.team ?? 0
       const matchRunning = this.state?.winner === null
       this.slots[session.id] = null
@@ -756,6 +758,7 @@ class MatchRoom {
         if (ms !== null && ms !== session.ping) {
           session.ping = ms
           this.rosterDirty = true
+          if (this.state?.lagComp) setPilotRtt(this.state.lagComp, session.id, ms)
         }
       }
       this.send(session, JSON.stringify(['pong', ts]))
@@ -775,6 +778,7 @@ class MatchRoom {
       if (ms !== null && ms !== session.ping) {
         session.ping = ms
         this.rosterDirty = true
+        if (this.state?.lagComp) setPilotRtt(this.state.lagComp, session.id, ms)
       }
       if (!session.sentRoster) {
         session.sentRoster = true
@@ -818,17 +822,27 @@ class MatchRoom {
       const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'shared-flight')
         : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined
       this.state = createMatch(mode, Math.random(), this.hardCap)
+      this.state.lagComp = createLagComp({
+        maxSlots: Math.max(16, this.hardCap),
+        capacity: 64,
+        interpDelayMs: this.tick * 1500
+      })
       if (this.ledger) {
         this.state.damageChunks = this.ledger.load(now)
         this.publishedDamage = this.state.damageChunks
         if (this.ledger.dirty) this.schedulePersist()
       }
+      recordWorld(this.state.lagComp, this.state, this.state.time * 1000)
       this.nextTick = now + this.tick * 1000
       this.schedule()
     }
     const id = this.state.shared ? this.slots.indexOf(null) : chooseSeat(this.state.players, role)
     if (id < 0 || id >= this.slots.length) return this.reject(session, 'Room full')
     join(this.state, id, role, pilot.name)
+    if (this.state.lagComp) {
+      evictPilot(this.state.lagComp, id)
+      recordPilot(this.state.lagComp, id, this.state.players[id], this.state.time * 1000)
+    }
     session.id = id
     session.joinedAt = now
     session.controls = controls(this.state.players[id])
@@ -907,6 +921,7 @@ class MatchRoom {
         })
         const start = this.state.events.length
         step(this.state, inputs, this.tick)
+        if (this.state.lagComp) recordWorld(this.state.lagComp, this.state, this.state.time * 1000)
         for (const s of this.slots) {
           if (s) s.receipts.sample(inputs[s.id], this.state, s.id, start)
         }
