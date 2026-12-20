@@ -9,6 +9,24 @@ const gold = '#ffcc60'
 const mint = '#75ffde'
 const white = '#fffdf6'
 const font = 'system-ui, sans-serif'
+const canvasSizes = new WeakMap()
+function readCanvasSize(canvas) {
+  let cached = canvasSizes.get(canvas)
+  if (cached) return cached
+  if (typeof ResizeObserver === 'function' && typeof canvas.nodeType === 'number') {
+    const entry = { w: canvas.clientWidth || 0, h: canvas.clientHeight || 0 }
+    try {
+      const ro = new ResizeObserver(() => {
+        entry.w = canvas.clientWidth || 0
+        entry.h = canvas.clientHeight || 0
+      })
+      ro.observe(canvas)
+      canvasSizes.set(canvas, entry)
+      return entry
+    } catch {}
+  }
+  return { w: canvas.clientWidth, h: canvas.clientHeight }
+}
 
 function panel(ctx, x, y, w, h, color) {
   ctx.fillStyle = color
@@ -152,8 +170,7 @@ export function tour(scene) {
   }
   function draw(ctx, lang) {
     if (!lap.active || !view) return
-    const w = ctx.canvas.clientWidth
-    const h = ctx.canvas.clientHeight
+    const { w, h } = readCanvasSize(ctx.canvas)
     if (!lap.finish) guide(ctx, view, lap, w, h)
     lapBar(ctx, lap, lang, w, h)
   }

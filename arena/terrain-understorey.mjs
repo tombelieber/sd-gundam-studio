@@ -3,6 +3,7 @@ import { nearCableRail } from "./tram-verge.mjs"
 import { austinGrade } from './austin-grade.mjs'
 import { buildTrunkGeometry } from './terrain-forks.mjs'
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 import { boughs } from './terrain-boughs.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 
@@ -56,7 +57,10 @@ export function understorey(breeze, sunlight) {
   trunks.visible = false
   trunks.frustumCulled = false
   trunks.userData.noReflection = true
+  trunks.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.add(trunks)
+  let trunkColorDynamic = false
+  let leafColorDynamic = false
 
   let leaves = null
   let graded = false
@@ -265,6 +269,7 @@ export function understorey(breeze, sunlight) {
               leaves = boughs(MAX_BOUGHS_HIGH, breeze, sunlight)
               leaves.frustumCulled = false
               leaves.userData.noReflection = true
+              leaves.instanceMatrix.setUsage(T.DynamicDrawUsage)
               mesh.add(leaves)
             }
 
@@ -331,16 +336,22 @@ export function understorey(breeze, sunlight) {
     trunks.count = trunkCount
     trunks.visible = trunkCount > 0
     if (trunkCount > 0) {
-      trunks.instanceMatrix.needsUpdate = true
-      if (trunks.instanceColor) trunks.instanceColor.needsUpdate = true
+      uploadRange(trunks.instanceMatrix, trunkCount * 16)
+      if (trunks.instanceColor) {
+        if (!trunkColorDynamic) { trunks.instanceColor.setUsage(T.DynamicDrawUsage); trunkColorDynamic = true }
+        uploadRange(trunks.instanceColor, trunkCount * 3)
+      }
     }
 
     if (leaves) {
       leaves.count = boughCount
       leaves.visible = boughCount > 0
       if (boughCount > 0) {
-        leaves.instanceMatrix.needsUpdate = true
-        if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true
+        uploadRange(leaves.instanceMatrix, boughCount * 16)
+        if (leaves.instanceColor) {
+          if (!leafColorDynamic) { leaves.instanceColor.setUsage(T.DynamicDrawUsage); leafColorDynamic = true }
+          uploadRange(leaves.instanceColor, boughCount * 3)
+        }
       }
     }
 

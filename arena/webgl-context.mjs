@@ -2,16 +2,31 @@ import * as T from 'three'
 
 export const webgl2UnavailableMessage='瀏覽器未能啟用 WebGL 2。請喺瀏覽器設定開啟「圖像加速」，再重新啟動瀏覽器。'
 
-function contextOptions({antialias=true,alpha=false,preserveDrawingBuffer=false,powerPreference='high-performance'}){
+function contextOptions({
+  antialias=true,
+  alpha=false,
+  preserveDrawingBuffer=false,
+  powerPreference='high-performance',
+  desynchronized=true
+}){
   const capture=preserveDrawingBuffer?{preserveDrawingBuffer:true}:{}
-  const options=powerPreference==='default'?[
-    {antialias,alpha,powerPreference:'default',...capture},
-    {antialias:false,alpha,powerPreference:'default',...capture}
-  ]:[
-    {antialias,alpha,powerPreference:'high-performance',...capture},
-    {antialias:false,alpha,powerPreference:'high-performance',...capture},
-    {antialias:false,alpha,powerPreference:'default',...capture}
-  ]
+  const wantDesync=desynchronized!==false&&!alpha&&!preserveDrawingBuffer
+  const options=[]
+  if(wantDesync){
+    options.push({antialias,alpha,powerPreference,...capture,desynchronized:true})
+  }
+  if(powerPreference==='default'){
+    options.push(
+      {antialias,alpha,powerPreference:'default',...capture},
+      {antialias:false,alpha,powerPreference:'default',...capture}
+    )
+  }else{
+    options.push(
+      {antialias,alpha,powerPreference:'high-performance',...capture},
+      {antialias:false,alpha,powerPreference:'high-performance',...capture},
+      {antialias:false,alpha,powerPreference:'default',...capture}
+    )
+  }
   // Keep the original four attempts for the default opaque, antialiased viewer.
   if(!antialias||alpha||preserveDrawingBuffer)options.push({antialias:false,alpha,...capture})
   options.push({antialias:false,alpha:true})
@@ -20,6 +35,10 @@ function contextOptions({antialias=true,alpha=false,preserveDrawingBuffer=false,
 }
 
 export function createWebGL2Context(canvas,preferred={}){
+  const primaryAntialias=preferred.antialias!==undefined?!!preferred.antialias:true
+  const primaryAlpha=!!preferred.alpha
+  const primaryPreserve=!!preferred.preserveDrawingBuffer
+  const primaryPower=preferred.powerPreference==='default'?'default':'high-performance'
   const options=contextOptions(preferred)
   let reason=''
   function capture(event){
@@ -27,12 +46,23 @@ export function createWebGL2Context(canvas,preferred={}){
   }
   canvas.addEventListener?.('webglcontextcreationerror',capture)
   try{
-    for(const [index,attrs] of options.entries()){
+    for(const attrs of options){
       let context
       try{context=canvas.getContext('webgl2',attrs)}catch{continue}
-      if(context)return {
-        context,antialias:!!attrs.antialias,alpha:!!attrs.alpha,
-        ...(attrs.preserveDrawingBuffer?{preserveDrawingBuffer:true}:{}),degraded:index>0
+      if(context){
+        const actual=typeof context.getContextAttributes==='function'?context.getContextAttributes():null
+        const desynchronized=!!attrs.desynchronized&&(actual?actual.desynchronized===true:true)
+        const degraded=
+          !!attrs.antialias!==primaryAntialias||
+          (primaryPower!=='default'&&attrs.powerPreference!=='high-performance')||
+          !!attrs.alpha!==primaryAlpha||
+          (primaryPreserve&&!attrs.preserveDrawingBuffer)
+        return {
+          context,antialias:!!attrs.antialias,alpha:!!attrs.alpha,
+          ...(attrs.preserveDrawingBuffer?{preserveDrawingBuffer:true}:{}),
+          ...(desynchronized?{desynchronized:true}:{}),
+          degraded
+        }
       }
     }
   }finally{

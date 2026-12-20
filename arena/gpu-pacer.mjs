@@ -3,6 +3,175 @@
 import { Vector4 } from 'three'
 
 const EVENT_NONE = 0
+const DRS_RING_CAP = 32
+const DRS_RING_MASK = DRS_RING_CAP - 1
+
+// Zero-allocation hysteresis-guarded dynamic resolution scaler.
+// Uses a power-of-two Float32 ring + insertion-sorted P90 scratch buffer + EMA
+// with separate downscale/upscale deadbands and cooldowns so frame targets
+// (60/120/240Hz) stay smooth without oscillating or reallocating render targets.
+export function createDrsController({
+  coarseMobile = false,
+  minScale = coarseMobile ? 0.68 : 0.72,
+  maxScale = 1.0,
+  stepDown = 0.08,
+  stepUp = 0.06,
+  downCooldownMs = 1000,
+  upCooldownMs = 3000,
+  minDownSamples = 20,
+  minUpSamples = 60,
+  emaAlpha = 0.14,
+  targetHz = 0,
+  minPixelRatio = coarseMobile ? 0.65 : 0.75,
+  maxPixelRatio = coarseMobile ? 1.25 : 2.0,
+} = {}) {
+  const ring = new Float32Array(DRS_RING_CAP)
+  const scratch = new Float32Array(DRS_RING_CAP)
+  const fixedHz = targetHz > 0 ? targetHz : 0
+  let head = 0
+  let count = 0
+  let emaMs = 0
+  let scale = maxScale
+  let enabled = true
+  let elapsedMs = 0
+  let lastChangeMs = -Infinity
+  let samplesSinceChange = 0
+  let detectedHz = fixedHz || 60
+  let targetMs = 1000 / detectedHz
+  let fast120Streak = 0
+  let fast240Streak = 0
+  let lastP90Ms = 0
+
+  function reset(nextScale = maxScale) {
+    head = 0
+    count = 0
+    emaMs = 0
+    scale = nextScale < minScale ? minScale : nextScale > maxScale ? maxScale : nextScale
+    elapsedMs = 0
+    lastChangeMs = -Infinity
+    samplesSinceChange = 0
+    fast120Streak = 0
+    fast240Streak = 0
+    lastP90Ms = 0
+    if (!fixedHz) {
+      detectedHz = 60
+      targetMs = 1000 / 60
+    }
+  }
+
+  function computeP90() {
+    const n = count
+    for (let i = 0; i < n; i++) scratch[i] = ring[i]
+    for (let i = 1; i < n; i++) {
+      const v = scratch[i]
+      let j = i - 1
+      while (j >= 0 && scratch[j] > v) {
+        scratch[j + 1] = scratch[j]
+        j--
+      }
+      scratch[j + 1] = v
+    }
+    const idx = Math.min(n - 1, Math.floor((n - 1) * 0.9))
+    return scratch[idx]
+  }
+
+  function sample(frameMs, hidden = false) {
+    if (!enabled || hidden || !(frameMs > 0) || frameMs > 180) return false
+    ring[head] = frameMs
+    head = (head + 1) & DRS_RING_MASK
+    if (count < DRS_RING_CAP) count++
+    emaMs = emaMs === 0 ? frameMs : emaMs + (frameMs - emaMs) * emaAlpha
+    elapsedMs += frameMs
+    samplesSinceChange++
+
+    if (!fixedHz) {
+      if (!coarseMobile && frameMs < 5.6) {
+        fast240Streak++
+        fast120Streak++
+        if (fast240Streak >= 24 && detectedHz < 240) {
+          detectedHz = 240
+          targetMs = 1000 / 240
+        }
+      } else if (frameMs < 10.6) {
+        fast240Streak = 0
+        fast120Streak++
+        if (fast120Streak >= 24 && detectedHz < 120) {
+          detectedHz = 120
+          targetMs = 1000 / 120
+        }
+      } else {
+        fast240Streak = 0
+        fast120Streak = 0
+      }
+    }
+
+    if (count < 16) return false
+    const p90Ms = computeP90()
+    lastP90Ms = p90Ms
+    const sinceChangeMs = elapsedMs - lastChangeMs
+
+    if (
+      scale > minScale &&
+      samplesSinceChange >= minDownSamples &&
+      sinceChangeMs >= downCooldownMs &&
+      emaMs > targetMs * 1.18 &&
+      p90Ms > targetMs * 1.25
+    ) {
+      const next = Math.max(minScale, Math.round((scale - stepDown) * 100) / 100)
+      if (next !== scale) {
+        scale = next
+        lastChangeMs = elapsedMs
+        samplesSinceChange = 0
+        return true
+      }
+    }
+
+    if (
+      scale < maxScale &&
+      samplesSinceChange >= minUpSamples &&
+      sinceChangeMs >= upCooldownMs &&
+      emaMs < targetMs * 0.90 &&
+      p90Ms < targetMs * 0.98
+    ) {
+      const next = Math.min(maxScale, Math.round((scale + stepUp) * 100) / 100)
+      if (next !== scale) {
+        scale = next
+        lastChangeMs = elapsedMs
+        samplesSinceChange = 0
+        return true
+      }
+    }
+    return false
+  }
+
+  function applyBudget(basePixelRatio) {
+    const capped = basePixelRatio > maxPixelRatio ? maxPixelRatio : basePixelRatio
+    if (!enabled) return capped
+    const floor = capped < minPixelRatio ? capped : minPixelRatio
+    const scaled = capped * scale
+    return scaled < floor ? floor : scaled
+  }
+
+  function setEnabled(next) {
+    const flag = !!next
+    if (flag === enabled) return
+    enabled = flag
+    reset(maxScale)
+  }
+
+  return {
+    sample,
+    reset,
+    applyBudget,
+    setEnabled,
+    get scale() { return scale },
+    get enabled() { return enabled },
+    get targetHz() { return detectedHz },
+    get targetMs() { return targetMs },
+    get emaMs() { return emaMs },
+    get p90Ms() { return lastP90Ms },
+  }
+}
 
 function collectTextures(value, out, seen) {
   if (!value || typeof value !== 'object' || seen.has(value)) return
@@ -41,6 +210,7 @@ export function createGpuPacer(renderer, profiler = null) {
   let prevFrameMs = 16.6
   let readyCallback = null
   let readyAtFrame = -1
+  const savedScissor = new Vector4()
 
   function beginFrame(frameMs = 16.6) {
     frameIndex++
@@ -108,7 +278,7 @@ export function createGpuPacer(renderer, profiler = null) {
     const mip = renderer.getActiveMipmapLevel?.() ?? 0
     const clear = renderer.autoClear
     const scissorEnabled = renderer.getScissorTest?.() ?? false
-    const scissor = scissorEnabled && renderer.getScissor ? renderer.getScissor(new Vector4()) : null
+    const scissor = scissorEnabled && renderer.getScissor ? renderer.getScissor(savedScissor) : null
     const prevShadowNeedsUpdate = renderer.shadowMap ? renderer.shadowMap.needsUpdate : false
     try {
       renderer.autoClear = false
