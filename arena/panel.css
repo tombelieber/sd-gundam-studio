@@ -158,7 +158,11 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #hudInviteCopy.is-copied{border-color:#6df5c8;color:#9ffad0;box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 0 16px rgba(109,245,200,.45)}
 #hudInviteCopy.is-copied svg{color:#6df5c8}
 #reconnecting{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:50%;transform:translateX(-50%);z-index:54;display:inline-flex;align-items:center;gap:9px;max-width:calc(100vw - 24px);padding:6px 8px 6px 13px;border-radius:999px;color:#f4fbff;background:linear-gradient(155deg,rgba(16,32,48,.78),rgba(6,16,28,.88));-webkit-backdrop-filter:blur(22px) saturate(185%);backdrop-filter:blur(22px) saturate(185%);border:1px solid rgba(130,232,255,.46);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 10px 28px rgba(0,12,26,.48);font:700 13px/1.2 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:auto}
-#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting{top:calc(var(--safe-top) + 100px)}
+#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting{top:calc(var(--safe-top) + 108px)}
+@media(min-width:1024px) and (min-height:1024px){
+ #hudInvite[data-placement="compact"]:not([hidden])~#reconnecting{top:calc(var(--safe-top) + 122px)}
+ .pilot-touch body>#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting:not([hidden])~#notice{top:calc(max(13dvh,172px) + var(--safe-top))}
+}
 @media(max-width:640px){
  #reconnecting,#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting{top:calc(var(--safe-top) + 92px)}
 }
