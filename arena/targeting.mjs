@@ -19,14 +19,15 @@ function readCanvasSize(canvas) {
   if (cached) return cached
   if (typeof ResizeObserver === 'function' && typeof canvas.nodeType === 'number') {
     const entry = { w: canvas.clientWidth || 0, h: canvas.clientHeight || 0 }
-    const ro = new ResizeObserver(() => {
-      entry.w = canvas.clientWidth || 0
-      entry.h = canvas.clientHeight || 0
-    })
-    try { ro.observe(canvas) } catch {}
-    cached = entry
-    canvasSizes.set(canvas, cached)
-    return cached
+    try {
+      const ro = new ResizeObserver(() => {
+        entry.w = canvas.clientWidth || 0
+        entry.h = canvas.clientHeight || 0
+      })
+      ro.observe(canvas)
+      canvasSizes.set(canvas, entry)
+      return entry
+    } catch {}
   }
   return { w: canvas.clientWidth, h: canvas.clientHeight }
 }

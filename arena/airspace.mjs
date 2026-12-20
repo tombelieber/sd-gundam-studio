@@ -233,11 +233,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     drs.setEnabled(k==='auto')
     set(resolveQuality(k,{degraded:constrainedGpu}))
   }
-  function budget(dt){
+  function budget(dt,rawMs=dt*1000){
     const hidden=document.hidden
     const nextQ=stepQualityBudget(budgetState,dt,hidden)
     if(nextQ!==q){set(nextQ);return}
-    if(mode==='auto'&&drs.sample(dt*1000,hidden))applyBufferSize(false)
+    if(mode==='auto'&&drs.sample(rawMs,hidden))applyBufferSize(false)
   }
   const angles={yaw:0,zoom:1}
   function display(p,t){
@@ -256,7 +256,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     camera.setViewOffset(width,height,mobile?width*.077:-width*.15,mobile?height*.184:height*.012,width,height)
     camera.updateMatrixWorld()
   }
-  function draw(state,me,events,input,dt,menu,settings,view,passiveShield){
+  function draw(state,me,events,input,dt,menu,settings,view,passiveShield,rawFrameMs){
+    const sampleMs=rawFrameMs===undefined?dt*1000:rawFrameMs
     const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
     const passiveMask=passiveShield!==undefined?passiveShield:(actor?.passiveShield??0)
     if(!menu&&actor&&passiveShield!==undefined){
@@ -272,7 +273,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     else {
       if(camera.view?.enabled)camera.clearViewOffset()
       hide=flight.update(me,input,dt,cues,clock,state,settings.reduced)
-      budget(dt)
+      budget(dt,sampleMs)
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
     wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)

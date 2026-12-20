@@ -974,7 +974,7 @@ if(typeof ResizeObserver==='function'&&view){
   viewObserver.observe(view)
 }
 
-function battle(dt){
+function battle(dt,rawFrameMs=dt*1000){
   const cur=session
   let input=cur.paused?null:controls.sample(dt)
   if(cur.paused||!input)input={yaw:pilot().yaw,pitch:pilot().pitch,weapon:cur.pausedWeapon??pilot().weapon,stow:pilot().stow}
@@ -1039,7 +1039,7 @@ function battle(dt){
   }
   const view=cur.shots?.sample(state,events)
   profiler.markPhase(0)
-  const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield)
+  const weather=game.draw(state,me,events,input,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   controls.aimScale=game.scope?.sensitivityScale??1
   if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,game.cockpit||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
@@ -1122,10 +1122,11 @@ function frame(now){
         diagnostics.p95=Math.max(diagnostics.p95||0,Math.round(ms))
       }
     }
+    const rawMs=last?ms:1000/60
     last=now
     const transitionFrame=profile&&!!session?.entering
     if(profile&&!transitionFrame)profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
-    if(playing)battle(dt)
+    if(playing)battle(dt,transitionFrame?0:rawMs)
     else{
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
