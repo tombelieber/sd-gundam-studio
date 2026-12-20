@@ -80,7 +80,7 @@ export function armamentOptics(scene,getPilot){
     const u=band.material.uniforms
     // Looking along the axis projects a wide fan onto the reticle. Narrow
     // that projection in first person without moving the hot endpoints.
-    u.aperture.value=inside?(kind==='veil'?.44:kind==='mint'?1.19:kind==='jade'?1.22:1):1
+    u.aperture.value=inside?(kind==='veil'?.32:kind==='mint'?1.19:kind==='jade'?1.22:1):1
     if(kind==='rose')return
     // Straight fire is instantaneous. Preserve the departure at the barrel
     // but bind its far end to the real contact through the entire exposure.
@@ -121,6 +121,15 @@ export function armamentOptics(scene,getPilot){
       const clock=phase(2.429,.32,full?3.61:3.11,full?-.006:.014)
       emit('ruby',start,target,clock,full?1.122:.865,2.87,full?1.38:.95)
     }else if(e.weapon===5){
+      if(e.scoped){
+        // Instant 0ms full-length Studio 3D volumetric `veil` plasma beam:
+        // start clock at 0.115 (past the 0..0.111 travel ramp & blinding ball peak)
+        // and scale gently by sniper zoom FOV so 2x-16x stays razor-sharp with zero flashbang glare.
+        const fovScale=inside?Math.max(.26,Math.min(1,((camera?.fov||26)/26))):1
+        const clock=t*1.12+.115
+        emit('veil',start,target,clock,.52,3.72,.82*fovScale)
+        return clock
+      }
       const clock=phase(6.018,.29,1.74,.041)
       emit('veil',start,target,clock,.353,3.72,.93)
       return clock
@@ -153,13 +162,13 @@ export function armamentOptics(scene,getPilot){
       if(!windup||t>=windup||!p?.hp||p.guard||p.stow||p.weapon!==e.weapon)return true
       t-=windup
       launch(e,p,getAnchor)
-    }else if(t>(e.weapon===6?.66:.47))return true
+    }else if(t>(e.scoped?.74:e.weapon===6?.66:.47))return true
     const cue=pilot?.mesh.userData.cue
     const sourceTime=cue?.weapon===e.weapon&&Math.abs(cue.elapsed-t)<.085?cue.time:null
     // Newest first in the effects queue. Prevent an older charge or a
     // retried snapshot from lighting the same physical socket a second time.
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
-      if(e.confirmation&&i<2){
+      if(e.confirmation&&i<2&&!e.scoped){
         if(count+rays<cap){
           const live=t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon
           const at=live&&getAnchor?.(e.id,hardpoints[i],liveAnchor)
@@ -192,7 +201,7 @@ export function armamentOptics(scene,getPilot){
         }
         continue
       }
-      if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
+      if(!fresh&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon&&!(e.scoped&&inside)){
         const live=getAnchor?.(e.id,hardpoints[i],liveAnchor)
         if(live){
           if(i<5&&!e.preview)followBeam(socket.point,live,e)
@@ -200,7 +209,7 @@ export function armamentOptics(scene,getPilot){
         }
       }
       const start=socket.point
-      if(e.preview&&!prime){
+      if(e.preview&&!prime&&!e.scoped){
         // Zero-length Studio discharge. The muzzle can light its own
         // armour, but only a room event may supply a ribbon endpoint.
         const age=Math.max(.061,t*2.03+.031)

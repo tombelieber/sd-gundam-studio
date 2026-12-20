@@ -85,7 +85,7 @@ export function traceSniper(state, p, reach) {
     const d = Math.hypot(dx, dy, dz)
     if (d > reach) continue
     const perp2 = d * d - along * along
-    const bodyTol = 1.2 + d * 0.0024
+    const bodyTol = 1.55 + d * 0.0045
     if (perp2 > bodyTol * bodyTol) continue
     if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
     // Check head / upper-torso crit center (y + 2.25 vs body y + 1.6)

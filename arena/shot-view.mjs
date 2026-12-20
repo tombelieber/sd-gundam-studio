@@ -28,9 +28,11 @@ export function shotView(state, id, events, previews, seen, stance) {
   }
   if (previews.length) {
     if (cues === events) cues = fx = events.slice()
-    for (const {type, weapon, hand, combo, seq} of previews) {
+    for (const {type, weapon, hand, combo, seq, scoped} of previews) {
       if (type !== 'prime' && type !== 'lower' && !immediate.has(type)) continue
-      const item = {type, id, weapon, hand, combo, preview: true, seq}
+      const item = scoped
+        ? {type, id, weapon, hand, combo, preview: true, seq, scoped: true}
+        : {type, id, weapon, hand, combo, preview: true, seq}
       cues.push(item)
       if (fx !== cues) fx.push(item)
     }

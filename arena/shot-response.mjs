@@ -1,5 +1,6 @@
 import {flightTick} from './network-wire.mjs'
 import {arsenal} from './arsenal.mjs'
+import {SNIPER_SCOPED_RECOVERY} from './sniper-scope.mjs'
 import {pressType, recovery, selectShot, ticks} from './shot-timing.mjs'
 import {shotView} from './shot-view.mjs'
 
@@ -46,7 +47,8 @@ export function shotResponse(id) {
     let reserved = 0, hand = nextHand
     for (const r of pending) {
       if (r.cancelled) continue
-      if (r.type === 'prime' || now - r.at < recovery(r.weapon, r.combo, step)) return
+      const cd = r.scoped ? ticks(SNIPER_SCOPED_RECOVERY, step) : recovery(r.weapon, r.combo, step)
+      if (r.type === 'prime' || now - r.at < cd) return
       reserved += arsenal[r.weapon].cost
       if (r.weapon === 2) hand = 3 - r.hand
     }
@@ -55,7 +57,7 @@ export function shotResponse(id) {
     const scopedSnipe = weapon === 5 && !!input.lock && !input.guard && !input.stow && !pilot.dashing
     const type = scopedSnipe ? 'shot' : pressType(weapon)
     pending.push({
-      seq, weapon, type, at: now, guard: input.guard || 0,
+      seq, weapon, type, at: now, guard: input.guard || 0, scoped: scopedSnipe,
       hand: scopedSnipe ? 3 : weapon === 2 ? hand : weapon >= 9 ? weapon - 8 : undefined,
       combo: weapon === 1 ? (now < chainUntil ? combo % 3 + 1 : 1) : undefined,
       shown: false, accepted: false, cancelled: false
@@ -99,8 +101,11 @@ export function shotResponse(id) {
         continue
       }
       chargingUntil = 0
-      const at = r ? Math.min(now, r.at + ticks(arsenal[weapon].windup, step)) : now
-      readyAt = Math.max(readyAt, at + recovery(weapon, event.combo, step))
+      const scopedEvent = weapon === 5 && (r?.scoped || event.scoped || event.hand === 3)
+      const windupMs = scopedEvent ? 0 : ticks(arsenal[weapon].windup, step)
+      const recoveryMs = scopedEvent ? ticks(SNIPER_SCOPED_RECOVERY, step) : recovery(weapon, event.combo, step)
+      const at = r ? Math.min(now, r.at + windupMs) : now
+      readyAt = Math.max(readyAt, at + recoveryMs)
       if (weapon === 2 && event.hand) nextHand = 3 - event.hand
       if (type === 'slash') {
         combo = event.combo

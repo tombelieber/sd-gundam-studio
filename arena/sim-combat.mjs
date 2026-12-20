@@ -46,6 +46,7 @@ export function arm(p, now = 0) {
   s.scoping = false
   s.charge = 0
   s.revealUntil = 0
+  s.lastScopedAt = -1
   p[identity] ??= Symbol()
   p[gun] = {
     selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
@@ -260,10 +261,14 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   const scoping = isSniperActive(p, input)
   s.scoping = scoping
   if (scoping) {
+    s.lastScopedAt = state.time
     if (g.cooldown <= 0.25) {
       s.charge = Math.min(1, (s.charge || 0) + dt / SNIPER_CHARGE_DURATION)
     }
-  } else {
+  } else if (
+    p.weapon !== SNIPER_WEAPON || p.stow || p.guard ||
+    state.time - (s.lastScopedAt ?? -1) > 0.12
+  ) {
     s.charge = 0
   }
   g.ready = trigger && g.cooldown <= 1e-8 && p.ammo >= arsenal[p.weapon].cost &&
@@ -286,16 +291,23 @@ function ping(state, p, g, pressed) {
 export function updateWeapon(state, p, input, strikes, impacts = []) {
   const g = p[gun]
   if (!p.hp) return
+  const s = sniperStateOf(p, true)
   const scoping = isSniperActive(p, input)
-  sniperStateOf(p, true).scoping = scoping
+  s.scoping = scoping
+  if (scoping) s.lastScopedAt = state.time
   p.target = input.lock && !scoping ? pickTarget(state, p, input) : -1
   if (p.target >= 0) face(p, state.players[p.target])
   if (!state.flight) ping(state, p, g, input.ping)
   const weapon = p.weapon, spec = arsenal[weapon]
+  // Quick-scope grace (120ms): if the pilot just released RMB on the same/previous
+  // frame as clicking LMB, keep the instant 0ms scoped discharge instead of falling
+  // back into the 200ms hip-fire prime windup.
+  const scopedShot = weapon === SNIPER_WEAPON && !p.stow && !p.guard &&
+    (scoping || (state.time - (s.lastScopedAt ?? -1) <= 0.12 && state.time >= (s.lastScopedAt ?? -1)))
   if (!g.pending) {
     if (!g.ready) return
     // Scoped Weapon 5 fires instant hitscan on LMB pull (already charged in optic).
-    if (spec.windup && !(scoping && weapon === SNIPER_WEAPON)) {
+    if (spec.windup && !scopedShot) {
       const combo = weapon === 1 ? (g.chain > 0 ? g.combo % 3 + 1 : 1) : 0
       g.pending = { weapon, combo, time: state.time + spec.windup }
       if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
@@ -307,7 +319,7 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
   // discharge tick. Guarding or stowing can cancel it before ammo is spent.
   const combo = g.pending?.combo
   g.pending = null
-  g.cooldown = scoping && weapon === SNIPER_WEAPON ? SNIPER_SCOPED_RECOVERY : spec.recovery
+  g.cooldown = scopedShot ? SNIPER_SCOPED_RECOVERY : spec.recovery
   p.ammo -= spec.cost
   if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
   switch (weapon) {
@@ -315,7 +327,7 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
     case 3: skill(state, p, g, spec); break
     case 4: burst(state, p, strikes, spec, impacts); break
     case 6: salvo(state, p, g, spec); break
-    default: guns(state, p, g, strikes, spec, impacts, scoping && weapon === SNIPER_WEAPON)
+    default: guns(state, p, g, strikes, spec, impacts, scopedShot)
   }
 }
 

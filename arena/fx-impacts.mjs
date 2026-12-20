@@ -143,8 +143,9 @@ export function impacts({line,sprite,ring,chip,stamp}){
 
   function detonation(e,t,size,kill,power,scale){
     const {to}=e
-    const heavy=e.weapon===8||e.weapon===4||e.weapon===3
-    const count=kill?17:heavy?7:3
+    const sniperImpact=e.weapon===5&&(e.scoped||e.amount>=170)
+    const heavy=e.weapon===8||e.weapon===4||e.weapon===3||sniperImpact
+    const count=kill?17:sniperImpact?11:heavy?7:3
     for(let i=0;i<count;i++){
       const n=e.seed+43*i
       const delay=i===0?0:seed(n)*(kill?.177:.071)
@@ -215,7 +216,8 @@ export function impacts({line,sprite,ring,chip,stamp}){
     // oversized glare. Keep the spray but compress the hot centre.
     const distance=eye.distanceTo(to)
     const view=cockpit?clamp((distance-3.4)/7.8):clamp((distance-2.)/5.5)
-    const force=kill?2.26:blocked?1.09:e.surface?(weapon===8?1.75:1.1):Math.min(1.75,.89+.0051*e.amount)
+    const sniperImpact=weapon===5&&(e.scoped||e.amount>=170)
+    const force=kill?2.26:blocked?1.09:e.surface?(weapon===8||sniperImpact?1.85:1.1):sniperImpact?2.05:Math.min(1.75,.89+.0051*e.amount)
     const scale=.61+.39*view,size=force*scale
     const tint=blocked?enemy?ice:coral:weapon===1?rose:weapon===8?coral:weapon===6?jade:gold
     const power=(e.local?1:.81)*(.52+.48*view)

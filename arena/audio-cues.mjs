@@ -121,7 +121,8 @@ export function cues(mix) {
       const direction = target ? hearing(target, me, camera).pan * .35 : 0
       const shielded = !!strike.blocked
       const gain = shielded ? .39 + force * .08 : .48 + force * .12
-      const delay = !fired ? 0 : strike.weapon === 1 ? .038 : .022
+      const sniperStrike = strike.weapon === 5 && (strike.crit || (strike.amount ?? 0) >= 170)
+      const delay = !fired || sniperStrike ? 0 : strike.weapon === 1 ? .038 : .022
       const barrier = shielded && target?.shield > 0 && !target?.guard
       const pitch = shielded
         ? (barrier ? .94 : 1.04) * drift(.032)

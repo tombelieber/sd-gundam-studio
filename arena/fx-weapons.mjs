@@ -153,46 +153,26 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
     }
   }
 
-  function discharge(e,t,_source,camera){
+  function discharge(e,t,_source,_camera,studioActive=false){
     const w=e.weapon,full=w===4,linked=w===5,scoped=!!e.scoped&&linked
-    const hold=full?.225:w===8?.18:scoped?.28:linked?.105:w===7?.082:.084
-    const coreLife=hold+(full||linked||w===8?.28:.135)
+    const hold=full?.225:w===8?.18:scoped?.24:linked?.105:w===7?.082:.084
+    const coreLife=hold+(full||linked||w===8?.24:.135)
     const life=scoped?2.8:coreLife
     if(t>=life)return
     const power=t<coreLife?drop(t,hold,coreLife):0
-    const trail=scoped?clamp(1-(t-.2)/2.55):0
+    const trail=scoped?clamp(1-(t-.22)/2.5):0
     for(let i=e.first+e.rank;i<e.limit;i+=e.division){
       const rail=i===2||i===3,chest=i===4
       const color=rail?e.enemy?fire:amber:chest?ruby:e.enemy?coral:linked?mint:jade
-      const width=(rail?.237:chest?.66:scoped?.95:linked?.49:.294)*(1+.21*Math.sin(17*t))
+      const width=(rail?.237:chest?.66:scoped?.82:linked?.49:.294)*(1+.21*Math.sin(17*t))
+      // Always use the 3D world-locked muzzle socket (real 3D gunR in 3P/remote,
+      // physical under-optic bore snapshotted at fire time in 1P scoped view).
       start.copy(e.ports[i])
       if(scoped&&!e.self&&_source&&start.distanceToSquared(e.body)>225){
         local(start,_source,1.14,1.42,1.58)
       }
       if(e.preview&&!scoped)end.copy(start).add(e.forward)
       else end.copy(e.to)
-      // First-person scoped shot: ALWAYS anchor muzzle cleanly at the lower-right sniper
-      // rifle barrel in camera space (even during quick-scope release) so the beam fires
-      // straight from your right-hand sniper hold into the dead-center crosshair across 2x-16x.
-      const firstPersonScoped=scoped&&e.self&&camera?.matrixWorld&&(cockpit.value||camera.position.distanceToSquared(e.body)<12)
-      let fpScale=1
-      if(firstPersonScoped){
-        const m=camera.matrixWorld.elements
-        const camRx=m[0],camRy=m[1],camRz=m[2]
-        const camUx=m[4],camUy=m[5],camUz=m[6]
-        const camFx=-m[8],camFy=-m[9],camFz=-m[10]
-        const dFwd=3.0
-        const halfH=dFwd*Math.tan(((camera.fov||26)*Math.PI)/360)
-        const aspect=Math.max(1,camera.aspect||1.6)
-        const offR=halfH*aspect*.78
-        const offD=halfH*.92
-        // Keep beam visually thick, heavy and dense across every FOV (2x -> 16x).
-        fpScale=Math.max(.08,Math.min(1,halfH/.52))
-        start.copy(camera.position)
-        start.x+=camFx*dFwd+camRx*offR-camUx*offD
-        start.y+=camFy*dFwd+camRy*offR-camUy*offD
-        start.z+=camFz*dFwd+camRz*offR-camUz*offD
-      }
       axis.subVectors(end,start).normalize()
       right.crossVectors(axis,Math.abs(axis.y)>.94?north:up).normalize()
       across.crossVectors(right,axis).normalize()
@@ -202,81 +182,88 @@ export function weapons({line,sprite,ring,cockpit},getAnchor){
       }
       const beamDist=start.distanceTo(end)
       const segs=scoped&&beamDist>35?Math.min(18,Math.max(6,Math.ceil(beamDist/42))):1
-      // SDGO / G Gen Eternal-inspired high-density sniper beam:
-      // 1) Dense lingering straight ionized plasma wake (2.55s) pointing directly back to perch.
-      if(scoped&&trail>.01){
-        const outerW=(firstPersonScoped?.24*fpScale:.72)+(firstPersonScoped?.18*fpScale:.56)*(1-trail)
-        const midW=(firstPersonScoped?.12*fpScale:.38)*(.65+.35*trail)
-        const innerW=(firstPersonScoped?.055*fpScale:.18)*(.5+.5*trail)
-        const outerCol=e.enemy?coral:ice
-        const midCol=e.enemy?rose:mint
-        const coreCol=e.enemy?rose:jadeWhite
-        straightBeam(start,end,outerW,outerW*.78,outerCol,trail*.72,trail*.56,segs)
-        straightBeam(start,end,midW,midW*.74,midCol,trail*.95,trail*.75,segs)
-        straightBeam(start,end,innerW,innerW*.68,coreCol,trail*1.25,trail*.98,segs)
-        // Remote sniper perch beacon flare so harbour players immediately spot the sniper!
-        if(!e.self&&t<.75){
-          const flare=clamp(1-t/.75)
-          sprite(start,4.2*flare+1.5,4.2*flare+1.5,e.enemy?coral:mint,flare*1.6,1,.22)
-          sprite(start,8.8*flare+2.2,1.1*flare+.4,e.enemy?rose:jadeWhite,flare*1.3,1,0)
+      if(scoped){
+        // 1) World-locked 3D dissipating ionized vapour wake (no 2D flat rings!).
+        // When Studio 3D volumetric `veil` shader is active on self (0..0.74s), let
+        // Studio own the bright discharge and fade the slender ionized wake in smoothly.
+        const wakeGate=studioActive?ease((t-.18)/.24):1
+        if(trail>.01&&wakeGate>.01){
+          const wake=trail*wakeGate
+          const selfView=e.self&&cockpit.value
+          const outerW=(selfView?.18:.58)+(selfView?.14:.42)*(1-trail)
+          const innerW=(selfView?.048:.18)*(.45+.55*trail)
+          const outerCol=e.enemy?coral:ice
+          const coreCol=e.enemy?rose:jadeWhite
+          straightBeam(start,end,outerW,outerW*.76,outerCol,wake*.54,wake*.42,segs)
+          straightBeam(start,end,innerW,innerW*.68,coreCol,wake*.92,wake*.74,segs)
+          // Subtle 3D volumetric heat-vapour puffs drifting off the ionized path
+          if(t>.12&&t<2.1){
+            const puffFade=clamp(1-(t-.12)/1.95)*wakeGate
+            const puffs=Math.min(8,Math.max(3,Math.floor(beamDist/28)))
+            for(let pIdx=1;pIdx<=puffs;pIdx++){
+              const frac=(pIdx/(puffs+1))*.82+.08
+              if(frac*beamDist<6)continue
+              const n=e.seed+pIdx*31
+              c.lerpVectors(start,end,frac)
+              c.y+=t*.85*(.6+seed(n)*.7)
+              const pr=(selfView?.35:.95)*(1+t*.65)*(.75+seed(n+1)*.5)
+              sprite(c,pr,pr*.9,fog,puffFade*.26,2,seed(n+2)*6.28+t*.4,n%53+t*.3)
+            }
+          }
         }
+        // 2) Remote / 3P observers (where Studio `veil` only runs on local pilot):
+        // render full high-density volumetric core + perch anamorphic flare at real 3D gunR.
+        if(!studioActive&&power>.005){
+          const surge=1+.32*drop(t,0,.14)
+          straightBeam(start,end,width*1.8*surge,width*1.35*surge,e.enemy?coral:jade,power*.98,power*.74,segs)
+          straightBeam(start,end,width*1.05*surge,width*.82*surge,color,power*1.72,power*1.48,segs)
+          straightBeam(start,end,width*.42*surge,width*.32*surge,e.enemy?rose:jadeWhite,power*1.85,power*1.62,segs)
+          if(!e.self&&t<.65){
+            const flare=clamp(1-t/.65)
+            sprite(start,3.8*flare+1.2,3.8*flare+1.2,e.enemy?coral:mint,flare*1.45,1,.22)
+            sprite(start,8.2*flare+1.8,.85*flare+.32,e.enemy?rose:jadeWhite,flare*1.2,1,0)
+          }
+          if(!e.confirmation&&!(e.self&&cockpit.value)){
+            muzzle(e,t,power,color,1.55,true)
+          }
+        }
+        // 3) True 3D volumetric target impact flash (anamorphic flare + turbulent plasma core;
+        // primary 3D fireball/debris/smoke runs in fx-impacts.mjs without 2D hula-hoop rings).
+        if((e.target>=0||e.surface)&&t<.46){
+          const impScale=Math.max(1.4,Math.min(5.2,beamDist*.014))
+          const impPower=drop(t,.02,.46)
+          if(impPower>.02){
+            sprite(end,impScale*2.4,impScale*2.2,color,impPower*1.65,1,.22)
+            sprite(end,impScale*5.2,impScale*.58,jadeWhite,impPower*1.55,1,.08)
+            // Turbulent volumetric plasma fireball core (config 4 shader)
+            if(t<.36){
+              const fb=drop(t,.04,.36)
+              sprite(end,impScale*2.1*(.5+ease(t/.28)),impScale*1.9*(.5+ease(t/.28)),e.enemy?coral:gold,fb*1.25,4,e.seed*.01,t*2.4)
+            }
+          }
+        }
+        continue
       }
       if(power<=.005)continue
-      if(scoped){
-        // 2) Explosive solid white-hot sniper cannon core + saturated plasma jacket (thick near barrel -> lance into target).
-        const sNear=firstPersonScoped?.58*fpScale:width*1.35
-        const sFar=firstPersonScoped?Math.max(.32,.52*fpScale):width*.95
-        const surge=1+.38*drop(t,0,.14)
-        straightBeam(start,end,sNear*1.95*surge,sFar*1.65*surge,e.enemy?coral:jade,power*1.12,power*.88,segs)
-        straightBeam(start,end,sNear*1.15*surge,sFar*.98*surge,color,power*1.85,power*1.65,segs)
-        straightBeam(start,end,sNear*.52*surge,sFar*.42*surge,e.enemy?rose:jadeWhite,power*2.0,power*1.85,segs)
-
-        // 3) Concentric plasma shockwave rings blasting forward along the barrel bore (SDGO signature feel!)
-        if(t<.34){
-          const ringFade=drop(t,.04,.34)
-          const ringCount=firstPersonScoped?3:4
-          for(let rIdx=0;rIdx<ringCount;rIdx++){
-            const travel=(firstPersonScoped?(2.2+rIdx*4.5)*fpScale+t*36*fpScale:(2.4+rIdx*7.5)+t*55)
-            if(travel>=beamDist*.85)continue
-            c.copy(start).addScaledVector(axis,travel)
-            const rad=(firstPersonScoped?.34*fpScale:.95)*(1+rIdx*.32+t*4.8)
-            const rw=firstPersonScoped?.055*fpScale:.16
-            ring(c,rad,rw,rIdx%2?color:jadeWhite,ringFade*(1-rIdx*.18)*1.15,right,across,t*14+rIdx,5.4)
-          }
-        }
-
-        // 4) High-impact supernova flash + cross-flare + dual shockwave rings at the target impact point!
-        if(e.target>=0||e.surface){
-          const impScale=Math.max(1.8,Math.min(7.5,beamDist*.018))
-          const impPower=drop(t,.02,.42)
-          if(impPower>.02){
-            sprite(end,impScale*2.8*surge,impScale*2.6*surge,color,impPower*1.85,1,.25)
-            sprite(end,impScale*5.6*surge,impScale*.72,jadeWhite,impPower*1.65,1,.12)
-            sprite(end,impScale*4.2*surge,impScale*.62,e.enemy?coral:gold,impPower*1.35,1,-1.15)
-            const ringR=impScale*(.65+2.6*ease(t/.36))
-            ring(end,ringR,impScale*.14,color,impPower*1.25,right,across,e.seed+t*8,5.6)
-            ring(end,ringR*.72,impScale*.11,jadeWhite,impPower*1.15,right,up,e.seed-t*11,5.2)
-          }
-        }
+      // Hitscan resolves at discharge. A residual filament pulls off the
+      // muzzle rather than arriving after the hit was already confirmed.
+      a.lerpVectors(start,end,ease((t-hold)/(.96*(coreLife-hold))))
+      if(chest||linked){
+        line(a,end,width*1.74,width*1.32,chest?cobalt:jade,power*.78,power*.46)
+        line(a,end,width*.96,width*.76,color,power*1.57)
+        line(a,end,width*.31,width*.17,chest?rose:jadeWhite,power*1.48)
       }else{
-        a.lerpVectors(start,end,ease((t-hold)/(.96*(coreLife-hold))))
-        if(chest||linked){
-          line(a,end,width*1.74,width*1.32,chest?cobalt:jade,power*.78,power*.46)
-          line(a,end,width*.96,width*.76,color,power*1.57)
-          line(a,end,width*.31,width*.17,chest?rose:jadeWhite,power*1.48)
-        }else{
-          line(a,end,width*1.68,width*1.21,color,power*.42,power*.34)
-          line(a,end,width,width*.74,color,power*1.42,power*1.23)
-        }
+        line(a,end,width*1.68,width*1.21,color,power*.42,power*.34)
+        line(a,end,width,width*.74,color,power*1.42,power*1.23)
       }
-      if((!(full&&e.self&&cockpit.value))&&!(scoped&&e.self)&&(chest||linked||rail)){
+      if((!(full&&e.self&&cockpit.value))&&(chest||linked||rail)){
         pressure(e,t,power,width,chest?ice:jadeWhite,rail)
       }
       // Five overlapping muzzle cones would sit right on the visor.
-      if(!e.confirmation&&!(full&&e.self&&cockpit.value)&&!(scoped&&e.self)){
-        muzzle(e,t,power,color,full?1.15:chest?1.33:scoped?1.85:linked?1.16:rail?.8:.91,chest||linked||rail)
+      if(!e.confirmation&&!(full&&e.self&&cockpit.value)){
+        muzzle(e,t,power,color,full?1.15:chest?1.33:linked?1.16:rail?.8:.91,chest||linked||rail)
       }
-      if(!scoped&&(e.target>=0||e.surface))sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
+      if(e.target>=0||e.surface)sprite(end,width*3.3,width*2.5,color,power*1.14,1,.24)
     }
     if(full&&!e.rank){
       if(!e.preview)wings(e,t)

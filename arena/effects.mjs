@@ -1,6 +1,6 @@
 import { armor } from './aim-contact.mjs'
 import { arsenal } from './arsenal.mjs'
-import { impact } from './sim-aim.mjs'
+import { center, impact, traceSniper } from './sim-aim.mjs'
 import { SNIPER_BEAM_LIFE, SNIPER_SCOPED_RANGE, SNIPER_WEAPON } from './sniper-scope.mjs'
 import { floorAt,obstruction } from './map.mjs'
 import { brush } from './fx-brush.mjs'
@@ -63,6 +63,7 @@ export function effects(scene,getAnchor,optics) {
     e.rank=0
     e.division=1
     e.surface=false
+    e.previewHit=false
     e.arrived=false
     e.blocked=!!event.blocked
     e.scoped=false
@@ -71,12 +72,23 @@ export function effects(scene,getAnchor,optics) {
     if(type==='shot'&&e.weapon===SNIPER_WEAPON&&(event.scoped||event.hand===3||(!e.preview&&e.body.distanceTo(e.to)>125))){
       e.scoped=true
       e.life=SNIPER_BEAM_LIFE
-      // Online 0ms local scoped preview: project straight along aim ray so the
-      // sniper beam blasts immediately from the right-hand barrel instead of waiting.
+      // Online 0ms local scoped preview: trace BOTH enemies and terrain immediately
+      // so the beam stops on the target and bursts on frame 0 instead of waiting for RTT.
       if(e.preview){
         const end=impact(p,SNIPER_SCOPED_RANGE,state.damageChunks,state.airspace)
-        e.to.set(end.x,end.y,end.z)
-        e.surface=e.to.y>-2.95&&e.body.distanceTo(e.to)<SNIPER_SCOPED_RANGE-.03
+        const wallDist=e.body.distanceTo(end)
+        const foeHit=traceSniper(state,p,SNIPER_SCOPED_RANGE)
+        if(foeHit?.target&&foeHit.distance<=wallDist+.15){
+          const body=center(foeHit.target)
+          e.target=foeHit.target.id
+          e.to.set(body.x,body.y,body.z)
+          e.surface=false
+          e.previewHit=true
+        }else{
+          e.to.set(end.x,end.y,end.z)
+          e.surface=e.to.y>-2.95&&wallDist<SNIPER_SCOPED_RANGE-.03
+          e.previewHit=false
+        }
       }else if(e.confirmation){
         // Reconcile existing 0ms scoped preview smoothly without spawning a duplicate beam.
         for(const prev of pool){
@@ -86,6 +98,7 @@ export function effects(scene,getAnchor,optics) {
             prev.target=target
             prev.to.copy(e.to)
             prev.surface=target<0&&e.to.y>-2.95&&prev.body.distanceTo(e.to)<SNIPER_SCOPED_RANGE-.03
+            if(target<0)prev.previewHit=false
             e.type=''
             return
           }
@@ -121,10 +134,26 @@ export function effects(scene,getAnchor,optics) {
         e.division=counts[group]
       }
       launch(e,p,getAnchor)
+      // For first-person scoped sniper fire, lock the 3D world-space muzzle ONCE
+      // at the physical right-shoulder under-optic barrel position so the volumetric
+      // 3D beam stays rigid in world space and never detaches or bends.
+      if(e.scoped&&e.self&&art.cockpit.value){
+        const pitch=p.pitch||0,cp=Math.cos(pitch)
+        const fx=Math.sin(p.yaw)*cp,fy=Math.sin(pitch),fz=-Math.cos(p.yaw)*cp
+        const rx=Math.cos(p.yaw),rz=Math.sin(p.yaw)
+        // Cross right x forward -> local camera up
+        const ux=-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy
+        const uLen=Math.hypot(ux,uy,uz)||1
+        e.ports[0].set(
+          e.body.x+fx*2.15+rx*.16-(ux/uLen)*.26,
+          e.body.y+fy*2.15-(uy/uLen)*.26,
+          e.body.z+fz*2.15+rz*.16-(uz/uLen)*.26
+        )
+      }
       // A preview has a real socket but no ray, surface, armour or impact —
       // except scoped sniper previews which already traced their straight ray.
       if(e.preview&&!e.scoped)return
-      if(target<0){
+      if(e.target<0){
         // Range exhaustion is not a contact. A genuine miss against a
         // wall, roof or the deck leaves a short-lived hot footprint.
         const maxRange=e.scoped?SNIPER_SCOPED_RANGE:arsenal[e.weapon].range
@@ -136,11 +165,21 @@ export function effects(scene,getAnchor,optics) {
           if(e.surface)e.life=Math.max(e.life,1.22+arsenal[e.weapon].flight)
         }
       }else if(type!=='missile'){
-        e.blocked=events.some(h=>h.type==='hit'&&h.id===id&&h.target===target&&h.blocked)
-        armor(e,state.players[target],getAnchor)
+        e.blocked=events.some(h=>h.type==='hit'&&h.id===id&&h.target===e.target&&h.blocked)
+        armor(e,state.players[e.target],getAnchor)
       }
     }
     if(type==='hit'||type==='kill'){
+      if(type==='hit'&&e.self&&e.weapon===SNIPER_WEAPON){
+        // If our 0ms scoped preview already fired the visual impact burst on this
+        // target, avoid spawning a delayed duplicate fireball when the server confirms.
+        for(const prev of pool){
+          if(prev!==e&&prev.type==='shot'&&prev.previewHit&&prev.self&&prev.target===target&&prev.age<.35){
+            e.type=''
+            return
+          }
+        }
+      }
       if(type==='hit')armor(e,state.players[target],getAnchor)
       surface(e,state.damageChunks,false,state.airspace)
     }
@@ -204,17 +243,20 @@ export function effects(scene,getAnchor,optics) {
       for(let i=1;i<=pool.length;i++){
         const e=pool[(cursor+pool.length-i)%pool.length]
         if(!e.type||Number(e.local)!==priority)continue
-        if(!e.scoped&&camera.position.distanceToSquared(e.to)>340**2)continue
+        const longSniper=e.scoped||((e.type==='hit'||e.type==='kill')&&e.weapon===SNIPER_WEAPON&&(e.amount>=170||e.type==='kill'))
+        if(!longSniper&&camera.position.distanceToSquared(e.to)>340**2)continue
         if(e.type==='hit'||e.type==='kill'){
           strike.draw(e,e.age,e.type==='kill')
           continue
         }
         if(e.type==='missile'&&!e.preview)track(e,state,events)
         const source=state.players[e.id]
-        const handled=!e.scoped&&optics?.paint(e,e.age,source,getAnchor)
-        if(!handled||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source,camera)
+        const handled=optics?.paint(e,e.age,source,getAnchor)
+        // Scoped shots use the Studio 3D volumetric `veil` shader for primary discharge
+        // (0..0.74s) AND add the world-locked 3D ionized wake for remote/lingering visibility.
+        if(!handled||e.scoped||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source,camera,!!handled)
         else if(e.type==='burst')paint.wings?.(e,e.age,getAnchor)
-        if(e.surface){
+        if(e.surface||e.previewHit){
           const elapsed=e.age-arsenal[e.weapon].flight
           if(elapsed>=0)strike.draw(e,elapsed)
         }

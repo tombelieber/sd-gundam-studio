@@ -18,6 +18,7 @@ import { createMatch, step } from './sim.mjs'
 import { createInterestManager } from './world-interest.mjs'
 import { decodeOpenWorldFrame } from './network-binary-ow.mjs'
 import { visibleContact } from './radar.mjs'
+import { shotResponse } from './shot-response.mjs'
 import { synth } from './audio-patches.mjs'
 
 test('scope activation is exclusive to Weapon 5 + RMB and yields to dash/guard/stow', () => {
@@ -181,6 +182,39 @@ test('stealth concealment hides stationary scoping sniper beyond 42u until they 
   sniperStateOf(sniper, true).revealUntil = state.time + 4
   assert.equal(isStealthSniping(sniper, state.time), false)
   assert.equal(visibleContact(state, observer, sniper), true, 'exposed on radar/tags after firing')
+})
+
+test('quick-scope release within 120ms preserves instant 0ms hitscan and charge (no 200ms windup)', () => {
+  const state = createMatch('deck')
+  const shooter = state.players[0]
+  const enemy = state.players[5]
+  for (const p of state.players) {
+    if (p !== shooter && p !== enemy) { p.hp = 0; p.respawn = 99 }
+  }
+  Object.assign(shooter, { x: 0, y: 120, z: 200, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: 420, invuln: 0, ammo: 12, weapon: 5 })
+  Object.assign(enemy, { x: 0, y: 120, z: -200, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0, hp: 420, invuln: 0 })
+
+  for (let i = 0; i < 66; i++) {
+    step(state, [{ weapon: 5, lock: true, fire: false, yaw: 0, pitch: 0 }], 1 / 60)
+    shooter.x = 0; shooter.y = 120; shooter.z = 200; shooter.vx = shooter.vy = shooter.vz = 0
+    enemy.x = 0; enemy.y = 120; enemy.z = -200; enemy.vx = enemy.vy = enemy.vz = 0
+  }
+  // Release RMB 1 frame before/on LMB click (quick-scope)
+  state.events.length = 0
+  step(state, [{ weapon: 5, lock: false, fire: true, yaw: 0, pitch: 0 }], 1 / 60)
+  assert.equal(state.events.some(e => e.type === 'prime'), false, 'quick-scope must never fall back to 200ms prime windup')
+  assert.ok(state.events.some(e => e.type === 'shot' && e.scoped && e.hand === 3), 'instant scoped shot emitted')
+  assert.ok(enemy.hp < 420, 'instant hit registered on same tick at 400u')
+})
+
+test('online shotResponse fires 0ms scoped preview with hand:3 and scoped:true without prime windup', () => {
+  const sr = shotResponse(0)
+  const frame = { time: 1, players: [{ id: 0, hp: 420, deaths: 0, role: 0, ammo: 12, weapon: 5, boost: 100, guard: 0, stow: false, dashing: false }], events: [] }
+  sr.receive(frame, 0, 1000)
+  sr.sent(1, { weapon: 5, lock: true, fire: true }, 1010)
+  const view = sr.sample(frame, [], 1016)
+  assert.ok(view?.events.some(e => e.type === 'shot' && e.preview && e.weapon === 5 && e.hand === 3 && e.scoped), '0ms scoped preview emitted immediately')
+  assert.equal(view?.events.some(e => e.type === 'prime'), false, 'no prime event on scoped shot')
 })
 
 test('OW sniper audio patches synthesize clean finite non-silent buffers', () => {
