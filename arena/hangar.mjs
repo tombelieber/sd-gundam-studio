@@ -314,6 +314,15 @@ export function hangar(options,paths,actions,analytics){
     analytics?.track('solo_started',{source:'hangar_circuit'})
     actions.launch('circuit')
   }
+  if(el('replaysBtn')){
+    el('replaysBtn').onclick=()=>{
+      ui.replays({
+        onWatchCode:code=>actions.openReplay?.(code),
+        onWatchFile:(bytes,name)=>actions.openReplayBytes?.(bytes,name),
+        done:()=>{ui.clear();actions.dismiss()}
+      })
+    }
+  }
   el('rules').onclick=ui.modes
   el('openLobby').onclick=()=>openLobby()
   for(const btn of el('worldModeSwitch').querySelectorAll('button[data-world-mode]')){
@@ -399,7 +408,14 @@ export function hangar(options,paths,actions,analytics){
     handleOAuthReturn().then(handled=>{if(!handled&&!bootRefresh)account.refresh()}).catch(()=>{if(!bootRefresh)account.refresh()})
     refreshLobbyStrip()
     if(!lobbyPoll)lobbyPoll=setInterval(refreshLobbyStrip,15_000)
-    if(location.hash==='#lobby')openLobby()
+    const qp=new URLSearchParams(location.search)
+    const hp=new URLSearchParams(location.hash.slice(1))
+    const replayCode=qp.get('replay')||hp.get('replay')
+    if(replayCode){
+      const startAt=Number(qp.get('t')||hp.get('t')||0)||0
+      const clean=(qp.get('clean')||hp.get('clean'))==='1'
+      actions.openReplay?.(replayCode,{startAt,clean})
+    }else if(location.hash==='#lobby')openLobby()
     gameUpdates(el('hangar'),el('reloadPlay')).catch(()=>{})
   }}
 }

@@ -114,7 +114,7 @@ test('every release and UI copy block supports all 7 locales cleanly with zero H
 
 test('every visual diff asset exists on disk, uses compressed WebP, and stays under 250 KB', () => {
   const paths = allMediaAssetPaths()
-  assert.equal(paths.length, 33)
+  assert.equal(paths.length, 37)
   for (const p of paths) {
     assert.match(p, /^\/updates-media\/[a-z0-9-]+\.webp$/)
     const diskPath = 'publish' + p
@@ -137,20 +137,31 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.9 is the sole featured LATEST release and v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-low-latency-reconnect')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.9')
+test('v1.10 is the sole featured LATEST release and v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-replay-studio')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.10')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
   const enLatest = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
-  assert.match(enLatest, /2× faster/i)
-  assert.match(enLatest, /60%/i)
-  assert.match(enLatest, /lag-compensated/i)
-  assert.match(enLatest, /auto-reconnect/i)
-  assert.match(enLatest, /RECONNECTING/i)
-  assert.match(enLatest, /14px/i)
+  assert.match(enLatest, /6-character share codes/i)
+  assert.match(enLatest, /Free-Cam/i)
+  assert.match(enLatest, /Clean Feed/i)
+
+  const v19 = RELEASE_NOTES.find(r => r.id === '2026-12-21-low-latency-reconnect')
+  assert.ok(v19)
+  assert.equal(v19.version, 'v1.9')
+  assert.equal(v19.featured, false)
+  assert.notEqual(v19.badge.en, 'LATEST')
+
+  const enV19 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-low-latency-reconnect')).join(' ')
+  assert.match(enV19, /2× faster/i)
+  assert.match(enV19, /60%/i)
+  assert.match(enV19, /lag-compensated/i)
+  assert.match(enV19, /auto-reconnect/i)
+  assert.match(enV19, /RECONNECTING/i)
+  assert.match(enV19, /14px/i)
 
   const v18 = RELEASE_NOTES.find(r => r.id === '2026-12-21-sniper-3d-instant-hit')
   assert.ok(v18)

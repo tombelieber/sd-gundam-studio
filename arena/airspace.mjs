@@ -256,7 +256,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     camera.setViewOffset(width,height,mobile?width*.077:-width*.15,mobile?height*.184:height*.012,width,height)
     camera.updateMatrixWorld()
   }
-  function draw(state,me,events,input,dt,menu,settings,view,passiveShield,rawFrameMs){
+  function draw(state,me,events,input,dt,menu,settings,view,passiveShield,rawFrameMs,cameraOverride){
     const sampleMs=rawFrameMs===undefined?dt*1000:rawFrameMs
     const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
     const passiveMask=passiveShield!==undefined?passiveShield:(actor?.passiveShield??0)
@@ -269,8 +269,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     pacer.beginFrame(dt*1000)
     clock+=dt
     let hide=false
+    const isFreeCam=Boolean(!menu&&cameraOverride?.freeCam)
     if(menu)display(me,clock)
-    else {
+    else if(isFreeCam){
+      if(camera.view?.enabled)camera.clearViewOffset()
+      const cp=cameraOverride.position
+      const yaw=cameraOverride.yaw||0,pitch=cameraOverride.pitch||0
+      camera.fov=cameraOverride.fov||54
+      camera.updateProjectionMatrix()
+      camera.position.set(cp.x,cp.y,cp.z)
+      camera.lookAt(
+        cp.x+Math.sin(yaw)*Math.cos(pitch)*10,
+        cp.y+Math.sin(pitch)*10,
+        cp.z-Math.cos(yaw)*Math.cos(pitch)*10
+      )
+      camera.updateMatrixWorld()
+      budget(dt)
+    }else {
       if(camera.view?.enabled)camera.clearViewOffset()
       hide=flight.update(me,input,dt,cues,clock,state,settings.reduced)
       budget(dt,sampleMs)
@@ -279,8 +294,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)
     breaches.update(state,events)
     for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
-    const scopedView=!menu&&flight.scope.open>.35&&me.hp>0
-    const inside=!menu&&flight.cockpit&&me.hp>0&&!scopedView&&!flight.showcasing
+    const scopedView=!menu&&!isFreeCam&&flight.scope.open>.35&&me.hp>0
+    const inside=!menu&&!isFreeCam&&flight.cockpit&&me.hp>0&&!scopedView&&!flight.showcasing
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask)
@@ -305,7 +320,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     pacer.pumpUploads(menu)
     profiler?.markPhase(2)
     const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
-    if(settings.reduced||menu||inside||scopedView||flight.showcasing||me.hp<=0)motion.set(0,0,0)
+    if(settings.reduced||menu||inside||scopedView||flight.showcasing||isFreeCam||me.hp<=0)motion.set(0,0,0)
     else{
       const speed=Math.hypot(me.vx,me.vy,me.vz)
       const force=me.dashing?T.MathUtils.smoothstep(speed,14,55)*.67:0

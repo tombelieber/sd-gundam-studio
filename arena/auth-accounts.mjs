@@ -2,6 +2,7 @@ import {DurableObject} from 'cloudflare:workers'
 import {createStore} from './auth-store.mjs'
 import {createTelemetryStore, WINDOWS} from './telemetry-store.mjs'
 import {createFeedbackStore} from './feedback-store.mjs'
+import {createReplayStore} from './replay-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
@@ -42,6 +43,7 @@ export class PilotAccounts extends DurableObject {
     this.monitors=new Map()
     this.telemetryStore=null
     this.feedbackStore=null
+    this.replayStore=null
     this.publicRoomsCache=null
   }
 
@@ -356,6 +358,60 @@ export class PilotAccounts extends DurableObject {
 
   recordFeedbackDelivery(id, delivery) {
     return this.#feedback().recordDelivery(id, delivery)
+  }
+
+  #replays() {
+    if(!this.replayStore)this.replayStore=createReplayStore(this.storage)
+    return this.replayStore
+  }
+
+  async recordReplay(meta) {
+    const res=this.#replays().put(meta,Date.now())
+    const pruned=this.#replays().pruneExpired(Date.now())
+    if(pruned.deletedKeys.length&&this.env?.REPLAYS){
+      await Promise.allSettled(pruned.deletedKeys.map(k=>this.env.REPLAYS.delete(k)))
+    }
+    return res
+  }
+
+  getReplay(code, includeGm=false, includeKey=false) {
+    return this.#replays().get(code,{includeGm,includeKey,now:Date.now()})
+  }
+
+  listPublicReplays(opts={}) {
+    return this.#replays().listPublic({...opts,now:Date.now()})
+  }
+
+  gmListReplays(opts={}) {
+    return this.#replays().listGm({...opts,now:Date.now()})
+  }
+
+  async gmPinReplay(code, pinned) {
+    const existing=this.#replays().get(code,{includeGm:true,now:Date.now()})
+    if(!existing)return {ok:false,error:'not_found'}
+    const targetPinned=Boolean(pinned)
+    const nextKey=targetPinned?`pinned/${existing.code}.sgrep.gz`:`replays/${existing.code}.sgrep.gz`
+    if(existing.r2Key!==nextKey&&this.env?.REPLAYS){
+      const obj=await this.env.REPLAYS.get(existing.r2Key)
+      if(!obj)return {ok:false,error:'data_missing'}
+      await this.env.REPLAYS.put(nextKey,obj.body,{
+        httpMetadata:{
+          contentType:'application/octet-stream',
+          cacheControl:'public, max-age=3600, immutable'
+        }
+      })
+      await this.env.REPLAYS.delete(existing.r2Key)
+    }
+    return this.#replays().setPinned(existing.code,targetPinned,nextKey,Date.now())
+  }
+
+  async gmDeleteReplay(code) {
+    const res=this.#replays().remove(code)
+    if(!res.ok)return res
+    if(res.r2Key&&this.env?.REPLAYS){
+      try{await this.env.REPLAYS.delete(res.r2Key)}catch{}
+    }
+    return {ok:true}
   }
 
   queryTelemetry(windowKey='24h') {

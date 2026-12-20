@@ -7,6 +7,58 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-replay-studio': Object.freeze([
+    {
+      id: 'v110-replay-browser',
+      kind: 'compare',
+      slider: true,
+      before: M('v110-replay-browser-before.webp'),
+      after: M('v110-replay-browser-after.webp'),
+      title: {
+        en: 'Replay Browser & 6-Character Share Codes',
+        'zh-HK': '重播中心 & 6 位分享碼瀏覽器',
+        'zh-TW': '重播中心 & 6 碼分享代碼瀏覽器',
+        'zh-CN': '回放中心 & 6 位分享码浏览器',
+        ja: 'リプレイ一覧＆6文字共有コード',
+        ko: '리플레이 브라우저 & 6자리 공유 코드',
+        th: 'ศูนย์รีเพลย์ & รหัสแชร์ 6 หลัก'
+      },
+      caption: {
+        en: 'Before: no way to rewatch or share past battles. After: enter any 6-character code, browse featured public rooms, or open local .sgrep files right from the Hangar.',
+        'zh-HK': '更新前：打完無得重溫或者分享戰局。更新後：直接喺機庫輸入 6 位分享碼、睇精選公開場次，或開啟本機 .sgrep 檔案。',
+        'zh-TW': '更新前：對戰後無法重溫或分享戰局。更新後：直接在機庫輸入 6 碼代碼、瀏覽精選公開場次，或開啟本機 .sgrep 檔案。',
+        'zh-CN': '更新前：对战后无法重温或分享战局。更新后：直接在机库输入 6 位代码、浏览精选公开场次，或打开本地 .sgrep 文件。',
+        ja: '改善前：過去の試合を見返す手段がなかった。改善後：ハンガーから6文字コード入力や公開戦局・ローカル .sgrep の視聴が可能に。',
+        ko: '이전: 지난 경기를 다시 보거나 공유할 수 없었습니다. 이후: 격납고에서 6자리 코드 입력, 추천 공개 경기, 로컬 .sgrep 재생이 가능합니다.',
+        th: 'ก่อนหน้า: ไม่สามารถย้อนดูแมตช์ที่จบไปแล้วได้ หลังอัปเดต: กรอกรหัส 6 หลัก ดูห้องแนะนำ หรือเปิดไฟล์ .sgrep ได้ทันทีจากโรงเก็บ'
+      }
+    },
+    {
+      id: 'v110-replay-director',
+      kind: 'compare',
+      slider: true,
+      before: M('v110-replay-director-before.webp'),
+      after: M('v110-replay-director-after.webp'),
+      title: {
+        en: '3D Free-Cam Director & Clean Feed (H)',
+        'zh-HK': '3D 自由鏡頭導演模式 & 純淨畫面 (H)',
+        'zh-TW': '3D 自由鏡頭導演模式 & 純淨畫面 (H)',
+        'zh-CN': '3D 自由镜头导演模式 & 纯净画面 (H)',
+        ja: '3Dフリーカメラ＆クリーン画面 (H)',
+        ko: '3D 자유 카메라 & 클린 화면 (H)',
+        th: 'กล้องอิสระ 3 มิติ & โหมดไร้ HUD (H)'
+      },
+      caption: {
+        en: 'Before: locked chase view with live HUD overlays. After: detach WASD Free-Cam with slow motion, highlight pips, weather switching, and one-key Clean Feed (H) for cinema captures.',
+        'zh-HK': '更新前：鎖定追蹤視角連滿畫面 UI。更新後：隨時切換 WASD 自由鏡頭、慢鏡、精彩標記同天氣，按 H 一鍵純淨畫面拍大片。',
+        'zh-TW': '更新前：鎖定追蹤視角與滿版 UI。更新後：自由切換 WASD 鏡頭、慢動作、精彩標記與天氣，按 H 一鍵隱藏介面錄製大片。',
+        'zh-CN': '更新前：锁定追踪视角与满屏 UI。更新后：自由切换 WASD 镜头、慢动作、高光标记与天气，按 H 一键隐藏界面录制大片。',
+        ja: '改善前：追尾カメラ＋UI固定。改善後：WASDフリーカメラ・スロー・ハイライト・天候切替に加え、HキーでHUD完全非表示に。',
+        ko: '이전: 고정 추적 카메라와 UI 표시. 이후: WASD 자유 카메라·슬로모션·하이라이트·날씨 변경 및 H 키 클린 화면 녹화를 지원합니다.',
+        th: 'ก่อนหน้า: ล็อกมุมกล้องตามหลังพร้อม UI เต็มจอ หลังอัปเดต: ถอดกล้อง WASD อิสระ สโลว์โมชัน ข้ามไฮไลต์ เปลี่ยนอากาศ และกด H ซ่อน UI ได้ทันที'
+      }
+    }
+  ]),
   '2026-12-21-low-latency-reconnect': Object.freeze([
     {
       id: 'v19-mobile-reconnect',

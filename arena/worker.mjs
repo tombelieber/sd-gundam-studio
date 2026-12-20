@@ -4,6 +4,8 @@ import {authRequest,readEntry} from './auth.mjs'
 import {telemetryRequest} from './telemetry.mjs'
 import {handleAnalyticsRequest} from './analytics-server.mjs'
 import {feedbackRequest} from './feedback.mjs'
+import {replayRequest} from './replay-api.mjs'
+import {createReplayRecorder} from './replay-recorder.mjs'
 import {createRequestLog} from './request-log.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
@@ -81,6 +83,7 @@ export default {
       if (url.pathname.startsWith('/auth/')) response = await authRequest(request, env)
       else if (url.pathname === '/api/analytics') response = await handleAnalyticsRequest(request, env, ctx)
       else if (url.pathname === '/api/feedback') response = await feedbackRequest(request, env, ctx)
+      else if (url.pathname.startsWith('/api/replays/')) response = await replayRequest(request, env)
       else if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
         response = await telemetryRequest(request, env)
       } else if (url.pathname === '/battle/rooms') {
@@ -269,6 +272,34 @@ export class BattleRoom extends DurableObject {
     return { delivered }
   }
 
+  async gmFlushReplay(roomName) {
+    const target = roomName
+      ? this.matches.get(roomName)
+      : [...this.matches.values()].find(m => m.recorder)
+    if (!target || !target.recorder) return { ok: false, error: 'not_found' }
+    const flushed = target.recorder.flush('gm_flush', {
+      env: this.env,
+      origin: target.origin,
+      ctx: this.ctx,
+      state: target.state,
+      region: target.replayRegion?.() || '',
+      force: true
+    })
+    if (!flushed) return { ok: false, error: 'too_short' }
+    const uploaded = await flushed.uploadPromise
+    if (!uploaded?.ok) return { ok: false, error: uploaded?.error || 'upload_failed', code: flushed.code }
+    return {
+      ok: true,
+      code: flushed.code,
+      mode: flushed.mode,
+      roomLabel: flushed.roomLabel,
+      durationSec: flushed.durationSec,
+      peakHumans: flushed.peakHumans,
+      totalKills: flushed.totalKills,
+      byteSize: uploaded.byteSize
+    }
+  }
+
   prune() {
     const now = Date.now()
     for (const [id, expiry] of this.revoked) if (expiry <= now) this.revoked.delete(id)
@@ -344,6 +375,16 @@ class MatchRoom {
     this.origin = opts.origin || 'https://sd-gundam-studio.tomtang3.ai'
     this.ledger = this.flight ? createWorldDamage(this.ctx?.storage, name, this.env) : null
     this.interest = this.openWorld ? createInterestManager(this.hardCap) : null
+    const replayMode = this.flight ? (isPvp(this.name) ? 'pvp' : 'flight')
+      : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : 'deck'
+    this.recorder = this.env?.REPLAYS ? createReplayRecorder({
+      room: this.name,
+      mode: replayMode,
+      isPublic: isPublicRoom(this.name),
+      tickHz: Math.round(1 / this.tick),
+      openWorld: this.openWorld,
+      pvp: isPvp(this.name)
+    }) : null
     this.presenceTimer = null
     this.lastPresenceAt = 0
   }
@@ -446,6 +487,15 @@ class MatchRoom {
     for (const s of this.slots) {
       if (s && s.id !== -1 && s.social) this.send(s, wire)
     }
+  }
+
+  replayRegion() {
+    for (const s of this.sessions.values()) {
+      if (s.pilot?.region) return s.pilot.region
+    }
+    const parsed = isPublicRoom(this.name) ? parsePublicShard(this.shardKey) : null
+    if (parsed?.region) return parsed.region
+    return ''
   }
 
   occupiedCount() {
@@ -668,6 +718,16 @@ class MatchRoom {
         clearTimeout(this.timer)
         clearTimeout(this.persistTimer)
         this.persistTimer = undefined
+        if (this.state && this.recorder) {
+          this.recorder.flush('empty', {
+            env: this.env,
+            origin: this.origin,
+            ctx: this.ctx,
+            now,
+            state: this.state,
+            region: this.replayRegion()
+          })
+        }
         if (this.state && this.ledger) this.flushPersistAsync(this.state.damageChunks)
         this.state = null
         this.publishedDamage = []
@@ -727,6 +787,52 @@ class MatchRoom {
     if (Array.isArray(value) && value.length === 1 && value[0] === 'resync' && this.interest && session.view) {
       if (!this.consumeControl(session, now)) return
       this.interest.requestResync(session.view)
+      return
+    }
+    // Client-requested Overwatch-style replay clip save (rate-limited per room).
+    if (Array.isArray(value) && value.length === 1 && value[0] === 'clip') {
+      if (!this.consumeControl(session, now)) return
+      if (!this.recorder) {
+        this.send(session, JSON.stringify(['replay', {ok: false, error: 'unavailable'}]))
+        return
+      }
+      if (!this.recorder.canClip(now)) {
+        this.send(session, JSON.stringify(['replay', {ok: false, error: 'cooldown'}]))
+        return
+      }
+      const flushed = this.recorder.flush('clip', {
+        env: this.env,
+        origin: this.origin,
+        ctx: this.ctx,
+        now,
+        state: this.state,
+        region: this.replayRegion()
+      })
+      if (!flushed) {
+        this.send(session, JSON.stringify(['replay', {ok: false, error: 'too_short'}]))
+        return
+      }
+      flushed.uploadPromise.then(uploaded => {
+        if (!this.sessions.has(session.socket)) return
+        if (!uploaded?.ok) {
+          this.send(session, JSON.stringify(['replay', {ok: false, error: uploaded?.error || 'upload_failed'}]))
+          return
+        }
+        this.send(session, JSON.stringify(['replay', {
+          ok: true,
+          code: flushed.code,
+          mode: flushed.mode,
+          roomLabel: flushed.roomLabel,
+          durationSec: flushed.durationSec,
+          peakHumans: flushed.peakHumans,
+          totalKills: flushed.totalKills,
+          reason: 'clip'
+        }]))
+      }).catch(() => {
+        if (this.sessions.has(session.socket)) {
+          this.send(session, JSON.stringify(['replay', {ok: false, error: 'upload_failed'}]))
+        }
+      })
       return
     }
     // Room-scoped text chat: ['chat', text] or {type: 'chat', text}
@@ -954,11 +1060,48 @@ class MatchRoom {
         const frames = needJson ? teamFrames(this.state, this.publishedDamage) : null
         this.publishedDamage = this.state.damageChunks
         const ended = this.state.winner !== null
+        let replayInfo = null
+        if (this.recorder) {
+          const cap = this.recorder.captureTick(this.state, this.slots, now)
+          if (ended) {
+            const flushed = this.recorder.flush('match_end', {
+              env: this.env,
+              origin: this.origin,
+              ctx: this.ctx,
+              now,
+              state: this.state,
+              region: this.replayRegion()
+            })
+            if (flushed) {
+              replayInfo = {
+                ok: true,
+                code: flushed.code,
+                mode: flushed.mode,
+                roomLabel: flushed.roomLabel,
+                durationSec: flushed.durationSec,
+                peakHumans: flushed.peakHumans,
+                totalKills: flushed.totalKills,
+                reason: 'match_end'
+              }
+            }
+          } else if (cap.shouldRoll) {
+            this.recorder.flush('segment', {
+              env: this.env,
+              origin: this.origin,
+              ctx: this.ctx,
+              now,
+              state: this.state,
+              region: this.replayRegion()
+            })
+          }
+        }
         if (ended && isPublicRoom(this.name)) {
           for (const s of this.sessions.values()) if (s.id === -1) this.reject(s, lateReason)
         }
+        const replayWire = replayInfo ? JSON.stringify(['replay', replayInfo]) : null
         for (const s of this.slots) {
           if (!s) continue
+          if (replayWire) this.send(s, replayWire)
           if (s.binary && this.interest && s.view) {
             const owFrame = this.interest.buildFrame(s.view, s.id, this.state)
             if (owFrame) this.send(s, s.receipts.packet(owFrame, s.ack))

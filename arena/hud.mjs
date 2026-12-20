@@ -253,11 +253,28 @@ export function hud(canvas,mapZoom=createMapZoom()){
     }
     g.clearRect(0,0,w,h)
     const stop = me.hp ? course(state, track.active) : null
-    if(opts.clean&&flight){
+    const safe=opts?.safe||0
+    if(opts.clean&&(flight||opts.replay)){
       if(mapZoom.open){
         const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe:opts.safe||0,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
         lastFullMapViewport=res?.viewport??null
       }else lastFullMapViewport=null
+      return
+    }
+    if(opts.replay){
+      if(!opts.freeCam)sights.draw(g,state,me,camera,events,dt,t,lang,opts)
+      for(const e of events){
+        if(e.type!=='kill')continue
+        const killer=state.players[e.id],victim=state.players[e.target]
+        if(!killer||!victim)continue
+        feed.unshift({name:killer.name,target:victim.name,team:killer.team,killerId:e.id,victimId:e.target,weapon:e.weapon||killer.weapon||2,killerRole:killer.role??0,t})
+        feed.length=Math.min(4,feed.length)
+      }
+      while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()
+      g.save()
+      g.textBaseline='middle'
+      if(!small&&feed.length)drawKillFeed(g,feed,pad,Math.max(132,pad+safe+116),me,state,t,zh)
+      g.restore()
       return
     }
     const scoped = Boolean(opts.scope && opts.scope.open > 0.45)
@@ -285,7 +302,6 @@ export function hud(canvas,mapZoom=createMapZoom()){
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, zh)
     g.save()
     g.textBaseline='middle'
-    const safe=opts.safe||0
     if(!touch)layout=null
     else if(!layout||layout.cockpit!==opts.cockpit||(!layout.keys&&me.hp)){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}

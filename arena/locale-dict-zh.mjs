@@ -92,7 +92,8 @@ export const ZH_TW_OVERRIDES = {
   'Medic': '支援',
   '100-pilot Victoria Harbour PvP (instant real-player join) · Switch to Peaceful anytime': '維港百人混戰 PvP（全真人免登入即玩）· 隨時可切換純和平飛行',
   '⚔ 100-Pilot Victoria Harbour PvP · Real players instant join (no AI) · Switch to Peaceful anytime': '⚔ 維港百人混戰 PvP · 全真人免登入即開打（無 AI）· 隨時可切換純和平飛行',
-  '🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction': '🕊 純和平觀光飛行（無 PvP）· 全真人免登入即起飛 · 共享破壞建築'
+  '🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction': '🕊 純和平觀光飛行（無 PvP）· 全真人免登入即起飛 · 共享破壞建築',
+  'Play a few more seconds before saving a clip': '再遊玩幾秒後即可儲存重播片段'
 }
 
 export const ZH_CN_OVERRIDES = {
@@ -201,7 +202,8 @@ export const ZH_CN_OVERRIDES = {
   'Night': '夜景',
   '100-pilot Victoria Harbour PvP (instant real-player join) · Switch to Peaceful anytime': '维港百人混战 PvP（全真人免登录即玩）· 随时可切换纯和平飞行',
   '⚔ 100-Pilot Victoria Harbour PvP · Real players instant join (no AI) · Switch to Peaceful anytime': '⚔ 维港百人混战 PvP · 全真人免登录即开打（无 AI）· 随时可切换纯和平飞行',
-  '🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction': '🕊 纯和平观光飞行（无 PvP）· 全真人免登录即起飞 · 共享拆楼'
+  '🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction': '🕊 纯和平观光飞行（无 PvP）· 全真人免登录即起飞 · 共享拆楼',
+  'Play a few more seconds before saving a clip': '再游玩几秒后即可保存回放片段'
 }
 
 // Convert HK Cantonese UI wording into clean Taiwan Mandarin (zh-TW)

@@ -113,6 +113,7 @@
   <div id="roomChat" hidden></div>
   <div id="commWheel" hidden></div>
   <div id="board" hidden></div>
+  <div id="replayHud" hidden></div>
   <main id="hangar">
     <header>
       <a id="home" href="/"><svg aria-hidden="true"><use href="#wings"/></svg>SD GUNDAM <i>STUDIO</i></a>
@@ -159,7 +160,7 @@
         <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="開私人朋友房">Own / Friend room</span></button>
         <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人遊覽">Solo flight</span><em class="free-tag" data-zh="免登入">NO LOGIN</em></button>
       </div>
-      <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button></div>
+      <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button><em> / </em><button id="replaysBtn" data-play disabled data-zh="重播">Replays</button></div>
     </section>
     <section id="callsign">
       <div class="serial" id="serial">ZGMF-X20A</div>
@@ -180,6 +181,7 @@
   </section>
   <section id="results" hidden>
     <div><span class="region" id="score"></span><h2 id="verdict"></h2><div id="tables"></div>
+    <div id="resultReplay" hidden></div>
     <div class="result-actions"><button class="primary" id="again" data-zh="再戰一場">Play again</button>
       <button class="ghost" id="back" data-zh="返回機庫">Hangar</button></div></div>
   </section>

@@ -22,7 +22,7 @@ export function createRoom(relay = false, region) {
 
 export async function connect({
   room = 'quick', role = 0, binding, region, slot = null, binary = 'auto',
-  onReady, onFrame, onClose, onNotice, onChat, onEmote, onRoster, signal
+  onReady, onFrame, onClose, onNotice, onChat, onEmote, onRoster, onReplay, signal
 }) {
   if (!validRoom(room)) throw Error('Invalid room')
   const flight = isFlight(room), pvp = isPvp(room)
@@ -212,6 +212,12 @@ export async function connect({
       return true
     }
 
+    function requestClip() {
+      if (!active || id === -1 || socket.readyState !== 1) return false
+      socket.send(JSON.stringify(['clip']))
+      return true
+    }
+
     function isHidden() {
       return typeof document !== 'undefined' && document.hidden
     }
@@ -323,7 +329,7 @@ export async function connect({
           ;[ack, body, extra, actual, meta] = JSON.parse(event.data)
         }
         const isControl = ack === 'error' || ack === 'notice' || ack === 'chat' ||
-          ack === 'emote' || ack === 'roster' || ack === 'pong'
+          ack === 'emote' || ack === 'roster' || ack === 'pong' || ack === 'replay'
         if (id !== -1 && !isControl) {
           frame ??= decodeFrame(body, damageChunks)
           if (!!frame.shared !== flight || !!frame.pvp !== pvp || !!frame.relay !== relay ||
@@ -339,6 +345,10 @@ export async function connect({
       if (ack === 'error') return finish(body)
       if (ack === 'notice') {
         if (typeof body === 'string') onNotice?.(body)
+        return
+      }
+      if (ack === 'replay') {
+        if (body && typeof body === 'object') onReplay?.(body)
         return
       }
       if (ack === 'pong') {
@@ -434,7 +444,7 @@ export async function connect({
           pingTimer.unref?.()
         }
         const api = {
-          room, id, send, sendChat, sendEmote, sendShield,
+          room, id, send, sendChat, sendEmote, sendShield, requestClip,
           country: () => myCountry, roster: rosterSnapshot,
           close: abort, diagnostics, report, routeInfo, worldInfo, feedback
         }

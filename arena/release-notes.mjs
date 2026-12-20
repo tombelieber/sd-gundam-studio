@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-low-latency-reconnect',
-    version: 'v1.9',
+    id: '2026-12-21-replay-studio',
+    version: 'v1.10',
     date: '2026-12-21',
-    category: 'performance',
+    category: 'multiplayer',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Match Replays, 6-Character Share Codes & 3D Free-Cam Director',
+      'zh-HK': '全場重播錄影 · 6 位分享碼 · 3D 自由鏡頭導演模式',
+      'zh-TW': '全場重播錄影 · 6 碼分享代碼 · 3D 自由鏡頭導演模式',
+      'zh-CN': '全场回放录制 · 6 位分享码 · 3D 自由镜头导演模式',
+      ja: '試合リプレイ・6文字共有コード＆3Dフリーカメラ搭載',
+      ko: '매치 리플레이 · 6자리 공유 코드 & 3D 자유 카메라 감독 모드',
+      th: 'รีเพลย์การแข่ง · รหัสแชร์ 6 หลัก & กล้องอิสระ 3 มิติ'
+    },
+    summary: {
+      en: 'Relive and share every battle over Victoria Harbour. Matches and active open-world sessions record automatically with 6-character share codes, smooth 0.1×–4× slow motion, highlight jumps, WASD Free-Cam, weather switching, and one-key Clean Feed (H) for cinema-grade clips.',
+      'zh-HK': '隨時重溫同分享維港每一場激戰！對戰同自由混戰自動錄製並產生 6 位分享碼，內建 0.1×–4× 慢鏡、精彩時刻跳轉、WASD 自由鏡頭、天氣切換同一鍵 H 純淨畫面，拍片分享無難度。',
+      'zh-TW': '隨時重溫並分享維多利亞港的每一場激戰！對戰與自由混戰自動錄製並產生 6 碼分享代碼，內建 0.1×–4× 慢動作、精彩時刻跳轉、WASD 自由鏡頭、天氣切換與一鍵 H 純淨畫面，輕鬆拍出電影感片段。',
+      'zh-CN': '随时重温并分享维多利亚港的每一场激战！对战与自由混战自动录制并生成 6 位分享码，内置 0.1×–4× 慢动作、高光时刻跳转、WASD 自由镜头、天气切换与一键 H 纯净画面，轻松录制电影感大片。',
+      ja: 'ビクトリア・ハーバーの激戦をいつでも再生・共有！試合や活発なオープンワールド戦局を自動録画して6文字共有コードを発行。0.1×〜4×スローモーション、ハイライトジャンプ、WASDフリーカメラ、天候切替、Hキーのクリーン画面に対応しました。',
+      ko: '빅토리아 하버의 모든 전투를 언제든 다시 보고 공유하세요! 경기와 오픈 월드 전투가 자동 녹화되어 6자리 공유 코드가 발급되며, 0.1×~4× 슬로모션, 하이라이트 점프, WASD 자유 카메라, 날씨 변경, H 키 클린 화면을 지원합니다.',
+      th: 'ย้อนดูและแชร์ทุกสมรภูมิเหนืออ่าววิกตอเรีย! แมตช์และช่วงต่อสู้เปิดโลกจะถูกบันทึกอัตโนมัติพร้อมรหัสแชร์ 6 หลัก รองรับสโลว์โมชัน 0.1×–4× ข้ามช็อตไฮไลต์ กล้องอิสระ WASD เปลี่ยนสภาพอากาศ และโหมดไร้ HUD (H) สำหรับถ่ายคลิป'
+    },
+    highlights: {
+      en: [
+        '6-character Share Codes & Replay Browser: enter any code right from Hangar → Replays, browse featured/latest public rooms, or open local .sgrep files anytime.',
+        'One-click Open World Clip Saving: trigger Save Replay Clip right from the Pause menu inside online rooms, and receive your match replay code automatically at the end of 5v5 battles.',
+        '3D Free-Cam Director: switch seamlessly between 3P Chase, 1P Cockpit, and WASD + Q/E Free-Cam with Shift/Alt speed tiers, smooth glide damping (G), FOV control (Z/X), and instant weather switching.',
+        'Clean Feed & Slow Motion: scrub the timeline with kill/burst/collapse highlight pips, jump with P/N, play from 0.1× to 4× speed, and press H to hide every overlay for borderless promo captures.'
+      ],
+      'zh-HK': [
+        '6 位分享碼與重播中心：喺機庫撳「重播」即可輸入分享碼、瀏覽精選/最新公開戰局，或者載入本機 .sgrep 重播檔。',
+        '一鍵儲存重播片段：線上對戰完結自動派發分享碼，自由混戰亦可以隨時喺暫停選單撳「儲存重播片段」即刻拎碼。',
+        '3D 自由鏡頭導演模式：即時切換 3P、1P 同 WASD + Q/E 自由鏡頭，支援 Shift/Alt 變速、G 平滑運鏡、Z/X 調校 FOV 同即時切換天氣。',
+        '純淨畫面同超慢鏡：時間軸顯示擊殺/Full Burst/拆樓標記，支援 P/N 跳轉、0.1×–4× 慢鏡，按 H 隱藏所有介面即錄無邊框大片。'
+      ],
+      'zh-TW': [
+        '6 碼分享代碼與重播中心：在機庫點擊「重播」即可輸入代碼、瀏覽精選／最新公開戰局，或開啟本機 .sgrep 重播檔。',
+        '一鍵儲存重播片段：線上對戰結束自動發放分享代碼，自由混戰也能隨時從暫停選單點擊「儲存重播片段」立即取得代碼。',
+        '3D 自由鏡頭導演模式：即時切換 3P、1P 與 WASD + Q/E 自由鏡頭，支援 Shift/Alt 變速、G 平滑運鏡、Z/X 調整 FOV 與即時切換天氣。',
+        '純淨畫面與超慢動作：時間軸標示擊殺／Full Burst／建築坍塌節點，支援 P/N 跳轉、0.1×–4× 慢動作，按 H 隱藏所有介面方便錄製大片。'
+      ],
+      'zh-CN': [
+        '6 位分享码与回放中心：在机库点击「回放」即可输入代码、浏览精选／最新公开战局，或打开本地 .sgrep 回放文件。',
+        '一键保存回放片段：线上对战结束自动发放分享码，自由混战也可随时从暂停菜单点击「保存回放片段」立刻获取代码。',
+        '3D 自由镜头导演模式：即时切换 3P、1P 与 WASD + Q/E 自由镜头，支持 Shift/Alt 变速、G 平滑运镜、Z/X 调节 FOV 与即时切换天气。',
+        '纯净画面与超慢动作：时间轴标注击杀／Full Burst／建筑坍塌节点，支持 P/N 跳转、0.1×–4× 慢动作，按 H 隐藏全部界面方便录制大片。'
+      ],
+      ja: [
+        '6文字共有コード＆リプレイ一覧：ハンガーの「リプレイ」からコード入力、注目／最新の公開戦局の視聴、ローカル .sgrep 読み込みが可能。',
+        'ワンクリッククリップ保存：5v5終了時に共有コードを自動発行。オープンワールドでもポーズメニューからいつでもクリップ保存できます。',
+        '3Dフリーカメラ監督モード：3P／1P／WASD+Q・Eフリーカメラを即切替。Shift/Alt速度切替、Gスムーズ移動、Z/X FOV調整、天候切替を搭載。',
+        'クリーン画面＆超スロー：キル・フルバースト・倒壊マーカー付きタイムライン、P/Nジャンプ、0.1×〜4×速度変更、HキーでHUD完全非表示。'
+      ],
+      ko: [
+        '6자리 공유 코드 & 리플레이 브라우저: 격납고의 「리플레이」에서 코드 입력, 추천/최신 공개 경기 감상, 로컬 .sgrep 파일 열기를 지원합니다.',
+        '원클릭 클립 저장: 5v5 종료 시 공유 코드가 자동 발급되며, 오픈 월드에서도 일시정지 메뉴에서 언제든 클립을 저장할 수 있습니다.',
+        '3D 자유 카메라 감독 모드: 3P / 1P / WASD+Q·E 자유 카메라를 즉시 전환하며 Shift/Alt 속도 조절, G 글라이드, Z/X FOV 조절, 날씨 변경을 제공합니다.',
+        '클린 화면 & 초슬로모션: 킬·풀버스트·붕괴 마커 타임라인, P/N 점프, 0.1×~4× 배속, H 키로 모든 UI를 숨겨 깔끔하게 녹화할 수 있습니다.'
+      ],
+      th: [
+        'รหัสแชร์ 6 หลัก & ศูนย์รีเพลย์: เปิดจากเมนูโรงเก็บ → รีเพลย์ เพื่อกรอกรหัส ดูแมตช์แนะนำ/ล่าสุด หรือเปิดไฟล์ .sgrep ในเครื่องได้ทันที',
+        'บันทึกคลิปรีเพลย์ในคลิกเดียว: รับรหัสแชร์อัตโนมัติหลังจบแมตช์ 5v5 หรือกดบันทึกคลิปจากเมนูหยุดชั่วคราวในห้องเปิดโลกออนไลน์',
+        'กล้องอิสระ 3 มิติโหมดผู้กำกับ: สลับ 3P / 1P และ WASD + Q/E ได้ทันที พร้อม Shift/Alt ปรับความเร็ว G เคลื่อนกล้องลื่น Z/X ปรับ FOV และสลับสภาพอากาศ',
+        'โหมดไร้ HUD และสโลว์โมชัน: ไทม์ไลน์พร้อมจุดไฮไลต์คิล/ฟูลเบิร์สต์/ตึกถล่ม กด P/N ข้ามช็อต เล่นช้า 0.1×–4× และกด H ซ่อนทุก UI เพื่อถ่ายคลิปสวย ๆ'
+      ]
+    },
+    tip: {
+      en: { keys: ['F', 'H', 'P / N'], text: 'Open any replay from Hangar → Replays, press F to detach Free-Cam, use P/N to snap to kills & bursts, and tap H for a borderless Clean Feed recording.' },
+      'zh-HK': { keys: ['F', 'H', 'P / N'], text: '喺機庫打開「重播」揀場次，按 F 切換自由鏡頭、P/N 跳去擊殺同 Full Burst，再按 H 隱藏晒介面即刻拍電影級 Promo！' },
+      'zh-TW': { keys: ['F', 'H', 'P / N'], text: '在機庫打開「重播」選擇戰局，按 F 切換自由鏡頭、P/N 跳至擊殺與 Full Burst，再按 H 隱藏介面立刻錄製電影級片段！' },
+      'zh-CN': { keys: ['F', 'H', 'P / N'], text: '在机库打开「回放」选择战局，按 F 切换自由镜头、P/N 跳至击杀与 Full Burst，再按 H 隐藏界面立刻录制电影级大片！' },
+      ja: { keys: ['F', 'H', 'P / N'], text: 'ハンガーの「リプレイ」から戦局を開き、Fでフリーカメラ、P/Nで撃墜やフルバーストへ移動、Hでクリーン画面にして撮影できます！' },
+      ko: { keys: ['F', 'H', 'P / N'], text: '격납고의 「리플레이」에서 경기를 열고 F로 자유 카메라, P/N으로 킬·풀버스트 이동, H로 클린 화면을 켜서 바로 녹화해 보세요!' },
+      th: { keys: ['F', 'H', 'P / N'], text: 'เปิดรีเพลย์จากโรงเก็บ กด F เข้ากล้องอิสระ กด P/N ข้ามไปช็อตคิลและฟูลเบิร์สต์ แล้วกด H ซ่อน UI เพื่อถ่ายคลิปได้เลย!' }
+    }
+  },
+  {
+    id: '2026-12-21-low-latency-reconnect',
+    version: 'v1.9',
+    date: '2026-12-21',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'ENGINE',
+      'zh-HK': '引擎升級',
+      'zh-TW': '引擎升級',
+      'zh-CN': '引擎升级',
+      ja: 'エンジン',
+      ko: '엔진',
+      th: 'เอนจิน'
     },
     title: {
       en: 'Ultra-Responsive Combat Engine & Seamless Auto-Reconnect',

@@ -10,6 +10,7 @@ import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {markLatestReleaseSeen,mountWhatsNewPanel} from './whats-new.mjs'
 import {mountFeedbackForm,resolveFeedbackCopy} from './feedback-ui.mjs'
+import {mountReplayBrowser} from './replay-ui.mjs'
 import {cleanName} from './options.mjs'
 import {buildInviteUrl,canNativeShare,resolveShareTarget,shareOrCopyInvite} from './invite.mjs'
 import {normalizeLocale} from './locale.mjs'
@@ -110,6 +111,17 @@ export function panel(options,actions,paths,analytics){
     const copy=resolveFeedbackCopy(lang())
     const signal=show('feedback',copy.modalTitle,'',done)
     mountFeedbackForm({container:body,locale:lang(),surface:'hangar',toast,getContext:contextGetter})
+    return signal
+  }
+  function replays({onWatchCode,onWatchFile,done}={}){
+    const signal=show('replays',t('Replays · Share Codes','重播中心 · 分享碼'),'',done)
+    mountReplayBrowser({
+      container:body,
+      t,
+      toast,
+      onWatchCode:code=>{clear();onWatchCode?.(code)},
+      onWatchFile:(bytes,name)=>{clear();onWatchFile?.(bytes,name)}
+    })
     return signal
   }
   function whatsNew(done,contextGetter){
@@ -409,6 +421,7 @@ export function panel(options,actions,paths,analytics){
       (canShare?(shareInfo.kind==='follow'?'<p>'+t('Invite a friend to this exact open world (real pilots only, no AI):','邀請朋友加入同一個公開世界（全真人無 AI）：')+'</p>':shareInfo.kind==='friend'?'<p>'+t('Invite friends to this private room (real pilots only, no AI):','邀請朋友加入呢個私人房（全真人無 AI）：')+'</p>':'<p>'+t('Challenge a friend to join this battle mode:','邀請朋友加入呢個對戰模式：')+'</p>')+linkMarkup(t('Copy invite link · Challenge friend','一鍵複製邀請連結 · 約朋友入房')):'')+
       button('resume',t('Resume','繼續'),true)+
       (actions.openLobby?button('pauseLobby',t('Game Lobby · Switch room','遊戲大廳 · 切換房間')):'')+
+      (online&&actions.saveClip?button('saveClip',t('Save Replay Clip (Share Code)','儲存重播片段（拎分享碼）')):'')+
       (canNavigate?button('flightMap',t('Flight map','飛行地圖')+'　M'):'')+
       '<div class="panel-row">'+button('controlHelp',t('Controls','操作指南'))+button('tune',t('Settings','設定'))+'</div>'+
       (actions.frameReport?button('pauseHitches',t('Lag & freeze report','卡頓及凍結報告')):'')+
@@ -417,6 +430,22 @@ export function panel(options,actions,paths,analytics){
       actions.resume)
     el('resume').onclick=actions.resume
     if(actions.openLobby&&el('pauseLobby'))el('pauseLobby').onclick=()=>actions.openLobby(again)
+    if(online&&actions.saveClip&&el('saveClip')){
+      el('saveClip').onclick=()=>{
+        const btn=el('saveClip')
+        btn.disabled=true
+        btn.setAttribute('aria-busy','true')
+        btn.textContent=t('Saving replay clip…','正在儲存重播片段…')
+        actions.saveClip()
+        setTimeout(()=>{
+          if(btn.isConnected){
+            btn.disabled=false
+            btn.removeAttribute('aria-busy')
+            btn.textContent=t('Save Replay Clip (Share Code)','儲存重播片段（拎分享碼）')
+          }
+        },2500)
+      }
+    }
     if(canNavigate)el('flightMap').onclick=()=>chart(again)
     el('controlHelp').onclick=()=>help(again)
     el('tune').onclick=()=>settings(again)
@@ -473,5 +502,5 @@ export function panel(options,actions,paths,analytics){
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }
-  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,whatsNew,feedback,get page(){return page}}
+  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,whatsNew,feedback,replays,get page(){return page}}
 }

@@ -33,6 +33,12 @@ import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
 import {createTelemetryClient} from './telemetry-client.mjs'
 import {createAnalyticsClient} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
+import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode} from './replay-format.mjs'
+import {createReplayPlayer} from './replay-player.mjs'
+import {createReplayCamera} from './replay-camera.mjs'
+import {createReplayHud,replayShareUrl} from './replay-hud.mjs'
+import {saveRecentReplay} from './replay-ui.mjs'
+import {copyTextWithFallback} from './auth-ui-form.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
   document.addEventListener(type,e=>e.preventDefault(),{passive:false})
@@ -440,6 +446,7 @@ const controls=input(view,{
 })
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
+  openReplay,openReplayBytes,saveClip,
   joinRoom:(room,target)=>menu.join(room,target),
   networkReport:()=>session?.link?.report(),
   networkRoute:()=>session?.link?.routeInfo(),
@@ -513,7 +520,207 @@ function disconnect(){
   inviteHud.hide()
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
+const replayHud=createReplayHud(el('replayHud'),{
+  t,
+  toast,
+  onLeave:leave,
+  onTogglePlay(){session?.replay?.togglePlay()},
+  onSeek(val,relative=false){
+    const rp=session?.replay
+    if(!rp)return
+    const target=relative?rp.cursor+val:val
+    const backwards=target<rp.cursor-0.05
+    rp.seek(target)
+    if(backwards)game?.reset()
+    last=0
+  },
+  onSetSpeed(sp){session?.replay?.setSpeed(sp)},
+  onHighlight(dir){
+    if(!session?.replay)return
+    session.replay.nextHighlight(dir)
+    game?.reset()
+    last=0
+  },
+  onSelectPilot(id){
+    const rp=session?.replay
+    if(!rp)return
+    rp.selectPilot(id)
+    if(session.replayCam?.mode==='free'){
+      const snap=rp.sample(0)
+      session.replayCam.snapToPilot(snap.me)
+    }
+  },
+  onSetCamera(mode){
+    if(!session?.replay||!session?.replayCam)return
+    const snap=session.replay.sample(0)
+    session.replayCam.setMode(mode,snap.me)
+    if(mode==='first'&&!game.cockpit)game.toggle()
+    if(mode==='follow'&&game.cockpit)game.toggle()
+  },
+  onToggleSmooth(){
+    const on=session?.replayCam?.toggleSmooth()
+    toast(on?t('Smooth glide ON','平滑運鏡 開啟'):t('Smooth glide OFF','平滑運鏡 關閉'))
+  },
+  onSetFov(fov){session?.replayCam?.setFov(fov)},
+  onSetWeather(w){
+    if(!session)return
+    session.replayWeather=w
+  },
+  onToggleClean(){
+    if(!session||session.mode!=='replay')return
+    session.replayClean=!session.replayClean
+    diagnostics.clean=session.replayClean
+    replayHud.setClean(session.replayClean)
+    toast(session.replayClean?t('Clean Feed ON · Press H to restore','純淨畫面 開啟 · 按 H 還原'):t('Controls restored','已顯示控制列'),1600)
+  },
+  onDownload(){
+    if(!session?.replayRawBytes)return
+    const blob=new Blob([session.replayRawBytes],{type:'application/octet-stream'})
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(blob)
+    a.download=`${session.replayCode||'sd-gundam-replay'}.sgrep`
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+  }
+})
+
+function saveClip(){
+  if(!session?.link?.requestClip){
+    toast(t('Replay clip saving is only available in online rooms','只限線上房間儲存重播片段'))
+    return false
+  }
+  const ok=session.link.requestClip()
+  if(!ok)toast(t('Unable to save clip right now','暫時未能儲存片段'))
+  return ok
+}
+
+function handleReplayNotice(info){
+  if(!info)return
+  if(!info.ok){
+    if(info.error==='cooldown')toast(t('Please wait 30s before saving another clip','請等 30 秒後再儲存下一段片段'))
+    else if(info.error==='too_short')toast(t('Play a few more seconds before saving a clip','玩多幾秒先可以儲存重播片段'))
+    else toast(t('Replay unavailable right now','暫時未能儲存重播'))
+    return
+  }
+  saveRecentReplay(info)
+  if(session){
+    session.lastReplay=info
+    if(!session.finished){
+      toast(t(`Replay saved! Share Code: ${info.code}`,`已儲存重播！分享碼：${info.code}`),4800)
+      roomChat.pushRoomEvent({event:'notice',text:t(`Replay saved · Code: ${info.code} (copy link from Hangar → Replays)`,`重播已儲存 · 代碼：${info.code}（可喺機庫 → 重播中心觀看及複製連結）`)})
+    }
+  }
+}
+
+async function openReplay(rawCode,{startAt=0,clean=false}={}){
+  if(!game)return
+  const code=normalizeReplayCode(rawCode)
+  if(!isValidReplayCode(code)){
+    toast(t('Invalid 6-character replay code','無效嘅 6 位重播代碼'))
+    return
+  }
+  toast(t(`Loading replay ${code}…`,`載入重播 ${code} 中…`))
+  try{
+    const dataUrl=`/api/replays/${encodeURIComponent(code)}/data`
+    let res=await fetch(dataUrl,{cache:'no-store'})
+    if(res.status===404){
+      await new Promise(resolve=>setTimeout(resolve,900))
+      res=await fetch(dataUrl,{cache:'no-store'})
+    }
+    if(!res.ok){
+      toast(res.status===404?t('Replay not found or expired','搵唔到該重播或已過期'):t('Failed to load replay','載入重播失敗'))
+      return
+    }
+    const raw=new Uint8Array(await res.arrayBuffer())
+    await openReplayBytes(raw,`${code}.sgrep`,{code,startAt,clean})
+  }catch{
+    toast(t('Failed to load replay','載入重播失敗'))
+  }
+}
+
+async function openReplayBytes(rawBytes,name='local.sgrep',{code='',startAt=0,clean=false}={}){
+  if(!game)return
+  let decoded
+  try{
+    const inflated=await maybeGunzip(rawBytes)
+    decoded=decodeReplayContainer(inflated)
+  }catch(err){
+    console.warn('Replay decode error',err)
+    toast(t('Invalid or corrupted replay file','無效或已損壞嘅重播檔案'))
+    return
+  }
+  disconnect()
+  game.reset()
+  ui.clear()
+  el('results').hidden=true
+  el('hangar').hidden=true
+  el('shade').className='in-game'
+  el('hud').hidden=false
+  const replayCode=code||decoded.meta?.code||''
+  const replay=createReplayPlayer(decoded,{startAt})
+  const replayCam=createReplayCamera()
+  const firstSnap=replay.sample(0)
+  if(firstSnap.state.shared)game.prepareFlight()
+  session={
+    mode:'replay',room:replayCode||'replay',id:firstSnap.focusId,
+    abort:new AbortController(),events:[],state:firstSnap.state,
+    replay,replayCam,replayCode,replayRawBytes:rawBytes,
+    replayClean:Boolean(clean),replayWeather:'auto',
+    paused:false,finished:false,entered:true
+  }
+  if(replayCode)saveRecentReplay({code:replayCode,mode:decoded.meta?.mode,roomLabel:decoded.meta?.roomLabel,durationSec:replay.durationSec,peakHumans:decoded.meta?.peakHumans,totalKills:decoded.meta?.totalKills})
+  const modeLabel=(decoded.meta?.roomLabel||decoded.meta?.mode||'REPLAY').toUpperCase()
+  replayHud.show({replayCode,modeLabel,weather:'auto',clean:Boolean(clean)})
+  diagnostics.clean=Boolean(clean)
+  sound.unlock()
+  configure('volume')
+  last=0
+  if(replayCode){
+    try{
+      const nextUrl=new URL(location.href)
+      nextUrl.searchParams.set('replay',replayCode)
+      history.replaceState({replay:replayCode},'',nextUrl)
+    }catch{}
+  }
+  toast(t(clean?'Clean Feed active · Press H for controls':'Replay ready · F Free-Cam · H Clean Feed',clean?'純淨畫面已開啟 · 按 H 顯示控制列':'重播已就緒 · F 自由鏡頭 · H 純淨畫面'),3200)
+}
+
+function replayStep(dt){
+  const cur=session
+  if(!cur||!cur.replay||!cur.replayCam)return
+  const snap=cur.replay.sample(dt)
+  cur.state=snap.state
+  cur.id=snap.focusId
+  const camOverride=cur.replayCam.step(dt,snap.me)
+  const effectiveOpts=cur.replayWeather&&cur.replayWeather!=='auto'
+    ?{...opts,weather:cur.replayWeather}
+    :opts
+  const weather=game.draw(snap.state,snap.me,snap.events,snap.input,snap.simDt,false,effectiveOpts,null,0,dt*1000,camOverride)
+  sound.update(snap.state,snap.events,snap.me,snap.simDt,game.clock,game.camera,weather,game.cockpit&&!camOverride?.freeCam)
+  Object.assign(diagnostics,{
+    loss:null,bank:0,weapon:snap.me.weapon??2,cover:0,passiveShield:0,
+    cockpit:game.cockpit&&!camOverride?.freeCam,cockpitConsole:false,scope:null,
+    reduced:opts.reduced,online:false,room:null,photo:game.photo,scoresOpen:false,
+    worldCap:snap.state.players.length,quality:game.q,markers:false,hints:false,diagnostics:false,
+    clean:Boolean(cur.replayClean),replay:true,freeCam:Boolean(camOverride?.freeCam)
+  })
+  instruments.draw(snap.state,snap.me,game.camera,snap.events,snap.simDt,game.clock,lang(),weather,game.track,diagnostics)
+  replayHud.update(snap,{mode:cur.replayCam.mode,smooth:cur.replayCam.smooth,fov:cur.replayCam.fov})
+}
+
 function leave(){
+  if(session?.mode==='replay'){
+    session.replayCam?.clearKeys()
+    replayHud.hide()
+    if(document.pointerLockElement===view)document.exitPointerLock?.()
+    try{
+      const nextUrl=new URL(location.href)
+      nextUrl.searchParams.delete('replay')
+      nextUrl.searchParams.delete('clean')
+      nextUrl.searchParams.delete('t')
+      history.replaceState(null,'',nextUrl)
+    }catch{}
+  }
   telemetry.flush('session-end')
   emitSessionSummary(session,'leave',true)
   profiler.endSession(true,'leave')
@@ -529,6 +736,7 @@ function leave(){
   el('quick').focus({preventScroll:true})
 }
 function pause(chart=false){
+  if(session?.mode==='replay')return
   if(!active()||ui.page)return
   profiler.resetGap()
   mapPointers.clear()
@@ -578,6 +786,12 @@ function resume(){
   last=0
 }
 function toggleHud(){
+  if(session?.mode==='replay'){
+    session.replayClean=!session.replayClean
+    diagnostics.clean=session.replayClean
+    replayHud.setClean(session.replayClean)
+    return
+  }
   if(active()&&session.state.flight){
     diagnostics.clean=!diagnostics.clean
     roomChat.setVisible(!diagnostics.clean)
@@ -718,6 +932,10 @@ async function launch(mode,room,account,target){
         const clean=String(msg).slice(0,160)
         toast(clean)
         if(current.entered)roomChat.pushRoomEvent({event:'notice',text:clean})
+      },
+      onReplay(info){
+        if(current!==session)return
+        handleReplayNotice(info)
       },
       onChat(msg){
         if(current!==session||current.abort.signal.aborted)return
@@ -866,6 +1084,22 @@ function result(state,me){
   finalTable?.dispose()
   finalTable=scoreboard(el('tables'),uiLang())
   finalTable.show(state,me,true)
+  const rr=el('resultReplay')
+  if(rr){
+    const info=session?.lastReplay
+    if(info?.ok&&info.code){
+      rr.hidden=false
+      rr.innerHTML=
+        `<span style="font-size:12px;font-weight:750;opacity:.8">${t('Replay Share Code','重播分享碼')}</span>`+
+        `<button type="button" id="resultReplayCopy" class="rh-btn"><span class="rh-code">${info.code}</span> 📋</button>`+
+        `<button type="button" id="resultReplayWatch" class="rh-btn primary">${t('Watch Replay','觀看重播')}</button>`
+      el('resultReplayCopy').onclick=e=>copyTextWithFallback(e.currentTarget,replayShareUrl(info.code),null,toast,t)
+      el('resultReplayWatch').onclick=()=>openReplay(info.code)
+    }else{
+      rr.hidden=true
+      rr.innerHTML=''
+    }
+  }
   el('results').hidden=false
   el('again').focus({preventScroll:true})
 }
@@ -995,6 +1229,53 @@ addEventListener('keydown',e=>{
   }
   if(e.code==='Escape'&&session?.finished)leave()
 })
+addEventListener('keydown',e=>{
+  if(session?.mode!=='replay')return
+  const typing=e.target?.isContentEditable||e.target?.matches?.('input, textarea, select')
+  if(typing)return
+  if(e.code==='Space'&&session.replayCam?.mode!=='free'){e.preventDefault();session.replay.togglePlay();return}
+  if(e.code==='KeyP'&&!e.repeat){session.replay.nextHighlight(-1);game?.reset();last=0;return}
+  if(e.code==='KeyN'&&!e.repeat){session.replay.nextHighlight(1);game?.reset();last=0;return}
+  if(e.code==='BracketLeft'&&!e.repeat){session.replay.cyclePilot(-1);return}
+  if(e.code==='BracketRight'&&!e.repeat){session.replay.cyclePilot(1);return}
+  if(e.code==='KeyG'&&!e.repeat){const on=session.replayCam.toggleSmooth();toast(on?t('Smooth glide ON','平滑運鏡 開啟'):t('Smooth glide OFF','平滑運鏡 關閉'));return}
+  if(e.code==='KeyF'&&!e.repeat){
+    const snap=session.replay.sample(0)
+      const next=session.replayCam.mode==='free'?'follow':'free'
+      session.replayCam.setMode(next,snap.me)
+      if(next==='follow'&&game.cockpit)game.toggle()
+      return
+  }
+  if(e.code==='Escape'&&!e.repeat){leave();return}
+  if(session.replayCam?.mode==='free'){
+    if(e.code==='KeyK'&&!e.repeat){session.replay.togglePlay();return}
+    if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()
+    session.replayCam.onKeyDown(e.code)
+  }
+})
+addEventListener('keyup',e=>{
+  if(session?.mode==='replay')session.replayCam?.onKeyUp(e.code)
+})
+view.addEventListener('pointerdown',e=>{
+  if(session?.mode==='replay'&&session.replayCam?.mode==='free'&&e.button===0){
+    view.setPointerCapture?.(e.pointerId)
+    session.replayCam.onPointerDown(e.clientX,e.clientY)
+  }
+})
+view.addEventListener('pointermove',e=>{
+  if(session?.mode==='replay'&&session.replayCam?.mode==='free'){
+    session.replayCam.onPointerMove(e.clientX,e.clientY,e.movementX,e.movementY,document.pointerLockElement===view)
+  }
+})
+view.addEventListener('pointerup',()=>{if(session?.mode==='replay')session.replayCam?.onPointerUp()})
+view.addEventListener('pointercancel',()=>{if(session?.mode==='replay')session.replayCam?.onPointerUp()})
+view.addEventListener('wheel',e=>{
+  if(session?.mode==='replay'&&session.replayCam?.mode==='free'){
+    e.preventDefault()
+    session.replayCam.stepFlySpeed(e.deltaY<0?6:-6)
+    toast(t(`Fly speed: ${session.replayCam.flySpeed}`,`移動速度：${session.replayCam.flySpeed}`),900)
+  }
+},{passive:false})
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
   bootGate.onVisibilityChange(document.hidden)
@@ -1196,7 +1477,7 @@ function frame(now){
   const idle=playing&&session.paused&&!session.link
   if(!document.hidden&&!session?.finished&&(!last||!idle&&(playing||ms>=32))){
     const dt=last?Math.max(.001,Math.min(.1,ms/1000)):1/60
-    const profile=playing&&!idle&&!session?.paused
+    const profile=playing&&session.mode!=='replay'&&!idle&&!session?.paused
     if(!last||!playing){
       monitor.reset()
       diagnostics.fps=diagnostics.p95=0
@@ -1211,7 +1492,8 @@ function frame(now){
     last=now
     const transitionFrame=profile&&!!session?.entering
     if(profile&&!transitionFrame)profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
-    if(playing)battle(dt,transitionFrame?0:rawMs)
+    if(playing&&session.mode==='replay')replayStep(dt)
+    else if(playing)battle(dt,transitionFrame?0:rawMs)
     else{
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
