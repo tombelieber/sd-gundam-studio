@@ -529,7 +529,7 @@ test('real player weapon fire triggers Exchange Square 3-tower domino chain (625
     s.events.length = 0
     step(s, [{}], 1 / 30)
     const fracs = s.events.filter(e => e.type === 'fracture')
-    if (fracs.length) hits.push(...new Set(fracs.map(e => chunkById(e.target)?.building)))
+    if (fracs.length) hits.push(...new Set(fracs.map(e => chunkById(e.target)?.building).filter(Boolean)))
   }
   assert.deepEqual(hits, [626, 627])
   assert.ok(allUpperCollapsed(s, b626))
