@@ -490,5 +490,6 @@ export const JA_DICT = {
   "Latest": "最新",
   "Loading replays…": "リプレイを読み込み中…",
   "No recorded matches yet. Play a PvP/5v5 match or save a clip from Pause menu to get your 6-character Share Code!": "録画された試合はまだありません。PvP/5v5を遊ぶかポーズメニューからクリップ保存して6文字コードを取得しましょう！",
-  "PROMO": "注目"
+  "PROMO": "注目",
+  "Fan Demo · @tomtang3.ai": "非商用ファンデモ · @tomtang3.ai"
 }

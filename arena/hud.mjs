@@ -10,6 +10,7 @@ import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
 import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster,drawAutoHealBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
+import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
 
@@ -254,11 +255,15 @@ export function hud(canvas,mapZoom=createMapZoom()){
     g.clearRect(0,0,w,h)
     const stop = me.hp ? course(state, track.active) : null
     const safe=opts?.safe||0
+    const safeBottom=Number.isFinite(opts?.safeInsets?.bottom)?opts.safeInsets.bottom:0
     if(opts.clean&&(flight||opts.replay)){
       if(mapZoom.open){
         const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe:opts.safe||0,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
         lastFullMapViewport=res?.viewport??null
-      }else lastFullMapViewport=null
+      }else{
+        lastFullMapViewport=null
+        drawCreatorWatermark(g,w,h,code,{touch,clean:true,safeBottom})
+      }
       return
     }
     if(opts.replay){
@@ -430,6 +435,9 @@ export function hud(canvas,mapZoom=createMapZoom()){
     if(!touch&&!compactCockpit&&!mapZoom.open){
       const hintY=opts.cockpit&&opts.cockpitConsole?h*consoleTop:h-pad-106*scale
       hints(g,w,h,pad,hintY,age,scale,flight,zh,opts,me.stow,true)
+    }
+    if(!mapZoom.open&&!scoped){
+      drawCreatorWatermark(g,w,h,code,{touch,clean:false,safeBottom,keysBottom:layout?.keys?.bottom||0})
     }
     if(mapZoom.open){
       const res=map.drawFullMap(g,state,me,w,h,mapZoom,zh?'zh-HK':'en',{now:t,safe,stop,photo:opts.photo,reduced:!!opts.reduced,touch})

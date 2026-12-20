@@ -355,5 +355,6 @@ export const TH_DICT = {
   "Latest": "ล่าสุด",
   "Loading replays…": "กำลังโหลดรีเพลย์…",
   "No recorded matches yet. Play a PvP/5v5 match or save a clip from Pause menu to get your 6-character Share Code!": "ยังไม่มีแมตช์ที่บันทึกไว้ เล่น PvP/5v5 หรือกดบันทึกคลิปจากเมนูหยุดชั่วคราวเพื่อรับรหัสแชร์ 6 หลัก!",
-  "PROMO": "แนะนำ"
+  "PROMO": "แนะนำ",
+  "Fan Demo · @tomtang3.ai": "เดโมแฟนเมดไม่แสวงหากำไร · @tomtang3.ai"
 }

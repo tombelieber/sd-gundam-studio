@@ -360,5 +360,6 @@ export const KO_DICT = {
   "Latest": "최신",
   "Loading replays…": "리플레이 불러오는 중…",
   "No recorded matches yet. Play a PvP/5v5 match or save a clip from Pause menu to get your 6-character Share Code!": "저장된 경기가 아직 없습니다. PvP/5v5를 플레이하거나 일시정지 메뉴에서 클립을 저장해 6자리 코드를 받으세요!",
-  "PROMO": "추천"
+  "PROMO": "추천",
+  "Fan Demo · @tomtang3.ai": "비영리 팬 데모 · @tomtang3.ai"
 }
