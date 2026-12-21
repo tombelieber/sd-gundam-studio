@@ -1,0 +1,584 @@
+#!/usr/bin/env node
+/**
+ * Fail-closed static performance & historical regression invariant gate (<1s).
+ * Locks every root cause fixed across v1.9-v1.22 so regressions fail at commit,
+ * push, and build time without waiting for manual inspection.
+ * Zero external dependencies; Node >= 20 ESM.
+ */
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const PRIVATE_USER_PATH_RE = new RegExp('/' + 'Users/')
+const PRIVATE_BLEND_RE = new RegExp('\\.blend"')
+
+const HOT_HUD_FILES = [
+  'arena/hud.mjs',
+  'arena/hud-tactical.mjs',
+  'arena/instruments.mjs',
+  'arena/weapon-readout.mjs',
+  'arena/impact-feedback.mjs',
+]
+
+const BANNED_OPTICS_PRIMITIVES = [
+  'createWolGeo',
+  'createDragoonGeo',
+  'PlaneGeometry',
+  'OctahedronGeometry',
+  'ConeGeometry',
+  'CylinderGeometry',
+]
+
+const INSTANCED_COLOR_POOLS = [
+  'arena/fx-flight.mjs',
+  'arena/roads-fleet.mjs',
+  'arena/roads-coat.mjs',
+  'arena/shore-crown.mjs',
+  'arena/mooring.mjs',
+  'arena/boats.mjs',
+  'arena/contact.mjs',
+  'arena/formation.mjs',
+]
+
+const HYGIENE_SELF_EXEMPT = new Set([
+  'publish/build.cjs',
+  'scripts/check-perf-invariants.mjs',
+  'scripts/check-perf-invariants.test.mjs',
+])
+
+/**
+ * Strip JS line & block comments while preserving string literals, template
+ * literals, and newlines (so line numbers stay roughly intact for diagnostics).
+ */
+export function stripJsComments(source) {
+  let out = ''
+  let i = 0
+  const n = source.length
+  let inSingle = false
+  let inDouble = false
+  let inTemplate = false
+  let escaped = false
+
+  while (i < n) {
+    const ch = source[i]
+    const next = source[i + 1]
+
+    if (inSingle) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === "'") inSingle = false
+      i++
+      continue
+    }
+    if (inDouble) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inDouble = false
+      i++
+      continue
+    }
+    if (inTemplate) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '`') inTemplate = false
+      i++
+      continue
+    }
+
+    if (ch === '/' && next === '/') {
+      i += 2
+      while (i < n && source[i] !== '\n') i++
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      i += 2
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n') out += '\n'
+        i++
+      }
+      i += 2
+      continue
+    }
+
+    if (ch === "'") inSingle = true
+    else if (ch === '"') inDouble = true
+    else if (ch === '`') inTemplate = true
+
+    out += ch
+    i++
+  }
+  return out
+}
+
+/**
+ * Extract the brace-delimited body of a named JS function from comment-stripped source.
+ */
+export function extractFunctionBody(strippedSource, fnName) {
+  const re = new RegExp(`\\bfunction\\s+${fnName}\\s*\\(`)
+  const m = re.exec(strippedSource)
+  if (!m) return null
+  let i = m.index + m[0].length
+  let parenDepth = 1
+  const n = strippedSource.length
+  let quote = ''
+  let esc = false
+  while (i < n && parenDepth > 0) {
+    const ch = strippedSource[i++]
+    if (quote) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+    if (ch === '(') parenDepth++
+    else if (ch === ')') parenDepth--
+  }
+  while (i < n && /\s/.test(strippedSource[i])) i++
+  if (strippedSource[i] !== '{') return null
+  const start = i
+  let braceDepth = 1
+  i++
+  while (i < n && braceDepth > 0) {
+    const ch = strippedSource[i++]
+    if (quote) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+    if (ch === '{') braceDepth++
+    else if (ch === '}') braceDepth--
+  }
+  return strippedSource.slice(start, i)
+}
+
+/**
+ * Find duplicate top-level property keys inside exported object literals
+ * (`export const NAME = { ... }`) in locale dictionary modules.
+ */
+export function findDuplicateObjectKeys(source) {
+  const stripped = stripJsComments(source)
+  const duplicates = []
+  const exportRe = /export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*\{/g
+  let match
+  while ((match = exportRe.exec(stripped)) !== null) {
+    const exportName = match[1]
+    const seen = new Set()
+    let i = match.index + match[0].length
+    const n = stripped.length
+    let depth = 1
+    let expectKey = true
+
+    while (i < n && depth > 0) {
+      while (i < n && /\s/.test(stripped[i])) i++
+      if (i >= n) break
+      const ch = stripped[i]
+
+      if (depth === 1 && expectKey) {
+        if (ch === '}') { depth = 0; i++; break }
+        if (ch === ',') { i++; continue }
+        let key = null
+        if (ch === "'" || ch === '"') {
+          const q = ch
+          i++
+          let buf = ''
+          while (i < n && stripped[i] !== q) {
+            if (stripped[i] === '\\' && i + 1 < n) {
+              buf += stripped[i] + stripped[i + 1]
+              i += 2
+            } else {
+              buf += stripped[i++]
+            }
+          }
+          i++ // closing quote
+          key = buf
+        } else if (/[A-Za-z_$0-9]/.test(ch)) {
+          let buf = ''
+          while (i < n && /[A-Za-z_$0-9]/.test(stripped[i])) buf += stripped[i++]
+          key = buf
+        }
+        while (i < n && /\s/.test(stripped[i])) i++
+        if (key !== null && stripped[i] === ':') {
+          if (seen.has(key)) {
+            duplicates.push({ exportName, key })
+          } else {
+            seen.add(key)
+          }
+          i++ // consume ':'
+          expectKey = false
+          continue
+        }
+      }
+
+      if (ch === "'" || ch === '"' || ch === '`') {
+        const q = ch
+        i++
+        while (i < n && stripped[i] !== q) {
+          if (stripped[i] === '\\') i += 2
+          else i++
+        }
+        i++
+        continue
+      }
+      if (ch === '{' || ch === '[' || ch === '(') { depth++; i++; continue }
+      if (ch === '}' || ch === ']' || ch === ')') { depth--; i++; continue }
+      if (depth === 1 && ch === ',') { expectKey = true; i++; continue }
+      i++
+    }
+  }
+  return duplicates
+}
+
+function readRel(rootDir, relPath) {
+  const abs = path.join(rootDir, relPath)
+  if (!fs.existsSync(abs)) return null
+  return fs.readFileSync(abs, 'utf8')
+}
+
+function listStagedFiles(rootDir) {
+  const raw = execFileSync(
+    'git',
+    ['-C', rootDir, 'diff', '--cached', '--name-only', '--diff-filter=ACMR'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  ).trim()
+  return raw ? raw.split('\n').map(s => s.trim()).filter(Boolean) : []
+}
+
+function readStagedContent(rootDir, relPath) {
+  try {
+    return execFileSync('git', ['-C', rootDir, 'show', `:${relPath}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 16 * 1024 * 1024,
+    })
+  } catch {
+    return readRel(rootDir, relPath)
+  }
+}
+
+export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFiles = null } = {}) {
+  const absRoot = path.resolve(rootDir)
+  const checks = []
+  const failures = []
+
+  function record(id, ok, detail = '') {
+    checks.push({ id, ok, detail })
+    if (!ok) failures.push({ id, detail })
+  }
+
+  // 1. Hot 60-120 Hz HUD files must never use canvas shadowBlur
+  {
+    const hits = []
+    for (const rel of HOT_HUD_FILES) {
+      const src = readRel(absRoot, rel)
+      if (src == null) { hits.push(`${rel} missing`); continue }
+      const stripped = stripJsComments(src)
+      if (/\bshadowBlur\b/.test(stripped)) hits.push(rel)
+    }
+    record(
+      'hud-no-shadow-blur',
+      hits.length === 0,
+      hits.length ? `shadowBlur found in hot HUD file(s): ${hits.join(', ')}` : '0 shadowBlur in 5 HUD modules',
+    )
+  }
+
+  // 2. Studio assets first & batched WOL/DRAGOON optics (never procedural primitives)
+  {
+    const errs = []
+    const opticsSrc = readRel(absRoot, 'arena/armament-optics.mjs')
+    if (opticsSrc == null) errs.push('arena/armament-optics.mjs missing')
+    else {
+      const stripped = stripJsComments(opticsSrc)
+      for (const banned of BANNED_OPTICS_PRIMITIVES) {
+        if (new RegExp(`\\b${banned}\\b`).test(stripped)) {
+          errs.push(`banned primitive ${banned} in arena/armament-optics.mjs`)
+        }
+      }
+    }
+    const trimSrc = readRel(absRoot, 'arena/armament-optics-trim.mjs')
+    if (trimSrc == null) errs.push('arena/armament-optics-trim.mjs missing')
+    else {
+      const stripped = stripJsComments(trimSrc)
+      if (!/\bbatchedPalette\s*\(/.test(stripped)) {
+        errs.push('arena/armament-optics-trim.mjs must use batchedPalette()')
+      }
+    }
+    const rigSrc = readRel(absRoot, 'arena/armament-optics-rig.mjs')
+    if (rigSrc == null) errs.push('arena/armament-optics-rig.mjs missing')
+    else {
+      const stripped = stripJsComments(rigSrc)
+      if (!/\bradiatorBatch\s*\(/.test(stripped)) {
+        errs.push('arena/armament-optics-rig.mjs must use radiatorBatch()')
+      }
+    }
+    record(
+      'studio-assets-batched-optics',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'batchedPalette + radiatorBatch intact, 0 banned primitives',
+    )
+  }
+
+  // 3. Zero synchronous shader compilation inside boot/render hot paths
+  {
+    const errs = []
+    const mainSrc = readRel(absRoot, 'arena/main.mjs')
+    if (mainSrc == null) errs.push('arena/main.mjs missing')
+    else if (/\bprewarmScene\s*\(/.test(stripJsComments(mainSrc))) {
+      errs.push('arena/main.mjs calls prewarmScene() — causes 600ms+ first-combat sync compile stall')
+    }
+    const budgetSrc = readRel(absRoot, 'arena/perf-budget.mjs')
+    if (budgetSrc == null) errs.push('arena/perf-budget.mjs missing')
+    else {
+      const stripped = stripJsComments(budgetSrc)
+      const pumpBody = extractFunctionBody(stripped, 'pumpFrame')
+      if (!pumpBody) {
+        errs.push('pumpFrame() missing in arena/perf-budget.mjs')
+      } else {
+        if (/\brenderer\s*\??\.\s*compile\s*\(/.test(pumpBody)) {
+          errs.push('pumpFrame() invokes synchronous renderer.compile()')
+        }
+        if (!/\bcompileAsync\b/.test(pumpBody)) {
+          errs.push('pumpFrame() must guard warmup ticks on compileAsync availability')
+        }
+      }
+    }
+    record(
+      'no-sync-shader-compile',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'no prewarmScene() in main.mjs, pumpFrame guarded on compileAsync',
+    )
+  }
+
+  // 4. Throttled shadow map + LOD[2] shadow geometry swap
+  {
+    const errs = []
+    const atmoSrc = readRel(absRoot, 'arena/atmosphere.mjs')
+    if (atmoSrc == null) errs.push('arena/atmosphere.mjs missing')
+    else {
+      const stripped = stripJsComments(atmoSrc)
+      if (/shadowMap\s*\.\s*autoUpdate\s*=\s*true\b/.test(stripped)) {
+        errs.push('arena/atmosphere.mjs sets shadowMap.autoUpdate = true')
+      }
+      if (!/shadowMap\s*\.\s*autoUpdate\s*=\s*false\b/.test(stripped)) {
+        errs.push('arena/atmosphere.mjs missing shadowMap.autoUpdate = false')
+      }
+    }
+    const modelSrc = readRel(absRoot, 'arena/model.mjs')
+    if (modelSrc == null) errs.push('arena/model.mjs missing')
+    else {
+      const stripped = stripJsComments(modelSrc)
+      if (!/\bonBeforeShadow\b/.test(stripped) || !/\bonAfterShadow\b/.test(stripped)) {
+        errs.push('arena/model.mjs missing onBeforeShadow/onAfterShadow LOD swap')
+      }
+      if (!/lod\s*\[\s*2\s*\]/.test(stripped)) {
+        errs.push('arena/model.mjs missing lod[2] compact shadow/reflection geometry')
+      }
+    }
+    record(
+      'shadow-lod-and-throttled-map',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'shadowMap.autoUpdate=false + model.mjs lod[2] shadow swap intact',
+    )
+  }
+
+  // 5. 120 Hz DRS + checkShaderErrors=false + lens setRenderScale
+  {
+    const errs = []
+    const airSrc = readRel(absRoot, 'arena/airspace.mjs')
+    if (airSrc == null) errs.push('arena/airspace.mjs missing')
+    else {
+      const stripped = stripJsComments(airSrc)
+      if (!/renderer\s*\.\s*debug\s*\.\s*checkShaderErrors\s*=\s*false\b/.test(stripped)) {
+        errs.push('arena/airspace.mjs missing renderer.debug.checkShaderErrors = false')
+      }
+      if (!/maxTargetHz\s*:\s*120\b/.test(stripped)) {
+        errs.push('arena/airspace.mjs missing DRS maxTargetHz: 120')
+      }
+      if (!/setRenderScale\b/.test(stripped)) {
+        errs.push('arena/airspace.mjs missing optics.setRenderScale() wiring')
+      }
+    }
+    const lensSrc = readRel(absRoot, 'arena/lens.mjs')
+    if (lensSrc == null) errs.push('arena/lens.mjs missing')
+    else if (!/\bfunction\s+setRenderScale\s*\(/.test(stripJsComments(lensSrc))) {
+      errs.push('arena/lens.mjs missing function setRenderScale()')
+    }
+    record(
+      'drs-120hz-and-shader-error-off',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'checkShaderErrors=false + DRS 120 Hz + lens setRenderScale intact',
+    )
+  }
+
+  // 6. Zero per-observer Set allocation in open-world binary encoder & hoisted C2 prep
+  {
+    const errs = []
+    const owSrc = readRel(absRoot, 'arena/network-binary-ow.mjs')
+    if (owSrc == null) errs.push('arena/network-binary-ow.mjs missing')
+    else {
+      const body = extractFunctionBody(stripJsComments(owSrc), 'encodeOpenWorldFrame')
+      if (!body) errs.push('encodeOpenWorldFrame() missing in arena/network-binary-ow.mjs')
+      else if (/\bnew\s+Set\s*\(/.test(body)) {
+        errs.push('encodeOpenWorldFrame() allocates new Set() on per-observer hot path')
+      }
+    }
+    const interestSrc = readRel(absRoot, 'arena/world-interest.mjs')
+    if (interestSrc == null) errs.push('arena/world-interest.mjs missing')
+    else if (!/\bprepareC2State\s*\(/.test(stripJsComments(interestSrc))) {
+      errs.push('arena/world-interest.mjs missing hoisted prepareC2State()')
+    }
+    record(
+      'zero-alloc-network-hotpath',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'encodeOpenWorldFrame 0 new Set() + prepareC2State hoisted',
+    )
+  }
+
+  // 7. Planar water mirror skips Bone subtrees
+  {
+    const src = readRel(absRoot, 'arena/water-mirror.mjs')
+    const ok = src != null && /\bisBone\b/.test(stripJsComments(src))
+    record(
+      'water-mirror-skip-bones',
+      ok,
+      ok ? 'water-mirror.mjs skips Bone subtrees' : 'arena/water-mirror.mjs missing child.isBone skip in walkVisible',
+    )
+  }
+
+  // 8. DRAGOON pod knownObs raycast reuse & non-enumerable targetObj/cycleTracker
+  {
+    const errs = []
+    const src = readRel(absRoot, 'arena/sim-projectiles.mjs')
+    if (src == null) errs.push('arena/sim-projectiles.mjs missing')
+    else {
+      const stripped = stripJsComments(src)
+      if (!/surfaceContact\s*\([^)]*,\s*obs\s*\)/.test(stripped)) {
+        errs.push('arena/sim-projectiles.mjs missing knownObs pass to surfaceContact(..., obs)')
+      }
+      if (!/Object\.defineProperty\s*\(\s*pod\s*,\s*['"]targetObj['"][\s\S]{0,120}enumerable\s*:\s*false/.test(stripped)) {
+        errs.push('arena/sim-projectiles.mjs must keep pod.targetObj non-enumerable')
+      }
+      if (!/Object\.defineProperty\s*\(\s*pod\s*,\s*['"]cycleTracker['"][\s\S]{0,120}enumerable\s*:\s*false/.test(stripped)) {
+        errs.push('arena/sim-projectiles.mjs must keep pod.cycleTracker non-enumerable')
+      }
+    }
+    record(
+      'dragoon-known-obs-and-non-enum-meta',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'knownObs reused + targetObj/cycleTracker non-enumerable',
+    )
+  }
+
+  // 9. Locale dictionaries have zero duplicate keys
+  {
+    const arenaDir = path.join(absRoot, 'arena')
+    const dupes = []
+    const dictFiles = fs.existsSync(arenaDir)
+      ? fs.readdirSync(arenaDir).filter(f => /^locale-dict-.*\.mjs$/.test(f)).sort()
+      : []
+    for (const file of dictFiles) {
+      const src = readRel(absRoot, path.join('arena', file))
+      if (src == null) continue
+      for (const d of findDuplicateObjectKeys(src)) {
+        dupes.push(`arena/${file}:${d.exportName}[${JSON.stringify(d.key)}]`)
+      }
+    }
+    record(
+      'locale-no-duplicate-keys',
+      dupes.length === 0,
+      dupes.length ? `Duplicate locale keys: ${dupes.join(', ')}` : `0 duplicate keys across ${dictFiles.length} locale dicts`,
+    )
+  }
+
+  // 10. Dynamic InstancedMesh color pools pre-allocate instanceColor at creation
+  {
+    const missing = []
+    for (const rel of INSTANCED_COLOR_POOLS) {
+      const src = readRel(absRoot, rel)
+      if (src == null) { missing.push(`${rel} missing`); continue }
+      const stripped = stripJsComments(src)
+      const hasPreInit =
+        /\.setColorAt\s*\(\s*(?:0|i)\s*,/.test(stripped) ||
+        /\.instanceColor\s*=\s*new\b/.test(stripped)
+      if (!hasPreInit) missing.push(rel)
+    }
+    record(
+      'instanced-color-preinit',
+      missing.length === 0,
+      missing.length ? `Missing instanceColor pre-init in: ${missing.join(', ')}` : `${INSTANCED_COLOR_POOLS.length} dynamic instanced color pools pre-initialized`,
+    )
+  }
+
+  // 11. weaponBlend caches body.updateMatrixWorld(true) once per paint frame
+  {
+    const src = readRel(absRoot, 'arena/weapon-blend.mjs')
+    const stripped = src != null ? stripJsComments(src) : ''
+    const hasGuard = /\bensureBodyWorld\b/.test(stripped) && /\bbodyWorldReady\b/.test(stripped)
+    record(
+      'weapon-blend-single-matrix-update',
+      hasGuard,
+      hasGuard ? 'weapon-blend.mjs lazy-caches ensureBodyWorld' : 'arena/weapon-blend.mjs missing ensureBodyWorld/bodyWorldReady guard',
+    )
+  }
+
+  // 12. Staged public-repo hygiene (pre-commit only)
+  if (checkStaged) {
+    const errs = []
+    const files = stagedFiles ?? listStagedFiles(absRoot)
+    for (const rel of files) {
+      const norm = rel.replaceAll('\\', '/')
+      if (norm === 'node_modules' || norm.startsWith('node_modules/') || norm.includes('/node_modules/')) {
+        errs.push(`node_modules staged: ${norm}`)
+        continue
+      }
+      if (HYGIENE_SELF_EXEMPT.has(norm)) continue
+      if (!/\.(?:m?js|cjs|ts|jsonc?|html|css|md|sh|txt|svg)$/i.test(norm)) continue
+      const content = stagedFiles ? readRel(absRoot, norm) : readStagedContent(absRoot, norm)
+      if (content == null) continue
+      if (PRIVATE_USER_PATH_RE.test(content)) errs.push(`private user path in staged ${norm}`)
+      if (PRIVATE_BLEND_RE.test(content)) errs.push(`private .blend reference in staged ${norm}`)
+    }
+    record(
+      'public-repo-hygiene',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `staged hygiene clean (${files.length} file(s))`,
+    )
+  }
+
+  return {
+    ok: failures.length === 0,
+    checks,
+    failures,
+  }
+}
+
+function main() {
+  const args = new Set(process.argv.slice(2))
+  const checkStaged = args.has('--check-staged')
+  const json = args.has('--json')
+  const started = performance.now()
+  const res = runPerfInvariantChecks(process.cwd(), { checkStaged })
+  const elapsedMs = Math.round(performance.now() - started)
+
+  if (json) {
+    console.log(JSON.stringify({ ...res, elapsedMs }, null, 2))
+  } else if (res.ok) {
+    console.log(`[perf-invariants] PASS (${res.checks.length}/${res.checks.length} checks in ${elapsedMs}ms)`)
+  } else {
+    console.error(`[perf-invariants] FAIL (${res.failures.length}/${res.checks.length} failed in ${elapsedMs}ms):`)
+    for (const f of res.failures) {
+      console.error(`  - [${f.id}] ${f.detail}`)
+    }
+  }
+  process.exit(res.ok ? 0 : 1)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main()
+}

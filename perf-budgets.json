@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "baseline": {
+    "commit": "cc5f02a",
+    "release": "v1.22",
+    "gpu": "Apple Silicon Metal GPU"
+  },
+  "scenarios": {
+    "desktopDrill": {
+      "minFrames": 30,
+      "maxFreezes120": 0,
+      "maxHitches33": 0,
+      "maxProgramsDelta": 0,
+      "maxFrameMs": 26,
+      "maxCallsWol": 165,
+      "maxTrianglesWol": 1850000,
+      "maxJsP95Ms": 7.5
+    },
+    "desktopExplore": {
+      "minFrames": 25,
+      "maxFreezes120": 0,
+      "maxCallsWol": 115,
+      "maxTrianglesWol": 1650000
+    },
+    "mobileDrill4x": {
+      "minFrames": 25,
+      "maxFreezes120": 0,
+      "maxHitches33": 1,
+      "maxFrameMs": 45,
+      "maxCallsWol": 125,
+      "maxTrianglesWol": 1350000,
+      "maxHudMaxMs": 8.0,
+      "maxJsP95Ms": 17.5
+    }
+  }
+}

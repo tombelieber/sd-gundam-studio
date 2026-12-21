@@ -1,0 +1,717 @@
+#!/usr/bin/env node
+/**
+ * Real-GPU Combat & Mobile 4x Performance Regression Gate (~25s).
+ * Drives real headless Chrome on Metal/hardware GPU over raw CDP WebSocket
+ * (zero external npm dependencies; Node >= 22 built-in WebSocket + fetch).
+ *
+ * Strictly zero screenshots during timed windows so GPU readback never
+ * skews frame pacing. Writes a HEAD-SHA stamped receipt to <git-dir>/perf-gate-receipt.json.
+ */
+import { execFileSync, spawn } from 'node:child_process'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.bin': 'application/octet-stream',
+  '.glb': 'model/gltf-binary',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+}
+
+const IGNORED_STATIC_404_RE = /\/(?:auth|battle|api|telemetry)\b/i
+
+const BUDGET_CHECKS = [
+  ['minFrames', 'frames', 'min', 'frames'],
+  ['maxFreezes120', 'freezes120', 'max', 'freezes (>=120ms)'],
+  ['maxHitches33', 'hitches33', 'max', 'hitches (>=33.4ms)'],
+  ['maxProgramsDelta', 'programsDelta', 'max', 'shader program delta'],
+  ['maxFrameMs', 'maxMs', 'max', 'max frame ms'],
+  ['maxCallsWol', 'callsWol', 'max', 'WOL draw calls'],
+  ['maxTrianglesWol', 'trianglesWol', 'max', 'WOL triangles'],
+  ['maxHudMaxMs', 'hudMaxMs', 'max', 'HUD max ms'],
+  ['maxJsP95Ms', 'jsP95Ms', 'max', 'JS p95 ms'],
+]
+
+export function isSoftwareRenderer(renderer) {
+  return /swiftshader|llvmpipe|softpipe|basic render driver|software rasterizer/i.test(String(renderer || ''))
+}
+
+export function evaluateBudgets(budgetDoc, metrics, errors = []) {
+  const failures = []
+  const scenarios = budgetDoc?.scenarios || {}
+
+  for (const err of errors) {
+    failures.push({ scenario: 'runtime', metric: 'consoleError', detail: String(err) })
+  }
+
+  for (const [scenarioName, limits] of Object.entries(scenarios)) {
+    const measured = metrics?.[scenarioName]
+    if (!measured) {
+      failures.push({ scenario: scenarioName, metric: 'missing', detail: `Missing measured results for ${scenarioName}` })
+      continue
+    }
+    for (const [limitKey, metricKey, mode, label] of BUDGET_CHECKS) {
+      if (limits[limitKey] == null) continue
+      const limit = Number(limits[limitKey])
+      const actual = Number(measured[metricKey])
+      if (!Number.isFinite(actual)) {
+        failures.push({
+          scenario: scenarioName,
+          metric: metricKey,
+          limit,
+          actual: measured[metricKey],
+          detail: `${scenarioName}.${metricKey} is not finite (${measured[metricKey]})`,
+        })
+        continue
+      }
+      if (mode === 'min' && actual < limit) {
+        failures.push({
+          scenario: scenarioName,
+          metric: metricKey,
+          limit,
+          actual,
+          detail: `${scenarioName} ${label}: ${actual} < min ${limit}`,
+        })
+      } else if (mode === 'max' && actual > limit) {
+        failures.push({
+          scenario: scenarioName,
+          metric: metricKey,
+          limit,
+          actual,
+          detail: `${scenarioName} ${label}: ${actual} > budget ${limit}`,
+        })
+      }
+    }
+  }
+
+  return { ok: failures.length === 0, failures }
+}
+
+/**
+ * Tighten numeric max budgets when measured performance improves significantly
+ * (keeping a 20% safety margin and never loosening an existing tighter cap).
+ */
+export function ratchetBudgets(budgetDoc, metrics, margin = 1.2) {
+  const next = JSON.parse(JSON.stringify(budgetDoc))
+  const RATCHET_KEYS = [
+    ['maxFrameMs', 'maxMs', 1],
+    ['maxCallsWol', 'callsWol', 0],
+    ['maxTrianglesWol', 'trianglesWol', -4],
+    ['maxHudMaxMs', 'hudMaxMs', 1],
+    ['maxJsP95Ms', 'jsP95Ms', 1],
+  ]
+  for (const [scenarioName, limits] of Object.entries(next.scenarios || {})) {
+    const measured = metrics?.[scenarioName]
+    if (!measured) continue
+    for (const [limitKey, metricKey, decimals] of RATCHET_KEYS) {
+      if (limits[limitKey] == null) continue
+      const actual = Number(measured[metricKey])
+      if (!Number.isFinite(actual) || actual <= 0) continue
+      let candidate = actual * margin
+      if (decimals === 0) candidate = Math.ceil(candidate)
+      else if (decimals > 0) candidate = Math.ceil(candidate * (10 ** decimals)) / (10 ** decimals)
+      else {
+        const step = 10 ** (-decimals)
+        candidate = Math.ceil(candidate / step) * step
+      }
+      if (candidate < limits[limitKey]) {
+        limits[limitKey] = candidate
+      }
+    }
+  }
+  return next
+}
+
+function gitOut(cwd, args) {
+  return execFileSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
+}
+
+export function resolveDefaultReceiptPath(repoDir) {
+  const gitDirRaw = gitOut(repoDir, ['rev-parse', '--git-dir'])
+  const absGitDir = path.isAbsolute(gitDirRaw) ? gitDirRaw : path.resolve(repoDir, gitDirRaw)
+  return path.join(absGitDir, 'perf-gate-receipt.json')
+}
+
+function findChromeBinary(override = '') {
+  const candidates = [
+    override,
+    process.env.CHROME_BIN,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean)
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin
+  }
+  throw new Error('Could not locate Chrome binary. Pass --chrome <path> or set CHROME_BIN.')
+}
+
+function startStaticServer(siteDir) {
+  const absSite = path.resolve(siteDir)
+  if (!fs.existsSync(absSite)) {
+    throw new Error(`Built site directory not found: ${absSite}`)
+  }
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1')
+    let pathname = decodeURIComponent(reqUrl.pathname)
+    if (pathname === '/') pathname = '/index.html'
+    let filePath = path.resolve(absSite, '.' + pathname)
+    if (!filePath.startsWith(absSite + path.sep) && filePath !== absSite) {
+      res.writeHead(403)
+      res.end('Forbidden')
+      return
+    }
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      const htmlPath = filePath + '.html'
+      if (fs.existsSync(htmlPath) && fs.statSync(htmlPath).isFile()) {
+        filePath = htmlPath
+      } else {
+        res.writeHead(404)
+        res.end('Not found')
+        return
+      }
+    }
+    const ext = path.extname(filePath).toLowerCase()
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+    })
+    fs.createReadStream(filePath).pipe(res)
+  })
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      resolve({
+        url: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise(done => server.close(() => done())),
+      })
+    })
+  })
+}
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl
+    this.ws = null
+    this.nextId = 1
+    this.pending = new Map()
+    this.listeners = new Map()
+  }
+
+  async connect(timeoutMs = 15000) {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`CDP connect timeout: ${this.wsUrl}`)), timeoutMs)
+      const ws = new WebSocket(this.wsUrl)
+      this.ws = ws
+      ws.addEventListener('open', () => {
+        clearTimeout(timer)
+        resolve()
+      }, { once: true })
+      ws.addEventListener('error', (ev) => {
+        clearTimeout(timer)
+        reject(new Error(`CDP WebSocket error: ${ev?.message || 'connection failed'}`))
+      }, { once: true })
+      ws.addEventListener('message', (ev) => {
+        const msg = JSON.parse(String(ev.data))
+        if (msg.id && this.pending.has(msg.id)) {
+          const { resolve: res, reject: rej, timer: t } = this.pending.get(msg.id)
+          clearTimeout(t)
+          this.pending.delete(msg.id)
+          if (msg.error) rej(new Error(`CDP ${msg.error.code}: ${msg.error.message}`))
+          else res(msg.result)
+        } else if (msg.method) {
+          const handlers = this.listeners.get(msg.method)
+          if (handlers) {
+            for (const fn of handlers) fn(msg.params)
+          }
+        }
+      })
+      ws.addEventListener('close', () => {
+        for (const [, { reject: rej, timer: t }] of this.pending) {
+          clearTimeout(t)
+          rej(new Error('CDP WebSocket closed'))
+        }
+        this.pending.clear()
+      })
+    })
+  }
+
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set())
+    this.listeners.get(method).add(fn)
+  }
+
+  send(method, params = {}, timeoutMs = 20000) {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`CDP timeout on ${method}`))
+      }, timeoutMs)
+      this.pending.set(id, { resolve, reject, timer })
+      this.ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+
+  async evalJson(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    })
+    if (res?.exceptionDetails) {
+      const text = res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'Evaluation error'
+      throw new Error(`Page eval failed: ${text}`)
+    }
+    return res?.result?.value
+  }
+
+  close() {
+    try { this.ws?.close() } catch {}
+  }
+}
+
+async function launchChrome(chromeBin) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-gate-chrome-'))
+  const args = [
+    '--headless=new',
+    '--use-gl=angle',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    '--enable-webgl',
+    '--ignore-gpu-blocklist',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--mute-audio',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    '--window-size=1280,720',
+    'about:blank',
+  ]
+  const child = spawn(chromeBin, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderrBuf = ''
+  const browserWsUrl = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Chrome failed to expose DevTools endpoint within 15s.\n${stderrBuf.slice(-800)}`))
+    }, 15000)
+    child.once('exit', (code, sig) => {
+      clearTimeout(timer)
+      reject(new Error(`Chrome exited early (code=${code}, sig=${sig}).\n${stderrBuf.slice(-800)}`))
+    })
+    child.stderr.on('data', (chunk) => {
+      stderrBuf += chunk.toString('utf8')
+      const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+      if (m) {
+        clearTimeout(timer)
+        resolve(m[1])
+      }
+    })
+  })
+
+  const browser = new CdpClient(browserWsUrl)
+  await browser.connect()
+
+  return {
+    browser,
+    port: Number(new URL(browserWsUrl).port),
+    async close() {
+      browser.close()
+      try { child.kill('SIGTERM') } catch {}
+      await new Promise((resolve) => {
+        const t = setTimeout(() => {
+          try { child.kill('SIGKILL') } catch {}
+          resolve()
+        }, 2500)
+        child.once('exit', () => { clearTimeout(t); resolve() })
+      })
+      fs.rmSync(userDataDir, { recursive: true, force: true })
+    },
+  }
+}
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+
+async function waitForCondition(page, expr, timeoutMs = 20000, pollMs = 150) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const ok = await page.evalJson(expr)
+    if (ok) return true
+    await sleep(pollMs)
+  }
+  return false
+}
+
+async function tapKey(page, code, key, keyCode, holdMs = 55) {
+  await page.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    code,
+    key,
+    windowsVirtualKeyCode: keyCode,
+    nativeVirtualKeyCode: keyCode,
+  })
+  await sleep(holdMs)
+  await page.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    code,
+    key,
+    windowsVirtualKeyCode: keyCode,
+    nativeVirtualKeyCode: keyCode,
+  })
+}
+
+async function clickMouse(page, x, y, button = 'left', holdMs = 55) {
+  const buttons = button === 'right' ? 2 : 1
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount: 1 })
+  await sleep(holdMs)
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 })
+}
+
+async function withScenarioPage(chrome, fn) {
+  const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
+  const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
+  const errors = []
+  try {
+    await page.connect()
+    await page.send('Page.enable')
+    await page.send('Runtime.enable')
+    await page.send('Log.enable')
+    page.on('Runtime.exceptionThrown', (params) => {
+      const desc = params?.exceptionDetails?.exception?.description || params?.exceptionDetails?.text || 'Uncaught exception'
+      errors.push(`exception: ${desc}`)
+    })
+    page.on('Runtime.consoleAPICalled', (params) => {
+      if (params?.type !== 'error') return
+      const text = (params.args || []).map(a => a.value ?? a.description ?? '').join(' ')
+      if (IGNORED_STATIC_404_RE.test(text)) return
+      errors.push(`console.error: ${text}`)
+    })
+    page.on('Log.entryAdded', (params) => {
+      const entry = params?.entry
+      if (!entry || entry.level !== 'error') return
+      const combined = `${entry.text || ''} ${entry.url || ''}`
+      if (IGNORED_STATIC_404_RE.test(combined)) return
+      if (/status of 404/i.test(combined) && IGNORED_STATIC_404_RE.test(entry.url || '')) return
+      errors.push(`log.error: ${combined.trim()}`)
+    })
+    const result = await fn(page)
+    return { result, errors }
+  } finally {
+    page.close()
+    try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+  }
+}
+
+async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {}) {
+  if (mobile) {
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 844,
+      height: 390,
+      deviceScaleFactor: 2,
+      mobile: true,
+      screenOrientation: { type: 'landscapePrimary', angle: 90 },
+    })
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  } else {
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+  }
+  if (cpuRate > 1) {
+    await page.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
+  }
+  await page.send('Page.navigate', { url: playUrl })
+  const booted = await waitForCondition(
+    page,
+    `Boolean(
+      window.__arenaMetrics &&
+      typeof window.__arenaMetrics.report === 'function' &&
+      document.getElementById('loading')?.hidden === true &&
+      document.getElementById('drill') &&
+      !document.getElementById('drill').disabled
+    )`,
+    25000,
+    150,
+  )
+  if (!booted) {
+    throw new Error(`Timed out waiting for /play Hangar boot (${playUrl})`)
+  }
+  await sleep(mobile ? 1000 : 800)
+}
+
+async function probeWebGlRenderer(page) {
+  return page.evalJson(`(() => {
+    const c = document.createElement('canvas')
+    const gl = c.getContext('webgl2') || c.getContext('webgl')
+    if (!gl) return 'NO_WEBGL'
+    const ext = gl.getExtension('WEBGL_debug_renderer_info')
+    const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return String(r || 'UNKNOWN')
+  })()`)
+}
+
+async function runDesktopDrill(chrome, playUrl) {
+  return withScenarioPage(chrome, async (page) => {
+    await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
+    const renderer = await probeWebGlRenderer(page)
+    await page.evalJson(`document.getElementById('drill').click()`)
+    await sleep(1800)
+
+    const beforeRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const programsBefore = beforeRep?.gpu?.programs ?? 0
+    await page.evalJson(`window.__arenaMetrics.reset()`)
+
+    // Heavy baseline -> R WOL deploy -> DRAGOON Swarm (3 + RMB) -> Q Full Burst -> R retract
+    await sleep(400)
+    await tapKey(page, 'KeyR', 'r', 82)
+    await sleep(1400)
+    const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
+
+    await tapKey(page, 'Digit3', '3', 51)
+    await sleep(120)
+    await clickMouse(page, 640, 360, 'right')
+    await sleep(700)
+
+    await tapKey(page, 'KeyQ', 'q', 81)
+    await sleep(1400)
+
+    await tapKey(page, 'KeyR', 'r', 82)
+    await sleep(1200)
+
+    const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const programsAfter = finalRep?.gpu?.programs ?? programsBefore
+    return {
+      renderer,
+      metrics: {
+        frames: finalRep.frames,
+        fpsAvg: finalRep.fpsAvg,
+        maxMs: finalRep.maxMs,
+        hitches33: finalRep.hitches33,
+        hitches50: finalRep.hitches50,
+        freezes120: finalRep.freezes120,
+        programsBefore,
+        programsAfter,
+        programsDelta: Math.max(0, programsAfter - programsBefore),
+        callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
+        trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+        jsP95Ms: finalRep?.js?.p95 ?? 0,
+        hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
+        heapMb: finalRep?.heapMb ?? null,
+        verdict: finalRep?.verdict ?? 'unknown',
+      },
+    }
+  })
+}
+
+async function runDesktopExplore(chrome, playUrl) {
+  return withScenarioPage(chrome, async (page) => {
+    await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
+    await page.evalJson(`document.getElementById('explore').click()`)
+    await sleep(2200)
+
+    await page.evalJson(`window.__arenaMetrics.reset()`)
+    await sleep(500)
+    await tapKey(page, 'KeyR', 'r', 82)
+    await sleep(1400)
+    const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    await sleep(800)
+    const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+
+    return {
+      frames: finalRep.frames,
+      fpsAvg: finalRep.fpsAvg,
+      maxMs: finalRep.maxMs,
+      hitches33: finalRep.hitches33,
+      freezes120: finalRep.freezes120,
+      callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
+      trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+      jsP95Ms: finalRep?.js?.p95 ?? 0,
+      hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
+      heapMb: finalRep?.heapMb ?? null,
+      verdict: finalRep?.verdict ?? 'unknown',
+    }
+  })
+}
+
+async function runMobileDrill4x(chrome, playUrl) {
+  return withScenarioPage(chrome, async (page) => {
+    await bootPlayPage(page, playUrl, { mobile: true, cpuRate: 4 })
+    await page.evalJson(`document.getElementById('drill').click()`)
+    await sleep(2200)
+
+    await page.evalJson(`window.__arenaMetrics.reset()`)
+    await sleep(500)
+    await tapKey(page, 'KeyR', 'r', 82)
+    await sleep(1600)
+    const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    await sleep(1000)
+    const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+
+    return {
+      frames: finalRep.frames,
+      fpsAvg: finalRep.fpsAvg,
+      maxMs: finalRep.maxMs,
+      hitches33: finalRep.hitches33,
+      freezes120: finalRep.freezes120,
+      callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
+      trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+      jsP95Ms: finalRep?.js?.p95 ?? 0,
+      hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
+      heapMb: finalRep?.heapMb ?? null,
+      verdict: finalRep?.verdict ?? 'unknown',
+    }
+  })
+}
+
+function parseCliArgs(argv) {
+  const opts = {}
+  for (let i = 0; i < argv.length; i++) {
+    const tok = argv[i]
+    if (!tok.startsWith('--')) continue
+    const eq = tok.indexOf('=')
+    if (eq > 0) {
+      opts[tok.slice(2, eq)] = tok.slice(eq + 1)
+    } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      opts[tok.slice(2)] = argv[++i]
+    } else {
+      opts[tok.slice(2)] = true
+    }
+  }
+  return opts
+}
+
+async function main() {
+  const opts = parseCliArgs(process.argv.slice(2))
+  if (opts.help) {
+    console.log(`Usage:
+  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>] [--ratchet] [--chrome <bin>] [--allow-software]
+  node scripts/perf-gate.mjs --url <https://.../play> [options]`)
+    process.exit(0)
+  }
+
+  const repoDir = process.cwd()
+  const budgetsPath = path.resolve(repoDir, typeof opts.budgets === 'string' ? opts.budgets : 'perf-budgets.json')
+  const budgetDoc = JSON.parse(fs.readFileSync(budgetsPath, 'utf8'))
+  const receiptPath = typeof opts.receipt === 'string'
+    ? path.resolve(repoDir, opts.receipt)
+    : resolveDefaultReceiptPath(repoDir)
+
+  if (!opts.site && !opts.url) {
+    throw new Error('Pass either --site <built-site-dir> or --url <base-or-play-url>.')
+  }
+
+  const headSha = gitOut(repoDir, ['rev-parse', 'HEAD'])
+  const shortSha = headSha.slice(0, 7)
+  const chromeBin = findChromeBinary(typeof opts.chrome === 'string' ? opts.chrome : '')
+
+  const startedAt = performance.now()
+  let server = null
+  let chrome = null
+  try {
+    let playUrl = ''
+    if (opts.site) {
+      server = await startStaticServer(opts.site)
+      playUrl = `${server.url}/play`
+    } else {
+      const u = new URL(String(opts.url))
+      if (u.pathname === '/' || u.pathname === '') u.pathname = '/play'
+      playUrl = u.toString()
+    }
+
+    chrome = await launchChrome(chromeBin)
+    const allErrors = []
+
+    const drillRun = await runDesktopDrill(chrome, playUrl)
+    allErrors.push(...drillRun.errors.map(e => `[desktopDrill] ${e}`))
+    const renderer = drillRun.result.renderer
+
+    if (!opts['allow-software'] && isSoftwareRenderer(renderer)) {
+      throw new Error(`Refusing software WebGL renderer "${renderer}". Run on real GPU or pass --allow-software explicitly.`)
+    }
+
+    const exploreRun = await runDesktopExplore(chrome, playUrl)
+    allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
+
+    const mobileRun = await runMobileDrill4x(chrome, playUrl)
+    allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
+
+    const metrics = {
+      desktopDrill: drillRun.result.metrics,
+      desktopExplore: exploreRun.result,
+      mobileDrill4x: mobileRun.result,
+    }
+
+    const evaluation = evaluateBudgets(budgetDoc, metrics, allErrors)
+    const elapsedSec = Math.round(((performance.now() - startedAt) / 1000) * 10) / 10
+
+    const receipt = {
+      version: 1,
+      headSha,
+      shortSha,
+      passed: evaluation.ok,
+      timestamp: new Date().toISOString(),
+      renderer,
+      elapsedSec,
+      metrics,
+      failures: evaluation.failures,
+    }
+
+    fs.mkdirSync(path.dirname(receiptPath), { recursive: true })
+    fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8')
+
+    if (opts.ratchet && evaluation.ok) {
+      const tightened = ratchetBudgets(budgetDoc, metrics)
+      fs.writeFileSync(budgetsPath, `${JSON.stringify(tightened, null, 2)}\n`, 'utf8')
+      console.log(`[perf-gate] Ratcheted budgets written to ${path.relative(repoDir, budgetsPath)}`)
+    }
+
+    const summary = {
+      passed: evaluation.ok,
+      headSha: shortSha,
+      renderer,
+      elapsedSec,
+      receipt: receiptPath,
+      desktopDrill: metrics.desktopDrill,
+      desktopExplore: metrics.desktopExplore,
+      mobileDrill4x: metrics.mobileDrill4x,
+      failures: evaluation.failures,
+    }
+    console.log(JSON.stringify(summary, null, 2))
+    process.exit(evaluation.ok ? 0 : 1)
+  } finally {
+    if (chrome) await chrome.close()
+    if (server) await server.close()
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((err) => {
+    console.error(`[perf-gate] ERROR: ${err?.message || err}`)
+    process.exit(1)
+  })
+}
