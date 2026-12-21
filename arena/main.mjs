@@ -451,6 +451,11 @@ const controls=input(view,{
       ? t('DRAGOON: SWARM 8× (Orbit)','龍騎兵：包圍攻擊 8×')
       : t('DRAGOON: FOLLOW FIRE','龍騎兵：護衛齊射'))
   },
+  onBank(mode){
+    toast(mode
+      ? t('WINGS OF LIGHT · +18% Speed · Close Combat','光之翼型態 · 機動 +18% · 近戰')
+      : t('HEAVY FORM · Long-Range Firepower','遠程型態 · 重裝火力'))
+  },
   onChat(){
     if(!active()||session.paused||ui.page||mapZoom.open||scoreInteractive)return
     if(commWheel.isOpen())commWheel.close()
@@ -1287,7 +1292,7 @@ addEventListener('keydown',e=>{
       }
       return
     }
-    if(e.code==='Enter'||e.code==='NumpadEnter'||e.code==='KeyC'||e.code==='KeyQ'||e.code==='KeyE'||e.code==='KeyF'||e.code==='Space'||e.code==='Tab'){
+    if(e.code==='Enter'||e.code==='NumpadEnter'||e.code==='KeyC'||e.code==='KeyQ'||e.code==='KeyG'||e.code==='KeyE'||e.code==='KeyF'||e.code==='Space'||e.code==='Tab'){
       e.preventDefault()
       e.stopPropagation()
       e.stopImmediatePropagation()
@@ -1468,7 +1473,28 @@ function battle(dt,rawFrameMs=dt*1000){
     cancelLocalEmote(cur,false)
     camInput={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
   }
-  if(me.target>=0&&simInput.lock)controls.align(me.yaw,me.pitch)
+  // v1.20: Zero hard auto-lock / camera snap on PC mouse!
+  // Compute gentle close-proximity turn slowdown for mobile touch aim assist only.
+  if(me.hp>0&&!state.flight&&controls.setTouchSlowdown){
+    let slowdown=1
+    if(document.documentElement.classList.contains('pilot-touch')){
+      const fy=Math.sin(me.yaw||0),fz=-Math.cos(me.yaw||0)
+      const cp=Math.cos(me.pitch||0),sy=Math.sin(me.pitch||0)
+      const fx=fy*cp,fzz=fz*cp
+      let bestDot=0.965 // ~15° cone
+      for(let i=0;i<state.players.length;i++){
+        const q=state.players[i]
+        if(!q||q.vacant||q.distant||q.id===me.id||q.team===me.team||q.hp<=0)continue
+        const dx=q.x-me.x,dy=(q.y+1.6)-(me.y+1.6),dz=q.z-me.z
+        const dist=Math.hypot(dx,dy,dz)
+        if(dist<1||dist>68)continue
+        const dot=(dx*fx+dy*sy+dz*fzz)/dist
+        if(dot>bestDot)bestDot=dot
+      }
+      if(bestDot>0.965)slowdown=0.58+0.42*(1-(bestDot-0.965)/0.035)
+    }
+    controls.setTouchSlowdown(slowdown)
+  }
   let spawn=null
   for(let i=0;i<events.length;i++){
     const ev=events[i]
@@ -1489,11 +1515,23 @@ function battle(dt,rawFrameMs=dt*1000){
   setCombat2Frame(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
+  if(game.camera?.isPerspectiveCamera&&!opts.reduced&&!(game.scope?.open>0.1)){
+    const ultPunch=me.ultWavesLeft>0?4.5:me.ultWindup>0?2.5:0
+    if(ultPunch>0&&game.camera.fov){
+      game.camera.fov=Math.min(100,game.camera.fov+ultPunch)
+      game.camera.updateProjectionMatrix()
+    }
+  }
   controls.aimScale=game.scope?.sensitivityScale??1
   controls.setViewState?.({
     cockpit:game.cockpit,
     scoped:Boolean(game.scope?.open>0.35),
     zoomIndex:game.scope?.zoomIndex??0
+  })
+  controls.setCombatState?.({
+    ult:me.sp??0,
+    skill:me.skill??0,
+    overdrive:(me.overdrive??0)>0
   })
   if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,(game.cockpit&&!game.showcasing)||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
@@ -1521,6 +1559,7 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.cover=controls.cover
   diagnostics.passiveShield=controls.passiveShield
   diagnostics.dragoonMode=controls.dragoonMode
+  diagnostics.mobilityMode=controls.mobilityMode
   diagnostics.cockpit=game.cockpit
   diagnostics.cockpitConsole=game.console
   diagnostics.scope=game.scope

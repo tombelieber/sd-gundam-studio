@@ -238,6 +238,29 @@ export function cues(mix) {
       }
       return
     }
+    if (type === 'ultCharge') {
+      // Layered bass-drop plasma roar using existing pre-baked voices (0 extra bank bytes!).
+      const {gain, pan} = hearing(state.players[id] ?? event, me, camera)
+      const isSelf = id === me.id
+      const isEnemy = state.players[id]?.team !== me.team
+      if (isSelf || isEnemy || gain > 0.08) {
+        const vol = isSelf ? 0.56 : isEnemy ? 0.34 : gain * 0.32
+        sound('overtime', vol * 0.85, 0.5, isSelf ? 0 : pan * 0.6, 0.68, isSelf ? 'pilot' : 'ui', 'ultRoar-sub')
+        sound('prime8', vol * 0.72, 0.5, isSelf ? 0 : pan * 0.6, 0.88, isSelf ? 'pilot' : 'field', 'ultRoar-charge', 0.04)
+        sound('charged', vol * 0.62, 0.5, isSelf ? 0 : pan * 0.4, 0.76, 'ui', 'ultRoar-chime', 0.08)
+      }
+      return
+    }
+    if (type === 'overdrive') {
+      if (id === me.id) {
+        sound('scopeReady', .48, .25, 0, 1.15, 'ui', 'overdrive-chime')
+        sound('inertial', .44, .25, 0, 1.32, 'pilot', 'overdrive-surge', 0.02)
+      } else {
+        const {gain, pan} = hearing(state.players[id] ?? event, me, camera)
+        if (gain > 0.1) sound('inertial', gain * 0.3, .25, pan * 0.6, 1.28, 'field', 'overdrive-' + id)
+      }
+      return
+    }
     if (type === 'podFire') {
       const {gain, pan, distance} = hearing(event, me, camera)
       if (distance <= 90) {
@@ -313,7 +336,7 @@ export function cues(mix) {
       ? (event.weapon === 9 ? 'sidearmR' : event.weapon === 10 ? 'sidearmL' : 'sidearm')
       : name
     roundSeq = event.preview ? event.seq : undefined
-    sound(voice, fireLevel[name] ?? level[type], type === 'burst' ? .55 : .075, pan, pitch, 'pilot', cooldownKey, 0, false, roundSeq)
+    sound(voice, fireLevel[name] ?? level[type], type === 'burst' ? .14 : .075, pan, pitch, 'pilot', cooldownKey, 0, false, roundSeq)
   }
 
   // Rank competing cues of the same type before reserving a field voice.
@@ -395,6 +418,11 @@ export function cues(mix) {
       }
       if (me.sp >= 100 && previous.sp < 100) sound('charged', .24, .8)
       if (me.weapon !== previous.weapon) sound('equip', .22, .072, 0, 1 + me.weapon * .054)
+      if ((me.mobilityMode ?? 0) !== (previous.mobilityMode ?? 0)) {
+        const toWol = (me.mobilityMode ?? 0) === 1
+        sound('inertial', .34, .18, 0, toWol ? 1.26 : 0.86, 'pilot', 'modeShift-whoosh')
+        sound('scopeZoom', .28, .18, 0, toWol ? 1.38 : 0.82, 'ui', 'modeShift-snap')
+      }
       if (me.target >= 0 && me.target !== previous.target) sound('lock', .19, .32)
       if (me.hp < me.maxHp * .21) sound('critical', .22, 1.49, 0, 1, 'pilot')
     }
@@ -413,7 +441,7 @@ export function cues(mix) {
     previous = {
       alive: me.hp > 0, dashing: me.dashing, vy: me.vy,
       id: me.id, time: state.time, target: me.target, weapon: me.weapon,
-      guard: me.guard || 0,
+      guard: me.guard || 0, mobilityMode: me.mobilityMode ?? 0,
       sp: me.sp, overtime: state.overtime, winner: state.winner
     }
   }

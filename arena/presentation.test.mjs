@@ -44,7 +44,7 @@ test('locked close combat keeps both centres separated, on axis and above deck',
     const camera=new PerspectiveCamera(54,1.6,.14,3500)
     const flight=chase(camera)
     const s=createMatch()
-    const p=Object.assign(s.players[0],{x:0,y:0,z:6,yaw:0,pitch:Math.atan2(h,d),target:5})
+    const p=Object.assign(s.players[0],{x:0,y:0,z:6,yaw:0,pitch:Math.atan2(h,d),target:5,weapon:2})
     Object.assign(s.players[5],{x:0,y:h,z:6-d})
     for(let i=0;i<15;i++){
       assert.equal(flight.update(p,{lock:true},1/60,[],i/60,s),false)

@@ -15,8 +15,9 @@ function pilots() {
 }
 const hit = { id: 0, target: 1, type: 'hit', amount: 33, weapon: 2, x: 0, y: 1.6, z: -9 }
 
-test('weapon banks keep slot order and display all ten loadouts in both languages', () => {
+test('weapon banks keep 3+3 slot order and display all loadouts in both languages', () => {
   const { me } = pilots()
+  assert.deepEqual(banks, [[8, 5, 6], [1, 2, 7]])
   const en = new Set(), zh = new Set()
   for (const [bank, slots] of banks.entries()) {
     for (const weapon of slots) {
@@ -24,13 +25,13 @@ test('weapon banks keep slot order and display all ten loadouts in both language
       assert.equal(item.bank, bank)
       assert.equal(item.id, weapon)
       assert.equal(item.cost, arsenal[weapon].cost)
-      assert.equal(item.available, weapon !== 4 && item.cost <= me.ammo)
+      assert.equal(item.available, item.cost <= me.ammo)
       en.add(item.name)
       zh.add(selection(me, { weapon, bank }, true).name)
     }
   }
-  assert.equal(en.size, 10)
-  assert.equal(zh.size, 10)
+  assert.equal(en.size, 6)
+  assert.equal(zh.size, 6)
   for (const name of zh) assert.match(name, /\p{Script=Han}/u)
 })
 

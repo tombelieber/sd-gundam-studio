@@ -113,7 +113,7 @@ test('joining, leaving and respawning stay in the district and clear stale input
   step(s, stale)
   assert.equal(s.events.filter(e => e.type === 'spawn' && e.id === q.id).length, 1)
   assert.ok(q.invuln > 0 && !q.dashing && q.pitch !== -1.25)
-  assert.deepEqual([q.hp, q.ammo, q.weapon], [q.maxHp, 12, 2])
+  assert.deepEqual([q.hp, q.ammo, q.weapon], [q.maxHp, 12, 5])
   inDistrict(q)
   resolveHits(s, [hit(p, q)])
   assert.equal(q.hp, q.maxHp)

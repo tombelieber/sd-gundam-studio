@@ -75,22 +75,27 @@ test('gamepad sticks use radial deadzone, shoulder actions are edges and release
   assert.ok(a.mx > 0 && a.mz > 0 && a.yaw > 0 && a.pitch > 0)
   assert.ok(a.boost && a.fire && a.lock)
   a = c.sample(.04, pad)
-  assert.equal(a.weapon, 3)
+  assert.equal(a.mobilityMode, 1)
+  assert.equal(a.weapon, 2)
   const b = c.sample(.04, null)
   assert.ok(!b.boost && !b.fire && !b.lock)
   assert.equal(b.mx, 0)
 })
 
-test('slot swap, wheel wrap and ping only emit once per press', () => {
+test('slot swap, wheel bank toggle and ping only emit once per press', () => {
   const scores = []
   let pings = 0
   const c = pilotState({onScore: show => scores.push(show), onPing: () => pings++})
-  c.key('Digit0', true)
-  c.key('Digit0', false)
-  c.cycleWeapon(1)
+  c.key('Digit4', true)
+  c.key('Digit4', false)
   assert.equal(c.weapon, 1)
-  c.key('KeyR', true)
+  assert.equal(c.bank, 1)
+  c.cycleWeapon(1)
+  assert.equal(c.bank, 0)
   assert.equal(c.weapon, 5)
+  c.key('KeyR', true)
+  assert.equal(c.bank, 1)
+  assert.equal(c.weapon, 1)
   c.key('KeyT', true)
   assert.equal(c.sample(.01).ping, true)
   c.key('KeyT', true)
@@ -200,7 +205,7 @@ test('KeyC drives OW comm wheel while Control keeps dive; Enter opens chat and s
   assert.equal(chats, 2)
   assert.equal(menus, 0)
   assert.equal(scores, 0)
-  assert.equal(c.weapon, 2)
+  assert.equal(c.weapon, 5)
   assert.equal(c.passiveShield, 3)
 
   // Closing chat restores gameplay input cleanly
@@ -740,15 +745,107 @@ test('input() uses pointerrawupdate coalesced deltas without double-counting, fa
   ctrl.dispose()
 })
 
-test('KeyG cycles cover stance (1->2->3->1) for PC counter rifles while preserving V/R/E/F', () => {
+test('KeyU cycles cover stance (1->2->3->1) for PC counter rifles while preserving V/R/E/F/Q/G', () => {
   const covers = []
   const c = pilotState({ onCover: v => covers.push(v) })
   assert.equal(c.cover, 3)
-  c.key('KeyG', true, 10)
-  c.key('KeyG', false, 20)
-  c.key('KeyG', true, 30)
-  c.key('KeyG', false, 40)
-  c.key('KeyG', true, 50)
+  c.key('KeyU', true, 10)
+  c.key('KeyU', false, 20)
+  c.key('KeyU', true, 30)
+  c.key('KeyU', false, 40)
+  c.key('KeyU', true, 50)
   assert.deepEqual(covers, [1, 2, 3])
   assert.equal(c.cover, 3)
+})
+
+test('mobile aimAssist is non-sticky and resets when slowdown clears or PC mouse moves', async t => {
+  const cssHook = registerHooks({
+    load(url, context, next) {
+      if (!url.endsWith('.css')) return next(url, context)
+      return {format: 'module', source: "export default ''", shortCircuit: true}
+    }
+  })
+  t.after(() => cssHook.deregister())
+  const listeners = {window: new Map(), document: new Map(), canvas: new Map()}
+  const add = (bucket, type, fn) => {
+    if (!listeners[bucket].has(type)) listeners[bucket].set(type, new Set())
+    listeners[bucket].get(type).add(fn)
+  }
+  const emit = (bucket, type, event) => {
+    for (const fn of [...(listeners[bucket].get(type) ?? [])]) fn(event)
+  }
+  const canvas = {
+    style: {}, dataset: {}, parentElement: {appendChild() {}},
+    addEventListener(type, fn, opts) { add('canvas', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.canvas.get(type)?.delete(fn)) },
+    requestPointerLock() { globalThis.document.pointerLockElement = canvas; emit('document', 'pointerlockchange', {}); return Promise.resolve() }
+  }
+  const mkBtn = action => ({
+    style: {}, hidden: false, textContent: '',
+    classList: {toggle() {}, add() {}, remove() {}},
+    setAttribute() {}, getAttribute: () => null,
+    querySelector: () => ({textContent: '', setAttribute() {}}),
+    addEventListener() {}, setPointerCapture() {}, closest() { return this }, dataset: {action}
+  })
+  const mkEl = () => {
+    const el = {
+      style: {}, hidden: false, innerHTML: '', className: '',
+      classList: {toggle() {}, add() {}, remove() {}},
+      setAttribute() {}, getAttribute: () => null,
+      addEventListener(type, fn) { add('canvas', 'hud:' + type, fn) },
+      append() {}, appendChild() {}, remove() {},
+      querySelectorAll: () => ['menu','score','cycle','lens','ping','bank','1','2','3','guard','shield','cover','stow','ult','skill','lock','boost','jump','dive','fire'].map(mkBtn),
+      dataset: {}
+    }
+    el.firstElementChild = {style: {}}
+    el.querySelector = () => el
+    return el
+  }
+  const prev = {window: globalThis.window, document: globalThis.document, matchMedia: globalThis.matchMedia, innerWidth: globalThis.innerWidth}
+  globalThis.innerWidth = 390
+  globalThis.matchMedia = () => ({matches: true})
+  globalThis.window = {
+    addEventListener(type, fn, opts) { add('window', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.window.get(type)?.delete(fn)) },
+    getSelection: () => ({removeAllRanges() {}})
+  }
+  globalThis.document = {
+    activeElement: null, pointerLockElement: null, hidden: false,
+    body: {append() {}}, head: {append() {}},
+    documentElement: {lang: 'en', classList: {toggle() {}, add() {}, remove() {}}},
+    createElement: mkEl, hasFocus: () => true,
+    addEventListener(type, fn, opts) { add('document', type, fn); opts?.signal?.addEventListener?.('abort', () => listeners.document.get(type)?.delete(fn)) },
+    exitPointerLock() { globalThis.document.pointerLockElement = null; emit('document', 'pointerlockchange', {}) }
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+  const {input} = await import('./input.mjs')
+  const ctrl = input(canvas)
+  ctrl.activate(0, 0)
+  // 1. Touch drag near enemy sets aimAssist=true
+  ctrl.setTouchSlowdown(0.65)
+  emit('canvas', 'pointerdown', {currentTarget: canvas, target: {closest: () => null}, pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100, preventDefault() {}})
+  emit('canvas', 'pointermove', {pointerId: 1, clientX: 110, clientY: 100})
+  assert.equal(ctrl.aimAssist, true)
+  // 2. Touch drag away from enemy clears aimAssist back to false
+  ctrl.setTouchSlowdown(1.0)
+  assert.equal(ctrl.aimAssist, false)
+  emit('canvas', 'pointermove', {pointerId: 1, clientX: 120, clientY: 100})
+  assert.equal(ctrl.aimAssist, false)
+  // 3. Releasing touch drag while slowdown active also clears aimAssist
+  ctrl.setTouchSlowdown(0.65)
+  emit('canvas', 'pointermove', {pointerId: 1, clientX: 130, clientY: 100})
+  assert.equal(ctrl.aimAssist, true)
+  emit('canvas', 'pointerup', {pointerId: 1})
+  assert.equal(ctrl.aimAssist, false)
+  // 4. PC mouse move always clears aimAssist=false
+  ctrl.setTouchSlowdown(0.65)
+  emit('canvas', 'pointerdown', {currentTarget: canvas, target: {closest: () => null}, pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 100, preventDefault() {}})
+  emit('canvas', 'pointermove', {pointerId: 2, clientX: 110, clientY: 100})
+  assert.equal(ctrl.aimAssist, true)
+  emit('document', 'mousemove', {movementX: 5, movementY: 0})
+  assert.equal(ctrl.aimAssist, false)
+  ctrl.dispose()
 })

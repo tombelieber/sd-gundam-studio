@@ -88,15 +88,16 @@ export function shotResponse(id) {
     for (const event of frame.events) {
       if (event.id !== id) continue
       const {type, weapon} = event
-      if (type === 'heal' || type === 'shield') {
-        const r = pending.find(row => row.weapon === 3 && row.type === type &&
+      if (type === 'heal' || type === 'shield' || type === 'overdrive' || type === 'ultCharge') {
+        const w = type === 'ultCharge' ? 4 : 3
+        const r = pending.find(row => row.weapon === w && row.type === type &&
           (event.fireSeq != null ? row.seq === event.fireSeq : row.seq <= ack))
         if (r) {
           if (r.shown) seen.add(event)
           r.accepted = true
           r.released = true
         }
-        readyAt = now + recovery(3, undefined, step)
+        readyAt = now + recovery(w, undefined, step)
         continue
       }
       if (!arsenal[weapon] || !['shot', 'missile', 'burst', 'slash', 'prime'].includes(type)) continue

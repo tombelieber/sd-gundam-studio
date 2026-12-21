@@ -108,13 +108,22 @@ function reticle(ctx, locked, inRange, feedback, me, t, simTime, reduced) {
     ctx.arc(0, 0, 21, -.5 * Math.PI, tau * (amount - .25))
     line(ctx, alert, 2.5)
   }
-  if (me.guard) {
+  const lowShield = Boolean(me.maxShieldHp > 0 && me.shieldHp / me.maxShieldHp < 0.35 && me.shieldHp > 0)
+  if (me.guard || lowShield || me.shieldBroken) {
     for (const side of [1, 2]) {
-      if (!(me.guard & side)) continue
+      if (me.guard && !(me.guard & side)) continue
       const a = side === 1 ? Math.PI : 0
+      const flicker = me.shieldBroken
+        ? (reduced ? 0.72 : 0.35 + 0.65 * Math.abs(Math.sin(t * 22)))
+        : lowShield && !me.guard
+          ? (reduced ? 0.55 : 0.35 + 0.5 * Math.abs(Math.sin(t * 14)))
+          : 1
+      ctx.save()
+      ctx.globalAlpha = flicker
       ctx.beginPath()
-      ctx.arc(0, 0, 30, a - .47, a + .47)
-      line(ctx, ally, 3)
+      ctx.arc(0, 0, me.guard ? 28 : 30, a - .49, a + .49)
+      line(ctx, me.shieldBroken ? foe : (lowShield && !me.guard ? alert : ally), me.guard ? 3.2 : 2)
+      ctx.restore()
     }
   }
   const res = reticleResourceState(me, arsenal, simTime)
@@ -158,8 +167,25 @@ function brackets(ctx, size, acquisition, blocked, inRange = true, isAce = false
   line(ctx, isAce ? alert : blocked ? ally : inRange ? foe : alert, 2.15)
 }
 
-function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
-  const { p, spot, enemy, locked, distance } = pin
+function ultDiamond(ctx, x, y, size, t, reduced) {
+  const pulse = reduced ? 1 : 0.85 + 0.28 * Math.sin(t * 26)
+  const r = size * pulse
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(Math.PI / 4)
+  ctx.beginPath()
+  ctx.rect(-r, -r, r * 2, r * 2)
+  line(ctx, alert, 2.2)
+  ctx.beginPath()
+  ctx.rect(-r * 0.56, -r * 0.56, r * 1.12, r * 1.12)
+  ctx.strokeStyle = ally
+  ctx.lineWidth = 1.4
+  ctx.stroke()
+  ctx.restore()
+}
+
+function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage, t = 0, reduced = false) {
+  const { p, spot, enemy, locked, distance, ultLock } = pin
   const isAce = Boolean(enemy && (p.ace || p.bounty || (p.streak ?? 0) >= 3))
   const length = arsenal[weapon]?.range ?? 0
   const inRange = !length || distance <= length
@@ -168,6 +194,9 @@ function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
   ctx.save()
   ctx.translate(spot.x, spot.y)
   ctx.scale(scale, scale)
+  if (ultLock) {
+    ultDiamond(ctx, 0, 0, clamp(radius * 0.72, 16, 36), t, reduced)
+  }
   if (locked) {
     brackets(ctx, radius, acquire, p.shield > 0, inRange, isAce)
     if (!compact && radius < cy * .36 / scale && spot.y < cy * 1.55) {
@@ -185,24 +214,38 @@ function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
   ctx.globalAlpha = locked ? 1 : clamp(1.45 - distance / 115, .4, 1) * (enemy ? 1 : .86)
   if (headY > Math.min(66 * scale, cy * .29) && headY < cy * 2 - 48 * scale) {
     if (!crowded) taken.push([spot.x, headY])
-    if (isAce && !crowded) drawAceCrown(ctx, 0, y - 22, locked ? 12 : 9.5, alert)
-    if (name) text(ctx, p.name, 0, y - 9, locked ? 14 : 12, isAce ? alert : white, locked ? 108 : 76)
+    if (isAce && !crowded) drawAceCrown(ctx, 0, y - 28, locked ? 12 : 9.5, alert)
+    if (name) text(ctx, p.name, 0, y - 14, locked ? 14 : 12, isAce ? alert : white, locked ? 108 : 76)
     if (!crowded && (enemy || p.hp < p.maxHp)) {
+      // Overwatch-style Enemy Overhead Cyan Shield HP Bar stacked cleanly ABOVE HP bar.
+      if (p.maxShieldHp > 0) {
+        const sBroken = Boolean(p.shieldBroken) || (p.shieldHp ?? 0) <= 0
+        const sLow = !sBroken && (p.shieldHp / p.maxShieldHp) < 0.35
+        const sy = y - 5.5
+        ctx.fillStyle = ink
+        ctx.fillRect(-width / 2 - 1, sy, width + 2, 4.2)
+        if (sBroken) {
+          const flash = reduced ? 0.8 : 0.35 + 0.65 * Math.abs(Math.sin(t * 22))
+          ctx.fillStyle = `rgba(255,98,85,${flash.toFixed(2)})`
+          ctx.fillRect(-width / 2, sy + 0.8, width, 2.6)
+        } else {
+          const sFrac = clamp((p.shieldHp ?? p.maxShieldHp) / p.maxShieldHp, 0, 1)
+          const sAlpha = sLow && !reduced ? 0.55 + 0.45 * Math.abs(Math.sin(t * 14)) : 1
+          ctx.save()
+          ctx.globalAlpha *= sAlpha
+          ctx.fillStyle = p.shield > 0 || p.guard ? '#9efaff' : ally
+          ctx.fillRect(-width / 2, sy + 0.8, width * sFrac, 2.6)
+          ctx.restore()
+        }
+      }
       ctx.fillStyle = ink
-      ctx.fillRect(-width / 2 - 1, y, width + 2, 6)
+      ctx.fillRect(-width / 2 - 1, y, width + 2, 5.8)
       if (damage > 0) {
         ctx.fillStyle = white
-        ctx.fillRect(-width / 2, y + 1, width * clamp((p.hp + damage) / p.maxHp, 0, 1), 3.5)
+        ctx.fillRect(-width / 2, y + 1, width * clamp((p.hp + damage) / p.maxHp, 0, 1), 3.6)
       }
       ctx.fillStyle = color
-      ctx.fillRect(-width / 2, y + 1, width * clamp(p.hp / p.maxHp, 0, 1), 3.5)
-      if (p.shield > 0 || p.guard) {
-        ctx.fillStyle = ally
-        ctx.fillRect(-width / 2, y + 5, width, 1.6)
-      } else if (p.maxShieldHp > 0 && p.shieldHp > 0) {
-        ctx.fillStyle = ally
-        ctx.fillRect(-width / 2, y + 5, width * clamp(p.shieldHp / p.maxShieldHp, 0, 1), 1.6)
-      }
+      ctx.fillRect(-width / 2, y + 1, width * clamp(p.hp / p.maxHp, 0, 1), 3.6)
     }
     ctx.beginPath()
     ctx.moveTo(-5, y + 8)
@@ -331,6 +374,8 @@ export function targeting() {
     }
 
     peripheral(ctx, strikes.incoming, camera, w, h, t, reduced)
+    const ultCharging = Boolean(me.ultWindup > 0 || (t - strikes.ultChargeAt >= 0 && t - strikes.ultChargeAt < 0.45))
+    const meFwdX = Math.sin(me.yaw || 0), meFwdZ = -Math.cos(me.yaw || 0)
     const raw = []
     const muzzle = center(me)
     const maxTagRange = scoped ? SNIPER_SCOPED_RANGE : 120
@@ -345,7 +390,14 @@ export function targeting() {
       const spot = project(middle, camera, w, h)
       if (!spot.inside) continue
       const locked = enemy && p.id === me.target && !p.invuln
-      raw.push({ p, distance, enemy, spot, middle, locked })
+      let ultLock = false
+      if (ultCharging && enemy && !p.invuln && distance <= 90) {
+        const dx = p.x - me.x, dz = p.z - me.z
+        const hd = Math.hypot(dx, dz) || 1
+        // 68° forward cone => half-angle 34° => cos(34°) ≈ 0.829
+        if ((dx * meFwdX + dz * meFwdZ) / hd >= 0.829) ultLock = true
+      }
+      raw.push({ p, distance, enemy, spot, middle, locked, ultLock })
     }
     const priority = p => Math.hypot(p.spot.x - cx, p.spot.y - cy) + p.distance
     raw.sort((a, b) => b.locked - a.locked || b.enemy - a.enemy || priority(a) - priority(b))
@@ -368,7 +420,7 @@ export function targeting() {
     for (const pin of pins) {
       const n = strikes.numbers.get(pin.p.id)
       const tail = n && !reduced ? n.amount * clamp(1 - (t - n.t) * 3, 0, 1) : 0
-      tag(ctx, pin, taken, cy, scale, compact, reduced ? 0 : acquisition, me.weapon, tail)
+      tag(ctx, pin, taken, cy, scale, compact, reduced ? 0 : acquisition, me.weapon, tail, t, reduced)
     }
     let pointPulse = 0
     for (const [id, ping] of pings) {

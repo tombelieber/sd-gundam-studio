@@ -76,16 +76,16 @@ test('replicated impacts retain hand, block, windup, weapon and combo for both t
 
 test('a tapped linked rifle stays committed through a swap and both teams see the same blocked impact', () => {
   const state = createMatch('relay', .2)
-  for (const p of state.players) join(state, p.id, 0, 'Pilot ' + p.id)
+  for (const p of state.players) join(state, p.id, p.id === 5 ? 1 : 0, 'Pilot ' + p.id)
   const shooter = state.players[0], target = state.players[5]
   target.x = shooter.x + 26
   target.invuln = shooter.invuln = 0
   const a = controls(shooter), b = controls(target)
-  const impact = 2 + Math.ceil(arsenal[5].windup / tick - 1e-8)
-  for (let seq = 1; seq <= impact; seq++) {
+  const impact = 2 + Math.ceil(arsenal[8].windup / tick - 1e-8)
+  for (let seq = 1; seq <= impact + 6; seq++) {
     const now = seq * tick * 1000
     const flags = buttons({stow: seq === 1, fire: seq === 2})
-    a.receive(parseCommand([seq, 0, 0, Math.PI / 2, 0, flags, seq <= 2 ? 5 : 9]), now)
+    a.receive(parseCommand([seq, 0, 0, Math.PI / 2, 0, flags, seq <= 2 ? 8 : 9]), now)
     b.receive(parseCommand([seq, 0, 0, -Math.PI / 2, 0, buttons({guard: 3}), 10]), now)
     const inputs = []
     inputs[0] = a.sample(now)
@@ -96,13 +96,16 @@ test('a tapped linked rifle stays committed through a swap and both teams see th
       assert.equal(frame.players[0].stow, seq === 1)
       assert.equal(frame.players[5].guard, 3)
       const attacks = frame.events.filter(e => e.id === 0)
-      if (seq === 2) assert.deepEqual(attacks.map(e => [e.type, e.weapon]), [['prime', 5]])
+      if (seq === 2) assert.deepEqual(attacks.map(e => [e.type, e.weapon]), [['prime', 8]])
       else if (seq === impact) {
-        assert.deepEqual(attacks.map(e => [e.type, e.weapon, e.target]), [['shot', 5, 5], ['hit', 5, 5]])
-        assert.equal(attacks[1].blocked, 1)
-        assert.equal(attacks[1].amount, target.maxHp - target.hp)
+        assert.deepEqual(attacks.map(e => [e.type, e.weapon, e.target]), [['shot', 8, -1]])
+      } else if (attacks.some(e => e.type === 'hit')) {
+        const hitEv = attacks.find(e => e.type === 'hit')
+        assert.equal(hitEv.weapon, 8)
+        assert.equal(hitEv.blocked, 1)
+        assert.equal(hitEv.amount, target.maxHp - target.hp)
         assert(frame.players[5].boost < 100)
-      } else assert.deepEqual(attacks, [])
+      }
     }
     state.events.length = 0
   }

@@ -101,7 +101,7 @@ test('an old client gets the reload message before assignment and releases its h
 
 test('invalid hand bits or a weapon outside the loadout cannot enter the simulation', async t => {
   const {open, shards} = harness(t)
-  for (const [bits, weapon] of [[2048, 1], [64, 11], [128, 9.5], [256, 0]]) {
+  for (const [bits, weapon] of [[65536, 1], [64, 11], [128, 9.5], [256, 0]]) {
     const s = await open('relay')
     s.hello()
     s.input([1, 0, 0, 0, 0, bits, weapon])

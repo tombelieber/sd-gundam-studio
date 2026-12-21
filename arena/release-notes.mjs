@@ -11,8 +11,8 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-combat-2-dragoon-swarm-shields-smooth',
-    version: 'v1.19',
+    id: '2026-12-21-dual-mode-wings-of-light-ult',
+    version: 'v1.20',
     date: '2026-12-21',
     category: 'combat',
     featured: true,
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: '3+3 Dual Forms, Wings of Light (R), True Manual Aim & 3-Wave Full Burst Ult',
+      'zh-HK': '3+3 雙形態光之翼（R）· 取消硬自瞄 · 三波全彈齊射大絕 · 職業重做與敵盾條',
+      'zh-TW': '3+3 雙形態光之翼（R）· 取消硬自瞄 · 三波全彈齊射大絕 · 職業重做與敵盾條',
+      'zh-CN': '3+3 双形态光之翼（R）· 取消硬自瞄 · 三波全弹齐射大绝 · 职业重做与敌盾条',
+      ja: '3+3二形態「光の翼」(R)・手動エイム化・3波フルバースト・ロール刷新&敵シールドバー',
+      ko: '3+3 이중 폼 빛의 날개(R) · 수동 에임 전환 · 3연파 풀 버스트 · 역할군 개편 & 적 실드 바',
+      th: 'ฟอร์มคู่ 3+3 ปีกแห่งแสง (R) · เล็งเองเต็มตัว · อัลติ 3 ระลอก · บทบาทใหม่และหลอดโล่ศัตรู'
+    },
+    summary: {
+      en: 'Weapon banks are streamlined into two crisp 3-slot forms: spawn in Heavy Form (Core Cannon, Linked Rifle hip-fire + 2×–16× scope, 8× remote pods), then tap R to detach all 8 sculpted pods and ignite real Wings of Light for +18% speed and close-combat combos. Hard auto-lock is removed on desktop, Q now instant-casts a dramatic 3-wave 360-damage Full Burst, Duelists gain SEED Overdrive, and enemies display live cyan shield HP bars.',
+      'zh-HK': '武裝精簡做清晰兩組「3+3」：預設重火遠距態（胸砲／合體長槍腰射＋開鏡／全 8 枚浮游砲），按 R 即展開真正立體光之翼與 8 枚浮游砲護衛陣（移速 +18%、回氣 +20%，切去雙刀／雙槍／磁軌砲）；PC 取消硬自瞄回歸純技術射擊，Q 一按瞬放三波 360 傷全彈齊射，強襲職業換上 SEED 覺醒（零假導彈），敵機頭頂即時顯示青色盾血條。',
+      'zh-TW': '武裝精簡為清晰的兩組「3+3」：預設重火遠距態（胸砲／合體長槍腰射＋開鏡／全 8 枚浮游砲），按 R 即展開立體光之翼與 8 枚浮游砲護衛陣（移速 +18%、回氣 +20%，切換為雙刀／雙槍／磁軌砲）；PC 移除硬自瞄回歸純技術射擊，Q 一鍵瞬發三波 360 傷全彈齊射，強襲職業改為 SEED 覺醒（無假飛彈），敵機頭頂即時顯示青色盾量條。',
+      'zh-CN': '武装精简为清晰的两组“3+3”：默认重火远距态（胸炮／合体长枪腰射＋开镜／全 8 枚浮游炮），按 R 即展开立体光之翼与 8 枚浮游炮护卫阵（移速 +18%、回气 +20%，切换为双刀／双枪／磁轨炮）；PC 移除硬自瞄回归纯技术射击，Q 一键瞬发三波 360 伤全弹齐射，强袭职业改为 SEED 觉醒（无假导弹），敌机头顶实时显示青色盾量条。',
+      ja: '武装バンクを分かりやすい「3+3」二形態に統合。初期は重装フォーム（胸部砲／連結ライフル腰撃ち＋狙撃／8基ポッド）。Rを押すと8基の立体ポッドが分離展開し、光の翼が点灯して機動+18%・近接フォームへ。PCの強制オートロックを廃止し、Qで即時発動3波360ダメージのフルバーストを実装。強襲ロールはSEED覚醒へ刷新し、敵頭上にもシールド耐久バーを表示します。',
+      ko: '무장 구성을 깔끔한 3+3 이중 폼으로 통합했습니다. 기본은 중화기 폼(흉부포 / 합체 라이플 지향사격+조준경 / 8기 포드)이며, R을 누르면 실제 8기 포드가 전개되고 빛의 날개가 점등되어 이동속도 +18% 근접 폼으로 전환됩니다. PC 하드 오토록을 제거하고, Q 즉시 시전 3연파 360 데미지 풀 버스트, 강습 SEED 각성, 적 상단 실드 게이지를 추가했습니다.',
+      th: 'ปรับช่องอาวุธเป็น 2 ฟอร์ม 3+3 สุดกระชับ เริ่มในโหมดยิงหนัก (ปืนอก / ไรเฟิลคู่ยิงปกติ+สโคป / พอด 8 ตัว) กด R เพื่อปล่อยพอดทั้ง 8 ตัวและเปิดปีกแห่งแสงเพิ่มความเร็ว +18% เข้าสู่โหมดประชิด ยกเลิกล็อกเป้าอัตโนมัติบน PC, กด Q ยิงอัลติ 3 ระลอก 360 ดาเมจทันที, สายจู่โจมเปลี่ยนเป็น SEED ตื่นตัว และเพิ่มแถบโล่สีฟ้าเหนือหัวศัตรู'
+    },
+    highlights: {
+      en: [
+        '3+3 Dual Forms with real Wings of Light (R): Bank 0 (default Heavy) pairs Core Cannon, Linked Heavy Rifle (LMB hip-fire / RMB instant 2×–16× scope), and 8× remote pods (LMB Follow / RMB Swarm 8×). Press R to flare all 8 sculpted pods outward and ignite full luminous Wings of Light (+18% speed, +20% boost regen) with Dual Blades (LMB 3-hit combo / RMB Dash Heavy Slash), Twin Rifles (RMB Twin Salvo), and Paired Railguns.',
+        'True manual aim (zero hard auto-lock): PC mouse aim is now pure player skill with zero camera snapping. Mobile/touch adds subtle non-sticky close-proximity aim assist, plus CoD-style tap-active-slot quick-fire alongside compact ALT, G, and Q controls.',
+        'Instant-cast Q Full Burst (3 waves · 360 dmg): press Q at 100% charge without swapping weapons. Gains 0.40s Super-Armor windup (40% damage reduction), golden vignette, pulsing multi-target lock diamonds, and unleashes 3 straight 13-beam waves (1.5× shield break).',
+        'Updated roles & overhead enemy shield bars: Duelist trades tracking missiles for SEED Overdrive (2× boost regen, 1.25× fire rate, 5s on G), Strategist restores HP + 50% Shield HP, and every enemy now displays a live cyan shield HP bar with red broken flash.'
+      ],
+      'zh-HK': [
+        '3+3 雙形態與真正立體光之翼（R）：預設重火態（胸砲／合體長槍腰射＋開鏡／浮游砲齊射＋8×纏身）；按 R 即分離 8 枚浮游砲並點亮原裝立體光之翼（移速 +18%、回氣 +20%），切換為雙刀（連斬＋突進重斬）、雙槍（雙槍齊射）及磁軌砲。',
+        '零硬自瞄回歸純技術對決：PC 徹底取消自動轉鏡頭鎖死；手機加入貼心近距弱輔助（唔黏死），並升級為點按當前武裝即開火＋獨立 ALT／G／Q 觸控鍵。',
+        'Q 鍵瞬放三波 HiMAT 全彈齊射（360 傷）：唔使切走當前武器，按 Q 即進入 0.40s 霸體蓄力（40% 減傷＋金色暗角＋多目標鎖框），連轟 3 波 13 道直線光束（1.5× 破盾）。',
+        '職業重做與敵方盾血條：強襲（Duelist）刪走假導彈改用 SEED 覺醒（G 鍵 5 秒雙倍回氣＋加速射速），支援（Strategist）同步回復 50% 盾血；所有敵機頭頂即時顯示青色獨立盾血條。'
+      ],
+      'zh-TW': [
+        '3+3 雙形態與立體光之翼（R）：預設重火態（胸砲／合體長槍腰射＋開鏡／浮游砲齊射＋8×包圍）；按 R 即分離 8 枚浮游砲並點亮原裝立體光之翼（移速 +18%、回氣 +20%），切換為雙刀（連斬＋突進重斬）、雙槍（雙槍齊射）及磁軌砲。',
+        '無硬自瞄回歸純技術對決：PC 徹底取消自動轉鏡頭鎖定；手機加入溫和近距弱輔助（不會卡死），並支援點按當前武裝立即開火與獨立 ALT／G／Q 觸控鍵。',
+        'Q 鍵瞬發三波 HiMAT 全彈齊射（360 傷）：免切換武器，按 Q 即進入 0.40s 霸體蓄力（40% 減傷＋金色暗角＋多目標鎖框），連轟 3 波 13 道直線光束（1.5× 破盾）。',
+        '職業重做與敵方盾量條：強襲（Duelist）移除假飛彈改用 SEED 覺醒（G 鍵 5 秒雙倍回氣＋加速射速），支援（Strategist）同步回復 50% 盾量；所有敵機頭頂即時顯示青色獨立盾量條。'
+      ],
+      'zh-CN': [
+        '3+3 双形态与立体光之翼（R）：默认重火态（胸炮／合体长枪腰射＋开镜／浮游炮齐射＋8×包围）；按 R 即分离 8 枚浮游炮并点亮原装立体光之翼（移速 +18%、回气 +20%），切换为双刀（连斩＋突进重斩）、双枪（双枪齐射）及磁轨炮。',
+        '无硬自瞄回归纯技术对决：PC 彻底取消自动转镜头锁定；手机加入温和近距弱辅助（不会粘死），并支持点按当前武装立即开火与独立 ALT／G／Q 触控键。',
+        'Q 键瞬发三波 HiMAT 全弹齐射（360 伤）：免切换武器，按 Q 即进入 0.40s 霸体蓄力（40% 减伤＋金色暗角＋多目标锁框），连轰 3 波 13 道直线光束（1.5× 破盾）。',
+        '职业重做与敌方盾量条：强袭（Duelist）移除假导弹改用 SEED 觉醒（G 键 5 秒双倍回气＋加速射速），支援（Strategist）同步回复 50% 盾量；所有敌机头顶实时显示青色独立盾量条。'
+      ],
+      ja: [
+        '3+3二形態＆本物の「光の翼」(R)：初期は重装（胸部砲／連結ライフル腰撃ち＋狙撃／8基ポッド）。Rで8基の立体ポッド分離＋光の翼展開（速度+18%・ブースト回復+20%）し双剣／二丁／レールガンへ。',
+        '強制オートロック廃止：PCはカメラ追尾ゼロの完全手動エイム。モバイルには控えめな近接アシストと、選択中スロット再タップ速射＋ALT/G/Qボタンを追加。',
+        'Q即時発動・3波フルバースト（計360ダメ）：武器切替不要で0.40秒アーマー溜め（40%軽減＋黄金演出＋複数ロック枠）後、3波13門の直線斉射。',
+        'ロール刷新＆敵頭上シールドバー：強襲はSEED覚醒（G・5秒ブースト2×＆連射1.25×）、支援はHP＋シールド50%回復、全敵機に青色シールドバーを表示。'
+      ],
+      ko: [
+        '3+3 이중 폼 & 실제 빛의 날개(R): 기본 중화기(흉부포 / 합체 라이플 / 8기 포드). R로 8기 포드 전개 및 빛의 날개 점등(속도 +18%, 부스트 회복 +20%)과 함께 쌍검/쌍권총/레일건으로 전환.',
+        '하드 오토록 제거: PC는 카메라 자동 고정 없는 순수 수동 에임. 모바일은 비고정 근접 에임 어시스트와 활성 슬롯 재탭 빠른 발사, ALT/G/Q 버튼을 지원.',
+        'Q 즉시 시전 3연파 풀 버스트(총 360 피해): 무기 변경 없이 0.40초 슈퍼아머 차징(40% 경감 + 황금 연출 + 다중 록온) 후 3연파 13문 직선 일제사격.',
+        '역할군 개편 & 적 실드 바: 강습은 SEED 각성(G·5초 부스트 2×/연사 1.25×), 지원은 HP+실드 50% 회복, 모든 적 상단에 시안 실드 게이지 표시.'
+      ],
+      th: [
+        'ฟอร์มคู่ 3+3 และปีกแห่งแสงของจริง (R): เริ่มในโหมดยิงหนัก (ปืนอก / ไรเฟิลคู่ / พอด 8 ตัว) กด R ปล่อยพอด 8 ตัวและเปิดปีกแห่งแสง (เร็ว +18%, บูสต์ +20%) เข้าสู่ดาบคู่/ปืนคู่/เรลกัน',
+        'ยกเลิกล็อกเป้าอัตโนมัติ: PC เล็งเองเต็มตัวไม่ดึงกล้อง มือถือเพิ่มช่วยเล็งระยะใกล้แบบไม่ล็อกตาย แตะช่องอาวุธซ้ำเพื่อยิงทันที พร้อมปุ่ม ALT, G และ Q',
+        'อัลติ Q ยิงทันที 3 ระลอก (360 ดาเมจ): ชาร์จเกราะ 0.40 วิ (ลดดาเมจ 40% + ขอบทอง + กรอบล็อกหลายเป้า) แล้วยิงลำแสงตรง 13 เส้น 3 ระลอก',
+        'บทบาทใหม่และหลอดโล่ศัตรู: สายจู่โจมเปลี่ยนเป็น SEED ตื่นตัว (G 5 วิ บูสต์ 2×/ยิงเร็ว 1.25×), สนับสนุนฟื้น HP+โล่ 50% และแสดงหลอดโล่สีฟ้าเหนือศัตรูทุกตัว'
+      ]
+    },
+    tip: {
+      en: { keys: ['R', '1–3', 'G', 'Q'], text: 'Press R to ignite Wings of Light (+18% speed) and switch to close-combat weapons; press G for your Role Skill and Q at 100% for an instant 3-wave Full Burst.' },
+      'zh-HK': { keys: ['R', '1–3', 'G', 'Q'], text: '按 R 展開光之翼切換近戰態（移速 +18%）；1–3 切組內武裝；G 瞬放職業技；滿 100% 按 Q 瞬放三波全彈齊射！' },
+      'zh-TW': { keys: ['R', '1–3', 'G', 'Q'], text: '按 R 展開光之翼切換近戰態（移速 +18%）；1–3 切換組內武裝；G 瞬發職業技；滿 100% 按 Q 瞬發三波全彈齊射！' },
+      'zh-CN': { keys: ['R', '1–3', 'G', 'Q'], text: '按 R 展开光之翼切换近战态（移速 +18%）；1–3 切换组内武装；G 瞬发职业技；满 100% 按 Q 瞬发三波全弹齐射！' },
+      ja: { keys: ['R', '1–3', 'G', 'Q'], text: 'Rで光の翼展開＆近接切替（速度+18%）、1–3で武装選択、Gでロールスキル、100%でQ即時フルバースト！' },
+      ko: { keys: ['R', '1–3', 'G', 'Q'], text: 'R로 빛의 날개 전개 및 근접 전환(속도+18%), 1–3 무기 선택, G 역할 스킬, 100%에서 Q 즉시 풀 버스트!' },
+      th: { keys: ['R', '1–3', 'G', 'Q'], text: 'กด R เปิดปีกแห่งแสงสลับโหมดประชิด (เร็ว+18%), 1–3 เลือกอาวุธ, G ใช้สกิล และเต็ม 100% กด Q ยิงอัลติทันที!' }
+    }
+  },
+  {
+    id: '2026-12-21-combat-2-dragoon-swarm-shields-smooth',
+    version: 'v1.19',
+    date: '2026-12-21',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: 'Combat 2.0: 8-Pod Remote Swarm, Active Shields, Back-Attack Crits & Smoother Frames',

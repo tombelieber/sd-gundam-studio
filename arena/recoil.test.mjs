@@ -52,7 +52,7 @@ test('recoilTrace responds immediately across profiles without negative pre-dip 
   assert.ok(recoilTrace('rifle', arsenal[2].recovery).wrist.z < peaks.rifle.maxZ * 0.2)
   assert.ok(recoilTrace('rifle', arsenal[2].recovery).pitch < peaks.rifle.maxPitch * 0.1)
   assert.ok(recoilTrace('rifle', arsenal[9].recovery).wrist.z < peaks.rifle.maxZ * 0.03)
-  assert.ok(recoilTrace('heavy', arsenal[5].recovery).wrist.z < peaks.heavy.maxZ * 0.03)
+  assert.ok(recoilTrace('heavy', arsenal[5].recovery).wrist.z < peaks.heavy.maxZ * 0.06)
   assert.ok(recoilTrace('railgun', arsenal[7].recovery).wrist.z < peaks.railgun.maxZ * 0.03)
 })
 

@@ -14,8 +14,8 @@ const names = [null, ['DUAL BLADES', '雙刀'], ['TWIN RIFLES', '雙槍'], null,
 const shortNames = [null, ['BLADES', '雙劍'], ['RIFLES', '步槍'], null, ['BURST', '全彈'],
   ['LINKED', '長槍'], ['DRAGOON', '龍騎兵'], ['RAILGUN', '腰砲'],
   ['CORE', '胸炮'], ['R-RIFLE', '右槍'], ['L-RIFLE', '左槍']]
-const roles = [['WING SALVO', '追蹤齊射'], ['BARRIER FIELD', '護盾力場'], ['REPAIR PULSE', '修復脈衝']]
-const shortRoles = [['SALVO', '追蹤'], ['BARRIER', '力場'], ['REPAIR', '修復']]
+const roles = [['SEED OVERDRIVE', 'SEED 覺醒'], ['BARRIER FIELD', '護盾力場'], ['REPAIR PULSE', '修復脈衝']]
+const shortRoles = [['OVERDRIVE', '覺醒'], ['BARRIER', '力場'], ['REPAIR', '修復']]
 const hands = [null, ['LEFT', '左'], ['RIGHT', '右'], ['BOTH', '雙臂']]
 const shapes = [
   '',
@@ -174,13 +174,13 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
 
   // Bottom [Q] Full Burst pill
   const code = resolveWeaponLang(zh)
-  const label = translate('FULL BURST', '全彈發射', code)
-  const pw = code !== 'en' ? 92 : 96
+  const label = translate('HiMAT FULL BURST', '全彈齊射', code)
+  const pw = code !== 'en' ? 98 : 114
   glass(g, -pw / 2, r + 9, pw, 20, 10,
-    ready ? 'rgba(12,42,64,0.82)' : 'rgba(8,22,36,0.58)',
-    ready ? 'rgba(93,232,255,0.72)' : 'rgba(255,255,255,0.2)', false)
+    ready ? 'rgba(12,42,64,0.86)' : 'rgba(8,22,36,0.58)',
+    ready ? 'rgba(255,216,108,0.88)' : 'rgba(255,255,255,0.2)', false)
   keyCap(g, -pw / 2 + 13, r + 19, 'Q', ready)
-  type(g, label, -pw / 2 + 26, r + 19.5, 11, ready ? white : frost, 'left', pw - 30)
+  type(g, label, -pw / 2 + 26, r + 19.5, 10.5, ready ? '#fff4cc' : frost, 'left', pw - 30, ready)
   g.restore()
 }
 
@@ -192,7 +192,7 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
   const ultReady = id === 4 && p.sp >= 100
   const accent = id === 4 ? gold : active ? gold : blue
   const tint = !funded ? 'rgba(182,208,224,0.55)' : id === 4 ? gold : white
-  const x = -278 + index * 70, y = -62, w = 62, h = 44, slant = 10
+  const x = -222 + index * 74, y = -62, w = 66, h = 44, slant = 10
   const pulse = ultReady ? (reduced ? 0.92 : 0.65 + 0.35 * Math.sin(t * 5)) : 1
   const fill = active
     ? (id === 4 ? 'rgba(255,212,100,0.34)' : 'rgba(255,212,100,0.22)')
@@ -242,15 +242,50 @@ function shieldCard(g, p, opts, zh) {
   type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 84)
 }
 
-function snipeBadge(g, zh, t = 0, reduced = false) {
+function roleSkillCard(g, p, zh, t = 0, reduced = false) {
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const cd = Math.max(0, Number(p.skill) || 0)
+  const maxCd = cooldowns[p.role] || 10
+  const od = Math.max(0, Number(p.overdrive) || 0) > 0
+  const ready = cd <= 0
+  const x = -146, y = -126, w = 66, h = 40
+  const fill = od
+    ? 'rgba(24,126,158,0.44)'
+    : ready
+      ? 'rgba(12,56,82,0.42)'
+      : 'rgba(8,22,36,0.52)'
+  const pulse = od ? (reduced ? 0.9 : 0.65 + 0.35 * Math.sin(t * 9)) : 1
+  const rim = od
+    ? `rgba(255,216,108,${(0.65 + 0.3 * pulse).toFixed(2)})`
+    : ready
+      ? 'rgba(110,238,255,0.82)'
+      : 'rgba(255,255,255,0.2)'
+  skewCard(g, x, y, w, h, 10, fill, rim, od || ready ? 1.8 : 1.1, od ? gold : ready ? blue : null)
+  keyCap(g, x + w / 2, y - 2, 'G', ready || od)
+  glyph(g, p.role ? 10 + p.role : 3, x + w / 2, y + 17, 20, od ? gold : ready ? white : frost)
+  const label = od ? tr('ACTIVE', '啟動中') : ready ? shortLabel(3, p.role, code) : Math.ceil(cd) + 's'
+  type(g, label, x + w / 2, y + 32, 9.5, od ? '#fff2be' : ready ? '#d4f7ff' : frost, 'center', 56, od)
+  hairBar(g, x + 6, y + h - 5, w - 12, 2.2, od ? Math.min(1, p.overdrive / 5) : 1 - cd / maxCd, od ? gold : blue, 'rgba(255,255,255,0.14)', od)
+}
+
+function altHintBadge(g, weapon, zh, t = 0, reduced = false) {
   if (!g.beginPath) return
+  const map = {
+    5: ['SNIPE · 16×', '狙擊鏡 16×'],
+    6: ['SWARM 8×', '龍騎兵包圍 8×'],
+    1: ['DASH SLASH', '突進重斬'],
+    2: ['TWIN SALVO', '雙槍齊射']
+  }
+  const pair = map[weapon]
+  if (!pair) return
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const pulse = reduced ? 0.7 : 0.55 + 0.45 * Math.sin(t * 3.8)
-  const w = code !== 'en' ? 136 : 138
+  const w = code !== 'en' ? 140 : 142
   const h = 28
-  const x = -346
-  const y = -114
+  const x = -414
+  const y = -118
   g.save()
   glass(g, x, y, w, h, 14, 'rgba(8,24,42,0.72)', `rgba(95,240,255,${(0.45 + 0.35 * pulse).toFixed(3)})`, false)
   // Miniature mouse icon with glowing right-click button
@@ -272,54 +307,59 @@ function snipeBadge(g, zh, t = 0, reduced = false) {
   g.strokeStyle = 'rgba(210,242,255,0.55)'
   g.lineWidth = 0.9
   g.stroke()
-  // Keycap + readable action label
   keyCap(g, x + 41, y + 14, tr('RMB', '右鍵'), true)
-  type(g, tr('SNIPE · 16×', '狙擊鏡 16×'), x + 60, y + 14.5, 11, '#f4fcff', 'left', w - 64, true)
+  type(g, tr(pair[0], pair[1]), x + 60, y + 14.5, 10.5, '#f4fcff', 'left', w - 64, true)
   g.restore()
 }
 
 export function weapons(g, p, zh, opts, t = 0) {
   const pick = selection(p, opts, zh)
   const { id, cost, available, bank } = pick
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
   const guarded = p.guard === 3
   const ammo = cost && !guarded
-  const x = -346
 
-  // Persistent Liquid Glass RMB Snipe indicator whenever Weapon 5 is equipped (unscoped)
-  if (pick.selected === 5 && !p.stow && !p.guard && !(opts?.scope?.open > 0.35)) {
-    snipeBadge(g, zh, t, !!opts?.reduced)
+  // Contextual Liquid Glass RMB alt-fire indicator (W5 Scope / W6 Swarm / W1 Dash / W2 Salvo)
+  if (!p.stow && !p.guard && !(opts?.scope?.open > 0.35)) {
+    altHintBadge(g, pick.selected, zh, t, !!opts?.reduced)
   }
 
   // Big floating Marvel Rivals / Overwatch ammo readout above the weapon cards
   if (ammo) {
-    type(g, String(p.ammo), -134, -108, 36, available ? white : '#ffab72', 'right', 64, true)
-    type(g, '/ 12', -98, -104, 16, 'rgba(220,238,248,0.8)', 'right', 36)
-    // Segmented ammo cells under 12 / 12
+    type(g, String(p.ammo), -204, -108, 34, available ? white : '#ffab72', 'right', 64, true)
+    type(g, '/ 12', -168, -104, 15, 'rgba(220,238,248,0.8)', 'right', 36)
     const cells = 6, filled = Math.ceil((p.ammo / 12) * cells)
     for (let i = 0; i < cells; i++) {
-      skewCard(g, -188 + i * 15, -88, 11, 5, 3,
+      skewCard(g, -258 + i * 15, -88, 11, 5, 3,
         i < filled ? (available ? white : '#ffab72') : 'rgba(255,255,255,0.18)', null, 0)
     }
   } else {
     const reading = guarded ? Math.floor(p.boost) + '%' : status(p, id, zh)
-    type(g, reading, -98, -104, 26, id === 4 ? gold : white, 'right', 110, true)
+    type(g, reading, -168, -104, 24, id === 4 ? gold : white, 'right', 110, true)
   }
 
-  // Dedicated [F] Shield Toggle card stacked cleanly above-right
+  // Dedicated [G] Role Skill card + [F] Shield Toggle card stacked cleanly above-right
+  roleSkillCard(g, p, zh, t, !!opts?.reduced)
   shieldCard(g, p, opts, zh)
 
-  // Compact [R] Loadout Bank Switcher (換裝 A/B/C) on the left edge of the 4 cards
-  const bx = x, by = -62, bw = 56, bh = 44, slant = 10
-  skewCard(g, bx, by, bw, bh, slant, 'rgba(8,22,36,0.48)', 'rgba(93,232,255,0.34)', 1.1)
-  keyCap(g, bx + bw / 2, by - 2, 'R', false)
-  type(g, 'ABC'[bank], bx + bw / 2, by + 20, 17, white, 'center', 36, true)
-  for (let i = 0; i < 3; i++) {
-    hairBar(g, bx + 9 + i * 13, by + bh - 8, 9, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
+  // Compact [R] Dual-Mode Switcher (Bank 0 Heavy / Bank 1 光之翼 Close Combat)
+  const wol = bank === 1
+  const bx = -296, by = -62, bw = 64, bh = 44, slant = 10
+  skewCard(g, bx, by, bw, bh, slant,
+    wol ? 'rgba(18,128,210,0.48)' : 'rgba(8,22,36,0.48)',
+    wol ? 'rgba(98,236,255,0.94)' : 'rgba(93,232,255,0.34)',
+    wol ? 1.9 : 1.1,
+    wol ? blue : null)
+  keyCap(g, bx + bw / 2, by - 2, 'R', wol)
+  type(g, wol ? tr('WOL', '光之翼') : tr('HEAVY', '遠程'), bx + bw / 2, by + 20, wol ? 12 : 12.5, wol ? '#e8fbff' : white, 'center', 54, true)
+  for (let i = 0; i < 2; i++) {
+    hairBar(g, bx + 14 + i * 20, by + bh - 8, 14, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
   }
-  type(g, translate('BANK', '換裝', resolveWeaponLang(zh)), bx + bw / 2, by + bh + 11, 11, frost, 'center', 54)
+  type(g, wol ? tr('SPD +18%', '機動 +18%') : tr('MODE', '型態'), bx + bw / 2, by + bh + 11, 10, wol ? '#9ff2ff' : frost, 'center', 62)
 
-  // 4 slanted weapon cards with icons & readable names underneath
-  for (let i = 0; i < 4; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
+  // 3 weapon cards for the active bank (Bank 0: [8,5,6] / Bank 1: [1,2,7])
+  for (let i = 0; i < 3; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
 }
 
 // Above touch controls, leave the control strip to show the four slot icons.

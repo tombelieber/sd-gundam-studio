@@ -107,7 +107,7 @@ export function sortiePose(rig,asset){
     const shield=Math.max(panels.L,panels.R)
     const arrivalTime=data.pair&&(draw<1||active==='linked')?
       4.10+clamp((draw-.24)/.76,0,1)*(active==='linked'?1.96:.77):undefined
-    const f={id:active,guarding:!!guarding,cover:['','L','R','both'][guarding],panels,passive:passivePanels,passiveMask,shield,draw,phase:act?'attack':'ready',clip:act?.clip??data.clip,t:act?.time??data.ready,emote:null,emoteElapsed:0,emoting:0}
+    const f={id:active,guarding:!!guarding,cover:['','L','R','both'][guarding],panels,passive:passivePanels,passiveMask,shield,draw,mobilityMode:Boolean(p?.mobilityMode),pilotId:p?.id,phase:act?'attack':'ready',clip:act?.clip??data.clip,t:act?.time??data.ready,emote:null,emoteElapsed:0,emoting:0}
     if(guarding||shield>0){
       f.phase='guard';f.clip='Aegis';f.t=.74+.64*shield;f.arrivalTime=arrivalTime
       if(act&&(act.weapon===9||act.weapon===10)&&(studio||(!p.stow&&guarding===act.weapon-8)))f.counter=act.time

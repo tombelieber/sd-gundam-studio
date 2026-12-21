@@ -14,7 +14,9 @@ const CALLOUT_TEXT = {
   guardBreak: ['GUARD BREAK', '破盾暈眩', red],
   backCrit: ['BACK CRIT', '會心一擊', gold],
   stagger: ['STAGGER', '硬直震撼', amber],
-  aceBounty: ['ACE BOUNTY', '王牌懸賞', '#ffe072']
+  aceBounty: ['ACE BOUNTY', '王牌懸賞', '#ffe072'],
+  overdrive: ['SEED OVERDRIVE', 'SEED 覺醒', cyan],
+  modeShift: ['WINGS OF LIGHT', '光之翼啟動', cyan]
 }
 
 // Smooth rapid-fire reticle kick and C2 recovery within the authoritative 160 ms beat.
@@ -37,7 +39,7 @@ export function reticleBloom(attack, t, reduced) {
 // is never a hit. Refresh one damage total per target during a short salvo.
 export function feedback() {
   const incoming = new Map(), numbers = new Map(), kills = [], callouts = []
-  let attack, impact, prime, lockBrokenAt = -Infinity, punchAt = -Infinity
+  let attack, impact, prime, lockBrokenAt = -Infinity, punchAt = -Infinity, ultChargeAt = -Infinity, ultWaveAt = -Infinity
 
   function pushCallout(kind, t) {
     if (!CALLOUT_TEXT[kind]) return
@@ -55,6 +57,8 @@ export function feedback() {
     attack = impact = prime = null
     lockBrokenAt = -Infinity
     punchAt = -Infinity
+    ultChargeAt = -Infinity
+    ultWaveAt = -Infinity
   }
 
   function update(players, me, events, t) {
@@ -79,6 +83,18 @@ export function feedback() {
       }
       if (e.type === 'bounty' && e.id === me.id) {
         pushCallout('aceBounty', t)
+        punchAt = t
+      }
+      if (e.type === 'ultCharge' && e.id === me.id) {
+        ultChargeAt = t
+        punchAt = t
+      }
+      if (e.type === 'overdrive' && e.id === me.id) {
+        pushCallout('overdrive', t)
+        punchAt = t
+      }
+      if (e.type === 'burst' && e.id === me.id) {
+        ultWaveAt = t
         punchAt = t
       }
       if (e.type === 'shieldBreak' || e.type === 'guardBreak') {
@@ -169,7 +185,9 @@ export function feedback() {
     get impact() { return impact },
     get prime() { return prime },
     get lockBrokenAt() { return lockBrokenAt },
-    get punchAt() { return punchAt } }
+    get punchAt() { return punchAt },
+    get ultChargeAt() { return ultChargeAt },
+    get ultWaveAt() { return ultWaveAt } }
 }
 
 function stroke(g, color, width) {

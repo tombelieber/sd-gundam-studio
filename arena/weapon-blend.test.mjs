@@ -5,7 +5,8 @@ import { capture } from './articulation.mjs'
 import { arsenal } from './arsenal.mjs'
 import { gestures, contactTime } from './gesture.mjs'
 import { sortiePose } from './sortie-pose.mjs'
-import { weaponBlend } from './weapon-blend.mjs'
+import { weaponBlend, setRigCombatState } from './weapon-blend.mjs'
+import fs from 'node:fs'
 import { armTravel, gripWeight, transferGrip } from './weapon-blend-steps.mjs'
 
 test('opposite rifle is raised before the next shot at any presentation rate',()=>{
@@ -89,9 +90,7 @@ test('composed wrist and elbow take a bounded arc despite opposing parent rotati
 test('a combo advances from contact, with no linked split or premature discharge',()=>{
   const p={id:0,weapon:5},g=gestures()
   g.event({id:0,type:'prime',weapon:5},p,[p],false)
-  assert.equal(g.sample(p).act.commit,0)
-  g.tick(p,.1)
-  assert.equal(g.sample(p).act.commit,.5)
+  assert.equal(g.sample(p).act.commit,1)
   g.event({id:0,type:'shot',weapon:5},p,[p],false)
   assert.equal(g.sample(p).act.time,contactTime('link'))
   for(let i=0;i<31;i++){
@@ -239,4 +238,66 @@ test('waist railgun stays strictly straight (0 deg bend) and slides linearly thr
   blend.paint({...base,id:'waist',phase:'attack',clip:'Corona',t:2.5,commit:1},{weapon:7,key:'rails',clip:'Corona',contact:2.423,elapsed:.035,weight:1,commit:1},false)
   assert.ok(byName['Offset.R'].position.y>-1.15)
   assert.ok(byName['Offset.R'].quaternion.angleTo(new Quaternion())<1e-6)
+})
+
+test('mobilityMode deploys real Blender Veil/Plume bones, Swarm hides destroyed pods, and zero fake primitives exist',()=>{
+  const bones=[],byName={}
+  const add=(name,parent)=>{
+    const b=new Bone()
+    b.name=name
+    parent?.add(b)
+    bones.push(b)
+    byName[name]=b
+    return b
+  }
+  const body=add('ZGMF-X20A')
+  add('Helmet',body)
+  for(const side of ['L','R']){
+    const s=side==='L'?1:-1
+    const upper=add('Upper arm.'+side,body)
+    const elbow=add('Elbow.'+side,upper)
+    add('Wrist.'+side,elbow)
+    add('Set.'+side,elbow)
+    add('Bloom.'+side,elbow)
+    for(let i=0;i<4;i++){
+      const fan=add('Fan'+i+'.'+side,body)
+      add('Plume'+i+'.'+side,fan).position.set(s*2,-i,-2)
+      add('Veil'+i+'.'+side,fan).scale.set(0.001,0.001,0.001)
+    }
+  }
+  const studio={
+    paint(f){
+      for(const b of bones){
+        if(b.name.startsWith('Veil'))b.scale.set(f.id==='wings'?1:0.001,f.id==='wings'?1:0.001,f.id==='wings'?1:0.001)
+        if(b.name.startsWith('Plume'))b.scale.set(1,1,1)
+      }
+    },
+    reset(){}
+  }
+  setRigCombatState(null)
+  const blend=weaponBlend({bones,byName},{},studio)
+  const base={x:0,y:0,z:0,dx:0,dy:0,air:0,stride:0,clock:1,dt:1/60,panels:{L:0,R:0},shield:0,guarding:false,cover:'',draw:1,pilotId:0}
+  // Bank 1 mobilityMode with twin rifles: all 8 real Veil meshes ignite & all 8 real Plume bones detach outward.
+  blend.paint({...base,id:'twin',mobilityMode:true,phase:'ready',clip:'Crosslight',t:0},null,false)
+  for(let i=0;i<4;i++)for(const side of ['L','R']){
+    assert.ok(byName['Veil'+i+'.'+side].scale.x>0.9,`Veil${i}.${side} must ignite in mobilityMode`)
+    assert.ok(Math.abs(byName['Plume'+i+'.'+side].position.x)>2.5,`Plume${i}.${side} must detach in mobilityMode`)
+  }
+  // Swarm mode: live pod moves real Plume0.L to world coordinates, destroyed pod hides (scale <= 0.001).
+  setRigCombatState({
+    players:[{id:0,x:0,y:0,z:0},{id:1,x:0,y:0,z:20}],
+    dragoonPods:[
+      {owner:0,index:0,mode:1,hp:28,target:1,x:6,y:4,z:12},
+      {owner:0,index:4,mode:1,hp:0,target:1,x:-6,y:4,z:12}
+    ]
+  })
+  blend.paint({...base,id:'wings',mobilityMode:false,phase:'ready',clip:'Aurora',t:0},null,false)
+  assert.ok(Math.abs(byName['Plume0.L'].position.x-6)<1e-3,'Live swarm pod moves real Plume0.L to world pos')
+  assert.ok(byName['Plume0.R'].scale.x<=0.001,'Destroyed swarm pod hides real Plume0.R')
+  setRigCombatState(null)
+  // Anti-regression: zero fake procedural primitive wings/pods/bolts inside armament-optics.mjs.
+  const opticsSrc=fs.readFileSync(new URL('./armament-optics.mjs',import.meta.url),'utf8')
+  for(const banned of ['createWolGeo','createDragoonGeo','PlaneGeometry','OctahedronGeometry','ConeGeometry','CylinderGeometry']){
+    assert.equal(opticsSrc.includes(banned),false,`Fake primitive ${banned} must not exist in armament-optics.mjs`)
+  }
 })

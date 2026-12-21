@@ -152,11 +152,16 @@ export function hangar(options,paths,actions,analytics){
   function update(){
     const role=options.role
     const model=paths.rigs[role]?role:0
-    for(const [i,b] of buttons.entries())b.setAttribute('aria-pressed',String(role===i))
+    const roleNames=t(['Duelist','Vanguard','Strategist'],['強襲','重裝','支援'])
+    for(const [i,b] of buttons.entries()){
+      b.setAttribute('aria-pressed',String(role===i))
+      const span=b.querySelector('span')
+      if(span)span.textContent=roleNames[i]
+    }
     el('serial').textContent=['ZGMF-X20A'][0]
     el('unit').textContent=t('Strike Freedom','突擊自由高達')
-    const skills=t(['Tracking missiles','Barrier field','Repair pulse'],['追蹤彈齊射','範圍護盾','修復脈衝'])
-    const hints=t(['Chase targets','Protect allies','Heal allies'],['追擊敵機','保護隊友','修復隊友'])
+    const skills=t(['SEED Overdrive','Barrier field','Repair pulse'],['SEED 覺醒','範圍護盾','修復脈衝'])
+    const hints=t(['2× boost · 1.25× ROF (5s)','Protect allies','Heal HP + 50% Shield'],['推進 2× · 射速 1.25×（5秒）','保護隊友','修復 HP + 50% 護盾'])
     el('kit').innerHTML='<strong>'+[450,550,400][role]+' HP · '+[180,260,150][role]+' SHD</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
     const pilot=account.current()
     const signedIn=Boolean(pilot&&!pilot.guest)

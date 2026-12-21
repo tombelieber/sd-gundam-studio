@@ -149,19 +149,19 @@
   bottom: var(--bottom);
   transform: translateX(-50%);
   display: flex;
-  gap: 4px;
-  padding: 3px;
+  gap: 5px;
+  padding: 4px;
   border-radius: 16px;
-  background: linear-gradient(155deg, rgba(14,34,54,0.52), rgba(5,15,26,0.64));
-  border: 1px solid rgba(154,228,255,0.28);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 8px 22px rgba(0,8,20,0.34);
+  background: linear-gradient(155deg, rgba(14,34,54,0.56), rgba(5,15,26,0.68));
+  border: 1px solid rgba(154,228,255,0.32);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 22px rgba(0,8,20,0.36);
 }
 .pilot-controls .pilot-weapons button {
   position: relative;
   border-radius: 12px;
   border-color: rgba(180,232,255,0.24);
   background: rgba(255,255,255,0.06);
-  width: clamp(38px, 6.4vw, 48px);
+  width: clamp(44px, 8.2vw, 54px);
   height: 44px;
 }
 .pilot-weapons button > * { transform: none }
@@ -169,13 +169,22 @@
   position: absolute;
   left: 4px;
   top: 3px;
-  font-size: 10px;
+  font-size: 9.5px;
+  font-weight: 850;
 }
-.pilot-weapons :is([data-action="bank"],[data-action="swap"]) {
+.pilot-weapons [data-action="bank"] {
   color: #bcf3ff;
-  background: #031a2abd;
+  background: rgba(4, 28, 48, 0.78);
+  border-color: rgba(113, 237, 255, 0.45);
 }
 .pilot-weapons [data-action="bank"] > span { color: #71edff }
+.pilot-weapons [data-action="bank"].is-wol {
+  color: #e6fbff;
+  border-color: rgba(88, 224, 255, 0.96);
+  background: linear-gradient(155deg, rgba(22, 168, 255, 0.52), rgba(8, 56, 128, 0.78));
+  box-shadow: inset 0 -2px rgba(130, 244, 255, 0.92), 0 0 16px rgba(56, 200, 255, 0.55);
+}
+.pilot-weapons [data-action="bank"].is-wol > span { color: #ffffff }
 .pilot-defense {
   display: flex;
   left: var(--left);
@@ -227,19 +236,60 @@
 .pilot-actions {
   right: var(--right);
   bottom: var(--bottom);
-  width: calc(var(--size) * 3.85);
-  height: calc(var(--size) * 3.55);
+  width: calc(var(--size) * 4.25);
+  height: calc(var(--size) * 3.85);
 }
 .pilot-actions button { position: absolute }
 .pilot-actions [data-action="jump"] { right: 0; top: 0 }
 .pilot-actions [data-action="dive"] { right: 0; bottom: 0 }
-.pilot-actions [data-action="boost"] { left: 0; bottom: 0 }
-.pilot-actions [data-action="lock"] { left: 0; top: 2% }
+.pilot-actions [data-action="boost"] { left: 10%; bottom: 0 }
+.pilot-actions [data-action="lock"] { left: 10%; top: 2% }
+.pilot-actions [data-action="skill"] {
+  left: -18%;
+  bottom: 24%;
+  border-color: rgba(120, 238, 255, 0.56);
+  background: linear-gradient(160deg, rgba(16, 56, 82, 0.72), rgba(6, 22, 36, 0.84));
+}
+.pilot-actions [data-action="skill"].is-cooling {
+  opacity: 0.62;
+}
+.pilot-actions [data-action="skill"].is-active {
+  border-color: rgba(255, 222, 118, 0.96);
+  background: linear-gradient(155deg, rgba(255, 198, 66, 0.44), rgba(14, 148, 186, 0.72));
+  box-shadow: 0 0 16px rgba(96, 232, 255, 0.55);
+}
+.pilot-actions [data-action="ult"] {
+  left: -18%;
+  top: 2%;
+  border-color: rgba(255, 214, 108, 0.48);
+  background: linear-gradient(160deg, rgba(58, 42, 12, 0.72), rgba(20, 14, 6, 0.82));
+}
+.pilot-actions [data-action="ult"].is-ready {
+  border-color: rgba(255, 228, 128, 0.98);
+  background: linear-gradient(155deg, rgba(255, 206, 72, 0.58), rgba(120, 68, 12, 0.86));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 20px rgba(255, 204, 68, 0.72);
+  color: #fffbe6;
+}
+.pilot-actions :is([data-action="lock"], [data-action="skill"], [data-action="ult"]) > svg {
+  width: 44%;
+  height: 44%;
+  margin-top: -8px;
+}
+.pilot-actions :is([data-action="lock"], [data-action="skill"], [data-action="ult"]) > span {
+  position: absolute;
+  bottom: 4px;
+  font-size: 8.5px;
+  font-weight: 850;
+  line-height: 1;
+  color: #d8f6ff;
+  text-shadow: 0 1px 2px #000b;
+}
+.pilot-actions [data-action="ult"] > span { color: #ffe8a6 }
 .pilot-controls [data-action="fire"] {
-  right: 29%;
-  top: 18%;
-  width: calc(var(--size) * 1.55);
-  height: calc(var(--size) * 1.55);
+  right: 26%;
+  top: 20%;
+  width: calc(var(--size) * 1.52);
+  height: calc(var(--size) * 1.52);
   border: 2px solid #effbffdf;
   outline: 1px solid #fff6;
   outline-offset: -6px;
@@ -254,7 +304,7 @@
   background: linear-gradient(165deg, #22cce3b8, #0b3343c9);
   box-shadow: inset 0 -2px #8cf9ff, 0 0 18px #42eaff70;
 }
-.pilot-free [data-action="ping"], .pilot-free:not(.pilot-online) [data-action="score"], .pilot-free:not(.pilot-pvp) [data-action="lock"] { display: none }
+.pilot-free [data-action="ping"], .pilot-free:not(.pilot-online) [data-action="score"], .pilot-free:not(.pilot-pvp) :is([data-action="lock"],[data-action="skill"],[data-action="ult"]) { display: none }
 .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 14px 14px 0 }
 @media (max-width: 640px) {
   body:has(.rchat-root.is-open) .pilot-tools {
@@ -263,11 +313,26 @@
   }
 }
 @media (orientation: portrait) {
-  .pilot-controls { --size: 44px; --pad: 12px }
-  .pilot-controls .pilot-weapons button { width: 42px }
-  .pilot-controls .pilot-tools button { width: 44px; height: 44px }
-  .pilot-defense { bottom: calc(var(--bottom) + 164px) }
+  .pilot-controls { --size: 42px; --pad: 10px }
+  .pilot-controls .pilot-weapons button { width: 42px; height: 42px }
+  .pilot-controls .pilot-tools button { width: 42px; height: 42px }
+  .pilot-defense { bottom: calc(var(--bottom) + 168px) }
   .pilot-actions, .pilot-controls .pilot-stick { bottom: calc(var(--bottom) + 56px) }
+  .pilot-actions {
+    width: calc(var(--size) * 3.9);
+    height: calc(var(--size) * 3.55);
+  }
+  .pilot-actions [data-action="skill"] {
+    left: auto;
+    right: 34%;
+    bottom: calc(100% + 6px);
+  }
+  .pilot-actions [data-action="ult"] {
+    left: auto;
+    right: 0;
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
   .pilot-controls .pilot-tools { flex-direction: column; top: max(72px, env(safe-area-inset-top)) }
   .pilot-tools button:first-child { border-radius: 14px 14px 0 0 }
   .pilot-tools button:last-child, .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 0 14px 14px }
@@ -287,22 +352,39 @@
   .pilot-defense {
     left: auto;
     right: var(--right);
-    bottom: calc(var(--bottom) + 228px);
+    bottom: calc(var(--bottom) + 258px);
     flex-direction: column;
     gap: 3px;
   }
   .pilot-controls .pilot-defense button {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
   }
 }
-@media (max-height: 390px) and (orientation: landscape) {
-  .pilot-controls { --size: 42px; --pad: 10px }
+@media (max-width: 360px) and (orientation: portrait) {
+  .pilot-controls { --size: 38px; --pad: 8px }
+  .pilot-controls .pilot-weapons button { width: 40px; height: 40px }
+  .pilot-actions {
+    width: calc(var(--size) * 3.85);
+    height: calc(var(--size) * 3.5);
+  }
+  .pilot-defense { bottom: calc(var(--bottom) + 236px) }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .pilot-controls { --size: 40px; --pad: 10px }
   .pilot-controls .pilot-tools { top: max(10px, env(safe-area-inset-top)); flex-direction: row }
-  .pilot-controls .pilot-tools button { width: clamp(34px,5.6vw,40px); height: 40px }
-  .pilot-controls .pilot-weapons button { width: clamp(34px,6.1vw,44px); height: 40px }
-  .pilot-defense { bottom: calc(var(--bottom) + 106px); gap: 3px }
+  .pilot-controls .pilot-tools button { width: clamp(34px,5.6vw,40px); height: 38px }
+  .pilot-controls .pilot-weapons button { width: clamp(38px,6.5vw,48px); height: 40px }
+  .pilot-defense { bottom: calc(var(--bottom) + 104px); gap: 3px }
   .pilot-controls .pilot-defense button { width: 38px; height: 38px }
+  .pilot-actions {
+    width: calc(var(--size) * 4.55);
+    height: calc(var(--size) * 3.55);
+  }
+  .pilot-actions [data-action="lock"] { left: 22%; top: 0 }
+  .pilot-actions [data-action="boost"] { left: 22%; bottom: 0 }
+  .pilot-actions [data-action="skill"] { left: 0; bottom: 0 }
+  .pilot-actions [data-action="ult"] { left: 0; top: 0 }
   .pilot-tools button:first-child { border-radius: 14px 0 0 14px }
   .pilot-tools button:last-child, .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 14px 14px 0 }
   .pilot-actions, .pilot-controls .pilot-stick { bottom: var(--bottom) }

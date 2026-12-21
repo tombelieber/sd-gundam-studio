@@ -18,27 +18,22 @@ function duel(role = 0) {
   return { s, p, q, inputs }
 }
 
-test('hold-lock prioritizes a visible enemy, persists through a pass, and drops behind cover', () => {
+test('hold-lock prioritizes a visible enemy without snapping camera yaw, persists through a pass, and drops behind cover', () => {
   const { s, p, q, inputs } = duel()
   Object.assign(s.players[1], { x: 0, y: 0, z: 2 })
   assert.equal(pickTarget(s, p, aim), q.id)
   inputs[0] = { ...aim, lock: true }
   step(s, inputs, 6 / 30)
   assert.equal(p.target, q.id)
-  assert.equal(q.hp, q.maxHp - 34)
   assert.equal(s.players[1].hp, s.players[1].maxHp)
   q.z = 16
   step(s, inputs)
   assert.equal(p.target, q.id)
-  assert.ok(Math.abs(p.yaw) > 0, 'soft-lock turns at finite rate toward target')
+  assert.equal(p.yaw, 0, 'v1.20 removes softFace camera snap')
   Object.assign(p, { x: -18, z: 26 })
   Object.assign(q, { x: -18, z: 3 })
   step(s, inputs, .5)
   assert.equal(p.target, -1)
-  assert.equal(q.hp, q.maxHp - 34)
-  const miss = s.events.filter(e => e.type === 'shot').at(-1)
-  assert.equal(miss.target, -1)
-  assert.equal(miss.z, 24)
 })
 
 test('manual hits, ammunition, cooldown and charging obey the simulation clock', () => {
@@ -67,22 +62,19 @@ test('saber closes distance and lands a three-hit combo with a knockback finishe
     const sequence = s.events.filter(e => e.type === type).map(e => [e.weapon, e.combo])
     assert.deepEqual(sequence, [[1, 1], [1, 2], [1, 3]])
   }
-  assert.equal(q.hp, q.maxHp - 240)
+  assert.equal(q.hp, q.maxHp - 260)
   assert.ok(q.vy > 0 && q.z < 0 && p.z < 6)
 })
 
-test('a missile salvo tracks briefly, and dipping behind cover breaks it', () => {
-  for (const dodge of [false, true]) {
-    const { s, p, q, inputs } = duel()
-    inputs[0] = special
-    step(s, inputs)
-    assert.equal(p.skill, 7)
-    assert.equal(q.hp, q.maxHp)
-    if (dodge) Object.assign(q, { x: -18, z: 27 })
-    step(s, inputs, .5)
-    assert.equal(q.hp, q.maxHp - (dodge ? 0 : 112))
-    assert.equal(s.events.filter(e => e.type === 'missile').length, 1)
-  }
+test('duelist role skill casts SEED Overdrive (10s CD, 5s buff, no fake tracking missiles)', () => {
+  const { s, p, q, inputs } = duel()
+  inputs[0] = special
+  step(s, inputs)
+  assert.equal(p.skill, 10)
+  assert.ok(p.overdrive >= 4.9)
+  assert.equal(q.hp, q.maxHp)
+  assert.equal(s.events.filter(e => e.type === 'overdrive').length, 1)
+  assert.equal(s.events.filter(e => e.type === 'missile').length, 0)
 })
 
 test('vanguard protects nearby allies and medic heals only nearby allies, capped by max HP', () => {
@@ -108,7 +100,7 @@ test('vanguard protects nearby allies and medic heals only nearby allies, capped
   assert.equal(q.hp, 180)
 })
 
-test('full burst needs 100 SP and strikes only exposed enemies in the forward sector', () => {
+test('full burst needs 100 SP, starts 0.40s super-armor windup, and fires 3 waves (3x120 = 360 dmg/target)', () => {
   const { s, p, q, inputs } = duel()
   Object.assign(s.players[6], { x: 4, y: 0, z: -11, invuln: 0, passiveShield: false })
   Object.assign(s.players[7], { x: 0, y: 0, z: 15, invuln: 0, passiveShield: false })
@@ -118,11 +110,12 @@ test('full burst needs 100 SP and strikes only exposed enemies in the forward se
   p.sp = 100
   step(s, inputs)
   assert.equal(q.hp, q.maxHp)
-  assert.equal(s.events.at(-1).type, 'prime')
-  step(s, inputs, 7 / 30)
-  assert.equal(p.sp, 0)
-  assert.deepEqual(s.events.filter(e => e.type === 'burst').map(e => [e.target, e.weapon]), [[5, 4], [6, 4]])
-  assert.equal(p.damage, 360)
+  assert.equal(s.events.at(-1).type, 'ultCharge')
+  assert.ok(p.ultWindup > 0)
+  step(s, inputs, 0.85)
+  assert.ok(p.sp < 1)
+  assert.equal(s.events.filter(e => e.type === 'burst').length, 6) // 3 waves x 2 targets
+  assert.equal(p.damage, 720) // 360 x 2 targets
 })
 
 test('simultaneous lethal hits trade fairly and both pilots respawn with protection', () => {
@@ -193,16 +186,16 @@ test('assist credit follows a pilot, not a seat replaced mid-fight', () => {
   }
 })
 
-test('in aerial combat a locked saber can close vertically, not just along the ground plane', () => {
+test('in aerial combat a saber can close vertically, not just along the ground plane', () => {
   const { s, p, q, inputs } = duel()
   Object.assign(p, { x: 4, y: 60, z: 10 })
   Object.assign(q, { x: 4, y: 67, z: 10 })
-  inputs[0] = { weapon: 1, lock: true, fire: true, yaw: 0, pitch: Math.PI / 2 }
+  inputs[0] = { weapon: 1, lock: false, fire: true, yaw: 0, pitch: Math.PI / 2 }
   step(s, inputs)
   assert.equal(q.hp, q.maxHp)
   assert.equal(s.events.at(-1).type, 'prime')
   step(s, inputs, .1)
-  assert.equal(q.hp, q.maxHp - 60)
+  assert.equal(q.hp, q.maxHp - 65)
   assert.ok(p.y > 64 && p.y < q.y)
   assert.equal(p.boost, 95)
 })

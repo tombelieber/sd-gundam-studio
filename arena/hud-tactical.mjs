@@ -476,7 +476,7 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   if (alpha <= 0.01) return
   const slide = reduced ? 0 : (1 - fadeIn) * 8
   const code = resolveHudLang(zh)
-  const label = translate('FULL BURST READY  ·  [4]', '全彈發射就緒  ·  [4]', code)
+  const label = translate('FULL BURST READY  ·  [Q]', '全彈齊射就緒  ·  [Q]', code)
   g.font = 'italic 900 15px Drive, "PingFang HK", sans-serif'
   const textW = Math.min(w - 84, g.measureText ? g.measureText(label).width : label.length * 9)
   const bw = Math.min(w - 24, Math.max(248, Math.ceil(textW) + 74))
@@ -636,8 +636,8 @@ export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = fal
   const swarm = Boolean(mode)
   const label = swarm
     ? (compact ? 'SWARM 8×' : tr('SWARM 8×', '纏身 8×'))
-    : (compact ? 'FOLLOW' : tr('FOLLOW', '護衛齊射'))
-  const w = compact ? 74 : (code === 'en' ? 98 : 96)
+    : (compact ? 'FOLLOW' : tr('RMB SWARM', '右鍵包圍'))
+  const w = compact ? 74 : (code === 'en' ? 108 : 98)
   const h = 20
   if (g.save) g.save()
   const fill = swarm ? 'rgba(92,62,14,0.64)' : 'rgba(10,38,58,0.56)'
@@ -646,14 +646,117 @@ export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = fal
     : active ? 'rgba(110,236,255,0.72)' : 'rgba(170,224,248,0.34)'
   glass(g, x, y, w, h, h / 2, fill, rim, true)
   if (!compact) {
-    glass(g, x + 5, y + 3.5, 14, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
-    type(g, 'U', x + 12, y + 10.5, 9, swarm ? gold : blue, 'center', 12, true)
-    type(g, label, x + 24, y + 10.5, 10, swarm ? '#fff2c2' : '#d8f6ff', 'left', w - 28, swarm)
+    glass(g, x + 5, y + 3.5, 26, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
+    type(g, 'RMB', x + 18, y + 10.5, 8, swarm ? gold : blue, 'center', 24, true)
+    type(g, label, x + 36, y + 10.5, 9.5, swarm ? '#fff2c2' : '#d8f6ff', 'left', w - 40, swarm)
   } else {
     type(g, label, x + w / 2, y + 10.5, 9.5, swarm ? '#fff2c2' : '#d8f6ff', 'center', w - 10, swarm)
   }
   if (g.restore) g.restore()
   return { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+// Golden Liquid Glass full-screen Ultimate vignette during HiMAT windup & 3-wave barrage.
+export function drawUltVignette(g, w, h, me, t, ultAge = -1, reduced = false) {
+  const charging = Boolean(me?.ultWindup > 0)
+  const firing = Boolean(me?.ultWavesLeft > 0)
+  const active = charging || firing || (ultAge >= 0 && ultAge < 1.15)
+  if (!active || !g.createRadialGradient) return false
+  const pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(t * (charging ? 18 : 10))
+  const fade = (charging || firing) ? 1 : clamp(1 - Math.max(0, ultAge - 0.72) / 0.43, 0, 1)
+  const alpha = (firing ? 0.34 : 0.26) * pulse * fade
+  const r = Math.hypot(w, h) * 0.56
+  g.save()
+  const grad = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, r)
+  grad.addColorStop(0, 'rgba(255,212,100,0)')
+  grad.addColorStop(0.55, 'rgba(255,196,72,0)')
+  grad.addColorStop(0.84, `rgba(255,204,78,${(alpha * 0.55).toFixed(3)})`)
+  grad.addColorStop(1, `rgba(255,178,42,${alpha.toFixed(3)})`)
+  g.fillStyle = grad
+  g.fillRect(0, 0, w, h)
+  g.restore()
+  return true
+}
+
+// Center-top cinematic banner while casting HiMAT Full Burst (Q).
+export function drawUltBanner(g, w, h, age, zh = false, reduced = false) {
+  if (age < 0 || age >= 1.25) return false
+  const fadeIn = reduced ? 1 : clamp(age / 0.1, 0, 1)
+  const fadeOut = clamp((1.25 - age) / 0.35, 0, 1)
+  const alpha = Math.min(fadeIn, fadeOut)
+  if (alpha <= 0.01) return false
+  const code = resolveHudLang(zh)
+  const label = translate('HiMAT FULL BURST', '全彈齊射', code)
+  const sub = translate('13-BEAM BARRAGE', '13 門光束齊射', code)
+  const cx = w / 2
+  const y = Math.round(h * 0.16)
+  const bw = Math.min(w - 24, 340)
+  const bh = 46
+  const x0 = cx - bw / 2
+  const sweep = reduced ? 0 : (1 - fadeIn) * 14
+  g.save()
+  g.globalAlpha = alpha
+  const bg = g.createLinearGradient(x0, 0, x0 + bw, 0)
+  bg.addColorStop(0, 'rgba(32,20,6,0)')
+  bg.addColorStop(0.22, 'rgba(38,24,8,0.68)')
+  bg.addColorStop(0.78, 'rgba(38,24,8,0.68)')
+  bg.addColorStop(1, 'rgba(32,20,6,0)')
+  g.fillStyle = bg
+  g.fillRect(x0, y - sweep, bw, bh)
+  const rim = g.createLinearGradient(x0, 0, x0 + bw, 0)
+  rim.addColorStop(0, 'rgba(255,212,100,0)')
+  rim.addColorStop(0.3, 'rgba(255,222,126,0.96)')
+  rim.addColorStop(0.5, 'rgba(93,232,255,0.96)')
+  rim.addColorStop(0.7, 'rgba(255,222,126,0.96)')
+  rim.addColorStop(1, 'rgba(255,212,100,0)')
+  g.fillStyle = rim
+  g.fillRect(x0, y - sweep, bw, 2)
+  g.fillRect(x0, y - sweep + bh - 2, bw, 2)
+  glyph(g, 4, cx - 108, y - sweep + bh / 2, 22, gold)
+  type(g, label, cx + 10, y - sweep + 17, 18, '#fff4cf', 'center', bw - 60, true)
+  type(g, sub, cx + 10, y - sweep + 34, 10, blue, 'center', bw - 60, true)
+  g.restore()
+  return true
+}
+
+// Subtle golden-cyan edge aura while Duelist SEED Overdrive (G) is active.
+export function drawOverdriveVignette(g, w, h, me, t, reduced = false) {
+  const rem = Number(me?.overdrive) || 0
+  if (!(rem > 0) || !g.createRadialGradient) return false
+  const pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(t * 10)
+  const alpha = Math.min(0.22, 0.14 * Math.min(1, rem / 0.8) * pulse)
+  const r = Math.hypot(w, h) * 0.56
+  g.save()
+  const grad = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, r)
+  grad.addColorStop(0, 'rgba(93,232,255,0)')
+  grad.addColorStop(0.62, 'rgba(93,232,255,0)')
+  grad.addColorStop(0.88, `rgba(93,232,255,${(alpha * 0.7).toFixed(3)})`)
+  grad.addColorStop(1, `rgba(255,212,100,${alpha.toFixed(3)})`)
+  g.fillStyle = grad
+  g.fillRect(0, 0, w, h)
+  g.restore()
+  return true
+}
+
+// Subtle crimson/cyan instability rim glow when Shield HP drops below 35% (or breaks).
+export function drawShieldLowFlicker(g, w, h, me, t, reduced = false) {
+  if (!me || !(me.maxShieldHp > 0) || !(me.hp > 0)) return false
+  const broken = Boolean(me.shieldBroken) || (me.shieldHp ?? 0) <= 0
+  const frac = (me.shieldHp ?? me.maxShieldHp) / me.maxShieldHp
+  if (!broken && frac >= 0.35) return false
+  if (!g.createRadialGradient) return false
+  const flicker = reduced ? 0.75 : (broken ? 0.5 + 0.5 * Math.sin(t * 20) : 0.4 + 0.45 * Math.sin(t * 12))
+  const alpha = (broken ? 0.18 : 0.11) * flicker
+  const r = Math.hypot(w, h) * 0.56
+  g.save()
+  const grad = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.36, w / 2, h / 2, r)
+  grad.addColorStop(0, 'rgba(93,232,255,0)')
+  grad.addColorStop(0.7, 'rgba(93,232,255,0)')
+  grad.addColorStop(1, broken ? `rgba(255,78,68,${alpha.toFixed(3)})` : `rgba(93,232,255,${alpha.toFixed(3)})`)
+  g.fillStyle = grad
+  g.fillRect(0, 0, w, h)
+  g.restore()
+  return true
 }
 
 export function autoHealState(player, now = 0, reduced = false) {

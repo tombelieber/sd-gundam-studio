@@ -258,6 +258,36 @@ export function flight(scene,{line,sprite},getAnchor) {
         }
       }
       const guardMask=(p.guard||0)|(p.passiveShield||0)
+      if(p.mobilityMode===1&&!(p.id===me.id&&cockpit)){
+        // Luminous cyan-blue 光之翼 (Wings of Light) plasma tip wisps along exposed wing binders.
+        const tint=p.team===me.team?blue:coral
+        for(let s=0;s<2;s++){
+          const side=s?1:-1
+          const tip=getAnchor?.(p.id,s?'wingR':'wingL',a)
+          if(!tip)local(a,p,side*2.1,2.25,-.82)
+          else if(tip!==a)a.copy(tip)
+          const pulse=reduced?0.85:0.72+0.28*Math.sin(t*11+p.id+s*1.5)
+          sprite(a,0.58,0.42,tint,0.72*pulse,1)
+          if(!reduced){
+            b.copy(a).x-=p.vx*0.055+Math.sin(p.yaw||0)*0.85
+            b.y-=p.vy*0.055-0.18
+            b.z-=p.vz*0.055-Math.cos(p.yaw||0)*0.85
+            line(a,b,0.08,0.01,tint,0.68*pulse,0.04)
+          }
+        }
+      }
+      if(p.overdrive>0&&!(p.id===me.id&&cockpit)){
+        // Golden-cyan SEED Overdrive aura filaments orbiting pilot.
+        const fade=clamp(p.overdrive/0.8)
+        const spin=reduced?0:t*6.5+p.id
+        for(let k=0;k<4;k++){
+          const ang=spin+k*Math.PI*0.5
+          a.set(p.x+Math.cos(ang)*1.35,p.y+0.8+0.6*Math.sin(t*5+k*1.7),p.z+Math.sin(ang)*1.35)
+          b.set(p.x+Math.cos(ang-0.55)*1.5,a.y+0.75,p.z+Math.sin(ang-0.55)*1.5)
+          line(a,b,0.052,0.008,k%2?gold:blue,0.85*fade,0.05)
+          sprite(a,0.28,0.28,k%2?gold:ice,0.72*fade,1)
+        }
+      }
       if(guardMask>0&&!(p.id===me.id&&cockpit)){
         const tint=p.team===me.team?ice:coral
         for(let s=0;s<2;s++){

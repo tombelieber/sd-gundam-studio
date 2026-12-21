@@ -58,7 +58,7 @@ test('rapid aim coalescing with a release ACK measures the original fire edge on
 })
 
 test('every committed windup retains its trigger after a swap while cancelled weapons stay silent', () => {
-  for (const [weapon,ticks,type] of [[1,3,'slash'],[5,6,'shot'],[6,3,'dragoon'],[7,3,'shot'],[8,9,'shot']]) {
+  for (const [weapon,ticks,type] of [[1,3,'slash'],[6,3,'dragoon'],[7,3,'shot'],[8,9,'shot']]) {
     const link=pilot()
     link.send({weapon,fire:true})
     link.send({weapon:10},1)
@@ -180,12 +180,12 @@ test('browser socket fixture shares only protocol and role and reports optional 
 
 test('an ignored stow request during a held windup cannot erase the accepted shot', () => {
   const link=pilot()
-  link.send({weapon:5,fire:true})
+  link.send({weapon:8,fire:true})
   link.advance()
-  link.send({weapon:5,fire:true,stow:true})
-  const frame=link.advance(6)
+  link.send({weapon:8,fire:true,stow:true})
+  const frame=link.advance(10)
   assert.equal(frame.events.find(e=>e.type==='shot')?.fireSeq,1)
-  assert.equal(frame.duration,233)
+  assert.equal(frame.duration,367)
 })
 
 test('an ambiguous response cannot be reused to assign a later discharge', () => {

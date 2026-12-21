@@ -111,7 +111,7 @@ test('late joins, bot handoffs and respawns use this relay, preserving the new h
   assert.equal(p.ammo, 12)
   step(s, stale)
   assert.equal(p.yaw, 0)
-  assert.equal(p.ammo, 11)
+  assert.equal(p.ammo, 10)
   const bot = leave(s, 0)
   assert.ok(bot.bot && range(center(bot), zones[2]) < 54)
 })

@@ -215,13 +215,12 @@ test('locking an enemy cannot skip a bus, then a follow-up ray fits through the 
     yaw:Math.PI*1.5-b.yaw,pitch:0,invuln:0})
   Object.assign(p,side(2),{team:0})
   Object.assign(q,side(-2),{team:1})
-  const input={fire:true,lock:true,weapon:2}
+  const input={fire:true,lock:false,weapon:2}
   for(const pass of [false,true]) {
     const hits=[],impacts=[]
     prepareWeapon(s,p,input,.30,hits,impacts)
     updateWeapon(s,p,input,hits,impacts)
     stepProjectiles(s,1/30,hits,impacts)
-    assert.equal(p.target,q.id)
     assert.equal(impacts[0]?.hit.id,pass?undefined:b.chunkId)
     assert.equal(hits[0]?.q,pass?q:undefined)
     resolveStructures(s,impacts)

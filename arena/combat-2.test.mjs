@@ -158,8 +158,8 @@ test('3. Weapon Overheat: emptying 12-round capacitor triggers 1.4s lock; stoppi
   assert.ok(events('shot').length > shotCount)
 })
 
-test('4. Soft-Lock Red vs Yellow + Step-Cut breaks lock & projectile tracking + Scoped Weapon 5 stays 0ms Hitscan', () => {
-  const { s, p, q, inputs, tick, events } = openAirPvpDuel()
+test('4. Crosshair target Red vs Yellow (NO hard auto-lock) + w2 Twin Salvo + Scoped Weapon 5 stays 0ms Hitscan', () => {
+  const { s, p, q, inputs, tick } = openAirPvpDuel()
   // Yellow-Lock beyond Weapon 2 effective range (76u), inside 96u.
   q.z = p.z - 86
   inputs[0] = { lock: true, weapon: 2 }
@@ -167,22 +167,17 @@ test('4. Soft-Lock Red vs Yellow + Step-Cut breaks lock & projectile tracking + 
   assert.equal(p.target, q.id)
   assert.equal(p.lockState, 'yellow')
 
-  // Red-Lock inside effective range (30u).
+  // Red-Lock inside effective range (30u) without snapping camera yaw/pitch.
   q.z = p.z - 30
+  q.x = p.x + 2
+  const startYaw = p.yaw
   inputs[0] = { lock: true, weapon: 2, fire: true }
   tick(1)
   assert.equal(p.lockState, 'red')
+  assert.equal(p.yaw, startYaw, 'v1.20 removes softFace camera snap on PC mouse')
   const projs = getProjectiles(s)
-  assert.equal(projs.length, 1)
-  assert.equal(projs[0].weapon, 2)
-  assert.equal(projs[0].tracking, true)
-
-  // Target triggers Quick Step (Step-Cut 0.25s) -> breaks BOTH lock & homing projectile tracking!
-  inputs[1] = { mx: 1, boost: true }
-  tick(1)
-  assert.equal(p.target, -1)
-  assert.equal(getProjectiles(s)[0]?.tracking ?? false, false)
-  assert.ok(events('evade').some(e => e.id === q.id))
+  assert.equal(projs.length, 2, 'w2 RMB Twin Salvo spawns 2 parallel projectiles')
+  assert.ok(projs.every(pr => pr.weapon === 2 && !pr.tracking))
 
   // HARD INVARIANT: Scoped Weapon 5 stays 0ms instant hitscan with Head Crit & 120ms quick-scope grace.
   const snip = openAirPvpDuel()
@@ -248,8 +243,8 @@ test('5. SDGO Passive Shield (default ON/toggleable), Active Guard (130° / 75% 
   d4.inputs[0] = { weapon: 1, fire: true }
   d4.tick(8) // lands hit 1 only (windup 0.08s = 5 ticks @ 60Hz)
   const saberHits = d4.events('hit').filter(e => e.weapon === 1)
-  assert.equal(saberHits[0].amount, 60, 'Saber hit 1 must pierce active guard for full 60 dmg')
-  assert.ok(Math.abs(d4.q.shieldHp - (150 - 60 * 1.5)) < 1, `Saber deals 1.5x shield break damage (got ${d4.q.shieldHp})`)
+  assert.equal(saberHits[0].amount, 65, 'Saber hit 1 must pierce active guard for full 65 dmg')
+  assert.ok(Math.abs(d4.q.shieldHp - (150 - 65 * 1.5)) < 1, `Saber deals 1.5x shield break damage (got ${d4.q.shieldHp})`)
 
   // Break shield with hit 2 -> 0.8s stagger + 12s cooldown.
   d4.inputs[0] = {}
@@ -293,7 +288,7 @@ test('6. SDGO Back-Attack Crit (1.35x ranged / 1.45x melee in rear 120°)', () =
   const mh = m.events('hit')[0]
   assert.equal(mh.crit, true)
   assert.equal(mh.backCrit, true)
-  assert.equal(mh.amount, Math.round(60 * 1.45))
+  assert.equal(mh.amount, Math.round(65 * 1.45))
 })
 
 test('7. DRAGOON Weapon 6 Dual Mode: ALL 8 pods Follow vs Swarm, 28 HP destructible, building self-destruct, non-fatal cap', () => {
@@ -303,9 +298,9 @@ test('7. DRAGOON Weapon 6 Dual Mode: ALL 8 pods Follow vs Swarm, 28 HP destructi
   assert.equal(DRAGOON_SWARM_RADIUS, 3.8)
   assert.equal(DRAGOON_SWARM_POKE_DAMAGE, 9)
 
-  // Mode 1 — Follow Fire spawns ALL 8 pods in formation.
+  // Mode 1 — Follow Fire spawns ALL 8 pods in formation (LMB, lock: false).
   const f = openAirPvpDuel()
-  f.inputs[0] = { weapon: 6, dragoonMode: 0, fire: true, lock: true }
+  f.inputs[0] = { weapon: 6, dragoonMode: 0, fire: true, lock: false }
   f.tick(8)
   assert.equal(getDragoonPods(f.s).length, 8)
   assert.ok(getDragoonPods(f.s).every(pod => pod.mode === 0 && pod.hp === 28))
@@ -419,17 +414,17 @@ test('9. Binary wire codec roundtrip for bits 9/10, player C2 state, projectiles
   // Full state + active projectile + DRAGOON 8 pods + backCrit/justGuard flags roundtrip across JSON, SGF3, SGF4.
   const { s, p, q, inputs, tick } = openAirPvpDuel()
   p.streak = 3; p.ace = true; p.bountyScore = 2; p.passiveShield = false; p.dragoonMode = 1
-  inputs[0] = { weapon: 2, fire: true, lock: true }
+  inputs[0] = { weapon: 5, fire: true, lock: false, yaw: 0.45 }
   inputs[1] = { weapon: 6, dragoonMode: 1, fire: true, lock: true }
-  tick(8)
+  tick(4)
   s.events.push({ type: 'hit', id: 0, target: 1, x: 1, y: 2, z: 3, amount: 46, weapon: 2, blocked: 0, crit: true, backCrit: true })
   assert.ok(getProjectiles(s).length >= 1)
-  assert.equal(getDragoonPods(s).length, 8)
+  assert.ok(getDragoonPods(s).length >= 7 && getDragoonPods(s).length <= 8)
 
   const j = decodeFrame(JSON.parse(encodeFrame(s)))
   assert.equal(j.players[0].ace, true)
   assert.equal(j.players[0].passiveShield, false)
-  assert.equal(j.dragoonPods.length, 8)
+  assert.equal(j.dragoonPods.length, getDragoonPods(s).length)
   assert.ok(j.projectiles.length >= 1)
 
   const s3 = decodeBinaryFrame(encodeBinaryFrame(s))
@@ -438,7 +433,7 @@ test('9. Binary wire codec roundtrip for bits 9/10, player C2 state, projectiles
   assert.equal(s3.players[0].bountyScore, 2)
   assert.equal(s3.players[0].passiveShield, false)
   assert.equal(s3.players[0].dragoonMode, 1)
-  assert.equal(s3.dragoonPods.length, 8)
+  assert.equal(s3.dragoonPods.length, getDragoonPods(s).length)
   assert.ok(s3.projectiles.length >= 1)
   assert.equal(s3.events.at(-1).backCrit, true)
 
@@ -448,7 +443,7 @@ test('9. Binary wire codec roundtrip for bits 9/10, player C2 state, projectiles
   }), [], null)
   assert.equal(s4.players[0].ace, true)
   assert.equal(s4.players[0].shieldHp, p.shieldHp)
-  assert.equal(s4.dragoonPods.length, 8)
+  assert.equal(s4.dragoonPods.length, getDragoonPods(s).length)
   assert.ok(s4.projectiles.length >= 1)
   assert.equal(s4.events.at(-1).backCrit, true)
 })

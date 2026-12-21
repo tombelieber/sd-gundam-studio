@@ -78,7 +78,7 @@ test('lowHpAlpha activates only at or below 25% HP and respects reduced motion',
 test('reticleResourceState reports recharging ammo and critically low boost', () => {
   const dry = reticleResourceState({weapon: 5, ammo: 1, boost: 12}, arsenal)
   assert.equal(dry.recharging, true)
-  assert.ok(Math.abs(dry.ammoFrac - 1 / 3) < 1e-6)
+  assert.ok(Math.abs(dry.ammoFrac - 1 / arsenal[5].cost) < 1e-6)
   assert.equal(dry.lowBoost, true)
 
   const ok = reticleResourceState({weapon: 2, ammo: 12, boost: 80}, arsenal)

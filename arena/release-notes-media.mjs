@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-dual-mode-wings-of-light-ult': Object.freeze([
+    {
+      id: 'v120-wol-transform',
+      kind: 'compare',
+      slider: true,
+      before: M('v120-wol-before.webp'),
+      after: M('v120-wol-after.webp'),
+      title: {
+        en: 'R Mode Shift: Real Sculpted Wings of Light & 8 Detached Remote Pods',
+        'zh-HK': '按 R 展開原裝立體光之翼＋全 8 枚浮游砲分離護衛陣',
+        'zh-TW': '按 R 展開原裝立體光之翼＋全 8 枚浮游砲分離護衛陣',
+        'zh-CN': '按 R 展开原装立体光之翼＋全 8 枚浮游炮分离护卫阵',
+        ja: 'Rモード切替：本物の光の翼展開＆全8基ポッド分離フォーメーション',
+        ko: 'R 모드 전환: 실제 빛의 날개 전개 & 8기 포드 분리 호위 대형',
+        th: 'กด R สลับโหมด: ปีกแห่งแสงจริงและพอด 8 ตัวแยกตัวคุ้มกัน'
+      },
+      caption: {
+        en: 'Before: single dense weapon strip with docked wings. After: press R to flare all 8 sculpted pods outward and ignite luminous Wings of Light (+18% speed) with clean 3-slot close-combat HUD and non-overlapping RMB badge.',
+        'zh-HK': '更新前：重疊多組銀行、翼面收合。更新後：按 R 展開 8 枚原裝立體浮游砲同青紫光之翼（移速 +18%），右下角精簡為「3+3」同無重疊右鍵提示（120 FPS 零卡頓）。',
+        'zh-TW': '更新前：重疊多組武器欄、翼面收合。更新後：按 R 展開 8 枚原裝立體浮游砲與青紫光之翼（移速 +18%），右下角精簡為「3+3」與無重疊右鍵提示（120 FPS 零卡頓）。',
+        'zh-CN': '更新前：重叠多组武器栏、翼面收合。更新后：按 R 展开 8 枚原装立体浮游炮与青紫光之翼（移速 +18%），右下角精简为“3+3”与无重叠右键提示（120 FPS 零卡顿）。',
+        ja: '改善前：複雑なバンク構成で翼は格納。改善後：Rで8基の立体ポッド分離＋光の翼点灯（速度+18%）、右下の3+3構成と右クリック表示もスッキリ整理（120 FPS）。',
+        ko: '이전: 복잡한 무기 뱅크와 접힌 날개. 이후: R 전환으로 8기 포드 분리 및 빛의 날개 점등(속도 +18%), 깔끔한 3+3 구성(120 FPS).',
+        th: 'ก่อนหน้า: แถบอาวุธซับซ้อนและปีกพับอยู่ หลังอัปเดต: กด R ปล่อยพอด 8 ตัวและเปิดปีกแห่งแสง (เร็ว+18%) HUD 3+3 โล่งตาที่ 120 FPS'
+      }
+    },
+    {
+      id: 'v120-bank0-heavy',
+      kind: 'single',
+      src: M('v120-bank0-after.webp'),
+      tag: {
+        en: 'HEAVY FORM · SHIELD BAR',
+        'zh-HK': '重火態・敵盾血條',
+        'zh-TW': '重火態・敵盾量條',
+        'zh-CN': '重火态・敌盾量条',
+        ja: '重装フォーム・敵シールドバー',
+        ko: '중화기 폼 · 적 실드 바',
+        th: 'โหมดยิงหนัก · หลอดโล่ศัตรู'
+      },
+      title: {
+        en: 'Default Heavy Form (3+3) & Overhead Enemy Cyan Shield Bars',
+        'zh-HK': '預設重火態「3+3」精簡介面與敵機頭頂青色盾血條',
+        'zh-TW': '預設重火態「3+3」精簡介面與敵機頭頂青色盾量條',
+        'zh-CN': '默认重火态“3+3”精简界面与敌机头顶青色盾量条',
+        ja: '初期重装フォーム(3+3)と敵頭上のシアンシールドバー',
+        ko: '기본 중화기 폼(3+3) & 적 머리 위 시안 실드 게이지',
+        th: 'โหมดยิงหนักเริ่มต้น (3+3) และหลอดโล่สีฟ้าเหนือหัวศัตรู'
+      },
+      caption: {
+        en: 'Spawn in Heavy Form with Core Cannon (1), Linked Heavy Rifle (2), and 8× remote pods (3), instant G Role Skill & Q Full Burst, while every rival displays live cyan shield durability overhead.',
+        'zh-HK': '進場預設重火態：胸砲（1）、合體長槍（2）、全 8 枚浮游砲（3），配獨立 G 職業技與 Q 全彈齊射；敵機頭頂即時顯示獨立青色盾血量。',
+        'zh-TW': '進場預設重火態：胸砲（1）、合體長槍（2）、全 8 枚浮游砲（3），搭配獨立 G 職業技與 Q 全彈齊射；敵機頭頂即時顯示獨立青色盾量。',
+        'zh-CN': '进场默认重火态：胸炮（1）、合体长枪（2）、全 8 枚浮游炮（3），搭配独立 G 职业技与 Q 全弹齐射；敌机头顶实时显示独立青色盾量。',
+        ja: '出撃時は重装フォーム：胸部砲(1)・連結ライフル(2)・8基ポッド(3)、即時G/Q対応。敵頭上にシールド残量がリアルタイム表示されます。',
+        ko: '기본 중화기 폼: 흉부포(1), 합체 라이플(2), 8기 포드(3), 즉시 G/Q 시전 및 적 상단 실시간 실드 게이지 표시.',
+        th: 'เริ่มต้นด้วยปืนอก (1), ไรเฟิลคู่ (2), พอด 8 ตัว (3), ปุ่ม G/Q กดติดทันที พร้อมหลอดโล่ศัตรูแบบเรียลไทม์'
+      }
+    }
+  ]),
   '2026-12-21-combat-2-dragoon-swarm-shields-smooth': Object.freeze([
     {
       id: 'v119-combat2-hud',

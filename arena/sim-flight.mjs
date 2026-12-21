@@ -84,7 +84,9 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
   const clockNow = Number.isFinite(now) ? now : 0
   if ((p.boostOverheatUntil ?? 0) > (m.overheatUntil ?? 0)) m.overheatUntil = p.boostOverheatUntil
   const boostOverheated = ironMan && (m.overheatUntil > clockNow)
-  const staggered = (p.staggerUntil ?? 0) > clockNow
+  const staggered = (p.staggerUntil ?? 0) > clockNow && !((p.ultWindup ?? 0) > 0)
+  const wolSpeed = p.mobilityMode === 1 ? 1.18 : 1
+  const wolRegen = (p.mobilityMode === 1 ? 1.2 : 1) * ((p.overdrive ?? 0) > 0 ? 2 : 1)
   const boostEdge = !!input.boost && !m.boost
   if (boostEdge && m.rest > 0 && m.rest <= 0.10 && !boostOverheated) {
     m.boostBuffer = 0.10
@@ -140,15 +142,15 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
   const pitch = cruise && p.dashing && !input.dive && !input.jump ? input.pitch || 0 : 0
   const distance = Math.max(1, Math.hypot(mx, mz))
   const staggerScale = staggered ? 0.45 : 1
-  const speed = ((p.dashing ? cruise ? 70 : 28 : cruise ? 21 : 10.5) * staggerScale) / distance
+  const speed = ((p.dashing ? cruise ? 70 : 28 : cruise ? 21 : 10.5) * staggerScale * wolSpeed) / distance
   const f = speed * mz * Math.cos(pitch)
   const r = speed * mx
   const force = dt * (cruise ? 120 : start ? 1200 : 146)
   const prior=airspace?p.vx*p.vx+p.vz*p.vz:0
   p.vx = approach(p.vx, Math.sin(yaw) * f + Math.cos(yaw) * r, force)
   p.vz = approach(p.vz, -Math.cos(yaw) * f + Math.sin(yaw) * r, force)
-  if (input.dive) p.vy = approach(p.vy, (cruise ? -44 : -32) * staggerScale, dt * 210)
-  else if (input.jump) p.vy = approach(p.vy, (cruise ? 32 : p.boost > 0 ? 15 : 9) * staggerScale, dt * 66)
+  if (input.dive) p.vy = approach(p.vy, (cruise ? -44 : -32) * staggerScale * wolSpeed, dt * 210)
+  else if (input.jump) p.vy = approach(p.vy, (cruise ? 32 : p.boost > 0 ? 15 : 9) * staggerScale * wolSpeed, dt * 66)
   else if (cruise && m.lift <= 0) p.vy = approach(p.vy, speed * mz * Math.sin(pitch), dt * 115)
   else p.vy = Math.max(-35, p.vy - 35 * dt)
 
@@ -167,7 +169,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
         overheatTriggered = true
       }
     } else if (!m.delay && !p.dashing && !p.guard) {
-      p.boost = Math.min(100, p.boost + IRON_MAN_REGEN_RATE * dt)
+      p.boost = Math.min(100, p.boost + IRON_MAN_REGEN_RATE * wolRegen * dt)
     }
     p.boostOverheatUntil = m.overheatUntil > clockNow ? m.overheatUntil : 0
     p.boostOverheat = Math.max(0, p.boostOverheatUntil - clockNow)
@@ -178,7 +180,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
     if (drain && !cruise) {
       p.boost = Math.max(0, p.boost - drain * dt)
       m.delay = .45
-    } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
+    } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * wolRegen * dt)
   }
   const landed = travel(p, dt, damageChunks, airspace, floor)
   // Holding boost at the stop must not leave a stationary suit in a sprint.

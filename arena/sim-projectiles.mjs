@@ -2,9 +2,10 @@ import { floorAt, obstruction } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 import { bodyBetween, contact, surfaceContact } from './sim-structures.mjs'
 
-export const PROJECTILE_WEAPONS = Object.freeze(new Set([2, 7, 8, 9, 10]))
+export const PROJECTILE_WEAPONS = Object.freeze(new Set([2, 5, 7, 8, 9, 10]))
 export const PROJECTILE_SPEEDS = Object.freeze({
   2: 200,
+  5: 250,
   7: 220,
   8: 165,
   9: 195,
@@ -22,7 +23,8 @@ export const DRAGOON_FOLLOW_DURATION = 0.55
 export const DRAGOON_POD_HIT_RADIUS = 0.95
 export const DRAGOON_SABER_HIT_RADIUS = 4.8
 
-const PILOT_HIT_RADIUS = 1.35
+const PILOT_HIT_RADIUS = 1.55
+const AIM_ASSIST_HIT_RADIUS = 1.95
 const TURN_RATE_HOMING = 3.6
 const PROJ_SYM = Symbol('combat2Projectiles')
 const POD_SYM = Symbol('combat2DragoonPods')
@@ -114,6 +116,7 @@ export function spawnProjectile(state, p, weapon, dir, opts = {}) {
     origin,
     target: tracking ? opts.target : -1,
     tracking,
+    aimAssist: Boolean(opts.aimAssist),
     power: opts.power ?? 34,
     push: opts.push ?? 0,
     splash: weapon === 8,
@@ -375,8 +378,13 @@ export function stepProjectiles(state, dt, strikes, impacts) {
 
     const prev = { x: proj.x, y: proj.y, z: proj.z }
     proj.px = prev.x; proj.py = prev.y; proj.pz = prev.z
-    const stepX = proj.vx * dt, stepY = proj.vy * dt, stepZ = proj.vz * dt
-    const segLen = Math.hypot(stepX, stepY, stepZ)
+    const rawStepX = proj.vx * dt, rawStepY = proj.vy * dt, rawStepZ = proj.vz * dt
+    const rawSegLen = Math.hypot(rawStepX, rawStepY, rawStepZ)
+    const remain = proj.maxDist - proj.traveled
+    if (remain <= 1e-4) continue
+    const clip = rawSegLen > remain ? remain / rawSegLen : 1
+    const stepX = rawStepX * clip, stepY = rawStepY * clip, stepZ = rawStepZ * clip
+    const segLen = rawSegLen * clip
     const end = { x: prev.x + stepX, y: prev.y + stepY, z: prev.z + stepZ }
 
     // 1. World obstacle / structure / prop swept check.
@@ -385,14 +393,16 @@ export function stepProjectiles(state, dt, strikes, impacts) {
     let worldT = obsT < 1 ? obsT : Infinity
     if (bodyHit && bodyHit.t < worldT) worldT = bodyHit.t
 
-    // 2. Check enemy pilot collision along swept segment.
+    // 2. Check enemy pilot collision along swept segment (generous hurtbox magnetism).
+    const hitRadius = proj.aimAssist ? AIM_ASSIST_HIT_RADIUS : PILOT_HIT_RADIUS
+    const hitRadiusSq = hitRadius * hitRadius
     let hitPilot = null
     let bestPilotT = worldT
     for (const q of state.players) {
       if (!q || q.vacant || q.team === proj.team || q.hp <= 0 || q.invuln) continue
       const qc = center(q)
       const { d2, t } = distToSegmentSq(qc.x, qc.y, qc.z, prev.x, prev.y, prev.z, end.x, end.y, end.z)
-      if (d2 <= PILOT_HIT_RADIUS * PILOT_HIT_RADIUS && t < bestPilotT) {
+      if (d2 <= hitRadiusSq && t < bestPilotT) {
         bestPilotT = t
         hitPilot = q
       }

@@ -296,7 +296,8 @@ test('the live simulation drives all ten discharge and impact sequences in cockp
         if(mesh.material.uniforms.cockpit)assert.equal(mesh.material.uniforms.cockpit.value,1)
       }
     }
-    assert.ok(events.some(e=>e.type==='hit'&&e.weapon===weapon),'slot '+weapon)
+    if(weapon===3)assert.ok(events.some(e=>e.type==='overdrive'&&e.weapon===3),'slot 3 overdrive')
+    else assert.ok(events.some(e=>e.type==='hit'&&e.weapon===weapon),'slot '+weapon)
     fx.clear()
   }
   fx.dispose()

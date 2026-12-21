@@ -44,7 +44,7 @@ test('all ten slots use their real simulation event once, with and without a rou
       const preview = start.events[0]
       assert.equal(preview.weapon, weapon)
       assert.equal(preview.preview, true)
-      assert.equal(preview.type, arsenal[weapon].windup ? 'prime' : weapon === 3 ? 'missile' : 'shot')
+      assert.equal(preview.type, weapon === 4 ? 'ultCharge' : arsenal[weapon].windup ? 'prime' : weapon === 3 ? 'overdrive' : 'shot')
       for (const k of ['target', 'x', 'y', 'z', 'amount', 'blocked']) assert.equal(k in preview, false)
       for (const k of ['hp', 'ammo', 'skill', 'sp', 'boost', 'target']) assert.equal(start.me[k], first.players[0][k])
       cues.push(...start.events)
@@ -67,13 +67,13 @@ test('all ten slots use their real simulation event once, with and without a rou
     const rays = rows => rows.filter(e => e.type !== 'prime' && !e.preview)
       .map(e => [e.type, e.weapon, e.target, e.x, e.y, e.z])
     assert.deepEqual(rays(effects), rays(truth))
-    assert.equal(effects.filter(e => e.confirmation).length, Number(!!lag && !arsenal[weapon].windup))
+    assert.equal(effects.filter(e => e.confirmation).length, Number(!!lag && (!arsenal[weapon].windup || weapon === 4)))
   }
 })
 
 test('only an accepted edge can warm a funded and available weapon', () => {
   for (const [config, input] of [
-    [{hp:0}, {}], [{ammo:0}, {}], [{ammo:2}, {weapon:5}], [{sp:99}, {weapon:4}],
+    [{hp:0}, {}], [{ammo:0}, {}], [{ammo:1}, {weapon:5}], [{sp:99}, {weapon:4}],
     [{skill:.03}, {weapon:3}],
     [{boost:7}, {guard:1}], [{}, {guard:3}], [{}, {weapon:11}], [{}, {stow:true}],
     [{}, {intent:{weapon:2, fire:false}}]
@@ -109,7 +109,9 @@ test('same-frame release, swapped slot and guard counter keep the original hand 
     assert.equal(press.me.weapon, 8 + guard)
     assert.equal(press.me.guard, guard)
     assert.equal(press.events[0].hand, guard)
-    assert.equal(first.players[0].weapon, 2)
+    const first2 = seat({weapon: 5})
+    void first2
+    assert.equal(first.players[0].weapon, 5)
     const hit = {type:'hit', id:0, target:5, amount:34, weapon:guard + 8}
     const other = shot(2, 4, {id:5})
     const received = packet(321, 5, [shot(guard + 8, 4, {hand:guard}), hit, other], {weapon:1})
@@ -138,16 +140,16 @@ test('two in-flight taps alternate and held fire remains authoritative', () => {
 
 test('a canceled or rejected windup relaxes its own pose and never releases', () => {
   for (const cause of ['guard', 'stow', 'reject', 'stale', 'pause']) {
-    const {sent, view, response, packet, first} = seat({weapon:5})
+    const {sent, view, response, packet, first} = seat({weapon:8})
     const clock = gestures()
     function apply(frame) {
       for (const e of frame.events) clock.event(e, frame.me, first.players, false)
       return clock.sample(frame.me).act
     }
-    sent(1, {fire:true,weapon:5}, 0)
-    assert.equal(apply(view(0)).key, 'link')
+    sent(1, {fire:true,weapon:8}, 0)
+    assert.equal(apply(view(0)).key, 'beam')
     if (cause === 'pause') response.suspend()
-    if (cause === 'guard' || cause === 'stow') sent(2, {weapon:5, [cause]:1}, 10)
+    if (cause === 'guard' || cause === 'stow') sent(2, {weapon:8, [cause]:1}, 10)
     const now = cause === 'stale' ? 310 : 60
     const frame = cause === 'reject' ? packet(60, 1) : first
     const end = view(now, frame)
@@ -170,12 +172,11 @@ test('one shot voice, one server impact, one muzzle and all real branches of a s
   assert.equal(voices.filter(x => x === 'confirm').length, 1)
   const s = seat()
   s.sent(1, {weapon:3, fire:true}, 0)
-  assert.equal(s.view(2).events[0].type, 'missile')
-  const salvo = [5,6,7].map(target => shot(3, 1, {type:'missile', target}))
-  const granted = s.view(320, s.packet(320, 1, salvo))
+  assert.equal(s.view(2).events[0].type, 'overdrive')
+  const od = shot(3, 1, {type:'overdrive', target:-1})
+  const granted = s.view(320, s.packet(320, 1, [od]))
   assert.equal(granted.events.length, 0)
-  assert.equal(granted.fx.length, 3)
-  assert.ok(granted.fx.every(e => e.confirmation))
+  assert.equal(granted.fx.length, 1)
 })
 
 test('a lethal trade, new life, stale transport and disconnect cannot replay a local shot', () => {
@@ -222,7 +223,7 @@ test('nothing is predicted before the first live frame, dry, stale or held acros
 })
 
 test('only a real charged release can enter the exact release frame, even after 320 ms', () => {
-  for (const weapon of [1,4,5,6,7,8]) {
+  for (const weapon of [1,6,7,8]) {
     const {first, sent, view, packet} = seat({weapon})
     const p = first.players[0]
     const clock = gestures()
@@ -272,9 +273,11 @@ test('quick-scope 120ms grace and dash-quickscope predict instant scoped shot wi
   assert.equal(ev?.scoped, true)
   assert.equal(ev?.hand, 3)
 
-  // After 120ms grace expires, hip-fire falls back to prime windup.
+  // After 120ms grace expires, hip-fire fires instant w5 projectile shot (no prime windup).
   const late = seat({weapon: 5})
   late.sent(1, {weapon: 5, lock: true, fire: false}, 10)
   late.sent(2, {weapon: 5, lock: false, fire: true}, 160)
-  assert.equal(late.view(161).events[0]?.type, 'prime')
+  const lateEv = late.view(161).events[0]
+  assert.equal(lateEv?.type, 'shot')
+  assert.ok(!lateEv?.scoped)
 })

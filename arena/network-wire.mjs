@@ -1,4 +1,4 @@
-import {decodeBinaryFrame, hasC2Player} from './network-binary.mjs'
+import {decodeBinaryFrame, hasC2Player, hasV120Player} from './network-binary.mjs'
 import {BINARY_OW_MAGIC, decodeOpenWorldFrame} from './network-binary-ow.mjs'
 import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
@@ -94,14 +94,18 @@ export function buttons(input) {
     (!!input.boost << 3) | (!!input.dive << 4) | (!!input.ping << 5) |
     ((input.guard & 3) << 6) | (!!input.stow << 8) |
     ((input.passiveShield === false ? 1 : 0) << 9) |
-    ((input.dragoonMode === 1 ? 1 : 0) << 10)
+    ((input.dragoonMode === 1 ? 1 : 0) << 10) |
+    ((input.castUlt ? 1 : 0) << 11) |
+    ((input.castSkill ? 1 : 0) << 12) |
+    ((input.mobilityMode === 1 ? 1 : 0) << 13) |
+    ((input.aimAssist ? 1 : 0) << 14)
 }
 
 const unit = n => Math.max(-1, Math.min(1, n))
 export function parseCommand(value) {
   if (!Array.isArray(value) || value.length !== 7 || !value.every(Number.isFinite)) return null
   const [seq, mx, mz, yaw, pitch, bits, weapon] = value
-  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 2047 ||
+  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 65535 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) return null
   return {
     seq, mx: unit(mx), mz: unit(mz), weapon, yaw: yaw % (2 * Math.PI),
@@ -110,7 +114,11 @@ export function parseCommand(value) {
     boost: !!(bits & 8), dive: !!(bits & 16), ping: !!(bits & 32),
     guard: (bits >> 6) & 3, stow: !!(bits & 256),
     passiveShield: !(bits & 512),
-    dragoonMode: (bits & 1024) ? 1 : 0
+    dragoonMode: (bits & 1024) ? 1 : 0,
+    castUlt: !!(bits & 2048),
+    castSkill: !!(bits & 4096),
+    mobilityMode: (bits & 8192) ? 1 : 0,
+    aimAssist: !!(bits & 16384)
   }
 }
 
@@ -120,7 +128,7 @@ export function parseCommand(value) {
 // stance, or hide any down/up/down or up/down/up edge on a control.
 const guardMask = 3 << 6
 function chord(start, previous, next) {
-  if (previous.fire || previous.stow || previous.ping) return false
+  if (previous.fire || previous.stow || previous.ping || previous.castUlt || previous.castSkill) return false
   const a = buttons(start), b = buttons(previous), c = buttons(next)
   const ag = a & guardMask, bg = b & guardMask, cg = c & guardMask
   if (ag !== bg && bg !== cg) return false
@@ -163,7 +171,7 @@ export function controls(p) {
         current.stow = current.stow && !current.fire && !current.guard
         current.guard = 0
         current.jump = current.boost = current.fire = current.lock = false
-        current.dive = current.ping = false
+        current.dive = current.ping = current.castUlt = current.castSkill = false
       }
       return current
     }
@@ -199,7 +207,7 @@ function unpackPlayer(row) {
   p.autoHealing = !!(stance & 8)
   const c2 = row[playerKeys.length + 1]
   if (Array.isArray(c2)) {
-    const [shieldHp, maxShieldHp, shieldCooldown, boostOverheat, weaponOverheat, stagger, evade, streak, bountyScore, lockCode, f2] = c2
+    const [shieldHp, maxShieldHp, shieldCooldown, boostOverheat, weaponOverheat, stagger, evade, streak, bountyScore, lockCode, f2, v120] = c2
     p.shieldHp = shieldHp
     p.maxShieldHp = maxShieldHp
     p.shieldCooldown = shieldCooldown
@@ -216,6 +224,17 @@ function unpackPlayer(row) {
     p.ace = !!(f2 & 8)
     p.boostOverheated = !!(f2 & 16)
     p.weaponOverheated = !!(f2 & 32)
+    if (Array.isArray(v120)) {
+      p.mobilityMode = v120[0] ? 1 : 0
+      p.overdrive = v120[1] ?? 0
+      p.ultWindup = v120[2] ?? 0
+      p.ultWavesLeft = v120[3] ?? 0
+    } else {
+      p.mobilityMode = 0
+      p.overdrive = 0
+      p.ultWindup = 0
+      p.ultWavesLeft = 0
+    }
   } else {
     const maxShield = p.role === 1 ? 260 : p.role === 2 ? 150 : 180
     p.shieldHp = maxShield
@@ -224,6 +243,10 @@ function unpackPlayer(row) {
     p.shieldBroken = false
     p.passiveShield = true
     p.dragoonMode = 0
+    p.mobilityMode = 0
+    p.overdrive = 0
+    p.ultWindup = 0
+    p.ultWavesLeft = 0
     p.boostOverheat = 0
     p.boostOverheated = false
     p.weaponOverheat = 0
@@ -256,7 +279,7 @@ function encPlayer(p) {
     s += encVal(p[playerKeys[i]])
   }
   const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
-  const hasC2 = hasC2Player(p)
+  const hasC2 = hasC2Player(p) || hasV120Player(p)
   if (stance || hasC2) s += ',' + stance
   if (hasC2) {
     const f2 = (p.passiveShield === false ? 0 : 1) |
@@ -266,11 +289,16 @@ function encPlayer(p) {
       ((p.boostOverheated ? 1 : 0) << 4) |
       ((p.weaponOverheated ? 1 : 0) << 5)
     const lockCode = p.lockState === 'red' ? 2 : p.lockState === 'yellow' ? 1 : 0
+    const hasV120 = p.mobilityMode === 1 || (p.overdrive ?? 0) > 0 || (p.ultWindup ?? 0) > 0 || (p.ultWavesLeft ?? 0) > 0
+    const v120Tail = hasV120
+      ? ',[' + (p.mobilityMode === 1 ? 1 : 0) + ',' + encVal(p.overdrive ?? 0) + ',' +
+        encVal(p.ultWindup ?? 0) + ',' + (p.ultWavesLeft ?? 0) + ']'
+      : ''
     s += ',[' + encVal(p.shieldHp ?? 0) + ',' + encVal(p.maxShieldHp ?? 0) + ',' +
       encVal(p.shieldCooldown ?? 0) + ',' + encVal(p.boostOverheat ?? 0) + ',' +
       encVal(p.weaponOverheat ?? 0) + ',' + encVal(p.stagger ?? 0) + ',' +
       encVal(p.evade ?? 0) + ',' + encVal(p.streak ?? 0) + ',' +
-      encVal(p.bountyScore ?? 0) + ',' + lockCode + ',' + f2 + ']'
+      encVal(p.bountyScore ?? 0) + ',' + lockCode + ',' + f2 + v120Tail + ']'
   }
   return '[' + s + ']'
 }

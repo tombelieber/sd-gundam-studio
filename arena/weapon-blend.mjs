@@ -12,6 +12,20 @@ const rifle=id=>id==='twin'||id==='right'||id==='left'
 const arm=/^(Upper arm|Shoulder|Elbow|Wrist|Guard|Finger)/
 const frameCache=new WeakMap()
 const fade={guard:.15,ready:.225,draw:.095,stow:.122,stowed:.122}
+let rigCombatStateRef=null
+export function setRigCombatState(state){
+  rigCombatStateRef=state||null
+}
+function getOwnerSwarmPods(pilotId){
+  if(!Number.isInteger(pilotId)||!Array.isArray(rigCombatStateRef?.dragoonPods))return []
+  const list=rigCombatStateRef.dragoonPods
+  const out=[]
+  for(let i=0;i<list.length;i++){
+    const pd=list[i]
+    if(pd&&pd.owner===pilotId&&pd.mode===1)out.push(pd)
+  }
+  return out
+}
 
 // Cache local transforms only. Crosslight's two hands have different camera
 // beats, so sample each grip at its own release. No duplicate actors or meshes.
@@ -52,6 +66,7 @@ export function weaponBlend(rig,asset,studio) {
   const _armX=new Vector3(),_armY=new Vector3(),_armZ=new Vector3(),_armM=new Matrix4()
   const _downAxis=new Vector3(0,-1,0),_upperQ=new Quaternion(),_elbowQ=new Quaternion(),_wristQ=new Quaternion()
   const _haloQ=new Quaternion()
+  const _upAxis=new Vector3(0,1,0),_aimDir=new Vector3()
   const {mix,stage}=armTravel(n)
   const initial=capture(bones),last=capture(bones)
   let prior='',lead='R',since=0,length=0,advance=0,podDeploy=0,podInitialized=false
@@ -276,8 +291,11 @@ export function weaponBlend(rig,asset,studio) {
         }
       }
     }
-    const haloReady=(f.id==='wings'||f.id==='burst')&&!f.guarding&&f.draw>.25&&n['ZGMF-X20A']
-    const haloGoal=haloReady?smoothstep(f.draw,.25,.92):0
+    const ownerPods=getOwnerSwarmPods(f.pilotId)
+    const hasSwarm=ownerPods.length>0
+    const wolMode=Boolean(f.mobilityMode)||hasSwarm
+    const haloReady=(f.id==='wings'||f.id==='burst'||wolMode)&&!f.guarding&&(wolMode||f.draw>.25)&&n['ZGMF-X20A']
+    const haloGoal=haloReady?(wolMode?1:smoothstep(f.draw,.25,.92)):0
     if(!podInitialized){
       podDeploy=haloGoal
       podInitialized=true
@@ -314,6 +332,30 @@ export function weaponBlend(rig,asset,studio) {
       body.getWorldQuaternion(_bodyQ)
       const arcOut=Math.sin(deploy*Math.PI)*1.15
       for(const {b,row,side} of plumes){
+        const podIdx=row+(side===1?0:4)
+        if(hasSwarm){
+          const livePod=ownerPods.find(pd=>pd.index===podIdx&&pd.hp>0)
+          if(!livePod){
+            b.scale.setScalar(0.0001)
+            continue
+          }
+          _pos.set(livePod.x||0,livePod.y||0,livePod.z||0)
+          const tgt=livePod.target>=0?rigCombatStateRef?.players?.[livePod.target]:null
+          if(tgt)_aimDir.set((tgt.x||0)-(livePod.x||0),(tgt.y||0)+1.5-(livePod.y||0),(tgt.z||0)-(livePod.z||0))
+          else _aimDir.set(0,0,1).applyQuaternion(_bodyQ)
+          if(_aimDir.lengthSq()>1e-6)_aimDir.normalize()
+          else _aimDir.set(0,0,1)
+          if(b.parent){
+            _inv.copy(b.parent.matrixWorld).invert()
+            _pos.applyMatrix4(_inv)
+            b.parent.getWorldQuaternion(_parentQ)
+          }else _parentQ.identity()
+          _targetQ.setFromUnitVectors(_upAxis,_aimDir).premultiply(_parentQ.invert())
+          b.position.copy(_pos)
+          b.quaternion.copy(_targetQ)
+          b.scale.copy(book.salvo[b.name][2])
+          continue
+        }
         const [hx,hy,hz]=dragoonHalo[row]
         const bob=reduced?0:Math.sin(clock*2.2+row*1.15+side)*.14
         const delay=.035*row

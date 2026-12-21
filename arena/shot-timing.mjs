@@ -28,7 +28,8 @@ export function selectShot(p, input, reserved = 0) {
 }
 
 export function pressType(w, role = 0) {
+  if (w === 4) return 'ultCharge'
   if (arsenal[w].windup) return 'prime'
-  if (w === 3) return role === 1 ? 'shield' : role === 2 ? 'heal' : 'missile'
+  if (w === 3) return role === 1 ? 'shield' : role === 2 ? 'heal' : 'overdrive'
   return 'shot'
 }

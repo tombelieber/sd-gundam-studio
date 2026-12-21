@@ -9,7 +9,7 @@ import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
 import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
@@ -204,7 +204,7 @@ export function hud(canvas,mapZoom=createMapZoom()){
   const g=canvas.getContext('2d')
   const sights=targeting(),map=radar()
   const feed=[]
-  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity,prevWeapon=0,sniperEquipAt=-Infinity,sniperUsed=false
+  let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,ultCastAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity,prevWeapon=0,sniperEquipAt=-Infinity,sniperUsed=false
   let tracking = null
   let lastFullMapViewport = null
   function resize(){
@@ -228,6 +228,7 @@ export function hud(canvas,mapZoom=createMapZoom()){
     joined=layout=undefined
     prevSp=0
     ultReadyAt=-Infinity
+    ultCastAt=-Infinity
     prevRoomCount=0
     rosterPulseAt=-Infinity
     prevWeapon=0
@@ -249,11 +250,14 @@ export function hud(canvas,mapZoom=createMapZoom()){
     const age=t-joined
     const cruising=flight&&!state.pvp
     mapZoom.step(dt,!!opts.reduced,mapZoom.lastLayout?.viewport,mapLimitsForState(state,me))
-    if(!me.hp){ultReadyAt=-Infinity;prevSp=0}
+    if(!me.hp){ultReadyAt=-Infinity;ultCastAt=-Infinity;prevSp=0}
     else{
       if(!cruising&&prevSp<100&&me.sp>=100)ultReadyAt=t
       else if(me.sp<100)ultReadyAt=-Infinity
       prevSp=me.sp
+      for(const ev of events){
+        if(ev?.type==='ultCharge'&&ev.id===me.id){ultCastAt=t;ultReadyAt=-Infinity}
+      }
     }
     g.clearRect(0,0,w,h)
     const stop = me.hp ? course(state, track.active) : null
@@ -296,7 +300,12 @@ export function hud(canvas,mapZoom=createMapZoom()){
       prevWeapon = curWeapon
     }
     if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
-    if(me.hp>0&&!cruising)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
+    if(me.hp>0&&!cruising){
+      drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
+      drawShieldLowFlicker(g,w,h,me,t,opts.reduced)
+      drawOverdriveVignette(g,w,h,me,t,opts.reduced)
+      drawUltVignette(g,w,h,me,t,ultCastAt>=0?t-ultCastAt:-1,opts.reduced)
+    }
     sights.draw(g,state,me,camera,events,dt,t,code,opts)
     const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
     if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,code)
@@ -453,7 +462,8 @@ export function hud(canvas,mapZoom=createMapZoom()){
         drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked)
       }
     }
-    if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,code,opts.reduced)
+    if(ultCastAt>=0&&t-ultCastAt<1.25&&!cruising)drawUltBanner(g,w,h,t-ultCastAt,code,opts.reduced)
+    else if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,code,opts.reduced)
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })
     else tracking = null
     if(!touch&&!compactCockpit&&!mapZoom.open){

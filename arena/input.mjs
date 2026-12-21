@@ -75,8 +75,10 @@ export function input(canvas, callbacks = {}) {
   const touch = touchControls(canvas, state, signal, {
     onScoreToggle: callbacks.onScoreToggle,
     onScopeZoom: callbacks.onScopeZoom,
-    onScopeZoomSet: callbacks.onScopeZoomSet
+    onScopeZoomSet: callbacks.onScopeZoomSet,
+    getTouchSlowdown: () => touchSlowdown
   })
+  let touchSlowdown = 1
   const old = {
     cursor: canvas.style.cursor,
     touchAction: canvas.style.touchAction,
@@ -267,7 +269,10 @@ export function input(canvas, callbacks = {}) {
       if (!(e.buttons & 2)) state.action('mouse2', 'lock', false, true, e.timeStamp)
       if (!(e.buttons & 3)) { dragging = false; return }
     }
-    if (dx || dy) state.turn(dx * .00245, -dy * .00245)
+    if (dx || dy) {
+      state.aimAssist = false
+      state.turn(dx * .00245, -dy * .00245)
+    }
   }
   const hasRawPointer = typeof document !== 'undefined' &&
     ('onpointerrawupdate' in document || (typeof window !== 'undefined' && 'onpointerrawupdate' in window))
@@ -291,13 +296,14 @@ export function input(canvas, callbacks = {}) {
     lastWheel = e.timeStamp
   }, {signal, passive: false})
 
-  function activate(yaw, pitch, weapon = 2, flight = false, stow = false, pvp = false, online = false) {
+  function activate(yaw, pitch, weapon = 5, flight = false, stow = false, pvp = false, online = false) {
     release()
     active = true
     setGameModeActive(true)
     state.align(yaw, pitch)
     state.weapon = weapon
     state.stow = stow
+    touchSlowdown = 1
     canvas.style.touchAction = 'none'
     canvas.style.cursor = 'crosshair'
     canvas.style.userSelect = 'none'
@@ -322,12 +328,20 @@ export function input(canvas, callbacks = {}) {
   }
   return {
     sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
-    setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, setViewState: touch.setViewState, relock,
+    setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, setViewState: touch.setViewState,
+    setCombatState: touch.setCombatState,
+    setTouchSlowdown(v) {
+      touchSlowdown = Number.isFinite(v) ? Math.max(.45, Math.min(1, v)) : 1
+      if (touchSlowdown >= 0.99) state.aimAssist = false
+    },
+    relock,
     get bank() { return state.bank },
+    get mobilityMode() { return state.mobilityMode },
     get cover() { return state.cover },
     get passiveShield() { return state.passiveShield },
     get passiveShieldEnabled() { return state.passiveShieldEnabled },
     get dragoonMode() { return state.dragoonMode },
+    get aimAssist() { return state.aimAssist },
     get weapon() { return state.weapon },
     get locked() { return active && locked },
     get chatOpen() { return state.chatOpen },

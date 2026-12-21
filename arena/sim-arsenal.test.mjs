@@ -19,7 +19,7 @@ function duel(weapon = 2) {
 }
 
 test('committed taps discharge on the advertised tick, then enforce recovery across a swap', () => {
-  for (const [slot, windup, recovery] of [[5, 6, 20], [7, 3, 15], [8, 9, 26]]) {
+  for (const [slot, windup, recovery] of [[7, 3, 15], [8, 9, 26]]) {
     const { p, q, inputs, tick, events } = duel(slot)
     tick()
     assert.equal(events('prime')[0].weapon, slot)
@@ -31,17 +31,11 @@ test('committed taps discharge on the advertised tick, then enforce recovery acr
     tick()
     assert.equal(p.ammo, 12 - arsenal[slot].cost)
     assert.equal(events('shot')[0].weapon, slot)
-    if (slot === 5) {
-      assert.equal(events('hit')[0].weapon, slot)
-      assert.equal(q.hp, q.maxHp - arsenal[slot].power)
-    } else {
-      tick(6)
-      assert.equal(events('hit')[0].weapon, slot)
-      assert.equal(q.hp, q.maxHp - arsenal[slot].power)
-    }
+    tick(6)
+    assert.equal(events('hit')[0].weapon, slot)
+    assert.equal(q.hp, q.maxHp - arsenal[slot].power)
     inputs[0].fire = true
-    if (slot === 5) tick(recovery - 1)
-    else tick(Math.max(1, recovery - 7))
+    tick(Math.max(1, recovery - 7))
     assert.equal(p.weapon, 9)
     assert.equal(events('shot').length, 1)
     tick()
@@ -49,20 +43,20 @@ test('committed taps discharge on the advertised tick, then enforce recovery acr
   }
 })
 
-test('the linked rifle preserves hip-fire range and enters whole-map sniper scope on RMB', () => {
-  // Unscoped hip-fire (RMB off) keeps 120u range and 132 manual damage.
-  for (const [d, expected] of [[65, 132], [110, 132], [123, 0]]) {
+test('the linked rifle preserves hip-fire projectile range and enters whole-map 0ms hitscan sniper scope on RMB', () => {
+  // Unscoped hip-fire (RMB off) spawns fast 250u/s projectile: cost 2, recovery 0.48s, power 96, range 120u.
+  for (const [d, expected] of [[65, 96], [110, 96], [123, 0]]) {
     const { p, q, inputs, tick, events } = duel(5)
     Object.assign(p, { y: 70, z: d / 2 })
     Object.assign(q, { y: 70, z: -d / 2 })
     inputs[0].lock = false
     inputs[0].ping = true
-    tick(7)
+    tick(20)
     assert.equal(q.maxHp - q.hp, expected)
     assert.equal(p.target, -1)
     assert.equal(events('ping')[0].target, d <= 120 ? q.id : -1)
   }
-  // Scoped mode (RMB held) disables auto-lock and reaches far beyond 120u.
+  // Scoped mode (RMB held) disables auto-lock and reaches far beyond 120u with 0ms hitscan.
   const { p, q, inputs, tick } = duel(5)
   Object.assign(p, { y: 70, z: 200 })
   Object.assign(q, { y: 70, z: -200 })
@@ -146,8 +140,8 @@ test('cannon splash reaches nearby enemies with falloff, excludes teammates and 
   Object.assign(s.players[6], { x: 3, y: 0, z: -10, invuln: 0, passiveShield: false })
   Object.assign(s.players[1], { x: -3, y: 0, z: -10, invuln: 0, passiveShield: false })
   tick(18)
-  assert.equal(q.hp, q.maxHp - 150)
-  assert.deepEqual(events('hit').map(e => [e.target, e.amount]), [[5, 150], [6, 60]])
+  assert.equal(q.hp, q.maxHp - 165)
+  assert.deepEqual(events('hit').map(e => [e.target, e.amount]), [[5, 165], [6, 66]])
   const wall = duel(8)
   Object.assign(wall.p, { x: -18, z: 26 })
   Object.assign(wall.q, { x: -18, z: 4 })
@@ -239,13 +233,13 @@ test('opposing rails meet at the same contact point before their impulses cancel
 })
 
 test('delayed hits use the origin at launch, even if the striker is now behind the target', () => {
-  const { p, q, inputs, tick, events } = duel(3)
+  const { p, q, inputs, tick, events } = duel(2)
   inputs[5] = { guard: 3 }
   tick(10)
   p.z = -20
   inputs[0] = { weapon: 9 }
   tick(8)
   const hit = events('hit')[0]
-  assert.equal(hit.weapon, 3)
+  assert.equal(hit.weapon, 2)
   assert.ok([1, 2].includes(hit.blocked))
 })

@@ -1,6 +1,6 @@
 // Only the originating pilot gets a sequence number. Team-filtered pings
 // can change event indices, so count only this pilot's weapon effects.
-const kinds = new Set(['prime', 'shot', 'missile', 'dragoon', 'slash', 'burst'])
+const kinds = new Set(['prime', 'shot', 'missile', 'dragoon', 'slash', 'burst', 'ultCharge', 'overdrive'])
 const effective = (guard, weapon) => guard === 1 || guard === 2 ? 8 + guard : weapon
 
 export function shotReceipts() {

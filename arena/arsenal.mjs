@@ -6,14 +6,14 @@ const weapon = (cost, range, windup, recovery, power, lockPower = power, flight 
 
 export const arsenal = Object.freeze([
   null,
-  weapon(0, 8, .08, 5 / 30, 60),          // blades, first cut (combo 60/75/105)
-  weapon(1, 76, 0, .28, 34, 34),          // alternating rifles
-  weapon(0, 60, 0, .32, 112, 112, .25),   // role skill, striker salvo
-  weapon(0, 63, .23, .47, 180),            // full burst
-  weapon(3, 120, .2, 2 / 3, 132, 106),    // linked rifle (scoped stays 0ms hitscan)
-  weapon(4, 64, .1, .9, 144, 144, .4),    // eight remote DRAGOON beams (follow / swarm 8x)
-  weapon(2, 54, .1, .5, 65, 65),          // paired rails (stagger + 1.5x shield break)
-  weapon(4, 42, .3, 26 / 30, 150, 125),  // chest cannon
-  weapon(1, 66, 0, 1 / 3, 34, 28),       // right hand
-  weapon(1, 66, 0, 1 / 3, 34, 28)        // left hand
+  weapon(0, 12, .08, 5 / 30, 65),          // dual blades (LMB 65/80/115 combo; RMB dash heavy slash 95)
+  weapon(1, 76, 0, .26, 34, 34),           // twin rifles (LMB 34/0.26s; RMB salvo cost 2 / 62 dmg / 0.42s)
+  weapon(0, 60, 0, .25, 0, 0, .25),        // role skill (G instant-cast: Overdrive / Barrier / Repair; keep legacy flight for missile FX)
+  weapon(0, 90, .4, .47, 120),             // HiMAT Full Burst (Q instant-cast: 3x120 = 360 dmg, 90u, 68 deg)
+  weapon(2, 120, 0, .48, 96, 96),          // linked heavy rifle (LMB projectile 96; RMB 0ms hitscan scope)
+  weapon(4, 64, .1, .9, 144, 144, .4),     // 8x Super DRAGOON (LMB follow / RMB swarm 8x)
+  weapon(2, 54, .1, .5, 65, 65),           // paired rails (65 dmg + 0.35s stagger + 1.5x shield break)
+  weapon(4, 42, .3, 26 / 30, 165, 165),    // core cannon (165 dmg, splash + cover destruction, 1.5x shield break)
+  weapon(1, 66, 0, 1 / 3, 34, 28),         // right guard counter
+  weapon(1, 66, 0, 1 / 3, 34, 28)          // left guard counter
 ])

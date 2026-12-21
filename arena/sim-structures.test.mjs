@@ -24,13 +24,13 @@ test('both 5v5 modes open a real firing and traversal lane only after the last d
   for (const mode of ['deck', 'relay']) {
     const { s, p, q, inputs } = cargo(mode)
     q.passiveShield = false
-    inputs[0] = { ...fire(2), lock: true }
-    step(s, inputs, 17 / 30)
+    inputs[0] = { ...fire(2), lock: false }
+    step(s, inputs, 15 / 30)
     assert.equal(p.target, -1)
     assert.equal(pickTarget(s, p), -1)
     assert.equal(floorAt(p.x, 38, .92, s.damageChunks, 0), 8)
     assert.deepEqual(fractures(s).map(e => e.blocked), [1, 1])
-    step(s, inputs, 2 / 30)
+    step(s, inputs, 3 / 30)
     const e = fractures(s).at(-1)
     assert.equal(e.blocked, 0)
     assert.equal(e.z, 35)
@@ -52,7 +52,7 @@ test('both 5v5 modes open a real firing and traversal lane only after the last d
 
 test('every attack contacts the first intact surface on its actual impact tick', () => {
   for (const [slot, maxTicks, power] of [
-    [1, 6, 55], [2, 6, 25], [3, 12, 100], [4, 10, 250], [5, 10, 145],
+    [1, 6, 55], [2, 6, 25], [4, 14, 250], [5, 10, 145],
     [6, 20, 110], [7, 8, 160], [8, 14, 200], [9, 6, 18], [10, 6, 18]
   ]) {
     const { s, p, q, inputs } = cargo()
@@ -69,16 +69,14 @@ test('every attack contacts the first intact surface on its actual impact tick',
   }
 })
 
-test('pillars absorb tracked missiles after evasive movement, without stale weapon metadata', () => {
-  const { s, q, inputs } = cargo()
+test('duelist w3 emits SEED Overdrive instead of fake tracking missiles', () => {
+  const { s, p, q, inputs } = cargo()
   q.z = 33
   inputs[0] = fire(3)
   step(s, inputs)
-  assert.equal(s.events.find(e => e.type === 'missile').target, q.id)
-  q.z = 46
-  inputs[0] = { weapon: 2 }
-  step(s, inputs, 8 / 30)
-  assert.equal(fractures(s)[0].weapon, 3)
+  assert.equal(s.events.filter(e => e.type === 'missile').length, 0)
+  assert.equal(s.events.filter(e => e.type === 'overdrive').length, 1)
+  assert.ok(p.overdrive >= 4.9)
   assert.equal(q.hp, q.maxHp)
 })
 
@@ -162,7 +160,7 @@ test('losing a load-bearing IFC floor collapses the unsupported tower with bound
 
 test('reinforced bunkers withstand stray fire while concentrated heavy attacks still cut a lane', () => {
   for (const [weapon, ticks, opened] of [
-    [2, 50, false], [7, 30, true], [8, 50, true], [1, 25, true], [4, 12, true]
+    [2, 50, false], [7, 30, true], [8, 50, true], [1, 25, true], [4, 28, true]
   ]) {
     const s = createMatch('flight')
     Object.assign(s.players[0], { x: -18.5, y: 0, z: 27, yaw: 0, sp: 100 })

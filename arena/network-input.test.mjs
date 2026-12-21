@@ -255,7 +255,7 @@ test('control coalescing preserves pending shots, stows, pings, guard stances an
 })
 
 test('releasing shield, boost or lock then firing inside one tick shoots on the first server tick with verified receipt', () => {
-  for (const held of [{guard: 3, weapon: 2}, {boost: true, weapon: 2}, {lock: true, weapon: 2}]) {
+  for (const held of [{guard: 3, weapon: 2}, {boost: true, weapon: 2}, {lock: true, weapon: 7}]) {
     const state = createMatch('flight')
     const sender = inputStream()
     const queue = controls(state.players[0])

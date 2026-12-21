@@ -60,10 +60,11 @@ export function stepShield(p, now, dt) {
 export function posture(state, p, input, g) {
   if (typeof input.passiveShield === 'boolean') p.passiveShield = input.passiveShield
   if (input.dragoonMode === 0 || input.dragoonMode === 1) p.dragoonMode = input.dragoonMode
+  if (input.mobilityMode === 0 || input.mobilityMode === 1) p.mobilityMode = input.mobilityMode
   const now = state.time
   const shieldReady = (p.shieldCooldownUntil ?? 0) <= now && (p.shieldHp ?? maxShieldForRole(p.role)) > 0
   const boostReady = !p.boostOverheated && (p.boostOverheatUntil ?? 0) <= now && p.boost >= (p.guard ? .01 : 8)
-  const notStaggered = (p.staggerUntil ?? 0) <= now
+  const notStaggered = (p.staggerUntil ?? 0) <= now || (p.ultWindup ?? 0) > 0
   const requested = Number.isInteger(input.guard) && input.guard >= 1 && input.guard <= 3 ? input.guard : 0
   const last = p.guard
   p.guard = now >= g.brokenUntil && shieldReady && boostReady && notStaggered ? requested : 0
@@ -121,11 +122,13 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
     range(ally, q) <= 8 && !blocked(center(q), center(ally), 0, state.damageChunks, state.airspace))
   // Permanent 0.6x dash DR removed in Combat 2.0 (rely on 0.25s Step-Cut evade instead).
   let scale = barrier ? .3 : 1
+  const superArmor = (q.ultWindup ?? 0) > 0
+  if (superArmor) scale *= 0.6
   let blockKind = barrier ? 1 : 0
   let shieldBrokenNow = false
   const shieldIntact = (q.shieldCooldownUntil ?? 0) <= now && (q.shieldHp ?? 0) > 0
   const isSaber = weapon === 1
-  const shieldMult = (weapon === 1 || weapon === 7) ? 1.5 : 1
+  const shieldMult = (weapon === 1 || weapon === 4 || weapon === 7 || weapon === 8) ? 1.5 : 1
 
   const applyShieldDrain = dmg => {
     q.shieldHp = Math.max(0, (q.shieldHp ?? 0) - dmg * shieldMult)
@@ -135,8 +138,10 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
       q.shieldBroken = true
       q.shieldCooldownUntil = now + SHIELD_BREAK_COOLDOWN
       q.shieldCooldown = SHIELD_BREAK_COOLDOWN
-      g.brokenUntil = Math.max(g.brokenUntil ?? 0, now + SHIELD_BREAK_STAGGER)
-      q.staggerUntil = Math.max(q.staggerUntil ?? 0, now + SHIELD_BREAK_STAGGER)
+      if (!superArmor) {
+        g.brokenUntil = Math.max(g.brokenUntil ?? 0, now + SHIELD_BREAK_STAGGER)
+        q.staggerUntil = Math.max(q.staggerUntil ?? 0, now + SHIELD_BREAK_STAGGER)
+      }
       q.guard = 0
       shieldBrokenNow = true
     }
@@ -161,9 +166,9 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
     applyShieldDrain(power)
     // Beam Saber pierces active guard hull DR while still dealing 1.5x shield break damage.
     if (isSaber) {
-      return { scale: barrier ? .3 : 1, blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
+      return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
     }
-    return { scale: Math.min(scale, 0.25), blocked: 1, justGuard: false, shieldBroken: shieldBrokenNow }
+    return { scale: Math.min(scale, 0.25 * (superArmor ? 0.6 : 1)), blocked: 1, justGuard: false, shieldBroken: shieldBrokenNow }
   }
 
   // 2. SDGO Passive Shield (Default ON, toggleable): left-front ~75° arc, 50% DR.
@@ -174,9 +179,9 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
     applyShieldDrain(power)
     // Beam Saber pierces passive guard hull DR while still dealing 1.5x shield break damage.
     if (isSaber) {
-      return { scale: barrier ? .3 : 1, blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
+      return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
     }
-    return { scale: Math.min(scale, 0.5), blocked: 3, justGuard: false, shieldBroken: shieldBrokenNow }
+    return { scale: Math.min(scale, 0.5 * (superArmor ? 0.6 : 1)), blocked: 3, justGuard: false, shieldBroken: shieldBrokenNow }
   }
 
   return { scale, blocked: blockKind, justGuard: false, shieldBroken: false }

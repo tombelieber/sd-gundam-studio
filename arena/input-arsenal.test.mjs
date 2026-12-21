@@ -9,58 +9,70 @@ function press(c, code) {
   assert.ok(c.key(code, false))
 }
 
-test('R cycles banks remembering last weapon, Q selects Full Burst ult, and direct 5 – 0 work', () => {
-  const c = pilotState()
-  assert.deepEqual(banks, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 2, 4]])
-  assert.equal(c.weapon, 2)
-  press(c, 'KeyR')
+test('R toggles 3+3 banks (Heavy <-> Wings of Light), Q instant-casts Ult, G instant-casts Skill, and 1-6 map active/opposite slots', () => {
+  const bankChanges = []
+  const c = pilotState({onBank: m => bankChanges.push(m)})
+  assert.deepEqual(banks, [[8, 5, 6], [1, 2, 7]])
   assert.equal(c.weapon, 5)
+  assert.equal(c.bank, 0)
+  assert.equal(c.mobilityMode, 0)
+  // R toggles Bank 0 -> Bank 1 (default slot w2 Twin Rifles)
+  press(c, 'KeyR')
+  assert.equal(c.bank, 1)
+  assert.equal(c.mobilityMode, 1)
+  assert.equal(c.weapon, 2)
+  // 1-3 select active bank slots
   press(c, 'Digit3')
   assert.equal(c.weapon, 7)
+  // R toggles back to Bank 0 remembering w5
   press(c, 'KeyR')
-  assert.equal(c.weapon, 9)
-  press(c, 'Numpad2')
-  assert.equal(c.weapon, 10)
-  press(c, 'KeyR')
-  assert.equal(c.weapon, 2)
-  press(c, 'KeyR')
-  assert.equal(c.weapon, 7)
-  press(c, 'KeyQ')
-  assert.equal(c.weapon, 4)
-  for (const n of [5, 7, 0, 9, 6, 8]) {
-    press(c, 'Digit' + n)
-    assert.equal(c.weapon, n || 10)
-    assert.equal(c.bank, n === 0 || n === 9 ? 2 : 1)
-  }
-  press(c, 'Numpad0')
-  assert.equal(c.sample(.04).weapon, 10)
+  assert.equal(c.bank, 0)
+  assert.equal(c.weapon, 5)
+  // 4-6 select opposite bank slots directly (from Bank 0 -> Bank 1 [1, 2, 7])
+  press(c, 'Digit4')
+  assert.deepEqual([c.bank, c.weapon], [1, 1])
+  press(c, 'Numpad5')
+  assert.deepEqual([c.bank, c.weapon], [0, 5])
+  press(c, 'Digit6')
+  assert.deepEqual([c.bank, c.weapon], [1, 7])
+  // Q instant-casts Ult WITHOUT overwriting equipped weapon
+  c.key('KeyQ', true)
+  let snap = c.sample(.04)
+  assert.equal(snap.castUlt, true)
+  assert.equal(snap.weapon, 7)
+  c.key('KeyQ', false)
+  // G instant-casts Role Skill WITHOUT overwriting equipped weapon
+  c.key('KeyG', true)
+  snap = c.sample(.04)
+  assert.equal(snap.castSkill, true)
+  assert.equal(snap.weapon, 7)
+  c.key('KeyG', false)
+  assert.ok(bankChanges.length >= 4)
 })
 
-test('weapon wheel wraps in both directions and R advances to the next bank', () => {
+test('weapon wheel toggles Bank 0 <-> Bank 1 and R advances to the opposite bank', () => {
   const c = pilotState()
-  c.weapon = 10
-  for (let i = 1; i <= 10; i++) {
-    c.cycleWeapon(1)
-    assert.equal(c.weapon, i)
-  }
-  press(c, 'Digit3')
-  assert.deepEqual([c.bank, c.weapon], [2, 2])
+  assert.deepEqual([c.bank, c.weapon], [0, 5])
+  c.cycleWeapon(1)
+  assert.deepEqual([c.bank, c.weapon], [1, 2])
   c.cycleWeapon(-1)
-  assert.deepEqual([c.bank, c.weapon], [0, 1])
+  assert.deepEqual([c.bank, c.weapon], [0, 5])
+  press(c, 'Digit1')
+  assert.deepEqual([c.bank, c.weapon], [0, 8])
   press(c, 'KeyR')
-  assert.deepEqual([c.bank, c.weapon], [1, 8])
+  assert.deepEqual([c.bank, c.weapon], [1, 2])
+  press(c, 'Digit1')
+  assert.deepEqual([c.bank, c.weapon], [1, 1])
   press(c, 'KeyR')
-  assert.deepEqual([c.bank, c.weapon], [2, 2])
-  press(c, 'KeyR')
-  c.cycleWeapon(-1)
-  assert.deepEqual([c.bank, c.weapon], [2, 10])
+  assert.deepEqual([c.bank, c.weapon], [0, 8])
 })
 
 test('F toggles dual passive beam shields ON/OFF without blocking weapons, E holds instant dual front-block', () => {
   const shields = []
   let consoles = 0
   const c = pilotState({onShield: m => shields.push(m), onConsole: () => consoles++})
-  press(c, 'Digit6')
+  press(c, 'Digit3')
+  assert.equal(c.weapon, 6)
   press(c, 'KeyX')
   assert.equal(c.sample(.04).stow, true)
   // F toggles dual passive outer beam shields OFF/ON (default ON in Combat 2.0) without triggering active front block or blocking weapons
@@ -79,8 +91,8 @@ test('F toggles dual passive beam shields ON/OFF without blocking weapons, E hol
   c.action('mouse0', 'fire', true)
   a = c.sample(.04)
   assert.deepEqual([a.guard, a.weapon, a.fire], [3, 6, true])
-  // KeyG cycles PC cover stance cleanly without interfering with guard/weapons
-  assert.equal(c.key('KeyG', true), true)
+  // KeyU cycles PC cover stance cleanly without interfering with guard/weapons
+  assert.equal(c.key('KeyU', true), true)
   c.action('mouse0', 'fire', false)
   c.key('KeyE', false)
   a = c.sample(.04)
@@ -130,9 +142,9 @@ test('gamepad bank, stow, cover and lens chords never also swap or select a slot
   pad(2, 12)
   pad(12)
   pad()
-  assert.deepEqual([c.bank, c.weapon], [1, 5])
+  assert.deepEqual([c.bank, c.weapon], [0, 5])
   pad(15)
-  assert.equal(c.weapon, 7)
+  assert.equal(c.weapon, 6)
   pad()
   pad(2)
   assert.equal(pad().weapon, 5)

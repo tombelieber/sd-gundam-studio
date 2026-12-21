@@ -88,7 +88,7 @@ test('a seeded autonomous round runs to a result without leaking internal state'
   }
   assert.ok([-1, 0, 1].includes(s.winner))
   assert.ok(s.time > 80 && s.time <= 205.04)
-  for (const action of ['shot', 'slash', 'dash', 'missile', 'shield', 'heal', 'burst', 'hit', 'kill', 'spawn', 'capture']) {
+  for (const action of ['shot', 'slash', 'dash', 'overdrive', 'shield', 'heal', 'ultCharge', 'burst', 'hit', 'kill', 'spawn', 'capture']) {
     assert.ok(events.has(action), 'Missing ' + action)
   }
   const wire = JSON.parse(JSON.stringify(s))

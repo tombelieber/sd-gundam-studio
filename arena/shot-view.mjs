@@ -1,6 +1,6 @@
 // The authoritative event stream stays intact for the HUD, world and score.
 // A local press has a hand or a prime, never an endpoint, target or damage.
-const immediate = new Set(['shot', 'missile', 'shield', 'heal'])
+const immediate = new Set(['shot', 'missile', 'shield', 'heal', 'overdrive', 'ultCharge'])
 const matches = (event, id, seen) => event.id === id && seen.has(event) &&
   (event.type === 'prime' || immediate.has(event.type))
 

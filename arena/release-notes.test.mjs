@@ -178,14 +178,26 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.19 is the sole featured LATEST release and v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-combat-2-dragoon-swarm-shields-smooth')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.19')
+test('v1.20 is the sole featured LATEST release and v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-dual-mode-wings-of-light-ult')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.20')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV119 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV120 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV120, /Wings of Light/i)
+  assert.match(enV120, /360/i)
+  assert.match(enV120, /SEED Overdrive/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-dual-mode-wings-of-light-ult'].length, 2)
+
+  const v119 = RELEASE_NOTES.find(r => r.id === '2026-12-21-combat-2-dragoon-swarm-shields-smooth')
+  assert.ok(v119)
+  assert.equal(v119.version, 'v1.19')
+  assert.equal(v119.featured, false)
+  assert.notEqual(v119.badge.en, 'LATEST')
+
+  const enV119 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-combat-2-dragoon-swarm-shields-smooth')).join(' ')
   assert.match(enV119, /8-pod|remote pods/i)
   assert.match(enV119, /Just Guard/i)
   assert.match(enV119, /clip a building|exploding on buildings/i)
