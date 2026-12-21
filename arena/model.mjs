@@ -124,9 +124,10 @@ export function enamel(enemy,coated=false) {
   return mat
 }
 
-export function suit(asset,enemy=false){
+export function suit(asset,enemy=false,options=null){
   const mat=enamel(enemy,!enemy&&asset.hasFinish)
-  const mesh=new T.SkinnedMesh(asset.lod[0],mat)
+  const initialLod=options?.coarseMobile&&asset.lod[1]?asset.lod[1]:asset.lod[0]
+  const mesh=new T.SkinnedMesh(initialLod,mat)
   const root=new T.Group()
   const bones=[], byName={}
   const {poses,links}=asset

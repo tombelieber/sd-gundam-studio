@@ -807,5 +807,7 @@ export const JA_DICT = {
   'DASH': '突進',
   'ALT': '副撃',
   'Wings of Light': '光の翼',
-  'Heavy': '重装'
+  'Heavy': '重装',
+  'Max frame rate': '最大フレームレート',
+  'Auto (Max Hz)': '自動（最大 Hz）'
 }

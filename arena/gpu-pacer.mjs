@@ -5,11 +5,41 @@ import { Vector4 } from 'three'
 const EVENT_NONE = 0
 const DRS_RING_CAP = 32
 const DRS_RING_MASK = DRS_RING_CAP - 1
+const HZ_BUCKETS = [60, 90, 120, 144, 165, 240]
+
+function clampBucketHz(maxHz) {
+  let best = HZ_BUCKETS[0]
+  for (let i = 0; i < HZ_BUCKETS.length; i++) {
+    if (HZ_BUCKETS[i] <= maxHz) best = HZ_BUCKETS[i]
+  }
+  return maxHz < HZ_BUCKETS[0] ? maxHz : best
+}
+
+function stepDownBucketHz(currentHz) {
+  let prev = HZ_BUCKETS[0]
+  for (let i = 0; i < HZ_BUCKETS.length; i++) {
+    if (HZ_BUCKETS[i] < currentHz) prev = HZ_BUCKETS[i]
+    else break
+  }
+  return prev
+}
+
+function classifyRefreshBucket(frameMs, maxHz) {
+  let candidate = 60
+  if (frameMs < 5.1) candidate = 240
+  else if (frameMs < 6.5) candidate = 165
+  else if (frameMs < 7.6) candidate = 144
+  else if (frameMs < 9.7) candidate = 120
+  else if (frameMs < 13.8) candidate = 90
+  return candidate > maxHz ? clampBucketHz(maxHz) : candidate
+}
 
 // Zero-allocation hysteresis-guarded dynamic resolution scaler.
 // Uses a power-of-two Float32 ring + insertion-sorted P90 scratch buffer + EMA
 // with separate downscale/upscale deadbands and cooldowns so frame targets
-// (60/120/240Hz) stay smooth without oscillating or reallocating render targets.
+// (60/90/120/144/165/240Hz) stay smooth on desktop and flagship mobile without
+// oscillating or reallocating render targets. Thermal step-downs always reduce
+// renderScale to near minScale BEFORE stepping down the refresh-rate tier.
 export function createDrsController({
   coarseMobile = false,
   minScale = coarseMobile ? 0.68 : 0.72,
@@ -18,8 +48,11 @@ export function createDrsController({
   stepUp = 0.06,
   downCooldownMs = 1000,
   upCooldownMs = 3000,
+  tierDownCooldownMs = 1500,
+  tierUpCooldownMs = 4000,
   minDownSamples = 20,
   minUpSamples = 60,
+  tierStreakSamples = 24,
   emaAlpha = 0.14,
   targetHz = 0,
   maxTargetHz = 240,
@@ -29,7 +62,7 @@ export function createDrsController({
   const ring = new Float32Array(DRS_RING_CAP)
   const scratch = new Float32Array(DRS_RING_CAP)
   const fixedHz = targetHz > 0 ? targetHz : 0
-  const hzCap = fixedHz || (maxTargetHz > 0 ? maxTargetHz : 240)
+  let hzCap = fixedHz || (maxTargetHz > 0 ? maxTargetHz : 240)
   let head = 0
   let count = 0
   let emaMs = 0
@@ -37,13 +70,13 @@ export function createDrsController({
   let enabled = true
   let elapsedMs = 0
   let lastChangeMs = -Infinity
+  let lastTierChangeMs = -Infinity
   let samplesSinceChange = 0
   let detectedHz = fixedHz || Math.min(60, hzCap)
   let targetMs = 1000 / detectedHz
-  let fast120Streak = 0
-  let fast240Streak = 0
-  let slow120Streak = 0
-  let slow60Streak = 0
+  let upTierStreak = 0
+  let upTierCandidate = 0
+  let slowTierStreak = 0
   let lastP90Ms = 0
 
   function reset(nextScale = maxScale) {
@@ -53,16 +86,33 @@ export function createDrsController({
     scale = nextScale < minScale ? minScale : nextScale > maxScale ? maxScale : nextScale
     elapsedMs = 0
     lastChangeMs = -Infinity
+    lastTierChangeMs = -Infinity
     samplesSinceChange = 0
-    fast120Streak = 0
-    fast240Streak = 0
-    slow120Streak = 0
-    slow60Streak = 0
+    upTierStreak = 0
+    upTierCandidate = 0
+    slowTierStreak = 0
     lastP90Ms = 0
     if (!fixedHz) {
       detectedHz = Math.min(60, hzCap)
       targetMs = 1000 / detectedHz
     }
+  }
+
+  function setMaxTargetHz(nextHz) {
+    if (fixedHz) return false
+    const cap = Number.isFinite(nextHz) && nextHz > 0 ? nextHz : 240
+    const prevCap = hzCap
+    hzCap = cap
+    upTierStreak = 0
+    upTierCandidate = 0
+    slowTierStreak = 0
+    lastTierChangeMs = -Infinity
+    if (detectedHz > hzCap) {
+      detectedHz = clampBucketHz(hzCap)
+      targetMs = 1000 / detectedHz
+      return true
+    }
+    return prevCap !== hzCap
   }
 
   function computeP90() {
@@ -91,43 +141,46 @@ export function createDrsController({
     samplesSinceChange++
 
     if (!fixedHz) {
-      if (!coarseMobile && hzCap >= 240 && frameMs < 5.6) {
-        fast240Streak++
-        fast120Streak++
-        slow120Streak = 0
-        slow60Streak = 0
-        if (fast240Streak >= 24 && detectedHz < 240) {
-          detectedHz = 240
-          targetMs = 1000 / 240
-        }
-      } else if (hzCap >= 120 && frameMs < 10.6) {
-        fast240Streak = 0
-        fast120Streak++
-        slow60Streak = 0
-        if (frameMs >= 6.8 && detectedHz === 240) {
-          slow120Streak++
-          if (slow120Streak >= 24) {
-            detectedHz = 120
-            targetMs = 1000 / 120
-            slow120Streak = 0
+      const canPromote = scale >= maxScale - 0.02
+      const candidateHz = classifyRefreshBucket(frameMs, hzCap)
+      if (canPromote && candidateHz > detectedHz) {
+        if (lastTierChangeMs === -Infinity || elapsedMs - lastTierChangeMs >= tierUpCooldownMs) {
+          if (upTierCandidate === 0 || candidateHz < upTierCandidate) upTierCandidate = candidateHz
+          upTierStreak++
+          if (upTierStreak >= tierStreakSamples) {
+            detectedHz = upTierCandidate
+            targetMs = 1000 / detectedHz
+            lastTierChangeMs = elapsedMs
+            upTierStreak = 0
+            upTierCandidate = 0
+            slowTierStreak = 0
           }
-        } else slow120Streak = 0
-        if (fast120Streak >= 24 && detectedHz < 120) {
-          detectedHz = 120
-          targetMs = 1000 / 120
         }
       } else {
-        fast240Streak = 0
-        fast120Streak = 0
-        slow120Streak = 0
-        if (frameMs >= 13.8 && detectedHz > 60) {
-          slow60Streak++
-          if (slow60Streak >= 24) {
-            detectedHz = 60
-            targetMs = 1000 / 60
-            slow60Streak = 0
+        upTierStreak = 0
+        upTierCandidate = 0
+      }
+
+      // Thermal-aware tier step-down: ONLY drop Hz tier after renderScale has
+      // already stepped down to near minScale and frame times stay over budget.
+      if (detectedHz > HZ_BUCKETS[0] && scale <= minScale + 0.02 && frameMs > targetMs * 1.15) {
+        slowTierStreak++
+        if (
+          slowTierStreak >= tierStreakSamples &&
+          (lastTierChangeMs === -Infinity || elapsedMs - lastTierChangeMs >= tierDownCooldownMs)
+        ) {
+          const nextHz = stepDownBucketHz(detectedHz)
+          if (nextHz < detectedHz) {
+            detectedHz = nextHz
+            targetMs = 1000 / detectedHz
+            lastTierChangeMs = elapsedMs
+            slowTierStreak = 0
+            upTierStreak = 0
+            upTierCandidate = 0
           }
-        } else slow60Streak = 0
+        }
+      } else {
+        slowTierStreak = 0
       }
     }
 
@@ -190,9 +243,11 @@ export function createDrsController({
     reset,
     applyBudget,
     setEnabled,
+    setMaxTargetHz,
     get scale() { return scale },
     get enabled() { return enabled },
     get targetHz() { return detectedHz },
+    get maxTargetHz() { return hzCap },
     get targetMs() { return targetMs },
     get emaMs() { return emaMs },
     get p90Ms() { return lastP90Ms },

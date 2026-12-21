@@ -164,6 +164,7 @@ export function panel(options,actions,paths,analytics){
     const locale=t(['Dynamic','Clear','Thunderstorm','Sunset','Night'],['動態','晴朗','雷雨','黃昏','夜景'])
     const signal=show('settings',t('Settings','設定'),'<div id="prefs">'+
       select('quality',t('Graphics','畫質'),['auto','2','1','0'],t(['Adaptive','High','Balanced','Performance'],['自動調節','高','平衡','效能優先']))+
+      select('fpsCap',t('Max frame rate','最高影格率'),['auto','60','120'],t(['Auto (Max Hz)','60 FPS','120 FPS'],['自動（最高更新率）','60 FPS','120 FPS']))+
       select('weather',t('Weather','天氣'),['auto','sun','storm','sunset','night'],locale)+
       range('sensitivity',t('Aim sensitivity','瞄準靈敏度'),.2,4,.05)+
       range('volume',t('Volume','音量'),0,1,.02)+

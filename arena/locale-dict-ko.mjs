@@ -797,5 +797,7 @@ export const KO_DICT = {
   'DASH': '돌진',
   'ALT': '보조',
   'Wings of Light': '빛의 날개',
-  'Heavy': '원거리'
+  'Heavy': '원거리',
+  'Max frame rate': '최대 프레임 레이트',
+  'Auto (Max Hz)': '자동 (최대 Hz)'
 }

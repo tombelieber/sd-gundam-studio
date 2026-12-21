@@ -524,9 +524,12 @@ const menu=hangar(opts,paths,{
 },analytics)
 const {ui}=menu
 
+const fpsCapHz=()=>opts.fpsCap==='60'?60:opts.fpsCap==='120'?120:240
+const fpsMinFrameMs=()=>opts.fpsCap==='60'?15.2:opts.fpsCap==='120'?7.4:0
 function configure(key){
   if(key==='diagnostics')session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(!key||key==='quality')game?.quality(opts.quality)
+  if(!key||key==='fpsCap')game?.setMaxTargetHz?.(fpsCapHz())
   if(!key||key==='volume')sound.setVolume(opts.muted?0:opts.volume)
   controls.sensitivity=opts.sensitivity
   preview.players[0].role=opts.role
@@ -1607,7 +1610,8 @@ function frame(now){
   const ms=now-last
   const playing=active()
   const idle=playing&&session.paused&&!session.link
-  if(!document.hidden&&!session?.finished&&(!last||!idle&&(playing||ms>=32))){
+  const minMs=playing?fpsMinFrameMs():32
+  if(!document.hidden&&!session?.finished&&(!last||!idle&&ms>=minMs)){
     const dt=last?Math.max(.001,Math.min(.1,ms/1000)):1/60
     const profile=playing&&session.mode!=='replay'&&!idle&&!session?.paused
     if(!last||!playing){
@@ -1722,7 +1726,12 @@ view.addEventListener('webglcontextrestored',()=>{
     return
   }
   try{
-    game.recoverContext?.()
+    if(game.recoverContext?.()===false){
+      if(canAutoReloadContext()){location.reload();return}
+      failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
+        t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+      return
+    }
     if(opts.quality==='auto')game.quality('0')
     if(!silentResume)game.reset()
     resize()
@@ -1760,7 +1769,7 @@ async function init(){
   if(bar){bar.hidden=false;bar.value=20}
   bootStage='renderer'
   const lowGpu=isLowGpuSession()
-  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage},{lowGpu})
+  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage},{lowGpu,maxTargetHz:fpsCapHz()})
   perfBudget=createPerfBudget({
     renderer:game.renderer,
     coarseMobile:matchMedia('(pointer: coarse)').matches,
