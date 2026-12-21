@@ -248,14 +248,16 @@ test('unarmed cockpit hands point straight forward with natural roll and shield 
     assert.ok(-sign * palm.x > 0.5 && palm.y < -0.35, `${side} palm should rest at a relaxed inward-down angle`)
   }
 
-  // Raised shield (lift = 1): beam shield emitter (-Z) faces forward while fingers stay forward.
+  // Raised Canon B upright-V shield (lift = 1): beam shield emitter (-Z) faces forward while forearms stand upright.
   Object.assign(data.gear, {id:'burst', phase:'guard', panels:{L:1,R:1}, draw:1, shield:1})
   const guard = step(4, [], 1)
   for(const side of ['L','R']){
+    const sign = side === 'R' ? 1 : -1
     const {fingers, shield, thumb} = axes(guard, side)
-    assert.ok(shield.z < -0.65, `${side} shield emitter must face forward (-Z), got ${shield.z}`)
-    assert.ok(fingers.z < -0.3, `${side} guarded fingers must stay forward (-Z), got ${fingers.z}`)
-    assert.ok(thumb.y > 0.55, `${side} guarded thumb must stay up (+Y), got ${thumb.y}`)
+    assert.ok(shield.z < -0.85, `${side} shield emitter must face forward (-Z), got ${shield.z}`)
+    assert.ok(fingers.y > 0.80, `${side} guarded fingers must rise upright (+Y), got ${fingers.y}`)
+    assert.ok(fingers.z < -0.30, `${side} guarded fingers must lean forward (-Z), got ${fingers.z}`)
+    assert.ok(sign * thumb.x > 0.85, `${side} guarded thumb must align outward, got x=${thumb.x}`)
   }
 
   // Waist railguns (unarmed): keep BOTH hands cleanly visible flanking outside & above the railguns,
@@ -510,30 +512,30 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
     assert.equal(optical.visible, true)
     assert.ok(optical.material.uniforms.strength.value > 0.72)
 
-    // Camera-space bone local axes for Wrist & Guard & Halo
+    // Camera-space bone local axes for Wrist & Guard & Halo (Canon B upright-V aligned with 3P 1.92x)
     const wristInCam = new T.Matrix4().multiplyMatrices(camInv, hand.matrix).multiply(byName['Wrist.' + s].matrixWorld)
     const basis = new T.Matrix3().setFromMatrix4(wristInCam)
     const fingers = new T.Vector3(0, -1, 0).applyMatrix3(basis).normalize()
     const shieldAxis = new T.Vector3(0, 0, -1).applyMatrix3(basis).normalize()
     const thumb = new T.Vector3(s === 'L' ? 1 : -1, 0, 0).applyMatrix3(basis).normalize()
-    assert.ok(shieldAxis.z < -0.7, `${s} wrist shield axis must face forward (-Z), got ${shieldAxis.z}`)
-    assert.ok(fingers.z < -0.3, `${s} wrist fingers must point forward (-Z), got ${fingers.z}`)
-    assert.ok(thumb.y > 0.55, `${s} wrist thumb must point up (+Y), got ${thumb.y}`)
+    assert.ok(shieldAxis.z < -0.85, `${s} wrist shield axis must face forward (-Z), got ${shieldAxis.z}`)
+    assert.ok(fingers.y > 0.80, `${s} wrist fingers must stand upright (+Y), got ${fingers.y}`)
+    assert.ok(fingers.z < -0.3, `${s} wrist fingers must lean forward (-Z), got ${fingers.z}`)
+    assert.ok(sign * thumb.x > 0.85, `${s} wrist thumb must orient outward, got x=${thumb.x}`)
 
     const guardInCam = new T.Matrix4().multiplyMatrices(camInv, cuff.matrix).multiply(byName['Guard.' + s].matrixWorld)
     const guardN = new T.Vector3(0, 0, 1).transformDirection(guardInCam).normalize()
-    assert.ok(guardN.z < -0.7, `${s} Guard +Z emitter must face forward (-Z) on E guard, got ${guardN.z}`)
+    assert.ok(guardN.z < -0.85, `${s} Guard +Z emitter must face forward (-Z) on E guard, got ${guardN.z}`)
 
     const haloInCam = new T.Matrix4().multiplyMatrices(camInv, halo.matrix)
     const haloPos = new T.Vector3().setFromMatrixPosition(haloInCam)
     const haloNdc = haloPos.clone().applyMatrix4(camera.projectionMatrix)
     const wristPos = new T.Vector3().setFromMatrixPosition(wristInCam)
     const wristNdc = wristPos.clone().applyMatrix4(camera.projectionMatrix)
-    assert.ok(sign * haloNdc.x > 0.45, `${s} shield must stay clear of center reticle X, got ndcX=${haloNdc.x}`)
-    assert.ok(haloNdc.y < -0.35, `${s} shield must stay in lower foreground below reticle, got ndcY=${haloNdc.y}`)
-    assert.ok(sign * wristNdc.x > 0.35, `${s} hand must stay clear of center reticle X, got ndcX=${wristNdc.x}`)
-    // Verify ALL 4 corners of the authentic 2.84 x 4.79 Halo plane (translated (0, -0.479, 0))
-    // remain in front of the near plane and clear of the center aiming reticle (|ndcX| >= 0.28).
+    assert.ok(sign * haloNdc.x > 0.55, `${s} shield must flank center reticle X, got ndcX=${haloNdc.x}`)
+    assert.ok(haloNdc.y < -0.45 && haloNdc.y > -0.75, `${s} shield emitter must anchor cleanly at lower-side cockpit height, got ndcY=${haloNdc.y}`)
+    assert.ok(sign * wristNdc.x > 0.55, `${s} hand must stay clear of center reticle X, got ndcX=${wristNdc.x}`)
+    // Verify towering upright kite corners stay in front of near plane and reach upper skyline like 3P 1.92x.
     const corners = [
       new T.Vector3(-1.42, -0.479 - 2.395, 0),
       new T.Vector3( 1.42, -0.479 - 2.395, 0),
@@ -541,18 +543,34 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
       new T.Vector3( 1.42, -0.479 + 2.395, 0)
     ]
     let minAbsX = Infinity
+    let maxY = -Infinity
     for (const c of corners) {
       const pCam = c.applyMatrix4(haloInCam)
       assert.ok(pCam.z < -camera.near, `${s} Halo corner must stay in front of near plane, got z=${pCam.z}`)
       const pNdc = pCam.clone().applyMatrix4(camera.projectionMatrix)
       minAbsX = Math.min(minAbsX, sign * pNdc.x)
+      maxY = Math.max(maxY, pNdc.y)
     }
-    assert.ok(minAbsX >= 0.25, `${s} Halo inner edge must keep center reticle 100% clear (|ndcX| >= 0.25), got ${minAbsX.toFixed(3)}`)
+    assert.ok(minAbsX >= 0.04, `${s} Halo outer feather must keep center crosshair open (|ndcX| >= 0.04), got ${minAbsX.toFixed(3)}`)
+    assert.ok(maxY >= 0.55, `${s} Halo towering upright kite must rise into upper viewport like 3P 1.92x, got maxY=${maxY.toFixed(3)}`)
   }
 
-  // Blocked hit flashes authentic stage/iris.js seed & strength uniforms on forearm shields.
-  const baseStrength = on.getObjectByName('First person Halo.L').getObjectByName('Optical layer').material.uniforms.strength.value
-  const blocked = step([{type: 'hit', id: 1, target: 0, blocked: 1}], 0, 0.35)
+  // Regression guard: raising E guard during a weapon swap (draw < 1) must NOT drop hands behind bottom HUD.
+  Object.assign(mesh.userData.gear, {id: 'twin', phase: 'guard', panels: {L: 1, R: 1}, draw: 0.1, shield: 1})
+  const midSwapGuard = step([], 0, 0.30)
+  for (const s of ['L', 'R']) {
+    const wristInCam = new T.Matrix4().multiplyMatrices(camInv, part(midSwapGuard, 'hand ' + s).matrix).multiply(byName['Wrist.' + s].matrixWorld)
+    const wristNdc = new T.Vector3().setFromMatrixPosition(wristInCam).applyMatrix4(camera.projectionMatrix)
+    assert.ok(wristNdc.y > -0.55, `${s} guarded wrist must stay raised even when draw=0.1, got ndcY=${wristNdc.y.toFixed(3)}`)
+  }
+  Object.assign(mesh.userData.gear, {draw: 1})
+
+  // Blocked hit flashes authentic stage/iris.js seed & strength uniforms on forearm shields
+  // above the steady held glow (after deploy flash decays).
+  let steadyView = on
+  for (let i = 0; i < 45; i++) steadyView = step([], 0, 0.30 + i / 60)
+  const baseStrength = steadyView.getObjectByName('First person Halo.L').getObjectByName('Optical layer').material.uniforms.strength.value
+  const blocked = step([{type: 'hit', id: 1, target: 0, blocked: 1}], 0, 1.1)
   const hitOptical = blocked.getObjectByName('First person Halo.L').getObjectByName('Optical layer')
   assert.ok(hitOptical.material.uniforms.seed.value > 0.9, 'blocked hit must trigger authentic iris shield impact seed pulse')
   assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.12, 'blocked hit must boost authentic iris shield glow')

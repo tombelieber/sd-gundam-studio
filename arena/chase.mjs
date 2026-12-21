@@ -354,6 +354,7 @@ export function chase(camera){
     get showcasing(){return showcaseBlend>.01&&!scopeState.active},
     get showcase(){return {active:showcaseWasActive,blend:showcaseBlend,side:showcaseSide,orbitYaw:showcaseOrbitYaw,orbitPitch:showcaseOrbitPitch}},
     stepScopeZoom(delta){return optics.stepZoom(delta)},
+    setScopeZoom(index){return optics.setZoom(index)},
     cycleScopeZoom(){return optics.cycleZoom()},
     ingestCollapse(impulses,origin,reduced=false){return collapseShake.ingest(impulses,origin,reduced)},
     resetCollapse(){collapseShake.reset()},

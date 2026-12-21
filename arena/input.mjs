@@ -72,7 +72,11 @@ export function input(canvas, callbacks = {}) {
   let commOpen = false, overlayOpen = false, scoreInteractive = false, suppressMenuUnlock = false
   const pollPad = () => active && !state.chatOpen && !overlayOpen && !scoreInteractive && document.hasFocus() ? gamepad() : null
   const state = pilotState({...callbacks, pollPad})
-  const touch = touchControls(canvas, state, signal, {onScoreToggle: callbacks.onScoreToggle})
+  const touch = touchControls(canvas, state, signal, {
+    onScoreToggle: callbacks.onScoreToggle,
+    onScopeZoom: callbacks.onScopeZoom,
+    onScopeZoomSet: callbacks.onScopeZoomSet
+  })
   const old = {
     cursor: canvas.style.cursor,
     touchAction: canvas.style.touchAction,
@@ -318,7 +322,7 @@ export function input(canvas, callbacks = {}) {
   }
   return {
     sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
-    setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, relock,
+    setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, setViewState: touch.setViewState, relock,
     get bank() { return state.bank },
     get cover() { return state.cover },
     get passiveShield() { return state.passiveShield },

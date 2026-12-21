@@ -89,7 +89,7 @@ export function forearms(world,assets){
     _curN.set(_tmpM.elements[8],_tmpM.elements[9],_tmpM.elements[10])
     const sign=side==='R'?1:-1
     _camRot.setFromMatrix4(cam)
-    if(frontBrace)_desN.set(sign*.30,.14,-.94).applyMatrix3(_camRot)
+    if(frontBrace)_desN.set(sign*.18,-.35,-.92).applyMatrix3(_camRot)
     else _desN.set(sign,.08,-.05).applyMatrix3(_camRot)
     _curN.addScaledVector(_forearm,-_curN.dot(_forearm))
     _desN.addScaledVector(_forearm,-_desN.dot(_forearm))
@@ -137,13 +137,7 @@ export function forearms(world,assets){
         // Use true world-space scale from part.matrix * anchor.matrixWorld only —
         // never mix in part.matrix.getMaxScaleOnAxis() which carries 1/rootScale (2.551x).
         const baseScale=Math.max(_haloS.x,_haloS.y,_haloS.z)
-        const shieldScale=baseScale*(activeOn?0.54:0.42)*deploy
-        if(activeOn){
-          // Raise the active 1P E-guard shields slightly so both MX2200 discs visibly
-          // frame left/right sides while keeping the center reticle wide open.
-          _pY.set(0,0.06,0).applyQuaternion(_camQ.setFromRotationMatrix(cam))
-          _haloPos.add(_pY)
-        }
+        const shieldScale=baseScale*(activeOn?1.68:0.42)*deploy
         if(passiveOn&&!activeOn){
           // Match 3P passive F shield forward-outward orientation in camera space
           // while keeping the central aperture seated directly over the Guard gem.
@@ -161,7 +155,7 @@ export function forearms(world,assets){
         node.scale.setScalar(0)
       }
     }
-    const power=quiet?0:Math.min(1.35,Math.max(activeStrength*.30,passiveOnAny?.25:0)+impactPower)
+    const power=quiet?0:Math.min(1.35,Math.max(activeStrength*.36,passiveOnAny?.25:0)+impactPower)
     panel(power,quiet?0:time,activeStrength>.02||passiveOnAny)
   }
   for(const asset of assets)if(asset)geometries.set(asset,sections(asset))
@@ -258,7 +252,7 @@ export function forearms(world,assets){
           // On front brace, widen and slightly advance the virtual shoulder so the armored outer
           // forearm sweeps heroically across the front without exposing the hollow rear cuff.
           const sign=side==='R'?1:-1
-          shoulder.set(sign*(frontBrace?1.18:.84),frontBrace?-.66:-.96,frontBrace?-.76:.12).applyMatrix4(cam)
+          shoulder.set(sign*(frontBrace?1.48:.84),frontBrace?-1.90:-.96,frontBrace?-.82:.12).applyMatrix4(cam)
           connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
           alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
         }else if(frontBrace||alignGuard){

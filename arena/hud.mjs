@@ -300,7 +300,7 @@ export function hud(canvas,mapZoom=createMapZoom()){
     sights.draw(g,state,me,camera,events,dt,t,code,opts)
     const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
     if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,code)
-    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,code,opts.reduced)
+    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,code,opts.reduced,touch)
     else if(me.hp>0&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
       const since = t - sniperEquipAt
       if (since >= 0 && since < 6.5) {

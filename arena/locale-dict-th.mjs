@@ -738,5 +738,16 @@ export const TH_DICT = {
   'LEFT': 'ซ้าย',
   'RIGHT': 'ขวา',
   'CELLS': 'หน่วย',
+  '1P VIEW': 'มุมมอง 1P',
+  '3P VIEW': 'มุมมอง 3P',
+  'FRAME': 'กรอบห้อง',
+  '3P View': 'มุมมอง 3P',
+  '1P Cockpit': 'ห้องนักบิน 1P',
+  'Scope zoom': 'ซูมสโคป',
+  'SCOPE · PINCH / TAP 2×–16×': 'สโคป · บีบ/แตะ 2×–16×',
+  '1P Cockpit · V for 3P · Z for 3D Frame': 'ห้องนักบิน 1P · กด V กลับ 3P · Z กรอบ 3D',
+  '3P External · V for 1P Cockpit': 'มุมมอง 3P · กด V เข้าห้องนักบิน 1P',
+  '1P Cockpit · Tap 1P button for 3P': 'ห้องนักบิน 1P · แตะ 1P เพื่อกลับ 3P',
+  '3P External · Tap 3P button for 1P': 'มุมมอง 3P · แตะ 3P เพื่อเข้า 1P',
   "Fan Demo · @tomtang3.ai": "เดโมแฟนเมดไม่แสวงหากำไร · @tomtang3.ai"
 }

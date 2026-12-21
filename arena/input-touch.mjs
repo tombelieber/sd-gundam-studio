@@ -41,11 +41,11 @@ const chinese = {
 
 function button(id) {
   const [name, d] = icons[id]
-  const tag = +id || (id === 'bank' || id === 'cover' ? ' ' : '')
+  const tag = id === 'cycle' ? '3P' : (+id || (id === 'bank' || id === 'cover' ? ' ' : ''))
   return `<button type="button" tabindex="-1" data-action="${id}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${tag ? '<span>' + tag + '</span>' : ''}</button>`
 }
 
-export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
+export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom, onScopeZoomSet} = {}) {
   const hud = document.createElement('div')
   hud.className = 'pilot-controls'
   hud.hidden = true
@@ -53,14 +53,54 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     <div class="pilot-tools">${['menu', 'score', 'cycle', 'lens', 'ping'].map(button).join('')}</div>
     <div class="pilot-weapons">${['bank', 1, 2, 3, 4, 'swap'].map(button).join('')}</div>
     <div class="pilot-defense">${['guard', 'cover', 'stow'].map(button).join('')}</div>
+    <div class="pilot-scope-zoom" hidden aria-label="Scope zoom">${[3, 2, 1, 0].map(i => `<button type="button" tabindex="-1" data-zoom="${i}" aria-pressed="${i === 0}">${[2, 4, 8, 16][i]}×</button>`).join('')}</div>
     <div class="pilot-stick" aria-label="Move"><i></i></div>
     <div class="pilot-actions">${['lock', 'boost', 'jump', 'dive', 'fire'].map(button).join('')}</div>`
   document.body.append(hud)
   const stickZone = hud.querySelector('.pilot-stick')
   const thumb = stickZone.firstElementChild
-  const keys = Object.fromEntries([...hud.querySelectorAll('button')].map(el => [el.dataset.action, el]))
+  const rawZoomRail = hud.querySelector('.pilot-scope-zoom')
+  const zoomRail = rawZoomRail && rawZoomRail !== hud ? rawZoomRail : null
+  const zoomBtns = zoomRail?.querySelectorAll ? [...zoomRail.querySelectorAll('button[data-zoom]')] : []
+  const keys = Object.fromEntries([...hud.querySelectorAll('button')].filter(el => el?.dataset?.action).map(el => [el.dataset.action, el]))
   const pointers = new Map()
   let stickId, selected, bank, cover, stow, curLang = 'en'
+  let viewCockpit = false, viewScoped = false, viewZoomIndex = 0, pinchDist = 0
+  function zoomAtClient(clientX, clientY) {
+    const rect = zoomRail.getBoundingClientRect()
+    if (!rect.width || !rect.height) return -1
+    const ratio = rect.width > rect.height
+      ? (clientX - rect.left) / rect.width
+      : 1 - (clientY - rect.top) / rect.height
+    return Math.max(0, Math.min(3, Math.floor(ratio * 4)))
+  }
+  function canvasPointers() {
+    const list = []
+    for (const p of pointers.values()) if (p.el === canvas) list.push(p)
+    return list
+  }
+  function applyZoomIndex(idx) {
+    if (idx < 0 || idx > 3) return
+    onScopeZoomSet?.(idx)
+    if (idx !== viewZoomIndex) setViewState({cockpit: viewCockpit, scoped: viewScoped, zoomIndex: idx})
+  }
+  function setViewState({cockpit = false, scoped = false, zoomIndex = 0} = {}) {
+    viewCockpit = !!cockpit
+    viewScoped = !!scoped
+    viewZoomIndex = Math.max(0, Math.min(3, Math.round(zoomIndex || 0)))
+    const cycleBtn = keys.cycle
+    if (cycleBtn) {
+      cycleBtn.setAttribute('aria-pressed', String(viewCockpit))
+      const badge = cycleBtn.querySelector('span')
+      if (badge) badge.textContent = viewCockpit ? '1P' : '3P'
+    }
+    if (zoomRail) {
+      zoomRail.hidden = !viewScoped || waiting || hud.hidden
+      for (const btn of zoomBtns) {
+        btn.setAttribute('aria-pressed', String(Number(btn.dataset.zoom) === viewZoomIndex))
+      }
+    }
+  }
   function toggle(name, active) {
     state.action(name + '-switch', name, active)
     keys[name].setAttribute('aria-pressed', String(active))
@@ -104,7 +144,11 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     if (next === waiting) return
     waiting = next
     hud.classList.toggle('pilot-wait', waiting)
-    if (!waiting) return
+    if (!waiting) {
+      if (zoomRail) zoomRail.hidden = !viewScoped || hud.hidden
+      return
+    }
+    if (zoomRail) zoomRail.hidden = true
 
     for (const [pointerId, entry] of pointers) {
       if (!isWaitAllowed(entry.name)) {
@@ -116,6 +160,17 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
   }
   function down(e) {
     if (hud.hidden || (e.currentTarget === canvas && e.pointerType === 'mouse') || pointers.has(e.pointerId)) return
+    const zoomHit = zoomRail && e.target?.closest?.('.pilot-scope-zoom') === zoomRail
+    if (zoomHit) {
+      if (waiting) return
+      e.preventDefault()
+      const p = {el: zoomRail, x: e.clientX, y: e.clientY, name: 'zoom', id: 'touch' + e.pointerId}
+      pointers.set(e.pointerId, p)
+      zoomRail.setPointerCapture?.(e.pointerId)
+      const directBtn = e.target.closest('button[data-zoom]')
+      applyZoomIndex(directBtn ? Number(directBtn.dataset.zoom) : zoomAtClient(e.clientX, e.clientY))
+      return
+    }
     const el = e.target.closest('button,.pilot-stick') || canvas
     const name = el.dataset.action
     if (waiting && !isWaitAllowed(name)) return
@@ -131,14 +186,42 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     }
     e.preventDefault()
     pointers.set(e.pointerId, p)
-    el.setPointerCapture(e.pointerId)
+    el.setPointerCapture?.(e.pointerId)
+    if (el === canvas) {
+      const cp = canvasPointers()
+      if (cp.length === 2) pinchDist = Math.hypot(cp[0].x - cp[1].x, cp[0].y - cp[1].y)
+    }
     if (name) press(p)
   }
   function move(e) {
     const p = pointers.get(e.pointerId)
     if (!p) return
+    if (p.el === zoomRail) {
+      applyZoomIndex(zoomAtClient(e.clientX, e.clientY))
+      return
+    }
     if (p.el === stickZone) joystick(p, e.clientX, e.clientY)
     else if (p.el === canvas || p.name === 'fire') {
+      if (p.el === canvas && viewScoped) {
+        const cp = canvasPointers()
+        if (cp.length >= 2) {
+          p.x = e.clientX
+          p.y = e.clientY
+          const d = Math.hypot(cp[0].x - cp[1].x, cp[0].y - cp[1].y)
+          if (pinchDist > 12 && d > 12) {
+            if (d / pinchDist >= 1.24) {
+              onScopeZoom?.(1)
+              pinchDist = d
+            } else if (d / pinchDist <= 0.80) {
+              onScopeZoom?.(-1)
+              pinchDist = d
+            }
+          } else if (d > 12) {
+            pinchDist = d
+          }
+          return
+        }
+      }
       const speed = 3.4 / Math.min(920, Math.max(340, innerWidth * .82))
       state.turn((e.clientX - p.x) * speed, (p.y - e.clientY) * speed)
       p.x = e.clientX
@@ -149,6 +232,12 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     const p = pointers.get(e.pointerId)
     if (!p) return
     pointers.delete(e.pointerId)
+    if (p.el === zoomRail) return
+    if (p.el === canvas) {
+      const cp = canvasPointers()
+      if (cp.length < 2) pinchDist = 0
+      else pinchDist = Math.hypot(cp[0].x - cp[1].x, cp[0].y - cp[1].y)
+    }
     if (p.el === stickZone) {
       stickId = undefined
       joystick(p, p.x, p.y)
@@ -166,6 +255,11 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     if (hud.hidden || e.detail || e.pointerType) return
     const el = e.target.closest('button')
     if (!el) return
+    if (el.dataset.zoom !== undefined) {
+      if (waiting) return
+      applyZoomIndex(Number(el.dataset.zoom))
+      return
+    }
     const key = el.dataset.action
     if (waiting && !isWaitAllowed(key)) return
     if (key === 'score') {
@@ -221,26 +315,29 @@ export function touchControls(canvas, state, signal, {onScoreToggle} = {}) {
     keys.score?.setAttribute('aria-pressed', String(!!open))
   }
   return {
-    sync, clear, redeploy, setScoreActive,
+    sync, clear, redeploy, setScoreActive, setViewState,
     show(flight, pvp, online = false) {
       hud.classList.toggle('pilot-pvp', !!pvp)
       hud.classList.toggle('pilot-free', flight)
       hud.classList.toggle('pilot-online', !!online)
       curLang = normalizeLocale(document.documentElement.lang) || 'en'
       bank = cover = undefined
-      for (const button of hud.querySelectorAll('button')) {
+      for (const button of hud.querySelectorAll('button[data-action]')) {
         const {action} = button.dataset
         const label = action === 'score' && flight && online ? tr('Room', '房間') : tr(icons[action][0], chinese[action])
         button.setAttribute('aria-label', label)
       }
+      zoomRail?.setAttribute('aria-label', tr('Scope zoom', '狙擊鏡倍率'))
       stickZone.setAttribute('aria-label', tr('Move', '移動'))
       hud.hidden = !coarse.matches && !(innerWidth < 768 && navigator.maxTouchPoints)
+      setViewState({cockpit: viewCockpit, scoped: viewScoped, zoomIndex: viewZoomIndex})
       sync()
       document.documentElement.classList.toggle('pilot-touch', !hud.hidden)
     },
     hide() {
       redeploy(false)
       clear()
+      setViewState({cockpit: false, scoped: false, zoomIndex: 0})
       hud.hidden = true
       document.documentElement.classList.remove('pilot-touch')
     },

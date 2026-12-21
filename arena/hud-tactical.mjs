@@ -321,8 +321,9 @@ export function drawTopControls(g, x, y, opts, state, zh = false, compact = fals
   if (state.flight && state.airspace) {
     items.push(['M', tr('MAP', '地圖')])
   }
+  items.push(['V', opts.cockpit ? tr('3P VIEW', '切第三身') : tr('1P VIEW', '切第一身')])
   if (opts.cockpit) {
-    items.push(['Z', tr('COCKPIT', '駕駛艙')])
+    items.push(['Z', tr('FRAME', '機艙框')])
   }
 
   g.save()
@@ -355,8 +356,9 @@ export function drawTopControls(g, x, y, opts, state, zh = false, compact = fals
       g.fillRect(cur + 1, y + 8, 1, h - 16)
       cur += sepW
     }
-    glass(g, cur, y + 6, m.kw, 16, 5, 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)', false)
-    type(g, m.key, cur + m.kw / 2, y + 14.5, 10, blue, 'center', m.kw - 2)
+    const isViewActive = m.key === 'V' && opts.cockpit
+    glass(g, cur, y + 6, m.kw, 16, 5, isViewActive ? 'rgba(95,240,255,0.24)' : 'rgba(255,255,255,0.12)', isViewActive ? 'rgba(110,236,255,0.68)' : 'rgba(255,255,255,0.2)', false)
+    type(g, m.key, cur + m.kw / 2, y + 14.5, 10, isViewActive ? '#e9fbff' : blue, 'center', m.kw - 2)
     type(g, m.label, cur + m.kw + 5, y + 14.5, 12, white, 'left', m.lw)
     cur += m.total
   }

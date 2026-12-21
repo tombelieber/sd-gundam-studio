@@ -172,7 +172,7 @@ test('3rd-person E guard produces an unmistakable forward guard stance with auth
     // so stage/iris.js's central aperture frames the raised red forearm gem with zero detachment.
     assert.ok(halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5, `${side} Halo must seat directly over Guard red gem socket`)
     assert.ok(halo.quaternion.angleTo(new T.Quaternion()) < 1e-5, `${side} active Halo must align flat with Guard face`)
-    assert.ok(halo.scale.x >= 1.3 && halo.scale.x <= 1.55, `${side} Halo must deploy to bold gem-aligned 3P scale, got ${halo.scale.x}`)
+    assert.ok(halo.scale.x >= 1.85 && halo.scale.x <= 2.0, `${side} Halo must deploy to Canon B 1.92x 3P scale, got ${halo.scale.x}`)
     assert.equal(optical.visible, true, `${side} authentic iris shield must be visible`)
     assert.ok(optical.material.uniforms.strength.value > 0.7, `${side} iris shader strength must activate, got ${optical.material.uniforms.strength.value}`)
 
@@ -192,21 +192,23 @@ test('3rd-person E guard produces an unmistakable forward guard stance with auth
   assert.ok(hitOptical.material.uniforms.seed.value > 0.6, 'blocked hit must trigger authentic 3P iris impact seed pulse')
   assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.15, 'blocked hit must boost authentic 3P iris glow')
 
-  // Single-arm left guard (guard = 1): L shield ON & gem-seated forward, R shield OFF
+  assert.ok(Math.abs(shieldMeshes(rig, 'L').halo.scale.x - shieldMeshes(rig, 'R').halo.scale.x) < 1e-5, 'Dual 3P shields must stay strictly equal size L=R')
+
+  // Single-arm left guard (guard = 1): L shield ON & gem-seated forward (1.75x Ep39 diagonal), R shield OFF
   p.guard = 1
   run(p, 20)
   assert.equal(shieldMeshes(rig, 'L').optical.visible, true)
   assert.ok(shieldMeshes(rig, 'L').halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5)
-  assert.ok(shieldMeshes(rig, 'L').halo.scale.x >= 1.45)
+  assert.ok(shieldMeshes(rig, 'L').halo.scale.x >= 1.7 && shieldMeshes(rig, 'L').halo.scale.x <= 1.82)
   assert.equal(shieldMeshes(rig, 'R').optical.visible, false)
   assert.ok(shieldMeshes(rig, 'R').halo.scale.x < 0.002)
 
-  // Single-arm right guard (guard = 2): R shield ON & gem-seated forward, L shield OFF
+  // Single-arm right guard (guard = 2): R shield ON & gem-seated forward (1.75x Ep39 diagonal), L shield OFF
   p.guard = 2
   run(p, 20)
   assert.equal(shieldMeshes(rig, 'R').optical.visible, true)
   assert.ok(shieldMeshes(rig, 'R').halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5)
-  assert.ok(shieldMeshes(rig, 'R').halo.scale.x >= 1.45)
+  assert.ok(shieldMeshes(rig, 'R').halo.scale.x >= 1.7 && shieldMeshes(rig, 'R').halo.scale.x <= 1.82)
   assert.equal(shieldMeshes(rig, 'L').optical.visible, false)
   assert.ok(shieldMeshes(rig, 'L').halo.scale.x < 0.002)
 

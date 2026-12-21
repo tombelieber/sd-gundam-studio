@@ -424,7 +424,16 @@ const controls=input(view,{
     else openScoreboardInteractive()
   },
   onCycle(){
-    toast(game.toggle()?t('Cockpit view','第一身駕駛艙'):t('External view','第三身視角'))
+    const isTouch=document.documentElement.classList.contains('pilot-touch')
+    if(isTouch){
+      toast(game.toggle()
+        ? t('1P Cockpit · Tap 1P button for 3P','第一身駕駛艙 · 點按 1P 切回第三身')
+        : t('3P External · Tap 3P button for 1P','第三身視角 · 點按 3P 切換第一身'))
+    }else{
+      toast(game.toggle()
+        ? t('1P Cockpit · V for 3P · Z for 3D Frame','第一身駕駛艙 · 按 V 切回第三身 · Z 切換機艙框')
+        : t('3P External · V for 1P Cockpit','第三身視角 · 按 V 切換第一身'))
+    }
   },
   onCover(side){
     if(controls.passiveShield)session?.link?.sendShield?.(controls.passiveShield)
@@ -460,6 +469,9 @@ const controls=input(view,{
   },
   onScopeZoom(delta){
     game?.stepScopeZoom?.(delta)
+  },
+  onScopeZoomSet(index){
+    game?.setScopeZoom?.(index)
   }
 })
 const menu=hangar(opts,paths,{
@@ -1468,6 +1480,11 @@ function battle(dt,rawFrameMs=dt*1000){
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   controls.aimScale=game.scope?.sensitivityScale??1
+  controls.setViewState?.({
+    cockpit:game.cockpit,
+    scoped:Boolean(game.scope?.open>0.35),
+    zoomIndex:game.scope?.zoomIndex??0
+  })
   if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,(game.cockpit&&!game.showcasing)||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
   if(displayScores)standings.show(state,me,false,roomMeta())

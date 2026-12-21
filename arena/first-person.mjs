@@ -66,7 +66,7 @@ export function firstPerson(scene,assets,fleet){
     pilotId=me.id
     guardImpact*=Math.exp(-Math.max(0,dt||0)*7.5)
     const activeGuardNow=Math.max(gear.panels?.L||0,gear.panels?.R||0,gear.shield||0)
-    if(activeGuardNow>.03&&prevGuard<=.03)guardImpact=Math.max(guardImpact,.45)
+    if(activeGuardNow>.03&&prevGuard<=.03)guardImpact=Math.max(guardImpact,.82)
     prevGuard=activeGuardNow
     if(events?.length){
       for(let i=0;i<events.length;i++){
@@ -309,19 +309,19 @@ export function firstPerson(scene,assets,fleet){
         // On active E guard, raise smoothly into a heroic braced shield stance framing lower-left/right
         // foreground while keeping the center aiming reticle 100% open & unobstructed.
         position(
-          sign*(.68+.12*core+.12*waist-.14*guardSpring+sigmaX)+sw+levitateX+emX,
-          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.25*guardSpring+guardBreath-blockKick-.65*stow+.073*charge+emY,
-          1.12+.04*waist-.04*guardSpring+blockKick*1.4+sigmaD+emD,
+          sign*(.68+.12*core+.12*waist-.04*guardSpring+sigmaX)+sw+levitateX+emX,
+          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.36*guardSpring+guardBreath-blockKick-.65*stow*(1-guardEase)+.073*charge+emY,
+          1.12+.04*waist+.36*guardSpring+blockKick*1.4+sigmaD+emD,
           .347
         )
         frame.rotation.set(
-          .18+.13*guardEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
-          sign*(-.06-.20*core-.12*waist+.94*guardEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
-          drag.roll+sign*(wings?.08*cmdFlick:0)-sign*.06*guardEase+emRoll,
+          .18+.951*guardEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
+          sign*(-.06-.20*core-.12*waist+.541*guardEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
+          drag.roll+sign*(wings?.08*cmdFlick:0)+emRoll,
           'YXZ'
         )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+.52*guardEase+emTwist))
+        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+1.70*guardEase+emTwist))
         bind(pilot,side,'hand',wrist,0,guarding,passiveSide)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){

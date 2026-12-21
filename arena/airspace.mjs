@@ -532,7 +532,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get showcasing(){return flight.showcasing},
-    get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
+    get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,setScopeZoom:flight.setScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},
     collapseImpulses:demolition.impulses,
     get q(){return q},get clock(){return clock}}

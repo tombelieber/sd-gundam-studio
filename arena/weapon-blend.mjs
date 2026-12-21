@@ -80,12 +80,12 @@ export function weaponBlend(rig,asset,studio) {
     const activeMax=Math.max(pL,pR)
     const braceW=smoothstep(activeMax,0,0.85)
     if(braceW>0.001){
-      // Heroic braced defensive lean into the shield line (subtle left lead on single/dual guard).
-      const leadYaw=pL>pR?-0.16:pR>pL?0.16:-0.08
-      body.rotateX(0.085*braceW)
+      // Symmetric dual guard torso lean; single guard leans subtly toward active shield.
+      const leadYaw=activeBoth?0:(pL>pR?-0.16:0.16)
+      body.rotateX(0.08*braceW)
       body.rotateY(leadYaw*braceW)
       n.Helmet?.rotateY(-leadYaw*0.65*braceW)
-      n.Helmet?.rotateX(-0.06*braceW)
+      n.Helmet?.rotateX(-0.05*braceW)
     }
     for(const side of sides){
       const sign=side==='L'?1:-1
@@ -110,13 +110,9 @@ export function weaponBlend(rig,asset,studio) {
           shoulder.rotateY(-sign*0.16*w)
         }
         const singleGuard=!activeBoth
-        // Upper arm sweeps boldly forward & up so elbows clear the wings/torso unmistakably.
-        const uX=sign*(singleGuard?0.58:0.66),uY=singleGuard?0.22:0.20,uZ=singleGuard?0.78:0.72
-        // Forearm sweeps ACROSS the front guard plane (high X/Y, low Z) so its perpendicular
-        // MX2200 beam shield face (+Z) aims ~95% straight FORWARD toward incoming fire AND reads
-        // broadside-on from the 3rd-person chase camera!
-        const fX=-sign*(singleGuard?0.88:0.84),fY=singleGuard?0.42:0.48,fZ=singleGuard?0.21:0.24
-        const nX=sign*(singleGuard?0.12:0.10),nY=0.08,nZ=singleGuard?0.99:0.99
+        const uX=sign*(singleGuard?0.52:0.62),uY=singleGuard?0.16:0.12,uZ=singleGuard?0.84:0.77
+        const fX=-sign*(singleGuard?0.76:0.24),fY=singleGuard?0.62:0.95,fZ=0.18
+        const nX=sign*(singleGuard?0.10:0.16),nY=singleGuard?0.08:0.06,nZ=singleGuard?0.99:0.985
         _armY.set(uX,uY,uZ).normalize()
         _upperQ.setFromUnitVectors(_downAxis,_armY)
         armBasis(fX,fY,fZ,nX,nY,nZ,_elbowQ)
@@ -137,7 +133,7 @@ export function weaponBlend(rig,asset,studio) {
           // Seat the authentic Studio MX2200 beam shield directly at the canonical Halo
           // gem offset (0, -0.281, 0.236) on Guard so its central aperture aligns over the
           // raised faceted red forearm gem with zero detachment.
-          const targetScale=singleGuard?1.48:1.38
+          const targetScale=singleGuard?1.75:1.92
           halo.position.set(0,-0.281,0.236)
           halo.quaternion.identity()
           halo.scale.setScalar(Math.max(0.0001,targetScale*smoothstep(active,0.05,0.95)))

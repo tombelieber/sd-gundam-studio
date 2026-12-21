@@ -18,6 +18,7 @@ import {
   collectOverheadEmotes,
   drawOverheadEmotes,
   drawKillFeed,
+  drawTopControls,
   drawUltCallout
 } from './hud-tactical.mjs'
 import {arsenal} from './arsenal.mjs'
@@ -231,4 +232,21 @@ test('7-locale compass, compact mobile kill feed with YOU tag, and drawUltCallou
     if (origPath2D === undefined) delete globalThis.Path2D
     else globalThis.Path2D = origPath2D
   }
+})
+
+test('drawTopControls always guides V 1P/3P switching and renames Z to FRAME in 1P', () => {
+  const state = {flight: true, pvp: true, activeCount: 4, players: [{}, {}, {}, {}], airspace: {}}
+  const out3p = []
+  drawTopControls(makeMockCtx(out3p), 16, 16, {online: true, cockpit: false, worldCap: 100}, state, 'en', false)
+  assert.ok(out3p.includes('V'), '3P top bar must always display V view switch key')
+  assert.ok(out3p.includes('1P VIEW'), '3P top bar must label V as 1P VIEW')
+  assert.equal(out3p.includes('COCKPIT'), false, 'top bar must not show ambiguous COCKPIT label')
+
+  const out1p = []
+  drawTopControls(makeMockCtx(out1p), 16, 16, {online: true, cockpit: true, worldCap: 100}, state, 'en', false)
+  assert.ok(out1p.includes('V'), '1P top bar must keep V view switch key visible')
+  assert.ok(out1p.includes('3P VIEW'), '1P top bar must label V as 3P VIEW')
+  assert.ok(out1p.includes('Z'), '1P top bar must show Z key for 3D cockpit frame')
+  assert.ok(out1p.includes('FRAME'), '1P top bar must label Z as FRAME (not COCKPIT)')
+  assert.equal(out1p.includes('COCKPIT'), false)
 })

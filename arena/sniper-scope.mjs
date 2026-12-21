@@ -173,6 +173,14 @@ export function createSniperOptics() {
     return true
   }
 
+  function setZoom(index) {
+    const next = clampZoomIndex(index)
+    if (next === zoomIndex) return false
+    pendingZoomDelta = next > zoomIndex ? 1 : -1
+    zoomIndex = next
+    return true
+  }
+
   function cycleZoom() {
     zoomIndex = (zoomIndex + 1) % SNIPER_ZOOMS.length
     pendingZoomDelta = 1
@@ -300,6 +308,7 @@ export function createSniperOptics() {
   return {
     reset,
     stepZoom,
+    setZoom,
     cycleZoom,
     update,
     get active() { return active },
@@ -328,7 +337,7 @@ function drawInkLine(ctx, x1, y1, x2, y2, color, width = 1.2) {
   ctx.stroke()
 }
 
-export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced = false) {
+export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced = false, touch = false) {
   if (!scope || !(scope.open > 0.02)) return
   const code = resolveScopeLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
@@ -588,7 +597,8 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   }
 
   // 5. Right-Side Vertical Liquid Glass Magnification Rail (2x / 4x / 8x / 16x)
-  // On portrait phones, dock it higher above the right-side defense buttons & clear of the crosshair.
+  // On touch devices, interactive DOM buttons replace this static canvas rail so players can tap/drag.
+  if (!touch) {
   const railW = compact ? 44 : 52
   const railH = compact ? 128 : 168
   const railX = portrait
@@ -631,6 +641,7 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   ctx.fillStyle = 'rgba(175, 220, 245, 0.68)'
   ctx.fillText(portrait ? tr('ZOOM', '縮放') : tr('SCROLL', '滾輪縮放'), railX + railW / 2, railY + railH + 12)
   ctx.restore()
+  }
 
   // 6. Upper-Aperture Minimal Optic Header + Capacitor Energy Pips (clear of top scoreboard/compass)
   const topY = Math.max(92, cy - aperture + (compact ? 22 : 28))
@@ -719,7 +730,9 @@ export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, re
   const cy = h / 2 + 48
   const pulse = reduced ? 0.75 : 0.6 + 0.4 * Math.sin(t * 4.2)
   const keyText = touch ? tr('LOCK', '準星鍵') : tr('HOLD RMB', '按住右鍵')
-  const actionText = tr('SNIPER SCOPE · 2×–16×', '開狙擊鏡 · 2×–16×')
+  const actionText = touch
+    ? tr('SCOPE · PINCH / TAP 2×–16×', '開狙擊鏡 · 雙指／點按 2×–16×')
+    : tr('SNIPER SCOPE · 2×–16×', '開狙擊鏡 · 2×–16×')
 
   ctx.save()
   ctx.globalAlpha = clamp(alpha, 0, 1)
@@ -733,6 +746,12 @@ export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, re
   const gap = 8
   const pillW = padX * 2 + iconW + (iconW ? 4 : 0) + keyW + gap + actW
   const pillH = 28
+  const fitScale = pillW > w - 20 ? Math.max(0.68, (w - 20) / pillW) : 1
+  if (fitScale < 1) {
+    ctx.translate(cx, cy)
+    ctx.scale(fitScale, fitScale)
+    ctx.translate(-cx, -cy)
+  }
   const px = cx - pillW / 2
   const py = cy - pillH / 2
 

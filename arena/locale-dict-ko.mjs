@@ -738,5 +738,16 @@ export const KO_DICT = {
   'LEFT': '좌',
   'RIGHT': '우',
   'CELLS': '소모',
+  '1P VIEW': '1인칭 전환',
+  '3P VIEW': '3인칭 전환',
+  'FRAME': '콕핏 프레임',
+  '3P View': '3인칭 전환',
+  '1P Cockpit': '1인칭 조종석',
+  'Scope zoom': '스코프 배율',
+  'SCOPE · PINCH / TAP 2×–16×': '스코프 · 핀치/탭 2×–16×',
+  '1P Cockpit · V for 3P · Z for 3D Frame': '1인칭 조종석 · V로 3인칭 · Z로 3D 프레임',
+  '3P External · V for 1P Cockpit': '3인칭 시점 · V로 1인칭 조종석',
+  '1P Cockpit · Tap 1P button for 3P': '1인칭 조종석 · 1P 탭으로 3인칭 전환',
+  '3P External · Tap 3P button for 1P': '3인칭 시점 · 3P 탭으로 1인칭 전환',
   "Fan Demo · @tomtang3.ai": "비영리 팬 데모 · @tomtang3.ai"
 }

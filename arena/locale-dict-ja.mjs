@@ -748,5 +748,16 @@ export const JA_DICT = {
   'LEFT': '左',
   'RIGHT': '右',
   'CELLS': '消費',
+  '1P VIEW': '1P視点',
+  '3P VIEW': '3P視点',
+  'FRAME': '機体枠',
+  '3P View': '3P視点',
+  '1P Cockpit': '1P操縦席',
+  'Scope zoom': 'スコープ倍率',
+  'SCOPE · PINCH / TAP 2×–16×': 'スコープ · ピンチ／タップ 2×–16×',
+  '1P Cockpit · V for 3P · Z for 3D Frame': '1Pコックピット · Vで3Pへ · Zで3D枠切替',
+  '3P External · V for 1P Cockpit': '3P三人称視点 · Vで1Pコックピットへ',
+  '1P Cockpit · Tap 1P button for 3P': '1P操縦席 · 1Pボタンで3Pへ',
+  '3P External · Tap 3P button for 1P': '3P視点 · 3Pボタンで1Pへ',
   "Fan Demo · @tomtang3.ai": "非商用ファンデモ · @tomtang3.ai"
 }

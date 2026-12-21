@@ -250,7 +250,7 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   const code=resolveInstLang(zh)
   const tr=(en,zhText)=>translate(en,zhText,code)
   const later=age>=6.5
-  const view=opts.cockpit?tr('External','第三身'):tr('Cockpit','駕駛艙')
+  const view=opts.cockpit?tr('3P View','切第三身'):tr('1P Cockpit','第一身')
   const row=later?
     [['Q',tr('Ult','全彈')],['R',tr('Bank','換裝')],['E',tr('Guard','舉盾擋')],['F',tr('Shield','光束盾')],['C',tr('Comm','動作輪')]]:
     [['SHIFT',tr('Boost','推進')],['SPACE',tr('Up','上升')],['CTRL',tr('Down','下降')],['V',view]]

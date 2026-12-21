@@ -7,6 +7,100 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-canon-shield-mobile-zoom-cockpit': Object.freeze([
+    {
+      id: 'v118-shield-align',
+      kind: 'compare',
+      slider: true,
+      before: M('v118-shield-1p-before.webp'),
+      after: M('v118-shield-1p-after.webp'),
+      title: {
+        en: '1P Twin Beam Shields Aligned With 3P Upright Silhouette',
+        'zh-HK': '1P 雙光束盾全面對齊 3P 高長直立輪廓',
+        'zh-TW': '1P 雙光束盾全面對齊 3P 高長直立輪廓',
+        'zh-CN': '1P 双光束盾全面对齐 3P 高长直立轮廓',
+        ja: '1Pツインビームシールドを3P縦長シルエットと統一',
+        ko: '1P 듀얼 빔 실드를 3P 세로형 실루엣과 동기화',
+        th: 'โล่ลำแสงคู่ 1P สมส่วนตรงกับมุมมอง 3P'
+      },
+      caption: {
+        en: 'Before: cockpit forearms sat too close with short horizontal shields and a confusing [Z] COCKPIT label. After: towering symmetric upright shields match 3P, with a clear [V] 3P VIEW | [Z] FRAME top bar.',
+        'zh-HK': '更新前：駕駛艙手臂偏近、光盾較矮橫向，左上角亦只有易混淆嘅 [Z] COCKPIT。更新後：對稱高長直立光盾與第三身一致，左上角清晰列出 [V] 切第三身 ｜ [Z] 機艙框。',
+        'zh-TW': '更新前：駕駛艙手臂偏近、光盾較矮橫向，左上角也只有容易混淆的 [Z] COCKPIT。更新後：對稱高長直立光盾與第三人稱一致，左上角清楚標示 [V] 切第三人稱 ｜ [Z] 機艙框。',
+        'zh-CN': '更新前：驾驶舱手臂偏近、光盾较矮横向，左上角也只有容易混淆的 [Z] COCKPIT。更新后：对称高长直立光盾与第三人称一致，左上角清楚标示 [V] 切第三人称 ｜ [Z] 机舱框。',
+        ja: '改善前：腕が近くシールドが低く横長で、左上の表示も分かりにくい状態でした。改善後：3Pと同じ縦長対称のシールドと明快な [V] 3P視点 ｜ [Z] 機体枠 表示に刷新。',
+        ko: '이전: 팔이 가깝고 실드가 낮았으며 좌측 상단 표기가 혼란스러웠습니다. 이후: 3P와 동일한 세로형 대칭 실드와 명확한 [V] 3인칭 ｜ [Z] 프레임 표시를 제공합니다.',
+        th: 'ก่อนหน้า: แขนใกล้กล้องเกินไป โล่เตี้ย และป้ายมุมซ้ายบนสับสน หลังอัปเดต: โล่คู่ตั้งตรงสมส่วนเหมือน 3P พร้อมแถบ [V] 3P VIEW ｜ [Z] FRAME ชัดเจน'
+      }
+    },
+    {
+      id: 'v118-mobile-zoom',
+      kind: 'compare',
+      slider: true,
+      before: M('v118-mobile-zoom-before.webp'),
+      after: M('v118-mobile-zoom-after.webp'),
+      title: {
+        en: 'Interactive 2×–16× Touch Zoom Bar for Mobile Sniping',
+        'zh-HK': '手機狙擊鏡全新 2×–16× 可點按滑動變焦條',
+        'zh-TW': '手機狙擊鏡全新 2×–16× 可點按滑動變焦條',
+        'zh-CN': '手机狙击镜全新 2×–16× 可点按滑动变焦条',
+        ja: 'モバイル狙撃にタップ／ドラッグ対応2×〜16×ズームバーを追加',
+        ko: '모바일 저격용 탭/드래그 2×~16× 줌 바 추가',
+        th: 'แถบซูมสัมผัส 2×–16× ใช้งานได้จริงบนมือถือ'
+      },
+      caption: {
+        en: 'Before: the painted side zoom scale could not be tapped on touch screens. After: a frosted glass 2×–16× bar supports instant tap, drag-scrub, and two-finger pinch without rotating aim.',
+        'zh-HK': '更新前：右側倍率條純屬畫面繪製，手機完全無法觸控縮放。更新後：上方獨立磨砂變焦條支援點按、滑動及雙指捏合，仲唔會拉偏準星。',
+        'zh-TW': '更新前：右側倍率條僅為畫面繪製，手機無法觸控縮放。更新後：上方獨立毛玻璃變焦條支援點按、滑動與雙指縮放，且不會偏移準星。',
+        'zh-CN': '更新前：右侧倍率条仅为画面绘制，手机无法触控缩放。更新后：上方独立磨砂变焦条支持点按、滑动与双指缩放，且不会偏移准星。',
+        ja: '改善前：右側の倍率表示はタップ不可でした。改善後：ガラス調の2×〜16×バーをタップ・ドラッグでき、2本指ピンチにも対応しています。',
+        ko: '이전: 우측 배율 눈금은 터치로 조작할 수 없었습니다. 이후: 유리 질감 2×~16× 바로 탭/드래그 및 두 손가락 핀치 줌을 모두 지원합니다.',
+        th: 'ก่อนหน้า: แถบซูมด้านข้างแตะไม่ได้บนมือถือ หลังอัปเดต: แถบ 2×–16× แตะ/ลากได้จริง และบีบสองนิ้วซูมได้โดยเป้าไม่ขยับ'
+      }
+    },
+    {
+      id: 'v118-zoom-cockpit-pair',
+      kind: 'pair',
+      left: M('v118-mobile-zoom-8x.webp'),
+      right: M('v118-cockpit-switch-after.webp'),
+      leftLabel: {
+        en: '8× Touch Zoom Active',
+        'zh-HK': '實測點按 8× 放大',
+        'zh-TW': '實測點按 8× 放大',
+        'zh-CN': '实测点按 8× 放大',
+        ja: '8×ズーム操作中',
+        ko: '8× 터치 줌 작동',
+        th: 'แตะซูม 8× จริง'
+      },
+      rightLabel: {
+        en: 'Guided 1P / 3P Toggle',
+        'zh-HK': '發光 1P／3P 切換鍵',
+        'zh-TW': '發光 1P／3P 切換鍵',
+        'zh-CN': '发光 1P／3P 切换键',
+        ja: '発光1P/3P切替ボタン',
+        ko: '점등 1P/3P 전환 버튼',
+        th: 'ปุ่มสลับ 1P/3P เรืองแสง'
+      },
+      title: {
+        en: 'Live 8× Zoom & Glowing Mobile 1P/3P Switch',
+        'zh-HK': '手機 8× 瞬切變焦同發光 1P／3P 按鈕',
+        'zh-TW': '手機 8× 瞬切變焦與發光 1P／3P 按鈕',
+        'zh-CN': '手机 8× 瞬切变焦与发光 1P／3P 按钮',
+        ja: '8×ズームの即時反映と分かりやすい1P/3Pバッジ',
+        ko: '즉시 반영되는 8× 줌과 직관적인 1P/3P 배지',
+        th: 'ซูม 8× ทันใจและปุ่มสลับ 1P/3P ดูออกทันที'
+      },
+      caption: {
+        en: 'Left: tapping 8× jumps straight into tight long-range targeting with 100% charge indicator. Right: the mobile view button clearly flips between 3P and glowing cyan 1P.',
+        'zh-HK': '左：點按 8× 即時拉近狙擊視野並顯示 100% 滿蓄狀態。右：手機左上角視角按鈕清楚切換「3P」同發光青藍色「1P」。',
+        'zh-TW': '左：點按 8× 立即拉近狙擊視野並顯示 100% 滿蓄狀態。右：手機左上角視角按鈕清楚切換「3P」與發光青藍色「1P」。',
+        'zh-CN': '左：点按 8× 立即拉近狙击视野并显示 100% 满蓄状态。右：手机左上角视角按钮清楚切换“3P”与发光青蓝色“1P”。',
+        ja: '左：8×タップで即座に高倍率照準へ移行し100%チャージを表示。右：左上のボタンが3Pと発光する1Pに切り替わります。',
+        ko: '좌: 8× 탭 즉시 고배율 조준과 100% 충전이 표시됩니다. 우: 좌측 상단 버튼이 3P와 발광 1P로 명확히 전환됩니다.',
+        th: 'ซ้าย: แตะ 8× ดึงภาพเข้าทันทีพร้อมเกจชาร์จ 100% ขวา: ปุ่มมุมซ้ายบนสลับป้าย 3P เป็น 1P เรืองแสงชัดเจน'
+      }
+    }
+  ]),
   '2026-12-21-post-match-invite-stability': Object.freeze([
     {
       id: 'v117-post-match-invite',

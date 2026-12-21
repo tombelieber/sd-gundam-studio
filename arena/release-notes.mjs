@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-post-match-invite-stability',
-    version: 'v1.17',
+    id: '2026-12-21-canon-shield-mobile-zoom-cockpit',
+    version: 'v1.18',
     date: '2026-12-21',
-    category: 'multiplayer',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Aligned 1P/3P Twin Beam Shields, Touch Sniper Zoom Bar & Guided Cockpit Switch',
+      'zh-HK': '第一／第三身對齊高長光束盾 · 手機狙擊鏡觸控變焦 · 視角切換引導升級',
+      'zh-TW': '第一／第三人稱對齊高長光束盾 · 手機狙擊鏡觸控變焦 · 視角切換引導升級',
+      'zh-CN': '第一／第三人称对齐高长光束盾 · 手机狙击镜触控变焦 · 视角切换引导升级',
+      ja: '1P/3P同期の大型ビームシールド・スマホ狙撃ズーム操作・視点切替ガイド強化',
+      ko: '1P/3P 동기 대형 빔 실드 · 모바일 저격 스코프 터치 줌 · 시점 전환 가이드 강화',
+      th: 'โล่ลำแสงคู่ 1P/3P สมส่วนตรงกัน · แถบซูมสโคปบนมือถือ & ปุ่มสลับมุมมองชัดเจน'
+    },
+    summary: {
+      en: 'First- and third-person dual beam shields now share the same towering upright silhouette with aligned arm geometry, mobile snipers can zoom freely from 2× to 16× with a tap/drag frosted glass bar or two-finger pinch, and switching between 1P Cockpit and 3P External view is now clearly guided on both desktop and phone.',
+      'zh-HK': '第一身同第三身嘅雙光束盾正式對齊為同一組高長直立鳶形比例，雙臂舉盾更自然對稱；手機用長距離狙擊鏡時可直接使用半透明 2×–16× 變焦條點按／滑動，或者雙指捏合縮放；桌面同手機亦全面加入清晰嘅 1P／3P 視角切換提示。',
+      'zh-TW': '第一人稱與第三人稱的雙光束盾正式對齊為同一組高長直立鳶形比例，雙臂舉盾更加自然對稱；手機開啟長距離狙擊鏡時可直接使用半透明 2×–16× 變焦條點按或滑動，也可雙指縮放；桌面與手機同步補齊清晰的 1P／3P 視角切換提示。',
+      'zh-CN': '第一人称与第三人称的双光束盾正式对齐为同一组高长直立鸢形比例，双臂举盾更加自然对称；手机开启长距离狙击镜时可直接使用半透明 2×–16× 变焦条点按或滑动，也支持双指捏合缩放；桌面与手机同步补齐清晰的 1P／3P 视角切换提示。',
+      ja: '1人称と3人称のツインビームシールドを同じ縦長の鋭いシルエットに統一し、構えのバランスを改善。モバイルの狙撃スコープにはタップ・ドラッグ対応の2×〜16×ズームバーと2本指ピンチ操作を追加し、1P/3P視点の切替ガイドもより分かりやすくなりました。',
+      ko: '1인칭과 3인칭 듀얼 빔 실드를 동일한 세로형 실루엣으로 정렬해 방어 자세 균형을 높였습니다. 모바일 저격 스코프에는 탭/드래그 2×~16× 줌 바와 두 손가락 핀치 줌을 추가했으며, 1P/3P 시점 전환 안내도 데스크톱과 모바일 모두 더 직관적으로 개선했습니다.',
+      th: 'ปรับโล่ลำแสงคู่มุมมอง 1P และ 3P ให้มีสัดส่วนทรงสูงตั้งตรงเหมือนกันอย่างสมมาตร เพิ่มแถบซูมแบบสัมผัส/ลาก 2×–16× และรองรับการใช้สองนิ้วบีบซูมในโหมดสโคปบนมือถือ พร้อมปรับปุ่มและข้อความแนะนำการสลับมุมมอง 1P/3P ให้เห็นชัดทั้งบนคอมและมือถือ'
+    },
+    highlights: {
+      en: [
+        'Aligned 1P & 3P upright twin beam shields: raised both cockpit forearms into a symmetric natural stance with towering energy shields that match your 3rd-person silhouette and stay raised even when guarding mid-swap.',
+        'Mobile sniper zoom bar (2× / 4× / 8× / 16×): tap or drag the new frosted glass zoom rail in portrait or landscape, or pinch with two fingers right on the scope canvas without drifting your aim.',
+        'Clear 1P/3P cockpit switch on desktop & phone: desktop top bar now always shows [V] 1P VIEW / [V] 3P VIEW (and renames [Z] to FRAME in 1P), while mobile adds a live 1P/3P badge with active glow.',
+        'Guided switch confirmation: toggling cockpit view now displays a brief reminder of how to jump right back or toggle the 3D cockpit frame.'
+      ],
+      'zh-HK': [
+        '1P／3P 高長直立雙光束盾全面對齊：駕駛艙雙臂自然微內傾舉高，光盾比例同第三身一致，轉槍途中舉盾亦唔再跌落底邊。',
+        '手機狙擊鏡 2×–16× 觸控變焦：直屏橫屏都配備獨立磨砂玻璃變焦條，一按或滑動即切換倍率，同時支援雙指捏合縮放而且唔會拉偏準星。',
+        '桌面與手機 1P／3P 切換更直覺：桌面左上角長期顯示 [V] 切第一身／切第三身（1P 時 [Z] 改標「機艙框」）；手機工具列亦加上即時發光 1P／3P 標籤。',
+        '清晰切換提示：每次進出駕駛艙會即時彈出簡短操作提示，隨時記住點樣一按返去第三身或者開關立體機艙框。'
+      ],
+      'zh-TW': [
+        '1P／3P 高長直立雙光束盾全面對齊：駕駛艙雙臂自然微內傾舉高，光盾比例與第三人稱一致，切換武器期間舉盾也不再掉落底端。',
+        '手機狙擊鏡 2×–16× 觸控變焦：直向與橫向皆配備獨立毛玻璃變焦條，輕點或滑動即可切換倍率，同時支援雙指縮放且不會偏移準星。',
+        '桌面與手機 1P／3P 切換更直覺：桌面左上角常駐顯示 [V] 切第一人稱／切第三人稱（1P 下 [Z] 改標「機艙框」）；手機工具列也加上即時發光的 1P／3P 標記。',
+        '清晰切換提示：每次進出駕駛艙會立即顯示簡短操作提示，方便隨時切回第三人稱或開關立體機艙框。'
+      ],
+      'zh-CN': [
+        '1P／3P 高长直立双光束盾全面对齐：驾驶舱双臂自然微内倾举高，光盾比例与第三人称一致，切换武器期间举盾也不再掉落底端。',
+        '手机狙击镜 2×–16× 触控变焦：竖屏与横屏均配备独立磨砂玻璃变焦条，轻点或滑动即可切换倍率，同时支持双指捏合缩放且不会偏移准星。',
+        '桌面与手机 1P／3P 切换更直觉：桌面左上角常驻显示 [V] 切第一人称／切第三人称（1P 下 [Z] 改标“机舱框”）；手机工具栏也加上实时发光的 1P／3P 标记。',
+        '清晰切换提示：每次进出驾驶舱会立即显示简短操作提示，方便随时切回第三人称或开关立体机舱框。'
+      ],
+      ja: [
+        '1P/3Pの縦長ツインビームシールド統一：コックピット視点の両腕を対称に構え、三人称と同じ存在感あるシルエットに調整。武器切替中のガードでも腕が下がりません。',
+        'モバイル狙撃スコープ2×〜16×ズーム：縦画面・横画面にガラス調のズームバーを配置し、タップ・ドラッグと2本指ピンチの両方で照準を動かさずに倍率変更できます。',
+        '分かりやすい1P/3P視点切替：PC左上バーに [V] 1P視点/3P視点 を常時表示（1P中の [Z] は「機体枠」に統一）、モバイルのボタンにも光る1P/3Pバッジを追加しました。',
+        '切替時のミニガイド表示：視点切替直後に戻り方や3D機体枠の操作を短く案内します。'
+      ],
+      ko: [
+        '1P/3P 세로형 듀얼 빔 실드 동기화: 조종석 양팔을 대칭으로 들어 올려 3인칭과 동일한 비율의 실드를 구현했으며 무기 교체 중 방어해도 손이 내려가지 않습니다.',
+        '모바일 저격 스코프 2×~16× 터치 줌: 세로·가로 모드 모두 유리 질감 줌 바를 제공해 탭/드래그와 두 손가락 핀치로 조준 흔들림 없이 배율을 바꿀 수 있습니다.',
+        '직관적인 1P/3P 전환 UI: 데스크톱 좌측 상단에 [V] 1인칭/3인칭 전환을 항상 표시하고(1P에서 [Z]는 콕핏 프레임), 모바일 버튼에도 점등되는 1P/3P 배지를 넣었습니다.',
+        '전환 안내 토스트: 시점을 바꿀 때마다 복귀 방법과 3D 프레임 토글을 짧게 알려줍니다.'
+      ],
+      th: [
+        'โล่ลำแสงคู่ 1P/3P สมส่วนตรงกัน: ยกแขนทั้งสองในห้องนักบินขึ้นอย่างสมมาตรด้วยขนาดโล่ตั้งตรงที่ตรงกับมุมมอง 3P และไม่ตกลงด้านล่างระหว่างสลับอาวุธ',
+        'แถบซูมสโคปมือถือ 2×–16×: รองรับทั้งแนวตั้งและแนวนอนด้วยการแตะ/ลากบนแถบแก้วใส หรือใช้สองนิ้วบีบซูมได้ทันทีโดยไม่ทำให้เป้าขยับ',
+        'สลับมุมมอง 1P/3P ง่ายขึ้น: คอมแสดงปุ่ม [V] 1P/3P ที่มุมซ้ายบนตลอดเวลา (และเปลี่ยน [Z] เป็นกรอบห้องนักบินใน 1P) ส่วนมือถือเพิ่มป้าย 1P/3P เรืองแสงชัดเจน',
+        'ข้อความแนะนำตอนสลับมุมมอง: แสดงวิธีกลับมุมมองเดิมและเปิด/ปิดกรอบ 3D ทุกครั้งที่เปลี่ยน'
+      ]
+    },
+    tip: {
+      en: { keys: ['V', '2×–16×'], text: 'Tap [V] on desktop or the glowing 1P/3P icon on phone to switch views; tap or pinch the scope bar while sniping!' },
+      'zh-HK': { keys: ['V', '2×–16×'], text: '桌面按 V 或手機點按 1P／3P 圖示即轉視角；手機開狙擊鏡時直接點按變焦條或雙指捏合！' },
+      'zh-TW': { keys: ['V', '2×–16×'], text: '桌面按 V 或手機點按 1P／3P 圖示即可切換視角；手機開狙擊鏡時可直接點按變焦條或雙指縮放！' },
+      'zh-CN': { keys: ['V', '2×–16×'], text: '桌面按 V 或手机点按 1P／3P 图标即可切换视角；手机开狙击镜时可直接点按变焦条或双指缩放！' },
+      ja: { keys: ['V', '2×–16×'], text: 'PCはV、スマホは1P/3Pバッジで即切替。狙撃中はズームバーか2本指ピンチで倍率変更！' },
+      ko: { keys: ['V', '2×–16×'], text: 'PC는 V, 모바일은 1P/3P 아이콘으로 전환하세요. 저격 중엔 줌 바 탭이나 두 손가락 핀치로 배율 조절!' },
+      th: { keys: ['V', '2×–16×'], text: 'กด V บนคอมหรือแตะป้าย 1P/3P บนมือถือเพื่อสลับมุมมอง และแตะแถบซูมหรือบีบสองนิ้วตอนเล็งสไนเปอร์!' }
+    }
+  },
+  {
+    id: '2026-12-21-post-match-invite-stability',
+    version: 'v1.17',
+    date: '2026-12-21',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'MULTIPLAYER',
+      'zh-HK': '多人連線',
+      'zh-TW': '多人連線',
+      'zh-CN': '多人联机',
+      ja: 'マルチプレイ',
+      ko: '멀티플레이',
+      th: 'ผู้เล่นหลายคน'
     },
     title: {
       en: 'One-Tap Post-Match Friend Invite, Sharper Home-Screen Icons & Smoother Match Reporting',

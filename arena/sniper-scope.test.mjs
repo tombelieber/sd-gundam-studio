@@ -324,3 +324,21 @@ test('sniper optics aligns recoilCooldown to 0.60s and pulses blocked/kill feedb
   assert.ok(snap.blockedPulse > 0.8, 'blocked hit pulses inside scope')
   assert.ok(snap.killPulse > 0.8, 'kill confirmation pulses inside scope')
 })
+
+test('sniper optics setZoom jumps directly across 2x/4x/8x/16x, clamps bounds, and triggers zoomChanged cue', () => {
+  const optics = createSniperOptics()
+  const me = { id: 1, weapon: 5, hp: 420, x: 0, y: 40, z: 0, yaw: 0, pitch: 0 }
+  const input = { lock: true, fire: false, weapon: 5 }
+  assert.equal(optics.setZoom(2), true)
+  assert.equal(optics.zoomIndex, 2)
+  assert.equal(optics.zoom, 8)
+  let snap = optics.update(me, input, [], 0.016, 0.1, null, false)
+  assert.equal(snap.cues.zoomChanged, true)
+  assert.equal(optics.setZoom(2), false)
+  assert.equal(optics.setZoom(99), true)
+  assert.equal(optics.zoomIndex, 3)
+  assert.equal(optics.zoom, 16)
+  assert.equal(optics.setZoom(-5), true)
+  assert.equal(optics.zoomIndex, 0)
+  assert.equal(optics.zoom, 2)
+})
