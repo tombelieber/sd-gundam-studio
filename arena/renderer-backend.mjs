@@ -1,0 +1,265 @@
+import * as T from 'three'
+import { createRenderer, resolveRendererOptions } from './webgl-context.mjs'
+
+// Single shared state across ESM chunk / test-bundle boundaries.
+const STATE_KEY = Symbol.for('sdg.arena.tslState')
+const state = globalThis[STATE_KEY] || (globalThis[STATE_KEY] = {
+  activeWebGPU: false,
+  cachedRuntime: null,
+  pendingRuntime: null
+})
+
+function parseSearch(search) {
+  if (typeof search === 'string') return search
+  if (globalThis.location?.search) return globalThis.location.search
+  return ''
+}
+
+/**
+ * Resolves the desired rendering engine from URL query params or explicit override.
+ * Supports `?engine=webgpu`, `?engine=webgl2`, or default `'auto'`.
+ */
+export function detectEnginePreference(search) {
+  const raw = parseSearch(search)
+  if (!raw) return 'auto'
+  const qIndex = raw.indexOf('?')
+  const query = qIndex >= 0 ? raw.slice(qIndex + 1) : raw
+  let engine = ''
+  try {
+    engine = (new URLSearchParams(query).get('engine') || '').trim().toLowerCase()
+  } catch {
+    return 'auto'
+  }
+  if (engine === 'webgpu') return 'webgpu'
+  if (engine === 'webgl2' || engine === 'webgl') return 'webgl2'
+  return 'auto'
+}
+
+export function isWebGPURenderer(renderer) {
+  return Boolean(
+    renderer && (
+      renderer.isWebGPURenderer === true ||
+      renderer.backend?.isWebGPUBackend === true ||
+      renderer.userData?.backend === 'webgpu'
+    )
+  )
+}
+
+export function isActiveWebGPU() {
+  return state.activeWebGPU
+}
+
+export function getTslRuntime() {
+  return state.cachedRuntime
+}
+
+export function requireTslRuntime() {
+  if (!state.cachedRuntime) {
+    throw new Error('TSL runtime is not initialized. Call ensureTslRuntime() or createArenaRenderer() first.')
+  }
+  return state.cachedRuntime
+}
+
+function syncGlobalRuntime() {
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = state.activeWebGPU && state.cachedRuntime
+    ? state.cachedRuntime
+    : null
+}
+
+/**
+ * Injects or replaces the cached TSL/WebGPU runtime (primarily for Node unit tests
+ * and Worker bootstraps). Returns a restore function to revert cleanly.
+ */
+export function setTslRuntime(runtime, active = true) {
+  const prevRuntime = state.cachedRuntime
+  const prevActive = state.activeWebGPU
+  state.cachedRuntime = runtime || null
+  state.activeWebGPU = Boolean(active && runtime)
+  syncGlobalRuntime()
+  return () => {
+    state.cachedRuntime = prevRuntime
+    state.activeWebGPU = prevActive
+    syncGlobalRuntime()
+  }
+}
+
+export function clearTslRuntime() {
+  state.cachedRuntime = null
+  state.pendingRuntime = null
+  state.activeWebGPU = false
+  syncGlobalRuntime()
+}
+
+/**
+ * Lazily imports `three/webgpu`, `three/tsl`, and `BloomNode` only when WebGPU is
+ * requested/available so cold-start WebGL2 sessions pay zero TSL parse cost.
+ */
+export async function ensureTslRuntime() {
+  if (state.cachedRuntime) return state.cachedRuntime
+  if (!state.pendingRuntime) {
+    state.pendingRuntime = Promise.all([
+      import('three/webgpu'),
+      import('three/tsl'),
+      import('three/addons/tsl/display/BloomNode.js')
+    ]).then(([WebGPU, TSL, bloomMod]) => {
+      state.cachedRuntime = {
+        WebGPU,
+        TSL,
+        bloom: bloomMod.bloom,
+        BloomNode: bloomMod.default
+      }
+      return state.cachedRuntime
+    }).catch(err => {
+      state.pendingRuntime = null
+      throw err
+    })
+  }
+  return state.pendingRuntime
+}
+
+async function probeWebGPUAdapter(powerPreference) {
+  const gpu = globalThis.navigator?.gpu
+  if (!gpu || typeof gpu.requestAdapter !== 'function') return null
+  try {
+    return await gpu.requestAdapter({
+      powerPreference: powerPreference === 'default' ? undefined : 'high-performance'
+    })
+  } catch {
+    return null
+  }
+}
+
+function configureCommonRenderer(renderer, { isProd = true, toneMapping, isWebGPU = false }) {
+  if (isProd !== false && renderer.debug && 'checkShaderErrors' in renderer.debug) {
+    renderer.debug.checkShaderErrors = false
+  }
+  if (toneMapping !== undefined) renderer.toneMapping = toneMapping
+  if ('toneMappingExposure' in renderer) renderer.toneMappingExposure = 1
+  if (renderer.shadowMap) {
+    renderer.shadowMap.autoUpdate = false
+    if (!isWebGPU && T.PCFSoftShadowMap !== undefined && renderer.shadowMap.type === undefined) {
+      renderer.shadowMap.type = T.PCFSoftShadowMap
+    }
+  }
+  if (!renderer.userData || typeof renderer.userData !== 'object') renderer.userData = {}
+}
+
+/**
+ * Creates either a native `WebGPURenderer` (with lazy TSL runtime initialization)
+ * or falls back seamlessly to the battle-tested `WebGL2` renderer via `createRenderer`.
+ *
+ * Returns `{ renderer, backend, isWebGPU, degraded, desynchronized, tsl, webgpu, bloom, dispose }`.
+ */
+export async function createArenaRenderer(canvas, opts = {}) {
+  const preference = opts.preference || detectEnginePreference(opts.search)
+  const coarseMobile = Boolean(opts.coarseMobile)
+  const lowGpu = Boolean(opts.lowGpu)
+  const isProd = opts.isProd !== false
+  const baseOpts = resolveRendererOptions({
+    coarseMobile,
+    lowGpu,
+    userAgent: opts.userAgent
+  })
+  const preferred = {
+    ...baseOpts,
+    ...(opts.antialias !== undefined ? { antialias: Boolean(opts.antialias) } : {}),
+    ...(opts.alpha !== undefined ? { alpha: Boolean(opts.alpha) } : {}),
+    ...(opts.preserveDrawingBuffer !== undefined ? { preserveDrawingBuffer: Boolean(opts.preserveDrawingBuffer) } : {}),
+    ...(opts.powerPreference !== undefined ? { powerPreference: opts.powerPreference } : {}),
+    ...(opts.desynchronized !== undefined ? { desynchronized: Boolean(opts.desynchronized) } : {})
+  }
+
+  let webgpuFailed = false
+  const shouldTryWebGPU = preference === 'webgpu' || (preference === 'auto' && !lowGpu)
+
+  if (shouldTryWebGPU) {
+    const adapter = opts.skipAdapterProbe ? {} : await probeWebGPUAdapter(preferred.powerPreference)
+    if (adapter) {
+      let renderer = null
+      try {
+        const runtime = opts.tslRuntime || await ensureTslRuntime()
+        state.cachedRuntime = runtime
+        const { WebGPU, TSL, bloom } = runtime
+        const RendererCtor = opts.webgpuRenderer || WebGPU.WebGPURenderer
+        // TBDR mobile GPUs stay sharper and cooler with DRS + no heavy desktop MSAA.
+        const useAA = !(coarseMobile || lowGpu) && preferred.antialias !== false
+        renderer = new RendererCtor({
+          canvas,
+          antialias: useAA,
+          alpha: Boolean(preferred.alpha),
+          powerPreference: preferred.powerPreference === 'default' ? 'low-power' : 'high-performance',
+          forceWebGL: false
+        })
+        if (typeof renderer.init === 'function') {
+          await renderer.init()
+        }
+        // Double-check backend actually resolved to WebGPU unless explicitly injected for tests.
+        const realWebGPU = Boolean(
+          opts.webgpuRenderer ||
+          renderer.backend?.isWebGPUBackend === true ||
+          renderer.isWebGPURenderer === true
+        )
+        if (!realWebGPU) {
+          throw new Error('WebGPURenderer initialized on non-WebGPU backend')
+        }
+        configureCommonRenderer(renderer, {
+          isProd,
+          toneMapping: WebGPU.ACESFilmicToneMapping ?? T.ACESFilmicToneMapping,
+          isWebGPU: true
+        })
+        renderer.userData.backend = 'webgpu'
+        renderer.userData.desynchronized = false
+        renderer.userData.tbdrFriendly = coarseMobile || /Apple|Mali|Adreno/i.test(String(adapter?.info?.vendor || ''))
+        state.activeWebGPU = true
+        syncGlobalRuntime()
+        return {
+          renderer,
+          backend: 'webgpu',
+          isWebGPU: true,
+          degraded: false,
+          desynchronized: false,
+          tsl: TSL,
+          webgpu: WebGPU,
+          bloom,
+          dispose() {
+            state.activeWebGPU = false
+            syncGlobalRuntime()
+            renderer.dispose?.()
+          }
+        }
+      } catch {
+        webgpuFailed = true
+        try { renderer?.dispose?.() } catch {}
+        state.activeWebGPU = false
+        syncGlobalRuntime()
+      }
+    } else if (preference === 'webgpu') {
+      webgpuFailed = true
+    }
+  }
+
+  // Seamless WebGL2 path (cold start pays zero three/webgpu or three/tsl import cost).
+  const glResult = createRenderer(canvas, preferred, opts.webglRenderer || T.WebGLRenderer)
+  const renderer = glResult.renderer
+  configureCommonRenderer(renderer, {
+    isProd,
+    toneMapping: T.ACESFilmicToneMapping,
+    isWebGPU: false
+  })
+  renderer.userData.backend = 'webgl2'
+  state.activeWebGPU = false
+  syncGlobalRuntime()
+  return {
+    renderer,
+    backend: 'webgl2',
+    isWebGPU: false,
+    degraded: Boolean(glResult.degraded || webgpuFailed),
+    desynchronized: Boolean(glResult.desynchronized),
+    tsl: null,
+    webgpu: null,
+    bloom: null,
+    dispose() {
+      renderer.dispose?.()
+    }
+  }
+}

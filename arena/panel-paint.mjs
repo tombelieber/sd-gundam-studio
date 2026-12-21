@@ -4,6 +4,7 @@ import {shoulder} from './panel-shoulder.mjs'
 import {droplets} from './panel-beads.mjs'
 import {lacquer} from './panel-metal.mjs'
 import {receiver} from './panel-receiver.mjs'
+import {isActiveWebGPU,requireTslRuntime} from './renderer-backend.mjs'
 const {smoothstep,lerp}=T.MathUtils
 
 // The pilot's pieces are rigidly skinned. Store the coordinates in the
@@ -165,6 +166,66 @@ export function markPanels(material){
   const panelWet=material.userData.panelWet={value:0}
   const tint=material.userData.envelope={value:new T.Vector3(1,1,1)}
   const ammo=material.userData.ammo={value:0}
+  if(material?.isNodeMaterial||isActiveWebGPU()){
+    const {TSL}=requireTslRuntime()
+    const {Fn,float,vec2,vec3,attribute,uniform,mix,clamp,smoothstep:ss,step,abs,max,min,length,fwidth,select}=TSL
+    const uWet=uniform(0)
+    const uEnv=uniform(tint.value)
+    const uAmmo=uniform(0)
+    const bindScalar=(src,node)=>{
+      let v=src.value
+      Object.defineProperty(src,'value',{
+        configurable:true,enumerable:true,
+        get(){return node.value},
+        set(next){v=next;node.value=next}
+      })
+      node.value=v
+    }
+    bindScalar(panelWet,uWet)
+    bindScalar(ammo,uAmmo)
+    const vPanel=attribute('panelPosition','vec4').toVarying('vPanelTSL')
+    const vCoat=attribute('finish','vec3').toVarying('vPanelCoatTSL')
+    const sdBox2=(p,b,r)=>{
+      const d=abs(p).sub(b).add(r)
+      return length(max(d,vec2(0,0))).add(min(max(d.x,d.y),0)).sub(r)
+    }
+    const panelColorMod=Fn(()=>{
+      const p=vPanel.xyz,part=vPanel.w,ax=abs(p.x)
+      // Unit label plate on receiver flanks (part==1)
+      const q=vec2(select(p.x.greaterThan(0),float(1).sub(p.y.sub(0.3).mul(1.52)),p.y.sub(0.3).mul(1.52)),p.z.negate().sub(0.401).mul(4.56))
+      const lp=vec2(q.x.mul(3),q.y)
+      const aa=max(length(fwidth(lp)).mul(0.35),0.002)
+      const inLabel=part.greaterThan(0.5).and(part.lessThan(1.5)).and(ax.greaterThan(0.145)).and(q.x.greaterThanEqual(0)).and(q.x.lessThanEqual(1)).and(q.y.greaterThanEqual(0)).and(q.y.lessThanEqual(1))
+      const dPanel=sdBox2(lp.sub(vec2(1.5,0.5)),vec2(1.46,0.45),0.05)
+      const panelCov=select(inLabel,float(1).sub(ss(aa.negate(),aa,dPanel)),float(0))
+      const dRed=sdBox2(lp.sub(vec2(0.34,0.5)),vec2(0.14,0.14),0.015)
+      const lblCol=mix(vec3(0.9,0.91,0.89),vec3(0.78,0.14,0.12),float(1).sub(ss(aa.negate(),aa,dRed)))
+      // Receiver seam & panel shading
+      const groove1=float(1).sub(ss(0.001,0.003,abs(sdBox2(p.yz.sub(vec2(0.42,-0.24)),vec2(0.18,0.075),0.002))))
+      const seamed=mix(vec3(1,1,1),vec3(0.51,0.51,0.51),groove1.mul(ss(0.04,0.08,ax)).mul(select(part.greaterThan(0.5).and(part.lessThan(1.5)),float(0.73),float(0))))
+      const base=(material.colorNode||vec3(1,1,1)).mul(seamed)
+      const stamped=mix(base,lblCol,panelCov)
+      return stamped.mul(mix(uEnv,vec3(1,1,1),ss(0,0.72,vCoat.b)))
+    })()
+    const batteryGlow=Fn(()=>{
+      const p=vec2(vPanel.x.mul(1.12),vPanel.z.add(0.505).negate().mul(0.87)).sub(vec2(0,0.074))
+      const aft=float(1).sub(ss(0.009,0.018,abs(vPanel.y.add(0.78)))).mul(float(1).sub(step(0.1,abs(vPanel.w.sub(1)))))
+      const q=vec2(max(abs(p.x).sub(0.0236),0),p.y)
+      const slit=float(1).sub(ss(-0.001,0.001,length(q).sub(0.0044))).mul(aft)
+      const a=clamp(uAmmo,0,12),frac=a.div(12),u=p.x.add(0.028).div(0.056)
+      const fill=step(u,frac).mul(step(0.001,a))
+      const col=mix(vec3(0.17,2.38,3.42),vec3(2.45,1.12,0.1),float(1).sub(ss(2.05,2.35,a)))
+      return clamp(mix(vec3(0.025,0.04,0.05),col,fill).mul(slit),0,3.5)
+    })()
+    material.colorNode=panelColorMod
+    if(material.roughnessNode){
+      material.roughnessNode=clamp(material.roughnessNode.mul(mix(1,0.88,uWet)),0.04,1)
+    }
+    material.emissiveNode=(material.emissiveNode||vec3(0,0,0)).add(batteryGlow)
+    const prevKey=material.customProgramCacheKey?.()||''
+    material.customProgramCacheKey=()=>prevKey+'-panels-tsl'
+    return
+  }
   const compile=material.onBeforeCompile
   const key=material.customProgramCacheKey()
   material.customProgramCacheKey=()=>key+'-panels'

@@ -1,12 +1,42 @@
 import * as T from 'three'
 import {DECK_X,DECK_Z} from './map.mjs'
 import {uploadRange} from './zero-copy.mjs'
+import {isActiveWebGPU,requireTslRuntime} from './renderer-backend.mjs'
+import {createNodeMaterial} from './tsl-helpers.mjs'
 
 // Local occlusion below each hovering frame. The real directional shadow
 // and the planar reflection are computed separately by the deck.
 export function contact(scene){
   const geometry=new T.PlaneGeometry(2,2).rotateX(-Math.PI/2)
-  const material=new T.ShaderMaterial({
+  const material=isActiveWebGPU()
+    ? (()=>{
+        const {TSL}=requireTslRuntime()
+        const {
+          Fn,float,vec2,vec3,vec4,attribute,varying,
+          mix,exp,dot,smoothstep,positionLocal,instanceMatrix,cameraProjectionMatrix,cameraViewMatrix
+        }=TSL
+        const m=createNodeMaterial('base',{
+          transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+          toneMapped:false
+        })
+        const vSpot=varying(vec2(0,0),'vContactSpot')
+        const vJet=varying(vec3(0,0,0),'vContactJet')
+        m.vertexNode=Fn(()=>{
+          vSpot.assign(positionLocal.xz)
+          vJet.assign(attribute('instanceColor','vec3'))
+          return cameraProjectionMatrix.mul(cameraViewMatrix.mul(instanceMatrix.mul(vec4(positionLocal,1))))
+        })()
+        m.fragmentNode=Fn(()=>{
+          const r2=dot(vSpot,vSpot)
+          const shade=exp(r2.mul(-5)).mul(0.56).add(exp(r2.mul(-15)).mul(0.22)).mul(float(1).sub(smoothstep(0.65,1,r2)))
+          const d=vSpot.sub(vec2(0,0.32))
+          const spill=vJet.g.mul(exp(dot(d,d).mul(-13)))
+          const blue=mix(vec3(0.015,0.34,0.75),vec3(1,0.084,0.042),vJet.b)
+          return vec4(vec3(0.007,0.012,0.024).add(blue.mul(spill)),shade.add(spill.mul(0.34)).mul(vJet.r))
+        })()
+        return m
+      })()
+    : new T.ShaderMaterial({
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
     vertexShader:`
       varying vec2 spot;

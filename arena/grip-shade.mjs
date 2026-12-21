@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
 
 // Contact occlusion measured in Set (gun) local space.
 const gripGlsl=`
@@ -90,6 +91,56 @@ vec3 gripTransmission(vec3 viewPoint, float part) {
 
 export function gripShade(material){
   const matL=new T.Matrix4(),matR=new T.Matrix4(),load=new T.Vector2()
+  if(material?.isNodeMaterial||isActiveWebGPU()){
+    const {TSL}=requireTslRuntime()
+    const {Fn,If,float,vec3,vec4,attribute,uniform,mix,clamp,smoothstep,abs,dot,positionView,select}=TSL
+    const uMatL=uniform(matL)
+    const uMatR=uniform(matR)
+    const uLoad=uniform(load)
+    const vPanel=attribute('panelPosition','vec4').toVarying('vGripPanel')
+    const vCoat=attribute('finish','vec3').toVarying('vGripCoat')
+    const gripContact=(p,part)=>{
+      const az=abs(p.z),ax=abs(p.x),r2=dot(p.xy,p.xy)
+      const inRange=az.lessThanEqual(0.58).and(r2.lessThanEqual(0.4624))
+      const onGrip=float(1).sub(smoothstep(0.0081,0.013225,r2))
+      const occ0=onGrip.mul(float(1).sub(smoothstep(0.185,0.295,az)))
+      const c0=mix(vec3(1,1,1),vec3(1.05,0.98,0.91),occ0).mul(mix(1,0.28,occ0))
+      const occ1=smoothstep(-0.49,-0.34,p.z).mul(float(1).sub(smoothstep(-0.22,-0.06,p.z))).mul(float(1).sub(smoothstep(0.0144,0.1444,r2))).mul(float(1).sub(smoothstep(0.085,0.165,ax)))
+      const c1=mix(vec3(1,1,1),vec3(1.04,0.98,0.91),occ1).mul(mix(1,0.5,occ1))
+      const bound=float(1).sub(smoothstep(0.36,0.4624,r2))
+      const dw=vec3(ax.sub(0.195),p.y.add(0.239),p.z)
+      const nearW=float(1).sub(smoothstep(0.0025,0.180625,dot(dw,dw))).mul(bound)
+      const c2=mix(vec3(1,1,1),vec3(1.05,0.98,0.90),nearW.mul(0.8)).mul(mix(1,0.51,nearW))
+      const gap=float(1).sub(smoothstep(0.005184,0.021025,r2)).mul(float(1).sub(smoothstep(0.18,0.3,az)))
+      const under=smoothstep(-0.46,-0.33,p.z).mul(float(1).sub(smoothstep(-0.25,0.03,p.z))).mul(float(1).sub(smoothstep(0.0484,0.1156,r2))).mul(float(1).sub(smoothstep(0.14,0.24,ax)))
+      const c3=mix(vec3(1,1,1),vec3(1.06,0.97,0.87),clamp(gap.mul(0.7).add(under.mul(0.85)),0,1)).mul(mix(1,0.42,gap)).mul(mix(1,0.5,under))
+      const col=select(part.lessThan(0.5),c0,select(part.lessThan(1.5),c1,select(part.lessThan(2.5),c2,c3)))
+      return select(inRange,col,vec3(1,1,1))
+    }
+    const trans=Fn(()=>{
+      const out=vec3(1,1,1).toVar()
+      const validPart=abs(vPanel.w.sub(4)).greaterThanEqual(0.5).and(vPanel.w.greaterThanEqual(-0.5)).and(vPanel.w.lessThanEqual(5.5))
+      If(uLoad.x.greaterThan(0.001).or(uLoad.y.greaterThan(0.001)).and(validPart),()=>{
+        const vp=vec4(positionView,1)
+        const pL=uMatL.mul(vp).xyz
+        const pR=uMatR.mul(vp).xyz
+        const pickL=uLoad.x.greaterThan(0.001).and(uLoad.y.lessThanEqual(0.001).or(dot(pL,pL).lessThanEqual(dot(pR,pR))))
+        const p=select(pickL,pL,pR)
+        const w=select(pickL,uLoad.x,uLoad.y)
+        out.assign(mix(vec3(1,1,1),gripContact(p,vPanel.w),w))
+      })
+      return mix(out,vec3(1,1,1),smoothstep(0,0.45,vCoat.b))
+    })()
+    material.colorNode=(material.colorNode||vec3(1,1,1)).mul(trans)
+    material.customProgramCacheKey=(()=>{const prev=material.customProgramCacheKey?.()||'';return ()=>prev+'-grip-tsl'})()
+    function clear(){load.set(0,0)}
+    function hold(side,frame,scale){
+      const w=T.MathUtils.smoothstep(scale,.7,.98)
+      if(side==='L'){matL.copy(frame).invert();load.x=w}
+      else if(side==='R'){matR.copy(frame).invert();load.y=w}
+    }
+    return {clear,hold}
+  }
   const viewGripL={value:matL},viewGripR={value:matR},gripLoad={value:load}
   const compile=material.onBeforeCompile
   const key=material.customProgramCacheKey()

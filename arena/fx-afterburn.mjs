@@ -1,4 +1,6 @@
 import { uploadRange } from './zero-copy.mjs'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { bindUniformProxy, createNodeMaterial, tslNoise3 } from './tsl-helpers.mjs'
 
 export function plume(T,scene) {
   const pos = [], uv = [], layer = [], idx = [];
@@ -34,7 +36,77 @@ export function plume(T,scene) {
   geo.setAttribute('aBend', bendAttr);
   geo.setIndex(idx);
 
-  const mat = new T.ShaderMaterial({
+  const mat = isActiveWebGPU()
+    ? (() => {
+        const { WebGPU, TSL } = requireTslRuntime();
+        const {
+          Fn, float, vec2, vec3, vec4, attribute, varying, uniform, uv,
+          mix, clamp, smoothstep, abs, max, pow, sin, cos, exp, dot, normalize,
+          positionLocal, cameraPosition, cameraProjectionMatrix, cameraViewMatrix,
+          modelWorldMatrix, instanceMatrix, select
+        } = TSL;
+        const m = createNodeMaterial('base', {
+          transparent: true, depthWrite: false, side: WebGPU.FrontSide,
+          blending: WebGPU.AdditiveBlending, toneMapped: false
+        });
+        const uTime = uniform(0);
+        const aLayer = attribute('aLayer', 'float');
+        const aJet = attribute('aJet', 'vec4');
+        const aBend = attribute('aBend', 'vec3');
+        const vUv = varying(vec2(0, 0), 'vPlumeUv');
+        const vCirc = varying(vec2(0, 0), 'vPlumeCirc');
+        const vNormal = varying(vec3(0, 1, 0), 'vPlumeN');
+        const vWorld = varying(vec3(0, 0, 0), 'vPlumeW');
+        const vMeta = varying(vec3(0, 0, 0), 'vPlumeMeta');
+        m.vertexNode = Fn(() => {
+          const t = uv().y, pwr = aJet.x, len = aJet.y, rad = aJet.z, seed = aJet.w;
+          const swell = float(1).add(sin(min(t.mul(3.6), 1).mul(3.14159)).mul(0.16));
+          const taper = pow(max(float(1).sub(t), 0.001), 0.62);
+          const pinch = mix(mix(0.66, 1, pow(abs(cos(t.mul(15.70796))), 0.72)), 0.9, smoothstep(0.65, 1, t));
+          const diamond = max(pow(abs(sin(t.mul(15.70796))), 0.85), exp(t.mul(-14)));
+          const shellR = select(aLayer.lessThan(0.5), pinch, mix(0.2, 1, diamond).mul(0.54));
+          const wave = sin(t.mul(26).sub(uTime.mul(34)).add(seed).add(positionLocal.x.mul(3))).mul(0.07).mul(t).mul(t);
+          const r = max(0, rad.mul(swell.mul(taper).mul(shellR).add(wave.mul(float(1).sub(t.mul(0.4)))))).mul(smoothstep(0, 0.05, pwr));
+          const bendOff = aBend.xz.mul(t.mul(t)).mul(len.mul(0.45));
+          const p = vec3(positionLocal.x.mul(r).add(bendOff.x), t.mul(len), positionLocal.z.mul(r).add(bendOff.y));
+          const lp = instanceMatrix.mul(vec4(p, 1));
+          const wp = modelWorldMatrix.mul(lp);
+          const nObj = normalize(vec3(positionLocal.x, 0.18, positionLocal.z));
+          const nInst = instanceMatrix.mul(vec4(nObj, 0)).xyz;
+          vUv.assign(uv());
+          vCirc.assign(positionLocal.xz);
+          vWorld.assign(wp.xyz);
+          vNormal.assign(normalize(modelWorldMatrix.mul(vec4(nInst, 0)).xyz));
+          vMeta.assign(vec3(aLayer, pwr, seed));
+          return cameraProjectionMatrix.mul(cameraViewMatrix.mul(wp));
+        })();
+        m.fragmentNode = Fn(() => {
+          const t = vUv.y, vLayer = vMeta.x, vPower = vMeta.y, vSeed = vMeta.z;
+          const flow = uTime.mul(11).add(vSeed.mul(5));
+          const N = normalize(vNormal), V = normalize(cameraPosition.sub(vWorld));
+          const ndv = abs(dot(N, V));
+          const f1 = tslNoise3(vec3(vCirc.mul(3.8), t.mul(4.5).sub(flow)));
+          const f2 = tslNoise3(vec3(vCirc.mul(8.2).add(3.7), t.mul(9).sub(flow.mul(1.55))));
+          const strands = smoothstep(0.24, 0.84, f1.mul(0.65).add(f2.mul(0.35)));
+          const fres = pow(clamp(float(1).sub(ndv).add(f2.sub(0.5).mul(0.22)), 0, 1), 2.1);
+          const throat = exp(t.mul(-9)).mul(float(0.9).add(sin(uTime.mul(48).add(vSeed)).mul(0.1)));
+          const nodes = pow(abs(sin(t.mul(15.70796))), 3).mul(float(1).sub(t.mul(0.72)));
+          const tail = mix(1, strands.mul(strands).mul(1.8), smoothstep(0.28, 0.92, t)).mul(float(1).sub(smoothstep(0.58, 1, t)));
+          const rim = fres.mul(float(1).sub(vLayer)).mul(float(1).sub(smoothstep(0.12, 0.98, t))).mul(float(0.55).add(strands.mul(0.45)));
+          const core = vLayer.mul(throat.add(nodes.mul(float(0.75).add(f1.mul(0.25))))).mul(pow(max(ndv, 1e-4), 0.45)).mul(float(1).sub(smoothstep(0.45, 0.92, t)));
+          const body = float(1).sub(vLayer).mul(float(0.38).add(throat.mul(0.55)).add(nodes.mul(0.42))).mul(pow(max(ndv, 1e-4), 0.35)).mul(tail);
+          const blue = mix(vec3(0.025, 0.21, 1), vec3(0.16, 0.76, 1), clamp(nodes.add(f1.mul(0.4)), 0, 1));
+          const rimCol = mix(vec3(0.1, 0.72, 1), vec3(0.13, 0.42, 1), fres);
+          const hot = mix(vec3(0.21, 0.76, 1), vec3(0.71, 1, 1), clamp(throat.add(nodes.mul(0.75)), 0, 1));
+          const col = blue.mul(body).add(rimCol.mul(rim.mul(0.61))).add(hot.mul(core.mul(1.5))).add(vec3(0.19, 0.68, 1).mul(throat).mul(float(0.41).sub(vLayer.mul(0.12))).mul(pow(max(ndv, 1e-4), 0.3)));
+          const alpha = clamp(body.mul(0.68).add(rim.mul(0.9)).add(core.mul(0.95)).add(throat.mul(0.5)).mul(vPower), 0, 1);
+          const soft = smoothstep(0.035, 0.3, ndv);
+          return vec4(col.mul(float(0.7).add(vPower.mul(0.3))).mul(smoothstep(0.004, 0.015, alpha)), alpha.mul(soft));
+        })();
+        bindUniformProxy(m, { uTime });
+        return m;
+      })()
+    : new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: T.FrontSide,

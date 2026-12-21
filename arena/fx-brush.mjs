@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { bindUniformProxy, createNodeMaterial, tslNoise2 } from './tsl-helpers.mjs'
 
 // Widths are half-widths in world units. A projected minimum keeps distant
 // tracers legible without placing the light in front of opaque geometry.
@@ -166,11 +168,134 @@ function stripBuffer(parent, sprite, cockpit) {
     indices.set([j,j+1,j+2,j+2,j+1,j+3],i*6)
   }
   geometry.setIndex(new T.BufferAttribute(indices,1))
-  const material=new T.ShaderMaterial({
-    ...transparentLight, uniforms:{cockpit},
-    vertexShader:sprite?spriteVertex:lineVertex,
-    fragmentShader:sprite?spriteFragment:lineFragment,
-  })
+  let material
+  if(isActiveWebGPU()){
+    const {WebGPU,TSL}=requireTslRuntime()
+    const {
+      Fn,float,vec2,vec3,vec4,attribute,varying,uniform,
+      mix,clamp,smoothstep,abs,sign,floor,fract,max,min,exp,dot,cross,normalize,length,fwidth,
+      positionLocal,cameraViewMatrix,cameraProjectionMatrix,select
+    }=TSL
+    const uCockpit=uniform(cockpit.value)
+    const desc=Object.getOwnPropertyDescriptor(cockpit,'value')
+    if(!desc||desc.configurable){
+      let cur=cockpit.value
+      Object.defineProperty(cockpit,'value',{
+        configurable:true,enumerable:true,
+        get(){return uCockpit.value},
+        set(v){cur=v;uCockpit.value=v}
+      })
+      uCockpit.value=cur
+    }
+    material=createNodeMaterial('base',{
+      transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
+      side:WebGPU.DoubleSide,forceSinglePass:true,
+      blending:WebGPU.CustomBlending,blendSrc:WebGPU.OneFactor,blendDst:WebGPU.OneMinusSrcAlphaFactor
+    })
+    if(!sprite){
+      const aDir=attribute('direction','vec4')
+      const aDye=attribute('dye','vec4')
+      const vInk=varying(vec4(0,0,0,0),'vBrushLineInk')
+      const vCross=varying(float(0),'vBrushLineCross')
+      material.vertexNode=Fn(()=>{
+        const p=cameraViewMatrix.mul(vec4(positionLocal,1)).xyz
+        const tang=cameraViewMatrix.mul(vec4(aDir.xyz,0)).xyz
+        const rawSide=cross(tang,p.negate())
+        const side=select(dot(rawSide,rawSide).lessThan(1e-10),vec3(1,0,0),normalize(rawSide))
+        const screen=max(0.001,p.z.negate().div(cameraProjectionMatrix.element(1).element(1)))
+        const radius=min(abs(aDir.w),screen.mul(mix(0.169,0.056,uCockpit)))
+        const limit=screen.mul(0.0021)
+        const cs=sign(aDir.w)
+        vCross.assign(cs)
+        const fine=float(1).sub(smoothstep(0.074,0.146,abs(aDir.w)))
+        const nearFade=smoothstep(uCockpit.mul(0.36).add(0.7),uCockpit.mul(1.28).add(2.15),p.z.negate())
+        const farFade=float(1).sub(smoothstep(520,1200,p.z.negate()))
+        const minW=select(abs(aDir.w).greaterThan(0.34),screen.mul(0.0042),limit)
+        const alpha=aDye.a.mul(mix(nearFade,smoothstep(0.78,1.89,p.z.negate()),uCockpit.mul(fine))).mul(farFade).mul(mix(0.4,1,smoothstep(0,minW.add(0.0001),radius)))
+        vInk.assign(vec4(aDye.rgb,alpha))
+        return cameraProjectionMatrix.mul(vec4(p.add(side.mul(cs).mul(max(minW,radius))),1))
+      })()
+      material.fragmentNode=Fn(()=>{
+        const r=abs(vCross)
+        const aa=clamp(fwidth(vCross).mul(0.45),0.012,0.56)
+        const core=float(1).sub(smoothstep(float(0.068).sub(aa),float(0.115).add(aa),r))
+        const plasma=exp(r.mul(r).mul(-14))
+        const haze=exp(r.mul(r).mul(-3.7)).mul(float(1).sub(smoothstep(0.78,1,r)))
+        const width=min(1,plasma.mul(0.94).add(haze.mul(0.46)).add(core.mul(0.82)))
+        const rgb=mix(vInk.rgb,vec3(1,1,1),core.mul(0.94)).mul(width).mul(vInk.a)
+        const alpha=clamp(plasma.mul(0.92).add(haze.mul(0.076)).add(core.mul(0.54)).mul(vInk.a),0,1)
+        return vec4(rgb,alpha)
+      })()
+    }else{
+      const aCorner=attribute('corner','vec4')
+      const aDye=attribute('dye','vec4')
+      const aShape=attribute('shape','vec2')
+      const vInk=varying(vec4(0,0,0,0),'vBrushSprInk')
+      const vQ=varying(vec2(0,0),'vBrushSprQ')
+      const vCfg=varying(vec2(0,0),'vBrushSprCfg')
+      material.vertexNode=Fn(()=>{
+        const p=cameraViewMatrix.mul(vec4(positionLocal,1)).xyz
+        vQ.assign(aCorner.xy)
+        vCfg.assign(aShape)
+        const near=smoothstep(uCockpit.add(0.7),uCockpit.mul(2.3).add(2.4),p.z.negate())
+        const far=float(1).sub(smoothstep(520,1200,p.z.negate()))
+        const mid=mix(0.44,1,smoothstep(1.7,7.5,p.z.negate()))
+        vInk.assign(vec4(aDye.rgb,aDye.a.mul(near).mul(far).mul(mid)))
+        const limit=max(0.01,p.z.negate()).mul(mix(1.15,0.52,uCockpit)).div(cameraProjectionMatrix.element(1).element(1))
+        const sz=min(1,limit.div(max(0.001,length(aCorner.zw))))
+        return cameraProjectionMatrix.mul(vec4(p.xy.add(aCorner.zw.mul(sz)),p.z,1))
+      })()
+      material.fragmentNode=Fn(()=>{
+        const q=vQ,d=dot(q,q)
+        const inDisc=float(1).sub(smoothstep(0.985,1,d))
+        // Kind < 1.5: flare/star
+        const ball=exp(d.mul(-18)),haze=exp(d.mul(-4.5))
+        const streak=exp(abs(q.y).mul(-42).sub(abs(q.x).mul(5)))
+        const edge=float(1).sub(smoothstep(0.6,1,d))
+        const star=streak.mul(vCfg.x)
+        const white=min(1,exp(d.mul(-85)).add(star))
+        const rgb0=mix(vInk.rgb,vec3(1,1,1),white)
+        const lum0=min(1,ball.add(haze.mul(0.34)).add(star).mul(edge))
+        const op0=ball.mul(0.79).add(haze.mul(0.054)).add(star).mul(edge)
+        // Kind 1.5..2.5: turbulent smoke
+        const pS=q.mul(3.2).add(vCfg.y)
+        const nS=tslNoise2(pS)
+        const turb=nS.mul(0.55).add(tslNoise2(pS.mul(2.42).add(nS)).mul(0.29)).add(tslNoise2(pS.mul(6.7)).mul(0.16))
+        const cloud=float(1).sub(smoothstep(0.04,0.87,d.add(0.6).sub(turb.mul(1.15))))
+        const op1=cloud.mul(float(0.47).add(turb.mul(0.56))).mul(float(1).sub(smoothstep(0.67,1,d)))
+        const rgb1=vInk.rgb.mul(float(0.23).add(turb.mul(1.23)).add(q.y.mul(0.21))).add(cloud.mul(float(1).sub(cloud)).mul(0.084).add(max(0,q.y).mul(0.036)))
+        // Kind > 3.5: combustion fireball
+        const age=fract(vCfg.y)
+        const pF=q.mul(float(2.45).add(age.mul(1.15))).add(floor(vCfg.y).mul(7.1)).add(vec2(0,age.mul(1.6)))
+        const twist=tslNoise2(pF)
+        const rF=pF.mul(2.14).add(vec2(twist,twist.negate()).mul(2.1))
+        const nF=twist.mul(0.54).add(tslNoise2(rF).mul(0.25)).add(tslNoise2(rF.mul(2.7)).mul(0.14)).add(tslNoise2(pF.mul(19)).mul(0.07))
+        const burn=nF.mul(1.25).add(0.31).sub(age.mul(0.62)).sub(d.mul(0.86))
+        const mask=smoothstep(0.09,0.25,burn).mul(float(1).sub(smoothstep(0.59,1,d)))
+        const coal=mix(vec3(0.034,0.019,0.024),vec3(0.45,0.025,0.004),smoothstep(0.13,0.42,burn))
+        const flame=mix(vInk.rgb.mul(1.95),vec3(2.72,1.65,0.45),smoothstep(0.48,0.76,burn))
+        const rgb3=mix(mix(coal,flame,smoothstep(0.29,0.55,burn)),vec3(3,2.8,2.22),smoothstep(0.75,0.97,burn))
+        // Kind 2.5..3.5: cross spark
+        const arms=abs(q)
+        const mark=float(1).sub(smoothstep(0.17,0.23,min(arms.x,arms.y))).mul(float(1).sub(smoothstep(0.57,0.63,max(arms.x,arms.y))))
+        const rgb2=mix(vInk.rgb,vec3(1,1,1),mark.mul(0.52))
+        const lum2=mark.add(exp(d.mul(-4)).mul(0.28))
+        const op2=mark.mul(0.87)
+        const k=vCfg.x
+        let rgb=select(k.lessThan(1.5),rgb0,select(k.lessThan(2.5),rgb1,select(k.greaterThan(3.5),rgb3,rgb2)))
+        let lum=select(k.lessThan(1.5),lum0,select(k.lessThan(2.5),op1,select(k.greaterThan(3.5),mask,lum2)))
+        let op=select(k.lessThan(1.5),op0,select(k.lessThan(2.5),op1,select(k.greaterThan(3.5),mask.mul(0.94),op2)))
+        return vec4(rgb.mul(lum).mul(vInk.a).mul(inDisc),clamp(op.mul(vInk.a).mul(inDisc),0,1))
+      })()
+    }
+    bindUniformProxy(material,{cockpit:uCockpit})
+  }else{
+    material=new T.ShaderMaterial({
+      ...transparentLight, uniforms:{cockpit},
+      vertexShader:sprite?spriteVertex:lineVertex,
+      fragmentShader:sprite?spriteFragment:lineFragment,
+    })
+  }
   const mesh=new T.Mesh(geometry,material)
   mesh.name=sprite?'Combat embers':'Combat trails'
   mesh.frustumCulled=false

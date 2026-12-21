@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { isActiveWebGPU, requireTslRuntime } from '../arena/renderer-backend.mjs'
+import { bindUniformProxy, makeAdditiveNodeMat, tslHash11, tslSmoothNoise1 } from '../arena/tsl-helpers.mjs'
 
 // The two short ends and unequal sloping sides are measured in guard space.
 // Height above the inset is a little over half the span below it.
@@ -53,14 +55,92 @@ const surface=`
     c+=vec3(.327,.341,.43)*smoothstep(.95,.99,r)*fill;
     gl_FragColor=vec4(c*strength,alpha*min(1.,strength*1.58));
  }`
+function buildIrisTSL(layerFx){
+ const {WebGPU,TSL}=requireTslRuntime()
+ const {
+  Fn,float,vec2,vec3,vec4,uniform,uv,mix,clamp,smoothstep,abs,max,pow,sin,exp,atan,
+  floor,length,fwidth,min
+ }=TSL
+ const prev=layerFx.item.material
+ const oldU=prev?.uniforms||{}
+ const uTint=uniform(oldU.tint?.value?.isVector3?oldU.tint.value:new WebGPU.Vector3(1,1,1))
+ const uStrength=uniform(oldU.strength?.value??0)
+ const uClock=uniform(oldU.clock?.value??0)
+ const uSeed=uniform(oldU.seed?.value??0)
+ const mat=makeAdditiveNodeMat({
+  side:WebGPU.DoubleSide,
+  blendDst:WebGPU.OneMinusSrcAlphaFactor,
+  blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+ })
+ const st=uv()
+ mat.fragmentNode=Fn(()=>{
+  const p=st.sub(0.5).mul(vec2(2.84,4.79)).sub(vec2(0,0.479))
+  const q=vec2(abs(p.x),p.y)
+  const u=max(q.y.div(1.245),q.y.negate().div(2.21))
+  const d=max(u,max(q.x.add(q.y.mul(0.586)).div(1.055),q.x.sub(q.y.mul(0.293)).div(1.055)))
+  const a=atan(p.x,p.y)
+  const t=uClock
+  const phase=a.mul(91)
+  const twig=tslSmoothNoise1(phase.add(t.mul(0.046)))
+  const ray=tslSmoothNoise1(phase.mul(0.394))
+  const wide=tslSmoothNoise1(a.mul(11))
+  const tip=float(1).add(twig.sub(0.5).mul(0.083)).add(ray.sub(0.5).mul(0.048)).add(wide.sub(0.5).mul(0.027))
+  const r=d.div(tip)
+  const aa=clamp(fwidth(d),0.0012,0.019)
+  const fill=float(1).sub(smoothstep(float(0.986).sub(aa),float(1.014).add(aa),r))
+  const theta=tslSmoothNoise1(phase.mul(1.29).sub(t.mul(0.074)))
+  const flowing=tslSmoothNoise1(phase.mul(0.661).add(sin(r.mul(9).sub(t.mul(5))).mul(0.331)))
+  const rays=pow(max(0,theta),3).mul(float(0.73).add(sin(t.mul(15).add(phase).add(r.mul(8))).mul(0.27)))
+  const band=float(0.604).add(ray.sub(0.5).mul(0.134)).add(twig.sub(0.5).mul(0.055))
+  const rim=exp(abs(r.sub(0.983)).mul(-64)).add(exp(abs(r.sub(0.941)).mul(-194)).mul(0.33))
+  const facets=exp(abs(r.sub(band)).mul(-31)).mul(float(0.22).add(pow(ray,2)))
+  const slate=mix(vec3(0.093,0.233,0.734),vec3(0.15,0.792,1),wide)
+  const hue=mix(slate,vec3(0.646,0.516,1),smoothstep(0.03,0.8,ray).sub(0.17))
+  const bands=float(0.15).add(flowing.mul(0.24)).add(ray.mul(0.22)).add(twig.mul(0.19))
+  const iris=float(1).sub(smoothstep(0.284,0.609,d)).mul(0.66)
+  let body=hue.mul(bands.add(iris))
+  body=body.add(vec3(0.39,0.63,0.95).mul(rays.mul(0.75).add(facets.mul(0.4)).add(twig.mul(0.14))))
+  body=body.add(vec3(0.45,0.73,0.94).mul(exp(abs(d.sub(0.23)).mul(-9.4))).mul(float(0.64).add(theta.mul(0.5))))
+  body=body.mul(float(1).sub(smoothstep(band.sub(0.055),band.add(0.063),r).mul(0.42)))
+  let c=fill.mul(body).add(vec3(0.34,0.83,1).mul(rim).mul(float(0.48).add(rays.mul(0.82))))
+  c=c.add(vec3(0.081,0.682,1).mul(facets.mul(0.65)))
+  c=c.add(vec3(0.13,0.68,1).mul(exp(abs(r.sub(0.979)).mul(-12)).mul(0.49)))
+  const rayLen=float(1).add(tslHash11(floor(a.mul(34))).mul(0.151)).add(uSeed.mul(0.46))
+  const strikes=pow(max(0,tslSmoothNoise1(phase.mul(0.707))),9)
+  c=c.add(vec3(0.611,0.831,1).mul(strikes).mul(float(1).sub(smoothstep(0.25,rayLen,r))).mul(float(0.8).add(uSeed.mul(1.5))))
+  c=c.add(vec3(0.39,0.81,1).mul(fill).mul(uSeed).mul(smoothstep(0.54,1,sin(r.mul(27).sub(t.mul(28)).add(twig.mul(3))))))
+  // Preserve raised red forearm gem aperture in the core.
+  const aperture=length(vec2(p.x.div(0.147),p.y.div(0.218)))
+  c=c.mul(smoothstep(0.84,1.25,aperture))
+  const alpha=fill.mul(float(0.53).add(iris.mul(0.27))).mul(smoothstep(0.81,1.12,aperture))
+  c=c.mul(vec3(1.016,0.937,0.996))
+  c=c.add(fill.mul(vec3(0.231,0.171,0.236)).mul(float(0.56).add(ray.mul(0.39))))
+  c=c.add(vec3(0.327,0.341,0.43).mul(smoothstep(0.95,0.99,r)).mul(fill))
+  return vec4(c.mul(uStrength),alpha.mul(min(1,uStrength.mul(1.58))))
+ })()
+ mat.userData.isIrisTSL=true
+ const proxy=bindUniformProxy(mat,{tint:uTint,strength:uStrength,clock:uClock,seed:uSeed})
+ layerFx.item.material=mat
+ if(prev&&prev!==mat)prev.dispose?.()
+ return {...layerFx,uniforms:proxy,show(color,intensity,time=0){
+  if(intensity<=0.0001)return
+  layerFx.item.visible=true
+  proxy.strength.value=intensity
+  proxy.tint.value.fromArray(color)
+  proxy.clock.value=time
+ }}
+}
+
 export function irises(actor,layer){
+ const useTSL=isActiveWebGPU()
  const guards=['L','R'].map(side=>{
    const node=actor.nodes['Halo.'+side]
    const geo=new T.PlaneGeometry(2.84,4.79).translate(0,-.479,0)
    const layerFx=layer(node,geo,surface)
-   layerFx.item.material.blendDst=T.OneMinusSrcAlphaFactor
-   layerFx.item.material.blendDstAlpha=T.OneMinusSrcAlphaFactor
-   return {node,...layerFx}
+   const out=useTSL?buildIrisTSL(layerFx):layerFx
+   out.item.material.blendDst=T.OneMinusSrcAlphaFactor
+   out.item.material.blendDstAlpha=T.OneMinusSrcAlphaFactor
+   return {node,...out}
  })
  return (power,clock,enabled=true)=>{
     for(const {node,show,item,uniforms} of guards){

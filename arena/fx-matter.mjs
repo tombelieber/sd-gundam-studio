@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { V, seed, north, up } from './fx-shapes.mjs'
 import { transparentLight } from './fx-brush.mjs'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { bindUniformProxy, makePremulNodeMat } from './tsl-helpers.mjs'
 
 // A single world-space batch for tumbling pieces of armour and the hot metal
 // left on solid surfaces. Four corners make a skew tetrahedron or a footprint.
@@ -74,7 +76,71 @@ export function matter(scene){
   const indices=new T.BufferAttribute(new Uint16Array(size*12),1).setUsage(T.DynamicDrawUsage)
   geometry.setIndex(indices)
   const uniforms={sun:{value:V()},daylight:{value:1}}
-  const material=new T.ShaderMaterial({...transparentLight,uniforms,vertexShader,fragmentShader})
+  const material=isActiveWebGPU()
+    ? (()=>{
+        const {WebGPU,TSL}=requireTslRuntime()
+        const {
+          Fn,float,vec2,vec3,vec4,attribute,varying,uniform,
+          mix,max,pow,exp,sin,cos,atan,dot,cross,normalize,length,smoothstep,dFdx,dFdy,abs,
+          positionLocal,cameraPosition,cameraProjectionMatrix,cameraViewMatrix,select
+        }=TSL
+        const m=makePremulNodeMat({side:WebGPU.DoubleSide,forceSinglePass:true})
+        const uSun=uniform(uniforms.sun.value)
+        const uDaylight=uniform(1)
+        const aDye=attribute('dye','vec4')
+        const aMark=attribute('mark','vec3')
+        const vInk=varying(vec4(0,0,0,0),'vMatInk')
+        const vWorld=varying(vec3(0,0,0),'vMatW')
+        const vDetail=varying(vec3(0,0,0),'vMatDetail')
+        m.vertexNode=Fn(()=>{
+          vWorld.assign(positionLocal)
+          vDetail.assign(aMark)
+          const p=cameraViewMatrix.mul(vec4(positionLocal,1))
+          const fade=smoothstep(1.55,4,p.z.negate()).mul(float(1).sub(smoothstep(450,980,p.z.negate())))
+          vInk.assign(vec4(aDye.rgb,aDye.a.mul(fade)))
+          return cameraProjectionMatrix.mul(p)
+        })()
+        m.fragmentNode=Fn(()=>{
+          const n=normalize(cross(dFdx(vWorld),dFdy(vWorld)))
+          const view=normalize(cameraPosition.sub(vWorld))
+          const gleam=pow(max(0,dot(n,normalize(uSun.add(view)))),20)
+          const rim=pow(float(1).sub(abs(dot(view,n))),2)
+          const light=max(0,dot(n,uSun))
+          const chipRgb=vInk.rgb.mul(light.add(0.22)).add(gleam.mul(1.2)).add(rim.mul(0.25)).mul(uDaylight).add(vec3(1,0.23,0.019).mul(vDetail.y))
+          const chipAlpha=vInk.a
+
+          const uvp=vDetail.xy
+          const r=length(uvp)
+          const inDisc=float(1).sub(smoothstep(0.985,1,r))
+          const heat=vDetail.z
+          const bounceRgb=vInk.rgb.mul(2.6)
+          const bounceAlpha=vInk.a.mul(exp(r.mul(r).mul(-4.9))).mul(float(1).sub(smoothstep(0.65,1,r)))
+
+          const ang=atan(uvp.y,uvp.x)
+          const split=sin(ang.mul(11).add(sin(ang.mul(17))).add(r.mul(8))).mul(0.062).add(cos(ang.mul(7).sub(r.mul(3))).mul(0.069))
+          const d=r.add(split.mul(r))
+          const scar=float(1).sub(smoothstep(0.35,0.87,d))
+          const sRim=exp(pow(abs(d.sub(0.34)),2).mul(-260))
+          const glow=exp(r.mul(r).mul(-6))
+          const scorchRgb=vec3(0.017,0.021,0.036).add(vInk.rgb.mul(heat).mul(glow.mul(2.3).add(sRim.mul(2.1))))
+          const scorchAlpha=vInk.a.mul(max(scar.mul(0.86),glow.mul(heat))).mul(float(1).sub(smoothstep(0.8,1,r)))
+
+          const stampRgb=select(heat.greaterThan(1),bounceRgb,scorchRgb)
+          const stampAlpha=select(heat.greaterThan(1),bounceAlpha,scorchAlpha).mul(inDisc)
+          const isChip=heat.lessThan(0)
+          const rgb=select(isChip,chipRgb,stampRgb)
+          const alpha=select(isChip,chipAlpha,stampAlpha)
+          return vec4(rgb.mul(alpha),alpha)
+        })()
+        bindUniformProxy(m,{sun:uSun,daylight:uDaylight})
+        uniforms.sun={value:uSun.value}
+        Object.defineProperty(uniforms,'daylight',{
+          configurable:true,enumerable:true,
+          get(){return {get value(){return uDaylight.value},set value(v){uDaylight.value=v}}}
+        })
+        return m
+      })()
+    : new T.ShaderMaterial({...transparentLight,uniforms,vertexShader,fragmentShader})
   const mesh=new T.Mesh(geometry,material)
   mesh.name='Combat fragments'
   mesh.frustumCulled=false

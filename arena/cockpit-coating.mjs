@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {opticShader} from './cockpit-optic.mjs'
 import {reliefShader} from './cockpit-depth.mjs'
+import {isActiveWebGPU,requireTslRuntime} from './renderer-backend.mjs'
+import {bindUniformProxy,createNodeMaterial} from './tsl-helpers.mjs'
 
 // Shared undercoat, brushed alloys, lamp glass and the carbon glare shield.
 // The background reflection turns with the flight camera. Microstructure
@@ -208,8 +210,177 @@ const fragmentShader=`
   }
 `
 
+function buildFinishesTSL(uniforms,grain){
+  const {WebGPU,TSL}=requireTslRuntime()
+  const {
+    Fn,float,int,vec2,vec3,vec4,attribute,varying,uniform,uniformArray,texture,
+    mix,clamp,smoothstep,step,abs,max,min,pow,sin,cos,exp,atan,asin,dot,normalize,length,reflect,
+    positionLocal,normalLocal,modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,
+    fwidth,select,acesFilmicToneMapping,workingToColorSpace
+  }=TSL
+  const paint=createNodeMaterial('base',{side:WebGPU.DoubleSide,toneMapped:false})
+  const wrap=(src,fallback)=>uniform(src&&'value' in src?src.value:fallback)
+  const uDetail=wrap(uniforms.detail,2)
+  const uCompact=wrap(uniforms.compact,0)
+  const uPhoto=wrap(uniforms.photo,0)
+  const uVision=wrap(uniforms.vision,0)
+  const uSun=wrap(uniforms.sun,new WebGPU.Vector3(0,1,0))
+  const uSunLight=wrap(uniforms.sunLight,new WebGPU.Color(1,1,1))
+  const uAmbient=wrap(uniforms.ambient,new WebGPU.Color(0.4,0.45,0.55))
+  const uPort=wrap(uniforms.port,new WebGPU.Vector3())
+  const uStarboard=wrap(uniforms.starboard,new WebGPU.Vector3())
+  const uWorldFromView=wrap(uniforms.worldFromView,new WebGPU.Matrix3())
+  const uEffects=wrap(uniforms.effects,new WebGPU.Vector4())
+  const uClimate=wrap(uniforms.climate,new WebGPU.Vector4())
+  const uFlash=wrap(uniforms.flash,new WebGPU.Vector4())
+  const uActivation=wrap(uniforms.activation,new WebGPU.Vector4())
+  const uFlightCourse=wrap(uniforms.flightCourse,new WebGPU.Vector4(0,0,-2,0))
+  const uArms=wrap(uniforms.arms,new WebGPU.Vector2())
+  const uBlips=uniformArray(uniforms.blips?.value||Array.from({length:5},()=>new WebGPU.Vector4()),'vec4')
+  const uPaints=uniformArray(palette.map(([rgb])=>new WebGPU.Color(rgb)),'color')
+  const uMetals=uniformArray(palette.map(([,r,m])=>new WebGPU.Vector2(r,m)),'vec2')
+
+  const tGrain=texture(grain)
+  const tDigits=uniforms.digits?.value?texture(uniforms.digits.value):null
+  const tPanorama=uniforms.panorama?.value?texture(uniforms.panorama.value):null
+  const tOutside=uniforms.outside?.value?texture(uniforms.outside.value):null
+  const tEmboss=uniforms.emboss?.value?texture(uniforms.emboss.value):null
+
+  const aFinish=attribute('finish','vec4')
+  const vPoint=varying(vec3(0,0,0),'vCkPt')
+  const vEye=varying(vec3(0,0,1),'vCkEye')
+  const vNorm=varying(vec3(0,0,1),'vCkNorm')
+  const vCoat=varying(vec3(0,0,0),'vCkCoat')
+  const vSurf=varying(vec4(0,0,0,0),'vCkSurf')
+  const vPat=varying(vec2(0,0),'vCkPat')
+
+  paint.vertexNode=Fn(()=>{
+    vPoint.assign(positionLocal)
+    vPat.assign(aFinish.zw)
+    const vertex=modelViewMatrix.mul(vec4(positionLocal,1))
+    vEye.assign(vertex.xyz.negate())
+    vNorm.assign(modelNormalMatrix.mul(normalLocal))
+    const k=int(aFinish.x.add(0.5))
+    vCoat.assign(uPaints.element(k))
+    vSurf.assign(vec4(uMetals.element(k),aFinish.y,aFinish.x))
+    return cameraProjectionMatrix.mul(vertex)
+  })()
+
+  paint.fragmentNode=Fn(()=>{
+    const v=normalize(vEye)
+    const nRaw=normalize(vNorm)
+    const n=select(dot(nRaw,v).lessThan(0),nRaw.negate(),nRaw).toVar()
+    const rough=vSurf.x.toVar()
+    const metal=vSurf.y
+    const edge=vSurf.z
+    const matId=vSurf.w
+    const refl=reflect(v.negate(),n)
+    const dir=uWorldFromView.mul(refl)
+    let sky=mix(vec3(0.04,0.055,0.065),vec3(0.83,0.96,1.1),smoothstep(-0.18,0.34,dir.y))
+    if(tPanorama){
+      const pxy=vec2(atan(dir.z,dir.x).mul(0.159155).add(0.5),float(0.5).add(asin(clamp(dir.y,-1,1)).mul(0.31831)))
+      sky=mix(sky,tPanorama.sample(pxy).rgb,select(uPhoto.greaterThan(0.5).and(uDetail.greaterThan(0)),float(0.74),float(0)))
+    }
+    const open=float(1).sub(smoothstep(0.17,0.72,refl.z))
+    const seat=vec3(0.018,0.028,0.041).add(smoothstep(0.28,0.89,refl.y).mul(vec3(0.14,0.18,0.215)))
+    if(tOutside){
+      const ouv=vec2(float(0.5).add(refl.x.mul(0.414).div(max(refl.z.negate(),0.05))),float(0.5).add(refl.y.mul(0.72).div(max(refl.z.negate(),0.05))))
+      const inView=float(1).sub(smoothstep(0.39,0.49,max(abs(ouv.x.sub(0.5)),abs(ouv.y.sub(0.5)))))
+      const canRefl=uVision.greaterThan(0.5).and(uDetail.greaterThan(1)).and(rough.lessThan(0.49)).and(refl.z.lessThan(-0.14))
+      sky=mix(sky,min(tOutside.sample(clamp(ouv,vec2(0.01,0.01),vec2(0.99,0.99))).rgb,vec3(2,2,2)),select(canRefl,inView.mul(float(0.82).sub(rough)),float(0)))
+    }
+    const reflected=mix(seat,sky,open)
+
+    // Painted chassis
+    const mm=vec2(vPoint.x.add(vPoint.z.mul(0.51)),vPoint.y.sub(vPoint.z.mul(0.44)))
+    const patina=tGrain.sample(mm.div(470))
+    const grain1=tGrain.sample(mm.div(171))
+    const graphite=float(1).sub(smoothstep(0.01,0.2,abs(matId.sub(5))))
+    const weave=vec2(mm.x.add(mm.y),mm.y.sub(mm.x)).mul(0.75)
+    const fiber=sin(weave.x.mul(1.16)).mul(sin(weave.y.mul(1.16))).mul(graphite).mul(float(1).sub(smoothstep(0.6,2.8,fwidth(mm.x))))
+    let albedo=vCoat
+    const worn=smoothstep(0.77,0.91,patina.g.mul(0.83).add(grain1.b.mul(0.17)).add(edge.mul(0.085)))
+    const rub=clamp(edge.mul(0.034).add(worn.mul(0.21)),0,0.94)
+    const rubMul=select(matId.lessThan(0.1).or(matId.greaterThan(6.9)).or(graphite.greaterThan(0.9)),float(0.24),float(1))
+    const activeDetail=step(0.5,uDetail)
+    albedo=mix(albedo,mix(albedo,vec3(0.31,0.29,0.26),rub.mul(rubMul)),activeDetail)
+    albedo=albedo.mul(mix(float(1),float(0.81).add(grain1.r.mul(0.21)).add(patina.a.mul(0.115)).add(fiber.mul(0.38)),activeDetail))
+    const rFinal=mix(rough,clamp(rough.add(patina.b.sub(0.5).mul(0.108)).sub(edge.mul(0.082)),0.1,0.87),activeDetail)
+    const nv=max(0.001,dot(n,v))
+    const h=normalize(v.add(uSun))
+    const nh=max(0,dot(n,h)),vh=max(0,dot(v,h)),nl=max(0,dot(n,uSun))
+    const a=rFinal.mul(rFinal),a2=a.mul(a)
+    const denomD=nh.mul(nh).mul(a2.sub(1)).add(1)
+    const k=pow(rFinal.add(1),2).mul(0.125)
+    const ggx=min(6,a2.mul(0.07958).div(max(1e-5,denomD.mul(denomD).mul(mix(nl,1,k)).mul(mix(nv,1,k)))))
+    const f0=mix(vec3(0.035,0.035,0.035),albedo,metal)
+    const spec=mix(f0,vec3(1,1,1),pow(float(1).sub(vh),5))
+    const grazing=pow(float(1).sub(nv),3)
+    const hemi=float(0.48).add(n.y.mul(0.34)).sub(n.z.mul(0.13))
+    const ambientSpec=mix(f0,vec3(float(1).sub(rFinal.mul(0.63))),grazing)
+    let painted=albedo.mul(hemi).mul(float(1).sub(metal.mul(0.62))).add(ambientSpec.mul(reflected).mul(float(0.98).sub(rFinal.mul(0.48)))).mul(uAmbient)
+    painted=painted.add(albedo.mul(float(1).sub(metal.mul(0.86)).mul(0.3183)).add(spec.mul(ggx)).mul(uSunLight).mul(nl))
+    if(tEmboss){
+      const euv=clamp(vec2(vPoint.x.add(400),vPoint.y.add(560)).div(vec2(800,320)),vec2(0,0),vec2(1,1))
+      const ez=tEmboss.sample(euv).r.mul(255).sub(96)
+      const gap=dot(n,vec3(0,0,ez.sub(vPoint.z)))
+      const vis=clamp(float(1).sub(smoothstep(0.74,5.1,gap).mul(float(1).sub(smoothstep(26,69,gap))).mul(0.45)),0.35,1)
+      painted=painted.mul(mix(1,vis,activeDetail))
+    }
+    const sideAmt=mix(uArms.x,uArms.y,step(0,vEye.x.negate()))
+    const xy=vec2(abs(vPat.x),vPat.y)
+    const bulb=xy.sub(vec2(164,807))
+    const led=exp(bulb.y.mul(bulb.y).mul(-0.009)).mul(float(1).sub(smoothstep(35,63,abs(bulb.x))))
+    const lampCol=mix(vec3(0.003,0.62,0.88),vec3(0.012,1,0.16),sideAmt)
+    const statusCol=mix(vec3(0.88,0.5,0.009),vec3(1,0.023,0.015),uEffects.y)
+    painted=painted.add(lampCol.mul(led).mul(float(0.093).add(sideAmt.mul(0.23))))
+    painted=painted.add(select(abs(matId.sub(7)).lessThan(0.1),lampCol.mul(float(0.85).add(sideAmt).add(uEffects.z.mul(0.26))),vec3(0,0,0)))
+    painted=painted.add(select(abs(matId.sub(8)).lessThan(0.1),statusCol.mul(float(1.42).add(uEffects.x.mul(2)).add(uEffects.w)),vec3(0,0,0)))
+    painted=painted.add(select(abs(matId.sub(11)).lessThan(0.1),vec3(0.74,0.001,0.014).mul(float(0.4).add(uActivation.y).add(uEffects.x.mul(0.41))),vec3(0,0,0)))
+    const spill=mix(uPort,uStarboard,smoothstep(-316,316,vEye.x.negate()))
+    const bevel=max(0,n.y.mul(0.87).add(abs(n.x).mul(0.57)))
+    painted=painted.add(spill.mul(float(0.16).add(bevel.mul(0.52))).mul(albedo.mul(1.05).add(0.42).add(metal.mul(edge).mul(0.63))))
+    const firingSide=float(1).add(uFlash.w.mul(clamp(vEye.x.negate().div(815),-0.82,0.82)))
+    painted=painted.add(albedo.mul(0.89).add(0.17).mul(uFlash.rgb).mul(uEffects.x).mul(0.76).mul(firingSide))
+
+    // Glass console screen
+    const dUv=vec2(float(0.5).add(vPat.x.div(664)),float(1).sub(vPat.y.sub(812).div(96)))
+    const digitsCol=tDigits?tDigits.sample(clamp(dUv,vec2(0,0),vec2(1,1))).rgb:vec3(0.02,0.05,0.08)
+    const activeGlass=digitsCol.mul(float(1).sub(smoothstep(0.67,0.99,uClimate.z).mul(0.31))).add(reflected.mul(0.053)).add(vec3(0.024,0.047,0.078).mul(uEffects.x))
+    const glassCol=select(uCompact.greaterThan(0.5),vec3(0.004,0.013,0.024).add(reflected.mul(0.018)),activeGlass)
+
+    // Optical projector lens (sensorScope / compass)
+    const sp=vPat.sub(vec2(0,846)).div(72)
+    const sr=length(sp)
+    const spx=clamp(fwidth(sr),0.008,0.046)
+    const sTrace=(d,w)=>float(1).sub(smoothstep(w,w.add(spx),abs(d))).add(exp(abs(d).negate().div(float(0.016).add(w))).mul(0.3))
+    const mint=vec3(0.009,1.15,0.085),honey=vec3(1.37,0.81,0.077)
+    const guide=mix(mix(mint,honey,uActivation.y),vec3(0.3,0.83,1.17),uActivation.w.mul(0.48))
+    let proj=vec3(0.014,0.019,0.028).add(vec3(0.071,0.02,0.119).mul(float(0.13).add(exp(sr.mul(-4.1)).mul(0.88))))
+    proj=proj.add(guide.mul(sTrace(sr.sub(0.868),float(0.007)).mul(0.65)))
+    proj=proj.add(vec3(2.38,0.49,0.037).mul(uActivation.z).mul(sTrace(sr.sub(float(0.14).add(float(1).sub(uActivation.z).mul(0.7))),float(0.024))))
+    proj=proj.add(reflected.mul(float(0.034).add(pow(sr,3).mul(0.17))))
+    proj=proj.add(uFlash.rgb.mul(uEffects.x).mul(0.17))
+    proj=proj.mul(float(1).sub(smoothstep(0.929,1,sr).mul(0.56)))
+    void uBlips; void uFlightCourse; void cos
+
+    const outCol=select(matId.greaterThan(13.5),proj,select(matId.greaterThan(12.5),glassCol,painted))
+    return vec4(workingToColorSpace(acesFilmicToneMapping(max(outCol,vec3(0,0,0)))),1)
+  })()
+
+  bindUniformProxy(paint,{
+    detail:uDetail,compact:uCompact,photo:uPhoto,vision:uVision,sun:uSun,sunLight:uSunLight,
+    ambient:uAmbient,port:uPort,starboard:uStarboard,worldFromView:uWorldFromView,
+    effects:uEffects,climate:uClimate,flash:uFlash,activation:uActivation,
+    flightCourse:uFlightCourse,arms:uArms,grain:uniform(grain)
+  })
+  paint.addEventListener('dispose',()=>grain.dispose())
+  return paint
+}
+
 export function finishes(uniforms) {
   const grain=grit()
+  if(isActiveWebGPU())return buildFinishesTSL(uniforms,grain)
   const paint=new T.ShaderMaterial({
     side:T.DoubleSide,
     uniforms:{...uniforms,grain:{value:grain},

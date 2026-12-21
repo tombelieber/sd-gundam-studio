@@ -4,12 +4,58 @@ import { liftPlume, plume } from './fx-afterburn.mjs'
 import { transparentLight } from './fx-brush.mjs'
 import { floorAt } from './map.mjs'
 import { V,local,clamp,seed,ice,blue,coral,gold,fog,east,north } from './fx-shapes.mjs'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { bindUniformProxy, makePremulNodeMat } from './tsl-helpers.mjs'
 
 // The protective field follows the gameplay volume, including when the
 // camera is inside. Only the rim and a travelling scan pick out the lattice.
 function barriers(scene) {
   const geo=new T.SphereGeometry(1,36,22)
-  const material=new T.ShaderMaterial({
+  const material=isActiveWebGPU()
+    ? (()=>{
+        const {WebGPU,TSL}=requireTslRuntime()
+        const {
+          Fn,float,vec2,vec3,vec4,attribute,varying,uniform,uv,
+          mix,abs,min,max,pow,exp,dot,normalize,length,smoothstep,fwidth,mod,
+          positionLocal,cameraPosition,cameraProjectionMatrix,cameraViewMatrix,instanceMatrix,frontFacing,select
+        }=TSL
+        const mat=makePremulNodeMat({side:WebGPU.DoubleSide,forceSinglePass:true})
+        const uClock=uniform(0)
+        const vRadial=varying(vec3(0,0,0),'vBarRadial')
+        const vView=varying(vec3(0,0,0),'vBarView')
+        const vDye=varying(vec3(0,0,0),'vBarDye')
+        const vGrid=varying(vec2(0,0),'vBarGrid')
+        mat.vertexNode=Fn(()=>{
+          const p=instanceMatrix.mul(vec4(positionLocal,1))
+          vRadial.assign(positionLocal)
+          vView.assign(cameraPosition.sub(p.xyz))
+          vDye.assign(attribute('instanceColor','vec3'))
+          vGrid.assign(uv().mul(vec2(42,21)))
+          return cameraProjectionMatrix.mul(cameraViewMatrix.mul(p))
+        })()
+        const hexDist=(g)=>{
+          const pitch=vec2(1,1.73205)
+          const a=mod(g,pitch).sub(pitch.mul(0.5))
+          const b=mod(g.add(pitch.mul(0.5)),pitch).sub(pitch.mul(0.5))
+          const q=abs(select(dot(a,a).lessThan(dot(b,b)),a,b))
+          return max(dot(q,vec2(0.5,0.8660254)),q.x)
+        }
+        mat.fragmentNode=Fn(()=>{
+          const d=length(vView)
+          const edge=pow(float(1).sub(min(1,abs(dot(vView.div(max(d,0.001)),normalize(vRadial))))),4.5)
+          const pulse=abs(TSL.fract(vRadial.y.mul(0.45).sub(uClock.mul(0.46))).sub(0.5))
+          const band=exp(pulse.mul(pulse).mul(-1800))
+          const f=hexDist(vGrid)
+          const w=max(0.01,fwidth(f))
+          const tile=smoothstep(float(0.48).sub(w),float(0.48).add(w),f).mul(float(1).sub(smoothstep(0.13,0.32,w)))
+          const faceMul=select(frontFacing,float(1),float(0.18))
+          const strength=edge.mul(0.42).add(band.mul(edge).mul(0.05)).add(tile.mul(band.mul(0.06).add(edge.mul(0.18)))).mul(smoothstep(0.6,2.2,d)).mul(faceMul)
+          return vec4(vDye.mul(strength),strength.mul(0.32))
+        })()
+        bindUniformProxy(mat,{clock:uClock})
+        return mat
+      })()
+    : new T.ShaderMaterial({
     ...transparentLight,
     uniforms:{clock:{value:0}},
     vertexShader:`
