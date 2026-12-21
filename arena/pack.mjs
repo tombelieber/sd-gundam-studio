@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {vaporNoise} from './bake-weather.mjs'
 import {bakeRig} from './bake-rig.mjs'
+import {buildCityDataAsset} from './city-data-pack.mjs'
 
 const [input,dest]=process.argv.slice(2).map(p=>path.resolve(p))
 const site=path.join(dest,'site')
@@ -41,7 +42,9 @@ function cityData(hash,ext){
   if(!/^[0-9a-f]{64}$/.test(hash))throw Error('Invalid geography key')
   return write(fs.readFileSync(check(path.join(assets,'hk',hash+'.'+ext),hash)),ext)
 }
+const cityAsset=await buildCityDataAsset({gzip:true})
 const paths={
+  city:write(cityAsset.bytes,'bin'),
   clouds:write(vaporNoise(),'bin'),
   ortho:Object.fromEntries(Object.entries(ortho).map(([key,{hash,rect}])=>[key,{url:cityData(hash,'webp'),rect}])),
   survey:survey.map(({id,base,detail})=>({id,base:cityData(base,'bin'),detail:cityData(detail,'bin')})),
@@ -68,9 +71,82 @@ for(const [from,to] of [
 const common={bundle:true,minify:true,format:'esm',legalComments:'inline',target:'es2022'}
 await build({...common,entryPoints:['arena/worker.mjs'],platform:'neutral',mainFields:['module','main'],external:['cloudflare:workers'],outfile:path.join(dest,'worker.mjs')})
 const workerBundle=await build({...common,entryPoints:['arena/survey-worker-entry.mjs'],platform:'browser',format:'iife',write:false})
-const bundle=await build({...common,entryPoints:['arena/main.mjs'],platform:'browser',loader:{'.css':'text'},define:{__SURVEY_WORKER_CODE__:JSON.stringify(workerBundle.outputFiles[0].text)},write:false})
-const script=bundle.outputFiles[0].text
+const cityTargets=new Set([
+  path.resolve('arena/skyline-data.mjs'),
+  path.resolve('arena/roads-data.mjs'),
+  path.resolve('arena/skyline-north.mjs'),
+  path.resolve('arena/roads-promenades.mjs')
+])
+const cityStub=path.resolve('arena/city-data-stub.mjs')
+const localePreload=path.resolve('arena/locale-preload-node.mjs')
+const browserSplitPlugin={
+  name:'arena-browser-split',
+  setup(b){
+    b.onResolve({filter:/^\.\/(?:skyline-data|roads-data|skyline-north|roads-promenades|locale-preload-node)\.mjs$/},args=>{
+      const resolved=path.resolve(args.resolveDir,args.path)
+      if(cityTargets.has(resolved))return {path:cityStub}
+      if(resolved===localePreload)return {path:'locale-preload-stub',namespace:'empty-stub'}
+      return null
+    })
+    b.onLoad({filter:/.*/,namespace:'empty-stub'},()=>({contents:'',loader:'js'}))
+  }
+}
+const bundle=await build({
+  ...common,
+  entryPoints:{boot:'arena/boot.mjs'},
+  platform:'browser',
+  splitting:true,
+  outdir:'out',
+  entryNames:'entry-[hash]',
+  chunkNames:'chunk-[hash]',
+  loader:{'.css':'text'},
+  define:{__SURVEY_WORKER_CODE__:JSON.stringify(workerBundle.outputFiles[0].text)},
+  plugins:[browserSplitPlugin],
+  metafile:true,
+  write:false
+})
+const nameMap=new Map()
+const chunkTexts=new Map()
+for(const file of bundle.outputFiles){
+  const orig=path.basename(file.path)
+  const hashed=sha(file.contents).slice(0,16)+'.js'
+  nameMap.set(orig,hashed)
+  chunkTexts.set(orig,file.text)
+}
+if(new Set(nameMap.values()).size!==nameMap.size)throw Error('Chunk hash collision')
+const refKeys=[...nameMap.keys()].map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')
+const refRe=new RegExp('([\'"])\\./('+refKeys+')\\1','g')
+const allChunks=[]
+for(const [orig,text] of chunkTexts){
+  const rewritten=text.replace(refRe,(_,q,target)=>q+'./'+nameMap.get(target)+q)
+  const hashed=nameMap.get(orig)
+  fs.writeFileSync(path.join(output,hashed),rewritten)
+  allChunks.push(rewritten)
+}
+const outputs=bundle.metafile.outputs
+const bootOutKey=Object.keys(outputs).find(k=>outputs[k].entryPoint==='arena/boot.mjs')
+if(!bootOutKey)throw Error('Missing boot entry chunk')
+const mainOutKey=Object.keys(outputs).find(k=>{
+  const inputs=outputs[k].inputs||{}
+  return Object.keys(inputs).some(i=>i.endsWith('arena/main.mjs'))
+})
+const preloadKeys=new Set()
+const visitStatic=key=>{
+  if(!key||preloadKeys.has(key)||!outputs[key])return
+  preloadKeys.add(key)
+  for(const imp of outputs[key].imports||[]){
+    if(imp.kind==='import-statement'&&outputs[imp.path])visitStatic(imp.path)
+  }
+}
+visitStatic(bootOutKey)
+if(mainOutKey)visitStatic(mainOutKey)
+const bootHref='/sortie/'+nameMap.get(path.basename(bootOutKey))
+const preloadTags=Array.from(preloadKeys,k=>'/sortie/'+nameMap.get(path.basename(k)))
+  .filter(href=>href!==bootHref)
+  .map(href=>`<link rel="modulepreload" href="${href}">`)
+  .join('\n  ')
 const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','responsive','chart'].map(file=>read(file+'.css')).join('\n'))
-  .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',write(script,'js'))
-if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+script))throw Error('Private source in game')
+  .replace('<!--ARENA_PRELOAD-->',preloadTags)
+  .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',bootHref)
+if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')))throw Error('Private source in game')
 fs.writeFileSync(path.join(site,'play.html'),html)

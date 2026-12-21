@@ -9,6 +9,12 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const BUDGETS = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'perf-budgets.json'), 'utf8'))
 
 const GOOD_METRICS = {
+  coldLoad: {
+    bootMs: 1680,
+    mainJsBytes: 824,
+    startupJsBytes: 3642947,
+    cityBinBytes: 446082,
+  },
   desktopDrill: {
     frames: 320,
     maxMs: 17.4,
@@ -46,6 +52,8 @@ test('evaluateBudgets passes healthy v1.22 baseline metrics', () => {
 
 test('evaluateBudgets fails closed on freezes, shader compile deltas, draw call spikes, low frames, and runtime errors', () => {
   const bad = structuredClone(GOOD_METRICS)
+  bad.coldLoad.bootMs = 5400
+  bad.coldLoad.mainJsBytes = 5_674_143
   bad.desktopDrill.freezes120 = 1
   bad.desktopDrill.programsDelta = 2
   bad.desktopExplore.callsWol = 190
@@ -55,6 +63,8 @@ test('evaluateBudgets fails closed on freezes, shader compile deltas, draw call 
   const res = evaluateBudgets(BUDGETS, bad, ['[desktopDrill] exception: Boom'])
   assert.equal(res.ok, false)
   assert.ok(res.failures.some(f => f.metric === 'consoleError'))
+  assert.ok(res.failures.some(f => f.scenario === 'coldLoad' && f.metric === 'bootMs'))
+  assert.ok(res.failures.some(f => f.scenario === 'coldLoad' && f.metric === 'mainJsBytes'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'freezes120'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'programsDelta'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopExplore' && f.metric === 'callsWol'))

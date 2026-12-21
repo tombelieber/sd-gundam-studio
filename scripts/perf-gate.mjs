@@ -44,6 +44,38 @@ const BUDGET_CHECKS = [
   ['maxJsP95Ms', 'jsP95Ms', 'max', 'JS p95 ms'],
 ]
 
+const COLD_LOAD_CHECKS = [
+  ['maxBootMs', 'bootMs', 'max', 'cold boot ms'],
+  ['maxMainJsBytes', 'mainJsBytes', 'max', 'main entry JS bytes'],
+  ['maxStartupJsBytes', 'startupJsBytes', 'max', 'startup JS bytes'],
+]
+
+export function measureSiteBundle(siteDir) {
+  const absSite = path.resolve(siteDir)
+  const playHtml = fs.readFileSync(path.join(absSite, 'play.html'), 'utf8')
+  const entryMatch = playHtml.match(/<script\s+type="module"\s+src="([^"]+)"><\/script>/)
+  const entryHref = entryMatch ? entryMatch[1] : null
+  const preloadHrefs = [...playHtml.matchAll(/<link\s+rel="modulepreload"\s+href="([^"]+)">/g)].map(m => m[1])
+  const sizeOf = href => {
+    if (!href || !href.startsWith('/')) return 0
+    const fp = path.join(absSite, href.slice(1))
+    return fs.existsSync(fp) ? fs.statSync(fp).size : 0
+  }
+  const mainJsBytes = sizeOf(entryHref)
+  const uniqueStartup = new Set([entryHref, ...preloadHrefs].filter(Boolean))
+  let startupJsBytes = 0
+  for (const href of uniqueStartup) startupJsBytes += sizeOf(href)
+  const pathsMatch = playHtml.match(/<script\s+type="application\/json"\s+id="paths">([\s\S]*?)<\/script>/)
+  let cityBinBytes = 0
+  if (pathsMatch) {
+    try {
+      const parsed = JSON.parse(pathsMatch[1])
+      if (parsed?.city) cityBinBytes = sizeOf(parsed.city)
+    } catch {}
+  }
+  return { mainJsBytes, startupJsBytes, cityBinBytes, startupChunks: uniqueStartup.size }
+}
+
 export function isSoftwareRenderer(renderer) {
   return /swiftshader|llvmpipe|softpipe|basic render driver|software rasterizer/i.test(String(renderer || ''))
 }
@@ -92,6 +124,39 @@ export function evaluateBudgets(budgetDoc, metrics, errors = []) {
           actual,
           detail: `${scenarioName} ${label}: ${actual} > budget ${limit}`,
         })
+      }
+    }
+  }
+
+  const coldLimits = budgetDoc?.coldLoad
+  if (coldLimits) {
+    const measuredCold = metrics?.coldLoad
+    if (!measuredCold) {
+      failures.push({ scenario: 'coldLoad', metric: 'missing', detail: 'Missing measured results for coldLoad' })
+    } else {
+      for (const [limitKey, metricKey, , label] of COLD_LOAD_CHECKS) {
+        if (coldLimits[limitKey] == null) continue
+        const limit = Number(coldLimits[limitKey])
+        const actual = Number(measuredCold[metricKey])
+        if (!Number.isFinite(actual)) {
+          failures.push({
+            scenario: 'coldLoad',
+            metric: metricKey,
+            limit,
+            actual: measuredCold[metricKey],
+            detail: `coldLoad.${metricKey} is not finite (${measuredCold[metricKey]})`,
+          })
+          continue
+        }
+        if (actual > limit) {
+          failures.push({
+            scenario: 'coldLoad',
+            metric: metricKey,
+            limit,
+            actual,
+            detail: `coldLoad ${label}: ${actual} > budget ${limit}`,
+          })
+        }
       }
     }
   }
@@ -458,6 +523,7 @@ async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {})
   if (cpuRate > 1) {
     await page.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
   }
+  const bootStart = performance.now()
   await page.send('Page.navigate', { url: playUrl })
   const booted = await waitForCondition(
     page,
@@ -469,12 +535,14 @@ async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {})
       !document.getElementById('drill').disabled
     )`,
     25000,
-    150,
+    50,
   )
+  const bootMs = Math.round(performance.now() - bootStart)
   if (!booted) {
     throw new Error(`Timed out waiting for /play Hangar boot (${playUrl})`)
   }
   await sleep(mobile ? 1000 : 800)
+  return { bootMs }
 }
 
 async function probeWebGlRenderer(page) {
@@ -491,7 +559,7 @@ async function probeWebGlRenderer(page) {
 
 async function runDesktopDrill(chrome, playUrl) {
   return withScenarioPage(chrome, async (page) => {
-    await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
+    const { bootMs } = await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
     const renderer = await probeWebGlRenderer(page)
     await clickElementById(page, 'drill')
     await sleep(1800)
@@ -521,6 +589,7 @@ async function runDesktopDrill(chrome, playUrl) {
     const programsAfter = finalRep?.gpu?.programs ?? programsBefore
     return {
       renderer,
+      bootMs,
       metrics: {
         frames: finalRep.frames,
         fpsAvg: finalRep.fpsAvg,
@@ -677,7 +746,12 @@ async function main() {
     const mobileRun = await runMobileDrill4x(chrome, playUrl)
     allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
 
+    const coldLoad = {
+      bootMs: drillRun.result.bootMs,
+      ...(opts.site ? measureSiteBundle(opts.site) : {}),
+    }
     const metrics = {
+      coldLoad,
       desktopDrill: drillRun.result.metrics,
       desktopExplore: exploreRun.result,
       mobileDrill4x: mobileRun.result,
@@ -713,6 +787,7 @@ async function main() {
       renderer,
       elapsedSec,
       receipt: receiptPath,
+      coldLoad: metrics.coldLoad,
       desktopDrill: metrics.desktopDrill,
       desktopExplore: metrics.desktopExplore,
       mobileDrill4x: metrics.mobileDrill4x,

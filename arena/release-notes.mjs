@@ -1,14 +1,29 @@
-import { SUPPORTED_LOCALES, normalizeLocale } from './locale.mjs'
+import { normalizeLocale } from './locale.mjs'
 import { resolveReleaseMedia } from './release-notes-media.mjs'
+import {
+  LATEST_RELEASE_ID,
+  RELEASE_CATEGORIES,
+  RELEASE_NOTES_PATH,
+  RELEASE_NOTES_STORAGE_KEY,
+  formatReleaseShareUrl,
+  getLatestReleaseId,
+  hasUnreadRelease
+} from './release-notes-meta.mjs'
 
-export const RELEASE_NOTES_STORAGE_KEY = 'sdgundam.whatsNewSeen'
-export const RELEASE_NOTES_PATH = '/updates'
-
-export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'multiplayer', 'performance'])
+export {
+  LATEST_RELEASE_ID,
+  RELEASE_CATEGORIES,
+  RELEASE_NOTES_PATH,
+  RELEASE_NOTES_STORAGE_KEY,
+  formatReleaseShareUrl,
+  getLatestReleaseId,
+  hasUnreadRelease
+}
 
 // Single public source of truth for both the in-hangar "What's New" modal
 // and the standalone /updates shareable page. Keep strictly player-facing:
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
+// When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
     id: '2026-12-21-instant-first-shot-combat-smoothness',
@@ -1968,8 +1983,6 @@ export const RELEASE_NOTES = Object.freeze([
   }
 ])
 
-export const LATEST_RELEASE_ID = RELEASE_NOTES[0].id
-
 export const RELEASE_UI_COPY = Object.freeze({
   en: {
     pageTitle: "What's New · SD Gundam Studio",
@@ -2178,27 +2191,6 @@ export const RELEASE_UI_COPY = Object.freeze({
 
 function pickLocale(map, locale) {
   return map[locale] ?? map.en
-}
-
-export function getLatestReleaseId() {
-  return LATEST_RELEASE_ID
-}
-
-export function hasUnreadRelease(storedId, latestId = LATEST_RELEASE_ID) {
-  return typeof storedId !== 'string' || storedId.trim() !== latestId
-}
-
-export function formatReleaseShareUrl(origin, releaseId = '', locale = '') {
-  const base = String(origin || 'https://sd-gundam-studio.tomtang3.ai').replace(/\/+$/, '')
-  const url = new URL(RELEASE_NOTES_PATH, base + '/')
-  const code = normalizeLocale(locale)
-  if (code && SUPPORTED_LOCALES.includes(code) && code !== 'en') {
-    url.searchParams.set('lang', code)
-  }
-  if (releaseId && /^[a-z0-9-]+$/i.test(releaseId)) {
-    url.hash = releaseId
-  }
-  return url.toString()
 }
 
 export function resolveReleaseNotes(rawLocale = 'en') {

@@ -1,14 +1,6 @@
 import { normalizeLocale } from './locale.mjs'
-import { ZH_TW_OVERRIDES, ZH_CN_OVERRIDES, hkToTw, hkToCn } from './locale-dict-zh.mjs'
-import { JA_DICT } from './locale-dict-ja.mjs'
-import { KO_DICT } from './locale-dict-ko.mjs'
-import { TH_DICT } from './locale-dict-th.mjs'
-
-const DICTS = {
-  ja: JA_DICT,
-  ko: KO_DICT,
-  th: TH_DICT
-}
+import './locale-preload-node.mjs'
+import { getLocaleDict, getZhDict } from './locale-loader.mjs'
 
 function translateDynamic(en, zh, code) {
   let m
@@ -130,14 +122,18 @@ function translateOne(en, zh, code) {
   if (code === 'en') return en
   if (code === 'zh-HK') return zh ?? en
   if (code === 'zh-TW') {
-    if (typeof en === 'string' && Object.hasOwn(ZH_TW_OVERRIDES, en)) return ZH_TW_OVERRIDES[en]
-    return typeof zh === 'string' ? hkToTw(zh) : en
+    const zhMod = getZhDict()
+    if (!zhMod) return zh ?? en
+    if (typeof en === 'string' && Object.hasOwn(zhMod.ZH_TW_OVERRIDES, en)) return zhMod.ZH_TW_OVERRIDES[en]
+    return typeof zh === 'string' ? zhMod.hkToTw(zh) : en
   }
   if (code === 'zh-CN') {
-    if (typeof en === 'string' && Object.hasOwn(ZH_CN_OVERRIDES, en)) return ZH_CN_OVERRIDES[en]
-    return typeof zh === 'string' ? hkToCn(zh) : en
+    const zhMod = getZhDict()
+    if (!zhMod) return zh ?? en
+    if (typeof en === 'string' && Object.hasOwn(zhMod.ZH_CN_OVERRIDES, en)) return zhMod.ZH_CN_OVERRIDES[en]
+    return typeof zh === 'string' ? zhMod.hkToCn(zh) : en
   }
-  const dict = DICTS[code]
+  const dict = getLocaleDict(code)
   if (dict && typeof en === 'string') {
     if (Object.hasOwn(dict, en)) return dict[en]
     const dynamic = translateDynamic(en, zh, code)

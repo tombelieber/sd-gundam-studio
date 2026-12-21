@@ -1816,13 +1816,15 @@ async function init(){
   if(window.firstPlay&&navigator.serviceWorker?.ready){
     // Backfill only the startup files. Neighbourhoods are cached as they stream in.
     const moduleSrc=document.querySelector('script[type=module][src]')?.getAttribute('src')
-    const assets=[
+    const preloads=Array.from(document.querySelectorAll('link[rel=modulepreload][href]'),link=>link.getAttribute('href')).filter(Boolean)
+    const assets=[...new Set([
       ...Object.values(paths).filter(path=>typeof path==='string'),
       ...Object.values(paths.ortho||{}).map(entry=>entry?.url).filter(Boolean),
       ...(paths.rigs||[]).filter(Boolean),
       ...Array.from(document.querySelectorAll('link[as=font]'),link=>link.getAttribute('href')).filter(Boolean),
-      ...(moduleSrc?[moduleSrc]:[])
-    ]
+      ...(moduleSrc?[moduleSrc]:[]),
+      ...preloads
+    ])]
     navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage({type:'cache-play',assets})).catch(()=>{})
   }
 }

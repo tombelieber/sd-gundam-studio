@@ -86,7 +86,7 @@ test('backfill a direct first visit only for the inviting game page',async()=>{
  for(const source of ['/','/battle/quick','https://other.example/play']){
   await sw.warm(playAssets,source)
  }
- await sw.warm(Array(13).fill(playAssets[0]),'/play')
+ await sw.warm(Array(25).fill(playAssets[0]),'/play')
  assert.equal(sw.requests.length,0)
  await sw.load(playAssets[0])
  await sw.warm([...playAssets,playAssets[0],'/battle/quick','/play?room=test','https://other.example/'],'/play?room=first')

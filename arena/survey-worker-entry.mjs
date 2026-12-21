@@ -1,4 +1,5 @@
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { parseCityContainer, unpackCitySlab } from './city-data-codec.mjs'
 import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
 import { surveyPages } from './survey-pages.mjs'
 
@@ -87,6 +88,18 @@ export function attachSurveyWorker(port, deps = {}) {
     }
   }
 
+  async function handleCity({ reqId, url }, controller) {
+    const { signal } = controller
+    const response = await fetchFn(url, { signal, mode: 'same-origin' })
+    if (!response.ok) throw new Error('City data package is unavailable')
+    const data = new Uint8Array(await response.arrayBuffer())
+    if (signal.aborted) return
+    const { header, payload } = parseCityContainer(data)
+    const slab = await unpackCitySlab(header, payload)
+    if (signal.aborted) return
+    port.postMessage({ reqId, ok: true, header, slab }, [slab])
+  }
+
   async function dispatch(msg) {
     if (!msg || typeof msg !== 'object') return
     if (msg.type === 'abort') {
@@ -103,6 +116,7 @@ export function attachSurveyWorker(port, deps = {}) {
     try {
       if (type === 'survey') await handleSurvey(msg, controller)
       else if (type === 'wing') await handleWing(msg, controller)
+      else if (type === 'city') await handleCity(msg, controller)
       else throw new Error('Unknown stream job')
     } catch (err) {
       if (!controller.signal.aborted) {

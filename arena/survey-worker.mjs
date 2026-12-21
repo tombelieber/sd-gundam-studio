@@ -119,6 +119,9 @@ export function createStreamWorkerClient(env = {}) {
     decodeWing(url, maxBytes, width, height, signal) {
       return request({ type: 'wing', url: resolveUrl(url), maxBytes, width, height }, signal)
     },
+    decodeCity(url, signal) {
+      return request({ type: 'city', url: resolveUrl(url) }, signal)
+    },
     dispose() { teardown(false) }
   }
 }
@@ -126,3 +129,4 @@ export function createStreamWorkerClient(env = {}) {
 const shared = createStreamWorkerClient()
 export const decodeSurveyInWorker = (url, id, tier, signal) => shared.decodeSurvey(url, id, tier, signal)
 export const decodeWingInWorker = (url, maxBytes, width, height, signal) => shared.decodeWing(url, maxBytes, width, height, signal)
+export const decodeCityInWorker = (url, signal) => shared.decodeCity(url, signal)

@@ -5,9 +5,8 @@ import {
   formatReleaseShareUrl,
   getLatestReleaseId,
   hasUnreadRelease,
-  resolveReleaseNotes
-} from './release-notes.mjs'
-import { bindVisualGallery, renderVisualGallery } from './release-notes-visuals.mjs'
+  resolveReleaseButtonCopy
+} from './release-notes-meta.mjs'
 import { resolveFeedbackCopy } from './feedback-ui.mjs'
 
 export function readSeenReleaseId() {
@@ -30,7 +29,7 @@ export function hasUnreadWhatsNew() {
 
 export function syncWhatsNewButton(button, locale) {
   if (!button) return
-  const { ui } = resolveReleaseNotes(locale)
+  const { ui } = resolveReleaseButtonCopy(locale)
   const label = button.querySelector('.wn-label')
   if (label) label.textContent = ui.navLabel
   button.title = ui.buttonTitle
@@ -84,7 +83,7 @@ export async function copyReleaseUrl(url, toast, copiedText, selectNode) {
   return ok
 }
 
-function renderReleaseCard(entry, ui, origin, locale, index) {
+function renderReleaseCard(entry, ui, origin, locale, index, renderVisualGallery) {
   const keys = entry.tip.keys.map(k => `<kbd>${esc(k)}</kbd>`).join('')
   const items = entry.highlights.map(line => `<li>${esc(line)}</li>`).join('')
   const visualsHtml = renderVisualGallery(entry.visuals, ui, { compact: true, eagerFirst: index === 0 })
@@ -114,9 +113,28 @@ function renderReleaseCard(entry, ui, origin, locale, index) {
   )
 }
 
-export function mountWhatsNewPanel({ body, locale, toast, origin = location.origin, onOpenFeedback }) {
-  const data = resolveReleaseNotes(locale)
+export async function mountWhatsNewPanel({ body, locale, toast, origin = location.origin, onOpenFeedback, signal }) {
+  const { ui: btnUi } = resolveReleaseButtonCopy(locale)
+  body.setAttribute('aria-busy', 'true')
+  if (!body.innerHTML) {
+    body.innerHTML = `<div class="wn-wrap"><p class="wn-lead">${esc(btnUi.buttonTitle)}…</p></div>`
+  }
+  let data, visualsMod
+  try {
+    const [notesMod, visMod] = await Promise.all([
+      import('./release-notes.mjs'),
+      import('./release-notes-visuals.mjs')
+    ])
+    data = notesMod.resolveReleaseNotes(locale)
+    visualsMod = visMod
+  } catch (err) {
+    if (!signal?.aborted) body.removeAttribute('aria-busy')
+    throw err
+  }
+  if (signal?.aborted) return btnUi.buttonTitle
+  body.removeAttribute('aria-busy')
   const { ui, releases } = data
+  const { bindVisualGallery, renderVisualGallery } = visualsMod
   const fbCopy = resolveFeedbackCopy(data.locale)
   const fullUrl = formatReleaseShareUrl(origin, '', data.locale)
   const fullHref = data.locale === 'en' ? RELEASE_NOTES_PATH : `${RELEASE_NOTES_PATH}?lang=${encodeURIComponent(data.locale)}`
@@ -142,7 +160,7 @@ export function mountWhatsNewPanel({ body, locale, toast, origin = location.orig
           `<button type="button" class="copy-line wn-share-row" data-copy-url="${esc(fullUrl)}"><span>${esc(fullUrl)}</span><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#copy"/></svg></button>` +
         `</div>` +
         `<div class="wn-filters" role="group" aria-label="${esc(ui.buttonTitle)}">${chips}</div>` +
-        `<div class="wn-list">${filtered.map(r => renderReleaseCard(r, ui, origin, data.locale, releases.indexOf(r))).join('')}</div>` +
+        `<div class="wn-list">${filtered.map(r => renderReleaseCard(r, ui, origin, data.locale, releases.indexOf(r), renderVisualGallery)).join('')}</div>` +
       `</div>`
 
     for (const btn of body.querySelectorAll('.wn-filter-btn')) {
