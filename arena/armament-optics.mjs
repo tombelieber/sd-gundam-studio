@@ -435,7 +435,7 @@ export function armamentOptics(scene,getPilot){
     if(combat2StateRef?.players){
       for(let i=0;i<combat2StateRef.players.length&&remoteWingIds.size<4;i++){
         const rp=combat2StateRef.players[i]
-        if(rp&&!rp.vacant&&!rp.distant&&rp.hp>0&&rp.id!==me.id&&rp.mobilityMode===1)remoteWingIds.add(rp.id)
+        if(rp&&!rp.vacant&&!rp.distant&&rp.hp>0&&rp.id!==me.id&&(rp.mobilityMode===1||(getPilot?.(rp.id)?.mesh?.userData?.gear?.wol?.veilDeploy??0)>.01))remoteWingIds.add(rp.id)
       }
     }
     const pilot=getPilot?.(me.id)

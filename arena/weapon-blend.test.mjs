@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Bone, Quaternion, Vector3 } from 'three'
+import { Bone, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three'
+import { edgeOptics } from './armament-optics-trim.mjs'
 import { capture } from './articulation.mjs'
 import { arsenal } from './arsenal.mjs'
 import { gestures, contactTime } from './gesture.mjs'
@@ -300,4 +301,155 @@ test('mobilityMode deploys real Blender Veil/Plume bones, Swarm hides destroyed 
   for(const banned of ['createWolGeo','createDragoonGeo','PlaneGeometry','OctahedronGeometry','ConeGeometry','CylinderGeometry']){
     assert.equal(opticsSrc.includes(banned),false,`Fake primitive ${banned} must not exist in armament-optics.mjs`)
   }
+})
+
+test('R mode shift plays staged DRAGOON rail-eject, thruster jets, staggered Wings of Light & reverse dock',()=>{
+  const bones=[],byName={}
+  const add=(name,parent)=>{
+    const b=new Bone()
+    b.name=name
+    parent?.add(b)
+    bones.push(b)
+    byName[name]=b
+    return b
+  }
+  const body=add('ZGMF-X20A')
+  add('Helmet',body)
+  for(const side of ['L','R']){
+    const s=side==='L'?1:-1
+    const upper=add('Upper arm.'+side,body)
+    const elbow=add('Elbow.'+side,upper)
+    add('Wrist.'+side,elbow)
+    add('Set.'+side,elbow)
+    add('Bloom.'+side,elbow)
+    for(let i=0;i<4;i++){
+      const fan=add('Fan'+i+'.'+side,body)
+      add('Plume'+i+'.'+side,fan).position.set(s*2,-i,-2)
+      add('Veil'+i+'.'+side,fan).scale.set(0.0001,0.0001,0.0001)
+    }
+  }
+  const studio={
+    paint(f){
+      for(const side of ['L','R'])for(let i=0;i<4;i++){
+        const s=side==='L'?1:-1
+        byName['Plume'+i+'.'+side].position.set(s*2,-i,-2)
+        byName['Plume'+i+'.'+side].rotation.set(0,0,0)
+        byName['Plume'+i+'.'+side].scale.set(1,1,1)
+        byName['Veil'+i+'.'+side].scale.set(f.id==='wings'?1:0.0001,f.id==='wings'?1:0.0001,f.id==='wings'?1:0.0001)
+      }
+    },
+    reset(){}
+  }
+  setRigCombatState(null)
+  const blend=weaponBlend({bones,byName},{},studio)
+  const base={x:0,y:0,z:0,dx:0,dy:0,air:0,stride:0,clock:0,dt:1/60,panels:{L:0,R:0},shield:0,guarding:false,cover:'',draw:1,pilotId:0}
+  const stepFrames=(count,overrides={})=>{
+    const f={...base,...overrides}
+    for(let k=0;k<count;k++){
+      f.clock+=f.dt
+      blend.paint(f,null,false)
+    }
+    return f
+  }
+
+  // Initial docked frame (Bank 0 Heavy Form).
+  const f0=stepFrames(1,{id:'linked',mobilityMode:false,phase:'ready',clip:'Arrival',t:6.06})
+  assert.equal(f0.wol.podDeploy,0)
+  assert.equal(f0.wol.veilDeploy,0)
+  assert.equal(f0.wol.jetPower,0)
+
+  // Press R -> Bank 1 WOL: early (5 frames ≈ 0.083s) pods slide straight along Fan +Y with blazing jets, Veil still tucked!
+  const fEarly=stepFrames(5,{id:'twin',mobilityMode:true,phase:'ready',clip:'Crosslight',t:0})
+  assert.ok(fEarly.wol.podDeploy>0.05&&fEarly.wol.podDeploy<0.35,`Early podDeploy should ramp smoothly, got ${fEarly.wol.podDeploy}`)
+  assert.equal(fEarly.wol.veilDeploy,0,'Veil must wait for rail clearance before emitting')
+  assert.ok(fEarly.wol.jetPower>0.5,`Early eject needs strong thruster jets, got ${fEarly.wol.jetPower}`)
+  assert.ok(fEarly.wol.auxPower>0.2,`Early eject needs attitude vernier auxPower, got ${fEarly.wol.auxPower}`)
+  assert.ok(byName['Plume0.L'].position.y>0.2,'Plume0.L must slide outward along Fan local +Y')
+  for(let i=0;i<4;i++)for(const side of ['L','R']){
+    assert.ok(byName['Veil'+i+'.'+side].scale.y<0.05,`Veil${i}.${side} must stay tucked during Phase 1 rail eject`)
+  }
+
+  // Mid-eject (9 more frames ≈ 0.233s total): pods further out with jets, Veil staggered ignition begins.
+  const fMidEject=stepFrames(9,{id:'twin',mobilityMode:true,phase:'ready',clip:'Crosslight',t:0})
+  assert.ok(fMidEject.wol.jetPower>0.6,`Mid-eject needs blazing jets, got ${fMidEject.wol.jetPower}`)
+  assert.ok(byName['Veil0.L'].scale.y>byName['Veil3.R'].scale.y,'Inner left Veil must ignite ahead of outer right Veil')
+
+  // Mid-WOL emission (11 more frames ≈ 0.417s total): Veil growing outward with ignition shock flash.
+  const fEmit=stepFrames(11,{id:'twin',mobilityMode:true,phase:'ready',clip:'Crosslight',t:0})
+  assert.ok(byName['Veil0.L'].scale.y>0.25&&byName['Veil0.L'].scale.y<0.98,`Mid-WOL Veil0.L scale.y should be emitting, got ${byName['Veil0.L'].scale.y}`)
+  assert.ok(fEmit.wol.shock>0.05,`Mid-WOL ignition must pulse shock, got ${fEmit.wol.shock}`)
+
+  // Settled full WOL (32 more frames ≈ 0.95s total): all 8 pods forward (+Z), all 8 Veil full span, hover idle jets alive.
+  const fSettled=stepFrames(32,{id:'twin',mobilityMode:true,phase:'ready',clip:'Crosslight',t:0})
+  body.updateMatrixWorld(true)
+  assert.equal(fSettled.wol.podDeploy,1)
+  assert.equal(fSettled.wol.veilDeploy,1)
+  assert.ok(fSettled.wol.jetPower>=0.2&&fSettled.wol.jetPower<=0.4,`Settled hover idle jet expected, got ${fSettled.wol.jetPower}`)
+  for(let i=0;i<4;i++)for(const side of ['L','R']){
+    assert.ok(byName['Veil'+i+'.'+side].scale.x>0.95&&byName['Veil'+i+'.'+side].scale.y>0.95,`Veil${i}.${side} must settle full span`)
+    const fwd=new Vector3(0,1,0).transformDirection(byName['Plume'+i+'.'+side].matrixWorld)
+    assert.ok(fwd.z>0.99,`Settled Plume${i}.${side} must point forward (+Z)`)
+  }
+
+  // Press R back to Heavy Form: Veil retracts FIRST (8 frames ≈ 0.133s) while pods stay near halo.
+  const fRetractEarly=stepFrames(8,{id:'linked',mobilityMode:false,phase:'ready',clip:'Arrival',t:6.06})
+  assert.ok(fRetractEarly.wol.veilDeploy<0.65,`Veil must retract first, got ${fRetractEarly.wol.veilDeploy}`)
+  assert.ok(fRetractEarly.wol.podDeploy>0.8,`Pods must wait for Veil retract, got ${fRetractEarly.wol.podDeploy}`)
+
+  // Mid retract (15 more frames ≈ 0.383s total): Veil tucked, pods braking back with thruster jets.
+  const fRetractMid=stepFrames(15,{id:'linked',mobilityMode:false,phase:'ready',clip:'Arrival',t:6.06})
+  assert.ok(fRetractMid.wol.veilDeploy<0.05,`Veil should be retracted mid-dock, got ${fRetractMid.wol.veilDeploy}`)
+  assert.ok(fRetractMid.wol.jetPower>0.4,`Pods must fire braking jets during retract, got ${fRetractMid.wol.jetPower}`)
+
+  // Settled docked (30 more frames ≈ 0.883s total).
+  const fDocked=stepFrames(30,{id:'linked',mobilityMode:false,phase:'ready',clip:'Arrival',t:6.06})
+  assert.equal(fDocked.wol.podDeploy,0)
+  assert.equal(fDocked.wol.veilDeploy,0)
+  assert.equal(fDocked.wol.jetPower,0)
+  for(let i=0;i<4;i++)for(const side of ['L','R']){
+    assert.ok(byName['Veil'+i+'.'+side].scale.y<=0.01,`Docked Veil${i}.${side} must stay hidden`)
+  }
+
+  // Mid-transition reversal (R on for 12 frames, then R off immediately): smooth continuous values, zero NaN.
+  const prevPods=stepFrames(12,{id:'twin',mobilityMode:true,phase:'ready',clip:'Crosslight',t:0}).wol.podDeploy
+  const rev=stepFrames(1,{id:'linked',mobilityMode:false,phase:'ready',clip:'Arrival',t:6.06})
+  assert.ok(Number.isFinite(rev.wol.podDeploy)&&Number.isFinite(rev.wol.veilDeploy))
+  assert.ok(Math.abs(rev.wol.podDeploy-prevPods)<0.15,'Mid-transition reversal must remain continuous')
+})
+
+test('edgeOptics pre-allocates full WOL jet & flare pool with 0 runtime mesh allocations',()=>{
+  const scene=new Scene()
+  const cam=new PerspectiveCamera(26,16/9,.1,100)
+  cam.position.set(0,5,15)
+  cam.updateMatrixWorld(true)
+  const edges=edgeOptics(scene)
+  let initMeshes=0
+  scene.traverse(o=>{if(o.isMesh){initMeshes++;assert.equal(o.layers.mask,1,'All edgeOptics meshes must stay on layer 0')}})
+  assert.equal(initMeshes,80,'Expected 36 glows + 44 strokes pre-allocated')
+
+  const byName={}
+  const makeNode=(name,x,y,z)=>{
+    const b=new Bone(); b.name=name; b.position.set(x,y,z); b.updateMatrixWorld(true); byName[name]=b; return b
+  }
+  for(const side of ['.L','.R']){
+    makeNode('Bloom'+side,0,1,0)
+    for(let i=0;i<4;i++){
+      makeNode('Plume'+i+side,side==='.L'?3:-3,i,0)
+      makeNode('Veil'+i+side,side==='.L'?2:-2,i,0)
+    }
+  }
+  const pilot={
+    byName,
+    mesh:{
+      userData:{
+        cue:{clip:'Rose',time:1.2},
+        gear:{wol:{podDeploy:.5,veilDeploy:.5,transition:1,jetPower:1,auxPower:1,shock:.8,veilRoot:1,podJets:new Float32Array(8).fill(1),podVeils:new Float32Array(8).fill(1)}}
+      }
+    }
+  }
+  edges.draw(cam,pilot,{guard:0},1.5,.392,false)
+  let afterMeshes=0
+  scene.traverse(o=>{if(o.isMesh){afterMeshes++;assert.equal(o.layers.mask,1,'No runtime layer-1 meshes allowed')}})
+  assert.equal(afterMeshes,initMeshes,'Full Rose + WOL jets/flares must allocate 0 new meshes')
+  edges.dispose()
 })

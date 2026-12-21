@@ -7,6 +7,58 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-staged-mode-shift-thrusters-wol': Object.freeze([
+    {
+      id: 'v121-eject-to-bloom',
+      kind: 'compare',
+      slider: true,
+      before: M('v121-dragoon-eject.webp'),
+      after: M('v121-wol-emit.webp'),
+      title: {
+        en: 'Stage 1 → Stage 2: Rail Ejection with Thruster Jets, Then Wings of Light Bloom',
+        'zh-HK': '第一段滑軌噴射離架 → 第二段光之翼由翼根逐片向外綻放',
+        'zh-TW': '第一段滑軌噴射離架 → 第二段光之翼由翼根逐片向外綻放',
+        'zh-CN': '第一段滑轨喷射离架 → 第二段光之翼由翼根逐片向外绽放',
+        ja: '第1段階：ポッド噴射レール射出 → 第2段階：光の翼の順次展開',
+        ko: '1단계: 포드 분사 레일 사출 → 2단계: 빛의 날개 순차 전개',
+        th: 'จังหวะที่ 1: พอดพ่นไฟออกจากราง → จังหวะที่ 2: ปีกแห่งแสงค่อยๆ แผ่ออก'
+      },
+      caption: {
+        en: 'Left (121ms): all 8 sculpted remote pods blast straight off the gold wing rails with cyan-white tail plumes before any wing light ignites. Right (388ms): pods curve forward while Wings of Light bloom blade by blade from each hinge.',
+        'zh-HK': '左圖（121ms）：8 枚浮游砲先沿金色翼軌噴住青白主尾焰同姿態噴氣滑出，光翼尚未亮起。右圖（388ms）：浮游砲弧線前衝，光之翼由翼根逐片向外綻放發光。',
+        'zh-TW': '左圖（121ms）：8 枚浮游砲先沿金色翼軌噴著青白主尾焰與姿態噴氣滑出，光翼尚未亮起。右圖（388ms）：浮游砲弧線前衝，光之翼由翼根逐片向外綻放發光。',
+        'zh-CN': '左图（121ms）：8 枚浮游炮先沿金色翼轨喷着青白主尾焰与姿态喷气滑出，光翼尚未亮起。右图（388ms）：浮游炮弧线前冲，光之翼由翼根逐片向外绽放发光。',
+        ja: '左（121ms）：光の翼はまだ消灯したまま、全8基が青白い噴射で金色レールから滑走分離。右（388ms）：ポッドが前へ回り込み、光の翼がヒンジから順に伸びて点灯。',
+        ko: '좌(121ms): 빛의 날개가 켜지기 전 8기 포드가 청백 화염으로 금색 레일에서 먼저 사출. 우(388ms): 포드가 전방으로 휘어지며 빛의 날개가 힌지부터 순차 발광.',
+        th: 'ซ้าย (121ms): พอดทั้ง 8 พ่นไฟฟ้าขาวออกจากรางทองก่อนปีกแห่งแสงติด ขวา (388ms): พอดโค้งไปข้างหน้าพร้อมปีกแห่งแสงที่ค่อยๆ แผ่ออกทีละใบ'
+      }
+    },
+    {
+      id: 'v121-full-and-retract',
+      kind: 'compare',
+      slider: true,
+      before: M('v121-wol-full.webp'),
+      after: M('v121-retract-brake.webp'),
+      title: {
+        en: 'Full Wings of Light Formation & Light-First Reverse Braking Dock',
+        'zh-HK': '展開完成態 ↔ 再按 R 先收光翼、後制動噴氣返架',
+        'zh-TW': '展開完成態 ↔ 再按 R 先收光翼、後制動噴氣返架',
+        'zh-CN': '展开完成态 ↔ 再按 R 先收光翼、后制动喷气返架',
+        ja: '光の翼フル展開 ↔ 再Rで先に光収束・逆噴射ドッキング',
+        ko: '빛의 날개 전개 완료 ↔ 다시 R로 빛 먼저 수납 · 제동 도킹',
+        th: 'ปีกแห่งแสงเต็มรูปแบบ ↔ กด R ซ้ำเก็บแสงก่อนแล้วเบรกเข้าช่อง'
+      },
+      caption: {
+        en: 'Left: settled close-combat form at 120 FPS with full optical wings and 8 guard pods. Right (387ms after toggling back): Wings of Light retract completely first while all 8 pods fire reverse thruster jets back into the wing slots.',
+        'zh-HK': '左圖：展開完成後穩定 120 FPS 護衛陣與原裝光之翼。右圖（再按 R 後 387ms）：光之翼率先完全收束，8 枚浮游砲噴出制動尾焰平順滑返翼槽。',
+        'zh-TW': '左圖：展開完成後穩定 120 FPS 護衛陣與原裝光之翼。右圖（再按 R 後 387ms）：光之翼率先完全收束，8 枚浮游砲噴出制動尾焰平順滑回翼槽。',
+        'zh-CN': '左图：展开完成后稳定 120 FPS 护卫阵与原装光之翼。右图（再按 R 后 387ms）：光之翼率先完全收束，8 枚浮游炮喷出制动尾焰平顺滑回翼槽。',
+        ja: '左：120 FPSで安定展開したフル光の翼＋8基ホバー陣形。右（解除387ms）：光の翼が先に完全収納され、8基すべてが逆噴射で翼槽へ帰還。',
+        ko: '좌: 120 FPS로 안정 전개된 빛의 날개 및 8기 호위 대형. 우(해제 387ms): 빛의 날개가 먼저 완전히 접힌 뒤 8기 모두 제동 분사로 도킹.',
+        th: 'ซ้าย: ฟอร์มเต็มรูปแบบที่ 120 FPS พร้อมพอดคุ้มกัน 8 ตัว ขวา (หลังกดกลับ 387ms): ปีกแห่งแสงพับเก็บก่อนแล้วพอดทั้ง 8 เบรกด้วยไอพ่นกลับเข้าช่อง'
+      }
+    }
+  ]),
   '2026-12-21-dual-mode-wings-of-light-ult': Object.freeze([
     {
       id: 'v120-wol-transform',

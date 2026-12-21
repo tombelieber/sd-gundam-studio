@@ -58,9 +58,9 @@ export function weaponBlend(rig,asset,studio) {
   const outside=bones.filter(b=>!/^(Upper arm|Elbow|Wrist)/.test(b.name))
   const spare=bones.filter(b=>arm.test(b.name)||/^(Set\.|Clasp|Slide|Extension)/.test(b.name))
   const plumes=bones.filter(b=>/^Plume[0-3]\./.test(b.name)).map(b=>({b,row:Number(b.name[5]),side:b.name.endsWith('.L')?1:-1}))
-  const veils=bones.filter(b=>/^Veil[0-3]\./.test(b.name))
-  const _inv=new Matrix4(),_pos=new Vector3()
-  const _bodyQ=new Quaternion(),_parentQ=new Quaternion(),_targetQ=new Quaternion(),_bankQ=new Quaternion()
+  const veils=bones.filter(b=>/^Veil[0-3]\./.test(b.name)).map(b=>({b,row:Number(b.name[4]),side:b.name.endsWith('.L')?1:-1}))
+  const _inv=new Matrix4(),_pos=new Vector3(),_dockPos=new Vector3(),_railPos=new Vector3(),_haloPos=new Vector3()
+  const _bodyQ=new Quaternion(),_parentQ=new Quaternion(),_targetQ=new Quaternion(),_bankQ=new Quaternion(),_dockQ=new Quaternion()
   const _forwardX=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),Math.PI/2)
   const _zAxis=new Vector3(0,0,1)
   const _armX=new Vector3(),_armY=new Vector3(),_armZ=new Vector3(),_armM=new Matrix4()
@@ -69,7 +69,11 @@ export function weaponBlend(rig,asset,studio) {
   const _upAxis=new Vector3(0,1,0),_aimDir=new Vector3()
   const {mix,stage}=armTravel(n)
   const initial=capture(bones),last=capture(bones)
-  let prior='',lead='R',since=0,length=0,advance=0,podDeploy=0,podInitialized=false
+  const wolState={
+    podDeploy:0,veilDeploy:0,transition:0,jetPower:0,auxPower:0,shock:0,veilRoot:0,
+    podJets:new Float32Array(8),podVeils:new Float32Array(8)
+  }
+  let prior='',lead='R',since=0,length=0,advance=0,podDeploy=0,veilDeploy=0,podInitialized=false
 
   // Compute an exact orthonormal bone quaternion in ZGMF-X20A body space where local -Y
   // aligns with `along` (shoulder->elbow or elbow->wrist) and local +Z aligns with `normal`
@@ -296,24 +300,59 @@ export function weaponBlend(rig,asset,studio) {
     const wolMode=Boolean(f.mobilityMode)||hasSwarm
     const haloReady=(f.id==='wings'||f.id==='burst'||wolMode)&&!f.guarding&&(wolMode||f.draw>.25)&&n['ZGMF-X20A']
     const haloGoal=haloReady?(wolMode?1:smoothstep(f.draw,.25,.92)):0
+    const stepDt=Math.min(.05,Math.max(0,f.dt||1/60))
     if(!podInitialized){
       podDeploy=haloGoal
+      veilDeploy=haloGoal
       podInitialized=true
-    }else if(haloGoal>=podDeploy){
-      podDeploy=haloGoal
+    }else if(haloGoal>.01){
+      // Stage 1: DRAGOON pods slide cleanly off the gold rails before Wings of Light emit (wing/score.js).
+      if(haloGoal>=podDeploy){
+        podDeploy=Math.min(haloGoal,podDeploy+stepDt/(wolMode?.44:.28))
+      }else{
+        podDeploy=Math.max(haloGoal,podDeploy-stepDt/(f.guarding?.20:.42))
+      }
+      const veilTarget=podDeploy>=.36||hasSwarm?haloGoal:0
+      if(veilTarget>=veilDeploy){
+        veilDeploy=Math.min(veilTarget,veilDeploy+stepDt/(wolMode?.46:.24))
+      }else{
+        veilDeploy=Math.max(veilTarget,veilDeploy-stepDt/(f.guarding?.15:.28))
+      }
     }else{
-      const retractStep=(f.dt||1/60)/(f.guarding?.18:.24)
-      podDeploy=Math.max(0,podDeploy-retractStep)
+      // Stage 2 reverse: retract Wings of Light FIRST before pods brake back into the gold slots.
+      veilDeploy=Math.max(0,veilDeploy-stepDt/(f.guarding?.15:.28))
+      if(veilDeploy<=.62||f.guarding){
+        podDeploy=Math.max(0,podDeploy-stepDt/(f.guarding?.20:.42))
+      }
     }
-    if(podDeploy>.001&&n['ZGMF-X20A']){
-      // Keep DRAGOON pods & Wings of Light continuously deployed from ready through fire,
-      // and smoothly arc pods outward when re-docking on guard/mid-swap to avoid torso clipping.
-      const deploy=podDeploy
+    wolState.podJets.fill(0)
+    wolState.podVeils.fill(0)
+    let maxJet=0
+    const clock=f.clock||0
+    const firingHalo=haloReady&&shot&&act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
+    const shock=(!reduced&&haloGoal>.5&&veilDeploy>.01&&veilDeploy<.96)?.92*Math.exp(-(((veilDeploy-.34)/.17)**2)):0
+    const veilRoot=veilDeploy>.01?(.38*smoothstep(veilDeploy,.02,.85)+.62*shock):0
+    if((podDeploy>.001||veilDeploy>.001)&&n['ZGMF-X20A']){
       const body=n['ZGMF-X20A']
-      const clock=f.clock||0
-      const firingHalo=haloReady&&shot&&act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
-      // Wings of Light (Voiture Lumiere) automatically ignite whenever DRAGOON pods are detached.
-      for(const v of veils)v.scale.lerp(book.salvo[v.name][2],deploy)
+      // Wings of Light emit outward from each gold hinge with per-blade stagger (wing/rig.js:62-66).
+      for(const {b,row,side} of veils){
+        const podIdx=row+(side===1?0:4)
+        const bias=row*.036+(side===-1?.018:0)
+        const vProg=smoothstep(veilDeploy,bias*1.8,.78+bias*1.8)
+        wolState.podVeils[podIdx]=vProg
+        if(vProg<=.001){
+          b.scale.setScalar(0.0001)
+          continue
+        }
+        const targetScale=book.salvo[b.name][2]
+        const width=Math.pow(vProg,.72)
+        const reach=vProg*(1+(reduced?0:.032*Math.sin(clock*4.4+podIdx*1.84)))+(reduced?0:.065*Math.sin(Math.PI*vProg))
+        b.scale.set(
+          Math.max(0.0001,width*targetScale.x),
+          Math.max(0.0001,reach*targetScale.y),
+          Math.max(0.0001,vProg*targetScale.z)
+        )
+      }
       // Sigma-style staggered telekinetic command gesture on DRAGOON fire in 3rd person.
       if(!reduced&&f.id==='wings'&&firingHalo&&act.weapon!==4){
         for(const side of sides){
@@ -330,15 +369,17 @@ export function weaponBlend(rig,asset,studio) {
       }
       body.updateMatrixWorld(true)
       body.getWorldQuaternion(_bodyQ)
-      const arcOut=Math.sin(deploy*Math.PI)*1.15
       for(const {b,row,side} of plumes){
         const podIdx=row+(side===1?0:4)
         if(hasSwarm){
           const livePod=ownerPods.find(pd=>pd.index===podIdx&&pd.hp>0)
           if(!livePod){
             b.scale.setScalar(0.0001)
+            wolState.podJets[podIdx]=0
             continue
           }
+          wolState.podJets[podIdx]=.86
+          if(.86>maxJet)maxJet=.86
           _pos.set(livePod.x||0,livePod.y||0,livePod.z||0)
           const tgt=livePod.target>=0?rigCombatStateRef?.players?.[livePod.target]:null
           if(tgt)_aimDir.set((tgt.x||0)-(livePod.x||0),(tgt.y||0)+1.5-(livePod.y||0),(tgt.z||0)-(livePod.z||0))
@@ -356,16 +397,29 @@ export function weaponBlend(rig,asset,studio) {
           b.scale.copy(book.salvo[b.name][2])
           continue
         }
+        if(podDeploy<=.001)continue
+        // Per-pod staggered launch along the real Blender gold rail (+Y on Fan{i}), then swept arc to halo.
+        const delay=row*.032+(side===-1?.016:0)
+        const podU=MathUtils.clamp((podDeploy-delay)/(1-delay),0,1)
+        const slide=smoothstep(podU,0,.44)
+        const arcU=smoothstep(podU,.32,1)
+        _dockPos.copy(b.position)
+        _dockQ.copy(b.quaternion)
+        const curlK=side*(row%2===0?1:-1)
+        _railPos.copy(_dockPos)
+        _railPos.y+=3.9*slide
+        _railPos.x+=curlK*.14*slide*slide
+        _railPos.z-=.32*slide*slide
         const [hx,hy,hz]=dragoonHalo[row]
         const bob=reduced?0:Math.sin(clock*2.2+row*1.15+side)*.14
-        const delay=.035*row
+        const fireDelay=.035*row
         const podKick=firingHalo&&!reduced
-          ?smoothstep(act.elapsed-delay,0,.035)*(1-smoothstep(act.elapsed-delay,.035,.26))
+          ?smoothstep(act.elapsed-fireDelay,0,.035)*(1-smoothstep(act.elapsed-fireDelay,.035,.26))
           :0
-        _pos.set(side*(hx+(1-deploy)*arcOut),hy+bob,hz-.58*podKick-(1-deploy)*.85).applyMatrix4(body.matrixWorld)
+        _haloPos.set(side*(hx+Math.sin(arcU*Math.PI)*1.05),hy+bob,hz-.58*podKick-(1-arcU)*.75).applyMatrix4(body.matrixWorld)
         if(b.parent){
           _inv.copy(b.parent.matrixWorld).invert()
-          _pos.applyMatrix4(_inv)
+          _haloPos.applyMatrix4(_inv)
           b.parent.getWorldQuaternion(_parentQ)
         }else{
           _parentQ.identity()
@@ -373,12 +427,28 @@ export function weaponBlend(rig,asset,studio) {
         // Orient every pod's firing tip (+Y) straight forward along body +Z with aerodynamic radial bank.
         _bankQ.setFromAxisAngle(_zAxis,side*(.26-row*.12))
         _targetQ.copy(_bodyQ).multiply(_bankQ).multiply(_forwardX).premultiply(_parentQ.invert())
-        b.position.lerp(_pos,deploy)
-        b.quaternion.slerp(_targetQ,deploy)
-        b.scale.lerp(book.salvo[b.name][2],deploy)
+        b.position.lerpVectors(_railPos,_haloPos,arcU)
+        b.quaternion.slerpQuaternions(_dockQ,_targetQ,smoothstep(podU,.28,.96))
+        b.scale.lerp(book.salvo[b.name][2],podU)
+        // Thruster exhaust power: blazing during rail-eject/retract transit, gentle idle hover in halo.
+        const inTransit=podU>.015&&podU<.985
+        const transitBoost=inTransit?Math.sin(podU*Math.PI)*.65+smoothstep(podU,.02,.16)*(1-smoothstep(podU,.78,.99))*.42:0
+        const hoverIdle=podU>.02?.26*smoothstep(podU,.02,.25):0
+        const fireBoost=firingHalo?.55*podKick:0
+        const jet=Math.min(1,hoverIdle+transitBoost+fireBoost)
+        wolState.podJets[podIdx]=jet
+        if(jet>maxJet)maxJet=jet
       }
       body.updateMatrixWorld(true)
     }
+    wolState.podDeploy=podDeploy
+    wolState.veilDeploy=veilDeploy
+    wolState.transition=haloGoal>podDeploy+.01?1:haloGoal<podDeploy-.01?-1:0
+    wolState.jetPower=maxJet
+    wolState.auxPower=(podDeploy>.02&&podDeploy<.96)?Math.sin(podDeploy*Math.PI):0
+    wolState.shock=shock
+    wolState.veilRoot=veilRoot
+    f.wol=wolState
     record(bones,last)
   }
 
@@ -386,7 +456,11 @@ export function weaponBlend(rig,asset,studio) {
     prior=''
     lead='R'
     podDeploy=0
+    veilDeploy=0
     podInitialized=false
+    wolState.podDeploy=wolState.veilDeploy=wolState.transition=wolState.jetPower=wolState.auxPower=wolState.shock=wolState.veilRoot=0
+    wolState.podJets.fill(0)
+    wolState.podVeils.fill(0)
   }
   return {paint,reset}
 }

@@ -11,8 +11,8 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-dual-mode-wings-of-light-ult',
-    version: 'v1.20',
+    id: '2026-12-21-staged-mode-shift-thrusters-wol',
+    version: 'v1.21',
     date: '2026-12-21',
     category: 'combat',
     featured: true,
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Staged Mode-Shift Animation: Rail-Ejected Pods, Thruster Jets & Blooming Wings of Light',
+      'zh-HK': 'R 鍵雙形態變身過場動畫：浮游砲噴射滑軌離架 · 光之翼逐片綻放 · 反向收束停靠',
+      'zh-TW': 'R 鍵雙形態變身過場動畫：浮游砲噴射滑軌離架 · 光之翼逐片綻放 · 反向收束停靠',
+      'zh-CN': 'R 键双形态变身过场动画：浮游炮喷射滑轨离架 · 光之翼逐片绽放 · 反向收束停靠',
+      ja: 'Rモード切替アニメーション刷新：ポッド噴射分離・光の翼段階展開・逆順ドッキング',
+      ko: 'R 모드 전환 애니메이션 개선: 포드 분사 사출 · 빛의 날개 순차 전개 · 역순 도킹',
+      th: 'แอนิเมชันแปลงฟอร์ม (R): พอดพุ่งแยกด้วยไอพ่น · ปีกแห่งแสงค่อยๆ แผ่ออก · เก็บกลับตามลำดับ'
+    },
+    summary: {
+      en: 'Pressing R no longer snaps forms in a single frame. All 8 sculpted remote pods now slide cleanly off the gold wing rails with live cyan-white tail thruster plumes and side attitude vents before curving into guard formation, Wings of Light bloom outward blade by blade once the rails clear, and toggling back retracts the light first while the pods brake home with reverse jets.',
+      'zh-HK': '按 R 切換形態告別一秒瞬爆：8 枚原裝立體浮游砲先沿金色翼軌滑出並噴射青白主尾焰同側翼姿態噴氣，弧線飛去護衛陣位後，光之翼先逐片由翼根向外綻放點亮（配兩段式解鎖／噴射／點火音效）；切返重火態時會先收回光之翼，再以制動噴氣緩緩滑返翼槽停靠。',
+      'zh-TW': '按 R 切換形態告別單幀瞬切：8 枚原裝立體浮游砲先沿金色翼軌滑出並噴射青白主尾焰與側翼姿態噴氣，弧線飛往護衛陣位後，光之翼才逐片由翼根向外綻放點亮（搭配兩段式解鎖／噴射／點火音效）；切回重火態時會先收回光之翼，再以制動噴氣平順滑回翼槽停靠。',
+      'zh-CN': '按 R 切换形态告别单帧瞬切：8 枚原装立体浮游炮先沿金色翼轨滑出并喷射青白主尾焰与侧翼姿态喷气，弧线飞往护卫阵位后，光之翼才逐片由翼根向外绽放点亮（搭配两段式解锁／喷射／点火音效）；切回重火态时会先收回光之翼，再以制动喷气平顺滑回翼槽停靠。',
+      ja: 'R切替の一瞬の切り替わりを廃止。まず全8基の立体ポッドが金色レールから滑り出て青白いメイン噴射＋姿勢制御バーニアを吹かしながら展開し、クリア後に光の翼が内側から順に伸びて点灯します。重装へ戻す際は先に光の翼を畳み、逆噴射でポッドが翼槽へ収まります。',
+      ko: 'R 전환 시 한 프레임에 바뀌던 현상을 제거했습니다. 이제 8기 포드가 금색 레일에서 시안·화이트 메인 분사와 측면 자세제어 제트를 뿜으며 먼저 사출된 뒤, 빛의 날개가 안쪽부터 순차적으로 피어오릅니다. 중화기 폼 복귀 시에는 빛의 날개를 먼저 거두고 제동 분사로 도킹합니다.',
+      th: 'ยกเลิกการสลับฟอร์มแบบกระโดดเฟรมเดียวเมื่อกด R ตอนนี้พอดทั้ง 8 ตัวจะเลื่อนออกจากรางทองพร้อมไอพ่นสีฟ้าขาวและท่อปรับทิศทางด้านข้างก่อนโค้งเข้าประจำตำแหน่ง จากนั้นปีกแห่งแสงจึงค่อยๆ แผ่ออกจากโคนทีละใบ และเมื่อกดกลับจะเก็บแสงก่อนแล้วค่อยเบรกพอดเข้าช่อง'
+    },
+    highlights: {
+      en: [
+        'Two-stage rail ejection (no clipping): pods slide straight along each wing rail before arcing smoothly into the forward chevron halo with per-pod stagger.',
+        'Live pod thruster plumes & attitude vents: tail nozzles blaze cyan-white during launch and braking, side/cheek verniers fire mid-transit, and subtle hover flames stay alive in formation and swarm flight.',
+        'Outward-blooming Wings of Light & reverse dock: blades emit sequentially from each hinge with a soft ignition flare once pods clear the rails, retracting light-first when pressing R back to Heavy Form.',
+        'Synced multi-beat audio & zero stalls: unlock snap → jet launch → light bloom cues line up with the animation while keeping all optical pools pre-allocated at 120 FPS.'
+      ],
+      'zh-HK': [
+        '兩段式滑軌離架（零穿模）：8 枚浮游砲先沿金色翼軌直線滑出，再依序弧線飛去前方護衛陣位，唔再突然彈出。',
+        '浮游砲主尾焰與姿態噴氣：離架同制動時尾部噴出青白長焰，途中側槽同兩頰噴出姿態微噴氣，懸浮護衛同纏身追擊時亦保持待機火光。',
+        '光之翼逐片向外綻放＋逆向收束：翼槽清空後先由內而外逐片伸長發光並閃過點火輝光；切返重火態先收光翼、後噴氣返架。',
+        '同步三拍音效與 120 FPS 零卡頓：解鎖扣聲 → 噴射起飛 → 光翼綻放逐拍配合，全部光效預先配置，切換零掉幀。'
+      ],
+      'zh-TW': [
+        '兩段式滑軌離架（零穿模）：8 枚浮游砲先沿金色翼軌直線滑出，再依序弧線飛往前方護衛陣位，不再突然彈出。',
+        '浮游砲主尾焰與姿態噴氣：離架與制動時尾部噴出青白長焰，途中側槽與兩頰噴出姿態微噴氣，懸浮護衛與包圍追擊時亦保持待機火光。',
+        '光之翼逐片向外綻放＋逆向收束：翼槽清空後才由內而外逐片伸長發光並閃過點火輝光；切回重火態先收光翼、後噴氣返架。',
+        '同步三拍音效與 120 FPS 零卡頓：解鎖扣聲 → 噴射起飛 → 光翼綻放逐拍配合，全部光效預先配置，切換零掉幀。'
+      ],
+      'zh-CN': [
+        '两段式滑轨离架（零穿模）：8 枚浮游炮先沿金色翼轨直线滑出，再依序弧线飞往前方护卫阵位，不再突然弹出。',
+        '浮游炮主尾焰与姿态喷气：离架与制动时尾部喷出青白长焰，途中侧槽与两颊喷出姿态微喷气，悬浮护卫与包围追击时亦保持待机火光。',
+        '光之翼逐片向外绽放＋逆向收束：翼槽清空后才由内而外逐片伸长发光并闪过点火辉光；切回重火态先收光翼、后喷气返架。',
+        '同步三拍音效与 120 FPS 零卡顿：解锁扣声 → 喷射起飞 → 光翼绽放逐拍配合，全部光效预先配置，切换零掉帧。'
+      ],
+      ja: [
+        '2段階レール射出（貫通ゼロ）：8基のポッドが翼レールに沿って直線スライドした後、順番に弧を描いて前方陣形へ展開。',
+        'ポッド主噴射＆姿勢バーニア：射出・減速時に青白い尾焰を噴射し、移動中は側面・頬ノズルも稼働。待機中や包囲中も微弱な噴射を維持。',
+        '光の翼の段階展開＆逆順ドッキング：レール通過後に内側から順に伸びて点火フラッシュ。解除時は先に光を収束してから逆噴射で帰還。',
+        '同期3ビート音＆120 FPS維持：ロック解除→噴射→光の翼点火の順にSEを鳴らし、エフェクトを事前確保して引っかかりゼロ。'
+      ],
+      ko: [
+        '2단계 레일 사출(관통 없음): 8기 포드가 레일을 따라 직선으로 미끄러져 나온 뒤 순차적으로 호를 그리며 전방 대형에 정렬.',
+        '포드 주 분사 & 자세제어 버니어: 사출·제동 시 시안·화이트 화염이 분사되고 이동 중 측면/볼 노즐도 가동, 호버링과 포위 시에도 미세 불꽃 유지.',
+        '빛의 날개 순차 전개 & 역순 도킹: 레일 이탈 후 안쪽부터 순차 발광·점화 플래시, 복귀 시 빛을 먼저 거둔 뒤 제동 분사로 귀환.',
+        '동기화 3비트 사운드 & 120 FPS 유지: 잠금 해제→분사→빛의 날개 점화 순으로 재생되며 이펙트 풀을 사전 할당해 끊김 없음.'
+      ],
+      th: [
+        'ปล่อยพอดออกจากราง 2 จังหวะ (ไม่ทะลุโมเดล): พอดทั้ง 8 เลื่อนตรงตามรางทองก่อนโค้งเข้าสู่แนวคุ้มกันด้านหน้าทีละลำ',
+        'ไอพ่นท้ายและท่อปรับทิศทาง: พ่นเปลวไฟฟ้าขาวแรงขณะดีดตัวและเบรก พร้อมไอพ่นข้างขณะเคลื่อนที่และไฟเลี้ยงเบาๆ ตอนลอยตัวหรือรุมศัตรู',
+        'ปีกแห่งแสงแผ่ออกทีละใบ & เก็บย้อนกลับ: ปล่อยแสงจากโคนสู่ปลายพร้อมแฟลชเมื่อพอดพ้นราง และเก็บแสงก่อนเมื่อสลับกลับโหมดยิงหนัก',
+        'เสียง 3 จังหวะพร้อมคงความลื่น 120 FPS: เสียงปลดล็อก → พ่นไฟดีดตัว → แสงสว่างวาบ ตรงจังหวะโดยไม่กระตุก'
+      ]
+    },
+    tip: {
+      en: { keys: ['R', 'R'], text: 'Tap R in 3rd-person view to watch all 8 remote pods jet off their wing rails before the Wings of Light bloom outward; tap R again to retract the light first and brake them back home.' },
+      'zh-HK': { keys: ['R', 'R'], text: '喺 3P 視角按 R 就可以睇到 8 枚浮游砲噴住青白尾焰滑出金色翼軌，再逐片綻放光之翼；再按 R 會先收光翼、後制動返架！' },
+      'zh-TW': { keys: ['R', 'R'], text: '在 3P 視角按 R 即可看到 8 枚浮游砲噴著青白尾焰滑出金色翼軌，再逐片綻放光之翼；再按 R 會先收光翼、後制動返架！' },
+      'zh-CN': { keys: ['R', 'R'], text: '在 3P 视角按 R 即可看到 8 枚浮游炮喷着青白尾焰滑出金色翼轨，再逐片绽放光之翼；再按 R 会先收光翼、后制动返架！' },
+      ja: { keys: ['R', 'R'], text: '3P視点でRを押すと8基のポッドが噴射しながらレールを離れ、続いて光の翼が段階展開。もう一度Rで光が先に収まり逆噴射で格納します。' },
+      ko: { keys: ['R', 'R'], text: '3P 시점에서 R을 누르면 8기 포드가 화염을 뿜으며 레일에서 분리된 뒤 빛의 날개가 순차 전개됩니다. 다시 R을 누르면 빛이 먼저 접히고 제동 도킹합니다.' },
+      th: { keys: ['R', 'R'], text: 'กด R ในมุมมอง 3P เพื่อดูพอดทั้ง 8 พ่นไฟออกจากรางทองก่อนปีกแห่งแสงแผ่ออก และกด R อีกครั้งเพื่อเก็บแสงก่อนแล้วค่อยเบรกกลับเข้าช่อง!' }
+    }
+  },
+  {
+    id: '2026-12-21-dual-mode-wings-of-light-ult',
+    version: 'v1.20',
+    date: '2026-12-21',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: '3+3 Dual Forms, Wings of Light (R), True Manual Aim & 3-Wave Full Burst Ult',

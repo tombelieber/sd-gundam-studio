@@ -178,14 +178,26 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.20 is the sole featured LATEST release and v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-dual-mode-wings-of-light-ult')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.20')
+test('v1.21 is the sole featured LATEST release and v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-staged-mode-shift-thrusters-wol')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.21')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV120 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV121 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV121, /rail/i)
+  assert.match(enV121, /thruster/i)
+  assert.match(enV121, /Wings of Light/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-staged-mode-shift-thrusters-wol'].length, 2)
+
+  const v120 = RELEASE_NOTES.find(r => r.id === '2026-12-21-dual-mode-wings-of-light-ult')
+  assert.ok(v120)
+  assert.equal(v120.version, 'v1.20')
+  assert.equal(v120.featured, false)
+  assert.notEqual(v120.badge.en, 'LATEST')
+
+  const enV120 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-dual-mode-wings-of-light-ult')).join(' ')
   assert.match(enV120, /Wings of Light/i)
   assert.match(enV120, /360/i)
   assert.match(enV120, /SEED Overdrive/i)

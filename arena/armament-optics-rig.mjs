@@ -123,8 +123,11 @@ export function wingPool(scene,maxCount=4){
   function draw(pilot,time,aimed=false,aspect=1){
     if(used>=slots.length||!pilot?.mesh.visible||!pilot.byName?.['ZGMF-X20A'])return false
     const cue=pilot.mesh.userData.cue
-    const shock=cue?.clip==='Aurora'?.864*Math.exp(-(((cue.time-1.156)/.087)**2)):
-      cue?.clip==='Corona'?.64*Math.exp(-(((cue.time-1.297)/.083)**2)):0
+    const shock=Math.max(
+      cue?.clip==='Aurora'?.864*Math.exp(-(((cue.time-1.156)/.087)**2)):
+        cue?.clip==='Corona'?.64*Math.exp(-(((cue.time-1.297)/.083)**2)):0,
+      pilot.mesh.userData.gear?.wol?.shock||0
+    )
     slots[used++].show(pilot.byName,time,shock,true,aimed,aspect)
     return true
   }
@@ -162,7 +165,8 @@ export function rigOptics(scene){
     }
     const budget=quiet||pilot.mesh.geometry===pilot.asset.lod[1]
     const cue=pilot.mesh.userData.cue
-    wings.show(nodes,time,pressure(cue),budget,aimed,aspect)
+    const wolShock=pilot.mesh.userData.gear?.wol?.shock||0
+    wings.show(nodes,time,Math.max(pressure(cue),wolShock),budget,aimed,aspect)
     const clip=cue?.clip
     if(clip!=='Rose'||!pilot.asset.motion?.[clip]||quiet){
       strokes.draw('',0)

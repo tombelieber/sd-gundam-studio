@@ -420,8 +420,15 @@ export function cues(mix) {
       if (me.weapon !== previous.weapon) sound('equip', .22, .072, 0, 1 + me.weapon * .054)
       if ((me.mobilityMode ?? 0) !== (previous.mobilityMode ?? 0)) {
         const toWol = (me.mobilityMode ?? 0) === 1
-        sound('inertial', .34, .18, 0, toWol ? 1.26 : 0.86, 'pilot', 'modeShift-whoosh')
-        sound('scopeZoom', .28, .18, 0, toWol ? 1.38 : 0.82, 'ui', 'modeShift-snap')
+        if (toWol) {
+          sound('scopeZoom', .28, .18, 0, 1.38, 'ui', 'modeShift-unlock')
+          sound('lift', .32, .18, 0, 1.18, 'pilot', 'modeShift-eject', .03)
+          sound('inertial', .38, .18, 0, 1.32, 'pilot', 'modeShift-wol', .28)
+        } else {
+          sound('inertial', .26, .18, 0, 0.84, 'pilot', 'modeShift-retract')
+          sound('lift', .22, .18, 0, 0.92, 'pilot', 'modeShift-brake', .16)
+          sound('scopeZoom', .28, .18, 0, 0.82, 'ui', 'modeShift-dock', .42)
+        }
       }
       if (me.target >= 0 && me.target !== previous.target) sound('lock', .19, .32)
       if (me.hp < me.maxHp * .21) sound('critical', .22, 1.49, 0, 1, 'pilot')
