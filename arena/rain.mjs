@@ -74,7 +74,7 @@ export function rain(scene){
   const steam=layer('Salt mist',56,mist,33)
   const banks=scud(T,scene)
   const bolt=lightning(scene,u,random,quad)
-  const counts=[2300,3900,6400]
+  const counts=[1400,2200,6400]
   let ready=false,quality=2
   function update(t,dt,camera,weather,state,me){
     u.clock.value=t

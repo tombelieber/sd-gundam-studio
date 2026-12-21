@@ -274,4 +274,27 @@ test('createPool reuses objects and caps size, createPerfBudget integrates all s
   assert.deepEqual(compiled, ['mainScene', 'fxMat'])
   assert.equal(budget.stats.coarseMobile, true)
   budget.dispose()
+
+  // Clean 60Hz VSync intervals (16.67ms) and isolated spikes must not shrink mirrorScale.
+  const stableMirror = createMirrorThrottle({ coarseMobile: false })
+  for (let i = 0; i < 60; i++) stableMirror.sampleFrame(16.67, i * 16.67)
+  assert.equal(stableMirror.scale, 1.0)
+  stableMirror.sampleFrame(48, 1200)
+  stableMirror.sampleFrame(48, 1400)
+  assert.equal(stableMirror.scale, 1.0)
+  stableMirror.sampleMirrorPass(1.2, 2000)
+  assert.equal(stableMirror.scale, 1.0)
+
+  // pumpFrame must never run synchronous renderer.compile() inside active rAF.
+  let syncCompiled = 0
+  const noAsyncBudget = createPerfBudget({
+    renderer: { compile: () => { syncCompiled++ }, initTexture: () => {} },
+    coarseMobile: false,
+    host: mock.host,
+  })
+  noAsyncBudget.warmup.enqueue({ name: 'noSyncInRaf' })
+  noAsyncBudget.beginFrame(16.67, 100)
+  noAsyncBudget.pumpFrame(100)
+  assert.equal(syncCompiled, 0)
+  noAsyncBudget.dispose()
 })

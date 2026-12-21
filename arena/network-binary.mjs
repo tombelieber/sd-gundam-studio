@@ -96,57 +96,115 @@ export function hasC2Player(p) {
   )
 }
 
-export function computeC2Trailer(players, events, projectiles, pods, filter = null) {
-  const c2Players = []
-  const v120Players = []
-  const included = filter?.includedIds
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i]
-    if (included && !included.has(p?.id ?? i)) continue
-    if (hasC2Player(p)) c2Players.push(p)
-    if (hasV120Player(p)) v120Players.push(p)
+const _prepC2Players = []
+const _prepV120Players = []
+const _prepResult = { c2Players: _prepC2Players, v120Players: _prepV120Players }
+const _c2Players = []
+const _v120Players = []
+const _c2Proj = []
+const _c2Pods = []
+const _c2Evs = []
+const _c2Result = { size: 0, payloadSize: 0, c2Players: _c2Players, c2Proj: _c2Proj, c2Pods: _c2Pods, c2Evs: _c2Evs, v120Players: _v120Players }
+
+export function prepareC2State(players) {
+  _prepC2Players.length = 0
+  _prepV120Players.length = 0
+  if (players) {
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i]
+      if (hasC2Player(p)) _prepC2Players.push(p)
+      if (hasV120Player(p)) _prepV120Players.push(p)
+    }
   }
-  const rawProj = Array.isArray(projectiles) ? projectiles : []
-  const rawPods = Array.isArray(pods) ? pods : []
-  let c2Proj = rawProj
-  let c2Pods = rawPods
-  if (filter?.origin && (rawProj.length || rawPods.length)) {
+  return _prepResult
+}
+
+function isIncluded(filter, id) {
+  if (!filter) return true
+  if (filter.includedMask) return filter.includedMask[id] === 1
+  if (filter.includedIds) return filter.includedIds.has(id)
+  return true
+}
+
+export function computeC2Trailer(players, events, projectiles, pods, filter = null) {
+  _c2Players.length = 0
+  _v120Players.length = 0
+  const prepared = filter?.prepared
+  const hasMask = Boolean(filter?.includedMask || filter?.includedIds)
+  if (prepared) {
+    const srcC2 = prepared.c2Players
+    for (let i = 0; i < srcC2.length; i++) {
+      const p = srcC2[i]
+      if (!hasMask || isIncluded(filter, p.id)) _c2Players.push(p)
+    }
+    const srcV120 = prepared.v120Players
+    for (let i = 0; i < srcV120.length; i++) {
+      const p = srcV120[i]
+      if (!hasMask || isIncluded(filter, p.id)) _v120Players.push(p)
+    }
+  } else {
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i]
+      if (hasMask && !isIncluded(filter, p?.id ?? i)) continue
+      if (hasC2Player(p)) _c2Players.push(p)
+      if (hasV120Player(p)) _v120Players.push(p)
+    }
+  }
+  const rawProj = Array.isArray(projectiles) ? projectiles : null
+  const rawPods = Array.isArray(pods) ? pods : null
+  let c2Proj = rawProj || _c2Proj
+  let c2Pods = rawPods || _c2Pods
+  if (!rawProj) _c2Proj.length = 0
+  if (!rawPods) _c2Pods.length = 0
+  if (filter?.origin && ((rawProj && rawProj.length) || (rawPods && rawPods.length))) {
     const { x: ox, y: oy, z: oz } = filter.origin
     const r2 = (filter.maxRange ?? 120) ** 2
     const maxP = filter.maxProj ?? 32
     const maxD = filter.maxPods ?? 32
-    c2Proj = []
-    for (let i = 0; i < rawProj.length && c2Proj.length < maxP; i++) {
-      const pr = rawProj[i]
-      const dx = pr.x - ox, dy = pr.y - oy, dz = pr.z - oz
-      if (dx * dx + dy * dy + dz * dz <= r2 || (included && (included.has(pr.owner) || included.has(pr.target)))) {
-        c2Proj.push(pr)
+    _c2Proj.length = 0
+    if (rawProj) {
+      for (let i = 0; i < rawProj.length && _c2Proj.length < maxP; i++) {
+        const pr = rawProj[i]
+        const dx = pr.x - ox, dy = pr.y - oy, dz = pr.z - oz
+        if (dx * dx + dy * dy + dz * dz <= r2 || (hasMask && (isIncluded(filter, pr.owner) || isIncluded(filter, pr.target)))) {
+          _c2Proj.push(pr)
+        }
       }
     }
-    c2Pods = []
-    for (let i = 0; i < rawPods.length && c2Pods.length < maxD; i++) {
-      const pod = rawPods[i]
-      const dx = pod.x - ox, dy = pod.y - oy, dz = pod.z - oz
-      if (dx * dx + dy * dy + dz * dz <= r2 || (included && (included.has(pod.owner) || included.has(pod.target)))) {
-        c2Pods.push(pod)
+    _c2Pods.length = 0
+    if (rawPods) {
+      for (let i = 0; i < rawPods.length && _c2Pods.length < maxD; i++) {
+        const pod = rawPods[i]
+        const dx = pod.x - ox, dy = pod.y - oy, dz = pod.z - oz
+        if (dx * dx + dy * dy + dz * dz <= r2 || (hasMask && (isIncluded(filter, pod.owner) || isIncluded(filter, pod.target)))) {
+          _c2Pods.push(pod)
+        }
       }
     }
+    c2Proj = _c2Proj
+    c2Pods = _c2Pods
   }
-  const c2Evs = []
+  _c2Evs.length = 0
   for (let i = 0; i < events.length; i++) {
     const e = events[i]
-    if (e && (e.backCrit || e.justGuard)) c2Evs.push({ i, flags: (+!!e.backCrit) | (!!e.justGuard << 1) })
+    if (e && (e.backCrit || e.justGuard)) _c2Evs.push({ i, flags: (+!!e.backCrit) | (!!e.justGuard << 1) })
   }
-  if (!c2Players.length && !c2Proj.length && !c2Pods.length && !c2Evs.length && !v120Players.length) {
-    return { size: 0, c2Players, c2Proj, c2Pods, c2Evs, v120Players }
+  _c2Result.c2Proj = c2Proj
+  _c2Result.c2Pods = c2Pods
+  if (!_c2Players.length && !c2Proj.length && !c2Pods.length && !_c2Evs.length && !_v120Players.length) {
+    _c2Result.size = 0
+    _c2Result.payloadSize = 0
+    return _c2Result
   }
   let payloadSize = 2 // version(1) + sectionMask(1)
-  if (c2Players.length) payloadSize += 1 + c2Players.length * 18
+  if (_c2Players.length) payloadSize += 1 + _c2Players.length * 18
   if (c2Proj.length) payloadSize += 2 + c2Proj.length * 22
   if (c2Pods.length) payloadSize += 2 + c2Pods.length * 18
-  if (c2Evs.length) payloadSize += 2 + c2Evs.length * 3
-  if (v120Players.length) payloadSize += 1 + v120Players.length * 5
-  return { size: payloadSize + 8, payloadSize, c2Players, c2Proj, c2Pods, c2Evs, v120Players }
+  if (_c2Evs.length) payloadSize += 2 + _c2Evs.length * 3
+  if (_v120Players.length) payloadSize += 1 + _v120Players.length * 5
+  _c2Result.payloadSize = payloadSize
+  _c2Result.size = payloadSize + 8
+  return _c2Result
 }
 
 export function writeC2Trailer(v, off, c2) {

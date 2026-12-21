@@ -301,10 +301,12 @@ export function hud(canvas,mapZoom=createMapZoom()){
     }
     if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising){
-      drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
-      drawShieldLowFlicker(g,w,h,me,t,opts.reduced)
-      drawOverdriveVignette(g,w,h,me,t,opts.reduced)
-      drawUltVignette(g,w,h,me,t,ultCastAt>=0?t-ultCastAt:-1,opts.reduced)
+      // At most 1 danger vignette + 1 mode aura pass (cuts 4x stacked full-viewport radial fills to <=2x).
+      if(me.hp/me.maxHp<=0.25)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
+      else drawShieldLowFlicker(g,w,h,me,t,opts.reduced)
+      if(!drawUltVignette(g,w,h,me,t,ultCastAt>=0?t-ultCastAt:-1,opts.reduced)){
+        drawOverdriveVignette(g,w,h,me,t,opts.reduced)
+      }
     }
     sights.draw(g,state,me,camera,events,dt,t,code,opts)
     const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
@@ -330,9 +332,14 @@ export function hud(canvas,mapZoom=createMapZoom()){
     if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, code, stop, {now:t,mapZoom,reduced:!!opts.reduced})
     let miniRosterBox = null
     if (opts.online) {
-      const curCount = state.flight
-        ? (state.activeCount ?? state.players.filter(p => p && !p.vacant).length)
-        : state.players.filter(p => p && !p.vacant && !p.bot).length
+      let curCount = state.flight ? state.activeCount : undefined
+      if (curCount == null) {
+        curCount = 0
+        for (let i = 0; i < state.players.length; i++) {
+          const p = state.players[i]
+          if (p && !p.vacant && (state.flight || !p.bot)) curCount++
+        }
+      }
       if (prevRoomCount > 0 && curCount > prevRoomCount) rosterPulseAt = t
       prevRoomCount = curCount
       if (!opts.scoresOpen && me.hp > 0) {

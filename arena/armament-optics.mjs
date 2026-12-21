@@ -36,7 +36,12 @@ function createPodBeamFeed(){
     podBeams.length=0
     lastSimTime=-Infinity
   }
+  const p0=V(),p1=V()
   function update(state,events,me,t,emitWingBeam){
+    if(!events?.length&&!podBeams.length){
+      lastSimTime=t
+      return
+    }
     const dt=Number.isFinite(lastSimTime)&&t>=lastSimTime?Math.min(.1,t-lastSimTime):1/60
     lastSimTime=t
     if(events?.length&&state){
@@ -55,7 +60,6 @@ function createPodBeamFeed(){
         })
       }
     }
-    const p0=V(),p1=V()
     for(let i=podBeams.length-1;i>=0;i--){
       const bm=podBeams[i]
       bm.age+=dt
@@ -101,8 +105,13 @@ export function armamentOptics(scene,getPilot){
   const remoteSockets=new Map()
   const remoteActivePilots=new Set()
   const remoteWingIds=new Set()
+  const remoteWingCandidates=[]
+  const wingFrustum=new T.Frustum(),wingViewProj=new T.Matrix4()
+  const wingSphere=new T.Sphere(V(),8),worldUp=new T.Vector3(0,1,0)
   const burstWingPorts=Array.from({length:8},V)
   let burstWingSeed=-1
+  let quality=2,coarseMobile=false
+  const REMOTE_WING_MAX_DIST2=180*180
   const dir=V(),target=V()
   let ports=0,count=0,rays=0,remoteCount=0,wingCount=0,remoteRailMask=0,camera,reduced,inside,scale=unit
   // Reserve all materials before the renderer's compile pass. Even a
@@ -414,7 +423,7 @@ export function armamentOptics(scene,getPilot){
           const live=getAnchor?.(e.id,hardpoints[5+k],liveAnchor)
           if(live)burstWingPorts[k].copy(live)
           else burstWingPorts[k].copy(e.body).addScaledVector(e.right,side*(2.5+row*1.05))
-            .addScaledVector(new T.Vector3(0,1,0),3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
+            .addScaledVector(worldUp,3.1-row*.78).addScaledVector(e.forward,.45-row*.25)
         }
       }
       const fanTargets=Array.isArray(e.targets)&&e.targets.length?e.targets:null
@@ -430,26 +439,48 @@ export function armamentOptics(scene,getPilot){
     return true
   }
 
+  function setQuality(q,coarse=coarseMobile){
+    quality=Math.max(0,Math.min(2,Math.round(Number(q)||0)))
+    coarseMobile=!!coarse
+  }
   function finish(me,t,getAnchor){
     podBeamFeed.update(combat2StateRef,combat2EventsRef,me,t,emitWingBeam)
-    if(combat2StateRef?.players){
-      for(let i=0;i<combat2StateRef.players.length&&remoteWingIds.size<4;i++){
-        const rp=combat2StateRef.players[i]
-        if(rp&&!rp.vacant&&!rp.distant&&rp.hp>0&&rp.id!==me.id&&(rp.mobilityMode===1||(getPilot?.(rp.id)?.mesh?.userData?.gear?.wol?.veilDeploy??0)>.01))remoteWingIds.add(rp.id)
+    const remoteWingCap=quality===0?0:coarseMobile?1:quality===1?2:4
+    if(remoteWingCap>0&&combat2StateRef?.players){
+      wingViewProj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      wingFrustum.setFromProjectionMatrix(wingViewProj)
+      const players=combat2StateRef.players
+      remoteWingCandidates.length=0
+      for(let i=0;i<players.length;i++){
+        const rp=players[i]
+        if(!rp||rp.vacant||rp.distant||rp.hp<=0||rp.id===me.id)continue
+        if(rp.mobilityMode!==1&&!remoteWingIds.has(rp.id)&&((getPilot?.(rp.id)?.mesh?.userData?.gear?.wol?.veilDeploy??0)<=.01))continue
+        wingSphere.center.set(rp.x,rp.y+1.8,rp.z)
+        const d2=wingSphere.center.distanceToSquared(camera.position)
+        if(d2>REMOTE_WING_MAX_DIST2||!wingFrustum.intersectsSphere(wingSphere))continue
+        remoteWingCandidates.push({id:rp.id,d2})
       }
+      remoteWingIds.clear()
+      if(remoteWingCandidates.length>remoteWingCap){
+        remoteWingCandidates.sort((a,b)=>a.d2-b.d2)
+      }
+      const take=Math.min(remoteWingCap,remoteWingCandidates.length)
+      for(let i=0;i<take;i++)remoteWingIds.add(remoteWingCandidates[i].id)
+    }else{
+      remoteWingIds.clear()
     }
     const pilot=getPilot?.(me.id)
     if(pilot&&!pilot.byName['ZGMF-X20A'])return
     coatLights(pilot?.mat,data)
     // Activate sightMask in 3P free-aim as well as locked-on combat views.
     const aimed=me.target>=0||(!inside&&me.hp>0&&!me.stow)
-    trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect)
+    trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect,coarseMobile&&quality<=1)
     for(const rid of remoteWingIds){
       const rp=getPilot?.(rid)
       if(rp)remoteWings.draw(rp,t,false,camera.aspect)
     }
     if(!inside&&me.hp>0&&pilot?.mesh.visible&&pilot.byName['ZGMF-X20A']){
-      const quiet=reduced||pilot.mesh.geometry===pilot.asset.lod[1]
+      const quiet=reduced||(coarseMobile&&quality<=1)||(pilot.mesh.userData.isHero!==true&&pilot.mesh.geometry===pilot.asset.lod[1])
       edges.draw(camera,pilot,me,t,scale,quiet)
     }
     const blades=me.hp>0&&me.weapon===1&&!me.guard&&!me.stow
@@ -495,5 +526,5 @@ export function armamentOptics(scene,getPilot){
     wingRig.dispose()
     if(scene.userData.armamentLights===data)delete scene.userData.armamentLights
   }
-  return {clear,begin,paint,finish,dispose}
+  return {clear,begin,paint,finish,setQuality,dispose}
 }

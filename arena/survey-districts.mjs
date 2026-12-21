@@ -107,7 +107,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       // the neighbourhood behind them. Openings leave its depth untouched.
       mesh.renderOrder = -1
       mesh.receiveShadow = true
-      mesh.castShadow = quality > 0
+      mesh.castShadow = quality === 2
       mesh.updateMatrix()
       mesh.matrixAutoUpdate = false
       limitDistrictDraw(mesh)
@@ -240,8 +240,8 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (q <= resident.length) pending?.abort()
     for (let i=q; i<resident.length; ++i) evict(resident[i])
     for (const item of districts) {
-      if (item.base) item.base.castShadow = q > 0
-      if (item.detail) item.detail.castShadow = q > 0
+      if (item.base) item.base.castShadow = q === 2
+      if (item.detail) item.detail.castShadow = q === 2
     }
   }
 

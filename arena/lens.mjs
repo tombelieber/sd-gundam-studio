@@ -25,9 +25,10 @@ const shade=`
 const bright=`
   varying vec2 uvScreen;
   uniform sampler2D world;
-  uniform vec2 pixel;
+  uniform vec2 pixel,uvScale,uvMax;
   vec3 highlight(vec2 delta){
-    vec3 c=clamp(texture2D(world,uvScreen+pixel*delta).rgb,0.,18.);
+    vec2 p=clamp(uvScreen*uvScale+pixel*delta,vec2(0.),uvMax);
+    vec3 c=clamp(texture2D(world,p).rgb,0.,18.);
     float top=max(c.r,max(c.g,c.b));
     float knee=smoothstep(.69,1.89,top);
     return c*knee*max(.0,1.-.68/max(.001,top));
@@ -55,11 +56,11 @@ const finish=`
   uniform bool withShade,withBloom,distantAA;
   uniform vec3 momentum;
   ${velocityBlur}
-  uniform vec2 pixel;
+  uniform vec2 pixel,uvScale,uvMax,shadeUvScale,shadeUvMax;
   uniform float focus,night;
   uniform vec2 clipZ;
   float eyeDepth(vec2 p){
-    return clipZ.x*clipZ.y/(clipZ.y-texture2D(depthMap,p).r*(clipZ.y-clipZ.x));
+    return clipZ.x*clipZ.y/(clipZ.y-texture2D(depthMap,clamp(p,vec2(0.),uvMax)).r*(clipZ.y-clipZ.x));
   }
   // MSAA resolves polygon outlines. Procedural windows and reflections
   // are shaded only once per pixel, so soften their subpixel glints before
@@ -68,8 +69,8 @@ const finish=`
     float amount=smoothstep(18.,30.,eyeDepth(p));
     if(amount==0.)return c;
     vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
-    vec3 w=texture2D(world,p-dx).rgb,e=texture2D(world,p+dx).rgb;
-    vec3 n=texture2D(world,p-dy).rgb,s=texture2D(world,p+dy).rgb;
+    vec3 w=texture2D(world,clamp(p-dx,vec2(0.),uvMax)).rgb,e=texture2D(world,clamp(p+dx,vec2(0.),uvMax)).rgb;
+    vec3 n=texture2D(world,clamp(p-dy,vec2(0.),uvMax)).rgb,s=texture2D(world,clamp(p+dy,vec2(0.),uvMax)).rgb;
     const vec3 Y=vec3(.2126,.7152,.0722);
     float y=max(0.,dot(c,Y));
     vec4 l=max(vec4(0.),vec4(dot(w,Y),dot(e,Y),dot(n,Y),dot(s,Y)));
@@ -86,7 +87,7 @@ const finish=`
       d=mat2(-.7374,.67549,-.67549,-.7374)*d;
       vec2 offset=d*(.00148*sqrt(float(i)+.5));
       offset.x*=pixel.x/pixel.y;
-      vec2 at=p+spread*offset;
+      vec2 at=clamp(p+spread*offset*uvScale,vec2(0.),uvMax);
       // Reject foreground silhouettes. Otherwise fine antennae would double.
       float pass=step(focus+4.,eyeDepth(at));
       total+=texture2D(world,at).rgb*pass;
@@ -95,18 +96,18 @@ const finish=`
     return mix(color,total/sum,spread);
   }
   void main(){
-    vec2 p=uvScreen;
+    vec2 p=clamp(uvScreen*uvScale,vec2(0.),uvMax);
     vec3 c=texture2D(world,p).rgb;
     if(focus>0.)c=portrait(c,p);
     else if(distantAA)c=distantGlass(p,c);
-    if(momentum.z>.001)c=refineVelocity(world,p,vec2(pixel.y/pixel.x,1.),momentum.xy,momentum.z,c);
+    if(momentum.z>.001)c=refineVelocity(world,p,vec2(pixel.y/pixel.x,1.),momentum.xy*uvScale,momentum.z,c);
     if(withShade){
-      vec4 indirect=texture2D(shadeMap,p);
+      vec4 indirect=texture2D(shadeMap,clamp(uvScreen*shadeUvScale,vec2(0.),shadeUvMax));
       float visibility=mix(1.,indirect.a,.86);
       c=c*visibility+indirect.rgb;
     }
     if(withBloom){
-      vec3 bloom=texture2D(nearGlow,p).rgb*.166+texture2D(farGlow,p).rgb*.216;
+      vec3 bloom=texture2D(nearGlow,uvScreen).rgb*.166+texture2D(farGlow,uvScreen).rgb*.216;
       c+=bloom*(1.+.26*night);
     }
     float l=dot(c,vec3(.2126,.7152,.0722));
@@ -133,7 +134,9 @@ export function lens(renderer,options=null){
   quad.frustumCulled=false
   const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const pixel=new T.Vector2(),stride=new T.Vector2()
-  const maps={pixel,stride,inputImage:null,world:null,nearGlow:null,farGlow:null,depthMap:null,
+  const uvScale=new T.Vector2(1,1),uvMax=new T.Vector2(1,1)
+  const shadeUvScale=new T.Vector2(1,1),shadeUvMax=new T.Vector2(1,1)
+  const maps={pixel,stride,uvScale,uvMax,shadeUvScale,shadeUvMax,inputImage:null,world:null,nearGlow:null,farGlow:null,depthMap:null,
     focus:0,night:0,clipZ:new T.Vector2(),tanHalfFov:new T.Vector2(),
     momentum:new T.Vector3(),withShade:false,withBloom:true,distantAA:false,shadeMap:null,sunUv:new T.Vector2(),sunlight:0,tint:new T.Color()}
   const uniforms=Object.fromEntries(Object.entries(maps).map(([k,value])=>[k,{value}]))
@@ -143,7 +146,37 @@ export function lens(renderer,options=null){
   const threshold=material(bright),scatter=material(soft),compose=material(finish)
   const shadowing=material(shade),sunScreen=new T.Vector3()
   const amber=new T.Color(1,.464,.181)
-  let level=-1,hdrActive=false,full,light,pass,wide,widePass,shadeTarget
+  let level=-1,hdrActive=false,renderScale=1,full,light,pass,wide,widePass,shadeTarget
+  function applyScale(){
+    if(!full)return
+    const sw=Math.max(1,Math.round(full.width*renderScale))
+    const sh=Math.max(1,Math.round(full.height*renderScale))
+    const scaled=sw<full.width||sh<full.height
+    full.viewport?.set?.(0,0,sw,sh)
+    full.scissor?.set?.(0,0,sw,sh)
+    if('scissorTest' in full)full.scissorTest=scaled
+    uvScale.set(sw/full.width,sh/full.height)
+    uvMax.set(scaled?(sw-.5)/full.width:1,scaled?(sh-.5)/full.height:1)
+    if(shadeTarget){
+      const shw=Math.max(1,Math.ceil(sw/2))
+      const shh=Math.max(1,Math.ceil(sh/2))
+      const shScaled=shw<shadeTarget.width||shh<shadeTarget.height
+      shadeTarget.viewport?.set?.(0,0,shw,shh)
+      shadeTarget.scissor?.set?.(0,0,shw,shh)
+      if('scissorTest' in shadeTarget)shadeTarget.scissorTest=shScaled
+      shadeUvScale.set(shw/shadeTarget.width,shh/shadeTarget.height)
+      shadeUvMax.set(shScaled?(shw-.5)/shadeTarget.width:1,shScaled?(shh-.5)/shadeTarget.height:1)
+    }else{
+      shadeUvScale.set(1,1)
+      shadeUvMax.set(1,1)
+    }
+  }
+  function setRenderScale(nextScale){
+    const clamped=Math.max(.65,Math.min(1,Number.isFinite(nextScale)?nextScale:1))
+    if(Math.abs(clamped-renderScale)<.005)return
+    renderScale=clamped
+    applyScale()
+  }
   function resize(q){
     const w=renderer.domElement.width,h=renderer.domElement.height
     const useHdr=q>0||(keepHdrOnDrop&&hdrActive)
@@ -168,6 +201,7 @@ export function lens(renderer,options=null){
       uniforms.nearGlow.value=full.texture
       uniforms.farGlow.value=full.texture
       uniforms.shadeMap.value=null
+      applyScale()
       return
     }
     const target=k=>new T.WebGLRenderTarget(Math.ceil(w/k),Math.ceil(h/k),{
@@ -178,6 +212,7 @@ export function lens(renderer,options=null){
     uniforms.shadeMap.value=shadeTarget?.texture??null
     uniforms.nearGlow.value=light.texture
     uniforms.farGlow.value=wide.texture
+    applyScale()
   }
   function draw(target,mat){
     quad.material=mat
@@ -237,6 +272,7 @@ export function lens(renderer,options=null){
     full=light=pass=wide=widePass=shadeTarget=null
     level=-1
     hdrActive=false
+    renderScale=1
   }
-  return {resize,render,recover,get frameBuffer(){return full??null},get colorMap(){return full?full.texture:null}}
+  return {resize,setRenderScale,render,recover,get frameBuffer(){return full??null},get colorMap(){return full?full.texture:null},get renderScale(){return renderScale}}
 }

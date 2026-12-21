@@ -346,10 +346,19 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
   if (changes?.cuts) tail += ',' + JSON.stringify(changes.cuts)
   else if (hasC2World) tail += ',null'
   if (hasC2World) {
-    tail += ',' + JSON.stringify({
-      proj: state.projectiles ?? [],
-      pods: state.dragoonPods ?? []
-    })
+    const rawProj = state.projectiles
+    const rawPods = state.dragoonPods
+    const slimProj = rawProj?.length ? rawProj.map(pr => ({
+      id: pr.id, owner: pr.owner, team: pr.team, weapon: pr.weapon, hand: pr.hand,
+      x: pr.x, y: pr.y, z: pr.z, vx: pr.vx, vy: pr.vy, vz: pr.vz,
+      tracking: pr.tracking, target: pr.target
+    })) : []
+    const slimPods = rawPods?.length ? rawPods.map(pod => ({
+      id: pod.id, owner: pod.owner, team: pod.team, target: pod.target,
+      index: pod.index, mode: pod.mode, hp: pod.hp, maxHp: pod.maxHp ?? 28,
+      x: pod.x, y: pod.y, z: pod.z
+    })) : []
+    tail += ',' + JSON.stringify({ proj: slimProj, pods: slimPods })
   }
   return '[' + encVal(state.time) + ',' + encVal(state.remaining) + ',[' + scoreStr + '],' +
     encVal(state.owner) + ',' + encVal(state.capture) + ',' + encVal(state.contested) + ',' +

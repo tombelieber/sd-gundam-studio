@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-staged-mode-shift-thrusters-wol',
-    version: 'v1.21',
+    id: '2026-12-21-perf-overhaul-zero-freeze-batching',
+    version: 'v1.22',
     date: '2026-12-21',
-    category: 'combat',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Zero-Freeze Performance Overhaul: Silky 60–120 FPS in Heavy Combat & on Mobile',
+      'zh-HK': '零卡頓效能大升級：混戰開翼零頓挫 · 手機流暢度躍升 · 光影質感無損',
+      'zh-TW': '零卡頓效能大升級：混戰開翼零頓挫 · 手機流暢度躍升 · 光影質感無損',
+      'zh-CN': '零卡顿性能大升级：混战开翼零顿挫 · 手机流畅度跃升 · 光影质感无损',
+      ja: 'ゼロフリーズ快適化アップデート：激戦＆モバイルでも滑らか60〜120 FPS',
+      ko: '제로 프리징 성능 대개선: 격전 & 모바일에서도 부드러운 60–120 FPS',
+      th: 'อัปเกรดความลื่นไร้สะดุด: บินลุยเดือดและมือถือลื่นระดับ 60–120 FPS'
+    },
+    summary: {
+      en: 'Combat frame stalls during intense Wings of Light transforms, 8-pod barrages, and explosive finishes are eliminated without downgrading visuals. Effects, wings, shadows, harbour reflections, and the translucent HUD now render with far less overhead so both desktop and mobile stay crisp and responsive.',
+      'zh-HK': '全面消除按 R 展開光之翼、8 枚浮游砲齊射同大絕連轟時嘅瞬間卡頓，同時保留全部原裝立體翼面、光效、倒影同玻璃 HUD 質感。光束、光之翼、陰影、水面反射與介面全面減負，電腦同手機實戰都更爽滑跟手。',
+      'zh-TW': '全面消除按 R 展開光之翼、8 枚浮游砲齊射與大絕連轟時的瞬間卡頓，同時完整保留原裝立體翼面、光效、倒影與玻璃介面質感。光束、光之翼、陰影、水面反射與介面全面減負，電腦與手機實戰都更流暢跟手。',
+      'zh-CN': '全面消除按 R 展开光之翼、8 枚浮游炮齐射与大绝连轰时的瞬间卡顿，同时完整保留原装立体翼面、光效、倒影与玻璃界面质感。光束、光之翼、阴影、水面反射与界面全面减负，电脑与手机实战都更流畅跟手。',
+      ja: 'R切替の光の翼展開や8基ポッド一斉射撃、大技フィニッシュ時の一瞬の引っかかりを解消。立体翼や発光エフェクト、水面反射、ガラスHUDの見た目を一切落とさず描画負荷を大きく削減し、PCでもモバイルでも軽快に戦えます。',
+      ko: 'R 전환 빛의 날개 전개, 8기 포드 일제 사격, 필살기 폭발 시 발생하던 순간 멈춤을 제거했습니다. 입체 날개, 발광 효과, 수면 반사, 유리 HUD의 비주얼은 그대로 유지하면서 부담만 크게 줄여 PC와 모바일 모두 훨씬 쾌적해졌습니다.',
+      th: 'กำจัดอาการกระตุกค้างชั่วขณะระหว่างแปลงฟอร์มปีกแห่งแสง ยิงพอด 8 ตัว และปล่อยอัลติ โดยไม่ลดคุณภาพภาพ เอฟเฟกต์ ปีกแสง เงา เงาสะท้อนน้ำ และ HUD แบบกระจกทำงานเบาลงอย่างมาก ทำให้ทั้งคอมพิวเตอร์และมือถือเล่นได้ลื่นไหลขึ้นชัดเจน'
+    },
+    highlights: {
+      en: [
+        'Eliminated mid-combat stutter spikes: weapon bursts, explosive finishes, and mode-shift effects now warm up before battle so pressing R and firing Q never hitch on first use.',
+        'Far lighter Wings of Light & thruster rendering: full blooming wings, stardust, shards, and all 8 pod rail jets stay intact while drawing dramatically faster across desktop and mobile.',
+        'Cleaner shadows & smoother harbour flights: optimized pilot shadows, lighter ocean surfaces on phones, and smart reflection pacing keep Victoria Harbour sharp with lower load.',
+        'Crisper 120 Hz HUD & faster projectile battles: streamlined translucent status badges, unified combat edge glow, and leaner hit checks keep mobile controls and online fights snappy.'
+      ],
+      'zh-HK': [
+        '消除激戰首次爆發卡頓：所有武裝爆發、爆炸火焰同變身光效提前預熱，按 R 開翼同放 Q 大絕唔再瞬間停頓。',
+        '光之翼與浮游砲噴射大幅提速：完整保留逐片綻放光翼、星塵碎片同 8 枚浮游砲尾焰，電腦同手機畫面切換輕鬆順滑好多。',
+        '陰影與維港水面更輕盈：優化機體陰影精細度、手機海面負荷與反射更新節奏，睇倒影同高空巡航更穩定流暢。',
+        '120 Hz 玻璃介面與彈道對戰更跟手：精簡介面模糊負荷並合併畫面邊緣光暈，手機操控反應同多人對戰更俐落。'
+      ],
+      'zh-TW': [
+        '消除激戰首次爆發卡頓：所有武裝爆發、爆炸火焰與變身光效提前預熱，按 R 開翼與放 Q 大絕不再瞬間停頓。',
+        '光之翼與浮游砲噴射大幅提速：完整保留逐片綻放光翼、星塵碎片與 8 枚浮游砲尾焰，電腦與手機切換都更輕盈滑順。',
+        '陰影與維港水面更輕盈：最佳化機體陰影負荷、手機海面密度與反射更新節奏，觀賞倒影與高空巡航更穩定流暢。',
+        '120 Hz 玻璃介面與彈道對戰更跟手：精簡介面模糊負荷並整合畫面邊緣光暈，手機操控反應與多人對戰更俐落。'
+      ],
+      'zh-CN': [
+        '消除激战首次爆发卡顿：所有武装爆发、爆炸火焰与变身光效提前预热，按 R 开翼与放 Q 大绝不再瞬间停顿。',
+        '光之翼与浮游炮喷射大幅提速：完整保留逐片绽放光翼、星尘碎片与 8 枚浮游炮尾焰，电脑与手机切换都更轻盈滑顺。',
+        '阴影与维港水面更轻盈：优化机体阴影负载、手机海面密度与反射更新节奏，观赏倒影与高空巡航更稳定流畅。',
+        '120 Hz 玻璃界面与弹道对战更跟手：精简界面模糊负载并整合画面边缘光晕，手机操控反应与多人对战更利落。'
+      ],
+      ja: [
+        '激戦時の瞬間ストップを解消：爆発やバースト、変形エフェクトを事前準備し、R展開やQ発動の初回引っかかりを撤廃。',
+        '光の翼＆噴射の描画負荷を大幅削減：段階展開の光の翼・星屑・破片・8基の噴射はそのままに、PC・モバイルともに軽快動作。',
+        '影と港の反射をスマート化：機体シャドウとモバイル海面を最適化し、ビクトリアハーバーの美しい映り込みを低負荷で維持。',
+        '120 Hz対応HUD＆高速戦闘の応答向上：ガラス調UIのぼかし負荷と画面端演出を整理し、タッチ操作やオンライン戦がよりシャープに。'
+      ],
+      ko: [
+        '전투 중 순간 멈춤 현상 제거: 폭발, 버스트, 변신 이펙트를 전투 전 준비해 R 전개 및 Q 발동 시 첫 프레임 끊김을 없앴습니다.',
+        '빛의 날개 & 분사 렌더링 대폭 경량화: 순차 전개되는 빛의 날개, 별가루, 파편, 8기 포드 화염은 그대로 유지하며 PC·모바일 모두 가볍게 동작.',
+        '그림자 및 항만 수면 반사 최적화: 기체 그림자와 모바일 해면 부담을 줄여 빅토리아 하버 반사 풍경을 안정적으로 유지.',
+        '120 Hz 유리 HUD & 탄환전 반응성 향상: 반투명 배지 블러 부담과 화면 가장자리 효과를 정리해 터치 조작과 온라인 교전이 더욱 민첩.'
+      ],
+      th: [
+        'หมดปัญหาค้างชั่วขณะกลางไฟต์: เตรียมเอฟเฟกต์ระเบิดและแปลงร่างล่วงหน้า กด R กางปีกหรือปล่อยอัลติ Q ไม่มีสะดุดตั้งแต่ครั้งแรก',
+        'ปีกแห่งแสงและไอพ่นพอดลื่นขึ้นมาก: เก็บครบทั้งปีกแผ่ทีละใบ ละอองดาว เศษแสง และไอพ่น 8 พอด แต่ลดภาระเครื่องทั้งคอมและมือถือ',
+        'เงาและผิวน้ำอ่าววิกตอเรียเบาเครื่องขึ้น: ปรับจังหวะเงาตัวหุ่นและรายละเอียดน้ำบนมือถือให้ลื่นนิ่งพร้อมเงาสะท้อนคมชัด',
+        'HUD 120 Hz และกระสุนตอบสนองฉับไว: ลดภาระเอฟเฟกต์เบลอบนอินเทอร์เฟซและรวมแสงขอบจอ ทำให้เล่นบนมือถือและออนไลน์คล่องตัวขึ้น'
+      ]
+    },
+    tip: {
+      en: { keys: ['R', 'Q'], text: 'Jump straight into Combat Drill or Open World Harbour, tap R to flare Wings of Light, and unleash Q mid-swarm—every wing blade, thruster jet, and harbour reflection now stays buttery smooth.' },
+      'zh-HK': { keys: ['R', 'Q'], text: '即刻入訓練場或者維港開放世界試下按 R 開光之翼同放 Q 全彈齊射，全部尾焰、光翼同維港倒影都順滑到飛起！' },
+      'zh-TW': { keys: ['R', 'Q'], text: '立刻進入訓練場或維港開放世界體驗按 R 開光之翼與放 Q 全彈齊射，所有尾焰、光翼與維港倒影都更加順滑流暢！' },
+      'zh-CN': { keys: ['R', 'Q'], text: '立刻进入训练场或维港开放世界体验按 R 开光之翼与放 Q 全弹齐射，所有尾焰、光翼与维港倒影都更加顺滑流畅！' },
+      ja: { keys: ['R', 'Q'], text: 'ドリルやハーバー自由飛行ですぐにRで光の翼を展開しQで一斉射撃してみてください。噴射も港の映り込みもずっと滑らかです！' },
+      ko: { keys: ['R', 'Q'], text: '훈련장이나 빅토리아 하버에서 바로 R로 빛의 날개를 펼치고 Q를 날려보세요. 모든 분사와 항만 반사가 한층 부드럽습니다!' },
+      th: { keys: ['R', 'Q'], text: 'ลองเข้าสนามฝึกหรืออ่าววิกตอเรียแล้วกด R กางปีกแห่งแสงต่อด้วยอัลติ Q ได้เลย ทั้งไอพ่นและเงาสะท้อนน้ำลื่นเนียนขึ้นชัดเจน!' }
+    }
+  },
+  {
+    id: '2026-12-21-staged-mode-shift-thrusters-wol',
+    version: 'v1.21',
+    date: '2026-12-21',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: 'Staged Mode-Shift Animation: Rail-Ejected Pods, Thruster Jets & Blooming Wings of Light',

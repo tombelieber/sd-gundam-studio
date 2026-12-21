@@ -88,3 +88,139 @@ export function palette(scene,camera){
  function clear(){for(const o of pool)o.item.visible=false;n=m=0}
  return {stroke,glow,clear}
 }
+const batchGlowVert=`
+ attribute vec2 aSt;
+ attribute vec3 aTint;
+ attribute float aStrength;
+ attribute float aClock;
+ varying vec2 st;
+ varying vec3 tint;
+ varying float strength;
+ varying float clock;
+ void main(){
+  st=aSt;
+  tint=aTint;
+  strength=aStrength;
+  clock=aClock;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`
+const batchGlowFrag=`
+ varying vec3 tint;
+ varying float strength,clock;
+ varying vec2 st;
+`+radial
+const batchStrokeVert=`
+ attribute vec2 aSt;
+ attribute vec3 aTint;
+ attribute float aStrength;
+ attribute float aClock;
+ attribute float aSeed;
+ varying vec2 st;
+ varying vec3 tint;
+ varying float strength;
+ varying float clock;
+ varying float seed;
+ void main(){
+  st=aSt;
+  tint=aTint;
+  strength=aStrength;
+  clock=aClock;
+  seed=aSeed;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`
+const batchStrokeFrag=`
+ varying vec3 tint;
+ varying float strength,clock,seed;
+ varying vec2 st;
+`+streak.replace('uniform float seed;','')
+// Pre-allocated dynamic quad batches for Arena optics: renders all glows in 1
+// draw call and all streaks in 1 draw call using the exact Studio shaders.
+export function batchedPalette(scene,camera,maxGlows=36,maxStrokes=44){
+ const makeBatch=(cap,stride,vert,frag,withSeed)=>{
+  const geo=new T.BufferGeometry()
+  const store=new T.InterleavedBuffer(new Float32Array(cap*4*stride),stride)
+  store.setUsage(T.DynamicDrawUsage)
+  const attr=(name,size,off)=>geo.setAttribute(name,new T.InterleavedBufferAttribute(store,size,off))
+  attr('position',3,0)
+  attr('aSt',2,3)
+  attr('aTint',3,5)
+  attr('aStrength',1,8)
+  attr('aClock',1,9)
+  if(withSeed)attr('aSeed',1,10)
+  const idx=new Uint16Array(cap*6)
+  for(let i=0;i<cap;i++){
+   const j=i*4
+   idx.set([j,j+1,j+2,j+2,j+1,j+3],i*6)
+  }
+  geo.setIndex(new T.BufferAttribute(idx,1))
+  geo.setDrawRange(0,0)
+  const mat=new T.ShaderMaterial({...blend,side:T.DoubleSide,forceSinglePass:true,
+   uniforms:{tint:{value:new T.Vector3()},strength:{value:0},clock:{value:0},seed:{value:0}},
+   vertexShader:vert,fragmentShader:frag})
+  const mesh=new T.Mesh(geo,mat)
+  mesh.name='Optical layer'
+  mesh.frustumCulled=false
+  mesh.visible=false
+  mesh.layers.set(1)
+  scene.add(mesh)
+  return {mesh,geo,store,data:store.array,cap,stride,count:0}
+ }
+ const glows=makeBatch(maxGlows,10,batchGlowVert,batchGlowFrag,false)
+ const strokes=makeBatch(maxStrokes,11,batchStrokeVert,batchStrokeFrag,true)
+ const dir=new T.Vector3(),edge=new T.Vector3(),zero=new T.Vector3()
+ const right=new T.Vector3(),up=new T.Vector3(),corner=new T.Vector3()
+ const qSt=[[0,1],[1,1],[0,0],[1,0]]
+ const qSign=[[-1,1],[1,1],[-1,-1],[1,-1]]
+ function glow(p,size,color,k,t,roll=0){
+  if(k<=.001||glows.count>=glows.cap)return
+  const half=size*.5
+  const c=Math.cos(roll),s=Math.sin(roll)
+  right.set(c*half,s*half,0).applyQuaternion(camera.quaternion)
+  up.set(-s*half,c*half,0).applyQuaternion(camera.quaternion)
+  const a=glows.data
+  let o=glows.count++*40
+  for(let i=0;i<4;i++){
+   const sx=qSign[i][0],sy=qSign[i][1]
+   a[o++]=p.x+right.x*sx+up.x*sy
+   a[o++]=p.y+right.y*sx+up.y*sy
+   a[o++]=p.z+right.z*sx+up.z*sy
+   a[o++]=qSt[i][0];a[o++]=qSt[i][1]
+   a[o++]=color[0];a[o++]=color[1];a[o++]=color[2]
+   a[o++]=k;a[o++]=t
+  }
+ }
+ function stroke(start,end,width,color,k,t,seed=1,tail=.84){
+  if(k<=.001||strokes.count>=strokes.cap||start.distanceToSquared(end)<1e-7)return
+  dir.subVectors(end,start)
+  edge.crossVectors(zero.subVectors(camera.position,start),dir).normalize().multiplyScalar(width)
+  const a=strokes.data
+  let o=strokes.count++*44
+  for(let i=0;i<4;i++){
+   corner.copy(i%2?end:start).addScaledVector(edge,(i<2?1:-1)*(i%2?tail:1))
+   a[o++]=corner.x;a[o++]=corner.y;a[o++]=corner.z
+   a[o++]=qSt[i][0];a[o++]=qSt[i][1]
+   a[o++]=color[0];a[o++]=color[1];a[o++]=color[2]
+   a[o++]=k;a[o++]=t;a[o++]=seed
+  }
+ }
+ function upload(b){
+  const n=b.count
+  b.mesh.visible=n>0
+  b.geo.setDrawRange(0,n*6)
+  if(!n)return
+  b.store.clearUpdateRanges()
+  b.store.addUpdateRange(0,n*4*b.stride)
+  b.store.needsUpdate=true
+ }
+ function flush(){
+  upload(glows)
+  upload(strokes)
+ }
+ function clear(){
+  glows.count=strokes.count=0
+  glows.mesh.visible=strokes.mesh.visible=false
+  glows.geo.setDrawRange(0,0)
+  strokes.geo.setDrawRange(0,0)
+ }
+ return {stroke,glow,flush,clear}
+}

@@ -88,7 +88,7 @@ function pilot(asset,enemy){
       root.rotateX(.019*Math.sin(t*1.48))
     }
   }
-  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden){
+  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false){
     if(!p.hp){root.visible=false;initialized=false;return}
     for(const e of events)gestures.event(e,p,state.players,reduced)
     // Keep the view pilot's sockets alive behind the first-person camera.
@@ -109,9 +109,10 @@ function pilot(asset,enemy){
     const low=menu?1:Math.max(0,1-Math.abs(p.y)*.13)
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,
       smoothstep(weather.night,.46,.68),(.2+.17*moon)*low*(1+.12*sway))
-    const index=menu?0:hero?(quality===0?1:0):distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
+    mesh.userData.isHero=hero
+    const index=menu?0:hero?(quality===0||(coarseMobile&&quality<=1)?1:0):distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
     mesh.geometry=asset.lod[index]
-    mesh.castShadow=quality===2?index<=2&&distance<65:index<=1&&distance<38
+    mesh.castShadow=quality===2?index<=2&&distance<48:index<=1&&distance<38
     const {hit,pulse,glow}=moving
       ?gestures.animate(p,dt,t,false,0,0,0,0,0,reduced)
       :gestures.animate(p,dt,t,menu,run,tilt,walk,spin,air,reduced)
@@ -135,9 +136,10 @@ function pilot(asset,enemy){
   return {...rig,step,reset,asset,enemy,seat:-1}
 }
 
-export function formation(scene,assets){
+export function formation(scene,assets,options=null){
   // Bounded pool of compiled full skeletal rigs. Distant or overflow visible
   // pilots share a single instanced proxy draw call instead of building 100 rigs.
+  const coarseMobile=!!options?.coarseMobile
   const pool=[]
   const bySeat=new Map()
   const proxies=distantProxies(scene)
@@ -238,7 +240,7 @@ export function formation(scene,assets){
         proxies.push(p,enemy)
         continue
       }
-      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf)
+      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile)
     }
     proxies.end()
   }

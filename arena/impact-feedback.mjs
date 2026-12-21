@@ -354,6 +354,18 @@ export function damageNumber(g, row, x, y, t, reduced) {
   g.restore()
 }
 
+const _calloutWidthCache = new Map()
+const _killNameWidthCache = new Map()
+function cachedWidth(g, cache, key, fallback) {
+  let w = cache.get(key)
+  if (w === undefined) {
+    w = g.measureText ? g.measureText(key).width : fallback
+    if (cache.size >= 64) cache.clear()
+    cache.set(key, w)
+  }
+  return w
+}
+
 export function killConfirm(g, kills, y, t, zh, reduced) {
   if (!kills.length) return
   g.save()
@@ -364,7 +376,7 @@ export function killConfirm(g, kills, y, t, zh, reduced) {
   g.globalAlpha = clamp((time.kill - age) * 3.8)
   g.font = '700 16px Drive, "PingFang HK", sans-serif'
   const count = chain > 1 ? 26 : 0
-  const textW = Math.min(130, g.measureText(name).width) + 58 + count
+  const textW = Math.min(130, cachedWidth(g, _killNameWidthCache, name, name.length * 8)) + 58 + count
   const half = textW / 2 + 26
   const left = -textW / 2
   const scrim = g.createLinearGradient(-half, 0, half, 0)
@@ -382,12 +394,15 @@ export function killConfirm(g, kills, y, t, zh, reduced) {
   g.fillStyle = underline
   g.fillRect(-half * 0.72, top + 13, half * 1.44, 1.5)
 
-  g.shadowColor = 'rgba(2,10,20,0.8)'
-  g.shadowBlur = 7
   g.textAlign = 'left'
-  g.fillStyle = '#ff9685'
   const koCode = typeof zh === 'string' ? (normalizeLocale(zh) || 'en') : (zh ? 'zh-HK' : 'en')
-  g.fillText(translate('KO', '擊破', koCode), left + 6, top + .5, 36)
+  const koLabel = translate('KO', '擊破', koCode)
+  g.fillStyle = 'rgba(2,10,20,0.82)'
+  g.fillText(koLabel, left + 6, top + 1.5, 36)
+  if (count) g.fillText('×' + chain, left + 46, top + 1.5, 22)
+  g.fillText(name, left + 48 + count, top + 1.5, 130)
+  g.fillStyle = '#ff9685'
+  g.fillText(koLabel, left + 6, top + .5, 36)
   if (count) {
     g.fillStyle = amber
     g.fillText('×' + chain, left + 46, top + .5, 22)
@@ -416,7 +431,7 @@ export function drawCallouts(g, callouts, y, t, lang, reduced) {
   g.globalAlpha = alpha
   g.translate(0, y - slide)
   g.font = 'italic 900 13.5px Drive, "PingFang HK", sans-serif'
-  const w = Math.max(108, (g.measureText?.(label)?.width ?? label.length * 8) + 34)
+  const w = Math.max(108, cachedWidth(g, _calloutWidthCache, label, label.length * 8) + 34)
   const half = w / 2
   const scrim = g.createLinearGradient(-half, 0, half, 0)
   scrim.addColorStop(0, 'rgba(6,16,26,0)')
@@ -433,8 +448,8 @@ export function drawCallouts(g, callouts, y, t, lang, reduced) {
   g.fillRect(-half * 0.7, 11, w * 0.7, 1.4)
   g.textAlign = 'center'
   g.textBaseline = 'middle'
-  g.shadowColor = 'rgba(2,10,20,0.85)'
-  g.shadowBlur = 6
+  g.fillStyle = 'rgba(2,10,20,0.85)'
+  g.fillText(label, 0, 1, w - 16)
   g.fillStyle = color
   g.fillText(label, 0, 0, w - 16)
   g.restore()

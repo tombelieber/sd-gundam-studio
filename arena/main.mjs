@@ -1515,13 +1515,6 @@ function battle(dt,rawFrameMs=dt*1000){
   setCombat2Frame(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
-  if(game.camera?.isPerspectiveCamera&&!opts.reduced&&!(game.scope?.open>0.1)){
-    const ultPunch=me.ultWavesLeft>0?4.5:me.ultWindup>0?2.5:0
-    if(ultPunch>0&&game.camera.fov){
-      game.camera.fov=Math.min(100,game.camera.fov+ultPunch)
-      game.camera.updateProjectionMatrix()
-    }
-  }
   controls.aimScale=game.scope?.sensitivityScale??1
   controls.setViewState?.({
     cockpit:game.cockpit,
@@ -1781,7 +1774,6 @@ async function init(){
   if(bar)bar.value=100
   requestAnimationFrame(()=>{
     if(contextLost)return
-    perfBudget?.prewarmScene(game.scene,game.camera)
     preparePrograms(game.renderer,()=>!session,window,4000)
     const prewarm=()=>{if(!contextLost&&!session)game?.prepareFlightAsync?.()}
     if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(prewarm,{timeout:2000})

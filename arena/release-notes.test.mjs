@@ -178,14 +178,27 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.21 is the sole featured LATEST release and v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-staged-mode-shift-thrusters-wol')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.21')
+test('v1.22 is the sole featured LATEST release and v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-perf-overhaul-zero-freeze-batching')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.22')
+  assert.equal(RELEASE_NOTES[0].category, 'performance')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV121 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV122 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV122, /zero-freeze|60–120 FPS/i)
+  assert.match(enV122, /Wings of Light/i)
+  assert.match(enV122, /mobile/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-perf-overhaul-zero-freeze-batching'].length, 2)
+
+  const v121 = RELEASE_NOTES.find(r => r.id === '2026-12-21-staged-mode-shift-thrusters-wol')
+  assert.ok(v121)
+  assert.equal(v121.version, 'v1.21')
+  assert.equal(v121.featured, false)
+  assert.notEqual(v121.badge.en, 'LATEST')
+
+  const enV121 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-staged-mode-shift-thrusters-wol')).join(' ')
   assert.match(enV121, /rail/i)
   assert.match(enV121, /thruster/i)
   assert.match(enV121, /Wings of Light/i)

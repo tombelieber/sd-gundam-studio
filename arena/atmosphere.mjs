@@ -144,7 +144,7 @@ export function atmosphere(scene,texture,renderer,volume){
       lastShadowTarget.set(Infinity,Infinity,Infinity)
     }
     if(renderer?.shadowMap){
-      renderer.shadowMap.autoUpdate=next===2
+      renderer.shadowMap.autoUpdate=false
       renderer.shadowMap.needsUpdate=true
     }
     banks.setQuality(next)
@@ -197,7 +197,7 @@ export function atmosphere(scene,texture,renderer,volume){
     sun.position.copy(target).addScaledVector(dir,142)
     sun.target.position.copy(target)
     sun.target.updateMatrixWorld()
-    if(renderer?.shadowMap&&quality<2){
+    if(renderer?.shadowMap){
       shadowFrame++
       if(quality===0){
         // Render shadow map once in hangar / once on mode switch; skip continuous re-renders in q=0 flight.
@@ -207,9 +207,9 @@ export function atmosphere(scene,texture,renderer,volume){
           lastShadowTarget.copy(target)
         }
       }else{
-        const moveLimit=menu?4:144
+        const moveLimit=menu?2:quality===2?4:144
         const moved=target.distanceToSquared(lastShadowTarget)>moveLimit
-        const cadence=menu?2:6
+        const cadence=menu?2:quality===2?3:6
         if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
           renderer.shadowMap.needsUpdate=true
           shadowMenu=menu

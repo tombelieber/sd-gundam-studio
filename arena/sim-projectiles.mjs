@@ -69,7 +69,36 @@ export function clearOwnerEntities(state, ownerId) {
   syncPublicArrays(state)
 }
 
-function distToSegmentSq(px, py, pz, ax, ay, az, bx, by, bz) {
+const _prev = { x: 0, y: 0, z: 0 }
+const _end = { x: 0, y: 0, z: 0 }
+const _podHitEnd = { x: 0, y: 0, z: 0 }
+const _hitAt = { x: 0, y: 0, z: 0 }
+const _podOrigin = { x: 0, y: 0, z: 0 }
+const _tc = { x: 0, y: 0, z: 0 }
+const _qc = { x: 0, y: 0, z: 0 }
+const _near = { x: 0, y: 0, z: 0 }
+let _segT = 0
+
+function centerInto(out, p) {
+  out.x = p.x
+  out.y = p.y + 1.6
+  out.z = p.z
+  return out
+}
+
+function attachHiddenPodMeta(pod, targetObj, cycleTracker = null) {
+  Object.defineProperty(pod, 'targetObj', {
+    value: targetObj, writable: true, enumerable: false, configurable: true
+  })
+  if (cycleTracker) {
+    Object.defineProperty(pod, 'cycleTracker', {
+      value: cycleTracker, writable: true, enumerable: false, configurable: true
+    })
+  }
+  return pod
+}
+
+function distToSegmentSqFast(px, py, pz, ax, ay, az, bx, by, bz) {
   const abx = bx - ax, aby = by - ay, abz = bz - az
   const lenSq = abx * abx + aby * aby + abz * abz
   let t = 0
@@ -78,10 +107,11 @@ function distToSegmentSq(px, py, pz, ax, ay, az, bx, by, bz) {
     if (t < 0) t = 0
     else if (t > 1) t = 1
   }
+  _segT = t
   const cx = ax + abx * t - px
   const cy = ay + aby * t - py
   const cz = az + abz * t - pz
-  return { d2: cx * cx + cy * cy + cz * cz, t }
+  return cx * cx + cy * cy + cz * cz
 }
 
 function normalize(x, y, z) {
@@ -172,12 +202,11 @@ export function spawnDragoonFollow(state, p, targets, spec) {
       remainForTarget--
     }
     const pos = followOffset(p, i)
-    const pod = {
+    const pod = attachHiddenPodMeta({
       id: nextEntityId(state),
       owner: p.id,
       team: p.team,
       target: q?.id ?? -1,
-      targetObj: q ?? null,
       targetDeaths: q?.deaths ?? 0,
       index: i,
       mode: 0,
@@ -197,7 +226,7 @@ export function spawnDragoonFollow(state, p, targets, spec) {
       origin: { ...pos },
       aimAt: q ? center(q) : fallbackAim,
       angle: (i / DRAGOON_COUNT) * Math.PI * 2
-    }
+    }, q ?? null)
     pods.push(pod)
     emit(state, 'podFire', p, q?.id ?? -1, { x: pos.x, y: pos.y, z: pos.z }, { weapon: 6, hand: i, combo: 0 })
     assigned++
@@ -222,17 +251,15 @@ export function spawnDragoonSwarm(state, p, target) {
     const x = tCenter.x + Math.cos(angle) * DRAGOON_SWARM_RADIUS
     const y = tCenter.y + Math.sin(angle * 2) * 1.1
     const z = tCenter.z + Math.sin(angle) * DRAGOON_SWARM_RADIUS
-    const pod = {
+    const pod = attachHiddenPodMeta({
       id: nextEntityId(state),
       owner: p.id,
       team: p.team,
       target: target.id,
-      targetObj: target,
       targetDeaths: target.deaths ?? 0,
       index: i,
       mode: 1,
       cycleToken,
-      cycleTracker,
       x,
       y,
       z,
@@ -248,7 +275,7 @@ export function spawnDragoonSwarm(state, p, target) {
       angle,
       orbitSpeed: 2.35 + (i % 2) * 0.25,
       elevPhase: i * 0.785
-    }
+    }, target, cycleTracker)
     pods.push(pod)
   }
   state[POD_SYM] = pods
@@ -261,17 +288,23 @@ export function damagePodsAlongSegment(state, attacker, from, to, damage, radius
   const pods = state[POD_SYM]
   if (!pods?.length || !attacker) return 0
   let destroyed = 0
-  const keep = []
+  let w = 0
   let consumed = false
+  const r2 = radius * radius
+  const minX = Math.min(from.x, to.x) - radius, maxX = Math.max(from.x, to.x) + radius
+  const minY = Math.min(from.y, to.y) - radius, maxY = Math.max(from.y, to.y) + radius
+  const minZ = Math.min(from.z, to.z) - radius, maxZ = Math.max(from.z, to.z) + radius
+  const atkTeam = attacker.team
   for (let i = 0; i < pods.length; i++) {
     const pod = pods[i]
-    if (consumed || pod.team === attacker.team || pod.hp <= 0) {
-      keep.push(pod)
+    if (consumed || pod.team === atkTeam || pod.hp <= 0 ||
+        pod.x < minX || pod.x > maxX || pod.y < minY || pod.y > maxY || pod.z < minZ || pod.z > maxZ) {
+      pods[w++] = pod
       continue
     }
-    const { d2 } = distToSegmentSq(pod.x, pod.y, pod.z, from.x, from.y, from.z, to.x, to.y, to.z)
-    if (d2 > radius * radius) {
-      keep.push(pod)
+    const d2 = distToSegmentSqFast(pod.x, pod.y, pod.z, from.x, from.y, from.z, to.x, to.y, to.z)
+    if (d2 > r2) {
+      pods[w++] = pod
       continue
     }
     pod.hp -= damage
@@ -282,10 +315,12 @@ export function damagePodsAlongSegment(state, attacker, from, to, damage, radius
       emit(state, 'podBreak', attacker, pod.owner, { x: pod.x, y: pod.y, z: pod.z }, { weapon: 6, combo: reasonCode })
       continue
     }
-    keep.push(pod)
+    pods[w++] = pod
   }
-  state[POD_SYM] = keep
-  syncPublicArrays(state)
+  if (w !== pods.length) {
+    pods.length = w
+    syncPublicArrays(state)
+  }
   return destroyed
 }
 
@@ -293,17 +328,18 @@ export function damagePodsInRadius(state, attacker, origin, radius, damage, reas
   const pods = state[POD_SYM]
   if (!pods?.length || !attacker) return 0
   let destroyed = 0
-  const keep = []
+  let w = 0
   const r2 = radius * radius
+  const atkTeam = attacker.team
   for (let i = 0; i < pods.length; i++) {
     const pod = pods[i]
-    if (pod.team === attacker.team || pod.hp <= 0) {
-      keep.push(pod)
+    if (pod.team === atkTeam || pod.hp <= 0) {
+      pods[w++] = pod
       continue
     }
     const dx = pod.x - origin.x, dy = pod.y - origin.y, dz = pod.z - origin.z
     if (dx * dx + dy * dy + dz * dz > r2) {
-      keep.push(pod)
+      pods[w++] = pod
       continue
     }
     pod.hp -= damage
@@ -313,26 +349,28 @@ export function damagePodsInRadius(state, attacker, origin, radius, damage, reas
       emit(state, 'podBreak', attacker, pod.owner, { x: pod.x, y: pod.y, z: pod.z }, { weapon: 6, combo: reasonCode })
       continue
     }
-    keep.push(pod)
+    pods[w++] = pod
   }
-  state[POD_SYM] = keep
-  syncPublicArrays(state)
+  if (w !== pods.length) {
+    pods.length = w
+    syncPublicArrays(state)
+  }
   return destroyed
 }
 
 function addSplashStrikes(state, p, at, origin, weapon, power, excludeId, strikes) {
-  const near = {
-    x: at.x + (origin.x - at.x) * 0.001,
-    y: at.y + (origin.y - at.y) * 0.001,
-    z: at.z + (origin.z - at.z) * 0.001
-  }
-  for (const other of state.players) {
+  _near.x = at.x + (origin.x - at.x) * 0.001
+  _near.y = at.y + (origin.y - at.y) * 0.001
+  _near.z = at.z + (origin.z - at.z) * 0.001
+  const players = state.players
+  for (let i = 0; i < players.length; i++) {
+    const other = players[i]
     if (!other || other.vacant || other.id === excludeId || other.team === p.team || !other.hp || other.invuln) continue
-    const to = center(other)
+    const to = centerInto(_qc, other)
     const d = range(at, to)
     if (d >= 7) continue
     if (obstruction(origin, to, 0, state.damageChunks, state.airspace) < 1) continue
-    if (obstruction(near, to, 0, state.damageChunks, state.airspace) < 1) continue
+    if (obstruction(_near, to, 0, state.damageChunks, state.airspace) < 1) continue
     if (bodyBetween(state, origin, to)) continue
     strikes.push({ p, q: other, weapon, origin, power: Math.ceil(power * 0.7 * (1 - d / 7)) })
   }
@@ -341,43 +379,48 @@ function addSplashStrikes(state, p, at, origin, weapon, power, excludeId, strike
 export function stepProjectiles(state, dt, strikes, impacts) {
   const list = state[PROJ_SYM]
   if (!list?.length) return
-  const next = []
+  let w = 0
   const now = state.time
+  const players = state.players
+  const pods = state[POD_SYM]
+  const hasPods = Boolean(pods?.length)
   for (let i = 0; i < list.length; i++) {
     const proj = list[i]
-    const owner = state.players[proj.owner]
+    const owner = players[proj.owner]
     if (!owner || owner.vacant) continue
     proj.life += dt
     if (proj.life > proj.maxLife || proj.traveled >= proj.maxDist) continue
 
     // Homing update (only while Red-Lock tracking is active & target is not in Step-Cut).
     if (proj.tracking && proj.target >= 0) {
-      const target = state.players[proj.target]
+      const target = players[proj.target]
       if (!target || target.vacant || target.hp <= 0 || target.invuln || target.team === proj.team) {
         proj.tracking = false
         proj.target = -1
       } else if ((target.evadeUntil ?? 0) > now) {
         proj.tracking = false
         proj.target = -1
-        emit(state, 'evade', target, proj.owner, center(target), { weapon: proj.weapon })
+        emit(state, 'evade', target, proj.owner, centerInto(_tc, target), { weapon: proj.weapon })
       } else {
-        const tc = center(target)
-        const desired = normalize(tc.x - proj.x, tc.y - proj.y, tc.z - proj.z)
-        const cur = normalize(proj.vx, proj.vy, proj.vz)
+        const tc = centerInto(_tc, target)
+        let dx = tc.x - proj.x, dy = tc.y - proj.y, dz = tc.z - proj.z
+        const dl = Math.hypot(dx, dy, dz)
+        if (dl < 1e-6) { dx = 0; dy = 0; dz = -1 } else { dx /= dl; dy /= dl; dz /= dl }
+        let cx = proj.vx, cy = proj.vy, cz = proj.vz
+        const cl = Math.hypot(cx, cy, cz)
+        if (cl < 1e-6) { cx = 0; cy = 0; cz = -1 } else { cx /= cl; cy /= cl; cz /= cl }
         const blend = Math.min(1, TURN_RATE_HOMING * dt)
-        const nd = normalize(
-          cur.x + (desired.x - cur.x) * blend,
-          cur.y + (desired.y - cur.y) * blend,
-          cur.z + (desired.z - cur.z) * blend
-        )
-        proj.vx = nd.x * proj.speed
-        proj.vy = nd.y * proj.speed
-        proj.vz = nd.z * proj.speed
+        let nx = cx + (dx - cx) * blend, ny = cy + (dy - cy) * blend, nz = cz + (dz - cz) * blend
+        const nl = Math.hypot(nx, ny, nz)
+        if (nl < 1e-6) { nx = 0; ny = 0; nz = -1 } else { nx /= nl; ny /= nl; nz /= nl }
+        proj.vx = nx * proj.speed
+        proj.vy = ny * proj.speed
+        proj.vz = nz * proj.speed
       }
     }
 
-    const prev = { x: proj.x, y: proj.y, z: proj.z }
-    proj.px = prev.x; proj.py = prev.y; proj.pz = prev.z
+    _prev.x = proj.x; _prev.y = proj.y; _prev.z = proj.z
+    proj.px = _prev.x; proj.py = _prev.y; proj.pz = _prev.z
     const rawStepX = proj.vx * dt, rawStepY = proj.vy * dt, rawStepZ = proj.vz * dt
     const rawSegLen = Math.hypot(rawStepX, rawStepY, rawStepZ)
     const remain = proj.maxDist - proj.traveled
@@ -385,46 +428,54 @@ export function stepProjectiles(state, dt, strikes, impacts) {
     const clip = rawSegLen > remain ? remain / rawSegLen : 1
     const stepX = rawStepX * clip, stepY = rawStepY * clip, stepZ = rawStepZ * clip
     const segLen = rawSegLen * clip
-    const end = { x: prev.x + stepX, y: prev.y + stepY, z: prev.z + stepZ }
+    _end.x = _prev.x + stepX; _end.y = _prev.y + stepY; _end.z = _prev.z + stepZ
 
     // 1. World obstacle / structure / prop swept check.
-    const obsT = obstruction(prev, end, 0, state.damageChunks, state.airspace)
-    const bodyHit = bodyBetween(state, prev, end, now)
+    const obsT = obstruction(_prev, _end, 0, state.damageChunks, state.airspace)
+    const bodyHit = bodyBetween(state, _prev, _end, now)
     let worldT = obsT < 1 ? obsT : Infinity
     if (bodyHit && bodyHit.t < worldT) worldT = bodyHit.t
 
-    // 2. Check enemy pilot collision along swept segment (generous hurtbox magnetism).
+    // 2. Check enemy pilot collision along swept segment with AABB pre-filter.
     const hitRadius = proj.aimAssist ? AIM_ASSIST_HIT_RADIUS : PILOT_HIT_RADIUS
     const hitRadiusSq = hitRadius * hitRadius
+    const minX = Math.min(_prev.x, _end.x) - hitRadius, maxX = Math.max(_prev.x, _end.x) + hitRadius
+    const minY = Math.min(_prev.y, _end.y) - hitRadius, maxY = Math.max(_prev.y, _end.y) + hitRadius
+    const minZ = Math.min(_prev.z, _end.z) - hitRadius, maxZ = Math.max(_prev.z, _end.z) + hitRadius
     let hitPilot = null
     let bestPilotT = worldT
-    for (const q of state.players) {
-      if (!q || q.vacant || q.team === proj.team || q.hp <= 0 || q.invuln) continue
-      const qc = center(q)
-      const { d2, t } = distToSegmentSq(qc.x, qc.y, qc.z, prev.x, prev.y, prev.z, end.x, end.y, end.z)
-      if (d2 <= hitRadiusSq && t < bestPilotT) {
-        bestPilotT = t
+    const projTeam = proj.team
+    for (let j = 0; j < players.length; j++) {
+      const q = players[j]
+      if (!q || q.vacant || q.team === projTeam || q.hp <= 0 || q.invuln) continue
+      const qy = q.y + 1.6
+      if (q.x < minX || q.x > maxX || qy < minY || qy > maxY || q.z < minZ || q.z > maxZ) continue
+      const d2 = distToSegmentSqFast(q.x, qy, q.z, _prev.x, _prev.y, _prev.z, _end.x, _end.y, _end.z)
+      if (d2 <= hitRadiusSq && _segT < bestPilotT) {
+        bestPilotT = _segT
         hitPilot = q
       }
     }
 
     // 3. Check enemy DRAGOON pod shoot-down before reaching target.
-    if (state[POD_SYM]?.length) {
-      const podHitEnd = hitPilot
-        ? { x: prev.x + stepX * bestPilotT, y: prev.y + stepY * bestPilotT, z: prev.z + stepZ * bestPilotT }
-        : worldT < 1
-          ? { x: prev.x + stepX * worldT, y: prev.y + stepY * worldT, z: prev.z + stepZ * worldT }
-          : end
-      const broke = damagePodsAlongSegment(state, owner, prev, podHitEnd, proj.power, DRAGOON_POD_HIT_RADIUS, 0, true)
+    if (hasPods && state[POD_SYM].length) {
+      let podTargetEnd = _end
+      if (hitPilot) {
+        _podHitEnd.x = _prev.x + stepX * bestPilotT
+        _podHitEnd.y = _prev.y + stepY * bestPilotT
+        _podHitEnd.z = _prev.z + stepZ * bestPilotT
+        podTargetEnd = _podHitEnd
+      } else if (worldT < 1) {
+        _podHitEnd.x = _prev.x + stepX * worldT
+        _podHitEnd.y = _prev.y + stepY * worldT
+        _podHitEnd.z = _prev.z + stepZ * worldT
+        podTargetEnd = _podHitEnd
+      }
+      const broke = damagePodsAlongSegment(state, owner, _prev, podTargetEnd, proj.power, DRAGOON_POD_HIT_RADIUS, 0, true)
       if (broke > 0) continue
     }
 
     if (hitPilot) {
-      const hitAt = {
-        x: prev.x + stepX * bestPilotT,
-        y: prev.y + stepY * bestPilotT,
-        z: prev.z + stepZ * bestPilotT
-      }
       strikes.push({
         p: owner,
         q: hitPilot,
@@ -433,40 +484,51 @@ export function stepProjectiles(state, dt, strikes, impacts) {
         origin: proj.origin,
         push: proj.push
       })
-      if (proj.splash) addSplashStrikes(state, owner, hitAt, proj.origin, proj.weapon, proj.power, hitPilot.id, strikes)
+      if (proj.splash) {
+        _hitAt.x = _prev.x + stepX * bestPilotT
+        _hitAt.y = _prev.y + stepY * bestPilotT
+        _hitAt.z = _prev.z + stepZ * bestPilotT
+        addSplashStrikes(state, owner, _hitAt, proj.origin, proj.weapon, proj.power, hitPilot.id, strikes)
+      }
       continue
     }
 
     if (worldT < 1) {
-      const hitAt = {
-        x: prev.x + stepX * worldT,
-        y: prev.y + stepY * worldT,
-        z: prev.z + stepZ * worldT
+      contact(state, impacts, owner, proj.weapon,
+        { x: _prev.x, y: _prev.y, z: _prev.z },
+        { x: _end.x, y: _end.y, z: _end.z },
+        1, 1, false)
+      if (proj.splash) {
+        _hitAt.x = _prev.x + stepX * worldT
+        _hitAt.y = _prev.y + stepY * worldT
+        _hitAt.z = _prev.z + stepZ * worldT
+        addSplashStrikes(state, owner, _hitAt, proj.origin, proj.weapon, proj.power, -1, strikes)
       }
-      contact(state, impacts, owner, proj.weapon, prev, end, 1, 1, false)
-      if (proj.splash) addSplashStrikes(state, owner, hitAt, proj.origin, proj.weapon, proj.power, -1, strikes)
       continue
     }
 
-    proj.x = end.x
-    proj.y = end.y
-    proj.z = end.z
+    proj.x = _end.x
+    proj.y = _end.y
+    proj.z = _end.z
     proj.traveled += segLen
-    next.push(proj)
+    list[w++] = proj
   }
-  state[PROJ_SYM] = next
-  syncPublicArrays(state)
+  if (w !== list.length) {
+    list.length = w
+    syncPublicArrays(state)
+  }
 }
 
 export function stepDragoonPods(state, dt, strikes, impacts) {
   const pods = state[POD_SYM]
   if (!pods?.length) return
+  let w = 0
   const now = state.time
-  const next = []
+  const players = state.players
   for (let i = 0; i < pods.length; i++) {
     const pod = pods[i]
     if (pod.hp <= 0 || now >= pod.expiresAt) continue
-    const owner = state.players[pod.owner]
+    const owner = players[pod.owner]
     if (!owner || owner.vacant || owner.hp <= 0) continue
 
     if (pod.mode === 0) {
@@ -476,10 +538,10 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
       pod.x = desired.x; pod.y = desired.y; pod.z = desired.z
       if (!pod.fired && now >= pod.nextFireAt - 1e-8) {
         pod.fired = true
-        const q = pod.target >= 0 ? state.players[pod.target] : null
+        const q = pod.target >= 0 ? players[pod.target] : null
         const podOrigin = { x: pod.x, y: pod.y, z: pod.z }
         if (q && q === pod.targetObj && q.deaths === pod.targetDeaths && !q.vacant && q.hp > 0 && !q.invuln && q.team !== pod.team) {
-          const qc = center(q)
+          const qc = { x: q.x, y: q.y + 1.6, z: q.z }
           if (obstruction(podOrigin, qc, 0, state.damageChunks, state.airspace) >= 1) {
             if (!contact(state, impacts, owner, 6, podOrigin, qc, pod.power / 144, 1, true)) {
               strikes.push({ p: owner, q, power: pod.power, weapon: 6, origin: podOrigin })
@@ -491,31 +553,42 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
           contact(state, impacts, owner, 6, podOrigin, pod.aimAt, pod.power / 144)
         }
       }
-      next.push(pod)
+      pods[w++] = pod
       continue
     }
 
     // Mode 2: Lock-On Swarm ("蒼蠅模式") — orbit target at ~3.8u radius for 5.5s.
-    const target = state.players[pod.target]
+    const target = players[pod.target]
     if (!target || target !== pod.targetObj || target.deaths !== pod.targetDeaths || target.vacant || target.hp <= 0) continue
 
-    const tc = center(target)
-    const prev = { x: pod.x, y: pod.y, z: pod.z }
-    pod.px = prev.x; pod.py = prev.y; pod.pz = prev.z
+    const tc = centerInto(_tc, target)
+    _prev.x = pod.x; _prev.y = pod.y; _prev.z = pod.z
+    pod.px = _prev.x; pod.py = _prev.y; pod.pz = _prev.z
     pod.angle += pod.orbitSpeed * dt
     const nx = tc.x + Math.cos(pod.angle) * DRAGOON_SWARM_RADIUS
     const ny = tc.y + Math.sin(pod.angle * 1.7 + pod.elevPhase) * 1.15
     const nz = tc.z + Math.sin(pod.angle) * DRAGOON_SWARM_RADIUS
-    const end = { x: nx, y: ny, z: nz }
+    _end.x = nx; _end.y = ny; _end.z = nz
 
     // MANDATORY: Building / structure / bridge self-destruct!
-    const obs = obstruction(prev, end, 0.25, state.damageChunks, state.airspace)
-    const surf = obs >= 1 ? surfaceContact(state, prev, end, now) : null
-    const roofY = floorAt(nx, nz, 0.35, state.damageChunks, ny, 0.8, state.airspace)
-    if (obs < 1 || surf || roofY > ny + 0.05) {
-      const hitAt = surf ? { x: surf.x, y: surf.y, z: surf.z } : end
+    // Short-circuit before surfaceContact / floorAt and pass knownObs to eliminate
+    // the redundant second obstruction() raycast inside surfaceContact().
+    const obs = obstruction(_prev, _end, 0.25, state.damageChunks, state.airspace)
+    if (obs < 1) {
       pod.hp = 0
-      emit(state, 'podBreak', owner, target.id, hitAt, { weapon: 6, combo: 2 })
+      emit(state, 'podBreak', owner, target.id, { x: nx, y: ny, z: nz }, { weapon: 6, combo: 2 })
+      continue
+    }
+    const surf = surfaceContact(state, _prev, _end, now, obs)
+    if (surf) {
+      pod.hp = 0
+      emit(state, 'podBreak', owner, target.id, { x: surf.x, y: surf.y, z: surf.z }, { weapon: 6, combo: 2 })
+      continue
+    }
+    const roofY = floorAt(nx, nz, 0.35, state.damageChunks, ny, 0.8, state.airspace)
+    if (roofY > ny + 0.05) {
+      pod.hp = 0
+      emit(state, 'podBreak', owner, target.id, { x: nx, y: ny, z: nz }, { weapon: 6, combo: 2 })
       continue
     }
 
@@ -541,8 +614,10 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
       }
     }
 
-    next.push(pod)
+    pods[w++] = pod
   }
-  state[POD_SYM] = next
-  syncPublicArrays(state)
+  if (w !== pods.length) {
+    pods.length = w
+    syncPublicArrays(state)
+  }
 }

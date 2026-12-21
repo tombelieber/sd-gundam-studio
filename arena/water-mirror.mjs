@@ -72,11 +72,14 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     return true
   }
 
-  function hide(node) {
+  function walkVisible(node) {
+    if (!node.visible) return
     if (node.userData.noReflection) {
       node.visible = false
       hidden.push(node)
-    } else if (node.isMesh && node.userData.reflectionGeometry &&
+      return
+    }
+    if (node.isMesh && node.userData.reflectionGeometry &&
         (node.geometry.index?.count ?? Infinity) > (node.userData.reflectionGeometry.index?.count ?? 0)) {
       // The full pilot has hundreds of thousands of triangles. Reuse the
       // matching pose with the distant index buffer at reflection resolution.
@@ -86,6 +89,12 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       // On a cold start a sampler2DShadow cannot read the default fallback
       // texture. Let the primary render allocate the first depth map.
       waitingForShadows = true
+    }
+    const children = node.children
+    if (!children) return
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!child.isBone) walkVisible(child)
     }
   }
 
@@ -98,11 +107,15 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     const autoUpdate = shadows.autoUpdate, needsUpdate = shadows.needsUpdate
     try {
       waitingForShadows = false
-      scene.traverseVisible(hide)
+      walkVisible(scene)
       if (shadows.enabled && waitingForShadows) return false
       renderer.xr.enabled = false
       shadows.autoUpdate = false
       shadows.needsUpdate = false
+      if (reproject && useMipmaps) {
+        // Avoid mip-pyramid blit cost on pressure frames (stale mips stay valid).
+        target.texture.generateMipmaps = emaFrameMs < 26
+      }
       renderer.setRenderTarget(target)
       renderer.state.buffers.depth.setMask(true)
       if (!renderer.autoClear) renderer.clear()

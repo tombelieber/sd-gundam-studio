@@ -20,36 +20,25 @@ export function traceRoundRect(g,x,y,w,h,r=10){
   }
   g.closePath()
 }
-// 2026 iOS Liquid Glass surface: translucent smoked fill + Fresnel top sheen + specular rim.
+// 2026 iOS Liquid Glass surface: translucent smoked fill + Fresnel top rim.
+// Zero clip() / nested save() / per-frame LinearGradient churn for 120 Hz HUD speed.
 export function glass(g,x,y,w,h,r=10,fill=null,rim='rgba(255,255,255,0.18)',sheen=true){
   if(w<=0||h<=0)return
   if(g.save)g.save()
   traceRoundRect(g,x,y,w,h,r)
-  if(fill){
-    g.fillStyle=fill
-  }else if(g.createLinearGradient){
-    const grad=g.createLinearGradient(x,y,x,y+h)
-    grad.addColorStop(0,'rgba(14,34,54,0.44)')
-    grad.addColorStop(1,'rgba(5,15,26,0.32)')
-    g.fillStyle=grad
-  }else{
-    g.fillStyle='rgba(8,22,36,0.42)'
-  }
+  g.fillStyle=fill||'rgba(7,20,34,0.52)'
   g.fill()
-  if(sheen&&g.createLinearGradient&&g.clip&&g.fillRect){
-    g.save()
-    traceRoundRect(g,x,y,w,h,r)
-    g.clip()
-    const light=g.createLinearGradient(x,y,x,y+h*0.42)
-    light.addColorStop(0,'rgba(255,255,255,0.14)')
-    light.addColorStop(1,'rgba(255,255,255,0)')
-    g.fillStyle=light
-    g.fillRect(x,y,w,h*0.42)
-    g.restore()
-  }
   if(rim&&g.stroke){
-    traceRoundRect(g,x+0.5,y+0.5,w-1,h-1,Math.max(0,r-0.5))
     g.strokeStyle=rim
+    g.lineWidth=1
+    g.stroke()
+  }
+  if(sheen&&h>=12&&g.beginPath&&g.stroke){
+    const inset=Math.max(4,Math.min(r*0.72,w*0.22))
+    g.beginPath()
+    g.moveTo(x+inset,y+1.25)
+    g.lineTo(x+w-inset,y+1.25)
+    g.strokeStyle='rgba(255,255,255,0.22)'
     g.lineWidth=1
     g.stroke()
   }
@@ -66,15 +55,18 @@ export function hairBar(g,x,y,w,h,frac,color,track='rgba(255,255,255,0.15)',glow
   const f=Math.max(0,Math.min(1,frac))
   const fw=w*f
   if(fw<=0.5)return
-  if(g.save&&glow){
-    g.save()
-    g.shadowColor=color
-    g.shadowBlur=8
+  const bw=Math.max(h,Math.min(w,fw))
+  traceRoundRect(g,x,y,bw,h,r)
+  if(glow&&g.stroke){
+    const prevAlpha=g.globalAlpha
+    g.globalAlpha=prevAlpha*0.32
+    g.strokeStyle=color
+    g.lineWidth=3
+    g.stroke()
+    g.globalAlpha=prevAlpha
   }
-  traceRoundRect(g,x,y,Math.max(h,Math.min(w,fw)),h,r)
   g.fillStyle=color
   g.fill()
-  if(g.restore&&glow)g.restore()
 }
 export function plate(g,x,y,w,h,c,k=5){
   if(w<=0)return
@@ -88,18 +80,10 @@ export function fontStyle(n,heavy=false){
   return (heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", sans-serif'
 }
 export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
-  if(g.save){
-    g.save()
-    g.shadowColor='rgba(2,10,20,0.72)'
-    g.shadowBlur=6
-    g.shadowOffsetX=0
-    g.shadowOffsetY=1
-  }
   g.textAlign=align
-  g.fillStyle=c
   g.font=fontStyle(n,heavy)
+  g.fillStyle=c
   g.fillText(s,x,y,max)
-  if(g.restore)g.restore()
 }
 
 function clashStrip(g, state, self, zh) {

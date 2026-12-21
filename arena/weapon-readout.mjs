@@ -88,21 +88,23 @@ function status(p, id, zh) {
   return String(p.ammo)
 }
 
-// Modernized translucent Liquid Glass weapon capsule (replaces opaque skewed plate).
+// Modernized translucent Liquid Glass weapon capsule (zero shadowBlur for 120 Hz).
 function skewCard(g, x, y, w, h, _slant, fill, stroke, lineWidth = 1.2, glow = null) {
   if (!g.beginPath) return
-  g.save()
-  if (glow) {
-    g.shadowColor = glow
-    g.shadowBlur = 12
-  }
   glass(g, x, y, w, h, 11, fill || null, stroke || 'rgba(255,255,255,0.22)', true)
+  if (glow && g.stroke) {
+    const prevAlpha = g.globalAlpha
+    g.globalAlpha = prevAlpha * 0.28
+    g.strokeStyle = glow
+    g.lineWidth = 4
+    g.stroke()
+    g.globalAlpha = prevAlpha
+  }
   if (stroke && lineWidth > 1.4 && g.stroke) {
     g.strokeStyle = stroke
     g.lineWidth = lineWidth - 0.5
     g.stroke()
   }
-  g.restore()
 }
 
 function keyCap(g, cx, cy, label, active = false) {
@@ -145,18 +147,20 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
   g.stroke()
 
   if (pct > 0) {
-    g.save()
-    if (ready) {
-      g.shadowColor = blue
-      g.shadowBlur = 14
-    }
     g.beginPath()
     g.arc(0, 0, r - 2, start, end)
+    g.lineCap = 'round'
+    if (ready) {
+      const prevAlpha = g.globalAlpha
+      g.globalAlpha = prevAlpha * 0.26
+      g.strokeStyle = blue
+      g.lineWidth = 10
+      g.stroke()
+      g.globalAlpha = prevAlpha
+    }
     g.strokeStyle = ready ? blue : 'rgba(93,232,255,0.82)'
     g.lineWidth = 5
-    g.lineCap = 'round'
     g.stroke()
-    g.restore()
   }
 
   // Inner gold accent ring when ready

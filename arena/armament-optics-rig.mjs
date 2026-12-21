@@ -1,6 +1,6 @@
 import * as T from 'three'
 import fan from '../fans.json' with {type:'json'}
-import { radiators } from '../photons.js'
+import { radiatorBatch } from '../photons.js'
 import { ribbons } from '../stage/ribbons.js'
 import { applyMotion } from './articulation.mjs'
 import { lightRig } from './armament-optics-material.mjs'
@@ -9,48 +9,37 @@ import { sightMask } from './armament-sight.mjs'
 // The stage attaches four optical layers to each Veil hinge. Retain the
 // meshes between respawns and copy the live matrices. The effects need no
 // second skinned model, materials, layer switch on the main camera or GLB.
-function vanes(scene,groupName='Pilot light'){
+// Batched Wings of Light radiator slot: packs all 8 real Blender Veil0..3.L/R
+// layers into 2 InstancedMeshes (+ optional merged stardust & fragments).
+function vanes(scene,groupName='Pilot light',{lowLod=false,includeParticles=true}={}){
   const rig=lightRig(scene,groupName)
   const wings=[]
   for(const side of [-1,1]){
     for(let i=0;i<4;i++){
       const name='Veil'+i+(side>0?'.L':'.R')
-      wings.push({name,side,i,veil:new T.Group()})
+      wings.push({name,side,i})
     }
   }
-  const lamps=radiators(wings,new T.PerspectiveCamera())
-  for(const wing of wings){
-    for(const layer of wing.effects){
-      rig.group.add(layer)
-      layer.matrixAutoUpdate=false
-      layer.visible=false
-    }
-  }
+  const lamps=radiatorBatch(wings,new T.PerspectiveCamera(),{lowLod,includeParticles})
+  for(const layer of lamps.meshes)rig.group.add(layer)
   rig.connect()
   const sight=sightMask()
-  for(const {effects} of wings){
-    // Attach sightMask to ALL layers (0 sheet, 1 spine, 2 stardust, 3 fragments)
-    // so Wings of Light never obscure the reticle in any view.
-    for(const layer of effects){
-      if(layer?.material?.uniforms)sight.attach(layer.material)
-    }
+  // Attach sightMask to ALL layers (sheet, spine, stardust, fragments)
+  // so Wings of Light never obscure the reticle in any view.
+  for(const layer of lamps.meshes){
+    if(layer?.material?.uniforms)sight.attach(layer.material)
   }
-  function clear(){lamps.sample(0,0,0,false)}
+  function clear(){lamps.clear()}
   function show(nodes,time,shock,quiet,aimed,aspect){
     sight.update(time,aimed,aspect)
-    for(const wing of wings)wing.veil.scale.x=nodes[wing.name]?.scale.x??0
-    lamps.sample(time,1,quiet?0:shock)
+    lamps.sample(time,nodes,quiet?0:shock,true,quiet)
     rig.gain.value=quiet?.65:.986
-    for(const wing of wings){
-      if(!wing.effects[0].visible)continue
-      const matrix=nodes[wing.name].matrixWorld
-      for(const [i,layer] of wing.effects.entries()){
-        if(quiet&&i>1)layer.visible=false
-        else layer.matrix.copy(matrix)
-      }
-    }
   }
-  return {show,clear,reset:sight.reset,dispose:rig.dispose}
+  function dispose(){
+    for(const layer of lamps.meshes)if(layer.isInstancedMesh)layer.dispose()
+    rig.dispose()
+  }
+  return {show,clear,reset:sight.reset,dispose}
 }
 
 // The gallery samples whole clips. A live battle only needs the previous
@@ -114,7 +103,7 @@ function seat(group,nodes,clip){
 }
 
 export function wingPool(scene,maxCount=4){
-  const slots=Array.from({length:maxCount},()=>vanes(scene,'Remote wing light'))
+  const slots=Array.from({length:maxCount},()=>vanes(scene,'Remote wing light',{lowLod:true,includeParticles:false}))
   let used=0
   function clear(){
     for(let i=0;i<slots.length;i++)slots[i].clear()
@@ -157,13 +146,14 @@ export function rigOptics(scene){
     if(cue.clip==='Corona')return .64*bell(1.297,.083)+.674*bell(2.475,.096)+.284*bell(3.025,.079)
     return 0
   }
-  function draw(pilot,time,quiet,cockpit,aimed,aspect){
+  function draw(pilot,time,quiet,cockpit,aimed,aspect,lowDetail=false){
     const nodes=pilot?.byName
     if(!pilot?.mesh.visible||!nodes?.['ZGMF-X20A']||cockpit){
       clear()
       return
     }
-    const budget=quiet||pilot.mesh.geometry===pilot.asset.lod[1]
+    const isHero=pilot.mesh.userData.isHero===true
+    const budget=quiet||lowDetail||(!isHero&&pilot.mesh.geometry===pilot.asset.lod[1])
     const cue=pilot.mesh.userData.cue
     const wolShock=pilot.mesh.userData.gear?.wol?.shock||0
     wings.show(nodes,time,Math.max(pressure(cue),wolShock),budget,aimed,aspect)

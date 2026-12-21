@@ -1,6 +1,6 @@
 import * as T from 'three'
 import fan from '../fans.json' with {type:'json'}
-import { palette } from '../stage/effects.js'
+import { batchedPalette } from '../stage/effects.js'
 import { lightRig } from './armament-optics-material.mjs'
 
 const ice=[.107,.649,1],white=[.78,.97,1.04],rose=[1,.067,.439],shield=[.444,.771,1]
@@ -11,14 +11,13 @@ const world=(out,node,x,y,z)=>out.set(x,y,z).applyMatrix4(node.matrixWorld)
 
 // Reuse the display's brush at the emitter body as well as the light at
 // the tip. Cold outlines stay on the carrier as its green beam travels.
-// Pre-allocate full glow/stroke pools before layer.connect() so R mode
-// shifts, DRAGOON rail launches, and Wings of Light flares cause 0 stalls.
+// Pre-allocate batched glow/stroke buffers (2 draw calls total) before
+// layer.connect() so R mode shifts, DRAGOON rail launches, and Wings of Light
+// flares cause 0 stalls and 0 runtime mesh allocations.
 export function edgeOptics(scene){
   const layer=lightRig(scene),eye=new T.PerspectiveCamera()
-  const brush=palette(layer.group,eye),a=new T.Vector3(),b=new T.Vector3(0,0,1)
+  const brush=batchedPalette(layer.group,eye,36,44),a=new T.Vector3(),b=new T.Vector3(0,0,1)
   eye.position.x=1
-  for(let i=0;i<36;i++)brush.glow(a,1,ice,1,0)
-  for(let i=0;i<44;i++)brush.stroke(a,b,.1,ice,1,0)
   layer.connect()
   brush.clear()
   function draw(camera,pilot,me,time,scale,quiet){
@@ -39,6 +38,7 @@ export function edgeOptics(scene){
           brush.glow(a,1.46*scale,shield,.274,clock,x*.32)
         }
       }
+      brush.flush()
       return
     }
     const auroraK=cue?.clip==='Aurora'?gate(clock,1.12,1.41,4.487,4.869):0
@@ -109,6 +109,7 @@ export function edgeOptics(scene){
         }
       }
     }
+    brush.flush()
   }
   return {draw,clear:brush.clear,dispose:layer.dispose}
 }

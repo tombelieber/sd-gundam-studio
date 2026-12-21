@@ -11,13 +11,16 @@ import {bubbles,capillaries,edgeDistance} from './water-textures.mjs'
 // A single grid covering the horizon with vertex density concentrated where
 // displacements, wakes and rain rings are visible from a low chase camera.
 const spacing = 3/16
-function seaGrid() {
-  const geometry = new PlaneGeometry(2, 2, 160, 160)
+function seaGrid(coarseMobile = false) {
+  const segs = coarseMobile ? 80 : 160
+  const half = segs / 2
+  const scale = coarseMobile ? 2 : 1
+  const geometry = new PlaneGeometry(2, 2, segs, segs)
   const pos = geometry.attributes.position
   // Integer stations lock close vertices to the sea floor during a pan.
   // Beyond 34 units the surface continues in the fragment shader alone.
   const expand = x => {
-    const i = Math.round(Math.abs(x)*80)
+    const i = Math.round(Math.abs(x) * half) * scale
     const d = i<=48 ? i*spacing : i<=64 ? 9+(i-48)*.375 : i<=76 ? 15+(i-64)*.75 :
       i<=79 ? 24+(i-76)*3.5 : 3650
     return Math.sign(x)*d
@@ -45,7 +48,7 @@ export function water(scene,renderer,pacer=null,options=null) {
   }
   const breakers = surf(scene,renderer,uniforms)
   const material = new ShaderMaterial({uniforms,vertexShader,fragmentShader,fog:true})
-  const mesh = new Mesh(seaGrid(),material)
+  const mesh = new Mesh(seaGrid(coarseMobile),material)
   mesh.name = 'Victoria Harbour • wave field'
   mesh.frustumCulled = false
   mesh.userData.noReflection = true

@@ -1,4 +1,5 @@
 import { damageChanges } from './network-damage.mjs'
+import { prepareC2State } from './network-binary.mjs'
 import { encodeOpenWorldFrame, encodePilotName, encodePilotSlice } from './network-binary-ow.mjs'
 import { SNIPER_INTEREST_RANGE, SNIPER_WEAPON, inSniperCone, sniperStateOf } from './sniper-scope.mjs'
 
@@ -47,6 +48,7 @@ export function createInterestManager(seatCap) {
   const midBuf = []
   const farBuf = []
   const includedBuf = new Uint8Array(cap)
+  let c2Prepared = null
 
   function createView() {
     return {
@@ -85,6 +87,7 @@ export function createInterestManager(seatCap) {
       sliceWithName[i] = null // materialized lazily only when an observer needs the name
     }
     activeCount = activeIds.length
+    c2Prepared = prepareC2State(players)
   }
 
   function getSlice(state, id, needName) {
@@ -311,7 +314,9 @@ export function createInterestManager(seatCap) {
       vacated,
       distant,
       events,
-      damagePatch
+      damagePatch,
+      includedMask: included,
+      c2Prepared
     })
   }
 

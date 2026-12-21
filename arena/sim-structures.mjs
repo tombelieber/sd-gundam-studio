@@ -37,7 +37,7 @@ export function bodyBetween(state,from,end,time=state.time) {
 
 // Aim delayed salvos at the same moving surface used for resolution.
 // Retest at arrival because the target or its support may have failed.
-export function surfaceContact(state,from,at,time=state.time) {
+export function surfaceContact(state,from,at,time=state.time,knownObs=null) {
   const distance = range(from, at)
   if (distance < .001) return
   // Extend the segment by a millimeter to include faces hit exactly at t=1.
@@ -52,9 +52,14 @@ export function surfaceContact(state,from,at,time=state.time) {
   let hit = body && (!structHit || body.t<structHit.t) ? body : structHit
   if (!hit) {
     const craterHit = firstRoadCrater(from, at, state.damageChunks)
-    if (craterHit && obstruction(from, at, 0, state.damageChunks, state.airspace) >= 1 - 1e-4) hit = craterHit
+    const obs = knownObs !== null ? knownObs : obstruction(from, at, 0, state.damageChunks, state.airspace)
+    if (craterHit && obs >= 1 - 1e-4) hit = craterHit
   }
-  if (!hit || (!hit.crater && obstruction(from, end, 0, state.damageChunks, state.airspace) + 1e-7 < hit.t)) return
+  if (!hit) return
+  if (!hit.crater) {
+    const obsEnd = knownObs !== null && knownObs >= 1 ? knownObs : obstruction(from, end, 0, state.damageChunks, state.airspace)
+    if (obsEnd + 1e-7 < hit.t) return
+  }
   return hit
 }
 

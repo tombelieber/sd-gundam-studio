@@ -551,7 +551,9 @@ export function createMirrorThrottle({
     emaMs += (clamped - emaMs) * emaAlpha
     if (frameMs >= spikeMs) {
       cooldownUntilMs = nowMs + cooldownMs
-      pressureStreak += 2
+      // Only accumulate downscale pressure on sustained slowdown, never from a single
+      // isolated VSync hitch or readback spike when the moving average is healthy.
+      if (emaMs >= slowMs) pressureStreak += 2
       smoothSinceMs = nowMs
     } else if (emaMs >= severeMs) {
       pressureStreak++
@@ -564,11 +566,11 @@ export function createMirrorThrottle({
     }
 
     const sinceChange = nowMs - lastScaleChangeMs
-    if (pressureStreak >= 4 && scale > minScale && sinceChange >= 1200) {
+    if (pressureStreak >= 6 && emaMs >= severeMs && scale > minScale && sinceChange >= 1200) {
       scale = Math.max(minScale, Math.round((scale - 0.15) * 100) / 100)
       lastScaleChangeMs = nowMs
       pressureStreak = 0
-    } else if (emaMs < slowMs * 0.85 && scale < 1.0 && nowMs - smoothSinceMs >= recoverMs && sinceChange >= recoverMs) {
+    } else if (emaMs < slowMs * 0.9 && scale < 1.0 && nowMs - smoothSinceMs >= recoverMs && sinceChange >= recoverMs) {
       const ceiling = coarseMobile ? 0.85 : 1.0
       if (scale < ceiling) {
         scale = Math.min(ceiling, Math.round((scale + 0.1) * 100) / 100)
@@ -576,6 +578,13 @@ export function createMirrorThrottle({
         smoothSinceMs = nowMs
       }
     }
+  }
+
+  function sampleMirrorPass(passMs, nowMs = 0) {
+    if (!(passMs >= 0) || !Number.isFinite(passMs)) return
+    // Compare actual mirror pass cost (~0.2–6ms) rather than 60Hz VSync intervals (16.67ms).
+    const scaled = passMs <= 4 ? 16.0 : passMs * 4.2
+    sampleFrame(scaled, nowMs)
   }
 
   function decide(quality, nowMs = 0) {
@@ -618,6 +627,7 @@ export function createMirrorThrottle({
 
   return {
     sampleFrame,
+    sampleMirrorPass,
     decide,
     reset,
     get emaMs() { return emaMs },
@@ -697,15 +707,24 @@ export function createPerfBudget({
   const mirror = createMirrorThrottle({ coarseMobile })
   let lastFrameMs = 16.6
 
-  function beginFrame(rawFrameMs = 16.6, nowMs = nowFn()) {
+  function beginFrame(rawFrameMs = 16.6, nowMs = nowFn(), mirrorPassMs = null) {
     const valid = Number.isFinite(rawFrameMs) && rawFrameMs > 0 ? rawFrameMs : 16.6
     lastFrameMs = valid
-    mirror.sampleFrame(valid, nowMs)
+    if (Number.isFinite(mirrorPassMs)) {
+      mirror.sampleMirrorPass(mirrorPassMs, nowMs)
+    } else if (valid > 20 || mirror.emaMs > 17.2) {
+      // Never feed clean 60Hz VSync intervals (~16.67ms) into mirror downscale logic.
+      mirror.sampleFrame(valid, nowMs)
+    }
   }
 
   function pumpFrame(nowMs = nowFn()) {
     const ran = uploads.flushFrame(nowMs, lastFrameMs)
-    if (ran === 0 && lastFrameMs < 20 && warmup.queued > 0 && !(isHidden?.() || host?.document?.hidden)) {
+    // Never run synchronous renderer.compile() inside an active rAF frame;
+    // only advance queued warmup items when native compileAsync is available.
+    if (ran === 0 && lastFrameMs < 20 && warmup.queued > 0 &&
+        typeof renderer?.compileAsync === 'function' &&
+        !(isHidden?.() || host?.document?.hidden)) {
       warmup.tick(coarseMobile ? 1.5 : 2.5)
     }
     return ran

@@ -146,6 +146,25 @@ export function suit(asset,enemy=false){
   mesh.frustumCulled=false
   setSortBounds(mesh)
   mesh.userData.reflectionGeometry=asset.lod[2]??asset.lod[1]
+  // Render shadows with the compact lod[2] index buffer (13K tris vs 254K hero /
+  // 63.5K close rival) using the exact same skeleton & vertex buffers.
+  const shadowIndex=mesh.userData.reflectionGeometry?.index??null
+  if(shadowIndex){
+    let savedIndex=null
+    mesh.onBeforeShadow=()=>{
+      const cur=mesh.geometry?.index
+      if(cur&&cur.count>shadowIndex.count){
+        savedIndex=cur
+        mesh.geometry.index=shadowIndex
+      }
+    }
+    mesh.onAfterShadow=()=>{
+      if(savedIndex){
+        mesh.geometry.index=savedIndex
+        savedIndex=null
+      }
+    }
+  }
   mesh.castShadow=true
   mesh.receiveShadow=true
   const scale=3.22/(asset.top-asset.bottom)

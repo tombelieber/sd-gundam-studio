@@ -22,12 +22,14 @@ export function createDrsController({
   minUpSamples = 60,
   emaAlpha = 0.14,
   targetHz = 0,
+  maxTargetHz = 240,
   minPixelRatio = coarseMobile ? 0.65 : 0.75,
   maxPixelRatio = coarseMobile ? 1.25 : 2.0,
 } = {}) {
   const ring = new Float32Array(DRS_RING_CAP)
   const scratch = new Float32Array(DRS_RING_CAP)
   const fixedHz = targetHz > 0 ? targetHz : 0
+  const hzCap = fixedHz || (maxTargetHz > 0 ? maxTargetHz : 240)
   let head = 0
   let count = 0
   let emaMs = 0
@@ -36,10 +38,12 @@ export function createDrsController({
   let elapsedMs = 0
   let lastChangeMs = -Infinity
   let samplesSinceChange = 0
-  let detectedHz = fixedHz || 60
+  let detectedHz = fixedHz || Math.min(60, hzCap)
   let targetMs = 1000 / detectedHz
   let fast120Streak = 0
   let fast240Streak = 0
+  let slow120Streak = 0
+  let slow60Streak = 0
   let lastP90Ms = 0
 
   function reset(nextScale = maxScale) {
@@ -52,10 +56,12 @@ export function createDrsController({
     samplesSinceChange = 0
     fast120Streak = 0
     fast240Streak = 0
+    slow120Streak = 0
+    slow60Streak = 0
     lastP90Ms = 0
     if (!fixedHz) {
-      detectedHz = 60
-      targetMs = 1000 / 60
+      detectedHz = Math.min(60, hzCap)
+      targetMs = 1000 / detectedHz
     }
   }
 
@@ -85,16 +91,27 @@ export function createDrsController({
     samplesSinceChange++
 
     if (!fixedHz) {
-      if (!coarseMobile && frameMs < 5.6) {
+      if (!coarseMobile && hzCap >= 240 && frameMs < 5.6) {
         fast240Streak++
         fast120Streak++
+        slow120Streak = 0
+        slow60Streak = 0
         if (fast240Streak >= 24 && detectedHz < 240) {
           detectedHz = 240
           targetMs = 1000 / 240
         }
-      } else if (frameMs < 10.6) {
+      } else if (hzCap >= 120 && frameMs < 10.6) {
         fast240Streak = 0
         fast120Streak++
+        slow60Streak = 0
+        if (frameMs >= 6.8 && detectedHz === 240) {
+          slow120Streak++
+          if (slow120Streak >= 24) {
+            detectedHz = 120
+            targetMs = 1000 / 120
+            slow120Streak = 0
+          }
+        } else slow120Streak = 0
         if (fast120Streak >= 24 && detectedHz < 120) {
           detectedHz = 120
           targetMs = 1000 / 120
@@ -102,6 +119,15 @@ export function createDrsController({
       } else {
         fast240Streak = 0
         fast120Streak = 0
+        slow120Streak = 0
+        if (frameMs >= 13.8 && detectedHz > 60) {
+          slow60Streak++
+          if (slow60Streak >= 24) {
+            detectedHz = 60
+            targetMs = 1000 / 60
+            slow60Streak = 0
+          }
+        } else slow60Streak = 0
       }
     }
 

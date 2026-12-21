@@ -103,7 +103,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   renderer.toneMappingExposure=1.05
   renderer.info.autoReset=false
   const pacer=createGpuPacer(renderer,profiler)
-  const drs=createDrsController({coarseMobile})
+  const drs=createDrsController({coarseMobile,maxTargetHz:120})
   const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
   onStage?.('assets')
@@ -192,7 +192,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   progress(.72)
   await yieldToBrowser()
   const traffic=boats(scene),clouds=rain(scene)
-  const fleet=formation(scene,models)
+  const fleet=formation(scene,models,{coarseMobile})
   const registerAim=aimRegistered(fleet)
   const motion=new T.Vector3()
   const emission=armamentOptics(scene,fleet.pilot)
@@ -201,33 +201,38 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const demolition=demolitionEffects(scene,districts.released),damage=ruins(scene,city.uniforms)
   const rubble=rubbleMoundsMesh(scene,city.uniforms)
   const track=tour(scene)
-  const hull=deck(scene,renderer,pavement,undefined,pacer,{coarseMobile})
-  const cargo=cover(scene),ocean=water(scene,renderer,pacer,{coarseMobile}),spray=wakes(scene)
+  const mirrorThrottle=options?.mirrorThrottle??null
+  const hull=deck(scene,renderer,pavement,undefined,pacer,{coarseMobile,mirrorThrottle})
+  const cargo=cover(scene),ocean=water(scene,renderer,pacer,{coarseMobile,mirrorThrottle}),spray=wakes(scene)
   const all=[...building,damage,rubble,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   let cockpitConsole=false
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
   let q=2,mode='auto',clock=0,inMenu=false
   const budgetState={mode,q,slow:0}
-  let width=0,height=0,pixel=0,cachedW=initialWidth,cachedH=initialHeight,cachedDpr=devicePixelRatio||1
+  let width=0,height=0,pixel=0,basePixel=0,cachedW=initialWidth,cachedH=initialHeight,cachedDpr=devicePixelRatio||1
   function applyBufferSize(forceOptics=false){
     const w=cachedW,h=cachedH
     const {limit,ratio:maxRatio}=pixelBudget(q,coarseMobile)
     const baseScale=Math.min(cachedDpr,maxRatio,Math.sqrt(limit/(w*h)))
-    const scaled=mode==='auto'?drs.applyBudget(baseScale):baseScale
-    // Three floors scaled dimensions, even for a 1px background viewport.
-    const ratio=Math.max(scaled,1/w,1/h)
-    // A pixel ratio change through setPixelRatio also resizes the old
-    // viewport. Apply both dimensions once, including on monitor changes.
-    if(width!==w||height!==h||Math.abs(pixel-ratio)>=0.015){
+    const ratio=Math.max(baseScale,1/w,1/h)
+    const drsRatio=mode==='auto'?drs.applyBudget(baseScale):baseScale
+    const renderScale=Math.max(.65,Math.min(1,drsRatio/Math.max(.001,baseScale)))
+    // Reallocate drawing buffer & lens HDR RTs only on viewport/base-quality changes.
+    // DRS adjustments scale the viewport inside pre-allocated RTs (0 mid-combat stalls).
+    if(width!==w||height!==h||Math.abs(basePixel-ratio)>=0.015){
       width=w
       height=h
-      pixel=ratio
-      renderer.setDrawingBufferSize(width,height,pixel)
+      basePixel=ratio
+      pixel=Math.max(drsRatio,1/w,1/h)
+      renderer.setDrawingBufferSize(width,height,ratio)
       optics.resize(q)
+      optics.setRenderScale?.(renderScale)
       return
     }
+    pixel=Math.max(drsRatio,1/w,1/h)
     if(forceOptics)optics.resize(q)
+    optics.setRenderScale?.(renderScale)
   }
   function resize(){
     if(mode==='auto'){
@@ -246,6 +251,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     q=q2
     budgetState.q=q
     drs.reset()
+    emission.setQuality?.(q,coarseMobile)
     for(let i=0;i<qualityTargets.length;++i)qualityTargets[i].setQuality?.(q)
     resize()
   }
@@ -386,6 +392,61 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const old=renderer.getRenderTarget()
   renderer.setRenderTarget(optics.frameBuffer??null)
   const seated=fleet.prepare()
+  // Ensure ruins/damage buffer exists before the compile pass so destruction never stalls.
+  damage.prepare()
+  const WARM_VFX_NAMES=new Set([
+    'Vanguard fields','Backpack nozzles','Combat trails','Combat embers','Rose afterglow',
+    'Distant pilots','Colour ribbon','Corona','Light filaments','Chalk','Bloom','Vapour',
+    'Engraved light','Air light','Luminous spine','Stardust','Fragments','Optical layer'
+  ])
+  function pushWarmVfx(){
+    const savedVis=[]
+    const savedCount=[]
+    const savedInst=[]
+    const savedRange=[]
+    const markVisible=obj=>{
+      let cur=obj
+      while(cur&&cur!==scene){
+        if(!cur.visible){
+          savedVis.push(cur)
+          cur.visible=true
+        }
+        cur=cur.parent
+      }
+    }
+    scene.traverse(obj=>{
+      if(!obj.isMesh&&!obj.isPoints&&!obj.isLine)return
+      const geo=obj.geometry
+      if(!geo?.attributes?.position||geo.attributes.position.count===0)return
+      const isWarm=WARM_VFX_NAMES.has(obj.name)||obj.isSkinnedMesh||obj.parent?.name==='Pilot light'||obj.parent?.name==='Remote wing light'||obj.parent?.name==='Remote pilot light'||obj.parent?.name==='Full burst wing light'
+      if(!isWarm)return
+      markVisible(obj)
+      if(obj.isInstancedMesh&&obj.count===0){
+        savedCount.push(obj)
+        obj.count=1
+      }
+      if(geo.isInstancedBufferGeometry&&geo.instanceCount===0){
+        savedInst.push(geo)
+        geo.instanceCount=1
+      }
+      if(geo.drawRange&&geo.drawRange.count===0){
+        const maxCount=geo.index?geo.index.count:geo.attributes.position.count
+        if(maxCount>=3){
+          savedRange.push([geo,geo.drawRange.start,geo.drawRange.count])
+          geo.setDrawRange(geo.drawRange.start,Math.min(6,maxCount))
+        }
+      }
+    })
+    return ()=>{
+      for(let i=savedRange.length-1;i>=0;i--){
+        const [geo,start,count]=savedRange[i]
+        geo.setDrawRange(start,count)
+      }
+      for(let i=savedInst.length-1;i>=0;i--)savedInst[i].instanceCount=0
+      for(let i=savedCount.length-1;i>=0;i--)savedCount[i].count=0
+      for(let i=savedVis.length-1;i>=0;i--)savedVis[i].visible=false
+    }
+  }
   try{
     if(coarseMobile||lowGpu){
       await renderer.compileAsync(scene,camera)
@@ -417,7 +478,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     }
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
-    damage.prepare()
     const warmTargets=[]
     if(!coarseMobile&&!lowGpu){
       const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
@@ -427,11 +487,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
     }
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
-    if(coarseMobile||lowGpu){
-      await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
-    }else{
-      pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
-    }
+    const restoreWarmVfx=pushWarmVfx()
+    try{
+      if(coarseMobile||lowGpu){
+        await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
+      }else{
+        pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
+      }
+    }finally{restoreWarmVfx()}
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
@@ -478,7 +541,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     return linking
   }
   function recoverContext(){
-    width=0;height=0;pixel=0
+    width=0;height=0;pixel=0;basePixel=0
     drs.reset()
     optics.recover?.()
     skybox.recover?.()

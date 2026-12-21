@@ -13,18 +13,23 @@ const arm=/^(Upper arm|Shoulder|Elbow|Wrist|Guard|Finger)/
 const frameCache=new WeakMap()
 const fade={guard:.15,ready:.225,draw:.095,stow:.122,stowed:.122}
 let rigCombatStateRef=null
+const _ownerPods=new Array(8).fill(null)
 export function setRigCombatState(state){
   rigCombatStateRef=state||null
 }
-function getOwnerSwarmPods(pilotId){
-  if(!Number.isInteger(pilotId)||!Array.isArray(rigCombatStateRef?.dragoonPods))return []
+function fillOwnerSwarmPods(pilotId){
+  _ownerPods.fill(null)
+  if(!Number.isInteger(pilotId)||!Array.isArray(rigCombatStateRef?.dragoonPods))return 0
   const list=rigCombatStateRef.dragoonPods
-  const out=[]
+  let count=0
   for(let i=0;i<list.length;i++){
     const pd=list[i]
-    if(pd&&pd.owner===pilotId&&pd.mode===1)out.push(pd)
+    if(pd&&pd.owner===pilotId&&pd.mode===1&&pd.index>=0&&pd.index<8){
+      _ownerPods[pd.index]=pd
+      count++
+    }
   }
-  return out
+  return count
 }
 
 // Cache local transforms only. Crosslight's two hands have different camera
@@ -90,7 +95,7 @@ export function weaponBlend(rig,asset,studio) {
     return out.setFromRotationMatrix(_armM)
   }
 
-  function applyGuardStance(f){
+  function applyGuardStance(f,ensureBodyWorld){
     const body=n['ZGMF-X20A']
     if(!body)return
     const pL=f.panels?.L||0,pR=f.panels?.R||0
@@ -163,8 +168,7 @@ export function weaponBlend(rig,asset,studio) {
         // in body space so both shields read clearly from behind and from opponents.
         halo.position.set(0,-0.281,0.236)
         if(halo.parent){
-          body.updateMatrixWorld(true)
-          body.getWorldQuaternion(_bodyQ)
+          ensureBodyWorld()
           halo.parent.getWorldQuaternion(_parentQ)
           armBasis(-sign*0.64,0.58,0.50,sign*0.44,0.12,0.89,_haloQ)
           _haloQ.premultiply(_bodyQ).premultiply(_parentQ.invert())
@@ -262,18 +266,28 @@ export function weaponBlend(rig,asset,studio) {
     }
     const transfer=f.phase==='stow'||f.phase==='draw'
     if((!shot&&length&&(since<.5||transfer))||emitter)mix(last,14*f.dt,false,emitter)
-    applyGuardStance(f)
+    const bodyNode=n['ZGMF-X20A']
+    let bodyWorldReady=false
+    const ensureBodyWorld=()=>{
+      if(bodyWorldReady||!bodyNode)return
+      bodyNode.updateMatrixWorld(true)
+      bodyNode.getWorldQuaternion(_bodyQ)
+      bodyWorldReady=true
+    }
+    applyGuardStance(f,ensureBodyWorld)
     if(!reduced&&shot&&act.elapsed>0){
       if(f.id==='linked'){
         const kick=smoothstep(act.elapsed,0,.043)*(1-smoothstep(act.elapsed,.043,.219))
         n['ZGMF-X20A'].rotateX(-.084*kick)
         n.Helmet.rotateX(.056*kick)
+        bodyWorldReady=false
       }else if(act.weapon===4||act.weapon===7||act.weapon===8){
         const mag=act.weapon===8?.11:act.weapon===4?.095:.075
         const span=act.weapon===8?.28:.22
         const kick=smoothstep(act.elapsed,0,.038)*(1-smoothstep(act.elapsed,.038,span))
         n['ZGMF-X20A']?.rotateX(-mag*kick)
         n.Helmet?.rotateX(mag*.62*kick)
+        bodyWorldReady=false
       }
     }
     // Xiphias 3 electromagnetic railgun barrel telescoping & linear recoil slide:
@@ -295,8 +309,7 @@ export function weaponBlend(rig,asset,studio) {
         }
       }
     }
-    const ownerPods=getOwnerSwarmPods(f.pilotId)
-    const hasSwarm=ownerPods.length>0
+    const hasSwarm=fillOwnerSwarmPods(f.pilotId)>0
     const wolMode=Boolean(f.mobilityMode)||hasSwarm
     const haloReady=(f.id==='wings'||f.id==='burst'||wolMode)&&!f.guarding&&(wolMode||f.draw>.25)&&n['ZGMF-X20A']
     const haloGoal=haloReady?(wolMode?1:smoothstep(f.draw,.25,.92)):0
@@ -367,13 +380,12 @@ export function weaponBlend(rig,asset,studio) {
           n['Wrist.'+side]?.rotateY(-sign*.36*flick)
         }
       }
-      body.updateMatrixWorld(true)
-      body.getWorldQuaternion(_bodyQ)
+      ensureBodyWorld()
       for(const {b,row,side} of plumes){
         const podIdx=row+(side===1?0:4)
         if(hasSwarm){
-          const livePod=ownerPods.find(pd=>pd.index===podIdx&&pd.hp>0)
-          if(!livePod){
+          const livePod=_ownerPods[podIdx]
+          if(!livePod||livePod.hp<=0){
             b.scale.setScalar(0.0001)
             wolState.podJets[podIdx]=0
             continue
@@ -439,7 +451,6 @@ export function weaponBlend(rig,asset,studio) {
         wolState.podJets[podIdx]=jet
         if(jet>maxJet)maxJet=jet
       }
-      body.updateMatrixWorld(true)
     }
     wolState.podDeploy=podDeploy
     wolState.veilDeploy=veilDeploy

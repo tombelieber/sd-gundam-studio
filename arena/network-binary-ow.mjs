@@ -81,18 +81,24 @@ export function encodePilotSlice(p, nameBytes, includeName) {
   return bytes.subarray(0, off)
 }
 
+const _owOrigin = { x: 0, y: 0, z: 0 }
+const _owFilter = { includedMask: null, includedIds: null, origin: null, prepared: null, maxRange: 120, maxProj: 10, maxPods: 16 }
+const _owMaskScratch = new Uint8Array(128)
+const _owEventTypeBytes = []
+
 export function encodeOpenWorldFrame({
-  state, seq, baseSeq, activeCount, slices, vacated, distant, events, damagePatch
+  state, seq, baseSeq, activeCount, slices, vacated, distant, events, damagePatch,
+  includedMask = null, c2Prepared = null
 }) {
-  const eventTypeBytes = events.map(e => EVENT_CODE.has(e.type) ? null : encoder.encode(String(e.type)))
-  // Header: magic(4) + seq(4) + baseSeq(4) + time(4) + flags(1) + seatCount(1) +
-  // activeCount(1) + updatedCount(1) + vacatedCount(1) + distantCount(1) + eventCount(2) + damagePairs(2) = 26 bytes
+  _owEventTypeBytes.length = events.length
   let size = 26
   for (let i = 0; i < slices.length; i++) size += slices[i].byteLength
   size += vacated.length + distant.length
   for (let i = 0; i < events.length; i++) {
-    size += 3 + (eventTypeBytes[i] ? 1 + eventTypeBytes[i].byteLength : 0)
     const e = events[i]
+    const custom = EVENT_CODE.has(e.type) ? null : encoder.encode(String(e.type))
+    _owEventTypeBytes[i] = custom
+    size += 3 + (custom ? 1 + custom.byteLength : 0)
     for (let k = 0; k < EVENT_EXTRA_KEYS.length; k++) {
       if (e[EVENT_EXTRA_KEYS[k]] != null) size += 4
     }
@@ -100,10 +106,25 @@ export function encodeOpenWorldFrame({
   size += damageBytes(damagePatch)
   let c2Filter = null
   if (slices.length) {
-    const includedIds = new Set()
-    for (let i = 0; i < slices.length; i++) includedIds.add(slices[i][0])
+    let mask = includedMask
+    if (!mask) {
+      mask = state.players.length <= _owMaskScratch.length ? _owMaskScratch : new Uint8Array(state.players.length)
+      mask.fill(0)
+      for (let i = 0; i < slices.length; i++) mask[slices[i][0]] = 1
+    }
     const obsPlayer = state.players[slices[0][0]]
-    c2Filter = { includedIds, origin: obsPlayer ? { x: obsPlayer.x, y: obsPlayer.y, z: obsPlayer.z } : null, maxRange: 120, maxProj: 10, maxPods: 16 }
+    if (obsPlayer) {
+      _owOrigin.x = obsPlayer.x
+      _owOrigin.y = obsPlayer.y
+      _owOrigin.z = obsPlayer.z
+      _owFilter.origin = _owOrigin
+    } else {
+      _owFilter.origin = null
+    }
+    _owFilter.includedMask = mask
+    _owFilter.includedIds = null
+    _owFilter.prepared = c2Prepared
+    c2Filter = _owFilter
   }
   const c2 = computeC2Trailer(state.players, events, state.projectiles, state.dragoonPods, c2Filter)
   size += c2.size
@@ -139,7 +160,7 @@ export function encodeOpenWorldFrame({
     const code = EVENT_CODE.get(e.type)
     if (code === undefined) {
       v.setUint8(off++, 255)
-      const tb = eventTypeBytes[i]
+      const tb = _owEventTypeBytes[i]
       v.setUint8(off++, tb.byteLength)
       bytes.set(tb, off); off += tb.byteLength
     } else {

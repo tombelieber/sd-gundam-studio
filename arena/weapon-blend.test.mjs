@@ -417,7 +417,7 @@ test('R mode shift plays staged DRAGOON rail-eject, thruster jets, staggered Win
   assert.ok(Math.abs(rev.wol.podDeploy-prevPods)<0.15,'Mid-transition reversal must remain continuous')
 })
 
-test('edgeOptics pre-allocates full WOL jet & flare pool with 0 runtime mesh allocations',()=>{
+test('edgeOptics pre-allocates batched WOL jet & flare pool with 0 runtime mesh allocations',()=>{
   const scene=new Scene()
   const cam=new PerspectiveCamera(26,16/9,.1,100)
   cam.position.set(0,5,15)
@@ -425,7 +425,7 @@ test('edgeOptics pre-allocates full WOL jet & flare pool with 0 runtime mesh all
   const edges=edgeOptics(scene)
   let initMeshes=0
   scene.traverse(o=>{if(o.isMesh){initMeshes++;assert.equal(o.layers.mask,1,'All edgeOptics meshes must stay on layer 0')}})
-  assert.equal(initMeshes,80,'Expected 36 glows + 44 strokes pre-allocated')
+  assert.ok(initMeshes>0&&initMeshes<=2,`Expected batched <= 2 edgeOptics meshes, got ${initMeshes}`)
 
   const byName={}
   const makeNode=(name,x,y,z)=>{

@@ -185,10 +185,11 @@ function stardust(node,time,seed,span,flank) {
  return mesh
 }
 
-export function radiators(wings,camera){
+export function radiators(wings,camera,options=null){
  camera.layers.enable(1)
  const time={value:0},paper={value:0}
- const sheet=new T.PlaneGeometry(3.12,6.,13,33)
+ const lowLod=!!options?.lowLod
+ const sheet=lowLod?new T.PlaneGeometry(3.12,6.,4,8):new T.PlaneGeometry(3.12,6.,13,33)
  for(const w of wings){
    const {node,veil,i,side}=w
    const seed=(i+.58+(side>0?.37:0))/4
@@ -217,4 +218,271 @@ export function radiators(wings,camera){
    return visible/wings.length
  }
  return {sample,time,paper}
+}
+
+const batchSheetVert=`
+ attribute float aSpan,aFlank,aSeed,aLevel;
+ varying vec2 local;
+ varying float vSpan,vSeed,vLevel;
+ uniform float time;
+ void main() {
+   float u=uv.y*1.144-.081;
+   float x=uv.x*3.12-.81;
+   local=vec2(x,u);
+   vSpan=aSpan;
+   vSeed=aSeed;
+   vLevel=aLevel;
+   vec3 p=vec3(aFlank*x,aSpan*u,0.);
+   vec4 wp=vec4(p,1.);
+   #ifdef USE_INSTANCING
+     wp=instanceMatrix*wp;
+   #endif
+   gl_Position=projectionMatrix*modelViewMatrix*wp;
+ }`
+const batchSheetFrag=`
+ varying float vSpan,vSeed,vLevel;
+ #define span vSpan
+ #define seed vSeed
+ #define level vLevel
+`+fragment.replace(/uniform\s+float\s+span,seed,level,time,shock,paper;/,'uniform float time,shock,paper;')
+
+const batchKeelVert=`
+ attribute float aSpan,aFlank,aLevel;
+ varying vec2 st;
+ varying float edge,vLevel;
+ void main(){
+   float t=uv.y,z=uv.x*2.-1.;
+   st=vec2(z,t);
+   vLevel=aLevel;
+   vec3 p=vec3(.186*aFlank,t*aSpan,z*(.18*(1.-t)+.006));
+   vec4 lp=vec4(p,1.);
+   vec3 nObj=vec3(0.,0.,1.);
+   #ifdef USE_INSTANCING
+     lp=instanceMatrix*lp;
+     nObj=mat3(instanceMatrix)*nObj;
+   #endif
+   vec4 view=modelViewMatrix*lp;
+   vec3 normal=normalize(normalMatrix*nObj);
+   edge=1.-smoothstep(.035,.43,abs(dot(normal,normalize(view.xyz))));
+   gl_Position=projectionMatrix*view;
+ }`
+const batchKeelFrag=`
+ varying vec2 st;
+ varying float edge,vLevel;
+ uniform float time,shock,paper;
+ void main(){
+   float t=st.y,z=abs(st.x);
+   float wave=.79+.21*cos(24.*t-10.*time);
+   float power=edge*vLevel*smoothstep(.012,.173,t)*(1.-smoothstep(.952,1.,t));
+   vec3 tint=mix(vec3(.155,.752,1.),vec3(.381,.247,.978),smoothstep(.16,.63,t));
+   tint=mix(tint,vec3(.46,.846,1.),smoothstep(.58,.91,t));
+   float band=exp(-z*z*3.54)*(.81+.13*shock)*wave;
+   tint=tint*band+vec3(.49,.744,.912)*exp(-z*z*38.)*.5;
+   gl_FragColor=vec4(tint*power*(1.-paper*.4),0.);
+ }`
+
+// Batched radiator slot for Arena Wings of Light: merges all 8 wings into
+// 2 InstancedMeshes (Air light + Luminous spine) plus optional merged stardust
+// & fragments, reducing 32 draw calls/pilot to 2–4 draw calls with identical
+// Studio shader output and real Blender Veil0..3.L/R bone matrices.
+export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}={}){
+ camera.layers.enable(1)
+ const count=wings.length
+ const time={value:0},paper={value:0},shock={value:0}
+ const wingMats=Array.from({length:count},()=>new T.Matrix4())
+ const spans=new Float32Array(count),flanks=new Float32Array(count)
+ const seeds=new Float32Array(count),levels=new Float32Array(count)
+ const packedLevels=new Float32Array(count),slotWings=new Int8Array(count).fill(-1)
+ for(let k=0;k<count;k++){
+   const w=wings[k]
+   seeds[k]=(w.i+.58+(w.side>0?.37:0))/4
+   spans[k]=geometry.extent[w.i]
+   flanks[k]=-w.side*geometry.flank[w.i]
+ }
+ const levelAttr=new T.InstancedBufferAttribute(packedLevels,1)
+ levelAttr.setUsage(T.DynamicDrawUsage)
+ const sheetGeo=lowLod?new T.PlaneGeometry(3.12,6.,4,8):new T.PlaneGeometry(3.12,6.,13,33)
+ sheetGeo.setAttribute('aSpan',new T.InstancedBufferAttribute(spans,1))
+ sheetGeo.setAttribute('aFlank',new T.InstancedBufferAttribute(flanks,1))
+ sheetGeo.setAttribute('aSeed',new T.InstancedBufferAttribute(seeds,1))
+ sheetGeo.setAttribute('aLevel',levelAttr)
+ const sheetMat=new T.ShaderMaterial({...blend,
+   uniforms:{time,paper,shock},side:T.DoubleSide,forceSinglePass:true,
+   blendDst:T.OneMinusSrcAlphaFactor,blendSrcAlpha:T.ConstantAlphaFactor,blendAlpha:.5,blendDstAlpha:T.OneMinusSrcAlphaFactor,
+   vertexShader:batchSheetVert,fragmentShader:batchSheetFrag})
+ const sheetMesh=new T.InstancedMesh(sheetGeo,sheetMat,count)
+ sheetMesh.name='Air light';sheetMesh.frustumCulled=false;sheetMesh.layers.set(1);sheetMesh.visible=false
+ sheetMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+
+ const keelGeo=new T.PlaneGeometry(1,1,1,4)
+ keelGeo.setAttribute('aSpan',new T.InstancedBufferAttribute(spans,1))
+ keelGeo.setAttribute('aFlank',new T.InstancedBufferAttribute(flanks,1))
+ keelGeo.setAttribute('aLevel',levelAttr)
+ const keelMat=new T.ShaderMaterial({...blend,
+   uniforms:{time,paper,shock},side:T.DoubleSide,forceSinglePass:true,
+   vertexShader:batchKeelVert,fragmentShader:batchKeelFrag})
+ const keelMesh=new T.InstancedMesh(keelGeo,keelMat,count)
+ keelMesh.name='Luminous spine';keelMesh.layers.set(1);keelMesh.renderOrder=1;keelMesh.frustumCulled=false;keelMesh.visible=false
+ keelMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+
+ const meshes=[sheetMesh,keelMesh]
+ let dustMesh=null,fragMesh=null
+ if(includeParticles){
+   const dCount=23,dTotal=count*dCount
+   const dPos=new Float32Array(dTotal*3),dSpan=new Float32Array(dTotal),dFlank=new Float32Array(dTotal),dIdx=new Float32Array(dTotal)
+   let dp=0,di=0
+   for(let k=0;k<count;k++){
+     let id=seeds[k]*399117|0
+     const random=()=>((id=Math.imul(id,1664525)+1013904223>>>0)/4294967296)
+     for(let j=0;j<dCount;j++){
+       dPos[dp++]=random();dPos[dp++]=random();dPos[dp++]=random()
+       dSpan[di]=spans[k];dFlank[di]=flanks[k];dIdx[di]=k;di++
+     }
+   }
+   const dGeo=new T.BufferGeometry()
+   dGeo.setAttribute('position',new T.BufferAttribute(dPos,3))
+   dGeo.setAttribute('aSpan',new T.BufferAttribute(dSpan,1))
+   dGeo.setAttribute('aFlank',new T.BufferAttribute(dFlank,1))
+   dGeo.setAttribute('aWingIdx',new T.BufferAttribute(dIdx,1))
+   const dMat=new T.ShaderMaterial({...blend,
+     uniforms:{time,shock,uWingMats:{value:wingMats},uLevels:{value:levels}},
+     vertexShader:`
+       attribute float aSpan,aFlank,aWingIdx;
+       varying float strength;
+       uniform float time,shock;
+       uniform mat4 uWingMats[${count}];
+       uniform float uLevels[${count}];
+       void main(){
+         int wi=int(aWingIdx+.5);
+         float lvl=uLevels[wi];
+         float u=fract(position.y+time*(.179+.274*position.x));
+         float x=.183+(.78*position.x+.396*position.z-.254)*(1.-u);
+         vec3 p=vec3(x*aFlank,aSpan*u,(position.z-.5)*.31*(1.-.76*u));
+         vec4 pos=modelViewMatrix*uWingMats[wi]*vec4(p,1.);
+         gl_Position=lvl>.001?projectionMatrix*pos:vec4(2.,2.,2.,1.);
+         gl_PointSize=clamp((3.6+position.z*8.)*projectionMatrix[1].y*17.5/-pos.z,2.,23.);
+         strength=lvl*1.08*sin(u*3.141593)*smoothstep(.691,.945,position.z)*(.522+shock+.463*sin(u*31.+position.y*13.));
+       }`,
+     fragmentShader:`
+       varying float strength;
+       void main(){
+         vec2 q=abs(gl_PointCoord*2.-1.);
+         float d=length(q);
+         float tint=exp(-d*d*12.5)+.75*exp(-d*3.8-min(q.x,q.y)*13.);
+         gl_FragColor=vec4(vec3(.894,1.,1.26)*tint*strength,0.);
+       }`})
+   dustMesh=new T.Points(dGeo,dMat)
+   dustMesh.name='Stardust';dustMesh.layers.set(1);dustMesh.renderOrder=1;dustMesh.frustumCulled=false;dustMesh.visible=false
+   meshes.push(dustMesh)
+
+   const fPer=38,fPts=[],fRand=[],fIdx=[]
+   const quad=[[ -1,0],[0,1],[1,.23],[-1,0],[1,.23],[0,-1]]
+   for(let k=0;k<count;k++){
+     let n=seeds[k]*91347|0
+     const rnd=()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)
+     for(let j=0;j<fPer;j++){
+       const p0=rnd(),p1=rnd(),p2=rnd(),p3=rnd()
+       for(const [u,v] of quad){
+         fPts.push(u,v,0);fRand.push(p0,p1,p2,p3);fIdx.push(k)
+       }
+     }
+   }
+   const fGeo=new T.BufferGeometry()
+   fGeo.setAttribute('position',new T.Float32BufferAttribute(fPts,3))
+   fGeo.setAttribute('rand',new T.Float32BufferAttribute(fRand,4))
+   fGeo.setAttribute('aWingIdx',new T.Float32BufferAttribute(fIdx,1))
+   const fMat=new T.ShaderMaterial({...blend,
+     uniforms:{time,shock,uWingMats:{value:wingMats},uLevels:{value:levels}},
+     vertexShader:`
+       attribute vec4 rand;
+       attribute float aWingIdx;
+       varying vec3 c;
+       uniform float time,shock;
+       uniform mat4 uWingMats[${count}];
+       uniform float uLevels[${count}];
+       void main(){
+         int wi=int(aWingIdx+.5);
+         float lvl=uLevels[wi];
+         float phase=fract(rand.y+time*(.32+.446*rand.w));
+         float a=rand.x*6.283+.73*phase;
+         float travel=1.-exp(-1.7*phase);
+         float size=(.007+.021*rand.z*rand.z)*(.77+shock*.84);
+         float lateral=.11+travel*(.57+rand.w*.79);
+         vec3 vel=vec3(cos(a)*lateral,(1.82+4.37*rand.y)*travel+.015,sin(a)*(.035+.157*travel));
+         mat4 wm=modelViewMatrix*uWingMats[wi];
+         vec4 p=wm*vec4(vel,1.);
+         vec2 d=(wm*vec4(vel.x,vel.y,vel.z,0.)).xy;
+         d=normalize(d+vec2(.001));
+         vec2 r=vec2(-d.y,d.x);
+         p.xy+=size*(d*position.y*(1.37+rand.z*2.66+5.75*shock)+r*position.x*(.42+.46*cos(phase*19.)));
+         gl_Position=lvl>.001?projectionMatrix*p:vec4(2.,2.,2.,1.);
+         float shine=sin(phase*3.141593)*smoothstep(.011,.19,phase)*(.198+.82*rand.w);
+         c=mix(vec3(.01,.489,1.),vec3(.514,1.,1.),rand.x)*shine*(.58+shock)*lvl;
+       }`,
+     fragmentShader:`
+       varying vec3 c;
+       void main(){gl_FragColor=vec4(c,0.);}`})
+   fragMesh=new T.Mesh(fGeo,fMat)
+   fragMesh.name='Fragments';fragMesh.layers.set(1);fragMesh.frustumCulled=false;fragMesh.visible=false
+   meshes.push(fragMesh)
+ }
+ function sample(clock,nodes,flash,enabled=true,quiet=false){
+   time.value=clock
+   shock.value=flash
+   let active=0,sum=0,attrsDirty=false
+   for(let k=0;k<count;k++){
+     const node=enabled?nodes?.[wings[k].name]:null
+     const lvl=node?T.MathUtils.smoothstep(node.scale.x,.001,.957):0
+     levels[k]=lvl
+     if(lvl>.001){
+       wingMats[k].copy(node.matrixWorld)
+       sheetMesh.setMatrixAt(active,node.matrixWorld)
+       keelMesh.setMatrixAt(active,node.matrixWorld)
+       if(slotWings[active]!==k){
+         slotWings[active]=k
+         sheetGeo.attributes.aSpan.setX(active,spans[k])
+         sheetGeo.attributes.aFlank.setX(active,flanks[k])
+         sheetGeo.attributes.aSeed.setX(active,seeds[k])
+         keelGeo.attributes.aSpan.setX(active,spans[k])
+         keelGeo.attributes.aFlank.setX(active,flanks[k])
+         attrsDirty=true
+       }
+       packedLevels[active]=lvl
+       active++
+       sum+=lvl
+     }
+   }
+   sheetMesh.count=active
+   keelMesh.count=active
+   const vis=active>0
+   sheetMesh.visible=vis
+   keelMesh.visible=vis
+   if(vis){
+     sheetMesh.instanceMatrix.needsUpdate=true
+     keelMesh.instanceMatrix.needsUpdate=true
+     if(attrsDirty){
+       sheetGeo.attributes.aSpan.needsUpdate=true
+       sheetGeo.attributes.aFlank.needsUpdate=true
+       sheetGeo.attributes.aSeed.needsUpdate=true
+       keelGeo.attributes.aSpan.needsUpdate=true
+       keelGeo.attributes.aFlank.needsUpdate=true
+     }
+     levelAttr.needsUpdate=true
+   }else{
+     slotWings.fill(-1)
+   }
+   if(dustMesh)dustMesh.visible=vis&&!quiet
+   if(fragMesh)fragMesh.visible=vis&&!quiet
+   return sum/count
+ }
+ function clear(){
+   levels.fill(0)
+   packedLevels.fill(0)
+   slotWings.fill(-1)
+   sheetMesh.count=keelMesh.count=0
+   sheetMesh.visible=keelMesh.visible=false
+   if(dustMesh)dustMesh.visible=false
+   if(fragMesh)fragMesh.visible=false
+ }
+ return {meshes,sample,clear,time,paper,shock}
 }

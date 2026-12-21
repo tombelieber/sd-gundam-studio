@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-perf-overhaul-zero-freeze-batching': Object.freeze([
+    {
+      id: 'v122-drill-perf',
+      kind: 'compare',
+      slider: true,
+      before: M('v122-drill-before.webp'),
+      after: M('v122-drill-after.webp'),
+      title: {
+        en: 'Before (25 FPS Dip on R) → After (Locked 60 FPS, Zero Stalls in Full Combat)',
+        'zh-HK': '優化前（按 R 跌至 25 FPS）→ 優化後（全火力混戰穩定 60 FPS 零卡頓）',
+        'zh-TW': '最佳化前（按 R 跌至 25 FPS）→ 最佳化後（全火力混戰穩定 60 FPS 零卡頓）',
+        'zh-CN': '优化前（按 R 跌至 25 FPS）→ 优化后（全火力混战稳定 60 FPS 零卡顿）',
+        ja: '改善前（R切替で25 FPS低下）→ 改善後（激戦中も60 FPS安定・フリーズゼロ）',
+        ko: '개선 전(R 전환 시 25 FPS 하락) → 개선 후(격전 중 60 FPS 고정·멈춤 제로)',
+        th: 'ก่อนปรับ (กด R ตกเหลือ 25 FPS) → หลังปรับ (สู้เดือดนิ่ง 60 FPS ไร้ค้าง)'
+      },
+      caption: {
+        en: 'Left: heavy transform dipped frame rate to 25 FPS with a mid-combat hitch. Right: full Wings of Light, detached remote pods, and straight volumetric beams hold smooth 60 FPS with zero visual loss.',
+        'zh-HK': '左圖：變身展開時幀率跌落 25 FPS 並出現頓挫。右圖：完整光之翼、分離浮游砲與直線光束齊射下穩定維持 60 FPS，畫質零縮水。',
+        'zh-TW': '左圖：變身展開時影格率跌至 25 FPS 並出現頓挫。右圖：完整光之翼、分離浮游砲與直線光束齊射下穩定維持 60 FPS，畫質毫不妥協。',
+        'zh-CN': '左图：变身展开时帧率跌至 25 FPS 并出现顿挫。右图：完整光之翼、分离浮游炮与直线光束齐射下稳定维持 60 FPS，画质毫不妥协。',
+        ja: '左：展開時に25 FPSまで低下し引っかかりが発生。右：フル光の翼・分離ポッド・直線ビーム展開中でも見た目そのまま60 FPS安定。',
+        ko: '좌: 전개 순간 25 FPS까지 하락하며 끊김 발생. 우: 빛의 날개·분리 포드·직선 빔 전개 상태에서도 화질 손실 없이 60 FPS 유지.',
+        th: 'ซ้าย: เฟรมเรตตกลง 25 FPS และสะดุดขณะกางปีก ขวา: กางปีกแห่งแสงเต็มรูปแบบพร้อมพอดและลำแสงตรงนิ่งที่ 60 FPS ภาพคมชัดเท่าเดิม'
+      }
+    },
+    {
+      id: 'v122-mobile-harbour',
+      kind: 'single',
+      src: M('v122-mobile-after.webp'),
+      tag: {
+        en: 'MOBILE · 60 FPS',
+        'zh-HK': '手機實測・60 FPS',
+        'zh-TW': '手機實測・60 FPS',
+        'zh-CN': '手机实测・60 FPS',
+        ja: 'モバイル・60 FPS',
+        ko: '모바일 · 60 FPS',
+        th: 'มือถือ · 60 FPS'
+      },
+      title: {
+        en: 'Smooth Mobile Landscape Harbour Flight with Wings of Light & Water Mirror',
+        'zh-HK': '手機橫屏維港自由飛行：光之翼＋水面反射穩定 60 FPS',
+        'zh-TW': '手機橫向維港自由飛行：光之翼＋水面反射穩定 60 FPS',
+        'zh-CN': '手机横屏维港自由飞行：光之翼＋水面反射稳定 60 FPS',
+        ja: 'モバイル横画面ハーバー飛行：光の翼＆水面反射でも60 FPS安定',
+        ko: '모바일 가로 하버 비행: 빛의 날개 & 수면 반사 60 FPS 안정',
+        th: 'บินอิสระอ่าววิกตอเรียบนมือถือแนวนอน: ปีกแห่งแสงและเงาสะท้อนน้ำลื่น 60 FPS'
+      },
+      caption: {
+        en: 'Even on compact mobile screens, lighter ocean geometry, batched wing optics, and a cleaner translucent HUD keep Wings of Light and Victoria Harbour reflections responsive with zero stalls.',
+        'zh-HK': '手機橫屏模式下，輕量化海面網格、合併渲染嘅光之翼與精簡玻璃介面令自由飛行同維港倒影保持靈敏流暢、零卡頓。',
+        'zh-TW': '手機橫向模式下，輕量化海面網格、批次渲染的光之翼與精簡玻璃介面讓自由飛行與維港倒影維持靈敏流暢、零卡頓。',
+        'zh-CN': '手机横屏模式下，轻量化海面网格、合批渲染的光之翼与精简玻璃界面让自由飞行与维港倒影维持灵敏流畅、零卡顿。',
+        ja: 'モバイル横画面でも軽量化した海面、まとめた光の翼描画、軽快なガラスHUDによりビクトリアハーバーの反射飛行が滑らかです。',
+        ko: '모바일 가로 화면에서도 가벼워진 해면, 일괄 처리된 빛의 날개, 깔끔한 유리 HUD로 빅토리아 하버 반사 비행이 끊김 없이 매끄럽습니다.',
+        th: 'แม้บนจอมือถือแนวนอน พื้นน้ำที่เบาลง การวาดปีกแสงแบบรวมชุด และ HUD กระจกที่สะอาดตาช่วยให้บินชมเงาสะท้อนอ่าววิกตอเรียได้ลื่นไม่มีสะดุด'
+      }
+    }
+  ]),
   '2026-12-21-staged-mode-shift-thrusters-wol': Object.freeze([
     {
       id: 'v121-eject-to-bloom',

@@ -188,18 +188,10 @@ export function formatCommBubble(emoteId, {lang = 'en', ultPct} = {}) {
 
 function drawEmoji(g, emoji, x, y, size, align = 'left') {
   if (!emoji) return
-  if (g.save) {
-    g.save()
-    g.shadowColor = 'rgba(2,10,20,0.65)'
-    g.shadowBlur = 4
-    g.shadowOffsetX = 0
-    g.shadowOffsetY = 1
-  }
   g.textAlign = align
-  g.fillStyle = white
   g.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`
+  g.fillStyle = white
   g.fillText(emoji, x, y)
-  if (g.restore) g.restore()
 }
 
 export function headingDegrees(yaw) {
