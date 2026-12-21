@@ -62,7 +62,7 @@ if(playParts.length!==2)throw Error('Missing or duplicate game revision marker')
 // Includes UI styles and the content-addressed script, rig and map references.
 const playRevision=digest(playParts.join(''))
 fs.writeFileSync(playPath,playParts.join(playRevision))
-const cspBase=(frameAncestors)=>`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob: data: wss://sd-gundam-studio.tomtang3.ai https://us.i.posthog.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com; frame-ancestors ${frameAncestors}`
+const cspBase=(frameAncestors)=>`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob: data: wss://sd-gundam-studio.tomtang3.ai https://us.i.posthog.com https://accounts.google.com https://cloudflareinsights.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com; frame-ancestors ${frameAncestors}`
 function inlineScriptHashes(html){
  const hashes=[]
  for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
@@ -81,7 +81,7 @@ for(const file of ['index.html','privacy.html','updates.html','Freedom.html','Ki
  if(!fs.existsSync(full))continue
  const isPlay=file==='play.html'
  const hashes=inlineScriptHashes(fs.readFileSync(full,'utf8'))
- const scriptSrc=["'self'","'wasm-unsafe-eval'",...hashes].join(' ')
+ const scriptSrc=["'self'","'wasm-unsafe-eval'",'https://static.cloudflareinsights.com',...hashes].join(' ')
  const csp=`script-src ${scriptSrc}; ${cspBase(isPlay?"'none'":"'self'")}`
  const stem=file.replace(/\.html$/,'')
  const routes=file==='index.html'?['/','/index.html']:[`/${stem}`,`/${file}`]
@@ -89,11 +89,13 @@ for(const file of ['index.html','privacy.html','updates.html','Freedom.html','Ki
   if(isPlay){
    pageHeaderBlocks.push(`${r}\n  ! X-Frame-Options\n  ! Content-Security-Policy\n  ! Referrer-Policy\n  X-Frame-Options: DENY\n  Content-Security-Policy: ${csp}\n  Referrer-Policy: no-referrer`)
   }else{
-   pageHeaderBlocks.push(`${r}\n  ! Content-Security-Policy\n  Content-Security-Policy: ${csp}`)
+   pageHeaderBlocks.push(`${r}\n  Content-Security-Policy: ${csp}`)
   }
  }
 }
-const baseHeaders=securityHeaders.split('\n/play\n')[0].trimEnd()
+// Omit Content-Security-Policy from /* in generated site/_headers because Cloudflare Assets
+// does not detach /*'s CSP on root "/", which would intersect with index.html's SHA-256 hash.
+const baseHeaders=securityHeaders.split('\n/play\n')[0].split('\n').filter(line=>!/^\s*Content-Security-Policy:/.test(line)).join('\n').trimEnd()
 fs.writeFileSync(site+'/_headers',reelHeaders+baseHeaders+'\n\n'+pageHeaderBlocks.join('\n\n')+'\n')
 const assets=fs.readdirSync(site+'/sortie').sort()
 for(const file of assets)hash.update(file).update(fs.readFileSync(site+'/sortie/'+file))
