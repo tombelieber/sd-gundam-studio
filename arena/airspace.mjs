@@ -485,8 +485,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         savedCount.push(obj)
         obj.count=1
       }
-      if(geo.isInstancedBufferGeometry&&geo.instanceCount===0){
-        savedInst.push(geo)
+      if(geo.isInstancedBufferGeometry&&(geo.instanceCount===0||!Number.isFinite(geo.instanceCount))){
+        savedInst.push([geo,geo.instanceCount])
         geo.instanceCount=1
       }
       if(geo.drawRange&&geo.drawRange.count===0){
@@ -502,7 +502,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         const [geo,start,count]=savedRange[i]
         geo.setDrawRange(start,count)
       }
-      for(let i=savedInst.length-1;i>=0;i--)savedInst[i].instanceCount=0
+      for(let i=savedInst.length-1;i>=0;i--){const [g,c]=savedInst[i];g.instanceCount=Number.isFinite(c)?c:0}
       for(let i=savedCount.length-1;i>=0;i--)savedCount[i].count=0
       for(let i=savedVis.length-1;i>=0;i--)savedVis[i].visible=false
     }

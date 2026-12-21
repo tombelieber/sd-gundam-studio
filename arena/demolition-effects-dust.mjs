@@ -269,6 +269,7 @@ export function dustClouds(scene,shared){
   const shape=new T.InstancedBufferGeometry()
   shape.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,-1,1,0,1,1,0],3))
   shape.setIndex([0,1,2,2,1,3])
+  shape.instanceCount=0
   const field=turbulence()
   const rt=tslRt()
   const material=rt

@@ -260,8 +260,17 @@ export function upgradeGeometryForWebGPU(geometry) {
   const TSLrt = getTslRuntime()
   if (!TSLrt) return geometry
   const attrs = geometry.attributes
+  const uniqueBuffers = () => {
+    const set = new Set()
+    for (const n of Object.keys(attrs)) {
+      const a = attrs[n]
+      if (a) set.add(a.isInterleavedBufferAttribute ? a.data : a)
+    }
+    return set.size
+  }
   const toInterleave = []
   let vertexCount = 0
+  const needsPackAll = uniqueBuffers() > 7
   for (const name of Object.keys(attrs)) {
     const attr = attrs[name]
     if (!attr) continue
@@ -272,7 +281,8 @@ export function upgradeGeometryForWebGPU(geometry) {
     const is8Bit = srcArr instanceof Uint8Array || srcArr instanceof Int8Array
     const is16Bit = srcArr instanceof Uint16Array || srcArr instanceof Int16Array
     const needsPromote = (is8Bit && (itemSize === 1 || itemSize === 3)) || (is16Bit && itemSize === 3)
-    if (!needsPromote) continue
+    const canPack = needsPackAll && !attr.isInstancedBufferAttribute && name !== 'skinIndex' && srcArr instanceof Float32Array
+    if (!needsPromote && !canPack) continue
     if (attr.isInstancedBufferAttribute) {
       const count = attr.count
       const out = new Float32Array(count * itemSize)
