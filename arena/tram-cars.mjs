@@ -197,34 +197,96 @@ export function tramCars(breaches) {
   geo.setAttribute('aCarState', carState)
 
   const uNight = { value: 0 }
-  const mat = new T.MeshLambertMaterial({ vertexColors: true })
-  mat.customProgramCacheKey = () => 'peakTramCar_v1'
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = uNight
-    shader.vertexShader =
-      `attribute vec4 partAttr;
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let mat
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const nightNode = TSL.uniform(uNight.value)
+    nightNode.onUpdate(() => { nightNode.value = uNight.value; return nightNode.value }, TSL.NodeUpdateType.OBJECT)
+    const partNode = TSL.attribute('partAttr', 'vec4')
+    const stateNode = TSL.attribute('aCarState', 'vec4')
+    const vPart = partNode.toVarying('vTramPart')
+    const vState = stateNode.toVarying('vTramState')
+    const doorSlide = TSL.select(
+      partNode.x.greaterThan(1.5).and(partNode.x.lessThan(3.5)).and(partNode.z.mul(stateNode.z).greaterThan(0.5)),
+      partNode.y.mul(stateNode.y).mul(0.105),
+      TSL.float(0)
+    )
+    const localPos = TSL.positionGeometry.add(TSL.vec3(0, 0, doorSlide))
+    const vLocal = localPos.toVarying('vTramLocal')
+    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    mat.customProgramCacheKey = () => 'peakTramCar_v1'
+    // Apply door slide in local instance space before instanceMatrix (note setupPosition runs instancedMesh first).
+    mat.positionNode = TSL.Fn((builder) => {
+      const obj = builder.object
+      if (obj?.isInstancedMesh && obj.instanceMatrix) {
+        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        return im.mul(TSL.vec4(localPos, 1)).xyz
+      }
+      return localPos
+    })()
+    const charAmt = TSL.clamp(vState.w, 0.0, 1.0)
+    mat.colorNode = TSL.mix(TSL.vertexColor().rgb, TSL.vec3(0.012, 0.010, 0.009), charAmt)
+    mat.emissiveNode = TSL.Fn(() => {
+      const kind = TSL.floor(vPart.x.add(0.5))
+      const alive = TSL.float(1.0).sub(charAmt)
+      const nightGlow = TSL.clamp(nightNode.mul(1.15).add(0.12), 0.0, 1.0)
+      const out = TSL.vec3(0.0).toVar()
+      TSL.If(kind.equal(1.0).or(kind.equal(2.0)), () => {
+        const fresnel = TSL.pow(TSL.float(1.0).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.positionView.negate())))), 2.0)
+        const bay = TSL.float(0.72).add(TSL.sin(vLocal.z.mul(11.2)).mul(0.28))
+        const seatWarmth = TSL.smoothstep(0.56, 0.30, vLocal.y)
+        const skyTint = TSL.vec3(0.06, 0.12, 0.15).mul(fresnel.add(0.35)).mul(TSL.float(1.0).sub(nightNode.mul(0.65))).mul(TSL.float(1.0).sub(charAmt.mul(0.85)))
+        const cabinBase = TSL.vec3(0.88, 0.62, 0.28).mul(nightGlow).mul(TSL.float(0.32).add(seatWarmth.mul(0.58))).mul(bay).mul(alive)
+        const cabinWarm = TSL.select(vLocal.y.greaterThan(0.595), cabinBase.mul(0.45), cabinBase)
+        out.assign(skyTint.add(cabinWarm))
+      }).ElseIf(kind.equal(4.0), () => {
+        const lead = TSL.clamp(vState.x, 0.0, 1.0)
+        const dwellGlow = TSL.float(1.0).sub(TSL.abs(vState.x)).mul(0.28)
+        out.assign(TSL.vec3(1.55, 1.48, 1.25).mul(lead.mul(0.95).add(dwellGlow)).mul(TSL.float(0.55).add(nightNode.mul(0.75))).mul(alive))
+      }).ElseIf(kind.equal(5.0), () => {
+        const tail = TSL.clamp(vState.x.negate(), 0.0, 1.0)
+        const lead = TSL.clamp(vState.x, 0.0, 1.0)
+        const tailRed = TSL.vec3(2.4, 0.03, 0.02).mul(tail).mul(TSL.float(0.85).add(nightNode.mul(0.55)))
+        const leadMark = TSL.vec3(1.10, 1.05, 0.85).mul(lead).mul(0.65).mul(TSL.float(0.55).add(nightNode.mul(0.65)))
+        const idleAmber = TSL.vec3(0.65, 0.42, 0.14).mul(TSL.float(1.0).sub(TSL.abs(vState.x))).mul(0.4).mul(TSL.float(0.55).add(nightNode.mul(0.65)))
+        out.assign(tailRed.add(leadMark).add(idleAmber).mul(alive))
+      }).ElseIf(kind.equal(6.0), () => {
+        const doorway = TSL.float(1.0).sub(TSL.smoothstep(0.18, 0.34, TSL.abs(vLocal.z)))
+        out.assign(TSL.vec3(0.85, 0.64, 0.32).mul(TSL.float(0.12).add(nightGlow.mul(0.72)).add(doorway.mul(vState.y).mul(0.38))).mul(alive))
+      })
+      return out
+    })()
+    mat.userData.uniforms = { uNight }
+  } else {
+    mat = new T.MeshLambertMaterial({ vertexColors: true })
+    mat.customProgramCacheKey = () => 'peakTramCar_v1'
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uNight = uNight
+      shader.vertexShader =
+        `attribute vec4 partAttr;
 attribute vec4 aCarState;
 varying vec4 vTramPart;
 varying vec4 vTramState;
 varying vec3 vTramLocal;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
 vTramPart = partAttr;
 vTramState = aCarState;
 if ((partAttr.x > 1.5 && partAttr.x < 3.5) && (partAttr.z * aCarState.z > 0.5)) {
   transformed.z += partAttr.y * aCarState.y * 0.105;
 }
 vTramLocal = transformed;`
-      )
-    shader.fragmentShader =
-      `uniform float uNight;
+        )
+      shader.fragmentShader =
+        `uniform float uNight;
 varying vec4 vTramPart;
 varying vec4 vTramState;
 varying vec3 vTramLocal;\n` +
-      shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
+        shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
 {
   float kind = floor(vTramPart.x + 0.5);
   float charAmt = clamp(vTramState.w, 0.0, 1.0);
@@ -255,7 +317,8 @@ varying vec3 vTramLocal;\n` +
     totalEmissiveRadiance += vec3(0.85, 0.64, 0.32) * (0.12 + 0.72 * nightGlow + 0.38 * doorway * vTramState.y) * alive;
   }
 }`
-      )
+        )
+    }
   }
 
   const mesh = new T.InstancedMesh(geo, mat, 4)

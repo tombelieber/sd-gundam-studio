@@ -22,23 +22,59 @@ function lowlands(ortho) {
   g.setAttribute('position',new T.Float32BufferAttribute(points,3))
   g.setIndex(indices)
   g.computeVertexNormals()
-  const m=new T.MeshLambertMaterial()
-  m.onBeforeCompile=shader=>{
-    orthoShader(shader,ortho)
-    matchHorizonContrast(shader)
-    shader.vertexShader='varying vec2 coastXZ;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>','#include <begin_vertex>\n coastXZ=position.xz;')
-    shader.fragmentShader='varying vec2 coastXZ;\n'+shader.fragmentShader.replace(
-      '#include <color_fragment>',`
-        #include <color_fragment>
-        vec4 ground=sampleOrtho(coastXZ);
-        vec2 tract=floor(mat2(.94,.342,-.342,.94)*coastXZ*.043);
-        float grain=fract(sin(dot(tract,vec2(77.11,23.41)))*1375.);
-        vec3 gravel=mix(vec3(.082,.122,.104),vec3(.165,.164,.145),grain);
-        diffuseColor.rgb=mix(gravel,ground.rgb*vec3(1.72,1.28,1.03),ground.a*.81);
-      `)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let m
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const inner = ortho?.texture ? ortho : ortho?.outer
+    const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
+    const sampleLayer = (layer, xz) => {
+      const z0 = layer.texture.flipY ? layer.south : layer.north
+      const sx = 1 / (layer.east - layer.west)
+      const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
+      const u = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
+      const border = TSL.min(u, TSL.vec2(1).sub(u))
+      const g = TSL.texture(layer.texture, u)
+      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
+    }
+    const coastXZ = TSL.positionGeometry.xz.toVarying('coastXZ')
+    m = new WebGPU.MeshLambertNodeMaterial()
+    m.colorNode = TSL.Fn(() => {
+      const ground = !inner?.texture
+        ? TSL.vec4(0)
+        : outer
+          ? (() => {
+              const c = sampleLayer(inner, coastXZ), h = sampleLayer(outer, coastXZ)
+              const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
+              return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
+            })()
+          : sampleLayer(inner, coastXZ)
+      const rx = coastXZ.x.mul(0.94).add(coastXZ.y.mul(-0.342)).mul(0.043)
+      const ry = coastXZ.x.mul(0.342).add(coastXZ.y.mul(0.94)).mul(0.043)
+      const grain = TSL.fract(TSL.sin(TSL.dot(TSL.floor(TSL.vec2(rx, ry)), TSL.vec2(77.11, 23.41))).mul(1375.0))
+      const gravel = TSL.mix(TSL.vec3(0.082, 0.122, 0.104), TSL.vec3(0.165, 0.164, 0.145), grain)
+      return TSL.mix(gravel, ground.rgb.mul(TSL.vec3(1.72, 1.28, 1.03)), ground.a.mul(0.81))
+    })()
+    m.customProgramCacheKey = () => 'outlying-land-' + orthoKey(ortho)
+  } else {
+    m=new T.MeshLambertMaterial()
+    m.onBeforeCompile=shader=>{
+      orthoShader(shader,ortho)
+      matchHorizonContrast(shader)
+      shader.vertexShader='varying vec2 coastXZ;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>','#include <begin_vertex>\n coastXZ=position.xz;')
+      shader.fragmentShader='varying vec2 coastXZ;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',`
+          #include <color_fragment>
+          vec4 ground=sampleOrtho(coastXZ);
+          vec2 tract=floor(mat2(.94,.342,-.342,.94)*coastXZ*.043);
+          float grain=fract(sin(dot(tract,vec2(77.11,23.41)))*1375.);
+          vec3 gravel=mix(vec3(.082,.122,.104),vec3(.165,.164,.145),grain);
+          diffuseColor.rgb=mix(gravel,ground.rgb*vec3(1.72,1.28,1.03),ground.a*.81);
+        `)
+    }
+    m.customProgramCacheKey=()=>'outlying-land-'+orthoKey(ortho)
   }
-  m.customProgramCacheKey=()=>'outlying-land-'+orthoKey(ortho)
   const mesh=new T.Mesh(g,m)
   mesh.name='Outer district shorelines'
   mesh.userData.noReflection=true
@@ -46,6 +82,64 @@ function lowlands(ortho) {
 }
 
 function tenements(twilight) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uTwilight = TSL.uniform(twilight?.value ?? 0)
+    if (twilight) uTwilight.onUpdate(() => { uTwilight.value = twilight.value ?? 0; return uTwilight.value }, TSL.NodeUpdateType.OBJECT)
+    const vApt = TSL.vec4(0).toVarying('vDistApt')
+    const vSlab = TSL.vec2(0).toVarying('vDistSlab')
+    const material = new WebGPU.MeshLambertNodeMaterial()
+    material.positionNode = TSL.Fn((builder) => {
+      const obj = builder.object
+      const nrm = TSL.normalGeometry
+      const baseUV = TSL.uv()
+      if (obj?.isInstancedMesh && obj.instanceMatrix) {
+        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const dim = TSL.vec3(TSL.length(im.element(0).xyz), TSL.length(im.element(1).xyz), TSL.length(im.element(2).xyz))
+        const lot = im.element(3).xyz
+        const seed = TSL.fract(TSL.dot(lot.xz, TSL.vec2(0.17631, 0.61026)))
+        const axis = TSL.select(TSL.abs(nrm.x).greaterThan(0.5), dim.z, dim.x)
+        vApt.assign(TSL.vec4(baseUV.mul(TSL.vec2(TSL.max(2.0, TSL.floor(axis.mul(1.32))), TSL.max(1.0, TSL.floor(dim.y.mul(1.57))))), seed, nrm.y))
+        vSlab.assign(TSL.vec2(baseUV.y, dim.y))
+        return im.mul(TSL.vec4(TSL.positionGeometry, 1.0)).xyz
+      }
+      vApt.assign(TSL.vec4(baseUV.mul(2.0), 0.5, nrm.y))
+      vSlab.assign(TSL.vec2(baseUV.y, 4.0))
+      return TSL.positionGeometry
+    })()
+    const computeWin = TSL.Fn(() => {
+      const cell = vApt.xy
+      const fp = TSL.fwidth(cell).toVar()
+      const detail = TSL.float(1).sub(TSL.smoothstep(0.38, 1.34, TSL.max(fp.x, fp.y)))
+      const win = TSL.abs(TSL.fract(cell).sub(0.5))
+      const pane = TSL.vec2(1).sub(TSL.smoothstep(TSL.vec2(0.197, 0.208).sub(fp.mul(0.4)), TSL.vec2(0.337, 0.323).add(fp.mul(0.4)), win))
+      const glass = TSL.mix(0.44, pane.x.mul(pane.y), detail)
+      const weathering = TSL.mix(0.31, 0.76, TSL.smoothstep(0.01, 0.72, vSlab.x))
+      const accent = TSL.smoothstep(0.16, 0.28, win.y).mul(detail)
+      const railing = TSL.step(0.69, TSL.fract(cell.y)).mul(detail)
+      const band = TSL.step(0.44, TSL.fract(cell.x.mul(0.38).add(vApt.z)))
+      const nightCell = TSL.fract(TSL.sin(TSL.dot(TSL.floor(cell), TSL.vec2(5.11, 13.53)).add(vApt.z.mul(3.1))).mul(651.1))
+      const baseCol = TSL.vertexColor().rgb
+      const wall = TSL.abs(vApt.w).lessThan(0.5).and(vSlab.y.greaterThan(1.5))
+      const concrete = baseCol.mul(weathering).mul(TSL.float(0.67).add(band.mul(0.26)).add(accent.mul(0.11)).sub(railing.mul(0.16)))
+      const tint = TSL.mix(TSL.vec3(0.036, 0.063, 0.082), TSL.vec3(0.081, 0.099, 0.109), nightCell)
+      const edge = TSL.min(TSL.fract(cell.mul(0.5)), TSL.vec2(1).sub(TSL.fract(cell.mul(0.5))))
+      const seam = TSL.float(1).sub(TSL.smoothstep(0.01, 0.048, TSL.min(edge.x, edge.y)))
+      const col = TSL.select(
+        wall,
+        TSL.mix(concrete, tint.mul(TSL.float(0.52).add(vSlab.x.mul(0.43))), glass),
+        baseCol.mul(TSL.vec3(0.235, 0.281, 0.318)).mul(TSL.float(0.91).sub(detail.mul(seam).mul(0.24)).add(nightCell.mul(0.19)))
+      )
+      const windows = TSL.select(wall, TSL.mix(0.09, TSL.step(0.74, nightCell).mul(glass), detail), TSL.float(0))
+      return TSL.vec4(col, windows)
+    })()
+    material.colorNode = computeWin.rgb
+    material.emissiveNode = TSL.mix(TSL.vec3(1.0, 0.57, 0.24), TSL.vec3(0.52, 0.78, 1.0), vApt.z).mul(uTwilight).mul(computeWin.a).mul(0.71)
+    material.customProgramCacheKey = () => 'hillside-districts-air'
+    material.userData.uniforms = { twilight }
+    return material
+  }
   const material=new T.MeshLambertMaterial()
   material.onBeforeCompile=shader=>{
     shader.uniforms.twilight=twilight
@@ -131,7 +225,8 @@ function housing(twilight,shade) {
 
 export function districts(group,ortho,twilight,shade,field) {
   const {mesh,bodies}=housing(twilight,shade)
-  field?.patch(mesh.material,'vPoint',true)
+  if (globalThis.__ARENA_WEBGPU_RUNTIME__) field?.patchNode?.(mesh.material,'vPoint',true)
+  else field?.patch(mesh.material,'vPoint',true)
   const all=mesh.count
   group.add(lowlands(ortho),mesh)
   return {setQuality(q){mesh.count=q===0?bodies:all}}

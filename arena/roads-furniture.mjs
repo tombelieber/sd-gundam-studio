@@ -124,36 +124,88 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
   geo.setAttribute('lettering',new T.Float32BufferAttribute(labels,2))
   geo.setAttribute('lamp',new T.Float32BufferAttribute(lamps,1))
   geo.computeVertexNormals()
-  const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
-  mat.onBeforeCompile=shader=>{
-    shader.uniforms.uRoadNight=night
-    shader.uniforms.uSignalTime=clock
-    shader.uniforms.uLegend={value:atlas}
-    shader.vertexShader='attribute vec2 lettering; varying vec2 vLegend; attribute float lamp; varying float vLamp; uniform float uSignalTime;\n'+shader.vertexShader
-      .replace('#include <begin_vertex>',`
-        #include <begin_vertex>
-        vLegend=lettering;
-        vLamp=lamp;
-        if (lamp<0.) {
-          float phase=mod(-lamp-1.,20.);
-          float cycle=mod(uSignalTime+phase,18.);
-          float activeLight=cycle<8.4 ? 2. : cycle<10. ? 1. : 0.;
-          vLamp=abs(floor((-lamp-1.)*.05)-activeLight)<.5 ? -2. : -1.;
-        }
-      `)
-    shader.fragmentShader='uniform sampler2D uLegend; varying vec2 vLegend; uniform float uRoadNight; varying float vLamp;\n'+shader.fragmentShader
-      .replace('#include <emissivemap_fragment>',`
-        ${railMask}
-        if(vLegend.x>=0.) {
-          float white=texture2D(uLegend,vLegend).r;
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.98,1.),white);
-          totalEmissiveRadiance+=vec3(white)*(.12+.35*uRoadNight);
-        }
-        if(vLamp<0.) {
-          if (vLamp< -1.5) totalEmissiveRadiance+=diffuseColor.rgb*(1.6+uRoadNight);
-          else diffuseColor.rgb*=.048;
-        } else totalEmissiveRadiance+=diffuseColor.rgb*vLamp*uRoadNight;
-      `)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let mat
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+    const uNight = TSL.uniform(night?.value ?? 0)
+    if (night) uNight.onUpdate(() => { uNight.value = night.value ?? 0; return uNight.value }, TSL.NodeUpdateType.OBJECT)
+    const uClock = TSL.uniform(clock?.value ?? 0)
+    if (clock) uClock.onUpdate(() => { uClock.value = clock.value ?? 0; return uClock.value }, TSL.NodeUpdateType.OBJECT)
+    const uLegend = TSL.texture(atlas ?? dummy)
+    const lettering = TSL.attribute('lettering', 'vec2').toVarying('vRfLegend')
+    const lamp = TSL.attribute('lamp', 'float')
+    const phase = TSL.mod(lamp.negate().sub(1.0), 20.0)
+    const cycle = TSL.mod(uClock.add(phase), 18.0)
+    const activeLight = TSL.select(cycle.lessThan(8.4), 2.0, TSL.select(cycle.lessThan(10.0), 1.0, 0.0))
+    const sigLamp = TSL.select(TSL.abs(TSL.floor(lamp.negate().sub(1.0).mul(0.05)).sub(activeLight)).lessThan(0.5), -2.0, -1.0)
+    const vLamp = TSL.select(lamp.lessThan(0.0), sigLamp, lamp).toVarying('vRfLamp')
+    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true, side: T.DoubleSide })
+    const FurnOut = TSL.struct({ col: 'vec3', em: 'vec3' })
+    const res = TSL.Fn(() => {
+      const col = TSL.vertexColor().rgb.toVar()
+      const em = TSL.vec3(0).toVar()
+      const fwRail = TSL.fwidth(lettering.x.negate().sub(2.0).mul(3.0)).toVar()
+      TSL.If(lettering.x.lessThan(-1.5), () => {
+        const t = lettering.x.negate().sub(2.0).mul(3.0)
+        const post = TSL.abs(TSL.fract(t.add(0.5)).sub(0.5))
+        const bar = TSL.abs(TSL.fract(t.mul(6.0).add(0.5)).sub(0.5))
+        const scale = fwRail
+        const between = lettering.y.greaterThan(0.092).and(lettering.y.lessThan(0.922))
+        const dropMid = between.and(post.greaterThan(0.024)).and(bar.greaterThan(0.063).or(scale.greaterThan(0.12)))
+        const dropLow = lettering.y.lessThan(0.05).and(post.greaterThan(0.024))
+        TSL.If(dropMid.or(dropLow), () => { TSL.Discard() })
+        col.mulAssign(TSL.select(post.lessThan(0.029), 1.4, 0.68))
+      })
+      TSL.If(lettering.x.greaterThanEqual(0.0), () => {
+        const white = uLegend.sample(lettering).r
+        col.assign(TSL.mix(col, TSL.vec3(0.93, 0.98, 1.0), white))
+        em.addAssign(TSL.vec3(white).mul(TSL.float(0.12).add(uNight.mul(0.35))))
+      })
+      TSL.If(vLamp.lessThan(0.0), () => {
+        TSL.If(vLamp.lessThan(-1.5), () => { em.addAssign(col.mul(uNight.add(1.6))) })
+          .Else(() => { col.mulAssign(0.048) })
+      }).Else(() => {
+        em.addAssign(col.mul(vLamp).mul(uNight))
+      })
+      return FurnOut(col, em)
+    })()
+    mat.colorNode = res.get('col')
+    mat.emissiveNode = res.get('em')
+    mat.userData.uniforms = { uRoadNight: night, uSignalTime: clock, uLegend: { value: atlas } }
+  } else {
+    mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+    mat.onBeforeCompile=shader=>{
+      shader.uniforms.uRoadNight=night
+      shader.uniforms.uSignalTime=clock
+      shader.uniforms.uLegend={value:atlas}
+      shader.vertexShader='attribute vec2 lettering; varying vec2 vLegend; attribute float lamp; varying float vLamp; uniform float uSignalTime;\n'+shader.vertexShader
+        .replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          vLegend=lettering;
+          vLamp=lamp;
+          if (lamp<0.) {
+            float phase=mod(-lamp-1.,20.);
+            float cycle=mod(uSignalTime+phase,18.);
+            float activeLight=cycle<8.4 ? 2. : cycle<10. ? 1. : 0.;
+            vLamp=abs(floor((-lamp-1.)*.05)-activeLight)<.5 ? -2. : -1.;
+          }
+        `)
+      shader.fragmentShader='uniform sampler2D uLegend; varying vec2 vLegend; uniform float uRoadNight; varying float vLamp;\n'+shader.fragmentShader
+        .replace('#include <emissivemap_fragment>',`
+          ${railMask}
+          if(vLegend.x>=0.) {
+            float white=texture2D(uLegend,vLegend).r;
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.98,1.),white);
+            totalEmissiveRadiance+=vec3(white)*(.12+.35*uRoadNight);
+          }
+          if(vLamp<0.) {
+            if (vLamp< -1.5) totalEmissiveRadiance+=diffuseColor.rgb*(1.6+uRoadNight);
+            else diffuseColor.rgb*=.048;
+          } else totalEmissiveRadiance+=diffuseColor.rgb*vLamp*uRoadNight;
+        `)
+    }
   }
   if (atlas) mat.addEventListener('dispose',()=>atlas.dispose())
   let breachField=group?.userData?.breachField
@@ -162,7 +214,8 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
     while (root?.parent) root=root.parent
     breachField=root?.userData?.breachField
   }
-  breachField?.patch(mat,undefined,false,'fixture')
+  if (rt) breachField?.patchNode?.(mat,undefined,false,'fixture')
+  else breachField?.patch(mat,undefined,false,'fixture')
   const mesh=new T.Mesh(geo,mat)
   mesh.name='Tunnel portals · guide signs · streetlights'
   group.add(mesh)

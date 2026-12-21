@@ -118,6 +118,123 @@ const fragmentShader= /* glsl */`
 `
 
 export function spillSurface(uniforms) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+    const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+    const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+    const uLettering = texSync(uniforms.lettering)
+    const uClimate = uSync(uniforms.climate, new WebGPU.Vector4())
+    const uTime = uSync(uniforms.time, 0)
+
+    const locScale = TSL.attribute('locationScale', 'vec4')
+    const stEdge = TSL.attribute('streetEdge', 'vec4')
+    const tenancy = TSL.attribute('tenancy', 'vec4')
+    const pigment = TSL.attribute('pigment', 'vec4')
+    const side = stEdge.xy
+    const tangent = TSL.vec2(side.y, side.x.negate())
+    const widthA = stEdge.z
+    const pad = TSL.min(2.83, pigment.w.add(0.21))
+    const posXZ = locScale.xz.add(tangent.mul(widthA.add(3.8)).mul(TSL.positionGeometry.x)).add(side.mul(TSL.positionGeometry.z).mul(pad))
+    const place = TSL.vec3(posXZ.x, locScale.y.add(0.037), posXZ.y)
+    const vPlace = place.toVarying('vSpPlace')
+    const vLease = tenancy.toVarying('vSpLease')
+    const vBld = stEdge.toVarying('vSpBld')
+    const vBanner = TSL.vec4(locScale.w, pad, TSL.positionGeometry.x.mul(widthA.add(3.8)), TSL.positionGeometry.z.mul(pad)).toVarying('vSpBanner')
+    const vGas = pigment.rgb.toVarying('vSpGas')
+
+    const hash2 = (p) => {
+      const q = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
+      q.addAssign(TSL.dot(q, q.yzx.add(33.33)))
+      return TSL.fract(q.x.add(q.y).mul(q.z))
+    }
+    const grain = (p) => {
+      const i = TSL.floor(p)
+      const f = TSL.fract(p)
+      const s = f.mul(f).mul(TSL.float(3).sub(f.mul(2)))
+      return TSL.mix(
+        TSL.mix(hash2(i), hash2(i.add(TSL.vec2(1, 0))), s.x),
+        TSL.mix(hash2(i.add(TSL.vec2(0, 1))), hash2(i.add(TSL.vec2(1, 1))), s.x),
+        s.y
+      )
+    }
+    const readSign = (st, origin, size, bias) => {
+      const tile = TSL.vec2(TSL.mod(vLease.x, 4.0).mul(512.0), TSL.floor(vLease.x.mul(0.25)).mul(340.0))
+      const uvS = TSL.vec2(3.0).add(tile).add(origin).add(TSL.clamp(st, 0.009, 0.991).mul(size)).div(2048.0)
+      const g = TSL.smoothstep(TSL.vec2(0.0), TSL.vec2(0.07), TSL.min(st, TSL.vec2(1.0).sub(st)))
+      return uLettering.sample(TSL.vec2(uvS.x, TSL.float(1.0).sub(uvS.y))).level(bias).rgb.mul(g.x.mul(g.y))
+    }
+
+    const material = new WebGPU.MeshBasicNodeMaterial({
+      side: DoubleSide, depthWrite: false, transparent: true, blending: AdditiveBlending,
+      polygonOffset: true, polygonOffsetFactor: -0.41, polygonOffsetUnits: -2, fog: false
+    })
+    material.forceSinglePass = true
+    material.positionNode = place
+    material.colorNode = TSL.Fn(() => {
+      const seed = vLease.y, width = vBld.z, depth = vBld.w
+      const pos = vBanner.zw
+      const fade = TSL.float(1).sub(TSL.smoothstep(13.0, 40.0, TSL.distance(TSL.cameraPosition, vPlace)))
+      const lateral = TSL.abs(pos.x).sub(width.mul(0.5))
+      const core = TSL.float(1).sub(TSL.smoothstep(-0.06, 0.41, lateral))
+      const edge = TSL.float(1).sub(TSL.smoothstep(0.7, 1.0, pos.y.div(vBanner.y)))
+      const endFade = TSL.float(1).sub(TSL.smoothstep(1.0, 1.89, lateral))
+      const mask = edge.mul(endFade).mul(fade).mul(TSL.smoothstep(depth.mul(0.45), depth.add(0.07), pos.y))
+      TSL.If(mask.lessThan(0.002).or(TSL.cameraPosition.y.lessThan(vPlace.y)), () => { TSL.Discard() })
+      const on = TSL.max(TSL.smoothstep(0.12, 0.74, uClimate.y), uClimate.x.mul(0.58))
+      const wet = uClimate.z
+      const q = vPlace.xz
+      const warm = grain(q.mul(TSL.vec2(3.6, 3.9)))
+      const slump = grain(q.mul(TSL.vec2(1.7, 1.4)))
+      const walk = TSL.smoothstep(0.14, 0.46, pos.y).mul(TSL.smoothstep(0.12, 0.38, vBanner.y.sub(pos.y)))
+      const roughness = TSL.mix(0.7, 0.25, walk).add(warm.sub(0.5).mul(0.75)).add(TSL.float(1).sub(wet).mul(0.17))
+      const puddle = TSL.smoothstep(0.37, 0.81, slump.add(walk.mul(0.23)).add(wet.sub(0.55).mul(0.42)))
+      const ripple = TSL.vec2(grain(q.mul(TSL.vec2(33, 26))), grain(q.yx.mul(TSL.vec2(31, 27)))).sub(0.5).toVar()
+      const cell = q.mul(9.0)
+      const d = TSL.length(TSL.fract(cell).sub(0.5))
+      const beat = TSL.fract(uTime.mul(1.53).add(hash2(TSL.floor(cell))))
+      const ring = TSL.float(1).sub(TSL.smoothstep(0.006, 0.092, TSL.abs(d.sub(beat.mul(0.46)))))
+      ripple.addAssign(uClimate.x.mul(0.34).mul(ring).mul(TSL.float(1).sub(beat)))
+      const surface = TSL.float(0.052).add(TSL.clamp(roughness, 0, 1).mul(0.061)).sub(puddle.mul(0.045))
+      const uv = pos.mul(TSL.vec2(3.0, 2.75))
+      const seam = TSL.abs(TSL.fract(uv).sub(0.5))
+      const joint = TSL.smoothstep(0.008, 0.038, TSL.min(seam.x, seam.y).add(warm.mul(0.01)))
+      const form = joint.mul(0.27).add(0.71)
+      const ray = TSL.normalize(vPlace.sub(TSL.cameraPosition)).toVar()
+      ray.y.assign(ray.y.negate())
+      const f = vBld.xy, sideV = TSL.vec2(f.y, f.x.negate())
+      const slope = TSL.vec2(TSL.dot(ray.xz, sideV), TSL.dot(ray.xz, f)).add(ripple.mul(surface))
+      const ry = TSL.max(0.004, ray.y.add(surface.mul(ripple.x)))
+      const gloss = wet.mul(TSL.float(0.096).add(puddle.mul(0.53)).add(walk.mul(0.145))).mul(TSL.float(0.38).add(TSL.pow(TSL.float(1).sub(ry), 2.0).mul(0.62)))
+      const blur = TSL.float(1.35).add(roughness.mul(1.8))
+      const wall = pos.y.sub(depth).div(TSL.max(0.001, slope.y.negate()))
+      const point = TSL.vec2(pos.x.add(wall.mul(slope.x)).div(width).add(0.5), wall.mul(ry).div(TSL.float(0.947).add(seed.mul(0.121))))
+      const letters = TSL.vec2(point.x, TSL.float(1).sub(point.y.sub(0.74).div(0.306)))
+      const windowUV = TSL.vec2(point.x, TSL.float(1).sub(point.y.div(0.75)))
+      const rgb = readSign(letters, TSL.vec2(167, 1), TSL.vec2(337, 81), blur).mul(0.85)
+        .add(readSign(windowUV, TSL.vec2(167, 91), TSL.vec2(337, 237), blur).mul(0.34))
+        .mul(TSL.step(0, wall).mul(TSL.step(slope.y, 0))).toVar()
+      const lateralSlope = slope.x.sub(seed.mul(0.017).mul(ry))
+      const travel = width.mul(TSL.float(0.17).sub(seed.mul(0.32))).sub(pos.x).div(TSL.max(0.001, TSL.abs(lateralSlope))).mul(TSL.sign(lateralSlope))
+      const height = travel.mul(ry)
+      const bxRaw = pos.y.add(travel.mul(slope.y)).div(vLease.w).sub(0.19).div(0.8)
+      const uvBlade = TSL.vec2(
+        TSL.select(lateralSlope.lessThan(0), TSL.float(1).sub(bxRaw), bxRaw),
+        TSL.float(1).sub(height.sub(vLease.z).div(TSL.max(0.18, vBanner.x)))
+      )
+      rgb.addAssign(readSign(uvBlade, TSL.vec2(1, 1), TSL.vec2(161, 331), blur).mul(TSL.step(0, travel).mul(TSL.step(0.5, vBanner.x)).mul(1.4)))
+      const color = rgb.mul(gloss).mul(on.add(0.24)).toVar()
+      const lamp = TSL.mix(TSL.vec3(1.0, 0.57, 0.25), TSL.vec3(0.47, 0.7, 1.0), TSL.smoothstep(0.64, 0.86, seed))
+      const house = TSL.float(0.92).add(TSL.sin(pos.x.add(0.09).mul(21.5)).mul(0.08))
+      color.addAssign(core.mul(lamp.mul(0.063).add(vGas.mul(0.047))).mul(house).mul(TSL.exp(TSL.max(0, pos.y.sub(depth)).mul(-0.94))))
+      color.addAssign(vGas.mul(0.031).mul(TSL.step(0.5, vBanner.x)).mul(TSL.exp(TSL.abs(pos.x).mul(-1.7))))
+      color.mulAssign(mask.mul(form).mul(TSL.float(0.15).add(on.mul(0.96))).mul(TSL.float(0.76).add(warm.mul(0.35)).add(ripple.y.mul(0.23))))
+      return TSL.vec4(color, 1.0)
+    })()
+    material.uniforms = uniforms
+    return material
+  }
   const material=new ShaderMaterial({
     vertexShader,fragmentShader,uniforms,side:DoubleSide,depthWrite:false,
     transparent:true,blending:AdditiveBlending,

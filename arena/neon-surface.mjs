@@ -303,5 +303,279 @@ export function marketSurface(texture,lighting) {
     streetRect:{value:new Vector4(...lighting.rect)},
     climate:{value:new Vector4()},sun:{value:new Vector3(0,1,0)},time:{value:0},draft:{value:new Vector2()},relief:{value:0}
   }
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+    const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+    const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+    const uLettering = texSync(uniforms.lettering)
+    const uStreetLight = texSync(uniforms.streetLight)
+    const uStreetRect = uSync(uniforms.streetRect, new Vector4(0, 0, 1, 1))
+    const uClimate = uSync(uniforms.climate, new Vector4())
+    const uSun = uSync(uniforms.sun, new Vector3(0, 1, 0))
+    const uTime = uSync(uniforms.time, 0)
+    const uDraft = uSync(uniforms.draft, new Vector2())
+    const uRelief = uSync(uniforms.relief, 0)
+
+    const stock = TSL.attribute('stock', 'vec4')
+    const locScale = TSL.attribute('locationScale', 'vec4')
+    const stEdge = TSL.attribute('streetEdge', 'vec4')
+    const tenancy = TSL.attribute('tenancy', 'vec4')
+    const pigment = TSL.attribute('pigment', 'vec4')
+
+    const vFace = stock.toVarying('vMkFace')
+    const vPlace = TSL.vec3(0).toVarying('vMkPlace')
+    const vLight = pigment.xyz.toVarying('vMkLight')
+    const vId = TSL.vec4(0).toVarying('vMkId')
+
+    const mat = new WebGPU.MeshBasicNodeMaterial({ side: DoubleSide, fog: true })
+    mat.positionNode = TSL.Fn(() => {
+      const side = stEdge.xy
+      const front = TSL.vec2(side.y, side.x.negate())
+      const local = TSL.positionGeometry.toVar()
+      const sz = stock.z.toVar()
+      TSL.If(sz.greaterThan(29.5).and(sz.lessThan(39.5)), () => {
+        local.x.mulAssign(stEdge.z)
+        local.y.addAssign(TSL.float(1.791).add(tenancy.y.mul(0.22)))
+      }).ElseIf(sz.greaterThan(19.5).and(sz.lessThan(29.5)), () => {
+        local.y.assign(tenancy.z.add(local.y.mul(locScale.w)))
+        local.z.mulAssign(tenancy.w)
+        local.x.addAssign(stEdge.z.mul(TSL.float(0.17).sub(tenancy.y.mul(0.32))).add(tenancy.y.mul(0.017).mul(local.y)))
+      }).Else(() => {
+        TSL.If(sz.equal(5.0).or(sz.equal(17.0)), () => {
+          const roll = TSL.step(0.68, TSL.fract(tenancy.x.mul(0.67).add(tenancy.y))).mul(0.9)
+          local.z.assign(TSL.mix(local.z, TSL.float(0.99).add(local.z.sub(0.8).mul(0.12)), roll))
+          local.y.assign(TSL.mix(local.y, TSL.float(0.75).sub(TSL.float(0.75).sub(local.y).mul(0.05)), roll))
+        })
+        local.x.mulAssign(stEdge.z)
+        local.z.mulAssign(stEdge.w)
+        local.y.mulAssign(TSL.float(0.947).add(tenancy.y.mul(0.121)))
+      })
+      const xz = locScale.xz.add(front.mul(local.x)).add(side.mul(local.z)).toVar()
+      const faceOut = stock.toVar()
+      TSL.If(sz.greaterThanEqual(50.0), () => {
+        const phase = tenancy.y.mul(41.0).add(TSL.sign(TSL.positionGeometry.x).mul(0.83))
+        const swing = TSL.float(0.006).add(TSL.sin(uTime.mul(3.68).add(phase)).mul(0.003)).add(TSL.sin(uTime.mul(1.17).add(phase.mul(0.78))).mul(0.002))
+        const angle = TSL.clamp(uDraft, TSL.vec2(-16), TSL.vec2(16)).mul(swing)
+        const drop = TSL.max(0.0, TSL.float(0.727).sub(TSL.positionGeometry.y)).mul(TSL.float(0.947).add(tenancy.y.mul(0.121)))
+        xz.addAssign(angle.mul(drop))
+        local.y.addAssign(TSL.dot(angle, angle).mul(0.5).mul(drop))
+        faceOut.z.subAssign(50.0)
+      }).ElseIf(sz.equal(5.0).or(sz.equal(17.0)), () => {
+        const wave = TSL.sin(TSL.positionGeometry.x.mul(12.0).add(uTime.mul(4.3)).add(tenancy.y.mul(19.0)))
+        const lip = TSL.smoothstep(0.85, 1.57, local.z.div(stEdge.w))
+        local.y.addAssign(wave.mul(lip).mul(TSL.min(0.008, TSL.length(uDraft).mul(0.00048))))
+      })
+      vFace.assign(faceOut)
+      const wp = TSL.vec3(xz.x, locScale.y.add(local.y), xz.y)
+      vPlace.assign(wp)
+      vId.assign(TSL.vec4(tenancy.xy, pigment.w, local.y))
+      return wp
+    })()
+
+    const noise2 = (coord) => {
+      const p = TSL.fract(coord.xyx.mul(TSL.vec3(0.1031, 0.103, 0.0973))).toVar()
+      p.addAssign(TSL.dot(p, p.yzx.add(33.33)))
+      return TSL.fract(p.x.add(p.y).mul(p.z))
+    }
+    const atlas = (coord, origin, size) => {
+      const tile = TSL.vec2(TSL.mod(vId.x, 4.0).mul(512.0), TSL.floor(vId.x.mul(0.25)).mul(340.0))
+      const uvA = TSL.vec2(3.0).add(tile).add(origin).add(coord.mul(size)).div(2048.0)
+      return uLettering.sample(TSL.vec2(uvA.x, TSL.float(1).sub(uvA.y))).level(0)
+    }
+    const extent = (c) => TSL.max(c.r, TSL.max(c.g, c.b))
+
+    mat.colorNode = TSL.Fn(() => {
+      const cloud = uClimate.x, night = uClimate.y, wet = uClimate.z, lightning = uClimate.w
+      const on = TSL.max(TSL.smoothstep(0.23, 0.77, night), cloud.mul(0.52))
+      const k = TSL.floor(vFace.z.add(0.5))
+      const seed = vId.y
+      const st = vFace.xy
+      const fwSt = TSL.fwidth(st).toVar()
+      const fwPlaceY = TSL.fwidth(vPlace.y).toVar()
+      const stripe = (t, sharp, fwT) => TSL.float(1).sub(TSL.smoothstep(0.04, TSL.float(0.04).add(sharp).add(TSL.min(0.32, fwT)), TSL.abs(TSL.fract(t).sub(0.5))))
+      const eye = TSL.normalize(TSL.cameraPosition.sub(vPlace))
+      const nrm = TSL.normalize(TSL.cross(TSL.dFdx(vPlace), TSL.dFdy(vPlace)).add(TSL.vec3(1e-10))).toVar()
+      const facing = TSL.abs(TSL.dot(eye, nrm))
+      const glancing = TSL.float(1).sub(facing).mul(TSL.float(1).sub(facing))
+      const surf = vPlace.xz.add(TSL.vec2(vPlace.y.mul(0.453), vPlace.y.mul(-1.26)))
+      const patina = noise2(TSL.floor(surf.mul(219.0)).add(vId.x))
+      const variation = TSL.float(0.9).add(patina.mul(0.10))
+      const speckle = vPlace.xz.add(TSL.vec2(vPlace.y.mul(-0.619), vPlace.y.mul(0.738)))
+      const pits = noise2(TSL.floor(speckle.mul(440.0)).add(seed))
+      const sky = TSL.clamp(TSL.float(0.5).add(nrm.y.mul(0.5)), 0, 1)
+      const gas = vLight
+      const enamel = TSL.mix(TSL.vec3(0.082, 0.092, 0.091), gas.mul(0.126).add(0.018), 0.73)
+      const outColor = enamel.toVar()
+      const glow = TSL.vec3(0).toVar()
+      const pool = uStreetLight.sample(vPlace.xz.sub(uStreetRect.xy).div(uStreetRect.zw)).rgb
+      const gleam = TSL.float(0).toVar()
+      const warm = TSL.mix(TSL.vec3(1.0, 0.474, 0.161), TSL.vec3(0.6, 0.85, 1.0), TSL.smoothstep(0.64, 0.9, seed))
+      const closeScript = TSL.float(1).sub(TSL.smoothstep(3.0, 6.1, TSL.length(TSL.cameraPosition.sub(vPlace)))).mul(uRelief)
+
+      TSL.If(k.equal(20), () => {
+        const s = atlas(st, TSL.vec2(1, 1), TSL.vec2(161, 331))
+        TSL.If(s.a.lessThan(0.37), () => { TSL.Discard() })
+        const paint = s.rgb.toVar()
+        const lit = TSL.smoothstep(0.021, 0.43, extent(paint))
+        const cycle = TSL.select(seed.lessThan(0.03), TSL.float(0.94).add(TSL.sin(uTime.mul(6).add(seed.mul(44))).mul(0.06)), TSL.float(1))
+        const ceramic = TSL.smoothstep(0.083, 0.41, TSL.min(paint.r, TSL.min(paint.g, paint.b)))
+        glow.assign(paint.mul(TSL.float(0.16).add(lit.mul(TSL.float(0.49).add(on.mul(2.12))).mul(cycle))).mul(TSL.mix(1.0, 0.23, ceramic)))
+        TSL.If(TSL.abs(vId.x.sub(12.0)).lessThan(0.1).and(st.x.lessThan(0.474)).and(st.y.greaterThan(0.067)).and(st.y.lessThan(0.818)), () => {
+          glow.mulAssign(TSL.float(1).sub(closeScript.mul(0.91)))
+          paint.mulAssign(TSL.float(1).sub(closeScript.mul(0.79)))
+        })
+        outColor.assign(paint.mul(0.39).add(enamel.mul(0.28)))
+        gleam.assign(0.15)
+      }).ElseIf(k.equal(0), () => {
+        const g = atlas(st, TSL.vec2(167, 91), TSL.vec2(337, 237)).rgb
+        const falloff = TSL.float(0.39).add(TSL.smoothstep(0.06, 0.4, st.x).mul(TSL.smoothstep(0.03, 0.38, TSL.float(1).sub(st.x))).mul(0.61))
+        glow.assign(g.mul(falloff).mul(TSL.float(0.64).add(on.mul(0.37))))
+        outColor.assign(g.mul(0.46))
+        gleam.assign(0.28)
+      }).ElseIf(k.equal(1), () => {
+        const ink = atlas(st, TSL.vec2(167, 1), TSL.vec2(337, 81)).rgb
+        outColor.assign(ink.mul(0.82))
+        const halo = TSL.pow(TSL.max(0.0, TSL.float(1).sub(st.y)), 2.0)
+        glow.assign(ink.mul(TSL.float(0.31).add(on.mul(TSL.float(0.81).add(halo.mul(0.43))))))
+        gleam.assign(0.26)
+      }).ElseIf(k.equal(2), () => {
+        const line = TSL.abs(TSL.fract(TSL.vec2(vPlace.x.add(vPlace.z), vPlace.y).mul(TSL.vec2(16, 22))).sub(0.5))
+        outColor.assign(TSL.mix(TSL.vec3(0.17, 0.212, 0.2), TSL.vec3(0.399, 0.334, 0.278), seed).mul(TSL.float(0.69).add(TSL.smoothstep(0.0, 0.12, TSL.min(line.x, line.y)).mul(0.31))))
+        gleam.assign(0.37)
+      }).ElseIf(k.equal(4), () => {
+        const rib = stripe(st.x.mul(42), 0.34, fwSt.x.mul(42))
+        const grime = TSL.smoothstep(0.12, 0.62, st.y)
+        const gutter = TSL.smoothstep(0.76, 0.98, st.y)
+        const fin = TSL.fract(seed.mul(7.31))
+        const sheet = TSL.select(fin.lessThan(0.26), TSL.vec3(0.078, 0.175, 0.142), TSL.select(fin.lessThan(0.54), TSL.vec3(0.135, 0.152, 0.168), TSL.select(fin.lessThan(0.78), TSL.vec3(0.210, 0.115, 0.082), TSL.vec3(0.188, 0.182, 0.165))))
+        outColor.assign(TSL.mix(sheet, enamel, 0.24).mul(TSL.float(0.34).add(grime.mul(0.42)).add(rib.mul(0.46))).mul(TSL.float(1).sub(gutter.mul(0.34))))
+        gleam.assign(TSL.float(0.28).add(rib.mul(0.66)).add(wet.mul(0.16)))
+      }).ElseIf(k.equal(5), () => {
+        const bc = TSL.float(7).add(TSL.floor(seed.mul(9)))
+        const fab = TSL.step(0.52, TSL.fract(st.x.mul(bc)))
+        const tone = TSL.fract(seed.mul(11.73))
+        const pri = TSL.select(tone.lessThan(0.25), TSL.vec3(0.062, 0.275, 0.195), TSL.select(tone.lessThan(0.5), TSL.vec3(0.36, 0.075, 0.068), TSL.select(tone.lessThan(0.75), TSL.vec3(0.082, 0.182, 0.355), TSL.vec3(0.46, 0.28, 0.085))))
+        const sec = TSL.select(tone.lessThan(0.25), TSL.vec3(0.69, 0.63, 0.51), TSL.select(tone.lessThan(0.5), TSL.vec3(0.70, 0.63, 0.52), TSL.select(tone.lessThan(0.75), TSL.vec3(0.68, 0.71, 0.73), TSL.vec3(0.14, 0.16, 0.18))))
+        outColor.assign(TSL.mix(TSL.mix(pri, sec, fab), enamel.mul(0.82), 0.18).mul(TSL.float(1).sub(stripe(st.x.mul(bc.mul(2)), 0.07, fwSt.x.mul(bc.mul(2))).mul(0.34))).mul(TSL.float(0.90).add(pits.mul(0.18))))
+        gleam.assign(TSL.float(0.22).add(wet.mul(0.34)))
+        glow.assign(warm.mul(TSL.float(0.042).add(on.mul(0.068))).mul(TSL.float(0.55).add(TSL.float(1).sub(st.y).mul(0.45))))
+      }).ElseIf(k.equal(6), () => {
+        glow.assign(warm.mul(TSL.float(1.32).add(on.mul(1.12))))
+      }).ElseIf(k.equal(7), () => {
+        outColor.assign(TSL.vec3(0.5, 0.31, 0.108)); gleam.assign(1.2); glow.assign(warm.mul(0.05))
+      }).ElseIf(k.equal(8), () => {
+        outColor.assign(TSL.mix(TSL.vec3(0.302, 0.313, 0.305), TSL.vec3(0.647, 0.67, 0.632), st.y).mul(TSL.float(1).sub(TSL.step(0.81, st.x).mul(stripe(st.y.mul(32), 0.24, fwSt.y.mul(32))).mul(0.36))))
+        gleam.assign(0.47)
+      }).ElseIf(k.equal(9), () => {
+        const b = atlas(st, TSL.vec2(170, 178), TSL.vec2(78, 139)).rgb
+        outColor.assign(b.mul(0.73)); glow.assign(b.mul(0.27).mul(warm))
+      }).ElseIf(k.equal(10), () => {
+        const p = st.sub(0.5), r = TSL.length(p)
+        TSL.If(r.greaterThan(0.49), () => { TSL.Discard() })
+        const theta = TSL.atan(p.y, p.x).add(TSL.float(0.31).sub(r.mul(1.13))).add(uTime.mul(TSL.mix(0, TSL.float(4).add(seed.mul(2)), TSL.step(0.25, seed))))
+        const fan = TSL.vec3(TSL.float(0.025).add(TSL.smoothstep(0.09, 0.63, TSL.sin(theta.mul(5))).mul(0.08))).toVar()
+        TSL.If(r.lessThan(0.07).or(TSL.abs(p.x).lessThan(0.012)).or(TSL.abs(p.y).lessThan(0.012)), () => { fan.assign(TSL.vec3(0.156, 0.168, 0.178)) })
+        outColor.assign(fan.add(stripe(r.mul(15), 0.04, TSL.length(fwSt).mul(15)).mul(0.133))); gleam.assign(0.32)
+      }).ElseIf(k.equal(11), () => {
+        const label = TSL.step(0.32, st.y).mul(TSL.step(st.y, 0.78))
+        const gls = TSL.pow(TSL.max(TSL.cos(st.x.mul(9).sub(2.1)), 0), 19)
+        const edg = TSL.step(0.945, TSL.fract(st.y.mul(4)))
+        const stmp = TSL.step(0.55, TSL.fract(st.y.mul(18))).mul(TSL.step(0.79, TSL.fract(st.x.mul(15))))
+        const col = TSL.mix(TSL.vec3(0.036, 0.097, 0.063), TSL.vec3(0.212, 0.049, 0.026), seed)
+        outColor.assign(TSL.mix(col, TSL.vec3(0.7, 0.553, 0.279).mul(TSL.float(0.64).sub(stmp.mul(0.23)).add(edg.mul(0.31))), label))
+        gleam.assign(0.31); glow.assign(outColor.mul(warm).mul(0.31).add(gls.mul(TSL.vec3(0.231, 0.121, 0.054))))
+      }).ElseIf(k.equal(12), () => {
+        const w = TSL.float(1).sub(stripe(vPlace.y.mul(78), 0.11, fwPlaceY.mul(78)).mul(0.38)).mul(TSL.float(0.4).add(facing.mul(0.6)))
+        glow.assign(TSL.vec3(1.0, 0.103, 0.02).mul(TSL.float(0.27).add(on.mul(0.81))).mul(w))
+        outColor.assign(TSL.vec3(0.56, 0.068, 0.015))
+      }).ElseIf(k.equal(13), () => {
+        const wood = TSL.float(1).sub(stripe(vPlace.y.mul(48), 0.053, fwPlaceY.mul(48)).mul(0.49))
+          .mul(TSL.float(0.92).add(TSL.sin(vPlace.y.mul(3951)).mul(0.08)).add(noise2(TSL.floor(surf.mul(TSL.vec2(97, 503)))).mul(0.12)))
+          .mul(TSL.float(1).sub(TSL.step(0.84, TSL.fract(st.x.mul(6))).mul(TSL.float(0.22).add(stripe(st.x.mul(31), 0.086, fwSt.x.mul(31)).mul(0.19)))))
+          .mul(TSL.float(0.68).add(TSL.sin(st.x.mul(4.1).add(0.98)).mul(0.32)))
+        outColor.assign(TSL.vec3(0.515, 0.194, 0.048).mul(wood))
+        glow.assign(TSL.vec3(0.92, 0.415, 0.103).mul(wood).mul(TSL.float(0.112).add(sky.mul(0.17))))
+        gleam.assign(0.05)
+      }).ElseIf(k.equal(14), () => {
+        outColor.assign(TSL.vec3(0.77, 0.019, 0.009)); glow.assign(outColor.mul(0.186)); gleam.assign(0.31)
+      }).ElseIf(k.equal(15).or(k.equal(16)), () => {
+        const base = TSL.select(k.equal(15), TSL.vec3(0.927, 0.796, 0.527), TSL.vec3(0.992, 0.436, 0.042))
+        const crease = TSL.select(k.equal(15), TSL.float(0.8).add(TSL.sin(st.x.mul(37.7)).mul(0.2)), TSL.float(0.9).add(TSL.sin(st.x.mul(25.1)).mul(0.1)))
+        outColor.assign(base.mul(crease).mul(TSL.float(0.583).add(sky.mul(0.29))))
+        glow.assign(outColor.mul(TSL.vec3(0.55, 0.337, 0.129)).mul(TSL.float(0.56).add(sky.mul(0.43))))
+        gleam.assign(0.14)
+      }).ElseIf(k.equal(40).or(k.equal(41)), () => {
+        gleam.assign(0.16)
+        const ink = TSL.float(1).toVar()
+        const scuff = noise2(TSL.floor(surf.mul(TSL.vec2(517, 41))))
+        TSL.If(nrm.y.greaterThan(0.82), () => {
+          TSL.If(k.equal(40), () => {
+            const tx = st.x.sub(0.1194).mul(6.3898)
+            const tray = TSL.vec2(tx.sub(TSL.clamp(TSL.floor(tx.add(0.5)), 0, 4)), st.y.sub(0.5956).mul(1.76))
+            ink.assign(TSL.float(0.18).add(TSL.smoothstep(0.34, 0.57, TSL.length(tray)).mul(0.82)))
+            const sx = st.x.sub(0.846).mul(15.9)
+            const sauce = TSL.vec2(sx.sub(TSL.clamp(TSL.floor(sx.add(0.5)), 0, 2)), st.y.sub(0.432).mul(4.3))
+            ink.mulAssign(TSL.float(0.33).add(TSL.smoothstep(0.27, 0.66, TSL.length(sauce)).mul(0.67)))
+          }).Else(() => {
+            const jar = TSL.vec2(TSL.fract(st.x.sub(0.0633).mul(9.608).add(0.5)).sub(0.5), st.y.sub(0.633).mul(1.92))
+            ink.assign(TSL.float(0.19).add(TSL.smoothstep(0.22, 0.51, TSL.length(jar)).mul(0.81)))
+          })
+        })
+        const metal = TSL.float(0.67).add(TSL.sin(st.y.mul(215)).mul(0.08)).add(scuff.mul(0.34)).mul(ink)
+        outColor.assign(TSL.vec3(0.327, 0.292, 0.253).mul(metal))
+        glow.assign(TSL.vec3(0.12, 0.084, 0.058).mul(metal))
+      }).ElseIf(k.equal(18), () => {
+        outColor.assign(TSL.mix(TSL.vec3(0.041, 0.123, 0.031), TSL.vec3(0.181, 0.328, 0.059), seed)); gleam.assign(0.48)
+      }).ElseIf(k.equal(19), () => {
+        outColor.assign(TSL.vec3(0.34, 0.189, 0.088))
+      }).ElseIf(k.greaterThanEqual(30), () => {
+        const rust = TSL.smoothstep(0.54, 0.95, patina).mul(TSL.smoothstep(0.38, 1.0, pits))
+        outColor.assign(TSL.mix(TSL.vec3(0.08, 0.092, 0.098), TSL.vec3(0.193, 0.064, 0.026), rust)); gleam.assign(0.68)
+        TSL.If(k.equal(30).and(nrm.y.greaterThan(0.88)), () => {
+          const grill = TSL.abs(TSL.fract(st.mul(TSL.vec2(46, 13))).sub(0.5))
+          TSL.If(TSL.max(grill.x, grill.y).lessThan(0.37), () => { TSL.Discard() })
+          outColor.addAssign(wet.mul(0.035))
+        })
+        TSL.If(k.equal(31), () => { outColor.addAssign(0.082) })
+        TSL.If(k.equal(32), () => { outColor.addAssign(TSL.vec3(0.19, 0.119, 0.04)) })
+        TSL.If(k.equal(33), () => { outColor.mulAssign(0.13) })
+        TSL.If(k.equal(34), () => { outColor.assign(TSL.vec3(0.207, 0.25, 0.236)) })
+        TSL.If(k.equal(35), () => { outColor.assign(TSL.vec3(0.73, 0.58, 0.028).mul(TSL.float(1).sub(TSL.step(0.63, TSL.fract(st.x.add(st.y).mul(3))).mul(0.86)))) })
+        TSL.If(k.equal(37), () => { glow.assign(TSL.vec3(1.7, 0.036, 0.012)) })
+        glow.addAssign(gas.mul(TSL.float(0.025).add(on.mul(0.14))).mul(TSL.float(0.27).add(glancing.mul(0.36))))
+      }).ElseIf(k.greaterThanEqual(23), () => {
+        const rim = TSL.mix(gas.gbr, TSL.vec3(0.83, 0.94, 0.97), 0.48).toVar()
+        TSL.If(TSL.abs(vId.x.sub(11)).lessThan(0.1), () => { rim.assign(TSL.vec3(0.09, 1.0, 0.34)) })
+        TSL.If(TSL.abs(vId.x.sub(12)).lessThan(0.1), () => { rim.assign(TSL.vec3(1.0, 0.33, 0.047)) })
+        glow.assign(TSL.select(k.equal(23).or(k.equal(25)), gas, rim).mul(TSL.float(1.06).add(on.mul(3.3))))
+        TSL.If(k.greaterThanEqual(25), () => {
+          TSL.If(closeScript.lessThanEqual(0.01), () => { TSL.Discard() })
+          glow.mulAssign(closeScript)
+        })
+        outColor.assign(TSL.vec3(0.65))
+      }).Else(() => {
+        const rust = TSL.smoothstep(0.65, 0.96, patina).mul(TSL.step(0.69, seed)).mul(0.18).mul(pits)
+        outColor.assign(TSL.mix(TSL.vec3(0.113, 0.132, 0.138), TSL.vec3(0.181, 0.06, 0.023), rust))
+        gleam.assign(TSL.float(0.54).sub(rust.mul(0.24)))
+      })
+
+      const direct = TSL.max(TSL.dot(nrm, uSun), 0)
+      const indirect = TSL.mix(TSL.vec3(0.48, 0.52, 0.57), TSL.vec3(0.065, 0.105, 0.188), on)
+      const sunlight = TSL.vec3(1.0, 0.817, 0.604).mul(TSL.mix(0.69, 0.045, on)).mul(TSL.float(1).sub(cloud.mul(0.88)))
+      const diffuse = indirect.mul(TSL.float(0.61).add(sky.mul(0.67))).add(sunlight.mul(direct)).add(TSL.vec3(0.65, 0.86, 1.0).mul(lightning))
+      const shade = TSL.smoothstep(0.0, 0.21, vId.w)
+      const fresnel = glancing.mul(0.87).add(0.12)
+      const fill = pool.mul(TSL.float(0.13).add(on.mul(1.75))).mul(TSL.mix(1.0, 0.29, TSL.smoothstep(1.0, 8.0, vId.w)))
+      const gloss = wet.add(0.38).mul(gleam).mul(fresnel)
+      const spec = gloss.mul(indirect.mul(0.29).add(fill.mul(0.56)).add(sunlight.mul(TSL.pow(TSL.max(TSL.dot(TSL.reflect(eye.negate(), nrm), uSun), 0), 23))))
+      const lit = diffuse.add(fill).mul(outColor).add(spec).mul(TSL.float(0.59).add(shade.mul(0.41))).mul(variation).toVar()
+      TSL.If(k.equal(3).or(k.equal(4)).or(k.equal(21)), () => { lit.mulAssign(TSL.mix(0.83, 1.12, pits)) })
+      return TSL.vec4(lit.add(glow).mul(vFace.w), 1.0)
+    })()
+    mat.uniforms = uniforms
+    return mat
+  }
   return new ShaderMaterial({vertexShader,fragmentShader,uniforms,side:DoubleSide,fog:true})
 }

@@ -90,40 +90,92 @@ function contact() {
 export function plantings(group, foliage) {
   const {sites,seed}=plantingLayout(foliage)
   const random=seeded(seed)
-  const mat = new T.MeshBasicMaterial({ map: leafTexture(), alphaTest: .45, side: T.DoubleSide })
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  const leafMap = leafTexture()
+  const mat = rt
+    ? new rt.WebGPU.MeshBasicNodeMaterial({ map: leafMap, alphaTest: .45, side: T.DoubleSide })
+    : new T.MeshBasicMaterial({ map: leafMap, alphaTest: .45, side: T.DoubleSide })
   const wind = { value: new T.Vector3() }
   // The mirror pass omits the hero branches. Keep a lightweight card in
   // every reflection so trees at the water's edge retain their silhouette.
   const primary = {value:false}
   let activeCamera
-  mat.onBeforeCompile = shader => {
-    shader.uniforms.primaryView = primary
-    shader.uniforms.gardenWind = wind
-    shader.vertexShader = 'uniform bool primaryView;\nattribute float replaced;\nuniform vec3 gardenWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      // The clipped shrubs keep their canopy down to the planter bed.
-      if (normal.y < .9 && length(instanceMatrix[1].xyz) < .7 * length(instanceMatrix[0].xyz)) {
-        vMapUv.y = .35 + uv.y * .65;
+  if (rt) {
+    const { TSL } = rt
+    const uPrimary = TSL.uniform(0)
+    uPrimary.onUpdate(() => { uPrimary.value = primary.value ? 1 : 0; return uPrimary.value }, TSL.NodeUpdateType.OBJECT)
+    const uWind = TSL.uniform(wind.value)
+    uWind.onUpdate(() => { uWind.value = wind.value; return uWind.value }, TSL.NodeUpdateType.OBJECT)
+    const replaced = TSL.attribute('replaced', 'float')
+    const baseUV = TSL.uv()
+    const vShrubUV = TSL.vec2(baseUV.x, baseUV.y).toVarying('vShrubUV')
+    mat.positionNode = TSL.Fn((builder) => {
+      const obj = builder.object
+      const p = TSL.positionGeometry.toVar()
+      const nrm = TSL.normalGeometry
+      const uvOut = TSL.vec2(baseUV.x, baseUV.y).toVar()
+      if (obj?.isInstancedMesh && obj.instanceMatrix) {
+        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const c0 = im.element(0).xyz, c1 = im.element(1).xyz, c2 = im.element(2).xyz, c3 = im.element(3).xyz
+        const isShrub = nrm.y.lessThan(0.9).and(TSL.length(c1).lessThan(TSL.length(c0).mul(0.7)))
+        TSL.If(isShrub, () => { uvOut.y.assign(TSL.float(0.35).add(baseUV.y.mul(0.65))) })
+        vShrubUV.assign(uvOut)
+        const ray = TSL.cameraPosition.sub(c3).toVar()
+        ray.y.subAssign(c1.y.mul(0.68))
+        const slope = ray.y.div(TSL.max(0.001, TSL.length(ray)))
+        const overhead = TSL.smoothstep(0.47, 0.95, slope)
+        TSL.If(nrm.y.greaterThan(0.9), () => {
+          p.xz.mulAssign(TSL.smoothstep(0.10, 0.41, slope))
+          p.y.addAssign(overhead.mul(0.175))
+        }).Else(() => {
+          p.y.mulAssign(TSL.float(1).sub(overhead.mul(0.28)))
+          p.xz.mulAssign(TSL.float(1).sub(overhead.mul(0.42)))
+        })
+        const phase = TSL.dot(c3.xz, TSL.vec2(0.087, 0.137)).add(uWind.z)
+        const shift = uWind.xy.mul(TSL.float(0.76).add(TSL.sin(phase).mul(0.35)).add(TSL.sin(phase.mul(3.4)).mul(0.16)))
+        p.xz.addAssign(TSL.vec2(TSL.dot(TSL.normalize(c0.xz), shift), TSL.dot(TSL.normalize(c2.xz), shift)).mul(TSL.positionGeometry.y.mul(TSL.positionGeometry.y)))
+        const out = im.mul(TSL.vec4(p, 1.0)).xyz.toVar()
+        TSL.If(uPrimary.greaterThan(0.5).and(replaced.greaterThan(0.5)), () => {
+          out.assign(TSL.vec3(0.0))
+        })
+        return out
       }
-      // Keep the extra overhead card out of the silhouette at eye level.
-      vec3 ray = cameraPosition - instanceMatrix[3].xyz;
-      ray.y -= instanceMatrix[1].y * .68;
-      float slope = ray.y / max(.001, length(ray));
-      float overhead = smoothstep(.47, .95, slope);
-      if (normal.y > .9) {
-        transformed.xz *= smoothstep(.10, .41, slope);
-        transformed.y += .175 * overhead;
-      } else {
-        transformed.y *= 1. - .28 * overhead;
-        transformed.xz *= 1. - .42 * overhead;
-      }
-      float phase = dot(instanceMatrix[3].xz, vec2(.087,.137)) + gardenWind.z;
-      vec2 shift = gardenWind.xy * (.76 + .35 * sin(phase) + .16 * sin(phase * 3.4));
-      // Rotate the world breeze into the tree's local frame.
-      transformed.xz += vec2(dot(normalize(instanceMatrix[0].xz),shift),
-                             dot(normalize(instanceMatrix[2].xz),shift)) * position.y * position.y;
-      if(primaryView && replaced>.5) transformed=vec3(0.);
-    `)
+      vShrubUV.assign(uvOut)
+      return p
+    })()
+    const samp = TSL.texture(leafMap, vShrubUV)
+    mat.colorNode = TSL.vec4(samp.rgb.mul(TSL.materialColor.rgb).mul(TSL.vertexColor().rgb), samp.a)
+    mat.userData.uniforms = { primaryView: primary, gardenWind: wind }
+  } else {
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.primaryView = primary
+      shader.uniforms.gardenWind = wind
+      shader.vertexShader = 'uniform bool primaryView;\nattribute float replaced;\nuniform vec3 gardenWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        // The clipped shrubs keep their canopy down to the planter bed.
+        if (normal.y < .9 && length(instanceMatrix[1].xyz) < .7 * length(instanceMatrix[0].xyz)) {
+          vMapUv.y = .35 + uv.y * .65;
+        }
+        // Keep the extra overhead card out of the silhouette at eye level.
+        vec3 ray = cameraPosition - instanceMatrix[3].xyz;
+        ray.y -= instanceMatrix[1].y * .68;
+        float slope = ray.y / max(.001, length(ray));
+        float overhead = smoothstep(.47, .95, slope);
+        if (normal.y > .9) {
+          transformed.xz *= smoothstep(.10, .41, slope);
+          transformed.y += .175 * overhead;
+        } else {
+          transformed.y *= 1. - .28 * overhead;
+          transformed.xz *= 1. - .42 * overhead;
+        }
+        float phase = dot(instanceMatrix[3].xz, vec2(.087,.137)) + gardenWind.z;
+        vec2 shift = gardenWind.xy * (.76 + .35 * sin(phase) + .16 * sin(phase * 3.4));
+        // Rotate the world breeze into the tree's local frame.
+        transformed.xz += vec2(dot(normalize(instanceMatrix[0].xz),shift),
+                               dot(normalize(instanceMatrix[2].xz),shift)) * position.y * position.y;
+        if(primaryView && replaced>.5) transformed=vec3(0.);
+      `)
+    }
   }
   const trees = new T.InstancedMesh(canopy(), mat, sites.length)
   const shade = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contact(), sites.length)

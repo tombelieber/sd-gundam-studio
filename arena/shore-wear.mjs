@@ -82,6 +82,88 @@ const coat = /* glsl */ `
 
 export function waterlinePaint(texture) {
   const light = {value:new Vector2()}
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uLight = TSL.uniform(light.value)
+    uLight.onUpdate(() => { uLight.value = light.value; return uLight.value }, TSL.NodeUpdateType.OBJECT)
+    const uMap = TSL.texture(texture)
+    const vPaintAt = TSL.vec4(TSL.positionGeometry, TSL.attribute('alloy', 'float')).toVarying('vPaintAt')
+    const uvBase = TSL.uv()
+    const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.6 })
+    const CoatOut = TSL.struct({ col: 'vec3', em: 'vec3', rgh: 'float', met: 'float' })
+    const evalCoat = TSL.Fn(() => {
+      const recipe = TSL.floor(vPaintAt.w.add(0.5))
+      const p = vPaintAt.xyz
+      const dist = TSL.length(TSL.positionView)
+      const wet = uLight.x, dusk = uLight.y
+      const span = TSL.vec2(p.x.add(p.z.mul(0.73)), p.y)
+      const weave = TSL.vec2(p.x.add(p.y.mul(0.39)), p.z.sub(p.y.mul(0.93)))
+      const grain = uMap.sample(weave.mul(1.51))
+      const age = uMap.sample(weave.mul(0.25)).a
+      const streak = uMap.sample(span.mul(TSL.vec2(1.48, 0.088))).a
+      const tide = TSL.float(1).sub(TSL.smoothstep(-2.62, -2.23, p.y.add(age.sub(0.5).mul(0.24)).add(grain.g.mul(0.08))))
+      const grit = grain.b.add(age).mul(0.5)
+      const close = TSL.float(1).sub(TSL.smoothstep(8.0, 65.0, dist))
+      const shine = TSL.float(0.03).toVar()
+      const polish = TSL.float(0.69).toVar()
+      const exposure = TSL.float(0.63).add(grit.mul(0.39)).add(streak.mul(0.12)).toVar()
+      const paint = TSL.vertexColor().rgb.toVar()
+      const em = TSL.vec3(0).toVar()
+      const fwUv = TSL.fwidth(uvBase).toVar()
+      TSL.If(recipe.equal(1).or(recipe.equal(3)).or(recipe.equal(4)), () => {
+        shine.assign(TSL.select(recipe.equal(3), 0.42, 0.74))
+        polish.assign(TSL.select(recipe.equal(3), 0.55, 0.27))
+        paint.mulAssign(TSL.float(0.81).add(age.mul(0.45)))
+        TSL.If(recipe.equal(3), () => {
+          const rust = TSL.smoothstep(0.48, 0.76, streak.mul(0.58).add(age.mul(0.28)).add(grain.b.mul(0.14)))
+          paint.assign(TSL.mix(paint, TSL.vec3(0.15, 0.058, 0.024), rust))
+        })
+      }).ElseIf(recipe.equal(2), () => {
+        const fibre = uMap.sample(TSL.vec2(uvBase.x.mul(4), uvBase.y.mul(0.24))).b
+        const v = uvBase.x.mul(14).add(age.mul(0.14)).add(TSL.sin(uvBase.y.mul(5.7)).mul(0.05))
+        paint.mulAssign(TSL.float(0.64).add(fibre.mul(0.46)).add(TSL.abs(TSL.fract(v).sub(0.5)).mul(0.37)))
+      }).ElseIf(recipe.equal(11), () => {
+        const fibre = uMap.sample(uvBase.mul(TSL.vec2(19, 0.53))).b
+        const rim = TSL.float(1).sub(TSL.smoothstep(0.001, 0.005, TSL.abs(uvBase.x.sub(0.005))))
+        paint.mulAssign(TSL.float(0.52).add(fibre.mul(0.62)).add(rim.mul(0.35)))
+        polish.assign(0.35); em.addAssign(paint.mul(0.19))
+      }).ElseIf(recipe.equal(5).or(recipe.equal(10)), () => {
+        polish.assign(TSL.select(recipe.equal(5), 0.48, 0.27))
+        paint.mulAssign(TSL.mix(TSL.vec3(0.93), TSL.vec3(0.49, 0.41, 0.34), TSL.smoothstep(0.5, 0.78, streak).mul(0.6)))
+      }).ElseIf(recipe.equal(6), () => {
+        em.addAssign(paint.mul(TSL.float(0.23).add(dusk.mul(3.02))))
+        paint.mulAssign(0.72)
+      }).ElseIf(recipe.equal(7), () => {
+        const u = uvBase.x.div(0.032), w = fwUv.x.div(0.032), t = TSL.abs(TSL.fract(u).sub(0.5))
+        TSL.If(w.lessThan(0.86).and(t.greaterThan(TSL.float(0.144).add(TSL.smoothstep(0.36, 0.86, w).mul(0.43)))), () => { TSL.Discard() })
+        paint.mulAssign(TSL.float(0.48).add(TSL.smoothstep(0.0, 0.102, t).mul(0.51))); polish.assign(0.4)
+      }).ElseIf(recipe.equal(8), () => {
+        const st = uvBase.y.div(0.034), aa = TSL.min(0.5, fwUv.y.div(0.034))
+        paint.mulAssign(TSL.mix(0.53, TSL.float(0.12).add(TSL.smoothstep(TSL.float(0.18).sub(aa), aa.add(0.38), TSL.fract(st)).mul(0.87)), TSL.float(1).sub(TSL.smoothstep(0.11, 0.44, aa))))
+        polish.assign(0.48)
+      }).ElseIf(recipe.equal(9), () => {
+        const tiling = uvBase.div(TSL.vec2(0.144, 0.126))
+        const aa = TSL.max(TSL.vec2(0.002), fwUv.div(TSL.vec2(0.144, 0.126)))
+        const grid = TSL.vec2(1).sub(TSL.smoothstep(TSL.vec2(0.033).sub(aa), aa.add(0.045), TSL.abs(TSL.fract(tiling.add(0.5)).sub(0.5))))
+        const mullions = TSL.max(grid.x, grid.y).mul(TSL.float(1).sub(TSL.smoothstep(0.16, 0.8, TSL.length(aa))))
+        paint.assign(TSL.mix(paint.mul(TSL.float(0.54).add(age.mul(0.45))), TSL.vec3(0.32, 0.35, 0.33), mullions))
+        em.addAssign(TSL.vec3(0.45, 0.21, 0.064).mul(dusk).mul(TSL.float(1).sub(mullions)).mul(age.add(0.3)))
+        polish.assign(TSL.float(0.15).add(mullions.mul(0.41))); shine.assign(0.38)
+      })
+      exposure.mulAssign(TSL.float(1).sub(wet.mul(0.12)).mul(TSL.float(0.54).add(TSL.smoothstep(-2.6, -1.12, p.y).mul(0.46))))
+      paint.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(0.38, 0.53, 0.32), tide))
+      const rgh = TSL.max(0.145, polish.mul(TSL.float(1).sub(wet.mul(0.28))).add(grit.sub(0.47).mul(0.18).mul(close)))
+      return CoatOut(paint.mul(exposure), em, rgh, shine)
+    })
+    const res = evalCoat()
+    material.colorNode = res.get('col')
+    material.emissiveNode = res.get('em')
+    material.roughnessNode = res.get('rgh')
+    material.metalnessNode = res.get('met')
+    material.userData.uniforms = { harbourLight: light }
+    return { material, update(weather) { light.value.set(weather?.wet ?? 0, weather?.night ?? 0) } }
+  }
   const material = new MeshStandardMaterial({
     map:texture, vertexColors:true, side:DoubleSide, roughness:.6,
   })

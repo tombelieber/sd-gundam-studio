@@ -5,6 +5,74 @@ import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 // Every crown has volume. The centre, stem, uneven lobes and wind forces
 // live in world space so the same branches show from the side and above.
 function leaves(map,breeze,sunlight) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL } = rt
+    const uSway = TSL.uniform(breeze.value)
+    uSway.onUpdate(() => { uSway.value = breeze.value; return uSway.value }, TSL.NodeUpdateType.OBJECT)
+    const uLight = TSL.uniform(sunlight.value)
+    uLight.onUpdate(() => { uLight.value = sunlight.value; return uLight.value }, TSL.NodeUpdateType.OBJECT)
+    const uFoliage = TSL.texture(map)
+    const crown = TSL.attribute('crown', 'vec4')
+    const occ = TSL.attribute('occlusion', 'vec2')
+    const pos = TSL.positionGeometry
+    const variant = TSL.fract(TSL.dot(crown.xz, TSL.vec2(0.21734, 0.38436)))
+    const angle = variant.mul(6.283185)
+    const ca = TSL.cos(angle), sa = TSL.sin(angle)
+    const local0 = pos.mul(TSL.vec3(TSL.float(0.91).add(variant.mul(0.21)), TSL.float(0.84).sub(variant.mul(0.14)), TSL.float(0.81).add(variant.mul(0.16))))
+    const limb = TSL.dot(local0, TSL.vec3(3.9, 5.7, 2.79)).add(angle)
+    const local = local0.mul(TSL.float(0.99).add(TSL.sin(limb).mul(0.16))).toVar()
+    const lx = ca.mul(local.x).sub(sa.mul(local.z))
+    const lz = sa.mul(local.x).add(ca.mul(local.z))
+    const attachment = TSL.smoothstep(-0.54, 0.65, local.y)
+    const gust = TSL.sin(uSway.z.add(TSL.dot(crown.xz, TSL.vec2(0.17, -0.079)))).add(TSL.cos(uSway.z.mul(3.2).add(limb)).mul(0.38))
+    const windXZ = uSway.xy.mul(gust).mul(attachment)
+    const transformed = crown.xyz.add(TSL.vec3(lx.add(windXZ.x), local.y, lz.add(windXZ.y)).mul(crown.w))
+    const vCoord = crown.xyz.add(pos.mul(crown.w)).toVarying('canopyCoord')
+    const vAxis = pos.toVarying('leafAxis')
+    const grade = uLight.y.div(TSL.max(TSL.length(uLight.xz), 0.001))
+    const slope = TSL.mix(occ.y, occ.x, TSL.smoothstep(-0.48, 0.48, uLight.x))
+    const shadow = TSL.smoothstep(grade.sub(0.08), grade.add(0.18), slope).mul(uLight.w)
+    const vLight = TSL.mix(0.31, 1.16, TSL.smoothstep(-0.58, 0.76, pos.y)).mul(TSL.float(1).sub(shadow.mul(0.56))).toVarying('foliageLight')
+    const material = new rt.WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    material.positionNode = transformed
+    material.customProgramCacheKey = () => 'peak-hardwoods-v3'
+    material.colorNode = TSL.Fn(() => {
+      const fCross = TSL.cross(TSL.dFdx(vCoord), TSL.dFdy(vCoord))
+      const fLen = TSL.length(fCross)
+      const lAxis = TSL.normalize(vAxis)
+      const fAxisRaw = fCross.div(TSL.max(fLen, 1e-10))
+      const fAxis = fAxisRaw.mul(TSL.select(TSL.dot(fAxisRaw, lAxis).lessThan(0), -1.0, 1.0))
+      const nBlend = TSL.normalize(TSL.mix(lAxis, fAxis, TSL.step(1e-10, fLen).mul(0.8)))
+      const a0 = TSL.pow(TSL.max(TSL.abs(nBlend), TSL.vec3(1e-4)), TSL.vec3(4.0))
+      const axes = a0.div(TSL.dot(a0, TSL.vec3(1.0)))
+      const p = vCoord.mul(0.183)
+      const branch = uFoliage.sample(p.zy).mul(axes.x).add(uFoliage.sample(p.xz).mul(axes.y)).add(uFoliage.sample(p.xy).mul(axes.z))
+      const q0 = vCoord.mul(0.347)
+      const q = TSL.vec3(
+        q0.x.mul(0.666667).add(q0.y.mul(-0.666667)).add(q0.z.mul(0.333333)),
+        q0.x.mul(0.333333).add(q0.y.mul(0.666667)).add(q0.z.mul(0.666667)),
+        q0.x.mul(0.666667).add(q0.y.mul(0.333333)).add(q0.z.mul(-0.666667))
+      ).add(TSL.vec3(0.37, 0.61, 0.19))
+      const oN = TSL.vec3(
+        nBlend.x.mul(0.666667).add(nBlend.y.mul(-0.666667)).add(nBlend.z.mul(0.333333)),
+        nBlend.x.mul(0.333333).add(nBlend.y.mul(0.666667)).add(nBlend.z.mul(0.666667)),
+        nBlend.x.mul(0.666667).add(nBlend.y.mul(0.333333)).add(nBlend.z.mul(-0.666667))
+      )
+      const oW0 = TSL.pow(TSL.max(TSL.abs(oN), TSL.vec3(1e-4)), TSL.vec3(4.0))
+      const oW = oW0.div(TSL.dot(oW0, TSL.vec3(1.0)))
+      const leaf = uFoliage.sample(q.zy).mul(oW.x).add(uFoliage.sample(q.xz).mul(oW.y)).add(branch.mul(oW.z))
+      const coverage = branch.a.mul(0.73).add(leaf.a.mul(0.23)).add(leaf.b.mul(0.09))
+      const fine = TSL.float(1).sub(TSL.smoothstep(100.0, 360.0, TSL.length(TSL.positionView)))
+      const edge = TSL.float(1).sub(TSL.max(0.0, TSL.dot(TSL.normalize(TSL.normalView), TSL.normalize(TSL.positionView.negate()))))
+      TSL.If(coverage.lessThan(TSL.mix(0.09, 0.42, fine).add(edge.mul(0.42))), () => { TSL.Discard() })
+      const density = TSL.float(0.026).add(branch.r.mul(0.72)).add(leaf.r.mul(0.67)).add(leaf.b.mul(0.16))
+      return TSL.vertexColor().rgb.mul(density.mul(density)).mul(vLight).mul(TSL.mix(TSL.vec3(0.87, 0.99, 1.08), TSL.vec3(1.15, 1.02, 0.77), branch.g))
+    })()
+    material.userData.uniforms = { sway: breeze, lightDir: sunlight, foliageMap: { value: map } }
+    material.addEventListener('dispose', () => map.dispose())
+    return material
+  }
   const material=new T.MeshLambertMaterial({vertexColors:true})
   const fields='varying vec3 canopyCoord,leafAxis; varying float foliageLight;\n'
   material.onBeforeCompile=shader=>{

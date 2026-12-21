@@ -6,6 +6,8 @@ import { coast } from './shore-data.mjs'
 import { sites } from './skyline-sites.mjs'
 import { landmarks } from './landmarks.mjs'
 
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
 // Rotate the broad shadow atlas into the solar frame. Each building then
 // casts a horizontal run of pixels. Trimming the projection mesh to land
 // keeps the bay, the arena and all the ship wakes clear.
@@ -66,29 +68,46 @@ export function streetShadows(group) {
   geometry.setIndex(indices)
   const map = atlas()
   const strength = { value: .43 }
-  const material = new ShaderMaterial({
-    uniforms: { map: {value:map}, strength },
-    transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1,
-    vertexShader: `
-      varying vec2 coord;
-      varying float fade;
-      void main(){
-        coord = uv;
-        vec4 mv = modelViewMatrix * vec4(position,1.);
-        fade = 1.-smoothstep(130.,540.,-mv.z);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `
-      uniform sampler2D map;
-      uniform float strength;
-      varying vec2 coord;
-      varying float fade;
-      void main(){
-        float mask = texture2D(map,coord).r;
-        gl_FragColor = vec4(.018,.036,.057,strength*mask*fade);
-        #include <colorspace_fragment>
-      }`
-  })
+  const rt = tslRt()
+  let material
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uStrength = TSL.uniform(strength.value)
+    uStrength.onUpdate(() => { uStrength.value = strength.value; return uStrength.value }, TSL.NodeUpdateType.OBJECT)
+    const uMap = TSL.texture(map)
+    material = new WebGPU.MeshBasicNodeMaterial({
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, fog: false
+    })
+    material.colorNode = TSL.vec3(0.018, 0.036, 0.057)
+    const fade = TSL.float(1).sub(TSL.smoothstep(130, 540, TSL.positionView.z.negate()))
+    const mask = uMap.sample(TSL.uv()).r
+    material.opacityNode = uStrength.mul(mask).mul(fade)
+    material.userData.uniforms = { map: { value: map }, strength }
+  } else {
+    material = new ShaderMaterial({
+      uniforms: { map: {value:map}, strength },
+      transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1,
+      vertexShader: `
+        varying vec2 coord;
+        varying float fade;
+        void main(){
+          coord = uv;
+          vec4 mv = modelViewMatrix * vec4(position,1.);
+          fade = 1.-smoothstep(130.,540.,-mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform sampler2D map;
+        uniform float strength;
+        varying vec2 coord;
+        varying float fade;
+        void main(){
+          float mask = texture2D(map,coord).r;
+          gl_FragColor = vec4(.018,.036,.057,strength*mask*fade);
+          #include <colorspace_fragment>
+        }`
+    })
+  }
   const mesh = new Mesh(geometry,material)
   mesh.name = 'Building shadows'
   mesh.renderOrder = -4
