@@ -4,7 +4,7 @@ import { canopy, reflections, weapons } from './audio-reflections.mjs'
 import { groundAt, nearby } from './map.mjs'
 import { surfaceAt } from './destruction.mjs'
 import { atmosphere } from './audio-wind.mjs'
-import { patchNames, sampleRate, synth } from './audio-patches.mjs'
+import { patchNames, sampleRate, synthCached } from './audio-patches.mjs'
 import { room } from './audio-room.mjs'
 import { fadePreview } from './shot-sound.mjs'
 
@@ -140,7 +140,7 @@ export function mixer(context) {
   function sample(name) {
     if (!validPatches.has(name)) return null
     if (!samples.has(name)) {
-      const sound = synth(name)
+      const sound = synthCached(name)
       const buffer = context.createBuffer(1, sound.length, sampleRate)
       buffer.copyToChannel(sound, 0)
       samples.set(name, buffer)
@@ -148,7 +148,7 @@ export function mixer(context) {
     return samples.get(name)
   }
   const mountedGuns = ['rails', 'linked']
-  const early = ['shot', 'rails', 'linked', 'sniperShot', 'core', 'burst', 'sniperCrit']
+  const early = ['shot', 'draw', 'rails', 'linked', 'sniperShot', 'core', 'burst', 'sniperCrit']
   const order = [...early, ...patchNames.filter(name => !early.includes(name))]
   let warm = 0
   function makePanner() {

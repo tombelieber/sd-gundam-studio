@@ -115,6 +115,10 @@ const peakTramMeta = Array.from({ length: PEAK_TRAM_COUNT }, (_, i) => Object.fr
   w: 0.62, h: 0.72, d: 3.3
 }))
 
+export function prewarmDynamicDestructibles() {
+  getHeadlessTraffic()
+}
+
 export function dynamicChunkById(id) {
   if (!isDynamicId(id)) return null
   if (id < BOAT_ID_END) return boatMeta[id - BOAT_ID_BASE] ?? null

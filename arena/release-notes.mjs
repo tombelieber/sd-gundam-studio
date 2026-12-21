@@ -11,8 +11,8 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-perf-overhaul-zero-freeze-batching',
-    version: 'v1.22',
+    id: '2026-12-21-instant-first-shot-combat-smoothness',
+    version: 'v1.23',
     date: '2026-12-21',
     category: 'performance',
     featured: true,
@@ -24,6 +24,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Instant First-Shot Combat: Zero Opening Stutter on Desktop & Mobile',
+      'zh-HK': '開火第一槍即順滑：消除開局首擊微卡頓 · 手機激戰幀率更穩',
+      'zh-TW': '開火第一槍即順滑：消除開局首擊微卡頓 · 手機激戰影格更穩',
+      'zh-CN': '开火第一枪即顺滑：消除开局首击微卡顿 · 手机激战帧率更稳',
+      ja: '初撃から完全スムーズ：開幕ファーストショットの引っかかりを解消',
+      ko: '첫 사격부터 완벽한 부드러움: 개막 첫 교전 멈춤 완전 해소',
+      th: 'ลื่นตั้งแต่กระสุนนัดแรก: ไร้สะดุดช่วงเปิดไฟต์ทั้งคอมและมือถือ'
+    },
+    summary: {
+      en: 'Eliminated the subtle hitch that could happen on the very first shot or building strike right after entering a match. City destructibles, debris effects, and combat sound patches now warm up quietly in the hangar so both desktop and mobile hold steady 60 FPS from the opening exchange.',
+      'zh-HK': '消除啱啱入場開第一槍或首次打中建築物時會出現嘅開局微卡頓。城市可破壞目標、瓦礫碎片光效同實戰音效而家會喺機庫待機期間自動預熱完成，電腦同手機由第一秒交火起都穩穩 60 FPS 零頓挫。',
+      'zh-TW': '消除剛進入對戰開第一槍或首次擊中建築物時可能出現的開局微卡頓。城市可破壞目標、瓦礫碎片光效與實戰音效現在會在機庫待機時自動預熱完成，電腦與手機從第一秒交火起都穩定 60 FPS 零頓挫。',
+      'zh-CN': '消除刚进入对战开第一枪或首次击中建筑物时可能出现的开局微卡顿。城市可破坏目标、瓦砾碎片光效与实战音效现在会在机库待机时自动预热完成，电脑与手机从第一秒交火起都稳定 60 FPS 零顿挫。',
+      ja: '出撃直後の初弾発射や建物への初回ヒット時に起きることがあった一瞬の引っかかりを解消。破壊オブジェクトや瓦礫エフェクト、戦闘サウンドをハンガー待機中に静かに事前準備することで、PCもモバイルも初手から滑らか60 FPSを維持します。',
+      ko: '전투 진입 직후 첫 사격이나 건물 첫 타격 시 간헐적으로 발생하던 미세한 멈춤을 제거했습니다. 파괴 오브젝트, 파편 이펙트, 전투 사운드를 격납고 대기 중에 미리 준비해 PC와 모바일 모두 첫 교전부터 안정적인 60 FPS를 유지합니다.',
+      th: 'แก้ปัญหาอาการสะดุดเล็กน้อยในจังหวะยิงนัดแรกหรือยิงโดนอาคารครั้งแรกหลังเข้าสู่สนามรบ โดยเตรียมวัตถุทำลายได้ เอฟเฟกต์เศษซาก และเสียงต่อสู้ไว้ล่วงหน้าในโรงเก็บ ทำให้ทั้งคอมและมือถือลื่นนิ่ง 60 FPS ตั้งแต่วินาทีแรกที่ปะทะ'
+    },
+    highlights: {
+      en: [
+        'Zero opening-shot hitch: bridges, street props, moving vehicles, and road impact lookups now warm up silently before combat starts instead of on the first volley.',
+        'Pre-warmed combat audio on phones: weapon, slash, mode-shift, and impact sound buffers prepare in small idle slices in the hangar and never interrupt active firefights.',
+        'Seamless first building hit: flying debris, fractured masonry dust, and rubble effects prepare ahead of time so the first explosion never drops a frame.'
+      ],
+      'zh-HK': [
+        '開局第一槍零頓挫：橋樑、街景設施、行駛車輛同路面彈坑碰撞表提前喺機庫靜音預熱，唔再等第一輪開火先臨時載入。',
+        '手機戰鬥音效更輕盈順手：射擊、斬擊、形態切換同爆炸音效改喺機庫空檔分段預備，實戰期間唔會再搶佔畫面幀時間。',
+        '首次破壞建築同樣絲滑：碎石瓦礫、煙塵同建築崩裂光效全部預先就緒，第一下炸爆大廈都唔會掉幀。'
+      ],
+      'zh-TW': [
+        '開局第一槍零頓挫：橋樑、街景設施、行駛車輛與路面彈坑碰撞表提前於機庫靜音預熱，不再等到第一輪開火才臨時建置。',
+        '手機戰鬥音效更輕盈順手：射擊、斬擊、形態切換與爆炸音效改在機庫空檔分段準備，實戰期間不再搶佔畫面時間。',
+        '首次破壞建築同樣滑順：碎石瓦礫、煙塵與建築崩裂光效皆預先就緒，第一發擊碎大樓也不會掉幀。'
+      ],
+      'zh-CN': [
+        '开局第一枪零顿挫：桥梁、街景设施、行驶车辆与路面弹坑碰撞表提前在机库静音预热，不再等到第一轮开火才临时构建。',
+        '手机战斗音效更轻盈顺手：射击、斩击、形态切换与爆炸音效改在机库空档分段准备，实战期间不再抢占画面时间。',
+        '首次破坏建筑同样滑顺：碎石瓦砾、烟尘与建筑崩裂光效全部预先就绪，第一发击碎大楼也不会掉帧。'
+      ],
+      ja: [
+        '開幕ショットの引っかかりゼロ：橋・街路設備・走行車両・路面の当たり判定をハンガー中に事前準備し、初弾の読み込み待ちを解消。',
+        'モバイル戦闘オーディオの軽快化：射撃・斬撃・モード切替・着弾音を待機中に少しずつ生成し、戦闘中のフレーム低下を防止。',
+        '初回ビル破壊も途切れなし：瓦礫・粉塵・崩落エフェクトを事前に温め、最初の爆発でも滑らかさを維持。'
+      ],
+      ko: [
+        '개막 첫 사격 끊김 제로: 교량, 도로 시설, 주행 차량, 노면 충돌 인덱스를 격납고에서 미리 준비해 첫 발사 지연을 없앴습니다.',
+        '모바일 전투 오디오 경량화: 사격·참격·모드 전환·폭발 사운드를 대기 시간에 나누어 생성해 교전 중 프레임 방해를 차단했습니다.',
+        '첫 건물 파괴도 매끄럽게: 파편, 분진, 잔해 효과를 미리 준비해 첫 폭발 순간에도 프레임 저하가 없습니다.'
+      ],
+      th: [
+        'ยิงนัดแรกไม่มีสะดุด: เตรียมข้อมูลสะพาน วัตถุริมถนน รถยนต์ และพื้นถนนไว้ล่วงหน้าในโรงเก็บ ไม่ต้องรอโหลดตอนเปิดฉากยิง',
+        'เสียงต่อสู้บนมือถือลื่นกว่าเดิม: เตรียมเสียงปืน ดาบ แปลงฟอร์ม และระเบิดทีละส่วนช่วงอยู่ในโรงเก็บ ไม่แทรกเฟรมระหว่างไฟต์เดือด',
+        'ทำลายอาคารครั้งแรกไหลลื่น: เตรียมเอฟเฟกต์เศษซากและฝุ่นปูนไว้พร้อมล่วงหน้า ระเบิดครั้งแรกก็ไม่เฟรมตก'
+      ]
+    },
+    tip: {
+      en: { keys: ['R', 'Q'], text: 'Jump straight into Practice vs AI from a fresh load and open fire immediately—your very first volley, R transform, and building strike now stay locked at 60 FPS.' },
+      'zh-HK': { keys: ['R', 'Q'], text: '重新開頁即刻入 AI 練習直接開火、按 R 展開光之翼同放 Q 齊射，第一槍就已經滿血順滑 60 FPS！' },
+      'zh-TW': { keys: ['R', 'Q'], text: '重新開頁直接進入 AI 練習立刻開火、按 R 展開光之翼與放 Q 齊射，第一槍就穩定順滑 60 FPS！' },
+      'zh-CN': { keys: ['R', 'Q'], text: '重新开页直接进入 AI 练习立刻开火、按 R 展开光之翼与放 Q 齐射，第一枪就稳定顺滑 60 FPS！' },
+      ja: { keys: ['R', 'Q'], text: 'ページを開いてすぐAI練習で初弾を撃ち、R展開やQ斉射を試してみてください。最初の一撃から60 FPSで滑らかです！' },
+      ko: { keys: ['R', 'Q'], text: '새로 연 직후 바로 AI 연습에 들어가 첫 발사와 R 전개, Q 일제 사격을 써보세요. 첫 교전부터 60 FPS로 매끄럽습니다!' },
+      th: { keys: ['R', 'Q'], text: 'ลองเปิดเกมใหม่แล้วเข้า AI ฝึกซ้อมยิงทันที ต่อด้วยกด R กางปีกและ Q อัลติ ลื่นนิ่ง 60 FPS ตั้งแต่นัดแรก!' }
+    }
+  },
+  {
+    id: '2026-12-21-perf-overhaul-zero-freeze-batching',
+    version: 'v1.22',
+    date: '2026-12-21',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'PERFORMANCE',
+      'zh-HK': '效能升級',
+      'zh-TW': '效能升級',
+      'zh-CN': '性能升级',
+      ja: '快適化',
+      ko: '성능',
+      th: 'ประสิทธิภาพ'
     },
     title: {
       en: 'Zero-Freeze Performance Overhaul: Silky 60–120 FPS in Heavy Combat & on Mobile',

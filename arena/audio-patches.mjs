@@ -221,3 +221,49 @@ export function synth(name) {
   }
   return samples.slice(0, end)
 }
+
+const synthCache = new Map()
+const COMBAT_PRIORITY_PATCHES = [
+  'shot', 'repeater', 'repeatLeft', 'linked', 'rails', 'core', 'burst', 'remoteGun',
+  'slash', 'backhand', 'scythe', 'sniperShot', 'sniperCrit', 'draw', 'equip',
+  'dash', 'lift', 'airfoil', 'inertial', 'hit', 'confirm', 'deflect', 'guard', 'shield',
+  'flyby', 'kill', 'down', 'chip', 'breach', 'spall', 'shear', 'wreck',
+  'prime1', 'prime4', 'prime5', 'prime6', 'prime7', 'prime8'
+]
+const PREWARM_ORDER = [
+  ...COMBAT_PRIORITY_PATCHES.filter(name => Object.hasOwn(patches, name)),
+  ...patchNames.filter(name => !COMBAT_PRIORITY_PATCHES.includes(name))
+]
+let prewarmCursor = 0
+
+export function synthCached(name) {
+  let buf = synthCache.get(name)
+  if (!buf) {
+    buf = synth(name)
+    synthCache.set(name, buf)
+  }
+  return buf
+}
+
+export function prewarmAudioPatches(budgetMs = 6, maxCount = PREWARM_ORDER.length) {
+  const start = performance.now()
+  let done = 0
+  while (prewarmCursor < PREWARM_ORDER.length && done < maxCount) {
+    const name = PREWARM_ORDER[prewarmCursor++]
+    if (!synthCache.has(name)) {
+      synthCache.set(name, synth(name))
+      done++
+      if (budgetMs > 0 && performance.now() - start >= budgetMs) break
+    }
+  }
+  return prewarmCursor < PREWARM_ORDER.length
+}
+
+export function prewarmCombatAudioPatches() {
+  for (let i = 0; i < COMBAT_PRIORITY_PATCHES.length; i++) {
+    const name = COMBAT_PRIORITY_PATCHES[i]
+    if (Object.hasOwn(patches, name) && !synthCache.has(name)) {
+      synthCache.set(name, synth(name))
+    }
+  }
+}

@@ -388,6 +388,20 @@ async function clickMouse(page, x, y, button = 'left', holdMs = 55) {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 })
 }
 
+async function clickElementById(page, id) {
+  const box = await page.evalJson(`(() => {
+    const el = document.getElementById(${JSON.stringify(id)})
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5, w: r.width, h: r.height }
+  })()`)
+  if (box && box.w > 0 && box.h > 0) {
+    await clickMouse(page, Math.round(box.x), Math.round(box.y), 'left', 45)
+  } else {
+    await page.evalJson(`document.getElementById(${JSON.stringify(id)})?.click()`)
+  }
+}
+
 async function withScenarioPage(chrome, fn) {
   const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
   const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
@@ -479,7 +493,7 @@ async function runDesktopDrill(chrome, playUrl) {
   return withScenarioPage(chrome, async (page) => {
     await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
     const renderer = await probeWebGlRenderer(page)
-    await page.evalJson(`document.getElementById('drill').click()`)
+    await clickElementById(page, 'drill')
     await sleep(1800)
 
     const beforeRep = await page.evalJson(`window.__arenaMetrics.report()`)
@@ -523,6 +537,7 @@ async function runDesktopDrill(chrome, playUrl) {
         hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
         heapMb: finalRep?.heapMb ?? null,
         verdict: finalRep?.verdict ?? 'unknown',
+        worst: (finalRep?.worst || []).slice(0, 3),
       },
     }
   })
@@ -531,7 +546,7 @@ async function runDesktopDrill(chrome, playUrl) {
 async function runDesktopExplore(chrome, playUrl) {
   return withScenarioPage(chrome, async (page) => {
     await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
-    await page.evalJson(`document.getElementById('explore').click()`)
+    await clickElementById(page, 'explore')
     await sleep(2200)
 
     await page.evalJson(`window.__arenaMetrics.reset()`)
@@ -554,6 +569,7 @@ async function runDesktopExplore(chrome, playUrl) {
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
       verdict: finalRep?.verdict ?? 'unknown',
+      worst: (finalRep?.worst || []).slice(0, 3),
     }
   })
 }
@@ -561,7 +577,7 @@ async function runDesktopExplore(chrome, playUrl) {
 async function runMobileDrill4x(chrome, playUrl) {
   return withScenarioPage(chrome, async (page) => {
     await bootPlayPage(page, playUrl, { mobile: true, cpuRate: 4 })
-    await page.evalJson(`document.getElementById('drill').click()`)
+    await clickElementById(page, 'drill')
     await sleep(2200)
 
     await page.evalJson(`window.__arenaMetrics.reset()`)
@@ -584,6 +600,7 @@ async function runMobileDrill4x(chrome, playUrl) {
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
       verdict: finalRep?.verdict ?? 'unknown',
+      worst: (finalRep?.worst || []).slice(0, 3),
     }
   })
 }

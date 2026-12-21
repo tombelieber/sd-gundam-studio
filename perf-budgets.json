@@ -2,7 +2,7 @@
   "version": 1,
   "baseline": {
     "commit": "cc5f02a",
-    "release": "v1.22",
+    "release": "v1.23",
     "gpu": "Apple Silicon Metal GPU"
   },
   "scenarios": {

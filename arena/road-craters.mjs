@@ -89,6 +89,10 @@ function getGroundRoads() {
   return cachedGroundRoads
 }
 
+export function prewarmRoadCraters() {
+  getGroundRoads()
+}
+
 // Reuses obstruction()'s exact ground impact point `to` (zero ray marching).
 export function firstRoadCrater(_from, to, damageChunks) {
   if (!to || !Number.isFinite(to.x + to.y + to.z)) return null

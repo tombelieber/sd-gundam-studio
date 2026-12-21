@@ -395,7 +395,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   // Ensure ruins/damage buffer exists before the compile pass so destruction never stalls.
   damage.prepare()
   const WARM_VFX_NAMES=new Set([
-    'Vanguard fields','Backpack nozzles','Combat trails','Combat embers','Rose afterglow',
+    'Vanguard fields','Backpack nozzles','Combat trails','Combat embers','Combat fragments','Rose afterglow',
+    'Fractured edges','Exposed structure','Rubble mounds','Masonry dust','Released survey facade',
     'Distant pilots','Colour ribbon','Corona','Light filaments','Chalk','Bloom','Vapour',
     'Engraved light','Air light','Luminous spine','Stardust','Fragments','Optical layer'
   ])
@@ -418,7 +419,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(!obj.isMesh&&!obj.isPoints&&!obj.isLine)return
       const geo=obj.geometry
       if(!geo?.attributes?.position||geo.attributes.position.count===0)return
-      const isWarm=WARM_VFX_NAMES.has(obj.name)||obj.isSkinnedMesh||obj.parent?.name==='Pilot light'||obj.parent?.name==='Remote wing light'||obj.parent?.name==='Remote pilot light'||obj.parent?.name==='Full burst wing light'
+      const isWarm=WARM_VFX_NAMES.has(obj.name)||obj.name?.startsWith('Falling ')||obj.isSkinnedMesh||obj.parent?.name==='Pilot light'||obj.parent?.name==='Remote wing light'||obj.parent?.name==='Remote pilot light'||obj.parent?.name==='Full burst wing light'
       if(!isWarm)return
       markVisible(obj)
       if(obj.isInstancedMesh&&obj.count===0){

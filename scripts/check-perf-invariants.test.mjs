@@ -25,7 +25,8 @@ function makeFixtureRepo() {
     'arena/armament-optics.mjs': 'export function optics() { return {} }\n',
     'arena/armament-optics-trim.mjs': 'export function edgeOptics() { return batchedPalette(g, eye, 36, 44) }\n',
     'arena/armament-optics-rig.mjs': 'export function vanes() { return radiatorBatch(wings, cam) }\n',
-    'arena/main.mjs': 'export function boot() { return true }\n',
+    'arena/main.mjs': 'export function boot() { prewarmStaticProps(); prewarmDynamicDestructibles(); prewarmRoadCraters(); prewarmAudioPatches(); prewarmCombatAudioPatches(); return true }\n',
+    'arena/audio-mix.mjs': 'export function sample(name) { return synthCached(name) }\n',
     'arena/perf-budget.mjs': `export function createPerfBudget() {
   function pumpFrame() {
     // Never run synchronous renderer.compile()
@@ -36,7 +37,7 @@ function makeFixtureRepo() {
 }\n`,
     'arena/atmosphere.mjs': 'renderer.shadowMap.autoUpdate = false\n',
     'arena/model.mjs': 'mesh.userData.reflectionGeometry = asset.lod[2]; mesh.onBeforeShadow = () => {}; mesh.onAfterShadow = () => {}\n',
-    'arena/airspace.mjs': 'renderer.debug.checkShaderErrors = false; createDrsController({ maxTargetHz: 120 }); optics.setRenderScale(1)\n',
+    'arena/airspace.mjs': "renderer.debug.checkShaderErrors = false; createDrsController({ maxTargetHz: 120 }); optics.setRenderScale(1); const W=['Combat fragments','Masonry dust','Rubble mounds']; obj.name?.startsWith('Falling ')\n",
     'arena/lens.mjs': 'export function setRenderScale(next) { return next }\n',
     'arena/network-binary-ow.mjs': 'export function encodeOpenWorldFrame({ slices }) { return slices.length }\n',
     'arena/world-interest.mjs': 'export function broadcast(players) { return prepareC2State(players) }\n',
@@ -104,10 +105,13 @@ test('synthetic regressions fail closed for each critical invariant category', (
     fs.writeFileSync(path.join(dir, 'arena/armament-optics.mjs'), 'export function x() {}\n')
 
     // 3. prewarmScene in main.mjs & sync renderer.compile in pumpFrame
-    fs.writeFileSync(path.join(dir, 'arena/main.mjs'), 'perfBudget.prewarmScene(scene, cam)\n')
+    fs.writeFileSync(path.join(dir, 'arena/main.mjs'), 'perfBudget.prewarmScene(scene, cam); prewarmStaticProps(); prewarmDynamicDestructibles(); prewarmRoadCraters(); prewarmAudioPatches(); prewarmCombatAudioPatches()\n')
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'no-sync-shader-compile'))
     fs.writeFileSync(path.join(dir, 'arena/main.mjs'), 'export function boot() {}\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'prewarm-sim-destructibles'))
+    fs.writeFileSync(path.join(dir, 'arena/main.mjs'), 'export function boot() { prewarmStaticProps(); prewarmDynamicDestructibles(); prewarmRoadCraters(); prewarmAudioPatches(); prewarmCombatAudioPatches() }\n')
 
     fs.writeFileSync(path.join(dir, 'arena/perf-budget.mjs'), 'function pumpFrame() { renderer.compile(s, c) }\n')
     res = runPerfInvariantChecks(dir)

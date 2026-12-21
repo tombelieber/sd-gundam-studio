@@ -7,6 +7,10 @@ import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDeta
 import {airspace} from './airspace.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
+import {prewarmStaticProps} from './static-props.mjs'
+import {prewarmDynamicDestructibles} from './dynamic-destructibles.mjs'
+import {prewarmRoadCraters} from './road-craters.mjs'
+import {prewarmAudioPatches,prewarmCombatAudioPatches} from './audio-patches.mjs'
 import {input} from './input.mjs'
 import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
@@ -842,8 +846,15 @@ function toggleHud(){
   }
 }
 
+function prewarmSimDestructibles(){
+  prewarmStaticProps()
+  prewarmDynamicDestructibles()
+  prewarmRoadCraters()
+  prewarmCombatAudioPatches()
+}
 function enter(){
   const p=pilot()
+  prewarmSimDestructibles()
   if(session.mode==='flight'||session.state.shared)game.prepareFlight()
   if(session.mode==='flight'){
     session.state.airspace=freeAirspace()
@@ -1775,7 +1786,21 @@ async function init(){
   requestAnimationFrame(()=>{
     if(contextLost)return
     preparePrograms(game.renderer,()=>!session,window,4000)
-    const prewarm=()=>{if(!contextLost&&!session)game?.prepareFlightAsync?.()}
+    const prewarm=()=>{
+      if(contextLost||session)return
+      game?.prepareFlightAsync?.()
+      const tasks=[prewarmStaticProps,prewarmDynamicDestructibles,prewarmRoadCraters]
+      const runNext=(idx)=>{
+        if(contextLost||session)return
+        if(idx<tasks.length){
+          tasks[idx]()
+          setTimeout(()=>runNext(idx+1),40)
+          return
+        }
+        if(prewarmAudioPatches(6))setTimeout(()=>runNext(idx),30)
+      }
+      setTimeout(()=>runNext(0),60)
+    }
     if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(prewarm,{timeout:2000})
     else setTimeout(prewarm,650)
     el('loading').style.opacity='0'

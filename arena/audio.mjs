@@ -18,7 +18,7 @@ export function attachGestureUnlock(target = globalThis.window, onGesture) {
 export function audio() {
   const doc = globalThis.document
   const idle = globalThis.requestIdleCallback && globalThis.cancelIdleCallback
-  let context, mix, conduct, timer, warm, disposed = false, volume = .75
+  let context, mix, conduct, timer, warm, disposed = false, activePlay = false, volume = .75
   let detachGesture = null
 
   function cancelShots() {
@@ -54,17 +54,24 @@ export function audio() {
   }
 
   // Prime just one uncommon patch between frames. Any cue the pilot needs
-  // sooner is produced on demand. Never block unlock on the full sound bank.
+  // sooner is produced on demand. Never block active gameplay on timeout.
   function prepare(deadline) {
     if (disposed) return
-    if (!deadline || deadline.didTimeout || deadline.timeRemaining() > 5) {
+    const hasIdleRoom = !deadline
+      ? !activePlay
+      : activePlay
+        ? (!deadline.didTimeout && deadline.timeRemaining() >= 12)
+        : (deadline.didTimeout || deadline.timeRemaining() > 5)
+    if (hasIdleRoom) {
       if (!mix.warmup()) return
     }
     queue()
   }
 
   function queue() {
-    warm = idle ? globalThis.requestIdleCallback(prepare, {timeout: 320}) : setTimeout(prepare, 65)
+    warm = idle
+      ? globalThis.requestIdleCallback(prepare, {timeout: activePlay ? 1500 : 320})
+      : setTimeout(prepare, activePlay ? 250 : 65)
   }
 
   // Automatically wire iOS/browser gesture recovery on init.
@@ -102,6 +109,7 @@ export function audio() {
 
   function update(state, events, me, dt, t, camera, weather, inside, scopeCues, collapseImpulses) {
     const active = Boolean(state && me?.hp && state.winner == null)
+    activePlay = active
     if (!active) {
       mix?.stopPreview()
       mix?.scopeHum?.(false, 0)

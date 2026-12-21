@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-instant-first-shot-combat-smoothness': Object.freeze([
+    {
+      id: 'v123-first-shot-smooth',
+      kind: 'single',
+      src: M('v123-first-shot-smooth.webp'),
+      tag: {
+        en: 'FIRST-SHOT · 60 FPS',
+        'zh-HK': '首擊零卡・60 FPS',
+        'zh-TW': '首擊零卡・60 FPS',
+        'zh-CN': '首击零卡・60 FPS',
+        ja: '初撃ゼロ遅延・60 FPS',
+        ko: '첫 교전 · 60 FPS',
+        th: 'นัดแรกไร้สะดุด · 60 FPS'
+      },
+      title: {
+        en: 'Cold-Start First Volley, Mode Shift & Debris Stay Locked at 60 FPS',
+        'zh-HK': '開局第一輪交火、按 R 展開光翼同建築爆碎全程穩鎖 60 FPS',
+        'zh-TW': '開局第一輪交火、按 R 展開光翼與建築爆碎全程穩鎖 60 FPS',
+        'zh-CN': '开局第一轮交火、按 R 展开光翼与建筑爆碎全程稳锁 60 FPS',
+        ja: '開幕ファーストショット・R展開・破壊エフェクトまで60 FPS安定',
+        ko: '개막 첫 사격·R 전개·파괴 이펙트까지 60 FPS 고정',
+        th: 'เปิดฉากยิงนัดแรก กางปีก R และระเบิดอาคารนิ่ง 60 FPS ตลอดไฟต์'
+      },
+      caption: {
+        en: 'City destructibles, debris effects, and combat sound buffers now prepare quietly in the hangar so opening combat holds steady 60 FPS on both desktop and mobile.',
+        'zh-HK': '城市可破壞目標、瓦礫碎片光效同戰鬥音效已預先於機庫準備就緒，無論電腦定手機由第一槍起都順滑零頓挫。',
+        'zh-TW': '城市可破壞目標、瓦礫碎片光效與戰鬥音效已預先於機庫準備就緒，無論電腦或手機從第一槍起都順滑零頓挫。',
+        'zh-CN': '城市可破坏目标、瓦砾碎片光效与战斗音效已预先在机库准备就绪，无论电脑或手机从第一枪起都顺滑零顿挫。',
+        ja: '破壊オブジェクトや瓦礫エフェクト、戦闘サウンドをハンガー待機中に事前準備するため、PCでもモバイルでも初撃から途切れません。',
+        ko: '파괴 오브젝트, 파편 이펙트, 전투 사운드가 격납고에서 미리 준비되어 PC와 모바일 모두 첫 사격부터 끊김 없이 부드럽습니다.',
+        th: 'วัตถุทำลายได้ เอฟเฟกต์เศษซาก และเสียงต่อสู้ถูกเตรียมล่วงหน้าในโรงเก็บ ทำให้ทั้งคอมและมือถือลื่นไหลตั้งแต่เปิดฉากยิง'
+      }
+    }
+  ]),
   '2026-12-21-perf-overhaul-zero-freeze-batching': Object.freeze([
     {
       id: 'v122-drill-perf',

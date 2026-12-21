@@ -527,6 +527,48 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
+  // 12. Sim destructible spatial indices & combat audio PCM patches prewarmed before first shot
+  {
+    const errs = []
+    const mainSrc = readRel(absRoot, 'arena/main.mjs')
+    const strippedMain = mainSrc != null ? stripJsComments(mainSrc) : ''
+    for (const sym of [
+      'prewarmStaticProps',
+      'prewarmDynamicDestructibles',
+      'prewarmRoadCraters',
+      'prewarmAudioPatches',
+      'prewarmCombatAudioPatches',
+    ]) {
+      if (!new RegExp(`\\b${sym}\\b`).test(strippedMain)) errs.push(`arena/main.mjs missing ${sym}`)
+    }
+    const audioMixSrc = readRel(absRoot, 'arena/audio-mix.mjs')
+    if (audioMixSrc == null || !/\bsynthCached\s*\(/.test(stripJsComments(audioMixSrc))) {
+      errs.push('arena/audio-mix.mjs must use synthCached() instead of uncached synth()')
+    }
+    record(
+      'prewarm-sim-destructibles',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'destructibles spatial indices + audio PCM prewarmed before combat',
+    )
+  }
+
+  // 13. warmBoot covers combat fragments & building demolition shaders (0 mid-combat program compiles)
+  {
+    const airSrc = readRel(absRoot, 'arena/airspace.mjs')
+    const stripped = airSrc != null ? stripJsComments(airSrc) : ''
+    const missing = []
+    for (const token of ["'Combat fragments'", "'Masonry dust'", "'Rubble mounds'", "startsWith('Falling ')"]) {
+      if (!stripped.includes(token)) missing.push(token)
+    }
+    record(
+      'warm-vfx-demolition-coverage',
+      missing.length === 0,
+      missing.length
+        ? `arena/airspace.mjs warmBoot missing combat/demolition coverage: ${missing.join(', ')}`
+        : 'warmBoot covers Combat fragments, Masonry dust, Rubble mounds, and Falling *',
+    )
+  }
+
   // 12. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []

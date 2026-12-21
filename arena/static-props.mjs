@@ -259,6 +259,10 @@ function buildStaticProps() {
   return cachedProps
 }
 
+export function prewarmStaticProps() {
+  buildStaticProps()
+}
+
 export function staticPropById(id) {
   if (!isStaticPropId(id)) return null
   if(id>=STEM_BASE && id<STEM_END) return stemById(id)
