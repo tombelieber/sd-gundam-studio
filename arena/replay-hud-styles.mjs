@@ -71,6 +71,7 @@ export const REPLAY_HUD_CSS = `
   .rh-btn{min-height:30px;padding:0 9px;font-size:11px}
   .rh-select{font-size:16px!important;min-height:34px}
 }
+:is(body.playing,body.in-combat,body:has(#hangar[hidden]),body:has(#shade.in-game),html.in-game) .rh-glass{background:linear-gradient(155deg,rgba(12,24,40,.88),rgba(6,14,26,.94));-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 @media (prefers-reduced-transparency:reduce){
   .rh-glass{background:rgba(9,19,32,.95);-webkit-backdrop-filter:none;backdrop-filter:none}
 }

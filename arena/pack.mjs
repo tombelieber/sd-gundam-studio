@@ -5,6 +5,7 @@ import path from 'node:path'
 import {vaporNoise} from './bake-weather.mjs'
 import {bakeRig} from './bake-rig.mjs'
 import {buildCityDataAsset} from './city-data-pack.mjs'
+import {bakeArenaKtx2} from '../scripts/bake-ktx2.mjs'
 
 const [input,dest]=process.argv.slice(2).map(p=>path.resolve(p))
 const site=path.join(dest,'site')
@@ -43,6 +44,26 @@ function cityData(hash,ext){
   return write(fs.readFileSync(check(path.join(assets,'hk',hash+'.'+ext),hash)),ext)
 }
 const cityAsset=await buildCityDataAsset({gzip:true})
+const ktx2Baked=await bakeArenaKtx2({
+  assetsDir:assets,
+  geography:{ortho,survey},
+  cacheDir:path.join(cache,'ktx2'),
+  logger:console
+})
+let basisPath=null
+let ktx2Paths=null
+if(ktx2Baked){
+  // Keep basis transcoder files flat in /sortie/ so publish/build.cjs readdir/readFile never hits a subdir.
+  const basisSrc=path.resolve('node_modules/three/examples/jsm/libs/basis')
+  fs.copyFileSync(path.join(basisSrc,'basis_transcoder.js'),path.join(output,'basis_transcoder.js'))
+  fs.copyFileSync(path.join(basisSrc,'basis_transcoder.wasm'),path.join(output,'basis_transcoder.wasm'))
+  basisPath='/sortie/'
+  ktx2Paths={
+    sky:write(ktx2Baked.sky.bytes,'ktx2'),
+    pavement:write(ktx2Baked.pavement.bytes,'ktx2'),
+    ortho:Object.fromEntries(Object.entries(ktx2Baked.ortho).map(([key,entry])=>[key,write(entry.bytes,'ktx2')]))
+  }
+}
 const paths={
   city:write(cityAsset.bytes,'bin'),
   clouds:write(vaporNoise(),'bin'),
@@ -50,6 +71,7 @@ const paths={
   survey:survey.map(({id,base,detail})=>({id,base:cityData(base,'bin'),detail:cityData(detail,'bin')})),
   sky:texture('sky','3d3cf519c19477b64ec0d2b0fec796db2dee80aa384f39133c7e8dec6004f94d'),
   pavement:texture('pavement','ea99dc0b84e67f2b21b4ab9390256892f91ec31c7add59c05889a08cd634298d'),
+  ...(ktx2Paths?{ktx2:ktx2Paths,basis:basisPath}:{}),
   scenes:[
     texture('mode-deck-9862ad68','9862ad68d6c5f7e654cd7bc285ddb80e3a7446d7356854924485f036d4f8cb23'),
     texture('mode-relay-19c1a8a0','19c1a8a0ac3b876afab310effa43b732fb6b822a418b8808322f06fa5aabbe2b'),

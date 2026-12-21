@@ -1151,6 +1151,11 @@
   .stand-live .stand-table thead th {font-size: 10px}
   .stand-inspector {margin-top: 6px; padding: 7px 10px; gap: 5px}
 }
+:is(body.playing, body.in-combat, body:has(#hangar[hidden]), body:has(#shade.in-game), html.in-game) :is(.stand-allies, .stand-rivals, .stand-room, .stand-live .stand-live-title, .stand-inspector) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: linear-gradient(160deg, rgba(16, 19, 26, 0.90) 0%, rgba(9, 11, 16, 0.93) 52%, rgba(5, 7, 11, 0.96) 100%);
+}
 @media (prefers-reduced-transparency: reduce) {
   .stand-allies, .stand-rivals, .stand-room, .stand-live .stand-live-title, .stand-inspector {
     background: #0b0c10;

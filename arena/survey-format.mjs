@@ -1,4 +1,5 @@
-import { releaseImageOnUpload } from './texture-memory.mjs'
+import { recordTextureVram, releaseImageOnUpload } from './texture-memory.mjs'
+import { getSharedKtx2Manager } from './ktx2-loader.mjs'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
@@ -75,20 +76,52 @@ export async function orthophotoTexture(texture, decode = globalThis.createImage
 }
 
 export async function loadOrthophoto(url, loader, decode = globalThis.createImageBitmap, request = globalThis.fetch, options) {
+  if (options?.ktx2Url) {
+    const ktx2Manager = options.ktx2Manager ??
+      (options.renderer ? getSharedKtx2Manager(options.renderer, options.transcoderPath || '/sortie/') : null)
+    if (ktx2Manager?.isSupported) {
+      try {
+        const ktx2Tex = await ktx2Manager.loadKtx2Texture(options.ktx2Url, {
+          // Baked with -y_flip so row 0 is south/bottom, matching WebP imageOrientation:'flipY'
+          // and keeping terrain-ortho.mjs, terrain-stream.mjs, and skyline-lighting.mjs aligned.
+          flipY: options.flipY ?? true,
+          colorSpace: T.SRGBColorSpace,
+          anisotropy: options.anisotropy ?? 4,
+          signal: options.signal,
+          name: options.name || options.ktx2Url,
+          recordVram: options.recordVram
+        })
+        if (ktx2Tex) return ktx2Tex
+      } catch (err) {
+        if (options.signal?.aborted || err?.name === 'AbortError') throw err
+        // Fall through transparently to WebP on any KTX2 decode or network failure.
+      }
+    }
+  }
   if (typeof decode !== 'function' || typeof request !== 'function') {
-    return orthophotoTexture(await loader.loadAsync(url), decode, options)
+    const tex = await orthophotoTexture(await loader.loadAsync(url), decode, options)
+    if (tex && options?.recordVram !== false) recordTextureVram(tex, { label: options?.name || url, compressed: false })
+    return tex
   }
   // Passing a large HTMLImageElement to createImageBitmap can force a
   // synchronous decode. Both compressed photos can decode concurrently.
   const response = await request(url, { mode: 'same-origin' })
   if (!response.ok) return null
   const bytes = await response.blob()
-  try { return await decodedOrthophoto(bytes, decode, options) }
+  try {
+    const tex = await decodedOrthophoto(bytes, decode, options)
+    if (tex && options?.recordVram !== false) recordTextureVram(tex, { label: options?.name || url, compressed: false })
+    return tex
+  }
   catch {
     // A browser may accept an image but reject the same WebP as a Blob.
     // Reuse the downloaded bytes and keep the original image fallback.
     const local = URL.createObjectURL(bytes)
-    try { return await orthophotoTexture(await loader.loadAsync(local), decode, options) }
+    try {
+      const tex = await orthophotoTexture(await loader.loadAsync(local), decode, options)
+      if (tex && options?.recordVram !== false) recordTextureVram(tex, { label: options?.name || url, compressed: false })
+      return tex
+    }
     finally { URL.revokeObjectURL(local) }
   }
 }

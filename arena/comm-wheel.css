@@ -353,6 +353,16 @@
   .cwheel-hub-title {font-size: 9.5px}
   .cwheel-hub-sub {font-size: 9px}
 }
+:is(body.playing, body.in-combat, body:has(#hangar[hidden]), body:has(#shade.in-game), html.in-game) :is(.cwheel-stage, .cwheel-mobile-btn) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:is(body.playing, body.in-combat, body:has(#hangar[hidden]), body:has(#shade.in-game), html.in-game) .cwheel-stage {
+  background: radial-gradient(circle at 50% 50%, rgba(12, 28, 46, 0.56) 0%, rgba(10, 26, 44, 0.78) 66%, rgba(6, 16, 28, 0.62) 100%);
+}
+:is(body.playing, body.in-combat, body:has(#hangar[hidden]), body:has(#shade.in-game), html.in-game) .cwheel-mobile-btn {
+  background: linear-gradient(155deg, rgba(14, 24, 38, 0.88), rgba(6, 12, 22, 0.94));
+}
 @media (prefers-reduced-transparency: reduce) {
   .cwheel-stage,
   .cwheel-mobile-btn {

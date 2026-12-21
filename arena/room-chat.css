@@ -452,6 +452,11 @@
     display: none !important;
   }
 }
+:is(body.playing, body.in-combat, body:has(#hangar[hidden]), body:has(#shade.in-game), html.in-game) :is(.rchat-status, .rchat-root.is-open .rchat-log, .rchat-form, .rchat-mobile-btn) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: linear-gradient(155deg, rgba(14, 24, 38, 0.88), rgba(6, 12, 22, 0.94));
+}
 @media (prefers-reduced-transparency: reduce) {
   .rchat-status,
   .rchat-root.is-open .rchat-log,

@@ -147,6 +147,7 @@ progress::-webkit-progress-value{background:var(--ice);transition:width .45s}
  header,.lang-menu{background:#061426}
  .utility button,footer button,#links button,#drag,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip{background:#0a2036}
 }
+:is(body.playing,body.in-combat,body:has(#hangar[hidden]),body:has(#shade.in-game),html.in-game) :is(.utility button,footer button,#links button,#drag,#whatsNew,#feedbackBtn,.lang-menu,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip,#creatorMark){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-image:linear-gradient(155deg,rgba(18,38,60,.86),rgba(5,15,28,.93));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,12,24,.38)}
 #match{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,31%);gap:clamp(5px,.6vw,8px);container-type:inline-size}
 #match #quick{white-space:nowrap;gap:.36em;padding:0 clamp(10px,3.8%,22px);font-size:clamp(14px,4.9cqw,30px);justify-content:flex-start}
 #match #quick #launchLabel{white-space:nowrap;min-width:0;flex:0 1 auto}

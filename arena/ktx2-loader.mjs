@@ -1,0 +1,396 @@
+import * as T from 'three'
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import {
+  estimateFormatVramBytes,
+  estimateTextureVramBytes,
+  recordTextureVram
+} from './texture-memory.mjs'
+
+export { estimateTextureVramBytes }
+
+export const KTX2_MAGIC = Uint8Array.of(
+  0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A
+)
+
+export const KTX2_HEADER_BYTES = 80
+
+const SUPERCOMPRESSION_NAMES = Object.freeze({
+  0: 'NONE',
+  1: 'BASIS_LZ',
+  2: 'ZSTANDARD',
+  3: 'ZLIB'
+})
+
+const DFD_COLOR_MODELS = Object.freeze({
+  163: 'ETC1S',
+  166: 'UASTC',
+  167: 'UASTC_HDR'
+})
+
+const TRANSFER_FUNCTIONS = Object.freeze({
+  0: 'unspecified',
+  1: 'linear',
+  2: 'srgb'
+})
+
+function toUint8View(input) {
+  if (!input) return null
+  if (input instanceof Uint8Array) return input
+  if (input instanceof ArrayBuffer) return new Uint8Array(input)
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+  return null
+}
+
+/**
+ * Parse a KTX2 80-byte container header (and optional DFD basic block) with zero copies.
+ * Returns null if the buffer is too short or does not start with the KTX2 magic identifier.
+ */
+export function parseKtx2Header(input) {
+  const bytes = toUint8View(input)
+  if (!bytes || bytes.byteLength < KTX2_HEADER_BYTES) return null
+  for (let i = 0; i < KTX2_MAGIC.length; i++) {
+    if (bytes[i] !== KTX2_MAGIC[i]) return null
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const vkFormat = dv.getUint32(12, true)
+  const typeSize = dv.getUint32(16, true)
+  const pixelWidth = dv.getUint32(20, true)
+  const pixelHeight = dv.getUint32(24, true)
+  const pixelDepth = dv.getUint32(28, true)
+  const layerCount = dv.getUint32(32, true)
+  const faceCount = dv.getUint32(36, true)
+  const levelCount = dv.getUint32(40, true)
+  const supercompressionScheme = dv.getUint32(44, true)
+  const dfdByteOffset = dv.getUint32(48, true)
+  const dfdByteLength = dv.getUint32(52, true)
+  const kvdByteOffset = dv.getUint32(56, true)
+  const kvdByteLength = dv.getUint32(60, true)
+  const sgdByteOffset = Number(dv.getBigUint64(64, true))
+  const sgdByteLength = Number(dv.getBigUint64(72, true))
+
+  let colorModel = null
+  let transferFunction = 'unspecified'
+  let dfdFlags = 0
+  let hasAlpha = false
+  if (dfdByteOffset >= KTX2_HEADER_BYTES && dfdByteOffset + 24 <= bytes.byteLength) {
+    // DFD totalSize (u32), vendorId (u16), descriptorType (u16), version (u16),
+    // descriptorBlockSize (u16), colorModel (u8), colorPrimaries (u8), transferFunction (u8), flags (u8)
+    const modelCode = dv.getUint8(dfdByteOffset + 12)
+    const transferCode = dv.getUint8(dfdByteOffset + 14)
+    dfdFlags = dv.getUint8(dfdByteOffset + 15)
+    colorModel = DFD_COLOR_MODELS[modelCode] || `unknown(${modelCode})`
+    transferFunction = TRANSFER_FUNCTIONS[transferCode] || `unknown(${transferCode})`
+    // In Basis UASTC DFD (colorModel 166), sample channelType byte at offset +27 stores 0=RGB, 3=RGBA, 15=A.
+    if (dfdByteOffset + 28 <= bytes.byteLength) {
+      const channelType = dv.getUint8(dfdByteOffset + 27) & 0x0F
+      hasAlpha = modelCode === 166 && (channelType === 3 || channelType === 4 || channelType === 15)
+    }
+  }
+
+  return {
+    vkFormat,
+    typeSize,
+    pixelWidth,
+    pixelHeight,
+    pixelDepth,
+    layerCount,
+    faceCount,
+    levelCount,
+    supercompressionScheme,
+    supercompressionName: SUPERCOMPRESSION_NAMES[supercompressionScheme] || `UNKNOWN(${supercompressionScheme})`,
+    dfdByteOffset,
+    dfdByteLength,
+    kvdByteOffset,
+    kvdByteLength,
+    sgdByteOffset,
+    sgdByteLength,
+    colorModel,
+    isUastc: colorModel === 'UASTC',
+    isEtc1s: colorModel === 'ETC1S',
+    transferFunction,
+    dfdFlags,
+    hasAlpha
+  }
+}
+
+export function estimateTextureVramComparison(width, height, compressedFormat = T.RGBA_ASTC_4x4_Format, mipmaps = true) {
+  const uncompressedBytes = estimateFormatVramBytes(width, height, T.RGBAFormat, { mipmaps })
+  const compressedBytes = estimateFormatVramBytes(width, height, compressedFormat, { mipmaps })
+  const savingsBytes = Math.max(0, uncompressedBytes - compressedBytes)
+  const compressionFactor = compressedBytes > 0 ? +(uncompressedBytes / compressedBytes).toFixed(2) : 0
+  return {
+    width,
+    height,
+    compressedFormat,
+    uncompressedBytes,
+    compressedBytes,
+    savingsBytes,
+    savingsRatio: uncompressedBytes > 0 ? +(savingsBytes / uncompressedBytes).toFixed(4) : 0,
+    savingsPct: uncompressedBytes > 0 ? +((savingsBytes / uncompressedBytes) * 100).toFixed(1) : 0,
+    compressionFactor
+  }
+}
+
+function isLinuxDesktopMesaEmulation() {
+  const nav = globalThis.navigator
+  if (!nav?.platform || !nav?.userAgent) return false
+  return nav.platform.includes('Linux') && !nav.userAgent.includes('Android')
+}
+
+function checkWebGpuFeature(renderer, feature) {
+  if (typeof renderer?.hasFeature === 'function') {
+    try { return !!renderer.hasFeature(feature) } catch { return false }
+  }
+  const features = renderer?.backend?.device?.features
+  if (features && typeof features.has === 'function') {
+    try { return !!features.has(feature) } catch { return false }
+  }
+  return false
+}
+
+function checkWebGlExtension(renderer, ext) {
+  if (typeof renderer?.extensions?.has === 'function') {
+    try { return !!renderer.extensions.has(ext) } catch { return false }
+  }
+  return false
+}
+
+/**
+ * Detect hardware-compressed texture capability across both Three.js WebGPU and WebGL2 renderers.
+ * Safe to invoke in Node or with null/mock renderers.
+ */
+export function detectCompressedTextureSupport(renderer) {
+  const empty = {
+    backend: 'none',
+    supported: false,
+    astc: false,
+    bc: false,
+    etc2: false,
+    etc1: false,
+    s3tc: false,
+    pvrtc: false,
+    preferredFormat: 'none'
+  }
+  if (!renderer || typeof renderer !== 'object') return empty
+
+  const isWebGpu = renderer.isWebGPURenderer === true || renderer.backend?.isWebGPUBackend === true
+  let astc = false
+  let bc = false
+  let etc2 = false
+  let etc1 = false
+  let s3tc = false
+  let pvrtc = false
+  let backend = 'none'
+
+  if (isWebGpu) {
+    backend = 'webgpu'
+    astc = checkWebGpuFeature(renderer, 'texture-compression-astc')
+    bc = checkWebGpuFeature(renderer, 'texture-compression-bc')
+    etc2 = checkWebGpuFeature(renderer, 'texture-compression-etc2')
+    etc1 = checkWebGpuFeature(renderer, 'texture-compression-etc1')
+    s3tc = checkWebGpuFeature(renderer, 'texture-compression-s3tc')
+    pvrtc = checkWebGpuFeature(renderer, 'texture-compression-pvrtc')
+  } else if (typeof renderer.extensions?.has === 'function') {
+    backend = 'webgl2'
+    astc = checkWebGlExtension(renderer, 'WEBGL_compressed_texture_astc')
+    bc = checkWebGlExtension(renderer, 'EXT_texture_compression_bptc')
+    etc2 = checkWebGlExtension(renderer, 'WEBGL_compressed_texture_etc')
+    etc1 = checkWebGlExtension(renderer, 'WEBGL_compressed_texture_etc1')
+    s3tc = checkWebGlExtension(renderer, 'WEBGL_compressed_texture_s3tc')
+    pvrtc = checkWebGlExtension(renderer, 'WEBGL_compressed_texture_pvrtc') ||
+      checkWebGlExtension(renderer, 'WEBKIT_WEBGL_compressed_texture_pvrtc')
+
+    // Match Three.js KTX2Loader guard against Linux Mesa software-emulated ASTC/ETC.
+    if (isLinuxDesktopMesaEmulation() && astc && etc2 && bc && s3tc) {
+      astc = false
+      etc1 = false
+      etc2 = false
+    }
+  } else {
+    return empty
+  }
+
+  const preferredFormat = astc ? 'astc-4x4'
+    : bc ? 'bc7'
+      : etc2 ? 'etc2'
+        : s3tc ? 'bc1'
+          : etc1 ? 'etc1'
+            : pvrtc ? 'pvrtc'
+              : 'none'
+  const supported = preferredFormat !== 'none'
+  return { backend, supported, astc, bc, etc2, etc1, s3tc, pvrtc, preferredFormat }
+}
+
+function canRunKtx2Transcoder() {
+  return typeof globalThis.WebAssembly === 'object' &&
+    typeof globalThis.Worker === 'function' &&
+    typeof globalThis.URL?.createObjectURL === 'function'
+}
+
+function createDetectSupportAdapter(renderer, support) {
+  if (renderer?.isWebGPURenderer === true || support.backend !== 'webgpu') return renderer
+  const featureMap = {
+    'texture-compression-astc': support.astc,
+    'texture-compression-bc': support.bc,
+    'texture-compression-etc2': support.etc2,
+    'texture-compression-etc1': support.etc1,
+    'texture-compression-s3tc': support.s3tc,
+    'texture-compression-pvrtc': support.pvrtc
+  }
+  return {
+    isWebGPURenderer: true,
+    hasFeature: name => !!featureMap[name]
+  }
+}
+
+function abortError(signal) {
+  if (signal?.reason) return signal.reason
+  const err = new Error('KTX2 texture load aborted')
+  err.name = 'AbortError'
+  return err
+}
+
+function parseKtx2Async(ktx2Loader, arrayBuffer) {
+  return new Promise((resolve, reject) => {
+    try {
+      ktx2Loader.parse(arrayBuffer, resolve, reject)
+    } catch (err) {
+      reject(err)
+    }
+  })
+}
+
+export function createKtx2Manager({
+  renderer = null,
+  transcoderPath = '/sortie/',
+  workerLimit = 2,
+  loaderFactory = () => new KTX2Loader(),
+  fetchImpl = globalThis.fetch,
+  runtimeCheck = canRunKtx2Transcoder
+} = {}) {
+  const support = detectCompressedTextureSupport(renderer)
+  let loader = null
+  let disposed = false
+
+  function ensureLoader() {
+    if (disposed || !support.supported || !transcoderPath || !runtimeCheck()) return null
+    if (!loader) {
+      loader = loaderFactory()
+      loader.setTranscoderPath?.(transcoderPath)
+      loader.setWorkerLimit?.(workerLimit)
+      loader.detectSupport?.(createDetectSupportAdapter(renderer, support))
+    }
+    return loader
+  }
+
+  async function loadKtx2Texture(url, options = {}) {
+    if (disposed || !url || typeof fetchImpl !== 'function') return null
+    const signal = options.signal
+    if (signal?.aborted) throw abortError(signal)
+    const activeLoader = ensureLoader()
+    if (!activeLoader) return null
+
+    const res = await fetchImpl(url, { mode: 'same-origin', ...(signal ? { signal } : {}) })
+    if (!res?.ok) return null
+    const buffer = await res.arrayBuffer()
+    if (signal?.aborted) throw abortError(signal)
+    const header = parseKtx2Header(buffer)
+    if (!header || !header.pixelWidth || !header.pixelHeight) return null
+
+    const tex = await parseKtx2Async(activeLoader, buffer)
+    if (!tex) return null
+    if (signal?.aborted) {
+      tex.dispose?.()
+      throw abortError(signal)
+    }
+
+    tex.flipY = options.flipY ?? false
+    tex.colorSpace = options.colorSpace ?? T.SRGBColorSpace
+    if (Number.isFinite(options.anisotropy)) tex.anisotropy = options.anisotropy
+    if (options.wrapS != null) tex.wrapS = options.wrapS
+    if (options.wrapT != null) tex.wrapT = options.wrapT
+    const mipCount = Array.isArray(tex.mipmaps) ? tex.mipmaps.length : header.levelCount
+    tex.minFilter = mipCount > 1 ? T.LinearMipmapLinearFilter : T.LinearFilter
+    tex.magFilter = T.LinearFilter
+    tex.generateMipmaps = false
+    if (options.name) tex.name = options.name
+    tex.needsUpdate = true
+
+    if (options.recordVram !== false) {
+      recordTextureVram(tex, {
+        label: options.name || url,
+        compressed: !!tex.isCompressedTexture
+      })
+    }
+    return tex
+  }
+
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    loader?.dispose?.()
+    loader = null
+  }
+
+  return {
+    support,
+    get isSupported() {
+      return !disposed && support.supported && !!transcoderPath && runtimeCheck()
+    },
+    loadKtx2Texture,
+    dispose
+  }
+}
+
+let sharedManager = null
+let sharedRenderer = null
+let sharedPath = null
+
+export function getSharedKtx2Manager(renderer, transcoderPath = '/sortie/') {
+  if (!renderer || !transcoderPath) return null
+  if (sharedManager && sharedRenderer === renderer && sharedPath === transcoderPath) {
+    return sharedManager
+  }
+  sharedManager?.dispose?.()
+  sharedRenderer = renderer
+  sharedPath = transcoderPath
+  sharedManager = createKtx2Manager({ renderer, transcoderPath })
+  return sharedManager
+}
+
+export function disposeSharedKtx2Manager() {
+  sharedManager?.dispose?.()
+  sharedManager = null
+  sharedRenderer = null
+  sharedPath = null
+}
+
+/**
+ * Load a hardware-compressed KTX2 texture when supported, transparently falling
+ * back to the caller's WebP loader on unsupported runtimes or any non-abort error.
+ */
+export async function loadTextureWithKtx2Fallback({
+  ktx2Url,
+  webpUrl,
+  ktx2Manager = null,
+  renderer = null,
+  transcoderPath = '/sortie/',
+  options = {},
+  loadWebp
+} = {}) {
+  const signal = options?.signal
+  if (ktx2Url) {
+    const manager = ktx2Manager ?? (renderer ? getSharedKtx2Manager(renderer, transcoderPath) : null)
+    if (manager?.isSupported) {
+      try {
+        const tex = await manager.loadKtx2Texture(ktx2Url, options)
+        if (tex) return tex
+      } catch (err) {
+        if (signal?.aborted || err?.name === 'AbortError') throw err
+        // Fall through to WebP on any decode/transcode/network error.
+      }
+    }
+  }
+  if (typeof loadWebp !== 'function') return null
+  return loadWebp(webpUrl)
+}

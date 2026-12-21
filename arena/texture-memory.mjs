@@ -50,6 +50,218 @@ export function recoveryRegistrySize() {
   return recoveryRegistry.size
 }
 
+// Three.js WebGL/WebGPU texture format constants (kept literal so this module stays dependency-free).
+const FMT_RGBA = 1023
+const FMT_RGB_S3TC_DXT1 = 33776
+const FMT_RGBA_S3TC_DXT1 = 33777
+const FMT_RGBA_S3TC_DXT3 = 33778
+const FMT_RGBA_S3TC_DXT5 = 33779
+const FMT_RGB_PVRTC_4BPP = 35840
+const FMT_RGB_PVRTC_2BPP = 35841
+const FMT_RGBA_PVRTC_4BPP = 35842
+const FMT_RGBA_PVRTC_2BPP = 35843
+const FMT_RGB_ETC1 = 36196
+const FMT_RGBA_BPTC = 36492
+const FMT_RGB_BPTC_SIGNED = 36494
+const FMT_RGB_BPTC_UNSIGNED = 36495
+const FMT_RGB_ETC2 = 37492
+const FMT_RGBA_ETC2_EAC = 37496
+const FMT_RGBA_ASTC_4X4 = 37808
+const FMT_RGBA_ASTC_5X4 = 37809
+const FMT_RGBA_ASTC_5X5 = 37810
+const FMT_RGBA_ASTC_6X5 = 37811
+const FMT_RGBA_ASTC_6X6 = 37812
+const FMT_RGBA_ASTC_8X5 = 37813
+const FMT_RGBA_ASTC_8X6 = 37814
+const FMT_RGBA_ASTC_8X8 = 37815
+const TYPE_FLOAT = 1015
+const TYPE_HALF_FLOAT = 1016
+
+const COMPRESSED_BLOCK_SPECS = new Map([
+  [FMT_RGBA_ASTC_4X4, [4, 4, 16]],
+  [FMT_RGBA_ASTC_5X4, [5, 4, 16]],
+  [FMT_RGBA_ASTC_5X5, [5, 5, 16]],
+  [FMT_RGBA_ASTC_6X5, [6, 5, 16]],
+  [FMT_RGBA_ASTC_6X6, [6, 6, 16]],
+  [FMT_RGBA_ASTC_8X5, [8, 5, 16]],
+  [FMT_RGBA_ASTC_8X6, [8, 6, 16]],
+  [FMT_RGBA_ASTC_8X8, [8, 8, 16]],
+  [FMT_RGBA_BPTC, [4, 4, 16]],
+  [FMT_RGB_BPTC_SIGNED, [4, 4, 16]],
+  [FMT_RGB_BPTC_UNSIGNED, [4, 4, 16]],
+  [FMT_RGBA_ETC2_EAC, [4, 4, 16]],
+  [FMT_RGBA_S3TC_DXT3, [4, 4, 16]],
+  [FMT_RGBA_S3TC_DXT5, [4, 4, 16]],
+  [FMT_RGB_ETC2, [4, 4, 8]],
+  [FMT_RGB_ETC1, [4, 4, 8]],
+  [FMT_RGB_S3TC_DXT1, [4, 4, 8]],
+  [FMT_RGBA_S3TC_DXT1, [4, 4, 8]],
+])
+
+export function isCompressedFormat(format) {
+  return COMPRESSED_BLOCK_SPECS.has(format) ||
+    format === FMT_RGB_PVRTC_4BPP || format === FMT_RGBA_PVRTC_4BPP ||
+    format === FMT_RGB_PVRTC_2BPP || format === FMT_RGBA_PVRTC_2BPP
+}
+
+export function estimateFormatVramBytes(width, height, format = FMT_RGBA, { mipmaps = true, type } = {}) {
+  const w0 = Math.max(0, Math.floor(Number(width) || 0))
+  const h0 = Math.max(0, Math.floor(Number(height) || 0))
+  if (w0 === 0 || h0 === 0) return 0
+  const blockSpec = COMPRESSED_BLOCK_SPECS.get(format)
+  const isPvrtc4 = format === FMT_RGB_PVRTC_4BPP || format === FMT_RGBA_PVRTC_4BPP
+  const isPvrtc2 = format === FMT_RGB_PVRTC_2BPP || format === FMT_RGBA_PVRTC_2BPP
+  const bpp = type === TYPE_FLOAT ? 16 : type === TYPE_HALF_FLOAT ? 8 : 4
+  let w = w0
+  let h = h0
+  let total = 0
+  for (;;) {
+    if (blockSpec) {
+      total += Math.ceil(w / blockSpec[0]) * Math.ceil(h / blockSpec[1]) * blockSpec[2]
+    } else if (isPvrtc4) {
+      total += (Math.max(w, 8) * Math.max(h, 8)) / 2
+    } else if (isPvrtc2) {
+      total += (Math.max(w, 16) * Math.max(h, 8)) / 4
+    } else {
+      total += w * h * bpp
+    }
+    if (!mipmaps || (w === 1 && h === 1)) break
+    w = Math.max(1, w >> 1)
+    h = Math.max(1, h >> 1)
+  }
+  return total
+}
+
+function readTextureDimensions(tex) {
+  const img = tex?.image ?? tex?.source?.data
+  const w = img?.width || tex?.mipmaps?.[0]?.width || 0
+  const h = img?.height || tex?.mipmaps?.[0]?.height || 0
+  return { width: Number(w) || 0, height: Number(h) || 0 }
+}
+
+export function estimateTextureVramBytes(tex) {
+  if (!tex) return 0
+  const layers = Math.max(1, Number(tex.isCompressedArrayTexture ? tex.image?.depth : 1) || 1)
+  const mipmaps = Array.isArray(tex.mipmaps) ? tex.mipmaps : null
+  if (mipmaps && mipmaps.length > 0) {
+    let mipBytes = 0
+    for (let i = 0; i < mipmaps.length; i++) {
+      const m = mipmaps[i]
+      if (m?.data?.byteLength > 0) {
+        mipBytes += m.data.byteLength
+      } else if (m?.width > 0 && m?.height > 0) {
+        mipBytes += estimateFormatVramBytes(m.width, m.height, tex.format, { mipmaps: false, type: tex.type })
+      }
+    }
+    if (mipBytes > 0) return mipBytes
+  }
+  const { width, height } = readTextureDimensions(tex)
+  if (!width || !height) return 0
+  const hasMips = tex.generateMipmaps !== false || (tex.minFilter >= 1004 && tex.minFilter <= 1008)
+  return estimateFormatVramBytes(width, height, tex.format, { mipmaps: hasMips, type: tex.type }) * layers
+}
+
+const vramRegistry = new Map()
+const vramDisposeBound = new WeakSet()
+
+export function recordTextureVram(texture, options = {}) {
+  if (!texture || typeof texture !== 'object') return 0
+  const { width, height } = readTextureDimensions(texture)
+  const compressed = options.compressed ?? (!!texture.isCompressedTexture || isCompressedFormat(texture.format))
+  const bytes = Number.isFinite(options.bytes)
+    ? Math.max(0, options.bytes)
+    : estimateTextureVramBytes(texture)
+  const hasMips = options.mipmaps ?? (
+    (Array.isArray(texture.mipmaps) && texture.mipmaps.length > 1) ||
+    texture.generateMipmaps !== false
+  )
+  const baselineBytes = Number.isFinite(options.baselineBytes)
+    ? Math.max(0, options.baselineBytes)
+    : (width > 0 && height > 0
+      ? estimateFormatVramBytes(width, height, FMT_RGBA, { mipmaps: hasMips })
+      : bytes)
+  const entry = {
+    label: options.label || texture.name || '',
+    compressed,
+    width,
+    height,
+    format: texture.format ?? FMT_RGBA,
+    bytes,
+    baselineBytes: Math.max(baselineBytes, compressed ? baselineBytes : bytes),
+    disposed: false
+  }
+  vramRegistry.set(texture, entry)
+  if (!vramDisposeBound.has(texture) && typeof texture.addEventListener === 'function') {
+    vramDisposeBound.add(texture)
+    texture.addEventListener('dispose', () => {
+      const saved = vramRegistry.get(texture)
+      if (saved) saved.disposed = true
+      vramRegistry.delete(texture)
+    })
+  }
+  return bytes
+}
+
+export function vramBreakdown() {
+  let compressedBytes = 0
+  let uncompressedBytes = 0
+  let baselineBytes = 0
+  let compressedCount = 0
+  let uncompressedCount = 0
+  const entries = []
+  for (const [texture, entry] of vramRegistry) {
+    if (entry.disposed) {
+      vramRegistry.delete(texture)
+      continue
+    }
+    if (entry.compressed) {
+      compressedBytes += entry.bytes
+      compressedCount++
+    } else {
+      uncompressedBytes += entry.bytes
+      uncompressedCount++
+    }
+    baselineBytes += entry.baselineBytes
+    entries.push({
+      label: entry.label,
+      compressed: entry.compressed,
+      width: entry.width,
+      height: entry.height,
+      format: entry.format,
+      bytes: entry.bytes,
+      mb: +(entry.bytes / 1048576).toFixed(3),
+      baselineBytes: entry.baselineBytes
+    })
+  }
+  const totalBytes = compressedBytes + uncompressedBytes
+  const savedBytes = Math.max(0, baselineBytes - totalBytes)
+  return {
+    totalBytes,
+    totalMb: +(totalBytes / 1048576).toFixed(3),
+    compressedBytes,
+    compressedMb: +(compressedBytes / 1048576).toFixed(3),
+    uncompressedBytes,
+    uncompressedMb: +(uncompressedBytes / 1048576).toFixed(3),
+    baselineBytes,
+    baselineMb: +(baselineBytes / 1048576).toFixed(3),
+    savedBytes,
+    savedMb: +(savedBytes / 1048576).toFixed(3),
+    savedPct: baselineBytes > 0 ? +((savedBytes / baselineBytes) * 100).toFixed(1) : 0,
+    count: compressedCount + uncompressedCount,
+    compressedCount,
+    uncompressedCount,
+    entries
+  }
+}
+
+export function totalTextureVramMb() {
+  return vramBreakdown().totalMb
+}
+
+export function clearTextureVramRegistry() {
+  vramRegistry.clear()
+}
+
 // For single-upload textures only. Dynamic canvases keep their backing store.
 export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   const source = texture?.source
