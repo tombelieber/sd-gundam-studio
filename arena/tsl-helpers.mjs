@@ -1,4 +1,4 @@
-import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { getTslRuntime, isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
 
 export function getTSL() {
   return requireTslRuntime()
