@@ -43,6 +43,7 @@ export function lensTSL(renderer, options = null) {
   const uWithBloom = uniform(1)
   const uDistantAA = uniform(0)
   const uRenderScale = uniform(1)
+  const uExposure = uniform(renderer?.toneMappingExposure ?? 1.05)
   const uAspect = uniform(16 / 9)
   const uGlassCount = uniform(0, 'int')
 
@@ -355,7 +356,7 @@ export function lensTSL(renderer, options = null) {
       c.mulAssign(float(1.028).sub(smoothstep(0.045, 0.49, dot(radius, radius)).mul(0.255)))
       const linearClamped = max(c, vec3(0, 0, 0))
       // Single-pass ACES Filmic tonemapping + sRGB encode + 8-bit sky dither.
-      const mapped = workingToColorSpace(acesFilmicToneMapping(linearClamped))
+      const mapped = workingToColorSpace(acesFilmicToneMapping(linearClamped, uExposure), WebGPU.SRGBColorSpace)
       const dither = fract(float(52.982).mul(fract(dot(screenCoordinate.xy, vec2(0.06711, 0.00584))))).sub(0.5).div(255)
       return vec4(max(mapped.add(dither), vec3(0, 0, 0)), 1)
     })()
@@ -414,6 +415,7 @@ export function lensTSL(renderer, options = null) {
     uNight.value = weather?.night || 0
     uWithShade.value = level === 2 ? 1 : 0
     uWithBloom.value = useBloom ? 1 : 0
+    uExposure.value = Number.isFinite(renderer?.toneMappingExposure) ? renderer.toneMappingExposure : 1.05
     if (level === 2 && weather?.sun) {
       const lensProj = camera.projectionMatrix.elements
       uTanHalfFov.value.set(1 / (lensProj[0] || 1), 1 / (lensProj[5] || 1))
@@ -428,6 +430,7 @@ export function lensTSL(renderer, options = null) {
     } else {
       uSunlight.value = 0
     }
+    renderer.setRenderTarget?.(null)
     pipeline.render()
     foreground?.(renderer, camera)
   }

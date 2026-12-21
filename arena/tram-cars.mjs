@@ -411,6 +411,7 @@ varying vec3 vTramLocal;\n` +
       }
     }
     mesh.instanceMatrix.needsUpdate = true
+    if (mesh.userData?._wgInstStorage) mesh.userData._wgInstStorage.needsUpdate = true
     carState.needsUpdate = true
   }
 

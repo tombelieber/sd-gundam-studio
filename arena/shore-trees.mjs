@@ -145,7 +145,8 @@ export function plantings(group, foliage) {
       return p
     })()
     const samp = TSL.texture(leafMap, vShrubUV)
-    mat.colorNode = TSL.vec4(samp.rgb.mul(TSL.materialColor.rgb).mul(TSL.vertexColor().rgb), samp.a)
+    const baseTint = mat.color ? TSL.color(mat.color) : TSL.vec3(1, 1, 1)
+    mat.colorNode = TSL.vec4(samp.rgb.mul(baseTint).mul(TSL.vertexColor().rgb), samp.a)
     mat.userData.uniforms = { primaryView: primary, gardenWind: wind }
   } else {
     mat.onBeforeCompile = shader => {

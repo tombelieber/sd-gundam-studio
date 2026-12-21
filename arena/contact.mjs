@@ -10,10 +10,11 @@ export function contact(scene){
   const geometry=new T.PlaneGeometry(2,2).rotateX(-Math.PI/2)
   const material=isActiveWebGPU()
     ? (()=>{
-        const {TSL}=requireTslRuntime()
+        const {WebGPU,TSL}=requireTslRuntime()
         const {
-          Fn,float,vec2,vec3,vec4,attribute,varying,
-          mix,exp,dot,smoothstep,positionLocal,instanceMatrix,cameraProjectionMatrix,cameraViewMatrix
+          Fn,float,vec2,vec3,vec4,varying,
+          mix,exp,dot,smoothstep,positionLocal,instanceIndex,storage,instancedBufferAttribute,
+          cameraProjectionMatrix,cameraViewMatrix
         }=TSL
         const m=createNodeMaterial('base',{
           transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
@@ -21,10 +22,17 @@ export function contact(scene){
         })
         const vSpot=varying(vec2(0,0),'vContactSpot')
         const vJet=varying(vec3(0,0,0),'vContactJet')
-        m.vertexNode=Fn(()=>{
+        m.vertexNode=Fn((builder)=>{
+          const obj=builder.object
+          let wp=vec4(positionLocal,1)
+          if(obj?.isInstancedMesh&&obj.instanceMatrix){
+            const st=obj.userData._wgInstStorage||(obj.userData._wgInstStorage=new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array,16))
+            const im=storage(st,'mat4',Math.max(obj.instanceMatrix.count,1)).toReadOnly().element(instanceIndex)
+            wp=im.mul(wp)
+          }
           vSpot.assign(positionLocal.xz)
-          vJet.assign(attribute('instanceColor','vec3'))
-          return cameraProjectionMatrix.mul(cameraViewMatrix.mul(instanceMatrix.mul(vec4(positionLocal,1))))
+          vJet.assign(obj?.instanceColor?instancedBufferAttribute(obj.instanceColor):vec3(1,0,0))
+          return cameraProjectionMatrix.mul(cameraViewMatrix.mul(wp))
         })()
         m.fragmentNode=Fn(()=>{
           const r2=dot(vSpot,vSpot)
@@ -101,6 +109,7 @@ export function contact(scene){
     patches.count=i
     if(i){
       uploadRange(patches.instanceMatrix,i*16)
+      if(patches.userData?._wgInstStorage)uploadRange(patches.userData._wgInstStorage,i*16)
       uploadRange(patches.instanceColor,i*3)
     }
   }

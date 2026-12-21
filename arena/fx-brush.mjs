@@ -190,7 +190,8 @@ function stripBuffer(parent, sprite, cockpit) {
     material=createNodeMaterial('base',{
       transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
       side:WebGPU.DoubleSide,forceSinglePass:true,
-      blending:WebGPU.CustomBlending,blendSrc:WebGPU.OneFactor,blendDst:WebGPU.OneMinusSrcAlphaFactor
+      blending:WebGPU.CustomBlending,blendSrc:WebGPU.OneFactor,blendDst:WebGPU.OneMinusSrcAlphaFactor,
+      blendSrcAlpha:WebGPU.OneFactor,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
     })
     if(!sprite){
       const aDir=attribute('direction','vec4')

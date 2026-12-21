@@ -64,8 +64,22 @@ function applyStudioExposure(rgbNode, alphaNode, uRadiance) {
 }
 
 function copyBlendProps(srcMat, dstMat) {
+  const { WebGPU } = requireTslRuntime()
+  const remapFactor = (v) => {
+    if (v === 213 || v === T.ConstantAlphaFactor) return WebGPU.ConstantColorFactor
+    if (v === 214 || v === T.OneMinusConstantAlphaFactor) return WebGPU.OneMinusConstantColorFactor
+    return v
+  }
   for (const k of ['transparent', 'depthWrite', 'depthTest', 'side', 'blending', 'blendSrc', 'blendDst', 'blendSrcAlpha', 'blendDstAlpha', 'blendAlpha', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'forceSinglePass']) {
-    if (k in srcMat && srcMat[k] !== undefined) dstMat[k] = srcMat[k]
+    if (k in srcMat && srcMat[k] !== undefined && srcMat[k] !== null) {
+      dstMat[k] = (k === 'blendSrc' || k === 'blendDst' || k === 'blendSrcAlpha' || k === 'blendDstAlpha')
+        ? remapFactor(srcMat[k])
+        : srcMat[k]
+    }
+  }
+  if (dstMat.blending === WebGPU.CustomBlending) {
+    if (dstMat.blendSrcAlpha === null || dstMat.blendSrcAlpha === undefined) dstMat.blendSrcAlpha = dstMat.blendSrc ?? WebGPU.OneFactor
+    if (dstMat.blendDstAlpha === null || dstMat.blendDstAlpha === undefined) dstMat.blendDstAlpha = dstMat.blendDst ?? WebGPU.OneMinusSrcAlphaFactor
   }
   dstMat.toneMapped = false
 }
@@ -113,7 +127,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     mix, clamp, smoothstep, step, abs, sign, floor, fract, mod,
     min, max, pow, sqrt, exp, sin, cos, atan, dot, cross, normalize, length, fwidth,
     cameraViewMatrix, cameraProjectionMatrix, modelViewMatrix, modelNormalMatrix,
-    positionLocal, pointUV, select
+    positionLocal, select
   } = TSL
 
   const oldU = old.uniforms || {}
@@ -488,7 +502,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       return clip
     })()
     ptsMat.fragmentNode = Fn(() => {
-      const q = abs(pointUV.mul(2).sub(1))
+      const q = abs(uv().mul(2).sub(1))
       const d = length(q)
       const tint = exp(d.mul(d).mul(-12.5)).add(exp(d.mul(-3.8).sub(min(q.x, q.y).mul(13))).mul(0.75))
       return applySight(applyStudioExposure(vec3(0.894, 1, 1.26).mul(tint).mul(vStrength), 0, uRadiance))

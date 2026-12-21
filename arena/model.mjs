@@ -261,6 +261,11 @@ export function enamel(enemy,coated=false) {
 
 export function suit(asset,enemy=false,options=null){
   const mat=enamel(enemy,!enemy&&asset.hasFinish)
+  if(isActiveWebGPU()&&Array.isArray(asset.lod)){
+    for(let i=0;i<asset.lod.length;i++){
+      if(asset.lod[i])upgradeGeometryForWebGPU(asset.lod[i])
+    }
+  }
   const initialLod=options?.coarseMobile&&asset.lod[1]?asset.lod[1]:asset.lod[0]
   const mesh=new T.SkinnedMesh(initialLod,mat)
   const root=new T.Group()
@@ -285,7 +290,7 @@ export function suit(asset,enemy=false,options=null){
   // Render shadows with the compact lod[2] index buffer (13K tris vs 254K hero /
   // 63.5K close rival) using the exact same skeleton & vertex buffers.
   const shadowIndex=mesh.userData.reflectionGeometry?.index??null
-  if(shadowIndex){
+  if(shadowIndex&&!isActiveWebGPU()){
     let savedIndex=null
     mesh.onBeforeShadow=()=>{
       const cur=mesh.geometry?.index

@@ -15,9 +15,10 @@ function barriers(scene) {
     ? (()=>{
         const {WebGPU,TSL}=requireTslRuntime()
         const {
-          Fn,float,vec2,vec3,vec4,attribute,varying,uniform,uv,
+          Fn,float,vec2,vec3,vec4,varying,uniform,uv,
           mix,abs,min,max,pow,exp,dot,normalize,length,smoothstep,fwidth,mod,
-          positionLocal,cameraPosition,cameraProjectionMatrix,cameraViewMatrix,instanceMatrix,frontFacing,select
+          positionLocal,cameraPosition,cameraProjectionMatrix,cameraViewMatrix,
+          instanceIndex,storage,instancedBufferAttribute,frontFacing,select
         }=TSL
         const mat=makePremulNodeMat({side:WebGPU.DoubleSide,forceSinglePass:true})
         const uClock=uniform(0)
@@ -25,11 +26,17 @@ function barriers(scene) {
         const vView=varying(vec3(0,0,0),'vBarView')
         const vDye=varying(vec3(0,0,0),'vBarDye')
         const vGrid=varying(vec2(0,0),'vBarGrid')
-        mat.vertexNode=Fn(()=>{
-          const p=instanceMatrix.mul(vec4(positionLocal,1))
+        mat.vertexNode=Fn((builder)=>{
+          const obj=builder.object
+          let p=vec4(positionLocal,1)
+          if(obj?.isInstancedMesh&&obj.instanceMatrix){
+            const st=obj.userData._wgInstStorage||(obj.userData._wgInstStorage=new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array,16))
+            const im=storage(st,'mat4',Math.max(obj.instanceMatrix.count,1)).toReadOnly().element(instanceIndex)
+            p=im.mul(p)
+          }
           vRadial.assign(positionLocal)
           vView.assign(cameraPosition.sub(p.xyz))
-          vDye.assign(attribute('instanceColor','vec3'))
+          vDye.assign(obj?.instanceColor?instancedBufferAttribute(obj.instanceColor):vec3(1,1,1))
           vGrid.assign(uv().mul(vec2(42,21)))
           return cameraProjectionMatrix.mul(cameraViewMatrix.mul(p))
         })()
@@ -124,6 +131,7 @@ function barriers(scene) {
     mesh.count=count
     if(!count)return
     uploadRange(mesh.instanceMatrix,count*16)
+    if(mesh.userData?._wgInstStorage)uploadRange(mesh.userData._wgInstStorage,count*16)
     uploadRange(mesh.instanceColor,count*3)
   }
   function dispose(){

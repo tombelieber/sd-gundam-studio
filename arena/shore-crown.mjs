@@ -275,6 +275,7 @@ export function closeTrees(group,trees,sites,wind,random) {
           near.setMatrixAt(k,transform)
         }
         uploadRange(near.instanceMatrix,near.count*16)
+        if(near.userData?._wgInstStorage)uploadRange(near.userData._wgInstStorage,near.count*16)
       }
       return
     }
@@ -321,6 +322,7 @@ export function closeTrees(group,trees,sites,wind,random) {
     flags.needsUpdate=true
     if(near.count>0){
       uploadRange(near.instanceMatrix,near.count*16)
+      if(near.userData?._wgInstStorage)uploadRange(near.userData._wgInstStorage,near.count*16)
       if(near.instanceColor)uploadRange(near.instanceColor,near.count*3)
     }
   }

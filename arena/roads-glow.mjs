@@ -209,6 +209,7 @@ export function streetGlow(group,lighting,lamps,signals,stops=0) {
       vertexShader,fragmentShader,uniforms:lighting.uniforms,
       blending:T.CustomBlending,blendEquation:T.AddEquation,
       blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
+      blendSrcAlpha:T.OneFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor,
       depthWrite:false,transparent:true,side:T.DoubleSide
     })
     mat.forceSinglePass=true

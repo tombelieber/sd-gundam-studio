@@ -444,12 +444,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   // display-space programs and repeats the work on the first low pass.
   const old=renderer.getRenderTarget()
   renderer.setRenderTarget(optics.frameBuffer??null)
-  const seated=fleet.prepare()
-  if(isWebGPU){
+  const upgradeSceneGeometries=()=>{
+    if(!isWebGPU)return
     scene.traverse(obj=>{
       if(obj?.geometry)upgradeGeometryForWebGPU(obj.geometry)
     })
   }
+  const seated=fleet.prepare()
+  upgradeSceneGeometries()
   // Ensure ruins/damage buffer exists before the compile pass so destruction never stalls.
   damage.prepare()
   const WARM_VFX_NAMES=new Set([
@@ -524,6 +526,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       await Promise.all([typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),districts.prepare(renderer,camera)])
       await hands.prepare(renderer,camera,seated)
     }
+    upgradeSceneGeometries()
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader compile failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
@@ -533,6 +536,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   try{
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     await pod.prepare(renderer)
+    upgradeSceneGeometries()
     if(coarseMobile||lowGpu){
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
@@ -549,7 +553,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     const extraWarmMeshes=[]
     if(coarseMobile){
-      if(models[0]?.lod?.[0])models[0].lod[0].setIndex(null)
+      if(models[0]?.lod?.[0]&&!isWebGPU)models[0].lod[0].setIndex(null)
       if(seated?.mesh){
         for(const lvl of [2,3]){
           const g=models[0]?.lod?.[lvl]
@@ -590,6 +594,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     try{
       traffic.prepareFlight(renderer,camera)
       streets.prepareFlight(renderer,camera)
+      upgradeSceneGeometries()
       linked=true
     }finally{renderer.setRenderTarget(target)}
   }
@@ -611,6 +616,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(isLost()||linked)return
         renderer.setRenderTarget(optics.frameBuffer??null)
         await relief.prepareFlightAsync?.(renderer,camera)
+        upgradeSceneGeometries()
         linked=true
       }catch(error){
         console.warn('Async flight prewarm skipped',error)

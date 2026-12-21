@@ -169,7 +169,7 @@ function buildGlazingTSL(uniforms,pane,drops){
     const flicker=uEffects.x.mul(rim).mul(float(1).add(uFlash.w.mul(p.x).mul(0.75)))
     tint=tint.add(uFlash.rgb.mul(flicker).mul(0.57))
     refl=refl.add(min(flicker,0.74).mul(0.064))
-    return vec4(workingToColorSpace(acesFilmicToneMapping(max(tint,vec3(0,0,0)))),clamp(refl,0,1))
+    return vec4(workingToColorSpace(acesFilmicToneMapping(max(tint,vec3(0,0,0)),float(1.05)),WebGPU.SRGBColorSpace),clamp(refl,0,1))
   })()
   bindUniformProxy(visorMat,{activation:uActivation,effects:uEffects,flash:uFlash,sun:uSun,resolution:uRes})
 
@@ -213,7 +213,7 @@ function buildGlazingTSL(uniforms,pane,drops){
     const focus=smoothstep(0.12,0.67,d.y.negate())
     col=col.mul(float(1).sub(r2.mul(0.38))).add(vec3(0.12,0.16,0.19).mul(focus).mul(vFill)).add(vec3(0.65,0.68,0.72).mul(glint).mul(vFill)).add(vec3(0.18,0.22,0.32).mul(uClimate.w).mul(vFill))
     const alpha=edge.mul(clamp(vFill,0,1)).mul(valid)
-    return vec4(workingToColorSpace(acesFilmicToneMapping(max(col,vec3(0,0,0)))),alpha)
+    return vec4(workingToColorSpace(acesFilmicToneMapping(max(col,vec3(0,0,0)),float(1.05)),WebGPU.SRGBColorSpace),alpha)
   })()
   bindUniformProxy(rainMat,{sun:uSun,climate:uClimate,flow:uFlow,resolution:uRes,vision:uVision})
   const visor=new T.Mesh(pane,visorMat)

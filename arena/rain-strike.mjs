@@ -131,6 +131,7 @@ export function lightning(scene,uniforms,random,quad) {
     : new T.ShaderMaterial({
         vertexShader,fragmentShader,uniforms,transparent:true,depthWrite:false,
         blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
+        blendSrcAlpha:T.OneFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor,
         side:T.DoubleSide,forceSinglePass:true,toneMapped:false,
       }))
   mesh.name='Storm leader'

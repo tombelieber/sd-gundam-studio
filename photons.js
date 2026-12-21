@@ -204,7 +204,7 @@ export function radiators(wings,camera,options=null){
      const levelArr=new Float32Array([0])
      const tslMats=buildRadiatorNodeMaterials(1,time,paper,shockRef,[wingMat],levelArr,true)
      const {TSL}=requireTslRuntime()
-     const {Fn,float,vec2,vec3,vec4,varying,uniform,uv,mix,clamp,smoothstep,abs,min,max,pow,exp,sin,cos,dot,normalize,length,fwidth,modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,pointUV,select}=TSL
+     const {Fn,float,vec2,vec3,vec4,attribute,varying,uniform,uv,mix,clamp,smoothstep,abs,min,max,pow,exp,sin,cos,dot,normalize,length,fwidth,modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,select}=TSL
      const uLevel=uniform(0),uShock=uniform(0),uSpan=uniform(span),uFlank=uniform(flank),uSeed=uniform(seed)
      const uTime=uniform(0),uPaper=uniform(0),uRad=uniform(1)
      const syncU=(m,extra={})=>{
@@ -237,23 +237,37 @@ export function radiators(wings,camera,options=null){
      tslMats.keelMat.onBeforeRender=syncTime
      syncU(tslMats.keelMat)
      kMesh.layers.set(1);kMesh.renderOrder=1;kMesh.frustumCulled=false;kMesh.name='Luminous spine';veil.add(kMesh)
-     const dGeo=new T.BufferGeometry(),dCnt=23
+     const dCnt=23
+     const dGeo=new T.InstancedBufferGeometry()
+     const dQuad=new T.PlaneGeometry(1,1)
+     dGeo.setAttribute('position',dQuad.getAttribute('position'))
+     dGeo.setAttribute('uv',dQuad.getAttribute('uv'))
+     dGeo.setIndex(dQuad.getIndex())
      let id=seed*399117|0
      const randD=()=>((id=Math.imul(id,1664525)+1013904223>>>0)/4294967296)
-     dGeo.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:dCnt*3},randD),3))
+     dGeo.setAttribute('aSeedPos',new T.InstancedBufferAttribute(new Float32Array(Array.from({length:dCnt*3},randD)),3))
+     dGeo.instanceCount=dCnt
+     const aSP=attribute('aSeedPos','vec3')
+     const vDS=varying(float(0),'vSDustS')
+     tslMats.dustMat=createNodeMaterial('base',{...blend,side:requireTslRuntime().WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
      tslMats.dustMat.vertexNode=Fn(()=>{
-       const u=TSL.fract(positionLocal.y.add(uTime.mul(float(0.179).add(positionLocal.x.mul(0.274)))))
-       const x=float(0.183).add(positionLocal.x.mul(0.78).add(positionLocal.z.mul(0.396)).sub(0.254).mul(float(1).sub(u)))
-       return cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(x.mul(uFlank),uSpan.mul(u),positionLocal.z.sub(0.5).mul(0.31).mul(float(1).sub(u.mul(0.76))),1)))
+       const u=TSL.fract(aSP.y.add(uTime.mul(float(0.179).add(aSP.x.mul(0.274)))))
+       const x=float(0.183).add(aSP.x.mul(0.78).add(aSP.z.mul(0.396)).sub(0.254).mul(float(1).sub(u)))
+       const p=vec3(x.mul(uFlank),uSpan.mul(u),aSP.z.sub(0.5).mul(0.31).mul(float(1).sub(u.mul(0.76))))
+       const viewPos=modelViewMatrix.mul(vec4(p,1)).toVar()
+       const sz=float(0.032).add(aSP.z.mul(0.058))
+       viewPos.xy.addAssign(positionLocal.xy.mul(sz))
+       vDS.assign(uLevel.mul(1.08).mul(sin(u.mul(3.141593))).mul(smoothstep(0.691,0.945,aSP.z)).mul(float(0.522).add(uShock).add(sin(u.mul(31).add(aSP.y.mul(13))).mul(0.463))))
+       return cameraProjectionMatrix.mul(viewPos)
      })()
      tslMats.dustMat.fragmentNode=Fn(()=>{
-       const q=abs(pointUV.mul(2).sub(1)),d=length(q)
-       return vec4(vec3(0.894,1,1.26).mul(exp(d.mul(d).mul(-12.5)).add(exp(d.mul(-3.8).sub(min(q.x,q.y).mul(13))).mul(0.75))).mul(uLevel),0)
+       const q=abs(uv().mul(2).sub(1)),d=length(q)
+       return vec4(vec3(0.894,1,1.26).mul(exp(d.mul(d).mul(-12.5)).add(exp(d.mul(-3.8).sub(min(q.x,q.y).mul(13))).mul(0.75))).mul(vDS),0)
      })()
      tslMats.dustMat.onBeforeRender=syncTime
      syncU(tslMats.dustMat)
-     const dMesh=new T.Points(dGeo,tslMats.dustMat)
-     dMesh.layers.set(1);dMesh.renderOrder=1;dMesh.frustumCulled=false;veil.add(dMesh)
+     const dMesh=new T.Mesh(dGeo,tslMats.dustMat)
+     dMesh.name='Stardust';dMesh.layers.set(1);dMesh.renderOrder=1;dMesh.frustumCulled=false;veil.add(dMesh)
      const fGeo=new T.BufferGeometry(),fPts=[],fRand=[]
      let fn=seed*91347|0
      const randF=()=>((fn=Math.imul(fn,1664525)+1013904223>>>0)/4294967296)
@@ -376,7 +390,7 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  const {
   Fn,float,int,vec2,vec3,vec4,attribute,varying,uniform,uniformArray,uv,
   mix,clamp,smoothstep,abs,floor,fract,min,max,pow,exp,sin,cos,dot,normalize,length,fwidth,
-  modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,pointUV,select
+  modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,select
  }=TSL
  const mirrorScalar=(src,init)=>{
   const n=uniform(src?.value??init)
@@ -432,7 +446,7 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  }
  const sheetMat=createNodeMaterial('base',{
   ...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false,
-  blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantAlphaFactor,blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+  blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantColorFactor,blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
  })
  const aSpan=attribute('aSpan','float'),aFlank=attribute('aFlank','float'),aSeed=attribute('aSeed','float'),aLevel=attribute('aLevel','float')
  const vLoc=varying(vec2(0,0),'vRadLoc'),vMeta=varying(vec3(0,0,0),'vRadMeta'),vSClip=varying(vec3(0,0,1),'vRadClip')
@@ -497,24 +511,27 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  if(includeParticles){
   const uMats=uniformArray(wingMats,'mat4')
   const uLevels=uniformArray(Array.from(levels),'float')
-  dustMat=createNodeMaterial('points',{...blend,toneMapped:false})
-  const aWi=attribute('aWingIdx','float')
+  dustMat=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
+  const aWi=attribute('aWingIdx','float'),aPart=attribute('aSeedPos','vec3')
   const vDS=varying(float(0),'vDustS'),vDClip=varying(vec3(0,0,1),'vDustC')
   const applyDustSight=attachSight(dustMat,vDClip)
   const prevDustSync=dustMat.onBeforeRender
   dustMat.onBeforeRender=(...args)=>{for(let i=0;i<count;i++)uLevels.array[i]=levels[i];prevDustSync?.(...args)}
   dustMat.vertexNode=Fn(()=>{
    const wi=int(aWi.add(0.5)),lvl=uLevels.element(wi)
-   const u=fract(positionLocal.y.add(uTime.mul(float(0.179).add(positionLocal.x.mul(0.274)))))
-   const x=float(0.183).add(positionLocal.x.mul(0.78).add(positionLocal.z.mul(0.396)).sub(0.254).mul(float(1).sub(u)))
-   const p=vec3(x.mul(aFlank),aSpan.mul(u),positionLocal.z.sub(0.5).mul(0.31).mul(float(1).sub(u.mul(0.76))))
-   vDS.assign(lvl.mul(1.08).mul(sin(u.mul(3.141593))).mul(smoothstep(0.691,0.945,positionLocal.z)).mul(float(0.522).add(uShock)))
-   const clip=select(lvl.greaterThan(0.001),cameraProjectionMatrix.mul(modelViewMatrix.mul(uMats.element(wi)).mul(vec4(p,1))),vec4(2,2,2,1))
+   const u=fract(aPart.y.add(uTime.mul(float(0.179).add(aPart.x.mul(0.274)))))
+   const x=float(0.183).add(aPart.x.mul(0.78).add(aPart.z.mul(0.396)).sub(0.254).mul(float(1).sub(u)))
+   const p=vec3(x.mul(aFlank),aSpan.mul(u),aPart.z.sub(0.5).mul(0.31).mul(float(1).sub(u.mul(0.76))))
+   const viewPos=modelViewMatrix.mul(uMats.element(wi)).mul(vec4(p,1)).toVar()
+   const sz=float(0.032).add(aPart.z.mul(0.058)).mul(float(0.8).add(uShock.mul(0.6)))
+   viewPos.xy.addAssign(positionLocal.xy.mul(sz))
+   vDS.assign(lvl.mul(1.08).mul(sin(u.mul(3.141593))).mul(smoothstep(0.691,0.945,aPart.z)).mul(float(0.522).add(uShock).add(sin(u.mul(31).add(aPart.y.mul(13))).mul(0.463))))
+   const clip=select(lvl.greaterThan(0.001),cameraProjectionMatrix.mul(viewPos),vec4(2,2,2,1))
    vDClip.assign(clip.xyw)
    return clip
   })()
   dustMat.fragmentNode=Fn(()=>{
-   const q=abs(pointUV.mul(2).sub(1)),d=length(q)
+   const q=abs(uv().mul(2).sub(1)),d=length(q)
    return applyDustSight(applyExp(vec3(0.894,1,1.26).mul(exp(d.mul(d).mul(-12.5)).add(exp(d.mul(-3.8).sub(min(q.x,q.y).mul(13))).mul(0.75))).mul(vDS),0))
   })()
   bindUniformProxy(dustMat,{time:uTime,shock:uShock,radiance:uRadiance,uWingMats:{value:wingMats},uLevels:{value:levels}})
@@ -603,39 +620,53 @@ export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}=
        dSpan[di]=spans[k];dFlank[di]=flanks[k];dIdx[di]=k;di++
      }
    }
-   const dGeo=new T.BufferGeometry()
-   dGeo.setAttribute('position',new T.BufferAttribute(dPos,3))
-   dGeo.setAttribute('aSpan',new T.BufferAttribute(dSpan,1))
-   dGeo.setAttribute('aFlank',new T.BufferAttribute(dFlank,1))
-   dGeo.setAttribute('aWingIdx',new T.BufferAttribute(dIdx,1))
-   const dMat=useTSL?tslMats.dustMat:new T.ShaderMaterial({...blend,
-     uniforms:{time,shock,uWingMats:{value:wingMats},uLevels:{value:levels}},
-     vertexShader:`
-       attribute float aSpan,aFlank,aWingIdx;
-       varying float strength;
-       uniform float time,shock;
-       uniform mat4 uWingMats[${count}];
-       uniform float uLevels[${count}];
-       void main(){
-         int wi=int(aWingIdx+.5);
-         float lvl=uLevels[wi];
-         float u=fract(position.y+time*(.179+.274*position.x));
-         float x=.183+(.78*position.x+.396*position.z-.254)*(1.-u);
-         vec3 p=vec3(x*aFlank,aSpan*u,(position.z-.5)*.31*(1.-.76*u));
-         vec4 pos=modelViewMatrix*uWingMats[wi]*vec4(p,1.);
-         gl_Position=lvl>.001?projectionMatrix*pos:vec4(2.,2.,2.,1.);
-         gl_PointSize=clamp((3.6+position.z*8.)*projectionMatrix[1].y*17.5/-pos.z,2.,23.);
-         strength=lvl*1.08*sin(u*3.141593)*smoothstep(.691,.945,position.z)*(.522+shock+.463*sin(u*31.+position.y*13.));
-       }`,
-     fragmentShader:`
-       varying float strength;
-       void main(){
-         vec2 q=abs(gl_PointCoord*2.-1.);
-         float d=length(q);
-         float tint=exp(-d*d*12.5)+.75*exp(-d*3.8-min(q.x,q.y)*13.);
-         gl_FragColor=vec4(vec3(.894,1.,1.26)*tint*strength,0.);
-       }`})
-   dustMesh=new T.Points(dGeo,dMat)
+   if(useTSL){
+     const dGeo=new T.InstancedBufferGeometry()
+     const dQuad=new T.PlaneGeometry(1,1)
+     dGeo.setAttribute('position',dQuad.getAttribute('position'))
+     dGeo.setAttribute('uv',dQuad.getAttribute('uv'))
+     dGeo.setIndex(dQuad.getIndex())
+     dGeo.setAttribute('aSeedPos',new T.InstancedBufferAttribute(dPos,3))
+     dGeo.setAttribute('aSpan',new T.InstancedBufferAttribute(dSpan,1))
+     dGeo.setAttribute('aFlank',new T.InstancedBufferAttribute(dFlank,1))
+     dGeo.setAttribute('aWingIdx',new T.InstancedBufferAttribute(dIdx,1))
+     dGeo.instanceCount=dTotal
+     dustMesh=new T.Mesh(dGeo,tslMats.dustMat)
+   }else{
+     const dGeo=new T.BufferGeometry()
+     dGeo.setAttribute('position',new T.BufferAttribute(dPos,3))
+     dGeo.setAttribute('aSpan',new T.BufferAttribute(dSpan,1))
+     dGeo.setAttribute('aFlank',new T.BufferAttribute(dFlank,1))
+     dGeo.setAttribute('aWingIdx',new T.BufferAttribute(dIdx,1))
+     const dMat=new T.ShaderMaterial({...blend,
+       uniforms:{time,shock,uWingMats:{value:wingMats},uLevels:{value:levels}},
+       vertexShader:`
+         attribute float aSpan,aFlank,aWingIdx;
+         varying float strength;
+         uniform float time,shock;
+         uniform mat4 uWingMats[${count}];
+         uniform float uLevels[${count}];
+         void main(){
+           int wi=int(aWingIdx+.5);
+           float lvl=uLevels[wi];
+           float u=fract(position.y+time*(.179+.274*position.x));
+           float x=.183+(.78*position.x+.396*position.z-.254)*(1.-u);
+           vec3 p=vec3(x*aFlank,aSpan*u,(position.z-.5)*.31*(1.-.76*u));
+           vec4 pos=modelViewMatrix*uWingMats[wi]*vec4(p,1.);
+           gl_Position=lvl>.001?projectionMatrix*pos:vec4(2.,2.,2.,1.);
+           gl_PointSize=clamp((3.6+position.z*8.)*projectionMatrix[1].y*17.5/-pos.z,2.,23.);
+           strength=lvl*1.08*sin(u*3.141593)*smoothstep(.691,.945,position.z)*(.522+shock+.463*sin(u*31.+position.y*13.));
+         }`,
+       fragmentShader:`
+         varying float strength;
+         void main(){
+           vec2 q=abs(gl_PointCoord*2.-1.);
+           float d=length(q);
+           float tint=exp(-d*d*12.5)+.75*exp(-d*3.8-min(q.x,q.y)*13.);
+           gl_FragColor=vec4(vec3(.894,1.,1.26)*tint*strength,0.);
+         }`})
+     dustMesh=new T.Points(dGeo,dMat)
+   }
    dustMesh.name='Stardust';dustMesh.layers.set(1);dustMesh.renderOrder=1;dustMesh.frustumCulled=false;dustMesh.visible=false
    meshes.push(dustMesh)
 

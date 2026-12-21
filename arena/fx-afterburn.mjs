@@ -41,9 +41,9 @@ export function plume(T,scene) {
         const { WebGPU, TSL } = requireTslRuntime();
         const {
           Fn, float, vec2, vec3, vec4, attribute, varying, uniform, uv,
-          mix, clamp, smoothstep, abs, max, pow, sin, cos, exp, dot, normalize,
+          mix, clamp, smoothstep, abs, min, max, pow, sin, cos, exp, dot, normalize,
           positionLocal, cameraPosition, cameraProjectionMatrix, cameraViewMatrix,
-          modelWorldMatrix, instanceMatrix, select
+          modelWorldMatrix, instanceIndex, storage, select
         } = TSL;
         const m = createNodeMaterial('base', {
           transparent: true, depthWrite: false, side: WebGPU.FrontSide,
@@ -58,7 +58,8 @@ export function plume(T,scene) {
         const vNormal = varying(vec3(0, 1, 0), 'vPlumeN');
         const vWorld = varying(vec3(0, 0, 0), 'vPlumeW');
         const vMeta = varying(vec3(0, 0, 0), 'vPlumeMeta');
-        m.vertexNode = Fn(() => {
+        m.vertexNode = Fn((builder) => {
+          const obj = builder.object;
           const t = uv().y, pwr = aJet.x, len = aJet.y, rad = aJet.z, seed = aJet.w;
           const swell = float(1).add(sin(min(t.mul(3.6), 1).mul(3.14159)).mul(0.16));
           const taper = pow(max(float(1).sub(t), 0.001), 0.62);
@@ -69,10 +70,16 @@ export function plume(T,scene) {
           const r = max(0, rad.mul(swell.mul(taper).mul(shellR).add(wave.mul(float(1).sub(t.mul(0.4)))))).mul(smoothstep(0, 0.05, pwr));
           const bendOff = aBend.xz.mul(t.mul(t)).mul(len.mul(0.45));
           const p = vec3(positionLocal.x.mul(r).add(bendOff.x), t.mul(len), positionLocal.z.mul(r).add(bendOff.y));
-          const lp = instanceMatrix.mul(vec4(p, 1));
-          const wp = modelWorldMatrix.mul(lp);
+          let lp = vec4(p, 1);
           const nObj = normalize(vec3(positionLocal.x, 0.18, positionLocal.z));
-          const nInst = instanceMatrix.mul(vec4(nObj, 0)).xyz;
+          let nInst = nObj;
+          if (obj?.isInstancedMesh && obj.instanceMatrix) {
+            const st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16));
+            const im = storage(st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(instanceIndex);
+            lp = im.mul(lp);
+            nInst = im.mul(vec4(nObj, 0)).xyz;
+          }
+          const wp = modelWorldMatrix.mul(lp);
           vUv.assign(uv());
           vCirc.assign(positionLocal.xz);
           vWorld.assign(wp.xyz);
@@ -237,6 +244,7 @@ function bindExhaust(T, scene, mesh, jets, bend) {
       mesh.count = count; mesh.visible = count > 0;
       if (count > 0) {
         uploadRange(mesh.instanceMatrix, count * 16);
+        if (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, count * 16);
         uploadRange(jets, count * 4);
         uploadRange(bend, count * 3);
       }
