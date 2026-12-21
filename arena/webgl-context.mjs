@@ -2,6 +2,27 @@ import * as T from 'three'
 
 export const webgl2UnavailableMessage='瀏覽器未能啟用 WebGL 2。請喺瀏覽器設定開啟「圖像加速」，再重新啟動瀏覽器。'
 
+const MOBILE_UA_RE=/\b(?:Android|iPhone|iPad|iPod|Mobile|CriOS|EdgiOS|FxiOS)\b/i
+const CHROMIUM_UA_RE=/\b(?:HeadlessChrome|Chrome|Chromium|Edg)\/\d/
+
+export function isDesynchronizedEligible({coarseMobile=false,lowGpu=false,userAgent}={}){
+  if(coarseMobile||lowGpu)return false
+  const ua=typeof userAgent==='string'?userAgent:(globalThis.navigator?.userAgent||'')
+  if(!ua||MOBILE_UA_RE.test(ua))return false
+  return CHROMIUM_UA_RE.test(ua)
+}
+
+export function resolveRendererOptions({coarseMobile=false,lowGpu=false,userAgent}={}){
+  if(coarseMobile||lowGpu){
+    return {antialias:false,powerPreference:'default',desynchronized:false}
+  }
+  return {
+    antialias:true,
+    powerPreference:'high-performance',
+    desynchronized:isDesynchronizedEligible({coarseMobile,lowGpu,userAgent})
+  }
+}
+
 function contextOptions({
   antialias=true,
   alpha=false,
@@ -84,5 +105,12 @@ export function createRenderer(canvas,optionsOrRenderer=T.WebGLRenderer,maybeRen
   const preferred=legacy?{}:optionsOrRenderer||{}
   const Renderer=legacy?optionsOrRenderer:maybeRenderer
   const {degraded,...options}=createWebGL2Context(canvas,preferred)
-  return {renderer:new Renderer({canvas,...options}),degraded}
+  const renderer=new Renderer({canvas,...options})
+  const actual=typeof renderer.getContextAttributes==='function'
+    ?renderer.getContextAttributes()
+    :(typeof options.context?.getContextAttributes==='function'?options.context.getContextAttributes():null)
+  const desynchronized=options.desynchronized===true&&(actual?actual.desynchronized===true:true)
+  if(!renderer.userData||typeof renderer.userData!=='object')renderer.userData={}
+  renderer.userData.desynchronized=desynchronized
+  return {renderer,degraded,desynchronized}
 }

@@ -32,7 +32,11 @@ function predictor(tick) {
   const hX = new Float64Array(HIST_CAP)
   const hY = new Float64Array(HIST_CAP)
   const hZ = new Float64Array(HIST_CAP)
-  const cmdLog = []
+  const cmdRing = Array.from({length: HIST_CAP}, () => ({
+    seq: 0, dt: 0,
+    input: {mx: 0, mz: 0, yaw: 0, pitch: 0, jump: false, boost: false, dive: false}
+  }))
+  let cmdHead = 0, cmdCount = 0
   const est = {x: 0, y: 0, z: 0}
 
   function atTime(t) {
@@ -53,7 +57,7 @@ function predictor(tick) {
 
   function reset(p) {
     head = count = 0
-    cmdLog.length = 0
+    cmdHead = cmdCount = 0
     local = {...p}
     errX = errY = errZ = 0
   }
@@ -61,15 +65,18 @@ function predictor(tick) {
   function reconcile(frame, p, lag) {
     // Prefer exact ack-based input replay when both frame.ack and seq-tagged inputs exist.
     const ack = Number.isSafeInteger(frame.ack) ? frame.ack : null
-    if (ack !== null && cmdLog.length) {
-      let drop = 0
-      while (drop < cmdLog.length && cmdLog[drop].seq <= ack) drop++
-      if (drop > 0) cmdLog.splice(0, drop)
-      if (drop > 0 || cmdLog.length) {
+    if (ack !== null && cmdCount > 0) {
+      let dropped = false
+      while (cmdCount > 0 && cmdRing[cmdHead].seq <= ack) {
+        cmdHead = (cmdHead + 1) & HIST_MASK
+        cmdCount--
+        dropped = true
+      }
+      if (dropped || cmdCount > 0) {
         const replayed = {...p}
         const flight = !!frame.flight
-        for (let i = 0; i < cmdLog.length; i++) {
-          const entry = cmdLog[i]
+        for (let i = 0; i < cmdCount; i++) {
+          const entry = cmdRing[(cmdHead + i) & HIST_MASK]
           const steps = Math.ceil(entry.dt / tick)
           for (let s = 0; s < steps; s++) {
             move(replayed, entry.input, entry.dt / steps, flight, frame.damageChunks, frame.airspace)
@@ -105,9 +112,19 @@ function predictor(tick) {
 
   function correct(dt, damageChunks, airspace) {
     const k = 1 - Math.exp(-dt * 16)
-    const x = errX * k, y = errY * k, z = errZ * k
-    if (Math.hypot(x, y, z) < .0001) return
+    let x = errX * k, y = errY * k, z = errZ * k
+    const mag = Math.hypot(x, y, z)
+    if (mag < .0001) return
+    if (mag > 1.2) {
+      const s = 1.2 / mag
+      x *= s; y *= s; z *= s
+    }
+    const prevX = local.x, prevY = local.y, prevZ = local.z
     displace(local, x, z, y, damageChunks, airspace)
+    if (Math.abs((local.y - prevY) - y) > 1.5) {
+      local.x = prevX; local.y = prevY; local.z = prevZ
+      return
+    }
     // Account for the correction in samples that may receive delayed acks.
     for (let i = 0; i < count; i++) {
       const idx = (head + i) & HIST_MASK
@@ -129,8 +146,22 @@ function predictor(tick) {
     const steps = Math.ceil(dt / tick)
     for (let i = 0; i < steps; i++) move(local, input, dt / steps, !!frame.flight, frame.damageChunks, frame.airspace)
     if (Number.isSafeInteger(input.seq)) {
-      cmdLog.push({seq: input.seq, input: {...input}, dt})
-      if (cmdLog.length > HIST_CAP) cmdLog.shift()
+      if (cmdCount === HIST_CAP) {
+        cmdHead = (cmdHead + 1) & HIST_MASK
+        cmdCount--
+      }
+      const slot = cmdRing[(cmdHead + cmdCount) & HIST_MASK]
+      slot.seq = input.seq
+      slot.dt = dt
+      const inp = slot.input
+      inp.mx = input.mx
+      inp.mz = input.mz
+      inp.yaw = input.yaw
+      inp.pitch = input.pitch
+      inp.jump = !!input.jump
+      inp.boost = !!input.boost
+      inp.dive = !!input.dive
+      cmdCount++
     }
     clock += dt
     // Bound history by elapsed time as well as count. At 240 Hz a raw
@@ -168,7 +199,7 @@ function predictor(tick) {
 // The caller consumes events once on receipt, not once per rendered frame.
 export function smoother() {
   const frames = []
-  let tick = matchTick
+  let tick = flightTick
   const MAX_SLOTS = 128
   const spawnYaw = new Float64Array(MAX_SLOTS)
   const spawnPitch = new Float64Array(MAX_SLOTS)

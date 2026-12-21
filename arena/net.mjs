@@ -37,7 +37,7 @@ export async function connect({
   const slotHint = regionHint && Number.isInteger(slot) && slot >= 0 && slot < 8 ? '&s=' + slot : ''
   url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '')
   const socket = new WebSocket(url)
-  let useBinary = binary === true || (binary !== false && flight)
+  let useBinary = binary !== false
   if (useBinary) socket.binaryType = 'arraybuffer'
   return new Promise((resolve, reject) => {
     const sent = new Map()
@@ -60,7 +60,7 @@ export async function connect({
     }
     let edgeColo = '', worldRegion = '', worldSlot = null
     let myCountry = '', myPassiveShield = 0, serverSocial = false
-    let serverBinEx = false, serverHz = flight ? 60 : 30
+    let serverBinEx = false, serverHz = 60
     let hardCap = capacity, softCap = capacity, followCode = null
     let damageChunks = []
     let lastState = null
@@ -72,7 +72,7 @@ export async function connect({
     let keepaliveTimer, pingInitTimer, pingTimer
     const rosterMeta = new Map()
     const combatClock = new Map()
-    const command = inputStream(flight)
+    const command = inputStream(flight || binary !== false)
     let cmdBuf = useBinary ? new ArrayBuffer(BINARY_CMD_BYTES) : null
     let cmdBufEx = null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
@@ -404,11 +404,18 @@ export async function connect({
         myCountry = coloToCountry(edgeColo) || 'HK'
         serverSocial = Boolean(meta && typeof meta === 'object' &&
           (meta.social === true || typeof meta.country === 'string' || Array.isArray(meta.roster)))
-        const serverBin = Boolean(meta && typeof meta === 'object' && meta.bin === true)
-        serverBinEx = serverBin || Boolean(meta && typeof meta === 'object' && meta.cmdEx === true)
-        if (meta && typeof meta === 'object' && (meta.hz === 60 || meta.hz === 30)) serverHz = meta.hz
-        if (serverHz === 60) command.setRate(60)
-        if (binary !== false && (binary === true || flight || serverBin)) {
+        const hasMeta = Boolean(meta && typeof meta === 'object')
+        const serverBin = hasMeta && meta.bin === true
+        const serverJsonOnly = hasMeta && meta.bin === false
+        serverBinEx = serverBin || Boolean(hasMeta && meta.cmdEx === true)
+        if (hasMeta && (meta.hz === 60 || meta.hz === 30)) serverHz = meta.hz
+        else if (!hasMeta && !flight) serverHz = 30
+        command.setRate(serverHz)
+        if (binary === false || (binary === 'auto' && (serverJsonOnly || (!flight && !serverBin)))) {
+          useBinary = false
+          cmdBuf = null
+          cmdBufEx = null
+        } else {
           useBinary = true
           cmdBuf ??= new ArrayBuffer(BINARY_CMD_BYTES)
           if (serverBinEx) cmdBufEx ??= new ArrayBuffer(BINARY_CMD_EX_BYTES)

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createWebGL2Context, createRenderer } from './webgl-context.mjs'
+import { createWebGL2Context, createRenderer, isDesynchronizedEligible, resolveRendererOptions } from './webgl-context.mjs'
+import { createFrameProfiler } from './frame-profiler.mjs'
 
 test('WebGL 2 relaxes desynchronized then antialiasing before GPU preference and stops on success',()=>{
   const context={},calls=[]
@@ -180,4 +181,71 @@ test('createWebGL2Context short-circuits immediately when context loss is blocke
   })
   assert.equal(calls.length,1)
   assert.equal(calls[0][0],'webgl2')
+})
+
+test('resolveRendererOptions gates desynchronized:true strictly to desktop Chromium/Edge-class browsers',()=>{
+  const chromeMac='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  const headlessChrome='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36'
+  const edgeWin='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'
+  const safariMac='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'
+  const firefoxDesktop='Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0'
+  const iosSafari='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  const iosChrome='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1'
+  const iosEdge='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/131.0.0.0 Mobile/15E148 Safari/604.1'
+  const androidChrome='Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+
+  for(const ua of [chromeMac,headlessChrome,edgeWin]){
+    assert.equal(isDesynchronizedEligible({userAgent:ua}),true,ua)
+    assert.deepEqual(resolveRendererOptions({userAgent:ua}),{
+      antialias:true,powerPreference:'high-performance',desynchronized:true
+    },ua)
+  }
+  for(const ua of [safariMac,firefoxDesktop,iosSafari,iosChrome,iosEdge,androidChrome,'']){
+    assert.equal(isDesynchronizedEligible({userAgent:ua}),false,ua||'empty')
+    assert.deepEqual(resolveRendererOptions({userAgent:ua}),{
+      antialias:true,powerPreference:'high-performance',desynchronized:false
+    },ua||'empty')
+  }
+  assert.deepEqual(resolveRendererOptions({coarseMobile:true,userAgent:chromeMac}),{
+    antialias:false,powerPreference:'default',desynchronized:false
+  })
+  assert.deepEqual(resolveRendererOptions({lowGpu:true,userAgent:chromeMac}),{
+    antialias:false,powerPreference:'default',desynchronized:false
+  })
+})
+
+test('createRenderer exposes actual getContextAttributes().desynchronized on userData and handles driver rejection',()=>{
+  class FakeRenderer{
+    constructor(options){this.options=options}
+    getContextAttributes(){return this.options.context?.getContextAttributes?.()??null}
+  }
+  const acceptedCtx={getContextAttributes:()=>({desynchronized:true})}
+  const accepted=createRenderer({getContext:()=>acceptedCtx},{desynchronized:true},FakeRenderer)
+  assert.equal(accepted.desynchronized,true)
+  assert.equal(accepted.renderer.userData.desynchronized,true)
+
+  const rejectedCtx={getContextAttributes:()=>({desynchronized:false})}
+  const rejected=createRenderer({getContext:()=>rejectedCtx},{desynchronized:true},FakeRenderer)
+  assert.equal(rejected.desynchronized,false)
+  assert.equal(rejected.renderer.userData.desynchronized,false)
+  assert.equal(rejected.degraded,false)
+
+  const thrownFallbackCtx={getContextAttributes:()=>({desynchronized:false})}
+  const thrown=createRenderer({
+    getContext(_type,attrs){
+      if(attrs.desynchronized)throw new Error('driver rejected desynchronized')
+      return thrownFallbackCtx
+    }
+  },{desynchronized:true},FakeRenderer)
+  assert.equal(thrown.desynchronized,false)
+  assert.equal(thrown.renderer.userData.desynchronized,false)
+  assert.equal(thrown.degraded,false)
+
+  const profiler=createFrameProfiler({storage:{getItem:()=>null,setItem(){}},host:{performance:{now:()=>0}}})
+  assert.equal(profiler.report().desynchronized,false)
+  profiler.setDesynchronized(true)
+  assert.equal(profiler.report().desynchronized,true)
+  profiler.setDesynchronized(false)
+  assert.equal(profiler.report().desynchronized,false)
+  profiler.dispose()
 })
