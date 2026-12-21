@@ -379,22 +379,39 @@ export function tramStops() {
   geo.computeBoundingSphere()
 
   const uNight = { value: 0 }
-  const mat = new T.MeshLambertMaterial({ vertexColors: true })
-  mat.customProgramCacheKey = () => 'tramStops_v1'
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = uNight
-    shader.vertexShader =
-      `attribute float lamp;\nvarying float vStopLamp;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>\nvStopLamp = lamp;`
-      )
-    shader.fragmentShader =
-      `uniform float uNight;\nvarying float vStopLamp;\n` +
-      shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>\nif (vStopLamp > 0.1) totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * vStopLamp * (0.08 + 0.92 * uNight);`
-      )
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let mat
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const nightNode = TSL.uniform(uNight.value)
+    nightNode.onUpdate(() => { nightNode.value = uNight.value; return nightNode.value }, TSL.NodeUpdateType.OBJECT)
+    const vLamp = TSL.attribute('lamp', 'float').toVarying('vStopLamp')
+    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    mat.customProgramCacheKey = () => 'tramStops_v1'
+    mat.emissiveNode = TSL.select(
+      vLamp.greaterThan(0.1),
+      TSL.vec3(1.0, 0.78, 0.42).mul(vLamp).mul(TSL.float(0.08).add(nightNode.mul(0.92))),
+      TSL.vec3(0.0)
+    )
+    mat.userData.uniforms = { uNight }
+  } else {
+    mat = new T.MeshLambertMaterial({ vertexColors: true })
+    mat.customProgramCacheKey = () => 'tramStops_v1'
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uNight = uNight
+      shader.vertexShader =
+        `attribute float lamp;\nvarying float vStopLamp;\n` +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\nvStopLamp = lamp;`
+        )
+      shader.fragmentShader =
+        `uniform float uNight;\nvarying float vStopLamp;\n` +
+        shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>\nif (vStopLamp > 0.1) totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * vStopLamp * (0.08 + 0.92 * uNight);`
+        )
+    }
   }
 
   const mesh = new T.Mesh(geo, mat)

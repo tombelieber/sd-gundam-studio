@@ -110,20 +110,35 @@ export function port(twilight) {
   }
   stonecutters(beam)
   terminals(beam)
-  const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),boxes.length)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let mat
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uTwilight = TSL.uniform(twilight?.value ?? 0)
+    if (twilight) uTwilight.onUpdate(() => { uTwilight.value = twilight.value ?? 0; return uTwilight.value }, TSL.NodeUpdateType.OBJECT)
+    const vGlow = TSL.attribute('lamp', 'float').toVarying('portGlow')
+    mat = new WebGPU.MeshLambertNodeMaterial()
+    mat.emissiveNode = TSL.vertexColor().rgb.mul(vGlow).mul(uTwilight)
+    mat.userData.uniforms = { twilight }
+  } else {
+    mat = new T.MeshLambertMaterial()
+  }
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(),mat,boxes.length)
   for(let i=0;i<boxes.length;i++) {
     mesh.setMatrixAt(i,boxes[i][0])
     mesh.setColorAt(i,boxes[i][1])
   }
   const lamps=new Float32Array(boxes.map(box=>box[2]))
   mesh.geometry.setAttribute('lamp',new T.InstancedBufferAttribute(lamps,1))
-  mesh.material.onBeforeCompile=shader=>{
-    matchHorizonContrast(shader)
-    shader.uniforms.twilight=twilight
-    shader.vertexShader='attribute float lamp; varying float glow;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\n glow=lamp;')
-    shader.fragmentShader='uniform float twilight; varying float glow;\n'+shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance+=vColor.rgb*glow*twilight;')
+  if (!rt) {
+    mesh.material.onBeforeCompile=shader=>{
+      matchHorizonContrast(shader)
+      shader.uniforms.twilight=twilight
+      shader.vertexShader='attribute float lamp; varying float glow;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\n glow=lamp;')
+      shader.fragmentShader='uniform float twilight; varying float glow;\n'+shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance+=vColor.rgb*glow*twilight;')
+    }
   }
   mesh.name='Stonecutters Bridge and Kwai Tsing terminals'
   mesh.userData.noReflection=true

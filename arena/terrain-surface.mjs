@@ -146,9 +146,149 @@ const paint=`
 `
 
 export function mountainMaterial(ortho,shadowMap) {
-  const material=new T.MeshLambertMaterial({vertexColors:true})
   const tex=repackForest(forestMap()), stone=jointMap()
   const rain={value:0}, sunlight={value:new T.Vector4(.77,.61,-.23,1)}
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); dummy.needsUpdate = true
+    const uRain = TSL.uniform(rain.value)
+    uRain.onUpdate(() => { uRain.value = rain.value; return uRain.value }, TSL.NodeUpdateType.OBJECT)
+    const uSun = TSL.uniform(sunlight.value)
+    uSun.onUpdate(() => { uSun.value = sunlight.value; return uSun.value }, TSL.NodeUpdateType.OBJECT)
+    const uNoise = TSL.texture(tex)
+    const uStone = TSL.texture(stone)
+    const uTreeSh = TSL.texture(shadowMap)
+    const inner = ortho?.texture ? ortho : ortho?.outer
+    const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
+    const wing = ortho?.wing
+    const sampleLayer = (layer, xz) => {
+      const z0 = layer.texture.flipY ? layer.south : layer.north
+      const sx = 1 / (layer.east - layer.west)
+      const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
+      const uv = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
+      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
+      const g = TSL.texture(layer.texture, uv)
+      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
+    }
+    const uWingMap = wing?.map ? TSL.texture(wing.map.value ?? dummy) : null
+    if (uWingMap && wing.map) { const prev = uWingMap.update.bind(uWingMap); uWingMap.onUpdate((f) => { uWingMap.value = wing.map.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT) }
+    const uWingBounds = wing?.bounds ? TSL.uniform(wing.bounds.value ?? new T.Vector4()) : null
+    if (uWingBounds && wing.bounds) uWingBounds.onUpdate(() => { uWingBounds.value = wing.bounds.value; return uWingBounds.value }, TSL.NodeUpdateType.OBJECT)
+    const uWingWeight = wing?.weight ? TSL.uniform(wing.weight.value ?? 0) : null
+    if (uWingWeight && wing.weight) uWingWeight.onUpdate(() => { uWingWeight.value = wing.weight.value; return uWingWeight.value }, TSL.NodeUpdateType.OBJECT)
+    const wingMask = (uv) => {
+      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
+      const dist = border.div(TSL.max(TSL.abs(uWingBounds.zw), TSL.vec2(1e-6)))
+      return TSL.clamp(uWingWeight, 0, 1).mul(TSL.smoothstep(0.0, 22.0, TSL.min(dist.x, dist.y)))
+    }
+    const sampleOrtho = (xz) => {
+      const base = !inner?.texture
+        ? TSL.vec4(0)
+        : outer
+          ? (() => {
+              const c = sampleLayer(inner, xz), h = sampleLayer(outer, xz)
+              const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
+              return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
+            })()
+          : sampleLayer(inner, xz)
+      if (!uWingMap) return base
+      const uvW = xz.sub(uWingBounds.xy).mul(uWingBounds.zw)
+      const mask = wingMask(uvW)
+      const wSample = uWingMap.sample(uvW)
+      return TSL.vec4(TSL.mix(base.rgb, wSample.rgb, mask.mul(wSample.a)), base.a)
+    }
+
+    const vHillPos = TSL.positionGeometry.toVarying('hillPosition')
+    const vHillNrm = TSL.normalGeometry.toVarying('hillNormal')
+    const vSlope = TSL.attribute('skylineHorizon', 'vec2').toVarying('skylineSlope')
+    const material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    material.positionNode = TSL.Fn(() => {
+      const p = TSL.positionGeometry
+      const range = TSL.length(p.xz.sub(TSL.cameraPosition.xz))
+      const beyond = TSL.max(0.0, range.sub(2070.0))
+      const comp = beyond.sub(beyond.div(TSL.float(1).add(beyond.div(1170.0)))).div(TSL.max(range, 1.0))
+      return p.sub(p.sub(TSL.vec3(TSL.cameraPosition.x, -3.0, TSL.cameraPosition.z)).mul(comp))
+    })()
+    material.colorNode = TSL.Fn(() => {
+      const xz = vHillPos.xz
+      const n = TSL.normalize(vHillNrm)
+      const st = xz.add(TSL.vec2(0.13, -0.17).mul(vHillPos.y))
+      const grove = uNoise.sample(TSL.vec2(st.x.mul(0.96).add(st.y.mul(-0.28)), st.x.mul(0.28).add(st.y.mul(0.96))).mul(0.0039))
+      const scrub = uNoise.sample(TSL.vec2(st.x.mul(0.8).add(st.y.mul(-0.6)), st.x.mul(0.6).add(st.y.mul(0.8))).mul(0.012).add(grove.rr.mul(0.006))).bias(-0.42)
+      const crown = uNoise.sample(st.mul(0.056).add(scrub.gr.mul(0.008)))
+      const leaf = uNoise.sample(st.mul(0.219).add(TSL.vec2(0.01, 0.035).mul(scrub.r)))
+      const survey = sampleOrtho(xz)
+      const luma = TSL.dot(survey.rgb, TSL.vec3(0.24, 0.67, 0.09))
+      const clearing = TSL.smoothstep(0.044, 0.157, luma).mul(survey.a).toVar()
+      const surveyLight = TSL.clamp(TSL.sqrt(luma.add(0.001)).mul(5.25), 0.53, 1.46)
+      const warmth = TSL.smoothstep(0.16, 0.88, grove.g.mul(0.46).add(scrub.g.mul(0.33)).add(crown.g.mul(0.21)))
+      const clump = crown.r.mul(0.54).add(scrub.r.mul(0.34)).add(leaf.r.mul(0.12))
+      const cavity = TSL.smoothstep(0.24, 0.78, clump).mul(TSL.float(0.76).add(TSL.smoothstep(0.22, 0.82, grove.r).mul(0.24)))
+      const micro = TSL.smoothstep(0.24, 0.84, leaf.r.mul(0.62).add(crown.r.mul(0.38)))
+      const brightness = TSL.float(0.075).add(crown.r.mul(0.44)).add(scrub.r.mul(0.48)).add(grove.r.mul(0.22)).add(leaf.r.mul(0.38))
+      const canopy = TSL.mix(TSL.vec3(0.36, 0.42, 0.52), TSL.mix(TSL.vec3(0.68, 0.69, 0.57), TSL.vec3(1.06, 0.86, 0.52), warmth), TSL.mix(0.24, 1.0, cavity))
+        .mul(brightness.mul(brightness)).mul(TSL.float(0.38).add(cavity.mul(0.60)).add(micro.mul(0.20)))
+        .mul(TSL.mix(1.0, surveyLight, survey.a.mul(0.94)))
+      const clearingColor = TSL.pow(TSL.max(survey.rgb, TSL.vec3(0.002)), TSL.vec3(0.79)).mul(TSL.vec3(0.67, 0.63, 0.59))
+      const col = TSL.mix(TSL.vertexColor().rgb.mul(canopy), clearingColor, clearing.mul(0.84)).toVar()
+      if (uWingMap) {
+        TSL.If(uWingWeight.greaterThan(0), () => {
+          const cUV = xz.sub(uWingBounds.xy).mul(uWingBounds.zw)
+          const cEdge = TSL.min(cUV, TSL.vec2(1).sub(cUV)).div(TSL.max(TSL.abs(uWingBounds.zw), TSL.vec2(1e-6)))
+          const strip = TSL.smoothstep(1.0, 59.0, TSL.min(cEdge.x, cEdge.y).add(grove.g.sub(0.5).mul(13.0))).mul(wingMask(cUV)).mul(survey.a)
+          const green = survey.g.sub(survey.r.add(survey.b).mul(0.5)).div(luma.add(0.012))
+          const forest = TSL.smoothstep(0.024, 0.18, green).mul(TSL.float(1).sub(TSL.smoothstep(0.067, 0.156, luma)))
+          const clean = TSL.max(TSL.vec3(0.006), survey.rgb.sub(TSL.vec3(0.003, 0.008, 0.014))).mul(TSL.vec3(1.33, 1.06, 0.94))
+          const cityCol = TSL.pow(clean, TSL.vec3(0.83)).mul(TSL.vec3(0.82, 0.86, 0.78)).mul(TSL.float(0.88).add(leaf.r.mul(0.21)).add(scrub.g.mul(0.08)))
+          col.assign(TSL.mix(col, cityCol, strip.mul(TSL.mix(0.82, 0.27, forest))))
+          clearing.assign(TSL.mix(clearing, TSL.max(clearing, TSL.float(1).sub(forest)), strip.mul(0.67)))
+        })
+      }
+      const face = TSL.smoothstep(0.1, 0.85, TSL.abs(n.x))
+      const wallX = TSL.vec2(xz.x, vHillPos.y).add(TSL.vec2(grove.r.mul(0.4).add(scrub.g.mul(0.17)), crown.r.mul(0.081).add(grove.g.mul(0.41))))
+      const wallZ = TSL.vec2(xz.y, vHillPos.y).add(TSL.vec2(scrub.r.mul(0.48).add(leaf.g.mul(0.047)), crown.g.mul(0.12).add(grove.g.mul(0.18))))
+      const block = TSL.mix(uStone.sample(wallX.mul(TSL.vec2(0.239, 0.171))), uStone.sample(wallZ.mul(TSL.vec2(0.239, 0.171))), face)
+      const gX = TSL.vec2(wallX.x.mul(0.76).add(wallX.y.mul(-0.65)), wallX.x.mul(0.65).add(wallX.y.mul(0.76))).mul(0.718)
+      const gZ = TSL.vec2(wallZ.x.mul(0.76).add(wallZ.y.mul(-0.65)), wallZ.x.mul(0.65).add(wallZ.y.mul(0.76))).mul(0.718)
+      const grain = TSL.mix(uStone.sample(gX), uStone.sample(gZ), face)
+      const ledge = n.y.add(scrub.g.sub(0.5).mul(0.36)).add(crown.r.sub(0.5).mul(0.48)).add(grove.g.sub(0.5).mul(0.20))
+      const rock = TSL.float(1).sub(TSL.smoothstep(0.572, 0.803, ledge))
+      const stain = TSL.float(0.056).add(block.b.mul(0.77)).add(grain.b.mul(0.39)).add(scrub.r.mul(0.29)).add(leaf.r.mul(0.31))
+      const mineral = TSL.mix(TSL.vec3(0.166, 0.135, 0.116), TSL.vec3(0.103, 0.097, 0.084), TSL.smoothstep(22, 91, vHillPos.y))
+        .mul(stain).mul(TSL.float(0.72).add(block.a.mul(0.28))).mul(TSL.float(0.68).add(grain.a.mul(0.32)))
+      col.assign(TSL.mix(col, mineral, rock))
+      const pad = xz.sub(TSL.vec2(-436, 332))
+      const padBox = TSL.max(TSL.abs(pad.x).mul(0.118), TSL.abs(pad.y).mul(0.147)).add(leaf.g.mul(0.12))
+      const mask = TSL.float(1).sub(TSL.smoothstep(0.89, 1.06, padBox))
+      TSL.If(mask.greaterThan(0), () => {
+        const joint = TSL.abs(TSL.fract(pad.mul(TSL.vec2(0.833, 1.25)).add(leaf.ba.sub(0.5).mul(0.014))).sub(0.5))
+        const padJ = TSL.min(joint.x, joint.y)
+        const cut = TSL.float(1).sub(TSL.smoothstep(0.003, TSL.float(0.019).add(crown.g.mul(0.01)), padJ)).mul(TSL.float(0.52).add(leaf.r.mul(0.48)))
+        const padWear = TSL.float(1).sub(TSL.smoothstep(0.014, TSL.float(0.105).add(leaf.g.mul(0.04)), padJ)).mul(TSL.float(0.35).add(crown.r.mul(0.65)))
+        const padEdge = TSL.smoothstep(0.58, 0.96, padBox)
+        const padMottle = TSL.clamp(TSL.float(0.96).add(leaf.r.sub(0.65).mul(0.38)).add(grove.r.sub(0.65).mul(0.28)).add(leaf.b.add(crown.a).sub(1).mul(0.22)), 0.64, 1.28)
+        const padStreak = TSL.smoothstep(0.58, 0.86, crown.g.mul(0.6).add(scrub.b.mul(0.4))).mul(TSL.smoothstep(0.4, 0.82, leaf.r))
+        const padRunoff = padEdge.mul(TSL.float(0.42).add(scrub.r.mul(0.58))).mul(TSL.float(0.65).add(grove.g.mul(0.35)))
+        const padBase = TSL.mix(TSL.mix(TSL.vec3(0.136, 0.134, 0.126), TSL.vec3(0.112, 0.115, 0.112), padEdge.mul(0.55).add(scrub.g.mul(0.2))), TSL.vec3(0.158, 0.157, 0.149), padStreak.mul(0.22).add(padWear.mul(0.14)))
+        col.assign(TSL.mix(col, padBase.mul(padMottle).mul(TSL.float(0.86).add(crown.r.mul(0.26))).mul(TSL.float(1).sub(padRunoff.mul(0.28))).mul(TSL.float(1).sub(cut.mul(0.34))), mask))
+      })
+      const grade = uSun.y.div(TSL.max(TSL.length(uSun.xz), 0.001))
+      const horizon = TSL.mix(vSlope.y, vSlope.x, TSL.smoothstep(-0.48, 0.48, uSun.x))
+      const sh0 = TSL.smoothstep(grade.sub(0.12), grade.add(0.18), horizon).mul(uSun.w)
+      const sUV = xz.sub(TSL.vec2(0, 128)).mul(1.11).add(TSL.vec2(1024.5, 0.5)).div(TSL.vec2(2048, 1024))
+      const nearEdge = TSL.min(sUV, TSL.vec2(1).sub(sUV))
+      const proj = uTreeSh.sample(sUV).rg.mul(TSL.smoothstep(0.0, 0.022, TSL.min(nearEdge.x, nearEdge.y)))
+      const understory = TSL.mix(proj.y, proj.x, TSL.smoothstep(-0.48, 0.48, uSun.x))
+      const contact = TSL.min(proj.x, proj.y)
+      const shade = TSL.max(sh0, understory.mul(TSL.float(0.48).add(uSun.w.mul(0.52))))
+      return col.mul(TSL.mix(TSL.vec3(1), TSL.vec3(0.27, 0.36, 0.54), shade)).mul(TSL.float(1).sub(contact.mul(0.22))).mul(TSL.float(1).sub(uRain.mul(0.25)))
+    })()
+    material.customProgramCacheKey = () => 'afterburn-relief-v8-' + orthoKey(ortho)
+    material.addEventListener('dispose', () => { tex.dispose(); stone.dispose(); shadowMap.dispose() })
+    return { material, rain, sunlight, stone }
+  }
+  const material=new T.MeshLambertMaterial({vertexColors:true})
   material.onBeforeCompile=shader=>{
     matchHorizonContrast(shader)
     orthoShader(shader,ortho)

@@ -69,32 +69,64 @@ export function outcrops(shade,stone,sunlight,rain) {
   g.setAttribute('obstruction',new T.Float32BufferAttribute(angles,2))
   g.setIndex(indices)
   g.computeVertexNormals()
-  const material=new T.MeshLambertMaterial({vertexColors:true})
-  material.onBeforeCompile=shader=>{
-    shader.uniforms.stone={value:stone}
-    shader.uniforms.inclination=sunlight
-    shader.uniforms.saturation=rain
-    const fields='varying vec3 mineralCoord; varying float exposure;\n'
-    shader.vertexShader=fields+'attribute vec2 obstruction; uniform vec4 inclination;\n'+shader.vertexShader
-      .replace('#include <begin_vertex>',`
-        #include <begin_vertex>
-        float grade=inclination.y/max(.01,length(inclination.xz));
-        float slope=mix(obstruction.y,obstruction.x,smoothstep(-.48,.48,inclination.x));
-        exposure=1.-.58*smoothstep(grade-.12,grade+.18,slope)*inclination.w;
-        mineralCoord=position;
-      `)
-    shader.fragmentShader=fields+'uniform sampler2D stone; uniform float saturation;\n'+shader.fragmentShader
-      .replace('#include <color_fragment>',`
-        #include <color_fragment>
-        vec2 uv=mat2(.64,.77,-.77,.64)*mineralCoord.xz;
-        vec4 grit=texture2D(stone,uv*.83);
-        vec2 face=vec2(mineralCoord.x+.57*mineralCoord.z,mineralCoord.y);
-        vec4 striae=texture2D(stone,face*vec2(.48,.36)+grit.rg*.069);
-        float moss=smoothstep(.24,.60,.64*grit.b+.36*striae.b);
-        diffuseColor.rgb*=mix(vec3(.34,.61,.29),vec3(1.,1.,1.),moss);
-        diffuseColor.rgb*=exposure*(.32+.62*grit.b+.87*striae.b)
-          *(.58+.42*grit.a)*(.72+.28*striae.a)*(1.-saturation*.27);
-      `)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let material
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uInc = TSL.uniform(sunlight.value)
+    uInc.onUpdate(() => { uInc.value = sunlight.value; return uInc.value }, TSL.NodeUpdateType.OBJECT)
+    const uSat = TSL.uniform(rain.value)
+    uSat.onUpdate(() => { uSat.value = rain.value; return uSat.value }, TSL.NodeUpdateType.OBJECT)
+    const uStone = TSL.texture(stone)
+    const obs = TSL.attribute('obstruction', 'vec2')
+    const grade = uInc.y.div(TSL.max(0.01, TSL.length(uInc.xz)))
+    const slope = TSL.mix(obs.y, obs.x, TSL.smoothstep(-0.48, 0.48, uInc.x))
+    const vExp = TSL.float(1).sub(TSL.smoothstep(grade.sub(0.12), grade.add(0.18), slope).mul(uInc.w).mul(0.58)).toVarying('outcropExp')
+    const vCoord = TSL.positionGeometry.toVarying('mineralCoord')
+    material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    material.colorNode = TSL.Fn(() => {
+      const uv = TSL.vec2(vCoord.x.mul(0.64).add(vCoord.z.mul(-0.77)), vCoord.x.mul(0.77).add(vCoord.z.mul(0.64)))
+      const grit = uStone.sample(uv.mul(0.83))
+      const face = TSL.vec2(vCoord.x.add(vCoord.z.mul(0.57)), vCoord.y)
+      const striae = uStone.sample(face.mul(TSL.vec2(0.48, 0.36)).add(grit.rg.mul(0.069)))
+      const moss = TSL.smoothstep(0.24, 0.60, grit.b.mul(0.64).add(striae.b.mul(0.36)))
+      return TSL.vertexColor().rgb
+        .mul(TSL.mix(TSL.vec3(0.34, 0.61, 0.29), TSL.vec3(1, 1, 1), moss))
+        .mul(vExp)
+        .mul(TSL.float(0.32).add(grit.b.mul(0.62)).add(striae.b.mul(0.87)))
+        .mul(TSL.float(0.58).add(grit.a.mul(0.42)))
+        .mul(TSL.float(0.72).add(striae.a.mul(0.28)))
+        .mul(TSL.float(1).sub(uSat.mul(0.27)))
+    })()
+    material.userData.uniforms = { stone: { value: stone }, inclination: sunlight, saturation: rain }
+  } else {
+    material=new T.MeshLambertMaterial({vertexColors:true})
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.stone={value:stone}
+      shader.uniforms.inclination=sunlight
+      shader.uniforms.saturation=rain
+      const fields='varying vec3 mineralCoord; varying float exposure;\n'
+      shader.vertexShader=fields+'attribute vec2 obstruction; uniform vec4 inclination;\n'+shader.vertexShader
+        .replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          float grade=inclination.y/max(.01,length(inclination.xz));
+          float slope=mix(obstruction.y,obstruction.x,smoothstep(-.48,.48,inclination.x));
+          exposure=1.-.58*smoothstep(grade-.12,grade+.18,slope)*inclination.w;
+          mineralCoord=position;
+        `)
+      shader.fragmentShader=fields+'uniform sampler2D stone; uniform float saturation;\n'+shader.fragmentShader
+        .replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec2 uv=mat2(.64,.77,-.77,.64)*mineralCoord.xz;
+          vec4 grit=texture2D(stone,uv*.83);
+          vec2 face=vec2(mineralCoord.x+.57*mineralCoord.z,mineralCoord.y);
+          vec4 striae=texture2D(stone,face*vec2(.48,.36)+grit.rg*.069);
+          float moss=smoothstep(.24,.60,.64*grit.b+.36*striae.b);
+          diffuseColor.rgb*=mix(vec3(.34,.61,.29),vec3(1.,1.,1.),moss);
+          diffuseColor.rgb*=exposure*(.32+.62*grit.b+.87*striae.b)
+            *(.58+.42*grit.a)*(.72+.28*striae.a)*(1.-saturation*.27);
+        `)
+    }
   }
   const mesh=new T.Mesh(g,material)
   mesh.name='Jointed volcanic outcrops'

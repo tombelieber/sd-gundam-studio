@@ -125,6 +125,64 @@ const fragmentShader= /* glsl */`
 `
 
 export function steam(uniforms) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+    const uTime = uSync(uniforms.time, 0)
+    const uClimate = uSync(uniforms.climate, new WebGPU.Vector4())
+    const uDraft = uSync(uniforms.draft, new WebGPU.Vector2())
+
+    const locScale = TSL.attribute('locationScale', 'vec4')
+    const stEdge = TSL.attribute('streetEdge', 'vec4')
+    const tenancy = TSL.attribute('tenancy', 'vec4')
+    const stock = TSL.attribute('stock', 'vec4')
+    const side = stEdge.xy
+    const right = TSL.vec2(side.y, side.x.negate())
+    const xz = locScale.xz.add(right.mul(TSL.positionGeometry.x).mul(stEdge.z)).add(side.mul(TSL.positionGeometry.z).mul(stEdge.w))
+    const st = stock.xy
+    const salt = tenancy.y.mul(53).add(TSL.positionGeometry.x.mul(17))
+    const rise = TSL.float(1).sub(st.y)
+    const placeXZ = xz.add(rise.mul(rise).mul(uDraft.mul(0.005).add(side.mul(0.065)))).add(right.mul(TSL.sin(uTime.add(salt))).mul(rise).mul(0.015))
+    const viewRight = TSL.vec3(TSL.cameraViewMatrix.element(0).x, TSL.cameraViewMatrix.element(1).x, TSL.cameraViewMatrix.element(2).x)
+    const place = TSL.vec3(placeXZ.x, locScale.y.add(TSL.positionGeometry.y.mul(TSL.float(0.947).add(tenancy.y.mul(0.121)))), placeXZ.y)
+      .add(viewRight.mul(st.x.sub(0.5).mul(0.289)))
+    const vSt = st.toVarying('vSmSt')
+    const vSalt = salt.toVarying('vSmSalt')
+    const vFade = TSL.float(1).sub(TSL.smoothstep(4.0, 9.0, TSL.length(TSL.cameraPosition.sub(place)))).toVarying('vSmFade')
+
+    const hash2 = (p) => {
+      const q = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
+      q.addAssign(TSL.dot(q, q.yzx.add(33.33)))
+      return TSL.fract(q.x.add(q.y).mul(q.z))
+    }
+    const noise2 = (p) => {
+      const k = TSL.floor(p), f = TSL.fract(p)
+      const s = f.mul(f).mul(TSL.float(3).sub(f.mul(2)))
+      return TSL.mix(
+        TSL.mix(hash2(k), hash2(k.add(TSL.vec2(1, 0))), s.x),
+        TSL.mix(hash2(k.add(TSL.vec2(0, 1))), hash2(k.add(TSL.vec2(1, 1))), s.x),
+        s.y
+      )
+    }
+
+    const material = new WebGPU.MeshBasicNodeMaterial({ side: DoubleSide, transparent: true, depthWrite: false, fog: false })
+    material.forceSinglePass = true
+    material.positionNode = place
+    material.colorNode = TSL.Fn(() => {
+      const p = vSt.mul(TSL.vec2(3.7, 2.9)).add(TSL.vec2(vSalt, uTime.mul(1.16)))
+      const roll = noise2(p)
+      const curl = noise2(p.mul(2.2).add(roll.mul(1.7)))
+      const r = TSL.float(1).sub(vSt.y)
+      const x = vSt.x.sub(0.5).add(TSL.mix(roll.sub(0.5), curl.sub(0.5), 0.37).mul(TSL.float(0.23).add(r.mul(0.36))))
+      const vapor = TSL.float(1).sub(TSL.smoothstep(0.016, TSL.float(0.09).add(r.mul(0.235)), TSL.abs(x)))
+        .mul(TSL.smoothstep(0.0, 0.047, r)).mul(TSL.float(1).sub(TSL.smoothstep(0.15, 1.0, r)))
+        .mul(TSL.smoothstep(0.08, 0.83, roll.mul(0.42).add(curl.mul(0.58))))
+      return TSL.vec4(TSL.vec3(1.0, 0.82, 0.63), vFade.mul(vapor).mul(TSL.float(0.32).add(uClimate.y.mul(0.13))))
+    })()
+    material.uniforms = { time: uniforms.time, climate: uniforms.climate, draft: uniforms.draft }
+    return material
+  }
   const material=new ShaderMaterial({vertexShader,fragmentShader,side:DoubleSide,
     uniforms:{time:uniforms.time,climate:uniforms.climate,draft:uniforms.draft},
     transparent:true,depthWrite:false})

@@ -20,6 +20,14 @@ for (const {x,z,lot} of ferryLots) {
 }
 
 export function pierFinish(material, field) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    material.userData.pierLimits = bounds
+    const key = (material.customProgramCacheKey?.() ?? '') + '|terminal'
+    material.customProgramCacheKey = () => key
+    field?.patchNode?.(material, 'ferrySurface', true)
+    return
+  }
   const original = material.onBeforeCompile
   const key = material.customProgramCacheKey() + '|terminal'
   material.onBeforeCompile = function(shader, renderer) {

@@ -258,6 +258,75 @@ export function fallingSurvey(scene,light,sources) {
 
   function createPaint(slot,map) {
     const paint=light.material(map)
+    const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+    if (rt) {
+      const { TSL } = rt
+      const prevKey = paint.customProgramCacheKey?.() ?? ''
+      paint.customProgramCacheKey = () => prevKey + '|released'
+      const uDropPose = TSL.buffer(slot.frames, 'vec4', limit * 4)
+      const uDropLimit = TSL.uniform(slot.dropLimit.value)
+      uDropLimit.onUpdate(() => { uDropLimit.value = slot.dropLimit.value; return uDropLimit.value }, TSL.NodeUpdateType.OBJECT)
+      const uDropCount = TSL.uniform(slot.dropCount.value)
+      uDropCount.onUpdate(() => { uDropCount.value = slot.dropCount.value; return uDropCount.value }, TSL.NodeUpdateType.OBJECT)
+      const turnTier = (q, v) => v.add(TSL.cross(q.xyz, TSL.cross(q.xyz, v).add(v.mul(q.w))).mul(2.0))
+      const compressBayNode = (rigidOffset, clearance, localUV, t) => {
+        const u = TSL.clamp(t, 0, 1)
+        const c = TSL.max(clearance, 1e-4)
+        const h = TSL.max(rigidOffset.y.add(c), 0)
+        const front = c.mul(2.48).mul(u).mul(TSL.float(1.6).sub(u.mul(u.mul(0.4).add(0.2))))
+        const comp = TSL.mix(0.16, 0.06, u)
+        const drop = TSL.float(1).sub(comp).mul(TSL.min(h, front))
+        const cAmt = TSL.smoothstep(0, c.mul(0.35), front.sub(h))
+        const anchor = TSL.smoothstep(0, c.mul(0.15), h)
+        const fold = TSL.sin(localUV.y.mul(18.85).add(localUV.x.mul(3.14)))
+        const dir = rigidOffset.xz.div(TSL.max(TSL.length(rigidOffset.xz), c.mul(0.25)))
+        const splay = dir.mul(cAmt.mul(anchor).mul(fold.mul(0.035).add(0.045)).mul(c))
+        return TSL.vec3(rigidOffset.x.add(splay.x), TSL.max(c.negate(), rigidOffset.y.sub(drop)), rigidOffset.z.add(splay.y))
+      }
+      const vPoint = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz.toVarying('vSfPoint')
+      const vFallState = TSL.vec3(0, 0, 1).toVarying('vSfState')
+      paint.positionNode = TSL.Fn(() => {
+        const rest = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz
+        const band = TSL.int(0).toVar()
+        TSL.Loop({ start: 1, end: limit, type: 'int', condition: '<' }, ({ i }) => {
+          TSL.If(TSL.float(i).lessThan(uDropCount).and(rest.y.greaterThanEqual(uDropPose.element(i * 4).w)), () => {
+            band.assign(TSL.int(i * 4))
+          })
+        })
+        const target = uDropPose.element(band)
+        const rotation = uDropPose.element(band.add(1))
+        const section = uDropPose.element(band.add(2))
+        const shape = uDropPose.element(band.add(3))
+        vFallState.assign(TSL.vec3(TSL.clamp(section.z.negate(), 0, 1), section.w, TSL.select(rest.y.greaterThan(section.x.add(0.01)).and(band.add(4).lessThan(TSL.int(uDropCount).mul(4))), 0.0, 1.0)))
+        const arm = rest.sub(TSL.vec3(uDropLimit.x, section.y, uDropLimit.z))
+        const folded = turnTier(rotation, arm.mul(shape.w)).toVar()
+        TSL.If(section.z.lessThan(-1.0), () => {
+          folded.assign(compressBayNode(folded, TSL.float(-1.0).sub(section.z), arm.div(TSL.max(shape.xyz, TSL.vec3(1e-4))), section.w))
+        })
+        const mPos = TSL.modelWorldMatrix.element(3).xyz
+        const mScale = TSL.max(TSL.modelWorldMatrix.element(0).x, 1e-4)
+        return target.xyz.add(folded).sub(mPos).div(mScale)
+      })()
+      const baseColor = paint.colorNode || TSL.texture(map, TSL.uv())
+      paint.colorNode = TSL.Fn(() => {
+        const c = TSL.vec4(baseColor).toVar()
+        TSL.If(vPoint.y.lessThan(uDropLimit.y).or(vPoint.y.greaterThan(uDropLimit.w)).or(vFallState.z.lessThan(0.51)), () => { TSL.Discard() })
+        const cell = TSL.floor(vPoint.mul(TSL.vec3(1.63, 1.22, 1.63)))
+        const noise = TSL.fract(cell.mul(TSL.vec3(0.1031, 0.1099, 0.1379))).toVar()
+        noise.addAssign(TSL.dot(noise, noise.zyx.add(19.19)))
+        const paneLoss = TSL.fract(noise.x.add(noise.y).mul(noise.z))
+        const strain = TSL.smoothstep(0.24, 1.0, vFallState.x)
+        const fissure = TSL.abs(TSL.sin(vPoint.y.mul(0.91).add(vPoint.x.add(vPoint.z.mul(0.35)).mul(2.87)).add(paneLoss.mul(0.21))))
+        const broken = strain.mul(TSL.float(0.15).add(TSL.float(1).sub(fissure).mul(0.14))).add(vFallState.y.mul(0.39))
+        TSL.If(paneLoss.lessThan(broken.mul(0.18)).or(vFallState.y.greaterThan(0.62).and(paneLoss.lessThan(TSL.smoothstep(0.62, 1.0, vFallState.y)))), () => { TSL.Discard() })
+        const dim = TSL.float(1).sub(TSL.smoothstep(0.0, broken.add(0.045), TSL.max(0.0, broken.mul(1.4).sub(paneLoss))).mul(0.93))
+          .mul(TSL.float(1).sub(strain.mul(0.29)).sub(vFallState.y.mul(0.47)))
+        return TSL.vec4(c.rgb.mul(dim), c.a)
+      })()
+      paint.userData.uniforms = { ...(paint.userData.uniforms || {}), dropPose: slot.dropPose, dropLimit: slot.dropLimit, dropCount: slot.dropCount }
+      slot.paint = paint
+      return paint
+    }
     const compile=paint.onBeforeCompile, key=paint.customProgramCacheKey()
     paint.customProgramCacheKey=()=>key+'|released'
     paint.onBeforeCompile=(shader,renderer)=>{

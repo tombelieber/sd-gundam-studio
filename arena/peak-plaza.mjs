@@ -13,7 +13,60 @@ export function peakPlaza(b, grade) {
   }
   for (let i = 0; i < IDX.length; i++) b.idx.push(o + IDX[i])
 }
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
 export function pavedStone(material) {
+  const rt = tslRt()
+  if (rt) {
+    const { TSL } = rt
+    material.customProgramCacheKey = () => 'pavedStone'
+    const baseColor = material.colorNode || TSL.vertexColor()
+    const plazaNode = TSL.Fn(() => {
+      const base = TSL.vec3(baseColor).toVar()
+      const wp = TSL.positionWorld
+      const inPlaza = wp.x.greaterThanEqual(-350).and(wp.x.lessThanEqual(-334))
+        .and(wp.z.greaterThanEqual(439)).and(wp.z.lessThanEqual(448))
+        .and(base.r.greaterThan(0.16)).and(base.r.lessThan(0.26))
+      const pz = TSL.vec2(
+        wp.x.mul(0.85717).add(wp.z.mul(0.51504)),
+        wp.x.mul(-0.51504).add(wp.z.mul(0.85717))
+      )
+      const fw = TSL.fwidth(pz).toVar()
+      TSL.If(inPlaza, () => {
+        const sz = TSL.vec2(0.44, 0.222)
+        const row = TSL.floor(pz.y.div(sz.y))
+        const sx = pz.x.add(TSL.mod(row, 2.0).mul(0.22))
+        const id = TSL.vec2(TSL.floor(sx.div(sz.x)), row)
+        const lp = TSL.fract(TSL.vec2(sx, pz.y).div(sz)).mul(sz)
+        const ed = TSL.min(lp, sz.sub(lp))
+        const aa = TSL.max(fw, TSL.vec2(0.0008))
+        const px = TSL.max(fw.x, fw.y)
+        const gf = TSL.float(1).sub(TSL.smoothstep(0.008, 0.036, px))
+        const tf = TSL.float(1).sub(TSL.smoothstep(0.016, 0.068, px))
+        const nf = TSL.float(1).sub(TSL.smoothstep(0.004, 0.026, px))
+        const jv = TSL.smoothstep(TSL.vec2(0.002), aa.mul(1.2).add(0.002), ed)
+        const bv = TSL.smoothstep(TSL.vec2(0.0025), aa.add(0.005), ed)
+          .mul(TSL.vec2(1).sub(TSL.smoothstep(TSL.vec2(0.0055), aa.add(0.011), ed)))
+        const jt = TSL.min(jv.x, jv.y)
+        const h0 = TSL.fract(id.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
+        h0.addAssign(TSL.dot(h0, h0.yzx.add(33.33)))
+        const h = TSL.fract(h0.xxy.add(h0.yzz).mul(h0.zyx)).sub(0.5)
+        const gp0 = TSL.fract(TSL.floor(pz.mul(76.0)).mul(TSL.vec2(0.1031, 0.1030))).toVar()
+        gp0.addAssign(TSL.dot(gp0, gp0.yx.add(19.19)))
+        const gr = TSL.fract(gp0.x.add(gp0.y).mul(gp0.x))
+        const fl = TSL.smoothstep(0.89, 0.99, gr).mul(0.052)
+          .sub(TSL.float(1).sub(TSL.smoothstep(0.0, 0.11, gr)).mul(0.022))
+        const col = TSL.vec3(0.24, 0.222, 0.183)
+          .add(h.x.mul(TSL.vec3(0.018, -0.003, 0.006)).add(h.y.mul(0.022)).add(h.z.mul(TSL.vec3(0.006, 0.001, 0.01))).mul(tf))
+          .add(gr.sub(0.5).mul(0.02).add(fl).mul(TSL.vec3(1.04, 0.98, 1.02)).mul(nf))
+        base.assign(TSL.max(col.mul(TSL.mix(1.0, 0.72, TSL.float(1).sub(jt).mul(gf))).add(TSL.max(bv.x, bv.y).mul(jt).mul(0.012).mul(gf)), TSL.vec3(0.0)))
+      })
+      return base
+    })
+    material.colorNode = plazaNode()
+    material.needsUpdate = true
+    return material
+  }
   material.customProgramCacheKey = () => 'pavedStone'
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = 'varying vec3 plazaPosition;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nplazaPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;')

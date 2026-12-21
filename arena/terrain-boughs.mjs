@@ -166,13 +166,68 @@ export function boughs(max, breeze, sunlight) {
   const map = sprayMap()
   const uB = breeze || { value: new T.Vector4() }
   const uS = sunlight || { value: new T.Vector4(0.4, 0.85, 0.34, 1) }
-  const mat = new T.MeshLambertMaterial({ map, side: T.DoubleSide, vertexColors: true, alphaTest: 0.48, depthWrite: true })
-  mat.customProgramCacheKey = () => 'upland-boughs-v1'
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.uBreeze = uB
-    s.uniforms.uSun = uS
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_BODY)
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + FRAG_BODY)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  let mat
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const uBreeze = TSL.uniform(uB.value)
+    uBreeze.onUpdate(() => { uBreeze.value = uB.value; return uBreeze.value }, TSL.NodeUpdateType.OBJECT)
+    const uSun = TSL.uniform(uS.value)
+    uSun.onUpdate(() => { uSun.value = uS.value; return uSun.value }, TSL.NodeUpdateType.OBJECT)
+    const aBough = TSL.attribute('aBough', 'vec4')
+    const vLeaf = aBough.yz.toVarying('vBoughLeaf')
+    const vSunV = TSL.normalize(TSL.cameraViewMatrix.mul(TSL.vec4(uSun.xyz, 0.0)).xyz).toVarying('vBoughSunV')
+    mat = new WebGPU.MeshLambertNodeMaterial({ map, side: T.DoubleSide, vertexColors: true, alphaTest: 0.48, depthWrite: true })
+    mat.customProgramCacheKey = () => 'upland-boughs-v1'
+    mat.positionNode = TSL.Fn((builder) => {
+      const obj = builder.object
+      const p = TSL.positionGeometry.toVar()
+      const instPos = TSL.vec3(0.0).toVar()
+      const wDir = TSL.vec3(uBreeze.x, 0.0, uBreeze.y)
+      const bLoc = wDir.toVar()
+      let im = null
+      if (obj?.isInstancedMesh && obj.instanceMatrix) {
+        im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const c0 = im.element(0).xyz, c1 = im.element(1).xyz, c2 = im.element(2).xyz, c3 = im.element(3).xyz
+        instPos.assign(c3)
+        const invS = TSL.float(1.0).div(TSL.max(TSL.length(c0), 0.001))
+        bLoc.assign(TSL.vec3(TSL.dot(c0, wDir), TSL.dot(c1, wDir), TSL.dot(c2, wDir)).mul(invS))
+      }
+      const tp = TSL.dot(instPos, TSL.vec3(0.37, 0.71, 0.53))
+      const bp = tp.add(aBough.x.mul(2.17))
+      const jit = TSL.vec3(TSL.sin(bp), TSL.sin(bp.mul(1.43).add(1.1)).mul(0.72), TSL.cos(bp.mul(0.89).add(2.3)))
+      p.addAssign(jit.mul(TSL.float(0.04).add(aBough.y.mul(0.065))).mul(TSL.smoothstep(0.22, 0.95, TSL.length(p))))
+      const tip = aBough.y.mul(aBough.y)
+      const wMag = TSL.length(uBreeze.xy)
+      const wPh = uBreeze.z.mul(TSL.float(1.65).add(wMag.mul(8.5))).add(tp.mul(1.9)).add(aBough.x.mul(1.35)).add(aBough.w)
+      const gust = TSL.float(0.65).add(TSL.sin(uBreeze.z.mul(0.85).add(tp).add(aBough.x)).mul(0.42)).add(TSL.sin(wPh.mul(1.73)).mul(0.28))
+      p.addAssign(bLoc.mul(gust.mul(TSL.float(0.30).add(tip.mul(1.45)))))
+      p.y.addAssign(TSL.sin(wPh.mul(2.55).add(TSL.positionGeometry.x.mul(3.1))).mul(TSL.float(0.008).add(wMag.mul(0.45))).sub(wMag.mul(0.32)).mul(tip))
+      return im ? im.mul(TSL.vec4(p, 1.0)).xyz : p
+    })()
+    const samp = TSL.texture(map, TSL.uv())
+    const lum = TSL.dot(samp.rgb, TSL.vec3(0.299, 0.587, 0.114))
+    const ndl = TSL.dot(TSL.normalView, vSunV)
+    const side = TSL.clamp(ndl.mul(0.5).add(0.5), 0.0, 1.0)
+    const ctr = TSL.mix(0.68, 1.32, TSL.smoothstep(0.46, 0.80, lum))
+    const tinted = samp.rgb.mul(TSL.vertexColor().rgb).mul(TSL.mix(TSL.vec3(0.84, 0.95, 1.18), TSL.vec3(1.04, 1.03, 0.97), side.mul(TSL.float(0.35).add(vLeaf.y.mul(0.65))))).mul(ctr)
+    mat.colorNode = TSL.vec4(tinted, samp.a)
+    const viewV = TSL.normalize(TSL.positionView.negate())
+    const glint = TSL.pow(TSL.max(TSL.dot(TSL.normalView, TSL.normalize(vSunV.add(viewV))), 0.0001), 14.0)
+      .mul(TSL.smoothstep(0.18, 0.82, ndl)).mul(TSL.smoothstep(0.38, 1.0, vLeaf.x)).mul(TSL.smoothstep(0.58, 0.82, lum))
+    const back = TSL.pow(TSL.max(TSL.dot(viewV, vSunV.negate()), 0.0001), 2.5).mul(0.75).add(TSL.max(ndl.negate(), 0.0).mul(0.25))
+      .mul(TSL.float(0.30).add(vLeaf.x.mul(0.70))).mul(TSL.smoothstep(0.45, 0.80, lum))
+    mat.emissiveNode = tinted.mul(TSL.vec3(1.12, 1.36, 0.72)).mul(back.mul(0.38)).add(tinted.mul(0.65).add(TSL.vec3(0.016, 0.022, 0.018)).mul(glint.mul(0.75))).mul(uSun.w)
+    mat.userData.uniforms = { uBreeze: uB, uSun: uS }
+  } else {
+    mat = new T.MeshLambertMaterial({ map, side: T.DoubleSide, vertexColors: true, alphaTest: 0.48, depthWrite: true })
+    mat.customProgramCacheKey = () => 'upland-boughs-v1'
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.uBreeze = uB
+      s.uniforms.uSun = uS
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_BODY)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + FRAG_BODY)
+    }
   }
   mat.addEventListener('dispose', () => map.dispose())
   const mesh = new T.InstancedMesh(buildGeometry(), mat, max)

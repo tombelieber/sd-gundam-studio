@@ -6,6 +6,98 @@ import {shadows} from './crowd-shade.mjs'
 import {shopLight} from './roads-lighting.mjs'
 
 function garments(texture,lighting) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+    const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+    const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+    const uNeon = texSync(lighting.uRoadNeon)
+    const uRect = uSync(lighting.uRoadRect, new T.Vector4(0, 0, 1, 1))
+    const uShops = uSync(lighting.uRoadShops, 0)
+    const uDusk = uSync(lighting.streetDusk, 0)
+    const uPeople = TSL.texture(texture)
+    const panel = TSL.attribute('panel', 'vec2')
+    const vTailor = TSL.vec4(0).toVarying('vCwTailor')
+    const vBody = TSL.positionGeometry.toVarying('vCwBody')
+    const vStreet = TSL.vec2(0).toVarying('vCwStreet')
+    const vCol = TSL.vec3(1).toVarying('vCwCol')
+    const pose = (i) => TSL.textureLoad(uPeople, TSL.ivec2(i, TSL.instanceIndex))
+    const drapeZ = (p) => {
+      const l = pose(3 * bone.count + dye.trousers).a
+      const r = pose(3 * bone.count + dye.leather).a
+      return TSL.max(0.0, p.y.negate()).mul(TSL.mix(l, r, TSL.smoothstep(-0.076, 0.076, p.x))).mul(0.74)
+    }
+    const mat = new WebGPU.MeshStandardNodeMaterial({
+      vertexColors: true, roughness: 0.78, metalness: 0.018, envMapIntensity: 0.55, side: T.DoubleSide
+    })
+    mat.positionNode = TSL.Fn(() => {
+      const part = TSL.int(panel.x).mul(3)
+      const a = pose(part), b = pose(part.add(1)), c = pose(part.add(2))
+      const origin = TSL.vec3(a.w, b.w, c.w)
+      const pLocal = TSL.positionGeometry
+      const tr = origin.add(a.xyz.mul(pLocal.x)).add(b.xyz.mul(pLocal.y)).add(c.xyz.mul(pLocal.z)).toVar()
+      const pal = pose(TSL.int(3 * bone.count).add(TSL.int(panel.y)))
+      vCol.assign(TSL.vertexColor().rgb.mul(pal.rgb))
+      vTailor.assign(TSL.vec4(panel, pose(3 * bone.count).a, pal.a))
+      TSL.If(part.equal(0).and(pLocal.y.lessThan(0.105)), () => {
+        const coat = pose(3 * bone.hem).xyz
+        TSL.If(TSL.dot(coat, coat).greaterThan(0), () => {
+          const taper = TSL.float(0.58).add(TSL.smoothstep(-0.025, 0.105, pLocal.y).mul(0.42))
+          const s = pLocal.mul(TSL.vec3(taper, 1, taper))
+          tr.assign(TSL.select(panel.y.equal(1), origin, origin.add(a.xyz.mul(s.x)).add(b.xyz.mul(s.y)).add(c.xyz.mul(s.z))))
+        })
+      }).ElseIf(part.equal(3 * bone.hem), () => {
+        tr.addAssign(c.xyz.mul(drapeZ(pLocal)))
+      })
+      vStreet.assign(tr.xz)
+      return tr
+    })()
+    const lineBand = (d, w) => {
+      const aa = TSL.max(0.00073, TSL.fwidth(d))
+      return TSL.float(1).sub(TSL.smoothstep(w.sub(aa), w.add(aa), TSL.abs(d)))
+    }
+    const CrowdOut = TSL.struct({ col: 'vec3', em: 'vec3' })
+    const res = TSL.Fn(() => {
+      const col = vCol.toVar()
+      const p = vBody
+      const d = TSL.floor(vTailor.y.add(0.5))
+      const st = TSL.floor(vTailor.z.add(0.5))
+      const aa = TSL.length(TSL.fwidth(p))
+      const close = TSL.float(1).sub(TSL.smoothstep(0.025, 0.09, aa))
+      TSL.If(close.greaterThan(0.001), () => {
+        const fabric = TSL.float(1).toVar(), seam = TSL.float(0).toVar()
+        const drape = p.y.add(TSL.sin(p.x.mul(14).sub(p.y.mul(18))).mul(0.014)).add(TSL.cos(p.z.mul(34).add(p.y.mul(14))).mul(0.009))
+        TSL.If(d.lessThan(1.5).or(d.equal(12).and(st.notEqual(2))), () => {
+          const fold = TSL.sin(drape.mul(129).add(TSL.sin(p.x.mul(37).add(p.y.mul(19)).add(TSL.cos(p.y.mul(12)).mul(2.5))).mul(3)))
+          fabric.subAssign(TSL.select(d.equal(1), 0.11, 0.077).mul(TSL.max(0, fold)).mul(TSL.float(1).sub(TSL.smoothstep(0.009, 0.025, aa))))
+          fabric.mulAssign(TSL.float(0.96).add(TSL.sin(p.y.mul(60).add(p.x.mul(24))).mul(0.052)))
+        })
+        TSL.If(d.equal(5), () => {
+          const ang = TSL.atan(p.x, p.z)
+          fabric.mulAssign(TSL.float(0.94).sub(TSL.smoothstep(0.988, 1.0, TSL.cos(ang.mul(8))).mul(0.21)).add(TSL.cos(ang.mul(16)).mul(0.088)))
+        })
+        TSL.If(d.equal(4), () => {
+          fabric.mulAssign(TSL.float(0.93).add(TSL.cos(p.x.mul(490).add(p.y.mul(17)).add(TSL.sin(p.z.mul(111)))).mul(0.13).mul(TSL.float(1).sub(TSL.smoothstep(0.003, 0.018, aa)))))
+        })
+        col.mulAssign(TSL.mix(1.0, fabric.mul(TSL.float(1).sub(TSL.min(seam, 0.92))), close))
+      })
+      const em = TSL.vec3(0).toVar()
+      TSL.If(uShops.greaterThan(0.5).and(uDusk.greaterThan(0.01)), () => {
+        const uv = vStreet.add(TSL.normalWorld.xz.mul(0.58)).sub(uRect.xy).div(uRect.zw)
+        const b = TSL.min(uv, TSL.vec2(1).sub(uv))
+        const glow = uNeon.sample(uv).rgb.mul(TSL.smoothstep(0, 0.006, TSL.min(b.x, b.y)))
+        const rim = TSL.pow(TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.positionView.negate())))), 3.0)
+        const varnish = TSL.select(d.equal(5).or(d.equal(10)), 0.22, 0.043)
+        em.addAssign(glow.mul(uDusk).mul(col.mul(0.94).add(rim.mul(varnish))))
+      })
+      return CrowdOut(col, em)
+    })()
+    mat.colorNode = res.get('col')
+    mat.emissiveNode = res.get('em')
+    mat.userData.uniforms = { ...lighting, people: { value: texture } }
+    return mat
+  }
   const mat = new T.MeshStandardMaterial({
     vertexColors:true, roughness:.78, metalness:.018, envMapIntensity:.55, side:T.DoubleSide
   })

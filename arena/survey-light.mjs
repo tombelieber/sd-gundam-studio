@@ -421,6 +421,189 @@ export function districtWeather(shared) {
   }
 
   function material(map) {
+    const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+    if (rt) {
+      const { TSL, WebGPU } = rt
+      const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+      const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+      const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+      const uSun = uSync(uniforms.districtSun, new Vector3(100, 53, -130).normalize())
+      const uClimate = uSync(uniforms.climate, new Vector4())
+      const uDetail = uSync(uniforms.detailLevel, 0)
+      const uDrift = uSync(uniforms.drift, 0)
+      const uTime = uSync(uniforms.programmeTime, 0)
+      const uSampleSky = TSL.uniform(uniforms.sampleSky.value ? 1 : 0)
+      uSampleSky.onUpdate(() => { uSampleSky.value = uniforms.sampleSky.value ? 1 : 0; return uSampleSky.value }, TSL.NodeUpdateType.OBJECT)
+      const uSky = texSync(uniforms.harbourSky)
+      const uDistrict = interiors ? texSync(uniforms.district) : null
+      const uNeon = lots ? texSync(uniforms.neon) : null
+      const uNeonArea = lots ? uSync(uniforms.neonArea, new Vector4()) : null
+
+      const expSeed = TSL.attribute('exposureSeed', 'float')
+      const surfCls = TSL.attribute('surfaceClass', 'float')
+      const vPoint = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz.toVarying('vSlPoint')
+      const vSurvey = TSL.vec3(TSL.mod(expSeed, 256).div(255), TSL.floor(expSeed.div(256)).div(255), surfCls).toVarying('vSlFace')
+      const vNrm = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(TSL.normalGeometry, 0)).xyz).toVarying('vSlNrm')
+      const hash21 = (p) => {
+        const r = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
+        r.addAssign(TSL.dot(r, r.yzx.add(33.33)))
+        return TSL.fract(r.x.add(r.y).mul(r.z))
+      }
+      const nfLine = (d, r, px) => {
+        const span = TSL.max(0.002, px)
+        return TSL.clamp(r.add(span.mul(0.5)).sub(TSL.abs(d)).div(span), 0, TSL.min(1, r.mul(2).div(span)))
+      }
+      const plazaHue = (hour) => {
+        const h = TSL.mod(hour, 6.0)
+        return TSL.select(h.lessThan(1), TSL.vec3(1, 0.019, 0.011),
+          TSL.select(h.lessThan(2), TSL.vec3(0.95, 0.94, 1),
+            TSL.select(h.lessThan(3), TSL.vec3(0.74, 0.014, 0.93),
+              TSL.select(h.lessThan(4), TSL.vec3(0.97, 0.82, 0.026),
+                TSL.select(h.lessThan(5), TSL.vec3(0.93, 0.14, 0.42), TSL.vec3(0.037, 0.74, 0.12))))))
+      }
+      const plazaClock = (band) => {
+        const tick = TSL.mod(uTime.mul(96 / 234), 24).add(band)
+        const hr = TSL.floor(tick.mul(0.25))
+        return TSL.mix(plazaHue(hr), plazaHue(hr.add(1)), TSL.smoothstep(3.82, 4.0, TSL.mod(tick, 4)))
+      }
+
+      const mat = new WebGPU.MeshLambertNodeMaterial({ map, side: DoubleSide, alphaTest: 0.42, fog: true })
+      mat.customProgramCacheKey = () => 'harbour-survey-v15-' + interiors + '-' + lots
+      const texNode = TSL.texture(map ?? dummy, TSL.uv())
+      const SurveyOut = TSL.struct({ col: 'vec3', alpha: 'float', em: 'vec3' })
+      const res = TSL.Fn(() => {
+        const samp = texNode
+        const ao = vSurvey.x, seed = vSurvey.y, kind = vSurvey.z
+        const jardine = TSL.abs(kind.sub(17)).lessThan(0.1).and(vPoint.y.greaterThan(1.48)).and(vPoint.y.lessThan(32.52))
+        const albedo = TSL.select(jardine, TSL.mix(samp.rgb, TSL.vec3(0.255, 0.272, 0.294), 0.87), samp.rgb)
+        const wet = uClimate.w, night = uClimate.y, cloud = uClimate.x
+        const evening = TSL.smoothstep(0.17, 0.7, night)
+        const dark = TSL.smoothstep(0.66, 1.0, night)
+        const dusk = TSL.smoothstep(0.42, 0.92, night)
+        const daylight = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, night))
+        const lamp = evening.mul(TSL.float(0.25).add(dark.mul(0.75)))
+        const n = TSL.normalize(vNrm)
+        const view = TSL.normalize(vPoint.sub(TSL.cameraPosition))
+        const facing = TSL.max(0.04, TSL.abs(TSL.dot(n, view)))
+        const fresnel = TSL.pow(TSL.float(1).sub(facing), 3.0)
+        const range = TSL.length(vPoint.sub(TSL.cameraPosition))
+        const height = TSL.max(vPoint.y.add(1), 0)
+        const wall = TSL.float(1).sub(TSL.smoothstep(0.05, 0.39, TSL.abs(n.y)))
+        const brightness = TSL.dot(albedo, TSL.vec3(0.2126, 0.7152, 0.0722))
+        const col = albedo.mul(ao).mul(TSL.float(0.8).add(ao.mul(0.12))).toVar()
+        const em = albedo.mul(TSL.vec3(0.09, 0.13, 0.18)).mul(TSL.float(0.6).add(ao.mul(0.4))).mul(TSL.float(1).sub(night.mul(0.93)))
+          .add(albedo.mul(lamp).mul(TSL.exp(height.mul(-0.44))).mul(TSL.vec3(0.61, 0.30, 0.11)))
+          .add(albedo.mul(uClimate.z).mul(TSL.vec3(0.48, 0.59, 0.85))).toVar()
+        if (uNeon && uNeonArea) {
+          const nUV = vPoint.xz.sub(uNeonArea.xy).div(TSL.max(uNeonArea.zw, TSL.vec2(0.001)))
+          const nIn = TSL.step(0, uNeonArea.z.sub(0.01)).mul(TSL.smoothstep(0, 0.01, TSL.min(TSL.min(nUV.x, nUV.y), TSL.min(TSL.float(1).sub(nUV.x), TSL.float(1).sub(nUV.y)))))
+          em.addAssign(uNeon.sample(nUV).rgb.mul(nIn).mul(night.mul(0.6)).mul(TSL.float(1).sub(TSL.smoothstep(2, 16, vPoint.y))))
+        }
+        const ifc = TSL.abs(kind.sub(6)).lessThan(0.1)
+        const bank = TSL.abs(kind.sub(9)).lessThan(0.1)
+        const icc = TSL.abs(kind.sub(10)).lessThan(0.1)
+        const centre = TSL.abs(kind.sub(13)).lessThan(0.1)
+        const plaza = TSL.abs(kind.sub(14)).lessThan(0.1)
+        const mplus = TSL.abs(kind.sub(12)).lessThan(0.1)
+        const tower = kind.greaterThan(4.5).and(TSL.abs(kind.sub(7)).greaterThan(0.1)).and(TSL.abs(kind.sub(8)).greaterThan(0.1))
+        const fwY = TSL.fwidth(vPoint.y).toVar()
+        const tanPre = TSL.normalize(TSL.vec2(n.z, n.x.negate()))
+        const pitchPre = TSL.select(ifc, TSL.vec2(0.309, 0.877), TSL.select(icc, TSL.vec2(0.316, 0.797), TSL.vec2(TSL.float(0.33).add(seed.mul(0.09)), TSL.float(0.72).add(seed.mul(0.078)))))
+        const uvPre = TSL.vec2(TSL.dot(vPoint.xz, tanPre), vPoint.y.negate()).div(pitchPre)
+        const fpPre = TSL.max(TSL.fwidth(uvPre).mul(0.54), TSL.vec2(0.001)).toVar()
+
+        // Central Plaza 4-band animated colour clock crown
+        TSL.If(kind.greaterThan(13.5).and(kind.lessThan(15.5)).and(vPoint.y.greaterThan(52.1)), () => {
+          const y = vPoint.y, w = TSL.max(0.021, fwY)
+          const bands = TSL.vec4(61.24, 62.094, 62.948, 63.802)
+          const mask = TSL.clamp(TSL.vec4(w.mul(0.5).add(0.296)).sub(TSL.abs(TSL.vec4(y).sub(bands))).div(w), 0, TSL.min(1, TSL.float(0.592).div(w)))
+          const neon = plazaClock(0).mul(mask.x).add(plazaClock(1).mul(mask.y)).add(plazaClock(2).mul(mask.z)).add(plazaClock(3).mul(mask.w))
+          em.addAssign(neon.mul(TSL.mix(0.045, 0.93, lamp)).mul(TSL.step(60.78, y)).mul(TSL.step(y, 64.52)))
+          em.addAssign(TSL.vec3(1.0, 0.685, 0.264).mul(lamp).mul(TSL.step(y, 60.78)).mul(0.45))
+        })
+        // M+ Museum sunset LED harbour screen
+        TSL.If(mplus.and(lamp.greaterThan(0.01)).and(n.z.greaterThan(0.94)), () => {
+          const rel = vPoint.xz.sub(TSL.vec2(-162.44, -216.477))
+          const uv = TSL.vec2(TSL.dot(rel, TSL.vec2(0.99761, -0.069)).div(22), vPoint.y.sub(5.16).div(13.16))
+          const depth = TSL.dot(rel, TSL.vec2(0.069, 0.99761))
+          TSL.If(depth.greaterThanEqual(-0.29).and(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))).lessThanEqual(0.499)), () => {
+            const p = uv.sub(0.5).mul(TSL.vec2(1.67, 1))
+            const x = p.x.add(0.36)
+            const sun = TSL.float(1).sub(TSL.smoothstep(0.135, 0.146, TSL.length(TSL.vec2(x, p.y.sub(0.12)))))
+            const rim = TSL.exp(TSL.length(TSL.vec2(x, p.y.sub(0.12))).mul(-5))
+            const art = TSL.mix(TSL.vec3(0.83, 0.155, 0.071), TSL.vec3(0.02, 0.013, 0.13), TSL.smoothstep(-0.13, 0.57, p.y))
+              .add(rim.mul(TSL.vec3(0.86, 0.29, 0.052))).add(sun.mul(TSL.vec3(1.42, 1.11, 0.48)))
+            em.addAssign(art.mul(lamp).mul(1.1))
+          })
+        })
+        // General facade glass reflections + night tenant windows + signature tower bands
+        TSL.If(kind.greaterThanEqual(2.5).and(wall.greaterThan(0.01)).and(mplus.not()), () => {
+          const blue = TSL.smoothstep(-0.046, 0.070, albedo.b.sub(albedo.r))
+          const winMask = TSL.float(1).sub(TSL.smoothstep(0.125, 0.44, brightness)).mul(TSL.float(0.37).add(blue.mul(0.63)))
+          const uv = uvPre
+          const fp = fpPre
+          const cell = TSL.floor(uv)
+          const vari = hash21(cell.add(TSL.floor(seed.mul(307))))
+          const ray = TSL.reflect(view, n)
+          const az = TSL.atan(ray.z, ray.x).mul(0.15915494).add(0.5)
+          const amb = TSL.select(
+            uSampleSky.greaterThan(0.5),
+            uSky.sample(TSL.vec2(TSL.fract(az.add(0.308).add(uDrift)), TSL.float(0.545).add(TSL.asin(TSL.clamp(ray.y, 0, 0.999)).mul(0.28)))).rgb,
+            TSL.vec3(0.24, 0.42, 0.61)
+          ).toVar()
+          amb.assign(TSL.mix(amb.mul(TSL.mix(TSL.vec3(0.59, 0.82, 1.16), TSL.vec3(1.16, 0.36, 0.13), evening)), TSL.vec3(0.021, 0.052, 0.103), dark))
+          amb.mulAssign(TSL.mix(1.0, 0.22, cloud).mul(TSL.mix(0.22, 1.0, TSL.smoothstep(-0.20, 0.23, ray.y))))
+          if (uDistrict) {
+            const probe = TSL.clamp(TSL.floor(vPoint.xz.div(120).add(TSL.vec2(5, 4))), TSL.vec2(0), TSL.vec2(9, 7))
+            const dProbe = uDistrict.sample(TSL.vec2(az, probe.x.add(probe.y.mul(10)).add(0.5).div(80))).rgb
+            amb.assign(TSL.mix(amb, dProbe, TSL.smoothstep(0, 1, uDetail.mul(0.5)).mul(0.35)))
+          }
+          const align = TSL.max(0.0, TSL.dot(TSL.normalize(ray), uSun))
+          const flare = TSL.pow(align, TSL.mix(335, 116, wet))
+          const refl = amb.mul(TSL.mix(0.29, 0.87, fresnel.add(wet.mul(0.06)))).mul(TSL.float(0.89).add(vari.mul(0.16)))
+            .add(TSL.vec3(1, 0.76, 0.49).mul(flare).mul(TSL.float(1).sub(cloud)).mul(TSL.float(1).sub(dark)).mul(1.7))
+          const occHash = hash21(TSL.vec2(TSL.floor(uv.x.mul(0.25)), TSL.floor(uv.y).add(seed.mul(200))))
+          const winLit = TSL.mix(TSL.vec3(0.49, 0.79, 1.23), TSL.vec3(1.36, 0.57, 0.17), TSL.clamp(seed.add(occHash.sub(0.5).mul(0.5)), 0, 1))
+            .mul(TSL.smoothstep(0.52, 0.85, occHash)).mul(dusk).mul(TSL.select(tower, 0.62, 0.4))
+          em.addAssign(refl.mul(TSL.select(tower, 0.91, 0.41)).add(winLit).mul(wall).mul(winMask))
+          // The Center animated horizontal LED strips
+          TSL.If(centre.and(vPoint.y.greaterThan(5.1)).and(vPoint.y.lessThan(58.22)), () => {
+            const row = vPoint.y.sub(50.24).div(0.740)
+            const tube = nfLine(TSL.abs(TSL.fract(row.add(0.5)).sub(0.5)), TSL.float(0.039), TSL.max(0.014, fp.y.mul(0.55)))
+            const cCol = TSL.mix(TSL.vec3(0.012, 0.56, 0.89), TSL.vec3(0.77, 0.019, 0.39), TSL.float(0.5).add(TSL.sin(TSL.floor(row.add(0.5)).mul(0.086).sub(uTime.mul(0.12))).mul(0.5)))
+            em.addAssign(TSL.mix(cCol, TSL.vec3(0.37, 0.72, 1), TSL.smoothstep(49, 58, vPoint.y).mul(0.63)).mul(lamp).mul(tube.mul(1.92)))
+          })
+          // Bank of China diagonal truss highlight at night
+          TSL.If(bank.and(vPoint.y.greaterThan(5.5)).and(vPoint.y.lessThan(62.38)), () => {
+            const bp0 = vPoint.xz.sub(TSL.vec2(-101.568, 259.918))
+            const bp = TSL.abs(TSL.vec2(bp0.x.mul(0.9621).add(bp0.y.mul(0.2727)), bp0.x.mul(-0.2727).add(bp0.y.mul(0.9621))))
+            const u = TSL.min(bp.x, bp.y)
+            const web = TSL.min(TSL.min(TSL.abs(TSL.float(5.20).sub(u)), TSL.max(bp.x, bp.y)), TSL.abs(TSL.abs(TSL.mod(vPoint.y.add(5.18), 10.4).sub(5.20)).sub(u)).mul(0.7071))
+            const strip = nfLine(web, TSL.float(0.164), TSL.max(0.04, fp.y))
+            em.addAssign(TSL.vec3(0.78, 0.91, 1.0).mul(lamp).mul(strip).mul(1.2))
+          })
+          // ICC & IFC accent light bands
+          TSL.If(icc.and(vPoint.y.greaterThan(20)), () => {
+            const wave = TSL.float(0.5).add(TSL.cos(vPoint.y.mul(0.091).sub(uTime.mul(0.249))).mul(0.5))
+            const crown = nfLine(vPoint.y.sub(93.1), TSL.float(0.08), fp.y).add(nfLine(vPoint.y.sub(95.52), TSL.float(0.08), fp.y))
+            em.addAssign(TSL.mix(TSL.vec3(0.19, 0.49, 1), TSL.vec3(0.58, 0.84, 1), wave).mul(dusk).mul(crown.mul(0.5).add(TSL.smoothstep(91.5, 94.4, vPoint.y).mul(0.04))))
+          })
+          TSL.If(ifc.and(vPoint.y.greaterThan(75.5)), () => {
+            const wash = TSL.float(1).sub(TSL.smoothstep(0.2, 5.7, vPoint.y.sub(76.4)))
+            em.addAssign(TSL.mix(TSL.vec3(0.56, 0.71, 0.89), TSL.vec3(1, 0.72, 0.41), wash).mul(lamp).mul(wash.mul(0.55).add(0.08)))
+          })
+          TSL.If(plaza.and(vPoint.y.greaterThan(51)), () => {
+            em.addAssign(TSL.vec3(1, 0.66, 0.24).mul(dusk).mul(nfLine(vPoint.y.sub(51.88), TSL.float(0.14), fp.y).mul(0.85)))
+          })
+        })
+        void daylight; void range
+        return SurveyOut(col, samp.a, em)
+      })()
+      mat.colorNode = TSL.vec4(res.get('col'), res.get('alpha'))
+      mat.emissiveNode = res.get('em')
+      mat.userData.uniforms = uniforms
+      return mat
+    }
     const mat = new MeshLambertMaterial({ map, side: DoubleSide, alphaTest: .42, fog: true })
     mat.defines = {}
     if (interiors) mat.defines.SURVEY_WINDOWS = 1

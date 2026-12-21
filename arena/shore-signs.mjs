@@ -102,7 +102,40 @@ function marquee(ctx){
 }
 
 export function quayLights() {
-  const material = new MeshBasicMaterial({ map: signSheet(), alphaTest:.5 })
+  const sheet = signSheet()
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const material = new WebGPU.MeshBasicNodeMaterial({ map: sheet, alphaTest: 0.5 })
+    if (sheet) {
+      const gate = TSL.attribute('gate', 'float')
+      const baseUV = TSL.uv()
+      const nLocal = TSL.normalLocal
+      const remappedUV = TSL.select(
+        gate.equal(11),
+        TSL.vec2(baseUV.x.sub(0.5).mul(0.646).add(0.5), TSL.float(1).sub(TSL.float(1528).sub(baseUV.y.mul(496)).div(1664))),
+        TSL.select(
+          gate.equal(12),
+          TSL.vec2(baseUV.x, TSL.float(1).sub(TSL.float(1660).sub(baseUV.y.mul(120)).div(1664))),
+          TSL.select(
+            gate.greaterThan(1).and(TSL.abs(nLocal.z).greaterThan(0.9)),
+            TSL.vec2(baseUV.x, TSL.float(1).sub(gate.sub(1).mul(102).add(97).sub(baseUV.y.mul(92)).div(1664))),
+            TSL.vec2(0.5, 0.975)
+          )
+        )
+      ).toVarying('vSignUV')
+      const sampled = TSL.texture(sheet, remappedUV)
+      const col = sampled.rgb.mul(TSL.materialColor.rgb)
+      const gain = TSL.select(
+        remappedUV.y.lessThan(0.375),
+        TSL.max(1.0, TSL.materialColor.r.mul(1.48)),
+        TSL.select(remappedUV.y.lessThan(0.95), TSL.max(1.0, TSL.materialColor.r.mul(0.73)), TSL.float(1.0))
+      )
+      material.colorNode = TSL.vec4(col.div(gain), sampled.a)
+    }
+    return material
+  }
+  const material = new MeshBasicMaterial({ map: sheet, alphaTest:.5 })
   if (material.map) {
     material.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute float gate;\n' + shader.vertexShader.replace('#include <uv_vertex>', `

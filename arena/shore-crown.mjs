@@ -157,35 +157,77 @@ function boughs(random) {
 }
 
 export function closeTrees(group,trees,sites,wind,random) {
-  const mat=new T.MeshLambertMaterial({
-    map:leaflets(random),alphaTest:.36,side:T.DoubleSide,vertexColors:true,
-  })
-  mat.onBeforeCompile = shader => {
-    // Thin clusters pass some diffuse light on their back faces.
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-      if(vMapUv.y > .09) outgoingLight += diffuseColor.rgb * (.11 + .19*max(0.,normal.y));
-      #include <opaque_fragment>
-    `)
-    shader.uniforms.gardenWind=wind
-    shader.vertexShader='uniform vec3 gardenWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      float top = max(.0,position.y-.23);
-      float phase = dot(instanceMatrix[3].xz, vec2(.087,.137)) + gardenWind.z;
-      vec2 gust = gardenWind.xy * (.78+.37*sin(phase)+.145*sin(phase*3.7));
-      vec2 localGust = vec2(dot(normalize(instanceMatrix[0].xz),gust),
-                            dot(normalize(instanceMatrix[2].xz),gust));
-      float age = fract(sin(dot(instanceMatrix[3].xz,vec2(91.17,37.5)))*109.23);
-      transformed.xz += localGust*top*top*1.44;
-      transformed.y *= 1.-.21*top*age;
-      if (uv.y > .09) {
-        transformed.y += .124 * top * length(gust) * sin(phase*4.5 + position.z*23.);
-        transformed.x += .012*sin(phase+16.*position.x)*top;
-        transformed.y += .055*sin(position.z*16.+age*31.)*top;
+  const map = leaflets(random)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  const mat = rt
+    ? new rt.WebGPU.MeshLambertNodeMaterial({ map, alphaTest:.36, side:T.DoubleSide, vertexColors:true })
+    : new T.MeshLambertMaterial({ map, alphaTest:.36, side:T.DoubleSide, vertexColors:true })
+  if (rt) {
+    const { TSL } = rt
+    const uWind = TSL.uniform(wind.value)
+    uWind.onUpdate(() => { uWind.value = wind.value; return uWind.value }, TSL.NodeUpdateType.OBJECT)
+    mat.positionNode = TSL.Fn((builder) => {
+      const obj = builder.object
+      const p = TSL.positionGeometry.toVar()
+      if (obj?.isInstancedMesh && obj.instanceMatrix) {
+        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const c0 = im.element(0).xyz, c1 = im.element(1).xyz, c2 = im.element(2).xyz, c3 = im.element(3).xyz
+        const top = TSL.max(0.0, TSL.positionGeometry.y.sub(0.23))
+        const phase = TSL.dot(c3.xz, TSL.vec2(0.087, 0.137)).add(uWind.z)
+        const gust = uWind.xy.mul(TSL.float(0.78).add(TSL.sin(phase).mul(0.37)).add(TSL.sin(phase.mul(3.7)).mul(0.145)))
+        const localGust = TSL.vec2(TSL.dot(TSL.normalize(c0.xz), gust), TSL.dot(TSL.normalize(c2.xz), gust))
+        const age = TSL.fract(TSL.sin(TSL.dot(c3.xz, TSL.vec2(91.17, 37.5))).mul(109.23))
+        p.xz.addAssign(localGust.mul(top).mul(top).mul(1.44))
+        p.y.mulAssign(TSL.float(1).sub(top.mul(age).mul(0.21)))
+        TSL.If(TSL.uv().y.greaterThan(0.09), () => {
+          p.y.addAssign(TSL.float(0.124).mul(top).mul(TSL.length(gust)).mul(TSL.sin(phase.mul(4.5).add(TSL.positionGeometry.z.mul(23.0)))))
+          p.x.addAssign(TSL.float(0.012).mul(TSL.sin(phase.add(TSL.positionGeometry.x.mul(16.0)))).mul(top))
+          p.y.addAssign(TSL.float(0.055).mul(TSL.sin(TSL.positionGeometry.z.mul(16.0).add(age.mul(31.0)))).mul(top))
+        })
+        TSL.If(TSL.length(c1).lessThan(TSL.length(c0).mul(0.7)), () => {
+          p.y.assign(TSL.max(0.0, p.y.mul(1.42).sub(0.4)))
+        })
+        return im.mul(TSL.vec4(p, 1.0)).xyz
       }
-      if (length(instanceMatrix[1].xyz) < .7 * length(instanceMatrix[0].xyz)) {
-        transformed.y = max(0., 1.42*transformed.y-.4);
-      }
-    `)
+      return p
+    })()
+    const samp = TSL.texture(map, TSL.uv())
+    const litBase = samp.rgb.mul(TSL.vertexColor().rgb)
+    mat.colorNode = TSL.vec4(litBase, samp.a)
+    mat.emissiveNode = TSL.select(
+      TSL.uv().y.greaterThan(0.09),
+      litBase.mul(TSL.float(0.11).add(TSL.max(0.0, TSL.normalView.y).mul(0.19))),
+      TSL.vec3(0.0)
+    )
+    mat.userData.uniforms = { gardenWind: wind }
+  } else {
+    mat.onBeforeCompile = shader => {
+      // Thin clusters pass some diffuse light on their back faces.
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        if(vMapUv.y > .09) outgoingLight += diffuseColor.rgb * (.11 + .19*max(0.,normal.y));
+        #include <opaque_fragment>
+      `)
+      shader.uniforms.gardenWind=wind
+      shader.vertexShader='uniform vec3 gardenWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        float top = max(.0,position.y-.23);
+        float phase = dot(instanceMatrix[3].xz, vec2(.087,.137)) + gardenWind.z;
+        vec2 gust = gardenWind.xy * (.78+.37*sin(phase)+.145*sin(phase*3.7));
+        vec2 localGust = vec2(dot(normalize(instanceMatrix[0].xz),gust),
+                              dot(normalize(instanceMatrix[2].xz),gust));
+        float age = fract(sin(dot(instanceMatrix[3].xz,vec2(91.17,37.5)))*109.23);
+        transformed.xz += localGust*top*top*1.44;
+        transformed.y *= 1.-.21*top*age;
+        if (uv.y > .09) {
+          transformed.y += .124 * top * length(gust) * sin(phase*4.5 + position.z*23.);
+          transformed.x += .012*sin(phase+16.*position.x)*top;
+          transformed.y += .055*sin(position.z*16.+age*31.)*top;
+        }
+        if (length(instanceMatrix[1].xyz) < .7 * length(instanceMatrix[0].xyz)) {
+          transformed.y = max(0., 1.42*transformed.y-.4);
+        }
+      `)
+    }
   }
   const near=new T.InstancedMesh(boughs(random),mat,42)
   near.setColorAt(0,new T.Color(1,1,1))

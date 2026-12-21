@@ -59,6 +59,22 @@ export function shadeAtGrade(scene,mat,coord,network) {
     }
   }
   mat.addEventListener('dispose',release)
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+    const uRamps = TSL.texture(mask.value ?? dummy)
+    const prevUpdate = uRamps.update.bind(uRamps)
+    uRamps.onUpdate((f) => { uRamps.value = mask.value ?? dummy; return prevUpdate(f) }, TSL.NodeUpdateType.OBJECT)
+    const apron = TSL.positionWorld
+    const uvRamp = apron.xz.sub(TSL.vec2(west, north)).mul(TSL.vec2(scale / width, scale / height))
+    const edgeRamp = TSL.min(uvRamp, TSL.vec2(1).sub(uvRamp))
+    const fadeRamp = TSL.smoothstep(0.001, 0.044, TSL.min(edgeRamp.x, edgeRamp.y))
+    const occ = TSL.select(TSL.abs(apron.y.add(1.0)).lessThan(0.094), TSL.float(1).sub(uRamps.sample(uvRamp).level(0).r.mul(fadeRamp)), TSL.float(1))
+    const base = mat.colorNode || TSL.materialColor
+    mat.colorNode = TSL.vec3(base).mul(occ)
+    return
+  }
   const compile=mat.onBeforeCompile
   mat.onBeforeCompile=function(shader,renderer) {
     compile.call(this,shader,renderer)

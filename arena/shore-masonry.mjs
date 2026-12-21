@@ -135,6 +135,158 @@ const surface = /* glsl */ `
 `
 
 export function masonry(texture, ortho) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const mat = new WebGPU.MeshStandardNodeMaterial({
+      bumpMap: texture, bumpScale: 0.028, vertexColors: true, roughness: 0.84, side: T.DoubleSide
+    })
+    mat.customProgramCacheKey = () => 'quay-stone-' + orthoKey(ortho)
+    const uMap = TSL.texture(texture)
+    const inner = ortho?.texture ? ortho : ortho?.outer
+    const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
+    const sampleLayer = (layer, xz) => {
+      const z0 = layer.texture.flipY ? layer.south : layer.north
+      const sx = 1 / (layer.east - layer.west)
+      const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
+      const uv = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
+      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
+      const g = TSL.texture(layer.texture).sample(uv).level(0)
+      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
+    }
+    const sampleOrtho = (xz) => {
+      if (!inner?.texture) return TSL.vec4(0)
+      if (!outer) return sampleLayer(inner, xz)
+      const c = sampleLayer(inner, xz), h = sampleLayer(outer, xz)
+      const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
+      return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
+    }
+    const apH = (p) => {
+      const r = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.103, 0.0973)).add(TSL.vec3(0.19, 0.37, 0.73))).toVar()
+      r.addAssign(TSL.dot(r, r.yzx.add(33.33)))
+      return TSL.fract(r.x.add(r.y).mul(r.z))
+    }
+    const apConcourse = (base, q, fw, wet, damp, grit) => {
+      const row = TSL.floor(q.y.div(2.6))
+      const size = TSL.vec2(TSL.mix(3.7, 4.7, apH(TSL.vec2(row, 11))), 2.6)
+      const p = q.div(size).toVar()
+      p.x.addAssign(TSL.fract(row.mul(0.5)).add(apH(TSL.vec2(row, 19)).sub(0.5).mul(0.24)))
+      const id = TSL.floor(p), f = p.sub(id)
+      const s = f.sub(TSL.step(0.5, f)).mul(size), a = TSL.abs(s)
+      const keep = TSL.vec2(1).sub(TSL.smoothstep(size.mul(0.18), size.mul(0.45), fw))
+      const hp = apH(id)
+      const major = TSL.step(TSL.vec2(0.68, 0.64), TSL.vec2(apH(TSL.vec2(TSL.floor(p.x.add(0.5)), id.y.add(37))), apH(TSL.vec2(TSL.floor(p.y.add(0.5)), 53))))
+      const hw = TSL.mix(TSL.vec2(0.013), TSL.vec2(0.027, 0.029), major)
+      const g = TSL.vec2(1).sub(TSL.smoothstep(TSL.max(hw.sub(fw.mul(0.75)), 0), hw.add(fw.mul(0.75)), a)).mul(hw.mul(2).div(hw.mul(2).add(fw))).mul(keep)
+      const b = TSL.smoothstep(hw, hw.add(0.015), a).mul(TSL.vec2(1).sub(TSL.smoothstep(hw.add(0.018), hw.add(0.072), a))).mul(TSL.sign(s)).mul(TSL.vec2(1).sub(TSL.smoothstep(0.012, 0.085, fw)))
+      const exposure = hp.sub(0.5).mul(0.22).add(TSL.smoothstep(0.8, 0.97, hp).add(TSL.smoothstep(0.03, 0.2, hp)).sub(1).mul(0.092))
+      const seam = TSL.max(g.x, g.y).mul(TSL.float(0.84).add(grit.mul(0.32)))
+      const wear = damp.sub(0.5).mul(0.26).add(grit.sub(0.5).mul(0.14))
+      const shift = TSL.vec3(0.042, 0.008, -0.045).mul(hp.sub(0.5))
+      const fin = TSL.vec3(exposure.add(wear)).add(shift).sub(TSL.vec3(wet.mul(0.13).mul(TSL.float(1.32).sub(damp))))
+      return TSL.select(TSL.max(fw.x, fw.y).greaterThan(2.2), base, base.mul(TSL.vec3(1).add(fin.mul(keep.x.mul(keep.y))).add(TSL.dot(b, TSL.vec2(0.059, 0.053)))).mul(TSL.float(1).sub(seam.mul(TSL.float(0.52).add(wet.mul(0.24))))))
+    }
+    const vQuay = TSL.vec4(TSL.positionGeometry, TSL.attribute('surface', 'float')).toVarying('vQuay')
+    const baseUV = TSL.uv()
+    const uRough = TSL.materialRoughness
+    const evalMasonry = TSL.Fn(() => {
+      const world = vQuay.xyz
+      const lawn = TSL.float(1).sub(TSL.step(0.1, TSL.abs(vQuay.w.sub(1))))
+      const urban = TSL.float(1).sub(TSL.step(0.1, TSL.abs(vQuay.w.sub(2))))
+      const wall = TSL.float(1).sub(TSL.step(0.1, TSL.abs(vQuay.w.sub(3))))
+      const walkway = TSL.float(1).sub(TSL.step(0.1, TSL.abs(vQuay.w.sub(4))))
+      const roof = TSL.float(1).sub(TSL.step(0.1, TSL.abs(vQuay.w.sub(5))))
+      const distEye = TSL.length(TSL.positionView)
+      const coord = TSL.mix(world.xz, TSL.vec2(world.x.add(world.z), world.y), wall)
+      const mineral = uMap.sample(baseUV).toVar()
+      const damp = uMap.sample(coord.mul(TSL.vec2(0.029, 0.046))).a.toVar()
+      const fine = uMap.sample(coord.mul(0.29)).b.toVar()
+      const closeUp = TSL.float(1).sub(TSL.smoothstep(32.0, 120.0, distEye))
+      const outside = TSL.smoothstep(435.0, 628.0, TSL.max(TSL.abs(world.x).mul(0.76), TSL.abs(world.z))).mul(urban)
+      const wetness = TSL.clamp(TSL.float(0.82).sub(uRough).mul(2.04), 0, 1).toVar()
+      const pools = TSL.smoothstep(0.58, 0.78, damp.mul(0.76).add(fine.mul(0.19)).add(wetness.mul(0.16)))
+      const drip = TSL.float(0).toVar()
+      const paver = mineral.g.mul(TSL.float(0.51).add(damp.mul(0.5)).add(fine.mul(0.34)))
+      const pRot = TSL.vec2(world.x.mul(0.964).add(world.z.mul(-0.266)), world.x.mul(0.266).add(world.z.mul(0.964))).mul(5)
+      const pathUV = TSL.mix(pRot, baseUV.mul(TSL.vec2(8, 6.2)), walkway)
+      const px = TSL.max(TSL.vec2(0.0001), TSL.fwidth(pathUV)).toVar()
+      const fwRoofT = TSL.fwidth(baseUV.x.mul(7)).toVar()
+      const growthPre = uMap.sample(world.xz.mul(0.103)).level(0).a.toVar()
+      const clumpsPre = uMap.sample(world.xz.mul(TSL.vec2(0.91, 1.07))).level(0).toVar()
+      const bladePre = uMap.sample(world.xz.mul(TSL.vec2(5.74, 3.94))).level(0).b.toVar()
+      const streakPre = uMap.sample(coord.mul(TSL.vec2(0.3, 0.023))).level(0).a.toVar()
+      const weepPre = uMap.sample(coord.mul(TSL.vec2(1.7, 0.034))).level(0).b.toVar()
+      const gravelPre = uMap.sample(baseUV.mul(TSL.vec2(5.2, 6.4))).level(0).toVar()
+      const surveyPre = sampleOrtho(world.xz).toVar()
+      const orig = TSL.vertexColor().rgb
+      const base = orig.mul(paver).toVar()
+      TSL.If(lawn.greaterThan(0.5), () => {
+        const growth = growthPre
+        const clumps = clumpsPre
+        const blade = bladePre
+        const dry = TSL.smoothstep(0.53, 0.74, growth.mul(0.55).add(clumps.a.mul(0.3)).add(fine.mul(0.15)))
+        const grass = TSL.mix(TSL.vec3(0.066, 0.115, 0.044), TSL.vec3(0.193, 0.163, 0.075), dry)
+          .mul(TSL.float(0.13).add(damp.mul(0.26)).add(fine.mul(0.29)).add(clumps.a.mul(0.41)).add(clumps.b.mul(0.45)))
+          .mul(TSL.float(0.32).add(mineral.a.mul(0.39)).add(blade.mul(0.9)))
+        base.assign(grass.mul(TSL.materialColor.rgb))
+      }).ElseIf(wall.greaterThan(0.5), () => {
+        const streak = streakPre
+        const weep = weepPre
+        const height = world.y.add(streak.sub(0.46).mul(0.49)).add(weep.sub(0.5).mul(0.22)).add(fine.sub(0.5).mul(0.1))
+        const tide = TSL.float(1).sub(TSL.smoothstep(-2.67, -2.19, height))
+        const cap = TSL.float(1).sub(TSL.smoothstep(0.05, 0.24, TSL.abs(world.y.add(1.18))))
+        const foam = TSL.float(1).sub(TSL.smoothstep(0.02, 0.125, TSL.abs(height.add(2.43))))
+        drip.assign(TSL.smoothstep(0.57, 0.83, streak.mul(0.48).add(weep.mul(0.4)).add(mineral.a.mul(0.12))))
+        const algae = TSL.mix(TSL.vec3(0.23, 0.38, 0.31), TSL.vec3(0.6, 0.7, 0.32), fine)
+        base.mulAssign(TSL.mix(TSL.vec3(1), algae, tide))
+        base.mulAssign(TSL.float(1).sub(drip.mul(0.54)).sub(cap.mul(0.37)))
+        base.addAssign(TSL.vec3(0.098, 0.095, 0.077).mul(foam).mul(TSL.smoothstep(0.39, 0.75, fine)))
+        base.mulAssign(TSL.float(0.67).add(streak.mul(0.61)))
+        wetness.assign(TSL.max(wetness.mul(0.58), tide.mul(0.78)))
+      }).ElseIf(walkway.greaterThan(0.5), () => {
+        const tr = baseUV.y
+        const turn = TSL.abs(TSL.fract(pathUV.x.div(5)).sub(0.5)).mul(5)
+        const cut = TSL.float(1).sub(TSL.smoothstep(0.018, px.x.add(0.042), turn))
+        const masking = TSL.float(1).sub(TSL.smoothstep(0.055, 0.37, px.x))
+        base.mulAssign(TSL.float(1).sub(cut.mul(masking).mul(0.47)))
+        const drain = TSL.float(1).sub(TSL.smoothstep(0.041, 0.048, TSL.abs(tr.sub(0.226))))
+        const trim = TSL.float(1).sub(TSL.smoothstep(0.022, 0.027, TSL.abs(tr.sub(1.753))))
+        const gravel = gravelPre
+        const bevel = TSL.float(1).sub(TSL.smoothstep(0.02, 0.21, tr))
+        base.mulAssign(TSL.float(0.59).add(gravel.b.mul(0.92)).mul(TSL.float(1).sub(drain.mul(0.75)).sub(trim.mul(0.23)).sub(bevel.mul(0.49))))
+        base.addAssign(TSL.vec3(1, 0.91, 0.83).mul(TSL.smoothstep(0.18, 0.53, tr).mul(0.014)))
+      }).ElseIf(roof.greaterThan(0.5), () => {
+        const t = baseUV.x.mul(7)
+        const rib = TSL.float(1).sub(TSL.smoothstep(0.02, fwRoofT.add(0.08), TSL.abs(TSL.fract(t).sub(0.5))))
+        base.assign(orig.mul(TSL.float(0.63).add(damp.mul(0.4)).add(fine.mul(0.22))).mul(TSL.float(1).sub(rib.mul(closeUp).mul(0.29))))
+      }).ElseIf(urban.greaterThan(0.5), () => {
+        const survey = surveyPre
+        const farMix = TSL.smoothstep(3.0, 38.0, TSL.max(TSL.cameraPosition.y, distEye.mul(0.31)))
+        base.assign(orig.mul(TSL.float(0.51).add(mineral.g.mul(0.06)).add(damp.sub(0.5).mul(0.05))))
+        base.mulAssign(TSL.float(1).sub(TSL.smoothstep(0.21, 0.84, damp).mul(0.26)))
+        base.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(0.21, 0.35, 0.28), outside))
+        const albedo = TSL.min(survey.rgb.mul(1.12), TSL.vec3(0.5)).mul(TSL.float(0.79).add(fine.mul(0.39)))
+        const chroma = TSL.max(survey.g.sub(TSL.max(survey.r, survey.b)), 0)
+        const substrate = TSL.mix(albedo, albedo.mul(TSL.vec3(0.64, 1.05, 0.69)), TSL.smoothstep(0.003, 0.029, chroma))
+        const filtered = TSL.mix(TSL.clamp(substrate, TSL.vec3(0.057), TSL.vec3(0.205)), substrate, farMix)
+        base.assign(TSL.mix(base, filtered.mul(TSL.materialColor.rgb), survey.a.mul(TSL.float(0.42).add(farMix.mul(0.54)))))
+        base.mulAssign(TSL.float(1).sub(outside.mul(0.16)))
+      })
+      TSL.If(urban.add(walkway).greaterThan(0.5), () => {
+        base.assign(apConcourse(base, pathUV, px, wetness, damp, fine))
+      })
+      base.mulAssign(TSL.float(1).sub(TSL.float(0.12).add(pools.mul(0.25)).mul(wetness)))
+      const rgh = TSL.mix(0.85, 0.44, wetness).add(fine.sub(0.5).mul(0.17)).sub(pools.mul(wetness).mul(0.27))
+      const rghOut = TSL.max(
+        TSL.max(TSL.max(rgh, TSL.max(outside, lawn).mul(0.93)), urban.mul(0.44).add(walkway.mul(0.31))),
+        TSL.float(0.18).add(wall.mul(0.28)).add(drip.mul(0.24))
+      )
+      return TSL.vec4(base, rghOut)
+    })()
+    mat.colorNode = evalMasonry.rgb
+    mat.roughnessNode = evalMasonry.a
+    return mat
+  }
   const mat = new T.MeshStandardMaterial({
     map: texture, bumpMap: texture, bumpScale: .028, vertexColors: true,
     roughness: .84, side: T.DoubleSide,

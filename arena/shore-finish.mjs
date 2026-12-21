@@ -100,6 +100,111 @@ const paint = /* glsl */ `
 `
 
 export function dockFinish(texture) {
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const mat = new WebGPU.MeshStandardNodeMaterial({ roughness: 0.67, metalness: 0.09 })
+    const weather = mat.userData.weather = { value: new Vector2() }
+    const uWeather = TSL.uniform(weather.value)
+    uWeather.onUpdate(() => { uWeather.value = weather.value; return uWeather.value }, TSL.NodeUpdateType.OBJECT)
+    const uGrain = TSL.texture(texture)
+    const glazing = TSL.attribute('glazing', 'float')
+    const vDockPanel = TSL.vec4(0).toVarying('vDockPanel')
+    const vDockFinish = TSL.vec4(0).toVarying('vDockFinish')
+    const vDockPos = TSL.vec3(0).toVarying('vDockPos')
+    mat.positionNode = TSL.Fn((builder) => {
+      const obj = builder.object
+      const nrm = TSL.normalGeometry
+      const baseUV = TSL.uv()
+      if (obj?.isInstancedMesh && obj.instanceMatrix) {
+        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const span = TSL.vec3(TSL.length(im.element(0).xyz), TSL.length(im.element(1).xyz), TSL.length(im.element(2).xyz))
+        const extent = TSL.select(TSL.abs(nrm.y).greaterThan(0.5), span.xz, TSL.select(TSL.abs(nrm.x).greaterThan(0.5), span.zy, span.xy))
+        vDockPos.assign(im.mul(TSL.vec4(TSL.positionGeometry, 1.0)).xyz)
+        vDockPanel.assign(TSL.vec4(baseUV.mul(extent), extent))
+        vDockFinish.assign(TSL.vec4(glazing, nrm.y, nrm.x, span.y))
+        return vDockPos
+      }
+      vDockPos.assign(TSL.positionGeometry)
+      vDockPanel.assign(TSL.vec4(baseUV, 1, 1))
+      vDockFinish.assign(TSL.vec4(glazing, nrm.y, nrm.x, 1))
+      return TSL.positionGeometry
+    })()
+    const DockOut = TSL.struct({ base: 'vec3', em: 'vec3', alloy: 'float', rgh: 'float' })
+    const evalDock = TSL.Fn(() => {
+      const panel = vDockPanel.xy
+      const fwPanel = TSL.fwidth(panel).toVar()
+      const side = TSL.min(panel, vDockPanel.zw.sub(panel))
+      const border = TSL.min(side.x, side.y)
+      const aa = TSL.max(0.002, TSL.length(fwPanel))
+      const detail = TSL.float(1).sub(TSL.smoothstep(0.025, 0.109, aa))
+      const apron = TSL.smoothstep(0.0, aa.mul(0.18).add(0.035), border)
+      const horiz = TSL.abs(vDockFinish.y)
+      const kind = TSL.floor(vDockFinish.x.add(0.5))
+      const wet = uWeather.x, night = uWeather.y
+      const point = TSL.vec2(vDockPos.x.add(vDockPos.z.mul(0.71)), vDockPos.y)
+      const fp = TSL.mix(point, vDockPos.xz, horiz)
+      const grain = uGrain.sample(fp.mul(0.63))
+      const streak = uGrain.sample(point.mul(TSL.vec2(0.52, 0.047))).a
+      const runoff = TSL.smoothstep(0.53, 0.76, streak.mul(0.68).add(grain.b.mul(0.32)))
+      const tide = TSL.float(1).sub(TSL.smoothstep(-2.57, -2.23, vDockPos.y.add(streak.sub(0.45).mul(0.25)).add(grain.b.sub(0.5).mul(0.09))))
+      const polish = TSL.float(0.64).sub(wet.mul(0.16)).toVar()
+      const alloy = TSL.float(0.09).toVar()
+      const base = TSL.vertexColor().rgb.toVar()
+      const em = TSL.vec3(0).toVar()
+      TSL.If(kind.equal(1).and(horiz.lessThan(0.5)), () => {
+        const divs = vDockPanel.zw.div(TSL.max(TSL.vec2(1), TSL.floor(vDockPanel.zw.div(TSL.vec2(0.36, 0.42)).add(0.5))))
+        const coord = TSL.abs(TSL.mod(panel.add(divs.mul(0.5)), divs).sub(divs.mul(0.5)))
+        const frame = TSL.float(1).sub(TSL.smoothstep(TSL.float(0.008).sub(aa), aa.add(0.008), TSL.min(coord.x, coord.y)))
+        const blk = TSL.floor(panel.div(divs)).add(TSL.floor(point.mul(0.12)))
+        const i = TSL.fract(TSL.dot(TSL.fract(blk.mul(TSL.vec2(0.1634, 0.3163))), TSL.vec2(37.1, 45.9)))
+        base.mulAssign(TSL.mix(TSL.vec3(0.026, 0.049, 0.062), TSL.vec3(0.7, 0.85, 0.92), i))
+        base.assign(TSL.mix(base, TSL.vec3(0.11, 0.147, 0.138), frame.mul(detail)))
+        em.assign(TSL.vec3(0.47, 0.3, 0.12).mul(TSL.smoothstep(0.58, 0.98, i)).mul(night).mul(TSL.float(1).sub(frame.mul(detail))).mul(TSL.mix(0.25, 0.72, apron)))
+        polish.assign(TSL.float(0.18).add(frame.mul(detail).mul(0.31))); alloy.assign(0.22)
+      }).ElseIf(kind.equal(2), () => {
+        const seam = TSL.float(0.56).sub(TSL.smoothstep(0.012, 0.16, TSL.abs(TSL.fract(panel.x.div(0.091)).sub(0.5)))).mul(detail)
+        base.mulAssign(TSL.float(0.57).add(grain.a.mul(0.49)).add(seam.mul(0.19)))
+        polish.assign(TSL.float(0.51).sub(wet.mul(0.2))); alloy.assign(0.37)
+      }).ElseIf(kind.equal(3), () => {
+        const lines = uGrain.sample(panel.mul(TSL.vec2(4.7, 0.35))).b
+        base.mulAssign(TSL.float(0.33).add(lines.mul(0.43)).add(streak.mul(0.56)))
+        base.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(0.39, 0.55, 0.36), tide))
+        polish.assign(TSL.float(0.73).sub(tide.mul(0.31)).sub(wet.mul(0.15)))
+      }).ElseIf(kind.equal(5), () => {
+        const gallery = TSL.smoothstep(0.02, 0.42, border)
+        base.mulAssign(TSL.float(1).sub(gallery.mul(0.76)))
+        em.assign(TSL.vec3(0.075, 0.044, 0.023).mul(TSL.float(1).sub(gallery.mul(0.47))).mul(night))
+        polish.assign(0.68)
+      }).ElseIf(kind.equal(6), () => {
+        const bay = vDockPanel.z.div(TSL.max(1, TSL.floor(vDockPanel.z.div(0.457).add(0.5))))
+        const brace = TSL.abs(TSL.fract(panel.x.div(bay).add(0.5)).sub(0.5)).mul(bay)
+        const wire = TSL.abs(TSL.fract(panel.y.div(0.045)).sub(0.5)).mul(0.045)
+        TSL.If(horiz.lessThan(0.9).and(TSL.abs(vDockFinish.z).lessThan(0.9)).and(panel.y.greaterThan(0.045))
+          .and(brace.greaterThan(aa.mul(0.17).add(0.008))).and(wire.greaterThan(aa.mul(0.086).add(0.0034))).and(aa.lessThan(0.092)), () => { TSL.Discard() })
+        base.mulAssign(TSL.float(0.7).add(apron.mul(0.38)).add(grain.a.mul(0.22)))
+        alloy.assign(0.61); polish.assign(0.28)
+      }).ElseIf(kind.equal(4), () => {
+        alloy.assign(0.51); polish.assign(0.31)
+      }).Else(() => {
+        base.mulAssign(TSL.mix(TSL.vec3(0.94), TSL.vec3(0.68, 0.61, 0.48), runoff.mul(0.66).mul(detail)))
+        base.mulAssign(TSL.float(1).sub(TSL.float(1).sub(apron).mul(detail).mul(0.19)))
+      })
+      TSL.If(vDockFinish.y.lessThan(-0.5), () => { base.mulAssign(0.34) })
+      const accretion = TSL.smoothstep(0.2, 0.77, vDockFinish.w).mul(TSL.float(1).sub(horiz))
+      base.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(0.34, 0.53, 0.38), tide))
+      base.mulAssign(TSL.float(1).sub(wet.mul(0.12)).sub(accretion.mul(TSL.float(1).sub(TSL.smoothstep(0.0, 0.16, panel.y))).mul(0.26)))
+      base.mulAssign(TSL.float(0.67).add(grain.a.mul(0.22)).add(grain.b.mul(0.14)).add(streak.mul(0.1)))
+      return DockOut(base, em, alloy, polish.add(grain.a.sub(0.5).mul(0.11)))
+    })
+    const res = evalDock()
+    mat.colorNode = res.get('base')
+    mat.emissiveNode = res.get('em')
+    mat.metalnessNode = res.get('alloy')
+    mat.roughnessNode = res.get('rgh')
+    mat.userData.uniforms = { quayGrain: { value: texture }, quayWeather: weather }
+    return mat
+  }
   const mat = new MeshStandardMaterial({ roughness: .67, metalness: .09 })
   const weather = mat.userData.weather = {value:new Vector2()}
   mat.onBeforeCompile = shader => {
