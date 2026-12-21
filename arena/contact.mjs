@@ -34,6 +34,7 @@ export function contact(scene){
   })
   const PATCH_CAP=10
   const patches=new T.InstancedMesh(geometry,material,PATCH_CAP)
+  patches.name='Pilot contact shade'
   // Compile the same colour variant even if the deck starts empty.
   patches.instanceColor = new T.InstancedBufferAttribute(new Float32Array(patches.instanceMatrix.count * 3), 3).setUsage(T.DynamicDrawUsage)
   patches.instanceMatrix.setUsage(T.DynamicDrawUsage)

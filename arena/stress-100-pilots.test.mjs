@@ -489,7 +489,7 @@ test('VFX pools and Studio volumetric optics stay strictly bounded with zero mes
   assert.deepEqual(after, baseline, '100-pilot firing storm must not allocate new meshes/geometries/materials')
   assert.ok(peakLocalRibbons <= 10, `local ribbons ${peakLocalRibbons} > cap 10`)
   assert.ok(peakRemoteRibbons <= 16, `remote ribbons ${peakRemoteRibbons} > remoteCap 16`)
-  assert.ok(peakWingRibbons <= 8, `wing ribbons ${peakWingRibbons} > wingCap 8`)
+  assert.ok(peakWingRibbons <= 16, `wing ribbons ${peakWingRibbons} > wingCap 16`)
   assert.ok(peakShields <= 24, `Vanguard fields ${peakShields} > SHIELD_CAP 24`)
   assert.ok(peakNozzles <= 2, `Backpack nozzles ${peakNozzles} > MAX 2`)
   assert.ok(peakTrailSegs <= 5120, `Combat trails ${peakTrailSegs} > capacity 5120`)

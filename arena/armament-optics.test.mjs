@@ -19,8 +19,9 @@ const hook=registerHooks({
     return {shortCircuit:true,format:'module',source:result.outputFiles[0].text}
   }
 })
-const {armamentOptics}=await import(entry)
+const {armamentOptics,setCombat2Frame}=await import(entry)
 hook.deregister()
+import { gestures } from './gesture.mjs'
 
 function setup(weapon,getPilot){
   const scene=new Scene(),view=new PerspectiveCamera()
@@ -314,4 +315,52 @@ test('Full Burst fires all 8 live DRAGOON wing beams alongside rifles, railguns,
     fx.dispose()
     void queried
   }
+})
+
+test('DRAGOON podFire emits all 8 Studio jade beams in manual free-aim (target=-1) and locked Swarm, and triggers Aurora gesture',()=>{
+  const {scene,frame,me,fx}=setup(6)
+  const enemy={id:1,x:0,y:0,z:-28,yaw:Math.PI,hp:450,team:1,weapon:2,vx:0,vy:0,vz:0,vacant:false}
+  const wingBands=()=>{
+    const out=[]
+    scene.traverse(o=>{
+      if(o.isMesh&&o.parent?.name==='Full burst wing light'&&o.name==='Colour ribbon'&&o.visible)out.push(o.material.uniforms)
+    })
+    return out
+  }
+
+  // 1. Manual free-aim Follow volley (ev.target === -1): ALL 8 pods must fire straight jade beams!
+  const followEvents=Array.from({length:8},(_,i)=>({
+    type:'podFire',id:0,target:-1,weapon:6,hand:i,combo:0,x:(i<4?-2:2),y:2,z:0
+  }))
+  const followState={players:[me,enemy]}
+  setCombat2Frame(followState,followEvents)
+  frame(.016,followEvents)
+  setCombat2Frame(followState,[])
+  // Advance past 4-row stagger (~0.08s) so all 8 pods are actively firing simultaneously.
+  for(let k=0;k<6;k++)frame(.016,[])
+  const freeBeams=wingBands()
+  assert.equal(freeBeams.length,8,`Manual free-aim DRAGOON must draw all 8 jade beams, got ${freeBeams.length}`)
+  for(const b of freeBeams){
+    assert.ok(b.span.value.x>5,`Each free-aim DRAGOON beam must project forward (>5u), got ${b.span.value.x}`)
+  }
+
+  // 2. Locked Swarm mode ("蒼蠅模式", combo=1) fires from detached pod directly into target!
+  fx.clear()
+  const swarmEvents=[{type:'podFire',id:0,target:1,weapon:6,hand:3,combo:1,x:3.5,y:3.2,z:-26}]
+  setCombat2Frame(followState,swarmEvents)
+  frame(.016,swarmEvents)
+  setCombat2Frame(followState,[])
+  frame(.03,[])
+  const swarmBeams=wingBands()
+  assert.equal(swarmBeams.length,1,'Swarm podFire must render live Studio jade beam')
+  assert.ok(swarmBeams[0].span.value.x>1,'Swarm pod beam must span from pod to enemy')
+
+  // 3. gesture.mjs must trigger Strike Freedom Aurora (drones) firing animation on 'dragoon' event!
+  const g=gestures()
+  g.event({type:'dragoon',id:0,weapon:6,combo:0},me,[me,enemy],false)
+  const act=g.sample(me).act
+  assert.ok(act&&act.clip==='Aurora'&&act.key==='drones',`dragoon event must trigger Aurora/drones gesture, got ${JSON.stringify(act)}`)
+
+  setCombat2Frame(null,null)
+  fx.dispose()
 })

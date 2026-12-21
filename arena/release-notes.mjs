@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-instant-boot-mobile-high-refresh',
-    version: 'v1.24',
+    id: '2026-12-22-dragoon-beams-mobile-ergonomics',
+    version: 'v1.25',
     date: '2026-12-22',
-    category: 'performance',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: '8-Pod Remote Beam Volley & Ergonomic Mobile Thumb Controls',
+      'zh-HK': '8 枚龍騎兵光束齊發回歸 · 手機左右按鍵更就手唔再貼死螢幕角',
+      'zh-TW': '8 枚龍騎兵光束齊發回歸 · 手機左右按鍵更順手不再貼邊',
+      'zh-CN': '8 枚龙骑兵光束齐发回归 · 手机左右按键更顺手不再贴边',
+      ja: '8基リモートポッド光束斉射＆モバイル親指操作の大幅改善',
+      ko: '8기 원격 포드 빔 일제 사격 복구 · 모바일 좌우 엄지 조작 대폭 개선',
+      th: 'ลำแสงพอดไร้สาย 8 ลำคืนชีพ พร้อมจัดปุ่มทัชมือถือให้กดถนัดกว่าเดิม'
+    },
+    summary: {
+      en: 'Fixed missing remote pod laser animations during free-aim volleys—all 8 floating pods now fire vivid emerald beams straight from their muzzles alongside full command recoil. On phones, left and right touch controls move comfortably inward from rounded screen corners with larger buttons, an oversized fire trigger, and zero chat or emote overlap.',
+      'zh-HK': '修正自由瞄準開火時龍騎兵光束動畫唔見咗嘅問題——而家 8 枚浮空砲管無論鎖定定手動瞄準都會齊射耀眼翠綠光束，並同步觸發指揮起手動作。同時大幅改善手機橫屏與直屏操作手感：左右搖桿同射擊區從圓角邊緣向內移入，按鍵更大更好撳，聊天與表情按鈕亦唔會再同訊息重疊。',
+      'zh-TW': '修正自由瞄準開火時龍騎兵光束動畫消失的問題——現在 8 枚浮空砲管無論鎖定或手動瞄準都會齊射耀眼翠綠光束，並同步觸發指揮起手動作。同時大幅改善手機橫向與直向操作手感：左右搖桿與射擊區從圓角邊緣向內移入，按鍵更大更好按，聊天與表情按鈕也不再與訊息重疊。',
+      'zh-CN': '修正自由瞄准开火时龙骑兵光束动画消失的问题——现在 8 枚浮空炮管无论锁定或手动瞄准都会齐射耀眼翠绿光束，并同步触发指挥起手动作。同时大幅改善手机横屏与竖屏操作手感：左右摇杆与射击区从圆角边缘向内移入，按键更大更好按，聊天与表情按钮也不再与消息重叠。',
+      ja: 'フリーエイム射撃時にリモートポッドのビーム演出が表示されなかった不具合を修正し、8基のポッド先端から鮮やかなエメラルド光束と指揮モーションが連動するようになりました。さらにスマホ操作では左右のスティックと射撃ボタンを画面端の角から内側へ引き寄せ、サイズ拡大とチャット重なり解消で押しやすさを大幅に向上しています。',
+      ko: '자유 조준 사격 시 원격 포드 빔 연출이 누락되던 문제를 수정해, 이제 8기 포드 포구에서 선명한 에메랄드 광선과 지휘 모션이 함께 발동됩니다. 모바일에서는 좌우 조이스틱과 사격 버튼 영역을 둥근 모서리에서 안쪽으로 당기고 버튼 크기를 키워 채팅·감정표현 겹침 없이 훨씬 편하게 조작할 수 있습니다.',
+      th: 'แก้ไขปัญหาลำแสงพอดไร้สายไม่แสดงผลตอนยิงแบบเล็งอิสระ ตอนนี้ทั้ง 8 พอดยิงลำแสงสีเขียวมรกตพุ่งตรงจากปากกระบอกพร้อมท่าสั่งการครบถ้วน และปรับปุ่มทัชบนมือถือให้ขยับห่างจากมุมโค้งของจอ ขนาดใหญ่ขึ้น กดยิงถนัดขึ้น พร้อมจัดระยะแชทและอีโมตไม่ให้ซ้อนทับกัน'
+    },
+    highlights: {
+      en: [
+        'Full 8-beam free-aim & swarm volley: every floating pod fires bright volumetric emerald beams directly from its muzzle to your crosshair or locked target, paired with command hand recoil.',
+        'Comfortable thumb-zone mobile controls: landscape touch pads and action clusters pull inward from phone rounded corners, restoring larger 52 px buttons and an oversized 80 px main fire trigger.',
+        'Clean, overlap-free mobile HUD: stacked Emote, Chat, and live room messages now keep clear vertical spacing across both landscape and portrait phones.'
+      ],
+      'zh-HK': [
+        '8 枚龍騎兵光束全面回歸：無論手動瞄準定右鍵纏身齊射，8 支浮空砲管都直接由砲口射出立體翠綠光束，並配合揮手指揮同後座力動畫。',
+        '手機左右按鍵重回黃金拇指區：修正誤觸細螢幕壓縮規則，左右搖桿與射擊鍵向內留白避開圓角，按鍵尺寸回升兼主開火鍵加大至約 80 px。',
+        '手機介面零重疊：直屏與橫屏嘅表情、聊天按鈕同房間系統訊息留足間距，唔會再遮住狀態列或互相打架。'
+      ],
+      'zh-TW': [
+        '8 枚龍騎兵光束全面回歸：無論手動瞄準或右鍵纏身齊射，8 支浮空砲管都直接從砲口射出立體翠綠光束，並搭配揮手指揮與後座力動畫。',
+        '手機左右按鍵重回黃金拇指區：修正誤觸小螢幕壓縮規則，左右搖桿與射擊鍵向內留白避開圓角，按鍵尺寸回升且主開火鍵加大至約 80 px。',
+        '手機介面零重疊：直向與橫向的表情、聊天按鈕與房間系統訊息留足間距，不再遮住狀態列或互相重疊。'
+      ],
+      'zh-CN': [
+        '8 枚龙骑兵光束全面回归：无论手动瞄准或右键缠身齐射，8 支浮空炮管都直接从炮口射出立体翠绿光束，并搭配挥手指挥与后座力动画。',
+        '手机左右按键重回黄金拇指区：修正误触小屏压缩规则，左右摇杆与射击键向内留白避开圆角，按键尺寸回升且主开火键加大至约 80 px。',
+        '手机界面零重叠：竖屏与横屏的表情、聊天按钮与房间系统消息留足间距，不再遮挡状态栏或互相重叠。'
+      ],
+      ja: [
+        '8基リモート光束が完全復活：手動照準でも右クリック追尾でも、8基すべての砲口から立体エメラルド光束と指揮モーションが発射されます。',
+        'スマホ親指ゾーンの操作性向上：横画面での過度な縮小を解消し、左右のパッドと射撃エリアを角から内側へ配置、メイン射撃ボタンも約80 pxに拡大。',
+        'モバイルHUDの重なりを解消：縦・横どちらの画面でもチャット・エモート・通知ログがすっきり収まります。'
+      ],
+      ko: [
+        '8기 원격 포드 광선 완전 복구: 수동 조준과 우클릭 추격 사격 모두 8기 포구에서 입체 에메랄드 빔과 지휘 모션이 발동됩니다.',
+        '모바일 엄지 영역 최적화: 가로 화면 과도 축소 현상을 바로잡아 좌우 패드와 사격 버튼을 모서리 안쪽으로 배치하고 메인 사격 버튼을 약 80 px로 키웠습니다.',
+        '겹침 없는 모바일 HUD: 가로·세로 화면 모두에서 이모트·채팅 버튼과 알림 로그 간격을 깔끔하게 정리했습니다.'
+      ],
+      th: [
+        'ลำแสงพอด 8 ลำคืนชีพเต็มรูปแบบ: ทั้งยิงเล็งอิสระและคลิกขวาเกาะเป้าหมาย ลำแสงสีเขียวมรกตพุ่งตรงจากปากกระบอกทั้ง 8 พอดพร้อมท่าสั่งการ',
+        'ปุ่มทัชมือถือกลับสู่โซนนิ้วโป้งที่กดสบาย: แก้ปัญหาปุ่มหดเล็กบนจอมือถือแนวนอน ขยับห่างจากมุมโค้งพร้อมขยายปุ่มยิงหลักเป็นประมาณ 80 px',
+        'อินเทอร์เฟซมือถือสะอาดไม่ซ้อนทับ: จัดระยะปุ่มอีโมต แชท และข้อความแจ้งเตือนให้ชัดเจนทั้งแนวตั้งและแนวนอน'
+      ]
+    },
+    tip: {
+      en: { keys: ['3', 'LMB', 'RMB'], text: 'Press 3 in Heavy Form and fire with LMB for an 8-beam free-aim volley, or RMB to dispatch Swarm pods—and try playing on your phone to feel the roomier touch pads.' },
+      'zh-HK': { keys: ['3', 'LMB', 'RMB'], text: '喺重火形態按 3 切換龍騎兵，左鍵即刻睇到 8 道光束齊射準心，右鍵派出 8 枚浮游砲纏身；用手機橫屏玩仲即刻感受到左右大粒按鍵超就手！' },
+      'zh-TW': { keys: ['3', 'LMB', 'RMB'], text: '在重火形態按 3 切換龍騎兵，左鍵立刻看到 8 道光束齊射準心，右鍵派出 8 枚浮游砲纏身；用手機橫向遊玩也能立刻感受到更寬敞好按的左右按鍵！' },
+      'zh-CN': { keys: ['3', 'LMB', 'RMB'], text: '在重火形态按 3 切换龙骑兵，左键立刻看到 8 道光束齐射准心，右键派出 8 枚浮游炮缠身；用手机横屏游玩也能立刻感受到更宽敞好按的左右按键！' },
+      ja: { keys: ['3', 'LMB', 'RMB'], text: '重火形態で 3 を押して左クリックで8門フリーエイム斉射、右クリックでスウォーム展開。スマホ横画面の押しやすさもぜひ体感してください！' },
+      ko: { keys: ['3', 'LMB', 'RMB'], text: '중화력 형태에서 3을 눌러 좌클릭 8문 자유 조준 일제 사격과 우클릭 추격 포드를 써보고, 모바일 가로 화면의 넓어진 버튼도 직접 눌러보세요!' },
+      th: { keys: ['3', 'LMB', 'RMB'], text: 'กด 3 ในโหมดอาวุธหนักแล้วคลิกซ้ายยิงลำแสง 8 ลำพร้อมกัน หรือคลิกขวาปล่อยพอดเกาะเป้า พร้อมลองสัมผัสปุ่มทัชมือกดสบายขึ้นบนมือถือได้เลย!' }
+    }
+  },
+  {
+    id: '2026-12-22-instant-boot-mobile-high-refresh',
+    version: 'v1.24',
+    date: '2026-12-22',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'PERFORMANCE',
+      'zh-HK': '效能升級',
+      'zh-TW': '效能升級',
+      'zh-CN': '性能升级',
+      ja: '快適化',
+      ko: '성능',
+      th: 'ประสิทธิภาพ'
     },
     title: {
       en: 'Instant Hangar Load, High-Refresh 90–240 Hz & Faster Mobile Combat',

@@ -372,16 +372,26 @@
 .pilot-touch .rchat-mobile-btn:not([hidden]) {
   display: inline-flex;
 }
+.pilot-touch .rchat-root:not(.is-open) .rchat-log {
+  margin-bottom: 54px;
+}
 .rchat-root.is-open .rchat-mobile-btn {
   display: none !important;
 }
 
 @media (max-width: 640px) {
   .rchat-root {
-    left: max(12px, env(safe-area-inset-left));
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 166px);
-    width: min(300px, calc(100vw - 24px));
+    left: max(18px, calc(env(safe-area-inset-left) + 12px));
+    top: calc(max(12px, env(safe-area-inset-top)) + 258px);
+    bottom: auto;
+    width: min(292px, calc(100vw - 36px));
     font-size: 12px;
+    flex-direction: column-reverse;
+  }
+  .rchat-root:not(.is-open) .rchat-log {
+    margin-bottom: 0;
+    margin-top: 6px;
+    max-height: 92px;
   }
   .rchat-log {
     max-height: 156px;
@@ -392,6 +402,7 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(356px, calc(100vw - 20px));
+    flex-direction: column;
     z-index: 42;
   }
   .rchat-mobile-btn:not([hidden]) {
@@ -400,9 +411,16 @@
 }
 @media (max-height: 499px) and (orientation: landscape) {
   .rchat-root {
-    left: max(10px, env(safe-area-inset-left));
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 160px);
+    top: auto;
+    left: max(24px, 4.4vw, calc(env(safe-area-inset-left) + 16px));
+    bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 184px);
     width: min(280px, 42vw);
+    flex-direction: column;
+  }
+  .rchat-root:not(.is-open) .rchat-log {
+    margin-top: 0;
+    margin-bottom: 54px;
+    max-height: 84px;
   }
   .rchat-root.is-open {
     top: max(54px, calc(env(safe-area-inset-top) + 46px));

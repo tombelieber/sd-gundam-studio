@@ -397,6 +397,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   damage.prepare()
   const WARM_VFX_NAMES=new Set([
     'Vanguard fields','Backpack nozzles','Combat trails','Combat embers','Combat fragments','Rose afterglow',
+    'Entrained foam','Thruster spray','Pilot contact shade',
     'Fractured edges','Exposed structure','Rubble mounds','Masonry dust','Released survey facade',
     'Distant pilots','Colour ribbon','Corona','Light filaments','Chalk','Bloom','Vapour',
     'Engraved light','Air light','Luminous spine','Stardust','Fragments','Optical layer'

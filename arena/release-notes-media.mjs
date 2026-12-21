@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-dragoon-beams-mobile-ergonomics': Object.freeze([
+    {
+      id: 'v125-dragoon-beams',
+      kind: 'single',
+      src: M('v125-dragoon-beams.webp'),
+      tag: {
+        en: 'DRAGOON · 8× BEAMS',
+        'zh-HK': '龍騎兵・8 光束齊射',
+        'zh-TW': '龍騎兵・8 光束齊射',
+        'zh-CN': '龙骑兵・8 光束齐射',
+        ja: '8基ポッド・光束斉射',
+        ko: '원격 포드 · 8광선',
+        th: 'พอดไร้สาย · 8 ลำแสง'
+      },
+      title: {
+        en: 'All 8 Remote Pods Fire Luminous Emerald Beams in Both Free-Aim & Swarm Modes',
+        'zh-HK': '8 枚浮空龍騎兵砲口齊射翠綠立體光束，手動瞄準定鎖定纏身一樣炫目',
+        'zh-TW': '8 枚浮空龍騎兵砲口齊射翠綠立體光束，手動瞄準與鎖定纏身同樣清晰',
+        'zh-CN': '8 枚浮空龙骑兵炮口齐射翠绿立体光束，手动瞄准与锁定缠身同样清晰',
+        ja: '8基の浮遊ポッド砲口から鮮やかなエメラルド光束をフリーエイム＆追尾で斉射',
+        ko: '8기 부유 포드 포구에서 선명한 에메랄드 빔을 자유 조준·추격 모두 발사',
+        th: 'พอดลอยตัวทั้ง 8 ยิงลำแสงเขียวมรกตคมชัดทั้งโหมดเล็งอิสระและโหมดเกาะเป้า'
+      },
+      caption: {
+        en: 'Every floating pod fires directly from its 3D muzzle along your aim ray or onto locked rivals, synced with command hand recoil and zero dropped volleys.',
+        'zh-HK': '每支浮空砲管直接由 3D 砲口向準心方向或鎖定敵機齊射立體光束，並同步演出指揮揮手動作，自由瞄準唔再漏光束。',
+        'zh-TW': '每支浮空砲管直接從 3D 砲口向準心方向或鎖定敵機齊射立體光束，並同步演出指揮揮手動作，自由瞄準不再漏光束。',
+        'zh-CN': '每支浮空炮管直接从 3D 炮口向准心方向或锁定敌机齐射立体光束，并同步演出指挥挥手动作，自由瞄准不再漏光束。',
+        ja: '各ポッドの3D砲口から照準方向やロック対象へ直線光束を同時発射し、指揮モーションと完全連動します。',
+        ko: '각 포드의 3D 포구에서 조준선이나 락온 적을 향해 직선 광선을 동시 발사하며 지휘 모션과 자연스럽게 연동됩니다.',
+        th: 'ทุกพอดยิงลำแสงตรงจากปากกระบอก 3D ไปยังเป้าเล็งหรือศัตรูที่ล็อกไว้ พร้อมท่าสั่งการอย่างลงตัว'
+      }
+    },
+    {
+      id: 'v125-mobile-ergonomics',
+      kind: 'compare',
+      slider: true,
+      before: M('v125-mobile-thumb-before.webp'),
+      after: M('v125-mobile-thumb-after.webp'),
+      title: {
+        en: 'Mobile Touch Layout: Cramped Corner Controls → Spacious Ergonomic Thumb Zones',
+        'zh-HK': '手機按鍵對比：舊版貼角偏細 → 新版向內留白＋大粒好撳主射擊鍵',
+        'zh-TW': '手機按鍵對比：舊版貼角偏小 → 新版向內留白＋更好按的大尺寸射擊鍵',
+        'zh-CN': '手机按键对比：旧版贴角偏小 → 新版向内留白＋更好按的大尺寸射击键',
+        ja: 'モバイル操作比較：画面端に詰まった配置 → 内側余白＋押しやすい大型ボタン',
+        ko: '모바일 조작 비교: 모서리에 몰린 작은 버튼 → 안쪽 여백 + 큼직한 사격 버튼',
+        th: 'เทียบปุ่มมือถือ: แบบเดิมชิดมุมและเล็ก → แบบใหม่เว้นขอบสบายนิ้วและปุ่มใหญ่ขึ้น'
+      },
+      caption: {
+        en: 'Left: small 40 px controls hugged the rounded phone corners. Right: joystick, defense row, boost, and an 80 px fire button sit naturally inside thumb reach with clean chat spacing.',
+        'zh-HK': '左圖：舊版 40 px 細鍵貼死螢幕左右圓角難撳。右圖：搖桿、防禦列、推進鍵同加大 80 px 開火鍵自然落喺拇指黃金區，聊天同表情零重疊。',
+        'zh-TW': '左圖：舊版 40 px 小按鍵緊貼螢幕左右圓角不好按。右圖：搖桿、防禦列、推進鍵與加大 80 px 開火鍵自然落在拇指區，聊天與表情零重疊。',
+        'zh-CN': '左图：旧版 40 px 小按键紧贴屏幕左右圆角不好按。右图：摇杆、防御列、推进键与加大 80 px 开火键自然落在拇指区，聊天与表情零重叠。',
+        ja: '左：40 pxの小さなボタンが角に密着。右：スティック・防御列・ブースト・80 px射撃ボタンが親指の自然な位置に収まりチャット重なりも解消。',
+        ko: '좌: 40 px 작은 버튼이 화면 모서리에 밀착. 우: 조이스틱·방어 열·부스트·80 px 사격 버튼이 엄지에 편한 위치로 이동하고 채팅 겹침도 사라졌습니다.',
+        th: 'ซ้าย: ปุ่มเล็ก 40 px ชิดขอบมุมโค้งกดยาก ขวา: จอย ปุ่มป้องกัน บูสต์ และปุ่มยิง 80 px อยู่ในระยะนิ้วโป้งพอดีพร้อมเว้นระยะแชทสะอาดตา'
+      }
+    }
+  ]),
   '2026-12-22-instant-boot-mobile-high-refresh': Object.freeze([
     {
       id: 'v124-mobile-compare',

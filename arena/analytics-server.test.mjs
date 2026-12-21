@@ -22,6 +22,19 @@ test('validateAnalyticsBatch enforces allowlist and strips unknown/PII propertie
   assert.equal(ok.qa, true)
   assert.deepEqual(ok.events[0].properties, {mode: 'flight', region: 'apac', private_room: false})
 
+  const combatSummary = validateAnalyticsBatch({
+    visitId,
+    events: [{
+      id: eventId,
+      event: 'session_summary',
+      ts: now,
+      properties: {mode: 'pvp', play_sec: 114, actions: 4200, shots_fired: 68, hits: 41, kills: 3, had_freeze: false}
+    }]
+  }, now)
+  assert.deepEqual(combatSummary.events[0].properties, {
+    mode: 'pvp', play_sec: 114, actions: 4200, shots_fired: 68, hits: 41, kills: 3, had_freeze: false
+  })
+
   assert.equal(validateAnalyticsBatch({visitId, events: [{id: eventId, event: 'evil_event', ts: now}]}, now), null)
   assert.equal(validateAnalyticsBatch({visitId: 'bad', events: [{id: eventId, event: 'hangar_viewed', ts: now}]}, now), null)
   assert.equal(validateAnalyticsBatch({

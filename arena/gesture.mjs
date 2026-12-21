@@ -101,8 +101,8 @@ export function gestures(studio=true){
       return
     }
     if(e.type==='lower'&&preview===e.seq){key=null;preview=0;return}
-    if(!['shot','slash','burst','missile','prime','heal'].includes(e.type))return
-    weapon=e.weapon??({shot:p.weapon,slash:1,burst:4,missile:3,heal:3}[e.type])??p.weapon
+    if(!['shot','slash','burst','missile','dragoon','prime','heal'].includes(e.type))return
+    weapon=e.weapon??({shot:p.weapon,slash:1,burst:4,missile:3,dragoon:6,heal:3}[e.type])??p.weapon
     key=cueName(e,weapon,studio)
     preview=e.preview?e.seq:0
     launched=e.type!=='prime'

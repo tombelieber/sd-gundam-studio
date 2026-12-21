@@ -122,6 +122,9 @@ function emitSessionSummary(cur,reason,flushNow=false,disconnectReason=null){
     play_sec:Math.max(0,Math.min(86400,Math.round(cur.activeSec||0))),
     room_peak_players:Math.max(0,Math.min(100,cur.peakPlayers||1)),
     actions:Math.max(0,Math.min(10000,cur.actions||0)),
+    shots_fired:Math.max(0,Math.min(10000,cur.shotsFired||0)),
+    hits:Math.max(0,Math.min(10000,cur.hits||0)),
+    kills:Math.max(0,Math.min(1000,cur.kills||0)),
     had_freeze:(rep.freezes120??0)>0,
     leave_reason:sanitizeReason(reason)
   }
@@ -914,7 +917,7 @@ async function launch(mode,room,account,target){
   diagnostics.clean=false
   sound.unlock()
   const current=session={mode,room,target:target||null,id:0,guest:Boolean(account?.guest),accountName:account?.name||'',abort:new AbortController(),events:[],frames:smoother(),debrief:debrief(),pan:deathTimer(),
-    notifiedOvertime:false,activeSec:0,actions:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null,
+    notifiedOvertime:false,activeSec:0,actions:0,shotsFired:0,hits:0,kills:0,peakPlayers:1,milestoneSent:false,summarySent:false,entered:false,crashed:false,lastYaw:null,lastPitch:null,
     reconnectCount:0,reconnecting:false,pendingLink:null,reconnector:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
@@ -1512,7 +1515,11 @@ function battle(dt,rawFrameMs=dt*1000){
   let spawn=null
   for(let i=0;i<events.length;i++){
     const ev=events[i]
-    if(ev.id===me.id&&ev.type==='spawn'){spawn=ev;break}
+    if(ev.id!==me.id)continue
+    if(ev.type==='spawn'&&!spawn)spawn=ev
+    else if(ev.type==='shot'||ev.type==='slash'||ev.type==='burst'||ev.type==='dragoon'||ev.type==='missile')cur.shotsFired=(cur.shotsFired||0)+1
+    else if(ev.type==='hit'&&ev.target!==me.id)cur.hits=(cur.hits||0)+1
+    else if(ev.type==='kill'&&ev.target!==me.id)cur.kills=(cur.kills||0)+1
   }
   if(spawn){
     cancelLocalEmote(cur,false)

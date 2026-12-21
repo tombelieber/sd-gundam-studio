@@ -17,7 +17,7 @@ import { setRigCombatState } from './weapon-blend.mjs'
 const unit=.392
 const cap=10 // eight outgoing carriers plus two newly drawn swords
 const remoteCap=16 // bounded Studio volumetric pool for concurrent remote pilots
-const wingCap=8 // dedicated Studio volumetric jade ribbons for Full Burst wings
+const wingCap=16 // dedicated Studio volumetric jade ribbons for Full Burst + 8x DRAGOON beams
 const REMOTE_PILOT_CAP=6
 let combat2StateRef=null
 let combat2EventsRef=null
@@ -27,17 +27,18 @@ export function setCombat2Frame(state,events=null){
   setRigCombatState(combat2StateRef)
 }
 // Zero fake geometry: all DRAGOON podFire beams & projectile tracers use
-// Studio's real HDR volumetric shaders (remotePool / wingPool).
+// Studio's real HDR volumetric shaders (wingRig jade ribbons), supporting BOTH
+// locked targets AND manual free-aim (ev.target === -1) from real 3D pod muzzles.
 function createPodBeamFeed(){
-  const MAX_FEED=16
+  const MAX_FEED=24
   const podBeams=[]
   let lastSimTime=-Infinity
   function reset(){
     podBeams.length=0
     lastSimTime=-Infinity
   }
-  const p0=V(),p1=V()
-  function update(state,events,me,t,emitWingBeam){
+  const p0=V(),p1=V(),anchorTmp=V()
+  function update(state,events,me,t,emitWingBeam,getAnchor){
     if(!events?.length&&!podBeams.length){
       lastSimTime=t
       return
@@ -50,24 +51,79 @@ function createPodBeamFeed(){
         if(!ev||ev.type!=='podFire')continue
         const owner=state.players?.[ev.id]
         const tgt=ev.target>=0?state.players?.[ev.target]:null
-        if(!tgt)continue
-        if(podBeams.length>=MAX_FEED)podBeams.shift()
+        const slot=Number.isInteger(ev.hand)?(ev.hand&7):(i&7)
+        const isFollow=(ev.combo??0)===0
+        // Origin: real 3D Plume wing-pod muzzle in Follow mode, or live orbiting pod pos in Swarm mode.
+        let x0=Number.isFinite(ev.x)?ev.x:(owner?.x??0)
+        let y0=Number.isFinite(ev.y)?ev.y:(owner?.y??0)+1.6
+        let z0=Number.isFinite(ev.z)?ev.z:(owner?.z??0)
+        if(isFollow&&getAnchor&&owner){
+          const liveMuzzle=getAnchor(ev.id,hardpoints[5+slot],anchorTmp)
+          if(liveMuzzle){x0=liveMuzzle.x;y0=liveMuzzle.y;z0=liveMuzzle.z}
+        }
+        // Destination: live target center if locked, else straight along owner's free-aim crosshair ray.
+        let x1,y1,z1
+        if(tgt&&!tgt.vacant){
+          x1=tgt.x;y1=tgt.y+1.6;z1=tgt.z
+        }else if(owner){
+          const yaw=owner.yaw||0,pitch=owner.pitch||0
+          const cp=Math.cos(pitch)
+          const reach=arsenal[6]?.range||64
+          x1=owner.x+Math.sin(yaw)*cp*reach
+          y1=owner.y+1.6+Math.sin(pitch)*reach
+          z1=owner.z-Math.cos(yaw)*cp*reach
+        }else{
+          continue
+        }
+        const isSelf=Boolean(owner&&me&&owner.id===me.id)
+        if(podBeams.length>=MAX_FEED){
+          const dropIdx=podBeams.findIndex(b=>!b.isSelf)
+          podBeams.splice(dropIdx>=0?dropIdx:0,1)
+        }
         const enemy=Boolean(owner&&me&&owner.team!==me.team)
+        const row=slot>>1
         podBeams.push({
-          x0:ev.x??owner?.x??0,y0:ev.y??owner?.y??1.5,z0:ev.z??owner?.z??0,
-          x1:tgt.x,y1:tgt.y+1.5,z1:tgt.z,
-          seed:(ev.hand||0)*1.37+i*.41,enemy,age:0,life:.22
+          x0,y0,z0,x1,y1,z1,
+          targetId:tgt?ev.target:-1,
+          ownerId:ev.id,slot,isFollow,isSelf,enemy,
+          seed:slot*1.37+i*.41,
+          delay:isFollow?row*.024:0,
+          age:0,
+          life:isFollow?.44:.34,
+          hold:isFollow?.34:.24,
+          size:isFollow?1.14:1.02
         })
       }
     }
-    for(let i=podBeams.length-1;i>=0;i--){
-      const bm=podBeams[i]
-      bm.age+=dt
-      if(bm.age>=bm.life){podBeams.splice(i,1);continue}
-      p0.set(bm.x0,bm.y0,bm.z0)
-      p1.set(bm.x1,bm.y1,bm.z1)
-      const clock=.061+Math.min(1,bm.age/bm.life)*.28
-      emitWingBeam(p0,p1,clock,.22,bm.seed,.68,bm.enemy)
+    // Render local pilot's DRAGOON beams first so remote bots can never starve wingCap.
+    for(let pass=0;pass<2;pass++){
+      const wantSelf=pass===0
+      for(let i=podBeams.length-1;i>=0;i--){
+        const bm=podBeams[i]
+        if(pass===0){
+          bm.age+=dt
+          if(bm.age>=bm.delay+bm.life){podBeams.splice(i,1);continue}
+        }
+        if(bm.isSelf!==wantSelf)continue
+        const elapsed=bm.age-bm.delay
+        if(elapsed<0)continue
+        if(bm.isFollow&&elapsed<.06&&getAnchor){
+          const liveMuzzle=getAnchor(bm.ownerId,hardpoints[5+bm.slot],anchorTmp)
+          if(liveMuzzle){bm.x0=liveMuzzle.x;bm.y0=liveMuzzle.y;bm.z0=liveMuzzle.z}
+        }
+        if(bm.targetId>=0){
+          const liveTgt=state?.players?.[bm.targetId]
+          if(liveTgt&&!liveTgt.vacant&&liveTgt.hp>0){
+            bm.x1=liveTgt.x;bm.y1=liveTgt.y+1.6;bm.z1=liveTgt.z
+          }
+        }
+        p0.set(bm.x0,bm.y0,bm.z0)
+        p1.set(bm.x1,bm.y1,bm.z1)
+        const travel=Math.min(1,elapsed/.095)
+        if(travel<1)p1.lerpVectors(p0,p1,Math.max(.18,travel))
+        const clock=.061+Math.min(1,elapsed/bm.life)*.32
+        emitWingBeam(p0,p1,clock,bm.hold,bm.seed,bm.size,bm.enemy)
+      }
     }
   }
   return {update,reset}
@@ -169,9 +225,9 @@ export function armamentOptics(scene,getPilot){
     remoteData.strength.value=str*.85
     remoteData.scale.value=unit
     remoteRig.gain.value=1.32*(quiet?.64:1)
-    wingData.strength.value=str*.72
+    wingData.strength.value=str*.96
     wingData.scale.value=scale
-    wingRig.gain.value=gain*.92
+    wingRig.gain.value=gain*1.18
   }
   function scopedFovScale(){
     return inside?Math.max(.26,Math.min(1,((camera?.fov||26)/26))):1
@@ -230,7 +286,7 @@ export function armamentOptics(scene,getPilot){
     }
     u.aperture.value=inside?.82:1
     u.span.value.x=u.origin.value.distanceTo(end)
-    u.span.value.y=Math.min(1.42,u.span.value.y)
+    u.span.value.y=Math.min(1.78,u.span.value.y)
     if(t<holdLen)u.light.value.z=Math.max(.82,u.light.value.z)
   }
 
@@ -444,7 +500,7 @@ export function armamentOptics(scene,getPilot){
     coarseMobile=!!coarse
   }
   function finish(me,t,getAnchor){
-    podBeamFeed.update(combat2StateRef,combat2EventsRef,me,t,emitWingBeam)
+    podBeamFeed.update(combat2StateRef,combat2EventsRef,me,t,emitWingBeam,getAnchor)
     const remoteWingCap=quality===0?0:coarseMobile?1:quality===1?2:4
     if(remoteWingCap>0&&combat2StateRef?.players){
       wingViewProj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)

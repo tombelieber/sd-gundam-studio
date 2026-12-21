@@ -321,12 +321,18 @@
   .cwheel-item-label {font-size: 10px; max-width: 78px}
   .cwheel-hub-title {font-size: 10px}
   .cwheel-caption {font-size: 10px; bottom: -30px}
+  .cwheel-mobile-btn {
+    left: max(18px, calc(env(safe-area-inset-left) + 12px));
+    top: calc(max(12px, env(safe-area-inset-top)) + 206px);
+    bottom: auto;
+  }
   .cwheel-mobile-btn:not([hidden]) {display: inline-flex}
 }
 @media (max-height: 499px) and (orientation: landscape) {
   .cwheel-mobile-btn {
-    left: max(10px, env(safe-area-inset-left));
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 212px);
+    top: auto;
+    left: max(24px, 4.4vw, calc(env(safe-area-inset-left) + 16px));
+    bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 236px);
   }
 }
 @media (max-width: 552px) and (orientation: landscape) {
