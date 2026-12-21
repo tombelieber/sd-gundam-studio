@@ -18,6 +18,7 @@ export function readOptions(data,name,reduced=false){
     relay:data?.clash!==true&&data?.relay===true,
     ...(data?.clash===true&&{clash:true}),
     quality:inList(data?.quality,['auto','2','1','0']),
+    fpsCap:inList(String(data?.fpsCap??'auto'),['auto','60','120']),
     weather:inList(data?.weather,['auto','sun','storm','sunset','night']),
     volume:inRange(data?.volume,0,1,.6),sensitivity:inRange(data?.sensitivity,.2,4,1),
     reduced:typeof data?.reduced==='boolean'?data.reduced:reduced,

@@ -797,5 +797,7 @@ export const TH_DICT = {
   'DASH': 'พุ่งฟัน',
   'ALT': 'ท่ารอง',
   'Wings of Light': 'ปีกแห่งแสง',
-  'Heavy': 'ยิงหนัก'
+  'Heavy': 'ยิงหนัก',
+  'Max frame rate': 'เฟรมเรตสูงสุด',
+  'Auto (Max Hz)': 'อัตโนมัติ (สูงสุด Hz)'
 }

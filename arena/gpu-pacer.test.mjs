@@ -195,3 +195,55 @@ test('DRS controller detects 120Hz and 240Hz desktop frame pacing and guards mob
   assert.equal(drsMob.scale, 0.68)
   assert.equal(drsMob.applyBudget(0.85), 0.65)
 })
+
+test('DRS unlocks 60/90/120/144/165/240Hz on both desktop and mobile, scales down before dropping Hz, and supports live setMaxTargetHz', () => {
+  const cases = [
+    [16.6, 60],
+    [11.1, 90],
+    [8.3, 120],
+    [6.9, 144],
+    [6.0, 165],
+    [4.1, 240],
+  ]
+  for (const coarseMobile of [false, true]) {
+    for (const [ms, expectedHz] of cases) {
+      const drs = createDrsController({ coarseMobile, maxTargetHz: 240 })
+      for (let i = 0; i < 30; i++) drs.sample(ms, false)
+      assert.equal(drs.targetHz, expectedHz, `coarseMobile=${coarseMobile} ms=${ms}`)
+    }
+  }
+
+  // Thermal-aware step-down: at 165Hz (6.06ms), overload at 8.5ms must FIRST
+  // step renderScale down to minScale BEFORE stepping down refresh tier.
+  const thermal = createDrsController({ coarseMobile: true, maxTargetHz: 240 })
+  for (let i = 0; i < 30; i++) thermal.sample(6.0, false)
+  assert.equal(thermal.targetHz, 165)
+
+  let sawScaleDownWhile165 = false
+  let firstDropHz = null
+  for (let i = 0; i < 1200; i++) {
+    thermal.sample(8.5, false)
+    if (thermal.targetHz === 165 && thermal.scale < 1.0 && thermal.scale > 0.68) {
+      sawScaleDownWhile165 = true
+    }
+    if (firstDropHz === null && thermal.targetHz < 165) {
+      assert.ok(thermal.scale <= 0.70, `dropped Hz prematurely at scale=${thermal.scale}`)
+      firstDropHz = thermal.targetHz
+    }
+  }
+  assert.equal(sawScaleDownWhile165, true)
+  assert.equal(firstDropHz, 144)
+  // After stepping 165 -> 144 -> 120, 8.5ms fits comfortably inside 120Hz budget.
+  assert.equal(thermal.targetHz, 120)
+
+  // Live setMaxTargetHz caps immediately and re-unlocks when raised.
+  assert.equal(thermal.setMaxTargetHz(60), true)
+  assert.equal(thermal.targetHz, 60)
+  assert.equal(thermal.maxTargetHz, 60)
+  for (let i = 0; i < 30; i++) thermal.sample(6.9, false)
+  assert.equal(thermal.targetHz, 60)
+  assert.equal(thermal.setMaxTargetHz(144), true)
+  thermal.reset(1.0)
+  for (let i = 0; i < 30; i++) thermal.sample(4.1, false)
+  assert.equal(thermal.targetHz, 144)
+})

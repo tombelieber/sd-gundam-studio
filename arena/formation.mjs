@@ -9,7 +9,19 @@ import { uploadRange } from './zero-copy.mjs'
 const {damp,clamp,smoothstep}=T.MathUtils
 const turn=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f
 const RIG_BUDGET=[12,18,24]
+export const MOBILE_RIVAL_MID_DIST=22
+export const MOBILE_RIVAL_PROXY_DIST=75
 const PROXY_CAP=100
+
+export function selectSuitLod({menu=false,hero=false,quality=2,distance=0,coarseMobile=false}={}){
+  if(menu)return coarseMobile?1:0
+  if(hero)return (quality===0||coarseMobile)?1:0
+  if(coarseMobile){
+    if(distance<=MOBILE_RIVAL_MID_DIST)return quality===0?2:1
+    return distance<=42?2:3
+  }
+  return distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
+}
 
 function distantProxies(scene){
   const geo=new T.OctahedronGeometry(1.15,0)
@@ -56,8 +68,8 @@ function distantProxies(scene){
   }
 }
 
-function pilot(asset,enemy){
-  const rig=suit(asset,enemy)
+function pilot(asset,enemy,coarseMobile=false){
+  const rig=suit(asset,enemy,{coarseMobile})
   const {root,mesh,mat}=rig
   let gestures=sortiePose(rig,asset)
   const motion=locomotion(rig,asset)
@@ -110,7 +122,7 @@ function pilot(asset,enemy){
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,
       smoothstep(weather.night,.46,.68),(.2+.17*moon)*low*(1+.12*sway))
     mesh.userData.isHero=hero
-    const index=menu?0:hero?(quality===0||(coarseMobile&&quality<=1)?1:0):distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
+    const index=selectSuitLod({menu,hero,quality,distance,coarseMobile})
     mesh.geometry=asset.lod[index]
     mesh.castShadow=quality===2?index<=2&&distance<48:index<=1&&distance<38
     const {hit,pulse,glow}=moving
@@ -165,7 +177,7 @@ export function formation(scene,assets,options=null){
       if(r.seat===-1&&r.asset===asset&&r.enemy===enemy){free=r;break}
     }
     if(!free&&pool.length<budget){
-      free=pilot(asset,enemy)
+      free=pilot(asset,enemy,coarseMobile)
       free.root.visible=false
       scene.add(free.root)
       pool.push(free)
@@ -178,7 +190,7 @@ export function formation(scene,assets,options=null){
       }
       if(idleIdx>=0){
         pool[idleIdx].dispose()
-        free=pilot(asset,enemy)
+        free=pilot(asset,enemy,coarseMobile)
         scene.add(free.root)
         pool[idleIdx]=free
       }
@@ -194,7 +206,7 @@ export function formation(scene,assets,options=null){
     view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     proxies.begin()
     const players=state.players
-    const budget=RIG_BUDGET[quality]??18
+    const budget=coarseMobile?Math.min(10,RIG_BUDGET[quality]??18):(RIG_BUDGET[quality]??18)
     candidates.length=0
     for(let i=0;i<players.length;i++){
       const p=players[i]
@@ -210,6 +222,12 @@ export function formation(scene,assets,options=null){
       if(!visible&&!hero){
         const existing=bySeat.get(i)
         if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
+        continue
+      }
+      if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
+        const existing=bySeat.get(i)
+        if(existing)releaseRig(existing)
+        proxies.push(p,p.team!==me.team)
         continue
       }
       const locked=p.id===me.target
@@ -246,7 +264,7 @@ export function formation(scene,assets,options=null){
   }
   function prepare(){
     for(const enemy of [false,false,true]){
-      const m=pilot(assets[0],enemy)
+      const m=pilot(assets[0],enemy,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)

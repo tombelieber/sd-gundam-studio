@@ -9,6 +9,7 @@ import { fallingSurvey } from './survey-fall.mjs'
 import { limitDistrictDraw } from './survey-range.mjs'
 
 const REACH = [0, 42, 118]
+const MOBILE_BASE_REACH = [0, 60, 140]
 const byDistance = (a, b) => a.distance - b.distance || a.score - b.score
 const byScore = (a, b) => a.score - b.score
 
@@ -168,10 +169,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     }
   }
 
-  // Two simultaneous base requests. Reconsider which district to fetch next
-  // as the pilot moves. One extra request can sharpen an already visible area.
+  // On desktop, start two simultaneous base requests immediately. On coarseMobile,
+  // defer base downloads until update() sees a district within mobile base reach
+  // so small-map deck matches keep the lightweight skyline & save ~25 MB heap + ~470K tris.
   const startup = districts.filter((item) => !item.region.flightOnly)
-  const queue = startup.slice()
+  const queue = coarseMobile ? [] : startup.slice()
   const results = new Array(queue.length)
   async function populate() {
     while (queue.length && !lifecycle.signal.aborted) {
@@ -180,7 +182,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       results[startup.indexOf(item)] = await install(item,'base',lifecycle.signal)
     }
   }
-  const ready = Promise.all([populate(),populate()]).then(() => results)
+  const ready = coarseMobile
+    ? Promise.resolve([])
+    : Promise.all([populate(),populate()]).then(() => results)
 
   function flightDistrict(item, region, distance, pilot, eye) {
     // Clear stale peak marker before switching or leaving flight sessions
@@ -255,7 +259,8 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix)
     }
-    let next = null, worst = null, count = 0
+    const baseReach = coarseMobile ? (MOBILE_BASE_REACH[quality] ?? 0) : Infinity
+    let next = null, worst = null, count = 0, nextBase = null
     for (let i = 0; i < districts.length; ++i) {
       const item = districts[i]
       const distance = item.box.distanceToPoint(camera.position)
@@ -263,7 +268,25 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.distance = distance
       item.score = distance + (visible ? 0 : 180)
       if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot, camera.position)) continue
-      if (!item.base) continue
+      if (!item.base) {
+        if (coarseMobile && !item.region.flightOnly && !item.fetching && !item.failed && distance < baseReach &&
+            (!nextBase || item.score < nextBase.score)) nextBase = item
+        continue
+      }
+      if (coarseMobile && !item.region.flightOnly && distance >= baseReach + 75) {
+        item.baseHold = (item.baseHold || 0) + dt
+        if (item.baseHold > 5) {
+          if (item.detail) evict(item)
+          destroy(item.base)
+          item.base = null
+          item.baseReady = false
+          item.baseHold = 0
+          onReady?.(item.region.id, false)
+          continue
+        }
+      } else {
+        item.baseHold = 0
+      }
       // The nearest surviving glass can reject far districts. Use the
       // distance to the lot, independent of the atlas download order.
       item.base.renderOrder=-1-1/(1+distance)
@@ -278,6 +301,13 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         }
       } else if (!item.degraded && item.entry.detail && item.score < reach &&
           (!next || item.score < next.score)) next = item
+    }
+    if (nextBase && !nextBase.fetching) {
+      const controller = new AbortController()
+      nextBase.fetching = controller
+      install(nextBase, 'base', controller.signal)
+        .then(id => { if (!id && !controller.signal.aborted) nextBase.failed = true })
+        .finally(() => { if (nextBase.fetching === controller) nextBase.fetching = null })
     }
     if (!next || pending) return
     if (count >= quality) {

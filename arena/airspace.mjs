@@ -1,5 +1,5 @@
 import { createDrsController, createGpuPacer } from './gpu-pacer.mjs'
-import { downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery } from './texture-memory.mjs'
+import { applyMobileSceneLod, downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery, releaseStaticSceneCpuMemory } from './texture-memory.mjs'
 import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
 import { createRenderer } from './webgl-context.mjs'
@@ -103,7 +103,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   renderer.toneMappingExposure=1.05
   renderer.info.autoReset=false
   const pacer=createGpuPacer(renderer,profiler)
-  const drs=createDrsController({coarseMobile,maxTargetHz:120})
+  const maxTargetHz=Number.isFinite(options?.maxTargetHz)&&options.maxTargetHz>0?options.maxTargetHz:240
+  const drs=createDrsController({coarseMobile,maxTargetHz})
   const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
   onStage?.('assets')
@@ -210,7 +211,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
   let q=2,mode='auto',clock=0,inMenu=false
   const budgetState={mode,q,slow:0}
-  let width=0,height=0,pixel=0,basePixel=0,cachedW=initialWidth,cachedH=initialHeight,cachedDpr=devicePixelRatio||1
+  let width=0,height=0,pixel=0,basePixel=0,cachedW=initialWidth,cachedH=initialHeight,cachedDpr=devicePixelRatio||1,staticBuffersReleased=false
   function applyBufferSize(forceOptics=false){
     const w=cachedW,h=cachedH
     const {limit,ratio:maxRatio}=pixelBudget(q,coarseMobile)
@@ -253,6 +254,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     drs.reset()
     emission.setQuality?.(q,coarseMobile)
     for(let i=0;i<qualityTargets.length;++i)qualityTargets[i].setQuality?.(q)
+    if(coarseMobile)applyMobileSceneLod(scene,coarseMobile,q)
     resize()
   }
   function quality(k){
@@ -488,6 +490,24 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
     }
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
+    const extraWarmMeshes=[]
+    if(coarseMobile){
+      if(models[0]?.lod?.[0])models[0].lod[0].setIndex(null)
+      if(seated?.mesh){
+        for(const lvl of [2,3]){
+          const g=models[0]?.lod?.[lvl]
+          if(!g)continue
+          if(!g.boundingSphere)try{g.computeBoundingSphere()}catch{}
+          const m=new T.SkinnedMesh(g,seated.mesh.material)
+          m.bind(seated.mesh.skeleton)
+          m.frustumCulled=false
+          scene.add(m)
+          extraWarmMeshes.push(m)
+        }
+      }
+      releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:q<=1})
+      staticBuffersReleased=true
+    }
     const restoreWarmVfx=pushWarmVfx()
     try{
       if(coarseMobile||lowGpu){
@@ -495,7 +515,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       }else{
         pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
       }
-    }finally{restoreWarmVfx()}
+    }finally{
+      for(let i=0;i<extraWarmMeshes.length;i++)extraWarmMeshes[i].removeFromParent()
+      restoreWarmVfx()
+    }
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
@@ -542,6 +565,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     return linking
   }
   function recoverContext(){
+    if(staticBuffersReleased)return false
     width=0;height=0;pixel=0;basePixel=0
     drs.reset()
     optics.recover?.()
@@ -594,6 +618,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
+    get drsMaxTargetHz(){return drs.maxTargetHz},setMaxTargetHz(hz){return drs.setMaxTargetHz(hz)},
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
     get showcasing(){return flight.showcasing},
     get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,setScopeZoom:flight.setScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
