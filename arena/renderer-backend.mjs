@@ -180,6 +180,9 @@ export async function createArenaRenderer(canvas, opts = {}) {
         const runtime = opts.tslRuntime || await ensureTslRuntime()
         state.cachedRuntime = runtime
         const { WebGPU, TSL, bloom } = runtime
+        if (WebGPU?.Node && typeof opts.search === 'string' && opts.search.includes('tsldebug=1')) {
+          WebGPU.Node.captureStackTrace = true
+        }
         const RendererCtor = opts.webgpuRenderer || WebGPU.WebGPURenderer
         // TBDR mobile GPUs stay sharper and cooler with DRS + no heavy desktop MSAA.
         const useAA = !(coarseMobile || lowGpu) && preferred.antialias !== false

@@ -260,6 +260,8 @@ export function upgradeGeometryForWebGPU(geometry) {
   const TSLrt = getTslRuntime()
   if (!TSLrt) return geometry
   const attrs = geometry.attributes
+  const toInterleave = []
+  let vertexCount = 0
   for (const name of Object.keys(attrs)) {
     const attr = attrs[name]
     if (!attr) continue
@@ -271,41 +273,105 @@ export function upgradeGeometryForWebGPU(geometry) {
     const is16Bit = srcArr instanceof Uint16Array || srcArr instanceof Int16Array
     const needsPromote = (is8Bit && (itemSize === 1 || itemSize === 3)) || (is16Bit && itemSize === 3)
     if (!needsPromote) continue
-    const count = attr.count
-    const out = new Float32Array(count * itemSize)
-    const norm = !!attr.normalized
-    const inv = !norm ? 1
-      : srcArr instanceof Uint8Array ? 1 / 255
-        : srcArr instanceof Int8Array ? 1 / 127
-          : srcArr instanceof Uint16Array ? 1 / 65535
-            : 1 / 32767
-    const clampMin = (norm && (srcArr instanceof Int8Array || srcArr instanceof Int16Array)) ? -1 : -Infinity
-    if (isInterleaved) {
-      const stride = attr.data.stride
-      const offset = attr.offset
-      for (let i = 0; i < count; i++) {
-        const baseIn = i * stride + offset
-        const baseOut = i * itemSize
-        for (let k = 0; k < itemSize; k++) {
-          const v = srcArr[baseIn + k] * inv
-          out[baseOut + k] = v < clampMin ? clampMin : v
-        }
-      }
-    } else {
+    if (attr.isInstancedBufferAttribute) {
+      const count = attr.count
+      const out = new Float32Array(count * itemSize)
+      const norm = !!attr.normalized
+      const inv = !norm ? 1
+        : srcArr instanceof Uint8Array ? 1 / 255
+          : srcArr instanceof Int8Array ? 1 / 127
+            : srcArr instanceof Uint16Array ? 1 / 65535
+              : 1 / 32767
+      const clampMin = (norm && (srcArr instanceof Int8Array || srcArr instanceof Int16Array)) ? -1 : -Infinity
       for (let i = 0; i < count * itemSize; i++) {
         const v = srcArr[i] * inv
         out[i] = v < clampMin ? clampMin : v
       }
-    }
-    let next
-    if (attr.isInstancedBufferAttribute) {
-      next = new TSLrt.WebGPU.InstancedBufferAttribute(out, itemSize, false, attr.meshPerAttribute ?? 1)
+      const next = new TSLrt.WebGPU.InstancedBufferAttribute(out, itemSize, false, attr.meshPerAttribute ?? 1)
+      if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
+      next.needsUpdate = true
+      geometry.setAttribute(name, next)
     } else {
-      next = new TSLrt.WebGPU.BufferAttribute(out, itemSize, false)
+      if (!vertexCount) vertexCount = attr.count
+      toInterleave.push({ name, attr, srcArr, isInterleaved, itemSize })
     }
-    if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
-    next.needsUpdate = true
-    geometry.setAttribute(name, next)
+  }
+  if (toInterleave.length > 0 && vertexCount > 0 && toInterleave.every(e => e.attr.count === vertexCount)) {
+    // Pack all promoted non-instanced attributes into ONE interleaved Float32 buffer
+    // so meshes stay well under WebGPU's 8-vertex-buffer-slot limit (e.g. 9 -> 5).
+    let stride = 0
+    for (const entry of toInterleave) {
+      entry.offset = stride
+      stride += entry.itemSize
+    }
+    const packed = new Float32Array(vertexCount * stride)
+    for (const { attr, srcArr, isInterleaved, itemSize, offset } of toInterleave) {
+      const norm = !!attr.normalized
+      const inv = !norm ? 1
+        : srcArr instanceof Uint8Array ? 1 / 255
+          : srcArr instanceof Int8Array ? 1 / 127
+            : srcArr instanceof Uint16Array ? 1 / 65535
+              : 1 / 32767
+      const clampMin = (norm && (srcArr instanceof Int8Array || srcArr instanceof Int16Array)) ? -1 : -Infinity
+      if (isInterleaved) {
+        const srcStride = attr.data.stride
+        const srcOff = attr.offset
+        for (let i = 0; i < vertexCount; i++) {
+          const baseIn = i * srcStride + srcOff
+          const baseOut = i * stride + offset
+          for (let k = 0; k < itemSize; k++) {
+            const v = srcArr[baseIn + k] * inv
+            packed[baseOut + k] = v < clampMin ? clampMin : v
+          }
+        }
+      } else {
+        for (let i = 0; i < vertexCount; i++) {
+          const baseIn = i * itemSize
+          const baseOut = i * stride + offset
+          for (let k = 0; k < itemSize; k++) {
+            const v = srcArr[baseIn + k] * inv
+            packed[baseOut + k] = v < clampMin ? clampMin : v
+          }
+        }
+      }
+    }
+    const inter = new TSLrt.WebGPU.InterleavedBuffer(packed, stride)
+    for (const { name, itemSize, offset } of toInterleave) {
+      geometry.setAttribute(name, new TSLrt.WebGPU.InterleavedBufferAttribute(inter, itemSize, offset, false))
+    }
+  } else {
+    for (const { name, attr, srcArr, isInterleaved, itemSize } of toInterleave) {
+      const count = attr.count
+      const out = new Float32Array(count * itemSize)
+      const norm = !!attr.normalized
+      const inv = !norm ? 1
+        : srcArr instanceof Uint8Array ? 1 / 255
+          : srcArr instanceof Int8Array ? 1 / 127
+            : srcArr instanceof Uint16Array ? 1 / 65535
+              : 1 / 32767
+      const clampMin = (norm && (srcArr instanceof Int8Array || srcArr instanceof Int16Array)) ? -1 : -Infinity
+      if (isInterleaved) {
+        const srcStride = attr.data.stride
+        const srcOff = attr.offset
+        for (let i = 0; i < count; i++) {
+          const baseIn = i * srcStride + srcOff
+          const baseOut = i * itemSize
+          for (let k = 0; k < itemSize; k++) {
+            const v = srcArr[baseIn + k] * inv
+            out[baseOut + k] = v < clampMin ? clampMin : v
+          }
+        }
+      } else {
+        for (let i = 0; i < count * itemSize; i++) {
+          const v = srcArr[i] * inv
+          out[i] = v < clampMin ? clampMin : v
+        }
+      }
+      const next = new TSLrt.WebGPU.BufferAttribute(out, itemSize, false)
+      if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
+      next.needsUpdate = true
+      geometry.setAttribute(name, next)
+    }
   }
   if (!geometry.userData) geometry.userData = {}
   geometry.userData._wgUpgraded = true

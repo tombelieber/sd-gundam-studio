@@ -290,8 +290,8 @@ export function fallingSurvey(scene,light,sources) {
         const rest = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz
         const band = TSL.int(0).toVar()
         TSL.Loop({ start: 1, end: limit, type: 'int', condition: '<' }, ({ i }) => {
-          TSL.If(TSL.float(i).lessThan(uDropCount).and(rest.y.greaterThanEqual(uDropPose.element(i * 4).w)), () => {
-            band.assign(TSL.int(i * 4))
+          TSL.If(TSL.float(i).lessThan(uDropCount).and(rest.y.greaterThanEqual(uDropPose.element(i.mul(4)).w)), () => {
+            band.assign(i.mul(4))
           })
         })
         const target = uDropPose.element(band)
