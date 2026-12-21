@@ -1,6 +1,7 @@
 import { HttpError, readBody, reply } from './auth-scope.mjs'
 import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
+import { callDoWithRetry, DO_RETRY_DELAYS_MS } from './do-retry.mjs'
 
 const KINDS = new Set(['heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
 const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
@@ -109,52 +110,12 @@ export function validateTelemetryReport(body, colo = null) {
   }
 }
 
-const DO_RETRY_DELAYS_MS = [150, 400]
 const DO_ATTEMPT_TIMEOUT_MS = 8000
 
-function isTransientDoError(err) {
-  if (!err || typeof err !== 'object') return false
-  if (err.retryable === true) return true
-  return /network connection lost|durable object|reset|overloaded|timeout/i.test(String(err.message || ''))
-}
-
-async function withTimeout(promise, timeoutMs) {
-  if (!(timeoutMs > 0)) return await promise
-  let timer
-  const timeoutPromise = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      reject(Object.assign(new Error('Durable Object telemetry timeout'), { retryable: true }))
-    }, timeoutMs)
-  })
-  try {
-    return await Promise.race([promise, timeoutPromise])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function callTelemetryWithRetry(
-  env,
-  origin,
-  fn,
-  sleepFn = ms => new Promise(r => setTimeout(r, ms)),
-  delays = DO_RETRY_DELAYS_MS,
-  attemptTimeoutMs = DO_ATTEMPT_TIMEOUT_MS
-) {
-  let lastErr
-  for (let attempt = 0; attempt <= delays.length; attempt++) {
-    try {
-      return await withTimeout(Promise.resolve().then(() => fn(telemetryObject(env, origin))), attemptTimeoutMs)
-    } catch (err) {
-      lastErr = err
-      if (!isTransientDoError(err) || attempt === delays.length) throw err
-      await sleepFn(delays[attempt])
-    }
-  }
-  throw lastErr
-}
-
-export async function telemetryRequest(request, env, options = null) {
+export async function telemetryRequest(request, env, ctxOrOptions = null, maybeOptions = null) {
+  const hasWaitUntil = typeof ctxOrOptions?.waitUntil === 'function'
+  const ctx = hasWaitUntil ? ctxOrOptions : null
+  const options = hasWaitUntil ? maybeOptions : ctxOrOptions
   let path = ''
   try {
     const url = new URL(request.url)
@@ -170,17 +131,33 @@ export async function telemetryRequest(request, env, options = null) {
       if (!sample) throw new HttpError(400)
       const addr = request.headers.get('CF-Connecting-IP') ?? 'local'
       const clientHash = await hash('telemetry:' + site.url.origin + ':' + addr)
-      const sleepFn = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
+      const sleep = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
       const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
       const attemptTimeoutMs = options?.attemptTimeoutMs ?? DO_ATTEMPT_TIMEOUT_MS
-      const result = await callTelemetryWithRetry(
-        env,
-        site.url.origin,
+      const runIngest = () => callDoWithRetry(
+        () => telemetryObject(env, site.url.origin),
         stub => stub.ingestTelemetry(sample, clientHash),
-        sleepFn,
-        delays,
-        attemptTimeoutMs
+        {
+          delays,
+          sleep,
+          attemptTimeoutMs,
+          timeoutMessage: 'Durable Object telemetry timeout'
+        }
       )
+      if (ctx) {
+        ctx.waitUntil(
+          runIngest().catch(error => {
+            console.error({
+              event: 'telemetry_report_failed',
+              path: String(path || '').slice(0, 64),
+              name: String(error?.name || 'Error').slice(0, 48),
+              message: String(error?.message || error).slice(0, 160)
+            })
+          })
+        )
+        return reply({ ok: true, queued: true }, 202)
+      }
+      const result = await runIngest()
       if (!result?.accepted) return reply({ ok: false, error: result?.error || 'rate' }, 429)
       return reply({ ok: true, id: result.event?.id ?? null }, 202)
     }

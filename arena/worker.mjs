@@ -94,7 +94,7 @@ export default {
       else if (url.pathname === '/api/feedback') response = await feedbackRequest(request, env, ctx)
       else if (url.pathname.startsWith('/api/replays/')) response = await replayRequest(request, env)
       else if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
-        response = await telemetryRequest(request, env)
+        response = await telemetryRequest(request, env, ctx)
       } else if (url.pathname === '/battle/rooms') {
         response = await lobbyRoomsRequest(request, env)
       } else if (url.pathname === '/battle/probe') {

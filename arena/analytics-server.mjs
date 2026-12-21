@@ -1,5 +1,6 @@
 import {checkSite, HttpError, readBody, readGuestToken, readToken} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
+import {callDoWithRetry, DO_RETRY_DELAYS_MS} from './do-retry.mjs'
 import {createRateWindow} from './rate-window.mjs'
 
 const ALLOWED_EVENTS = new Set([
@@ -334,28 +335,12 @@ function buildPosthogStandardProps(entryProps, serverCtx, site) {
   return out
 }
 
-const DO_RETRY_DELAYS_MS = [150, 400]
-
-function isTransientDoError(err) {
-  if (!err || typeof err !== 'object') return false
-  if (err.retryable === true) return true
-  return /network connection lost|durable object|reset|overloaded/i.test(String(err.message || ''))
-}
-
-async function recordPlayStatsWithRetry(env, origin, actorHash, tier, events, sleepFn = ms => new Promise(r => setTimeout(r, ms)), delays = DO_RETRY_DELAYS_MS) {
-  let lastErr
-  for (let attempt = 0; attempt <= delays.length; attempt++) {
-    try {
-      const id = env.PILOTS.idFromName('telemetry/' + origin)
-      const stub = env.PILOTS.get(id, {locationHint: 'apac'})
-      return await stub.recordPlayStats(actorHash, tier, events)
-    } catch (err) {
-      lastErr = err
-      if (!isTransientDoError(err) || attempt === delays.length) throw err
-      await sleepFn(delays[attempt])
-    }
-  }
-  throw lastErr
+function recordPlayStatsWithRetry(env, origin, actorHash, tier, events, sleep = ms => new Promise(r => setTimeout(r, ms)), delays = DO_RETRY_DELAYS_MS) {
+  return callDoWithRetry(
+    () => env.PILOTS.get(env.PILOTS.idFromName('telemetry/' + origin), {locationHint: 'apac'}),
+    stub => stub.recordPlayStats(actorHash, tier, events),
+    {delays, sleep}
+  )
 }
 
 export async function handleAnalyticsRequest(request, env, ctx, fetchFn = globalThis.fetch, options = null) {

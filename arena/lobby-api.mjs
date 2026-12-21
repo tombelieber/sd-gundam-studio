@@ -2,13 +2,9 @@ import {checkSite, HttpError, reply} from './auth-scope.mjs'
 import {isPublicRoom} from './network-admission.mjs'
 import {parsePublicShard, preferredRegion, validShard} from './network-regions.mjs'
 import {sandboxLimits} from './world-config.mjs'
+import {callDoWithRetry} from './do-retry.mjs'
 
-function isTransientDoError(err) {
-  if (!err || typeof err !== 'object') return false
-  if (err.retryable === true) return true
-  const msg = String(err.message || '')
-  return /network connection lost|durable object|reset|overloaded/i.test(msg)
-}
+const LOBBY_RETRY_DELAYS_MS = [150, 400]
 
 export function accountsStubForOrigin(env, origin) {
   const ns = env?.PILOTS
@@ -16,18 +12,19 @@ export function accountsStubForOrigin(env, origin) {
   return ns.get(ns.idFromName('accounts/' + origin), {locationHint: 'apac'})
 }
 
-export async function fetchActivePublicRooms(env, origin) {
-  const stub = accountsStubForOrigin(env, origin)
-  if (!stub || typeof stub.listPublicRooms !== 'function') return null
+export async function fetchActivePublicRooms(env, origin, options = null) {
+  if (!env?.PILOTS) return null
   try {
-    return await stub.listPublicRooms()
-  } catch (err) {
-    if (!isTransientDoError(err)) return null
-    try {
-      return await accountsStubForOrigin(env, origin)?.listPublicRooms?.() ?? null
-    } catch {
-      return null
-    }
+    return await callDoWithRetry(
+      () => accountsStubForOrigin(env, origin),
+      stub => (stub && typeof stub.listPublicRooms === 'function' ? stub.listPublicRooms() : null),
+      {
+        delays: options?.retryDelays ?? LOBBY_RETRY_DELAYS_MS,
+        sleep: options?.sleep
+      }
+    )
+  } catch {
+    return null
   }
 }
 
