@@ -33,9 +33,10 @@
       "maxHitches33": 1,
       "maxFrameMs": 45,
       "maxCallsWol": 125,
-      "maxTrianglesWol": 1350000,
+      "maxTrianglesWol": 420000,
       "maxHudMaxMs": 8.0,
-      "maxJsP95Ms": 17.5
+      "maxJsP95Ms": 17.5,
+      "maxHeapMb": 220
     }
   }
 }

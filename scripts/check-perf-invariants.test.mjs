@@ -37,7 +37,16 @@ function makeFixtureRepo() {
 }\n`,
     'arena/atmosphere.mjs': 'renderer.shadowMap.autoUpdate = false\n',
     'arena/model.mjs': 'mesh.userData.reflectionGeometry = asset.lod[2]; mesh.onBeforeShadow = () => {}; mesh.onAfterShadow = () => {}\n',
-    'arena/airspace.mjs': "renderer.debug.checkShaderErrors = false; createDrsController({ maxTargetHz: 120 }); optics.setRenderScale(1); const W=['Combat fragments','Masonry dust','Rubble mounds']; obj.name?.startsWith('Falling ')\n",
+    'arena/airspace.mjs': "renderer.debug.checkShaderErrors = false; resolveRendererOptions({ coarseMobile, lowGpu }); createDrsController({ coarseMobile, maxTargetHz }); optics.setRenderScale(1); const W=['Combat fragments','Masonry dust','Rubble mounds']; obj.name?.startsWith('Falling ')\n",
+    'arena/gpu-pacer.mjs': 'export const HZ = [60, 90, 120, 144, 165, 240]; export function createDrsController() { return { setMaxTargetHz() {} } }\n',
+    'arena/webgl-context.mjs': 'export function resolveRendererOptions() { return { desynchronized: true } }\n',
+    'arena/whats-new.mjs': "export async function open() { return import('./release-notes.mjs') }\n",
+    'arena/release-notes-meta.mjs': "export const LATEST_RELEASE_ID = 'v1'\n",
+    'arena/locale-translate.mjs': "import { getLoadedDict } from './locale-loader.mjs'; export function translate() { return getLoadedDict() }\n",
+    'arena/locale-loader.mjs': "export function loadLocale(c) { return c === 'ja' ? import('./locale-dict-ja.mjs') : null }\n",
+    'arena/city-data-codec.mjs': 'export function decodeCity() { return viewTypedArray() }\n',
+    'arena/pack.mjs': "import { packCityData } from './city-data-pack.mjs'; export const cfg = { splitting: true, packCityData }\n",
+    'arena/net.mjs': 'export function connect({ binary }) { const useBinary = binary !== false; const serverHz = 60; return { useBinary, serverHz } }\n',
     'arena/lens.mjs': 'export function setRenderScale(next) { return next }\n',
     'arena/network-binary-ow.mjs': 'export function encodeOpenWorldFrame({ slices }) { return slices.length }\n',
     'arena/world-interest.mjs': 'export function broadcast(players) { return prepareC2State(players) }\n',
@@ -46,14 +55,14 @@ function makeFixtureRepo() {
 Object.defineProperty(pod, 'cycleTracker', { value: c, enumerable: false })
 surfaceContact(state, _prev, _end, now, obs)\n`,
     'arena/locale-dict-zh.mjs': "export const ZH = { 'Play': '開始', 'Exit': '離開' }\n",
-    'arena/fx-flight.mjs': 'mesh.setColorAt(0, color)\n',
+    'arena/fx-flight.mjs': 'const SHIELD_CAP = 24, MAX_REMOTE_JETS = 12, MAX_SEATS = 100; mesh.setColorAt(0, color)\n',
     'arena/roads-fleet.mjs': 'batch.setColorAt(0, new Color())\n',
     'arena/roads-coat.mjs': 'batch.setColorAt(0, new Color())\n',
     'arena/shore-crown.mjs': 'near.setColorAt(0, new Color())\n',
     'arena/mooring.mjs': 'm.setColorAt(0, new Color())\n',
     'arena/boats.mjs': 'mesh.setColorAt(i, WHITE)\n',
     'arena/contact.mjs': 'patches.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
-    'arena/formation.mjs': 'mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
+    'arena/formation.mjs': 'const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
     'arena/weapon-blend.mjs': 'let bodyWorldReady = false; const ensureBodyWorld = () => { bodyWorldReady = true }\n',
   }
   for (const [rel, content] of Object.entries(files)) {
@@ -65,7 +74,7 @@ surfaceContact(state, _prev, _end, now, obs)\n`,
 test('live repository passes all static performance & historical invariants', () => {
   const res = runPerfInvariantChecks(REPO_ROOT)
   assert.equal(res.ok, true, JSON.stringify(res.failures, null, 2))
-  assert.ok(res.checks.length >= 11)
+  assert.ok(res.checks.length >= 19)
 })
 
 test('stripJsComments preserves strings while removing line and block comments', () => {
@@ -130,7 +139,18 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'locale-no-duplicate-keys'))
     fs.writeFileSync(path.join(dir, 'arena/locale-dict-zh.mjs'), "export const ZH = { 'A': '1' }\n")
 
-    // 6. Staged public-repo hygiene catches node_modules & private user paths
+    // 6. Phase 1-4 static invariants fail closed
+    fs.writeFileSync(path.join(dir, 'arena/whats-new.mjs'), "import { RELEASE_NOTES } from './release-notes.mjs'\n")
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'lazy-release-notes-import'))
+    fs.writeFileSync(path.join(dir, 'arena/whats-new.mjs'), "export async function open() { return import('./release-notes.mjs') }\n")
+
+    fs.writeFileSync(path.join(dir, 'arena/net.mjs'), 'export function connect() { const useBinary = false; const serverHz = 30; return { useBinary, serverHz } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'arena-60hz-binary-default'))
+    fs.writeFileSync(path.join(dir, 'arena/net.mjs'), 'export function connect({ binary }) { const useBinary = binary !== false; const serverHz = 60; return { useBinary, serverHz } }\n')
+
+    // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'
     fs.writeFileSync(path.join(dir, 'arena/leak.mjs'), `export const p = '${leakPath}'\n`)
     res = runPerfInvariantChecks(dir, { checkStaged: true, stagedFiles: ['node_modules/foo/bar.js', 'arena/leak.mjs'] })

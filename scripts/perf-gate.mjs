@@ -42,6 +42,7 @@ const BUDGET_CHECKS = [
   ['maxTrianglesWol', 'trianglesWol', 'max', 'WOL triangles'],
   ['maxHudMaxMs', 'hudMaxMs', 'max', 'HUD max ms'],
   ['maxJsP95Ms', 'jsP95Ms', 'max', 'JS p95 ms'],
+  ['maxHeapMb', 'postGcHeapMb', 'max', 'post-GC JS heap MB'],
 ]
 
 const COLD_LOAD_CHECKS = [
@@ -625,6 +626,14 @@ async function runDesktopExplore(chrome, playUrl) {
     const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
     await sleep(800)
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    // Trigger GC strictly AFTER timed window completes to measure live retained heap.
+    let postGcHeapMb = finalRep?.heapMb ?? null
+    try {
+      await page.send('HeapProfiler.enable')
+      await page.send('HeapProfiler.collectGarbage')
+      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
+      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+    } catch {}
 
     return {
       frames: finalRep.frames,
@@ -637,6 +646,7 @@ async function runDesktopExplore(chrome, playUrl) {
       jsP95Ms: finalRep?.js?.p95 ?? 0,
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
+      postGcHeapMb,
       verdict: finalRep?.verdict ?? 'unknown',
       worst: (finalRep?.worst || []).slice(0, 3),
     }
@@ -656,6 +666,14 @@ async function runMobileDrill4x(chrome, playUrl) {
     const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
     await sleep(1000)
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    // Trigger GC strictly AFTER timed window completes to measure live retained heap.
+    let postGcHeapMb = finalRep?.heapMb ?? null
+    try {
+      await page.send('HeapProfiler.enable')
+      await page.send('HeapProfiler.collectGarbage')
+      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
+      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+    } catch {}
 
     return {
       frames: finalRep.frames,
@@ -668,6 +686,7 @@ async function runMobileDrill4x(chrome, playUrl) {
       jsP95Ms: finalRep?.js?.p95 ?? 0,
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
+      postGcHeapMb,
       verdict: finalRep?.verdict ?? 'unknown',
       worst: (finalRep?.worst || []).slice(0, 3),
     }

@@ -83,7 +83,7 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   // 2. WebGL2 context-loss recovery & degraded-GPU / zero-recompile guards
   assert.ok(main.includes('webglcontextlost')&&main.includes('webglcontextrestored'),'main.mjs must handle webglcontextrestored')
   assert.ok(main.includes('recoverContext?.()')&&airspace.includes('recoverContext'),'airspace.mjs/main.mjs must rebuild targets on context restore')
-  assert.ok(/\{\s*renderer\s*,\s*degraded\s*\}\s*=\s*createRenderer/.test(airspace),'airspace.mjs must honor degraded WebGL2 flag')
+  assert.ok(/\{\s*renderer\s*,\s*degraded(?:\s*,\s*desynchronized)?\s*\}\s*=\s*createRenderer/.test(airspace),'airspace.mjs must honor degraded WebGL2 flag')
   assert.ok(airspace.includes('keepHdrOnDrop:true')||airspace.includes('keepHdrOnDrop: true'),'airspace.mjs must keep HDR target on q:1->0 drop')
 
   // 3. Passkey passthrough, pre-options capability, & Worker await guards
@@ -106,8 +106,9 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   assert.ok(telemetryClient.includes('rep.total.p95 <= 25'),'telemetry-client.mjs fallback must use 25ms smooth p95 threshold')
   assert.ok(water.includes('coarseMobile')&&water.includes('<= 1'),'water.mjs must gate planar mirror on coarseMobile q<=1')
   assert.ok(districts.includes('coarseMobile')&&districts.includes('<= 1'),'survey-districts.mjs must gate 4K detail atlas on coarseMobile q<=1')
-  assert.ok(airspace.includes('warmBootAsync')&&airspace.includes('coarseMobile||lowGpu')&&airspace.includes('antialias:false'),'airspace.mjs must drop mobile MSAA backbuffer and pace shader warmup')
-  assert.ok(airspace.includes("powerPreference:'default',desynchronized:false"),'airspace.mjs must force default powerPreference and disable desynchronized on mobile/low-GPU')
+  const webglContext=read('arena/webgl-context.mjs')
+  assert.ok(airspace.includes('warmBootAsync')&&airspace.includes('resolveRendererOptions({coarseMobile,lowGpu})')&&webglContext.includes('antialias:false'),'airspace.mjs must drop mobile MSAA backbuffer and pace shader warmup')
+  assert.ok(webglContext.includes("powerPreference:'default',desynchronized:false"),'webgl-context.mjs must force default powerPreference and disable desynchronized on mobile/low-GPU')
   assert.ok(airspace.includes('Stage A')&&airspace.includes('Stage B')&&airspace.includes('rig0Url'),'airspace.mjs must stage rig0 loading before optional terrain orthophotos')
   const preparePrograms=read('arena/prepare-programs.mjs')
   assert.equal((preparePrograms.match(/isContextLost\?\.\(\)/g)||[]).length>=3,true,'prepare-programs.mjs must guard lost WebGL contexts on entry, per batch, and per program')

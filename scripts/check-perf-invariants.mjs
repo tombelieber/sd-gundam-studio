@@ -387,7 +387,7 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 5. 120 Hz DRS + checkShaderErrors=false + lens setRenderScale
+  // 5. Multi-Hz DRS (60-240 Hz) + checkShaderErrors=false + lens setRenderScale
   {
     const errs = []
     const airSrc = readRel(absRoot, 'arena/airspace.mjs')
@@ -397,11 +397,27 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       if (!/renderer\s*\.\s*debug\s*\.\s*checkShaderErrors\s*=\s*false\b/.test(stripped)) {
         errs.push('arena/airspace.mjs missing renderer.debug.checkShaderErrors = false')
       }
-      if (!/maxTargetHz\s*:\s*120\b/.test(stripped)) {
-        errs.push('arena/airspace.mjs missing DRS maxTargetHz: 120')
+      if (/maxTargetHz\s*:\s*120\b/.test(stripped)) {
+        errs.push('arena/airspace.mjs still hardcodes DRS maxTargetHz: 120')
+      }
+      if (!/createDrsController\s*\(\s*\{[^}]*\bmaxTargetHz\b/.test(stripped)) {
+        errs.push('arena/airspace.mjs missing dynamic DRS maxTargetHz wiring')
       }
       if (!/setRenderScale\b/.test(stripped)) {
         errs.push('arena/airspace.mjs missing optics.setRenderScale() wiring')
+      }
+    }
+    const pacerSrc = readRel(absRoot, 'arena/gpu-pacer.mjs')
+    if (pacerSrc == null) errs.push('arena/gpu-pacer.mjs missing')
+    else {
+      const stripped = stripJsComments(pacerSrc)
+      for (const hz of [60, 90, 120, 144, 165, 240]) {
+        if (!new RegExp(`\\b${hz}\\b`).test(stripped)) {
+          errs.push(`arena/gpu-pacer.mjs missing ${hz} Hz DRS bucket`)
+        }
+      }
+      if (!/\bsetMaxTargetHz\s*\(/.test(stripped)) {
+        errs.push('arena/gpu-pacer.mjs missing setMaxTargetHz()')
       }
     }
     const lensSrc = readRel(absRoot, 'arena/lens.mjs')
@@ -410,9 +426,9 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       errs.push('arena/lens.mjs missing function setRenderScale()')
     }
     record(
-      'drs-120hz-and-shader-error-off',
+      'drs-multi-hz-and-shader-error-off',
       errs.length === 0,
-      errs.length ? errs.join('; ') : 'checkShaderErrors=false + DRS 120 Hz + lens setRenderScale intact',
+      errs.length ? errs.join('; ') : 'checkShaderErrors=false + DRS 60-240 Hz + setMaxTargetHz + lens setRenderScale intact',
     )
   }
 
@@ -569,7 +585,153 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 12. Staged public-repo hygiene (pre-commit only)
+  // 14. Lazy release-notes import (keep 411 KB out of /play startup JS)
+  {
+    const errs = []
+    const wnSrc = readRel(absRoot, 'arena/whats-new.mjs')
+    if (wnSrc == null) errs.push('arena/whats-new.mjs missing')
+    else {
+      const stripped = stripJsComments(wnSrc)
+      if (/from\s+['"]\.\/release-notes\.mjs['"]/.test(stripped)) {
+        errs.push('arena/whats-new.mjs must not statically import release-notes.mjs')
+      }
+      if (!/import\s*\(\s*['"]\.\/release-notes\.mjs['"]\s*\)/.test(stripped)) {
+        errs.push('arena/whats-new.mjs must dynamically import release-notes.mjs')
+      }
+    }
+    if (readRel(absRoot, 'arena/release-notes-meta.mjs') == null) {
+      errs.push('arena/release-notes-meta.mjs missing')
+    }
+    record(
+      'lazy-release-notes-import',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'whats-new.mjs lazy-loads release-notes.mjs with release-notes-meta.mjs',
+    )
+  }
+
+  // 15. Lazy locale dictionary loading (avoid eager bundling of all 7 locales)
+  {
+    const errs = []
+    const trSrc = readRel(absRoot, 'arena/locale-translate.mjs')
+    const loaderSrc = readRel(absRoot, 'arena/locale-loader.mjs')
+    if (trSrc == null) errs.push('arena/locale-translate.mjs missing')
+    else if (/from\s+['"]\.\/locale-dict-/.test(stripJsComments(trSrc))) {
+      errs.push('arena/locale-translate.mjs must not statically import locale-dict-*.mjs')
+    }
+    if (loaderSrc == null) errs.push('arena/locale-loader.mjs missing')
+    else if (!/import\s*\(\s*['"]\.\/locale-dict-/.test(stripJsComments(loaderSrc))) {
+      errs.push('arena/locale-loader.mjs must dynamically import locale-dict-*.mjs')
+    }
+    record(
+      'lazy-locale-dict-import',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'locale-translate.mjs delegates to dynamic locale-loader.mjs',
+    )
+  }
+
+  // 16. Binary city data codec with zero-copy viewTypedArray & ESM splitting
+  {
+    const errs = []
+    const codecSrc = readRel(absRoot, 'arena/city-data-codec.mjs')
+    const packSrc = readRel(absRoot, 'arena/pack.mjs')
+    if (codecSrc == null) errs.push('arena/city-data-codec.mjs missing')
+    else if (!/\bviewTypedArray\b/.test(stripJsComments(codecSrc))) {
+      errs.push('arena/city-data-codec.mjs must use zero-copy viewTypedArray()')
+    }
+    if (packSrc == null) errs.push('arena/pack.mjs missing')
+    else {
+      const stripped = stripJsComments(packSrc)
+      if (!/\bsplitting\s*:\s*true\b/.test(stripped)) {
+        errs.push('arena/pack.mjs must enable esbuild splitting: true')
+      }
+      if (!/\bcity-data-pack\.mjs\b/.test(stripped)) {
+        errs.push('arena/pack.mjs must invoke city-data-pack.mjs')
+      }
+    }
+    record(
+      'city-data-binary-codec',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'city-data-codec uses viewTypedArray + pack.mjs splits ESM & packs city .bin',
+    )
+  }
+
+  // 17. Desktop desynchronized feature-gating helper
+  {
+    const errs = []
+    const ctxSrc = readRel(absRoot, 'arena/webgl-context.mjs')
+    if (ctxSrc == null) errs.push('arena/webgl-context.mjs missing')
+    else {
+      const stripped = stripJsComments(ctxSrc)
+      if (!/\bresolveRendererOptions\b/.test(stripped) || !/\bdesynchronized\b/.test(stripped)) {
+        errs.push('arena/webgl-context.mjs missing resolveRendererOptions() desynchronized gating')
+      }
+    }
+    const airSrc = readRel(absRoot, 'arena/airspace.mjs')
+    if (airSrc == null || !/\bresolveRendererOptions\b/.test(stripJsComments(airSrc))) {
+      errs.push('arena/airspace.mjs must select renderer options via resolveRendererOptions()')
+    }
+    record(
+      'webgl-desync-helper',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'webgl-context.mjs gates desktop desynchronized cleanly',
+    )
+  }
+
+  // 18. Full 60 Hz binary transport parity default in Arena + Open World
+  {
+    const errs = []
+    const netSrc = readRel(absRoot, 'arena/net.mjs')
+    if (netSrc == null) errs.push('arena/net.mjs missing')
+    else {
+      const stripped = stripJsComments(netSrc)
+      if (!/\buseBinary\s*=\s*binary\s*!==\s*false\b/.test(stripped)) {
+        errs.push('arena/net.mjs must default useBinary to binary !== false across all modes')
+      }
+      if (!/\bserverHz\s*=\s*60\b/.test(stripped)) {
+        errs.push('arena/net.mjs must default serverHz = 60 across all modes')
+      }
+    }
+    record(
+      'arena-60hz-binary-default',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'net.mjs defaults all modes to 60 Hz binary transport',
+    )
+  }
+
+  // 19. 100-pilot combat stress caps (bounded rig pool, proxy instancing, VFX pre-alloc)
+  {
+    const errs = []
+    const formSrc = readRel(absRoot, 'arena/formation.mjs')
+    if (formSrc == null) errs.push('arena/formation.mjs missing')
+    else {
+      const stripped = stripJsComments(formSrc)
+      const capMatch = stripped.match(/\bPROXY_CAP\s*=\s*(\d+)/)
+      if (!capMatch || Number(capMatch[1]) < 100) {
+        errs.push('arena/formation.mjs must keep PROXY_CAP >= 100')
+      }
+      const rigMatch = stripped.match(/\bRIG_BUDGET\s*=\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/)
+      if (!rigMatch || Math.max(Number(rigMatch[1]), Number(rigMatch[2]), Number(rigMatch[3])) > 24) {
+        errs.push('arena/formation.mjs must bound RIG_BUDGET <= 24')
+      }
+    }
+    const fxSrc = readRel(absRoot, 'arena/fx-flight.mjs')
+    if (fxSrc == null) errs.push('arena/fx-flight.mjs missing')
+    else {
+      const stripped = stripJsComments(fxSrc)
+      for (const sym of ['SHIELD_CAP', 'MAX_REMOTE_JETS', 'MAX_SEATS']) {
+        if (!new RegExp(`\\b${sym}\\b`).test(stripped)) {
+          errs.push(`arena/fx-flight.mjs missing bounded cap ${sym}`)
+        }
+      }
+    }
+    record(
+      'stress-100-pilot-caps',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'PROXY_CAP>=100, RIG_BUDGET<=24, and fx-flight caps intact',
+    )
+  }
+
+  // 20. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

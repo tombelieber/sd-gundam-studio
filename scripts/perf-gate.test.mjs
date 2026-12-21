@@ -39,9 +39,10 @@ const GOOD_METRICS = {
     hitches33: 0,
     freezes120: 0,
     callsWol: 100,
-    trianglesWol: 1120000,
+    trianglesWol: 355000,
     hudMaxMs: 2.4,
     jsP95Ms: 11.2,
+    postGcHeapMb: 178,
   },
 }
 
@@ -58,6 +59,8 @@ test('evaluateBudgets fails closed on freezes, shader compile deltas, draw call 
   bad.desktopDrill.programsDelta = 2
   bad.desktopExplore.callsWol = 190
   bad.mobileDrill4x.hudMaxMs = 9.2
+  bad.mobileDrill4x.trianglesWol = 980000
+  bad.mobileDrill4x.postGcHeapMb = 320
   bad.mobileDrill4x.frames = 0
 
   const res = evaluateBudgets(BUDGETS, bad, ['[desktopDrill] exception: Boom'])
@@ -69,6 +72,8 @@ test('evaluateBudgets fails closed on freezes, shader compile deltas, draw call 
   assert.ok(res.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'programsDelta'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopExplore' && f.metric === 'callsWol'))
   assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'hudMaxMs'))
+  assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'trianglesWol'))
+  assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'postGcHeapMb'))
   assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'frames'))
 })
 
