@@ -523,17 +523,17 @@ test('createTelemetryClient emits cause smooth and empty tag for p95 25ms smooth
   assert.equal(posts[1].body.tag, '')
 })
 
-test('telemetryRequest retries transient DO errors twice with backoff and logs exhausted 503', async t => {
+test('telemetryRequest retries transient DO errors three times with backoff and logs exhausted 503', async t => {
   const origin = 'https://sd-gundam-studio.tomtang3.ai'
   const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
   const delaysSeen = []
   let attempts = 0
-  const envFailTwice = {
+  const envFailThrice = {
     PILOTS: {
       idFromName: name => name,
       get() {
         attempts++
-        if (attempts <= 2) return { ingestTelemetry: async () => { throw new Error('Durable Object reset') } }
+        if (attempts <= 3) return { ingestTelemetry: async () => { throw new Error('Durable Object reset') } }
         return telemetryDO
       }
     }
@@ -543,10 +543,10 @@ test('telemetryRequest retries transient DO errors twice with backoff and logs e
     headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.10' },
     body: JSON.stringify(samplePayload())
   })
-  const okRes = await telemetryRequest(req(), envFailTwice, { sleep: async ms => { delaysSeen.push(ms) } })
+  const okRes = await telemetryRequest(req(), envFailThrice, { sleep: async ms => { delaysSeen.push(ms) } })
   assert.equal(okRes.status, 202)
-  assert.equal(attempts, 3)
-  assert.deepEqual(delaysSeen, [150, 400])
+  assert.equal(attempts, 4)
+  assert.deepEqual(delaysSeen, [200, 600, 1200])
 
   const logged = []
   const origErr = console.error
@@ -564,8 +564,76 @@ test('telemetryRequest retries transient DO errors twice with backoff and logs e
   }
   const errRes = await telemetryRequest(req(), envAlwaysFail, { sleep: async () => {} })
   assert.equal(errRes.status, 503)
-  assert.equal(failAttempts, 3)
+  assert.equal(failAttempts, 4)
   assert.ok(logged.some(entry => entry?.event === 'telemetry_report_failed' && /overloaded/.test(entry.message)))
+})
+
+test('telemetryRequest uses ctx.waitUntil for non-blocking edge ingest while still failing closed on invalid input and logging DO outages', async t => {
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
+  const pending = []
+  const ctx = { waitUntil: p => pending.push(p) }
+
+  // Invalid payload fails closed synchronously without scheduling background work
+  const badRes = await telemetryRequest(new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.12' },
+    body: JSON.stringify({ kind: 'invalid' })
+  }), { PILOTS: { idFromName: () => assert.fail('must not touch DO'), get: () => assert.fail('must not touch DO') } }, ctx)
+  assert.equal(badRes.status, 400)
+  assert.equal(pending.length, 0)
+
+  // Valid payload returns 202 queued immediately and retries in background
+  let attempts = 0
+  const delaysSeen = []
+  const envFlaky = {
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        attempts++
+        if (attempts <= 2) return { ingestTelemetry: async () => { throw new Error('Network connection lost.') } }
+        return telemetryDO
+      }
+    }
+  }
+  const okRes = await telemetryRequest(new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.13' },
+    body: JSON.stringify(samplePayload())
+  }), envFlaky, ctx, { sleep: async ms => { delaysSeen.push(ms) } })
+  assert.equal(okRes.status, 202)
+  assert.deepEqual(await okRes.json(), { ok: true, queued: true })
+  assert.equal(pending.length, 1)
+  await Promise.all(pending)
+  assert.equal(attempts, 3)
+  assert.deepEqual(delaysSeen, [200, 600])
+  assert.equal(telemetryDO.queryTelemetry('24h').samples, 1)
+
+  // Exhausted background retries still emit structured console.error loudly
+  const logged = []
+  const origErr = console.error
+  console.error = (...args) => logged.push(args[0])
+  t.after(() => { console.error = origErr })
+  pending.length = 0
+  let failAttempts = 0
+  const envDown = {
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        failAttempts++
+        return { ingestTelemetry: async () => { throw new Error('Network connection lost.') } }
+      }
+    }
+  }
+  const queuedRes = await telemetryRequest(new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.14' },
+    body: JSON.stringify(samplePayload())
+  }), envDown, ctx, { sleep: async () => {} })
+  assert.equal(queuedRes.status, 202)
+  await Promise.all(pending)
+  assert.equal(failAttempts, 4)
+  assert.ok(logged.some(entry => entry?.event === 'telemetry_report_failed' && /Network connection lost/.test(entry.message)))
 })
 
 test('telemetryRequest retries hung DO calls that exceed attemptTimeoutMs', async t => {

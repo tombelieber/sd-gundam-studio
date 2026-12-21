@@ -5,6 +5,7 @@ import {isFollow} from './network-admission.mjs'
 import {ingressColo} from './network-fast.mjs'
 import {sessionTag} from './auth-binding.mjs'
 import {finishGoogleAuth,googleConfigured,startGoogleAuth} from './auth-google.mjs'
+import {callDoWithRetry,DO_RETRY_DELAYS_MS} from './do-retry.mjs'
 
 const codes={invalid:400,expired:401,unverified:403,banned:403,rate:429,unavailable:503,maintenance:503,paused:503}
 const statusPath='/auth/status'
@@ -17,27 +18,15 @@ function accounts(env,site) {
   return ns.get(ns.idFromName('accounts/'+site.url.origin),{locationHint:'apac'})
 }
 
-function isTransientDoError(err) {
-  if (!err || typeof err !== 'object') return false
-  if (err.retryable === true) return true
-  const msg = String(err.message || '')
-  return /network connection lost|durable object|reset|overloaded/i.test(msg)
-}
-
-const DO_RETRY_DELAYS_MS = [150, 400]
-
-async function callAccounts(env,site,fn,delays=DO_RETRY_DELAYS_MS,sleepFn=ms=>new Promise(r=>setTimeout(r,ms))) {
-  let lastErr
-  for (let attempt = 0; attempt <= delays.length; attempt++) {
-    try {
-      return await fn(accounts(env,site))
-    } catch (err) {
-      lastErr = err
-      if (!isTransientDoError(err) || attempt === delays.length) throw err
-      await sleepFn(delays[attempt])
+function callAccounts(env,site,fn,opts) {
+  return callDoWithRetry(
+    ()=>accounts(env,site),
+    fn,
+    {
+      delays:opts?.retryDelays??DO_RETRY_DELAYS_MS,
+      sleep:opts?.sleep
     }
-  }
-  throw lastErr
+  )
 }
 
 export async function authRequest(request,env) {
@@ -145,7 +134,7 @@ export async function authRequest(request,env) {
       const token=readToken(request,site)
       if(!token)return reply({error:'expired'},401)
       const digest=await hash(token)
-      const updated=await accounts(env,site).rename(digest,body.name)
+      const updated=await callAccounts(env,site,db=>db.rename(digest,body.name))
       if(updated.error)return reply({error:updated.error},codes[updated.error]??400)
       return reply(
         {pilot:updated.pilot,expiresAt:updated.expiresAt,
@@ -157,9 +146,14 @@ export async function authRequest(request,env) {
     if(path===logoutPath){
       const token=readToken(request,site)
       const gToken=readGuestToken(request,site)
-      const db=accounts(env,site)
-      if(token)await db.logout(await hash(token))
-      if(gToken)await db.logout(await hash(gToken))
+      if(token){
+        const digest=await hash(token)
+        await callAccounts(env,site,db=>db.logout(digest))
+      }
+      if(gToken){
+        const gDigest=await hash(gToken)
+        await callAccounts(env,site,db=>db.logout(gDigest))
+      }
       return reply({pilot:null},200,[sessionCookie(site,''),guestCookie(site,'')])
     }
     const [,purpose,step]=action
@@ -198,12 +192,14 @@ export async function roomEntry(request,env,shard,opts) {
     // Start the ticket clock before crossing the object boundary. A delayed
     // reply must not make an earlier admission outlive a logout tombstone.
     const issued=Date.now()
-    const db=accounts(env,site)
     if(token){
       const session=await hash(token)
-      const pilot=opts?.followRoom
-        ?await db.admit(session,shard,opts.followRoom)
-        :await db.admit(session,shard)
+      const pilot=await callAccounts(
+        env,
+        site,
+        db=>opts?.followRoom?db.admit(session,shard,opts.followRoom):db.admit(session,shard),
+        opts
+      )
       if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
       if(pilot&&pilot.expiresAt>Date.now()){
         const entry={...pilot,session,issued,shard,origin:site.url.origin,colo:site.local?null:ingressColo(request.cf?.colo),
@@ -219,7 +215,12 @@ export async function roomEntry(request,env,shard,opts) {
       const gToken=readGuestToken(request,site)
       if(gToken){
         const session=await hash(gToken)
-        const pilot=await db.admitGuest?.(session,shard,opts.followRoom)
+        const pilot=await callAccounts(
+          env,
+          site,
+          db=>db.admitGuest?.(session,shard,opts.followRoom),
+          opts
+        )
         if(pilot?.error==='maintenance'||pilot?.error==='paused')return reply({error:pilot.error,message:pilot.message||''},503)
         if(pilot&&pilot.expiresAt>Date.now()){
           const entry={...pilot,guest:true,session,issued,shard,origin:site.url.origin,colo:site.local?null:ingressColo(request.cf?.colo),
@@ -244,16 +245,19 @@ export async function roomEntry(request,env,shard,opts) {
   }
 }
 
-export async function followEntry(request,env,code) {
+export async function followEntry(request,env,code,opts) {
   try{
     const site=checkSite(request,'GET')
     const token=readToken(request,site)
     if(!token)return reply({error:'expired'},401)
     const issued=Date.now()
     const session=await hash(token)
-    const db=accounts(env,site)
-    if(typeof db.admitFollow!=='function')return {error:'expired_follow'}
-    const resolved=await db.admitFollow(session,code)
+    const resolved=await callAccounts(
+      env,
+      site,
+      db=>typeof db.admitFollow==='function'?db.admitFollow(session,code):{error:'expired_follow'},
+      opts
+    )
     if(!resolved)return reply({error:'expired'},401)
     if(resolved.error==='maintenance'||resolved.error==='paused')return reply({error:resolved.error,message:resolved.message||''},503)
     if(resolved.error)return {error:resolved.error}
