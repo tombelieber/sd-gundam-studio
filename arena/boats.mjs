@@ -21,7 +21,83 @@ const SINK_DEPTH = 2.5
 const WHITE = new Color(0xffffff)
 const CHAR_COLOR = new Color(0x161412)
 
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
 function shipPaint(night,flutter) {
+  const rt = tslRt()
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const {
+      Fn, If, vec3, float, cos, dot, floor, fract, length, mix, sin, smoothstep,
+      attribute, positionGeometry, positionView, vertexColor, uniform, varyingProperty,
+    } = TSL
+    const harbourDusk = uniform(night.value)
+    harbourDusk.onRenderUpdate(() => night.value)
+    const harbourFlutter = uniform(flutter.value)
+    harbourFlutter.onRenderUpdate(() => flutter.value)
+    const vLight = varyingProperty('float', 'vShipLamp')
+    const vHullPos = varyingProperty('vec3', 'vShipHullPos')
+    const salt = Fn(([p]) => {
+      const q = fract(p.mul(0.1031)).toVar()
+      q.addAssign(dot(q, q.zyx.add(31.32)))
+      return fract(q.x.add(q.y).mul(q.z))
+    })
+    const material = new WebGPU.MeshStandardNodeMaterial({
+      vertexColors: true, side: DoubleSide, metalness: 0.14, roughness: 0.54,
+    })
+    material.positionNode = Fn(() => {
+      const pos = positionGeometry.toVar()
+      const lamp = attribute('lamp', 'float')
+      vLight.assign(lamp)
+      vHullPos.assign(positionGeometry)
+      If(lamp.lessThan(0.0).and(lamp.greaterThan(-2.5)), () => {
+        pos.x.addAssign(harbourFlutter.mul(sin(positionGeometry.z.mul(7.1).add(positionGeometry.y.mul(3.0))).mul(positionGeometry.x)))
+      })
+      return pos
+    })()
+    material.colorNode = Fn(() => {
+      const col = vertexColor().rgb.toVar()
+      const dist = length(positionView)
+      const detail = float(1.0).sub(smoothstep(9.0, 50.0, dist))
+      const panel = vHullPos.mul(vec3(8.0, 14.0, 7.0))
+      const patina = salt(floor(panel.mul(5.0))).mul(0.12).add(salt(floor(panel.mul(vec3(2.0, 0.42, 2.0)))).mul(0.13))
+      col.mulAssign(mix(0.95, float(0.78).add(patina), detail))
+      If(vLight.lessThan(-3.5), () => {
+        const edge = salt(floor(vHullPos.mul(14.0))).mul(0.14)
+        const damp = float(1.0).sub(smoothstep(-2.67, -1.86, vHullPos.y.add(edge)))
+        const grain = float(0.52).add(salt(floor(vHullPos.mul(58.0))).mul(0.17))
+        col.mulAssign(grain.mul(mix(vec3(1.0), vec3(0.56, 0.65, 0.53), damp)))
+      }).ElseIf(vLight.lessThan(-2.5), () => {
+        const crease = dot(vHullPos, vec3(21.0, 0.0, 29.92))
+        col.mulAssign(float(1.0).sub(detail.mul(0.32).mul(smoothstep(0.44, 0.88, cos(crease)))))
+      }).ElseIf(vLight.lessThan(-0.5).and(vLight.greaterThan(-1.5)), () => {
+        col.mulAssign(float(0.90).add(sin(vHullPos.y.mul(16.0).add(vHullPos.z.mul(4.0))).mul(0.12)))
+      })
+      If(vLight.equal(0.0), () => {
+        col.mulAssign(mix(0.56, 1.0, smoothstep(0.05, 0.4, vHullPos.y)))
+      })
+      return col
+    })()
+    material.roughnessNode = Fn(() => {
+      const r = float(0.54).toVar()
+      If(vLight.greaterThan(0.0).and(vLight.lessThan(1.0)), () => { r.assign(0.2) })
+      If(vLight.lessThan(-3.5), () => { r.assign(mix(0.25, 0.92, smoothstep(-2.78, -2.0, vHullPos.y))) })
+      return r
+    })()
+    material.emissiveNode = Fn(() => {
+      const em = vec3(0.0).toVar()
+      If(vLight.greaterThan(1.0), () => {
+        em.assign(vertexColor().rgb.mul(float(1.0).add(harbourDusk.mul(3.0))))
+      }).ElseIf(vLight.greaterThan(0.0), () => {
+        em.assign(vec3(1.65, 0.81, 0.29).mul(vLight).mul(harbourDusk))
+      }).ElseIf(vLight.lessThan(-0.5).and(vLight.greaterThan(-1.5)), () => {
+        em.assign(vec3(0.09, 0.006, 0.001).add(vec3(0.53, 0.04, 0.008).mul(harbourDusk)))
+      })
+      return em
+    })()
+    material.userData.tslUniforms = { harbourDusk: night, harbourFlutter: flutter }
+    return material
+  }
   const material = new MeshStandardMaterial({
     vertexColors:true, side:DoubleSide, metalness:.14, roughness:.54
   })

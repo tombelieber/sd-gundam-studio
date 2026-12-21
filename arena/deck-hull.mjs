@@ -1,10 +1,53 @@
 import {
-  BoxGeometry, Color, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial,
+  BoxGeometry, Color, DataTexture, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial,
 } from 'three'
+
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
 
 const slate = 0x4c6372, rubber = 0x283840, trim = 0x98acb4, gold = 0xf2ad32
 
 function weatheredSteel(grain, halfWidth, halfDepth) {
+  const rt = tslRt()
+  if (rt) {
+    const { TSL, WebGPU } = rt
+    const {
+      Fn, vec2, vec3, float, abs, floor, fwidth, length, max, mix, mod,
+      positionWorld, sin, smoothstep, texture, vertexColor,
+    } = TSL
+    const fb = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+    fb.needsUpdate = true
+    const hullGrain = texture(grain || fb)
+    const material = new WebGPU.MeshStandardNodeMaterial({ roughness: 0.59, metalness: 0.19 })
+    material.colorNode = Fn(() => {
+      const vHullPos = positionWorld
+      const s = abs(vHullPos.z).greaterThan(halfDepth - 0.2).and(abs(vHullPos.x).lessThan(halfWidth - 0.2))
+        .select(vHullPos.x, vHullPos.z)
+      const depth = vHullPos.y.negate()
+      const p = vec2(s, depth)
+      const aa = max(0.002, length(fwidth(p)).mul(0.4))
+      const steel = hullGrain.sample(p.mul(vec2(0.23, 0.17))).g
+      const drip = hullGrain.sample(p.mul(vec2(0.36, 0.028))).r
+      const rust = smoothstep(0.23, 0.31, drip.add(steel.sub(0.24).mul(0.23))).mul(smoothstep(0.18, 0.43, depth))
+      const repeated = abs(mod(s.add(2.0), 4.0).sub(2.0))
+      const seam = float(1.0).sub(smoothstep(0.014, float(0.015).add(aa), repeated))
+      const hole = length(vec2(repeated.sub(0.094), mod(depth.add(0.17), 0.34).sub(0.17)))
+      const bolt = float(1.0).sub(smoothstep(0.023, float(0.029).add(aa), hole))
+      const collar = float(1.0).sub(smoothstep(0.018, float(0.026).add(aa), abs(hole.sub(0.048))))
+      const plate = sin(floor(s.mul(0.25)).mul(17.0)).mul(0.5).add(0.5)
+      const wear = smoothstep(2.22, 3.0, depth.add(steel.sub(0.19).mul(1.74)))
+      const edge = float(1.0).sub(smoothstep(0.01, 0.12, abs(depth.sub(0.39))))
+      const aaFade = float(1.0).sub(smoothstep(0.025, 0.08, aa))
+      const base = vertexColor().rgb
+        .mul(float(0.44).add(steel.mul(1.68)).add(plate.mul(0.17)))
+      const rusted = mix(base, vec3(0.19, 0.066, 0.027), rust.mul(0.43))
+      const seamed = rusted.mul(float(1.0).sub(seam.mul(0.62).add(bolt.mul(0.82)).mul(aaFade)))
+        .add(vec3(0.13).mul(collar).mul(aaFade))
+        .mul(float(1.0).sub(edge.mul(0.45)))
+      return mix(seamed, vec3(0.023, 0.049, 0.043), wear.mul(0.85))
+    })()
+    material.userData.tslUniforms = { hullGrain: { value: grain } }
+    return material
+  }
   const material = new MeshStandardMaterial({roughness:.59,metalness:.19})
   material.onBeforeCompile = shader => {
     shader.uniforms.hullGrain = { value:grain }
@@ -77,10 +120,13 @@ export function hullParts(group, grain, halfWidth, halfDepth) {
     wall(parts,lights,halfWidth,halfDepth,sign,true)
     wall(parts,lights,halfDepth,halfWidth,sign,false)
   }
+  const rt = tslRt()
   for (const items of [parts,lights]) {
     const material = items===parts
       ? weatheredSteel(grain, halfWidth, halfDepth)
-      : new MeshBasicMaterial({color:new Color(1.75,1.75,1.75)})
+      : (rt
+          ? new rt.WebGPU.MeshBasicNodeMaterial({color:new Color(1.75,1.75,1.75)})
+          : new MeshBasicMaterial({color:new Color(1.75,1.75,1.75)}))
     const batch = new InstancedMesh(new BoxGeometry(),material,items.length)
     const transform = new Matrix4(), tint = new Color()
     items.forEach(([x,y,z,w,h,d,color],index) => {

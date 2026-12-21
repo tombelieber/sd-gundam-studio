@@ -337,15 +337,323 @@ export function batch(scene,name,shape,material,capacity,channels,masked=false){
   return {mesh,upload,dispose,data:buffer.array}
 }
 
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
+  const { TSL, WebGPU } = rt
+  const {
+    Fn, If, Discard, vec2, vec3, vec4, float,
+    abs, asin, atan, clamp, cos, cross, dFdx, dFdy, dot, exp, floor, fract, fwidth,
+    length, max, min, mix, mod, normalize, pow, reflect, sin, smoothstep, sqrt, step,
+    attribute, cameraPosition, cameraViewMatrix, cameraProjectionMatrix,
+    positionGeometry, texture, uniform, varyingProperty,
+  } = TSL
+  const bindU = (holder, fb) => {
+    const n = uniform(holder.value ?? fb)
+    n.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fb))
+    return n
+  }
+  const sun = bindU(uniforms.sun, new T.Vector3(0.76, 0.61, -0.21))
+  const sky = bindU(uniforms.sky, new T.Color(0xb7d1dc))
+  const climate = bindU(uniforms.climate, new T.Vector4(1, 1, 0.001, 0))
+  const reflection = bindU(uniforms.reflection, 0)
+  const fb = new T.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+  fb.needsUpdate = true
+  const panorama = texture(uniforms.panorama?.value || fb)
+  panorama.onRenderUpdate(() => uniforms.panorama?.value || fb)
+
+  const vWorld = varyingProperty('vec3', 'vRubMeshWorld')
+  const vLocal = varyingProperty('vec3', 'vRubMeshLocal')
+  const vGrid = varyingProperty('vec3', 'vRubMeshGrid')
+  const vCourse = varyingProperty('vec2', 'vRubMeshCourse')
+  const vSkin = varyingProperty('vec4', 'vRubMeshSkin')
+
+  const grain = Fn(([pIn]) => {
+    const p = fract(pIn.mul(vec3(0.1031, 0.103, 0.0973))).toVar()
+    p.addAssign(dot(p, p.yxz.add(33.33)))
+    return fract(p.x.add(p.y).mul(p.z))
+  })
+  const compressBay = Fn(([rigidOffset, clearance, localUV, t]) => {
+    const u = clamp(t, 0.0, 1.0)
+    const c = max(clearance, 1e-4)
+    const h = max(rigidOffset.y.add(c), 0.0)
+    const front = float(2.48).mul(c).mul(u).mul(float(1.6).sub(u.mul(float(0.2).add(u.mul(0.4)))))
+    const comp = mix(0.16, 0.06, u)
+    const drop = float(1.0).sub(comp).mul(min(h, front))
+    const cAmt = smoothstep(0.0, c.mul(0.35), front.sub(h))
+    const anchor = smoothstep(0.0, c.mul(0.15), h)
+    const fold = sin(localUV.y.mul(18.85).add(localUV.x.mul(3.14)))
+    const dir = rigidOffset.xz.div(max(length(rigidOffset.xz), c.mul(0.25)))
+    const splay = dir.mul(cAmt.mul(anchor).mul(float(0.045).add(fold.mul(0.035))).mul(c))
+    return vec3(rigidOffset.x.add(splay.x), max(c.negate(), rigidOffset.y.sub(drop)), rigidOffset.z.add(splay.y))
+  })
+  const pane = Fn(([V, N, shine]) => {
+    const r = reflect(V.negate(), N)
+    const horizon = smoothstep(-0.4, 0.56, r.y)
+    const edge = pow(float(1.0).sub(clamp(dot(V, N), 0.0, 1.0)), 3.0)
+    const glass = mix(vec3(0.014, 0.033, 0.061).mul(climate.x), sky.mul(vec3(0.36, 0.62, 1.04)), horizon).toVar()
+    If(reflection.greaterThan(0.0), () => {
+      const puv = vec2(fract(atan(r.z, r.x).mul(0.159155).add(0.808)), float(0.544).add(asin(clamp(r.y, 0.0, 0.995)).mul(0.30)))
+      const clouds = panorama.sample(puv).rgb.mul(vec3(0.71, 0.88, 1.0))
+      glass.assign(mix(glass, clouds, reflection.mul(smoothstep(-0.13, 0.19, r.y))))
+    })
+    const glint = pow(max(0.0, dot(r, sun)), 52.0)
+    return glass.mul(float(0.63).add(vSkin.y.mul(0.57))).add(vec3(0.48, 1.0, 1.18).mul(edge).mul(climate.x)).add(vec3(1.3, 1.21, 0.98).mul(glint).mul(shine).mul(climate.y))
+  })
+  const exposedSlab = Fn(([uv, exterior, light, variant, crush]) => {
+    const px = max(max(fwidth(uv.x), fwidth(uv.y)), 1e-4)
+    const aa = px.mul(0.7)
+    const fade = float(1.0).sub(smoothstep(0.012, 0.048, px))
+    const sd = floor(variant.mul(97.0))
+    const rp = length(uv).mul(16.0)
+    const rf = floor(rp)
+    const a = abs(uv)
+    const jp = vec2(uv.y.mul(14.0).add(uv.x.mul(3.0)), uv.x.mul(14.0).sub(uv.y.mul(3.0)))
+    const jf = floor(jp)
+    const jt = jp.sub(jf)
+    const jx = mix(grain(vec3(jf.x, 1.0, sd)), grain(vec3(jf.x.add(1.0), 1.0, sd)), jt.x)
+    const jy = mix(grain(vec3(jf.y, 2.0, sd)), grain(vec3(jf.y.add(1.0), 2.0, sd)), jt.y)
+    const jr = mix(grain(vec3(rf, 3.0, sd)), grain(vec3(rf.add(1.0), 3.0, sd)), rp.sub(rf))
+    const holeD = a.sub(vec2(0.21, 0.165).add(vec2(jx, jy).sub(0.5).mul(vec2(0.048, 0.038))))
+    const rimD = max(holeD.x, holeD.y).add(jr.sub(0.5).mul(0.012)).toVar()
+    const side = mix(vec2(-1.0), vec2(1.0), step(vec2(0.5), fract(vec2(23.0, 7.0).mul(variant))))
+    const p = uv.mul(side)
+    const flank = p.x.mul(float(0.6).add(variant.mul(0.5))).sub(p.y).add(jy.sub(0.5).mul(0.12))
+    const torn = max(float(0.22).sub(p.x).add(jr.sub(0.5).mul(0.06)), abs(flank).sub(p.x.mul(0.22)).sub(jx.sub(0.5).mul(0.07)))
+    rimD.assign(min(rimD, torn.sub(crush.mul(0.06))))
+    If(exterior.greaterThan(0.5).and(rimD.lessThan(0.0)), () => { Discard() })
+    const res = vec3(0.0).toVar()
+    If(exterior.lessThanEqual(0.5), () => {
+      const wall = smoothstep(0.185, 0.215, a.x).add(smoothstep(0.14, 0.17, a.y))
+      const mid = float(1.0).sub(smoothstep(0.016, float(0.016).add(aa), a.x))
+      const rail = float(1.0).sub(smoothstep(0.008, float(0.008).add(aa), abs(fract(uv.y.mul(12.0).add(0.5)).sub(0.5)).div(12.0)))
+      const guide = float(1.0).sub(smoothstep(0.007, float(0.007).add(aa), abs(a.x.sub(0.095))))
+      const well = clamp(mid.mul(0.9).add(wall.mul(0.7)).add(rail.mul(0.55).add(guide.mul(0.45)).mul(fade)), 0.0, 1.0)
+      res.assign(mix(vec3(0.025, 0.024, 0.026), vec3(0.11, 0.10, 0.095), well).mul(float(1.0).sub(crush.mul(0.28))).mul(light))
+    }).Else(() => {
+      const octRim = max(float(0.50).sub(max(max(a.x, a.y), a.x.add(a.y).mul(0.5952))), 0.0)
+      const colD = abs(a.sub(vec2(0.35, 0.27)))
+      const col = float(1.0).sub(smoothstep(0.028, float(0.028).add(aa), max(colD.x, colD.y)))
+      const colSh = float(1.0).sub(smoothstep(0.032, 0.055, max(abs(a.x.sub(0.362)), abs(a.y.sub(0.282)))))
+      const beam = float(1.0).sub(smoothstep(0.014, float(0.014).add(aa), min(colD.x, colD.y)))
+      const part = float(1.0).sub(smoothstep(0.009, float(0.009).add(aa), min(abs(a.y.sub(0.085)), abs(uv.x.add(variant.sub(0.5).mul(0.12)).sub(0.28)))))
+      const agUv = vec2(uv.x.mul(0.8).sub(uv.y.mul(0.6)), uv.x.mul(0.6).add(uv.y.mul(0.8)))
+      const agg = grain(vec3(floor(agUv.mul(38.0)), sd.add(4.0))).mul(0.6).add(grain(vec3(floor(agUv.mul(19.0)), sd.add(5.0))).mul(0.4)).sub(0.5).mul(fade)
+      const fault = dot(p, vec2(float(1.0).sub(variant.mul(0.45)), float(0.5).add(variant.mul(0.65)))).add(jr.sub(0.5).mul(0.08))
+      const crack = float(1.0).sub(smoothstep(0.002, float(0.008).add(aa), abs(fault))).mul(fade)
+      const bar = float(1.0).sub(smoothstep(0.0, float(0.026).add(aa), min(rimD, octRim))).mul(step(0.42, grain(vec3(floor(uv.x.add(uv.y).mul(34.0)), 6.0, sd)))).mul(fade)
+      const sh = smoothstep(0.0, 0.042, rimD).mul(smoothstep(0.0, 0.036, octRim)).mul(float(1.0).sub(colSh.mul(float(1.0).sub(col)).mul(0.35)))
+      const ch = clamp(jx.mul(0.35).add(jy.mul(0.35)).add(jr.mul(0.3)).sub(0.25).mul(float(0.45).add(crush.mul(0.75))).add(crack.mul(0.35)), 0.0, 1.0)
+      const c = vec3(0.21, 0.19, 0.18).mul(float(0.9).sub(beam.mul(0.35)).add(col.mul(0.31)).sub(part.mul(0.32)).add(agg.mul(0.39)))
+      const c2 = mix(c, vec3(0.075, 0.063, 0.052), clamp(bar.mul(0.85).add(crack.mul(0.86)), 0.0, 1.0))
+      res.assign(mix(c2, vec3(0.055, 0.05, 0.048), ch.mul(0.65)).mul(float(0.45).add(sh.mul(0.55))).mul(light))
+    })
+    return res
+  })
+
+  const material = new WebGPU.MeshBasicNodeMaterial({ side: T.DoubleSide, fog: false })
+  material.vertexNode = Fn(() => {
+    const center = attribute('center', 'vec4')
+    const turn = attribute('turn', 'vec4')
+    const span = attribute('span', 'vec4')
+    const profile = isTower ? attribute('profile', 'vec4') : vec4(0.0)
+    const surface = attribute('surface', 'float')
+    const hide = isTower ? attribute('hide', 'float') : float(0.0)
+    const outClip = vec4(2.0, 2.0, 2.0, 1.0).toVar()
+    vWorld.assign(vec3(0.0))
+    vLocal.assign(vec3(0.0))
+    vGrid.assign(vec3(0.0))
+    vCourse.assign(vec2(0.0))
+    vSkin.assign(vec4(0.0))
+    If(hide.lessThanEqual(0.5), () => {
+      const shape = positionGeometry.toVar()
+      const type = fract(center.w)
+      const course = vec2(0.0).toVar()
+      If(center.w.greaterThan(4.0), () => {
+        const h = mix(profile.y, profile.z, shape.y.add(0.5))
+        course.assign(vec2(profile.x, h))
+        If(profile.x.equal(2.0), () => {
+          const s = float(0.898).sub(clamp(h.sub(0.082).div(0.848), 0.0, 1.0).mul(0.145)).sub(smoothstep(0.93, 1.0, h).mul(0.017))
+          shape.assign(vec3(shape.x.mul(s), shape.y, shape.z.mul(s)))
+        }).ElseIf(profile.x.equal(1.0), () => {
+          const width = float(1.0)
+            .sub(smoothstep(0.337, 0.359, h).mul(0.019)).sub(smoothstep(0.566, 0.588, h).mul(0.029))
+            .sub(smoothstep(0.707, 0.729, h).mul(0.038)).sub(smoothstep(0.838, 0.86, h).mul(0.052))
+            .sub(smoothstep(0.86, 0.936, h).mul(0.072)).sub(smoothstep(0.936, 1.0, h).mul(0.277))
+          const scXZ = vec2(0.955).add(vec2(1.0).sub(smoothstep(vec2(0.36), vec2(0.49), abs(shape.xz))).mul(0.13)).mul(width)
+          shape.assign(vec3(shape.x.mul(scXZ.x), shape.y, shape.z.mul(scXZ.y)))
+        })
+        shape.y.addAssign(smoothstep(0.0, 0.53, span.w.negate()).mul(sin(shape.x.mul(18.0).add(shape.z.mul(11.0)))).mul(0.043))
+      }).ElseIf(surface.greaterThan(2.5), () => {
+        const sx = shape.x.mul(float(0.46).add(type.mul(0.54))).add(shape.y.mul(type.sub(0.5)).mul(0.54))
+        const sy = shape.y.add(sx.mul(float(0.45).sub(type)).mul(0.41))
+        shape.assign(vec3(sx, sy, shape.z))
+      }).ElseIf(center.w.lessThan(-2.0), () => {
+        shape.x.addAssign(sin(shape.y.mul(6.0).add(type.mul(38.0))).mul(0.014))
+      }).ElseIf(center.w.lessThan(0.0), () => {
+        const sxy = shape.xy.mul(float(1.0).add(abs(shape.z).mul(0.56)))
+        const torn = sin(sxy.x.mul(16.0).add(type.mul(17.0))).add(cos(sxy.y.mul(31.0).add(type.mul(12.0))).mul(0.38))
+        shape.assign(vec3(
+          sxy.x.add(sin(sxy.y.mul(19.0).add(type.mul(42.0))).mul(0.045)),
+          sxy.y.add(torn.mul(0.085)).add(type.sub(0.5).mul(sxy.x).mul(0.39)),
+          shape.z.add(torn.mul(abs(sxy.y)).mul(0.13)),
+        ))
+      }).ElseIf(span.x.greaterThan(0.54), () => {
+        const score = shape.x.mul(shape.y)
+        const sx = shape.x.mul(float(0.52).add(type.mul(0.35))).add(shape.y.mul(type.sub(0.5)).mul(0.82))
+        const sy = shape.y.add(sin(score.mul(11.0).add(type.mul(11.0))).mul(0.15)).add(sx.mul(0.1))
+        shape.assign(vec3(sx, sy, shape.z.add(sy.mul(sx).mul(1.39))))
+      })
+      const p = shape.mul(span.xyz)
+      vLocal.assign(p)
+      vGrid.assign(positionGeometry)
+      vCourse.assign(course)
+      const q = turn.xyz
+      const offset = p.add(cross(q, cross(q, p).add(p.mul(turn.w))).mul(2.0)).toVar()
+      const heat = span.w.toVar()
+      If(span.w.lessThan(-1.0), () => {
+        offset.assign(compressBay(offset, float(-1.0).sub(span.w), positionGeometry, profile.w))
+        heat.assign(float(-1.0).sub(profile.w))
+      })
+      const world = center.xyz.add(offset)
+      vWorld.assign(world)
+      const skinZ = center.w.lessThan(0.0).select(floor(center.w), mod(floor(center.w), 4.0))
+      vSkin.assign(vec4(surface, type, skinZ, heat))
+      outClip.assign(cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0)))
+    })
+    return outClip
+  })()
+  material.colorNode = Fn(() => {
+    const N = normalize(cross(dFdx(vWorld), dFdy(vWorld)))
+    const V = normalize(cameraPosition.sub(vWorld))
+    const key = max(0.0, dot(sun, N))
+    const spec = pow(max(0.0, dot(N, normalize(V.add(sun)))), 27.0)
+    const light = vec3(0.85, 0.93, 1.08).mul(float(0.27).add(N.y.mul(0.13)).mul(climate.x))
+      .add(vec3(1.08, 0.99, 0.87).mul(key.mul(climate.y)))
+    const pixel = length(fwidth(vLocal))
+    const detail = float(1.0).sub(smoothstep(0.013, 0.055, pixel))
+    const aggregate = grain(floor(vLocal.mul(61.0).add(vSkin.y.mul(7.0))))
+    const fine = grain(floor(vLocal.mul(179.0).sub(vSkin.y.mul(19.0))))
+    const noise = float(0.5).add(aggregate.sub(0.5).mul(0.49).mul(detail)).add(fine.sub(0.5).mul(0.71).mul(float(1.0).sub(smoothstep(0.002, 0.013, pixel))))
+    const seam = fract(vLocal.z.mul(13.0).add(noise.mul(0.32)))
+    const base = vec3(0.319, 0.295, 0.258).mul(float(0.64).add(vSkin.y.mul(0.53)))
+      .mul(float(1.0).add(detail.mul(noise.sub(0.5).mul(0.82).sub(step(0.91, seam).mul(0.38)))))
+    const col = base.mul(light).toVar()
+    const crush = max(0.0, float(-1.0).sub(vSkin.w))
+    If(vSkin.z.lessThan(0.0).and(vSkin.x.lessThan(1.5)), () => {
+      const top = smoothstep(0.29, 0.41, vGrid.z)
+      const line = float(1.0).sub(smoothstep(0.021, 0.036, abs(vLocal.x.add(vSkin.y.sub(0.5).mul(0.42)))))
+      const asphalt = mix(vec3(0.09, 0.105, 0.128), vec3(0.69, 0.64, 0.54), line.mul(step(0.46, vSkin.y)))
+      const mixStone = mix(vec3(0.14, 0.155, 0.17), base, noise)
+      col.assign(vSkin.z.lessThan(-1.5).select(mixStone, mix(mixStone, asphalt, top)).mul(float(0.69).add(noise.mul(0.66))).mul(light))
+      If(vSkin.z.lessThan(-2.5), () => {
+        col.assign(mix(vec3(0.045, 0.071, 0.085), vec3(0.26, 0.32, 0.33), noise).mul(light).add(spec.mul(0.58).mul(climate.y)))
+      })
+    }).ElseIf(vSkin.x.greaterThan(4.5), () => {
+      col.assign(exposedSlab(vGrid.xz, step(vSkin.x, 5.5), light, vSkin.y, crush))
+    }).ElseIf(vSkin.x.greaterThan(3.5), () => {
+      const distress = smoothstep(float(0.09).add(vCourse.y.mul(0.56)), 0.98, vSkin.w.negate())
+      const uv = vec2(vLocal.x.add(vLocal.z.mul(0.76)), vLocal.y).mul(vec2(2.44, 1.17)).toVar()
+      If(vCourse.x.greaterThan(0.5), () => {
+        uv.assign(vec2(
+          abs(vGrid.x).greaterThan(abs(vGrid.z)).select(vLocal.z, vLocal.x).mul(3.4).add(0.5),
+          vCourse.y.mul(vCourse.x.greaterThan(1.5).select(float(115.0), float(91.87))),
+        ))
+      })
+      const edge = abs(fract(uv).sub(0.5))
+      const aa = clamp(fwidth(uv), vec2(0.004), vec2(0.4))
+      const mask = vec2(1.0).sub(smoothstep(vec2(0.448, 0.364).sub(aa), vec2(0.448, 0.364).add(aa), edge))
+      const paneNoise = grain(vec3(floor(uv), vSkin.y))
+      const wound = grain(floor(vLocal.mul(0.51)).add(vSkin.y))
+      const fracture = paneNoise.mul(0.33).add(wound.mul(0.63)).add(noise.mul(0.11))
+      const missing = distress.mul(float(0.04).add(smoothstep(0.06, 0.5, abs(vGrid.y)).mul(0.36))).add(crush.mul(0.31))
+      If(fracture.add(missing).greaterThan(float(1.07).sub(distress.mul(0.07))), () => { Discard() })
+      const broken = smoothstep(0.63, 0.79, fracture.add(missing.mul(0.41))).mul(distress)
+      const glass = mask.x.mul(mask.y)
+      const skyBand = cos(vLocal.y.mul(0.82).add(vSkin.y.mul(12.0))).mul(0.18).add(0.84)
+      const windows = grain(vec3(floor(uv.mul(vec2(0.33, 1.0))), vSkin.y))
+      const faceLit = pane(V, N, float(1.4)).mul(float(0.35).add(paneNoise.mul(0.24))).mul(skyBand)
+        .add(vec3(0.024, 0.046, 0.104).mul(climate.x))
+        .add(vec3(0.73, 0.45, 0.21).mul(climate.w).mul(step(float(0.69).add(distress.mul(0.32)), windows)))
+      const face = mix(faceLit, vec3(0.008, 0.012, 0.021), broken)
+      const frame = vec3(0.21, 0.25, 0.27).mul(float(0.69).add(paneNoise.mul(0.36))).mul(light)
+      col.assign(mix(frame, face, glass.mul(mix(0.65, 1.0, vSkin.z))))
+      If(vCourse.x.lessThan(0.5), () => {
+        const slate = vec3(dot(col, vec3(0.28, 0.59, 0.13))).mul(vec3(0.92, 0.99, 1.03))
+        col.assign(mix(col, slate, 0.42).mul(float(1.0).sub(distress.mul(0.18)).sub(crush.mul(0.22))))
+      }).Else(() => {
+        const bevel = smoothstep(0.336, 0.367, min(abs(vGrid.x), abs(vGrid.z)))
+        const intact = vec3(0.092, 0.119, 0.175).mul(float(0.85).add(vCourse.y.mul(0.07)).add(paneNoise.mul(0.23))).mul(climate.x)
+          .add(pane(V, N, float(0.5)).mul(0.082))
+          .mul(float(0.75).add(mask.y.mul(0.32)).add(mask.x.mul(0.07))).mul(float(1.0).sub(bevel.mul(0.17)))
+          .add(vec3(0.78, 0.51, 0.22).mul(climate.w).mul(step(0.68, windows)).mul(glass)).toVar()
+        If(vCourse.x.lessThan(1.5).and(vCourse.y.greaterThan(0.936)), () => {
+          const fin = float(0.52).add(cos(uv.x.mul(4.6)).mul(0.23))
+          intact.assign(mix(intact, vec3(0.81, 0.86, 0.91).mul(fin).mul(climate.x), smoothstep(0.934, 0.974, vCourse.y).mul(0.63)))
+        })
+        const failed = mix(col, vec3(dot(col, vec3(0.26, 0.63, 0.11))), 0.26)
+        col.assign(mix(intact, failed, float(0.08).add(distress.mul(0.77)).add(crush.mul(0.13))))
+      })
+    }).ElseIf(vSkin.x.greaterThan(2.5), () => {
+      const refl = pane(V, N, float(12.0))
+      const cut = vec3(0.26, 0.66, 0.64).mul(climate.x.mul(0.27).add(key.mul(climate.y).mul(0.85)))
+      col.assign(refl.add(step(3.15, vSkin.x).mul(cut.add(vec3(0.85).mul(spec).mul(climate.y)))))
+    }).ElseIf(vSkin.x.greaterThan(1.5), () => {
+      col.assign(mix(vec3(0.065, 0.053, 0.048), vec3(0.18, 0.113, 0.085), noise).mul(light).add(vec3(1.22, 1.04, 0.92).mul(spec).mul(climate.y)))
+    }).ElseIf(vSkin.z.greaterThan(1.5), () => {
+      const paint = mix(vec3(0.067, 0.205, 0.31), vec3(0.48, 0.109, 0.051), step(2.5, vSkin.z))
+      const u = vLocal.x.mul(20.0 / 11.58).add(vSkin.y)
+      const ridge = cos(u.mul(6.283185))
+      const gain = float(1.0).sub(smoothstep(0.17, 0.54, fwidth(u)))
+      const relief = clamp(ridge.mul(1.63), -1.0, 1.0).mul(gain)
+      const edge = float(1.0).sub(smoothstep(0.12, 0.71, abs(ridge)))
+      const steel = mix(paint, vec3(0.22, 0.23, 0.22), noise.mul(0.24).add(step(0.92, noise).mul(0.53)))
+      col.assign(steel.mul(float(0.86).add(relief.mul(0.22))).mul(light).add(vec3(0.84, 0.9, 0.95).mul(spec).mul(float(1.0).add(edge.mul(gain).mul(1.4))).mul(climate.y)))
+    }).ElseIf(vSkin.x.greaterThan(0.5), () => {
+      const cell = vLocal.xy.mul(vec2(2.8, 1.56)).add(vSkin.y)
+      const edge = abs(fract(cell).sub(0.5))
+      const aa = clamp(fwidth(cell), vec2(0.002), vec2(0.42))
+      const paneMask = vec2(1.0).sub(smoothstep(vec2(0.468, 0.432).sub(aa), vec2(0.468, 0.432).add(aa), edge))
+      const glass = paneMask.x.mul(paneMask.y)
+      const stone = mix(vec3(0.63, 0.58, 0.52), vec3(0.135, 0.17, 0.19), vSkin.z)
+      const damage = grain(vec3(floor(cell), vSkin.y))
+      const face = pane(V, N, float(2.6)).mul(float(0.54).add(damage.mul(0.47)))
+      col.assign(mix(stone.mul(light), mix(vec3(0.013, 0.019, 0.034), face, step(0.24, damage)), glass.mul(vSkin.z)))
+      If(vSkin.z.greaterThan(0.5), () => {
+        const paneUV = fract(cell)
+        const split = mix(paneUV.x, float(1.0).sub(paneUV.x), step(0.5, damage))
+        const cut = paneUV.y.sub(split).add(sin(split.mul(24.0).add(damage.mul(40.0))).mul(sin(split.mul(5.0))).mul(0.09))
+        const width = max(0.009, aa.x.add(aa.y))
+        const open = step(0.0, vSkin.w.negate().sub(0.5)).mul(step(0.48, damage.add(cut.mul(0.47)).add(noise.mul(0.1))))
+        col.assign(mix(col, vec3(0.018, 0.029, 0.037).mul(light), glass.mul(open)))
+        const rim = float(1.0).sub(smoothstep(0.0, width, abs(cut))).mul(step(0.41, damage))
+        col.addAssign(vec3(0.41, 0.68, 0.77).mul(rim).mul(glass).mul(detail).mul(climate.x))
+      })
+    })
+    If(crush.greaterThan(0.67).and(grain(floor(vGrid.mul(14.0)).add(vSkin.y)).lessThan(smoothstep(0.67, 0.997, crush))), () => { Discard() })
+    col.addAssign(vec3(2.78, 0.62, 0.077).mul(max(0.0, vSkin.w)).mul(float(0.55).add(noise)))
+    const dist = length(cameraPosition.sub(vWorld))
+    return mix(col, sky, float(1.0).sub(exp(climate.z.mul(climate.z).mul(dist).mul(dist).negate())))
+  })()
+  material.userData.tslUniforms = uniforms
+  return material
+}
+
 export function rubbleMesh(scene,limits){
   const sun=new T.Vector3(),sky=new T.Color(),climate=new T.Vector4()
   const uniforms={sun:{value:sun},sky:{value:sky},climate:{value:climate},
     panorama:{value:null},reflection:{value:0}}
-  const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
-  material.defaultAttributeValues.profile=[0,0,0,0]
-  material.defaultAttributeValues.hide=[0]
+  const rt=tslRt()
+  const material=rt
+    ? makeRubbleMeshNodeMaterial(rt,uniforms,false)
+    : new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
+  const towerMaterial=rt ? makeRubbleMeshNodeMaterial(rt,uniforms,true) : material
+  if (!rt) {
+    material.defaultAttributeValues.profile=[0,0,0,0]
+    material.defaultAttributeValues.hide=[0]
+  }
   const groups=Object.entries(limits).map(([kind,count])=>batch(scene,
-    'Falling '+kind,geometry(kind),material,count,
+    'Falling '+kind,geometry(kind),kind==='tower'?towerMaterial:material,count,
     kind==='tower'?['center','turn','span','profile']:['center','turn','span'],kind==='tower'))
   function update(weather){
     if(weather?.sun)sun.copy(weather.sun)
@@ -362,6 +670,7 @@ export function rubbleMesh(scene,limits){
   function dispose(){
     for(const group of groups)group.dispose()
     material.dispose()
+    if(towerMaterial!==material)towerMaterial.dispose()
   }
   return {groups,uniforms,update,dispose}
 }

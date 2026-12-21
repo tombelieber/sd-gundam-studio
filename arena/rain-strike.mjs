@@ -50,6 +50,72 @@ const fragmentShader = /* glsl */`
   }
 `
 
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function makeStrikeNodeMaterial(rt, uniforms) {
+  const { TSL, WebGPU } = rt
+  const {
+    Fn, If, vec2, vec3, vec4, float,
+    abs, clamp, dot, exp, fwidth, length, max, mix, smoothstep, step,
+    attribute, cameraViewMatrix, cameraProjectionMatrix, positionGeometry, uniform, varyingProperty,
+  } = TSL
+  const flash = uniform(uniforms.flash.value)
+  flash.onRenderUpdate(() => uniforms.flash.value)
+  const vOffset = varyingProperty('vec2', 'vStrikeOffset')
+  const vGain = varyingProperty('float', 'vStrikeGain')
+  const vFlare = varyingProperty('float', 'vStrikeFlare')
+  const material = new WebGPU.MeshBasicNodeMaterial({
+    transparent: true, depthWrite: false,
+    blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor,
+    side: T.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false,
+  })
+  material.vertexNode = Fn(() => {
+    const origin = attribute('origin', 'vec4')
+    const endPoint = attribute('endPoint', 'vec4')
+    const pos = positionGeometry.xy
+    const a = cameraViewMatrix.mul(vec4(origin.xyz, 1.0)).xyz.toVar()
+    const isFlare = step(origin.w, 0.0)
+    vFlare.assign(isFlare)
+    vGain.assign(endPoint.w)
+    vOffset.assign(pos)
+    const clip = vec4(0.0).toVar()
+    If(isFlare.greaterThan(0.5), () => {
+      clip.assign(cameraProjectionMatrix.mul(vec4(a.xy.add(pos.mul(endPoint.xy)), a.z, 1.0)))
+    }).Else(() => {
+      const b = cameraViewMatrix.mul(vec4(endPoint.xyz, 1.0)).xyz
+      const p = mix(a, b, pos.y.mul(0.5).add(0.5)).toVar()
+      const rawTan = b.xy.sub(a.xy)
+      const tan = rawTan.div(max(0.001, length(rawTan)))
+      const w = origin.w.mul(max(0.3, p.z.negate().mul(0.0025))).div(cameraProjectionMatrix[1].y)
+      const perp = vec2(tan.y.negate(), tan.x)
+      clip.assign(cameraProjectionMatrix.mul(vec4(p.xy.add(perp.mul(pos.x.mul(w))).add(tan.mul(pos.y.mul(w).mul(0.094))), p.z, 1.0)))
+    })
+    return clip
+  })()
+  const out = Fn(() => {
+    const d = abs(vOffset.x)
+    const core = float(1.0).sub(smoothstep(0.012, float(0.042).add(clamp(fwidth(d).mul(0.55), 0.016, 0.22)), d))
+    const filament = exp(d.mul(-14.0))
+    const glow = exp(d.mul(d).mul(-5.0)).mul(float(1.0).sub(smoothstep(0.7, 1.0, d)))
+    const energy = flash.mul(vGain).mul(1.42)
+    const col = mix(vec3(0.51, 0.35, 1.0), vec3(1.0, 0.99, 1.0), core)
+    const res = vec4(
+      col.mul(energy).mul(core.mul(0.87).add(filament.mul(0.64)).add(glow.mul(0.115))),
+      clamp(energy.mul(core.mul(0.88).add(filament.mul(0.34)).add(glow.mul(0.038))), 0.0, 1.0),
+    ).toVar()
+    If(vFlare.greaterThan(0.5), () => {
+      const r2 = dot(vOffset, vOffset)
+      const aura = exp(r2.mul(-4.6)).mul(0.36).add(exp(r2.mul(-29.0)).mul(0.32)).add(exp(r2.mul(-166.0)).mul(0.43))
+      res.assign(vec4(0.74, 0.64, 1.0, 0.39).mul(aura).mul(energy))
+    })
+    return res
+  })()
+  material.colorNode = out.rgb
+  material.opacityNode = out.a
+  material.userData.tslUniforms = uniforms
+  return material
+}
+
 export function lightning(scene,uniforms,random,quad) {
   // 128 main segments, up to 28 forks of 16, and two terminal glows.
   const capacity=578
@@ -59,11 +125,14 @@ export function lightning(scene,uniforms,random,quad) {
   const origins=attribute(),ends=attribute()
   geo.setAttribute('origin',origins)
   geo.setAttribute('endPoint',ends)
-  const mesh=new T.Mesh(geo,new T.ShaderMaterial({
-    vertexShader,fragmentShader,uniforms,transparent:true,depthWrite:false,
-    blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
-    side:T.DoubleSide,forceSinglePass:true,toneMapped:false,
-  }))
+  const rt=tslRt()
+  const mesh=new T.Mesh(geo,rt
+    ? makeStrikeNodeMaterial(rt,uniforms)
+    : new T.ShaderMaterial({
+        vertexShader,fragmentShader,uniforms,transparent:true,depthWrite:false,
+        blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,
+        side:T.DoubleSide,forceSinglePass:true,toneMapped:false,
+      }))
   mesh.name='Storm leader'
   mesh.renderOrder=31
   mesh.visible=false

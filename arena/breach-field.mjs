@@ -1,8 +1,407 @@
-import { DynamicDrawUsage, InstancedBufferAttribute, MeshDepthMaterial, RGBADepthPacking } from 'three'
+import { DataTexture, DynamicDrawUsage, FloatType, InstancedBufferAttribute, MeshDepthMaterial, RGBAFormat, RGBADepthPacking } from 'three'
 import { breachIndex, breachLookup } from './breach-index.mjs'
 import { channelFinish } from './breach-channel.mjs'
 import { chunkById } from './destruction.mjs'
 import { fixtureDamage } from './static-props.mjs'
+
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, deck, depth, instObject = null) {
+  const { TSL } = rt
+  const {
+    Fn, If, Loop, Break, Continue, Discard,
+    vec2, vec3, vec4, ivec2, uvec3, float, int, uint,
+    abs, atan, bitAnd, bitXor, buffer, clamp, cos, cross, distance, dot, exp, floor, fract,
+    instanceIndex, inversesqrt, length, max, min, mix, mod, normalize, shiftRight, sin, smoothstep, sqrt, step,
+    attribute, cameraPosition, modelWorldMatrix, positionGeometry, positionWorld,
+    textureLoad, uniform, varyingProperty,
+  } = TSL
+  const fbData = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType)
+  fbData.needsUpdate = true
+  const breachDataTex = textureLoad(uniforms.breachData.value || fbData)
+  breachDataTex.onRenderUpdate(() => uniforms.breachData.value || fbData)
+  const breachMask = uniform(uniforms.breachMask.value | 0, 'int')
+  breachMask.onRenderUpdate(() => uniforms.breachMask.value | 0)
+  const breachLow = uniform(uniforms.breachLow.value)
+  breachLow.onRenderUpdate(() => uniforms.breachLow.value)
+  const breachHigh = uniform(uniforms.breachHigh.value)
+  breachHigh.onRenderUpdate(() => uniforms.breachHigh.value)
+  const breachTime = uniform(uniforms.breachTime.value)
+  breachTime.onRenderUpdate(() => uniforms.breachTime.value)
+
+  const isInstance = position === 'vCutLocal'
+  const isFixture = deck === 'fixture'
+  const isDeck = !!deck
+  const isSurvey = deck === 'survey'
+  const isPiers = deck === 'viaduct'
+  const isInterior = !!material.defines?.BREACH_INTERIOR
+  const trim = trimFlag === true || trimFlag === 'true'
+
+  const vCutLocal = isInstance ? varyingProperty('vec3', 'vBreachCutLocal') : null
+  const vCutEye = isInstance ? varyingProperty('vec3', 'vBreachCutEye') : null
+  const vCutSlot = isInstance ? varyingProperty('float', 'vBreachCutSlot') : null
+  const vPierAnchor = isPiers ? varyingProperty('vec2', 'vBreachPierAnchor') : null
+  const vDeckClass = isSurvey ? varyingProperty('float', 'vBreachDeckClass') : null
+  const vPointWorld = !isInstance ? varyingProperty('vec3', 'vBreachPointWorld') : null
+  const instMatBuf = isInstance && instObject?.instanceMatrix
+    ? buffer(instObject.instanceMatrix.array, 'mat4', Math.max(1, instObject.instanceMatrix.count))
+    : null
+
+  const prevPos = material.positionNode
+  material.positionNode = Fn(() => {
+    const p = prevPos ? prevPos : positionGeometry
+    if (isPiers) vPierAnchor.assign(attribute('pierAnchor', 'vec2'))
+    if (isSurvey) vDeckClass.assign(attribute('surfaceClass', 'float'))
+    if (isInstance) {
+      const slot = attribute('cutSlot', 'float')
+      vCutSlot.assign(slot)
+      vCutLocal.assign(vec3(0.0))
+      vCutEye.assign(vec3(0.0))
+      If(slot.greaterThan(0.5), () => {
+        const cutTransform = instMatBuf ? modelWorldMatrix.mul(instMatBuf.element(instanceIndex)) : modelWorldMatrix
+        const c0 = cutTransform[0].xyz
+        const c1 = cutTransform[1].xyz
+        const c2 = cutTransform[2].xyz
+        const sc = max(0.0001, length(c0))
+        vCutLocal.assign(p.mul(sc))
+        const rel = cameraPosition.sub(cutTransform[3].xyz)
+        vCutEye.assign(vec3(dot(rel, c0), dot(rel, c1), dot(rel, c2)).div(sc))
+      })
+    } else {
+      vPointWorld.assign(positionWorld)
+    }
+    return p
+  })()
+
+  const breachCell = idx => {
+    const uIdx = uint(idx)
+    return breachDataTex.load(ivec2(int(bitAnd(uIdx, uint(255))), int(shiftRight(uIdx, uint(8)))))
+  }
+  const breachNoise = Fn(([p]) => {
+    const q = fract(p.xyx.mul(vec3(0.1031, 0.103, 0.0973))).toVar()
+    q.addAssign(dot(q, q.yzx.add(33.33)))
+    return fract(q.xx.add(q.yz).mul(q.zy))
+  })
+  const cutHash = Fn(([p]) => {
+    const q = fract(p.mul(vec3(0.1031, 0.1099, 0.1379))).toVar()
+    q.addAssign(dot(q, q.yzx.add(19.19)))
+    return fract(q.x.add(q.y).mul(q.z))
+  })
+  const cutNoise = Fn(([p]) => {
+    const c = floor(p)
+    const f = fract(p)
+    const k = step(f.yzx, f.xyz)
+    const a = k.mul(vec3(1.0).sub(k.zxy))
+    const b = vec3(1.0).sub(k.zxy.mul(vec3(1.0).sub(k)))
+    const salt = vec3(1.0, 47.0, 113.0)
+    const h0 = fract(vec4(dot(c, salt)).add(vec4(0.0, dot(a, salt), dot(b, salt), 161.0)).mul(0.1031)).toVar()
+    h0.mulAssign(h0.add(33.33))
+    const h = fract(h0.mul(h0.add(h0)))
+    const high = max(max(f.x, f.y), f.z)
+    const low = min(min(f.x, f.y), f.z)
+    const mid = f.x.add(f.y).add(f.z).sub(high).sub(low)
+    return dot(h, vec4(float(1.0).sub(high), high.sub(mid), mid.sub(low), low))
+  })
+
+  const point = isInstance ? vCutLocal : vPointWorld
+  const boreEye = isInstance ? vCutEye : cameraPosition
+
+  const evalBreach = (baseColorNode) => Fn(() => {
+    const channelEdge = float(1e4).toVar()
+    const channelLiner = float(0.0).toVar()
+    const channelHeat = float(0.0).toVar()
+    const channelOpen = float(0.0).toVar()
+    const channelMouth = vec4(0.0).toVar()
+    const channelVector = vec4(0.0).toVar()
+    const mark = vec2(0.0).toVar()
+
+    const readChannels = (pt, link) => {
+      const start = int(float(-65536.0).sub(link.x))
+      If(link.y.lessThan(0.0), () => {
+        if (isDeck) {
+          const nSeg = min(int(link.y.negate()), int(16))
+          Loop(nSeg, ({ i }) => {
+            const foot = breachCell(start.add(i.mul(2)))
+            const dir = breachCell(start.add(i.mul(2)).add(1))
+            const q = pt.sub(foot.xyz)
+            const inv = inversesqrt(max(0.00001, dot(dir.xz, dir.xz)))
+            const along = dot(q.xz, dir.xz).mul(inv)
+            const side = abs(q.x.mul(dir.z).sub(q.z.mul(dir.x))).mul(inv)
+            const height = q.y.sub(along.mul(inv).mul(dir.y))
+            const outOfDeck = isSurvey
+              ? vDeckClass.greaterThan(0.5).or(height.lessThan(-1.94)).or(height.greaterThan(0.42)).or(side.greaterThan(foot.w.add(0.53)))
+              : height.lessThan(-0.58).or(height.greaterThan(0.37)).or(side.greaterThan(foot.w.add(0.23)))
+            const d = float(1.0).div(inv).sub(along)
+            If(outOfDeck.or(min(along, d).lessThan(-0.65)), () => { Continue() })
+            const aEnd = mod(dir.w, 2.0).greaterThan(0.5).select(float(0.10).add(cutNoise(pt.mul(5.0)).mul(0.42)), float(0.21))
+            const bEnd = dir.w.greaterThan(1.5).select(float(0.10).add(cutNoise(pt.mul(5.0)).mul(0.42)), float(0.21))
+            const edge = isSurvey
+              ? max(along.negate().sub(aEnd), d.negate().sub(bEnd))
+              : max(max(along.negate().sub(aEnd), d.negate().sub(bEnd)), side.sub(foot.w).sub(0.16))
+            If(edge.lessThan(0.0), () => { Discard() })
+            mark.y.assign(max(mark.y, float(1.0).sub(smoothstep(0.01, 0.27, edge))))
+          })
+        }
+      }).Else(() => {
+        const nCh = min(int(link.y), int(16))
+        Loop(nCh, ({ i }) => {
+          const mouth = breachCell(start.add(i.mul(2)))
+          const q = pt.sub(mouth.xyz)
+          If(dot(q, q).greaterThan(490.0), () => { Continue() })
+          const shaft = breachCell(start.add(i.mul(2)).add(1))
+          const depthLen = max(length(shaft.xyz), 0.001)
+          const axis = shaft.xyz.div(depthLen)
+          const h = dot(q, axis)
+          const span = floor(shaft.w.div(256.0)).div(16.0)
+          const kind = int(mod(floor(shaft.w.div(32.0)), 8.0))
+          const opened = mod(shaft.w, 32.0).greaterThanEqual(16.0)
+          if (!isFixture) If(kind.equal(int(2)), () => { Continue() })
+          if (isPiers) {
+            If(kind.equal(int(5)).and(distance(vPierAnchor, mouth.xz).greaterThan(0.45)), () => { Continue() })
+          } else {
+            If(kind.equal(int(5)), () => { Continue() })
+          }
+          if (!isDeck) If(kind.equal(int(4)), () => { Continue() })
+          const effDepth = isSurvey
+            ? kind.equal(int(4)).and(opened).select(depthLen.add(abs(axis.y).mul(1.56)), depthLen)
+            : depthLen
+          if (isSurvey) If(kind.equal(int(4)).and(vDeckClass.greaterThan(0.5)), () => { Continue() })
+          if (isInterior) {
+            If(kind.notEqual(int(0)).or(opened.not()).or(h.greaterThan(span.sub(0.09))).or(h.lessThan(-0.24)), () => { Continue() })
+            const delta = q.sub(axis.mul(h))
+            If(dot(delta, delta).lessThan(mouth.w.mul(mouth.w).mul(0.87)), () => { Discard() })
+          } else {
+            const inset = kind.equal(int(0)).select(min(4.9, span.mul(0.77)), float(0.26))
+            const entryLip = kind.equal(int(0)).select(max(1.6, min(4.1, mouth.w.mul(1.27))), float(0.3))
+            If(h.lessThan(entryLip.negate()).or(h.greaterThan(opened.select(effDepth.add(0.18), max(inset, effDepth.add(0.18))))), () => { Continue() })
+            const delta = q.sub(axis.mul(h))
+            const r = length(delta)
+            const R = mouth.w
+            const band = kind.equal(int(3)).select(min(0.47, float(0.08).add(R.mul(0.54))), min(1.66, float(0.43).add(R.mul(0.58))))
+            If(r.greaterThan(R.add(band)), () => { Continue() })
+            const w = mod(shaft.w, 16.0)
+            const slug = w.equal(7.0).or(w.equal(3.0))
+            const bite = min(R, 1.68).mul(slug.select(float(1.15), float(0.83)))
+            const edge = r.sub(R).toVar()
+            If(abs(edge).lessThan(bite.mul(0.51).add(0.27)), () => {
+              const scale = clamp(float(1.08).div(R), 0.66, 5.7)
+              const jag = cutNoise(pt.mul(scale.mul(2.14))).sub(0.5).mul(0.57).add(cutNoise(pt.mul(scale.mul(6.7))).sub(0.5).mul(0.21))
+              const flake = cutHash(floor(pt.mul(24.0)))
+              edge.addAssign(bite.mul(jag.add(flake.sub(0.5).mul(0.064))))
+            })
+            const bruised = float(1.0).sub(smoothstep(0.0, band, edge))
+            mark.x.assign(max(mark.x, bruised.mul(slug.select(float(1.0), float(0.86)))))
+            mark.y.assign(max(mark.y, float(1.0).sub(smoothstep(-0.1, band.mul(0.46), edge))))
+            const openF = opened.select(float(1.0), float(0.0))
+            If(channelOpen.greaterThan(0.5).and(channelEdge.lessThan(0.0)).and(opened.not()), () => { Continue() })
+            If(edge.greaterThanEqual(channelEdge).and(opened.and(channelOpen.lessThan(0.5)).and(edge.lessThan(0.0)).not()), () => { Continue() })
+            channelEdge.assign(edge)
+            channelOpen.assign(openF)
+            channelMouth.assign(mouth)
+            channelVector.assign(shaft)
+            const stampVec = breachCell(start.add(int(link.y).mul(2)))
+            const stampLane = i.equal(int(0)).select(
+              link.z,
+              i.equal(int(1)).select(stampVec.y, i.equal(int(2)).select(stampVec.z, stampVec.w)),
+            )
+            const stamp = stampLane
+            channelHeat.assign(exp(max(0.0, breachTime.sub(stamp)).negate().mul(slug.select(float(2.8), float(0.82)))))
+            channelLiner.assign(0.0)
+            If(edge.lessThan(0.0), () => {
+              const ray = normalize(pt.sub(boreEye))
+              const slope = dot(ray, axis)
+              const aa = max(float(1.0).sub(slope.mul(slope)), 0.00001)
+              const b = dot(ray, delta)
+              const travel = sqrt(max(0.0, b.mul(b).sub(aa.mul(edge).mul(r.add(R))))).sub(b).div(aa)
+              If(opened.not(), () => {
+                const cap = max(0.17, effDepth.sub(h)).div(max(0.06, slope))
+                channelLiner.assign(max(0.001, min(cap, travel)))
+              }).ElseIf(travel.lessThan(min(0.84, R.mul(0.52))), () => {
+                channelLiner.assign(max(0.001, travel))
+              })
+            })
+          }
+        })
+      })
+    }
+
+    if (isInstance) {
+      If(vCutSlot.greaterThan(0.5), () => {
+        readChannels(point, breachCell(int(vCutSlot.add(0.5))))
+        If(channelEdge.lessThan(0.0).and(channelOpen.greaterThan(0.5)).and(channelLiner.lessThanEqual(0.0)), () => { Discard() })
+      })
+    } else {
+      const inBox = breachMask.greaterThanEqual(int(0))
+        .and(point.x.greaterThanEqual(breachLow.x)).and(point.y.greaterThanEqual(breachLow.y)).and(point.z.greaterThanEqual(breachLow.z))
+        .and(point.x.lessThanEqual(breachHigh.x)).and(point.y.lessThanEqual(breachHigh.y)).and(point.z.lessThanEqual(breachHigh.z))
+      If(inBox, () => {
+        const cellV = uvec3(floor(point.div(vec3(12.0, 24.0, 12.0)))).toVar()
+        const h1 = bitXor(cellV.x.mul(uint(73856093)), cellV.y.mul(uint(19349663)))
+        const hash = bitXor(h1, cellV.z.mul(uint(83492791)))
+        const head = uint(bitAnd(hash, uint(breachMask))).toVar()
+        const headVec = breachCell(int(shiftRight(head, uint(2)))).toVar()
+        const lane = bitAnd(head, uint(3))
+        const firstIdx = lane.equal(uint(0)).select(headVec.x, lane.equal(uint(1)).select(headVec.y, lane.equal(uint(2)).select(headVec.z, headVec.w)))
+        const index = int(firstIdx).toVar()
+        Loop(int(32), () => {
+          If(index.lessThanEqual(int(0)), () => { Break() })
+          const lo = breachCell(index).toVar()
+          If(lo.x.lessThan(-65536.0), () => {
+            readChannels(point, lo)
+            index.assign(int(lo.w))
+            Continue()
+          })
+          if (isInterior) {
+            index.assign(int(lo.w))
+            Continue()
+          }
+          const hi = breachCell(index.add(1)).toVar()
+          If(hi.w.greaterThanEqual(129.0), () => {
+            if (isPiers) {
+              If(distance(vPierAnchor, lo.xz.add(hi.xz).mul(0.5)).lessThan(0.015), () => { Discard() })
+            }
+            index.assign(int(lo.w))
+            Continue()
+          })
+          If(hi.w.greaterThanEqual(65.0), () => {
+            if (isFixture) {
+              hi.w.subAssign(64.0)
+            } else {
+              index.assign(int(lo.w))
+              Continue()
+            }
+          })
+          if (trim) {
+            If(hi.w.greaterThan(1.0), () => {
+              const faces = uint(int(hi.w).sub(int(1)))
+              If(bitAnd(faces, uint(1)).notEqual(uint(0)), () => { hi.x.addAssign(0.55) })
+              If(bitAnd(faces, uint(2)).notEqual(uint(0)), () => { lo.x.subAssign(0.55) })
+              If(bitAnd(faces, uint(4)).notEqual(uint(0)), () => { hi.y.addAssign(2.8) })
+              If(bitAnd(faces, uint(16)).notEqual(uint(0)), () => { hi.z.addAssign(0.55) })
+              If(bitAnd(faces, uint(32)).notEqual(uint(0)), () => { lo.z.subAssign(0.55) })
+            })
+          }
+          const dist = max(lo.xyz.sub(point), point.sub(hi.xyz))
+          const edge = max(max(dist.x, dist.y), dist.z)
+          If(hi.w.greaterThanEqual(1.0), () => {
+            If(edge.lessThanEqual(0.0), () => { Discard() })
+            mark.y.assign(max(mark.y, float(1.0).sub(smoothstep(0.02, 0.55, edge))))
+          }).ElseIf(hi.w.lessThan(0.0), () => {
+            If(dist.y.lessThan(0.35), () => {
+              const halfSpan = max(hi.xz.sub(lo.xz).mul(0.5), vec2(0.1))
+              const rel = point.xz.sub(hi.xz.add(lo.xz).mul(0.5)).div(halfSpan)
+              const r = length(rel).add(sin(rel.x.mul(9.0).add(rel.y.mul(7.0))).mul(cos(rel.y.mul(11.0).sub(rel.x.mul(5.0)))).mul(0.06))
+              const s = hi.w.negate()
+              const yFade = float(1.0).sub(smoothstep(0.08, 0.35, dist.y))
+              mark.x.assign(max(mark.x, float(1.0).sub(smoothstep(0.25, 0.98, r)).mul(s).mul(yFade)))
+              mark.y.assign(max(mark.y, float(1.0).sub(smoothstep(0.16, float(0.62).add(s.mul(0.12)), r)).mul(smoothstep(0.2, 0.85, s)).mul(yFade).mul(1.4)))
+            })
+          }).ElseIf(edge.lessThan(0.28), () => {
+            const u = abs(point.mul(2.0).sub(hi.xyz).sub(lo.xyz).div(hi.xyz.sub(lo.xyz)))
+            const axis = max(max(u.x, u.y), u.z)
+            const radius = sqrt(max(0.0, dot(u, u).sub(axis.mul(axis))))
+            const falloff = float(1.0).sub(smoothstep(0.13, float(0.68).add(hi.w.mul(0.71)), radius))
+            mark.x.assign(max(mark.x, hi.w.mul(float(0.11).add(falloff.mul(0.89))).mul(float(1.0).sub(smoothstep(-0.2, 0.27, edge)))))
+          })
+          index.assign(int(lo.w))
+        })
+        If(channelEdge.lessThan(0.0).and(channelOpen.greaterThan(0.5)).and(channelLiner.lessThanEqual(0.0)), () => { Discard() })
+      })
+    }
+
+    if (depth) return vec3(1.0)
+    const outCol = baseColorNode.toVar()
+    If(mark.x.add(mark.y).greaterThan(0.0), () => {
+      const p = vec2(point.x.add(point.z.mul(0.83)), point.y.sub(point.z.mul(0.36)).add(point.x.mul(0.29)))
+      const grain = breachNoise(floor(p.mul(54.0))).x
+      const chip = breachNoise(floor(p.mul(9.0))).y
+      const cutFinish = (baseIn) => {
+        const R = channelMouth.w
+        const w = mod(channelVector.w, 16.0)
+        const slug = w.equal(7.0).or(w.equal(3.0))
+        const axis = normalize(channelVector.xyz)
+        const q = point.sub(channelMouth.xyz)
+        const rim = channelEdge
+        const hot = channelHeat
+        const n = normalize(q.sub(axis.mul(dot(q, axis))).add(vec3(0.0001)))
+        const refUp = abs(axis.y).greaterThan(0.9).select(vec3(1, 0, 0), vec3(0, 1, 0))
+        const u = normalize(cross(axis, refUp))
+        const v = cross(axis, u)
+        const a = atan(dot(n, v), dot(n, u))
+        const split = abs(sin(a.mul(12.0).add(sin(a.mul(5.0)).mul(1.93)).add(rim.mul(0.77)).add(chip.sub(0.5).mul(0.34))))
+        const flare = float(1.0).sub(smoothstep(0.0, 0.13, split)).mul(float(1.0).sub(smoothstep(0.0, float(0.29).add(R.mul(0.53)), rim)))
+        const slag = cutNoise(point.mul(4.1))
+        const glow = exp(abs(rim).negate().mul(slug.select(float(22.0), float(13.0))).div(clamp(R, 0.19, 1.1))).mul(float(0.28).add(slag.mul(0.92)).add(grain.mul(0.39))).toVar()
+        const fresh = float(1.0).sub(smoothstep(0.01, float(0.14).add(R.mul(0.07)), rim.add(chip.sub(0.5).mul(0.064))))
+        const c = baseIn.toVar()
+        If(rim.lessThan(0.0), () => {
+          const innerP = point.add(normalize(point.sub(boreEye)).mul(channelLiner))
+          const inner = innerP.sub(channelMouth.xyz)
+          const h = dot(inner, axis)
+          const radial = inner.sub(axis.mul(h))
+          const t = length(radial).div(max(0.01, R))
+          const face = normalize(radial.add(u.mul(0.001)))
+          const light = float(0.3).add(max(0.0, dot(face.negate(), normalize(vec3(-0.46, 0.83, 0.34)))).mul(0.7))
+          const rock = cutNoise(innerP.mul(8.0))
+          const layers = fract(h.mul(3.6).add(rock.mul(0.33)).add(slag.mul(0.14)))
+          const steel = smoothstep(0.81, 0.96, layers).mul(smoothstep(0.68, 1.0, t))
+          const grain2 = cutHash(floor(innerP.mul(48.0)))
+          const rough = float(0.22).add(rock.mul(0.9)).add(grain2.mul(0.46))
+          const fade = exp(channelLiner.negate().mul(slug.select(float(0.86), float(0.74))))
+          const matrix = mix(vec3(0.155, 0.139, 0.124), vec3(0.36, 0.44, 0.49), steel)
+          const grooves = smoothstep(0.82, 0.98, cos(a.mul(11.0).add(rock.mul(4.41)).add(h.mul(0.44))))
+          c.assign(matrix.mul(rough).mul(light).mul(float(0.11).add(fade.mul(0.91)))
+            .add(vec3(0.084, 0.12, 0.14).mul(grooves).mul(light).mul(rough).mul(slug.select(float(0.77), float(0.32))).mul(smoothstep(0.42, 0.91, t)))
+            .add(vec3(0.025, 0.036, 0.052).mul(float(0.11).add(steel.mul(0.61))).mul(rough)))
+          If(slug.not(), () => {
+            glow.addAssign(float(0.16).add(smoothstep(0.38, 0.73, rock.add(grain2.mul(0.19))).mul(0.84)).mul(fade).mul(float(0.22).add(steel)).mul(float(0.35).add(t.mul(0.65))))
+          })
+        }).Else(() => {
+          const chips = clamp(float(0.25).add(grain.mul(0.8)).add(chip.mul(0.4)), 0.0, 1.0)
+          c.assign(mix(c, mix(vec3(0.028, 0.021, 0.018), vec3(0.29, 0.32, 0.31), chips.mul(chips)), fresh.mul(slug.select(float(0.93), float(0.4)))).mul(float(1.0).sub(flare.mul(slug.select(float(0.89), float(0.61))))))
+        })
+        const flux = hot.mul(glow.add(flare.mul(0.11))).mul(slug.select(float(0.21), float(1.0)))
+        c.addAssign(vec3(2.65, 0.32, 0.035).mul(flux).add(vec3(2.14, 1.32, 0.48).mul(flux).mul(flux)))
+        return mix(baseIn, c, float(1.0).sub(smoothstep(0.02, float(0.27).add(R.mul(0.17)), rim)))
+      }
+      If(channelEdge.lessThanEqual(0.02), () => {
+        outCol.assign(cutFinish(outCol))
+      }).Else(() => {
+        const rim = smoothstep(0.09, 0.87, mark.y.add(chip.sub(0.5).mul(0.18)).add(grain.sub(0.5).mul(0.1)))
+        const damage = mark.x
+        const score = float(0.0).toVar()
+        If(damage.greaterThan(0.01).and(distance(cameraPosition, point).lessThan(95.0)), () => {
+          const q = p.mul(1.7).add(sin(p.yx.mul(14.0)).mul(0.082)).add(sin(p.xy.mul(39.0)).mul(0.022))
+          const nearest = vec2(9.0).toVar()
+          Loop(int(9), ({ i }) => {
+            const iy = i.div(int(3))
+            const ix = i.sub(iy.mul(int(3)))
+            const b = vec2(float(ix).sub(1.0), float(iy).sub(1.0))
+            const delta = b.add(0.08).add(breachNoise(floor(q).add(b)).mul(0.84)).sub(fract(q))
+            const d = dot(delta, delta)
+            const n0 = min(d, nearest.x)
+            nearest.assign(vec2(n0, min(max(d, nearest.x), nearest.y)))
+          })
+          score.assign(float(1.0).sub(smoothstep(0.012, float(0.049).add(damage.mul(0.087)), nearest.y.sub(nearest.x)))
+            .mul(smoothstep(0.064, 0.77, damage.add(chip.sub(0.5).mul(0.24)))))
+        })
+        const burnt = max(rim, damage.mul(float(0.52).add(chip.mul(0.28))))
+        const soot = mix(vec3(0.036, 0.032, 0.029), vec3(0.13, 0.105, 0.078), grain.mul(chip))
+        const cracked = mix(mix(outCol, soot, burnt), vec3(0.026, 0.024, 0.021), score.mul(0.55))
+        const pitCore = smoothstep(1.08, 1.32, mark.y.add(chip.sub(0.5).mul(0.08)))
+        const burned = mix(cracked, vec3(0.011, 0.010, 0.010).mul(float(0.75).add(grain.mul(0.5))), pitCore)
+        outCol.assign(channelEdge.lessThan(2.0).select(cutFinish(burned), burned))
+      })
+    })
+    return outCol
+  })()
+
+  const origColor = material.colorNode || TSL.vec3(1.0)
+  material.colorNode = evalBreach(origColor)
+  material.userData.tslUniforms = { ...(material.userData.tslUniforms || {}), ...uniforms }
+  material.needsUpdate = true
+  return material
+}
 
 // A fracture stays anchored in world space when the survey replaces a
 // procedural facade, the camera moves or the material drops to a lower LOD.
@@ -132,9 +531,13 @@ export function createBreachField(scene) {
   if (scene.userData.breachField) return scene.userData.breachField
   const index = breachIndex(chunkById)
   const patched = new WeakSet()
-  function patch(material,position,trim='false',deck=false) {
+  function patch(material,position,trim='false',deck=false,instObject=null) {
     if (patched.has(material)) return material
     patched.add(material)
+    const rt = tslRt()
+    if (rt && material?.isNodeMaterial) {
+      return patchBreachNodeMaterial(rt, material, index.uniforms, position, trim, deck, !!material.userData?.isBreachDepth || !!material.defines?.BREACH_INTERIOR, instObject)
+    }
     const original = material.onBeforeCompile
     const key = material.customProgramCacheKey()+'|breach-'+(position ?? 'world')+'-'+trim+'-'+deck
     material.onBeforeCompile = function(shader,renderer) {
@@ -145,12 +548,21 @@ export function createBreachField(scene) {
     material.needsUpdate = true
     return material
   }
+  function makeDepthMat() {
+    const rt = tslRt()
+    if (rt) {
+      const m = new rt.WebGPU.MeshBasicNodeMaterial()
+      m.userData.isBreachDepth = true
+      return m
+    }
+    return new MeshDepthMaterial({depthPacking:RGBADepthPacking})
+  }
   function mesh(object,position,overhang=false,deck=false) {
     // Survey shells can include an antenna above the highest occupied slab.
     // Clip that overhang in the same way for lighting and visible geometry.
     patch(object.material,position,overhang,deck)
     // The mesh owns this depth material and disposes it with its surface.
-    object.customDepthMaterial ??= new MeshDepthMaterial({depthPacking:RGBADepthPacking})
+    object.customDepthMaterial ??= makeDepthMat()
     patch(object.customDepthMaterial,undefined,overhang,deck)
     return object
   }
@@ -158,10 +570,10 @@ export function createBreachField(scene) {
     const slots = new InstancedBufferAttribute(new Float32Array(object.instanceMatrix.count),1)
       .setUsage(DynamicDrawUsage)
     object.geometry.setAttribute('cutSlot',slots)
-    patch(object.material,'vCutLocal')
+    patch(object.material,'vCutLocal','false',false,object)
     if (object.castShadow) {
-      object.customDepthMaterial ??= new MeshDepthMaterial({depthPacking:RGBADepthPacking})
-      patch(object.customDepthMaterial,'vCutLocal')
+      object.customDepthMaterial ??= makeDepthMat()
+      patch(object.customDepthMaterial,'vCutLocal','false',false,object)
       object.addEventListener('dispose',()=>object.customDepthMaterial.dispose())
     }
     object.userData.bindCut = (slot,id) => {
