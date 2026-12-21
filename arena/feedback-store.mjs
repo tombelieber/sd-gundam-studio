@@ -5,6 +5,8 @@ const RATE_WINDOW_MS = 600_000
 const RATE_LIMIT = 3
 const MAX_ROWS = 2000
 const PRUNE_EVERY = 25
+export const GLOBAL_NOTIFY_HOURLY_CAP = 20
+const GLOBAL_NOTIFY_WINDOW_MS = 3_600_000
 
 export function createFeedbackStore(storage) {
   const query = (sql, ...args) => storage.sql.exec(sql, ...args).toArray()
@@ -117,5 +119,25 @@ export function createFeedbackStore(storage) {
     return { ok: !!row }
   }
 
-  return { submit, list, updateStatus, recordDelivery }
+  function reserveNotification(id, { limit = GLOBAL_NOTIFY_HOURLY_CAP, windowMs = GLOBAL_NOTIFY_WINDOW_MS, now = Date.now() } = {}) {
+    if (!Number.isInteger(id) || id <= 0) return false
+    return tx(() => {
+      const row = first(
+        "SELECT COUNT(*) AS n FROM player_feedback WHERE ts >= ? AND delivery != '' AND delivery != 'none' AND delivery != 'capped'",
+        now - windowMs
+      )
+      const count = Number(row?.n) || 0
+      if (count >= limit) {
+        query("UPDATE player_feedback SET delivery = 'capped' WHERE id = ?", id)
+        return false
+      }
+      const updated = first(
+        "UPDATE player_feedback SET delivery = 'pending' WHERE id = ? AND delivery = '' RETURNING id",
+        id
+      )
+      return Boolean(updated)
+    })
+  }
+
+  return { submit, list, updateStatus, recordDelivery, reserveNotification }
 }

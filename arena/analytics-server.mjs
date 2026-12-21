@@ -1,5 +1,6 @@
 import {checkSite, HttpError, readBody, readGuestToken, readToken} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
+import {createRateWindow} from './rate-window.mjs'
 
 const ALLOWED_EVENTS = new Set([
   'session_started',
@@ -84,6 +85,9 @@ const SAFE_STR_RE = /^[A-Za-z0-9._:,/+-]{0,120}$/
 const SAFE_IP_RE = /^[0-9a-fA-F:.]{3,45}$/
 const MAX_BATCH = 10
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60_000
+const ANALYTICS_IP_WINDOW_MS = 60_000
+const ANALYTICS_IP_LIMIT = 60
+const analyticsIpLimiter = createRateWindow({windowMs: ANALYTICS_IP_WINDOW_MS, limit: ANALYTICS_IP_LIMIT, maxKeys: 4096})
 const encoder = new TextEncoder()
 
 let cachedKey = null
@@ -365,6 +369,10 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   if (!trackingAllowed(request)) {
     return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
   }
+  const clientIp = (request.headers.get('CF-Connecting-IP') || '').trim() || (site.local ? 'local' : 'unknown')
+  if (!analyticsIpLimiter.take(clientIp, Date.now())) {
+    return new Response(null, {status: 429, headers: {'Cache-Control': 'no-store', 'Retry-After': '60'}})
+  }
   let body
   try {
     body = await readBody(request)
@@ -377,9 +385,19 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
     return new Response(null, {status: 400, headers: {'Cache-Control': 'no-store'}})
   }
   const sessionToken = readToken(request, site)
-  const guestToken = sessionToken ? null : readGuestToken(request, site)
+  let verifiedSession = false
+  if (sessionToken && env?.PILOTS) {
+    try {
+      const accounts = env.PILOTS.get(env.PILOTS.idFromName('accounts/' + site.url.origin), {locationHint: 'apac'})
+      const session = await accounts.session(await hash(sessionToken))
+      verifiedSession = Boolean(session?.pilot?.name)
+    } catch {
+      verifiedSession = false
+    }
+  }
+  const guestToken = verifiedSession ? null : readGuestToken(request, site)
   const hasGuestEvent = parsed.events.some(e => e.properties?.guest === true)
-  const tier = sessionToken ? 'signed_in' : (guestToken || hasGuestEvent) ? 'guest' : 'anonymous'
+  const tier = verifiedSession ? 'signed_in' : (guestToken || hasGuestEvent) ? 'guest' : 'anonymous'
 
   const tasks = []
 
@@ -389,7 +407,7 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
     const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
     tasks.push((async () => {
       try {
-        const rawActor = sessionToken || parsed.visitId
+        const rawActor = verifiedSession ? sessionToken : parsed.visitId
         const actorHash = (await hash(`play:${site.url.origin}:${rawActor}`)).slice(0, 32)
         await recordPlayStatsWithRetry(env, site.url.origin, actorHash, tier, parsed.events, sleepFn, delays)
       } catch {
@@ -399,8 +417,8 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   }
 
   if (posthogReady(env)) {
-    const identity = sessionToken ? 'player' : 'visit'
-    const actor = sessionToken || parsed.visitId
+    const identity = verifiedSession ? 'player' : 'visit'
+    const actor = verifiedSession ? sessionToken : parsed.visitId
     const scope = identity + (parsed.qa ? ':qa' : '')
     const secret = env.ANALYTICS_ID_KEY
     const host = (typeof env.POSTHOG_HOST === 'string' && env.POSTHOG_HOST.trim())

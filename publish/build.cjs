@@ -54,7 +54,6 @@ const hash=require('node:crypto').createHash('sha256').update(fs.readFileSync('p
 require('./reel/pack.cjs').packReel(input,site,hash)
 const securityHeaders=fs.readFileSync('publish/_headers','utf8')
 const reelHeaders=fs.existsSync(site+'/_headers')?fs.readFileSync(site+'/_headers','utf8').trimEnd()+'\n\n':''
-fs.writeFileSync(site+'/_headers',reelHeaders+securityHeaders)
 execFileSync(process.execPath,['arena/pack.mjs',input,dest],{stdio:['ignore','ignore','inherit']})
 const digest=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0,16)
 const playPath=site+'/play.html'
@@ -63,6 +62,39 @@ if(playParts.length!==2)throw Error('Missing or duplicate game revision marker')
 // Includes UI styles and the content-addressed script, rig and map references.
 const playRevision=digest(playParts.join(''))
 fs.writeFileSync(playPath,playParts.join(playRevision))
+const cspBase=(frameAncestors)=>`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob: data: wss://sd-gundam-studio.tomtang3.ai https://us.i.posthog.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com; frame-ancestors ${frameAncestors}`
+function inlineScriptHashes(html){
+ const hashes=[]
+ for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
+  const attrs=m[1]||''
+  if(/\bsrc\s*=/i.test(attrs))continue
+  const typeMatch=attrs.match(/\btype\s*=\s*["']?([^\s"'>]+)/i)
+  if(typeMatch&&!/^(?:text\/javascript|module)$/i.test(typeMatch[1]))continue
+  if(!m[2])continue
+  hashes.push(`'sha256-${require('node:crypto').createHash('sha256').update(m[2]).digest('base64')}'`)
+ }
+ return [...new Set(hashes)]
+}
+const pageHeaderBlocks=[]
+for(const file of ['index.html','privacy.html','updates.html','Freedom.html','Kit.html','Wings.html','spectrum.html','play.html']){
+ const full=site+'/'+file
+ if(!fs.existsSync(full))continue
+ const isPlay=file==='play.html'
+ const hashes=inlineScriptHashes(fs.readFileSync(full,'utf8'))
+ const scriptSrc=["'self'","'wasm-unsafe-eval'",...hashes].join(' ')
+ const csp=`script-src ${scriptSrc}; ${cspBase(isPlay?"'none'":"'self'")}`
+ const stem=file.replace(/\.html$/,'')
+ const routes=file==='index.html'?['/','/index.html']:[`/${stem}`,`/${file}`]
+ for(const r of routes){
+  if(isPlay){
+   pageHeaderBlocks.push(`${r}\n  ! X-Frame-Options\n  ! Content-Security-Policy\n  ! Referrer-Policy\n  X-Frame-Options: DENY\n  Content-Security-Policy: ${csp}\n  Referrer-Policy: no-referrer`)
+  }else{
+   pageHeaderBlocks.push(`${r}\n  ! Content-Security-Policy\n  Content-Security-Policy: ${csp}`)
+  }
+ }
+}
+const baseHeaders=securityHeaders.split('\n/play\n')[0].trimEnd()
+fs.writeFileSync(site+'/_headers',reelHeaders+baseHeaders+'\n\n'+pageHeaderBlocks.join('\n\n')+'\n')
 const assets=fs.readdirSync(site+'/sortie').sort()
 for(const file of assets)hash.update(file).update(fs.readFileSync(site+'/sortie/'+file))
 const views={}

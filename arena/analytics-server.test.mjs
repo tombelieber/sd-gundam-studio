@@ -75,13 +75,40 @@ test('handleAnalyticsRequest respects DNT/Sec-GPC, keeps guest events personless
   assert.equal(guestCookieEvt.properties.$process_person_profile, false)
   assert.match(guestCookieEvt.distinct_id, /^sd_gundam:visit:[0-9a-f]{64}$/)
 
-  // Signed-in pilot cookie -> player identity
-  assert.equal((await handleAnalyticsRequest(makeReq({Cookie: '__Host-Pilot=' + 'a'.repeat(64)}), env, undefined, fetchFn)).status, 204)
+  // Forged pilot cookie (no verified PilotAccounts session) -> MUST stay personless 'visit'
+  assert.equal((await handleAnalyticsRequest(makeReq({Cookie: '__Host-Pilot=' + 'f'.repeat(64)}), env, undefined, fetchFn)).status, 204)
   assert.equal(captured.length, 3)
-  const playerEvt = captured[2].body.batch[0]
+  const forgedEvt = captured[2].body.batch[0]
+  assert.equal(forgedEvt.properties.identity_type, 'visit')
+  assert.equal(forgedEvt.properties.$process_person_profile, false)
+  assert.match(forgedEvt.distinct_id, /^sd_gundam:visit:[0-9a-f]{64}$/)
+
+  // Verified signed-in pilot cookie -> player identity
+  const validCookie = 'a'.repeat(64)
+  const verifiedEnv = {
+    ...env,
+    PILOTS: {
+      idFromName: name => name,
+      get: name => ({
+        session: async () => (name.startsWith('accounts/') ? {pilot: {name: 'VerifiedAce'}} : {pilot: null}),
+        recordPlayStats: async () => ({accepted: true})
+      })
+    }
+  }
+  assert.equal((await handleAnalyticsRequest(makeReq({Cookie: '__Host-Pilot=' + validCookie}), verifiedEnv, undefined, fetchFn)).status, 204)
+  assert.equal(captured.length, 4)
+  const playerEvt = captured[3].body.batch[0]
   assert.equal(playerEvt.properties.identity_type, 'player')
   assert.equal(playerEvt.properties.$process_person_profile, true)
   assert.match(playerEvt.distinct_id, /^sd_gundam:player:[0-9a-f]{64}$/)
+
+  // Per-IP sliding-window rate limit kicks in above 60 req/min
+  let got429 = false
+  for (let i = 0; i < 65; i++) {
+    const r = await handleAnalyticsRequest(makeReq({'CF-Connecting-IP': '198.51.100.77'}), env, undefined, fetchFn)
+    if (r.status === 429) { got429 = true; break }
+  }
+  assert.equal(got429, true)
 })
 
 test('validateAnalyticsBatch supports North Star terminal events and bounded integers', () => {

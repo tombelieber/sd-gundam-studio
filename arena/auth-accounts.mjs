@@ -371,6 +371,10 @@ export class PilotAccounts extends DurableObject {
     return this.#feedback().recordDelivery(id, delivery)
   }
 
+  reserveFeedbackNotification(id) {
+    return this.#feedback().reserveNotification(id)
+  }
+
   #replays() {
     if(!this.replayStore)this.replayStore=createReplayStore(this.storage)
     return this.replayStore

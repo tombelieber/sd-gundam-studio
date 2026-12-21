@@ -1,4 +1,5 @@
 import {isValidReplayCode, normalizeReplayCode} from './replay-format.mjs'
+import {createRateWindow} from './rate-window.mjs'
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -7,6 +8,9 @@ const JSON_HEADERS = {
 
 const PUBLIC_SORTS = new Set(['featured', 'recent', 'kills', 'players', 'damage'])
 const PUBLIC_MODES = new Set(['all', 'pvp', 'flight', 'match', 'clash', 'relay', 'deck'])
+const REPLAY_IP_WINDOW_MS = 60_000
+const REPLAY_IP_LIMIT = 60
+const replayIpLimiter = createRateWindow({windowMs: REPLAY_IP_WINDOW_MS, limit: REPLAY_IP_LIMIT, maxKeys: 4096})
 
 function json(data, status = 200, maxAge = 0) {
   const cc = maxAge > 0 ? `public, max-age=${maxAge}` : 'no-store'
@@ -25,6 +29,14 @@ export async function replayRequest(request, env) {
   const url = new URL(request.url)
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return json({error: 'Method not allowed'}, 405)
+  }
+  const clientIp = (request.headers.get('CF-Connecting-IP') || '').trim() ||
+    (url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? 'local' : 'unknown')
+  if (!replayIpLimiter.take(clientIp, Date.now())) {
+    return new Response(JSON.stringify({error: 'Rate limit exceeded'}), {
+      status: 429,
+      headers: {...JSON_HEADERS, 'Cache-Control': 'no-store', 'Retry-After': '60'}
+    })
   }
   const rest = url.pathname.slice('/api/replays/'.length)
   if (!rest) return json({error: 'Not found'}, 404)
@@ -52,14 +64,14 @@ export async function replayRequest(request, env) {
 
   if (parts.length === 1) {
     const replay = await accounts.getReplay(code, false)
-    if (!replay) return json({error: 'Replay not found or expired'}, 404)
+    if (!replay || !replay.isPublic) return json({error: 'Replay not found or expired'}, 404)
     return json({replay}, 200, 30)
   }
 
   if (parts[1] === 'data') {
     if (!env?.REPLAYS) return json({error: 'Replay storage unavailable'}, 503)
     const meta = await accounts.getReplay(code, false, true)
-    if (!meta || !meta.r2Key) return json({error: 'Replay not found or expired'}, 404)
+    if (!meta || !meta.isPublic || !meta.r2Key) return json({error: 'Replay not found or expired'}, 404)
     const obj = await env.REPLAYS.get(meta.r2Key)
     if (!obj) return json({error: 'Replay data missing'}, 404)
     const headers = {

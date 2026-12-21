@@ -162,3 +162,22 @@ test('handleAnalyticsRequest records all-user play stats into telemetry DO even 
   const tables = backing.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name)
   assert.ok(!tables.includes('credentials'))
 })
+
+test('play_actors evicts oldest rows when exceeding maxActorRows cap', t => {
+  const backing = makeStorage(t)
+  const store = createPlayStatsStore(backing.storage, { maxActorRows: 4 })
+  const base = 1_700_000_000_000
+  for (let i = 0; i < 8; i++) {
+    const res = store.recordBatch(
+      String(i).padStart(16, '0'),
+      'anonymous',
+      [{ event: 'session_started', properties: { device: 'desktop' } }],
+      base + i * 1000
+    )
+    assert.equal(res.accepted, true)
+  }
+  const count = backing.db.prepare('SELECT COUNT(*) AS n FROM play_actors').get().n
+  assert.ok(count <= 4, `expected <= 4 play_actors rows after eviction, got ${count}`)
+  const remaining = backing.db.prepare('SELECT actor_hash FROM play_actors ORDER BY last_seen ASC').all().map(r => r.actor_hash)
+  assert.ok(remaining.includes(String(7).padStart(16, '0')))
+})

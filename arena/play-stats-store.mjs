@@ -6,6 +6,7 @@ const ACTOR_BUCKET_MS = 3_600_000
 const RETENTION_MS = 14 * 86_400_000
 const RATE_WINDOW_MS = 600_000
 const RATE_LIMIT = 120
+export const DEFAULT_MAX_ACTOR_ROWS = 25_000
 
 const TIERS = new Set(['signed_in', 'guest', 'anonymous'])
 const TIER_RANK = { anonymous: 1, guest: 2, signed_in: 3 }
@@ -44,11 +45,14 @@ function eventMode(ev) {
   return 'unknown'
 }
 
-export function createPlayStatsStore(storage) {
+export function createPlayStatsStore(storage, { maxActorRows = DEFAULT_MAX_ACTOR_ROWS } = {}) {
+  const actorCap = Number.isInteger(maxActorRows) && maxActorRows > 0 ? maxActorRows : DEFAULT_MAX_ACTOR_ROWS
+  const capCheckEvery = Math.min(32, Math.max(1, Math.floor(actorCap / 4)))
   const query = (sql, ...args) => storage.sql.exec(sql, ...args).toArray()
   const tx = fn => storage.transactionSync(fn)
   const rates = createRateWindow({ windowMs: RATE_WINDOW_MS, limit: RATE_LIMIT, maxKeys: 4096 })
   let lastPrunedBucket = -1
+  let writesSinceCapCheck = 0
 
   storage.sql.exec(
     'CREATE TABLE IF NOT EXISTS play_buckets (' +
@@ -193,6 +197,22 @@ export function createPlayStatsStore(storage) {
         query('DELETE FROM play_buckets WHERE bucket < ?', cutoff)
         query('DELETE FROM play_actors WHERE bucket < ?', actorCutoff)
         lastPrunedBucket = bucket
+      }
+
+      writesSinceCapCheck++
+      if (writesSinceCapCheck >= capCheckEvery) {
+        writesSinceCapCheck = 0
+        const countRow = query('SELECT COUNT(*) AS n FROM play_actors')[0]
+        const totalRows = Number(countRow?.n) || 0
+        if (totalRows > actorCap) {
+          const excess = totalRows - actorCap
+          query(
+            'DELETE FROM play_actors WHERE rowid IN (' +
+              'SELECT rowid FROM play_actors ORDER BY last_seen ASC, bucket ASC LIMIT ?' +
+            ')',
+            excess
+          )
+        }
       }
 
       return { accepted: true, tier: resolvedTier }

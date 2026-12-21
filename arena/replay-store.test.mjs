@@ -74,12 +74,12 @@ test('replay store separates public listings from private rooms and masks roomRa
   assert.equal(pub[0].roomRaw, undefined)
   assert.equal(pub[0].r2Key, undefined)
 
-  // Private room accessible only via exact share code, never leaking roomRaw
+  // Private room is blocked on public lookups; only GM sees it
   const direct = store.get('PRV222', {now})
-  assert.ok(direct)
-  assert.equal(direct.roomLabel, 'Private Room')
-  assert.equal(direct.roomRaw, undefined)
-  assert.equal(direct.r2Key, undefined)
+  assert.equal(direct, null)
+  const gmDirect = store.get('PRV222', {includeGm: true, now})
+  assert.ok(gmDirect)
+  assert.equal(gmDirect.roomLabel, 'Private Room')
 
   // GM sees both plus roomRaw & r2Key
   const gm = store.listGm({now})

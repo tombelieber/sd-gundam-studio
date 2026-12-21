@@ -222,6 +222,17 @@ test('feedback endpoint enforces write-only, origin, size limit, honeypot, and r
   assert.equal((await feedbackRequest(postFeedback({ category: 'idea', message: 'second valid feedback' }), env)).status, 202)
   assert.equal((await feedbackRequest(postFeedback({ category: 'idea', message: 'third valid feedback' }), env)).status, 202)
   assert.equal((await feedbackRequest(postFeedback({ category: 'idea', message: 'fourth blocked feedback' }), env)).status, 429)
+
+  // Unauthenticated caller cannot spoof "(verified)" in pilotName
+  await feedbackRequest(postFeedback({ category: 'idea', message: 'checking spoofed verified tag', pilotName: 'Admin (verified)' }, { ip: '203.0.113.9' }), env)
+  assert.equal(sent.at(-1).text.includes('(verified)'), false)
+
+  // Global hourly outbound notification cap prevents email flooding across many IPs
+  const sentBeforeCap = sent.length
+  for (let i = 0; i < 25; i++) {
+    await feedbackRequest(postFeedback({ category: 'idea', message: `flood message number ${i}` }, { ip: `203.0.114.${i + 1}` }), env)
+  }
+  assert.ok(sent.length - sentBeforeCap <= 20, `expected <=20 outbound emails in window, got ${sent.length - sentBeforeCap}`)
 })
 
 test('notifyFeedback supports email, Discord webhook, Telegram bot, and graceful failure', async () => {

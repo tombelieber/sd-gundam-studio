@@ -237,9 +237,9 @@ export async function feedbackRequest(request, env, ctx) {
     if (!parsed) throw new HttpError(400)
     if (parsed.honeypot) return reply({ ok: true, id: null }, 202)
 
-    let pilot = parsed.pilotName
+    let pilot = parsed.pilotName.replace(/\(\s*verified\s*\)/gi, '').trim().slice(0, 24)
     try {
-      const tok = readToken(request)
+      const tok = readToken(request, { cookie: site.local ? 'Pilot-local' : '__Host-Pilot' })
       if (tok) {
         const session = await accountsObject(env, site.url.origin).session(await hash(tok))
         if (session?.pilot?.name) pilot = `${session.pilot.name} (verified)`
@@ -276,6 +276,13 @@ export async function feedbackRequest(request, env, ctx) {
     const saved = { ...record, id: result.id, ts: result.ts || Date.now() }
     const deliver = async () => {
       try {
+        if (saved.id) {
+          const allowed = await feedbackObject(env, site.url.origin).reserveFeedbackNotification(saved.id)
+          if (!allowed) {
+            console.warn({ event: 'feedback_notify_capped', id: saved.id })
+            return
+          }
+        }
         const summary = await notifyFeedback(env, saved)
         if (saved.id) {
           await feedbackObject(env, site.url.origin).recordFeedbackDelivery(saved.id, summary)

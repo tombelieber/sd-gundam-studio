@@ -14,7 +14,7 @@ function makeEnv(records = {}, blobs = {}) {
         getReplay: async (code, _gm, includeKey) => {
           const r = records[code]
           if (!r) return null
-          if (includeKey) return {code: r.code, r2Key: r.r2Key}
+          if (includeKey) return {code: r.code, isPublic: r.isPublic, r2Key: r.r2Key}
           const {r2Key, roomRaw, ...pub} = r
           return pub
         }
@@ -67,9 +67,10 @@ test('replay API validates codes, serves public metadata without secrets, and st
   assert.equal(missRes.status, 404)
 
   const privRes = await replayRequest(new Request('https://sd-gundam-studio.tomtang3.ai/api/replays/PRV222'), env)
-  assert.equal(privRes.status, 200)
-  const privBody = await privRes.json()
-  assert.equal(privBody.replay.roomRaw, undefined)
+  assert.equal(privRes.status, 404)
+
+  const privDataRes = await replayRequest(new Request('https://sd-gundam-studio.tomtang3.ai/api/replays/PRV222/data'), env)
+  assert.equal(privDataRes.status, 404)
 
   const dataRes = await replayRequest(new Request('https://sd-gundam-studio.tomtang3.ai/api/replays/HK7F2Q/data'), env)
   assert.equal(dataRes.status, 200)
@@ -78,4 +79,13 @@ test('replay API validates codes, serves public metadata without secrets, and st
   assert.match(dataRes.headers.get('Cache-Control') || '', /immutable/)
   const buf = new Uint8Array(await dataRes.arrayBuffer())
   assert.deepEqual([...buf], [0x1f, 0x8b, 1, 2, 3])
+
+  let got429 = false
+  for (let i = 0; i < 65; i++) {
+    const r = await replayRequest(new Request('https://sd-gundam-studio.tomtang3.ai/api/replays/recent', {
+      headers: {'CF-Connecting-IP': '198.51.100.88'}
+    }), env)
+    if (r.status === 429) { got429 = true; break }
+  }
+  assert.equal(got429, true)
 })

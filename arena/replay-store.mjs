@@ -143,6 +143,7 @@ export function createReplayStore(storage) {
     if (!isValidReplayCode(code)) return null
     const row = first('SELECT * FROM replays WHERE code = ?', code)
     if (!row) return null
+    if (!includeGm && !row.is_public) return null
     if (!includeGm && !row.pinned && Number(row.expires_at) <= now) return null
     const out = formatRow(row, includeGm)
     if (!includeGm && includeKey) out.r2Key = row.r2_key
