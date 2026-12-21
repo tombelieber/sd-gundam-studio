@@ -181,6 +181,7 @@ const byDist=(a,b)=>a.dist-b.dist
 
 export function ruins(scene,skyline) {
   const material=ruinMaterial(skyline)
+  material.defines=material.defines||{}
   material.defines.BREACH_INTERIOR=1
   scene.userData.breachField?.patch(material,'point')
   const shell=stream(scene,material,false),edges=stream(scene,material,true)
