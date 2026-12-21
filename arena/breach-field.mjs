@@ -44,7 +44,11 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
   const vDeckClass = isSurvey ? varyingProperty('float', 'vBreachDeckClass') : null
   const vPointWorld = !isInstance ? varyingProperty('vec3', 'vBreachPointWorld') : null
   const instMatBuf = isInstance && instObject?.instanceMatrix
-    ? buffer(instObject.instanceMatrix.array, 'mat4', Math.max(1, instObject.instanceMatrix.count))
+    ? (() => {
+        const attr = instObject.userData._wgInstStorage ||
+          (instObject.userData._wgInstStorage = new rt.WebGPU.StorageBufferAttribute(instObject.instanceMatrix.array, 16))
+        return TSL.storage(attr, 'mat4', Math.max(1, instObject.instanceMatrix.count)).toReadOnly()
+      })()
     : null
 
   const prevPos = material.positionNode
@@ -68,7 +72,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
         vCutEye.assign(vec3(dot(rel, c0), dot(rel, c1), dot(rel, c2)).div(sc))
       })
     } else {
-      vPointWorld.assign(positionWorld)
+      vPointWorld.assign(modelWorldMatrix.mul(vec4(p, 1.0)).xyz)
     }
     return p
   })()

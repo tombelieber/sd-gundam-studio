@@ -9,6 +9,7 @@ import { rigPaint } from './rig-paint.mjs'
 import { decodeMotion } from './articulation.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
 import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import { bindUniformProxy, createNodeMaterial, makeAdditiveNodeMat, tslLuma, tslSrgbToLin } from './tsl-helpers.mjs'
 
 export async function readRig(url, signal) {
@@ -70,6 +71,7 @@ export async function readRig(url, signal) {
     const g=new T.BufferGeometry()
     for(const [key,attr] of Object.entries(attrs))g.setAttribute(key,attr)
     g.setIndex(new T.BufferAttribute(arr,1))
+    if(isActiveWebGPU())upgradeGeometryForWebGPU(g)
     return g
   })
   const poses={}

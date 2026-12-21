@@ -4,6 +4,7 @@ import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQuali
 import * as T from 'three'
 import { resolveRendererOptions } from './webgl-context.mjs'
 import { createArenaRenderer } from './renderer-backend.mjs'
+import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import { createComputeFx, PARTICLE_KIND } from './compute-fx.mjs'
 import { initWasmAccel, isWasmSimdActive } from './wasm-accel.mjs'
 import { disposeSharedKtx2Manager, getSharedKtx2Manager, loadTextureWithKtx2Fallback } from './ktx2-loader.mjs'
@@ -444,6 +445,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const old=renderer.getRenderTarget()
   renderer.setRenderTarget(optics.frameBuffer??null)
   const seated=fleet.prepare()
+  if(isWebGPU){
+    scene.traverse(obj=>{
+      if(obj?.geometry)upgradeGeometryForWebGPU(obj.geometry)
+    })
+  }
   // Ensure ruins/damage buffer exists before the compile pass so destruction never stalls.
   damage.prepare()
   const WARM_VFX_NAMES=new Set([

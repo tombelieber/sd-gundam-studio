@@ -1,5 +1,6 @@
 import { recordTextureVram, releaseImageOnUpload } from './texture-memory.mjs'
 import { getSharedKtx2Manager } from './ktx2-loader.mjs'
+import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
@@ -28,6 +29,7 @@ function geometryFromSlab(h, posArray, faceArray, indexArray, pages) {
     .sub(new T.Vector3().fromArray(h.min)).multiplyScalar(1 / h.scale) : new T.Vector3(1, 1, 1)
   g.boundingBox = new T.Box3(new T.Vector3(), top)
   g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
+  if (globalThis.__ARENA_WEBGPU_RUNTIME__) upgradeGeometryForWebGPU(g)
   return g
 }
 

@@ -170,7 +170,8 @@ export function closeTrees(group,trees,sites,wind,random) {
       const obj = builder.object
       const p = TSL.positionGeometry.toVar()
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new rt.WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        const im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         const c0 = im.element(0).xyz, c1 = im.element(1).xyz, c2 = im.element(2).xyz, c3 = im.element(3).xyz
         const top = TSL.max(0.0, TSL.positionGeometry.y.sub(0.23))
         const phase = TSL.dot(c3.xz, TSL.vec2(0.087, 0.137)).add(uWind.z)

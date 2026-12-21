@@ -187,7 +187,8 @@ export function boughs(max, breeze, sunlight) {
       const bLoc = wDir.toVar()
       let im = null
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         const c0 = im.element(0).xyz, c1 = im.element(1).xyz, c2 = im.element(2).xyz, c3 = im.element(3).xyz
         instPos.assign(c3)
         const invS = TSL.float(1.0).div(TSL.max(TSL.length(c0), 0.001))

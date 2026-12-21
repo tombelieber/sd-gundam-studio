@@ -95,7 +95,8 @@ function tenements(twilight) {
       const nrm = TSL.normalGeometry
       const baseUV = TSL.uv()
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        const im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         const dim = TSL.vec3(TSL.length(im.element(0).xyz), TSL.length(im.element(1).xyz), TSL.length(im.element(2).xyz))
         const lot = im.element(3).xyz
         const seed = TSL.fract(TSL.dot(lot.xz, TSL.vec2(0.17631, 0.61026)))

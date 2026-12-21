@@ -254,3 +254,60 @@ export function tslMask(x, b, feather) {
   const { TSL } = requireTslRuntime()
   return TSL.float(1).sub(TSL.smoothstep(b.sub(feather), b.add(feather), x))
 }
+
+export function upgradeGeometryForWebGPU(geometry) {
+  if (!geometry?.attributes || geometry.userData?._wgUpgraded) return geometry
+  const TSLrt = getTslRuntime()
+  if (!TSLrt) return geometry
+  const attrs = geometry.attributes
+  for (const name of Object.keys(attrs)) {
+    const attr = attrs[name]
+    if (!attr) continue
+    const isInterleaved = attr.isInterleavedBufferAttribute === true
+    const srcArr = isInterleaved ? attr.data?.array : attr.array
+    if (!srcArr) continue
+    const itemSize = attr.itemSize
+    const is8Bit = srcArr instanceof Uint8Array || srcArr instanceof Int8Array
+    const is16Bit = srcArr instanceof Uint16Array || srcArr instanceof Int16Array
+    const needsPromote = (is8Bit && (itemSize === 1 || itemSize === 3)) || (is16Bit && itemSize === 3)
+    if (!needsPromote) continue
+    const count = attr.count
+    const out = new Float32Array(count * itemSize)
+    const norm = !!attr.normalized
+    const inv = !norm ? 1
+      : srcArr instanceof Uint8Array ? 1 / 255
+        : srcArr instanceof Int8Array ? 1 / 127
+          : srcArr instanceof Uint16Array ? 1 / 65535
+            : 1 / 32767
+    const clampMin = (norm && (srcArr instanceof Int8Array || srcArr instanceof Int16Array)) ? -1 : -Infinity
+    if (isInterleaved) {
+      const stride = attr.data.stride
+      const offset = attr.offset
+      for (let i = 0; i < count; i++) {
+        const baseIn = i * stride + offset
+        const baseOut = i * itemSize
+        for (let k = 0; k < itemSize; k++) {
+          const v = srcArr[baseIn + k] * inv
+          out[baseOut + k] = v < clampMin ? clampMin : v
+        }
+      }
+    } else {
+      for (let i = 0; i < count * itemSize; i++) {
+        const v = srcArr[i] * inv
+        out[i] = v < clampMin ? clampMin : v
+      }
+    }
+    let next
+    if (attr.isInstancedBufferAttribute) {
+      next = new TSLrt.WebGPU.InstancedBufferAttribute(out, itemSize, false, attr.meshPerAttribute ?? 1)
+    } else {
+      next = new TSLrt.WebGPU.BufferAttribute(out, itemSize, false)
+    }
+    if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
+    next.needsUpdate = true
+    geometry.setAttribute(name, next)
+  }
+  if (!geometry.userData) geometry.userData = {}
+  geometry.userData._wgUpgraded = true
+  return geometry
+}

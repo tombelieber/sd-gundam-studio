@@ -105,7 +105,7 @@ export function closeVehicle(type,lighting,atlas) {
       const kind = finish.x
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
         const ic = obj.instanceColor
-          ? TSL.buffer(obj.instanceColor.array, 'vec3', Math.max(obj.instanceColor.count, 1)).element(TSL.instanceIndex)
+          ? TSL.instancedBufferAttribute(obj.instanceColor)
           : TSL.vec3(1, 1, 1)
         const taxi = ic.r.greaterThan(0.40).and(ic.g.lessThan(0.075))
         TSL.If(kind.equal(1).or(kind.equal(6).and(taxi.not())), () => { baseC.mulAssign(ic) })
@@ -120,7 +120,8 @@ export function closeVehicle(type,lighting,atlas) {
         }
         TSL.If(taxi.not().and(kind.equal(14)), () => { p.x.mulAssign(0.7) })
         vPaint.assign(baseC)
-        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        const im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         const wp = TSL.modelWorldMatrix.mul(im).mul(TSL.vec4(p, 1)).xyz
         vWorld.assign(wp)
         return im.mul(TSL.vec4(p, 1)).xyz

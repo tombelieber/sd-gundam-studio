@@ -117,7 +117,8 @@ export function dockFinish(texture) {
       const nrm = TSL.normalGeometry
       const baseUV = TSL.uv()
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        const im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         const span = TSL.vec3(TSL.length(im.element(0).xyz), TSL.length(im.element(1).xyz), TSL.length(im.element(2).xyz))
         const extent = TSL.select(TSL.abs(nrm.y).greaterThan(0.5), span.xz, TSL.select(TSL.abs(nrm.x).greaterThan(0.5), span.zy, span.xy))
         vDockPos.assign(im.mul(TSL.vec4(TSL.positionGeometry, 1.0)).xyz)

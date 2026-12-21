@@ -220,7 +220,8 @@ export function tramCars(breaches) {
     mat.positionNode = TSL.Fn((builder) => {
       const obj = builder.object
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new rt.WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        const im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         return im.mul(TSL.vec4(localPos, 1)).xyz
       }
       return localPos

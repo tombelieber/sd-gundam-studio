@@ -126,7 +126,7 @@ export function vehicleMesh(type,night,atlas) {
       const lamp = TSL.vec3(0).toVar()
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
         const ic = obj.instanceColor
-          ? TSL.buffer(obj.instanceColor.array, 'vec3', Math.max(obj.instanceColor.count, 1)).element(TSL.instanceIndex)
+          ? TSL.instancedBufferAttribute(obj.instanceColor)
           : TSL.vec3(1, 1, 1)
         const nonRed = ic.r.lessThan(0.4).or(ic.g.greaterThan(0.12))
         TSL.If(paint.equal(3).and(nonRed), () => { p.y.subAssign(0.12) })
@@ -139,7 +139,8 @@ export function vehicleMesh(type,night,atlas) {
         })
         TSL.If(paint.greaterThan(0).and(paint.lessThan(1)), () => { lamp.assign(TSL.vec3(1.0, 0.75, 0.45).mul(paint)) })
         vCol.assign(outC); vLamp.assign(lamp)
-        const im = TSL.buffer(obj.instanceMatrix.array, 'mat4', Math.max(obj.instanceMatrix.count, 1)).element(TSL.instanceIndex)
+        const _st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+        const im = TSL.storage(_st, 'mat4', Math.max(obj.instanceMatrix.count, 1)).toReadOnly().element(TSL.instanceIndex)
         return im.mul(TSL.vec4(p, 1)).xyz
       }
       vCol.assign(outC); vLamp.assign(lamp)

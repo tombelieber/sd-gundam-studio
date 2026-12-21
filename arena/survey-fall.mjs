@@ -263,7 +263,8 @@ export function fallingSurvey(scene,light,sources) {
       const { TSL } = rt
       const prevKey = paint.customProgramCacheKey?.() ?? ''
       paint.customProgramCacheKey = () => prevKey + '|released'
-      const uDropPose = TSL.buffer(slot.frames, 'vec4', limit * 4)
+      const _stDrop = slot._wgFramesStorage || (slot._wgFramesStorage = new rt.WebGPU.StorageBufferAttribute(slot.frames, 4))
+      const uDropPose = TSL.storage(_stDrop, 'vec4', limit * 4).toReadOnly()
       const uDropLimit = TSL.uniform(slot.dropLimit.value)
       uDropLimit.onUpdate(() => { uDropLimit.value = slot.dropLimit.value; return uDropLimit.value }, TSL.NodeUpdateType.OBJECT)
       const uDropCount = TSL.uniform(slot.dropCount.value)
