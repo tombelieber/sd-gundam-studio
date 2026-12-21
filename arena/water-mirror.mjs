@@ -12,7 +12,8 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
   const mobileMaxEdge = Number.isFinite(options?.mobileMaxEdge) ? options.mobileMaxEdge : 352
   const minEdge = Number.isFinite(options?.minEdge) ? options.minEdge : 192
   const useMipmaps = reproject && (options?.generateMipmaps ?? !coarseMobile)
-  const hdr = renderer.extensions.has('EXT_color_buffer_float')
+  const isWebGPU = !!renderer.backend?.isWebGPUBackend || renderer.isWebGPURenderer === true
+  const hdr = renderer.extensions?.has ? renderer.extensions.has('EXT_color_buffer_float') : isWebGPU
   const target = new WebGLRenderTarget(2, 2, {
     type: hdr ? HalfFloatType : UnsignedByteType, depthBuffer: true,
   })
@@ -100,16 +101,16 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
 
   function draw() {
     const previous = renderer.getRenderTarget()
-    const face = renderer.getActiveCubeFace()
-    const mip = renderer.getActiveMipmapLevel()
-    const xr = renderer.xr.enabled
+    const face = renderer.getActiveCubeFace?.() ?? 0
+    const mip = renderer.getActiveMipmapLevel?.() ?? 0
+    const xr = renderer.xr?.enabled ?? false
     const shadows = renderer.shadowMap
     const autoUpdate = shadows.autoUpdate, needsUpdate = shadows.needsUpdate
     try {
       waitingForShadows = false
       walkVisible(scene)
       if (shadows.enabled && waitingForShadows) return false
-      renderer.xr.enabled = false
+      if (renderer.xr) renderer.xr.enabled = false
       shadows.autoUpdate = false
       shadows.needsUpdate = false
       if (reproject && useMipmaps) {
@@ -117,12 +118,12 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
         target.texture.generateMipmaps = emaFrameMs < 26
       }
       renderer.setRenderTarget(target)
-      renderer.state.buffers.depth.setMask(true)
+      renderer.state?.buffers?.depth?.setMask?.(true)
       if (!renderer.autoClear) renderer.clear()
       renderer.render(scene, mirrored)
       return true
     } finally {
-      renderer.xr.enabled = xr
+      if (renderer.xr) renderer.xr.enabled = xr
       shadows.autoUpdate = autoUpdate
       shadows.needsUpdate = needsUpdate
       renderer.setRenderTarget(previous, face, mip)

@@ -1,8 +1,12 @@
 import { createDrsController, createGpuPacer } from './gpu-pacer.mjs'
-import { applyMobileSceneLod, downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery, releaseStaticSceneCpuMemory } from './texture-memory.mjs'
+import { applyMobileSceneLod, downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery, releaseStaticSceneCpuMemory, totalTextureVramMb, vramBreakdown } from './texture-memory.mjs'
 import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
-import { createRenderer, resolveRendererOptions } from './webgl-context.mjs'
+import { resolveRendererOptions } from './webgl-context.mjs'
+import { createArenaRenderer } from './renderer-backend.mjs'
+import { createComputeFx, PARTICLE_KIND } from './compute-fx.mjs'
+import { initWasmAccel, isWasmSimdActive } from './wasm-accel.mjs'
+import { disposeSharedKtx2Manager, getSharedKtx2Manager, loadTextureWithKtx2Fallback } from './ktx2-loader.mjs'
 import { retryLoad } from './boot-assets.mjs'
 import { lens } from './lens.mjs'
 import { atmosphere } from './atmosphere.mjs'
@@ -92,32 +96,49 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
   const rendererOpts=resolveRendererOptions({coarseMobile,lowGpu})
-  const {renderer,degraded,desynchronized}=createRenderer(canvas,rendererOpts)
+  const arenaBackend=await createArenaRenderer(canvas,{
+    ...rendererOpts,
+    coarseMobile,
+    lowGpu,
+    preference:options?.enginePreference,
+    search:typeof options?.search==='string'?options.search:(typeof location==='object'?location.search:'')
+  })
+  const {renderer,degraded,desynchronized,isWebGPU,backend}=arenaBackend
+  const ktx2Manager=paths.ktx2&&paths.basis?getSharedKtx2Manager(renderer,paths.basis):null
+  let ktx2Count=0
+  if(paths.wasmSimd)initWasmAccel(paths.wasmSimd).catch(()=>{})
   profiler?.setDesynchronized?.(desynchronized)
   const constrainedGpu=degraded||lowGpu
-  renderer.debug.checkShaderErrors=false
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFShadowMap
-  renderer.toneMapping=T.ACESFilmicToneMapping
+  if(renderer.debug)renderer.debug.checkShaderErrors=false
+  if(renderer.shadowMap){
+    renderer.shadowMap.enabled=true
+    renderer.shadowMap.type=T.PCFShadowMap
+  }
+  renderer.toneMapping=isWebGPU?(arenaBackend.webgpu?.ACESFilmicToneMapping??T.ACESFilmicToneMapping):T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.05
-  renderer.info.autoReset=false
+  if(renderer.info)renderer.info.autoReset=false
   const pacer=createGpuPacer(renderer,profiler)
   const maxTargetHz=Number.isFinite(options?.maxTargetHz)&&options.maxTargetHz>0?options.maxTargetHz:240
   const drs=createDrsController({coarseMobile,maxTargetHz})
   const optics=lens(renderer,{keepHdrOnDrop:true})
   const loader=new T.TextureLoader()
   onStage?.('assets')
-  async function imagery(spec,chartPreview=false,tag='ortho'){
+  async function imagery(spec,chartPreview=false,tag='ortho',orthoKey=null){
     if(!spec)return
     let chartImage=null
-    const options=chartPreview?{onBeforeRelease:bitmap=>{chartImage=downsampleChartPreview(bitmap)}}:undefined
+    const ktx2Url=orthoKey?paths.ktx2?.ortho?.[orthoKey]:null
+    const loadOpts={
+      ...(chartPreview?{onBeforeRelease:bitmap=>{chartImage=downsampleChartPreview(bitmap)}}:{}),
+      ...(ktx2Url&&ktx2Manager?.isSupported?{ktx2Url,ktx2Manager,flipY:true,name:tag}:{})
+    }
     const texture=await retryLoad(
-      ()=>loadOrthophoto(spec.url,loader,undefined,undefined,options),
+      ()=>loadOrthophoto(spec.url,loader,undefined,undefined,loadOpts),
       {attempts:2,delayMs:400,maxDelayMs:1500,jitterRatio:.2,timeoutMs:20000,tag}
     ).catch(()=>null)
     if(!texture)return
+    if(texture.isCompressedTexture)ktx2Count++
     registerTextureRecovery(texture,async()=>{
-      const fresh=await loadOrthophoto(spec.url,loader,undefined,undefined,undefined).catch(()=>null)
+      const fresh=await loadOrthophoto(spec.url,loader,undefined,undefined,ktx2Url&&ktx2Manager?.isSupported?{ktx2Url,ktx2Manager,flipY:true,name:tag}:undefined).catch(()=>null)
       if(!fresh)return null
       const data=fresh.source?.data??null
       if(data)fresh.source.data=null
@@ -135,9 +156,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const rig0Url=rigUrls[0]??null
   // Stage A: load critical core assets (sky, pavement, primary rig0) without contention from optional orthophotos.
   const [sky,pavement,rig0]=await Promise.all([
-    retryLoad(signal=>loadTextureWithAbort(paths.sky,signal,loader),{...textureLoadOpts,tag:'sky'})
+    retryLoad(signal=>loadTextureWithKtx2Fallback({
+      ktx2Url:paths.ktx2?.sky,
+      webpUrl:paths.sky,
+      ktx2Manager,
+      options:{flipY:false,colorSpace:T.SRGBColorSpace,name:'sky',signal},
+      loadWebp:url=>loadTextureWithAbort(url,signal,loader)
+    }),{...textureLoadOpts,tag:'sky'})
+      .then(tex=>{if(tex?.isCompressedTexture)ktx2Count++;return tex})
       .catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()}),
-    retryLoad(signal=>loadTextureWithAbort(paths.pavement,signal,loader),{...textureLoadOpts,tag:'pavement'})
+    retryLoad(signal=>loadTextureWithKtx2Fallback({
+      ktx2Url:paths.ktx2?.pavement,
+      webpUrl:paths.pavement,
+      ktx2Manager,
+      options:{flipY:false,colorSpace:T.SRGBColorSpace,wrapS:T.RepeatWrapping,wrapT:T.RepeatWrapping,name:'pavement',signal},
+      loadWebp:url=>loadTextureWithAbort(url,signal,loader)
+    }),{...textureLoadOpts,tag:'pavement'})
+      .then(tex=>{if(tex?.isCompressedTexture)ktx2Count++;return tex})
       .catch(error=>{console.warn('Pavement texture fallback used',error);return fallbackPavementTexture()}),
     rig0Url?retryLoad(signal=>readRig(rig0Url,signal),rigLoadOpts):null
   ])
@@ -147,8 +182,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
   {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000,tag:'clouds'}).catch(()=>null):null
   const [hills,playfield,volume,...optionalModels]=await Promise.all([
-    imagery(paths.ortho?.hills,true,'ortho_hills').catch(()=>null),
-    imagery(paths.ortho?.playfield,false,'ortho_playfield').catch(()=>null),
+    imagery(paths.ortho?.hills,true,'ortho_hills','hills').catch(()=>null),
+    imagery(paths.ortho?.playfield,false,'ortho_playfield','playfield').catch(()=>null),
     loadCloudVolume,
     ...rigUrls.slice(1).map((url,idx)=>{
       if(!url)return null
@@ -167,7 +202,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   pavement.colorSpace=T.SRGBColorSpace
   const signs=neon(scene)
   const ground=playfield?{...playfield,outer:hills}:hills
-  const wings=ground?wingStream(paths.ortho,undefined,pacer):null
+  const wings=ground?wingStream(paths.ortho,undefined,pacer,{ktx2Ortho:paths.ktx2?.ortho,ktx2Manager}):null
   if(wings){
     ground.wing=wings.uniforms
     if(hills)hills.wing=wings.uniforms
@@ -196,6 +231,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const registerAim=aimRegistered(fleet)
   const motion=new T.Vector3()
   const emission=armamentOptics(scene,fleet.pilot)
+  const computeFx=createComputeFx(scene,{renderer,coarseMobile,quality:2})
   const hands=firstPerson(scene,models,fleet)
   const fx=effects(scene,hands.anchor,emission)
   const demolition=demolitionEffects(scene,districts.released),damage=ruins(scene,city.uniforms)
@@ -252,6 +288,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     budgetState.q=q
     drs.reset()
     emission.setQuality?.(q,coarseMobile)
+    computeFx.setQuality?.(q,coarseMobile)
     for(let i=0;i<qualityTargets.length;++i)qualityTargets[i].setQuality?.(q)
     if(coarseMobile)applyMobileSceneLod(scene,coarseMobile,q)
     resize()
@@ -336,7 +373,21 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(inMenu){demolition.clear();flight.resetCollapse();inMenu=false}
       demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
       if(demolition.impulses.length)flight.ingestCollapse(demolition.impulses,camera.position,settings.reduced)
+      if(computeFx.active&&cues&&cues.length){
+        for(let i=0;i<cues.length;++i){
+          const ev=cues[i]
+          if(!ev)continue
+          if(ev.type==='hit'||ev.type==='kill')computeFx.spawnBurst(ev.x??actor.x,ev.y??actor.y+1.2,ev.z??actor.z,0,4,0,ev.type==='kill'?96:28,PARTICLE_KIND.EMBER)
+          else if(ev.type==='burst')computeFx.spawnBurst(actor.x,actor.y+1.6,actor.z,actor.vx??0,actor.vy??0,actor.vz??0,64,PARTICLE_KIND.PLASMA)
+          else if(ev.type==='dash')computeFx.spawnBurst(actor.x,actor.y+0.8,actor.z,-(actor.vx??0)*0.3,1,-(actor.vz??0)*0.3,18,PARTICLE_KIND.SPARK)
+        }
+      }
+      if(computeFx.active&&demolition.impulses.length){
+        const imp=demolition.impulses[0]
+        if(imp&&Number.isFinite(imp.x))computeFx.spawnBurst(imp.x,imp.y??2,imp.z,0,6,0,72,PARTICLE_KIND.DEBRIS)
+      }
     }
+    if(computeFx.active)computeFx.update(renderer,dt)
     const before=track.index
     track.update(clock,dt,camera,weather,state,me)
     pod.update(inside&&cockpitConsole,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
@@ -386,7 +437,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   onStage?.('shaders')
   await yieldToBrowser()
   quality('auto')
-  const isLost=()=>!!renderer.getContext?.().isContextLost?.()
+  const isLost=()=>isWebGPU?false:!!renderer.getContext?.()?.isContextLost?.()
   if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   // Compile into the same HDR target as a sortie. Otherwise Three caches
   // display-space programs and repeats the work on the first low pass.
@@ -452,7 +503,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   try{
     if(coarseMobile||lowGpu){
-      await renderer.compileAsync(scene,camera)
+      if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile'),{code:'CONTEXT_LOST'})
@@ -464,7 +515,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       renderer.setRenderTarget(optics.frameBuffer??null)
       await hands.prepare(renderer,camera,seated)
     }else{
-      await Promise.all([renderer.compileAsync(scene,camera),districts.prepare(renderer,camera)])
+      await Promise.all([typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),districts.prepare(renderer,camera)])
       await hands.prepare(renderer,camera,seated)
     }
   }catch(error){
@@ -603,6 +654,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   function dispose(){
     wings?.reset?.()
     fx.clear?.()
+    computeFx.dispose?.()
+    disposeSharedKtx2Manager()
     demolition.dispose?.()
     damage.dispose?.()
     rubble.dispose?.()
@@ -613,9 +666,26 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     spray.dispose?.()
     breaches.dispose?.()
     optics.recover?.()
+    arenaBackend.dispose?.()
     renderer.renderLists?.dispose?.()
   }
+  const engineInfo={
+    get backend(){return backend},
+    get isWebGPU(){return isWebGPU},
+    get offscreenWorker(){return !!options?.offscreenWorker},
+    get gpuHud(){return !!optics.gpuHud},
+    get wasmSimd(){return isWasmSimdActive()},
+    get ktx2Supported(){return !!ktx2Manager?.isSupported},
+    get ktx2Count(){return ktx2Count},
+    get vramMb(){return totalTextureVramMb()},
+    get vram(){return vramBreakdown()},
+    get computeActive(){return computeFx.active},
+    get computeCapacity(){return computeFx.capacity},
+    get ios120Active(){return false}
+  }
+  if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
   return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
+    backend,isWebGPU,optics,computeFx,engineInfo,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get drsMaxTargetHz(){return drs.maxTargetHz},setMaxTargetHz(hz){return drs.setMaxTargetHz(hz)},

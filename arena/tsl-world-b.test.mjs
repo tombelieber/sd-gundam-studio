@@ -370,8 +370,7 @@ function runAllBuilders(isWebGPU) {
       patch() { this.patchCalled = true },
     }
     pierFinish(mat, fakeField)
-    if (isWebGPU) assert.equal(fakeField.patchNodeCalled, true)
-    else assert.equal(fakeField.patchCalled, true)
+    assert.equal(fakeField.patchCalled, true)
     results.set('shore-breach.mjs', { mesh: new T.Mesh(new T.BoxGeometry(), mat), mat })
   }
 

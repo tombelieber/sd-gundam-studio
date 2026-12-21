@@ -10,8 +10,10 @@ export const KTX2_MAGIC = Uint8Array.of(
 )
 
 export const DEFAULT_UASTC_LEVEL = 2
-export const DEFAULT_UASTC_RDO_LAMBDA = 1.0
-export const ENCODER_PROFILE = 'uastc-l2-rdo1-mipmap-srgb-zstd-yflip-mult4-v1'
+export const DEFAULT_UASTC_RDO_LAMBDA = 2.5
+export const DEFAULT_ETC1S_QUALITY = 192
+export const DEFAULT_ETC1S_COMP_LEVEL = 2
+export const ENCODER_PROFILE = 'hybrid-uastc-l2-rdo2.5-etc1s-q192-mipmap-srgb-yflip-mult4-v2'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
@@ -85,11 +87,15 @@ function webpHasAlpha(bytes) {
 }
 
 export function computeKtx2CacheKey(sourceHash, options = {}) {
+  const mode = options.mode === 'etc1s' ? 'etc1s' : 'uastc'
   const profile = JSON.stringify({
     encoder: ENCODER_PROFILE,
+    mode,
     flipY: options.flipY !== false,
-    level: options.level ?? DEFAULT_UASTC_LEVEL,
-    rdoLambda: options.rdoLambda ?? DEFAULT_UASTC_RDO_LAMBDA,
+    level: mode === 'uastc' ? (options.level ?? DEFAULT_UASTC_LEVEL) : undefined,
+    rdoLambda: mode === 'uastc' ? (options.rdoLambda ?? DEFAULT_UASTC_RDO_LAMBDA) : undefined,
+    quality: mode === 'etc1s' ? (options.quality ?? DEFAULT_ETC1S_QUALITY) : undefined,
+    compLevel: mode === 'etc1s' ? (options.compLevel ?? DEFAULT_ETC1S_COMP_LEVEL) : undefined,
     srgb: options.srgb !== false,
     mipmap: options.mipmap !== false
   })
@@ -131,9 +137,12 @@ export function bakeTextureToKtx2({
   sourceHash,
   cacheDir,
   label = path.basename(srcPath),
+  mode = 'uastc',
   flipY = true,
   level = DEFAULT_UASTC_LEVEL,
   rdoLambda = DEFAULT_UASTC_RDO_LAMBDA,
+  quality = DEFAULT_ETC1S_QUALITY,
+  compLevel = DEFAULT_ETC1S_COMP_LEVEL,
   srgb = true,
   mipmap = true,
   basisuBin = 'basisu',
@@ -147,7 +156,7 @@ export function bakeTextureToKtx2({
     throw new Error(`Unapproved arena asset ${path.basename(srcPath)}`)
   }
   fs.mkdirSync(cacheDir, { recursive: true })
-  const cacheKey = computeKtx2CacheKey(actualHash, { flipY, level, rdoLambda, srgb, mipmap })
+  const cacheKey = computeKtx2CacheKey(actualHash, { mode, flipY, level, rdoLambda, quality, compLevel, srgb, mipmap })
   const cachedPath = path.join(cacheDir, `${cacheKey}.ktx2`)
   const metaPath = path.join(cacheDir, `${cacheKey}.json`)
 
@@ -194,15 +203,24 @@ export function bakeTextureToKtx2({
     ffArgs.push('-pix_fmt', hasAlpha ? 'rgba' : 'rgb24', pngPath)
     execFileSync(ffmpegBin, ffArgs, { stdio: ['ignore', 'pipe', 'inherit'] })
 
-    const basisuArgs = [
-      '-ktx2',
-      '-uastc',
-      '-uastc_level', String(level),
-      '-uastc_rdo_l', String(rdoLambda),
-      srgb ? '-srgb' : '-linear',
-      '-file', pngPath,
-      '-output_path', tmpDir
-    ]
+    const basisuArgs = mode === 'etc1s'
+      ? [
+          '-ktx2',
+          '-q', String(quality),
+          '-comp_level', String(compLevel),
+          srgb ? '-srgb' : '-linear',
+          '-file', pngPath,
+          '-output_path', tmpDir
+        ]
+      : [
+          '-ktx2',
+          '-uastc',
+          '-uastc_level', String(level),
+          '-uastc_rdo_l', String(rdoLambda),
+          srgb ? '-srgb' : '-linear',
+          '-file', pngPath,
+          '-output_path', tmpDir
+        ]
     if (mipmap) basisuArgs.push('-mipmap')
     if (flipY) basisuArgs.push('-y_flip')
 
@@ -230,11 +248,14 @@ export function bakeTextureToKtx2({
       height,
       resized,
       hasAlpha,
+      mode,
       flipY,
       srgb,
       mipmap,
       level,
       rdoLambda,
+      quality,
+      compLevel,
       encoderProfile: ENCODER_PROFILE
     }
     const tmpMeta = `${metaPath}.${nonce}`
@@ -291,6 +312,7 @@ export async function bakeArenaKtx2({
       sourceHash: spec.hash,
       cacheDir,
       label: spec.key,
+      mode: 'uastc',
       flipY,
       level,
       rdoLambda,
@@ -312,9 +334,10 @@ export async function bakeArenaKtx2({
       sourceHash: spec.hash,
       cacheDir,
       label: `ortho.${key}`,
+      mode: 'etc1s',
       flipY,
-      level,
-      rdoLambda,
+      quality: DEFAULT_ETC1S_QUALITY,
+      compLevel: DEFAULT_ETC1S_COMP_LEVEL,
       srgb: true,
       mipmap: true,
       basisuBin,

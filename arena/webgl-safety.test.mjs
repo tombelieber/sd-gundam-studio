@@ -83,7 +83,7 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   // 2. WebGL2 context-loss recovery & degraded-GPU / zero-recompile guards
   assert.ok(main.includes('webglcontextlost')&&main.includes('webglcontextrestored'),'main.mjs must handle webglcontextrestored')
   assert.ok(main.includes('recoverContext?.()')&&airspace.includes('recoverContext'),'airspace.mjs/main.mjs must rebuild targets on context restore')
-  assert.ok(/\{\s*renderer\s*,\s*degraded(?:\s*,\s*desynchronized)?\s*\}\s*=\s*createRenderer/.test(airspace),'airspace.mjs must honor degraded WebGL2 flag')
+  assert.ok(/\{\s*renderer\s*,\s*degraded(?:\s*,\s*desynchronized)?[^}]*\}\s*=\s*(?:arenaBackend|create(?:Arena)?Renderer)/.test(airspace),'airspace.mjs must honor degraded WebGL2/WebGPU flag')
   assert.ok(airspace.includes('keepHdrOnDrop:true')||airspace.includes('keepHdrOnDrop: true'),'airspace.mjs must keep HDR target on q:1->0 drop')
 
   // 3. Passkey passthrough, pre-options capability, & Worker await guards

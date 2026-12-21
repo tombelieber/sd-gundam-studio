@@ -221,7 +221,7 @@ export function skyline(scene) {
       return TSL.max(out.add(glow.mul(0.055)), TSL.vec3(0))
     })()
     material.uniforms = uniforms
-    scene.userData.breachField?.patchNode?.(material, 'vPoint', 'vFinish.x>5.5')
+    scene.userData.breachField?.patch?.(material, 'vPoint', 'vFinish.x>5.5')
   } else {
     material = new ShaderMaterial({ vertexShader, fragmentShader, uniforms, fog:true })
     scene.userData.breachField?.patch(material,'vPoint','vFinish.x>5.5')

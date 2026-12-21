@@ -72,6 +72,7 @@ const paths={
   sky:texture('sky','3d3cf519c19477b64ec0d2b0fec796db2dee80aa384f39133c7e8dec6004f94d'),
   pavement:texture('pavement','ea99dc0b84e67f2b21b4ab9390256892f91ec31c7add59c05889a08cd634298d'),
   ...(ktx2Paths?{ktx2:ktx2Paths,basis:basisPath}:{}),
+  wasmSimd:fs.existsSync('arena/wasm/arena_simd.wasm')?write(fs.readFileSync('arena/wasm/arena_simd.wasm'),'wasm'):null,
   scenes:[
     texture('mode-deck-9862ad68','9862ad68d6c5f7e654cd7bc285ddb80e3a7446d7356854924485f036d4f8cb23'),
     texture('mode-relay-19c1a8a0','19c1a8a0ac3b876afab310effa43b732fb6b822a418b8808322f06fa5aabbe2b'),

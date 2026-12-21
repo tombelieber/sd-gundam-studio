@@ -196,8 +196,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
         // Double-check backend actually resolved to WebGPU unless explicitly injected for tests.
         const realWebGPU = Boolean(
           opts.webgpuRenderer ||
-          renderer.backend?.isWebGPUBackend === true ||
-          renderer.isWebGPURenderer === true
+          renderer.backend?.isWebGPUBackend === true
         )
         if (!realWebGPU) {
           throw new Error('WebGPURenderer initialized on non-WebGPU backend')

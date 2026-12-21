@@ -225,7 +225,7 @@ function housing(twilight,shade) {
 
 export function districts(group,ortho,twilight,shade,field) {
   const {mesh,bodies}=housing(twilight,shade)
-  if (globalThis.__ARENA_WEBGPU_RUNTIME__) field?.patchNode?.(mesh.material,'vPoint',true)
+  if (globalThis.__ARENA_WEBGPU_RUNTIME__) field?.patch?.(mesh.material,'vPoint',true)
   else field?.patch(mesh.material,'vPoint',true)
   const all=mesh.count
   group.add(lowlands(ortho),mesh)

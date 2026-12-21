@@ -1,5 +1,5 @@
 import { Vector4 } from 'three'
-import { surveyAtlas } from './survey-format.mjs'
+import { loadOrthophoto, surveyAtlas } from './survey-format.mjs'
 import { decodeWingInWorker } from './survey-worker.mjs'
 
 const MAX_BYTES = 1650000
@@ -11,9 +11,23 @@ const FADE_SECONDS = 0.48
 const WEST_RECT = Object.freeze([-800, -8, 256, 320])
 const EAST_RECT = Object.freeze([544, -120, 256, 320])
 
-export async function loadWing(spec, signal) {
+export async function loadWing(spec, signal, ktx2Opts = null) {
   signal?.throwIfAborted()
   if (!spec || typeof spec.url !== 'string' || !spec.url.trim()) throw new TypeError('Invalid wing spec')
+  if (ktx2Opts?.ktx2Url && ktx2Opts?.ktx2Manager?.isSupported) {
+    try {
+      const map = await loadOrthophoto(spec.url, null, undefined, undefined, {
+        ktx2Url: ktx2Opts.ktx2Url,
+        ktx2Manager: ktx2Opts.ktx2Manager,
+        flipY: true,
+        signal,
+        name: spec.name || 'ortho_wing'
+      })
+      if (map) return map
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') throw err
+    }
+  }
   const workerJob = decodeWingInWorker(spec.url, MAX_BYTES, WIDTH, HEIGHT, signal)
   if (workerJob) {
     try {
@@ -59,11 +73,13 @@ function parseWing(entry, rect) {
   }
 }
 
-export function wingStream(specs, load = loadWing, pacer = null) {
+export function wingStream(specs, load = loadWing, pacer = null, ktx2Opts = null) {
   if (!specs || typeof specs !== 'object') return null
   const west = parseWing(specs.west, WEST_RECT)
   const east = parseWing(specs.east, EAST_RECT)
   if (!west && !east) return null
+  if (west && ktx2Opts?.ktx2Ortho?.west) west.ktx2 = { ktx2Url: ktx2Opts.ktx2Ortho.west, ktx2Manager: ktx2Opts.ktx2Manager, name: 'ortho_west' }
+  if (east && ktx2Opts?.ktx2Ortho?.east) east.ktx2 = { ktx2Url: ktx2Opts.ktx2Ortho.east, ktx2Manager: ktx2Opts.ktx2Manager, name: 'ortho_east' }
   const uniforms = { map: { value: null }, bounds: { value: new Vector4() }, weight: { value: 0 } }
   let active = null
   let failed = false
@@ -93,7 +109,7 @@ export function wingStream(specs, load = loadWing, pacer = null) {
     const controller = new AbortController()
     pending = controller
     try {
-      const map = await load(wing.spec, controller.signal)
+      const map = await load(wing.spec, controller.signal, wing.ktx2 || null)
       if (controller.signal.aborted || active !== wing) map?.dispose?.()
       else if (!map) failed = true
       else if (pacer) pacer.enqueueTexture(map, 4, wing === west ? 1 : 2, () => activate(wing, map, controller))

@@ -25,7 +25,7 @@ export function pierFinish(material, field) {
     material.userData.pierLimits = bounds
     const key = (material.customProgramCacheKey?.() ?? '') + '|terminal'
     material.customProgramCacheKey = () => key
-    field?.patchNode?.(material, 'ferrySurface', true)
+    field?.patch?.(material, 'ferrySurface', true)
     return
   }
   const original = material.onBeforeCompile
