@@ -1,4 +1,6 @@
 import { uploadRange } from './zero-copy.mjs'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { createNodeMaterial } from './tsl-helpers.mjs'
 
 // The two edge pairs live in camera space. Translating the aircraft at 350 m/s
 // or turning the camera must not drag a previous cockpit pose across the city.
@@ -10,7 +12,49 @@ export function swipeRibbon(THREE, scene) {
     return t * t * (3 - 2 * t);
   };
 
-  const mat = new THREE.ShaderMaterial({
+  const mat = isActiveWebGPU()
+    ? (() => {
+        const { WebGPU, TSL } = requireTslRuntime();
+        const {
+          Fn, float, vec3, vec4, attribute, varying,
+          mix, clamp, smoothstep, max, pow, sin,
+          positionLocal, cameraProjectionMatrix
+        } = TSL;
+        const m = createNodeMaterial('base', {
+          transparent: true, depthTest: false, depthWrite: false,
+          side: WebGPU.DoubleSide, blending: WebGPU.AdditiveBlending,
+          polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+          toneMapped: false
+        });
+        const aMeta = attribute('aMeta', 'vec4');
+        const vMeta = varying(vec4(0, 0, 0, 0), 'vSweepMeta');
+        m.vertexNode = Fn(() => {
+          vMeta.assign(aMeta);
+          return cameraProjectionMatrix.mul(vec4(positionLocal, 1));
+        })();
+        m.fragmentNode = Fn(() => {
+          const age = clamp(vMeta.x, 0, 1);
+          const v = vMeta.y;
+          const w = vMeta.z.mul(0.72);
+          const arc = vMeta.w;
+          const glove = smoothstep(0.08, 0.36, v);
+          const tipCap = float(1).sub(smoothstep(0.95, 1, v).mul(0.3));
+          const life = pow(max(0, float(1).sub(age)), 1.65);
+          const p = arc.mul(2.5).sub(age.mul(3.4));
+          const warp = sin(p.mul(1.7).add(v.mul(6))).mul(0.34).add(sin(p.mul(3.1).sub(v.mul(9.5))).mul(0.18));
+          const r1 = float(0.5).add(sin(v.mul(13).add(warp.mul(2.4)).add(sin(p.mul(2.1)).mul(1.1))).mul(0.5));
+          const r2 = float(0.5).add(sin(v.mul(23).sub(warp.mul(3)).sub(p.mul(1.4))).mul(0.5));
+          const riv = pow(max(r1.mul(0.65).add(r2.mul(0.35)), 0), 1.4);
+          const body = smoothstep(age.mul(0.82).sub(0.12), age.mul(0.82).add(0.28), riv.mul(0.85).add(float(1).sub(age).mul(0.45)));
+          const core = pow(max(0, float(1).sub(age.mul(1.35))), 2).mul(smoothstep(0.22, 0.9, v)).mul(float(0.65).add(riv.mul(0.35)));
+          let col = mix(vec3(0.7, 0.04, 0.62), vec3(1, 0.18, 0.78), smoothstep(0, 0.75, riv.mul(float(1).sub(age.mul(0.5)))));
+          col = mix(col, vec3(1, 0.97, 1), clamp(core.mul(1.3), 0, 1));
+          const a = clamp(glove.mul(tipCap).mul(life).mul(body).mul(w), 0, 1);
+          return vec4(col.mul(float(1).add(core.mul(0.55))).mul(smoothstep(0.002, 0.01, a)), a);
+        })();
+        return m;
+      })()
+    : new THREE.ShaderMaterial({
     transparent: true,
     depthTest: false,
     depthWrite: false,

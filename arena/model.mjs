@@ -8,6 +8,8 @@ import {integrateExhibit} from './sortie-enamel.mjs'
 import { rigPaint } from './rig-paint.mjs'
 import { decodeMotion } from './articulation.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
+import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
+import { bindUniformProxy, createNodeMaterial, makeAdditiveNodeMat, tslLuma, tslSrgbToLin } from './tsl-helpers.mjs'
 
 export async function readRig(url, signal) {
   const res = await fetch(url, signal ? { signal, priority: 'high' } : { priority: 'high' })
@@ -81,7 +83,138 @@ export async function readRig(url, signal) {
 
 // Preserve the per-piece metal, clear lacquer and glowing optics in one rigid
 // draw. Only the enemy's cobalt panels change hue for identification.
+function buildEnamelTSL(enemy,coated){
+  const {WebGPU,TSL}=requireTslRuntime()
+  const {
+    Fn,float,vec3,vec4,attribute,uniform,mix,clamp,smoothstep,step,max,min,pow,dot,
+    normalize,reflect,sqrt,exp,abs,positionView,normalView,modelViewMatrix,select,color:tslColor
+  }=TSL
+  const mat=createNodeMaterial('standard',{
+    vertexColors:false,roughness:0.43,metalness:0.45,envMapIntensity:1.25
+  })
+  const edgeLightVec=new WebGPU.Vector3()
+  const uEdgeLight=uniform(edgeLightVec)
+  const edgeLight={
+    get value(){return edgeLightVec},
+    set value(v){if(v&&v.isVector3)edgeLightVec.copy(v)}
+  }
+  const paintHero={value:false}
+  const uPaintHero=uniform(0)
+  if(coated){
+    Object.defineProperty(paintHero,'value',{
+      configurable:true,enumerable:true,
+      get(){return Boolean(uPaintHero.value)},
+      set(v){uPaintHero.value=v?1:0}
+    })
+  }
+  mat.userData.edgeLight=edgeLight
+  mat.userData.edgeLightNode=uEdgeLight
+  if(coated){
+    mat.userData.paintHero=paintHero
+    mat.userData.paintHeroNode=uPaintHero
+  }
+  mat.customProgramCacheKey=()=>enemy?'crimson-tsl':coated?'regalia-tsl':'cobalt-tsl'
+
+  const vColor=attribute('color','vec3').toVarying('vEnamelCol')
+  const vCoat=attribute('finish','vec3').toVarying('vEnamelCoat')
+  const vVis=attribute('cavity','float').toVarying('vEnamelVis')
+
+  const baseColor=Fn(()=>{
+    const c=vColor.toVar()
+    if(enemy){
+      const swap=c.b.greaterThan(c.r.mul(1.75)).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23)).and(vCoat.b.lessThan(0.15))
+      c.assign(select(swap,vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c))
+    }
+    const lin=pow(max(c,vec3(0,0,0)),vec3(2.18,2.18,2.18))
+    const occ=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
+    return lin.mul(mix(vec3(0.92,0.96,1).mul(occ),vec3(1,1,1),0.2))
+  })()
+
+  const occlusionNode=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
+  mat.colorNode=baseColor
+  mat.roughnessNode=clamp(vCoat.g.mul(0.88),0.18,0.66)
+  mat.metalnessNode=vCoat.r.mul(0.78)
+  mat.aoNode=occlusionNode
+
+  const enamelEmissive=Fn(()=>{
+    const c=vColor
+    const occ=occlusionNode
+    const n=normalize(normalView)
+    const eye=normalize(positionView.negate())
+    const ray=reflect(eye.negate(),n)
+    const edge=pow(clamp(float(1).sub(dot(n,eye)),0,1),3)
+    const upper=smoothstep(0.35,0.42,ray.y.add(ray.x.mul(0.18))).mul(float(1).sub(smoothstep(0.43,0.58,ray.y.add(ray.x.mul(0.18)))))
+    const sheen=pow(max(0,dot(n,normalize(eye.add(vec3(0.38,0.72,0.5))))),86)
+    const side=pow(max(0,dot(n,normalize(vec3(0.6,0.58,-0.51)))),4)
+    const bounced=pow(max(0,n.y.negate()),2).mul(uEdgeLight.z)
+    const lacquer=smoothstep(0.16,0.58,c.b).mul(float(1).sub(smoothstep(0.12,0.46,c.r)))
+    const ridge=pow(max(0,dot(n,normalize(vec3(-0.52,0.72,-0.29)))),3)
+    const wash=mix(vec3(0.17,0.61,1),vec3(0.95,0.42,0.18),uEdgeLight.y)
+    let em=baseColor.mul(vCoat.b.mul(6.7).add(0.046))
+    em=em.add(vec3(0.84,0.92,1).mul(upper.mul(0.077).add(sheen.mul(0.19))).mul(occ))
+    em=em.add(vec3(0.69,0.85,1).mul(side.mul(0.39))
+      .add(vec3(0.083,0.163,0.28).mul(edge))
+      .add(uEdgeLight.x.mul(vec3(0.20,0.48,0.78).mul(ridge).mul(float(0.28).add(lacquer)).add(baseColor.mul(lacquer.mul(0.47)))))
+      .add(wash.mul(bounced).mul(baseColor.mul(0.58).add(0.21)))
+      .mul(occ))
+
+    if(coated){
+      // Exhibit helmet & detachable wing shell coat preserved natively in TSL.
+      const vStudioPoint=attribute('studioPoint','vec4').toVarying('vStudioPoint')
+      const vStudioFinish=attribute('studioFinish','vec3').toVarying('vStudioFinish')
+      const sFinishX=vStudioFinish.x.mul(255)
+      const isExhibit=uPaintHero.greaterThan(0.5).and(vStudioPoint.w.greaterThan(0.5)).and(vStudioPoint.w.lessThan(1.5).or(sFinishX.greaterThan(0.5)))
+      const keyDir=normalize(vec3(0.76,1,0.57))
+      const facing=clamp(dot(n,eye),0,1)
+      const f=dot(n,keyDir)
+      const light=clamp(float(0.14).add(vVis.mul(1.05)),0,1)
+      const dusk=clamp(uEdgeLight.x,0,1)
+      const shade=clamp(float(0.5).add(f.mul(0.5)).mul(light),0,1)
+      const P=vStudioPoint.xyz
+      const isHelmet=vStudioPoint.w.lessThan(1.5)
+      const isGlass=isHelmet.and(sFinishX.greaterThan(2.5))
+      const isGold=step(1.5,sFinishX)
+      const pearl=smoothstep(0.5,0.8,min(c.b,c.g)).mul(float(1).sub(isGold))
+      const ruby=smoothstep(0.32,0.61,c.r.sub(c.b)).mul(float(1).sub(isGold))
+      const keyPower=smoothstep(-0.18,0.94,f).mul(float(0.2).add(light.mul(0.8)))
+      const skyLight=smoothstep(-0.6,0.78,n.y)
+      const edgeH=pow(float(1).sub(facing),2)
+      const card=normalize(vec3(-0.69,0.78,0.48).sub(P.mul(0.32)))
+      const shineCard=max(dot(ray,card),0)
+      const hard=pow(shineCard,36)
+      const soft=pow(shineCard,5)
+      const uG=dot(P,vec3(-0.24,0.82,0.05)).add(ray.y.mul(0.26)).add(ray.x.mul(0.16))
+      const wideG=exp(pow(abs(uG.sub(0.77)).mul(3.6),2).negate())
+      const lineG=exp(pow(abs(uG.sub(0.84)).mul(28),2).negate())
+      const flagG=exp(pow(abs(uG.sub(0.44)).mul(7),2).negate())
+      const tone=clamp(float(0.24).add(keyPower.mul(0.22)).add(skyLight.mul(0.24)).add(ray.y.mul(0.14)).add(P.y.mul(0.11)).add(light.mul(0.08)).sub(flagG.mul(0.29)),0,1)
+      const goldAlloy=mix(mix(vec3(0.355,0.154,0.023),vec3(1,0.801,0.153),tone),vec3(1,0.875,0.625),wideG.mul(0.51).add(lineG.mul(0.43))).add(vec3(0.14,0.11,0.10).mul(hard)).add(vec3(0.25,0.22,0.14).mul(edgeH))
+      const pearlCol=c.mul(mix(vec3(0.222,0.275,0.438),vec3(1,0.996,0.992),skyLight.mul(0.18).add(keyPower.mul(0.82)))).add(soft.mul(0.113)).add(hard.mul(0.082))
+      const wingRough=vStudioFinish.y
+      const wingU=vStudioFinish.z
+      const wingGlow=mix(vec3(0.06,0.15,0.566),vec3(0.122,0.332,0.951),smoothstep(-0.42,0.88,f).mul(0.58).add(0.42)).add(vec3(0.134,0.31,0.189).mul(exp(pow(wingU.sub(float(0.817).add(ray.y.mul(0.082))).div(float(0.062).add(wingRough.mul(0.34))),2).negate())))
+      const targetSrgb=select(isHelmet,mix(pearlCol,goldAlloy,isGold),wingGlow)
+      const hotLens=float(1).sub(smoothstep(0,0.22,abs(P.x)))
+      const visorLens=select(sFinishX.greaterThan(3.5),mix(vec3(0,0.48,0.67),vec3(0,1.13,1.24),hotLens).mul(float(0.9).add(facing.mul(0.1))),tslSrgbToLin(mix(vec3(0.991,0.714,0.063),vec3(0.984,0.947,0.246),smoothstep(0.175,0.245,c.b))))
+      const exhibitBoost=select(isGlass,visorLens,tslSrgbToLin(clamp(targetSrgb,0,1)).mul(float(0.45).add(light.mul(0.55))).mul(float(1).sub(dusk.mul(0.4))))
+      const w=select(isExhibit,select(isGlass,float(0.85),select(isHelmet,float(0.28).add(isGold.mul(0.16)).add(ruby.mul(0.08)),float(0.18))),float(0))
+      em=mix(em,em.add(exhibitBoost.mul(0.65)),w)
+      void tslColor
+      void modelViewMatrix
+      void sqrt
+      void tslLuma
+    }
+    return em
+  })()
+
+  mat.emissiveNode=enamelEmissive
+  mat.userData.baseEmissiveNode=enamelEmissive
+  bindUniformProxy(mat,{edgeLight:uEdgeLight,...(coated?{paintHero:uPaintHero}:{})})
+  return mat
+}
+
 export function enamel(enemy,coated=false) {
+  if(isActiveWebGPU())return buildEnamelTSL(enemy,coated)
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.43,metalness:.45,envMapIntensity:1.25})
   const edgeLight={value:new T.Vector3()}
   mat.userData.edgeLight=edgeLight
@@ -181,7 +314,33 @@ export function suit(asset,enemy=false,options=null){
   const anchors=effectSockets(byName)
   const shields=[]
   const guard=byName['Halo.L'] && byName['Halo.R'] ? irises({nodes:byName},(...args)=>{
-    const result=layer(...args)
+    const result=isActiveWebGPU()
+      ? (()=>{
+          const [parent,geo]=args
+          const {WebGPU,TSL}=requireTslRuntime()
+          const mat=makeAdditiveNodeMat({
+            side:WebGPU.DoubleSide,
+            blendDst:WebGPU.OneMinusSrcAlphaFactor,
+            blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+          })
+          const uniforms={
+            tint:TSL.uniform(new WebGPU.Vector3(1,1,1)),
+            strength:TSL.uniform(0),
+            clock:TSL.uniform(0),
+            seed:TSL.uniform(0)
+          }
+          bindUniformProxy(mat,uniforms)
+          const item=new T.Mesh(geo,mat)
+          item.name='Optical layer';item.frustumCulled=false;item.visible=false
+          parent.add(item)
+          const show=(color,intensity,time=0)=>{
+            if(intensity<=.0001)return
+            item.visible=true;uniforms.strength.value=intensity
+            uniforms.tint.value.fromArray(color);uniforms.clock.value=time
+          }
+          return {item,show,uniforms}
+        })()
+      : layer(...args)
     result.item.layers.set(0)
     result.item.renderOrder=26
     result.item.userData.noReflection=true

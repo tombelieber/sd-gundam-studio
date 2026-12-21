@@ -114,3 +114,10 @@ export function createRenderer(canvas,optionsOrRenderer=T.WebGLRenderer,maybeRen
   renderer.userData.desynchronized=desynchronized
   return {renderer,degraded,desynchronized}
 }
+
+export {
+  detectEnginePreference,
+  isWebGPURenderer,
+  isActiveWebGPU,
+  createArenaRenderer
+} from './renderer-backend.mjs'

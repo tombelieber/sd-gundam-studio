@@ -2,6 +2,8 @@ import * as T from 'three'
 import {horizon} from './lens-horizon.mjs'
 import {velocityBlur} from './lens-velocity.mjs'
 import {contactShade} from './lens-contact.mjs'
+import {isWebGPURenderer} from './renderer-backend.mjs'
+import {lensTSL} from './lens-tsl.mjs'
 
 // Keep the city, lamps and thruster cores in linear light until the last pass.
 // The HUD uses a separate canvas and stays crisp at every render resolution.
@@ -124,6 +126,7 @@ const finish=`
 `
 
 export function lens(renderer,options=null){
+  if(isWebGPURenderer(renderer))return lensTSL(renderer,options)
   const keepHdrOnDrop=!!options?.keepHdrOnDrop
   if(!renderer.extensions.has('EXT_color_buffer_float'))return {
     resize(){},render(scene,camera,focus,weather,foreground){renderer.render(scene,camera);foreground?.(renderer,camera)}
