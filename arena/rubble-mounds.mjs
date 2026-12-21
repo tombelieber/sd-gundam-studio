@@ -1,5 +1,5 @@
 import {
-  DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferGeometry,
+  DataTexture, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferGeometry,
   InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, ShaderMaterial,
   UniformsLib, UniformsUtils, Vector3, Vector4
 } from 'three'
@@ -7,6 +7,157 @@ import { finishAtlas } from './skyline-materials.mjs'
 import {
   activeRubbleMounds, deterministicSeed, moundHeightAt, rubbleFloorAt, rubbleRay
 } from './rubble-mounds-field.mjs'
+
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function makeMoundsNodeMaterial(rt, uniforms) {
+  const { TSL, WebGPU } = rt
+  const {
+    Fn, If, vec2, vec3, vec4, float,
+    abs, clamp, cos, cross, dFdx, dFdy, dot, fract, length, max, min, mix,
+    normalize, pow, sin, smoothstep,
+    attribute, cameraPosition, cameraViewMatrix, cameraProjectionMatrix,
+    positionGeometry, texture, uniform, varyingProperty,
+  } = TSL
+  const bindU = (holder, fb) => {
+    const n = uniform(holder.value ?? fb)
+    n.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fb))
+    return n
+  }
+  const sun = bindU(uniforms.sun, new Vector3(0.8, 0.5, -0.2).normalize())
+  const climate = bindU(uniforms.climate, new Vector4())
+  const fb = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+  fb.needsUpdate = true
+  const grain = texture(uniforms.grain?.value || fb)
+  grain.onRenderUpdate(() => uniforms.grain?.value || fb)
+
+  const vWorld = varyingProperty('vec3', 'vMoundWorld')
+  const vSurface = varyingProperty('vec4', 'vMoundSurface')
+  const vMeta = varyingProperty('vec2', 'vMoundMeta')
+
+  const material = new WebGPU.MeshBasicNodeMaterial({ side: DoubleSide, fog: true })
+  material.vertexNode = Fn(() => {
+    const detail = attribute('detail', 'vec4')
+    const surface = attribute('surface', 'vec4')
+    const moundPos = attribute('moundPos', 'vec4')
+    const moundShape = attribute('moundShape', 'vec4')
+    const moundSeed = attribute('moundSeed', 'vec4')
+    const pos = positionGeometry
+    const peak = moundPos.w
+    const rxz = moundShape.xy
+    const cs = moundShape.z
+    const sn = moundShape.w
+    const uv = pos.xy
+    const kind = surface.x
+    const r2 = dot(uv, uv)
+    const s = float(1.0).sub(r2)
+    const wave = float(1.0).add(r2.mul(0.14).mul(
+      sin(uv.x.mul(5.2).add(moundSeed.x)).mul(cos(uv.y.mul(4.8).add(moundSeed.y)))
+        .add(cos(uv.x.mul(3.4).sub(uv.y.mul(3.9)).add(moundSeed.z)).mul(0.5))
+    ))
+    const baseH = r2.greaterThanEqual(1.0).select(float(0.0), min(peak, peak.mul(s).mul(float(0.42).add(s.mul(0.58))).mul(wave)))
+    const crag = kind.lessThan(0.5).select(
+      peak.mul(0.07).mul(s).mul(sin(uv.x.mul(19.0).add(moundSeed.x.mul(2.0)))).mul(cos(uv.y.mul(17.0).add(moundSeed.y.mul(2.0)))),
+      float(0.0),
+    )
+    const lx = uv.x.mul(rxz.x).toVar()
+    const lz = uv.y.mul(rxz.y).toVar()
+    const ly = baseH.add(crag).add(pos.z.mul(kind.lessThan(0.5).select(float(1.0), clamp(peak.mul(0.35), 0.0, 1.0)))).toVar()
+    If(kind.greaterThanEqual(0.5), () => {
+      const spanScale = clamp(min(rxz.x, rxz.y).mul(0.135), 0.55, 1.55)
+      const riseScale = clamp(peak.div(2.2), 0.0, 1.15)
+      const off = kind.greaterThan(2.5).select(
+        detail.xyz.mul(clamp(peak.div(3.6), 0.0, 1.25)),
+        detail.xyz.mul(vec3(spanScale, riseScale, spanScale)),
+      )
+      lx.addAssign(off.x)
+      ly.addAssign(off.y)
+      lz.addAssign(off.z)
+    })
+    const world = vec3(
+      moundPos.x.add(lx.mul(cs)).add(lz.mul(sn)),
+      moundPos.y.add(ly),
+      moundPos.z.sub(lx.mul(sn)).add(lz.mul(cs)),
+    )
+    vWorld.assign(world)
+    vSurface.assign(surface)
+    vMeta.assign(vec2(peak.greaterThan(0.01).select(clamp(ly.div(max(peak, 0.1)), 0.0, 1.25), float(0.0)), moundSeed.w))
+    return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0))
+  })()
+  material.colorNode = Fn(() => {
+    const rawN = cross(dFdx(vWorld), dFdy(vWorld))
+    const nLen = length(rawN)
+    const n = nLen.greaterThan(1e-6).select(rawN.div(nLen), vec3(0.0, 1.0, 0.0))
+    const view = normalize(cameraPosition.sub(vWorld))
+    const cloud = climate.x
+    const night = climate.y
+    const flash = climate.z
+    const wet = climate.w
+    const dusk = smoothstep(0.08, 0.68, night)
+    const dark = smoothstep(0.71, 1.0, night)
+    const sky = mix(vec3(0.55, 0.72, 0.94), vec3(0.215, 0.342, 0.561), dark)
+    const key = mix(mix(vec3(1.08, 0.96, 0.82), vec3(1.24, 0.53, 0.21), dusk), vec3(0.29, 0.397, 0.63), dark).mul(float(1.0).sub(cloud.mul(0.8)))
+    const uv = abs(n.y).greaterThan(0.64).select(vWorld.xz, vec2(abs(n.x).greaterThan(0.63).select(vWorld.z, vWorld.x), vWorld.y)).add(vWorld.zy.mul(0.017))
+    const ground = grain.sample(uv.mul(0.014))
+    const chips = grain.sample(uv.mul(0.062))
+    const powder = grain.sample(uv.mul(0.24))
+    const low = ground.r
+    const mid = chips.r
+    const grit = powder.r
+    const ash = grain.sample(uv.mul(0.028).add(vec2(0.37, 0.82))).r
+    const grime = low.mul(0.32).add(mid.mul(0.31)).add(grit.mul(0.23)).add(ash.mul(0.14))
+    const kind = vSurface.x
+    const ao = vSurface.y
+    const rim = vSurface.z
+    const tint = vSurface.w
+    const elev = vMeta.x
+    const hasGlass = vMeta.y
+    const metal = float(0.0).toVar()
+    const glass = float(0.0).toVar()
+    const albedo = vec3(0.0).toVar()
+    If(kind.lessThan(0.5), () => {
+      const strata = sin(vWorld.y.mul(5.8).add(low.mul(4.5)).add(ash.mul(3.1))).mul(0.5).add(0.5)
+      const a0 = mix(vec3(0.345, 0.316, 0.282), vec3(0.145, 0.134, 0.122), smoothstep(0.62, 0.88, strata).mul(0.42))
+        .mul(float(0.68).add(grime.mul(0.74)))
+        .add(vec3(0.16, 0.145, 0.13).mul(smoothstep(0.64, 0.88, grit)).mul(float(0.55).add(elev.mul(0.45))))
+      albedo.assign(mix(a0, vec3(0.21, 0.195, 0.178), smoothstep(0.62, 0.98, rim).mul(0.48)))
+    }).ElseIf(kind.lessThan(1.5), () => {
+      const cut = abs(chips.b.add(mid.sub(0.5).mul(0.18)).add(grit.sub(0.5).mul(0.04)).sub(0.45))
+      const score = float(1.0).sub(smoothstep(0.002, 0.035, cut)).mul(smoothstep(0.28, 0.56, low))
+      albedo.assign(vec3(0.435, 0.404, 0.364).mul(float(0.76).add(tint.mul(0.48))).mul(float(0.72).add(grime.mul(0.56)))
+        .mul(float(1.0).sub(score.mul(0.46)))
+        .add(vec3(0.09, 0.084, 0.078).mul(smoothstep(0.74, 0.92, powder.b))))
+    }).ElseIf(kind.lessThan(2.5), () => {
+      If(hasGlass.greaterThan(0.5), () => {
+        const pane = abs(fract(uv.mul(vec2(1.4, 0.9)).add(tint)).sub(0.5))
+        const mullion = smoothstep(0.42, 0.48, max(pane.x, pane.y))
+        albedo.assign(mix(vec3(0.052, 0.102, 0.142).mul(float(0.65).add(tint.mul(0.6))), vec3(0.18, 0.205, 0.225), mullion))
+        glass.assign(float(0.78).mul(float(1.0).sub(mullion)))
+      }).Else(() => {
+        albedo.assign(vec3(0.31, 0.285, 0.255).mul(float(0.72).add(grime.mul(0.5))))
+      })
+    }).Else(() => {
+      metal.assign(0.84)
+      albedo.assign(mix(vec3(0.075, 0.064, 0.058), vec3(0.235, 0.112, 0.068), smoothstep(0.32, 0.78, ash.mul(0.5).add(tint.mul(0.5)))))
+    })
+    const soot = float(1.0).sub(smoothstep(0.16, 0.48, grime.add(ash.sub(0.5).mul(0.26))))
+    const dust = mix(albedo, vec3(0.092, 0.081, 0.068), kind.greaterThan(2.5).select(float(0.22), float(0.52)).mul(soot)).mul(float(0.68).add(grime.mul(0.64)))
+    const diffuse = max(dot(n, sun), 0.0)
+    const fill = sky.mul(float(0.28).add(n.y.mul(0.14))).mul(float(1.0).sub(cloud.mul(0.32)))
+      .add(vec3(0.46, 0.55, 0.71).mul(flash))
+      .add(vec3(0.069, 0.044, 0.031).mul(dark).mul(float(0.32).add(ash)))
+    const film = wet.mul(max(ground.g.mul(0.07), smoothstep(0.58, 0.94, n.y))).mul(float(1.0).sub(soot.mul(0.72))).mul(float(0.52).add(powder.g.mul(0.72)))
+    const halfDir = normalize(view.add(sun))
+    const spec = pow(max(0.0, dot(n, halfDir)), mix(21.0, 76.0, metal.add(glass)))
+    const fresnel = pow(float(1.0).sub(clamp(dot(view, n), 0.0, 1.0)), 4.0)
+    const color = dust.mul(fill.add(key.mul(diffuse.mul(0.84)))).mul(float(1.0).sub(film.mul(0.36)))
+      .add(sky.mul(metal.mul(0.04).add(film.mul(0.09)).add(glass.mul(0.26))).mul(float(0.14).add(fresnel)))
+      .add(key.mul(spec.mul(diffuse)).mul(float(0.08).add(metal.mul(1.18)).add(film).add(glass.mul(3.4))))
+    return color.mul(ao)
+  })()
+  material.userData.tslUniforms = uniforms
+  return material
+}
 
 export { activeRubbleMounds, moundHeightAt, rubbleFloorAt, rubbleRay }
 
@@ -306,13 +457,16 @@ export function rubbleMoundsMesh(scene, skylineUniforms) {
     climate: { value: new Vector4() },
     grain: skylineUniforms?.patina ?? { value: finishAtlas() }
   }
-  const material = new ShaderMaterial({
-    vertexShader,
-    fragmentShader,
-    uniforms,
-    side: DoubleSide,
-    fog: true
-  })
+  const rt = tslRt()
+  const material = rt
+    ? makeMoundsNodeMaterial(rt, uniforms)
+    : new ShaderMaterial({
+        vertexShader,
+        fragmentShader,
+        uniforms,
+        side: DoubleSide,
+        fog: true
+      })
 
   const mesh = new Mesh(geometry, material)
   mesh.name = 'Rubble mounds'

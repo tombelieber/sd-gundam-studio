@@ -170,6 +170,136 @@ const fragmentShader=`
   }
 `
 
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function bindUniform(TSL, holder, fallback = 0) {
+  if (!holder) return TSL.uniform(fallback)
+  if (holder.isUniformNode) return holder
+  const node = TSL.uniform(holder.value ?? fallback)
+  node.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fallback))
+  return node
+}
+
+function makeRelayNodeMaterial(rt, uniforms) {
+  const { TSL, WebGPU } = rt
+  const {
+    Fn, If, Discard, vec2, vec3, vec4, float, mat3,
+    abs, dot, cross, mix, clamp, smoothstep, step, fract, sign,
+    min, max, exp, length, normalize, fwidth,
+    attribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, varyingProperty,
+  } = TSL
+  const eye = bindUniform(TSL, uniforms.eye, new Vector3())
+  const base = bindUniform(TSL, uniforms.base, new Color())
+  const claim = bindUniform(TSL, uniforms.claim, new Color())
+  const clock = bindUniform(TSL, uniforms.clock, 0)
+  const progress = bindUniform(TSL, uniforms.progress, 0)
+  const locked = bindUniform(TSL, uniforms.locked, 0)
+  const release = bindUniform(TSL, uniforms.release, 1)
+  const contested = bindUniform(TSL, uniforms.contested, 0)
+  const ending = bindUniform(TSL, uniforms.ending, 0)
+  const intensity = bindUniform(TSL, uniforms.intensity, 1)
+
+  const vStroke = varyingProperty('vec3', 'vRelayStroke')
+  const vStrength = varyingProperty('float', 'vRelayStrength')
+  const tick = Fn(([u, duty]) => {
+    const d = abs(fract(u).sub(0.5))
+    const aa = clamp(fwidth(u), 0.004, 0.16)
+    const half = duty.mul(0.5)
+    return float(1.0).sub(smoothstep(half.sub(aa), half.add(aa), d))
+  })
+  const material = new WebGPU.MeshBasicNodeMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: false,
+  })
+  material.vertexNode = Fn(() => {
+    const pos = positionGeometry
+    const axis = attribute('axis', 'vec3')
+    const band = attribute('band', 'vec3')
+    const local = pos.toVar()
+    vStroke.assign(band)
+    const str = float(1.0).toVar()
+    const type = band.z
+    const width = float(0.22).toVar()
+    If(type.greaterThan(4.5), () => {
+      const angle = float(1.44).mul(max(0.0, release))
+      const dirXZ = normalize(pos.xz)
+      const cA = angle.cos()
+      const sA = sign(pos.y).mul(angle.sin())
+      local.assign(vec3(dirXZ.x.mul(cA), sA, dirXZ.y.mul(cA)))
+      str.assign(max(0.0, float(1.0).sub(release)))
+      width.assign(0.28)
+    }).ElseIf(type.greaterThan(3.5), () => {
+      width.assign(0.121)
+    }).ElseIf(type.greaterThan(2.5), () => {
+      const sideDot = abs(dot(normalize(pos.xz), vec2(eye.z, eye.x.negate())))
+      str.assign(float(0.76).mul(smoothstep(0.62, 0.97, sideDot)))
+      width.assign(0.151)
+    }).ElseIf(type.greaterThan(1.5), () => {
+      width.assign(0.185)
+    }).ElseIf(type.greaterThan(0.5), () => {
+      width.assign(0.26)
+    })
+    const p = modelViewMatrix.mul(vec4(local, 1.0)).xyz
+    const mv3 = mat3(modelViewMatrix[0].xyz, modelViewMatrix[1].xyz, modelViewMatrix[2].xyz)
+    const rawN = cross(mv3.mul(axis), p.negate())
+    const n = dot(rawN, rawN).greaterThan(0.000001).select(normalize(rawN), vec3(0.0, 1.0, 0.0))
+    const scale = max(0.0, p.z.negate()).div(cameraProjectionMatrix[1].y)
+    width.assign(clamp(width, scale.mul(0.0068), scale.mul(0.023)))
+    const aim = smoothstep(0.038, 0.155, length(p.xy).div(max(1.0, p.z.negate())))
+    str.mulAssign(smoothstep(2.0, 8.0, p.z.negate()).mul(mix(0.42, 1.0, max(aim, smoothstep(12.0, 25.0, p.z.negate())))))
+    vStrength.assign(str)
+    return cameraProjectionMatrix.mul(vec4(p.add(n.mul(band.x.mul(width))), 1.0))
+  })()
+  const outCol = Fn(() => {
+    const u = vStroke.y
+    const kind = vStroke.z
+    const power = vStrength.toVar()
+    const flare = float(0.0).toVar()
+    const tint = base.toVar()
+    const warning = vec3(1.0, 0.39, 0.021)
+    If(kind.lessThan(0.5), () => {
+      const gaps = tick(u.mul(12.0), mix(0.968, 0.56, locked))
+      const wave = tick(u.mul(3.0).sub(clock.mul(0.40)), float(0.038))
+      const accent = max(contested, ending).mul(tick(u.mul(12.0).add(clock.mul(0.84)), float(0.48)))
+      tint.assign(mix(tint, warning, accent))
+      power.mulAssign(gaps.mul(float(0.82).add(wave.mul(0.15))))
+      flare.assign(wave.mul(0.69))
+    }).ElseIf(kind.lessThan(1.5), () => {
+      const phase = fract(u.mul(2.0))
+      const aa = clamp(fwidth(u).mul(2.0), 0.001, 0.055)
+      const fill = step(0.001, progress).mul(float(1.0).sub(smoothstep(progress.sub(aa), progress.add(aa), phase)))
+      const tip = float(1.0).sub(smoothstep(0.002, float(0.013).add(aa), abs(phase.sub(progress))))
+      flare.assign(tip.mul(step(0.001, progress)).mul(step(progress, 0.999)))
+      tint.assign(claim)
+      power.mulAssign(float(0.074).add(fill.mul(0.92)).mul(mix(1.0, tick(u.mul(24.0), float(0.8)), locked)))
+    }).ElseIf(kind.lessThan(2.5), () => {
+      power.mulAssign(tick(u.mul(4.0).add(clock.mul(0.142)), float(0.71)))
+      flare.assign(0.35)
+    }).ElseIf(kind.lessThan(3.5), () => {
+      const tips = float(1.0).sub(smoothstep(0.024, 0.065, min(u, float(1.0).sub(u))))
+      power.mulAssign(float(0.36).add(tips.mul(0.58)).add(tick(u.mul(3.0), float(0.67)).mul(0.21)))
+      flare.assign(tips.mul(0.43))
+    }).ElseIf(kind.lessThan(4.5), () => {
+      flare.assign(0.36)
+    }).Else(() => {
+      flare.assign(0.6)
+    })
+    If(power.lessThan(0.006), () => { Discard() })
+    const edge = abs(vStroke.x)
+    const aa = clamp(fwidth(vStroke.x).mul(0.43), 0.018, 0.46)
+    const core = float(1.0).sub(smoothstep(float(0.205).sub(aa), float(0.28).add(aa), edge))
+    const light = exp(edge.mul(edge).mul(-5.2))
+    const rgb = tint.mul(float(0.025).add(light.mul(0.42)).add(core.mul(1.57)).add(flare.mul(light.add(core.mul(0.5)))))
+      .add(vec3(float(0.022).add(flare.mul(0.35))).mul(core))
+    const alpha = clamp(power.mul(float(1.0).sub(smoothstep(0.19, 0.95, edge))).mul(float(0.67).add(core.mul(0.58))), 0.0, 0.97)
+    return vec4(rgb.mul(intensity), alpha)
+  })
+  const evaluated = outCol()
+  material.colorNode = evaluated.rgb
+  material.opacityNode = evaluated.a
+  material.userData.tslUniforms = uniforms
+  return material
+}
+
 const neutral=0xd2e1ff, ally=0x00c7ff, enemy=0xff4e3a, hold=0xffad37
 const teamColor=(team,own)=>team===-1?neutral:team===own?ally:enemy
 const clamp=n=>Math.min(1,Math.max(0,n))
@@ -180,10 +310,13 @@ export function relayBeacon(scene) {
     clock:{value:0}, progress:{value:0}, locked:{value:0}, release:{value:1},
     contested:{value:0}, ending:{value:0}, intensity:{value:1},
   }
-  const material=new ShaderMaterial({
-    uniforms,vertexShader,fragmentShader,transparent:true,depthWrite:false,
-    side:DoubleSide,forceSinglePass:true,
-  })
+  const rt=tslRt()
+  const material=rt
+    ? makeRelayNodeMaterial(rt,uniforms)
+    : new ShaderMaterial({
+        uniforms,vertexShader,fragmentShader,transparent:true,depthWrite:false,
+        side:DoubleSide,forceSinglePass:true,
+      })
   const marker=new Mesh(fieldGeometry(),material)
   marker.name='Sky Relay'
   marker.renderOrder=33

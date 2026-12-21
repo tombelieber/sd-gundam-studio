@@ -1,8 +1,195 @@
 import {
-  Color, MeshStandardMaterial, RepeatWrapping, Vector2,
+  Color, DataTexture, MeshStandardMaterial, RepeatWrapping, Vector2,
 } from 'three'
 import { deckDrops } from './rain-field.mjs'
 import { DECK_X, DECK_Z } from './map.mjs'
+
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function makeDeckSurfaceNodeMaterial(rt, uniforms) {
+  const { TSL, WebGPU } = rt
+  const {
+    Fn, If, vec2, vec3, vec4, float, mat3,
+    abs, atan, clamp, cos, dot, exp, floor, fract, fwidth, length, max, min, mix,
+    mod, normalize, pow, sign, sin, smoothstep, step,
+    cameraViewMatrix, normalView, positionGeometry, positionView,
+    texture, uniform, varyingProperty,
+  } = TSL
+  const bindU = (holder, fb) => {
+    const n = uniform(holder.value ?? fb)
+    n.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fb))
+    return n
+  }
+  const fb = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+  fb.needsUpdate = true
+  const bindTex = holder => {
+    const n = texture(holder.value || fb)
+    n.onRenderUpdate(() => holder.value || fb)
+    return n
+  }
+  const deckGrain = bindTex(uniforms.deckGrain)
+  const deckStencils = bindTex(uniforms.deckStencils)
+  const deckMirror = bindTex(uniforms.deckMirror)
+  const deckProjection = bindU(uniforms.deckProjection)
+  const deckExtent = bindU(uniforms.deckExtent, new Vector2(DECK_X * 2, DECK_Z * 2))
+  const deckWind = bindU(uniforms.deckWind, new Vector2())
+  const deckTeam = bindU(uniforms.deckTeam, new Color())
+  const deckClaimant = bindU(uniforms.deckClaimant, new Color())
+  const deckClock = bindU(uniforms.deckClock, 0)
+  const deckPoint = bindU(uniforms.deckPoint, 1)
+  const deckWet = bindU(uniforms.deckWet, 0)
+  const deckRain = bindU(uniforms.deckRain, 0)
+  const deckNight = bindU(uniforms.deckNight, 0)
+  const deckReflection = bindU(uniforms.deckReflection, 0)
+  const deckClaim = bindU(uniforms.deckClaim, 0)
+  const deckFight = bindU(uniforms.deckFight, 0)
+
+  const vDeckXZ = varyingProperty('vec2', 'vDeckSurfaceXZ')
+  const deckHash = Fn(([p]) => {
+    const a = fract(p.xyx.mul(vec3(0.1031, 0.11369, 0.13787))).toVar()
+    a.addAssign(dot(a, a.yzx.add(19.19)))
+    return fract(a.x.add(a.y).mul(a.z))
+  })
+  const depression = Fn(([p]) => {
+    const cell = floor(p)
+    const u0 = fract(p)
+    const u = u0.mul(u0).mul(float(3.0).sub(u0.mul(2.0)))
+    const along = mix(
+      vec2(deckHash(cell), deckHash(cell.add(vec2(0.0, 1.0)))),
+      vec2(deckHash(cell.add(vec2(1.0, 0.0))), deckHash(cell.add(1.0))),
+      u.x,
+    )
+    return mix(along.x, along.y, u.y)
+  })
+  const stripe = (d, radius, aa) => float(1.0).sub(smoothstep(max(0.0, radius.sub(aa)), radius.add(aa), abs(d)))
+  const rib = (x, period) => abs(mod(x.add(period * 0.5), period).sub(period * 0.5))
+  const raindrops = Fn(([p, time]) => {
+    const tile = floor(p)
+    const h = deckHash(tile)
+    const age = fract(time.mul(1.62).add(h.mul(7.0)))
+    const centre = vec2(0.34).add(vec2(h, fract(h.mul(9.31))).mul(0.32))
+    const v = fract(p).sub(centre)
+    const radius = length(v)
+    const d = radius.sub(age.mul(0.32)).mul(40.0)
+    return v.div(max(0.02, radius)).mul(float(1.0).sub(age)).mul(cos(d.mul(2.0))).mul(exp(d.mul(d).mul(-0.19)))
+  })
+
+  const material = new WebGPU.MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0.13 })
+  material.positionNode = Fn(() => {
+    vDeckXZ.assign(positionGeometry.xz)
+    return positionGeometry
+  })()
+  const p = vDeckXZ
+  const aa = max(0.002, length(fwidth(p)).mul(0.5))
+  const detail = float(1.0).sub(smoothstep(0.035, 0.17, aa))
+  const aggregates = deckGrain.sample(p.mul(0.195)).rgb
+  const fine = aggregates.g
+  const mottling = deckGrain.sample(p.mul(vec2(0.028, 0.041))).rgb
+  const streaks = deckGrain.sample(p.mul(vec2(0.064, 0.24)).add(0.34)).r
+  const fineNoise = depression(p.mul(vec2(1.38, 1.92)).add(4.7))
+  const level = depression(p.mul(vec2(0.19, 0.34)).add(12.0)).mul(0.58)
+    .add(depression(p.mul(vec2(0.56, 0.88))).mul(0.28))
+    .add(fineNoise.mul(0.14))
+    .add(mottling.g.sub(0.24).mul(0.44))
+    .add(streaks.sub(0.24).mul(0.18))
+    .add(fine.sub(0.24).mul(0.16))
+  const damp = smoothstep(0.24, 0.76, level.add(deckWet.sub(0.58).mul(0.52)))
+  const puddle = smoothstep(0.52, 0.78, level.add(deckWet.sub(0.58).mul(0.54)).add(fineNoise.sub(0.5).mul(0.14)))
+  const wetness = mix(0.03, 1.0, deckWet)
+  const waterRaw = puddle.mul(smoothstep(0.02, 0.55, deckWet))
+  const r = length(p)
+  const panel = mod(p.add(2.0), 4.0).sub(2.0)
+  const tile = deckHash(floor(p.add(2.0).mul(0.25)))
+  const edge = vec2(2.0).sub(abs(panel))
+  const seam = min(edge.x, edge.y)
+  const dark = stripe(seam, float(0.017), aa)
+  const rim = stripe(seam.sub(0.036), float(0.012), aa)
+  const tarnish = float(1.0).sub(smoothstep(0.01, 0.26, seam)).mul(float(0.23).add(tile.mul(0.77)))
+  const hole = abs(panel).sub(vec2(1.72))
+  const d = length(hole)
+  const bolt = panel.x.mul(panel.y).greaterThan(0.0).select(float(0.086), float(0.052))
+  const socket = stripe(d, bolt, aa)
+  const collar = stripe(d.sub(bolt).sub(0.014), float(0.016), aa)
+  const stud = stripe(d, bolt.mul(0.56), aa)
+
+  const trench = vec2(rib(p.x.add(16.0), 32.0), rib(p.y, 16.0))
+  const drainAxis = trench.x.lessThan(trench.y).select(p.y, p.x)
+  const drain = min(trench.x, trench.y)
+  const grate = stripe(drain, float(0.34), aa).mul(smoothstep(11.8, 12.1, r))
+  const fin = stripe(rib(drain, 0.115), float(0.023), aa)
+  const joint = stripe(rib(drainAxis, 1.36), float(0.052), aa)
+  const screw = stripe(rib(drainAxis, 1.36), float(0.018), aa).mul(stripe(drain.sub(0.23), float(0.021), aa))
+  const steel = vec3(0.019, 0.027, 0.038).add(vec3(mix(0.39, fin, detail).mul(0.092).add(joint.mul(0.064)).sub(screw.mul(0.058))))
+  const water = waterRaw.mul(float(1.0).sub(grate.mul(0.83)))
+
+  const baseColor = Fn(() => {
+    const base = aggregates.mul(vec3(0.68, 0.81, 0.94)).mul(tile.mul(0.18).add(0.88))
+      .mul(float(0.84).add(mottling.g.mul(0.64)).add(streaks.mul(0.21))).toVar()
+    base.assign(mix(base, vec3(0.155, 0.09, 0.045), tarnish.mul(0.54)))
+    base.mulAssign(float(0.96).add(smoothstep(0.05, 0.31, streaks).mul(0.10)))
+    base.mulAssign(float(1.0).sub(wetness.mul(0.16)).sub(damp.mul(0.17)).sub(waterRaw.mul(0.13)))
+    const stencilRaw = deckStencils.sample(p.div(deckExtent).mul(vec2(1.0, -1.0)).add(0.5))
+    const wear = smoothstep(0.105, 0.208, fine.mul(0.64).add(streaks.mul(0.36)))
+    const guide = smoothstep(11.96, 12.2, abs(p.y)).mul(float(1.0).sub(smoothstep(58.9, 59.1, abs(p.y))))
+    const stencil = mix(stencilRaw, vec4(0.89, 0.49, 0.064, 1.0), stripe(abs(p.x).sub(0.23), float(0.076), aa).mul(guide))
+    base.assign(mix(base, stencil.rgb.mul(float(0.47).add(fine.mul(1.18))).mul(float(1.0).sub(waterRaw.mul(0.36))), stencil.a.mul(wear)))
+    base.mulAssign(float(1.0).sub(dark.mul(0.81).mul(detail)))
+    base.addAssign(vec3(rim.mul(0.105).mul(detail)))
+    base.assign(mix(base, vec3(0.026), socket.mul(detail)))
+    base.addAssign(vec3(collar.mul(0.21).add(stud.mul(0.096))).mul(detail))
+    base.mulAssign(float(1.0).sub(stripe(hole.x.sub(hole.y), float(0.015), aa).mul(stud).mul(detail).mul(0.68)))
+    return mix(base, steel, grate)
+  })()
+
+  const slopeNode = Fn(() => {
+    const slope = vec2(streaks.sub(0.2), mottling.g.sub(0.2)).mul(0.09)
+      .add(aggregates.rg.sub(vec2(0.21, 0.20)).mul(0.22).mul(float(1.0).sub(water.mul(0.68))))
+      .add(panel.greaterThanEqual(0.0).select(vec2(1.0), vec2(-1.0)).mul(vec2(stripe(edge.x.sub(0.024), float(0.022), aa), stripe(edge.y.sub(0.024), float(0.022), aa))).mul(0.19).mul(detail))
+      .toVar()
+    If(deckRain.greaterThan(0.02).and(detail.greaterThan(0.05)), () => {
+      slope.addAssign(raindrops(p.mul(1.68), deckClock).mul(deckRain).mul(detail).mul(0.18))
+      slope.addAssign(deckGrain.sample(p.mul(0.48).sub(deckWind.mul(deckClock.mul(0.035)))).rg.sub(0.2).mul(deckRain).mul(0.09))
+    })
+    return slope
+  })()
+
+  const emissiveAndRefl = Fn(() => {
+    const phase = atan(p.x, p.y.add(1e-5)).div(6.2831853).add(0.5)
+    const chase = pow(fract(phase.mul(6.0).sub(deckClock.mul(0.55))), 6.0)
+    const flash = deckFight.mul(float(0.5).add(sin(deckClock.mul(10.0)).mul(0.5)))
+    const team = mix(deckTeam, vec3(1.0, 0.51, 0.07), flash.mul(0.7))
+    const line = stripe(r.sub(11.0), float(0.1), aa)
+    const glow = exp(abs(float(11.0).sub(r)).mul(-3.8))
+    const ticks = stripe(rib(phase.mul(72.0), 1.0), float(0.087), min(0.06, aa)).mul(stripe(abs(r.sub(10.7)), float(0.095), aa))
+    const fill = stripe(r.sub(10.34), float(0.095), aa).mul(step(phase, deckClaim))
+    const strip = stripe(abs(p.x).sub(5.88), float(0.052), aa).mul(stripe(rib(p.y, 4.0), float(0.35), aa))
+    const beacon = stripe(abs(p.x).sub(45.2), float(0.083), aa).mul(stripe(rib(p.y, 4.0), float(0.25), aa))
+    const em = team.mul(line.mul(float(1.8).add(chase.mul(1.8))).add(glow.mul(float(0.42).add(chase.mul(0.45)))).add(ticks.mul(0.75)))
+      .add(deckClaimant.mul(fill).mul(2.0)).mul(deckPoint)
+      .add(vec3(0.35, 0.76, 1.0).mul(strip).mul(smoothstep(13.0, 16.0, abs(p.y))).mul(float(1.55).add(deckNight)))
+      .add(vec3(1.0, 0.48, 0.16).mul(beacon).mul(float(2.0).add(deckNight))).toVar()
+    If(deckReflection.greaterThan(0.001).and(water.greaterThan(0.025)), () => {
+      const clip = deckProjection.mul(vec4(p.x, 0.0, p.y, 1.0))
+      const scr = clip.xy.div(max(clip.w, 0.01)).add(slopeNode.mul(0.38))
+      const bounds = min(scr, vec2(1.0).sub(scr))
+      const mask = smoothstep(0.005, 0.09, min(bounds.x, bounds.y))
+      const viewDir = normalize(positionView.negate())
+      const grazing = float(1.0).sub(clamp(dot(normalView, viewDir), 0.0, 1.0))
+      const fresnel = float(0.15).add(pow(grazing, 3.0).mul(0.74))
+      em.addAssign(deckMirror.sample(scr).rgb.mul(mask.mul(fresnel).mul(water).mul(deckReflection)))
+    })
+    return em
+  })()
+
+  const vm3 = mat3(cameraViewMatrix[0].xyz, cameraViewMatrix[1].xyz, cameraViewMatrix[2].xyz)
+  material.colorNode = baseColor
+  material.roughnessNode = clamp(mix(float(0.80).sub(wetness.mul(0.25)).sub(damp.mul(0.16)), 0.11, water).add(fine.sub(0.16).mul(0.22)).add(grate.mul(0.13)), 0.105, 0.94)
+  material.metalnessNode = float(0.13).add(grate.mul(0.3)).add(socket.mul(0.24).mul(detail))
+  material.normalNode = normalize(vm3.mul(vec3(slopeNode.x, 1.0, slopeNode.y)))
+  material.emissiveNode = emissiveAndRefl
+  material.userData.tslUniforms = uniforms
+  return material
+}
 
 // Keep the standard light/shadow and image-based lighting paths. Only the
 // shipyard finish and reflected layer need a custom surface model.
@@ -165,6 +352,14 @@ export function deckSurface(texture, mirror, paintMap) {
     deckTeam: {value:new Color()}, deckClaimant: {value:new Color()}, deckClock: {value:0},
     deckPoint:{value:1}, deckWet: {value:0}, deckRain: {value:0}, deckNight: {value:0},
     deckReflection: {value:0}, deckClaim: {value:0}, deckFight: {value:0},
+  }
+  const rt = tslRt()
+  if (rt) {
+    const material = makeDeckSurfaceNodeMaterial(rt, uniforms)
+    return {
+      material, uniforms,
+      dispose(){ paintMap.dispose(); grain.dispose(); material.dispose() },
+    }
   }
   const material = new MeshStandardMaterial()
   material.onBeforeCompile = shader => {

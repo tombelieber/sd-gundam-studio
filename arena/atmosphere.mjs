@@ -97,6 +97,187 @@ const fragmentShader = `
    #include <colorspace_fragment>
  }
 `
+const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+
+function bindUniform(TSL, holder, fallback = 0) {
+  if (!holder) return TSL.uniform(fallback)
+  if (holder.isUniformNode) return holder
+  const node = TSL.uniform(holder.value ?? fallback)
+  node.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fallback))
+  return node
+}
+
+function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D) {
+  const { TSL, WebGPU } = rt
+  const {
+    Fn, If, vec2, vec3, vec4, float, mat2,
+    dot, mix, clamp, smoothstep, step, mod, fract, floor, abs, min, max,
+    sin, cos, asin, atan, pow, sqrt, exp, length, normalize,
+    positionGeometry, cameraPosition, cameraViewMatrix, cameraProjectionMatrix,
+    texture, texture3D, varyingProperty,
+  } = TSL
+  const skyDayTex = texture(u.skyDay?.value || fallback2D)
+  skyDayTex.onRenderUpdate(() => u.skyDay?.value || fallback2D)
+  const bank0Tex = texture(u.bank0?.value || fallback2D)
+  bank0Tex.onRenderUpdate(() => u.bank0?.value || fallback2D)
+  const bank1Tex = texture(u.bank1?.value || fallback2D)
+  bank1Tex.onRenderUpdate(() => u.bank1?.value || fallback2D)
+  const cloudFieldTex = texture3D(u.cloudField?.value || fallback3D)
+  cloudFieldTex.onRenderUpdate(() => u.cloudField?.value || fallback3D)
+
+  const frontBlend = bindUniform(TSL, u.frontBlend, -1)
+  const boltBase = bindUniform(TSL, u.boltBase, new T.Vector3())
+  const sun = bindUniform(TSL, u.sun, new T.Vector3(0, 1, 0))
+  const air = bindUniform(TSL, u.air, new T.Color(0xb7d1dc))
+  const climate = bindUniform(TSL, u.climate, new T.Vector4())
+  const drift = bindUniform(TSL, u.drift, 0)
+
+  const vWorldRay = varyingProperty('vec3', 'vAtmoWorldRay')
+  const n2 = Fn(([p]) => {
+    const q = floor(p)
+    const f = fract(p)
+    const su = f.mul(f).mul(float(3.0).sub(f.mul(2.0)))
+    const base = q.x.add(q.y.mul(113.0))
+    const v = vec4(base, base.add(1.0), base.add(113.0), base.add(114.0))
+    const h = fract(sin(mod(v, 1431.0)).mul(43758.54))
+    return mix(mix(h.x, h.y, su.x), mix(h.z, h.w, su.x), su.y)
+  })
+  const shelfFbm = Fn(([pIn]) => {
+    const rot = mat2(0.8, 0.6, -0.6, 0.8)
+    const p = pIn.toVar()
+    const s = float(0.55).mul(n2(p)).toVar()
+    p.assign(rot.mul(p).mul(2.07).add(vec2(13.7, 7.3)))
+    s.addAssign(n2(p).mul(0.30))
+    p.assign(rot.mul(p).mul(2.03).add(vec2(29.1, 19.4)))
+    return s.add(n2(p).mul(0.15))
+  })
+  const sampleSky = Fn(([dir]) => {
+    const uCoord = fract(atan(dir.z, dir.x).mul(0.15915494).add(0.808).add(drift))
+    const vCoord = clamp(asin(clamp(dir.y, 0.0, 0.999)).mul(0.30).add(0.544), 0.545, 0.995)
+    const f = float(1.0).sub(smoothstep(0.0, 0.075, min(uCoord, float(1.0).sub(uCoord))))
+    const base = skyDayTex.sample(vec2(uCoord, vCoord)).rgb
+    const seam = skyDayTex.sample(vec2(float(0.16).add(fract(uCoord.add(0.5))).sub(0.5), vCoord)).rgb
+    return mix(base, seam, f)
+  })
+  const shelf = Fn(([d, cam, strikeBase, flash, driftV, oldColor, cloud]) => {
+    const cov = smoothstep(0.08, 0.96, cloud)
+    const hFade = smoothstep(0.0, 0.16, d.y)
+    const outCol = oldColor.toVar()
+    If(cov.greaterThan(0.001).and(hFade.greaterThan(0.001)), () => {
+      const sy = max(d.y, 0.0)
+      const denom = sqrt(sy.mul(sy).add(0.014))
+      const dy1 = float(148.0).sub(cam.y)
+      const dy2 = float(178.0).sub(cam.y)
+      const t1 = float(0.5).mul(dy1.add(sqrt(dy1.mul(dy1).add(324.0)))).div(denom)
+      const t2 = float(0.5).mul(dy2.add(sqrt(dy2.mul(dy2).add(400.0)))).div(denom)
+      const hit1 = cam.xz.add(d.xz.mul(t1))
+      const p1 = hit1.add(driftV)
+      const p2 = cam.xz.add(d.xz.mul(t2)).add(driftV.mul(1.18))
+      const baseN = shelfFbm(p1.mul(0.0022))
+      const warp = vec2(baseN.sub(0.5), n2(p1.mul(0.0037).add(vec2(5.3, 11.1))).sub(0.5))
+      const upperN = shelfFbm(p2.mul(0.0031).add(warp.mul(0.42)))
+      const ridge = mix(baseN, upperN, 0.45).add(baseN.sub(0.5).mul(0.14)).toVar()
+      const billow = float(0.0).toVar()
+      If(frontBlend.greaterThanEqual(0.0), () => {
+        const uvw = vec3(p1.mul(0.00246).add(warp.mul(0.42)), baseN.mul(0.66).add(driftV.x.mul(0.00036)))
+        const lobes = cloudFieldTex.sample(uvw).rg.sub(vec2(0.48, 0.49))
+        const erosion = cloudFieldTex.sample(uvw.yxz.mul(3.07).add(lobes.y.mul(0.21))).rg.sub(0.5)
+        const wisps = cloudFieldTex.sample(uvw.mul(7.13).add(vec3(0.0, 0.15, baseN))).rg.sub(0.5)
+        billow.assign(dot(lobes, vec2(0.39, 0.28)).add(dot(erosion, vec2(0.24, 0.12))).add(dot(wisps, vec2(0.10, 0.066))))
+        ridge.addAssign(billow.mul(0.32))
+      })
+      const thresh = mix(0.85, 0.316, cov)
+      const dens = smoothstep(thresh, thresh.add(0.34), ridge)
+      const occ = smoothstep(0.16, 0.86, dens.mul(float(0.55).add(baseN.mul(0.65))).mul(float(1.0).sub(upperN.mul(0.35))))
+      const edge = smoothstep(0.02, 0.28, dens)
+        .mul(float(1.0).sub(smoothstep(0.26, 0.72, dens)))
+        .mul(float(0.65).add(float(0.65).mul(float(1.0).sub(occ))))
+        .mul(float(0.5).add(upperN.mul(0.5)))
+      const backSky = mix(oldColor, vec3(0.071, 0.108, 0.154), cov.mul(hFade).mul(float(0.35).add(smoothstep(0.06, 0.55, sy).mul(0.45))))
+      const stormCol = mix(vec3(0.085, 0.14, 0.19), vec3(0.029, 0.048, 0.077), occ).toVar()
+      stormCol.assign(mix(stormCol, vec3(0.195, 0.264, 0.308), clamp(edge.mul(1.45), 0.0, 1.0)))
+      const toStrike = hit1.sub(strikeBase.xz)
+      const r2 = dot(toStrike, toStrike)
+      const core = exp(r2.negate().div(15625.0))
+      const pulse = core.add(exp(r2.negate().div(115600.0)).mul(0.42)).mul(max(flash, 0.0))
+      const lav = mix(vec3(0.42, 0.36, 0.78), vec3(0.74, 0.64, 1.0), core)
+      stormCol.addAssign(lav.mul(pulse).mul(dens).mul(float(0.32).add(upperN.mul(0.68))))
+      const altFade = float(1.0).sub(smoothstep(134.0, 195.0, cam.y).mul(0.62))
+      const alpha = clamp(dens.mul(hFade).mul(float(0.38).add(exp(t1.mul(-0.00042)).mul(0.62))).mul(altFade), 0.0, 1.0)
+      const layer = mix(backSky, stormCol, alpha.mul(0.84)).mul(
+        float(1.0).sub(clamp(billow.mul(1.06), -0.46, 0.38).mul(cov).mul(smoothstep(0.066, 0.32, d.y)).mul(altFade))
+      )
+      outCol.assign(layer.add(lav.mul(pulse).mul(float(0.09).add(edge.mul(0.065)))))
+    })
+    return outCol
+  })
+  const material = new WebGPU.MeshBasicNodeMaterial({
+    side: T.BackSide, depthWrite: false, depthTest: true, fog: false,
+  })
+  material.vertexNode = Fn(() => {
+    vWorldRay.assign(positionGeometry)
+    const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(cameraPosition.add(positionGeometry.mul(1800.0)), 1.0))
+    return vec4(clip.xy, clip.w, clip.w)
+  })()
+  material.colorNode = Fn(() => {
+    const d = normalize(vWorldRay)
+    const y = max(0.0, d.y)
+    const cloud = climate.x
+    const night = climate.y
+    const flash = climate.z
+    const spec = max(0.0, dot(d, sun))
+    const light = sampleSky(d)
+    const value = dot(light, vec3(0.2126, 0.7152, 0.0722))
+    const day = mix(light.mul(vec3(0.75, 1.0, 1.14)), light, smoothstep(0.16, 0.5, value)).mul(1.27).toVar()
+    If(frontBlend.greaterThanEqual(0.0), () => {
+      const blueSky = mix(vec3(0.56, 0.747, 0.964), vec3(0.047, 0.186, 0.473), smoothstep(0.058, 0.63, y))
+      day.assign(mix(blueSky, day, float(0.54).add(pow(spec, 3.0).mul(0.17))))
+    })
+    day.addAssign(vec3(1.0, 0.76, 0.48).mul(
+      pow(spec, 24.0).mul(0.64).add(pow(spec, 440.0).mul(2.2)).add(smoothstep(0.99975, 0.99994, spec).mul(14.0))
+    ))
+    const pink = mix(vec3(1.2, 0.31, 0.105), vec3(0.11, 0.115, 0.33), smoothstep(0.02, 0.58, y))
+    const dusk = pink.mul(float(0.29).add(value.mul(0.96))).add(vec3(1.0, 0.31, 0.078).mul(pow(spec, 13.0).add(pow(spec, 2600.0).mul(14.0))))
+    const dark = smoothstep(0.72, 1.0, night)
+    const col = mix(day, dusk, smoothstep(0.04, 0.7, night)).toVar()
+    If(dark.greaterThan(0.001), () => {
+      const navy = mix(vec3(0.047, 0.091, 0.175), vec3(0.003, 0.009, 0.035), smoothstep(0.01, 0.56, y))
+      const blue = navy.mul(float(0.27).add(value.mul(0.91))).toVar()
+      const delta = d.sub(sun)
+      const disk = float(1.0).sub(smoothstep(0.011, 0.0127, length(delta)))
+      const shade = float(1.0).sub(smoothstep(0.010, 0.012, length(delta.sub(vec3(0.004, 0.005, 0.004)))))
+      const glow = pow(spec, 97.0).mul(0.052).add(pow(spec, 990.0).mul(0.092))
+      blue.addAssign(vec3(0.69, 0.83, 1.0).mul(glow.add(disk.mul(float(0.12).add(float(1.0).sub(shade).mul(4.4))))))
+      const cell = d.xz.div(y.add(0.2)).mul(93.0)
+      const bright = n2(floor(cell))
+      const star = float(1.0).sub(smoothstep(0.01, 0.13, length(fract(cell).sub(0.5))))
+      blue.addAssign(vec3(0.82, 0.91, 1.0).mul(star).mul(step(0.994, bright)).mul(0.68).mul(smoothstep(0.16, 0.5, y)))
+      col.assign(mix(col, blue, dark))
+    })
+    If(cloud.greaterThan(0.05), () => {
+      const flow = d.xz.div(y.add(0.11)).mul(1.65).add(vec2(drift.mul(230.0), drift.mul(140.0)))
+      const f = n2(flow).mul(0.58).add(n2(flow.mul(2.27)).mul(0.29)).add(n2(flow.mul(4.99)).mul(0.13))
+      const grey = vec3(0.14, 0.205, 0.262).mul(float(0.13).add(value.mul(0.43)).add(f.mul(f).mul(1.35)))
+      col.assign(mix(col, grey, smoothstep(0.05, 1.0, cloud).mul(0.99)))
+    })
+    If(frontBlend.greaterThanEqual(0.0).and(y.greaterThan(0.0)), () => {
+      const sampleAt = vec2(atan(d.z, d.x).mul(0.159154943).add(0.5), sqrt(asin(min(y, 1.0)).mul(0.63661977)))
+      const bank = mix(bank0Tex.sample(sampleAt), bank1Tex.sample(sampleAt), frontBlend)
+      const cover = smoothstep(0.062, 0.38, y).mul(mix(0.61, 0.78, cloud)).mul(float(1.0).sub(pow(spec, 16.0).mul(0.79)))
+      const streak = clamp(value.mul(0.8).add(0.56), 0.53, 1.2)
+      const bankRgb = bank.rgb.mul(mix(streak, 1.0, 0.51))
+      const halo = pow(spec, 20.0).mul(bank.a).mul(float(1.0).sub(dark))
+      const rim = mix(vec3(1.0, 0.88, 0.70), vec3(1.0, 0.39, 0.136), smoothstep(0.1, 0.61, night))
+      col.assign(col.mul(float(1.0).sub(bank.a.mul(cover))).add(bankRgb.mul(cover)).add(rim.mul(halo).mul(0.083).mul(float(1.0).sub(cloud))))
+    })
+    col.assign(shelf(d, cameraPosition, boltBase, flash, vec2(-1.0, 0.38).mul(drift.mul(2100.0)), col, cloud))
+    col.addAssign(flash.mul(vec3(0.105, 0.12, 0.205)).mul(float(0.18).add(value.mul(0.64))))
+    return mix(air, col, smoothstep(-0.015, 0.125, y))
+  })()
+  material.userData.tslUniforms = u
+  return material
+}
+
 const { smoothstep,damp }=T.MathUtils
 export function atmosphere(scene,texture,renderer,volume){
   texture.colorSpace=T.SRGBColorSpace
@@ -120,9 +301,20 @@ export function atmosphere(scene,texture,renderer,volume){
   const u={boltBase:{value:weather.strike},sun:{value:weather.sun},skyDay:{value:texture},drift:{value:0},
     climate:{value:new T.Vector4()},air:{value:scene.fog.color}}
   const banks=movingSky(renderer,volume,u)
-  const dome=new T.Mesh(new T.SphereGeometry(1,36,18),new T.ShaderMaterial({
-    uniforms:u,vertexShader,fragmentShader,side:T.BackSide,depthWrite:false,depthTest:true
-  }))
+  const rt=tslRt()
+  const domeMat=rt
+    ? (()=>{
+        const fb2=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1)
+        fb2.needsUpdate=true
+        const fb3=new T.Data3DTexture(new Uint8Array([0,0]),1,1,1)
+        fb3.format=T.RGFormat
+        fb3.needsUpdate=true
+        return makeDomeNodeMaterial(rt,u,fb2,fb3)
+      })()
+    : new T.ShaderMaterial({
+        uniforms:u,vertexShader,fragmentShader,side:T.BackSide,depthWrite:false,depthTest:true
+      })
+  const dome=new T.Mesh(new T.SphereGeometry(1,36,18),domeMat)
   dome.frustumCulled=false
   dome.renderOrder=500
   scene.add(dome)
