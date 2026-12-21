@@ -70,6 +70,7 @@ const ALLOWED_PROPS = new Set([
   'milestone',
   'boot_stage',
   'error_detail',
+  'app_version',
   'guest',
   'utm_source',
   'utm_medium',
@@ -329,7 +330,31 @@ function buildPosthogStandardProps(entryProps, serverCtx, site) {
   return out
 }
 
-export async function handleAnalyticsRequest(request, env, ctx, fetchFn = globalThis.fetch) {
+const DO_RETRY_DELAYS_MS = [150, 400]
+
+function isTransientDoError(err) {
+  if (!err || typeof err !== 'object') return false
+  if (err.retryable === true) return true
+  return /network connection lost|durable object|reset|overloaded/i.test(String(err.message || ''))
+}
+
+async function recordPlayStatsWithRetry(env, origin, actorHash, tier, events, sleepFn = ms => new Promise(r => setTimeout(r, ms)), delays = DO_RETRY_DELAYS_MS) {
+  let lastErr
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      const id = env.PILOTS.idFromName('telemetry/' + origin)
+      const stub = env.PILOTS.get(id, {locationHint: 'apac'})
+      return await stub.recordPlayStats(actorHash, tier, events)
+    } catch (err) {
+      lastErr = err
+      if (!isTransientDoError(err) || attempt === delays.length) throw err
+      await sleepFn(delays[attempt])
+    }
+  }
+  throw lastErr
+}
+
+export async function handleAnalyticsRequest(request, env, ctx, fetchFn = globalThis.fetch, options = null) {
   let site
   try {
     site = checkSite(request, 'POST')
@@ -360,13 +385,13 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
 
   // First-party aggregate play stats for ALL users (signed-in, online guest, and solo/anonymous)
   if (!parsed.qa && env?.PILOTS) {
+    const sleepFn = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
+    const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
     tasks.push((async () => {
       try {
         const rawActor = sessionToken || parsed.visitId
         const actorHash = (await hash(`play:${site.url.origin}:${rawActor}`)).slice(0, 32)
-        const id = env.PILOTS.idFromName('telemetry/' + site.url.origin)
-        const stub = env.PILOTS.get(id, {locationHint: 'apac'})
-        await stub.recordPlayStats(actorHash, tier, parsed.events)
+        await recordPlayStatsWithRetry(env, site.url.origin, actorHash, tier, parsed.events, sleepFn, delays)
       } catch {
         console.warn({event: 'play_stats_record_failed', count: parsed.events.length})
       }

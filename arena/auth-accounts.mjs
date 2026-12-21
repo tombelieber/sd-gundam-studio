@@ -43,7 +43,13 @@ export class PilotAccounts extends DurableObject {
     this.rateSalt=null
     this.monitors=new Map()
     this.telemetryStore=null
+    this.telemetryVersion=0
+    this.telemetrySummaryCache=new Map()
+    this.monitorLastPushAt=0
+    this.monitorSummaryCache=new Map()
     this.playStatsStore=null
+    this.playStatsVersion=0
+    this.playStatsSummaryCache=new Map()
     this.feedbackStore=null
     this.replayStore=null
     this.publicRoomsCache=null
@@ -320,15 +326,17 @@ export class PilotAccounts extends DurableObject {
   ingestTelemetry(sample, clientHash) {
     const result=this.#telemetry().ingest(sample, clientHash)
     if(result?.accepted){
+      this.telemetryVersion++
       const targets=this.#monitorSockets()
       if(targets.length){
-        const cache=new Map()
+        const now=Date.now()
+        const freshPush=now-this.monitorLastPushAt>=1500
         for(const [sock,win] of targets){
           try{
-            let summary=cache.get(win)
-            if(!summary){
+            let summary=this.monitorSummaryCache.get(win)
+            if(freshPush||!summary){
               summary=this.#telemetry().summary(win)
-              cache.set(win,summary)
+              this.monitorSummaryCache.set(win,summary)
             }
             sock.send(JSON.stringify({type:'update',summary,event:result.event}))
           }catch{
@@ -336,6 +344,7 @@ export class PilotAccounts extends DurableObject {
             try{sock.close(1011)}catch{}
           }
         }
+        if(freshPush)this.monitorLastPushAt=now
       }
     }
     return result
@@ -417,7 +426,13 @@ export class PilotAccounts extends DurableObject {
   }
 
   queryTelemetry(windowKey='24h') {
-    return this.#telemetry().summary(windowKey)
+    const key=Object.hasOwn(WINDOWS,windowKey)?windowKey:'24h'
+    const now=Date.now()
+    const cached=this.telemetrySummaryCache.get(key)
+    if(cached&&cached.version===this.telemetryVersion&&now-cached.at<3000)return cached.data
+    const data=this.#telemetry().summary(key)
+    this.telemetrySummaryCache.set(key,{at:now,version:this.telemetryVersion,data})
+    return data
   }
 
   #playStats() {
@@ -426,11 +441,18 @@ export class PilotAccounts extends DurableObject {
   }
 
   recordPlayStats(actorHash, tier, events) {
-    return this.#playStats().recordBatch(actorHash, tier, events)
+    const res=this.#playStats().recordBatch(actorHash, tier, events)
+    if(res?.accepted)this.playStatsVersion++
+    return res
   }
 
   queryPlayStats(windowKey='24h') {
-    return this.#playStats().summary(windowKey)
+    const now=Date.now()
+    const cached=this.playStatsSummaryCache.get(windowKey)
+    if(cached&&cached.version===this.playStatsVersion&&now-cached.at<5000)return cached.data
+    const data=this.#playStats().summary(windowKey)
+    this.playStatsSummaryCache.set(windowKey,{at:now,version:this.playStatsVersion,data})
+    return data
   }
 
   #handleMonitorControl(ws,data,onWindow) {

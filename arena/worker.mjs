@@ -73,6 +73,15 @@ function rejected(reason) {
   server.close(1000, reason)
   return new Response(null, {status: 101, webSocket: client})
 }
+const APPLE_TOUCH_ICON_RE = /^\/apple-touch-icon(?:-\d+x\d+)?(?:-precomposed)?\.png$/
+
+function resolveAssetAlias(pathname, method) {
+  if (method !== 'GET' && method !== 'HEAD') return null
+  if (pathname === '/play/icon-192.png' || APPLE_TOUCH_ICON_RE.test(pathname)) return '/icon-192.png'
+  if (pathname === '/play/icon-512.png') return '/icon-512.png'
+  return null
+}
+
 const requestLog = createRequestLog()
 export default {
   async fetch(request, env, ctx) {
@@ -113,7 +122,11 @@ export default {
       } else if (!url.pathname.startsWith('/battle/')) {
         if (env.ASSETS) {
           try {
-            response = await env.ASSETS.fetch(request)
+            const aliasPath = resolveAssetAlias(url.pathname, request.method)
+            const assetReq = aliasPath
+              ? new Request(new URL(aliasPath, url), {method: request.method, headers: request.headers})
+              : request
+            response = await env.ASSETS.fetch(assetReq)
           } catch {
             console.warn({event: 'assets_fetch_failed', path: url.pathname.slice(0, 64)})
             response = new Response('Service temporarily unavailable', {status: 503, headers: {'Cache-Control': 'no-store'}})

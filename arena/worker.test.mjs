@@ -1523,3 +1523,34 @@ test('BattleRoom wires lag-comp history, RTT updates, seat eviction, and sub-tic
   assert.equal(hasPilot(match.state.lagComp, targetId), false)
   shooter.leave()
 })
+
+test('worker aliases /play/icon-*.png and /apple-touch-icon*.png to root icons', async () => {
+  const {default: router} = await import('./worker.mjs')
+  const seen = []
+  const env = {
+    ASSETS: {
+      fetch: async req => {
+        const p = new URL(req.url).pathname
+        seen.push(`${req.method}:${p}`)
+        return new Response('png', {status: 200, headers: {'Content-Type': 'image/png'}})
+      }
+    }
+  }
+  for (const reqPath of [
+    '/play/icon-192.png',
+    '/play/icon-512.png',
+    '/apple-touch-icon.png',
+    '/apple-touch-icon-240x240.png',
+    '/apple-touch-icon-120x120-precomposed.png'
+  ]) {
+    const res = await router.fetch(new Request('https://sd-gundam-studio.tomtang3.ai' + reqPath, {method: 'HEAD'}), env)
+    assert.equal(res.status, 200)
+  }
+  assert.deepEqual(seen, [
+    'HEAD:/icon-192.png',
+    'HEAD:/icon-512.png',
+    'HEAD:/icon-192.png',
+    'HEAD:/icon-192.png',
+    'HEAD:/icon-192.png'
+  ])
+})

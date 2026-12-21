@@ -567,3 +567,84 @@ test('telemetryRequest retries transient DO errors twice with backoff and logs e
   assert.equal(failAttempts, 3)
   assert.ok(logged.some(entry => entry?.event === 'telemetry_report_failed' && /overloaded/.test(entry.message)))
 })
+
+test('telemetryRequest retries hung DO calls that exceed attemptTimeoutMs', async t => {
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
+  let attempts = 0
+  const envHungOnce = {
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        attempts++
+        if (attempts === 1) return { ingestTelemetry: () => new Promise(() => {}) }
+        return telemetryDO
+      }
+    }
+  }
+  const req = new Request(origin + '/telemetry/report', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.11' },
+    body: JSON.stringify(samplePayload())
+  })
+  const res = await telemetryRequest(req, envHungOnce, { attemptTimeoutMs: 25, sleep: async () => {} })
+  assert.equal(res.status, 202)
+  assert.equal(attempts, 2)
+})
+
+test('PilotAccounts throttles burst WS telemetry summaries and caches queryTelemetry/queryPlayStats', t => {
+  const origWsPair = globalThis.WebSocketPair
+  const sockets = []
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const sent = []
+      const server = {
+        sent,
+        accept() {},
+        addEventListener() {},
+        send(data) { sent.push(JSON.parse(data)) },
+        close() {}
+      }
+      sockets.push(server)
+      return [server, server]
+    }
+  }
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+    }
+  }
+  t.after(() => {
+    globalThis.WebSocketPair = origWsPair
+    globalThis.Response = origResponse
+  })
+
+  const telemetryDO = new PilotAccounts({ storage: sqliteBacking(t) }, {})
+  telemetryDO.fetch(new Request('https://sd-gundam-studio.tomtang3.ai/telemetry/stream?window=24h', {
+    headers: { Upgrade: 'websocket' }
+  }))
+  const sock = sockets[0]
+  assert.equal(sock.sent.length, 1)
+
+  const sample = { ...samplePayload(), colo: 'HKG' }
+  assert.equal(telemetryDO.ingestTelemetry(sample, 'hash-1').accepted, true)
+  assert.equal(sock.sent.length, 2)
+  assert.equal(sock.sent[1].summary.samples, 1)
+
+  // Immediate second ingest within 1500ms reuses cached summary instead of rescanning SQLite
+  assert.equal(telemetryDO.ingestTelemetry(sample, 'hash-2').accepted, true)
+  assert.equal(sock.sent.length, 3)
+  assert.equal(sock.sent[2].summary.samples, 1)
+
+  // Direct queryTelemetry invalidates on telemetryVersion bump and serves fresh samples=2
+  const q1 = telemetryDO.queryTelemetry('24h')
+  assert.equal(q1.samples, 2)
+  assert.equal(telemetryDO.queryTelemetry('24h'), q1)
+
+  assert.equal(telemetryDO.recordPlayStats('actorhash1234', 'guest', [{ event: 'room_joined', properties: { mode: 'pvp', device: 'mobile' } }]).accepted, true)
+  const p1 = telemetryDO.queryPlayStats('24h')
+  assert.equal(p1.roomJoins, 1)
+  assert.equal(telemetryDO.queryPlayStats('24h'), p1)
+})

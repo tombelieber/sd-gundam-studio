@@ -110,18 +110,41 @@ export function validateTelemetryReport(body, colo = null) {
 }
 
 const DO_RETRY_DELAYS_MS = [150, 400]
+const DO_ATTEMPT_TIMEOUT_MS = 8000
 
 function isTransientDoError(err) {
   if (!err || typeof err !== 'object') return false
   if (err.retryable === true) return true
-  return /network connection lost|durable object|reset|overloaded/i.test(String(err.message || ''))
+  return /network connection lost|durable object|reset|overloaded|timeout/i.test(String(err.message || ''))
 }
 
-async function callTelemetryWithRetry(env, origin, fn, sleepFn = ms => new Promise(r => setTimeout(r, ms)), delays = DO_RETRY_DELAYS_MS) {
+async function withTimeout(promise, timeoutMs) {
+  if (!(timeoutMs > 0)) return await promise
+  let timer
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(Object.assign(new Error('Durable Object telemetry timeout'), { retryable: true }))
+    }, timeoutMs)
+  })
+  try {
+    return await Promise.race([promise, timeoutPromise])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function callTelemetryWithRetry(
+  env,
+  origin,
+  fn,
+  sleepFn = ms => new Promise(r => setTimeout(r, ms)),
+  delays = DO_RETRY_DELAYS_MS,
+  attemptTimeoutMs = DO_ATTEMPT_TIMEOUT_MS
+) {
   let lastErr
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     try {
-      return await fn(telemetryObject(env, origin))
+      return await withTimeout(Promise.resolve().then(() => fn(telemetryObject(env, origin))), attemptTimeoutMs)
     } catch (err) {
       lastErr = err
       if (!isTransientDoError(err) || attempt === delays.length) throw err
@@ -149,12 +172,14 @@ export async function telemetryRequest(request, env, options = null) {
       const clientHash = await hash('telemetry:' + site.url.origin + ':' + addr)
       const sleepFn = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
       const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
+      const attemptTimeoutMs = options?.attemptTimeoutMs ?? DO_ATTEMPT_TIMEOUT_MS
       const result = await callTelemetryWithRetry(
         env,
         site.url.origin,
         stub => stub.ingestTelemetry(sample, clientHash),
         sleepFn,
-        delays
+        delays,
+        attemptTimeoutMs
       )
       if (!result?.accepted) return reply({ ok: false, error: result?.error || 'rate' }, 429)
       return reply({ ok: true, id: result.event?.id ?? null }, 202)

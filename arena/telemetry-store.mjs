@@ -37,7 +37,6 @@ export function createTelemetryStore(storage) {
       'freezes120 INTEGER NOT NULL, freezes250 INTEGER NOT NULL, verdict TEXT NOT NULL,' +
       'cause TEXT NOT NULL, tag TEXT NOT NULL, programs INTEGER NOT NULL, textures INTEGER NOT NULL,' +
       'heap_mb INTEGER NOT NULL) STRICT;' +
-    'DROP INDEX IF EXISTS telemetry_events_ts;' +
     'CREATE INDEX IF NOT EXISTS telemetry_events_ts_id ON telemetry_events(ts DESC, id DESC);' +
     'CREATE INDEX IF NOT EXISTS telemetry_events_incidents ON telemetry_events(ts DESC, id DESC) ' +
       "WHERE kind IN ('crash-recovery', 'contextlost', 'freeze-alert') OR freezes120 > 0 OR p95 > 28"

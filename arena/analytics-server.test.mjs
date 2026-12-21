@@ -408,3 +408,63 @@ test('validateAnalyticsBatch accepts room_reconnected and session_summary discon
   assert.equal(ok.events[1].properties.disconnect_reason, 'Connection_timed_out')
   assert.equal(ok.events[1].properties.reconnect_count, 2)
 })
+
+test('app_version is collected from meta[name=game-revision] and forwarded on boot_error, and recordPlayStats retries transient DO errors', async () => {
+  const origDoc = globalThis.document
+  globalThis.document = {
+    documentElement: { lang: 'en', dataset: {} },
+    referrer: '',
+    querySelector: sel => (sel === 'meta[name=game-revision]' ? { content: 'abc1234567890def' } : null)
+  }
+  const sent = []
+  try {
+    const client = createAnalyticsClient({
+      enabled: () => true,
+      fetchFn: async (_url, init) => {
+        sent.push(JSON.parse(init.body))
+        return { ok: true }
+      }
+    })
+    client.track('boot_error', { reason: 'webgl_unavailable', boot_stage: 'webgl' })
+    client.flush()
+  } finally {
+    globalThis.document = origDoc
+  }
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].events[0].properties.app_version, 'abc1234567890def')
+
+  const captured = []
+  let doAttempts = 0
+  const env = {
+    POSTHOG_PROJECT_TOKEN: 'phc_testtoken12345',
+    POSTHOG_HOST: 'https://us.i.posthog.com',
+    ANALYTICS_ID_KEY: 'k'.repeat(40),
+    ANALYTICS_ENVIRONMENT: 'production',
+    PILOTS: {
+      idFromName: name => name,
+      get() {
+        return {
+          recordPlayStats: async () => {
+            doAttempts++
+            if (doAttempts === 1) throw new Error('Network connection lost.')
+            return { accepted: true }
+          }
+        }
+      }
+    }
+  }
+  const req = new Request(origin + '/api/analytics', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visitId, qa: false, events: sent[0].events })
+  })
+  const res = await handleAnalyticsRequest(req, env, undefined, async (_url, init) => {
+    captured.push(JSON.parse(init.body))
+    return new Response(null, { status: 200 })
+  }, { sleep: async () => {} })
+  assert.equal(res.status, 204)
+  assert.equal(doAttempts, 2)
+  assert.equal(captured.length, 1)
+  assert.equal(captured[0].batch[0].event, 'sd_gundam_boot_error')
+  assert.equal(captured[0].batch[0].properties.app_version, 'abc1234567890def')
+})

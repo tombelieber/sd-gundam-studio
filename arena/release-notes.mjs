@@ -11,10 +11,10 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-collapse-complete-topple',
-    version: 'v1.16',
+    id: '2026-12-21-post-match-invite-stability',
+    version: 'v1.17',
     date: '2026-12-21',
-    category: 'physics',
+    category: 'multiplayer',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -24,6 +24,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'One-Tap Post-Match Friend Invite, Sharper Home-Screen Icons & Smoother Match Reporting',
+      'zh-HK': '完場一按邀請朋友再戰 · 補齊桌面圖示 · 連線穩定度提升',
+      'zh-TW': '賽後一鍵邀請好友再戰 · 補齊主畫面圖示 · 連線穩定度提升',
+      'zh-CN': '赛后一键邀请好友再战 · 补齐主屏幕图标 · 连接稳定度提升',
+      ja: '試合後ワンタップ招待・ホームアイコン修正・接続安定性の向上',
+      ko: '경기 후 원탭 친구 초대 · 홈 화면 아이콘 보완 · 연결 안정성 강화',
+      th: 'ชวนเพื่อนหลังจบแมตช์ด้วยปุ่มเดียว · ไอคอนหน้าจอลื่นคม · เสถียรภาพดีขึ้น'
+    },
+    summary: {
+      en: 'After every match you can now invite friends straight into a rematch with a single tap (plus native share on mobile), iOS and Android home-screen icon lookups now load cleanly without missing artwork, and behind-the-scenes match reporting recovers smoothly from brief connection hiccups.',
+      'zh-HK': '每場對戰完結後而家都可以直接一按「邀請朋友再戰」（手機更支援原生分享按鈕），同時補齊 iOS／Android 加到主畫面嘅缺失圖示，並令系統回報喺短暫網絡波動期間更順暢穩定。',
+      'zh-TW': '每場對戰結束後現在都能一鍵「邀請好友再戰」（手機同步支援系統原生分享），並補齊 iOS／Android 加入主畫面時的遺失圖示，同時強化系統在短暫網路波動期間的恢復能力。',
+      'zh-CN': '每场对战结束后现在都能一键“邀请好友再战”（手机同步支持系统原生分享），并补齐 iOS／Android 添加到主屏幕时的缺失图标，同时增强系统在短暂网络波动期间的恢复能力。',
+      ja: '試合結果画面からワンタップでフレンドを次の対戦へ招待（モバイルは標準共有ボタンにも対応）できるようになりました。さらにホーム画面用アイコンの欠損を解消し、一時的な回線不安定時の復帰もスムーズになっています。',
+      ko: '이제 경기 결과 화면에서 한 번의 탭으로 친구를 바로 다음 대전에 초대(모바일 기본 공유 지원)할 수 있으며, 홈 화면 아이콘 누락 문제를 수정하고 일시적인 연결 지연 시 복구 안정성을 높였습니다.',
+      th: 'หลังจบทุกแมตช์สามารถกดปุ่มเดียวเพื่อชวนเพื่อนมาดวลต่อได้ทันที (รองรับการแชร์ผ่านระบบมือถือ) พร้อมแก้ปัญหาไอคอนหน้าจอหลักหาย และช่วยให้ระบบฟื้นตัวได้ราบรื่นขึ้นเมื่อสัญญาณขาดช่วงสั้น ๆ'
+    },
+    highlights: {
+      en: [
+        'One-tap Challenge Friend button on results screen: copy a direct room invite link right next to Play Again, with native mobile Share Sheet support on phones and tablets.',
+        'Mobile home-screen icon parity: fixed missing touch-icon paths so shortcuts added from /play render crisp artwork across iOS and Android.',
+        'Faster recovery under brief connection spikes: added bounded retry timeouts and reduced background contention so gameplay and reporting stay responsive during busy hours.'
+      ],
+      'zh-HK': [
+        '完場畫面新增一按「邀請朋友再戰」：直接放喺「再戰一場」旁邊，複製房間連結即時傳畀朋友，手機和平板同步支援原生分享選單。',
+        '補齊手機桌面捷徑圖示：修正從遊戲頁加入主畫面時搵唔到圖示嘅情況，iOS 同 Android 都顯示清晰圖案。',
+        '繁忙時段更穩定：為背景回報加上快速超時重試機制並減低衝突，遇上短暫斷線波動都能順暢恢復。'
+      ],
+      'zh-TW': [
+        '賽後畫面新增一鍵「邀請好友再戰」：直接擺在「再戰一場」旁邊，複製房間連結即可傳給好友，手機和平板同步支援原生分享選單。',
+        '補齊手機主畫面圖示：修正從遊戲頁加入主畫面時找不到圖示的狀況，iOS 與 Android 皆可顯示清晰圖案。',
+        '尖峰時段更穩定：為背景回報加入限時重試機制並降低競爭，遇到短暫網路波動也能順暢恢復。'
+      ],
+      'zh-CN': [
+        '赛后画面新增一键“邀请好友再战”：直接位于“再战一场”旁边，复制房间链接即可发给好友，手机与平板同步支持原生分享菜单。',
+        '补齐手机主屏幕图标：修复从游戏页添加到主屏幕时缺少图标的问题，iOS 与 Android 均能显示清晰图案。',
+        '高峰时段更稳定：为背景上报增加限时重试机制并降低竞争，遇到短暂网络波动也能顺畅恢复。'
+      ],
+      ja: [
+        '結果画面に「フレンド招待」を追加：「もう一度」ボタンの隣からすぐ招待リンクをコピーでき、スマホ・タブレットでは標準共有にも対応。',
+        'ホーム画面アイコン欠損を解消：/play からショートカットを追加する際のアプリアイコン読み込みを修正。',
+        '混雑時の応答安定性を向上：一時的な遅延時にすばやく再試行する仕組みを導入し、プレイ中の快適さを維持。'
+      ],
+      ko: [
+        '결과 화면에 원탭 친구 초대 추가: 다시 하기 옆에서 바로 초대 링크를 복사하고, 모바일·태블릿에서는 기본 공유 시트를 지원합니다.',
+        '모바일 홈 화면 아이콘 누락 수정: /play 에서 바로가기를 추가할 때 iOS·Android 모두 선명한 아이콘이 표시됩니다.',
+        '혼잡 시간대 안정성 개선: 짧은 지연 발생 시 빠른 재시도와 경합 완화로 쾌적한 플레이 환경을 유지합니다.'
+      ],
+      th: [
+        'เพิ่มปุ่มชวนเพื่อนบนหน้าสรุปผล: คัดลอกลิงก์ชวนเข้าห้องได้ข้างปุ่มเล่นอีกครั้ง พร้อมรองรับเมนูแชร์ของมือถือและแท็บเล็ต',
+        'แก้ไอคอนเพิ่มลงหน้าจอหลัก: ลิงก์ไอคอนจากหน้า /play โหลดครบคมชัดทั้ง iOS และ Android',
+        'เสถียรขึ้นช่วงคนเล่นเยอะ: เพิ่มการลองใหม่แบบจำกัดเวลาและลดภาระงานเบื้องหลังให้ระบบตอบสนองลื่นไหล'
+      ]
+    },
+    tip: {
+      en: { keys: ['Challenge Friend'], text: 'Finished a great match? Tap Challenge Friend right next to Play Again to drop your invite link straight into your group chat.' },
+      'zh-HK': { keys: ['邀請朋友再戰'], text: '打完一場精彩對戰？即刻撳「再戰一場」旁邊嘅「邀請朋友再戰」，將房間連結一按貼落朋友群組！' },
+      'zh-TW': { keys: ['邀請好友再戰'], text: '打完一場精彩對戰？立即點擊「再戰一場」旁邊的「邀請好友再戰」，將房間連結一鍵分享到群組！' },
+      'zh-CN': { keys: ['邀请好友再战'], text: '打完一场精彩对战？立即点击“再战一场”旁边的“邀请好友再战”，将房间链接一键发到好友群！' },
+      ja: { keys: ['フレンド招待'], text: '熱い試合のあとは「もう一度」の隣の「フレンド招待」をタップして、すぐグループチャットへリンクを共有しましょう！' },
+      ko: { keys: ['친구 초대'], text: '짜릿한 경기 직후 다시 하기 옆의 친구 초대 버튼을 눌러 단체방에 바로 링크를 공유해 보세요!' },
+      th: { keys: ['ชวนเพื่อนเล่น'], text: 'จบแมตช์สุดมันแล้ว กดปุ่มชวนเพื่อนข้างปุ่มเล่นอีกครั้งเพื่อส่งลิงก์เข้าแชทกลุ่มได้ทันที!' }
+    }
+  },
+  {
+    id: '2026-12-21-collapse-complete-topple',
+    version: 'v1.16',
+    date: '2026-12-21',
+    category: 'physics',
+    featured: false,
+    badge: {
+      en: 'PHYSICS',
+      'zh-HK': '物理修正',
+      'zh-TW': '物理修正',
+      'zh-CN': '物理修正',
+      ja: '物理修正',
+      ko: '물리 수정',
+      th: 'ฟิสิกส์'
     },
     title: {
       en: 'Complete 1G Building Topple, Low-Rise & Top-Floor Collapse Fix, and Faster Update Alerts',

@@ -11,6 +11,7 @@ import {input} from './input.mjs'
 import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
 import {createRoomInviteHud} from './room-invite-hud.mjs'
+import {canNativeShare,shareOrCopyInvite} from './invite.mjs'
 import {createRoomChat} from './room-chat.mjs'
 import {formatRoomMeta,shouldShowStandings} from './room-roster.mjs'
 import {createCommWheel} from './comm-wheel.mjs'
@@ -1090,7 +1091,9 @@ async function launch(mode,room,account,target){
   }catch(error){fatalLost(error?.message||'Connection failed')}
 }
 
+let resultInviteTimer=null
 function result(state,me){
+  const shareCtx={room:session.room,followCode:session.followCode,mode:session.mode}
   telemetry.flush('session-end')
   emitSessionSummary(session,'finish',true)
   profiler.endSession(true,'finish')
@@ -1103,6 +1106,44 @@ function result(state,me){
   finalTable?.dispose()
   finalTable=scoreboard(el('tables'),uiLang())
   finalTable.show(state,me,true)
+  const inviteBtn=el('resultInvite')
+  const inviteLabel=el('resultInviteLabel')
+  const shareBtn=el('resultShare')
+  if(inviteBtn&&inviteLabel){
+    clearTimeout(resultInviteTimer)
+    inviteBtn.classList.remove('is-copied')
+    inviteLabel.textContent=t('Challenge Friend','邀請朋友再戰')
+    inviteBtn.setAttribute('aria-label',t('Challenge Friend','邀請朋友再戰'))
+    const inviteTarget=shareCtx.mode==='online'
+      ?{room:shareCtx.room,followCode:shareCtx.followCode}
+      :{mode:'pvp'}
+    const runInvite=async(useNativeShare,btn)=>{
+      const res=await shareOrCopyInvite({
+        ...inviteTarget,
+        source:'post_match',
+        useNativeShare,
+        button:btn,
+        onToast:toast,
+        t,
+        analytics
+      })
+      if(res?.ok){
+        inviteBtn.classList.add('is-copied')
+        inviteLabel.textContent=t('Copied!','已複製！')
+        clearTimeout(resultInviteTimer)
+        resultInviteTimer=setTimeout(()=>{
+          inviteBtn.classList.remove('is-copied')
+          inviteLabel.textContent=t('Challenge Friend','邀請朋友再戰')
+        },2200)
+      }
+    }
+    inviteBtn.onclick=()=>runInvite(false,inviteBtn)
+    if(shareBtn){
+      shareBtn.hidden=!canNativeShare()
+      shareBtn.setAttribute('aria-label',t('Share invite link','分享邀請連結'))
+      shareBtn.onclick=()=>runInvite(true,shareBtn)
+    }
+  }
   const rr=el('resultReplay')
   if(rr){
     const info=session?.lastReplay

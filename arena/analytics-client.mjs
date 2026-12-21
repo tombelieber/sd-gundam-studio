@@ -206,11 +206,22 @@ function readAttribution() {
   return out
 }
 
+const APP_VER_RE = /^[a-zA-Z0-9._-]{1,24}$/
+
+function readAppVersion(doc = globalThis.document) {
+  try {
+    const raw = doc?.querySelector?.('meta[name=game-revision]')?.content?.trim() || ''
+    if (APP_VER_RE.test(raw) && raw !== '__PLAY_REV__') return raw
+  } catch {}
+  return 'dev'
+}
+
 export function collectClientContext() {
   const ctx = {
     locale: cleanLangTag(globalThis.document?.documentElement?.lang || '') || 'en',
     device: detectDevice(),
-    in_app: isInAppBrowser()
+    in_app: isInAppBrowser(),
+    app_version: readAppVersion()
   }
   const inAppHost = detectInAppHost()
   if (inAppHost !== 'none') ctx.in_app_host = inAppHost

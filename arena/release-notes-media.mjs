@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-post-match-invite-stability': Object.freeze([
+    {
+      id: 'v117-post-match-invite',
+      kind: 'single',
+      src: M('v117-post-match-invite.webp'),
+      tag: {
+        en: 'MULTIPLAYER',
+        'zh-HK': '多人連線',
+        'zh-TW': '多人連線',
+        'zh-CN': '多人联机',
+        ja: 'マルチプレイ',
+        ko: '멀티플레이',
+        th: 'ผู้เล่นหลายคน'
+      },
+      title: {
+        en: 'One-Tap Post-Match Friend Invite Right Next to Play Again',
+        'zh-HK': '完場畫面新增一按「邀請朋友再戰」',
+        'zh-TW': '賽後畫面新增一鍵「邀請好友再戰」',
+        'zh-CN': '赛后画面新增一键“邀请好友再战”',
+        ja: '試合結果画面にワンタップ「フレンド招待」を追加',
+        ko: '경기 결과 화면에 원탭 친구 초대 버튼 추가',
+        th: 'ปุ่มชวนเพื่อนบนหน้าสรุปผลข้างปุ่มเล่นอีกครั้ง'
+      },
+      caption: {
+        en: 'Copy a room invite link or launch your phone’s native share sheet immediately after a match finishes, without heading back to the Hangar first.',
+        'zh-HK': '唔使退返機庫，完場即刻一按複製房間邀請連結或者開啟手機原生分享選單，約朋友再戰快一截。',
+        'zh-TW': '不必先返回機庫，賽後即可一鍵複製房間邀請連結或開啟手機原生分享選單，約好友再戰更快速。',
+        'zh-CN': '无需先返回机库，赛后即可一键复制房间邀请链接或打开手机原生分享菜单，约好友再战更快速。',
+        ja: '格納庫へ戻らなくても、試合終了直後にワンタップで招待リンクをコピーしたりモバイルの標準共有を開けます。',
+        ko: '격납고로 돌아가지 않고 경기 직후 바로 초대 링크를 복사하거나 모바일 공유 시트를 열 수 있습니다.',
+        th: 'ไม่ต้องกลับไปหน้าโรงเก็บก่อน สามารถคัดลอกลิงก์ชวนเพื่อนหรือเปิดหน้าแชร์ของมือถือได้ทันทีหลังจบแมตช์'
+      }
+    }
+  ]),
   '2026-12-21-collapse-complete-topple': Object.freeze([
     {
       id: 'v116-collapse-topple',
