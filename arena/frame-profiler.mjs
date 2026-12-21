@@ -199,6 +199,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   let phaseSim = 0, phaseWorld = 0, phaseMirror = 0, phaseRender = 0, phaseHud = 0
   let curTotalMs = 0, curGapMs = 0, inFrame = false
   let sessionActive = false, sessionMode = 0, sessionQuality = 2
+  let desynchronized = false
   let lastFreezeCheckpointAt = -Infinity
   let observer = null
   let previousUncleanSession = null
@@ -606,6 +607,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       heapMb,
       deviceMemoryGb,
       previousUncleanSession,
+      desynchronized,
       worst,
       recent
     }
@@ -643,6 +645,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     startSession,
     endSession,
     noteContextLost,
+    setDesynchronized(enabled) { desynchronized = enabled === true },
     flushCheckpoint,
     resetGap,
     reset,

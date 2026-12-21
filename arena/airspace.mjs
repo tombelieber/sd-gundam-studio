@@ -2,7 +2,7 @@ import { createDrsController, createGpuPacer } from './gpu-pacer.mjs'
 import { applyMobileSceneLod, downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery, releaseStaticSceneCpuMemory } from './texture-memory.mjs'
 import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
-import { createRenderer } from './webgl-context.mjs'
+import { createRenderer, resolveRendererOptions } from './webgl-context.mjs'
 import { retryLoad } from './boot-assets.mjs'
 import { lens } from './lens.mjs'
 import { atmosphere } from './atmosphere.mjs'
@@ -91,10 +91,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
-  const rendererOpts=coarseMobile||lowGpu
-    ?{antialias:false,powerPreference:'default',desynchronized:false}
-    :{}
-  const {renderer,degraded}=createRenderer(canvas,rendererOpts)
+  const rendererOpts=resolveRendererOptions({coarseMobile,lowGpu})
+  const {renderer,degraded,desynchronized}=createRenderer(canvas,rendererOpts)
+  profiler?.setDesynchronized?.(desynchronized)
   const constrainedGpu=degraded||lowGpu
   renderer.debug.checkShaderErrors=false
   renderer.shadowMap.enabled=true
