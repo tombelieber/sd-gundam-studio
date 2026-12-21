@@ -291,6 +291,8 @@ test('zero-alloc JSON encodeFrame is byte-for-byte identical to reference serial
     state.events.push({ type: 'fracture', id: 0, target: 42, weapon: 5, blocked: 1, x: 1, y: 2, z: 3 })
     state.damageChunks = [[10, 5], [42, 30], [99, 60]]
     const changes = i % 2 ? damageChanges(state.damageChunks, [[10, 5]]) : undefined
+    state.projectiles = []
+    state.dragoonPods = []
     for (const team of [undefined, 0, 1]) {
       assert.equal(encodeFrame(state, team, changes), referenceEncodeFrame(state, team, changes))
     }

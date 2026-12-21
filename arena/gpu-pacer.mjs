@@ -383,6 +383,7 @@ export function createGpuPacer(renderer, profiler = null) {
     pumpUploads,
     warmBoot,
     warmBootAsync,
-    pendingCount: () => queue.length + (readyCallback ? 1 : 0)
+    pendingCount: () => queue.length + (readyCallback ? 1 : 0),
+    get prevFrameMs() { return prevFrameMs }
   }
 }

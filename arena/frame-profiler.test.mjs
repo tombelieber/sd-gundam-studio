@@ -101,7 +101,8 @@ test('frameProfiler persists unclean freeze black-box across reload and guards a
   now = 750
   first.endFrame(750, { programs: [1], memory: { textures: 5, geometries: 2 }, render: { calls: 15, triangles: 2000 } }, { name: 'SecretPilot', x: 1, y: 2, z: 3 })
 
-  // Simulate abrupt tab kill/reload without calling endSession(true)
+  // Simulate abrupt tab kill/reload: endFrame defers localStorage writes, pagehide calls flushCheckpoint()
+  first.flushCheckpoint()
   const rawStored = storage.getItem('pilotFlightRecorder')
   assert.ok(!rawStored.includes('SecretPilot'))
   const second = createFrameProfiler({ storage, host, wallClock: () => 1700000005000 })
@@ -288,4 +289,69 @@ test('frameProfiler treats p95 <= 25 with zero 50ms hitches and a 39ms frame as 
   assert.equal(iv.verdict, 'smooth')
   assert.deepEqual(iv.worst, [])
   assert.equal(profiler.report().verdict, 'smooth')
+})
+
+test('frameProfiler defers localStorage writes off endFrame() and flushes cleanly via idle callback or pagehide', () => {
+  const writes = []
+  const storage = {
+    getItem: () => null,
+    setItem: (k, v) => writes.push([k, JSON.parse(v)])
+  }
+  const idleQueue = []
+  const cancelled = []
+  let now = 100
+  let nextId = 1
+  const host = {
+    document: { hidden: false },
+    performance: { now: () => now },
+    requestIdleCallback: cb => { const id = nextId++; idleQueue.push({ id, cb }); return id },
+    cancelIdleCallback: id => cancelled.push(id)
+  }
+  const profiler = createFrameProfiler({ storage, host, wallClock: () => 1700000009000 })
+  profiler.startSession(5, 2)
+  assert.equal(writes.length, 0, 'startSession must defer storage write')
+  assert.equal(idleQueue.length, 1)
+
+  // Baseline frame + 180ms active freeze: MUST be counted honestly, MUST NOT block endFrame with localStorage I/O
+  profiler.beginFrame(100, 5, 2)
+  now = 112
+  profiler.endFrame(now)
+  now = 292
+  profiler.beginFrame(now, 5, 2)
+  now = 310
+  profiler.endFrame(now)
+  assert.equal(profiler.freezes120, 1)
+  assert.equal(writes.length, 0, 'endFrame must never call localStorage.setItem synchronously')
+  assert.equal(idleQueue.length, 1, 'multiple checkpoints coalesce into one idle task')
+
+  // Idle callback runs off hot path and persists honest freezes120 count
+  idleQueue.shift().cb()
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0][1].freezes120, 1)
+  assert.equal(writes[0][1].active, true)
+
+  // Hidden -> visible transition resets gap so OS backgrounding is not reported as a frame freeze
+  now = 5000
+  host.document.hidden = true
+  profiler.beginFrame(now, 5, 2)
+  now = 25000
+  host.document.hidden = false
+  profiler.beginFrame(now, 5, 2)
+  now = 25012
+  profiler.endFrame(now)
+  assert.equal(profiler.freezes120, 1, 'hidden suspension must not inflate active freezes120')
+
+  // Next active freeze DOES count honestly and flushes synchronously on pagehide via flushCheckpoint()
+  now = 25200
+  profiler.beginFrame(now, 5, 2)
+  now = 25215
+  profiler.endFrame(now)
+  assert.equal(profiler.freezes120, 2)
+  assert.equal(writes.length, 1)
+  assert.equal(profiler.flushCheckpoint(), true)
+  assert.equal(writes.length, 2)
+  assert.equal(writes[1][1].freezes120, 2)
+  assert.equal(cancelled.length, 1)
+
+  profiler.dispose()
 })

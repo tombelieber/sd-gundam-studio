@@ -107,9 +107,10 @@ test('a harbour breach replays identically and never changes authoritative damag
   const me=join(state,0,0,'Pilot')
   const yaw=Math.PI*.5
   Object.assign(me,{x:24,y:4.97,z:-78.45,yaw})
-  for(let i=0;i<10;i++){
+  for(let i=0;i<18;i++){
     state.events=[]
     step(state,[{weapon:8,fire:true,yaw}])
+    if(state.events.some(e=>e.type==='fracture'&&!e.blocked)) break
   }
   assert.ok(state.events.some(e=>e.type==='fracture'&&!e.blocked))
   const intact=structuredClone(state)

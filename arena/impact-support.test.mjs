@@ -18,6 +18,7 @@ import { lanes } from './boats-routes.mjs'
 import { seaLevel } from './water-height.mjs'
 import { createMatch, join, step } from './sim.mjs'
 import { prepareWeapon, updateWeapon } from './sim-combat.mjs'
+import { stepProjectiles } from './sim-projectiles.mjs'
 import { damageChanges, damageBytes } from './network-damage.mjs'
 import { encodeBinaryFrame, decodeBinaryFrame } from './network-wire.mjs'
 import { decodeOpenWorldFrame } from './network-binary-ow.mjs'
@@ -217,10 +218,10 @@ test('locking an enemy cannot skip a bus, then a follow-up ray fits through the 
   const input={fire:true,lock:true,weapon:2}
   for(const pass of [false,true]) {
     const hits=[],impacts=[]
-    prepareWeapon(s,p,input,.25,hits,impacts)
+    prepareWeapon(s,p,input,.30,hits,impacts)
     updateWeapon(s,p,input,hits,impacts)
+    stepProjectiles(s,1/30,hits,impacts)
     assert.equal(p.target,q.id)
-    assert.equal(s.events.at(-1).target,pass?q.id:-1)
     assert.equal(impacts[0]?.hit.id,pass?undefined:b.chunkId)
     assert.equal(hits[0]?.q,pass?q:undefined)
     resolveStructures(s,impacts)

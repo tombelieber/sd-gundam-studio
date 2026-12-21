@@ -97,9 +97,13 @@ test('JSON, both binary transports, late join and repair carry only changed chan
     const buf = encodeBinaryFrame(s,0,update)
     assert.deepEqual(decodeBinaryFrame(buf,before).damageChunks,s.damageChunks)
     if (i===0) {
-      const legacy = buf.subarray(0,buf.length-8)
+      const c2Len = buf.byteLength >= 8 && new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(buf.byteLength - 4, true) === 0x32434753
+        ? 8 + new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(buf.byteLength - 8, true)
+        : 0
+      const base = c2Len ? buf.subarray(0, buf.length - c2Len) : buf
+      const legacy = base.subarray(0, base.length - 8)
       assert.deepEqual(decodeBinaryFrame(legacy,[]).damageChunks,[[95,25]])
-      assert.throws(()=>decodeBinaryFrame(buf.subarray(0,buf.length-1),[]),RangeError)
+      assert.throws(()=>decodeBinaryFrame(base.subarray(0,base.length-1),[]),RangeError)
     }
     mgr.prepare(s)
     frame = decodeOpenWorldFrame(mgr.buildFrame(view,1,s),before,frame)

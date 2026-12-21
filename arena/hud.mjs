@@ -9,7 +9,7 @@ import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster,drawAutoHealBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
 import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
@@ -440,6 +440,18 @@ export function hud(canvas,mapZoom=createMapZoom()){
     if(showStandaloneAutoHeal&&me.hp>0&&me.autoHealing&&me.hp<me.maxHp){
       const ahY=touch&&layout?.y?Math.max(safe+54,layout.y-28):undefined
       drawAutoHealBadge(g,me,w,h,t,code,{scale,touch,reduced:!!opts.reduced,y:ahY,safeBottom})
+    }
+    if(me.hp>0&&!cruising&&!scoped){
+      const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65-safeBottom,s:Math.min(1,(w-24)/296)}
+      const shW=stacked?148:touch?Math.max(122,Math.round(142*box.s)):Math.round(248*(opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad-safeLeft)/332):scale))
+      const shX=stacked?Math.max(x,tools.right+8):touch?Math.round(box.x-146*box.s):pad+safeLeft
+      const shY=stacked?Math.max(safe+54,compactY+86):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*scale)
+      if(me.maxShieldHp>0)drawShieldStatusPill(g,shX,shY,shW,me,opts,code,state.time??t,!!opts.reduced)
+      if(curWeapon===6){
+        const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):w-pad-safeRight-100*scale
+        const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-154*scale)
+        drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked)
+      }
     }
     if(ultReadyAt>=0&&t-ultReadyAt<2.6&&!cruising)drawUltCallout(g,w,h,t-ultReadyAt,code,opts.reduced)
     if (stop) drawCourse(g, stop, me, camera, w, h, { cockpit: opts.cockpit, safe, touch, blocked, tracking: (tracking ??= {}) })

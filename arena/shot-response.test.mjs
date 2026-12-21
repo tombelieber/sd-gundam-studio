@@ -125,13 +125,15 @@ test('two in-flight taps alternate and held fire remains authoritative', () => {
   sent(1, {fire:true,weapon:2}, 0)
   assert.equal(view(1).events[0].hand, 1)
   sent(2, {fire:false,weapon:2}, 4)
-  sent(3, {fire:true,weapon:2}, 240)
-  assert.equal(view(241).events[0].hand, 2)
-  assert.equal(view(320, packet(320, 2, [shot()], {ammo:1})).events.length, 0)
-  sent(4, {fire:true,weapon:2}, 344)
-  assert.equal(view(560, packet(560, 4, [shot(2, 3, {hand:2})])).events.length, 0)
+  // Keep frame fresh (<300ms stale timeout) while testing 300ms 30Hz recovery for 0.28s Weapon 2.
+  packet(150, 0, [])
+  sent(3, {fire:true,weapon:2}, 300)
+  assert.equal(view(301).events[0].hand, 2)
+  assert.equal(view(380, packet(380, 2, [shot()], {ammo:1})).events.length, 0)
+  sent(4, {fire:true,weapon:2}, 404)
+  assert.equal(view(620, packet(620, 4, [shot(2, 3, {hand:2})])).events.length, 0)
   const held = shot(2, undefined, {fireSeq:undefined})
-  assert.deepEqual(view(800, packet(800, 5, [held])).events, [held])
+  assert.deepEqual(view(860, packet(860, 5, [held])).events, [held])
 })
 
 test('a canceled or rejected windup relaxes its own pose and never releases', () => {

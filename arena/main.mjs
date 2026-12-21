@@ -31,6 +31,8 @@ import {hangar,turntable} from './hangar.mjs'
 import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
 import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
+import {createPerfBudget} from './perf-budget.mjs'
+import {setCombat2Frame} from './armament-optics.mjs'
 import {createTelemetryClient} from './telemetry-client.mjs'
 import {createAnalyticsClient} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
@@ -68,7 +70,7 @@ const readSafeInsets=()=>{
   }
 }
 const preview=createMatch('flight')
-let game,session,standings,finalTable,displayScores=false,scoreInteractive=false,last=0,localChatSeq=0
+let game,perfBudget,session,standings,finalTable,displayScores=false,scoreInteractive=false,last=0,localChatSeq=0
 const mapPointers=new Map()
 const active=()=>!!session?.state&&!session.finished
 const pilot=()=>session.state.players[session.id]
@@ -443,6 +445,11 @@ const controls=input(view,{
     session?.link?.sendShield?.(mask)
     const label=mask?t(['Left beam shield ON','Right beam shield ON','Dual beam shields ON'],['左光束盾 開啟','右光束盾 開啟','雙光束盾 開啟'])[mask-1]:t('Beam shields OFF','光束盾 關閉')
     toast(label)
+  },
+  onDragoon(mode){
+    toast(mode
+      ? t('DRAGOON: SWARM 8× (Orbit)','龍騎兵：包圍攻擊 8×')
+      : t('DRAGOON: FOLLOW FIRE','龍騎兵：護衛齊射'))
   },
   onChat(){
     if(!active()||session.paused||ui.page||mapZoom.open||scoreInteractive)return
@@ -1354,6 +1361,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     if(active()&&!session.paused)telemetry.flush('session-end')
     if(active())profiler.endSession(true,'hidden')
+    profiler.flushCheckpoint?.()
   }else if(active()){
     profiler.startSession(modeCodeOf(session),game?.q??2)
   }
@@ -1363,6 +1371,7 @@ document.addEventListener('visibilitychange',()=>{
   last=0
 })
 addEventListener('pagehide',()=>{
+  profiler.flushCheckpoint?.()
   if(active()){
     telemetry.flush('session-end')
     emitSessionSummary(session,'pagehide',true)
@@ -1472,11 +1481,12 @@ function battle(dt,rawFrameMs=dt*1000){
     const pitch=state.clash||state.pvp?me.pitch:0
     controls.rearm()
     if(scoreInteractive)controls.setScoreInteractive(true)
-    cur.link?.sendShield?.(0)
+    cur.link?.sendShield?.(controls.passiveShield)
     controls.align(yaw,pitch)
     camInput={...simInput,yaw,pitch,showcase:false}
   }
   const view=cur.shots?.sample(state,events)
+  setCombat2Frame(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   controls.aimScale=game.scope?.sensitivityScale??1
@@ -1510,6 +1520,7 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.weapon=controls.weapon
   diagnostics.cover=controls.cover
   diagnostics.passiveShield=controls.passiveShield
+  diagnostics.dragoonMode=controls.dragoonMode
   diagnostics.cockpit=game.cockpit
   diagnostics.cockpitConsole=game.console
   diagnostics.scope=game.scope
@@ -1569,13 +1580,17 @@ function frame(now){
     const rawMs=last?ms:1000/60
     last=now
     const transitionFrame=profile&&!!session?.entering
-    if(profile&&!transitionFrame)profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
+    if(profile&&!transitionFrame){
+      profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
+      perfBudget?.beginFrame(rawMs,now)
+    }
     if(playing&&session.mode==='replay')replayStep(dt)
     else if(playing)battle(dt,transitionFrame?0:rawMs)
     else{
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
     }
+    if(!contextLost)perfBudget?.pumpFrame(performance.now())
     if(transitionFrame){
       session.entering=false
       profiler.resetGap()
@@ -1703,6 +1718,15 @@ async function init(){
   bootStage='renderer'
   const lowGpu=isLowGpuSession()
   game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage},{lowGpu})
+  perfBudget=createPerfBudget({
+    renderer:game.renderer,
+    coarseMobile:matchMedia('(pointer: coarse)').matches,
+    profiler,
+    isIdle:()=>!session,
+    isHidden:()=>document.hidden,
+    isLost:()=>contextLost
+  })
+  window.__arenaMetrics.perfBudget=()=>perfBudget.stats
   if(contextLost)throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   bootStage='first_frame'
   configure()
@@ -1718,6 +1742,7 @@ async function init(){
   if(bar)bar.value=100
   requestAnimationFrame(()=>{
     if(contextLost)return
+    perfBudget?.prewarmScene(game.scene,game.camera)
     preparePrograms(game.renderer,()=>!session,window,4000)
     const prewarm=()=>{if(!contextLost&&!session)game?.prepareFlightAsync?.()}
     if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(prewarm,{timeout:2000})

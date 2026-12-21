@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-21-combat-2-dragoon-swarm-shields-smooth': Object.freeze([
+    {
+      id: 'v119-combat2-hud',
+      kind: 'compare',
+      slider: true,
+      before: M('v119-combat2-before.webp'),
+      after: M('v119-combat2-after.webp'),
+      title: {
+        en: 'Combat 2.0 HUD: Default-ON Beam Shield, Independent Shield HP & 450 HP Tuning',
+        'zh-HK': '戰鬥 2.0 介面：預設開啟光束盾、獨立盾血條與新機體耐久',
+        'zh-TW': '戰鬥 2.0 介面：預設開啟光束盾、獨立盾量條與新機體耐久',
+        'zh-CN': '战斗 2.0 界面：默认开启光束盾、独立盾量条与新机体耐久',
+        ja: 'バトル2.0 HUD：初期ONシールド・独立耐久バー・新HPバランス',
+        ko: '전투 2.0 HUD: 기본 ON 빔 실드 · 독립 실드 게이지 · 신규 HP 밸런스',
+        th: 'อินเทอร์เฟซคอมแบต 2.0: โล่เปิดอัตโนมัติ แถบพลังโล่แยกส่วน และสมดุล HP ใหม่'
+      },
+      caption: {
+        en: 'Before: 420 HP with no shield durability bar and passive shield OFF by default. After: 450 HP Striker with independent 180 Shield HP, glowing default-ON shield toggle, volumetric 8-pod remote system, and smoother frame scheduling.',
+        'zh-HK': '更新前：420 HP、冇獨立盾血條而且預設關盾。更新後：450 HP 突擊型配備 180 獨立盾血、預設亮起光束盾開關，加上全 8 枚浮游砲雙模式與更流暢預熱調度。',
+        'zh-TW': '更新前：420 HP、沒有獨立盾量條且預設關盾。更新後：450 HP 突擊型配備 180 獨立盾量、預設亮起光束盾開關，搭配全 8 枚浮游砲雙模式與更流暢的預熱排程。',
+        'zh-CN': '更新前：420 HP、没有独立盾量条且默认关盾。更新后：450 HP 突击型配备 180 独立盾量、默认亮起光束盾开关，搭配全 8 枚浮游炮双模式与更流畅的预热调度。',
+        ja: '改善前：420 HP・独立シールドバーなし・シールド初期OFF。改善後：450 HP・独立180シールド耐久・初期ONトグルと滑らかな描画スケジュールに対応。',
+        ko: '이전: 420 HP · 실드 게이지 없음 · 기본 OFF. 이후: 450 HP · 독립 180 실드 내구도 · 기본 ON 토글과 부드러운 프레임 스케줄링 적용.',
+        th: 'ก่อนหน้า: 420 HP ไม่มีแถบโล่แยกส่วนและปิดไว้เริ่มต้น หลังอัปเดต: 450 HP พร้อมโล่ 180 ปุ่มเปิดโล่เริ่มต้น และเฟรมเรตลื่นขึ้น'
+      }
+    },
+    {
+      id: 'v119-mobile-combat2',
+      kind: 'single',
+      src: M('v119-mobile-combat2-after.webp'),
+      tag: {
+        en: 'MOBILE HUD',
+        'zh-HK': '手機戰鬥',
+        'zh-TW': '手機戰鬥',
+        'zh-CN': '手机战斗',
+        ja: 'モバイルHUD',
+        ko: '모바일 HUD',
+        th: 'มือถือ'
+      },
+      title: {
+        en: 'Compact Mobile Shield Cooldown & Touch Remote Pod Toggles',
+        'zh-HK': '手機橫屏破盾冷卻條與浮游砲／光束盾觸控按鈕',
+        'zh-TW': '手機橫向破盾冷卻條與浮游砲／光束盾觸控按鈕',
+        'zh-CN': '手机横屏破盾冷却条与浮游炮／光束盾触控按钮',
+        ja: 'スマホ横画面のコンパクトな破盾タイマーとポッド／シールド切替',
+        ko: '모바일 가로 화면 컴팩트 브레이크 타이머 & 포드/실드 토글',
+        th: 'แถบคูลดาวน์โล่แตกแบบกะทัดรัดและปุ่มสลับพอด/โล่บนมือถือ'
+      },
+      caption: {
+        en: 'Phone landscape keeps the Shield Broken cooldown pill aligned cleanly above HP (zero mech overlap), paired with one-tap Shield ON/OFF and Follow/Swarm 8× touch buttons at 100 FPS.',
+        'zh-HK': '手機橫屏破盾倒數條精準對齊血量上方完全唔遮高達，左下方並排光束盾開關同浮游砲 FL／8× 觸控鍵，實測流暢 100 FPS。',
+        'zh-TW': '手機橫向破盾倒數條精準對齊血量上方完全不遮擋機體，左下方並列光束盾開關與浮游砲 FL／8× 觸控鍵，實測流暢 100 FPS。',
+        'zh-CN': '手机横屏破盾倒计时条精准对齐血量上方完全不遮挡机体，左下方并列光束盾开关与浮游炮 FL／8× 触控键，实测流畅 100 FPS。',
+        ja: 'スマホ横画面でも破盾タイマーがHPバー上に収まり機体を遮りません。シールドON/OFFとポッド切替もワンタップで100 FPS動作。',
+        ko: '가로형 모바일에서도 실드 브레이크 타이머가 HP 바 위에 정렬되어 기체를 가리지 않으며, 실드/포드 토글과 함께 100 FPS로 동작합니다.',
+        th: 'จอมือถือแนวนอนวางแถบโล่แตกเหนือหลอดเลือดพอดีไม่บังหุ่น พร้อมปุ่มเปิด/ปิดโล่และสลับโหมดพอดแบบแตะครั้งเดียวที่ 100 FPS'
+      }
+    }
+  ]),
   '2026-12-21-canon-shield-mobile-zoom-cockpit': Object.freeze([
     {
       id: 'v118-shield-align',

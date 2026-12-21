@@ -519,7 +519,7 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
   g.restore()
 }
 
-export function reticleResourceState(me, arsenal) {
+export function reticleResourceState(me, arsenal, now = null) {
   const spec = arsenal?.[me?.weapon]
   const cost = spec?.cost ?? 0
   const maxAmmo = 12
@@ -529,7 +529,131 @@ export function reticleResourceState(me, arsenal) {
   const ammoFrac = recharging ? clamp(ammo / cost, 0, 1) : clamp(ammo / maxAmmo, 0, 1)
   const lowBoost = boost < 20
   const boostFrac = clamp(boost / 100, 0, 1)
-  return {recharging, ammoFrac, lowBoost, boostFrac}
+  const hasTime = Number.isFinite(now)
+  const boostOverheatRem = Number.isFinite(me?.boostOverheat) && me.boostOverheat > 0
+    ? me.boostOverheat
+    : (hasTime && Number.isFinite(me?.boostOverheatUntil) ? Math.max(0, me.boostOverheatUntil - now) : 0)
+  const weaponOverheatRem = Number.isFinite(me?.weaponOverheat) && me.weaponOverheat > 0
+    ? me.weaponOverheat
+    : (hasTime && Number.isFinite(me?.weaponOverheatUntil) ? Math.max(0, me.weaponOverheatUntil - now) : 0)
+  const boostOverheat = Boolean(me?.boostOverheated || boostOverheatRem > 0)
+  const weaponOverheat = Boolean(me?.weaponOverheated || weaponOverheatRem > 0)
+  const maxShieldHp = Number.isFinite(me?.maxShieldHp) && me.maxShieldHp > 0 ? me.maxShieldHp : 0
+  const shieldHp = Number.isFinite(me?.shieldHp) ? Math.max(0, Math.min(maxShieldHp || 999, me.shieldHp)) : maxShieldHp
+  const shieldCooldownRem = Math.max(
+    0,
+    Number.isFinite(me?.shieldCooldown) ? me.shieldCooldown : 0,
+    Number.isFinite(me?.shieldRegenCooldown) ? me.shieldRegenCooldown : 0,
+    hasTime && Number.isFinite(me?.shieldBrokenUntil) ? me.shieldBrokenUntil - now : 0,
+    hasTime && Number.isFinite(me?.shieldCooldownUntil) ? me.shieldCooldownUntil - now : 0
+  )
+  const shieldBroken = maxShieldHp > 0 && (Boolean(me?.shieldBroken) || shieldHp <= 0 || shieldCooldownRem > 0)
+  const shieldFrac = maxShieldHp > 0 ? clamp(shieldHp / maxShieldHp, 0, 1) : 1
+  return {
+    recharging, ammoFrac, lowBoost, boostFrac,
+    boostOverheat, boostOverheatRem,
+    weaponOverheat, weaponOverheatRem,
+    shieldHp, maxShieldHp, shieldFrac, shieldBroken, shieldCooldownRem
+  }
+}
+
+export function drawAceCrown(g, x, y, size = 10, color = gold) {
+  if (!g.beginPath || !g.moveTo || !g.lineTo || !g.fill) return
+  const w = size
+  const h = size * 0.72
+  if (g.save) g.save()
+  g.translate?.(x, y)
+  g.beginPath()
+  g.moveTo(-w * 0.5, h * 0.4)
+  g.lineTo(-w * 0.55, -h * 0.35)
+  g.lineTo(-w * 0.18, h * 0.05)
+  g.lineTo(0, -h * 0.55)
+  g.lineTo(w * 0.18, h * 0.05)
+  g.lineTo(w * 0.55, -h * 0.35)
+  g.lineTo(w * 0.5, h * 0.4)
+  g.closePath()
+  g.fillStyle = color
+  g.fill()
+  if (g.stroke) {
+    g.strokeStyle = 'rgba(4,16,28,0.85)'
+    g.lineWidth = 1.2
+    g.stroke()
+  }
+  if (g.restore) g.restore()
+}
+
+export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now = 0, reduced = false) {
+  if (!me || !(me.maxShieldHp > 0)) return null
+  const code = resolveHudLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const res = reticleResourceState(me, null, now)
+  const passiveOn = opts?.passiveShield !== undefined ? Boolean(opts.passiveShield) : me.passiveShield !== false
+  const compactPill = width < 168
+  const h = 18
+  const barX = x + (compactPill ? 44 : 52)
+  const barW = Math.max(24, width - (compactPill ? 78 : 98))
+  if (g.save) g.save()
+  const fill = res.shieldBroken
+    ? 'rgba(84,18,24,0.62)'
+    : !passiveOn
+      ? 'rgba(8,22,36,0.40)'
+      : 'rgba(10,44,68,0.52)'
+  const rim = res.shieldBroken
+    ? 'rgba(255,108,96,0.68)'
+    : !passiveOn
+      ? 'rgba(160,192,214,0.28)'
+      : 'rgba(110,234,255,0.56)'
+  glass(g, x, y, width, h, h / 2, fill, rim, true)
+  const barY = y + 6.5
+  traceRoundRect(g, barX, barY, barW, 5, 2.5)
+  g.fillStyle = 'rgba(255,255,255,0.14)'
+  g.fill()
+  if (res.shieldBroken) {
+    const cdFrac = clamp(1 - res.shieldCooldownRem / 12, 0, 1)
+    if (cdFrac > 0.02) {
+      traceRoundRect(g, barX, barY, barW * cdFrac, 5, 2.5)
+      g.fillStyle = reduced ? 'rgba(255,112,96,0.65)' : `rgba(255,112,96,${(0.45 + 0.35 * Math.abs(Math.sin(now * 5))).toFixed(2)})`
+      g.fill()
+    }
+    type(g, tr('BROKEN', '破盾'), x + (compactPill ? 7 : 10), y + 9.5, compactPill ? 8.5 : 9.5, '#ff988c', 'left', compactPill ? 34 : 40)
+    type(g, `${Math.ceil(res.shieldCooldownRem)}s`, x + width - (compactPill ? 6 : 8), y + 9.5, compactPill ? 9 : 10, '#ffd2cc', 'right', 30, true)
+  } else {
+    if (res.shieldFrac > 0.01) {
+      traceRoundRect(g, barX, barY, barW * res.shieldFrac, 5, 2.5)
+      g.fillStyle = passiveOn ? blue : 'rgba(148,192,216,0.48)'
+      g.fill()
+    }
+    type(g, passiveOn ? tr('SHIELD', '光束盾') : tr('OFF', '已關'), x + (compactPill ? 7 : 10), y + 9.5, compactPill ? 8.5 : 9.5, passiveOn ? '#b8f4ff' : 'rgba(196,218,232,0.65)', 'left', compactPill ? 34 : 40)
+    type(g, String(Math.round(res.shieldHp)), x + width - (compactPill ? 6 : 8), y + 9.5, compactPill ? 9 : 10, passiveOn ? white : 'rgba(196,218,232,0.68)', 'right', 30, true)
+  }
+  if (g.restore) g.restore()
+  return { left: x, top: y, right: x + width, bottom: y + h }
+}
+
+export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = false, compact = false) {
+  const code = resolveHudLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const swarm = Boolean(mode)
+  const label = swarm
+    ? (compact ? 'SWARM 8×' : tr('SWARM 8×', '纏身 8×'))
+    : (compact ? 'FOLLOW' : tr('FOLLOW', '護衛齊射'))
+  const w = compact ? 74 : (code === 'en' ? 98 : 96)
+  const h = 20
+  if (g.save) g.save()
+  const fill = swarm ? 'rgba(92,62,14,0.64)' : 'rgba(10,38,58,0.56)'
+  const rim = swarm
+    ? 'rgba(255,212,100,0.82)'
+    : active ? 'rgba(110,236,255,0.72)' : 'rgba(170,224,248,0.34)'
+  glass(g, x, y, w, h, h / 2, fill, rim, true)
+  if (!compact) {
+    glass(g, x + 5, y + 3.5, 14, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
+    type(g, 'U', x + 12, y + 10.5, 9, swarm ? gold : blue, 'center', 12, true)
+    type(g, label, x + 24, y + 10.5, 10, swarm ? '#fff2c2' : '#d8f6ff', 'left', w - 28, swarm)
+  } else {
+    type(g, label, x + w / 2, y + 10.5, 9.5, swarm ? '#fff2c2' : '#d8f6ff', 'center', w - 10, swarm)
+  }
+  if (g.restore) g.restore()
+  return { left: x, top: y, right: x + w, bottom: y + h }
 }
 
 export function autoHealState(player, now = 0, reduced = false) {

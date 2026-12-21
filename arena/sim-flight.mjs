@@ -46,14 +46,34 @@ export function resetMotion(p) {
   delete p[motor]
 }
 
+export const IRON_MAN_STEP_COST = 18
+export const IRON_MAN_STEP_EVADE_SEC = 0.25
+export const IRON_MAN_SPRINT_DRAIN = 18
+export const IRON_MAN_REGEN_RATE = 38
+export const IRON_MAN_REGEN_DELAY = 0.5
+export const BOOST_OVERHEAT_DURATION = 1.1
+
+export function triggerBoostOverheat(p, now = 0) {
+  const m = p?.[motor]
+  const until = now + BOOST_OVERHEAT_DURATION
+  if (m) m.overheatUntil = Math.max(m.overheatUntil ?? 0, until)
+  p.boostOverheatUntil = Math.max(p.boostOverheatUntil ?? 0, until)
+  p.boostOverheat = Math.max(0, p.boostOverheatUntil - now)
+  p.boostOverheated = true
+  p.dashing = false
+  if (p.guard) p.guard = 0
+}
+
 // Shared by the authoritative step and the local input predictor. Transient
 // button edges and cooldowns live on the pilot, outside the wire snapshot.
-export function move(p, input, dt, flight = false, damageChunks, airspace) {
+export function move(p, input, dt, flight = false, damageChunks, airspace, now = 0, pvp = false) {
   const m = p[motor] ??= {
     jump: false, boost: p.dashing, rest: 0, dash: 0, delay: 0, lift: 0, airJump: true,
-    boostBuffer: 0, bufMx: 0, bufMz: 1, bufYaw: p.yaw
+    boostBuffer: 0, bufMx: 0, bufMz: 1, bufYaw: p.yaw, overheatUntil: 0, evadeUntil: 0
   }
-  const cruise = flight || airspace?.clash || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
+  const ironMan = !!(pvp || airspace?.pvp)
+  const relaxedFlight = flight && !ironMan
+  const cruise = relaxedFlight || ironMan || airspace?.clash || Math.abs(p.x) > DECK_X || Math.abs(p.z) > DECK_Z || p.y > 20
   const floor = floorAt(p.x, p.z, radius, damageChunks, p.y, 3.2, airspace)
   const grounded = p.y <= floor + .001
   if (grounded) m.airJump = true
@@ -61,14 +81,22 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   m.dash = Math.max(0, m.dash - dt)
   m.delay = Math.max(0, m.delay - dt)
   m.boostBuffer = Math.max(0, (m.boostBuffer || 0) - dt)
+  const clockNow = Number.isFinite(now) ? now : 0
+  if ((p.boostOverheatUntil ?? 0) > (m.overheatUntil ?? 0)) m.overheatUntil = p.boostOverheatUntil
+  const boostOverheated = ironMan && (m.overheatUntil > clockNow)
+  const staggered = (p.staggerUntil ?? 0) > clockNow
   const boostEdge = !!input.boost && !m.boost
-  if (boostEdge && m.rest > 0 && m.rest <= 0.10) {
+  if (boostEdge && m.rest > 0 && m.rest <= 0.10 && !boostOverheated) {
     m.boostBuffer = 0.10
     m.bufMx = input.mx || 0
     m.bufMz = input.mz || (m.bufMx ? 0 : 1)
     m.bufYaw = input.yaw ?? p.yaw
   }
-  const start = (boostEdge || m.boostBuffer > 0) && m.rest <= 0 && (cruise || p.boost >= 20)
+  const stepCost = ironMan ? IRON_MAN_STEP_COST : 20
+  const legacyCruise = cruise && !ironMan
+  const canStartBoost = !boostOverheated && !staggered && (relaxedFlight || legacyCruise || p.boost >= stepCost)
+  const start = (boostEdge || m.boostBuffer > 0) && m.rest <= 0 && canStartBoost
+  let overheatTriggered = false
   if (start) {
     const fromBuffer = !boostEdge && m.boostBuffer > 0
     m.boostBuffer = 0
@@ -77,9 +105,21 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
     m.mx = fromBuffer ? m.bufMx : (input.mx || 0)
     m.mz = fromBuffer ? m.bufMz : (input.mz || (m.mx ? 0 : 1))
     m.yaw = fromBuffer ? m.bufYaw : (input.yaw ?? p.yaw)
-    if (!cruise) p.boost -= 20
+    if (ironMan) {
+      p.boost = Math.max(0, p.boost - IRON_MAN_STEP_COST)
+      m.delay = IRON_MAN_REGEN_DELAY
+      m.evadeUntil = clockNow + IRON_MAN_STEP_EVADE_SEC
+      p.evadeUntil = m.evadeUntil
+      if (p.boost <= 0) {
+        triggerBoostOverheat(p, clockNow)
+        overheatTriggered = true
+      }
+    } else if (!relaxedFlight && !legacyCruise) {
+      p.boost -= 20
+    }
   }
-  const sprint = !!input.boost && (cruise || (m.boost && p.dashing && p.boost > 0))
+  const sprint = !boostOverheated && !staggered && !!input.boost &&
+    (relaxedFlight || legacyCruise || (m.boost && p.dashing && p.boost > 0))
   p.dashing = start || m.dash > 0 || sprint
   const jumping = input.jump && !m.jump
   if (jumping && (grounded || m.airJump)) {
@@ -99,30 +139,52 @@ export function move(p, input, dt, flight = false, damageChunks, airspace) {
   const yaw = committed ? m.yaw : input.yaw ?? p.yaw
   const pitch = cruise && p.dashing && !input.dive && !input.jump ? input.pitch || 0 : 0
   const distance = Math.max(1, Math.hypot(mx, mz))
-  const speed = (p.dashing ? cruise ? 70 : 28 : cruise ? 21 : 10.5) / distance
+  const staggerScale = staggered ? 0.45 : 1
+  const speed = ((p.dashing ? cruise ? 70 : 28 : cruise ? 21 : 10.5) * staggerScale) / distance
   const f = speed * mz * Math.cos(pitch)
   const r = speed * mx
   const force = dt * (cruise ? 120 : start ? 1200 : 146)
   const prior=airspace?p.vx*p.vx+p.vz*p.vz:0
   p.vx = approach(p.vx, Math.sin(yaw) * f + Math.cos(yaw) * r, force)
   p.vz = approach(p.vz, -Math.cos(yaw) * f + Math.sin(yaw) * r, force)
-  if (input.dive) p.vy = approach(p.vy, cruise ? -44 : -32, dt * 210)
-  else if (input.jump) p.vy = approach(p.vy, cruise ? 32 : p.boost > 0 ? 15 : 9, dt * 66)
+  if (input.dive) p.vy = approach(p.vy, (cruise ? -44 : -32) * staggerScale, dt * 210)
+  else if (input.jump) p.vy = approach(p.vy, (cruise ? 32 : p.boost > 0 ? 15 : 9) * staggerScale, dt * 66)
   else if (cruise && m.lift <= 0) p.vy = approach(p.vy, speed * mz * Math.sin(pitch), dt * 115)
   else p.vy = Math.max(-35, p.vy - 35 * dt)
 
   if (airspace) easeBoundary(p, airspace, dt,Math.max(prior,f*f+r*r))
-  const drain = (input.jump ? 26 : 0) + (p.dashing && m.dash <= 0 ? 27 : 0)
-  if (flight) p.boost = 100
-  else if (drain && !cruise) {
-    p.boost = Math.max(0, p.boost - drain * dt)
-    m.delay = .45
-  } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
+  if (relaxedFlight) {
+    p.boost = 100
+  } else if (ironMan) {
+    // Marvel Rivals Iron Man open-map boost: free hover/cruising costs 0 boost.
+    // Only Quick Step (edge above), Hyper-Velocity sprint hold, and Active Guard drain boost.
+    const sprintDrain = p.dashing && m.dash <= 0 ? IRON_MAN_SPRINT_DRAIN * dt : 0
+    if (sprintDrain > 0) {
+      p.boost = Math.max(0, p.boost - sprintDrain)
+      m.delay = IRON_MAN_REGEN_DELAY
+      if (p.boost <= 0) {
+        triggerBoostOverheat(p, clockNow)
+        overheatTriggered = true
+      }
+    } else if (!m.delay && !p.dashing && !p.guard) {
+      p.boost = Math.min(100, p.boost + IRON_MAN_REGEN_RATE * dt)
+    }
+    p.boostOverheatUntil = m.overheatUntil > clockNow ? m.overheatUntil : 0
+    p.boostOverheat = Math.max(0, p.boostOverheatUntil - clockNow)
+    p.boostOverheated = p.boostOverheat > 0
+    p.evade = Math.max(0, (p.evadeUntil ?? 0) - clockNow)
+  } else {
+    const drain = (input.jump ? 26 : 0) + (p.dashing && m.dash <= 0 ? 27 : 0)
+    if (drain && !cruise) {
+      p.boost = Math.max(0, p.boost - drain * dt)
+      m.delay = .45
+    } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * dt)
+  }
   const landed = travel(p, dt, damageChunks, airspace, floor)
   // Holding boost at the stop must not leave a stationary suit in a sprint.
   if (airspace && p.dashing && nearBoundary(p,airspace,.6) &&
     Math.hypot(p.vx,p.vy,p.vz)<8) p.dashing = false
-  return (start ? 1 : 0) | (landed ? 2 : 0)
+  return (start ? 1 : 0) | (landed ? 2 : 0) | (overheatTriggered ? 4 : 0)
 }
 
 // Displacements from a melee connect or knockback use the same collision

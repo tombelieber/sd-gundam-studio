@@ -1,5 +1,5 @@
-import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral, reticleBloom } from './impact-feedback.mjs'
-import { reticleResourceState } from './hud-tactical.mjs'
+import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral, reticleBloom, drawCallouts, punchScale } from './impact-feedback.mjs'
+import { reticleResourceState, drawAceCrown } from './hud-tactical.mjs'
 import { arsenal } from './arsenal.mjs'
 import { relayAt } from './relay.mjs'
 import { Vector3 } from 'three'
@@ -69,10 +69,27 @@ function project(p, camera, w, h) {
   return { x, y, k, depth, inside }
 }
 
-function reticle(ctx, locked, feedback, me, t, reduced) {
-  const { attack, impact, prime } = feedback
+function reticle(ctx, locked, inRange, feedback, me, t, simTime, reduced) {
+  const { attack, impact, prime, lockBrokenAt } = feedback
   const r = (locked ? 8 : 11) + reticleBloom(attack, t, reduced)
-  const tone = locked ? foe : white
+  // Combat 2.0: Red-Lock when locked inside effective weapon range (tracking active);
+  // Yellow-Lock when locked outside effective range (no tracking).
+  const tone = locked ? (inRange ? foe : alert) : white
+  const lockBreakAge = t - (lockBrokenAt ?? -Infinity)
+  if (lockBreakAge >= 0 && lockBreakAge < .38 && !reduced) {
+    const u = lockBreakAge / .38
+    ctx.save()
+    ctx.globalAlpha = 1 - u
+    const br = 15 + u * 18
+    ctx.beginPath()
+    for (let i = 0; i < 4; i++) {
+      ctx.moveTo(br - 4, br - 4)
+      ctx.lineTo(br + 4, br + 4)
+      ctx.rotate(Math.PI / 2)
+    }
+    line(ctx, ally, 2.2)
+    ctx.restore()
+  }
   ctx.beginPath()
   for (let i = 0; i < 4; i++) {
     ctx.moveTo(0, r - 3)
@@ -100,33 +117,34 @@ function reticle(ctx, locked, feedback, me, t, reduced) {
       line(ctx, ally, 3)
     }
   }
-  const res = reticleResourceState(me, arsenal)
-  if (res.recharging) {
+  const res = reticleResourceState(me, arsenal, simTime)
+  if (res.recharging || res.weaponOverheat) {
     ctx.save()
     ctx.beginPath()
     ctx.arc(0, 0, 23, Math.PI * 0.35, Math.PI * 0.65)
-    ctx.strokeStyle = 'rgba(3,17,31,0.7)'
+    ctx.strokeStyle = 'rgba(3,17,31,0.72)'
     ctx.lineWidth = 4
     ctx.stroke()
     ctx.beginPath()
-    ctx.arc(0, 0, 23, Math.PI * 0.65 - Math.PI * 0.3 * res.ammoFrac, Math.PI * 0.65)
-    ctx.strokeStyle = alert
-    ctx.lineWidth = 2.2
+    const frac = res.weaponOverheat ? clamp(1 - res.weaponOverheatRem / 1.4, 0, 1) : res.ammoFrac
+    ctx.arc(0, 0, 23, Math.PI * 0.65 - Math.PI * 0.3 * frac, Math.PI * 0.65)
+    ctx.strokeStyle = res.weaponOverheat ? foe : alert
+    ctx.lineWidth = 2.4
     ctx.stroke()
     ctx.restore()
   }
-  if (res.lowBoost && me.hp > 0) {
+  if ((res.lowBoost || res.boostOverheat) && me.hp > 0) {
     ctx.save()
-    ctx.globalAlpha = 0.72
+    ctx.globalAlpha = res.boostOverheat ? (reduced ? 0.9 : 0.65 + 0.35 * Math.abs(Math.sin(t * 14))) : 0.72
     ctx.beginPath()
     ctx.arc(0, 0, 25, Math.PI * 0.74, Math.PI * 1.18)
-    line(ctx, alert, 2)
+    line(ctx, res.boostOverheat ? foe : alert, res.boostOverheat ? 2.6 : 2)
     ctx.restore()
   }
   impactMark(ctx, impact, t, reduced)
 }
 
-function brackets(ctx, size, acquisition, blocked) {
+function brackets(ctx, size, acquisition, blocked, inRange = true, isAce = false) {
   const r = size + 10 * acquisition ** 2
   const edge = clamp(size * .33, 10, 24)
   ctx.beginPath()
@@ -137,19 +155,21 @@ function brackets(ctx, size, acquisition, blocked) {
     ctx.lineTo(r, r - edge)
     ctx.rotate(Math.PI / 2)
   }
-  line(ctx, blocked ? ally : foe, 2.15)
+  line(ctx, isAce ? alert : blocked ? ally : inRange ? foe : alert, 2.15)
 }
 
 function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
   const { p, spot, enemy, locked, distance } = pin
-  const color = !enemy ? ally : p.invuln > 0 ? '#bec8d6' : foe
+  const isAce = Boolean(enemy && (p.ace || p.bounty || (p.streak ?? 0) >= 3))
+  const length = arsenal[weapon]?.range ?? 0
+  const inRange = !length || distance <= length
+  const color = !enemy ? ally : p.invuln > 0 ? '#bec8d6' : isAce ? alert : foe
   const radius = clamp(spot.k * 1.75 / scale, 23, cy * .48 / scale)
   ctx.save()
   ctx.translate(spot.x, spot.y)
   ctx.scale(scale, scale)
   if (locked) {
-    brackets(ctx, radius, acquire, p.shield > 0)
-    const length = arsenal[weapon]?.range ?? 0
+    brackets(ctx, radius, acquire, p.shield > 0, inRange, isAce)
     if (!compact && radius < cy * .36 / scale && spot.y < cy * 1.55) {
       const below = radius + 12
       text(ctx, Math.round(distance * 5) + ' m', 0, below, 11.5, distance > length ? alert : white)
@@ -165,7 +185,8 @@ function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
   ctx.globalAlpha = locked ? 1 : clamp(1.45 - distance / 115, .4, 1) * (enemy ? 1 : .86)
   if (headY > Math.min(66 * scale, cy * .29) && headY < cy * 2 - 48 * scale) {
     if (!crowded) taken.push([spot.x, headY])
-    if (name) text(ctx, p.name, 0, y - 9, locked ? 14 : 12, white, locked ? 108 : 76)
+    if (isAce && !crowded) drawAceCrown(ctx, 0, y - 22, locked ? 12 : 9.5, alert)
+    if (name) text(ctx, p.name, 0, y - 9, locked ? 14 : 12, isAce ? alert : white, locked ? 108 : 76)
     if (!crowded && (enemy || p.hp < p.maxHp)) {
       ctx.fillStyle = ink
       ctx.fillRect(-width / 2 - 1, y, width + 2, 6)
@@ -178,6 +199,9 @@ function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage) {
       if (p.shield > 0 || p.guard) {
         ctx.fillStyle = ally
         ctx.fillRect(-width / 2, y + 5, width, 1.6)
+      } else if (p.maxShieldHp > 0 && p.shieldHp > 0) {
+        ctx.fillStyle = ally
+        ctx.fillRect(-width / 2, y + 5, width * clamp(p.shieldHp / p.maxShieldHp, 0, 1), 1.6)
       }
     }
     ctx.beginPath()
@@ -300,7 +324,7 @@ export function targeting() {
         ctx.globalAlpha = .62
         ctx.translate(cx, cy)
         ctx.scale(scale, scale)
-        reticle(ctx, false, strikes, me, t, reduced)
+        reticle(ctx, false, true, strikes, me, t, state.time, reduced)
       }
       ctx.restore()
       return
@@ -334,6 +358,8 @@ export function targeting() {
       pins.push(item)
     }
     const locked = pins[0]?.locked
+    const wepRange = arsenal[me.weapon]?.range ?? 0
+    const lockedInRange = Boolean(locked && (me.lockState === 'red' || (me.lockState !== 'yellow' && (!wepRange || pins[0].distance <= wepRange))))
     const next = locked ? pins[0].p.id : -1
     acquisition = next === lockId ? Math.max(0, acquisition - dt * 6) : 1
     lockId = next
@@ -390,13 +416,15 @@ export function targeting() {
       ctx.restore()
     }
     ctx.translate(cx, cy)
-    ctx.scale(scale, scale)
+    const pScale = scale * punchScale(strikes.punchAt, t, reduced)
+    ctx.scale(pScale, pScale)
     direction(ctx, strikes.incoming, camera, t, reduced, (x, y) => {
       const across = cx + x * scale, down = cy + y * scale
       const near = ([tx, ty]) => Math.abs(across - tx) < 54 * scale && Math.abs(down - ty) < 29 * scale
       return down < 68 || down > h - 72 || taken.some(near) || labels.some(near)
     })
-    if (!scoped) reticle(ctx, locked, strikes, me, t, reduced)
+    if (!scoped) reticle(ctx, locked, lockedInRange, strikes, me, t, state.time, reduced)
+    drawCallouts(ctx, strikes.callouts, h < 510 ? -62 : -82, t, code, reduced)
     killConfirm(ctx, strikes.kills, h < 510 ? 56 : 104, t, code, reduced)
     ctx.restore()
   }

@@ -68,11 +68,11 @@ test('PvP has ten independent sides, protected spawns, no score limit and no tar
   assert.equal(a.target,-1)
   step(s,[],2)
   b.hp=1
-  step(s,inputs,1/60)
+  step(s,inputs,10/60)
   assert.equal(b.hp,0)
   assert.equal(a.kills,1)
-  assert.equal(b.respawn,3.5)
-  step(s,[],3.5)
+  assert.ok(b.respawn>3.2 && b.respawn<=3.5)
+  step(s,[],3.6)
   assert.equal(b.hp,b.maxHp)
   assert(b.invuln>0)
   assert.equal(b.team,9)
@@ -81,7 +81,7 @@ test('PvP has ten independent sides, protected spawns, no score limit and no tar
   Object.assign(a,{x:-151,y:17.4,z:90,yaw:Math.PI})
   Object.assign(b,{x:-151,y:17.4,z:143,invuln:0})
   inputs[8].yaw=Math.PI
-  step(s,inputs,1/60)
+  step(s,inputs,20/60)
   assert.equal(a.target,-1)
   assert.equal(b.hp,b.maxHp)
   assert(s.damageChunks.length)

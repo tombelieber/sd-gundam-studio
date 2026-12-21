@@ -178,14 +178,26 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.18 is the sole featured LATEST release and v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-canon-shield-mobile-zoom-cockpit')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.18')
+test('v1.19 is the sole featured LATEST release and v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-21-combat-2-dragoon-swarm-shields-smooth')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.19')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV118 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV119 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV119, /8-pod|remote pods/i)
+  assert.match(enV119, /Just Guard/i)
+  assert.match(enV119, /clip a building|exploding on buildings/i)
+  assert.equal(RELEASE_MEDIA['2026-12-21-combat-2-dragoon-swarm-shields-smooth'].length, 2)
+
+  const v118 = RELEASE_NOTES.find(r => r.id === '2026-12-21-canon-shield-mobile-zoom-cockpit')
+  assert.ok(v118)
+  assert.equal(v118.version, 'v1.18')
+  assert.equal(v118.featured, false)
+  assert.notEqual(v118.badge.en, 'LATEST')
+
+  const enV118 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-21-canon-shield-mobile-zoom-cockpit')).join(' ')
   assert.match(enV118, /beam shield/i)
   assert.match(enV118, /zoom bar/i)
   assert.equal(RELEASE_MEDIA['2026-12-21-canon-shield-mobile-zoom-cockpit'].length, 3)

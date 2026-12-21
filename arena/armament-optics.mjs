@@ -18,6 +18,298 @@ const cap=10 // eight outgoing carriers plus two newly drawn swords
 const remoteCap=16 // bounded Studio volumetric pool for concurrent remote pilots
 const wingCap=8 // dedicated Studio volumetric jade ribbons for Full Burst wings
 const REMOTE_PILOT_CAP=6
+const MAX_PROJ=96
+const MAX_PODS=96
+const MAX_POD_BEAMS=64
+const MAX_BURSTS=48
+const MAX_AFTERIMAGES=24
+let combat2StateRef=null
+let combat2EventsRef=null
+export function setCombat2Frame(state,events=null){
+  combat2StateRef=state||null
+  combat2EventsRef=Array.isArray(events)?events:null
+}
+function createDragoonGeo(){
+  // Sleek beveled Strike Freedom Super DRAGOON wing-pod silhouette oriented along +Z.
+  const g=new T.BufferGeometry()
+  const v=new Float32Array([
+    0,0,1.05,  -0.36,0.08,-0.55,  0.36,0.08,-0.55,
+    0,0,1.05,   0.36,0.08,-0.55,  0,-0.10,-0.85,
+    0,0,1.05,   0,-0.10,-0.85,   -0.36,0.08,-0.55,
+    -0.36,0.08,-0.55, 0,-0.10,-0.85, 0.36,0.08,-0.55,
+    0,0.16,0.22, -0.52,0.02,-0.68, 0.52,0.02,-0.68,
+    0,0.16,0.22,  0.52,0.02,-0.68, 0,-0.02,-0.98
+  ])
+  g.setAttribute('position',new T.BufferAttribute(v,3))
+  g.computeVertexNormals()
+  return g
+}
+function createCombat2Pool(scene){
+  const group=new T.Group()
+  group.name='Combat2 FX'
+  group.userData.noReflection=true
+  const unitZ=new T.Vector3(0,0,1)
+  const dir=new T.Vector3(),pos=new T.Vector3(),end=new T.Vector3(),mid=new T.Vector3()
+  const scaleV=new T.Vector3(),quat=new T.Quaternion(),mat4=new T.Matrix4(),col=new T.Color()
+
+  const boltGeo=new T.CylinderGeometry(0.055,0.14,1,6,1,false)
+  boltGeo.rotateX(Math.PI/2)
+  const boltMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.92,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,toneMapped:false})
+  const boltMesh=new T.InstancedMesh(boltGeo,boltMat,MAX_PROJ)
+  boltMesh.frustumCulled=false;boltMesh.count=0;boltMesh.userData.noReflection=true
+
+  const haloGeo=new T.CylinderGeometry(0.16,0.28,1.18,6,1,false)
+  haloGeo.rotateX(Math.PI/2)
+  const haloMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.34,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,toneMapped:false})
+  const haloMesh=new T.InstancedMesh(haloGeo,haloMat,MAX_PROJ)
+  haloMesh.frustumCulled=false;haloMesh.count=0;haloMesh.userData.noReflection=true
+
+  const podGeo=createDragoonGeo()
+  const podMat=new T.MeshBasicMaterial({color:0xffffff,transparent:false,depthTest:true,depthWrite:true,toneMapped:false})
+  const podMesh=new T.InstancedMesh(podGeo,podMat,MAX_PODS)
+  podMesh.frustumCulled=false;podMesh.count=0;podMesh.userData.noReflection=true
+
+  const beamGeo=new T.CylinderGeometry(0.05,0.05,1,5,1,true)
+  beamGeo.rotateX(Math.PI/2)
+  const beamMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.88,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,toneMapped:false})
+  const beamMesh=new T.InstancedMesh(beamGeo,beamMat,MAX_POD_BEAMS)
+  beamMesh.frustumCulled=false;beamMesh.count=0;beamMesh.userData.noReflection=true
+
+  const shardGeo=new T.OctahedronGeometry(0.28,0)
+  const shardMat=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.86,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,toneMapped:false})
+  const shardMesh=new T.InstancedMesh(shardGeo,shardMat,MAX_BURSTS)
+  shardMesh.frustumCulled=false;shardMesh.count=0;shardMesh.userData.noReflection=true
+
+  const ghostGeo=new T.ConeGeometry(0.65,1.8,4,1,true)
+  ghostGeo.rotateX(Math.PI/2)
+  const ghostMat=new T.MeshBasicMaterial({color:0x60f0ff,transparent:true,opacity:.32,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,toneMapped:false,side:T.DoubleSide})
+  const ghostMesh=new T.InstancedMesh(ghostGeo,ghostMat,MAX_AFTERIMAGES)
+  ghostMesh.frustumCulled=false;ghostMesh.count=0;ghostMesh.userData.noReflection=true
+
+  // Pre-allocate instanceColor buffers before shader warmup so first combat
+  // event never flips USE_INSTANCING_COLOR and triggers a mid-frame compile stall.
+  col.setRGB(1,1,1)
+  for(const m of [boltMesh,haloMesh,podMesh,beamMesh,shardMesh]){
+    m.setColorAt(0,col)
+    if(m.instanceColor)m.instanceColor.needsUpdate=true
+  }
+  group.add(boltMesh,haloMesh,podMesh,beamMesh,shardMesh,ghostMesh)
+  scene.add(group)
+
+  const podBeams=[]
+  const bursts=[]
+  const ghosts=[]
+  let lastSimTime=-Infinity
+
+  function pushBeam(x0,y0,z0,x1,y1,z1,r,g,b,life=.16){
+    if(podBeams.length>=MAX_POD_BEAMS)podBeams.shift()
+    podBeams.push({x0,y0,z0,x1,y1,z1,r,g,b,age:0,life})
+  }
+  function pushBurst(x,y,z,r,g,b,count,speed,life){
+    for(let i=0;i<count;i++){
+      if(bursts.length>=MAX_BURSTS)bursts.shift()
+      const a=i*2.39996+x*.7+z*.3
+      const elev=((i%5)-2)*.38
+      const rad=Math.sqrt(Math.max(.05,1-elev*elev))
+      bursts.push({x,y,z,vx:Math.cos(a)*rad*speed,vy:elev*speed,vz:Math.sin(a)*rad*speed,r,g,b,age:0,life})
+    }
+  }
+  function reset(){
+    podBeams.length=0;bursts.length=0;ghosts.length=0
+    boltMesh.count=haloMesh.count=podMesh.count=beamMesh.count=shardMesh.count=ghostMesh.count=0
+    lastSimTime=-Infinity
+  }
+  function update(state,events,me,t){
+    const dt=Number.isFinite(lastSimTime)&&t>=lastSimTime?Math.min(.1,t-lastSimTime):1/60
+    lastSimTime=t
+    if(events?.length&&state){
+      for(let i=0;i<events.length;i++){
+        const ev=events[i]
+        if(!ev)continue
+        if(ev.type==='podFire'){
+          const owner=state.players?.[ev.id]
+          const tgt=ev.target>=0?state.players?.[ev.target]:null
+          const enemy=owner&&me&&owner.team!==me.team
+          const tx=tgt?tgt.x:(ev.x??0),ty=tgt?(tgt.y+1.5):(ev.y??1.5),tz=tgt?tgt.z:(ev.z??0)
+          if(tgt)pushBeam(ev.x??owner?.x??0,ev.y??owner?.y??1.5,ev.z??owner?.z??0,tx,ty,tz,enemy?1:.38,enemy?.28:1,enemy?.24:.76,.15)
+        }else if(ev.type==='podBreak'){
+          pushBurst(ev.x??0,ev.y??1.5,ev.z??0,1,.48,.16,6,11,.36)
+        }else if(ev.type==='shieldBreak'){
+          const p=state.players?.[ev.target??ev.id]
+          pushBurst(ev.x??p?.x??0,(ev.y??p?.y??0)+1.5,ev.z??p?.z??0,.42,.92,1,12,15,.45)
+        }else if(ev.type==='justGuard'){
+          const p=state.players?.[ev.id]
+          pushBurst(ev.x??p?.x??0,(ev.y??p?.y??0)+1.6,ev.z??p?.z??0,1,.86,.35,10,12,.32)
+        }else if(ev.type==='hit'&&ev.backCrit&&!ev.blocked){
+          const p=state.players?.[ev.target]
+          pushBurst(ev.x??p?.x??0,(ev.y??p?.y??0)+1.6,ev.z??p?.z??0,1,.82,.28,8,13,.28)
+        }
+      }
+    }
+
+    // 1. High-speed volumetric 3D projectile bolts (Weapons 2, 7, 8, 9, 10)
+    const projs=state?.projectiles
+    let bCount=0
+    if(Array.isArray(projs)&&projs.length){
+      for(let i=0;i<projs.length&&bCount<MAX_PROJ;i++){
+        const pr=projs[i]
+        if(!pr)continue
+        const spd=Math.hypot(pr.vx||0,pr.vy||0,pr.vz||0)
+        if(spd>.01)dir.set(pr.vx/spd,pr.vy/spd,pr.vz/spd)
+        else dir.copy(unitZ)
+        quat.setFromUnitVectors(unitZ,dir)
+        pos.set(pr.x||0,pr.y||0,pr.z||0)
+        const isRail=pr.weapon===7,isCore=pr.weapon===8
+        const len=Math.max(1.8,Math.min(5.8,spd*(isRail?.042:.028)))
+        const rad=isCore?2.4:isRail?1.35:1.0
+        scaleV.set(rad,rad,len)
+        mat4.compose(pos,quat,scaleV)
+        boltMesh.setMatrixAt(bCount,mat4)
+        haloMesh.setMatrixAt(bCount,mat4)
+        const foe=me&&pr.team!==me.team
+        if(isCore)col.setRGB(1,.18,.34)
+        else if(isRail)col.setRGB(foe?1:1,foe?.38:.78,foe?.16:.22)
+        else if(foe)col.setRGB(1,.32,.28)
+        else col.setRGB(.42,1,.82)
+        boltMesh.setColorAt(bCount,col)
+        haloMesh.setColorAt(bCount,col)
+        bCount++
+      }
+    }
+    boltMesh.count=haloMesh.count=bCount
+    if(bCount>0){
+      boltMesh.instanceMatrix.needsUpdate=haloMesh.instanceMatrix.needsUpdate=true
+      if(boltMesh.instanceColor)boltMesh.instanceColor.needsUpdate=true
+      if(haloMesh.instanceColor)haloMesh.instanceColor.needsUpdate=true
+    }
+
+    // 2. ALL 8 real 3D DRAGOON pods (Follow formation & Swarm 8x orbit)
+    const pods=state?.dragoonPods
+    let pCount=0
+    if(Array.isArray(pods)&&pods.length){
+      for(let i=0;i<pods.length&&pCount<MAX_PODS;i++){
+        const pd=pods[i]
+        if(!pd||pd.hp<=0)continue
+        pos.set(pd.x||0,pd.y||0,pd.z||0)
+        const tgt=pd.target>=0?state?.players?.[pd.target]:null
+        if(tgt){
+          dir.set(tgt.x-pos.x,(tgt.y+1.5)-pos.y,tgt.z-pos.z)
+          const l=dir.length()
+          if(l>.01)dir.multiplyScalar(1/l)
+          else dir.copy(unitZ)
+        }else{
+          const owner=state?.players?.[pd.owner]
+          dir.set(Math.sin(owner?.yaw||0),0,-Math.cos(owner?.yaw||0))
+        }
+        quat.setFromUnitVectors(unitZ,dir)
+        scaleV.set(1.05,1.05,1.05)
+        mat4.compose(pos,quat,scaleV)
+        podMesh.setMatrixAt(pCount,mat4)
+        const foe=me&&pd.team!==me.team
+        if(foe)col.setRGB(1,.28,.24)
+        else if(pd.mode===1)col.setRGB(1,.84,.36)
+        else col.setRGB(.46,1,.84)
+        podMesh.setColorAt(pCount,col)
+        pCount++
+      }
+    }
+    podMesh.count=pCount
+    if(pCount>0){
+      podMesh.instanceMatrix.needsUpdate=true
+      if(podMesh.instanceColor)podMesh.instanceColor.needsUpdate=true
+    }
+
+    // 3. Razor-straight 3D DRAGOON pod muzzle beams
+    let bmCount=0
+    for(let i=podBeams.length-1;i>=0;i--){
+      const bm=podBeams[i]
+      bm.age+=dt
+      if(bm.age>=bm.life){podBeams.splice(i,1);continue}
+      if(bmCount>=MAX_POD_BEAMS)continue
+      pos.set(bm.x0,bm.y0,bm.z0);end.set(bm.x1,bm.y1,bm.z1)
+      dir.subVectors(end,pos)
+      const len=dir.length()
+      if(len<.1)continue
+      dir.multiplyScalar(1/len)
+      mid.lerpVectors(pos,end,.5)
+      quat.setFromUnitVectors(unitZ,dir)
+      const fade=1-bm.age/bm.life
+      scaleV.set(fade*1.35,fade*1.35,len)
+      mat4.compose(mid,quat,scaleV)
+      beamMesh.setMatrixAt(bmCount,mat4)
+      col.setRGB(bm.r*fade*1.4,bm.g*fade*1.4,bm.b*fade*1.4)
+      beamMesh.setColorAt(bmCount,col)
+      bmCount++
+    }
+    beamMesh.count=bmCount
+    if(bmCount>0){
+      beamMesh.instanceMatrix.needsUpdate=true
+      if(beamMesh.instanceColor)beamMesh.instanceColor.needsUpdate=true
+    }
+
+    // 4. Pooled shatter / Just Guard / Back-Crit / pod explosion bursts
+    let sCount=0
+    for(let i=bursts.length-1;i>=0;i--){
+      const b=bursts[i]
+      b.age+=dt
+      if(b.age>=b.life){bursts.splice(i,1);continue}
+      if(sCount>=MAX_BURSTS)continue
+      b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt
+      b.vx*=.92;b.vy*=.92;b.vz*=.92
+      const fade=1-b.age/b.life
+      pos.set(b.x,b.y,b.z)
+      quat.setFromAxisAngle(unitZ,b.age*8+i)
+      scaleV.setScalar(fade*1.6+.15)
+      mat4.compose(pos,quat,scaleV)
+      shardMesh.setMatrixAt(sCount,mat4)
+      col.setRGB(b.r*fade*1.8,b.g*fade*1.8,b.b*fade*1.8)
+      shardMesh.setColorAt(sCount,col)
+      sCount++
+    }
+    shardMesh.count=sCount
+    if(sCount>0){
+      shardMesh.instanceMatrix.needsUpdate=true
+      if(shardMesh.instanceColor)shardMesh.instanceColor.needsUpdate=true
+    }
+
+    // 5. Step-Cut cyan afterimage chevrons
+    if(state?.players){
+      for(let i=0;i<state.players.length;i++){
+        const p=state.players[i]
+        if(!p||p.vacant||p.hp<=0||!(p.evade>0))continue
+        if(ghosts.length>=MAX_AFTERIMAGES)ghosts.shift()
+        ghosts.push({x:p.x,y:p.y+1.4,z:p.z,vx:p.vx||0,vy:p.vy||0,vz:p.vz||0,age:0,life:.22})
+      }
+    }
+    let gCount=0
+    for(let i=ghosts.length-1;i>=0;i--){
+      const gh=ghosts[i]
+      gh.age+=dt
+      if(gh.age>=gh.life){ghosts.splice(i,1);continue}
+      if(gCount>=MAX_AFTERIMAGES)continue
+      const spd=Math.hypot(gh.vx,gh.vy,gh.vz)
+      if(spd>.1)dir.set(gh.vx/spd,gh.vy/spd,gh.vz/spd)
+      else dir.copy(unitZ)
+      quat.setFromUnitVectors(unitZ,dir)
+      const fade=1-gh.age/gh.life
+      pos.set(gh.x,gh.y,gh.z)
+      scaleV.set(fade*1.6,fade*1.6,fade*1.3)
+      mat4.compose(pos,quat,scaleV)
+      ghostMesh.setMatrixAt(gCount,mat4)
+      gCount++
+    }
+    ghostMesh.count=gCount
+    if(gCount>0)ghostMesh.instanceMatrix.needsUpdate=true
+  }
+  function dispose(){
+    reset()
+    for(const m of [boltMesh,haloMesh,podMesh,beamMesh,shardMesh,ghostMesh]){
+      m.geometry.dispose();m.material.dispose()
+    }
+    scene.remove(group)
+  }
+  return {update,reset,dispose}
+}
 const V=()=>new T.Vector3()
 const vector=()=>new T.Vector4(0,0,0,0)
 // Track a live nozzle only during the initial recoil kick (never across full flight).
@@ -36,6 +328,7 @@ export function armamentOptics(scene,getPilot){
   const remoteRig=lightRig(scene,'Remote pilot light')
   const wingRig=lightRig(scene,'Full burst wing light')
   const remoteWings=wingPool(scene,4)
+  const combat2Pool=createCombat2Pool(scene)
   const bladeTrack=swipeRibbon(T,scene)
   const guardPoint=V(),endPoint=V(),liveAnchor=V(),bladeBase=V(),bladeTip=V()
   const data=scene.userData.armamentLights=uniforms(cap)
@@ -76,6 +369,7 @@ export function armamentOptics(scene,getPilot){
   function clear(){
     bladeTrack.clear()
     trails.reset()
+    combat2Pool.reset()
     remoteSockets.clear()
     burstWingSeed=-1
     clearLights()
@@ -379,6 +673,7 @@ export function armamentOptics(scene,getPilot){
   }
 
   function finish(me,t,getAnchor){
+    combat2Pool.update(combat2StateRef,combat2EventsRef,me,t)
     const pilot=getPilot?.(me.id)
     if(pilot&&!pilot.byName['ZGMF-X20A'])return
     coatLights(pilot?.mat,data)
@@ -429,6 +724,7 @@ export function armamentOptics(scene,getPilot){
     for(const rail of remoteRails)rail.dispose()
     bladeTrack.dispose()
     trails.dispose()
+    combat2Pool.dispose()
     remoteWings.dispose()
     edges.dispose()
     rig.dispose()

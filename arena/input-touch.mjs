@@ -15,6 +15,8 @@ const icons = {
   jump: ['Jump or climb', 'm4 14 8-8 8 8M12 7v13'],
   dive: ['Dive', 'm4 10 8 8 8-8M12 17V4'],
   guard: ['Guard', 'm12 3 8 3v6q0 5-8 10-8-5-8-10V6Zm-4 9 3 3 5-6'],
+  shield: ['Passive shield', 'M12 2.5 19 6v5.5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6ZM8.5 12h7'],
+  dragoon: ['DRAGOON mode', 'm3 6 5 4 2 8-5-5Zm18 0-5 4-2 8 5-5ZM12 3v6m-2.5 5 2.5-3 2.5 3'],
   cover: ['Guard side', 'M4 8V4h16v4M5 18l7 4 7-4'],
   stow: ['Holster or draw', 'm4 3 6 6-3 3-6-6m19-3-6 6 3 3 6-6M5 15v5h14v-5M12 5v10m-3-3 3 3 3-3'],
   bank: ['Next bank', 'M3 6l9-4 9 4-9 4Zm0 5 9 4 9-4m-18 5 9 4 9-4'],
@@ -33,7 +35,7 @@ const icons = {
 
 const chinese = {
   menu: '選單', score: '戰績', cycle: '駕駛艙', lens: '外部視角', ping: '標記',
-  guard: '防禦', cover: '切換盾牌方向', stow: '收槍或拔槍', bank: '下一組武裝', swap: '上一件武裝',
+  guard: '防禦', shield: '被動光束盾', dragoon: '龍騎兵模式', cover: '切換盾牌方向', stow: '收槍或拔槍', bank: '下一組武裝', swap: '上一件武裝',
   lock: '切換鎖定', fire: '攻擊', boost: '推進', jump: '跳躍或上升', dive: '下降',
   1: '雙刀', 2: '雙槍', 3: '機體技能', 4: '全彈發射',
   5: '合體長槍', 6: '龍騎兵', 7: '腰部雙炮', 8: '胸炮', 9: '右手步槍', 10: '左手步槍'
@@ -41,7 +43,7 @@ const chinese = {
 
 function button(id) {
   const [name, d] = icons[id]
-  const tag = id === 'cycle' ? '3P' : (+id || (id === 'bank' || id === 'cover' ? ' ' : ''))
+  const tag = id === 'cycle' ? '3P' : id === 'shield' ? 'ON' : id === 'dragoon' ? 'FL' : (+id || (id === 'bank' || id === 'cover' ? ' ' : ''))
   return `<button type="button" tabindex="-1" data-action="${id}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${tag ? '<span>' + tag + '</span>' : ''}</button>`
 }
 
@@ -52,7 +54,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   hud.innerHTML = `<style>${styles}</style>
     <div class="pilot-tools">${['menu', 'score', 'cycle', 'lens', 'ping'].map(button).join('')}</div>
     <div class="pilot-weapons">${['bank', 1, 2, 3, 4, 'swap'].map(button).join('')}</div>
-    <div class="pilot-defense">${['guard', 'cover', 'stow'].map(button).join('')}</div>
+    <div class="pilot-defense">${['guard', 'shield', 'dragoon', 'cover', 'stow'].map(button).join('')}</div>
     <div class="pilot-scope-zoom" hidden aria-label="Scope zoom">${[3, 2, 1, 0].map(i => `<button type="button" tabindex="-1" data-zoom="${i}" aria-pressed="${i === 0}">${[2, 4, 8, 16][i]}×</button>`).join('')}</div>
     <div class="pilot-stick" aria-label="Move"><i></i></div>
     <div class="pilot-actions">${['lock', 'boost', 'jump', 'dive', 'fire'].map(button).join('')}</div>`
@@ -64,7 +66,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   const zoomBtns = zoomRail?.querySelectorAll ? [...zoomRail.querySelectorAll('button[data-zoom]')] : []
   const keys = Object.fromEntries([...hud.querySelectorAll('button')].filter(el => el?.dataset?.action).map(el => [el.dataset.action, el]))
   const pointers = new Map()
-  let stickId, selected, bank, cover, stow, curLang = 'en'
+  let stickId, selected, bank, cover, stow, shieldOn, dragoonMode, curLang = 'en'
   let viewCockpit = false, viewScoped = false, viewZoomIndex = 0, pinchDist = 0
   function zoomAtClient(clientX, clientY) {
     const rect = zoomRail.getBoundingClientRect()
@@ -285,13 +287,35 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     if (cover !== state.cover) {
       cover = state.cover
       const side = tr(['', 'L', 'R', 'LR'], ['', '左', '右', '雙'])[cover]
-      keys.cover.querySelector('span').textContent = side
-      keys.cover.setAttribute('aria-label', tr(icons.cover[0], chinese.cover) + ' · ' + side)
+      const coverSpan = keys.cover?.querySelector?.('span')
+      if (coverSpan) coverSpan.textContent = side
+      keys.cover?.setAttribute('aria-label', tr(icons.cover[0], chinese.cover) + ' · ' + side)
+    }
+    const nextShield = Boolean(state.passiveShield)
+    if (shieldOn !== nextShield) {
+      shieldOn = nextShield
+      if (keys.shield) {
+        keys.shield.setAttribute('aria-pressed', String(shieldOn))
+        const badge = keys.shield.querySelector?.('span')
+        if (badge) badge.textContent = shieldOn ? tr('ON', '開') : tr('OFF', '關')
+        keys.shield.setAttribute('aria-label', tr(icons.shield[0], chinese.shield) + ' · ' + (shieldOn ? tr('ON', '開') : tr('OFF', '關')))
+      }
+    }
+    const nextDragoon = state.dragoonMode ? 1 : 0
+    if (dragoonMode !== nextDragoon) {
+      dragoonMode = nextDragoon
+      if (keys.dragoon) {
+        keys.dragoon.setAttribute('aria-pressed', String(dragoonMode === 1))
+        const badge = keys.dragoon.querySelector?.('span')
+        if (badge) badge.textContent = dragoonMode ? tr('8×', '群') : tr('FL', '衛')
+        keys.dragoon.setAttribute('aria-label', tr(icons.dragoon[0], chinese.dragoon) + ' · ' + (dragoonMode ? tr('Swarm 8×', '纏身 8×') : tr('Follow Fire', '護衛齊射')))
+      }
     }
     if (stow !== state.stow) {
       stow = state.stow
-      keys.stow.setAttribute('aria-pressed', String(stow))
+      keys.stow?.setAttribute('aria-pressed', String(stow))
     }
+    if (keys.dragoon) keys.dragoon.classList.toggle('is-w6', state.weapon === 6)
     if (selected === state.weapon && bank === state.bank) return
     selected = state.weapon
     bank = state.bank
@@ -321,7 +345,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       hud.classList.toggle('pilot-free', flight)
       hud.classList.toggle('pilot-online', !!online)
       curLang = normalizeLocale(document.documentElement.lang) || 'en'
-      bank = cover = undefined
+      bank = cover = shieldOn = dragoonMode = undefined
       for (const button of hud.querySelectorAll('button[data-action]')) {
         const {action} = button.dataset
         const label = action === 'score' && flight && online ? tr('Room', '房間') : tr(icons[action][0], chinese[action])

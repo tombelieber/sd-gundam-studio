@@ -63,13 +63,14 @@ test('F toggles dual passive beam shields ON/OFF without blocking weapons, E hol
   press(c, 'Digit6')
   press(c, 'KeyX')
   assert.equal(c.sample(.04).stow, true)
-  // F toggles dual passive outer beam shields ON/OFF without triggering active front block or blocking weapons
-  press(c, 'KeyF')
+  // F toggles dual passive outer beam shields OFF/ON (default ON in Combat 2.0) without triggering active front block or blocking weapons
   assert.equal(c.passiveShield, 3)
-  assert.equal(c.sample(.04).guard, 0)
   press(c, 'KeyF')
   assert.equal(c.passiveShield, 0)
-  assert.deepEqual(shields, [3, 0])
+  assert.equal(c.sample(.04).guard, 0)
+  press(c, 'KeyF')
+  assert.equal(c.passiveShield, 3)
+  assert.deepEqual(shields, [0, 3])
   // E holds instant full-front block (guard = 3, Overwatch V-style quick block interrupting weapons)
   c.key('KeyE', true)
   let a = c.sample(.04)

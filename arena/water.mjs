@@ -30,7 +30,7 @@ function seaGrid() {
 
 export function water(scene,renderer,pacer=null,options=null) {
   const coarseMobile = !!options?.coarseMobile
-  const reflection = planarMirror(scene,renderer,seaLevel,true,pacer)
+  const reflection = planarMirror(scene,renderer,seaLevel,true,pacer,{coarseMobile,throttle:options?.mirrorThrottle??null})
   const field = rippleField()
   const drift = new Vector2(), wind = new Vector2()
   const uniforms = {

@@ -1,16 +1,78 @@
 import { blocked } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
+import { triggerBoostOverheat } from './sim-flight.mjs'
 
-// A depleted guard needs a brief recharge. A held two-arm guard must
+export const SHIELD_HP_BY_ROLE = Object.freeze([180, 260, 150])
+export const SHIELD_REGEN_DELAY = 5.0
+export const SHIELD_REGEN_RATE = 0.12
+export const SHIELD_BREAK_COOLDOWN = 12.0
+export const SHIELD_BREAK_STAGGER = 0.8
+export const JUST_GUARD_WINDOW = 0.22
+export const JUST_GUARD_BOOST_RESTORE = 25
+
+// cos(65°) = 130° total front arc for Active Front Guard (E).
+const ACTIVE_FRONT_COS = Math.cos((65 * Math.PI) / 180)
+// cos(37.5°) = 75° total arc around the shield-mounted left-front axis (~20° left).
+const PASSIVE_HALF_COS = Math.cos((37.5 * Math.PI) / 180)
+const PASSIVE_AXIS_SIN = Math.sin((20 * Math.PI) / 180)
+const PASSIVE_AXIS_COS = Math.cos((20 * Math.PI) / 180)
+
+export function maxShieldForRole(role = 0) {
+  return SHIELD_HP_BY_ROLE[role] ?? SHIELD_HP_BY_ROLE[0]
+}
+
+export function resetShield(p) {
+  const max = maxShieldForRole(p.role)
+  p.maxShieldHp = max
+  p.shieldHp = max
+  p.shieldCooldownUntil = 0
+  p.shieldCooldown = 0
+  p.shieldBroken = false
+  p.lastShieldHitAt = -100
+  if (p.passiveShield === undefined) p.passiveShield = true
+}
+
+export function stepShield(p, now, dt) {
+  if (!p || p.vacant || p.hp <= 0) return
+  if (!Number.isFinite(p.maxShieldHp) || p.maxShieldHp <= 0) resetShield(p)
+  const cdUntil = p.shieldCooldownUntil ?? 0
+  if (cdUntil > now) {
+    p.shieldBroken = true
+    p.shieldCooldown = Math.max(0, cdUntil - now)
+    return
+  }
+  if (p.shieldBroken) {
+    // Shield reboot complete after 12s cooldown: restore 50% immediately so it isn't insta-shattered.
+    p.shieldBroken = false
+    p.shieldCooldown = 0
+    p.shieldCooldownUntil = 0
+    p.shieldHp = Math.max(p.shieldHp || 0, Math.round(p.maxShieldHp * 0.5))
+    p.lastShieldHitAt = now - SHIELD_REGEN_DELAY
+  }
+  p.shieldCooldown = 0
+  if (p.shieldHp < p.maxShieldHp && now - (p.lastShieldHitAt ?? -100) >= SHIELD_REGEN_DELAY - 1e-8) {
+    p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + p.maxShieldHp * SHIELD_REGEN_RATE * dt)
+  }
+}
+
+// A depleted guard or broken shield needs a recharge. A held two-arm guard must
 // never turn a click into an unintended attack when the meter runs out.
 export function posture(state, p, input, g) {
+  if (typeof input.passiveShield === 'boolean') p.passiveShield = input.passiveShield
+  if (input.dragoonMode === 0 || input.dragoonMode === 1) p.dragoonMode = input.dragoonMode
+  const now = state.time
+  const shieldReady = (p.shieldCooldownUntil ?? 0) <= now && (p.shieldHp ?? maxShieldForRole(p.role)) > 0
+  const boostReady = !p.boostOverheated && (p.boostOverheatUntil ?? 0) <= now && p.boost >= (p.guard ? .01 : 8)
+  const notStaggered = (p.staggerUntil ?? 0) <= now
   const requested = Number.isInteger(input.guard) && input.guard >= 1 && input.guard <= 3 ? input.guard : 0
   const last = p.guard
-  p.guard = state.time >= g.brokenUntil && p.boost >= (last ? .01 : 8) ? requested : 0
+  p.guard = now >= g.brokenUntil && shieldReady && boostReady && notStaggered ? requested : 0
   p.stow = !!input.stow && !input.fire && !requested
   if (p.guard && p.guard !== last) {
+    g.guardRaisedAt = now
     state.events.push({ type: 'guard', id: p.id, target: -1, ...center(p), guard: p.guard })
   }
+  if (!p.guard && last) g.guardRaisedAt = -100
   if (requested || p.stow) g.pending = null
   if (Number.isInteger(input.weapon) && input.weapon >= 1 && input.weapon <= 10) g.selected = input.weapon
   const counter = input.fire && (p.guard === 1 || p.guard === 2)
@@ -18,36 +80,104 @@ export function posture(state, p, input, g) {
   return input.fire && (!requested || counter)
 }
 
-function facing(q, origin) {
-  // Guard sides follow the pilot's own left and right, including when
-  // aiming upwards or down at an opponent in a vertical chase.
+function facingActive(q, origin) {
   const dx = origin.x - q.x, dy = origin.y - (q.y + 1.6), dz = origin.z - q.z
   const az = Math.sin(q.yaw), cz = Math.cos(q.yaw)
-  const front = (dx * az - dz * cz) * Math.cos(q.pitch) + dy * Math.sin(q.pitch)
   const distance = Math.hypot(dx, dy, dz)
-  if (q.guard === 3) return front >= .24 * distance
-  const side = (dx * cz + dz * az) * (q.guard === 1 ? -1 : 1)
-  return front * .94 + side * .342 >= .56 * distance
+  if (distance < 1e-4) return true
+  const front = (dx * az - dz * cz) * Math.cos(q.pitch) + dy * Math.sin(q.pitch)
+  return front >= ACTIVE_FRONT_COS * distance
 }
 
-export function mitigate(state, q, g, power, origin) {
-  const barrier = state.players.some(ally => ally.team === q.team && ally.shield > 0 &&
+function facingPassive(q, origin) {
+  const dx = origin.x - q.x, dy = origin.y - (q.y + 1.6), dz = origin.z - q.z
+  const distance = Math.hypot(dx, dy, dz)
+  if (distance < 1e-4) return true
+  // Shield-mounted left-front axis (~20° left of pilot forward).
+  const ax = Math.sin(q.yaw) * PASSIVE_AXIS_COS - Math.cos(q.yaw) * PASSIVE_AXIS_SIN
+  const az = -Math.cos(q.yaw) * PASSIVE_AXIS_COS - Math.sin(q.yaw) * PASSIVE_AXIS_SIN
+  const cp = Math.cos(q.pitch)
+  const dot = (dx * (ax * cp) + dy * Math.sin(q.pitch) + dz * (az * cp)) / distance
+  return dot >= PASSIVE_HALF_COS
+}
+
+export function isBackAttack(q, origin) {
+  if (!q || !origin) return false
+  const dx = origin.x - q.x, dy = origin.y - (q.y + 1.6), dz = origin.z - q.z
+  const dist = Math.hypot(dx, dy, dz)
+  if (dist < 1e-4) return false
+  const cp = Math.cos(q.pitch || 0)
+  const fx = Math.sin(q.yaw || 0) * cp
+  const fy = Math.sin(q.pitch || 0)
+  const fz = -Math.cos(q.yaw || 0) * cp
+  return (dx * fx + dy * fy + dz * fz) / dist < -0.5
+}
+
+// blocked codes: 0 = none, 1 = active guard, 2 = Just Guard (0 dmg + +25 boost), 3 = passive shield
+export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
+  const now = state.time
+  if (!Number.isFinite(q.maxShieldHp) || q.maxShieldHp <= 0) resetShield(q)
+  const barrier = state.players.some(ally => ally && !ally.vacant && ally.team === q.team && ally.shield > 0 &&
     range(ally, q) <= 8 && !blocked(center(q), center(ally), 0, state.damageChunks, state.airspace))
-  let scale = barrier ? .3 : q.dashing ? .6 : 1
-  let guarded = false
-  if (q.guard && facing(q, origin)) {
-    const cost = 5 + power * .2
-    const strength = Math.min(1, q.boost / cost)
-    const guardScale = 1 - strength * (q.guard === 3 ? .84 : .6)
-    if (guardScale < scale) {
-      guarded = true
-      scale = guardScale
-      q.boost = Math.max(0, q.boost - cost)
-      if (!q.boost) {
-        g.brokenUntil = state.time + .7
+  // Permanent 0.6x dash DR removed in Combat 2.0 (rely on 0.25s Step-Cut evade instead).
+  let scale = barrier ? .3 : 1
+  let blockKind = barrier ? 1 : 0
+  let shieldBrokenNow = false
+  const shieldIntact = (q.shieldCooldownUntil ?? 0) <= now && (q.shieldHp ?? 0) > 0
+  const isSaber = weapon === 1
+  const shieldMult = (weapon === 1 || weapon === 7) ? 1.5 : 1
+
+  const applyShieldDrain = dmg => {
+    q.shieldHp = Math.max(0, (q.shieldHp ?? 0) - dmg * shieldMult)
+    q.lastShieldHitAt = now
+    if (q.shieldHp <= 0) {
+      q.shieldHp = 0
+      q.shieldBroken = true
+      q.shieldCooldownUntil = now + SHIELD_BREAK_COOLDOWN
+      q.shieldCooldown = SHIELD_BREAK_COOLDOWN
+      g.brokenUntil = Math.max(g.brokenUntil ?? 0, now + SHIELD_BREAK_STAGGER)
+      q.staggerUntil = Math.max(q.staggerUntil ?? 0, now + SHIELD_BREAK_STAGGER)
+      q.guard = 0
+      shieldBrokenNow = true
+    }
+  }
+
+  // 1. Active Front Guard (E): 130° arc, 75% DR, 0.22s Just Guard parry window.
+  if (q.guard && shieldIntact && facingActive(q, origin)) {
+    const justGuard = now - (g.guardRaisedAt ?? -100) <= JUST_GUARD_WINDOW
+    if (justGuard) {
+      q.boost = Math.min(100, (q.boost ?? 0) + JUST_GUARD_BOOST_RESTORE)
+      return { scale: 0, blocked: 2, justGuard: true, shieldBroken: false }
+    }
+    const cost = 4 + power * 0.14
+    q.boost = Math.max(0, (q.boost ?? 0) - cost)
+    if (q.boost <= 0) {
+      if (state.pvp || state.airspace?.pvp) triggerBoostOverheat(q, now)
+      else {
+        g.brokenUntil = Math.max(g.brokenUntil ?? 0, now + 0.7)
         q.guard = 0
       }
     }
+    applyShieldDrain(power)
+    // Beam Saber pierces active guard hull DR while still dealing 1.5x shield break damage.
+    if (isSaber) {
+      return { scale: barrier ? .3 : 1, blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
+    }
+    return { scale: Math.min(scale, 0.25), blocked: 1, justGuard: false, shieldBroken: shieldBrokenNow }
   }
-  return { scale, blocked: barrier || guarded ? 1 : 0 }
+
+  // 2. SDGO Passive Shield (Default ON, toggleable): left-front ~75° arc, 50% DR.
+  // Precision Scoped Sniper Head/Camera crits bypass passive side-shield auto-block
+  // (Active Front Guard E / Just Guard can still block/parry).
+  const bypassPassive = !!(opts?.scoped && opts?.crit)
+  if (!bypassPassive && q.passiveShield !== false && !q.guard && shieldIntact && facingPassive(q, origin)) {
+    applyShieldDrain(power)
+    // Beam Saber pierces passive guard hull DR while still dealing 1.5x shield break damage.
+    if (isSaber) {
+      return { scale: barrier ? .3 : 1, blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
+    }
+    return { scale: Math.min(scale, 0.5), blocked: 3, justGuard: false, shieldBroken: shieldBrokenNow }
+  }
+
+  return { scale, blocked: blockKind, justGuard: false, shieldBroken: false }
 }

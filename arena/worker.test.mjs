@@ -101,7 +101,7 @@ test('an old client gets the reload message before assignment and releases its h
 
 test('invalid hand bits or a weapon outside the loadout cannot enter the simulation', async t => {
   const {open, shards} = harness(t)
-  for (const [bits, weapon] of [[512, 1], [64, 11], [128, 9.5], [256, 0]]) {
+  for (const [bits, weapon] of [[2048, 1], [64, 11], [128, 9.5], [256, 0]]) {
     const s = await open('relay')
     s.hello()
     s.input([1, 0, 0, 0, 0, bits, weapon])
@@ -495,7 +495,7 @@ test('shared flight keeps real seats, late breaches and region-local overflow', 
   s.time = 300
   Object.assign(s.players[0], { x: -151, y: 17.4, z: 90, yaw: Math.PI, invuln: 0 })
   Object.assign(s.players[1], { x: -151, y: 17.4, z: 98, yaw: Math.PI, invuln: 0 })
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 180; i++) {
     if (i % 5 === 0) first.input([i+1, 0, 0, Math.PI, 0, 3, 2])
     advance(34)
   }
@@ -543,13 +543,22 @@ test('60 Hz flight sends binary snapshots and private receipts alongside legacy 
     assert.equal(frame.shared,true)
     assert.equal(frame.pvp,mode==='pvp')
     assert.equal(frame.players[9].name,'Pilot 9')
-    const observer=decodeFrame(witness.packets.at(-1)[1])
-    assert.deepEqual(frame.damageChunks,observer.damageChunks)
-    assert(frame.damageChunks.length)
+    // Step ~18 frames @ 60Hz so the 200 u/s Weapon 2 projectile crosses 30.18u and breaches the IFC facade.
+    let accDamage = frame.damageChunks
+    for (let f = 0; f < 18; f++) {
+      advance(17)
+      accDamage = flightPacket(packed.at(-1), accDamage).frame.damageChunks
+    }
+    let obsDamage = []
+    for (let i = 1; i < witness.packets.length; i++) {
+      obsDamage = decodeFrame(witness.packets[i][1], obsDamage).damageChunks
+    }
+    assert.deepEqual(accDamage, obsDamage)
+    assert(accDamage.length)
     assert.equal(witness.packets.at(-1).length,2)
     witness.leave()
     advance(17)
-    assert(flightPacket(packed[1],frame.damageChunks).frame.players[8].vacant)
+    assert(flightPacket(packed.at(-1),accDamage).frame.players[8].vacant)
     for(const peer of sockets)peer.leave()
     assert.equal(room.state,null)
   }

@@ -3,7 +3,7 @@ import { clashSite } from './clash-site.mjs'
 import { createLagQuery, resolveTargetForHit } from './lag-comp.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
-import { aimPoint, center, face, impact, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
+import { aimPoint, center, face, impact, lockStateFor, pickTarget, range, sector, softFace, trace, traceSniper } from './sim-aim.mjs'
 import {
   SNIPER_CHARGE_DURATION,
   SNIPER_REVEAL_DURATION,
@@ -14,9 +14,23 @@ import {
   sniperDamage,
   sniperStateOf
 } from './sniper-scope.mjs'
-import { mitigate, posture } from './sim-defense.mjs'
+import { isBackAttack, mitigate, posture } from './sim-defense.mjs'
 import { displace } from './sim-flight.mjs'
+import {
+  DRAGOON_SABER_HIT_RADIUS,
+  PROJECTILE_SPEEDS,
+  PROJECTILE_WEAPONS,
+  clearOwnerEntities,
+  damagePodsAlongSegment,
+  damagePodsInRadius,
+  spawnDragoonFollow,
+  spawnDragoonSwarm,
+  spawnProjectile
+} from './sim-projectiles.mjs'
 import { bodyBetween, contact, surfaceContact } from './sim-structures.mjs'
+
+export const WEAPON_OVERHEAT_DURATION = 1.4
+export const RAIL_STAGGER_DURATION = 0.35
 
 export const respawnDelay = 3.5
 export const cooldowns = [7, 10, 8]
@@ -51,7 +65,8 @@ export function arm(p, now = 0) {
   p[identity] ??= Symbol()
   p[gun] = {
     selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
-    pending: null, salvo: null, brokenUntil: 0, ping: false, nextPing: 0,
+    pending: null, salvo: null, brokenUntil: 0, guardRaisedAt: -100,
+    weaponOverheatUntil: 0, ping: false, nextPing: 0,
     fireBuffer: 0, fireBufferWeapon: p.weapon, lastFire: false,
     lastCombatAt: now, outOfCombatSec: 0, healDelayRemaining: autoHealDelay,
     contributors: new Map()
@@ -88,8 +103,28 @@ function pulse(state, p) {
 
 function salvo(state, p, g, spec, lagCtx) {
   const remote = p.weapon === 6
-  const targets = sector(state, p, spec.range, remote ? .68 : .93, lagCtx)
-  targets.length = Math.min(remote ? 8 : 1, targets.length)
+  if (remote) {
+    const mode = p.dragoonMode === 1 ? 1 : 0
+    if (mode === 1) {
+      // Mode 2 — Lock-On Swarm (蒼蠅模式): launch ALL 8 pods to orbit locked/nearest target for 5.5s.
+      const locked = state.players[p.target]
+      const target = (locked && !locked.vacant && locked.team !== p.team && locked.hp > 0 && !locked.invuln &&
+        range(p, locked) <= spec.range && !blocked(center(p), center(locked), 0, state.damageChunks, state.airspace))
+        ? locked
+        : sector(state, p, spec.range, .68, lagCtx)[0]
+      if (target) {
+        spawnDragoonSwarm(state, p, target)
+        return
+      }
+    }
+    // Mode 1 — Follow Fire (護衛齊射): all 8 pods flank owner & fire straight volumetric beams.
+    const targets = sector(state, p, spec.range, .68, lagCtx)
+    targets.length = Math.min(8, targets.length)
+    spawnDragoonFollow(state, p, targets, spec)
+    return
+  }
+  const targets = sector(state, p, spec.range, .93, lagCtx)
+  targets.length = Math.min(1, targets.length)
   const origin = center(p)
   if (!targets.length) {
     const at = impact(p, spec.range, state.damageChunks, state.airspace)
@@ -98,11 +133,8 @@ function salvo(state, p, g, spec, lagCtx) {
     g.salvo = { hits: [{ p, origin, at, weapon: p.weapon }], time: state.time + spec.flight }
     return
   }
-  // Divide exactly eight beams among visible targets, nearest first.
   // Retain launch position and weapon even if the pilot moves or swaps.
-  const hits = targets.map((q, i) => {
-    const beams = Math.floor((8 + targets.length - 1 - i) / targets.length)
-    const power = remote ? spec.power * beams / 8 : spec.power
+  const hits = targets.map(q => {
     let at
     if (lagCtx && resolveTargetForHit(lagCtx, q, lagCtx.targetScratch)) {
       at = { x: lagCtx.targetScratch.x, y: lagCtx.targetScratch.y + lagCtx.targetScratch.centerY, z: lagCtx.targetScratch.z }
@@ -111,7 +143,7 @@ function salvo(state, p, g, spec, lagCtx) {
     }
     const hit=bodyBetween(state,origin,at,state.time+spec.flight)
     emit(state, 'missile', p, hit ? null : q, hit ? {x:hit.x,y:hit.y,z:hit.z} : at, { weapon: p.weapon })
-    return { p, q, power, weapon: p.weapon, origin }
+    return { p, q, power: spec.power, weapon: p.weapon, origin }
   })
   g.salvo = { hits, time: state.time + spec.flight }
 }
@@ -152,8 +184,11 @@ function saber(state, p, g, strikes, spec, combo, impacts, lagCtx) {
   const stop=contact(state, impacts, p, 1, center(p), at, 1, combo, !!hit)
   if (stop) { at=stop; hit=null }
   emit(state, 'slash', p, hit, at, { weapon: 1, combo })
+  // Beam Saber sweeps can destroy orbiting enemy DRAGOON pods (28 HP each).
+  const saberPower = [0, spec.power, 75, 105][combo]
+  damagePodsInRadius(state, p, center(p), DRAGOON_SABER_HIT_RADIUS, saberPower, 1)
   if (hit) strikes.push({
-    p, q: hit, weapon: 1, origin: center(p), power: [0, spec.power, 80, 114][combo], combo,
+    p, q: hit, weapon: 1, origin: center(p), power: saberPower, combo,
     push: combo === 3 ? 4 : 0
   })
 }
@@ -173,6 +208,35 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null
   const weapon = p.weapon
   const origin = center(p)
   const reach = scoped ? SNIPER_SCOPED_RANGE : spec.range
+
+  // Combat 2.0: High-speed visible 3D projectiles for Weapons 2, 7, 8, 9, 10.
+  // HARD INVARIANT: Weapon 5 (both hip-fire and Scoped Sniper) NEVER enters this branch!
+  if (!scoped && PROJECTILE_WEAPONS.has(weapon)) {
+    const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
+    if (weapon === 2) g.hand = 3 - g.hand
+    const cp = Math.cos(p.pitch || 0)
+    const dir = {
+      x: Math.sin(p.yaw || 0) * cp,
+      y: Math.sin(p.pitch || 0),
+      z: -Math.cos(p.yaw || 0) * cp
+    }
+    const power = p.target < 0 ? spec.power : spec.lockPower
+    const tracking = p.lockState === 'red' && p.target >= 0
+    const proj = spawnProjectile(state, p, weapon, dir, {
+      origin,
+      hand,
+      power,
+      push: weapon === 7 ? 5 : 0,
+      maxDist: reach,
+      target: tracking ? p.target : -1,
+      tracking
+    })
+    const at = impact(p, reach, state.damageChunks, state.airspace)
+    emit(state, 'shot', p, tracking ? state.players[p.target] : null, at, hand ? { weapon, hand } : { weapon })
+    if (weapon === 7 || weapon === 8) impulse(p, at, origin, weapon === 7 ? .65 : 1.2)
+    return proj
+  }
+
   if (lagCtx) lagCtx.hasHitPos = false
   let q = null
   let crit = false
@@ -199,13 +263,15 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null
     s.charge = 0
     s.revealUntil = state.time + SNIPER_REVEAL_DURATION
   }
+  // Hitscan shots (Weapon 5 scoped/unscoped) can also destroy enemy DRAGOON pods along the beam.
+  damagePodsAlongSegment(state, p, origin, at, power, undefined, 0, false)
   // Encode scoped sniper shots with hand: 3 so legacy binary wire formats
   // (SGF3/SGF4) transmit the scoped flag to all remote observers without breaking protocol.
   const shotData = scoped
     ? { weapon, hand: 3, scoped: true, charge: Math.round(chargeLevel * 100), crit }
     : (hand ? { weapon, hand } : { weapon })
   emit(state, 'shot', p, q, at, shotData)
-  if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0, crit })
+  if (q) strikes.push({ p, q, power, weapon, origin, push: weapon === 7 ? 5 : 0, crit, scoped })
   if (weapon === 8) {
     // Splash around the contact point. Require a clear path to the
     // shooter and impact, so the blast cannot cut through a corner.
@@ -277,7 +343,8 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   }
   p.shield = Math.max(0, p.shield - dt)
   p.invuln = Math.max(0, p.invuln - dt)
-  charge(p, dt * (state.flight ? 15 : .9))
+  // PvP uses normal Ult SP charge (1.0/s passive), decoupled from sightseeing flight (15/s).
+  charge(p, dt * (state.flight && !state.pvp ? 15 : 1.0))
   g.cooldown -= dt
   g.chain -= dt
   if (p.ammo < 12) {
@@ -287,6 +354,8 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
       g.reload -= .5
     }
   }
+  p.weaponOverheat = Math.max(0, (g.weaponOverheatUntil ?? 0) - state.time)
+  p.weaponOverheated = p.weaponOverheat > 0
   p.yaw = input.yaw ?? p.yaw
   p.pitch = input.pitch ?? p.pitch
   const trigger = posture(state, p, input, g)
@@ -313,7 +382,10 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   ) {
     s.charge = 0
   }
-  g.ready = wantsFire && g.cooldown <= 1e-8 && p.ammo >= arsenal[p.weapon].cost &&
+  const notStaggered = (p.staggerUntil ?? 0) <= state.time
+  const weaponCost = arsenal[p.weapon].cost
+  const ammoReady = weaponCost === 0 || (!p.weaponOverheated && p.ammo >= weaponCost)
+  g.ready = wantsFire && notStaggered && g.cooldown <= 1e-8 && ammoReady &&
     (p.weapon !== 3 || !p.skill) && (p.weapon !== 4 || p.sp >= 100)
   if (g.ready) p.invuln = 0
 }
@@ -330,15 +402,29 @@ function ping(state, p, g, pressed) {
   g.ping = !!pressed
 }
 
-export function updateWeapon(state, p, input, strikes, impacts = []) {
+export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60) {
   const g = p[gun]
   if (!p.hp) return
   const s = sniperStateOf(p, true)
   const scoping = isSniperActive(p, input)
   s.scoping = scoping
   if (scoping) s.lastScopedAt = state.time
+  const prevTarget = p.target
   p.target = input.lock && !scoping ? pickTarget(state, p, input) : -1
-  if (p.target >= 0) face(p, state.players[p.target])
+  if (prevTarget >= 0 && p.target === -1) {
+    const prevQ = state.players[prevTarget]
+    if (prevQ && (prevQ.evadeUntil ?? 0) > state.time) {
+      emit(state, 'evade', prevQ, p.id, center(prevQ))
+    }
+  }
+  p.lockState = lockStateFor(state, p, p.target)
+  // Soft lock-on: only Red-Lock (inside weapon effective range) gives finite-rate
+  // tracking assist. Yellow-Lock never tracks. Step-Cut breaks lock above.
+  if (p.target >= 0 && p.lockState === 'red') {
+    const q = state.players[p.target]
+    const speed = PROJECTILE_SPEEDS[p.weapon] ?? 200
+    softFace(p, q, dt, speed)
+  }
   if (!state.flight) ping(state, p, g, input.ping)
   const weapon = p.weapon, spec = arsenal[weapon]
   // Quick-scope grace (120ms): if the pilot just released RMB on the same/previous
@@ -363,7 +449,13 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
   g.pending = null
   g.fireBuffer = 0
   g.cooldown = scopedShot ? SNIPER_SCOPED_RECOVERY : spec.recovery
-  p.ammo -= spec.cost
+  p.ammo = Math.max(0, p.ammo - spec.cost)
+  if (spec.cost > 0 && p.ammo <= 0) {
+    g.weaponOverheatUntil = state.time + WEAPON_OVERHEAT_DURATION
+    p.weaponOverheat = WEAPON_OVERHEAT_DURATION
+    p.weaponOverheated = true
+    emit(state, 'overheat', p, null, center(p), { weapon, combo: 1 })
+  }
   if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
   const lagCtx = state.lagComp && !p.bot
     ? createLagQuery(
@@ -383,8 +475,14 @@ export function updateWeapon(state, p, input, strikes, impacts = []) {
 }
 
 function eliminate(state, p, q, weapon, combo) {
+  const wasAce = !!q.ace || (q.streak ?? 0) >= 3
   q.deaths++
+  q.streak = 0
+  q.ace = false
   p.kills++
+  p.streak = (p.streak ?? 0) + 1
+  if (p.streak >= 3) p.ace = true
+  clearOwnerEntities(state, q.id)
   // Team totals outlive any pilot replacing a seat during a round.
   if (state.clash) state.score[p.team]++
   q.respawn = respawnDelay
@@ -394,22 +492,63 @@ function eliminate(state, p, q, weapon, combo) {
   q.dashing = false
   q.vx = q.vy = q.vz = 0
   q.target = -1
+  q.lockState = 'none'
   for (const [id, record] of q[gun].contributors) {
     const pilot = state.players[id]
     if (pilot === p || pilot[identity] !== record.key || state.time - record.time > 7) continue
     pilot.assists++
     charge(pilot, 4)
   }
+  // Emit 'kill' directly after 'hit' to preserve events[i-1] debrief contracts.
   emit(state, 'kill', p, q, center(q), { weapon, combo })
+  // Kill Siphon: +25% Boost, +25% Shield HP (if unbroken), +15% Hull HP.
+  if (p.hp > 0) {
+    p.boost = Math.min(100, (p.boost ?? 0) + 25)
+    if ((p.shieldCooldownUntil ?? 0) <= state.time && (p.shieldHp ?? 0) > 0) {
+      p.shieldHp = Math.min(p.maxShieldHp ?? 180, p.shieldHp + (p.maxShieldHp ?? 180) * 0.25)
+    }
+    p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.15)
+    emit(state, 'siphon', p, q, center(p), { weapon })
+  }
+  // Ace Bounty (PvP): eliminating a 3+ streak pilot awards 2x score + full Shield & Boost refill.
+  if (wasAce) {
+    p.bountyScore = (p.bountyScore ?? 0) + 2
+    if (p.hp > 0) {
+      p.boost = 100
+      p.boostOverheatUntil = 0
+      p.boostOverheat = 0
+      p.boostOverheated = false
+      p.shieldHp = p.maxShieldHp ?? 180
+      p.shieldCooldownUntil = 0
+      p.shieldCooldown = 0
+      p.shieldBroken = false
+    }
+    emit(state, 'bounty', p, q, center(q), { amount: 2, weapon })
+  }
 }
 
 // Resolve damage after every pilot has fired. A lethal exchange in the
-// same tick is a trade; lower numbered seats don't get a first-shot perk.
+// same tick is a fair trade: apply all damage before Kill Siphon / Ace Bounty
+// so lower-numbered seats never survive a simultaneous trade via siphon heal.
 export function resolveHits(state, strikes) {
-  for (const { p, q, power, weapon, origin, push, combo = 0, crit = false } of strikes) {
+  const eliminations = []
+  for (const { p, q, power, weapon, origin, push, combo = 0, crit = false, scoped = false, nonFatal = false } of strikes) {
     if (!q.hp || q.invuln || (state.shared && !state.pvp) || ((state.shared || state.clash) && p.team === q.team)) continue
-    const { scale, blocked } = mitigate(state, q, q[gun], power, origin)
-    const amount = Math.min(q.hp, Math.max(1, Math.round(power * scale)))
+    const backCrit = isBackAttack(q, origin)
+    const backMult = backCrit ? (weapon === 1 ? 1.45 : 1.35) : 1
+    const adjustedPower = power * backMult
+    const { scale, blocked, justGuard, shieldBroken } = mitigate(state, q, q[gun], adjustedPower, origin, weapon, { scoped, crit })
+    if (shieldBroken) {
+      emit(state, 'shieldBreak', q, p, center(q), { weapon })
+    }
+    if (justGuard) {
+      emit(state, 'justGuard', q, p, center(q), { weapon })
+      emit(state, 'hit', p, q, center(q), { amount: 0, weapon, combo, blocked: 2, justGuard: true })
+      continue
+    }
+    let rawAmount = Math.max(1, Math.round(adjustedPower * scale))
+    if (nonFatal && rawAmount >= q.hp) rawAmount = Math.max(0, q.hp - 1)
+    const amount = Math.min(q.hp, rawAmount)
     p.damage += amount
     q.hp -= amount
     touchCombat(p, state.time)
@@ -417,9 +556,21 @@ export function resolveHits(state, strikes) {
     if (weapon !== 4) charge(p, amount * .052)
     charge(q, amount * .018)
     q[gun].contributors.set(p.id, { key: p[identity], time: state.time })
-    emit(state, 'hit', p, q, center(q), crit && !blocked ? { amount, weapon, combo, blocked, crit: true } : { amount, weapon, combo, blocked })
-    if (!q.hp) eliminate(state, p, q, weapon, combo)
+    const isCrit = (crit || backCrit) && blocked !== 1 && blocked !== 2 && blocked !== 3
+    const evData = { amount, weapon, combo, blocked }
+    if (isCrit) evData.crit = true
+    if (backCrit && blocked !== 2) evData.backCrit = true
+    emit(state, 'hit', p, q, center(q), evData)
+    if (weapon === 7 && q.hp > 0 && blocked !== 2) {
+      q.staggerUntil = Math.max(q.staggerUntil ?? 0, state.time + RAIL_STAGGER_DURATION)
+      q.stagger = Math.max(0, q.staggerUntil - state.time)
+      emit(state, 'stagger', p, q, center(q), { weapon })
+    }
+    if (!q.hp) eliminations.push({ p, q, weapon, combo })
     else if (push) impulse(q, origin, center(q), push * scale, weapon === 1 && !blocked)
+  }
+  for (const { p, q, weapon, combo } of eliminations) {
+    eliminate(state, p, q, weapon, combo)
   }
   for (const p of state.players) {
     const v = p[gun].impulse

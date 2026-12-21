@@ -201,7 +201,7 @@ test('KeyC drives OW comm wheel while Control keeps dive; Enter opens chat and s
   assert.equal(menus, 0)
   assert.equal(scores, 0)
   assert.equal(c.weapon, 2)
-  assert.equal(c.passiveShield, 0)
+  assert.equal(c.passiveShield, 3)
 
   // Closing chat restores gameplay input cleanly
   c.setChatOpen(false)

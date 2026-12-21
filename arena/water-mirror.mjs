@@ -1,21 +1,28 @@
 import {
-  DepthTexture, HalfFloatType, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, UnsignedByteType,
+  DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, UnsignedByteType,
   Vector2, Vector3, Vector4, WebGLRenderTarget,
 } from 'three'
 
 // A budgeted planar pass shared by the sea and the smaller deck puddles.
 // Exclude consumers of the target itself, including any nested effect groups.
-export function planarMirror(scene, renderer, level, reproject = false, pacer = null) {
+export function planarMirror(scene, renderer, level, reproject = false, pacer = null, options = null) {
+  const coarseMobile = !!options?.coarseMobile
+  const throttle = options?.throttle ?? null
+  const desktopMaxEdge = Number.isFinite(options?.maxEdge) ? options.maxEdge : 640
+  const mobileMaxEdge = Number.isFinite(options?.mobileMaxEdge) ? options.mobileMaxEdge : 352
+  const minEdge = Number.isFinite(options?.minEdge) ? options.minEdge : 192
+  const useMipmaps = reproject && (options?.generateMipmaps ?? !coarseMobile)
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const target = new WebGLRenderTarget(2, 2, {
     type: hdr ? HalfFloatType : UnsignedByteType, depthBuffer: true,
   })
   // A depth sample during reuse lets nearby hulls and the skyline move at
   // different rates. The deck pass does not need these extra attachments.
+  // Skip expensive HalfFloat mip generation on coarse mobile GPUs by default.
   if (reproject) {
-    target.depthTexture = new DepthTexture(2,2)
-    target.texture.generateMipmaps = true
-    target.texture.minFilter = LinearMipmapLinearFilter
+    target.depthTexture = new DepthTexture(2, 2)
+    target.texture.generateMipmaps = useMipmaps
+    target.texture.minFilter = useMipmaps ? LinearMipmapLinearFilter : LinearFilter
   }
   const delta = new Vector4(0,0,0,0), depthRow = new Vector4()
   const inverse = new Matrix4()
@@ -27,6 +34,9 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
   const hidden = [], simplified = []
   const lastPosition = new Vector3(), lastDirection = new Vector3()
   let last = -Infinity, active = false, waitingForShadows = false
+  let emaFrameMs = 16.6, cooldownUntil = -Infinity, resScale = coarseMobile ? 0.75 : 1.0
+  let lastResizeAt = -Infinity, smoothFrames = 0, pressureFrames = 0
+  let passes = 0, skips = 0, lastMaxAge = 0.031
 
   function prepare(camera) {
     mirrored.position.setFromMatrixPosition(camera.matrixWorld)
@@ -110,10 +120,52 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     }
   }
 
-  function ensureSize(quality) {
+  function sampleBudget(frameMs, t) {
+    const raw = Number.isFinite(frameMs) && frameMs > 0
+      ? frameMs
+      : (Number.isFinite(pacer?.prevFrameMs) && pacer.prevFrameMs > 0 ? pacer.prevFrameMs : 0)
+    if (raw > 0) {
+      const clamped = raw > 250 ? 250 : raw
+      emaFrameMs += (clamped - emaFrameMs) * 0.16
+      const spikeThreshold = coarseMobile ? 36 : 42
+      const slowThreshold = coarseMobile ? 20 : 22
+      const severeThreshold = coarseMobile ? 26 : 30
+      if (raw >= spikeThreshold) {
+        cooldownUntil = t + (coarseMobile ? 0.22 : 0.14)
+        pressureFrames += 2
+        smoothFrames = 0
+      } else if (emaFrameMs >= severeThreshold) {
+        pressureFrames++
+        smoothFrames = 0
+      } else if (emaFrameMs >= slowThreshold) {
+        smoothFrames = 0
+      } else {
+        if (pressureFrames > 0) pressureFrames--
+        smoothFrames++
+      }
+      const minScale = coarseMobile ? 0.5 : 0.65
+      const ceiling = coarseMobile ? 0.85 : 1.0
+      if (pressureFrames >= 4 && resScale > minScale && t - lastResizeAt >= 1.2) {
+        resScale = Math.max(minScale, Math.round((resScale - 0.15) * 100) / 100)
+        lastResizeAt = t
+        pressureFrames = 0
+      } else if (smoothFrames >= 90 && resScale < ceiling && t - lastResizeAt >= 2.5) {
+        resScale = Math.min(ceiling, Math.round((resScale + 0.1) * 100) / 100)
+        lastResizeAt = t
+        smoothFrames = 0
+      }
+    }
+  }
+
+  function ensureSize(quality, maxEdgeOverride = 0) {
     renderer.getDrawingBufferSize(size)
     // Snap sizes so dynamic resolution does not thrash framebuffer allocations.
-    const maxEdge = quality > 1 ? 640 : 352
+    const baseEdge = maxEdgeOverride > 0
+      ? maxEdgeOverride
+      : (quality > 1 ? (coarseMobile ? mobileMaxEdge : desktopMaxEdge) : mobileMaxEdge)
+    const maxEdge = maxEdgeOverride > 0
+      ? maxEdgeOverride
+      : Math.max(minEdge, Math.round((baseEdge * resScale) / 16) * 16)
     const ratio = Math.max(.25, Math.min(4, size.x / Math.max(1, size.y)))
     const width = Math.max(16, Math.round(maxEdge * Math.min(1, ratio) / 16) * 16)
     const height = Math.max(16, Math.round(maxEdge * Math.min(1, 1 / ratio) / 16) * 16)
@@ -126,39 +178,53 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     renderer.initRenderTarget?.(target)
   }
 
-  function update(t, camera, quality) {
-    delta.set(0,0,0,0)
+  function reprojectFromLast(camera) {
+    if (active && reproject) {
+      // Translation in the previous reflected camera's clip space.
+      aim.setFromMatrixPosition(camera.matrixWorld)
+      delta.set(lastPosition.x - aim.x, aim.y - lastPosition.y, lastPosition.z - aim.z, 0).applyMatrix4(matrix)
+    }
+  }
+
+  function update(t, camera, quality, frameMs) {
+    delta.set(0, 0, 0, 0)
     if (!quality) {
       active = false
       return
     }
+    sampleBudget(frameMs, t)
     camera.getWorldDirection(direction)
     if (camera.matrixWorld.elements[13] <= level + .05 ||
         direction.y > Math.sin((camera.fov * Math.PI / 360) + .12)) {
       active = false
       return
     }
-    const maxAge = quality > 1 ? .031 : .095
+    const ext = throttle?.decide?.(quality, t * 1000) ?? null
+    const inCooldown = active && (t < cooldownUntil || (ext && !ext.allow))
+    let maxAge = ext ? ext.maxAge : (quality > 1 ? .031 : .095)
+    if (!ext) {
+      if (emaFrameMs >= (coarseMobile ? 26 : 30)) maxAge = quality > 1 ? .115 : .165
+      else if (emaFrameMs >= (coarseMobile ? 20 : 22) || coarseMobile) maxAge = quality > 1 ? .064 : .12
+    }
+    lastMaxAge = maxAge
     const maxDistSq = quality > 1 ? 9 : 16
     const recent = active && t >= last && t - last < maxAge &&
         lastDirection.dot(direction) > .992 &&
         aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < maxDistSq
-    if (recent || (pacer && !pacer.claimMirrorSlot())) {
-      if (active && reproject) {
-        // Translation in the previous reflected camera's clip space.
-        aim.setFromMatrixPosition(camera.matrixWorld)
-        delta.set(lastPosition.x-aim.x, aim.y-lastPosition.y, lastPosition.z-aim.z,0).applyMatrix4(matrix)
-      }
+    if (inCooldown || recent || (pacer && !pacer.claimMirrorSlot())) {
+      skips++
+      reprojectFromLast(camera)
       return
     }
     active = false
     if (!prepare(camera)) return
-    ensureSize(quality)
+    ensureSize(quality, ext?.maxEdge || 0)
     if (reproject) {
       const e = inverse.copy(matrix).invert().elements
       depthRow.set(e[3], e[7], e[11], e[15])
     }
     active = draw()
+    if (active) passes++
     lastPosition.setFromMatrixPosition(camera.matrixWorld)
     lastDirection.copy(direction)
     last = t
@@ -168,6 +234,12 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     active = false
     waitingForShadows = false
     last = -Infinity
+    cooldownUntil = -Infinity
+    emaFrameMs = 16.6
+    resScale = coarseMobile ? 0.75 : 1.0
+    lastResizeAt = -Infinity
+    smoothFrames = 0
+    pressureFrames = 0
     lastPosition.set(0, 0, 0)
     lastDirection.set(0, 0, 0)
     delta.set(0, 0, 0, 0)
@@ -175,8 +247,10 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
   }
 
   return {
-    matrix, delta, depthRow, depth:target.depthTexture, texture:target.texture, target, warmSize,
-    get active() { return active }, update, recover,
+    matrix, delta, depthRow, depth: target.depthTexture, texture: target.texture, target, warmSize,
+    get active() { return active },
+    get stats() { return { level, width: target.width, height: target.height, resScale, emaFrameMs, maxAge: lastMaxAge, passes, skips } },
+    update, recover,
     dispose() { active = false; target.dispose() },
   }
 }

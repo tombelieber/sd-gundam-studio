@@ -1,4 +1,4 @@
-import {decodeBinaryFrame} from './network-binary.mjs'
+import {decodeBinaryFrame, hasC2Player} from './network-binary.mjs'
 import {BINARY_OW_MAGIC, decodeOpenWorldFrame} from './network-binary-ow.mjs'
 import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
@@ -92,21 +92,25 @@ export function parseHello(value) {
 export function buttons(input) {
   return +!!input.fire | (!!input.lock << 1) | (!!input.jump << 2) |
     (!!input.boost << 3) | (!!input.dive << 4) | (!!input.ping << 5) |
-    ((input.guard & 3) << 6) | (!!input.stow << 8)
+    ((input.guard & 3) << 6) | (!!input.stow << 8) |
+    ((input.passiveShield === false ? 1 : 0) << 9) |
+    ((input.dragoonMode === 1 ? 1 : 0) << 10)
 }
 
 const unit = n => Math.max(-1, Math.min(1, n))
 export function parseCommand(value) {
   if (!Array.isArray(value) || value.length !== 7 || !value.every(Number.isFinite)) return null
   const [seq, mx, mz, yaw, pitch, bits, weapon] = value
-  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 511 ||
+  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 2047 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) return null
   return {
     seq, mx: unit(mx), mz: unit(mz), weapon, yaw: yaw % (2 * Math.PI),
     pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
     fire: !!(bits & 1), lock: !!(bits & 2), jump: !!(bits & 4),
     boost: !!(bits & 8), dive: !!(bits & 16), ping: !!(bits & 32),
-    guard: (bits >> 6) & 3, stow: !!(bits & 256)
+    guard: (bits >> 6) & 3, stow: !!(bits & 256),
+    passiveShield: !(bits & 512),
+    dragoonMode: (bits & 1024) ? 1 : 0
   }
 }
 
@@ -176,7 +180,7 @@ const playerKeys = [
 const round = value => typeof value === 'number' ? Math.round(value * 1000) / 1000 : value
 const eventKeys = [
   'type', 'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard',
-  'crit', 'scoped', 'charge'
+  'crit', 'scoped', 'charge', 'backCrit', 'justGuard'
 ]
 
 function unpackRow(keys, values) {
@@ -193,6 +197,44 @@ function unpackPlayer(row) {
   p.guard = stance & 3
   p.stow = !!(stance & 4)
   p.autoHealing = !!(stance & 8)
+  const c2 = row[playerKeys.length + 1]
+  if (Array.isArray(c2)) {
+    const [shieldHp, maxShieldHp, shieldCooldown, boostOverheat, weaponOverheat, stagger, evade, streak, bountyScore, lockCode, f2] = c2
+    p.shieldHp = shieldHp
+    p.maxShieldHp = maxShieldHp
+    p.shieldCooldown = shieldCooldown
+    p.boostOverheat = boostOverheat
+    p.weaponOverheat = weaponOverheat
+    p.stagger = stagger
+    p.evade = evade
+    p.streak = streak
+    p.bountyScore = bountyScore
+    p.lockState = lockCode === 2 ? 'red' : lockCode === 1 ? 'yellow' : 'none'
+    p.passiveShield = !!(f2 & 1)
+    p.dragoonMode = (f2 & 2) ? 1 : 0
+    p.shieldBroken = !!(f2 & 4)
+    p.ace = !!(f2 & 8)
+    p.boostOverheated = !!(f2 & 16)
+    p.weaponOverheated = !!(f2 & 32)
+  } else {
+    const maxShield = p.role === 1 ? 260 : p.role === 2 ? 150 : 180
+    p.shieldHp = maxShield
+    p.maxShieldHp = maxShield
+    p.shieldCooldown = 0
+    p.shieldBroken = false
+    p.passiveShield = true
+    p.dragoonMode = 0
+    p.boostOverheat = 0
+    p.boostOverheated = false
+    p.weaponOverheat = 0
+    p.weaponOverheated = false
+    p.stagger = 0
+    p.evade = 0
+    p.lockState = 'none'
+    p.streak = 0
+    p.ace = false
+    p.bountyScore = 0
+  }
   return p
 }
 
@@ -214,7 +256,22 @@ function encPlayer(p) {
     s += encVal(p[playerKeys[i]])
   }
   const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
-  if (stance) s += ',' + stance
+  const hasC2 = hasC2Player(p)
+  if (stance || hasC2) s += ',' + stance
+  if (hasC2) {
+    const f2 = (p.passiveShield === false ? 0 : 1) |
+      ((p.dragoonMode === 1 ? 1 : 0) << 1) |
+      ((p.shieldBroken ? 1 : 0) << 2) |
+      ((p.ace ? 1 : 0) << 3) |
+      ((p.boostOverheated ? 1 : 0) << 4) |
+      ((p.weaponOverheated ? 1 : 0) << 5)
+    const lockCode = p.lockState === 'red' ? 2 : p.lockState === 'yellow' ? 1 : 0
+    s += ',[' + encVal(p.shieldHp ?? 0) + ',' + encVal(p.maxShieldHp ?? 0) + ',' +
+      encVal(p.shieldCooldown ?? 0) + ',' + encVal(p.boostOverheat ?? 0) + ',' +
+      encVal(p.weaponOverheat ?? 0) + ',' + encVal(p.stagger ?? 0) + ',' +
+      encVal(p.evade ?? 0) + ',' + encVal(p.streak ?? 0) + ',' +
+      encVal(p.bountyScore ?? 0) + ',' + lockCode + ',' + f2 + ']'
+  }
   return '[' + s + ']'
 }
 
@@ -251,12 +308,21 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
     plStr += state.players[i].vacant ? 'null' : encPlayer(state.players[i])
   }
   let tail = ''
+  const hasC2World = (state.projectiles?.length > 0) || (state.dragoonPods?.length > 0)
   if (state.pvp) tail = ',"pvp"'
   else if (state.shared) tail = ',"flight"'
   else if (state.clash) tail = ',"clash"'
-  else if (state.relay || changes) tail = state.relay ? ',true' : ',false'
+  else if (state.relay || changes || hasC2World) tail = state.relay ? ',true' : ',false'
   if (changes) tail += ',' + JSON.stringify(changes.pairs ?? changes)
+  else if (hasC2World) tail += ',null'
   if (changes?.cuts) tail += ',' + JSON.stringify(changes.cuts)
+  else if (hasC2World) tail += ',null'
+  if (hasC2World) {
+    tail += ',' + JSON.stringify({
+      proj: state.projectiles ?? [],
+      pods: state.dragoonPods ?? []
+    })
+  }
   return '[' + encVal(state.time) + ',' + encVal(state.remaining) + ',[' + scoreStr + '],' +
     encVal(state.owner) + ',' + encVal(state.capture) + ',' + encVal(state.contested) + ',' +
     encVal(state.overtime) + ',' + encVal(state.winner) + ',[' + plStr + '],[' + evStr + ']' + tail + ']'
@@ -285,7 +351,7 @@ export function teamFrames(state, previousDamage) {
 }
 
 export function decodeFrame(data, previousDamage) {
-  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, mode, changes, cuts] = data
+  const [time, remaining, score, owner, capture, contested, overtime, winner, players, events, mode, changes, cuts, c2] = data
   const shared = mode === 'flight' || mode === 'pvp'
   return {time, remaining, score, owner, capture, contested, overtime, winner,
     ...(shared && {shared: true, flight: true, pvp: mode === 'pvp'}),
@@ -295,5 +361,7 @@ export function decodeFrame(data, previousDamage) {
     players: players.map((row, id) => shared && row === null
       ? {id, team: 0, hp: 0, name: '', vacant: true, x: 0, y: 0, z: 0}
       : unpackPlayer(row)),
-    events: events.map(e => unpackRow(eventKeys, e))}
+    events: events.map(e => unpackRow(eventKeys, e)),
+    ...(c2?.proj?.length && { projectiles: c2.proj }),
+    ...(c2?.pods?.length && { dragoonPods: c2.pods })}
 }

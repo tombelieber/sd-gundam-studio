@@ -6,7 +6,9 @@ import { relayAt } from './relay.mjs'
 import { recordHistory } from './sim-aim.mjs'
 import { arm, prepareWeapon, resolveHits, stepAutoHeal, updateWeapon } from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
+import { resetShield, stepShield } from './sim-defense.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
+import { clearOwnerEntities, ensureCombat2Containers, stepDragoonPods, stepProjectiles } from './sim-projectiles.mjs'
 import { resolveStructures } from './sim-structures.mjs'
 import { stepCollapseHazards } from './collapse-hazards.mjs'
 import { stepDominoes } from './domino-cascade.mjs'
@@ -81,20 +83,38 @@ export { autoHealDelay, autoHealRate, cooldowns } from './sim-combat.mjs'
 
 const callsigns = ['Comet', 'Bastion', 'Iris', 'Echo', 'Kodiak', 'Nova', 'Talon', 'Sol', 'Vega', 'Flint']
 const roles = [0, 1, 2, 0, 1]
-const armor = [420, 560, 390]
+// Combat 2.0 HP balance: Striker 450, Vanguard 550, Support 400.
+const armor = [450, 550, 400]
 const lanes = [0, -7, 7, -14, 14]
 
 function zoneAt(state) {
   return state.relay ? relayAt(state.time).zone : null
 }
 
+function initHiddenTimers(p) {
+  for (const key of ['boostOverheatUntil', 'staggerUntil', 'evadeUntil', 'shieldCooldownUntil', 'lastShieldHitAt']) {
+    if (!Object.getOwnPropertyDescriptor(p, key)) {
+      Object.defineProperty(p, key, { value: key === 'lastShieldHitAt' ? -100 : 0, writable: true, enumerable: false, configurable: true })
+    } else {
+      p[key] = key === 'lastShieldHitAt' ? -100 : 0
+    }
+  }
+}
+
 function deploy(p, zone, now = 0) {
   const side = p.team ? -1 : 1
+  initHiddenTimers(p)
   Object.assign(p, {
     x: lanes[p.id % 5] * side, y: 0, z: 53 * side, vx: 0, vy: 0, vz: 0,
     yaw: p.team ? Math.PI : 0, pitch: 0, hp: p.maxHp, boost: 100,
-    ammo: 12, weapon: 2, target: -1, respawn: 0, shield: 0, invuln: 2, dashing: false
+    ammo: 12, weapon: 2, target: -1, respawn: 0, shield: 0, invuln: 2, dashing: false,
+    passiveShield: p.passiveShield !== false, dragoonMode: p.dragoonMode ?? 0,
+    boostOverheat: 0, boostOverheated: false,
+    weaponOverheat: 0, weaponOverheated: false,
+    stagger: 0, evade: 0,
+    lockState: 'none', streak: p.streak ?? 0, ace: (p.streak ?? 0) >= 3, bountyScore: p.bountyScore ?? 0
   })
+  resetShield(p)
   if (zone) {
     p.x = zone.x - side * 53
     p.z = zone.z + lanes[p.id % 5] * side
@@ -124,15 +144,18 @@ export function createMatch(mode, seed = Math.random(), seats = 10) {
   const flight = shared || mode === 'flight'
   const zone = mode === 'relay' ? relayAt(0).zone : null
   const count = shared ? Math.max(10, Math.min(100, Math.floor(seats) || 10)) : callsigns.length
+  const airspace = shared ? Object.assign(freeAirspace(), mode === 'pvp' ? { pvp: true } : null)
+    : mode === 'clash' ? clashBounds : null
   const state = {
     time: 0, remaining: duration, score: [0, 0], owner: -1, capture: 0,
     contested: false, overtime: false, winner: null, events: [], damageChunks: [], flight, seed,
     ...(zone && { relay: true }),
-    ...(mode === 'clash' && { clash: true, airspace: clashBounds }),
-    ...(shared && { shared: true, pvp: mode === 'pvp', airspace: freeAirspace() }),
+    ...(mode === 'clash' && { clash: true, airspace }),
+    ...(shared && { shared: true, pvp: mode === 'pvp', airspace }),
     players: shared ? Array.from({ length: count }, (_, id) => emptySeat(id)) :
       flight ? [pilot(0, false)] : callsigns.map((_, id) => pilot(id, true, zone))
   }
+  ensureCombat2Containers(state)
   if (state.clash) {
     for (const p of state.players) clashSpawn(p, state)
   }
@@ -197,6 +220,7 @@ export function join(state, id, role, name) {
 
 export function leave(state, id) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
+  clearOwnerEntities(state, id)
   if (state.shared) return replace(state, emptySeat(id))
   return replace(state, pilot(id, true, zoneAt(state), undefined, undefined, state.time))
 }
@@ -221,15 +245,20 @@ function tick(state, inputs, dt) {
       if (state.shared || state.relay || state.clash) commands[p.id] = {}
       event(state, p, 'spawn')
     }
-    const flags = move(p, commands[p.id], dt, state.flight, state.damageChunks, state.airspace)
+    const flags = move(p, commands[p.id], dt, state.flight && !state.pvp, state.damageChunks, state.airspace, state.time, !!state.pvp)
     if (flags & 1) event(state, p, 'dash')
     if (flags & 2) event(state, p, 'land')
+    if (flags & 4) state.events.push({ type: 'overheat', id: p.id, target: -1, x: p.x, y: p.y + 1.6, z: p.z, combo: 0 })
+    p.stagger = Math.max(0, (p.staggerUntil ?? 0) - state.time)
+    stepShield(p, state.time, dt)
   }
   if (!state.shared || state.pvp) separate(state.players, state.damageChunks, state.airspace)
   recordHistory(state)
   const strikes = [], impacts = []
   for (const p of state.players) prepareWeapon(state, p, commands[p.id], dt, strikes, impacts)
-  for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts)
+  for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts, dt)
+  stepProjectiles(state, dt, strikes, impacts)
+  stepDragoonPods(state, dt, strikes, impacts)
   resolveHits(state, strikes)
   stepAutoHeal(state, dt)
   resolveStructures(state, impacts)

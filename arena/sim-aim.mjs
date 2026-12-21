@@ -10,6 +10,7 @@ import {
   resolveTargetForHit
 } from './lag-comp.mjs'
 import { blocked, obstruction } from './map.mjs'
+import { arsenal } from './arsenal.mjs'
 
 export const center = p => ({ x: p.x, y: p.y + BODY_CENTER_Y, z: p.z })
 export const range = (p, q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)
@@ -157,8 +158,41 @@ export function face(p, q) {
   p.pitch = Math.atan2(q.y - p.y, Math.hypot(x, z))
 }
 
+export function effectiveRange(weapon) {
+  return arsenal[weapon]?.range ?? 64
+}
+
+export const SOFT_LOCK_MAX_RANGE = 96
+const SOFT_LOCK_TURN_RATE = 2.8
+
+function wrapAngle(a) {
+  return Math.atan2(Math.sin(a), Math.cos(a))
+}
+
+// Finite-rate soft lock assist with light velocity lead. Never snaps instantly
+// and never tracks during Yellow-Lock or target Step-Cut evade.
+export function softFace(p, q, dt = 1 / 60, projSpeed = 200, maxTurnRate = SOFT_LOCK_TURN_RATE) {
+  if (!p || !q) return false
+  const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z
+  const dist = Math.hypot(dx, dy, dz)
+  const leadT = projSpeed > 0 ? Math.min(0.35, (dist / projSpeed) * 0.45) : 0
+  const tx = q.x + (q.vx || 0) * leadT - p.x
+  const ty = q.y + (q.vy || 0) * leadT - p.y
+  const tz = q.z + (q.vz || 0) * leadT - p.z
+  const wantYaw = Math.atan2(tx, -tz)
+  const wantPitch = Math.atan2(ty, Math.hypot(tx, tz))
+  const maxStep = Math.max(0, maxTurnRate * dt)
+  p.yaw += Math.max(-maxStep, Math.min(maxStep, wrapAngle(wantYaw - p.yaw)))
+  p.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2,
+    p.pitch + Math.max(-maxStep, Math.min(maxStep, wantPitch - p.pitch))))
+  return true
+}
+
 function visible(state, p, q) {
-  return q && q.team !== p.team && q.hp > 0 && !q.invuln && !blocked(center(p), center(q), 0, state.damageChunks, state.airspace)
+  const now = state?.time ?? 0
+  return q && !q.vacant && q.team !== p.team && q.hp > 0 && !q.invuln &&
+    (q.evadeUntil ?? 0) <= now &&
+    !blocked(center(p), center(q), 0, state.damageChunks, state.airspace)
 }
 
 function candidates(state, p, look, reach, minCosine, ray, lagCtx) {
@@ -243,12 +277,22 @@ function candidates(state, p, look, reach, minCosine, ray, lagCtx) {
   return hits.sort((a, b) => a.rank - b.rank).map(hit => hit.q)
 }
 
-// Lock is deliberately sticky through a close fly-by. A wall or a hard
-// range break severs it. A new target must be in the forward cone.
+// Lock is deliberately sticky through a close fly-by. A wall, a hard range
+// break, or target Step-Cut evade severs it. A new target must be in the cone.
 export function pickTarget(state, p, input = p) {
+  const now = state?.time ?? 0
   const held = state.players[p.target]
-  if (held && range(p, held) <= 76 && visible(state, p, held)) return held.id
-  return candidates(state, p, input, 76, .848, false)[0]?.id ?? -1
+  if (held && range(p, held) <= SOFT_LOCK_MAX_RANGE && visible(state, p, held)) return held.id
+  return candidates(state, p, input, SOFT_LOCK_MAX_RANGE, .848, false)
+    .find(q => (q.evadeUntil ?? 0) <= now)?.id ?? -1
+}
+
+export function lockStateFor(state, p, targetId) {
+  if (targetId < 0) return 'none'
+  const now = state?.time ?? 0
+  const q = state.players[targetId]
+  if (!q || q.vacant || q.hp <= 0 || q.invuln || (q.evadeUntil ?? 0) > now) return 'none'
+  return range(p, q) <= effectiveRange(p.weapon) ? 'red' : 'yellow'
 }
 
 export function sector(state, p, reach, cosine, lagCtx) {

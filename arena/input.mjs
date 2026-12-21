@@ -326,6 +326,8 @@ export function input(canvas, callbacks = {}) {
     get bank() { return state.bank },
     get cover() { return state.cover },
     get passiveShield() { return state.passiveShield },
+    get passiveShieldEnabled() { return state.passiveShieldEnabled },
+    get dragoonMode() { return state.dragoonMode },
     get weapon() { return state.weapon },
     get locked() { return active && locked },
     get chatOpen() { return state.chatOpen },

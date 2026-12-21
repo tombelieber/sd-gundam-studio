@@ -415,8 +415,8 @@ test('full sim step integration: rifle lag-comp hits rewound target, misses post
   s.lagComp = lc
   setPilotRtt(lc, p.id, 200) // 100ms rewind
 
-  Object.assign(p, { x: 0, y: 120, z: 20, yaw: 0, pitch: 0, weapon: 2 })
-  Object.assign(q, { x: 0, y: 120, z: -20, vx: 0, vy: 0, vz: 0, hp: 420, maxHp: 420 })
+  Object.assign(p, { x: 0, y: 120, z: 20, yaw: 0, pitch: 0, weapon: 5 })
+  Object.assign(q, { x: 0, y: 120, z: -20, vx: 0, vy: 0, vz: 0, hp: 420, maxHp: 420, passiveShield: false })
   // Record target stationary at x=0 from t=0..100ms, then move rapidly right to x=6 at t=200ms
   for (let i = 0; i <= 12; i++) {
     const tMs = i * (1000 / 60)
@@ -424,32 +424,32 @@ test('full sim step integration: rifle lag-comp hits rewound target, misses post
     recordWorld(lc, s, tMs)
   }
   s.time = 0.2
-  // Aim straight ahead at x=0 (where q stood at t=100ms; live q is at x=6, well outside hip-fire tol ~2.01)
-  inputs[0] = { weapon: 2, fire: true, yaw: 0, pitch: 0 }
+  // Aim straight ahead at x=0 using instant 0ms hitscan Weapon 5 scoped (live q is at x=6).
+  inputs[0] = { weapon: 5, lock: true, fire: true, yaw: 0, pitch: 0 }
   s.events.length = 0
   step(s, inputs, 1 / 60)
-  assert.equal(q.hp, 380, 'lag-comp rifle shot lands on rewound target')
-  assert.ok(Math.abs(s.events.find(e => e.type === 'shot').x - 0.5) < 1.2)
+  assert.ok(q.hp < 420, 'lag-comp hitscan sniper shot lands on rewound target')
+  assert.ok(Math.abs(s.events.find(e => e.type === 'shot').x) < 1.2)
 
   // Now teleport target to x=80 on the very next frame — shooting at old x=0 must MISS
   q.hp = 420
   q.x = 80
   s.events.length = 0
-  inputs[0] = { weapon: 2, fire: false, yaw: 0, pitch: 0 }
-  step(s, inputs, 0.5) // clear recovery cooldown without recording q
+  inputs[0] = { weapon: 5, fire: false, yaw: 0, pitch: 0 }
+  step(s, inputs, 0.95) // clear recovery cooldown without recording q
   // Rewind target history is now > 300ms stale (expired) -> zero hit even if aimed at live x=80!
   const aimLive = Math.atan2(q.x - p.x, -(q.z - p.z))
-  inputs[0] = { weapon: 2, fire: true, yaw: aimLive, pitch: 0 }
+  inputs[0] = { weapon: 5, lock: true, fire: true, yaw: aimLive, pitch: 0 }
   s.events.length = 0
   step(s, inputs, 1 / 60)
   assert.equal(q.hp, 420, 'expired target history produces zero hit')
 
   // Refresh target at x=80 (fresh epoch after teleport), then aim at old x=0 -> still misses!
   recordWorld(lc, s, s.time * 1000)
-  inputs[0] = { weapon: 2, fire: false, yaw: 0, pitch: 0 }
-  step(s, inputs, 0.5)
+  inputs[0] = { weapon: 5, fire: false, yaw: 0, pitch: 0 }
+  step(s, inputs, 0.95)
   recordWorld(lc, s, s.time * 1000)
-  inputs[0] = { weapon: 2, fire: true, yaw: 0, pitch: 0 }
+  inputs[0] = { weapon: 5, lock: true, fire: true, yaw: 0, pitch: 0 }
   s.events.length = 0
   step(s, inputs, 1 / 60)
   assert.equal(q.hp, 420, 'post-teleport shot at pre-teleport spot misses')

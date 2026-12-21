@@ -71,6 +71,250 @@ function classifyField(v) {
   return TAG_F32
 }
 
+export const C2_TRAILER_MAGIC = 0x32434753 // 'SGC2'
+const LOCK_STATE_CODE = { none: 0, yellow: 1, red: 2 }
+const LOCK_STATE_NAME = ['none', 'yellow', 'red']
+const toCs = v => {
+  if (!Number.isFinite(v) || v <= 0) return 0
+  const cs = Math.round(v * 100)
+  return cs > 65535 ? 65535 : cs
+}
+
+export function hasC2Player(p) {
+  return p && !p.vacant && !p.distant && (
+    (Number.isFinite(p.maxShieldHp) && (p.shieldHp ?? p.maxShieldHp) < p.maxShieldHp - 0.01) ||
+    p.passiveShield === false || p.dragoonMode === 1 ||
+    p.shieldBroken || p.boostOverheated || p.weaponOverheated || p.ace ||
+    (p.streak ?? 0) > 0 || (p.bountyScore ?? 0) > 0 || (p.stagger ?? 0) > 0 || (p.evade ?? 0) > 0 ||
+    (p.lockState && p.lockState !== 'none')
+  )
+}
+
+export function computeC2Trailer(players, events, projectiles, pods, filter = null) {
+  const c2Players = []
+  const included = filter?.includedIds
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i]
+    if (included && !included.has(p?.id ?? i)) continue
+    if (hasC2Player(p)) c2Players.push(p)
+  }
+  const rawProj = Array.isArray(projectiles) ? projectiles : []
+  const rawPods = Array.isArray(pods) ? pods : []
+  let c2Proj = rawProj
+  let c2Pods = rawPods
+  if (filter?.origin && (rawProj.length || rawPods.length)) {
+    const { x: ox, y: oy, z: oz } = filter.origin
+    const r2 = (filter.maxRange ?? 120) ** 2
+    const maxP = filter.maxProj ?? 32
+    const maxD = filter.maxPods ?? 32
+    c2Proj = []
+    for (let i = 0; i < rawProj.length && c2Proj.length < maxP; i++) {
+      const pr = rawProj[i]
+      const dx = pr.x - ox, dy = pr.y - oy, dz = pr.z - oz
+      if (dx * dx + dy * dy + dz * dz <= r2 || (included && (included.has(pr.owner) || included.has(pr.target)))) {
+        c2Proj.push(pr)
+      }
+    }
+    c2Pods = []
+    for (let i = 0; i < rawPods.length && c2Pods.length < maxD; i++) {
+      const pod = rawPods[i]
+      const dx = pod.x - ox, dy = pod.y - oy, dz = pod.z - oz
+      if (dx * dx + dy * dy + dz * dz <= r2 || (included && (included.has(pod.owner) || included.has(pod.target)))) {
+        c2Pods.push(pod)
+      }
+    }
+  }
+  const c2Evs = []
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]
+    if (e && (e.backCrit || e.justGuard)) c2Evs.push({ i, flags: (+!!e.backCrit) | (!!e.justGuard << 1) })
+  }
+  if (!c2Players.length && !c2Proj.length && !c2Pods.length && !c2Evs.length) {
+    return { size: 0, c2Players, c2Proj, c2Pods, c2Evs }
+  }
+  let payloadSize = 2 // version(1) + sectionMask(1)
+  if (c2Players.length) payloadSize += 1 + c2Players.length * 18
+  if (c2Proj.length) payloadSize += 2 + c2Proj.length * 22
+  if (c2Pods.length) payloadSize += 2 + c2Pods.length * 18
+  if (c2Evs.length) payloadSize += 2 + c2Evs.length * 3
+  return { size: payloadSize + 8, payloadSize, c2Players, c2Proj, c2Pods, c2Evs }
+}
+
+export function writeC2Trailer(v, off, c2) {
+  if (!c2 || !c2.size) return off
+  let sectionMask = 0
+  if (c2.c2Players.length) sectionMask |= 1
+  if (c2.c2Proj.length) sectionMask |= 2
+  if (c2.c2Pods.length) sectionMask |= 4
+  if (c2.c2Evs.length) sectionMask |= 8
+  v.setUint8(off++, 1)
+  v.setUint8(off++, sectionMask)
+  if (sectionMask & 1) {
+    v.setUint8(off++, c2.c2Players.length)
+    for (let i = 0; i < c2.c2Players.length; i++) {
+      const p = c2.c2Players[i]
+      const lockCode = LOCK_STATE_CODE[p.lockState] ?? 0
+      const flags2 = (p.passiveShield === false ? 0 : 1) |
+        ((p.dragoonMode === 1 ? 1 : 0) << 1) |
+        ((p.shieldBroken ? 1 : 0) << 2) |
+        ((p.ace ? 1 : 0) << 3) |
+        ((p.boostOverheated ? 1 : 0) << 4) |
+        ((p.weaponOverheated ? 1 : 0) << 5) |
+        ((lockCode & 3) << 6)
+      v.setUint8(off++, p.id)
+      v.setUint8(off++, flags2)
+      v.setUint16(off, clamp(Math.round(p.shieldHp ?? 0), 0, 65535), true); off += 2
+      v.setUint16(off, clamp(Math.round(p.maxShieldHp ?? 0), 0, 65535), true); off += 2
+      v.setUint16(off, toCs(p.shieldCooldown), true); off += 2
+      v.setUint16(off, toCs(p.boostOverheat), true); off += 2
+      v.setUint16(off, toCs(p.weaponOverheat), true); off += 2
+      v.setUint16(off, toCs(p.stagger), true); off += 2
+      v.setUint16(off, toCs(p.evade), true); off += 2
+      v.setUint8(off++, clamp(p.streak ?? 0, 0, 255))
+      v.setUint8(off++, clamp(p.bountyScore ?? 0, 0, 255))
+    }
+  }
+  if (sectionMask & 2) {
+    v.setUint16(off, c2.c2Proj.length, true); off += 2
+    for (let i = 0; i < c2.c2Proj.length; i++) {
+      const pr = c2.c2Proj[i]
+      v.setUint16(off, pr.id & 0xffff, true); off += 2
+      v.setUint8(off++, pr.owner & 255)
+      v.setUint8(off++, (pr.weapon & 15) | ((pr.hand & 3) << 4) | (pr.tracking ? 64 : 0) | ((pr.team & 1) << 7))
+      v.setFloat32(off, pr.x, true); off += 4
+      v.setFloat32(off, pr.y, true); off += 4
+      v.setFloat32(off, pr.z, true); off += 4
+      v.setInt16(off, clamp(Math.round((pr.vx ?? 0) * 10), -32768, 32767), true); off += 2
+      v.setInt16(off, clamp(Math.round((pr.vy ?? 0) * 10), -32768, 32767), true); off += 2
+      v.setInt16(off, clamp(Math.round((pr.vz ?? 0) * 10), -32768, 32767), true); off += 2
+    }
+  }
+  if (sectionMask & 4) {
+    v.setUint16(off, c2.c2Pods.length, true); off += 2
+    for (let i = 0; i < c2.c2Pods.length; i++) {
+      const pod = c2.c2Pods[i]
+      v.setUint16(off, pod.id & 0xffff, true); off += 2
+      v.setUint8(off++, pod.owner & 255)
+      v.setInt8(off++, clamp(pod.target ?? -1, -128, 127))
+      v.setUint8(off++, (pod.index & 15) | ((pod.mode === 1 ? 1 : 0) << 4) | ((pod.team & 1) << 5))
+      v.setUint8(off++, clamp(Math.round(pod.hp ?? 0), 0, 255))
+      v.setFloat32(off, pod.x, true); off += 4
+      v.setFloat32(off, pod.y, true); off += 4
+      v.setFloat32(off, pod.z, true); off += 4
+    }
+  }
+  if (sectionMask & 8) {
+    v.setUint16(off, c2.c2Evs.length, true); off += 2
+    for (let i = 0; i < c2.c2Evs.length; i++) {
+      v.setUint16(off, c2.c2Evs[i].i, true); off += 2
+      v.setUint8(off++, c2.c2Evs[i].flags)
+    }
+  }
+  v.setUint32(off, c2.payloadSize, true); off += 4
+  v.setUint32(off, C2_TRAILER_MAGIC, true); off += 4
+  return off
+}
+
+export function locateC2Trailer(v, minOffset) {
+  if (v.byteLength - minOffset < 10) return null
+  if (v.getUint32(v.byteLength - 4, true) !== C2_TRAILER_MAGIC) return null
+  const payloadSize = v.getUint32(v.byteLength - 8, true)
+  const start = v.byteLength - 8 - payloadSize
+  if (payloadSize < 2 || start < minOffset) return null
+  return { start, end: v.byteLength - 8 }
+}
+
+export function applyC2Trailer(v, span, players, events) {
+  if (!span) return { projectiles: [], dragoonPods: [] }
+  let off = span.start
+  const version = v.getUint8(off++)
+  if (version !== 1) return { projectiles: [], dragoonPods: [] }
+  const sectionMask = v.getUint8(off++)
+  if (sectionMask & 1) {
+    const count = v.getUint8(off++)
+    for (let i = 0; i < count; i++) {
+      const id = v.getUint8(off++)
+      const flags2 = v.getUint8(off++)
+      const shieldHp = v.getUint16(off, true); off += 2
+      const maxShieldHp = v.getUint16(off, true); off += 2
+      const shieldCooldown = v.getUint16(off, true) / 100; off += 2
+      const boostOverheat = v.getUint16(off, true) / 100; off += 2
+      const weaponOverheat = v.getUint16(off, true) / 100; off += 2
+      const stagger = v.getUint16(off, true) / 100; off += 2
+      const evade = v.getUint16(off, true) / 100; off += 2
+      const streak = v.getUint8(off++)
+      const bountyScore = v.getUint8(off++)
+      const p = players[id]
+      if (p && !p.vacant) {
+        p.passiveShield = !!(flags2 & 1)
+        p.dragoonMode = (flags2 & 2) ? 1 : 0
+        p.shieldBroken = !!(flags2 & 4)
+        p.ace = !!(flags2 & 8)
+        p.boostOverheated = !!(flags2 & 16)
+        p.weaponOverheated = !!(flags2 & 32)
+        p.lockState = LOCK_STATE_NAME[(flags2 >> 6) & 3] ?? 'none'
+        p.shieldHp = shieldHp
+        p.maxShieldHp = maxShieldHp
+        p.shieldCooldown = shieldCooldown
+        p.boostOverheat = boostOverheat
+        p.weaponOverheat = weaponOverheat
+        p.stagger = stagger
+        p.evade = evade
+        p.streak = streak
+        p.bountyScore = bountyScore
+      }
+    }
+  }
+  const projectiles = []
+  if (sectionMask & 2) {
+    const count = v.getUint16(off, true); off += 2
+    for (let i = 0; i < count; i++) {
+      const id = v.getUint16(off, true); off += 2
+      const owner = v.getUint8(off++)
+      const packed = v.getUint8(off++)
+      const x = v.getFloat32(off, true); off += 4
+      const y = v.getFloat32(off, true); off += 4
+      const z = v.getFloat32(off, true); off += 4
+      const vx = v.getInt16(off, true) / 10; off += 2
+      const vy = v.getInt16(off, true) / 10; off += 2
+      const vz = v.getInt16(off, true) / 10; off += 2
+      projectiles.push({
+        id, owner, team: (packed >> 7) & 1, weapon: packed & 15,
+        hand: (packed >> 4) & 3, tracking: !!(packed & 64), target: -1,
+        x, y, z, vx, vy, vz
+      })
+    }
+  }
+  const dragoonPods = []
+  if (sectionMask & 4) {
+    const count = v.getUint16(off, true); off += 2
+    for (let i = 0; i < count; i++) {
+      const id = v.getUint16(off, true); off += 2
+      const owner = v.getUint8(off++)
+      const target = v.getInt8(off++)
+      const modeAndIndex = v.getUint8(off++)
+      const hp = v.getUint8(off++)
+      const x = v.getFloat32(off, true); off += 4
+      const y = v.getFloat32(off, true); off += 4
+      const z = v.getFloat32(off, true); off += 4
+      dragoonPods.push({ id, owner, team: (modeAndIndex >> 5) & 1, target, index: modeAndIndex & 15, mode: (modeAndIndex & 16) ? 1 : 0, hp, maxHp: 28, x, y, z })
+    }
+  }
+  if (sectionMask & 8) {
+    const count = v.getUint16(off, true); off += 2
+    for (let i = 0; i < count; i++) {
+      const idx = v.getUint16(off, true); off += 2
+      const flags = v.getUint8(off++)
+      const ev = events[idx]
+      if (ev) {
+        if (flags & 1) ev.backCrit = true
+        if (flags & 2) ev.justGuard = true
+      }
+    }
+  }
+  return { projectiles, dragoonPods }
+}
+
 /**
  * Encode one 7-tuple `[seq, mx, mz, yaw, pitch, bits, weapon]` or command object
  * into a compact 16-byte Little-Endian datagram. Reuse `target` for 0 allocations.
@@ -85,13 +329,15 @@ export function encodeBinaryCommand(cmd, target = new ArrayBuffer(BINARY_CMD_BYT
   const bits = isArr ? cmd[5] : (
     (+!!cmd.fire) | (!!cmd.lock << 1) | (!!cmd.jump << 2) |
     (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
-    ((cmd.guard & 3) << 6) | (!!cmd.stow << 8)
+    ((cmd.guard & 3) << 6) | (!!cmd.stow << 8) |
+    ((cmd.passiveShield === false ? 1 : 0) << 9) |
+    ((cmd.dragoonMode === 1 ? 1 : 0) << 10)
   )
   const weapon = isArr ? cmd[6] : cmd.weapon
   if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
       !Number.isFinite(mx) || !Number.isFinite(mz) ||
       !Number.isFinite(yaw) || !Number.isFinite(pitch) ||
-      !Number.isInteger(bits) || bits < 0 || bits > 511 ||
+      !Number.isInteger(bits) || bits < 0 || bits > 2047 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) {
     throw new RangeError('Invalid command packet')
   }
@@ -124,13 +370,15 @@ export function encodeBinaryCommandEx(cmd, subTickMs = 0, rttMs = null, target =
   const bits = isArr ? cmd[5] : (
     (+!!cmd.fire) | (!!cmd.lock << 1) | (!!cmd.jump << 2) |
     (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
-    ((cmd.guard & 3) << 6) | (!!cmd.stow << 8)
+    ((cmd.guard & 3) << 6) | (!!cmd.stow << 8) |
+    ((cmd.passiveShield === false ? 1 : 0) << 9) |
+    ((cmd.dragoonMode === 1 ? 1 : 0) << 10)
   )
   const weapon = isArr ? cmd[6] : cmd.weapon
   if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
       !Number.isFinite(mx) || !Number.isFinite(mz) ||
       !Number.isFinite(yaw) || !Number.isFinite(pitch) ||
-      !Number.isInteger(bits) || bits < 0 || bits > 511 ||
+      !Number.isInteger(bits) || bits < 0 || bits > 2047 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) {
     throw new RangeError('Invalid command packet')
   }
@@ -168,7 +416,7 @@ export function decodeBinaryCommand(data) {
   const weapon = view.getUint8(1)
   const bits = view.getUint16(2, true)
   const seq = view.getUint32(4, true)
-  if (seq < 1 || bits > 511 || weapon < 1 || weapon > 10) return null
+  if (seq < 1 || bits > 2047 || weapon < 1 || weapon > 10) return null
   const cmd = {
     seq,
     mx: clamp(view.getInt16(8, true) * I16_TO_UNIT, -1, 1),
@@ -183,7 +431,9 @@ export function decodeBinaryCommand(data) {
     dive: !!(bits & 16),
     ping: !!(bits & 32),
     guard: (bits >> 6) & 3,
-    stow: !!(bits & 256)
+    stow: !!(bits & 256),
+    passiveShield: !(bits & 512),
+    dragoonMode: (bits & 1024) ? 1 : 0
   }
   if (isEx) {
     cmd.subTickOffsetMs = view.getUint16(16, true) / 100
@@ -242,6 +492,8 @@ export function encodeBinaryFrame(state, team, changes = null) {
     }
   }
   size += damageBytes(changes)
+  const c2 = computeC2Trailer(players, events, state.projectiles, state.dragoonPods)
+  size += c2.size
 
   const buf = new ArrayBuffer(size)
   const bytes = new Uint8Array(buf)
@@ -315,6 +567,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
   }
 
   if (changes) off = writeDamage(v,off,changes)
+  if (c2.size) off = writeC2Trailer(v, off, c2)
   return bytes.subarray(0, off)
 }
 
@@ -398,7 +651,10 @@ export function decodeBinaryFrame(data, previousDamage) {
     events[i] = ev
   }
 
-  const changes = readDamage(v,off,damagePairs)
+  const c2Span = locateC2Trailer(v, off)
+  const dmgView = c2Span ? new DataView(buf, start, c2Span.start) : v
+  const changes = readDamage(dmgView, off, damagePairs)
+  const c2Data = applyC2Trailer(v, c2Span, players, events)
 
   return {
     time, remaining, score, owner, capture, contested, overtime, winner,
@@ -407,6 +663,8 @@ export function decodeBinaryFrame(data, previousDamage) {
     ...(modeBits === 2 && { clash: true, flight: false, airspace: clashBounds }),
     damageChunks: mergeDamage(previousDamage, changes, modeBits === 3),
     players,
-    events
+    events,
+    ...(c2Data.projectiles.length && { projectiles: c2Data.projectiles }),
+    ...(c2Data.dragoonPods.length && { dragoonPods: c2Data.dragoonPods })
   }
 }

@@ -276,5 +276,72 @@ export function impacts({line,sprite,chip,stamp}){
     fan(e,t,force,power,kill)
     if(!blocked)detonation(e,t,force,kill,power*(.33+.67*view),scale)
   }
-  return {frame,draw}
+
+  function shatter(origin,t,power=1,seedOffset=17){
+    if(t<0||t>.55)return
+    const u=t/.55,fade=power*(1-u*u)
+    x.set(1,0,0);y.set(0,1,0)
+    sprite(origin,2.4*(.6+u),2.2*(.6+u),ice,fade*1.35,1,u*1.8)
+    sprite(origin,3.8*fade+.4,.38*fade+.12,cream,fade*1.2,1,u*.5)
+    for(let i=0;i<14;i++){
+      const n=seedOffset+i*29
+      const ang=i*2.39996+seed(n)
+      const elev=(seed(n+1)*2-1)*.9
+      const r=Math.sqrt(Math.max(0,1-elev*elev))
+      const spd=14+22*seed(n+2)
+      v.set(Math.cos(ang)*r,elev,Math.sin(ang)*r).multiplyScalar(spd)
+      a.copy(origin).addScaledVector(v,Math.max(0,t-.035))
+      b.copy(origin).addScaledVector(v,t)
+      line(a,b,.09*(1-u)+.01,.02,i%3?ice:cream,fade*.9,fade*1.45)
+      if(i%3===0)chip(b,n,t,.11*(1-u*.4),ice,fade,fade*1.3)
+    }
+  }
+
+  function parry(origin,t,power=1,seedOffset=31){
+    if(t<0||t>.38)return
+    const u=t/.38,fade=power*(1-u)**2
+    sprite(origin,2.6*(.5+u),2.4*(.5+u),gold,fade*1.6,1,-u*2.4)
+    sprite(origin,5.2*(.4+u*.6),.42,cream,fade*1.4,1,.12)
+    for(let i=0;i<10;i++){
+      const ang=i*(Math.PI*2/10)+seedOffset*.13+t*4
+      const dist=(1.1+3.4*ease(u))*(.7+.5*seed(seedOffset+i))
+      a.copy(origin)
+      b.set(origin.x+Math.cos(ang)*dist,origin.y+Math.sin(ang)*dist*.85,origin.z+Math.sin(ang*1.7)*dist*.5)
+      line(a,b,.11,.008,i%2?gold:cream,fade*1.55,.04)
+    }
+  }
+
+  function backCritBurst(origin,t,power=1,seedOffset=53){
+    if(t<0||t>.32)return
+    const u=t/.32,fade=power*(1-u)**1.6
+    sprite(origin,2.1*(.5+u),1.9*(.5+u),gold,fade*1.5,1,u)
+    sprite(origin,3.9,.34,cream,fade*1.35,1,-.25)
+    for(let i=0;i<8;i++){
+      const ang=i*(Math.PI*2/8)+seedOffset*.21
+      const dist=.8+2.9*ease(u)
+      a.set(origin.x+Math.cos(ang)*.3,origin.y+Math.sin(ang)*.3,origin.z)
+      b.set(origin.x+Math.cos(ang)*dist,origin.y+Math.sin(ang)*dist,origin.z+Math.cos(ang*2)*dist*.4)
+      line(a,b,.12,.01,i%2?gold:cream,fade*1.45,.05)
+    }
+  }
+
+  function podExplosion(origin,t,power=1,seedOffset=71){
+    if(t<0||t>.46)return
+    const u=t/.46,fade=power*(1-u*u)
+    sprite(origin,1.7*(.5+u),1.5*(.5+u),fire,fade*1.3,4,seedOffset*.01,t*2.9)
+    sprite(origin,1.3,1.2,mint,fade*.95,1,t)
+    for(let i=0;i<10;i++){
+      const n=seedOffset+i*17
+      const ang=i*2.39996+seed(n)
+      const elev=(seed(n+1)*2-1)*.85
+      const r=Math.sqrt(Math.max(0,1-elev*elev))
+      v.set(Math.cos(ang)*r,elev,Math.sin(ang)*r).multiplyScalar(10+16*seed(n+2))
+      a.copy(origin).addScaledVector(v,Math.max(0,t-.03))
+      b.copy(origin).addScaledVector(v,t)
+      line(a,b,.075,.01,i%2?fire:mint,fade*1.35,.04)
+      if(i%3===0)chip(b,n,t,.09,alloy,fade,fade*1.2)
+    }
+  }
+
+  return {frame,draw,shatter,parry,backCritBurst,podExplosion}
 }

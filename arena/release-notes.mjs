@@ -11,8 +11,8 @@ export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'mu
 // no commit SHAs, private paths, server/infra internals, or ops jargon.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-canon-shield-mobile-zoom-cockpit',
-    version: 'v1.18',
+    id: '2026-12-21-combat-2-dragoon-swarm-shields-smooth',
+    version: 'v1.19',
     date: '2026-12-21',
     category: 'combat',
     featured: true,
@@ -24,6 +24,100 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Combat 2.0: 8-Pod Remote Swarm, Active Shields, Back-Attack Crits & Smoother Frames',
+      'zh-HK': '戰鬥 2.0：全 8 枚浮游砲雙模式 · 獨立光束盾破盾反彈 · 背擊會心一擊 · 流暢度大升級',
+      'zh-TW': '戰鬥 2.0：全 8 枚浮游砲雙模式 · 獨立光束盾破盾反彈 · 背擊會心一擊 · 流暢度大升級',
+      'zh-CN': '战斗 2.0：全 8 枚浮游炮双模式 · 独立光束盾破盾反弹 · 背击会心一击 · 流畅度大升级',
+      ja: 'バトル2.0：全8基ファンネル双モード・独立シールド&ジャストガード・背面クリティカル・描画安定化',
+      ko: '전투 2.0: 8기 원격 포드 이중 모드 · 독립 실드 & 저스트 가드 · 배면 치명타 · 프레임 최적화',
+      th: 'คอมแบต 2.0: พอด 8 ตัว 2 โหมด · โล่แยกส่วน & จัสต์การ์ด · คริติคอลด้านหลัง · เฟรมลื่นขึ้น'
+    },
+    summary: {
+      en: 'Fights now reward timing and positioning over lock-on spam: free open-harbour cruising pairs with Step-Cut evades and overheat windows, all 8 remote pods toggle between Follow Fire and Swarm harassment (destructible and exploding on buildings), shields gain independent HP with Just Guard parries and breaks, rear hits score golden criticals, and smarter frame warmup cuts mid-battle hitches.',
+      'zh-HK': '全新戰鬥節奏告別單純鎖定鬥快射：開放維港日常飛行完全免費唔扣氣，短衝閃避可斬斷敵方鎖定誘導，氣槽同彈藥都有過熱破綻；浮游砲支援「護衛齊射」同「全 8 枚纏身騷擾」（可被擊破，撞建築物仲會自爆）；預設開啟側身光束盾（可自由開關），有獨立盾血、完美彈反同破盾硬直，繞背命中觸發金色會心一擊，並全面優化預熱與渲染調度減少卡頓。',
+      'zh-TW': '全新戰鬥節奏告別單純鎖定拼射速：開放海港日常飛行完全免耗能，短衝閃避可斬斷敵方鎖定誘導，推進與彈藥皆加入過熱破綻；浮游砲支援「護衛齊射」與「全 8 枚包圍騷擾」（可被擊破，撞上建築物還會自爆）；預設開啟側身光束盾（可自由開關），擁有獨立盾量、精準彈反與破盾硬直，從背後命中觸發金色會心一擊，並大幅優化預熱與渲染排程減少卡頓。',
+      'zh-CN': '全新战斗节奏告别单纯锁定拼射速：开放海港日常飞行完全免耗能，短冲闪避可斩断敌方锁定诱导，推进与弹药均加入过热破绽；浮游炮支持“护卫齐射”与“全 8 枚包围骚扰”（可被击破，撞上建筑物还会自爆）；默认开启侧身光束盾（可自由开关），拥有独立盾量、精准弹反与破盾硬直，从背后命中触发金色会心一击，并大幅优化预热与渲染调度减少卡顿。',
+      ja: 'ロックオン連射だけの展開を刷新。オープンマップの通常飛行はブースト消費ゼロになり、クイックステップで誘導切りが可能に。全8基の遠隔ポッドは「護衛斉射」と「包囲モード」（撃破可能・建物接触で自爆）を切替可能。独立HPを持つシールドはジャストガードとブレイクを実装し、背後攻撃で会心ヒットが発生します。さらに事前ウォームアップ最適化で戦闘中のカクつきも大幅に低減しました。',
+      ko: '단순 록온 연사에서 벗어난 전투 개편: 오픈 맵 일반 비행은 부스트를 소모하지 않으며 퀵 스텝으로 유도를 끊을 수 있습니다. 8기 원격 포드는 호위 일제사격과 포위 교란 모드(격파 가능 · 건물 충돌 시 자폭) 전환을 지원합니다. 독립 내구도 실드에는 저스트 가드와 브레이크가 추가되고, 배면 타격 시 골드 치명타가 발생합니다. 셰이더 사전 준비와 프레임 예산 관리로 전투 중 끊김도 크게 줄였습니다.',
+      th: 'ยกเครื่องจังหวะต่อสู้ไม่ให้มีแค่ล็อกเป้าแลกกระสุน: บินปกติในแมปเปิดไม่เสียพลังงาน พุ่งหลบสั้นตัดล็อกติดตามได้ พอดทั้ง 8 ตัวสลับโหมดยิงประสานกับรุมก่อกวนได้ (ยิงทำลายได้และระเบิดเมื่อชนตึก) โล่มีพลังแยกส่วนพร้อมจัสต์การ์ดและโล่แตก โจมตีด้านหลังติดคริติคอลสีทอง พร้อมระบบเตรียมภาพล่วงหน้าลดอาการกระตุกระหว่างรบ'
+    },
+    highlights: {
+      en: [
+        'Free open-harbour flight + Step-Cut & overheat: PvP fights no longer have infinite boost or rapid free ultimates. Hover and cruise freely for 0 boost, tap Shift to sever enemy lock-on and tracking, and manage boost/weapon overheat windows.',
+        'All 8 remote pods — dual mode & fair counterplay: toggle Follow Fire vs Lock-On Swarm (U on desktop, FL/8× on phone). Swarming pods deal light chip pressure, carry 28 HP so rivals can shoot or slash them down, and explode instantly if they clip a building.',
+        'Independent beam shields, Just Guard & breaks: passive side shield starts ON (toggle anytime with F or mobile button) with 180/260/150 Shield HP. Raise front guard (E) within 0.22s for a zero-damage Just Guard parry (+25 boost), or break enemy shields with beam sabers and paired rails.',
+        'Back-attack crits, high-speed bolts & kill momentum: hits inside the rear 120° arc score golden critical damage (1.35× ranged / 1.45× melee); rifles and rails now travel as visible volumetric bolts while scoped sniping stays instant hitscan. Eliminations siphon HP/shield/boost and 3+ streaks carry a gold bounty.',
+        'Smoother frames on desktop and phone: background shader warmup, frame-budgeted uploads, adaptive harbour reflections, and deferred checkpointing cut mid-battle stalls dramatically with compact mobile shield alignment.'
+      ],
+      'zh-HK': [
+        '免費巡航飛行＋短衝切誘導與過熱：PvP 唔再無限氣或秒滿大招；日常飛行懸停零耗氣，輕按 Shift 可斬斷敵方鎖定追蹤，打空氣槽或連射打空 12 發將觸發短暫過熱破綻。',
+        '全 8 枚浮游砲雙模式＋公平反制：隨時切換「護衛齊射」或「纏身騷擾 8×」（桌面 U／手機 FL 按鈕）。纏身浮游砲屬低傷逼走位騷擾，每枚 28 HP 可被擊破，撞中建築物更會即時自爆。',
+        '獨立光束盾、完美彈反與破盾：側身光束盾預設開啟（F 或手機按鈕隨時開關），擁有 180／260／150 獨立盾血；按 E 舉盾首 0.22 秒擋中觸發 Just Guard 零傷彈反並回氣，軍刀同磁軌砲可加速破盾。',
+        '背擊會心一擊＋高速光束彈＋擊殺回饋：命中敵機背後 120° 觸發金色暴擊（射擊 1.35×／近戰 1.45×）；步槍與磁軌砲改為實體高速光束彈，開鏡狙擊維持零延遲瞬中；擊殺回復部分血盾氣，3 連殺附帶金色懸賞標記。',
+        '桌面與手機流暢度優化：加入背景非同步預熱、每幀上傳預算同水面反射自適應調節，大幅減少戰鬥突然卡頓，並調整手機橫屏盾血條位置免遮機體。'
+      ],
+      'zh-TW': [
+        '免費巡航飛行＋短衝切誘導與過熱：PvP 不再擁有無限推進或快速滿額大招；日常飛行懸停零耗能，輕按 Shift 可斬斷敵方鎖定追蹤，推進歸零或連射清空 12 發會觸發短暫過熱破綻。',
+        '全 8 枚浮游砲雙模式＋公平反制：隨時切換「護衛齊射」或「包圍騷擾 8×」（桌面 U／手機 FL 按鈕）。包圍浮游砲屬於低傷逼走位騷擾，每枚 28 HP 可被擊破，撞上建築物更會立即自爆。',
+        '獨立光束盾、精準彈反與破盾：側身光束盾預設開啟（F 或手機按鈕隨時開關），擁有 180／260／150 獨立盾量；按 E 舉盾前 0.22 秒擋下可觸發零傷彈反並回氣，光束軍刀與磁軌砲可加速破盾。',
+        '背擊會心一擊＋高速光束彈＋擊殺回饋：命中敵機背後 120° 觸發金色暴擊（射擊 1.35×／近戰 1.45×）；步槍與磁軌砲改為可見高速光束彈，開鏡狙擊維持零延遲瞬中；擊殺回復部分血盾與推進，3 連殺帶有金色懸賞標記。',
+        '桌面與手機流暢度優化：加入背景非同步預熱、單幀上傳預算與水面反射自適應調節，大幅減少戰鬥卡頓，並最佳化手機橫向盾量條位置避免遮擋機體。'
+      ],
+      'zh-CN': [
+        '免费巡航飞行＋短冲切诱导与过热：PvP 不再拥有无限推进或快速满额大招；日常飞行悬停零耗能，轻按 Shift 可斩断敌方锁定追踪，推进归零或连射清空 12 发将触发短暂过热破绽。',
+        '全 8 枚浮游炮双模式＋公平反制：随时切换“护卫齐射”或“包围骚扰 8×”（桌面 U／手机 FL 按钮）。包围浮游炮属于低伤逼走位骚扰，每枚 28 HP 可被击破，撞上建筑物更会立即自爆。',
+        '独立光束盾、精准弹反与破盾：侧身光束盾默认开启（F 或手机按钮随时开关），拥有 180／260／150 独立盾量；按 E 举盾前 0.22 秒挡下可触发零伤弹反并回气，光束军刀与磁轨炮可加速破盾。',
+        '背击会心一击＋高速光束弹＋击杀反馈：命中敌机背后 120° 触发金色暴击（射击 1.35×／近战 1.45×）；步枪与磁轨炮改为可见高速光束弹，开镜狙击维持零延迟瞬中；击杀回复部分血盾与推进，3 连杀带有金色悬赏标记。',
+        '桌面与手机流畅度优化：加入后台异步预热、单帧上传预算与水面反射自适应调节，大幅减少战斗卡顿，并优化手机横屏盾量条位置避免遮挡机体。'
+      ],
+      ja: [
+        '通常飛行ゼロ消費＋誘導切り＆オーバーヒート：PvPの無限ブーストを廃止し、通常飛行は消費ゼロに。Shiftのステップでロックと誘導を断ち、ゲージ切れや12発連続発射で隙が生まれます。',
+        '全8基ポッド双モード＆反撃手段：護衛斉射と包囲モード（PCはU／スマホはFL）を切替可能。包囲ポッドは低火力の牽制役で耐久28HP、撃破や建物接触での自爆に対応しています。',
+        '独立シールド・ジャストガード・ブレイク：側面シールドは初期ON（Fまたはスマホボタンで切替）、耐久180/260/150を実装。Eガード開始0.22秒の防御はノーダメージ弾き＋ブースト回復。',
+        '背面クリティカル＆高速実弾化：背後120°への命中で金色クリティカル（射撃1.35×／近接1.45×）。ライフル等は立体高速弾に、スコープ狙撃は即着弾を維持。撃破で回復、3連勝で賞金首マーク。',
+        'PC・モバイル描画安定化：非同期シェーダー準備とフレーム予算制御で戦闘中の瞬間停止を抑制し、横画面スマホのシールド表示位置も整理しました。'
+      ],
+      ko: [
+        '일반 비행 무소모 + 유도 절단 & 과열: PvP 무한 부스트를 제거하고 일반 비행은 부스트 0 소모로 변경. Shift 퀵 스텝으로 유도를 끊고, 에너지/탄창 고갈 시 과열 틈이 발생합니다.',
+        '8기 원격 포드 이중 모드 & 카운터: 호위 일제사격과 포위 교란(PC: U / 모바일: FL)을 전환. 포위 포드는 28HP로 격파 가능하며 건물에 부딪히면 즉시 자폭합니다.',
+        '독립 빔 실드·저스트 가드·브레이크: 측면 패시브 실드는 기본 ON(F 또는 모바일 버튼 토글, 내구도 180/260/150). E 가드 직후 0.22초 방어 시 피해 0 + 부스트 +25 회복.',
+        '배면 치명타 & 고속 탄도 & 킬 회복: 후방 120° 명중 시 골드 치명타(원거리 1.35× / 근접 1.45×). 라이플 등은 입체 고속탄으로, 스코프 저격은 즉발 유지. 처치 시 일부 회복 및 3연속 처치 현상금.',
+        'PC·모바일 프레임 최적화: 백그라운드 사전 준비와 업로드 예산 관리로 전투 중 멈춤을 줄이고 가로형 모바일 실드 바 위치를 깔끔하게 정렬했습니다.'
+      ],
+      th: [
+        'บินฟรีในแมปเปิด + พุ่งตัดล็อก & โอเวอร์ฮีต: ยกเลิกพลังงานไม่จำกัดใน PvP บินปกติไม่เสียเกจ แตะ Shift เพื่อตัดล็อกศัตรู และบริหารจังหวะโอเวอร์ฮีตของเกจและอาวุธ',
+        'พอดครบ 8 ตัว 2 โหมด + โต้กลับได้: สลับโหมดยิงประสานกับรุมก่อกวน (คอม U / มือถือ FL) พอดมีพลัง 28 HP ยิงทำลายได้และระเบิดทันทีเมื่อชนตึก',
+        'โล่แยกส่วน จัสต์การ์ด & โล่แตก: โล่ข้างเปิดเป็นค่าเริ่มต้น (สลับด้วย F หรือปุ่มมือถือ) พลังโล่ 180/260/150 กด E กันทันใน 0.22 วิไม่เสียเลือดพร้อมคืนเกจ 25',
+        'คริติคอลด้านหลัง & กระสุนความเร็วสูง: ยิงเข้าด้านหลัง 120° ติดคริติคอลสีทอง (ยิง 1.35× / ประชิด 1.45×) ไรเฟิลเป็นกระสุน 3D พุ่งเร็ว ส่วนสโคปสไนเปอร์ยิงโดนทันทีเหมือนเดิม ฆ่าแล้วฟื้นพลังเล็กน้อย',
+        'ลื่นขึ้นทั้งคอมและมือถือ: ระบบเตรียมภาพพื้นหลังและคุมงบต่อเฟรมช่วยลดอาการกระตุก พร้อมจัดวางแถบโล่บนมือถือแนวนอนไม่ให้บังหุ่น'
+      ]
+    },
+    tip: {
+      en: { keys: ['Shift', 'E', 'F', 'U'], text: 'Tap Shift to break enemy locks, press E right before a hit for a Just Guard parry, toggle your side shield with F, and press U to flip all 8 remote pods between Follow and Swarm.' },
+      'zh-HK': { keys: ['Shift', 'E', 'F', 'U'], text: '輕按 Shift 切斷鎖定追蹤，受擊前 0.22 秒按 E 完美彈反，F 開關光束盾，U 切換全 8 枚浮游砲「護衛／纏身」。' },
+      'zh-TW': { keys: ['Shift', 'E', 'F', 'U'], text: '輕按 Shift 切斷鎖定追蹤，受擊前 0.22 秒按 E 精準彈反，F 開關光束盾，U 切換全 8 枚浮游砲「護衛／包圍」。' },
+      'zh-CN': { keys: ['Shift', 'E', 'F', 'U'], text: '轻按 Shift 切断锁定追踪，受击前 0.22 秒按 E 精准弹反，F 开关光束盾，U 切换全 8 枚浮游炮“护卫／包围”。' },
+      ja: { keys: ['Shift', 'E', 'F', 'U'], text: 'Shiftで誘導切り、Eでジャストガード、Fで側面シールド切替、Uで全8基ポッドのモード切替！' },
+      ko: { keys: ['Shift', 'E', 'F', 'U'], text: 'Shift로 유도 절단, E로 저스트 가드, F로 패시브 실드 토글, U로 8기 포드 모드를 전환하세요!' },
+      th: { keys: ['Shift', 'E', 'F', 'U'], text: 'แตะ Shift ตัดล็อก, กด E จัสต์การ์ด, F เปิด/ปิดโล่ข้าง และ U สลับโหมดพอดทั้ง 8 ตัว!' }
+    }
+  },
+  {
+    id: '2026-12-21-canon-shield-mobile-zoom-cockpit',
+    version: 'v1.18',
+    date: '2026-12-21',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: 'Aligned 1P/3P Twin Beam Shields, Touch Sniper Zoom Bar & Guided Cockpit Switch',

@@ -362,10 +362,12 @@ test('100-seat PvP spawns do not repeat a 10-slot ring and combat credit works a
   inputs[99] = { fire: true, lock: true, weapon: 2, yaw: 0, pitch: 0 }
   step(s, inputs, 1 / 60)
   assert.equal(shooter.target, 64)
+  inputs[99] = { fire: false, lock: true, weapon: 2, yaw: 0, pitch: 0 }
+  step(s, inputs, 8 / 60)
   assert.equal(victim.hp, 0)
   assert.equal(shooter.kills, 1)
   assert.equal(victim.deaths, 1)
-  assert.equal(victim.respawn, 3.5)
+  assert.ok(victim.respawn > 3.2 && victim.respawn <= 3.5)
   assert.ok(s.events.some(e => e.type === 'kill' && e.id === 99 && e.target === 64))
   // Respawn after 3.5s restores protection and keeps team=64.
   step(s, [], 3.6)

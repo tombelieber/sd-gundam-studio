@@ -132,6 +132,9 @@ export function cues(mix) {
       sound(impact(strike), gain, .061, direction, pitch, 'contact', 'contact', delay)
       if (!shielded && strike.weapon === 5 && (strike.crit || (strike.amount ?? 0) >= 280)) {
         sound('sniperCrit', .58, .08, direction * .5, drift(.018), 'contact', 'sniperCrit', 0)
+      } else if (!shielded && (strike.backCrit || strike.crit)) {
+        // Layered metallic crit "dink" (zero extra bank bytes) for Back-Attack / Crit hits.
+        sound('sniperCrit', .52, .055, direction * .45, 1.15 * drift(.022), 'contact', 'backCrit', 0)
       }
     }
     if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', 0)
@@ -155,7 +158,11 @@ export function cues(mix) {
     if (!event) return
     const {pan} = hearing(state.players[event.id] ?? event, me, camera)
     const force = Math.min(1, (event.amount ?? 40) / 120)
-    if (event.blocked) {
+    if (event.blocked === 2 || event.justGuard) {
+      const p = guardSide(me.guard) || pan * .4
+      sound('deflect', .44, .09, p, 1.18 * drift(.018), 'pilot', 'justGuard-deflect')
+      sound('scopeReady', .48, .09, p * .5, 1.19 * drift(.014), 'ui', 'justGuard-bell')
+    } else if (event.blocked) {
       const repeated = now < (due.get('deflect') ?? -1) + .23
       const barrier = !me.guard && me.shield > 0
       const pitch = (barrier ? .82 : .88) * drift(.06)
@@ -206,6 +213,45 @@ export function cues(mix) {
       const volume = (own ? .15 + gain * .28 : gain * .31) * (event.blocked ? .68 : 1)
       sound(name, volume, event.blocked ? .11 : .24, pan, drift(.08),
         own ? 'pilot' : 'field', (own ? 'pilot-' : 'field-') + name, Math.min(.12, .002 * distance))
+      return
+    }
+    if (type === 'justGuard') {
+      if (id === me.id || target === me.id) {
+        const p = guardSide(me.guard)
+        sound('deflect', .44, .09, p, 1.18 * drift(.018), 'pilot', 'justGuard-deflect')
+        sound('scopeReady', .48, .09, p * .5, 1.19 * drift(.014), 'ui', 'justGuard-bell')
+      }
+      return
+    }
+    if (type === 'shieldBreak' || type === 'guardBreak') {
+      const {gain, pan} = hearing(state.players[target ?? id] ?? event, me, camera)
+      const localBreak = id === me.id || target === me.id
+      const vol = localBreak ? .52 : Math.max(.16, gain * .44)
+      sound('rupture', vol, .16, pan * .7, 1.12 * drift(.03), localBreak ? 'pilot' : 'field', 'shieldBreak-' + (target ?? id))
+      sound('chip', vol * .85, .16, pan * .7, 1.38 * drift(.04), localBreak ? 'pilot' : 'field', 'shieldBreak-shard-' + (target ?? id), .012)
+      return
+    }
+    if (type === 'evade' || type === 'stepCut') {
+      if (id === me.id || target === me.id) {
+        sound('inertial', .42, .14, 0, 1.24 * drift(.04), 'pilot', 'justEvade-whoosh')
+        sound('scopeZoom', .30, .14, 0, 1.35 * drift(.03), 'ui', 'justEvade-snap')
+      }
+      return
+    }
+    if (type === 'podFire') {
+      const {gain, pan, distance} = hearing(event, me, camera)
+      if (distance <= 90) {
+        sound('remoteGun', id === me.id ? .22 : Math.max(.06, gain * .18), .08, pan * .85, drift(.08), id === me.id ? 'pilot' : 'field', 'podFire-' + (event.hand ?? id))
+      }
+      return
+    }
+    if (type === 'podBreak' || type === 'podExplode' || type === 'podDestroy') {
+      const {gain, pan, distance} = hearing(event, me, camera)
+      if (id === me.id || distance <= 120) {
+        const vol = id === me.id ? .38 : Math.max(.12, gain * .38)
+        sound('chip', vol, .08, pan * .8, 1.48 * drift(.05), id === me.id ? 'contact' : 'field', 'podBreak-' + (event.podId ?? id))
+        sound('scopeOut', vol * .65, .08, pan * .8, .72 * drift(.04), id === me.id ? 'contact' : 'field', 'podBreak-pop-' + (event.podId ?? id))
+      }
       return
     }
     if (type === 'kill') {
@@ -288,6 +334,12 @@ export function cues(mix) {
         const near = hearing(closest, me, camera)
         sound('flyby', .27 - near.distance * .032, .22, near.pan, drift(.09), 'pilot')
       }
+    }
+    if (type === 'burst' && state.players[id]?.team !== me.team) {
+      // Global telegraph warning whenever an enemy activates Full Burst (Weapon 4).
+      const {pan} = hearing(state.players[id] ?? event, me, camera)
+      sound('overtime', .28, 1.8, pan * .55, 1.28, 'ui', 'burstAlert-a')
+      sound('charged', .22, 1.8, pan * .55, .92, 'ui', 'burstAlert-b', .08)
     }
     const {pan, gain: baseGain, distance} = hearing(origin, me, camera)
     const sniperShot = type === 'shot' && event.weapon === 5 && (event.scoped || event.hand === 3)

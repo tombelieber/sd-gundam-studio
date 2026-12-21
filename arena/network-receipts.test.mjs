@@ -58,7 +58,7 @@ test('rapid aim coalescing with a release ACK measures the original fire edge on
 })
 
 test('every committed windup retains its trigger after a swap while cancelled weapons stay silent', () => {
-  for (const [weapon,ticks,type] of [[1,3,'slash'],[5,6,'shot'],[6,3,'missile'],[7,3,'shot'],[8,9,'shot']]) {
+  for (const [weapon,ticks,type] of [[1,3,'slash'],[5,6,'shot'],[6,3,'dragoon'],[7,3,'shot'],[8,9,'shot']]) {
     const link=pilot()
     link.send({weapon,fire:true})
     link.send({weapon:10},1)
@@ -96,7 +96,7 @@ test('single-arm counter shots associate with the actual hand, held repeat has n
   link.send(fire)
   link.advance()
   link.send(fire,110)
-  const repeated=link.advance(8)
+  const repeated=link.advance(10)
   assert(repeated.events.some(e=>e.type==='shot'))
   assert.equal(repeated.marks,undefined)
   assert.equal(repeated.duration,33)

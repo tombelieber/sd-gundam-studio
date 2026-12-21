@@ -201,7 +201,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const demolition=demolitionEffects(scene,districts.released),damage=ruins(scene,city.uniforms)
   const rubble=rubbleMoundsMesh(scene,city.uniforms)
   const track=tour(scene)
-  const hull=deck(scene,renderer,pavement,undefined,pacer)
+  const hull=deck(scene,renderer,pavement,undefined,pacer,{coarseMobile})
   const cargo=cover(scene),ocean=water(scene,renderer,pacer,{coarseMobile}),spray=wakes(scene)
   const all=[...building,damage,rubble,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
@@ -289,7 +289,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(slot&&slot!==actor)slot.passiveShield=passiveMask
     }
     renderer.info.reset()
-    pacer.beginFrame(dt*1000)
+    pacer.beginFrame(sampleMs)
     clock+=dt
     let hide=false
     const isFreeCam=Boolean(!menu&&cameraOverride?.freeCam)
@@ -428,7 +428,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     if(coarseMobile||lowGpu){
-      await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?2:3,isLost})
+      await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
     }else{
       pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
     }
@@ -527,7 +527,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     optics.recover?.()
     renderer.renderLists?.dispose?.()
   }
-  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
+  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get cockpit(){return flight.cockpit},toggle:flight.toggle,

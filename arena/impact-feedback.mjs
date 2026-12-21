@@ -2,11 +2,20 @@ import { arsenal } from './arsenal.mjs'
 import { normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'
 
-const time = { attack: .16, rise: .018, hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48 }
+const time = { attack: .16, rise: .018, hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48, callout: 1.15, lockBreak: .38, punch: .038 }
 const clamp = x => Math.max(0, Math.min(x, 1))
 const attackKick = weapon => weapon >= 4 && weapon <= 8 ? 8 : 4
-const light = '#f8ffff', dark = '#03131dee', red = '#ff5540', amber = '#ffca4e', cyan = '#70edff'
+const light = '#f8ffff', dark = '#03131dee', red = '#ff5540', amber = '#ffca4e', cyan = '#70edff', gold = '#ffd464'
 const tau = Math.PI * 2
+
+const CALLOUT_TEXT = {
+  evade: ['JUST EVADE', '極限迴避', cyan],
+  justGuard: ['JUST GUARD', '精準格擋', gold],
+  guardBreak: ['GUARD BREAK', '破盾暈眩', red],
+  backCrit: ['BACK CRIT', '會心一擊', gold],
+  stagger: ['STAGGER', '硬直震撼', amber],
+  aceBounty: ['ACE BOUNTY', '王牌懸賞', '#ffe072']
+}
 
 // Smooth rapid-fire reticle kick and C2 recovery within the authoritative 160 ms beat.
 export function reticleBloom(attack, t, reduced) {
@@ -27,14 +36,25 @@ export function reticleBloom(attack, t, reduced) {
 // Read confirmed simulation events only. A ray, a wind-up or a predicted shot
 // is never a hit. Refresh one damage total per target during a short salvo.
 export function feedback() {
-  const incoming = new Map(), numbers = new Map(), kills = []
-  let attack, impact, prime
+  const incoming = new Map(), numbers = new Map(), kills = [], callouts = []
+  let attack, impact, prime, lockBrokenAt = -Infinity, punchAt = -Infinity
+
+  function pushCallout(kind, t) {
+    if (!CALLOUT_TEXT[kind]) return
+    const existing = callouts.find(c => c.kind === kind && t - c.t < .35)
+    if (existing) { existing.t = t; return }
+    callouts.unshift({ kind, t })
+    if (callouts.length > 3) callouts.pop()
+  }
 
   function reset() {
     incoming.clear()
     numbers.clear()
     kills.length = 0
+    callouts.length = 0
     attack = impact = prime = null
+    lockBrokenAt = -Infinity
+    punchAt = -Infinity
   }
 
   function update(players, me, events, t) {
@@ -42,9 +62,39 @@ export function feedback() {
     if (!me.hp) return
     for (const e of events) {
       const source = players[e.id]
-      if (e.type === 'hit' && e.target === me.id && source && e.amount > 0) {
+      if (e.type === 'evade' || e.type === 'stepCut') {
+        if (e.id === me.id || e.target === me.id) {
+          pushCallout('evade', t)
+        }
+        if (e.id === me.target && e.id !== me.id) {
+          lockBrokenAt = t
+        }
+      }
+      if (e.type === 'justGuard' && (e.id === me.id || e.target === me.id)) {
+        pushCallout('justGuard', t)
+        punchAt = t
+      }
+      if (e.type === 'stagger' && e.id === me.id) {
+        pushCallout('stagger', t)
+      }
+      if (e.type === 'bounty' && e.id === me.id) {
+        pushCallout('aceBounty', t)
+        punchAt = t
+      }
+      if (e.type === 'shieldBreak' || e.type === 'guardBreak') {
+        if (e.id === me.id || e.target === me.id) {
+          pushCallout('guardBreak', t)
+          punchAt = t
+        }
+      }
+      if (e.type === 'hit' && e.target === me.id && source && (e.amount > 0 || e.blocked === 2 || e.justGuard)) {
         const angle = Math.atan2(source.x - me.x, me.z - source.z)
-        incoming.set(e.id, { angle, t, amount: e.amount, blocked: !!e.blocked })
+        const justG = e.blocked === 2 || !!e.justGuard
+        incoming.set(e.id, { angle, t, amount: e.amount, blocked: !!e.blocked, justGuard: justG })
+        if (justG) {
+          pushCallout('justGuard', t)
+          punchAt = t
+        }
       }
       if (e.id !== me.id) continue
       if (e.type === 'prime' && arsenal[e.weapon]?.windup) {
@@ -68,23 +118,40 @@ export function feedback() {
         const previous = numbers.get(key)
         const accumulate = previous && t - previous.t <= .46 && previous.type === e.type &&
           !!e.blocked === !!previous.blocked && t - previous.start < 1.15
+        const isBackCrit = Boolean(e.backCrit && !e.blocked)
         const number = { ...e, t, start: accumulate ? previous.start : t,
-          crit: Boolean(e.crit || (accumulate && previous.crit)),
+          crit: Boolean(e.crit || isBackCrit || (accumulate && previous.crit)),
+          backCrit: Boolean(isBackCrit || (accumulate && previous.backCrit)),
           amount: e.amount + (accumulate ? previous.amount : 0),
           count: accumulate ? previous.count + 1 : 1 }
         numbers.set(key, number)
+        if (e.type === 'hit' && !e.blocked) {
+          if (isBackCrit) {
+            pushCallout('backCrit', t)
+            punchAt = t
+          }
+          if (e.stagger) pushCallout('stagger', t)
+          if (e.shieldBreak) {
+            pushCallout('guardBreak', t)
+            punchAt = t
+          }
+        }
         // Hold the initial lethal strike across adjacent network snapshots.
         // Later hits still register above their own contact immediately.
         const lethal = impact?.kill && t - impact.t < .145
         if (e.type === 'hit' && !lethal && (!impact || impact.t !== t ||
           (!e.blocked && impact.blocked) || (!!e.blocked === impact.blocked && (e.crit && !impact.crit || e.amount > impact.amount)))) {
-          impact = { t, blocked: !!e.blocked, crit: Boolean(e.crit), amount: e.amount, finisher: e.combo === 3 }
+          impact = { t, blocked: !!e.blocked, crit: Boolean(e.crit || isBackCrit), backCrit: isBackCrit, amount: e.amount, finisher: e.combo === 3 }
         }
       }
       if (e.type === 'kill') {
         impact = { t, kill: true }
+        punchAt = t
+        const victim = players[e.target]
+        const isAce = Boolean(e.bounty || e.ace || victim?.ace || victim?.bounty || (victim?.streak ?? 0) >= 3)
+        if (isAce) pushCallout('aceBounty', t)
         const chain = kills[0] && t - kills[0].t < time.kill ? kills[0].chain + 1 : 1
-        kills.unshift({ t, chain, name: players[e.target]?.name || '' })
+        kills.unshift({ t, chain, name: victim?.name || '', ace: isAce })
         if (kills.length > 3) kills.pop()
       }
     }
@@ -94,10 +161,15 @@ export function feedback() {
     for (const [id, row] of incoming) if (t - row.t >= time.direction) incoming.delete(id)
     for (const [id, row] of numbers) if (t - row.t >= time.number) numbers.delete(id)
     while (kills.length && t - kills.at(-1).t >= time.kill) kills.pop()
+    while (callouts.length && t - callouts.at(-1).t >= time.callout) callouts.pop()
   }
 
-  return { update, reset, incoming, numbers, kills, get attack() { return attack },
-    get impact() { return impact }, get prime() { return prime } }
+  return { update, reset, incoming, numbers, kills, callouts,
+    get attack() { return attack },
+    get impact() { return impact },
+    get prime() { return prime },
+    get lockBrokenAt() { return lockBrokenAt },
+    get punchAt() { return punchAt } }
 }
 
 function stroke(g, color, width) {
@@ -232,9 +304,10 @@ export function damageNumber(g, row, x, y, t, reduced) {
     g.font = '800 10.5px Drive, system-ui, sans-serif'
     g.lineWidth = 2.8
     g.strokeStyle = dark
-    g.fillStyle = '#ff6b6b'
-    g.strokeText('CRIT', 0, -size * 0.68)
-    g.fillText('CRIT', 0, -size * 0.68)
+    g.fillStyle = row.backCrit ? '#ffd166' : '#ff6b6b'
+    const tagText = row.backCrit ? 'BACK' : 'CRIT'
+    g.strokeText(tagText, 0, -size * 0.68)
+    g.fillText(tagText, 0, -size * 0.68)
   }
   g.font = 'italic 900 ' + size + 'px Drive, sans-serif'
   g.lineWidth = 3.8
@@ -304,4 +377,54 @@ export function killConfirm(g, kills, y, t, zh, reduced) {
   g.fillStyle = light
   g.fillText(name, left + 48 + count, top + .5, 130)
   g.restore()
+}
+
+export function drawCallouts(g, callouts, y, t, lang, reduced) {
+  if (!callouts?.length) return
+  const code = typeof lang === 'string' ? (normalizeLocale(lang) || 'en') : (lang ? 'zh-HK' : 'en')
+  const { kind, t: start } = callouts[0]
+  const spec = CALLOUT_TEXT[kind]
+  if (!spec) return
+  const age = t - start
+  if (age < 0 || age >= time.callout) return
+  const fadeIn = reduced ? 1 : clamp(age / 0.08)
+  const fadeOut = clamp((time.callout - age) / 0.28)
+  const alpha = Math.min(fadeIn, fadeOut)
+  if (alpha <= 0.01) return
+  const slide = reduced ? 0 : (1 - fadeIn) * 6
+  const [en, zhText, color] = spec
+  const label = translate(en, zhText, code)
+  g.save()
+  g.globalAlpha = alpha
+  g.translate(0, y - slide)
+  g.font = 'italic 900 13.5px Drive, "PingFang HK", sans-serif'
+  const w = Math.max(108, (g.measureText?.(label)?.width ?? label.length * 8) + 34)
+  const half = w / 2
+  const scrim = g.createLinearGradient(-half, 0, half, 0)
+  scrim.addColorStop(0, 'rgba(6,16,26,0)')
+  scrim.addColorStop(0.24, 'rgba(6,18,30,0.52)')
+  scrim.addColorStop(0.76, 'rgba(6,18,30,0.52)')
+  scrim.addColorStop(1, 'rgba(6,16,26,0)')
+  g.fillStyle = scrim
+  g.fillRect(-half, -12, w, 24)
+  const lineGrad = g.createLinearGradient(-half * 0.7, 0, half * 0.7, 0)
+  lineGrad.addColorStop(0, 'rgba(255,255,255,0)')
+  lineGrad.addColorStop(0.5, color)
+  lineGrad.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = lineGrad
+  g.fillRect(-half * 0.7, 11, w * 0.7, 1.4)
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.shadowColor = 'rgba(2,10,20,0.85)'
+  g.shadowBlur = 6
+  g.fillStyle = color
+  g.fillText(label, 0, 0, w - 16)
+  g.restore()
+}
+
+export function punchScale(punchAt, t, reduced) {
+  if (reduced || !Number.isFinite(punchAt)) return 1
+  const age = t - punchAt
+  if (age < 0 || age >= time.punch) return 1
+  return 1 + 0.08 * Math.sin((1 - age / time.punch) * Math.PI * 0.5)
 }

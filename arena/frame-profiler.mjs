@@ -202,6 +202,9 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   let lastFreezeCheckpointAt = -Infinity
   let observer = null
   let previousUncleanSession = null
+  let wasHidden = !!host?.document?.hidden
+  let pendingCp = false, pendingCpActive = false, pendingCpClean = false, pendingCpReason = 'freeze', pendingCpNow = 0
+  let cpHandle = null, cpHandleType = ''
 
   if (store) {
     try {
@@ -235,10 +238,8 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     return { bestCode, bestArg }
   }
 
-  function checkpoint(active, cleanExit, reason, nowMs = perfNow()) {
+  function writeCheckpointNow(active, cleanExit, reason, nowMs = perfNow()) {
     if (!store) return
-    if (reason === 'freeze' && nowMs - lastFreezeCheckpointAt < CHECKPOINT_GAP_MS) return
-    if (reason === 'freeze') lastFreezeCheckpointAt = nowMs
     const { heapMb, deviceMemoryGb } = readMemory(host)
     const { bestCode, bestArg } = latestEventSince(nowMs - 60000)
     const worst = []
@@ -277,6 +278,69 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     try { store.setItem(STORAGE_KEY, JSON.stringify(payload)) } catch {}
   }
 
+  function cancelPendingCheckpoint() {
+    if (cpHandle !== null) {
+      if (cpHandleType === 'idle' && typeof host?.cancelIdleCallback === 'function') {
+        host.cancelIdleCallback(cpHandle)
+      } else if (cpHandleType === 'timeout' && typeof host?.clearTimeout === 'function') {
+        host.clearTimeout(cpHandle)
+      }
+      cpHandle = null
+      cpHandleType = ''
+    }
+    pendingCp = false
+  }
+
+  function flushCheckpoint() {
+    if (cpHandle !== null) {
+      if (cpHandleType === 'idle' && typeof host?.cancelIdleCallback === 'function') {
+        host.cancelIdleCallback(cpHandle)
+      } else if (cpHandleType === 'timeout' && typeof host?.clearTimeout === 'function') {
+        host.clearTimeout(cpHandle)
+      }
+      cpHandle = null
+      cpHandleType = ''
+    }
+    if (!pendingCp) return false
+    pendingCp = false
+    writeCheckpointNow(pendingCpActive, pendingCpClean, pendingCpReason, pendingCpNow)
+    return true
+  }
+
+  function scheduleCheckpoint(active, cleanExit, reason, nowMs = perfNow()) {
+    if (!store) return
+    pendingCp = true
+    pendingCpActive = !!active
+    pendingCpClean = !!cleanExit
+    pendingCpReason = reason
+    pendingCpNow = nowMs
+    if (cpHandle !== null) return
+    if (typeof host?.requestIdleCallback === 'function') {
+      cpHandleType = 'idle'
+      cpHandle = host.requestIdleCallback(() => { cpHandle = null; cpHandleType = ''; flushCheckpoint() }, { timeout: 1500 })
+    } else if (typeof host?.setTimeout === 'function') {
+      cpHandleType = 'timeout'
+      const id = host.setTimeout(() => { cpHandle = null; cpHandleType = ''; flushCheckpoint() }, 0)
+      id?.unref?.()
+      cpHandle = id
+    }
+  }
+
+  // Defer hot-path freeze writes off endFrame() so synchronous localStorage I/O
+  // never chains into another stall on mobile storage. Sync fallback runs on
+  // flushCheckpoint() (pagehide), clean endSession, and noteContextLost.
+  function checkpoint(active, cleanExit, reason, nowMs = perfNow(), immediate = false) {
+    if (!store) return
+    if (reason === 'freeze' && nowMs - lastFreezeCheckpointAt < CHECKPOINT_GAP_MS) return
+    if (reason === 'freeze') lastFreezeCheckpointAt = nowMs
+    if (immediate) {
+      cancelPendingCheckpoint()
+      writeCheckpointNow(active, cleanExit, reason, nowMs)
+      return
+    }
+    scheduleCheckpoint(active, cleanExit, reason, nowMs)
+  }
+
   function resetGap() {
     prevStart = 0
     prevEnd = 0
@@ -296,14 +360,14 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     if (!sessionActive && clean) return
     sessionActive = false
     resetGap()
-    checkpoint(false, !!clean, reason)
+    checkpoint(false, !!clean, reason, perfNow(), true)
   }
 
   function noteContextLost() {
     noteEvent(8, 0)
     if (sessionActive) {
       sessionActive = false
-      checkpoint(true, false, 'contextlost')
+      checkpoint(true, false, 'contextlost', perfNow(), true)
     }
   }
 
@@ -313,6 +377,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   }
 
   function reset() {
+    cancelPendingCheckpoint()
     ringCursor = ringCount = recentCursor = recentCount = worstCount = 0
     totalFrames = hitches33 = hitches50 = freezes120 = freezes250 = maxMs = 0
     resetInterval()
@@ -331,6 +396,17 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
 
   function beginFrame(now, modeCode = 0, quality = 2) {
     const t = Number.isFinite(now) ? now : perfNow()
+    const hidden = !!host?.document?.hidden
+    if (hidden) {
+      wasHidden = true
+      inFrame = false
+      resetGap()
+      return
+    }
+    if (wasHidden) {
+      wasHidden = false
+      resetGap()
+    }
     frameStart = t
     phaseStart = t
     frameMode = Number.isInteger(modeCode) ? modeCode : 0
@@ -567,6 +643,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     startSession,
     endSession,
     noteContextLost,
+    flushCheckpoint,
     resetGap,
     reset,
     installObservers,
@@ -574,6 +651,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     intervalStats,
     commitInterval: resetInterval,
     dispose() {
+      cancelPendingCheckpoint()
       observer?.disconnect?.()
       observer = null
     },

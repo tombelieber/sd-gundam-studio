@@ -52,13 +52,16 @@ function charged(t, p, brain, linedUp, distance) {
   }
   const fire = t >= fireAt && linedUp
   if (fire) plan.committed = plan.manualUntil = t + spec.windup + .04
-  return { weapon: plan.weapon, fire, lock: false, guard: 0 }
+  return {
+    weapon: plan.weapon, fire, lock: false, guard: 0,
+    ...(plan.weapon === 6 && { dragoonMode: p.id % 2 === 1 ? 1 : 0 })
+  }
 }
 
 export function engage(t, p, brain, shot, linedUp, distance) {
   const plan = brain.tactics
   const support = shot === 3 && p.role !== 0
-  if (support || brain.covered || !brain.focus || p.boost < 8) plan.guard = 0
+  if (support || brain.covered || !brain.focus || p.boost < 8 || p.shieldBroken || p.boostOverheated) plan.guard = 0
   if (plan.guard && t >= plan.raiseAt && t < plan.lowerAt && t >= plan.committed && linedUp) {
     plan.windup = null
     const single = plan.guard !== 3

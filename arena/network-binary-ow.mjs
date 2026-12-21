@@ -1,4 +1,5 @@
 import { damageBytes, damagePairs as pairCount, mergeDamage, readDamage, writeDamage } from './network-damage.mjs'
+import { applyC2Trailer, computeC2Trailer, locateC2Trailer, writeC2Trailer } from './network-binary.mjs'
 
 export const BINARY_OW_MAGIC = 0x53474634 // 'SGF4'
 
@@ -97,6 +98,15 @@ export function encodeOpenWorldFrame({
     }
   }
   size += damageBytes(damagePatch)
+  let c2Filter = null
+  if (slices.length) {
+    const includedIds = new Set()
+    for (let i = 0; i < slices.length; i++) includedIds.add(slices[i][0])
+    const obsPlayer = state.players[slices[0][0]]
+    c2Filter = { includedIds, origin: obsPlayer ? { x: obsPlayer.x, y: obsPlayer.y, z: obsPlayer.z } : null, maxRange: 120, maxProj: 10, maxPods: 16 }
+  }
+  const c2 = computeC2Trailer(state.players, events, state.projectiles, state.dragoonPods, c2Filter)
+  size += c2.size
 
   const buf = new ArrayBuffer(size)
   const bytes = new Uint8Array(buf)
@@ -150,6 +160,7 @@ export function encodeOpenWorldFrame({
   }
 
   if (damagePatch) off = writeDamage(v,off,damagePatch)
+  if (c2.size) off = writeC2Trailer(v, off, c2)
   return bytes.subarray(0, off)
 }
 
@@ -277,7 +288,10 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
     events[i] = ev
   }
 
-  const changes = readDamage(v,off,damagePairs)
+  const c2Span = locateC2Trailer(v, off)
+  const dmgView = c2Span ? new DataView(buf, start, c2Span.start) : v
+  const changes = readDamage(dmgView, off, damagePairs)
+  const c2Data = applyC2Trailer(v, c2Span, players, events)
 
   const baseDamage = fullSync ? [] : (previousDamage ?? [])
   return {
@@ -288,6 +302,8 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
     activeCount,
     damageChunks: mergeDamage(baseDamage, changes, true),
     players,
-    events
+    events,
+    ...(c2Data.projectiles.length && { projectiles: c2Data.projectiles }),
+    ...(c2Data.dragoonPods.length && { dragoonPods: c2Data.dragoonPods })
   }
 }

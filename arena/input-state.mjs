@@ -9,7 +9,7 @@ const keys = {
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
   ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyB: 'lens',
   KeyE: 'guard', KeyF: 'shield', KeyG: 'cover', KeyX: 'stow', KeyZ: 'console',
-  Enter: 'chat', NumpadEnter: 'chat'
+  KeyU: 'dragoon', Enter: 'chat', NumpadEnter: 'chat'
 }
 for (let n = 0; n <= 9; n++) keys['Digit' + n] = keys['Numpad' + n] = n || 10
 const padActions = ['jump', 'dive', null, 'cycle', 'boost', 'next', 'lock', 'fire',
@@ -51,10 +51,10 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onDragoon, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set(), comms = new Set()
   const selected = [2, 5, 9]
-  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = false, chatOpen = false, scoreInteractive = false
+  let bank = 0, lastBank = 0, last = 1, cover = 3, stow = false, shieldOn = true, dragoonMode = 0, chatOpen = false, scoreInteractive = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
   let touchX = 0, touchZ = 0, dash = null
@@ -75,7 +75,9 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
   function reset() {
     clearHeld()
     lastPad = null
-    padX = chord = stow = shieldOn = chatOpen = scoreInteractive = false
+    padX = chord = stow = chatOpen = scoreInteractive = false
+    shieldOn = true
+    dragoonMode = 0
   }
   reset()
 
@@ -126,6 +128,13 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       if (name === 'shield') {
         shieldOn = !shieldOn
         onShield?.(shieldOn ? cover : 0)
+        emit(eventAt)
+        return
+      }
+      if (name === 'dragoon') {
+        dragoonMode = dragoonMode ? 0 : 1
+        onDragoon?.(dragoonMode)
+        emit(eventAt)
         return
       }
       if (name === 'cover') {
@@ -268,6 +277,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     return {
       ping: live ? ping : triggers.ping.read(dt), mx: clamp(mx), mz: clamp(mz), yaw, pitch, weapon: selected[bank],
       boost, lock: !!locks.size, fire, guard, stow: stow && !guard && !fire,
+      passiveShield: shieldOn, dragoonMode,
       jump: live ? triggers.jump.held : triggers.jump.read(dt),
       dive: live ? triggers.dive.held : triggers.dive.read(dt)
     }
@@ -297,6 +307,9 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     get bank() { return bank },
     get cover() { return cover },
     get passiveShield() { return shieldOn ? cover : 0 },
+    get passiveShieldEnabled() { return shieldOn },
+    get dragoonMode() { return dragoonMode },
+    set dragoonMode(v) { dragoonMode = v ? 1 : 0 },
     get controlDown() { return pressed.has('ControlLeft') || pressed.has('ControlRight') },
     get lockHeld() { return !!locks.size },
     get scoreHeld() { return !!scoring.size },

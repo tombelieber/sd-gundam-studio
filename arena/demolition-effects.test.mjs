@@ -24,6 +24,11 @@ function setup(){
       state.events=[]
       step(state,[{weapon,fire:true,yaw}])
     }
+    // High-speed 3D projectiles take 1-4 ticks to reach the facade after discharge.
+    for(let k=0;k<8&&!state.events.some(e=>e.type==='fracture');k++){
+      state.events=[]
+      step(state,[{weapon,fire:false,yaw}])
+    }
     return state.events
   }
   function update(events=[],frames=1,reduced=false){

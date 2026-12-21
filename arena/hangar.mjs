@@ -157,7 +157,7 @@ export function hangar(options,paths,actions,analytics){
     el('unit').textContent=t('Strike Freedom','突擊自由高達')
     const skills=t(['Tracking missiles','Barrier field','Repair pulse'],['追蹤彈齊射','範圍護盾','修復脈衝'])
     const hints=t(['Chase targets','Protect allies','Heal allies'],['追擊敵機','保護隊友','修復隊友'])
-    el('kit').innerHTML='<strong>'+[420,560,390][role]+' HP</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
+    el('kit').innerHTML='<strong>'+[450,550,400][role]+' HP · '+[180,260,150][role]+' SHD</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
     const pilot=account.current()
     const signedIn=Boolean(pilot&&!pilot.guest)
     el('pilotName').textContent=pilot

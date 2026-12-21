@@ -101,7 +101,8 @@ test('a pursuing striker banks over city roofs and can miss a stationary pilot',
     previous = angle
   }
   const shots = s.events.filter(e => e.type === 'shot' && e.id === p.id)
+  const hits = s.events.filter(e => e.type === 'hit' && e.id === p.id)
   assert.ok(arc > .5)
-  assert.ok(shots.some(e => e.target === q.id))
+  assert.ok(hits.some(e => e.target === q.id))
   assert.ok(shots.some(e => e.target === -1))
 })
