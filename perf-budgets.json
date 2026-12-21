@@ -5,6 +5,11 @@
     "release": "v1.23",
     "gpu": "Apple Silicon Metal GPU"
   },
+  "coldLoad": {
+    "maxBootMs": 2200,
+    "maxMainJsBytes": 16384,
+    "maxStartupJsBytes": 3800000
+  },
   "scenarios": {
     "desktopDrill": {
       "minFrames": 30,

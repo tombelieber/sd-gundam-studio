@@ -9,6 +9,7 @@ import {routeLabels} from './network-location.mjs'
 import {guide} from './pilot-guide.mjs'
 import {credits} from './credits.mjs'
 import {markLatestReleaseSeen,mountWhatsNewPanel} from './whats-new.mjs'
+import {resolveReleaseButtonCopy} from './release-notes-meta.mjs'
 import {mountFeedbackForm,resolveFeedbackCopy} from './feedback-ui.mjs'
 import {mountReplayBrowser} from './replay-ui.mjs'
 import {cleanName} from './options.mjs'
@@ -64,6 +65,7 @@ export function panel(options,actions,paths,analytics){
     if(!dialog.open)return
     view?.abort()
     page=''
+    body.removeAttribute('aria-busy')
     dialog.close()
     delete dialog.dataset.page
     el('notice').className=''
@@ -87,6 +89,7 @@ export function panel(options,actions,paths,analytics){
     dialog.dataset.page=kind
     exit=done
     body.scrollTop=0
+    body.removeAttribute('aria-busy')
     body.innerHTML=html
     el('heading').textContent=title
     el('close').ariaLabel=t('Close','關閉')
@@ -126,14 +129,22 @@ export function panel(options,actions,paths,analytics){
   }
   function whatsNew(done,contextGetter){
     markLatestReleaseSeen()
-    const signal=show('whats-new',t("What's New",'最新更新'),'',done)
-    const title=mountWhatsNewPanel({
+    const {ui:btnUi}=resolveReleaseButtonCopy(lang())
+    const signal=show('whats-new',btnUi.buttonTitle,'<div class="wn-wrap"><p class="wn-lead">'+btnUi.loadingLabel+'</p></div>',done)
+    mountWhatsNewPanel({
       body,
       locale:lang(),
       toast,
+      signal,
       onOpenFeedback:()=>feedback(done,contextGetter)
+    }).then(title=>{
+      if(!signal.aborted&&title)el('heading').textContent=title
+    }).catch(()=>{
+      if(!signal.aborted){
+        body.removeAttribute('aria-busy')
+        body.innerHTML='<div class="wn-wrap"><p class="wn-lead">'+btnUi.loadErrorLabel+'</p></div>'
+      }
     })
-    el('heading').textContent=title
     return signal
   }
   function callSign(){

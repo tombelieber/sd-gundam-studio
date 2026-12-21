@@ -113,7 +113,7 @@ self.addEventListener('message',e=>{
  if(sender.origin!==location.origin||!play(sender.pathname))return
  if(e.data?.type==='play-revision')return e.source.postMessage({type:'play-revision',revision})
  // A first visit via invite can finish loading before clients.claim().
- if(e.data?.type!=='cache-play'||!Array.isArray(e.data.assets)||e.data.assets.length>12)return
+ if(e.data?.type!=='cache-play'||!Array.isArray(e.data.assets)||e.data.assets.length>24)return
  const paths=new Set(e.data.assets.filter(asset))
  e.waitUntil(Promise.all([gamePage(location.origin),...Array.from(paths,key=>cached(key,location.origin+key))]
   .map(async task=>await (await task).write)).catch(()=>{}))

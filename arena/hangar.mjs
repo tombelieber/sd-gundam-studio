@@ -9,6 +9,7 @@ import {shortRoomCode} from './room-roster.mjs'
 import {gameUpdates} from './game-updates.mjs'
 import {fetchLobbyRooms,renderLobbyStrip} from './lobby-ui.mjs'
 import {mountLocalePicker} from './locale-picker.mjs'
+import {isLocaleLoaded,loadLocale} from './locale-loader.mjs'
 import {syncWhatsNewButton} from './whats-new.mjs'
 import {syncFeedbackButton} from './feedback-ui.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
@@ -265,7 +266,16 @@ export function hangar(options,paths,actions,analytics){
       document.documentElement.dataset.localeSource='manual'
       try{localStorage.language=code}catch{}
       if(prev!==code)analytics?.track('locale_changed',{from_locale:prev,locale:code})
-      language()
+      localePicker?.sync()
+      if(isLocaleLoaded(code)){
+        language()
+      }else{
+        loadLocale(code).then(()=>{
+          if(lang()===code)language()
+        }).catch(()=>{
+          if(lang()===code)language()
+        })
+      }
     }
   })
   for(const [i,b] of buttons.entries())b.onclick=()=>{
