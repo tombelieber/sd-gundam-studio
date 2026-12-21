@@ -224,10 +224,13 @@ export function synth(name) {
 
 const synthCache = new Map()
 const COMBAT_PRIORITY_PATCHES = [
-  'shot', 'repeater', 'repeatLeft', 'linked', 'rails', 'core', 'burst', 'remoteGun',
-  'slash', 'backhand', 'scythe', 'sniperShot', 'sniperCrit', 'draw', 'equip',
-  'dash', 'lift', 'airfoil', 'inertial', 'hit', 'confirm', 'deflect', 'guard', 'shield',
+  'shot', 'repeater', 'repeatLeft', 'linked', 'rails', 'core', 'burst', 'remoteGun', 'sidearm',
+  'slash', 'backhand', 'scythe', 'missile', 'sniperShot', 'sniperCrit', 'draw', 'equip',
+  'dash', 'lift', 'airfoil', 'inertial', 'spawn', 'land', 'step', 'lock', 'heal', 'ping',
+  'hit', 'confirm', 'deflect', 'guard', 'shield', 'charged', 'critical',
+  'cleave', 'glance', 'rupture', 'concuss', 'collapse', 'punchThrough', 'arcHit', 'railHit', 'coreHit', 'sideHit',
   'flyby', 'kill', 'down', 'chip', 'breach', 'spall', 'shear', 'wreck',
+  'collapseStrain', 'collapseYield', 'collapseImpact', 'capture', 'lost', 'overtime',
   'prime1', 'prime4', 'prime5', 'prime6', 'prime7', 'prime8'
 ]
 const PREWARM_ORDER = [

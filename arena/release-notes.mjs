@@ -26,9 +26,9 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-21-instant-first-shot-combat-smoothness',
-    version: 'v1.23',
-    date: '2026-12-21',
+    id: '2026-12-22-instant-boot-mobile-high-refresh',
+    version: 'v1.24',
+    date: '2026-12-22',
     category: 'performance',
     featured: true,
     badge: {
@@ -39,6 +39,93 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Instant Hangar Load, High-Refresh 90–240 Hz & Faster Mobile Combat',
+      'zh-HK': '秒速入場大減載入時間 · 解鎖 90–240 Hz 高刷 · 手機流暢度大爆發',
+      'zh-TW': '秒速進場大幅縮短載入 · 解鎖 90–240 Hz 高更新率 · 手機流暢度躍升',
+      'zh-CN': '秒速进场大幅缩短加载 · 解锁 90–240 Hz 高刷新率 · 手机流畅度跃升',
+      ja: '超高速起動・90–240 Hz高リフレッシュ対応・モバイル戦闘を大幅軽量化',
+      ko: '초고속 로딩 · 90–240 Hz 고주사율 지원 · 모바일 전투 대폭 경량화',
+      th: 'โหลดไวทันใจ · ปลดล็อก 90–240 Hz · มือถือลื่นไหลขึ้นแบบก้าวกระโดด'
+    },
+    summary: {
+      en: 'Cold startup is dramatically faster by loading updates, extra languages, and compact city data only when needed. High-refresh displays on both desktop and flagship phones now scale smoothly up to 240 Hz with a new Max frame rate setting, mobile combat runs far lighter with the exact same crisp visuals, and every multiplayer mode shares smoother 60 Hz responsiveness.',
+      'zh-HK': '全新按需載入架構令開場速度大幅加快，更新內容、其他語言同壓縮城市資料唔再拖慢首屏啟動。電腦同旗艦手機支援自動偵測 60–240 Hz 高更新率並新增最高幀率選項，手機實戰畫面精細度唔變但負擔大減，所有連線對戰模式亦統一升級為更順滑嘅 60 Hz 同步手感。',
+      'zh-TW': '全新按需載入架構大幅加快開場速度，更新內容、其他語言與壓縮城市資料不再拖慢首屏啟動。電腦與旗艦手機支援自動偵測 60–240 Hz 高更新率並新增最高影格率設定，手機實戰畫質保持銳利同時負擔大減，所有連線對戰模式也統一升級為更流暢的 60 Hz 同步手感。',
+      'zh-CN': '全新按需加载架构大幅加快开场速度，更新内容、其他语言与压缩城市数据不再拖慢首屏启动。电脑与旗舰手机支持自动检测 60–240 Hz 高刷新率并新增最高帧率设置，手机实战画质保持锐利同时负担大减，所有联机对战模式也统一升级为更流畅的 60 Hz 同步手感。',
+      ja: 'アップデート一覧・他言語パック・軽量都市データを必要な時だけ読み込む構成へ刷新し、初回起動を大幅に高速化しました。PCと最新スマートフォンの両方で60–240 Hzに自動対応し、最大フレームレート設定を追加。モバイルの映像美を保ったまま大幅に軽量化し、全マルチモードでより滑らかな60 Hz同期を実現しています。',
+      ko: '업데이트 목록·추가 언어·경량 도시 데이터를 필요할 때만 불러와 첫 로딩 속도를 크게 높였습니다. PC와 플래그십 모바일 모두 60–240 Hz를 자동 지원하고 최대 주사율 설정을 추가했으며, 모바일 화질을 그대로 유지하면서 부하를 대폭 줄이고 모든 멀티플레이 모드에 매끄러운 60 Hz 동기화를 적용했습니다.',
+      th: 'ปรับโครงสร้างให้โหลดรายการอัปเดต ภาษาอื่น และข้อมูลเมืองแบบกะทัดรัดเฉพาะตอนจำเป็น ทำให้เปิดเกมเร็วขึ้นอย่างมาก ทั้งคอมและมือถือเรือธงรองรับ 60–240 Hz อัตโนมัติพร้อมตัวเลือกเฟรมเรตสูงสุด เกมเพลย์บนมือถือเบาลงมากโดยยังคงภาพคมชัดเหมือนเดิม และทุกโหมดออนไลน์ตอบสนองลื่นขึ้นที่ 60 Hz เท่ากันหมด'
+    },
+    highlights: {
+      en: [
+        'Much faster cold launch: updates notes and inactive languages load on demand, while compact city data unpacks smoothly in the background so you reach the hangar far sooner.',
+        '90 / 120 / 144 / 165 / 240 Hz ready: desktop and high-refresh phones automatically match your screen with smooth quality scaling, plus a new Max frame rate setting (Auto, 60, or 120).',
+        'Lighter, smoother mobile fights: refined distance detail and faster memory cleanup cut mobile scene complexity and memory usage sharply while keeping full wing effects, city skyline, and cockpit crisp.',
+        'Unified 60 Hz online feel: every arena and open-world room now uses the same compact 60 Hz sync with smoother remote movement and steadier correction on jittery connections.'
+      ],
+      'zh-HK': [
+        '開場載入大幅提速：更新日誌同非使用中語言改為按需載入，壓縮城市地圖改於背景靜音解壓，更快進入機庫出發。',
+        '支援 90 / 120 / 144 / 165 / 240 Hz：電腦同高刷手機自動配合螢幕更新率並平滑調整清晰度，設定頁新增「最高幀率」（自動／60／120）。',
+        '手機實戰更輕盈順暢：優化遠景細節切換同即時記憶體釋放，大幅減輕手機負擔之餘完整保留光之翼、海港天際線同駕駛艙畫質。',
+        '全模式統一 60 Hz 連線手感：競技場同開放世界房間全面採用緊湊 60 Hz 同步，喺波動網絡下走位同修正更順滑穩定。'
+      ],
+      'zh-TW': [
+        '開場載入大幅提速：更新日誌與非使用中語言改為按需載入，壓縮城市地圖改於背景靜音解壓，更快進入機庫出擊。',
+        '支援 90 / 120 / 144 / 165 / 240 Hz：電腦與高更新率手機自動對應螢幕並平滑調整解析度，設定頁新增「最高影格率」（自動／60／120）。',
+        '手機實戰更輕盈流暢：最佳化遠景細節切換與即時記憶體釋放，大幅減輕手機負擔同時完整保留光之翼、海港天際線與駕駛艙畫質。',
+        '全模式統一 60 Hz 連線手感：競技場與開放世界房間全面採用緊湊 60 Hz 同步，在波動網路下走位與修正更滑順穩定。'
+      ],
+      'zh-CN': [
+        '开场加载大幅提速：更新日志与非使用中语言改为按需加载，压缩城市地图改在后台静音解压，更快进入机库出击。',
+        '支持 90 / 120 / 144 / 165 / 240 Hz：电脑与高刷手机自动匹配屏幕并平滑调整清晰度，设置页新增“最高帧率”（自动／60／120）。',
+        '手机实战更轻盈流畅：优化远景细节切换与即时内存释放，大幅减轻手机负担同时完整保留光之翼、海港天际线与座舱画质。',
+        '全模式统一 60 Hz 联机手感：竞技场与开放世界房间全面采用紧凑 60 Hz 同步，在波动网络下走位与修正更顺滑稳定。'
+      ],
+      ja: [
+        '起動を大幅高速化：更新履歴や使わない言語を必要な時だけ取得し、圧縮都市データをバックグラウンドで展開して素早くハンガーへ到達。',
+        '90 / 120 / 144 / 165 / 240 Hz対応：PC・高リフレッシュ端末に合わせて自動調整し、設定に「最大フレームレート」（自動／60／120）を追加。',
+        'モバイル戦闘を徹底軽量化：距離別のディテール制御と不要データの即時解放で負荷とメモリ使用量を大幅削減しつつ、光の翼や港の景観をそのまま維持。',
+        '全モード60 Hz同期を統一：アリーナとオープンワールドの全ルームで同じ高速60 Hz同期を採用し、通信が揺らぐ環境でも滑らかに追従。'
+      ],
+      ko: [
+        '초기 로딩 대폭 단축: 업데이트 내역과 미사용 언어를 필요할 때만 불러오고, 경량 도시 데이터를 백그라운드에서 풀어 격납고 진입 시간을 크게 줄였습니다.',
+        '90 / 120 / 144 / 165 / 240 Hz 지원: PC와 고주사율 스마트폰 화면에 맞춰 자동 조절되며, 설정에 「최대 프레임레이트」(자동 / 60 / 120) 옵션을 추가했습니다.',
+        '모바일 전투 대폭 경량화: 거리별 디테일 조절과 메모리 즉시 해제로 기기 부담을 크게 줄이면서도 빛의 날개, 스카이라인, 콕핏 화질을 그대로 유지합니다.',
+        '전 모드 60 Hz 동기화 통일: 아레나와 오픈월드 모든 방이 동일한 60 Hz 동기화를 사용해 네트워크 변동 상황에서도 움직임이 더 부드럽습니다.'
+      ],
+      th: [
+        'เข้าเกมเร็วขึ้นมาก: โหลดรายการอัปเดตและภาษาที่ไม่ได้ใช้เฉพาะตอนเปิดดู พร้อมคลายข้อมูลเมืองเบื้องหลังให้ถึงโรงเก็บไวกว่าเดิม',
+        'รองรับ 90 / 120 / 144 / 165 / 240 Hz: ปรับเข้ากับหน้าจอคอมและมือถือรีเฟรชสูงอัตโนมัติ พร้อมเพิ่มตัวเลือก “เฟรมเรตสูงสุด” (อัตโนมัติ / 60 / 120) ในการตั้งค่า',
+        'มือถือเบาและลื่นขึ้นชัดเจน: ปรับรายละเอียดตามระยะและคืนหน่วยความจำทันที ลดภาระเครื่องลงมากแต่ยังเก็บปีกแห่งแสง ทิวทัศน์อ่าว และค็อกพิตคมชัดครบ',
+        'ซิงค์ออนไลน์ 60 Hz เท่ากันทุกโหมด: ทั้งอารีนาและโอเพนเวิลด์ใช้การซิงค์ 60 Hz แบบกะทัดรัดเหมือนกัน เคลื่อนไหวและแก้ตำแหน่งเนียนขึ้นแม้เน็ตแกว่ง'
+      ]
+    },
+    tip: {
+      en: { keys: ['ESC', 'R'], text: 'Open Settings to pick Auto (Max Hz), 60, or 120 FPS for your screen—or jump right into Practice on mobile to feel the lighter, higher-frame-rate wing deployment.' },
+      'zh-HK': { keys: ['ESC', 'R'], text: '開設定即可揀「自動（最高更新率）／60／120」，用手機直入 AI 練習再按 R 展開光之翼，即刻試到輕盈咗好多又高刷咗嘅手感！' },
+      'zh-TW': { keys: ['ESC', 'R'], text: '開啟設定即可選擇「自動（最高更新率）／60／120」，用手機進入 AI 練習按 R 展開光之翼，立即體驗更輕盈流暢的高更新率戰鬥！' },
+      'zh-CN': { keys: ['ESC', 'R'], text: '打开设置即可选择“自动（最高刷新率）／60／120”，用手机进入 AI 练习按 R 展开光之翼，立即体验更轻盈流畅的高刷新率战斗！' },
+      ja: { keys: ['ESC', 'R'], text: '設定から「自動（最大Hz）／60／120」を選択可能。モバイルでAI練習に入ってR展開すれば、軽快さと滑らかさの違いをすぐ体感できます！' },
+      ko: { keys: ['ESC', 'R'], text: '설정에서 자동(최대 Hz) / 60 / 120을 선택할 수 있습니다. 모바일로 AI 연습에 들어가 R 전개로 가벼워진 고주사율 전투를 바로 느껴보세요!' },
+      th: { keys: ['ESC', 'R'], text: 'เปิดการตั้งค่าเพื่อเลือก อัตโนมัติ (Hz สูงสุด) / 60 / 120 แล้วเข้า AI ฝึกซ้อมบนมือถือกด R กางปีก สัมผัสความลื่นที่เบาขึ้นทันที!' }
+    }
+  },
+  {
+    id: '2026-12-21-instant-first-shot-combat-smoothness',
+    version: 'v1.23',
+    date: '2026-12-21',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'PERFORMANCE',
+      'zh-HK': '效能升級',
+      'zh-TW': '效能升級',
+      'zh-CN': '性能升级',
+      ja: '快適化',
+      ko: '성능',
+      th: 'ประสิทธิภาพ'
     },
     title: {
       en: 'Instant First-Shot Combat: Zero Opening Stutter on Desktop & Mobile',

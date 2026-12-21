@@ -420,7 +420,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(!obj.isMesh&&!obj.isPoints&&!obj.isLine)return
       const geo=obj.geometry
       if(!geo?.attributes?.position||geo.attributes.position.count===0)return
-      const isWarm=WARM_VFX_NAMES.has(obj.name)||obj.name?.startsWith('Falling ')||obj.isSkinnedMesh||obj.parent?.name==='Pilot light'||obj.parent?.name==='Remote wing light'||obj.parent?.name==='Remote pilot light'||obj.parent?.name==='Full burst wing light'
+      const isWarm=WARM_VFX_NAMES.has(obj.name)||obj.name?.startsWith('Falling ')||obj.name?.startsWith('Street detail · ')||obj.name?.startsWith('Harbour • ')||obj.name?.startsWith('Walkers · ')||obj.isSkinnedMesh||obj.parent?.name==='Pilot light'||obj.parent?.name==='Remote wing light'||obj.parent?.name==='Remote pilot light'||obj.parent?.name==='Full burst wing light'
       if(!isWarm)return
       markVisible(obj)
       if(obj.isInstancedMesh&&obj.count===0){

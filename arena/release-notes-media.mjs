@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-instant-boot-mobile-high-refresh': Object.freeze([
+    {
+      id: 'v124-mobile-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v124-mobile-before.webp'),
+      after: M('v124-mobile-after.webp'),
+      title: {
+        en: 'Before (1.00M Tris · 65 FPS) → After (330K Tris · 105 FPS, Same Crisp Visuals)',
+        'zh-HK': '優化前（100 萬面 · 65 FPS）→ 優化後（33 萬面 · 105 FPS，畫質零妥協）',
+        'zh-TW': '最佳化前（100 萬面 · 65 FPS）→ 最佳化後（33 萬面 · 105 FPS，畫質零妥協）',
+        'zh-CN': '优化前（100 万面 · 65 FPS）→ 优化后（33 万面 · 105 FPS，画质零妥协）',
+        ja: '改善前（100万ポリゴン · 65 FPS）→ 改善後（33万ポリゴン · 105 FPS、画質そのまま）',
+        ko: '개선 전 (100만 폴리곤 · 65 FPS) → 개선 후 (33만 폴리곤 · 105 FPS, 동일 화질)',
+        th: 'ก่อนปรับ (1.00M โพลีกอน · 65 FPS) → หลังปรับ (330K · 105 FPS ภาพคมเท่าเดิม)'
+      },
+      caption: {
+        en: 'Identical mobile widescreen combat view: full wings, flying pods, harbour skyline, containers, and touch HUD stay sharp while scene complexity drops by 67% and memory falls sharply.',
+        'zh-HK': '同一手機橫屏實戰視角：光之翼、浮游砲、海港天際線、貨櫃同觸控介面全部維持清晰銳利，場景三角形大減 67%，記憶體佔用亦明顯下降。',
+        'zh-TW': '相同手機橫向實戰視角：光之翼、浮游砲、海港天際線、貨櫃與觸控介面皆保持清晰銳利，場景三角形大減 67%，記憶體佔用也大幅下降。',
+        'zh-CN': '相同手机横向实战视角：光之翼、浮游炮、海港天际线、集装箱与触控界面均保持清晰锐利，场景三角形大减 67%，内存占用也大幅下降。',
+        ja: '同じモバイル横画面バトル視点のまま、光の翼・ポッド・港の景観・コンテナ・タッチUIをくっきり維持しながら、描画負荷を67%削減しメモリも大幅軽量化しました。',
+        ko: '동일한 모바일 가로 전투 화면에서 빛의 날개·포드·항만 스카이라인·컨테이너·터치 UI를 선명하게 유지한 채 연산량을 67% 줄이고 메모리 사용량도 크게 낮췄습니다.',
+        th: 'มุมมองมือถือแนวนอนเดียวกันทุกอย่าง: ปีกแห่งแสง พอด ทิวทัศน์อ่าว ตู้คอนเทนเนอร์ และปุ่มสัมผัสยังคงคมชัดครบ ขณะที่โหลดฉากลดลง 67% และใช้หน่วยความจำน้อยลงมาก'
+      }
+    },
+    {
+      id: 'v124-desktop-120fps',
+      kind: 'single',
+      src: M('v124-desktop-after.webp'),
+      tag: {
+        en: 'DESKTOP · 120 FPS',
+        'zh-HK': '電腦實測 · 120 FPS',
+        'zh-TW': '電腦實測 · 120 FPS',
+        'zh-CN': '电脑实测 · 120 FPS',
+        ja: 'PC実測 · 120 FPS',
+        ko: 'PC 실측 · 120 FPS',
+        th: 'คอมจริง · 120 FPS'
+      },
+      title: {
+        en: 'Desktop High-Refresh Combat Locked Smoothly at 120 FPS',
+        'zh-HK': '電腦端高刷新率激戰穩定鎖住 120 FPS 零頓挫',
+        'zh-TW': '電腦端高更新率激戰穩定鎖定 120 FPS 零頓挫',
+        'zh-CN': '电脑端高刷新率激战稳定锁定 120 FPS 零顿挫',
+        ja: 'PC高リフレッシュ激戦が120 FPSで滑らかに安定',
+        ko: 'PC 고주사율 교전 120 FPS 안정 유지',
+        th: 'ต่อสู้บนคอมรีเฟรชสูงนิ่งลื่นที่ 120 FPS'
+      },
+      caption: {
+        en: 'Faster initial startup brings you into full-detail harbour combat sooner, with automatic 60–240 Hz scaling and zero compromises to wing or beam clarity.',
+        'zh-HK': '更短嘅開場等待時間令你更快進入全畫質海港戰場，支援自動 60–240 Hz 調節，光之翼同光束細節毫無保留。',
+        'zh-TW': '更短的開場等待時間讓你更快進入全畫質海港戰場，支援自動 60–240 Hz 調節，光之翼與光束細節完整呈現。',
+        'zh-CN': '更短的开场等待时间让你更快进入全画质海港战场，支持自动 60–240 Hz 调节，光之翼与光束细节完整呈现。',
+        ja: 'より短い起動時間でフル品質の港湾バトルへすぐ出撃可能。60–240 Hzの自動調整に対応し、光の翼やビームの美しさも損ないません。',
+        ko: '더 짧아진 로딩 시간으로 최고 화질 항만 전장에 빠르게 진입하며, 60–240 Hz 자동 조절로 날개와 빔 디테일을 그대로 살립니다.',
+        th: 'เข้าสู่สนามรบอ่าวความละเอียดเต็มได้ไวกว่าเดิม พร้อมปรับ 60–240 Hz อัตโนมัติโดยคงความคมชัดของปีกและลำแสงเต็มร้อย'
+      }
+    }
+  ]),
   '2026-12-21-instant-first-shot-combat-smoothness': Object.freeze([
     {
       id: 'v123-first-shot-smooth',
