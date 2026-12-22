@@ -72,7 +72,13 @@ function makeRainLayerNodeMaterial(rt, uniforms, kind) {
   const vPower = varyingProperty('float', `vRainP_${kind}`)
   const vExtra = varyingProperty(kind === 'mist' ? 'vec2' : 'float', `vRainE_${kind}`)
 
-  const wrap = (p, span) => mod(p.sub(cameraPosition).add(span.mul(0.5)), vec3(span)).sub(span.mul(0.5))
+  // Three.js r185 TSL unwraps single-arg vec3(span) inside mod(), emitting invalid
+  // WGSL `tsl_mod_vec3(vec3<f32>, f32)`. Compute x - floor(x / span) * span directly
+  // so WGSL broadcasts scalar `span` natively across vec3 without tsl_mod_vec3.
+  const wrap = (p, span) => {
+    const u = p.sub(cameraPosition).add(span.mul(0.5))
+    return u.sub(floor(u.div(span)).mul(span)).sub(span.mul(0.5))
+  }
   const toEye = offset => mat3(cameraViewMatrix[0].xyz, cameraViewMatrix[1].xyz, cameraViewMatrix[2].xyz).mul(offset)
   const perp = (v, p) => {
     const axis = v.xy.sub(p.xy.mul(v.z.div(min(-0.1, p.z))))

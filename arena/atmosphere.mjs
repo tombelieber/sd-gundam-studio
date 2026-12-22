@@ -139,7 +139,8 @@ function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D) {
     const su = f.mul(f).mul(float(3.0).sub(f.mul(2.0)))
     const base = q.x.add(q.y.mul(113.0))
     const v = vec4(base, base.add(1.0), base.add(113.0), base.add(114.0))
-    const h = fract(sin(mod(v, vec4(1431.0))).mul(43758.54))
+    const vMod = v.sub(floor(v.div(1431.0)).mul(1431.0))
+    const h = fract(sin(vMod).mul(43758.54))
     return mix(mix(h.x, h.y, su.x), mix(h.z, h.w, su.x), su.y)
   })
   const shelfFbm = Fn(([pIn]) => {

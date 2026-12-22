@@ -72,10 +72,13 @@ test('WebGPU TSL shaders avoid pow(possibly_negative, 2) NaN traps and mod(vec, 
   assert.doesNotMatch(modelSrc, /coatLine\s*=\s*exp\(pow\(/, 'model.mjs coatLine must not call pow(possibly_negative, 2)')
 
   const rainSrc = fs.readFileSync(new URL('./rain.mjs', import.meta.url), 'utf8')
-  assert.match(rainSrc, /mod\(p\.sub\(cameraPosition\)\.add\(span\.mul\(0\.5\)\),\s*vec3\(span\)\)/, 'rain.mjs wrap must pass vec3(span) to mod()')
+  assert.doesNotMatch(rainSrc, /wrap\s*=\s*\(p,\s*span\)\s*=>\s*mod\(/, 'rain.mjs wrap must not call TSL mod(vec3, scalar/vec3(scalar)) which emits invalid tsl_mod_vec3 in r185')
+  assert.match(rainSrc, /u\.sub\(floor\(u\.div\(span\)\)\.mul\(span\)\)/, 'rain.mjs wrap must use floor-based modulo for WGSL vec3/f32 safety')
 
   const scudSrc = fs.readFileSync(new URL('./rain-scud.mjs', import.meta.url), 'utf8')
-  assert.match(scudSrc, /vec2\(1440\.0\)/, 'rain-scud.mjs must pass vec2(1440.0) to mod()')
+  const scudTslBlock = scudSrc.slice(0, scudSrc.indexOf('export function scud('))
+  assert.doesNotMatch(scudTslBlock, /\bmod\([^;\n]*1440\.0/, 'rain-scud.mjs TSL must not call mod(vec2, 1440.0)')
+  assert.match(scudTslBlock, /driftU\.sub\(floor\(driftU\.div\(1440\.0\)\)\.mul\(1440\.0\)\)/, 'rain-scud.mjs TSL must use floor-based modulo')
 })
 
 test('WebGPU Wings of Light and copyBlendProps never rely on unimplemented ConstantColorFactor', async () => {

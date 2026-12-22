@@ -65,7 +65,8 @@ function makeScudNodeMaterial(THREE, rt, uniforms) {
     const aSize = attribute('aSize', 'vec2')
     const aSeed = attribute('aSeed', 'vec4')
     const pos = positionGeometry
-    const drift = mod(aPos.xz.add(uWind.mul(aSeed.y.mul(0.16))).add(720.0), vec2(1440.0)).sub(720.0)
+    const driftU = aPos.xz.add(uWind.mul(aSeed.y.mul(0.16))).add(720.0)
+    const drift = driftU.sub(floor(driftU.div(1440.0)).mul(1440.0)).sub(720.0)
     const r = length(drift)
     vRing.assign(smoothstep(220.0, 275.0, r).mul(float(1.0).sub(smoothstep(655.0, 720.0, r))))
     const center = vec3(drift.x, aPos.y, drift.y)

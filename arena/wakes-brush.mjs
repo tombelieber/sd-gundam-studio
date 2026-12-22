@@ -324,7 +324,7 @@ function makeWakeNodeMaterial(rt, uniforms, sea) {
       const bubbleLod = float(1.0).sub(smoothstep(0.55, 2.2, pxCm))
       const bubbleMask = float(0.0).toVar()
       If(bubbleLod.greaterThan(0.001), () => {
-        const qS = mod(pFine, vec2(1.0)).mul(115.0).sub(0.5)
+        const qS = fract(pFine).mul(115.0).sub(0.5)
         const bBase = floor(qS)
         const bFrac = qS.sub(bBase)
         const bHit = float(0.0).toVar()
@@ -333,7 +333,8 @@ function makeWakeNodeMaterial(rt, uniforms, sea) {
           const ox = float(i.bitAnd(1))
           const oy = float(i.shiftRight(1))
           const o = vec2(ox, oy)
-          const cid = mod(bBase.add(o), vec2(115.0))
+          const cidU = bBase.add(o)
+          const cid = cidU.sub(floor(cidU.div(115.0)).mul(115.0))
           const h3 = fract(cid.xyx.mul(vec3(0.1031, 0.1030, 0.0973))).toVar()
           h3.addAssign(dot(h3, h3.yzx.add(33.33)))
           const rnd = fract(h3.xxy.add(h3.yzz).mul(h3.zyx))
