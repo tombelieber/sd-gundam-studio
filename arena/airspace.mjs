@@ -96,6 +96,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
+  const qualityCap=Number.isFinite(options?.qualityCap)?Math.max(0,Math.min(2,Math.round(options.qualityCap))):2
+  const maxDprCap=Number.isFinite(options?.maxDpr)?Math.max(.5,Math.min(2,options.maxDpr)):2
+  const autoFitMeta=options?.autoFit||null
   const rendererOpts=resolveRendererOptions({coarseMobile,lowGpu})
   const arenaBackend=await createArenaRenderer(canvas,{
     ...rendererOpts,
@@ -252,7 +255,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   function applyBufferSize(forceOptics=false){
     const w=cachedW,h=cachedH
     const {limit,ratio:maxRatio}=pixelBudget(q,coarseMobile)
-    const baseScale=Math.min(cachedDpr,maxRatio,Math.sqrt(limit/(w*h)))
+    const baseScale=Math.min(cachedDpr,maxDprCap,maxRatio,Math.sqrt(limit/(w*h)))
     const ratio=Math.max(baseScale,1/w,1/h)
     const drsRatio=mode==='auto'?drs.applyBudget(baseScale):baseScale
     const renderScale=Math.max(.65,Math.min(1,drsRatio/Math.max(.001,baseScale)))
@@ -274,7 +277,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   function resize(){
     if(mode==='auto'){
-      const cap=autoMaxQuality({degraded:constrainedGpu})
+      const cap=Math.min(autoMaxQuality({degraded:constrainedGpu}),qualityCap)
       if(q>cap){set(cap);return}
     }
     const [w,h]=safeSize()
@@ -300,7 +303,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     budgetState.mode=k
     budgetState.slow=0
     drs.setEnabled(k==='auto')
-    set(resolveQuality(k,{degraded:constrainedGpu}))
+    const target=resolveQuality(k,{degraded:constrainedGpu})
+    set(k==='auto'?Math.min(target,qualityCap):target)
   }
   function budget(dt,rawMs=dt*1000){
     const hidden=!!globalThis.document?.hidden
@@ -513,7 +517,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
   }
   let webgpuCombatWarmed=!isWebGPU
-  let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu
+  let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu||qualityCap<=1
   function warmWebGpuCombatPass(){
     if(webgpuCombatWarmed||!isWebGPU)return
     const prevTarget=renderer.getRenderTarget?.()??null
@@ -552,7 +556,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
   }
   function warmWebGpuMirrorPass(){
-    if(webgpuMirrorWarmed||!isWebGPU||coarseMobile||lowGpu)return
+    if(webgpuMirrorWarmed||!isWebGPU||coarseMobile||lowGpu||qualityCap<=1)return
     const warmTargets=[]
     const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
     ocean.reflection?.warmSize?.(oceanMirrorQ)
@@ -697,29 +701,21 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null,cockpitWarmed=!isWebGPU
+  let linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
+  const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
     if(linked)return
-    // Start the harbour-only variants before the first active frame. No
-    // district streaming, shadow draw or gameplay update is needed here.
-    const target=renderer.getRenderTarget()
-    renderer.setRenderTarget(optics.frameBuffer??null)
-    try{
-      if(isWebGPU){
+    // Warm only the critical combat pass synchronously if WebGPU hasn't warmed it yet;
+    // mirror, districts, cockpit, traffic, streets, and relief finish asynchronously across frames.
+    if(isWebGPU&&!webgpuCombatWarmed){
+      const target=renderer.getRenderTarget()
+      renderer.setRenderTarget(optics.frameBuffer??null)
+      try{
         warmWebGpuCombatPass()
-        warmWebGpuMirrorPass()
-        districts.prepare(renderer,camera)?.catch?.(()=>{})
-      }
-      if(!cockpitWarmed){
-        cockpitWarmed=true
-        Promise.resolve(hands.prepare(renderer,camera,seated)).catch(()=>{})
-        Promise.resolve(pod.prepare(renderer)).catch(()=>{})
-      }
-      traffic.prepareFlight(renderer,camera)
-      streets.prepareFlight(renderer,camera)
-      upgradeSceneGeometries()
-      linked=true
-    }finally{renderer.setRenderTarget(target)}
+        upgradeSceneGeometries()
+      }finally{renderer.setRenderTarget(target)}
+    }
+    prepareFlightAsync().catch(()=>{})
   }
   async function prepareFlightAsync(){
     if(linked||isLost())return
@@ -728,49 +724,63 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const target=renderer.getRenderTarget()
       try{
         if(isWebGPU){
-          // Let Hangar frame 1 paint before synchronous combat/mirror pipeline warmup.
-          await yieldToBrowser()
+          // Let Hangar frame 1 paint before pipeline warmup and yield between every sub-step.
+          await stepYield()
           if(isLost()||linked)return
           if(!webgpuCombatWarmed){
             warmWebGpuCombatPass()
-            await yieldToBrowser()
+            await stepYield()
             if(isLost()||linked)return
           }
           if(!webgpuMirrorWarmed){
             warmWebGpuMirrorPass()
-            await yieldToBrowser()
+            await stepYield()
             if(isLost()||linked)return
           }
-          renderer.setRenderTarget(optics.frameBuffer??null)
-          await districts.prepare(renderer,camera)
-          renderer.setRenderTarget(target)
-          await yieldToBrowser()
-          if(isLost()||linked)return
+          if(!districtsWarmed){
+            renderer.setRenderTarget(optics.frameBuffer??null)
+            await districts.prepare(renderer,camera)
+            districtsWarmed=true
+            renderer.setRenderTarget(target)
+            await stepYield()
+            if(isLost()||linked)return
+          }
         }
         if(!cockpitWarmed){
           renderer.setRenderTarget(optics.frameBuffer??null)
           await hands.prepare(renderer,camera,seated)
           renderer.setRenderTarget(target)
-          await yieldToBrowser()
+          await stepYield()
           if(isLost()||linked)return
           await pod.prepare(renderer)
           upgradeSceneGeometries()
           cockpitWarmed=true
-          await yieldToBrowser()
+          await stepYield()
           if(isLost()||linked)return
         }
-        renderer.setRenderTarget(optics.frameBuffer??null)
-        await traffic.prepareFlightAsync?.(renderer,camera)
-        renderer.setRenderTarget(target)
-        await yieldToBrowser()
-        if(isLost()||linked)return
-        renderer.setRenderTarget(optics.frameBuffer??null)
-        await streets.prepareFlightAsync?.(renderer,camera)
-        renderer.setRenderTarget(target)
-        await yieldToBrowser()
-        if(isLost()||linked)return
-        renderer.setRenderTarget(optics.frameBuffer??null)
-        await relief.prepareFlightAsync?.(renderer,camera)
+        if(!trafficWarmed){
+          renderer.setRenderTarget(optics.frameBuffer??null)
+          await traffic.prepareFlightAsync?.(renderer,camera)
+          trafficWarmed=true
+          renderer.setRenderTarget(target)
+          await stepYield()
+          if(isLost()||linked)return
+        }
+        if(!streetsWarmed){
+          renderer.setRenderTarget(optics.frameBuffer??null)
+          await streets.prepareFlightAsync?.(renderer,camera)
+          streetsWarmed=true
+          renderer.setRenderTarget(target)
+          await stepYield()
+          if(isLost()||linked)return
+        }
+        if(!reliefWarmed){
+          renderer.setRenderTarget(optics.frameBuffer??null)
+          await relief.prepareFlightAsync?.(renderer,camera)
+          reliefWarmed=true
+          await stepYield()
+          if(isLost()||linked)return
+        }
         upgradeSceneGeometries()
         linked=true
       }catch(error){
@@ -851,7 +861,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get vram(){return vramBreakdown()},
     get computeActive(){return computeFx.active},
     get computeCapacity(){return computeFx.capacity},
-    get ios120Active(){return false}
+    get ios120Active(){return false},
+    get autoFit(){return autoFitMeta}
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
   return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,photo:hills,cycle:flight.cycle,renderer,degraded,

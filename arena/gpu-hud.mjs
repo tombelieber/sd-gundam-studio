@@ -116,13 +116,26 @@ export function createGpuHud(renderer = null, {
   width = 1280,
   height = 720,
   dpr = 1,
+  maxDpr = 1.5,
+  minUploadIntervalMs,
+  gpuHudMaxHz,
+  now,
   maxQuads = DEFAULT_MAX_QUADS,
   canvas = null
 } = {}) {
   const safeMaxQuads = Math.max(1, Math.floor(Number(maxQuads) || DEFAULT_MAX_QUADS))
+  const safeMaxDpr = Math.max(0.5, Math.min(1.5, Number.isFinite(maxDpr) ? maxDpr : 1.5))
+  const effectiveMinUploadIntervalMs = Number.isFinite(minUploadIntervalMs)
+    ? Math.max(0, minUploadIntervalMs)
+    : (Number.isFinite(gpuHudMaxHz) && gpuHudMaxHz > 0
+      ? Math.max(0, Math.floor(1000 / gpuHudMaxHz))
+      : 16)
+  const getNow = typeof now === 'function'
+    ? now
+    : () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
   let viewW = Math.max(1, Math.round(Number(width) || 1280))
   let viewH = Math.max(1, Math.round(Number(height) || 720))
-  let safeDpr = Math.max(0.5, Math.min(2, Number.isFinite(dpr) ? dpr : 1))
+  let safeDpr = Math.max(0.5, Math.min(safeMaxDpr, Number.isFinite(dpr) ? dpr : 1))
   let pixelW = Math.max(1, Math.round(viewW * safeDpr))
   let pixelH = Math.max(1, Math.round(viewH * safeDpr))
 
@@ -169,6 +182,7 @@ export function createGpuHud(renderer = null, {
   let dirtyVersion = 1
   let uploads = 0
   let skippedUploads = 0
+  let lastUploadAt = -Infinity
   let atlasUploads = 0
   let renders = 0
   let skippedRenders = 0
@@ -331,7 +345,7 @@ export function createGpuHud(renderer = null, {
     if (disposed) return
     const nw = Math.max(1, Math.round(Number(nextWidth) || viewW))
     const nh = Math.max(1, Math.round(Number(nextHeight) || viewH))
-    const nd = Math.max(0.5, Math.min(2, Number.isFinite(nextDpr) ? nextDpr : safeDpr))
+    const nd = Math.max(0.5, Math.min(safeMaxDpr, Number.isFinite(nextDpr) ? nextDpr : safeDpr))
     const npw = Math.max(1, Math.round(nw * nd))
     const nph = Math.max(1, Math.round(nh * nd))
     const changed = nw !== viewW || nh !== viewH || npw !== pixelW || nph !== pixelH || nd !== safeDpr
@@ -349,6 +363,7 @@ export function createGpuHud(renderer = null, {
     }
     if (changed) {
       glyphAtlas.setDpr?.(nd)
+      lastUploadAt = -Infinity
       markDirty()
     }
   }
@@ -356,9 +371,15 @@ export function createGpuHud(renderer = null, {
   function syncTextures() {
     if (disposed || !enabled) return false
     if (dirty) {
-      if (surfaceTexture) surfaceTexture.needsUpdate = true
-      dirty = false
-      uploads++
+      const t = getNow()
+      if (lastUploadAt === -Infinity || (t - lastUploadAt) >= effectiveMinUploadIntervalMs) {
+        if (surfaceTexture) surfaceTexture.needsUpdate = true
+        dirty = false
+        lastUploadAt = t
+        uploads++
+      } else {
+        skippedUploads++
+      }
     } else {
       skippedUploads++
     }
@@ -398,6 +419,9 @@ export function createGpuHud(renderer = null, {
       width: viewW,
       height: viewH,
       dpr: safeDpr,
+      maxDpr: safeMaxDpr,
+      minUploadIntervalMs: effectiveMinUploadIntervalMs,
+      lastUploadAt,
       pixelWidth: pixelW,
       pixelHeight: pixelH,
       dirty,

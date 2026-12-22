@@ -5,6 +5,7 @@ import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
 import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
 import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.mjs'
+import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
 import {prewarmStaticProps} from './static-props.mjs'
@@ -68,8 +69,36 @@ const mapZoom=createMapZoom()
 let instruments=hud(hudCanvas,mapZoom)
 let activeGpuHud=null
 let gpuHudActive=false
+let gpuHudDisabledByWatchdog=false
 let iosLookChannel=null
 let lastMainWeather=null
+const bootStartMs=performance.now()
+let bootReadyMs=0
+let clientEnv=null
+let autoFitProfile=null
+let measuredHz=0
+let runtimeFallbackReason=''
+const errorState={errCount:0,lastErr:''}
+function recordRuntimeError(err){
+  errorState.errCount=Math.min(10000,errorState.errCount+1)
+  const raw=typeof err==='string'?err:(err?.message||err?.reason?.message||err?.reason||'error')
+  errorState.lastErr=sanitizeErrToken(raw,120)
+}
+addEventListener('error',e=>recordRuntimeError(e?.error||e?.message||'error'))
+addEventListener('unhandledrejection',e=>recordRuntimeError(e?.reason||'unhandledrejection'))
+function readBuildRevision(){
+  try{
+    const raw=document?.querySelector?.('meta[name=game-revision]')?.content?.trim()||''
+    if(/^[a-zA-Z0-9._-]{1,24}$/.test(raw)&&raw!=='__PLAY_REV__')return raw
+  }catch{}
+  return 'dev'
+}
+function detectVariant(){
+  const h=String(globalThis.location?.hostname||'')
+  if(h==='sd-gundam-studio.tomtang3.ai')return 'prod'
+  if(h==='localhost'||h==='127.0.0.1')return 'local'
+  return 'preview'
+}
 const setHudCanvasHidden=(hide)=>{
   if(hide){
     hudCanvas.hidden=true
@@ -130,7 +159,45 @@ const pilot=()=>session.state.players[session.id]
 const monitor=cadence()
 const profiler=createFrameProfiler()
 profiler.installObservers()
-const telemetry=createTelemetryClient(profiler)
+function buildTelemetryExtra(){
+  const rep=profiler.report()
+  const eng=game?.engineInfo
+  const backendRaw=eng?.backend||game?.backend||'unknown'
+  const backend=backendRaw==='webgpu'||backendRaw==='webgl2'?backendRaw:'unknown'
+  const os=clientEnv?.os||'unknown'
+  const browser=clientEnv?.browser||'unknown'
+  const profile=String(autoFitProfile?.profile||'pending').toLowerCase().replace(/[^a-z0-9_-]/g,'_').slice(0,40)
+  const fallback=String(runtimeFallbackReason||autoFitProfile?.fallbackReason||'').toLowerCase().replace(/[^a-z0-9_-]/g,'_').slice(0,40)
+  const rawVram=Number(eng?.vramMb??0)
+  const rawJsP95=Number(rep?.js?.p95??0)
+  const rawHudMax=Number(rep?.phases?.hud?.max??0)
+  const rawDpr=Number(globalThis.devicePixelRatio||1)
+  return {
+    variant:detectVariant(),
+    backend,
+    worker:eng?.offscreenWorker?1:0,
+    gpuHud:(gpuHudActive||Boolean(eng?.gpuHud))&&!gpuHudDisabledByWatchdog?1:0,
+    wasmSimd:eng?.wasmSimd?1:0,
+    ktx2:Math.max(0,Math.min(500,Math.round(Number(eng?.ktx2Count||0)))),
+    ios120:controls?.getIos120State?.().wakeActive?1:0,
+    screenHz:Math.max(0,Math.min(360,Math.round(measuredHz||0))),
+    targetHz:Math.max(0,Math.min(360,Math.round(autoFitProfile?.targetHz||fpsCapHz()||60))),
+    bootMs:Math.max(0,Math.min(120000,Math.round(bootReadyMs||(performance.now()-bootStartMs)))),
+    vramMb:Number.isFinite(rawVram)?Math.max(0,Math.min(4096,Math.round(rawVram*10)/10)):0,
+    jsP95:Number.isFinite(rawJsP95)?Math.max(0,Math.min(10000,Math.round(rawJsP95*10)/10)):0,
+    hudMax:Number.isFinite(rawHudMax)?Math.max(0,Math.min(10000,Math.round(rawHudMax*10)/10)):0,
+    dpr:Number.isFinite(rawDpr)?Math.max(.5,Math.min(6,Math.round(rawDpr*100)/100)):1,
+    vw:Math.max(0,Math.min(16384,Math.round(Number(globalThis.innerWidth||0)))),
+    vh:Math.max(0,Math.min(16384,Math.round(Number(globalThis.innerHeight||0)))),
+    os,
+    browser,
+    profile,
+    fallback,
+    errCount:Math.max(0,Math.min(10000,errorState.errCount)),
+    lastErr:errorState.lastErr
+  }
+}
+const telemetry=createTelemetryClient(profiler,{getExtra:buildTelemetryExtra})
 const analytics=createAnalyticsClient()
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,safeInsets:{top:0,right:0,bottom:0,left:0},hitches:0,maxSpike:0}
@@ -577,8 +644,67 @@ const menu=hangar(opts,paths,{
 },analytics)
 const {ui}=menu
 
-const fpsCapHz=()=>opts.fpsCap==='60'?60:opts.fpsCap==='120'?120:240
-const fpsMinFrameMs=()=>opts.fpsCap==='60'?15.2:opts.fpsCap==='120'?7.4:0
+const fpsCapHz=()=>opts.fpsCap==='60'?60:opts.fpsCap==='120'?120:(autoFitProfile?.targetHz||240)
+const fpsMinFrameMs=()=>{
+  const cap=fpsCapHz()
+  return cap<=60?15.2:(cap<=120?7.4:0)
+}
+function disableGpuHudRuntime(){
+  if(gpuHudDisabledByWatchdog)return
+  gpuHudDisabledByWatchdog=true
+  gpuHudActive=false
+  if(game?.offscreenWorker)game.setGpuHudEnabled?.(false)
+  if(activeGpuHud){
+    const doomed=activeGpuHud
+    try{doomed.setActive(false)}catch{}
+    try{game?.optics?.setHudOverlay?.(null)}catch{}
+    try{game?.optics?.setGlassRegions?.([])}catch{}
+    try{doomed.dispose?.()}catch{}
+    activeGpuHud=null
+    instruments=hud(hudCanvas,mapZoom)
+    instruments.resize()
+  }
+  setHudCanvasHidden(false)
+}
+const freezeWatchdog=createFreezeWatchdog({
+  graceMs:2000,
+  onFirstFreeze({frameMs}){
+    if(autoFitProfile?.ios120==='adaptive'){
+      controls.iosPromotion?.suspend?.(frameMs>=120?'first-freeze':'p95-exceeded')
+    }
+  },
+  onTier1Mitigate({reason}){
+    runtimeFallbackReason=reason
+    controls.iosPromotion?.suspend?.(reason)
+    disableGpuHudRuntime()
+    if(game&&opts.quality==='auto')game.quality('1')
+    game?.setMaxTargetHz?.(60)
+    if(autoFitProfile){
+      autoFitProfile={...autoFitProfile,fallbackReason:reason,useGpuHud:false,ios120:false,targetHz:60}
+      game?.setAutoFit?.(autoFitProfile)
+    }
+  },
+  onTier2Fallback({reason}){
+    runtimeFallbackReason=reason
+    const rev=readBuildRevision()
+    const ua=globalThis.navigator?.userAgent||''
+    const shouldReload=canFallbackReload(globalThis.sessionStorage,rev,ua,1)
+    writeSavedFallback(globalThis.sessionStorage,{
+      engine:'webgl2',
+      reason,
+      rev,
+      ua,
+      reloads:shouldReload?1:0
+    })
+    telemetry.flush('freeze-alert')
+    if(shouldReload){
+      setTimeout(()=>location.reload(),120)
+    }
+  },
+  onTelemetryEvent(kind){
+    telemetry.flush(kind)
+  }
+})
 function configure(key){
   if(key==='diagnostics')session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(!key||key==='quality')game?.quality(opts.quality)
@@ -878,6 +1004,7 @@ function resume(){
   ui.clear()
   session.paused=false
   profiler.resetGap()
+  freezeWatchdog.notifyResume()
   if(!history.state?.playing)history.pushState({playing:true},'')
   const p=pilot()
   controls.activate(p.yaw,p.pitch,session.pausedWeapon??p.weapon,!!session.state.flight,p.stow,!!session.state.pvp,!!session.link)
@@ -952,6 +1079,7 @@ function enter(){
   el('shade').className='in-game'
   el('hangar').hidden=true
   profiler.startSession(modeCodeOf(session),game?.q??2)
+  freezeWatchdog.enterCombat()
   resume()
   if(session.link&&session.guest&&(session.room==='flight'||session.room==='pvp')){
     const who=session.accountName||p.name||'Guest'
@@ -1445,6 +1573,7 @@ document.addEventListener('visibilitychange',()=>{
     profiler.flushCheckpoint?.()
   }else if(active()){
     profiler.startSession(modeCodeOf(session),game?.q??2)
+    freezeWatchdog.notifyResume()
   }
   profiler.resetGap()
   game?.setHidden?.(document.hidden)
@@ -1623,6 +1752,13 @@ function battle(dt,rawFrameMs=dt*1000){
   }
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   if(game.offscreenWorker)profiler.markPhase(3)
+  if(!cur.paused){
+    const p95Now=diagnostics.p95||0
+    if(autoFitProfile?.ios120==='adaptive'&&p95Now>22){
+      controls.iosPromotion?.suspend?.('p95-exceeded')
+    }
+    freezeWatchdog.recordFrame(rawFrameMs,{hidden:Boolean(document.hidden),paused:Boolean(cur.paused),isWebGPU:Boolean(game.isWebGPU),p95Ms:p95Now})
+  }
   lastMainWeather=weather
   controls.aimScale=game.scope?.sensitivityScale??1
   controls.setViewState?.({
@@ -1877,50 +2013,106 @@ async function init(){
   const bar=document.querySelector('progress')
   if(bar){bar.hidden=false;bar.value=20}
   bootStage='renderer'
+  // Measure actual display refresh rate in parallel with renderer/asset boot (0ms added!).
+  const hzPromise=measureDisplayHz()
   const lowGpu=isLowGpuSession()
   const coarseMobile=matchMedia('(pointer: coarse)').matches
-  const workerEligible=await canUseRenderWorker(view,{lowGpu,coarseMobile,search:location.search,paths})
+  const rev=readBuildRevision()
+  const ua=globalThis.navigator?.userAgent||''
+  const savedFallback=readSavedFallback(globalThis.sessionStorage,rev,ua)
+  const hasOffscreenCanvas=typeof view?.transferControlToOffscreen==='function'&&typeof Worker==='function'
+  let adapterInfo=null
+  let hasWebGPU=Boolean(globalThis.navigator?.gpu&&typeof globalThis.navigator.gpu.requestAdapter==='function')
+  const prelimEnv=detectClientEnvironment({coarseMobile,hasWebGPU,hasOffscreenCanvas})
+  if(hasWebGPU&&!prelimEnv.inApp&&savedFallback?.engine!=='webgl2'&&!location.search.includes('engine=webgl')){
+    let timer=null
+    try{
+      const adapter=await Promise.race([
+        globalThis.navigator.gpu.requestAdapter({powerPreference:coarseMobile?'low-power':'high-performance'}),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('probe-timeout')),1200)})
+      ])
+      if(!adapter)hasWebGPU=false
+      else if(adapter.info)adapterInfo=adapter.info
+    }catch{hasWebGPU=false}
+    finally{if(timer!==null)clearTimeout(timer)}
+  }
+  clientEnv=detectClientEnvironment({coarseMobile,hasWebGPU,hasOffscreenCanvas,adapterInfo})
+  autoFitProfile=selectClientProfile(clientEnv,{search:location.search,savedFallback,measuredHz})
+  hzPromise.then(hz=>{
+    measuredHz=hz||60
+    if(!autoFitProfile)return
+    const next=selectClientProfile(clientEnv,{search:location.search,savedFallback,measuredHz})
+    autoFitProfile={...autoFitProfile,targetHz:runtimeFallbackReason?60:next.targetHz}
+    game?.setAutoFit?.(autoFitProfile)
+    if(game&&opts.fpsCap==='auto'&&!runtimeFallbackReason)game.setMaxTargetHz?.(autoFitProfile.targetHz)
+  }).catch(()=>{})
+  const effLowGpu=lowGpu||clientEnv.lowGpu
+  const workerEligible=autoFitProfile.useWorker&&await canUseRenderWorker(view,{lowGpu:effLowGpu,coarseMobile,useWorker:autoFitProfile.useWorker,search:location.search,paths})
   const progressFn=p=>{if(bar)bar.value=p*100}
   const stageFn=stage=>{bootStage=stage}
-  const bootOpts={lowGpu,maxTargetHz:fpsCapHz(),search:location.search,coarseMobile,pilotTouch:document.documentElement.classList.contains('pilot-touch')}
+  const engineOpts={
+    lowGpu:effLowGpu,
+    maxTargetHz:fpsCapHz(),
+    maxDpr:autoFitProfile.maxDpr,
+    qualityCap:autoFitProfile.qualityCap,
+    useGpuHud:autoFitProfile.useGpuHud,
+    gpuHudMaxHz:autoFitProfile.gpuHudMaxHz,
+    enginePreference:autoFitProfile.engine,
+    autoFit:autoFitProfile,
+    onError:recordRuntimeError,
+    search:location.search,
+    coarseMobile,
+    pilotTouch:document.documentElement.classList.contains('pilot-touch')
+  }
   if(workerEligible){
     try{
-      game=await createRenderWorkerGame(view,paths,progressFn,profiler,stageFn,bootOpts)
+      game=await createRenderWorkerGame(view,paths,progressFn,profiler,stageFn,engineOpts)
     }catch(workerErr){
       console.warn('Render worker unavailable, falling back to main thread',workerErr)
+      recordRuntimeError(workerErr)
+      runtimeFallbackReason='worker-boot-failed'
+      autoFitProfile={...autoFitProfile,useWorker:false,fallbackReason:runtimeFallbackReason}
       if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
       const airspace=await loadMainThreadAirspace()
-      game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
+      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,autoFit:autoFitProfile})
     }
   }else{
     const airspace=await loadMainThreadAirspace()
-    game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
+    game=await airspace(view,paths,progressFn,profiler,stageFn,engineOpts)
+  }
+  // Only enable adaptive iOS 120Hz wake while running active WebGPU inside a dedicated Render Worker.
+  if(autoFitProfile.ios120==='adaptive'&&game.offscreenWorker&&game.isWebGPU){
+    controls.iosPromotion?.setActive?.({allowAdaptiveIos120:true})
   }
   if(game.offscreenWorker){
+    game.setAutoFit?.(autoFitProfile)
     game.setIos120ActiveGetter?.(()=>Boolean(controls.getIos120State?.().wakeActive))
     if(typeof MessageChannel==='function'){
       iosLookChannel=new MessageChannel()
       game.connectLookPort?.(iosLookChannel.port1)
       controls.attachIosLookPort?.(iosLookChannel.port2)
     }
-    if(game.engineInfo?.gpuHud){
+    if(autoFitProfile.useGpuHud&&game.engineInfo?.gpuHud){
       gpuHudActive=true
       setHudCanvasHidden(true)
     }
-  }else if(game.isWebGPU&&game.optics?.setHudOverlay){
-    try{
-      const {createGpuHud}=await import('./gpu-hud.mjs')
-      const dpr=Math.min(2,devicePixelRatio||1)
-      activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr})
-      activeGpuHud.setActive(false)
-      instruments=hud(hudCanvas,mapZoom,{gpuHud:activeGpuHud,dpr})
-      game.optics.setHudOverlay(activeGpuHud)
-      gpuHudActive=true
-      setHudCanvasHidden(true)
-    }catch(hudErr){
-      console.warn('Main-thread GPU HUD unavailable',hudErr)
-      activeGpuHud?.dispose?.()
-      activeGpuHud=null
+  }else{
+    if(autoFitProfile.useGpuHud&&game.isWebGPU&&game.optics?.setHudOverlay){
+      try{
+        const {createGpuHud}=await import('./gpu-hud.mjs')
+        const dpr=Math.min(autoFitProfile.maxDpr||1.5,devicePixelRatio||1)
+        activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr,maxDpr:autoFitProfile.maxDpr||1.5,gpuHudMaxHz:autoFitProfile.gpuHudMaxHz||30})
+        activeGpuHud.setActive(false)
+        instruments=hud(hudCanvas,mapZoom,{gpuHud:activeGpuHud,dpr})
+        game.optics.setHudOverlay(activeGpuHud)
+        gpuHudActive=true
+        setHudCanvasHidden(true)
+      }catch(hudErr){
+        console.warn('Main-thread GPU HUD unavailable',hudErr)
+        recordRuntimeError(hudErr)
+        activeGpuHud?.dispose?.()
+        activeGpuHud=null
+      }
     }
     if(game.engineInfo&&typeof window==='object'){
       const base=game.engineInfo
@@ -1937,7 +2129,8 @@ async function init(){
         get vram(){return base.vram},
         get computeActive(){return base.computeActive},
         get computeCapacity(){return base.computeCapacity},
-        get ios120Active(){return Boolean(controls.getIos120State?.().wakeActive)}
+        get ios120Active(){return Boolean(controls.getIos120State?.().wakeActive)},
+        get autoFit(){return autoFitProfile}
       }
     }
   }
@@ -1961,6 +2154,8 @@ async function init(){
   if(contextLost||game?.renderer?.getContext?.()?.isContextLost?.())throw Object.assign(new Error('WebGL context lost before first frame'),{code:'CONTEXT_LOST'})
   loopRunning=true
   frame(performance.now())
+  bootReadyMs=Math.round(performance.now()-bootStartMs)
+  telemetry.reportBootReady?.()
   bootStage='hangar'
   if(bar)bar.value=100
   requestAnimationFrame(()=>{

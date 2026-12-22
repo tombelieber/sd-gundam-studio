@@ -23,8 +23,23 @@ function parseQuery(search) {
  * Probes `navigator.gpu.requestAdapter()` BEFORE `transferControlToOffscreen()`
  * so WebGL2/Safari/Firefox/low-GPU sessions never irreversibly detach `<canvas>`.
  */
+function withProbeTimeout(promise, timeoutMs) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise
+  let timer = null
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('probe-timeout')), timeoutMs)
+      timer?.unref?.()
+    })
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+  })
+}
+
 export async function canUseRenderWorker(canvas, opts = {}) {
   const search = parseQuery(opts.search)
+  if (opts.useWorker === false) return false
   if (search.includes('engine=webgl')) return false
   if (search.includes('worker=0')) return false
   if (opts.lowGpu) return false
@@ -38,9 +53,12 @@ export async function canUseRenderWorker(canvas, opts = {}) {
   if (!gpu || typeof gpu.requestAdapter !== 'function') return false
 
   try {
-    const adapter = await gpu.requestAdapter({
-      powerPreference: opts.coarseMobile ? 'low-power' : 'high-performance',
-    })
+    const adapter = await withProbeTimeout(
+      gpu.requestAdapter({
+        powerPreference: opts.coarseMobile ? 'low-power' : 'high-performance',
+      }),
+      Number.isFinite(opts.probeTimeoutMs) ? opts.probeTimeoutMs : 1200
+    )
     return Boolean(adapter)
   } catch {
     return false
@@ -89,7 +107,9 @@ function makeSparseEmotes(players) {
  */
 export async function createRenderWorkerGame(canvas, paths, progress, profiler = null, onStage = null, options = {}) {
   const WorkerCtor = options.Worker ?? globalThis.Worker
-  const bootTimeoutMs = Number.isFinite(options.bootTimeoutMs) ? options.bootTimeoutMs : 30000
+  const hasExplicitBootTimeout = Number.isFinite(options.bootTimeoutMs)
+  const bootTimeoutMs = hasExplicitBootTimeout ? options.bootTimeoutMs : 3500
+  const assetTimeoutMs = Number.isFinite(options.assetTimeoutMs) ? options.assetTimeoutMs : 30000
   let offscreen
   try {
     offscreen = canvas.transferControlToOffscreen()
@@ -174,6 +194,9 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     computeCapacity: 0,
     ios120Active: false,
   }
+  let autoFitMeta = options.autoFit || null
+  let gpuHudOverride = null
+  const onError = typeof options.onError === 'function' ? options.onError : null
   let ready = false
   let disposed = false
   let seq = 0
@@ -226,7 +249,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get backend() { return workerMeta.backend },
     get isWebGPU() { return workerMeta.isWebGPU },
     get offscreenWorker() { return true },
-    get gpuHud() { return workerMeta.gpuHud },
+    get gpuHud() { return gpuHudOverride !== null ? gpuHudOverride : workerMeta.gpuHud },
     get wasmSimd() { return workerMeta.wasmSimd },
     get wasmCalls() { return (telState.wasmCalls || 0) + (globalThis[WASM_CALLS_KEY] || 0) },
     get ktx2Supported() { return workerMeta.ktx2Supported },
@@ -236,6 +259,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get computeActive() { return workerMeta.computeActive },
     get computeCapacity() { return workerMeta.computeCapacity },
     get ios120Active() { return ios120ActiveFn ? Boolean(ios120ActiveFn()) : workerMeta.ios120Active },
+    get autoFit() { return autoFitMeta },
     get lookPortConnected() { return lookPortConnected },
     get workerReady() { return ready },
     get lastRenderMs() { return telState.renderMs },
@@ -245,6 +269,14 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
   let pendingHudMeta = null
   function setHudMeta(meta) { pendingHudMeta = meta || null }
   function setIos120ActiveGetter(fn) { ios120ActiveFn = typeof fn === 'function' ? fn : null }
+  function setGpuHudEnabled(enabled) {
+    const next = Boolean(enabled)
+    gpuHudOverride = next
+    workerMeta = { ...workerMeta, gpuHud: next }
+    sendAction('setGpuHudEnabled', { enabled: next })
+    return next
+  }
+  function setAutoFit(meta) { autoFitMeta = meta || null }
 
   function applyTelemetry(buf, meta) {
     unpackTelemetry(buf, telState)
@@ -292,24 +324,40 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     readyReject = reject
   })
 
-  const bootTimer = setTimeout(() => {
-    if (!ready) {
-      readyReject(Object.assign(new Error('Render worker boot timed out'), { code: 'WORKER_TIMEOUT' }))
-    }
-  }, bootTimeoutMs)
+  let bootTimer = null
+  let assetPhaseExtended = false
+  function armBootTimer(ms) {
+    if (bootTimer !== null) clearTimeout(bootTimer)
+    bootTimer = setTimeout(() => {
+      if (!ready) {
+        readyReject(Object.assign(new Error('Render worker boot timed out'), { code: 'WORKER_TIMEOUT' }))
+      }
+    }, ms)
+    bootTimer?.unref?.()
+  }
+  armBootTimer(bootTimeoutMs)
 
   worker.onmessage = ev => {
     const msg = ev.data
     if (!msg || typeof msg !== 'object') return
     switch (msg.type) {
       case MSG.PROGRESS:
+        if (!hasExplicitBootTimeout && !ready && !assetPhaseExtended) {
+          assetPhaseExtended = true
+          armBootTimer(assetTimeoutMs)
+        }
         progress?.(msg.p)
         break
       case MSG.STAGE:
+        if (!hasExplicitBootTimeout && !ready && !assetPhaseExtended && (msg.stage === 'assets' || msg.stage === 'scene' || msg.stage === 'shaders')) {
+          assetPhaseExtended = true
+          armBootTimer(assetTimeoutMs)
+        }
         onStage?.(msg.stage)
         break
       case MSG.READY:
         clearTimeout(bootTimer)
+        bootTimer = null
         ready = true
         if (msg.meta) workerMeta = { ...workerMeta, ...msg.meta, offscreenWorker: true }
         if (Number.isFinite(msg.q)) telState.q = msg.q
@@ -332,9 +380,11 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       }
       case MSG.ERROR:
         clearTimeout(bootTimer)
+        bootTimer = null
         if (!ready) {
           readyReject(Object.assign(new Error(msg.message || 'Render worker error'), { code: msg.code || 'WORKER_BOOT_FAILED' }))
         } else {
+          onError?.(msg.message || 'Render worker error')
           console.error('[render-worker]', msg.message)
         }
         break
@@ -345,9 +395,13 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
 
   worker.onerror = ev => {
     clearTimeout(bootTimer)
+    bootTimer = null
     const err = Object.assign(new Error(ev?.message || 'Render worker crashed'), { code: 'WORKER_BOOT_FAILED' })
     if (!ready) readyReject(err)
-    else console.error('[render-worker]', err)
+    else {
+      onError?.(err.message)
+      console.error('[render-worker]', err)
+    }
   }
 
   worker.postMessage({
@@ -360,6 +414,11 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     coarseMobile: Boolean(options.coarseMobile),
     pilotTouch: Boolean(options.pilotTouch),
     lowGpu: Boolean(options.lowGpu),
+    useGpuHud: Boolean(options.useGpuHud),
+    gpuHudMaxHz: Number.isFinite(options.gpuHudMaxHz) ? options.gpuHudMaxHz : 30,
+    maxDpr: Number.isFinite(options.maxDpr) ? options.maxDpr : 1.5,
+    qualityCap: Number.isFinite(options.qualityCap) ? options.qualityCap : 2,
+    enginePreference: options.enginePreference,
     maxTargetHz: options.maxTargetHz || 240,
     search: parseQuery(options.search),
     lang: options.lang || globalThis.document?.documentElement?.lang || 'en',
@@ -550,6 +609,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     connectLookPort,
     setHidden,
     setHudMeta,
+    setGpuHudEnabled,
+    setAutoFit,
     setIos120ActiveGetter,
     offscreenWorker: true,
     canvas,

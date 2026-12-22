@@ -117,13 +117,31 @@ export async function ensureTslRuntime() {
   return state.pendingRuntime
 }
 
-async function probeWebGPUAdapter(powerPreference) {
+function withTimeout(promise, timeoutMs, label = 'timeout') {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise
+  let timer = null
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label)), timeoutMs)
+      timer?.unref?.()
+    })
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+  })
+}
+
+async function probeWebGPUAdapter(powerPreference, timeoutMs = 1500) {
   const gpu = globalThis.navigator?.gpu
   if (!gpu || typeof gpu.requestAdapter !== 'function') return null
   try {
-    return await gpu.requestAdapter({
-      powerPreference: powerPreference === 'default' ? undefined : 'high-performance'
-    })
+    return await withTimeout(
+      gpu.requestAdapter({
+        powerPreference: powerPreference === 'default' ? undefined : 'high-performance'
+      }),
+      timeoutMs,
+      'WebGPU adapter probe timeout'
+    )
   } catch {
     return null
   }
@@ -173,7 +191,9 @@ export async function createArenaRenderer(canvas, opts = {}) {
   const shouldTryWebGPU = preference === 'webgpu' || (preference === 'auto' && !lowGpu)
 
   if (shouldTryWebGPU) {
-    const adapter = opts.skipAdapterProbe ? {} : await probeWebGPUAdapter(preferred.powerPreference)
+    const adapterTimeoutMs = Number.isFinite(opts.adapterTimeoutMs) ? opts.adapterTimeoutMs : 1500
+    const initTimeoutMs = Number.isFinite(opts.initTimeoutMs) ? opts.initTimeoutMs : 3500
+    const adapter = opts.skipAdapterProbe ? {} : await probeWebGPUAdapter(preferred.powerPreference, adapterTimeoutMs)
     if (adapter) {
       let renderer = null
       try {
@@ -198,7 +218,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
           forceWebGL: false
         })
         if (typeof renderer.init === 'function') {
-          await renderer.init()
+          await withTimeout(renderer.init(), initTimeoutMs, 'WebGPU renderer init timeout')
         }
         // Double-check backend actually resolved to WebGPU unless explicitly injected for tests.
         const realWebGPU = Boolean(
@@ -213,6 +233,12 @@ export async function createArenaRenderer(canvas, opts = {}) {
           toneMapping: WebGPU.ACESFilmicToneMapping ?? T.ACESFilmicToneMapping,
           isWebGPU: true
         })
+        const adapterInfo = adapter?.info ? {
+          vendor: adapter.info.vendor || '',
+          architecture: adapter.info.architecture || '',
+          device: adapter.info.device || '',
+          description: adapter.info.description || ''
+        } : null
         renderer.userData.backend = 'webgpu'
         renderer.userData.desynchronized = false
         renderer.userData.tbdrFriendly = coarseMobile || /Apple|Mali|Adreno/i.test(String(adapter?.info?.vendor || ''))
@@ -224,6 +250,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
           isWebGPU: true,
           degraded: false,
           desynchronized: false,
+          adapterInfo,
           tsl: TSL,
           webgpu: WebGPU,
           bloom,
