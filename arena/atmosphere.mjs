@@ -279,7 +279,8 @@ function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D) {
 }
 
 const { smoothstep,damp }=T.MathUtils
-export function atmosphere(scene,texture,renderer,volume){
+export function atmosphere(scene,texture,renderer,volume,options=null){
+  const coarseMobile=!!options?.coarseMobile
   texture.colorSpace=T.SRGBColorSpace
   texture.mapping=T.EquirectangularReflectionMapping
   scene.environment=texture
@@ -411,7 +412,7 @@ export function atmosphere(scene,texture,renderer,volume){
       }else{
         const moveLimit=menu?2:quality===2?4:144
         const moved=target.distanceToSquared(lastShadowTarget)>moveLimit
-        const cadence=menu?2:6
+        const cadence=menu?2:(coarseMobile&&quality<=1?12:6)
         if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
           renderer.shadowMap.needsUpdate=true
           light.needsUpdate=true

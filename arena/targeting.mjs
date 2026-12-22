@@ -43,11 +43,16 @@ function line(ctx, color, width = 1.5) {
   ctx.stroke()
 }
 
+const TARGET_FONT_CACHE = new Map()
 function text(ctx, str, x, y, size, color, width = 130) {
-  ctx.font = `700 ${size}px system-ui, sans-serif`
-  ctx.lineWidth = 3
-  ctx.strokeStyle = ink
-  ctx.strokeText(str, x, y, width)
+  let f = TARGET_FONT_CACHE.get(size)
+  if (!f) {
+    f = `700 ${size}px system-ui, sans-serif`
+    TARGET_FONT_CACHE.set(size, f)
+  }
+  ctx.font = f
+  ctx.fillStyle = ink
+  ctx.fillText(str, x + 1, y + 1, width)
   ctx.fillStyle = color
   ctx.fillText(str, x, y, width)
 }

@@ -134,10 +134,11 @@ function pilot(asset,enemy,coarseMobile=false){
     mesh.userData.isHero=hero
     const index=selectSuitLod({menu,hero,quality,distance,coarseMobile})
     mesh.geometry=asset.lod[index]
-    mesh.castShadow=quality===2?index<=2&&distance<48:index<=1&&distance<38
+    mesh.castShadow=quality===2?index<=2&&distance<48:(coarseMobile?hero:(index<=1&&distance<38))
     if(coarseMobile&&!hero&&!menu&&moving&&wasInitialized&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
       poseParity++
-      if(((poseParity+p.id)&1)===1){
+      const skip=distance>38?((poseParity+p.id)%3!==0):(((poseParity+p.id)&1)===1)
+      if(skip){
         pendingPoseDt+=dt
         root.position.set(p.x,p.y,p.z)
         gestures.tick(p,dt)

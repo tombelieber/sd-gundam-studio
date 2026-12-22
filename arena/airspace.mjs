@@ -200,7 +200,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const yieldToBrowser=()=>new Promise(resolve=>setTimeout(resolve,0))
   const bootYield=options?.offscreenWorker?()=>Promise.resolve():yieldToBrowser
   progress(.58)
-  const skybox=atmosphere(scene,sky,renderer,volume)
+  const skybox=atmosphere(scene,sky,renderer,volume,{coarseMobile})
   pavement.colorSpace=T.SRGBColorSpace
   const signs=neon(scene)
   const ground=playfield?{...playfield,outer:hills}:hills
