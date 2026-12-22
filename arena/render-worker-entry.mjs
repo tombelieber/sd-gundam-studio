@@ -317,7 +317,7 @@ function startWorkerRuntime(scope) {
     rafId = scope.requestAnimationFrame(renderTick)
     if (!game || !hasFrame || shims?.state.hidden) return
     if (!pendingFrame && performance.now() - lastTelemetryAt > 500) {
-      sendTelemetry(forceMeta)
+      sendTelemetry()
     }
     if (!pendingFrame) return
     pendingFrame = false
@@ -497,7 +497,7 @@ function startWorkerRuntime(scope) {
         },
         q: game.q,
       })
-      sendTelemetry(forceMeta)
+      sendTelemetry()
       rafId = scope.requestAnimationFrame(renderTick)
     } catch (err) {
       post({
@@ -520,15 +520,15 @@ function startWorkerRuntime(scope) {
         break
       case 'toggle':
         game.toggle?.()
-        sendTelemetry(forceMeta)
+        sendTelemetry()
         break
       case 'toggleConsole':
         game.toggleConsole?.()
-        sendTelemetry(forceMeta)
+        sendTelemetry()
         break
       case 'cycle':
         game.cycle?.()
-        sendTelemetry(forceMeta)
+        sendTelemetry()
         break
       case 'stepScopeZoom':
         game.stepScopeZoom?.(msg.delta || 0)
@@ -598,13 +598,13 @@ function startWorkerRuntime(scope) {
         break
       case MSG.QUALITY:
         game?.quality?.(msg.mode)
-        sendTelemetry(forceMeta)
+        sendTelemetry()
         break
       case MSG.RESET:
         pendingEvents.length = 0
         damageChunks = []
         game?.reset?.()
-        sendTelemetry(forceMeta)
+        sendTelemetry()
         break
       case MSG.PREPARE_FLIGHT:
         Promise.resolve(msg.async ? game?.prepareFlightAsync?.() : game?.prepareFlight?.())
