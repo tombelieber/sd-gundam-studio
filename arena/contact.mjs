@@ -31,7 +31,14 @@ export function contact(scene){
             wp=im.mul(wp)
           }
           vSpot.assign(positionLocal.xz)
-          vJet.assign(obj?.instanceColor?instancedBufferAttribute(obj.instanceColor):vec3(1,0,0))
+          if(obj?.instanceColor){
+            const cst=obj.userData._wgInstColorStorage||(obj.userData._wgInstColorStorage=new WebGPU.StorageBufferAttribute(obj.instanceColor.array,1))
+            const cb=storage(cst,'float',Math.max(obj.instanceColor.count*3,3)).toReadOnly()
+            const bi=instanceIndex.mul(3)
+            vJet.assign(vec3(cb.element(bi),cb.element(bi.add(1)),cb.element(bi.add(2))))
+          }else{
+            vJet.assign(vec3(1,0,0))
+          }
           return cameraProjectionMatrix.mul(cameraViewMatrix.mul(wp))
         })()
         m.fragmentNode=Fn(()=>{
@@ -111,6 +118,7 @@ export function contact(scene){
       uploadRange(patches.instanceMatrix,i*16)
       if(patches.userData?._wgInstStorage)uploadRange(patches.userData._wgInstStorage,i*16)
       uploadRange(patches.instanceColor,i*3)
+      if(patches.userData?._wgInstColorStorage)uploadRange(patches.userData._wgInstColorStorage,i*3)
     }
   }
   return {update}

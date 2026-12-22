@@ -165,7 +165,13 @@ function distantProxies(scene,asset){
     mat.colorNode=TSL.Fn((builder)=>{
       const c=TSL.attribute('color','vec3')
       const obj=builder.object
-      const ic=obj?.instanceColor?TSL.instancedBufferAttribute(obj.instanceColor).toVarying('vFormInstCol'):TSL.vec3(1,1,1)
+      let ic=TSL.vec3(1,1,1)
+      if(obj?.instanceColor){
+        const _cst=obj.userData._wgInstColorStorage||(obj.userData._wgInstColorStorage=new WebGPU.StorageBufferAttribute(obj.instanceColor.array,1))
+        const cb=TSL.storage(_cst,'float',Math.max(obj.instanceColor.count*3,3)).toReadOnly()
+        const bi=TSL.instanceIndex.mul(3)
+        ic=TSL.vec3(cb.element(bi),cb.element(bi.add(1)),cb.element(bi.add(2))).toVarying('vFormInstCol')
+      }
       const swap=ic.b.lessThan(0.5).and(c.b.greaterThan(c.r.mul(1.75))).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23))
       const gc=TSL.select(swap,TSL.vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c)
       return TSL.pow(TSL.max(TSL.vec3(0.0),gc),TSL.vec3(2.18))
@@ -219,6 +225,7 @@ function distantProxies(scene,asset){
       if(count>0){
         uploadRange(mesh.instanceMatrix,count*16)
         uploadRange(mesh.instanceColor,count*3)
+        if(mesh.userData?._wgInstColorStorage)uploadRange(mesh.userData._wgInstColorStorage,count*3)
       }
     },
     clear(){count=0;mesh.count=0;mesh.visible=false},

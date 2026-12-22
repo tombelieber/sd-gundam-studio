@@ -112,9 +112,13 @@ export function closeVehicle(type,lighting,atlas) {
       const baseC = TSL.vertexColor().rgb.toVar()
       const kind = finish.x
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        const ic = obj.instanceColor
-          ? TSL.instancedBufferAttribute(obj.instanceColor)
-          : TSL.vec3(1, 1, 1)
+        let ic = TSL.vec3(1, 1, 1)
+        if (obj.instanceColor) {
+          const _cst = obj.userData._wgInstColorStorage || (obj.userData._wgInstColorStorage = new WebGPU.StorageBufferAttribute(obj.instanceColor.array, 1))
+          const cb = TSL.storage(_cst, 'float', Math.max(obj.instanceColor.count * 3, 3)).toReadOnly()
+          const bi = TSL.instanceIndex.mul(3)
+          ic = TSL.vec3(cb.element(bi), cb.element(bi.add(1)), cb.element(bi.add(2)))
+        }
         const taxi = ic.r.greaterThan(0.40).and(ic.g.lessThan(0.075))
         TSL.If(kind.equal(1).or(kind.equal(6).and(taxi.not())), () => { baseC.mulAssign(ic) })
         TSL.If(taxi.not().and(kind.equal(7)), () => { p.y.assign(0.108) })

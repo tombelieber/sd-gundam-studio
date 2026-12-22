@@ -108,8 +108,10 @@ test('roads-coat and all manual-vertexColor NodeMaterials avoid double vertexCol
     im.setColorAt(0, new T.Color(0.8, 0.1, 0.1))
     im.setColorAt(1, new T.Color(0.1, 0.3, 0.8))
 
-    const { frag } = compileWGSL(im)
+    const { vert, frag } = compileWGSL(im)
     assert.doesNotMatch(frag, /DiffuseColor\s*=\s*\(\s*vec4<f32>\(\s*vInstanceColor/, 'roads-coat must not auto-multiply vInstanceColor in setupDiffuseColor')
+    assert.match(vert, /instanceIndex \* 3/, 'roads-coat must read instanceColor via StorageBufferAttribute indexed by instanceIndex*3 (bypassing r185 instancedBufferAttribute bug)')
+    assert.ok(im.userData._wgInstColorStorage, 'roads-coat must attach _wgInstColorStorage mirror synced per frame')
     const diffuseLine = frag.split('\n').find(l => l.includes('DiffuseColor ='))
     assert.ok(diffuseLine, 'Expected DiffuseColor assignment in compiled WGSL')
     assert.doesNotMatch(diffuseLine, /vInstanceColor/, 'DiffuseColor must not double-multiply instanceColor')
@@ -117,6 +119,12 @@ test('roads-coat and all manual-vertexColor NodeMaterials avoid double vertexCol
     // Ensure instanceColor was restored on the mesh after setupDiffuseColor
     assert.ok(im.instanceColor, 'disableAutoInstanceColor must restore object.instanceColor after setupDiffuseColor')
   })
+
+  for (const file of ['roads-fleet.mjs', 'roads-coat.mjs', 'formation.mjs', 'fx-flight.mjs', 'contact.mjs']) {
+    const src = fs.readFileSync(new URL('./' + file, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /instancedBufferAttribute\([^)]*instanceColor/, `${file} must not call buggy r185 instancedBufferAttribute(instanceColor)`)
+    assert.match(src, /_wgInstColorStorage/, `${file} must use _wgInstColorStorage for live per-instance colors`)
+  }
 
   const mustBeVertexColorsFalse = [
     'roads-fleet.mjs',

@@ -133,9 +133,13 @@ export function vehicleMesh(type,night,atlas) {
       const outC = baseC.toVar()
       const lamp = TSL.vec3(0).toVar()
       if (obj?.isInstancedMesh && obj.instanceMatrix) {
-        const ic = obj.instanceColor
-          ? TSL.instancedBufferAttribute(obj.instanceColor)
-          : TSL.vec3(1, 1, 1)
+        let ic = TSL.vec3(1, 1, 1)
+        if (obj.instanceColor) {
+          const _cst = obj.userData._wgInstColorStorage || (obj.userData._wgInstColorStorage = new WebGPU.StorageBufferAttribute(obj.instanceColor.array, 1))
+          const cb = TSL.storage(_cst, 'float', Math.max(obj.instanceColor.count * 3, 3)).toReadOnly()
+          const bi = TSL.instanceIndex.mul(3)
+          ic = TSL.vec3(cb.element(bi), cb.element(bi.add(1)), cb.element(bi.add(2)))
+        }
         const nonRed = ic.r.lessThan(0.4).or(ic.g.greaterThan(0.12))
         TSL.If(paint.equal(3).and(nonRed), () => { p.y.subAssign(0.12) })
         TSL.If(paint.equal(1), () => { outC.mulAssign(ic) })

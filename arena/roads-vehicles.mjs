@@ -222,7 +222,8 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       if (!batch.visible) continue
       syncAttr(batch.geometry.attributes.drive,batch.count)
       if (batch.userData?._wgInstStorage) syncAttr(batch.userData._wgInstStorage,batch.count)
-     syncAttr(batch.instanceMatrix,batch.count)
+      if (batch.userData?._wgInstColorStorage) syncAttr(batch.userData._wgInstColorStorage,batch.count*3)
+      syncAttr(batch.instanceMatrix,batch.count)
       syncAttr(batch.instanceColor,batch.count)
     }
   }

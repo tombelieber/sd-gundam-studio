@@ -36,7 +36,14 @@ function barriers(scene) {
           }
           vRadial.assign(positionLocal)
           vView.assign(cameraPosition.sub(p.xyz))
-          vDye.assign(obj?.instanceColor?instancedBufferAttribute(obj.instanceColor):vec3(1,1,1))
+          if(obj?.instanceColor){
+            const cst=obj.userData._wgInstColorStorage||(obj.userData._wgInstColorStorage=new WebGPU.StorageBufferAttribute(obj.instanceColor.array,1))
+            const cb=storage(cst,'float',Math.max(obj.instanceColor.count*3,3)).toReadOnly()
+            const bi=instanceIndex.mul(3)
+            vDye.assign(vec3(cb.element(bi),cb.element(bi.add(1)),cb.element(bi.add(2))))
+          }else{
+            vDye.assign(vec3(1,1,1))
+          }
           vGrid.assign(uv().mul(vec2(42,21)))
           return cameraProjectionMatrix.mul(cameraViewMatrix.mul(p))
         })()
@@ -133,6 +140,7 @@ function barriers(scene) {
     uploadRange(mesh.instanceMatrix,count*16)
     if(mesh.userData?._wgInstStorage)uploadRange(mesh.userData._wgInstStorage,count*16)
     uploadRange(mesh.instanceColor,count*3)
+    if(mesh.userData?._wgInstColorStorage)uploadRange(mesh.userData._wgInstColorStorage,count*3)
   }
   function dispose(){
     mesh.removeFromParent()
