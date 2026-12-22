@@ -1,5 +1,5 @@
 import { Color, DynamicDrawUsage, Group, InstancedMesh, MathUtils, Mesh, Object3D, Sphere, Vector3 } from 'three'
-import { uploadRange } from './zero-copy.mjs'
+import { syncInstStorage, uploadRange } from './zero-copy.mjs'
 import { seaLevel, waveHeight } from './water-height.mjs'
 import { chunkById } from './destruction.mjs'
 import { damageRow } from './impact-body.mjs'
@@ -117,6 +117,7 @@ export function moorings(scene,paint) {
     m.visible=m.count>0
     if(m.visible){
       uploadRange(m.instanceMatrix,m.count*16)
+      syncInstStorage(m,m.count*16)
       uploadRange(m.instanceColor,m.count*3)
     }
   }

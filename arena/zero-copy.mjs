@@ -71,3 +71,14 @@ export function uploadRange(attr, count) {
   attr.needsUpdate = true
   return true
 }
+
+/** Sync a WebGPU StorageBufferAttribute mirror when an InstancedMesh matrix updates. */
+export function syncInstStorage(mesh, count) {
+  const st = mesh?.userData?._wgInstStorage
+  if (!st || !mesh?.instanceMatrix) return false
+  if (st.array !== mesh.instanceMatrix.array) st.array = mesh.instanceMatrix.array
+  if (Number.isFinite(count) && count > 0) return uploadRange(st, count)
+  st.clearUpdateRanges?.()
+  st.needsUpdate = true
+  return true
+}

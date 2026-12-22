@@ -1,6 +1,6 @@
 import {
-  DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, UnsignedByteType,
-  Vector2, Vector3, Vector4, WebGLRenderTarget,
+  DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, RenderTarget, UnsignedByteType,
+  Vector2, Vector3, Vector4, WebGLRenderTarget, WebGPUCoordinateSystem,
 } from 'three'
 
 // A budgeted planar pass shared by the sea and the smaller deck puddles.
@@ -14,9 +14,10 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
   const useMipmaps = reproject && (options?.generateMipmaps ?? !coarseMobile)
   const isWebGPU = !!renderer.backend?.isWebGPUBackend || renderer.isWebGPURenderer === true
   const hdr = renderer.extensions?.has ? renderer.extensions.has('EXT_color_buffer_float') : isWebGPU
-  const target = new WebGLRenderTarget(2, 2, {
+  const targetOpts = {
     type: hdr ? HalfFloatType : UnsignedByteType, depthBuffer: true,
-  })
+  }
+  const target = isWebGPU ? new RenderTarget(2, 2, targetOpts) : new WebGLRenderTarget(2, 2, targetOpts)
   // A depth sample during reuse lets nearby hulls and the skyline move at
   // different rates. The deck pass does not need these extra attachments.
   // Skip expensive HalfFloat mip generation on coarse mobile GPUs by default.
@@ -48,6 +49,7 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     mirrored.far = camera.far
     mirrored.near = camera.near
     mirrored.layers.mask = camera.layers.mask
+    mirrored.coordinateSystem = camera.coordinateSystem
     mirrored.updateMatrixWorld(true)
     const projection = mirrored.projectionMatrix.copy(camera.projectionMatrix)
     // Overscan keeps displaced normals away from the screen border.
@@ -62,14 +64,21 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     corner.set((Math.sign(clip.x) + p[8]) / p[0], (Math.sign(clip.y) + p[9]) / p[5], -1, (1 + p[10]) / p[14])
     const distance = clip.dot(corner)
     if (distance < .001) return false
-    clip.multiplyScalar(2 / distance)
+    const webgpuDepth = isWebGPU || mirrored.coordinateSystem === WebGPUCoordinateSystem
+    clip.multiplyScalar((webgpuDepth ? 1 : 2) / distance)
     p[2] = clip.x
     p[6] = clip.y
-    p[10] = clip.z + 1
+    p[10] = webgpuDepth ? clip.z : clip.z + 1
     p[14] = clip.w
     mirrored.projectionMatrixInverse.copy(projection).invert()
-    matrix.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1)
-      .multiply(projection).multiply(mirrored.matrixWorldInverse)
+    if (webgpuDepth) {
+      // WebGPU clips z to [0, 1] and stores NDC y=+1 at RenderTarget v=0.
+      matrix.set(.5, 0, 0, .5, 0, -.5, 0, .5, 0, 0, 1, 0, 0, 0, 0, 1)
+        .multiply(projection).multiply(mirrored.matrixWorldInverse)
+    } else {
+      matrix.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1)
+        .multiply(projection).multiply(mirrored.matrixWorldInverse)
+    }
     return true
   }
 

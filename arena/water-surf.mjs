@@ -1,7 +1,7 @@
 import {
   BufferGeometry, DataTexture, DynamicDrawUsage, Float32BufferAttribute,
   InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBuffer,
-  InterleavedBufferAttribute, Mesh, Points, ShaderMaterial, Vector2,
+  InterleavedBufferAttribute, LinearFilter, Mesh, Points, ShaderMaterial, Vector2,
 } from 'three'
 import {waveGLSL} from './water-height.mjs'
 import {seaWalls} from './water-textures.mjs'
@@ -158,9 +158,19 @@ function makeSurfNodeMaterial(rt, uniforms) {
   const screenHeight = bindUniform(TSL, uniforms.screenHeight, 720)
   const uWind = bindUniform(TSL, uniforms.uWind, new Vector2())
   const fb = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+  fb.minFilter = LinearFilter
+  fb.magFilter = LinearFilter
+  fb.generateMipmaps = false
+  fb.matrixAutoUpdate = false
   fb.needsUpdate = true
   const uBubbles = texture(uniforms.uBubbles?.value || fb)
-  uBubbles.onRenderUpdate(() => uniforms.uBubbles?.value || fb)
+  uBubbles.setUpdateMatrix(false)
+  Object.defineProperty(uBubbles, '_value', {
+    configurable: true,
+    enumerable: true,
+    get() { return uniforms.uBubbles?.value || fb },
+    set() {},
+  })
   const vPlume = varyingProperty('vec3', 'vSurfPlume')
   const vQuad = varyingProperty('vec2', 'vSurfQuad')
   const material = new WebGPU.MeshBasicNodeMaterial({
@@ -224,7 +234,7 @@ function makeSurfNodeMaterial(rt, uniforms) {
   const out = Fn(() => {
     const q = vQuad.mul(0.5)
     If(vPlume.x.lessThanEqual(0.001), () => { Discard() })
-    const noise = uBubbles.sample(q.mul(0.49).add(vPlume.z)).rgb
+    const noise = uBubbles.sample(q.mul(0.49).add(vPlume.z)).setUpdateMatrix(false).rgb
     const core = float(1.0).sub(smoothstep(0.01, 0.25, dot(q, q).add(vPlume.y.mul(0.10).mul(noise.g.sub(0.5)))))
     const mist = smoothstep(0.21, 0.87, noise.x.mul(0.34).add(noise.y.mul(0.38)).add(noise.z.mul(0.44)))
     const alpha = core.mul(vPlume.x).mul(mix(0.88, mist.mul(0.63), vPlume.y))
@@ -259,15 +269,21 @@ export function surf(scene,renderer,water) {
     mesh.frustumCulled=false
     mesh.userData.noReflection=true
     scene.add(mesh)
+    let uploadedVersion=-1, uploadedCount=-1
     return {
       update(camera,quality) {
         const has=quality>0&&camera.position.y<40&&select(camera.position)
         mesh.visible=has
         if (has) {
-          instGeo.instanceCount=geometry.drawRange.count
-          instBuf.clearUpdateRanges()
-          instBuf.addUpdateRange(0,geometry.drawRange.count*6)
-          instBuf.needsUpdate=true
+          const count=geometry.drawRange.count
+          instGeo.instanceCount=count
+          if (srcBuffer.version!==uploadedVersion||count!==uploadedCount) {
+            uploadedVersion=srcBuffer.version
+            uploadedCount=count
+            instBuf.clearUpdateRanges()
+            instBuf.addUpdateRange(0,count*6)
+            instBuf.needsUpdate=true
+          }
           screenHeight.value=renderer.getDrawingBufferSize(size).y
         }
       },
