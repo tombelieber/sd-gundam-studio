@@ -343,7 +343,12 @@ export function createGpuPacer(renderer, profiler = null) {
       slotClaimedFrame = frameIndex
       lastUploadFrame = frameIndex
       if (job.eventCode) profiler?.noteEvent?.(job.eventCode, job.eventArg)
-      renderer.initTexture(tex)
+      try {
+        renderer.initTexture(tex)
+      } catch (err) {
+        console.warn('gpu-pacer: texture upload failed; skipping onUploaded', err)
+        return false
+      }
       if (job.onUploaded) {
         readyCallback = job.onUploaded
         readyAtFrame = frameIndex + 1

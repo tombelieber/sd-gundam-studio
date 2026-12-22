@@ -1,7 +1,7 @@
 import { nearTread } from './findlay-grade.mjs'
 import { nearRailDeck } from './tram-plinth.mjs'
 import { onOverpass } from './tram-decks.mjs'
-import { Box3, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Texture, Vector3 } from 'three'
+import { Box3, BufferAttribute, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Texture, Vector3 } from 'three'
 import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
@@ -79,7 +79,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function prepare(renderer, camera) {
     if (!districts.length || lifecycle.signal.aborted) return
     if (prepared) return prepared
-    const sample = shell(new PlaneGeometry(), new Texture())
+    const geo = new PlaneGeometry()
+    const vCount = geo.attributes.position.count
+    geo.setAttribute('exposureSeed', new BufferAttribute(new Float32Array(vCount), 1))
+    geo.setAttribute('surfaceClass', new BufferAttribute(new Float32Array(vCount), 1))
+    const sample = shell(geo, new Texture())
     released.prepare(sample)
     const passes = [renderer.compileAsync(sample, camera, scene)]
     const depth = sample.customDepthMaterial
@@ -267,7 +271,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     const reach = (coarseMobile && quality <= 1) ? 0 : REACH[quality]
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
-      view.setFromProjectionMatrix(matrix)
+      view.setFromProjectionMatrix(matrix, camera.coordinateSystem)
     }
     const baseReach = coarseMobile ? (MOBILE_BASE_REACH[quality] ?? 0) : Infinity
     let next = null, worst = null, count = 0, nextBase = null

@@ -24,6 +24,16 @@ export function finishFindlay(material) {
       const p2 = TSL.vec2(p1.x.mul(0.8).add(p1.y.mul(-0.6)), p1.x.mul(0.6).add(p1.y.mul(0.8))).mul(2.03).add(TSL.vec2(17.1, 9.7));
       return n2(p0).mul(0.5).add(n2(p1).mul(0.25)).add(n2(p2).mul(0.125)).mul(1.143);
     };
+    const spot = (p, s, d, r, a) => {
+      const c = TSL.floor(p), f = TSL.fract(p);
+      const ok = h1(c.add(19.3)).greaterThanEqual(TSL.float(1).sub(d));
+      const v = f.sub(TSL.vec2(0.28).add(h2(c).mul(0.44)));
+      const g = h1(c.add(41.7)).mul(6.28318);
+      const u = TSL.vec2(TSL.cos(g), TSL.sin(g));
+      const l = TSL.length(TSL.vec2(TSL.dot(v, u), TSL.dot(v, TSL.vec2(u.y.negate(), u.x)).mul(a)));
+      const rr = r.mul(TSL.float(0.7).add(h1(c.add(7.1)).mul(0.6)));
+      return TSL.select(ok, TSL.float(1).sub(TSL.smoothstep(rr, rr.add(TSL.max(s, 0.015)), l)), TSL.float(0));
+    };
     const prevColor = material.colorNode || TSL.vertexColor().rgb;
     material.colorNode = TSL.Fn(() => {
       const col = TSL.vec3(prevColor).toVar();
@@ -43,29 +53,64 @@ export function finishFindlay(material) {
           const grime = TSL.smoothstep(0, 0.85, wy).mul(TSL.float(0.5).add(band.mul(0.5)));
           col.mulAssign(TSL.mix(TSL.vec3(1), TSL.mix(TSL.vec3(0.84, 0.89, 0.95), TSL.vec3(1.06, 1.03, 0.96), mac).mul(TSL.float(1).sub(TSL.float(1).sub(band).mul(0.18)).sub(grime.mul(0.14))), lo));
           TSL.If(hi.greaterThan(0.001), () => {
+            const wp = TSL.vec2(p.x, wy);
             const ry = wy.div(0.072), row = TSL.floor(ry), rf = TSL.fract(ry);
             const bw = TSL.mix(0.145, 0.195, h1(TSL.vec2(row, 1.7)));
             const rx = p.x.div(bw).add(TSL.mod(row, 2).mul(0.5)).add(h1(TSL.vec2(row, 5.3)).mul(0.23));
             const cf = TSL.fract(rx), bid = TSL.vec2(TSL.floor(rx), row), bh = h2(bid.add(11.4));
-            const gr = fbm(TSL.vec2(p.x, wy).mul(18).add(bh.mul(7)));
+            const jit = n2(wp.mul(14)).sub(0.5).mul(0.0022);
             const bf = TSL.float(1).sub(TSL.smoothstep(0.012, 0.036, fwm));
-            const dy = TSL.float(0.5).sub(TSL.abs(rf.sub(0.5))).mul(0.072), dx = TSL.float(0.5).sub(TSL.abs(cf.sub(0.5))).mul(bw);
+            const gr = fbm(wp.mul(18).add(bh.mul(7)));
+            const dy = TSL.float(0.5).sub(TSL.abs(rf.sub(0.5))).mul(0.072).add(jit);
+            const dx = TSL.float(0.5).sub(TSL.abs(cf.sub(0.5))).mul(bw).add(jit);
             const mort = TSL.max(TSL.float(1).sub(TSL.smoothstep(0.0024, TSL.max(fw.y.mul(1.25), 0.0012).add(0.0024), dy)), TSL.float(1).sub(TSL.smoothstep(0.0020, TSL.max(fw.x.mul(1.25), 0.0012).add(0.0020), dx))).mul(bf);
             const mh = TSL.mix(TSL.vec3(0.84, 0.90, 0.98), TSL.mix(TSL.vec3(1.06, 1.02, 0.94), TSL.vec3(0.95, 0.89, 0.82), bh.y), bh.x);
-            const st1 = fbm(TSL.vec2(p.x.mul(3.4), wy.mul(0.42)));
-            const mos = TSL.smoothstep(0.46, 0.80, st1.mul(0.75).add(mort.mul(0.22))).mul(TSL.smoothstep(0, 0.06, wy));
-            const w = col.mul(mh).mul(TSL.float(0.86).add(h1(bid.add(29.1)).mul(0.24)).add(gr.sub(0.5).mul(0.14))).mul(TSL.float(1).sub(mort.mul(0.30)));
-            col.assign(TSL.mix(col, TSL.mix(w, w.mul(TSL.vec3(0.22, 0.34, 0.16)).add(TSL.vec3(0.004, 0.010, 0.003)), mos.mul(0.78)), hi));
+            const shld = TSL.smoothstep(0.03, 0.10, rf).mul(TSL.float(1).sub(TSL.smoothstep(0.11, 0.24, rf))).mul(TSL.float(1).sub(mort)).mul(TSL.float(0.55).add(gr.mul(0.45))).mul(bf);
+            const und = TSL.smoothstep(0.80, 0.96, rf).mul(TSL.float(1).sub(mort)).mul(bf);
+            const w = col.mul(mh).mul(TSL.float(0.86).add(h1(bid.add(29.1)).mul(0.24)).add(gr.sub(0.5).mul(0.14))).mul(TSL.float(1).add(shld.mul(0.16)).sub(und.mul(0.14)).sub(mort.mul(0.30))).toVar();
+            const sw = p.x.add(fbm(TSL.vec2(p.x.mul(1.6), wy.mul(0.9))).sub(0.5).mul(0.16));
+            const st1 = fbm(TSL.vec2(sw.mul(3.4), wy.mul(0.42))), st2 = n2(TSL.vec2(sw.mul(9.5), wy.mul(0.85)));
+            const stL = TSL.smoothstep(0, 0.06, wy).mul(TSL.float(1).sub(TSL.smoothstep(TSL.float(0.28).add(st1.mul(0.95)), TSL.float(0.68).add(st1.mul(1.15)), wy)));
+            const wetS = TSL.smoothstep(0.36, 0.72, st1.mul(0.68).add(st2.mul(0.32)).add(mort.mul(0.14))).mul(TSL.float(0.45).add(stL.mul(0.55)));
+            const mos = TSL.smoothstep(0.46, 0.80, st1.mul(0.62).add(st2.mul(0.38)).add(mort.mul(0.22))).mul(TSL.float(0.35).add(stL.mul(0.65)));
+            w.assign(TSL.mix(w.mul(TSL.float(1).sub(wetS.mul(0.44))), w.mul(TSL.vec3(0.22, 0.34, 0.16)).add(TSL.vec3(0.004, 0.010, 0.003)), mos.mul(0.78)));
+            // Weep holes, mineral rims, and dribbles
+            const wcol = TSL.floor(p.x.div(0.52)), wrow = TSL.max(TSL.floor(wy.sub(0.22).div(0.42)), 0);
+            const wid = TSL.vec2(wcol, wrow), wh = h2(wid.add(63.7));
+            const wok = TSL.step(TSL.select(wrow.lessThan(0.5), 0.42, 0.30), h1(wid.add(81.2))).mul(TSL.step(0.24, wy));
+            const wd = wp.sub(TSL.vec2(wcol.add(0.22).add(wh.x.mul(0.56)).mul(0.52), TSL.float(0.22).add(wrow.add(0.42).add(wh.y.mul(0.22)).mul(0.42))));
+            const wr = TSL.float(0.0105).add(wh.x.mul(0.0025)), wl = TSL.length(wd.mul(TSL.vec2(1.0, 1.15)));
+            const weep = wok.mul(TSL.float(1).sub(TSL.smoothstep(wr, wr.add(TSL.max(fwm.mul(1.4), 0.0018)), wl)));
+            const wrim = wok.mul(TSL.smoothstep(wr.mul(0.75), wr.mul(1.25), wl)).mul(TSL.float(1).sub(TSL.smoothstep(wr.mul(1.25), wr.mul(2.1), wl))).mul(TSL.smoothstep(-0.002, 0.009, wd.y));
+            const wdrib = wok.mul(TSL.smoothstep(-0.004, 0.014, wd.y)).mul(TSL.float(1).sub(TSL.smoothstep(0.03, 0.145, wd.y))).mul(TSL.exp(TSL.abs(wd.x.add(n2(wp.mul(16)).sub(0.5).mul(0.008))).negate().div(TSL.float(0.013).add(TSL.max(wd.y, 0).mul(0.035)))));
+            w.mulAssign(TSL.max(TSL.float(1).sub(weep.mul(0.78)).add(wrim.mul(0.14)), 0.16).mul(TSL.float(1).sub(wdrib.mul(0.40))));
+            // Creeping ivy veins
+            const ivyP = TSL.smoothstep(0.26, 0.75, wy).mul(TSL.smoothstep(0.46, 0.76, fbm(TSL.vec2(p.x.mul(1.9), wy.mul(1.4)).add(5.2))));
+            const vein = TSL.float(1).sub(TSL.abs(n2(TSL.vec2(p.x.mul(15), wy.mul(11)).add(fbm(wp.mul(5)).mul(1.4))).mul(2).sub(1)));
+            const ivy = ivyP.mul(TSL.smoothstep(0.68, 0.90, vein.add(mort.mul(0.26)))).mul(TSL.float(1).sub(TSL.smoothstep(0.010, 0.030, fwm)));
+            col.assign(TSL.mix(col, TSL.mix(w, TSL.vec3(0.022, 0.044, 0.013).add(col.mul(TSL.vec3(0.18, 0.30, 0.12))), ivy.mul(0.85)), hi));
           });
         }).ElseIf(kind.greaterThan(1.5).and(kind.lessThan(2.5)), () => {
           const aw = n2(TSL.vec2(p.x.mul(0.85), p.y.mul(2.4)));
           const el = TSL.max(p.y.add(0.174), 0), er = TSL.max(TSL.float(0.154).sub(p.y), 0);
-          const eLo = TSL.max(TSL.float(1).sub(TSL.smoothstep(0, 0.08, el)), TSL.float(1).sub(TSL.smoothstep(0, 0.11, er)));
+          const eLo = TSL.max(TSL.float(1).sub(TSL.smoothstep(0, TSL.float(0.042).add(n2(TSL.vec2(p.x.mul(1.4).add(3.1), 1.7)).mul(0.068)), el)), TSL.float(1).sub(TSL.smoothstep(0, TSL.float(0.065).add(n2(TSL.vec2(p.x.mul(1.1).sub(7.4), 9.2)).mul(0.085)), er)));
           col.mulAssign(TSL.mix(TSL.vec3(1), TSL.mix(TSL.vec3(0.95, 0.93, 0.91), TSL.vec3(1.09, 1.03, 0.94), aw.mul(TSL.float(1).sub(eLo.mul(0.65)))).mul(TSL.float(1).sub(eLo.mul(0.22))), lo));
           TSL.If(hi.greaterThan(0.001), () => {
+            const ar = TSL.vec2(p.x.mul(0.82).sub(p.y.mul(0.57)), p.x.mul(0.57).add(p.y.mul(0.82)));
             const wear = fbm(TSL.vec2(p.x.mul(2.8), p.y.mul(4.5)));
-            const ag = n2(p.mul(42));
-            col.assign(TSL.mix(col, col.mul(TSL.mix(TSL.vec3(0.95, 0.92, 0.89), TSL.vec3(1.07, 1.02, 0.95), wear)).mul(TSL.float(0.94).add(ag.mul(0.12))), hi));
+            const agF = TSL.float(1).sub(TSL.smoothstep(0.0035, 0.014, fwm));
+            const ag1 = n2(ar.mul(42)), ag2 = n2(ar.mul(88).add(13.7));
+            const chip = TSL.smoothstep(0.54, 0.80, ag1.mul(0.55).add(ag2.mul(0.45))).mul(agF);
+            const pit = TSL.smoothstep(0.56, 0.82, TSL.float(1).sub(ag1.mul(0.6).add(ag2.mul(0.4)))).mul(agF);
+            const asp = TSL.mix(col.mul(TSL.mix(TSL.vec3(0.95, 0.92, 0.89), TSL.vec3(1.07, 1.02, 0.95), wear)), col.mul(TSL.vec3(0.92, 1.02, 1.15)).add(TSL.vec3(0.012, 0.016, 0.022).mul(lum)), chip.mul(0.55)).mul(TSL.float(1).sub(pit.mul(0.14))).toVar();
+            const dnL = fbm(TSL.vec2(p.x.mul(4.8).add(1.3), p.y.mul(9.0))), dnR = fbm(TSL.vec2(p.x.mul(3.9).sub(6.2), p.y.mul(8.0)));
+            const dirt = TSL.clamp(TSL.max(TSL.float(1).sub(TSL.smoothstep(0.008, TSL.float(0.025).add(dnL.mul(0.075)), el.add(dnL.sub(0.5).mul(0.024)))).mul(0.78), TSL.float(1).sub(TSL.smoothstep(0.012, TSL.float(0.045).add(dnR.mul(0.095)), er.add(dnR.sub(0.5).mul(0.032))))), 0, 1);
+            const dc = TSL.mix(TSL.vec3(0.045, 0.034, 0.018), TSL.vec3(0.095, 0.072, 0.038), fbm(ar.mul(24).add(4.1))).mul(TSL.float(0.65).add(lum.mul(1.4)));
+            asp.assign(TSL.mix(asp, TSL.mix(dc, dc.mul(TSL.vec3(0.65, 0.95, 0.55)), TSL.float(1).sub(TSL.smoothstep(0, 0.028, TSL.min(el, er))).mul(TSL.smoothstep(0.45, 0.75, dnR)).mul(0.65)), dirt.mul(0.76)));
+            const sf = TSL.float(1).sub(TSL.smoothstep(0.003, 0.011, fwm)).mul(TSL.smoothstep(0.35, 0.72, fbm(p.mul(4.5).add(8.3)).add(dirt.mul(0.38))));
+            const pr2 = TSL.vec2(p.x.mul(0.64).add(p.y.mul(0.77)), p.x.mul(-0.77).add(p.y.mul(0.64)));
+            const sd = TSL.clamp(TSL.max(spot(ar.mul(34).add(TSL.vec2(wear.mul(0.7), wear.mul(-0.5))), fwm.mul(34), TSL.float(0.34), TSL.float(0.085), TSL.float(1.85)), spot(pr2.mul(47).add(11.2), fwm.mul(47), TSL.float(0.24), TSL.float(0.080), TSL.float(1.65))).mul(sf), 0, 1);
+            col.assign(TSL.mix(col, TSL.mix(asp, TSL.mix(TSL.vec3(0.28, 0.145, 0.032), TSL.vec3(0.46, 0.245, 0.055), ag1).mul(TSL.float(0.7).add(lum.mul(1.1))), sd.mul(0.88)), hi));
           });
         }).ElseIf(kind.greaterThan(3.5), () => {
           const patch = n2(p.mul(TSL.vec2(2.6, 1.43)));
@@ -82,7 +127,9 @@ export function finishFindlay(material) {
             const ct = fbm(p.mul(16).add(3.7));
             const cm = TSL.smoothstep(0.46, 0.78, fbm(TSL.vec2(p.x.mul(3.2), p.y.mul(6.5)).add(9.4)).add(cs.mul(0.22)));
             const cop = TSL.mix(col.mul(TSL.float(0.94).add(ct.mul(0.14))).mul(TSL.float(1).sub(cs.mul(0.26))), TSL.mix(TSL.vec3(0.045, 0.078, 0.028), TSL.vec3(0.095, 0.145, 0.052), ct).mul(TSL.float(0.65).add(lum.mul(1.35))), cm.mul(0.68));
-            col.assign(TSL.mix(col, cop, hi));
+            const rp = TSL.vec2(p.x.mul(0.87).sub(p.y.mul(0.49)), p.x.mul(0.49).add(p.y.mul(0.87)));
+            const rn = TSL.clamp(spot(rp.mul(19).add(2.1), fwm.mul(19).add(0.05), TSL.float(0.48), TSL.float(0.12), TSL.float(1.18)).mul(0.65).add(spot(p.mul(44).add(7.4), fwm.mul(44).add(0.04), TSL.float(0.42), TSL.float(0.11), TSL.float(1.12)).mul(0.55)).mul(TSL.float(1).sub(TSL.smoothstep(0.005, 0.020, fwm))), 0, 1);
+            col.assign(TSL.mix(col, cop.mul(TSL.mix(TSL.vec3(1), TSL.vec3(0.70, 0.72, 0.70), rn.mul(TSL.float(1).sub(cm.mul(0.5))))), hi));
           });
         });
       });

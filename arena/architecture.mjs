@@ -288,7 +288,7 @@ export function architecture(scene, builders) {
       // Slightly more overscan than the harbour reflection pass.
       clip.elements[0]*=.82
       clip.elements[5]*=.82
-      frustum.setFromProjectionMatrix(clip.multiply(camera.matrixWorldInverse))
+      frustum.setFromProjectionMatrix(clip.multiply(camera.matrixWorldInverse), camera.coordinateSystem)
       for (const draw of draws) draw.cull(frustum)
     },
     onReady(id) {
