@@ -19,7 +19,7 @@ export const BASE_OPTIC_FOV=54
 export const SCOPED_OPTIC_FOV_MAX=30
 const BASE_HALF_FOV_TAN=Math.tan((BASE_OPTIC_FOV*Math.PI)/360)
 export const MOBILE_RIVAL_MID_DIST=22
-const MOBILE_HIGH_LOD_RIVAL_CAP=1
+const MOBILE_HIGH_LOD_RIVAL_CAP=0
 const PROXY_CAP=100
 
 export function opticDistanceScale(fov=BASE_OPTIC_FOV){
@@ -300,7 +300,7 @@ function pilot(asset,enemy,coarseMobile=false){
     mesh.userData.isHero=hero
     const index=Math.max(minLod,selectSuitLod({menu,hero,quality,distance,fov,coarseMobile}))
     mesh.geometry=asset.lod[index]
-    mesh.castShadow=quality===2?index<=2&&distance<48:(coarseMobile?hero:(index<=1&&distance<38))
+    mesh.castShadow=quality===2?index<=2&&distance<48:(coarseMobile?(hero&&menu):(index<=1&&distance<38))
     if(coarseMobile&&!hero&&!menu&&moving&&wasInitialized&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
       poseParity++
       const skip=distance>38?((poseParity+p.id)%3!==0):(((poseParity+p.id)&1)===1)
