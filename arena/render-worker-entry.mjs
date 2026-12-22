@@ -168,6 +168,12 @@ export function installWorkerShims(target = globalThis, opts = {}) {
   }
   defineProp('document', { value: doc, writable: true })
 
+  // Dedicated Worker never blocks the browser UI thread; avoid Three.js compileAsync
+  // falling back to 16.7ms rAF sleeps per shader stage (~800 frames = 13.6s).
+  if (!target.scheduler || typeof target.scheduler.yield !== 'function') {
+    defineProp('scheduler', { value: { yield: () => Promise.resolve() }, writable: true })
+  }
+
   // Keep globalThis.location.search readable by renderer-backend.mjs without mutating read-only WorkerLocation.
   if (state.search && !target.location?.search) {
     try {

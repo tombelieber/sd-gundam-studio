@@ -219,6 +219,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   let tracking = null
   let lastFullMapViewport = null
   function resetGlassLayout(){
+    if(!gpuHud)return
     glassLayoutScratch.topControls=null
     glassLayoutScratch.compass=null
     glassLayoutScratch.clock=null
@@ -370,7 +371,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight)
     if (!track.active || w > 610) {
       map.draw(g, state, me, rX, rY, radius, me.yaw, code, stop, {now:t,mapZoom,reduced:!!opts.reduced})
-      glassLayoutScratch.minimap={x:rX-radius,y:rY-radius,w:radius*2,h:radius*2,radius}
+      if(gpuHud)glassLayoutScratch.minimap={x:rX-radius,y:rY-radius,w:radius*2,h:radius*2,radius}
     }
     let miniRosterBox = null
     if (opts.online) {
@@ -401,7 +402,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
           }
         }
         miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, code, touch, pulse)
-        if(miniRosterBox)glassLayoutScratch.miniRoster={left:miniRosterBox.left,top:miniRosterBox.top,right:miniRosterBox.right,bottom:miniRosterBox.bottom,radius:12}
+        if(gpuHud&&miniRosterBox)glassLayoutScratch.miniRoster={left:miniRosterBox.left,top:miniRosterBox.top,right:miniRosterBox.right,bottom:miniRosterBox.bottom,radius:12}
       }
     } else {
       prevRoomCount = 0
@@ -415,14 +416,14 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     if(!flight){
       const clockTop=Math.min(22,h*.022)+safe
       fit(g,cx,clockTop,gauge,()=>clock(g,state,me,code))
-      glassLayoutScratch.clock={x:cx-159*gauge,y:clockTop,w:318*gauge,h:38*gauge,radius:12*gauge}
+      if(gpuHud)glassLayoutScratch.clock={x:cx-159*gauge,y:clockTop,w:318*gauge,h:38*gauge,radius:12*gauge}
     }else if(!touch||right-left>=220){
       compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,code,stop,me)
-      if(compassBox)glassLayoutScratch.compass={left:compassBox.left,top:compassBox.top,right:compassBox.right,bottom:compassBox.bottom,radius:10}
+      if(gpuHud&&compassBox)glassLayoutScratch.compass={left:compassBox.left,top:compassBox.top,right:compassBox.right,bottom:compassBox.bottom,radius:10}
     }
     const menuY=(clockX<pad+safeLeft+98?80:pad)+safe
     const ctrl=!touch?drawTopControls(g,pad+safeLeft,menuY,opts,state,code,w<1100):{width:0,height:0}
-    if(!touch&&ctrl.width>0)glassLayoutScratch.topControls={x:pad+safeLeft,y:menuY,w:ctrl.width,h:ctrl.height,radius:ctrl.height/2}
+    if(gpuHud&&!touch&&ctrl.width>0)glassLayoutScratch.topControls={x:pad+safeLeft,y:menuY,w:ctrl.width,h:ctrl.height,radius:ctrl.height/2}
     const meterX=touch?Math.max(left+3,pad+safeLeft):pad+safeLeft+ctrl.width+10
     const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad+safeLeft)+151
     const tools=layout?.tools
@@ -455,8 +456,10 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         lastFullMapViewport = null
       }
       g.restore()
-      extractGlassRegions(glassLayoutScratch,w,h,lastGlassRegions)
-      gpuHud?.markDirty?.()
+      if(gpuHud){
+        extractGlassRegions(glassLayoutScratch,w,h,lastGlassRegions)
+        gpuHud.markDirty?.()
+      }
       return
     }
     trail=Math.max(me.hp/me.maxHp,trail-.48*dt)
@@ -495,12 +498,12 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     }else{
       const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad-safeLeft)/332):scale
       fit(g,pad+safeLeft,h-pad-safeBottom,size,()=>cruising?velocity(g,me,weather,code):armor(g,me,code,t,trail,opts))
-      if(!cruising)glassLayoutScratch.armor={x:pad+safeLeft-10*size,y:h-pad-safeBottom-72*size,w:268*size,h:82*size,radius:16*size}
+      if(gpuHud&&!cruising)glassLayoutScratch.armor={x:pad+safeLeft-10*size,y:h-pad-safeBottom-72*size,w:268*size,h:82*size,radius:16*size}
       if(!(opts.cockpit&&opts.cockpitConsole)){
         fit(g,w/2,h-pad-safeBottom-46*size,size,()=>ultRing(g,me,code,t,opts.reduced))
       }
       fit(g,w-pad-safeRight,h-pad-safeBottom,size,()=>weapons(g,me,code,opts,t))
-      glassLayoutScratch.weapons={x:w-pad-safeRight-296*size,y:h-pad-safeBottom-62*size,w:296*size,h:44*size,radius:11*size}
+      if(gpuHud)glassLayoutScratch.weapons={x:w-pad-safeRight-296*size,y:h-pad-safeBottom-62*size,w:296*size,h:44*size,radius:11*size}
       reserve?.(0, h - pad - safeBottom - 104 * scale, w, pad + safeBottom + 104 * scale)
       showStandaloneAutoHeal=cruising
     }
@@ -515,13 +518,13 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       const shY=stacked?Math.max(safe+54,compactY+86):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*scale)
       if(me.maxShieldHp>0){
         const sb=drawShieldStatusPill(g,shX,shY,shW,me,opts,code,state.time??t,!!opts.reduced)
-        if(sb)glassLayoutScratch.shieldPill={left:sb.left,top:sb.top,right:sb.right,bottom:sb.bottom,radius:9}
+        if(gpuHud&&sb)glassLayoutScratch.shieldPill={left:sb.left,top:sb.top,right:sb.right,bottom:sb.bottom,radius:9}
       }
       if(curWeapon===6){
         const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):w-pad-safeRight-100*scale
         const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-154*scale)
         const db=drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked)
-        if(db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10}
+        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10}
       }
     }
     if(ultCastAt>=0&&t-ultCastAt<1.25&&!cruising)drawUltBanner(g,w,h,t-ultCastAt,code,opts.reduced)
