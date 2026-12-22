@@ -68,6 +68,11 @@ export function lensTSL(renderer, options = null) {
   let activeCamera = null
   let activeForeground = null
   let outputNode = null
+  let hudOverlay = null
+
+  function setHudOverlay(overlay) {
+    hudOverlay = overlay || null
+  }
 
   function setGlassRegions(rects) {
     const list = Array.isArray(rects) ? rects : []
@@ -425,6 +430,7 @@ export function lensTSL(renderer, options = null) {
     if (!hdrActive && level === 0 && !glassCount) {
       renderer.render(scene, camera)
       foreground?.(renderer, camera)
+      hudOverlay?.render?.(renderer)
       return
     }
     ensurePipeline(scene, camera)
@@ -459,6 +465,7 @@ export function lensTSL(renderer, options = null) {
     } finally {
       activeForeground = null
     }
+    hudOverlay?.render?.(renderer)
   }
 
   function recover() {
@@ -488,9 +495,11 @@ export function lensTSL(renderer, options = null) {
     resize,
     setRenderScale,
     setGlassRegions,
+    setHudOverlay,
     render,
     recover,
     dispose,
+    get gpuHud() { return Boolean(hudOverlay && hudOverlay.active !== false) },
     get frameBuffer() { return scenePass?.renderTarget ?? null },
     get colorMap() { return scenePass?.getTextureNode?.('output')?.value ?? null },
     get renderScale() { return renderScale },

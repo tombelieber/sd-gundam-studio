@@ -2,7 +2,7 @@ import { arsenal } from './arsenal.mjs'
 import { banks } from './input-state.mjs'
 import { cooldowns } from './sim-combat.mjs'
 import { blue, gold, glass, hairBar, type } from './instruments.mjs'
-import { normalizeLocale } from './locale.mjs'
+import { isZhLocale, normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'
 
 const resolveWeaponLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
@@ -71,7 +71,7 @@ export function selection(p, opts, zh) {
   const hand = tr(hands[cover][0], hands[cover][1])
   const detail = p.stow ? tr('FIRE TO DRAW', '攻擊拔槍') :
     full ? tr('DRAINS BOOST', '消耗推進能量') :
-    p.guard ? (code === 'en' ? hand + ' GUARD' : hand + tr(' GUARD', '臂防守')) :
+    p.guard ? (code === 'en' ? hand + ' GUARD' : isZhLocale(code) ? hand + '臂防守' : hand + ' ' + tr('Guard', '防守')) :
     cost && !available ? tr('RECHARGING', '充能中') :
     cost ? (code === 'en' ? cost + (cost > 1 ? ' CELLS' : ' CELL') : tr('CELLS', '消耗') + ' ' + cost) :
     id === 1 ? tr('3-HIT COMBO', '三連擊') :

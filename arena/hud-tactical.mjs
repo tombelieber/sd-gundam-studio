@@ -627,8 +627,8 @@ export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = fal
   const tr = (en, zhText) => translate(en, zhText, code)
   const swarm = Boolean(mode)
   const label = swarm
-    ? (compact ? 'SWARM 8×' : tr('SWARM 8×', '纏身 8×'))
-    : (compact ? 'FOLLOW' : tr('RMB SWARM', '右鍵包圍'))
+    ? tr('SWARM 8×', '纏身 8×')
+    : (compact ? tr('FOLLOW', '護衛') : tr('RMB SWARM', '右鍵包圍'))
   const w = compact ? 74 : (code === 'en' ? 108 : 98)
   const h = 20
   if (g.save) g.save()
