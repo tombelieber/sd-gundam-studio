@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Texture } from 'three'
+import { DataTexture, Texture } from 'three'
 import { createGpuPacer } from './gpu-pacer.mjs'
-import { releaseImageOnUpload, downsampleChartPreview, recoverRegisteredTextures, recoveryRegistrySize } from './texture-memory.mjs'
+import { releaseImageOnUpload, releaseDataTextureOnUpload, downsampleChartPreview, recoverRegisteredTextures, recoveryRegistrySize } from './texture-memory.mjs'
 import { surveyAtlas, loadOrthophoto } from './survey-format.mjs'
 import { drawChart } from './chart-surface.mjs'
 
@@ -120,4 +120,44 @@ test('recovery registry restores freed textures on context restore and cleans up
 
   tex.dispose()
   assert.equal(recoveryRegistrySize(), initialSize)
+})
+
+test('WebGPU upload release defers source.data clearing to microtask so info.createTexture reads width cleanly', async t => {
+  const prevRuntime = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { TSL: {}, WebGPU: {} }
+  t.after(() => { globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRuntime })
+
+  let closed = 0
+  const events = []
+  const bitmap = { width: 256, height: 128, close() { closed++ } }
+  const tex = new Texture(bitmap)
+  releaseImageOnUpload(tex, img => events.push(img.width))
+
+  // Synchronously inside WebGPURenderer.updateTexture: onUpdate runs before info.createTexture reads width.
+  tex.onUpdate(tex)
+  assert.deepEqual(events, [256])
+  assert.equal(tex.source.data, bitmap)
+  assert.equal(tex.width, 256)
+  assert.equal(closed, 0)
+
+  // Immediately after updateTexture returns (microtask): CPU bitmap is closed and cleared to undefined.
+  await Promise.resolve()
+  assert.equal(closed, 1)
+  assert.equal(tex.source.data, undefined)
+
+  // DataTexture follows the same microtask contract under WebGPU.
+  const dataTex = new DataTexture(new Uint8Array(16), 2, 2)
+  assert.equal(releaseDataTextureOnUpload(dataTex), true)
+  dataTex.onUpdate(dataTex)
+  assert.equal(dataTex.width, 2)
+  await Promise.resolve()
+  assert.equal(dataTex.source.data, undefined)
+
+  // Early disposal before upload releases immediately even under WebGPU.
+  let earlyClosed = 0
+  const earlyTex = new Texture({ width: 64, height: 64, close() { earlyClosed++ } })
+  releaseImageOnUpload(earlyTex)
+  earlyTex.dispose()
+  assert.equal(earlyClosed, 1)
+  assert.equal(earlyTex.source.data, undefined)
 })

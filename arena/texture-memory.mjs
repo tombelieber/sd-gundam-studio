@@ -268,10 +268,24 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   const image = source?.data
   if (!image) return texture
   let released = false
+  let finalized = false
   let blobPromise = null
   const canSnapshotCanvas = !onRecover && typeof image.getContext === 'function' &&
     typeof image.toBlob === 'function' && image.width > 0 && image.height > 0 &&
     typeof globalThis.createImageBitmap === 'function'
+  function finalizeRelease() {
+    if (finalized) return
+    finalized = true
+    if (typeof image.close === 'function') image.close()
+    else if (typeof image.getContext === 'function' && typeof image.width === 'number') {
+      image.width = image.height = 0
+    }
+    // A queued district may be disposed before the pacer reaches it.
+    // Leave no closed bitmap for a later initTexture call.
+    // Three.js r185 WebGPURenderer checks `image === undefined` before reading `image.complete`,
+    // so clearing to `null` throws TypeError on WebGPU while WebGL2 expects `null`.
+    if (source.data === image) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
+  }
   function release(uploaded) {
     if (released) return
     released = true
@@ -300,15 +314,13 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
         })
       })
     }
-    if (typeof image.close === 'function') image.close()
-    else if (typeof image.getContext === 'function' && typeof image.width === 'number') {
-      image.width = image.height = 0
-    }
-    // A queued district may be disposed before the pacer reaches it.
-    // Leave no closed bitmap for a later initTexture call.
-    // Three.js r185 WebGPURenderer checks `image === undefined` before reading `image.complete`,
-    // so clearing to `null` throws TypeError on WebGPU while WebGL2 expects `null`.
-    if (source.data === image) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
+    // Three.js r185 WebGPURenderer calls `texture.onUpdate(texture)` BEFORE
+    // `this.info.createTexture(texture)` (which reads `source.data.width`) and
+    // BEFORE recording `textureData.version = texture.version`. Deferring the
+    // backing-store clear to a microtask on WebGPU prevents `e.width` crashes
+    // while still releasing CPU bitmap/canvas RAM immediately after upload.
+    if (uploaded && globalThis.__ARENA_WEBGPU_RUNTIME__) queueMicrotask(finalizeRelease)
+    else finalizeRelease()
   }
   const prev = texture.onUpdate
   texture.onUpdate = tex => {
@@ -316,7 +328,10 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
     prev?.(tex)
     release(true)
   }
-  texture.addEventListener?.('dispose', () => release(false))
+  texture.addEventListener?.('dispose', () => {
+    release(false)
+    finalizeRelease()
+  })
   return texture
 }
 
@@ -416,10 +431,17 @@ export function releaseDataTextureOnUpload(texture) {
   if (texture.__cpuDataReleaseBound) return false
   texture.__cpuDataReleaseBound = true
   const prev = texture.onUpdate
+  let finalized = false
+  const finalize = () => {
+    if (finalized) return
+    finalized = true
+    if (source.data === data) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
+  }
   texture.onUpdate = tex => {
     texture.onUpdate = null
     prev?.(tex)
-    if (source.data === data) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
+    if (globalThis.__ARENA_WEBGPU_RUNTIME__) queueMicrotask(finalize)
+    else finalize()
   }
   return true
 }
