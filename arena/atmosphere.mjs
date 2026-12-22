@@ -181,9 +181,9 @@ function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D, fallbackBank0 = fal
       const billow = float(0.0).toVar()
       If(frontBlend.greaterThanEqual(0.0), () => {
         const uvw = vec3(p1.mul(0.00246).add(warp.mul(0.42)), baseN.mul(0.66).add(driftV.x.mul(0.00036)))
-        const lobes = cloudFieldTex.sample(uvw).rg.sub(vec2(0.48, 0.49))
-        const erosion = cloudFieldTex.sample(uvw.yxz.mul(3.07).add(lobes.y.mul(0.21))).rg.sub(0.5)
-        const wisps = cloudFieldTex.sample(uvw.mul(7.13).add(vec3(0.0, 0.15, baseN))).rg.sub(0.5)
+        const lobes = cloudFieldTex.sample(uvw).level(0).rg.sub(vec2(0.48, 0.49))
+        const erosion = cloudFieldTex.sample(uvw.yxz.mul(3.07).add(lobes.y.mul(0.21))).level(0).rg.sub(0.5)
+        const wisps = cloudFieldTex.sample(uvw.mul(7.13).add(vec3(0.0, 0.15, baseN))).level(0).rg.sub(0.5)
         billow.assign(dot(lobes, vec2(0.39, 0.28)).add(dot(erosion, vec2(0.24, 0.12))).add(dot(wisps, vec2(0.10, 0.066))))
         ridge.addAssign(billow.mul(0.32))
       })
@@ -263,7 +263,7 @@ function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D, fallbackBank0 = fal
     })
     If(frontBlend.greaterThanEqual(0.0).and(y.greaterThan(0.0)), () => {
       const sampleAt = vec2(atan(d.z, d.x).mul(0.159154943).add(0.5), sqrt(asin(min(y, 1.0)).mul(0.63661977)))
-      const bank = mix(bank0Tex.sample(sampleAt), bank1Tex.sample(sampleAt), frontBlend)
+      const bank = mix(bank0Tex.sample(sampleAt).level(0), bank1Tex.sample(sampleAt).level(0), frontBlend)
       const cover = smoothstep(0.062, 0.38, y).mul(mix(0.61, 0.78, cloud)).mul(float(1.0).sub(pow(spec, 16.0).mul(0.79)))
       const streak = clamp(value.mul(0.8).add(0.56), 0.53, 1.2)
       const bankRgb = bank.rgb.mul(mix(streak, 1.0, 0.51))

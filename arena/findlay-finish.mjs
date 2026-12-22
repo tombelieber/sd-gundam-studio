@@ -12,19 +12,27 @@ export function finishFindlay(material) {
     uFin.onUpdate(() => { uFin.value = fdpUni.value; return uFin.value }, TSL.NodeUpdateType.OBJECT);
     const vAttr = TSL.attribute('findlay', 'vec3').toVarying('fdpAttr');
     const vDist = TSL.length(TSL.positionView).toVarying('fdpDist');
-    const h1 = (p) => { const q = TSL.fract(p.xyx.mul(0.1031)).toVar(); q.addAssign(TSL.dot(q, q.yzx.add(33.33))); return TSL.fract(q.x.add(q.y).mul(q.z)); };
-    const h2 = (p) => { const q = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar(); q.addAssign(TSL.dot(q, q.yzx.add(33.33))); return TSL.fract(q.xx.add(q.yz).mul(q.zy)); };
-    const n2 = (p) => {
+    const h1 = TSL.Fn(([p]) => {
+      const q = TSL.fract(p.xyx.mul(0.1031)).toVar();
+      q.addAssign(TSL.dot(q, q.yzx.add(33.33)));
+      return TSL.fract(q.x.add(q.y).mul(q.z));
+    }).setLayout({ name: 'fdpH1', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+    const h2 = TSL.Fn(([p]) => {
+      const q = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar();
+      q.addAssign(TSL.dot(q, q.yzx.add(33.33)));
+      return TSL.fract(q.xx.add(q.yz).mul(q.zy));
+    }).setLayout({ name: 'fdpH2', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] });
+    const n2 = TSL.Fn(([p]) => {
       const i = TSL.floor(p), f = TSL.fract(p);
       const u = f.mul(f).mul(TSL.float(3).sub(f.mul(2)));
       return TSL.mix(TSL.mix(h1(i), h1(i.add(TSL.vec2(1, 0))), u.x), TSL.mix(h1(i.add(TSL.vec2(0, 1))), h1(i.add(TSL.vec2(1, 1))), u.x), u.y);
-    };
-    const fbm = (p) => {
+    }).setLayout({ name: 'fdpN2', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+    const fbm = TSL.Fn(([p]) => {
       const p0 = p, p1 = TSL.vec2(p0.x.mul(0.8).add(p0.y.mul(-0.6)), p0.x.mul(0.6).add(p0.y.mul(0.8))).mul(2.03).add(TSL.vec2(17.1, 9.7));
       const p2 = TSL.vec2(p1.x.mul(0.8).add(p1.y.mul(-0.6)), p1.x.mul(0.6).add(p1.y.mul(0.8))).mul(2.03).add(TSL.vec2(17.1, 9.7));
       return n2(p0).mul(0.5).add(n2(p1).mul(0.25)).add(n2(p2).mul(0.125)).mul(1.143);
-    };
-    const spot = (p, s, d, r, a) => {
+    }).setLayout({ name: 'fdpFbm', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+    const spot = TSL.Fn(([p, s, d, r, a]) => {
       const c = TSL.floor(p), f = TSL.fract(p);
       const ok = h1(c.add(19.3)).greaterThanEqual(TSL.float(1).sub(d));
       const v = f.sub(TSL.vec2(0.28).add(h2(c).mul(0.44)));
@@ -33,18 +41,18 @@ export function finishFindlay(material) {
       const l = TSL.length(TSL.vec2(TSL.dot(v, u), TSL.dot(v, TSL.vec2(u.y.negate(), u.x)).mul(a)));
       const rr = r.mul(TSL.float(0.7).add(h1(c.add(7.1)).mul(0.6)));
       return TSL.select(ok, TSL.float(1).sub(TSL.smoothstep(rr, rr.add(TSL.max(s, 0.015)), l)), TSL.float(0));
-    };
-    const prevColor = material.colorNode || TSL.vertexColor().rgb;
-    material.colorNode = TSL.Fn(() => {
-      const col = TSL.vec3(prevColor).toVar();
-      const fwPre = TSL.clamp(TSL.fwidth(vAttr.xy), TSL.vec2(1e-4), TSL.vec2(0.08)).toVar();
+    }).setLayout({
+      name: 'fdpSpot', type: 'float',
+      inputs: [{ name: 'p', type: 'vec2' }, { name: 's', type: 'float' }, { name: 'd', type: 'float' }, { name: 'r', type: 'float' }, { name: 'a', type: 'float' }]
+    });
+    const evalFindlay = TSL.Fn(([baseCol, attr, dist, fw]) => {
+      const col = baseCol.toVar();
       TSL.If(uFin.greaterThan(0.001), () => {
-        const p = vAttr.xy;
-        const fw = fwPre;
+        const p = attr.xy;
         const amt = TSL.clamp(uFin, 0, 1), fwm = TSL.max(fw.x, fw.y);
-        const fade = TSL.float(1).sub(TSL.smoothstep(14, 27, vDist));
+        const fade = TSL.float(1).sub(TSL.smoothstep(14, 27, dist));
         const lo = TSL.smoothstep(0, 0.25, amt), hi = TSL.smoothstep(0.25, 1, amt).mul(fade);
-        const kind = TSL.floor(vAttr.z.add(0.5));
+        const kind = TSL.floor(attr.z.add(0.5));
         const lum = TSL.max(TSL.dot(col, TSL.vec3(0.2126, 0.7152, 0.0722)), 0.04);
         TSL.If(kind.greaterThan(0.5).and(kind.lessThan(1.5)), () => {
           const wy = TSL.max(p.y, 0);
@@ -134,7 +142,12 @@ export function finishFindlay(material) {
         });
       });
       return col;
-    })();
+    }).setLayout({
+      name: 'fdpEval', type: 'vec3',
+      inputs: [{ name: 'baseCol', type: 'vec3' }, { name: 'attr', type: 'vec3' }, { name: 'dist', type: 'float' }, { name: 'fw', type: 'vec2' }]
+    });
+    const prevColor = material.colorNode || TSL.vertexColor().rgb;
+    material.colorNode = evalFindlay(TSL.vec3(prevColor), vAttr, vDist, TSL.clamp(TSL.fwidth(vAttr.xy), TSL.vec2(1e-4), TSL.vec2(0.08)));
     material.userData.uniforms = { ...(material.userData.uniforms || {}), uFindlayFinish: fdpUni };
     material.needsUpdate = true;
     return fdpUni;

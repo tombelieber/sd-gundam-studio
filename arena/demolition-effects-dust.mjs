@@ -119,7 +119,8 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
   const sun = bindU(shared.sun, new T.Vector3(0, 1, 0))
   const climate = bindU(shared.climate, new T.Vector4(1, 1, 0, 0))
   const field = texture(fieldTex)
-  const noise = uv => field.sample(uv).r
+  // Explicit LOD 0 makes turbulence lookups legal inside fragment-varying If branches on Apple WebKit WGSL.
+  const noise = uv => field.sample(uv).level(0).r
   const foamNoise = p => noise(p.mul(0.028))
 
   const vPoint = varyingProperty('vec2', 'vDustPoint')
@@ -127,7 +128,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
   const vIncident = varyingProperty('vec3', 'vDustIncident')
   const vDensity = varyingProperty('float', 'vDustDensity')
 
-  const crown = Fn(([p, t, sd, skyLight, sunLight]) => {
+  const crown = Fn(({ p, t, sd, skyLight, sunLight }) => {
     const h = p.y.mul(0.5).add(0.5)
     const s = vec2(sd.mul(13.7), fract(sd.mul(7.31)).mul(19.3))
     const ax = p.x.add(sd.sub(0.5).mul(0.14).mul(h))
@@ -159,8 +160,15 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
     const glint = smoothstep(0.72, 0.78, n3.mul(0.65).add(n2.mul(0.35))).mul(beads.add(wings.mul(0.6))).mul(sunLight)
     const rgb = foam.mul(skyLight.mul(0.58).add(sunLight.mul(backLit).mul(0.48))).add(vec3(0.95, 0.98, 0.92).mul(glint).mul(1.15))
     return vec4(rgb, alpha)
+  }).setLayout({
+    name: 'dustCrown',
+    type: 'vec4',
+    inputs: [
+      { name: 'p', type: 'vec2' }, { name: 't', type: 'float' }, { name: 'sd', type: 'float' },
+      { name: 'skyLight', type: 'float' }, { name: 'sunLight', type: 'float' }
+    ]
   })
-  const wash = Fn(([p, t, sd, skyLight, sunLight]) => {
+  const wash = Fn(({ p, t, sd, skyLight, sunLight }) => {
     const r = length(p)
     const s = vec2(sd.mul(17.3), fract(sd.mul(9.17)).mul(23.1))
     const dir = p.div(r.add(0.04))
@@ -184,6 +192,13 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
     const rgb = mix(troughCol, ringCol, rings.div(rings.add(trough.mul(0.75)).add(0.001))).add(vec3(1.0, 0.98, 0.90).mul(glint).mul(1.25))
     const alpha = clamp(rings.mul(0.82).add(trough.mul(0.52)).mul(life).mul(edge), 0.0, 1.0)
     return vec4(rgb, alpha)
+  }).setLayout({
+    name: 'dustWash',
+    type: 'vec4',
+    inputs: [
+      { name: 'p', type: 'vec2' }, { name: 't', type: 'float' }, { name: 'sd', type: 'float' },
+      { name: 'skyLight', type: 'float' }, { name: 'sunLight', type: 'float' }
+    ]
   })
 
   const material = new WebGPU.MeshBasicNodeMaterial({
@@ -214,26 +229,28 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
     })
     return cameraProjectionMatrix.mul(eye)
   })()
-  const out = Fn(() => {
+  const evalDust = Fn(({ pt, layer, incident, density }) => {
     const res = vec4(0.0).toVar()
-    If(vLayer.x.lessThan(-1.5), () => {
-      const w = vLayer.x.lessThan(-2.5).select(
-        crown(vPoint, vLayer.y, vLayer.z, climate.x, climate.y),
-        wash(vPoint, vLayer.y, vLayer.z, climate.x, climate.y),
-      )
-      res.assign(vec4(w.rgb, w.a.mul(vDensity)))
+    If(layer.x.lessThan(-1.5), () => {
+      const w = vec4(0.0).toVar()
+      If(layer.x.lessThan(-2.5), () => {
+        w.assign(crown(pt, layer.y, layer.z, climate.x, climate.y))
+      }).Else(() => {
+        w.assign(wash(pt, layer.y, layer.z, climate.x, climate.y))
+      })
+      res.assign(vec4(w.rgb, w.a.mul(density)))
     }).Else(() => {
-      const r2 = dot(vPoint, vPoint).toVar()
-      If(vLayer.x.lessThan(0.0), () => {
-        r2.assign(mix(r2, max(vPoint.x.mul(vPoint.x), vPoint.y.mul(vPoint.y)), 0.73))
+      const r2 = dot(pt, pt).toVar()
+      If(layer.x.lessThan(0.0), () => {
+        r2.assign(mix(r2, max(pt.x.mul(pt.x), pt.y.mul(pt.y)), 0.73))
         If(r2.greaterThan(1.0), () => { Discard() })
         const om = float(1.0).sub(r2)
-        res.assign(vec4(0.011, 0.009, 0.008, vDensity.mul(om).mul(om)))
+        res.assign(vec4(0.011, 0.009, 0.008, density.mul(om).mul(om)))
       }).Else(() => {
         If(r2.greaterThan(1.0), () => { Discard() })
-        const t = vLayer.x
-        const sd = vLayer.y
-        const baseUv = vPoint.mul(0.018).add(vec2(sd, fract(sd.mul(27.0))))
+        const t = layer.x
+        const sd = layer.y
+        const baseUv = pt.mul(0.018).add(vec2(sd, fract(sd.mul(27.0))))
         const push = vec2(sd.mul(0.0042), 0.012).mul(t)
         const curl = vec2(noise(baseUv.sub(push)), noise(baseUv.yx.add(push))).sub(0.5)
         const uv = baseUv.add(curl.mul(0.012)).sub(push)
@@ -244,20 +261,28 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
         const f = a.mul(0.49).add(b.mul(0.28)).add(c.mul(0.15)).add(d.mul(0.08))
         const depth = float(1.0).sub(r2).add(f.sub(0.5).mul(1.42))
         const alpha = smoothstep(0.07, 0.72, depth).mul(float(1.0).sub(smoothstep(0.67, 0.99, r2)))
-          .mul(vDensity).mul(clamp(float(1.07).add(f.mul(1.6)).sub(t.mul(1.21)), 0.0, 1.0))
-        const n = normalize(vec3(vPoint.add(curl.mul(0.38)), sqrt(max(0.001, depth))))
-        const key = clamp(float(0.51).add(dot(n, vIncident).mul(0.57)).add(a.sub(0.5).mul(0.38)), 0.0, 1.0)
+          .mul(density).mul(clamp(float(1.07).add(f.mul(1.6)).sub(t.mul(1.21)), 0.0, 1.0))
+        const n = normalize(vec3(pt.add(curl.mul(0.38)), sqrt(max(0.001, depth))))
+        const key = clamp(float(0.51).add(dot(n, incident).mul(0.57)).add(a.sub(0.5).mul(0.38)), 0.0, 1.0)
         const rim = pow(float(1.0).sub(n.z), 2.0).mul(float(0.8).add(f.mul(0.6)))
-        const shade = smoothstep(-1.0, 0.9, vPoint.y.sub(float(1.0).sub(f).mul(0.42)))
+        const shade = smoothstep(-1.0, 0.9, pt.y.sub(float(1.0).sub(f).mul(0.42)))
         const fill = mix(vec3(0.085, 0.076, 0.069), vec3(0.31, 0.28, 0.24), shade)
         const light = climate.x.mul(fill).add(climate.y.mul(key.mul(0.34).add(rim.mul(0.36))).mul(vec3(0.97, 0.84, 0.69)))
-          .mul(mix(0.68, 1.38, f)).mul(vLayer.w)
-          .add(vec3(2.35, 0.72, 0.14).mul(vLayer.z).mul(float(0.72).add(f)))
+          .mul(mix(0.68, 1.38, f)).mul(layer.w)
+          .add(vec3(2.35, 0.72, 0.14).mul(layer.z).mul(float(0.72).add(f)))
         res.assign(vec4(light, alpha))
       })
     })
     return res
-  })()
+  }).setLayout({
+    name: 'dustEval',
+    type: 'vec4',
+    inputs: [
+      { name: 'pt', type: 'vec2' }, { name: 'layer', type: 'vec4' },
+      { name: 'incident', type: 'vec3' }, { name: 'density', type: 'float' }
+    ]
+  })
+  const out = evalDust(vPoint, vLayer, vIncident, vDensity).toVar()
   material.colorNode = out.rgb
   material.opacityNode = out.a
   material.userData.tslUniforms = { ...shared, field: { value: fieldTex } }

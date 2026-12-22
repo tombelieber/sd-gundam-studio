@@ -170,7 +170,7 @@ export function vehicleMesh(type,night,atlas) {
       TSL.If(vPanel.z.greaterThan(7.5).and(uReady.greaterThan(0.5)), () => {
         const band = TSL.floor(vPanel.z.add(0.5)).sub(8.0)
         const luv = TSL.vec2(TSL.mix(0.012, 0.988, vPanel.x), TSL.float(1).sub(band.add(0.966).sub(vPanel.y.mul(0.932)).mul(0.0625)))
-        col.mulAssign(uAtlas.sample(luv).rgb)
+        col.mulAssign(uAtlas.sample(luv).level(0).rgb)
         const power = TSL.select(band.equal(1), 1.65, TSL.select(band.equal(4).or(band.equal(8)).or(band.equal(9)), 0.76, TSL.select(band.equal(12), 0.29, 0.062)))
         em.addAssign(col.mul(TSL.float(0.097).add(uNight)).mul(power))
       })
@@ -190,7 +190,7 @@ export function vehicleMesh(type,night,atlas) {
         col.addAssign(TSL.vec3(0.176, 0.19, 0.196).mul(TSL.float(1).sub(TSL.smoothstep(0.18, 0.26, r))))
       })
       return FleetOut(col, em)
-    })()
+    })().toVar()
     material.colorNode = res.get('col')
     material.emissiveNode = res.get('em')
     material.userData.uniforms = { uRoadNight: night, uCabinAtlas: { value: atlas }, uCabinReady: { value: !!atlas } }

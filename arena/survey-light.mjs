@@ -469,47 +469,49 @@ export function districtWeather(shared) {
       const vPoint = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz.toVarying('vSlPoint')
       const vSurvey = TSL.vec3(TSL.mod(expSeed, 256).div(255), TSL.floor(expSeed.div(256)).div(255), surfCls).toVarying('vSlFace')
       const vNrm = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(TSL.normalGeometry, 0)).xyz).toVarying('vSlNrm')
-      const probeSl = TSL.clamp(TSL.floor(vPoint.xz.div(120).add(TSL.vec2(5, 4))), TSL.vec2(0), TSL.vec2(9, 7))
-      const vDistrict = probeSl.x.add(probeSl.y.mul(10)).add(0.5).div(80)
       const LOT_SPAN_X = 2048 * 0.625, LOT_SPAN_Z = 1536 * 0.625
       const SOURCE_VIEWS = [
         [6, 80.5], [8, 81.5], [9, 82.5], [10, 83.5], [11, 84.5],
         [13, 85.5], [14, 86.5], [16, 87.5], [17, 88.5], [18, 89.5],
         [19, 90.5], [20, 91.5], [21, 92.5]
       ]
-      const hash21 = (p) => {
+      const hash21 = TSL.Fn(([p]) => {
         const r = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
         r.addAssign(TSL.dot(r, r.yzx.add(33.33)))
         return TSL.fract(r.x.add(r.y).mul(r.z))
-      }
-      const nfLine = (d, r, px) => {
+      }).setLayout({ name: 'slHash21', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] })
+      const nfLine = TSL.Fn(([d, r, px]) => {
         const span = TSL.max(0.002, px)
-        return TSL.clamp(TSL.float(r).add(span.mul(0.5)).sub(TSL.abs(d)).div(span), 0, TSL.min(1, TSL.float(r).mul(2).div(span)))
-      }
-      const nfBand = (distAxis, radius, span) => {
-        const r = TSL.float(radius)
-        const s = TSL.float(span)
+        return TSL.clamp(r.add(span.mul(0.5)).sub(TSL.abs(d)).div(span), 0, TSL.min(1, r.mul(2).div(span)))
+      }).setLayout({
+        name: 'slNfLine', type: 'float',
+        inputs: [{ name: 'd', type: 'float' }, { name: 'r', type: 'float' }, { name: 'px', type: 'float' }]
+      })
+      const nfBand = TSL.Fn(([distAxis, r, s]) => {
         const far = TSL.smoothstep(0.018, 0.22, s)
         const edge = TSL.mix(0.36, 0.83, far)
         const core = nfLine(distAxis, r.mul(edge), s)
         const rail = nfLine(TSL.abs(distAxis).sub(r.mul(1.59)), r.mul(0.154), s).mul(0.43)
         const out = core.add(TSL.float(1).sub(TSL.smoothstep(0, r.mul(4).add(0.09), TSL.abs(distAxis))).mul(0.073)).add(rail)
         return TSL.select(TSL.abs(distAxis).greaterThan(r.mul(4).add(0.09).add(s.mul(0.5))), 0.0, out)
-      }
-      const plazaHue = (hour) => {
+      }).setLayout({
+        name: 'slNfBand', type: 'float',
+        inputs: [{ name: 'distAxis', type: 'float' }, { name: 'r', type: 'float' }, { name: 's', type: 'float' }]
+      })
+      const plazaHue = TSL.Fn(([hour]) => {
         const h = TSL.mod(hour, 6.0)
         return TSL.select(h.lessThan(1), TSL.vec3(1, 0.019, 0.011),
           TSL.select(h.lessThan(2), TSL.vec3(0.95, 0.94, 1),
             TSL.select(h.lessThan(3), TSL.vec3(0.74, 0.014, 0.93),
               TSL.select(h.lessThan(4), TSL.vec3(0.97, 0.82, 0.026),
                 TSL.select(h.lessThan(5), TSL.vec3(0.93, 0.14, 0.42), TSL.vec3(0.037, 0.74, 0.12))))))
-      }
-      const plazaClock = (band) => {
+      }).setLayout({ name: 'slPlazaHue', type: 'vec3', inputs: [{ name: 'hour', type: 'float' }] })
+      const plazaClock = TSL.Fn(([band]) => {
         const tick = TSL.mod(uTime.mul(96 / 234), 24).add(band)
         const hr = TSL.floor(tick.mul(0.25))
         return TSL.mix(plazaHue(hr), plazaHue(hr.add(1)), TSL.smoothstep(3.82, 4.0, TSL.mod(tick, 4)))
-      }
-      const surveyTint = (kind, seed) => {
+      }).setLayout({ name: 'slPlazaClock', type: 'vec3', inputs: [{ name: 'band', type: 'float' }] })
+      const surveyTint = TSL.Fn(([kind, seed]) => {
         return TSL.select(TSL.abs(kind.sub(6)).lessThan(0.1), TSL.vec3(0.57, 0.81, 0.93),
           TSL.select(TSL.abs(kind.sub(8)).lessThan(0.1), TSL.vec3(0.52, 0.81, 0.82),
             TSL.select(TSL.abs(kind.sub(9)).lessThan(0.1), TSL.vec3(0.51, 0.68, 0.85),
@@ -522,8 +524,8 @@ export function districtWeather(shared) {
                           TSL.select(TSL.abs(kind.sub(20)).lessThan(0.1), TSL.vec3(0.62, 0.79, 0.87),
                             TSL.select(TSL.abs(kind.sub(21)).lessThan(0.1), TSL.vec3(0.73, 0.83, 0.91),
                               TSL.mix(TSL.vec3(0.71, 0.84, 0.92), TSL.vec3(0.89, 0.90, 0.85), seed))))))))))))
-      }
-      const daylightProbe = (skyCol, ray, solar) => {
+      }).setLayout({ name: 'slSurveyTint', type: 'vec3', inputs: [{ name: 'kind', type: 'float' }, { name: 'seed', type: 'float' }] })
+      const daylightProbe = TSL.Fn(([skyCol, ray, solar]) => {
         const y = TSL.max(0, ray.y), cloud = uClimate.x, sunset = TSL.smoothstep(0.04, 0.7, uClimate.y)
         const noon = TSL.max(0, TSL.dot(ray, solar)), val = TSL.dot(skyCol, TSL.vec3(0.2126, 0.7152, 0.0722))
         const blue = TSL.mix(TSL.vec3(0.56, 0.747, 0.964), TSL.vec3(0.047, 0.186, 0.473), TSL.smoothstep(0.05, 0.56, y))
@@ -533,10 +535,13 @@ export function districtWeather(shared) {
         const gnd = TSL.mix(TSL.vec3(0.101, 0.134, 0.155), TSL.vec3(0.148, 0.089, 0.062), sunset)
         const sp = noon.mul(noon), sp4 = sp.mul(sp)
         return TSL.mix(gnd, amb.add(TSL.mix(TSL.vec3(0.39, 0.30, 0.22), TSL.vec3(0.81, 0.29, 0.075), sunset).mul(sp4.mul(sp4).mul(sp4)).mul(TSL.float(1).sub(cloud))), TSL.smoothstep(-0.16, 0.024, ray.y))
-      }
-      const districtSample = (hit, ray, skyColor, night) => {
+      }).setLayout({
+        name: 'slDaylightProbe', type: 'vec3',
+        inputs: [{ name: 'skyCol', type: 'vec3' }, { name: 'ray', type: 'vec3' }, { name: 'solar', type: 'vec3' }]
+      })
+      const districtSample = TSL.Fn(([hit, ray, skyColor, night, ptY]) => {
         const distXZ = hit.g.mul(510)
-        const intercept = vPoint.y.add(distXZ.mul(ray.y).div(TSL.max(0.1, TSL.length(ray.xz))))
+        const intercept = ptY.add(distXZ.mul(ray.y).div(TSL.max(0.1, TSL.length(ray.xz))))
         const roofline = hit.r.mul(127.5)
         const cover = TSL.smoothstep(-1, 1, roofline.sub(intercept)).mul(TSL.step(0.01, hit.g))
         const rim = TSL.smoothstep(0.02, 0.15, TSL.min(hit.b, TSL.float(1).sub(hit.b)))
@@ -557,30 +562,41 @@ export function districtWeather(shared) {
           refl.assign(TSL.mix(day, refl, TSL.smoothstep(0.58, 0.95, night)))
         })
         return refl
-      }
-      const reflectedCity = (ray, skyColor, az, night, kind) => {
-        if (!uDistrict) return skyColor
-        const row = vDistrict.mul(80)
+      }).setLayout({
+        name: 'slDistrictSample', type: 'vec3',
+        inputs: [
+          { name: 'hit', type: 'vec4' }, { name: 'ray', type: 'vec3' },
+          { name: 'skyColor', type: 'vec3' }, { name: 'night', type: 'float' }, { name: 'ptY', type: 'float' }
+        ]
+      })
+      const reflectedCity = uDistrict ? TSL.Fn(([ray, skyColor, az, night, kind, pt]) => {
+        const probeSl = TSL.clamp(TSL.floor(pt.xz.div(120).add(TSL.vec2(5, 4))), TSL.vec2(0), TSL.vec2(9, 7))
+        const row = probeSl.x.add(probeSl.y.mul(10)).add(0.5)
         const viewRow = row.toVar()
         TSL.If(kind.greaterThan(5.5).and(night.lessThan(0.81)), () => {
           for (const [id, rVal] of SOURCE_VIEWS) {
             TSL.If(TSL.abs(kind.sub(id)).lessThan(0.1), () => { viewRow.assign(rVal) })
           }
         })
-        const col = districtSample(uDistrict.sample(TSL.vec2(az, viewRow.div(93))).level(0), ray, skyColor, night).toVar()
+        const col = districtSample(uDistrict.sample(TSL.vec2(az, viewRow.div(93))).level(0), ray, skyColor, night, pt.y).toVar()
         TSL.If(night.greaterThan(0.28).and(viewRow.notEqual(row)), () => {
-          col.assign(TSL.mix(col, districtSample(uDistrict.sample(TSL.vec2(az, row.div(93))).level(0), ray, skyColor, night), TSL.smoothstep(0.28, 0.81, night)))
+          col.assign(TSL.mix(col, districtSample(uDistrict.sample(TSL.vec2(az, row.div(93))).level(0), ray, skyColor, night, pt.y), TSL.smoothstep(0.28, 0.81, night)))
         })
         TSL.If(uDetail.lessThan(0.5), () => { col.assign(TSL.mix(col, skyColor, TSL.smoothstep(0.28, 0.81, night))) })
         return col
-      }
-      const surfaceBounce = (ray, image, direction) => {
-        if (!uLots) return image
+      }).setLayout({
+        name: 'slReflectedCity', type: 'vec3',
+        inputs: [
+          { name: 'ray', type: 'vec3' }, { name: 'skyColor', type: 'vec3' }, { name: 'az', type: 'float' },
+          { name: 'night', type: 'float' }, { name: 'kind', type: 'float' }, { name: 'pt', type: 'vec3' }
+        ]
+      }) : (ray, skyColor) => skyColor
+      const surfaceBounce = uLots ? TSL.Fn(([ray, image, direction, ptV]) => {
         const out = TSL.vec3(image).toVar()
         TSL.If(ray.y.lessThanEqual(-0.015).and(uClimate.y.lessThan(0.95)), () => {
-          const travel = vPoint.y.add(2.6).div(ray.y.negate())
+          const travel = ptV.y.add(2.6).div(ray.y.negate())
           TSL.If(travel.greaterThanEqual(0).and(travel.lessThanEqual(712)), () => {
-            const pt = vPoint.xz.add(ray.xz.mul(travel))
+            const pt = ptV.xz.add(ray.xz.mul(travel))
             const pos = pt.div(TSL.vec2(LOT_SPAN_X, LOT_SPAN_Z)).add(0.5)
             TSL.If(TSL.max(TSL.abs(pos.x.sub(0.5)), TSL.abs(pos.y.sub(0.5))).lessThanEqual(0.49999), () => {
               const data = uLots.sample(pos).level(0).rg
@@ -597,29 +613,36 @@ export function districtWeather(shared) {
           })
         })
         return out
-      }
-      const ortho = (point, base, strength) => {
-        if (!uAerial || !uAerialArea) return base
+      }).setLayout({
+        name: 'slSurfaceBounce', type: 'vec3',
+        inputs: [
+          { name: 'ray', type: 'vec3' }, { name: 'image', type: 'vec3' },
+          { name: 'direction', type: 'vec3' }, { name: 'ptV', type: 'vec3' }
+        ]
+      }) : (ray, image) => image
+      const ortho = (uAerial && uAerialArea) ? TSL.Fn(([point, base, strength]) => {
         const uv = point.sub(uAerialArea.xy).div(TSL.max(uAerialArea.zw, TSL.vec2(0.001)))
         const gap = TSL.float(0.5).sub(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))))
         const survey = TSL.clamp(uAerial.sample(TSL.vec2(uv.x, TSL.float(1).sub(uv.y))).level(0).rgb.mul(TSL.vec3(1.31, 1.17, 1.04)), TSL.vec3(0.021), TSL.vec3(0.62))
-        return TSL.select(uAerialArea.z.greaterThan(0).and(TSL.float(strength).greaterThan(0.005)).and(gap.greaterThan(0)), TSL.mix(base, survey, TSL.float(strength).mul(TSL.smoothstep(0, 0.015, gap))), base)
-      }
-      const sampleLot = (p) => {
+        return TSL.select(uAerialArea.z.greaterThan(0).and(strength.greaterThan(0.005)).and(gap.greaterThan(0)), TSL.mix(base, survey, strength.mul(TSL.smoothstep(0, 0.015, gap))), base)
+      }).setLayout({
+        name: 'slOrtho', type: 'vec3',
+        inputs: [{ name: 'point', type: 'vec2' }, { name: 'base', type: 'vec3' }, { name: 'strength', type: 'float' }]
+      }) : (point, base) => base
+      const sampleLot = uLots ? TSL.Fn(([p]) => {
         const uv = p.div(TSL.vec2(LOT_SPAN_X, LOT_SPAN_Z)).add(0.5)
         const at = TSL.ivec2(TSL.floor(TSL.clamp(uv, TSL.vec2(0), TSL.vec2(0.99999)).mul(TSL.vec2(2048, 1536))))
         const cell = TSL.textureLoad(uLots, at, 0).rg
         const inside = TSL.step(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))), 0.5)
         return TSL.vec2(cell.x.mul(127.5).mul(inside).sub(3.0), TSL.select(cell.x.greaterThan(0), cell.y, 0.0))
-      }
-      const nearbyReflection = (ray, n, distant, range) => {
-        if (!uLots) return distant
-        const ownId = sampleLot(vPoint.xz.sub(n.xz.mul(0.55))).y
+      }).setLayout({ name: 'slSampleLot', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] }) : () => TSL.vec2(0)
+      const nearbyReflection = uLots ? TSL.Fn(([ray, n, distant, range, ptV]) => {
+        const ownId = sampleLot(ptV.xz.sub(n.xz.mul(0.55))).y
         const reach = TSL.select(uDetail.greaterThan(1.5), 116.0, 43.0)
         const out = TSL.vec3(distant).toVar()
         TSL.If(range.lessThan(reach).and(uDetail.greaterThanEqual(0.5)), () => {
           const strength = TSL.float(1).sub(TSL.smoothstep(reach.mul(0.56), reach, range))
-          const stepLen = TSL.float(0.74).toVar(), start = vPoint.add(n.mul(0.56))
+          const stepLen = TSL.float(0.74).toVar(), start = ptV.add(n.mul(0.56))
           const hit = TSL.vec2(0).toVar(), found = TSL.float(0).toVar(), loc = start.toVar()
           TSL.Loop(12, () => {
             loc.assign(start.add(ray.mul(stepLen)))
@@ -633,9 +656,9 @@ export function districtWeather(shared) {
           const night = uClimate.y
           const gnd = TSL.mix(TSL.vec3(0.13, 0.15, 0.16), TSL.vec3(0.22, 0.21, 0.18), TSL.float(0.5).add(TSL.cos(loc.x.mul(0.73)).mul(0.5))).toVar()
           TSL.If(found.lessThan(0.5).and(ray.y.lessThan(-0.115)), () => {
-            gnd.assign(ortho(vPoint.xz.add(ray.xz.mul(vPoint.y.add(1).div(ray.y.negate()))), gnd, 0.8))
+            gnd.assign(ortho(ptV.xz.add(ray.xz.mul(ptV.y.add(1).div(ray.y.negate()))), gnd, TSL.float(0.8)))
           })
-          gnd.mulAssign(TSL.float(1).sub(night.mul(0.91)).mul(TSL.float(0.49).add(TSL.smoothstep(0, 16, vPoint.y).mul(0.58))))
+          gnd.mulAssign(TSL.float(1).sub(night.mul(0.91)).mul(TSL.float(0.49).add(TSL.smoothstep(0, 16, ptV.y).mul(0.58))))
           TSL.If(found.lessThan(0.5), () => {
             out.assign(TSL.mix(distant, gnd, strength.mul(TSL.mix(0.23, 0.62, TSL.smoothstep(0.69, 0.96, night))).mul(TSL.float(1).sub(TSL.smoothstep(-0.85, -0.11, ray.y)))))
           }).Else(() => {
@@ -669,16 +692,25 @@ export function districtWeather(shared) {
           })
         })
         return out
-      }
-      const nfSkyline = (ray, height, seed) => {
+      }).setLayout({
+        name: 'slNearbyRefl', type: 'vec3',
+        inputs: [
+          { name: 'ray', type: 'vec3' }, { name: 'n', type: 'vec3' },
+          { name: 'distant', type: 'vec3' }, { name: 'range', type: 'float' }, { name: 'ptV', type: 'vec3' }
+        ]
+      }) : (ray, n, distant) => distant
+      const nfSkyline = TSL.Fn(([ray, height, seed]) => {
         const above = TSL.smoothstep(-0.19, 0.32, ray.y)
         const warm = TSL.smoothstep(-0.71, 0.63, ray.x.mul(0.69).sub(ray.z.mul(0.74)).add(seed.sub(0.5).mul(0.35)))
         const hor = TSL.max(0, TSL.float(1).sub(TSL.abs(ray.y.add(0.041)).mul(4.71)))
         return TSL.mix(TSL.mix(TSL.vec3(0.009, 0.035, 0.061), TSL.vec3(0.037, 0.022, 0.021), warm), TSL.mix(TSL.vec3(0.011, 0.035, 0.069), TSL.vec3(0.042, 0.062, 0.084), warm), above)
           .mul(TSL.float(0.17).add(TSL.smoothstep(-0.9, 29, height).mul(0.32)))
           .add(TSL.mix(TSL.vec3(0.008, 0.021, 0.044), TSL.vec3(0.044, 0.021, 0.022), warm).mul(hor).mul(hor).mul(0.59))
-      }
-      const nfTenants = (uv, fw, seed, clockTime, hotel, variation) => {
+      }).setLayout({
+        name: 'slNfSkyline', type: 'vec3',
+        inputs: [{ name: 'ray', type: 'vec3' }, { name: 'height', type: 'float' }, { name: 'seed', type: 'float' }]
+      })
+      const nfTenants = TSL.Fn(([uv, fw, seed, clockTime, hotel, variation]) => {
         const zone = TSL.mix(TSL.vec2(12, 4), TSL.vec2(7, 3), hotel)
         const cov = TSL.clamp(TSL.vec2(1).sub(fw.div(zone).mul(1.42)), 0, 1), wz = cov.x.mul(cov.y)
         const hz = hash21(TSL.floor(uv.div(zone)).add(TSL.vec2(seed.mul(37.3), hotel.mul(11.7))))
@@ -690,7 +722,7 @@ export function districtWeather(shared) {
         const fH = hash21(TSL.vec2(floorID, seed.mul(71.3).add(hotel.mul(19.1))))
         const pwr = occ.mul(TSL.mix(1.0, TSL.select(fH.lessThan(0.21), 0.071, TSL.float(0.54).add(fH.mul(0.87))), resY))
         const suiteW = TSL.mix(4.0, 1.0, hotel), suites = TSL.clamp(TSL.float(1).sub(fw.x.mul(1.54).div(suiteW)), 0, 1).mul(resY)
-        const glass = nfLine(fy.sub(0.46), 0.38, fw.y.mul(1.84))
+        const glass = nfLine(fy.sub(0.46), TSL.float(0.38), fw.y.mul(1.84))
         const grad = TSL.mix(1.0, glass.mul(TSL.float(1.81).sub(fy.mul(1.23))), TSL.float(1).sub(TSL.smoothstep(0.12, 0.46, fw.y)))
         const id = TSL.vec2(TSL.floor(uv.x.add(TSL.floor(TSL.fract(fH.mul(17.3)).mul(suiteW))).div(suiteW)), floorID)
         const hr = hash21(id.add(TSL.vec2(seed.mul(53.7), hotel.mul(29.3))))
@@ -698,7 +730,7 @@ export function districtWeather(shared) {
         const drop = TSL.float(0.08).add(TSL.max(0, blind.sub(0.32)).mul(0.74 / 0.68))
         const band = TSL.smoothstep(drop.sub(fw.y), drop.add(fw.y), fy)
         const prof = TSL.mix(TSL.float(1).sub(drop.mul(0.70)), grad.mul(TSL.mix(TSL.mix(0.23, 0.14, hotel), 1.0, band)), TSL.float(1).sub(TSL.smoothstep(0.07, 0.42, fw.y)))
-        const troffer = nfLine(fy.sub(0.207), 0.044, fw.y.mul(1.84)).mul(TSL.smoothstep(0.05, 0.35, band))
+        const troffer = nfLine(fy.sub(0.207), TSL.float(0.044), fw.y.mul(1.84)).mul(TSL.smoothstep(0.05, 0.35, band))
         const emit = TSL.float(0.35).add(TSL.fract(hr.mul(11.37)).mul(0.32)).mul(prof).add(troffer.mul(0.5))
         const lit = pwr.mul(0.377), pas = pwr.mul(0.48)
         const a = TSL.select(hr.lessThan(lit), emit, TSL.select(hr.lessThan(pas), grad.mul(0.115), 0.003))
@@ -708,12 +740,20 @@ export function districtWeather(shared) {
           .mul(TSL.mix(1.0, TSL.float(0.71).add(variation.mul(0.58)), TSL.float(1).sub(TSL.smoothstep(0.11, 0.67, fw.x)).mul(resY)))
         return TSL.mix(cool, warm, TSL.clamp(tint.add(TSL.fract(hr.mul(31.17)).sub(0.5).mul(TSL.mix(0.81, 0.46, hotel)).mul(suites)), 0, 1))
           .mul(TSL.mix(pwr.mul(mean).mul(grad), lights, suites))
-      }
+      }).setLayout({
+        name: 'slNfTenants', type: 'vec3',
+        inputs: [
+          { name: 'uv', type: 'vec2' }, { name: 'fw', type: 'vec2' }, { name: 'seed', type: 'float' },
+          { name: 'clockTime', type: 'float' }, { name: 'hotel', type: 'float' }, { name: 'variation', type: 'float' }
+        ]
+      })
       const roomUV = (point, tile) => {
         const st = TSL.clamp(point, TSL.vec2(0), TSL.vec2(1)).mul(0.96).add(0.02)
         return TSL.vec2(tile.x.add(1).sub(st.x).mul(0.25), TSL.float(1).sub(tile.y.add(st.y).mul(0.125)))
       }
-      const sunGlass = (ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet) => {
+      const reflectedOr = (refl, rm, blind, lowered, total, tint, tier, cosine) =>
+        refl.add(TSL.mix(rm, blind, lowered).mul(TSL.vec3(1).sub(total)).mul(TSL.mix(TSL.vec3(0.92, 1, 0.96), tint, 0.25).mul(TSL.mix(0.47, 0.32, tier).mul(TSL.float(0.76).add(cosine.mul(0.24))))))
+      const sunGlass = TSL.Fn(([ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet]) => {
         const out = TSL.vec3(0).toVar()
         TSL.If(uDetail.lessThan(0.5).or(fw.y.greaterThan(0.29)), () => {
           const ang = TSL.float(1).sub(nv), fr = ang.mul(ang).mul(ang)
@@ -745,19 +785,25 @@ export function districtWeather(shared) {
           out.assign(reflectedOr(refl, rm, blind, lowered, total, tint, tier, cosine))
         })
         return out
-      }
-      const reflectedOr = (refl, rm, blind, lowered, total, tint, tier, cosine) =>
-        refl.add(TSL.mix(rm, blind, lowered).mul(TSL.vec3(1).sub(total)).mul(TSL.mix(TSL.vec3(0.92, 1, 0.96), tint, 0.25).mul(TSL.mix(0.47, 0.32, tier).mul(TSL.float(0.76).add(cosine.mul(0.24))))))
+      }).setLayout({
+        name: 'slSunGlass', type: 'vec3',
+        inputs: [
+          { name: 'ext', type: 'vec3' }, { name: 'interior', type: 'vec3' }, { name: 'coating', type: 'vec3' },
+          { name: 'uv', type: 'vec2' }, { name: 'fw', type: 'vec2' }, { name: 'ray', type: 'vec3' },
+          { name: 'nv', type: 'float' }, { name: 'ndl', type: 'float' }, { name: 'seed', type: 'float' },
+          { name: 'pane', type: 'float' }, { name: 'litSun', type: 'float' }, { name: 'wet', type: 'float' }
+        ]
+      })
       const brPulse = (x, w, fw) => {
         const xf = TSL.fract(x), a = xf.sub(fw.mul(0.5)), b = xf.add(fw.mul(0.5))
         return TSL.floor(b).mul(w).add(TSL.min(TSL.fract(b), w)).sub(TSL.floor(a).mul(w).add(TSL.min(TSL.fract(a), w))).div(fw)
       }
-      const brNoise = (q) => {
+      const brNoise = TSL.Fn(([q]) => {
         const i = TSL.floor(q), f0 = TSL.fract(q), f = f0.mul(f0).mul(TSL.vec2(3).sub(f0.mul(2)))
         const i1 = i.add(1)
         const c0 = i.sub(TSL.floor(i.div(512)).mul(512)), c1 = i1.sub(TSL.floor(i1.div(512)).mul(512))
         return TSL.mix(TSL.mix(hash21(c0), hash21(TSL.vec2(c1.x, c0.y)), f.x), TSL.mix(hash21(TSL.vec2(c0.x, c1.y)), hash21(c1), f.x), f.y)
-      }
+      }).setLayout({ name: 'slBrNoise', type: 'float', inputs: [{ name: 'q', type: 'vec2' }] })
       const plateCov = (x, hw, px) => TSL.smoothstep(px.negate(), px, hw.sub(x)).sub(TSL.smoothstep(px.negate(), px, hw.negate().sub(x)))
       const unionCov = (a) => a.x.add(a.y).sub(a.x.mul(a.y))
 
@@ -769,17 +815,10 @@ export function districtWeather(shared) {
       // binds each rendered object's own `material.map` per draw call instead of closing over
       // District #1's `mat` (which caused cross-district atlas bleed and mipLevelCount crashes on eviction).
       const texNode = TSL.materialReference('map', 'texture')
-      const SurveyOut = TSL.struct({ col: 'vec3', alpha: 'float', em: 'vec3' })
-      const res = TSL.Fn(() => {
-        const samp = texNode.toVar()
-        const texSz = TSL.vec2(TSL.textureSize(texNode))
-        const span = TSL.uv().mul(texSz)
-        const dxS = TSL.dFdx(span).toVar(), dyS = TSL.dFdy(span).toVar()
-        const texels = TSL.abs(dxS.x.mul(dyS.y).sub(dxS.y.mul(dyS.x))).mul(TSL.inversesqrt(TSL.max(0.0001, TSL.dot(dxS, dxS).add(TSL.dot(dyS, dyS)).mul(0.5))))
-        const fp3 = TSL.max(TSL.fwidth(vPoint), TSL.vec3(0.0002)).toVar()
+      const evalSurvey = TSL.Fn(([samp, texels, fp3, ptV, surveyV, nrmV, frontF]) => {
         const fwY = fp3.y
-        const ao = vSurvey.x, seed = vSurvey.y, kind = vSurvey.z
-        const jardine = TSL.abs(kind.sub(17)).lessThan(0.1).and(vPoint.y.greaterThan(1.48)).and(vPoint.y.lessThan(32.52))
+        const ao = surveyV.x, seed = surveyV.y, kind = surveyV.z
+        const jardine = TSL.abs(kind.sub(17)).lessThan(0.1).and(ptV.y.greaterThan(1.48)).and(ptV.y.lessThan(32.52))
         const albedo = TSL.select(jardine, TSL.mix(samp.rgb, TSL.vec3(0.255, 0.272, 0.294), 0.87), samp.rgb)
         const wet = uClimate.w, night = uClimate.y, cloud = uClimate.x
         const evening = TSL.smoothstep(0.17, 0.7, night)
@@ -787,12 +826,12 @@ export function districtWeather(shared) {
         const dusk = TSL.smoothstep(0.42, 0.92, night)
         const daylight = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, night))
         const lamp = evening.mul(TSL.float(0.25).add(dark.mul(0.75)))
-        const n = TSL.normalize(vNrm)
-        const view = TSL.normalize(vPoint.sub(TSL.cameraPosition))
+        const n = TSL.normalize(nrmV)
+        const view = TSL.normalize(ptV.sub(TSL.cameraPosition))
         const facing = TSL.max(0.04, TSL.abs(TSL.dot(n, view)))
         const fresnel = TSL.pow(TSL.float(1).sub(facing), 3.0)
-        const range = TSL.length(vPoint.sub(TSL.cameraPosition))
-        const height = TSL.max(vPoint.y.add(1), 0)
+        const range = TSL.length(ptV.sub(TSL.cameraPosition))
+        const height = TSL.max(ptV.y.add(1), 0)
         const wall = TSL.float(1).sub(TSL.smoothstep(0.05, 0.39, TSL.abs(n.y))).toVar()
         const pavement = TSL.smoothstep(0.54, 0.98, n.y)
         const brightness = TSL.dot(albedo, TSL.vec3(0.2126, 0.7152, 0.0722))
@@ -807,7 +846,7 @@ export function districtWeather(shared) {
         const admiralty = kind.greaterThan(18.5).and(kind.lessThan(21.5))
         const hsbc = TSL.abs(kind.sub(18)).lessThan(0.1)
         const hotel = TSL.abs(kind.sub(3)).lessThan(0.1)
-        const hotelEast = hotel.and(TSL.abs(seed.sub(8 / 255)).lessThan(0.001)).and(TSL.max(TSL.abs(vPoint.x.sub(146.6)), TSL.abs(vPoint.z.sub(213))).lessThan(6.76)).and(vPoint.y.greaterThan(9))
+        const hotelEast = hotel.and(TSL.abs(seed.sub(8 / 255)).lessThan(0.001)).and(TSL.max(TSL.abs(ptV.x.sub(146.6)), TSL.abs(ptV.z.sub(213))).lessThan(6.76)).and(ptV.y.greaterThan(9))
         const exchange = TSL.abs(kind.sub(16)).lessThan(0.1)
         const market = TSL.abs(kind.sub(22)).lessThan(0.1)
         const feature = TSL.abs(kind.sub(7)).lessThan(0.1).or(market).or(TSL.abs(kind.sub(23)).lessThan(0.1)).or(TSL.abs(kind.sub(24.5)).lessThan(0.6))
@@ -826,9 +865,14 @@ export function districtWeather(shared) {
         }
         const setOut = (target) => { col.assign(TSL.vec3(0)); em.assign(target); done.assign(1) }
         const estBase = () => col.mul(ambEst.add(TSL.vec3(1.15, 1.02, 0.85).mul(sunLitEst))).add(em)
+        TSL.If(frontF.lessThan(0.5), () => {
+          const slabBand = TSL.smoothstep(0, 0.08, TSL.abs(TSL.fract(ptV.y.div(1.2)).sub(0.5)))
+          const nightFade = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, night).mul(0.72))
+          setOut(TSL.vec3(0.16, 0.155, 0.148).mul(TSL.float(0.72).add(slabBand.mul(0.28))).mul(nightFade))
+        })
         // surveyDiffuse daylight rebalancing on walls
-        TSL.If(daylight.greaterThan(0).and(wall.greaterThan(0.01)).and(mplus.not()).and(feature.not()), () => {
-          const lift = TSL.float(0.56).add(TSL.smoothstep(0, 23, vPoint.y).mul(0.44))
+        TSL.If(done.lessThan(0.5).and(daylight.greaterThan(0)).and(wall.greaterThan(0.01)).and(mplus.not()).and(feature.not()), () => {
+          const lift = TSL.float(0.56).add(TSL.smoothstep(0, 23, ptV.y).mul(0.44))
           const late = TSL.smoothstep(0.05, 0.70, night)
           const skyD = TSL.mix(TSL.vec3(0.204, 0.271, 0.334), TSL.vec3(0.16, 0.151, 0.172), late)
           const sunD = TSL.mix(TSL.vec3(1.26, 1.124, 0.932), TSL.vec3(1.44, 0.704, 0.357), late)
@@ -836,15 +880,17 @@ export function districtWeather(shared) {
           mixOut(body, daylight.mul(wall).mul(0.56))
         })
         if (uNeon && uNeonArea) {
-          const nUV = vPoint.xz.sub(uNeonArea.xy).div(TSL.max(uNeonArea.zw, TSL.vec2(0.001)))
-          const nIn = TSL.step(0, uNeonArea.z.sub(0.01)).mul(TSL.step(TSL.max(TSL.abs(nUV.x.sub(0.5)), TSL.abs(nUV.y.sub(0.5))), 0.5)).mul(TSL.float(1).sub(TSL.step(7, vPoint.y))).mul(TSL.float(1).sub(TSL.step(190, range)))
-          em.addAssign(uNeon.sample(nUV).level(0).rgb.mul(nIn).mul(TSL.mix(0.063, 0.40, night)).mul(TSL.float(1).sub(TSL.smoothstep(1.45, 7, vPoint.y))).mul(TSL.float(1).sub(TSL.smoothstep(115, 190, range))))
+          TSL.If(done.lessThan(0.5), () => {
+            const nUV = ptV.xz.sub(uNeonArea.xy).div(TSL.max(uNeonArea.zw, TSL.vec2(0.001)))
+            const nIn = TSL.step(0, uNeonArea.z.sub(0.01)).mul(TSL.step(TSL.max(TSL.abs(nUV.x.sub(0.5)), TSL.abs(nUV.y.sub(0.5))), 0.5)).mul(TSL.float(1).sub(TSL.step(7, ptV.y))).mul(TSL.float(1).sub(TSL.step(190, range)))
+            em.addAssign(uNeon.sample(nUV).level(0).rgb.mul(nIn).mul(TSL.mix(0.063, 0.40, night)).mul(TSL.float(1).sub(TSL.smoothstep(1.45, 7, ptV.y))).mul(TSL.float(1).sub(TSL.smoothstep(115, 190, range))))
+          })
         }
         // HKCEC roof standing seams + night lift + foyer soffit
-        TSL.If(done.lessThan(0.5).and(hall).and(vPoint.y.greaterThan(6.4)).and(vPoint.z.lessThan(201)), () => {
+        TSL.If(done.lessThan(0.5).and(hall).and(ptV.y.greaterThan(6.4)).and(ptV.z.lessThan(201)), () => {
           TSL.If(n.y.greaterThan(0.43), () => {
             const b = estBase()
-            const d = vPoint.xz.sub(TSL.vec2(134.04, 172.1))
+            const d = ptV.xz.sub(TSL.vec2(134.04, 172.1))
             const local = TSL.vec2(TSL.dot(d, TSL.vec2(0.9972, -0.0744)), TSL.dot(d, TSL.vec2(0.0744, 0.9972)))
             const white = TSL.min(albedo.r, TSL.min(albedo.g, albedo.b))
             const panel = TSL.smoothstep(0.10, 0.43, white).mul(TSL.smoothstep(0.44, 0.81, n.y))
@@ -860,32 +906,32 @@ export function districtWeather(shared) {
             const glint = TSL.pow(TSL.max(0, TSL.dot(rayR, uSun)), TSL.mix(73, 166, wet)).mul(TSL.float(1).sub(cloud)).mul(TSL.float(1).sub(night))
             const sheen = TSL.pow(TSL.float(1).sub(TSL.max(0.01, TSL.abs(TSL.dot(view, n)))), 3.0)
             const course = TSL.mod(uvR.x.add(4), 8).sub(4)
-            const valley = nfLine(course, 0.125, fwR.x.mul(2)), fold = nfLine(course.sub(0.16), 0.055, fwR.x.mul(2)), ridge = nfLine(local.x, 0.40, fwR.x.mul(0.4))
+            const valley = nfLine(course, TSL.float(0.125), fwR.x.mul(2)), fold = nfLine(course.sub(0.16), TSL.float(0.055), fwR.x.mul(2)), ridge = nfLine(local.x, TSL.float(0.40), fwR.x.mul(0.4))
             const coat = b.mul(TSL.vec3(0.78, 0.82, 0.86)).add(skyR.mul(TSL.float(0.08).add(sheen.mul(0.44)).add(wet.mul(0.07)))).add(TSL.vec3(0.86, 0.66, 0.41).mul(glint).mul(TSL.float(0.52).add(near.mul(grain).mul(0.18)))).add(lamp.mul(TSL.vec3(0.014, 0.036, 0.065)))
               .mul(TSL.float(0.62).add(TSL.dot(n, TSL.vec3(-0.53, 0.66, 0.53)).mul(0.31))).mul(TSL.float(1).add(near.mul(grain.mul(0.14).sub(joint.x.mul(0.49)).sub(joint.y.mul(0.35))))).mul(TSL.float(1).sub(valley.mul(0.48)).sub(ridge.mul(0.19)))
               .add(fold.add(ridge.mul(0.21)).mul(TSL.mix(TSL.vec3(0.32, 0.36, 0.41), TSL.vec3(0.049, 0.088, 0.121), lamp)))
-              .add(TSL.vec3(0.32, 0.147, 0.048).mul(lamp).mul(TSL.pow(TSL.float(1).sub(TSL.smoothstep(6.65, 9.7, vPoint.y)), 2)))
+              .add(TSL.vec3(0.32, 0.147, 0.048).mul(lamp).mul(TSL.pow(TSL.float(1).sub(TSL.smoothstep(6.65, 9.7, ptV.y)), 2)))
             const fall = TSL.smoothstep(3, 16, TSL.abs(local.x))
             const kick = TSL.max(0, TSL.dot(rayR, TSL.vec3(-0.23, 0.89, 0.39)))
             const lift = TSL.mix(TSL.vec3(0.016, 0.033, 0.047), TSL.vec3(0.031, 0.053, 0.081), fall).add(TSL.vec3(0.12, 0.16, 0.18).mul(kick.mul(kick).mul(kick)))
             setOut(TSL.mix(b, coat, panel).add(lift.mul(TSL.smoothstep(0.32, 0.86, night)).mul(n.y).mul(0.61)))
           }).ElseIf(n.y.lessThan(-0.36), () => {
             const b = estBase()
-            const d = vPoint.xz.sub(TSL.vec2(134.04, 172.1))
+            const d = ptV.xz.sub(TSL.vec2(134.04, 172.1))
             const qx = d.x.mul(0.9972).add(d.y.mul(-0.0744)), qy = d.x.mul(0.0744).add(d.y.mul(0.9972))
             const bay = qx.add(qy.mul(qy).mul(0.013))
             const px = TSL.max(0.002, fp3.x.add(TSL.abs(qy).mul(fp3.z).mul(0.026)))
-            const seam = nfLine(TSL.mod(bay.add(0.16), 0.32).sub(0.16), 0.011, px)
-            const rib = nfLine(TSL.mod(bay.add(1.28), 2.56).sub(1.28), 0.06, px)
-            const wash = TSL.smoothstep(5, 11, vPoint.y).mul(TSL.smoothstep(3, 23, qy.negate())).mul(TSL.float(0.18).add(TSL.smoothstep(-31, -20, qy).mul(TSL.float(0.32).add(TSL.abs(n.y).mul(0.68))).mul(0.82)))
+            const seam = nfLine(TSL.mod(bay.add(0.16), 0.32).sub(0.16), TSL.float(0.011), px)
+            const rib = nfLine(TSL.mod(bay.add(1.28), 2.56).sub(1.28), TSL.float(0.06), px)
+            const wash = TSL.smoothstep(5, 11, ptV.y).mul(TSL.smoothstep(3, 23, qy.negate())).mul(TSL.float(0.18).add(TSL.smoothstep(-31, -20, qy).mul(TSL.float(0.32).add(TSL.abs(n.y).mul(0.68))).mul(0.82)))
             const fill = TSL.mix(TSL.vec3(0.052, 0.067, 0.085), TSL.vec3(0.32, 0.146, 0.061), evening)
             const lining = b.mul(0.64).add(fill.mul(TSL.float(0.12).add(wash.mul(0.88)))).add(TSL.vec3(0.28, 0.134, 0.049).mul(rib).mul(evening).mul(wash))
             setOut(TSL.mix(b, lining.mul(TSL.float(1).sub(seam.mul(0.31)).sub(rib.mul(0.35))), TSL.smoothstep(0.36, 0.62, n.y.negate())))
           })
         })
         // Central Plaza 4-band animated colour clock crown + tapered aerial
-        TSL.If(done.lessThan(0.5).and(kind.greaterThan(13.5)).and(kind.lessThan(15.5)).and(vPoint.y.greaterThan(52.1)), () => {
-          const b = estBase(), y = vPoint.y, w = TSL.max(0.021, fwY)
+        TSL.If(done.lessThan(0.5).and(kind.greaterThan(13.5)).and(kind.lessThan(15.5)).and(ptV.y.greaterThan(52.1)), () => {
+          const b = estBase(), y = ptV.y, w = TSL.max(0.021, fwY)
           const isPanel = kind.greaterThan(14.5)
           const gold = TSL.smoothstep(0.016, 0.19, albedo.r.sub(albedo.b))
           const shade = TSL.float(0.76).add(TSL.dot(n, TSL.vec3(0.52, 0.32, -0.78)).mul(0.24))
@@ -895,11 +941,11 @@ export function districtWeather(shared) {
           }).ElseIf(isPanel.or(y.greaterThan(60.78)), () => {
             const bands = TSL.vec4(61.24, 62.094, 62.948, 63.802)
             const mask = TSL.clamp(TSL.vec4(w.mul(0.5).add(0.296)).sub(TSL.abs(TSL.vec4(y).sub(bands))).div(w), 0, TSL.min(1, TSL.float(0.592).div(w)))
-            const neon = plazaClock(0).mul(mask.x).add(plazaClock(1).mul(mask.y)).add(plazaClock(2).mul(mask.z)).add(plazaClock(3).mul(mask.w))
+            const neon = plazaClock(TSL.float(0)).mul(mask.x).add(plazaClock(TSL.float(1)).mul(mask.y)).add(plazaClock(TSL.float(2)).mul(mask.z)).add(plazaClock(TSL.float(3)).mul(mask.w))
             TSL.If(isPanel.not(), () => {
               setOut(b.add(brass.mul(lamp).mul(shade).mul(TSL.float(0.19).add(brightness.mul(0.73)))).add(neon.mul(lamp).mul(0.083)))
             }).Else(() => {
-              const side = TSL.abs(TSL.dot(TSL.vec2(n.z, n.x.negate()), vPoint.xz.sub(TSL.vec2(147.179, 244.45))))
+              const side = TSL.abs(TSL.dot(TSL.vec2(n.z, n.x.negate()), ptV.xz.sub(TSL.vec2(147.179, 244.45))))
               const sep = TSL.max(TSL.float(1).sub(TSL.dot(mask, TSL.vec4(1))), TSL.smoothstep(0.35, 0.41, side))
               const paint = TSL.mix(TSL.vec3(0.012, 0.023, 0.038), brass.mul(0.43), sep).mul(shade)
               const pulse = neon.mul(TSL.float(1).sub(TSL.smoothstep(0.35, 0.41, side)))
@@ -913,12 +959,12 @@ export function districtWeather(shared) {
         })
         TSL.If(done.lessThan(0.5).and(feature), () => { em.addAssign(albedo.mul(lamp).mul(TSL.vec3(0.35, 0.27, 0.16))) })
         // Two IFC crown blades
-        TSL.If(done.lessThan(0.5).and(ifc).and(vPoint.y.greaterThan(75.5)), () => {
-          const rise = vPoint.y.sub(76.4), t = TSL.smoothstep(-0.9, 1.6, rise)
+        TSL.If(done.lessThan(0.5).and(ifc).and(ptV.y.greaterThan(75.5)), () => {
+          const rise = ptV.y.sub(76.4), t = TSL.smoothstep(-0.9, 1.6, rise)
           const silver = TSL.smoothstep(0.12, 0.50, TSL.min(albedo.r, albedo.g))
-          const plan = vPoint.xz.sub(TSL.vec2(-148.782, 126.281))
+          const plan = ptV.xz.sub(TSL.vec2(-148.782, 126.281))
           const facet = TSL.float(0.26).add(TSL.abs(TSL.dot(n.xz, plan)).div(TSL.max(0.001, TSL.length(plan))).mul(0.74))
-          const joint = nfLine(TSL.fract(rise.mul(1.17)).sub(0.5), 0.012, fwY.mul(1.17))
+          const joint = nfLine(TSL.fract(rise.mul(1.17)).sub(0.5), TSL.float(0.012), fwY.mul(1.17))
           const wash = TSL.float(1).sub(TSL.smoothstep(0.2, 5.7, rise))
           const b = estBase()
           const steel = TSL.mix(b.mul(0.46), TSL.vec3(0.48, 0.54, 0.58).mul(facet), silver.mul(0.74))
@@ -928,32 +974,32 @@ export function districtWeather(shared) {
         // HSBC steel support masts & trusses
         const steel = TSL.float(0).toVar()
         TSL.If(done.lessThan(0.5).and(hsbc), () => {
-          const pos = vPoint.xz.sub(TSL.vec2(-143.4, 237.3))
+          const pos = ptV.xz.sub(TSL.vec2(-143.4, 237.3))
           const u = TSL.dot(pos, TSL.vec2(0.963, 0.269)).sub(0.105)
           const v = TSL.dot(pos, TSL.vec2(-0.269, 0.963)).add(0.26)
           const tube = TSL.float(1).sub(TSL.smoothstep(0.095, 0.17, TSL.abs(TSL.abs(TSL.abs(u).sub(3.80)).sub(0.472))))
           const modM = TSL.float(1).sub(TSL.smoothstep(0.52, 0.65, TSL.abs(TSL.mod(v, 3.25).sub(1.625))))
           const rise = TSL.max(0, TSL.abs(u).sub(0.23)).mul(0.465)
           const cb = TSL.vec4(7.36, 14.40, 20.65, 26.10)
-          const edges = TSL.min(TSL.abs(TSL.vec4(vPoint.y).sub(cb)), TSL.abs(TSL.vec4(vPoint.y).sub(cb).sub(rise)))
+          const edges = TSL.min(TSL.abs(TSL.vec4(ptV.y).sub(cb)), TSL.abs(TSL.vec4(ptV.y).sub(cb).sub(rise)))
           const arm = TSL.min(TSL.min(edges.x, edges.y), TSL.min(edges.z, edges.w))
           const trussM = TSL.float(1).sub(TSL.smoothstep(0.115, 0.236, arm)).mul(TSL.float(1).sub(TSL.smoothstep(3.08, 3.6, TSL.abs(u))))
           const silver = TSL.smoothstep(0.074, 0.45, TSL.min(albedo.r, TSL.min(albedo.g, albedo.b)))
           const structure = TSL.max(modM.mul(tube), TSL.smoothstep(5.12, 5.21, TSL.abs(v)).mul(trussM))
-          steel.assign(TSL.max(structure, silver).mul(TSL.smoothstep(1, 3, vPoint.y)))
+          steel.assign(TSL.max(structure, silver).mul(TSL.smoothstep(1, 3, ptV.y)))
           em.addAssign(TSL.vec3(0.67, 0.86, 1).mul(lamp).mul(steel).mul(TSL.float(0.024).add(structure.mul(0.246)).add(TSL.smoothstep(0.12, 0.36, TSL.abs(n.y)).mul(0.059))).mul(TSL.float(0.43).add(silver.mul(0.88))))
         })
-        const truss = bank.and(vPoint.y.greaterThan(5.5)).and(vPoint.y.lessThan(62.38)).and(TSL.abs(n.y).lessThan(0.06))
-        const bankP0 = vPoint.xz.sub(TSL.vec2(-101.568, 259.918))
+        const truss = bank.and(ptV.y.greaterThan(5.5)).and(ptV.y.lessThan(62.38)).and(TSL.abs(n.y).lessThan(0.06))
+        const bankP0 = ptV.xz.sub(TSL.vec2(-101.568, 259.918))
         const bankP = TSL.abs(TSL.vec2(bankP0.x.mul(0.9621).add(bankP0.y.mul(0.2727)), bankP0.x.mul(-0.2727).add(bankP0.y.mul(0.9621))))
         const bankU = TSL.min(bankP.x, bankP.y)
-        const bankWebVal = TSL.min(TSL.min(TSL.abs(TSL.float(5.20).sub(bankU)), TSL.max(bankP.x, bankP.y)), TSL.abs(TSL.abs(TSL.mod(vPoint.y.add(5.18), 10.4).sub(5.20)).sub(bankU)).mul(0.7071))
+        const bankWebVal = TSL.min(TSL.min(TSL.abs(TSL.float(5.20).sub(bankU)), TSL.max(bankP.x, bankP.y)), TSL.abs(TSL.abs(TSL.mod(ptV.y.add(5.18), 10.4).sub(5.20)).sub(bankU)).mul(0.7071))
         const web = TSL.select(truss, bankWebVal, 1.0)
         // Ferry landing piers (kind 24 / 25)
         TSL.If(done.lessThan(0.5).and(kind.greaterThan(23.5)).and(kind.lessThan(25.5)).and(uDetail.greaterThan(0.5)), () => {
           const b = estBase()
-          const q = vPoint.xz.sub(TSL.vec2(199.50675, 161.00585))
-          const lp = TSL.vec3(TSL.dot(q, TSL.vec2(0.99455, -0.10426)), vPoint.y, TSL.dot(q, TSL.vec2(0.10426, 0.99455)))
+          const q = ptV.xz.sub(TSL.vec2(199.50675, 161.00585))
+          const lp = TSL.vec3(TSL.dot(q, TSL.vec2(0.99455, -0.10426)), ptV.y, TSL.dot(q, TSL.vec2(0.10426, 0.99455)))
           const face = TSL.abs(lp.x), raw = brightness
           TSL.If(kind.lessThan(24.5), () => {
             const up = TSL.smoothstep(0.35, 0.85, n.y), sof = TSL.smoothstep(0.35, 0.85, n.y.negate()), wP = TSL.clamp(TSL.float(1).sub(up).sub(sof), 0, 1)
@@ -978,13 +1024,13 @@ export function districtWeather(shared) {
             TSL.If(isWin, () => {
               const rayP = TSL.reflect(view, n), azi = TSL.atan(rayP.z, rayP.x).mul(0.15915494).add(0.5)
               const skyP = TSL.select(uSampleSky.greaterThan(0.5), uSky.sample(TSL.vec2(TSL.fract(azi.add(0.308).add(uDrift)), TSL.float(0.545).add(TSL.asin(TSL.clamp(rayP.y, 0, 0.999)).mul(0.28)))).level(0).rgb, TSL.vec3(0.36, 0.46, 0.56))
-              const rCity = reflectedCity(rayP, TSL.mix(daylightProbe(skyP, rayP, uSun), TSL.vec3(0.026, 0.053, 0.102), night).mul(TSL.float(1).sub(cloud.mul(0.66))), azi, night, TSL.float(25))
+              const rCity = reflectedCity(rayP, TSL.mix(daylightProbe(skyP, rayP, uSun), TSL.vec3(0.026, 0.053, 0.102), night).mul(TSL.float(1).sub(cloud.mul(0.66))), azi, night, TSL.float(25), ptV)
               const reflP = TSL.mix(TSL.mix(TSL.vec3(0.065, 0.113, 0.133), TSL.vec3(0.007, 0.016, 0.029), night), rCity, TSL.smoothstep(-0.067, 0.056, rayP.y))
               const glP = TSL.mix(TSL.vec3(0.06, 0.10, 0.11).mul(TSL.float(0.45).add(night.mul(0.55))), reflP.mul(TSL.vec3(0.54, 0.70, 0.74)), TSL.mix(TSL.float(0.29).add(wet.mul(0.08)), TSL.float(0.73).add(wet.mul(0.10)), TSL.pow(TSL.float(1).sub(facing), 4)))
               setOut(TSL.mix(glP, TSL.mix(TSL.vec3(0.038, 0.065, 0.079), TSL.vec3(0.091, 0.099, 0.088), night), TSL.smoothstep(39, 104, range)))
-            }).ElseIf(raw.greaterThan(0.48).and(face.greaterThan(1.94)).and(face.lessThan(2.408)).and(TSL.abs(vPoint.y.sub(0.983)).lessThan(0.021).or(TSL.abs(vPoint.y.add(0.397)).lessThan(0.018))), () => {
+            }).ElseIf(raw.greaterThan(0.48).and(face.greaterThan(1.94)).and(face.lessThan(2.408)).and(TSL.abs(ptV.y.sub(0.983)).lessThan(0.021).or(TSL.abs(ptV.y.add(0.397)).lessThan(0.018))), () => {
               setOut(b.add(TSL.vec3(1.65, 1.38, 0.96).mul(TSL.float(0.38).add(night.mul(1.38)))))
-            }).ElseIf(lp.z.greaterThan(16.24).and(TSL.abs(lp.x).lessThan(1.083)).and(vPoint.y.greaterThan(-0.55)).and(vPoint.y.lessThan(-0.31)), () => {
+            }).ElseIf(lp.z.greaterThan(16.24).and(TSL.abs(lp.x).lessThan(1.083)).and(ptV.y.greaterThan(-0.55)).and(ptV.y.lessThan(-0.31)), () => {
               setOut(b.add(albedo.mul(TSL.float(0.36).add(night.mul(1.55)))))
             }).Else(() => {
               const bronze = TSL.float(1).sub(TSL.smoothstep(0.13, 0.26, raw))
@@ -995,7 +1041,7 @@ export function districtWeather(shared) {
         // Red brick market (kind 22)
         TSL.If(done.lessThan(0.5).and(market).and(uDetail.greaterThan(0.5)), () => {
           const hn = n.xz.div(TSL.max(TSL.length(n.xz), 1e-4)), T = TSL.vec3(hn.y, 0, hn.x.negate())
-          const mp = TSL.vec2(TSL.dot(vPoint.xz, T.xz), vPoint.y).mul(5.0)
+          const mp = TSL.vec2(TSL.dot(ptV.xz, T.xz), ptV.y).mul(5.0)
           const uvB = mp.div(TSL.vec2(0.225, 0.073))
           const fwB = TSL.max(TSL.vec2(TSL.dot(fp3.xz, TSL.abs(T.xz)), fp3.y).mul(5).div(TSL.vec2(0.225, 0.073)), TSL.vec2(1e-4))
           const rMax = TSL.max(albedo.r, 1e-4), gr = albedo.g.div(rMax), br = albedo.b.div(rMax)
@@ -1019,7 +1065,7 @@ export function districtWeather(shared) {
           const ch = TSL.max(albedo.r, TSL.max(albedo.g, albedo.b)).sub(TSL.min(albedo.r, TSL.min(albedo.g, albedo.b)))
           const m = TSL.smoothstep(0.55, 0.85, TSL.dot(n, TSL.vec3(0.258, 0, -0.966))).mul(TSL.float(1).sub(TSL.smoothstep(0.09, 0.15, brightness))).mul(TSL.float(1).sub(TSL.smoothstep(0.012, 0.032, ch))).mul(TSL.float(1).sub(TSL.smoothstep(0.004, 0.022, albedo.r.sub(albedo.b))))
           TSL.If(m.greaterThan(0.001), () => {
-            const t = TSL.vec3(0.966, 0, 0.258), uvC = TSL.vec2(TSL.dot(vPoint.mul(5), t), vPoint.y.mul(5))
+            const t = TSL.vec3(0.966, 0, 0.258), uvC = TSL.vec2(TSL.dot(ptV.mul(5), t), ptV.y.mul(5))
             const aa = TSL.float(1).div(TSL.float(1).add(TSL.length(fp3).mul(20)))
             const wv = TSL.vec2(TSL.sin(uvC.x.mul(3.1).add(uvC.y.mul(1.7))), TSL.cos(uvC.y.mul(2.7).sub(uvC.x.mul(1.9)))).mul(aa.mul(0.025))
             const gN = TSL.normalize(n.add(t.mul(wv.x)).add(TSL.vec3(0, wv.y, 0))), R = TSL.reflect(view, gN)
@@ -1036,8 +1082,8 @@ export function districtWeather(shared) {
         })
         // M+ Museum sunset LED harbour screen (complete ridgelines + harbour wave + tube grid)
         TSL.If(done.lessThan(0.5).and(mplus), () => {
-          const rel = vPoint.xz.sub(TSL.vec2(-162.44, -216.477))
-          const uvM = TSL.vec2(TSL.dot(rel, TSL.vec2(0.99761, -0.069)).div(22), vPoint.y.sub(5.16).div(13.16))
+          const rel = ptV.xz.sub(TSL.vec2(-162.44, -216.477))
+          const uvM = TSL.vec2(TSL.dot(rel, TSL.vec2(0.99761, -0.069)).div(22), ptV.y.sub(5.16).div(13.16))
           const depth = TSL.dot(rel, TSL.vec2(0.069, 0.99761))
           TSL.If(lamp.greaterThanEqual(0.01).and(n.z.greaterThanEqual(0.94)).and(depth.greaterThanEqual(-0.29)).and(TSL.max(TSL.abs(uvM.x.sub(0.5)), TSL.abs(uvM.y.sub(0.5))).lessThanEqual(0.499)), () => {
             const tile = uvM.mul(TSL.vec2(48, 118)), p = uvM.sub(0.5).mul(TSL.vec2(1.67, 1)), x = p.x.add(0.36), tm = uTime.mul(0.37)
@@ -1067,7 +1113,7 @@ export function districtWeather(shared) {
         TSL.If(done.lessThan(0.5).and(podium), () => {
           wall.assign(TSL.mix(wall, TSL.float(1).sub(TSL.smoothstep(0.28, 0.49, TSL.abs(n.y))), soft))
           TSL.If(n.y.lessThan(-0.75).and(soft.greaterThan(0.01)), () => {
-            const cp = TSL.vec2(vPoint.x.mul(0.85).add(vPoint.z.mul(0.526)), vPoint.x.mul(-0.526).add(vPoint.z.mul(0.85)))
+            const cp = TSL.vec2(ptV.x.mul(0.85).add(ptV.z.mul(0.526)), ptV.x.mul(-0.526).add(ptV.z.mul(0.85)))
             const cuv = cp.div(TSL.vec2(1.18, 0.25)), aaC = TSL.max(TSL.vec2(fp3.x, fp3.z).div(TSL.vec2(1.18, 0.25)).mul(0.54), TSL.vec2(0.001))
             const seam = TSL.vec2(0.5).sub(TSL.abs(TSL.fract(cuv).sub(0.5)))
             const panC = TSL.smoothstep(TSL.vec2(0.019).sub(aaC), TSL.vec2(0.019).add(aaC), seam)
@@ -1080,7 +1126,7 @@ export function districtWeather(shared) {
           })
         })
         TSL.If(done.lessThan(0.5).and(soft.greaterThan(0.01)).and(wall.greaterThan(0.15)).and(kind.lessThan(6.5)), () => {
-          const tC = TSL.normalize(TSL.vec2(n.z, n.x.negate())), pC = TSL.vec2(TSL.dot(tC, vPoint.xz), vPoint.y.add(1))
+          const tC = TSL.normalize(TSL.vec2(n.z, n.x.negate())), pC = TSL.vec2(TSL.dot(tC, ptV.xz), ptV.y.add(1))
           const pitchC = TSL.select(podium, TSL.vec2(0.59, 0.23), TSL.vec2(0.29, 0.124))
           const uvC = pC.div(pitchC), fC = TSL.fract(uvC), border = TSL.vec2(0.5).sub(TSL.abs(fC.sub(0.5)))
           const fwC = TSL.max(TSL.vec2(TSL.dot(fp3.xz, TSL.abs(tC)), fp3.y).div(pitchC).mul(0.66), TSL.vec2(0.001))
@@ -1098,12 +1144,12 @@ export function districtWeather(shared) {
         TSL.If(done.lessThan(0.5).and(kind.lessThan(2.5).or(feature).or(wall.lessThan(0.01))), () => {
           TSL.If(dusk.greaterThan(0), () => {
             TSL.If(TSL.abs(kind.sub(7)).lessThan(0.1), () => {
-              const arch = TSL.smoothstep(4.05, 4.32, vPoint.y).mul(TSL.float(1).sub(TSL.smoothstep(6.31, 7.4, vPoint.y)))
+              const arch = TSL.smoothstep(4.05, 4.32, ptV.y).mul(TSL.float(1).sub(TSL.smoothstep(6.31, 7.4, ptV.y)))
               em.addAssign(albedo.mul(TSL.vec3(1, 0.46, 0.13)).mul(ao).mul(TSL.float(0.19).add(arch.mul(0.87))).mul(dusk))
-            }).ElseIf(kind.lessThan(1.5).and(vPoint.x.greaterThan(61.6)).and(vPoint.x.lessThan(91.2)).and(vPoint.z.lessThan(-47)).and(vPoint.z.greaterThan(-73)), () => {
+            }).ElseIf(kind.lessThan(1.5).and(ptV.x.greaterThan(61.6)).and(ptV.x.lessThan(91.2)).and(ptV.z.lessThan(-47)).and(ptV.z.greaterThan(-73)), () => {
               const front = TSL.float(1).sub(TSL.smoothstep(0.18, 0.55, TSL.abs(n.y)))
-              const cone = TSL.float(1).sub(TSL.smoothstep(0.041, TSL.float(0.25).add(TSL.max(0, vPoint.y).mul(0.064)), TSL.abs(TSL.fract(vPoint.x.add(vPoint.z.mul(0.22)).div(2.5)).sub(0.5))))
-              const lt = TSL.vec3(0.26, 0.12, 0.052).mul(cone.div(TSL.float(1).add(TSL.max(0, vPoint.y).mul(0.27)))).add(TSL.mix(TSL.vec3(0.041, 0.018, 0.012), TSL.vec3(0.111, 0.043, 0.018), TSL.smoothstep(0.35, 9, vPoint.y)))
+              const cone = TSL.float(1).sub(TSL.smoothstep(0.041, TSL.float(0.25).add(TSL.max(0, ptV.y).mul(0.064)), TSL.abs(TSL.fract(ptV.x.add(ptV.z.mul(0.22)).div(2.5)).sub(0.5))))
+              const lt = TSL.vec3(0.26, 0.12, 0.052).mul(cone.div(TSL.float(1).add(TSL.max(0, ptV.y).mul(0.27)))).add(TSL.mix(TSL.vec3(0.041, 0.018, 0.012), TSL.vec3(0.111, 0.043, 0.018), TSL.smoothstep(0.35, 9, ptV.y)))
               em.addAssign(lt.mul(albedo.add(0.38)).mul(front).mul(ao).mul(dusk))
             })
           })
@@ -1115,7 +1161,7 @@ export function districtWeather(shared) {
           const darkPanel = TSL.float(1).sub(TSL.smoothstep(0.125, 0.44, brightness))
           const winMask = darkPanel.mul(TSL.float(0.37).add(blue.mul(0.63))).toVar()
           TSL.If(tower, () => { winMask.assign(TSL.max(winMask, TSL.float(0.47).add(blue.mul(0.39)).mul(TSL.float(1).sub(TSL.smoothstep(0.22, 0.56, brightness))))) })
-          TSL.If(ifc, () => { winMask.assign(TSL.max(winMask, TSL.smoothstep(6, 8, vPoint.y).mul(0.93)).mul(TSL.float(1).sub(TSL.smoothstep(73, 79, vPoint.y)))) })
+          TSL.If(ifc, () => { winMask.assign(TSL.max(winMask, TSL.smoothstep(6, 8, ptV.y).mul(0.93)).mul(TSL.float(1).sub(TSL.smoothstep(73, 79, ptV.y)))) })
           TSL.If(icc, () => { winMask.assign(TSL.max(winMask, TSL.smoothstep(7, 13, height).mul(0.96))) })
           TSL.If(centre, () => { winMask.assign(TSL.max(winMask, TSL.smoothstep(5, 8, height).mul(0.85))) })
           TSL.If(plaza, () => { winMask.assign(TSL.max(winMask, TSL.smoothstep(3, 6, height).mul(0.90))) })
@@ -1151,12 +1197,12 @@ export function districtWeather(shared) {
                                   TSL.select(ifc, TSL.vec2(0.309, 0.877),
                                     TSL.select(icc, TSL.vec2(0.316, 0.797),
                                       TSL.select(hotel, TSL.vec2(0.53, 0.70), TSL.vec2(TSL.float(0.33).add(seed.mul(0.09)), TSL.float(0.72).add(seed.mul(0.078)))))))))))))))))
-            const uv = TSL.vec2(TSL.dot(vPoint.xz.sub(origin), tan), TSL.select(lobby, 0.13, TSL.select(ifc, 0.173, TSL.select(atelier, 0.103, 0.0))).sub(vPoint.y)).div(pitch).toVar()
+            const uv = TSL.vec2(TSL.dot(ptV.xz.sub(origin), tan), TSL.select(lobby, 0.13, TSL.select(ifc, 0.173, TSL.select(atelier, 0.103, 0.0))).sub(ptV.y)).div(pitch).toVar()
             TSL.If(truss, () => { uv.y.addAssign(0.02 / 0.65) })
-            TSL.If(exchange, () => { uv.y.assign(TSL.select(vPoint.y.lessThan(15.2), 5.175, TSL.select(vPoint.y.lessThan(25.52), 15.570, 25.804)).sub(vPoint.y).div(0.665)) })
+            TSL.If(exchange, () => { uv.y.assign(TSL.select(ptV.y.lessThan(15.2), 5.175, TSL.select(ptV.y.lessThan(25.52), 15.570, 25.804)).sub(ptV.y).div(0.665)) })
             TSL.If(jardine, () => {
               TSL.If(alignedJ.lessThan(0.127), () => { uv.x.addAssign(0.5) })
-              uv.y.assign(TSL.float(17.076).sub(vPoint.y).div(0.671))
+              uv.y.assign(TSL.float(17.076).sub(ptV.y).div(0.671))
             })
             TSL.If(admiralty, () => { uv.y.addAssign(admPhase.div(pitch.y)) })
             TSL.If(hsbc, () => { uv.y.addAssign(0.32 / 0.780) })
@@ -1194,13 +1240,13 @@ export function districtWeather(shared) {
             const skyS = TSL.select(uSampleSky.greaterThan(0.5), uSky.sample(TSL.vec2(TSL.fract(az.add(0.308).add(uDrift)), TSL.float(0.545).add(TSL.asin(TSL.clamp(ray.y, 0, 0.999)).mul(0.28)))).level(0).rgb, TSL.vec3(0.24, 0.42, 0.61))
             const amb = TSL.mix(skyS.mul(TSL.mix(TSL.vec3(0.59, 0.82, 1.16), TSL.vec3(1.16, 0.36, 0.13), evening)), TSL.vec3(0.021, 0.052, 0.103), dark).mul(TSL.mix(1.0, 0.22, cloud)).mul(TSL.mix(0.22, 1.0, TSL.smoothstep(-0.20, 0.23, ray.y))).toVar()
             TSL.If(daylight.greaterThan(0), () => {
-              amb.assign(TSL.mix(amb, surfaceBounce(ray, daylightProbe(skyS, ray, uSun), uSun), daylight))
+              amb.assign(TSL.mix(amb, surfaceBounce(ray, daylightProbe(skyS, ray, uSun), uSun, ptV), daylight))
             })
             const gaze = TSL.vec3(TSL.dot(view.xz, tan), view.y.negate(), facing)
             const shift = TSL.select(lobby.or(centre).or(hall), 0.0, dusk.mul(TSL.smoothstep(28, 70, range)))
             const room = TSL.vec3(0).toVar()
             if (uDistrict) {
-              TSL.If(uDetail.greaterThan(0.5).or(daylight.greaterThan(0)), () => { amb.assign(reflectedCity(ray, amb, az, night, kind)) })
+              TSL.If(uDetail.greaterThan(0.5).or(daylight.greaterThan(0)), () => { amb.assign(reflectedCity(ray, amb, az, night, kind, ptV)) })
               const distantRoom = TSL.select(lobby, 0.0, daylight.mul(TSL.select(uDetail.lessThan(0.5), 1.0, TSL.smoothstep(32, 71, range))))
               room.assign(TSL.select(shift.greaterThanEqual(1), TSL.vec3(0), TSL.vec3(TSL.float(0.051).add(cloud.mul(0.024))).mul(TSL.float(0.82).add(vari.mul(0.36)))))
               if (uRooms) {
@@ -1234,7 +1280,7 @@ export function districtWeather(shared) {
             }
             if (uLots) {
               TSL.If(uDetail.greaterThan(1.5).and(tower).and(range.lessThan(52)).and(layer.greaterThan(0.30)), () => {
-                const nb = nearbyReflection(ray, n, amb, range)
+                const nb = nearbyReflection(ray, n, amb, range, ptV)
                 const trace = TSL.smoothstep(0.30, 0.61, layer).mul(TSL.float(1).sub(TSL.smoothstep(35, 52, range))).mul(TSL.float(1).sub(optics.mul(TSL.float(0.12).add(TSL.smoothstep(0.042, 0.36, TSL.dot(TSL.abs(amb.sub(nb)), TSL.vec3(0.2126, 0.7152, 0.0722))).mul(0.55)))))
                 amb.assign(TSL.mix(amb, nb, trace))
               })
@@ -1252,27 +1298,27 @@ export function districtWeather(shared) {
               .add(TSL.vec3(1, 0.76, 0.49).mul(flare).mul(TSL.select(podium, 0.41, 1.0)).mul(TSL.float(1).sub(cloud)).mul(TSL.float(1).sub(dark)).mul(1.7)).toVar()
             const pixel2 = TSL.vec2(TSL.min(TSL.max(fp.x.mul(1.85), 0.002).mul(pitch.x), TSL.max(0.024, range.mul(0.00162))), TSL.max(fp.y.mul(1.85), 0.002).mul(pitch.y))
             TSL.If(dusk.greaterThan(0), () => {
-              refl.addAssign(nfSkyline(ray, vPoint.y, seed).mul(dusk).mul(TSL.float(0.58).add(fresnel.mul(0.44))))
+              refl.addAssign(nfSkyline(ray, ptV.y, seed).mul(dusk).mul(TSL.float(0.58).add(fresnel.mul(0.44))))
               TSL.If(hall, () => {
                 // HKCEC atrium interior parallax
-                const dH = vPoint.xz.sub(TSL.vec2(134.04, 172.1))
+                const dH = ptV.xz.sub(TSL.vec2(134.04, 172.1))
                 const wing = TSL.vec2(dH.x.mul(0.9972).add(dH.y.mul(0.0744)), dH.x.mul(-0.0744).add(dH.y.mul(0.9972)))
                 const stepIn = view.div(TSL.clamp(TSL.dot(view, n).negate(), 0.39, 1.0))
                 const driftH = TSL.vec2(stepIn.x.mul(0.9972).add(stepIn.z.mul(0.0744)), stepIn.x.mul(-0.0744).add(stepIn.z.mul(0.9972)))
-                const high = TSL.smoothstep(3.68, 3.86, vPoint.y), spanH = TSL.mix(1.16, 2.34, high), dpH = TSL.float(0.36).add(high.mul(0.57))
+                const high = TSL.smoothstep(3.68, 3.86, ptV.y), spanH = TSL.mix(1.16, 2.34, high), dpH = TSL.float(0.36).add(high.mul(0.57))
                 const ins = wing.add(driftH.mul(dpH)), xH = ins.x.add(ins.y.mul(0.24)), back = xH.add(driftH.x.add(driftH.y.mul(0.24)).mul(0.64))
-                const fyH = vPoint.y.sub(TSL.mix(0.67, 3.92, high)).add(stepIn.y.mul(dpH)).div(spanH), yH = TSL.fract(fyH), pyH = pixel2.y.div(spanH)
+                const fyH = ptV.y.sub(TSL.mix(0.67, 3.92, high)).add(stepIn.y.mul(dpH)).div(spanH), yH = TSL.fract(fyH), pyH = pixel2.y.div(spanH)
                 const heat = TSL.mix(TSL.vec3(0.43, 0.77, 0.95), TSL.vec3(1, 0.53, 0.19), high)
                 const show = hash21(TSL.vec2(TSL.floor(back.add(2.14).mul(0.42)), TSL.floor(fyH).add(53)))
-                const inter = heat.mul(nfLine(yH.sub(0.49), 0.39, pyH)).mul(TSL.float(0.071).add(show.mul(0.215)).add(TSL.max(0, yH.sub(0.55)).mul(0.77)))
-                  .mul(TSL.float(1).sub(nfLine(TSL.fract(back.mul(0.42)).sub(0.5), 0.056, pixel2.x.mul(0.42)).mul(0.78)).sub(nfLine(TSL.fract(back.mul(4.2)).sub(0.5), 0.051, pixel2.x.mul(4.2)).mul(0.18)))
-                  .add(TSL.vec3(1, 0.73, 0.43).mul(nfLine(yH.sub(0.825), 0.021, pyH)).mul(nfLine(TSL.fract(back.mul(1.21)).sub(0.5), 0.26, pixel2.x.mul(1.21)).mul(1.43).add(0.21)))
-                  .add(heat.mul(nfLine(yH.sub(0.22), 0.011, pyH).add(nfLine(yH.sub(0.153), 0.043, pyH).mul(0.26))).mul(0.56))
-                  .mul(TSL.float(1).sub(nfLine(TSL.fract(xH.mul(0.57)).sub(0.5), 0.031, pixel2.x.mul(0.57)).mul(0.81)))
-                  .add(heat.mul(nfLine(yH.sub(0.058), 0.012, pyH)).mul(0.23))
-                room.assign(TSL.mix(room, TSL.mix(room, inter, TSL.smoothstep(-0.4, 0.98, vPoint.y).mul(TSL.float(1).sub(TSL.smoothstep(10.42, 11.37, vPoint.y))).mul(0.84)), dusk))
+                const inter = heat.mul(nfLine(yH.sub(0.49), TSL.float(0.39), pyH)).mul(TSL.float(0.071).add(show.mul(0.215)).add(TSL.max(0, yH.sub(0.55)).mul(0.77)))
+                  .mul(TSL.float(1).sub(nfLine(TSL.fract(back.mul(0.42)).sub(0.5), TSL.float(0.056), pixel2.x.mul(0.42)).mul(0.78)).sub(nfLine(TSL.fract(back.mul(4.2)).sub(0.5), TSL.float(0.051), pixel2.x.mul(4.2)).mul(0.18)))
+                  .add(TSL.vec3(1, 0.73, 0.43).mul(nfLine(yH.sub(0.825), TSL.float(0.021), pyH)).mul(nfLine(TSL.fract(back.mul(1.21)).sub(0.5), TSL.float(0.26), pixel2.x.mul(1.21)).mul(1.43).add(0.21)))
+                  .add(heat.mul(nfLine(yH.sub(0.22), TSL.float(0.011), pyH).add(nfLine(yH.sub(0.153), TSL.float(0.043), pyH).mul(0.26))).mul(0.56))
+                  .mul(TSL.float(1).sub(nfLine(TSL.fract(xH.mul(0.57)).sub(0.5), TSL.float(0.031), pixel2.x.mul(0.57)).mul(0.81)))
+                  .add(heat.mul(nfLine(yH.sub(0.058), TSL.float(0.012), pyH)).mul(0.23))
+                room.assign(TSL.mix(room, TSL.mix(room, inter, TSL.smoothstep(-0.4, 0.98, ptV.y).mul(TSL.float(1).sub(TSL.smoothstep(10.42, 11.37, ptV.y))).mul(0.84)), dusk))
               }).ElseIf(shift.greaterThan(0).and(layer.greaterThan(0.05)), () => {
-                const occN = nfTenants(uv, fp, seed, uTime, TSL.select(hotel, 1.0, 0.0), vari).toVar()
+                const occN = nfTenants(uv, fp, seed, uTime, TSL.select(hotel, TSL.float(1.0), TSL.float(0.0)), vari).toVar()
                 occN.mulAssign(TSL.select(hotel, 0.84, TSL.select(bank, 0.56, TSL.select(tower, 0.92, 0.8))))
                 TSL.If(plaza.or(hotel), () => { occN.mulAssign(TSL.vec3(1.21, 0.92, 0.53)) })
                 TSL.If(bank.or(icc), () => { occN.mulAssign(TSL.vec3(0.69, 0.93, 1.14)) })
@@ -1325,14 +1371,14 @@ export function districtWeather(shared) {
                 trim.assign(TSL.mix(trim, TSL.mix(glazing.mul(0.42).add(metal), glazing.mul(0.93), TSL.smoothstep(0.10, 0.42, fp.x).mul(0.81)), daylight.mul(TSL.select(ifc.or(icc), 0.91, TSL.select(tower, 0.58, 0.44)))))
                 // Waterfront offices + mechanical service floors
                 TSL.If(tower, () => {
-                  const yW = vPoint.y
+                  const yW = ptV.y
                   const dP = TSL.select(ifc.and(yW.greaterThan(5.9)), TSL.min(TSL.min(TSL.abs(yW.sub(26.5)), TSL.abs(yW.sub(47.5))), TSL.abs(yW.sub(59.5))),
                     TSL.select(icc.and(yW.greaterThan(7.8)), TSL.min(TSL.min(TSL.abs(yW.sub(22.6)), TSL.abs(yW.sub(40.9))), TSL.abs(yW.sub(76.9))),
                       TSL.select(atelier, TSL.min(TSL.min(TSL.abs(yW.sub(21.2)), TSL.abs(yW.sub(34.2))), TSL.min(TSL.abs(yW.sub(42.1)), TSL.abs(yW.sub(44.2)))), 200.0)))
-                  const slit = nfLine(dP, 0.37, pixel2.y)
+                  const slit = nfLine(dP, TSL.float(0.37), pixel2.y)
                   const finS = TSL.float(0.82).add(TSL.float(1).sub(TSL.smoothstep(0.03, 0.12, pixel2.y)).mul(TSL.cos(yW.mul(63))).mul(0.18))
                   const topS = TSL.select(ifc, TSL.smoothstep(71, 80, yW), TSL.select(icc, TSL.smoothstep(91.74, 95.15, yW), 0.0))
-                  glazing.assign(TSL.mix(glazing, TSL.mix(TSL.mix(glazing, glazing.mul(0.37).add(TSL.vec3(0.016, 0.027, 0.031)).mul(finS), slit.mul(0.78)), TSL.vec3(0.37, 0.401, 0.412).mul(TSL.float(0.52).add(ndl.mul(0.48))), TSL.clamp(nfLine(dP.sub(0.34), 0.037, pixel2.y).mul(0.61).add(topS.mul(0.26)), 0, 0.72)), daylight))
+                  glazing.assign(TSL.mix(glazing, TSL.mix(TSL.mix(glazing, glazing.mul(0.37).add(TSL.vec3(0.016, 0.027, 0.031)).mul(finS), slit.mul(0.78)), TSL.vec3(0.37, 0.401, 0.412).mul(TSL.float(0.52).add(ndl.mul(0.48))), TSL.clamp(nfLine(dP.sub(0.34), TSL.float(0.037), pixel2.y).mul(0.61).add(topS.mul(0.26)), 0, 0.72)), daylight))
                 })
               })
               const finish = TSL.mix(trim, glazing, clear).toVar()
@@ -1355,85 +1401,102 @@ export function districtWeather(shared) {
               mixOut(finish, layer)
               // Landmark night accents (ICC, Two IFC, Central Plaza, K11 Atelier, HKCEC, hotel)
               TSL.If(dusk.greaterThan(0).and(centre.not()), () => {
-                const y = vPoint.y, sides = TSL.float(0.68).add(TSL.abs(n.z).mul(0.32)), acc = TSL.vec3(0).toVar()
+                const y = ptV.y, sides = TSL.float(0.68).add(TSL.abs(n.z).mul(0.32)), acc = TSL.vec3(0).toVar()
                 TSL.If(icc.and(y.greaterThan(7.8)), () => {
-                  const pI = TSL.vec2(vPoint.x.sub(-129.335).mul(0.73743).add(vPoint.z.sub(-274.139).mul(0.67543)), vPoint.x.sub(-129.335).mul(-0.67543).add(vPoint.z.sub(-274.139).mul(0.73743)))
+                  const pI = TSL.vec2(ptV.x.sub(-129.335).mul(0.73743).add(ptV.z.sub(-274.139).mul(0.67543)), ptV.x.sub(-129.335).mul(-0.67543).add(ptV.z.sub(-274.139).mul(0.73743)))
                   const corner = TSL.min(TSL.abs(pI.x), TSL.abs(pI.y)), edgeI = corner.sub(TSL.float(4.92).sub(TSL.max(0, y.sub(40.9)).mul(0.011).add(TSL.smoothstep(76.9, 93.1, y).mul(0.13))))
-                  const shaft = nfBand(edgeI, 0.086, pixel2.x).add(nfBand(edgeI.add(0.44), 0.041, pixel2.x).mul(0.42))
+                  const shaft = nfBand(edgeI, TSL.float(0.086), pixel2.x).add(nfBand(edgeI.add(0.44), TSL.float(0.041), pixel2.x).mul(0.42))
                   const plant = TSL.min(TSL.min(TSL.abs(y.sub(22.6)), TSL.abs(y.sub(40.9))), TSL.abs(y.sub(76.9)))
-                  const crown = nfBand(y.sub(93.1), 0.056, pixel2.y).add(nfBand(y.sub(95.52), 0.058, pixel2.y))
+                  const crown = nfBand(y.sub(93.1), TSL.float(0.056), pixel2.y).add(nfBand(y.sub(95.52), TSL.float(0.058), pixel2.y))
                   const blade = TSL.mix(TSL.vec3(0.19, 0.49, 1), TSL.vec3(0.58, 0.84, 1), TSL.float(0.5).add(TSL.cos(y.mul(0.091).sub(uTime.mul(0.249)).add(corner.mul(0.31))).mul(0.5)))
-                  acc.assign(sides.mul(TSL.float(0.89).add(clear.mul(0.11))).mul(blade.mul(shaft).mul(0.61).add(TSL.vec3(0.58, 0.84, 1).mul(crown).mul(0.32)).add(TSL.vec3(0.86, 0.80, 0.66).mul(nfBand(plant, 0.093, pixel2.y)).mul(0.47)).add(TSL.smoothstep(91.55, 94.4, y).mul(TSL.vec3(0.019, 0.037, 0.060)))))
+                  acc.assign(sides.mul(TSL.float(0.89).add(clear.mul(0.11))).mul(blade.mul(shaft).mul(0.61).add(TSL.vec3(0.58, 0.84, 1).mul(crown).mul(0.32)).add(TSL.vec3(0.86, 0.80, 0.66).mul(nfBand(plant, TSL.float(0.093), pixel2.y)).mul(0.47)).add(TSL.smoothstep(91.55, 94.4, y).mul(TSL.vec3(0.019, 0.037, 0.060)))))
                 }).ElseIf(ifc.and(y.greaterThan(5.9)), () => {
-                  const qI = TSL.abs(TSL.vec2(vPoint.x.sub(-148.782).mul(0.86350).add(vPoint.z.sub(126.281).mul(0.50435)), vPoint.x.sub(-148.782).mul(-0.50435).add(vPoint.z.sub(126.281).mul(0.86350))))
+                  const qI = TSL.abs(TSL.vec2(ptV.x.sub(-148.782).mul(0.86350).add(ptV.z.sub(126.281).mul(0.50435)), ptV.x.sub(-148.782).mul(-0.50435).add(ptV.z.sub(126.281).mul(0.86350))))
                   const cut = TSL.abs(qI.x.sub(qI.y)), cap = TSL.smoothstep(70, 79.8, y)
                   const lift = TSL.min(TSL.min(TSL.abs(y.sub(26.5)), TSL.abs(y.sub(47.5))), TSL.abs(y.sub(59.5)))
-                  const sh = nfBand(cut.sub(0.53), 0.082, pixel2.x.mul(1.32)).add(nfBand(cut.sub(1.38), 0.062, pixel2.x.mul(1.32)).mul(0.27))
-                  acc.assign(sides.mul(TSL.vec3(0.58, 0.84, 1).mul(sh.mul(0.35).mul(TSL.float(1).sub(cap))).add(TSL.vec3(0.68, 0.76, 0.74).mul(0.29).mul(nfBand(lift, 0.077, pixel2.y))).add(TSL.mix(TSL.vec3(0.27, 0.49, 0.84), TSL.vec3(0.91, 0.96, 1), cap).mul(cap).mul(0.036))))
+                  const sh = nfBand(cut.sub(0.53), TSL.float(0.082), pixel2.x.mul(1.32)).add(nfBand(cut.sub(1.38), TSL.float(0.062), pixel2.x.mul(1.32)).mul(0.27))
+                  acc.assign(sides.mul(TSL.vec3(0.58, 0.84, 1).mul(sh.mul(0.35).mul(TSL.float(1).sub(cap))).add(TSL.vec3(0.68, 0.76, 0.74).mul(0.29).mul(nfBand(lift, TSL.float(0.077), pixel2.y))).add(TSL.mix(TSL.vec3(0.27, 0.49, 0.84), TSL.vec3(0.91, 0.96, 1), cap).mul(cap).mul(0.036))))
                 }).ElseIf(plaza.and(y.greaterThan(3.55)), () => {
-                  const rib = nfBand(TSL.length(vPoint.xz.sub(TSL.vec2(147.179, 244.45))).sub(6.55), 0.047, pixel2.x.mul(0.62))
-                  const lintel = nfBand(y.sub(51.88), 0.115, pixel2.y).add(nfBand(y.sub(6.42), 0.081, pixel2.y).mul(0.61))
+                  const rib = nfBand(TSL.length(ptV.xz.sub(TSL.vec2(147.179, 244.45))).sub(6.55), TSL.float(0.047), pixel2.x.mul(0.62))
+                  const lintel = nfBand(y.sub(51.88), TSL.float(0.115), pixel2.y).add(nfBand(y.sub(6.42), TSL.float(0.081), pixel2.y).mul(0.61))
                   acc.assign(sides.mul(TSL.vec3(1, 0.66, 0.24).mul(rib.mul(0.81).add(lintel.mul(0.87))).add(TSL.vec3(0.128, 0.052, 0.009).mul(TSL.float(1).sub(clear)))))
                 }).ElseIf(atelier, () => {
                   const ledge = TSL.min(TSL.min(TSL.abs(y.sub(21.2)), TSL.abs(y.sub(34.2))), TSL.min(TSL.abs(y.sub(42.1)), TSL.abs(y.sub(44.2))))
-                  acc.assign(sides.mul(TSL.vec3(1, 0.55, 0.19)).mul(nfBand(ledge, 0.09, pixel2.y).mul(0.69).add(nfBand(y.sub(52.74), 0.105, pixel2.y).mul(0.93)).add(TSL.smoothstep(43, 53.8, y).mul(0.081)).add(TSL.float(1).sub(clear).mul(0.093))))
+                  acc.assign(sides.mul(TSL.vec3(1, 0.55, 0.19)).mul(nfBand(ledge, TSL.float(0.09), pixel2.y).mul(0.69).add(nfBand(y.sub(52.74), TSL.float(0.105), pixel2.y).mul(0.93)).add(TSL.smoothstep(43, 53.8, y).mul(0.081)).add(TSL.float(1).sub(clear).mul(0.093))))
                 }).ElseIf(hall, () => {
                   const lower = TSL.min(TSL.abs(y.sub(2.8)), TSL.abs(y.sub(3.9))), cove = TSL.min(TSL.abs(y.sub(0.7)), TSL.abs(y.sub(8.57)))
-                  acc.assign(sides.mul(TSL.vec3(1, 0.55, 0.19).mul(0.48).mul(nfBand(cove, 0.074, pixel2.y)).add(TSL.vec3(0.43, 0.90, 0.94).mul(0.22).mul(nfBand(lower, 0.06, pixel2.y))).add(TSL.mix(TSL.vec3(0.002, 0.034, 0.045), TSL.vec3(0.054, 0.017, 0.004), TSL.smoothstep(2.3, 5.8, y)).mul(TSL.smoothstep(-0.64, 0.9, y).mul(TSL.float(1).sub(TSL.smoothstep(8.57, 9.45, y)))).mul(clear))))
-                }).ElseIf(hotel.and(vPoint.z.greaterThan(206).or(vPoint.x.greaterThan(99).and(vPoint.x.lessThan(119)))), () => {
-                  const eave = TSL.select(vPoint.z.greaterThan(206), TSL.min(TSL.abs(y.sub(28.61)), TSL.abs(y.sub(23.1))), TSL.min(TSL.abs(y.sub(21.93)), TSL.abs(y.sub(7.83))))
-                  acc.assign(TSL.vec3(1, 0.55, 0.19).mul(nfBand(eave, 0.073, pixel2.y).mul(0.46).add(TSL.float(1).sub(clear).mul(0.037))))
+                  acc.assign(sides.mul(TSL.vec3(1, 0.55, 0.19).mul(0.48).mul(nfBand(cove, TSL.float(0.074), pixel2.y)).add(TSL.vec3(0.43, 0.90, 0.94).mul(0.22).mul(nfBand(lower, TSL.float(0.06), pixel2.y))).add(TSL.mix(TSL.vec3(0.002, 0.034, 0.045), TSL.vec3(0.054, 0.017, 0.004), TSL.smoothstep(2.3, 5.8, y)).mul(TSL.smoothstep(-0.64, 0.9, y).mul(TSL.float(1).sub(TSL.smoothstep(8.57, 9.45, y)))).mul(clear))))
+                }).ElseIf(hotel.and(ptV.z.greaterThan(206).or(ptV.x.greaterThan(99).and(ptV.x.lessThan(119)))), () => {
+                  const eave = TSL.select(ptV.z.greaterThan(206), TSL.min(TSL.abs(y.sub(28.61)), TSL.abs(y.sub(23.1))), TSL.min(TSL.abs(y.sub(21.93)), TSL.abs(y.sub(7.83))))
+                  acc.assign(TSL.vec3(1, 0.55, 0.19).mul(nfBand(eave, TSL.float(0.073), pixel2.y).mul(0.46).add(TSL.float(1).sub(clear).mul(0.037))))
                 })
                 em.addAssign(acc.mul(dusk).mul(wall).mul(TSL.float(0.54).add(ao.mul(0.46))))
               })
               // Extruded IFC & ICC frames
-              TSL.If(ifc.or(icc).and(vPoint.y.greaterThan(8)), () => {
+              TSL.If(ifc.or(icc).and(ptV.y.greaterThan(8)), () => {
                 const pxF = TSL.max(fp.mul(pitch).mul(1.85), TSL.vec2(0.002)), sunF = TSL.max(0, TSL.dot(n, uSun))
                 TSL.If(ifc, () => {
-                  const qF = TSL.abs(TSL.vec2(vPoint.x.sub(-148.782).mul(0.86350).add(vPoint.z.sub(126.281).mul(0.50435)), vPoint.x.sub(-148.782).mul(-0.50435).add(vPoint.z.sub(126.281).mul(0.86350))))
-                  const cut = TSL.abs(qF.x.sub(qF.y)).sub(1.96), ledge = TSL.min(TSL.abs(vPoint.y.sub(68.34)), TSL.abs(vPoint.y.sub(74.64))), cap = TSL.smoothstep(64, 73, vPoint.y)
-                  const corner = nfLine(cut, 0.086, pxF.x), rimF = nfLine(ledge, 0.042, pxF.y), bevel = nfLine(cut.sub(0.067), 0.014, pxF.x)
+                  const qF = TSL.abs(TSL.vec2(ptV.x.sub(-148.782).mul(0.86350).add(ptV.z.sub(126.281).mul(0.50435)), ptV.x.sub(-148.782).mul(-0.50435).add(ptV.z.sub(126.281).mul(0.86350))))
+                  const cut = TSL.abs(qF.x.sub(qF.y)).sub(1.96), ledge = TSL.min(TSL.abs(ptV.y.sub(68.34)), TSL.abs(ptV.y.sub(74.64))), cap = TSL.smoothstep(64, 73, ptV.y)
+                  const corner = nfLine(cut, TSL.float(0.086), pxF.x), rimF = nfLine(ledge, TSL.float(0.042), pxF.y), bevel = nfLine(cut.sub(0.067), TSL.float(0.014), pxF.x)
                   const metal = TSL.mix(TSL.vec3(0.32, 0.385, 0.41).mul(TSL.float(0.53).add(sunF.mul(0.74))), TSL.vec3(1, 0.73, 0.48).mul(TSL.float(0.023).add(cap.mul(0.073))), lamp)
-                  mixOut(metal, TSL.clamp(TSL.max(corner, rimF), 0, 1).mul(TSL.smoothstep(8, 12, vPoint.y).mul(TSL.float(1).sub(TSL.smoothstep(77.25, 77.48, vPoint.y)))))
-                  em.addAssign(TSL.vec3(1, 0.73, 0.48).mul(bevel.mul(TSL.float(0.13).add(sunF.mul(0.31))).add(lamp.mul(corner.mul(0.28).add(rimF.mul(0.17))).mul(TSL.float(0.19).add(cap.mul(0.81))))).mul(TSL.smoothstep(8, 12, vPoint.y)))
+                  mixOut(metal, TSL.clamp(TSL.max(corner, rimF), 0, 1).mul(TSL.smoothstep(8, 12, ptV.y).mul(TSL.float(1).sub(TSL.smoothstep(77.25, 77.48, ptV.y)))))
+                  em.addAssign(TSL.vec3(1, 0.73, 0.48).mul(bevel.mul(TSL.float(0.13).add(sunF.mul(0.31))).add(lamp.mul(corner.mul(0.28).add(rimF.mul(0.17))).mul(TSL.float(0.19).add(cap.mul(0.81))))).mul(TSL.smoothstep(8, 12, ptV.y)))
                 }).Else(() => {
-                  const qF = TSL.abs(TSL.vec2(vPoint.x.sub(-129.335).mul(0.73743).add(vPoint.z.sub(-274.139).mul(0.67543)), vPoint.x.sub(-129.335).mul(-0.67543).add(vPoint.z.sub(-274.139).mul(0.73743))))
-                  const taper = TSL.max(0, vPoint.y.sub(59)), front = TSL.float(1).sub(TSL.smoothstep(0.10, 0.46, TSL.float(6).sub(taper.mul(0.0215)).sub(TSL.max(qF.x, qF.y))))
-                  const trimI = nfLine(TSL.min(qF.x, qF.y).sub(TSL.float(5.17).sub(taper.mul(0.0365))), 0.046, pxF.x)
-                  const rimI = nfLine(TSL.min(TSL.abs(vPoint.y.sub(92.2)), TSL.abs(vPoint.y.sub(95.4))), 0.043, pxF.y)
+                  const qF = TSL.abs(TSL.vec2(ptV.x.sub(-129.335).mul(0.73743).add(ptV.z.sub(-274.139).mul(0.67543)), ptV.x.sub(-129.335).mul(-0.67543).add(ptV.z.sub(-274.139).mul(0.73743))))
+                  const taper = TSL.max(0, ptV.y.sub(59)), front = TSL.float(1).sub(TSL.smoothstep(0.10, 0.46, TSL.float(6).sub(taper.mul(0.0215)).sub(TSL.max(qF.x, qF.y))))
+                  const trimI = nfLine(TSL.min(qF.x, qF.y).sub(TSL.float(5.17).sub(taper.mul(0.0365))), TSL.float(0.046), pxF.x)
+                  const rimI = nfLine(TSL.min(TSL.abs(ptV.y.sub(92.2)), TSL.abs(ptV.y.sub(95.4))), TSL.float(0.043), pxF.y)
                   const steelI = TSL.mix(TSL.vec3(0.32, 0.36, 0.38).mul(TSL.float(0.55).add(sunF.mul(TSL.float(1).sub(cloud)).mul(0.64))), TSL.vec3(0.018, 0.036, 0.048), lamp)
-                  mixOut(steelI, TSL.max(trimI.mul(0.44), rimI.mul(0.32)).mul(front).mul(TSL.smoothstep(8, 13, vPoint.y)))
-                  em.addAssign(TSL.vec3(0.008, 0.018, 0.024).mul(lamp).mul(front).mul(TSL.smoothstep(91.8, 95.4, vPoint.y)))
+                  mixOut(steelI, TSL.max(trimI.mul(0.44), rimI.mul(0.32)).mul(front).mul(TSL.smoothstep(8, 13, ptV.y)))
+                  em.addAssign(TSL.vec3(0.008, 0.018, 0.024).mul(lamp).mul(front).mul(TSL.smoothstep(91.8, 95.4, ptV.y)))
                 })
               })
               // Bank of China diagonal steel lattice replacement
               TSL.If(truss, () => {
-                const pxW = TSL.max(fp3.y, TSL.max(fp3.x, fp3.z)), cover = nfLine(web, 0.164, pxW)
-                const core = nfLine(web, 0.046, pxW), edgeB = nfLine(web.sub(0.139), 0.018, pxW), bead = nfLine(web.sub(0.091), 0.009, pxW)
+                const pxW = TSL.max(fp3.y, TSL.max(fp3.x, fp3.z)), cover = nfLine(web, TSL.float(0.164), pxW)
+                const core = nfLine(web, TSL.float(0.046), pxW), edgeB = nfLine(web.sub(0.139), TSL.float(0.018), pxW), bead = nfLine(web.sub(0.091), TSL.float(0.009), pxW)
                 const alloy = TSL.mix(TSL.vec3(0.64, 0.67, 0.68).mul(TSL.float(0.40).add(TSL.max(0, TSL.dot(n, uSun)).mul(TSL.float(1).sub(cloud)).mul(0.79))), estBase(), 0.23)
-                  .mul(TSL.float(0.97).add(edgeB.mul(0.12)).sub(nfLine(TSL.mod(vPoint.y.add(0.01), 1.30).sub(0.65), 0.007, pxW).mul(0.13)).sub(bead.mul(0.17)).add(core.mul(0.046)))
+                  .mul(TSL.float(0.97).add(edgeB.mul(0.12)).sub(nfLine(TSL.mod(ptV.y.add(0.01), 1.30).sub(0.65), TSL.float(0.007), pxW).mul(0.13)).sub(bead.mul(0.17)).add(core.mul(0.046)))
                 const strip = TSL.vec3(0.78, 0.91, 1).mul(TSL.float(0.12).add(core.mul(1.81)).add(edgeB.mul(0.28)).sub(bead.mul(0.08)))
                 const fine = TSL.float(1).sub(TSL.smoothstep(0.05, 0.29, TSL.max(fp.x, fp.y.mul(2))))
-                mixOut(TSL.mix(alloy.mul(0.68), TSL.vec3(0.018, 0.025, 0.032), lamp), TSL.max(nfLine(TSL.fract(uv.x.add(0.5)).sub(0.5), 0.018, fp.x.mul(1.85)), nfLine(TSL.fract(uv.y.mul(2).add(0.5)).sub(0.5), 0.014, fp.y.mul(3.7))).mul(fine).mul(0.34))
+                mixOut(TSL.mix(alloy.mul(0.68), TSL.vec3(0.018, 0.025, 0.032), lamp), TSL.max(nfLine(TSL.fract(uv.x.add(0.5)).sub(0.5), TSL.float(0.018), fp.x.mul(1.85)), nfLine(TSL.fract(uv.y.mul(2).add(0.5)).sub(0.5), TSL.float(0.014), fp.y.mul(3.7))).mul(fine).mul(0.34))
                 mixOut(TSL.mix(alloy, strip, lamp), cover)
               })
               // The Center animated horizontal LED strips
-              TSL.If(centre.and(lamp.greaterThanEqual(0.01)).and(vPoint.y.greaterThanEqual(5.1)).and(vPoint.y.lessThanEqual(58.22)), () => {
-                const row = vPoint.y.sub(50.24).div(0.740), dLine = TSL.abs(TSL.fract(row.add(0.5)).sub(0.5))
+              TSL.If(centre.and(lamp.greaterThanEqual(0.01)).and(ptV.y.greaterThanEqual(5.1)).and(ptV.y.lessThanEqual(58.22)), () => {
+                const row = ptV.y.sub(50.24).div(0.740), dLine = TSL.abs(TSL.fract(row.add(0.5)).sub(0.5))
                 const w = TSL.max(0.014, fp3.y.mul(0.55 / 0.740))
                 const tube = TSL.mix(TSL.float(1).sub(TSL.smoothstep(TSL.float(0.039).sub(w), TSL.float(0.039).add(w), dLine)), 0.078, TSL.smoothstep(0.28, 0.64, w))
                 const halo = TSL.float(1).sub(TSL.smoothstep(0.01, 0.24, dLine))
-                const cCol = TSL.mix(TSL.mix(TSL.vec3(0.012, 0.56, 0.89), TSL.vec3(0.77, 0.019, 0.39), TSL.float(0.5).add(TSL.sin(TSL.floor(row.add(0.5)).mul(0.086).sub(uTime.mul(0.12))).mul(0.5))), TSL.vec3(0.37, 0.72, 1), TSL.smoothstep(49, 58, vPoint.y).mul(0.63))
+                const cCol = TSL.mix(TSL.mix(TSL.vec3(0.012, 0.56, 0.89), TSL.vec3(0.77, 0.019, 0.39), TSL.float(0.5).add(TSL.sin(TSL.floor(row.add(0.5)).mul(0.086).sub(uTime.mul(0.12))).mul(0.5))), TSL.vec3(0.37, 0.72, 1), TSL.smoothstep(49, 58, ptV.y).mul(0.63))
                 col.mulAssign(TSL.float(1).sub(lamp.mul(0.20)))
                 em.assign(em.mul(TSL.float(1).sub(lamp.mul(0.20))).add(cCol.mul(lamp).mul(tube.mul(1.92).add(halo.mul(0.21)))))
               })
             })
           })
         })
-        return SurveyOut(TSL.max(col, TSL.vec3(0)), samp.a, TSL.max(em, TSL.vec3(0)))
-      })()
-      mat.colorNode = TSL.vec4(res.get('col'), res.get('alpha'))
-      mat.emissiveNode = res.get('em')
+        return TSL.mat3(TSL.max(col, TSL.vec3(0)), TSL.max(em, TSL.vec3(0)), TSL.vec3(samp.a, 0, 0))
+      }).setLayout({
+        name: 'slEval', type: 'mat3',
+        inputs: [
+          { name: 'samp', type: 'vec4' }, { name: 'texels', type: 'float' }, { name: 'fp3', type: 'vec3' },
+          { name: 'ptV', type: 'vec3' }, { name: 'surveyV', type: 'vec3' }, { name: 'nrmV', type: 'vec3' },
+          { name: 'frontF', type: 'float' }
+        ]
+      })
+      const evalOut = TSL.Fn(() => {
+        const samp = texNode
+        const texSz = TSL.vec2(TSL.textureSize(texNode))
+        const span = TSL.uv().mul(texSz)
+        const dxS = TSL.dFdx(span), dyS = TSL.dFdy(span)
+        const texels = TSL.abs(dxS.x.mul(dyS.y).sub(dxS.y.mul(dyS.x))).mul(TSL.inversesqrt(TSL.max(0.0001, TSL.dot(dxS, dxS).add(TSL.dot(dyS, dyS)).mul(0.5))))
+        const fp3 = TSL.max(TSL.fwidth(vPoint), TSL.vec3(0.0002))
+        return evalSurvey(samp, texels, fp3, vPoint, vSurvey, vNrm, TSL.select(TSL.frontFacing, TSL.float(1), TSL.float(0)))
+      })().toVar()
+      mat.colorNode = evalOut.element(0)
+      mat.emissiveNode = evalOut.element(1)
+      mat.opacityNode = evalOut.element(2).x
       mat.userData.uniforms = uniforms
       return mat
     }

@@ -306,7 +306,7 @@ test('wake element and look surface auto-pause in Hangar, menus, and hidden tab'
   assert.equal(body.children.length, 0)
 })
 
-test('thermal / Low Power Mode backoff trips after >= 15.5ms sustained for >= 3000ms and resets on explicit reset/setting change', t => {
+test('thermal / Low Power Mode backoff tolerates 60Hz (16.67ms), trips after >= 24ms sustained for >= 3000ms, and auto-recovers', t => {
   const { body } = installMockDom(t)
   const raf = createFakeRaf()
   const ctrl = createIosProMotionController({
@@ -327,15 +327,23 @@ test('thermal / Low Power Mode backoff trips after >= 15.5ms sustained for >= 30
   assert.equal(ctrl.getState().thermalBackoff, false)
   assert.equal(ctrl.getState().wakeActive, true)
 
+  // Normal 60Hz Worker/Safari frames (16.67ms) for 5 seconds NEVER falsely trip thermalBackoff
+  for (let i = 0; i < 300; i++) {
+    assert.equal(ctrl.recordFrameInterval(16.67), false)
+  }
+  assert.equal(ctrl.getState().thermalBackoff, false)
+  assert.equal(ctrl.getState().wakeActive, true)
+
   // Single GC spike never trips thermal backoff
   assert.equal(ctrl.recordFrameInterval(45), false)
   assert.equal(ctrl.recordFrameInterval(8.33), false)
   assert.equal(ctrl.getState().thermalBackoff, false)
 
-  // Sustained 60Hz (16.67ms >= 15.5ms) for < 3000ms does not trip yet
-  const beforeTrip = Math.floor((THERMAL_DURATION_MS - 100) / 16.67)
+  // Sustained thermal throttling (26ms >= 24ms) for < 3000ms does not trip yet
+  const slowMs = THERMAL_INTERVAL_MS + 2.0
+  const beforeTrip = Math.floor((THERMAL_DURATION_MS - 150) / slowMs)
   for (let i = 0; i < beforeTrip; i++) {
-    assert.equal(ctrl.recordFrameInterval(16.67), false)
+    assert.equal(ctrl.recordFrameInterval(slowMs), false)
   }
   assert.equal(ctrl.getState().thermalBackoff, false)
   assert.equal(ctrl.getState().wakeActive, true)
@@ -343,7 +351,7 @@ test('thermal / Low Power Mode backoff trips after >= 15.5ms sustained for >= 30
   // Continuing past 3000ms trips thermalBackoff and halts wake loop while keeping lookActive true
   let tripped = false
   for (let i = 0; i < 40; i++) {
-    if (ctrl.recordFrameInterval(THERMAL_INTERVAL_MS + 1.2)) {
+    if (ctrl.recordFrameInterval(slowMs)) {
       tripped = true
       break
     }
@@ -355,14 +363,22 @@ test('thermal / Low Power Mode backoff trips after >= 15.5ms sustained for >= 30
   assert.equal(state.lookActive, true)
   assert.equal(raf.pendingCount(), 0)
 
-  // Explicit resetThermalBackoff restores wake
+  // Sustained smooth recovery (16.6ms <= 18.5ms for >= 4000ms) automatically clears thermalBackoff
+  for (let i = 0; i < 260; i++) ctrl.recordFrameInterval(16.6)
+  assert.equal(ctrl.getState().thermalBackoff, false)
+  assert.equal(ctrl.getState().wakeActive, true)
+  assert.equal(raf.pendingCount(), 1)
+
+  // Explicit resetThermalBackoff restores wake after tripping again
+  for (let i = 0; i < 160; i++) ctrl.recordFrameInterval(28)
+  assert.equal(ctrl.getState().thermalBackoff, true)
   ctrl.resetThermalBackoff()
   assert.equal(ctrl.getState().thermalBackoff, false)
   assert.equal(ctrl.getState().wakeActive, true)
   assert.equal(raf.pendingCount(), 1)
 
   // Changing setting also resets thermal backoff cleanly
-  for (let i = 0; i < 200; i++) ctrl.recordFrameInterval(16.7)
+  for (let i = 0; i < 160; i++) ctrl.recordFrameInterval(28)
   assert.equal(ctrl.getState().thermalBackoff, true)
   ctrl.setActive({ setting: 'on' })
   assert.equal(ctrl.getState().thermalBackoff, false)

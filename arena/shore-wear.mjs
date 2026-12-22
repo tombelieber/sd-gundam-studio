@@ -120,11 +120,11 @@ export function waterlinePaint(texture) {
           paint.assign(TSL.mix(paint, TSL.vec3(0.15, 0.058, 0.024), rust))
         })
       }).ElseIf(recipe.equal(2), () => {
-        const fibre = uMap.sample(TSL.vec2(uvBase.x.mul(4), uvBase.y.mul(0.24))).b
+        const fibre = uMap.sample(TSL.vec2(uvBase.x.mul(4), uvBase.y.mul(0.24))).level(0).b
         const v = uvBase.x.mul(14).add(age.mul(0.14)).add(TSL.sin(uvBase.y.mul(5.7)).mul(0.05))
         paint.mulAssign(TSL.float(0.64).add(fibre.mul(0.46)).add(TSL.abs(TSL.fract(v).sub(0.5)).mul(0.37)))
       }).ElseIf(recipe.equal(11), () => {
-        const fibre = uMap.sample(uvBase.mul(TSL.vec2(19, 0.53))).b
+        const fibre = uMap.sample(uvBase.mul(TSL.vec2(19, 0.53))).level(0).b
         const rim = TSL.float(1).sub(TSL.smoothstep(0.001, 0.005, TSL.abs(uvBase.x.sub(0.005))))
         paint.mulAssign(TSL.float(0.52).add(fibre.mul(0.62)).add(rim.mul(0.35)))
         polish.assign(0.35); em.addAssign(paint.mul(0.19))
@@ -156,7 +156,7 @@ export function waterlinePaint(texture) {
       const rgh = TSL.max(0.145, polish.mul(TSL.float(1).sub(wet.mul(0.28))).add(grit.sub(0.47).mul(0.18).mul(close)))
       return CoatOut(paint.mul(exposure), em, rgh, shine)
     })
-    const res = evalCoat()
+    const res = evalCoat().toVar()
     material.colorNode = res.get('col')
     material.emissiveNode = res.get('em')
     material.roughnessNode = res.get('rgh')

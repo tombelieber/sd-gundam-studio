@@ -265,10 +265,13 @@ export function lensTSL(renderer, options = null) {
     const h = Math.max(1, renderer?.domElement?.height || 720)
     const sw = Math.max(1, Math.round(w * renderScale))
     const sh = Math.max(1, Math.round(h * renderScale))
-    const scaled = sw < w || sh < h
     uRenderScale.value = renderScale
-    uUvScale.value.set(sw / w, sh / h)
-    uUvMax.value.set(scaled ? (sw - 0.5) / w : 1, scaled ? (sh - 0.5) / h : 1)
+    // Scale scenePass natively via PassNode.setResolutionScale(renderScale) so the
+    // full [0..1] UV frame always maps 1:1 to the viewport (zero top-left crop/blur/shift).
+    scenePass?.setResolutionScale?.(renderScale)
+    scenePass?.setSize?.(w, h)
+    uUvScale.value.set(1, 1)
+    uUvMax.value.set(1, 1)
     uPixel.value.set(1 / sw, 1 / sh)
     uAspect.value = w / h
   }
@@ -277,14 +280,13 @@ export function lensTSL(renderer, options = null) {
     const clamped = Math.max(0.65, Math.min(1, Number.isFinite(nextScale) ? nextScale : 1))
     if (Math.abs(clamped - renderScale) < 0.005) return
     renderScale = clamped
-    // Smooth DRS without reallocating render targets: scale UV window directly in the composite pass.
     applyScale()
   }
 
   function buildCompositeNode(colorTex, depthTex, nearBloomTex, farBloomTex) {
     const eyeDepth = (uvCoord) => {
       const p = clamp(uvCoord, vec2(0, 0), uUvMax)
-      const d = depthTex.sample(p).r
+      const d = depthTex.sample(p).level(0).r
       return uClipZ.x.mul(uClipZ.y).div(max(uClipZ.y.sub(d.mul(uClipZ.y.sub(uClipZ.x))), 1e-5))
     }
 
@@ -299,10 +301,10 @@ export function lensTSL(renderer, options = null) {
       If(amount.greaterThan(0.001), () => {
         const dx = vec2(uPixel.x, 0)
         const dy = vec2(0, uPixel.y)
-        const w = colorTex.sample(clamp(p.sub(dx), vec2(0, 0), uUvMax)).rgb
-        const e = colorTex.sample(clamp(p.add(dx), vec2(0, 0), uUvMax)).rgb
-        const n = colorTex.sample(clamp(p.sub(dy), vec2(0, 0), uUvMax)).rgb
-        const s = colorTex.sample(clamp(p.add(dy), vec2(0, 0), uUvMax)).rgb
+        const w = colorTex.sample(clamp(p.sub(dx), vec2(0, 0), uUvMax)).level(0).rgb
+        const e = colorTex.sample(clamp(p.add(dx), vec2(0, 0), uUvMax)).level(0).rgb
+        const n = colorTex.sample(clamp(p.sub(dy), vec2(0, 0), uUvMax)).level(0).rgb
+        const s = colorTex.sample(clamp(p.add(dy), vec2(0, 0), uUvMax)).level(0).rgb
         const y = max(0, tslLuma(baseCol))
         const gw = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(max(0, tslLuma(w)).mul(0.54)))
         const ge = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(max(0, tslLuma(e)).mul(0.54)))
@@ -332,7 +334,7 @@ export function lensTSL(renderer, options = null) {
           const off = vec2(dx.mul(rad).mul(aspect), dy.mul(rad)).mul(spread).mul(uUvScale)
           const at = clamp(p.add(off), vec2(0, 0), uUvMax)
           const fgPass = step(uFocus.add(4), eyeDepth(at))
-          total.addAssign(colorTex.sample(at).rgb.mul(fgPass))
+          total.addAssign(colorTex.sample(at).level(0).rgb.mul(fgPass))
           sum.addAssign(fgPass)
         })
         out.assign(mix(baseCol, total.div(sum), spread))
@@ -363,8 +365,8 @@ export function lensTSL(renderer, options = null) {
         Loop({ start: 1, end: 3 }, ({ i }) => {
           const tapW = mix(float(0.1), float(0.22), step(float(i), 1.5))
           const off = stepUv.mul(float(i))
-          const sPos = max(colorTex.sample(clamp(p.add(off), vec2(0, 0), uUvMax)).rgb, vec3(0, 0, 0))
-          const sNeg = max(colorTex.sample(clamp(p.sub(off), vec2(0, 0), uUvMax)).rgb, vec3(0, 0, 0))
+          const sPos = max(colorTex.sample(clamp(p.add(off), vec2(0, 0), uUvMax)).level(0).rgb, vec3(0, 0, 0))
+          const sNeg = max(colorTex.sample(clamp(p.sub(off), vec2(0, 0), uUvMax)).level(0).rgb, vec3(0, 0, 0))
           const wPos = tapW.div(float(1).add(tslLuma(sPos)))
           const wNeg = tapW.div(float(1).add(tslLuma(sNeg)))
           accum.addAssign(sPos.mul(wPos).add(sNeg.mul(wNeg)))
@@ -377,7 +379,7 @@ export function lensTSL(renderer, options = null) {
     })
 
     const contactShadeNode = Fn(([p]) => {
-      const dC = depthTex.sample(p).r
+      const dC = depthTex.sample(p).level(0).r
       const vis = float(1).toVar()
       If(dC.lessThan(0.9999), () => {
         const zC = eyeDepth(p)
@@ -405,7 +407,7 @@ export function lensTSL(renderer, options = null) {
         ]
         for (const [tx, ty] of taps) {
           const at = clamp(p.add(vec2(tx, ty).mul(pxR).mul(uPixel)), vec2(0, 0), uUvMax)
-          const dS = depthTex.sample(at).r
+          const dS = depthTex.sample(at).level(0).r
           const v = viewPosAt(at, eyeDepth(at)).sub(pC)
           const d2 = dot(v, v)
           const invD = inversesqrt(max(d2, 1e-10))
@@ -468,11 +470,11 @@ export function lensTSL(renderer, options = null) {
                 const sampleP = clamp(uvScreen.add(refractOff).mul(uUvScale), vec2(0, 0), uUvMax)
                 // 5-tap frosted HDR blur reusing live scene + bloom energy.
                 const spread = uPixel.mul(props.y.mul(5.5).add(1.2))
-                const s0 = colorTex.sample(sampleP).rgb
-                const s1 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y)), vec2(0, 0), uUvMax)).rgb
-                const s2 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y)), vec2(0, 0), uUvMax)).rgb
-                const s3 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y.negate())), vec2(0, 0), uUvMax)).rgb
-                const s4 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y.negate())), vec2(0, 0), uUvMax)).rgb
+                const s0 = colorTex.sample(sampleP).level(0).rgb
+                const s1 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y)), vec2(0, 0), uUvMax)).level(0).rgb
+                const s2 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y)), vec2(0, 0), uUvMax)).level(0).rgb
+                const s3 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y.negate())), vec2(0, 0), uUvMax)).level(0).rgb
+                const s4 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y.negate())), vec2(0, 0), uUvMax)).level(0).rgb
                 const frost = s0.mul(0.28).add(s1.add(s2).add(s3).add(s4).mul(0.18)).add(bloomMix.mul(0.35))
                 const tint = vec3(style.y, style.z, style.w)
                 const rimMask = exp(abs(d).mul(-220)).mul(props.z)
@@ -505,8 +507,8 @@ export function lensTSL(renderer, options = null) {
       })
       const bloomMix = vec3(0, 0, 0).toVar()
       If(uWithBloom.greaterThan(0.5), () => {
-        const b = nearBloomTex.sample(uvScreen).rgb.mul(0.166)
-          .add(farBloomTex.sample(uvScreen).rgb.mul(0.216))
+        const b = nearBloomTex.sample(uvScreen).level(0).rgb.mul(0.166)
+          .add(farBloomTex.sample(uvScreen).level(0).rgb.mul(0.216))
           .mul(float(1).add(uNight.mul(0.26)))
         bloomMix.assign(b)
         c.addAssign(b)
@@ -524,7 +526,7 @@ export function lensTSL(renderer, options = null) {
       const baseSrgb = max(mapped.add(dither), vec3(0, 0, 0))
       const finalRgb = baseSrgb.toVar()
       If(uHudActive.greaterThan(0.5), () => {
-        const h = tHud.sample(uvScreen)
+        const h = tHud.sample(uvScreen).level(0)
         finalRgb.assign(mix(baseSrgb, h.rgb, h.a))
       })
       return vec4(finalRgb, 1)
@@ -555,6 +557,7 @@ export function lensTSL(renderer, options = null) {
     }
     const initW = Math.max(1, renderer?.domElement?.width || 1280)
     const initH = Math.max(1, renderer?.domElement?.height || 720)
+    scenePass.setResolutionScale?.(renderScale)
     scenePass.setSize?.(initW, initH)
     // Mirror WebGL2 arena/lens.mjs: render 1P foreground (forearms + MX2200 beam shields)
     // directly into scenePass.renderTarget BEFORE HDR bloom + ACES tonemapping, so beam
@@ -597,12 +600,12 @@ export function lensTSL(renderer, options = null) {
     const useHdr = nextLevel > 0 || (keepHdrOnDrop && hdrActive)
     level = nextLevel
     hdrActive = useHdr
-    applyScale()
     if (pipeline && renderer?.domElement) {
       const w = Math.max(1, renderer.domElement.width || 1280)
       const h = Math.max(1, renderer.domElement.height || 720)
       pipeline.setSize?.(w, h)
     }
+    applyScale()
   }
 
   function render(scene, camera, focus = 0, weather = null, foreground = null, motion = null, high = false) {
@@ -688,6 +691,7 @@ export function lensTSL(renderer, options = null) {
         const h = Math.max(1, renderer.domElement.height || 720)
         pipeline.setSize?.(w, h)
       }
+      applyScale()
     },
     resize,
     setRenderScale,

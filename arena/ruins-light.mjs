@@ -26,10 +26,17 @@ function makeRuinNodeMaterial(rt, uniforms) {
   hasRooms.onRenderUpdate(() => (uniforms.hasRooms.value ? 1.0 : 0.0))
   const fb = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
   fb.needsUpdate = true
-  const grain = texture(uniforms.grain?.value || fb)
-  grain.onRenderUpdate(() => uniforms.grain?.value || fb)
-  const rooms = texture(uniforms.rooms?.value || fb)
-  rooms.onRenderUpdate(() => uniforms.rooms?.value || fb)
+  const bindDynTex = (holder) => {
+    const n = texture(holder?.value || fb)
+    Object.defineProperty(n, '_value', {
+      configurable: true,
+      get() { return holder?.value || fb },
+      set() {},
+    })
+    return n
+  }
+  const grain = bindDynTex(uniforms.grain)
+  const rooms = bindDynTex(uniforms.rooms)
 
   const vPoint = varyingProperty('vec3', 'vRuinPoint')
   const vFinish = varyingProperty('vec4', 'vRuinFinish')
@@ -38,16 +45,16 @@ function makeRuinNodeMaterial(rt, uniforms) {
     const a = fract(p.xyx.mul(vec3(0.1031, 0.1030, 0.0973))).toVar()
     a.addAssign(dot(a, a.yxz.add(33.33)))
     return fract(a.xxy.add(a.yxx).mul(a.zyx))
-  })
+  }).setLayout({ name: 'rnCellHash', type: 'vec3', inputs: [{ name: 'p', type: 'vec2' }] })
   const circuit = Fn(([sd, row]) => {
     const lamp = mix(vec3(0.72, 0.89, 1.08), vec3(1.18, 0.67, 0.32), step(0.48, sd.y.mul(0.57).add(row.z.mul(0.43))))
     return lamp.mul(step(float(0.61).add(row.y.mul(0.29)), sd.x))
-  })
+  }).setLayout({ name: 'rnCircuit', type: 'vec3', inputs: [{ name: 'sd', type: 'vec3' }, { name: 'row', type: 'vec3' }] })
   const roomUV = (pt, tile) => {
     const st = clamp(pt, 0.0, 1.0).mul(0.96).add(0.02)
     return vec2(tile.x.add(1.0).sub(st.x).mul(0.25), float(1.0).sub(tile.y.add(st.y).mul(0.125)))
   }
-  const insideRoom = Fn(([p, tile, ray, lamp, stock, activity, lod]) => {
+  const insideRoom = Fn(([p, tile, ray, lamp, stock, activity, lod, fwUv]) => {
     const origin = vec3(p, 0.0)
     const signRay = ray.greaterThanEqual(0.0).select(vec3(1.0), vec3(-1.0))
     const travel = vec3(0.5).sub(signRay.mul(origin.sub(0.5))).div(max(abs(ray), vec3(0.00001)))
@@ -64,7 +71,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
         paint.assign(vec3(0.097, 0.083, 0.077).mul(float(0.57).add(pt.z.mul(0.43))))
       }).Else(() => {
         const panel = abs(fract(pt.xz.mul(vec2(4.0, 3.0))).sub(0.5))
-        const edge = max(fwidth(pt.xz).mul(2.0), vec2(0.012))
+        const edge = max(vec2(fwUv.y.mul(6.0)), vec2(0.012))
         const lX = float(1.0).sub(smoothstep(float(0.26).sub(edge.x), float(0.26).add(edge.x), panel.x))
         const lZ = float(1.0).sub(smoothstep(float(0.065).sub(edge.y), float(0.065).add(edge.y), panel.y))
         intensity.assign(lX.mul(lZ))
@@ -81,8 +88,15 @@ function makeRuinNodeMaterial(rt, uniforms) {
     paint.assign(mix(paint, obj.rgb, solid))
     intensity.assign(mix(intensity, smoothstep(0.66, 0.98, obj.r), solid))
     return paint.mul(stock).add(lamp.mul(activity).mul(paint.mul(1.28).add(intensity.mul(2.6))))
+  }).setLayout({
+    name: 'rnInsideRoom', type: 'vec3',
+    inputs: [
+      { name: 'p', type: 'vec2' }, { name: 'tile', type: 'vec2' }, { name: 'ray', type: 'vec3' },
+      { name: 'lamp', type: 'vec3' }, { name: 'stock', type: 'float' }, { name: 'activity', type: 'float' },
+      { name: 'lod', type: 'float' }, { name: 'fwUv', type: 'vec2' }
+    ]
   })
-  const interior = Fn(([uv, n, view, grime, night]) => {
+  const interior = Fn(([uv, n, view, grime, night, finishX, fwUv]) => {
     const sd = cellHash(floor(uv))
     const row = cellHash(vec2(floor(uv.y), 13.0))
     const p = fract(uv)
@@ -93,10 +107,10 @@ function makeRuinNodeMaterial(rt, uniforms) {
     const loss = clamp(row.x.mul(0.7).add(sd.y.mul(0.73)).add(float(0.47).sub(grime).mul(0.32)), 0.0, 1.0)
     const c = wall.mul(float(0.17).add(sd.z.mul(0.41))).add(lamp.mul(float(0.018).add(night.mul(0.018))).mul(float(0.67).add(p.y.mul(0.32)))).toVar()
     If(hasRooms.greaterThan(0.5), () => {
-      const tile = vec2(floor(sd.z.mul(4.0)), floor(vFinish.x.mul(10.0).add(0.5)))
+      const tile = vec2(floor(sd.z.mul(4.0)), floor(finishX.mul(10.0).add(0.5)))
       const ray = vec3(dot(view.xz, abs(n.zx)).mul(-0.64), view.y, max(0.13, dot(view, n)))
-      const lod = clamp(log2(max(0.01, fwidth(uv.y)).mul(127.0)), 0.0, 4.9)
-      const rear = insideRoom(vec2(p.x, float(1.0).sub(p.y)), tile, ray, lamp, float(0.14).add(sd.z.mul(0.16)).mul(float(1.0).sub(night.mul(0.69))), float(0.071).add(night.mul(0.33)), lod)
+      const lod = clamp(log2(max(0.01, fwUv.y).mul(127.0)), 0.0, 4.9)
+      const rear = insideRoom(vec2(p.x, float(1.0).sub(p.y)), tile, ray, lamp, float(0.14).add(sd.z.mul(0.16)).mul(float(1.0).sub(night.mul(0.69))), float(0.071).add(night.mul(0.33)), lod, fwUv)
       c.assign(mix(c, rear, float(1.0).sub(smoothstep(0.48, 0.95, loss).mul(0.81))))
     })
     const edge = float(1.0).sub(smoothstep(0.025, 0.058, abs(p.y.sub(0.06))))
@@ -107,6 +121,13 @@ function makeRuinNodeMaterial(rt, uniforms) {
     c.addAssign(vec3(0.086, 0.82, 0.64).mul(signal).mul(signPanel.add(exp(dot(delta, delta).mul(-56.0)).mul(0.4))))
     const smoke = smoothstep(0.17, 0.54, grime.add(float(1.0).sub(sd.y).mul(0.12)))
     return c.mul(float(0.23).add(smoke.mul(float(0.47).add(grime.mul(0.54)))))
+  }).setLayout({
+    name: 'rnInterior', type: 'vec3',
+    inputs: [
+      { name: 'uv', type: 'vec2' }, { name: 'n', type: 'vec3' }, { name: 'view', type: 'vec3' },
+      { name: 'grime', type: 'float' }, { name: 'night', type: 'float' },
+      { name: 'finishX', type: 'float' }, { name: 'fwUv', type: 'vec2' }
+    ]
   })
 
   const material = new WebGPU.MeshBasicNodeMaterial({ side: DoubleSide, fog: true })
@@ -115,9 +136,8 @@ function makeRuinNodeMaterial(rt, uniforms) {
     vFinish.assign(attribute('surface', 'vec4'))
     return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(positionGeometry, 1.0))
   })()
-  material.colorNode = Fn(() => {
-    const n = normalize(cross(dFdx(vPoint), dFdy(vPoint)))
-    const view = normalize(cameraPosition.sub(vPoint))
+  const evalRuin = Fn(([ptV, finV, n, fwUv]) => {
+    const view = normalize(cameraPosition.sub(ptV))
     const cloud = climate.x
     const night = climate.y
     const flash = climate.z
@@ -126,19 +146,19 @@ function makeRuinNodeMaterial(rt, uniforms) {
     const dark = smoothstep(0.71, 1.0, night)
     const sky = mix(vec3(0.55, 0.72, 0.94), vec3(0.215, 0.342, 0.561), dark)
     const key = mix(mix(vec3(1.08, 0.96, 0.82), vec3(1.24, 0.53, 0.21), dusk), vec3(0.29, 0.397, 0.63), dark).mul(float(1.0).sub(cloud.mul(0.8)))
-    const uv = abs(n.y).greaterThan(0.64).select(vPoint.xz, vec2(abs(n.x).greaterThan(0.63).select(vPoint.z, vPoint.x), vPoint.y)).add(vPoint.zy.mul(0.015))
-    const ground = grain.sample(uv.mul(0.0095))
-    const chips = grain.sample(uv.mul(0.0475))
-    const powder = grain.sample(uv.mul(0.2295))
+    const uv = abs(n.y).greaterThan(0.64).select(ptV.xz, vec2(abs(n.x).greaterThan(0.63).select(ptV.z, ptV.x), ptV.y)).add(ptV.zy.mul(0.015))
+    const ground = grain.sample(uv.mul(0.0095)).level(0)
+    const chips = grain.sample(uv.mul(0.0475)).level(0)
+    const powder = grain.sample(uv.mul(0.2295)).level(0)
     const low = ground.r
     const mid = chips.r
     const grit = powder.r
-    const ash = grain.sample(uv.mul(0.022).add(vec2(0.37, 0.82))).r
+    const ash = grain.sample(uv.mul(0.022).add(vec2(0.37, 0.82))).level(0).r
     const grime = low.mul(0.32).add(mid.mul(0.31)).add(grit.mul(0.23)).add(ash.mul(0.14))
-    const k = vFinish.x
+    const k = finV.x
     const outCol = vec3(0.0).toVar()
     If(k.lessThan(0.5), () => {
-      outCol.assign(interior(vFinish.zw, n, view, grime, night).mul(float(1.0).add(flash)))
+      outCol.assign(interior(finV.zw, n, view, grime, night, finV.x, fwUv).mul(float(1.0).add(flash)))
     }).Else(() => {
       const diffuse = max(dot(n, sun), 0.0)
       const metal = float(0.0).toVar()
@@ -180,7 +200,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
       }).ElseIf(k.lessThan(12.5), () => {
         spark.assign(1.0)
       }).ElseIf(k.lessThan(13.5), () => {
-        const cutoff = vFinish.z.add(grit.sub(0.5).mul(0.41)).add(mid.sub(0.5).mul(0.25))
+        const cutoff = finV.z.add(grit.sub(0.5).mul(0.41)).add(mid.sub(0.5).mul(0.25))
         If(cutoff.greaterThan(0.74), () => { Discard() })
         albedo.assign(mix(vec3(0.24, 0.21, 0.19), vec3(0.14, 0.10, 0.08), ash).mul(float(0.78).add(grime.mul(0.42))))
       }).ElseIf(k.lessThan(14.5), () => {
@@ -206,10 +226,10 @@ function makeRuinNodeMaterial(rt, uniforms) {
       const col = dust.mul(fill.add(key.mul(diffuse.mul(0.83)))).mul(float(1.0).sub(film.mul(0.38)))
         .add(sky.mul(metal.mul(0.035).add(film.mul(0.09)).add(glass.mul(0.28))).mul(float(0.13).add(fresnel)))
         .add(key.mul(spec.mul(diffuse)).mul(float(0.081).add(metal.mul(1.14)).add(film).add(glass.mul(3.8)))).toVar()
-      If(dark.greaterThan(0.01).and(k.lessThan(12.5)).and(vFinish.z.notEqual(0.0)), () => {
-        const pitch = abs(vFinish.z)
-        const bx = vFinish.z.greaterThan(0.0).select(vPoint.x, vPoint.z).div(max(0.78, pitch.mul(1.81)))
-        const by = vPoint.y.sub(vFinish.w).div(pitch).add(n.y.mul(0.09))
+      If(dark.greaterThan(0.01).and(k.lessThan(12.5)).and(finV.z.notEqual(0.0)), () => {
+        const pitch = abs(finV.z)
+        const bx = finV.z.greaterThan(0.0).select(ptV.x, ptV.z).div(max(0.78, pitch.mul(1.81)))
+        const by = ptV.y.sub(finV.w).div(pitch).add(n.y.mul(0.09))
         const bay = vec2(bx, by)
         const source = circuit(cellHash(floor(bay)), cellHash(vec2(floor(bay.y), 13.0)))
         const edge = float(1.0).sub(smoothstep(0.23, 0.5, abs(fract(bay.x).sub(0.5))))
@@ -217,8 +237,15 @@ function makeRuinNodeMaterial(rt, uniforms) {
       })
       outCol.assign(col.add(vec3(3.4, 0.29, 0.044).mul(spark)))
     })
-    return outCol.mul(vFinish.y)
-  })()
+    return outCol.mul(finV.y)
+  }).setLayout({
+    name: 'rnEval', type: 'vec3',
+    inputs: [
+      { name: 'ptV', type: 'vec3' }, { name: 'finV', type: 'vec4' },
+      { name: 'n', type: 'vec3' }, { name: 'fwUv', type: 'vec2' }
+    ]
+  })
+  material.colorNode = evalRuin(vPoint, vFinish, normalize(cross(dFdx(vPoint), dFdy(vPoint))), fwidth(vFinish.zw))
   material.uniforms = uniforms
   material.userData.tslUniforms = uniforms
   return material

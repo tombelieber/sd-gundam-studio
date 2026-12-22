@@ -577,7 +577,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         }
       }
     })
+    let restored=false
     return ()=>{
+      if(restored)return
+      restored=true
       for(let i=savedRange.length-1;i>=0;i--){
         const [geo,start,count]=savedRange[i]
         geo.setDrawRange(start,count)
@@ -589,13 +592,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   let webgpuCombatWarmed=!isWebGPU
   let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu||qualityCap<=1
-  function warmWebGpuCombatPass(){
+  async function warmWebGpuCombatPassAsync(){
     if(webgpuCombatWarmed||!isWebGPU)return
+    if(typeof renderer.compileAsync!=='function'){
+      webgpuCombatWarmed=true
+      return
+    }
     const prevTarget=renderer.getRenderTarget?.()??null
-    const prevAutoClear=renderer.autoClear
-    const prevScissorTest=renderer.getScissorTest?.()??false
-    const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
-    const prevShadowNeedsUpdate=renderer.shadowMap?renderer.shadowMap.needsUpdate:false
     const savedCull=[]
     const restoreWarmVfx=pushWarmVfx()
     try{
@@ -605,24 +608,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           obj.frustumCulled=false
         }
       })
-      renderer.autoClear=false
-      renderer.setScissor?.(0,0,1,1)
-      renderer.setScissorTest?.(true)
-      // Main HDR MSAA pass (samples = renderer.samples): queues all ~85 pipelines in parallel.
       renderer.setRenderTarget?.(optics.frameBuffer??null)
-      if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true
-      renderer.render(scene,camera)
+      // Three's compileAsync snapshots the render lists synchronously before its
+      // first await, then yields between every object via createRenderPipelineAsync.
+      // Restore frustumCulled/VFX visibility immediately before awaiting so live frames
+      // never flash hidden VFX or block for multi-second shader compilation on iOS.
+      const compilePromise=renderer.compileAsync(scene,camera)
+      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      savedCull.length=0
+      restoreWarmVfx()
+      renderer.setRenderTarget?.(prevTarget)
+      await compilePromise
       if(computeFx.active)computeFx.update(renderer,0)
       webgpuCombatWarmed=true
     }finally{
       for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
       restoreWarmVfx()
-      if(renderer.shadowMap)renderer.shadowMap.needsUpdate=prevShadowNeedsUpdate
-      renderer.setScissorTest?.(prevScissorTest)
-      if(prevScissor)renderer.setScissor?.(prevScissor)
       renderer.setRenderTarget?.(prevTarget)
-      renderer.autoClear=prevAutoClear
-      renderer.info?.reset?.()
       upgradeSceneGeometries()
     }
   }
@@ -776,16 +778,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
     if(linked)return
-    // Warm only the critical combat pass synchronously if WebGPU hasn't warmed it yet;
-    // mirror, districts, cockpit, traffic, streets, and relief finish asynchronously across frames.
-    if(isWebGPU&&!webgpuCombatWarmed){
-      const target=renderer.getRenderTarget()
-      renderer.setRenderTarget(optics.frameBuffer??null)
-      try{
-        warmWebGpuCombatPass()
-        upgradeSceneGeometries()
-      }finally{renderer.setRenderTarget(target)}
-    }
+    // Never block the Join Free Flight transition with a synchronous full-scene render
+    // (which freezes iOS WebKit for several seconds on a pitch-black frame). Kick off
+    // non-blocking async pipeline prewarm so Frame 1 of flight paints immediately.
+    upgradeSceneGeometries()
     prepareFlightAsync().catch(()=>{})
   }
   async function prepareFlightAsync(){
@@ -795,11 +791,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const target=renderer.getRenderTarget()
       try{
         if(isWebGPU){
-          // Let Hangar frame 1 paint before pipeline warmup and yield between every sub-step.
+          // Let Frame 1 paint before pipeline warmup and yield between every sub-step.
           await stepYield()
           if(isLost()||linked)return
           if(!webgpuCombatWarmed){
-            warmWebGpuCombatPass()
+            await warmWebGpuCombatPassAsync()
             await stepYield()
             if(isLost()||linked)return
           }

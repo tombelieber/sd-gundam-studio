@@ -159,7 +159,7 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
         col.mulAssign(TSL.select(post.lessThan(0.029), 1.4, 0.68))
       })
       TSL.If(lettering.x.greaterThanEqual(0.0), () => {
-        const white = uLegend.sample(lettering).r
+        const white = uLegend.sample(lettering).level(0).r
         col.assign(TSL.mix(col, TSL.vec3(0.93, 0.98, 1.0), white))
         em.addAssign(TSL.vec3(white).mul(TSL.float(0.12).add(uNight.mul(0.35))))
       })
@@ -170,7 +170,7 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
         em.addAssign(col.mul(vLamp).mul(uNight))
       })
       return FurnOut(col, em)
-    })()
+    })().toVar()
     mat.colorNode = res.get('col')
     mat.emissiveNode = res.get('em')
     mat.userData.uniforms = { uRoadNight: night, uSignalTime: clock, uLegend: { value: atlas } }

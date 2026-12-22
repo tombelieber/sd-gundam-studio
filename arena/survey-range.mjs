@@ -17,7 +17,7 @@ export function limitDistrictDraw(mesh) {
   }
   function clip(camera) {
     matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld)
-    frustum.setFromProjectionMatrix(matrix)
+    frustum.setFromProjectionMatrix(matrix,camera.coordinateSystem)
     let a=0,b=pages.length-6
     while(a<=b && !visible(a)) a+=6
     while(b>a && !visible(b)) b-=6

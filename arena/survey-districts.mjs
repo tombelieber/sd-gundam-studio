@@ -1,7 +1,7 @@
 import { nearTread } from './findlay-grade.mjs'
 import { nearRailDeck } from './tram-plinth.mjs'
 import { onOverpass } from './tram-decks.mjs'
-import { Box3, BufferAttribute, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Texture, Vector3 } from 'three'
+import { Box3, BufferAttribute, DataTexture, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Vector3 } from 'three'
 import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
@@ -83,7 +83,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     const vCount = geo.attributes.position.count
     geo.setAttribute('exposureSeed', new BufferAttribute(new Float32Array(vCount), 1))
     geo.setAttribute('surfaceClass', new BufferAttribute(new Float32Array(vCount), 1))
-    const sample = shell(geo, new Texture())
+    const dummyMap = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+    dummyMap.needsUpdate = true
+    const sample = shell(geo, dummyMap)
     released.prepare(sample)
     const passes = [renderer.compileAsync(sample, camera, scene)]
     const depth = sample.customDepthMaterial

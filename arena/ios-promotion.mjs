@@ -7,8 +7,10 @@ export const EXCLUDED_TOUCH_SELECTORS = [
   '.pilot-scope-zoom'
 ]
 
-export const THERMAL_INTERVAL_MS = 15.5
+export const THERMAL_INTERVAL_MS = 24.0
 export const THERMAL_DURATION_MS = 3000
+export const THERMAL_RECOVERY_MS = 18.5
+export const THERMAL_RECOVERY_DURATION_MS = 4000
 export const VIRTUAL_SPAN = 4096
 export const VIRTUAL_CENTER = VIRTUAL_SPAN / 2
 
@@ -124,6 +126,8 @@ export function createIosProMotionController({
   // Thermal / Low Power Mode tracking
   const intervals = []
   let slowElapsedMs = 0
+  let fastElapsedMs = 0
+  let lookListenersAttached = false
 
   // Scroll look tracking
   let lastLeft = VIRTUAL_CENTER
@@ -445,11 +449,7 @@ export function createIosProMotionController({
       })
     }
     lookEl.append?.(lookSpacer)
-    lookEl.addEventListener?.('scroll', onLookScroll, { passive: true })
-    lookEl.addEventListener?.('scrollend', onLookScrollEnd, { passive: true })
-    lookEl.addEventListener?.('touchstart', onLookTouchStart, { passive: true })
-    lookEl.addEventListener?.('touchend', onLookTouchEnd, { passive: true })
-    lookEl.addEventListener?.('touchcancel', onLookTouchEnd, { passive: true })
+    attachLookListeners()
     parent.append(lookEl)
     applyScrollPosition(lookEl, VIRTUAL_CENTER, VIRTUAL_CENTER, false)
 
@@ -457,8 +457,18 @@ export function createIosProMotionController({
     syncDomState()
   }
 
+  function attachLookListeners() {
+    if (!lookEl || lookListenersAttached) return
+    lookEl.addEventListener?.('scroll', onLookScroll, { passive: true })
+    lookEl.addEventListener?.('scrollend', onLookScrollEnd, { passive: true })
+    lookEl.addEventListener?.('touchstart', onLookTouchStart, { passive: true })
+    lookEl.addEventListener?.('touchend', onLookTouchEnd, { passive: true })
+    lookEl.addEventListener?.('touchcancel', onLookTouchEnd, { passive: true })
+    lookListenersAttached = true
+  }
+
   function detachLookListeners() {
-    if (!lookEl) return
+    if (!lookEl || !lookListenersAttached) return
     try {
       lookEl.removeEventListener?.('scroll', onLookScroll)
       lookEl.removeEventListener?.('scrollend', onLookScrollEnd)
@@ -466,6 +476,7 @@ export function createIosProMotionController({
       lookEl.removeEventListener?.('touchend', onLookTouchEnd)
       lookEl.removeEventListener?.('touchcancel', onLookTouchEnd)
     } catch {}
+    lookListenersAttached = false
   }
 
   function unmountDom() {
@@ -503,10 +514,21 @@ export function createIosProMotionController({
     return getState()
   }
 
+  function resume() {
+    if (disposed || !suspended) return getState()
+    suspended = false
+    suspendReason = ''
+    if (supported && !mounted) mountDom()
+    else attachLookListeners()
+    resetThermalBackoff()
+    return getState()
+  }
+
   function resetThermalBackoff() {
     thermalBackoff = false
     intervals.length = 0
     slowElapsedMs = 0
+    fastElapsedMs = 0
     syncDomState()
   }
 
@@ -515,10 +537,23 @@ export function createIosProMotionController({
     if (ms > THERMAL_MAX_SAMPLE_MS) {
       // Tab background / long stall resets sustained slow window instead of tripping falsely.
       slowElapsedMs = 0
+      fastElapsedMs = 0
       intervals.length = 0
       return false
     }
-    if (!isWakeActive()) return false
+    if (!isEligible()) return false
+
+    if (thermalBackoff) {
+      if (ms <= THERMAL_RECOVERY_MS) {
+        fastElapsedMs += ms
+        if (fastElapsedMs >= THERMAL_RECOVERY_DURATION_MS) {
+          resetThermalBackoff()
+        }
+      } else {
+        fastElapsedMs = 0
+      }
+      return false
+    }
 
     intervals.push(ms)
     if (intervals.length > THERMAL_WINDOW_SIZE) intervals.shift()
@@ -529,6 +564,7 @@ export function createIosProMotionController({
       slowElapsedMs += ms
       if (intervals.length >= 4 && slowElapsedMs >= THERMAL_DURATION_MS) {
         thermalBackoff = true
+        fastElapsedMs = 0
         stopWakeLoop()
         return true
       }
@@ -623,6 +659,7 @@ export function createIosProMotionController({
   return {
     setActive,
     suspend,
+    resume,
     isSuspended: () => suspended,
     getSuspendReason: () => suspendReason,
     recordFrameInterval,

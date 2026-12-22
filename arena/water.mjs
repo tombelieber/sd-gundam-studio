@@ -204,7 +204,7 @@ function makeWaterNodeMaterial(rt, uniforms) {
       If(p.w.greaterThanEqual(0.001), () => {
         If(dot(uDelta, uDelta).greaterThan(0.000001), () => {
           const at = p.xy.div(p.w)
-          const depth = uMirrorDepth.sample(at).setUpdateMatrix(false).r
+          const depth = uMirrorDepth.sample(at).level(0).setUpdateMatrix(false).r
           const ratio = clamp(p.w.mul(dot(uDepthRow, vec4(at, depth, 1.0))), 0.0, 1.0)
           p.addAssign(uDelta.mul(float(1.0).sub(ratio)))
         })

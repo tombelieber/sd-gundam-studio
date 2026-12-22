@@ -181,15 +181,15 @@ export function facadeMaterial(scene) {
     const plazaIdx = landmarks.findIndex(l => l.key === 'plaza')
     const iccIdx = landmarks.findIndex(l => l.key === 'icc')
 
-    const hash2 = (id) => {
+    const hash2 = TSL.Fn(([id]) => {
       const p = TSL.fract(id.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
       p.addAssign(TSL.dot(p, p.yzx.add(33.33)))
       return TSL.fract(p.x.add(p.y).mul(p.z))
-    }
-    const lineFn = (edge, w, fp) => {
+    }).setLayout({ name: 'lmHash2', type: 'float', inputs: [{ name: 'id', type: 'vec2' }] })
+    const lineFn = TSL.Fn(([edge, w, fp]) => {
       const mask = TSL.float(1).sub(TSL.smoothstep(w.sub(fp), w.add(fp), edge))
       return TSL.mix(mask, w.mul(2.0), TSL.smoothstep(0.12, 0.49, fp))
-    }
+    }).setLayout({ name: 'lmLineFn', type: 'float', inputs: [{ name: 'edge', type: 'float' }, { name: 'w', type: 'float' }, { name: 'fp', type: 'float' }] })
 
     const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: false, side: DoubleSide })
     material.name = 'Harbour glass, stone and steel'
@@ -214,31 +214,29 @@ export function facadeMaterial(scene) {
       return p
     })()
 
-    const LmOut = TSL.struct({ col: 'vec3', em: 'vec3', rgh: 'float', met: 'float' })
-    const res = TSL.Fn(() => {
-      const cond = TSL.floor(vPanel.z.add(0.5))
-      const site = TSL.floor(vPanel.w.add(0.5))
+    const evalLm = TSL.Fn(([baseCol, panelV, worldV, nrmLocal, fwUvLm]) => {
+      const cond = TSL.floor(panelV.z.add(0.5))
+      const site = TSL.floor(panelV.w.add(0.5))
       const night = uWeather.x, wet = uWeather.y, flash = uWeather.z, cloud = uWeather.w
       const dark = TSL.smoothstep(0.72, 1.0, night)
       const dusk = TSL.smoothstep(0.065, 0.71, night)
-      const outward = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(vLmNorm, 0.0)).xyz).toVar()
+      const outward = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(nrmLocal, 0.0)).xyz).toVar()
       const horiz = TSL.abs(outward.y).greaterThan(0.72)
       const axis = TSL.select(horiz, TSL.vec3(1, 0, 0), TSL.normalize(TSL.vec3(outward.z, 0, outward.x.negate())).mul(TSL.select(TSL.abs(outward.z).greaterThan(TSL.abs(outward.x)), TSL.sign(outward.z), TSL.sign(outward.x))))
       const up0 = TSL.cross(outward, axis)
       const up = up0.mul(TSL.select(horiz, TSL.sign(up0.z), TSL.sign(up0.y)))
-      const uvLm = vPanel.xy
-      const toCam = vWorld.sub(TSL.cameraPosition)
+      const uvLm = panelV.xy
+      const toCam = worldV.sub(TSL.cameraPosition)
       const dist2 = TSL.dot(toCam, toCam)
       const grainS = TSL.vec4(0.5).toVar()
       const grainClose = uGrain.sample(uvLm.mul(0.63)).level(0).toVar()
       const runoffPre = uGrain.sample(uvLm.mul(TSL.vec2(0.198, 0.118))).level(0).g.toVar()
       const brushedPre = uGrain.sample(uvLm.mul(TSL.vec2(0.18, 2.35))).level(0).r.toVar()
-      const fwUvLm = TSL.fwidth(uvLm).toVar()
       TSL.If(dist2.lessThan(3100.0).and(uQuality.greaterThan(0.5)), () => {
         grainS.assign(TSL.mix(grainClose, TSL.vec4(0.5), TSL.smoothstep(1500.0, 3100.0, dist2)))
       })
-      const ao = TSL.mix(0.65, 1.0, TSL.smoothstep(-1.0, 7.0, vWorld.y))
-      const col = TSL.vertexColor().rgb.toVar()
+      const ao = TSL.mix(0.65, 1.0, TSL.smoothstep(-1.0, 7.0, worldV.y))
+      const col = baseCol.toVar()
       const em = TSL.vec3(0).toVar()
       const rgh = TSL.float(0.5).toVar()
       const met = TSL.float(0.1).toVar()
@@ -257,7 +255,7 @@ export function facadeMaterial(scene) {
         const room = hash2(TSL.vec2(TSL.floor(id.x.mul(0.25)), id.y.add(site.mul(27))))
         const floorSeed = hash2(TSL.vec2(site.add(2), id.y))
         const power = TSL.step(0.52, room.mul(0.63).add(floorSeed.mul(0.29)).add(seed.mul(0.08)))
-        const view = TSL.normalize(TSL.cameraPosition.sub(vWorld))
+        const view = TSL.normalize(TSL.cameraPosition.sub(worldV))
         const eyeZ = TSL.clamp(TSL.dot(outward, view), 0, 1)
         const post = lineFn(dist.x, TSL.select(silver, TSL.float(0.029), TSL.float(0.022)), f.x)
         const rail = lineFn(dist.y, TSL.float(0.015), f.y)
@@ -285,12 +283,12 @@ export function facadeMaterial(scene) {
         const image = TSL.mix(water, sky, TSL.smoothstep(-0.26, 0.023, ray.y)).toVar()
         const grad = ray.y.div(TSL.max(0.05, TSL.length(ray.xz)))
         const spread = TSL.min(1, TSL.length(toCam).mul(0.0045))
-        TSL.If(uQuality.greaterThan(0.5).and(spread.lessThan(1)).and(vPanel.w.greaterThanEqual(0)), () => {
+        TSL.If(uQuality.greaterThan(0.5).and(spread.lessThan(1)).and(panelV.w.greaterThanEqual(0)), () => {
           const rows = landmarks.length * 3
           TSL.Loop({ start: 2, end: -1, type: 'int', condition: '>=' }, ({ i }) => {
-            const row = TSL.floor(vPanel.w.add(0.5)).mul(3).add(TSL.float(i)).add(0.5).div(rows)
+            const row = TSL.floor(panelV.w.add(0.5)).mul(3).add(TSL.float(i)).add(0.5).div(rows)
             const hit = uNeighbours.sample(TSL.vec2(az, row)).level(0)
-            const distXZ = hit.g.mul(510), h = vWorld.y.add(distXZ.mul(grad)), top = hit.r.mul(127.5)
+            const distXZ = hit.g.mul(510), h = worldV.y.add(distXZ.mul(grad)), top = hit.r.mul(127.5)
             const cover = TSL.smoothstep(-0.25, 0.35, top.sub(h)).mul(TSL.step(0.004, hit.g))
             const fins = TSL.float(0.5).add(TSL.cos(hit.b.mul(75)).mul(0.5))
             const band = TSL.float(0.5).add(TSL.cos(h.mul(7.5)).mul(0.5))
@@ -375,20 +373,30 @@ export function facadeMaterial(scene) {
           col.mulAssign(TSL.float(0.75).sub(pale.mul(0.26)).mul(TSL.float(1).add(variation.mul(0.095)).sub(stain.mul(0.47)).sub(seam.mul(0.37))))
           rgh.assign(TSL.float(0.53).sub(wet.mul(0.13)).sub(pale.mul(0.095)).add(stain.mul(0.08)).add(brushed.sub(0.5).mul(0.17)))
           met.assign(TSL.float(0.32).add(pale.mul(0.28)))
-          TSL.If(site.equal(ifcIdx).and(vWorld.y.greaterThan(75)), () => {
-            em.addAssign(TSL.vec3(0.39, 0.36, 0.31).mul(night).mul(TSL.exp(vWorld.y.sub(75).mul(-0.27))).mul(pale))
+          TSL.If(site.equal(ifcIdx).and(worldV.y.greaterThan(75)), () => {
+            em.addAssign(TSL.vec3(0.39, 0.36, 0.31).mul(night).mul(TSL.exp(worldV.y.sub(75).mul(-0.27))).mul(pale))
           })
         })
       })
       col.mulAssign(ao)
       em.addAssign(col.mul(TSL.float(0.028).add(flash.mul(0.39))))
-      return LmOut(col, em, TSL.clamp(rgh, 0.05, 0.98), TSL.clamp(met, 0, 1))
-    })()
+      return TSL.mat3(col, em, TSL.vec3(TSL.clamp(rgh, 0.05, 0.98), TSL.clamp(met, 0, 1), 0))
+    }).setLayout({
+      name: 'lmEval', type: 'mat3',
+      inputs: [
+        { name: 'baseCol', type: 'vec3' },
+        { name: 'panelV', type: 'vec4' },
+        { name: 'worldV', type: 'vec3' },
+        { name: 'nrmLocal', type: 'vec3' },
+        { name: 'fwUvLm', type: 'vec2' }
+      ]
+    })
 
-    material.colorNode = res.get('col')
-    material.emissiveNode = res.get('em')
-    material.roughnessNode = res.get('rgh')
-    material.metalnessNode = res.get('met')
+    const res = evalLm(TSL.vertexColor().rgb, vPanel, vWorld, vLmNorm, TSL.fwidth(vPanel.xy)).toVar()
+    material.colorNode = res.element(0)
+    material.emissiveNode = res.element(1)
+    material.roughnessNode = res.element(2).x
+    material.metalnessNode = res.element(2).y
     material.userData.uniforms = uniforms
 
     return {

@@ -237,6 +237,9 @@ function startWorkerRuntime(scope) {
   let maxTargetHz = 240
   let lastDrawAt = 0
   let lastCmdAt = 0
+  let lastRafAt = 0
+  let rafIntervalEma = 0
+  let midFrameTimer = null
   let extrapolatedElapsed = 0
   const WORKER_FRAME_WINDOW = 32
   const workerFrameRing = new Float32Array(WORKER_FRAME_WINDOW)
@@ -357,18 +360,22 @@ function startWorkerRuntime(scope) {
     lastTelemetryAt = performance.now()
   }
 
-  function renderTick() {
-    if (disposed) return
-    rafId = scope.requestAnimationFrame(renderTick)
-    if (!game || !hasFrame || shims?.state.hidden) return
-    const now = performance.now()
+  function clearMidFrameTimer() {
+    if (midFrameTimer !== null) {
+      clearTimeout(midFrameTimer)
+      midFrameTimer = null
+    }
+  }
+
+  function executeRenderPass(now, fromMidTimer) {
+    if (!game || !hasFrame || shims?.state.hidden) return false
     const f = frameTarget
     const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
     const sinceLastCmd = lastCmdAt > 0 ? (now - lastCmdAt) : 0
     // On iOS ProMotion 120Hz (where Main Thread rAF is locked at 60Hz = 16.67ms while
-    // OffscreenCanvas Worker rAF fires at 120Hz = 8.33ms), synthesize an extrapolated
-    // intermediate 120Hz frame with direct 120Hz lookPort camera rotation instead of
-    // skipping every other Worker rAF waiting for the next 60Hz FRAME_CMD.
+    // OffscreenCanvas Worker rAF fires at 120Hz = 8.33ms, OR when Worker rAF is locked
+    // at 60Hz while GPU render time < 5.5ms), synthesize an extrapolated intermediate
+    // 120Hz sub-frame with direct 120Hz lookPort camera rotation instead of skipping frames.
     const canSubFrame = !pendingFrame &&
       !f.menu &&
       f.hasInput &&
@@ -378,14 +385,14 @@ function startWorkerRuntime(scope) {
       sinceLastCmd >= 6.5 &&
       extrapolatedElapsed < 0.025
     if (!pendingFrame && !canSubFrame) {
-      if (now - lastTelemetryAt > 500) sendTelemetry()
-      return
+      if (!fromMidTimer && now - lastTelemetryAt > 500) sendTelemetry()
+      return false
     }
     const isSubFrame = !pendingFrame
     pendingFrame = false
 
     const me = f.state.players[f.actorId] || f.state.players[0]
-    if (!me) return
+    if (!me) return false
     const inp = f.hasInput ? f.input : null
 
     let drawDt = f.dt
@@ -489,6 +496,43 @@ function startWorkerRuntime(scope) {
       post({ type: MSG.AUDIO, events: [{ type: 'gate', index: afterTrack, finish: !!game.track.finish }] })
     }
     sendTelemetry(forceMeta)
+    return !isSubFrame
+  }
+
+  function renderTick() {
+    if (disposed) return
+    clearMidFrameTimer()
+    rafId = scope.requestAnimationFrame(renderTick)
+    const now = performance.now()
+    if (lastRafAt > 0) {
+      const rafDelta = now - lastRafAt
+      if (rafDelta >= 4 && rafDelta <= 40) {
+        rafIntervalEma = rafIntervalEma > 0 ? (rafIntervalEma * 0.8 + rafDelta * 0.2) : rafDelta
+      }
+    }
+    lastRafAt = now
+    const drewPrimary = executeRenderPass(now, false)
+    // Adaptive hybrid mid-frame 120Hz pacing: ONLY when Worker rAF is locked in the ~60Hz
+    // band (13.5-19.5ms, NOT already firing at 120Hz) AND GPU frame work has wide headroom
+    // (< 5.5ms), schedule one extrapolated mid-frame sub-tick at +7.8ms consuming live lookPort.
+    if (
+      drewPrimary &&
+      !disposed &&
+      maxTargetHz > 65 &&
+      frameTarget &&
+      !frameTarget.menu &&
+      frameTarget.hasInput &&
+      !shims?.state.hidden &&
+      rafIntervalEma >= 13.5 &&
+      rafIntervalEma <= 19.5 &&
+      lastRenderMs > 0 &&
+      lastRenderMs < 5.5
+    ) {
+      midFrameTimer = setTimeout(() => {
+        midFrameTimer = null
+        if (!disposed && !pendingFrame) executeRenderPass(performance.now(), true)
+      }, 7.8)
+    }
   }
 
   async function handleInit(msg) {
@@ -768,6 +812,7 @@ function startWorkerRuntime(scope) {
         sendTelemetry()
         break
       case MSG.RESET:
+        clearMidFrameTimer()
         pendingEvents.length = 0
         pendingFxEvents.length = 0
         hasDistinctFx = false
@@ -793,6 +838,7 @@ function startWorkerRuntime(scope) {
         break
       case MSG.DISPOSE:
         disposed = true
+        clearMidFrameTimer()
         if (rafId) scope.cancelAnimationFrame?.(rafId)
         try { lookPort?.close?.() } catch {}
         lookPort = null

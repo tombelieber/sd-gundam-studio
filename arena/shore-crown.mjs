@@ -239,7 +239,7 @@ export function closeTrees(group,trees,sites,wind,random) {
   near.receiveShadow=true
   near.userData.noReflection=true
   group.add(near)
-  const flags=new T.InstancedBufferAttribute(new Uint8Array(sites.length),1)
+  const flags=new T.InstancedBufferAttribute(new Float32Array(sites.length),1)
   trees.geometry.setAttribute('replaced',flags)
   const last=new T.Vector3(Infinity,0,0)
   const transform=new T.Matrix4(), tint=new T.Color()

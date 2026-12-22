@@ -146,7 +146,7 @@ export function closeVehicle(type,lighting,atlas) {
       const uv = pt.sub(uRect.xy).div(uRect.zw)
       const border = TSL.min(uv, TSL.vec2(1).sub(uv))
       const edge = TSL.smoothstep(0.0, 0.006, TSL.min(border.x, border.y))
-      return TSL.select(edge.mul(uShops).lessThan(0.001), TSL.vec3(0), uNeon.sample(uv).rgb.mul(edge))
+      return TSL.select(edge.mul(uShops).lessThan(0.001), TSL.vec3(0), uNeon.sample(uv).level(0).rgb.mul(edge))
     }
     const CoatOut = TSL.struct({ col: 'vec3', em: 'vec3', rgh: 'float', met: 'float' })
     const res = TSL.Fn(() => {
@@ -167,7 +167,7 @@ export function closeVehicle(type,lighting,atlas) {
         TSL.If(label.equal(1).and(key.greaterThan(0.63)), () => { label.assign(13) })
         TSL.If(label.equal(1).and(key.lessThan(0.35)), () => { label.assign(14) })
         const luv = TSL.vec2(TSL.mix(0.009, 0.991, st.x), TSL.float(1).sub(label.add(0.976).sub(st.y.mul(0.952)).mul(0.0625)))
-        col.mulAssign(uLivery.sample(luv).rgb)
+        col.mulAssign(uLivery.sample(luv).level(0).rgb)
       })
       TSL.If(kind.equal(5), () => {
         const hub = st.sub(0.5)
@@ -206,7 +206,7 @@ export function closeVehicle(type,lighting,atlas) {
       const rgh = TSL.clamp(TSL.float(0.74).sub(enamel.mul(0.40)).sub(glass.mul(0.52)).sub(alloy.mul(0.32)).sub(wet.mul(0.115)), 0.125, 0.9)
       const met = TSL.float(0.026).add(enamel.mul(0.35)).add(alloy.mul(0.59)).add(glass.mul(0.25))
       return CoatOut(col, em, rgh, met)
-    })()
+    })().toVar()
     mat.colorNode = res.get('col')
     mat.emissiveNode = res.get('em')
     mat.roughnessNode = res.get('rgh')

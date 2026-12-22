@@ -251,6 +251,7 @@ function makeRelayNodeMaterial(rt, uniforms) {
   })()
   const outCol = Fn(() => {
     const u = vStroke.y
+    const fwU = fwidth(u).toVar()
     const kind = vStroke.z
     const power = vStrength.toVar()
     const flare = float(0.0).toVar()
@@ -265,7 +266,7 @@ function makeRelayNodeMaterial(rt, uniforms) {
       flare.assign(wave.mul(0.69))
     }).ElseIf(kind.lessThan(1.5), () => {
       const phase = fract(u.mul(2.0))
-      const aa = clamp(fwidth(u).mul(2.0), 0.001, 0.055)
+      const aa = clamp(fwU.mul(2.0), 0.001, 0.055)
       const fill = step(0.001, progress).mul(float(1.0).sub(smoothstep(progress.sub(aa), progress.add(aa), phase)))
       const tip = float(1.0).sub(smoothstep(0.002, float(0.013).add(aa), abs(phase.sub(progress))))
       flare.assign(tip.mul(step(0.001, progress)).mul(step(progress, 0.999)))

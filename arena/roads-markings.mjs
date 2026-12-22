@@ -11,7 +11,17 @@ export function asphalt(lighting,facades) {
     const { TSL, WebGPU } = rt
     const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
     const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
-    const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+    const texSync = (box) => {
+      const n = TSL.texture(box?.value ?? dummy)
+      if (box) {
+        Object.defineProperty(n, '_value', {
+          configurable: true,
+          get() { return box.value ?? dummy },
+          set() {},
+        })
+      }
+      return n
+    }
     const uWet = uSync(lighting.uniforms.uRoadWet, 0)
     const uNight = uSync(lighting.uniforms.uRoadNight, 0)
     const uQual = uSync(lighting.uniforms.uRoadQuality, 2)
@@ -30,33 +40,32 @@ export function asphalt(lighting,facades) {
     const vWalk = TSL.attribute('crossing', 'vec4').toVarying('vRmWalk')
     const vCentre = TSL.attribute('centre', 'float').toVarying('vRmCentre')
     const vRoad = TSL.positionGeometry.toVarying('vRmRoad')
-    const lineInk = (d, hw, aa) => TSL.float(1).sub(TSL.smoothstep(hw.sub(aa), hw.add(aa), TSL.abs(d)))
-    const streetIrr = (pt) => {
+    const lineInk = TSL.Fn(([d, hw, aa]) => TSL.float(1).sub(TSL.smoothstep(hw.sub(aa), hw.add(aa), TSL.abs(d))))
+      .setLayout({ name: 'rmLineInk', type: 'float', inputs: [{ name: 'd', type: 'float' }, { name: 'hw', type: 'float' }, { name: 'aa', type: 'float' }] })
+    const streetIrr = TSL.Fn(([pt]) => {
       const uv = pt.sub(uRect.xy).div(uRect.zw)
       const b = TSL.min(uv, TSL.vec2(1).sub(uv))
       const e = TSL.smoothstep(0, 0.006, TSL.min(b.x, b.y))
-      return TSL.select(e.mul(uShops).lessThan(0.001), TSL.vec3(0), uNeon.sample(uv).rgb.mul(e))
-    }
-    const RoadOut = TSL.struct({ col: 'vec3', em: 'vec3', rgh: 'float' })
-    const res = TSL.Fn(() => {
-      const s = vLane.y, lanes = vLane.z
-      const edge = TSL.min(vLane.x, TSL.float(1).sub(vLane.x)).mul(vLane.w)
-      const across = vLane.x.mul(TSL.abs(lanes))
+      return TSL.select(e.mul(uShops).lessThan(0.001), TSL.vec3(0), uNeon.sample(uv).level(0).rgb.mul(e))
+    }).setLayout({ name: 'rmStreetIrr', type: 'vec3', inputs: [{ name: 'pt', type: 'vec2' }] })
+    const evalRoad = TSL.Fn(([laneV, poolV, walkV, centreV, roadV, fp]) => {
+      const s = laneV.y, lanes = laneV.z
+      const edge = TSL.min(laneV.x, TSL.float(1).sub(laneV.x)).mul(laneV.w)
+      const across = laneV.x.mul(TSL.abs(lanes))
       const strip = TSL.abs(TSL.fract(across.add(0.5)).sub(0.5))
-      const ground = vRoad.xz
-      const fp = TSL.length(TSL.fwidth(ground)).toVar()
+      const ground = roadV.xz
       const aa = TSL.clamp(fp.mul(0.46), 0.002, 0.051)
       const detail = TSL.float(1).sub(TSL.smoothstep(0.092, 0.38, fp))
       const macro = TSL.float(1).sub(TSL.smoothstep(0.014, 0.082, fp))
-      const laneUV = TSL.vec2(s, vLane.x.mul(vLane.w))
+      const laneUV = TSL.vec2(s, laneV.x.mul(laneV.w))
       const fleck = TSL.fract(TSL.fract(TSL.dot(TSL.floor(ground.mul(121)), TSL.vec2(0.0671, 0.00583))).mul(52.982))
       const grain = TSL.float(0.234).toVar(), stain = TSL.float(0.234).toVar(), pepper = TSL.float(0.234).toVar(), crust = TSL.float(0.234).toVar()
       TSL.If(uPaved.greaterThan(0.5), () => {
-        grain.assign(uGrain.sample(ground.mul(0.317)).g)
-        stain.assign(uGrain.sample(TSL.vec2(ground.x.sub(ground.y), ground.x.add(ground.y)).mul(0.067)).g)
+        grain.assign(uGrain.sample(ground.mul(0.317)).level(0).g)
+        stain.assign(uGrain.sample(TSL.vec2(ground.x.sub(ground.y), ground.x.add(ground.y)).mul(0.067)).level(0).g)
         TSL.If(uQual.greaterThan(0.5).and(detail.greaterThan(0.001)), () => {
-          pepper.assign(uGrain.sample(ground.mul(1.113)).g)
-          crust.assign(uGrain.sample(laneUV.mul(TSL.vec2(0.115, 0.797))).g)
+          pepper.assign(uGrain.sample(ground.mul(1.113)).level(0).g)
+          crust.assign(uGrain.sample(laneUV.mul(TSL.vec2(0.115, 0.797))).level(0).g)
         })
       })
       const breakup = TSL.vec2(grain, stain).sub(0.234)
@@ -97,10 +106,10 @@ export function asphalt(lighting,facades) {
         col.assign(base.mul(TSL.float(0.74).add(mortar.mul(0.19)).add(grain.mul(0.12))))
         film.mulAssign(TSL.select(lanes.lessThan(-3.5), TSL.float(0.89), TSL.float(0.74).mul(TSL.float(0.82).add(mortar.mul(0.36)))))
       }).Else(() => {
-        const lw = vLane.w.div(lanes)
+        const lw = laneV.w.div(lanes)
         const inside = TSL.float(0.5).sub(strip).mul(lw)
         const joint = TSL.sin(s.mul(1.24)).mul(0.013).add(TSL.sin(s.mul(4.3)).mul(0.01)).add(aggregate.y.mul(0.086))
-        const blocks = TSL.floor(s.add(breakup.x.mul(0.097)).add(vLane.x.mul(0.09)).mul(0.32))
+        const blocks = TSL.floor(s.add(breakup.x.mul(0.097)).add(laneV.x.mul(0.09)).mul(0.32))
         const seed = TSL.fract(TSL.fract(blocks.mul(0.335).add(TSL.floor(across).mul(0.5219))).mul(81.32))
         const seal = lineInk(inside.sub(0.161).sub(joint), TSL.float(0.003), TSL.float(0.004)).mul(TSL.step(0.75, seed))
         const rut = groove.mul(TSL.float(0.145).add(TSL.step(0.3, seed).mul(0.081))).add(lineInk(track.sub(0.032), TSL.float(0.009), TSL.float(0.009)).mul(detail).mul(0.063))
@@ -115,18 +124,18 @@ export function asphalt(lighting,facades) {
         gutter.assign(curb)
         const dash = lineInk(TSL.fract(s.mul(0.417)).sub(0.5), TSL.float(0.163), TSL.float(0.009))
         const laneLine = lineInk(strip.mul(lw), TSL.float(0.012), aa).mul(dash).mul(TSL.step(0.17, edge)).toVar()
-        TSL.If(vCentre.greaterThan(0.001), () => {
-          const divider = TSL.abs(vLane.x.sub(vCentre)).mul(vLane.w)
+        TSL.If(centreV.greaterThan(0.001), () => {
+          const divider = TSL.abs(laneV.x.sub(centreV)).mul(laneV.w)
           TSL.If(divider.lessThan(0.082), () => { laneLine.assign(lineInk(divider.sub(0.031), TSL.float(0.011), aa)) })
         })
         const amber = TSL.max(lineInk(edge.sub(0.083), TSL.float(0.012), aa), TSL.select(lanes.greaterThan(1), lineInk(edge.sub(0.13), TSL.float(0.011), aa), 0)).toVar()
         const white = laneLine.toVar()
-        const dTo = TSL.abs(s.sub(TSL.abs(vWalk))).add(TSL.step(TSL.abs(vWalk), TSL.vec4(0.001)).mul(1e4))
-        const f1 = TSL.select(dTo.x.lessThan(dTo.y), TSL.vec2(dTo.x, vWalk.x), TSL.vec2(dTo.y, vWalk.y))
-        const f2 = TSL.select(dTo.z.lessThan(dTo.w), TSL.vec2(dTo.z, vWalk.z), TSL.vec2(dTo.w, vWalk.w))
+        const dTo = TSL.abs(s.sub(TSL.abs(walkV))).add(TSL.step(TSL.abs(walkV), TSL.vec4(0.001)).mul(1e4))
+        const f1 = TSL.select(dTo.x.lessThan(dTo.y), TSL.vec2(dTo.x, walkV.x), TSL.vec2(dTo.y, walkV.y))
+        const f2 = TSL.select(dTo.z.lessThan(dTo.w), TSL.vec2(dTo.z, walkV.z), TSL.vec2(dTo.w, walkV.w))
         const marker = TSL.select(f1.x.lessThan(f2.x), f1.y, f2.y)
         TSL.If(TSL.abs(marker).greaterThan(0.001).and(edge.greaterThan(0.142)), () => {
-          const ahead = TSL.select(vCentre.greaterThan(0.001).and(vLane.x.greaterThan(vCentre)), TSL.abs(marker).sub(s), s.sub(TSL.abs(marker)))
+          const ahead = TSL.select(centreV.greaterThan(0.001).and(laneV.x.greaterThan(centreV)), TSL.abs(marker).sub(s), s.sub(TSL.abs(marker)))
           const walk = lineInk(ahead, TSL.float(0.387), aa)
           const bands = lineInk(TSL.fract(across.mul(3.5)).sub(0.5), TSL.float(0.238), TSL.min(0.168, aa.mul(4.7)))
           white.mulAssign(TSL.step(0.57, TSL.abs(ahead)))
@@ -149,7 +158,7 @@ export function asphalt(lighting,facades) {
       })
       col.mulAssign(wear.mul(TSL.float(1).sub(roadWet.mul(0.19)).sub(film.mul(0.27))))
 
-      const eye = TSL.cameraPosition.sub(vRoad)
+      const eye = TSL.cameraPosition.sub(roadV)
       const dir = TSL.normalize(eye)
       const grazing = TSL.pow(TSL.float(1).sub(TSL.clamp(dir.y, 0, 1)), 2.0)
       const near = TSL.float(1).sub(TSL.smoothstep(28, 77, TSL.length(eye)))
@@ -165,15 +174,15 @@ export function asphalt(lighting,facades) {
       const shine = breakup.add(aggregate.mul(0.69)).add(ripple)
       const flecks = TSL.clamp(TSL.float(1).add(shine.x.mul(1.42)).add(shine.y.mul(0.94)), 0.62, 1.38)
       const em = TSL.vec3(0).toVar()
-      TSL.If(uNight.greaterThan(0.01).and(vPool.y.greaterThanEqual(0)).and(vPool.x.greaterThan(-0.46)).and(vPool.x.lessThan(vPool.y.add(0.46))), () => {
-        const along = TSL.fract(vPool.x.add(0.5)).sub(0.5)
-        const lateral = vLane.x.mul(vLane.w).sub(0.272)
+      TSL.If(uNight.greaterThan(0.01).and(poolV.y.greaterThanEqual(0)).and(poolV.x.greaterThan(-0.46)).and(poolV.x.lessThan(poolV.y.add(0.46))), () => {
+        const along = TSL.fract(poolV.x.add(0.5)).sub(0.5)
+        const lateral = laneV.x.mul(laneV.w).sub(0.272)
         const light = TSL.exp(along.mul(along).mul(-59).sub(lateral.mul(lateral).mul(1.05)))
-        const tan = TSL.normalize(vPool.zw)
+        const tan = TSL.normalize(poolV.zw)
         const refl = eye.xz.mul(TSL.float(1.67).div(TSL.max(0.7, eye.y)))
-        const stn = vPool.x.add(TSL.dot(refl, vPool.zw))
+        const stn = poolV.x.add(TSL.dot(refl, poolV.zw))
         const side = lateral.add(TSL.dot(refl, TSL.vec2(tan.y.negate(), tan.x))).add(shine.x.mul(0.86))
-        const reach = stn.sub(TSL.clamp(TSL.floor(stn.add(0.5)), 0, vPool.y))
+        const reach = stn.sub(TSL.clamp(TSL.floor(stn.add(0.5)), 0, poolV.y))
         const sparkle = TSL.exp(reach.mul(reach).mul(-164).sub(side.mul(side).mul(8.4)))
         em.addAssign(TSL.vec3(1.0, 0.564, 0.223).mul(uNight).mul(light.mul(0.079).add(sparkle.mul(TSL.float(0.034).add(film.mul(0.66))).mul(flecks))))
       })
@@ -195,20 +204,27 @@ export function asphalt(lighting,facades) {
       // Subtle facade-height reflection proxy on wet asphalt at high quality
       TSL.If(uQual.greaterThan(1.5).and(film.mul(near).greaterThan(0.018)).and(eye.y.greaterThan(0.08)), () => {
         const heading = TSL.normalize(TSL.vec3(dir.x.negate(), dir.y, dir.z.negate())).xz.add(shine.mul(0.048))
-        const hit = uStreetMap.sample(ground.add(heading.mul(6.0)).div(TSL.vec2(1254.4, 940.8)).add(0.5))
+        const hit = uStreetMap.sample(ground.add(heading.mul(6.0)).div(TSL.vec2(1254.4, 940.8)).add(0.5)).level(0)
         const cover = TSL.step(hit.r, 0.01)
         const tower = TSL.mix(TSL.vec3(0.039, 0.063, 0.088), TSL.vec3(0.121, 0.168, 0.208), hit.b).mul(TSL.mix(1.0, 0.19, uNight))
         col.assign(TSL.mix(col, tower, TSL.float(0.14).add(grazing.mul(0.58)).mul(film).mul(cover).mul(near).mul(0.5)))
       })
       const rgh = TSL.clamp(TSL.float(0.78).sub(roadWet.mul(0.295)).sub(film.mul(0.342)).add(coating.mul(0.24)).add(gutter.mul(0.12)).add(breakup.x.mul(0.58)).add(grit.mul(0.41)).sub(groove.mul(0.065)).sub(rail.mul(0.27)), 0.119, 0.95)
-      return RoadOut(col, em, rgh)
-    })()
+      return TSL.mat3(col, em, TSL.vec3(rgh, 0, 0))
+    }).setLayout({
+      name: 'rmEval', type: 'mat3',
+      inputs: [
+        { name: 'laneV', type: 'vec4' }, { name: 'poolV', type: 'vec4' }, { name: 'walkV', type: 'vec4' },
+        { name: 'centreV', type: 'float' }, { name: 'roadV', type: 'vec3' }, { name: 'fp', type: 'float' }
+      ]
+    })
+    const res = evalRoad(vLane, vPool, vWalk, vCentre, vRoad, TSL.length(TSL.fwidth(vRoad.xz))).toVar()
     const mat = new WebGPU.MeshStandardNodeMaterial({
       roughness: 0.84, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: -0.4, polygonOffsetUnits: -1
     })
-    mat.colorNode = res.get('col')
-    mat.emissiveNode = res.get('em')
-    mat.roughnessNode = res.get('rgh')
+    mat.colorNode = res.element(0)
+    mat.emissiveNode = res.element(1)
+    mat.roughnessNode = res.element(2).x
     mat.userData.uniforms = { ...lighting.uniforms, uStreetMap: { value: facades } }
     return mat
   }

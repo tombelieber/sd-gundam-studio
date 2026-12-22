@@ -394,14 +394,14 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
     const glass = mix(vec3(0.014, 0.033, 0.061).mul(climate.x), sky.mul(vec3(0.36, 0.62, 1.04)), horizon).toVar()
     If(reflection.greaterThan(0.0), () => {
       const puv = vec2(fract(atan(r.z, r.x).mul(0.159155).add(0.808)), float(0.544).add(asin(clamp(r.y, 0.0, 0.995)).mul(0.30)))
-      const clouds = panorama.sample(puv).rgb.mul(vec3(0.71, 0.88, 1.0))
+      const clouds = panorama.sample(puv).level(0).rgb.mul(vec3(0.71, 0.88, 1.0))
       glass.assign(mix(glass, clouds, reflection.mul(smoothstep(-0.13, 0.19, r.y))))
     })
     const glint = pow(max(0.0, dot(r, sun)), 52.0)
     return glass.mul(float(0.63).add(vSkin.y.mul(0.57))).add(vec3(0.48, 1.0, 1.18).mul(edge).mul(climate.x)).add(vec3(1.3, 1.21, 0.98).mul(glint).mul(shine).mul(climate.y))
   })
-  const exposedSlab = Fn(([uv, exterior, light, variant, crush]) => {
-    const px = max(max(fwidth(uv.x), fwidth(uv.y)), 1e-4)
+  const exposedSlab = Fn(([uv, fwUv, exterior, light, variant, crush]) => {
+    const px = max(max(fwUv.x, fwUv.y), 1e-4)
     const aa = px.mul(0.7)
     const fade = float(1.0).sub(smoothstep(0.012, 0.048, px))
     const sd = floor(variant.mul(97.0))
@@ -530,7 +530,10 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
     const spec = pow(max(0.0, dot(N, normalize(V.add(sun)))), 27.0)
     const light = vec3(0.85, 0.93, 1.08).mul(float(0.27).add(N.y.mul(0.13)).mul(climate.x))
       .add(vec3(1.08, 0.99, 0.87).mul(key.mul(climate.y)))
-    const pixel = length(fwidth(vLocal))
+    const fwLocal = fwidth(vLocal).toVar()
+    const fwGridXZ = fwidth(vGrid.xz).toVar()
+    const fwCourseY = fwidth(vCourse.y).toVar()
+    const pixel = length(fwLocal)
     const detail = float(1.0).sub(smoothstep(0.013, 0.055, pixel))
     const aggregate = grain(floor(vLocal.mul(61.0).add(vSkin.y.mul(7.0))))
     const fine = grain(floor(vLocal.mul(179.0).sub(vSkin.y.mul(19.0))))
@@ -550,18 +553,23 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
         col.assign(mix(vec3(0.045, 0.071, 0.085), vec3(0.26, 0.32, 0.33), noise).mul(light).add(spec.mul(0.58).mul(climate.y)))
       })
     }).ElseIf(vSkin.x.greaterThan(4.5), () => {
-      col.assign(exposedSlab(vGrid.xz, step(vSkin.x, 5.5), light, vSkin.y, crush))
+      col.assign(exposedSlab(vGrid.xz, fwGridXZ, step(vSkin.x, 5.5), light, vSkin.y, crush))
     }).ElseIf(vSkin.x.greaterThan(3.5), () => {
       const distress = smoothstep(float(0.09).add(vCourse.y.mul(0.56)), 0.98, vSkin.w.negate())
       const uv = vec2(vLocal.x.add(vLocal.z.mul(0.76)), vLocal.y).mul(vec2(2.44, 1.17)).toVar()
+      const fwUv = vec2(fwLocal.x.add(fwLocal.z.mul(0.76)), fwLocal.y).mul(vec2(2.44, 1.17)).toVar()
       If(vCourse.x.greaterThan(0.5), () => {
         uv.assign(vec2(
           abs(vGrid.x).greaterThan(abs(vGrid.z)).select(vLocal.z, vLocal.x).mul(3.4).add(0.5),
           vCourse.y.mul(vCourse.x.greaterThan(1.5).select(float(115.0), float(91.87))),
         ))
+        fwUv.assign(vec2(
+          abs(vGrid.x).greaterThan(abs(vGrid.z)).select(fwLocal.z, fwLocal.x).mul(3.4),
+          fwCourseY.mul(vCourse.x.greaterThan(1.5).select(float(115.0), float(91.87))),
+        ))
       })
       const edge = abs(fract(uv).sub(0.5))
-      const aa = clamp(fwidth(uv), vec2(0.004), vec2(0.4))
+      const aa = clamp(fwUv, vec2(0.004), vec2(0.4))
       const mask = vec2(1.0).sub(smoothstep(vec2(0.448, 0.364).sub(aa), vec2(0.448, 0.364).add(aa), edge))
       const paneNoise = grain(vec3(floor(uv), vSkin.y))
       const wound = grain(floor(vLocal.mul(0.51)).add(vSkin.y))
@@ -604,7 +612,7 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
       const paint = mix(vec3(0.067, 0.205, 0.31), vec3(0.48, 0.109, 0.051), step(2.5, vSkin.z))
       const u = vLocal.x.mul(20.0 / 11.58).add(vSkin.y)
       const ridge = cos(u.mul(6.283185))
-      const gain = float(1.0).sub(smoothstep(0.17, 0.54, fwidth(u)))
+      const gain = float(1.0).sub(smoothstep(0.17, 0.54, fwLocal.x.mul(20.0 / 11.58)))
       const relief = clamp(ridge.mul(1.63), -1.0, 1.0).mul(gain)
       const edge = float(1.0).sub(smoothstep(0.12, 0.71, abs(ridge)))
       const steel = mix(paint, vec3(0.22, 0.23, 0.22), noise.mul(0.24).add(step(0.92, noise).mul(0.53)))
@@ -612,7 +620,7 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
     }).ElseIf(vSkin.x.greaterThan(0.5), () => {
       const cell = vLocal.xy.mul(vec2(2.8, 1.56)).add(vSkin.y)
       const edge = abs(fract(cell).sub(0.5))
-      const aa = clamp(fwidth(cell), vec2(0.002), vec2(0.42))
+      const aa = clamp(fwLocal.xy.mul(vec2(2.8, 1.56)), vec2(0.002), vec2(0.42))
       const paneMask = vec2(1.0).sub(smoothstep(vec2(0.468, 0.432).sub(aa), vec2(0.468, 0.432).add(aa), edge))
       const glass = paneMask.x.mul(paneMask.y)
       const stone = mix(vec3(0.63, 0.58, 0.52), vec3(0.135, 0.17, 0.19), vSkin.z)

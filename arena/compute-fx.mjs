@@ -11,7 +11,7 @@ const DEFAULT_COLORS = [
   [0.72, 0.92, 1.0],  // spark: thruster cyan-white
   [1.0, 0.56, 0.16],  // ember: beam residual amber
   [0.24, 0.96, 0.78], // plasma: jade/mint fleck
-  [0.58, 0.56, 0.54]  // debris: concrete/armour micro-shard
+  [0.38, 0.28, 0.22]  // debris: warm charred ember/ash mote (never bright white square)
 ]
 
 const DEFAULT_GRAVITY = [9.8, -1.6, -0.4, 24.0]
@@ -121,9 +121,9 @@ export function createComputeFx(scene, opts = {}) {
     toneMapped: false
   })
 
-  const vCol = TSL.varying(vec4(0, 0, 0, 0), 'vComputeCol')
-  const vUv = TSL.varying(vec2(0, 0), 'vComputeUv')
-  const vKind = TSL.varying(float(0), 'vComputeKind')
+  const vCol = TSL.varyingProperty('vec4', 'vComputeCol')
+  const vUv = TSL.varyingProperty('vec2', 'vComputeUv')
+  const vKind = TSL.varyingProperty('float', 'vComputeKind')
 
   mat.vertexNode = Fn(() => {
     const pL = posLifeBuf.element(instanceIndex)
@@ -153,11 +153,13 @@ export function createComputeFx(scene, opts = {}) {
     const r2 = dot(q, q)
     const isDebris = vKind.greaterThan(2.5)
     const softDisc = exp(r2.mul(-6.5)).mul(float(1).sub(smoothstep(0.65, 1.0, r2)))
+    // Soft circular ember/ash mote strictly inside unit disc — never an additive square box.
+    const debrisMote = exp(r2.mul(-9.5)).mul(float(1).sub(smoothstep(0.42, 0.88, r2)))
     const core = exp(r2.mul(-18.0))
-    const shape = select(isDebris, float(1).sub(smoothstep(0.45, 0.85, max(TSL.abs(q.x), TSL.abs(q.y)))), softDisc)
-    const glow = mix(vCol.rgb, vec3(1, 1, 1), core.mul(select(isDebris, float(0), float(0.7))))
+    const shape = select(isDebris, debrisMote, softDisc)
+    const glow = mix(vCol.rgb, vec3(1, 1, 1), core.mul(select(isDebris, float(0.08), float(0.7))))
     const alpha = clamp(shape.mul(vCol.a), 0, 1)
-    return vec4(glow.mul(alpha.mul(select(isDebris, float(0.9), float(1.45)))), alpha)
+    return vec4(glow.mul(alpha.mul(select(isDebris, float(0.32), float(1.45)))), alpha)
   })()
 
   const mesh = new WebGPU.InstancedMesh(geo, mat, capacity)

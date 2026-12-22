@@ -172,7 +172,7 @@ function stripBuffer(parent, sprite, cockpit) {
   if(isActiveWebGPU()){
     const {WebGPU,TSL}=requireTslRuntime()
     const {
-      Fn,float,vec2,vec3,vec4,attribute,varying,uniform,
+      Fn,If,Discard,float,vec2,vec3,vec4,attribute,varyingProperty,uniform,
       mix,clamp,smoothstep,abs,sign,floor,fract,max,min,exp,dot,cross,normalize,length,fwidth,
       positionLocal,cameraViewMatrix,cameraProjectionMatrix,select
     }=TSL
@@ -196,8 +196,8 @@ function stripBuffer(parent, sprite, cockpit) {
     if(!sprite){
       const aDir=attribute('direction','vec4')
       const aDye=attribute('dye','vec4')
-      const vInk=varying(vec4(0,0,0,0),'vBrushLineInk')
-      const vCross=varying(float(0),'vBrushLineCross')
+      const vInk=varyingProperty('vec4','vBrushLineInk')
+      const vCross=varyingProperty('float','vBrushLineCross')
       material.vertexNode=Fn(()=>{
         const p=cameraViewMatrix.mul(vec4(positionLocal,1)).xyz
         const tang=cameraViewMatrix.mul(vec4(aDir.xyz,0)).xyz
@@ -231,9 +231,71 @@ function stripBuffer(parent, sprite, cockpit) {
       const aCorner=attribute('corner','vec4')
       const aDye=attribute('dye','vec4')
       const aShape=attribute('shape','vec2')
-      const vInk=varying(vec4(0,0,0,0),'vBrushSprInk')
-      const vQ=varying(vec2(0,0),'vBrushSprQ')
-      const vCfg=varying(vec2(0,0),'vBrushSprCfg')
+      const vInk=varyingProperty('vec4','vBrushSprInk')
+      const vQ=varyingProperty('vec2','vBrushSprQ')
+      const vCfg=varyingProperty('vec2','vBrushSprCfg')
+      const sprHash=Fn(([p])=>{
+        const k=fract(p.xyx.mul(vec3(0.1031,0.11369,0.13787))).toVar()
+        k.addAssign(dot(k,k.yzx.add(19.19)))
+        return fract(k.x.add(k.y).mul(k.z))
+      }).setLayout({name:'fxSprHash',type:'float',inputs:[{name:'p',type:'vec2'}]})
+      const sprNoise=Fn(([p])=>{
+        const i=floor(p),f=fract(p)
+        const u=f.mul(f).mul(vec2(3,3).sub(f.mul(2)))
+        return mix(
+          mix(sprHash(i),sprHash(i.add(vec2(1,0))),u.x),
+          mix(sprHash(i.add(vec2(0,1))),sprHash(i.add(vec2(1,1))),u.x),
+          u.y
+        )
+      }).setLayout({name:'fxSprNoise',type:'float',inputs:[{name:'p',type:'vec2'}]})
+      const evalSpr=Fn(([q,cfg,ink])=>{
+        const d=dot(q,q)
+        If(d.greaterThanEqual(1.0),()=>{Discard()})
+        const rgb=ink.rgb.toVar()
+        const lum=float(0).toVar()
+        const op=float(0).toVar()
+        If(cfg.x.lessThan(1.5),()=>{
+          const ball=exp(d.mul(-18)),haze=exp(d.mul(-4.5))
+          const streak=exp(abs(q.y).mul(-42).sub(abs(q.x).mul(5)))
+          const edge=float(1).sub(smoothstep(0.6,1,d))
+          const star=streak.mul(cfg.x)
+          const white=min(1,exp(d.mul(-85)).add(star))
+          rgb.assign(mix(rgb,vec3(1,1,1),white))
+          lum.assign(min(1,ball.add(haze.mul(0.34)).add(star).mul(edge)))
+          op.assign(ball.mul(0.79).add(haze.mul(0.054)).add(star).mul(edge))
+        }).ElseIf(cfg.x.lessThan(2.5),()=>{
+          const pS=q.mul(3.2).add(cfg.y)
+          const nS=sprNoise(pS)
+          const turb=nS.mul(0.55).add(sprNoise(pS.mul(2.42).add(nS)).mul(0.29)).add(sprNoise(pS.mul(6.7)).mul(0.16))
+          const cloud=float(1).sub(smoothstep(0.04,0.87,d.add(0.6).sub(turb.mul(1.15))))
+          op.assign(cloud.mul(float(0.47).add(turb.mul(0.56))).mul(float(1).sub(smoothstep(0.67,1,d))))
+          rgb.assign(rgb.mul(float(0.23).add(turb.mul(1.23)).add(q.y.mul(0.21))).add(cloud.mul(float(1).sub(cloud)).mul(0.084).add(max(0,q.y).mul(0.036))))
+          lum.assign(op)
+        }).ElseIf(cfg.x.greaterThan(3.5),()=>{
+          const age=fract(cfg.y)
+          const pF=q.mul(float(2.45).add(age.mul(1.15))).add(floor(cfg.y).mul(7.1)).add(vec2(0,age.mul(1.6)))
+          const twist=sprNoise(pF)
+          const rF=pF.mul(2.14).add(vec2(twist,twist.negate()).mul(2.1))
+          const nF=twist.mul(0.54).add(sprNoise(rF).mul(0.25)).add(sprNoise(rF.mul(2.7)).mul(0.14)).add(sprNoise(pF.mul(19)).mul(0.07))
+          const burn=nF.mul(1.25).add(0.31).sub(age.mul(0.62)).sub(d.mul(0.86))
+          const mask=smoothstep(0.09,0.25,burn).mul(float(1).sub(smoothstep(0.59,1,d)))
+          const coal=mix(vec3(0.034,0.019,0.024),vec3(0.45,0.025,0.004),smoothstep(0.13,0.42,burn))
+          const flame=mix(rgb.mul(1.95),vec3(2.72,1.65,0.45),smoothstep(0.48,0.76,burn))
+          rgb.assign(mix(mix(coal,flame,smoothstep(0.29,0.55,burn)),vec3(3,2.8,2.22),smoothstep(0.75,0.97,burn)))
+          lum.assign(mask)
+          op.assign(mask.mul(0.94))
+        }).Else(()=>{
+          const arms=abs(q)
+          const mark=float(1).sub(smoothstep(0.17,0.23,min(arms.x,arms.y))).mul(float(1).sub(smoothstep(0.57,0.63,max(arms.x,arms.y))))
+          rgb.assign(mix(rgb,vec3(1,1,1),mark.mul(0.52)))
+          lum.assign(mark.add(exp(d.mul(-4)).mul(0.28)))
+          op.assign(mark.mul(0.87))
+        })
+        return vec4(rgb.mul(lum).mul(ink.a),clamp(op.mul(ink.a),0,1))
+      }).setLayout({
+        name:'fxSprEval',type:'vec4',
+        inputs:[{name:'q',type:'vec2'},{name:'cfg',type:'vec2'},{name:'ink',type:'vec4'}]
+      })
       material.vertexNode=Fn(()=>{
         const p=cameraViewMatrix.mul(vec4(positionLocal,1)).xyz
         vQ.assign(aCorner.xy)
@@ -246,48 +308,7 @@ function stripBuffer(parent, sprite, cockpit) {
         const sz=min(1,limit.div(max(0.001,length(aCorner.zw))))
         return cameraProjectionMatrix.mul(vec4(p.xy.add(aCorner.zw.mul(sz)),p.z,1))
       })()
-      material.fragmentNode=Fn(()=>{
-        const q=vQ,d=dot(q,q)
-        const inDisc=float(1).sub(smoothstep(0.985,1,d))
-        // Kind < 1.5: flare/star
-        const ball=exp(d.mul(-18)),haze=exp(d.mul(-4.5))
-        const streak=exp(abs(q.y).mul(-42).sub(abs(q.x).mul(5)))
-        const edge=float(1).sub(smoothstep(0.6,1,d))
-        const star=streak.mul(vCfg.x)
-        const white=min(1,exp(d.mul(-85)).add(star))
-        const rgb0=mix(vInk.rgb,vec3(1,1,1),white)
-        const lum0=min(1,ball.add(haze.mul(0.34)).add(star).mul(edge))
-        const op0=ball.mul(0.79).add(haze.mul(0.054)).add(star).mul(edge)
-        // Kind 1.5..2.5: turbulent smoke
-        const pS=q.mul(3.2).add(vCfg.y)
-        const nS=tslNoise2(pS)
-        const turb=nS.mul(0.55).add(tslNoise2(pS.mul(2.42).add(nS)).mul(0.29)).add(tslNoise2(pS.mul(6.7)).mul(0.16))
-        const cloud=float(1).sub(smoothstep(0.04,0.87,d.add(0.6).sub(turb.mul(1.15))))
-        const op1=cloud.mul(float(0.47).add(turb.mul(0.56))).mul(float(1).sub(smoothstep(0.67,1,d)))
-        const rgb1=vInk.rgb.mul(float(0.23).add(turb.mul(1.23)).add(q.y.mul(0.21))).add(cloud.mul(float(1).sub(cloud)).mul(0.084).add(max(0,q.y).mul(0.036)))
-        // Kind > 3.5: combustion fireball
-        const age=fract(vCfg.y)
-        const pF=q.mul(float(2.45).add(age.mul(1.15))).add(floor(vCfg.y).mul(7.1)).add(vec2(0,age.mul(1.6)))
-        const twist=tslNoise2(pF)
-        const rF=pF.mul(2.14).add(vec2(twist,twist.negate()).mul(2.1))
-        const nF=twist.mul(0.54).add(tslNoise2(rF).mul(0.25)).add(tslNoise2(rF.mul(2.7)).mul(0.14)).add(tslNoise2(pF.mul(19)).mul(0.07))
-        const burn=nF.mul(1.25).add(0.31).sub(age.mul(0.62)).sub(d.mul(0.86))
-        const mask=smoothstep(0.09,0.25,burn).mul(float(1).sub(smoothstep(0.59,1,d)))
-        const coal=mix(vec3(0.034,0.019,0.024),vec3(0.45,0.025,0.004),smoothstep(0.13,0.42,burn))
-        const flame=mix(vInk.rgb.mul(1.95),vec3(2.72,1.65,0.45),smoothstep(0.48,0.76,burn))
-        const rgb3=mix(mix(coal,flame,smoothstep(0.29,0.55,burn)),vec3(3,2.8,2.22),smoothstep(0.75,0.97,burn))
-        // Kind 2.5..3.5: cross spark
-        const arms=abs(q)
-        const mark=float(1).sub(smoothstep(0.17,0.23,min(arms.x,arms.y))).mul(float(1).sub(smoothstep(0.57,0.63,max(arms.x,arms.y))))
-        const rgb2=mix(vInk.rgb,vec3(1,1,1),mark.mul(0.52))
-        const lum2=mark.add(exp(d.mul(-4)).mul(0.28))
-        const op2=mark.mul(0.87)
-        const k=vCfg.x
-        let rgb=select(k.lessThan(1.5),rgb0,select(k.lessThan(2.5),rgb1,select(k.greaterThan(3.5),rgb3,rgb2)))
-        let lum=select(k.lessThan(1.5),lum0,select(k.lessThan(2.5),op1,select(k.greaterThan(3.5),mask,lum2)))
-        let op=select(k.lessThan(1.5),op0,select(k.lessThan(2.5),op1,select(k.greaterThan(3.5),mask.mul(0.94),op2)))
-        return vec4(rgb.mul(lum).mul(vInk.a).mul(inDisc),clamp(op.mul(vInk.a).mul(inDisc),0,1))
-      })()
+      material.fragmentNode=evalSpr(vQ,vCfg,vInk)
     }
     bindUniformProxy(material,{cockpit:uCockpit})
   }else{

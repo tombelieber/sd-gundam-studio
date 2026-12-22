@@ -224,6 +224,16 @@ function batch(mesh, sections) {
       }
       if (changed) sync()
     },
+    restore(id) {
+      let changed=false
+      for (const section of sections) {
+        if (section.survey!==id || !section.retired) continue
+        section.retired=false
+        section.visible=true
+        changed=true
+      }
+      if (changed) sync()
+    },
   }
 }
 
@@ -291,8 +301,12 @@ export function architecture(scene, builders) {
       frustum.setFromProjectionMatrix(clip.multiply(camera.matrixWorldInverse), camera.coordinateSystem)
       for (const draw of draws) draw.cull(frustum)
     },
-    onReady(id) {
+    onReady(id, visible = true) {
       if (!id) return
+      if (!visible) {
+        for (const draw of draws) draw.restore(id)
+        return
+      }
       for (const draw of draws) draw.replace(id)
     },
     setQuality:facade.setQuality,

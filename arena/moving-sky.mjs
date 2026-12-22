@@ -50,7 +50,7 @@ function makeBankNodeMaterial(rt, uniforms, fallbackField) {
     const res = float(0.0).toVar()
     If(inside, () => {
       const wind = vec3(-1.4, 0.04, 0.78).mul(t)
-      const n0 = fieldTex.sample(p.add(wind).mul(vec3(0.00078, 0.00109, 0.00068))).rg
+      const n0 = fieldTex.sample(p.add(wind).mul(vec3(0.00078, 0.00109, 0.00068))).level(0).rg
       const mass = mix(n0.r, float(0.5).mul(n0.r.add(n0.g)), 0.35)
       const topCap = mix(0.46, 0.98, clamp(ov.mul(0.45).add(n0.r.mul(0.65)), 0.0, 1.0))
       const prof = smoothstep(0.0, 0.12, hOut).mul(float(1.0).sub(smoothstep(topCap.mul(0.62), topCap, hOut)))
@@ -112,7 +112,7 @@ function makeBankNodeMaterial(rt, uniforms, fallbackField) {
       const h = bh.y
       If(base.greaterThan(0.001), () => {
         const shear = vec3(-1.48, 0.08, 0.82).mul(uTime).add(vec3(16.0, 0.0, 8.0).mul(h))
-        const n1 = fieldTex.sample(p.add(shear).mul(vec3(0.0022, 0.0029, 0.0024))).rg
+        const n1 = fieldTex.sample(p.add(shear).mul(vec3(0.0022, 0.0029, 0.0024))).level(0).rg
         const detail = mix(n1.r, n1.g, mix(0.35, 0.78, h))
         const erode = detail.mul(mix(0.35, 0.17, uCloud)).mul(float(1.0).sub(base))
         const d = clamp(base.sub(erode).div(max(float(1.0).sub(erode), 0.05)), 0.0, 1.0)

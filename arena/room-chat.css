@@ -418,9 +418,12 @@
     flex-direction: column;
   }
   .rchat-root:not(.is-open) .rchat-log {
-    margin-top: 0;
-    margin-bottom: 54px;
-    max-height: 84px;
+    position: fixed;
+    left: calc(max(24px, 4.4vw, calc(env(safe-area-inset-left) + 16px)) + 106px);
+    bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 206px);
+    width: min(230px, 28vw);
+    margin: 0;
+    max-height: 76px;
   }
   .rchat-root.is-open {
     top: max(54px, calc(env(safe-area-inset-top) + 46px));

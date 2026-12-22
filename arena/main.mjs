@@ -674,11 +674,12 @@ function disableGpuHudRuntime(){
   }
   setHudCanvasHidden(false)
 }
+let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0
 const freezeWatchdog=createFreezeWatchdog({
   graceMs:2000,
   onFirstFreeze({frameMs}){
-    if(autoFitProfile?.ios120==='adaptive'){
-      controls.iosPromotion?.suspend?.(frameMs>=120?'first-freeze':'p95-exceeded')
+    if(autoFitProfile?.ios120==='adaptive'&&frameMs>=250){
+      controls.iosPromotion?.suspend?.('first-freeze')
     }
   },
   onTier1Mitigate({reason}){
@@ -1067,6 +1068,7 @@ function enter(){
   if(session.mode==='circuit')game.track.start(p)
   session.entered=true
   session.entering=true
+  ios120GraceSec=0;ios120BadSec=0;ios120GoodSec=0
   session.peakPlayers=Math.max(session.peakPlayers||1,activePilotCount(session.state))
   el('hud').hidden=false
   standings?.dispose()
@@ -1796,8 +1798,24 @@ function battle(dt,rawFrameMs=dt*1000){
   if(!cur.paused){
     const workerP95=(game.offscreenWorker&&game.workerP95Ms>0)?game.workerP95Ms:0
     const p95Now=workerP95||diagnostics.p95||0
-    if(autoFitProfile?.ios120==='adaptive'&&p95Now>22){
-      controls.iosPromotion?.suspend?.('p95-exceeded')
+    if(autoFitProfile?.ios120==='adaptive'&&!runtimeFallbackReason){
+      ios120GraceSec+=dt
+      if(ios120GraceSec>=5){
+        if(p95Now>28){
+          ios120BadSec+=dt
+          ios120GoodSec=0
+          if(ios120BadSec>=4)controls.iosPromotion?.suspend?.('p95-exceeded')
+        }else{
+          ios120BadSec=0
+          if(controls.iosPromotion?.isSuspended?.()&&controls.iosPromotion?.getSuspendReason?.()==='p95-exceeded'&&p95Now>0&&p95Now<=19){
+            ios120GoodSec+=dt
+            if(ios120GoodSec>=5){
+              ios120GoodSec=0
+              controls.iosPromotion?.resume?.()
+            }
+          }else ios120GoodSec=0
+        }
+      }
     }
     freezeWatchdog.recordFrame(rawFrameMs,{hidden:Boolean(document.hidden),paused:Boolean(cur.paused),isWebGPU:Boolean(game.isWebGPU),p95Ms:p95Now})
   }

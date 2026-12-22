@@ -168,7 +168,7 @@ export function dockFinish(texture) {
         base.mulAssign(TSL.float(0.57).add(grain.a.mul(0.49)).add(seam.mul(0.19)))
         polish.assign(TSL.float(0.51).sub(wet.mul(0.2))); alloy.assign(0.37)
       }).ElseIf(kind.equal(3), () => {
-        const lines = uGrain.sample(panel.mul(TSL.vec2(4.7, 0.35))).b
+        const lines = uGrain.sample(panel.mul(TSL.vec2(4.7, 0.35))).level(0).b
         base.mulAssign(TSL.float(0.33).add(lines.mul(0.43)).add(streak.mul(0.56)))
         base.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(0.39, 0.55, 0.36), tide))
         polish.assign(TSL.float(0.73).sub(tide.mul(0.31)).sub(wet.mul(0.15)))
@@ -198,7 +198,7 @@ export function dockFinish(texture) {
       base.mulAssign(TSL.float(0.67).add(grain.a.mul(0.22)).add(grain.b.mul(0.14)).add(streak.mul(0.1)))
       return DockOut(base, em, alloy, polish.add(grain.a.sub(0.5).mul(0.11)))
     })
-    const res = evalDock()
+    const res = evalDock().toVar()
     mat.colorNode = res.get('base')
     mat.emissiveNode = res.get('em')
     mat.metalnessNode = res.get('alloy')

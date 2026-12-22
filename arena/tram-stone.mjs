@@ -341,37 +341,35 @@ export function railwayStone(material) {
     const vP = TSL.positionGeometry.toVarying('vRwsPos');
     const vD = TSL.length(TSL.positionView).toVarying('vRwsDist');
     const vN = TSL.normalGeometry.toVarying('vRwsNrm');
-    const h12 = (p) => { const q = TSL.fract(p.xyx.mul(0.1031)).toVar(); q.addAssign(TSL.dot(q, q.yzx.add(33.33))); return TSL.fract(q.x.add(q.y).mul(q.z)); };
-    const h13 = (p) => { const q = TSL.fract(p.mul(0.1031)).toVar(); q.addAssign(TSL.dot(q, q.zyx.add(31.32))); return TSL.fract(q.x.add(q.y).mul(q.z)); };
-    const n2 = (p) => { const i = TSL.floor(p), f = TSL.fract(p), u = f.mul(f).mul(TSL.float(3).sub(f.mul(2))); return TSL.mix(TSL.mix(h12(i), h12(i.add(TSL.vec2(1, 0))), u.x), TSL.mix(h12(i.add(TSL.vec2(0, 1))), h12(i.add(TSL.vec2(1, 1))), u.x), u.y); };
-    const n3 = (p) => {
+    const h12 = TSL.Fn(([p]) => { const q = TSL.fract(p.xyx.mul(0.1031)).toVar(); q.addAssign(TSL.dot(q, q.yzx.add(33.33))); return TSL.fract(q.x.add(q.y).mul(q.z)); }).setLayout({ name: 'rwsH12', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+    const h13 = TSL.Fn(([p]) => { const q = TSL.fract(p.mul(0.1031)).toVar(); q.addAssign(TSL.dot(q, q.zyx.add(31.32))); return TSL.fract(q.x.add(q.y).mul(q.z)); }).setLayout({ name: 'rwsH13', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
+    const n2 = TSL.Fn(([p]) => { const i = TSL.floor(p), f = TSL.fract(p), u = f.mul(f).mul(TSL.float(3).sub(f.mul(2))); return TSL.mix(TSL.mix(h12(i), h12(i.add(TSL.vec2(1, 0))), u.x), TSL.mix(h12(i.add(TSL.vec2(0, 1))), h12(i.add(TSL.vec2(1, 1))), u.x), u.y); }).setLayout({ name: 'rwsN2', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+    const n3 = TSL.Fn(([p]) => {
       const i = TSL.floor(p), f = TSL.fract(p), u = f.mul(f).mul(TSL.float(3).sub(f.mul(2)));
       const a0 = TSL.mix(h13(i), h13(i.add(TSL.vec3(1, 0, 0))), u.x);
       const a1 = TSL.mix(h13(i.add(TSL.vec3(0, 1, 0))), h13(i.add(TSL.vec3(1, 1, 0))), u.x);
       const b0 = TSL.mix(h13(i.add(TSL.vec3(0, 0, 1))), h13(i.add(TSL.vec3(1, 0, 1))), u.x);
       const b1 = TSL.mix(h13(i.add(TSL.vec3(0, 1, 1))), h13(i.add(TSL.vec3(1, 1, 1))), u.x);
       return TSL.mix(TSL.mix(a0, a1, u.y), TSL.mix(b0, b1, u.y), u.z);
-    };
+    }).setLayout({ name: 'rwsN3', type: 'float', inputs: [{ name: 'p', type: 'vec3' }] });
     const lin = (c) => c.mul(c.mul(c.mul(0.305306011).add(0.682171111)).add(0.012522878));
-    const bandAA = (d, hw, fw) => { const f = TSL.max(fw, 1e-4); return TSL.clamp(TSL.min(d.add(f.mul(0.5)), hw).sub(TSL.max(d.sub(f.mul(0.5)), hw.negate())).div(f), 0, 1); };
+    const bandAA = TSL.Fn(([d, hw, fw]) => { const f = TSL.max(fw, 1e-4); return TSL.clamp(TSL.min(d.add(f.mul(0.5)), hw).sub(TSL.max(d.sub(f.mul(0.5)), hw.negate())).div(f), 0, 1); }).setLayout({ name: 'rwsBandAA', type: 'float', inputs: [{ name: 'd', type: 'float' }, { name: 'hw', type: 'float' }, { name: 'fw', type: 'float' }] });
     const pulseI = (t, a) => a.mul(TSL.floor(t)).add(TSL.min(TSL.fract(t), a));
-    const pulseAA = (u, a, fw) => { const f = TSL.max(fw, 1e-4), t = TSL.fract(u.add(a.mul(0.5))); return TSL.clamp(pulseI(t.add(f.mul(0.5)), a).sub(pulseI(t.sub(f.mul(0.5)), a)).div(f), 0, 1); };
+    const pulseAA = TSL.Fn(([u, a, fw]) => { const f = TSL.max(fw, 1e-4), t = TSL.fract(u.add(a.mul(0.5))); return TSL.clamp(pulseI(t.add(f.mul(0.5)), a).sub(pulseI(t.sub(f.mul(0.5)), a)).div(f), 0, 1); }).setLayout({ name: 'rwsPulseAA', type: 'float', inputs: [{ name: 'u', type: 'float' }, { name: 'a', type: 'float' }, { name: 'fw', type: 'float' }] });
     const rowY = (r) => r.mul(0.0945).add(h12(TSL.vec2(r, 7.13)).sub(0.5).mul(0.0194));
     const colX = (c, r) => c.mul(0.26).add(h12(TSL.vec2(c, r.mul(1.37).add(3.1))).sub(0.5).mul(0.06));
     const baseCol = material.colorNode || TSL.vertexColor().rgb;
-    material.colorNode = TSL.Fn(() => {
-      const col = TSL.vec3(baseCol).toVar();
-      const fwSPre = TSL.max(TSL.fwidth(vM.x), 1e-4).toVar();
-      const fwTPre = TSL.max(TSL.fwidth(vM.y), 1e-4).toVar();
+    const rwsEval = TSL.Fn(([inCol, mV, pV, dV, nV, fwS, fwT]) => {
+      const col = inCol.toVar();
       TSL.If(uFin.greaterThan(0.01), () => {
-        const s = vM.x, t = vM.y, cls = TSL.floor(vM.z.add(0.5));
-        const fwS = fwSPre, fwT = fwTPre, fwMax = TSL.max(fwS, fwT);
+        const s = mV.x, t = mV.y, cls = TSL.floor(mV.z.add(0.5));
+        const fwMax = TSL.max(fwS, fwT);
         const fin = TSL.clamp(uFin, 0, 1);
         const broad = TSL.smoothstep(0, 0.35, fin);
-        const near = TSL.float(1).sub(TSL.smoothstep(23, 35, vD)).mul(TSL.smoothstep(0.08, 0.55, fin));
-        const micro = TSL.float(1).sub(TSL.smoothstep(14, 30, vD)).mul(TSL.smoothstep(0.28, 0.85, fin));
-        const n = TSL.normalize(vN.add(TSL.vec3(0, 1e-6, 0)));
-        const wVar = n3(vP.mul(0.27).add(TSL.vec3(1.7, 3.1, 2.3)));
+        const near = TSL.float(1).sub(TSL.smoothstep(23, 35, dV)).mul(TSL.smoothstep(0.08, 0.55, fin));
+        const micro = TSL.float(1).sub(TSL.smoothstep(14, 30, dV)).mul(TSL.smoothstep(0.28, 0.85, fin));
+        const n = TSL.normalize(nV.add(TSL.vec3(0, 1e-6, 0)));
+        const wVar = n3(pV.mul(0.27).add(TSL.vec3(1.7, 3.1, 2.3)));
         const mossC = lin(TSL.vec3(0.18, 0.25, 0.13)), rustC = lin(TSL.vec3(0.27, 0.14, 0.08)), dirtC = lin(TSL.vec3(0.17, 0.16, 0.14));
         const stoneRef = 0.123, concRef = 0.197;
         TSL.If(cls.greaterThan(0.5), () => {
@@ -388,7 +386,7 @@ export function railwayStone(material) {
             col.mulAssign(TSL.mix(1.0, 0.68, wetS.mul(0.75).mul(broad)));
             col.mulAssign(TSL.mix(1.0, 0.52, toe.mul(broad)));
             col.assign(TSL.mix(col, dirtC.mul(stLum), sill.mul(0.26).mul(broad)));
-            TSL.If(vD.lessThan(35), () => {
+            TSL.If(dV.lessThan(35), () => {
               const r0 = TSL.floor(t.div(0.0945));
               const row = r0.add(TSL.step(rowY(r0.add(1)), t)).sub(TSL.step(t, rowY(r0)));
               const y0 = rowY(row), y1 = rowY(row.add(1)), rh = TSL.max(y1.sub(y0), 0.06);
@@ -424,7 +422,7 @@ export function railwayStone(material) {
             col.mulAssign(TSL.mix(1.0, 0.66, rCore.mul(0.65).mul(broad)));
             col.mulAssign(TSL.mix(1.0, 0.84, ctr.mul(0.55).mul(broad)));
             col.assign(TSL.mix(col, TSL.mix(dirtC, mossC, wVar.mul(0.42)).mul(cLum), edge.mul(0.42).mul(broad)));
-            TSL.If(vD.lessThan(35), () => {
+            TSL.If(dV.lessThan(35), () => {
               const panU = s.div(0.48), panI = TSL.floor(panU);
               const pVis = near.mul(TSL.float(1).sub(TSL.smoothstep(0.18, 0.6, fwS.div(0.48))));
               const pSeam = pulseAA(panU, TSL.float(0.0065 / 0.48), fwS.div(0.48));
@@ -449,7 +447,7 @@ export function railwayStone(material) {
               col.assign(TSL.mix(col, dirtC.mul(cLum).mul(0.38), covRim.mul(0.85)));
               col.mulAssign(TSL.float(1).add(n2(TSL.vec2(s, t).mul(46)).sub(0.5).mul(0.08).mul(micro.div(TSL.float(1).add(fwMax.mul(38))))));
             });
-            const can = TSL.smoothstep(0.22, 0.78, n2(vP.xz.mul(0.19).add(TSL.vec2(vP.y.mul(0.06), vP.y.mul(-0.05)))).mul(0.65).add(n2(vP.xz.mul(0.47).add(TSL.vec2(vP.y.mul(-0.11), vP.y.mul(0.09))).add(5.3)).mul(0.35)));
+            const can = TSL.smoothstep(0.22, 0.78, n2(pV.xz.mul(0.19).add(TSL.vec2(pV.y.mul(0.06), pV.y.mul(-0.05)))).mul(0.65).add(n2(pV.xz.mul(0.47).add(TSL.vec2(pV.y.mul(-0.11), pV.y.mul(0.09))).add(5.3)).mul(0.35)));
             col.mulAssign(TSL.mix(1.0, TSL.mix(0.78, 1.06, can), broad));
           }).ElseIf(cls.lessThan(3.5), () => {
             const fLum = TSL.clamp(TSL.dot(col, TSL.vec3(0.3, 0.59, 0.11)).div(concRef), 0.45, 1.65);
@@ -469,7 +467,7 @@ export function railwayStone(material) {
             col.assign(TSL.mix(col, dirtC.mul(fLum).mul(0.72), expD.mul(TSL.float(0.28).add(TSL.smoothstep(0, 1.2, t).mul(0.42))).mul(broad)));
             col.assign(TSL.mix(col, dirtC.mul(fLum).mul(0.36), expJ.mul(0.85).mul(broad)));
             col.mulAssign(TSL.mix(1.0, 0.60, fToe.mul(broad)));
-            TSL.If(vD.lessThan(35), () => {
+            TSL.If(dV.lessThan(35), () => {
               const lift = pulseAA(t.div(0.42), TSL.float(0.0045 / 0.42), fwT.div(0.42));
               const liftB = pulseAA(t.sub(0.0055).div(0.42), TSL.float(0.0038 / 0.42), fwT.div(0.42)).mul(TSL.float(1).sub(lift));
               const fVert = pulseAA(s.div(0.96), TSL.float(0.0045 / 0.96), fwS.div(0.96));
@@ -490,7 +488,7 @@ export function railwayStone(material) {
           }).Else(() => {
             const rLum = TSL.clamp(TSL.dot(col, TSL.vec3(0.3, 0.59, 0.11)).div(concRef), 0.55, 1.65);
             const rOff = TSL.abs(TSL.abs(t).sub(0.1594));
-            const view = TSL.normalize(TSL.cameraPosition.sub(vP).add(TSL.vec3(0, 1e-6, 0)));
+            const view = TSL.normalize(TSL.cameraPosition.sub(pV).add(TSL.vec3(0, 1e-6, 0)));
             const hVec = TSL.normalize(view.add(TSL.normalize(TSL.vec3(0.22, 0.94, 0.26))));
             const rustN = TSL.float(0.65).add(n2(TSL.vec2(s.mul(1.15), t.mul(26))).mul(0.35));
             const baseR = TSL.clamp(TSL.smoothstep(0.0045, 0.0145, rOff).add(TSL.float(1).sub(TSL.smoothstep(0.35, 0.85, TSL.abs(n.y))).mul(0.85)).mul(rustN), 0, 1);
@@ -498,7 +496,7 @@ export function railwayStone(material) {
             const edgeB = bandAA(rOff.sub(0.0038), TSL.float(0.0022), fwT);
             const steel = lin(TSL.vec3(0.50, 0.52, 0.54)).mul(rLum);
             col.assign(TSL.mix(col, steel, broad.mul(0.68)));
-            TSL.If(vD.lessThan(35), () => {
+            TSL.If(dV.lessThan(35), () => {
               const brushF = micro.div(TSL.float(1).add(fwT.mul(180)));
               const rub = n2(TSL.vec2(s.mul(1.6), t.mul(240))).sub(0.5).mul(0.22).mul(brushF);
               const weld = pulseAA(s.div(3.84), TSL.float(0.012 / 3.84), fwS.div(3.84)).mul(near);
@@ -507,13 +505,20 @@ export function railwayStone(material) {
             const spec = TSL.pow(TSL.max(TSL.dot(n, hVec), 0), 14).mul(0.72).add(TSL.pow(TSL.float(1).sub(TSL.abs(TSL.dot(n, view))), 2.4).mul(0.55));
             col.addAssign(lin(TSL.vec3(0.54, 0.56, 0.59)).mul(TSL.clamp(spec.mul(TSL.float(0.45).add(TSL.max(crown, edgeB).mul(0.55))).mul(TSL.float(1).sub(baseR.mul(0.85))), 0, 1)).mul(0.62).mul(broad));
             col.assign(TSL.mix(col, rustC.mul(rLum).mul(0.68), baseR.mul(0.82).mul(broad)));
-            const can4 = TSL.smoothstep(0.22, 0.78, n2(vP.xz.mul(0.19).add(TSL.vec2(vP.y.mul(0.06), vP.y.mul(-0.05)))));
+            const can4 = TSL.smoothstep(0.22, 0.78, n2(pV.xz.mul(0.19).add(TSL.vec2(pV.y.mul(0.06), pV.y.mul(-0.05)))));
             col.mulAssign(TSL.mix(1.0, TSL.mix(0.86, 1.04, can4), broad));
           });
         });
       });
       return TSL.max(col, TSL.vec3(0));
-    })();
+    }).setLayout({
+      name: 'rwsEval', type: 'vec3',
+      inputs: [
+        { name: 'inCol', type: 'vec3' }, { name: 'mV', type: 'vec3' }, { name: 'pV', type: 'vec3' },
+        { name: 'dV', type: 'float' }, { name: 'nV', type: 'vec3' }, { name: 'fwS', type: 'float' }, { name: 'fwT', type: 'float' }
+      ]
+    });
+    material.colorNode = rwsEval(TSL.vec3(baseCol), vM, vP, vD, vN, TSL.max(TSL.fwidth(vM.x), 1e-4), TSL.max(TSL.fwidth(vM.y), 1e-4));
     material.userData.uniforms = { ...(material.userData.uniforms || {}), uTrackFinish };
     material.needsUpdate = true;
     return uTrackFinish;

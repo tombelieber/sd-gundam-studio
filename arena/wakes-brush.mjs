@@ -463,23 +463,25 @@ function makeWakeNodeMaterial(rt, uniforms, sea) {
       return cameraProjectionMatrix.mul(vec4(cornerView, 1.0))
     })()
     const out = Fn(() => {
+      const qPre = vShape.xy.mul(5.0).add(vShape.w.mul(421.0))
+      const fwQy = fwidth(qPre.y.add(sin(qPre.x.mul(1.15)).mul(0.31))).toVar()
       const r = dot(vShape.xy, vShape.xy)
       If(r.greaterThan(1.0), () => { Discard() })
       const alpha = float(1.0).sub(smoothstep(0.06, 1.0, r)).toVar()
       If(vShape.z.greaterThan(1.5), () => {
-        const q = vShape.xy.mul(5.0).add(vShape.w.mul(421.0)).toVar()
+        const q = qPre.toVar()
         q.addAssign(sin(q.yx.mul(1.15)).mul(0.31))
         const cell = floor(q)
         const s = fract(cell.xyx.mul(vec3(0.1031, 0.11369, 0.13787))).toVar()
         s.addAssign(dot(s, s.yzx.add(19.19)))
         s.assign(fract(s.xxy.add(s.yzz).mul(s.zyx)))
         const delta = fract(q).sub(vec2(0.05).add(s.xy.mul(0.9)))
-        const aa = min(0.34, fwidth(q.y).mul(0.5))
+        const aa = min(0.34, fwQy.mul(0.5))
         const radius = float(0.011).add(s.z.mul(s.z).mul(0.21))
         alpha.mulAssign(smoothstep(0.25, 0.7, s.z).mul(float(1.0).sub(smoothstep(radius.sub(aa), radius.add(aa).add(0.03), length(delta)))))
       }).ElseIf(vShape.z.greaterThan(0.5), () => {
         const p = vShape.xy.mul(0.14).add(vShape.w)
-        const f = grain.sample(p).r.add(grain.sample(p.mul(3.0).add(clock.mul(0.04))).r.mul(0.33))
+        const f = grain.sample(p).level(0).r.add(grain.sample(p.mul(3.0).add(clock.mul(0.04))).level(0).r.mul(0.33))
         alpha.mulAssign(smoothstep(0.3, 1.0, f.sub(r.mul(0.25))))
       })
       const crossHN = vHeightAtSheet.mul(vEdgeControls.x)
@@ -490,7 +492,7 @@ function makeWakeNodeMaterial(rt, uniforms, sea) {
       alpha.mulAssign(crossFloor.mul(crossAntiBox))
       const gain = vShape.z.equal(1.0).select(1.0, 1.67)
       return vec4(whitewater.mul(gain), alpha.mul(vPower))
-    })()
+    })().toVar()
     material.colorNode = out.rgb
     material.opacityNode = out.a
   }

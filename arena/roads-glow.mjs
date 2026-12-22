@@ -164,7 +164,7 @@ export function streetGlow(group,lighting,lamps,signals,stops=0) {
       const eScale = TSL.float(0).toVar(), shade = TSL.float(0).toVar()
       TSL.If(vShape.x.greaterThan(3.5), () => {
         const drift = uTime.mul(TSL.float(0.75).add(vShape.y.mul(0.46)))
-        const gr = TSL.select(uPaved.greaterThan(0.5), uGrain.sample(TSL.vec2(vSt.x.mul(0.18), vSt.y.mul(0.83).sub(drift)).add(vWorld.mul(0.318))).g, TSL.float(0.218))
+        const gr = TSL.select(uPaved.greaterThan(0.5), uGrain.sample(TSL.vec2(vSt.x.mul(0.18), vSt.y.mul(0.83).sub(drift)).add(vWorld.mul(0.318))).level(0).g, TSL.float(0.218))
         const fog = TSL.exp(vSt.x.mul(vSt.x).mul(-3.1)).mul(TSL.smoothstep(0, 0.17, vSt.y)).mul(TSL.float(1).sub(TSL.smoothstep(0.18, 0.97, vSt.y)))
         eScale.assign(fog.mul(TSL.clamp(TSL.float(0.187).add(gr.sub(0.22).mul(0.84)), 0.04, 0.38)))
         shade.assign(eScale.mul(vEnergy.w).mul(0.54))
@@ -181,7 +181,7 @@ export function streetGlow(group,lighting,lamps,signals,stops=0) {
           .add(TSL.float(1).sub(TSL.smoothstep(0.014, 0.143, r)).mul(0.86))
           .add(TSL.exp(TSL.abs(vSt.y).mul(-40)).mul(TSL.max(0, TSL.float(1).sub(TSL.abs(vSt.x)))).mul(TSL.float(0.062).add(vShape.w.mul(0.13)))))
       }).Else(() => {
-        const gr = TSL.select(uPaved.greaterThan(0.5).and(uQual.greaterThan(1.5)), TSL.vec2(uGrain.sample(vWorld.mul(0.89)).g, uGrain.sample(vWorld.mul(0.18)).g).sub(0.235), TSL.vec2(0))
+        const gr = TSL.select(uPaved.greaterThan(0.5).and(uQual.greaterThan(1.5)), TSL.vec2(uGrain.sample(vWorld.mul(0.89)).level(0).g, uGrain.sample(vWorld.mul(0.18)).level(0).g).sub(0.235), TSL.vec2(0))
         const damp = TSL.smoothstep(0.47, 0.94, uWet)
         TSL.If(vShape.x.lessThan(1.5), () => {
           const v = vSt.y, x = TSL.abs(vSt.x.add(gr.x.mul(0.14))), rear = vShape.z
