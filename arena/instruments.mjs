@@ -77,7 +77,7 @@ export function plate(g,x,y,w,h,c,k=5){
   g.fill()
 }
 export function fontStyle(n,heavy=false){
-  return (heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", sans-serif'
+  return (heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", "Hiragino Sans", "Apple SD Gothic Neo", "Thonburi", sans-serif'
 }
 export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
   g.textAlign=align
@@ -235,10 +235,12 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   const tr=(en,zhText)=>translate(en,zhText,code)
   const later=age>=6.5
   const view=opts.cockpit?tr('3P View','切第三身'):tr('1P Cockpit','第一身')
+  const shieldTip=code==='en'?'Shield':tr('SHIELD','光束盾')
   const row=later?
-    [['Q',tr('Ult','全彈')],['R',tr('Bank','換裝')],['E',tr('Guard','舉盾擋')],['F',tr('Shield','光束盾')],['C',tr('Comm','動作輪')]]:
+    [['Q',tr('Ult','全彈')],['R',tr('Bank','換裝')],['E',tr('Guard','舉盾擋')],['F',shieldTip],['C',tr('Comm','動作輪')]]:
     [['SHIFT',tr('Boost','推進')],['SPACE',tr('Up','上升')],['CTRL',tr('Down','下降')],['V',view]]
-  const rmbLabel=opts.weapon===5?tr('Scope','狙擊鏡'):tr('Lock','鎖定')
+  const lockTip=code==='en'?'Lock':tr('LOCK','鎖定')
+  const rmbLabel=opts.weapon===5?tr('Scope','狙擊鏡'):lockTip
   const row2=later?
     [['ENTER',tr('Chat','對話')],['M',tr('Map','雷達圖')],['B',tr('Lens','切鏡')],...(flight?[['H',tr('Hide HUD','隱藏介面')]]:[['T',tr('Ping','標記')]])]:
     [['WASD',tr('Move','移動')],...(flight?[['C',tr('Comm','動作')],['M',tr('Map','地圖')]]:
