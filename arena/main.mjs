@@ -5,6 +5,7 @@ import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
 import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
 import {airspace} from './airspace.mjs'
+import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
 import {prewarmStaticProps} from './static-props.mjs'
@@ -54,7 +55,7 @@ const paths=JSON.parse(el('paths').textContent)
 const settings=preferences()
 const opts=settings.value
 const sound=audio()
-const view=el('space')
+let view=el('space')
 const hudCanvas=el('hud')
 const mapZoom=createMapZoom()
 const instruments=hud(hudCanvas,mapZoom)
@@ -1388,6 +1389,7 @@ document.addEventListener('visibilitychange',()=>{
     profiler.startSession(modeCodeOf(session),game?.q??2)
   }
   profiler.resetGap()
+  game?.setHidden?.(document.hidden)
   session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
   if(document.hidden)pause()
   last=0
@@ -1776,7 +1778,22 @@ async function init(){
   if(bar){bar.hidden=false;bar.value=20}
   bootStage='renderer'
   const lowGpu=isLowGpuSession()
-  game=await airspace(view,paths,p=>{if(bar)bar.value=p*100},profiler,stage=>{bootStage=stage},{lowGpu,maxTargetHz:fpsCapHz()})
+  const coarseMobile=matchMedia('(pointer: coarse)').matches
+  const workerEligible=await canUseRenderWorker(view,{lowGpu,coarseMobile,search:location.search,paths})
+  const progressFn=p=>{if(bar)bar.value=p*100}
+  const stageFn=stage=>{bootStage=stage}
+  const bootOpts={lowGpu,maxTargetHz:fpsCapHz(),search:location.search,coarseMobile,pilotTouch:document.documentElement.classList.contains('pilot-touch')}
+  if(workerEligible){
+    try{
+      game=await createRenderWorkerGame(view,paths,progressFn,profiler,stageFn,bootOpts)
+    }catch(workerErr){
+      console.warn('Render worker unavailable, falling back to main thread',workerErr)
+      if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
+      game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
+    }
+  }else{
+    game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
+  }
   perfBudget=createPerfBudget({
     renderer:game.renderer,
     coarseMobile:matchMedia('(pointer: coarse)').matches,

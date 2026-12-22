@@ -302,7 +302,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     set(resolveQuality(k,{degraded:constrainedGpu}))
   }
   function budget(dt,rawMs=dt*1000){
-    const hidden=document.hidden
+    const hidden=!!globalThis.document?.hidden
     const nextQ=stepQualityBudget(budgetState,dt,hidden)
     if(nextQ!==q){set(nextQ);return}
     if(mode==='auto'&&drs.sample(rawMs,hidden))applyBufferSize(false)
@@ -683,12 +683,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     arenaBackend.dispose?.()
     renderer.renderLists?.dispose?.()
   }
+  const WASM_CALLS_KEY=Symbol.for('sdg.arena.wasmCalls')
   const engineInfo={
     get backend(){return backend},
     get isWebGPU(){return isWebGPU},
     get offscreenWorker(){return !!options?.offscreenWorker},
     get gpuHud(){return !!optics.gpuHud},
     get wasmSimd(){return isWasmSimdActive()},
+    get wasmCalls(){return globalThis[WASM_CALLS_KEY]||0},
     get ktx2Supported(){return !!ktx2Manager?.isSupported},
     get ktx2Count(){return ktx2Count},
     get vramMb(){return totalTextureVramMb()},

@@ -2,6 +2,11 @@ import {blocked} from './map.mjs'
 import {relayAt} from './relay.mjs'
 import {displace, move} from './sim-flight.mjs'
 import {tick as matchTick, flightTick} from './network-wire.mjs'
+import {INTERP_LINEAR, STATE_FLAG_SKIP, createStateSlab, isWasmSimdActive} from './wasm-accel.mjs'
+
+const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
+const SIMD_INTERP_THRESHOLD = 4
+const bumpWasmCalls = () => { globalThis[WASM_CALLS_KEY] = (globalThis[WASM_CALLS_KEY] || 0) + 1 }
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 const mix = (a, b, k) => a + (b - a) * k
@@ -217,6 +222,15 @@ export function smoother() {
   const extrapEnd = {x: 0, y: 0, z: 0}
   const extrapOrigin = {x: 0, y: 0, z: 0}
   const MAX_EXTRAP_SEC = 0.12
+  let stateSlab = null
+  const simdIdx = []
+  function ensureStateSlab(minCount) {
+    if (!isWasmSimdActive()) return null
+    if (!stateSlab || stateSlab.backend !== 'wasm-simd' || stateSlab.capacity < minCount) {
+      stateSlab = createStateSlab(Math.max(minCount, 64))
+    }
+    return stateSlab
+  }
   // Only draw a path between actual poses. A corner, thin wall or a
   // freshly opened barrier can split a segment even when its ends fit.
   function clearSegment(a, b, damageChunks, airspace) {
@@ -338,6 +352,8 @@ export function smoother() {
     if (spawnAny) { spawnHas.fill(0); spawnAny = false }
     extraSpawns?.clear()
     const maxJump = latest.shared ? 16 : 6
+    const maxJumpSq = maxJump * maxJump
+    const slab = latest.players.length >= SIMD_INTERP_THRESHOLD ? ensureStateSlab(latest.players.length) : null
     const players = latest.players.map((p, i) => {
       if (p.vacant || p.distant) return p
       if (p.id !== id) {
@@ -362,6 +378,20 @@ export function smoother() {
         let fraction = k
         if (seated && k > 0 && k < 1 && distance(from, to) > .001 &&
             !clearSegment(from, to, a.damageChunks, a.airspace)) fraction = 1
+        if (slab) {
+          simdIdx.push(i)
+          const slot = simdIdx.length - 1
+          const skip = replaced(from, p) || replaced(to, p)
+          slab.a.x[slot] = from.x; slab.a.y[slot] = from.y; slab.a.z[slot] = from.z
+          slab.a.vx[slot] = from.vx || 0; slab.a.vy[slot] = from.vy || 0; slab.a.vz[slot] = from.vz || 0
+          slab.a.yaw[slot] = from.yaw; slab.a.pitch[slot] = from.pitch
+          slab.b.x[slot] = to.x; slab.b.y[slot] = to.y; slab.b.z[slot] = to.z
+          slab.b.vx[slot] = to.vx || 0; slab.b.vy[slot] = to.vy || 0; slab.b.vz[slot] = to.vz || 0
+          slab.b.yaw[slot] = to.yaw; slab.b.pitch[slot] = to.pitch
+          slab.frac[slot] = fraction
+          slab.flags[slot] = skip ? STATE_FLAG_SKIP : 0
+          return p
+        }
         return remote(p, from, to, fraction, maxJump)
       }
       if (hasHeading && p.hp) {
@@ -369,6 +399,27 @@ export function smoother() {
       }
       return predict(latest, p, input, dt, age > .3 || dt > .16)
     })
+    if (slab && simdIdx.length > 0) {
+      const count = simdIdx.length
+      if (count >= SIMD_INTERP_THRESHOLD) {
+        slab.interpolate(count, maxJumpSq, Math.max(b.time - a.time, 1 / 60), INTERP_LINEAR)
+        bumpWasmCalls()
+        const out = slab.out
+        const outFlags = slab.outFlags
+        for (let s = 0; s < count; s++) {
+          if (outFlags[s]) continue
+          const pi = simdIdx[s]
+          const p = players[pi]
+          players[pi] = {...p, x: out.x[s], y: out.y[s], z: out.z[s], yaw: out.yaw[s], pitch: out.pitch[s]}
+        }
+      } else {
+        for (let s = 0; s < count; s++) {
+          const pi = simdIdx[s]
+          players[pi] = remote(players[pi], a.players[pi], b.players[pi], slab.frac[s], maxJump)
+        }
+      }
+      simdIdx.length = 0
+    }
     const view = {...latest, players, events: []}
     if (age > .3 && view.shotMs != null) view.shotMs = null
     return view

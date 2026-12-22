@@ -1,0 +1,536 @@
+// Dedicated OffscreenCanvas WebGPU Render Worker entry.
+// Zero COOP/COEP headers, zero SharedArrayBuffer — uses exclusively Transferable ArrayBuffers.
+import {
+  MSG,
+  TELEMETRY_FLOATS,
+  packTelemetry,
+  unpackFrameSnapshot,
+  unpackLookDelta,
+} from './render-worker-protocol.mjs'
+
+const noop = () => {}
+
+const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
+
+function createClassList(hasTouchGetter) {
+  const set = new Set()
+  return {
+    contains(name) {
+      if (name === 'pilot-touch') return !!hasTouchGetter()
+      return set.has(name)
+    },
+    add(...names) { for (const n of names) set.add(n) },
+    remove(...names) { for (const n of names) set.delete(n) },
+    toggle(name, force) {
+      const has = force !== undefined ? !!force : !set.has(name)
+      if (has) set.add(name)
+      else set.delete(name)
+      return has
+    },
+  }
+}
+
+function patchOffscreenStyle(canvas) {
+  if (!canvas) return canvas
+  if (!canvas.style) {
+    try {
+      canvas.style = { width: '', height: '', cssText: '', display: '', pointerEvents: '' }
+    } catch {
+      try {
+        Object.defineProperty(canvas, 'style', {
+          value: { width: '', height: '', cssText: '', display: '', pointerEvents: '' },
+          configurable: true,
+          writable: true,
+        })
+      } catch {}
+    }
+  }
+  if (typeof canvas.setAttribute !== 'function') {
+    try { canvas.setAttribute = noop } catch {}
+  }
+  if (typeof canvas.getAttribute !== 'function') {
+    try { canvas.getAttribute = () => null } catch {}
+  }
+  if (typeof canvas.addEventListener !== 'function') {
+    try { canvas.addEventListener = noop } catch {}
+  }
+  if (typeof canvas.removeEventListener !== 'function') {
+    try { canvas.removeEventListener = noop } catch {}
+  }
+  return canvas
+}
+
+/**
+ * Attach DOM-like layout properties expected by Three.js WebGPURenderer / lenses
+ * onto a transferred OffscreenCanvas without clobbering native EventTarget methods.
+ */
+export function ensureCanvasShims(canvas, getSize) {
+  if (!canvas) return canvas
+  patchOffscreenStyle(canvas)
+  const size = () => {
+    const s = getSize()
+    return { w: Math.max(1, s.w | 0), h: Math.max(1, s.h | 0) }
+  }
+  try {
+    Object.defineProperty(canvas, 'clientWidth', { get: () => size().w, configurable: true })
+    Object.defineProperty(canvas, 'clientHeight', { get: () => size().h, configurable: true })
+  } catch {}
+  try {
+    canvas.getBoundingClientRect = () => {
+      const { w, h } = size()
+      return { x: 0, y: 0, left: 0, top: 0, right: w, bottom: h, width: w, height: h, toJSON() { return this } }
+    }
+  } catch {}
+  return canvas
+}
+
+/**
+ * Install minimal Worker global shims BEFORE dynamically importing `airspace.mjs`.
+ * Exported so unit tests can verify shim behavior in Node without a real browser Worker.
+ */
+export function installWorkerShims(target = globalThis, opts = {}) {
+  const state = {
+    width: Math.max(1, opts.width | 0 || 1280),
+    height: Math.max(1, opts.height | 0 || 720),
+    dpr: Number.isFinite(opts.dpr) && opts.dpr > 0 ? opts.dpr : 1,
+    coarseMobile: Boolean(opts.coarseMobile),
+    pilotTouch: Boolean(opts.pilotTouch ?? opts.coarseMobile),
+    reducedMotion: Boolean(opts.reducedMotion),
+    hidden: Boolean(opts.hidden),
+    search: typeof opts.search === 'string' ? opts.search : '',
+  }
+
+  const defineProp = (key, descriptor) => {
+    try {
+      Object.defineProperty(target, key, { configurable: true, ...descriptor })
+    } catch {
+      try { target[key] = descriptor.value } catch {}
+    }
+  }
+
+  defineProp('innerWidth', { get: () => state.width, set: v => { state.width = Math.max(1, Number(v) || 1) } })
+  defineProp('innerHeight', { get: () => state.height, set: v => { state.height = Math.max(1, Number(v) || 1) } })
+  defineProp('devicePixelRatio', { get: () => state.dpr, set: v => { state.dpr = Math.max(0.5, Number(v) || 1) } })
+
+  defineProp('matchMedia', {
+    value: query => {
+      const q = String(query || '')
+      const matches =
+        /pointer\s*:\s*coarse/i.test(q) ? state.coarseMobile :
+        /prefers-reduced-motion\s*:\s*reduce/i.test(q) ? state.reducedMotion :
+        false
+      return {
+        matches,
+        media: q,
+        onchange: null,
+        addEventListener: noop,
+        removeEventListener: noop,
+        addListener: noop,
+        removeListener: noop,
+        dispatchEvent: () => false,
+      }
+    },
+    writable: true,
+  })
+
+  const createCanvas = opts.createCanvas || (() => {
+    if (typeof target.OffscreenCanvas === 'function') {
+      return patchOffscreenStyle(new target.OffscreenCanvas(300, 150))
+    }
+    return patchOffscreenStyle({
+      width: 300,
+      height: 150,
+      getContext: () => null,
+    })
+  })
+
+  const classList = createClassList(() => state.pilotTouch)
+  const doc = {
+    get hidden() { return state.hidden },
+    get visibilityState() { return state.hidden ? 'hidden' : 'visible' },
+    documentElement: {
+      classList,
+      style: {},
+      dataset: {},
+      lang: 'en',
+    },
+    body: null,
+    fonts: null,
+    createElement(tag) {
+      if (String(tag).toLowerCase() === 'canvas') return createCanvas()
+      return { style: {}, classList: createClassList(() => false), setAttribute: noop, getAttribute: () => null, addEventListener: noop, removeEventListener: noop }
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener: noop,
+    removeEventListener: noop,
+  }
+  defineProp('document', { value: doc, writable: true })
+
+  // Keep globalThis.location.search readable by renderer-backend.mjs without mutating read-only WorkerLocation.
+  if (state.search && !target.location?.search) {
+    try {
+      defineProp('location', { value: { search: state.search, href: '', origin: '', pathname: '/play' }, writable: true })
+    } catch {}
+  }
+
+  return {
+    state,
+    updateSize(width, height, dpr) {
+      if (Number.isFinite(width) && width > 0) state.width = Math.max(1, Math.round(width))
+      if (Number.isFinite(height) && height > 0) state.height = Math.max(1, Math.round(height))
+      if (Number.isFinite(dpr) && dpr > 0) state.dpr = dpr
+    },
+    setHidden(hidden) { state.hidden = Boolean(hidden) },
+    setPilotTouch(touch) { state.pilotTouch = Boolean(touch) },
+    setCoarseMobile(coarse) { state.coarseMobile = Boolean(coarse) },
+  }
+}
+
+function startWorkerRuntime(scope) {
+  let shims = null
+  let canvas = null
+  let game = null
+  let rafId = 0
+  let disposed = false
+  let pendingFrame = false
+  let frameSeq = 0
+  let lastWeather = null
+  let lastRenderMs = 0
+  let lastTelemetryAt = 0
+  let lookPort = null
+  let pendingLookDx = 0
+  let pendingLookDy = 0
+  let pendingLookCount = 0
+  let pendingEvents = []
+  let damageChunks = []
+  let activeAirspace = null
+  let frameTarget = null
+  let hasFrame = false
+  let freeAirspaceFn = null
+  let telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
+  const lookScratch = { dx: 0, dy: 0, t: 0 }
+  let telemetryTick = 0
+
+  const post = (msg, transfer) => {
+    try {
+      if (transfer?.length) scope.postMessage(msg, transfer)
+      else scope.postMessage(msg)
+    } catch {}
+  }
+
+  function bindLookPort(port) {
+    if (lookPort && lookPort !== port) {
+      try { lookPort.onmessage = null; lookPort.close?.() } catch {}
+    }
+    lookPort = port || null
+    if (!lookPort) return
+    lookPort.onmessage = ev => {
+      const data = ev.data
+      if (!data) return
+      if (data instanceof ArrayBuffer || data instanceof Float32Array) {
+        unpackLookDelta(data, lookScratch)
+        pendingLookDx += lookScratch.dx
+        pendingLookDy += lookScratch.dy
+        pendingLookCount++
+      } else if (data.type === 'look' || data.type === MSG.LOOK_DELTA) {
+        pendingLookDx += Number(data.dx) || 0
+        pendingLookDy += Number(data.dy) || 0
+        pendingLookCount++
+      }
+    }
+    try { lookPort.start?.() } catch {}
+  }
+
+  function sendTelemetry() {
+    if (!game) return
+    // Reallocate only if previous buffer was transferred (always true for postMessage transfer).
+    const buf = telemetryScratch.byteLength >= TELEMETRY_FLOATS * 4
+      ? telemetryScratch
+      : new Float32Array(TELEMETRY_FLOATS)
+    const info = game.renderer?.info
+    const eng = game.engineInfo
+    packTelemetry({
+      camera: game.camera,
+      clock: game.clock,
+      q: game.q,
+      pendingUploads: game.pendingUploads?.() ?? 0,
+      cockpit: game.cockpit,
+      console: game.console,
+      showcasing: game.showcasing,
+      scope: game.scope,
+      drsScale: game.drsScale,
+      drsTargetHz: game.drsTargetHz,
+      drsMaxTargetHz: game.drsMaxTargetHz,
+      trackActive: game.track?.active,
+      trackIndex: game.track?.index,
+      trackFinish: game.track?.finish,
+      renderMs: lastRenderMs,
+      calls: info?.render?.calls ?? 0,
+      triangles: info?.render?.triangles ?? 0,
+      programs: info?.programs?.length ?? 0,
+      textures: info?.memory?.textures ?? 0,
+      geometries: info?.memory?.geometries ?? 0,
+      wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
+      ktx2Count: eng?.ktx2Count ?? 0,
+      vramMb: eng?.vramMb ?? 0,
+      weather: lastWeather,
+      seq: frameSeq,
+    }, buf)
+    // Detach ownership via Transferable; allocate a fresh tiny 288B slab next frame if detached.
+    const meta = (++telemetryTick % 15 === 1 || telemetryTick <= 2)
+      ? {
+          backend: eng?.backend || game.backend || 'webgl2',
+          isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
+          offscreenWorker: true,
+          gpuHud: Boolean(eng?.gpuHud),
+          wasmSimd: Boolean(eng?.wasmSimd),
+          wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
+          ktx2Supported: Boolean(eng?.ktx2Supported),
+          ktx2Count: eng?.ktx2Count ?? 0,
+          vramMb: eng?.vramMb ?? 0,
+          vram: eng?.vram ?? null,
+          computeActive: Boolean(eng?.computeActive),
+          computeCapacity: eng?.computeCapacity ?? 0,
+          ios120Active: Boolean(eng?.ios120Active),
+        }
+      : null
+    post({ type: MSG.TELEMETRY, buf, meta }, [buf.buffer])
+    telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
+    lastTelemetryAt = performance.now()
+  }
+
+  function renderTick() {
+    if (disposed) return
+    rafId = scope.requestAnimationFrame(renderTick)
+    if (!game || !hasFrame || shims?.state.hidden) return
+    if (!pendingFrame && performance.now() - lastTelemetryAt > 500) {
+      sendTelemetry()
+    }
+    if (!pendingFrame) return
+    pendingFrame = false
+
+    // ── STEP 3 INTEGRATION HOOK: ios-120hz & gpu-hud ─────────────────────────────
+    // 1. ios-120hz: Drain pendingLookDx / pendingLookDy (fed directly over lookPort
+    //    MessagePort with zero Main-Thread hops) into Worker camera/look state here.
+    // 2. gpu-hud: Pass HUD state to `game.optics.setGlassRegions(...)` / `gpu-hud`
+    //    inside this Worker right around `game.draw(...)` for zero-hop 120Hz glass HUD.
+    // ─────────────────────────────────────────────────────────────────────────────
+    if (pendingLookCount > 0) {
+      // Consumed cleanly once Step 3 binds Worker-owned look yaw/pitch.
+      pendingLookDx = 0
+      pendingLookDy = 0
+      pendingLookCount = 0
+    }
+
+    const f = frameTarget
+    const events = pendingEvents.length ? pendingEvents.splice(0) : []
+    f.state.events = events
+    f.state.damageChunks = damageChunks
+    f.state.airspace = f.state.shared ? (activeAirspace ??= freeAirspaceFn?.() ?? null) : null
+    if (game.angles) {
+      game.angles.yaw = f.angles.yaw
+      game.angles.zoom = f.angles.zoom
+    }
+    const me = f.state.players[f.actorId] || f.state.players[0]
+    if (!me) return
+    const inp = f.hasInput ? f.input : null
+    const camOverride = f.freeCam ? f.cameraOverride : undefined
+    const t0 = performance.now()
+    const beforeTrack = game.track?.index ?? 0
+    lastWeather = game.draw(
+      f.state, me, events, inp, f.dt, f.menu, f.settings, null,
+      f.passiveShield, f.rawFrameMs, camOverride
+    )
+    lastRenderMs = performance.now() - t0
+    frameSeq = f.seq
+    const afterTrack = game.track?.index ?? 0
+    if (game.track?.active && afterTrack > beforeTrack) {
+      post({ type: MSG.AUDIO, events: [{ type: 'gate', index: afterTrack, finish: !!game.track.finish }] })
+    }
+    sendTelemetry()
+  }
+
+  async function handleInit(msg) {
+    try {
+      canvas = msg.canvas
+      shims = installWorkerShims(globalThis, {
+        width: msg.width,
+        height: msg.height,
+        dpr: msg.dpr,
+        coarseMobile: msg.coarseMobile,
+        pilotTouch: msg.pilotTouch,
+        search: msg.search,
+        hidden: msg.hidden,
+      })
+      ensureCanvasShims(canvas, () => ({ w: shims.state.width, h: shims.state.height }))
+      if (msg.lookPort) bindLookPort(msg.lookPort)
+
+      const [{ airspace }, { freeAirspace }] = await Promise.all([
+        import('./airspace.mjs'),
+        import('./free-airspace.mjs'),
+      ])
+      freeAirspaceFn = freeAirspace
+
+      game = await airspace(
+        canvas,
+        msg.paths,
+        p => post({ type: MSG.PROGRESS, p }),
+        null,
+        stage => post({ type: MSG.STAGE, stage }),
+        {
+          lowGpu: Boolean(msg.lowGpu),
+          maxTargetHz: msg.maxTargetHz || 240,
+          search: msg.search || '',
+          offscreenWorker: true,
+        }
+      )
+
+      const eng = game.engineInfo
+      post({
+        type: MSG.READY,
+        meta: {
+          backend: eng?.backend || game.backend || 'webgl2',
+          isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
+          offscreenWorker: true,
+          gpuHud: Boolean(eng?.gpuHud),
+          wasmSimd: Boolean(eng?.wasmSimd),
+          wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
+          ktx2Supported: Boolean(eng?.ktx2Supported),
+          ktx2Count: eng?.ktx2Count ?? 0,
+          vramMb: eng?.vramMb ?? 0,
+          vram: eng?.vram ?? null,
+          computeActive: Boolean(eng?.computeActive),
+          computeCapacity: eng?.computeCapacity ?? 0,
+          ios120Active: Boolean(eng?.ios120Active),
+        },
+        q: game.q,
+      })
+      sendTelemetry()
+      rafId = scope.requestAnimationFrame(renderTick)
+    } catch (err) {
+      post({
+        type: MSG.ERROR,
+        code: err?.code || 'WORKER_BOOT_FAILED',
+        message: err?.message || String(err),
+        stack: err?.stack || '',
+      })
+    }
+  }
+
+  function handleAction(msg) {
+    if (!game) return
+    switch (msg.action) {
+      case 'visibility':
+        shims?.setHidden(msg.hidden)
+        break
+      case 'pilotTouch':
+        shims?.setPilotTouch(msg.value)
+        break
+      case 'toggle':
+        game.toggle?.()
+        sendTelemetry()
+        break
+      case 'toggleConsole':
+        game.toggleConsole?.()
+        sendTelemetry()
+        break
+      case 'cycle':
+        game.cycle?.()
+        sendTelemetry()
+        break
+      case 'stepScopeZoom':
+        game.stepScopeZoom?.(msg.delta || 0)
+        break
+      case 'setScopeZoom':
+        game.setScopeZoom?.(msg.index || 0)
+        break
+      case 'cycleScopeZoom':
+        game.cycleScopeZoom?.()
+        break
+      case 'setMaxTargetHz':
+        game.setMaxTargetHz?.(msg.hz || 240)
+        break
+      case 'angles':
+        if (game.angles) {
+          if (Number.isFinite(msg.yaw)) game.angles.yaw = msg.yaw
+          if (Number.isFinite(msg.zoom)) game.angles.zoom = msg.zoom
+        }
+        break
+      case 'trackStart':
+        if (msg.pilot) game.track?.start?.(msg.pilot)
+        break
+      case 'trackStop':
+        game.track?.stop?.()
+        break
+      case 'noteEvent':
+        game.noteEvent?.(msg.code, msg.arg)
+        break
+      default:
+        break
+    }
+  }
+
+  scope.onmessage = ev => {
+    const msg = ev.data
+    if (!msg || typeof msg !== 'object') return
+    switch (msg.type) {
+      case MSG.INIT:
+        handleInit(msg)
+        break
+      case MSG.FRAME_CMD:
+        if (!msg.buf) return
+        frameTarget = unpackFrameSnapshot(msg.buf, frameTarget, msg.emotes || null)
+        if (Array.isArray(msg.events) && msg.events.length) {
+          for (let i = 0; i < msg.events.length; i++) pendingEvents.push(msg.events[i])
+          if (pendingEvents.length > 240) pendingEvents.splice(0, pendingEvents.length - 240)
+        }
+        if (msg.damageChunks) damageChunks = msg.damageChunks
+        shims?.setHidden(frameTarget.hidden)
+        shims?.setPilotTouch(frameTarget.touch)
+        hasFrame = true
+        pendingFrame = true
+        break
+      case MSG.RESIZE:
+        shims?.updateSize(msg.width, msg.height, msg.dpr)
+        game?.resize?.()
+        break
+      case MSG.QUALITY:
+        game?.quality?.(msg.mode)
+        sendTelemetry()
+        break
+      case MSG.RESET:
+        pendingEvents.length = 0
+        damageChunks = []
+        game?.reset?.()
+        sendTelemetry()
+        break
+      case MSG.PREPARE_FLIGHT:
+        Promise.resolve(msg.async ? game?.prepareFlightAsync?.() : game?.prepareFlight?.())
+          .finally(() => post({ type: MSG.PREPARE_FLIGHT_DONE, id: msg.id }))
+        break
+      case MSG.LOOK_PORT:
+        bindLookPort(ev.ports?.[0] || msg.port || null)
+        break
+      case MSG.ACTION:
+        handleAction(msg)
+        break
+      case MSG.DISPOSE:
+        disposed = true
+        if (rafId) scope.cancelAnimationFrame?.(rafId)
+        try { lookPort?.close?.() } catch {}
+        lookPort = null
+        try { game?.dispose?.() } catch {}
+        game = null
+        break
+      default:
+        break
+    }
+  }
+}
+
+// Auto-start ONLY inside a dedicated Web Worker global scope (never on import in Node unit tests).
+if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof self.postMessage === 'function') {
+  startWorkerRuntime(self)
+}

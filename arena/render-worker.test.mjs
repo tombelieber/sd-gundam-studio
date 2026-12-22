@@ -1,0 +1,466 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  MSG,
+  FRAME_HEADER_FLOATS,
+  PLAYER_STRIDE,
+  TELEMETRY_FLOATS,
+  packFrameSnapshot,
+  unpackFrameSnapshot,
+  packTelemetry,
+  unpackTelemetry,
+  packLookDelta,
+  unpackLookDelta,
+  encodeWeather,
+  decodeWeather,
+} from './render-worker-protocol.mjs'
+import { ensureCanvasShims, installWorkerShims } from './render-worker-entry.mjs'
+import {
+  canUseRenderWorker,
+  createRenderWorkerGame,
+  replaceTransferredCanvas,
+} from './render-worker-client.mjs'
+import { nearBuildings, nearBuildingsSimd, nearBuildingsBatch } from './skyline-collision.mjs'
+import { smoother } from './network-smoothing.mjs'
+import { initWasmAccel, resetWasmAccel } from './wasm-accel.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
+const wasmBytes = fs.readFileSync(path.join(__dirname, 'wasm', 'arena_simd.wasm'))
+
+test('protocol: frame snapshot pack/unpack roundtrips cleanly and reuses target object', () => {
+  const state = {
+    time: 42.5,
+    flight: true,
+    shared: true,
+    pvp: true,
+    relay: false,
+    clash: false,
+    winner: null,
+    players: [
+      {
+        id: 0, team: 0, role: 1,
+        x: 12.5, y: 34.25, z: -56.75,
+        vx: 1.5, vy: -0.5, vz: 3.25,
+        yaw: 1.2, pitch: -0.3,
+        hp: 380, maxHp: 450, shield: 120, sp: 75,
+        vacant: false, distant: false, dashing: true, bot: false,
+        invuln: 0, overdrive: 1, weapon: 5, passiveShield: 2, guard: 1, stow: true,
+        emote: 'wave',
+      },
+      {
+        id: 1, team: 1, role: 0,
+        x: -20, y: 15, z: 40,
+        vx: 0, vy: 0, vz: 0,
+        yaw: -0.5, pitch: 0.1,
+        hp: 450, maxHp: 450, shield: 0, sp: 100,
+        vacant: false, distant: false, dashing: false, bot: true,
+        invuln: 1, overdrive: 0, weapon: 2, passiveShield: 1, guard: 0, stow: false,
+        emote: null,
+      },
+    ],
+  }
+  const input = {
+    yaw: 1.25, pitch: -0.25, move: 1, strafe: -0.5, weapon: 5,
+    boost: true, rise: false, dive: true, fire: true, lock: false,
+    burst: true, special: false, guard: 2, bank: 1, scope: true,
+    dragoonMode: 1, mobilityMode: 1, stow: true,
+    showcase: { active: true, orbitYaw: 0.4, orbitPitch: -0.2 },
+  }
+  const buf = packFrameSnapshot({
+    seq: 99,
+    dt: 0.016,
+    rawFrameMs: 16.2,
+    state,
+    me: state.players[0],
+    input,
+    menu: false,
+    settings: { reduced: true, weather: 'night' },
+    passiveShield: 2,
+    cameraOverride: { freeCam: true, position: { x: 1, y: 2, z: 3 }, yaw: 0.5, pitch: -0.1, fov: 62 },
+    angles: { yaw: 0.75, zoom: 1.15 },
+    hidden: false,
+    touch: true,
+  })
+  assert.ok(buf instanceof Float32Array)
+  assert.equal(buf.length, FRAME_HEADER_FLOATS + 2 * PLAYER_STRIDE)
+
+  const emotes = { 0: { e: 'wave', el: 0.4, u: 1000, x: null } }
+  const first = unpackFrameSnapshot(buf, null, emotes)
+  assert.equal(first.seq, 99)
+  assert.equal(first.state.flight, true)
+  assert.equal(first.state.shared, true)
+  assert.equal(first.state.pvp, true)
+  assert.equal(first.state.winner, null)
+  assert.equal(first.settings.reduced, true)
+  assert.equal(first.settings.weather, 'night')
+  assert.equal(first.touch, true)
+  assert.equal(first.freeCam, true)
+  assert.equal(first.cameraOverride.fov, 62)
+  assert.equal(first.input.boost, true)
+  assert.equal(first.input.fire, true)
+  assert.equal(first.input.guard, 2)
+  assert.equal(first.input.scope, true)
+  assert.equal(first.input.showcase.active, true)
+  assert.ok(Math.abs(first.input.showcase.orbitYaw - 0.4) < 1e-4)
+  assert.equal(first.state.players.length, 2)
+  assert.equal(first.state.players[0].weapon, 5)
+  assert.equal(first.state.players[0].passiveShield, 2)
+  assert.equal(first.state.players[0].guard, 1)
+  assert.equal(first.state.players[0].stow, true)
+  assert.equal(first.state.players[0].dashing, true)
+  assert.equal(first.state.players[0].overdrive, 1)
+  assert.equal(first.state.players[0].emote, 'wave')
+  assert.equal(first.state.players[1].bot, true)
+  assert.equal(first.state.players[1].invuln, 1)
+
+  // Reusing target object avoids per-frame container allocations.
+  const second = unpackFrameSnapshot(buf, first, null)
+  assert.equal(second, first)
+  assert.equal(second.state.players[0].emote, null)
+
+  assert.equal(decodeWeather(encodeWeather('storm')), 'storm')
+  assert.equal(decodeWeather(encodeWeather('unknown')), 'auto')
+})
+
+test('protocol: telemetry and look-delta roundtrips are exact', () => {
+  const mInv = new Float32Array(16).map((_, i) => i + 0.5)
+  const proj = new Float32Array(16).map((_, i) => i * 0.25)
+  const telBuf = packTelemetry({
+    camera: {
+      matrixWorldInverse: { elements: mInv },
+      projectionMatrix: { elements: proj },
+      position: { x: 10, y: 20, z: 30 },
+      near: 0.14,
+      far: 3500,
+      fov: 54,
+    },
+    clock: 12.25,
+    q: 1,
+    pendingUploads: 3,
+    cockpit: true,
+    console: true,
+    showcasing: false,
+    scope: { open: 0.9, zoomIndex: 2, sensitivityScale: 0.35 },
+    drsScale: 0.85,
+    drsTargetHz: 120,
+    drsMaxTargetHz: 240,
+    trackActive: true,
+    trackIndex: 4,
+    trackFinish: false,
+    renderMs: 6.5,
+    calls: 120,
+    triangles: 90000,
+    programs: 42,
+    textures: 18,
+    geometries: 55,
+    wasmCalls: 77,
+    ktx2Count: 4,
+    vramMb: 64.5,
+    weather: { sun: { x: 0.2, y: 0.8, z: -0.5 }, night: 0.4, cloud: 0.2, rain: 0.1, lightning: 0, windX: 1, windZ: -2 },
+    seq: 321,
+  })
+  assert.equal(telBuf.length, TELEMETRY_FLOATS)
+  const out = {
+    matrixWorldInverse: new Float32Array(16),
+    projectionMatrix: new Float32Array(16),
+  }
+  unpackTelemetry(telBuf, out)
+  assert.equal(out.matrixWorldInverse[5], 5.5)
+  assert.equal(out.projectionMatrix[8], 2)
+  assert.equal(out.camX, 10)
+  assert.equal(out.cockpit, true)
+  assert.equal(out.console, true)
+  assert.equal(out.scopeZoomIndex, 2)
+  assert.equal(out.wasmCalls, 77)
+  assert.equal(out.ktx2Count, 4)
+  assert.equal(out.trackActive, true)
+  assert.equal(out.trackIndex, 4)
+  assert.equal(out.seq, 321)
+  assert.ok(Math.abs(out.sunZ - (-0.5)) < 1e-5)
+
+  const lookBuf = packLookDelta(0.125, -0.25, 1234.5)
+  const lookOut = unpackLookDelta(lookBuf)
+  assert.ok(Math.abs(lookOut.dx - 0.125) < 1e-6)
+  assert.ok(Math.abs(lookOut.dy - (-0.25)) < 1e-6)
+  assert.equal(lookOut.t, 1234.5)
+})
+
+test('zero-COEP guarantee: no SharedArrayBuffer or Atomics in new worker files', () => {
+  for (const file of ['render-worker-protocol.mjs', 'render-worker-entry.mjs', 'render-worker-client.mjs']) {
+    const src = fs.readFileSync(path.join(__dirname, file), 'utf8')
+    const stripped = src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+    assert.equal(/\bSharedArrayBuffer\b/.test(stripped), false, `${file} must not use SharedArrayBuffer`)
+    assert.equal(/\bAtomics\b/.test(stripped), false, `${file} must not use Atomics`)
+  }
+})
+
+test('canUseRenderWorker enforces WebGPU/worker/query/lowGpu/canvas eligibility strictly', async () => {
+  const goodCanvas = { transferControlToOffscreen: () => ({}) }
+  const goodGpu = { requestAdapter: async () => ({ info: { vendor: 'Apple' } }) }
+  const FakeWorker = class {}
+  const base = {
+    paths: { renderWorker: '/sortie/abc.js' },
+    Worker: FakeWorker,
+    gpu: goodGpu,
+    search: '',
+    lowGpu: false,
+  }
+
+  assert.equal(await canUseRenderWorker(goodCanvas, base), true)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, search: '?worker=0' }), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, search: '?engine=webgl2' }), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, search: '?engine=webgl' }), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, lowGpu: true }), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, paths: {} }), false)
+  assert.equal(await canUseRenderWorker({}, base), false)
+  assert.equal(await canUseRenderWorker(null, base), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, Worker: null }), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, gpu: { requestAdapter: async () => null } }), false)
+  assert.equal(await canUseRenderWorker(goodCanvas, { ...base, gpu: { requestAdapter: async () => { throw new Error('denied') } } }), false)
+
+  // Verify requestAdapter is never skipped / transferControlToOffscreen is never called by gate.
+  let transferred = false
+  const spyCanvas = { transferControlToOffscreen: () => { transferred = true; return {} } }
+  assert.equal(await canUseRenderWorker(spyCanvas, { ...base, gpu: { requestAdapter: async () => null } }), false)
+  assert.equal(transferred, false)
+})
+
+test('Worker DOM shims provide style, clientWidth, clientHeight, matchMedia, and canvas creation', () => {
+  const scope = {}
+  const shims = installWorkerShims(scope, {
+    width: 1440,
+    height: 900,
+    dpr: 2,
+    coarseMobile: true,
+    pilotTouch: true,
+    hidden: false,
+    search: '?engine=webgpu',
+  })
+
+  assert.equal(scope.innerWidth, 1440)
+  assert.equal(scope.innerHeight, 900)
+  assert.equal(scope.devicePixelRatio, 2)
+  assert.equal(scope.matchMedia('(pointer: coarse)').matches, true)
+  assert.equal(scope.matchMedia('(pointer: fine)').matches, false)
+  assert.equal(scope.document.hidden, false)
+  assert.equal(scope.document.visibilityState, 'visible')
+  assert.equal(scope.document.documentElement.classList.contains('pilot-touch'), true)
+  assert.equal(scope.document.querySelector('.pilot-weapons'), null)
+
+  const scratch = scope.document.createElement('canvas')
+  assert.ok(scratch.style && typeof scratch.style === 'object')
+  assert.equal(typeof scratch.addEventListener, 'function')
+
+  shims.updateSize(844, 390, 3)
+  shims.setHidden(true)
+  shims.setPilotTouch(false)
+  assert.equal(scope.innerWidth, 844)
+  assert.equal(scope.innerHeight, 390)
+  assert.equal(scope.devicePixelRatio, 3)
+  assert.equal(scope.document.hidden, true)
+  assert.equal(scope.document.visibilityState, 'hidden')
+  assert.equal(scope.document.documentElement.classList.contains('pilot-touch'), false)
+
+  const transferred = {}
+  ensureCanvasShims(transferred, () => ({ w: scope.innerWidth, h: scope.innerHeight }))
+  assert.ok(transferred.style && typeof transferred.style === 'object')
+  assert.equal(transferred.clientWidth, 844)
+  assert.equal(transferred.clientHeight, 390)
+  const rect = transferred.getBoundingClientRect()
+  assert.equal(rect.width, 844)
+  assert.equal(rect.height, 390)
+  assert.equal(typeof transferred.addEventListener, 'function')
+  assert.equal(typeof transferred.removeEventListener, 'function')
+})
+
+test('render-worker-client: boots, connects MessagePort, mirrors telemetry, and falls back cleanly on error', async () => {
+  const sent = []
+  let activeWorker = null
+  class MockWorker {
+    constructor(url, opts) {
+      this.url = url
+      this.opts = opts
+      this.onmessage = null
+      this.onerror = null
+      activeWorker = this
+    }
+    postMessage(msg, transfer) {
+      sent.push({ msg, transfer })
+      if (msg.type === MSG.INIT) {
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: {
+              type: MSG.READY,
+              meta: { backend: 'webgpu', isWebGPU: true, wasmSimd: true, computeActive: true, computeCapacity: 4096 },
+              q: 2,
+            },
+          })
+        })
+      }
+    }
+    terminate() {}
+  }
+
+  const fakeCanvas = {
+    transferControlToOffscreen: () => ({ __offscreen: true }),
+    parentNode: { replaceChild(next, prev) { this.replaced = { next, prev } } },
+    cloneNode: () => ({ __cloned: true }),
+  }
+
+  const game = await createRenderWorkerGame(
+    fakeCanvas,
+    { renderWorker: '/sortie/worker.js' },
+    null,
+    null,
+    null,
+    { Worker: MockWorker, search: '' },
+  )
+  assert.equal(sent[0].msg.type, MSG.INIT)
+  assert.equal(sent[0].transfer.length, 1)
+  assert.equal(game.engineInfo.offscreenWorker, true)
+  assert.equal(game.engineInfo.isWebGPU, true)
+  assert.equal(game.engineInfo.wasmSimd, true)
+
+  // connectLookPort transfers port via MSG.LOOK_PORT
+  const fakePort = { __port: true }
+  assert.equal(game.connectLookPort(fakePort), true)
+  const portMsg = sent.find(s => s.msg.type === MSG.LOOK_PORT)
+  assert.ok(portMsg)
+  assert.equal(portMsg.transfer[0], fakePort)
+  assert.equal(game.engineInfo.lookPortConnected, true)
+
+  // Telemetry updates camera mirror & wasmCalls sum
+  globalThis[WASM_CALLS_KEY] = 5
+  const tel = packTelemetry({
+    camera: {
+      matrixWorldInverse: { elements: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -5, -10, -20, 1]) },
+      projectionMatrix: { elements: new Float32Array(16) },
+      position: { x: 5, y: 10, z: 20 },
+      near: 0.2,
+      far: 3000,
+      fov: 50,
+    },
+    clock: 3.5,
+    q: 1,
+    wasmCalls: 40,
+    seq: 7,
+  })
+  activeWorker.onmessage({ data: { type: MSG.TELEMETRY, buf: tel } })
+  assert.equal(game.camera.position.x, 5)
+  assert.equal(game.camera.position.z, 20)
+  assert.equal(game.q, 1)
+  assert.equal(game.clock, 3.5)
+  assert.equal(game.engineInfo.wasmCalls, 45)
+  game.dispose()
+
+  // Post-transfer boot failure replaces canvas and returns fallbackCanvas.
+  class FailWorker {
+    postMessage(msg) {
+      if (msg.type === MSG.INIT) {
+        queueMicrotask(() => {
+          this.onmessage?.({ data: { type: MSG.ERROR, code: 'SHADER_COMPILE_FAILED', message: 'boom' } })
+        })
+      }
+    }
+    terminate() {}
+  }
+  const failParent = {
+    replaced: null,
+    replaceChild(next, prev) { this.replaced = { next, prev } },
+  }
+  const cloned = { id: 'space', __fresh: true }
+  const failCanvas = {
+    id: 'space',
+    parentNode: failParent,
+    transferControlToOffscreen: () => ({}),
+    cloneNode: () => cloned,
+  }
+  let caught = null
+  try {
+    await createRenderWorkerGame(failCanvas, { renderWorker: '/sortie/worker.js' }, null, null, null, { Worker: FailWorker })
+  } catch (err) {
+    caught = err
+  }
+  assert.ok(caught)
+  assert.equal(caught.code, 'WORKER_BOOT_FAILED')
+  assert.equal(caught.fallbackCanvas, cloned)
+  assert.equal(failParent.replaced.next, cloned)
+  assert.equal(failParent.replaced.prev, failCanvas)
+
+  // Standalone helper test.
+  const standalone = replaceTransferredCanvas(failCanvas)
+  assert.equal(standalone, cloned)
+})
+
+test('WASM SIMD hot paths match pure-JS fallback 1:1 and increment wasmCalls', async () => {
+  globalThis[WASM_CALLS_KEY] = 0
+  resetWasmAccel('test-js-fallback')
+
+  // Skyline collision parity (JS fallback vs WASM SIMD).
+  const queries = [
+    { x: 0, z: 0, radius: 12 },
+    { x: 80, z: -40, radius: 20 },
+    { x: -120, z: 60, radius: 15 },
+  ]
+  const refSingle = nearBuildings(0, 0, 12)
+  const jsSingle = nearBuildingsSimd(0, 0, 12)
+  assert.deepEqual(jsSingle, refSingle)
+  const refBatch = nearBuildingsBatch(queries)
+  assert.equal(refBatch.length, queries.length)
+  assert.equal(globalThis[WASM_CALLS_KEY], 0)
+
+  // Network smoothing parity (>= 4 remote pilots).
+  const makeState = (t, dx = 0) => ({
+    time: t,
+    shared: true,
+    pvp: true,
+    hz: 60,
+    events: [],
+    damageChunks: [],
+    airspace: null,
+    winner: null,
+    players: Array.from({ length: 6 }, (_, i) => ({
+      id: i, team: i % 2, role: 0, bot: i !== 0, name: 'P' + i, deaths: 0,
+      x: i * 15 + dx, y: 10, z: -i * 8 + dx * 0.5,
+      vx: 6, vy: 0, vz: 3,
+      yaw: 0.2 * i + dx * 0.05, pitch: 0.05,
+      hp: 450, maxHp: 450, vacant: false, distant: false,
+    })),
+  })
+  const jsSmooth = smoother()
+  jsSmooth.push(makeState(0, 0), 1000)
+  jsSmooth.push(makeState(1 / 60, 1), 1016.67)
+  const jsSample = jsSmooth.sample(1 / 60, null, 0)
+
+  const info = await initWasmAccel(wasmBytes)
+  assert.equal(info.active, true)
+
+  const simdSingle = nearBuildingsSimd(0, 0, 12)
+  assert.equal(simdSingle.length, refSingle.length)
+  const simdSet = new Set(simdSingle)
+  for (const box of refSingle) assert.equal(simdSet.has(box), true)
+
+  const simdBatch = nearBuildingsBatch(queries)
+  for (let i = 0; i < queries.length; i++) {
+    assert.equal(simdBatch[i].length, refBatch[i].length)
+    const s = new Set(simdBatch[i])
+    for (const box of refBatch[i]) assert.equal(s.has(box), true)
+  }
+
+  const simdSmooth = smoother()
+  simdSmooth.push(makeState(0, 0), 1000)
+  simdSmooth.push(makeState(1 / 60, 1), 1016.67)
+  const simdSample = simdSmooth.sample(1 / 60, null, 0)
+
+  for (let i = 1; i < 6; i++) {
+    assert.ok(Math.abs(simdSample.players[i].x - jsSample.players[i].x) < 1e-3, `pilot ${i} x mismatch`)
+    assert.ok(Math.abs(simdSample.players[i].z - jsSample.players[i].z) < 1e-3, `pilot ${i} z mismatch`)
+    assert.ok(Math.abs(simdSample.players[i].yaw - jsSample.players[i].yaw) < 1e-3, `pilot ${i} yaw mismatch`)
+  }
+  assert.ok(globalThis[WASM_CALLS_KEY] >= 5, `expected wasmCalls >= 5, got ${globalThis[WASM_CALLS_KEY]}`)
+  resetWasmAccel('test-cleanup')
+})
