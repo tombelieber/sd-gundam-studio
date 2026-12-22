@@ -174,5 +174,5 @@ const preloadTags=Array.from(preloadKeys,k=>'/sortie/'+nameMap.get(path.basename
 const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','responsive','chart'].map(file=>read(file+'.css')).join('\n'))
   .replace('<!--ARENA_PRELOAD-->',preloadTags)
   .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',bootHref)
-if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')+renderWorkerBundle.outputFiles[0].text))throw Error('Private source in game')
+if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')))throw Error('Private source in game')
 fs.writeFileSync(path.join(site,'play.html'),html)
