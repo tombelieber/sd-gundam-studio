@@ -830,5 +830,9 @@ export const KO_DICT = {
   'Role Skill (F): Duelist activates SEED Overdrive (2× boost regen, 1.25× fire rate, 5s); Vanguard deploys Barrier Field; Strategist emits Repair Pulse (+HP and +50% Shield HP).': '역할 스킬 (F): 돌격은 SEED 각성 (부스트 회복 2×, 연사 1.25×, 5초), 중장은 배리어 전개, 지원은 수복 펄스 (HP + 실드 50% 회복).',
   'Move with your left thumb and drag the sky to aim. Tap an unselected weapon slot to switch, or tap the active slot to quick-fire. Use ALT, F and Q buttons for weapon modes/scope, role skills and HiMAT Full Burst.': '왼손 엄지로 이동하고 드래그해 조준하세요. 미선택 슬롯은 전환, 선택 슬롯은 즉시 사격. ALT·F·Q 버튼으로 모드/스코프·스킬·궁극기.',
   'Hold active front guard with unlimited hold time (0.22s Just Guard parry; 20s reboot if shield breaks)': '시간 제한 없이 정면 가드 유지 (0.22초 저스트 가드 / 파괴 시 20초 재충전)',
-  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': '보조 자동 록온 ON / OFF 전환 (기본 ON)'
+  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': '보조 자동 록온 ON / OFF 전환 (기본 ON)',
+  'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': '비상업·비영리 · 순수 기술·AI 역량 데모 · 면책 조항 ↗',
+  'Non-Commercial & Technical Disclaimer': '비상업·비영리 및 기술 데모 면책 조항',
+  'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': '본 사이트는 비공식·완전 비상업·비영리 기술 및 AI 모델 역량 데모($0, 광고·유료화·에셋 판매 없음)입니다. 권리자와 무관하며 요청 시 해당 팬 에셋을 즉시 삭제하고 순수 기술 작업만 유지합니다.',
+  'Full disclaimer': '전체 면책 조항'
 }

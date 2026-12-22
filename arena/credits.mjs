@@ -31,7 +31,10 @@ export function credits(lang) {
   const ofl = link('/sortie/OFL.txt', 'SIL Open Font License 1.1')
   const mit = link('/sortie/three-license.txt', t('MIT license', 'MIT 授權條款'))
 
-  return `<h3>${t('Victoria Harbour', '維多利亞港')}</h3>
+  return `<h3>${t('Non-Commercial & Technical Disclaimer', '非商業及純技術免責聲明')}</h3>
+<p>${t('Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.',
+    '本網站係非官方、純非商業及非牟利嘅技術與 AI 模型能力示範（$0、無廣告、無收費、無出售任何模型或素材），與任何版權持有人無關。如版權持有人通知，會即時下架相關同人素材，只保留原創技術分享。')} · ${link('/privacy#disclaimer', t('Full disclaimer', '完整免責聲明'))}</p>
+<h3>${t('Victoria Harbour', '維多利亞港')}</h3>
 <p>${t('An unofficial fan project. The city is adapted for flight and combat. The battle deck is fictional. Do not use this map for navigation.',
     '非官方同人作品。城市佈局已配合飛行及對戰作出調整，海上戰鬥平台屬虛構。請勿用此地圖導航。')}</p>
 <h3>${t('Buildings and terrain', '建築物及地形')}</h3>

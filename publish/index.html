@@ -22,12 +22,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="description" content="Explore Strike Freedom, Destiny, Infinite Justice, and Legend in 3D, inspect A–O parts, switch modes, and watch 4K 60fps reels in this unofficial fan studio.">
+<meta name="description" content="Unofficial, strictly non-commercial and non-profit technical &amp; AI model capability demo: explore Strike Freedom, Destiny, Infinite Justice, and Legend in 3D, inspect A–O parts, and watch 4K 60fps reels in your browser.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SD Gundam Studio · tomtang3.ai">
 <meta property="og:url" content="https://sd-gundam-studio.tomtang3.ai/">
 <meta property="og:title" content="SD Gundam Studio · 4 Gundams &amp; 4K Reels (by Tom Tang · tomtang3.ai)">
-<meta property="og:description" content="Interactive 3D browser studio for Strike Freedom, Destiny, Infinite Justice, and Legend — non-commercial personal portfolio demo by @tomtang3.ai.">
+<meta property="og:description" content="Unofficial, non-commercial, non-profit technical &amp; AI model capability demo — interactive 3D browser studio for Strike Freedom, Destiny, Infinite Justice, and Legend by @tomtang3.ai.">
 <meta property="og:image" content="https://sd-gundam-studio.tomtang3.ai/og-studio.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -35,17 +35,21 @@
 <meta property="og:image:alt" content="SD Gundam Studio · Strike Freedom, Destiny, Infinite Justice &amp; Legend">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SD Gundam Studio · 4 Gundams &amp; 4K Reels (by Tom Tang · tomtang3.ai)">
-<meta name="twitter:description" content="Interactive 3D browser studio for Strike Freedom, Destiny, Infinite Justice, and Legend — non-commercial personal portfolio demo by @tomtang3.ai.">
+<meta name="twitter:description" content="Unofficial, non-commercial, non-profit technical &amp; AI model capability demo — interactive 3D browser studio for Strike Freedom, Destiny, Infinite Justice, and Legend by @tomtang3.ai.">
 <meta name="twitter:image" content="https://sd-gundam-studio.tomtang3.ai/og-studio.png">
 <meta name="twitter:image:alt" content="SD Gundam Studio · Strike Freedom, Destiny, Infinite Justice &amp; Legend">
 <title>SD Gundam Studio · 4 Gundams · Tom Tang</title>
 <style>
-:root{--bg:#07101d;--fg:#edf7ff;--panel:#14283e;--accent:#76e8ff;--muted:#a1b8d1;--line:#91caff38;--bar:60px;--top:calc(var(--bar) + env(safe-area-inset-top))}
+:root{--bg:#07101d;--fg:#edf7ff;--panel:#14283e;--accent:#76e8ff;--muted:#a1b8d1;--line:#91caff38;--bar:60px;--disclaimer:28px;--top:calc(var(--bar) + env(safe-area-inset-top))}
 :root[data-mode=light]{--bg:#edf3fa;--fg:#16283f;--panel:white;--accent:#006785;--muted:#476079;--line:#19507d38}
 *{box-sizing:border-box}
-body{margin:0;height:100dvh;padding-top:var(--top);background:var(--bg);color:var(--fg);font:600 13px/1.4 system-ui,"PingFang HK",sans-serif}
+body{margin:0;height:100dvh;padding-top:calc(var(--top) + var(--disclaimer));background:var(--bg);color:var(--fg);font:600 13px/1.4 system-ui,"PingFang HK",sans-serif}
 iframe{display:block;border:0;width:100%;height:100%}
-nav{position:fixed;inset:0 0 auto;height:var(--top);padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));display:flex;gap:6px;align-items:center;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 4px 14px #0002}
+nav{position:fixed;inset:0 0 auto;height:var(--top);padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));display:flex;gap:6px;align-items:center;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 4px 14px #0002;z-index:10}
+#demo-disclaimer{position:fixed;top:var(--top);left:0;right:0;height:var(--disclaimer);z-index:9;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));background:color-mix(in srgb,var(--panel) 78%,var(--bg));border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--muted);text-align:center;min-height:0;border-radius:0;overflow:hidden}
+#demo-disclaimer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#demo-disclaimer b{color:var(--accent);font-weight:750;flex:none}
+#demo-disclaimer:hover{background:var(--panel);color:var(--fg);transform:none}
 a,button,select{touch-action:manipulation;font:inherit;color:inherit;border:0;background:none;text-decoration:none;cursor:pointer}
 button,a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:6px;padding:0 10px;border-radius:9px;transition:background .16s,color .16s,transform .16s}
 [hidden]{display:none!important}
@@ -189,6 +193,7 @@ dialog svg{margin-left:auto;flex:none;width:21px;height:21px;color:var(--accent)
 <button id="image-notes" aria-label="Image notes" aria-haspopup="dialog" title="Image notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5H7L2.5 22l1.6-5A9.1 9.1 0 1 1 20.5 12Z"/><path d="M8 9.5h8M8 14h5"/></svg><span>Notes</span></button>
 <a id="updates" href="/updates" aria-label="What's New" title="What's New"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19.2 10l-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.7L12 3Z"/><path d="M18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" fill="currentColor" stroke="none"/></svg><span>Updates</span></a>
 <button id="quick-jump-btn" type="button" aria-label="Quick jump (Cmd+K)" title="Quick jump (Cmd+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><kbd>⌘K</kbd></button><button id="locale" aria-label="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 2.8a14 14 0 0 1 0 18.4M12 2.8a14 14 0 0 0 0 18.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="lang-current">EN</span><span class="lang-caret" aria-hidden="true">▾</span></button><button id="settings">⋯</button></nav>
+<a id="demo-disclaimer" href="/privacy#disclaimer"><span>Unofficial · Non-Commercial &amp; Non-Profit · Pure Technical &amp; AI Model Capability Demo</span><b>Disclaimer ↗</b></a>
 <dialog id="sheet" aria-labelledby="status">
 <header><img width="48" height="48" src="/icon-192.png" alt=""><div><strong id="status">SD Gundam Studio</strong><small id="subtitle"></small></div><span id="installed" hidden></span><button id="close" autofocus>✕</button></header>
 <button id="native" hidden></button><button id="update" hidden></button>

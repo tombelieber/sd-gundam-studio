@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07101d">
 <link rel="icon" href="/icon-192.png">
-<title>Privacy Policy · SD Gundam Studio</title>
+<title>Disclaimer &amp; Privacy Policy · SD Gundam Studio</title>
 <script>
   try{
     const norm=raw=>{
@@ -21,19 +21,25 @@
       }
       return s==='en'||s.startsWith('en-')?'en':null
     }
+    const qp=norm(new URLSearchParams(location.search).get('lang'))
     const saved=norm(localStorage.getItem('language'))
     const p=norm((navigator.languages&&navigator.languages.length)?navigator.languages[0]:(navigator.language||''))
-    document.documentElement.lang=saved||p||'en'
+    document.documentElement.lang=qp||saved||p||'en'
   }catch{}
 </script>
 <style>
   *{box-sizing:border-box}
   body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#07101d;color:#edf7ff;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang HK',sans-serif}
-  main{width:min(100%,640px);background:#102136;border:1px solid #82d8ff44;border-radius:18px;padding:clamp(22px,5vw,40px)}
+  main{width:min(100%,680px);background:#102136;border:1px solid #82d8ff44;border-radius:18px;padding:clamp(22px,5vw,40px)}
   h1{margin:0 0 12px;font-size:clamp(26px,5vw,34px);color:#6deaff}
   h2{margin:22px 0 8px;font-size:18px;color:#fff}
   p{margin:0 0 12px;color:#c9dceb}
+  ul{margin:8px 0 12px;padding-left:20px;color:#d6e7f5}
+  li{margin:0 0 6px}
   a{color:#6deaff}
+  .disclaimer-box{margin:0 0 24px;padding:18px 20px;border-radius:14px;border:1px solid #ffbe5c66;background:linear-gradient(145deg,rgba(255,180,76,.12),rgba(100,231,255,.08));box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+  .disclaimer-badge{display:inline-block;margin:0 0 8px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:rgba(255,190,92,.2);border:1px solid rgba(255,190,92,.55);color:#ffe2a8}
+  .disclaimer-box h2{margin:0 0 8px;font-size:20px;color:#fff}
   .zh,.ja{display:none}
   html[lang^="zh"] .en,html[lang="ja"] .en{display:none}
   html[lang^="zh"] .zh{display:block}
@@ -43,43 +49,76 @@
 <body>
 <main>
   <div class="en">
+    <section id="disclaimer" class="disclaimer-box" aria-labelledby="disclaimer-en">
+      <span class="disclaimer-badge">Non-Commercial · Non-Profit · Pure Technical &amp; AI Demo</span>
+      <h2 id="disclaimer-en">Legal Disclaimer</h2>
+      <p><strong>SD Gundam Studio</strong> (<code>sd-gundam-studio.tomtang3.ai</code>) is an independent, <strong>unofficial, strictly non-commercial and non-profit technical &amp; AI model capability demonstration</strong> created purely for engineering research, educational sharing, and fun.</p>
+      <ul>
+        <li><strong>Pure Technical &amp; AI Capability Showcase:</strong> Built to demonstrate real-time WebGL2 3D rendering, edge multiplayer networking, and AI-assisted 3D/software workflows.</li>
+        <li><strong>Zero Monetization ($0):</strong> Completely free to access and play — no ads, no paid tiers, no asset sales, no sponsorships, and no donations tied to this project.</li>
+        <li><strong>No Affiliation:</strong> Not affiliated with, sponsored by, or endorsed by any intellectual property rights holder. All third-party mecha designs, names, and trademarks belong strictly to their respective owners.</li>
+        <li><strong>Immediate Removal &amp; Official Collaboration:</strong> We welcome official licensing or collaboration discussions. If any rights holder believes any fan likeness or asset crosses a boundary, please email <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a> and affected fan assets will be taken down immediately, leaving only original technical work.</li>
+      </ul>
+    </section>
     <h1>Privacy Policy</h1>
-    <p><strong>SD Gundam Studio</strong> is an unofficial fan 3D viewer and browser game hosted at <code>sd-gundam-studio.tomtang3.ai</code>.</p>
+    <p><strong>SD Gundam Studio</strong> is an unofficial, non-commercial, non-profit technical &amp; AI capability demo hosted at <code>sd-gundam-studio.tomtang3.ai</code>.</p>
     <h2>Solo Flight &amp; Guest Play</h2>
     <p>You can inspect models and fly solo in Hong Kong with no account, email, or sign-in required.</p>
     <h2>Online Sign-In (Passkey &amp; Optional Google Sign-In)</h2>
     <p>Multiplayer rooms use either a device Passkey (zero email or password stored) or optional Google Sign-In. When you choose Google Sign-In, we request only <code>openid</code> and <code>profile</code> to verify your account ID and suggest a default pilot callsign (which you can rename anytime). We do not request your email address, contacts, or Google Drive data. Sessions are stored in an HttpOnly Secure cookie that expires after 90 days (automatically renewed when you return).</p>
     <h2>Analytics &amp; Diagnostics</h2>
     <p>We use privacy-preserving performance telemetry (frame rate and crash recovery) and pseudonymous PostHog product analytics to understand launch funnels and reliability. Pilot names, room codes, and raw Google IDs are never sent to PostHog. Global Privacy Control (GPC) and Do Not Track (DNT) signals automatically disable product analytics in that browser.</p>
-    <h2>Contact &amp; Removal</h2>
-    <p>For questions or account deletion requests, email <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a>.</p>
-    <p><a href="/play">← Back to SD Gundam Browser</a></p>
+    <h2>Contact, Rights-Holder Notice &amp; Removal</h2>
+    <p>For questions, rights-holder takedown requests, official licensing inquiries, or account deletion requests, email <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a>.</p>
+    <p><a href="/">← Back to 3D Studio</a> &nbsp;·&nbsp; <a href="/play">← Back to SD Gundam Browser</a></p>
   </div>
   <div class="zh">
+    <section id="disclaimer-zh" class="disclaimer-box" aria-labelledby="disclaimer-zh-h">
+      <span class="disclaimer-badge">非商業 · 非牟利 · 純技術及 AI 模型能力示範</span>
+      <h2 id="disclaimer-zh-h">免責聲明</h2>
+      <p><strong>SD Gundam Studio</strong>（<code>sd-gundam-studio.tomtang3.ai</code>）係一個獨立、<strong>非官方、純非商業及非牟利嘅技術與 AI 模型能力示範作品</strong>，純粹作工程研究、技術分享同娛樂交流用途。</p>
+      <ul>
+        <li><strong>純技術及 AI 能力展示：</strong> 示範瀏覽器實時 WebGL2 3D 渲染、邊緣多人連線架構及 AI 輔助 3D／軟件開發流程。</li>
+        <li><strong>零商業變現（$0）：</strong> 完全免費公開，無廣告、無收費牆、無出售任何模型或素材、無任何與本項目掛鉤嘅贊助或捐款。</li>
+        <li><strong>無任何官方從屬關係：</strong> 本站與任何版權持有人均無關聯、授權或背書。所有第三方機體設計、名稱及商標版權均歸原權利人所有。</li>
+        <li><strong>即時下架承諾與官方合作：</strong> 歡迎正式授權合作洽談；如任何版權持有人認為站內同人素材觸及紅線，請電郵 <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a>，我哋會立即下架相關同人素材，只保留原創純技術內容。</li>
+      </ul>
+    </section>
     <h1>私隱政策</h1>
-    <p><strong>SD Gundam Studio</strong> 係非官方同人 3D 檢視器同瀏覽器遊戲（<code>sd-gundam-studio.tomtang3.ai</code>）。</p>
+    <p><strong>SD Gundam Studio</strong> 係非官方、非商業及非牟利嘅純技術與 AI 模型能力示範（<code>sd-gundam-studio.tomtang3.ai</code>）。</p>
     <h2>單人飛行與免登入體驗</h2>
     <p>檢視模型同單人飛行探索維港完全唔需要帳戶、電郵或登入。</p>
     <h2>線上連機登入（Passkey 及選用 Google 登入）</h2>
     <p>多人連線支援裝置通行密鑰（Passkey，免電郵免密碼）或選用 Google 登入。使用 Google 登入時，我哋只會要求 <code>openid</code> 同 <code>profile</code> 核實帳戶身份並提供預設機師代號（隨時可更改），唔會讀取電郵、聯絡人或 Google Drive 資料。登入狀態以 HttpOnly Secure cookie 保存 90 日（重返遊戲時自動續期）。</p>
     <h2>分析與效能診斷</h2>
     <p>我哋只收集去識別化嘅效能指標（FPS、閃退修復）同匿名 PostHog 產品事件用嚟改善穩定度同體驗，機師名稱、房間密碼同原始 Google ID 唔會送去 PostHog。如果瀏覽器開啟 Global Privacy Control（GPC）或 Do Not Track（DNT），系統會自動停用產品分析。</p>
-    <h2>聯絡及刪除資料</h2>
-    <p>如有查詢或刪除帳戶要求，請電郵至 <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a>。</p>
-    <p><a href="/play">← 返回遊戲</a></p>
+    <h2>聯絡、版權通知及刪除資料</h2>
+    <p>如有查詢、版權通知、授權合作或刪除帳戶要求，請電郵至 <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a>。</p>
+    <p><a href="/">← 返回 3D Studio</a> &nbsp;·&nbsp; <a href="/play">← 返回遊戲</a></p>
   </div>
   <div class="ja">
+    <section id="disclaimer-ja" class="disclaimer-box" aria-labelledby="disclaimer-ja-h">
+      <span class="disclaimer-badge">非商用・非営利 · 純粋な技術・AIモデル能力デモ</span>
+      <h2 id="disclaimer-ja-h">免責事項</h2>
+      <p><strong>SD Gundam Studio</strong>（<code>sd-gundam-studio.tomtang3.ai</code>）は、<strong>非公式かつ完全に非商用・非営利の技術検証および AI モデル能力デモンストレーション</strong>です。</p>
+      <ul>
+        <li><strong>純粋な技術・AI検証デモ：</strong> ブラウザ上のリアルタイム WebGL2 3D 描画、エッジマルチプレイ通信、AI 支援 3D／開発ワークフローの可能性を検証・共有する目的で制作されています。</li>
+        <li><strong>完全無料・無収益（$0）：</strong> 広告・課金・素材販売・寄付やスポンサー収益は一切ありません。</li>
+        <li><strong>権利者との無関係性：</strong> いかなる権利者とも提携・承認関係になく、すべての第三者デザイン・名称・商標は各権利者に帰属します。</li>
+        <li><strong>即時削除対応と公式連携：</strong> 権利者様からのご指摘・削除要請をいただいた場合は直ちに該当ファンアセットを取り下げ、純粋な技術成果のみを残します。ご連絡は <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a> までお願いいたします。</li>
+      </ul>
+    </section>
     <h1>プライバシーポリシー</h1>
-    <p><strong>SD Gundam Studio</strong> は <code>sd-gundam-studio.tomtang3.ai</code> で公開されている非公式ファン制作の3Dビューアー・ブラウザゲームです。</p>
+    <p><strong>SD Gundam Studio</strong> は <code>sd-gundam-studio.tomtang3.ai</code> で公開されている非公式・非商用・非営利の技術・AIモデル能力デモです。</p>
     <h2>ソロ飛行・ゲストプレイ</h2>
     <p>機体の鑑賞や香港ビクトリア・ハーバーでのソロ飛行・オープンワールド参戦は、アカウント作成やメールアドレス不要で遊べます。</p>
     <h2>オンラインログイン（パスキー / Googleログイン）</h2>
     <p>フレンド部屋作成や専用コールサイン保存には、端末のパスキー（メール・パスワード不要）または任意のGoogleログインを利用できます。Googleログインでは <code>openid</code> と <code>profile</code> のみを取得し、メールアドレスや連絡先は取得しません。</p>
     <h2>アナリティクス・診断情報</h2>
     <p>品質向上のため、フレームレートやフリーズ診断、匿名化されたPostHog利用統計（国・言語・端末種別・画面遷移）を収集します。パイロット名・部屋コード・Google IDの原文はPostHogへ送信しません。GPC / DNT設定が有効なブラウザでは自動的に計測を停止します。</p>
-    <h2>お問い合わせ・データ削除</h2>
-    <p>アカウント削除やお問い合わせは <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a> までご連絡ください。</p>
-    <p><a href="/play">← ゲームに戻る</a></p>
+    <h2>お問い合わせ・権利者連絡・データ削除</h2>
+    <p>権利者様からのご連絡、データ削除、お問い合わせは <a href="mailto:vickyai.tech@gmail.com">vickyai.tech@gmail.com</a> までご連絡ください。</p>
+    <p><a href="/">← 3D Studio に戻る</a> &nbsp;·&nbsp; <a href="/play">← ゲームに戻る</a></p>
   </div>
 </main>
 </body>

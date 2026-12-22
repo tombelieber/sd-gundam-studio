@@ -46,6 +46,7 @@
  .serial{font-size:clamp(11px,2.5vw,18px)}
  #drag{display:none}
  #creatorMark{margin-top:5px;font-size:10px;padding:2px 8px}
+ #demoDisclaimer{margin-top:4px;font-size:9.5px;padding:2px 8px}
  #links{justify-content:center;gap:14px;margin-top:.5dvh}
  #links button{min-height:clamp(31px,4.9dvh,61px);font-size:clamp(13px,2.5vw,18px)}
  #matchHint{font-size:clamp(10px,1.95vw,14px);letter-spacing:0;white-space:normal}

@@ -840,5 +840,9 @@ export const JA_DICT = {
   'Role Skill (F): Duelist activates SEED Overdrive (2× boost regen, 1.25× fire rate, 5s); Vanguard deploys Barrier Field; Strategist emits Repair Pulse (+HP and +50% Shield HP).': 'ロールスキル（F）：強襲はSEED覚醒（ブースト回復2×・連射1.25×、5秒）、重装はバリア展開、支援はリペアパルス（HP＋シールド50%回復）。',
   'Move with your left thumb and drag the sky to aim. Tap an unselected weapon slot to switch, or tap the active slot to quick-fire. Use ALT, F and Q buttons for weapon modes/scope, role skills and HiMAT Full Burst.': '左親指で移動、画面ドラッグで照準。未選択スロットで切替、選択中スロットで即射撃。ALT・F・Qでモード/スコープ・スキル・必殺技。',
   'Hold active front guard with unlimited hold time (0.22s Just Guard parry; 20s reboot if shield breaks)': '時間制限なしで正面ガードを長押し展開（0.22秒ジャストガード／破盾後は20秒再充電）',
-  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': '補助オートロックの ON / OFF を切替（初期ON）'
+  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': '補助オートロックの ON / OFF を切替（初期ON）',
+  'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': '非商用・非営利 · 技術・AI能力デモ · 免責事項 ↗',
+  'Non-Commercial & Technical Disclaimer': '非商用・非営利および技術デモ免責事項',
+  'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': '本サイトは非公式かつ完全非商用・非営利の技術・AIモデル能力デモ（完全無料・広告/課金/素材販売なし）です。いかなる権利者とも無関係であり、ご指摘があれば該当ファンアセットを直ちに削除し純粋な技術成果のみを残します。',
+  'Full disclaimer': '免責事項の全文'
 }

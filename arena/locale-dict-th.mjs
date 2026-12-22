@@ -830,5 +830,9 @@ export const TH_DICT = {
   'Role Skill (F): Duelist activates SEED Overdrive (2× boost regen, 1.25× fire rate, 5s); Vanguard deploys Barrier Field; Strategist emits Repair Pulse (+HP and +50% Shield HP).': 'สกิลประจำสาย (F): จู่โจมเปิด SEED ตื่นตัว (ฟื้นบูสต์ 2× ยิงเร็ว 1.25× 5 วิ), แนวหน้ากางบาเรีย, สนับสนุนฟื้นฟู HP + โล่ 50%',
   'Move with your left thumb and drag the sky to aim. Tap an unselected weapon slot to switch, or tap the active slot to quick-fire. Use ALT, F and Q buttons for weapon modes/scope, role skills and HiMAT Full Burst.': 'ใช้นิ้วโป้งซ้ายเดินและลากหน้าจอเพื่อเล็ง แตะช่องที่ยังไม่เลือกเพื่อสลับ หรือแตะช่องที่เลือกอยู่เพื่อยิงด่วน ใช้ปุ่ม ALT, F และ Q สำหรับโหมด/สโคป สกิล และอัลติ',
   'Hold active front guard with unlimited hold time (0.22s Just Guard parry; 20s reboot if shield breaks)': 'กดค้างยกโล่กันด้านหน้าได้ไม่จำกัดเวลา (กันเป๊ะ 0.22 วิ / โล่แตกต้องรอ 20 วิ)',
-  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': 'เปิด/ปิดระบบช่วยล็อกเป้าอัตโนมัติ (เปิดเป็นค่าเริ่มต้น)'
+  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': 'เปิด/ปิดระบบช่วยล็อกเป้าอัตโนมัติ (เปิดเป็นค่าเริ่มต้น)',
+  'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': 'ไม่แสวงหากำไร · เดโมเทคโนโลยีและ AI · ข้อจำกัด ↗',
+  'Non-Commercial & Technical Disclaimer': 'ข้อจำกัดความรับผิดชอบ (ไม่แสวงหากำไร · เดโมเทคโนโลยี)',
+  'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': 'เว็บไซต์นี้เป็นเดโมแสดงความสามารถด้านเทคโนโลยีและโมเดล AI แบบไม่เป็นทางการ ไม่แสวงหากำไรและฟรี 100% ไม่มีโฆษณาหรือการขายใดๆ หากเจ้าของสิทธิ์แจ้งมา เราจะลบไฟล์แฟนเมดที่เกี่ยวข้องทันทีและคงไว้เฉพาะงานเทคนิคเท่านั้น',
+  'Full disclaimer': 'อ่านข้อจำกัดเต็ม'
 }
