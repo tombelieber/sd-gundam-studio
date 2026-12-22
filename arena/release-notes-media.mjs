@@ -7,6 +7,60 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-zero-diamond-aaa-gundam-silhouettes': Object.freeze([
+    {
+      id: 'v127-gundam-lod-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v127-gundam-lod-before.webp'),
+      after: M('v127-gundam-lod-after.webp'),
+      title: {
+        en: 'Before: Floating Diamond Placeholder → After: Real 3D Mobile Suits Everywhere',
+        'zh-HK': '對比：舊版遠距浮空菱形 → 新版全距離真 3D 高達機體',
+        'zh-TW': '對比：舊版遠距浮空菱形 → 新版全距離真 3D 高達機體',
+        'zh-CN': '对比：旧版远距浮空菱形 → 新版全距离真 3D 高达机体',
+        ja: '比較：ひし形プレースホルダー → 全距離で本物の3D機体',
+        ko: '비교: 부유 마름모 대용 모델 → 전 거리 실제 3D 건담 기체',
+        th: 'เทียบ: เพชรลอยระยะไกล → หุ่น 3D จริงทุกระยะ'
+      },
+      caption: {
+        en: 'Left: distant rivals dropped into glowing geometric diamonds past mid-range on mobile. Right: every visible pilot retains a real 3D mobile suit with authentic wing silhouettes and faction colors.',
+        'zh-HK': '左圖：舊版手機遠距敵機會硬切做浮空紅／青色菱形。右圖：全場敵我保持真正 3D 高達骨架同機翼剪影，百人混戰亦一樣零菱形。',
+        'zh-TW': '左圖：舊版手機遠距敵機會硬切為浮空紅／青色菱形。右圖：全場敵我保持真正 3D 高達骨架與機翼剪影，百人混戰同樣零菱形。',
+        'zh-CN': '左图：旧版手机远距敌机会硬切为浮空红／青色菱形。右图：全场敌我保持真正 3D 高达骨架与机翼剪影，百人混战同样零菱形。',
+        ja: '左：モバイルで遠距離機体がひし形へ切り替わっていました。右：通常・拡大時ともに実機3Dモデルと翼シルエットを維持します。',
+        ko: '좌: 모바일에서 원거리 기체가 마름모로 바뀌었습니다. 우: 모든 거리에서 실제 3D 모델과 날개 실루엣을 그대로 유지합니다.',
+        th: 'ซ้าย: มือถือเปลี่ยนศัตรูระยะไกลเป็นเพชรเรขาคณิต ขวา: ผู้เล่นทุกคนคงโมเดล 3D และเงาปีกจริงครบถ้วนทุกระยะ'
+      }
+    }
+  ]),
+  '2026-12-22-mobile-sniper-3d-scope-hud': Object.freeze([
+    {
+      id: 'v126-mobile-sniper-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v126-sniper-before.webp'),
+      after: M('v126-sniper-after.webp'),
+      title: {
+        en: 'Mobile 16× Sniper Scope: Overlap & Proxy Marker → Full 3D Rival & Clean HUD',
+        'zh-HK': '手機 16× 狙擊鏡對比：舊版重疊＋簡化標記 → 新版清晰 3D 機體＋零遮擋介面',
+        'zh-TW': '手機 16× 狙擊鏡對比：舊版重疊＋簡化標記 → 新版清晰 3D 機體＋零遮擋介面',
+        'zh-CN': '手机 16× 狙击镜对比：旧版重叠＋简化标记 → 新版清晰 3D 机体＋零遮挡界面',
+        ja: 'モバイル16×スコープ比較：重なり＆簡易表示 → 3D機体表示＆整理済みHUD',
+        ko: '모바일 16× 스코프 비교: 겹침·간이 표시 → 3D 기체 모델 & 깔끔한 HUD',
+        th: 'เทียบสโคปมือถือ 16×: ซ้อนทับและสัญลักษณ์ย่อ → หุ่น 3D ชัดเจนและ UI โล่งสบายตา'
+      },
+      caption: {
+        en: 'Before: distant targets degraded into flat red diamonds and the zoom bar, invite capsule, and HP bar overlapped inside the lens. After: optic-aware 3D models stay crisp and every control clears the sightline.',
+        'zh-HK': '左圖：舊版開 16× 狙擊鏡時遠距機體會變紅菱形，變焦條、邀請膠囊同舊血條互相重疊。右圖：遠距機體還原清晰 3D 高達模型，按鍵讓位避開準心，並將即時 HP 整齊收進測距列。',
+        'zh-TW': '左圖：舊版開啟 16× 狙擊鏡時遠距機體會變成紅菱形，變焦條、邀請膠囊與舊血條互相重疊。右圖：遠距機體還原清晰 3D 高達模型，按鍵留出準心空間，並將即時 HP 整齊收進測距列。',
+        'zh-CN': '左图：旧版开启 16× 狙击镜时远距机体会变成红菱形，变焦条、邀请胶囊与旧血条相互重叠。右图：远距机体还原清晰 3D 高达模型，按键留出准心空间，并将实时 HP 整齐收进测距列。',
+        ja: '左：16×拡大時に遠距離機体が赤いひし形化し、ズームバー・招待・HPバーが重なっていました。右：くっきりした3D機体を維持し、視界と操作ボタンがすっきり分離されています。',
+        ko: '좌: 16× 확대 시 원거리 적이 붉은 마름모로 변하고 줌 바·초대·HP 바가 겹쳤습니다. 우: 선명한 3D 모델을 유지하고 모든 버튼이 시야 밖으로 깔끔히 정리되었습니다.',
+        th: 'ซ้าย: เมื่อซูม 16× เป้าหมายระยะไกลกลายเป็นทรงเพชรแดงและปุ่มต่าง ๆ ทับกัน ขวา: คงโมเดลหุ่น 3D คมชัด พร้อมจัดแถบซูมและ HP ไม่ให้บังแนวเล็ง'
+      }
+    }
+  ]),
   '2026-12-22-dragoon-beams-mobile-ergonomics': Object.freeze([
     {
       id: 'v125-dragoon-beams',

@@ -33,4 +33,7 @@ test('mobile landscape touch buttons keep generous thumb-zone insets and >= 46px
   // Left Chat & Emote pills align cleanly above joystick + defense row in landscape.
   assert.match(chatCss, /@media\s*\(max-height:\s*499px\)\s*and\s*\(orientation:\s*landscape\)\s*\{[\s\S]*?left:\s*max\(2[0-9]px,/)
   assert.match(wheelCss, /@media\s*\(max-height:\s*499px\)\s*and\s*\(orientation:\s*landscape\)\s*\{[\s\S]*?left:\s*max\(2[0-9]px,/)
+
+  // Sniper zoom rail sits strictly left of .pilot-actions (width: 4.4 * --size) so it never overlaps the Ult button.
+  assert.match(touchCss, /\.pilot-scope-zoom\s*\{[\s\S]*?right:\s*calc\(var\(--right\)\s*\+\s*var\(--size\)\s*\*\s*4\.4\s*\+\s*\d+px\)/)
 })

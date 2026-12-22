@@ -30,6 +30,18 @@ const BANNED_OPTICS_PRIMITIVES = [
   'CylinderGeometry',
 ]
 
+const BANNED_PILOT_PRIMITIVES = [
+  'OctahedronGeometry',
+  'SphereGeometry',
+  'IcosahedronGeometry',
+  'DodecahedronGeometry',
+  'TetrahedronGeometry',
+  'BoxGeometry',
+  'ConeGeometry',
+  'CylinderGeometry',
+  'PlaneGeometry',
+]
+
 const INSTANCED_COLOR_POOLS = [
   'arena/fx-flight.mjs',
   'arena/roads-fleet.mjs',
@@ -731,7 +743,30 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 20. Staged public-repo hygiene (pre-commit only)
+  // 20. AAA character rendering baseline: zero geometric placeholder proxies in formation.mjs
+  {
+    const errs = []
+    const formSrc = readRel(absRoot, 'arena/formation.mjs')
+    if (formSrc == null) errs.push('arena/formation.mjs missing')
+    else {
+      const stripped = stripJsComments(formSrc)
+      for (const banned of BANNED_PILOT_PRIMITIVES) {
+        if (new RegExp(`\\b${banned}\\b`).test(stripped)) {
+          errs.push(`banned primitive ${banned} in arena/formation.mjs`)
+        }
+      }
+      if (!/\bbuildSilhouetteGeometry\b/.test(stripped)) {
+        errs.push('arena/formation.mjs must bake real silhouettes via buildSilhouetteGeometry()')
+      }
+    }
+    record(
+      'aaa-no-geometric-pilot-proxies',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : '0 geometric pilot primitives, baked Gundam silhouette intact',
+    )
+  }
+
+  // 21. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

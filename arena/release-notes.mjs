@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-dragoon-beams-mobile-ergonomics',
-    version: 'v1.25',
+    id: '2026-12-22-zero-diamond-aaa-gundam-silhouettes',
+    version: 'v1.27',
     date: '2026-12-22',
     category: 'combat',
     featured: true,
@@ -39,6 +39,166 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Zero Diamond Placeholders — True 3D Mobile Suits at Every Distance & Crowd Size',
+      'zh-HK': '徹底告別菱形佔位物 · 遠距同百人大戰全面還原 3D 高達剪影',
+      'zh-TW': '徹底告別菱形佔位物 · 遠距與百人大戰全面還原 3D 高達剪影',
+      'zh-CN': '彻底告别菱形占位物 · 远距与百人大战全面还原 3D 高达剪影',
+      ja: 'ひし形マーカー完全廃止・あらゆる距離と大人数戦で本物の3D機体を表示',
+      ko: '마름모 대용 표시 완전 제거 · 모든 거리와 대규모 전투에서 3D 건담 실루엣 유지',
+      th: 'ลบสัญลักษณ์ทรงเพชรถาวร แสดงหุ่น 3D จริงทุกระยะและทุกขนาดสมรภูมิ'
+    },
+    summary: {
+      en: 'Removed the forced mobile distance cutoff that swapped distant players into floating diamond markers. Every visible pilot stays a true 3D mobile suit at any range—unscoped or zoomed—and even massive 100-pilot crowds now batch overflow players as authentic full-silhouette mobile suits instead of geometric shapes.',
+      'zh-HK': '正式拎走手機遠距強制轉菱形規則！無論開鏡定唔開鏡、2 人房間定遠至港口對面，只要喺畫面內嘅敵我機體都會保持真正 3D 高達模型。就算百人大戰超出即時骨架數量上限，溢出嘅遠景機體亦會改用烘焙自原裝機體嘅 3D 高達剪影，徹底消滅浮空菱形。',
+      'zh-TW': '正式移除手機遠距強制轉菱形規則！無論開鏡或未開鏡、2 人房間或遠在港口對岸，只要在畫面內的敵我機體都會保持真正 3D 高達模型。即使百人大戰超過即時骨架數量上限，溢出的遠景機體也會改用烘焙自原裝機體的 3D 高達剪影，徹底消除浮空菱形。',
+      'zh-CN': '正式移除手机远距强制转菱形规则！无论开镜或未开镜、2 人房间或远在港口对岸，只要在画面内的敌我机体都会保持真正 3D 高达模型。即使百人大战超过实时骨架数量上限，溢出的远景机体也会改用烘焙自原装机体的 3D 高达剪影，彻底消除浮空菱形。',
+      ja: 'モバイルで一定距離を超えると機体がひし形マーカーに置き換わっていた制限を完全撤廃しました。通常視点でもスコープ拡大中でも、画面内の全パイロットが本物の3D機体のまま表示され、100人規模の大乱戦でも実機から焼き込んだ3Dシルエットで描画します。',
+      ko: '모바일에서 일정 거리를 넘으면 기체가 마름모 표시로 바뀌던 제한을 완전히 없앴습니다. 일반 시점과 스코프 확대 시 모두 실제 3D 기체로 표시되며, 100인 규모 혼전에서도 원본 기체에서 구워낸 3D 건담 실루엣으로 그려집니다.',
+      th: 'ยกเลิกข้อจำกัดระยะทางบนมือถือที่เคยเปลี่ยนผู้เล่นระยะไกลให้เป็นเพชรลอยได้ ตอนนี้ทั้งมุมมองปกติและขณะซูมสโคป ผู้เล่นทุกคนที่อยู่ในเฟรมจะแสดงเป็นหุ่น 3D จริงตลอดเวลา และแม้ในห้อง 100 คน ตัวละครส่วนเกินจะแสดงเป็นเงาหุ่น 3D จริงแทนรูปทรงเรขาคณิต'
+    },
+    highlights: {
+      en: [
+        'True 3D suits at every distance: removed the short mobile distance cutoff so far-away allies and rivals keep their real mobile suit model even without scoping.',
+        'Authentic silhouettes for 100-pilot crowds: overflow players beyond the active animation budget now render as real static flight-pose mobile suits with clear cobalt/crimson faction colors.',
+        'Zero-shortcut standard locked in: smooth frame pacing stays fast and lightweight while matching flagship arena shooter visuals across desktop and mobile.'
+      ],
+      'zh-HK': [
+        '全距離真 3D 機體：拎走手機 375 m 強制轉佔位物限制，唔開鏡一樣清楚睇到遠處敵我高達模型。',
+        '百人大戰一樣係真高達：超出即時骨架上限嘅遠景玩家改用原裝機體烘焙嘅飛行剪影，一眼分清藍方友軍同紅方敵機。',
+        '維持極速流暢：單一批次繪製遠景剪影，唔拖慢手機幀率同時徹底清走廉價幾何佔位物。'
+      ],
+      'zh-TW': [
+        '全距離真 3D 機體：移除手機 375 m 強制轉佔位物限制，未開鏡也能清楚看見遠處敵我高達模型。',
+        '百人大戰同樣是真高達：超過即時骨架上限的遠景玩家改用原裝機體烘焙的飛行剪影，一眼區分藍方友軍與紅方敵機。',
+        '維持極速流暢：單一批次繪製遠景剪影，不拖慢手機影格率同時徹底移除幾何佔位物。'
+      ],
+      'zh-CN': [
+        '全距离真 3D 机体：移除手机 375 m 强制转占位物限制，未开镜也能清楚看见远处敌我高达模型。',
+        '百人大战同样是真高达：超过实时骨架上限的远景玩家改用原装机体烘焙的飞行剪影，一眼区分蓝方友军与红方敌机。',
+        '维持极速流畅：单一批次绘制远景剪影，不拖慢手机帧率同时彻底移除几何占位物。'
+      ],
+      ja: [
+        '全距離でリアルな3D機体：モバイルの距離制限を撤廃し、スコープなしでも遠くの味方・敵機が本物のシルエットで表示されます。',
+        '100人戦でもひし形ゼロ：同時アニメ枠を超えた遠景プレイヤーも、原機から生成した飛行シルエットと陣営カラーで識別しやすくなりました。',
+        '滑らかな動作を維持：1回のまとめて描画で軽量さを保ったまま、フラッグシップ級の視認性を実現します。'
+      ],
+      ko: [
+        '전 거리 실제 3D 기체: 모바일 거리 제한을 제거해 스코프를 켜지 않아도 원거리 아군과 적 기체가 실제 모델로 유지됩니다.',
+        '100인전에서도 마름모 제로: 동시 애니메이션 한도를 넘긴 원거리 플레이어도 원본 기반 비행 실루엣과 진영 색상으로 선명하게 구분됩니다.',
+        '부드러운 프레임 유지: 단일 일괄 렌더링으로 가벼움을 지키면서 플래그십 슈터 수준의 시인성을 확보했습니다.'
+      ],
+      th: [
+        'หุ่น 3D จริงทุกระยะ: ถอดเพดานระยะทางบนมือถือออก ทำให้เห็นโมเดลหุ่นเพื่อนและศัตรูระยะไกลได้แม้ยังไม่ซูมสโคป',
+        'ห้อง 100 คนก็ไร้ทรงเพชร: ผู้เล่นส่วนเกินแสดงเป็นหุ่นท่าบินจริงพร้อมสีแยกฝ่ายน้ำเงิน/แดงชัดเจน',
+        'ยังคงลื่นไหลเหมือนเดิม: วาดหุ่นเงาทั้งหมดในรอบเดียว ประหยัดพลังเครื่องโดยไม่ลดคุณภาพสายตา'
+      ]
+    },
+    tip: {
+      en: { keys: ['3P', 'SCOPE', 'TAB'], text: 'Hop into Victoria Harbour free flight or Arena PvP on your phone and look across the water—every distant pilot now reads as a true winged mobile suit silhouette from horizon to horizon.' },
+      'zh-HK': { keys: ['3P', '開鏡', 'TAB'], text: '用手機入維港自由飛行或者 PvP 競技場望向海對面，遠近每一部機體而家都係真正有翼嘅 3D 高達，唔會再突然變成浮空菱形！' },
+      'zh-TW': { keys: ['3P', '開鏡', 'TAB'], text: '用手機進入維港自由飛行或 PvP 競技場望向海對面，遠近每一台機體現在都是真正展翼的 3D 高達，不會再突然變成浮空菱形！' },
+      'zh-CN': { keys: ['3P', '开镜', 'TAB'], text: '用手机进入维港自由飞行或 PvP 竞技场望向海对面，远近每一台机体如今都是真正展翼的 3D 高达，不会再突然变成浮空菱形！' },
+      ja: { keys: ['3P', 'SCOPE', 'TAB'], text: 'スマホで港のフリーフライトやPvPに入って遠くを見渡すと、水平線の向こうまで翼を広げた3D機体のシルエットが確認できます。' },
+      ko: { keys: ['3P', 'SCOPE', 'TAB'], text: '모바일로 항만 자유 비행이나 PvP에 들어가 먼 바다 건너편을 바라보세요. 이제 모든 원거리 기체가 날개 달린 실제 3D 건담 실루엣으로 보입니다.' },
+      th: { keys: ['3P', 'SCOPE', 'TAB'], text: 'ลองเข้าโหมดบินอิสระหรือ PvP บนมือถือแล้วมองข้ามท่าเรือ ทุกเป้าหมายที่เห็นไกลสุดขอบฟ้าจะกลายเป็นเงาหุ่นมีปีก 3D จริงทั้งหมด!' }
+    }
+  },
+  {
+    id: '2026-12-22-mobile-sniper-3d-scope-hud',
+    version: 'v1.26',
+    date: '2026-12-22',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
+    },
+    title: {
+      en: 'True 3D Rivals in Sniper Scope & Overlap-Free Mobile Optics HUD',
+      'zh-HK': '手機開鏡遠距敵機還原 3D 高達模型 · 狙擊介面零重疊大整理',
+      'zh-TW': '手機開鏡遠距敵機還原 3D 高達模型 · 狙擊介面零重疊大幅優化',
+      'zh-CN': '手机开镜远距敌机还原 3D 高达模型 · 狙击界面零重叠大幅优化',
+      ja: 'モバイル狙撃スコープで遠距離機体を3D表示化＆HUD重なりを完全解消',
+      ko: '모바일 저격 스코프 원거리 기체 3D 모델 복원 및 HUD 겹침 완전 해소',
+      th: 'ซูมสโคปมือถือเห็นหุ่น 3D จริงในระยะไกล พร้อมจัดหน้าจอสไนเปอร์ไม่ให้ซ้อนทับ'
+    },
+    summary: {
+      en: 'Distant targets viewed through the 2×–16× Linked Rifle scope now stay crisp full 3D mobile suits instead of collapsing into flat diamond markers—aiming downrange prioritizes the sharpest suit models near your crosshair. On mobile landscape screens, the zoom bar moves cleanly clear of the Full Burst button, the invite pill hides while aiming, and live HP folds neatly into the scope rangefinder pill above the weapon row.',
+      'zh-HK': '修正手機開 2×–16× 合體長槍狙擊鏡時，遠距敵機被簡化做紅色菱形佔位物嘅問題——而家視野倍率會自動計入模型細節距離，準心附近遠距敵機即刻還原清晰 3D 高達機體。同時清理手機橫屏開鏡時所有介面重疊：變焦條向左讓位避開大絕掣、開鏡期間自動收起邀請膠囊，並將即時血量整合入狙擊測距列，置於武器列上方。',
+      'zh-TW': '修正手機開啟 2×–16× 合體長槍狙擊鏡時，遠距敵機被簡化為紅色菱形佔位物的問題——現在視野倍率會自動納入模型細節距離，準心附近的遠距敵機立即還原清晰 3D 高達機體。同時整理手機橫向開鏡的所有介面重疊：變焦條向左移開避開必殺技按鈕、開鏡期間自動隱藏邀請膠囊，並將即時血量整合進狙擊測距列，位於武器列上方。',
+      'zh-CN': '修正手机开启 2×–16× 合体长枪狙击镜时，远距敌机被简化为红色菱形占位物的问题——现在视野倍率会自动纳入模型细节距离，准心附近的远距敌机立即还原清晰 3D 高达机体。同时整理手机横向开镜的所有界面重叠：变焦条向左移开避开必杀技按钮、开镜期间自动隐藏邀请胶囊，并将实时血量整合进狙击测距列，位于武器列上方。',
+      ja: 'モバイルで2×–16×ロングライフルのスコープを覗いた際、遠距離の敵機が赤いひし形の簡易表示に置き換わっていた不具合を修正しました。ズーム倍率に応じてモデル詳細度と表示優先度を自動補正し、照準付近の機体をくっきり3D表示します。さらに横画面ではズームバーを必殺ボタンから左へ離し、照準中は招待ボタンを自動で隠し、HPを測距バー内へ統合して武器バーの上にすっきり収めました。',
+      ko: '모바일에서 2×–16× 롱 라이플 스코프로 원거리 적을 조준할 때 붉은 마름모 대용 모델로 바뀌던 문제를 수정했습니다. 이제 줌 배율을 반영해 조준선 근처 적 기체를 선명한 3D 모델로 유지합니다. 가로 화면에서는 줌 바를 필살기 버튼 왼쪽으로 띄우고, 조준 중 초대 버튼을 자동 숨김 처리하며, 체력 표시를 거리 측정 바 안에 통합해 무기 바 위쪽에 깔끔하게 배치했습니다.',
+      th: 'แก้ไขปัญหาเมื่อใช้สโคป 2×–16× บนมือถือแล้วศัตรูระยะไกลกลายเป็นทรงเพชรสีแดงแทนที่จะเป็นหุ่น 3D ตอนนี้ระบบคำนวณระยะตามกำลังซูมและให้ความสำคัญกับเป้าหมายใกล้เป้าเล็ง พร้อมจัด UI แนวนอนบนมือถือไม่ให้ซ้อนทับ: เลื่อนแถบซูมหลบปุ่มท่าไม้ตาย ซ่อนปุ่มชวนเพื่อนขณะเล็ง และรวมค่า HP ไว้ในแถบวัดระยะเหนือแถบอาวุธอย่างลงตัว'
+    },
+    highlights: {
+      en: [
+        'Optic-aware 3D models at 2×–16×: zooming in on distant rivals automatically scales detail distance and prioritizes enemies closest to your crosshair, keeping full 3D silhouettes crisp across the harbour.',
+        'Zoom rail clears the Full Burst button: the vertical 2×–16× bar now sits cleanly to the left of the right-hand action cluster on mobile landscape screens.',
+        'Zero clutter inside the lens: the invite capsule auto-hides while scoped, and mobile HP joins range and stealth status inside one slim pill resting comfortably above the weapon row.'
+      ],
+      'zh-HK': [
+        '2×–16× 倍率感知 3D 模型：開鏡拉近遠距敵機時自動提升模型細節級別，並優先畀準心最近嘅目標保留完整 3D 骨架，告別紅色菱形。',
+        '變焦條不再壓住大絕掣：手機橫屏下 2×–16× 玻璃變焦條向左讓足距離，清晰避開右側全彈發射按鈕。',
+        '鏡內畫面零遮擋：開鏡期間自動收起頂部邀請朋友膠囊，底部取消多餘舊血條，改為單一精簡列顯示即時 HP、距離、倍率同潛行狀態。'
+      ],
+      'zh-TW': [
+        '2×–16× 倍率感知 3D 模型：開鏡拉近遠距敵機時自動提升模型細節等級，並優先讓準心最近的目標保留完整 3D 骨架，告別紅色菱形。',
+        '變焦條不再壓住必殺技鍵：手機橫向下 2×–16× 玻璃變焦條向左留足間距，清晰避開右側全彈發射按鈕。',
+        '鏡內畫面零遮擋：開鏡期間自動隱藏頂部邀請朋友膠囊，底部移除重複舊血條，改為單一精簡列顯示即時 HP、距離、倍率與潛行狀態。'
+      ],
+      'zh-CN': [
+        '2×–16× 倍率感知 3D 模型：开镜拉近远距敌机时自动提升模型细节等级，并优先让准心最近的目标保留完整 3D 骨架，告别红色菱形。',
+        '变焦条不再压住必杀技键：手机横向下 2×–16× 玻璃变焦条向左留足间距，清晰避开右侧全弹发射按钮。',
+        '镜内画面零遮挡：开镜期间自动隐藏顶部邀请朋友胶囊，底部移除重复旧血条，改为单一精简列显示实时 HP、距离、倍率与潜行状态。'
+      ],
+      ja: [
+        '2×–16×倍率連動の3D表示：ズーム倍率に応じて詳細度距離を自動補正し、照準付近の遠距離機体に優先してフル3Dモデルを割り当てます。',
+        'ズームバーと必殺ボタンの重なりを解消：横画面モバイルで2×–16×バーを右アクション群の左側へすっきり配置しました。',
+        'スコープ内の視界を整理：照準中は招待ボタンを自動で隠し、HP・距離・倍率・ステルス状態を武器バー上の1本バーに統合しています。'
+      ],
+      ko: [
+        '2×–16× 배율 연동 3D 모델: 줌 배율에 따라 디테일 거리를 자동 보정하고 조준선 근처 원거리 적에게 우선적으로 3D 기체 모델을 유지합니다.',
+        '줌 바·필살기 겹침 해결: 가로 화면 모바일에서 2×–16× 바를 우측 액션 영역 왼쪽으로 깔끔하게 이격했습니다.',
+        '조준 시야 정리: 조준 중 초대 버튼을 자동 숨기고, HP·거리·배율·은신 상태를 무기 바 위 한 줄 바에 통합했습니다.'
+      ],
+      th: [
+        'โมเดล 3D ปรับตามกำลังซูม 2×–16×: คำนวณระยะรายละเอียดอัตโนมัติและให้สิทธิ์หุ่น 3D กับเป้าหมายใกล้กากบาทเล็งมากที่สุด ไม่มีเพชรแดงกวนสายตา',
+        'แถบซูมไม่ทับปุ่มท่าไม้ตาย: ย้ายแถบ 2×–16× หลบไปทางซ้ายของกลุ่มปุ่มฝั่งขวาบนมือถือแนวนอน',
+        'มุมมองสโคปสะอาดตา: ซ่อนปุ่มชวนเพื่อนระหว่างเล็ง และรวม HP ระยะทาง กำลังซูม และสถานะพรางตัวไว้ในแถบเดียวเหนือแถบอาวุธ'
+      ]
+    },
+    tip: {
+      en: { keys: ['2', 'SCOPE', '16×'], text: 'Select the Linked Rifle (slot 2), hold the Scope button on mobile (or RMB on desktop), and tap 16× to line up distant targets with full 3D clarity and a clean sightline.' },
+      'zh-HK': { keys: ['2', '開鏡', '16×'], text: '揀選合體長槍（2 號位），手機按住「開鏡」（電腦長按右鍵）再點 16×，遠距離敵機都會保持清晰 3D 機體，兼且鏡內完全冇按鍵遮擋！' },
+      'zh-TW': { keys: ['2', '開鏡', '16×'], text: '選擇合體長槍（2 號位），手機按住「開鏡」（電腦按住右鍵）再點 16×，遠距離敵機也會保持清晰 3D 機體，且鏡內完全沒有按鍵遮擋！' },
+      'zh-CN': { keys: ['2', '开镜', '16×'], text: '选择合体长枪（2 号位），手机按住“开镜”（电脑按住右键）再点 16×，远距离敌机也会保持清晰 3D 机体，且镜内完全没有按键遮挡！' },
+      ja: { keys: ['2', 'SCOPE', '16×'], text: 'ロングライフル（スロット2）を選んでスマホのスコープボタン（PCは右クリック）を押し、16×をタップすると遠距離機体もくっきり3Dで狙えます！' },
+      ko: { keys: ['2', 'SCOPE', '16×'], text: '롱 라이플(2번 슬롯)을 선택하고 모바일 조준 버튼(PC 우클릭)으로 16×를 열면 원거리 적도 선명한 3D 모델로 깔끔하게 노릴 수 있습니다!' },
+      th: { keys: ['2', 'SCOPE', '16×'], text: 'เลือกปืนยาวเชื่อม (ช่อง 2) กดปุ่มสโคปบนมือถือ (หรือคลิกขวาบนคอม) แล้วแตะ 16× เพื่อเล็งศัตรูระยะไกลแบบหุ่น 3D คมชัดไม่มีปุ่มบัง!' }
+    }
+  },
+  {
+    id: '2026-12-22-dragoon-beams-mobile-ergonomics',
+    version: 'v1.25',
+    date: '2026-12-22',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: '8-Pod Remote Beam Volley & Ergonomic Mobile Thumb Controls',

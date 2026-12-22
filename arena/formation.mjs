@@ -6,6 +6,7 @@ import { locomotion } from './locomotion.mjs'
 import { floorAt } from './map.mjs'
 import { uploadRange } from './zero-copy.mjs'
 import { LOD_CULLED, createSphereSlab, isWasmSimdActive } from './wasm-accel.mjs'
+import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
 const WASM_CALLS_KEY=Symbol.for('sdg.arena.wasmCalls')
 const SIMD_LOD_THRESHOLD=4
@@ -14,24 +15,178 @@ const bumpWasmCalls=()=>{globalThis[WASM_CALLS_KEY]=(globalThis[WASM_CALLS_KEY]|
 const {damp,clamp,smoothstep}=T.MathUtils
 const turn=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f
 const RIG_BUDGET=[12,18,24]
+export const BASE_OPTIC_FOV=54
+export const SCOPED_OPTIC_FOV_MAX=30
+const BASE_HALF_FOV_TAN=Math.tan((BASE_OPTIC_FOV*Math.PI)/360)
 export const MOBILE_RIVAL_MID_DIST=22
-export const MOBILE_RIVAL_PROXY_DIST=75
 const PROXY_CAP=100
 
-export function selectSuitLod({menu=false,hero=false,quality=2,distance=0,coarseMobile=false}={}){
-  if(menu)return coarseMobile?1:0
-  if(hero)return (quality===0||coarseMobile)?1:0
-  if(coarseMobile){
-    if(distance<=MOBILE_RIVAL_MID_DIST)return quality===0?2:1
-    return distance<=42?2:3
-  }
-  return distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
+export function opticDistanceScale(fov=BASE_OPTIC_FOV){
+  if(!Number.isFinite(fov)||fov<=0||fov>=BASE_OPTIC_FOV)return 1
+  return clamp(Math.tan((fov*Math.PI)/360)/BASE_HALF_FOV_TAN,0.04,1)
 }
 
-function distantProxies(scene){
-  const geo=new T.OctahedronGeometry(1.15,0)
-  geo.scale(.92,1.65,.62)
-  const mat=new T.MeshBasicMaterial({color:0xffffff})
+export function selectSuitLod({menu=false,hero=false,quality=2,distance=0,fov=BASE_OPTIC_FOV,coarseMobile=false}={}){
+  if(menu)return coarseMobile?1:0
+  if(hero)return (quality===0||coarseMobile)?1:0
+  const effectiveDist=distance*opticDistanceScale(fov)
+  if(coarseMobile){
+    if(effectiveDist<=MOBILE_RIVAL_MID_DIST)return quality===0?2:1
+    return effectiveDist<=42?2:3
+  }
+  return effectiveDist<(quality===2?16:8)?1:effectiveDist<(quality===2?58:42)?2:3
+}
+
+/**
+ * Bake a compact static flight-pose silhouette geometry directly from the authored
+ * Gundam lod[3] mesh so 100-pilot crowd overflow renders real mobile suits in one
+ * InstancedMesh draw call (zero skinning, zero geometric placeholder primitives).
+ */
+export function buildSilhouetteGeometry(asset){
+  const src=asset?.lod?.[3]||asset?.lod?.[2]||asset?.lod?.[1]||asset?.lod?.[0]
+  const posAttr=src?.getAttribute?.('position')
+  if(!posAttr||posAttr.count===0)return new T.BufferGeometry()
+  const normAttr=src.getAttribute('normal')
+  const colAttr=src.getAttribute('color')
+  const skinAttr=src.getAttribute('skinIndex')
+  const idxAttr=src.getIndex()
+
+  const links=Array.isArray(asset.links)?asset.links:[]
+  const bindPose=asset.poses?.bind||asset.poses?.rest||[]
+  const flyPose=asset.poses?.fly||asset.poses?.rest||bindPose
+  const bindWorld=[]
+  const flyWorld=[]
+  const skinMat=[]
+  const normMat=[]
+  const local=new T.Matrix4()
+  const invBind=new T.Matrix4()
+  const zeroP=new T.Vector3(0,0,0)
+  const idQ=new T.Quaternion()
+  const oneS=new T.Vector3(1,1,1)
+
+  for(let i=0;i<links.length;i++){
+    const parent=links[i][1]
+    const bp=bindPose[i]
+    local.compose(bp?.p??zeroP,bp?.q??idQ,bp?.s??oneS)
+    const bw=parent>=0&&bindWorld[parent]?bindWorld[parent].clone().multiply(local):local.clone()
+    bindWorld[i]=bw
+
+    const fp=flyPose[i]??bp
+    local.compose(fp?.p??zeroP,fp?.q??idQ,fp?.s??oneS)
+    const fw=parent>=0&&flyWorld[parent]?flyWorld[parent].clone().multiply(local):local.clone()
+    flyWorld[i]=fw
+
+    invBind.copy(bw).invert()
+    const sm=fw.clone().multiply(invBind)
+    skinMat[i]=sm
+    normMat[i]=new T.Matrix3().getNormalMatrix(sm)
+  }
+
+  const span=(asset.top??3.22)-(asset.bottom??0)
+  const scale=span>1e-4?3.22/span:1
+  const yLift=-(asset.bottom??0)*scale
+
+  const srcCount=idxAttr?idxAttr.count:posAttr.count
+  const remap=new Int32Array(posAttr.count).fill(-1)
+  const uniqueSrc=[]
+  const rawIdx=new Uint32Array(srcCount)
+  for(let i=0;i<srcCount;i++){
+    const orig=idxAttr?idxAttr.getX(i):i
+    let mapped=remap[orig]
+    if(mapped===-1){
+      mapped=uniqueSrc.length
+      remap[orig]=mapped
+      uniqueSrc.push(orig)
+    }
+    rawIdx[i]=mapped
+  }
+
+  const uniqueCount=uniqueSrc.length
+  const positions=new Float32Array(uniqueCount*3)
+  const normals=new Float32Array(uniqueCount*3)
+  const colors=new Uint8Array(uniqueCount*3)
+  const v=new T.Vector3()
+  const n=new T.Vector3()
+
+  for(let i=0;i<uniqueCount;i++){
+    const orig=uniqueSrc[i]
+    const o3=i*3
+    const boneIdx=skinAttr?skinAttr.getX(orig):0
+    const sm=skinMat[boneIdx]
+    const nm=normMat[boneIdx]
+
+    v.set(posAttr.getX(orig),posAttr.getY(orig),posAttr.getZ(orig))
+    if(sm)v.applyMatrix4(sm)
+    positions[o3]=v.x*scale
+    positions[o3+1]=v.y*scale+yLift
+    positions[o3+2]=v.z*scale
+
+    if(normAttr){
+      n.set(normAttr.getX(orig),normAttr.getY(orig),normAttr.getZ(orig))
+      if(nm)n.applyMatrix3(nm)
+      if(n.lengthSq()>1e-10)n.normalize()
+      else n.set(0,1,0)
+    }else{
+      n.set(0,1,0)
+    }
+    normals[o3]=n.x
+    normals[o3+1]=n.y
+    normals[o3+2]=n.z
+
+    if(colAttr){
+      colors[o3]=Math.round(clamp(colAttr.getX(orig),0,1)*255)
+      colors[o3+1]=Math.round(clamp(colAttr.getY(orig),0,1)*255)
+      colors[o3+2]=Math.round(clamp(colAttr.getZ(orig),0,1)*255)
+    }else{
+      colors[o3]=235
+      colors[o3+1]=240
+      colors[o3+2]=250
+    }
+  }
+
+  const out=new T.BufferGeometry()
+  out.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  out.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+  out.setAttribute('color',new T.BufferAttribute(colors,3,true))
+  const indices=uniqueCount<=65535?Uint16Array.from(rawIdx):rawIdx
+  out.setIndex(new T.BufferAttribute(indices,1))
+  out.computeBoundingSphere()
+  return out
+}
+
+function distantProxies(scene,asset){
+  const geo=buildSilhouetteGeometry(asset)
+  const rt=globalThis.__ARENA_WEBGPU_RUNTIME__||null
+  let mat
+  if(rt){
+    const {TSL,WebGPU}=rt
+    upgradeGeometryForWebGPU(geo)
+    mat=new WebGPU.MeshLambertNodeMaterial({vertexColors:true,emissive:0x0a101a})
+    const c=TSL.attribute('color','vec3').toVar()
+    const ic=TSL.varyingProperty('vec3','vInstanceColor')
+    const swap=ic.b.lessThan(0.5).and(c.b.greaterThan(c.r.mul(1.75))).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23))
+    const gc=TSL.select(swap,TSL.vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c)
+    mat.colorNode=TSL.pow(TSL.max(TSL.vec3(0.0),gc),TSL.vec3(2.18))
+  }else{
+    mat=new T.MeshLambertMaterial({vertexColors:true,emissive:0x0a101a})
+    mat.customProgramCacheKey=()=>'gundam-silhouette'
+    mat.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+        #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )
+          vColor = vec4( 1.0 );
+        #endif
+        #ifdef USE_COLOR
+          vec3 gc = color.rgb;
+          #ifdef USE_INSTANCING_COLOR
+            if ( instanceColor.b < 0.5 && gc.b > gc.r * 1.75 && gc.b > gc.g * 1.23 && gc.b > 0.23 ) {
+              gc = vec3( gc.b, gc.r * 0.85, gc.g * 0.65 );
+            }
+          #endif
+          vColor.rgb = pow( max( vec3( 0.0 ), gc ), vec3( 2.18 ) );
+        #endif
+      `)
+    }
+  }
   const mesh=new T.InstancedMesh(geo,mat,PROXY_CAP)
   mesh.name='Distant pilots'
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -41,13 +196,13 @@ function distantProxies(scene){
   mesh.frustumCulled=false
   scene.add(mesh)
   const dummy=new T.Object3D(),color=new T.Color()
-  const allyColor=new T.Color(0x7beeff),foeColor=new T.Color(0xff6b5c)
+  const allyColor=new T.Color(0xffffff),foeColor=new T.Color(0xff0000)
   let count=0
   return {
     begin(){count=0},
     push(p,enemy){
       if(count>=PROXY_CAP)return
-      dummy.position.set(p.x,p.y+1.65,p.z)
+      dummy.position.set(p.x,p.y,p.z)
       dummy.rotation.set(0,Math.PI-p.yaw,0)
       dummy.scale.setScalar(1)
       dummy.updateMatrix()
@@ -105,7 +260,7 @@ function pilot(asset,enemy,coarseMobile=false){
       root.rotateX(.019*Math.sin(t*1.48))
     }
   }
-  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false){
+  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false,fov=BASE_OPTIC_FOV){
     if(!p.hp){root.visible=false;initialized=false;poseParity=0;pendingPoseDt=0;return}
     let hadEvent=false
     for(const e of events){
@@ -132,7 +287,7 @@ function pilot(asset,enemy,coarseMobile=false){
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,
       smoothstep(weather.night,.46,.68),(.2+.17*moon)*low*(1+.12*sway))
     mesh.userData.isHero=hero
-    const index=selectSuitLod({menu,hero,quality,distance,coarseMobile})
+    const index=selectSuitLod({menu,hero,quality,distance,fov,coarseMobile})
     mesh.geometry=asset.lod[index]
     mesh.castShadow=quality===2?index<=2&&distance<48:(coarseMobile?hero:(index<=1&&distance<38))
     if(coarseMobile&&!hero&&!menu&&moving&&wasInitialized&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
@@ -176,9 +331,9 @@ export function formation(scene,assets,options=null){
   const coarseMobile=!!options?.coarseMobile
   const pool=[]
   const bySeat=new Map()
-  const proxies=distantProxies(scene)
+  const proxies=distantProxies(scene,assets?.[0])
   let quality=2
-  const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5)
+  const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5),ndc=new T.Vector3()
   const candidates=[]
   const candidatePool=[]
   const chosen=new Set()
@@ -249,10 +404,13 @@ export function formation(scene,assets,options=null){
   }
 
   function update(state,events,me,dt,t,camera,menu=false,hideSelf=false,weather={night:0,cloud:0},reduced=false){
-    view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
     proxies.begin()
     const players=state.players
     const budget=coarseMobile?Math.min(10,RIG_BUDGET[quality]??18):(RIG_BUDGET[quality]??18)
+    const fov=Number.isFinite(camera?.fov)&&camera.fov>0?camera.fov:BASE_OPTIC_FOV
+    const fovScale=opticDistanceScale(fov)
+    const scopedOptic=!menu&&fov<=SCOPED_OPTIC_FOV_MAX
     candidates.length=0
     const slab=players.length>=SIMD_LOD_THRESHOLD?ensureSphereSlab(players.length):null
     if(slab){
@@ -274,7 +432,7 @@ export function formation(scene,assets,options=null){
         slab.setPlanes(view.planes)
         const lod0=coarseMobile?MOBILE_RIVAL_MID_DIST:(quality===2?16:8)
         const lod1=coarseMobile?42:(quality===2?58:42)
-        const lod2=coarseMobile?MOBILE_RIVAL_PROXY_DIST:120
+        const lod2=120
         slab.cullAndLod(camera.position.x,camera.position.y,camera.position.z,lod0*lod0,lod1*lod1,lod2*lod2)
         bumpWasmCalls()
         const outDistSq=slab.outDistSq
@@ -283,22 +441,26 @@ export function formation(scene,assets,options=null){
           const i=activeIndices[s]
           const p=players[i]
           const distance=Math.sqrt(outDistSq[s])
+          const effectiveDist=distance*fovScale
           const hero=me.id===p.id
           const visible=menu||hero||outLod[s]!==LOD_CULLED
           if(!visible&&!hero){
             const existing=bySeat.get(i)
-            if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
-            continue
-          }
-          if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
-            const existing=bySeat.get(i)
-            if(existing)releaseRig(existing)
-            proxies.push(p,p.team!==me.team)
+            if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov)
             continue
           }
           const locked=p.id===me.target
+          // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
           const held=bySeat.has(p.id)?-8:0
-          const rank=hero?-1e9:locked?-1e6:distance+held
+          let rank
+          if(hero)rank=-1e9
+          else if(locked)rank=-1e6
+          else if(scopedOptic){
+            ndc.copy(ball.center).project(camera)
+            rank=Math.hypot(ndc.x,ndc.y)*250+effectiveDist+held
+          }else{
+            rank=distance+held
+          }
           pushCandidate(p,distance,hero,visible,rank)
         }
       }
@@ -312,23 +474,26 @@ export function formation(scene,assets,options=null){
         }
         ball.center.set(p.x,p.y+1.6,p.z)
         const distance=ball.center.distanceTo(camera.position)
+        const effectiveDist=distance*fovScale
         const hero=me.id===p.id
         const visible=menu||hero||view.intersectsSphere(ball)
         if(!visible&&!hero){
           const existing=bySeat.get(i)
-          if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
-          continue
-        }
-        if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
-          const existing=bySeat.get(i)
-          if(existing)releaseRig(existing)
-          proxies.push(p,p.team!==me.team)
+          if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov)
           continue
         }
         const locked=p.id===me.target
         // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
         const held=bySeat.has(p.id)?-8:0
-        const rank=hero?-1e9:locked?-1e6:distance+held
+        let rank
+        if(hero)rank=-1e9
+        else if(locked)rank=-1e6
+        else if(scopedOptic){
+          ndc.copy(ball.center).project(camera)
+          rank=Math.hypot(ndc.x,ndc.y)*250+effectiveDist+held
+        }else{
+          rank=distance+held
+        }
         pushCandidate(p,distance,hero,visible,rank)
       }
     }
@@ -354,7 +519,7 @@ export function formation(scene,assets,options=null){
         proxies.push(p,enemy)
         continue
       }
-      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile)
+      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov)
     }
     proxies.end()
   }

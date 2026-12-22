@@ -337,7 +337,7 @@ function drawInkLine(ctx, x1, y1, x2, y2, color, width = 1.2) {
   ctx.stroke()
 }
 
-export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced = false, touch = false) {
+export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced = false, touch = false, layout = null) {
   if (!scope || !(scope.open > 0.02)) return
   const code = resolveScopeLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
@@ -348,13 +348,14 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   const aperture = minDim * (0.44 + (1 - alpha) * 0.14)
   const compact = w < 720 || h < 480
   const portrait = h > w
+  const shortLandscape = compact && !portrait && h < 450
   const charge = clamp(scope.charge || 0, 0, 1)
   const phase = scope.phase ?? sniperPhase(charge)
   const chargeColor = phase === 2 ? '#ffd166' : phase === 1 ? '#5ff0ff' : '#e6f6ff'
   const readyGlow = phase === 2 ? (reduced ? 0.55 : 0.45 + 0.3 * Math.sin(t * 9)) : 0
   const targetLocked = Boolean(scope.rangeInfo?.target)
   const critAligned = Boolean(scope.rangeInfo?.crit)
-  const arcR = compact ? 42 : 54
+  const arcR = shortLandscape ? 32 : compact ? 40 : 54
 
   ctx.save()
   ctx.globalAlpha = alpha
@@ -403,7 +404,10 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   const hairColor = critAligned ? '#ff6f61' : targetLocked ? '#ffd166' : 'rgba(232, 250, 255, 0.9)'
 
   // Horizontal & vertical primary hairlines (break bottom vertical hairline before charge arc / % readout / rangefinder)
-  const topHairEnd = Math.max(gap + 8, Math.min(innerSpan * 0.72, cy - (Math.max(92, cy - aperture + (compact ? 22 : 28)) + 36)))
+  const topY = shortLandscape && touch
+    ? Math.max(82, cy - aperture + 42)
+    : Math.max(92, cy - aperture + (compact ? 22 : 28))
+  const topHairEnd = Math.max(gap + 8, Math.min(innerSpan * 0.72, cy - (topY + 36)))
   const botHairBreak = Math.min(innerSpan * 0.72, arcR - 6)
   drawInkLine(ctx, cx - innerSpan, cy, cx - gap, cy, 'rgba(190, 238, 255, 0.55)', 1)
   drawInkLine(ctx, cx + gap, cy, cx + innerSpan, cy, 'rgba(190, 238, 255, 0.55)', 1)
@@ -583,17 +587,25 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   }
   // Charge % numeric readout right beside bottom arc
   const pct = Math.round(charge * 100)
-  ctx.font = `800 ${compact ? 12 : 14}px ui-monospace, SFMono-Regular, Menlo, monospace`
+  ctx.font = `800 ${shortLandscape ? 11.5 : compact ? 12 : 14}px ui-monospace, SFMono-Regular, Menlo, monospace`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = 'rgba(3, 12, 24, 0.85)'
-  ctx.fillText(`${pct}%`, cx + 1, cy + arcR + 17)
-  ctx.fillStyle = chargeColor
-  ctx.fillText(`${pct}%`, cx, cy + arcR + 16)
-  if (phase === 2) {
-    ctx.font = `700 ${compact ? 9.5 : 10.5}px system-ui, sans-serif`
-    ctx.fillStyle = '#ffd166'
-    ctx.fillText(tr('MAX CHARGE', '滿蓄 · 破甲暴擊'), cx, cy + arcR + 30)
+  if (shortLandscape) {
+    const label = phase === 2 ? `${pct}% · ${tr('MAX', '滿蓄')}` : `${pct}%`
+    ctx.fillStyle = 'rgba(3, 12, 24, 0.85)'
+    ctx.fillText(label, cx + 1, cy + arcR + 15)
+    ctx.fillStyle = chargeColor
+    ctx.fillText(label, cx, cy + arcR + 14)
+  } else {
+    ctx.fillStyle = 'rgba(3, 12, 24, 0.85)'
+    ctx.fillText(`${pct}%`, cx + 1, cy + arcR + 17)
+    ctx.fillStyle = chargeColor
+    ctx.fillText(`${pct}%`, cx, cy + arcR + 16)
+    if (phase === 2) {
+      ctx.font = `700 ${compact ? 9.5 : 10.5}px system-ui, sans-serif`
+      ctx.fillStyle = '#ffd166'
+      ctx.fillText(tr('MAX CHARGE', '滿蓄 · 破甲暴擊'), cx, cy + arcR + 30)
+    }
   }
 
   // 5. Right-Side Vertical Liquid Glass Magnification Rail (2x / 4x / 8x / 16x)
@@ -644,7 +656,6 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   }
 
   // 6. Upper-Aperture Minimal Optic Header + Capacitor Energy Pips (clear of top scoreboard/compass)
-  const topY = Math.max(92, cy - aperture + (compact ? 22 : 28))
   const headText = tr('LONG-RANGE OPTIC', '長距離光學狙擊鏡')
   ctx.save()
   ctx.font = `700 ${compact ? 10 : 11}px ui-monospace, SFMono-Regular, Menlo, monospace`
@@ -681,8 +692,13 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   }
   ctx.restore()
 
-  // 7. Lower-Aperture Live Laser Rangefinder + Stealth / Exposure Pill (clear of bottom Ult ring)
-  const botY = Math.min(h - 118, cy + aperture - (compact ? 26 : 34))
+  // 7. Lower-Aperture Live Laser Rangefinder + Stealth / Exposure Pill (clear of bottom Ult ring & touch bar)
+  const keysTop = touch && layout?.keys?.top > 0 ? layout.keys.top : h - (touch ? 88 : 118)
+  const rawBotY = shortLandscape && touch
+    ? Math.min(keysTop - 22, h - 102)
+    : Math.min(h - 118, cy + aperture - (compact ? 26 : 34))
+  const minBotY = cy + arcR + (shortLandscape ? 32 : phase === 2 ? 48 : 34)
+  const botY = Math.max(minBotY, rawBotY)
   const distM = Math.round((scope.rangeInfo?.distance ?? SNIPER_SCOPED_RANGE) * 5)
   const leftText = `${distM.toLocaleString('en-US')} m  ·  ${scope.zoom}×`
   const statusLabel = scope.revealLeft > 0
@@ -691,30 +707,51 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
       ? tr('STEALTH', '潛行伏擊')
       : tr('OPTIC', '光學直瞄')
   const statusColor = scope.revealLeft > 0 ? '#ff8a5b' : scope.stealth ? '#5ef2b6' : '#9edbff'
+  const showHp = Boolean(touch && me)
+  const hpVal = showHp ? Math.max(0, Math.round(me.hp || 0)) : 0
+  const maxHp = showHp ? Math.max(1, me.maxHp || 1) : 1
+  const hpHealing = showHp && Boolean(me.autoHealing) && me.hp < me.maxHp
+  const hpText = showHp ? `${hpVal}${hpHealing ? '+' : ''} HP` : ''
+  const hpColor = hpVal < 0.27 * maxHp ? '#ff6255' : hpHealing ? '#5ef2a6' : '#f2fbff'
 
   ctx.save()
   ctx.font = `700 ${compact ? 11 : 12}px ui-monospace, SFMono-Regular, Menlo, monospace`
   ctx.textBaseline = 'middle'
+  const dividerGap = showHp ? 16 : 18
+  const hpW = showHp ? ctx.measureText(hpText).width : 0
   const leftW = ctx.measureText(leftText).width
   const rightW = ctx.measureText(statusLabel).width
-  const dividerGap = 18
-  const pillW = Math.max(204, leftW + rightW + dividerGap + 30)
+  const totalContentW = (showHp ? hpW + dividerGap : 0) + leftW + dividerGap + rightW
+  const pillW = Math.max(showHp ? 248 : 204, totalContentW + 30)
+  const pillScale = pillW > w - 24 ? Math.max(0.7, (w - 24) / pillW) : 1
+  if (pillScale < 1) {
+    ctx.translate(cx, botY)
+    ctx.scale(pillScale, pillScale)
+    ctx.translate(-cx, -botY)
+  }
   const pillX = cx - pillW / 2
   roundRect(ctx, pillX, botY - 14, pillW, 28, 14)
-  ctx.fillStyle = 'rgba(7, 18, 34, 0.68)'
+  ctx.fillStyle = showHp ? 'rgba(7, 18, 34, 0.88)' : 'rgba(7, 18, 34, 0.68)'
   ctx.fill()
   ctx.strokeStyle = critAligned ? 'rgba(255, 101, 93, 0.72)' : 'rgba(175, 232, 255, 0.3)'
   ctx.lineWidth = 1.1
   ctx.stroke()
 
-  const contentStart = cx - (leftW + dividerGap + rightW) / 2
+  let cursorX = cx - totalContentW / 2
   ctx.textAlign = 'left'
+  if (showHp) {
+    ctx.fillStyle = hpColor
+    ctx.fillText(hpText, cursorX, botY)
+    ctx.fillStyle = 'rgba(175, 220, 245, 0.35)'
+    ctx.fillRect(cursorX + hpW + dividerGap / 2 - 0.5, botY - 6, 1, 12)
+    cursorX += hpW + dividerGap
+  }
   ctx.fillStyle = '#f2fbff'
-  ctx.fillText(leftText, contentStart, botY)
+  ctx.fillText(leftText, cursorX, botY)
   ctx.fillStyle = 'rgba(175, 220, 245, 0.35)'
-  ctx.fillRect(contentStart + leftW + dividerGap / 2 - 0.5, botY - 6, 1, 12)
+  ctx.fillRect(cursorX + leftW + dividerGap / 2 - 0.5, botY - 6, 1, 12)
   ctx.fillStyle = statusColor
-  ctx.fillText(statusLabel, contentStart + leftW + dividerGap, botY)
+  ctx.fillText(statusLabel, cursorX + leftW + dividerGap, botY)
   ctx.restore()
 
   ctx.restore()

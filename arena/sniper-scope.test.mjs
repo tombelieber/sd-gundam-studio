@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import {
   SNIPER_FOVS,
   SNIPER_SCOPED_RANGE,
   SNIPER_STEALTH_TAG_RANGE,
   SNIPER_ZOOMS,
   createSniperOptics,
+  drawSniperScope,
   inSniperCone,
   isSniperActive,
   isStealthSniping,
@@ -341,4 +343,61 @@ test('sniper optics setZoom jumps directly across 2x/4x/8x/16x, clamps bounds, a
   assert.equal(optics.setZoom(-5), true)
   assert.equal(optics.zoomIndex, 0)
   assert.equal(optics.zoom, 2)
+})
+
+test('drawSniperScope at 844x390 touch landscape draws compact HP/range/status pill cleanly above weapons bar', () => {
+  const texts = []
+  const noop = () => {}
+  const ctx = {
+    globalAlpha: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'middle',
+    save: noop,
+    restore: noop,
+    beginPath: noop,
+    arc: noop,
+    moveTo: noop,
+    lineTo: noop,
+    stroke: noop,
+    fill: noop,
+    fillRect: noop,
+    roundRect: noop,
+    translate: noop,
+    scale: noop,
+    createRadialGradient: () => ({ addColorStop: noop }),
+    measureText: (s) => ({ width: String(s).length * 7 }),
+    fillText(str, x, y) { texts.push({ str: String(str), x, y }) }
+  }
+  const scope = {
+    open: 1, active: true, zoomIndex: 3, zoomDisplay: 3, zoom: 16,
+    charge: 1, phase: 2, readyPulse: 0, shotFlash: 0, hitFlash: 0,
+    blockedPulse: 0, critPulse: 0, killPulse: 0, stealth: true, revealLeft: 0,
+    rangeInfo: { distance: 382.8, target: {}, crit: true }
+  }
+  const me = { hp: 450, maxHp: 450, ammo: 12, autoHealing: false }
+  const layout = { keys: { top: 301 } }
+  drawSniperScope(ctx, 844, 390, scope, me, 0, 'zh-HK', true, true, layout)
+
+  const hpEntry = texts.find(t => t.str === '450 HP')
+  const distEntry = texts.find(t => t.str.includes('1,914 m'))
+  const statusEntry = texts.find(t => t.str === '潛行伏擊')
+  const maxEntry = texts.find(t => t.str.includes('100%') && t.str.includes('滿蓄'))
+  assert.ok(hpEntry, 'touch scope pill displays live HP')
+  assert.ok(distEntry, 'touch scope pill displays rangefinder distance')
+  assert.ok(statusEntry, 'touch scope pill displays stealth status')
+  assert.ok(maxEntry, 'shortLandscape combines 100% + MAX onto a single line')
+  assert.equal(hpEntry.y, distEntry.y)
+  assert.equal(distEntry.y, statusEntry.y)
+  assert.ok(distEntry.y > maxEntry.y + 14, `lower pill y=${distEntry.y} must stay below charge readout y=${maxEntry.y}`)
+  assert.ok(distEntry.y + 14 < layout.keys.top, `lower pill bottom ${distEntry.y + 14} must stay above keys.top=${layout.keys.top}`)
+
+  // Ensure main.mjs hides #hudInvite while sniper scope is open.
+  const mainSrc = fs.readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')
+  assert.match(mainSrc, /const syncInviteHud=\(\)=>inviteHud\.sync\(\{visible:[\s\S]*?!\(game\?\.scope\?\.open>0\.35\)/)
+  assert.match(mainSrc, /const scopedHud=Boolean\(game\.scope\?\.open>0\.35\)\s*if\(scopedHud!==lastScopedInvite\)/)
 })
