@@ -322,6 +322,19 @@ export function createKtx2Manager({
         compressed: !!tex.isCompressedTexture
       })
     }
+    if (support.backend === 'webgl2' && Array.isArray(tex.mipmaps) && tex.mipmaps.length > 0) {
+      const prevOnUpdate = tex.onUpdate
+      tex.onUpdate = updated => {
+        tex.onUpdate = null
+        prevOnUpdate?.(updated)
+        const mips = tex.mipmaps
+        if (Array.isArray(mips)) {
+          for (let i = 0; i < mips.length; i++) {
+            if (mips[i]) mips[i].data = null
+          }
+        }
+      }
+    }
     return tex
   }
 

@@ -159,7 +159,8 @@ function shipPaint(night,flutter) {
   return material
 }
 
-export function boats(scene) {
+export function boats(scene,options=null) {
+  const coarseMobile = !!options?.coarseMobile
   const night = {value:0}, flutter = {value:0}
   const paint = shipPaint(night,flutter)
   const shelter = moorings(scene,paint)
@@ -211,7 +212,8 @@ export function boats(scene) {
     const checkDamage = affectedSlots > 0 || hasDamage
     const continuous = simTime > lastSimTime && simTime - lastSimTime < 0.05
     const parity = frameParity++
-    if (quality === 0 && !checkDamage && continuous && parity > 0 && (parity & 1) === 1) return
+    const throttle = quality === 0 || (coarseMobile && quality <= 1 && !state?.flight)
+    if (throttle && !checkDamage && continuous && parity > 0 && (parity & 1) === 1) return
     lastSimTime = simTime
     visible.length = 0
     camera.updateMatrixWorld()

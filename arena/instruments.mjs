@@ -76,12 +76,22 @@ export function plate(g,x,y,w,h,c,k=5){
   g.fillStyle=c
   g.fill()
 }
-export function fontStyle(n,heavy=false){
-  return (heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", "Hiragino Sans", "Apple SD Gothic Neo", "Thonburi", sans-serif'
+const WIDE_SCRIPT_RE=/[\u3040-\u30ff\uac00-\ud7af\u0e00-\u0e7f]/
+const fontCacheBase=new Map(),fontCacheWide=new Map()
+export function fontStyle(n,heavy=false,text=''){
+  const wide=typeof text==='string'&&WIDE_SCRIPT_RE.test(text)
+  const cache=wide?fontCacheWide:fontCacheBase
+  const key=heavy?-n:n
+  let cached=cache.get(key)
+  if(!cached){
+    cached=(heavy?'italic 900 ':'700 ')+n+'px Drive, "PingFang HK", '+(wide?'"Hiragino Sans", "Apple SD Gothic Neo", "Thonburi", ':'')+'sans-serif'
+    if(cache.size<256)cache.set(key,cached)
+  }
+  return cached
 }
 export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
   g.textAlign=align
-  g.font=fontStyle(n,heavy)
+  g.font=fontStyle(n,heavy,s)
   g.fillStyle=c
   g.fillText(s,x,y,max)
 }

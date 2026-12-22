@@ -15,7 +15,8 @@ import { roadLight } from './roads-lighting.mjs'
 import { vehicleAtlas } from './roads-livery.mjs'
 import { publicWays, tramRoutes } from './roads-rail.mjs'
 
-export function roads(scene,pavement) {
+export function roads(scene,pavement,options=null) {
+  const coarseMobile = !!options?.coarseMobile
   const group = new Group()
   group.name = 'Victoria Harbour streets'
   group.userData.noReflection = true
@@ -91,7 +92,8 @@ export function roads(scene,pavement) {
       const hasDmg = !!(state?.damageChunks && state.damageChunks.length)
       const continuous = simTime > lastSimTime && simTime - lastSimTime < 0.05
       const parity = frameParity++
-      if (quality.value === 0 && !hasDmg && continuous && parity > 0 && (parity & 1) === 1) return
+      const throttle = quality.value === 0 || (coarseMobile && quality.value <= 1 && !flight)
+      if (throttle && !hasDmg && continuous && parity > 0 && (parity & 1) === 1) return
       lastSimTime = simTime
       move(simTime,camera,quality.value,flight,state?.damageChunks)
     },

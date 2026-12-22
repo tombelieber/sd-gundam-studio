@@ -224,11 +224,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   await bootYield()
   const quays=shores(scene,ground)
   await bootYield()
-  const streets=roads(scene,pavement)
+  const streets=roads(scene,pavement,{coarseMobile})
   const building=[relief,quays,signs,streets,city,landmarks,crowds(scene),districts]
   progress(.72)
   await bootYield()
-  const traffic=boats(scene),clouds=rain(scene)
+  const traffic=boats(scene,{coarseMobile}),clouds=rain(scene)
   const fleet=formation(scene,models,{coarseMobile})
   const registerAim=aimRegistered(fleet)
   const motion=new T.Vector3()
@@ -512,81 +512,115 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       for(let i=savedVis.length-1;i>=0;i--)savedVis[i].visible=false
     }
   }
+  let webgpuCombatWarmed=!isWebGPU
+  let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu
+  function warmWebGpuCombatPass(){
+    if(webgpuCombatWarmed||!isWebGPU)return
+    const prevTarget=renderer.getRenderTarget?.()??null
+    const prevAutoClear=renderer.autoClear
+    const prevScissorTest=renderer.getScissorTest?.()??false
+    const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
+    const prevShadowNeedsUpdate=renderer.shadowMap?renderer.shadowMap.needsUpdate:false
+    const savedCull=[]
+    const restoreWarmVfx=pushWarmVfx()
+    try{
+      scene.traverse(obj=>{
+        if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
+          savedCull.push(obj)
+          obj.frustumCulled=false
+        }
+      })
+      renderer.autoClear=false
+      renderer.setScissor?.(0,0,1,1)
+      renderer.setScissorTest?.(true)
+      // Main HDR MSAA pass (samples = renderer.samples): queues all ~85 pipelines in parallel.
+      renderer.setRenderTarget?.(optics.frameBuffer??null)
+      if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true
+      renderer.render(scene,camera)
+      if(computeFx.active)computeFx.update(renderer,0)
+      webgpuCombatWarmed=true
+    }finally{
+      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      restoreWarmVfx()
+      if(renderer.shadowMap)renderer.shadowMap.needsUpdate=prevShadowNeedsUpdate
+      renderer.setScissorTest?.(prevScissorTest)
+      if(prevScissor)renderer.setScissor?.(prevScissor)
+      renderer.setRenderTarget?.(prevTarget)
+      renderer.autoClear=prevAutoClear
+      renderer.info?.reset?.()
+      upgradeSceneGeometries()
+    }
+  }
+  function warmWebGpuMirrorPass(){
+    if(webgpuMirrorWarmed||!isWebGPU||coarseMobile||lowGpu)return
+    const warmTargets=[]
+    const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
+    ocean.reflection?.warmSize?.(oceanMirrorQ)
+    hull.mirror?.warmSize?.(q>=2?1:0)
+    if(oceanMirrorQ>0&&ocean.reflection?.target)warmTargets.push(ocean.reflection.target)
+    if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
+    for(let i=0;i<warmTargets.length;i++){
+      if(warmTargets[i]&&renderer.initRenderTarget){
+        try{renderer.initRenderTarget(warmTargets[i])}catch{}
+      }
+    }
+    if(!warmTargets[0]){
+      webgpuMirrorWarmed=true
+      return
+    }
+    const prevTarget=renderer.getRenderTarget?.()??null
+    const prevAutoClear=renderer.autoClear
+    const prevScissorTest=renderer.getScissorTest?.()??false
+    const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
+    const savedCull=[]
+    const savedNoRefl=[]
+    const pausedShadows=[]
+    const restoreWarmVfx=pushWarmVfx()
+    try{
+      scene.traverse(obj=>{
+        if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
+          savedCull.push(obj)
+          obj.frustumCulled=false
+        }
+      })
+      scene.traverse(obj=>{
+        if(!obj.visible)return
+        if(obj.userData?.noReflection){
+          obj.visible=false
+          savedNoRefl.push(obj)
+          return
+        }
+        if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
+          pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
+          obj.shadow.autoUpdate=false
+          obj.shadow.needsUpdate=false
+        }
+      })
+      renderer.autoClear=false
+      renderer.setRenderTarget?.(warmTargets[0])
+      renderer.setScissor?.(0,0,1,1)
+      renderer.setScissorTest?.(true)
+      renderer.render(scene,camera)
+      webgpuMirrorWarmed=true
+    }finally{
+      for(let i=pausedShadows.length-3;i>=0;i-=3){
+        pausedShadows[i].autoUpdate=pausedShadows[i+1]
+        pausedShadows[i].needsUpdate=pausedShadows[i+2]
+      }
+      for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
+      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      restoreWarmVfx()
+      renderer.setScissorTest?.(prevScissorTest)
+      if(prevScissor)renderer.setScissor?.(prevScissor)
+      renderer.setRenderTarget?.(prevTarget)
+      renderer.autoClear=prevAutoClear
+      renderer.info?.reset?.()
+    }
+  }
   try{
     if(isWebGPU){
-      const warmTargets=[]
-      if(!coarseMobile&&!lowGpu){
-        const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
-        ocean.reflection?.warmSize?.(oceanMirrorQ)
-        hull.mirror?.warmSize?.(q>=2?1:0)
-        if(oceanMirrorQ>0&&ocean.reflection?.target)warmTargets.push(ocean.reflection.target)
-        if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
-      }
-      for(let i=0;i<warmTargets.length;i++){
-        if(warmTargets[i]&&renderer.initRenderTarget){
-          try{renderer.initRenderTarget(warmTargets[i])}catch{}
-        }
-      }
-      const prevTarget=renderer.getRenderTarget?.()??null
-      const prevAutoClear=renderer.autoClear
-      const prevScissorTest=renderer.getScissorTest?.()??false
-      const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
-      const prevShadowNeedsUpdate=renderer.shadowMap?renderer.shadowMap.needsUpdate:false
-      const savedCull=[]
-      const savedNoRefl=[]
-      const pausedShadows=[]
-      const restoreWarmVfx=pushWarmVfx()
-      try{
-        scene.traverse(obj=>{
-          if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
-            savedCull.push(obj)
-            obj.frustumCulled=false
-          }
-        })
-        renderer.autoClear=false
-        renderer.setScissor?.(0,0,1,1)
-        renderer.setScissorTest?.(true)
-        // Main HDR MSAA pass (samples = renderer.samples): queues all ~85 pipelines in parallel.
-        renderer.setRenderTarget?.(optics.frameBuffer??null)
-        if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true
-        renderer.render(scene,camera)
-        // Desktop planar mirror pass (samples = 1, HalfFloat): pre-compiles reflection pipelines.
-        if(!coarseMobile&&!lowGpu&&warmTargets[0]){
-          scene.traverse(obj=>{
-            if(!obj.visible)return
-            if(obj.userData?.noReflection){
-              obj.visible=false
-              savedNoRefl.push(obj)
-              return
-            }
-            if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
-              pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
-              obj.shadow.autoUpdate=false
-              obj.shadow.needsUpdate=false
-            }
-          })
-          renderer.setRenderTarget?.(warmTargets[0])
-          renderer.setScissor?.(0,0,1,1)
-          renderer.setScissorTest?.(true)
-          renderer.render(scene,camera)
-        }
-        if(computeFx.active)computeFx.update(renderer,0)
-      }finally{
-        for(let i=pausedShadows.length-3;i>=0;i-=3){
-          pausedShadows[i].autoUpdate=pausedShadows[i+1]
-          pausedShadows[i].needsUpdate=pausedShadows[i+2]
-        }
-        for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
-        for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
-        restoreWarmVfx()
-        if(renderer.shadowMap)renderer.shadowMap.needsUpdate=prevShadowNeedsUpdate
-        renderer.setScissorTest?.(prevScissorTest)
-        if(prevScissor)renderer.setScissor?.(prevScissor)
-        renderer.setRenderTarget?.(prevTarget)
-        renderer.autoClear=prevAutoClear
-        renderer.info?.reset?.()
-        upgradeSceneGeometries()
-      }
+      upgradeSceneGeometries()
+      renderer.info?.reset?.()
     }else if(coarseMobile||lowGpu){
       if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
@@ -663,7 +697,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null,cockpitWarmed=!isWebGPU,webgpuCombatWarmed=isWebGPU
+  let linked=false,linking=null,cockpitWarmed=!isWebGPU
   function prepareFlight(){
     if(linked)return
     // Start the harbour-only variants before the first active frame. No
@@ -672,7 +706,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     renderer.setRenderTarget(optics.frameBuffer??null)
     try{
       if(isWebGPU){
-        webgpuCombatWarmed=true
+        warmWebGpuCombatPass()
+        warmWebGpuMirrorPass()
         districts.prepare(renderer,camera)?.catch?.(()=>{})
       }
       if(!cockpitWarmed){
@@ -693,9 +728,21 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const target=renderer.getRenderTarget()
       try{
         if(isWebGPU){
+          // Let Hangar frame 1 paint before synchronous combat/mirror pipeline warmup.
+          await yieldToBrowser()
+          if(isLost()||linked)return
+          if(!webgpuCombatWarmed){
+            warmWebGpuCombatPass()
+            await yieldToBrowser()
+            if(isLost()||linked)return
+          }
+          if(!webgpuMirrorWarmed){
+            warmWebGpuMirrorPass()
+            await yieldToBrowser()
+            if(isLost()||linked)return
+          }
           renderer.setRenderTarget(optics.frameBuffer??null)
           await districts.prepare(renderer,camera)
-          webgpuCombatWarmed=true
           renderer.setRenderTarget(target)
           await yieldToBrowser()
           if(isLost()||linked)return
@@ -751,6 +798,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const mark=tex=>{
       if(!tex||!tex.isTexture||seen.has(tex))return
       seen.add(tex)
+      if(tex.isCompressedTexture&&!tex.mipmaps?.[0]?.data)return
       const data=tex.source?.data
       if(data&&!data.closed)tex.needsUpdate=true
     }
