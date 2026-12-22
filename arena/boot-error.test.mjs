@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryLoad } from './boot-assets.mjs'
-import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail, isContextLossBlocked, isLowGpuSession, LOW_GPU_KEY, LOW_GPU_TTL_MS, markLowGpuSession } from './boot-error.mjs'
+import { describeBootError, classifyBootReason, createBootErrorGate, extractBootDetail, isContextLossBlocked, isLowGpuSession, LOW_GPU_KEY, LOW_GPU_TTL_MS, markLowGpuSession, shouldAutoReloadContext, shouldAutoReloadOnRestore } from './boot-error.mjs'
 
 test('transient asset failures retry with increasing delays',async()=>{
   let calls=0
@@ -211,12 +211,12 @@ test('classifyBootReason walks multi-level cause.cause chains and extractBootDet
   const webglErr=Object.assign(new Error('WebGL 2 is unavailable'),{
     code:'WEBGL2_UNAVAILABLE',
     webgl1:true,
-    reason:'Could not create context at https://evil.example/secret user@example.com /Users/tom/dev'
+    reason:'Could not create context at https://evil.example/secret user@example.com /home/pilot/dev'
   })
   const detailGl=extractBootDetail(webglErr)
   assert.match(detailGl,SAFE_STR_RE)
   assert.match(detailGl,/^webgl1_only/)
-  assert.doesNotMatch(detailGl,/evil\.example|user@|Users/i)
+  assert.doesNotMatch(detailGl,/evil\.example|user@|home|pilot/i)
 })
 
 test('markLowGpuSession and isLowGpuSession enforce TTL and survive missing/corrupt storage',()=>{
@@ -291,4 +291,65 @@ test('isContextLossBlocked and describeBootError give close-and-reopen-tab recov
   assert.equal(en.code,'WEBGL2_UNAVAILABLE')
   assert.match(en.detail,/Close and reopen/i)
   assert.match(zh.detail,/關閉並重新開啟/)
+})
+
+test('classifyBootReason catches Chromium shaderSource/WebGL null-handle TypeErrors as context_lost',()=>{
+  const chromeShader=new TypeError("Failed to execute 'shaderSource' on 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLShader'.")
+  assert.equal(classifyBootReason(chromeShader),'context_lost')
+  const chromeAttach=new TypeError("Failed to execute 'attachShader' on 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLProgram'.")
+  assert.equal(classifyBootReason(chromeAttach),'context_lost')
+})
+
+test('extractBootDetail preserves Safari/V8 null-deref targets and bare Error hints without PII',()=>{
+  const safariNull=new TypeError("null is not an object (evaluating 'gl.getParameter')")
+  const d1=extractBootDetail(safariNull)
+  assert.match(d1,SAFE_STR_RE)
+  assert.equal(d1,'TypeError:null_eval_gl.getParameter')
+
+  const safariUndef=new TypeError("undefined is not an object (evaluating 'program.getUniforms')")
+  const d2=extractBootDetail(safariUndef)
+  assert.match(d2,SAFE_STR_RE)
+  assert.equal(d2,'TypeError:undef_eval_program.getUniforms')
+
+  const v8Read=new TypeError("Cannot read properties of null (reading 'alpha')")
+  const d3=extractBootDetail(v8Read)
+  assert.match(d3,SAFE_STR_RE)
+  assert.equal(d3,'TypeError:null_read_alpha')
+
+  const bareErr=new Error('')
+  bareErr.stack='Error\n    at bootAirspace (https://example.com/app.js:12:34)'
+  const d4=extractBootDetail(bareErr)
+  assert.match(d4,SAFE_STR_RE)
+  assert.equal(d4,'at_bootAirspace')
+  assert.doesNotMatch(d4,/example\.com|https/i)
+})
+
+test('describeBootError gives actionable IAB recovery copy on iOS and Android without breaking non-IAB copy',()=>{
+  const unavail=Object.assign(new Error('WebGL 2 is unavailable'),{code:'WEBGL2_UNAVAILABLE'})
+  const iosIab=describeBootError(unavail,a=>a,{inApp:true,platform:'ios'})
+  assert.equal(iosIab.code,'WEBGL2_UNAVAILABLE')
+  assert.match(iosIab.detail,/Open in Safari/i)
+  const androidIab=describeBootError(unavail,a=>a,{inApp:true,platform:'android'})
+  assert.match(androidIab.detail,/Open in Chrome/i)
+
+  const blockedErr=Object.assign(new Error('WebGL 2 is unavailable'),{code:'WEBGL2_UNAVAILABLE',blocked:true,reason:'Web page caused context loss and was blocked'})
+  const androidBlocked=describeBootError(blockedErr,a=>a,{inApp:true,platform:'android'})
+  assert.match(androidBlocked.detail,/Open in Chrome/i)
+
+  const persistentLost=describeBootError({code:'CONTEXT_LOST'},a=>a,{inApp:true,platform:'ios',persistent:true})
+  assert.equal(persistentLost.code,'CONTEXT_LOST')
+  assert.match(persistentLost.detail,/Open in Safari/i)
+})
+
+test('shouldAutoReloadContext and shouldAutoReloadOnRestore prevent blocked-tab reload loops',()=>{
+  assert.equal(shouldAutoReloadContext({hasGame:false,blocked:false,startedLowGpu:false,hidden:false,canAutoReload:true}),true)
+  assert.equal(shouldAutoReloadContext({hasGame:false,blocked:false,startedLowGpu:true,hidden:false,canAutoReload:true}),false)
+  assert.equal(shouldAutoReloadContext({hasGame:false,blocked:true,startedLowGpu:false,hidden:false,canAutoReload:true}),false)
+  assert.equal(shouldAutoReloadContext({hasGame:false,blocked:false,startedLowGpu:false,hidden:true,canAutoReload:true}),false)
+  assert.equal(shouldAutoReloadContext({hasGame:true,blocked:false,startedLowGpu:false,hidden:false,canAutoReload:true}),false)
+
+  assert.equal(shouldAutoReloadOnRestore({blocked:false,startedLowGpu:false,hidden:false,canAutoReload:true}),true)
+  assert.equal(shouldAutoReloadOnRestore({blocked:false,startedLowGpu:true,hidden:false,canAutoReload:true}),false)
+  assert.equal(shouldAutoReloadOnRestore({blocked:true,startedLowGpu:false,hidden:false,canAutoReload:true}),false)
+  assert.equal(shouldAutoReloadOnRestore({blocked:false,startedLowGpu:false,hidden:true,canAutoReload:true}),false)
 })

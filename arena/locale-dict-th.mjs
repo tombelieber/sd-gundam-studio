@@ -834,5 +834,15 @@ export const TH_DICT = {
   'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': 'ไม่แสวงหากำไร · เดโมเทคโนโลยีและ AI · ข้อจำกัด ↗',
   'Non-Commercial & Technical Disclaimer': 'ข้อจำกัดความรับผิดชอบ (ไม่แสวงหากำไร · เดโมเทคโนโลยี)',
   'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': 'เว็บไซต์นี้เป็นเดโมแสดงความสามารถด้านเทคโนโลยีและโมเดล AI แบบไม่เป็นทางการ ไม่แสวงหากำไรและฟรี 100% ไม่มีโฆษณาหรือการขายใดๆ หากเจ้าของสิทธิ์แจ้งมา เราจะลบไฟล์แฟนเมดที่เกี่ยวข้องทันทีและคงไว้เฉพาะงานเทคนิคเท่านั้น',
-  'Full disclaimer': 'อ่านข้อจำกัดเต็ม'
+  'Full disclaimer': 'อ่านข้อจำกัดเต็ม',
+  'Graphics interrupted in in-app browser.': 'กราฟิกขัดข้องในเบราว์เซอร์ในแอป',
+  'Tap Reload, or tap ••• / Share → Open in Safari for stable 3D graphics.': 'แตะโหลดใหม่ หรือแตะ ••• / แชร์ → เปิดใน Safari เพื่อกราฟิก 3D ที่เสถียร',
+  'Tap Open in Chrome below, or tap Reload to try again.': 'แตะเปิดใน Chrome ด้านล่าง หรือแตะโหลดใหม่เพื่อลองอีกครั้ง',
+  'Open this page in Safari or Chrome for stable 3D graphics, or tap Reload.': 'เปิดหน้านี้ใน Safari หรือ Chrome เพื่อกราฟิก 3D ที่เสถียร หรือแตะโหลดใหม่',
+  'Tap ••• or Share → Open in Safari, or copy the link below instead of reloading.': 'แตะ ••• หรือแชร์ → เปิดใน Safari หรือคัดลอกลิงก์ด้านล่างแทนการรีโหลด',
+  'Tap Open in Chrome below instead of reloading this in-app browser.': 'แตะเปิดใน Chrome ด้านล่างแทนการรีโหลดในเบราว์เซอร์ในแอปนี้',
+  'This in-app browser could not start 3D graphics.': 'เบราว์เซอร์ในแอปนี้ไม่สามารถเริ่มกราฟิก 3D ได้',
+  'Tap ••• or Share → Open in Safari, or copy the link below.': 'แตะ ••• หรือแชร์ → เปิดใน Safari หรือคัดลอกลิงก์ด้านล่าง',
+  'Tap Open in Chrome below, or copy the link to open in Chrome.': 'แตะเปิดใน Chrome ด้านล่าง หรือคัดลอกลิงก์เพื่อเปิดใน Chrome',
+  'Open this page in Safari or Chrome for full 3D support.': 'เปิดหน้านี้ใน Safari หรือ Chrome เพื่อรองรับกราฟิก 3D เต็มรูปแบบ'
 }

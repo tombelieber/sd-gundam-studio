@@ -382,6 +382,10 @@ export function createGpuPacer(renderer, profiler = null) {
   }
 
   function renderScissorWarmup(scene, camera, frameBuffer, saved) {
+    if (renderer.getContext?.().isContextLost?.()) {
+      for (let i = 0; i < saved.length; i++) saved[i].frustumCulled = true
+      return
+    }
     const prevTarget = renderer.getRenderTarget?.() ?? null
     const face = renderer.getActiveCubeFace?.() ?? 0
     const mip = renderer.getActiveMipmapLevel?.() ?? 0
@@ -480,6 +484,13 @@ export function createGpuPacer(renderer, profiler = null) {
     if (isLost?.()) {
       for (let j = 0; j < saved.length; j++) saved[j].frustumCulled = true
       return
+    }
+    if (chunk === 1 && yieldFn) {
+      await yieldFn()
+      if (isLost?.()) {
+        for (let j = 0; j < saved.length; j++) saved[j].frustumCulled = true
+        return
+      }
     }
     renderScissorWarmup(scene, camera, frameBuffer, saved)
   }

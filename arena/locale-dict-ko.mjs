@@ -834,5 +834,15 @@ export const KO_DICT = {
   'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': '비상업·비영리 · 순수 기술·AI 역량 데모 · 면책 조항 ↗',
   'Non-Commercial & Technical Disclaimer': '비상업·비영리 및 기술 데모 면책 조항',
   'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': '본 사이트는 비공식·완전 비상업·비영리 기술 및 AI 모델 역량 데모($0, 광고·유료화·에셋 판매 없음)입니다. 권리자와 무관하며 요청 시 해당 팬 에셋을 즉시 삭제하고 순수 기술 작업만 유지합니다.',
-  'Full disclaimer': '전체 면책 조항'
+  'Full disclaimer': '전체 면책 조항',
+  'Graphics interrupted in in-app browser.': '인앱 브라우저에서 그래픽이 중단되었습니다.',
+  'Tap Reload, or tap ••• / Share → Open in Safari for stable 3D graphics.': '새로고침하거나 ••• 또는 공유 → Safari로 열면 안정적인 3D 그래픽으로 이용할 수 있습니다.',
+  'Tap Open in Chrome below, or tap Reload to try again.': '아래의 Chrome에서 열기를 누르거나 새로고침해 다시 시도하세요.',
+  'Open this page in Safari or Chrome for stable 3D graphics, or tap Reload.': '안정적인 3D 그래픽을 위해 Safari 또는 Chrome에서 열거나 새로고침하세요.',
+  'Tap ••• or Share → Open in Safari, or copy the link below instead of reloading.': '새로고침 대신 ••• 또는 공유 → Safari로 열거나 아래 링크를 복사하세요.',
+  'Tap Open in Chrome below instead of reloading this in-app browser.': '인앱 브라우저에서 새로고침하지 말고 아래의 Chrome에서 열기를 누르세요.',
+  'This in-app browser could not start 3D graphics.': '이 인앱 브라우저에서는 3D 그래픽을 시작할 수 없습니다.',
+  'Tap ••• or Share → Open in Safari, or copy the link below.': '••• 또는 공유 → Safari로 열거나 아래 링크를 복사하세요.',
+  'Tap Open in Chrome below, or copy the link to open in Chrome.': '아래의 Chrome에서 열기를 누르거나 링크를 복사해 Chrome에서 여세요.',
+  'Open this page in Safari or Chrome for full 3D support.': '완전한 3D 지원을 위해 Safari 또는 Chrome에서 이 페이지를 열어주세요.'
 }

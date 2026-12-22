@@ -757,7 +757,8 @@ const TW_TO_CN_PHRASES = [
   ['範', '范'],
   ['圍', '围'],
   ['純', '纯'],
-  ['決', '决']
+  ['決', '决'],
+  ['獲', '获']
 ]
 
 export function hkToCn(str) {

@@ -114,4 +114,6 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   assert.equal((preparePrograms.match(/isContextLost\?\.\(\)/g)||[]).length>=3,true,'prepare-programs.mjs must guard lost WebGL contexts on entry, per batch, and per program')
   assert.ok(workerSrc.includes("'X-Shard-Error': '1'"),'worker.mjs BattleRoom 503 catch must set X-Shard-Error header')
   assert.ok(main.includes('isLowGpuSession(')&&main.includes('markLowGpuSession('),'main.mjs must persist low-GPU safe mode after context_lost')
+  assert.ok(main.includes('shouldAutoReloadContext(')&&main.includes('loadRecovery'),'main.mjs must guard auto-reload loops and render IAB boot recovery actions')
+  assert.ok(webglContext.includes('isContextLost()'),'webgl-context.mjs must reject already-lost WebGL2 contexts before Renderer construction')
 })

@@ -91,6 +91,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
+  const inApp=!!options?.inApp
+  const constrainedBoot=coarseMobile||lowGpu||inApp
   const rendererOpts=resolveRendererOptions({coarseMobile,lowGpu})
   const {renderer,degraded,desynchronized}=createRenderer(canvas,rendererOpts)
   profiler?.setDesynchronized?.(desynchronized)
@@ -451,7 +453,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
   }
   try{
-    if(coarseMobile||lowGpu){
+    if(constrainedBoot){
       await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
       await yieldToBrowser()
@@ -476,7 +478,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   try{
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     await pod.prepare(renderer)
-    if(coarseMobile||lowGpu){
+    if(constrainedBoot){
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     }
@@ -510,8 +512,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
     const restoreWarmVfx=pushWarmVfx()
     try{
-      if(coarseMobile||lowGpu){
-        await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
+      if(constrainedBoot){
+        await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:(lowGpu||(inApp&&coarseMobile))?1:2,isLost})
       }else{
         pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
       }
