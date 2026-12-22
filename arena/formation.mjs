@@ -79,7 +79,7 @@ function pilot(asset,enemy,coarseMobile=false){
   let gestures=sortiePose(rig,asset)
   const motion=locomotion(rig,asset)
   const motionOpts={hero:false,reduced:false}
-  let lastYaw=0,initialized=false,walk=0,air=0,tilt=0,run=0,spin=0,strafe=0
+  let lastYaw=0,initialized=false,walk=0,air=0,tilt=0,run=0,spin=0,strafe=0,poseParity=0,pendingPoseDt=0
   const base=mesh.position.y
   function displayPose(p,state,dt,t,menu,sway){
     root.position.set(p.x,p.y,p.z)
@@ -106,14 +106,19 @@ function pilot(asset,enemy,coarseMobile=false){
     }
   }
   function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false){
-    if(!p.hp){root.visible=false;initialized=false;return}
-    for(const e of events)gestures.event(e,p,state.players,reduced)
+    if(!p.hp){root.visible=false;initialized=false;poseParity=0;pendingPoseDt=0;return}
+    let hadEvent=false
+    for(const e of events){
+      if(e&&(e.id===p.id||e.target===p.id))hadEvent=true
+      gestures.event(e,p,state.players,reduced)
+    }
     // Keep the view pilot's sockets alive behind the first-person camera.
     root.visible=visible
     mesh.visible=!hidden
-    if(!visible){gestures.tick(p,dt);initialized=false;return}
+    if(!visible){gestures.tick(p,dt);initialized=false;poseParity=0;pendingPoseDt=0;return}
     const sway=Math.sin(t*2.1+p.id)
     const moving=motion&&!menu
+    const wasInitialized=initialized
     if(moving){
       if(!initialized)motion.reset()
       initialized=true
@@ -130,13 +135,24 @@ function pilot(asset,enemy,coarseMobile=false){
     const index=selectSuitLod({menu,hero,quality,distance,coarseMobile})
     mesh.geometry=asset.lod[index]
     mesh.castShadow=quality===2?index<=2&&distance<48:index<=1&&distance<38
+    if(coarseMobile&&!hero&&!menu&&moving&&wasInitialized&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
+      poseParity++
+      if(((poseParity+p.id)&1)===1){
+        pendingPoseDt+=dt
+        root.position.set(p.x,p.y,p.z)
+        gestures.tick(p,dt)
+        return
+      }
+    }
+    const poseDt=dt+pendingPoseDt
+    pendingPoseDt=0
     const {hit,pulse,glow}=moving
-      ?gestures.animate(p,dt,t,false,0,0,0,0,0,reduced)
-      :gestures.animate(p,dt,t,menu,run,tilt,walk,spin,air,reduced)
+      ?gestures.animate(p,poseDt,t,false,0,0,0,0,0,reduced)
+      :gestures.animate(p,poseDt,t,menu,run,tilt,walk,spin,air,reduced)
     if(moving){
       motionOpts.hero=hero
       motionOpts.reduced=reduced
-      motion.update(p,state,dt,t,motionOpts)
+      motion.update(p,state,poseDt,t,motionOpts)
     }
     mat.emissive.setRGB(hit*.87+glow*.03,hit*.38+pulse*.052,glow*.09+p.invuln*.03+pulse*.14)
     gestures.tick(p,dt)
@@ -145,7 +161,7 @@ function pilot(asset,enemy,coarseMobile=false){
   function reset(){
     motion?.reset()
     root.visible=initialized=false
-    lastYaw=walk=air=tilt=run=spin=strafe=0
+    lastYaw=walk=air=tilt=run=spin=strafe=poseParity=pendingPoseDt=0
     gestures=sortiePose(rig,asset)
     mesh.userData.cue=null
     mesh.userData.gear=null
