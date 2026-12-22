@@ -141,7 +141,8 @@ test('simultaneous lethal hits trade fairly and both pilots respawn with protect
   step(s, inputs, 3.6)
   for (const pilot of [p, q]) {
     assert.equal(pilot.hp, pilot.maxHp)
-    assert.equal(pilot.ammo, 12)
+    assert.equal(pilot.ammo, pilot.maxAmmo)
+    assert.equal(pilot.weaponAmmo[2], 12)
     assert.equal(Math.abs(pilot.z), 53)
     assert.ok(pilot.invuln > 1.7)
   }

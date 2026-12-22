@@ -8,6 +8,20 @@ import {sets} from '../pilot/control.mjs'
 const {damp,clamp,smoothstep}=T.MathUtils
 const sides=['R','L']
 const {PI}=Math
+// Mode 0 (Follow / Escort): 4+4 high overhead/above-camera halo arc.
+const DRAGOON_TIERS_FOLLOW=[
+  {sx:.32,sy:.76,d:2.18,roll:-.34},
+  {sx:.50,sy:.66,d:2.10,roll:-.24},
+  {sx:.66,sy:.52,d:2.04,roll:-.14},
+  {sx:.78,sy:.36,d:2.00,roll:-.05}
+]
+// Mode 1 (Swarm Ready / Full Burst): 4+4 wide side-by-side flank formation.
+const DRAGOON_TIERS_SWARM=[
+  {sx:.74,sy:.38,d:2.06,roll:-.20},
+  {sx:.83,sy:.20,d:1.98,roll:-.10},
+  {sx:.85,sy:.00,d:1.92,roll:.04},
+  {sx:.77,sy:-.18,d:2.00,roll:.14}
+]
 
 export function firstPerson(scene,assets,fleet){
   const operator=forearms(scene,assets)
@@ -51,7 +65,7 @@ export function firstPerson(scene,assets,fleet){
     return fleet.anchor(id,name,out)
   }
 
-  function update(inside,me,events,dt,t,camera,weather,reduced,contacts,passiveShield=0){
+  function update(inside,me,events,dt,t,camera,weather,reduced,contacts,passiveShield=0,state=null){
     ports.clear()
     // Preserve sway/recoil/pilotId across brief scope transitions; reset only on pilot change.
     if(!inside)return
@@ -102,6 +116,16 @@ export function firstPerson(scene,assets,fleet){
     }
     const chest=sight.set(0,-.75*halfY,-.91).applyMatrix4(camera.matrixWorld)
     ports.set('chest',portVec('chest').copy(chest))
+    const shieldBroken=Boolean(me.shieldBroken)||(me.shieldHp??1)<=0
+    const effectivePassive=shieldBroken?0:passiveShield
+    let hasSwarmPods=(me.dragoonSwarmLeft??0)>0||(me.dragoonSwarmCd??0)>0||Boolean(gear.wol?.swarmDeployed)
+    if(!hasSwarmPods&&Array.isArray(state?.dragoonPods)){
+      const pods=state.dragoonPods
+      for(let i=0;i<pods.length;i++){
+        const pd=pods[i]
+        if(pd&&pd.owner===me.id&&pd.mode===1&&(pd.hp??1)>0){hasSwarmPods=true;break}
+      }
+    }
     for(const side of sides){
       const sign=side==='R'?1:-1
       const trace=recoils[linked?'L':side]
@@ -110,7 +134,12 @@ export function firstPerson(scene,assets,fleet){
       const hard=trace.barrelPiston*power
       const roll=trace.twist*power
       const guarding=gear.panels[side]>.03
-      const passiveSide=!!(passiveShield&(side==='L'?1:2))
+      const passiveBit=side==='L'?1:2
+      const rawPassive=shieldBroken?0:(gear.passive!=null?(gear.passive[side]||0):((effectivePassive&passiveBit)?1:0))
+      const passiveLevel=clamp(rawPassive,0,1)
+      const passiveSide=!guarding&&passiveLevel>.02
+      const passiveEase=guarding?0:smoothstep(passiveLevel,.02,.92)
+      const passiveSpring=passiveEase+(reduced?0:Math.sin(passiveEase*PI)*.035)
       const set=n['Set.'+side]
       const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
       const holder=blades?n['Petal.'+side]:set
@@ -126,22 +155,24 @@ export function firstPerson(scene,assets,fleet){
       const forward=1.135-1.8*kick-.27*hard
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power
-      if(gun){
-        // Keep cuff/forearm mounted whenever passive F shield is active, even if stowed (X).
-        const docked=n['ZGMF-X20A']&&!act&&!gear.shield&&!passiveSide&&gear.draw<=.24&&
-          (gear.phase==='draw'||gear.phase==='stow'||gear.phase==='stowed')
-        if(!docked){
+      const stowedGun=n['ZGMF-X20A']&&!act&&!gear.shield&&gear.draw<=.24&&
+        (gear.phase==='draw'||gear.phase==='stow'||gear.phase==='stowed')
+      if(gun&&(!stowedGun||!passiveSide)){
+        // Keep holstered pieces hidden when stowed and passive shield is OFF;
+        // when passive shield is ON and stowed, fall through to the unarmed forearm presentation.
+        if(!stowedGun){
           // The joined rifle has two barrels on one axis. The rear receiver
           // is left-handed in the authored assembly, the right slides forward.
           const burst=gear.id==='burst'
           const shift=linked?-.555:sign*(burst?.62:side==='R'?.588:.61)
-          const sx=shift+(linked?0:sw)-.016*lean*power+(linked?1:sign)*trace.wrist.x*power
-          const sy=(linked?-.516:burst?-.34:side==='R'?-.566:-.609)+pulse-.94*stow-.067*run+trace.wrist.y*power+.021*thrust*power
+          const passiveShiftX=linked?-.06*passiveSpring:sign*.07*passiveSpring
+          const sx=shift+passiveShiftX+(linked?0:sw)-.016*lean*power+(linked?1:sign)*trace.wrist.x*power
+          const sy=(linked?-.516:burst?-.34:side==='R'?-.566:-.609)+.05*passiveSpring+pulse-.94*stow*(1-passiveEase)-.067*run+trace.wrist.y*power+.021*thrust*power
           position(sx,sy,forward,linked?.284:.338)
           const rollSide=linked?-1:sign
-          frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7,
+          frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7*(1-passiveEase),
             shift*.134*fit+.055*hard*rollSide+drag.yaw,
-            drag.roll+rollSide*(.048+.15*run+roll),'YXZ')
+            drag.roll+rollSide*(.048+.15*run+roll)-(linked?0:sign*.12*passiveEase),'YXZ')
           frame.rotateY(PI)
           frame.rotateX(PI/2)
           // Share recoil stroke across rifle housing and holding palm.
@@ -153,9 +184,10 @@ export function firstPerson(scene,assets,fleet){
             bind(pilot,side,'hand',set,seat,false,passiveSide)
           }else{
             bind(pilot,side,'rifle',set,front,false,passiveSide)
-            // Keep the free wrist clear of the weapon display during the join.
-            frame.rotation.set(2.38,-.25,-.74,'YXZ')
-            position(.61+sw,-.508+.36*kick-.86*stow,forward,.31)
+            // Keep the free wrist clear of the weapon display during the join,
+            // and lift cleanly into viewport when Right passive beam shield is active.
+            frame.rotation.set(2.38-.24*passiveEase,-.25+.18*passiveEase,-.74+.22*passiveEase,'YXZ')
+            position(.61-.06*passiveSpring+sw,-.508+.36*kick+.20*passiveSpring-.86*stow*(1-passiveEase),forward+.26*passiveSpring,.31)
             bind(pilot,side,'hand',wrist,0,false,passiveSide)
           }
         }
@@ -166,12 +198,13 @@ export function firstPerson(scene,assets,fleet){
         // Rotate about the grip, exposing the plated fingers and the rose
         // emitter at rest. Hold one guard high while its mate cuts across.
         const raised=side==='R'?1:0
-        const reach=.62+sw-.46*cut+anticipation*.139
-        const height=-.61+.035*raised+pulse-.84*stow+cut*.32-.067*run
-        position(sign*reach,height,1.081-.11*cut+.04*raised,.354)
-        frame.rotation.set(.76+.045*raised-.62*cut+anticipation*.201+drag.pitch,
-          sign*(.18+1.18*cut-.23*anticipation)+drag.yaw,
-          -sign*(.55-.38*cut-stow*.24-.10*run)+drag.roll,'YXZ')
+        const pFade=passiveEase*(1-cut)
+        const reach=.62-.09*passiveSpring+sw-.46*cut+anticipation*.139
+        const height=-.61+.035*raised+.22*passiveSpring+pulse-.84*stow*(1-passiveEase)+cut*.32-.067*run
+        position(sign*reach,height,1.081+.25*passiveSpring-.11*cut+.04*raised,.354)
+        frame.rotation.set(.76+.045*raised+.14*pFade-.62*cut+anticipation*.201+drag.pitch,
+          sign*(.18+.14*pFade+1.18*cut-.23*anticipation)+drag.yaw,
+          -sign*(.55-.12*pFade-.38*cut-stow*.24*(1-passiveEase)-.10*run)+drag.roll,'YXZ')
         frame.rotateY(PI);frame.rotateX(PI/2)
         bind(pilot,side,'hand',holder,0,false,passiveSide)
       }else if(wrist&&elbow){
@@ -308,20 +341,23 @@ export function firstPerson(scene,assets,fleet){
         // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
         // On active E guard, raise smoothly into a heroic braced shield stance framing lower-left/right
         // foreground while keeping the center aiming reticle 100% open & unobstructed.
+        // On passive F shield, animate a sleek side-presentation lift/advance so the forearm emitter
+        // stays cleanly inside left/right viewport margins across all weapons and stowed states.
+        const liftKeep=Math.max(guardEase,passiveEase)
         position(
-          sign*(.68+.12*core+.12*waist-.04*guardSpring+sigmaX)+sw+levitateX+emX,
-          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.36*guardSpring+guardBreath-blockKick-.65*stow*(1-guardEase)+.073*charge+emY,
-          1.12+.04*waist+.36*guardSpring+blockKick*1.4+sigmaD+emD,
+          sign*(.68+.12*core+.12*waist-.04*guardSpring-(.09+.12*core+.12*waist)*passiveSpring+sigmaX)+sw+levitateX+emX,
+          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.36*guardSpring+.23*passiveSpring+guardBreath-blockKick-.65*stow*(1-liftKeep)+.073*charge+emY,
+          1.12+.04*waist+.36*guardSpring+.26*passiveSpring+blockKick*1.4+sigmaD+emD,
           .347
         )
         frame.rotation.set(
-          .18+.951*guardEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
-          sign*(-.06-.20*core-.12*waist+.541*guardEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
+          .18+.951*guardEase+.24*passiveEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
+          sign*(-.06-.20*core-.12*waist+.541*guardEase+.16*passiveEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
           drag.roll+sign*(wings?.08*cmdFlick:0)+emRoll,
           'YXZ'
         )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+1.70*guardEase+emTwist))
+        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+1.70*guardEase+.38*passiveEase+emTwist))
         bind(pilot,side,'hand',wrist,0,guarding,passiveSide)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){
@@ -338,19 +374,14 @@ export function firstPerson(scene,assets,fleet){
         aim(frame,pilot,camera,contacts,side,true)
         bind(pilot,side,'rail',railBase)
       }
-      // 1P/3P-aligned 8-pod Strike Freedom DRAGOON chevron halo (4 pods per side: Plume0..3):
-      // matches 3P tier order (upper-inner -> upper-outer -> mid-outer -> lower-outer), aimed directly
-      // downrange at the crosshair target with staggered axial firing recoil and live plume0..3 anchors.
-      if((gear.id==='wings'||gear.id==='burst')&&!guarding&&gear.draw>.25){
+      // 1P/3P-aligned 8-pod Strike Freedom DRAGOON halo (4 pods per side: Plume0..3):
+      // Mode 0 = high overhead arc above camera; Mode 1 / Full Burst = wide side-by-side flank formation.
+      // Hidden while pods are physically deployed in Swarm attack or on Swarm cooldown.
+      if((gear.id==='wings'||gear.id==='burst')&&!guarding&&gear.draw>.25&&!hasSwarmPods){
         const deploy=smoothstep(gear.draw,.25,.92)
         const firingHalo=act&&act.elapsed>=0&&(act.weapon===6||act.weapon===3||act.weapon===4)
         camInv.copy(camera.matrixWorld).invert()
-        const tiers=[
-          {sx:.72,sy:.52,d:2.16,roll:-.26},
-          {sx:.81,sy:.36,d:2.06,roll:-.17},
-          {sx:.86,sy:.20,d:1.98,roll:-.08},
-          {sx:.80,sy:.04,d:2.06,roll:.05}
-        ]
+        const tiers=(me.dragoonMode===1||gear.id==='burst')?DRAGOON_TIERS_SWARM:DRAGOON_TIERS_FOLLOW
         for(let i=0;i<tiers.length;i++){
           const plume=n['Plume'+i+'.'+side]
           if(!plume)continue
@@ -376,7 +407,7 @@ export function firstPerson(scene,assets,fleet){
         }
       }
     }
-    operator.shields(pilot,gear,t,reduced,passiveShield,guardImpact)
+    operator.shields(pilot,gear,t,reduced,effectivePassive,guardImpact,shieldBroken)
   }
   return {update,anchor,render:operator.render,prepare:operator.prepare}
 }

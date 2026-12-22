@@ -1,11 +1,144 @@
 import { arsenal } from './arsenal.mjs'
 import { banks } from './input-state.mjs'
 import { cooldowns } from './sim-combat.mjs'
-import { blue, gold, glass, hairBar, type } from './instruments.mjs'
+import { blue, gold, red, glass, hairBar, traceRoundRect, type } from './instruments.mjs'
 import { isZhLocale, normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'
 
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const resolveWeaponLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
+
+const FALLBACK_MAX_AMMO = Object.freeze([0, 0, 12, 0, 0, 6, 8, 6, 3, 12, 12])
+const FALLBACK_RELOAD_SEC = Object.freeze([1.5, 1.1, 0.75, 10, 1.5, 1.9, 1.5, 1.6, 3.0, 1.5, 1.5])
+const SWARM_ACTIVE_MAX = 6.0
+
+export function weaponMaxAmmo(id) {
+  const spec = arsenal[id]
+  if (Number.isFinite(spec?.maxAmmo)) return spec.maxAmmo
+  return FALLBACK_MAX_AMMO[id] ?? 12
+}
+
+export function weaponReloadSec(id) {
+  const spec = arsenal[id]
+  if (Number.isFinite(spec?.reloadSec)) return spec.reloadSec
+  return FALLBACK_RELOAD_SEC[id] ?? 1.5
+}
+
+/**
+ * Zero-allocation unified reader for per-weapon independent ammo, reload progress,
+ * weapon cooldowns, and DRAGOON Swarm deployment timers — with safe fallbacks to
+ * legacy shared `p.ammo` so HUD works identically before and after Stream C merges.
+ */
+export function readWeaponState(p, id, opts = null, out = null) {
+  const dst = out || {}
+  const slotId = id === 9 || id === 10 ? 2 : id
+  const maxAmmo = weaponMaxAmmo(slotId)
+  const reloadSec = weaponReloadSec(slotId)
+  const hasPerWeapon = Array.isArray(p?.weaponAmmo) && Number.isFinite(p.weaponAmmo[slotId])
+  const spec = arsenal[id]
+  const specCost = id === 2 && opts?.twinSalvoMode ? 2 : (spec?.cost ?? 0)
+  const swarmLeft = id === 6 && Number.isFinite(p?.dragoonSwarmLeft) ? Math.max(0, p.dragoonSwarmLeft) : 0
+  const swarmCd = id === 6 && Number.isFinite(p?.dragoonSwarmCd) ? Math.max(0, p.dragoonSwarmCd) : 0
+  const swarmCdMax = id === 6 && Number.isFinite(p?.dragoonSwarmCdMax) && p.dragoonSwarmCdMax > 0 ? p.dragoonSwarmCdMax : 10.0
+  const rawCd = Array.isArray(p?.weaponCd) && Number.isFinite(p.weaponCd[id]) ? Math.max(0, p.weaponCd[id]) : 0
+  const extraCd = id === 1 && Number.isFinite(p?.heavySlashCd)
+    ? Math.max(0, p.heavySlashCd)
+    : (id === 3 ? Math.max(0, Number(p?.skill) || 0) : 0)
+  const totalCd = Math.max(rawCd, extraCd, swarmCd)
+  // Separate true weapon cooldown/lockout (Swarm CD, Heavy Slash CD, Role Skill CD, or >recovery CD)
+  // from normal per-shot firing recovery so rapid fire never flashes a dark CD overlay on every bullet.
+  const recoveryFloor = (id === 1 || id === 3) ? 0.04 : ((spec?.recovery ?? 0) + 0.05)
+  const isLockCd = (id === 6 && swarmCd > 0.04) || totalCd > recoveryFloor
+  const cd = isLockCd ? totalCd : 0
+  const cdMax = id === 6 && swarmCd > 0
+    ? swarmCdMax
+    : id === 1
+      ? (spec?.heavySlashCd || 1.1)
+      : id === 3
+        ? (cooldowns[p?.role] || 10)
+        : Math.max(reloadSec, cd || 1)
+
+  const hasReloadFrac = Array.isArray(p?.weaponReloadFrac) && Number.isFinite(p.weaponReloadFrac[slotId])
+  let ammo = 0
+  let cost = specCost
+  let reloadFrac = 0
+  let available = true
+  let shotsLeft = 99
+
+  if (maxAmmo <= 0) {
+    ammo = 0
+    cost = 0
+    reloadFrac = cd > 0 && cdMax > 0 ? clamp(1 - cd / cdMax, 0, 1) : 1
+    available = id === 3 ? !(cd > 0) : id === 4 ? (p?.sp ?? 0) >= 100 : true
+    shotsLeft = available ? 1 : 0
+  } else if (hasPerWeapon) {
+    ammo = clamp(Math.floor(p.weaponAmmo[slotId]), 0, maxAmmo)
+    cost = arsenal[slotId]?.maxAmmo > 0
+      ? Math.min(maxAmmo, Math.max(1, specCost || 1))
+      : (id === 2 && opts?.twinSalvoMode ? 2 : 1)
+    reloadFrac = hasReloadFrac ? clamp(p.weaponReloadFrac[slotId], 0, 1) : 0
+    available = ammo >= cost && cd <= 0 && !(p?.weaponOverheated && (p?.weapon === id || slotId === (p?.weapon === 9 || p?.weapon === 10 ? 2 : p?.weapon)))
+    shotsLeft = Math.floor(ammo / Math.max(1, cost))
+  } else {
+    const rawAmmo = Number.isFinite(p?.ammo) ? Math.max(0, p.ammo) : maxAmmo
+    cost = specCost
+    available = rawAmmo >= cost && cd <= 0 && !p?.weaponOverheated
+    if (arsenal[slotId]?.maxAmmo > 0) {
+      // Stream C: p.ammo is already in per-weapon [0..maxAmmo] units.
+      ammo = clamp(Math.floor(rawAmmo + 1e-6), 0, maxAmmo)
+      reloadFrac = hasReloadFrac ? clamp(p.weaponReloadFrac[slotId], 0, 1) : 0
+    } else if (id === 6) {
+      const scaled = (clamp(rawAmmo, 0, 12) / 12) * maxAmmo
+      ammo = clamp(Math.floor(scaled + 1e-6), 0, maxAmmo)
+      reloadFrac = hasReloadFrac ? clamp(p.weaponReloadFrac[slotId], 0, 1) : (ammo < maxAmmo ? clamp(scaled - ammo, 0, 1) : 0)
+    } else if (specCost > 0) {
+      const divisor = Math.max(1, 12 / maxAmmo)
+      ammo = clamp(Math.floor(clamp(rawAmmo, 0, 12) / divisor + 1e-6), 0, maxAmmo)
+      reloadFrac = hasReloadFrac
+        ? clamp(p.weaponReloadFrac[slotId], 0, 1)
+        : (ammo < maxAmmo ? clamp((clamp(rawAmmo, 0, 12) - ammo * divisor) / divisor, 0, 1) : 0)
+    } else {
+      ammo = clamp(Math.floor(rawAmmo), 0, maxAmmo)
+      reloadFrac = 0
+    }
+    shotsLeft = cost > 0 ? Math.floor(ammo / cost) : ammo
+  }
+
+  const level = id === 1
+    ? (cd > 0 ? clamp(1 - cd / cdMax, 0, 1) : 1)
+    : id === 3
+      ? clamp(1 - cd / cdMax, 0, 1)
+      : id === 4
+        ? clamp((p?.sp || 0) / 100, 0, 1)
+        : maxAmmo > 0
+          ? clamp((ammo + (ammo < maxAmmo ? reloadFrac : 0)) / maxAmmo, 0, 1)
+          : 1
+
+  dst.id = id
+  dst.ammo = ammo
+  dst.maxAmmo = maxAmmo
+  dst.cost = cost
+  dst.reloadSec = reloadSec
+  dst.reloadFrac = reloadFrac
+  dst.cd = cd
+  dst.rawCd = totalCd
+  dst.cdMax = cdMax
+  dst.swarmLeft = swarmLeft
+  dst.swarmCd = swarmCd
+  dst.swarmCdMax = swarmCdMax
+  dst.available = available
+  dst.hasPerWeapon = hasPerWeapon
+  dst.shotsLeft = shotsLeft
+  dst.low = maxAmmo > 0 && available && shotsLeft <= 1
+  dst.empty = maxAmmo > 0 && !available
+  dst.level = level
+  return dst
+}
+
+const slotScratch = {}
+const activeScratch = {}
+const offBankScratch = {}
+const selectScratch = {}
 
 const white = '#faffff', frost = '#bcdaea'
 const names = [null, ['DUAL BLADES', '雙刀'], ['TWIN RIFLES', '雙槍'], null, ['FULL BURST', '全彈發射'],
@@ -34,6 +167,7 @@ const shapes = [
 ]
 const paths = []
 export function glyph(g, id, x, y, size, color) {
+  if (typeof Path2D === 'undefined' || !shapes[id]) return
   paths[id] ??= new Path2D(shapes[id])
   g.save()
   g.translate(x - size / 2, y - size / 3)
@@ -45,6 +179,7 @@ export function glyph(g, id, x, y, size, color) {
 
 export function weaponMark(id, role, zh) {
   const pair = id === 3 ? roles[role] : names[id]
+  if (!pair) return { name: '', icon: 2 }
   const name = translate(pair[0], pair[1], resolveWeaponLang(zh))
   return {name, icon: id === 3 && role ? 10 + role : id}
 }
@@ -66,12 +201,15 @@ export function selection(p, opts, zh) {
   const full = p.guard === 3
   const weapon = weaponMark(id, p.role, code)
   const name = p.stow ? tr('STOWED', '武裝收起') : full ? tr('FULL GUARD', '雙臂防守') : weapon.name
+  const ws = readWeaponState(p, id, opts, selectScratch)
   const cost = id === 2 && opts?.twinSalvoMode ? 2 : arsenal[id].cost
-  const available = id === 3 ? !p.skill : id === 4 ? p.sp >= 100 : p.ammo >= cost
+  const available = ws.available
   const hand = tr(hands[cover][0], hands[cover][1])
   const detail = p.stow ? tr('FIRE TO DRAW', '攻擊拔槍') :
     full ? tr('DRAINS BOOST', '消耗推進能量') :
     p.guard ? (code === 'en' ? hand + ' GUARD' : isZhLocale(code) ? hand + '臂防守' : hand + ' ' + tr('Guard', '防守')) :
+    ws.swarmLeft > 0 ? `${tr('DEPLOYED', '展開中')} ${ws.swarmLeft.toFixed(1)}s` :
+    ws.cd > 0 ? `CD ${ws.cd.toFixed(1)}s` :
     cost && !available ? tr('RECHARGING', '充能中') :
     cost ? (code === 'en' ? cost + (cost > 1 ? ' CELLS' : ' CELL') : tr('CELLS', '消耗') + ' ' + cost) :
     id === 1 ? tr('3-HIT COMBO', '三連擊') :
@@ -80,12 +218,15 @@ export function selection(p, opts, zh) {
     icon: full ? 11 : weapon.icon, cost }
 }
 
-function status(p, id, zh) {
+function status(p, id, zh, opts = null) {
   const code = resolveWeaponLang(zh)
-  if (id === 1) return translate('MELEE', '近戰', code)
-  if (id === 3) return p.skill > 0 ? Math.ceil(p.skill) + 's' : translate('READY', '就緒', code)
+  const ws = readWeaponState(p, id, opts, selectScratch)
+  if (id === 1) return ws.cd > 0 ? `${ws.cd.toFixed(1)}s` : translate('MELEE', '近戰', code)
+  if (id === 3) return ws.cd > 0 ? Math.ceil(ws.cd) + 's' : translate('READY', '就緒', code)
   if (id === 4) return Math.floor(p.sp) + '%'
-  return String(p.ammo)
+  if (id === 6 && ws.swarmLeft > 0) return `${ws.swarmLeft.toFixed(1)}s`
+  if (ws.cd > 0) return `CD ${ws.cd.toFixed(1)}s`
+  return `${ws.ammo}/${ws.maxAmmo}`
 }
 
 // Modernized translucent Liquid Glass weapon capsule (zero shadowBlur for 120 Hz).
@@ -114,6 +255,33 @@ function keyCap(g, cx, cy, label, active = false) {
     active ? 'rgba(246,253,255,0.96)' : 'rgba(220,238,248,0.88)',
     active ? white : 'rgba(255,255,255,0.35)', false)
   type(g, label, cx, cy + 0.5, 10.5, '#0b1926', 'center', w - 2, true)
+}
+
+// Draw a crisp 4px segmented shot bar (for maxAmmo <= 8) or smooth fill bar with reload sweep.
+function drawAmmoBar(g, x, y, w, h, ws, color, active) {
+  if (ws.maxAmmo > 0 && ws.maxAmmo <= 8) {
+    const segs = ws.maxAmmo
+    const gap = segs >= 6 ? 2 : 3
+    const segW = Math.max(3, (w - gap * (segs - 1)) / segs)
+    for (let i = 0; i < segs; i++) {
+      const sx = x + i * (segW + gap)
+      traceRoundRect(g, sx, y, segW, h, h / 2)
+      g.fillStyle = 'rgba(255,255,255,0.16)'
+      g.fill()
+      if (i < ws.ammo) {
+        traceRoundRect(g, sx, y, segW, h, h / 2)
+        g.fillStyle = color
+        g.fill()
+      } else if (i === ws.ammo && ws.reloadFrac > 0.02) {
+        const pw = Math.max(h * 0.7, segW * ws.reloadFrac)
+        traceRoundRect(g, sx, y, Math.min(segW, pw), h, h / 2)
+        g.fillStyle = 'rgba(255,204,98,0.82)'
+        g.fill()
+      }
+    }
+    return
+  }
+  hairBar(g, x, y, w, h, ws.level, color, 'rgba(255,255,255,0.16)', active)
 }
 
 // Overwatch × Marvel Rivals merged bottom-center circular Ultimate Charge Ring.
@@ -188,41 +356,128 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
   g.restore()
 }
 
-function slot(g, p, item, index, selected, zh, t = 0, reduced = false) {
+function slot(g, p, item, index, selected, zh, t = 0, reduced = false, opts = null) {
   const id = item[index]
   const active = id === selected
-  const level = id === 1 ? 1 : id === 3 ? 1 - p.skill / cooldowns[p.role] : id === 4 ? p.sp / 100 : p.ammo / 12
-  const funded = id === 3 || id === 4 ? level >= 1 : p.ammo >= arsenal[id].cost
+  const ws = readWeaponState(p, id, opts, slotScratch)
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const swarmActive = id === 6 && ws.swarmLeft > 0
+  const cooling = ws.cd > 0 && !swarmActive
+  const funded = ws.available
   const ultReady = id === 4 && p.sp >= 100
-  const accent = id === 4 ? gold : active ? gold : blue
-  const tint = !funded ? 'rgba(182,208,224,0.55)' : id === 4 ? gold : white
-  const x = -222 + index * 74, y = -62, w = 66, h = 44, slant = 10
-  const pulse = ultReady ? (reduced ? 0.92 : 0.65 + 0.35 * Math.sin(t * 5)) : 1
-  const fill = active
-    ? (id === 4 ? 'rgba(255,212,100,0.34)' : 'rgba(255,212,100,0.22)')
-    : ultReady
-      ? `rgba(255,212,100,${(0.14 + 0.1 * pulse).toFixed(3)})`
-      : 'rgba(8,22,36,0.56)'
-  const rim = active
-    ? 'rgba(255,222,126,0.95)'
-    : ultReady
-      ? `rgba(255,214,104,${(0.5 + 0.42 * pulse).toFixed(3)})`
-      : 'rgba(255,255,255,0.24)'
-  skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? gold : null)
-  // Top keycap badge (1/2/3/4)
-  keyCap(g, x + w / 2, y - 2, String(index + 1), active)
-  // Weapon 5 sniper optic micro-badge (top-left of card)
-  if (id === 5) {
-    glass(g, x + 4, y + 4, 24, 13, 4, 'rgba(93,232,255,0.24)', 'rgba(93,232,255,0.72)', false)
-    type(g, '16×', x + 16, y + 10.5, 8.5, '#e8fbff', 'center', 22, true)
+  const accent = swarmActive ? gold : cooling || ws.empty ? '#ff7d6b' : ws.low ? '#ffb95c' : id === 4 ? gold : active ? gold : blue
+  const tint = !funded || cooling ? 'rgba(182,208,224,0.48)' : id === 4 ? gold : white
+  const x = -234 + index * 78, y = -66, w = 72, h = 48, slant = 10
+  const pulse = (ultReady || swarmActive) ? (reduced ? 0.92 : 0.65 + 0.35 * Math.sin(t * 5.5)) : 1
+  const fill = swarmActive
+    ? `rgba(255,196,68,${(0.22 + 0.1 * pulse).toFixed(3)})`
+    : active
+      ? (id === 4 ? 'rgba(255,212,100,0.34)' : 'rgba(255,212,100,0.22)')
+      : ultReady
+        ? `rgba(255,212,100,${(0.14 + 0.1 * pulse).toFixed(3)})`
+        : cooling || ws.empty
+          ? 'rgba(38,14,18,0.62)'
+          : 'rgba(8,22,36,0.58)'
+  const rim = swarmActive
+    ? `rgba(255,218,108,${(0.65 + 0.3 * pulse).toFixed(3)})`
+    : active
+      ? 'rgba(255,222,126,0.95)'
+      : cooling
+        ? 'rgba(255,122,104,0.62)'
+        : ultReady
+          ? `rgba(255,214,104,${(0.5 + 0.42 * pulse).toFixed(3)})`
+          : 'rgba(255,255,255,0.24)'
+  skewCard(g, x, y, w, h, slant, fill, rim, active || swarmActive ? 2 : 1.1, swarmActive ? gold : active ? gold : null)
+
+  // Independent cooldown / Swarm deployment sweep overlay inside the card
+  if (swarmActive && g.fillRect) {
+    const swFrac = clamp(ws.swarmLeft / SWARM_ACTIVE_MAX, 0, 1)
+    const sh = Math.round((h - 10) * swFrac)
+    g.save()
+    traceRoundRect(g, x + 2, y + h - 8 - sh, w - 4, Math.max(2, sh), 6)
+    g.fillStyle = 'rgba(255,210,88,0.20)'
+    g.fill()
+    g.restore()
+  } else if (cooling && ws.cdMax > 0 && g.fillRect) {
+    const cdFrac = clamp(ws.cd / ws.cdMax, 0, 1)
+    const ch = Math.round((h - 8) * cdFrac)
+    g.save()
+    traceRoundRect(g, x + 2, y + 2, w - 4, Math.max(2, ch), 7)
+    g.fillStyle = 'rgba(4,12,22,0.58)'
+    g.fill()
+    g.restore()
   }
-  // Weapon glyph inside card
-  const tone = active ? white : tint
-  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2, y + 20, 26, tone)
-  // Slim progress hairBar along bottom inside edge
-  hairBar(g, x + 6, y + h - 6, w - 10, 2.5, level, active ? gold : accent, 'rgba(255,255,255,0.16)', ultReady || active)
+
+  // Top keycap badge (1/2/3)
+  keyCap(g, x + 15, y - 2, String(index + 1), active)
+
+  // Top-right per-weapon numeric ammo count (e.g. 3/3, 6/6, 8/8, 12/12) or melee mark
+  if (ws.maxAmmo > 0 && !swarmActive && !cooling) {
+    const ammoCol = ws.empty ? '#ff8b7a' : ws.low ? '#ffca66' : active ? '#ffffff' : '#cde8f6'
+    type(g, `${ws.ammo}/${ws.maxAmmo}`, x + w - 6, y + 9.5, 9.5, ammoCol, 'right', 38, active || ws.low || ws.empty)
+  } else if (id === 1 && !cooling) {
+    type(g, '∞', x + w - 7, y + 9.5, 11, active ? '#9ef5ff' : 'rgba(186,220,238,0.72)', 'right', 20, true)
+  }
+
+  // Weapon 5 sniper optic micro-badge (top-left of card below keycap)
+  if (id === 5) {
+    glass(g, x + 4, y + 8, 22, 12, 4, 'rgba(93,232,255,0.22)', 'rgba(93,232,255,0.68)', false)
+    type(g, '16×', x + 15, y + 14.5, 8, '#e8fbff', 'center', 20, true)
+  }
+
+  // Weapon glyph inside card (dimmed while cooling down so timer pops)
+  const tone = cooling ? 'rgba(160,192,212,0.34)' : active ? white : tint
+  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2, y + 23, 24, tone)
+
+  // Independent countdown timer overlay for Swarm active or weapon CD (w1 Heavy Slash / w6 Swarm CD / reload lock)
+  if (swarmActive) {
+    type(g, `${ws.swarmLeft.toFixed(1)}s`, x + w / 2, y + 22, 13.5, '#fff0b2', 'center', w - 8, true)
+    type(g, tr('DEPLOYED', '展開中'), x + w / 2, y + 34, 8, gold, 'center', w - 8, true)
+  } else if (cooling) {
+    const label = id === 6 ? `CD ${ws.cd.toFixed(1)}s` : `${ws.cd.toFixed(1)}s`
+    type(g, label, x + w / 2, y + 24, 13, '#ffb8a8', 'center', w - 8, true)
+  }
+
+  // Crisp 4px segmented/fill ammo or CD bar along bottom inside edge
+  const barColor = swarmActive ? gold : cooling ? '#ff8b7a' : active ? gold : accent
+  if (swarmActive) {
+    hairBar(g, x + 6, y + h - 7, w - 12, 4, clamp(ws.swarmLeft / SWARM_ACTIVE_MAX, 0, 1), gold, 'rgba(255,255,255,0.16)', true)
+  } else if (cooling) {
+    hairBar(g, x + 6, y + h - 7, w - 12, 4, clamp(1 - ws.cd / Math.max(0.1, ws.cdMax), 0, 1), '#ff927a', 'rgba(255,255,255,0.16)', false)
+  } else {
+    drawAmmoBar(g, x + 6, y + h - 7, w - 12, 4, ws, barColor, active)
+  }
+
   // Clear readable weapon name directly underneath the card
-  type(g, shortLabel(id, p.role, zh), x + w / 2, y + h + 11, 11.5, active ? white : 'rgba(220,238,248,0.84)', 'center', w + 6, active)
+  type(g, shortLabel(id, p.role, zh), x + w / 2, y + h + 11, 11.5, active ? white : 'rgba(220,238,248,0.84)', 'center', w + 4, active)
+}
+
+// Compact secondary-bank mini-indicator above [R] showing off-bank weapon CDs/ammo recharging.
+function drawOffBankIndicator(g, p, bank, opts, zh) {
+  const otherBank = bank === 0 ? 1 : 0
+  const items = banks[otherBank]
+  if (!items || !g.beginPath) return
+  const code = resolveWeaponLang(zh)
+  const tr = (en, zhText) => translate(en, zhText, code)
+  const x = -312, y = -94, w = 70, h = 22
+  glass(g, x, y, w, h, 7, 'rgba(6,18,30,0.52)', 'rgba(148,218,245,0.26)', false)
+  type(g, otherBank === 1 ? tr('WOL', '光之翼') : tr('HVY', '遠程'), x + w / 2, y + 6.5, 7.5, 'rgba(182,216,236,0.78)', 'center', w - 6, true)
+  const slotW = 18, gap = 4, startX = x + 5
+  for (let i = 0; i < 3; i++) {
+    const id = items[i]
+    const ws = readWeaponState(p, id, opts, offBankScratch)
+    const sx = startX + i * (slotW + gap)
+    const isSwarm = id === 6 && ws.swarmLeft > 0
+    const isCd = ws.cd > 0 && !isSwarm
+    const fillFrac = isSwarm
+      ? clamp(ws.swarmLeft / SWARM_ACTIVE_MAX, 0, 1)
+      : isCd
+        ? clamp(1 - ws.cd / Math.max(0.1, ws.cdMax), 0, 1)
+        : ws.level
+    const col = isSwarm ? gold : isCd || ws.empty ? '#ff7d6b' : ws.low ? '#ffc864' : blue
+    hairBar(g, sx, y + 13.5, slotW, 4, fillFrac, col, 'rgba(255,255,255,0.16)', isSwarm)
+  }
 }
 
 function shieldCard(g, p, opts, zh) {
@@ -231,19 +486,19 @@ function shieldCard(g, p, opts, zh) {
   const brace = p.guard > 0
   const passive = (opts?.passiveShield || 0) > 0
   const active = brace || passive
-  const x = -72, y = -134, w = 64, h = 40, slant = 10
+  const x = -74, y = -138, w = 68, h = 42, slant = 10
   const fill = brace ? 'rgba(93,232,255,0.34)' : passive ? 'rgba(93,232,255,0.20)' : 'rgba(8,22,36,0.48)'
   const rim = active ? 'rgba(140,243,255,0.92)' : 'rgba(255,255,255,0.24)'
   skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? blue : null)
   keyCap(g, x + w / 2, y - 2, 'E', active)
   glyph(g, 11, x + w / 2, y + 17, 21, active ? white : frost)
-  type(g, brace ? tr('BLOCK', '正面格擋') : tr('GUARD', '開關舉盾'), x + w / 2, y + 32, 10, active ? white : frost, 'center', 54)
+  type(g, brace ? tr('BLOCK', '正面格擋') : tr('GUARD', '開關舉盾'), x + w / 2, y + 33, 10, active ? white : frost, 'center', 58)
   const sub = brace
     ? tr('E OFF · G SIDE', 'E 收盾 · G 側盾')
     : passive
       ? tr('G SIDE ON', 'G 側盾開')
       : tr('G SIDE OFF', 'G 側盾關')
-  type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 84)
+  type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 86)
 }
 
 function roleSkillCard(g, p, zh, t = 0, reduced = false) {
@@ -253,7 +508,7 @@ function roleSkillCard(g, p, zh, t = 0, reduced = false) {
   const maxCd = cooldowns[p.role] || 10
   const od = Math.max(0, Number(p.overdrive) || 0) > 0
   const ready = cd <= 0
-  const x = -146, y = -134, w = 66, h = 40
+  const x = -152, y = -138, w = 70, h = 42
   const fill = od
     ? 'rgba(24,126,158,0.44)'
     : ready
@@ -269,8 +524,8 @@ function roleSkillCard(g, p, zh, t = 0, reduced = false) {
   keyCap(g, x + w / 2, y - 2, 'F', ready || od)
   glyph(g, p.role ? 10 + p.role : 3, x + w / 2, y + 17, 20, od ? gold : ready ? white : frost)
   const label = od ? tr('ACTIVE', '啟動中') : ready ? shortLabel(3, p.role, code) : Math.ceil(cd) + 's'
-  type(g, label, x + w / 2, y + 32, 9.5, od ? '#fff2be' : ready ? '#d4f7ff' : frost, 'center', 56, od)
-  hairBar(g, x + 6, y + h - 5, w - 12, 2.2, od ? Math.min(1, p.overdrive / 5) : 1 - cd / maxCd, od ? gold : blue, 'rgba(255,255,255,0.14)', od)
+  type(g, label, x + w / 2, y + 33, 9.5, od ? '#fff2be' : ready ? '#d4f7ff' : frost, 'center', 60, od)
+  hairBar(g, x + 6, y + h - 5, w - 12, 2.5, od ? Math.min(1, p.overdrive / 5) : 1 - cd / maxCd, od ? gold : blue, 'rgba(255,255,255,0.14)', od)
 }
 
 function altHintBadge(g, weapon, zh, t = 0, reduced = false, autoLock = true) {
@@ -284,8 +539,8 @@ function altHintBadge(g, weapon, zh, t = 0, reduced = false, autoLock = true) {
   const pulse = reduced ? 0.7 : 0.55 + 0.45 * Math.sin(t * 3.8)
   const w = code !== 'en' ? 148 : 142
   const h = 28
-  const x = -418
-  const y = -118
+  const x = -434
+  const y = -122
   g.save()
   glass(g, x, y, w, h, 14, 'rgba(8,24,42,0.72)', `rgba(95,240,255,${(0.45 + 0.35 * pulse).toFixed(3)})`, false)
   // Miniature mouse icon with glowing right-click button
@@ -314,82 +569,126 @@ function altHintBadge(g, weapon, zh, t = 0, reduced = false, autoLock = true) {
 
 export function weapons(g, p, zh, opts, t = 0) {
   const pick = selection(p, opts, zh)
-  const { id, cost, available, bank } = pick
+  const { id, bank } = pick
+  const ws = readWeaponState(p, id, opts, activeScratch)
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const guarded = p.guard === 3
-  const ammo = cost && !guarded
+  const hasAmmo = ws.maxAmmo > 0 && !guarded
 
   // Contextual Liquid Glass RMB indicator (W5 16x Scope / all other weapons Hold-RMB Soft Auto-Aim)
   if (!p.stow && !p.guard && !(opts?.scope?.open > 0.35)) {
     altHintBadge(g, pick.selected, zh, t, !!opts?.reduced, opts?.autoLock !== false)
   }
 
-  // Big floating Marvel Rivals / Overwatch ammo readout above the weapon cards
-  if (ammo) {
-    type(g, String(p.ammo), -204, -108, 34, available ? white : '#ffab72', 'right', 64, true)
-    type(g, '/ 12', -168, -104, 15, 'rgba(220,238,248,0.8)', 'right', 36)
-    const cells = 6, filled = Math.ceil((p.ammo / 12) * cells)
+  // Big floating Marvel Rivals / Overwatch active-weapon readout above the weapon cards
+  if (id === 6 && ws.swarmLeft > 0) {
+    type(g, `${tr('SWARM', '包圍')} ${ws.swarmLeft.toFixed(1)}s`, -168, -112, 22, gold, 'right', 132, true)
+    hairBar(g, -276, -92, 108, 5, clamp(ws.swarmLeft / SWARM_ACTIVE_MAX, 0, 1), gold, 'rgba(255,255,255,0.16)', true)
+  } else if (ws.cd > 0 && hasAmmo) {
+    type(g, `CD ${ws.cd.toFixed(1)}s`, -168, -112, 24, '#ff9c8a', 'right', 120, true)
+    hairBar(g, -276, -92, 108, 5, clamp(1 - ws.cd / Math.max(0.1, ws.cdMax), 0, 1), '#ff8e78', 'rgba(255,255,255,0.16)', false)
+  } else if (hasAmmo) {
+    const numCol = ws.empty ? '#ff7d6b' : ws.low ? '#ffc864' : white
+    type(g, String(ws.ammo), -210, -112, 34, numCol, 'right', 64, true)
+    type(g, `/ ${ws.maxAmmo}`, -168, -108, 15, 'rgba(220,238,248,0.82)', 'right', 40)
+    const cells = Math.min(ws.maxAmmo, 12)
+    const totalW = 104
+    const gap = cells >= 8 ? 3 : 5
+    const cellW = Math.max(4, (totalW - gap * (cells - 1)) / cells)
+    const x0 = -272
     for (let i = 0; i < cells; i++) {
-      skewCard(g, -258 + i * 15, -88, 11, 5, 3,
-        i < filled ? (available ? white : '#ffab72') : 'rgba(255,255,255,0.18)', null, 0)
+      const cx = x0 + i * (cellW + gap)
+      traceRoundRect(g, cx, -92, cellW, 5.5, 2.5)
+      g.fillStyle = 'rgba(255,255,255,0.16)'
+      g.fill()
+      if (i < ws.ammo) {
+        traceRoundRect(g, cx, -92, cellW, 5.5, 2.5)
+        g.fillStyle = numCol
+        g.fill()
+      } else if (i === ws.ammo && ws.reloadFrac > 0.02) {
+        traceRoundRect(g, cx, -92, Math.max(3, cellW * ws.reloadFrac), 5.5, 2.5)
+        g.fillStyle = '#ffcc62'
+        g.fill()
+      }
     }
   } else {
-    const reading = guarded ? Math.round(p.shieldHp ?? 0) + '/' + (p.maxShieldHp ?? 180) : status(p, id, zh)
-    const color = guarded ? (p.shieldBroken ? '#ff988c' : '#8ef2ff') : (id === 4 ? gold : white)
-    type(g, reading, -168, -104, 24, color, 'right', 110, true)
+    const reading = guarded ? Math.round(p.shieldHp ?? 0) + '/' + (p.maxShieldHp ?? 180) : status(p, id, zh, opts)
+    const color = guarded ? (p.shieldBroken ? '#ff988c' : '#8ef2ff') : (id === 4 ? gold : ws.cd > 0 ? '#ffb870' : white)
+    type(g, reading, -168, -108, 24, color, 'right', 118, true)
   }
 
-  // Dedicated [G] Role Skill card + [F] Shield Toggle card stacked cleanly above-right
+  // Dedicated [F] Role Skill card + [E] Shield Toggle card stacked cleanly above-right
   roleSkillCard(g, p, zh, t, !!opts?.reduced)
   shieldCard(g, p, opts, zh)
 
+  // Compact secondary-bank mini-indicator right above [R]
+  drawOffBankIndicator(g, p, bank, opts, zh)
+
   // Compact [R] Dual-Mode Switcher (Bank 0 Heavy / Bank 1 光之翼 Close Combat)
   const wol = bank === 1
-  const bx = -296, by = -62, bw = 64, bh = 44, slant = 10
+  const bx = -312, by = -66, bw = 70, bh = 48, slant = 10
   skewCard(g, bx, by, bw, bh, slant,
     wol ? 'rgba(18,128,210,0.48)' : 'rgba(8,22,36,0.48)',
     wol ? 'rgba(98,236,255,0.94)' : 'rgba(93,232,255,0.34)',
     wol ? 1.9 : 1.1,
     wol ? blue : null)
   keyCap(g, bx + bw / 2, by - 2, 'R', wol)
-  type(g, wol ? tr('WOL', '光之翼') : tr('HEAVY', '遠程'), bx + bw / 2, by + 20, wol ? 12 : 12.5, wol ? '#e8fbff' : white, 'center', 54, true)
+  type(g, wol ? tr('WOL', '光之翼') : tr('HEAVY', '遠程'), bx + bw / 2, by + 22, wol ? 12 : 12.5, wol ? '#e8fbff' : white, 'center', 58, true)
   for (let i = 0; i < 2; i++) {
-    hairBar(g, bx + 14 + i * 20, by + bh - 8, 14, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
+    hairBar(g, bx + 17 + i * 20, by + bh - 8, 14, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
   }
-  type(g, wol ? tr('SPD +18%', '機動 +18%') : tr('MODE', '型態'), bx + bw / 2, by + bh + 11, 10, wol ? '#9ff2ff' : frost, 'center', 62)
+  type(g, wol ? tr('SPD +18%', '機動 +18%') : tr('MODE', '型態'), bx + bw / 2, by + bh + 11, 10, wol ? '#9ff2ff' : frost, 'center', 66)
 
-  // 3 weapon cards for the active bank (Bank 0: [8,5,6] / Bank 1: [1,2,7])
-  for (let i = 0; i < 3; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced)
+  // 3 independent per-weapon cards for the active bank (Bank 0: [8,5,6] / Bank 1: [1,2,7])
+  for (let i = 0; i < 3; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced, opts)
 }
 
 // Above touch controls, leave the control strip to show the four slot icons.
 // The only changing numbers are HP, boost, the active resource and special.
-export function compact(g, p, zh, flight, opts, stack = false) {
+export function compact(g, p, zh, flight, opts, stack = false, hitFx = null) {
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const { id, name, available } = selection(p, opts, code)
   const low = p.hp < .27 * p.maxHp
   const healing = Boolean(p.autoHealing) && p.hp > 0 && p.hp < p.maxHp
-  const tone = low ? '#ff6255' : healing ? '#5ef2a6' : white
+  const hitFlash = hitFx && hitFx.hitFlash > 0.02 ? hitFx.hitFlash : 0
+  const shakeX = hitFx && hitFx.shakeX ? hitFx.shakeX * 0.7 : 0
+  const trailFrac = hitFx && Number.isFinite(hitFx.trailFrac) ? hitFx.trailFrac : (p.hp / Math.max(1, p.maxHp))
+  const holding = Boolean(hitFx && hitFx.holding)
+  const tone = hitFlash > 0.3 ? '#ff8b7d' : low ? '#ff6255' : healing ? '#5ef2a6' : white
+  const rim = hitFlash > 0.05 ? `rgba(255,92,82,${(0.32 + 0.58 * hitFlash).toFixed(2)})` : 'rgba(255,255,255,0.18)'
+  const bg = hitFlash > 0.05 ? `rgba(${Math.round(7 + 58 * hitFlash)},18,28,0.62)` : null
   if (stack) {
-    glass(g, -146, 0, 146, 42, 13)
+    glass(g, -146 + shakeX, 0, 146, 42, 13, bg, rim, true)
     glass(g, -146, 46, 146, 42, 13)
-  } else glass(g, -146, 0, 290, 42, 14)
+  } else glass(g, -146 + shakeX, 0, 290, 42, 14, bg, rim, true)
   if (flight) {
     const speed = Math.round(Math.hypot(p.vx, p.vy, p.vz) * 18)
     type(g, speed + ' km/h', -131, 13, 15, white, 'left')
     type(g, tr('ALT ', '高度 ') + Math.round(5 * (p.y + 3)) + ' m', -131, 29, 13, blue, 'left')
   } else {
-    type(g, Math.round(p.hp) + (healing ? ' +' : ' HP'), -132, 13, 14, tone, 'left', 48)
-    hairBar(g, -82, 10, 68, 6, p.hp / p.maxHp, tone, 'rgba(255,255,255,0.16)', low || healing)
-    type(g, tr('BOOST', '推進'), -132, 29, 12, blue, 'left')
-    hairBar(g, -82, 26, 68, 5, p.boost / 100, p.boost < 20 ? gold : blue, 'rgba(255,255,255,0.16)', p.boost < 20)
+    type(g, Math.round(p.hp) + (healing ? ' +' : ' HP'), -132 + shakeX, 13, 14, tone, 'left', 48)
+    if (trailFrac > p.hp / Math.max(1, p.maxHp) + 0.004) {
+      hairBar(g, -82 + shakeX, 10, 68, 6, trailFrac, holding ? 'rgba(255,255,255,0.92)' : 'rgba(255,168,128,0.75)', 'rgba(255,255,255,0.16)', false)
+      hairBar(g, -82 + shakeX, 10, 68, 6, p.hp / Math.max(1, p.maxHp), tone, null, low || healing || hitFlash > 0.2)
+    } else {
+      hairBar(g, -82 + shakeX, 10, 68, 6, p.hp / Math.max(1, p.maxHp), tone, 'rgba(255,255,255,0.16)', low || healing)
+    }
+    if (hitFx && hitFx.lastDmg > 0 && hitFx.hitAge >= 0 && hitFx.hitAge < 0.72) {
+      const a = clamp(1 - hitFx.hitAge / 0.72, 0, 1)
+      const rise = opts?.reduced ? 0 : hitFx.hitAge * 12
+      if (g.save) { g.save(); g.globalAlpha = a }
+      type(g, `-${hitFx.lastDmg}`, -16 + shakeX, -6 - rise, 11.5, '#ff8e80', 'right', 42, true)
+      if (g.restore) g.restore()
+    }
+    type(g, tr('BOOST', '推進'), -132 + shakeX, 29, 12, blue, 'left')
+    hairBar(g, -82 + shakeX, 26, 68, 5, p.boost / 100, p.boost < 20 ? gold : blue, 'rgba(255,255,255,0.16)', p.boost < 20)
   }
   if (stack) g.translate(-136, 46)
-  const label = p.guard === 3 ? String(Math.round(p.shieldHp ?? 0)) : status(p, id, code)
+  const label = p.guard === 3 ? String(Math.round(p.shieldHp ?? 0)) : status(p, id, code, opts)
   type(g, name, 0, 13, 14, white, 'left', 90)
-  type(g, label, 131, 13, 14, available ? blue : gold, 'right', 38)
+  type(g, label, 131, 13, 14, available ? blue : gold, 'right', 44)
   type(g, tr('FULL BURST', '全彈發射'), -2, 29, 11.5, gold, 'left', 54)
   type(g, Math.floor(p.sp) + '%', 132, 29, 12, gold, 'right', 36)
   hairBar(g, 56, 26.5, 36, 5, p.sp / 100, gold, 'rgba(255,212,100,0.22)', p.sp >= 100)

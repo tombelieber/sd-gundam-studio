@@ -1,12 +1,30 @@
 import { arsenal } from './arsenal.mjs'
 import { normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'
+import { glass, traceRoundRect } from './instruments.mjs'
+import { glyph, weaponMark } from './weapon-readout.mjs'
 
-const time = { attack: .16, rise: .018, hit: .22, finish: .34, direction: .72, number: .82, kill: 1.48, callout: 1.15, lockBreak: .38, punch: .038 }
+const time = {
+  attack: .16,
+  rise: .018,
+  hit: .22,
+  finish: .44,
+  direction: .72,
+  deathDirection: 1.6,
+  number: .82,
+  kill: 1.68,
+  killChain: 4.5,
+  killGlow: .42,
+  callout: 1.15,
+  lockBreak: .38,
+  punch: .038,
+  killPunch: .14
+}
 const clamp = x => Math.max(0, Math.min(x, 1))
 const attackKick = weapon => weapon >= 4 && weapon <= 8 ? 8 : 4
-const light = '#f8ffff', dark = '#03131dee', red = '#ff5540', amber = '#ffca4e', cyan = '#70edff', gold = '#ffd464'
+const light = '#f8ffff', dark = '#03131dee', red = '#ff4b40', amber = '#ffca4e', cyan = '#70edff', gold = '#ffd464'
 const tau = Math.PI * 2
+const ELEV_THRESHOLD = (18 * Math.PI) / 180
 
 const CALLOUT_TEXT = {
   evade: ['JUST EVADE', '極限迴避', cyan],
@@ -39,7 +57,11 @@ export function reticleBloom(attack, t, reduced) {
 // is never a hit. Refresh one damage total per target during a short salvo.
 export function feedback() {
   const incoming = new Map(), numbers = new Map(), kills = [], callouts = []
-  let attack, impact, prime, lockBrokenAt = -Infinity, punchAt = -Infinity, ultChargeAt = -Infinity, ultWaveAt = -Infinity
+  let attack, impact, prime
+  let lockBrokenAt = -Infinity, punchAt = -Infinity, killPunchAt = -Infinity, killGlowAt = -Infinity
+  let ultChargeAt = -Infinity, ultWaveAt = -Infinity
+  let lastKillAt = -Infinity, killStreakChain = 0
+  let wasDead = false
 
   function pushCallout(kind, t) {
     if (!CALLOUT_TEXT[kind]) return
@@ -47,6 +69,36 @@ export function feedback() {
     if (existing) { existing.t = t; return }
     callouts.unshift({ kind, t })
     if (callouts.length > 3) callouts.pop()
+  }
+
+  function recordIncomingHit(players, me, e, t) {
+    const source = players[e.id]
+    const hasSrcPos = Boolean(source && Number.isFinite(source.x) && Number.isFinite(source.z))
+    const hasEvPos = Number.isFinite(e.x) && Number.isFinite(e.z)
+    if (!hasSrcPos && !hasEvPos) return false
+    const sx = hasSrcPos ? source.x : e.x
+    const sy = hasSrcPos && Number.isFinite(source.y) ? source.y : (Number.isFinite(e.y) ? e.y : (me.y || 0))
+    const sz = hasSrcPos ? source.z : e.z
+    const dx = sx - (me.x || 0)
+    const dy = sy - (me.y || 0)
+    const dz = sz - (me.z || 0)
+    const angle = Math.atan2(dx, -dz)
+    const elev = Math.atan2(dy, Math.max(0.01, Math.hypot(dx, dz)))
+    const justG = e.blocked === 2 || !!e.justGuard
+    const isCrit = Boolean((e.crit || e.backCrit) && !e.blocked)
+    const isHeavy = Boolean(isCrit || (e.amount ?? 0) >= 75)
+    const key = e.id ?? 'env'
+    incoming.set(key, {
+      angle,
+      elev,
+      t,
+      amount: e.amount || 0,
+      blocked: !!e.blocked,
+      justGuard: justG,
+      crit: isCrit,
+      heavy: isHeavy
+    })
+    return justG
   }
 
   function reset() {
@@ -57,13 +109,35 @@ export function feedback() {
     attack = impact = prime = null
     lockBrokenAt = -Infinity
     punchAt = -Infinity
+    killPunchAt = -Infinity
+    killGlowAt = -Infinity
     ultChargeAt = -Infinity
     ultWaveAt = -Infinity
+    lastKillAt = -Infinity
+    killStreakChain = 0
+    wasDead = false
   }
 
   function update(players, me, events, t) {
-    if (!me.hp || events.some(e => e.type === 'spawn' && e.id === me.id)) reset()
-    if (!me.hp) return
+    const spawned = events.some(e => e.type === 'spawn' && e.id === me.id)
+    if (spawned || (wasDead && me.hp > 0)) reset()
+    if (!me.hp) {
+      // On death, preserve fatal incoming directional chevrons for 1.6s instead of wiping on frame 0!
+      wasDead = true
+      numbers.clear()
+      kills.length = 0
+      callouts.length = 0
+      attack = impact = prime = null
+      for (const e of events) {
+        if (e.type === 'hit' && e.target === me.id && (e.amount > 0 || e.blocked === 2 || e.justGuard)) {
+          recordIncomingHit(players, me, e, t)
+        }
+      }
+      for (const [id, row] of incoming) {
+        if (t - row.t >= time.deathDirection) incoming.delete(id)
+      }
+      return
+    }
     for (const e of events) {
       const source = players[e.id]
       if (e.type === 'evade' || e.type === 'stepCut') {
@@ -103,10 +177,8 @@ export function feedback() {
           punchAt = t
         }
       }
-      if (e.type === 'hit' && e.target === me.id && source && (e.amount > 0 || e.blocked === 2 || e.justGuard)) {
-        const angle = Math.atan2(source.x - me.x, me.z - source.z)
-        const justG = e.blocked === 2 || !!e.justGuard
-        incoming.set(e.id, { angle, t, amount: e.amount, blocked: !!e.blocked, justGuard: justG })
+      if (e.type === 'hit' && e.target === me.id && (e.amount > 0 || e.blocked === 2 || e.justGuard)) {
+        const justG = recordIncomingHit(players, me, e, t)
         if (justG) {
           pushCallout('justGuard', t)
           punchAt = t
@@ -163,11 +235,15 @@ export function feedback() {
       if (e.type === 'kill') {
         impact = { t, kill: true }
         punchAt = t
+        killPunchAt = t
+        killGlowAt = t
         const victim = players[e.target]
         const isAce = Boolean(e.bounty || e.ace || victim?.ace || victim?.bounty || (victim?.streak ?? 0) >= 3)
         if (isAce) pushCallout('aceBounty', t)
-        const chain = kills[0] && t - kills[0].t < time.kill ? kills[0].chain + 1 : 1
-        kills.unshift({ t, chain, name: victim?.name || '', ace: isAce })
+        killStreakChain = (t - lastKillAt >= 0 && t - lastKillAt < time.killChain) ? killStreakChain + 1 : 1
+        lastKillAt = t
+        const weapon = Number.isInteger(e.weapon) && e.weapon >= 1 && e.weapon <= 10 ? e.weapon : (me.weapon || 2)
+        kills.unshift({ t, chain: killStreakChain, name: victim?.name || '', ace: isAce, weapon, role: me.role ?? 0 })
         if (kills.length > 3) kills.pop()
       }
     }
@@ -186,13 +262,15 @@ export function feedback() {
     get prime() { return prime },
     get lockBrokenAt() { return lockBrokenAt },
     get punchAt() { return punchAt },
+    get killPunchAt() { return killPunchAt },
+    get killGlowAt() { return killGlowAt },
     get ultChargeAt() { return ultChargeAt },
     get ultWaveAt() { return ultWaveAt } }
 }
 
 function stroke(g, color, width) {
   g.strokeStyle = dark
-  g.lineWidth = width + 2.1
+  g.lineWidth = width + 2.2
   g.stroke()
   g.strokeStyle = color
   g.lineWidth = width
@@ -200,19 +278,20 @@ function stroke(g, color, width) {
 }
 
 // The white sight represents aim, the diagonal blades confirm armor damage.
-// A blocked shot has open cyan corners. A lethal hit gets a red double strike.
+// A blocked shot has open cyan corners. A lethal hit gets an unmistakable bold
+// crimson double-X + expanding shock rings!
 export function impactMark(g, impact, t, reduced) {
   if (!impact) return
   const { kill, blocked, crit, amount, finisher } = impact
   const u = clamp((t - impact.t) / (kill ? time.finish : time.hit))
-  const punch = reduced ? 0 : Math.max(0, 1 - u * 2) ** 2
+  const punch = reduced ? 0 : Math.max(0, 1 - u * 2.1) ** 2
   const heavy = crit || amount >= 80 || finisher
   const tone = kill ? red : blocked ? cyan : crit ? '#ff595e' : heavy ? amber : light
-  const weight = kill ? 4.6 : crit ? 4.4 : heavy ? 4 : 3
-  const d = (kill ? 8 : crit ? 9 : 10) + punch * (heavy ? 7 : 4)
-  const reach = d + (kill ? 13 : crit ? 13 : heavy ? 11 : 8)
+  const weight = kill ? 5.4 : crit ? 4.4 : heavy ? 4 : 3
+  const d = (kill ? 7 : crit ? 9 : 10) + punch * (kill ? 9 : heavy ? 7 : 4)
+  const reach = d + (kill ? 18 : crit ? 13 : heavy ? 11 : 8)
   g.save()
-  g.globalAlpha = clamp((1 - u) * 2.25)
+  g.globalAlpha = clamp((1 - u) * 2.4)
   g.lineCap = 'butt'
   g.beginPath()
   for (let i = 0; i < 4; i++) {
@@ -224,28 +303,88 @@ export function impactMark(g, impact, t, reduced) {
       g.moveTo(d, d)
       g.lineTo(reach, reach)
     }
-    if (kill || heavy && !blocked) {
+    if (kill) {
+      // Bold second outer crimson-gold double-X wing!
+      g.moveTo(reach + 3, reach + 3)
+      g.lineTo(reach + 10, reach + 10)
+    } else if (heavy && !blocked) {
       g.moveTo(reach + 2, reach + 2)
       g.lineTo(reach + 5, reach + 5)
     }
     g.rotate(Math.PI / 2)
   }
-  stroke(g, tone, weight + punch)
+  stroke(g, tone, weight + punch * (kill ? 1.8 : 1))
+
+  // Hot white-gold inner core flash on Kill double-X during initial punch
+  if (kill && u < 0.35) {
+    g.save()
+    g.globalAlpha = clamp((1 - u / 0.35) * 0.92)
+    g.beginPath()
+    for (let i = 0; i < 4; i++) {
+      g.moveTo(d + 1, d + 1)
+      g.lineTo(reach - 2, reach - 2)
+      g.rotate(Math.PI / 2)
+    }
+    g.strokeStyle = '#fff2c4'
+    g.lineWidth = 2.2
+    g.stroke()
+    g.restore()
+  }
+
   if (crit && !kill && !blocked) {
     g.font = '800 11px Drive, system-ui, sans-serif'
     g.textAlign = 'center'
     g.fillStyle = amber
     g.fillText('CRIT', 0, -reach - 8)
   }
-  if ((kill || crit) && !reduced && u < .6) {
-    g.globalAlpha = clamp(1 - u / .6) * (kill ? .78 : .56)
-    g.strokeStyle = kill ? light : amber
+  if (kill && !reduced && u < 0.72) {
+    // Expanding double shock ring (outer crimson wave + inner bright white-gold ring)
+    const ringU = u / 0.72
+    g.globalAlpha = clamp(1 - ringU) * 0.85
+    g.strokeStyle = red
+    g.lineWidth = 2.6 * (1 - ringU) + 0.8
+    g.beginPath()
+    g.arc(0, 0, 18 + 64 * ringU, 0, tau)
+    g.stroke()
+    if (u < 0.45) {
+      const innerU = u / 0.45
+      g.globalAlpha = clamp(1 - innerU) * 0.9
+      g.strokeStyle = '#fff4d4'
+      g.lineWidth = 1.6
+      g.beginPath()
+      g.arc(0, 0, 12 + 38 * innerU, 0, tau)
+      g.stroke()
+    }
+  } else if (crit && !reduced && u < .6) {
+    g.globalAlpha = clamp(1 - u / .6) * .56
+    g.strokeStyle = amber
     g.lineWidth = 1.2
     g.beginPath()
-    g.arc(0, 0, (kill ? 24 : 18) + (kill ? 56 : 36) * u, 0, tau)
+    g.arc(0, 0, 18 + 36 * u, 0, tau)
     g.stroke()
   }
   g.restore()
+}
+
+// Subtle crimson-gold screen-edge kill glow on confirmed elimination (zero shadowBlur).
+export function drawKillEdgeGlow(g, w, h, killGlowAt, t, reduced = false) {
+  if (!Number.isFinite(killGlowAt) || !g.createRadialGradient) return false
+  const age = t - killGlowAt
+  if (age < 0 || age >= time.killGlow) return false
+  const u = 1 - age / time.killGlow
+  const alpha = (reduced ? 0.10 : 0.18) * u * u
+  if (alpha <= 0.004) return false
+  const r = Math.hypot(w, h) * 0.56
+  g.save()
+  const grad = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, r)
+  grad.addColorStop(0, 'rgba(255,80,64,0)')
+  grad.addColorStop(0.64, 'rgba(255,80,64,0)')
+  grad.addColorStop(0.88, `rgba(255,96,74,${(alpha * 0.58).toFixed(3)})`)
+  grad.addColorStop(1, `rgba(255,198,88,${alpha.toFixed(3)})`)
+  g.fillStyle = grad
+  g.fillRect(0, 0, w, h)
+  g.restore()
+  return true
 }
 
 // A brief light leak on the affected edge. The strongest source owns the
@@ -254,54 +393,82 @@ export function peripheral(g, incoming, camera, w, h, t, reduced) {
   if (reduced || !incoming.size) return
   let strength = 0, strike
   for (const row of incoming.values()) {
-    const decay = clamp(1 - (t - row.t) / .37)
-    const energy = decay * decay * (.18 + .28 * clamp(row.amount / 110))
+    const decay = clamp(1 - (t - row.t) / .42)
+    const mult = row.crit ? 1.35 : row.heavy ? 1.18 : 1
+    const energy = Math.min(0.62, decay * decay * (.22 + .32 * clamp(row.amount / 110)) * mult)
     if (energy > strength) { strength = energy; strike = row }
   }
   if (strength < .01) return
   const basis = camera.matrixWorld.elements
   const a = strike.angle - Math.atan2(basis[2], basis[0])
   const dx = Math.sin(a), dy = -Math.cos(a)
-  const r = .5 * Math.min(w / Math.abs(dx), h / Math.abs(dy))
+  const r = .5 * Math.min(w / Math.abs(dx || 1e-4), h / Math.abs(dy || 1e-4))
   const tone = strike.blocked ? cyan : red
   g.save()
   g.globalAlpha = strength
   g.translate(w / 2 + dx * r, h / 2 + dy * r)
   g.rotate(a)
-  g.scale(Math.min(w, h) * .64, Math.min(w, h) * .24)
+  g.scale(Math.min(w, h) * .64, Math.min(w, h) * .26)
   const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1)
   fade.addColorStop(0, tone)
-  fade.addColorStop(.47, tone + '5a')
+  fade.addColorStop(.47, tone + '66')
   fade.addColorStop(1, tone + '00')
   g.fillStyle = fade
   g.fillRect(-1, -1, 2, 2)
   g.restore()
 }
 
-export function direction(g, incoming, camera, t, reduced, obstructed) {
+export function direction(g, incoming, camera, t, reduced, obstructed, maxAge = time.direction) {
   const basis = camera.matrixWorld.elements
   const yaw = Math.atan2(basis[2], basis[0])
   for (const row of incoming.values()) {
-    const life = clamp(1 - (t - row.t) / time.direction)
+    const life = clamp(1 - (t - row.t) / maxAge)
+    if (life <= 0.01) continue
     const weight = clamp(row.amount / 110)
+    const heavy = Boolean(row.heavy || row.crit || weight >= 0.65)
     const bearing = row.angle - yaw
     // Keep the source bearing, but step over names and confirmed damage.
     // Pin the selected radius for this strike to prevent aim-time jitter.
     row.radius ??= [93, 133, 65, 165].find(r => !obstructed(Math.sin(bearing) * r, -Math.cos(bearing) * r)) ?? 93
-    const r = row.radius + (reduced ? 0 : life ** 5 * 7)
-    const spread = .17 + weight * .19
+    const r = row.radius + (reduced ? 0 : life ** 5 * (heavy ? 11 : 7))
+    const spread = (heavy ? .21 : .17) + weight * .20
     g.save()
-    g.globalAlpha = clamp(life * 1.9)
+    g.globalAlpha = clamp(life * 2.0)
     g.rotate(bearing)
-    const color = row.blocked ? cyan : red
+    const color = row.blocked ? cyan : row.crit ? '#ff2d38' : red
+    // Outer soft crimson/cyan glow arc for heavy hits & crits (zero shadowBlur)
+    if (heavy && !row.blocked) {
+      const prevA = g.globalAlpha
+      g.globalAlpha = prevA * 0.34
+      g.beginPath()
+      g.arc(0, 0, r + 2, -Math.PI / 2 - spread - 0.04, -Math.PI / 2 + spread + 0.04)
+      g.strokeStyle = row.crit ? gold : red
+      g.lineWidth = 10 + weight * 4
+      g.stroke()
+      g.globalAlpha = prevA
+    }
     g.beginPath()
     g.arc(0, 0, r, -Math.PI / 2 - spread, -Math.PI / 2 + spread)
-    stroke(g, color, 3 + weight * 4)
+    stroke(g, color, (heavy ? 4.4 : 3.2) + weight * 4.2)
+    // Primary directional pointer chevron
+    const chev = heavy ? 9.5 : 7
     g.beginPath()
-    g.moveTo(-7, 6 - r)
-    g.lineTo(0, 14 - r)
-    g.lineTo(7, 6 - r)
-    stroke(g, row.blocked ? cyan : '#ff9682', 2.4)
+    g.moveTo(-chev, 6 - r)
+    g.lineTo(0, (heavy ? 17 : 14) - r)
+    g.lineTo(chev, 6 - r)
+    stroke(g, row.blocked ? cyan : row.crit ? '#ffd464' : '#ff9682', heavy ? 3.0 : 2.4)
+
+    // Vertical up/down elevation cue when attacker is >18° above or below.
+    if (Number.isFinite(row.elev) && Math.abs(row.elev) > ELEV_THRESHOLD) {
+      const above = row.elev > 0
+      const ey = above ? -r - 13 : -r + 22
+      const dir = above ? -1 : 1
+      g.beginPath()
+      g.moveTo(-5, ey - dir * 3)
+      g.lineTo(0, ey + dir * 3)
+      g.lineTo(5, ey - dir * 3)
+      stroke(g, row.blocked ? cyan : '#ffd876', 2.0)
+    }
     g.restore()
   }
 }
@@ -366,49 +533,108 @@ function cachedWidth(g, cache, key, fallback) {
   return w
 }
 
+// Crisp vector skull / elimination emblem (zero emoji/font inconsistency, zero shadowBlur).
+function drawSkullEmblem(g, cx, cy, size, color) {
+  if (!g.beginPath || !g.arc) return
+  const r = size * 0.42
+  g.save()
+  g.translate(cx, cy)
+  // Cranium
+  g.beginPath()
+  g.arc(0, -r * 0.18, r, Math.PI * 0.85, Math.PI * 2.15)
+  g.lineTo(r * 0.56, r * 0.82)
+  g.lineTo(-r * 0.56, r * 0.82)
+  g.closePath()
+  g.fillStyle = color
+  g.fill()
+  // Eye sockets
+  g.fillStyle = '#1b070a'
+  g.beginPath()
+  g.arc(-r * 0.36, -r * 0.14, r * 0.24, 0, tau)
+  g.arc(r * 0.36, -r * 0.14, r * 0.24, 0, tau)
+  g.fill()
+  // Jaw notch lines
+  if (g.fillRect) {
+    g.fillRect(-r * 0.22, r * 0.38, r * 0.14, r * 0.44)
+    g.fillRect(r * 0.08, r * 0.38, r * 0.14, r * 0.44)
+  }
+  g.restore()
+}
+
+export function multiKillLabel(chain, code) {
+  if (!(chain >= 2)) return ''
+  if (chain === 2) return translate('DOUBLE KILL', '雙殺', code)
+  if (chain === 3) return translate('TRIPLE KILL', '三殺', code)
+  if (chain === 4) return translate('QUAD KILL', '四殺', code)
+  return `${translate('MULTI-KILL', '連殺', code)} ×${chain}`
+}
+
 export function killConfirm(g, kills, y, t, zh, reduced) {
   if (!kills.length) return
-  g.save()
-  // Sleek feathered scrim + coral glow underline (Overwatch 2 / Marvel Rivals style).
-  const { t: start, name, chain } = kills[0]
+  const { t: start, name, chain, weapon, role, ace } = kills[0]
   const age = t - start
-  const top = y + (reduced ? 0 : 7 * clamp(1 - age * 8) ** 2)
-  g.globalAlpha = clamp((time.kill - age) * 3.8)
-  g.font = '700 16px Drive, "PingFang HK", sans-serif'
-  const count = chain > 1 ? 26 : 0
-  const textW = Math.min(130, cachedWidth(g, _killNameWidthCache, name, name.length * 8)) + 58 + count
-  const half = textW / 2 + 26
-  const left = -textW / 2
-  const scrim = g.createLinearGradient(-half, 0, half, 0)
-  scrim.addColorStop(0, 'rgba(6,16,26,0)')
-  scrim.addColorStop(0.24, 'rgba(6,16,26,0.48)')
-  scrim.addColorStop(0.76, 'rgba(6,16,26,0.48)')
-  scrim.addColorStop(1, 'rgba(6,16,26,0)')
-  g.fillStyle = scrim
-  g.fillRect(-half, top - 14, half * 2, 28)
-
-  const underline = g.createLinearGradient(-half * 0.72, 0, half * 0.72, 0)
-  underline.addColorStop(0, 'rgba(255,85,64,0)')
-  underline.addColorStop(0.5, 'rgba(255,98,85,0.88)')
-  underline.addColorStop(1, 'rgba(255,85,64,0)')
-  g.fillStyle = underline
-  g.fillRect(-half * 0.72, top + 13, half * 1.44, 1.5)
-
-  g.textAlign = 'left'
+  if (age < 0 || age >= time.kill) return
   const koCode = typeof zh === 'string' ? (normalizeLocale(zh) || 'en') : (zh ? 'zh-HK' : 'en')
-  const koLabel = translate('KO', '擊破', koCode)
-  g.fillStyle = 'rgba(2,10,20,0.82)'
-  g.fillText(koLabel, left + 6, top + 1.5, 36)
-  if (count) g.fillText('×' + chain, left + 46, top + 1.5, 22)
-  g.fillText(name, left + 48 + count, top + 1.5, 130)
-  g.fillStyle = '#ff9685'
-  g.fillText(koLabel, left + 6, top + .5, 36)
-  if (count) {
-    g.fillStyle = amber
-    g.fillText('×' + chain, left + 46, top + .5, 22)
-  }
+  const koLabel = translate('ELIMINATED', '擊破', koCode)
+  const mkLabel = multiKillLabel(chain, koCode)
+
+  g.save()
+  const enter = reduced ? 1 : clamp(age / 0.09)
+  const popScale = reduced ? 1 : (1 + 0.14 * (1 - enter) ** 2)
+  const top = y + (reduced ? 0 : 8 * (1 - enter) ** 2)
+  g.globalAlpha = clamp(Math.min(enter * 2.5, (time.kill - age) * 3.6))
+  g.translate(0, top)
+  if (popScale !== 1) g.scale(popScale, popScale)
+
+  g.font = 'italic 900 13px Drive, "PingFang HK", sans-serif'
+  const koW = Math.min(92, cachedWidth(g, _killNameWidthCache, koLabel, koLabel.length * 8))
+  g.font = '700 15.5px Drive, "PingFang HK", sans-serif'
+  const nameW = Math.min(140, cachedWidth(g, _killNameWidthCache, name || '', (name || '').length * 8.5))
+  const badgeW = Math.max(198, 28 + 24 + koW + 10 + nameW + 26)
+  const badgeH = 34
+  const x0 = -badgeW / 2
+
+  // Bold crimson/gold Liquid Glass kill badge
+  const fill = ace || chain >= 2 ? 'rgba(66,22,12,0.82)' : 'rgba(56,12,18,0.80)'
+  const rim = ace || chain >= 2 ? 'rgba(255,214,104,0.92)' : 'rgba(255,98,85,0.90)'
+  glass(g, x0, -badgeH / 2, badgeW, badgeH, badgeH / 2, fill, rim, true)
+
+  // Left crimson/gold accent glow bar
+  traceRoundRect(g, x0 + 4, -badgeH / 2 + 5, 3, badgeH - 10, 1.5)
+  g.fillStyle = ace || chain >= 2 ? gold : red
+  g.fill()
+
+  // Skull / elimination emblem + weapon icon
+  drawSkullEmblem(g, x0 + 20, 0, 16, ace || chain >= 2 ? gold : '#ff7b70')
+  const mark = weaponMark(weapon || 2, role ?? 0, koCode)
+  glyph(g, mark.icon, x0 + 42, 0, 19, '#f6fdff')
+
+  // ELIMINATED + victim name
+  g.textAlign = 'left'
+  g.textBaseline = 'middle'
+  g.font = 'italic 900 12.5px Drive, "PingFang HK", sans-serif'
+  g.fillStyle = 'rgba(2,10,20,0.85)'
+  g.fillText(koLabel, x0 + 57, 1, 92)
+  g.fillStyle = ace || chain >= 2 ? gold : '#ff9486'
+  g.fillText(koLabel, x0 + 56, 0, 92)
+
+  g.font = '700 15.5px Drive, "PingFang HK", sans-serif'
+  g.fillStyle = 'rgba(2,10,20,0.85)'
+  g.fillText(name, x0 + 64 + koW, 1, 140)
   g.fillStyle = light
-  g.fillText(name, left + 48 + count, top + .5, 130)
+  g.fillText(name, x0 + 63 + koW, 0, 140)
+
+  // Multi-kill callout pill stacked directly above the kill badge (DOUBLE / TRIPLE / MULTI-KILL)
+  if (mkLabel) {
+    g.font = 'italic 900 12px Drive, "PingFang HK", sans-serif'
+    const mw = Math.max(106, cachedWidth(g, _calloutWidthCache, mkLabel, mkLabel.length * 8) + 26)
+    glass(g, -mw / 2, -badgeH / 2 - 24, mw, 20, 10, 'rgba(72,44,8,0.86)', 'rgba(255,216,104,0.92)', true)
+    g.textAlign = 'center'
+    g.fillStyle = 'rgba(4,10,18,0.85)'
+    g.fillText(mkLabel, 0, -badgeH / 2 - 13, mw - 12)
+    g.fillStyle = '#ffe994'
+    g.fillText(mkLabel, 0, -badgeH / 2 - 14, mw - 12)
+  }
   g.restore()
 }
 
@@ -455,8 +681,15 @@ export function drawCallouts(g, callouts, y, t, lang, reduced) {
   g.restore()
 }
 
-export function punchScale(punchAt, t, reduced) {
-  if (reduced || !Number.isFinite(punchAt)) return 1
+export function punchScale(punchAt, t, reduced, killPunchAt = -Infinity) {
+  if (reduced) return 1
+  if (Number.isFinite(killPunchAt)) {
+    const kAge = t - killPunchAt
+    if (kAge >= 0 && kAge < time.killPunch) {
+      return 1 + 0.28 * Math.sin((1 - kAge / time.killPunch) * Math.PI * 0.5)
+    }
+  }
+  if (!Number.isFinite(punchAt)) return 1
   const age = t - punchAt
   if (age < 0 || age >= time.punch) return 1
   return 1 + 0.08 * Math.sin((1 - age / time.punch) * Math.PI * 0.5)

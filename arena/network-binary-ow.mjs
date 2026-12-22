@@ -1,5 +1,5 @@
 import { damageBytes, damagePairs as pairCount, mergeDamage, readDamage, writeDamage } from './network-damage.mjs'
-import { applyC2Trailer, computeC2Trailer, locateC2Trailer, writeC2Trailer } from './network-binary.mjs'
+import { applyC2Trailer, computeC2Trailer, initDefaultWeaponSlots, locateC2Trailer, writeC2Trailer } from './network-binary.mjs'
 
 export const BINARY_OW_MAGIC = 0x53474634 // 'SGF4'
 
@@ -82,7 +82,7 @@ export function encodePilotSlice(p, nameBytes, includeName) {
 }
 
 const _owOrigin = { x: 0, y: 0, z: 0 }
-const _owFilter = { includedMask: null, includedIds: null, origin: null, prepared: null, maxRange: 120, maxProj: 10, maxPods: 16 }
+const _owFilter = { includedMask: null, includedIds: null, origin: null, observerId: -1, prepared: null, maxRange: 120, maxProj: 10, maxPods: 16 }
 const _owMaskScratch = new Uint8Array(128)
 const _owEventTypeBytes = []
 
@@ -112,7 +112,8 @@ export function encodeOpenWorldFrame({
       mask.fill(0)
       for (let i = 0; i < slices.length; i++) mask[slices[i][0]] = 1
     }
-    const obsPlayer = state.players[slices[0][0]]
+    const obsId = slices[0][0]
+    const obsPlayer = state.players[obsId]
     if (obsPlayer) {
       _owOrigin.x = obsPlayer.x
       _owOrigin.y = obsPlayer.y
@@ -121,6 +122,7 @@ export function encodeOpenWorldFrame({
     } else {
       _owFilter.origin = null
     }
+    _owFilter.observerId = obsId
     _owFilter.includedMask = mask
     _owFilter.includedIds = null
     _owFilter.prepared = c2Prepared
@@ -275,6 +277,7 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
       p.name = decoder.decode(bytes.subarray(off, off + nameLen))
       off += nameLen
     }
+    initDefaultWeaponSlots(p)
     players[id] = p
   }
 

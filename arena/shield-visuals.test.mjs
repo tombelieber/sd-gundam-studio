@@ -5,6 +5,7 @@ import { suit } from './model.mjs'
 import { sortiePose } from './sortie-pose.mjs'
 import { poseLayers } from './locomotion-pose.mjs'
 import { flight } from './fx-flight.mjs'
+import { firstPerson } from './first-person.mjs'
 
 function makeStrikeFreedomAsset() {
   const links = []
@@ -66,8 +67,17 @@ function makeStrikeFreedomAsset() {
     }
   }
 
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3))
+  const pos = [], skin = [], weight = [], idx = []
+  links.forEach((_, i) => {
+    pos.push(i, 0, 0, i + 0.1, 0, 0, i, 0.1, 0)
+    skin.push(i, 0, 0, 0, i, 0, 0, 0, i, 0, 0, 0)
+    weight.push(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+    idx.push(i * 3, i * 3 + 1, i * 3 + 2)
+  })
+  const geo = new T.BufferGeometry().setIndex(idx)
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(skin, 4))
+  geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weight, 4))
   const clonePose = () => rest.map(v => ({ p: v.p.clone(), q: v.q.clone(), s: v.s.clone() }))
   return {
     links,
@@ -363,6 +373,111 @@ test('3D Comm Wheel emote poses animate hello, salute, and all 8 OW emotes clean
   assert.ok(beforeLocoKnee.angleTo(rig.byName['Knee.R'].quaternion) < 1e-6, 'locomotion must not overwrite active 3D emote aerial legs')
   for (const side of ['L', 'R']) {
     assertAuthenticIrisShield(shieldMeshes(rig, side).optical, `post-emote ${side}`)
+  }
+
+  rig.dispose()
+})
+
+test('1st-person passive Left/Right/Both Beam Shields preserve authentic stage/iris.js, stay upright & broad in viewport, ramp smoothly, and hide when broken', () => {
+  const { asset, rig, pose } = buildRig(false)
+  rig.asset = asset
+  const world = new T.Scene()
+  const camera = new T.PerspectiveCamera(68, 16 / 9, 0.08, 300)
+  camera.position.set(10, 14, -22)
+  camera.rotation.set(-0.06, 0.22, 0, 'YXZ')
+  camera.updateMatrixWorld()
+  const camInv = camera.matrixWorld.clone().invert()
+  const fp = firstPerson(world, [asset], { pilot: () => rig, anchor: () => null })
+  let view
+  const renderer = { autoClear: true, clearDepth() {}, render(s) { view = s } }
+
+  const p = {
+    id: 0, weapon: 2, guard: 0, passiveShield: 0, shield: 0, shieldHp: 180, shieldBroken: false,
+    stow: false, pitch: 0, yaw: 0, hp: 420, vx: 0, vy: 0, vz: 0, dashing: false, ammo: 12
+  }
+  const stepAll = (frames, tStart = 0) => {
+    for (let i = 0; i < frames; i++) {
+      const t = tStart + i / 60
+      pose.animate(p, 1 / 60, t, false, 0, 0, 0, 0, 0, false)
+      pose.tick(p, 1 / 60)
+      rig.root.updateMatrixWorld(true)
+      fp.update(true, p, [], 1 / 60, t, camera, {}, false, [], p.passiveShield)
+      fp.render(renderer, camera)
+    }
+    return view
+  }
+
+  // Smooth deploy ramp 0 -> mid -> full via gear.passive (zero 1-frame pop)
+  stepAll(12, 0)
+  for (const s of ['L', 'R']) {
+    const opt = view.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer')
+    assertAuthenticIrisShield(opt, `1P passive OFF ${s}`)
+    assert.equal(opt.visible, false)
+  }
+
+  p.passiveShield = 3
+  stepAll(2, 0.25)
+  const earlyScale = new T.Vector3().setFromMatrixScale(view.getObjectByName('First person Halo.R').matrix).x
+  stepAll(3, 0.30)
+  const midScale = new T.Vector3().setFromMatrixScale(view.getObjectByName('First person Halo.R').matrix).x
+  stepAll(10, 0.36)
+  const fullScale = new T.Vector3().setFromMatrixScale(view.getObjectByName('First person Halo.R').matrix).x
+  assert.ok(earlyScale > 0 && earlyScale < midScale && midScale < fullScale,
+    `1P passive shield must ramp smoothly (early=${earlyScale.toFixed(3)}, mid=${midScale.toFixed(3)}, full=${fullScale.toFixed(3)})`)
+
+  // Left-only (1), Right-only (2), Both (3) across all weapon classes + stowed
+  for (const [label, weapon, stow] of [
+    ['w1 blades', 1, false], ['w2 twin', 2, false], ['w5 linked', 5, false],
+    ['w6 wings', 6, false], ['w7 waist', 7, false], ['w8 core', 8, false], ['stowed', 2, true]
+  ]) {
+    p.weapon = weapon
+    p.stow = stow
+    for (const mask of [1, 2, 3]) {
+      p.passiveShield = mask
+      stepAll(20, 1.0)
+      for (const s of ['L', 'R']) {
+        const bit = s === 'L' ? 1 : 2
+        const sign = s === 'R' ? 1 : -1
+        const halo = view.getObjectByName('First person Halo.' + s)
+        const opt = halo.getObjectByName('Optical layer')
+        assertAuthenticIrisShield(opt, `1P ${label} mask=${mask} ${s}`)
+        if (!(mask & bit)) {
+          assert.equal(opt.visible, false, `${label} mask=${mask} must hide ${s}`)
+          continue
+        }
+        assert.equal(opt.visible, true, `${label} mask=${mask} must show ${s}`)
+        const haloInCam = new T.Matrix4().multiplyMatrices(camInv, halo.matrix)
+        const pos = new T.Vector3().setFromMatrixPosition(haloInCam)
+        const ndc = pos.clone().applyMatrix4(camera.projectionMatrix)
+        assert.ok(Math.abs(ndc.x) <= 0.90 && ndc.y >= -0.78,
+          `${label} ${s} emitter clipped viewport/HUD: ndc=(${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)})`)
+        assert.ok(sign * ndc.x > 0.45, `${label} ${s} emitter must sit on its own flanking side, got ndcX=${ndc.x.toFixed(2)}`)
+        const normal = new T.Vector3(0, 0, 1).transformDirection(haloInCam).normalize()
+        const viewDir = pos.clone().normalize()
+        const facing = Math.abs(viewDir.dot(normal))
+        assert.ok(sign * normal.x > 0 && normal.z < -0.85,
+          `${label} ${s} normal must face outward-forward in camera space, got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
+        assert.ok(facing >= 0.55, `${label} ${s} must read broadly (|view·n|>=0.55), got ${facing.toFixed(2)}`)
+        const kiteBlade = new T.Vector3(0, -1, 0).transformDirection(haloInCam).normalize()
+        assert.ok(kiteBlade.y > 0.90, `${label} ${s} tall -Y kite blade must point upright (+Y), got y=${kiteBlade.y.toFixed(2)}`)
+        const innerEdge = new T.Vector3(-sign * 1.055, 0, 0).applyMatrix4(haloInCam).applyMatrix4(camera.projectionMatrix)
+        assert.ok(sign * innerEdge.x >= 0.20, `${label} ${s} inner shield edge must keep center crosshair open, got ${innerEdge.x.toFixed(2)}`)
+      }
+    }
+  }
+
+  // Broken shield & zero shieldHp immediately hide passive shields
+  p.weapon = 2; p.stow = false; p.passiveShield = 3; p.shieldBroken = true
+  stepAll(2, 3.0)
+  for (const s of ['L', 'R']) {
+    assert.equal(view.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer').visible, false,
+      `shieldBroken must hide 1P passive ${s}`)
+  }
+  p.shieldBroken = false; p.shieldHp = 0
+  stepAll(2, 3.1)
+  for (const s of ['L', 'R']) {
+    assert.equal(view.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer').visible, false,
+      `shieldHp=0 must hide 1P passive ${s}`)
   }
 
   rig.dispose()

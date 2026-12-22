@@ -101,7 +101,7 @@ test('the first render after a relay respawn faces the point even after queued s
 test('wire input cannot author health, score, identity or non-finite movement', () => {
   const valid = [1, 0, 1, 0, 0, 0, 2]
   for (const bad of [null, {hp: 5000}, [...valid, 1], valid.with(2, NaN), valid.with(3, 1 / 0),
-    valid.with(1, ''), valid.with(0, .5), valid.with(5, 65536), valid.with(5, -1), valid.with(5, .5),
+    valid.with(1, ''), valid.with(0, .5), valid.with(5, 131072), valid.with(5, -1), valid.with(5, .5),
     valid.with(6, 0), valid.with(6, 11), valid.with(6, 5.5)]) {
     assert.equal(parseCommand(bad), null)
   }
@@ -153,7 +153,10 @@ test('complete keyframe restores all public fields, never simulator-only state',
     for (const [key, value] of Object.entries(state.players[i])) {
       if (key === 'privateField') continue
       if (typeof value === 'number') assert(Math.abs(value - p[key]) < .00051, key)
-      else assert.equal(value, p[key])
+      else if (Array.isArray(value)) {
+        assert.equal(p[key].length, value.length, key)
+        for (let k = 0; k < value.length; k++) assert(Math.abs(value[k] - p[key][k]) < .011, `${key}[${k}]`)
+      } else assert.equal(value, p[key])
     }
   }
 })

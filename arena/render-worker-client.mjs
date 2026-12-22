@@ -166,6 +166,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     wasmCalls: 0, ktx2Count: 0, vramMb: 0,
     sunX: 0, sunY: 1, sunZ: 0, night: 0, cloud: 0, rain: 0, lightning: 0, windX: 0, windZ: 0,
     seq: 0,
+    view: 0, side: 1, aimYaw: 0, aimPitch: 0,
   }
   const scopeRangeScratch = { distance: 0, target: null, crit: false }
   const SCOPE_ZOOMS_FALLBACK = [2, 4, 8, 16]
@@ -449,7 +450,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     lowGpu: Boolean(options.lowGpu),
     useGpuHud: Boolean(options.useGpuHud),
     gpuHudMaxHz: Number.isFinite(options.gpuHudMaxHz) ? options.gpuHudMaxHz : 30,
-    maxDpr: Number.isFinite(options.maxDpr) ? options.maxDpr : 1.5,
+    maxDpr: Number.isFinite(options.maxDpr) ? options.maxDpr : (options.coarseMobile ? 1.5 : 2.0),
     qualityCap: Number.isFinite(options.qualityCap) ? options.qualityCap : 2,
     enginePreference: options.enginePreference,
     maxTargetHz: options.maxTargetHz || 240,
@@ -502,10 +503,17 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       const cloned = new Array(pods.length)
       for (let i = 0; i < pods.length; i++) {
         const pd = pods[i]
+        const podIdx = pd.index ?? pd.slot ?? i
         cloned[i] = {
+          id: pd.id ?? 0,
           owner: pd.owner ?? 0,
-          slot: pd.slot ?? 0,
+          team: pd.team ?? 0,
+          index: podIdx,
+          slot: pd.slot ?? podIdx,
           mode: pd.mode ?? 0,
+          phase: pd.phase ?? 1,
+          hp: pd.hp ?? 28,
+          maxHp: pd.maxHp ?? 28,
           x: pd.x ?? 0,
           y: pd.y ?? 0,
           z: pd.z ?? 0,
@@ -605,7 +613,16 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     scene: null,
     camera,
     photo: null,
-    cycle() { sendAction('cycle'); return 0 },
+    cycle() {
+      if (!telState.cockpit) telState.view = (telState.view + 1) % 3
+      telState.cockpit = false
+      sendAction('cycle')
+      return telState.view
+    },
+    get view() { return telState.view },
+    get side() { return telState.side },
+    get aimYaw() { return telState.aimYaw },
+    get aimPitch() { return telState.aimPitch },
     renderer: rendererMirror,
     degraded: false,
     get backend() { return workerMeta.backend },

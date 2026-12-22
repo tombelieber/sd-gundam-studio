@@ -10,6 +10,7 @@ import {
   encodeBinaryCommand,
   encodeBinaryFrame
 } from './network-binary.mjs'
+import { arsenal } from './arsenal.mjs'
 import { damageChanges } from './network-damage.mjs'
 import { smoother } from './network-smoothing.mjs'
 import { buttons, encodeFrame, protocol, tick } from './network-wire.mjs'
@@ -44,8 +45,57 @@ function referenceEncodeFrame(state, team, changes = damageChanges(state.damageC
     round(state.capture), state.contested, state.overtime, state.winner,
     state.players.map(p => {
       const row = playerKeys.map(k => round(p[k]))
-      const stance = p.guard | (!!p.stow << 2)
-      if (stance) row.push(stance)
+      const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
+      const defShield = p.role === 1 ? 260 : p.role === 2 ? 150 : 180
+      const hasC2Base = (p.shieldHp != null && p.shieldHp !== defShield) ||
+        (p.maxShieldHp != null && p.maxShieldHp !== defShield) ||
+        (p.shieldCooldown ?? 0) > 0 || (p.boostOverheat ?? 0) > 0 || (p.weaponOverheat ?? 0) > 0 ||
+        (p.stagger ?? 0) > 0 || (p.evade ?? 0) > 0 || (p.streak ?? 0) > 0 ||
+        (p.bountyScore ?? 0) > 0 || p.lockState === 'yellow' || p.lockState === 'red' ||
+        p.passiveShield === false || p.dragoonMode === 1 || p.shieldBroken || p.ace ||
+        p.boostOverheated || p.weaponOverheated
+      const hasV120 = p.mobilityMode === 1 || (p.overdrive ?? 0) > 0 || (p.ultWindup ?? 0) > 0 || (p.ultWavesLeft ?? 0) > 0
+      const wa = p.weaponAmmo, wc = p.weaponCd, wf = p.weaponReloadFrac
+      const hasV132 = (p.dragoonSwarmLeft ?? 0) > 0 || (p.dragoonSwarmCd ?? 0) > 0 ||
+        (wa && ((wa[2] ?? arsenal[2].maxAmmo) !== arsenal[2].maxAmmo ||
+          (wa[5] ?? arsenal[5].maxAmmo) !== arsenal[5].maxAmmo ||
+          (wa[6] ?? arsenal[6].maxAmmo) !== arsenal[6].maxAmmo ||
+          (wa[7] ?? arsenal[7].maxAmmo) !== arsenal[7].maxAmmo ||
+          (wa[8] ?? arsenal[8].maxAmmo) !== arsenal[8].maxAmmo)) ||
+        (wc && ((wc[1] ?? 0) > 0 || (wc[2] ?? 0) > 0 || (wc[5] ?? 0) > 0 ||
+          (wc[6] ?? 0) > 0 || (wc[7] ?? 0) > 0 || (wc[8] ?? 0) > 0)) ||
+        (wf && ((wf[2] ?? 0) > 0 || (wf[5] ?? 0) > 0 || (wf[6] ?? 0) > 0 ||
+          (wf[7] ?? 0) > 0 || (wf[8] ?? 0) > 0))
+      const hasC2 = hasC2Base || hasV120 || hasV132
+      if (stance || hasC2) row.push(stance)
+      if (hasC2) {
+        const f2 = (p.passiveShield === false ? 0 : 1) |
+          ((p.dragoonMode === 1 ? 1 : 0) << 1) |
+          ((p.shieldBroken ? 1 : 0) << 2) |
+          ((p.ace ? 1 : 0) << 3) |
+          ((p.boostOverheated ? 1 : 0) << 4) |
+          ((p.weaponOverheated ? 1 : 0) << 5)
+        const lockCode = p.lockState === 'red' ? 2 : p.lockState === 'yellow' ? 1 : 0
+        const c2 = [
+          round(p.shieldHp ?? 0), round(p.maxShieldHp ?? 0), round(p.shieldCooldown ?? 0),
+          round(p.boostOverheat ?? 0), round(p.weaponOverheat ?? 0), round(p.stagger ?? 0),
+          round(p.evade ?? 0), round(p.streak ?? 0), round(p.bountyScore ?? 0), lockCode, f2
+        ]
+        if (hasV120) {
+          c2.push([p.mobilityMode === 1 ? 1 : 0, round(p.overdrive ?? 0), round(p.ultWindup ?? 0), p.ultWavesLeft ?? 0])
+        } else if (hasV132) {
+          c2.push(null)
+        }
+        if (hasV132) {
+          c2.push([
+            [round(wa?.[2] ?? arsenal[2].maxAmmo), round(wa?.[5] ?? arsenal[5].maxAmmo), round(wa?.[6] ?? arsenal[6].maxAmmo), round(wa?.[7] ?? arsenal[7].maxAmmo), round(wa?.[8] ?? arsenal[8].maxAmmo)],
+            [round(wc?.[1] ?? 0), round(wc?.[2] ?? 0), round(wc?.[5] ?? 0), round(wc?.[6] ?? 0), round(wc?.[7] ?? 0), round(wc?.[8] ?? 0)],
+            [round(wf?.[2] ?? 0), round(wf?.[5] ?? 0), round(wf?.[6] ?? 0), round(wf?.[7] ?? 0), round(wf?.[8] ?? 0)],
+            round(p.dragoonSwarmLeft ?? 0), round(p.dragoonSwarmCd ?? 0), round(p.dragoonSwarmCdMax ?? 10)
+          ])
+        }
+        row.push(c2)
+      }
       return row
     }),
     events.map(e => {

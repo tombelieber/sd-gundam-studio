@@ -8,14 +8,19 @@ import {matchLimits} from './flight-limits.mjs'
 import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
-import {weapons,compact,ultRing} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,drawWeaponModeBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
+import {weapons,compact,ultRing,readWeaponState} from './weapon-readout.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawDamageFlash,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,drawWeaponModeBadge,collectOverheadEmotes,drawOverheadEmotes,reticleResourceState} from './hud-tactical.mjs'
+import {SHIELD_BREAK_COOLDOWN} from './sim-defense.mjs'
 import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
 import {extractGlassRegions} from './hud-glass-regions.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
+export const desktopHudScale=(w,h)=>clamp(Math.min(w/1280,h/740),0.78,1.85)
+export const desktopInsetX=(w,h,touch=false)=>(!touch&&w>1440?Math.max(0,Math.round((w-Math.min(w,h*1.92))*0.36)):0)
+const reticleWeaponScratch={}
+const SWARM_ACTIVE_MAX=6.0
 // Leave the lower central console unobstructed by hints or the touch strip.
 const consoleTop=.778
 const v=new Vector3()
@@ -87,59 +92,264 @@ function drawHoloVisorEdges(g,w,h){
   g.restore()
 }
 
-// Marvel Rivals-inspired curved peripheral reticle arcs:
-// Left ice-blue arc = Shield status/energy, Right gold arc = Boost / Ammo gauge.
-function drawReticleArcs(g,w,h,p,opts,zh){
+// Peripheral curved HUD arcs around the reticle in BOTH 3P and 1P:
+// Left outer cyan arc = Real shieldHp/maxShieldHp (pulsing red when broken) + inner thin Boost arc.
+// Right arc = Real active weapon ammo segments + reload recharge sweep + Swarm/CD countdown + ready halo pulse.
+export function drawReticleArcs(g,w,h,p,opts,zh,t=0,scale=1,arcFx=null){
   if(!g.arc||w<670||h<460)return
-  const cx=w/2,cy=h/2
-  const r=Math.round(clamp(Math.min(w,h)*0.155,96,154))
-  const span=0.56
-  const segs=8,gap=0.025
-  const segSpan=(span*2-gap*(segs-1))/segs
-  g.save()
-
-  // Left arc: Shield (ice-blue, bright when passive F or active front brace E is on)
-  const braceActive=p.guard>0
-  const passiveActive=(opts?.passiveShield||0)>0
-  const shieldActive=braceActive||passiveActive
-  const shieldFill=shieldActive?Math.max(0.25,(p.boost??100)/100):((p.shield??0)>0?1:0.35)
-  const shieldFilled=Math.round(shieldFill*segs)
-  for(let i=0;i<segs;i++){
-    const a0=Math.PI-span+i*(segSpan+gap)
-    const a1=a0+segSpan
-    const lit=i<shieldFilled
-    g.beginPath()
-    g.arc(cx,cy,r,a0,a1)
-    g.strokeStyle=lit
-      ?(braceActive?'rgba(140,245,255,0.96)':passiveActive?'rgba(110,224,255,0.78)':'rgba(130,210,248,0.42)')
-      :'rgba(140,180,210,0.16)'
-    g.lineWidth=shieldActive&&lit?5.5:4
-    g.stroke()
-  }
   const code=typeof zh==='string'?(normalizeLocale(zh)||'en'):(zh?'zh-HK':'en')
-  const sLabel=braceActive
-    ?translate('FRONT BLOCK','正面格擋',code)
-    :passiveActive
-      ?translate('SHIELD ON','光束盾 ON',code)
-      :translate('SHIELD','盾牌',code)
-  type(g,sLabel,cx-r-14,cy,10.5,shieldActive?blue:'rgba(188,218,234,0.64)','right',72)
+  const tr=(en,zhText)=>translate(en,zhText,code)
+  const reduced=Boolean(opts?.reduced)
+  const arcScale=clamp(Number.isFinite(scale)?scale:1,0.85,1.55)
+  const cx=w/2,cy=h/2
+  const r=Math.round(clamp(Math.min(w,h)*0.145,92,188))
+  const span=0.56
+  const lwMain=4.4*arcScale
+  const lwInner=2.6*arcScale
+  const fontSize=Math.round(10.5*arcScale*10)/10
+  g.save()
+  g.lineCap='round'
 
-  // Right arc: Boost / Ammo (warm gold)
-  const boostFrac=clamp((p.boost??100)/100,0,1)
-  const boostFilled=Math.round(boostFrac*segs)
-  for(let i=0;i<segs;i++){
-    const a1=span-i*(segSpan+gap)
-    const a0=a1-segSpan
-    const lit=i<boostFilled
+  // --- LEFT OUTER ARC: Real Shield HP / Broken Cooldown ---
+  const res=reticleResourceState(p,null,t)
+  const braceActive=p.guard>0
+  const passiveActive=opts?.passiveShield!==undefined?Boolean(opts.passiveShield):(p.passiveShield!==false)
+  const shieldActive=braceActive||passiveActive
+  const hasShield=res.maxShieldHp>0
+  const shieldBroken=res.shieldBroken
+  const shieldFrac=hasShield?res.shieldFrac:(shieldActive?1:0.45)
+  const shieldLow=hasShield&&!shieldBroken&&shieldFrac<0.35
+
+  const leftStart=Math.PI-span
+  const leftEnd=Math.PI+span
+  const leftSpan=span*2
+  // Smoked track
+  g.beginPath()
+  g.arc(cx,cy,r,leftStart,leftEnd)
+  g.strokeStyle='rgba(4,16,28,0.46)'
+  g.lineWidth=lwMain+2.4
+  g.stroke()
+  g.beginPath()
+  g.arc(cx,cy,r,leftStart,leftEnd)
+  g.strokeStyle='rgba(140,200,235,0.16)'
+  g.lineWidth=lwMain
+  g.stroke()
+
+  if(shieldBroken){
+    const pulse=reduced?0.8:0.45+0.55*Math.abs(Math.sin(t*10))
+    const cdFrac=clamp(1-res.shieldCooldownRem/SHIELD_BREAK_COOLDOWN,0,1)
     g.beginPath()
-    g.arc(cx,cy,r,a0,a1)
-    g.strokeStyle=lit
-      ?(boostFrac<0.25?'rgba(255,112,86,0.88)':'rgba(255,208,108,0.78)')
-      :'rgba(255,212,120,0.15)'
-    g.lineWidth=lit?5:4
+    g.arc(cx,cy,r,leftStart,leftEnd)
+    g.strokeStyle=`rgba(255,82,74,${(0.28+0.42*pulse).toFixed(3)})`
+    g.lineWidth=lwMain+1.2
+    g.stroke()
+    if(cdFrac>0.02){
+      g.beginPath()
+      g.arc(cx,cy,r,leftStart,leftStart+leftSpan*cdFrac)
+      g.strokeStyle='rgba(255,134,116,0.92)'
+      g.lineWidth=lwMain
+      g.stroke()
+    }
+  }else if(shieldFrac>0.01){
+    const lowPulse=shieldLow&&!reduced?(0.55+0.45*Math.abs(Math.sin(t*10))):1
+    const col=braceActive
+      ?'rgba(146,248,255,0.96)'
+      :shieldLow
+        ?`rgba(255,186,88,${(0.75*lowPulse).toFixed(3)})`
+        :passiveActive
+          ?'rgba(93,232,255,0.82)'
+          :'rgba(148,198,224,0.44)'
+    g.beginPath()
+    g.arc(cx,cy,r,leftStart,leftStart+leftSpan*shieldFrac)
+    g.strokeStyle=col
+    g.lineWidth=braceActive?lwMain+1.2:lwMain
     g.stroke()
   }
-  type(g,translate('BOOST / AMMO','推進 / 彈藥',code),cx+r+14,cy,10.5,'rgba(255,218,136,0.76)','left',96)
+
+  // --- LEFT INNER THIN ARC: Real Boost (p.boost / 100) ---
+  const innerR=r-Math.round(10*arcScale)
+  const boostFrac=res.boostFrac
+  const boostHot=res.boostOverheat
+  const boostLow=res.lowBoost
+  g.beginPath()
+  g.arc(cx,cy,innerR,leftStart+0.05,leftEnd-0.05)
+  g.strokeStyle='rgba(255,212,120,0.14)'
+  g.lineWidth=lwInner
+  g.stroke()
+  if(boostFrac>0.01||boostHot){
+    const bSpan=(leftSpan-0.1)*(boostHot?1:boostFrac)
+    const bPulse=boostHot&&!reduced?(0.5+0.5*Math.abs(Math.sin(t*14))):1
+    g.beginPath()
+    g.arc(cx,cy,innerR,leftStart+0.05,leftStart+0.05+bSpan)
+    g.strokeStyle=boostHot
+      ?`rgba(255,86,74,${(0.45+0.45*bPulse).toFixed(3)})`
+      :boostLow
+        ?'rgba(255,188,82,0.90)'
+        :'rgba(255,214,116,0.74)'
+    g.lineWidth=lwInner
+    g.stroke()
+  }
+
+  const sLabel=shieldBroken
+    ?`${tr('BROKEN','破盾')} ${Math.ceil(res.shieldCooldownRem)}s`
+    :braceActive
+      ?tr('FRONT BLOCK','正面格擋')
+      :hasShield
+        ?(passiveActive?`${tr('SHIELD','光束盾')} ${Math.round(res.shieldHp)}`:tr('SHIELD OFF','光束盾關'))
+        :tr('SHIELD','光束盾')
+  type(g,sLabel,cx-r-14*arcScale,cy,fontSize,shieldBroken?'#ff968a':shieldLow?'#ffd07a':shieldActive?blue:'rgba(188,218,234,0.64)','right',92*arcScale)
+
+  // --- RIGHT ARC: Real Active Weapon Ammo / Reload / Swarm CD ---
+  const selectedWep=opts?.weapon??p.weapon??2
+  const activeId=(p.guard===1||p.guard===2)?8+p.guard:selectedWep
+  const ws=readWeaponState(p,activeId,opts,reticleWeaponScratch)
+  const dryAge=arcFx&&Number.isFinite(arcFx.dryFireAt)?(t-arcFx.dryFireAt):99
+  const dryShaking=!reduced&&dryAge>=0&&dryAge<0.22
+  const dryShakeX=dryShaking?Math.sin(dryAge*92)*3.5*(1-dryAge/0.22):0
+  const dryFlash=dryAge>=0&&dryAge<0.28?clamp(1-dryAge/0.28,0,1):0
+  const rcx=cx+dryShakeX
+
+  const rightStart=-span
+  const rightEnd=span
+  const rightSpan=span*2
+  const swarmActive=activeId===6&&ws.swarmLeft>0
+  const cooling=ws.cd>0&&!swarmActive
+  const warnEmpty=Boolean(cooling||p.weaponOverheated||ws.empty||dryFlash>0.1)
+
+  // Smoked backing track
+  g.beginPath()
+  g.arc(rcx,cy,r,rightStart,rightEnd)
+  g.strokeStyle='rgba(4,16,28,0.46)'
+  g.lineWidth=lwMain+2.4
+  g.stroke()
+
+  if(swarmActive){
+    const swFrac=clamp(ws.swarmLeft/SWARM_ACTIVE_MAX,0,1)
+    const swPulse=reduced?0.85:0.7+0.3*Math.sin(t*7)
+    g.beginPath()
+    g.arc(rcx,cy,r,rightStart,rightEnd)
+    g.strokeStyle='rgba(255,212,100,0.16)'
+    g.lineWidth=lwMain
+    g.stroke()
+    g.beginPath()
+    g.arc(rcx,cy,r,rightEnd-rightSpan*swFrac,rightEnd)
+    g.strokeStyle=`rgba(255,212,96,${(0.72+0.26*swPulse).toFixed(3)})`
+    g.lineWidth=lwMain+1
+    g.stroke()
+  }else if(cooling||p.weaponOverheated||ws.empty){
+    const pulse=reduced?0.8:0.5+0.5*Math.abs(Math.sin(t*11))
+    const prog=cooling
+      ?clamp(1-ws.cd/Math.max(0.1,ws.cdMax),0,1)
+      :p.weaponOverheated
+        ?clamp(1-(res.weaponOverheatRem||0)/1.4,0,1)
+        :ws.reloadFrac
+    // Red-amber warning ring
+    g.beginPath()
+    g.arc(rcx,cy,r,rightStart,rightEnd)
+    g.strokeStyle=`rgba(255,86,74,${(0.32+0.36*pulse+0.3*dryFlash).toFixed(3)})`
+    g.lineWidth=lwMain+1.2
+    g.stroke()
+    if(prog>0.02){
+      g.beginPath()
+      g.arc(rcx,cy,r,rightEnd-rightSpan*prog,rightEnd)
+      g.strokeStyle='rgba(255,196,88,0.92)'
+      g.lineWidth=lwMain
+      g.stroke()
+    }
+  }else if(ws.maxAmmo>0&&ws.maxAmmo<=12){
+    // Crisp segmented shot ticks along the right reticle arc + smooth partial recharge inside next slot!
+    const segs=ws.maxAmmo
+    const gap=segs>=10?0.022:segs>=6?0.032:0.048
+    const segSpan=(rightSpan-gap*(segs-1))/segs
+    const lowPulse=ws.low&&!reduced?(0.62+0.38*Math.abs(Math.sin(t*8))):1
+    const litColor=ws.low
+      ?`rgba(255,176,72,${(0.84+0.14*lowPulse).toFixed(3)})`
+      :'rgba(116,242,255,0.84)'
+    for(let i=0;i<segs;i++){
+      // Fill bottom-to-top so ammo feels anchored upward naturally.
+      const a1=rightEnd-i*(segSpan+gap)
+      const a0=a1-segSpan
+      g.beginPath()
+      g.arc(rcx,cy,r,a0,a1)
+      g.strokeStyle='rgba(200,234,250,0.16)'
+      g.lineWidth=lwMain
+      g.stroke()
+      if(i<ws.ammo){
+        g.beginPath()
+        g.arc(rcx,cy,r,a0,a1)
+        g.strokeStyle=litColor
+        g.lineWidth=ws.low?lwMain+0.8:lwMain
+        g.stroke()
+      }else if(i===ws.ammo&&ws.reloadFrac>0.02){
+        g.beginPath()
+        g.arc(rcx,cy,r,a1-segSpan*ws.reloadFrac,a1)
+        g.strokeStyle='rgba(255,214,108,0.88)'
+        g.lineWidth=lwMain
+        g.stroke()
+      }
+    }
+    // Warm amber peripheral halo arc on low ammo (<= 1 shot left)
+    if(ws.low){
+      g.save()
+      g.globalAlpha=0.22+0.18*lowPulse
+      g.beginPath()
+      g.arc(rcx,cy,r+2.5*arcScale,rightStart,rightEnd)
+      g.strokeStyle='#ffb44c'
+      g.lineWidth=2*arcScale
+      g.stroke()
+      g.restore()
+    }
+  }else{
+    // Melee ready arc
+    g.beginPath()
+    g.arc(rcx,cy,r,rightStart,rightEnd)
+    g.strokeStyle='rgba(116,242,255,0.72)'
+    g.lineWidth=lwMain
+    g.stroke()
+  }
+
+  // Reload / Shot Ready crisp cyan/white halo sweep along right reticle arc (0.38s)
+  const readyAge=arcFx&&Number.isFinite(arcFx.readyFlashAt)?(t-arcFx.readyFlashAt):99
+  if(readyAge>=0&&readyAge<0.38){
+    const u=readyAge/0.38
+    const fade=(1-u)*(1-u)
+    g.save()
+    g.globalAlpha=fade*(reduced?0.55:0.92)
+    g.beginPath()
+    g.arc(rcx,cy,r,rightStart,rightEnd)
+    g.strokeStyle='#e8fdff'
+    g.lineWidth=lwMain+4.2*arcScale*(1-u*0.5)
+    g.stroke()
+    if(!reduced){
+      // Sweeping luminous glint from bottom -> top of right arc
+      const sweepA=rightEnd-rightSpan*u
+      g.beginPath()
+      g.arc(rcx,cy,r,Math.max(rightStart,sweepA-0.16),Math.min(rightEnd,sweepA+0.16))
+      g.strokeStyle='#ffffff'
+      g.lineWidth=lwMain+2.5*arcScale
+      g.stroke()
+    }
+    g.restore()
+  }
+
+  // Subtle peripheral numeric / state readout right beside right arc
+  const rLabel=swarmActive
+    ?`${tr('SWARM','包圍')} ${ws.swarmLeft.toFixed(1)}s`
+    :cooling
+      ?`CD ${ws.cd.toFixed(1)}s`
+      :p.weaponOverheated||ws.empty
+        ?tr('EMPTY','充能中')
+        :ws.maxAmmo>0
+          ?`${ws.ammo}/${ws.maxAmmo}`
+          :tr('MELEE','近戰')
+  const rColor=swarmActive
+    ?gold
+    :warnEmpty
+      ?'#ff988a'
+      :ws.low
+        ?'#ffc864'
+        :'rgba(220,248,255,0.88)'
+  type(g,rLabel,rcx+r+14*arcScale,cy,fontSize,rColor,'left',108*arcScale,ws.low||warnEmpty||swarmActive)
   g.restore()
 }
 
@@ -191,7 +401,9 @@ function touchLayout(w,h,cockpit){
 // In short portrait view the right thumb reaches the usual radar lane.
 // Use the space beside the clock, using the measured button position.
 export function radarLayout(w,h,pad,safe,touch,flight,guard,safeRight=0){
-  let radius=Math.round(clamp(Math.min(w*.052,h*.083),35,88))
+  let radius=touch
+    ?Math.round(clamp(Math.min(w*.052,h*.083),35,88))
+    :Math.round(clamp(Math.min(w*.056,h*.088),38,128))
   const below=(w<510||touch&&(w<640||h>w))&&!flight
   let top=Math.max(pad,below?80:0)+safe
   const rX=w-pad-safeRight-radius
@@ -218,6 +430,12 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,ultCastAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity,prevWeapon=0,sniperEquipAt=-Infinity,sniperUsed=false
   let tracking = null
   let lastFullMapViewport = null
+  const dmgFlashScratch={at:-Infinity,strength:0,kind:'hull'}
+  const hpHitScratch={hitAge:99,shakeX:0,holding:false,trailFrac:1,lastDmg:0,hitFlash:0}
+  const arcFxScratch={readyFlashAt:-Infinity,dryFireAt:-Infinity}
+  let prevHp=-1,hpHoldUntil=-Infinity,hpHitAt=-Infinity,hpHitDmg=0,lastHpDropAt=-Infinity
+  let diedAt=-Infinity,wasDead=false
+  let prevArcWeapon=-1,prevArcAmmo=-1,prevArcFunded=true,prevArcSwarm=0
   function resetGlassLayout(){
     if(!gpuHud)return
     glassLayoutScratch.topControls=null
@@ -234,8 +452,8 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   function resize(){
     layout=undefined
     const rawDpr=hudOpts?.dpr??(typeof globalThis.devicePixelRatio==='number'?globalThis.devicePixelRatio:1)
-    const isTouchFallback=!gpuHud&&(hudOpts?.touch||(typeof document!=='undefined'&&document.documentElement?.classList?.contains('pilot-touch')))
-    const dprCap=isTouchFallback?1.5:2
+    const isTouch=Boolean(hudOpts?.touch||(typeof document!=='undefined'&&document.documentElement?.classList?.contains('pilot-touch')))
+    const dprCap=isTouch?1.5:2
     const d=Math.min(dprCap,Math.max(0.5,rawDpr||1))
     const cw=Math.max(1,(gpuHud?gpuHud.width:0)||(typeof globalThis.innerWidth==='number'?globalThis.innerWidth:0)||surface?.clientWidth||surface?.width||1)
     const ch=Math.max(1,(gpuHud?gpuHud.height:0)||(typeof globalThis.innerHeight==='number'?globalThis.innerHeight:0)||surface?.clientHeight||surface?.height||1)
@@ -271,6 +489,12 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     sniperEquipAt=-Infinity
     sniperUsed=false
     tracking = null
+    dmgFlashScratch.at=-Infinity;dmgFlashScratch.strength=0;dmgFlashScratch.kind='hull'
+    hpHitScratch.hitAge=99;hpHitScratch.shakeX=0;hpHitScratch.holding=false;hpHitScratch.trailFrac=1;hpHitScratch.lastDmg=0;hpHitScratch.hitFlash=0
+    arcFxScratch.readyFlashAt=-Infinity;arcFxScratch.dryFireAt=-Infinity
+    prevHp=-1;hpHoldUntil=-Infinity;hpHitAt=-Infinity;hpHitDmg=0;lastHpDropAt=-Infinity
+    diedAt=-Infinity;wasDead=false
+    prevArcWeapon=-1;prevArcAmmo=-1;prevArcFunded=true;prevArcSwarm=0
     gpuHud?.markDirty?.()
   }
   resize()
@@ -280,23 +504,78 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const zh=isZhLocale(code), flight=state.flight
     const touch=opts?.touch!==undefined?Boolean(opts.touch):(hudOpts?.touch!==undefined?Boolean(hudOpts.touch):(typeof document!=='undefined'&&document.documentElement.classList.contains('pilot-touch')))
     const small=w<670||h<460
-    const scale=clamp(Math.min(w/1220,h/760),.76,1.25)
-    const pad=Math.round(clamp(Math.min(h,w)*.037,12,52))
+    const scale=desktopHudScale(w,h)
+    const uiScale=touch?1:scale
+    const pad=Math.round(clamp(Math.min(h,w)*.037,12,64))
+    const insetX=desktopInsetX(w,h,touch)
     const tall=w<640||h>w
     joined??=t
     const age=t-joined
     const cruising=flight&&!state.pvp
     resetGlassLayout()
     mapZoom.step(dt,!!opts.reduced,mapZoom.lastLayout?.viewport,mapLimitsForState(state,me))
-    if(!me.hp){ultReadyAt=-Infinity;ultCastAt=-Infinity;prevSp=0}
-    else{
+    const maxHp=Math.max(1,me.maxHp||300)
+    let sawIncomingDmg=false
+    if(!me.hp){
+      if(!wasDead){diedAt=t;wasDead=true}
+      ultReadyAt=-Infinity;ultCastAt=-Infinity;prevSp=0
+      prevHp=0
+    }else{
+      if(wasDead){
+        wasDead=false;diedAt=-Infinity
+        trail=clamp(me.hp/maxHp,0,1)
+        hpHoldUntil=-Infinity;hpHitAt=-Infinity;hpHitDmg=0
+        dmgFlashScratch.at=-Infinity
+        prevHp=me.hp
+      }
       if(!cruising&&prevSp<100&&me.sp>=100)ultReadyAt=t
       else if(me.sp<100)ultReadyAt=-Infinity
       prevSp=me.sp
       for(const ev of events){
-        if(ev?.type==='ultCharge'&&ev.id===me.id){ultCastAt=t;ultReadyAt=-Infinity}
+        if(!ev)continue
+        if(ev.type==='ultCharge'&&ev.id===me.id){ultCastAt=t;ultReadyAt=-Infinity}
+        if((ev.type==='dryFire'||ev.type==='overheat')&&ev.id===me.id){arcFxScratch.dryFireAt=t}
+        if((ev.type==='shieldBreak'||ev.type==='guardBreak')&&(ev.target===me.id||ev.id===me.id)){
+          dmgFlashScratch.at=t;dmgFlashScratch.strength=1;dmgFlashScratch.kind='shieldBreak'
+          sawIncomingDmg=true
+        }
+        if(ev.type==='hit'&&ev.target===me.id&&(ev.amount>0||ev.blocked||ev.justGuard)){
+          const frac=clamp((ev.amount||24)/maxHp,0.08,1)
+          if(ev.shieldBreak){
+            dmgFlashScratch.at=t;dmgFlashScratch.strength=1;dmgFlashScratch.kind='shieldBreak'
+          }else if(ev.blocked){
+            if(dmgFlashScratch.kind!=='shieldBreak'||t-dmgFlashScratch.at>0.12){
+              dmgFlashScratch.at=t;dmgFlashScratch.strength=clamp(0.42+frac*0.75,0.42,0.85);dmgFlashScratch.kind='blocked'
+            }
+          }else if(ev.crit||ev.backCrit){
+            dmgFlashScratch.at=t;dmgFlashScratch.strength=clamp(0.65+frac*0.95,0.65,1);dmgFlashScratch.kind='crit'
+          }else{
+            dmgFlashScratch.at=t;dmgFlashScratch.strength=clamp(0.32+frac*1.15,0.32,0.95);dmgFlashScratch.kind='hull'
+          }
+          sawIncomingDmg=true
+          if(ev.amount>0){
+            hpHoldUntil=t+0.32
+            hpHitAt=t
+            hpHitDmg=(t-lastHpDropAt<0.45)?(hpHitDmg+Math.round(ev.amount)):Math.round(ev.amount)
+            lastHpDropAt=t
+          }
+        }
       }
+      if(prevHp>0&&me.hp<prevHp){
+        const drop=Math.round(prevHp-me.hp)
+        if(!sawIncomingDmg&&drop>0){
+          const frac=clamp(drop/maxHp,0.08,1)
+          dmgFlashScratch.at=t;dmgFlashScratch.strength=clamp(0.32+frac*1.15,0.32,0.95);dmgFlashScratch.kind='hull'
+          hpHoldUntil=t+0.32
+          hpHitAt=t
+          hpHitDmg=(t-lastHpDropAt<0.45)?(hpHitDmg+drop):drop
+          lastHpDropAt=t
+        }
+      }
+      if(prevHp<0)trail=clamp(me.hp/maxHp,0,1)
+      prevHp=me.hp
     }
+    if(opts?.dryFireAt&&opts.dryFireAt>arcFxScratch.dryFireAt)arcFxScratch.dryFireAt=opts.dryFireAt
     g.clearRect(0,0,w,h)
     const stop = me.hp ? course(state, track.active) : null
     const insets=opts?.safeInsets||null
@@ -304,6 +583,8 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const safeRight=Number.isFinite(insets?.right)?insets.right:0
     const safeLeft=Number.isFinite(insets?.left)?insets.left:0
     const safeBottom=Number.isFinite(insets?.bottom)?insets.bottom:0
+    const hudLeft=safeLeft+pad+insetX
+    const hudRight=w-safeRight-pad-insetX
     if(opts.clean&&(flight||opts.replay)){
       if(mapZoom.open){
         const res=map.drawFullMap(g,state,me,w,h,mapZoom,code,{now:t,safe,safeLeft,safeRight,safeBottom,stop,photo:opts.photo,reduced:!!opts.reduced,touch})
@@ -328,7 +609,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()
       g.save()
       g.textBaseline='middle'
-      if(!small&&feed.length)drawKillFeed(g,feed,pad,Math.max(132,pad+safe+116),me,state,t,code)
+      if(!small&&feed.length)drawKillFeed(g,feed,hudLeft,Math.max(132,pad+safe+116),me,state,t,code,{scale:uiScale})
       g.restore()
       lastGlassRegions.length=0
       gpuHud?.markDirty?.()
@@ -341,10 +622,27 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       if (curWeapon === 5) sniperEquipAt = t
       prevWeapon = curWeapon
     }
+    // Track active weapon ammo / Swarm ready transitions for peripheral reticle halo sweep
+    if(me.hp>0){
+      const activeId=(me.guard===1||me.guard===2)?8+me.guard:curWeapon
+      const wsArc=readWeaponState(me,activeId,opts,reticleWeaponScratch)
+      const swarmBusy=activeId===6?(wsArc.swarmLeft>0||wsArc.cd>0?1:0):0
+      if(activeId===prevArcWeapon){
+        const regainedShot=!prevArcFunded&&wsArc.available
+        const hitFull=wsArc.maxAmmo>0&&prevArcAmmo>=0&&prevArcAmmo<wsArc.maxAmmo&&wsArc.ammo>=wsArc.maxAmmo
+        const swarmReturned=prevArcSwarm>0&&swarmBusy===0
+        if(regainedShot||hitFull||swarmReturned)arcFxScratch.readyFlashAt=t
+      }
+      prevArcWeapon=activeId
+      prevArcAmmo=wsArc.ammo
+      prevArcFunded=wsArc.available
+      prevArcSwarm=swarmBusy
+    }
     if(opts.cockpit&&!opts.cockpitConsole&&!scoped)drawHoloVisorEdges(g,w,h)
     if(me.hp>0&&!cruising){
-      // At most 1 danger vignette + 1 mode aura pass (cuts 4x stacked full-viewport radial fills to <=2x).
-      if(me.hp/me.maxHp<=0.25)drawLowHpVignette(g,w,h,me.hp,me.maxHp,t,opts.reduced)
+      // Instant damage hit-flash vignette at ANY HP + low-HP/shield warning + mode aura.
+      drawDamageFlash(g,w,h,dmgFlashScratch,t,opts.reduced)
+      if(me.hp/maxHp<=0.25)drawLowHpVignette(g,w,h,me.hp,maxHp,t,opts.reduced)
       else drawShieldLowFlicker(g,w,h,me,t,opts.reduced)
       if(!drawUltVignette(g,w,h,me,t,ultCastAt>=0?t-ultCastAt:-1,opts.reduced)){
         drawOverdriveVignette(g,w,h,me,t,opts.reduced)
@@ -369,12 +667,12 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         drawSniperPrompt(g, w, h, a, code, touch, !!opts.reduced, t)
       }
     }
-    if(me.hp>0&&opts.cockpit&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code)
+    if(me.hp>0&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code,t,scale,arcFxScratch)
     track.draw(g,code)
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, code)
     g.save()
     g.textBaseline='middle'
-    const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight)
+    const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight+insetX)
     if (!track.active || w > 610) {
       map.draw(g, state, me, rX, rY, radius, me.yaw, code, stop, {now:t,mapZoom,reduced:!!opts.reduced})
       if(gpuHud)glassLayoutScratch.minimap={x:rX-radius,y:rY-radius,w:radius*2,h:radius*2,radius}
@@ -395,10 +693,10 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         const pulseAge = t - rosterPulseAt
         const pulse = opts.reduced || !(pulseAge >= 0 && pulseAge < 1.8) ? 0 : 1 - pulseAge / 1.8
         const miniRight = rX + radius
-        const miniTop = (!track.active || w > 610) ? rY + radius + (small ? 7 : 10) : pad + safe
+        const miniTop = (!track.active || w > 610) ? rY + radius + (small ? 7 : Math.round(10 * uiScale)) : pad + safe
         let miniMaxBottom = touch
           ? h - pad - safeBottom - 54
-          : (opts.cockpit && opts.cockpitConsole ? h * consoleTop - 10 : h - pad - safeBottom - 108 * scale)
+          : (opts.cockpit && opts.cockpitConsole ? h * consoleTop - 10 : h - pad - safeBottom - 118 * scale)
         if (touch) {
           const laneLeft = miniRight - (w < 360 ? 128 : 164)
           for (const rect of [layout?.guard, layout?.fire, layout?.keys]) {
@@ -407,14 +705,14 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
             }
           }
         }
-        miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, code, touch, pulse)
-        if(gpuHud&&miniRosterBox)glassLayoutScratch.miniRoster={left:miniRosterBox.left,top:miniRosterBox.top,right:miniRosterBox.right,bottom:miniRosterBox.bottom,radius:12}
+        miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, code, touch, pulse, uiScale)
+        if(gpuHud&&miniRosterBox)glassLayoutScratch.miniRoster={left:miniRosterBox.left,top:miniRosterBox.top,right:miniRosterBox.right,bottom:miniRosterBox.bottom,radius:12*uiScale}
       }
     } else {
       prevRoomCount = 0
       rosterPulseAt = -Infinity
     }
-    const left=touch?Math.max(8+safeLeft,layout.left):w<530?safeLeft:pad+safeLeft+106
+    const left=touch?Math.max(8+safeLeft,layout.left):w<530?safeLeft:hudLeft+106*uiScale
     const gauge=Math.min(scale,(right-left)/328)
     const cx=clamp(w/2,left+164*gauge,right-164*gauge)
     let compassBox=null
@@ -423,28 +721,29 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       fit(g,cx,clockTop,gauge,()=>clock(g,state,me,code))
       if(gpuHud)glassLayoutScratch.clock={x:cx-159*gauge,y:clockTop,w:318*gauge,h:38*gauge,radius:12*gauge}
     }else if(!touch||right-left>=220){
-      compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,code,stop,me)
-      if(gpuHud&&compassBox)glassLayoutScratch.compass={left:compassBox.left,top:compassBox.top,right:compassBox.right,bottom:compassBox.bottom,radius:10}
+      compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340*uiScale),me.yaw,code,stop,me,uiScale)
+      if(gpuHud&&compassBox)glassLayoutScratch.compass={left:compassBox.left,top:compassBox.top,right:compassBox.right,bottom:compassBox.bottom,radius:10*uiScale}
     }
     const clockX=flight?(compassBox?compassBox.left-8:right):cx-164*gauge
-    const menuY=(clockX<pad+safeLeft+98?80:pad)+safe
-    const ctrl=!touch?drawTopControls(g,pad+safeLeft,menuY,opts,state,code,w<1100):{width:0,height:0}
-    if(gpuHud&&!touch&&ctrl.width>0)glassLayoutScratch.topControls={x:pad+safeLeft,y:menuY,w:ctrl.width,h:ctrl.height,radius:ctrl.height/2}
-    const meterX=touch?Math.max(left+3,pad+safeLeft):pad+safeLeft+ctrl.width+10
-    const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad+safeLeft)+151
+    const menuY=(clockX<hudLeft+98*uiScale?80:pad)+safe
+    const ctrl=!touch?drawTopControls(g,hudLeft,menuY,opts,state,code,w<1100,uiScale):{width:0,height:0}
+    if(gpuHud&&!touch&&ctrl.width>0)glassLayoutScratch.topControls={x:hudLeft,y:menuY,w:ctrl.width,h:ctrl.height,radius:ctrl.height/2}
+    const meterX=touch?Math.max(left+3,pad+safeLeft):hudLeft+ctrl.width+10*uiScale
+    const inline=!touch?clockX>=meterX+150*uiScale&&menuY===pad+safe:clockX>=Math.max(left+3,pad+safeLeft)+151
     const rightCompassGap=touch&&flight&&compassBox&&!inline?(right-(compassBox.right+8)):0
     const rightInline=rightCompassGap>=112
     const rightInlineScale=rightInline?Math.min(1,rightCompassGap/152):1
     const tools=layout?.tools
     const vertical=tools&&tools.height>100
-    const x=rightInline?(compassBox.right+8):vertical?tools.right+8:inline?meterX:pad+safeLeft
-    const y=(inline||rightInline)?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6
+    const x=rightInline?(compassBox.right+8):vertical?tools.right+8:inline?meterX:hudLeft
+    const y=(inline||rightInline)?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6*uiScale
     // The short landscape deck reserves a gap below the stick, beside the weapon row.
     const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-safeLeft-5)/150):0
     if(dock>0)fit(g,pad+safeLeft,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,code,code))
     else if(rightInline&&rightInlineScale<0.995)fit(g,x,y,rightInlineScale,()=>metrics(g,0,0,state,opts,code,code))
+    else if(!touch&&uiScale!==1)fit(g,x,y,uiScale,()=>metrics(g,0,0,state,opts,code,code))
     else metrics(g,x,y,state,opts,code,code)
-    const feedY=Math.max((inline||rightInline)?menuY+ctrl.height+10:y+(opts.diagnostics?58:32),60+safe)
+    const feedY=Math.max((inline||rightInline)?menuY+ctrl.height+10*uiScale:y+(opts.diagnostics?58:32)*uiScale,60*uiScale+safe)
     for(const e of events){
       if(e.type!=='kill')continue
       const killer=state.players[e.id],victim=state.players[e.target]
@@ -454,11 +753,11 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     }
     while(feed.length&&feed.at(-1).t<t-4.5)feed.pop()
     const compactFeed=small||(touch&&tall)
-    drawKillFeed(g,feed,pad+safeLeft,compactFeed?feedY+2:feedY,me,state,t,code,{compact:compactFeed,maxRows:compactFeed?2:4,maxWidth:compactFeed?Math.min(220,w-pad*2-safeLeft-safeRight-12):252})
+    drawKillFeed(g,feed,hudLeft,compactFeed?feedY+2:feedY,me,state,t,code,{compact:compactFeed,maxRows:compactFeed?2:4,maxWidth:compactFeed?Math.min(220,w-pad*2-safeLeft-safeRight-12):252,scale:uiScale})
     if (!me.hp) {
       g.fillStyle = '#130e1c40'
       g.fillRect(0, 0, w, h)
-      drawDebrief(g, w, h, me.respawn, opts.loss, code, touch)
+      drawDebrief(g, w, h, me.respawn, opts.loss, code, touch, diedAt >= 0 ? t - diedAt : -1, !!opts.reduced)
       if (mapZoom.open) {
         const res = map.drawFullMap(g, state, me, w, h, mapZoom, code, { now: t, safe, safeLeft, safeRight, safeBottom, stop, photo: opts.photo, reduced: !!opts.reduced, touch })
         lastFullMapViewport = res?.viewport ?? null
@@ -472,7 +771,20 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       }
       return
     }
-    trail=Math.max(me.hp/me.maxHp,trail-.48*dt)
+    const hpFrac=clamp(me.hp/maxHp,0,1)
+    const holding=t<hpHoldUntil
+    if(holding)trail=Math.max(trail,hpFrac)
+    else trail=Math.max(hpFrac,trail-.55*dt)
+    const hitAge=t-hpHitAt
+    const hitFlash=hitAge>=0&&hitAge<0.28?clamp(1-hitAge/0.28,0,1):0
+    const shakeAmp=clamp(3+(hpHitDmg/maxHp)*12,3,6)
+    hpHitScratch.hitAge=hitAge
+    hpHitScratch.holding=holding
+    hpHitScratch.trailFrac=trail
+    hpHitScratch.lastDmg=hpHitDmg
+    hpHitScratch.hitFlash=hitFlash
+    hpHitScratch.shakeX=!opts.reduced&&hitAge>=0&&hitAge<0.22?Math.sin(hitAge*88)*shakeAmp*(1-hitAge/0.22):0
+
     const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
     const stacked=touch&&vertical&&w<620&&h<712&&!track.active
     const compactY=y+(opts.diagnostics?56:31)
@@ -486,12 +798,12 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const reserve = stop ? (left, top, width, height) => blocked.push({ left, top, right: left + width, bottom: top + height }) : null
     if (reserve) {
       if (!track.active || w > 610) reserve(rX - radius - 4, rY - radius - 4, (radius + 4) * 2, (radius + 4) * 2)
-      if (!touch) reserve(pad + safeLeft, menuY, ctrl.width + 6, ctrl.height)
+      if (!touch) reserve(hudLeft, menuY, ctrl.width + 6, ctrl.height)
       if (compassBox) blocked.push(compassBox)
       if (miniRosterBox) blocked.push(miniRosterBox)
       const netH = opts.diagnostics ? 52 : 27
       if (dock > 0) reserve(pad + safeLeft, layout.keys.bottom - netH * dock, 150 * dock, netH * dock)
-      else reserve(x, y, 150, netH)
+      else reserve(x, y, 150 * uiScale, netH * uiScale)
     }
     let showStandaloneAutoHeal=false
     if(scoped&&touch){
@@ -499,24 +811,24 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     }else if(stacked){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
-      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,code,cruising,opts,true))
+      fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,code,cruising,opts,true,hpHitScratch))
       reserve?.(Math.max(x, tools.right + 8), compactY, 152, 84)
       showStandaloneAutoHeal=true
     }else if(touch||w<550||compactCockpit){
       const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65-safeBottom,s:Math.min(1,(w-24)/296)}
-      fit(g,box.x,box.y,box.s,()=>compact(g,me,code,cruising,opts))
+      fit(g,box.x,box.y,box.s,()=>compact(g,me,code,cruising,opts,false,hpHitScratch))
       reserve?.(box.x - 146 * box.s, box.y, 292 * box.s, 41 * box.s)
       showStandaloneAutoHeal=true
     }else{
-      const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad-safeLeft)/332):scale
-      fit(g,pad+safeLeft,h-pad-safeBottom,size,()=>cruising?velocity(g,me,weather,code):armor(g,me,code,t,trail,opts))
-      if(gpuHud&&!cruising)glassLayoutScratch.armor={x:pad+safeLeft-10*size,y:h-pad-safeBottom-72*size,w:268*size,h:82*size,radius:16*size}
+      const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-hudLeft)/332):scale
+      fit(g,hudLeft,h-pad-safeBottom,size,()=>cruising?velocity(g,me,weather,code):armor(g,me,code,t,trail,opts,hpHitScratch))
+      if(gpuHud&&!cruising)glassLayoutScratch.armor={x:hudLeft-10*size,y:h-pad-safeBottom-72*size,w:268*size,h:82*size,radius:16*size}
       if(!(opts.cockpit&&opts.cockpitConsole)){
         fit(g,w/2,h-pad-safeBottom-46*size,size,()=>ultRing(g,me,code,t,opts.reduced))
       }
-      fit(g,w-pad-safeRight,h-pad-safeBottom,size,()=>weapons(g,me,code,opts,t))
-      if(gpuHud)glassLayoutScratch.weapons={x:w-pad-safeRight-296*size,y:h-pad-safeBottom-62*size,w:296*size,h:44*size,radius:11*size}
-      reserve?.(0, h - pad - safeBottom - 104 * scale, w, pad + safeBottom + 104 * scale)
+      fit(g,hudRight,h-pad-safeBottom,size,()=>weapons(g,me,code,opts,t))
+      if(gpuHud)glassLayoutScratch.weapons={x:hudRight-312*size,y:h-pad-safeBottom-66*size,w:312*size,h:48*size,radius:11*size}
+      reserve?.(0, h - pad - safeBottom - 108 * scale, w, pad + safeBottom + 108 * scale)
       showStandaloneAutoHeal=cruising
     }
     if(showStandaloneAutoHeal&&me.hp>0&&me.autoHealing&&me.hp<me.maxHp){
@@ -525,30 +837,36 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     }
     if(me.hp>0&&!cruising&&!scoped){
       const box=layout||{x:w/2,y:compactCockpit?h*consoleTop-43:h-65-safeBottom,s:Math.min(1,(w-24)/296)}
-      const shW=stacked?148:touch?Math.max(122,Math.round(142*box.s)):Math.round(248*(opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-pad-safeLeft)/332):scale))
-      const shX=stacked?Math.max(x,tools.right+8):touch?Math.round(box.x-146*box.s):pad+safeLeft
-      const shY=stacked?Math.max(safe+54,compactY+86):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*scale)
+      const size=opts.cockpit&&opts.cockpitConsole?Math.min(scale,(w*.30-hudLeft)/332):scale
+      const shW=stacked?148:touch?Math.max(122,Math.round(142*box.s)):248
+      const shScale=stacked||touch?1:size
+      const shX=stacked?Math.max(x,tools.right+8):touch?Math.round(box.x-146*box.s):hudLeft
+      const shY=stacked?Math.max(safe+54,compactY+86):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*size)
       if(me.maxShieldHp>0){
-        const sb=drawShieldStatusPill(g,shX,shY,shW,me,opts,code,state.time??t,!!opts.reduced)
-        if(gpuHud&&sb)glassLayoutScratch.shieldPill={left:sb.left,top:sb.top,right:sb.right,bottom:sb.bottom,radius:9}
+        const sb=drawShieldStatusPill(g,shX,shY,shW,me,opts,code,state.time??t,!!opts.reduced,shScale)
+        if(gpuHud&&sb)glassLayoutScratch.shieldPill={left:sb.left,top:sb.top,right:sb.right,bottom:sb.bottom,radius:9*shScale}
       }
       if(curWeapon===6){
-        const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):Math.round(w-pad-safeRight-122*scale)
-        const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-172*scale)
-        const db=drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked)
-        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10}
+        const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):hudRight
+        const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-178*size)
+        const db=drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked,{
+          scale:touch||stacked?1:size,
+          alignRight:!(touch||stacked),
+          swarmLeft:me.dragoonSwarmLeft,
+          swarmCd:me.dragoonSwarmCd,
+          swarmCdMax:me.dragoonSwarmCdMax
+        })
+        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10*shScale}
       }else if(curWeapon===2&&!touch){
         const salvoOn=Boolean(opts.twinSalvoMode)
-        const dmX=Math.round(w-pad-safeRight-122*scale)
-        const dmY=Math.round(h-pad-safeBottom-172*scale)
+        const dmY=Math.round(h-pad-safeBottom-178*size)
         const label=salvoOn?translate('TWIN SALVO','雙槍齊射',code):translate('RAPID FIRE','高速連射',code)
-        const db=drawWeaponModeBadge(g,dmX,dmY,'2',label,salvoOn,true,false)
-        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10}
+        const db=drawWeaponModeBadge(g,hudRight,dmY,'2',label,salvoOn,true,false,size,true)
+        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10*size}
       }else if(curWeapon===1&&!touch){
-        const dmX=Math.round(w-pad-safeRight-144*scale)
-        const dmY=Math.round(h-pad-safeBottom-172*scale)
-        const db=drawWeaponModeBadge(g,dmX,dmY,'SHIFT+LMB',translate('DASH SLASH','突進重斬',code),false,true,false)
-        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10}
+        const dmY=Math.round(h-pad-safeBottom-178*size)
+        const db=drawWeaponModeBadge(g,hudRight,dmY,'SHIFT+LMB',translate('DASH SLASH','突進重斬',code),false,true,false,size,true)
+        if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10*size}
       }
     }
     if(ultCastAt>=0&&t-ultCastAt<1.25&&!cruising)drawUltBanner(g,w,h,t-ultCastAt,code,opts.reduced)

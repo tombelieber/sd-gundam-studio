@@ -22,10 +22,13 @@ const frame = (time, o = {}) => ({
 const runLook = (me, rec, hz) => {
   const dt = 1 / hz
   let t0 = 3.5, prev = lastLook({...me, respawn: t0}, rec, false)
+  // Smooth cubic ease over 0.85s has max speed <= |dYaw| * 1.5 / 0.85 <= pi * 0.92 * 1.5 / 0.85 ≈ 5.10 rad/s
+  const maxYawRate = (Math.PI * 0.92 * 1.5) / 0.85 + 0.05
+  const maxPitchRate = (0.65 * 1.5) / 0.85 + 0.05
   for (let i = 1; t0 > 0.01; i++) {
     const t = Math.max(0.01, 3.5 - i * dt), cur = lastLook({...me, respawn: t}, rec, false)
     const dy = wrap(cur.yaw - prev.yaw), dp = cur.pitch - prev.pitch, step = t0 - t
-    assert.ok(dy >= -1e-6 && Math.abs(dy) / step <= 1.05 + 1e-6 && Math.abs(dp) / step <= 0.5 + 1e-6)
+    assert.ok(dy >= -1e-6 && Math.abs(dy) / step <= maxYawRate && Math.abs(dp) / step <= maxPitchRate)
     t0 = t
     prev = cur
   }
@@ -38,7 +41,16 @@ test('debrief captures frozen rival kill, retains through countdown, clears manu
   d.observe(frame(10), 0)
   const rec = d.read()
   assert.equal(Object.isFrozen(rec), true)
-  assert.deepEqual(rec, {name: 'Ace', role: 2, bot: true, x: 5, y: 1, z: -8, weapon: 4, final: 23, deaths: 3})
+  assert.equal(Object.isFrozen(rec.contributors), true)
+  assert.deepEqual(
+    {name: rec.name, role: rec.role, bot: rec.bot, x: rec.x, y: rec.y, z: rec.z, weapon: rec.weapon, final: rec.final, deaths: rec.deaths},
+    {name: 'Ace', role: 2, bot: true, x: 5, y: 1, z: -8, weapon: 4, final: 23, deaths: 3}
+  )
+  assert.equal(rec.killerId, 1)
+  assert.equal(rec.totalFromKiller, 23)
+  assert.equal(rec.hitsFromKiller, 1)
+  assert.equal(rec.relBearing, 'FRONT')
+  assert.ok(rec.dist > 0)
   d.observe(frame(11, {v: {respawn: 2.5}, a: {name: 'Sub', role: 0, bot: false, x: 40, y: 9, z: 30}, events: []}), 0)
   assert.strictEqual(d.read(), rec)
   d.clear()
@@ -80,21 +92,25 @@ test('debrief handles unmatched hit, trades, clears, and ignored kills', () => {
   }
 })
 
-test('lastLook tracks +X, crosses pi/-pi seam, respects caps, 108deg, reduced', () => {
+test('lastLook pans full 360deg smoothly, turns around for killers behind >108deg, crosses pi/-pi seam, respects reduced', () => {
   const me = pl(0, {hp: 0, respawn: 3.5}), rec = {deaths: 0, x: 8, y: 4, z: -10}
   const wantYaw = Math.atan2(8, 10), wantPitch = Math.atan2(4, Math.hypot(8, 10))
   for (const hz of [30, 60, 120]) {
     const end = runLook(me, rec, hz)
-    assert.ok(end.yaw > 0 && end.yaw < wantYaw && end.pitch > 0 && end.pitch < wantPitch)
+    assert.ok(end.yaw > wantYaw * 0.85 && end.yaw < wantYaw && end.pitch > 0 && end.pitch < wantPitch)
   }
   assert.deepEqual(lastLook({...me, respawn: 1}, rec, true), {yaw: 0, pitch: 0})
-  const behind = {deaths: 0, x: Math.sin(2.1) * 10, y: 1, z: -Math.cos(2.1) * 10}
-  assert.deepEqual(lastLook({...me, respawn: 1}, behind, false), {yaw: 0, pitch: 0})
+  // Killer at 2.1 rad (~120 deg behind) and 2.98 rad (~171 deg behind): must turn around smoothly instead of refusing!
+  for (const angle of [2.1, Math.PI * 0.95]) {
+    const behind = {deaths: 0, x: Math.sin(angle) * 10, y: 1, z: -Math.cos(angle) * 10}
+    const turned = runLook(me, behind, 60)
+    assert.ok(Math.abs(turned.yaw - angle * 0.92) < 0.02, `expected 360deg pan near ${(angle * 0.92).toFixed(2)}, got ${turned.yaw.toFixed(2)}`)
+  }
   const start = Math.PI - 0.05, target = -Math.PI + 0.25
   const seam = {deaths: 0, x: Math.sin(target) * 10, y: 0, z: -Math.cos(target) * 10}
   for (const hz of [30, 60, 120]) {
     const moved = wrap(runLook({...me, yaw: start}, seam, hz).yaw - start)
-    assert.ok(moved > 0 && moved < 0.3)
+    assert.ok(moved > 0.25 && moved < 0.3)
   }
 })
 

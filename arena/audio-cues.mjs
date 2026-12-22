@@ -137,7 +137,16 @@ export function cues(mix) {
         sound('sniperCrit', .52, .055, direction * .45, 1.15 * drift(.022), 'contact', 'backCrit', 0)
       }
     }
-    if (kill) sound('down', .62, .21, 0, 1, 'finish', 'down', 0)
+    if (kill) {
+      const victim = state.players[kill.target]
+      const spatial = victim ? hearing(victim, me, camera) : { pan: 0, distance: 0 }
+      sound('down', .88, .21, 0, 1, 'finish', 'down', 0)
+      // Layer the prewarmed multi-stage `kill` sub-bass reactor detonation (audio-patches.mjs:95-105),
+      // scaled cleanly with a generous sniper-range floor so every kill detonates with visceral weight.
+      const detGain = Math.max(.44, .84 / (1 + spatial.distance / 115))
+      const detDelay = Math.min(.045, spatial.distance * .00025)
+      mix.killDetonation?.(detGain, spatial.pan * .72, .95 * drift(.03), detDelay)
+    }
     // The tactile snap is immediate. The second, positional wave travels
     // back from the struck armour. A blocked shot never tears the hull.
     const hit = kill ?? strike
@@ -146,7 +155,7 @@ export function cues(mix) {
       const {pan, distance} = hearing(other, me, camera)
       const tail = kill ? 'wreck' : hit.weapon === 1 ? 'shear' : 'spall'
       const scale = blocked(center(me), center(other), 0, damage(state)) ? .48 : 1
-      const gain = (kill ? .45 : .33) * scale / (1 + distance / 64)
+      const gain = (kill ? .54 : .33) * scale / (1 + distance / (kill ? 96 : 64))
       const arrival = .054 + Math.min(.112, distance * .0022)
       const light = tail === 'shear' && hit.combo === 2
       sound(tail, light ? gain * .62 : gain, .11, pan * .91, light ? 1.31 : drift(.05),
@@ -157,20 +166,25 @@ export function cues(mix) {
   function hurt(event, state, me, camera) {
     if (!event) return
     const {pan} = hearing(state.players[event.id] ?? event, me, camera)
-    const force = Math.min(1, (event.amount ?? 40) / 120)
+    const amount = event.amount ?? 40
+    const force = Math.min(1, amount / 220)
     if (event.blocked === 2 || event.justGuard) {
       const p = guardSide(me.guard) || pan * .4
-      sound('deflect', .44, .09, p, 1.18 * drift(.018), 'pilot', 'justGuard-deflect')
-      sound('scopeReady', .48, .09, p * .5, 1.19 * drift(.014), 'ui', 'justGuard-bell')
+      sound('deflect', .62, .09, p, 1.18 * drift(.018), 'pilot', 'justGuard-deflect')
+      sound('scopeReady', .56, .09, p * .5, 1.19 * drift(.014), 'ui', 'justGuard-bell')
     } else if (event.blocked) {
       const repeated = now < (due.get('deflect') ?? -1) + .23
       const barrier = !me.guard && me.shield > 0
-      const pitch = (barrier ? .82 : .88) * drift(.06)
-      sound('deflect', repeated ? .31 : .44, .115, guardSide(me.guard) || pan * .7, pitch, 'pilot')
+      const pitch = (barrier ? .84 : .94) * drift(.05)
+      sound('deflect', repeated ? .46 : .62, .115, guardSide(me.guard) || pan * .7, pitch, 'pilot')
     } else {
-      const gain = .29 + force * .19
-      const pitch = (1.03 - force * .1) * drift(.08)
+      const heavy = amount >= 130 || Boolean(event.crit || event.backCrit)
+      const gain = Math.min(.95, .52 + force * .43 + (heavy ? .06 : 0))
+      const pitch = (1.02 - force * .16 - (heavy ? .04 : 0)) * drift(.06)
       sound('hit', gain, .078, pan * .8, pitch, 'pilot')
+      if (heavy) {
+        sound('coreHit', Math.min(.82, .46 + force * .36), .095, pan * .6, (event.backCrit ? .82 : .88) * drift(.04), 'pilot', 'hurt-crunch', 0)
+      }
     }
   }
 
@@ -224,11 +238,14 @@ export function cues(mix) {
       return
     }
     if (type === 'shieldBreak' || type === 'guardBreak') {
-      const {gain, pan} = hearing(state.players[target ?? id] ?? event, me, camera)
+      const victim = state.players[id] ?? state.players[target] ?? event
+      const {gain, pan} = hearing(victim, me, camera)
       const localBreak = id === me.id || target === me.id
-      const vol = localBreak ? .52 : Math.max(.16, gain * .44)
-      sound('rupture', vol, .16, pan * .7, 1.12 * drift(.03), localBreak ? 'pilot' : 'field', 'shieldBreak-' + (target ?? id))
-      sound('chip', vol * .85, .16, pan * .7, 1.38 * drift(.04), localBreak ? 'pilot' : 'field', 'shieldBreak-shard-' + (target ?? id), .012)
+      const vol = localBreak ? .82 : Math.max(.20, gain * .50)
+      sound('rupture', vol, .16, pan * .65, 1.08 * drift(.03), localBreak ? 'contact' : 'field', 'shieldBreak-' + id)
+      sound('deflect', localBreak ? .76 : Math.max(.18, gain * .44), .16, pan * .72, 1.48 * drift(.04), localBreak ? 'contact' : 'field', 'shieldBreak-glass-' + id, 0)
+      sound('chip', localBreak ? .68 : Math.max(.16, gain * .42), .16, pan * .75, 1.62 * drift(.05), localBreak ? 'pilot' : 'field', 'shieldBreak-shard-' + id, .022)
+      if (localBreak) sound('sniperCrit', .52, .16, pan * .5, 1.32 * drift(.03), 'ui', 'shieldBreak-sparkle-' + id, .055)
       return
     }
     if (type === 'evade' || type === 'stepCut') {
@@ -432,6 +449,13 @@ export function cues(mix) {
       }
       if (me.target >= 0 && me.target !== previous.target) sound('lock', .19, .32)
       if (me.hp < me.maxHp * .21) sound('critical', .22, 1.49, 0, 1, 'pilot')
+      const maxAmmo = me.maxAmmo ?? 12
+      if (Number.isFinite(me.ammo) && Number.isFinite(previous.ammo) &&
+        me.ammo >= maxAmmo && previous.ammo < maxAmmo) {
+        sound('scopeTick', .19, .35, 0, 1.42, 'ui', 'reloadComplete')
+      } else if (!me.weaponOverheated && previous.weaponOverheated) {
+        sound('scopeTick', .22, .35, 0, 1.32, 'ui', 'reloadComplete')
+      }
     }
     if (state.winner == null && me.hp > 0 && me.y === 0 && !me.dashing &&
       Math.hypot(me.vx, me.vz) > 4 && now >= (due.get('step') ?? -1) &&
@@ -449,6 +473,7 @@ export function cues(mix) {
       alive: me.hp > 0, dashing: me.dashing, vy: me.vy,
       id: me.id, time: state.time, target: me.target, weapon: me.weapon,
       guard: me.guard || 0, mobilityMode: me.mobilityMode ?? 0,
+      ammo: me.ammo, weaponOverheated: Boolean(me.weaponOverheated),
       sp: me.sp, overtime: state.overtime, winner: state.winner
     }
   }

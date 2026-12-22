@@ -402,6 +402,8 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     get commOpen() { return !!comms.size },
     get stow() { return stow },
     set stow(v) { stow = !!v },
+    get yaw() { return yaw },
+    get pitch() { return pitch },
     get sensitivity() { return sensitivity },
     set sensitivity(v) { if (Number.isFinite(v)) sensitivity = Math.max(.2, Math.min(4, v)) },
     get aimScale() { return aimScale },

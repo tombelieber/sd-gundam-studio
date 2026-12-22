@@ -29,6 +29,12 @@ const vertexShader=`
           -.038*smoothstep(.707,.729,h)-.052*smoothstep(.838,.86,h)
           -.072*smoothstep(.86,.936,h)-.277*smoothstep(.936,1.,h);
         shape.xz*=width*(vec2(.955)+.13*(1.-smoothstep(vec2(.36),vec2(.49),abs(shape.xz))));
+      }else if(profile.x==4.){
+        float t1=smoothstep(.39,.43,h), t2=smoothstep(.64,.68,h), t3=smoothstep(.77,.81,h), t4=smoothstep(.82,.85,h);
+        float sx=1.-.04*t1-.10*t2-.28*t4;
+        float sz=1.-.04*t1-.05*t2-.17*t3-.15*t4;
+        shape.x=shape.x*sx+.11*t4;
+        shape.z=shape.z*sz-.07*t3-.08*t4;
       }
       shape.y+=.043*smoothstep(0.,.53,-span.w)*sin(18.*shape.x+11.*shape.z);
     }else if(surface>2.5){
@@ -133,7 +139,7 @@ const fragmentShader=`
       float distress=smoothstep(.09+.56*course.y,.98,-skin.w);
       vec2 uv=vec2(local.x+local.z*.76,local.y)*vec2(2.44,1.17);
       if(course.x>.5){
-        uv.y=course.y*(course.x>1.5?115.:91.87);
+        uv.y=course.y*(course.x>3.5?65.:course.x>1.5?115.:91.87);
         uv.x=(abs(grid.x)>abs(grid.z)?local.z:local.x)*3.4+.5;
       }
       vec2 edge=abs(fract(uv)-.5);
@@ -164,7 +170,8 @@ const fragmentShader=`
         // The initial reflection survives until the adjacent fastenings
         // give way. Bright fins around Two IFC close over the light well.
         float bevel=smoothstep(.336,.367,min(abs(grid.x),abs(grid.z)));
-        vec3 intact=(.85+.07*course.y+.23*paneNoise)*vec3(.092,.119,.175)*climate.x;
+        vec3 baseTint=course.x>3.5?vec3(.145,.122,.104):vec3(.092,.119,.175);
+        vec3 intact=(.85+.07*course.y+.23*paneNoise)*baseTint*climate.x;
         intact+=.082*pane(V,N,.5);
         intact*=(.75+.32*mask.y+.07*mask.x)*(1.-.17*bevel);
         intact+=climate.w*step(.68,windows)*glass*vec3(.78,.51,.22);
@@ -482,6 +489,14 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
             .sub(smoothstep(0.86, 0.936, h).mul(0.072)).sub(smoothstep(0.936, 1.0, h).mul(0.277))
           const scXZ = vec2(0.955).add(vec2(1.0).sub(smoothstep(vec2(0.36), vec2(0.49), abs(shape.xz))).mul(0.13)).mul(width)
           shape.assign(vec3(shape.x.mul(scXZ.x), shape.y, shape.z.mul(scXZ.y)))
+        }).ElseIf(profile.x.equal(4.0), () => {
+          const t1 = smoothstep(0.39, 0.43, h)
+          const t2 = smoothstep(0.64, 0.68, h)
+          const t3 = smoothstep(0.77, 0.81, h)
+          const t4 = smoothstep(0.82, 0.85, h)
+          const sx = float(1.0).sub(t1.mul(0.04)).sub(t2.mul(0.10)).sub(t4.mul(0.28))
+          const sz = float(1.0).sub(t1.mul(0.04)).sub(t2.mul(0.05)).sub(t3.mul(0.17)).sub(t4.mul(0.15))
+          shape.assign(vec3(shape.x.mul(sx).add(t4.mul(0.11)), shape.y, shape.z.mul(sz).sub(t3.mul(0.07)).sub(t4.mul(0.08))))
         })
         shape.y.addAssign(smoothstep(0.0, 0.53, span.w.negate()).mul(sin(shape.x.mul(18.0).add(shape.z.mul(11.0)))).mul(0.043))
       }).ElseIf(surface.greaterThan(2.5), () => {
@@ -559,13 +574,14 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
       const uv = vec2(vLocal.x.add(vLocal.z.mul(0.76)), vLocal.y).mul(vec2(2.44, 1.17)).toVar()
       const fwUv = vec2(fwLocal.x.add(fwLocal.z.mul(0.76)), fwLocal.y).mul(vec2(2.44, 1.17)).toVar()
       If(vCourse.x.greaterThan(0.5), () => {
+        const floors = vCourse.x.greaterThan(3.5).select(float(65.0), vCourse.x.greaterThan(1.5).select(float(115.0), float(91.87)))
         uv.assign(vec2(
           abs(vGrid.x).greaterThan(abs(vGrid.z)).select(vLocal.z, vLocal.x).mul(3.4).add(0.5),
-          vCourse.y.mul(vCourse.x.greaterThan(1.5).select(float(115.0), float(91.87))),
+          vCourse.y.mul(floors),
         ))
         fwUv.assign(vec2(
           abs(vGrid.x).greaterThan(abs(vGrid.z)).select(fwLocal.z, fwLocal.x).mul(3.4),
-          fwCourseY.mul(vCourse.x.greaterThan(1.5).select(float(115.0), float(91.87))),
+          fwCourseY.mul(floors),
         ))
       })
       const edge = abs(fract(uv).sub(0.5))
@@ -591,7 +607,8 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
         col.assign(mix(col, slate, 0.42).mul(float(1.0).sub(distress.mul(0.18)).sub(crush.mul(0.22))))
       }).Else(() => {
         const bevel = smoothstep(0.336, 0.367, min(abs(vGrid.x), abs(vGrid.z)))
-        const intact = vec3(0.092, 0.119, 0.175).mul(float(0.85).add(vCourse.y.mul(0.07)).add(paneNoise.mul(0.23))).mul(climate.x)
+        const baseTint = vCourse.x.greaterThan(3.5).select(vec3(0.145, 0.122, 0.104), vec3(0.092, 0.119, 0.175))
+        const intact = baseTint.mul(float(0.85).add(vCourse.y.mul(0.07)).add(paneNoise.mul(0.23))).mul(climate.x)
           .add(pane(V, N, float(0.5)).mul(0.082))
           .mul(float(0.75).add(mask.y.mul(0.32)).add(mask.x.mul(0.07))).mul(float(1.0).sub(bevel.mul(0.17)))
           .add(vec3(0.78, 0.51, 0.22).mul(climate.w).mul(step(0.68, windows)).mul(glass)).toVar()

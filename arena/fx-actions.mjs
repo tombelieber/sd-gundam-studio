@@ -2,7 +2,8 @@ import { V,ice,coral,rose,jade,mint,cream,fog,east,north,up,
   seed,clamp,ease } from './fx-shapes.mjs'
 
 export const lifespan={
-  prime:.32,guard:.28,shot:.76,slash:.31,missile:.66,burst:.78,hit:.92,kill:1.94,
+  prime:.32,guard:.28,shot:.76,slash:.31,missile:.66,burst:.78,hit:.92,kill:1.99,
+  shieldBreak:.55,guardBreak:.55,justGuard:.38,backCrit:.32,podBreak:.46,
   heal:1.04,shield:.43,spawn:.59,dash:.38,land:.48,capture:.88
 }
 

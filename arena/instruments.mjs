@@ -170,69 +170,82 @@ export function clock(g,s,p,zh){
   }
 }
 
-export function armor(g,p,zh,t,trail,opts){
+export function armor(g,p,zh,t,trail,opts,hitFx=null){
   const code = resolveInstLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const low=p.hp<.27*p.maxHp
   const healing=Boolean(p.autoHealing)&&p.hp>0&&p.hp<p.maxHp
   const healPulse=healing?(opts?.reduced?0.85:0.6+0.4*(0.5+0.5*Math.sin(t*5.4))):0
+  const hitFlash=hitFx&&hitFx.hitFlash>0.02?hitFx.hitFlash:0
+  const shakeX=hitFx&&Number.isFinite(hitFx.shakeX)?hitFx.shakeX:0
+  const holding=Boolean(hitFx?.holding)
   const emerald='#5ef2a6'
   const accent=low?red:healing?emerald:p.shield>0?gold:blue
   const width=248
-  const hpColor=low?red:healing?'#c6ffe2':white
+  const hpColor=hitFlash>0.35?'#ff988c':low?red:healing?'#c6ffe2':white
   const boostColor=p.boost<20?gold:blue
   const side=tr(['','L','R','L + R'],['','左','右','雙臂'])[p.guard]
   const tag=p.invuln>0?tr('PROTECTED','保護中'):
     p.guard?tr('GUARD ','防守 ')+side:
     p.shield>0?tr('SHIELD ','護盾 ')+p.shield.toFixed(1):
     healing?tr('+ AUTO-HEAL','+ 自動修復'):p.name
-  // Soft smoked backing scrim behind hero HP readout so bright sky/deck stripes never hurt legibility.
-  glass(g,-10,-72,width+20,82,16,'rgba(4,16,28,0.34)','rgba(255,255,255,0.12)',false)
-  type(g,Math.round(p.hp),2,-52,40,low?red:healing?'#d8ffea':white,'left',84,true)
-  type(g,'/ '+p.maxHp,width>100?74:70,-48,16,'rgba(226,242,252,0.78)','left')
+  // Soft smoked backing scrim behind hero HP readout; flashes crimson border + micro-shakes on hit.
+  const cardFill=hitFlash>0.04?`rgba(${Math.round(4+62*hitFlash)},16,28,${(0.36+0.2*hitFlash).toFixed(2)})`:'rgba(4,16,28,0.34)'
+  const cardRim=hitFlash>0.04?`rgba(255,92,82,${(0.24+0.68*hitFlash).toFixed(2)})`:'rgba(255,255,255,0.12)'
+  glass(g,-10+shakeX,-72,width+20,82,16,cardFill,cardRim,false)
+  type(g,Math.round(p.hp),2+shakeX,-52,40,hitFlash>0.35?'#ffb4aa':low?red:healing?'#d8ffea':white,'left',84,true)
+  type(g,'/ '+p.maxHp,(width>100?74:70)+shakeX,-48,16,'rgba(226,242,252,0.78)','left')
+  // Floating -dmg chunk callout right beside HP numbers on incoming hit.
+  if(hitFx&&hitFx.lastDmg>0&&hitFx.hitAge>=0&&hitFx.hitAge<0.78){
+    const alpha=Math.max(0,Math.min(1,(0.78-hitFx.hitAge)/0.36))
+    const rise=opts?.reduced?0:Math.min(14,hitFx.hitAge*24)
+    if(g.save){g.save();g.globalAlpha=alpha}
+    type(g,`-${hitFx.lastDmg}`,134+shakeX,-54-rise,16,'#ff7c70','left',68,true)
+    if(g.restore)g.restore()
+  }
   const tagText=String(tag||'')
   if(tagText){
     if(low||p.guard||p.shield>0||p.invuln>0||healing){
       const fill=low?'rgba(255,98,85,0.22)':healing?`rgba(24,116,74,${(0.24+0.14*healPulse).toFixed(2)})`:'rgba(93,232,255,0.18)'
       const rim=low?'rgba(255,130,120,0.52)':healing?`rgba(94,242,166,${(0.45+0.35*healPulse).toFixed(2)})`:'rgba(140,240,255,0.42)'
-      glass(g,width-96,-61,96,20,10,fill,rim,false)
-      type(g,tagText,width-48,-51,11,low?'#ffd8d4':healing?'#b8ffda':accent,'center',88,false)
+      glass(g,width-96+shakeX,-61,96,20,10,fill,rim,false)
+      type(g,tagText,width-48+shakeX,-51,11,low?'#ffd8d4':healing?'#b8ffda':accent,'center',88,false)
     }else{
-      type(g,tagText,width,-50,14,'rgba(232,246,255,0.88)','right',120,false)
+      type(g,tagText,width+shakeX,-50,14,'rgba(232,246,255,0.88)','right',120,false)
     }
   }
-  const barY=-29, barH=9
-  hairBar(g,0,barY,width,barH,trail,'rgba(255,188,142,0.68)','rgba(8,22,36,0.42)',false)
-  hairBar(g,0,barY,width,barH,p.hp/p.maxHp,hpColor,null,low||healing)
+  const barY=-29, barH=10
+  const trailColor=holding?'rgba(255,255,255,0.95)':'rgba(255,172,130,0.76)'
+  hairBar(g,shakeX,barY,width,barH,trail,trailColor,'rgba(8,22,36,0.46)',holding)
+  hairBar(g,shakeX,barY,width,barH,p.hp/Math.max(1,p.maxHp),hpColor,null,low||healing||hitFlash>0.25)
   if(healing){
     if(g.save){g.save();g.globalAlpha=0.35+0.4*healPulse}
-    hairBar(g,0,barY,width,barH,p.hp/p.maxHp,emerald,null,true)
+    hairBar(g,shakeX,barY,width,barH,p.hp/Math.max(1,p.maxHp),emerald,null,true)
     if(g.restore)g.restore()
   }
   if(g.fillRect){
     g.fillStyle='rgba(4,14,24,0.45)'
-    for(let i=1;i<10;i++)g.fillRect(Math.round(width*i/10),barY+1,1,barH-2)
+    for(let i=1;i<10;i++)g.fillRect(Math.round(width*i/10)+shakeX,barY+1,1,barH-2)
   }
-  hairBar(g,0,barY,width,barH,0,'transparent',null,false)
-  // Soft specular edge over HP bar
+  // Soft specular edge over HP bar (flashes sharp crimson on damage)
   if(g.stroke){
-    traceRoundRect(g,0.5,barY+0.5,width-1,barH-1,barH/2)
-    g.strokeStyle=low?'rgba(255,112,96,0.55)':healing?`rgba(94,242,166,${(0.45+0.35*healPulse).toFixed(2)})`:'rgba(255,255,255,0.24)'
-    g.lineWidth=1
+    traceRoundRect(g,0.5+shakeX,barY+0.5,width-1,barH-1,barH/2)
+    g.strokeStyle=hitFlash>0.04?`rgba(255,92,82,${(0.45+0.52*hitFlash).toFixed(2)})`:low?'rgba(255,112,96,0.55)':healing?`rgba(94,242,166,${(0.45+0.35*healPulse).toFixed(2)})`:'rgba(255,255,255,0.24)'
+    g.lineWidth=hitFlash>0.2?1.8:1
     g.stroke()
   }
   const by=-11
-  type(g,tr('BOOST','推進'),2,by+2,11,boostColor,'left',42)
-  hairBar(g,44,by-1,width-82,5,p.boost/100,boostColor,'rgba(255,255,255,0.16)',p.boost<20)
-  type(g,Math.floor(p.boost)+'%',width,by+2,12,boostColor,'right',34)
-  if(low){
-    const pulse=opts?.reduced?0.85:0.55+0.45*Math.cos(t*6)
+  type(g,tr('BOOST','推進'),2+shakeX,by+2,11,boostColor,'left',42)
+  hairBar(g,44+shakeX,by-1,width-82,5,p.boost/100,boostColor,'rgba(255,255,255,0.16)',p.boost<20)
+  type(g,Math.floor(p.boost)+'%',width+shakeX,by+2,12,boostColor,'right',34)
+  if(low||hitFlash>0.12){
+    const pulse=hitFlash>0.12?hitFlash:(opts?.reduced?0.85:0.55+0.45*Math.cos(t*6))
     if(g.save){g.save(); g.globalAlpha=pulse}
-    hairBar(g,0,barY-4,width,2,1,red,null,true)
+    hairBar(g,shakeX,barY-4,width,2,1,red,null,true)
     if(g.restore)g.restore()
   }else if(healing){
     if(g.save){g.save(); g.globalAlpha=0.5+0.45*healPulse}
-    hairBar(g,0,barY-4,width,2,p.hp/p.maxHp,emerald,null,true)
+    hairBar(g,shakeX,barY-4,width,2,p.hp/Math.max(1,p.maxHp),emerald,null,true)
     if(g.restore)g.restore()
   }
 }
@@ -245,9 +258,9 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   const tr=(en,zhText)=>translate(en,zhText,code)
   const later=age>=6.5
   const view=opts.cockpit?tr('3P View','切第三身'):tr('1P Cockpit','第一身')
-  const shieldTip=code==='en'?'Shield':tr('SHIELD','光束盾')
+  const shieldTip=code==='en'?'Shield':tr('SHIELD','被動盾')
   const row=later?
-    [['Q',tr('Ult','全彈')],['R',tr('Bank','換裝')],['E',tr('Guard','開關舉盾')],['F',tr('Skill','角色技能')],['G',tr('Shield','被動盾')]]:
+    [['Q',tr('Ult','全彈')],['R',tr('Bank','換裝')],['E',tr('Guard','開關舉盾')],['F',tr('Skill','角色技能')],['G',shieldTip]]:
     [['SHIFT',tr('Boost','推進')],['SPACE',tr('Up','上升')],['CTRL',tr('Down','下降')],['V',view]]
   const rmbLabel=opts.weapon===5?tr('Scope','狙擊鏡'):tr('Soft Aim','輔助自瞄')
   const row2=later?

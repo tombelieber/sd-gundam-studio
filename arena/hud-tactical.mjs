@@ -225,71 +225,76 @@ function wrapDeltaDeg(deg) {
 }
 
 // Box-free floating heading compass tape (PUBG / Fortnite / Overwatch 2 style).
-export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me = null) {
-  if (!(width >= 190)) return null
+export function drawCompass(g, cx, top, width, yaw, zh = false, stop = null, me = null, scale = 1) {
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
+  const lw = width / s
+  if (!(lw >= 190)) return null
   const h = 28
-  const x0 = cx - width / 2
-  const degPerPx = 110 / width
+  const x0 = -lw / 2
+  const degPerPx = 110 / lw
   const heading = ((yaw * 180) / Math.PI % 360 + 360) % 360
   const degInt = headingDegrees(yaw)
   const labels = compassCardinals(zh)
 
   g.save()
+  g.translate(cx, top)
+  if (s !== 1) g.scale(s, s)
   g.save()
   g.beginPath()
-  g.rect(x0 + 8, top, width - 16, h)
+  g.rect(x0 + 8, 0, lw - 16, h)
   g.clip()
 
   const startTick = Math.floor((heading - 60) / 15) * 15
   const endTick = Math.ceil((heading + 60) / 15) * 15
   for (let deg = startTick; deg <= endTick; deg += 15) {
     const delta = wrapDeltaDeg(deg - heading)
-    const tx = cx + delta / degPerPx
-    if (tx < x0 + 6 || tx > x0 + width - 6) continue
+    const tx = delta / degPerPx
+    if (tx < x0 + 6 || tx > x0 + lw - 6) continue
     const norm = ((deg % 360) + 360) % 360
     const fade = clamp(1 - Math.abs(delta) / 56, 0, 1)
     const cardinal = norm % 45 === 0
     const major = norm % 90 === 0
     g.globalAlpha = fade * (cardinal ? 1 : 0.62)
     g.fillStyle = major ? blue : 'rgba(240,250,255,0.88)'
-    g.fillRect(tx - (cardinal ? 1 : 0.5), top + (cardinal ? 2 : 5), cardinal ? 2 : 1, cardinal ? 6 : 4)
+    g.fillRect(tx - (cardinal ? 1 : 0.5), cardinal ? 2 : 5, cardinal ? 2 : 1, cardinal ? 6 : 4)
     if (cardinal && Math.abs(delta) > 10) {
-      type(g, labels[norm / 45], tx, top + 19, major ? 12 : 11, major ? blue : white, 'center', 28)
+      type(g, labels[norm / 45], tx, 19, major ? 12 : 11, major ? blue : white, 'center', 28)
     }
   }
 
   const targetBearing = compassBearing(me, stop)
   if (targetBearing !== null) {
     const rel = wrapDeltaDeg(targetBearing - heading)
-    const bx = clamp(cx + rel / degPerPx, x0 + 18, x0 + width - 18)
+    const bx = clamp(rel / degPerPx, x0 + 18, x0 + lw - 18)
     g.globalAlpha = 1
     g.fillStyle = gold
     g.beginPath()
-    g.moveTo(bx, top + 1)
-    g.lineTo(bx + 5, top + 6)
-    g.lineTo(bx, top + 11)
-    g.lineTo(bx - 5, top + 6)
+    g.moveTo(bx, 1)
+    g.lineTo(bx + 5, 6)
+    g.lineTo(bx, 11)
+    g.lineTo(bx - 5, 6)
     g.closePath()
     g.fill()
   }
   g.restore()
 
   // Center frosted Liquid Glass heading pill + cyan caret.
-  glass(g, cx - 23, top + 3, 46, 19, 9.5)
-  type(g, String(degInt).padStart(3, '0') + '°', cx, top + 13, 12, white, 'center', 40, true)
+  glass(g, -23, 3, 46, 19, 9.5)
+  type(g, String(degInt).padStart(3, '0') + '°', 0, 13, 12, white, 'center', 40, true)
   g.fillStyle = blue
   g.beginPath()
-  g.moveTo(cx, top + h + 1)
-  g.lineTo(cx - 3.5, top + h - 4)
-  g.lineTo(cx + 3.5, top + h - 4)
+  g.moveTo(0, h + 1)
+  g.lineTo(-3.5, h - 4)
+  g.lineTo(3.5, h - 4)
   g.closePath()
   g.fill()
   g.restore()
-  return {left: x0, top, right: x0 + width, bottom: top + h + 2}
+  return {left: cx - width / 2, top, right: cx + width / 2, bottom: top + (h + 2) * s}
 }
 
 // Single unified iOS 26 Liquid Glass capsule grouping ESC Menu + TAB Room + M Map.
-export function drawTopControls(g, x, y, opts, state, zh = false, compact = false) {
+export function drawTopControls(g, x, y, opts, state, zh = false, compact = false, scale = 1) {
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
   const code = resolveHudLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const modePill = state.flight
@@ -320,16 +325,18 @@ export function drawTopControls(g, x, y, opts, state, zh = false, compact = fals
   }
 
   g.save()
+  g.translate(x, y)
+  if (s !== 1) g.scale(s, s)
   const h = 28
   let modeW = 0
   if (modePill) {
     g.font = '800 11px Drive, "PingFang HK", sans-serif'
     modeW = Math.ceil(g.measureText(modePill.tag).width) + 18
-    glass(g, x, y, modeW, h, h / 2, modePill.bg, modePill.rim, true)
-    type(g, modePill.tag, x + modeW / 2, y + 14.5, 11, modePill.fg, 'center', modeW - 10)
+    glass(g, 0, 0, modeW, h, h / 2, modePill.bg, modePill.rim, true)
+    type(g, modePill.tag, modeW / 2, 14.5, 11, modePill.fg, 'center', modeW - 10)
   }
   const gap = modePill ? 8 : 0
-  const ctrlX = x + modeW + gap
+  const ctrlX = modeW + gap
   const measured = items.map(([key, label]) => {
     g.font = '700 10px Drive, "PingFang HK", sans-serif'
     const kw = Math.ceil(g.measureText(key).width) + 9
@@ -338,25 +345,25 @@ export function drawTopControls(g, x, y, opts, state, zh = false, compact = fals
     return {key, label, kw, lw, total: kw + lw + 6}
   })
   const sepW = 11
-  const ctrlW = 12 + measured.reduce((s, m) => s + m.total, 0) + sepW * (measured.length - 1)
-  glass(g, ctrlX, y, ctrlW, h, h / 2)
+  const ctrlW = 12 + measured.reduce((s0, m) => s0 + m.total, 0) + sepW * (measured.length - 1)
+  glass(g, ctrlX, 0, ctrlW, h, h / 2)
 
   let cur = ctrlX + 8
   for (let i = 0; i < measured.length; i++) {
     const m = measured[i]
     if (i > 0) {
       g.fillStyle = 'rgba(255,255,255,0.2)'
-      g.fillRect(cur + 1, y + 8, 1, h - 16)
+      g.fillRect(cur + 1, 8, 1, h - 16)
       cur += sepW
     }
     const isViewActive = m.key === 'V' && opts.cockpit
-    glass(g, cur, y + 6, m.kw, 16, 5, isViewActive ? 'rgba(95,240,255,0.24)' : 'rgba(255,255,255,0.12)', isViewActive ? 'rgba(110,236,255,0.68)' : 'rgba(255,255,255,0.2)', false)
-    type(g, m.key, cur + m.kw / 2, y + 14.5, 10, isViewActive ? '#e9fbff' : blue, 'center', m.kw - 2)
-    type(g, m.label, cur + m.kw + 5, y + 14.5, 12, white, 'left', m.lw)
+    glass(g, cur, 6, m.kw, 16, 5, isViewActive ? 'rgba(95,240,255,0.24)' : 'rgba(255,255,255,0.12)', isViewActive ? 'rgba(110,236,255,0.68)' : 'rgba(255,255,255,0.2)', false)
+    type(g, m.key, cur + m.kw / 2, 14.5, 10, isViewActive ? '#e9fbff' : blue, 'center', m.kw - 2)
+    type(g, m.label, cur + m.kw + 5, 14.5, 12, white, 'left', m.lw)
     cur += m.total
   }
   g.restore()
-  return {width: modeW + gap + ctrlW, height: h}
+  return {width: (modeW + gap + ctrlW) * s, height: h * s}
 }
 
 export function drawActionChips(g, x, y, opts, state, zh = false) {
@@ -394,37 +401,44 @@ export function drawKillFeed(g, feed, pad, feedY, me, state, t, zh = false, opts
   if (!feed.length) return
   const code = resolveHudLang(zh)
   const compact = Boolean(opts?.compact)
+  const s = Number.isFinite(opts?.scale) && opts.scale > 0 ? opts.scale : 1
   const maxRows = Number.isInteger(opts?.maxRows) ? opts.maxRows : (compact ? 2 : 4)
   const rowH = compact ? 22 : 24
   const rowGap = compact ? 24 : 26
   const w = Number.isFinite(opts?.maxWidth) ? opts.maxWidth : (compact ? 216 : 252)
   const youText = translate('YOU', '你', code)
   g.save()
+  if (s !== 1) {
+    g.translate(pad, feedY)
+    g.scale(s, s)
+  }
+  const baseX = s !== 1 ? 0 : pad
+  const baseY = s !== 1 ? 0 : feedY
   const rows = feed.slice(0, maxRows)
   for (const [i, item] of rows.entries()) {
     const elapsed = t - item.t
-    const y = feedY + i * rowGap
+    const y = baseY + i * rowGap
     const {killerColor, victimColor, accent} = killFeedColors(item, me, !!state.pvp)
     const killerMe = item.killerId === me?.id
     const victimMe = item.victimId === me?.id
     g.globalAlpha = clamp((4.5 - elapsed) * 3, 0, 1)
     if (accent) {
       const tint = accent === blue ? 'rgba(93,232,255,0.18)' : 'rgba(255,98,85,0.20)'
-      glass(g, pad, y, w, rowH, rowH / 2, tint, accent === blue ? 'rgba(140,240,255,0.38)' : 'rgba(255,130,120,0.38)', false)
-      traceRoundRect(g, pad + 3, y + 4, 2.5, rowH - 8, 1.25)
+      glass(g, baseX, y, w, rowH, rowH / 2, tint, accent === blue ? 'rgba(140,240,255,0.38)' : 'rgba(255,130,120,0.38)', false)
+      traceRoundRect(g, baseX + 3, y + 4, 2.5, rowH - 8, 1.25)
       g.fillStyle = accent
       g.fill()
     } else {
-      const fade = g.createLinearGradient(pad, 0, pad + w, 0)
+      const fade = g.createLinearGradient(baseX, 0, baseX + w, 0)
       fade.addColorStop(0, 'rgba(6,18,30,0.40)')
       fade.addColorStop(0.78, 'rgba(6,18,30,0.18)')
       fade.addColorStop(1, 'rgba(6,18,30,0)')
-      traceRoundRect(g, pad, y, w, rowH, rowH / 2)
+      traceRoundRect(g, baseX, y, w, rowH, rowH / 2)
       g.fillStyle = fade
       g.fill()
     }
     const fontSize = compact ? 11.5 : 13
-    const iconX = pad + Math.round(w * 0.5)
+    const iconX = baseX + Math.round(w * 0.5)
     const nameBudget = Math.max(46, Math.round(w * 0.5) - 24)
     g.font = `700 ${fontSize}px Drive, "PingFang HK", sans-serif`
     const kLabel = killerMe ? `${youText}` : clipFeedName(g, item.name, nameBudget)
@@ -435,6 +449,79 @@ export function drawKillFeed(g, feed, pad, feedY, me, state, t, zh = false, opts
     type(g, vLabel, iconX + 18, y + rowH / 2 + 0.5, fontSize, victimColor, 'left', nameBudget, victimMe)
   }
   g.restore()
+}
+
+export const DAMAGE_FLASH_DURATION = 0.38
+
+export function damageFlashAlpha(flash, t, reduced = false) {
+  if (!flash || !Number.isFinite(flash.at)) return 0
+  const age = t - flash.at
+  if (age < 0 || age >= DAMAGE_FLASH_DURATION) return 0
+  const u = 1 - age / DAMAGE_FLASH_DURATION
+  const decay = u * u
+  const strength = clamp(Number.isFinite(flash.strength) ? flash.strength : 0.5, 0.14, 1)
+  const peak = flash.kind === 'shieldBreak'
+    ? 0.44
+    : flash.kind === 'crit'
+      ? 0.42
+      : flash.kind === 'blocked'
+        ? 0.28
+        : 0.36
+  return Math.min(0.48, peak * strength * decay * (reduced ? 0.65 : 1))
+}
+
+/**
+ * Instant full-screen visceral hit-flash vignette that fires at ANY HP (not just <=25%),
+ * scaled by damage severity: sharp crimson (hull), deeper crimson pulse (crit/backCrit),
+ * crisp cyan (blocked), and electric shatter edge (shieldBreak). Decays over 0.38s.
+ */
+export function drawDamageFlash(g, w, h, flash, t, reduced = false) {
+  const alpha = damageFlashAlpha(flash, t, reduced)
+  if (!(alpha > 0.004) || !g.createRadialGradient) return false
+  const kind = flash.kind || 'hull'
+  const r = Math.hypot(w, h) * 0.56
+  const inner = kind === 'crit' || kind === 'shieldBreak' ? Math.min(w, h) * 0.22 : Math.min(w, h) * 0.28
+  g.save()
+  const grad = g.createRadialGradient(w / 2, h / 2, inner, w / 2, h / 2, r)
+  if (kind === 'blocked') {
+    grad.addColorStop(0, 'rgba(82,232,255,0)')
+    grad.addColorStop(0.58, 'rgba(82,232,255,0)')
+    grad.addColorStop(0.86, `rgba(93,232,255,${(alpha * 0.52).toFixed(3)})`)
+    grad.addColorStop(1, `rgba(116,245,255,${alpha.toFixed(3)})`)
+  } else if (kind === 'shieldBreak') {
+    grad.addColorStop(0, 'rgba(93,232,255,0)')
+    grad.addColorStop(0.50, 'rgba(93,232,255,0)')
+    grad.addColorStop(0.80, `rgba(93,232,255,${(alpha * 0.58).toFixed(3)})`)
+    grad.addColorStop(1, `rgba(255,58,64,${alpha.toFixed(3)})`)
+  } else if (kind === 'crit') {
+    grad.addColorStop(0, 'rgba(220,16,32,0)')
+    grad.addColorStop(0.46, 'rgba(220,16,32,0)')
+    grad.addColorStop(0.78, `rgba(235,24,40,${(alpha * 0.56).toFixed(3)})`)
+    grad.addColorStop(1, `rgba(255,22,44,${alpha.toFixed(3)})`)
+  } else {
+    grad.addColorStop(0, 'rgba(228,32,40,0)')
+    grad.addColorStop(0.54, 'rgba(228,32,40,0)')
+    grad.addColorStop(0.84, `rgba(232,34,42,${(alpha * 0.48).toFixed(3)})`)
+    grad.addColorStop(1, `rgba(242,38,46,${alpha.toFixed(3)})`)
+  }
+  g.fillStyle = grad
+  g.fillRect(0, 0, w, h)
+
+  // Electric corner fracture lines on shield shatter (zero shadowBlur).
+  if (kind === 'shieldBreak' && !reduced && g.beginPath && g.stroke) {
+    const edgeA = Math.min(0.85, alpha * 1.9)
+    const span = Math.min(w, h) * 0.14
+    g.strokeStyle = `rgba(140,248,255,${edgeA.toFixed(3)})`
+    g.lineWidth = 2
+    g.beginPath()
+    g.moveTo(0, span); g.lineTo(span * 0.48, span * 0.52); g.lineTo(span, 0)
+    g.moveTo(w, span); g.lineTo(w - span * 0.48, span * 0.52); g.lineTo(w - span, 0)
+    g.moveTo(0, h - span); g.lineTo(span * 0.48, h - span * 0.52); g.lineTo(span, h)
+    g.moveTo(w, h - span); g.lineTo(w - span * 0.48, h - span * 0.52); g.lineTo(w - span, h)
+    g.stroke()
+  }
+  g.restore()
+  return true
 }
 
 export function lowHpAlpha(hp, maxHp, t, reduced = false) {
@@ -513,13 +600,28 @@ export function drawUltCallout(g, w, h, age, zh = false, reduced = false) {
 }
 
 export function reticleResourceState(me, arsenal, now = null) {
-  const spec = arsenal?.[me?.weapon]
+  const wid = me?.weapon
+  const slotId = wid === 9 || wid === 10 ? 2 : wid
+  const spec = arsenal?.[wid]
+  const hasPerWeapon = Array.isArray(me?.weaponAmmo) && Number.isFinite(me.weaponAmmo[slotId])
   const cost = spec?.cost ?? 0
-  const maxAmmo = 12
-  const ammo = Number.isFinite(me?.ammo) ? me.ammo : maxAmmo
+  const maxAmmo = hasPerWeapon
+    ? (Number.isFinite(spec?.maxAmmo) ? spec.maxAmmo : ({8: 3, 5: 6, 6: 8, 1: 0, 2: 12, 7: 6, 9: 12, 10: 12}[slotId] ?? 12))
+    : (Number.isFinite(spec?.maxAmmo) && spec.maxAmmo > 0 ? spec.maxAmmo : 12)
+  const ammo = hasPerWeapon ? me.weaponAmmo[slotId] : (Number.isFinite(me?.ammo) ? me.ammo : maxAmmo)
   const boost = Number.isFinite(me?.boost) ? me.boost : 100
-  const recharging = cost > 0 && ammo < cost
-  const ammoFrac = recharging ? clamp(ammo / cost, 0, 1) : clamp(ammo / maxAmmo, 0, 1)
+  const rawCd = Array.isArray(me?.weaponCd) && Number.isFinite(me.weaponCd[wid]) ? Math.max(0, me.weaponCd[wid]) : 0
+  const swarmCd = wid === 6 && Number.isFinite(me?.dragoonSwarmCd) ? Math.max(0, me.dragoonSwarmCd) : 0
+  const lockCd = (wid === 6 && swarmCd > 0.04) || rawCd > ((spec?.recovery ?? 0) + 0.05) ? Math.max(rawCd, swarmCd) : 0
+  const effCost = hasPerWeapon ? (spec?.maxAmmo > 0 ? Math.min(maxAmmo, Math.max(1, cost || 1)) : (maxAmmo > 0 ? 1 : 0)) : cost
+  const recharging = (effCost > 0 && ammo < effCost) || lockCd > 0
+  const reloadFrac = Array.isArray(me?.weaponReloadFrac) && Number.isFinite(me.weaponReloadFrac[slotId])
+    ? clamp(me.weaponReloadFrac[slotId], 0, 1)
+    : null
+  const ammoFrac = recharging
+    ? (reloadFrac !== null ? reloadFrac : (effCost > 0 ? clamp(ammo / effCost, 0, 1) : 0))
+    : (maxAmmo > 0 ? clamp(ammo / maxAmmo, 0, 1) : 1)
+  const weaponCd = lockCd
   const lowBoost = boost < 20
   const boostFrac = clamp(boost / 100, 0, 1)
   const hasTime = Number.isFinite(now)
@@ -543,7 +645,7 @@ export function reticleResourceState(me, arsenal, now = null) {
   const shieldBroken = maxShieldHp > 0 && (Boolean(me?.shieldBroken) || shieldHp <= 0 || shieldCooldownRem > 0)
   const shieldFrac = maxShieldHp > 0 ? clamp(shieldHp / maxShieldHp, 0, 1) : 1
   return {
-    recharging, ammoFrac, lowBoost, boostFrac,
+    recharging, ammoFrac, lowBoost, boostFrac, weaponCd,
     boostOverheat, boostOverheatRem,
     weaponOverheat, weaponOverheatRem,
     shieldHp, maxShieldHp, shieldFrac, shieldBroken, shieldCooldownRem
@@ -575,17 +677,20 @@ export function drawAceCrown(g, x, y, size = 10, color = gold) {
   if (g.restore) g.restore()
 }
 
-export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now = 0, reduced = false) {
+export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now = 0, reduced = false, scale = 1) {
   if (!me || !(me.maxShieldHp > 0)) return null
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
   const code = resolveHudLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const res = reticleResourceState(me, null, now)
   const passiveOn = opts?.passiveShield !== undefined ? Boolean(opts.passiveShield) : me.passiveShield !== false
   const compactPill = width < 168
   const h = 18
-  const barX = x + (compactPill ? 44 : 52)
+  const barX = compactPill ? 44 : 52
   const barW = Math.max(24, width - (compactPill ? 78 : 98))
   if (g.save) g.save()
+  g.translate?.(x, y)
+  if (s !== 1) g.scale?.(s, s)
   const fill = res.shieldBroken
     ? 'rgba(84,18,24,0.62)'
     : !passiveOn
@@ -596,8 +701,8 @@ export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now =
     : !passiveOn
       ? 'rgba(160,192,214,0.28)'
       : 'rgba(110,234,255,0.56)'
-  glass(g, x, y, width, h, h / 2, fill, rim, true)
-  const barY = y + 6.5
+  glass(g, 0, 0, width, h, h / 2, fill, rim, true)
+  const barY = 6.5
   traceRoundRect(g, barX, barY, barW, 5, 2.5)
   g.fillStyle = 'rgba(255,255,255,0.14)'
   g.fill()
@@ -608,50 +713,79 @@ export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now =
       g.fillStyle = reduced ? 'rgba(255,112,96,0.65)' : `rgba(255,112,96,${(0.45 + 0.35 * Math.abs(Math.sin(now * 5))).toFixed(2)})`
       g.fill()
     }
-    type(g, tr('BROKEN', '破盾'), x + (compactPill ? 7 : 10), y + 9.5, compactPill ? 8.5 : 9.5, '#ff988c', 'left', compactPill ? 34 : 40)
-    type(g, `${Math.ceil(res.shieldCooldownRem)}s`, x + width - (compactPill ? 6 : 8), y + 9.5, compactPill ? 9 : 10, '#ffd2cc', 'right', 30, true)
+    type(g, tr('BROKEN', '破盾'), compactPill ? 7 : 10, 9.5, compactPill ? 8.5 : 9.5, '#ff988c', 'left', compactPill ? 34 : 40)
+    type(g, `${Math.ceil(res.shieldCooldownRem)}s`, width - (compactPill ? 6 : 8), 9.5, compactPill ? 9 : 10, '#ffd2cc', 'right', 30, true)
   } else {
     if (res.shieldFrac > 0.01) {
       traceRoundRect(g, barX, barY, barW * res.shieldFrac, 5, 2.5)
       g.fillStyle = passiveOn ? blue : 'rgba(148,192,216,0.48)'
       g.fill()
     }
-    type(g, passiveOn ? tr('SHIELD', '光束盾') : tr('OFF', '已關'), x + (compactPill ? 7 : 10), y + 9.5, compactPill ? 8.5 : 9.5, passiveOn ? '#b8f4ff' : 'rgba(196,218,232,0.65)', 'left', compactPill ? 34 : 40)
-    type(g, String(Math.round(res.shieldHp)), x + width - (compactPill ? 6 : 8), y + 9.5, compactPill ? 9 : 10, passiveOn ? white : 'rgba(196,218,232,0.68)', 'right', 30, true)
+    type(g, passiveOn ? tr('SHIELD', '光束盾') : tr('OFF', '已關'), compactPill ? 7 : 10, 9.5, compactPill ? 8.5 : 9.5, passiveOn ? '#b8f4ff' : 'rgba(196,218,232,0.65)', 'left', compactPill ? 34 : 40)
+    type(g, String(Math.round(res.shieldHp)), width - (compactPill ? 6 : 8), 9.5, compactPill ? 9 : 10, passiveOn ? white : 'rgba(196,218,232,0.68)', 'right', 30, true)
   }
   if (g.restore) g.restore()
-  return { left: x, top: y, right: x + width, bottom: y + h }
+  return { left: x, top: y, right: x + width * s, bottom: y + h * s }
 }
 
-export function drawWeaponModeBadge(g, x, y, keyLabel, label, highlight = false, active = true, compact = false) {
+export function drawWeaponModeBadge(g, x, y, keyLabel, label, highlight = false, active = true, compact = false, scale = 1, alignRight = false, tone = null) {
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
   const keyW = keyLabel.length > 3 ? 48 : keyLabel.length > 1 ? 26 : 18
-  const w = compact ? 74 : Math.max(106, keyW + 84)
-  const h = 20
+  let textW = String(label || '').length * 7.2
+  if (g.measureText) {
+    g.font = '700 10px Drive, "PingFang HK", sans-serif'
+    textW = g.measureText(String(label || '')).width
+  }
+  const w = compact ? Math.max(76, Math.ceil(textW) + 18) : Math.max(114, Math.ceil(keyW + textW + 22))
+  const h = 21
+  const drawX = alignRight ? x - w * s : x
   if (g.save) g.save()
-  const fill = highlight ? 'rgba(92,62,14,0.64)' : 'rgba(10,38,58,0.56)'
-  const rim = highlight
-    ? 'rgba(255,212,100,0.82)'
-    : active ? 'rgba(110,236,255,0.72)' : 'rgba(170,224,248,0.34)'
-  glass(g, x, y, w, h, h / 2, fill, rim, true)
+  g.translate?.(drawX, y)
+  if (s !== 1) g.scale?.(s, s)
+  const isDanger = tone === 'cd'
+  const fill = isDanger
+    ? 'rgba(88,24,22,0.66)'
+    : highlight
+      ? 'rgba(92,62,14,0.66)'
+      : 'rgba(10,38,58,0.58)'
+  const rim = isDanger
+    ? 'rgba(255,118,104,0.82)'
+    : highlight
+      ? 'rgba(255,212,100,0.84)'
+      : active ? 'rgba(110,236,255,0.72)' : 'rgba(170,224,248,0.34)'
+  glass(g, 0, 0, w, h, h / 2, fill, rim, true)
+  const fg = isDanger ? '#ffd0c6' : highlight ? '#fff2c2' : '#d8f6ff'
   if (!compact) {
-    glass(g, x + 5, y + 3.5, keyW, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
-    type(g, keyLabel, x + 5 + keyW / 2, y + 10.5, 8, highlight ? gold : blue, 'center', keyW - 2, true)
-    type(g, label, x + 10 + keyW, y + 10.5, 9.5, highlight ? '#fff2c2' : '#d8f6ff', 'left', w - keyW - 14, highlight)
+    glass(g, 5, 4, keyW, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
+    type(g, keyLabel, 5 + keyW / 2, 11, 8, isDanger ? '#ff9c8a' : highlight ? gold : blue, 'center', keyW - 2, true)
+    type(g, label, 10 + keyW, 11, 9.5, fg, 'left', w - keyW - 14, highlight || isDanger)
   } else {
-    type(g, label, x + w / 2, y + 10.5, 9.5, highlight ? '#fff2c2' : '#d8f6ff', 'center', w - 10, highlight)
+    type(g, label, w / 2, 11, 9.5, fg, 'center', w - 10, highlight || isDanger)
   }
   if (g.restore) g.restore()
-  return { left: x, top: y, right: x + w, bottom: y + h }
+  return { left: drawX, top: y, right: drawX + w * s, bottom: y + h * s }
 }
 
-export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = false, compact = false) {
+export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = false, compact = false, opts = null) {
   const code = resolveHudLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
+  const scale = typeof opts === 'number' ? opts : (Number.isFinite(opts?.scale) ? opts.scale : 1)
+  const alignRight = Boolean(opts && typeof opts === 'object' && opts.alignRight)
+  const swarmLeft = opts && typeof opts === 'object' && Number.isFinite(opts.swarmLeft) ? Math.max(0, opts.swarmLeft) : 0
+  const swarmCd = opts && typeof opts === 'object' && Number.isFinite(opts.swarmCd) ? Math.max(0, opts.swarmCd) : 0
+  if (swarmLeft > 0) {
+    const label = compact ? `${swarmLeft.toFixed(1)}s` : `${tr('DEPLOYED', '展開中')} ${swarmLeft.toFixed(1)}s`
+    return drawWeaponModeBadge(g, x, y, '3', label, true, active, compact, scale, alignRight, null)
+  }
+  if (swarmCd > 0) {
+    const label = compact ? `CD ${swarmCd.toFixed(1)}s` : `${tr('RECALL CD', '回收冷卻')} ${swarmCd.toFixed(1)}s`
+    return drawWeaponModeBadge(g, x, y, '3', label, false, active, compact, scale, alignRight, 'cd')
+  }
   const swarm = Boolean(mode)
   const label = swarm
-    ? (compact ? 'SWARM 8×' : tr('SWARM 8×', '包圍 8×'))
-    : (compact ? 'FOLLOW' : tr('FOLLOW FIRE', '護衛齊射'))
-  return drawWeaponModeBadge(g, x, y, '3', label, swarm, active, compact)
+    ? tr('SWARM 4+4', '包圍 4+4')
+    : tr('ABOVE 4+4', '空中 4+4')
+  return drawWeaponModeBadge(g, x, y, '3', label, swarm, active, compact, scale, alignRight, null)
 }
 
 // Golden Liquid Glass full-screen Ultimate vignette during HiMAT windup & 3-wave barrage.
@@ -993,11 +1127,12 @@ export function miniRosterMaxRows(availableH, compact = false) {
 
 // Persistent 2026 iOS Liquid Glass "mini-tab" room roster below the radar.
 // Shows each pilot's country flag to the LEFT of their name and color-coded live ping on the right.
-export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opts, zh = false, touch = false, pulse = 0) {
+export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opts, zh = false, touch = false, pulse = 0, scale = 1) {
+  const s = touch ? 1 : (Number.isFinite(scale) && scale > 0 ? scale : 1)
   const compact = touch || viewW < 900
   const ultraNarrow = viewW < 360
   const cardW = ultraNarrow ? 124 : compact ? 158 : 218
-  const availableH = maxBottom - topY
+  const availableH = (maxBottom - topY) / s
   let rowBudget = miniRosterMaxRows(availableH, compact)
   if (ultraNarrow && rowBudget > 2) rowBudget = 2
   if (rowBudget < 0) return null
@@ -1015,46 +1150,48 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
   const headerH = 24
   let showFooter = Boolean(data.footer) && rowBudget > 0
   let cardH = rowBudget === 0 ? headerH : headerH + 6 + data.rows.length * rowH + (showFooter ? 18 : 0)
-  if (topY + cardH > maxBottom && showFooter) {
+  if (cardH > availableH && showFooter) {
     showFooter = false
     cardH = headerH + 6 + data.rows.length * rowH
   }
-  if (topY + cardH > maxBottom) return null
+  if (cardH > availableH) return null
 
-  const x0 = rightX - cardW
+  const x0 = -cardW
   const rim = pulse > 0
     ? `rgba(110,242,255,${(0.22 + 0.45 * pulse).toFixed(2)})`
     : 'rgba(255,255,255,0.18)'
 
   if (g.save) g.save()
-  glass(g, x0, topY, cardW, cardH, rowBudget === 0 ? 12 : 13, null, rim, true)
+  g.translate?.(rightX, topY)
+  if (s !== 1) g.scale?.(s, s)
+  glass(g, x0, 0, cardW, cardH, rowBudget === 0 ? 12 : 13, null, rim, true)
 
   // Glowing live status beacon
   const beaconColor = data.pvp ? '#ffb156' : data.total > 1 ? '#6df5c8' : blue
   if (g.arc && g.beginPath && g.fill) {
     g.beginPath()
-    g.arc(x0 + 11, topY + 12.5, 5, 0, Math.PI * 2)
+    g.arc(x0 + 11, 12.5, 5, 0, Math.PI * 2)
     g.fillStyle = data.pvp ? 'rgba(255,177,86,0.24)' : data.total > 1 ? 'rgba(109,245,200,0.24)' : 'rgba(93,232,255,0.24)'
     g.fill()
     g.beginPath()
-    g.arc(x0 + 11, topY + 12.5, 2.6, 0, Math.PI * 2)
+    g.arc(x0 + 11, 12.5, 2.6, 0, Math.PI * 2)
     g.fillStyle = beaconColor
     g.fill()
   }
 
-  type(g, data.header, x0 + 20, topY + 12.5, compact ? 11 : 11.5, white, 'left', cardW - (touch ? 56 : 58))
+  type(g, data.header, x0 + 20, 12.5, compact ? 11 : 11.5, white, 'left', cardW - (touch ? 56 : 58))
 
   if (!touch) {
-    glass(g, rightX - 33, topY + 4.5, 26, 15, 4.5, 'rgba(255,255,255,0.11)', 'rgba(255,255,255,0.20)', false)
-    type(g, 'TAB', rightX - 20, topY + 12.5, 9.5, blue, 'center', 22)
+    glass(g, -33, 4.5, 26, 15, 4.5, 'rgba(255,255,255,0.11)', 'rgba(255,255,255,0.20)', false)
+    type(g, 'TAB', -20, 12.5, 9.5, blue, 'center', 22)
   } else if (!ultraNarrow && Number.isFinite(state?.rtt) && state.rtt > 0) {
-    type(g, Math.round(state.rtt) + 'ms', rightX - 8, topY + 12.5, 10, state.rtt < 60 ? emerald : 'rgba(218,238,250,0.75)', 'right', 34)
+    type(g, Math.round(state.rtt) + 'ms', -8, 12.5, 10, state.rtt < 60 ? emerald : 'rgba(218,238,250,0.75)', 'right', 34)
   }
 
   if (rowBudget > 0 && data.rows.length > 0) {
     if (g.fillRect) {
       g.fillStyle = 'rgba(255,255,255,0.09)'
-      g.fillRect(x0 + 8, topY + headerH - 0.5, cardW - 16, 1)
+      g.fillRect(x0 + 8, headerH - 0.5, cardW - 16, 1)
     }
     const tagColors = {
       self: blue,
@@ -1067,7 +1204,7 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     }
     for (let i = 0; i < data.rows.length; i++) {
       const row = data.rows[i]
-      const ry = topY + headerH + 3 + i * rowH
+      const ry = headerH + 3 + i * rowH
       const midY = ry + rowH / 2 + 0.5
       if (row.isMe) {
         traceRoundRect(g, x0 + 4, ry + 1, cardW - 8, rowH - 2, 6)
@@ -1104,7 +1241,7 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
       }
 
       const hasPing = Boolean(row.pingText)
-      const rightEdge = rightX - (ultraNarrow ? 6 : 7)
+      const rightEdge = -(ultraNarrow ? 6 : 7)
 
       if (!compact && hasPing) {
         // Desktop: compact tag + color-coded live ping on the right
@@ -1126,7 +1263,7 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
       }
     }
     if (showFooter) {
-      const fy = topY + headerH + 3 + data.rows.length * rowH + 9
+      const fy = headerH + 3 + data.rows.length * rowH + 9
       type(
         g,
         data.footer,
@@ -1140,5 +1277,5 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     }
   }
   if (g.restore) g.restore()
-  return {left: x0, top: topY, right: rightX, bottom: topY + cardH}
+  return {left: rightX - cardW * s, top: topY, right: rightX, bottom: topY + cardH * s}
 }

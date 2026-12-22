@@ -47,6 +47,38 @@ import { readRig } from './model.mjs'
 
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
+// Precomputed radial outward directions (zero per-frame allocations) for multi-layer GPU kill bursts.
+const KILL_RADIAL_DIRS=Object.freeze([
+  [1,0.22,0],[-1,0.22,0],[0,0.22,1],[0,0.22,-1],
+  [0.707,0.48,0.707],[-0.707,0.48,0.707],[0.707,0.48,-0.707],[-0.707,0.48,-0.707]
+])
+const KILL_PLASMA_COLOR=Object.freeze([0.36,0.96,1.0])
+const KILL_SPARK_COLOR=Object.freeze([1.0,0.92,0.58])
+const KILL_EMBER_COLOR=Object.freeze([1.0,0.52,0.14])
+
+export function emitKillComputeBurst(computeFx,x,y,z){
+  if(!computeFx?.active)return 0
+  let spawned=0
+  // 1. Intense plasma core flash
+  spawned+=computeFx.spawnBurst(x,y,z,0,3.5,0,42,PARTICLE_KIND.PLASMA,KILL_PLASMA_COLOR,0.44)
+  // 2. High-velocity radial outward spark spray
+  for(let i=0;i<KILL_RADIAL_DIRS.length;i++){
+    const d=KILL_RADIAL_DIRS[i]
+    spawned+=computeFx.spawnBurst(x,y,z,d[0]*22,6+d[1]*14,d[2]*22,14,PARTICLE_KIND.SPARK,KILL_SPARK_COLOR,0.24)
+  }
+  // 3. Expanding glowing ember plumes
+  for(let i=0;i<KILL_RADIAL_DIRS.length;i+=2){
+    const d=KILL_RADIAL_DIRS[i]
+    spawned+=computeFx.spawnBurst(x,y,z,d[0]*11,5.5+d[1]*7,d[2]*11,18,PARTICLE_KIND.EMBER,KILL_EMBER_COLOR,0.30)
+  }
+  // 4. Charred metallic debris shrapnel thrown outward
+  for(let i=1;i<KILL_RADIAL_DIRS.length;i+=2){
+    const d=KILL_RADIAL_DIRS[i]
+    spawned+=computeFx.spawnBurst(x,y,z,d[0]*15,9+d[1]*8,d[2]*15,12,PARTICLE_KIND.DEBRIS,null,0.28)
+  }
+  return spawned
+}
+
 function fallbackSkyTexture(){
   const tex=new T.DataTexture(new Uint8Array([
     140,190,235,255, 185,218,244,255,
@@ -442,7 +474,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const inside=!menu&&!isFreeCam&&flight.cockpit&&actor.hp>0&&!scopedView&&!flight.showcasing
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
-    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask)
+    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask,state.dragoonPods)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
     if(menu){
       if(!inMenu){demolition.clear();flight.resetCollapse();inMenu=true}
@@ -454,8 +486,17 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         for(let i=0;i<cues.length;++i){
           const ev=cues[i]
           if(!ev)continue
-          if(ev.type==='hit'||ev.type==='kill')computeFx.spawnBurst(ev.x??actor.x,ev.y??actor.y+1.2,ev.z??actor.z,0,4,0,ev.type==='kill'?96:28,PARTICLE_KIND.EMBER)
-          else if(ev.type==='burst')computeFx.spawnBurst(actor.x,actor.y+1.6,actor.z,actor.vx??0,actor.vy??0,actor.vz??0,64,PARTICLE_KIND.PLASMA)
+          if(ev.type==='kill'){
+            const tgt=Number.isInteger(ev.target)?pose?.players?.[ev.target]:null
+            const kx=Number.isFinite(ev.x)?ev.x:(tgt?.x??actor.x)
+            const ky=Number.isFinite(ev.y)?ev.y:(tgt?(tgt.y+1.6):(actor.y+1.4))
+            const kz=Number.isFinite(ev.z)?ev.z:(tgt?.z??actor.z)
+            emitKillComputeBurst(computeFx,kx,ky,kz)
+          }else if(ev.type==='hit'){
+            const hx=ev.x??actor.x,hy=ev.y??actor.y+1.2,hz=ev.z??actor.z
+            computeFx.spawnBurst(hx,hy,hz,0,4,0,22,PARTICLE_KIND.EMBER)
+            computeFx.spawnBurst(hx,hy,hz,0,6.5,0,14,PARTICLE_KIND.SPARK)
+          }else if(ev.type==='burst')computeFx.spawnBurst(actor.x,actor.y+1.6,actor.z,actor.vx??0,actor.vy??0,actor.vz??0,64,PARTICLE_KIND.PLASMA)
           else if(ev.type==='dash')computeFx.spawnBurst(actor.x,actor.y+0.8,actor.z,-(actor.vx??0)*0.3,1,-(actor.vz??0)*0.3,18,PARTICLE_KIND.SPARK)
         }
       }
@@ -956,6 +997,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get drsMaxTargetHz(){return drs.maxTargetHz},setMaxTargetHz(hz){return drs.setMaxTargetHz(hz)},
     get cockpit(){return flight.cockpit},toggle:flight.toggle,
+    get view(){return flight.view},get side(){return flight.side},
+    get aim(){return flight.aim},get aimYaw(){return flight.aimYaw},get aimPitch(){return flight.aimPitch},
     get showcasing(){return flight.showcasing},
     get scope(){return flight.scope},stepScopeZoom:flight.stepScopeZoom,setScopeZoom:flight.setScopeZoom,cycleScopeZoom:flight.cycleScopeZoom,
     get console(){return cockpitConsole},toggleConsole(){cockpitConsole=!cockpitConsole;return cockpitConsole},

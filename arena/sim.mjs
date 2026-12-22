@@ -107,8 +107,9 @@ function deploy(p, zone, now = 0) {
   Object.assign(p, {
     x: lanes[p.id % 5] * side, y: 0, z: 53 * side, vx: 0, vy: 0, vz: 0,
     yaw: p.team ? Math.PI : 0, pitch: 0, hp: p.maxHp, boost: 100,
-    ammo: 12, weapon: 5, target: -1, respawn: 0, shield: 0, invuln: 2, dashing: false,
+    ammo: 6, maxAmmo: 6, weapon: 5, target: -1, respawn: 0, shield: 0, invuln: 2, dashing: false,
     passiveShield: p.passiveShield !== false, dragoonMode: p.dragoonMode ?? 0,
+    dragoonSwarmLeft: 0, dragoonSwarmCd: 0, dragoonSwarmCdMax: 10,
     mobilityMode: 0, overdrive: 0, ultWindup: 0, ultWavesLeft: 0,
     boostOverheat: 0, boostOverheated: false,
     weaponOverheat: 0, weaponOverheated: false,

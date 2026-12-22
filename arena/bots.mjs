@@ -178,7 +178,8 @@ function trigger(t, p, brain, linedUp, d) {
   if (p.skill <= 0 && p.role === 0 && d < 53) return 3
   if (d < (p.role === 1 ? 7.5 : 5.4)) return 1
   // Leave a window to peek between bursts, even with a full magazine.
-  return p.ammo >= 1 && Math.sin(t * 3.3 + brain.phase) < 0.48 ? 2 : 0
+  const rifleAmmo = Array.isArray(p.weaponAmmo) ? (p.weaponAmmo[2] ?? 0) : p.ammo
+  return rifleAmmo >= 1 && Math.sin(t * 3.3 + brain.phase) < 0.48 ? 2 : 0
 }
 
 export function botInput(state, p, dt) {

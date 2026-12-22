@@ -93,6 +93,12 @@ export function gestures(studio=true){
       }
       return
     }
+    if(e.type==='kill'){
+      if(!reduced&&e.id===p.id&&e.target!==p.id){
+        stop=Math.max(stop,.055)
+      }
+      return
+    }
     if(e.id!==p.id)return
     if(e.type==='spawn'){reset();spawn=0;return}
     if(e.type==='guard'){
@@ -120,10 +126,10 @@ export function gestures(studio=true){
     if(spawn>=0){
       if(p.dashing||(spawn+=dt)>.84)spawn=-1
     }
-    if(!key)return
-    if(p.stow||(!launched&&p.guard)){key=null;return}
     const delay=Math.min(dt,stop)
     stop-=delay
+    if(!key)return
+    if(p.stow||(!launched&&p.guard)){key=null;return}
     age+=dt-delay
     if(!launched){
       // A delayed server frame must not produce a false discharge.

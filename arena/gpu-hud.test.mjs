@@ -239,14 +239,18 @@ test('gpu-hud batches instanced quads, skips clean texture uploads, and composit
     assert.ok(Math.abs(gpuHud.quadBuffers.color[4] - 1) < 1e-6)
     assert.ok(Math.abs(gpuHud.quadBuffers.color[7] - 0.9) < 1e-6)
 
-    // Resize updates backing dimensions (DPR capped to 1.5x) and marks dirty
+    // Resize updates backing dimensions (desktop WebGPU DPR cap bumped to 2.0x; compact/mobile stays <= 1.5x) and marks dirty
     gpuHud.resize(1920, 1080, 2)
     assert.equal(gpuHud.width, 1920)
     assert.equal(gpuHud.height, 1080)
-    assert.equal(gpuHud.dpr, 1.5)
+    assert.equal(gpuHud.dpr, 2)
     assert.equal(gpuHud.isDirty, true)
-    assert.equal(gpuHud.getStats().pixelWidth, 2880)
-    assert.equal(gpuHud.getStats().pixelHeight, 1620)
+    assert.equal(gpuHud.getStats().pixelWidth, 3840)
+    assert.equal(gpuHud.getStats().pixelHeight, 2160)
+
+    const mobileGpuHud = createGpuHud(renderer, { width: 844, height: 390, dpr: 3, touch: true })
+    assert.equal(mobileGpuHud.dpr, 1.5, 'mobile/touch GPU HUD must remain capped <= 1.5x')
+    mobileGpuHud.dispose()
 
     // Verify lensTSL setHudOverlay + gpuHud getter hooks without touching pipeline graph
     const optics = lensTSL(renderer)
@@ -317,18 +321,18 @@ test('gpu-hud degrades gracefully on WebGL2 / Worker headless without DOM or TSL
 })
 
 test('HUD Canvas labels localize cleanly for zh-HK and ja (hints, guard detail, compact dragoon badge)', () => {
-  // 1. hints() in zh-HK and ja
-  for (const [lang, expectedShield, expectedLock] of [
-    ['en', 'Shield', 'Lock'],
-    ['zh-HK', '光束盾', '鎖定'],
-    ['ja', 'シールド', 'ロック']
+  // 1. hints() in zh-HK and ja (v1.30 RMB Soft Aim / G Passive Shield)
+  for (const [lang, expectedShield, expectedAim] of [
+    ['en', 'Shield', 'Soft Aim'],
+    ['zh-HK', '被動盾', '輔助自瞄'],
+    ['ja', 'シールド', '補助エイム']
   ]) {
     const cap = makeCapturingCtx()
     hints(cap.ctx, 1280, 720, 24, 620, 10, 1, false, lang, { hints: true, weapon: 2, online: true }, false)
     assert.ok(cap.texts.includes(expectedShield), `hints(${lang}) missing ${expectedShield}, got ${cap.texts.join(', ')}`)
     const capEarly = makeCapturingCtx()
     hints(capEarly.ctx, 1280, 720, 24, 620, 1, 1, false, lang, { hints: true, weapon: 2, online: true }, false)
-    assert.ok(capEarly.texts.includes(expectedLock), `hints early(${lang}) missing ${expectedLock}, got ${capEarly.texts.join(', ')}`)
+    assert.ok(capEarly.texts.includes(expectedAim), `hints early(${lang}) missing ${expectedAim}, got ${capEarly.texts.join(', ')}`)
   }
 
   // 2. selection() active guard detail in en, zh-HK, ja, ko, th
@@ -340,13 +344,19 @@ test('HUD Canvas labels localize cleanly for zh-HK and ja (hints, guard detail, 
   assert.equal(selection(me, opts, 'ko').detail, '좌 방어')
   assert.equal(selection(me, opts, 'th').detail, 'ซ้าย ป้องกัน')
 
-  // 3. drawDragoonModeBadge compact mode in zh-HK and ja
+  // 3. drawDragoonModeBadge compact & live deployment states
   const capHk = makeCapturingCtx()
   drawDragoonModeBadge(capHk.ctx, 100, 100, 0, 'zh-HK', true, true)
-  assert.ok(capHk.texts.includes('護衛'), `expected 護衛, got ${capHk.texts.join(', ')}`)
-  const capJa = makeCapturingCtx()
-  drawDragoonModeBadge(capJa.ctx, 100, 100, 1, 'ja', true, true)
-  assert.ok(capJa.texts.includes('包囲 8×'), `expected 包囲 8×, got ${capJa.texts.join(', ')}`)
+  assert.ok(capHk.texts.includes('空中 4+4'), `expected 空中 4+4, got ${capHk.texts.join(', ')}`)
+  const capEn = makeCapturingCtx()
+  drawDragoonModeBadge(capEn.ctx, 100, 100, 1, 'en', true, false)
+  assert.ok(capEn.texts.includes('SWARM 4+4'), `expected SWARM 4+4, got ${capEn.texts.join(', ')}`)
+  const capDep = makeCapturingCtx()
+  drawDragoonModeBadge(capDep.ctx, 100, 100, 1, 'en', true, false, { swarmLeft: 4.8 })
+  assert.ok(capDep.texts.includes('DEPLOYED 4.8s'), `expected DEPLOYED 4.8s, got ${capDep.texts.join(', ')}`)
+  const capCd = makeCapturingCtx()
+  drawDragoonModeBadge(capCd.ctx, 100, 100, 1, 'en', true, false, { swarmCd: 3.2 })
+  assert.ok(capCd.texts.includes('RECALL CD 3.2s'), `expected RECALL CD 3.2s, got ${capCd.texts.join(', ')}`)
 })
 
 test('hud() accepts external gpuHud surface with zero DOM globals and exposes getGlassRegions/getCanvas', () => {

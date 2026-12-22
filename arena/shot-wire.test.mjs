@@ -97,7 +97,7 @@ for (const modern of [true,false]) test('quick online tap through queued control
   assert.equal(frame.last.shotMs,modern ? 320 : null)
   assert.equal(frame.events.length,0)
   assert.equal(frame.fx[0].confirmation,true)
-  assert.equal(frame.last.players[0].ammo,10)
+  assert.equal(frame.last.players[0].ammo,5)
   assert.equal(sample().events.length,0)
   socket.bufferedAmount = 9000
   assert.equal(send({fire:true,weapon:2}),undefined)
@@ -122,7 +122,7 @@ test('a committed heavy cannon tap uses one prime and the real release, even aft
   assert.equal(fire.events[0].fireSeq,1)
   assert.equal(fire.events[0].type,'shot')
   assert.equal(fire.events[0].preview,undefined)
-  assert.equal(fire.last.players[0].ammo,8)
+  assert.equal(fire.last.players[0].ammo,2)
   assert.equal(advance(1,654).last.players[0].weapon,10)
 })
 

@@ -14,16 +14,23 @@ export const PROJECTILE_SPEEDS = Object.freeze({
 
 export const DRAGOON_COUNT = 8
 export const DRAGOON_POD_HP = 28
+export const DRAGOON_PHASE_LAUNCH = 0
+export const DRAGOON_PHASE_ORBIT = 1
+export const DRAGOON_PHASE_RECALL = 2
+export const DRAGOON_SWARM_LAUNCH_SEC = 0.50
 export const DRAGOON_SWARM_DURATION = 5.5
-export const DRAGOON_SWARM_RADIUS = 3.8
+export const DRAGOON_SWARM_RECALL_SEC = 0.55
+export const DRAGOON_SWARM_ACTIVE_SEC = 6.0
+export const DRAGOON_SWARM_CD_SEC = 10.0
+export const DRAGOON_SWARM_RADIUS = 4.4
 export const DRAGOON_SWARM_POKE_INTERVAL = 0.9
 export const DRAGOON_SWARM_POKE_DAMAGE = 9
 export const DRAGOON_SWARM_MAX_CYCLE_DAMAGE = 180
 export const DRAGOON_FOLLOW_DURATION = 0.55
 export const DRAGOON_POD_HIT_RADIUS = 0.95
-export const DRAGOON_SABER_HIT_RADIUS = 4.8
+export const DRAGOON_SABER_HIT_RADIUS = 5.2
 
-const PILOT_HIT_RADIUS = 1.55
+export const PILOT_HIT_RADIUS = 1.55
 const AIM_ASSIST_HIT_RADIUS = 1.95
 const TURN_RATE_HOMING = 3.6
 const PROJ_SYM = Symbol('combat2Projectiles')
@@ -69,6 +76,17 @@ export function clearOwnerEntities(state, ownerId) {
   syncPublicArrays(state)
 }
 
+export function countOwnerSwarmPods(state, ownerId) {
+  const pods = state?.[POD_SYM]
+  if (!pods?.length) return 0
+  let n = 0
+  for (let i = 0; i < pods.length; i++) {
+    const pod = pods[i]
+    if (pod.owner === ownerId && pod.mode === 1 && pod.hp > 0) n++
+  }
+  return n
+}
+
 const _prev = { x: 0, y: 0, z: 0 }
 const _end = { x: 0, y: 0, z: 0 }
 const _podHitEnd = { x: 0, y: 0, z: 0 }
@@ -77,6 +95,7 @@ const _podOrigin = { x: 0, y: 0, z: 0 }
 const _tc = { x: 0, y: 0, z: 0 }
 const _qc = { x: 0, y: 0, z: 0 }
 const _near = { x: 0, y: 0, z: 0 }
+const _dock = { x: 0, y: 0, z: 0 }
 let _segT = 0
 
 function centerInto(out, p) {
@@ -160,12 +179,13 @@ export function spawnProjectile(state, p, weapon, dir, opts = {}) {
   return proj
 }
 
+// Mode 0 (Ready Above): 4+4 compact overhead stacked arc above/behind owner's shoulders.
 function followOffset(owner, index) {
   const side = index < 4 ? -1 : 1
   const slot = index % 4
-  const lateral = side * (2.2 + slot * 0.95)
-  const up = 1.6 + (slot % 2) * 1.1 + (slot >= 2 ? 0.85 : 0)
-  const back = 0.6 + slot * 0.45
+  const lateral = side * (0.68 + slot * 0.28)
+  const up = 2.05 + (3 - slot) * 0.34
+  const back = 0.35 + slot * 0.14
   const sin = Math.sin(owner.yaw || 0)
   const cos = Math.cos(owner.yaw || 0)
   // Forward = (sin, 0, -cos), Right = (cos, 0, sin)
@@ -176,29 +196,51 @@ function followOffset(owner, index) {
   }
 }
 
-export function spawnDragoonFollow(state, p, targets, spec) {
+// Mode 1 (Swarm Ready): 4+4 wide horizontal flanking spread left & right of owner's wings.
+function swarmWingOffsetInto(out, owner, index) {
+  const side = index < 4 ? -1 : 1
+  const slot = index % 4
+  const lateral = side * (1.72 + slot * 0.52)
+  const up = 1.15 + (3 - slot) * 0.14
+  const forward = 0.55 + slot * 0.14
+  const sin = Math.sin(owner.yaw || 0)
+  const cos = Math.cos(owner.yaw || 0)
+  out.x = owner.x + cos * lateral + sin * forward
+  out.y = owner.y + up
+  out.z = owner.z + sin * lateral - cos * forward
+  return out
+}
+
+export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
   ensureCombat2Containers(state)
   const pods = state[POD_SYM].filter(pod => !(pod.owner === p.id && pod.mode === 0))
   const list = Array.isArray(targets) ? targets : []
   const now = state.time
   const ownerOrigin = center(p)
+  const aimYaw = fireAim?.yaw ?? p.yaw ?? 0
+  const aimPitch = fireAim?.pitch ?? p.pitch ?? 0
   const beamsPerTarget = list.length ? list.map((_, i) => Math.floor((DRAGOON_COUNT + list.length - 1 - i) / list.length)) : []
   let assigned = 0
   let targetIdx = 0
   let remainForTarget = beamsPerTarget[0] ?? 0
   let fallbackAim = null
   if (!list.length) {
-    const aimEnd = {
-      x: ownerOrigin.x + Math.sin(p.yaw || 0) * Math.cos(p.pitch || 0) * spec.range,
-      y: ownerOrigin.y + Math.sin(p.pitch || 0) * spec.range,
-      z: ownerOrigin.z - Math.cos(p.yaw || 0) * Math.cos(p.pitch || 0) * spec.range
+    if (fireAim && Number.isFinite(fireAim.x) && Number.isFinite(fireAim.y) && Number.isFinite(fireAim.z)) {
+      fallbackAim = { x: fireAim.x, y: fireAim.y, z: fireAim.z }
+    } else {
+      const cp = Math.cos(aimPitch)
+      const aimEnd = {
+        x: ownerOrigin.x + Math.sin(aimYaw) * cp * spec.range,
+        y: ownerOrigin.y + Math.sin(aimPitch) * spec.range,
+        z: ownerOrigin.z - Math.cos(aimYaw) * cp * spec.range
+      }
+      const hitFrac = obstruction(ownerOrigin, aimEnd, 0, state.damageChunks, state.airspace)
+      fallbackAim = hitFrac < 1 ? {
+        x: ownerOrigin.x + (aimEnd.x - ownerOrigin.x) * hitFrac,
+        y: ownerOrigin.y + (aimEnd.y - ownerOrigin.y) * hitFrac,
+        z: ownerOrigin.z + (aimEnd.z - ownerOrigin.z) * hitFrac
+      } : aimEnd
     }
-    const hitFrac = obstruction(ownerOrigin, aimEnd, 0, state.damageChunks, state.airspace)
-    fallbackAim = hitFrac < 1 ? {
-      x: ownerOrigin.x + (aimEnd.x - ownerOrigin.x) * hitFrac,
-      y: ownerOrigin.y + (aimEnd.y - ownerOrigin.y) * hitFrac,
-      z: ownerOrigin.z + (aimEnd.z - ownerOrigin.z) * hitFrac
-    } : aimEnd
   }
   for (let i = 0; i < DRAGOON_COUNT; i++) {
     let q = null
@@ -219,12 +261,19 @@ export function spawnDragoonFollow(state, p, targets, spec) {
       targetDeaths: q?.deaths ?? 0,
       index: i,
       mode: 0,
+      phase: DRAGOON_PHASE_ORBIT,
       x: pos.x,
       y: pos.y,
       z: pos.z,
       px: pos.x,
       py: pos.y,
       pz: pos.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: aimYaw,
+      pitch: aimPitch,
+      age: 0,
       hp: DRAGOON_POD_HP,
       maxHp: DRAGOON_POD_HP,
       createdAt: now,
@@ -251,15 +300,13 @@ export function spawnDragoonSwarm(state, p, target) {
   // Clear only prior active swarm pods from this owner so all 8 deploy cleanly.
   const pods = state[POD_SYM].filter(pod => !(pod.owner === p.id && pod.mode === 1))
   const now = state.time
-  const tCenter = center(target)
   const ownerOrigin = center(p)
   const cycleToken = nextEntityId(state)
   const cycleTracker = { dealt: 0 }
+  const totalLife = DRAGOON_SWARM_LAUNCH_SEC + DRAGOON_SWARM_DURATION + DRAGOON_SWARM_RECALL_SEC + 0.6
   for (let i = 0; i < DRAGOON_COUNT; i++) {
     const angle = (i / DRAGOON_COUNT) * Math.PI * 2
-    const x = tCenter.x + Math.cos(angle) * DRAGOON_SWARM_RADIUS
-    const y = tCenter.y + Math.sin(angle * 2) * 1.1
-    const z = tCenter.z + Math.sin(angle) * DRAGOON_SWARM_RADIUS
+    const start = swarmWingOffsetInto({ x: 0, y: 0, z: 0 }, p, i)
     const pod = attachHiddenPodMeta({
       id: nextEntityId(state),
       owner: p.id,
@@ -268,19 +315,33 @@ export function spawnDragoonSwarm(state, p, target) {
       targetDeaths: target.deaths ?? 0,
       index: i,
       mode: 1,
+      phase: DRAGOON_PHASE_LAUNCH,
+      phaseAge: 0,
+      phaseDur: DRAGOON_SWARM_LAUNCH_SEC,
+      startX: start.x,
+      startY: start.y,
+      startZ: start.z,
+      arcSide: i < 4 ? -1 : 1,
+      arcLift: 2.0 + (i % 4) * 0.65,
       cycleToken,
-      x,
-      y,
-      z,
-      px: x,
-      py: y,
-      pz: z,
+      x: start.x,
+      y: start.y,
+      z: start.z,
+      px: start.x,
+      py: start.y,
+      pz: start.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: p.yaw || 0,
+      pitch: p.pitch || 0,
+      age: 0,
       hp: DRAGOON_POD_HP,
       maxHp: DRAGOON_POD_HP,
       createdAt: now,
-      expiresAt: now + DRAGOON_SWARM_DURATION,
-      // Stagger initial pokes evenly across the 8 pods (~0.9s cadence per pod).
-      nextFireAt: now + 0.25 + (i / DRAGOON_COUNT) * DRAGOON_SWARM_POKE_INTERVAL,
+      expiresAt: now + totalLife,
+      // Stagger initial pokes evenly once pods arrive in orbit (~0.9s cadence per pod).
+      nextFireAt: now + DRAGOON_SWARM_LAUNCH_SEC + 0.12 + (i / DRAGOON_COUNT) * DRAGOON_SWARM_POKE_INTERVAL,
       angle,
       orbitSpeed: 2.35 + (i % 2) * 0.25,
       elevPhase: i * 0.785
@@ -542,6 +603,7 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
 
     if (pod.mode === 0) {
       // Mode 1: Follow Fire formation near owner.
+      pod.age = (pod.age || 0) + dt
       const desired = followOffset(owner, pod.index)
       pod.px = pod.x; pod.py = pod.y; pod.pz = pod.z
       pod.x = desired.x; pod.y = desired.y; pod.z = desired.z
@@ -566,16 +628,98 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
       continue
     }
 
-    // Mode 2: Lock-On Swarm ("蒼蠅模式") — orbit target at ~3.8u radius for 5.5s.
-    const target = players[pod.target]
-    if (!target || target !== pod.targetObj || target.deaths !== pod.targetDeaths || target.vacant || target.hp <= 0) continue
+    // Mode 2: Real 3-phase Swarm Lifecycle:
+    //   Phase 0 (LAUNCH_TRANSIT, 0.50s): streak outward from owner's wings to orbital slots around target
+    //   Phase 1 (ORBIT_ATTACK,   5.50s): vivid 3D surround ring (radius 4.4u) firing autonomous beams
+    //   Phase 2 (RECALL_TRANSIT, 0.55s): physically fly back across the sky to owner's wings before docking
+    pod.age = (pod.age || 0) + dt
+    pod.phaseAge = (pod.phaseAge || 0) + dt
+    const invDt = dt > 1e-5 ? 1 / dt : 60
+    const target = pod.target >= 0 ? players[pod.target] : null
+    const targetAlive = Boolean(
+      target && target === pod.targetObj && target.deaths === pod.targetDeaths && !target.vacant && target.hp > 0
+    )
+
+    // Phase 0: LAUNCH_TRANSIT
+    if (pod.phase === DRAGOON_PHASE_LAUNCH) {
+      if (!targetAlive) {
+        pod.phase = DRAGOON_PHASE_RECALL
+        pod.phaseAge = 0
+        pod.phaseDur = DRAGOON_SWARM_RECALL_SEC
+        pod.startX = pod.x; pod.startY = pod.y; pod.startZ = pod.z
+        pods[w++] = pod
+        continue
+      }
+      const tc = centerInto(_tc, target)
+      const u = Math.min(1, pod.phaseAge / Math.max(1e-4, pod.phaseDur || DRAGOON_SWARM_LAUNCH_SEC))
+      const ease = 1 - Math.pow(1 - u, 2.2)
+      const bow = Math.sin(u * Math.PI)
+      const destX = tc.x + Math.cos(pod.angle) * DRAGOON_SWARM_RADIUS
+      const destY = tc.y + Math.sin(pod.angle * 1.7 + pod.elevPhase) * 1.3
+      const destZ = tc.z + Math.sin(pod.angle) * DRAGOON_SWARM_RADIUS
+      const flx = destX - pod.startX
+      const flz = destZ - pod.startZ
+      const fLen = Math.hypot(flx, flz) || 1
+      const perpX = (-flz / fLen) * (pod.arcSide || 1)
+      const perpZ = (flx / fLen) * (pod.arcSide || 1)
+      const bowSpread = Math.min(6.0, 2.2 + fLen * 0.10) * (0.75 + (pod.index % 4) * 0.14)
+      const nx = pod.startX + (destX - pod.startX) * ease + perpX * bowSpread * bow
+      const ny = pod.startY + (destY - pod.startY) * ease + (pod.arcLift || 2.4) * bow
+      const nz = pod.startZ + (destZ - pod.startZ) * ease + perpZ * bowSpread * bow
+      pod.px = pod.x; pod.py = pod.y; pod.pz = pod.z
+      pod.vx = (nx - pod.x) * invDt
+      pod.vy = (ny - pod.y) * invDt
+      pod.vz = (nz - pod.z) * invDt
+      pod.yaw = Math.atan2(pod.vx, -pod.vz)
+      pod.pitch = Math.atan2(pod.vy, Math.max(1e-4, Math.hypot(pod.vx, pod.vz)))
+      pod.x = nx; pod.y = ny; pod.z = nz
+      if (u >= 1 - 1e-6) {
+        pod.phase = DRAGOON_PHASE_ORBIT
+        pod.phaseAge = 0
+        pod.phaseDur = DRAGOON_SWARM_DURATION
+        pod.nextFireAt = Math.min(pod.nextFireAt, now + 0.12 + (pod.index / DRAGOON_COUNT) * DRAGOON_SWARM_POKE_INTERVAL)
+      }
+      pods[w++] = pod
+      continue
+    }
+
+    // Phase 2: RECALL_TRANSIT (fly back to owner's wings before docking)
+    if (pod.phase === DRAGOON_PHASE_RECALL) {
+      const u = Math.min(1, pod.phaseAge / Math.max(1e-4, pod.phaseDur || DRAGOON_SWARM_RECALL_SEC))
+      if (u >= 1 - 1e-6) continue // Docked cleanly back into owner's wings!
+      const ease = u * u * (3 - 2 * u)
+      const bow = Math.sin(u * Math.PI)
+      const dock = swarmWingOffsetInto(_dock, owner, pod.index)
+      const nx = pod.startX + (dock.x - pod.startX) * ease
+      const ny = pod.startY + (dock.y - pod.startY) * ease + 1.8 * bow
+      const nz = pod.startZ + (dock.z - pod.startZ) * ease
+      pod.px = pod.x; pod.py = pod.y; pod.pz = pod.z
+      pod.vx = (nx - pod.x) * invDt
+      pod.vy = (ny - pod.y) * invDt
+      pod.vz = (nz - pod.z) * invDt
+      pod.yaw = Math.atan2(pod.vx, -pod.vz)
+      pod.pitch = Math.atan2(pod.vy, Math.max(1e-4, Math.hypot(pod.vx, pod.vz)))
+      pod.x = nx; pod.y = ny; pod.z = nz
+      pods[w++] = pod
+      continue
+    }
+
+    // Phase 1: ORBIT_ATTACK — surround target at 4.4u radius for 5.5s, then enter RECALL_TRANSIT.
+    if (!targetAlive || pod.phaseAge >= (pod.phaseDur || DRAGOON_SWARM_DURATION) - 1e-8) {
+      pod.phase = DRAGOON_PHASE_RECALL
+      pod.phaseAge = 0
+      pod.phaseDur = DRAGOON_SWARM_RECALL_SEC
+      pod.startX = pod.x; pod.startY = pod.y; pod.startZ = pod.z
+      pods[w++] = pod
+      continue
+    }
 
     const tc = centerInto(_tc, target)
     _prev.x = pod.x; _prev.y = pod.y; _prev.z = pod.z
     pod.px = _prev.x; pod.py = _prev.y; pod.pz = _prev.z
     pod.angle += pod.orbitSpeed * dt
     const nx = tc.x + Math.cos(pod.angle) * DRAGOON_SWARM_RADIUS
-    const ny = tc.y + Math.sin(pod.angle * 1.7 + pod.elevPhase) * 1.15
+    const ny = tc.y + Math.sin(pod.angle * 1.7 + pod.elevPhase) * 1.3
     const nz = tc.z + Math.sin(pod.angle) * DRAGOON_SWARM_RADIUS
     _end.x = nx; _end.y = ny; _end.z = nz
 
@@ -601,7 +745,12 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
       continue
     }
 
+    pod.vx = (nx - _prev.x) * invDt
+    pod.vy = (ny - _prev.y) * invDt
+    pod.vz = (nz - _prev.z) * invDt
     pod.x = nx; pod.y = ny; pod.z = nz
+    pod.yaw = Math.atan2(tc.x - nx, -(tc.z - nz))
+    pod.pitch = Math.atan2(tc.y - ny, Math.max(1e-4, Math.hypot(tc.x - nx, tc.z - nz)))
 
     // Low non-fatal chip pokes (~9 dmg/hit every ~0.9s, capped per cycle & non-lethal).
     if (now >= pod.nextFireAt - 1e-8) {

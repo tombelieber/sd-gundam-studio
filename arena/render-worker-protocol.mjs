@@ -23,7 +23,7 @@ export const MSG = Object.freeze({
 
 // Frame header Float32 layout (28 floats = 112 bytes).
 export const FRAME_HEADER_FLOATS = 28
-export const PLAYER_STRIDE = 24
+export const PLAYER_STRIDE = 44
 
 export const FRAME_FLAG = Object.freeze({
   MENU: 1 << 0,
@@ -54,6 +54,7 @@ export const INPUT_FLAG = Object.freeze({
   SCOPE: 1 << 9,
   DRAGOON_MODE: 1 << 10,
   MOBILITY_MODE: 1 << 11,
+  TWIN_SALVO_MODE: 1 << 12,
 })
 
 export const PLAYER_FLAG = Object.freeze({
@@ -77,8 +78,8 @@ export const PLAYER_FLAG = Object.freeze({
   ACE: 1 << 22,
 })
 
-// Telemetry Float32 layout (92 floats = 368 bytes).
-export const TELEMETRY_FLOATS = 92
+// Telemetry Float32 layout (96 floats = 384 bytes).
+export const TELEMETRY_FLOATS = 96
 // Look delta Float32 layout (4 floats = 16 bytes).
 export const LOOK_DELTA_FLOATS = 4
 
@@ -153,6 +154,7 @@ function packInputFlags(inp) {
   if (inp.scope) f |= INPUT_FLAG.SCOPE
   if (inp.dragoonMode) f |= INPUT_FLAG.DRAGOON_MODE
   if (inp.mobilityMode) f |= INPUT_FLAG.MOBILITY_MODE
+  if (inp.twinSalvoMode) f |= INPUT_FLAG.TWIN_SALVO_MODE
   return f
 }
 
@@ -170,6 +172,7 @@ function unpackInputFlags(bits, guardVal, out) {
   out.scope = (b & INPUT_FLAG.SCOPE) !== 0
   out.dragoonMode = (b & INPUT_FLAG.DRAGOON_MODE) !== 0 ? 1 : 0
   out.mobilityMode = (b & INPUT_FLAG.MOBILITY_MODE) !== 0 ? 1 : 0
+  out.twinSalvoMode = (b & INPUT_FLAG.TWIN_SALVO_MODE) !== 0 ? 1 : 0
 }
 
 /**
@@ -274,6 +277,26 @@ export function packFrameSnapshot({
       buf[off + 21] = 0
       buf[off + 22] = 0
       buf[off + 23] = 0
+      buf[off + 24] = 12
+      buf[off + 25] = 6
+      buf[off + 26] = 8
+      buf[off + 27] = 6
+      buf[off + 28] = 3
+      buf[off + 29] = 0
+      buf[off + 30] = 0
+      buf[off + 31] = 0
+      buf[off + 32] = 0
+      buf[off + 33] = 0
+      buf[off + 34] = 0
+      buf[off + 35] = 0
+      buf[off + 36] = 0
+      buf[off + 37] = 0
+      buf[off + 38] = 0
+      buf[off + 39] = 0
+      buf[off + 40] = 0
+      buf[off + 41] = 0
+      buf[off + 42] = 10
+      buf[off + 43] = 12
     } else {
       buf[off] = p.id ?? i
       buf[off + 1] = p.team ?? 0
@@ -299,6 +322,29 @@ export function packFrameSnapshot({
       buf[off + 21] = p.skill ?? 0
       buf[off + 22] = p.overdrive ?? 0
       buf[off + 23] = p.respawn ?? 0
+      const wa = p.weaponAmmo
+      const wc = p.weaponCd
+      const wr = p.weaponReloadFrac
+      buf[off + 24] = wa ? (wa[2] ?? 12) : 12
+      buf[off + 25] = wa ? (wa[5] ?? 6) : 6
+      buf[off + 26] = wa ? (wa[6] ?? 8) : 8
+      buf[off + 27] = wa ? (wa[7] ?? 6) : 6
+      buf[off + 28] = wa ? (wa[8] ?? 3) : 3
+      buf[off + 29] = wc ? (wc[1] ?? 0) : 0
+      buf[off + 30] = wc ? (wc[2] ?? 0) : 0
+      buf[off + 31] = wc ? (wc[5] ?? 0) : 0
+      buf[off + 32] = wc ? (wc[6] ?? 0) : 0
+      buf[off + 33] = wc ? (wc[7] ?? 0) : 0
+      buf[off + 34] = wc ? (wc[8] ?? 0) : 0
+      buf[off + 35] = wr ? (wr[2] ?? 0) : 0
+      buf[off + 36] = wr ? (wr[5] ?? 0) : 0
+      buf[off + 37] = wr ? (wr[6] ?? 0) : 0
+      buf[off + 38] = wr ? (wr[7] ?? 0) : 0
+      buf[off + 39] = wr ? (wr[8] ?? 0) : 0
+      buf[off + 40] = p.dragoonSwarmLeft ?? 0
+      buf[off + 41] = p.dragoonSwarmCd ?? 0
+      buf[off + 42] = p.dragoonSwarmCdMax ?? 10
+      buf[off + 43] = p.maxAmmo ?? 12
     }
     off += PLAYER_STRIDE
   }
@@ -314,7 +360,11 @@ function makeEmptyPlayer(idx) {
     invuln: 0, overdrive: 0, weapon: 0, passiveShield: 0, guard: 0, stow: false,
     mobilityMode: 0, dragoonMode: 0, bank: 0,
     shieldBroken: false, boostOverheated: false, weaponOverheated: false, ace: false,
-    boost: 100, shieldHp: 0, maxShieldHp: 0, ammo: 12, target: -1, skill: 0, respawn: 0,
+    boost: 100, shieldHp: 0, maxShieldHp: 0, ammo: 12, maxAmmo: 12, target: -1, skill: 0, respawn: 0,
+    weaponAmmo: [0, 0, 12, 0, 0, 6, 8, 6, 3, 12, 12],
+    weaponCd: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    weaponReloadFrac: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    dragoonSwarmLeft: 0, dragoonSwarmCd: 0, dragoonSwarmCdMax: 10,
     emote: null, emoteElapsed: 0, emoteUntil: 0, emoteExtra: null,
   }
 }
@@ -343,7 +393,7 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
       yaw: 0, pitch: 0, move: 0, strafe: 0, mx: 0, mz: 0, weapon: 0,
       boost: false, rise: false, dive: false, fire: false, lock: false,
       burst: false, special: false, guard: 0, bank: 0, scope: false,
-      dragoonMode: 0, mobilityMode: 0, stow: false, showcase: null,
+      dragoonMode: 0, mobilityMode: 0, twinSalvoMode: 0, stow: false, showcase: null,
     },
     showcase: { active: false, emote: null, orbitYaw: 0, orbitPitch: 0 },
     hasInput: false,
@@ -434,6 +484,29 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
     p.skill = buf[off + 21]
     p.overdrive = buf[off + 22]
     p.respawn = buf[off + 23]
+    const wa = p.weaponAmmo || (p.weaponAmmo = [0, 0, 12, 0, 0, 6, 8, 6, 3, 12, 12])
+    const wc = p.weaponCd || (p.weaponCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    const wr = p.weaponReloadFrac || (p.weaponReloadFrac = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    wa[2] = wa[9] = wa[10] = buf[off + 24]
+    wa[5] = buf[off + 25]
+    wa[6] = buf[off + 26]
+    wa[7] = buf[off + 27]
+    wa[8] = buf[off + 28]
+    wc[1] = buf[off + 29]
+    wc[2] = wc[9] = wc[10] = buf[off + 30]
+    wc[5] = buf[off + 31]
+    wc[6] = buf[off + 32]
+    wc[7] = buf[off + 33]
+    wc[8] = buf[off + 34]
+    wr[2] = wr[9] = wr[10] = buf[off + 35]
+    wr[5] = buf[off + 36]
+    wr[6] = buf[off + 37]
+    wr[7] = buf[off + 38]
+    wr[8] = buf[off + 39]
+    p.dragoonSwarmLeft = buf[off + 40]
+    p.dragoonSwarmCd = buf[off + 41]
+    p.dragoonSwarmCdMax = buf[off + 42]
+    p.maxAmmo = buf[off + 43]
     if (hasEmote && emotes) {
       const em = emotes[i]
       if (em) {
@@ -525,6 +598,10 @@ export function packTelemetry(src, out = null) {
   buf[89] = src.workerP95Ms ?? 0
   buf[90] = sc?.active ? 1 : 0
   buf[91] = sc?.fov ?? 54
+  buf[92] = src.view ?? 0
+  buf[93] = src.side ?? 1
+  buf[94] = src.aimYaw ?? 0
+  buf[95] = src.aimPitch ?? 0
   return buf
 }
 
@@ -602,6 +679,12 @@ export function unpackTelemetry(buffer, out) {
     out.workerP95Ms = buf[89]
     out.scopeActive = buf[90] > 0.5
     out.scopeFov = buf[91] || 54
+  }
+  if (buf.length >= 96) {
+    out.view = buf[92] | 0
+    out.side = buf[93] || 1
+    out.aimYaw = buf[94]
+    out.aimPitch = buf[95]
   }
   return out
 }

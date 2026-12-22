@@ -8,7 +8,8 @@ import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.
 import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
-import {computeSoftAutoAimStep} from './sim-aim.mjs'
+import {computeSoftAutoAimStep,pickAutoLockTarget} from './sim-aim.mjs'
+import {solveAimForInput} from './chase.mjs'
 import {prewarmStaticProps} from './static-props.mjs'
 import {prewarmDynamicDestructibles} from './dynamic-destructibles.mjs'
 import {prewarmRoadCraters} from './road-craters.mjs'
@@ -71,8 +72,10 @@ let instruments=hud(hudCanvas,mapZoom)
 let activeGpuHud=null
 let gpuHudActive=false
 let gpuHudDisabledByWatchdog=false
+let mainHudFrameCtx=null
 let iosLookChannel=null
 let lastMainWeather=null
+const aimScratch={x:0,y:0,z:0,yaw:0,pitch:0,distance:0,hitKind:'sky',targetId:-1}
 const bootStartMs=performance.now()
 let bootReadyMs=0
 let clientEnv=null
@@ -123,7 +126,9 @@ const serializeHudMeta=(d)=>({
   weapon:d.weapon??2,
   cover:d.cover||0,
   passiveShield:d.passiveShield||0,
+  autoLock:d.autoLock!==false,
   dragoonMode:d.dragoonMode??0,
+  twinSalvoMode:d.twinSalvoMode??0,
   mobilityMode:d.mobilityMode??0,
   reduced:Boolean(d.reduced),
   online:Boolean(d.online),
@@ -507,6 +512,18 @@ function toggleMapOverlay(){
   syncMapOverlay()
   if(!opened)controls.relock()
 }
+function solveLocalCrosshairAim(cur,me,inp){
+  if(!cur?.state||!me||!(me.hp>0))return null
+  const w=Math.max(1,innerWidth||1280),h=Math.max(1,innerHeight||720)
+  return solveAimForInput(me,inp,cur.state,{
+    cockpit:Boolean(game?.cockpit),
+    view:game?.view??0,
+    aspect:Math.max(.4,w/h),
+    scoped:Boolean(game?.scope?.open>.35),
+    scopeOpen:game?.scope?.open??0,
+    side:game?.side??1
+  },aimScratch)
+}
 const controls=input(view,{
   onIntent:(inp,eventAt)=>{
     if(!session||session.paused||session.finished)return
@@ -522,7 +539,13 @@ const controls=input(view,{
     }else if(session.localEmote&&(inp?.fire||inp?.guard>0)){
       cancelLocalEmote(session,false)
     }
-    if(session.link)transmit(session,outgoing,eventAt)
+    if(session.link){
+      if(!session.showcase?.active&&(outgoing?.fire||outgoing?.burst)){
+        const aim=solveLocalCrosshairAim(session,pilot(),outgoing)
+        if(aim)outgoing={...outgoing,yaw:aim.yaw,pitch:aim.pitch,aimYaw:aim.yaw,aimPitch:aim.pitch,aimX:aim.x,aimY:aim.y,aimZ:aim.z}
+      }
+      transmit(session,outgoing,eventAt)
+    }
   },
   onMenu(){
     if(scoreInteractive)return closeScoreboard(true)
@@ -949,16 +972,19 @@ function replayStep(dt){
     clean:Boolean(cur.replayClean),replay:true,freeCam:Boolean(camOverride?.freeCam)
   })
   if(gpuHudActive&&game.offscreenWorker)game.setHudMeta?.(serializeHudMeta(diagnostics))
+  if(activeGpuHud){
+    activeGpuHud.setActive(true)
+    mainHudFrameCtx={state:snap.state,me:snap.me,events:snap.events,dt:snap.simDt,diag:diagnostics}
+  }
   const weather=game.draw(snap.state,snap.me,snap.events,snap.input,snap.simDt,false,effectiveOpts,null,0,dt*1000,camOverride)
+  mainHudFrameCtx=null
   sound.update(snap.state,snap.events,snap.me,snap.simDt,game.clock,game.camera,weather,game.cockpit&&!camOverride?.freeCam)
   if(gpuHudActive&&game.offscreenWorker){
     setHudCanvasHidden(!mapZoom.open)
+  }else if(activeGpuHud){
+    setHudCanvasHidden(!mapZoom.open)
   }else{
     instruments.draw(snap.state,snap.me,game.camera,snap.events,snap.simDt,game.clock,lang(),weather,game.track,diagnostics)
-    if(activeGpuHud){
-      game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
-      setHudCanvasHidden(!mapZoom.open)
-    }
   }
   replayHud.update(snap,{mode:cur.replayCam.mode,smooth:cur.replayCam.smooth,fov:cur.replayCam.fov})
 }
@@ -1639,9 +1665,10 @@ function battle(dt,rawFrameMs=dt*1000){
     if(moved||turned)cur.actions=Math.min(10000,(cur.actions||0)+1)
   }
   let simInput=input,camInput=input
+  const preNowMs=performance.now()
+  const preMe=pilot()
   if(!cur.paused&&cur.showcase?.active){
-    const curMe=pilot()
-    if(!curMe?.hp||hasShowcaseCancelInput(input)){
+    if(!preMe?.hp||hasShowcaseCancelInput(input)){
       const {bodyYaw,bodyPitch}=cur.showcase
       cancelLocalEmote(cur,true)
       input.yaw=bodyYaw
@@ -1661,8 +1688,43 @@ function battle(dt,rawFrameMs=dt*1000){
   }else if(!cur.paused&&cur.localEmote&&(input.fire||input.guard>0)){
     cancelLocalEmote(cur,false)
   }
+  // SDGO-style Hold-RMB continuous WYSIWYG auto-aim BEFORE step() and BEFORE camInput (zero 1-frame lag).
+  // Explicitly excludes w5 Sniper Rifle (which keeps Hold-RMB = 2x-16x Scope).
+  if(!cur.paused&&!cur.showcase?.active&&input.lock&&controls.autoLock&&preMe?.hp>0&&
+      (!cur.state.flight||cur.state.pvp)&&(input.weapon??preMe.weapon)!==5&&!(game?.scope?.open>.15)&&!input.stow&&controls.nudge){
+    const lockId=pickAutoLockTarget(cur.state,preMe,input)
+    if(lockId>=0){
+      const q=cur.state.players[lockId]
+      if(q&&!q.vacant&&!q.distant&&q.team!==preMe.team&&q.hp>0&&!q.invuln&&(q.evadeUntil??0)<=cur.state.time){
+        const aimStep=computeSoftAutoAimStep({
+          me:preMe,target:q,yaw:input.yaw,pitch:input.pitch,dt,lastUserLook:controls.lastUserLook,nowMs:preNowMs
+        })
+        if(aimStep){
+          controls.nudge(aimStep.dyaw,aimStep.dpitch)
+          input.yaw=Math.atan2(Math.sin(input.yaw+aimStep.dyaw),Math.cos(input.yaw+aimStep.dyaw))
+          input.pitch=Math.max(-1.52,Math.min(1.52,input.pitch+aimStep.dpitch))
+          cur.lastYaw=input.yaw;cur.lastPitch=input.pitch
+        }
+      }
+    }
+  }
+  // Analytical 0ms 3P/1P true crosshair ray convergence (zero Worker round-trip lag).
+  let wireInput=simInput
+  if(!cur.paused&&!cur.showcase?.active&&preMe?.hp>0){
+    const aim=solveLocalCrosshairAim(cur,preMe,simInput)
+    if(aim){
+      simInput.aimYaw=aim.yaw
+      simInput.aimPitch=aim.pitch
+      simInput.aimX=aim.x
+      simInput.aimY=aim.y
+      simInput.aimZ=aim.z
+      if(cur.link&&(simInput.fire||simInput.burst)){
+        wireInput={...simInput,yaw:aim.yaw,pitch:aim.pitch}
+      }
+    }
+  }
   if(cur.link){
-    transmit(cur,simInput)
+    transmit(cur,wireInput)
     cur.state=cur.frames.sample(dt,simInput,cur.id)
   }else if(cur.mode!=='online'&&!cur.paused)step(cur.state,[simInput],dt)
   const {state}=cur,me=pilot()
@@ -1703,18 +1765,6 @@ function battle(dt,rawFrameMs=dt*1000){
     camInput={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
   }else if(me.shieldBroken&&controls.guardActive){
     controls.cancelGuard?.()
-  }
-  // Hold-RMB bounded soft auto-aim (non-sniper weapons only): smooth angular slew with
-  // lateral speed-falloff lag so fast-dashing rivals outrun tracking until they pause.
-  if(input.lock&&controls.autoLock&&!cur.paused&&!cur.showcase?.active&&me.hp>0&&(!state.flight||state.pvp)&&
-      me.weapon!==5&&me.target>=0&&me.lockState==='red'&&!(game.scope?.open>0.15)&&!me.stow&&controls.nudge){
-    const q=state.players[me.target]
-    if(q&&!q.vacant&&!q.distant&&q.team!==me.team&&q.hp>0&&!q.invuln&&(q.evadeUntil??0)<=state.time){
-      const aimStep=computeSoftAutoAimStep({
-        me,target:q,yaw:input.yaw,pitch:input.pitch,dt,lastUserLook:controls.lastUserLook,nowMs
-      })
-      if(aimStep)controls.nudge(aimStep.dyaw,aimStep.dpitch)
-    }
   }
   // Compute gentle close-proximity turn slowdown for mobile touch aim assist only.
   if(me.hp>0&&!state.flight&&controls.setTouchSlowdown){
@@ -1760,33 +1810,35 @@ function battle(dt,rawFrameMs=dt*1000){
   const view=cur.shots?.sample(state,events)
   setCombat2FrameFn?.(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
+  diagnostics.loss=loss
+  diagnostics.bank=controls.bank
+  diagnostics.weapon=controls.weapon
+  diagnostics.cover=controls.cover
+  diagnostics.passiveShield=controls.passiveShield
+  diagnostics.autoLock=controls.autoLock
+  diagnostics.dragoonMode=controls.dragoonMode
+  diagnostics.twinSalvoMode=controls.twinSalvoMode
+  diagnostics.mobilityMode=controls.mobilityMode
+  diagnostics.reduced=opts.reduced
+  diagnostics.online=!!cur.link
+  diagnostics.reconnecting=!!cur.reconnecting
+  diagnostics.room=roomMeta()
+  diagnostics.scoresOpen=displayScores
+  diagnostics.worldCap=cur.link?.worldInfo?.()?.hardCap??state.players.length
+  diagnostics.markers=opts.markers
+  diagnostics.hints=opts.hints
+  diagnostics.diagnostics=opts.diagnostics
+  diagnostics.hitches=profiler.hitches50
+  diagnostics.maxSpike=profiler.maxMs
   if(gpuHudActive&&game.offscreenWorker){
-    diagnostics.loss=loss
-    diagnostics.bank=controls.bank
-    diagnostics.weapon=controls.weapon
-    diagnostics.cover=controls.cover
-    diagnostics.passiveShield=controls.passiveShield
-    diagnostics.dragoonMode=controls.dragoonMode
-    diagnostics.mobilityMode=controls.mobilityMode
-    diagnostics.reduced=opts.reduced
-    diagnostics.online=!!cur.link
-    diagnostics.reconnecting=!!cur.reconnecting
-    diagnostics.room=roomMeta()
-    diagnostics.scoresOpen=displayScores
-    diagnostics.worldCap=cur.link?.worldInfo?.()?.hardCap??state.players.length
-    diagnostics.markers=opts.markers
-    diagnostics.hints=opts.hints
-    diagnostics.diagnostics=opts.diagnostics
-    diagnostics.hitches=profiler.hitches50
-    diagnostics.maxSpike=profiler.maxMs
     game.setHudMeta?.(serializeHudMeta(diagnostics))
   }
   if(activeGpuHud){
     activeGpuHud.setActive(true)
-    instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),lastMainWeather,game.track,diagnostics)
-    game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
+    mainHudFrameCtx={state,me,events,dt,diag:diagnostics}
   }
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
+  mainHudFrameCtx=null
   if(game.offscreenWorker)profiler.markPhase(3)
   if(!cur.paused){
     const workerP95=(game.offscreenWorker&&game.workerP95Ms>0)?game.workerP95Ms:0
@@ -1854,31 +1906,11 @@ function battle(dt,rawFrameMs=dt*1000){
     profiler.markPhase(4)
     return
   }
-  diagnostics.loss=loss
-  diagnostics.bank=controls.bank
-  diagnostics.weapon=controls.weapon
-  diagnostics.cover=controls.cover
-  diagnostics.passiveShield=controls.passiveShield
-  diagnostics.autoLock=controls.autoLock
-  diagnostics.dragoonMode=controls.dragoonMode
-  diagnostics.twinSalvoMode=controls.twinSalvoMode
-  diagnostics.mobilityMode=controls.mobilityMode
   diagnostics.cockpit=game.cockpit
   diagnostics.cockpitConsole=game.console
   diagnostics.scope=game.scope
-  diagnostics.reduced=opts.reduced
-  diagnostics.online=!!cur.link
-  diagnostics.reconnecting=!!cur.reconnecting
-  diagnostics.room=roomMeta()
   diagnostics.photo=game.photo
-  diagnostics.scoresOpen=displayScores
-  diagnostics.worldCap=cur.link?.worldInfo?.()?.hardCap??state.players.length
   diagnostics.quality=game.q
-  diagnostics.markers=opts.markers
-  diagnostics.hints=opts.hints
-  diagnostics.diagnostics=opts.diagnostics
-  diagnostics.hitches=profiler.hitches50
-  diagnostics.maxSpike=profiler.maxMs
   if(activeGpuHud){
     setHudCanvasHidden(!mapZoom.open)
   }else{
@@ -2142,6 +2174,18 @@ async function init(){
   const workerEligible=autoFitProfile.useWorker&&await canUseRenderWorker(view,{lowGpu:effLowGpu,coarseMobile,useWorker:autoFitProfile.useWorker,search:location.search,paths,skipAdapterProbe:hasWebGPU})
   const progressFn=p=>{if(bar)bar.value=p*100}
   const stageFn=stage=>{bootStage=stage}
+  const onMainBeforeOptics=(cam,weather,clk)=>{
+    if(!activeGpuHud||!mainHudFrameCtx||!game)return
+    const {state,me,events,dt,diag}=mainHudFrameCtx
+    diag.cockpit=game.cockpit
+    diag.cockpitConsole=game.console
+    diag.scope=game.scope
+    diag.photo=game.photo
+    diag.quality=game.q
+    instruments.draw(state,me,cam,events,dt,clk,lang(),weather,game.track,diag)
+    game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
+    activeGpuHud.syncTextures?.()
+  }
   const engineOpts={
     lowGpu:effLowGpu,
     maxTargetHz:fpsCapHz(),
@@ -2172,11 +2216,11 @@ async function init(){
       }
       if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
       const airspace=await loadMainThreadAirspace()
-      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,enginePreference:fallbackEngine,useGpuHud:false,autoFit:autoFitProfile})
+      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,enginePreference:fallbackEngine,useGpuHud:false,autoFit:autoFitProfile,onBeforeOptics:onMainBeforeOptics})
     }
   }else{
     const airspace=await loadMainThreadAirspace()
-    game=await airspace(view,paths,progressFn,profiler,stageFn,engineOpts)
+    game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,onBeforeOptics:onMainBeforeOptics})
   }
   // Only enable adaptive iOS 120Hz wake while running active WebGPU inside a dedicated Render Worker.
   if(autoFitProfile.ios120==='adaptive'&&game.offscreenWorker&&game.isWebGPU){
@@ -2198,8 +2242,9 @@ async function init(){
     if(autoFitProfile.useGpuHud&&game.isWebGPU&&game.optics?.setHudOverlay){
       try{
         const {createGpuHud}=await import('./gpu-hud.mjs')
-        const dpr=Math.min(autoFitProfile.maxDpr||1.5,devicePixelRatio||1)
-        activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr,maxDpr:autoFitProfile.maxDpr||1.5,gpuHudMaxHz:autoFitProfile.gpuHudMaxHz||30})
+        const gpuHudMaxDpr=coarseMobile?Math.min(autoFitProfile.maxDpr||1.5,1.5):Math.min(autoFitProfile.maxDpr||2.0,2.0)
+        const dpr=Math.min(gpuHudMaxDpr,devicePixelRatio||1)
+        activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr,maxDpr:gpuHudMaxDpr,gpuHudMaxHz:autoFitProfile.gpuHudMaxHz||30})
         activeGpuHud.setActive(false)
         instruments=hud(hudCanvas,mapZoom,{gpuHud:activeGpuHud,dpr})
         game.optics.setHudOverlay(activeGpuHud)

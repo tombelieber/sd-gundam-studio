@@ -3,7 +3,47 @@ import { orientation } from './lm-survey.mjs'
 import { seed,tau,up } from './fx-shapes.mjs'
 import { damageRow } from './impact-body.mjs'
 import { channels } from './impact-channel.mjs'
+import { sections } from './impact-profiles.mjs'
 import { sectionLost } from './impact-support.mjs'
+
+const _span={empty:false,w:0,d:0,minWx:0,maxWx:0,minWz:0,maxWz:0}
+function profileSpan(g,yLo,yHi,out){
+  const site=g.landmark
+  const bands=site && sections[site.key]
+  if(!bands)return false
+  const {cos,sin}=orientation(site)
+  let minLx=Infinity,maxLx=-Infinity,minLz=Infinity,maxLz=-Infinity
+  let minWx=Infinity,maxWx=-Infinity,minWz=Infinity,maxWz=-Infinity
+  let any=false
+  for(let i=0;i<bands.length;i++){
+    const b=bands[i]
+    if(b.low>=yHi || b.high<=yLo)continue
+    if(!b.outline.length)return false
+    let oMinX=Infinity,oMaxX=-Infinity,oMinZ=Infinity,oMaxZ=-Infinity
+    for(let j=0;j<b.outline.length;j++){
+      const px=b.outline[j][0],pz=b.outline[j][1]
+      if(px<oMinX)oMinX=px; if(px>oMaxX)oMaxX=px
+      if(pz<oMinZ)oMinZ=pz; if(pz>oMaxZ)oMaxZ=pz
+    }
+    if(oMaxX-oMinX<.01 && oMaxZ-oMinZ<.01)continue
+    any=true
+    for(let j=0;j<b.outline.length;j++){
+      const px=b.outline[j][0],pz=b.outline[j][1]
+      if(px<minWx)minWx=px; if(px>maxWx)maxWx=px
+      if(pz<minWz)minWz=pz; if(pz>maxWz)maxWz=pz
+      const dx=px-site.x,dz=pz-site.z
+      const lx=dx*cos-dz*sin,lz=dx*sin+dz*cos
+      if(lx<minLx)minLx=lx; if(lx>maxLx)maxLx=lx
+      if(lz<minLz)minLz=lz; if(lz>maxLz)maxLz=lz
+    }
+  }
+  if(!any){out.empty=true;return true}
+  out.empty=false
+  out.w=maxLx-minLx; out.d=maxLz-minLz
+  out.minWx=minWx; out.maxWx=maxWx
+  out.minWz=minWz; out.maxWz=maxWz
+  return true
+}
 
 // Match destruction.mjs supportedCell: a pierced wall with >=50% surviving
 // bearing still stands and must not be miscounted as collapsed.
@@ -65,15 +105,21 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
   const floorCap=g.ground+Math.max(0,start-1)*g.ch+.35
   const basePivot=start===0
   const toppleAngle=reduced?.34:Math.min(.78,.58+.16*seed(c.building+49))
+  const surveyProfile=site>=1&&site<=3
   for(let i=0;i<tiers;i++){
     const low=Math.floor(layers*i/tiers),high=Math.floor(layers*(i+1)/tiers)
     const height=(high-low)*g.ch,radius=(high+low)*g.ch*.5
+    let tierW=width,tierD=depth
+    if(full && site===0 && g.landmark && profileSpan(g,baseY+low*g.ch,baseY+high*g.ch,_span) && !_span.empty){
+      tierW=Math.min(width,Math.max(.4,_span.w))
+      tierD=Math.min(depth,Math.max(.4,_span.d))
+    }
     // Keep all tiers phase-locked through Phase 1 yield so photogrammetry
     // facade triangles spanning tier boundaries pivot without diagonal tearing.
     const lag=.03
     for(let j=0;j<nx*nz;j++){
       const key=c.building*419+i*13+j*37
-      const u=((j%nx+.5)/nx-.5)*width,v=((Math.floor(j/nx)+.5)/nz-.5)*depth
+      const u=((j%nx+.5)/nx-.5)*tierW,v=((Math.floor(j/nx)+.5)/nz-.5)*tierD
       const b=towers.take(key,-lag,9.5,Number(c.glass))
       // Original storey heights remain fixed in the falling section's
       // local frame, so its setbacks follow the roof as it tips.
@@ -81,9 +127,9 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
       b.buildingId=g.id
       b.grid=g
       b.full=full
-      b.lower=site?(baseY+low*g.ch)/g.site.h:(baseY+low*g.ch-g.ground)/spanH
-      b.upper=site?(baseY+high*g.ch)/g.site.h:(baseY+high*g.ch-g.ground)/spanH
-      b.size.set(width*.99/nx,height,depth*.99/nz)
+      b.lower=surveyProfile?(baseY+low*g.ch)/g.site.h:(baseY+low*g.ch-g.ground)/spanH
+      b.upper=surveyProfile?(baseY+high*g.ch)/g.site.h:(baseY+high*g.ch-g.ground)/spanH
+      b.size.set(tierW*.99/nx,height,tierD*.99/nz)
       b.rotation.setFromAxisAngle(up,yaw)
       b.p.set(x+Math.cos(yaw)*u+Math.sin(yaw)*v,baseY+radius,
         z-Math.sin(yaw)*u+Math.cos(yaw)*v)
@@ -143,7 +189,8 @@ export function topple(towers,c,last,damage,quality,cells=null,reduced=false){
   }
   if(fullLayers>0){
     const {x,z,width,depth,yaw}=footprint(g)
-    const site=g.landmark?.key==='ifc'?1:g.landmark?.key==='icc'?2:g.landmark?.key==='bank'?3:0
+    const key=g.landmark?.key
+    const site=key==='ifc'?1:key==='icc'?2:key==='bank'?3:key==='k11'?4:0
     const angle=tilt(g,fullStart,damage,x,z)
     return emitTiers(towers,g,c,fullStart,fullLayers,x,z,width,depth,yaw,site,angle,quality,true,reduced)
   }
@@ -175,8 +222,16 @@ export function topple(towers,c,last,damage,quality,cells=null,reduced=false){
     }
   }
   if(!found || (!cells?.length && minL>0 && !unsupportedBase && maxL===minL))return null
-  const width=(maxX-minX+1)*g.cw, depth=(maxZ-minZ+1)*g.cd
-  const x=g.left+(minX+maxX+1)*.5*g.cw, z=g.back+(minZ+maxZ+1)*.5*g.cd
+  let x0=g.left+minX*g.cw, x1=g.left+(maxX+1)*g.cw
+  let z0=g.back+minZ*g.cd, z1=g.back+(maxZ+1)*g.cd
+  if(g.landmark && profileSpan(g,g.ground+minL*g.ch,g.ground+(maxL+1)*g.ch,_span)){
+    if(_span.empty)return null
+    x0=Math.max(x0,_span.minWx); x1=Math.min(x1,_span.maxWx)
+    z0=Math.max(z0,_span.minWz); z1=Math.min(z1,_span.maxWz)
+    if(x1-x0<.25 || z1-z0<.25)return null
+  }
+  const width=x1-x0, depth=z1-z0
+  const x=(x0+x1)*.5, z=(z0+z1)*.5
   // Peel outward away from the surviving columns on the lowest failing storey.
   let sx=0,sz=0,sc=0
   const base=g.base+minL*g.stride

@@ -1,5 +1,6 @@
 import { damageBytes, damagePairs as pairCount, mergeDamage, readDamage, writeDamage } from './network-damage.mjs'
 import { clashBounds } from './clash-site.mjs'
+import { ammoSlotOf, arsenal } from './arsenal.mjs'
 
 export const BINARY_CMD_MAGIC = 0xb3
 export const BINARY_CMD_BYTES = 16
@@ -80,10 +81,50 @@ const toCs = v => {
   return cs > 65535 ? 65535 : cs
 }
 
+const SLOT_AMMO_IDS = [2, 5, 6, 7, 8]
+const SLOT_CD_IDS = [1, 2, 5, 6, 7, 8]
+
+export function initDefaultWeaponSlots(p) {
+  if (!p || p.vacant) return p
+  p.weaponAmmo = [0, 0, arsenal[2].maxAmmo, 0, 0, arsenal[5].maxAmmo, arsenal[6].maxAmmo, arsenal[7].maxAmmo, arsenal[8].maxAmmo, arsenal[2].maxAmmo, arsenal[2].maxAmmo]
+  p.weaponCd = [0, 0, 0, p.skill ?? 0, 0, 0, 0, 0, 0, 0, 0]
+  p.weaponReloadFrac = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  p.dragoonSwarmLeft = 0
+  p.dragoonSwarmCd = 0
+  p.dragoonSwarmCdMax = 10
+  p.maxAmmo = arsenal[ammoSlotOf(p.weapon)]?.maxAmmo || 12
+  return p
+}
+
 export function hasV120Player(p) {
   return p && !p.vacant && !p.distant && (
     p.mobilityMode === 1 || (p.overdrive ?? 0) > 0 || (p.ultWindup ?? 0) > 0 || (p.ultWavesLeft ?? 0) > 0
   )
+}
+
+export function hasV132Player(p) {
+  if (!p || p.vacant || p.distant) return false
+  if ((p.dragoonSwarmLeft ?? 0) > 0 || (p.dragoonSwarmCd ?? 0) > 0) return true
+  const wa = p.weaponAmmo
+  if (Array.isArray(wa)) {
+    for (let i = 0; i < SLOT_AMMO_IDS.length; i++) {
+      const w = SLOT_AMMO_IDS[i]
+      if (Number.isFinite(wa[w]) && wa[w] !== arsenal[w].maxAmmo) return true
+    }
+  }
+  const wc = p.weaponCd
+  if (Array.isArray(wc)) {
+    for (let i = 0; i < SLOT_CD_IDS.length; i++) {
+      if ((wc[SLOT_CD_IDS[i]] ?? 0) > 0) return true
+    }
+  }
+  const wf = p.weaponReloadFrac
+  if (Array.isArray(wf)) {
+    for (let i = 0; i < SLOT_AMMO_IDS.length; i++) {
+      if ((wf[SLOT_AMMO_IDS[i]] ?? 0) > 0) return true
+    }
+  }
+  return false
 }
 
 export function hasC2Player(p) {
@@ -98,22 +139,26 @@ export function hasC2Player(p) {
 
 const _prepC2Players = []
 const _prepV120Players = []
-const _prepResult = { c2Players: _prepC2Players, v120Players: _prepV120Players }
+const _prepV132Players = []
+const _prepResult = { c2Players: _prepC2Players, v120Players: _prepV120Players, v132Players: _prepV132Players }
 const _c2Players = []
 const _v120Players = []
+const _v132Players = []
 const _c2Proj = []
 const _c2Pods = []
 const _c2Evs = []
-const _c2Result = { size: 0, payloadSize: 0, c2Players: _c2Players, c2Proj: _c2Proj, c2Pods: _c2Pods, c2Evs: _c2Evs, v120Players: _v120Players }
+const _c2Result = { size: 0, payloadSize: 0, c2Players: _c2Players, c2Proj: _c2Proj, c2Pods: _c2Pods, c2Evs: _c2Evs, v120Players: _v120Players, v132Players: _v132Players }
 
 export function prepareC2State(players) {
   _prepC2Players.length = 0
   _prepV120Players.length = 0
+  _prepV132Players.length = 0
   if (players) {
     for (let i = 0; i < players.length; i++) {
       const p = players[i]
       if (hasC2Player(p)) _prepC2Players.push(p)
       if (hasV120Player(p)) _prepV120Players.push(p)
+      if (hasV132Player(p)) _prepV132Players.push(p)
     }
   }
   return _prepResult
@@ -129,8 +174,10 @@ function isIncluded(filter, id) {
 export function computeC2Trailer(players, events, projectiles, pods, filter = null) {
   _c2Players.length = 0
   _v120Players.length = 0
+  _v132Players.length = 0
   const prepared = filter?.prepared
   const hasMask = Boolean(filter?.includedMask || filter?.includedIds)
+  const obsId = filter && Number.isInteger(filter.observerId) && filter.observerId >= 0 ? filter.observerId : -1
   if (prepared) {
     const srcC2 = prepared.c2Players
     for (let i = 0; i < srcC2.length; i++) {
@@ -142,12 +189,21 @@ export function computeC2Trailer(players, events, projectiles, pods, filter = nu
       const p = srcV120[i]
       if (!hasMask || isIncluded(filter, p.id)) _v120Players.push(p)
     }
+    const srcV132 = prepared.v132Players
+    if (srcV132) {
+      for (let i = 0; i < srcV132.length; i++) {
+        const p = srcV132[i]
+        if (obsId >= 0 && p.id !== obsId && !((p.dragoonSwarmCd ?? 0) > 0)) continue
+        if (!hasMask || isIncluded(filter, p.id)) _v132Players.push(p)
+      }
+    }
   } else {
     for (let i = 0; i < players.length; i++) {
       const p = players[i]
       if (hasMask && !isIncluded(filter, p?.id ?? i)) continue
       if (hasC2Player(p)) _c2Players.push(p)
       if (hasV120Player(p)) _v120Players.push(p)
+      if (hasV132Player(p) && (obsId < 0 || (p?.id ?? i) === obsId || (p?.dragoonSwarmCd ?? 0) > 0)) _v132Players.push(p)
     }
   }
   const rawProj = Array.isArray(projectiles) ? projectiles : null
@@ -191,7 +247,7 @@ export function computeC2Trailer(players, events, projectiles, pods, filter = nu
   }
   _c2Result.c2Proj = c2Proj
   _c2Result.c2Pods = c2Pods
-  if (!_c2Players.length && !c2Proj.length && !c2Pods.length && !_c2Evs.length && !_v120Players.length) {
+  if (!_c2Players.length && !c2Proj.length && !c2Pods.length && !_c2Evs.length && !_v120Players.length && !_v132Players.length) {
     _c2Result.size = 0
     _c2Result.payloadSize = 0
     return _c2Result
@@ -202,6 +258,7 @@ export function computeC2Trailer(players, events, projectiles, pods, filter = nu
   if (c2Pods.length) payloadSize += 2 + c2Pods.length * 18
   if (_c2Evs.length) payloadSize += 2 + _c2Evs.length * 3
   if (_v120Players.length) payloadSize += 1 + _v120Players.length * 5
+  if (_v132Players.length) payloadSize += 1 + _v132Players.length * 28
   _c2Result.payloadSize = payloadSize
   _c2Result.size = payloadSize + 8
   return _c2Result
@@ -215,6 +272,7 @@ export function writeC2Trailer(v, off, c2) {
   if (c2.c2Pods.length) sectionMask |= 4
   if (c2.c2Evs.length) sectionMask |= 8
   if (c2.v120Players?.length) sectionMask |= 16
+  if (c2.v132Players?.length) sectionMask |= 32
   v.setUint8(off++, 1)
   v.setUint8(off++, sectionMask)
   if (sectionMask & 1) {
@@ -264,7 +322,7 @@ export function writeC2Trailer(v, off, c2) {
       v.setUint16(off, pod.id & 0xffff, true); off += 2
       v.setUint8(off++, pod.owner & 255)
       v.setInt8(off++, clamp(pod.target ?? -1, -128, 127))
-      v.setUint8(off++, (pod.index & 15) | ((pod.mode === 1 ? 1 : 0) << 4) | ((pod.team & 1) << 5))
+      v.setUint8(off++, (pod.index & 15) | ((pod.mode === 1 ? 1 : 0) << 4) | ((pod.team & 1) << 5) | (((pod.phase ?? 1) & 3) << 6))
       v.setUint8(off++, clamp(Math.round(pod.hp ?? 0), 0, 255))
       v.setFloat32(off, pod.x, true); off += 4
       v.setFloat32(off, pod.y, true); off += 4
@@ -287,6 +345,31 @@ export function writeC2Trailer(v, off, c2) {
       v.setUint8(off++, vf)
       v.setUint16(off, toCs(p.overdrive), true); off += 2
       v.setUint8(off++, clamp(Math.round((p.ultWindup ?? 0) * 100), 0, 255))
+    }
+  }
+  if (sectionMask & 32) {
+    v.setUint8(off++, c2.v132Players.length)
+    for (let i = 0; i < c2.v132Players.length; i++) {
+      const p = c2.v132Players[i]
+      const wa = p.weaponAmmo
+      const wf = p.weaponReloadFrac
+      const wc = p.weaponCd
+      v.setUint8(off++, p.id)
+      for (let k = 0; k < SLOT_AMMO_IDS.length; k++) {
+        const w = SLOT_AMMO_IDS[k]
+        v.setUint8(off++, clamp(Math.round(wa?.[w] ?? arsenal[w].maxAmmo), 0, 255))
+      }
+      for (let k = 0; k < SLOT_AMMO_IDS.length; k++) {
+        const w = SLOT_AMMO_IDS[k]
+        v.setUint8(off++, clamp(Math.round((wf?.[w] ?? 0) * 255), 0, 255))
+      }
+      for (let k = 0; k < SLOT_CD_IDS.length; k++) {
+        const w = SLOT_CD_IDS[k]
+        v.setUint16(off, toCs(wc?.[w]), true); off += 2
+      }
+      v.setUint16(off, toCs(p.dragoonSwarmLeft), true); off += 2
+      v.setUint16(off, toCs(p.dragoonSwarmCd), true); off += 2
+      v.setUint8(off++, clamp(Math.round((p.dragoonSwarmCdMax ?? 10) * 10), 0, 255))
     }
   }
   v.setUint32(off, c2.payloadSize, true); off += 4
@@ -376,7 +459,7 @@ export function applyC2Trailer(v, span, players, events) {
       const x = v.getFloat32(off, true); off += 4
       const y = v.getFloat32(off, true); off += 4
       const z = v.getFloat32(off, true); off += 4
-      dragoonPods.push({ id, owner, team: (modeAndIndex >> 5) & 1, target, index: modeAndIndex & 15, mode: (modeAndIndex & 16) ? 1 : 0, hp, maxHp: 28, x, y, z })
+      dragoonPods.push({ id, owner, team: (modeAndIndex >> 5) & 1, target, index: modeAndIndex & 15, mode: (modeAndIndex & 16) ? 1 : 0, phase: (modeAndIndex >> 6) & 3, hp, maxHp: 28, x, y, z })
     }
   }
   if (sectionMask & 8) {
@@ -407,6 +490,34 @@ export function applyC2Trailer(v, span, players, events) {
       }
     }
   }
+  if (sectionMask & 32) {
+    const count = v.getUint8(off++)
+    for (let i = 0; i < count; i++) {
+      const id = v.getUint8(off++)
+      const p = players[id]
+      if (p && !p.vacant) {
+        if (!Array.isArray(p.weaponAmmo)) initDefaultWeaponSlots(p)
+        for (let k = 0; k < SLOT_AMMO_IDS.length; k++) {
+          p.weaponAmmo[SLOT_AMMO_IDS[k]] = v.getUint8(off++)
+        }
+        p.weaponAmmo[9] = p.weaponAmmo[10] = p.weaponAmmo[2]
+        for (let k = 0; k < SLOT_AMMO_IDS.length; k++) {
+          p.weaponReloadFrac[SLOT_AMMO_IDS[k]] = v.getUint8(off++) / 255
+        }
+        p.weaponReloadFrac[9] = p.weaponReloadFrac[10] = p.weaponReloadFrac[2]
+        for (let k = 0; k < SLOT_CD_IDS.length; k++) {
+          p.weaponCd[SLOT_CD_IDS[k]] = v.getUint16(off, true) / 100; off += 2
+        }
+        p.weaponCd[3] = p.skill ?? 0
+        p.dragoonSwarmLeft = v.getUint16(off, true) / 100; off += 2
+        p.dragoonSwarmCd = v.getUint16(off, true) / 100; off += 2
+        p.dragoonSwarmCdMax = v.getUint8(off++) / 10 || 10
+        p.maxAmmo = arsenal[ammoSlotOf(p.weapon)]?.maxAmmo || 12
+      } else {
+        off += 27
+      }
+    }
+  }
   return { projectiles, dragoonPods }
 }
 
@@ -426,18 +537,19 @@ export function encodeBinaryCommand(cmd, target = new ArrayBuffer(BINARY_CMD_BYT
     (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
     ((cmd.guard & 3) << 6) | (!!cmd.stow << 8) |
     ((cmd.passiveShield === false ? 1 : 0) << 9) |
-    (((cmd.weapon === 2 ? (cmd.twinSalvoMode ? 1 : 0) : (cmd.dragoonMode === 1 ? 1 : 0))) << 10) |
+    ((cmd.dragoonMode === 1 ? 1 : 0) << 10) |
     ((cmd.castUlt ? 1 : 0) << 11) |
     ((cmd.castSkill ? 1 : 0) << 12) |
     ((cmd.mobilityMode === 1 ? 1 : 0) << 13) |
     ((cmd.aimAssist ? 1 : 0) << 14) |
-    ((cmd.autoLock ? 1 : 0) << 15)
+    ((cmd.autoLock ? 1 : 0) << 15) |
+    ((cmd.twinSalvoMode ? 1 : 0) << 16)
   )
   const weapon = isArr ? cmd[6] : cmd.weapon
   if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
       !Number.isFinite(mx) || !Number.isFinite(mz) ||
       !Number.isFinite(yaw) || !Number.isFinite(pitch) ||
-      !Number.isInteger(bits) || bits < 0 || bits > 65535 ||
+      !Number.isInteger(bits) || bits < 0 || bits > 131071 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) {
     throw new RangeError('Invalid command packet')
   }
@@ -445,8 +557,8 @@ export function encodeBinaryCommand(cmd, target = new ArrayBuffer(BINARY_CMD_BYT
   const offset = target instanceof ArrayBuffer ? 0 : target.byteOffset
   const view = new DataView(buf, offset, BINARY_CMD_BYTES)
   view.setUint8(0, BINARY_CMD_MAGIC)
-  view.setUint8(1, weapon)
-  view.setUint16(2, bits, true)
+  view.setUint8(1, (weapon & 0x0f) | ((bits & 65536) ? 0x80 : 0))
+  view.setUint16(2, bits & 0xffff, true)
   view.setUint32(4, seq, true)
   view.setInt16(8, Math.round(clamp(mx, -1, 1) * UNIT_TO_I16), true)
   view.setInt16(10, Math.round(clamp(mz, -1, 1) * UNIT_TO_I16), true)
@@ -472,18 +584,19 @@ export function encodeBinaryCommandEx(cmd, subTickMs = 0, rttMs = null, target =
     (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
     ((cmd.guard & 3) << 6) | (!!cmd.stow << 8) |
     ((cmd.passiveShield === false ? 1 : 0) << 9) |
-    (((cmd.weapon === 2 ? (cmd.twinSalvoMode ? 1 : 0) : (cmd.dragoonMode === 1 ? 1 : 0))) << 10) |
+    ((cmd.dragoonMode === 1 ? 1 : 0) << 10) |
     ((cmd.castUlt ? 1 : 0) << 11) |
     ((cmd.castSkill ? 1 : 0) << 12) |
     ((cmd.mobilityMode === 1 ? 1 : 0) << 13) |
     ((cmd.aimAssist ? 1 : 0) << 14) |
-    ((cmd.autoLock ? 1 : 0) << 15)
+    ((cmd.autoLock ? 1 : 0) << 15) |
+    ((cmd.twinSalvoMode ? 1 : 0) << 16)
   )
   const weapon = isArr ? cmd[6] : cmd.weapon
   if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
       !Number.isFinite(mx) || !Number.isFinite(mz) ||
       !Number.isFinite(yaw) || !Number.isFinite(pitch) ||
-      !Number.isInteger(bits) || bits < 0 || bits > 65535 ||
+      !Number.isInteger(bits) || bits < 0 || bits > 131071 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) {
     throw new RangeError('Invalid command packet')
   }
@@ -493,8 +606,8 @@ export function encodeBinaryCommandEx(cmd, subTickMs = 0, rttMs = null, target =
   const offset = target instanceof ArrayBuffer ? 0 : target.byteOffset
   const view = new DataView(buf, offset, BINARY_CMD_EX_BYTES)
   view.setUint8(0, BINARY_CMD_EX_MAGIC)
-  view.setUint8(1, weapon)
-  view.setUint16(2, bits, true)
+  view.setUint8(1, (weapon & 0x0f) | ((bits & 65536) ? 0x80 : 0))
+  view.setUint16(2, bits & 0xffff, true)
   view.setUint32(4, seq, true)
   view.setInt16(8, Math.round(clamp(mx, -1, 1) * UNIT_TO_I16), true)
   view.setInt16(10, Math.round(clamp(mz, -1, 1) * UNIT_TO_I16), true)
@@ -518,10 +631,12 @@ export function decodeBinaryCommand(data) {
   const magic = view.getUint8(0)
   const isEx = len === BINARY_CMD_EX_BYTES
   if (magic !== (isEx ? BINARY_CMD_EX_MAGIC : BINARY_CMD_MAGIC)) return null
-  const weapon = view.getUint8(1)
+  const rawWeapon = view.getUint8(1)
+  const weapon = rawWeapon & 0x0f
+  const twinSalvoMode = (rawWeapon & 0x80) !== 0
   const bits = view.getUint16(2, true)
   const seq = view.getUint32(4, true)
-  if (seq < 1 || bits > 65535 || weapon < 1 || weapon > 10) return null
+  if (seq < 1 || (rawWeapon & 0x70) !== 0 || bits > 65535 || weapon < 1 || weapon > 10) return null
   const cmd = {
     seq,
     mx: clamp(view.getInt16(8, true) * I16_TO_UNIT, -1, 1),
@@ -538,8 +653,8 @@ export function decodeBinaryCommand(data) {
     guard: (bits >> 6) & 3,
     stow: !!(bits & 256),
     passiveShield: !(bits & 512),
-    dragoonMode: weapon === 2 ? 0 : ((bits & 1024) ? 1 : 0),
-    twinSalvoMode: weapon === 2 && !!(bits & 1024),
+    dragoonMode: (bits & 1024) ? 1 : 0,
+    twinSalvoMode,
     castUlt: !!(bits & 2048),
     castSkill: !!(bits & 4096),
     mobilityMode: (bits & 8192) ? 1 : 0,
@@ -737,6 +852,7 @@ export function decodeBinaryFrame(data, previousDamage) {
     const nameLen = v.getUint8(off); off++
     p.name = decoder.decode(bytes.subarray(off, off + nameLen))
     off += nameLen
+    initDefaultWeaponSlots(p)
     players[i] = p
   }
 

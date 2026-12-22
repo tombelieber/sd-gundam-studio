@@ -18,28 +18,31 @@ function duel(weapon = 2) {
   }
 }
 
-test('committed taps discharge on the advertised tick, then enforce recovery across a swap', () => {
-  for (const [slot, windup, recovery] of [[7, 3, 15], [8, 9, 26]]) {
+test('committed taps discharge on the advertised tick, then enforce per-weapon recovery while allowing fast swap cadence', () => {
+  for (const [slot, windup] of [[7, 3], [8, 9]]) {
     const { p, q, inputs, tick, events } = duel(slot)
+    const startMag = arsenal[slot].maxAmmo
     tick()
     assert.equal(events('prime')[0].weapon, slot)
     inputs[0] = { weapon: 9 }
     tick(windup - 1)
     assert.equal(q.hp, q.maxHp)
-    assert.equal(p.ammo, 12)
+    assert.equal(p.ammo, startMag)
     assert.equal(p.weapon, slot)
     tick()
-    assert.equal(p.ammo, 12 - arsenal[slot].cost)
+    assert.equal(p.ammo, startMag - arsenal[slot].cost)
     assert.equal(events('shot')[0].weapon, slot)
+    assert.ok(p.weaponCd[slot] > 0.3, `w${slot} maintains its own independent recovery cooldown`)
     tick(6)
     assert.equal(events('hit')[0].weapon, slot)
     assert.equal(q.hp, q.maxHp - arsenal[slot].power)
+    // Swapping to w9 only respects the 0.12s global cadence guard (already elapsed during 6 ticks = 0.20s),
+    // and w9 uses its own independent 12-round magazine.
     inputs[0].fire = true
-    tick(Math.max(1, recovery - 7))
+    tick(1)
     assert.equal(p.weapon, 9)
-    assert.equal(events('shot').length, 1)
-    tick()
     assert.equal(events('shot').at(-1).weapon, 9)
+    assert.equal(p.weaponAmmo[2], 11)
   }
 })
 
@@ -73,9 +76,9 @@ test('stow and guard cancel a charge, empty magazines cannot prime, and a shot d
     inputs[0] = stance
     tick(12)
     assert.equal(q.hp, q.maxHp)
-    assert.equal(p.ammo, 12)
+    assert.equal(p.ammo, arsenal[8].maxAmmo)
     assert.equal(p.stow, !!stance.stow)
-    p.ammo = 3
+    p.ammo = 0
     inputs[0] = { fire: true, weapon: 8 }
     tick()
     assert.equal(events('prime').length, 1)
@@ -93,7 +96,7 @@ test('eight remote beams split by target order, preserve launch weapon, and upda
   tick(4)
   assert.equal(events('podFire').length, 8)
   assert.equal(events('dragoon')[0].combo, 0)
-  assert.equal(p.ammo, 8)
+  assert.equal(p.ammo, arsenal[6].maxAmmo - arsenal[6].cost)
   inputs[0] = { weapon: 2 }
   q.z = -8
   tick(11)

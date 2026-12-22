@@ -40,7 +40,7 @@ test('each seat shows its second bank before firing a single manual attack', () 
 
 test('bank selection respects ammo and stops when cover breaks the firing solution', () => {
   const low = duel()
-  low.p.ammo = 2
+  low.p.ammo = 1
   assert.ok(low.sample(8 * 30).every(i => i.weapon === 2))
   const { p, q, sample } = duel()
   let changed = false

@@ -73,7 +73,7 @@ test('all ten slots use their real simulation event once, with and without a rou
 
 test('only an accepted edge can warm a funded and available weapon', () => {
   for (const [config, input] of [
-    [{hp:0}, {}], [{ammo:0}, {}], [{ammo:1}, {weapon:5}], [{sp:99}, {weapon:4}],
+    [{hp:0}, {}], [{ammo:0}, {}], [{ammo:0}, {weapon:5}], [{ammo:1}, {weapon:6}], [{sp:99}, {weapon:4}],
     [{skill:.03}, {weapon:3}],
     [{shieldHp:0, shieldBroken:true}, {guard:1}], [{}, {guard:3}], [{}, {weapon:11}], [{}, {stow:true}],
     [{}, {intent:{weapon:2, fire:false}}]

@@ -148,7 +148,7 @@ export function mixer(context) {
     return samples.get(name)
   }
   const mountedGuns = ['rails', 'linked']
-  const early = ['shot', 'draw', 'rails', 'linked', 'sniperShot', 'core', 'burst', 'sniperCrit']
+  const early = ['shot', 'draw', 'rails', 'linked', 'sniperShot', 'core', 'burst', 'sniperCrit', 'hit', 'kill', 'down']
   const order = [...early, ...patchNames.filter(name => !early.includes(name))]
   let warm = 0
   function makePanner() {
@@ -198,10 +198,12 @@ export function mixer(context) {
     })
   }
   const field = pool(12, distant)
+  const killBurst = pool(3, dry)
   const voices = {
     result: pool(1, compressor), ui: pool(4, compressor),
     pilot: pool(11, pilot), field, incoming: [...pool(5, near), ...field],
     charge: pool(1, pilot), collapse: pool(4, world),
+    hurt: pool(5, dry),
     contact: pool(5, dry), finish: pool(3, dry), surface: pool(6, surface)
   }
   function play(name, gain, pan = 0, pitch = 1, lane = 'ui', delay = 0, hidden = false, preview) {
@@ -212,10 +214,14 @@ export function mixer(context) {
         if (prior.volley && prior.end > now) follow(prior.gain.gain, gain * .28, now, .057)
       }
     }
-    const lanePool = voices[lane]
+    // Route local incoming damage crunch & shield clang to the uncompressed, un-ducked
+    // dry bus so taking hits always cuts unmistakably above the pilot's own gunfire.
+    const isHurtDry = lane === 'hurt' || (lane === 'pilot' && (name === 'hit' || name === 'coreHit' || name === 'deflect'))
+    const effectiveLane = isHurtDry ? 'hurt' : lane
+    const lanePool = voices[effectiveLane]
     let slot = lanePool.find(s => s.end <= now)
     // Preempt the quietest / oldest active voice when a louder sound arrives on a full pool.
-    if (!slot && (lane === 'collapse' || lane === 'surface' || lane === 'field' || lane === 'pilot')) {
+    if (!slot && (effectiveLane === 'collapse' || effectiveLane === 'surface' || effectiveLane === 'field' || effectiveLane === 'pilot' || effectiveLane === 'hurt')) {
       let victim = null, victimScore = Infinity
       for (const candidate of lanePool) {
         if (candidate.preview != null) continue
@@ -223,7 +229,7 @@ export function mixer(context) {
         const score = (candidate.level || 0) * (1 + remaining)
         if (score < victimScore) { victimScore = score; victim = candidate }
       }
-      if (victim && (gain > victim.level + .01 || (lane === 'collapse' && now - victim.start > .25))) {
+      if (victim && (effectiveLane === 'hurt' || gain > victim.level + .01 || (effectiveLane === 'collapse' && now - victim.start > .25))) {
         try { victim.source?.stop?.(now) } catch {}
         victim.source = null
         slot = victim
@@ -296,6 +302,8 @@ export function mixer(context) {
       slot.end = onset + duration + .004
       if (lane === 'contact' || lane === 'finish') {
         focus(onset, lane === 'finish' ? 3 : name === 'deflect' ? 1 : 2)
+      } else if (isHurtDry && name !== 'deflect') {
+        focus(onset, name === 'coreHit' ? 2 : 1)
       }
       src.start(onset, 0, duration * pitch)
       if (gun) returns.fire(name, buffer, onset, pitch, gain, preview)
@@ -308,8 +316,42 @@ export function mixer(context) {
       return true
     }
   }
+  // Layer prewarmed multi-stage sub-bass reactor detonation (`kill` patch) directly
+  // onto the uncompressed dry bus for local player kills without consuming finish slots.
+  function killDetonation(gain, pan = 0, pitch = 1, delay = 0) {
+    const now = context.currentTime
+    let slot = killBurst.find(s => s.end <= now)
+    if (!slot) {
+      let oldest = killBurst[0]
+      for (let i = 1; i < killBurst.length; i++) {
+        if (killBurst[i].start < oldest.start) oldest = killBurst[i]
+      }
+      try { oldest.source?.stop?.(now) } catch {}
+      oldest.source = null
+      slot = oldest
+    }
+    const buffer = sample('kill')
+    if (!buffer) return false
+    const src = context.createBufferSource()
+    src.onended = () => src.disconnect()
+    src.buffer = buffer
+    src.playbackRate.value = pitch
+    src.connect(slot.pan)
+    slot.source = src
+    const onset = now + delay
+    slot.gain.gain.cancelScheduledValues(now)
+    slot.gain.gain.setValueAtTime(gain, now)
+    slot.level = gain
+    slot.start = onset
+    setSlotPan(slot, pan, onset)
+    const duration = buffer.duration / pitch
+    slot.end = onset + duration + .004
+    src.start(onset, 0, duration * pitch)
+    return true
+  }
   return {
     play,
+    killDetonation,
     listener(me, camera, damageChunks, inside) {
       cabin = !!inside && !!me?.hp
       axis = camera?.matrixWorld?.elements

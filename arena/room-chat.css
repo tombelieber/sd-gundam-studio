@@ -1,18 +1,27 @@
 .rchat-root {
   position: fixed;
-  left: max(14px, env(safe-area-inset-left), clamp(12px, 3vw, 38px));
-  bottom: clamp(126px, 18.5dvh, 178px);
+  left: max(14px, env(safe-area-inset-left), clamp(12px, 3vw, 56px));
+  bottom: clamp(132px, 19dvh, 224px);
   z-index: 34;
-  width: min(364px, calc(100vw - 24px));
+  width: min(clamp(350px, 24vw, 480px), calc(100vw - 24px));
   max-width: calc(100vw - 20px);
   display: flex;
   flex-direction: column;
   gap: 6px;
   pointer-events: none;
   color: rgba(246, 252, 255, 0.96);
-  font: 500 13px/1.38 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
+  font: 500 clamp(13px, 0.95vw, 17px)/1.38 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", system-ui, sans-serif;
   text-shadow: 0 1px 4px rgba(2, 9, 18, 0.88);
   -webkit-font-smoothing: antialiased;
+}
+@media (min-width: 1441px) and (pointer: fine) {
+  .rchat-root {
+    left: max(20px, env(safe-area-inset-left), clamp(16px, 3vw, 56px), calc((100vw - min(100vw, 192dvh)) * 0.36 + 32px));
+    bottom: clamp(152px, 20.5dvh, 248px);
+  }
+  .rchat-log {
+    max-height: clamp(184px, 24dvh, 280px);
+  }
 }
 .rchat-root *, .rchat-root {box-sizing: border-box}
 .rchat-root[hidden] {display: none !important}

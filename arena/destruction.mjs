@@ -58,42 +58,153 @@ function supportedCell(g,id,rows) {
   return !!row[2] && !g.site.kind && !sectionLost(chunkById(id),row[2])
 }
 
-// Flood a storey from the piers supported by the floor below. A connected
-// floor plate can cantilever across a hole, but cannot float if staggered
-// cuts on two adjacent storeys leave no common bearing points.
+function activeColumnAt(g,profile,col,yLo,yHi) {
+  if(!profile) return true
+  const cx=col%g.nx, cz=(col-cx)/g.nx
+  const x0=g.left+cx*g.cw, x1=x0+g.cw
+  const z0=g.back+cz*g.cd, z1=z0+g.cd
+  const mx=(x0+x1)*.5, mz=(z0+z1)*.5, hx=g.cw*.5, hz=g.cd*.5
+  bandLoop:for(let b=0;b<profile.length;b++) {
+    const {low,high,outline}=profile[b]
+    if(low>=yHi || high<=yLo) continue
+    if(!outline.length) return true
+    let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity
+    for(let i=0;i<outline.length;i++) {
+      const px=outline[i][0], pz=outline[i][1]
+      if(px<minX) minX=px; if(px>maxX) maxX=px
+      if(pz<minZ) minZ=pz; if(pz>maxZ) maxZ=pz
+    }
+    if(maxX-minX<.01 && maxZ-minZ<.01) continue
+    if(maxX<x0-1e-5 || minX>x1+1e-5 || maxZ<z0-1e-5 || minZ>z1+1e-5) continue
+    for(let j=outline.length-1,k=0;k<outline.length;j=k++) {
+      const a=outline[j], d=outline[k], nx=a[1]-d[1], nz=d[0]-a[0]
+      if((mx-a[0])*nx+(mz-a[1])*nz+Math.abs(nx)*hx+Math.abs(nz)*hz<-1e-5) continue bandLoop
+    }
+    return true
+  }
+  return false
+}
+
+// Flood a storey from true vertical piers (supported down to the foundation).
+// A connected floor plate can cantilever 1 bay off a vertical pier (or hold a
+// two-way corner bridged on two perpendicular axes to 1-bay cantilevers, or
+// wrap inside a compact 2x2 core), while isolated 1-sided overhangs and stepped
+// landmark crowns without real solid piers collapse cleanly.
 function cascade(g,id,rows,write) {
   const size=g.stride, first=id-(id-g.base)%size
+  const profile=g.landmark && sections[g.landmark.key]
+  const compact=Math.max(g.nx,g.nz)<=2
   const loose=new Uint8Array(size), supported=new Uint16Array(size)
+  let prevDist=new Uint8Array(size), curDist=new Uint8Array(size)
   let count=0
-  function connect(i) {
+  function connect(i,d) {
     if(!loose[i]) return
     loose[i]=0
+    curDist[i]=d
     supported[count++]=i
   }
-  for(let base=first;base<g.end;base+=size) {
+  function flood(standing,strict) {
+    // Pass 1: 1-bay cantilevers directly adjacent to vertical piers (dist = 0).
+    const direct=count
+    for(let j=0;j<direct && count<standing;j++) {
+      const i=supported[j]
+      if(i%g.nx>0) connect(i-1,1)
+      if(i%g.nx<g.nx-1) connect(i+1,1)
+      if(i>=g.nx) connect(i-g.nx,1)
+      if(i+g.nx<size) connect(i+g.nx,1)
+    }
+    if(count>=standing) return
+    if(!strict) {
+      // Compact 2x2 cores and intact monolithic upper storeys stay rigid until
+      // their load-bearing threshold (<= 1/3) or last pier fails.
+      for(let j=direct;j<count && count<standing;j++) {
+        const i=supported[j]
+        if(i%g.nx>0) connect(i-1,2)
+        if(i%g.nx<g.nx-1) connect(i+1,2)
+        if(i>=g.nx) connect(i-g.nx,2)
+        if(i+g.nx<size) connect(i+g.nx,2)
+      }
+      return
+    }
+    // Pass 2 (chewed-open wide grids or 1-bay-thick slabs): only a two-way slab
+    // corner anchored along two perpendicular axes to 1-bay cantilevers that
+    // themselves sit over standing structure (`prevDist < 255`) holds;
+    // isolated or stacked overhangs over voids shed cleanly instead of hovering.
+    for(let i=0;i<size && count<standing;i++) {
+      if(!loose[i]) continue
+      let nb1=0
+      if(i%g.nx>0 && curDist[i-1]===1 && prevDist[i-1]<255) nb1++
+      if(i%g.nx<g.nx-1 && curDist[i+1]===1 && prevDist[i+1]<255) nb1++
+      if(i>=g.nx && curDist[i-g.nx]===1 && prevDist[i-g.nx]<255) nb1++
+      if(i+g.nx<size && curDist[i+g.nx]===1 && prevDist[i+g.nx]<255) nb1++
+      if(nb1>=2) connect(i,2)
+    }
+  }
+  const thinSlab=Math.min(g.nx,g.nz)===1 && !compact
+  // Seed vertical pier state up to the storey directly below `first`.
+  prevDist.fill(0)
+  for(let base=g.base;base<first;base+=size) {
+    const layer=(base-g.base)/size
+    const yLo=base===g.base ? g.plinth : g.ground+layer*g.ch
+    const yHi=g.ground+(layer+1)*g.ch
     count=0
     let total=0, standing=0
     loose.fill(0)
+    curDist.fill(255)
     for(let i=0;i<size;i++) {
       if(g.columns?.[i]===0) continue
+      if(profile && !activeColumnAt(g,profile,i,yLo,yHi)) continue
       total++
       if(!supportedCell(g,base+i,rows)) continue
       standing++
-      if(base===g.base || supportedCell(g,base+i-size,rows)) supported[count++]=i
-      else loose[i]=1
+      if(base===g.base || prevDist[i]===0) {
+        curDist[i]=0
+        supported[count++]=i
+      } else loose[i]=1
     }
-    for(let j=0;j<count && count<standing;j++) {
-      const i=supported[j]
-      if(i%g.nx>0) connect(i-1)
-      if(i%g.nx<g.nx-1) connect(i+1)
-      if(i>=g.nx) connect(i-g.nx)
-      if(i+g.nx<size) connect(i+g.nx)
+    let prevHadHole=false
+    if(base>g.base+size) {
+      for(let i=0;i<size;i++) {
+        if(g.columns?.[i]!==0 && prevDist[i]===255) { prevHadHole=true; break }
+      }
     }
+    flood(standing,!compact && (standing<total || thinSlab || prevHadHole))
+    const swap=prevDist; prevDist=curDist; curDist=swap
+  }
+  for(let base=first;base<g.end;base+=size) {
+    const layer=(base-g.base)/size
+    const yLo=base===g.base ? g.plinth : g.ground+layer*g.ch
+    const yHi=g.ground+(layer+1)*g.ch
+    count=0
+    let total=0, standing=0, cantilevered=false
+    loose.fill(0)
+    curDist.fill(255)
+    for(let i=0;i<size;i++) {
+      if(g.columns?.[i]===0) continue
+      if(profile && !activeColumnAt(g,profile,i,yLo,yHi)) continue
+      total++
+      if(!supportedCell(g,base+i,rows)) continue
+      standing++
+      if(base===g.base || prevDist[i]===0) {
+        curDist[i]=0
+        supported[count++]=i
+      } else {
+        loose[i]=1
+        cantilevered=true
+      }
+    }
+    let prevHadHole=false
+    if(base>g.base+size) {
+      for(let i=0;i<size;i++) {
+        if(g.columns?.[i]!==0 && prevDist[i]===255) { prevHadHole=true; break }
+      }
+    }
+    flood(standing,!compact && (standing<total || thinSlab || prevHadHole))
     if(count<standing) {
       for(let i=0;i<size;i++) if(loose[i]) write(base+i,g.hp)
     }
     // Losing two thirds of a storey fails the remaining load paths above.
-    if(count*3<=total) {
+    if(total>0 && count*3<=total) {
       if(!g.site.kind && g.ch>=SINGLE_LAYER_MIN_H && g.landmark?.key!=='wheel' && !hasMeasuredPanels(g.site.lot)) {
         let hasStandingAbove=false
         for(let i=base+size;i<g.end;i++) {
@@ -114,7 +225,8 @@ function cascade(g,id,rows,write) {
       }
       return
     }
-    if(base!==first && count===standing) return
+    const swap=prevDist; prevDist=curDist; curDist=swap
+    if(base!==first && count===standing && !cantilevered) return
   }
 }
 

@@ -1,7 +1,8 @@
-import {decodeBinaryFrame, hasC2Player, hasV120Player} from './network-binary.mjs'
+import {decodeBinaryFrame, hasC2Player, hasV120Player, hasV132Player, initDefaultWeaponSlots} from './network-binary.mjs'
 import {BINARY_OW_MAGIC, decodeOpenWorldFrame} from './network-binary-ow.mjs'
 import {damageChanges, mergeDamage} from './network-damage.mjs'
 import {clashBounds} from './clash-site.mjs'
+import {ammoSlotOf, arsenal} from './arsenal.mjs'
 export {
   BINARY_CMD_BYTES,
   BINARY_CMD_EX_BYTES,
@@ -90,24 +91,24 @@ export function parseHello(value) {
 }
 
 export function buttons(input) {
-  const altMode = input.weapon === 2 ? (input.twinSalvoMode ? 1 : 0) : (input.dragoonMode === 1 ? 1 : 0)
   return +!!input.fire | (!!input.lock << 1) | (!!input.jump << 2) |
     (!!input.boost << 3) | (!!input.dive << 4) | (!!input.ping << 5) |
     ((input.guard & 3) << 6) | (!!input.stow << 8) |
     ((input.passiveShield === false ? 1 : 0) << 9) |
-    (altMode << 10) |
+    ((input.dragoonMode === 1 ? 1 : 0) << 10) |
     ((input.castUlt ? 1 : 0) << 11) |
     ((input.castSkill ? 1 : 0) << 12) |
     ((input.mobilityMode === 1 ? 1 : 0) << 13) |
     ((input.aimAssist ? 1 : 0) << 14) |
-    ((input.autoLock ? 1 : 0) << 15)
+    ((input.autoLock ? 1 : 0) << 15) |
+    ((input.twinSalvoMode ? 1 : 0) << 16)
 }
 
 const unit = n => Math.max(-1, Math.min(1, n))
 export function parseCommand(value) {
   if (!Array.isArray(value) || value.length !== 7 || !value.every(Number.isFinite)) return null
   const [seq, mx, mz, yaw, pitch, bits, weapon] = value
-  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 65535 ||
+  if (!Number.isSafeInteger(seq) || seq < 1 || !Number.isInteger(bits) || bits < 0 || bits > 131071 ||
       !Number.isInteger(weapon) || weapon < 1 || weapon > 10) return null
   return {
     seq, mx: unit(mx), mz: unit(mz), weapon, yaw: yaw % (2 * Math.PI),
@@ -116,8 +117,8 @@ export function parseCommand(value) {
     boost: !!(bits & 8), dive: !!(bits & 16), ping: !!(bits & 32),
     guard: (bits >> 6) & 3, stow: !!(bits & 256),
     passiveShield: !(bits & 512),
-    dragoonMode: weapon === 2 ? 0 : ((bits & 1024) ? 1 : 0),
-    twinSalvoMode: weapon === 2 && !!(bits & 1024),
+    dragoonMode: (bits & 1024) ? 1 : 0,
+    twinSalvoMode: !!(bits & 65536),
     castUlt: !!(bits & 2048),
     castSkill: !!(bits & 4096),
     mobilityMode: (bits & 8192) ? 1 : 0,
@@ -209,9 +210,10 @@ function unpackPlayer(row) {
   p.guard = stance & 3
   p.stow = !!(stance & 4)
   p.autoHealing = !!(stance & 8)
+  initDefaultWeaponSlots(p)
   const c2 = row[playerKeys.length + 1]
   if (Array.isArray(c2)) {
-    const [shieldHp, maxShieldHp, shieldCooldown, boostOverheat, weaponOverheat, stagger, evade, streak, bountyScore, lockCode, f2, v120] = c2
+    const [shieldHp, maxShieldHp, shieldCooldown, boostOverheat, weaponOverheat, stagger, evade, streak, bountyScore, lockCode, f2, v120, v132] = c2
     p.shieldHp = shieldHp
     p.maxShieldHp = maxShieldHp
     p.shieldCooldown = shieldCooldown
@@ -238,6 +240,38 @@ function unpackPlayer(row) {
       p.overdrive = 0
       p.ultWindup = 0
       p.ultWavesLeft = 0
+    }
+    if (Array.isArray(v132)) {
+      const [wa, wc, wf, swarmLeft, swarmCd, swarmCdMax] = v132
+      if (Array.isArray(wa)) {
+        p.weaponAmmo[2] = wa[0] ?? arsenal[2].maxAmmo
+        p.weaponAmmo[5] = wa[1] ?? arsenal[5].maxAmmo
+        p.weaponAmmo[6] = wa[2] ?? arsenal[6].maxAmmo
+        p.weaponAmmo[7] = wa[3] ?? arsenal[7].maxAmmo
+        p.weaponAmmo[8] = wa[4] ?? arsenal[8].maxAmmo
+        p.weaponAmmo[9] = p.weaponAmmo[10] = p.weaponAmmo[2]
+      }
+      if (Array.isArray(wc)) {
+        p.weaponCd[1] = wc[0] ?? 0
+        p.weaponCd[2] = wc[1] ?? 0
+        p.weaponCd[5] = wc[2] ?? 0
+        p.weaponCd[6] = wc[3] ?? 0
+        p.weaponCd[7] = wc[4] ?? 0
+        p.weaponCd[8] = wc[5] ?? 0
+        p.weaponCd[3] = p.skill ?? 0
+      }
+      if (Array.isArray(wf)) {
+        p.weaponReloadFrac[2] = wf[0] ?? 0
+        p.weaponReloadFrac[5] = wf[1] ?? 0
+        p.weaponReloadFrac[6] = wf[2] ?? 0
+        p.weaponReloadFrac[7] = wf[3] ?? 0
+        p.weaponReloadFrac[8] = wf[4] ?? 0
+        p.weaponReloadFrac[9] = p.weaponReloadFrac[10] = p.weaponReloadFrac[2]
+      }
+      p.dragoonSwarmLeft = swarmLeft ?? 0
+      p.dragoonSwarmCd = swarmCd ?? 0
+      p.dragoonSwarmCdMax = swarmCdMax ?? 10
+      p.maxAmmo = arsenal[ammoSlotOf(p.weapon)]?.maxAmmo || 12
     }
   } else {
     const maxShield = p.role === 1 ? 260 : p.role === 2 ? 150 : 180
@@ -283,7 +317,8 @@ function encPlayer(p) {
     s += encVal(p[playerKeys[i]])
   }
   const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
-  const hasC2 = hasC2Player(p) || hasV120Player(p)
+  const hasV132 = hasV132Player(p)
+  const hasC2 = hasC2Player(p) || hasV120Player(p) || hasV132
   if (stance || hasC2) s += ',' + stance
   if (hasC2) {
     const f2 = (p.passiveShield === false ? 0 : 1) |
@@ -297,12 +332,38 @@ function encPlayer(p) {
     const v120Tail = hasV120
       ? ',[' + (p.mobilityMode === 1 ? 1 : 0) + ',' + encVal(p.overdrive ?? 0) + ',' +
         encVal(p.ultWindup ?? 0) + ',' + (p.ultWavesLeft ?? 0) + ']'
-      : ''
+      : (hasV132 ? ',null' : '')
+    let v132Tail = ''
+    if (hasV132) {
+      const wa = p.weaponAmmo
+      const wc = p.weaponCd
+      const wf = p.weaponReloadFrac
+      v132Tail = ',[[' +
+        encVal(wa?.[2] ?? arsenal[2].maxAmmo) + ',' +
+        encVal(wa?.[5] ?? arsenal[5].maxAmmo) + ',' +
+        encVal(wa?.[6] ?? arsenal[6].maxAmmo) + ',' +
+        encVal(wa?.[7] ?? arsenal[7].maxAmmo) + ',' +
+        encVal(wa?.[8] ?? arsenal[8].maxAmmo) + '],[' +
+        encVal(wc?.[1] ?? 0) + ',' +
+        encVal(wc?.[2] ?? 0) + ',' +
+        encVal(wc?.[5] ?? 0) + ',' +
+        encVal(wc?.[6] ?? 0) + ',' +
+        encVal(wc?.[7] ?? 0) + ',' +
+        encVal(wc?.[8] ?? 0) + '],[' +
+        encVal(wf?.[2] ?? 0) + ',' +
+        encVal(wf?.[5] ?? 0) + ',' +
+        encVal(wf?.[6] ?? 0) + ',' +
+        encVal(wf?.[7] ?? 0) + ',' +
+        encVal(wf?.[8] ?? 0) + '],' +
+        encVal(p.dragoonSwarmLeft ?? 0) + ',' +
+        encVal(p.dragoonSwarmCd ?? 0) + ',' +
+        encVal(p.dragoonSwarmCdMax ?? 10) + ']'
+    }
     s += ',[' + encVal(p.shieldHp ?? 0) + ',' + encVal(p.maxShieldHp ?? 0) + ',' +
       encVal(p.shieldCooldown ?? 0) + ',' + encVal(p.boostOverheat ?? 0) + ',' +
       encVal(p.weaponOverheat ?? 0) + ',' + encVal(p.stagger ?? 0) + ',' +
       encVal(p.evade ?? 0) + ',' + encVal(p.streak ?? 0) + ',' +
-      encVal(p.bountyScore ?? 0) + ',' + lockCode + ',' + f2 + v120Tail + ']'
+      encVal(p.bountyScore ?? 0) + ',' + lockCode + ',' + f2 + v120Tail + v132Tail + ']'
   }
   return '[' + s + ']'
 }
@@ -359,7 +420,7 @@ export function encodeFrame(state, team, changes = damageChanges(state.damageChu
     })) : []
     const slimPods = rawPods?.length ? rawPods.map(pod => ({
       id: pod.id, owner: pod.owner, team: pod.team, target: pod.target,
-      index: pod.index, mode: pod.mode, hp: pod.hp, maxHp: pod.maxHp ?? 28,
+      index: pod.index, mode: pod.mode, phase: pod.phase ?? 1, hp: pod.hp, maxHp: pod.maxHp ?? 28,
       x: pod.x, y: pod.y, z: pod.z
     })) : []
     tail += ',' + JSON.stringify({ proj: slimProj, pods: slimPods })

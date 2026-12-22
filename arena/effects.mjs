@@ -16,7 +16,7 @@ import { launch, weapons } from './fx-weapons.mjs'
 function record() {
   return {
     type:'',age:0,life:0,id:0,target:-1,seed:0,combo:1,amount:0,enemy:false,local:false,self:false,
-    weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,crit:false,scoped:false,
+    weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,crit:false,backCrit:false,scoped:false,
     surface:false,markLimit:2,ground:0,arrived:false,ports:Array.from({length:13},V),
     to:V(),body:V(),right:V(),forward:V(),normal:V(),
   }
@@ -40,7 +40,7 @@ export function effects(scene,getAnchor,optics) {
 
   function receive(event,state,me,events) {
     const {type,id,target=-1}=event
-    const p=state.players[id]
+    const p=state.players[id]??(type==='podBreak'?(state.players[target]??me):null)
     if(!Object.hasOwn(lifespan,type)||!p)return
     const e=pool[cursor]
     cursor=(cursor+1)%pool.length
@@ -68,6 +68,7 @@ export function effects(scene,getAnchor,optics) {
     e.arrived=false
     e.blocked=!!event.blocked
     e.crit=!!event.crit
+    e.backCrit=!!event.backCrit
     e.scoped=false
     e.body.set(p.x,p.y+1.6,p.z)
     e.to.set(event.x??p.x,event.y??p.y+1.6,event.z??p.z)
@@ -304,6 +305,23 @@ export function effects(scene,getAnchor,optics) {
         if(!longSniper&&camera.position.distanceToSquared(e.to)>340**2)continue
         if(e.type==='hit'||e.type==='kill'){
           strike.draw(e,e.age,e.type==='kill')
+          if(e.backCrit&&!e.blocked)strike.backCritBurst(e.to,e.age,e.local?1.25:.95,e.seed)
+          continue
+        }
+        if(e.type==='shieldBreak'||e.type==='guardBreak'){
+          strike.shatter(e.to,e.age,e.local?1.25:.95,e.seed)
+          continue
+        }
+        if(e.type==='justGuard'){
+          strike.parry(e.to,e.age,e.local?1.3:1,e.seed)
+          continue
+        }
+        if(e.type==='backCrit'){
+          strike.backCritBurst(e.to,e.age,e.local?1.25:.95,e.seed)
+          continue
+        }
+        if(e.type==='podBreak'){
+          strike.podExplosion(e.to,e.age,e.local?1.2:.95,e.seed)
           continue
         }
         if(e.type==='missile'&&!e.preview)track(e,state,events)

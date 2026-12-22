@@ -169,12 +169,12 @@ export function effectiveRange(weapon) {
 }
 
 export const SOFT_LOCK_MAX_RANGE = 96
-export const AUTO_LOCK_ACQUIRE_COS = 0.90
-export const AUTO_LOCK_HOLD_COS = 0.84
+export const AUTO_LOCK_ACQUIRE_COS = 0.88
+export const AUTO_LOCK_HOLD_COS = 0.80
 export const AUTO_LOCK_MAX_CONVERGE_COS = 0.9981
-export const SOFT_AIM_MAX_YAW_RATE = 1.55
-export const SOFT_AIM_MAX_PITCH_RATE = 1.15
-export const SOFT_AIM_OMEGA_REF = 0.55
+export const SOFT_AIM_MAX_YAW_RATE = 5.2
+export const SOFT_AIM_MAX_PITCH_RATE = 3.8
+export const SOFT_AIM_OMEGA_REF = 1.45
 export const SOFT_AIM_CONVERGE_MAX_OMEGA = 0.35
 const SOFT_LOCK_TURN_RATE = 2.8
 
@@ -198,14 +198,20 @@ export function targetLateralOmega(me, target) {
   return Math.hypot(lx, ly, lz) / Math.max(4, dist)
 }
 
-// Hold-RMB bounded soft auto-aim step: slews camera smoothly toward target body center
-// with ZERO velocity lead and speed-falloff lag, so fast-dashing rivals outrun tracking
-// until they pause, land, or get cornered — and opposing mouse movement immediately overrides.
-export function computeSoftAutoAimStep({ me, target, yaw, pitch, dt, lastUserLook = null, nowMs = 0 } = {}) {
+// SDGO-style Hold-RMB continuous auto-aim step: crisply tracks the locked enemy
+// center with bounded turn rate (~5.2 rad/s) and zero velocity lead/aimbot.
+// Normal & strafing targets stay locked cleanly on the 3P crosshair, while
+// extreme point-blank high-G dashes can still out-turn it visibly. Slight mouse
+// hand tremor blends gently instead of breaking lock; deliberate hard opposing
+// flicks still override immediately.
+export function computeSoftAutoAimStep({ me, target, yaw, pitch, dt, lastUserLook = null, nowMs = 0, camPos = null } = {}) {
   if (!me || !target || !(dt > 0)) return null
-  const dx = target.x - me.x
-  const dy = (target.y + BODY_CENTER_Y) - (me.y + BODY_CENTER_Y)
-  const dz = target.z - me.z
+  const ox = camPos ? camPos.x : me.x
+  const oy = camPos ? camPos.y : (me.y + BODY_CENTER_Y)
+  const oz = camPos ? camPos.z : me.z
+  const dx = target.x - ox
+  const dy = (target.y + BODY_CENTER_Y) - oy
+  const dz = target.z - oz
   const dist = Math.hypot(dx, dy, dz)
   if (dist < 0.5) return null
   const wantYaw = Math.atan2(dx, -dz)
@@ -213,21 +219,25 @@ export function computeSoftAutoAimStep({ me, target, yaw, pitch, dt, lastUserLoo
   const errYaw = wrapAngle(wantYaw - yaw)
   const errPitch = wantPitch - pitch
   const errMag = Math.hypot(errYaw, errPitch)
-  if (errMag <= 0.008 || errMag >= 0.62) return null
+  if (errMag <= 0.002 || errMag >= 0.72) return null
 
   let userScale = 1
   if (lastUserLook && nowMs - lastUserLook.at < 140) {
-    if (Math.hypot(lastUserLook.dx || 0, lastUserLook.dy || 0) > 8 || (lastUserLook.dx || 0) * errYaw < -0.5) {
+    const ldx = lastUserLook.dx || 0
+    const ldy = lastUserLook.dy || 0
+    const moveMag = Math.hypot(ldx, ldy)
+    if ((moveMag > 18 && ldx * errYaw < -4) || moveMag > 40) {
       return null
     }
-    userScale = 0.5
+    // Gently blend slight mouse tremor/micro-drift so holding RMB stays locked like SDGO.
+    userScale = Math.max(0.42, 1 - Math.min(1, moveMag / 20) * 0.58)
   }
 
   const omega = targetLateralOmega(me, target)
-  const speedFactor = 1 / (1 + Math.pow(omega / SOFT_AIM_OMEGA_REF, 1.6))
+  const speedFactor = 1 / (1 + Math.pow(omega / SOFT_AIM_OMEGA_REF, 1.8))
   const maxYaw = SOFT_AIM_MAX_YAW_RATE * speedFactor * userScale * dt
   const maxPitch = SOFT_AIM_MAX_PITCH_RATE * speedFactor * userScale * dt
-  const k = Math.min(1, 5.2 * dt) * speedFactor * userScale
+  const k = Math.min(1, 14.0 * dt) * speedFactor * userScale
   const dyaw = Math.max(-maxYaw, Math.min(maxYaw, errYaw * k))
   const dpitch = Math.max(-maxPitch, Math.min(maxPitch, errPitch * k))
   return { dyaw, dpitch, omega, speedFactor }
@@ -354,7 +364,7 @@ export function pickTarget(state, p, input = p) {
 // Passive SDGO-style forward-cone target acquisition with hold hysteresis.
 // Never spins 360° behind the pilot and respects Step-Cut evade and sniper stealth.
 export function pickAutoLockTarget(state, p, input = p) {
-  if ((state.flight && !state.pvp) || p.stow) return -1
+  if ((state.flight && !state.pvp) || p.stow || (input?.weapon ?? p.weapon) === 5) return -1
   const now = state?.time ?? 0
   const v = writeDirection(input.yaw ?? p.yaw, input.pitch ?? p.pitch, lockDirScratch)
   lockOriginScratch.x = p.x
@@ -427,17 +437,17 @@ export function lockStateFor(state, p, targetId) {
   return range(p, q) <= effectiveRange(p.weapon) ? 'red' : 'yellow'
 }
 
-export function sector(state, p, reach, cosine, lagCtx) {
-  return candidates(state, p, p, reach, cosine, false, lagCtx)
+export function sector(state, p, reach, cosine, lagCtx, look = p) {
+  return candidates(state, p, look ?? p, reach, cosine, false, lagCtx)
 }
 
-export function trace(state, p, reach, lagCtx) {
-  return candidates(state, p, p, reach, 0, true, lagCtx)[0]
+export function trace(state, p, reach, lagCtx, look = p) {
+  return candidates(state, p, look ?? p, reach, 0, true, lagCtx)[0]
 }
 
 // Precision optical raycast for scoped Weapon 5 sniping.
 // Tighter angular tolerance than shoulder hip-fire, plus head/upper-core crit zone.
-export function traceSniper(state, p, reach, lagCtx) {
+export function traceSniper(state, p, reach, lagCtx, look = p) {
   const useLag = !!(lagCtx && lagCtx.history && lagCtx.rewindMs > 0)
   const origin = useLag ? lagCtx.originScratch : center(p)
   const targetOut = useLag ? lagCtx.targetScratch : null
@@ -448,9 +458,11 @@ export function traceSniper(state, p, reach, lagCtx) {
     origin.z = p.z
     lagCtx.hasHitPos = false
   }
+  const aimYaw = look?.yaw ?? p.yaw
+  const aimPitch = look?.pitch ?? p.pitch
   const v = useLag
-    ? writeDirection(p.yaw, p.pitch, lagCtx.dirScratch)
-    : direction(p.yaw, p.pitch)
+    ? writeDirection(aimYaw, aimPitch, lagCtx.dirScratch)
+    : direction(aimYaw, aimPitch)
   let best = null
   let bestX = 0
   let bestY = 0

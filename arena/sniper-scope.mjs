@@ -681,22 +681,30 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   ctx.fillStyle = 'rgba(226, 248, 255, 0.94)'
   ctx.fillText(headText, cx, topY)
 
-  // 4 shot-capacity pips (each shot = 3 capacitor units)
-  const ammo = Math.max(0, Math.min(12, Math.floor(me?.ammo ?? 12)))
-  const pipW = 24
-  const pipGap = 6
-  const pipsTotal = 4 * pipW + 3 * pipGap
+  // 6 shot-capacity pips matching w5 maxAmmo (6 rounds; independent weaponAmmo[5] with direct p.ammo fallback)
+  const hasPerWeapon = Array.isArray(me?.weaponAmmo) && Number.isFinite(me.weaponAmmo[SNIPER_WEAPON])
+  const maxPips = 6
+  const rawAmmo = Number.isFinite(me?.ammo) ? Math.max(0, me.ammo) : maxPips
+  const w5Ammo = hasPerWeapon
+    ? clamp(Math.floor(me.weaponAmmo[SNIPER_WEAPON]), 0, maxPips)
+    : clamp(Math.floor(rawAmmo + 1e-6), 0, maxPips)
+  const w5ReloadFrac = Array.isArray(me?.weaponReloadFrac) && Number.isFinite(me.weaponReloadFrac[SNIPER_WEAPON])
+    ? clamp(me.weaponReloadFrac[SNIPER_WEAPON], 0, 1)
+    : 0
+  const pipW = 18
+  const pipGap = 5
+  const pipsTotal = maxPips * pipW + (maxPips - 1) * pipGap
   const pipX0 = cx - pipsTotal / 2
   const pipY = topY + 18
-  for (let i = 0; i < 4; i++) {
-    const fill = clamp((ammo - i * 3) / 3, 0, 1)
+  for (let i = 0; i < maxPips; i++) {
+    const fill = i < w5Ammo ? 1 : (i === w5Ammo ? w5ReloadFrac : 0)
     const px = pipX0 + i * (pipW + pipGap)
     roundRect(ctx, px, pipY, pipW, 4, 2)
     ctx.fillStyle = 'rgba(140, 200, 235, 0.22)'
     ctx.fill()
-    if (fill > 0) {
+    if (fill > 0.01) {
       roundRect(ctx, px, pipY, pipW * fill, 4, 2)
-      ctx.fillStyle = fill >= 1 ? '#5ff0ff' : '#ffcc62'
+      ctx.fillStyle = fill >= 0.995 ? (w5Ammo <= 1 ? '#ff9f5a' : '#5ff0ff') : '#ffcc62'
       ctx.fill()
     }
   }

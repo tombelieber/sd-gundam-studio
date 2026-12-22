@@ -1,4 +1,4 @@
-import { arsenal } from './arsenal.mjs'
+import { ammoSlotOf, arsenal } from './arsenal.mjs'
 import { tick } from './network-wire.mjs'
 
 export function ticks(seconds, step = tick) {
@@ -20,7 +20,24 @@ export function selectShot(p, input, reserved = 0) {
     w = input.guard === 1 ? 9 : 10
   }
   const spec = arsenal[w]
-  if (!spec || !(p.ammo - reserved >= spec.cost)) return 0
+  if (!spec) return 0
+  if (w === 6 && (p.dragoonSwarmCd ?? 0) > 1e-8) return 0
+  const cost = w === 2 && input.twinSalvoMode ? 2 : spec.cost
+  if (cost > 0) {
+    const slot = ammoSlotOf(w)
+    const activeSlot = ammoSlotOf(p.weapon)
+    const activeSlotAmmo = Array.isArray(p.weaponAmmo) && Number.isFinite(p.weaponAmmo[activeSlot])
+      ? p.weaponAmmo[activeSlot]
+      : null
+    const externalOverride = Number.isFinite(p.ammo) && activeSlotAmmo !== null && p.ammo !== activeSlotAmmo
+    const slotAmmo = Array.isArray(p.weaponAmmo) && Number.isFinite(p.weaponAmmo[slot])
+      ? p.weaponAmmo[slot]
+      : null
+    const avail = externalOverride
+      ? p.ammo
+      : (slotAmmo !== null ? slotAmmo : (p.ammo ?? 0))
+    if (!(avail - reserved >= cost)) return 0
+  }
   if (w === 3 && p.skill !== 0) return 0
   if (w === 4 && !(p.sp >= 100)) return 0
   return w

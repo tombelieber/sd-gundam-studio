@@ -1,4 +1,4 @@
-import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral, reticleBloom, drawCallouts, punchScale } from './impact-feedback.mjs'
+import { feedback, impactMark, damageNumber, direction, killConfirm, peripheral, reticleBloom, drawCallouts, punchScale, drawKillEdgeGlow } from './impact-feedback.mjs'
 import { reticleResourceState, drawAceCrown } from './hud-tactical.mjs'
 import { arsenal } from './arsenal.mjs'
 import { relayAt } from './relay.mjs'
@@ -33,6 +33,7 @@ function readCanvasSize(canvas) {
 }
 const world = new Vector3()
 const point = { x: 0, y: 1, z: 0 }
+const killerPosScratch = { x: 0, y: 0, z: 0 }
 
 function line(ctx, color, width = 1.5) {
   ctx.strokeStyle = ink
@@ -332,6 +333,94 @@ function beacon(ctx, camera, w, h, scale, taken, destination, color, label, deta
   ctx.restore()
 }
 
+// Pulsing crimson world-space (or edge-clamped) Killer Marker shown during death cam.
+function drawKillerMarker(ctx, camera, w, h, scale, loss, me, t, reduced, code) {
+  if (!loss || !Number.isFinite(loss.x) || !Number.isFinite(loss.z)) return
+  killerPosScratch.x = loss.x
+  killerPosScratch.y = (Number.isFinite(loss.y) ? loss.y : 0) + 1.6
+  killerPosScratch.z = loss.z
+  const s = project(killerPosScratch, camera, w, h)
+  const x = s.x - w / 2
+  const y = s.y - h / 2
+  const angle = s.depth < 0 ? Math.atan2(h * 0.5, x) : Math.atan2(y, x)
+  const ex = w * 0.42
+  const ey = h * 0.34
+  const edge = Math.hypot(x / ex, y / ey)
+  const outside = s.depth < camera.near || edge > 1
+  let px = x, py = y
+  if (outside) {
+    const r = 1 / Math.hypot(Math.cos(angle) / ex, Math.sin(angle) / ey)
+    px = r * Math.cos(angle)
+    py = r * Math.sin(angle)
+  } else {
+    px = clamp(px, -ex, ex)
+    py = clamp(py, -ey, ey)
+  }
+  const distM = Number.isFinite(loss.dist) && loss.dist > 0
+    ? Math.round(loss.dist)
+    : Math.round(Math.hypot(loss.x - (me?.x || 0), (loss.y || 0) - (me?.y || 0), loss.z - (me?.z || 0)) * 5)
+  const pulse = reduced ? 0.85 : 0.65 + 0.35 * Math.sin(t * 7.5)
+  const diam = 14 + (reduced ? 0 : 2.5 * pulse)
+
+  ctx.save()
+  ctx.translate(w / 2 + px, h / 2 + py)
+  ctx.scale(scale, scale)
+
+  if (outside) {
+    ctx.save()
+    ctx.rotate(angle)
+    ctx.beginPath()
+    ctx.moveTo(22, -7)
+    ctx.lineTo(31, 0)
+    ctx.lineTo(22, 7)
+    line(ctx, '#ff4d45', 2.6)
+    ctx.restore()
+  }
+
+  // Pulsing outer crimson beacon wave
+  if (!reduced) {
+    const wave = (t * 1.4) % 1
+    ctx.save()
+    ctx.globalAlpha = (1 - wave) * 0.72
+    ctx.beginPath()
+    ctx.arc(0, 0, diam + 18 * wave, 0, tau)
+    ctx.strokeStyle = '#ff5448'
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // Pulsing crimson Killer Diamond
+  ctx.beginPath()
+  ctx.moveTo(0, -diam)
+  ctx.lineTo(diam, 0)
+  ctx.lineTo(0, diam)
+  ctx.lineTo(-diam, 0)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(42,8,14,0.78)'
+  ctx.fill()
+  line(ctx, '#ff4d45', 2.4)
+
+  // Inner sharp white-crimson diamond core
+  ctx.beginPath()
+  ctx.moveTo(0, -5.5)
+  ctx.lineTo(5.5, 0)
+  ctx.lineTo(0, 5.5)
+  ctx.lineTo(-5.5, 0)
+  ctx.closePath()
+  ctx.fillStyle = '#ff8c80'
+  ctx.fill()
+
+  const labelAbove = outside && py > 0
+  const tagY = labelAbove ? -diam - 30 : diam + 15
+  const nameY = labelAbove ? -diam - 16 : diam + 29
+  const distY = labelAbove ? -diam - 43 : diam + 42
+  text(ctx, translate('KILLER', '擊破者', code), 0, tagY, 9.5, '#ff8d82', 88)
+  if (loss.name) text(ctx, loss.name, 0, nameY, 13, white, 132)
+  if (distM > 0) text(ctx, `${distM} m`, 0, distY, 10.5, alert, 72)
+  ctx.restore()
+}
+
 export function targeting() {
   const pings = new Map(), strikes = feedback()
   let lockId = -1, acquisition = 0
@@ -347,7 +436,7 @@ export function targeting() {
     const { w, h } = readCanvasSize(ctx.canvas)
     if (!w || !h || !me || !state) return
     const cx = w / 2, cy = h / 2
-    const scale = clamp(Math.min(w / 920, h / 680), .78, 1.18)
+    const scale = clamp(Math.min(w / 920, h / 680), 0.78, 1.55)
     const compact = w < 760 || h < 520
     const code = normalizeLocale(lang) || 'en'
     const zh = isZhLocale(code), reduced = !!opts.reduced
@@ -359,7 +448,27 @@ export function targeting() {
     }
     strikes.update(state.players, me, events, t)
     if (!me.hp) {
-      clear()
+      // Do NOT wipe strikes.incoming on frame 0: let fatal directional chevrons linger (1.6s)
+      // AND project the pulsing crimson Killer Diamond marker on screen or edge!
+      pings.clear()
+      acquisition = 0
+      lockId = -1
+      ctx.save()
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.globalAlpha = 1
+      peripheral(ctx, strikes.incoming, camera, w, h, t, reduced)
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.scale(scale, scale)
+      direction(ctx, strikes.incoming, camera, t, reduced, () => false, 1.6)
+      ctx.restore()
+      if (opts.loss) {
+        drawKillerMarker(ctx, camera, w, h, scale, opts.loss, me, t, reduced, code)
+      }
+      ctx.restore()
       return
     }
 
@@ -475,8 +584,9 @@ export function targeting() {
       damageNumber(ctx, n, 0, 0, t, reduced)
       ctx.restore()
     }
+    drawKillEdgeGlow(ctx, w, h, strikes.killGlowAt, t, reduced)
     ctx.translate(cx, cy)
-    const pScale = scale * punchScale(strikes.punchAt, t, reduced)
+    const pScale = scale * punchScale(strikes.punchAt, t, reduced, strikes.killPunchAt)
     ctx.scale(pScale, pScale)
     direction(ctx, strikes.incoming, camera, t, reduced, (x, y) => {
       const across = cx + x * scale, down = cy + y * scale
@@ -484,6 +594,7 @@ export function targeting() {
       return down < 68 || down > h - 72 || taken.some(near) || labels.some(near)
     })
     if (!scoped) reticle(ctx, locked, lockedInRange, strikes, me, t, state.time, reduced)
+    else if (strikes.impact?.kill) impactMark(ctx, strikes.impact, t, reduced)
     drawCallouts(ctx, strikes.callouts, h < 510 ? -62 : -82, t, code, reduced)
     killConfirm(ctx, strikes.kills, h < 510 ? 56 : 104, t, code, reduced)
     ctx.restore()

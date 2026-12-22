@@ -61,7 +61,7 @@ export function surface(e,rows,breaking=false,airspace){
 }
 
 export function impacts({line,sprite,chip,stamp}){
-  const x=V(),y=V(),a=V(),b=V(),c=V(),v=V(),dust=V(),wind=V()
+  const x=V(),y=V(),a=V(),b=V(),c=V(),v=V(),dust=V(),wind=V(),d=V(),e0=V()
   const eye=V()
   let cockpit=false
   function frame(weather,camera,inside){
@@ -73,17 +73,17 @@ export function impacts({line,sprite,chip,stamp}){
   // Directional spray. A few heavy pieces lose speed more slowly than the
   // hot filaments, tumble around their own axes and bounce off the ground.
   function fan(e,t,size,power,kill){
-    if(t>(kill?1.33:.72))return
+    if(t>(kill?1.88:.72))return
     const {to,normal,blocked,ground,weapon}=e
     const cut=weapon===1&&!kill
-    const count=kill?80:blocked?26:Math.round(29*size)
-    const weight=kill?2.18:size
+    const count=kill?104:blocked?26:Math.round(29*size)
+    const weight=kill?2.85:size
     const g=19
     for(let i=0;i<count;i++){
       const n=e.seed+19*i
       const solid=i%4===0&&!blocked
-      const age=t-seed(n)*.026
-      const life=(.58+.42*seed(n+1))*(solid?(kill?1.32:.68):(kill?.72:.345))
+      const age=t-seed(n)*(kill?.052:.026)
+      const life=(.58+.42*seed(n+1))*(solid?(kill?1.78:.68):(kill?.92:.345))
       if(age<0||age>life)continue
       const f=age/life
       const angle=i*2.39996+.76*seed(n+2)
@@ -93,9 +93,9 @@ export function impacts({line,sprite,chip,stamp}){
       const radius=Math.sqrt(1-plunge*plunge)
       v.copy(normal).multiplyScalar(plunge)
         .addScaledVector(x,radius*Math.cos(angle)).addScaledVector(y,radius*Math.sin(angle))
-      const speed=(solid?14:cut?23:weapon===7?55:43)*(.31+.82*seed(n+4))*Math.sqrt(weight)
+      const speed=(solid?(kill?18:14):cut?23:weapon===7?55:43)*(.31+.82*seed(n+4))*Math.sqrt(weight)
       v.multiplyScalar(speed)
-      if(solid)v.y+=3.8
+      if(solid)v.y+=kill?5.6:3.8
       if(e.surface&&normal.y>.5)v.y=Math.abs(v.y)
       const drag=solid?1.41:3.55
       const distance=(1-Math.exp(-drag*age))/drag
@@ -123,9 +123,13 @@ export function impacts({line,sprite,chip,stamp}){
       const ion=weapon===5||weapon===6?mint:weapon===1?rose:weapon===4||weapon===8?ice:cream
       const color=blocked?(i%2?ice:cream):i%4===1?ion:i%5===3?cream:i%3?gold:fire
       if(solid){
-        const r=(.071+.096*seed(n+7))*weight
-        chip(b,n,age,r,i%3===0?blue:i%2?alloy:steel,alpha,heat*1.35)
-        if(heat>.13)sprite(b,r*3.6,r*2.9,fire,heat*power*.78)
+        const r=(kill?(.095+.135*seed(n+7)):(.071+.096*seed(n+7)))*weight
+        chip(b,n,age,r,i%3===0?blue:i%2?alloy:steel,alpha,heat*(kill?1.75:1.35))
+        if(heat>.12)sprite(b,r*(kill?4.4:3.6),r*(kill?3.5:2.9),kill&&i%2?hot:fire,heat*power*(kill?1.08:.78))
+        if(kill&&i%2===0){
+          c.lerpVectors(to,b,.86)
+          sprite(c,r*4.2,r*3.6,soot,.52*alpha,2,angle+age*1.4,n%67)
+        }
       }
       line(a,b,.003,w,color,.16*alpha,alpha*(solid?heat:1.54))
       // The point of a spark tapers into the air, never a square cap.
@@ -133,9 +137,9 @@ export function impacts({line,sprite,chip,stamp}){
         c.subVectors(b,a).setLength(w*1.6).add(b)
         line(b,c,w,.002,color,alpha*1.51,.03)
       }
-      if(kill&&!solid&&i%7===0){
+      if(kill&&!solid&&i%6===0){
         c.lerpVectors(to,a,.79)
-        sprite(c,.45,.39,soot,.55*alpha,2,angle+age,n%71)
+        sprite(c,.62,.54,soot,.62*alpha,2,angle+age,n%71)
       }
       if(!solid&&i%5===2)sprite(b,w*5,w*4,color,alpha)
     }
@@ -145,37 +149,116 @@ export function impacts({line,sprite,chip,stamp}){
     const {to}=e
     const sniperImpact=e.weapon===5&&(e.scoped||e.amount>=170)
     const heavy=e.weapon===8||e.weapon===4||e.weapon===3||sniperImpact
-    const count=kill?17:e.weapon===8?13:sniperImpact?11:heavy?8:5
+    const count=kill?28:e.weapon===8?13:sniperImpact?11:heavy?8:5
     for(let i=0;i<count;i++){
       const n=e.seed+43*i
-      const delay=i===0?0:seed(n)*(kill?.177:.071)
+      const delay=i===0?0:seed(n)*(kill?.36:.071)
       const age=t-delay
       if(age<0)continue
-      const life=kill?1.72:.79
+      const life=kill?2.4:.79
       const fraction=age/life
       if(fraction>=1)continue
       const arc=i*2.4+seed(n+1)
-      const travel=(i===0?0:.39+.84*seed(n+2))*size*ease(age/(kill?.43:.29))
+      const travel=(i===0?0:.39+.96*seed(n+2))*size*ease(age/(kill?.48:.29))
       dust.copy(to).addScaledVector(x,Math.sin(arc)*travel)
         .addScaledVector(y,Math.cos(arc)*travel*.83)
         .addScaledVector(e.normal,travel*(.1+.51*seed(n+4)))
         .addScaledVector(wind,age*fraction)
-      dust.y=Math.max(e.ground+.09,dust.y+(age*1.26+age*age*.56)*(.89+seed(n+3)))
-      const r=size*scale*(.57+.63*seed(n+5))*ease((age+.02)/.24)
+      dust.y=Math.max(e.ground+.09,dust.y+(age*(kill?1.88:1.26)+age*age*(kill?.72:.56))*(.89+seed(n+3)))
+      const r=size*scale*(kill?(.68+.74*seed(n+5)):(.57+.63*seed(n+5)))*ease((age+.02)/.24)
       const spin=arc+age*(i%2?1:-1)
-      const hotAge=age/((kill?.58:heavy?.29:.145)*(.78+.35*seed(n+6)))
+      const hotAge=age/((kill?.78:heavy?.29:.145)*(.78+.35*seed(n+6)))
       if(fraction>.024){
         const dim=clamp((fraction-.02)*6)*fading(fraction,.27,1)
-        const radius=r*(.95+fraction*.65)
-        sprite(dust,radius,radius*.92,i%2?soot:smoke,dim*(kill?.67:.43)*power,2,spin,n%59+.54*age)
+        const radius=r*(.95+fraction*(kill?.85:.65))
+        sprite(dust,radius,radius*.92,i%2?soot:smoke,dim*(kill?.82:.43)*power,2,spin,n%59+.54*age)
       }
       if(hotAge<1){
-        const gain=power*fading(hotAge,.39,1)*(kill?1:heavy?.88:.62)
-        sprite(dust,r*(kill?1.26:1.18),r*(.84+.39*seed(n+9)),i%3?hot:fire,gain,4,-spin,n%43+hotAge)
-        if(i===0&&hotAge<.55){
+        const gain=power*fading(hotAge,.39,1)*(kill?1.16:heavy?.88:.62)
+        sprite(dust,r*(kill?1.42:1.18),r*(.84+.39*seed(n+9)),i%3?hot:fire,gain,4,-spin,n%43+hotAge)
+        if(i<=(kill?2:0)&&hotAge<.55){
           // Inner depth-offset incandescent core cluster for multi-layered 3D fireball volume.
-          sprite(to,r*.88,r*.82,cream,gain*1.08,1,spin*.5)
+          sprite(i===0?to:dust,r*(kill?1.08:.88),r*(kill?.98:.82),cream,gain*(kill?1.26:1.08),1,spin*.5)
         }
+      }
+    }
+  }
+
+  // Multi-stage mobile-suit reactor detonation on kill:
+  // primary white-gold plasma core flash + 3D volumetric expanding shockwave halo
+  // + staggered secondary chain-detonation fireballs at 0.14s and 0.30s.
+  function reactorChain(e,t,size,power,scale){
+    const {to,normal}=e
+    if(t<.44){
+      const coreFade=fading(t,.02,.42)*power
+      if(coreFade>.01){
+        const coreR=size*(1.75+1.15*ease(t/.11))
+        sprite(to,coreR,coreR*.94,cream,coreFade*1.85,1,.08)
+        sprite(to,coreR*1.38,coreR*1.28,gold,coreFade*1.48,4,e.seed*.03,t*3.2)
+        sprite(to,size*4.4,size*.54,cream,coreFade*1.42,1,.13)
+        sprite(to,size*3.2,size*.46,gold,coreFade*1.18,1,-.58)
+      }
+    }
+    // 3D volumetric expanding shockwave halo (segmented 3D arcs + radial pressure needles; zero 2D rings).
+    if(t<.48){
+      const waveR=size*3.75*ease(t/.44)
+      const waveFade=fading(t,.06,.48)*power
+      if(waveFade>.01&&waveR>.1){
+        const segs=16
+        const step=(Math.PI*2)/segs
+        const thick=size*(.18*(1-t/.48)+.03)
+        for(let i=0;i<segs;i++){
+          const a0=i*step+e.seed*.17,a1=(i+1)*step+e.seed*.17
+          a.copy(to).addScaledVector(x,Math.cos(a0)*waveR).addScaledVector(y,Math.sin(a0)*waveR*.62)
+            .addScaledVector(normal,Math.sin(a0)*waveR*.45)
+          b.copy(to).addScaledVector(x,Math.cos(a1)*waveR).addScaledVector(y,Math.sin(a1)*waveR*.62)
+            .addScaledVector(normal,Math.sin(a1)*waveR*.45)
+          line(a,b,thick,thick,i%2?cream:gold,waveFade*1.42,waveFade*1.15)
+        }
+        for(let i=0;i<12;i++){
+          const a0=i*(Math.PI*2/12)+e.seed*.41+t*1.6
+          const a1=(i+1)*(Math.PI*2/12)+e.seed*.41+t*1.6
+          const r2=waveR*.82
+          a.copy(to).addScaledVector(x,Math.cos(a0)*r2*.55).addScaledVector(y,Math.sin(a0)*r2)
+            .addScaledVector(normal,Math.cos(a0)*r2*.75)
+          b.copy(to).addScaledVector(x,Math.cos(a1)*r2*.55).addScaledVector(y,Math.sin(a1)*r2)
+            .addScaledVector(normal,Math.cos(a1)*r2*.75)
+          line(a,b,thick*.72,thick*.72,i%2?hot:cream,waveFade*1.08,waveFade*.85)
+        }
+      }
+    }
+    // Staggered secondary chain-detonation fireballs at 0.14s and 0.30s.
+    for(let stage=0;stage<2;stage++){
+      const delay=stage===0?.14:.30
+      const span=stage===0?.52:.62
+      const age=t-delay
+      if(age<0||age>span)continue
+      const u=age/span
+      const fade=power*fading(u,.08,1)
+      const n=e.seed+(stage+1)*97
+      const ang=seed(n)*Math.PI*2
+      const lateral=(stage===0?1.35:1.68)*scale
+      e0.copy(to).addScaledVector(x,Math.cos(ang)*lateral)
+        .addScaledVector(y,Math.sin(ang)*lateral*.65)
+        .addScaledVector(normal,(seed(n+1)-.3)*lateral*.55)
+      e0.y=Math.max(e.ground+.18,e0.y+(stage===0?.65:1.25)*scale+age*1.1)
+      const r=size*(stage===0?.76:.92)*(.48+1.18*ease(age/.16))
+      if(u<.42){
+        const flash=fade*fading(u,0,.42)
+        sprite(e0,r*1.22,r*1.12,cream,flash*1.65,1,ang)
+        sprite(e0,r*2.4,r*.36,gold,flash*1.32,1,ang+.22)
+      }
+      sprite(e0,r*1.35,r*1.24,stage===0?hot:fire,fade*1.32,4,ang-age*1.8,age*3.1+stage)
+      if(u>.12){
+        sprite(e0,r*(1.1+u*.75),r*(1.0+u*.68),soot,fade*.74,2,ang+age,n%53+age)
+      }
+      const rays=stage===0?10:12
+      for(let k=0;k<rays;k++){
+        const ra=k*(Math.PI*2/rays)+seed(n+k+5)
+        const dist=r*(.45+1.35*ease(u))*(.7+.5*seed(n+k+19))
+        d.copy(e0).addScaledVector(x,Math.cos(ra)*dist).addScaledVector(y,Math.sin(ra)*dist)
+          .addScaledVector(normal,Math.sin(ra*1.7)*dist*.55)
+        line(e0,d,size*.095*(1-u)+.012,.006,k%2?cream:gold,fade*1.38,.05)
       }
     }
   }
@@ -228,12 +311,13 @@ export function impacts({line,sprite,chip,stamp}){
     const distance=eye.distanceTo(to)
     const view=cockpit?clamp((distance-3.4)/7.8):clamp((distance-2.)/5.5)
     const sniperImpact=weapon===5&&(e.scoped||e.amount>=170)
-    // Scale W8 Chest Cannon impact burst to visually match its 7u splash radius.
-    const force=kill?2.26:blocked?1.09:weapon===8?3.15:e.surface?(sniperImpact?1.85:1.1):sniperImpact?2.05:Math.min(1.75,.89+.0051*e.amount)
-    const scale=.61+.39*view,size=force*scale
+    // Scale W8 Chest Cannon impact burst to visually match its 7u splash radius,
+    // and make mobile-suit KILLS unmistakably larger and more violent than normal hits.
+    const force=kill?4.35:blocked?1.09:weapon===8?3.15:e.surface?(sniperImpact?1.85:1.1):sniperImpact?2.05:Math.min(1.75,.89+.0051*e.amount)
+    const scale=kill?(.82+.18*view):(.61+.39*view),size=force*scale
     const tint=blocked?enemy?ice:coral:weapon===1?rose:weapon===8?coral:weapon===6?jade:gold
-    const power=(e.local?1:.81)*(.52+.48*view)
-    const fresh=fading(t,.028,kill?.27:.148)
+    const power=(e.local?1:.81)*(kill?(.86+.14*view):(.52+.48*view))
+    const fresh=fading(t,.028,kill?.38:.148)
     const height=to.y-e.ground
     x.crossVectors(normal,Math.abs(normal.y)>.92?north:up).normalize()
     y.crossVectors(x,normal).normalize()
@@ -257,24 +341,25 @@ export function impacts({line,sprite,chip,stamp}){
       }
     }
     if(t<.34){
-      const r=size*(kill?3:1.96)*ease(t/.34)
+      const r=size*(kill?3.4:1.96)*ease(t/.34)
       const fade=fading(t,.068,.34)
-      const spikes=kill?12:blocked?10:8
+      const spikes=kill?16:blocked?10:8
       // Volumetric shock burst + radial 3D directional spikes (replaces flat 2D rings).
       sprite(to,r*.92,r*.84,blocked?tint:fog,fade*(blocked?.78:.44),blocked?1:2,e.seed*.02+t,t*2.4)
-      if(kill)sprite(to,r*1.18,r*1.06,cream,fade*.96,4,e.seed*.04,t*3.1)
+      if(kill)sprite(to,r*1.28,r*1.16,cream,fade*1.18,4,e.seed*.04,t*3.1)
       for(let s=0;s<spikes;s++){
         const ang=s*(Math.PI*2/spikes)+e.seed*.31+t*2.2
         const depth=(blocked?.38:.22+.55*seed(e.seed+s+19))*r
         a.copy(to).addScaledVector(x,Math.cos(ang)*r*.28).addScaledVector(y,Math.sin(ang)*r*.28)
         b.copy(to).addScaledVector(x,Math.cos(ang)*r*1.12).addScaledVector(y,Math.sin(ang)*r*1.12)
           .addScaledVector(normal,depth)
-        line(a,b,blocked?.12:.095,.008,s%2?(blocked?tint:cream):(kill?cream:tint),fade*1.18,.04)
+        line(a,b,blocked?.12:kill?.14:.095,.008,s%2?(blocked?tint:cream):(kill?cream:tint),fade*(kill?1.42:1.18),.04)
       }
     }
-    if(!blocked&&!kill)signature(e,t,size,power)
+    if(kill)reactorChain(e,t,size,power,scale)
+    if(!blocked)signature(e,t,size,power)
     fan(e,t,force,power,kill)
-    if(!blocked)detonation(e,t,force,kill,power*(.33+.67*view),scale)
+    if(!blocked)detonation(e,t,force,kill,power*(kill?(.84+.16*view):(.33+.67*view)),scale)
   }
 
   function shatter(origin,t,power=1,seedOffset=17){

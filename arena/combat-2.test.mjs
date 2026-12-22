@@ -338,7 +338,7 @@ test('7. DRAGOON Weapon 6 Dual Mode: ALL 8 pods Follow vs Swarm, 28 HP destructi
   assert.equal(DRAGOON_COUNT, 8)
   assert.equal(DRAGOON_POD_HP, 28)
   assert.equal(DRAGOON_SWARM_DURATION, 5.5)
-  assert.equal(DRAGOON_SWARM_RADIUS, 3.8)
+  assert.equal(DRAGOON_SWARM_RADIUS, 4.4)
   assert.equal(DRAGOON_SWARM_POKE_DAMAGE, 9)
 
   // Mode 1 — Follow Fire spawns ALL 8 pods in formation (LMB, lock: false).
@@ -361,11 +361,11 @@ test('7. DRAGOON Weapon 6 Dual Mode: ALL 8 pods Follow vs Swarm, 28 HP destructi
   sw.tick(240) // 4 seconds of continuous swarm pokes
   assert.ok(sw.q.hp >= 1, `DRAGOON swarm alone must NOT kill a pilot (got hp=${sw.q.hp})`)
 
-  // Pod counterplay: saber sweep destroys orbiting enemy pods and awards +8 Boost per pod!
+  // Pod counterplay: saber sweep destroys orbiting enemy pods once they arrive in orbit and awards +8 Boost per pod!
   const brk = openAirPvpDuel()
   brk.q.boost = 20
   brk.inputs[0] = { weapon: 6, dragoonMode: 1, fire: true, lock: true }
-  brk.tick(8)
+  brk.tick(36) // allow 0.50s LAUNCH_TRANSIT fly-out from Gundam wings into orbital ring around q
   brk.inputs[0] = {}
   brk.inputs[1] = { weapon: 1, fire: true }
   brk.tick(15)

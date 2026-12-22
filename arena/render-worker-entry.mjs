@@ -332,6 +332,10 @@ function startWorkerRuntime(scope) {
       workerFps,
       workerFrameMs,
       workerP95Ms,
+      view: game.view ?? 0,
+      side: game.side ?? 1,
+      aimYaw: game.aimYaw ?? 0,
+      aimPitch: game.aimPitch ?? 0,
     }, buf)
     // Detach ownership via Transferable; allocate a fresh tiny 288B slab next frame if detached.
     const meta = (forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2)
@@ -512,7 +516,8 @@ function startWorkerRuntime(scope) {
       const initLang = msg.lang || 'en'
       const wantGpuHud = msg.useGpuHud === true
       gpuHudAllowed = wantGpuHud
-      gpuHudMaxDpr = Number.isFinite(msg.maxDpr) ? Math.max(0.5, Math.min(1.5, msg.maxDpr)) : 1.5
+      const gpuHudDprCap = msg.coarseMobile ? 1.5 : 2.0
+      gpuHudMaxDpr = Number.isFinite(msg.maxDpr) ? Math.max(0.5, Math.min(gpuHudDprCap, msg.maxDpr)) : gpuHudDprCap
       const [{ hydrateCityFromSlab, loadCityData }, { loadLocale }] = await Promise.all([
         import('./city-data-stub.mjs'),
         import('./locale-loader.mjs'),

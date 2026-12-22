@@ -107,27 +107,31 @@ export function forearms(world,assets){
     _rot.setPosition(_cross)
     cuffMatrix.premultiply(_rot)
   }
-  function shields(pilot,gear,time,quiet,passiveMask=0,impact=0){
+  function shields(pilot,gear,time,quiet,passiveMask=0,impact=0,shieldBroken=false){
     const activeL=gear.panels?.L||0,activeR=gear.panels?.R||0
     const activeStrength=Math.max(activeL,activeR,gear.shield||0)
     const impactPower=quiet?0:Math.max(0,Math.min(1.4,impact||0))
-    let passiveOnAny=false
+    let passiveOnAny=false,passiveMax=0
     for(const side of ['L','R']){
       const bit=side==='L'?1:2
       const active=side==='L'?activeL:activeR
-      const passive=!!(passiveMask&bit)
+      const rawPassive=shieldBroken?0:(gear.passive!=null?(gear.passive[side]||0):((passiveMask&bit)?1:0))
+      const passive=Math.max(0,Math.min(1,rawPassive))
       const part=arms[side].cuff,node=nodes['Halo.'+side]
       const emitter=pilot.byName['Guard.'+side]
       const socket=pilot.byName['Halo.'+side]
       const anchor=emitter||socket
       const activeOn=active>.02&&part.visible&&!!anchor
-      const passiveOn=passive&&part.visible&&!!anchor
+      const passiveOn=!activeOn&&passive>.02&&part.visible&&!!anchor
       if(activeOn||passiveOn){
-        if(passiveOn&&!activeOn)passiveOnAny=true
+        if(passiveOn){
+          passiveOnAny=true
+          if(passive>passiveMax)passiveMax=passive
+        }
         // Anchor the authentic Studio MX2200 beam shield at the canonical Halo rest offset
         // (0, -0.281, 0.236) on Guard so its core aperture aligns directly over the raised
         // faceted red forearm gem without inheriting 3P Halo world offsets.
-        const deploy=activeOn?T.MathUtils.smoothstep(active,.02,.92):1
+        const deploy=activeOn?T.MathUtils.smoothstep(active,.02,.92):T.MathUtils.smoothstep(passive,.02,.92)
         node.scale.setScalar(deploy)
         _tmpM.multiplyMatrices(part.matrix,anchor.matrixWorld)
         if(emitter){
@@ -138,13 +142,17 @@ export function forearms(world,assets){
         // Use true world-space scale from part.matrix * anchor.matrixWorld only —
         // never mix in part.matrix.getMaxScaleOnAxis() which carries 1/rootScale (2.551x).
         const baseScale=Math.max(_haloS.x,_haloS.y,_haloS.z)
-        const shieldScale=baseScale*(activeOn?1.68:0.42)*deploy
-        if(passiveOn&&!activeOn){
-          // Match 3P passive F shield forward-outward orientation in camera space
-          // while keeping the central aperture seated directly over the Guard gem.
-          const sign=side==='L'?1:-1
-          _pZ.set(sign*.44,.12,-.89).normalize()
-          _pY.set(0,1,0).addScaledVector(_pZ,-_pZ.y).normalize()
+        const shieldScale=baseScale*(activeOn?1.68:1.24)*deploy
+        if(passiveOn){
+          // Camera-space outward-forward passive MX2200 orientation:
+          // - Camera space has Right = +X, Left = -X (`sign = side === 'R' ? 1 : -1`).
+          // - Normal `_pZ` faces boldly outward-forward so |view·normal| reads broad (~0.70-0.85).
+          // - In `stage/iris.js`, the tall 2.21u kite blade lies in local -Y and the 1.245u crown
+          //   lies in local +Y, so point `_pY` downward (matching E Active Guard) so the kite rises upright.
+          const sign=side==='R'?1:-1
+          _pZ.set(sign*.20,.10,-.975).normalize()
+          _pY.set(-sign*.09,-1,0)
+          _pY.addScaledVector(_pZ,-_pY.dot(_pZ)).normalize()
           _pX.crossVectors(_pY,_pZ).normalize()
           _pY.crossVectors(_pZ,_pX).normalize()
           _pM.makeBasis(_pX,_pY,_pZ)
@@ -156,7 +164,7 @@ export function forearms(world,assets){
         node.scale.setScalar(0)
       }
     }
-    const power=quiet?0:Math.min(1.35,Math.max(activeStrength*.36,passiveOnAny?.25:0)+impactPower)
+    const power=quiet?0:Math.min(1.35,Math.max(activeStrength*.36,passiveMax*.28)+impactPower)
     panel(power,quiet?0:time,activeStrength>.02||passiveOnAny)
   }
   for(const asset of assets)if(asset)geometries.set(asset,sections(asset))

@@ -1,9 +1,9 @@
-import { arsenal } from './arsenal.mjs'
+import { AMMO_SLOTS, ammoSlotOf, arsenal, maxAmmoFor } from './arsenal.mjs'
 import { clashSite } from './clash-site.mjs'
 import { createLagQuery, resolveTargetForHit } from './lag-comp.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
-import { aimConvergeDir, aimPoint, center, face, impact, impactAlong, lockStateFor, pickAutoLockTarget, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
+import { aimPoint, center, face, impact, impactAlong, lockStateFor, pickAutoLockTarget, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
 import {
   SNIPER_CHARGE_DURATION,
   SNIPER_REVEAL_DURATION,
@@ -18,9 +18,11 @@ import { isBackAttack, mitigate, posture } from './sim-defense.mjs'
 import { displace } from './sim-flight.mjs'
 import {
   DRAGOON_SABER_HIT_RADIUS,
-  PROJECTILE_SPEEDS,
+  DRAGOON_SWARM_ACTIVE_SEC,
+  DRAGOON_SWARM_CD_SEC,
   PROJECTILE_WEAPONS,
   clearOwnerEntities,
+  countOwnerSwarmPods,
   damagePodsAlongSegment,
   damagePodsInRadius,
   spawnDragoonFollow,
@@ -43,6 +45,7 @@ export const HEAVY_SLASH_COOLDOWN = 1.1
 export const TWIN_SALVO_COST = 2
 export const TWIN_SALVO_DAMAGE = 62
 export const TWIN_SALVO_RECOVERY = 0.42
+export const GLOBAL_CADENCE_CD = 0.12
 
 export const respawnDelay = 3.5
 export const cooldowns = [10, 10, 8]
@@ -51,6 +54,50 @@ export const autoHealRate = 0.06
 const gun = Symbol('weapons')
 const identity = Symbol('identity')
 const charge = (p, amount) => { p.sp = Math.min(100, p.sp + amount) }
+
+const _fireAim = { yaw: 0, pitch: 0, x: NaN, y: NaN, z: NaN, hasPoint: false }
+
+function resolveFireAim(p, input) {
+  _fireAim.yaw = Number.isFinite(input?.aimYaw) ? input.aimYaw : (p.yaw || 0)
+  _fireAim.pitch = Number.isFinite(input?.aimPitch) ? input.aimPitch : (p.pitch || 0)
+  const hasPt = Number.isFinite(input?.aimX) && Number.isFinite(input?.aimY) && Number.isFinite(input?.aimZ)
+  _fireAim.hasPoint = hasPt
+  _fireAim.x = hasPt ? input.aimX : NaN
+  _fireAim.y = hasPt ? input.aimY : NaN
+  _fireAim.z = hasPt ? input.aimZ : NaN
+  return _fireAim
+}
+
+function defaultWeaponAmmo() {
+  return [0, 0, arsenal[2].maxAmmo, 0, 0, arsenal[5].maxAmmo, arsenal[6].maxAmmo, arsenal[7].maxAmmo, arsenal[8].maxAmmo, arsenal[2].maxAmmo, arsenal[2].maxAmmo]
+}
+
+function syncPublicWeaponSlots(p, g, now) {
+  const wa = p.weaponAmmo
+  wa[9] = wa[10] = wa[2]
+  const wf = p.weaponReloadFrac
+  wf[9] = wf[10] = wf[2]
+  const wc = p.weaponCd
+  wc[0] = 0
+  wc[1] = g.heavySlashCd
+  wc[2] = g.weaponCd[2]
+  wc[3] = p.skill ?? 0
+  wc[4] = 0
+  wc[5] = g.weaponCd[5]
+  wc[6] = Math.max(g.weaponCd[6], p.dragoonSwarmCd ?? 0)
+  wc[7] = g.weaponCd[7]
+  wc[8] = g.weaponCd[8]
+  wc[9] = g.weaponCd[9]
+  wc[10] = g.weaponCd[10]
+  const slot = ammoSlotOf(p.weapon)
+  p.ammo = wa[slot] ?? 0
+  p.maxAmmo = arsenal[slot]?.maxAmmo || 12
+  g.lastSyncedAmmo = p.ammo
+  g.lastSyncedWeapon = p.weapon
+  const ohUntil = g.weaponOverheatUntil[slot] ?? 0
+  p.weaponOverheat = Math.max(0, ohUntil - now)
+  p.weaponOverheated = p.weaponOverheat > 0
+}
 
 function touchCombat(p, now) {
   const g = p?.[gun]
@@ -72,6 +119,12 @@ export function arm(p, now = 0) {
   p.overdrive = 0
   p.ultWindup = 0
   p.ultWavesLeft = 0
+  p.weaponAmmo = defaultWeaponAmmo()
+  p.weaponCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  p.weaponReloadFrac = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  p.dragoonSwarmLeft = 0
+  p.dragoonSwarmCd = 0
+  p.dragoonSwarmCdMax = DRAGOON_SWARM_CD_SEC
   const s = sniperStateOf(p, true)
   s.scoping = false
   s.charge = 0
@@ -79,15 +132,22 @@ export function arm(p, now = 0) {
   s.lastScopedAt = -1
   p[identity] ??= Symbol()
   p[gun] = {
-    selected: p.weapon, hand: 1, cooldown: 0, combo: 0, chain: 0, reload: 0,
+    selected: p.weapon, hand: 1, cooldown: 0, globalCd: 0, saberRecovery: 0,
+    weaponCd: new Float64Array(11),
+    reloadTimer: new Float64Array(11),
+    reloadDelayLeft: new Float64Array(11),
+    weaponOverheatUntil: new Float64Array(11),
+    combo: 0, chain: 0,
     pending: null, salvo: null, brokenUntil: 0, guardRaisedAt: -100,
-    weaponOverheatUntil: 0, ping: false, nextPing: 0,
+    ping: false, nextPing: 0,
     heavySlashCd: 0, ultActive: false, ultElapsed: 0, ultNextWave: 0,
     lastBoost: false,
     fireBuffer: 0, fireBufferWeapon: p.weapon, lastFire: false,
+    lastSyncedAmmo: 0, lastSyncedWeapon: p.weapon,
     lastCombatAt: now, outOfCombatSec: 0, healDelayRemaining: autoHealDelay,
     contributors: new Map()
   }
+  syncPublicWeaponSlots(p, p[gun], now)
   if (!Object.getOwnPropertyDescriptor(p, 'outOfCombatSec')) {
     Object.defineProperties(p, {
       outOfCombatSec: {
@@ -125,25 +185,68 @@ function pulse(state, p) {
   emit(state, 'heal', p, p, center(p), { amount: total })
 }
 
-function salvo(state, p, g, spec, lagCtx, forceSwarm = false) {
+function findSwarmTarget(state, p, spec, lagCtx, fireAim) {
+  const locked = state.players[p.target]
+  if (locked && !locked.vacant && locked.team !== p.team && locked.hp > 0 && !locked.invuln &&
+      range(p, locked) <= spec.range && !blocked(center(p), center(locked), 0, state.damageChunks, state.airspace)) {
+    return locked
+  }
+  return sector(state, p, spec.range, .68, lagCtx, fireAim)[0] ?? null
+}
+
+function spendSlotAmmo(state, p, g, weapon, cost, triggerOverheat = true) {
+  const slot = ammoSlotOf(weapon)
+  const spec = arsenal[slot]
+  if (!spec || spec.maxAmmo <= 0 || cost <= 0) return
+  p.weaponAmmo[slot] = Math.max(0, p.weaponAmmo[slot] - cost)
+  g.reloadDelayLeft[slot] = spec.reloadDelay
+  g.reloadTimer[slot] = 0
+  p.weaponReloadFrac[slot] = 0
+  if (slot === 2) {
+    p.weaponAmmo[9] = p.weaponAmmo[10] = p.weaponAmmo[2]
+    p.weaponReloadFrac[9] = p.weaponReloadFrac[10] = 0
+  }
+  if (triggerOverheat && p.weaponAmmo[slot] <= 0) {
+    g.weaponOverheatUntil[slot] = state.time + WEAPON_OVERHEAT_DURATION
+    emit(state, 'overheat', p, null, center(p), { weapon, combo: 1 })
+  }
+}
+
+function salvo(state, p, g, spec, lagCtx, fireAim, rateMult, forceSwarm = false) {
+  if ((p.dragoonSwarmCd ?? 0) > 1e-8) return false
   const mode = forceSwarm || p.dragoonMode === 1 ? 1 : 0
   if (mode === 1) {
-    // Mode 2 — Lock-On Swarm 8x: tag crosshair enemy inside 64u without snapping camera.
-    const locked = state.players[p.target]
-    const target = (locked && !locked.vacant && locked.team !== p.team && locked.hp > 0 && !locked.invuln &&
-      range(p, locked) <= spec.range && !blocked(center(p), center(locked), 0, state.damageChunks, state.airspace))
-      ? locked
-      : sector(state, p, spec.range, .68, lagCtx)[0]
-    if (target) {
-      spawnDragoonSwarm(state, p, target)
-      return true
+    // Mode 1 — Swarm Deploy Ready: requires a valid target inside 64u with clear LOS.
+    // Never silently falls through to Follow Fire; emits dryFire cue and preserves ammo.
+    const target = findSwarmTarget(state, p, spec, lagCtx, fireAim)
+    if (!target) {
+      emit(state, 'dryFire', p, null, center(p), { weapon: 6, combo: 1 })
+      g.weaponCd[6] = 0.25 / rateMult
+      g.globalCd = GLOBAL_CADENCE_CD / rateMult
+      return false
     }
-    if (forceSwarm) return false
+    spawnDragoonSwarm(state, p, target)
+    // Empty & CD lockout: w6 ammo -> 0, active flight 6.0s, total CD 10.0s (4.0s post-return recharge).
+    p.weaponAmmo[6] = 0
+    g.reloadTimer[6] = 0
+    g.reloadDelayLeft[6] = 0
+    p.weaponReloadFrac[6] = 0
+    p.dragoonSwarmLeft = DRAGOON_SWARM_ACTIVE_SEC
+    p.dragoonSwarmCd = DRAGOON_SWARM_CD_SEC
+    p.dragoonSwarmCdMax = DRAGOON_SWARM_CD_SEC
+    g.weaponCd[6] = DRAGOON_SWARM_CD_SEC
+    g.globalCd = GLOBAL_CADENCE_CD / rateMult
+    touchCombat(p, state.time)
+    return true
   }
-  // Mode 1 — Follow Fire: all 8 pods flank owner & emit straight volumetric beams along aim line.
-  const targets = sector(state, p, spec.range, .68, lagCtx)
+  // Mode 0 — Ready Above / Follow Fire: 4+4 pods fire straight beams along crosshair aim line.
+  spendSlotAmmo(state, p, g, 6, spec.cost, true)
+  g.weaponCd[6] = spec.recovery / rateMult
+  g.globalCd = GLOBAL_CADENCE_CD / rateMult
+  const targets = sector(state, p, spec.range, .68, lagCtx, fireAim)
   targets.length = Math.min(8, targets.length)
-  spawnDragoonFollow(state, p, targets, spec)
+  spawnDragoonFollow(state, p, targets, spec, fireAim)
+  touchCombat(p, state.time)
   return true
 }
 
@@ -161,13 +264,15 @@ function skill(state, p) {
   }
 }
 
-function saber(state, p, g, strikes, spec, combo, impacts, lagCtx) {
+function saber(state, p, g, strikes, spec, combo, impacts, lagCtx, fireAim) {
   const isHeavy = combo === 4
-  const q = sector(state, p, spec.range, isHeavy ? .45 : .38, lagCtx)[0]
+  const rateMult = (p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1
+  const q = sector(state, p, spec.range, isHeavy ? .45 : .38, lagCtx, fireAim)[0]
   g.combo = isHeavy ? 0 : combo
   g.chain = isHeavy ? 0 : .75
-  if (combo === 3) g.cooldown = .62 / ((p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1)
-  if (isHeavy) g.heavySlashCd = HEAVY_SLASH_COOLDOWN / ((p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1)
+  g.saberRecovery = (combo === 3 ? .62 : spec.recovery) / rateMult
+  g.globalCd = GLOBAL_CADENCE_CD / rateMult
+  if (isHeavy) g.heavySlashCd = HEAVY_SLASH_COOLDOWN / rateMult
   let targetPose = null
   if (q) {
     if (lagCtx && resolveTargetForHit(lagCtx, q, lagCtx.targetScratch)) {
@@ -184,9 +289,9 @@ function saber(state, p, g, strikes, spec, combo, impacts, lagCtx) {
     }
   } else if (isHeavy) {
     // Forward gap-closer dash up to ~8u even without a locked target.
-    const cp = Math.cos(p.pitch || 0)
+    const cp = Math.cos(fireAim.pitch || 0)
     const dist = 7
-    displace(p, Math.sin(p.yaw || 0) * cp * dist, -Math.cos(p.yaw || 0) * cp * dist, Math.sin(p.pitch || 0) * dist, state.damageChunks, state.airspace)
+    displace(p, Math.sin(fireAim.yaw || 0) * cp * dist, -Math.cos(fireAim.yaw || 0) * cp * dist, Math.sin(fireAim.pitch || 0) * dist, state.damageChunks, state.airspace)
   }
   const hitCenter = q
     ? (targetPose ? { x: targetPose.x, y: targetPose.y + targetPose.centerY, z: targetPose.z } : center(q))
@@ -205,18 +310,35 @@ function saber(state, p, g, strikes, spec, combo, impacts, lagCtx) {
   })
 }
 
-function twinSalvo(state, p, g, spec, input) {
+function twinSalvo(state, p, g, spec, input, fireAim) {
   const origin = center(p)
-  const cp = Math.cos(p.pitch || 0)
-  const yaw = p.yaw || 0
-  const lockedQ = p.target >= 0 && p.lockState === 'red' && input?.lock && input?.autoLock !== false ? state.players[p.target] : null
-  const converged = lockedQ && !lockedQ.vacant && lockedQ.hp > 0 && lockedQ.team !== p.team
-    ? aimConvergeDir(state, p, lockedQ, PROJECTILE_SPEEDS[2] ?? 200)
-    : null
-  const dir = converged ?? {
+  const yaw = fireAim.yaw
+  const pitch = fireAim.pitch
+  const cp = Math.cos(pitch)
+  const dir = {
     x: Math.sin(yaw) * cp,
-    y: Math.sin(p.pitch || 0),
+    y: Math.sin(pitch),
     z: -Math.cos(yaw) * cp
+  }
+  // True WYSIWYG crosshair convergence: both ±0.55u muzzles converge directly onto
+  // the crosshair world aimPoint (zero silent off-crosshair bullet bending!).
+  let aimPt = null
+  if (fireAim.hasPoint) {
+    const along = (fireAim.x - origin.x) * dir.x + (fireAim.y - origin.y) * dir.y + (fireAim.z - origin.z) * dir.z
+    if (along >= 4.5) aimPt = { x: fireAim.x, y: fireAim.y, z: fireAim.z }
+  }
+  if (!aimPt) {
+    const onRay = trace(state, p, spec.range, null, fireAim)
+    if (onRay) {
+      const qc = center(onRay)
+      const along = (qc.x - origin.x) * dir.x + (qc.y - origin.y) * dir.y + (qc.z - origin.z) * dir.z
+      if (along >= 4.5) {
+        aimPt = { x: origin.x + dir.x * along, y: origin.y + dir.y * along, z: origin.z + dir.z * along }
+      }
+    }
+  }
+  if (!aimPt) {
+    aimPt = impactAlong(origin, dir, spec.range, state.damageChunks, state.airspace)
   }
   const rx = Math.cos(yaw) * 0.55
   const rz = Math.sin(yaw) * 0.55
@@ -224,7 +346,12 @@ function twinSalvo(state, p, g, spec, input) {
   const at = impactAlong(origin, dir, spec.range, state.damageChunks, state.airspace)
   for (const [hand, sign] of [[1, -1], [2, 1]]) {
     const muzzle = { x: origin.x + rx * sign, y: origin.y, z: origin.z + rz * sign }
-    spawnProjectile(state, p, 2, dir, {
+    const dx = aimPt.x - muzzle.x
+    const dy = aimPt.y - muzzle.y
+    const dz = aimPt.z - muzzle.z
+    const len = Math.hypot(dx, dy, dz)
+    const muzzleDir = len > 0.5 ? { x: dx / len, y: dy / len, z: dz / len } : dir
+    spawnProjectile(state, p, 2, muzzleDir, {
       origin: muzzle,
       hand,
       power: perPower,
@@ -232,18 +359,14 @@ function twinSalvo(state, p, g, spec, input) {
       maxDist: spec.range,
       target: -1,
       tracking: false,
-      aimAssist: !!input?.aimAssist || Boolean(converged)
+      aimAssist: !!input?.aimAssist
     })
-    emit(state, 'shot', p, converged ? lockedQ : null, at, { weapon: 2, hand })
+    emit(state, 'shot', p, null, at, { weapon: 2, hand })
   }
-  p.ammo = Math.max(0, p.ammo - TWIN_SALVO_COST)
-  if (p.ammo <= 0) {
-    g.weaponOverheatUntil = state.time + WEAPON_OVERHEAT_DURATION
-    p.weaponOverheat = WEAPON_OVERHEAT_DURATION
-    p.weaponOverheated = true
-    emit(state, 'overheat', p, null, origin, { weapon: 2, combo: 1 })
-  }
-  g.cooldown = TWIN_SALVO_RECOVERY / ((p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1)
+  spendSlotAmmo(state, p, g, 2, TWIN_SALVO_COST, true)
+  const rateMult = (p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1
+  g.weaponCd[2] = TWIN_SALVO_RECOVERY / rateMult
+  g.globalCd = GLOBAL_CADENCE_CD / rateMult
   touchCombat(p, state.time)
 }
 
@@ -258,26 +381,26 @@ function impulse(p, from, to, force, launch = false) {
   v.launch ||= launch
 }
 
-function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null, aimAssist = false, useAutoLock = false) {
+function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null, aimAssist = false, fireAim = _fireAim) {
   const weapon = p.weapon
   const origin = center(p)
   const reach = scoped ? SNIPER_SCOPED_RANGE : spec.range
+  const yaw = fireAim.yaw
+  const pitch = fireAim.pitch
+  const cp = Math.cos(pitch)
+  const dir = {
+    x: Math.sin(yaw) * cp,
+    y: Math.sin(pitch),
+    z: -Math.cos(yaw) * cp
+  }
 
-  // v1.20/v1.26: High-speed visible 3D projectiles for Weapons 2, 5 (hip-fire), 7, 8, 9, 10.
+  // High-speed visible 3D projectiles for Weapons 2, 5 (hip-fire), 7, 8, 9, 10.
+  // WYSIWYG Law (#2): strictly straight along the true crosshair direction — ZERO off-crosshair
+  // bullet bending, and `aimAssist` strictly mobile touch only (never on PC).
   // HARD INVARIANT: Scoped Weapon 5 NEVER enters this branch (stays 0ms instant hitscan)!
   if (!scoped && PROJECTILE_WEAPONS.has(weapon)) {
     const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
     if (weapon === 2) g.hand = 3 - g.hand
-    const lockedQ = p.target >= 0 && p.lockState === 'red' && useAutoLock ? state.players[p.target] : null
-    const converged = lockedQ && !lockedQ.vacant && lockedQ.hp > 0 && lockedQ.team !== p.team
-      ? aimConvergeDir(state, p, lockedQ, PROJECTILE_SPEEDS[weapon] ?? 200)
-      : null
-    const cp = Math.cos(p.pitch || 0)
-    const dir = converged ?? {
-      x: Math.sin(p.yaw || 0) * cp,
-      y: Math.sin(p.pitch || 0),
-      z: -Math.cos(p.yaw || 0) * cp
-    }
     const power = spec.power
     const proj = spawnProjectile(state, p, weapon, dir, {
       origin,
@@ -287,10 +410,10 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null
       maxDist: reach,
       target: -1,
       tracking: false,
-      aimAssist: aimAssist || Boolean(converged)
+      aimAssist: Boolean(aimAssist)
     })
     const at = impactAlong(origin, dir, reach, state.damageChunks, state.airspace)
-    emit(state, 'shot', p, converged ? lockedQ : null, at, hand ? { weapon, hand } : { weapon })
+    emit(state, 'shot', p, null, at, hand ? { weapon, hand } : { weapon })
     if (weapon === 7 || weapon === 8) impulse(p, at, origin, weapon === 7 ? .65 : 1.2)
     return proj
   }
@@ -299,15 +422,15 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null
   let q = null
   let crit = false
   if (scoped) {
-    const hit = traceSniper(state, p, reach, lagCtx)
+    const hit = traceSniper(state, p, reach, lagCtx, fireAim)
     q = hit?.target ?? null
     crit = Boolean(hit?.crit)
   } else {
-    q = trace(state, p, reach, lagCtx)
+    q = trace(state, p, reach, lagCtx, fireAim)
   }
   let at = q
     ? (lagCtx?.hasHitPos ? { x: lagCtx.hitX, y: lagCtx.hitY, z: lagCtx.hitZ } : aimPoint(state, p, q))
-    : impact(p, reach, state.damageChunks, state.airspace)
+    : impactAlong(origin, dir, reach, state.damageChunks, state.airspace)
   const stop=contact(state, impacts, p, weapon, origin, at, 1, 1, !!q)
   if (stop) { at=stop; q=null; crit=false }
   const s = sniperStateOf(p, true)
@@ -417,26 +540,25 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
     p.ultWindup = 0
     p.ultWavesLeft = 0
     p.overdrive = 0
+    p.dragoonSwarmLeft = 0
+    p.dragoonSwarmCd = 0
     return
   }
+  // Detect direct external `p.ammo` overrides (e.g. unit tests) BEFORE posture switches weapon.
+  const externalAmmo = Number.isFinite(p.ammo) && p.ammo !== g.lastSyncedAmmo ? p.ammo : null
   p.shield = Math.max(0, p.shield - dt)
   p.invuln = Math.max(0, p.invuln - dt)
   p.overdrive = Math.max(0, (p.overdrive ?? 0) - dt)
   g.heavySlashCd = Math.max(0, (g.heavySlashCd ?? 0) - dt)
+  g.saberRecovery = Math.max(0, (g.saberRecovery ?? 0) - dt)
+  g.globalCd = Math.max(0, (g.globalCd ?? 0) - dt)
+  for (let w = 1; w <= 10; w++) {
+    if (g.weaponCd[w] > 0) g.weaponCd[w] = Math.max(0, g.weaponCd[w] - dt)
+  }
   // PvP uses normal Ult SP charge (1.0/s passive), decoupled from sightseeing flight (15/s).
   charge(p, dt * (state.flight && !state.pvp ? 15 : 1.0))
-  g.cooldown -= dt
   g.chain -= dt
-  if (p.ammo < 12) {
-    const rate = (p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1
-    g.reload += dt * rate
-    if (g.reload >= .5 - 1e-8) {
-      p.ammo++
-      g.reload -= .5
-    }
-  }
-  p.weaponOverheat = Math.max(0, (g.weaponOverheatUntil ?? 0) - state.time)
-  p.weaponOverheated = p.weaponOverheat > 0
+
   p.yaw = input.yaw ?? p.yaw
   p.pitch = input.pitch ?? p.pitch
   const boostEdge = !!input.boost && !g.lastBoost
@@ -444,9 +566,109 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   // Dual Blades combo-cancel via Shift dash.
   if (boostEdge && (g.pending?.weapon === 1 || g.selected === 1)) {
     if (g.pending?.weapon === 1) g.pending = null
-    if (g.selected === 1 && g.cooldown > 0) g.cooldown = 0
+    if (g.selected === 1) {
+      g.saberRecovery = 0
+      g.globalCd = 0
+    }
   }
   const trigger = posture(state, p, input, g)
+  // Dedicated dragoonMode bit never collides with w2 twinSalvoMode.
+  if (input.dragoonMode === 0 || input.dragoonMode === 1) p.dragoonMode = input.dragoonMode
+
+  // Apply external test `p.ammo` mutation to the active weapon's slot.
+  const activeSlot = ammoSlotOf(p.weapon)
+  const activeMax = maxAmmoFor(activeSlot)
+  if (externalAmmo !== null && activeMax > 0) {
+    const clamped = Math.max(0, Math.min(activeMax, Math.floor(externalAmmo)))
+    p.weaponAmmo[activeSlot] = clamped
+    if (clamped >= activeMax) {
+      g.reloadTimer[activeSlot] = 0
+      g.reloadDelayLeft[activeSlot] = 0
+      p.weaponReloadFrac[activeSlot] = 0
+      g.weaponOverheatUntil[activeSlot] = 0
+    }
+  }
+
+  // Independent DRAGOON Swarm active timer & 10.0s total cooldown lockout.
+  if ((p.dragoonSwarmCd ?? 0) > 0) {
+    const prevCd = p.dragoonSwarmCd
+    p.dragoonSwarmCd = Math.max(0, prevCd - dt)
+    p.dragoonSwarmLeft = Math.max(0, (p.dragoonSwarmLeft ?? 0) - dt)
+    if (p.dragoonSwarmLeft > 0 && prevCd < DRAGOON_SWARM_CD_SEC - 0.1 && countOwnerSwarmPods(state, p.id) === 0) {
+      p.dragoonSwarmLeft = 0
+    }
+    if (p.dragoonSwarmCd <= 1e-8) {
+      p.dragoonSwarmCd = 0
+      p.dragoonSwarmLeft = 0
+      p.weaponAmmo[6] = arsenal[6].maxAmmo
+      g.weaponCd[6] = 0
+      g.reloadTimer[6] = 0
+      g.reloadDelayLeft[6] = 0
+      p.weaponReloadFrac[6] = 0
+    } else {
+      // Keep w6 EMPTY throughout deployed flight + post-return cooldown.
+      p.weaponAmmo[6] = 0
+      g.reloadTimer[6] = 0
+      g.reloadDelayLeft[6] = 0
+      p.weaponReloadFrac[6] = 0
+    }
+  }
+
+  // Independent per-weapon passive ammo reload (continues even while stowed or on inactive bank!).
+  const rate = (p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1
+  for (let i = 0; i < AMMO_SLOTS.length; i++) {
+    const w = AMMO_SLOTS[i]
+    if (w === 6 && (p.dragoonSwarmCd ?? 0) > 0) continue
+    const spec = arsenal[w]
+    if (g.weaponOverheatUntil[w] > 0 && state.time >= g.weaponOverheatUntil[w]) {
+      g.weaponOverheatUntil[w] = 0
+      const floor = Math.min(spec.maxAmmo, Math.max(2, Math.ceil(spec.maxAmmo * 0.42)))
+      if (p.weaponAmmo[w] < floor) {
+        p.weaponAmmo[w] = floor
+        g.reloadTimer[w] = 0
+        g.reloadDelayLeft[w] = 0
+        p.weaponReloadFrac[w] = 0
+        if (w === 2) {
+          p.weaponAmmo[9] = p.weaponAmmo[10] = floor
+          p.weaponReloadFrac[9] = p.weaponReloadFrac[10] = 0
+        }
+      }
+    }
+    if (g.weaponOverheatUntil[w] > state.time) {
+      p.weaponReloadFrac[w] = Math.max(0, Math.min(1, 1 - (g.weaponOverheatUntil[w] - state.time) / WEAPON_OVERHEAT_DURATION))
+      if (w === 2) p.weaponReloadFrac[9] = p.weaponReloadFrac[10] = p.weaponReloadFrac[w]
+      continue
+    }
+    if (p.weaponAmmo[w] < spec.maxAmmo) {
+      if (g.reloadDelayLeft[w] > 1e-8) {
+        g.reloadDelayLeft[w] = Math.max(0, g.reloadDelayLeft[w] - dt)
+        p.weaponReloadFrac[w] = 0
+      } else {
+        g.reloadTimer[w] += dt * rate
+        while (g.reloadTimer[w] >= spec.reloadSec - 1e-8 && p.weaponAmmo[w] < spec.maxAmmo) {
+          p.weaponAmmo[w]++
+          g.reloadTimer[w] = Math.max(0, g.reloadTimer[w] - spec.reloadSec)
+        }
+        p.weaponReloadFrac[w] = p.weaponAmmo[w] < spec.maxAmmo
+          ? Math.min(1, g.reloadTimer[w] / spec.reloadSec)
+          : 0
+      }
+    } else {
+      g.reloadTimer[w] = 0
+      g.reloadDelayLeft[w] = 0
+      p.weaponReloadFrac[w] = 0
+    }
+  }
+
+  syncPublicWeaponSlots(p, g, state.time)
+
+  const slotCd = p.weapon === 1
+    ? g.saberRecovery
+    : p.weapon === 6
+      ? Math.max(g.weaponCd[6], p.dragoonSwarmCd ?? 0)
+      : (g.weaponCd[p.weapon] ?? 0)
+  g.cooldown = Math.max(g.globalCd, slotCd)
+
   const fireEdge = trigger && !g.lastFire
   g.lastFire = !!trigger
   g.fireBuffer = Math.max(0, (g.fireBuffer || 0) - dt)
@@ -462,7 +684,7 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   s.scoping = scoping
   if (scoping) {
     s.lastScopedAt = state.time
-    if (g.cooldown <= 0.25) {
+    if (g.weaponCd[SNIPER_WEAPON] <= 0.25) {
       s.charge = Math.min(1, (s.charge || 0) + dt / SNIPER_CHARGE_DURATION)
     }
   } else if (
@@ -473,15 +695,17 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
   }
   const notStaggered = (p.staggerUntil ?? 0) <= state.time || (p.ultWindup ?? 0) > 0
   const weaponCost = p.weapon === 2 && input.twinSalvoMode ? TWIN_SALVO_COST : arsenal[p.weapon].cost
-  const ammoReady = weaponCost === 0 || (!p.weaponOverheated && p.ammo >= weaponCost)
-  g.ready = wantsFire && notStaggered && g.cooldown <= 1e-8 && ammoReady &&
+  const slotAmmo = p.weaponAmmo[activeSlot] ?? 0
+  const dragoonSwarmLocked = p.weapon === 6 && (p.dragoonSwarmCd ?? 0) > 1e-8
+  const ammoReady = weaponCost === 0 || (!p.weaponOverheated && !dragoonSwarmLocked && slotAmmo >= weaponCost)
+  g.ready = wantsFire && notStaggered && !dragoonSwarmLocked && g.cooldown <= 1e-8 && ammoReady &&
     (p.weapon !== 3 || !p.skill) && (p.weapon !== 4 || (p.sp >= 100 && !g.ultActive))
   if (g.ready) p.invuln = 0
 }
 
-function ping(state, p, g, pressed) {
+function ping(state, p, g, pressed, fireAim) {
   if (pressed && !g.ping && state.time >= g.nextPing) {
-    const target = state.players[p.target] ?? trace(state, p, Math.max(76, arsenal[p.weapon].range))
+    const target = state.players[p.target] ?? trace(state, p, Math.max(76, arsenal[p.weapon].range), null, fireAim)
     const { x, y, z } = target ? center(target)
       : state.clash ? clashSite
       : state.relay ? relayAt(state.time).zone : { x: 0, y: 0, z: 0 }
@@ -498,10 +722,10 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
   const scoping = isSniperActive(p, input)
   s.scoping = scoping
   if (scoping) s.lastScopedAt = state.time
-  // Hold-RMB assistive forward-cone soft auto-lock (all non-sniper weapons when autoLock !== false).
-  // Releasing RMB or scoping Linked Rifle (w5) immediately returns to 100% manual aim; ZERO 360° snap.
+  // SDGO Hold-RMB auto-aim lock acquisition:
+  // Explicit `p.weapon === SNIPER_WEAPON` guard ensures dashing+RMB NEVER leaks auto-lock onto w5!
   const prevTarget = p.target
-  if (scoping || p.stow) {
+  if (scoping || p.stow || p.weapon === SNIPER_WEAPON) {
     p.target = -1
   } else if (input.lock && input.autoLock !== false) {
     p.target = pickAutoLockTarget(state, p, input)
@@ -515,7 +739,8 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
     }
   }
   p.lockState = lockStateFor(state, p, p.target)
-  if (!state.flight) ping(state, p, g, input.ping)
+  const fireAim = resolveFireAim(p, input)
+  if (!state.flight) ping(state, p, g, input.ping, fireAim)
 
   const lagCtx = state.lagComp && !p.bot
     ? createLagQuery(
@@ -526,7 +751,7 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
       )
     : null
 
-  // Instant-cast Role Skill (G) without overwriting equipped weapon!
+  // Instant-cast Role Skill (F/G) without overwriting equipped weapon!
   if (input.castSkill && !p.skill && (p.staggerUntil ?? 0) <= state.time) {
     if (g.pending?.weapon === 1) g.pending = null
     skill(state, p)
@@ -563,10 +788,14 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
   const scopedShot = weapon === SNIPER_WEAPON && !p.stow && !p.guard &&
     (scoping || (state.time - (s.lastScopedAt ?? -1) <= 0.12 && state.time >= (s.lastScopedAt ?? -1)))
   if (!g.pending) {
-    if (!g.ready) return
+    if (!g.ready) {
+      syncPublicWeaponSlots(p, g, state.time)
+      return
+    }
     // Legacy weapon: 4 triggers the same 0.40s super-armor windup + 3-wave HiMAT Full Burst.
     if (weapon === 4) {
       startUlt(state, p, g)
+      syncPublicWeaponSlots(p, g, state.time)
       return
     }
     // Dual Blades (w1): Dash / Boost + LMB executes Dash Heavy Slash gap-closer (95 dmg, guard pierce).
@@ -574,14 +803,26 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
       p.invuln = 0
       g.fireBuffer = 0
       touchCombat(p, state.time)
-      saber(state, p, g, strikes, spec, 4, impacts, lagCtx)
+      saber(state, p, g, strikes, spec, 4, impacts, lagCtx, fireAim)
+      syncPublicWeaponSlots(p, g, state.time)
       return
     }
-    // Twin Rifles (w2): re-tap 2 toggles Twin Salvo mode; LMB fires 2 parallel beams (cost 2, 62 dmg).
+    // Twin Rifles (w2): re-tap 2 toggles Twin Salvo mode; LMB fires 2 converged beams (cost 2, 62 dmg).
     if (weapon === 2 && input.twinSalvoMode) {
       p.invuln = 0
       g.fireBuffer = 0
-      twinSalvo(state, p, g, spec, input)
+      twinSalvo(state, p, g, spec, input, fireAim)
+      syncPublicWeaponSlots(p, g, state.time)
+      return
+    }
+    // DRAGOON Swarm Mode 1: verify a valid target exists BEFORE committing prime windup!
+    // If no target in 64u+LOS, emit dryFire immediately, preserve ammo, and never fall back to Follow Fire.
+    if (weapon === 6 && p.dragoonMode === 1 && !findSwarmTarget(state, p, spec, lagCtx, fireAim)) {
+      g.fireBuffer = 0
+      emit(state, 'dryFire', p, null, center(p), { weapon: 6, combo: 1 })
+      g.weaponCd[6] = 0.25 / rateMult
+      g.globalCd = GLOBAL_CADENCE_CD / rateMult
+      syncPublicWeaponSlots(p, g, state.time)
       return
     }
     // Scoped Weapon 5 fires instant hitscan on LMB pull (already charged in optic).
@@ -590,29 +831,43 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
       g.pending = { weapon, combo, time: state.time + spec.windup }
       if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
       emit(state, 'prime', p, state.players[p.target], center(p), { weapon, combo })
+      syncPublicWeaponSlots(p, g, state.time)
       return
     }
-  } else if (g.pending.time > state.time + 1e-8) return
+  } else if (g.pending.time > state.time + 1e-8) {
+    syncPublicWeaponSlots(p, g, state.time)
+    return
+  }
   // A tap commits to a single attack. Aim continues to update until the
   // discharge tick. Guarding or stowing can cancel it before ammo is spent.
   const combo = g.pending?.combo
   g.pending = null
   g.fireBuffer = 0
-  g.cooldown = (scopedShot ? SNIPER_SCOPED_RECOVERY : spec.recovery) / rateMult
-  p.ammo = Math.max(0, p.ammo - spec.cost)
-  if (spec.cost > 0 && p.ammo <= 0) {
-    g.weaponOverheatUntil = state.time + WEAPON_OVERHEAT_DURATION
-    p.weaponOverheat = WEAPON_OVERHEAT_DURATION
-    p.weaponOverheated = true
-    emit(state, 'overheat', p, null, center(p), { weapon, combo: 1 })
+  if (weapon === 6) {
+    salvo(state, p, g, spec, lagCtx, fireAim, rateMult, false)
+    syncPublicWeaponSlots(p, g, state.time)
+    return
   }
-  if (weapon !== 3 || p.role === 0) touchCombat(p, state.time)
-  switch (weapon) {
-    case 1: saber(state, p, g, strikes, spec, combo, impacts, lagCtx); break
-    case 3: skill(state, p); break
-    case 6: salvo(state, p, g, spec, lagCtx, false); break
-    default: guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx, !!input.aimAssist, Boolean(input.lock && input.autoLock !== false))
+  if (weapon === 1) {
+    touchCombat(p, state.time)
+    saber(state, p, g, strikes, spec, combo, impacts, lagCtx, fireAim)
+    syncPublicWeaponSlots(p, g, state.time)
+    return
   }
+  if (weapon === 3) {
+    g.weaponCd[3] = spec.recovery / rateMult
+    g.globalCd = GLOBAL_CADENCE_CD / rateMult
+    if (p.role === 0) touchCombat(p, state.time)
+    skill(state, p)
+    syncPublicWeaponSlots(p, g, state.time)
+    return
+  }
+  g.weaponCd[weapon] = (scopedShot ? SNIPER_SCOPED_RECOVERY : spec.recovery) / rateMult
+  g.globalCd = GLOBAL_CADENCE_CD / rateMult
+  spendSlotAmmo(state, p, g, weapon, spec.cost, true)
+  touchCombat(p, state.time)
+  guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx, !!input.aimAssist, fireAim)
+  syncPublicWeaponSlots(p, g, state.time)
 }
 
 function eliminate(state, p, q, weapon, combo) {
@@ -634,6 +889,8 @@ function eliminate(state, p, q, weapon, combo) {
   q.overdrive = 0
   q.ultWindup = 0
   q.ultWavesLeft = 0
+  q.dragoonSwarmLeft = 0
+  q.dragoonSwarmCd = 0
   if (q[gun]) {
     q[gun].ultActive = false
     q[gun].ultElapsed = 0

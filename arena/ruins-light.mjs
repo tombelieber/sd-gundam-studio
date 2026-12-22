@@ -13,8 +13,8 @@ function makeRuinNodeMaterial(rt, uniforms) {
     Fn, If, Discard, vec2, vec3, vec4, float,
     abs, clamp, cross, dFdx, dFdy, dot, exp, floor, fract, fwidth,
     log2, max, min, mix, normalize, pow, sin, smoothstep, step,
-    attribute, cameraPosition, cameraViewMatrix, cameraProjectionMatrix,
-    positionGeometry, texture, uniform, varyingProperty,
+    attribute, cameraPosition,
+    positionGeometry, texture, uniform,
   } = TSL
   const bindU = (holder, fb) => {
     const n = uniform(holder.value ?? fb)
@@ -39,8 +39,8 @@ function makeRuinNodeMaterial(rt, uniforms) {
   const grain = bindDynTex(uniforms.grain)
   const rooms = bindDynTex(uniforms.rooms)
 
-  const vPoint = varyingProperty('vec3', 'vRuinPoint')
-  const vFinish = varyingProperty('vec4', 'vRuinFinish')
+  const vPoint = positionGeometry.toVarying('vRuinPoint')
+  const vFinish = attribute('surface', 'vec4').toVarying('vRuinFinish')
 
   const cellHash = Fn(([p]) => {
     const a = fract(p.xyx.mul(vec3(0.1031, 0.1030, 0.0973))).toVar()
@@ -132,11 +132,6 @@ function makeRuinNodeMaterial(rt, uniforms) {
   })
 
   const material = new WebGPU.MeshBasicNodeMaterial({ side: DoubleSide, fog: true })
-  material.vertexNode = Fn(() => {
-    vPoint.assign(positionGeometry)
-    vFinish.assign(attribute('surface', 'vec4'))
-    return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(positionGeometry, 1.0))
-  })()
   const evalRuin = tslLocalFn(TSL, ([ptV, finV, n, fwUv]) => {
     const view = normalize(cameraPosition.sub(ptV))
     const cloud = climate.x

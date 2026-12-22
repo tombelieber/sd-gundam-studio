@@ -338,7 +338,8 @@ export function ruins(scene,skyline) {
         built=true
         row.shape=plans.get(cell.building)??envelope(cell)
         plans.set(cell.building,row.shape)
-        row.section=row.list ? crossSection(cell,row.shape) : row.shape
+        const section=crossSection(cell,row.shape)
+        row.section=section?.bands?.length ? section : row.shape
         row.surface=cutSurfaces(cell,mask,row.section)
         hull(scratch,row.surface)
         if(row.list) lining(scratch,cell,row.list,row.section,false)

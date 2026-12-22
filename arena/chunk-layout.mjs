@@ -23,7 +23,7 @@ function register(site,landmark,slabs,ground,base=next) {
   // A shortened survey roof keeps its original layer IDs and damage thresholds.
   // Only the cell positions and heights follow the new physical envelope.
   const slots=surveySlotsOf(site.lot)
-  const ny=Math.max(slots??1,Math.ceil(height/8)),stride=nx*nz
+  const ny=Math.max(slots??landmark?.slots??1,Math.ceil(height/8)),stride=nx*nz
   const strengthHeight=slots ? originalRoof(site.lot,ground)-ground : height
   const id=layouts.length
   const hp=site.kind==='cargo'?75:site.kind==='barrier'?95:site.kind==='bunker'?150:

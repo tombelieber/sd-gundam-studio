@@ -431,6 +431,46 @@ test('first-person DRAGOON deploys all 8 crosshair-aimed pods, registers plume a
     const normal = new T.Vector3(guardInCam.elements[8], guardInCam.elements[9], guardInCam.elements[10]).normalize()
     assert.ok(sign * normal.x > 0.75, `${s} Guard +Z must stay strictly outward during Sigma fire gesture`)
   }
+
+  // Mode 0 (high overhead arc) vs Mode 1 (wide side-by-side flank formation) are distinctly separated
+  mesh.userData.gear.phase = 'ready'
+  mesh.userData.cue = null
+  const avgPodNdc = (mode) => {
+    fp.update(true, {...pilotState(6), dragoonMode: mode}, [], 1 / 60, 0.12, camera, {}, false, [targetWorld])
+    fp.render(renderer, camera)
+    let sumAbsX = 0, sumY = 0
+    for (const s of ['R', 'L']) {
+      for (let i = 0; i < 4; i++) {
+        const pod = part(view, 'pod' + i + ' ' + s)
+        assert.equal(pod.visible, true)
+        const podWorld = new T.Matrix4().multiplyMatrices(pod.matrix, byName['Plume' + i + '.' + s].matrixWorld)
+        const ndc = new T.Vector3().setFromMatrixPosition(podWorld).applyMatrix4(camInv).applyMatrix4(camera.projectionMatrix)
+        assert.ok(Math.abs(ndc.x) <= 0.88 && Math.abs(ndc.y) <= 0.88)
+        sumAbsX += Math.abs(ndc.x)
+        sumY += ndc.y
+      }
+    }
+    return { absX: sumAbsX / 8, y: sumY / 8 }
+  }
+  const followAvg = avgPodNdc(0)
+  const swarmReadyAvg = avgPodNdc(1)
+  assert.ok(followAvg.y > swarmReadyAvg.y + 0.35, `Mode 0 overhead arc (y=${followAvg.y.toFixed(2)}) must sit high above Mode 1 flank (y=${swarmReadyAvg.y.toFixed(2)})`)
+  assert.ok(swarmReadyAvg.absX > followAvg.absX + 0.15, `Mode 1 side flank (|x|=${swarmReadyAvg.absX.toFixed(2)}) must spread wider than Mode 0 overhead arc (|x|=${followAvg.absX.toFixed(2)})`)
+
+  // Hide all 8 floating 1P pods while Swarm is deployed, on Swarm cooldown, or active in state.dragoonPods
+  for (const [label, meExtra, stateArg] of [
+    ['dragoonSwarmLeft', { dragoonSwarmLeft: 3.2 }, null],
+    ['dragoonSwarmCd', { dragoonSwarmCd: 4.5 }, null],
+    ['state.dragoonPods', {}, { dragoonPods: [{ owner: 0, mode: 1, hp: 28, index: 0 }] }]
+  ]) {
+    fp.update(true, {...pilotState(6), ...meExtra}, [], 1 / 60, 0.2, camera, {}, false, [targetWorld], 0, stateArg)
+    fp.render(renderer, camera)
+    for (const s of ['R', 'L']) {
+      for (let i = 0; i < 4; i++) {
+        assert.equal(part(view, 'pod' + i + ' ' + s).visible, false, `${label}: 1P pod${i}${s} must stay hidden while Swarm pods are deployed`)
+      }
+    }
+  }
 })
 
 test('1P E guard locks forearm & shield axes forward, clears center aiming reticle, and flashes on blocked hit', () => {
@@ -575,13 +615,45 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
   assert.ok(hitOptical.material.uniforms.seed.value > 0.9, 'blocked hit must trigger authentic iris shield impact seed pulse')
   assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.12, 'blocked hit must boost authentic iris shield glow')
 
-  // Passive F shield in 1P also displays authentic stage/iris.js shield while keeping center clear.
-  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0})
+  // Passive F shield in 1P displays authentic stage/iris.js shield upright, broad,
+  // smoothly ramped via gear.passive, and hidden immediately on shieldBroken / shieldHp<=0.
+  Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, passive: {L: 1, R: 1}, shield: 0})
   const passiveView = step([], 3, 0.45)
   for (const s of ['L', 'R']) {
-    const optical = passiveView.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer')
+    const sign = s === 'R' ? 1 : -1
+    const halo = passiveView.getObjectByName('First person Halo.' + s)
+    const optical = halo.getObjectByName('Optical layer')
     assert.equal(optical.visible, true, `1P F passive ${s} authentic iris shield must be visible`)
+    const haloInCam = new T.Matrix4().multiplyMatrices(camInv, halo.matrix)
+    const pos = new T.Vector3().setFromMatrixPosition(haloInCam)
+    const ndc = pos.clone().applyMatrix4(camera.projectionMatrix)
+    assert.ok(Math.abs(ndc.x) <= 0.90 && ndc.y >= -0.78, `1P passive ${s} emitter in viewport, got (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)})`)
+    const normal = new T.Vector3(0, 0, 1).transformDirection(haloInCam).normalize()
+    const viewDir = pos.clone().normalize()
+    assert.ok(sign * normal.x > 0 && normal.z < -0.85, `1P passive ${s} normal outward-forward`)
+    assert.ok(Math.abs(viewDir.dot(normal)) >= 0.55, `1P passive ${s} broad facing angle`)
+    const kiteUp = new T.Vector3(0, -1, 0).transformDirection(haloInCam).normalize()
+    assert.ok(kiteUp.y > 0.90, `1P passive ${s} tall -Y kite blade must rise upright (+Y), got ${kiteUp.y.toFixed(2)}`)
+    const scaleMag = new T.Vector3().setFromMatrixScale(haloInCam).x
+    assert.ok(scaleMag > 0.35 && scaleMag < 0.55, `1P passive ${s} scale should match ~1.24x baseScale, got ${scaleMag.toFixed(3)}`)
   }
+  // Smooth deploy ramp via gear.passive (mid-deploy strictly smaller than full deploy)
+  Object.assign(mesh.userData.gear, {passive: {L: 0.45, R: 0}})
+  const halfPassive = step([], 1, 0.47)
+  const halfScaleL = new T.Vector3().setFromMatrixScale(halfPassive.getObjectByName('First person Halo.L').matrix).x
+  assert.equal(halfPassive.getObjectByName('First person Halo.L').getObjectByName('Optical layer').visible, true)
+  assert.equal(halfPassive.getObjectByName('First person Halo.R').getObjectByName('Optical layer').visible, false)
+  Object.assign(mesh.userData.gear, {passive: {L: 1, R: 0}})
+  const fullPassiveL = step([], 1, 0.49)
+  const fullScaleL = new T.Vector3().setFromMatrixScale(fullPassiveL.getObjectByName('First person Halo.L').matrix).x
+  assert.ok(halfScaleL < fullScaleL * 0.75, `expected smoothstep deploy ramp (${halfScaleL.toFixed(3)} < ${fullScaleL.toFixed(3)})`)
+  // Broken shield gate hides passive shields
+  fp.update(true, {...pilotState(2), shieldBroken: true, shieldHp: 0}, [], 1 / 60, 0.50, camera, {}, false, [], 3)
+  fp.render(renderer, camera)
+  for (const s of ['L', 'R']) {
+    assert.equal(view.getObjectByName('First person Halo.' + s).getObjectByName('Optical layer').visible, false, `broken shield hides 1P passive ${s}`)
+  }
+  delete mesh.userData.gear.passive
 
   // All 8 OW emotes animate distinct, reticle-safe 1P hand gestures without NaN or triggering shields.
   Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, shield: 0, emote: null, emoteElapsed: 0, emoting: 0, emoteOpts: null})

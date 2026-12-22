@@ -116,7 +116,8 @@ export function createGpuHud(renderer = null, {
   width = 1280,
   height = 720,
   dpr = 1,
-  maxDpr = 1.5,
+  maxDpr,
+  touch = false,
   minUploadIntervalMs,
   gpuHudMaxHz,
   now,
@@ -124,7 +125,12 @@ export function createGpuHud(renderer = null, {
   canvas = null
 } = {}) {
   const safeMaxQuads = Math.max(1, Math.floor(Number(maxQuads) || DEFAULT_MAX_QUADS))
-  const safeMaxDpr = Math.max(0.5, Math.min(1.5, Number.isFinite(maxDpr) ? maxDpr : 1.5))
+  let viewW = Math.max(1, Math.round(Number(width) || 1280))
+  let viewH = Math.max(1, Math.round(Number(height) || 720))
+  const isDesktopGpu = !touch && Math.min(viewW, viewH) >= 520 && Boolean(renderer && isWebGPURenderer(renderer))
+  const dprCeiling = isDesktopGpu ? 2.0 : 1.5
+  const defaultMaxDpr = isDesktopGpu ? 2.0 : 1.5
+  const safeMaxDpr = Math.max(0.5, Math.min(dprCeiling, Number.isFinite(maxDpr) ? maxDpr : defaultMaxDpr))
   const effectiveMinUploadIntervalMs = Number.isFinite(minUploadIntervalMs)
     ? Math.max(0, minUploadIntervalMs)
     : (Number.isFinite(gpuHudMaxHz) && gpuHudMaxHz > 0
@@ -133,8 +139,6 @@ export function createGpuHud(renderer = null, {
   const getNow = typeof now === 'function'
     ? now
     : () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
-  let viewW = Math.max(1, Math.round(Number(width) || 1280))
-  let viewH = Math.max(1, Math.round(Number(height) || 720))
   let safeDpr = Math.max(0.5, Math.min(safeMaxDpr, Number.isFinite(dpr) ? dpr : 1))
   let pixelW = Math.max(1, Math.round(viewW * safeDpr))
   let pixelH = Math.max(1, Math.round(viewH * safeDpr))
@@ -345,7 +349,8 @@ export function createGpuHud(renderer = null, {
     if (disposed) return
     const nw = Math.max(1, Math.round(Number(nextWidth) || viewW))
     const nh = Math.max(1, Math.round(Number(nextHeight) || viewH))
-    const nd = Math.max(0.5, Math.min(safeMaxDpr, Number.isFinite(nextDpr) ? nextDpr : safeDpr))
+    const effMaxDpr = (touch || Math.min(nw, nh) < 520) ? Math.min(safeMaxDpr, 1.5) : safeMaxDpr
+    const nd = Math.max(0.5, Math.min(effMaxDpr, Number.isFinite(nextDpr) ? nextDpr : safeDpr))
     const npw = Math.max(1, Math.round(nw * nd))
     const nph = Math.max(1, Math.round(nh * nd))
     const changed = nw !== viewW || nh !== viewH || npw !== pixelW || nph !== pixelH || nd !== safeDpr
