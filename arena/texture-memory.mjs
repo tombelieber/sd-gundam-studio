@@ -438,6 +438,7 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
     if (!geo) return
     const isHiddenMobile = releaseHiddenStatic && !!obj.userData?.mobileOrigVis && !obj.visible
     const skipMesh = obj.isInstancedMesh ||
+      obj.isSkinnedMesh ||
       shouldSkipStaticCpuRelease(obj.name) ||
       shouldSkipStaticCpuRelease(obj.parent?.name) ||
       !!geo.userData?.keepCpuArray || !!obj.userData?.keepCpuArray

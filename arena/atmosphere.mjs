@@ -411,7 +411,7 @@ export function atmosphere(scene,texture,renderer,volume){
       }else{
         const moveLimit=menu?2:quality===2?4:144
         const moved=target.distanceToSquared(lastShadowTarget)>moveLimit
-        const cadence=menu?2:quality===2?3:6
+        const cadence=menu?2:6
         if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
           renderer.shadowMap.needsUpdate=true
           light.needsUpdate=true

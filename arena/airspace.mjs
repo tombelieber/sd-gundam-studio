@@ -198,6 +198,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   // Let the browser paint the loader between CPU-heavy geometry batches.
   // Timers also make progress while the tab is offscreen.
   const yieldToBrowser=()=>new Promise(resolve=>setTimeout(resolve,0))
+  const bootYield=options?.offscreenWorker?()=>Promise.resolve():yieldToBrowser
   progress(.58)
   const skybox=atmosphere(scene,sky,renderer,volume)
   pavement.colorSpace=T.SRGBColorSpace
@@ -209,10 +210,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(hills)hills.wing=wings.uniforms
   }
   scene.userData.aerialMap=ground
-  await yieldToBrowser()
+  await bootYield()
   const breaches=createBreachField(scene)
   const city=skyline(scene),landmarks=architecture(scene,builders)
-  await yieldToBrowser()
+  await bootYield()
   const districts=surveyDistricts(scene,paths,(id, visible = true) => {
     city.onReady(id, visible)
     if (id === 17) streets.surveyPeak(visible)
@@ -220,13 +221,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if (visible) landmarks.onReady(id)
   },city.uniforms,undefined,pacer,{coarseMobile})
   const relief=terrain(scene,hills)
-  await yieldToBrowser()
+  await bootYield()
   const quays=shores(scene,ground)
-  await yieldToBrowser()
+  await bootYield()
   const streets=roads(scene,pavement)
   const building=[relief,quays,signs,streets,city,landmarks,crowds(scene),districts]
   progress(.72)
-  await yieldToBrowser()
+  await bootYield()
   const traffic=boats(scene),clouds=rain(scene)
   const fleet=formation(scene,models,{coarseMobile})
   const registerAim=aimRegistered(fleet)
@@ -437,7 +438,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   progress(.87)
   onStage?.('shaders')
-  await yieldToBrowser()
+  await bootYield()
   quality('auto')
   if(isWebGPU)optics.prepare?.(scene,camera)
   const isLost=()=>isWebGPU?false:!!renderer.getContext?.()?.isContextLost?.()
@@ -461,7 +462,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     'Entrained foam','Thruster spray','Pilot contact shade',
     'Fractured edges','Exposed structure','Rubble mounds','Masonry dust','Released survey facade',
     'Distant pilots','Colour ribbon','Corona','Light filaments','Chalk','Bloom','Vapour',
-    'Engraved light','Air light','Luminous spine','Stardust','Fragments','Optical layer'
+    'Engraved light','Air light','Luminous spine','Stardust','Fragments','Optical layer','WebGPU Compute FX'
   ])
   function pushWarmVfx(){
     const savedVis=[]
@@ -513,8 +514,16 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   try{
     if(isWebGPU){
-      if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
-      upgradeSceneGeometries()
+      const restoreWarmVfx=pushWarmVfx()
+      try{
+        if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
+        if(computeFx.active&&computeFx.computeNode&&typeof renderer.computeAsync==='function'){
+          await renderer.computeAsync(computeFx.computeNode)
+        }
+        upgradeSceneGeometries()
+      }finally{
+        restoreWarmVfx()
+      }
     }else if(coarseMobile||lowGpu){
       if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
@@ -566,6 +575,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(!g.boundingSphere)try{g.computeBoundingSphere()}catch{}
             const m=new T.SkinnedMesh(g,seated.mesh.material)
             m.bind(seated.mesh.skeleton)
+            if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
             m.frustumCulled=false
             scene.add(m)
             extraWarmMeshes.push(m)
@@ -592,7 +602,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null,cockpitWarmed=false,webgpuCombatWarmed=false
+  let linked=false,linking=null,cockpitWarmed=false,webgpuCombatWarmed=isWebGPU
   function prepareFlight(){
     if(linked)return
     // Start the harbour-only variants before the first active frame. No
@@ -602,11 +612,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     try{
       if(isWebGPU&&!webgpuCombatWarmed){
         webgpuCombatWarmed=true
-        const restoreWarmVfx=pushWarmVfx()
-        Promise.all([
-          typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),
-          districts.prepare(renderer,camera)
-        ]).catch(()=>{}).finally(()=>restoreWarmVfx())
+        districts.prepare(renderer,camera)?.catch?.(()=>{})
+      }else if(isWebGPU){
+        districts.prepare(renderer,camera)?.catch?.(()=>{})
       }
       if(!cockpitWarmed){
         cockpitWarmed=true
@@ -625,19 +633,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     linking=(async()=>{
       const target=renderer.getRenderTarget()
       try{
-        if(isWebGPU&&!webgpuCombatWarmed){
+        if(isWebGPU){
           renderer.setRenderTarget(optics.frameBuffer??null)
-          const restoreWarmVfx=pushWarmVfx()
-          try{
-            await Promise.all([
-              typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),
-              districts.prepare(renderer,camera)
-            ])
-            upgradeSceneGeometries()
-            webgpuCombatWarmed=true
-          }finally{
-            restoreWarmVfx()
-          }
+          await districts.prepare(renderer,camera)
+          webgpuCombatWarmed=true
           renderer.setRenderTarget(target)
           await yieldToBrowser()
           if(isLost()||linked)return

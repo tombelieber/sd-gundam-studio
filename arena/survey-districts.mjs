@@ -27,7 +27,10 @@ function release(item, onEvict) {
   if (item.base && item.baseReady !== false && (!item.region.flightOnly || item.owner)) {
     item.base.visible = true
   }
-  if (item.detail) onEvict?.(item.detail)
+  if (item.detail) {
+    if (item.detail.userData) item.detail.userData.reflectionGeometry = null
+    onEvict?.(item.detail)
+  }
   destroy(item.detail)
   item.detail = null
   item.detailReady = false
@@ -142,6 +145,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         }
       } else {
         item.detail = mesh
+        if (item.base?.geometry) {
+          const baseIdx = item.base.geometry.index?.count ?? Infinity
+          const detailIdx = mesh.geometry.index?.count ?? 0
+          if (baseIdx < detailIdx) mesh.userData.reflectionGeometry = item.base.geometry
+        }
         if (pacer) {
           mesh.visible = false
           item.detailReady = false

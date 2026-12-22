@@ -232,10 +232,13 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       else if (emaFrameMs >= (coarseMobile ? 20 : 22) || coarseMobile) maxAge = quality > 1 ? .064 : .12
     }
     lastMaxAge = maxAge
+    const distSq = aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition)
+    const dirDot = lastDirection.dot(direction)
+    const effectiveMaxAge = (!ext && distSq < 0.01 && dirDot > 0.9998) ? Math.max(maxAge, 0.25) : maxAge
     const maxDistSq = quality > 1 ? 9 : 16
-    const recent = active && t >= last && t - last < maxAge &&
-        lastDirection.dot(direction) > .992 &&
-        aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition) < maxDistSq
+    const recent = active && t >= last && t - last < effectiveMaxAge &&
+        dirDot > .992 &&
+        distSq < maxDistSq
     if (inCooldown || recent || (pacer && !pacer.claimMirrorSlot())) {
       skips++
       reprojectFromLast(camera)

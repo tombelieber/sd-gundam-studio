@@ -403,24 +403,34 @@ function startWorkerRuntime(scope) {
       ensureCanvasShims(canvas, () => ({ w: shims.state.width, h: shims.state.height }))
       if (msg.lookPort) bindLookPort(msg.lookPort)
 
-      const [{ hydrateCityFromSlab, loadCityData }, { loadLocale }] = await Promise.all([
-        import('./city-data-stub.mjs'),
-        import('./locale-loader.mjs'),
-      ])
-      loadLocaleFn = loadLocale
       const initLang = msg.lang || 'en'
-      const cityPromise = msg.cityData?.header && msg.cityData?.slab
-        ? Promise.resolve(hydrateCityFromSlab(msg.cityData.header, msg.cityData.slab))
-        : (msg.paths?.city ? loadCityData(msg.paths.city) : Promise.resolve(true))
-      await Promise.all([
-        cityPromise,
-        initLang && initLang !== 'en' ? loadLocale(initLang).then(() => loadedLocales.add(initLang)).catch(() => {}) : Promise.resolve(),
+      const cityStubP = import('./city-data-stub.mjs')
+      const localeLoaderP = import('./locale-loader.mjs')
+      const airspaceModP = import('./airspace.mjs')
+      const freeAirspaceModP = import('./free-airspace.mjs')
+      const opticsModP = import('./armament-optics.mjs')
+      const hudModsP = Promise.all([
+        import('./gpu-hud.mjs'),
+        import('./hud.mjs'),
+        import('./map-zoom.mjs'),
       ])
-
-      const [{ airspace }, { freeAirspace }, { setCombat2Frame }] = await Promise.all([
-        import('./airspace.mjs'),
-        import('./free-airspace.mjs'),
-        import('./armament-optics.mjs'),
+      const cityPromise = cityStubP.then(({ hydrateCityFromSlab, loadCityData }) => (
+        msg.cityData?.header && msg.cityData?.slab
+          ? hydrateCityFromSlab(msg.cityData.header, msg.cityData.slab)
+          : (msg.paths?.city ? loadCityData(msg.paths.city) : true)
+      ))
+      const localePromise = localeLoaderP.then(({ loadLocale }) => {
+        loadLocaleFn = loadLocale
+        if (initLang && initLang !== 'en') {
+          return loadLocale(initLang).then(() => loadedLocales.add(initLang)).catch(() => {})
+        }
+      })
+      const [, , { airspace }, { freeAirspace }, { setCombat2Frame }] = await Promise.all([
+        cityPromise,
+        localePromise,
+        airspaceModP,
+        freeAirspaceModP,
+        opticsModP,
       ])
       freeAirspaceFn = freeAirspace
       setCombat2FrameFn = setCombat2Frame
@@ -460,11 +470,7 @@ function startWorkerRuntime(scope) {
 
       if (game.isWebGPU && game.optics?.setHudOverlay) {
         try {
-          const [{ createGpuHud }, { hud }, { createMapZoom }] = await Promise.all([
-            import('./gpu-hud.mjs'),
-            import('./hud.mjs'),
-            import('./map-zoom.mjs'),
-          ])
+          const [{ createGpuHud }, { hud }, { createMapZoom }] = await hudModsP
           workerMapZoom = createMapZoom()
           gpuHud = createGpuHud(game.renderer, {
             width: shims.state.width,

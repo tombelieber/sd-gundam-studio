@@ -16,12 +16,13 @@ export { MAX_GLASS_REGIONS }
  */
 export function lensTSL(renderer, options = null) {
   const rt = requireTslRuntime()
-  const { WebGPU, TSL, bloom } = rt
+  const { WebGPU, TSL } = rt
   const {
-    Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, uniformArray,
-    pass, screenUV, screenCoordinate, mix, clamp, smoothstep, step, abs,
-    dot, length, max, min, pow, exp, fract, sqrt, inversesqrt, normalize,
-    cross, acesFilmicToneMapping, sRGBTransferOETF
+    Fn, If, Loop, float, vec2, vec3, vec4, uniform, uniformArray,
+    pass, passTexture, texture: tslTexture, uv: tslUv, screenUV, screenCoordinate,
+    mix, clamp, smoothstep, step, abs, dot, length, max, min, pow, exp, fract,
+    sqrt, inversesqrt, normalize, cross, acesFilmicToneMapping, sRGBTransferOETF,
+    NodeUpdateType
   } = TSL
 
   const keepHdrOnDrop = Boolean(options?.keepHdrOnDrop)
@@ -83,6 +84,147 @@ export function lensTSL(renderer, options = null) {
   let outputNode = null
   let hudOverlay = null
 
+  // Exact 1:1 parity with arena/lens.mjs: 5 full-screen passes (1 bright extract
+  // + 2 near separable blur + 2 far separable blur) instead of Three's 12-pass 5-mip BloomNode.
+  class DualBandBloomNode extends WebGPU.TempNode {
+    static get type() { return 'DualBandBloomNode' }
+    constructor(inputNode) {
+      super('vec4')
+      this.inputNode = inputNode
+      const makeTarget = name => {
+        const target = new WebGPU.RenderTarget(1, 1, { depthBuffer: false, type: WebGPU.HalfFloatType })
+        target.texture.name = name
+        target.texture.generateMipmaps = false
+        return target
+      }
+      this._light = makeTarget('DualBloom.near')
+      this._pass = makeTarget('DualBloom.nearScratch')
+      this._wide = makeTarget('DualBloom.far')
+      this._widePass = makeTarget('DualBloom.farScratch')
+      this._brightMat = null
+      this._blurMat = null
+      this._quad = new WebGPU.QuadMesh()
+      this._size = new WebGPU.Vector2()
+      this._stride = uniform(new WebGPU.Vector2(0, 0))
+      this._blurTex = tslTexture(this._light.texture)
+      this._nearOut = passTexture(this, this._light.texture)
+      this._farOut = passTexture(this, this._wide.texture)
+      this._rendererState = undefined
+      this.updateBeforeType = NodeUpdateType.FRAME
+    }
+    getNearTextureNode() { return this._nearOut }
+    getFarTextureNode() { return this._farOut }
+    setSize(width, height) {
+      const w4 = Math.max(1, Math.ceil(width / 4))
+      const h4 = Math.max(1, Math.ceil(height / 4))
+      const w8 = Math.max(1, Math.ceil(width / 8))
+      const h8 = Math.max(1, Math.ceil(height / 8))
+      if (this._light.width !== w4 || this._light.height !== h4) {
+        this._light.setSize(w4, h4)
+        this._pass.setSize(w4, h4)
+      }
+      if (this._wide.width !== w8 || this._wide.height !== h8) {
+        this._wide.setSize(w8, h8)
+        this._widePass.setSize(w8, h8)
+      }
+    }
+    setup(builder) {
+      const sharedCtx = builder.getSharedContext()
+      const uvNode = tslUv()
+      const highlight = delta => {
+        const p = clamp(uvNode.mul(uUvScale).add(uPixel.mul(delta)), vec2(0, 0), uUvMax)
+        const c = clamp(this.inputNode.sample(p).rgb, vec3(0, 0, 0), vec3(18, 18, 18))
+        const top = max(c.r, max(c.g, c.b))
+        const knee = smoothstep(0.69, 1.89, top)
+        return c.mul(knee).mul(max(0, float(1).sub(float(0.68).div(max(0.001, top)))))
+      }
+      const brightNode = Fn(() => {
+        const sum = highlight(vec2(-1, -1))
+          .add(highlight(vec2(1, -1)))
+          .add(highlight(vec2(-1, 1)))
+          .add(highlight(vec2(1, 1)))
+        return vec4(sum.mul(0.25), 1)
+      })
+      this._brightMat = this._brightMat || new WebGPU.NodeMaterial()
+      this._brightMat.fragmentNode = brightNode().context(sharedCtx)
+      this._brightMat.name = 'DualBloom_bright'
+      this._brightMat.needsUpdate = true
+
+      const blurNode = Fn(() => {
+        const a = this._stride.mul(1.384615)
+        const b = this._stride.mul(3.230769)
+        const c0 = this._blurTex.sample(uvNode).rgb.mul(0.227027)
+        const c1 = this._blurTex.sample(uvNode.sub(a)).rgb.add(this._blurTex.sample(uvNode.add(a)).rgb).mul(0.316216)
+        const c2 = this._blurTex.sample(uvNode.sub(b)).rgb.add(this._blurTex.sample(uvNode.add(b)).rgb).mul(0.070270)
+        return vec4(c0.add(c1).add(c2), 1)
+      })
+      this._blurMat = this._blurMat || new WebGPU.NodeMaterial()
+      this._blurMat.fragmentNode = blurNode().context(sharedCtx)
+      this._blurMat.name = 'DualBloom_blur'
+      this._blurMat.needsUpdate = true
+
+      return this._nearOut
+    }
+    updateBefore(frame) {
+      if (uWithBloom.value < 0.5) return
+      const { renderer } = frame
+      this._rendererState = WebGPU.RendererUtils.resetRendererState(renderer, this._rendererState)
+      try {
+        const size = renderer.getDrawingBufferSize(this._size)
+        this.setSize(Math.max(1, size.width), Math.max(1, size.height))
+        const w4 = this._light.width
+        const h4 = this._light.height
+        const w8 = this._wide.width
+        const h8 = this._wide.height
+
+        // 1. Bright extract (quarter-res)
+        renderer.setRenderTarget(this._light)
+        this._quad.material = this._brightMat
+        this._quad.name = 'DualBloom [ Bright ]'
+        this._quad.render(renderer)
+
+        // 2. Near separable blur (quarter-res, distance 0.8)
+        this._quad.material = this._blurMat
+        this._blurTex.value = this._light.texture
+        this._stride.value.set(0.8 / w4, 0)
+        renderer.setRenderTarget(this._pass)
+        this._quad.name = 'DualBloom [ Near H ]'
+        this._quad.render(renderer)
+
+        this._blurTex.value = this._pass.texture
+        this._stride.value.set(0, 0.8 / h4)
+        renderer.setRenderTarget(this._light)
+        this._quad.name = 'DualBloom [ Near V ]'
+        this._quad.render(renderer)
+
+        // 3. Far separable blur (eighth-res, distance 1.86)
+        this._blurTex.value = this._light.texture
+        this._stride.value.set(1.86 / w8, 0)
+        renderer.setRenderTarget(this._widePass)
+        this._quad.name = 'DualBloom [ Far H ]'
+        this._quad.render(renderer)
+
+        this._blurTex.value = this._widePass.texture
+        this._stride.value.set(0, 1.86 / h8)
+        renderer.setRenderTarget(this._wide)
+        this._quad.name = 'DualBloom [ Far V ]'
+        this._quad.render(renderer)
+      } finally {
+        WebGPU.RendererUtils.restoreRendererState(renderer, this._rendererState)
+      }
+    }
+    dispose() {
+      this._light.dispose()
+      this._pass.dispose()
+      this._wide.dispose()
+      this._widePass.dispose()
+      this._brightMat?.dispose?.()
+      this._blurMat?.dispose?.()
+      this._brightMat = null
+      this._blurMat = null
+    }
+  }
+
   function setHudOverlay(overlay) {
     hudOverlay = overlay || null
   }
@@ -139,7 +281,7 @@ export function lensTSL(renderer, options = null) {
     applyScale()
   }
 
-  function buildCompositeNode(colorTex, depthTex, bloomTex) {
+  function buildCompositeNode(colorTex, depthTex, nearBloomTex, farBloomTex) {
     const eyeDepth = (uvCoord) => {
       const p = clamp(uvCoord, vec2(0, 0), uUvMax)
       const d = depthTex.sample(p).r
@@ -363,7 +505,9 @@ export function lensTSL(renderer, options = null) {
       })
       const bloomMix = vec3(0, 0, 0).toVar()
       If(uWithBloom.greaterThan(0.5), () => {
-        const b = bloomTex.rgb.mul(0.382).mul(float(1).add(uNight.mul(0.26)))
+        const b = nearBloomTex.sample(uvScreen).rgb.mul(0.166)
+          .add(farBloomTex.sample(uvScreen).rgb.mul(0.216))
+          .mul(float(1).add(uNight.mul(0.26)))
         bloomMix.assign(b)
         c.addAssign(b)
       })
@@ -398,7 +542,20 @@ export function lensTSL(renderer, options = null) {
     }
     scenePass?.dispose?.()
     bloomNode?.dispose?.()
-    scenePass = pass(scene, camera)
+    const targetSamples = renderer?.samples ?? 0
+    scenePass = pass(scene, camera, { samples: targetSamples })
+    scenePass.renderTarget.samples = targetSamples
+    if (typeof renderer?.getOutputBufferType === 'function') {
+      scenePass.renderTarget.texture.type = renderer.getOutputBufferType()
+    } else if (WebGPU.HalfFloatType !== undefined) {
+      scenePass.renderTarget.texture.type = WebGPU.HalfFloatType
+    }
+    if (renderer?.reversedDepthBuffer === true && scenePass.renderTarget.depthTexture && WebGPU.FloatType !== undefined) {
+      scenePass.renderTarget.depthTexture.type = WebGPU.FloatType
+    }
+    const initW = Math.max(1, renderer?.domElement?.width || 1280)
+    const initH = Math.max(1, renderer?.domElement?.height || 720)
+    scenePass.setSize?.(initW, initH)
     // Mirror WebGL2 arena/lens.mjs: render 1P foreground (forearms + MX2200 beam shields)
     // directly into scenePass.renderTarget BEFORE HDR bloom + ACES tonemapping, so beam
     // shields receive full HDR bloom and never disturb the swapchain color/depth buffers.
@@ -422,9 +579,15 @@ export function lensTSL(renderer, options = null) {
     }
     sceneColorTex = scenePass.getTextureNode('output')
     sceneDepthTex = scenePass.getTextureNode('depth')
-    // Single 5-mip HDR bloom blending tight core + wide atmospheric scatter.
-    bloomNode = bloom(sceneColorTex, 0.85, 0.56, 0.69)
-    outputNode = buildCompositeNode(sceneColorTex, sceneDepthTex, bloomNode)
+    // 5-pass dual-band HDR bloom matching arena/lens.mjs (near 0.166 + far 0.216).
+    bloomNode = new DualBandBloomNode(sceneColorTex)
+    bloomNode.setSize(initW, initH)
+    outputNode = buildCompositeNode(
+      sceneColorTex,
+      sceneDepthTex,
+      bloomNode.getNearTextureNode(),
+      bloomNode.getFarTextureNode()
+    )
     pipeline.outputNode = outputNode
     pipeline.needsUpdate = true
   }
@@ -520,6 +683,11 @@ export function lensTSL(renderer, options = null) {
       if (level < 0) resize(1)
       if (!hdrActive && level === 0) return
       ensurePipeline(scene, camera)
+      if (pipeline && renderer?.domElement) {
+        const w = Math.max(1, renderer.domElement.width || 1280)
+        const h = Math.max(1, renderer.domElement.height || 720)
+        pipeline.setSize?.(w, h)
+      }
     },
     resize,
     setRenderScale,
