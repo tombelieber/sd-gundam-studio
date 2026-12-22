@@ -911,15 +911,15 @@ export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}=
      }
    }
    sheetMesh.count=active
-   keelMesh.count=active
+   keelMesh.count=lowLod?0:active
    const vis=active>0
    sheetMesh.visible=vis
-   keelMesh.visible=vis
+   keelMesh.visible=vis&&!lowLod
    if(vis){
      sheetMesh.instanceMatrix.needsUpdate=true
-     keelMesh.instanceMatrix.needsUpdate=true
+     if(!lowLod)keelMesh.instanceMatrix.needsUpdate=true
      if(sheetMesh.userData?._wgInstStorage)sheetMesh.userData._wgInstStorage.needsUpdate=true
-     if(keelMesh.userData?._wgInstStorage)keelMesh.userData._wgInstStorage.needsUpdate=true
+     if(!lowLod&&keelMesh.userData?._wgInstStorage)keelMesh.userData._wgInstStorage.needsUpdate=true
      if(attrsDirty){
        sheetGeo.attributes.aSpan.needsUpdate=true
        sheetGeo.attributes.aFlank.needsUpdate=true
