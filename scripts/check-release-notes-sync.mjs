@@ -179,7 +179,9 @@ export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
     }
     if (baseEntries.length) {
       baseTopVersion = baseEntries[0].version
-      errors.push(...validateAgainstBase(localEntries, baseEntries))
+      if (!allowStale) {
+        errors.push(...validateAgainstBase(localEntries, baseEntries))
+      }
     }
 
     if (requireSynced && !allowStale) {
