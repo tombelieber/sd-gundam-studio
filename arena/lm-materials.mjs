@@ -2,6 +2,7 @@ import { DoubleSide, MeshStandardMaterial, Vector2, Vector4 } from 'three'
 import { glazing } from './lm-glazing.mjs'
 import { landmarks } from './landmarks.mjs'
 import { neighbourMap, tenantMap, weatheringMap } from './lm-maps.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 // Finish assignments use the authored palettes, with a conservative default
 // for small details such as mullions, beads and trim.
@@ -214,7 +215,7 @@ export function facadeMaterial(scene) {
       return p
     })()
 
-    const evalLm = TSL.Fn(([baseCol, panelV, worldV, nrmLocal, fwUvLm]) => {
+    const evalLm = tslLocalFn(TSL, ([baseCol, panelV, worldV, nrmLocal, fwUvLm]) => {
       const cond = TSL.floor(panelV.z.add(0.5))
       const site = TSL.floor(panelV.w.add(0.5))
       const night = uWeather.x, wet = uWeather.y, flash = uWeather.z, cloud = uWeather.w
@@ -381,7 +382,7 @@ export function facadeMaterial(scene) {
       col.mulAssign(ao)
       em.addAssign(col.mul(TSL.float(0.028).add(flash.mul(0.39))))
       return TSL.mat3(col, em, TSL.vec3(TSL.clamp(rgh, 0.05, 0.98), TSL.clamp(met, 0, 1), 0))
-    }).setLayout({
+    }, {
       name: 'lmEval', type: 'mat3',
       inputs: [
         { name: 'baseCol', type: 'vec3' },

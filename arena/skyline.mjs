@@ -9,6 +9,7 @@ import { districts, outerKowloon } from './skyline-mesh.mjs'
 import { vertexShader, fragmentShader } from './skyline-glass.mjs'
 import { setRoofRange } from './skyline-service.mjs'
 import { closeStructures } from './skyline-structure.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 export function skyline(scene) {
   const group = new Group()
@@ -89,55 +90,55 @@ export function skyline(scene) {
       [13, 85.5], [14, 86.5], [16, 87.5], [17, 88.5], [18, 89.5],
       [19, 90.5], [20, 91.5], [21, 92.5]
     ]
-    const hash21 = TSL.Fn(([p]) => {
+    const hash21 = tslLocalFn(TSL, ([p]) => {
       const p3 = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.1030, 0.0973))).toVar()
       p3.addAssign(TSL.dot(p3, p3.yzx.add(33.33)))
       return TSL.fract(p3.x.add(p3.y).mul(p3.z))
-    }).setLayout({ name: 'skHash21', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] })
-    const lineFn = TSL.Fn(([ud, h, fp]) => {
+    }, { name: 'skHash21', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] })
+    const lineFn = tslLocalFn(TSL, ([ud, h, fp]) => {
       return TSL.float(1).sub(TSL.smoothstep(h.sub(fp), h.add(fp), ud))
-    }).setLayout({
+    }, {
       name: 'skLineFn', type: 'float',
       inputs: [{ name: 'ud', type: 'float' }, { name: 'h', type: 'float' }, { name: 'fp', type: 'float' }]
     })
-    const profileFn = TSL.Fn(([x, rad, pixel]) => {
+    const profileFn = tslLocalFn(TSL, ([x, rad, pixel]) => {
       const px = TSL.max(0.0005, pixel)
       return TSL.clamp(rad.add(px).sub(TSL.abs(x)).mul(TSL.float(0.5).div(px)), 0, TSL.min(1, rad.div(px)))
-    }).setLayout({
+    }, {
       name: 'skProfileFn', type: 'float',
       inputs: [{ name: 'x', type: 'float' }, { name: 'rad', type: 'float' }, { name: 'pixel', type: 'float' }]
     })
-    const nfLine = TSL.Fn(([d, rad, px]) => {
+    const nfLine = tslLocalFn(TSL, ([d, rad, px]) => {
       const span = TSL.max(0.002, px)
       return TSL.clamp(rad.add(span.mul(0.5)).sub(TSL.abs(d)).div(span), 0, TSL.min(1, rad.mul(2).div(span)))
-    }).setLayout({
+    }, {
       name: 'skNfLine', type: 'float',
       inputs: [{ name: 'd', type: 'float' }, { name: 'rad', type: 'float' }, { name: 'px', type: 'float' }]
     })
     const blueHour = () => TSL.smoothstep(0.71, 1.0, uClimate.y)
-    const ortho = TSL.Fn(([point, base, strength]) => {
+    const ortho = tslLocalFn(TSL, ([point, base, strength]) => {
       const uv = point.sub(uAerialArea.xy).div(TSL.max(uAerialArea.zw, TSL.vec2(0.001)))
       const gap = TSL.float(0.5).sub(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))))
       const ok = uAerialArea.z.greaterThan(0).and(strength.greaterThan(0.005)).and(gap.greaterThan(0))
       const survey = TSL.clamp(uAerial.sample(TSL.vec2(uv.x, TSL.float(1).sub(uv.y))).level(0).rgb.mul(TSL.vec3(1.31, 1.17, 1.04)), TSL.vec3(0.021), TSL.vec3(0.62))
       return TSL.select(ok, TSL.mix(base, survey, strength.mul(TSL.smoothstep(0, 0.015, gap))), base)
-    }).setLayout({
+    }, {
       name: 'skOrtho', type: 'vec3',
       inputs: [{ name: 'point', type: 'vec2' }, { name: 'base', type: 'vec3' }, { name: 'strength', type: 'float' }]
     })
-    const sampleLot = TSL.Fn(([p]) => {
+    const sampleLot = tslLocalFn(TSL, ([p]) => {
       const uv = p.div(TSL.vec2(LOT_SPAN_X, LOT_SPAN_Z)).add(0.5)
       const at = TSL.ivec2(TSL.floor(TSL.clamp(uv, TSL.vec2(0), TSL.vec2(0.99999)).mul(TSL.vec2(2048, 1536))))
       const cell = TSL.textureLoad(uLots, at, 0).rg
       const inside = TSL.step(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))), 0.5)
       return TSL.vec2(cell.x.mul(127.5).mul(inside).sub(3.0), TSL.select(cell.x.greaterThan(0), cell.y, 0.0))
-    }).setLayout({ name: 'skSampleLot', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] })
-    const roofHeight = TSL.Fn(([p]) => {
+    }, { name: 'skSampleLot', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] })
+    const roofHeight = tslLocalFn(TSL, ([p]) => {
       const uv = p.div(TSL.vec2(LOT_SPAN_X, LOT_SPAN_Z)).add(0.5)
       const inside = TSL.step(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))), 0.5)
       return uLots.sample(uv).level(0).r.mul(127.5).mul(inside).sub(3.0)
-    }).setLayout({ name: 'skRoofHeight', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] })
-    const directLight = TSL.Fn(([fallback, range, ptV, faceV]) => {
+    }, { name: 'skRoofHeight', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] })
+    const directLight = tslLocalFn(TSL, ([fallback, range, ptV, faceV]) => {
       const out = TSL.float(fallback).toVar()
       TSL.If(uDetail.greaterThanEqual(1.5).and(range.lessThanEqual(160)).and(TSL.dot(uSun, faceV).greaterThan(0)), () => {
         const p = ptV.add(faceV.mul(0.54))
@@ -161,14 +162,14 @@ export function skyline(scene) {
         out.assign(TSL.mix(lit, fallback, TSL.smoothstep(100, 160, range)))
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skDirectLight', type: 'float',
       inputs: [
         { name: 'fallback', type: 'float' }, { name: 'range', type: 'float' },
         { name: 'ptV', type: 'vec3' }, { name: 'faceV', type: 'vec3' }
       ]
     })
-    const skyVisibility = TSL.Fn(([range, ptV, faceV]) => {
+    const skyVisibility = tslLocalFn(TSL, ([range, ptV, faceV]) => {
       const out = TSL.float(1.0).toVar()
       TSL.If(uDetail.greaterThanEqual(0.5).and(range.lessThanEqual(120)).and(TSL.abs(faceV.y).lessThanEqual(0.5)), () => {
         const a = faceV.xz.mul(5.0)
@@ -184,11 +185,11 @@ export function skyline(scene) {
         out.assign(TSL.float(1).sub(cov.mul(TSL.float(1).sub(TSL.smoothstep(75, 120, range)))))
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skSkyVis', type: 'float',
       inputs: [{ name: 'range', type: 'float' }, { name: 'ptV', type: 'vec3' }, { name: 'faceV', type: 'vec3' }]
     })
-    const daylightProbe = TSL.Fn(([skyCol, ray, solar]) => {
+    const daylightProbe = tslLocalFn(TSL, ([skyCol, ray, solar]) => {
       const y = TSL.max(0, ray.y)
       const cloud = uClimate.x
       const sunset = TSL.smoothstep(0.04, 0.7, uClimate.y)
@@ -203,11 +204,11 @@ export function skyline(scene) {
       const sp4 = sp.mul(sp)
       const glow = TSL.mix(TSL.vec3(0.39, 0.30, 0.22), TSL.vec3(0.81, 0.29, 0.075), sunset).mul(sp4.mul(sp4).mul(sp4)).mul(TSL.float(1).sub(cloud))
       return TSL.mix(gnd, ambC.add(glow), TSL.smoothstep(-0.16, 0.024, ray.y))
-    }).setLayout({
+    }, {
       name: 'skDaylightProbe', type: 'vec3',
       inputs: [{ name: 'skyCol', type: 'vec3' }, { name: 'ray', type: 'vec3' }, { name: 'solar', type: 'vec3' }]
     })
-    const surfaceBounce = TSL.Fn(([ray, image, direction, ptV]) => {
+    const surfaceBounce = tslLocalFn(TSL, ([ray, image, direction, ptV]) => {
       const out = TSL.vec3(image).toVar()
       TSL.If(ray.y.lessThanEqual(-0.015).and(uClimate.y.lessThan(0.95)), () => {
         const travel = ptV.y.add(2.6).div(ray.y.negate())
@@ -231,14 +232,14 @@ export function skyline(scene) {
         })
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skSurfaceBounce', type: 'vec3',
       inputs: [
         { name: 'ray', type: 'vec3' }, { name: 'image', type: 'vec3' },
         { name: 'direction', type: 'vec3' }, { name: 'ptV', type: 'vec3' }
       ]
     })
-    const districtSample = TSL.Fn(([hit, ray, skyColor, night, ptY]) => {
+    const districtSample = tslLocalFn(TSL, ([hit, ray, skyColor, night, ptY]) => {
       const distXZ = hit.g.mul(510)
       const intercept = ptY.add(distXZ.mul(ray.y).div(TSL.max(0.1, TSL.length(ray.xz))))
       const roofline = hit.r.mul(127.5)
@@ -273,27 +274,27 @@ export function skyline(scene) {
         refl.assign(TSL.mix(day, refl, TSL.smoothstep(0.58, 0.95, night)))
       })
       return refl
-    }).setLayout({
+    }, {
       name: 'skDistrictSample', type: 'vec3',
       inputs: [
         { name: 'hit', type: 'vec4' }, { name: 'ray', type: 'vec3' },
         { name: 'skyColor', type: 'vec3' }, { name: 'night', type: 'float' }, { name: 'ptY', type: 'float' }
       ]
     })
-    const reflectedCity = TSL.Fn(([ray, skyColor, azimuth, night, distV, ptY]) => {
+    const reflectedCity = tslLocalFn(TSL, ([ray, skyColor, azimuth, night, distV, ptY]) => {
       const row = distV.mul(80)
       const hit = uDistrict.sample(TSL.vec2(azimuth, row.div(93))).level(0)
       const col = districtSample(hit, ray, skyColor, night, ptY).toVar()
       TSL.If(uDetail.lessThan(0.5), () => { col.assign(TSL.mix(col, skyColor, TSL.smoothstep(0.28, 0.81, night))) })
       return col
-    }).setLayout({
+    }, {
       name: 'skReflectedCity', type: 'vec3',
       inputs: [
         { name: 'ray', type: 'vec3' }, { name: 'skyColor', type: 'vec3' }, { name: 'azimuth', type: 'float' },
         { name: 'night', type: 'float' }, { name: 'distV', type: 'float' }, { name: 'ptY', type: 'float' }
       ]
     })
-    const nearbyReflection = TSL.Fn(([ray, distant, range, ptV, faceV, finY]) => {
+    const nearbyReflection = tslLocalFn(TSL, ([ray, distant, range, ptV, faceV, finY]) => {
       const reach = TSL.select(uDetail.greaterThan(1.5), 116.0, 43.0)
       const out = TSL.vec3(distant).toVar()
       TSL.If(range.lessThan(reach).and(uDetail.greaterThanEqual(0.5)), () => {
@@ -356,14 +357,14 @@ export function skyline(scene) {
         })
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skNearbyRefl', type: 'vec3',
       inputs: [
         { name: 'ray', type: 'vec3' }, { name: 'distant', type: 'vec3' }, { name: 'range', type: 'float' },
         { name: 'ptV', type: 'vec3' }, { name: 'faceV', type: 'vec3' }, { name: 'finY', type: 'float' }
       ]
     })
-    const reflectedSky = TSL.Fn(([ray, range, ptV, faceV, finY, distV]) => {
+    const reflectedSky = tslLocalFn(TSL, ([ray, range, ptV, faceV, finY, distV]) => {
       const az = TSL.atan(ray.z, ray.x).mul(RECIPROCAL_PI2).add(0.5)
       const y = TSL.clamp(ray.y, 0, 0.995)
       const clouds = TSL.select(
@@ -388,14 +389,14 @@ export function skyline(scene) {
         image.assign(reflectedCity(ray, image, az, uClimate.y, distV, ptV.y))
       })
       return nearbyReflection(ray, image, range, ptV, faceV, finY)
-    }).setLayout({
+    }, {
       name: 'skReflectedSky', type: 'vec3',
       inputs: [
         { name: 'ray', type: 'vec3' }, { name: 'range', type: 'float' }, { name: 'ptV', type: 'vec3' },
         { name: 'faceV', type: 'vec3' }, { name: 'finY', type: 'float' }, { name: 'distV', type: 'float' }
       ]
     })
-    const limestone = TSL.Fn(([seed, resF]) => {
+    const limestone = tslLocalFn(TSL, ([seed, resF]) => {
       const id = TSL.fract(seed.mul(157.56))
       const base = TSL.mix(TSL.vec3(0.225, 0.245, 0.252), TSL.vec3(0.64, 0.626, 0.59), TSL.fract(seed.mul(3.46)))
       return base.mul(TSL.select(id.lessThan(0.19), TSL.vec3(1, 0.78, 0.56),
@@ -403,30 +404,30 @@ export function skyline(scene) {
           TSL.select(id.lessThan(0.39), TSL.vec3(0.82, 0.42, 0.31),
             TSL.select(id.lessThan(0.51), TSL.vec3(0.68, 0.75, 0.84),
               TSL.select(id.lessThan(0.64).and(resF.lessThan(0.5)), TSL.vec3(0.21, 0.22, 0.25), TSL.vec3(1)))))))
-    }).setLayout({ name: 'skLimestone', type: 'vec3', inputs: [{ name: 'seed', type: 'float' }, { name: 'resF', type: 'float' }] })
-    const paneTint = TSL.Fn(([seed, hue]) => {
+    }, { name: 'skLimestone', type: 'vec3', inputs: [{ name: 'seed', type: 'float' }, { name: 'resF', type: 'float' }] })
+    const paneTint = tslLocalFn(TSL, ([seed, hue]) => {
       const base = TSL.mix(TSL.vec3(0.36, 0.57, 0.76), TSL.vec3(0.91, 0.94, 0.96), TSL.fract(seed.mul(5.4)))
       return TSL.select(hue.lessThan(0.12), TSL.vec3(0.225, 0.54, 0.427),
         TSL.select(hue.lessThan(0.23), TSL.vec3(0.27, 0.42, 0.55),
           TSL.select(hue.lessThan(0.31), base.mul(0.39),
             TSL.select(hue.greaterThan(0.88), TSL.vec3(0.84, 0.64, 0.47), base))))
-    }).setLayout({ name: 'skPaneTint', type: 'vec3', inputs: [{ name: 'seed', type: 'float' }, { name: 'hue', type: 'float' }] })
-    const groutAA = TSL.Fn(([uv, period, fwWallXY]) => {
+    }, { name: 'skPaneTint', type: 'vec3', inputs: [{ name: 'seed', type: 'float' }, { name: 'hue', type: 'float' }] })
+    const groutAA = tslLocalFn(TSL, ([uv, period, fwWallXY]) => {
       const p = uv.div(period)
       const dw = TSL.max(fwWallXY.div(period).mul(0.48), TSL.vec2(0.001))
       const edge = TSL.vec2(0.5).sub(TSL.abs(TSL.fract(p).sub(0.5)))
       const m = TSL.vec2(1).sub(TSL.smoothstep(TSL.vec2(0.016).sub(dw), TSL.vec2(0.016).add(dw), edge)).mul(TSL.vec2(1).sub(TSL.smoothstep(0.07, 0.39, dw)))
       return TSL.max(m.x, m.y)
-    }).setLayout({
+    }, {
       name: 'skGroutAA', type: 'float',
       inputs: [{ name: 'uv', type: 'vec2' }, { name: 'period', type: 'vec2' }, { name: 'fwWallXY', type: 'vec2' }]
     })
-    const silverFn = TSL.Fn(([p, halfSz, pixel]) => {
+    const silverFn = tslLocalFn(TSL, ([p, halfSz, pixel]) => {
       const seam = TSL.abs(p.sub(halfSz))
       const lip = TSL.vec2(1).sub(TSL.smoothstep(TSL.vec2(0.006).sub(pixel), TSL.vec2(0.006).add(pixel), seam))
       const clear = TSL.vec2(1).sub(TSL.smoothstep(0.06, 0.23, pixel))
       return TSL.dot(lip.mul(clear), TSL.vec2(0.65))
-    }).setLayout({
+    }, {
       name: 'skSilverFn', type: 'float',
       inputs: [{ name: 'p', type: 'vec2' }, { name: 'halfSz', type: 'vec2' }, { name: 'pixel', type: 'vec2' }]
     })
@@ -434,7 +435,7 @@ export function skyline(scene) {
       const lvl = ptY.add(wallV.y).add(wallV.z.mul(0.53))
       return TSL.vec3(0.5).add(TSL.cos(TSL.vec3(4.19, 8.65, 6.81).mul(lvl).add(TSL.vec3(23, 18, 11).mul(seed))).mul(0.5))
     }
-    const roofSurface = TSL.Fn(([light, seed, point, fwPointXZ, ptV]) => {
+    const roofSurface = tslLocalFn(TSL, ([light, seed, point, fwPointXZ, ptV]) => {
       const u = point.add(seed.mul(17))
       const p = u.mul(TSL.vec2(4, 5))
       const edge = TSL.vec2(0.5).sub(TSL.abs(TSL.fract(p).sub(0.5)))
@@ -459,14 +460,14 @@ export function skyline(scene) {
       const rng = TSL.distance(TSL.cameraPosition, ptV)
       tile.assign(ortho(point, tile, TSL.smoothstep(12, 57, rng).mul(0.68)))
       return TSL.float(1).sub(seams.mul(0.37)).sub(cuts.mul(0.35)).mul(tile).mul(light)
-    }).setLayout({
+    }, {
       name: 'skRoofSurface', type: 'vec3',
       inputs: [
         { name: 'light', type: 'vec3' }, { name: 'seed', type: 'float' }, { name: 'point', type: 'vec2' },
         { name: 'fwPointXZ', type: 'vec2' }, { name: 'ptV', type: 'vec3' }
       ]
     })
-    const enclosedBay = TSL.Fn(([refl, light, st, ext, pixel, seed, wallV, ptY]) => {
+    const enclosedBay = tslLocalFn(TSL, ([refl, light, st, ext, pixel, seed, wallV, ptY]) => {
       const key = panelKey(seed, ptY, wallV)
       const px = pixel.mul(0.84)
       const detail = TSL.float(1).sub(TSL.smoothstep(0.007, 0.029, TSL.max(pixel.x, pixel.y)))
@@ -486,7 +487,7 @@ export function skyline(scene) {
       const frame = TSL.max(rim, TSL.max(bar, crossbar).mul(detail))
       const metal = light.mul(TSL.mix(TSL.vec3(0.102, 0.117, 0.128), TSL.vec3(0.62, 0.60, 0.55), TSL.step(0.38, key.y)))
       return TSL.mix(glass, metal, frame)
-    }).setLayout({
+    }, {
       name: 'skEnclosedBay', type: 'vec3',
       inputs: [
         { name: 'refl', type: 'vec3' }, { name: 'light', type: 'vec3' }, { name: 'st', type: 'vec2' },
@@ -498,7 +499,7 @@ export function skyline(scene) {
       const st = TSL.clamp(point, TSL.vec2(0), TSL.vec2(1)).mul(0.96).add(0.02)
       return TSL.vec2(tile.x.add(1).sub(st.x).mul(0.25), TSL.float(1).sub(tile.y.add(st.y).mul(0.125)))
     }
-    const insideRoom = TSL.Fn(([p, tile, ray, lamp, stock, activity, lod, fwUvY]) => {
+    const insideRoom = tslLocalFn(TSL, ([p, tile, ray, lamp, stock, activity, lod, fwUvY]) => {
       const orig = TSL.vec3(p, 0)
       const travel = TSL.vec3(0.5).sub(TSL.sign(ray).mul(orig.sub(0.5))).div(TSL.max(TSL.abs(ray), TSL.vec3(1e-5)))
       const reach = TSL.min(travel.z, TSL.min(travel.x, travel.y))
@@ -531,7 +532,7 @@ export function skyline(scene) {
       paint.assign(TSL.mix(paint, obj.rgb, solid))
       intensity.assign(TSL.mix(intensity, TSL.smoothstep(0.66, 0.98, obj.r), solid))
       return paint.mul(stock).add(lamp.mul(activity).mul(paint.mul(1.28).add(intensity.mul(2.6))))
-    }).setLayout({
+    }, {
       name: 'skInsideRoom', type: 'vec3',
       inputs: [
         { name: 'p', type: 'vec2' }, { name: 'tile', type: 'vec2' }, { name: 'ray', type: 'vec3' },
@@ -539,7 +540,7 @@ export function skyline(scene) {
         { name: 'lod', type: 'float' }, { name: 'fwUvY', type: 'float' }
       ]
     })
-    const roomLight = TSL.Fn(([uv, pitch, gaze, seed, variation, aptF, lobF, shpF, detail, range, fwUv]) => {
+    const roomLight = tslLocalFn(TSL, ([uv, pitch, gaze, seed, variation, aptF, lobF, shpF, detail, range, fwUv]) => {
       const apartment = aptF.greaterThan(0.5)
       const lobby = lobF.greaterThan(0.5)
       const shop = shpF.greaterThan(0.5)
@@ -598,7 +599,7 @@ export function skyline(scene) {
         color.assign(TSL.mix(color, linen.add(activity.mul(lamp).mul(trans)), screen.mul(detail)))
       })
       return color
-    }).setLayout({
+    }, {
       name: 'skRoomLight', type: 'vec3',
       inputs: [
         { name: 'uv', type: 'vec2' }, { name: 'pitch', type: 'vec2' }, { name: 'gaze', type: 'vec3' },
@@ -607,7 +608,7 @@ export function skyline(scene) {
         { name: 'detail', type: 'float' }, { name: 'range', type: 'float' }, { name: 'fwUv', type: 'vec2' }
       ]
     })
-    const sunGlass = TSL.Fn(([ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet]) => {
+    const sunGlass = tslLocalFn(TSL, ([ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet]) => {
       const out = TSL.vec3(0).toVar()
       TSL.If(uDetail.lessThan(0.5).or(fw.y.greaterThan(0.29)), () => {
         const ang = TSL.float(1).sub(nv)
@@ -647,7 +648,7 @@ export function skyline(scene) {
         out.assign(reflected.add(TSL.mix(rm, blind, lowered).mul(TSL.vec3(1).sub(total)).mul(trans)))
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skSunGlass', type: 'vec3',
       inputs: [
         { name: 'ext', type: 'vec3' }, { name: 'interior', type: 'vec3' }, { name: 'coating', type: 'vec3' },
@@ -656,7 +657,7 @@ export function skyline(scene) {
         { name: 'pane', type: 'float' }, { name: 'litSun', type: 'float' }, { name: 'wet', type: 'float' }
       ]
     })
-    const sunFins = TSL.Fn(([glass, metal, uv, fw, modules, flank, seed, shadow, visibility]) => {
+    const sunFins = tslLocalFn(TSL, ([glass, metal, uv, fw, modules, flank, seed, shadow, visibility]) => {
       const fam = TSL.fract(seed.mul(4.83))
       const cnt = TSL.select(fam.lessThan(0.33), 1.0, TSL.select(fam.lessThan(0.67), 2.0, 3.0))
       const side = TSL.select(flank.lessThan(0), -1.0, 1.0), inc = TSL.abs(flank)
@@ -682,7 +683,7 @@ export function skyline(scene) {
       const res3 = TSL.mix(res2, anodised.mul(0.66), cov.y)
       const trim = TSL.smoothstep(0.37, 0.84, uv.y).mul(TSL.smoothstep(0.21, 0.64, modules.y.sub(uv.y)))
       return TSL.mix(glass, res3, trim)
-    }).setLayout({
+    }, {
       name: 'skSunFins', type: 'vec3',
       inputs: [
         { name: 'glass', type: 'vec3' }, { name: 'metal', type: 'vec3' }, { name: 'uv', type: 'vec2' },
@@ -690,7 +691,7 @@ export function skyline(scene) {
         { name: 'seed', type: 'float' }, { name: 'shadow', type: 'float' }, { name: 'visibility', type: 'float' }
       ]
     })
-    const nfSkyline = TSL.Fn(([ray, height, seed]) => {
+    const nfSkyline = tslLocalFn(TSL, ([ray, height, seed]) => {
       const above = TSL.smoothstep(-0.19, 0.32, ray.y)
       const warm = TSL.smoothstep(-0.71, 0.63, ray.x.mul(0.69).sub(ray.z.mul(0.74)).add(seed.sub(0.5).mul(0.35)))
       const lower = TSL.mix(TSL.vec3(0.009, 0.035, 0.061), TSL.vec3(0.037, 0.022, 0.021), warm)
@@ -698,11 +699,11 @@ export function skyline(scene) {
       const hor = TSL.max(0, TSL.float(1).sub(TSL.abs(ray.y.add(0.041)).mul(4.71)))
       const haze = TSL.mix(TSL.vec3(0.008, 0.021, 0.044), TSL.vec3(0.044, 0.021, 0.022), warm)
       return TSL.mix(lower, upper, above).mul(TSL.float(0.17).add(TSL.smoothstep(-0.9, 29, height).mul(0.32))).add(haze.mul(hor).mul(hor).mul(0.59))
-    }).setLayout({
+    }, {
       name: 'skNfSkyline', type: 'vec3',
       inputs: [{ name: 'ray', type: 'vec3' }, { name: 'height', type: 'float' }, { name: 'seed', type: 'float' }]
     })
-    const nearStructure = TSL.Fn(([light, detail, seed, fwWallXY, fwPointXZ, eye, ray, range, wallV, finV, faceV, ptV, distV]) => {
+    const nearStructure = tslLocalFn(TSL, ([light, detail, seed, fwWallXY, fwPointXZ, eye, ray, range, wallV, finV, faceV, ptV, distV]) => {
       const style = finV.x
       const ext = TSL.max(TSL.vec2(0.001), wallV.zw)
       const st = wallV.xy.div(ext)
@@ -808,7 +809,7 @@ export function skyline(scene) {
         out.assign(tint.mul(light).mul(ao).mul(TSL.float(0.65).add(lip.mul(0.35))).add(spec))
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skNearStruct', type: 'vec3',
       inputs: [
         { name: 'light', type: 'vec3' }, { name: 'detail', type: 'float' }, { name: 'seed', type: 'float' },
@@ -818,7 +819,7 @@ export function skyline(scene) {
         { name: 'ptV', type: 'vec3' }, { name: 'distV', type: 'float' }
       ]
     })
-    const equipmentFn = TSL.Fn(([light, detail, seed, k, wallY]) => {
+    const equipmentFn = tslLocalFn(TSL, ([light, detail, seed, k, wallY]) => {
       const grooves = lineFn(TSL.abs(TSL.fract(wallY.mul(8)).sub(0.5)), TSL.float(0.18), TSL.float(0.1)).mul(detail)
       const alloy = TSL.mix(TSL.vec3(0.23, 0.265, 0.29), TSL.vec3(0.43, 0.41, 0.36), seed)
       const beacon = TSL.float(1).sub(TSL.smoothstep(0.055, 0.13, wallY))
@@ -827,14 +828,14 @@ export function skyline(scene) {
         TSL.select(k.greaterThan(8.5), alloy.mul(light).mul(1.42),
           TSL.select(k.greaterThan(7.5), alloy.mul(light).add(trim.mul(TSL.smoothstep(0.38, 1.0, uClimate.y)).mul(0.15)),
             alloy.mul(light).mul(TSL.float(0.46).add(grooves.mul(0.37))))))
-    }).setLayout({
+    }, {
       name: 'skEquip', type: 'vec3',
       inputs: [
         { name: 'light', type: 'vec3' }, { name: 'detail', type: 'float' }, { name: 'seed', type: 'float' },
         { name: 'k', type: 'float' }, { name: 'wallY', type: 'float' }
       ]
     })
-    const roofFn = TSL.Fn(([light, seed, fwPointXZ, fwWallXY, finX, wallXY, ptV]) => {
+    const roofFn = tslLocalFn(TSL, ([light, seed, fwPointXZ, fwWallXY, finX, wallXY, ptV]) => {
       const out = TSL.vec3(0).toVar()
       TSL.If(finX.lessThanEqual(5.5), () => {
         out.assign(roofSurface(light, seed, ptV.xz, fwPointXZ, ptV))
@@ -852,7 +853,7 @@ export function skyline(scene) {
         out.assign(TSL.max(c, TSL.vec3(0.01)).mul(light))
       })
       return out
-    }).setLayout({
+    }, {
       name: 'skRoofFn', type: 'vec3',
       inputs: [
         { name: 'light', type: 'vec3' }, { name: 'seed', type: 'float' }, { name: 'fwPointXZ', type: 'vec2' },
@@ -860,21 +861,21 @@ export function skyline(scene) {
         { name: 'ptV', type: 'vec3' }
       ]
     })
-    const outerRoof = TSL.Fn(([original, light, range, outskirtsPre, ptXZ]) => {
+    const outerRoof = tslLocalFn(TSL, ([original, light, range, outskirtsPre, ptXZ]) => {
       const oUV = ptXZ.sub(uOutskirtsArea.xy).div(TSL.max(uOutskirtsArea.zw, TSL.vec2(0.001)))
       const rim = TSL.min(oUV, TSL.vec2(1).sub(oUV))
       const cov = TSL.smoothstep(0, 0.012, TSL.min(rim.x, rim.y))
       const albedo = TSL.clamp(outskirtsPre.rgb.mul(TSL.vec3(1.27, 1.23, 1.24)), TSL.vec3(0.023), TSL.vec3(0.61))
       const strength = TSL.mix(0.14, 0.86, TSL.smoothstep(74, 236, range))
       return TSL.select(uOutskirtsArea.z.greaterThan(0).and(cov.greaterThan(0)), TSL.mix(original, albedo.mul(light), strength.mul(cov).mul(outskirtsPre.a)), original)
-    }).setLayout({
+    }, {
       name: 'skOuterRoof', type: 'vec3',
       inputs: [
         { name: 'original', type: 'vec3' }, { name: 'light', type: 'vec3' }, { name: 'range', type: 'float' },
         { name: 'outskirtsPre', type: 'vec4' }, { name: 'ptXZ', type: 'vec2' }
       ]
     })
-    const nfTenants = TSL.Fn(([uv, fw, seed, clockTime, hotel, variation]) => {
+    const nfTenants = tslLocalFn(TSL, ([uv, fw, seed, clockTime, hotel, variation]) => {
       const zone = TSL.mix(TSL.vec2(12, 4), TSL.vec2(7, 3), hotel)
       const cov = TSL.clamp(TSL.vec2(1).sub(fw.div(zone).mul(1.42)), 0, 1)
       const wz = cov.x.mul(cov.y)
@@ -908,7 +909,7 @@ export function skyline(scene) {
         .mul(TSL.mix(1.0, TSL.float(0.71).add(variation.mul(0.58)), TSL.float(1).sub(TSL.smoothstep(0.11, 0.67, fw.x)).mul(resY)))
       return TSL.mix(cool, warm, TSL.clamp(tint.add(TSL.fract(hr.mul(31.17)).sub(0.5).mul(TSL.mix(0.81, 0.46, hotel)).mul(suites)), 0, 1))
         .mul(TSL.mix(pwr.mul(mean).mul(grad), lights, suites))
-    }).setLayout({
+    }, {
       name: 'skNfTenants', type: 'vec3',
       inputs: [
         { name: 'uv', type: 'vec2' }, { name: 'fw', type: 'vec2' }, { name: 'seed', type: 'float' },
@@ -916,7 +917,7 @@ export function skyline(scene) {
       ]
     })
 
-    const evalSkyline = TSL.Fn(([wallV, finV, faceV, ptV, distV, fwWallXY, fwPointXZ, fwStSheets, fwSigUvY, footPre, fwLobby, frontF]) => {
+    const evalSkyline = tslLocalFn(TSL, ([wallV, finV, faceV, ptV, distV, fwWallXY, fwPointXZ, fwStSheets, fwSigUvY, footPre, fwLobby, frontF]) => {
       const range = TSL.distance(TSL.cameraPosition, ptV)
       const diffuse = TSL.max(0.0, TSL.dot(faceV, uSun))
       const vis = TSL.smoothstep(-1, 0.6, ptV.y.sub(finV.z))
@@ -1260,7 +1261,7 @@ export function skyline(scene) {
         out.assign(outerRoof(out, light, range, outskirtsPre, ptV.xz))
       })
       return TSL.max(out.add(glow.mul(0.055)), TSL.vec3(0))
-    }).setLayout({
+    }, {
       name: 'skEval', type: 'vec3',
       inputs: [
         { name: 'wallV', type: 'vec4' }, { name: 'finV', type: 'vec3' }, { name: 'faceV', type: 'vec3' },

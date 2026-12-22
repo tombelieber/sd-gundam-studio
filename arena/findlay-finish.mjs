@@ -1,3 +1,5 @@
+import { tslLocalFn } from './tsl-local-fn.mjs'
+
 export function finishFindlay(material) {
   const fdpUni = { value: 1 };
   const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null;
@@ -45,7 +47,7 @@ export function finishFindlay(material) {
       name: 'fdpSpot', type: 'float',
       inputs: [{ name: 'p', type: 'vec2' }, { name: 's', type: 'float' }, { name: 'd', type: 'float' }, { name: 'r', type: 'float' }, { name: 'a', type: 'float' }]
     });
-    const evalFindlay = TSL.Fn(([baseCol, attr, dist, fw]) => {
+    const evalFindlay = tslLocalFn(TSL, ([baseCol, attr, dist, fw]) => {
       const col = baseCol.toVar();
       TSL.If(uFin.greaterThan(0.001), () => {
         const p = attr.xy;
@@ -142,7 +144,7 @@ export function finishFindlay(material) {
         });
       });
       return col;
-    }).setLayout({
+    }, {
       name: 'fdpEval', type: 'vec3',
       inputs: [{ name: 'baseCol', type: 'vec3' }, { name: 'attr', type: 'vec3' }, { name: 'dist', type: 'float' }, { name: 'fw', type: 'vec2' }]
     });

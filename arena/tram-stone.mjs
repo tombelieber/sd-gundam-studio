@@ -1,3 +1,5 @@
+import { tslLocalFn } from './tsl-local-fn.mjs'
+
 const RWS_VERT_COMMON = `#include <common>
 attribute vec3 masonry;
 varying vec3 vRwsMasonry;
@@ -359,7 +361,7 @@ export function railwayStone(material) {
     const rowY = (r) => r.mul(0.0945).add(h12(TSL.vec2(r, 7.13)).sub(0.5).mul(0.0194));
     const colX = (c, r) => c.mul(0.26).add(h12(TSL.vec2(c, r.mul(1.37).add(3.1))).sub(0.5).mul(0.06));
     const baseCol = material.colorNode || TSL.vertexColor().rgb;
-    const rwsEval = TSL.Fn(([inCol, mV, pV, dV, nV, fwS, fwT]) => {
+    const rwsEval = tslLocalFn(TSL, ([inCol, mV, pV, dV, nV, fwS, fwT]) => {
       const col = inCol.toVar();
       TSL.If(uFin.greaterThan(0.01), () => {
         const s = mV.x, t = mV.y, cls = TSL.floor(mV.z.add(0.5));
@@ -511,7 +513,7 @@ export function railwayStone(material) {
         });
       });
       return TSL.max(col, TSL.vec3(0));
-    }).setLayout({
+    }, {
       name: 'rwsEval', type: 'vec3',
       inputs: [
         { name: 'inCol', type: 'vec3' }, { name: 'mV', type: 'vec3' }, { name: 'pV', type: 'vec3' },

@@ -38,28 +38,32 @@ const WGSL_TYPE_BYTES = {
   mat2x2f: 16, mat3x3f: 48, mat4x4f: 64,
 }
 
+// Shared across ALL pipeline builds (just like real WebGPURenderer) so Three.js r185's
+// `_functionNodeCache.get(backend)` is actively exercised across multi-pass builds!
+const SHARED_BACKEND = {
+  isWebGPUBackend: true,
+  coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+  device: { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 134217728 } },
+  utils: {
+    hasReversedDepthBuffer: () => false,
+    getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }),
+  },
+  capabilities: {
+    getUniformBufferLimit: () => 65536,
+    getMaxAnisotropy: () => 4,
+  },
+  getUniformBufferLimit: () => 65536,
+  getMaxAnisotropy: () => 4,
+  hasFeature: () => true,
+}
+
 function makeMockWebGPURenderer() {
   let rt = null
   return {
     autoClear: true,
     xr: { enabled: false },
     shadowMap: { enabled: false, autoUpdate: true, needsUpdate: false, type: T.PCFSoftShadowMap },
-    backend: {
-      isWebGPUBackend: true,
-      coordinateSystem: WebGPU.WebGPUCoordinateSystem,
-      device: { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 134217728 } },
-      utils: {
-        hasReversedDepthBuffer: () => false,
-        getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }),
-      },
-      capabilities: {
-        getUniformBufferLimit: () => 65536,
-        getMaxAnisotropy: () => 4,
-      },
-      getUniformBufferLimit: () => 65536,
-      getMaxAnisotropy: () => 4,
-      hasFeature: () => true,
-    },
+    backend: SHARED_BACKEND,
     library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
     lighting: { enabled: false },
     contextNode: TSL.context({}),
@@ -83,8 +87,7 @@ function makeMockWebGPURenderer() {
   }
 }
 
-function measureFragmentPrivateBytes(label, meshOrMat) {
-  const obj = meshOrMat.isObject3D ? meshOrMat : new T.Mesh(new T.BoxGeometry(1, 1, 1), meshOrMat)
+function verifySingleBuild(label, obj) {
   const b = new WebGPU.WGSLNodeBuilder(obj, makeMockWebGPURenderer())
   b.scene = new T.Scene()
   b.camera = new T.PerspectiveCamera(57, 16 / 9, 0.14, 3500)
@@ -105,7 +108,36 @@ function measureFragmentPrivateBytes(label, meshOrMat) {
     false,
     `${label}: found non-uniform textureSample() without Level inside if block`,
   )
+  // Verify EVERY referenced nodeUniformN & object.nodeUniformN is actually declared in this pass's WGSL
+  // (catches Three.js r185 _functionNodeCache cross-pipeline uniform leaks!).
+  const declaredGlobals = new Set()
+  for (const m of fs.matchAll(/var\s+(nodeUniform\d+)\s*:/g)) declaredGlobals.add(m[1])
+  const objStructMatch = fs.match(/struct objectStruct\s*\{([\s\S]*?)\};/)
+  const declaredObjFields = new Set()
+  if (objStructMatch) {
+    for (const m of objStructMatch[1].matchAll(/\b(nodeUniform\d+)\s*:/g)) declaredObjFields.add(m[1])
+  }
+  const declaredAll = new Set([...declaredGlobals, ...declaredObjFields])
+  for (const m of fs.matchAll(/\bobject\.(nodeUniform\d+)\b/g)) {
+    assert.ok(declaredObjFields.has(m[1]), `${label}: missing object.${m[1]} in objectStruct (stale _functionNodeCache?)`)
+  }
+  for (const m of fs.matchAll(/\b(nodeUniform\d+)\b/g)) {
+    assert.ok(declaredAll.has(m[1]), `${label}: unresolved ${m[1]} in fragment WGSL (stale _functionNodeCache?)`)
+  }
+  // Verify no duplicate WGSL fn declarations in one stage
+  const fnNames = new Set()
+  for (const m of fs.matchAll(/^fn\s+(\w+)\s*\(/gm)) {
+    assert.equal(fnNames.has(m[1]), false, `${label}: duplicate WGSL function fn ${m[1]}()`)
+    fnNames.add(m[1])
+  }
   return { bytes, fs }
+}
+
+function measureFragmentPrivateBytes(label, meshOrMat) {
+  const obj = meshOrMat.isObject3D ? meshOrMat : new T.Mesh(new T.BoxGeometry(1, 1, 1), meshOrMat)
+  // Build TWICE on the shared backend (simulating main pass + mirror/shadow pass)
+  verifySingleBuild(`${label} [pass 1]`, obj)
+  return verifySingleBuild(`${label} [pass 2]`, obj)
 }
 
 test('Bug #1 & #5: breached city, roadside, demolition, and compute shaders stay <= 2048B var<private> with uniform WGSL', async t => {

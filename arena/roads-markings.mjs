@@ -4,6 +4,7 @@ import { shopLight } from './roads-lighting.mjs'
 import { localReflection } from './roads-reflection.mjs'
 import { pavement, stripeHelpers } from './roads-paint.mjs'
 import { streetLight } from './roads-rain.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 export function asphalt(lighting,facades) {
   const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
@@ -42,13 +43,13 @@ export function asphalt(lighting,facades) {
     const vRoad = TSL.positionGeometry.toVarying('vRmRoad')
     const lineInk = TSL.Fn(([d, hw, aa]) => TSL.float(1).sub(TSL.smoothstep(hw.sub(aa), hw.add(aa), TSL.abs(d))))
       .setLayout({ name: 'rmLineInk', type: 'float', inputs: [{ name: 'd', type: 'float' }, { name: 'hw', type: 'float' }, { name: 'aa', type: 'float' }] })
-    const streetIrr = TSL.Fn(([pt]) => {
+    const streetIrr = tslLocalFn(TSL, ([pt]) => {
       const uv = pt.sub(uRect.xy).div(uRect.zw)
       const b = TSL.min(uv, TSL.vec2(1).sub(uv))
       const e = TSL.smoothstep(0, 0.006, TSL.min(b.x, b.y))
       return TSL.select(e.mul(uShops).lessThan(0.001), TSL.vec3(0), uNeon.sample(uv).level(0).rgb.mul(e))
-    }).setLayout({ name: 'rmStreetIrr', type: 'vec3', inputs: [{ name: 'pt', type: 'vec2' }] })
-    const evalRoad = TSL.Fn(([laneV, poolV, walkV, centreV, roadV, fp]) => {
+    }, { name: 'rmStreetIrr', type: 'vec3', inputs: [{ name: 'pt', type: 'vec2' }] })
+    const evalRoad = tslLocalFn(TSL, ([laneV, poolV, walkV, centreV, roadV, fp]) => {
       const s = laneV.y, lanes = laneV.z
       const edge = TSL.min(laneV.x, TSL.float(1).sub(laneV.x)).mul(laneV.w)
       const across = laneV.x.mul(TSL.abs(lanes))
@@ -211,7 +212,7 @@ export function asphalt(lighting,facades) {
       })
       const rgh = TSL.clamp(TSL.float(0.78).sub(roadWet.mul(0.295)).sub(film.mul(0.342)).add(coating.mul(0.24)).add(gutter.mul(0.12)).add(breakup.x.mul(0.58)).add(grit.mul(0.41)).sub(groove.mul(0.065)).sub(rail.mul(0.27)), 0.119, 0.95)
       return TSL.mat3(col, em, TSL.vec3(rgh, 0, 0))
-    }).setLayout({
+    }, {
       name: 'rmEval', type: 'mat3',
       inputs: [
         { name: 'laneV', type: 'vec4' }, { name: 'poolV', type: 'vec4' }, { name: 'walkV', type: 'vec4' },

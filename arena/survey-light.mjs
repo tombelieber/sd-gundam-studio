@@ -10,6 +10,7 @@ import { curtainOptics } from './survey-optics.mjs'
 import { dayGlass, daySurvey } from './day-glass.mjs'
 import { nightGlass } from './nightfall.mjs'
 import { nightLandmarks } from './night-landmarks.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 import { surveyPanels } from './survey-panels.mjs'
 import { centralLights } from './survey-central.mjs'
 import { harbourScreen } from './survey-screen.mjs'
@@ -506,11 +507,11 @@ export function districtWeather(shared) {
               TSL.select(h.lessThan(4), TSL.vec3(0.97, 0.82, 0.026),
                 TSL.select(h.lessThan(5), TSL.vec3(0.93, 0.14, 0.42), TSL.vec3(0.037, 0.74, 0.12))))))
       }).setLayout({ name: 'slPlazaHue', type: 'vec3', inputs: [{ name: 'hour', type: 'float' }] })
-      const plazaClock = TSL.Fn(([band]) => {
+      const plazaClock = tslLocalFn(TSL, ([band]) => {
         const tick = TSL.mod(uTime.mul(96 / 234), 24).add(band)
         const hr = TSL.floor(tick.mul(0.25))
         return TSL.mix(plazaHue(hr), plazaHue(hr.add(1)), TSL.smoothstep(3.82, 4.0, TSL.mod(tick, 4)))
-      }).setLayout({ name: 'slPlazaClock', type: 'vec3', inputs: [{ name: 'band', type: 'float' }] })
+      }, { name: 'slPlazaClock', type: 'vec3', inputs: [{ name: 'band', type: 'float' }] })
       const surveyTint = TSL.Fn(([kind, seed]) => {
         return TSL.select(TSL.abs(kind.sub(6)).lessThan(0.1), TSL.vec3(0.57, 0.81, 0.93),
           TSL.select(TSL.abs(kind.sub(8)).lessThan(0.1), TSL.vec3(0.52, 0.81, 0.82),
@@ -525,7 +526,7 @@ export function districtWeather(shared) {
                             TSL.select(TSL.abs(kind.sub(21)).lessThan(0.1), TSL.vec3(0.73, 0.83, 0.91),
                               TSL.mix(TSL.vec3(0.71, 0.84, 0.92), TSL.vec3(0.89, 0.90, 0.85), seed))))))))))))
       }).setLayout({ name: 'slSurveyTint', type: 'vec3', inputs: [{ name: 'kind', type: 'float' }, { name: 'seed', type: 'float' }] })
-      const daylightProbe = TSL.Fn(([skyCol, ray, solar]) => {
+      const daylightProbe = tslLocalFn(TSL, ([skyCol, ray, solar]) => {
         const y = TSL.max(0, ray.y), cloud = uClimate.x, sunset = TSL.smoothstep(0.04, 0.7, uClimate.y)
         const noon = TSL.max(0, TSL.dot(ray, solar)), val = TSL.dot(skyCol, TSL.vec3(0.2126, 0.7152, 0.0722))
         const blue = TSL.mix(TSL.vec3(0.56, 0.747, 0.964), TSL.vec3(0.047, 0.186, 0.473), TSL.smoothstep(0.05, 0.56, y))
@@ -535,11 +536,11 @@ export function districtWeather(shared) {
         const gnd = TSL.mix(TSL.vec3(0.101, 0.134, 0.155), TSL.vec3(0.148, 0.089, 0.062), sunset)
         const sp = noon.mul(noon), sp4 = sp.mul(sp)
         return TSL.mix(gnd, amb.add(TSL.mix(TSL.vec3(0.39, 0.30, 0.22), TSL.vec3(0.81, 0.29, 0.075), sunset).mul(sp4.mul(sp4).mul(sp4)).mul(TSL.float(1).sub(cloud))), TSL.smoothstep(-0.16, 0.024, ray.y))
-      }).setLayout({
+      }, {
         name: 'slDaylightProbe', type: 'vec3',
         inputs: [{ name: 'skyCol', type: 'vec3' }, { name: 'ray', type: 'vec3' }, { name: 'solar', type: 'vec3' }]
       })
-      const districtSample = TSL.Fn(([hit, ray, skyColor, night, ptY]) => {
+      const districtSample = tslLocalFn(TSL, ([hit, ray, skyColor, night, ptY]) => {
         const distXZ = hit.g.mul(510)
         const intercept = ptY.add(distXZ.mul(ray.y).div(TSL.max(0.1, TSL.length(ray.xz))))
         const roofline = hit.r.mul(127.5)
@@ -562,14 +563,14 @@ export function districtWeather(shared) {
           refl.assign(TSL.mix(day, refl, TSL.smoothstep(0.58, 0.95, night)))
         })
         return refl
-      }).setLayout({
+      }, {
         name: 'slDistrictSample', type: 'vec3',
         inputs: [
           { name: 'hit', type: 'vec4' }, { name: 'ray', type: 'vec3' },
           { name: 'skyColor', type: 'vec3' }, { name: 'night', type: 'float' }, { name: 'ptY', type: 'float' }
         ]
       })
-      const reflectedCity = uDistrict ? TSL.Fn(([ray, skyColor, az, night, kind, pt]) => {
+      const reflectedCity = uDistrict ? tslLocalFn(TSL, ([ray, skyColor, az, night, kind, pt]) => {
         const probeSl = TSL.clamp(TSL.floor(pt.xz.div(120).add(TSL.vec2(5, 4))), TSL.vec2(0), TSL.vec2(9, 7))
         const row = probeSl.x.add(probeSl.y.mul(10)).add(0.5)
         const viewRow = row.toVar()
@@ -584,14 +585,14 @@ export function districtWeather(shared) {
         })
         TSL.If(uDetail.lessThan(0.5), () => { col.assign(TSL.mix(col, skyColor, TSL.smoothstep(0.28, 0.81, night))) })
         return col
-      }).setLayout({
+      }, {
         name: 'slReflectedCity', type: 'vec3',
         inputs: [
           { name: 'ray', type: 'vec3' }, { name: 'skyColor', type: 'vec3' }, { name: 'az', type: 'float' },
           { name: 'night', type: 'float' }, { name: 'kind', type: 'float' }, { name: 'pt', type: 'vec3' }
         ]
       }) : (ray, skyColor) => skyColor
-      const surfaceBounce = uLots ? TSL.Fn(([ray, image, direction, ptV]) => {
+      const surfaceBounce = uLots ? tslLocalFn(TSL, ([ray, image, direction, ptV]) => {
         const out = TSL.vec3(image).toVar()
         TSL.If(ray.y.lessThanEqual(-0.015).and(uClimate.y.lessThan(0.95)), () => {
           const travel = ptV.y.add(2.6).div(ray.y.negate())
@@ -613,30 +614,30 @@ export function districtWeather(shared) {
           })
         })
         return out
-      }).setLayout({
+      }, {
         name: 'slSurfaceBounce', type: 'vec3',
         inputs: [
           { name: 'ray', type: 'vec3' }, { name: 'image', type: 'vec3' },
           { name: 'direction', type: 'vec3' }, { name: 'ptV', type: 'vec3' }
         ]
       }) : (ray, image) => image
-      const ortho = (uAerial && uAerialArea) ? TSL.Fn(([point, base, strength]) => {
+      const ortho = (uAerial && uAerialArea) ? tslLocalFn(TSL, ([point, base, strength]) => {
         const uv = point.sub(uAerialArea.xy).div(TSL.max(uAerialArea.zw, TSL.vec2(0.001)))
         const gap = TSL.float(0.5).sub(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))))
         const survey = TSL.clamp(uAerial.sample(TSL.vec2(uv.x, TSL.float(1).sub(uv.y))).level(0).rgb.mul(TSL.vec3(1.31, 1.17, 1.04)), TSL.vec3(0.021), TSL.vec3(0.62))
         return TSL.select(uAerialArea.z.greaterThan(0).and(strength.greaterThan(0.005)).and(gap.greaterThan(0)), TSL.mix(base, survey, strength.mul(TSL.smoothstep(0, 0.015, gap))), base)
-      }).setLayout({
+      }, {
         name: 'slOrtho', type: 'vec3',
         inputs: [{ name: 'point', type: 'vec2' }, { name: 'base', type: 'vec3' }, { name: 'strength', type: 'float' }]
       }) : (point, base) => base
-      const sampleLot = uLots ? TSL.Fn(([p]) => {
+      const sampleLot = uLots ? tslLocalFn(TSL, ([p]) => {
         const uv = p.div(TSL.vec2(LOT_SPAN_X, LOT_SPAN_Z)).add(0.5)
         const at = TSL.ivec2(TSL.floor(TSL.clamp(uv, TSL.vec2(0), TSL.vec2(0.99999)).mul(TSL.vec2(2048, 1536))))
         const cell = TSL.textureLoad(uLots, at, 0).rg
         const inside = TSL.step(TSL.max(TSL.abs(uv.x.sub(0.5)), TSL.abs(uv.y.sub(0.5))), 0.5)
         return TSL.vec2(cell.x.mul(127.5).mul(inside).sub(3.0), TSL.select(cell.x.greaterThan(0), cell.y, 0.0))
-      }).setLayout({ name: 'slSampleLot', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] }) : () => TSL.vec2(0)
-      const nearbyReflection = uLots ? TSL.Fn(([ray, n, distant, range, ptV]) => {
+      }, { name: 'slSampleLot', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] }) : () => TSL.vec2(0)
+      const nearbyReflection = uLots ? tslLocalFn(TSL, ([ray, n, distant, range, ptV]) => {
         const ownId = sampleLot(ptV.xz.sub(n.xz.mul(0.55))).y
         const reach = TSL.select(uDetail.greaterThan(1.5), 116.0, 43.0)
         const out = TSL.vec3(distant).toVar()
@@ -692,7 +693,7 @@ export function districtWeather(shared) {
           })
         })
         return out
-      }).setLayout({
+      }, {
         name: 'slNearbyRefl', type: 'vec3',
         inputs: [
           { name: 'ray', type: 'vec3' }, { name: 'n', type: 'vec3' },
@@ -753,7 +754,7 @@ export function districtWeather(shared) {
       }
       const reflectedOr = (refl, rm, blind, lowered, total, tint, tier, cosine) =>
         refl.add(TSL.mix(rm, blind, lowered).mul(TSL.vec3(1).sub(total)).mul(TSL.mix(TSL.vec3(0.92, 1, 0.96), tint, 0.25).mul(TSL.mix(0.47, 0.32, tier).mul(TSL.float(0.76).add(cosine.mul(0.24))))))
-      const sunGlass = TSL.Fn(([ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet]) => {
+      const sunGlass = tslLocalFn(TSL, ([ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet]) => {
         const out = TSL.vec3(0).toVar()
         TSL.If(uDetail.lessThan(0.5).or(fw.y.greaterThan(0.29)), () => {
           const ang = TSL.float(1).sub(nv), fr = ang.mul(ang).mul(ang)
@@ -785,7 +786,7 @@ export function districtWeather(shared) {
           out.assign(reflectedOr(refl, rm, blind, lowered, total, tint, tier, cosine))
         })
         return out
-      }).setLayout({
+      }, {
         name: 'slSunGlass', type: 'vec3',
         inputs: [
           { name: 'ext', type: 'vec3' }, { name: 'interior', type: 'vec3' }, { name: 'coating', type: 'vec3' },
@@ -815,7 +816,7 @@ export function districtWeather(shared) {
       // binds each rendered object's own `material.map` per draw call instead of closing over
       // District #1's `mat` (which caused cross-district atlas bleed and mipLevelCount crashes on eviction).
       const texNode = TSL.materialReference('map', 'texture')
-      const evalSurvey = TSL.Fn(([samp, texels, fp3, ptV, surveyV, nrmV, frontF]) => {
+      const evalSurvey = tslLocalFn(TSL, ([samp, texels, fp3, ptV, surveyV, nrmV, frontF]) => {
         const fwY = fp3.y
         const ao = surveyV.x, seed = surveyV.y, kind = surveyV.z
         const jardine = TSL.abs(kind.sub(17)).lessThan(0.1).and(ptV.y.greaterThan(1.48)).and(ptV.y.lessThan(32.52))
@@ -1477,7 +1478,7 @@ export function districtWeather(shared) {
           })
         })
         return TSL.mat3(TSL.max(col, TSL.vec3(0)), TSL.max(em, TSL.vec3(0)), TSL.vec3(samp.a, 0, 0))
-      }).setLayout({
+      }, {
         name: 'slEval', type: 'mat3',
         inputs: [
           { name: 'samp', type: 'vec4' }, { name: 'texels', type: 'float' }, { name: 'fp3', type: 'vec3' },

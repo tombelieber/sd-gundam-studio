@@ -3,6 +3,7 @@ import {
 } from 'three'
 import { finishAtlas } from './skyline-materials.mjs'
 import { roomShader } from './skyline-rooms.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
 
@@ -54,7 +55,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
     const st = clamp(pt, 0.0, 1.0).mul(0.96).add(0.02)
     return vec2(tile.x.add(1.0).sub(st.x).mul(0.25), float(1.0).sub(tile.y.add(st.y).mul(0.125)))
   }
-  const insideRoom = Fn(([p, tile, ray, lamp, stock, activity, lod, fwUv]) => {
+  const insideRoom = tslLocalFn(TSL, ([p, tile, ray, lamp, stock, activity, lod, fwUv]) => {
     const origin = vec3(p, 0.0)
     const signRay = ray.greaterThanEqual(0.0).select(vec3(1.0), vec3(-1.0))
     const travel = vec3(0.5).sub(signRay.mul(origin.sub(0.5))).div(max(abs(ray), vec3(0.00001)))
@@ -88,7 +89,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
     paint.assign(mix(paint, obj.rgb, solid))
     intensity.assign(mix(intensity, smoothstep(0.66, 0.98, obj.r), solid))
     return paint.mul(stock).add(lamp.mul(activity).mul(paint.mul(1.28).add(intensity.mul(2.6))))
-  }).setLayout({
+  }, {
     name: 'rnInsideRoom', type: 'vec3',
     inputs: [
       { name: 'p', type: 'vec2' }, { name: 'tile', type: 'vec2' }, { name: 'ray', type: 'vec3' },
@@ -96,7 +97,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
       { name: 'lod', type: 'float' }, { name: 'fwUv', type: 'vec2' }
     ]
   })
-  const interior = Fn(([uv, n, view, grime, night, finishX, fwUv]) => {
+  const interior = tslLocalFn(TSL, ([uv, n, view, grime, night, finishX, fwUv]) => {
     const sd = cellHash(floor(uv))
     const row = cellHash(vec2(floor(uv.y), 13.0))
     const p = fract(uv)
@@ -121,7 +122,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
     c.addAssign(vec3(0.086, 0.82, 0.64).mul(signal).mul(signPanel.add(exp(dot(delta, delta).mul(-56.0)).mul(0.4))))
     const smoke = smoothstep(0.17, 0.54, grime.add(float(1.0).sub(sd.y).mul(0.12)))
     return c.mul(float(0.23).add(smoke.mul(float(0.47).add(grime.mul(0.54)))))
-  }).setLayout({
+  }, {
     name: 'rnInterior', type: 'vec3',
     inputs: [
       { name: 'uv', type: 'vec2' }, { name: 'n', type: 'vec3' }, { name: 'view', type: 'vec3' },
@@ -136,7 +137,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
     vFinish.assign(attribute('surface', 'vec4'))
     return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(positionGeometry, 1.0))
   })()
-  const evalRuin = Fn(([ptV, finV, n, fwUv]) => {
+  const evalRuin = tslLocalFn(TSL, ([ptV, finV, n, fwUv]) => {
     const view = normalize(cameraPosition.sub(ptV))
     const cloud = climate.x
     const night = climate.y
@@ -238,7 +239,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
       outCol.assign(col.add(vec3(3.4, 0.29, 0.044).mul(spark)))
     })
     return outCol.mul(finV.y)
-  }).setLayout({
+  }, {
     name: 'rnEval', type: 'vec3',
     inputs: [
       { name: 'ptV', type: 'vec3' }, { name: 'finV', type: 'vec4' },

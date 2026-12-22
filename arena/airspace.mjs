@@ -594,10 +594,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu||qualityCap<=1
   async function warmWebGpuCombatPassAsync(){
     if(webgpuCombatWarmed||!isWebGPU)return
-    if(typeof renderer.compileAsync!=='function'){
-      webgpuCombatWarmed=true
-      return
-    }
     const prevTarget=renderer.getRenderTarget?.()??null
     const savedCull=[]
     const restoreWarmVfx=pushWarmVfx()
@@ -608,17 +604,38 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           obj.frustumCulled=false
         }
       })
-      renderer.setRenderTarget?.(optics.frameBuffer??null)
-      // Three's compileAsync snapshots the render lists synchronously before its
-      // first await, then yields between every object via createRenderPipelineAsync.
-      // Restore frustumCulled/VFX visibility immediately before awaiting so live frames
-      // never flash hidden VFX or block for multi-second shader compilation on iOS.
-      const compilePromise=renderer.compileAsync(scene,camera)
-      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
-      savedCull.length=0
-      restoreWarmVfx()
-      renderer.setRenderTarget?.(prevTarget)
-      await compilePromise
+      if((coarseMobile||lowGpu)&&typeof renderer.compileAsync==='function'){
+        // On mobile WebKit, use non-blocking compileAsync so Join Free Flight never stalls
+        // on a multi-second black screen; restore visibility/cull before awaiting.
+        renderer.setRenderTarget?.(optics.frameBuffer??null)
+        const compilePromise=renderer.compileAsync(scene,camera)
+        for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+        savedCull.length=0
+        restoreWarmVfx()
+        renderer.setRenderTarget?.(prevTarget)
+        await compilePromise
+      }else{
+        // On desktop GPUs, queue all pipelines in parallel during Hangar async warmup
+        // (<80ms off-screen 1x1 scissor pass) so combat starts with zero mid-flight hitches.
+        const prevAutoClear=renderer.autoClear
+        const prevScissorTest=renderer.getScissorTest?.()??false
+        const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
+        const prevShadowNeedsUpdate=renderer.shadowMap?renderer.shadowMap.needsUpdate:false
+        try{
+          renderer.autoClear=false
+          renderer.setScissor?.(0,0,1,1)
+          renderer.setScissorTest?.(true)
+          renderer.setRenderTarget?.(optics.frameBuffer??null)
+          if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true
+          renderer.render(scene,camera)
+        }finally{
+          if(renderer.shadowMap)renderer.shadowMap.needsUpdate=prevShadowNeedsUpdate
+          renderer.setScissorTest?.(prevScissorTest)
+          if(prevScissor)renderer.setScissor?.(prevScissor)
+          renderer.autoClear=prevAutoClear
+          renderer.info?.reset?.()
+        }
+      }
       if(computeFx.active)computeFx.update(renderer,0)
       webgpuCombatWarmed=true
     }finally{

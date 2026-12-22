@@ -1,6 +1,7 @@
 import { slab } from './shore-slab.mjs'
 import * as T from 'three'
 import { orthoShader, orthoKey, createOrthoSamplerTSL } from './terrain-ortho.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 // The four channels store relief, flecked granite, run-off and a longer
 // pattern of damp patches. They share one repeatable, mipmapped texture.
@@ -178,7 +179,7 @@ export function masonry(texture, ortho) {
     const vQuay = TSL.vec4(TSL.positionGeometry, TSL.attribute('surface', 'float')).toVarying('vQuay')
     const baseUV = TSL.uv()
     const uRough = TSL.materialRoughness
-    const smEval = TSL.Fn(([quayV, uvV, distEye, orig, px, fwRoofT]) => {
+    const smEval = tslLocalFn(TSL, ([quayV, uvV, distEye, orig, px, fwRoofT]) => {
       const world = quayV.xyz
       const lawn = TSL.float(1).sub(TSL.step(0.1, TSL.abs(quayV.w.sub(1))))
       const urban = TSL.float(1).sub(TSL.step(0.1, TSL.abs(quayV.w.sub(2))))
@@ -260,7 +261,7 @@ export function masonry(texture, ortho) {
         TSL.float(0.18).add(wall.mul(0.28)).add(drip.mul(0.24))
       )
       return TSL.vec4(base, rghOut)
-    }).setLayout({
+    }, {
       name: 'smEval', type: 'vec4',
       inputs: [
         { name: 'quayV', type: 'vec4' }, { name: 'uvV', type: 'vec2' }, { name: 'distEye', type: 'float' },

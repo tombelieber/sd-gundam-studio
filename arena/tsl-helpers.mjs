@@ -445,3 +445,5 @@ export function upgradeGeometryForWebGPU(geometry) {
   geometry.userData._wgUpgradedSig = `${Object.keys(attrs).join(',')}:${finalBufs}`
   return geometry
 }
+
+export { tslLocalFn } from './tsl-local-fn.mjs'

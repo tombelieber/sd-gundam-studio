@@ -3,6 +3,7 @@ import { clamp,seed } from './fx-shapes.mjs'
 import { waveHeight } from './water-height.mjs'
 import { impactShader } from './demolition-effects-foam.mjs'
 import { batch } from './demolition-effects-mesh.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 // A small repeating field supplies independent turbulent scales. The rolling
 // flows stay in lobe coordinates, so there is no swimming across the skyline.
@@ -128,7 +129,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
   const vIncident = varyingProperty('vec3', 'vDustIncident')
   const vDensity = varyingProperty('float', 'vDustDensity')
 
-  const crown = Fn(({ p, t, sd, skyLight, sunLight }) => {
+  const crown = tslLocalFn(TSL, ({ p, t, sd, skyLight, sunLight }) => {
     const h = p.y.mul(0.5).add(0.5)
     const s = vec2(sd.mul(13.7), fract(sd.mul(7.31)).mul(19.3))
     const ax = p.x.add(sd.sub(0.5).mul(0.14).mul(h))
@@ -160,7 +161,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
     const glint = smoothstep(0.72, 0.78, n3.mul(0.65).add(n2.mul(0.35))).mul(beads.add(wings.mul(0.6))).mul(sunLight)
     const rgb = foam.mul(skyLight.mul(0.58).add(sunLight.mul(backLit).mul(0.48))).add(vec3(0.95, 0.98, 0.92).mul(glint).mul(1.15))
     return vec4(rgb, alpha)
-  }).setLayout({
+  }, {
     name: 'dustCrown',
     type: 'vec4',
     inputs: [
@@ -168,7 +169,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
       { name: 'skyLight', type: 'float' }, { name: 'sunLight', type: 'float' }
     ]
   })
-  const wash = Fn(({ p, t, sd, skyLight, sunLight }) => {
+  const wash = tslLocalFn(TSL, ({ p, t, sd, skyLight, sunLight }) => {
     const r = length(p)
     const s = vec2(sd.mul(17.3), fract(sd.mul(9.17)).mul(23.1))
     const dir = p.div(r.add(0.04))
@@ -192,7 +193,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
     const rgb = mix(troughCol, ringCol, rings.div(rings.add(trough.mul(0.75)).add(0.001))).add(vec3(1.0, 0.98, 0.90).mul(glint).mul(1.25))
     const alpha = clamp(rings.mul(0.82).add(trough.mul(0.52)).mul(life).mul(edge), 0.0, 1.0)
     return vec4(rgb, alpha)
-  }).setLayout({
+  }, {
     name: 'dustWash',
     type: 'vec4',
     inputs: [
@@ -229,7 +230,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
     })
     return cameraProjectionMatrix.mul(eye)
   })()
-  const evalDust = Fn(({ pt, layer, incident, density }) => {
+  const evalDust = tslLocalFn(TSL, ({ pt, layer, incident, density }) => {
     const res = vec4(0.0).toVar()
     If(layer.x.lessThan(-1.5), () => {
       const w = vec4(0.0).toVar()
@@ -274,7 +275,7 @@ function makeDustNodeMaterial(rt, shared, fieldTex) {
       })
     })
     return res
-  }).setLayout({
+  }, {
     name: 'dustEval',
     type: 'vec4',
     inputs: [

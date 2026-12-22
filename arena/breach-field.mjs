@@ -3,6 +3,7 @@ import { breachIndex, breachLookup } from './breach-index.mjs'
 import { channelFinish } from './breach-channel.mjs'
 import { chunkById } from './destruction.mjs'
 import { fixtureDamage } from './static-props.mjs'
+import { tslLocalFn } from './tsl-local-fn.mjs'
 
 const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
 
@@ -148,7 +149,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
   if (isPiers) brInputs.push({ name: 'pierIn', type: 'vec2' })
   if (isSurvey) brInputs.push({ name: 'deckIn', type: 'float' })
 
-  const evalBreachFn = Fn(({ baseCol, ptIn, eyeIn, slotIn, pierIn, deckIn }) => {
+  const evalBreachFn = tslLocalFn(TSL, ({ baseCol, ptIn, eyeIn, slotIn, pierIn, deckIn }) => {
     const ptArg = ptIn
     const eyeArg = eyeIn
     const slotArg = slotIn
@@ -447,7 +448,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
       })
     })
     return TSL.mat3(outCol, outGlow, vec3(0.0))
-  }).setLayout({ name: 'brEval', type: depth ? 'vec3' : 'mat3', inputs: brInputs })
+  }, { name: 'brEval', type: depth ? 'vec3' : 'mat3', inputs: brInputs })
 
   const callArgs = [point, boreEye]
   if (isInstance) callArgs.push(vCutSlot)
