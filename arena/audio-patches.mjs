@@ -208,18 +208,24 @@ const patches = {
 
 export const patchNames = Object.keys(patches)
 
+const synthScratch = new Float32Array(n(3))
+let synthScratchDirty = 0
+
 export function synth(name) {
-  const samples = new Float32Array(n(3))
+  if (synthScratchDirty > 0) synthScratch.fill(0, 0, synthScratchDirty)
+  const samples = synthScratch
   let seed = 71
   for (const ch of name) seed = Math.imul(seed, 16777619) ^ ch.charCodeAt(0)
   const duration = patches[name](instrument(samples, random(seed)))
   let end = duration ? n(duration) : samples.length
   while (end && !samples[end - 1]) end--
   const release = n(.016)
+  const out = new Float32Array(end)
   for (let i = 0; i < end; i++) {
-    samples[i] = Math.tanh(samples[i]) * Math.min(1, (end - i - 1) / release)
+    out[i] = Math.tanh(samples[i]) * Math.min(1, (end - i - 1) / release)
   }
-  return samples.slice(0, end)
+  synthScratchDirty = samples.length
+  return out
 }
 
 const synthCache = new Map()

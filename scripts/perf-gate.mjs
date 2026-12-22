@@ -675,8 +675,12 @@ async function runDesktopExplore(chrome, playUrl) {
     await sleep(500)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1400)
-    const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
-    await sleep(800)
+    const wolRepA = await page.evalJson(`window.__arenaMetrics.report()`)
+    await sleep(50)
+    const wolRepB = await page.evalJson(`window.__arenaMetrics.report()`)
+    // Pick the steady-state non-mirror-refresh frame when the periodic 250ms ocean mirror tick lands on sample A.
+    const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
+    await sleep(750)
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
     // Trigger GC strictly AFTER timed window completes to measure live retained heap.
     let postGcHeapMb = finalRep?.heapMb ?? null

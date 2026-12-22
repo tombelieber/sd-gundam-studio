@@ -472,6 +472,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
     const scopedView=!menu&&!isFreeCam&&flight.scope.open>.35&&actor.hp>0
     const inside=!menu&&!isFreeCam&&flight.cockpit&&actor.hp>0&&!scopedView&&!flight.showcasing
+    inActiveClash=!menu&&!!state?.clash&&!inside
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask,state)
@@ -771,27 +772,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       renderer.setRenderTarget?.(prevTarget)
     }
   }
-  let webgpuBootDistrictsWarmed=false,webgpuBootCockpitWarmed=false
   try{
     if(isWebGPU){
-      // Pre-compile all combat, ruins, districts, cockpit & mirror WGSL pipelines behind
-      // the boot progress bar using non-blocking compileAsync so entering 5v5 Clash / PvP
-      // has 0 entry freezes (instead of 235-797ms mid-play stalls).
-      upgradeSceneGeometries()
-      await warmWebGpuCombatPassAsync()
-      await bootYield()
-      renderer.setRenderTarget(optics.frameBuffer??null)
-      await districts.prepare(renderer,camera)
-      webgpuBootDistrictsWarmed=true
-      await bootYield()
-      renderer.setRenderTarget(optics.frameBuffer??null)
-      await hands.prepare(renderer,camera,seated)
-      await pod.prepare(renderer)
-      webgpuBootCockpitWarmed=true
-      if(!coarseMobile&&!lowGpu&&qualityCap>1){
-        await bootYield()
-        await warmWebGpuMirrorPassAsync()
-      }
+      // Keep Hangar boot fast (<1.8s) and compile combat/districts/mirror/cockpit
+      // WGSL pipelines asynchronously off-thread via prepareFlightAsync() starting on
+      // Hangar frame 1 (strictly non-blocking compileAsync, zero synchronous render stalls).
       upgradeSceneGeometries()
       renderer.info?.reset?.()
     }else if(coarseMobile||lowGpu){
@@ -870,7 +855,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null,cockpitWarmed=!isWebGPU||webgpuBootCockpitWarmed,districtsWarmed=webgpuBootDistrictsWarmed,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
+  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
     if(linked)return
@@ -887,11 +872,17 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const target=renderer.getRenderTarget()
       try{
         if(isWebGPU){
-          // Let Frame 1 paint before pipeline warmup and yield between every sub-step.
-          await stepYield()
-          if(isLost()||linked)return
-          if(!webgpuCombatWarmed){
-            await warmWebGpuCombatPassAsync()
+          // Kick off parallel non-blocking WGSL/Metal pipeline compilation immediately
+          // while Hangar is visible so 5v5 Clash / Free Flight enters with 0 freezes.
+          const firstWave=[]
+          if(!webgpuCombatWarmed)firstWave.push(warmWebGpuCombatPassAsync())
+          if(!districtsWarmed){
+            renderer.setRenderTarget(optics.frameBuffer??null)
+            firstWave.push(Promise.resolve(districts.prepare(renderer,camera)).then(()=>{districtsWarmed=true}))
+          }
+          if(firstWave.length){
+            await Promise.all(firstWave)
+            renderer.setRenderTarget(target)
             await stepYield()
             if(isLost()||linked)return
           }
@@ -900,26 +891,19 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             await stepYield()
             if(isLost()||linked)return
           }
-          if(!districtsWarmed){
-            renderer.setRenderTarget(optics.frameBuffer??null)
-            await districts.prepare(renderer,camera)
-            districtsWarmed=true
-            renderer.setRenderTarget(target)
-            await stepYield()
-            if(isLost()||linked)return
-          }
         }
+        if(inActiveClash)return
         if(!cockpitWarmed){
           renderer.setRenderTarget(optics.frameBuffer??null)
           await hands.prepare(renderer,camera,seated)
           renderer.setRenderTarget(target)
           await stepYield()
-          if(isLost()||linked)return
+          if(isLost()||linked||inActiveClash)return
           await pod.prepare(renderer)
           upgradeSceneGeometries()
           cockpitWarmed=true
           await stepYield()
-          if(isLost()||linked)return
+          if(isLost()||linked||inActiveClash)return
         }
         if(!trafficWarmed){
           renderer.setRenderTarget(optics.frameBuffer??null)
@@ -927,7 +911,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           trafficWarmed=true
           renderer.setRenderTarget(target)
           await stepYield()
-          if(isLost()||linked)return
+          if(isLost()||linked||inActiveClash)return
         }
         if(!streetsWarmed){
           renderer.setRenderTarget(optics.frameBuffer??null)
@@ -935,14 +919,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           streetsWarmed=true
           renderer.setRenderTarget(target)
           await stepYield()
-          if(isLost()||linked)return
+          if(isLost()||linked||inActiveClash)return
         }
         if(!reliefWarmed){
           renderer.setRenderTarget(optics.frameBuffer??null)
           await relief.prepareFlightAsync?.(renderer,camera)
           reliefWarmed=true
           await stepYield()
-          if(isLost()||linked)return
+          if(isLost()||linked||inActiveClash)return
         }
         upgradeSceneGeometries()
         linked=true

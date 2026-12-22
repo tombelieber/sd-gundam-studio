@@ -145,6 +145,9 @@ function onDisplay(renderer,draw){
 
 export async function prepareDisplay(renderer,scene,camera){
   await onDisplay(renderer,()=>renderer.compileAsync(scene,camera))
+  // WebGPU compileAsync already builds pipelines off-thread; skip the WebGL2-only
+  // 0x0 scissor render flush so background Hangar warmup never stalls active frames.
+  if(renderer?.isWebGPURenderer)return
   // compileAsync links programs, but does not upload vertex/index buffers
   // or sampler contents. A zero-area scissor submits all of those without
   // replacing a single loading-screen pixel or changing its depth.

@@ -3,10 +3,7 @@ import { STEM_BASE, STEM_END, stemById } from './shore-stems.mjs'
 import { roadPiers, pierKey, PIER_BASE } from './road-piers.mjs'
 import { BRIDGE_HP, BRIDGE_ID_BASE, bridgeSpans, roadBearing } from './roads-bridges.mjs'
 import { OVERPASS_HP, OVERPASS_ID_BASE, overpassSpans } from './tram-decks.mjs'
-import { streetNetwork } from './roads-paths.mjs'
-import { roadLines } from './roads-data.mjs'
-import { publicWays, tramRoutes } from './roads-rail.mjs'
-import { stopPlan } from './roads-stops.mjs'
+import { getSharedRoadPrimitives } from './road-vehicle-layout.mjs'
 import { berths } from './mooring-sites.mjs'
 import { seaLevel } from './water-height.mjs'
 import { hasDamageInRange } from './dynamic-destructibles.mjs'
@@ -129,15 +126,12 @@ function buildStaticProps() {
   for (let i = 0; i < overpassSpans.length; i++) addGridBox(overpassSpans[i])
 
   // 2. Street furniture: lamps, overhead gantries, transit shelters & signals
-  const network = streetNetwork(roadLines)
-  const paths = publicWays()
+  const { network, paths, plan } = getSharedRoadPrimitives()
   const piers=new Map()
   for(const post of roadPiers(network,paths,bridgeSpans)) {
     addGridBox(post)
     piers.set(pierKey(post.x,post.z),post)
   }
-  const trams = tramRoutes(paths)
-  const plan = stopPlan(network, trams)
 
   let lampId = LAMP_ID_BASE
   let gantryId = GANTRY_ID_BASE

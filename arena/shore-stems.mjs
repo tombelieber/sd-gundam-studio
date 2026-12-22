@@ -77,6 +77,11 @@ function build() {
   }
 }
 
+export function prewarmShoreStems() {
+  plantingLayout()
+  if(!cells)build()
+}
+
 // Traverse only cells along the segment before the first hard stop.
 export function piercedStem(from,end,rows) {
   const low=Math.min(from.y,end.y),high=Math.max(from.y,end.y)

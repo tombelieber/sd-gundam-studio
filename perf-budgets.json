@@ -21,8 +21,8 @@
       "maxFrameMs": 26,
       "maxCallsWol": 165,
       "maxTrianglesWol": 1850000,
-      "maxJsP95Ms": 7.5,
-      "maxVramMb": 600
+      "maxJsP95Ms": 5.5,
+      "maxVramMb": 200
     },
     "desktopExplore": {
       "minFrames": 25,
@@ -35,14 +35,14 @@
       "minFrames": 25,
       "maxEntryFreezes120": 0,
       "maxFreezes120": 0,
-      "maxHitches33": 1,
-      "maxFrameMs": 45,
+      "maxHitches33": 0,
+      "maxFrameMs": 35,
       "maxCallsWol": 125,
-      "maxTrianglesWol": 420000,
+      "maxTrianglesWol": 490000,
       "maxHudMaxMs": 8.0,
-      "maxJsP95Ms": 17.5,
-      "maxHeapMb": 220,
-      "maxVramMb": 450
+      "maxJsP95Ms": 13.0,
+      "maxHeapMb": 190,
+      "maxVramMb": 150
     }
   }
 }

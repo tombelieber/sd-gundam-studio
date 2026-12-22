@@ -159,13 +159,21 @@ export function sampleRoadCarPose(route, car, t, out) {
   return out
 }
 
-let cachedTraffic = null
-export function getHeadlessTraffic() {
-  if (cachedTraffic) return cachedTraffic
+let cachedRoadPrimitives = null
+export function getSharedRoadPrimitives() {
+  if (cachedRoadPrimitives) return cachedRoadPrimitives
   const network = streetNetwork(roadLines)
   const paths = publicWays()
   const trams = tramRoutes(paths)
   const plan = stopPlan(network, trams)
+  cachedRoadPrimitives = { network, paths, trams, plan }
+  return cachedRoadPrimitives
+}
+
+let cachedTraffic = null
+export function getHeadlessTraffic() {
+  if (cachedTraffic) return cachedTraffic
+  const { network, trams, plan } = getSharedRoadPrimitives()
   const extension = eastCorridor()
   const { routes: baseRoutes, nextVehicleId } = buildRoadRoutes(network, trams, plan.controllers, extension)
   const flightRoutes = buildShelteredRoutes(baseRoutes, nextVehicleId)

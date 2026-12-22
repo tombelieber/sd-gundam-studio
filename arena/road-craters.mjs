@@ -1,5 +1,4 @@
-import { roadLines } from './roads-data.mjs'
-import { streetNetwork } from './roads-paths.mjs'
+import { getSharedRoadPrimitives } from './road-vehicle-layout.mjs'
 import { roadIndex } from './roads-index.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 import { isLand } from './shore.mjs'
@@ -83,7 +82,7 @@ function lookupDamage(rows, id) {
 let cachedGroundRoads = null
 function getGroundRoads() {
   if (!cachedGroundRoads) {
-    const groundOnly = streetNetwork(roadLines).filter(r => !r.elevated)
+    const groundOnly = getSharedRoadPrimitives().network.filter(r => !r.elevated)
     cachedGroundRoads = roadIndex(groundOnly, false)
   }
   return cachedGroundRoads

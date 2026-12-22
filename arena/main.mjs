@@ -13,6 +13,7 @@ import {solveAimForInput} from './chase.mjs'
 import {prewarmStaticProps} from './static-props.mjs'
 import {prewarmDynamicDestructibles} from './dynamic-destructibles.mjs'
 import {prewarmRoadCraters} from './road-craters.mjs'
+import {prewarmShoreStems} from './shore-stems.mjs'
 import {prewarmAudioPatches,prewarmCombatAudioPatches} from './audio-patches.mjs'
 import {input} from './input.mjs'
 import {audio} from './audio.mjs'
@@ -1084,10 +1085,11 @@ function toggleHud(){
 }
 
 function prewarmSimDestructibles(){
+  prewarmShoreStems()
+  prewarmRoadCraters()
   prewarmStaticProps()
   prewarmDynamicDestructibles()
-  prewarmRoadCraters()
-  prewarmCombatAudioPatches()
+  if(!globalThis.matchMedia?.('(pointer: coarse)')?.matches)prewarmCombatAudioPatches()
 }
 function enter(){
   const p=pilot()
@@ -2309,20 +2311,19 @@ async function init(){
     const prewarm=()=>{
       if(contextLost||session)return
       game?.prepareFlightAsync?.()
-      const tasks=[prewarmStaticProps,prewarmDynamicDestructibles,prewarmRoadCraters]
+      const tasks=[prewarmShoreStems,prewarmRoadCraters,prewarmStaticProps,prewarmDynamicDestructibles]
       const runNext=(idx)=>{
         if(contextLost||session)return
         if(idx<tasks.length){
           tasks[idx]()
-          setTimeout(()=>runNext(idx+1),40)
+          setTimeout(()=>runNext(idx+1),4)
           return
         }
-        if(prewarmAudioPatches(6))setTimeout(()=>runNext(idx),30)
+        if(prewarmAudioPatches(16))setTimeout(()=>runNext(idx),8)
       }
-      setTimeout(()=>runNext(0),60)
+      setTimeout(()=>runNext(0),0)
     }
-    if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(prewarm,{timeout:2000})
-    else setTimeout(prewarm,650)
+    prewarm()
     el('loading').style.opacity='0'
     el('loading').ariaBusy='false'
     clearTimeout(loadFadeTimer)

@@ -19,6 +19,7 @@ export const BASE_OPTIC_FOV=54
 export const SCOPED_OPTIC_FOV_MAX=30
 const BASE_HALF_FOV_TAN=Math.tan((BASE_OPTIC_FOV*Math.PI)/360)
 export const MOBILE_RIVAL_MID_DIST=22
+const MOBILE_HIGH_LOD_RIVAL_CAP=1
 const PROXY_CAP=100
 
 export function opticDistanceScale(fov=BASE_OPTIC_FOV){
@@ -270,7 +271,7 @@ function pilot(asset,enemy,coarseMobile=false){
       root.rotateX(.019*Math.sin(t*1.48))
     }
   }
-  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false,fov=BASE_OPTIC_FOV){
+  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false,fov=BASE_OPTIC_FOV,minLod=0){
     if(!p.hp){root.visible=false;initialized=false;poseParity=0;pendingPoseDt=0;return}
     let hadEvent=false
     for(const e of events){
@@ -297,7 +298,7 @@ function pilot(asset,enemy,coarseMobile=false){
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,
       smoothstep(weather.night,.46,.68),(.2+.17*moon)*low*(1+.12*sway))
     mesh.userData.isHero=hero
-    const index=selectSuitLod({menu,hero,quality,distance,fov,coarseMobile})
+    const index=Math.max(minLod,selectSuitLod({menu,hero,quality,distance,fov,coarseMobile}))
     mesh.geometry=asset.lod[index]
     mesh.castShadow=quality===2?index<=2&&distance<48:(coarseMobile?hero:(index<=1&&distance<38))
     if(coarseMobile&&!hero&&!menu&&moving&&wasInitialized&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
@@ -507,7 +508,7 @@ export function formation(scene,assets,options=null){
         pushCandidate(p,distance,hero,visible,rank)
       }
     }
-    if(candidates.length>budget){
+    if(candidates.length>budget||(coarseMobile&&candidates.length>2)){
       candidates.sort((a,b)=>a.rank-b.rank)
     }
     chosen.clear()
@@ -516,6 +517,8 @@ export function formation(scene,assets,options=null){
     for(const [seat,m] of bySeat){
       if(!chosen.has(seat))releaseRig(m)
     }
+    const mobileHighLodCap=scopedOptic?2:MOBILE_HIGH_LOD_RIVAL_CAP
+    let mobileHighLodUsed=0
     for(let i=0;i<candidates.length;i++){
       const {p,distance,hero,visible}=candidates[i]
       const enemy=p.team!==me.team
@@ -529,7 +532,15 @@ export function formation(scene,assets,options=null){
         proxies.push(p,enemy)
         continue
       }
-      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov)
+      let minLod=0
+      if(coarseMobile&&!hero&&!menu){
+        const wantLod=selectSuitLod({menu,hero,quality,distance,fov,coarseMobile})
+        if(wantLod<=1){
+          if(mobileHighLodUsed<mobileHighLodCap)mobileHighLodUsed++
+          else minLod=2
+        }
+      }
+      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov,minLod)
     }
     proxies.end()
   }

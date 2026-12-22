@@ -297,6 +297,7 @@ export function forearms(world,assets){
     for(const side of ['L','R'])for(const kind of parts)arms[side][kind].visible=!!arms[side][kind].geometry
     scene.traverse(o=>{if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)})
     await renderer.compileAsync(scene,camera)
+    if(renderer?.isWebGPURenderer)return
     const rect=renderer.getScissor(new T.Vector4()),enabled=renderer.getScissorTest()
     try{
       renderer.setScissor(0,0,0,0)
