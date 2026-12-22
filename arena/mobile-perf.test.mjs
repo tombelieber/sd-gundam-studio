@@ -324,3 +324,33 @@ test('formation renders real 3D Gundam rigs at all distances on mobile and bakes
 
   fleet.clear()
 })
+
+test('fleet.prepare() pre-allocates 10 5v5 Practice rigs so entry adds zero scene objects', async () => {
+  const { formation } = await loadBundledFormation()
+  const scene = new Scene()
+  // Matches production play.html (`rigs: [rig0, null, null]`).
+  const assets = [makeRigAsset(), null, null]
+  const fleet = formation(scene, assets, { coarseMobile: false })
+  fleet.setQuality(2)
+  fleet.prepare()
+
+  let sceneAdds = 0
+  const origAdd = scene.add.bind(scene)
+  scene.add = (...objs) => { sceneAdds += objs.length; return origAdd(...objs) }
+
+  // Matches main.mjs Practice mode (`createMatch(undefined)` spawns 5v5 = 10 pilots).
+  const state = createMatch(undefined)
+  join(state, 0, 0, 'Hero')
+  const camera = new PerspectiveCamera(54, 16 / 9, 0.14, 3500)
+  camera.position.set(0, 35, 110)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+
+  fleet.update(state, [], state.players[0], 1 / 60, 0.1, camera, false, false, { night: 0, cloud: 0 }, false)
+  assert.equal(sceneAdds, 0, '5v5 Practice mode entry must reuse pre-allocated rigs with zero mid-combat scene.add')
+  for (let i = 0; i < 10; i++) {
+    assert.ok(fleet.pilot(i)?.root.visible, `Practice pilot ${i} must bind a prewarmed rig`)
+  }
+
+  fleet.clear()
+})

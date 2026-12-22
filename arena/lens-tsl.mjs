@@ -57,7 +57,7 @@ export function lensTSL(renderer, options = null) {
   const tHud = TSL.texture(dummyHudTex)
   const origHudTexUpdate = tHud.update.bind(tHud)
   tHud.onUpdate((frame) => {
-    const live = hudOverlay?.active && hudOverlay?.surfaceTexture ? hudOverlay.surfaceTexture : dummyHudTex
+    const live = hudOverlay?.surfaceTexture ? hudOverlay.surfaceTexture : dummyHudTex
     if (tHud.value !== live) tHud.value = live
     return origHudTexUpdate(frame)
   }, TSL.NodeUpdateType.OBJECT)

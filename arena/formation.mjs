@@ -524,7 +524,7 @@ export function formation(scene,assets,options=null){
     proxies.end()
   }
   function prepare(){
-    for(const enemy of [false,false,true]){
+    for(const enemy of [false,false,false,false,false,true,true,true,true,true]){
       const m=pilot(assets[0],enemy,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
