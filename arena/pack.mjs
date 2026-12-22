@@ -114,6 +114,18 @@ const browserSplitPlugin={
     b.onLoad({filter:/.*/,namespace:'empty-stub'},()=>({contents:'',loader:'js'}))
   }
 }
+const renderWorkerBundle=await build({
+  ...common,
+  entryPoints:['arena/render-worker-entry.mjs'],
+  platform:'browser',
+  format:'esm',
+  bundle:true,
+  minify:true,
+  define:{__SURVEY_WORKER_CODE__:JSON.stringify(workerBundle.outputFiles[0].text)},
+  plugins:[browserSplitPlugin],
+  write:false
+})
+paths.renderWorker=write(renderWorkerBundle.outputFiles[0].contents,'js')
 const bundle=await build({
   ...common,
   entryPoints:{boot:'arena/boot.mjs'},
@@ -171,5 +183,5 @@ const preloadTags=Array.from(preloadKeys,k=>'/sortie/'+nameMap.get(path.basename
 const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','responsive','chart'].map(file=>read(file+'.css')).join('\n'))
   .replace('<!--ARENA_PRELOAD-->',preloadTags)
   .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',bootHref)
-if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')))throw Error('Private source in game')
+if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')+renderWorkerBundle.outputFiles[0].text))throw Error('Private source in game')
 fs.writeFileSync(path.join(site,'play.html'),html)

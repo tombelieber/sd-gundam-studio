@@ -3,6 +3,10 @@ import { landmarkLot } from './lm-survey.mjs'
 import { summitMasts } from './terrain-height.mjs'
 import { sites } from './skyline-sites.mjs'
 import { surveyContactDistricts, surveyDistrictOf, surveyContourOf } from './survey-registry.mjs'
+import { AABB_MODE_XZ_FOOTPRINT, createAabbSlab, isWasmSimdActive } from './wasm-accel.mjs'
+
+const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
+const bumpWasmCalls = () => { globalThis[WASM_CALLS_KEY] = (globalThis[WASM_CALLS_KEY] || 0) + 1 }
 
 const grid = new Map()
 const cell = v => Math.floor(v / 12)
@@ -142,6 +146,66 @@ export function nearBuildings(x, z, radius = 5, out = []) {
         out.push(box)
       }
     }
+  }
+  return out
+}
+
+let simdBuildingSlab = null
+let simdBuildingCount = 0
+function ensureBuildingSlab() {
+  if (!isWasmSimdActive() || buildings.length === 0) return null
+  if (!simdBuildingSlab || simdBuildingSlab.backend !== 'wasm-simd' || simdBuildingCount !== buildings.length) {
+    simdBuildingSlab = createAabbSlab(buildings.length)
+    simdBuildingSlab.packBoxes(buildings)
+    simdBuildingCount = buildings.length
+  }
+  return simdBuildingSlab
+}
+
+/**
+ * Optional WASM SIMD128-accelerated XZ footprint query matching `nearBuildings` 1:1.
+ * Automatically falls back to the pure-JS spatial grid when WASM SIMD is inactive (DO/Node).
+ */
+export function nearBuildingsSimd(x, z, radius = 5, out = []) {
+  const slab = ensureBuildingSlab()
+  if (!slab) return nearBuildings(x, z, radius, out)
+  out.length = 0
+  slab.hitTest(x, 0, z, 0, 0, 0, radius, 1, AABB_MODE_XZ_FOOTPRINT)
+  bumpWasmCalls()
+  const hit = slab.outHit
+  const n = buildings.length
+  for (let i = 0; i < n; i++) {
+    if (hit[i]) out.push(buildings[i])
+  }
+  return out
+}
+
+/**
+ * Batch XZ footprint queries returning per-query candidate arrays.
+ * Uses WASM SIMD slab when active, exact pure-JS `nearBuildings` fallback otherwise.
+ */
+export function nearBuildingsBatch(queries, out = []) {
+  out.length = queries.length
+  const slab = ensureBuildingSlab()
+  if (!slab) {
+    for (let q = 0; q < queries.length; q++) {
+      const item = queries[q]
+      out[q] = nearBuildings(item.x, item.z, item.radius ?? 5, out[q] || [])
+    }
+    return out
+  }
+  const hit = slab.outHit
+  const n = buildings.length
+  for (let q = 0; q < queries.length; q++) {
+    const item = queries[q]
+    const list = out[q] || []
+    list.length = 0
+    slab.hitTest(item.x, 0, item.z, 0, 0, 0, item.radius ?? 5, 1, AABB_MODE_XZ_FOOTPRINT)
+    bumpWasmCalls()
+    for (let i = 0; i < n; i++) {
+      if (hit[i]) list.push(buildings[i])
+    }
+    out[q] = list
   }
   return out
 }

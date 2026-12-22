@@ -1,0 +1,513 @@
+// Main-Thread proxy client for the OffscreenCanvas WebGPU Render Worker.
+// Mirrors the full airspace() surface with zero COOP/COEP and zero SharedArrayBuffer.
+import * as T from 'three'
+import {
+  FRAME_HEADER_FLOATS,
+  MSG,
+  PLAYER_STRIDE,
+  packFrameSnapshot,
+  unpackTelemetry,
+} from './render-worker-protocol.mjs'
+
+const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
+
+function parseQuery(search) {
+  if (typeof search === 'string') return search
+  if (typeof globalThis.location?.search === 'string') return globalThis.location.search
+  return ''
+}
+
+/**
+ * Determine whether the OffscreenCanvas WebGPU Render Worker path is eligible.
+ * Probes `navigator.gpu.requestAdapter()` BEFORE `transferControlToOffscreen()`
+ * so WebGL2/Safari/Firefox/low-GPU sessions never irreversibly detach `<canvas>`.
+ */
+export async function canUseRenderWorker(canvas, opts = {}) {
+  const search = parseQuery(opts.search)
+  if (search.includes('engine=webgl')) return false
+  if (search.includes('worker=0')) return false
+  if (opts.lowGpu) return false
+  if (!opts.paths?.renderWorker) return false
+
+  const WorkerCtor = opts.Worker ?? globalThis.Worker
+  if (typeof WorkerCtor !== 'function') return false
+  if (!canvas || typeof canvas.transferControlToOffscreen !== 'function') return false
+
+  const gpu = opts.gpu ?? globalThis.navigator?.gpu
+  if (!gpu || typeof gpu.requestAdapter !== 'function') return false
+
+  try {
+    const adapter = await gpu.requestAdapter({
+      powerPreference: opts.coarseMobile ? 'low-power' : 'high-performance',
+    })
+    return Boolean(adapter)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Replace a canvas whose control was already transferred to an OffscreenCanvas
+ * so a seamless Main-Thread `airspace(...)` fallback can attach a fresh WebGL2/WebGPU context.
+ */
+export function replaceTransferredCanvas(canvas) {
+  if (!canvas) return null
+  const parent = canvas.parentNode
+  const clone = canvas.cloneNode(false)
+  if (parent && typeof parent.replaceChild === 'function') {
+    parent.replaceChild(clone, canvas)
+  }
+  return clone
+}
+
+function makeSparseEmotes(players) {
+  if (!players) return null
+  let emotes = null
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i]
+    if (p?.emote) {
+      if (!emotes) emotes = {}
+      emotes[i] = {
+        e: p.emote,
+        el: p.emoteElapsed || 0,
+        u: p.emoteUntil || 0,
+        x: p.emoteExtra || null,
+      }
+    }
+  }
+  return emotes
+}
+
+/**
+ * Boot the Render Worker on `canvas` and return an object mirroring the complete
+ * `airspace()` contract (plus `connectLookPort(port)` and `setHidden(hidden)`).
+ *
+ * If booting fails AFTER `transferControlToOffscreen()`, automatically replaces
+ * `<canvas>` with a fresh cloned node and throws `{ code: 'WORKER_BOOT_FAILED', fallbackCanvas }`
+ * so `main.mjs` can fall back seamlessly to Main-Thread `airspace(...)`.
+ */
+export async function createRenderWorkerGame(canvas, paths, progress, profiler = null, onStage = null, options = {}) {
+  const WorkerCtor = options.Worker ?? globalThis.Worker
+  const bootTimeoutMs = Number.isFinite(options.bootTimeoutMs) ? options.bootTimeoutMs : 30000
+  let offscreen
+  try {
+    offscreen = canvas.transferControlToOffscreen()
+  } catch (err) {
+    throw Object.assign(new Error('transferControlToOffscreen failed: ' + (err?.message || err), { cause: err }), {
+      code: 'WORKER_BOOT_FAILED',
+      fallbackCanvas: canvas,
+    })
+  }
+
+  let worker
+  try {
+    worker = new WorkerCtor(paths.renderWorker, { type: 'module', name: 'arena-render-worker' })
+  } catch (err) {
+    const fallbackCanvas = replaceTransferredCanvas(canvas)
+    throw Object.assign(new Error('Failed to spawn render worker: ' + (err?.message || err), { cause: err }), {
+      code: 'WORKER_BOOT_FAILED',
+      fallbackCanvas,
+    })
+  }
+
+  const camera = new T.PerspectiveCamera(
+    54,
+    Math.max(1, globalThis.innerWidth || 1) / Math.max(1, globalThis.innerHeight || 1),
+    0.14,
+    3500
+  )
+  const weatherMirror = {
+    sun: new T.Vector3(0, 1, 0),
+    night: 0,
+    cloud: 0,
+    rain: 0,
+    lightning: 0,
+    windX: 0,
+    windZ: 0,
+  }
+  const telState = {
+    matrixWorldInverse: camera.matrixWorldInverse.elements,
+    projectionMatrix: camera.projectionMatrix.elements,
+    camX: 0, camY: 0, camZ: 0, camNear: 0.14, camFar: 3500, camFov: 54,
+    clock: 0, q: 2, pendingUploads: 0,
+    cockpit: false, console: false, showcasing: false,
+    scopeOpen: 0, scopeZoomIndex: 0, scopeSensScale: 1,
+    drsScale: 1, drsTargetHz: 60, drsMaxTargetHz: options.maxTargetHz || 240,
+    trackActive: false, trackIndex: 0, trackFinish: false,
+    renderMs: 0, calls: 0, triangles: 0, programs: 0, textures: 0, geometries: 0,
+    wasmCalls: 0, ktx2Count: 0, vramMb: 0,
+    sunX: 0, sunY: 1, sunZ: 0, night: 0, cloud: 0, rain: 0, lightning: 0, windX: 0, windZ: 0,
+    seq: 0,
+  }
+  const scopeMirror = {
+    get open() { return telState.scopeOpen },
+    get zoomIndex() { return telState.scopeZoomIndex },
+    get sensitivityScale() { return telState.scopeSensScale },
+    cues: null,
+  }
+  const rendererMirror = {
+    domElement: canvas,
+    get isWebGPURenderer() { return workerMeta.isWebGPU },
+    userData: { get backend() { return workerMeta.backend } },
+    info: {
+      autoReset: false,
+      render: { calls: 0, triangles: 0, lines: 0, points: 0, frame: 0 },
+      memory: { geometries: 0, textures: 0 },
+      programs: [],
+      reset() {},
+    },
+    getContext() { return null },
+  }
+  let workerMeta = {
+    backend: 'webgpu',
+    isWebGPU: true,
+    offscreenWorker: true,
+    gpuHud: false,
+    wasmSimd: false,
+    wasmCalls: 0,
+    ktx2Supported: false,
+    ktx2Count: 0,
+    vramMb: 0,
+    vram: null,
+    computeActive: false,
+    computeCapacity: 0,
+    ios120Active: false,
+  }
+  let ready = false
+  let disposed = false
+  let seq = 0
+  let lookPortConnected = false
+  let pendingLookPort = null
+  let flightWaiters = new Map()
+  let nextFlightId = 1
+  let lastHidden = Boolean(globalThis.document?.hidden)
+  let anglesYaw = 0
+  let anglesZoom = 1
+  const collapseImpulses = []
+
+  const sendAction = (action, extra) => {
+    if (disposed) return
+    worker.postMessage({ type: MSG.ACTION, action, ...extra })
+  }
+
+  const angles = {
+    get yaw() { return anglesYaw },
+    set yaw(v) {
+      const next = Number(v) || 0
+      if (next !== anglesYaw) {
+        anglesYaw = next
+        sendAction('angles', { yaw: anglesYaw, zoom: anglesZoom })
+      }
+    },
+    get zoom() { return anglesZoom },
+    set zoom(v) {
+      const next = Number(v) || 1
+      if (next !== anglesZoom) {
+        anglesZoom = next
+        sendAction('angles', { yaw: anglesYaw, zoom: anglesZoom })
+      }
+    },
+  }
+
+  const track = {
+    start(pilot) { sendAction('trackStart', { pilot: pilot ? { x: pilot.x, y: pilot.y, z: pilot.z, yaw: pilot.yaw } : null }) },
+    stop() { sendAction('trackStop') },
+    update() {},
+    draw() {},
+    dispose() {},
+    get active() { return telState.trackActive },
+    get index() { return telState.trackIndex },
+    get finish() { return telState.trackFinish },
+  }
+
+  const engineInfo = {
+    get backend() { return workerMeta.backend },
+    get isWebGPU() { return workerMeta.isWebGPU },
+    get offscreenWorker() { return true },
+    get gpuHud() { return workerMeta.gpuHud },
+    get wasmSimd() { return workerMeta.wasmSimd },
+    get wasmCalls() { return (telState.wasmCalls || 0) + (globalThis[WASM_CALLS_KEY] || 0) },
+    get ktx2Supported() { return workerMeta.ktx2Supported },
+    get ktx2Count() { return telState.ktx2Count || workerMeta.ktx2Count },
+    get vramMb() { return telState.vramMb || workerMeta.vramMb },
+    get vram() { return workerMeta.vram },
+    get computeActive() { return workerMeta.computeActive },
+    get computeCapacity() { return workerMeta.computeCapacity },
+    get ios120Active() { return workerMeta.ios120Active },
+    get lookPortConnected() { return lookPortConnected },
+    get workerReady() { return ready },
+    get lastRenderMs() { return telState.renderMs },
+  }
+
+  function applyTelemetry(buf, meta) {
+    unpackTelemetry(buf, telState)
+    camera.position.set(telState.camX, telState.camY, telState.camZ)
+    camera.near = telState.camNear
+    camera.far = telState.camFar
+    camera.fov = telState.camFov
+    camera.matrixWorld.copy(camera.matrixWorldInverse).invert()
+    weatherMirror.sun.set(telState.sunX, telState.sunY, telState.sunZ)
+    weatherMirror.night = telState.night
+    weatherMirror.cloud = telState.cloud
+    weatherMirror.rain = telState.rain
+    weatherMirror.lightning = telState.lightning
+    weatherMirror.windX = telState.windX
+    weatherMirror.windZ = telState.windZ
+    rendererMirror.info.render.calls = telState.calls
+    rendererMirror.info.render.triangles = telState.triangles
+    rendererMirror.info.memory.textures = telState.textures
+    rendererMirror.info.memory.geometries = telState.geometries
+    if (rendererMirror.info.programs.length !== telState.programs) {
+      rendererMirror.info.programs.length = telState.programs
+    }
+    if (meta) workerMeta = { ...workerMeta, ...meta, offscreenWorker: true }
+  }
+
+  function connectLookPort(port) {
+    if (!port || disposed) return false
+    if (!ready) {
+      pendingLookPort = port
+      return true
+    }
+    try {
+      worker.postMessage({ type: MSG.LOOK_PORT, port }, [port])
+      lookPortConnected = true
+      pendingLookPort = null
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  let readyResolve, readyReject
+  const readyPromise = new Promise((resolve, reject) => {
+    readyResolve = resolve
+    readyReject = reject
+  })
+
+  const bootTimer = setTimeout(() => {
+    if (!ready) {
+      readyReject(Object.assign(new Error('Render worker boot timed out'), { code: 'WORKER_TIMEOUT' }))
+    }
+  }, bootTimeoutMs)
+
+  worker.onmessage = ev => {
+    const msg = ev.data
+    if (!msg || typeof msg !== 'object') return
+    switch (msg.type) {
+      case MSG.PROGRESS:
+        progress?.(msg.p)
+        break
+      case MSG.STAGE:
+        onStage?.(msg.stage)
+        break
+      case MSG.READY:
+        clearTimeout(bootTimer)
+        ready = true
+        if (msg.meta) workerMeta = { ...workerMeta, ...msg.meta, offscreenWorker: true }
+        if (Number.isFinite(msg.q)) telState.q = msg.q
+        if (pendingLookPort) connectLookPort(pendingLookPort)
+        if (typeof globalThis.window === 'object' && globalThis.window) {
+          globalThis.window.__arenaEngine = engineInfo
+        }
+        readyResolve(true)
+        break
+      case MSG.TELEMETRY:
+        if (msg.buf) applyTelemetry(msg.buf, msg.meta)
+        break
+      case MSG.PREPARE_FLIGHT_DONE: {
+        const resolver = flightWaiters.get(msg.id)
+        if (resolver) {
+          flightWaiters.delete(msg.id)
+          resolver()
+        }
+        break
+      }
+      case MSG.ERROR:
+        clearTimeout(bootTimer)
+        if (!ready) {
+          readyReject(Object.assign(new Error(msg.message || 'Render worker error'), { code: msg.code || 'WORKER_BOOT_FAILED' }))
+        } else {
+          console.error('[render-worker]', msg.message)
+        }
+        break
+      default:
+        break
+    }
+  }
+
+  worker.onerror = ev => {
+    clearTimeout(bootTimer)
+    const err = Object.assign(new Error(ev?.message || 'Render worker crashed'), { code: 'WORKER_BOOT_FAILED' })
+    if (!ready) readyReject(err)
+    else console.error('[render-worker]', err)
+  }
+
+  worker.postMessage({
+    type: MSG.INIT,
+    canvas: offscreen,
+    paths,
+    width: Math.max(1, globalThis.innerWidth || 1280),
+    height: Math.max(1, globalThis.innerHeight || 720),
+    dpr: globalThis.devicePixelRatio || 1,
+    coarseMobile: Boolean(options.coarseMobile),
+    pilotTouch: Boolean(options.pilotTouch),
+    lowGpu: Boolean(options.lowGpu),
+    maxTargetHz: options.maxTargetHz || 240,
+    search: parseQuery(options.search),
+    hidden: lastHidden,
+  }, [offscreen])
+
+  try {
+    await readyPromise
+  } catch (err) {
+    clearTimeout(bootTimer)
+    try { worker.terminate() } catch {}
+    const fallbackCanvas = replaceTransferredCanvas(canvas)
+    throw Object.assign(err, { code: 'WORKER_BOOT_FAILED', fallbackCanvas })
+  }
+
+  function draw(state, me, events, input, dt, menu, settings, view, passiveShield, rawFrameMs, cameraOverride) {
+    if (disposed) return weatherMirror
+    const pose = view?.state ?? state
+    const actor = view?.me ?? me
+    const cues = view?.events ?? events
+    const hidden = Boolean(globalThis.document?.hidden)
+    const touch = Boolean(globalThis.document?.documentElement?.classList?.contains?.('pilot-touch'))
+    const playerCount = pose?.players?.length || 0
+    const needed = FRAME_HEADER_FLOATS + playerCount * PLAYER_STRIDE
+    const buf = packFrameSnapshot({
+      seq: ++seq,
+      dt,
+      rawFrameMs: rawFrameMs === undefined ? dt * 1000 : rawFrameMs,
+      state: pose,
+      me: actor,
+      input,
+      menu: Boolean(menu),
+      settings,
+      passiveShield: passiveShield ?? actor?.passiveShield ?? 0,
+      cameraOverride,
+      angles,
+      hidden,
+      touch,
+      out: new Float32Array(needed),
+    })
+    const emotes = makeSparseEmotes(pose?.players)
+    const msg = {
+      type: MSG.FRAME_CMD,
+      buf,
+      ...(emotes ? { emotes } : {}),
+      ...(cues?.length ? { events: cues } : {}),
+      ...(pose?.damageChunks?.length ? { damageChunks: pose.damageChunks } : {}),
+    }
+    worker.postMessage(msg, [buf.buffer])
+    return weatherMirror
+  }
+
+  function resize() {
+    if (disposed) return
+    const width = Math.max(1, globalThis.innerWidth || 1280)
+    const height = Math.max(1, globalThis.innerHeight || 720)
+    const dpr = globalThis.devicePixelRatio || 1
+    camera.aspect = width / height
+    camera.updateProjectionMatrix()
+    worker.postMessage({ type: MSG.RESIZE, width, height, dpr })
+  }
+
+  function quality(mode) {
+    if (disposed) return
+    worker.postMessage({ type: MSG.QUALITY, mode })
+  }
+
+  function reset() {
+    if (disposed) return
+    worker.postMessage({ type: MSG.RESET })
+  }
+
+  function prepareFlight() {
+    if (disposed) return
+    worker.postMessage({ type: MSG.PREPARE_FLIGHT, async: false, id: nextFlightId++ })
+  }
+
+  function prepareFlightAsync() {
+    if (disposed) return Promise.resolve()
+    const id = nextFlightId++
+    return new Promise(resolve => {
+      flightWaiters.set(id, resolve)
+      worker.postMessage({ type: MSG.PREPARE_FLIGHT, async: true, id })
+    })
+  }
+
+  function setHidden(hidden) {
+    const h = Boolean(hidden)
+    if (h === lastHidden) return
+    lastHidden = h
+    sendAction('visibility', { hidden: h })
+  }
+
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    clearTimeout(bootTimer)
+    for (const resolve of flightWaiters.values()) resolve()
+    flightWaiters.clear()
+    try { worker.postMessage({ type: MSG.DISPOSE }) } catch {}
+    try { worker.terminate() } catch {}
+  }
+
+  return {
+    draw,
+    reset,
+    recoverContext() { return true },
+    dispose,
+    prepareFlight,
+    prepareFlightAsync,
+    track,
+    angles,
+    resize,
+    quality,
+    scene: null,
+    camera,
+    photo: null,
+    cycle() { sendAction('cycle'); return 0 },
+    renderer: rendererMirror,
+    degraded: false,
+    get backend() { return workerMeta.backend },
+    get isWebGPU() { return workerMeta.isWebGPU },
+    optics: null,
+    computeFx: null,
+    engineInfo,
+    pendingUploads: () => telState.pendingUploads,
+    noteEvent(code, arg) { sendAction('noteEvent', { code, arg }) },
+    get drsScale() { return telState.drsScale },
+    get drsTargetHz() { return telState.drsTargetHz },
+    get drsMaxTargetHz() { return telState.drsMaxTargetHz },
+    setMaxTargetHz(hz) { telState.drsMaxTargetHz = hz; sendAction('setMaxTargetHz', { hz }); return hz },
+    get cockpit() { return telState.cockpit },
+    toggle() {
+      const next = !telState.cockpit
+      telState.cockpit = next
+      sendAction('toggle')
+      return next
+    },
+    get showcasing() { return telState.showcasing },
+    scope: scopeMirror,
+    stepScopeZoom(delta) { sendAction('stepScopeZoom', { delta }) },
+    setScopeZoom(index) { sendAction('setScopeZoom', { index }) },
+    cycleScopeZoom() { sendAction('cycleScopeZoom') },
+    get console() { return telState.console },
+    toggleConsole() {
+      const next = !telState.console
+      telState.console = next
+      sendAction('toggleConsole')
+      return next
+    },
+    collapseImpulses,
+    get q() { return telState.q },
+    get clock() { return telState.clock },
+    connectLookPort,
+    setHidden,
+    offscreenWorker: true,
+    canvas,
+  }
+}

@@ -5,6 +5,11 @@ import { coatLights } from './armament-optics-coat.mjs'
 import { locomotion } from './locomotion.mjs'
 import { floorAt } from './map.mjs'
 import { uploadRange } from './zero-copy.mjs'
+import { LOD_CULLED, createSphereSlab, isWasmSimdActive } from './wasm-accel.mjs'
+
+const WASM_CALLS_KEY=Symbol.for('sdg.arena.wasmCalls')
+const SIMD_LOD_THRESHOLD=4
+const bumpWasmCalls=()=>{globalThis[WASM_CALLS_KEY]=(globalThis[WASM_CALLS_KEY]||0)+1}
 
 const {damp,clamp,smoothstep}=T.MathUtils
 const turn=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f
@@ -159,6 +164,15 @@ export function formation(scene,assets,options=null){
   const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5)
   const candidates=[]
   const chosen=new Set()
+  let sphereSlab=null
+  const activeIndices=[]
+  function ensureSphereSlab(minCount){
+    if(!isWasmSimdActive())return null
+    if(!sphereSlab||sphereSlab.backend!=='wasm-simd'||sphereSlab.capacity<minCount){
+      sphereSlab=createSphereSlab(Math.max(minCount,128))
+    }
+    return sphereSlab
+  }
 
   function releaseRig(m){
     if(!m)return
@@ -208,33 +222,83 @@ export function formation(scene,assets,options=null){
     const players=state.players
     const budget=coarseMobile?Math.min(10,RIG_BUDGET[quality]??18):(RIG_BUDGET[quality]??18)
     candidates.length=0
-    for(let i=0;i<players.length;i++){
-      const p=players[i]
-      if(!p||p.vacant||p.distant||!p.hp){
-        const existing=bySeat.get(i)
-        if(existing)releaseRig(existing)
-        continue
+    const slab=players.length>=SIMD_LOD_THRESHOLD?ensureSphereSlab(players.length):null
+    if(slab){
+      activeIndices.length=0
+      const cx=slab.cx,cy=slab.cy,cz=slab.cz,cr=slab.cr
+      for(let i=0;i<players.length;i++){
+        const p=players[i]
+        if(!p||p.vacant||p.distant||!p.hp){
+          const existing=bySeat.get(i)
+          if(existing)releaseRig(existing)
+          continue
+        }
+        const s=activeIndices.length
+        activeIndices.push(i)
+        cx[s]=p.x;cy[s]=p.y+1.6;cz[s]=p.z;cr[s]=5
       }
-      ball.center.set(p.x,p.y+1.6,p.z)
-      const distance=ball.center.distanceTo(camera.position)
-      const hero=me.id===p.id
-      const visible=menu||hero||view.intersectsSphere(ball)
-      if(!visible&&!hero){
-        const existing=bySeat.get(i)
-        if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
-        continue
+      if(activeIndices.length>0){
+        slab.count=activeIndices.length
+        slab.setPlanes(view.planes)
+        const lod0=coarseMobile?MOBILE_RIVAL_MID_DIST:(quality===2?16:8)
+        const lod1=coarseMobile?42:(quality===2?58:42)
+        const lod2=coarseMobile?MOBILE_RIVAL_PROXY_DIST:120
+        slab.cullAndLod(camera.position.x,camera.position.y,camera.position.z,lod0*lod0,lod1*lod1,lod2*lod2)
+        bumpWasmCalls()
+        const outDistSq=slab.outDistSq
+        const outLod=slab.outLod
+        for(let s=0;s<activeIndices.length;s++){
+          const i=activeIndices[s]
+          const p=players[i]
+          const distance=Math.sqrt(outDistSq[s])
+          const hero=me.id===p.id
+          const visible=menu||hero||outLod[s]!==LOD_CULLED
+          if(!visible&&!hero){
+            const existing=bySeat.get(i)
+            if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
+            continue
+          }
+          if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
+            const existing=bySeat.get(i)
+            if(existing)releaseRig(existing)
+            proxies.push(p,p.team!==me.team)
+            continue
+          }
+          const locked=p.id===me.target
+          const held=bySeat.has(p.id)?-8:0
+          const rank=hero?-1e9:locked?-1e6:distance+held
+          candidates.push({p,distance,hero,visible,rank})
+        }
       }
-      if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
-        const existing=bySeat.get(i)
-        if(existing)releaseRig(existing)
-        proxies.push(p,p.team!==me.team)
-        continue
+    }else{
+      for(let i=0;i<players.length;i++){
+        const p=players[i]
+        if(!p||p.vacant||p.distant||!p.hp){
+          const existing=bySeat.get(i)
+          if(existing)releaseRig(existing)
+          continue
+        }
+        ball.center.set(p.x,p.y+1.6,p.z)
+        const distance=ball.center.distanceTo(camera.position)
+        const hero=me.id===p.id
+        const visible=menu||hero||view.intersectsSphere(ball)
+        if(!visible&&!hero){
+          const existing=bySeat.get(i)
+          if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
+          continue
+        }
+        if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
+          const existing=bySeat.get(i)
+          if(existing)releaseRig(existing)
+          proxies.push(p,p.team!==me.team)
+          continue
+        }
+        const locked=p.id===me.target
+        // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
+        const held=bySeat.has(p.id)?-8:0
+        const rank=hero?-1e9:locked?-1e6:distance+held
+        candidates.push({p,distance,hero,visible,rank})
       }
-      const locked=p.id===me.target
-      // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
-      const held=bySeat.has(p.id)?-8:0
-      const rank=hero?-1e9:locked?-1e6:distance+held
-      candidates.push({p,distance,hero,visible,rank})
     }
     if(candidates.length>budget){
       candidates.sort((a,b)=>a.rank-b.rank)
