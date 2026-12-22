@@ -439,6 +439,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   onStage?.('shaders')
   await yieldToBrowser()
   quality('auto')
+  if(isWebGPU)optics.prepare?.(scene,camera)
   const isLost=()=>isWebGPU?false:!!renderer.getContext?.()?.isContextLost?.()
   if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   // Compile into the same HDR target as a sortie. Otherwise Three caches
@@ -512,13 +513,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   try{
     if(isWebGPU){
-      const restoreWarmVfx=pushWarmVfx()
-      try{
-        await Promise.all([typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),districts.prepare(renderer,camera)])
-        upgradeSceneGeometries()
-      }finally{
-        restoreWarmVfx()
-      }
+      if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
+      upgradeSceneGeometries()
     }else if(coarseMobile||lowGpu){
       if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
@@ -596,7 +592,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null,cockpitWarmed=false
+  let linked=false,linking=null,cockpitWarmed=false,webgpuCombatWarmed=false
   function prepareFlight(){
     if(linked)return
     // Start the harbour-only variants before the first active frame. No
@@ -604,6 +600,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const target=renderer.getRenderTarget()
     renderer.setRenderTarget(optics.frameBuffer??null)
     try{
+      if(isWebGPU&&!webgpuCombatWarmed){
+        webgpuCombatWarmed=true
+        const restoreWarmVfx=pushWarmVfx()
+        Promise.all([
+          typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),
+          districts.prepare(renderer,camera)
+        ]).catch(()=>{}).finally(()=>restoreWarmVfx())
+      }
       if(!cockpitWarmed){
         cockpitWarmed=true
         Promise.resolve(hands.prepare(renderer,camera,seated)).catch(()=>{})
@@ -621,6 +625,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     linking=(async()=>{
       const target=renderer.getRenderTarget()
       try{
+        if(isWebGPU&&!webgpuCombatWarmed){
+          renderer.setRenderTarget(optics.frameBuffer??null)
+          const restoreWarmVfx=pushWarmVfx()
+          try{
+            await Promise.all([
+              typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),
+              districts.prepare(renderer,camera)
+            ])
+            upgradeSceneGeometries()
+            webgpuCombatWarmed=true
+          }finally{
+            restoreWarmVfx()
+          }
+          renderer.setRenderTarget(target)
+          await yieldToBrowser()
+          if(isLost()||linked)return
+        }
         if(!cockpitWarmed){
           renderer.setRenderTarget(optics.frameBuffer??null)
           await hands.prepare(renderer,camera,seated)

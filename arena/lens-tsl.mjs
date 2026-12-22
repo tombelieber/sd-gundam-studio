@@ -516,6 +516,11 @@ export function lensTSL(renderer, options = null) {
   }
 
   return {
+    prepare(scene, camera) {
+      if (level < 0) resize(1)
+      if (!hdrActive && level === 0) return
+      ensurePipeline(scene, camera)
+    },
     resize,
     setRenderScale,
     setGlassRegions,

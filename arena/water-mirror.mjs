@@ -32,7 +32,7 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
   const matrix = new Matrix4(), size = new Vector2()
   const direction = new Vector3(), up = new Vector3(0, 1, 0), aim = new Vector3()
   const plane = new Plane(), clip = new Vector4(), corner = new Vector4()
-  const hidden = [], simplified = []
+  const hidden = [], simplified = [], pausedShadows = []
   const lastPosition = new Vector3(), lastDirection = new Vector3()
   let last = -Infinity, active = false, waitingForShadows = false
   let emaFrameMs = 16.6, cooldownUntil = -Infinity, resScale = coarseMobile ? 0.75 : 1.0
@@ -86,10 +86,16 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       // matching pose with the distant index buffer at reflection resolution.
       simplified.push(node, node.geometry)
       node.geometry = node.userData.reflectionGeometry
-    } else if (node.isLight && node.castShadow && node.shadow && !node.shadow.map) {
-      // On a cold start a sampler2DShadow cannot read the default fallback
-      // texture. Let the primary render allocate the first depth map.
-      waitingForShadows = true
+    } else if (node.isLight && node.castShadow && node.shadow) {
+      if (!node.shadow.map) {
+        // On a cold start a sampler2DShadow cannot read the default fallback
+        // texture. Let the primary render allocate the first depth map.
+        waitingForShadows = true
+      } else if (node.shadow.autoUpdate || node.shadow.needsUpdate) {
+        pausedShadows.push(node.shadow, node.shadow.autoUpdate, node.shadow.needsUpdate)
+        node.shadow.autoUpdate = false
+        node.shadow.needsUpdate = false
+      }
     }
     const children = node.children
     if (!children) return
@@ -131,6 +137,11 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       hidden.length = 0
       for (let i=0; i<simplified.length; i+=2) simplified[i].geometry = simplified[i+1]
       simplified.length = 0
+      for (let i=0; i<pausedShadows.length; i+=3) {
+        pausedShadows[i].autoUpdate = pausedShadows[i+1]
+        pausedShadows[i].needsUpdate = pausedShadows[i+2]
+      }
+      pausedShadows.length = 0
     }
   }
 

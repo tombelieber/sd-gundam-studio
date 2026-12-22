@@ -1965,6 +1965,7 @@ async function init(){
   if(bar)bar.value=100
   requestAnimationFrame(()=>{
     if(contextLost)return
+    if(game?.offscreenWorker)game.prepareFlightAsync?.()
     preparePrograms(game.renderer,()=>!session,window,4000)
     const prewarm=()=>{
       if(contextLost||session)return
