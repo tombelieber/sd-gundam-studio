@@ -161,14 +161,18 @@ test('WebGPU upload release replaces source.data with frozen zero-pixel stub so 
   assert.equal(dataTex.width, 2)
   assert.equal(dataTex.height, 2)
 
-  // Early disposal before upload releases immediately and preserves safe width/complete stub.
+  // Early disposal before upload releases immediately, preserves safe width/complete stub,
+  // and resets source.version = 0 so WebGPURenderer falls back to createDefaultTexture().
   let earlyClosed = 0
   const earlyTex = new Texture({ width: 64, height: 64, close() { earlyClosed++ } })
+  earlyTex.needsUpdate = true
   releaseImageOnUpload(earlyTex)
   earlyTex.dispose()
   assert.equal(earlyClosed, 1)
   assert.equal(earlyTex.source.data._released, true)
   assert.equal(earlyTex.source.data.complete, false)
+  assert.equal(earlyTex.source.data.closed, true)
+  assert.equal(earlyTex.version, 0)
   assert.equal(earlyTex.width, 64)
   assert.equal(earlyTex.height, 64)
 })

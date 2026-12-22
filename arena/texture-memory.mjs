@@ -271,7 +271,7 @@ export function releasedWebGpuImageStub(image) {
   const width = Number(image?.width || image?.videoWidth || image?.displayWidth) || 1
   const height = Number(image?.height || image?.videoHeight || image?.displayHeight) || 1
   const depth = Number(image?.depth) || 0
-  return Object.freeze({ width, height, depth, complete: false, _released: true })
+  return Object.freeze({ width, height, depth, complete: false, closed: true, _released: true })
 }
 
 // For single-upload textures only. Dynamic canvases keep their backing store.
@@ -285,10 +285,11 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   const canSnapshotCanvas = !onRecover && typeof image.getContext === 'function' &&
     typeof image.toBlob === 'function' && image.width > 0 && image.height > 0 &&
     typeof globalThis.createImageBitmap === 'function'
-  function finalizeRelease() {
+  function finalizeRelease(uploaded = true) {
     if (finalized) return
     finalized = true
-    const stub = globalThis.__ARENA_WEBGPU_RUNTIME__ ? releasedWebGpuImageStub(image) : null
+    const isWebGPU = Boolean(globalThis.__ARENA_WEBGPU_RUNTIME__)
+    const stub = isWebGPU ? releasedWebGpuImageStub(image) : null
     if (typeof image.close === 'function') image.close()
     else if (typeof image.getContext === 'function' && typeof image.width === 'number') {
       image.width = image.height = 0
@@ -296,8 +297,17 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
     // A queued district may be disposed before the pacer reaches it.
     // Leave no closed bitmap for a later initTexture call; on WebGPU keep a frozen
     // zero-pixel stub so neither `Source.getSize()` (`undefined.width`) nor
-    // `Textures.updateTexture()` (`null.complete`) can ever throw.
-    if (source.data === image) source.data = stub
+    // `Textures.updateTexture()` (`null.complete`) can ever throw. If disposed BEFORE
+    // upload (`!uploaded`), also reset `source.version = 0` so Three.js r185 enters
+    // `backend.createDefaultTexture()` instead of skipping GPU texture creation and
+    // crashing later on `textureData.texture.mipLevelCount`.
+    if (source.data === image) {
+      source.data = stub
+      if (isWebGPU && !uploaded) {
+        texture.version = 0
+        source.version = 0
+      }
+    }
   }
   function release(uploaded) {
     if (released) return
@@ -336,8 +346,8 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
     // BEFORE recording `textureData.version = texture.version`. Deferring the
     // backing-store clear to a microtask on WebGPU prevents `e.width` crashes
     // while still releasing CPU bitmap/canvas RAM immediately after upload.
-    if (uploaded && globalThis.__ARENA_WEBGPU_RUNTIME__) queueMicrotask(finalizeRelease)
-    else finalizeRelease()
+    if (uploaded && globalThis.__ARENA_WEBGPU_RUNTIME__) queueMicrotask(() => finalizeRelease(true))
+    else finalizeRelease(uploaded)
   }
   const prev = texture.onUpdate
   texture.onUpdate = tex => {
@@ -346,8 +356,9 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
     release(true)
   }
   texture.addEventListener?.('dispose', () => {
+    const wasUploaded = Boolean(texture.userData?._uploaded)
     release(false)
-    finalizeRelease()
+    finalizeRelease(wasUploaded)
   })
   return texture
 }

@@ -262,18 +262,26 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     hillsPromise.then(layer=>{
       if(!layer)return
       if(airspaceDisposed){layer.texture?.dispose?.();return}
-      hills=layer
-      bindDynamicOrthoLayer(hillsSlot,layer)
-      syncAerialMap()
-      if(layer.texture)pacer.enqueueTexture(layer.texture)
+      const apply=()=>{
+        if(airspaceDisposed){layer.texture?.dispose?.();return}
+        hills=layer
+        bindDynamicOrthoLayer(hillsSlot,layer)
+        syncAerialMap()
+      }
+      if(layer.texture&&pacer)pacer.enqueueTexture(layer.texture,0,0,apply)
+      else apply()
     })
     playfieldPromise.then(layer=>{
       if(!layer)return
       if(airspaceDisposed){layer.texture?.dispose?.();return}
-      playfield=layer
-      bindDynamicOrthoLayer(playfieldSlot,layer)
-      syncAerialMap()
-      if(layer.texture)pacer.enqueueTexture(layer.texture)
+      const apply=()=>{
+        if(airspaceDisposed){layer.texture?.dispose?.();return}
+        playfield=layer
+        bindDynamicOrthoLayer(playfieldSlot,layer)
+        syncAerialMap()
+      }
+      if(layer.texture&&pacer)pacer.enqueueTexture(layer.texture,0,0,apply)
+      else apply()
     })
   }
   await bootYield()
@@ -873,7 +881,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       seen.add(tex)
       if(tex.isCompressedTexture&&!tex.mipmaps?.[0]?.data)return
       const data=tex.source?.data
-      if(data&&!data.closed)tex.needsUpdate=true
+      if(data&&!data.closed&&!data._released)tex.needsUpdate=true
     }
     mark(sky)
     mark(pavement)
