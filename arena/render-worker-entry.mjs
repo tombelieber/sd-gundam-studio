@@ -404,11 +404,6 @@ function startWorkerRuntime(scope) {
       if (msg.lookPort) bindLookPort(msg.lookPort)
 
       const initLang = msg.lang || 'en'
-      const hudModsP = Promise.all([
-        import('./gpu-hud.mjs'),
-        import('./hud.mjs'),
-        import('./map-zoom.mjs'),
-      ])
       const [{ hydrateCityFromSlab, loadCityData }, { loadLocale }] = await Promise.all([
         import('./city-data-stub.mjs'),
         import('./locale-loader.mjs'),
@@ -422,7 +417,12 @@ function startWorkerRuntime(scope) {
         : Promise.resolve()
       await Promise.all([cityPromise, localePromise])
 
-      // Import airspace AFTER city slab hydration because map modules read CITY_DATA at eval time.
+      // Import airspace and hud AFTER city slab hydration because map modules read CITY_DATA at eval time.
+      const hudModsP = Promise.all([
+        import('./gpu-hud.mjs'),
+        import('./hud.mjs'),
+        import('./map-zoom.mjs'),
+      ])
       const [{ airspace }, { freeAirspace }, { setCombat2Frame }] = await Promise.all([
         import('./airspace.mjs'),
         import('./free-airspace.mjs'),
