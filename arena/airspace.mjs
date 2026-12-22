@@ -121,7 +121,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const pacer=createGpuPacer(renderer,profiler)
   const maxTargetHz=Number.isFinite(options?.maxTargetHz)&&options.maxTargetHz>0?options.maxTargetHz:240
   const drs=createDrsController({coarseMobile,maxTargetHz})
-  const optics=lens(renderer,{keepHdrOnDrop:true})
+  const optics=lens(renderer,{keepHdrOnDrop:true,coarseMobile})
   const loader=new T.TextureLoader()
   onStage?.('assets')
   async function imagery(spec,chartPreview=false,tag='ortho',orthoKey=null){

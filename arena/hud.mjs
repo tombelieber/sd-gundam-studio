@@ -234,7 +234,9 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   function resize(){
     layout=undefined
     const rawDpr=hudOpts?.dpr??(typeof globalThis.devicePixelRatio==='number'?globalThis.devicePixelRatio:1)
-    const d=Math.min(2,Math.max(0.5,rawDpr||1))
+    const isTouchFallback=!gpuHud&&(hudOpts?.touch||(typeof document!=='undefined'&&document.documentElement?.classList?.contains('pilot-touch')))
+    const dprCap=isTouchFallback?1.5:2
+    const d=Math.min(dprCap,Math.max(0.5,rawDpr||1))
     const cw=Math.max(1,(gpuHud?gpuHud.width:0)||(typeof globalThis.innerWidth==='number'?globalThis.innerWidth:0)||surface?.clientWidth||surface?.width||1)
     const ch=Math.max(1,(gpuHud?gpuHud.height:0)||(typeof globalThis.innerHeight==='number'?globalThis.innerHeight:0)||surface?.clientHeight||surface?.height||1)
     viewW=cw;viewH=ch

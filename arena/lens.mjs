@@ -128,6 +128,7 @@ const finish=`
 export function lens(renderer,options=null){
   if(isWebGPURenderer(renderer))return lensTSL(renderer,options)
   const keepHdrOnDrop=!!options?.keepHdrOnDrop
+  const coarseMobile=!!options?.coarseMobile
   if(!renderer.extensions.has('EXT_color_buffer_float'))return {
     resize(){},render(scene,camera,focus,weather,foreground){renderer.render(scene,camera);foreground?.(renderer,camera)}
   }
@@ -210,11 +211,13 @@ export function lens(renderer,options=null){
     const target=k=>new T.WebGLRenderTarget(Math.ceil(w/k),Math.ceil(h/k),{
       depthBuffer:false,type:T.HalfFloatType
     })
-    light=target(4);pass=target(4);wide=target(8);widePass=target(8)
+    const mobileSingleBand=coarseMobile&&q===1
+    light=target(4);pass=target(4)
+    wide=mobileSingleBand?null:target(8);widePass=mobileSingleBand?null:target(8)
     shadeTarget=q===2?new T.WebGLRenderTarget(Math.ceil(w/2),Math.ceil(h/2),{depthBuffer:false}):null
     uniforms.shadeMap.value=shadeTarget?.texture??null
     uniforms.nearGlow.value=light.texture
-    uniforms.farGlow.value=wide.texture
+    uniforms.farGlow.value=wide?wide.texture:light.texture
     applyScale()
   }
   function draw(target,mat){
@@ -236,7 +239,7 @@ export function lens(renderer,options=null){
       foreground?.(renderer,camera)
       return
     }
-    const useBloom=level>0&&!!light&&!!wide
+    const useBloom=level>0&&!!light
     uniforms.distantAA.value=level===2&&high&&!foreground&&!focus
     uniforms.focus.value=level>0?focus:0
     if(level>0)uniforms.momentum.value.copy(motion)
@@ -267,7 +270,7 @@ export function lens(renderer,options=null){
     if(useBloom){
       draw(light,threshold)
       soften(light,pass,light,.8)
-      soften(light,widePass,wide,1.86)
+      if(wide&&widePass)soften(light,widePass,wide,1.86)
     }
     draw(null,compose)
   }
