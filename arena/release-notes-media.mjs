@@ -7,6 +7,72 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-rmb-soft-auto-aim-controls': Object.freeze([
+    {
+      id: 'v130-rmb-soft-aim',
+      kind: 'single',
+      src: M('v130-rmb-soft-aim.webp'),
+      tag: {
+        en: 'RMB SOFT AIM · RE-TAP 3',
+        'zh-HK': '右鍵輔助自瞄・再按 3 切模式',
+        'zh-TW': '右鍵輔助自瞄・再按 3 切模式',
+        'zh-CN': '右键辅助自瞄・再按 3 切模式',
+        ja: '右長押し補助エイム・3再押し切替',
+        ko: '우클릭 보조 에임 · 3키 모드 전환',
+        th: 'คลิกขวาช่วยเล็ง · กด 3 สลับโหมด'
+      },
+      title: {
+        en: 'Hold Right Click Soft Auto-Aim, [3] Mode Toggle & Refreshed Q/E/F/G Key Layout',
+        'zh-HK': '按住滑鼠右鍵輔助自瞄、[3] 龍騎兵模式切換與全新 Q／E／F／G 快捷鍵列',
+        'zh-TW': '按住滑鼠右鍵輔助自瞄、[3] 龍騎兵模式切換與全新 Q／E／F／G 快捷鍵列',
+        'zh-CN': '按住鼠标右键辅助自瞄、[3] 龙骑兵模式切换与全新 Q／E／F／G 快捷键列',
+        ja: '右クリック長押し補助エイム・[3]モード切替・新Q/E/F/Gキー配置',
+        ko: '우클릭 유지 보조 에임 · [3] 모드 전환 및 Q/E/F/G 전투 키 배치',
+        th: 'กดคลิกขวาค้างช่วยเล็งอัตโนมัติ ปุ่มสลับโหมด [3] และผังปุ่ม Q/E/F/G ใหม่'
+      },
+      caption: {
+        en: 'Hold Right Click on non-sniper weapons for bounded-speed forward-cone tracking (red LOCK bracket & RMB SOFT AIM indicator) that lets fast-dashing rivals outrun blind fire, while re-tapping 3 switches DRAGOON Follow Fire ↔ Swarm 8× and Role Skill moves right onto F.',
+        'zh-HK': '除合體長槍外，按住右鍵即可對前方敵機進行有限轉速嘅輔助追蹤（紅鎖 LOCK 框＋右鍵輔助自瞄提示），高速橫衝敵機依然甩得開；再按 3 鍵即可切換龍騎兵護衛／包圍 8×，角色技能直放 F 鍵。',
+        'zh-TW': '除合體長槍外，按住右鍵即可對前方敵機進行有限轉速的輔助追蹤（紅鎖 LOCK 框與右鍵輔助自瞄提示），高速橫衝敵機依然能甩開；再按 3 鍵即可切換龍騎兵護衛／包圍 8×，角色技能直放 F 鍵。',
+        'zh-CN': '除合体长枪外，按住右键即可对前方敌机进行有限转速的辅助追踪（红锁 LOCK 框与右键辅助自瞄提示），高速横冲敌机依然能甩开；再按 3 键即可切换龙骑兵护卫／包围 8×，角色技能直放 F 键。',
+        ja: '狙撃以外の武装では右クリック長押しで前方コーンの有限追従エイムが作動（赤LOCK＆RMB SOFT AIM表示）。高速ダッシュする敵は追従を振り切れ、3キー再押しでドラグーンモード切替、Fキーでロールスキルを発動できます。',
+        ko: '저격 외 무장에서는 우클릭 유지로 전방 원뿔 제한 추적 에임이 작동하며(레드 LOCK 및 RMB SOFT AIM 표시), 고속 대시 적은 추적을 벗어날 수 있습니다. 3키 재입력으로 드라군 모드를 전환하고 F키로 역할 스킬을 발동합니다.',
+        th: 'สำหรับอาวุธที่ไม่ใช่สไนเปอร์ กดคลิกขวาค้างเพื่อช่วยเล็งด้านหน้าแบบจำกัดความเร็ว (ขึ้นกรอบแดง LOCK และป้าย RMB SOFT AIM) ศัตรูที่พุ่งเร็วสามารถหลบพ้นได้ กด 3 ซ้ำสลับโหมดดรากูน และกด F ใช้สกิลประจำสายทันที'
+      }
+    },
+    {
+      id: 'v130-e-toggle-guard',
+      kind: 'single',
+      src: M('v130-e-toggle-guard.webp'),
+      tag: {
+        en: 'TAP E GUARD · [2] TWIN SALVO',
+        'zh-HK': '點按 E 開關舉盾・[2] 雙槍齊射',
+        'zh-TW': '點按 E 開關舉盾・[2] 雙槍齊射',
+        'zh-CN': '点按 E 开关举盾・[2] 双枪齐射',
+        ja: 'Eタップガード・[2]同時斉射',
+        ko: 'E 탭 가드 · [2] 동시 사격',
+        th: 'แตะ E ยกโล่ · [2] ยิงคู่พร้อมกัน'
+      },
+      title: {
+        en: 'Tap E Front Guard While Strafing Freely & Re-Tap [2] Twin Salvo in Wings of Light',
+        'zh-HK': '點按 E 開關舉盾同步自由橫移 · 光之翼型態再按 [2] 切換雙槍齊射',
+        'zh-TW': '點按 E 開關舉盾同步自由橫移 · 光之翼型態再按 [2] 切換雙槍齊射',
+        'zh-CN': '点按 E 开关举盾同步自由横移 · 光之翼形态再按 [2] 切换双枪齐射',
+        ja: 'Eタップ正面ガードでD横移動が自在＆光の翼形態で[2]再押しツイン同時斉射',
+        ko: 'E 탭 정면 가드로 자유로운 횡이동 & 빛의 날개 모드 [2] 동시 사격 전환',
+        th: 'แตะ E กางโล่พร้อมเดินข้างอิสระ และกด [2] ซ้ำสลับโหมดยิงคู่พร้อมกันในโหมดปีกแสง'
+      },
+      caption: {
+        en: 'Tap E once to raise dual front beam shields (180/180) so your index finger stays completely free for D right-strafing—firing or dashing auto-drops the shield instantly—while re-tapping 2 in Wings of Light toggles Rapid Fire ↔ Twin Salvo.',
+        'zh-HK': '點按一下 E 即鎖定展開雙面正面光束盾（180/180），食指可即時返去 D 鍵自由橫移，一開槍或衝刺就會自動收盾；切換光之翼型態後再按 2 鍵即切換雙槍高速連射 ↔ 雙槍齊射。',
+        'zh-TW': '點按一下 E 即展開雙面正面光束盾（180/180），食指可立即回到 D 鍵自由橫移，開火或衝刺便自動收盾；切換光之翼型態後再按 2 鍵即可切換雙槍高速連射 ↔ 雙槍齊射。',
+        'zh-CN': '点按一下 E 即展开双面正面光束盾（180/180），食指可立即回到 D 键自由横移，开火或冲刺便自动收盾；切换光之翼形态后再按 2 键即可切换双枪高速连射 ↔ 双枪齐射。',
+        ja: 'Eを1回押すだけで正面ビームシールド（180/180）を展開したままDキーで自由に横移動でき、射撃やダッシュで即座に自動解除。光の翼形態では2キー再押しで連射↔同時斉射を切り替えられます。',
+        ko: 'E를 한 번 눌러 정면 빔 실드(180/180)를 켠 상태로 D 키 횡이동이 자유롭고 사격·대시 시 즉시 자동 해제됩니다. 빛의 날개 모드에서는 2키 재입력으로 고속 연사 ↔ 동시 사격을 전환합니다.',
+        th: 'แตะ E ครั้งเดียวเพื่อกางโล่ลำแสงด้านหน้า (180/180) ให้นิ้วชี้กด D เดินขวาได้อิสระ และเก็บโล่อัตโนมัติทันทีเมื่อยิงหรือพุ่ง พร้อมกด 2 ซ้ำในโหมดปีกแสงเพื่อสลับยิงรัว ↔ ยิงคู่พร้อมกัน'
+      }
+    }
+  ]),
   '2026-12-22-mobile-retina-sharpness-grounded-skyline': Object.freeze([
     {
       id: 'v129-mobile-retina-compare',

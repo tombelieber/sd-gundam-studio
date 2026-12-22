@@ -426,7 +426,7 @@ export function encodeBinaryCommand(cmd, target = new ArrayBuffer(BINARY_CMD_BYT
     (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
     ((cmd.guard & 3) << 6) | (!!cmd.stow << 8) |
     ((cmd.passiveShield === false ? 1 : 0) << 9) |
-    ((cmd.dragoonMode === 1 ? 1 : 0) << 10) |
+    (((cmd.weapon === 2 ? (cmd.twinSalvoMode ? 1 : 0) : (cmd.dragoonMode === 1 ? 1 : 0))) << 10) |
     ((cmd.castUlt ? 1 : 0) << 11) |
     ((cmd.castSkill ? 1 : 0) << 12) |
     ((cmd.mobilityMode === 1 ? 1 : 0) << 13) |
@@ -472,7 +472,7 @@ export function encodeBinaryCommandEx(cmd, subTickMs = 0, rttMs = null, target =
     (!!cmd.boost << 3) | (!!cmd.dive << 4) | (!!cmd.ping << 5) |
     ((cmd.guard & 3) << 6) | (!!cmd.stow << 8) |
     ((cmd.passiveShield === false ? 1 : 0) << 9) |
-    ((cmd.dragoonMode === 1 ? 1 : 0) << 10) |
+    (((cmd.weapon === 2 ? (cmd.twinSalvoMode ? 1 : 0) : (cmd.dragoonMode === 1 ? 1 : 0))) << 10) |
     ((cmd.castUlt ? 1 : 0) << 11) |
     ((cmd.castSkill ? 1 : 0) << 12) |
     ((cmd.mobilityMode === 1 ? 1 : 0) << 13) |
@@ -538,7 +538,8 @@ export function decodeBinaryCommand(data) {
     guard: (bits >> 6) & 3,
     stow: !!(bits & 256),
     passiveShield: !(bits & 512),
-    dragoonMode: (bits & 1024) ? 1 : 0,
+    dragoonMode: weapon === 2 ? 0 : ((bits & 1024) ? 1 : 0),
+    twinSalvoMode: weapon === 2 && !!(bits & 1024),
     castUlt: !!(bits & 2048),
     castSkill: !!(bits & 4096),
     mobilityMode: (bits & 8192) ? 1 : 0,

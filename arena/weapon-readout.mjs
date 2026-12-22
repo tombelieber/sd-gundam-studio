@@ -66,7 +66,7 @@ export function selection(p, opts, zh) {
   const full = p.guard === 3
   const weapon = weaponMark(id, p.role, code)
   const name = p.stow ? tr('STOWED', '武裝收起') : full ? tr('FULL GUARD', '雙臂防守') : weapon.name
-  const cost = arsenal[id].cost
+  const cost = id === 2 && opts?.twinSalvoMode ? 2 : arsenal[id].cost
   const available = id === 3 ? !p.skill : id === 4 ? p.sp >= 100 : p.ammo >= cost
   const hand = tr(hands[cover][0], hands[cover][1])
   const detail = p.stow ? tr('FIRE TO DRAW', '攻擊拔槍') :
@@ -231,18 +231,18 @@ function shieldCard(g, p, opts, zh) {
   const brace = p.guard > 0
   const passive = (opts?.passiveShield || 0) > 0
   const active = brace || passive
-  const x = -72, y = -126, w = 64, h = 40, slant = 10
+  const x = -72, y = -134, w = 64, h = 40, slant = 10
   const fill = brace ? 'rgba(93,232,255,0.34)' : passive ? 'rgba(93,232,255,0.20)' : 'rgba(8,22,36,0.48)'
   const rim = active ? 'rgba(140,243,255,0.92)' : 'rgba(255,255,255,0.24)'
   skewCard(g, x, y, w, h, slant, fill, rim, active ? 2 : 1.1, active ? blue : null)
-  keyCap(g, x + w / 2, y - 2, brace ? 'E' : 'F', active)
+  keyCap(g, x + w / 2, y - 2, 'E', active)
   glyph(g, 11, x + w / 2, y + 17, 21, active ? white : frost)
-  type(g, brace ? tr('BLOCK', '正面格擋') : tr('SHIELD', '光束盾'), x + w / 2, y + 32, 10, active ? white : frost, 'center', 54)
+  type(g, brace ? tr('BLOCK', '正面格擋') : tr('GUARD', '開關舉盾'), x + w / 2, y + 32, 10, active ? white : frost, 'center', 54)
   const sub = brace
-    ? tr('FRONT BLOCK', '正面防禦中')
+    ? tr('E OFF · G SIDE', 'E 收盾 · G 側盾')
     : passive
-      ? tr('ON · E BLOCK', '開 · E 正面格擋')
-      : tr('OFF · E BLOCK', '關 · E 正面格擋')
+      ? tr('G SIDE ON', 'G 側盾開')
+      : tr('G SIDE OFF', 'G 側盾關')
   type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 84)
 }
 
@@ -253,7 +253,7 @@ function roleSkillCard(g, p, zh, t = 0, reduced = false) {
   const maxCd = cooldowns[p.role] || 10
   const od = Math.max(0, Number(p.overdrive) || 0) > 0
   const ready = cd <= 0
-  const x = -146, y = -126, w = 66, h = 40
+  const x = -146, y = -134, w = 66, h = 40
   const fill = od
     ? 'rgba(24,126,158,0.44)'
     : ready
@@ -266,29 +266,25 @@ function roleSkillCard(g, p, zh, t = 0, reduced = false) {
       ? 'rgba(110,238,255,0.82)'
       : 'rgba(255,255,255,0.2)'
   skewCard(g, x, y, w, h, 10, fill, rim, od || ready ? 1.8 : 1.1, od ? gold : ready ? blue : null)
-  keyCap(g, x + w / 2, y - 2, 'G', ready || od)
+  keyCap(g, x + w / 2, y - 2, 'F', ready || od)
   glyph(g, p.role ? 10 + p.role : 3, x + w / 2, y + 17, 20, od ? gold : ready ? white : frost)
   const label = od ? tr('ACTIVE', '啟動中') : ready ? shortLabel(3, p.role, code) : Math.ceil(cd) + 's'
   type(g, label, x + w / 2, y + 32, 9.5, od ? '#fff2be' : ready ? '#d4f7ff' : frost, 'center', 56, od)
   hairBar(g, x + 6, y + h - 5, w - 12, 2.2, od ? Math.min(1, p.overdrive / 5) : 1 - cd / maxCd, od ? gold : blue, 'rgba(255,255,255,0.14)', od)
 }
 
-function altHintBadge(g, weapon, zh, t = 0, reduced = false) {
+function altHintBadge(g, weapon, zh, t = 0, reduced = false, autoLock = true) {
   if (!g.beginPath) return
-  const map = {
-    5: ['SNIPE · 16×', '狙擊鏡 16×'],
-    6: ['SWARM 8×', '龍騎兵包圍 8×'],
-    1: ['DASH SLASH', '突進重斬'],
-    2: ['TWIN SALVO', '雙槍齊射']
-  }
-  const pair = map[weapon]
-  if (!pair) return
+  if (weapon !== 5 && !autoLock) return
+  const pair = weapon === 5
+    ? ['SNIPE · 16×', '狙擊鏡 16×']
+    : ['SOFT AIM', '按住輔助自瞄']
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const pulse = reduced ? 0.7 : 0.55 + 0.45 * Math.sin(t * 3.8)
-  const w = code !== 'en' ? 140 : 142
+  const w = code !== 'en' ? 148 : 142
   const h = 28
-  const x = -414
+  const x = -418
   const y = -118
   g.save()
   glass(g, x, y, w, h, 14, 'rgba(8,24,42,0.72)', `rgba(95,240,255,${(0.45 + 0.35 * pulse).toFixed(3)})`, false)
@@ -324,9 +320,9 @@ export function weapons(g, p, zh, opts, t = 0) {
   const guarded = p.guard === 3
   const ammo = cost && !guarded
 
-  // Contextual Liquid Glass RMB alt-fire indicator (W5 Scope / W6 Swarm / W1 Dash / W2 Salvo)
+  // Contextual Liquid Glass RMB indicator (W5 16x Scope / all other weapons Hold-RMB Soft Auto-Aim)
   if (!p.stow && !p.guard && !(opts?.scope?.open > 0.35)) {
-    altHintBadge(g, pick.selected, zh, t, !!opts?.reduced)
+    altHintBadge(g, pick.selected, zh, t, !!opts?.reduced, opts?.autoLock !== false)
   }
 
   // Big floating Marvel Rivals / Overwatch ammo readout above the weapon cards

@@ -59,7 +59,7 @@ export function stepShield(p, now, dt) {
 // never turn a click into an unintended attack when the meter runs out.
 export function posture(state, p, input, g) {
   if (typeof input.passiveShield === 'boolean') p.passiveShield = input.passiveShield
-  if (input.dragoonMode === 0 || input.dragoonMode === 1) p.dragoonMode = input.dragoonMode
+  if (input.weapon !== 2 && (input.dragoonMode === 0 || input.dragoonMode === 1)) p.dragoonMode = input.dragoonMode
   if (input.mobilityMode === 0 || input.mobilityMode === 1) p.mobilityMode = input.mobilityMode
   const now = state.time
   const shieldReady = (p.shieldCooldownUntil ?? 0) <= now && (p.shieldHp ?? maxShieldForRole(p.role)) > 0

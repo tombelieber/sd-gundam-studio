@@ -18,7 +18,7 @@ function duel(role = 0) {
   return { s, p, q, inputs }
 }
 
-test('hold-lock prioritizes a visible enemy without snapping camera yaw, persists through a pass, and drops behind cover', () => {
+test('hold-lock prioritizes a visible enemy in the forward cone without snapping camera yaw, breaks behind pilot and behind cover', () => {
   const { s, p, q, inputs } = duel()
   Object.assign(s.players[1], { x: 0, y: 0, z: 2 })
   assert.equal(pickTarget(s, p, aim), q.id)
@@ -26,10 +26,16 @@ test('hold-lock prioritizes a visible enemy without snapping camera yaw, persist
   step(s, inputs, 6 / 30)
   assert.equal(p.target, q.id)
   assert.equal(s.players[1].hp, s.players[1].maxHp)
-  q.z = 16
+  // Lateral strafe inside the forward hold cone preserves lock without snapping server yaw.
+  q.x = 5
   step(s, inputs)
   assert.equal(p.target, q.id)
-  assert.equal(p.yaw, 0, 'v1.20 removes softFace camera snap')
+  assert.equal(p.yaw, 0, 'server p.yaw never snaps during soft auto-lock')
+  // Flying behind the pilot breaks forward-cone lock cleanly (no 360° aimbot).
+  q.z = 16
+  step(s, inputs)
+  assert.equal(p.target, -1)
+  // Re-acquiring in front then moving behind solid cover also drops lock.
   Object.assign(p, { x: -18, z: 26 })
   Object.assign(q, { x: -18, z: 3 })
   step(s, inputs, .5)

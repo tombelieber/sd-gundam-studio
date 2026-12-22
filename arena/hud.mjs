@@ -9,7 +9,7 @@ import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,drawWeaponModeBadge,collectOverheadEmotes,drawOverheadEmotes} from './hud-tactical.mjs'
 import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
@@ -309,8 +309,12 @@ export function hud(canvas,mapZoom=createMapZoom()){
       }
     }
     sights.draw(g,state,me,camera,events,dt,t,code,opts)
-    const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
-    if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,code)
+    let hasOverheadEmote=false
+    for(let i=0;i<state.players.length;i++){if(state.players[i]?.emote){hasOverheadEmote=true;break}}
+    if(hasOverheadEmote){
+      const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
+      if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,code)
+    }
     if(!touch)layout=null
     else if(!layout||layout.cockpit!==opts.cockpit||(!layout.keys&&me.hp)){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
@@ -466,9 +470,19 @@ export function hud(canvas,mapZoom=createMapZoom()){
       const shY=stacked?Math.max(safe+54,compactY+86):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*scale)
       if(me.maxShieldHp>0)drawShieldStatusPill(g,shX,shY,shW,me,opts,code,state.time??t,!!opts.reduced)
       if(curWeapon===6){
-        const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):w-pad-safeRight-100*scale
-        const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-154*scale)
+        const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):Math.round(w-pad-safeRight-122*scale)
+        const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-172*scale)
         drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked)
+      }else if(curWeapon===2&&!touch){
+        const salvoOn=Boolean(opts.twinSalvoMode)
+        const dmX=Math.round(w-pad-safeRight-122*scale)
+        const dmY=Math.round(h-pad-safeBottom-172*scale)
+        const label=salvoOn?translate('TWIN SALVO','雙槍齊射',code):translate('RAPID FIRE','高速連射',code)
+        drawWeaponModeBadge(g,dmX,dmY,'2',label,salvoOn,true,false)
+      }else if(curWeapon===1&&!touch){
+        const dmX=Math.round(w-pad-safeRight-144*scale)
+        const dmY=Math.round(h-pad-safeBottom-172*scale)
+        drawWeaponModeBadge(g,dmX,dmY,'SHIFT+LMB',translate('DASH SLASH','突進重斬',code),false,true,false)
       }
     }
     if(ultCastAt>=0&&t-ultCastAt<1.25&&!cruising)drawUltBanner(g,w,h,t-ultCastAt,code,opts.reduced)

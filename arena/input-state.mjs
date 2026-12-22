@@ -7,8 +7,8 @@ export const banks = [[8, 5, 6], [1, 2, 7]]
 const keys = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'comm',
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
-  ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyG: 'skill', KeyB: 'lens',
-  KeyE: 'guard', KeyF: 'shield', KeyL: 'autoLock', KeyU: 'cover', KeyX: 'stow', KeyZ: 'console',
+  ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyF: 'skill', KeyB: 'lens',
+  KeyE: 'guard', KeyG: 'shield', KeyL: 'autoLock', KeyU: 'cover', KeyX: 'stow', KeyZ: 'console',
   Enter: 'chat', NumpadEnter: 'chat'
 }
 for (let n = 1; n <= 6; n++) keys['Digit' + n] = keys['Numpad' + n] = n
@@ -40,6 +40,14 @@ function trigger() {
       if (pending.length >= 4) pending.splice(0, 2)
       pending.push(!before)
     },
+    cancel(source) {
+      held.delete(source)
+      if (!held.size) {
+        pending.length = 0
+        active = false
+        age = Infinity
+      }
+    },
     read(dt) {
       age += dt
       if (pending.length && age >= .034) {
@@ -51,10 +59,10 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onAutoLock, onDragoon, onBank, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onAutoLock, onDragoon, onTwinMode, onGuard, onBank, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set(), comms = new Set()
   const selected = [5, 2]
-  let bank = 0, lastBank = 0, last = 5, cover = 3, stow = false, shieldOn = true, dragoonMode = 0, aimAssist = false, autoLock = true, chatOpen = false, scoreInteractive = false
+  let bank = 0, lastBank = 0, last = 5, cover = 3, stow = false, shieldOn = true, dragoonMode = 0, twinSalvoMode = 0, guardOn = false, aimAssist = false, autoLock = true, chatOpen = false, scoreInteractive = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
   let touchX = 0, touchZ = 0, dash = null
@@ -67,10 +75,19 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     pressed.clear()
     taps.clear()
     locks.clear()
+    guardOn = false
     touchX = touchZ = 0
     dash = null
     ping = false
     triggers = {jump: trigger(), boost: trigger(), dive: trigger(), fire: trigger(), ping: trigger(), guard: trigger(), ult: trigger(), skill: trigger()}
+  }
+  function cancelGuard(emitNow = false) {
+    if (!guardOn) return false
+    guardOn = false
+    triggers.guard.cancel('guard-toggle')
+    onGuard?.(false)
+    if (emitNow) emit()
+    return true
   }
   function reset() {
     clearHeld()
@@ -78,6 +95,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     padX = chord = stow = chatOpen = scoreInteractive = aimAssist = false
     shieldOn = true
     dragoonMode = 0
+    twinSalvoMode = 0
   }
   reset()
 
@@ -109,7 +127,15 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       if (name === 'score' && before !== !!held.size) onScore?.(!!held.size)
       if (name === 'comm' && before !== !!held.size) onComm?.(!!held.size)
       if (name !== 'lock' || before === !!held.size) return
+    } else if (name === 'guard' && source === 'KeyE') {
+      if (!down) return
+      guardOn = !guardOn
+      if (guardOn) stow = false
+      triggers.guard.set('guard-toggle', guardOn)
+      onGuard?.(guardOn)
     } else if (triggers[name]) {
+      if (down && name === 'fire' && guardOn && cover === 3) cancelGuard(false)
+      if (down && (name === 'boost' || name === 'ult' || name === 'skill') && guardOn) cancelGuard(false)
       if (down && (name === 'guard' || name === 'fire' || name === 'ult' || name === 'skill')) stow = false
       const before = triggers[name].held
       triggers[name].set(source, down)
@@ -121,8 +147,24 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     } else if (down) {
       const oldWeapon = selected[bank], oldStow = stow, oldBank = bank
       if (Number.isInteger(name)) {
-        if (name >= 1 && name <= 3) select(banks[bank][name - 1])
-        else if (name >= 4 && name <= 6) {
+        if (name >= 1 && name <= 3) {
+          const nextWeapon = banks[bank][name - 1]
+          if (nextWeapon === oldWeapon && !oldStow) {
+            if (nextWeapon === 6) {
+              dragoonMode = dragoonMode ? 0 : 1
+              onDragoon?.(dragoonMode)
+              if (immediate) emit(eventAt)
+              return
+            }
+            if (nextWeapon === 2) {
+              twinSalvoMode = twinSalvoMode ? 0 : 1
+              onTwinMode?.(twinSalvoMode)
+              if (immediate) emit(eventAt)
+              return
+            }
+          }
+          select(nextWeapon)
+        } else if (name >= 4 && name <= 6) {
           const other = (bank + 1) % banks.length
           select(banks[other][name - 4], other)
         }
@@ -136,26 +178,35 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       if (name === 'shield') {
         shieldOn = !shieldOn
         onShield?.(shieldOn ? cover : 0)
-        emit(eventAt)
+        if (immediate) emit(eventAt)
         return
       }
       if (name === 'autoLock') {
         autoLock = !autoLock
         onAutoLock?.(autoLock)
-        emit(eventAt)
+        if (immediate) emit(eventAt)
         return
       }
       if (name === 'dragoon') {
         dragoonMode = dragoonMode ? 0 : 1
         onDragoon?.(dragoonMode)
-        emit(eventAt)
+        if (immediate) emit(eventAt)
+        return
+      }
+      if (name === 'twinMode') {
+        twinSalvoMode = twinSalvoMode ? 0 : 1
+        onTwinMode?.(twinSalvoMode)
+        if (immediate) emit(eventAt)
         return
       }
       if (name === 'cover') {
         cover = cover % 3 + 1
         onCover?.(cover)
       }
-      if (name === 'stow' && !triggers.guard.held && !triggers.fire.held) stow = !stow
+      if (name === 'stow') {
+        if (guardOn) cancelGuard(false)
+        if (!triggers.guard.held && !triggers.fire.held) stow = !stow
+      }
       if (name === 'lens') return onLens?.()
       if (name === 'cycle') return onCycle?.()
       if (name === 'console') return onConsole?.()
@@ -188,6 +239,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     for (const code of pressed) {
       if (directions[code] || keys[code]) updateKey(code, false)
     }
+    cancelGuard(false)
     taps.clear()
     emit()
   }
@@ -227,6 +279,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       if (down) {
         pressed.add(code)
         if (now - (taps.get(code) ?? -Infinity) < 245) {
+          if (guardOn) cancelGuard(false)
           dash = {key: code, axis: directions[code]}
           triggers.boost.set(code, true)
           taps.delete(code)
@@ -296,7 +349,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     return {
       ping: live ? ping : triggers.ping.read(dt), mx: clamp(mx), mz: clamp(mz), yaw, pitch, weapon: selected[bank],
       boost, lock: !!locks.size, fire, guard, stow: stow && !guard && !fire,
-      passiveShield: shieldOn, dragoonMode,
+      passiveShield: shieldOn, dragoonMode, twinSalvoMode: !!twinSalvoMode,
       castUlt, castSkill, mobilityMode: bank, aimAssist, autoLock,
       jump: live ? triggers.jump.held : triggers.jump.read(dt),
       dive: live ? triggers.dive.held : triggers.dive.read(dt)
@@ -322,7 +375,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     return command
   }
   return {
-    reset, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, nudge, align, cycleWeapon, move,
+    reset, cancelGuard, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, nudge, align, cycleWeapon, move,
     get weapon() { return selected[bank] },
     set weapon(v) { select(Number.isInteger(v) && v >= 1 && v <= 10 ? v : 5) },
     get bank() { return bank },
@@ -332,6 +385,9 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     get passiveShieldEnabled() { return shieldOn },
     get dragoonMode() { return dragoonMode },
     set dragoonMode(v) { dragoonMode = v ? 1 : 0 },
+    get twinSalvoMode() { return twinSalvoMode },
+    set twinSalvoMode(v) { twinSalvoMode = v ? 1 : 0 },
+    get guardActive() { return triggers.guard.held },
     get aimAssist() { return aimAssist },
     set aimAssist(v) { aimAssist = !!v },
     get autoLock() { return autoLock },

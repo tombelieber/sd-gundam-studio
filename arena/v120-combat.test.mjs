@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { arsenal } from './arsenal.mjs'
 import { createMatch, join, step } from './sim.mjs'
+import { SOFT_AIM_MAX_YAW_RATE, computeSoftAutoAimStep } from './sim-aim.mjs'
 import {
   HEAVY_SLASH_COOLDOWN,
   HEAVY_SLASH_DAMAGE,
@@ -186,28 +187,37 @@ test('v1.20 3+3 weapon specs: w8 cannon 165 + 1.5x shield break, w5 hip-fire pro
   h.tick(12)
   assert.equal(h.q.hp, h.q.maxHp - 96)
 
-  // w6 RMB launches Swarm 8x directly without changing dragoonMode.
+  // w6 Swarm 8x launches on LMB when dragoonMode === 1 (toggled via re-tapping 3); RMB alone never auto-fires.
   const sw = openAirPvp()
-  sw.inputs[0] = { weapon: 6, lock: true, dragoonMode: 0 }
-  sw.tick(1)
+  sw.inputs[0] = { weapon: 6, lock: true, dragoonMode: 1, fire: false }
+  sw.tick(10)
+  assert.equal(getDragoonPods(sw.s).length, 0, 'holding RMB alone must NOT auto-fire DRAGOONs')
+  sw.inputs[0] = { weapon: 6, lock: false, dragoonMode: 1, fire: true }
+  sw.tick(8)
   assert.equal(getDragoonPods(sw.s).length, 8)
   assert.ok(getDragoonPods(sw.s).every(pod => pod.mode === 1))
   assert.ok(sw.events('dragoon').some(e => e.combo === 1))
 
-  // w1 RMB Dash Heavy Slash lunges up to 12u, deals 95 dmg, guard pierce + 1.5x shield break, 1.1s CD.
+  // w1 Dash/Boost + LMB Heavy Slash lunges up to 12u, deals 95 dmg, guard pierce + 1.5x shield break, 1.1s CD.
   const hs = openAirPvp(0, 1)
   hs.q.z = hs.p.z - 10
   hs.inputs[1] = { guard: 3 }
   hs.tick(20) // past Just Guard window
-  hs.inputs[0] = { weapon: 1, lock: true }
+  hs.inputs[0] = { weapon: 1, lock: true, fire: false }
+  hs.tick(2)
+  assert.equal(hs.events('slash').length, 0, 'holding RMB alone must NOT auto-slash')
+  hs.inputs[0] = { weapon: 1, boost: true, fire: true }
   hs.tick(1)
   assert.equal(hs.events('slash')[0].combo, 4)
   assert.equal(hs.q.hp, hs.q.maxHp - 95, 'Heavy Slash pierces Active Guard')
   assert.equal(hs.q.shieldHp, 260 - 95 * 1.5)
 
-  // w2 RMB Twin Salvo fires 2 parallel projectiles (cost 2, 62 total dmg).
+  // w2 Twin Salvo mode (re-tap 2) + LMB fires 2 parallel projectiles (cost 2, 62 total dmg); RMB alone never auto-fires.
   const ts = openAirPvp()
-  ts.inputs[0] = { weapon: 2, lock: true }
+  ts.inputs[0] = { weapon: 2, lock: true, twinSalvoMode: true, fire: false }
+  ts.tick(2)
+  assert.equal(getProjectiles(ts.s).length, 0, 'holding RMB alone must NOT auto-fire Twin Salvo')
+  ts.inputs[0] = { weapon: 2, twinSalvoMode: true, fire: true }
   ts.tick(1)
   assert.equal(ts.p.ammo, 10)
   assert.equal(getProjectiles(ts.s).length, 2)
@@ -298,63 +308,116 @@ test('v1.20 instant G Role Skills without overwriting weapon: Duelist SEED Overd
   assert.ok(Math.abs(sup.p.shieldHp - 105) < 1, `expected +50% shield restore (~105), got ${sup.p.shieldHp}`)
 })
 
-test('v1.26 SDGO assistive auto-lock: bit 15 codec, forward cone, straight Red-Lock convergence & manual scope', () => {
+test('v1.30 Hold-RMB bounded soft auto-aim: bit 10/15 codecs, slew lag vs fast dashers, zero lead/aimbot, manual scope', () => {
   const cmd = {
     seq: 99, mx: 0, mz: 0, yaw: 0, pitch: 0, weapon: 2,
-    fire: false, lock: false, jump: false, boost: false, dive: false, ping: false,
-    guard: 0, stow: false, passiveShield: true, dragoonMode: 0,
+    fire: false, lock: true, jump: false, boost: false, dive: false, ping: false,
+    guard: 0, stow: false, passiveShield: true, dragoonMode: 0, twinSalvoMode: true,
     castUlt: false, castSkill: false, mobilityMode: 0, aimAssist: false, autoLock: true
   }
   const b = buttons(cmd)
+  assert.equal(b & 1024, 1024, 'bit 10 carries twinSalvoMode when weapon === 2')
   assert.equal(b & 32768, 32768)
-  assert.equal(parseCommand([99, 0, 0, 0, 0, b, 2]).autoLock, true)
+  const parsedW2 = parseCommand([99, 0, 0, 0, 0, b, 2])
+  assert.equal(parsedW2.autoLock, true)
+  assert.equal(parsedW2.twinSalvoMode, true)
+  assert.equal(parsedW2.dragoonMode, 0)
   assert.equal(parseCommand([99, 0, 0, 0, 0, b & ~32768, 2]).autoLock, false)
-  assert.equal(decodeBinaryCommand(encodeBinaryCommand(cmd)).autoLock, true)
-  assert.equal(decodeBinaryCommand(encodeBinaryCommandEx(cmd, 1.5, 30)).autoLock, true)
+  const dec16 = decodeBinaryCommand(encodeBinaryCommand(cmd))
+  assert.equal(dec16.autoLock, true)
+  assert.equal(dec16.twinSalvoMode, true)
+  assert.equal(dec16.dragoonMode, 0)
+  const dec20 = decodeBinaryCommand(encodeBinaryCommandEx(cmd, 1.5, 30))
+  assert.equal(dec20.autoLock, true)
+  assert.equal(dec20.twinSalvoMode, true)
 
-  // Passive forward-cone acquisition (~10° off-axis, 30u away) without holding RMB.
+  // Releasing RMB (lock: false) stays 100% manual even when autoLock is enabled.
+  const idle = openAirPvp()
+  idle.inputs[0] = { weapon: 2, autoLock: true, lock: false }
+  idle.tick(1)
+  assert.equal(idle.p.target, -1, 'without holding RMB, target must stay unlocked (-1)')
+
+  // Holding RMB acquires forward-cone paused enemy (~2.5° off-axis inside 3.5° shoulder parallax) without snapping server yaw.
   const d = openAirPvp()
-  d.q.x = d.p.x + Math.sin(0.17) * 30
-  d.q.z = d.p.z - Math.cos(0.17) * 30
-  d.inputs[0] = { weapon: 2, autoLock: true, fire: true, lock: false }
+  d.q.x = d.p.x + Math.sin(0.04) * 30
+  d.q.z = d.p.z - Math.cos(0.04) * 30
+  d.inputs[0] = { weapon: 2, autoLock: true, lock: true, fire: true }
   d.tick(1)
   assert.equal(d.p.target, d.q.id)
   assert.equal(d.p.lockState, 'red')
-  assert.equal(d.p.yaw, 0, 'server p.yaw never snaps during assistive auto-lock')
+  assert.equal(d.p.yaw, 0, 'server p.yaw never snaps during Hold-RMB soft auto-aim')
   const proj = getProjectiles(d.s)[0]
-  assert.ok(proj, 'expected straight-line converged projectile')
+  assert.ok(proj, 'expected straight-line projectile')
   assert.equal(proj.tracking, false, 'beam must remain 100% straight')
   assert.equal(proj.aimAssist, true)
   d.tick(14)
-  assert.ok(d.q.hp < d.q.maxHp, 'converged straight beam must hit target')
+  assert.ok(d.q.hp < d.q.maxHp, 'paused enemy inside crosshair must be hit')
+
+  // Fast lateral-dashing enemy (vx = 28 u/s at 25u -> omega = 1.12 rad/s) gets ZERO bullet convergence!
+  const fast = openAirPvp()
+  fast.q.x = fast.p.x + Math.sin(0.04) * 25
+  fast.q.z = fast.p.z - Math.cos(0.04) * 25
+  fast.q.vx = 28
+  fast.inputs[0] = { weapon: 2, autoLock: true, lock: true, fire: true }
+  fast.tick(1)
+  assert.equal(fast.p.target, fast.q.id)
+  const fastProj = getProjectiles(fast.s)[0]
+  assert.equal(fastProj.aimAssist, false, 'fast lateral mover must get ZERO projectile convergence')
+  assert.ok(Math.abs(fastProj.vx) < 0.01, 'shot fires straight along raw crosshair, never bending onto fast dasher')
+
+  // computeSoftAutoAimStep: converges smoothly on paused target, visibly lags behind fast lateral dasher, yields to mouse!
+  const me = { x: 0, y: 10, z: 0 }
+  const pausedTarget = { x: Math.sin(0.22) * 25, y: 10, z: -Math.cos(0.22) * 25, vx: 0, vy: 0, vz: 0 }
+  let yaw = 0, pitch = 0
+  for (let i = 0; i < 30; i++) {
+    const s = computeSoftAutoAimStep({ me, target: pausedTarget, yaw, pitch, dt: 1 / 60 })
+    if (!s) break
+    assert.ok(Math.abs(s.dyaw) <= SOFT_AIM_MAX_YAW_RATE / 60 + 1e-6)
+    yaw += s.dyaw
+    pitch += s.dpitch
+  }
+  assert.ok(Math.abs(yaw - 0.22) < 0.025, `paused target should converge smoothly (got yaw=${yaw})`)
+
+  const dashingTarget = { x: Math.sin(0.22) * 25, y: 10, z: -Math.cos(0.22) * 25, vx: 28, vy: 0, vz: 0 }
+  const fastStep = computeSoftAutoAimStep({ me, target: dashingTarget, yaw: 0, pitch: 0, dt: 1 / 60 })
+  assert.ok(fastStep && fastStep.omega > 1.0)
+  assert.ok(fastStep.speedFactor < 0.30, `fast dasher speedFactor must drop < 0.30 (got ${fastStep.speedFactor})`)
+  assert.ok(Math.abs(fastStep.dyaw / (1 / 60)) < 0.45, 'tracking rate must visibly lag behind fast lateral angular speed')
+
+  // Opposing player mouse flick immediately cancels auto-aim nudge.
+  const opposed = computeSoftAutoAimStep({
+    me, target: pausedTarget, yaw: 0, pitch: 0, dt: 1 / 60,
+    lastUserLook: { at: 950, dx: -5, dy: 0 }, nowMs: 1000
+  })
+  assert.equal(opposed, null, 'opposing mouse movement must override Hold-RMB tracking immediately')
 
   // Yellow-Lock beyond effective weapon range applies ZERO convergence.
   const y = openAirPvp()
-  y.q.x = y.p.x + Math.sin(0.17) * 86
-  y.q.z = y.p.z - Math.cos(0.17) * 86
-  y.inputs[0] = { weapon: 2, autoLock: true, fire: true, lock: false }
+  y.q.x = y.p.x + Math.sin(0.04) * 86
+  y.q.z = y.p.z - Math.cos(0.04) * 86
+  y.inputs[0] = { weapon: 2, autoLock: true, lock: true, fire: true }
   y.tick(1)
   assert.equal(y.p.target, y.q.id)
   assert.equal(y.p.lockState, 'yellow')
   assert.equal(getProjectiles(y.s)[0].aimAssist, false)
   assert.ok(Math.abs(getProjectiles(y.s)[0].vx) < 0.1, 'yellow-lock must not converge')
 
-  // Outside forward cone (>19°), autoLock=false, Step-Cut evade, and scoped w5 stay unlocked.
+  // Outside forward cone (>26°), autoLock=false, Step-Cut evade, and scoped w5 stay unlocked.
   const off = openAirPvp()
-  off.q.x = off.p.x + Math.sin(0.45) * 30
-  off.q.z = off.p.z - Math.cos(0.45) * 30
-  off.inputs[0] = { weapon: 2, autoLock: true }
+  off.q.x = off.p.x + Math.sin(0.55) * 30
+  off.q.z = off.p.z - Math.cos(0.55) * 30
+  off.inputs[0] = { weapon: 2, autoLock: true, lock: true }
   off.tick(1)
   assert.equal(off.p.target, -1)
 
   const disabled = openAirPvp()
-  disabled.inputs[0] = { weapon: 2, autoLock: false }
+  disabled.inputs[0] = { weapon: 2, autoLock: false, lock: true }
   disabled.tick(1)
   assert.equal(disabled.p.target, -1)
 
   const ev = openAirPvp()
   ev.q.evadeUntil = ev.s.time + 0.2
-  ev.inputs[0] = { weapon: 2, autoLock: true }
+  ev.inputs[0] = { weapon: 2, autoLock: true, lock: true }
   ev.tick(1)
   assert.equal(ev.p.target, -1)
 

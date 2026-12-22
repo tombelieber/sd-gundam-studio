@@ -178,15 +178,28 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.29 is the sole featured LATEST release and v1.28/v1.27/v1.26/v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-22-mobile-retina-sharpness-grounded-skyline')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.29')
-  assert.equal(RELEASE_NOTES[0].category, 'performance')
+test('v1.30 is the sole featured LATEST release and v1.29/v1.28/v1.27/v1.26/v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-22-rmb-soft-auto-aim-controls')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.30')
+  assert.equal(RELEASE_NOTES[0].category, 'combat')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV129 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV130 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV130, /Hold[- ]RMB|Right Click/i)
+  assert.match(enV130, /Soft Auto-Aim|soft tracking/i)
+  assert.match(enV130, /Tap E|toggle.*guard/i)
+  assert.match(enV130, /Role Skill.*F|on F/i)
+  assert.equal(RELEASE_MEDIA['2026-12-22-rmb-soft-auto-aim-controls'].length, 2)
+
+  const v129 = RELEASE_NOTES.find(r => r.id === '2026-12-22-mobile-retina-sharpness-grounded-skyline')
+  assert.ok(v129)
+  assert.equal(v129.version, 'v1.29')
+  assert.equal(v129.featured, false)
+  assert.notEqual(v129.badge.en, 'LATEST')
+
+  const enV129 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-22-mobile-retina-sharpness-grounded-skyline')).join(' ')
   assert.match(enV129, /1\.65×/i)
   assert.match(enV129, /30 FPS|Low Power Mode/i)
   assert.match(enV129, /Kowloon/i)

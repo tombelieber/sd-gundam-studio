@@ -209,7 +209,7 @@ function twinSalvo(state, p, g, spec, input) {
   const origin = center(p)
   const cp = Math.cos(p.pitch || 0)
   const yaw = p.yaw || 0
-  const lockedQ = p.target >= 0 && p.lockState === 'red' && (input?.autoLock || input?.lock) ? state.players[p.target] : null
+  const lockedQ = p.target >= 0 && p.lockState === 'red' && input?.lock && input?.autoLock !== false ? state.players[p.target] : null
   const converged = lockedQ && !lockedQ.vacant && lockedQ.hp > 0 && lockedQ.team !== p.team
     ? aimConvergeDir(state, p, lockedQ, PROJECTILE_SPEEDS[2] ?? 200)
     : null
@@ -472,7 +472,7 @@ export function prepareWeapon(state, p, input, dt, strikes, impacts = []) {
     s.charge = 0
   }
   const notStaggered = (p.staggerUntil ?? 0) <= state.time || (p.ultWindup ?? 0) > 0
-  const weaponCost = arsenal[p.weapon].cost
+  const weaponCost = p.weapon === 2 && input.twinSalvoMode ? TWIN_SALVO_COST : arsenal[p.weapon].cost
   const ammoReady = weaponCost === 0 || (!p.weaponOverheated && p.ammo >= weaponCost)
   g.ready = wantsFire && notStaggered && g.cooldown <= 1e-8 && ammoReady &&
     (p.weapon !== 3 || !p.skill) && (p.weapon !== 4 || (p.sp >= 100 && !g.ultActive))
@@ -498,14 +498,12 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
   const scoping = isSniperActive(p, input)
   s.scoping = scoping
   if (scoping) s.lastScopedAt = state.time
-  // SDGO-style assistive forward-cone auto-lock (default ON via input.autoLock, toggleable with L).
-  // Explicit RMB still handles w5 scope / w6 Swarm / non-scope pickTarget; ZERO 360° camera snap.
+  // Hold-RMB assistive forward-cone soft auto-lock (all non-sniper weapons when autoLock !== false).
+  // Releasing RMB or scoping Linked Rifle (w5) immediately returns to 100% manual aim; ZERO 360° snap.
   const prevTarget = p.target
   if (scoping || p.stow) {
     p.target = -1
-  } else if (input.lock) {
-    p.target = pickTarget(state, p, input)
-  } else if (input.autoLock) {
+  } else if (input.lock && input.autoLock !== false) {
     p.target = pickAutoLockTarget(state, p, input)
   } else {
     p.target = -1
@@ -558,37 +556,6 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
 
   const weapon = p.weapon, spec = arsenal[weapon]
   const rateMult = (p.overdrive ?? 0) > 0 ? OVERDRIVE_RATE_MULT : 1
-  const notStaggered = (p.staggerUntil ?? 0) <= state.time || (p.ultWindup ?? 0) > 0
-
-  // Dual RMB / ALT secondary weapon modes (w1 Dash Heavy Slash, w2 Twin Salvo, w6 Swarm 8x).
-  if (input.lock && !p.stow && !p.guard && notStaggered && !g.pending) {
-    if (weapon === 1 && g.heavySlashCd <= 1e-8 && g.cooldown <= 1e-8) {
-      p.invuln = 0
-      touchCombat(p, state.time)
-      saber(state, p, g, strikes, spec, 4, impacts, lagCtx)
-      return
-    }
-    if (weapon === 2 && !p.weaponOverheated && p.ammo >= TWIN_SALVO_COST && g.cooldown <= 1e-8) {
-      p.invuln = 0
-      twinSalvo(state, p, g, spec, input)
-      return
-    }
-    if (weapon === 6 && !p.weaponOverheated && p.ammo >= spec.cost && g.cooldown <= 1e-8) {
-      if (salvo(state, p, g, spec, lagCtx, true)) {
-        p.invuln = 0
-        g.cooldown = spec.recovery / rateMult
-        p.ammo = Math.max(0, p.ammo - spec.cost)
-        if (p.ammo <= 0) {
-          g.weaponOverheatUntil = state.time + WEAPON_OVERHEAT_DURATION
-          p.weaponOverheat = WEAPON_OVERHEAT_DURATION
-          p.weaponOverheated = true
-          emit(state, 'overheat', p, null, center(p), { weapon: 6, combo: 1 })
-        }
-        touchCombat(p, state.time)
-        return
-      }
-    }
-  }
 
   // Quick-scope grace (120ms): if the pilot just released RMB on the same/previous
   // frame as clicking LMB, keep the instant 0ms scoped discharge instead of falling
@@ -600,6 +567,21 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
     // Legacy weapon: 4 triggers the same 0.40s super-armor windup + 3-wave HiMAT Full Burst.
     if (weapon === 4) {
       startUlt(state, p, g)
+      return
+    }
+    // Dual Blades (w1): Dash / Boost + LMB executes Dash Heavy Slash gap-closer (95 dmg, guard pierce).
+    if (weapon === 1 && (p.dashing || input.boost) && g.heavySlashCd <= 1e-8) {
+      p.invuln = 0
+      g.fireBuffer = 0
+      touchCombat(p, state.time)
+      saber(state, p, g, strikes, spec, 4, impacts, lagCtx)
+      return
+    }
+    // Twin Rifles (w2): re-tap 2 toggles Twin Salvo mode; LMB fires 2 parallel beams (cost 2, 62 dmg).
+    if (weapon === 2 && input.twinSalvoMode) {
+      p.invuln = 0
+      g.fireBuffer = 0
+      twinSalvo(state, p, g, spec, input)
       return
     }
     // Scoped Weapon 5 fires instant hitscan on LMB pull (already charged in optic).
@@ -629,7 +611,7 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
     case 1: saber(state, p, g, strikes, spec, combo, impacts, lagCtx); break
     case 3: skill(state, p); break
     case 6: salvo(state, p, g, spec, lagCtx, false); break
-    default: guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx, !!input.aimAssist, Boolean(input.autoLock || input.lock))
+    default: guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx, !!input.aimAssist, Boolean(input.lock && input.autoLock !== false))
   }
 }
 
