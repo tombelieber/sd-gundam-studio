@@ -325,7 +325,7 @@ export class BattleRoom extends DurableObject {
         return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
       }
       this.prune()
-      const pilot = readEntry(request)
+      const pilot = readEntry(request, this.env)
       if (!pilot || this.revoked.has(pilot.session)) return new Response(null, {status: 401})
       const name = url.pathname.slice('/battle/'.length)
       const flight = isFlight(name)

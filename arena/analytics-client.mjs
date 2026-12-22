@@ -292,7 +292,7 @@ export function createAnalyticsClient({
   fetchFn = globalThis.fetch?.bind(globalThis),
   enabled = () => {
     try {
-      return location.hostname === 'sd-gundam-studio.tomtang3.ai' || readQa()
+      return location.hostname === 'sd-gundam-studio.tomtang3.ai' || location.hostname.endsWith('.workers.dev') || readQa()
     } catch {
       return false
     }

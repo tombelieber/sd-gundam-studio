@@ -14,18 +14,44 @@ export class HttpError extends Error {
   }
 }
 
+const PROD_ORIGIN='https://sd-gundam-studio.tomtang3.ai'
+const LOCAL_HOST=/^(?:localhost|127\.0\.0\.1)$/
+
+export function previewOrigin(env=null) {
+  const raw=typeof env?.PREVIEW_ORIGIN==='string'?env.PREVIEW_ORIGIN.trim().replace(/\/+$/,''):''
+  if(!raw||!raw.startsWith('https://'))return ''
+  try{
+    const parsed=new URL(raw)
+    return parsed.protocol==='https:'&&parsed.origin===raw?parsed.origin:''
+  }catch{
+    return ''
+  }
+}
+
+export function isPreviewSiteOrigin(url,env=null) {
+  const preview=previewOrigin(env)
+  return Boolean(preview&&url?.origin===preview)
+}
+
+export function isAllowedSiteOrigin(url,env=null) {
+  if(!url)return false
+  const local=url.protocol==='http:'&&LOCAL_HOST.test(url.hostname)
+  if(local||url.origin===PROD_ORIGIN)return true
+  return isPreviewSiteOrigin(url,env)
+}
+
 // A passkey belongs to this exact game host. Never derive an RP ID from
 // a redirect, a forwarded header, another workers.dev route or an IP.
-export function checkSite(request,method) {
+export function checkSite(request,method,env=null) {
   const url=new URL(request.url)
-  const local=url.protocol==='http:' && url.hostname==='localhost'
-  if(!local && url.origin!=='https://sd-gundam-studio.tomtang3.ai')throw new HttpError(403)
+  const local=url.protocol==='http:'&&LOCAL_HOST.test(url.hostname)
+  if(!isAllowedSiteOrigin(url,env))throw new HttpError(403)
   if(request.method!==method)throw new HttpError(405)
   const site=request.headers.get('Sec-Fetch-Site')
   const origin=request.headers.get('Origin')
   if(site!==null && site!=='same-origin' && !(method==='GET' && site==='none'))throw new HttpError(403)
   if((method==='POST'||origin!==null) && origin!==url.origin)throw new HttpError(403)
-  return {url,local,cookie:local?'Pilot-local':'__Host-Pilot'}
+  return {url,local,preview:isPreviewSiteOrigin(url,env),cookie:local?'Pilot-local':'__Host-Pilot'}
 }
 
 export function sessionCookie(site,value) {

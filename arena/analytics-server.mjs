@@ -1,4 +1,4 @@
-import {checkSite, HttpError, readBody, readGuestToken, readToken} from './auth-scope.mjs'
+import {checkSite, HttpError, isPreviewSiteOrigin, readBody, readGuestToken, readToken} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
 import {callDoWithRetry, DO_RETRY_DELAYS_MS} from './do-retry.mjs'
 import {createRateWindow} from './rate-window.mjs'
@@ -349,7 +349,7 @@ function recordPlayStatsWithRetry(env, origin, actorHash, tier, events, sleep = 
 export async function handleAnalyticsRequest(request, env, ctx, fetchFn = globalThis.fetch, options = null) {
   let site
   try {
-    site = checkSite(request, 'POST')
+    site = checkSite(request, 'POST', env)
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 403
     return new Response(null, {status, headers: {'Cache-Control': 'no-store'}})
@@ -430,7 +430,9 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
               ...entry.properties,
               ...buildPosthogStandardProps(entry.properties, serverCtx, site),
               product: 'sd_gundam_studio',
-              environment: env.ANALYTICS_ENVIRONMENT || 'production',
+              environment: isPreviewSiteOrigin(site.url, env)
+                ? (env.ANALYTICS_ENVIRONMENT || 'preview')
+                : (env.ANALYTICS_ENVIRONMENT || 'production'),
               schema_version: 2,
               audience: parsed.qa ? 'internal' : 'unknown',
               is_qa: parsed.qa,

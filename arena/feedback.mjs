@@ -1,4 +1,4 @@
-import { HttpError, readBody, readToken, reply } from './auth-scope.mjs'
+import { HttpError, isAllowedSiteOrigin, readBody, readToken, reply } from './auth-scope.mjs'
 import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
 import { normalizeCountry } from './network-regions.mjs'
@@ -11,7 +11,6 @@ const SURFACE_SET = new Set(['hangar', 'updates'])
 const REV_RE = /^[a-zA-Z0-9._-]{0,24}$/
 const VP_RE = /^\d{2,4}x\d{2,4}$/
 const SAFE_HOST = /^(?:localhost|127\.0\.0\.1)$/
-const PROD_ORIGIN = 'https://sd-gundam-studio.tomtang3.ai'
 const EMAIL_RE = /^[^\s@<>()[\]\\,;:"']{1,64}@[^\s@<>()[\]\\,;:"']{1,190}\.[^\s@<>()[\]\\,;:"']{2,24}$/
 
 function stripControl(value, keepNewlines = false) {
@@ -52,10 +51,10 @@ function isTransientDoError(err) {
   return /network connection lost|durable object|reset|overloaded/i.test(String(err.message || ''))
 }
 
-function checkFeedbackSite(request) {
+function checkFeedbackSite(request, env = null) {
   const url = new URL(request.url)
   const local = url.protocol === 'http:' && SAFE_HOST.test(url.hostname)
-  if (!local && url.origin !== PROD_ORIGIN) throw new HttpError(403)
+  if (!isAllowedSiteOrigin(url, env)) throw new HttpError(403)
   if (request.method !== 'POST') throw new HttpError(405)
   const site = request.headers.get('Sec-Fetch-Site')
   const origin = request.headers.get('Origin')
@@ -228,7 +227,7 @@ export async function notifyFeedback(env, entry) {
 
 export async function feedbackRequest(request, env, ctx) {
   try {
-    const site = checkFeedbackSite(request)
+    const site = checkFeedbackSite(request, env)
     if (site.url.search || request.headers.has('Upgrade')) throw new HttpError(400)
     const rawLength = Number(request.headers.get('content-length') || 0)
     if (rawLength > 8192) throw new HttpError(413)

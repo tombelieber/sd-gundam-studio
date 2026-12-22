@@ -5,6 +5,7 @@ import {createPlayStatsStore} from './play-stats-store.mjs'
 import {createFeedbackStore} from './feedback-store.mjs'
 import {createReplayStore} from './replay-store.mjs'
 import {token,isToken} from './auth-scope.mjs'
+import {EXTENDED_TELEMETRY_KEYS} from './telemetry.mjs'
 import {authenticate,enrol,loginOptions,registrationOptions} from './auth-passkeys.mjs'
 import {hash} from './auth-digest.mjs'
 import {hintForKey, validFlightShard, validShard} from './network-regions.mjs'
@@ -32,6 +33,72 @@ function fallbackGuestName() {
   return 'Guest '+(1000+(n[0]%9000))
 }
 
+function extractPreviewMeta(sample) {
+  const meta={}
+  if(!sample||typeof sample!=='object')return meta
+  for(const k of EXTENDED_TELEMETRY_KEYS){
+    if(Object.hasOwn(sample,k)&&sample[k]!==undefined)meta[k]=sample[k]
+  }
+  return meta
+}
+
+function median(values) {
+  if(!values.length)return null
+  const sorted=[...values].sort((a,b)=>a-b)
+  const mid=sorted.length>>1
+  const val=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2
+  return Math.round(val*10)/10
+}
+
+function percentile(sorted,p) {
+  if(!sorted.length)return null
+  const idx=Math.min(sorted.length-1,Math.max(0,Math.ceil(sorted.length*p)-1))
+  return Math.round(sorted[idx]*10)/10
+}
+
+function buildPreviewStats(items) {
+  const fpsVals=[]
+  const p95Vals=[]
+  let freezes120=0
+  let errCount=0
+  const fallbacks={}
+  for(const it of items){
+    if(it.kind!=='boot-ready'&&(it.frames>0||it.fps>0)){
+      fpsVals.push(it.fps)
+      p95Vals.push(it.p95)
+    }
+    freezes120+=it.freezes120||0
+    errCount+=it.errCount||0
+    if(it.fallback)fallbacks[it.fallback]=(fallbacks[it.fallback]||0)+1
+  }
+  p95Vals.sort((a,b)=>a-b)
+  return {
+    count:items.length,
+    medianFps:median(fpsVals),
+    p95FrameMs:percentile(p95Vals,0.95),
+    freezes120,
+    errCount,
+    fallbacks
+  }
+}
+
+function groupPreviewStats(items,field,fallbackKey) {
+  const buckets=new Map()
+  for(const it of items){
+    const raw=it[field]
+    const key=typeof raw==='string'&&raw?raw:fallbackKey
+    let list=buckets.get(key)
+    if(!list){
+      list=[]
+      buckets.set(key,list)
+    }
+    list.push(it)
+  }
+  const out={}
+  for(const [k,list] of buckets.entries())out[k]=buildPreviewStats(list)
+  return out
+}
+
 // This object has no public URL. Only the edge worker can invoke its RPCs.
 // The account key is the random passkey handle, never the visible callsign.
 export class PilotAccounts extends DurableObject {
@@ -43,6 +110,7 @@ export class PilotAccounts extends DurableObject {
     this.rateSalt=null
     this.monitors=new Map()
     this.telemetryStore=null
+    this.previewMetaReady=false
     this.telemetryVersion=0
     this.telemetrySummaryCache=new Map()
     this.monitorLastPushAt=0
@@ -323,10 +391,36 @@ export class PilotAccounts extends DurableObject {
     return [...this.monitors.entries()].map(([sock,meta])=>[sock,meta.win])
   }
 
+  #ensurePreviewMetaTable() {
+    if(this.previewMetaReady)return
+    this.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS telemetry_preview_meta ('+
+        'event_id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, meta_json TEXT NOT NULL'+
+      ') STRICT;'+
+      'CREATE INDEX IF NOT EXISTS telemetry_preview_meta_ts ON telemetry_preview_meta(ts DESC, event_id DESC);'
+    )
+    this.previewMetaReady=true
+  }
+
   ingestTelemetry(sample, clientHash) {
     const result=this.#telemetry().ingest(sample, clientHash)
     if(result?.accepted){
       this.telemetryVersion++
+      if(result.event?.id!=null&&typeof this.storage?.sql?.exec==='function'){
+        const meta=extractPreviewMeta(sample)
+        if(Object.keys(meta).length>0){
+          try{
+            this.#ensurePreviewMetaTable()
+            this.storage.sql.exec(
+              'INSERT OR REPLACE INTO telemetry_preview_meta(event_id, ts, meta_json) VALUES(?, ?, ?)',
+              result.event.id, result.event.ts??Date.now(), JSON.stringify(meta)
+            )
+            if(result.event.id>400&&result.event.id%32===0){
+              this.storage.sql.exec('DELETE FROM telemetry_preview_meta WHERE event_id <= ?', result.event.id-400)
+            }
+          }catch{}
+        }
+      }
       const targets=this.#monitorSockets()
       if(targets.length){
         const now=Date.now()
@@ -427,6 +521,63 @@ export class PilotAccounts extends DurableObject {
       try{await this.env.REPLAYS.delete(res.r2Key)}catch{}
     }
     return {ok:true}
+  }
+
+  getPreviewTelemetrySummary(limit=50) {
+    const safeLimit=Math.max(1,Math.min(200,Math.floor(Number(limit)||50)))
+    this.#telemetry()
+    this.#ensurePreviewMetaTable()
+    const rows=this.storage.sql.exec(
+      'SELECT e.*, m.meta_json FROM telemetry_events e '+
+      'LEFT JOIN telemetry_preview_meta m ON m.event_id = e.id '+
+      'ORDER BY e.ts DESC, e.id DESC LIMIT ?',
+      safeLimit
+    ).toArray()
+    const recent=rows.map(r=>{
+      let meta={}
+      if(typeof r.meta_json==='string'&&r.meta_json){
+        try{
+          const parsed=JSON.parse(r.meta_json)
+          if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))meta=parsed
+        }catch{}
+      }
+      return {
+        id:r.id,
+        ts:r.ts,
+        kind:r.kind,
+        revision:r.revision,
+        mode:r.mode,
+        quality:r.quality,
+        device:r.device,
+        colo:r.colo,
+        frames:r.frames,
+        fps:r.fps,
+        p50:r.p50,
+        p95:r.p95,
+        p99:r.p99,
+        maxMs:r.max_ms,
+        hitches50:r.hitches50,
+        freezes120:r.freezes120,
+        freezes250:r.freezes250,
+        verdict:r.verdict,
+        cause:r.cause,
+        tag:r.tag,
+        programs:r.programs,
+        textures:r.textures,
+        heapMb:r.heap_mb>=0?r.heap_mb:null,
+        ...meta
+      }
+    })
+    return {
+      count:recent.length,
+      summary:{
+        overall:buildPreviewStats(recent),
+        byProfile:groupPreviewStats(recent,'profile','default'),
+        byOs:groupPreviewStats(recent,'os','unknown'),
+        byBackend:groupPreviewStats(recent,'backend','unknown')
+      },
+      recent
+    }
   }
 
   queryTelemetry(windowKey='24h') {

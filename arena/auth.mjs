@@ -1,4 +1,4 @@
-import {checkSite,guestCookie,HttpError,isToken,readBody,readGuestToken,readToken,reply,sessionCookie} from './auth-scope.mjs'
+import {checkSite,guestCookie,HttpError,isAllowedSiteOrigin,isToken,readBody,readGuestToken,readToken,reply,sessionCookie} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
 import {hintForKey, preferredRegion, validRegion, validShard} from './network-regions.mjs'
 import {isFollow} from './network-admission.mjs'
@@ -35,8 +35,7 @@ export async function authRequest(request,env) {
     const url=new URL(request.url)
     path=url.pathname
     if(path===googleStartPath||path===googleCallbackPath){
-      const local=url.protocol==='http:'&&url.hostname==='localhost'
-      if(!local&&url.origin!=='https://sd-gundam-studio.tomtang3.ai')throw new HttpError(403)
+      if(!isAllowedSiteOrigin(url,env))throw new HttpError(403)
       const db=accounts(env,{url})
       return path===googleStartPath
         ?await startGoogleAuth(request,env,db)
@@ -44,7 +43,7 @@ export async function authRequest(request,env) {
     }
     const action=ceremony.exec(path)
     if(!action&&path!==statusPath&&path!==sessionPath&&path!==logoutPath&&path!==profilePath&&path!==guestPath)throw new HttpError(404)
-    const site=checkSite(request,path===sessionPath||path===statusPath?'GET':'POST')
+    const site=checkSite(request,path===sessionPath||path===statusPath?'GET':'POST',env)
     if(site.url.search||request.headers.has('Upgrade'))throw new HttpError(400)
     if(path===statusPath){
       const cfg=await callAccounts(env,site,db=>db.gmGetConfig?.())
@@ -187,7 +186,7 @@ export async function authRequest(request,env) {
 const header='X-Pilot-Entry'
 export async function roomEntry(request,env,shard,opts) {
   try{
-    const site=checkSite(request,'GET')
+    const site=checkSite(request,'GET',env)
     const token=readToken(request,site)
     // Start the ticket clock before crossing the object boundary. A delayed
     // reply must not make an earlier admission outlive a logout tombstone.
@@ -247,7 +246,7 @@ export async function roomEntry(request,env,shard,opts) {
 
 export async function followEntry(request,env,code,opts) {
   try{
-    const site=checkSite(request,'GET')
+    const site=checkSite(request,'GET',env)
     const token=readToken(request,site)
     if(!token)return reply({error:'expired'},401)
     const issued=Date.now()
@@ -286,7 +285,7 @@ export async function followEntry(request,env,code,opts) {
   }
 }
 
-export function readEntry(request) {
+export function readEntry(request,env=null) {
   try{
     const actor=JSON.parse(decodeURIComponent(request.headers.get(header)))
     const now=Date.now()
@@ -299,8 +298,12 @@ export function readEntry(request) {
     if(actor.shard!==undefined && !validShard(actor.shard))return null
     if(actor.admission!==undefined && !['soft','hard','follow'].includes(actor.admission))return null
     if(actor.guest!==undefined && typeof actor.guest!=='boolean')return null
-    if(actor.origin!==undefined && (typeof actor.origin!=='string' ||
-      (actor.origin!=='https://sd-gundam-studio.tomtang3.ai' && !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(actor.origin))))return null
+    if(actor.origin!==undefined){
+      if(typeof actor.origin!=='string')return null
+      let parsedOrigin
+      try{parsedOrigin=new URL(actor.origin)}catch{return null}
+      if(parsedOrigin.origin!==actor.origin||!isAllowedSiteOrigin(parsedOrigin,env))return null
+    }
     return actor
   }catch{return null}
 }

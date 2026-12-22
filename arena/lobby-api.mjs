@@ -108,7 +108,7 @@ export async function lobbyRoomsRequest(request, env) {
   }
   let site
   try {
-    site = checkSite(request, 'GET')
+    site = checkSite(request, 'GET', env)
   } catch (err) {
     if (err instanceof HttpError) return reply({error: 'invalid'}, err.status)
     return reply({error: 'unavailable'}, 503)

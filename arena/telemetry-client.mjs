@@ -1,5 +1,98 @@
 const REV_RE = /^[a-zA-Z0-9._-]{1,24}$/
 const TAG_RE = /^[a-z0-9#-]{0,28}$/
+const SLUG_RE = /^[a-z0-9_-]{0,40}$/
+const VARIANTS = new Set(['preview', 'prod', 'local'])
+const BACKENDS = new Set(['webgpu', 'webgl2', 'unknown'])
+const OS_LIST = new Set(['ios', 'ipados', 'android', 'macos', 'windows', 'linux', 'unknown'])
+const BROWSER_LIST = new Set(['safari', 'chrome', 'edge', 'firefox', 'inapp', 'unknown'])
+
+function isPreviewHost(host) {
+  try {
+    return String(host?.location?.hostname || '').endsWith('.workers.dev')
+  } catch {
+    return false
+  }
+}
+
+function sanitizeBit(v) {
+  if (v === 0 || v === 1) return v
+  if (v === false) return 0
+  if (v === true) return 1
+  return undefined
+}
+
+function sanitizeInt(v, min, max) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  const n = Math.round(v)
+  return n >= min && n <= max ? n : undefined
+}
+
+function sanitizeNum(v, min, max, scale = 10) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) return undefined
+  return Math.round(v * scale) / scale
+}
+
+function sanitizeErrText(raw) {
+  if (typeof raw !== 'string') return undefined
+  return raw
+    .replace(/[\u0000-\u001F\u007F]|[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted]')
+    .replace(/https?:\/\/\S+/gi, m => m.split(/[?#]/)[0].slice(0, 48))
+    .slice(0, 120)
+}
+
+function sanitizeExtra(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out = {}
+  const pickEnum = (k, set) => {
+    const v = raw[k]
+    if (typeof v === 'string' && set.has(v)) out[k] = v
+  }
+  const pickSlug = k => {
+    const v = raw[k]
+    if (typeof v === 'string' && SLUG_RE.test(v)) out[k] = v
+  }
+  const pickBit = k => {
+    const v = sanitizeBit(raw[k])
+    if (v !== undefined) out[k] = v
+  }
+  const pickInt = (k, min, max) => {
+    const v = sanitizeInt(raw[k], min, max)
+    if (v !== undefined) out[k] = v
+  }
+  const pickNum = (k, min, max, scale = 10) => {
+    const v = sanitizeNum(raw[k], min, max, scale)
+    if (v !== undefined) out[k] = v
+  }
+  pickEnum('variant', VARIANTS)
+  pickEnum('backend', BACKENDS)
+  pickBit('worker')
+  pickBit('gpuHud')
+  pickBit('wasmSimd')
+  pickInt('ktx2', 0, 500)
+  pickBit('ios120')
+  pickInt('screenHz', 0, 360)
+  pickInt('targetHz', 0, 360)
+  pickInt('bootMs', 0, 120_000)
+  pickNum('vramMb', 0, 4096, 10)
+  pickNum('jsP95', 0, 10_000, 10)
+  pickNum('hudMax', 0, 10_000, 10)
+  pickNum('dpr', 0.5, 6, 100)
+  pickInt('vw', 0, 16_384)
+  pickInt('vh', 0, 16_384)
+  pickEnum('os', OS_LIST)
+  pickEnum('browser', BROWSER_LIST)
+  pickSlug('profile')
+  pickSlug('fallback')
+  pickInt('errCount', 0, 10_000)
+  if (raw.lastErr !== undefined) {
+    const clean = sanitizeErrText(raw.lastErr)
+    if (clean !== undefined) out.lastErr = clean
+  }
+  return out
+}
 
 function readRevision(doc) {
   try {
@@ -30,16 +123,22 @@ export function createTelemetryClient(profiler, {
   host = globalThis,
   doc = globalThis.document,
   endpoint = '/telemetry/report',
-  firstHeartbeatSec = 15,
-  heartbeatSec = 60,
+  firstHeartbeatSec,
+  heartbeatSec,
   freezeAlertCooldownSec = 15,
-  minFlushFrames = 120
+  minFlushFrames,
+  getExtra = null
 } = {}) {
+  const isPreview = isPreviewHost(host)
+  const resolvedFirstHeartbeatSec = firstHeartbeatSec ?? (isPreview ? 5 : 15)
+  const resolvedHeartbeatSec = heartbeatSec ?? (isPreview ? 20 : 60)
+  const resolvedMinFlushFrames = minFlushFrames ?? (isPreview ? 30 : 120)
   const revision = readRevision(doc)
   const device = detectDeviceKind(host)
   let sentCount = 0
   let lastSentAt = null
   let lastKind = null
+  let bootReadySent = false
   let crashSent = false
   let crashTimer = null
   let activeSec = 0
@@ -53,9 +152,25 @@ export function createTelemetryClient(profiler, {
   let lastSentFreezes120 = 0
   let lastSentFreezes250 = 0
 
+  function withExtra(base) {
+    if (typeof getExtra !== 'function') return base
+    let extra = null
+    try {
+      extra = getExtra()
+    } catch {
+      return base
+    }
+    return { ...base, ...sanitizeExtra(extra) }
+  }
+
   function post(payload) {
     if (typeof fetchFn !== 'function') return Promise.resolve(false)
-    const body = JSON.stringify(payload)
+    let body = JSON.stringify(payload)
+    if (body.length > 3800 && Object.hasOwn(payload, 'lastErr')) {
+      const trimmed = { ...payload }
+      delete trimmed.lastErr
+      body = JSON.stringify(trimmed)
+    }
     if (body.length > 3800) return Promise.resolve(false)
     try {
       const p = fetchFn(endpoint, {
@@ -77,6 +192,41 @@ export function createTelemetryClient(profiler, {
     } catch {
       return Promise.resolve(false)
     }
+  }
+
+  function reportBootReady() {
+    if (bootReadySent) return Promise.resolve(false)
+    bootReadySent = true
+    let rep = null
+    try {
+      rep = typeof profiler?.report === 'function' ? profiler.report() : null
+    } catch {
+      rep = null
+    }
+    const payload = withExtra({
+      kind: 'boot-ready',
+      revision,
+      mode: rep?.mode || 'hangar',
+      quality: Number.isInteger(rep?.quality) ? rep.quality : 2,
+      device,
+      frames: Math.max(0, Math.round(rep?.frames || 0)),
+      fps: Math.max(0, Math.min(240, Math.round(rep?.fpsAvg || 0))),
+      p50: Number.isFinite(rep?.total?.p50) ? rep.total.p50 : 0,
+      p95: Number.isFinite(rep?.total?.p95) ? rep.total.p95 : 0,
+      p99: Number.isFinite(rep?.total?.p99) ? rep.total.p99 : 0,
+      maxMs: Number.isFinite(rep?.maxMs) ? rep.maxMs : 0,
+      hitches33: Math.max(0, Math.round(rep?.hitches33 || 0)),
+      hitches50: Math.max(0, Math.round(rep?.hitches50 || 0)),
+      freezes120: Math.max(0, Math.round(rep?.freezes120 || 0)),
+      freezes250: Math.max(0, Math.round(rep?.freezes250 || 0)),
+      verdict: 'smooth',
+      cause: 'smooth',
+      tag: '',
+      programs: Math.max(0, Math.round(rep?.gpu?.programs || 0)),
+      textures: Math.max(0, Math.round(rep?.gpu?.textures || 0)),
+      heapMb: Number.isFinite(rep?.heapMb) ? Math.round(rep.heapMb) : -1
+    })
+    return post(payload)
   }
 
   function scheduleCrashUpload(delayMs = 4500) {
@@ -110,7 +260,7 @@ export function createTelemetryClient(profiler, {
     const setT = host?.setTimeout || setTimeout
     crashTimer = setT(() => {
       crashTimer = null
-      post(payload)
+      post(withExtra(payload))
     }, delayMs)
     crashTimer?.unref?.()
   }
@@ -118,7 +268,7 @@ export function createTelemetryClient(profiler, {
   function buildLivePayload(kind, rep) {
     const worst = rep.worst?.[0]
     const isSmooth = kind !== 'contextlost' && rep.verdict === 'smooth'
-    return {
+    return withExtra({
       kind,
       revision,
       mode: rep.mode || 'hangar',
@@ -140,14 +290,14 @@ export function createTelemetryClient(profiler, {
       programs: rep.gpu.programs || 0,
       textures: rep.gpu.textures || 0,
       heapMb: Number.isFinite(rep.heapMb) ? rep.heapMb : -1
-    }
+    })
   }
 
   function flush(kind = 'session-end') {
     if (typeof profiler.intervalStats === 'function') {
       const iv = profiler.intervalStats()
-      if (kind === 'heartbeat' && iv.frames < minFlushFrames) return Promise.resolve(false)
-      if (kind === 'session-end' && iv.frames < minFlushFrames && iv.hitches50 <= 0 && iv.freezes120 <= 0) {
+      if (kind === 'heartbeat' && iv.frames < resolvedMinFlushFrames) return Promise.resolve(false)
+      if (kind === 'session-end' && iv.frames < resolvedMinFlushFrames && iv.hitches50 <= 0 && iv.freezes120 <= 0) {
         return Promise.resolve(false)
       }
       if (kind === 'freeze-alert' && iv.frames < 10) return Promise.resolve(false)
@@ -162,8 +312,8 @@ export function createTelemetryClient(profiler, {
     const deltaFreezes120 = Math.max(0, rep.freezes120 - lastSentFreezes120)
     const deltaFreezes250 = Math.max(0, (rep.freezes250 || 0) - lastSentFreezes250)
 
-    if (kind === 'heartbeat' && deltaFrames < minFlushFrames) return Promise.resolve(false)
-    if (kind === 'session-end' && deltaFrames < minFlushFrames && deltaHitches50 <= 0 && deltaFreezes120 <= 0) {
+    if (kind === 'heartbeat' && deltaFrames < resolvedMinFlushFrames) return Promise.resolve(false)
+    if (kind === 'session-end' && deltaFrames < resolvedMinFlushFrames && deltaHitches50 <= 0 && deltaFreezes120 <= 0) {
       return Promise.resolve(false)
     }
     if (kind === 'freeze-alert' && deltaFrames < 10) return Promise.resolve(false)
@@ -199,7 +349,7 @@ export function createTelemetryClient(profiler, {
       flush('freeze-alert')
       return
     }
-    const due = hasHeartbeated ? heartbeatSec : firstHeartbeatSec
+    const due = hasHeartbeated ? resolvedHeartbeatSec : resolvedFirstHeartbeatSec
     if (activeSec - lastHeartbeatAt >= due) {
       lastHeartbeatAt = activeSec
       hasHeartbeated = true
@@ -211,6 +361,7 @@ export function createTelemetryClient(profiler, {
     return {
       enabled: true,
       sentCount,
+      bootReadySent,
       crashReported: crashSent,
       lastSentAt,
       lastKind
@@ -225,5 +376,5 @@ export function createTelemetryClient(profiler, {
     }
   }
 
-  return { scheduleCrashUpload, tick, flush, status, dispose }
+  return { reportBootReady, scheduleCrashUpload, tick, flush, status, dispose }
 }
