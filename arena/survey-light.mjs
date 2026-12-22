@@ -761,17 +761,14 @@ export function districtWeather(shared) {
       const plateCov = (x, hw, px) => TSL.smoothstep(px.negate(), px, hw.sub(x)).sub(TSL.smoothstep(px.negate(), px, hw.negate().sub(x)))
       const unionCov = (a) => a.x.add(a.y).sub(a.x.mul(a.y))
 
-      const mat = new WebGPU.MeshLambertNodeMaterial({ map, side: DoubleSide, alphaTest: 0.42, fog: true })
-      mat.customProgramCacheKey = () => 'harbour-survey-v15-' + interiors + '-' + lots
       const fallbackMap = makeDummy()
-      const texNode = TSL.texture(map ?? fallbackMap, TSL.uv())
-      // Dynamically follow mat.map so fallingSurvey (survey-fall.mjs) swapping
-      // slot.paint.map from placeholderMap to the live district atlas updates WebGPU bind groups.
-      Object.defineProperty(texNode, '_value', {
-        configurable: true,
-        get() { return mat.map ?? fallbackMap },
-        set() {},
-      })
+      const mat = new WebGPU.MeshLambertNodeMaterial({ map: map ?? fallbackMap, side: DoubleSide, alphaTest: 0.42, fog: true })
+      mat.customProgramCacheKey = () => 'harbour-survey-v15-' + interiors + '-' + lots
+      // CRITICAL: All 20+ HK survey districts (and fallingSurvey collapse slots) share one
+      // customProgramCacheKey so WebGPU compiles ONE WGSL pipeline. Using materialReference('map', 'texture')
+      // binds each rendered object's own `material.map` per draw call instead of closing over
+      // District #1's `mat` (which caused cross-district atlas bleed and mipLevelCount crashes on eviction).
+      const texNode = TSL.materialReference('map', 'texture')
       const SurveyOut = TSL.struct({ col: 'vec3', alpha: 'float', em: 'vec3' })
       const res = TSL.Fn(() => {
         const samp = texNode.toVar()

@@ -229,9 +229,12 @@ function sortAscending(indices,count,data) {
 }
 
 export function fallingSurvey(scene,light,sources) {
-  const slots=Array.from({length:maxSlots},()=>{
-    const frames=new Float32Array(limit*16)
+  const allFrames=new Float32Array(maxSlots*limit*16)
+  let sharedDropStorage=null
+  const slots=Array.from({length:maxSlots},(_,index)=>{
+    const frames=allFrames.subarray(index*limit*16,(index+1)*limit*16)
     return {
+      index,
       frames,
       dropPose:{value:frames},
       dropLimit:{value:new Vector4()},
@@ -263,12 +266,17 @@ export function fallingSurvey(scene,light,sources) {
       const { TSL } = rt
       const prevKey = paint.customProgramCacheKey?.() ?? ''
       paint.customProgramCacheKey = () => prevKey + '|released'
-      const _stDrop = slot._wgFramesStorage || (slot._wgFramesStorage = new rt.WebGPU.StorageBufferAttribute(slot.frames, 4))
-      const uDropPose = TSL.storage(_stDrop, 'vec4', limit * 4).toReadOnly()
-      const uDropLimit = TSL.uniform(slot.dropLimit.value)
-      uDropLimit.onUpdate(() => { uDropLimit.value = slot.dropLimit.value; return uDropLimit.value }, TSL.NodeUpdateType.OBJECT)
-      const uDropCount = TSL.uniform(slot.dropCount.value)
-      uDropCount.onUpdate(() => { uDropCount.value = slot.dropCount.value; return uDropCount.value }, TSL.NodeUpdateType.OBJECT)
+      // All 4 collapse slots share ONE compiled WGSL pipeline via customProgramCacheKey,
+      // so slice a single shared StorageBufferAttribute by per-material dropBase/dropLimit/dropCount.
+      if (!sharedDropStorage) sharedDropStorage = new rt.WebGPU.StorageBufferAttribute(allFrames, 4)
+      slot._wgFramesStorage = sharedDropStorage
+      paint.dropBase = slot.index * limit * 4
+      paint.dropLimit = slot.dropLimit.value
+      paint.dropCount = slot.dropCount.value
+      const uDropPose = TSL.storage(sharedDropStorage, 'vec4', maxSlots * limit * 4).toReadOnly()
+      const uDropBase = TSL.materialReference('dropBase', 'int')
+      const uDropLimit = TSL.materialReference('dropLimit', 'vec4')
+      const uDropCount = TSL.materialReference('dropCount', 'float')
       const turnTier = (q, v) => v.add(TSL.cross(q.xyz, TSL.cross(q.xyz, v).add(v.mul(q.w))).mul(2.0))
       const compressBayNode = (rigidOffset, clearance, localUV, t) => {
         const u = TSL.clamp(t, 0, 1)
@@ -291,14 +299,15 @@ export function fallingSurvey(scene,light,sources) {
         const rest = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz
         const band = TSL.int(0).toVar()
         TSL.Loop({ start: 1, end: limit, type: 'int', condition: '<' }, ({ i }) => {
-          TSL.If(TSL.float(i).lessThan(uDropCount).and(rest.y.greaterThanEqual(uDropPose.element(i.mul(4)).w)), () => {
+          TSL.If(TSL.float(i).lessThan(uDropCount).and(rest.y.greaterThanEqual(uDropPose.element(uDropBase.add(i.mul(4))).w)), () => {
             band.assign(i.mul(4))
           })
         })
-        const target = uDropPose.element(band)
-        const rotation = uDropPose.element(band.add(1))
-        const section = uDropPose.element(band.add(2))
-        const shape = uDropPose.element(band.add(3))
+        const baseBand = uDropBase.add(band)
+        const target = uDropPose.element(baseBand)
+        const rotation = uDropPose.element(baseBand.add(1))
+        const section = uDropPose.element(baseBand.add(2))
+        const shape = uDropPose.element(baseBand.add(3))
         vFallRot.assign(rotation)
         vFallState.assign(TSL.vec3(TSL.clamp(section.z.negate(), 0, 1), section.w, TSL.select(rest.y.greaterThan(section.x.add(0.01)).and(band.add(4).lessThan(TSL.int(uDropCount).mul(4))), 0.0, 1.0)))
         const arm = rest.sub(TSL.vec3(uDropLimit.x, section.y, uDropLimit.z))
@@ -312,7 +321,7 @@ export function fallingSurvey(scene,light,sources) {
       })()
       const vm3 = TSL.mat3(TSL.modelViewMatrix.element(0).xyz, TSL.modelViewMatrix.element(1).xyz, TSL.modelViewMatrix.element(2).xyz)
       paint.normalNode = TSL.normalize(vm3.mul(turnTier(vFallRot, TSL.normalGeometry)))
-      const baseColor = paint.colorNode || TSL.texture(map, TSL.uv())
+      const baseColor = paint.colorNode || TSL.materialReference('map', 'texture')
       const baseEm = paint.emissiveNode || TSL.vec3(0)
       const SfOut = TSL.struct({ col: 'vec4', dim: 'float' })
       const sfEval = TSL.Fn(() => {
@@ -444,6 +453,7 @@ export function fallingSurvey(scene,light,sources) {
   function mountSlot(slot,districtId,cacheKey,source,geometry) {
     if(!slot.paint) createPaint(slot,source.material.map)
     slot.paint.map=source.material.map
+    slot.paint.dropCount=slot.dropCount.value
     if(!slot.mesh) {
       slot.mesh=new Mesh(geometry,slot.paint)
       slot.mesh.name='Released survey facade'
@@ -495,6 +505,7 @@ export function fallingSurvey(scene,light,sources) {
     const top=data[lastIdx*16+14]
     slot.dropLimit.value.set(x,data[firstIdx*16+13]*h,z,top>.999?h+3:top*h)
     slot.dropCount.value=count
+    if (slot.paint) slot.paint.dropCount = count
     for(let j=0;j<count;j++) {
       const src=indices[j]*16, dst=j*16, low=data[src+13]*h, high=data[src+14]*h
       fillFrame(slot.frames,dst,data,src,low,high,w,d)
@@ -532,6 +543,7 @@ export function fallingSurvey(scene,light,sources) {
     const highLimit=topFrac>.999?topY+roofPad:ground+topFrac*spanH
     slot.dropLimit.value.set(x,lowLimit,z,highLimit)
     slot.dropCount.value=count
+    if (slot.paint) slot.paint.dropCount = count
     for(let j=0;j<count;j++) {
       const src=indices[j]*16, dst=j*16
       const low=ground+data[src+13]*spanH

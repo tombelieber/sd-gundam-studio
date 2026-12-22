@@ -22,19 +22,22 @@ function withWebGPU(fn) {
   }
 }
 
-test('survey-light WebGPU TSL texNode dynamically follows mat.map swaps for collapsing facades', () => {
+test('survey-light WebGPU TSL binds per-object material.map via materialReference so shared cache keys never cross-bind districts', () => {
   const lightSrc = fs.readFileSync(new URL('./survey-light.mjs', import.meta.url), 'utf8')
-  assert.match(lightSrc, /Object\.defineProperty\(texNode,\s*'_value'/, 'survey-light TSL must bind mat.map through a live _value getter')
-  assert.match(lightSrc, /get\(\)\s*\{\s*return mat\.map \?\? fallbackMap\s*\}/)
+  assert.match(lightSrc, /TSL\.materialReference\('map',\s*'texture'\)/, 'survey-light TSL must sample per-object material.map via materialReference')
+  assert.doesNotMatch(lightSrc, /Object\.defineProperty\(texNode,\s*'_value'/, 'survey-light TSL must not close over District #1 mat.map inside a shared customProgramCacheKey')
   withWebGPU(() => {
     const light = districtWeather(null)
     const placeholder = new T.Texture()
     const realAtlas = new T.DataTexture(new Uint8Array([10, 20, 30, 255]), 1, 1)
     realAtlas.needsUpdate = true
-    const mat = light.material(placeholder)
-    assert.equal(mat.map, placeholder)
-    mat.map = realAtlas
-    assert.equal(mat.map, realAtlas)
+    const matA = light.material(placeholder)
+    const matB = light.material(realAtlas)
+    assert.equal(matA.customProgramCacheKey(), matB.customProgramCacheKey())
+    assert.equal(matA.map, placeholder)
+    assert.equal(matB.map, realAtlas)
+    matA.map = realAtlas
+    assert.equal(matA.map, realAtlas)
   })
 })
 

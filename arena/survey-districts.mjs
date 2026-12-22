@@ -291,6 +291,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         item.baseHold = (item.baseHold || 0) + dt
         if (item.baseHold > 5) {
           if (item.detail) evict(item)
+          released.invalidate(item.base)
           destroy(item.base)
           item.base = null
           item.baseReady = false
