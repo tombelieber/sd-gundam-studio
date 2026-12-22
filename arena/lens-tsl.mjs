@@ -76,8 +76,7 @@ export function lensTSL(renderer, options = null) {
   let scenePass = null
   let sceneColorTex = null
   let sceneDepthTex = null
-  let nearBloomNode = null
-  let farBloomNode = null
+  let bloomNode = null
   let activeScene = null
   let activeCamera = null
   let activeForeground = null
@@ -140,7 +139,7 @@ export function lensTSL(renderer, options = null) {
     applyScale()
   }
 
-  function buildCompositeNode(colorTex, depthTex, nearBloom, farBloom) {
+  function buildCompositeNode(colorTex, depthTex, bloomTex) {
     const eyeDepth = (uvCoord) => {
       const p = clamp(uvCoord, vec2(0, 0), uUvMax)
       const d = depthTex.sample(p).r
@@ -364,7 +363,7 @@ export function lensTSL(renderer, options = null) {
       })
       const bloomMix = vec3(0, 0, 0).toVar()
       If(uWithBloom.greaterThan(0.5), () => {
-        const b = nearBloom.rgb.mul(0.166).add(farBloom.rgb.mul(0.216)).mul(float(1).add(uNight.mul(0.26)))
+        const b = bloomTex.rgb.mul(0.382).mul(float(1).add(uNight.mul(0.26)))
         bloomMix.assign(b)
         c.addAssign(b)
       })
@@ -398,8 +397,7 @@ export function lensTSL(renderer, options = null) {
       pipeline.outputColorTransform = false
     }
     scenePass?.dispose?.()
-    nearBloomNode?.dispose?.()
-    farBloomNode?.dispose?.()
+    bloomNode?.dispose?.()
     scenePass = pass(scene, camera)
     // Mirror WebGL2 arena/lens.mjs: render 1P foreground (forearms + MX2200 beam shields)
     // directly into scenePass.renderTarget BEFORE HDR bloom + ACES tonemapping, so beam
@@ -424,10 +422,9 @@ export function lensTSL(renderer, options = null) {
     }
     sceneColorTex = scenePass.getTextureNode('output')
     sceneDepthTex = scenePass.getTextureNode('depth')
-    // Dual-spread HDR bloom: crisp near core + wide atmospheric scatter.
-    nearBloomNode = bloom(sceneColorTex, 0.9, 0.34, 0.69)
-    farBloomNode = bloom(sceneColorTex, 0.65, 0.86, 0.72)
-    outputNode = buildCompositeNode(sceneColorTex, sceneDepthTex, nearBloomNode, farBloomNode)
+    // Single 5-mip HDR bloom blending tight core + wide atmospheric scatter.
+    bloomNode = bloom(sceneColorTex, 0.85, 0.56, 0.69)
+    outputNode = buildCompositeNode(sceneColorTex, sceneDepthTex, bloomNode)
     pipeline.outputNode = outputNode
     pipeline.needsUpdate = true
   }
@@ -505,12 +502,10 @@ export function lensTSL(renderer, options = null) {
   }
 
   function dispose() {
-    try { nearBloomNode?.dispose?.() } catch {}
-    try { farBloomNode?.dispose?.() } catch {}
+    try { bloomNode?.dispose?.() } catch {}
     try { scenePass?.dispose?.() } catch {}
     try { pipeline?.dispose?.() } catch {}
-    nearBloomNode = null
-    farBloomNode = null
+    bloomNode = null
     scenePass = null
     sceneColorTex = null
     sceneDepthTex = null

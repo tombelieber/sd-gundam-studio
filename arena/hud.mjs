@@ -214,6 +214,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     miniRoster:null,armor:null,weapons:null,shieldPill:null,dragoonBadge:null,hints:null
   }
   const lastGlassRegions=[]
+  let glassRegionsDirty=false,glassW=0,glassH=0
   let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,ultCastAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity,prevWeapon=0,sniperEquipAt=-Infinity,sniperUsed=false
   let tracking = null
   let lastFullMapViewport = null
@@ -541,15 +542,28 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       lastFullMapViewport=null
     }
     g.restore()
-    extractGlassRegions(glassLayoutScratch,w,h,lastGlassRegions)
-    gpuHud?.markDirty?.()
+    if(gpuHud){
+      extractGlassRegions(glassLayoutScratch,w,h,lastGlassRegions)
+      glassRegionsDirty=false
+      gpuHud.markDirty?.()
+    }else{
+      glassRegionsDirty=true
+      glassW=w
+      glassH=h
+    }
   }
   return {
     draw,resize,clear,mapZoom,
     getMinimapRect:()=>map.getMinimapRect(),
     getFullMapLayout:()=>map.getFullMapLayout(),
     getFullMapViewport:()=>lastFullMapViewport,
-    getGlassRegions:()=>lastGlassRegions,
+    getGlassRegions:()=>{
+      if(glassRegionsDirty){
+        extractGlassRegions(glassLayoutScratch,glassW,glassH,lastGlassRegions)
+        glassRegionsDirty=false
+      }
+      return lastGlassRegions
+    },
     getCanvas:()=>surface
   }
 }

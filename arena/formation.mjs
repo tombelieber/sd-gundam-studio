@@ -163,7 +163,22 @@ export function formation(scene,assets,options=null){
   let quality=2
   const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5)
   const candidates=[]
+  const candidatePool=[]
   const chosen=new Set()
+  const pushCandidate=(p,distance,hero,visible,rank)=>{
+    const idx=candidates.length
+    let slot=candidatePool[idx]
+    if(!slot){
+      slot={p:null,distance:0,hero:false,visible:false,rank:0}
+      candidatePool[idx]=slot
+    }
+    slot.p=p
+    slot.distance=distance
+    slot.hero=hero
+    slot.visible=visible
+    slot.rank=rank
+    candidates.push(slot)
+  }
   let sphereSlab=null
   const activeIndices=[]
   function ensureSphereSlab(minCount){
@@ -267,7 +282,7 @@ export function formation(scene,assets,options=null){
           const locked=p.id===me.target
           const held=bySeat.has(p.id)?-8:0
           const rank=hero?-1e9:locked?-1e6:distance+held
-          candidates.push({p,distance,hero,visible,rank})
+          pushCandidate(p,distance,hero,visible,rank)
         }
       }
     }else{
@@ -297,7 +312,7 @@ export function formation(scene,assets,options=null){
         // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
         const held=bySeat.has(p.id)?-8:0
         const rank=hero?-1e9:locked?-1e6:distance+held
-        candidates.push({p,distance,hero,visible,rank})
+        pushCandidate(p,distance,hero,visible,rank)
       }
     }
     if(candidates.length>budget){

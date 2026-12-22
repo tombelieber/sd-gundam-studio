@@ -511,7 +511,15 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
   }
   try{
-    if(coarseMobile||lowGpu){
+    if(isWebGPU){
+      const restoreWarmVfx=pushWarmVfx()
+      try{
+        await Promise.all([typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),districts.prepare(renderer,camera)])
+        upgradeSceneGeometries()
+      }finally{
+        restoreWarmVfx()
+      }
+    }else if(coarseMobile||lowGpu){
       if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
       await yieldToBrowser()
@@ -521,13 +529,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       renderer.setRenderTarget(old)
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile'),{code:'CONTEXT_LOST'})
-      renderer.setRenderTarget(optics.frameBuffer??null)
-      await hands.prepare(renderer,camera,seated)
     }else{
       await Promise.all([typeof renderer.compileAsync==='function'?renderer.compileAsync(scene,camera):Promise.resolve(),districts.prepare(renderer,camera)])
-      await hands.prepare(renderer,camera,seated)
     }
-    upgradeSceneGeometries()
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during shader compile',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader compile failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
@@ -535,9 +539,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   progress(.96)
   if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   try{
-    if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
-    await pod.prepare(renderer)
-    upgradeSceneGeometries()
     if(coarseMobile||lowGpu){
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
@@ -552,42 +553,50 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(q>=2&&hull.mirror?.target)warmTargets.push(hull.mirror.target)
     }
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
-    const extraWarmMeshes=[]
-    if(coarseMobile){
-      if(models[0]?.lod?.[0]&&!isWebGPU)models[0].lod[0].setIndex(null)
-      if(seated?.mesh){
-        for(const lvl of [2,3]){
-          const g=models[0]?.lod?.[lvl]
-          if(!g)continue
-          if(!g.boundingSphere)try{g.computeBoundingSphere()}catch{}
-          const m=new T.SkinnedMesh(g,seated.mesh.material)
-          m.bind(seated.mesh.skeleton)
-          m.frustumCulled=false
-          scene.add(m)
-          extraWarmMeshes.push(m)
+    if(isWebGPU){
+      for(let i=0;i<warmTargets.length;i++){
+        if(warmTargets[i]&&renderer.initRenderTarget){
+          try{renderer.initRenderTarget(warmTargets[i])}catch{}
         }
       }
-      if(!isWebGPU){
-        releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:q<=1})
-        staticBuffersReleased=true
+    }else{
+      const extraWarmMeshes=[]
+      if(coarseMobile){
+        if(models[0]?.lod?.[0]&&!isWebGPU)models[0].lod[0].setIndex(null)
+        if(seated?.mesh){
+          for(const lvl of [2,3]){
+            const g=models[0]?.lod?.[lvl]
+            if(!g)continue
+            if(!g.boundingSphere)try{g.computeBoundingSphere()}catch{}
+            const m=new T.SkinnedMesh(g,seated.mesh.material)
+            m.bind(seated.mesh.skeleton)
+            m.frustumCulled=false
+            scene.add(m)
+            extraWarmMeshes.push(m)
+          }
+        }
+        if(!isWebGPU){
+          releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:q<=1})
+          staticBuffersReleased=true
+        }
       }
-    }
-    const restoreWarmVfx=pushWarmVfx()
-    try{
-      if(coarseMobile||lowGpu){
-        await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
-      }else{
-        pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
+      const restoreWarmVfx=pushWarmVfx()
+      try{
+        if(coarseMobile||lowGpu){
+          await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
+        }else{
+          pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
+        }
+      }finally{
+        for(let i=0;i<extraWarmMeshes.length;i++)extraWarmMeshes[i].removeFromParent()
+        restoreWarmVfx()
       }
-    }finally{
-      for(let i=0;i<extraWarmMeshes.length;i++)extraWarmMeshes[i].removeFromParent()
-      restoreWarmVfx()
     }
   }catch(error){
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null
+  let linked=false,linking=null,cockpitWarmed=false
   function prepareFlight(){
     if(linked)return
     // Start the harbour-only variants before the first active frame. No
@@ -595,6 +604,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const target=renderer.getRenderTarget()
     renderer.setRenderTarget(optics.frameBuffer??null)
     try{
+      if(!cockpitWarmed){
+        cockpitWarmed=true
+        Promise.resolve(hands.prepare(renderer,camera,seated)).catch(()=>{})
+        Promise.resolve(pod.prepare(renderer)).catch(()=>{})
+      }
       traffic.prepareFlight(renderer,camera)
       streets.prepareFlight(renderer,camera)
       upgradeSceneGeometries()
@@ -607,6 +621,18 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     linking=(async()=>{
       const target=renderer.getRenderTarget()
       try{
+        if(!cockpitWarmed){
+          renderer.setRenderTarget(optics.frameBuffer??null)
+          await hands.prepare(renderer,camera,seated)
+          renderer.setRenderTarget(target)
+          await yieldToBrowser()
+          if(isLost()||linked)return
+          await pod.prepare(renderer)
+          upgradeSceneGeometries()
+          cockpitWarmed=true
+          await yieldToBrowser()
+          if(isLost()||linked)return
+        }
         renderer.setRenderTarget(optics.frameBuffer??null)
         await traffic.prepareFlightAsync?.(renderer,camera)
         renderer.setRenderTarget(target)
