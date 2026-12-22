@@ -262,11 +262,23 @@ export function clearTextureVramRegistry() {
   vramRegistry.clear()
 }
 
+// Three.js r185 Catch-22:
+// - `source.data = null` crashes WebGPURenderer.updateTexture (`image !== undefined` -> `null.complete`).
+// - `source.data = undefined` crashes Source.getSize() (`data !== null` -> `undefined.width`).
+// A frozen zero-pixel metadata stub frees 100% of CPU bitmap/canvas/TypedArray RAM while
+// satisfying BOTH Source.getSize() (`width`/`height`/`depth`) and WebGPURenderer (`complete: false`).
+export function releasedWebGpuImageStub(image) {
+  const width = Number(image?.width || image?.videoWidth || image?.displayWidth) || 1
+  const height = Number(image?.height || image?.videoHeight || image?.displayHeight) || 1
+  const depth = Number(image?.depth) || 0
+  return Object.freeze({ width, height, depth, complete: false, _released: true })
+}
+
 // For single-upload textures only. Dynamic canvases keep their backing store.
 export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   const source = texture?.source
   const image = source?.data
-  if (!image) return texture
+  if (!image || image._released) return texture
   let released = false
   let finalized = false
   let blobPromise = null
@@ -276,15 +288,16 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   function finalizeRelease() {
     if (finalized) return
     finalized = true
+    const stub = globalThis.__ARENA_WEBGPU_RUNTIME__ ? releasedWebGpuImageStub(image) : null
     if (typeof image.close === 'function') image.close()
     else if (typeof image.getContext === 'function' && typeof image.width === 'number') {
       image.width = image.height = 0
     }
     // A queued district may be disposed before the pacer reaches it.
-    // Leave no closed bitmap for a later initTexture call.
-    // Three.js r185 WebGPURenderer checks `image === undefined` before reading `image.complete`,
-    // so clearing to `null` throws TypeError on WebGPU while WebGL2 expects `null`.
-    if (source.data === image) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
+    // Leave no closed bitmap for a later initTexture call; on WebGPU keep a frozen
+    // zero-pixel stub so neither `Source.getSize()` (`undefined.width`) nor
+    // `Textures.updateTexture()` (`null.complete`) can ever throw.
+    if (source.data === image) source.data = stub
   }
   function release(uploaded) {
     if (released) return
@@ -439,7 +452,8 @@ export function releaseDataTextureOnUpload(texture) {
   const finalize = () => {
     if (finalized) return
     finalized = true
-    if (source.data === data) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
+    const stub = globalThis.__ARENA_WEBGPU_RUNTIME__ ? releasedWebGpuImageStub(data) : null
+    if (source.data === data) source.data = stub
   }
   texture.onUpdate = tex => {
     texture.onUpdate = null

@@ -282,18 +282,22 @@ export function createDrsController({
   }
 }
 
+function hasLiveImage(tex) {
+  return Boolean(tex?.image && !tex.image._released) || Boolean(tex?.isCompressedTexture && tex.mipmaps?.length > 0)
+}
+
 function collectTextures(value, out, seen) {
   if (!value || typeof value !== 'object' || seen.has(value)) return
   if (value.isTexture) {
     seen.add(value)
-    if (value.image && !value.isRenderTargetTexture) out.add(value)
+    if (hasLiveImage(value) && !value.isRenderTargetTexture) out.add(value)
     return
   }
   seen.add(value)
   if (value.isMaterial) {
     for (const key in value) {
       const prop = value[key]
-      if (prop?.isTexture && prop.image && !prop.isRenderTargetTexture) out.add(prop)
+      if (prop?.isTexture && hasLiveImage(prop) && !prop.isRenderTargetTexture) out.add(prop)
     }
     if (value.uniforms) collectTextures(value.uniforms, out, seen)
     return
@@ -306,7 +310,7 @@ function collectTextures(value, out, seen) {
     const entry = value[key]
     if (entry && typeof entry === 'object' && 'value' in entry && entry.value?.isTexture) {
       const tex = entry.value
-      if (tex.image && !tex.isRenderTargetTexture) out.add(tex)
+      if (hasLiveImage(tex) && !tex.isRenderTargetTexture) out.add(tex)
     }
   }
 }
@@ -365,8 +369,7 @@ export function createGpuPacer(renderer, profiler = null) {
       const job = queue.shift()
       const tex = job.texture
       if (!tex) continue
-      const hasData = Boolean(tex.image) || (tex.isCompressedTexture && tex.mipmaps?.length > 0)
-      if (!hasData) {
+      if (!hasLiveImage(tex)) {
         if (tex.userData?._uploaded) job.onUploaded?.()
         continue
       }

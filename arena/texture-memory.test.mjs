@@ -122,7 +122,7 @@ test('recovery registry restores freed textures on context restore and cleans up
   assert.equal(recoveryRegistrySize(), initialSize)
 })
 
-test('WebGPU upload release defers source.data clearing to microtask so info.createTexture reads width cleanly', async t => {
+test('WebGPU upload release replaces source.data with frozen zero-pixel stub so neither Source.getSize (width) nor updateTexture (complete) throws', async t => {
   const prevRuntime = globalThis.__ARENA_WEBGPU_RUNTIME__
   globalThis.__ARENA_WEBGPU_RUNTIME__ = { TSL: {}, WebGPU: {} }
   t.after(() => { globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRuntime })
@@ -140,24 +140,35 @@ test('WebGPU upload release defers source.data clearing to microtask so info.cre
   assert.equal(tex.width, 256)
   assert.equal(closed, 0)
 
-  // Immediately after updateTexture returns (microtask): CPU bitmap is closed and cleared to undefined.
+  // After microtask: CPU bitmap is closed and replaced with a frozen zero-pixel stub
+  // so later tex.width / Source.getSize() AND updateTexture (image.complete === false) never throw.
   await Promise.resolve()
   assert.equal(closed, 1)
-  assert.equal(tex.source.data, undefined)
+  assert.notEqual(tex.source.data, bitmap)
+  assert.equal(tex.source.data._released, true)
+  assert.equal(tex.source.data.complete, false)
+  assert.equal(tex.width, 256)
+  assert.equal(tex.height, 128)
 
-  // DataTexture follows the same microtask contract under WebGPU.
+  // DataTexture follows the same zero-pixel stub contract under WebGPU.
   const dataTex = new DataTexture(new Uint8Array(16), 2, 2)
   assert.equal(releaseDataTextureOnUpload(dataTex), true)
   dataTex.onUpdate(dataTex)
   assert.equal(dataTex.width, 2)
   await Promise.resolve()
-  assert.equal(dataTex.source.data, undefined)
+  assert.equal(dataTex.source.data._released, true)
+  assert.equal(dataTex.source.data.complete, false)
+  assert.equal(dataTex.width, 2)
+  assert.equal(dataTex.height, 2)
 
-  // Early disposal before upload releases immediately even under WebGPU.
+  // Early disposal before upload releases immediately and preserves safe width/complete stub.
   let earlyClosed = 0
   const earlyTex = new Texture({ width: 64, height: 64, close() { earlyClosed++ } })
   releaseImageOnUpload(earlyTex)
   earlyTex.dispose()
   assert.equal(earlyClosed, 1)
-  assert.equal(earlyTex.source.data, undefined)
+  assert.equal(earlyTex.source.data._released, true)
+  assert.equal(earlyTex.source.data.complete, false)
+  assert.equal(earlyTex.width, 64)
+  assert.equal(earlyTex.height, 64)
 })

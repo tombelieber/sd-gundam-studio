@@ -1,5 +1,5 @@
 import { createDrsController, createGpuPacer } from './gpu-pacer.mjs'
-import { applyMobileSceneLod, downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery, releaseStaticSceneCpuMemory, totalTextureVramMb, vramBreakdown } from './texture-memory.mjs'
+import { applyMobileSceneLod, downsampleChartPreview, recoverRegisteredTextures, registerTextureRecovery, releasedWebGpuImageStub, releaseStaticSceneCpuMemory, totalTextureVramMb, vramBreakdown } from './texture-memory.mjs'
 import { autoMaxQuality, isCoarsePointer, pixelBudget, resolveQuality, stepQualityBudget } from './quality-policy.mjs'
 import * as T from 'three'
 import { resolveRendererOptions } from './webgl-context.mjs'
@@ -158,7 +158,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const fresh=await loadOrthophoto(spec.url,loader,undefined,undefined,ktx2Url&&ktx2Manager?.isSupported?{ktx2Url,ktx2Manager,flipY:true,name:tag}:undefined).catch(()=>null)
       if(!fresh)return null
       const data=fresh.source?.data??null
-      if(data)fresh.source.data=isWebGPU?undefined:null
+      if(data)fresh.source.data=isWebGPU?releasedWebGpuImageStub(data):null
       fresh.dispose()
       return data
     })
