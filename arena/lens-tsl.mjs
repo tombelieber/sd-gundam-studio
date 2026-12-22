@@ -324,8 +324,8 @@ export function lensTSL(renderer, options = null) {
         const dy = float(1).toVar()
         const aspect = uPixel.x.div(max(uPixel.y, 1e-6))
         Loop(16, ({ i }) => {
-          const ndx = dx.mul(-0.7374).sub(dy.mul(0.67549))
-          const ndy = dx.mul(0.67549).add(dy.mul(-0.7374))
+          const ndx = dx.mul(-0.7374).sub(dy.mul(0.67549)).toVar()
+          const ndy = dx.mul(0.67549).add(dy.mul(-0.7374)).toVar()
           dx.assign(ndx)
           dy.assign(ndy)
           const rad = float(0.00148).mul(sqrt(float(i).add(0.5)))
