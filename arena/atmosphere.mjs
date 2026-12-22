@@ -345,6 +345,8 @@ export function atmosphere(scene,texture,renderer,volume){
       renderer.shadowMap.autoUpdate=false
       renderer.shadowMap.needsUpdate=true
     }
+    light.autoUpdate=false
+    light.needsUpdate=true
     banks.setQuality(next)
   }
   function update(t,dt,camera,mode,me,menu=false,reduced=false){
@@ -396,11 +398,13 @@ export function atmosphere(scene,texture,renderer,volume){
     sun.target.position.copy(target)
     sun.target.updateMatrixWorld()
     if(renderer?.shadowMap){
+      light.autoUpdate=false
       shadowFrame++
       if(quality===0){
         // Render shadow map once in hangar / once on mode switch; skip continuous re-renders in q=0 flight.
         if(shadowMenu!==menu||!light.map){
           renderer.shadowMap.needsUpdate=true
+          light.needsUpdate=true
           shadowMenu=menu
           lastShadowTarget.copy(target)
         }
@@ -410,6 +414,7 @@ export function atmosphere(scene,texture,renderer,volume){
         const cadence=menu?2:quality===2?3:6
         if(shadowMenu!==menu||moved||!light.map||shadowFrame%cadence===0){
           renderer.shadowMap.needsUpdate=true
+          light.needsUpdate=true
           shadowMenu=menu
           lastShadowTarget.copy(target)
         }
@@ -424,6 +429,8 @@ export function atmosphere(scene,texture,renderer,volume){
     shadowMenu=null
     lastShadowTarget.set(Infinity,Infinity,Infinity)
     if(renderer?.shadowMap)renderer.shadowMap.needsUpdate=true
+    light.autoUpdate=false
+    light.needsUpdate=true
     banks.recover?.()
   }
   return {update,weather,setQuality,recover}

@@ -205,6 +205,8 @@ function startWorkerRuntime(scope) {
   let pendingLookCount = 0
   let pendingEvents = []
   let damageChunks = []
+  let activeDragoonPods = []
+  let setCombat2FrameFn = null
   let activeAirspace = null
   let frameTarget = null
   let hasFrame = false
@@ -277,7 +279,7 @@ function startWorkerRuntime(scope) {
       trackIndex: game.track?.index,
       trackFinish: game.track?.finish,
       renderMs: lastRenderMs,
-      calls: info?.render?.calls ?? 0,
+      calls: game.isWebGPU ? (info?.render?.drawCalls ?? 0) : (info?.render?.calls ?? 0),
       triangles: info?.render?.triangles ?? 0,
       programs: info?.programs?.length ?? 0,
       textures: info?.memory?.textures ?? 0,
@@ -339,6 +341,7 @@ function startWorkerRuntime(scope) {
     const events = pendingEvents.length ? pendingEvents.splice(0) : []
     f.state.events = events
     f.state.damageChunks = damageChunks
+    f.state.dragoonPods = activeDragoonPods
     f.state.airspace = f.state.shared ? (activeAirspace ??= freeAirspaceFn?.() ?? null) : null
     if (game.angles) {
       game.angles.yaw = f.angles.yaw
@@ -368,10 +371,12 @@ function startWorkerRuntime(scope) {
         activeFrameCtx = { f, me, events, camOverride }
       }
     }
-    lastWeather = game.draw(
+    setCombat2FrameFn?.(f.state, events)
+    const nextWeather = game.draw(
       f.state, me, events, inp, f.dt, f.menu, f.settings, null,
       f.passiveShield, f.rawFrameMs, camOverride
     )
+    if (nextWeather) lastWeather = nextWeather
     activeFrameCtx = null
     lastRenderMs = performance.now() - t0
     if (f.menu) lastHudMs = 0
@@ -398,22 +403,27 @@ function startWorkerRuntime(scope) {
       ensureCanvasShims(canvas, () => ({ w: shims.state.width, h: shims.state.height }))
       if (msg.lookPort) bindLookPort(msg.lookPort)
 
-      const [{ loadCityData }, { loadLocale }] = await Promise.all([
+      const [{ hydrateCityFromSlab, loadCityData }, { loadLocale }] = await Promise.all([
         import('./city-data-stub.mjs'),
         import('./locale-loader.mjs'),
       ])
       loadLocaleFn = loadLocale
       const initLang = msg.lang || 'en'
+      const cityPromise = msg.cityData?.header && msg.cityData?.slab
+        ? Promise.resolve(hydrateCityFromSlab(msg.cityData.header, msg.cityData.slab))
+        : (msg.paths?.city ? loadCityData(msg.paths.city) : Promise.resolve(true))
       await Promise.all([
-        msg.paths?.city ? loadCityData(msg.paths.city) : Promise.resolve(true),
+        cityPromise,
         initLang && initLang !== 'en' ? loadLocale(initLang).then(() => loadedLocales.add(initLang)).catch(() => {}) : Promise.resolve(),
       ])
 
-      const [{ airspace }, { freeAirspace }] = await Promise.all([
+      const [{ airspace }, { freeAirspace }, { setCombat2Frame }] = await Promise.all([
         import('./airspace.mjs'),
         import('./free-airspace.mjs'),
+        import('./armament-optics.mjs'),
       ])
       freeAirspaceFn = freeAirspace
+      setCombat2FrameFn = setCombat2Frame
 
       const onBeforeOptics = (cam, weather, clk) => {
         if (!gpuHud || !workerHud || !activeFrameCtx || !lastHudMeta) return
@@ -577,6 +587,7 @@ function startWorkerRuntime(scope) {
           if (pendingEvents.length > 240) pendingEvents.splice(0, pendingEvents.length - 240)
         }
         if (msg.damageChunks) damageChunks = msg.damageChunks
+        if ('dragoonPods' in msg) activeDragoonPods = Array.isArray(msg.dragoonPods) ? msg.dragoonPods : []
         if (msg.hudMeta) {
           lastHudMeta = msg.hudMeta
           const nextLang = msg.hudMeta.lang
@@ -603,6 +614,7 @@ function startWorkerRuntime(scope) {
       case MSG.RESET:
         pendingEvents.length = 0
         damageChunks = []
+        activeDragoonPods = []
         game?.reset?.()
         sendTelemetry()
         break

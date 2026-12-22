@@ -289,9 +289,11 @@ export function ruins(scene,skyline) {
       if (coarse.length||near.length) clear()
       return
     }
-    const u=material.uniforms
-    if (weather?.sun) u.sun.value.copy(weather.sun)
-    u.climate.value.set(weather?.cloud??0,weather?.night??0,weather?.lightning??0,weather?.wet??0)
+    const u=material.uniforms||material.userData?.tslUniforms
+    if (u) {
+      if (weather?.sun) u.sun.value.copy(weather.sun)
+      u.climate.value.set(weather?.cloud??0,weather?.night??0,weather?.lightning??0,weather?.wet??0)
+    }
     if (dirty || last.distanceToSquared(camera.position)>4) {
       last.copy(camera.position)
       plan(last,dirty)
@@ -367,7 +369,8 @@ export function ruins(scene,skyline) {
       clear()
       shell.dispose()
       edges.dispose()
-      if (!skyline?.patina) material.uniforms.grain.value.dispose()
+      const u=material.uniforms||material.userData?.tslUniforms
+      if (!skyline?.patina) u?.grain?.value?.dispose?.()
       material.dispose()
     }
   }

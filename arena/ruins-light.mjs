@@ -219,6 +219,7 @@ function makeRuinNodeMaterial(rt, uniforms) {
     })
     return outCol.mul(vFinish.y)
   })()
+  material.uniforms = uniforms
   material.userData.tslUniforms = uniforms
   return material
 }

@@ -1,6 +1,7 @@
 // Main-Thread proxy client for the OffscreenCanvas WebGPU Render Worker.
 // Mirrors the full airspace() surface with zero COOP/COEP and zero SharedArrayBuffer.
 import * as T from 'three'
+import { getCachedCitySlab } from './city-data-stub.mjs'
 import {
   FRAME_HEADER_FLOATS,
   MSG,
@@ -183,6 +184,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
   let lastHidden = Boolean(globalThis.document?.hidden)
   let anglesYaw = 0
   let anglesZoom = 1
+  let hadDragoonPods = false
   const collapseImpulses = []
 
   const sendAction = (action, extra) => {
@@ -362,6 +364,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     search: parseQuery(options.search),
     lang: options.lang || globalThis.document?.documentElement?.lang || 'en',
     hidden: lastHidden,
+    cityData: getCachedCitySlab(),
   }, [offscreen])
 
   try {
@@ -399,12 +402,43 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       out: new Float32Array(needed),
     })
     const emotes = makeSparseEmotes(pose?.players)
+    const pods = pose?.dragoonPods
+    let dragoonField = null
+    if (pods?.length > 0) {
+      hadDragoonPods = true
+      const cloned = new Array(pods.length)
+      for (let i = 0; i < pods.length; i++) {
+        const pd = pods[i]
+        cloned[i] = {
+          owner: pd.owner ?? 0,
+          slot: pd.slot ?? 0,
+          mode: pd.mode ?? 0,
+          x: pd.x ?? 0,
+          y: pd.y ?? 0,
+          z: pd.z ?? 0,
+          vx: pd.vx ?? 0,
+          vy: pd.vy ?? 0,
+          vz: pd.vz ?? 0,
+          yaw: pd.yaw ?? 0,
+          pitch: pd.pitch ?? 0,
+          fireCd: pd.fireCd ?? 0,
+          target: pd.target ?? -1,
+          age: pd.age ?? 0,
+          life: pd.life ?? 0,
+        }
+      }
+      dragoonField = { dragoonPods: cloned }
+    } else if (hadDragoonPods) {
+      hadDragoonPods = false
+      dragoonField = { dragoonPods: null }
+    }
     const msg = {
       type: MSG.FRAME_CMD,
       buf,
       ...(emotes ? { emotes } : {}),
       ...(cues?.length ? { events: cues } : {}),
       ...(pose?.damageChunks?.length ? { damageChunks: pose.damageChunks } : {}),
+      ...(dragoonField || {}),
       ...(pendingHudMeta ? { hudMeta: pendingHudMeta } : {}),
     }
     pendingHudMeta = null

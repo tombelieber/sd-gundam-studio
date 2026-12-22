@@ -4,7 +4,6 @@ import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
 import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
-import {airspace} from './airspace.mjs'
 import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
@@ -37,7 +36,15 @@ import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
 import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
 import {createPerfBudget} from './perf-budget.mjs'
-import {setCombat2Frame} from './armament-optics.mjs'
+let setCombat2FrameFn=null
+async function loadMainThreadAirspace(){
+  const [{airspace},{setCombat2Frame}]=await Promise.all([
+    import('./airspace.mjs'),
+    import('./armament-optics.mjs')
+  ])
+  setCombat2FrameFn=setCombat2Frame
+  return airspace
+}
 import {createTelemetryClient} from './telemetry-client.mjs'
 import {createAnalyticsClient} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
@@ -1586,7 +1593,7 @@ function battle(dt,rawFrameMs=dt*1000){
     camInput={...simInput,yaw,pitch,showcase:false}
   }
   const view=cur.shots?.sample(state,events)
-  setCombat2Frame(view?.state??state,view?.fx??events)
+  setCombat2FrameFn?.(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
   if(gpuHudActive&&game.offscreenWorker){
     diagnostics.loss=loss
@@ -1615,6 +1622,7 @@ function battle(dt,rawFrameMs=dt*1000){
     game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
   }
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
+  if(game.offscreenWorker)profiler.markPhase(3)
   lastMainWeather=weather
   controls.aimScale=game.scope?.sensitivityScale??1
   controls.setViewState?.({
@@ -1647,6 +1655,11 @@ function battle(dt,rawFrameMs=dt*1000){
       })
     }
   }
+  if(gpuHudActive&&game.offscreenWorker){
+    setHudCanvasHidden(!mapZoom.open)
+    profiler.markPhase(4)
+    return
+  }
   diagnostics.loss=loss
   diagnostics.bank=controls.bank
   diagnostics.weapon=controls.weapon
@@ -1670,9 +1683,7 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.diagnostics=opts.diagnostics
   diagnostics.hitches=profiler.hitches50
   diagnostics.maxSpike=profiler.maxMs
-  if(gpuHudActive&&game.offscreenWorker){
-    setHudCanvasHidden(!mapZoom.open)
-  }else if(activeGpuHud){
+  if(activeGpuHud){
     setHudCanvasHidden(!mapZoom.open)
   }else{
     instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
@@ -1878,9 +1889,11 @@ async function init(){
     }catch(workerErr){
       console.warn('Render worker unavailable, falling back to main thread',workerErr)
       if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
+      const airspace=await loadMainThreadAirspace()
       game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
     }
   }else{
+    const airspace=await loadMainThreadAirspace()
     game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
   }
   if(game.offscreenWorker){

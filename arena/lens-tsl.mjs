@@ -1,7 +1,8 @@
 import { requireTslRuntime } from './renderer-backend.mjs'
 import { tslLuma, tslSdBox2 } from './tsl-helpers.mjs'
+import { MAX_GLASS_REGIONS } from './hud-glass-regions.mjs'
 
-export const MAX_GLASS_REGIONS = 16
+export { MAX_GLASS_REGIONS }
 
 /**
  * WebGPU TSL post-processing pipeline mirroring `arena/lens.mjs` plus a native

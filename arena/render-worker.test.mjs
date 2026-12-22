@@ -48,7 +48,10 @@ test('protocol: frame snapshot pack/unpack roundtrips cleanly and reuses target 
         yaw: 1.2, pitch: -0.3,
         hp: 380, maxHp: 450, shield: 120, sp: 75,
         vacant: false, distant: false, dashing: true, bot: false,
-        invuln: 0, overdrive: 1, weapon: 5, passiveShield: 2, guard: 1, stow: true,
+        invuln: 0, overdrive: 4.5, weapon: 5, passiveShield: 2, guard: 1, stow: true,
+        mobilityMode: 1, dragoonMode: 1, bank: 1,
+        boost: 72, shieldHp: 180, maxShieldHp: 220, ammo: 9, target: 3, skill: 55, respawn: 0,
+        shieldBroken: true, boostOverheated: true, weaponOverheated: false, ace: true,
         emote: 'wave',
       },
       {
@@ -112,7 +115,20 @@ test('protocol: frame snapshot pack/unpack roundtrips cleanly and reuses target 
   assert.equal(first.state.players[0].guard, 1)
   assert.equal(first.state.players[0].stow, true)
   assert.equal(first.state.players[0].dashing, true)
-  assert.equal(first.state.players[0].overdrive, 1)
+  assert.equal(first.state.players[0].overdrive, 4.5)
+  assert.equal(first.state.players[0].mobilityMode, 1)
+  assert.equal(first.state.players[0].dragoonMode, 1)
+  assert.equal(first.state.players[0].bank, 1)
+  assert.equal(first.state.players[0].boost, 72)
+  assert.equal(first.state.players[0].shieldHp, 180)
+  assert.equal(first.state.players[0].maxShieldHp, 220)
+  assert.equal(first.state.players[0].ammo, 9)
+  assert.equal(first.state.players[0].target, 3)
+  assert.equal(first.state.players[0].skill, 55)
+  assert.equal(first.state.players[0].shieldBroken, true)
+  assert.equal(first.state.players[0].boostOverheated, true)
+  assert.equal(first.state.players[0].weaponOverheated, false)
+  assert.equal(first.state.players[0].ace, true)
   assert.equal(first.state.players[0].emote, 'wave')
   assert.equal(first.state.players[1].bot, true)
   assert.equal(first.state.players[1].invuln, 1)

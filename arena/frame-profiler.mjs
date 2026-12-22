@@ -460,7 +460,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       const programs = rendererInfo.programs?.length || 0
       const textures = rendererInfo.memory?.textures || 0
       const geometries = rendererInfo.memory?.geometries || 0
-      const calls = rendererInfo.render?.calls || 0
+      const calls = Number.isFinite(rendererInfo.render?.drawCalls) ? rendererInfo.render.drawCalls : (rendererInfo.render?.calls || 0)
       const triangles = rendererInfo.render?.triangles || 0
       if (prevGpu.ready) {
         programsDelta = Math.max(0, programs - prevGpu.programs)

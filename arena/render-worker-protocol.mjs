@@ -23,7 +23,7 @@ export const MSG = Object.freeze({
 
 // Frame header Float32 layout (28 floats = 112 bytes).
 export const FRAME_HEADER_FLOATS = 28
-export const PLAYER_STRIDE = 16
+export const PLAYER_STRIDE = 24
 
 export const FRAME_FLAG = Object.freeze({
   MENU: 1 << 0,
@@ -68,6 +68,13 @@ export const PLAYER_FLAG = Object.freeze({
   GUARD_SHIFT: 12,
   STOW: 1 << 14,
   HAS_EMOTE: 1 << 15,
+  MOBILITY_MODE: 1 << 16,
+  DRAGOON_MODE: 1 << 17,
+  BANK: 1 << 18,
+  SHIELD_BROKEN: 1 << 19,
+  BOOST_OVERHEATED: 1 << 20,
+  WEAPON_OVERHEATED: 1 << 21,
+  ACE: 1 << 22,
 })
 
 // Telemetry Float32 layout (72 floats = 288 bytes).
@@ -99,6 +106,13 @@ function packPlayerFlags(p) {
   f |= ((p.guard | 0) & 0x03) << PLAYER_FLAG.GUARD_SHIFT
   if (p.stow) f |= PLAYER_FLAG.STOW
   if (p.emote) f |= PLAYER_FLAG.HAS_EMOTE
+  if (p.mobilityMode) f |= PLAYER_FLAG.MOBILITY_MODE
+  if (p.dragoonMode) f |= PLAYER_FLAG.DRAGOON_MODE
+  if (p.bank) f |= PLAYER_FLAG.BANK
+  if (p.shieldBroken) f |= PLAYER_FLAG.SHIELD_BROKEN
+  if (p.boostOverheated) f |= PLAYER_FLAG.BOOST_OVERHEATED
+  if (p.weaponOverheated) f |= PLAYER_FLAG.WEAPON_OVERHEATED
+  if (p.ace) f |= PLAYER_FLAG.ACE
   return f
 }
 
@@ -114,6 +128,13 @@ function unpackPlayerFlags(f, out) {
   out.passiveShield = (bits >>> PLAYER_FLAG.PASSIVE_SHIFT) & 0x03
   out.guard = (bits >>> PLAYER_FLAG.GUARD_SHIFT) & 0x03
   out.stow = (bits & PLAYER_FLAG.STOW) !== 0
+  out.mobilityMode = (bits & PLAYER_FLAG.MOBILITY_MODE) !== 0 ? 1 : 0
+  out.dragoonMode = (bits & PLAYER_FLAG.DRAGOON_MODE) !== 0 ? 1 : 0
+  out.bank = (bits & PLAYER_FLAG.BANK) !== 0 ? 1 : 0
+  out.shieldBroken = (bits & PLAYER_FLAG.SHIELD_BROKEN) !== 0
+  out.boostOverheated = (bits & PLAYER_FLAG.BOOST_OVERHEATED) !== 0
+  out.weaponOverheated = (bits & PLAYER_FLAG.WEAPON_OVERHEATED) !== 0
+  out.ace = (bits & PLAYER_FLAG.ACE) !== 0
   return (bits & PLAYER_FLAG.HAS_EMOTE) !== 0
 }
 
@@ -245,6 +266,14 @@ export function packFrameSnapshot({
       buf[off + 13] = 0
       buf[off + 14] = 0
       buf[off + 15] = PLAYER_FLAG.VACANT
+      buf[off + 16] = 100
+      buf[off + 17] = 0
+      buf[off + 18] = 0
+      buf[off + 19] = 12
+      buf[off + 20] = -1
+      buf[off + 21] = 0
+      buf[off + 22] = 0
+      buf[off + 23] = 0
     } else {
       buf[off] = p.id ?? i
       buf[off + 1] = p.team ?? 0
@@ -262,6 +291,14 @@ export function packFrameSnapshot({
       buf[off + 13] = p.shield ?? 0
       buf[off + 14] = p.sp ?? 0
       buf[off + 15] = packPlayerFlags(p)
+      buf[off + 16] = p.boost ?? 100
+      buf[off + 17] = p.shieldHp ?? 0
+      buf[off + 18] = p.maxShieldHp ?? 0
+      buf[off + 19] = p.ammo ?? 12
+      buf[off + 20] = p.target ?? -1
+      buf[off + 21] = p.skill ?? 0
+      buf[off + 22] = p.overdrive ?? 0
+      buf[off + 23] = p.respawn ?? 0
     }
     off += PLAYER_STRIDE
   }
@@ -275,6 +312,9 @@ function makeEmptyPlayer(idx) {
     yaw: 0, pitch: 0, hp: 0, maxHp: 450, shield: 0, sp: 0,
     vacant: true, distant: false, dashing: false, bot: false,
     invuln: 0, overdrive: 0, weapon: 0, passiveShield: 0, guard: 0, stow: false,
+    mobilityMode: 0, dragoonMode: 0, bank: 0,
+    shieldBroken: false, boostOverheated: false, weaponOverheated: false, ace: false,
+    boost: 100, shieldHp: 0, maxShieldHp: 0, ammo: 12, target: -1, skill: 0, respawn: 0,
     emote: null, emoteElapsed: 0, emoteUntil: 0, emoteExtra: null,
   }
 }
@@ -386,6 +426,14 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
     p.shield = buf[off + 13]
     p.sp = buf[off + 14]
     const hasEmote = unpackPlayerFlags(buf[off + 15], p)
+    p.boost = buf[off + 16]
+    p.shieldHp = buf[off + 17]
+    p.maxShieldHp = buf[off + 18]
+    p.ammo = buf[off + 19]
+    p.target = buf[off + 20] | 0
+    p.skill = buf[off + 21]
+    p.overdrive = buf[off + 22]
+    p.respawn = buf[off + 23]
     if (hasEmote && emotes) {
       const em = emotes[i]
       if (em) {

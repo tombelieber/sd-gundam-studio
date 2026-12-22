@@ -253,8 +253,9 @@ export function lens(renderer,options=null){
       // sample contact only, never project the sun through a building.
       const lens=camera.projectionMatrix.elements
       uniforms.tanHalfFov.value.set(1/lens[0],1/lens[5])
-      sunScreen.copy(weather.sun).transformDirection(camera.matrixWorldInverse)
-      const visible=!focus&&!foreground&&sunScreen.z<-.05
+      const hasSun=!!weather?.sun
+      if(hasSun)sunScreen.copy(weather.sun).transformDirection(camera.matrixWorldInverse)
+      const visible=hasSun&&!focus&&!foreground&&sunScreen.z<-.05
       uniforms.sunlight.value=visible?(1-weather.cloud)*(.97-.92*weather.night**6):0
       if(visible){
         sunScreen.applyMatrix4(camera.projectionMatrix)

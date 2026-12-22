@@ -13,7 +13,7 @@ import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawUltCallou
 import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
-import {extractGlassRegions} from './gpu-hud.mjs'
+import {extractGlassRegions} from './hud-glass-regions.mjs'
 
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 // Leave the lower central console unobstructed by hints or the touch strip.

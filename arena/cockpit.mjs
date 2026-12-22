@@ -235,7 +235,7 @@ function interior(){
     eye.rotation.z=f.lean
     u.worldFromView.value.setFromMatrix4(camera.matrixWorld)
     local.copy(u.worldFromView.value).transpose()
-    u.sun.value.copy(w.sun).applyMatrix3(local)
+    if(w?.sun)u.sun.value.copy(w.sun).applyMatrix3(local)
     const dusk=smoothstep(w.night,.08,.67), dark=smoothstep(w.night,.72,1)
     u.sunLight.value.setHex(0xffeccf).lerp(sunset,dusk).lerp(blue,dark)
       .multiplyScalar((2.87-1.04*dusk-1.59*dark)*(1-.87*w.cloud)+w.lightning*.91)

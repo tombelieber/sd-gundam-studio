@@ -8,9 +8,14 @@ export let promenades = []
 
 let ready = false
 let inflight = null
+let cachedSlab = null
 
 export function isCityDataReady() {
   return ready
+}
+
+export function getCachedCitySlab() {
+  return cachedSlab
 }
 
 export function hydrateCityFromSlab(header, slab) {
@@ -45,6 +50,7 @@ export function loadCityData(url, signal) {
       result = null
     }
     if (!result) result = await loadInThread(url, signal)
+    cachedSlab = { header: result.header, slab: result.slab }
     hydrateCityFromSlab(result.header, result.slab)
     return true
   })().finally(() => {

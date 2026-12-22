@@ -212,7 +212,7 @@ export function forearms(world,assets){
     envelope(paints.userData.envelope.value,weather)
     sun.intensity=2.4*(1-.83*night)*(1-.48*cloud)
     target.position.copy(view.position)
-    sun.position.copy(weather.sun??axes.set(1,2,0)).add(view.position)
+    sun.position.copy(weather?.sun??axes.set(1,2,0)).add(view.position)
     rim.position.set(-.7,.55,-.7).applyQuaternion(view.quaternion).add(view.position)
     scene.environment=world.environment
     scene.environmentIntensity=world.environmentIntensity*(.93-.37*cloud-.31*night)
