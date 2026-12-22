@@ -1,11 +1,11 @@
 import { blocked } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
-import { triggerBoostOverheat } from './sim-flight.mjs'
 
 export const SHIELD_HP_BY_ROLE = Object.freeze([180, 260, 150])
 export const SHIELD_REGEN_DELAY = 5.0
 export const SHIELD_REGEN_RATE = 0.12
-export const SHIELD_BREAK_COOLDOWN = 12.0
+export const SHIELD_BREAK_COOLDOWN = 20.0
+export const SHIELD_BREAK_REBOOT_FRAC = 0.25
 export const SHIELD_BREAK_STAGGER = 0.8
 export const JUST_GUARD_WINDOW = 0.22
 export const JUST_GUARD_BOOST_RESTORE = 25
@@ -42,15 +42,15 @@ export function stepShield(p, now, dt) {
     return
   }
   if (p.shieldBroken) {
-    // Shield reboot complete after 12s cooldown: restore 50% immediately so it isn't insta-shattered.
+    // Shield reboot complete after 20s cooldown: restore 25% immediately, then charge smoothly to 100%.
     p.shieldBroken = false
     p.shieldCooldown = 0
     p.shieldCooldownUntil = 0
-    p.shieldHp = Math.max(p.shieldHp || 0, Math.round(p.maxShieldHp * 0.5))
+    p.shieldHp = Math.max(p.shieldHp || 0, Math.round(p.maxShieldHp * SHIELD_BREAK_REBOOT_FRAC))
     p.lastShieldHitAt = now - SHIELD_REGEN_DELAY
   }
   p.shieldCooldown = 0
-  if (p.shieldHp < p.maxShieldHp && now - (p.lastShieldHitAt ?? -100) >= SHIELD_REGEN_DELAY - 1e-8) {
+  if (!p.guard && p.shieldHp < p.maxShieldHp && now - (p.lastShieldHitAt ?? -100) >= SHIELD_REGEN_DELAY - 1e-8) {
     p.shieldHp = Math.min(p.maxShieldHp, p.shieldHp + p.maxShieldHp * SHIELD_REGEN_RATE * dt)
   }
 }
@@ -63,11 +63,10 @@ export function posture(state, p, input, g) {
   if (input.mobilityMode === 0 || input.mobilityMode === 1) p.mobilityMode = input.mobilityMode
   const now = state.time
   const shieldReady = (p.shieldCooldownUntil ?? 0) <= now && (p.shieldHp ?? maxShieldForRole(p.role)) > 0
-  const boostReady = !p.boostOverheated && (p.boostOverheatUntil ?? 0) <= now && p.boost >= (p.guard ? .01 : 8)
   const notStaggered = (p.staggerUntil ?? 0) <= now || (p.ultWindup ?? 0) > 0
   const requested = Number.isInteger(input.guard) && input.guard >= 1 && input.guard <= 3 ? input.guard : 0
   const last = p.guard
-  p.guard = now >= g.brokenUntil && shieldReady && boostReady && notStaggered ? requested : 0
+  p.guard = now >= g.brokenUntil && shieldReady && notStaggered ? requested : 0
   p.stow = !!input.stow && !input.fire && !requested
   if (p.guard && p.guard !== last) {
     g.guardRaisedAt = now
@@ -153,15 +152,6 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
     if (justGuard) {
       q.boost = Math.min(100, (q.boost ?? 0) + JUST_GUARD_BOOST_RESTORE)
       return { scale: 0, blocked: 2, justGuard: true, shieldBroken: false }
-    }
-    const cost = 4 + power * 0.14
-    q.boost = Math.max(0, (q.boost ?? 0) - cost)
-    if (q.boost <= 0) {
-      if (state.pvp || state.airspace?.pvp) triggerBoostOverheat(q, now)
-      else {
-        g.brokenUntil = Math.max(g.brokenUntil ?? 0, now + 0.7)
-        q.guard = 0
-      }
     }
     applyShieldDrain(power)
     // Beam Saber pierces active guard hull DR while still dealing 1.5x shield break damage.

@@ -10,7 +10,7 @@ import { limitDistrictDraw } from './survey-range.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
 const REACH = [0, 42, 118]
-const MOBILE_BASE_REACH = [0, 60, 140]
+const MOBILE_BASE_REACH = [55, 80, 140]
 const byDistance = (a, b) => a.distance - b.distance || a.score - b.score
 const byScore = (a, b) => a.score - b.score
 

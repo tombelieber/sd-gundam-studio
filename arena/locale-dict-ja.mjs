@@ -809,5 +809,10 @@ export const JA_DICT = {
   'Wings of Light': '光の翼',
   'Heavy': '重装',
   'Max frame rate': '最大フレームレート',
-  'Auto (Max Hz)': '自動（最大 Hz）'
+  'Auto (Max Hz)': '自動（最大 Hz）',
+  'Auto-lock assist (L)': '補助オートロック（L）',
+  'Auto-lock assist ON · Press L to toggle': '補助オートロック ON · Lキーで切替',
+  'Auto-lock assist OFF · Manual aim': '補助オートロック OFF · 手動照準',
+  'Hold active front guard with unlimited hold time (0.22s Just Guard parry; 20s reboot if shield breaks)': '時間制限なしで正面ガードを長押し展開（0.22秒ジャストガード／破盾後は20秒再充電）',
+  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': '補助オートロックの ON / OFF を切替（初期ON）'
 }

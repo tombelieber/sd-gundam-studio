@@ -61,7 +61,6 @@ export function triggerBoostOverheat(p, now = 0) {
   p.boostOverheat = Math.max(0, p.boostOverheatUntil - now)
   p.boostOverheated = true
   p.dashing = false
-  if (p.guard) p.guard = 0
 }
 
 // Shared by the authoritative step and the local input predictor. Transient
@@ -159,7 +158,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
     p.boost = 100
   } else if (ironMan) {
     // Marvel Rivals Iron Man open-map boost: free hover/cruising costs 0 boost.
-    // Only Quick Step (edge above), Hyper-Velocity sprint hold, and Active Guard drain boost.
+    // Only Quick Step (edge above) and Hyper-Velocity sprint hold drain boost.
     const sprintDrain = p.dashing && m.dash <= 0 ? IRON_MAN_SPRINT_DRAIN * dt : 0
     if (sprintDrain > 0) {
       p.boost = Math.max(0, p.boost - sprintDrain)
@@ -168,7 +167,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
         triggerBoostOverheat(p, clockNow)
         overheatTriggered = true
       }
-    } else if (!m.delay && !p.dashing && !p.guard) {
+    } else if (!m.delay && !p.dashing) {
       p.boost = Math.min(100, p.boost + IRON_MAN_REGEN_RATE * wolRegen * dt)
     }
     p.boostOverheatUntil = m.overheatUntil > clockNow ? m.overheatUntil : 0
@@ -180,7 +179,7 @@ export function move(p, input, dt, flight = false, damageChunks, airspace, now =
     if (drain && !cruise) {
       p.boost = Math.max(0, p.boost - drain * dt)
       m.delay = .45
-    } else if (!m.delay && !p.dashing && !p.guard) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * wolRegen * dt)
+    } else if (!m.delay && !p.dashing) p.boost = Math.min(100, p.boost + (grounded ? 34 : 18) * wolRegen * dt)
   }
   const landed = travel(p, dt, damageChunks, airspace, floor)
   // Holding boost at the stop must not leave a stationary suit in a sprint.

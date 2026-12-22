@@ -26,8 +26,8 @@ export function autoMaxQuality({
 export function pixelBudget(q, coarse = false) {
   const level = Math.max(0, Math.min(2, Math.round(Number(q) || 0)))
   if (level === 2) return { limit: 2.7e6, ratio: 2 }
-  if (level === 1) return coarse ? { limit: 0.95e6, ratio: 1.25 } : { limit: 1.5e6, ratio: 1.4 }
-  return coarse ? { limit: 0.48e6, ratio: 0.85 } : { limit: 0.85e6, ratio: 1 }
+  if (level === 1) return coarse ? { limit: 1.5e6, ratio: 1.65 } : { limit: 1.5e6, ratio: 1.4 }
+  return coarse ? { limit: 0.85e6, ratio: 1.1 } : { limit: 0.85e6, ratio: 1 }
 }
 
 export function resolveQuality(mode, env) {
@@ -37,6 +37,8 @@ export function resolveQuality(mode, env) {
 export function stepQualityBudget(state, dt, hidden = false) {
   if (state.mode !== 'auto' || hidden || !(dt > 0)) return state.q
   if (dt > 0.18) {
+    state.vsync30 = 0
+    state.prevDt = 0
     // Allow opt-in sustained-freeze downgrade while keeping default tab-switch spikes ignored.
     if (state.allowFreezeStep && dt <= 1.5) {
       state.slow += 0.18
@@ -46,6 +48,15 @@ export function stepQualityBudget(state, dt, hidden = false) {
         state.q -= 1
       }
     }
+    return state.q
+  }
+  const in30HzBand = dt >= 0.029 && dt <= 0.044
+  state.emaDt = state.emaDt ? state.emaDt + (dt - state.emaDt) * 0.18 : dt
+  state.vsync30 = in30HzBand ? Math.min(30, (state.vsync30 || 0) + 1) : 0
+  // Steady 30Hz OS VSync cap (e.g. iOS Low Power Mode on 60Hz or 120Hz ProMotion,
+  // where ticks land at 33.3ms with occasional 41.7ms 5x8.33ms jitter) is NOT GPU overload.
+  if (in30HzBand && state.vsync30 >= 8 && state.emaDt >= 0.030 && state.emaDt <= 0.0395) {
+    state.slow = Math.max(0, state.slow - dt * 0.65)
     return state.q
   }
   const weight = dt > 0.12 ? dt * 1.65 : dt

@@ -34,20 +34,37 @@ test('background, invalid, stalled and manual frames leave the budget untouched'
   stepQualityBudget(state, .1, true)
   state.mode = '2'
   stepQualityBudget(state, .1)
-  assert.deepEqual(state, { mode: '2', q: 2, slow: 1.3 })
+  assert.equal(state.q, 2)
+  assert.equal(state.slow, 1.3)
   state.mode = 'auto'
   stepQualityBudget(state, .026)
   assert.equal(state.slow, 1.3 - .026 * .65)
 })
 
-test('pixelBudget tightens q=1 only on coarse pointers while keeping desktop q=2 unchanged', () => {
+test('steady 30Hz OS Low Power Mode VSync lock (including ProMotion 41.7ms ticks) never drops quality tier while real stutters still downgrade', () => {
+  const lpm = { mode: 'auto', q: 1, slow: 0 }
+  for (let i = 0; i < 300; i++) {
+    const dt = i % 5 === 0 ? 0.0417 : 1 / 30
+    assert.equal(stepQualityBudget(lpm, dt, false), 1, `frame ${i} dropped q under 30Hz ProMotion LPM`)
+  }
+  assert.equal(lpm.slow, 0)
+
+  // Genuine stuttering GPU (< 22 FPS / erratic spikes) must still step down cleanly.
+  const slowGpu = { mode: 'auto', q: 1, slow: 0 }
+  for (let i = 0; i < 40; i++) {
+    stepQualityBudget(slowGpu, i % 2 === 0 ? 0.048 : 0.062, false)
+  }
+  assert.equal(slowGpu.q, 0)
+})
+
+test('pixelBudget keeps crisp Retina ratios on coarse pointers (>=1.0x CSS floor) and desktop q=2 unchanged', () => {
   assert.equal(isCoarsePointer(q => ({ matches: q === '(pointer: coarse)' })), true)
   assert.equal(isCoarsePointer(() => ({ matches: false })), false)
   assert.equal(isCoarsePointer(() => { throw new Error('blocked') }), false)
   assert.deepEqual(pixelBudget(2, false), { limit: 2.7e6, ratio: 2 })
   assert.deepEqual(pixelBudget(2, true), { limit: 2.7e6, ratio: 2 })
   assert.deepEqual(pixelBudget(1, false), { limit: 1.5e6, ratio: 1.4 })
-  assert.deepEqual(pixelBudget(1, true), { limit: 0.95e6, ratio: 1.25 })
+  assert.deepEqual(pixelBudget(1, true), { limit: 1.5e6, ratio: 1.65 })
   assert.deepEqual(pixelBudget(0, false), { limit: 0.85e6, ratio: 1 })
-  assert.deepEqual(pixelBudget(0, true), { limit: 0.48e6, ratio: 0.85 })
+  assert.deepEqual(pixelBudget(0, true), { limit: 0.85e6, ratio: 1.1 })
 })

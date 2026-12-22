@@ -37,6 +37,11 @@ const inputs = /* glsl */`
 `
 const light = /* glsl */`
   vec3 weathered(vec3 colour, vec3 albedo, vec3 n, float texels, vec3 footprint3) {
+    if (!gl_FrontFacing) {
+      float slabBand = smoothstep(.0, .08, abs(fract(vPoint.y / 1.2) - .5));
+      float nightFade = 1. - smoothstep(.28, .81, climate.y) * .72;
+      return vec3(.16, .155, .148) * (.72 + .28 * slabBand) * nightFade;
+    }
     float wet = climate.w, night = climate.y, cloud = climate.x;
     float evening = smoothstep(.17,.7,night);
     float dark = smoothstep(.66,1.,night);

@@ -799,5 +799,10 @@ export const KO_DICT = {
   'Wings of Light': '빛의 날개',
   'Heavy': '원거리',
   'Max frame rate': '최대 프레임 레이트',
-  'Auto (Max Hz)': '자동 (최대 Hz)'
+  'Auto (Max Hz)': '자동 (최대 Hz)',
+  'Auto-lock assist (L)': '보조 자동 록온 (L)',
+  'Auto-lock assist ON · Press L to toggle': '보조 자동 록온 ON · L키로 전환',
+  'Auto-lock assist OFF · Manual aim': '보조 자동 록온 OFF · 수동 조준',
+  'Hold active front guard with unlimited hold time (0.22s Just Guard parry; 20s reboot if shield breaks)': '시간 제한 없이 정면 가드 유지 (0.22초 저스트 가드 / 파괴 시 20초 재충전)',
+  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': '보조 자동 록온 ON / OFF 전환 (기본 ON)'
 }

@@ -10,6 +10,8 @@ import { bearingMask,core } from './ruins-core.mjs'
 import { rubble } from './ruins-rubble.mjs'
 import { ruinMaterial } from './ruins-light.mjs'
 import { crossSection, lining } from './ruins-section.mjs'
+import { damageRow } from './impact-body.mjs'
+import { sectionLost } from './impact-support.mjs'
 
 // Two surfaces cover the whole active district. Keep the solid inner faces
 // visible in reflections; fine wires and individual flakes are camera-only.
@@ -147,30 +149,47 @@ function stream(scene,material,fine) {
 
 // Immutable damage rows also change on superficial chipping. Rebuild faces
 // only for broken cells and their direct neighbours, never on every shot.
-function destroyed(rows,previous) {
-  const next=new Map(),added=[]
+function destroyed(rows,previous,erased) {
+  const next=new Map(),nextErased=new Set(),added=[],changedErased=[]
   let changed=false
   for (const [id,value,list] of rows) {
     const old=previous.get(id)
     const cell=old?.cell??chunkById(id)
     if (!cell || value<cell.hp || cell.kind==='tree') continue
-    if(old && old.list!==list) changed=true
-    next.set(id,old && old.list===list ? old : {cell,list})
+    let effectiveList=list
+    if (list && !cell.cover && !cell.staticProp && !cell.dynamic && sectionLost(cell,list)) {
+      const above=chunkNeighbor(id,4)
+      const aboveRow=above ? damageRow(rows,above) : null
+      const aboveCell=aboveRow && !aboveRow[2] ? chunkById(above) : null
+      if (aboveCell && aboveRow[1]>=aboveCell.hp) effectiveList=undefined
+    }
+    if (old && old.list!==effectiveList) {
+      changed=true
+      if (Boolean(old.list)!==Boolean(effectiveList)) changedErased.push(id)
+    }
+    next.set(id,old && old.list===effectiveList ? old : {cell,list:effectiveList})
+    if (!effectiveList) nextErased.add(id)
     if (!old) added.push(id)
   }
   if (next.size-added.length!==previous.size) {
     // A replay seek or a replaced arena may also put cells back.
     for (const row of next.values()) row.mask=undefined
   } else {
-    if (!added.length && !changed) return previous
+    if (!added.length && !changed) return {broken:previous,erased}
     for (const id of added) {
       for (let bit=1;bit<=32;bit*=2) {
-        const adjacent=previous.get(chunkNeighbor(id,bit))
+        const adjacent=next.get(chunkNeighbor(id,bit))
+        if (adjacent) adjacent.mask=undefined
+      }
+    }
+    for (const id of changedErased) {
+      for (let bit=1;bit<=32;bit*=2) {
+        const adjacent=next.get(chunkNeighbor(id,bit))
         if (adjacent) adjacent.mask=undefined
       }
     }
   }
-  return next
+  return {broken:next,erased:nextErased}
 }
 
 const closeRadius=[23,45,69],maxRadius=[206,325,465]
@@ -187,7 +206,7 @@ export function ruins(scene,skyline) {
   const shell=stream(scene,material,false),edges=stream(scene,material,true)
   const last=new Vector3(),scratch=new Masonry()
   const cache=new Map(),plans=new Map(),keep=new Set()
-  let broken=new Map(),rows,quality=2,dirty=true,pending=false
+  let broken=new Map(),erased=new Set(),rows,quality=2,dirty=true,pending=false
   const queue=[],coarse=[],near=[],cores=[]
   const planItems=[],itemPool=[],queuePool=[]
   let px=0,py=0,pz=0,maxR2=0,itemCount=0
@@ -196,7 +215,7 @@ export function ruins(scene,skyline) {
     const {cell}=building
     const dist=(cell.x-px)**2+(cell.y-py)**2+(cell.z-pz)**2
     if (dist>maxR2) return
-    const mask=building.mask??=neighbors(cell.id,broken)
+    const mask=building.mask??=neighbors(cell.id,building.list?broken:erased)
     if (!mask && !(cell.faces&down)) return
     let item=itemPool[itemCount]
     if (!item) {
@@ -233,7 +252,7 @@ export function ruins(scene,skyline) {
       const row=prior?.mask===mask && prior.list===list ? prior : {mask,cell,list}
       const extra=!list && i<coreLim && dist<coreR2 && !!(mask&sides)
       if (extra && (recheck || row.bearing==null)) {
-        const bearing=bearingMask(cell.id,mask,broken)
+        const bearing=bearingMask(cell.id,mask,erased)
         if (bearing!==row.bearing) {
           row.bearing=bearing
           row.core=null
@@ -264,6 +283,7 @@ export function ruins(scene,skyline) {
     edges.draw(EMPTY)
     cache.clear()
     broken.clear()
+    erased.clear()
     plans.clear()
     keep.clear()
     rows=null
@@ -281,7 +301,9 @@ export function ruins(scene,skyline) {
     }
     if (next!==rows) {
       const before=broken
-      broken=destroyed(next,broken)
+      const updated=destroyed(next,broken,erased)
+      broken=updated.broken
+      erased=updated.erased
       rows=next
       dirty||=broken!==before
     }

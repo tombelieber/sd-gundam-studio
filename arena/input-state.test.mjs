@@ -849,3 +849,25 @@ test('mobile aimAssist is non-sticky and resets when slowdown clears or PC mouse
   assert.equal(ctrl.aimAssist, false)
   ctrl.dispose()
 })
+
+test('KeyL toggles autoLock (default ON, preserved across reset) and nudge ignores sensitivity', () => {
+  const toggles = []
+  const c = pilotState({onAutoLock: v => toggles.push(v)})
+  assert.equal(c.autoLock, true)
+  assert.equal(c.sample(.01).autoLock, true)
+  c.key('KeyL', true, 10)
+  c.key('KeyL', false, 20)
+  assert.equal(c.autoLock, false)
+  assert.equal(c.sample(.01).autoLock, false)
+  c.reset()
+  assert.equal(c.autoLock, false)
+  c.key('KeyL', true, 30)
+  assert.equal(c.autoLock, true)
+  assert.deepEqual(toggles, [false, true])
+  c.align(0, 0)
+  c.sensitivity = 3.5
+  c.nudge(0.05, -0.02)
+  const s = c.sample(.01)
+  assert.ok(Math.abs(s.yaw - 0.05) < 1e-9)
+  assert.ok(Math.abs(s.pitch + 0.02) < 1e-9)
+})

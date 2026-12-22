@@ -106,6 +106,7 @@ export function input(canvas, callbacks = {}) {
   }
   let lastWheel = -Infinity
   let lastRawAt = -Infinity, lastPointerAt = -Infinity
+  let lastUserLookAt = -Infinity, lastUserLookDx = 0, lastUserLookDy = 0
   function release() {
     state.reset()
     touch.clear()
@@ -117,6 +118,9 @@ export function input(canvas, callbacks = {}) {
     lastWheel = -Infinity
     lastRawAt = -Infinity
     lastPointerAt = -Infinity
+    lastUserLookAt = -Infinity
+    lastUserLookDx = 0
+    lastUserLookDy = 0
   }
   function exitLockQuietly() {
     if (typeof document !== 'undefined' && document.pointerLockElement === canvas) {
@@ -291,6 +295,9 @@ export function input(canvas, callbacks = {}) {
       if (!(e.buttons & 3)) { dragging = false; return }
     }
     if (dx || dy) {
+      lastUserLookAt = now
+      lastUserLookDx = dx
+      lastUserLookDy = dy
       state.aimAssist = false
       state.turn(dx * .00245, -dy * .00245)
     }
@@ -350,7 +357,7 @@ export function input(canvas, callbacks = {}) {
     return command
   }
   return {
-    sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, rearm: release,
+    sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, nudge: state.nudge, rearm: release,
     setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, setViewState: touch.setViewState,
     setCombatState: touch.setCombatState,
     setTouchSlowdown(v) {
@@ -370,6 +377,9 @@ export function input(canvas, callbacks = {}) {
     get passiveShieldEnabled() { return state.passiveShieldEnabled },
     get dragoonMode() { return state.dragoonMode },
     get aimAssist() { return state.aimAssist },
+    get autoLock() { return state.autoLock },
+    set autoLock(v) { state.autoLock = !!v },
+    get lastUserLook() { return { at: lastUserLookAt, dx: lastUserLookDx, dy: lastUserLookDy } },
     get weapon() { return state.weapon },
     get locked() { return active && locked },
     get chatOpen() { return state.chatOpen },

@@ -112,7 +112,7 @@ test('2. Marvel Rivals Iron Man open-map boost: free hover/cruise, Quick Step 18
   tick(40) // total 1.0s -> ~0.5s of regen ≈ +19
   assert.ok(p.boost > releasedBoost + 14, `expected fast 38/s regen after 0.5s delay, got ${p.boost}`)
 
-  // Drain to 0 via Quick Step at 18 boost -> triggers 1.1s Boost Overheat (disables Quick Step & Active Guard; free slow flight still works).
+  // Drain to 0 via Quick Step at 18 boost -> triggers 1.1s Boost Overheat (disables Quick Step; Active Guard STILL stays up & free slow flight works).
   p.boost = 18
   inputs[0] = { mz: 1, boost: true }
   tick(2)
@@ -122,7 +122,7 @@ test('2. Marvel Rivals Iron Man open-map boost: free hover/cruise, Quick Step 18
   inputs[0] = { mz: 1, guard: 3 }
   const pxBefore = p.x, pzBefore = p.z
   tick(2)
-  assert.equal(p.guard, 0, 'Active Guard disabled during Boost Overheat')
+  assert.equal(p.guard, 3, 'Active Guard stays up indefinitely even during Boost Overheat')
   assert.ok(Math.hypot(p.x - pxBefore, p.z - pzBefore) > 0, 'free slow flight still works while overheated')
 })
 
@@ -193,11 +193,11 @@ test('4. Crosshair target Red vs Yellow (NO hard auto-lock) + w2 Twin Salvo + Sc
   assert.ok(snip.events('shot').some(e => e.weapon === 5 && e.scoped))
 })
 
-test('5. SDGO Passive Shield (default ON/toggleable), Active Guard (130° / 75% DR), Just Guard (0.22s), Shield Break (0.8s/12s), Saber pierce & Rail stagger', () => {
+test('5. SDGO Passive Shield (default ON/toggleable), Active Guard (130° / 75% DR, unlimited hold), Just Guard (0.22s), Shield Break (0.8s/20s/25%), Saber pierce & Rail stagger', () => {
   assert.deepEqual([...SHIELD_HP_BY_ROLE], [180, 260, 150])
   assert.equal(JUST_GUARD_WINDOW, 0.22)
   assert.equal(JUST_GUARD_BOOST_RESTORE, 25)
-  assert.equal(SHIELD_BREAK_COOLDOWN, 12)
+  assert.equal(SHIELD_BREAK_COOLDOWN, 20)
   assert.equal(SHIELD_BREAK_STAGGER, 0.8)
 
   // Default passive shield ON -> 50% DR on front-left shot & drains shieldHp.
@@ -246,15 +246,58 @@ test('5. SDGO Passive Shield (default ON/toggleable), Active Guard (130° / 75% 
   assert.equal(saberHits[0].amount, 65, 'Saber hit 1 must pierce active guard for full 65 dmg')
   assert.ok(Math.abs(d4.q.shieldHp - (150 - 65 * 1.5)) < 1, `Saber deals 1.5x shield break damage (got ${d4.q.shieldHp})`)
 
-  // Break shield with hit 2 -> 0.8s stagger + 12s cooldown.
+  // Break shield with hit 2 -> 0.8s stagger + 20s cooldown.
   d4.inputs[0] = {}
   d4.tick(12)
   d4.inputs[0] = { weapon: 1, fire: true }
   d4.tick(15)
   assert.ok(d4.events('shieldBreak').length === 1)
   assert.equal(d4.q.shieldBroken, true)
-  assert.ok(d4.q.shieldCooldown > 10)
+  assert.ok(d4.q.shieldCooldown > 18)
   assert.ok(d4.q.stagger > 0.3)
+
+  // Verify unlimited Active Guard hold at boost === 0 (zero boost drain, pauses passive shield regen until released).
+  const hold = openAirPvpDuel()
+  hold.q.boost = 0
+  hold.q.shieldHp = 100
+  hold.inputs[1] = { guard: 3 }
+  hold.tick(1) // raise guard (stepShield runs before posture on tick 1)
+  const heldHp = hold.q.shieldHp
+  hold.tick(900) // 15s continuous hold at 0 boost!
+  assert.equal(hold.q.guard, 3, 'Active Guard must hold indefinitely at 0 boost')
+  assert.equal(hold.q.shieldHp, heldHp, 'Held shield neither decays nor regens passively')
+  // Block incoming rifle hit: drains ONLY shieldHp, never boost.
+  hold.inputs[0] = { weapon: 2, fire: true }
+  hold.tick(12)
+  assert.equal(hold.q.shieldHp, heldHp - 34)
+  assert.equal(hold.q.guard, 3)
+  // Release guard -> passive regen resumes after delay.
+  hold.inputs[0] = {}
+  hold.inputs[1] = {}
+  hold.tick(360) // 6s > 5s regen delay
+  assert.ok(hold.q.shieldHp > heldHp - 34, 'Shield HP regens after releasing guard')
+
+  // Verify full 20s Shield Break lockout -> reboots at 25% (45 for Duelist) and charges smoothly to 100%.
+  const brk = openAirPvpDuel(0, 0) // Duelist 180 maxShieldHp
+  brk.q.shieldHp = 10
+  brk.inputs[1] = { guard: 3 }
+  brk.tick(20) // past Just Guard
+  brk.inputs[0] = { weapon: 2, fire: true }
+  brk.tick(15)
+  assert.equal(brk.q.shieldBroken, true)
+  assert.equal(brk.q.shieldHp, 0)
+  assert.equal(brk.q.guard, 0)
+  brk.inputs[0] = {}
+  brk.inputs[1] = {}
+  brk.tick(1155) // ~19.5s total elapsed (< 20s lockout)
+  assert.equal(brk.q.shieldBroken, true, 'Shield must stay broken through 19.5s')
+  assert.equal(brk.q.shieldHp, 0)
+  assert.equal(brk.q.guard, 0)
+  brk.tick(60) // ~20.5s total elapsed -> reboot at 25% (45) + ~0.5s regen
+  assert.equal(brk.q.shieldBroken, false)
+  assert.ok(brk.q.shieldHp >= 45 && brk.q.shieldHp < 80, `Expected reboot near 25% (45), got ${brk.q.shieldHp}`)
+  brk.tick(420) // 7s later -> fully recharged
+  assert.equal(brk.q.shieldHp, 180)
 
   // Weapon 7 Paired Rails: 65 dmg + 0.35s stagger + 1.5x shield break!
   const d5 = openAirPvpDuel()

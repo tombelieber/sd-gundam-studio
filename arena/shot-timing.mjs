@@ -16,8 +16,7 @@ export function selectShot(p, input, reserved = 0) {
   let w = input.weapon
   if (!Number.isInteger(w) || w < 1 || w > 10) return 0
   if (input.guard === 1 || input.guard === 2) {
-    const minBoost = p.guard ? 0.01 : 8
-    if (!(p.boost >= minBoost)) return 0
+    if (p.shieldBroken || !((p.shieldHp ?? 1) > 0)) return 0
     w = input.guard === 1 ? 9 : 10
   }
   const spec = arsenal[w]

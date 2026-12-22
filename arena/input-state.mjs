@@ -8,7 +8,7 @@ const keys = {
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'jump', KeyC: 'comm',
   Tab: 'score', Escape: 'menu', KeyV: 'cycle', KeyT: 'ping', KeyR: 'bank',
   ControlLeft: 'dive', ControlRight: 'dive', KeyQ: 'ult', KeyG: 'skill', KeyB: 'lens',
-  KeyE: 'guard', KeyF: 'shield', KeyU: 'cover', KeyX: 'stow', KeyZ: 'console',
+  KeyE: 'guard', KeyF: 'shield', KeyL: 'autoLock', KeyU: 'cover', KeyX: 'stow', KeyZ: 'console',
   Enter: 'chat', NumpadEnter: 'chat'
 }
 for (let n = 1; n <= 6; n++) keys['Digit' + n] = keys['Numpad' + n] = n
@@ -51,10 +51,10 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onDragoon, onBank, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onAutoLock, onDragoon, onBank, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set(), comms = new Set()
   const selected = [5, 2]
-  let bank = 0, lastBank = 0, last = 5, cover = 3, stow = false, shieldOn = true, dragoonMode = 0, aimAssist = false, chatOpen = false, scoreInteractive = false
+  let bank = 0, lastBank = 0, last = 5, cover = 3, stow = false, shieldOn = true, dragoonMode = 0, aimAssist = false, autoLock = true, chatOpen = false, scoreInteractive = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
   let touchX = 0, touchZ = 0, dash = null
@@ -87,6 +87,9 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
   }
   function turn(dx, up) {
     align(yaw + dx * sensitivity * aimScale, pitch + up * sensitivity * aimScale)
+  }
+  function nudge(dyaw, dpitch) {
+    align(yaw + dyaw, pitch + dpitch)
   }
   function action(source, name, down, immediate = true, eventAt) {
     // Hold Tab + Right-Click upgrades instant peek into hands-free mouse-interactive roster
@@ -133,6 +136,12 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       if (name === 'shield') {
         shieldOn = !shieldOn
         onShield?.(shieldOn ? cover : 0)
+        emit(eventAt)
+        return
+      }
+      if (name === 'autoLock') {
+        autoLock = !autoLock
+        onAutoLock?.(autoLock)
         emit(eventAt)
         return
       }
@@ -288,7 +297,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       ping: live ? ping : triggers.ping.read(dt), mx: clamp(mx), mz: clamp(mz), yaw, pitch, weapon: selected[bank],
       boost, lock: !!locks.size, fire, guard, stow: stow && !guard && !fire,
       passiveShield: shieldOn, dragoonMode,
-      castUlt, castSkill, mobilityMode: bank, aimAssist,
+      castUlt, castSkill, mobilityMode: bank, aimAssist, autoLock,
       jump: live ? triggers.jump.held : triggers.jump.read(dt),
       dive: live ? triggers.dive.held : triggers.dive.read(dt)
     }
@@ -313,7 +322,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     return command
   }
   return {
-    reset, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, align, cycleWeapon, move,
+    reset, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, nudge, align, cycleWeapon, move,
     get weapon() { return selected[bank] },
     set weapon(v) { select(Number.isInteger(v) && v >= 1 && v <= 10 ? v : 5) },
     get bank() { return bank },
@@ -325,6 +334,8 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     set dragoonMode(v) { dragoonMode = v ? 1 : 0 },
     get aimAssist() { return aimAssist },
     set aimAssist(v) { aimAssist = !!v },
+    get autoLock() { return autoLock },
+    set autoLock(v) { autoLock = !!v },
     get castUlt() { return triggers.ult.held },
     get castSkill() { return triggers.skill.held },
     get controlDown() { return pressed.has('ControlLeft') || pressed.has('ControlRight') },

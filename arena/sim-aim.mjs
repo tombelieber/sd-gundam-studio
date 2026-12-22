@@ -11,6 +11,7 @@ import {
 } from './lag-comp.mjs'
 import { blocked, obstruction } from './map.mjs'
 import { arsenal } from './arsenal.mjs'
+import { SNIPER_STEALTH_TAG_RANGE, isStealthSniping } from './sniper-scope.mjs'
 
 export const center = p => ({ x: p.x, y: p.y + BODY_CENTER_Y, z: p.z })
 export const range = (p, q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)
@@ -141,15 +142,17 @@ function writeDirection(yaw, pitch, out) {
   return out
 }
 
+export function impactAlong(origin, dir, reach, damageChunks, airspace) {
+  const dx = dir.x * reach, dy = dir.y * reach, dz = dir.z * reach
+  const end = { x: origin.x + dx, y: origin.y + dy, z: origin.z + dz }
+  const t = obstruction(origin, end, 0, damageChunks, airspace)
+  return { x: origin.x + t * dx, y: origin.y + t * dy, z: origin.z + t * dz }
+}
+
 // A miss still needs to end at the visible surface, even when a player is
 // dashing over a roof or aiming down from high above the battlefield.
 export function impact(p, reach, damageChunks, airspace) {
-  const a = center(p)
-  const v = direction(p.yaw, p.pitch)
-  const dx = v.x * reach, dy = v.y * reach, dz = v.z * reach
-  const end = { x: a.x + dx, y: a.y + dy, z: a.z + dz }
-  const t = obstruction(a, end, 0, damageChunks, airspace)
-  return { x: a.x + t * dx, y: a.y + t * dy, z: a.z + t * dz }
+  return impactAlong(center(p), direction(p.yaw, p.pitch), reach, damageChunks, airspace)
 }
 
 export function face(p, q) {
@@ -163,6 +166,9 @@ export function effectiveRange(weapon) {
 }
 
 export const SOFT_LOCK_MAX_RANGE = 96
+export const AUTO_LOCK_ACQUIRE_COS = 0.945
+export const AUTO_LOCK_HOLD_COS = 0.89
+export const AUTO_LOCK_MAX_CONVERGE_COS = 0.939
 const SOFT_LOCK_TURN_RATE = 2.8
 
 function wrapAngle(a) {
@@ -285,6 +291,69 @@ export function pickTarget(state, p, input = p) {
   if (held && range(p, held) <= SOFT_LOCK_MAX_RANGE && visible(state, p, held)) return held.id
   return candidates(state, p, input, SOFT_LOCK_MAX_RANGE, .848, false)
     .find(q => (q.evadeUntil ?? 0) <= now)?.id ?? -1
+}
+
+// Passive SDGO-style forward-cone target acquisition with hold hysteresis.
+// Never spins 360° behind the pilot and respects Step-Cut evade and sniper stealth.
+export function pickAutoLockTarget(state, p, input = p) {
+  if ((state.flight && !state.pvp) || p.stow) return -1
+  const now = state?.time ?? 0
+  const v = direction(input.yaw ?? p.yaw, input.pitch ?? p.pitch)
+  const origin = center(p)
+  const held = state.players[p.target]
+  if (held && !held.vacant && held.team !== p.team && held.hp > 0 && !held.invuln && (held.evadeUntil ?? 0) <= now) {
+    const hBody = center(held)
+    const hdx = hBody.x - origin.x, hdy = hBody.y - origin.y, hdz = hBody.z - origin.z
+    const hd = Math.hypot(hdx, hdy, hdz)
+    if (hd <= SOFT_LOCK_MAX_RANGE && !(isStealthSniping(held, now) && hd > SNIPER_STEALTH_TAG_RANGE)) {
+      const hcos = hd > .001 ? (hdx * v.x + hdy * v.y + hdz * v.z) / hd : 1
+      if (hcos >= AUTO_LOCK_HOLD_COS && !blocked(origin, hBody, 0, state.damageChunks, state.airspace)) {
+        return held.id
+      }
+    }
+  }
+  let bestId = -1
+  let bestRank = Infinity
+  for (let i = 0; i < state.players.length; i++) {
+    const q = state.players[i]
+    if (!q || q.vacant || q.team === p.team || q.hp <= 0 || q.invuln || (q.evadeUntil ?? 0) > now) continue
+    const body = center(q)
+    const dx = body.x - origin.x, dy = body.y - origin.y, dz = body.z - origin.z
+    const d = Math.hypot(dx, dy, dz)
+    if (d > SOFT_LOCK_MAX_RANGE || (isStealthSniping(q, now) && d > SNIPER_STEALTH_TAG_RANGE)) continue
+    const cosine = d > .001 ? (dx * v.x + dy * v.y + dz * v.z) / d : 1
+    if (cosine < AUTO_LOCK_ACQUIRE_COS) continue
+    if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
+    const rank = (1 - cosine) * 260 + d * 0.45
+    if (rank < bestRank) {
+      bestRank = rank
+      bestId = q.id
+    }
+  }
+  return bestId
+}
+
+// Straight-line launch convergence vector with light velocity lead for Red-Locked targets.
+// Projectiles stay strictly straight (tracking: false); never bends mid-air.
+export function aimConvergeDir(state, p, q, speed, maxCos = AUTO_LOCK_MAX_CONVERGE_COS) {
+  if (!p || !q || q.vacant || q.hp <= 0) return null
+  const raw = direction(p.yaw || 0, p.pitch || 0)
+  const origin = center(p)
+  const base = center(q)
+  const dist = Math.hypot(base.x - origin.x, base.y - origin.y, base.z - origin.z)
+  const leadT = speed > 0 ? Math.min(0.22, (dist / speed) * 0.32) : 0
+  let pt = leadT > 0
+    ? { x: base.x + (q.vx || 0) * leadT, y: base.y + (q.vy || 0) * leadT, z: base.z + (q.vz || 0) * leadT }
+    : base
+  if (leadT > 0 && blocked(origin, pt, 0, state.damageChunks, state.airspace)) {
+    pt = base
+  }
+  const dx = pt.x - origin.x, dy = pt.y - origin.y, dz = pt.z - origin.z
+  const len = Math.hypot(dx, dy, dz)
+  if (len <= 0.001) return null
+  const dir = { x: dx / len, y: dy / len, z: dz / len }
+  if (dir.x * raw.x + dir.y * raw.y + dir.z * raw.z < maxCos) return null
+  return dir
 }
 
 export function lockStateFor(state, p, targetId) {

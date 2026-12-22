@@ -32,8 +32,9 @@ function tint(x,z,y,p) {
   ]
 }
 
-function mountainMesh(level,material,shade) {
-  const {width,depth,pitch} = relief[level]
+function mountainMesh(level,material,shade,coarseMobile=false) {
+  const {width,depth,pitch:basePitch} = relief[level]
+  const pitch = level === 1 && coarseMobile ? basePitch * 2 : basePitch
   const columns = 1 + 2*width/pitch
   const ids = new Int32Array(columns*(1+2*depth/pitch)).fill(-1)
   const positions=[], colors=[], indices=[], headings=[], summit = []
@@ -110,7 +111,8 @@ function mountainMesh(level,material,shade) {
   return mesh
 }
 
-export function terrain(scene, ortho) {
+export function terrain(scene, ortho, options = null) {
+  const coarseMobile = !!options?.coarseMobile
   const shade = reliefShade()
   const {material, rain, sunlight, stone} = mountainMaterial(ortho,shade.canopy)
   const twilight = {value:0}
@@ -120,8 +122,8 @@ export function terrain(scene, ortho) {
   const roads=approaches(twilight,shade)
   group.add(roads.mesh)
   let summitStreets, summitCars, summitStops, summitQuality=0
-  const foothills = mountainMesh(0,material,shade)
-  group.add(foothills, mountainMesh(1,material,shade), horizon(material), port(twilight))
+  const foothills = mountainMesh(0,material,shade,false)
+  group.add(foothills, mountainMesh(1,material,shade,coarseMobile), horizon(material), port(twilight))
   const details = hillDetails(group,shade,sunlight)
   const cliffs = outcrops(shade,stone,sunlight,rain)
   group.add(cliffs)

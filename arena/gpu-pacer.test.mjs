@@ -192,8 +192,28 @@ test('DRS controller detects 120Hz and 240Hz desktop frame pacing and guards mob
 
   const drsMob = createDrsController({ coarseMobile: true })
   for (let i = 0; i < 400; i++) drsMob.sample(28, false)
-  assert.equal(drsMob.scale, 0.68)
-  assert.equal(drsMob.applyBudget(0.85), 0.65)
+  assert.equal(drsMob.scale, 0.78)
+  assert.equal(drsMob.applyBudget(1.1), 1.0)
+  assert.ok(drsMob.applyBudget(1.65) >= 1.28)
+})
+
+test('DRS detects steady 30Hz OS Low Power Mode cap (including ProMotion 41.7ms ticks), preserves full Retina scale, and promotes back to 60/120Hz when lifted', () => {
+  const drs = createDrsController({ coarseMobile: true, maxTargetHz: 120 })
+  for (let i = 0; i < 180; i++) {
+    const ms = i % 5 === 0 ? 41.7 : 33.4
+    drs.sample(ms, false)
+    assert.equal(drs.scale, 1.0, `frame ${i} scaled down under 30Hz ProMotion Low Power Mode`)
+  }
+  assert.equal(drs.targetHz, 30)
+  assert.equal(drs.applyBudget(1.65), 1.65)
+
+  // Turning off Low Power Mode (60Hz -> 120Hz) restores high refresh cleanly.
+  for (let i = 0; i < 120; i++) drs.sample(16.6, false)
+  assert.equal(drs.targetHz, 60)
+  assert.equal(drs.scale, 1.0)
+  for (let i = 0; i < 500; i++) drs.sample(8.3, false)
+  assert.equal(drs.targetHz, 120)
+  assert.equal(drs.scale, 1.0)
 })
 
 test('DRS unlocks 60/90/120/144/165/240Hz on both desktop and mobile, scales down before dropping Hz, and supports live setMaxTargetHz', () => {
@@ -223,11 +243,11 @@ test('DRS unlocks 60/90/120/144/165/240Hz on both desktop and mobile, scales dow
   let firstDropHz = null
   for (let i = 0; i < 1200; i++) {
     thermal.sample(8.5, false)
-    if (thermal.targetHz === 165 && thermal.scale < 1.0 && thermal.scale > 0.68) {
+    if (thermal.targetHz === 165 && thermal.scale < 1.0 && thermal.scale > 0.78) {
       sawScaleDownWhile165 = true
     }
     if (firstDropHz === null && thermal.targetHz < 165) {
-      assert.ok(thermal.scale <= 0.70, `dropped Hz prematurely at scale=${thermal.scale}`)
+      assert.ok(thermal.scale <= 0.80, `dropped Hz prematurely at scale=${thermal.scale}`)
       firstDropHz = thermal.targetHz
     }
   }

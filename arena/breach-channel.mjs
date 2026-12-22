@@ -107,7 +107,7 @@ export const channelLookup = /* glsl */`
         // and rods. Only trim overlapping plates, never shade a second
         // procedural tunnel on top of the physical inner return.
         vec3 delta=q-axis*h;
-        if(dot(delta,delta)<.87*mouth.w*mouth.w) discard;
+        if(dot(delta,delta)<1.02*mouth.w*mouth.w) discard;
       #else
       // Recessed glass can lie metres behind the coarse contact strip.
       // Extend the mouth along the shot only, never onto the opposite face.
@@ -151,7 +151,13 @@ export const channelLookup = /* glsl */`
       if (!opened) {
         float cap=max(.17,depth-h)/max(.06,slope);
         channelLiner=max(.001,min(cap,travel));
-      } else if (travel<min(.84,.52*R)) channelLiner=max(.001,travel);
+      } else if (gl_FrontFacing) {
+        float endH=kind==0 ? min(depth,max(span,.55)) : depth;
+        float hHit=h+slope*travel;
+        if ((slope>=0. && hHit<=endH+.08) || (slope<0. && hHit>=-.15 && h>0.)) {
+          channelLiner=max(.001,travel);
+        }
+      }
       #endif
     }
   }
@@ -192,9 +198,10 @@ export const channelFinish = /* glsl */`
       float steel=smoothstep(.81,.96,layers)*smoothstep(.68,1.,t);
       float grain2=cutHash(floor(p*48.));
       float rough=.22+rock*.9+grain2*.46;
-      float fade=exp(-channelLiner*(slug?.86:.74));
-      vec3 matrix=mix(vec3(.155,.139,.124),vec3(.36,.44,.49),steel);
-      c=matrix*rough*light*(.11+.91*fade);
+      float fade=exp(-channelLiner*(channelOpen?.34:(slug?.86:.74)));
+      float slabBand=channelOpen ? .74+.26*smoothstep(.0,.10,abs(fract(p.y/.88)-.5)) : 1.;
+      vec3 matrix=mix(vec3(.18,.165,.15),vec3(.38,.45,.50),steel);
+      c=matrix*rough*light*slabBand*((channelOpen?.32:.11)+(channelOpen?.70:.91)*fade);
       float grooves=smoothstep(.82,.98,cos(a*11.+rock*4.41+h*.44));
       c+=vec3(.084,.12,.14)*grooves*light*rough*(slug?.77:.32)*smoothstep(.42,.91,t);
       c+=vec3(.025,.036,.052)*(.11+.61*steel)*rough;

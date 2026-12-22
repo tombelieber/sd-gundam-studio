@@ -243,7 +243,7 @@ export function coverGeometry() {
 export function cover(scene) {
   const {close,far,lights}=coverGeometry()
   const texture=coverAtlas()
-  const coat=new T.MeshStandardMaterial({vertexColors:true,map:texture,roughness:.66,metalness:.23})
+  const coat=new T.MeshStandardMaterial({vertexColors:true,map:texture,roughness:.66,metalness:.23,side:T.DoubleSide})
   const trim=new T.MeshBasicMaterial({vertexColors:true})
   const structure=new T.Mesh(close,coat), glow=new T.Mesh(lights,trim)
   const shadow=contact()

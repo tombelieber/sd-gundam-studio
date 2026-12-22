@@ -189,7 +189,7 @@ function ultDiamond(ctx, x, y, size, t, reduced) {
   ctx.restore()
 }
 
-function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage, t = 0, reduced = false) {
+function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage, t = 0, reduced = false, code = 'en') {
   const { p, spot, enemy, locked, distance, ultLock } = pin
   const isAce = Boolean(enemy && (p.ace || p.bounty || (p.streak ?? 0) >= 3))
   const length = arsenal[weapon]?.range ?? 0
@@ -207,6 +207,9 @@ function tag(ctx, pin, taken, cy, scale, compact, acquire, weapon, damage, t = 0
     if (!compact && radius < cy * .36 / scale && spot.y < cy * 1.55) {
       const below = radius + 12
       text(ctx, Math.round(distance * 5) + ' m', 0, below, 11.5, distance > length ? alert : white)
+      if (inRange && spot.y < cy * 1.50) {
+        text(ctx, translate('LOCK', '鎖定', code), 0, below + 13, 9.5, foe, 64)
+      }
     }
   }
   const width = locked ? 70 : enemy ? 48 : 38
@@ -425,7 +428,7 @@ export function targeting() {
     for (const pin of pins) {
       const n = strikes.numbers.get(pin.p.id)
       const tail = n && !reduced ? n.amount * clamp(1 - (t - n.t) * 3, 0, 1) : 0
-      tag(ctx, pin, taken, cy, scale, compact, reduced ? 0 : acquisition, me.weapon, tail, t, reduced)
+      tag(ctx, pin, taken, cy, scale, compact, reduced ? 0 : acquisition, me.weapon, tail, t, reduced, code)
     }
     let pointPulse = 0
     for (const [id, ping] of pings) {

@@ -98,7 +98,8 @@ export function buttons(input) {
     ((input.castUlt ? 1 : 0) << 11) |
     ((input.castSkill ? 1 : 0) << 12) |
     ((input.mobilityMode === 1 ? 1 : 0) << 13) |
-    ((input.aimAssist ? 1 : 0) << 14)
+    ((input.aimAssist ? 1 : 0) << 14) |
+    ((input.autoLock ? 1 : 0) << 15)
 }
 
 const unit = n => Math.max(-1, Math.min(1, n))
@@ -118,7 +119,8 @@ export function parseCommand(value) {
     castUlt: !!(bits & 2048),
     castSkill: !!(bits & 4096),
     mobilityMode: (bits & 8192) ? 1 : 0,
-    aimAssist: !!(bits & 16384)
+    aimAssist: !!(bits & 16384),
+    autoLock: !!(bits & 32768)
   }
 }
 

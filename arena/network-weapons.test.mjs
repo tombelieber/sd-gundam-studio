@@ -104,7 +104,7 @@ test('a tapped linked rifle stays committed through a swap and both teams see th
         assert.equal(hitEv.weapon, 8)
         assert.equal(hitEv.blocked, 1)
         assert.equal(hitEv.amount, target.maxHp - target.hp)
-        assert(frame.players[5].boost < 100)
+        assert(frame.players[5].shieldHp < frame.players[5].maxShieldHp)
       }
     }
     state.events.length = 0

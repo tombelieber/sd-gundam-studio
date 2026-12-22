@@ -799,5 +799,10 @@ export const TH_DICT = {
   'Wings of Light': 'ปีกแห่งแสง',
   'Heavy': 'ยิงหนัก',
   'Max frame rate': 'เฟรมเรตสูงสุด',
-  'Auto (Max Hz)': 'อัตโนมัติ (สูงสุด Hz)'
+  'Auto (Max Hz)': 'อัตโนมัติ (สูงสุด Hz)',
+  'Auto-lock assist (L)': 'ช่วยล็อกเป้าอัตโนมัติ (L)',
+  'Auto-lock assist ON · Press L to toggle': 'เปิดช่วยล็อกเป้าอัตโนมัติ · กด L เพื่อสลับ',
+  'Auto-lock assist OFF · Manual aim': 'ปิดช่วยล็อกเป้าอัตโนมัติ · เล็งเองล้วน',
+  'Hold active front guard with unlimited hold time (0.22s Just Guard parry; 20s reboot if shield breaks)': 'กดค้างยกโล่กันด้านหน้าได้ไม่จำกัดเวลา (กันเป๊ะ 0.22 วิ / โล่แตกต้องรอ 20 วิ)',
+  'Toggle SDGO assistive auto-lock ON / OFF (default ON)': 'เปิด/ปิดระบบช่วยล็อกเป้าอัตโนมัติ (เปิดเป็นค่าเริ่มต้น)'
 }

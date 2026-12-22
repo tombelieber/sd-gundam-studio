@@ -1,4 +1,4 @@
-import { Frustum, Group, Matrix4, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
+import { DoubleSide, Frustum, Group, Matrix4, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
 import { reflectionAtlas } from './skyline-reflections.mjs'
 import { tenantAtlas } from './skyline-panes.mjs'
 import { roomAtlas } from './skyline-rooms.mjs'
@@ -790,7 +790,7 @@ export function skyline(scene) {
         .mul(TSL.mix(pwr.mul(mean).mul(grad), lights, suites))
     }
 
-    material = new WebGPU.MeshBasicNodeMaterial({ fog: true })
+    material = new WebGPU.MeshBasicNodeMaterial({ fog: true, side: WebGPU.DoubleSide })
     material.colorNode = TSL.Fn(() => {
       const range = TSL.distance(TSL.cameraPosition, vPoint)
       const diffuse = TSL.max(0.0, TSL.dot(vFace, uSun))
@@ -1141,7 +1141,7 @@ export function skyline(scene) {
     material.uniforms = uniforms
     scene.userData.breachField?.patch?.(material, 'vPoint', 'vFinish.x>5.5')
   } else {
-    material = new ShaderMaterial({ vertexShader, fragmentShader, uniforms, fog:true })
+    material = new ShaderMaterial({ vertexShader, fragmentShader, uniforms, fog:true, side:DoubleSide })
     scene.userData.breachField?.patch(material,'vPoint','vFinish.x>5.5')
   }
   const shadows = streetShadows(group)
