@@ -173,9 +173,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const rig0Url=rigUrls[0]??null
   // Stage A: await critical core assets (sky, pavement, primary rig0) concurrently over HTTP/2
   // so cellular networks never pay a 2-wave waterfall.
-  // Stage B: on WebGPU, stream the 4.2 MB optional terrain orthophotos (ortho_hills + ortho_playfield)
-  // asynchronously after Stage A without blocking Hangar Frame 1; dynamic TSL ortho slots activate on arrival.
-  const deferOrthos = isWebGPU
+  // Stage B: on mobile WebGPU, stream the 4.2 MB optional terrain orthophotos (ortho_hills + ortho_playfield)
+  // asynchronously after Stage A without blocking Hangar Frame 1; desktop awaits them during boot so
+  // 4K KTX2 GPU uploads never land mid-combat.
+  const deferOrthos = isWebGPU && coarseMobile
   let loadedSteps=0
   const bootAssetStep = deferOrthos ? .07 : .045
   const bumpProgress=()=>{

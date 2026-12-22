@@ -388,12 +388,15 @@ export function armamentOptics(scene,getPilot){
     const isRemote=!e.self
     // Track remote pilots firing Full Burst or DRAGOONs for Studio Wings of Light shaders.
     if(isRemote&&(e.weapon===4||e.weapon===6)&&remoteWingIds.size<4)remoteWingIds.add(e.id)
-    // Bounded remote Studio volumetric pool (up to 6 concurrent remote pilots; gracefully
-    // falls back to fx-weapons.mjs crisp 3D tapered beams — never flat 2D rings — when full).
+    // Bounded remote Studio volumetric pool (desktop: up to 6 pilots / 16 beams; mobile q<=1:
+    // up to 3 pilots / 6 beams so 5v5 draw calls stay <= 125 while keeping 100% hero WoL & particles;
+    // overflow gracefully uses batched 3D tapered beams in fx-weapons.mjs — never flat 2D rings).
     if(isRemote){
-      if(!remoteActivePilots.has(e.id)&&remoteActivePilots.size>=REMOTE_PILOT_CAP)return false
+      const pilotLimit=coarseMobile&&quality<=1?3:REMOTE_PILOT_CAP
+      const beamLimit=coarseMobile&&quality<=1?6:remoteCap
+      if(!remoteActivePilots.has(e.id)&&remoteActivePilots.size>=pilotLimit)return false
       const needed=e.weapon===6?Math.min(8,e.limit-e.first):1
-      if(remoteCount+needed>remoteCap&&!(e.weapon===4&&remoteCount<remoteCap))return false
+      if(remoteCount+needed>beamLimit&&!(e.weapon===4&&remoteCount<beamLimit))return false
       remoteActivePilots.add(e.id)
     }
     if(prime){
