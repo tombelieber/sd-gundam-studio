@@ -79,8 +79,9 @@ export function forearms(world,assets){
   })
   // Deep skeleton-level invariant: regardless of any third-person clip's Wrist-to-Elbow
   // local twist, roll the forearm cuff purely around the Elbow->Wrist axis so the red
-  // MX2200 emitter (Guard +Z) ALWAYS faces strictly outward laterally (or forward on front brace).
-  function alignGuardOutward(cuffMatrix,side,elbow,wrist,guard,frontBrace){
+  // MX2200 emitter (Guard +Z) ALWAYS faces strictly outward laterally (idle), smoothly
+  // outward-forward (G passive side shield), or boldly forward (E active front brace).
+  function alignGuardOutward(cuffMatrix,side,elbow,wrist,guard,frontBrace,passiveWeight=0){
     if(!guard||!elbow||!wrist)return
     _pivot.setFromMatrixPosition(wrist.matrixWorld).applyMatrix4(cuffMatrix)
     _forearm.setFromMatrixPosition(elbow.matrixWorld).applyMatrix4(cuffMatrix).sub(_pivot)
@@ -91,7 +92,16 @@ export function forearms(world,assets){
     const sign=side==='R'?1:-1
     _camRot.setFromMatrix4(cam)
     if(frontBrace)_desN.set(sign*.18,-.35,-.92).applyMatrix3(_camRot)
-    else _desN.set(sign,.08,-.05).applyMatrix3(_camRot)
+    else if(passiveWeight>0.01){
+      const pw=Math.max(0,Math.min(1,passiveWeight))
+      // Smoothly roll real forearm cuff from idle lateral (sign, .08, -.05) into flanking
+      // side-buckler facing (sign*.36, -.08, -.93) so Guard red gem + MX2200 shield move as one.
+      _desN.set(
+        sign*(1-(1-.36)*pw),
+        .08-(.08+.08)*pw,
+        -.05-(.93-.05)*pw
+      ).normalize().applyMatrix3(_camRot)
+    }else _desN.set(sign,.08,-.05).applyMatrix3(_camRot)
     _curN.addScaledVector(_forearm,-_curN.dot(_forearm))
     _desN.addScaledVector(_forearm,-_desN.dot(_forearm))
     if(_curN.lengthSq()<1e-8||_desN.lengthSq()<1e-8)return
@@ -141,23 +151,10 @@ export function forearms(world,assets){
         _tmpM.decompose(_haloPos,_haloQ,_haloS)
         // Use true world-space scale from part.matrix * anchor.matrixWorld only —
         // never mix in part.matrix.getMaxScaleOnAxis() which carries 1/rootScale (2.551x).
+        // Keep Halo 100% coplanar with the real forearm Guard emitter gem for BOTH E active
+        // guard AND G passive side shield (ZERO detached camera-space quaternion override!).
         const baseScale=Math.max(_haloS.x,_haloS.y,_haloS.z)
-        const shieldScale=baseScale*(activeOn?1.68:1.24)*deploy
-        if(passiveOn){
-          // Camera-space outward-forward passive MX2200 orientation:
-          // - Camera space has Right = +X, Left = -X (`sign = side === 'R' ? 1 : -1`).
-          // - Normal `_pZ` faces boldly outward-forward so |view·normal| reads broad (~0.70-0.85).
-          // - In `stage/iris.js`, the tall 2.21u kite blade lies in local -Y and the 1.245u crown
-          //   lies in local +Y, so point `_pY` downward (matching E Active Guard) so the kite rises upright.
-          const sign=side==='R'?1:-1
-          _pZ.set(sign*.20,.10,-.975).normalize()
-          _pY.set(-sign*.09,-1,0)
-          _pY.addScaledVector(_pZ,-_pY.dot(_pZ)).normalize()
-          _pX.crossVectors(_pY,_pZ).normalize()
-          _pY.crossVectors(_pZ,_pX).normalize()
-          _pM.makeBasis(_pX,_pY,_pZ)
-          _haloQ.setFromRotationMatrix(_pM).premultiply(_camQ.setFromRotationMatrix(cam))
-        }
+        const shieldScale=baseScale*(activeOn?1.68:1.08)*deploy
         node.matrix.compose(_haloPos,_haloQ,_haloS.setScalar(shieldScale))
         node.matrixWorldNeedsUpdate=true
       }else{
@@ -228,7 +225,8 @@ export function forearms(world,assets){
     paints.userData.panelWet.value=weather.rain??0
     paints.userData.edgeLight.value.copy(pilot.mat.userData.edgeLight.value)
   }
-  function place(side,part,frame,base,frontBrace=false,alignGuard=false){
+  function place(side,part,frame,base,frontBrace=false,alignGuard=0){
+    const passiveWeight=typeof alignGuard==='number'?alignGuard:(alignGuard?1:0)
     const mesh=arms[side][part]
     if(!mesh.geometry||!base||Math.abs(base.matrixWorld.determinant())<1e-18)return
     mesh.matrix.multiplyMatrices(cam,frame)
@@ -252,23 +250,34 @@ export function forearms(world,assets){
         cuff.matrix.copy(mesh.matrix)
         if(base===n['Petal.'+side]&&elbow&&wrist&&bicep&&upper.geometry){
           const sign=side==='R'?1:-1
-          shoulder.set(sign*.702,-.72,-.23).applyMatrix4(cam)
+          const pw=frontBrace?0:Math.max(0,Math.min(1,passiveWeight))
+          shoulder.set(sign*(.702+.34*pw),-.72-.68*pw,-.23-.36*pw).applyMatrix4(cam)
           connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
-          if(frontBrace||alignGuard)alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
+          if(frontBrace||pw>0.01)alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace,pw)
           shoulder.set(sign*.59,-.86,-.055).applyMatrix4(cam)
           connect(upper.matrix,cuff.matrix,bicep,elbow,shoulder)
           upper.matrixWorldNeedsUpdate=upper.visible=true
         }else if(base===wrist&&elbow){
           // Anchor unarmed forearms to a fixed camera-space shoulder line so third-person clip
           // wrist-to-elbow bends never twist or shift the cockpit forearm unpredictably.
-          // On front brace, widen and slightly advance the virtual shoulder so the armored outer
-          // forearm sweeps heroically across the front without exposing the hollow rear cuff.
+          // On front brace (E) or passive side shield (G), smoothly sweep the virtual shoulder
+          // down/outward so the armored forearm + red MX2200 gem present upright and clean.
           const sign=side==='R'?1:-1
-          shoulder.set(sign*(frontBrace?1.48:.84),frontBrace?-1.90:-.96,frontBrace?-.82:.12).applyMatrix4(cam)
+          const pw=frontBrace?0:Math.max(0,Math.min(1,passiveWeight))
+          const shX=frontBrace?1.48:(.84+.42*pw)
+          const shY=frontBrace?-1.90:(-.96-.62*pw)
+          const shZ=frontBrace?-.82:(.12-.52*pw)
+          shoulder.set(sign*shX,shY,shZ).applyMatrix4(cam)
           connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
-          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
-        }else if(frontBrace||alignGuard){
-          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace)
+          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace,pw)
+        }else if(frontBrace||passiveWeight>0.01){
+          if(elbow&&wrist&&passiveWeight>0.01&&!frontBrace){
+            const sign=side==='R'?1:-1
+            const pw=Math.max(0,Math.min(1,passiveWeight))
+            shoulder.set(sign*(.92+.32*pw),-.88-.42*pw,-.06-.22*pw).applyMatrix4(cam)
+            connect(cuff.matrix,mesh.matrix,elbow,wrist,shoulder)
+          }
+          alignGuardOutward(cuff.matrix,side,elbow,wrist,guard,frontBrace,passiveWeight)
         }
         cuff.matrixWorldNeedsUpdate=cuff.visible=true
       }

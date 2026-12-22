@@ -208,3 +208,29 @@ test('orthoKey cache keys and live wing uniform references in single and dual', 
     assert.ok(Math.abs(uniforms.hkWingWeight.value - 0.5) < 1e-6)
   }
 })
+
+test('queued pacer upload blocks per-frame duplicate loads (2.2GB VRAM leak regression)', async () => {
+  const {calls, load} = mockLoader()
+  const queuedJobs = []
+  const mockPacer = {
+    enqueueTexture(tex, code, arg, onUploaded, onFailed) {
+      queuedJobs.push({tex, code, arg, onUploaded, onFailed})
+      return true
+    }
+  }
+  const s = wingStream(SPECS, load, mockPacer)
+  s.update(500, 0.016, true)
+  assert.equal(calls.length, 1)
+  const east = fakeMap('east-pacer')
+  calls[0].resolve(east)
+  await flush()
+  assert.equal(queuedJobs.length, 1)
+  // Simulate 60 consecutive frames while pacer holds the upload in queue -> MUST NOT spawn duplicate loads!
+  for (let i = 0; i < 60; i++) s.update(500 + i * 0.1, 0.016, true)
+  assert.equal(calls.length, 1, 'wingStream must not spawn duplicate ortho loads while pacer holds upload')
+  assert.equal(queuedJobs.length, 1)
+  // Complete upload -> activates map cleanly.
+  queuedJobs[0].onUploaded()
+  assert.equal(s.uniforms.map.value, east)
+  assert.equal(east.disposed, 0)
+})

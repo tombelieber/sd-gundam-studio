@@ -100,9 +100,9 @@ export const channelLookup = /* glsl */`
         }
       #endif
       #ifdef BREACH_INTERIOR
-        // A cut ends just before its supporting wall. The next cell's
-        // channel, if present, controls the opening through that wall.
-        if (kind!=0 || !opened || h>span-.09 || h<-.24) continue;
+        // Match the exterior bore depth so circular blasts cleanly trim
+        // exposed inner ruin walls inside the crater without floating slivers.
+        if (kind!=0 || !opened || h>depth+.18 || h<-1.6) continue;
         // Exposed inner surfaces already contain solid concrete, metal
         // and rods. Only trim overlapping plates, never shade a second
         // procedural tunnel on top of the physical inner return.

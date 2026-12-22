@@ -42,13 +42,16 @@ export function breachIndex(resolve) {
   const instances = new Map()
   let previous, capacity = 0
   function grow(count) {
-    capacity = Math.max(16, 2**Math.ceil(Math.log2(count)))
+    capacity = Math.max(64, 2**Math.ceil(Math.log2(count)))
     const height = Math.ceil(capacity*texels/width)
     const cells = new Float32Array(4*width*height)
     const next = new DataTexture(cells,width,height,RGBAFormat,FloatType)
     uniforms.breachData.value?.dispose()
     uniforms.breachData.value = next
   }
+  // Pre-allocate initial breach atlas before WebGPU boot compileAsync so the first
+  // 64 damaged chunks never stall Metal with texture & bind-group recreation.
+  grow(64)
 
   function update(chunks,time=0,events) {
     uniforms.breachTime.value = time
@@ -75,10 +78,15 @@ export function breachIndex(resolve) {
       const deck=chunk.kind==='bridge' && damage>=hp && chunk.segments?.length
       let collapsedFloor=false
       if (!deck && !chunk.dynamic && !chunk.staticProp && !chunk.cover && !chunk.crater && damage>=hp && list && sectionLost(chunk,list)) {
-        const above=chunkNeighbor(id,4)
-        const aboveRow=above ? damageRow(chunks,above) : null
-        const aboveChunk=aboveRow && !aboveRow[2] ? resolve(above) : null
-        collapsedFloor=Boolean(aboveChunk && aboveRow[1]>=aboveChunk.hp)
+        let cur=chunkNeighbor(id,4)
+        while (cur) {
+          const curRow=damageRow(chunks,cur)
+          const curChunk=curRow ? resolve(cur) : null
+          if (!curChunk || curRow[1]<curChunk.hp) break
+          if (!curRow[2]) { collapsedFloor=true; break }
+          if (!sectionLost(curChunk,curRow[2])) break
+          cur=chunkNeighbor(cur,4)
+        }
       }
       if (list && !collapsedFloor && (deck || chunk.dynamic || (!chunk.staticProp && !chunk.cover) || damage<hp)) {
         const cuts = deck ? chunk.segments : channels(chunk,list)

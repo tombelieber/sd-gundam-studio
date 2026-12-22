@@ -84,11 +84,14 @@ export function wingStream(specs, load = loadWing, pacer = null, ktx2Opts = null
   let active = null
   let failed = false
   let pending = null
+  let queued = null
 
   function select(wing) {
     active = wing
     failed = false
     pending?.abort()
+    queued?.abort()
+    queued = null
     const map = uniforms.map.value
     uniforms.map.value = null
     uniforms.weight.value = 0
@@ -97,9 +100,12 @@ export function wingStream(specs, load = loadWing, pacer = null, ktx2Opts = null
   }
 
   function activate(wing, map, controller) {
+    if (queued === controller) queued = null
     if (controller.signal.aborted || active !== wing) map?.dispose?.()
     else {
+      const prev = uniforms.map.value
       uniforms.map.value = map
+      if (prev && prev !== map) prev.dispose?.()
       uniforms.bounds.value.set(wing.bx, wing.by, wing.bz, wing.bw)
       uniforms.weight.value = 0
     }
@@ -112,8 +118,21 @@ export function wingStream(specs, load = loadWing, pacer = null, ktx2Opts = null
       const map = await load(wing.spec, controller.signal, wing.ktx2 || null)
       if (controller.signal.aborted || active !== wing) map?.dispose?.()
       else if (!map) failed = true
-      else if (pacer) pacer.enqueueTexture(map, 4, wing === west ? 1 : 2, () => activate(wing, map, controller))
-      else activate(wing, map, controller)
+      else if (pacer) {
+        queued = controller
+        const enqueued = pacer.enqueueTexture(
+          map, 4, wing === west ? 1 : 2,
+          () => activate(wing, map, controller),
+          () => {
+            if (queued === controller) queued = null
+            if (!controller.signal.aborted && active === wing) failed = true
+            map?.dispose?.()
+          }
+        )
+        if (!enqueued && queued === controller) queued = null
+      } else {
+        activate(wing, map, controller)
+      }
     } catch {
       if (!controller.signal.aborted && active === wing) failed = true
     } finally {
@@ -137,8 +156,8 @@ export function wingStream(specs, load = loadWing, pacer = null, ktx2Opts = null
       if (uniforms.weight.value < 1 && Number.isFinite(dt) && dt > 0) uniforms.weight.value = Math.min(1, uniforms.weight.value + dt / FADE_SECONDS)
       return
     }
-    // Allow only a single pending decode while an aborted request settles.
-    if (!pending && !failed) start(target)
+    // Allow only a single pending decode or queued GPU upload (prevents per-frame 2048x2560 VRAM leak).
+    if (!pending && !queued && !failed) start(target)
   }
 
   return { uniforms, update, reset: () => select(null) }

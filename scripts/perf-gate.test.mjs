@@ -18,6 +18,7 @@ const GOOD_METRICS = {
   desktopDrill: {
     frames: 320,
     maxMs: 17.4,
+    entryFreezes120: 0,
     hitches33: 0,
     freezes120: 0,
     programsDelta: 0,
@@ -25,6 +26,7 @@ const GOOD_METRICS = {
     trianglesWol: 1230000,
     jsP95Ms: 4.1,
     hudMaxMs: 1.5,
+    vramMb: 180,
   },
   desktopExplore: {
     frames: 150,
@@ -36,6 +38,7 @@ const GOOD_METRICS = {
   mobileDrill4x: {
     frames: 180,
     maxMs: 27.6,
+    entryFreezes120: 0,
     hitches33: 0,
     freezes120: 0,
     callsWol: 100,
@@ -43,6 +46,7 @@ const GOOD_METRICS = {
     hudMaxMs: 2.4,
     jsP95Ms: 11.2,
     postGcHeapMb: 178,
+    vramMb: 120,
   },
 }
 

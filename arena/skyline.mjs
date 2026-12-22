@@ -956,9 +956,16 @@ export function skyline(scene) {
         TSL.float(1).sub(ptV.xz.y.sub(uOutskirtsArea.y).div(TSL.max(uOutskirtsArea.w, 0.001)))
       )).level(0).toVar()
       TSL.If(frontF.lessThan(0.5), () => {
-        const slabBand = TSL.smoothstep(0, 0.08, TSL.abs(TSL.fract(ptV.y.div(1.2)).sub(0.5)))
-        const nightFade = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, uClimate.y).mul(0.72))
-        out.assign(TSL.vec3(0.16, 0.155, 0.148).mul(TSL.float(0.72).add(slabBand.mul(0.28))).mul(nightFade))
+        const floorF = TSL.fract(ptV.y.div(0.88))
+        const slab = TSL.float(1).sub(TSL.smoothstep(0, 0.11, TSL.abs(floorF.sub(0.5))))
+        const bay = TSL.float(1).sub(TSL.smoothstep(0, 0.09, TSL.abs(TSL.fract(ptV.x.add(ptV.z).mul(0.52)).sub(0.5))))
+        const grime = hash21(TSL.floor(TSL.vec2(ptV.x.add(ptV.z), ptV.y).mul(3.5)))
+        const soot = hash21(TSL.floor(TSL.vec2(ptV.x.mul(1.3).sub(ptV.z), ptV.y.mul(1.7)).mul(1.4)))
+        const frame = TSL.max(slab, bay.mul(0.78))
+        const nightFade = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, uClimate.y).mul(0.68))
+        const cavity = TSL.vec3(0.018, 0.020, 0.024).mul(TSL.float(0.75).add(soot.mul(0.45)))
+        const concrete = TSL.vec3(0.048, 0.045, 0.042).mul(TSL.float(0.68).add(grime.mul(0.52)))
+        out.assign(TSL.mix(cavity, concrete, frame).mul(nightFade))
       }).ElseIf(style.greaterThan(26.5), () => {
         TSL.If(style.greaterThan(27.5), () => {
           out.assign(outerRoof(light.mul(TSL.vec3(0.49, 0.5, 0.52)), light, range, outskirtsPre, ptV.xz))

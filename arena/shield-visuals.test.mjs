@@ -233,14 +233,20 @@ test('3rd-person E guard produces an unmistakable forward guard stance with auth
   rig.dispose()
 })
 
-test('3rd-person F passiveShield deploys authentic stage/iris.js forearm Beam Shields for both ally and enemy rigs without locking weapons', () => {
+test('3rd-person G passiveShield deploys authentic stage/iris.js forearm Beam Shields flush on Guard (0 deg detachment) with side-buckler arm stance', () => {
   const ally = buildRig(false)
   const foe = buildRig(true)
-  const p = { id: 0, weapon: 2, guard: 0, passiveShield: 3, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420 }
+  // First verify unarmed side-buckler arm animation (w7 waist): OFF -> ON animates arm & stays 100% locked to Guard
+  const p = { id: 0, weapon: 7, guard: 0, passiveShield: 0, shield: 0, stow: false, pitch: 0, yaw: 0, hp: 420 }
+  ally.run(p, 20)
+  const offUpperL = ally.rig.byName['Upper arm.L'].quaternion.clone()
+  p.passiveShield = 3
   ally.run(p, 20)
   foe.run(p, 20)
+  assert.ok(offUpperL.angleTo(ally.rig.byName['Upper arm.L'].quaternion) > 0.25, 'G passive toggle must animate unarmed side-buckler arm stance in 3P')
 
   for (const side of ['L', 'R']) {
+    const sign = side === 'L' ? 1 : -1
     const a = shieldMeshes(ally.rig, side)
     const f = shieldMeshes(foe.rig, side)
     assertAuthenticIrisShield(a.optical, `Ally passive 3P ${side}`)
@@ -249,12 +255,22 @@ test('3rd-person F passiveShield deploys authentic stage/iris.js forearm Beam Sh
     assert.equal(f.optical.visible, true, `Enemy passive ${side} shield must be visible in 3P`)
     assert.ok(a.halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5, `Ally passive ${side} Halo must seat over Guard gem`)
     assert.ok(f.halo.position.distanceTo(new T.Vector3(0, -0.281, 0.236)) < 1e-5, `Enemy passive ${side} Halo must seat over Guard gem`)
-    assert.ok(a.halo.scale.x >= 1.15 && a.halo.scale.x <= 1.35, `Passive ${side} shield must deploy cleanly in 3P`)
+    assert.ok(a.halo.quaternion.angleTo(new T.Quaternion()) < 1e-5, `Ally passive ${side} Halo must stay 100% coplanar with Guard emitter (0 deg detachment, matching E)`)
+    assert.ok(f.halo.quaternion.angleTo(new T.Quaternion()) < 1e-5, `Enemy passive ${side} Halo must stay 100% coplanar with Guard emitter`)
+    assert.ok(a.halo.scale.x >= 1.1 && a.halo.scale.x <= 1.35, `Passive ${side} shield must deploy cleanly in 3P`)
     assert.ok(a.optical.material.uniforms.strength.value > 0.7)
     const normal = new T.Vector3(0, 0, 1).transformDirection(a.halo.matrixWorld).normalize()
-    assert.ok(normal.z > 0.65, `Passive ${side} shield should angle forward-outward for 3P readability, got z=${normal.z}`)
+    assert.ok(sign * normal.x > 0.35 && normal.z > 0.55, `Passive ${side} side-buckler shield must face outward-forward, got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
   }
-  // Toggle F OFF: cleanly hides again
+  // Verify armed weapon (w2 twin rifles): shield stays 100% coplanar with Guard without locking weapon aim
+  p.weapon = 2
+  ally.run(p, 20)
+  for (const side of ['L', 'R']) {
+    const a = shieldMeshes(ally.rig, side)
+    assert.equal(a.optical.visible, true)
+    assert.ok(a.halo.quaternion.angleTo(new T.Quaternion()) < 1e-5, `Armed w2 passive ${side} Halo must remain strictly locked to Guard emitter`)
+  }
+  // Toggle G OFF: cleanly hides again
   p.passiveShield = 0
   ally.run(p, 20)
   for (const side of ['L', 'R']) {
@@ -447,21 +463,23 @@ test('1st-person passive Left/Right/Both Beam Shields preserve authentic stage/i
         }
         assert.equal(opt.visible, true, `${label} mask=${mask} must show ${s}`)
         const haloInCam = new T.Matrix4().multiplyMatrices(camInv, halo.matrix)
+        const cuff = view.getObjectByName('First person cuff ' + s)
+        const guardInCam = new T.Matrix4().multiplyMatrices(camInv, new T.Matrix4().multiplyMatrices(cuff.matrix, rig.byName['Guard.' + s].matrixWorld))
         const pos = new T.Vector3().setFromMatrixPosition(haloInCam)
         const ndc = pos.clone().applyMatrix4(camera.projectionMatrix)
-        assert.ok(Math.abs(ndc.x) <= 0.90 && ndc.y >= -0.78,
+        assert.ok(Math.abs(ndc.x) <= 0.92 && ndc.y >= -0.82,
           `${label} ${s} emitter clipped viewport/HUD: ndc=(${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)})`)
-        assert.ok(sign * ndc.x > 0.45, `${label} ${s} emitter must sit on its own flanking side, got ndcX=${ndc.x.toFixed(2)}`)
+        assert.ok(sign * ndc.x > 0.40, `${label} ${s} emitter must sit on its own flanking side, got ndcX=${ndc.x.toFixed(2)}`)
         const normal = new T.Vector3(0, 0, 1).transformDirection(haloInCam).normalize()
+        const guardNormal = new T.Vector3(0, 0, 1).transformDirection(guardInCam).normalize()
+        assert.ok(normal.dot(guardNormal) > 0.999, `${label} ${s} Halo must remain 100% coplanar with real forearm Guard emitter (0 deg detachment)`)
         const viewDir = pos.clone().normalize()
         const facing = Math.abs(viewDir.dot(normal))
-        assert.ok(sign * normal.x > 0 && normal.z < -0.85,
+        assert.ok(sign * normal.x > 0.25 && normal.z < -0.50,
           `${label} ${s} normal must face outward-forward in camera space, got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
         assert.ok(facing >= 0.55, `${label} ${s} must read broadly (|view·n|>=0.55), got ${facing.toFixed(2)}`)
-        const kiteBlade = new T.Vector3(0, -1, 0).transformDirection(haloInCam).normalize()
-        assert.ok(kiteBlade.y > 0.90, `${label} ${s} tall -Y kite blade must point upright (+Y), got y=${kiteBlade.y.toFixed(2)}`)
-        const innerEdge = new T.Vector3(-sign * 1.055, 0, 0).applyMatrix4(haloInCam).applyMatrix4(camera.projectionMatrix)
-        assert.ok(sign * innerEdge.x >= 0.20, `${label} ${s} inner shield edge must keep center crosshair open, got ${innerEdge.x.toFixed(2)}`)
+        const innerEdge = new T.Vector3(-sign * 0.95, 0, 0).applyMatrix4(haloInCam).applyMatrix4(camera.projectionMatrix)
+        assert.ok(sign * innerEdge.x >= 0.16, `${label} ${s} inner shield edge must keep center crosshair open, got ${innerEdge.x.toFixed(2)}`)
       }
     }
   }

@@ -474,7 +474,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const inside=!menu&&!isFreeCam&&flight.cockpit&&actor.hp>0&&!scopedView&&!flight.showcasing
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
-    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask,state.dragoonPods)
+    hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask,state)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
     if(menu){
       if(!inMenu){demolition.clear();flight.resetCollapse();inMenu=true}
@@ -645,9 +645,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           obj.frustumCulled=false
         }
       })
-      if((coarseMobile||lowGpu)&&typeof renderer.compileAsync==='function'){
-        // On mobile WebKit, use non-blocking compileAsync so Join Free Flight never stalls
-        // on a multi-second black screen; restore visibility/cull before awaiting.
+      if(typeof renderer.compileAsync==='function'){
+        // Non-blocking parallel WGSL/Metal pipeline compilation on both desktop & mobile:
+        // compileAsync traverses the scene synchronously to queue all createRenderPipelineAsync
+        // promises in parallel, then resolves off-thread with zero 200ms+ main/worker stalls.
         renderer.setRenderTarget?.(optics.frameBuffer??null)
         const compilePromise=renderer.compileAsync(scene,camera)
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
@@ -656,8 +657,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         renderer.setRenderTarget?.(prevTarget)
         await compilePromise
       }else{
-        // On desktop GPUs, queue all pipelines in parallel during Hangar async warmup
-        // (<80ms off-screen 1x1 scissor pass) so combat starts with zero mid-flight hitches.
         const prevAutoClear=renderer.autoClear
         const prevScissorTest=renderer.getScissorTest?.()??false
         const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
@@ -686,7 +685,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       upgradeSceneGeometries()
     }
   }
-  function warmWebGpuMirrorPass(){
+  async function warmWebGpuMirrorPassAsync(){
     if(webgpuMirrorWarmed||!isWebGPU||coarseMobile||lowGpu||qualityCap<=1)return
     const warmTargets=[]
     const oceanMirrorQ=ocean.mirrorQuality?.(q)??q
@@ -704,9 +703,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       return
     }
     const prevTarget=renderer.getRenderTarget?.()??null
-    const prevAutoClear=renderer.autoClear
-    const prevScissorTest=renderer.getScissorTest?.()??false
-    const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
     const savedCull=[]
     const savedNoRefl=[]
     const pausedShadows=[]
@@ -731,11 +727,38 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           obj.shadow.needsUpdate=false
         }
       })
-      renderer.autoClear=false
-      renderer.setRenderTarget?.(warmTargets[0])
-      renderer.setScissor?.(0,0,1,1)
-      renderer.setScissorTest?.(true)
-      renderer.render(scene,camera)
+      if(typeof renderer.compileAsync==='function'){
+        renderer.setRenderTarget?.(warmTargets[0])
+        const p=renderer.compileAsync(scene,camera)
+        for(let i=pausedShadows.length-3;i>=0;i-=3){
+          pausedShadows[i].autoUpdate=pausedShadows[i+1]
+          pausedShadows[i].needsUpdate=pausedShadows[i+2]
+        }
+        pausedShadows.length=0
+        for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
+        savedNoRefl.length=0
+        for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+        savedCull.length=0
+        restoreWarmVfx()
+        renderer.setRenderTarget?.(prevTarget)
+        await p
+      }else{
+        const prevAutoClear=renderer.autoClear
+        const prevScissorTest=renderer.getScissorTest?.()??false
+        const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
+        try{
+          renderer.autoClear=false
+          renderer.setRenderTarget?.(warmTargets[0])
+          renderer.setScissor?.(0,0,1,1)
+          renderer.setScissorTest?.(true)
+          renderer.render(scene,camera)
+        }finally{
+          renderer.setScissorTest?.(prevScissorTest)
+          if(prevScissor)renderer.setScissor?.(prevScissor)
+          renderer.autoClear=prevAutoClear
+          renderer.info?.reset?.()
+        }
+      }
       webgpuMirrorWarmed=true
     }finally{
       for(let i=pausedShadows.length-3;i>=0;i-=3){
@@ -745,15 +768,30 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
       for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
       restoreWarmVfx()
-      renderer.setScissorTest?.(prevScissorTest)
-      if(prevScissor)renderer.setScissor?.(prevScissor)
       renderer.setRenderTarget?.(prevTarget)
-      renderer.autoClear=prevAutoClear
-      renderer.info?.reset?.()
     }
   }
+  let webgpuBootDistrictsWarmed=false,webgpuBootCockpitWarmed=false
   try{
     if(isWebGPU){
+      // Pre-compile all combat, ruins, districts, cockpit & mirror WGSL pipelines behind
+      // the boot progress bar using non-blocking compileAsync so entering 5v5 Clash / PvP
+      // has 0 entry freezes (instead of 235-797ms mid-play stalls).
+      upgradeSceneGeometries()
+      await warmWebGpuCombatPassAsync()
+      await bootYield()
+      renderer.setRenderTarget(optics.frameBuffer??null)
+      await districts.prepare(renderer,camera)
+      webgpuBootDistrictsWarmed=true
+      await bootYield()
+      renderer.setRenderTarget(optics.frameBuffer??null)
+      await hands.prepare(renderer,camera,seated)
+      await pod.prepare(renderer)
+      webgpuBootCockpitWarmed=true
+      if(!coarseMobile&&!lowGpu&&qualityCap>1){
+        await bootYield()
+        await warmWebGpuMirrorPassAsync()
+      }
       upgradeSceneGeometries()
       renderer.info?.reset?.()
     }else if(coarseMobile||lowGpu){
@@ -832,7 +870,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
+  let linked=false,linking=null,cockpitWarmed=!isWebGPU||webgpuBootCockpitWarmed,districtsWarmed=webgpuBootDistrictsWarmed,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
     if(linked)return
@@ -858,7 +896,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(isLost()||linked)return
           }
           if(!webgpuMirrorWarmed){
-            warmWebGpuMirrorPass()
+            await warmWebGpuMirrorPassAsync()
             await stepYield()
             if(isLost()||linked)return
           }

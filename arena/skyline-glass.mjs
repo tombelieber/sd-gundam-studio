@@ -358,8 +358,15 @@ void main() {
   light += glow;
   vec3 c;
   if (!gl_FrontFacing) {
-    float slabBand = smoothstep(.0,.08,abs(fract(vPoint.y/1.2)-.5));
-    c = vec3(.16,.155,.148) * (.72 + .28*slabBand) * (ambient*skyReach*1.15 + vec3(.06,.07,.08));
+    float floorF = fract(vPoint.y / .88);
+    float slab = 1. - smoothstep(.0, .11, abs(floorF - .5));
+    float bay = 1. - smoothstep(.0, .09, abs(fract((vPoint.x + vPoint.z) * .52) - .5));
+    float grime = hash21(floor(vec2(vPoint.x + vPoint.z, vPoint.y) * 3.5));
+    float soot = hash21(floor(vec2(vPoint.x * 1.3 - vPoint.z, vPoint.y * 1.7) * 1.4));
+    float frame = max(slab, bay * .78);
+    vec3 cavity = vec3(.018, .020, .024) * (.75 + .45 * soot);
+    vec3 concrete = vec3(.048, .045, .042) * (.68 + .52 * grime);
+    c = mix(cavity, concrete, frame) * (ambient * skyReach * 1.35 + vec3(.22, .23, .25));
   } else if (vFinish.x>26.5) c = stadiumSkin(light,range);
   else if (vFinish.x>10.5) c = nearStructure(light,1.-smoothstep(45.,130.,range),vFinish.y);
   else if (vFace.y>.5) c = roof(light,vFinish.y);

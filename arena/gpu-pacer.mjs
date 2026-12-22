@@ -342,12 +342,21 @@ export function createGpuPacer(renderer, profiler = null) {
     return true
   }
 
-  function enqueueTexture(texture, eventCode = EVENT_NONE, eventArg = 0, onUploaded = null) {
+  function enqueueTexture(texture, eventCode = EVENT_NONE, eventArg = 0, onUploaded = null, onFailed = null) {
     if (!texture || !renderer?.initTexture) {
       onUploaded?.()
       return false
     }
-    queue.push({ texture, eventCode, eventArg, onUploaded })
+    if (eventCode !== EVENT_NONE) {
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const prev = queue[i]
+        if (prev.eventCode === eventCode && prev.eventArg === eventArg) {
+          queue.splice(i, 1)
+          if (prev.texture && prev.texture !== texture) prev.texture.dispose?.()
+        }
+      }
+    }
+    queue.push({ texture, eventCode, eventArg, onUploaded, onFailed })
     return true
   }
 
@@ -380,6 +389,7 @@ export function createGpuPacer(renderer, profiler = null) {
         renderer.initTexture(tex)
       } catch (err) {
         console.warn('gpu-pacer: texture upload failed; skipping onUploaded', err)
+        try { job.onFailed?.() } catch {}
         return false
       }
       if (!tex.userData) tex.userData = {}

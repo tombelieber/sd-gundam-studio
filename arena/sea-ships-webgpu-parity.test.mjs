@@ -264,7 +264,12 @@ test('breachField TSL preserves instanceMatrix, checks builder.object, routes mo
     const breachTexNode = texNodes.find(n => n.value !== tex)
     assert.ok(breachTexNode, 'Expected bound breachData TextureNode on fragment uniforms')
     const beforeTex = breachTexNode.value
+    // First hit reuses pre-allocated 64-chunk atlas (zero mid-fight bind-group stall).
     field.update({ time: 1, damageChunks: [[1, 999]] })
+    assert.equal(breachTexNode.value, beforeTex)
+    // Exceeding initial 64-chunk capacity grows atlas and live getter exposes the new DataTexture.
+    const bulk = Array.from({ length: 70 }, (_, k) => [k + 1, 999])
+    field.update({ time: 2, damageChunks: bulk })
     const afterTex = breachTexNode.value
     assert.notEqual(afterTex, beforeTex)
     assert.equal(afterTex, covMat.userData.tslUniforms.breachData.value)

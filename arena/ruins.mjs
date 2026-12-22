@@ -16,10 +16,13 @@ import { sectionLost } from './impact-support.mjs'
 // Two surfaces cover the whole active district. Keep the solid inner faces
 // visible in reflections; fine wires and individual flakes are camera-only.
 function stream(scene,material,fine) {
-  const mesh=new Mesh(new BufferGeometry(),material)
-  // Keep the position attribute present for the initial compileAsync.
-  // Three otherwise compiles a second shader variant on the first hit.
-  mesh.geometry.setAttribute('position',new BufferAttribute(new Float32Array(0),3))
+  const initBuf=new InterleavedBuffer(new Float32Array(4*stride),stride).setUsage(DynamicDrawUsage)
+  const initGeo=new BufferGeometry()
+  initGeo.setAttribute('position',new InterleavedBufferAttribute(initBuf,3,0))
+  initGeo.setAttribute('surface',new InterleavedBufferAttribute(initBuf,4,3))
+  initGeo.setIndex(new BufferAttribute(new Uint32Array([0,1,2,0,2,3]),1))
+  initGeo.setDrawRange(0,0)
+  const mesh=new Mesh(initGeo,material)
   mesh.name=fine?'Fractured edges':'Exposed structure'
   mesh.userData.noReflection=fine
   mesh.castShadow=!fine
@@ -126,7 +129,6 @@ function stream(scene,material,fine) {
     prepare() {
       if (points || !mesh.castShadow) return
       mesh.geometry.setDrawRange(0,0)
-      mesh.geometry.setAttribute('surface',new BufferAttribute(new Float32Array(0),4))
       mesh.visible=true
       mesh.userData.noReflection=true
       mesh.onAfterRender=()=>{
@@ -158,10 +160,15 @@ function destroyed(rows,previous,erased) {
     if (!cell || value<cell.hp || cell.kind==='tree') continue
     let effectiveList=list
     if (list && !cell.cover && !cell.staticProp && !cell.dynamic && sectionLost(cell,list)) {
-      const above=chunkNeighbor(id,4)
-      const aboveRow=above ? damageRow(rows,above) : null
-      const aboveCell=aboveRow && !aboveRow[2] ? chunkById(above) : null
-      if (aboveCell && aboveRow[1]>=aboveCell.hp) effectiveList=undefined
+      let cur=chunkNeighbor(id,4)
+      while (cur) {
+        const curRow=damageRow(rows,cur)
+        const curCell=curRow ? chunkById(cur) : null
+        if (!curCell || curRow[1]<curCell.hp) break
+        if (!curRow[2]) { effectiveList=undefined; break }
+        if (!sectionLost(curCell,curRow[2])) break
+        cur=chunkNeighbor(cur,4)
+      }
     }
     if (old && old.list!==effectiveList) {
       changed=true
@@ -339,7 +346,7 @@ export function ruins(scene,skyline) {
         row.shape=plans.get(cell.building)??envelope(cell)
         plans.set(cell.building,row.shape)
         const section=crossSection(cell,row.shape)
-        row.section=section?.bands?.length ? section : row.shape
+        row.section=section || row.shape
         row.surface=cutSurfaces(cell,mask,row.section)
         hull(scratch,row.surface)
         if(row.list) lining(scratch,cell,row.list,row.section,false)

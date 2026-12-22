@@ -114,15 +114,15 @@ export function firstPerson(scene,assets,fleet){
       const folded=gear.shield>0||gear.panels.L>0||gear.panels.R>0
       joined=folded?0:Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0)
     }
-    const chest=sight.set(0,-.75*halfY,-.91).applyMatrix4(camera.matrixWorld)
+    const chest=sight.set(0,-.96*halfY,-.62).applyMatrix4(camera.matrixWorld)
     ports.set('chest',portVec('chest').copy(chest))
     const shieldBroken=Boolean(me.shieldBroken)||(me.shieldHp??1)<=0
     const effectivePassive=shieldBroken?0:passiveShield
     let hasSwarmPods=(me.dragoonSwarmLeft??0)>0||(me.dragoonSwarmCd??0)>0||Boolean(gear.wol?.swarmDeployed)
-    if(!hasSwarmPods&&Array.isArray(state?.dragoonPods)){
-      const pods=state.dragoonPods
-      for(let i=0;i<pods.length;i++){
-        const pd=pods[i]
+    const statePods=Array.isArray(state)?state:state?.dragoonPods
+    if(!hasSwarmPods&&Array.isArray(statePods)){
+      for(let i=0;i<statePods.length;i++){
+        const pd=statePods[i]
         if(pd&&pd.owner===me.id&&pd.mode===1&&(pd.hp??1)>0){hasSwarmPods=true;break}
       }
     }
@@ -165,10 +165,10 @@ export function firstPerson(scene,assets,fleet){
           // is left-handed in the authored assembly, the right slides forward.
           const burst=gear.id==='burst'
           const shift=linked?-.555:sign*(burst?.62:side==='R'?.588:.61)
-          const passiveShiftX=linked?-.06*passiveSpring:sign*.07*passiveSpring
+          const passiveShiftX=linked?.04*passiveSpring:-sign*.05*passiveSpring
           const sx=shift+passiveShiftX+(linked?0:sw)-.016*lean*power+(linked?1:sign)*trace.wrist.x*power
-          const sy=(linked?-.516:burst?-.34:side==='R'?-.566:-.609)+.05*passiveSpring+pulse-.94*stow*(1-passiveEase)-.067*run+trace.wrist.y*power+.021*thrust*power
-          position(sx,sy,forward,linked?.284:.338)
+          const sy=(linked?-.516:burst?-.34:side==='R'?-.566:-.609)+(linked?.05:.19)*passiveSpring+pulse-.94*stow*(1-passiveEase)-.067*run+trace.wrist.y*power+.021*thrust*power
+          position(sx,sy,forward+(linked?.04:.14)*passiveSpring,linked?.284:.338)
           const rollSide=linked?-1:sign
           frame.rotation.set(.016+climb+drag.pitch-.084*run-stow*.7*(1-passiveEase),
             shift*.134*fit+.055*hard*rollSide+drag.yaw,
@@ -180,15 +180,15 @@ export function firstPerson(scene,assets,fleet){
           const front=(linked?3.406:0)+seat
           aim(frame,pilot,camera,contacts,side,false,front)
           if(!linked||side==='L'){
-            bind(pilot,side,'rifle',set,seat,false,passiveSide)
-            bind(pilot,side,'hand',set,seat,false,passiveSide)
+            bind(pilot,side,'rifle',set,seat,false,passiveEase)
+            bind(pilot,side,'hand',set,seat,false,passiveEase)
           }else{
-            bind(pilot,side,'rifle',set,front,false,passiveSide)
+            bind(pilot,side,'rifle',set,front,false,passiveEase)
             // Keep the free wrist clear of the weapon display during the join,
-            // and lift cleanly into viewport when Right passive beam shield is active.
-            frame.rotation.set(2.38-.24*passiveEase,-.25+.18*passiveEase,-.74+.22*passiveEase,'YXZ')
-            position(.61-.06*passiveSpring+sw,-.508+.36*kick+.20*passiveSpring-.86*stow*(1-passiveEase),forward+.26*passiveSpring,.31)
-            bind(pilot,side,'hand',wrist,0,false,passiveSide)
+            // and lift smoothly into a flanking side-buckler stance when G Right passive shield is active.
+            frame.rotation.set(2.38-.82*passiveEase,-.25+.42*passiveEase,-.74+.42*passiveEase,'YXZ')
+            position(.61-.05*passiveSpring+sw,-.508+.36*kick+.26*passiveSpring-.86*stow*(1-passiveEase),forward+.30*passiveSpring,.31)
+            bind(pilot,side,'hand',wrist,0,false,passiveEase)
           }
         }
       }else if(held&&blades&&!guarding&&!(emoteArm&&emoteW>.18)){
@@ -199,14 +199,14 @@ export function firstPerson(scene,assets,fleet){
         // emitter at rest. Hold one guard high while its mate cuts across.
         const raised=side==='R'?1:0
         const pFade=passiveEase*(1-cut)
-        const reach=.62-.09*passiveSpring+sw-.46*cut+anticipation*.139
-        const height=-.61+.035*raised+.22*passiveSpring+pulse-.84*stow*(1-passiveEase)+cut*.32-.067*run
-        position(sign*reach,height,1.081+.25*passiveSpring-.11*cut+.04*raised,.354)
-        frame.rotation.set(.76+.045*raised+.14*pFade-.62*cut+anticipation*.201+drag.pitch,
-          sign*(.18+.14*pFade+1.18*cut-.23*anticipation)+drag.yaw,
-          -sign*(.55-.12*pFade-.38*cut-stow*.24*(1-passiveEase)-.10*run)+drag.roll,'YXZ')
+        const reach=.62-.06*passiveSpring+sw-.46*cut+anticipation*.139
+        const height=-.61+.035*raised+.25*passiveSpring+pulse-.84*stow*(1-passiveEase)+cut*.32-.067*run
+        position(sign*reach,height,1.081+.26*passiveSpring-.11*cut+.04*raised,.354)
+        frame.rotation.set(.76+.045*raised+.36*pFade-.62*cut+anticipation*.201+drag.pitch,
+          sign*(.18+.22*pFade+1.18*cut-.23*anticipation)+drag.yaw,
+          -sign*(.55-.18*pFade-.38*cut-stow*.24*(1-passiveEase)-.10*run)+drag.roll,'YXZ')
         frame.rotateY(PI);frame.rotateX(PI/2)
-        bind(pilot,side,'hand',holder,0,false,passiveSide)
+        bind(pilot,side,'hand',holder,0,false,passiveEase)
       }else if(wrist&&elbow){
         const lift=gear.panels[side]
         const guardEase=smoothstep(lift,0,1)
@@ -341,24 +341,25 @@ export function firstPerson(scene,assets,fleet){
         // rotateX(PI/2) aligns fingers forward (-Z); slight outward yaw counters edge perspective.
         // On active E guard, raise smoothly into a heroic braced shield stance framing lower-left/right
         // foreground while keeping the center aiming reticle 100% open & unobstructed.
-        // On passive F shield, animate a sleek side-presentation lift/advance so the forearm emitter
-        // stays cleanly inside left/right viewport margins across all weapons and stowed states.
+        // On passive G shield, smoothly raise & pitch the forearm into a sleek flanking side-buckler
+        // posture (aligned with E's forearm mechanics so the beam shield stays 100% coplanar with
+        // the forearm red emitter gem and clears the bottom HUD cleanly).
         const liftKeep=Math.max(guardEase,passiveEase)
         position(
-          sign*(.68+.12*core+.12*waist-.04*guardSpring-(.09+.12*core+.12*waist)*passiveSpring+sigmaX)+sw+levitateX+emX,
-          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.36*guardSpring+.23*passiveSpring+guardBreath-blockKick-.65*stow*(1-liftKeep)+.073*charge+emY,
-          1.12+.04*waist+.36*guardSpring+.26*passiveSpring+blockKick*1.4+sigmaD+emD,
+          sign*(.68+.12*core+.12*waist-.04*guardSpring-(.06+.12*core+.12*waist)*passiveSpring+sigmaX)+sw+levitateX+emX,
+          -.68+.06*core+.12*waist+sigmaY+pulse+levitateY+.36*guardSpring+.28*passiveSpring+guardBreath-blockKick-.65*stow*(1-liftKeep)+.073*charge+emY,
+          1.12+.04*waist+.36*guardSpring+.28*passiveSpring+blockKick*1.4+sigmaD+emD,
           .347
         )
         frame.rotation.set(
-          .18+.951*guardEase+.24*passiveEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
-          sign*(-.06-.20*core-.12*waist+.541*guardEase+.16*passiveEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
+          .18+.951*guardEase+.58*passiveEase+(wings?(lead?.16:.06)-.28*cmdPush+.08*cmdFlick:0)+emPitch+drag.pitch,
+          sign*(-.06-.20*core-.12*waist+.541*guardEase+.28*passiveEase+(wings?(lead?.20:.12)+.10*cmdPush-.26*cmdFlick:0))+emYaw+drag.yaw,
           drag.roll+sign*(wings?.08*cmdFlick:0)+emRoll,
           'YXZ'
         )
         frame.rotateX(PI/2)
-        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+1.70*guardEase+.38*passiveEase+emTwist))
-        bind(pilot,side,'hand',wrist,0,guarding,passiveSide)
+        frame.rotateY(-sign*(.82-.14*core-.08*waist+(wings?(lead?-.28:-.18)-.44*cmdFlick:0)+1.70*guardEase+.78*passiveEase+emTwist))
+        bind(pilot,side,'hand',wrist,0,guarding,passiveEase)
       }
       if((gear.id==='waist'||gear.id==='burst')&&!guarding&&(n['Sash.'+side]||n['Offset.'+side])){
         const burstRail=gear.id==='burst'

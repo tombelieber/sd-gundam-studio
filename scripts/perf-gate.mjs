@@ -35,6 +35,7 @@ const IGNORED_STATIC_404_RE = /\/(?:auth|battle|api|telemetry)\b/i
 
 const BUDGET_CHECKS = [
   ['minFrames', 'frames', 'min', 'frames'],
+  ['maxEntryFreezes120', 'entryFreezes120', 'max', 'entry freezes (>=120ms)'],
   ['maxFreezes120', 'freezes120', 'max', 'freezes (>=120ms)'],
   ['maxHitches33', 'hitches33', 'max', 'hitches (>=33.4ms)'],
   ['maxProgramsDelta', 'programsDelta', 'max', 'shader program delta'],
@@ -44,6 +45,7 @@ const BUDGET_CHECKS = [
   ['maxHudMaxMs', 'hudMaxMs', 'max', 'HUD max ms'],
   ['maxJsP95Ms', 'jsP95Ms', 'max', 'JS p95 ms'],
   ['maxHeapMb', 'postGcHeapMb', 'max', 'post-GC JS heap MB'],
+  ['maxVramMb', 'vramMb', 'max', 'texture VRAM MB'],
 ]
 
 const COLD_LOAD_CHECKS = [
@@ -574,19 +576,35 @@ async function probeWebGlRenderer(page) {
   })()`)
 }
 
+async function selectClash5v5Mode(page) {
+  await clickElementById(page, 'rules')
+  await waitForCondition(page, `Boolean(document.getElementById('panel')?.open && document.getElementById('type2'))`, 5000, 50)
+  await page.evalJson(`document.getElementById('type2')?.click()`)
+  await waitForCondition(page, `!document.getElementById('panel')?.open`, 4000, 50)
+  await sleep(150)
+}
+
 async function runDesktopDrill(chrome, playUrl) {
   return withScenarioPage(chrome, async (page) => {
     const { bootMs } = await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
     const renderer = await probeWebGlRenderer(page)
+    await selectClash5v5Mode(page)
+    await page.evalJson(`window.__arenaMetrics.reset()`)
     await clickElementById(page, 'drill')
-    await sleep(1800)
+    await sleep(2200)
 
-    const beforeRep = await page.evalJson(`window.__arenaMetrics.report()`)
-    const programsBefore = beforeRep?.gpu?.programs ?? 0
+    const entryRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const entryFreezes120 = entryRep?.freezes120 ?? 0
+    const entryMaxMs = entryRep?.maxMs ?? 0
+    const programsBefore = entryRep?.gpu?.programs ?? 0
     await page.evalJson(`window.__arenaMetrics.reset()`)
 
-    // Heavy baseline -> R WOL deploy -> DRAGOON Swarm (3 + RMB) -> Q Full Burst -> R retract
-    await sleep(400)
+    // Full 5v5 Kowloon Clash fight stress:
+    // Heavy Chest Cannon (1+LMB) -> R WOL deploy -> DRAGOON Swarm (3+RMB) -> Q Full Burst -> G side shield -> R retract
+    await tapKey(page, 'Digit1', '1', 49)
+    await sleep(120)
+    await clickMouse(page, 640, 360, 'left', 120)
+    await sleep(450)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1400)
     const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
@@ -599,6 +617,8 @@ async function runDesktopDrill(chrome, playUrl) {
     await tapKey(page, 'KeyQ', 'q', 81)
     await sleep(1400)
 
+    await tapKey(page, 'KeyG', 'g', 71)
+    await sleep(450)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1200)
 
@@ -617,9 +637,12 @@ async function runDesktopDrill(chrome, playUrl) {
       bootMs,
       engineInfo,
       metrics: {
+        mode: 'clash-5v5',
         frames: finalRep.frames,
         fpsAvg: finalRep.fpsAvg,
         maxMs: finalRep.maxMs,
+        entryFreezes120,
+        entryMaxMs,
         hitches33: finalRep.hitches33,
         hitches50: finalRep.hitches50,
         freezes120: finalRep.freezes120,
@@ -628,10 +651,13 @@ async function runDesktopDrill(chrome, playUrl) {
         programsDelta: Math.max(0, programsAfter - programsBefore),
         callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
         trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+        textures: wolRep?.gpu?.textures ?? finalRep?.gpu?.textures ?? 0,
         jsP95Ms: finalRep?.js?.p95 ?? 0,
+        renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
         hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
         heapMb: finalRep?.heapMb ?? null,
         postGcHeapMb,
+        vramMb: engineInfo?.vramMb ?? 0,
         verdict: finalRep?.verdict ?? 'unknown',
         worst: (finalRep?.worst || []).slice(0, 3),
       },
@@ -682,16 +708,23 @@ async function runDesktopExplore(chrome, playUrl) {
 async function runMobileDrill4x(chrome, playUrl) {
   return withScenarioPage(chrome, async (page) => {
     await bootPlayPage(page, playUrl, { mobile: true, cpuRate: 4 })
+    await selectClash5v5Mode(page)
+    await page.evalJson(`window.__arenaMetrics.reset()`)
     await clickElementById(page, 'drill')
-    await sleep(2200)
+    await sleep(2400)
 
+    const entryRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const entryFreezes120 = entryRep?.freezes120 ?? 0
+    const entryMaxMs = entryRep?.maxMs ?? 0
     await page.evalJson(`window.__arenaMetrics.reset()`)
     await sleep(500)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1600)
     const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
-    await sleep(1000)
+    await tapKey(page, 'KeyQ', 'q', 81)
+    await sleep(1200)
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
     // Trigger GC strictly AFTER timed window completes to measure live retained heap.
     let postGcHeapMb = finalRep?.heapMb ?? null
     try {
@@ -702,17 +735,23 @@ async function runMobileDrill4x(chrome, playUrl) {
     } catch {}
 
     return {
+      mode: 'clash-5v5',
       frames: finalRep.frames,
       fpsAvg: finalRep.fpsAvg,
       maxMs: finalRep.maxMs,
+      entryFreezes120,
+      entryMaxMs,
       hitches33: finalRep.hitches33,
       freezes120: finalRep.freezes120,
       callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
       trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+      textures: wolRep?.gpu?.textures ?? finalRep?.gpu?.textures ?? 0,
       jsP95Ms: finalRep?.js?.p95 ?? 0,
+      renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
       postGcHeapMb,
+      vramMb: engineInfo?.vramMb ?? 0,
       verdict: finalRep?.verdict ?? 'unknown',
       worst: (finalRep?.worst || []).slice(0, 3),
     }

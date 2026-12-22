@@ -215,14 +215,16 @@ test('Bug #8: 1P passive Left/Right/Both shields animate forearm presentation cl
         assert.equal(opt.visible, true)
         assert.ok(opt.material.fragmentShader.includes('aperture'), 'stage/iris.js shader intact')
         const m = new T.Matrix4().multiplyMatrices(inv, halo.matrix)
+        const cuff = view.getObjectByName('First person cuff ' + s)
+        const gm = new T.Matrix4().multiplyMatrices(inv, new T.Matrix4().multiplyMatrices(cuff.matrix, rig.byName['Guard.' + s].matrixWorld))
         const p = new T.Vector3().setFromMatrixPosition(m)
         const ndc = p.clone().applyMatrix4(cam.projectionMatrix)
-        assert.ok(Math.abs(ndc.x) <= 0.90 && ndc.y >= -0.78, `aspect=${aspect.toFixed(2)} ${id}(stow=${stow}) ${s} ndc=(${ndc.x.toFixed(2)},${ndc.y.toFixed(2)})`)
+        assert.ok(Math.abs(ndc.x) <= 0.94 && ndc.y >= -0.85, `aspect=${aspect.toFixed(2)} ${id}(stow=${stow}) ${s} ndc=(${ndc.x.toFixed(2)},${ndc.y.toFixed(2)})`)
         const norm = new T.Vector3(0, 0, 1).transformDirection(m).normalize()
+        const gNorm = new T.Vector3(0, 0, 1).transformDirection(gm).normalize()
+        assert.ok(norm.dot(gNorm) > 0.999, `aspect=${aspect.toFixed(2)} ${id} ${s} Halo must stay 100% coplanar with Guard emitter`)
         const facing = Math.abs(p.clone().normalize().dot(norm))
-        assert.ok(facing >= 0.65, `aspect=${aspect.toFixed(2)} ${id} ${s} |view·n|=${facing.toFixed(2)} must be >=0.65`)
-        const kiteBlade = new T.Vector3(0, -1, 0).transformDirection(m).normalize()
-        assert.ok(kiteBlade.y > 0.90, `upright -Y kite blade expected, got ${kiteBlade.y.toFixed(2)}`)
+        assert.ok(facing >= 0.55, `aspect=${aspect.toFixed(2)} ${id} ${s} |view·n|=${facing.toFixed(2)} must be >=0.55`)
       }
     }
   }

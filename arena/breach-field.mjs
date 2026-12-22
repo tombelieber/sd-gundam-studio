@@ -22,7 +22,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
   const { TSL } = rt
   const {
     Fn, If, Loop, Break, Continue, Discard,
-    vec2, vec3, vec4, ivec2, uvec3, float, int, uint,
+    vec2, vec3, vec4, ivec2, ivec3, uvec3, float, int, uint,
     abs, atan, bitAnd, bitXor, clamp, cos, cross, distance, dot, exp, floor, fract,
     instanceIndex, inversesqrt, length, max, min, mix, mod, normalize, shiftRight, sin, smoothstep, sqrt, step,
     attribute, cameraPosition, frontFacing, materialColor, materialEmissive, modelWorldMatrix,
@@ -257,7 +257,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
             : depthLen
           if (isSurvey) If(kind.equal(int(4)).and(deckArg.greaterThan(0.5)), () => { Continue() })
           if (isInterior) {
-            If(kind.notEqual(int(0)).or(opened.not()).or(h.greaterThan(span.sub(0.09))).or(h.lessThan(-0.24)), () => { Continue() })
+            If(kind.notEqual(int(0)).or(opened.not()).or(h.greaterThan(effDepth.add(0.18))).or(h.lessThan(-1.6)), () => { Continue() })
             const delta = q.sub(axis.mul(h))
             If(dot(delta, delta).lessThan(mouth.w.mul(mouth.w).mul(1.02)), () => { Discard() })
           } else {
@@ -333,7 +333,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
         .and(ptArg.x.greaterThanEqual(breachLow.x)).and(ptArg.y.greaterThanEqual(breachLow.y)).and(ptArg.z.greaterThanEqual(breachLow.z))
         .and(ptArg.x.lessThanEqual(breachHigh.x)).and(ptArg.y.lessThanEqual(breachHigh.y)).and(ptArg.z.lessThanEqual(breachHigh.z))
       If(inBox, () => {
-        const cellV = uvec3(floor(ptArg.div(vec3(12.0, 24.0, 12.0)))).toVar()
+        const cellV = uvec3(ivec3(floor(ptArg.div(vec3(12.0, 24.0, 12.0))))).toVar()
         const h1 = bitXor(cellV.x.mul(uint(73856093)), cellV.y.mul(uint(19349663)))
         const hash = bitXor(h1, cellV.z.mul(uint(83492791)))
         const head = uint(bitAnd(hash, uint(breachMask))).toVar()

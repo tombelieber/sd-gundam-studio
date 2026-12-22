@@ -15,18 +15,23 @@ function recessed(outline,k) {
 
 export function crossSection(cell,shape) {
   const {site}=shape, band=shape.bands[0]
-  const levels=sections[site.landmark?.key]
+  const key=site.landmark?.key
+  const levels=sections[key]
   if(!levels) return shape
+  // HKCEC's curved seagull roof canopy is a hollow vaulted shell above y=5.5m;
+  // cap interior office cutaways below the eaves so no rectangular box ever pokes through the roof.
+  const ceilingCap=key==='convention' ? 5.5 : Infinity
   const bands=[]
   for (const {low,high,outline:ring} of levels) {
-    if(low>=cell.y+cell.h/2 || high<=cell.y-cell.h/2) continue
+    const top=Math.min(high,ceilingCap)
+    if(low>=cell.y+cell.h/2 || top<=cell.y-cell.h/2 || top<=low) continue
     if(!ring.length) {
-      bands.push({...band,high})
+      bands.push({...band,high:top})
       continue
     }
     const outline=recessed(ring,.87), triangles=[]
     for(let i=1;i+1<outline.length;i++) triangles.push([0,i,i+1])
-    bands.push({...band,base:band.low,low,high,outline,triangles})
+    bands.push({...band,base:band.low,low,high:top,outline,triangles})
   }
   return {site,bands}
 }

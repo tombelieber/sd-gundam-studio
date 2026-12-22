@@ -39,9 +39,16 @@ const inputs = /* glsl */`
 const light = /* glsl */`
   vec3 weathered(vec3 colour, vec3 albedo, vec3 n, float texels, vec3 footprint3) {
     if (!gl_FrontFacing) {
-      float slabBand = smoothstep(.0, .08, abs(fract(vPoint.y / 1.2) - .5));
-      float nightFade = 1. - smoothstep(.28, .81, climate.y) * .72;
-      return vec3(.16, .155, .148) * (.72 + .28 * slabBand) * nightFade;
+      float floorF = fract(vPoint.y / .88);
+      float slab = 1. - smoothstep(.0, .11, abs(floorF - .5));
+      float bay = 1. - smoothstep(.0, .09, abs(fract((vPoint.x + vPoint.z) * .52) - .5));
+      float grime = hash21(floor(vec2(vPoint.x + vPoint.z, vPoint.y) * 3.5));
+      float soot = hash21(floor(vec2(vPoint.x * 1.3 - vPoint.z, vPoint.y * 1.7) * 1.4));
+      float frame = max(slab, bay * .78);
+      float nightFade = 1. - smoothstep(.28, .81, climate.y) * .68;
+      vec3 cavity = vec3(.018, .020, .024) * (.75 + .45 * soot);
+      vec3 concrete = vec3(.048, .045, .042) * (.68 + .52 * grime);
+      return mix(cavity, concrete, frame) * nightFade;
     }
     float wet = climate.w, night = climate.y, cloud = climate.x;
     float evening = smoothstep(.17,.7,night);
@@ -426,14 +433,22 @@ export function districtWeather(shared) {
       weather?.lightning ?? 0, weather?.wet ?? 0)
   }
 
+  const slotDummies = []
   function material(map) {
     const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
     if (rt) {
       const { TSL, WebGPU } = rt
+      let slotIdx = 0
       const makeDummy = () => {
-        const d = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
-        d.magFilter = d.minFilter = WebGPU.LinearFilter
-        d.needsUpdate = true
+        const idx = slotIdx++
+        let d = slotDummies[idx]
+        if (!d) {
+          d = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+          d.magFilter = d.minFilter = WebGPU.LinearFilter
+          d.userData.shared = true
+          d.needsUpdate = true
+          slotDummies[idx] = d
+        }
         return d
       }
       const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
@@ -867,9 +882,16 @@ export function districtWeather(shared) {
         const setOut = (target) => { col.assign(TSL.vec3(0)); em.assign(target); done.assign(1) }
         const estBase = () => col.mul(ambEst.add(TSL.vec3(1.15, 1.02, 0.85).mul(sunLitEst))).add(em)
         TSL.If(frontF.lessThan(0.5), () => {
-          const slabBand = TSL.smoothstep(0, 0.08, TSL.abs(TSL.fract(ptV.y.div(1.2)).sub(0.5)))
-          const nightFade = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, night).mul(0.72))
-          setOut(TSL.vec3(0.16, 0.155, 0.148).mul(TSL.float(0.72).add(slabBand.mul(0.28))).mul(nightFade))
+          const floorF = TSL.fract(ptV.y.div(0.88))
+          const slab = TSL.float(1).sub(TSL.smoothstep(0, 0.11, TSL.abs(floorF.sub(0.5))))
+          const bay = TSL.float(1).sub(TSL.smoothstep(0, 0.09, TSL.abs(TSL.fract(ptV.x.add(ptV.z).mul(0.52)).sub(0.5))))
+          const grime = hash21(TSL.floor(TSL.vec2(ptV.x.add(ptV.z), ptV.y).mul(3.5)))
+          const soot = hash21(TSL.floor(TSL.vec2(ptV.x.mul(1.3).sub(ptV.z), ptV.y.mul(1.7)).mul(1.4)))
+          const frame = TSL.max(slab, bay.mul(0.78))
+          const nightFade = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, night).mul(0.68))
+          const cavity = TSL.vec3(0.018, 0.020, 0.024).mul(TSL.float(0.75).add(soot.mul(0.45)))
+          const concrete = TSL.vec3(0.048, 0.045, 0.042).mul(TSL.float(0.68).add(grime.mul(0.52)))
+          setOut(TSL.mix(cavity, concrete, frame).mul(nightFade))
         })
         // surveyDiffuse daylight rebalancing on walls
         TSL.If(done.lessThan(0.5).and(daylight.greaterThan(0)).and(wall.greaterThan(0.01)).and(mplus.not()).and(feature.not()), () => {

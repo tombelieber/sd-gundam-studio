@@ -35,22 +35,23 @@ export function swipeRibbon(THREE, scene) {
         m.fragmentNode = Fn(() => {
           const age = clamp(vMeta.x, 0, 1);
           const v = vMeta.y;
-          const w = vMeta.z.mul(0.72);
+          const w = vMeta.z.mul(0.38);
           const arc = vMeta.w;
-          const glove = smoothstep(0.08, 0.36, v);
-          const tipCap = float(1).sub(smoothstep(0.95, 1, v).mul(0.3));
-          const life = pow(max(0, float(1).sub(age)), 1.65);
+          const glove = smoothstep(0.10, 0.38, v);
+          const tipCap = float(1).sub(smoothstep(0.68, 1.0, v));
+          const lead = smoothstep(0.0, 0.14, age);
+          const life = pow(max(0, float(1).sub(age)), 2.1).mul(lead);
           const p = arc.mul(2.5).sub(age.mul(3.4));
           const warp = sin(p.mul(1.7).add(v.mul(6))).mul(0.34).add(sin(p.mul(3.1).sub(v.mul(9.5))).mul(0.18));
           const r1 = float(0.5).add(sin(v.mul(13).add(warp.mul(2.4)).add(sin(p.mul(2.1)).mul(1.1))).mul(0.5));
           const r2 = float(0.5).add(sin(v.mul(23).sub(warp.mul(3)).sub(p.mul(1.4))).mul(0.5));
           const riv = pow(max(r1.mul(0.65).add(r2.mul(0.35)), 0), 1.4);
-          const body = smoothstep(age.mul(0.82).sub(0.12), age.mul(0.82).add(0.28), riv.mul(0.85).add(float(1).sub(age).mul(0.45)));
-          const core = pow(max(0, float(1).sub(age.mul(1.35))), 2).mul(smoothstep(0.22, 0.9, v)).mul(float(0.65).add(riv.mul(0.35)));
-          let col = mix(vec3(0.7, 0.04, 0.62), vec3(1, 0.18, 0.78), smoothstep(0, 0.75, riv.mul(float(1).sub(age.mul(0.5)))));
-          col = mix(col, vec3(1, 0.97, 1), clamp(core.mul(1.3), 0, 1));
-          const a = clamp(glove.mul(tipCap).mul(life).mul(body).mul(w), 0, 1);
-          return vec4(col.mul(float(1).add(core.mul(0.55))).mul(smoothstep(0.002, 0.01, a)), a);
+          const body = smoothstep(age.mul(0.82).sub(0.10), age.mul(0.82).add(0.30), riv.mul(0.85).add(float(1).sub(age).mul(0.42)));
+          const core = pow(max(0, float(1).sub(age.mul(1.45))), 2).mul(smoothstep(0.24, 0.85, v)).mul(float(0.65).add(riv.mul(0.35)));
+          let col = mix(vec3(0.65, 0.04, 0.58), vec3(0.96, 0.16, 0.74), smoothstep(0, 0.75, riv.mul(float(1).sub(age.mul(0.5)))));
+          col = mix(col, vec3(1, 0.94, 0.99), clamp(core.mul(0.95), 0, 1));
+          const a = clamp(glove.mul(tipCap).mul(life).mul(body).mul(w), 0, 0.72);
+          return vec4(col.mul(float(1).add(core.mul(0.32))).mul(smoothstep(0.002, 0.01, a)), a);
         })();
         return m;
       })()
@@ -75,23 +76,24 @@ export function swipeRibbon(THREE, scene) {
       void main() {
         float age = clamp(vMeta.x, 0.0, 1.0);
         float v = vMeta.y;
-        float w = vMeta.z * 0.72;
+        float w = vMeta.z * 0.38;
         float arc = vMeta.w;
-        float glove = smoothstep(0.08, 0.36, v);
-        float tipCap = 1.0 - smoothstep(0.95, 1.0, v) * 0.3;
-        float life = pow(max(0.0, 1.0 - age), 1.65);
+        float glove = smoothstep(0.10, 0.38, v);
+        float tipCap = 1.0 - smoothstep(0.68, 1.0, v);
+        float lead = smoothstep(0.0, 0.14, age);
+        float life = pow(max(0.0, 1.0 - age), 2.1) * lead;
         float p = arc * 2.5 - age * 3.4;
         float warp = sin(p * 1.7 + v * 6.0) * 0.34 + sin(p * 3.1 - v * 9.5) * 0.18;
         float r1 = 0.5 + 0.5 * sin(v * 13.0 + warp * 2.4 + sin(p * 2.1) * 1.1);
         float r2 = 0.5 + 0.5 * sin(v * 23.0 - warp * 3.0 - p * 1.4);
         float riv = pow(max(r1 * 0.65 + r2 * 0.35, 0.), 1.4);
-        float body = smoothstep(age * 0.82 - 0.12, age * 0.82 + 0.28, riv * 0.85 + (1.0 - age) * 0.45);
-        float core = pow(max(0.0, 1.0 - age * 1.35), 2.0) * smoothstep(0.22, 0.9, v) * (0.65 + 0.35 * riv);
-        vec3 col = mix(vec3(0.7, 0.04, 0.62), vec3(1.0, 0.18, 0.78), smoothstep(0.0, 0.75, riv * (1.0 - age * 0.5)));
-        col = mix(col, vec3(1.0, 0.97, 1.0), clamp(core * 1.3, 0.0, 1.0));
-        float a = glove * tipCap * life * body * w;
+        float body = smoothstep(age * 0.82 - 0.10, age * 0.82 + 0.30, riv * 0.85 + (1.0 - age) * 0.42);
+        float core = pow(max(0.0, 1.0 - age * 1.45), 2.0) * smoothstep(0.24, 0.85, v) * (0.65 + 0.35 * riv);
+        vec3 col = mix(vec3(0.65, 0.04, 0.58), vec3(0.96, 0.16, 0.74), smoothstep(0.0, 0.75, riv * (1.0 - age * 0.5)));
+        col = mix(col, vec3(1.0, 0.94, 0.99), clamp(core * 0.95, 0.0, 1.0));
+        float a = clamp(glove * tipCap * life * body * w, 0.0, 0.72);
         if (a < 0.002) discard;
-        gl_FragColor = vec4(col * (1.0 + core * 0.55), clamp(a, 0.0, 1.0));
+        gl_FragColor = vec4(col * (1.0 + core * 0.32), a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -186,13 +188,12 @@ export function swipeRibbon(THREE, scene) {
     const dg = Math.hypot(gx - pgx, gy - pgy, gz - pgz);
     const dTip = Math.hypot(tx - (pgx + pdx * pl), ty - (pgy + pdy * pl), tz - (pgz + pdz * pl));
     const lr = len / (pl || len);
-    if ((dg > Math.max(len * 2.5, 2.0) && dg / dt > len * 40) || dg > Math.max(len * 4.0, 3.5) || lr > 2.5 || lr < 0.4) {
+    const dot = Math.max(-1, Math.min(1, pdx * dx + pdy * dy + pdz * dz));
+    const ang = Math.acos(dot);
+    if ((dg > Math.max(len * 1.6, 1.2) && dg / dt > len * 32) || dg > Math.max(len * 2.8, 2.2) || lr > 2.2 || lr < 0.45 || ang > 1.75 || (ang > 1.05 && dt < 0.025 && ang / dt > 55)) {
       anchor(s, gx, gy, gz, dx, dy, dz, len, timeSeconds);
       return;
     }
-
-    const dot = Math.max(-1, Math.min(1, pdx * dx + pdy * dy + pdz * dz));
-    const ang = Math.acos(dot);
     const inten = Number.isFinite(intensity) ? (intensity < 0 ? 0 : intensity > 1 ? 1 : intensity) : 1;
     const mot = Math.max(dTip / (dt * Math.max(len, 0.01)), (ang / dt) * 0.9);
     const wt = inten * smooth(0.6, 3.2, mot);

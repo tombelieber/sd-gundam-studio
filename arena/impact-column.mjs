@@ -53,8 +53,15 @@ export function solidColumn(g,offset,rows,x,z,pad,bands) {
     const chunk=!row[2] || g.site.kind ? null : chunkById(id)
     if (!chunk) continue
     if (sectionLost(chunk,row[2]) && i+1<g.ny) {
-      const aboveRow=damageRow(rows,id+g.stride)
-      if (aboveRow && aboveRow[1]>=g.hp && !aboveRow[2]) continue
+      let collapsed=false
+      for (let cy=i+1;cy<g.ny;cy++) {
+        const aboveId=g.base+offset+cy*g.stride
+        const aboveRow=damageRow(rows,aboveId)
+        if (!aboveRow || aboveRow[1]<g.hp) break
+        if (!aboveRow[2]) { collapsed=true; break }
+        if (!sectionLost(chunkById(aboveId),aboveRow[2])) break
+      }
+      if (collapsed) continue
     }
     const holes=[]
     for (const a of channels(chunk,row[2])) {

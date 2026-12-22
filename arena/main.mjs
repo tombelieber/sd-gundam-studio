@@ -705,7 +705,7 @@ function disableGpuHudRuntime(){
 }
 let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0
 const freezeWatchdog=createFreezeWatchdog({
-  graceMs:2000,
+  graceMs:3500,
   onFirstFreeze({frameMs}){
     if(autoFitProfile?.ios120==='adaptive'&&frameMs>=250){
       controls.iosPromotion?.suspend?.('first-freeze')

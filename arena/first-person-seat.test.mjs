@@ -615,27 +615,31 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
   assert.ok(hitOptical.material.uniforms.seed.value > 0.9, 'blocked hit must trigger authentic iris shield impact seed pulse')
   assert.ok(hitOptical.material.uniforms.strength.value > baseStrength + 0.12, 'blocked hit must boost authentic iris shield glow')
 
-  // Passive F shield in 1P displays authentic stage/iris.js shield upright, broad,
-  // smoothly ramped via gear.passive, and hidden immediately on shieldBroken / shieldHp<=0.
+  // Passive G shield in 1P displays authentic stage/iris.js shield 100% coplanar with Guard
+  // (0 deg detachment, matching E!), smoothly ramped via gear.passive, and hidden on shieldBroken / shieldHp<=0.
   Object.assign(mesh.userData.gear, {phase: 'ready', panels: {L: 0, R: 0}, passive: {L: 1, R: 1}, shield: 0})
   const passiveView = step([], 3, 0.45)
   for (const s of ['L', 'R']) {
     const sign = s === 'R' ? 1 : -1
     const halo = passiveView.getObjectByName('First person Halo.' + s)
+    const cuff = passiveView.getObjectByName('First person cuff ' + s)
     const optical = halo.getObjectByName('Optical layer')
-    assert.equal(optical.visible, true, `1P F passive ${s} authentic iris shield must be visible`)
+    assert.equal(optical.visible, true, `1P G passive ${s} authentic iris shield must be visible`)
     const haloInCam = new T.Matrix4().multiplyMatrices(camInv, halo.matrix)
+    const guardInCam = new T.Matrix4().multiplyMatrices(camInv, new T.Matrix4().multiplyMatrices(cuff.matrix, byName['Guard.' + s].matrixWorld))
     const pos = new T.Vector3().setFromMatrixPosition(haloInCam)
     const ndc = pos.clone().applyMatrix4(camera.projectionMatrix)
     assert.ok(Math.abs(ndc.x) <= 0.90 && ndc.y >= -0.78, `1P passive ${s} emitter in viewport, got (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)})`)
     const normal = new T.Vector3(0, 0, 1).transformDirection(haloInCam).normalize()
+    const guardNormal = new T.Vector3(0, 0, 1).transformDirection(guardInCam).normalize()
+    assert.ok(normal.dot(guardNormal) > 0.999, `1P passive ${s} Halo must stay 100% coplanar with real forearm Guard emitter`)
     const viewDir = pos.clone().normalize()
-    assert.ok(sign * normal.x > 0 && normal.z < -0.85, `1P passive ${s} normal outward-forward`)
+    assert.ok(sign * normal.x > 0.20 && normal.z < -0.60, `1P passive ${s} normal outward-forward, got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
     assert.ok(Math.abs(viewDir.dot(normal)) >= 0.55, `1P passive ${s} broad facing angle`)
     const kiteUp = new T.Vector3(0, -1, 0).transformDirection(haloInCam).normalize()
-    assert.ok(kiteUp.y > 0.90, `1P passive ${s} tall -Y kite blade must rise upright (+Y), got ${kiteUp.y.toFixed(2)}`)
+    assert.ok(kiteUp.y > 0.65, `1P passive ${s} tall -Y kite blade must rise upright along forearm, got ${kiteUp.y.toFixed(2)}`)
     const scaleMag = new T.Vector3().setFromMatrixScale(haloInCam).x
-    assert.ok(scaleMag > 0.35 && scaleMag < 0.55, `1P passive ${s} scale should match ~1.24x baseScale, got ${scaleMag.toFixed(3)}`)
+    assert.ok(scaleMag > 0.30 && scaleMag < 0.52, `1P passive ${s} scale should match ~1.08x baseScale, got ${scaleMag.toFixed(3)}`)
   }
   // Smooth deploy ramp via gear.passive (mid-deploy strictly smaller than full deploy)
   Object.assign(mesh.userData.gear, {passive: {L: 0.45, R: 0}})

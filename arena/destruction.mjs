@@ -64,10 +64,20 @@ function activeColumnAt(g,profile,col,yLo,yHi) {
   const x0=g.left+cx*g.cw, x1=x0+g.cw
   const z0=g.back+cz*g.cd, z1=z0+g.cd
   const mx=(x0+x1)*.5, mz=(z0+z1)*.5, hx=g.cw*.5, hz=g.cd*.5
+  // Require meaningful vertical overlap (>=35% of storey height) so tiny stepped
+  // setback corners (e.g. Central Plaza L8 pyramid ledges) never act as phantom
+  // structural piers holding up narrower spires above empty sky.
+  let overlap=0
+  const minOverlap=(yHi-yLo)*.35
   bandLoop:for(let b=0;b<profile.length;b++) {
     const {low,high,outline}=profile[b]
-    if(low>=yHi || high<=yLo) continue
-    if(!outline.length) return true
+    const span=Math.min(high,yHi)-Math.max(low,yLo)
+    if(span<=1e-5) continue
+    if(!outline.length) {
+      overlap+=span
+      if(overlap>=minOverlap) return true
+      continue
+    }
     let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity
     for(let i=0;i<outline.length;i++) {
       const px=outline[i][0], pz=outline[i][1]
@@ -80,7 +90,8 @@ function activeColumnAt(g,profile,col,yLo,yHi) {
       const a=outline[j], d=outline[k], nx=a[1]-d[1], nz=d[0]-a[0]
       if((mx-a[0])*nx+(mz-a[1])*nz+Math.abs(nx)*hx+Math.abs(nz)*hz<-1e-5) continue bandLoop
     }
-    return true
+    overlap+=span
+    if(overlap>=minOverlap) return true
   }
   return false
 }
@@ -423,9 +434,15 @@ function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspac
           if(row[2] && (!pad || row[1]>=g.hp) && !g.site.kind) {
             const chunk=chunkById(id)
             if(row[1]>=g.hp && sectionLost(chunk,row[2]) && y+1<g.ny) {
-              const aboveId=id+g.stride
-              const aboveRow=rows[lowerBound(rows,aboveId)]
-              if(aboveRow?.[0]===aboveId && aboveRow[1]>=g.hp && !aboveRow[2]) continue
+              let collapsed=false
+              for(let cy=y+1;cy<g.ny;cy++) {
+                const aboveId=g.base+cell.offset+cy*g.stride
+                const aboveRow=rows[lowerBound(rows,aboveId)]
+                if(aboveRow?.[0]!==aboveId || aboveRow[1]<g.hp) break
+                if(!aboveRow[2]) { collapsed=true; break }
+                if(!sectionLost(chunkById(aboveId),aboveRow[2])) break
+              }
+              if(collapsed) continue
             }
             const end={x:a.x+dx,y:a.y+dy,z:a.z+dz}
             const exit=Math.min(stop,1-entry(end,-dx,-dy,-dz,cell,bottom,pad,top))

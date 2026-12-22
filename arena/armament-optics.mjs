@@ -136,7 +136,7 @@ function createPodBeamFeed(){
               bm.x1=farTmp.x;bm.y1=farTmp.y;bm.z1=farTmp.z
             }
           }
-        }else if(bm.isFollow&&elapsed<.025&&getAnchor){
+        }else if(bm.isFollow&&elapsed<bm.hold&&getAnchor){
           const liveMuzzle=getAnchor(bm.ownerId,hardpoints[5+bm.slot],anchorTmp)
           if(liveMuzzle){bm.x0=liveMuzzle.x;bm.y0=liveMuzzle.y;bm.z0=liveMuzzle.z}
         }
@@ -294,7 +294,7 @@ export function armamentOptics(scene,getPilot){
     // Looking along the axis projects a wide fan onto the reticle. Scale scoped
     // veil aperture with zoom FOV so 2x-16x never washes out >50% of viewport height.
     const fovScale=scopedBeam?scopedFovScale():1
-    u.aperture.value=inside?(kind==='veil'?(scopedBeam?.26*fovScale:.32):kind==='mint'?1.19:kind==='jade'?1.22:1):1
+    u.aperture.value=inside?(kind==='veil'?(scopedBeam?.26*fovScale:.32):kind==='ruby'?.62:kind==='mint'?1.19:kind==='jade'?1.22:1):1
     if(kind==='rose')return true
     // Straight fire is instantaneous. Preserve the departure at the barrel
     // but bind its far end to the real contact through the entire exposure.
@@ -437,7 +437,8 @@ export function armamentOptics(scene,getPilot){
       t-=windup
       launch(e,p,getAnchor)
     }else{
-      const cutoff=e.scoped?.74:e.weapon===4?.78:e.weapon===8?.78:e.weapon===5?.72:e.weapon===6?.66:.47
+      const swappedChest=!isRemote&&inside&&e.weapon===8&&(p?.weapon!==8||p?.guard||p?.stow)
+      const cutoff=swappedChest?.24:e.scoped?.74:e.weapon===4?.78:e.weapon===8?.78:e.weapon===5?.72:e.weapon===6?.66:.47
       if(t>cutoff)return true
     }
     const cue=pilot?.mesh.userData.cue
@@ -576,10 +577,15 @@ export function armamentOptics(scene,getPilot){
       edges.draw(camera,pilot,me,t,scale,quiet)
     }
     const blades=me.hp>0&&me.weapon===1&&!me.guard&&!me.stow
-    if(!inside||!blades||reduced)bladeTrack.clear()
+    if(!inside||!blades||reduced){
+      bladeTrack.clear()
+      bladeTrack.prevKeys=['','']
+      bladeTrack.prevElapsed=[Infinity,Infinity]
+    }
     if(blades){
       const cue=pilot?.mesh.userData.cue
       const frozen=Boolean(cue?.stopped)
+      if(!bladeTrack.prevKeys){bladeTrack.prevKeys=['',''];bladeTrack.prevElapsed=[Infinity,Infinity]}
       for(let s=0;s<2;++s){
         const side=SIDES[s]
         const base=getAnchor?.(me.id,s?'bladeL':'bladeR',bladeBase)
@@ -587,10 +593,15 @@ export function armamentOptics(scene,getPilot){
         if(inside&&!reduced){
           const hand=side==='L'?1:0
           const active=cue?.weapon===1&&(cue.key==='finish'||(cue.key==='back')===(side==='L'))
+          const cueKey=active?(cue.key||''):''
+          const cueEl=active&&Number.isFinite(cue.elapsed)?cue.elapsed:-1
+          const newSwing=active&&(cueKey!==bladeTrack.prevKeys[hand]||(cueEl>=0&&cueEl<.028&&bladeTrack.prevElapsed[hand]>.045))
+          bladeTrack.prevKeys[hand]=cueKey
+          bladeTrack.prevElapsed[hand]=cueEl
           if(base&&tip){
             guardPoint.copy(base).applyMatrix4(camera.matrixWorldInverse)
             endPoint.copy(tip).applyMatrix4(camera.matrixWorldInverse)
-            bladeTrack.tick(hand,guardPoint,endPoint,t,active&&cue.elapsed>=0?cue.weight:0,false,frozen)
+            bladeTrack.tick(hand,guardPoint,endPoint,t,active&&cue.elapsed>=0?cue.weight:0,newSwing,frozen)
           }else bladeTrack.tick(hand,guardPoint,endPoint,t,0,true,frozen)
         }
         if(base&&tip&&base.distanceToSquared(tip)>.06)emit('rose',base,tip,.25+t,1.25+t,side==='R'?.6:-.6,1.09)

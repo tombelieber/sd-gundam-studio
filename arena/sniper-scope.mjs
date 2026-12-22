@@ -785,7 +785,7 @@ export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, re
   const code = resolveScopeLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const cx = w / 2
-  const cy = h / 2 + 48
+  const cy = touch ? Math.min(h - 68, h / 2 + 64) : h / 2 + 84
   const pulse = reduced ? 0.75 : 0.6 + 0.4 * Math.sin(t * 4.2)
   const keyText = touch ? tr('LOCK', '準星鍵') : tr('HOLD RMB', '按住右鍵')
   const actionText = touch

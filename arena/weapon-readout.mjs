@@ -581,22 +581,23 @@ export function weapons(g, p, zh, opts, t = 0) {
     altHintBadge(g, pick.selected, zh, t, !!opts?.reduced, opts?.autoLock !== false)
   }
 
-  // Big floating Marvel Rivals / Overwatch active-weapon readout above the weapon cards
+  // Big floating Marvel Rivals / Overwatch active-weapon readout cleanly aligned above Card 1
+  // (x = -234..-160 -> 8px gutter clear of drawOffBankIndicator [-312..-242] and [F] Role Skill [-152..-82]).
   if (id === 6 && ws.swarmLeft > 0) {
-    type(g, `${tr('SWARM', '包圍')} ${ws.swarmLeft.toFixed(1)}s`, -168, -112, 22, gold, 'right', 132, true)
-    hairBar(g, -276, -92, 108, 5, clamp(ws.swarmLeft / SWARM_ACTIVE_MAX, 0, 1), gold, 'rgba(255,255,255,0.16)', true)
+    type(g, `${tr('SWARM', '包圍')} ${ws.swarmLeft.toFixed(1)}s`, -160, -112, 20, gold, 'right', 84, true)
+    hairBar(g, -234, -92, 74, 5, clamp(ws.swarmLeft / SWARM_ACTIVE_MAX, 0, 1), gold, 'rgba(255,255,255,0.16)', true)
   } else if (ws.cd > 0 && hasAmmo) {
-    type(g, `CD ${ws.cd.toFixed(1)}s`, -168, -112, 24, '#ff9c8a', 'right', 120, true)
-    hairBar(g, -276, -92, 108, 5, clamp(1 - ws.cd / Math.max(0.1, ws.cdMax), 0, 1), '#ff8e78', 'rgba(255,255,255,0.16)', false)
+    type(g, `CD ${ws.cd.toFixed(1)}s`, -160, -112, 22, '#ff9c8a', 'right', 84, true)
+    hairBar(g, -234, -92, 74, 5, clamp(1 - ws.cd / Math.max(0.1, ws.cdMax), 0, 1), '#ff8e78', 'rgba(255,255,255,0.16)', false)
   } else if (hasAmmo) {
     const numCol = ws.empty ? '#ff7d6b' : ws.low ? '#ffc864' : white
-    type(g, String(ws.ammo), -210, -112, 34, numCol, 'right', 64, true)
-    type(g, `/ ${ws.maxAmmo}`, -168, -108, 15, 'rgba(220,238,248,0.82)', 'right', 40)
+    type(g, String(ws.ammo), -194, -112, 32, numCol, 'right', 46, true)
+    type(g, `/ ${ws.maxAmmo}`, -160, -108, 14, 'rgba(220,238,248,0.82)', 'right', 34)
     const cells = Math.min(ws.maxAmmo, 12)
-    const totalW = 104
-    const gap = cells >= 8 ? 3 : 5
-    const cellW = Math.max(4, (totalW - gap * (cells - 1)) / cells)
-    const x0 = -272
+    const totalW = 74
+    const gap = cells >= 8 ? 2 : 4
+    const cellW = Math.max(3, (totalW - gap * (cells - 1)) / cells)
+    const x0 = -234
     for (let i = 0; i < cells; i++) {
       const cx = x0 + i * (cellW + gap)
       traceRoundRect(g, cx, -92, cellW, 5.5, 2.5)
@@ -615,7 +616,7 @@ export function weapons(g, p, zh, opts, t = 0) {
   } else {
     const reading = guarded ? Math.round(p.shieldHp ?? 0) + '/' + (p.maxShieldHp ?? 180) : status(p, id, zh, opts)
     const color = guarded ? (p.shieldBroken ? '#ff988c' : '#8ef2ff') : (id === 4 ? gold : ws.cd > 0 ? '#ffb870' : white)
-    type(g, reading, -168, -108, 24, color, 'right', 118, true)
+    type(g, reading, -160, -108, 22, color, 'right', 84, true)
   }
 
   // Dedicated [F] Role Skill card + [E] Shield Toggle card stacked cleanly above-right

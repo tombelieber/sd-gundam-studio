@@ -172,21 +172,51 @@ export function weaponBlend(rig,asset,studio) {
           halo.scale.setScalar(Math.max(0.0001,targetScale*smoothstep(active,0.05,0.95)))
         }
       }else if(pw>0.001&&halo){
-        // Passive outer-forearm Beam Shield (F toggle): keep the aperture anchored directly
-        // over the Guard red emitter gem while rotating cleanly in place to face forward-outward
-        // in body space so both shields read clearly from behind and from opponents.
-        halo.position.set(0,-0.281,0.236)
-        if(halo.parent){
-          ensureBodyWorld()
-          halo.parent.getWorldQuaternion(_parentQ)
-          armBasis(-sign*0.64,0.58,0.50,sign*0.44,0.12,0.89,_haloQ)
-          _haloQ.premultiply(_bodyQ).premultiply(_parentQ.invert())
-          halo.quaternion.identity().slerp(_haloQ,pw)
-        }else{
-          halo.quaternion.identity()
+        // Passive outer-forearm Beam Shield (G toggle): keep the MX2200 beam shield 100% locked
+        // flat onto the real Guard red emitter gem (halo.quaternion.identity(), identical to E!)
+        // so it NEVER twists off the forearm or slices through arm armor/wings. Animate the
+        // actual arm & forearm cleanly into a flanking side-buckler stance on unarmed/free limbs.
+        const freeHand=f.phase==='stowed'||f.phase==='stow'||f.id==='waist'||f.id==='core'||f.id==='wings'||f.id==='burst'||(f.id==='linked'&&side==='R')
+        if(upper&&elbow&&freeHand){
+          if(shoulder){
+            shoulder.rotateZ(sign*0.14*pw)
+            shoulder.rotateY(-sign*0.08*pw)
+          }
+          // Sleek flanking side-buckler arm presentation (clearly distinct from E high frontal brace):
+          // upper arm flares cleanly wide-low; forearm rises upright-forward (orthogonal to Guard +Z)
+          // so Guard +Z faces cleanly outward-forward (+-0.58 X, 0.00 Y, +0.81 Z) and the kite blade
+          // rises upright along the forearm just like E, with zero arm/wing/torso clipping.
+          const uX=sign*0.72,uY=-0.38,uZ=0.58
+          const fX=-sign*0.18,fY=0.92,fZ=0.34
+          const nX=sign*0.58,nY=-0.04,nZ=0.81
+          _armY.set(uX,uY,uZ).normalize()
+          _upperQ.setFromUnitVectors(_downAxis,_armY)
+          armBasis(fX,fY,fZ,nX,nY,nZ,_elbowQ)
+          _targetQ.copy(_upperQ).invert().multiply(_elbowQ)
+          upper.quaternion.slerp(_upperQ,pw)
+          elbow.quaternion.slerp(_targetQ,pw)
+          if(wrist){
+            _wristQ.setFromAxisAngle(_downAxis,-Math.PI*sign)
+            wrist.quaternion.slerp(_wristQ,pw*0.65)
+          }
+          if(guardNode){
+            guardNode.position.set(0,-0.073,0.229)
+            guardNode.quaternion.identity()
+          }
+        }else if(guardNode){
+          // Armed hand (Twin Rifles / Linked Left / Dual Sabers): keep Guard flush on forearm cuff
+          // without breaking weapon aim or detaching Halo from the red emitter gem.
+          guardNode.position.set(0,-0.073,0.229)
+          guardNode.quaternion.identity()
         }
-        halo.scale.setScalar(Math.max(0.0001,1.24*smoothstep(passive,0.05,0.92)))
+        halo.position.set(0,-0.281,0.236)
+        halo.quaternion.identity()
+        halo.scale.setScalar(Math.max(0.0001,1.18*smoothstep(passive,0.05,0.92)))
       }else if(halo){
+        if(guardNode){
+          guardNode.position.set(0,-0.073,0.229)
+          guardNode.quaternion.identity()
+        }
         halo.position.set(0,-0.281,0.236)
         halo.quaternion.identity()
         if(active<=0.001)halo.scale.setScalar(0.0001)
@@ -279,7 +309,7 @@ export function weaponBlend(rig,asset,studio) {
     let bodyWorldReady=false
     const ensureBodyWorld=()=>{
       if(bodyWorldReady||!bodyNode)return
-      bodyNode.updateMatrixWorld(true)
+      ;(bodyNode.parent||bodyNode).updateMatrixWorld(true)
       bodyNode.getWorldQuaternion(_bodyQ)
       bodyWorldReady=true
     }
@@ -338,8 +368,9 @@ export function weaponBlend(rig,asset,studio) {
       if(Math.abs(modeBlend-targetModeBlend)<1e-3)modeBlend=targetModeBlend
       if(haloGoal>.01){
         // Stage 1: DRAGOON pods slide cleanly off the gold rails before Wings of Light emit (wing/score.js).
+        const quickFireWings=f.id==='wings'&&shot&&act&&(act.weapon===6||act.weapon===4)
         if(haloGoal>=podDeploy){
-          podDeploy=Math.min(haloGoal,podDeploy+stepDt/(wolMode?.44:.28))
+          podDeploy=Math.min(haloGoal,podDeploy+stepDt/(quickFireWings?.14:wolMode?.44:.28))
         }else{
           podDeploy=Math.max(haloGoal,podDeploy-stepDt/(f.guarding?.20:.42))
         }
@@ -401,6 +432,13 @@ export function weaponBlend(rig,asset,studio) {
         }
       }
       ensureBodyWorld()
+      // Compute non-Swarm 4+4 DRAGOON formations in upright symmetric chassis space (body.parent = rig.mesh)
+      // so Studio weapon poses with torso X-shift/Y-yaw (Aurora, Railgun, Rifle) never skew Left vs Right pods.
+      const haloFrame=body.parent||body
+      const haloOffY=body.parent?body.position.y:0
+      const haloOffZ=body.parent?body.position.z:0
+      if(body.parent)haloFrame.getWorldQuaternion(_haloQ)
+      else _haloQ.copy(_bodyQ)
       for(const {b,row,side} of plumes){
         const podIdx=row+(side===1?0:4)
         if(hasSwarm){
@@ -466,12 +504,12 @@ export function weaponBlend(rig,asset,studio) {
           hx=w[0];hy=w[1];hz=w[2]
           bankAngle=.26-row*.12
         }
-        const bob=reduced?0:Math.sin(clock*2.2+row*1.15+side)*.14
+        const bob=reduced?0:Math.sin(clock*2.2+row*1.15)*.14
         const fireDelay=.035*row
         const podKick=firingHalo&&!reduced
           ?smoothstep(act.elapsed-fireDelay,0,.035)*(1-smoothstep(act.elapsed-fireDelay,.035,.26))
           :0
-        _haloPos.set(side*(hx+Math.sin(arcU*Math.PI)*1.05),hy+bob,hz-.58*podKick-(1-arcU)*.75).applyMatrix4(body.matrixWorld)
+        _haloPos.set(side*(hx+Math.sin(arcU*Math.PI)*1.05),hy+haloOffY+bob,hz+haloOffZ-.58*podKick-(1-arcU)*.75).applyMatrix4(haloFrame.matrixWorld)
         if(b.parent){
           _inv.copy(b.parent.matrixWorld).invert()
           _haloPos.applyMatrix4(_inv)
@@ -479,9 +517,9 @@ export function weaponBlend(rig,asset,studio) {
         }else{
           _parentQ.identity()
         }
-        // Orient every pod's firing tip (+Y) straight forward along body +Z with aerodynamic radial bank.
+        // Orient every pod's firing tip (+Y) straight forward along symmetric chassis +Z with radial bank.
         _bankQ.setFromAxisAngle(_zAxis,side*bankAngle)
-        _targetQ.copy(_bodyQ).multiply(_bankQ).multiply(_forwardX).premultiply(_parentQ.invert())
+        _targetQ.copy(_haloQ).multiply(_bankQ).multiply(_forwardX).premultiply(_parentQ.invert())
         b.position.lerpVectors(_railPos,_haloPos,arcU)
         b.quaternion.slerpQuaternions(_dockQ,_targetQ,smoothstep(podU,.28,.96))
         b.scale.lerp(book.salvo[b.name][2],podU)

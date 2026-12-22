@@ -67,12 +67,15 @@ export function poseLayers(rig,asset){
       const upper=n['Upper arm.'+side],elbow=n['Elbow.'+side]
       const held=n['Set.'+side]
       const rifle=held.scale.x>.01
+      const passiveW=!rifle?(gear?.passive?.[side]||0):0
+      const sideArms=arms*(1-passiveW*.82)
+      if(sideArms<.001)continue
       const tuck=m.drive*m.air
       const oppose=(rifle?.05:.295)*s*m.swing
       const follow=.22*m.brake-.16*m.liftOff
       const drive=rifle?.17:1
-      upper.rotateX(arms*(oppose+drive*(.18*tuck+follow-.08*m.climb)))
-      upper.rotateZ(arms*drive*(s*(.105*tuck+.055*mantle+.095*m.liftOff)+.055*m.bank))
+      upper.rotateX(sideArms*(oppose+drive*(.18*tuck+follow-.08*m.climb)))
+      upper.rotateZ(sideArms*drive*(s*(.105*tuck+.055*mantle+.095*m.liftOff)+.055*m.bank))
       if(rifle){
         // The firing arm is already tracking the next contact. Lift only
         // a low, trailing muzzle slightly clear of the pavement and hips.
@@ -85,15 +88,15 @@ export function poseLayers(rig,asset){
           targetAxis.y+=down
           targetAxis.normalize().applyQuaternion(basis.invert())
           line.applyQuaternion(basis)
-          q.setFromUnitVectors(line,targetAxis).slerp(identity,1-arms)
+          q.setFromUnitVectors(line,targetAxis).slerp(identity,1-sideArms)
           elbow.quaternion.premultiply(q)
         }
         // The barrel can hang lower than the underslung hand when
         // turning the whole flight path into a low bank.
         const tip=rig.anchors?.['gun'+side]
-        if(tip&&m.height<2&&m.air>.001)clearance(elbow,tip,p.y-m.height,arms*m.air)
-      }else elbow.rotateX(arms*(-.115*mantle+.18*oppose+.11*tuck))
-      n['Shoulder.'+side]?.rotateZ(arms*drive*s*(.06*m.liftOff+.04*mantle))
+        if(tip&&m.height<2&&m.air>.001)clearance(elbow,tip,p.y-m.height,sideArms*m.air)
+      }else elbow.rotateX(sideArms*(-.115*mantle+.18*oppose+.11*tuck))
+      n['Shoulder.'+side]?.rotateZ(sideArms*drive*s*(.06*m.liftOff+.04*mantle))
     }
   }
 

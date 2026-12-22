@@ -8,13 +8,30 @@ export function isTslNode(value) {
   return Boolean(value && typeof value === 'object' && value.isNode === true)
 }
 
+const _sharedDummies = new Map()
+export function sharedDummyTexture(WebGPU, kind = 'black') {
+  let tex = _sharedDummies.get(kind)
+  if (!tex) {
+    const rgba = kind === 'gray' ? [128, 128, 128, 255]
+      : kind === 'clear' ? [0, 0, 0, 0]
+        : kind === 'white' ? [255, 255, 255, 255]
+          : kind === 'grayHalf' ? [128, 128, 128, 128]
+            : [0, 0, 0, 255]
+    tex = new WebGPU.DataTexture(new Uint8Array(rgba), 1, 1)
+    tex.userData.shared = true
+    tex.needsUpdate = true
+    _sharedDummies.set(kind, tex)
+  }
+  return tex
+}
+
 export function safeUniform(value, type) {
-  const { TSL } = requireTslRuntime()
+  const { TSL, WebGPU } = requireTslRuntime()
   if (isTslNode(value)) return value
   const raw = value && typeof value === 'object' && 'value' in value && !value.isVector2 && !value.isVector3 && !value.isVector4 && !value.isColor && !value.isMatrix3 && !value.isMatrix4 && !value.isTexture
     ? value.value
     : value
-  if (type === 'texture' || raw?.isTexture) return TSL.texture(raw || null)
+  if (type === 'texture' || raw?.isTexture) return TSL.texture(raw?.isTexture ? raw : sharedDummyTexture(WebGPU, 'black'))
   return type ? TSL.uniform(raw, type) : TSL.uniform(raw)
 }
 
