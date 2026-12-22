@@ -3,6 +3,7 @@ import { Vector3, MathUtils } from 'three'
 import { sightJoints } from './aim-joints.mjs'
 import { recovery } from './aim-recovery.mjs'
 import { armor } from './aim-contact.mjs'
+import { isUnitRigReady } from './unit-rig-adapter.mjs'
 
 const point=()=>new Vector3()
 const weapons=new Set(['shot','burst','missile'])
@@ -56,9 +57,9 @@ export function aimRegistered(fleet){
     for(const p of state.players){
       if(!p?.hp)continue
       const pilot=fleet.pilot(p.id)
-      if(!pilot?.root.visible||pilot.poseFrozen||!pilot.byName['ZGMF-X20A'])continue
-      if(p.id!==me.id&&!pilot.mesh.visible)continue
-      const {cue,gear}=pilot.mesh.userData
+      if(!pilot?.root?.visible||pilot.poseFrozen||!isUnitRigReady(pilot.byName))continue
+      if(p.id!==me.id&&!pilot.mesh?.visible)continue
+      const {cue,gear}=pilot.mesh?.userData||{}
       if(!gear)continue
       if(p.id!==me.id&&p.id!==me.target&&!cue&&me){
         const dx=p.x-me.x,dy=p.y-me.y,dz=p.z-me.z

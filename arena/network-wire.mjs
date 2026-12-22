@@ -82,12 +82,15 @@ export function clampPing(ms) {
 }
 
 export function parseHello(value) {
-  if (!Array.isArray(value) || value.length !== 3) return null
-  const [version, role, raw] = value
+  if (!Array.isArray(value) || (value.length !== 3 && value.length !== 4)) return null
+  const [version, role, raw, rawUnit] = value
   if (version !== protocol || ![0, 1, 2].includes(role) || typeof raw !== 'string') return null
+  if (value.length === 4 && (!Number.isInteger(rawUnit) || rawUnit < 0 || rawUnit > 65535)) return null
   const clean = raw.normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}_. -]/gu, '').trim()
   const name = [...clean].slice(0, 16).join('').trim()
-  return {role, name: /[\p{L}\p{N}]/u.test(name) ? name : 'Pilot'}
+  const out = {role, name: /[\p{L}\p{N}]/u.test(name) ? name : 'Pilot'}
+  if (value.length === 4) out.unit = rawUnit
+  return out
 }
 
 export function buttons(input) {
@@ -296,6 +299,8 @@ function unpackPlayer(row) {
     p.ace = false
     p.bountyScore = 0
   }
+  const rawUnit = row[playerKeys.length + 2]
+  p.unit = Number.isInteger(rawUnit) && rawUnit >= 0 && rawUnit <= 65535 ? rawUnit : 0
   return p
 }
 
@@ -320,8 +325,9 @@ function encPlayer(p) {
   }
   const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
   const hasV132 = hasV132Player(p)
+  const unitId = Number.isInteger(p.unit) && p.unit > 0 && p.unit <= 65535 ? p.unit : 0
   const hasC2 = hasC2Player(p) || hasV120Player(p) || hasV132
-  if (stance || hasC2) s += ',' + stance
+  if (stance || hasC2 || unitId) s += ',' + stance
   if (hasC2) {
     const f2 = (p.passiveShield === false ? 0 : 1) |
       ((p.dragoonMode === 1 ? 1 : 0) << 1) |
@@ -366,7 +372,10 @@ function encPlayer(p) {
       encVal(p.weaponOverheat ?? 0) + ',' + encVal(p.stagger ?? 0) + ',' +
       encVal(p.evade ?? 0) + ',' + encVal(p.streak ?? 0) + ',' +
       encVal(p.bountyScore ?? 0) + ',' + lockCode + ',' + f2 + v120Tail + v132Tail + ']'
+  } else if (unitId) {
+    s += ',null'
   }
+  if (unitId) s += ',' + unitId
   return '[' + s + ']'
 }
 

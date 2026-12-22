@@ -12,8 +12,12 @@ export const isPvp = room => room === 'pvp' || (isRegional(room) && room.startsW
 export const isFlight = room => isPvp(room) || room === 'flight' || (isRegional(room) && room.startsWith('fly-')) || isFollow(room)
 export const isClash = room => room === 'clash' || (isRegional(room) && room.startsWith('city-'))
 export const isRelay = room => room === 'relay' || (typeof room === 'string' && /^air-(?:r[0-3]-)?[a-f0-9]{32}$/.test(room))
-export const validRoom = room => typeof room === 'string' &&
-  (isPublicRoom(room) || isRegional(room) || isRelay(room) || isFollow(room) || /^[a-zA-Z0-9]{12,48}$/.test(room))
+export function validRoom(room) {
+  return typeof room === 'string' &&
+    (isPublicRoom(room) || isRegional(room) || isRelay(room) || isFollow(room) || /^[a-zA-Z0-9]{12,48}$/.test(room))
+}
+
+export const validUnit = unit => Number.isInteger(unit) && unit >= 0 && unit <= 65535
 
 // A quick match should leave time for a comeback. An invite always
 // connects to its specified battle, even in overtime.

@@ -4,6 +4,7 @@ import {motion} from './weapon-motion.mjs'
 import {forearms} from './forearms.mjs'
 import {viewAim} from './aim-view.mjs'
 import {sets} from '../pilot/control.mjs'
+import {isUnitRigReady, resolveRigJoints} from './unit-rig-adapter.mjs'
 
 const {damp,clamp,smoothstep}=T.MathUtils
 const sides=['R','L']
@@ -70,8 +71,10 @@ export function firstPerson(scene,assets,fleet){
     // Preserve sway/recoil/pilotId across brief scope transitions; reset only on pilot change.
     if(!inside)return
     const pilot=fleet.pilot(me.id)
+    if(!pilot?.byName||!pilot.mesh?.userData)return
     const n=pilot.byName,gear=pilot.mesh.userData.gear,act=pilot.mesh.userData.cue
-    if(!gear)return
+    if(!gear||!isUnitRigReady(n))return
+    const joints=resolveRigJoints(n)
     if(pilotId!==me.id){
       sway.reset()
       recoil.reset()
@@ -106,12 +109,12 @@ export function firstPerson(scene,assets,fleet){
     const blades=gear.id==='blades'
     // During a swap the spare shoulder can still be blending its old prop.
     // Use Studio's selected hand even on an immediate discharge.
-    const kit=n['ZGMF-X20A']&&sets[gear.id]
+    const kit=joints.isLegacyFreedom&&sets[gear.id]
     // Studio retracts both halves under either shield. During the blend the
     // Set scales stay positive after the rear hand has already let go.
     let joined=1
     if(linked&&kit){
-      const folded=gear.shield>0||gear.panels.L>0||gear.panels.R>0
+      const folded=gear.shield>0||(gear.panels?.L||0)>0||(gear.panels?.R||0)>0
       joined=folded?0:Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0)
     }
     const chest=sight.set(0,-.96*halfY,-.62).applyMatrix4(camera.matrixWorld)
@@ -133,7 +136,7 @@ export function firstPerson(scene,assets,fleet){
       const climb=trace.pitch*power
       const hard=trace.barrelPiston*power
       const roll=trace.twist*power
-      const guarding=gear.panels[side]>.03
+      const guarding=(gear.panels?.[side]||0)>.03
       const passiveBit=side==='L'?1:2
       const rawPassive=shieldBroken?0:(gear.passive!=null?(gear.passive[side]||0):((effectivePassive&passiveBit)?1:0))
       const passiveLevel=clamp(rawPassive,0,1)
@@ -141,7 +144,8 @@ export function firstPerson(scene,assets,fleet){
       const passiveEase=guarding?0:smoothstep(passiveLevel,.02,.92)
       const passiveSpring=passiveEase+(reduced?0:Math.sin(passiveEase*PI)*.035)
       const set=n['Set.'+side]
-      const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
+      const elbow=side==='L'?joints.elbowL:joints.elbowR
+      const wrist=side==='L'?joints.handL:joints.handR
       const holder=blades?n['Petal.'+side]:set
       const held=holder&&holder.scale.x>.04&&holder.scale.y>.04&&holder.scale.z>.04
       const owns=!kit||kit.pair&&(!kit.hand||kit.hand===side)
@@ -155,7 +159,7 @@ export function firstPerson(scene,assets,fleet){
       const forward=1.135-1.8*kick-.27*hard
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power
-      const stowedGun=n['ZGMF-X20A']&&!act&&!gear.shield&&gear.draw<=.24&&
+      const stowedGun=joints.isLegacyFreedom&&!act&&!gear.shield&&gear.draw<=.24&&
         (gear.phase==='draw'||gear.phase==='stow'||gear.phase==='stowed')
       if(gun&&(!stowedGun||!passiveSide)){
         // Keep holstered pieces hidden when stowed and passive shield is OFF;
@@ -208,7 +212,7 @@ export function firstPerson(scene,assets,fleet){
         frame.rotateY(PI);frame.rotateX(PI/2)
         bind(pilot,side,'hand',holder,0,false,passiveEase)
       }else if(wrist&&elbow){
-        const lift=gear.panels[side]
+        const lift=gear.panels?.[side]||0
         const guardEase=smoothstep(lift,0,1)
         const guardSpring=guardEase+(reduced?0:Math.sin(guardEase*PI)*.045)
         const guardBreath=guarding&&!reduced?Math.sin(t*4.6+sign*.6)*.011*guardEase:0

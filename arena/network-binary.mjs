@@ -699,7 +699,8 @@ export function encodeBinaryFrame(state, team, changes = null) {
     const p = players[i]
     if (p.vacant) { size++; continue }
     let lo = 0, hi = 0
-    size += 13 + nameBytesList[i].byteLength // id,team,role,sf,target,weapon(6) + tagsLo(4) + tagsHi(2) + nameLen(1)
+    const unitId = Number.isInteger(p.unit) && p.unit > 0 && p.unit <= 65535 ? p.unit : 0
+    size += 13 + nameBytesList[i].byteLength + (unitId ? 2 : 0) // id,team,role,sf,target,weapon(6) + tagsLo(4) + tagsHi(2) + nameLen(1) [+ unit(2)]
     for (let k = 0; k < PLAYER_NUM_KEYS.length; k++) {
       const tag = classifyField(p[PLAYER_NUM_KEYS[k]])
       if (k < 16) lo |= tag << (k * 2)
@@ -743,11 +744,12 @@ export function encodeBinaryFrame(state, team, changes = null) {
     const p = players[i]
     if (p.vacant) { v.setUint8(off++, 255); continue }
     const lo = tagsLo[i], hi = tagsHi[i]
+    const unitId = Number.isInteger(p.unit) && p.unit > 0 && p.unit <= 65535 ? p.unit : 0
     v.setUint8(off, p.id); off++
     v.setUint8(off, p.team); off++
     v.setUint8(off, p.role); off++
     const wireBot = Boolean(p.bot && !p.stealthBot)
-    v.setUint8(off, (+wireBot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (!!p.autoHealing << 5)); off++
+    v.setUint8(off, (+wireBot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (!!p.autoHealing << 5) | (unitId ? 64 : 0)); off++
     v.setInt8(off, p.target); off++
     v.setUint8(off, p.weapon); off++
     v.setUint32(off, lo, true); off += 4
@@ -766,6 +768,7 @@ export function encodeBinaryFrame(state, team, changes = null) {
     const nb = nameBytesList[i]
     v.setUint8(off, nb.byteLength); off++
     bytes.set(nb, off); off += nb.byteLength
+    if (unitId) { v.setUint16(off, unitId, true); off += 2 }
   }
 
   for (let i = 0; i < events.length; i++) {
@@ -835,7 +838,7 @@ export function decodeBinaryFrame(data, previousDamage) {
     const lo = v.getUint32(off, true); off += 4
     const hi = v.getUint16(off, true); off += 2
     const p = {
-      id, team, role, name: '', bot: !!(sf & 1),
+      id, team, role, unit: 0, name: '', bot: !!(sf & 1),
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
       hp: 0, maxHp: 0, boost: 0, ammo: 0, skill: 0, sp: 0,
       weapon, target, respawn: 0, shield: 0, invuln: 0,
@@ -854,6 +857,7 @@ export function decodeBinaryFrame(data, previousDamage) {
     p.name = decoder.decode(bytes.subarray(off, off + nameLen))
     off += nameLen
     initDefaultWeaponSlots(p)
+    if (sf & 64) { p.unit = v.getUint16(off, true); off += 2 }
     players[i] = p
   }
 

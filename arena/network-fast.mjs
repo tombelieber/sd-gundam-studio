@@ -26,13 +26,29 @@ for (const role of [0, 1, 2]) {
   }
 }
 
+const UNIT_SUFFIX_RE = /^(.*)&u=(0|[1-9][0-9]{0,4})$/
+
 export function parseJoin(url, allowOpenWorld = false) {
   if (!url.search) return url.href.includes('?') ? false : null
-  const std = joins.get(url.search)
-  if (std) return std
+  let search = url.search
+  let hasUnit = false
+  let unit = 0
+  if (search.includes('&u=')) {
+    const match = UNIT_SUFFIX_RE.exec(search)
+    if (!match) return false
+    const parsedUnit = Number(match[2])
+    if (!Number.isInteger(parsedUnit) || parsedUnit < 0 || parsedUnit > 65535) return false
+    search = match[1]
+    unit = parsedUnit
+    hasUnit = true
+  }
+  const std = joins.get(search)
+  if (std) {
+    return hasUnit ? {...std, unit} : std
+  }
   if (allowOpenWorld) {
-    const open = openJoins.get(url.search)
-    if (open) return open
+    const open = openJoins.get(search)
+    if (open) return hasUnit ? {...open, unit} : open
   }
   return false
 }

@@ -3,6 +3,7 @@ import { makeBank } from './locomotion-carve.mjs'
 import { floorAt } from './map.mjs'
 import { footwork } from './locomotion-feet.mjs'
 import { poseLayers } from './locomotion-pose.mjs'
+import { isUnitRigReady, resolveRigJoints } from './unit-rig-adapter.mjs'
 
 const {clamp,damp,lerp,smoothstep}=MathUtils
 const gap=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from))
@@ -21,10 +22,17 @@ function spring() {
 }
 
 export function locomotion(rig,asset){
-  if(!rig.byName['ZGMF-X20A']||!asset.poses.fly)return null
+  if(!isUnitRigReady(rig?.byName))return null
+  const legacyFreedom=resolveRigJoints(rig.byName).isLegacyFreedom
+  if(legacyFreedom&&!asset?.poses?.fly)return null
   const {root,mesh}=rig
   const base=mesh.position.y
-  const feet=footwork(rig)
+  const hasLegacyFeet=Boolean(
+    rig.byName.Pelvis&&
+    rig.byName['Thigh.L']&&rig.byName['Knee.L']&&rig.byName['Ankle.L']&&
+    rig.byName['Thigh.R']&&rig.byName['Knee.R']&&rig.byName['Ankle.R']
+  )
+  const feet=hasLegacyFeet?footwork(rig):null
   const pose=poseLayers(rig,asset)
   const carveTurn=makeBank()
   const bankPose=new Quaternion()
@@ -39,7 +47,7 @@ export function locomotion(rig,asset){
   function reset(){
     mesh.position.set(0,base,0)
     mesh.quaternion.identity()
-    feet.reset()
+    feet?.reset()
     fresh=true
   }
 
@@ -109,7 +117,7 @@ export function locomotion(rig,asset){
       m.dirX=lerp(m.dirX,p.vx/speed,turnIn)
       m.dirZ=lerp(m.dirZ,p.vz/speed,turnIn)
     }
-    feet.step(p,m)
+    feet?.step(p,m)
     const travel=m.air*m.drive
     const sweep=m.air*(.42+.42*boost)*longitudinal*m.drive
     // A committed dash briefly folds deeper, then relaxes into the
@@ -143,7 +151,7 @@ export function locomotion(rig,asset){
     mesh.position.set(.04*m.support-.38*Math.sin(m.bank)*(1-m.air),
       offset,.46*Math.sin(pitch)*(1-m.air)+.23*travel)
     pose(p,m)
-    feet.update(p,state,m,1-m.air)
+    feet?.update(p,state,m,1-m.air)
     fresh=false
     prevSpeed=speed;prevVy=vy;prevDash=dash;prevYaw=angle
     compression=damp(compression,0,11.4,dt)

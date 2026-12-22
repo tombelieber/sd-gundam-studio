@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { resolveRigJoints, resolveRigSkirts } from './unit-rig-adapter.mjs'
 
 const { clamp, smoothstep, lerp } = T.MathUtils
 
@@ -200,13 +201,13 @@ function setFingers(nodes, side, curl, w, splay = 0) {
   if (t3) slerpEuler(t3, lerp(-0.08, -0.34, c), -sign * lerp(0.05, 0.16, c), sign * lerp(0.14, 0.58, c), w, 'XYZ')
 }
 
-function setArm(nodes, side, spec, w) {
+function setArm(nodes, side, spec, w, joints = resolveRigJoints(nodes)) {
   if (w <= 0.0001) return
   const sign = side === 'L' ? 1 : -1
-  const shoulder = nodes['Shoulder.' + side]
-  const upper = nodes['Upper arm.' + side]
-  const elbow = nodes['Elbow.' + side]
-  const wrist = nodes['Wrist.' + side]
+  const shoulder = side === 'L' ? joints.shoulderL : joints.shoulderR
+  const upper = side === 'L' ? joints.armL : joints.armR
+  const elbow = side === 'L' ? joints.elbowL : joints.elbowR
+  const wrist = side === 'L' ? joints.handL : joints.handR
 
   if (shoulder && spec.shoulder) {
     slerpEuler(shoulder, spec.shoulder[0], spec.shoulder[1], spec.shoulder[2], w, 'YXZ')
@@ -233,23 +234,26 @@ function setArm(nodes, side, spec, w) {
   }
 }
 
-function setLegs(nodes, legSpec, w, onGround) {
+function setLegs(nodes, legSpec, w, onGround, joints = resolveRigJoints(nodes)) {
   if (w <= 0.0001 || !legSpec) return
+  const hasLegs = Boolean(joints.hipL || joints.hipR || joints.kneeL || joints.kneeR || joints.footL || joints.footR)
+  if (!hasLegs) return
   // On ground keep legs subtly weighted so grounded footwork stays natural;
   // airborne and 3D Studio showcase get full heroic Gundam SEED contrapposto/tuck.
   const lw = onGround ? w * 0.32 : w
-  if (legSpec.pelvis && nodes.Pelvis) {
-    slerpEuler(nodes.Pelvis, legSpec.pelvis[0], legSpec.pelvis[1], legSpec.pelvis[2], w, 'YXZ')
+  if (legSpec.pelvis && joints.pelvis && joints.pelvis !== joints.body) {
+    slerpEuler(joints.pelvis, legSpec.pelvis[0], legSpec.pelvis[1], legSpec.pelvis[2], w, 'YXZ')
   }
   if (lw <= 0.0001) return
+  const skirts = resolveRigSkirts(nodes)
   for (const side of SIDES) {
     const s = legSpec[side]
     if (!s) continue
-    const thigh = nodes['Thigh.' + side]
-    const knee = nodes['Knee.' + side]
-    const ankle = nodes['Ankle.' + side]
-    const skirt = nodes['Skirt.' + side]
-    const rear = nodes['Rear flap.' + side]
+    const thigh = side === 'L' ? joints.hipL : joints.hipR
+    const knee = side === 'L' ? joints.kneeL : joints.kneeR
+    const ankle = side === 'L' ? joints.footL : joints.footR
+    const skirt = side === 'L' ? skirts.skirtL : skirts.skirtR
+    const rear = side === 'L' ? skirts.rearSkirtL : skirts.rearSkirtR
     if (thigh && s.thigh) slerpEuler(thigh, s.thigh[0], s.thigh[1], s.thigh[2], lw, 'XYZ')
     if (knee && s.knee !== undefined) slerpEuler(knee, Math.max(0, s.knee), 0, 0, lw, 'XYZ')
     if (ankle && s.ankle) slerpEuler(ankle, s.ankle[0], s.ankle[1], s.ankle[2], lw, 'XYZ')
@@ -445,8 +449,9 @@ export function applyEmotePose(nodes, id, elapsed, weight, opts = {}) {
   const reduced = !!opts.reduced
   const ultPct = Number.isFinite(opts.ultPct) ? clamp(opts.ultPct, 0, 100) : 0
 
-  const body = nodes['ZGMF-X20A'] || nodes.Kite || nodes.Breaker || nodes.Body || nodes.Torso || nodes.Chest
-  const head = nodes.Helmet || nodes.Head
+  const joints = resolveRigJoints(nodes)
+  const body = joints.body
+  const head = joints.head
   // Hide held hand weapons on BOTH hands during full-body emotes so neither rifle nor
   // saber can clip through Strike Freedom's skirt, thigh, hip, chest, or helmet.
   if (hideProps) {

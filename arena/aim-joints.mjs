@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3, MathUtils } from 'three'
 import { worldAim } from './aim-swing.mjs'
 import { recoilChannel } from './recoil.mjs'
+import { resolveRigBody, resolveRigJoints, resolveRigPelvis } from './unit-rig-adapter.mjs'
 
 const up=new Vector3(0,1,0),down=new Vector3(0,-1,0),vent=new Vector3(0,.025,1)
 const identity=new Quaternion()
@@ -22,7 +23,7 @@ export function sightJoints(){
   }
 
   function swing(joint,muzzle,axis,target,amount,pivot=joint){
-    if(!joint||!muzzle||amount<.0001)return false
+    if(!joint||!joint.parent||!muzzle||amount<.0001)return false
     p.setFromMatrixPosition(pivot.matrixWorld)
     o.setFromMatrixPosition(muzzle.matrixWorld)
     d.copy(axis).transformDirection(muzzle.matrixWorld)
@@ -37,11 +38,15 @@ export function sightJoints(){
 
   function rifle(rig,side,target,amount,recoil,linked){
     const n=rig.byName,a=rig.anchors
-    const shoulder=n['Upper arm.'+side],elbow=n['Elbow.'+side],wrist=n['Wrist.'+side]
-    const muzzle=linked?a.gunR:a['gun'+side]
+    const joints=resolveRigJoints(n)
+    const shoulder=side==='L'?joints.armL:joints.armR
+    const elbow=side==='L'?joints.elbowL:joints.elbowR
+    const wrist=side==='L'?joints.handL:joints.handR
+    const muzzle=linked?a?.gunR:a?.['gun'+side]
     if(!muzzle||!elbow||!shoulder||!wrist||amount<.0001)return
     const rear=n['Set.L'],front=n['Set.R']
     function join(){
+      if(!front||!front.parent||!rear)return
       effect.copy(front.parent.matrixWorld).invert().multiply(rear.matrixWorld).multiply(saved)
       effect.decompose(front.position,front.quaternion,front.scale)
       front.updateMatrixWorld(true)
@@ -64,11 +69,15 @@ export function sightJoints(){
   }
 
   function core(rig,target,amount){
-    const n=rig.byName,pelvis=n.Pelvis,body=n['ZGMF-X20A']
-    if(!pelvis||!body||!rig.anchors.chest)return
+    const n=rig.byName,pelvis=resolveRigPelvis(n),body=resolveRigBody(n)
+    if(!pelvis||!body||!body.parent||!rig.anchors?.chest)return
     saved.copy(pelvis.matrixWorld)
     if(!swing(body,rig.anchors.chest,vent,target,amount,pelvis))return
-    // Rotate around the hip, while the legs stay planted in their sampled pose.
+    // Rotate around the hip only when pelvis is nested under body (legacy rig),
+    // keeping legs planted without corrupting ancestor roots on Unit/Waist/Torso rigs.
+    let p=pelvis.parent,isChild=false
+    while(p){if(p===body){isChild=true;break}p=p.parent}
+    if(!isChild)return
     v.setFromMatrixPosition(saved)
     d.setFromMatrixPosition(pelvis.matrixWorld)
     effect.copy(body.parent.matrixWorld).invert()
@@ -81,10 +90,11 @@ export function sightJoints(){
   }
 
   function pose(rig,targets,focus,quiet,ready,dt=1/60){
-    const active=rig.mesh.userData.cue,gear=rig.mesh.userData.gear
-    if(!gear||gear.draw<.76)return
+    const active=rig.mesh?.userData?.cue,gear=rig.mesh?.userData?.gear
+    const n=rig.byName
+    if(!gear||gear.draw<.76||!n)return
     const draw=MathUtils.smoothstep(gear.draw,.76,1)
-    const n=rig.byName,a=rig.anchors,w=active?.weapon
+    const a=rig.anchors,w=active?.weapon
     const t=active?.elapsed??-1
     const weight=active?(t<0?active.commit:active.weight):0
     // Hold the confirmed hit through the flash, then return smoothly to
@@ -97,8 +107,8 @@ export function sightJoints(){
       // Pivot the hip turret housing (Sash) rather than the telescoping barrel (Offset)
       // so the Xiphias 3 railgun stays strictly straight (0° bend) at every aim angle.
       const aimWeight=railFire?Math.max(draw*ready,weight):draw*ready
-      swing(n['Sash.R']||n['Offset.R'],a.railR,down,railFire?row(2):focus,aimWeight)
-      swing(n['Sash.L']||n['Offset.L'],a.railL,down,railFire?row(3):focus,aimWeight)
+      swing(n['Sash.R']||n['Offset.R'],a?.railR,down,railFire?row(2):focus,aimWeight)
+      swing(n['Sash.L']||n['Offset.L'],a?.railL,down,railFire?row(3):focus,aimWeight)
     }
     const dragoonReady=(gear.id==='wings'||gear.id==='burst')&&!gear.guarding
     const dragoonFire=((w===6||w===3)&&active?.clip==='Aurora'&&active?.key!=='rescue')||(w===4&&active?.clip==='Corona')
@@ -107,7 +117,7 @@ export function sightJoints(){
       for(let i=0;i<8;i++){
         const suffix=(i>>1)+'.'+(i%2?'L':'R')
         const node=n['Plume'+suffix]
-        const muzzle=a['plume'+suffix.replace('.','')]
+        const muzzle=a?.['plume'+suffix.replace('.','')]
         if(node&&muzzle)swing(node,muzzle,up,dragoonFire?row(i):focus,aimWeight)
       }
     }
@@ -139,7 +149,7 @@ export function sightJoints(){
     const hasRecoil=r=>r&&(r.pitch>1e-5||r.wrist.z>1e-5||r.barrelPiston>1e-5)
     if(gear.id==='linked'){
       const rear=n['Set.L'],front=n['Set.R']
-      if(gear.guarding||front.scale.x<.01||rear.scale.x<.01)return
+      if(gear.guarding||!front||!rear||front.scale.x<.01||rear.scale.x<.01)return
       // Until the two halves lock, the forward barrel is still rotating off
       // the belt. Allow the authored draw to clear the hip before steering.
       saved.copy(rear.matrixWorld).invert().multiply(front.matrixWorld)
@@ -149,11 +159,13 @@ export function sightJoints(){
       return
     }
     if(w!==4&&gear.id!=='twin'&&gear.id!=='left'&&gear.id!=='right')return
+    const body=resolveRigBody(n)
+    if(!body)return
     // Evaluate the hand-off in torso space. Banking or diving should never
     // turn the raised hand into the trailing hand.
-    effect.copy(n['ZGMF-X20A'].matrixWorld).invert()
+    effect.copy(body.matrixWorld).invert()
     for(const side of ['R','L']){
-      if(gear.panels[side]>.01||n['Set.'+side].scale.x<.5)continue
+      if(gear.panels?.[side]>.01||!n['Set.'+side]||n['Set.'+side].scale.x<.5||!a?.['gun'+side])continue
       const used=w===4||w&&firing===side
       const goal=used?row(side==='R'?0:1):focus
       const rise=d.copy(up).transformDirection(a['gun'+side].matrixWorld).transformDirection(effect).y

@@ -45,7 +45,8 @@ export function encodePilotName(name) {
 // N observers copy it with Uint8Array.set() instead of re-classifying 22 fields.
 export function encodePilotSlice(p, nameBytes, includeName) {
   let lo = 0, hi = 0
-  let size = 12 + (includeName ? 1 + nameBytes.byteLength : 0)
+  const unitId = Number.isInteger(p.unit) && p.unit > 0 && p.unit <= 65535 ? p.unit : 0
+  let size = 12 + (includeName ? 1 + nameBytes.byteLength : 0) + (unitId ? 2 : 0)
   for (let k = 0; k < PLAYER_NUM_KEYS.length; k++) {
     const tag = classifyField(p[PLAYER_NUM_KEYS[k]])
     if (k < 16) lo |= tag << (k * 2)
@@ -62,7 +63,7 @@ export function encodePilotSlice(p, nameBytes, includeName) {
   v.setUint8(off++, p.team)
   v.setUint8(off++, p.role)
   const wireBot = Boolean(p.bot && !p.stealthBot)
-  v.setUint8(off++, (+wireBot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (includeName ? 32 : 0) | (!!p.autoHealing << 6))
+  v.setUint8(off++, (+wireBot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (includeName ? 32 : 0) | (!!p.autoHealing << 6) | (unitId ? 128 : 0))
   v.setInt8(off++, p.target)
   v.setUint8(off++, p.weapon)
   v.setUint32(off, lo, true); off += 4
@@ -79,6 +80,7 @@ export function encodePilotSlice(p, nameBytes, includeName) {
     bytes.set(nameBytes, off)
     off += nameBytes.byteLength
   }
+  if (unitId) { v.setUint16(off, unitId, true); off += 2 }
   return bytes.subarray(0, off)
 }
 
@@ -189,7 +191,7 @@ export function encodeOpenWorldFrame({
 }
 
 function emptySeat(id) {
-  return { id, team: 0, hp: 0, name: '', vacant: true, distant: false, x: 0, y: 0, z: 0 }
+  return { id, team: 0, unit: 0, hp: 0, name: '', vacant: true, distant: false, x: 0, y: 0, z: 0 }
 }
 
 function distantSeat(id, prior) {
@@ -197,6 +199,7 @@ function distantSeat(id, prior) {
     id,
     team: prior?.team ?? 0,
     role: prior?.role ?? 0,
+    unit: prior?.unit ?? 0,
     name: prior?.name ?? '',
     bot: false,
     hp: 0,
@@ -258,7 +261,7 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
     const hi = v.getUint16(off, true); off += 2
     const prior = previousState?.players?.[id]
     const p = {
-      id, team, role, name: prior?.name || '', bot: !!(sf & 1),
+      id, team, role, unit: 0, name: prior?.name || '', bot: !!(sf & 1),
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
       hp: 0, maxHp: 0, boost: 0, ammo: 0, skill: 0, sp: 0,
       weapon, target, respawn: 0, shield: 0, invuln: 0,
@@ -279,6 +282,7 @@ export function decodeOpenWorldFrame(data, previousDamage, previousState) {
       off += nameLen
     }
     initDefaultWeaponSlots(p)
+    if (sf & 128) { p.unit = v.getUint16(off, true); off += 2 }
     players[id] = p
   }
 

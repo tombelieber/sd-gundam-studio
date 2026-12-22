@@ -1,4 +1,4 @@
-import {capacity, flightCapacity, isFollow, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
+import {capacity, flightCapacity, isFollow, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom, validUnit} from './network-admission.mjs'
 import {
   BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, EMOTE_DURATION_MS, clampPing, decodeFrame,
   encodeBinaryCommand, encodeBinaryCommandEx, flightPacket, isValidEmote, protocol,
@@ -21,10 +21,11 @@ export function createRoom(relay = false, region) {
 }
 
 export async function connect({
-  room = 'quick', role = 0, binding, region, slot = null, binary = 'auto', reconnect = false,
+  room = 'quick', role = 0, unit = 0, binding, region, slot = null, binary = 'auto', reconnect = false,
   onReady, onFrame, onClose, onNotice, onChat, onEmote, onRoster, onReplay, signal
 }) {
   if (!validRoom(room)) throw Error('Invalid room')
+  if (!validUnit(unit)) throw Error('Invalid unit')
   const flight = isFlight(room), pvp = isPvp(room)
   const relay = isRelay(room)
   const clash = isClash(room)
@@ -35,7 +36,8 @@ export async function connect({
   if (![0, 1, 2].includes(role)) throw Error('Invalid role')
   const regionHint = flight && isPublicRoom(room) && validRegion(region) ? '&r=' + region : ''
   const slotHint = regionHint && Number.isInteger(slot) && slot >= 0 && slot < 8 ? '&s=' + slot : ''
-  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '') + (reconnect ? '&reconnect=1' : '')
+  const unitHint = unit > 0 ? '&u=' + unit : ''
+  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '') + unitHint + (reconnect ? '&reconnect=1' : '')
   const socket = new WebSocket(url)
   let useBinary = binary !== false
   if (useBinary) socket.binaryType = 'arraybuffer'
@@ -310,7 +312,7 @@ export async function connect({
 
     socket.onopen = () => {
       openedAt = performance.now()
-      if (active) socket.send(JSON.stringify([protocol, role, 'Pilot']))
+      if (active) socket.send(JSON.stringify(unit > 0 ? [protocol, role, 'Pilot', unit] : [protocol, role, 'Pilot']))
     }
     socket.onclose = event => finish(event.reason || 'Connection lost')
     socket.onerror = () => {
