@@ -15,6 +15,7 @@ import {prewarmAudioPatches,prewarmCombatAudioPatches} from './audio-patches.mjs
 import {input} from './input.mjs'
 import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
+import {createGpuHud} from './gpu-hud.mjs'
 import {createRoomInviteHud} from './room-invite-hud.mjs'
 import {canNativeShare,shareOrCopyInvite} from './invite.mjs'
 import {createRoomChat} from './room-chat.mjs'
@@ -58,7 +59,47 @@ const sound=audio()
 let view=el('space')
 const hudCanvas=el('hud')
 const mapZoom=createMapZoom()
-const instruments=hud(hudCanvas,mapZoom)
+let instruments=hud(hudCanvas,mapZoom)
+let activeGpuHud=null
+let gpuHudActive=false
+let iosLookChannel=null
+const setHudCanvasHidden=(hide)=>{
+  if(hide){
+    hudCanvas.hidden=true
+    hudCanvas.style.display='none'
+  }else{
+    hudCanvas.style.display=''
+    hudCanvas.hidden=false
+  }
+}
+const serializeHudMeta=(d)=>({
+  lang:lang(),
+  fps:d.fps||0,
+  p95:d.p95||0,
+  clean:Boolean(d.clean),
+  safe:d.safe||0,
+  safeInsets:d.safeInsets||{top:0,right:0,bottom:0,left:0},
+  hitches:d.hitches||0,
+  maxSpike:d.maxSpike||0,
+  loss:d.loss??null,
+  bank:d.bank||0,
+  weapon:d.weapon??2,
+  cover:d.cover||0,
+  passiveShield:d.passiveShield||0,
+  dragoonMode:d.dragoonMode??0,
+  mobilityMode:d.mobilityMode??0,
+  reduced:Boolean(d.reduced),
+  online:Boolean(d.online),
+  reconnecting:Boolean(d.reconnecting),
+  room:d.room||null,
+  scoresOpen:Boolean(d.scoresOpen),
+  worldCap:d.worldCap||0,
+  markers:Boolean(d.markers),
+  hints:Boolean(d.hints),
+  diagnostics:Boolean(d.diagnostics),
+  replay:Boolean(d.replay),
+  freeCam:Boolean(d.freeCam),
+})
 const uiLang=()=>lang()
 const readSafeInsets=()=>{
   if(typeof document==='undefined'||!document.body)return {top:0,right:0,bottom:0,left:0}
@@ -492,7 +533,8 @@ const controls=input(view,{
   },
   onScopeZoomSet(index){
     game?.setScopeZoom?.(index)
-  }
+  },
+  ios120:opts.ios120
 })
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
@@ -708,7 +750,7 @@ async function openReplayBytes(rawBytes,name='local.sgrep',{code='',startAt=0,cl
   el('results').hidden=true
   el('hangar').hidden=true
   el('shade').className='in-game'
-  el('hud').hidden=false
+  setHudCanvasHidden(gpuHudActive&&!mapZoom.open)
   const replayCode=code||decoded.meta?.code||''
   const replay=createReplayPlayer(decoded,{startAt})
   const replayCam=createReplayCamera()
@@ -748,8 +790,6 @@ function replayStep(dt){
   const effectiveOpts=cur.replayWeather&&cur.replayWeather!=='auto'
     ?{...opts,weather:cur.replayWeather}
     :opts
-  const weather=game.draw(snap.state,snap.me,snap.events,snap.input,snap.simDt,false,effectiveOpts,null,0,dt*1000,camOverride)
-  sound.update(snap.state,snap.events,snap.me,snap.simDt,game.clock,game.camera,weather,game.cockpit&&!camOverride?.freeCam)
   Object.assign(diagnostics,{
     loss:null,bank:0,weapon:snap.me.weapon??2,cover:0,passiveShield:0,
     cockpit:game.cockpit&&!camOverride?.freeCam,cockpitConsole:false,scope:null,
@@ -757,7 +797,18 @@ function replayStep(dt){
     worldCap:snap.state.players.length,quality:game.q,markers:false,hints:false,diagnostics:false,
     clean:Boolean(cur.replayClean),replay:true,freeCam:Boolean(camOverride?.freeCam)
   })
-  instruments.draw(snap.state,snap.me,game.camera,snap.events,snap.simDt,game.clock,lang(),weather,game.track,diagnostics)
+  if(gpuHudActive&&game.offscreenWorker)game.setHudMeta?.(serializeHudMeta(diagnostics))
+  const weather=game.draw(snap.state,snap.me,snap.events,snap.input,snap.simDt,false,effectiveOpts,null,0,dt*1000,camOverride)
+  sound.update(snap.state,snap.events,snap.me,snap.simDt,game.clock,game.camera,weather,game.cockpit&&!camOverride?.freeCam)
+  if(gpuHudActive&&game.offscreenWorker){
+    setHudCanvasHidden(!mapZoom.open)
+  }else{
+    instruments.draw(snap.state,snap.me,game.camera,snap.events,snap.simDt,game.clock,lang(),weather,game.track,diagnostics)
+    if(activeGpuHud){
+      game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
+      setHudCanvasHidden(!mapZoom.open)
+    }
+  }
   replayHud.update(snap,{mode:cur.replayCam.mode,smooth:cur.replayCam.smooth,fov:cur.replayCam.fov})
 }
 
@@ -1537,6 +1588,27 @@ function battle(dt,rawFrameMs=dt*1000){
   const view=cur.shots?.sample(state,events)
   setCombat2Frame(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
+  if(gpuHudActive&&game.offscreenWorker){
+    diagnostics.loss=loss
+    diagnostics.bank=controls.bank
+    diagnostics.weapon=controls.weapon
+    diagnostics.cover=controls.cover
+    diagnostics.passiveShield=controls.passiveShield
+    diagnostics.dragoonMode=controls.dragoonMode
+    diagnostics.mobilityMode=controls.mobilityMode
+    diagnostics.reduced=opts.reduced
+    diagnostics.online=!!cur.link
+    diagnostics.reconnecting=!!cur.reconnecting
+    diagnostics.room=roomMeta()
+    diagnostics.scoresOpen=displayScores
+    diagnostics.worldCap=cur.link?.worldInfo?.()?.hardCap??state.players.length
+    diagnostics.markers=opts.markers
+    diagnostics.hints=opts.hints
+    diagnostics.diagnostics=opts.diagnostics
+    diagnostics.hitches=profiler.hitches50
+    diagnostics.maxSpike=profiler.maxMs
+    game.setHudMeta?.(serializeHudMeta(diagnostics))
+  }
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   controls.aimScale=game.scope?.sensitivityScale??1
   controls.setViewState?.({
@@ -1592,7 +1664,16 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.diagnostics=opts.diagnostics
   diagnostics.hitches=profiler.hitches50
   diagnostics.maxSpike=profiler.maxMs
-  instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
+  if(gpuHudActive&&game.offscreenWorker){
+    game.setHudMeta?.(serializeHudMeta(diagnostics))
+    setHudCanvasHidden(!mapZoom.open)
+  }else{
+    instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
+    if(activeGpuHud){
+      game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
+      setHudCanvasHidden(!mapZoom.open)
+    }
+  }
   profiler.markPhase(4)
 }
 const bootGate=createBootErrorGate()
@@ -1640,6 +1721,7 @@ function frame(now){
       profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
       perfBudget?.beginFrame(rawMs,now)
     }
+    if(playing&&!idle)controls.iosPromotion?.recordFrameInterval?.(rawMs)
     if(playing&&session.mode==='replay')replayStep(dt)
     else if(playing)battle(dt,transitionFrame?0:rawMs)
     else{
@@ -1793,6 +1875,49 @@ async function init(){
     }
   }else{
     game=await airspace(view,paths,progressFn,profiler,stageFn,{lowGpu,maxTargetHz:fpsCapHz()})
+  }
+  if(game.offscreenWorker){
+    game.setIos120ActiveGetter?.(()=>Boolean(controls.getIos120State?.().wakeActive))
+    if(typeof MessageChannel==='function'){
+      iosLookChannel=new MessageChannel()
+      game.connectLookPort?.(iosLookChannel.port1)
+      controls.attachIosLookPort?.(iosLookChannel.port2)
+    }
+    if(game.engineInfo?.gpuHud){
+      gpuHudActive=true
+      setHudCanvasHidden(true)
+    }
+  }else if(game.isWebGPU&&game.optics?.setHudOverlay){
+    try{
+      const dpr=Math.min(2,devicePixelRatio||1)
+      activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr})
+      instruments=hud(hudCanvas,mapZoom,{gpuHud:activeGpuHud,dpr})
+      game.optics.setHudOverlay(activeGpuHud)
+      gpuHudActive=true
+      setHudCanvasHidden(true)
+    }catch(hudErr){
+      console.warn('Main-thread GPU HUD unavailable',hudErr)
+      activeGpuHud?.dispose?.()
+      activeGpuHud=null
+    }
+    if(game.engineInfo&&typeof window==='object'){
+      const base=game.engineInfo
+      window.__arenaEngine={
+        get backend(){return base.backend},
+        get isWebGPU(){return base.isWebGPU},
+        get offscreenWorker(){return base.offscreenWorker},
+        get gpuHud(){return Boolean(activeGpuHud?.active||base.gpuHud)},
+        get wasmSimd(){return base.wasmSimd},
+        get wasmCalls(){return base.wasmCalls||0},
+        get ktx2Supported(){return base.ktx2Supported},
+        get ktx2Count(){return base.ktx2Count},
+        get vramMb(){return base.vramMb},
+        get vram(){return base.vram},
+        get computeActive(){return base.computeActive},
+        get computeCapacity(){return base.computeCapacity},
+        get ios120Active(){return Boolean(controls.getIos120State?.().wakeActive)}
+      }
+    }
   }
   perfBudget=createPerfBudget({
     renderer:game.renderer,

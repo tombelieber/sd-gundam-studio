@@ -233,11 +233,16 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get vram() { return workerMeta.vram },
     get computeActive() { return workerMeta.computeActive },
     get computeCapacity() { return workerMeta.computeCapacity },
-    get ios120Active() { return workerMeta.ios120Active },
+    get ios120Active() { return ios120ActiveFn ? Boolean(ios120ActiveFn()) : workerMeta.ios120Active },
     get lookPortConnected() { return lookPortConnected },
     get workerReady() { return ready },
     get lastRenderMs() { return telState.renderMs },
+    get lastHudMs() { return workerMeta.hudMs || 0 },
   }
+  let ios120ActiveFn = null
+  let pendingHudMeta = null
+  function setHudMeta(meta) { pendingHudMeta = meta || null }
+  function setIos120ActiveGetter(fn) { ios120ActiveFn = typeof fn === 'function' ? fn : null }
 
   function applyTelemetry(buf, meta) {
     unpackTelemetry(buf, telState)
@@ -399,7 +404,9 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       ...(emotes ? { emotes } : {}),
       ...(cues?.length ? { events: cues } : {}),
       ...(pose?.damageChunks?.length ? { damageChunks: pose.damageChunks } : {}),
+      ...(pendingHudMeta ? { hudMeta: pendingHudMeta } : {}),
     }
+    pendingHudMeta = null
     worker.postMessage(msg, [buf.buffer])
     return weatherMirror
   }
@@ -507,6 +514,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get clock() { return telState.clock },
     connectLookPort,
     setHidden,
+    setHudMeta,
+    setIos120ActiveGetter,
     offscreenWorker: true,
     canvas,
   }

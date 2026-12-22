@@ -209,6 +209,13 @@ function startWorkerRuntime(scope) {
   let frameTarget = null
   let hasFrame = false
   let freeAirspaceFn = null
+  let gpuHud = null
+  let workerHud = null
+  let workerMapZoom = null
+  let lastHudMeta = null
+  let lastHudMs = 0
+  let hudWasMenu = true
+  let hudOverlayHandle = null
   let telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
   const lookScratch = { dx: 0, dy: 0, t: 0 }
   let telemetryTick = 0
@@ -284,7 +291,7 @@ function startWorkerRuntime(scope) {
           backend: eng?.backend || game.backend || 'webgl2',
           isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
           offscreenWorker: true,
-          gpuHud: Boolean(eng?.gpuHud),
+          gpuHud: Boolean(gpuHud?.active || eng?.gpuHud),
           wasmSimd: Boolean(eng?.wasmSimd),
           wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
           ktx2Supported: Boolean(eng?.ktx2Supported),
@@ -294,6 +301,7 @@ function startWorkerRuntime(scope) {
           computeActive: Boolean(eng?.computeActive),
           computeCapacity: eng?.computeCapacity ?? 0,
           ios120Active: Boolean(eng?.ios120Active),
+          hudMs: lastHudMs,
         }
       : null
     post({ type: MSG.TELEMETRY, buf, meta }, [buf.buffer])
@@ -339,11 +347,41 @@ function startWorkerRuntime(scope) {
     const camOverride = f.freeCam ? f.cameraOverride : undefined
     const t0 = performance.now()
     const beforeTrack = game.track?.index ?? 0
+    if (gpuHud && workerHud) {
+      if (f.menu) {
+        if (!hudWasMenu) {
+          workerHud.clear?.()
+          gpuHud.setActive(false)
+          game.optics?.setGlassRegions?.([])
+          hudWasMenu = true
+        }
+      } else {
+        hudWasMenu = false
+        gpuHud.setActive(true)
+        game.optics?.setGlassRegions?.(workerHud.getGlassRegions?.() || [])
+      }
+    }
     lastWeather = game.draw(
       f.state, me, events, inp, f.dt, f.menu, f.settings, null,
       f.passiveShield, f.rawFrameMs, camOverride
     )
     lastRenderMs = performance.now() - t0
+    if (gpuHud && workerHud && !f.menu && lastHudMeta) {
+      const th0 = performance.now()
+      const hudOpts = {
+        ...lastHudMeta,
+        cockpit: Boolean(game.cockpit && !camOverride?.freeCam),
+        cockpitConsole: Boolean(game.console),
+        scope: game.scope,
+        quality: game.q,
+        photo: game.photo,
+      }
+      workerHud.draw(f.state, me, game.camera, events, f.dt, game.clock, lastHudMeta.lang || 'en', lastWeather, game.track, hudOpts)
+      gpuHud.render(game.renderer)
+      lastHudMs = performance.now() - th0
+    } else {
+      lastHudMs = 0
+    }
     frameSeq = f.seq
     const afterTrack = game.track?.index ?? 0
     if (game.track?.active && afterTrack > beforeTrack) {
@@ -387,6 +425,39 @@ function startWorkerRuntime(scope) {
         }
       )
 
+      if (game.isWebGPU && game.optics?.setHudOverlay) {
+        try {
+          const [{ createGpuHud }, { hud }, { createMapZoom }] = await Promise.all([
+            import('./gpu-hud.mjs'),
+            import('./hud.mjs'),
+            import('./map-zoom.mjs'),
+          ])
+          workerMapZoom = createMapZoom()
+          gpuHud = createGpuHud(game.renderer, {
+            width: shims.state.width,
+            height: shims.state.height,
+            dpr: Math.min(2, shims.state.dpr || 1),
+          })
+          workerHud = hud(null, workerMapZoom, {
+            gpuHud,
+            dpr: Math.min(2, shims.state.dpr || 1),
+            touch: shims.state.pilotTouch,
+          })
+          gpuHud.setActive(false)
+          hudOverlayHandle = {
+            get active() { return Boolean(gpuHud?.active) },
+            render() {},
+          }
+          game.optics.setHudOverlay(hudOverlayHandle)
+        } catch (hudErr) {
+          console.warn('Worker GPU HUD unavailable', hudErr)
+          gpuHud?.dispose?.()
+          gpuHud = null
+          workerHud = null
+          workerMapZoom = null
+        }
+      }
+
       const eng = game.engineInfo
       post({
         type: MSG.READY,
@@ -394,7 +465,7 @@ function startWorkerRuntime(scope) {
           backend: eng?.backend || game.backend || 'webgl2',
           isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
           offscreenWorker: true,
-          gpuHud: Boolean(eng?.gpuHud),
+          gpuHud: Boolean(gpuHud?.active || eng?.gpuHud),
           wasmSimd: Boolean(eng?.wasmSimd),
           wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
           ktx2Supported: Boolean(eng?.ktx2Supported),
@@ -487,6 +558,7 @@ function startWorkerRuntime(scope) {
           if (pendingEvents.length > 240) pendingEvents.splice(0, pendingEvents.length - 240)
         }
         if (msg.damageChunks) damageChunks = msg.damageChunks
+        if (msg.hudMeta) lastHudMeta = msg.hudMeta
         shims?.setHidden(frameTarget.hidden)
         shims?.setPilotTouch(frameTarget.touch)
         hasFrame = true
@@ -494,6 +566,8 @@ function startWorkerRuntime(scope) {
         break
       case MSG.RESIZE:
         shims?.updateSize(msg.width, msg.height, msg.dpr)
+        if (gpuHud) gpuHud.resize(shims.state.width, shims.state.height, Math.min(2, shims.state.dpr || 1))
+        workerHud?.resize?.()
         game?.resize?.()
         break
       case MSG.QUALITY:
@@ -521,6 +595,12 @@ function startWorkerRuntime(scope) {
         if (rafId) scope.cancelAnimationFrame?.(rafId)
         try { lookPort?.close?.() } catch {}
         lookPort = null
+        try { workerHud?.clear?.() } catch {}
+        try { gpuHud?.dispose?.() } catch {}
+        gpuHud = null
+        workerHud = null
+        workerMapZoom = null
+        hudOverlayHandle = null
         try { game?.dispose?.() } catch {}
         game = null
         break

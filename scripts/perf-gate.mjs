@@ -28,6 +28,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
+  '.ktx2': 'image/ktx2',
 }
 
 const IGNORED_STATIC_404_RE = /\/(?:auth|battle|api|telemetry)\b/i
@@ -364,6 +365,7 @@ async function launchChrome(chromeBin) {
     '--use-gl=angle',
     ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
     '--enable-webgl',
+    '--enable-unsafe-webgpu',
     '--ignore-gpu-blocklist',
     '--no-first-run',
     '--no-default-browser-check',
@@ -587,10 +589,12 @@ async function runDesktopDrill(chrome, playUrl) {
     await sleep(1200)
 
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
     const programsAfter = finalRep?.gpu?.programs ?? programsBefore
     return {
       renderer,
       bootMs,
+      engineInfo,
       metrics: {
         frames: finalRep.frames,
         fpsAvg: finalRep.fpsAvg,
@@ -714,7 +718,7 @@ async function main() {
   const opts = parseCliArgs(process.argv.slice(2))
   if (opts.help) {
     console.log(`Usage:
-  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>] [--ratchet] [--chrome <bin>] [--allow-software]
+  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>|--out <path>] [--query <suffix>] [--ratchet] [--chrome <bin>] [--allow-software]
   node scripts/perf-gate.mjs --url <https://.../play> [options]`)
     process.exit(0)
   }
@@ -722,9 +726,11 @@ async function main() {
   const repoDir = process.cwd()
   const budgetsPath = path.resolve(repoDir, typeof opts.budgets === 'string' ? opts.budgets : 'perf-budgets.json')
   const budgetDoc = JSON.parse(fs.readFileSync(budgetsPath, 'utf8'))
-  const receiptPath = typeof opts.receipt === 'string'
-    ? path.resolve(repoDir, opts.receipt)
+  const outOverride = typeof opts.out === 'string' ? opts.out : (typeof opts.receipt === 'string' ? opts.receipt : '')
+  const receiptPath = outOverride
+    ? path.resolve(repoDir, outOverride)
     : resolveDefaultReceiptPath(repoDir)
+  const querySuffix = typeof opts.query === 'string' ? opts.query.replace(/^\?/, '') : ''
 
   if (!opts.site && !opts.url) {
     throw new Error('Pass either --site <built-site-dir> or --url <base-or-play-url>.')
@@ -741,10 +747,13 @@ async function main() {
     let playUrl = ''
     if (opts.site) {
       server = await startStaticServer(opts.site)
-      playUrl = `${server.url}/play`
+      playUrl = `${server.url}/play${querySuffix ? `?${querySuffix}` : ''}`
     } else {
       const u = new URL(String(opts.url))
       if (u.pathname === '/' || u.pathname === '') u.pathname = '/play'
+      if (querySuffix) {
+        for (const [k, v] of new URLSearchParams(querySuffix)) u.searchParams.set(k, v)
+      }
       playUrl = u.toString()
     }
 
@@ -779,6 +788,7 @@ async function main() {
     const evaluation = evaluateBudgets(budgetDoc, metrics, allErrors)
     const elapsedSec = Math.round(((performance.now() - startedAt) / 1000) * 10) / 10
 
+    const engineInfo = drillRun.result.engineInfo ?? null
     const receipt = {
       version: 1,
       headSha,
@@ -786,7 +796,9 @@ async function main() {
       passed: evaluation.ok,
       timestamp: new Date().toISOString(),
       renderer,
+      querySuffix,
       elapsedSec,
+      engineInfo,
       metrics,
       failures: evaluation.failures,
     }
@@ -804,7 +816,9 @@ async function main() {
       passed: evaluation.ok,
       headSha: shortSha,
       renderer,
+      querySuffix,
       elapsedSec,
+      engineInfo,
       receipt: receiptPath,
       coldLoad: metrics.coldLoad,
       desktopDrill: metrics.desktopDrill,
