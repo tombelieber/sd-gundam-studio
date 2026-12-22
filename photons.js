@@ -187,56 +187,237 @@ function stardust(node,time,seed,span,flank) {
  return mesh
 }
 
+function buildRadiatorSheetFragment(TSL,{vLoc,vSpan,vSeed,vLevel,uTime,uPaper,uShock,applyExp,applySight}){
+ const {
+  Fn,float,vec2,vec3,mix,clamp,smoothstep,abs,floor,fract,min,max,pow,exp,sin,cos,dot,length,fwidth
+ }=TSL
+ const hash2=(p)=>{
+  const q0=fract(vec3(p.x,p.y,p.x).mul(vec3(0.123,0.137,0.106)))
+  const q=q0.add(dot(q0,vec3(q0.y,q0.z,q0.x).add(28.73)))
+  return fract(q.x.add(q.y).mul(q.z))
+ }
+ const field=(p)=>{
+  const i=floor(p),f=fract(p)
+  const sm=f.mul(f).mul(vec2(3,3).sub(f.mul(2)))
+  return mix(mix(hash2(i),hash2(i.add(vec2(1,0))),sm.x),mix(hash2(i.add(vec2(0,1))),hash2(i.add(vec2(1,1))),sm.x),sm.y)
+ }
+ const gau=(v)=>exp(v.mul(v).negate())
+ const line=(p,a0,b0,width,aa)=>{
+  const v=b0.sub(a0)
+  const lt=clamp(dot(p.sub(a0),v).div(max(dot(v,v),1e-8)),0,1)
+  return gau(length(p.sub(a0).sub(v.mul(lt))).div(aa.add(float(width).mul(float(1).sub(lt.mul(0.93))))))
+ }
+ return Fn(()=>{
+  const x=vLoc.x,u=vLoc.y,span=vSpan,seed=vSeed,level=vLevel
+  const t=clamp(u,0,1)
+  const tail=float(1).sub(t)
+  const aa=clamp(fwidth(x).mul(0.49).add(fwidth(u).mul(0.85)),0.002,0.055)
+  const tt=seed.mul(27.27).add(uTime.mul(1.69))
+  const sw=sin(t.mul(3.14159))
+  const ridge=x.add(t.mul(0.67)).sub(sin(t.mul(3.1416).add(0.29)).mul(0.31))
+  const flow=vec2(ridge.mul(5.71).add(tt.mul(0.067)),u.mul(6.18).sub(tt))
+  const broad=field(flow.mul(0.537)).sub(0.5)
+  const fine=field(flow.mul(2.36)).sub(0.5)
+  const band=field(flow.mul(vec2(7.31,2.22))).sub(0.5)
+  const filament=field(vec2(ridge.mul(71).add(fine.mul(0.36)),u.mul(3.6).sub(tt.mul(1.784))))
+  const ripple=broad.mul(0.105).add(fine.mul(0.088)).add(band.mul(0.047))
+  const a=float(-0.107).add(t.mul(0.296))
+  let w=tail.mul(0.046).add(float(1.569).mul(float(1).sub(exp(t.mul(-9.51)))).mul(pow(max(tail,0),1.17)))
+  w=w.add(uShock.mul(0.167).add(sin(tt.add(t.mul(7.43))).mul(0.017)).add(broad.mul(0.045)).mul(sw))
+  const origin=exp(abs(min(u,0)).mul(-39))
+  const end=float(1).sub(smoothstep(float(0.997).sub(aa.mul(0.21)),float(1.001).add(aa.mul(0.21)),u))
+  const d=x.sub(a.add(w.mul(0.455))).add(ripple.mul(tail))
+  const spread=abs(d).div(w.mul(0.494).add(0.006).add(aa.mul(0.68)))
+  const fieldMask=float(1).sub(smoothstep(0.665,1.119,spread))
+  const fog=gau(spread.mul(0.781)).mul(float(0.93).add(fine.mul(0.34)).add(broad.mul(0.286)))
+  const nucleus=gau(t.sub(0.114).div(0.115)).mul(gau(d.add(0.21).mul(2.61))).mul(fieldMask)
+  const tint=smoothstep(0.077,0.312,t.add(broad.mul(0.143)).add(fine.mul(0.059)).sub(d.mul(0.077)))
+  const indigo=mix(vec3(0.535,0.247,0.889),vec3(0.154,0.215,0.915),smoothstep(0.305,0.621,t))
+  let core=mix(vec3(0.176,0.771,0.955),indigo,tint)
+  core=mix(core,vec3(0.856,0.903,1),smoothstep(0.579,0.96,t))
+  core=mix(core,vec3(0.463,0.783,0.953),smoothstep(0.164,0.926,spread).mul(0.704))
+  let c=core.mul(fieldMask).mul(float(0.875).add(broad.mul(0.196)).add(fine.mul(0.172)).add(band.mul(0.101)))
+  c=c.add(vec3(0.065,0.097,0.141).mul(fog).mul(float(0.52).add(filament.mul(0.57))))
+  c=c.add(vec3(0.473,0.205,0.172).mul(nucleus))
+  c=c.add(vec3(0.078,0.197,0.204).mul(uShock).mul(fog))
+
+  // Inner edge mist & razor-thin outer contour.
+  const fringe=field(vec2(x.mul(8.4),u.mul(48).sub(tt.mul(0.7)))).sub(0.5)
+  const eddy=field(vec2(x.mul(15.9).add(fine.mul(0.51)),t.mul(93).add(broad.mul(0.87)).sub(tt.mul(0.492)))).sub(0.5)
+  const rim=x.sub(a.add(w)).add(broad.mul(0.151).add(fine.mul(0.132)).add(fringe.mul(0.098)).add(eddy.mul(0.07)).mul(sw))
+  const billow=broad.mul(0.165).add(fine.mul(0.093)).add(fringe.mul(0.066)).add(eddy.mul(0.077))
+  const halo=sw.mul(0.525).mul(float(1).sub(t.mul(0.63))).add(0.018).add(aa)
+  const folds=float(1).sub(smoothstep(0.38,1.06,rim.div(halo)))
+  const vapour=folds.mul(smoothstep(0.09,0.403,sw)).mul(smoothstep(sw.mul(-0.34).sub(0.03),sw.mul(-0.054),rim)).mul(float(0.617).add(billow)).mul(float(1).sub(fieldMask.mul(0.57)))
+  const edge=gau(x.sub(a).add(fine.mul(tail).mul(0.023)).div(float(0.014).add(aa).add(tail.mul(0.021))))
+  const tip=gau(d.add(tail.mul(0.03)).div(float(0.012).add(aa.mul(0.64)))).mul(smoothstep(0.69,1,t))
+  c=c.add(vec3(0.398,0.584,0.657).mul(vapour))
+  c=c.add(vec3(0.536,0.661,0.807).mul(edge.mul(0.31).mul(smoothstep(0.093,0.316,t)).add(tip.mul(0.42))))
+
+  // Paired secondary rays measured in hinge space.
+  const p=vec2(x,t.mul(span))
+  const start=vec2(0.518,span.mul(0.084))
+  const point=vec2(1.417,span.mul(0.437))
+  const primary=line(p,start,point,0.224,aa)
+  const feather=line(p,start,point,0.499,aa).mul(float(0.839).add(fine.mul(0.326)).add(band.mul(0.214)))
+  const thin=line(p,vec2(0.683,span.mul(0.134)),vec2(1.443,span.mul(0.394)),0.099,aa)
+  const glint=primary.mul(0.485).add(thin.mul(0.122)).mul(float(0.871).add(fine.mul(0.289))).mul(float(1).sub(fieldMask.mul(0.76)))
+  c=c.add(vec3(0.098,0.187,0.221).mul(feather)).add(vec3(0.845,0.968,1).mul(glint))
+
+  // Narrow spectral filaments split at ridges of the folded field.
+  const fork=field(vec2(ridge.mul(4.84).add(fine.mul(0.57)).add(fringe.mul(0.23)),t.mul(14.1).add(tt.mul(0.26)).add(broad.mul(2.35)))).sub(0.5)
+  const vein=gau(fork.div(float(0.013).add(fwidth(fork).mul(0.127)))).mul(fieldMask).mul(sw).mul(smoothstep(-0.33,0.14,broad))
+  const spark=pow(max(0,filament),5).mul(float(0.238).add(abs(band).mul(0.72)))
+  c=c.add(vec3(0.215,0.187,0.207).mul(vein)).add(vec3(0.092,0.223,0.321).mul(spark).mul(fog.add(feather.mul(0.653))))
+
+  // Travelling plasma strands along the swept contour.
+  const lane=d.div(float(0.044).add(w.mul(0.49)))
+  const phase=t.mul(16.8).sub(uTime.mul(9.1)).add(seed.mul(22.07))
+  const crest=pow(max(0,float(0.5).add(cos(phase.add(lane.mul(1.19)).add(fine.mul(0.49))).mul(0.5))),5)
+  const edgeFlow=float(0.51).add(sin(t.mul(12.7).sub(uTime.mul(6.84)).add(seed.mul(11)).sub(lane.mul(1.72))).mul(0.49))
+  const thread=field(vec2(lane.mul(9).add(fine.mul(0.49)).add(sin(phase.mul(0.47)).mul(0.27)),t.mul(4.36).sub(uTime.mul(3.57))))
+  const strand=smoothstep(0.43,0.89,thread).mul(float(0.37).add(edgeFlow.mul(0.63)))
+  const wash=fieldMask.mul(float(0.215).add(sw.mul(0.785))).mul(float(0.89).add(band.mul(0.11)))
+  const glimmer=mix(vec3(0.027,0.383,0.62),vec3(0.207,0.087,0.458),smoothstep(0.17,0.404,t))
+  let energy=glimmer.mul(float(0.16).add(strand.mul(1.07)).add(crest.mul(0.54))).mul(wash)
+  energy=energy.add(vec3(0.39,0.716,1).mul(float(0.098).add(crest.mul(0.828))).mul(strand).mul(wash))
+  energy=energy.add(vec3(0.14,0.42,0.71).mul(edge).mul(float(0.17).add(edgeFlow.mul(0.79))).mul(smoothstep(0.02,0.32,t)))
+  energy=energy.add(vec3(0.055,0.056,0.32).mul(gau(spread.mul(0.673))).mul(sw).mul(float(0.48).add(crest.mul(0.64))))
+  energy=energy.add(vec3(0.075,0.277,0.485).mul(vapour).mul(float(0.6).add(edgeFlow)))
+  energy=energy.add(vec3(0.167,0.256,0.387).mul(glint).mul(float(0.32).add(edgeFlow.mul(0.68))))
+  c=c.add(energy.mul(float(1).sub(uPaper.mul(0.65))))
+
+  const inflow=smoothstep(-0.033,0.087,u)
+  const power=level.mul(end).mul(origin).mul(inflow).mul(float(0.955).sub(sw.mul(0.014)))
+  const opacity=min(0.948,fieldMask.mul(0.684).add(fog.mul(0.25)).add(primary.mul(0.38)).add(feather.mul(0.386)).add(vapour.mul(0.57)))
+  const out=applyExp(c.mul(power),min(0.991,opacity.mul(power).mul(1.128)))
+  return applySight?applySight(out):out
+ })()
+}
+
+function makeRadiatorExp(TSL,uRadiance){
+ const {vec3,vec4,max,clamp,smoothstep,float}=TSL
+ return (rgb,alpha)=>{
+  const c=max(vec3(0,0,0),rgb)
+  const peak=max(c.r,max(c.g,c.b))
+  const dye=c.div(max(0.0001,peak))
+  const hb=dye.mul(float(0.13).add(dye.mul(0.87)))
+  const jade=clamp(dye.g.sub(max(dye.b,dye.r)).mul(1.46),0,1)
+  const hue=vec3(hb.r.mul(float(1).sub(jade.mul(0.19))),hb.g,hb.b.add(jade.mul(0.238)))
+  const lit=peak.mul(float(0.46).add(smoothstep(0,0.87,peak).mul(0.54))).div(float(1).add(peak.mul(0.166)))
+  return vec4(hue.mul(lit).mul(uRadiance),clamp(alpha,0,1))
+ }
+}
+
+function bindConstAlphaColor(mat,WebGPU,initialAlpha=0.5){
+ const a=Number.isFinite(initialAlpha)?initialAlpha:1
+ mat.blendColor=new WebGPU.Color(a,a,a)
+ let alphaVal=a
+ Object.defineProperty(mat,'blendAlpha',{
+  configurable:true,enumerable:true,
+  get(){return mat.blendColor?mat.blendColor.r:alphaVal},
+  set(next){
+   const v=Number.isFinite(next)?next:1
+   alphaVal=v
+   if(mat.blendColor?.setRGB)mat.blendColor.setRGB(v,v,v)
+   else mat.blendColor=new WebGPU.Color(v,v,v)
+  }
+ })
+ return mat
+}
+
+function mirrorRadiatorScalar(uniform,src,init){
+ const n=uniform(src?.value??init)
+ if(src&&typeof src==='object'&&'value' in src){
+  const d=Object.getOwnPropertyDescriptor(src,'value')
+  if(!d||d.configurable){
+   let v=src.value
+   Object.defineProperty(src,'value',{configurable:true,enumerable:true,get(){return n.value},set(x){v=x;n.value=x}})
+   n.value=v
+  }
+ }
+ return n
+}
+
 export function radiators(wings,camera,options=null){
  camera.layers.enable(1)
  const time={value:0},paper={value:0}
  const lowLod=!!options?.lowLod
  const useTSL=isActiveWebGPU()
  const sheet=lowLod?new T.PlaneGeometry(3.12,6.,4,8):new T.PlaneGeometry(3.12,6.,13,33)
+ const sharedU=useTSL?(()=>{
+  const {TSL}=requireTslRuntime()
+  return {
+   uTime:mirrorRadiatorScalar(TSL.uniform,time,0),
+   uPaper:mirrorRadiatorScalar(TSL.uniform,paper,0)
+  }
+ })():null
  for(const w of wings){
    const {node,veil,i,side}=w
    const seed=(i+.58+(side>0?.37:0))/4
    const span=geometry.extent[i],flank=-side*geometry.flank[i]
    const uniforms={time,paper,span:{value:span},seed:{value:seed},level:{value:0},shock:{value:0},flank:{value:flank}}
    if(useTSL){
-     const shockRef={value:0}
-     const wingMat=new T.Matrix4()
-     const levelArr=new Float32Array([0])
-     const tslMats=buildRadiatorNodeMaterials(1,time,paper,shockRef,[wingMat],levelArr,true)
-     const {TSL}=requireTslRuntime()
-     const {Fn,float,vec2,vec3,vec4,attribute,varying,uniform,uv,mix,clamp,smoothstep,abs,min,max,pow,exp,sin,cos,dot,normalize,length,fwidth,modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,select}=TSL
-     const uLevel=uniform(0),uShock=uniform(0),uSpan=uniform(span),uFlank=uniform(flank),uSeed=uniform(seed)
-     const uTime=uniform(0),uPaper=uniform(0),uRad=uniform(1)
+     const {WebGPU,TSL}=requireTslRuntime()
+     const {
+      Fn,float,vec2,vec3,vec4,attribute,varying,uniform,uv,mix,smoothstep,abs,min,exp,sin,cos,dot,normalize,length,
+      modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal
+     }=TSL
+     const {uTime,uPaper}=sharedU
+     const uLevel=uniform(0),uShock=uniform(0),uSpan=uniform(span),uFlank=uniform(flank),uSeed=uniform(seed),uRad=uniform(1)
+     const applyExp=makeRadiatorExp(TSL,uRad)
      const syncU=(m,extra={})=>{
+       m.vertexShader=''
+       m.fragmentShader=''
        const u={time:uTime,paper:uPaper,span:uSpan,seed:uSeed,level:uLevel,shock:uShock,flank:uFlank,radiance:uRad,...extra}
        bindUniformProxy(m,u)
        return u
      }
-     const syncTime=()=>{uTime.value=time.value;uPaper.value=paper.value;shockRef.value=uShock.value;levelArr[0]=uLevel.value;wingMat.copy(veil.matrixWorld)}
-     const vLoc=varying(vec2(0,0),'vSingleLoc')
-     tslMats.sheetMat.vertexNode=Fn(()=>{
+     const sheetMat=createNodeMaterial('base',{
+       ...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false,
+       blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantColorFactor,
+       blendColor:new WebGPU.Color(0.5,0.5,0.5),blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+     })
+     bindConstAlphaColor(sheetMat,WebGPU,0.5)
+     const vLoc=varying(vec2(0,0),'vSingleLoc_'+i+'_'+(side>0?'L':'R'))
+     sheetMat.vertexNode=Fn(()=>{
        const u=uv().y.mul(1.144).sub(0.081),x=uv().x.mul(3.12).sub(0.81)
        vLoc.assign(vec2(x,u))
        return cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(uFlank.mul(x),uSpan.mul(u),0,1)))
      })()
-     tslMats.sheetMat.fragmentNode=Fn(()=>{
-       const x=vLoc.x,u=vLoc.y,t=clamp(u,0,1),tail=float(1).sub(t),sw=sin(t.mul(3.14159))
-       const aa=clamp(fwidth(x).mul(0.49).add(fwidth(u).mul(0.85)),0.002,0.055)
-       const a=float(-0.107).add(t.mul(0.296)),w=tail.mul(0.046).add(float(1.569).mul(float(1).sub(exp(t.mul(-9.51)))).mul(pow(max(tail,0),1.17))).add(uShock.mul(0.167).mul(sw))
-       const spread=abs(x.sub(a.add(w.mul(0.455)))).div(w.mul(0.494).add(0.006).add(aa.mul(0.68)))
-       const fm=float(1).sub(smoothstep(0.665,1.119,spread))
-       const col=mix(vec3(0.176,0.771,0.955),mix(vec3(0.535,0.247,0.889),vec3(0.856,0.903,1),smoothstep(0.579,0.96,t)),smoothstep(0.077,0.45,t))
-       const pwr=uLevel.mul(smoothstep(-0.033,0.087,u)).mul(float(1).sub(smoothstep(0.997,1.001,u)))
-       return vec4(col.mul(fm).mul(pwr).mul(uRad),clamp(fm.mul(pwr).mul(0.82),0,0.99))
-     })()
-     tslMats.sheetMat.onBeforeRender=syncTime
-     syncU(tslMats.sheetMat)
-     const vol=new T.Mesh(sheet,tslMats.sheetMat)
+     sheetMat.fragmentNode=buildRadiatorSheetFragment(TSL,{
+       vLoc,vSpan:uSpan,vSeed:uSeed,vLevel:uLevel,uTime,uPaper,uShock,applyExp,applySight:null
+     })
+     syncU(sheetMat)
+     const vol=new T.Mesh(sheet,sheetMat)
      vol.name='Air light';vol.frustumCulled=false;vol.layers.set(1);veil.add(vol)
-     const kMesh=new T.Mesh(new T.PlaneGeometry(1,1,1,4),tslMats.keelMat)
-     tslMats.keelMat.onBeforeRender=syncTime
-     syncU(tslMats.keelMat)
+
+     const keelMat=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
+     const vKSt=varying(vec2(0,0),'vSKeelSt_'+i+'_'+(side>0?'L':'R'))
+     const vKEdge=varying(float(0),'vSKeelEdge_'+i+'_'+(side>0?'L':'R'))
+     keelMat.vertexNode=Fn(()=>{
+       const t=uv().y,z=uv().x.mul(2).sub(1)
+       vKSt.assign(vec2(z,t))
+       const p=vec3(uFlank.mul(0.186),t.mul(uSpan),z.mul(float(0.18).mul(float(1).sub(t)).add(0.006)))
+       const view=modelViewMatrix.mul(vec4(p,1))
+       const n=normalize(modelNormalMatrix.mul(vec3(0,0,1)))
+       vKEdge.assign(float(1).sub(smoothstep(0.035,0.43,abs(dot(n,normalize(view.xyz))))))
+       return cameraProjectionMatrix.mul(view)
+     })()
+     keelMat.fragmentNode=Fn(()=>{
+       const t=vKSt.y,z=abs(vKSt.x)
+       const wave=float(0.79).add(cos(t.mul(24).sub(uTime.mul(10)).add(uSeed.mul(37))).mul(0.21))
+       const pwr=vKEdge.mul(uLevel).mul(smoothstep(0.012,0.173,t)).mul(float(1).sub(smoothstep(0.952,1,t)))
+       let tint=mix(vec3(0.155,0.752,1),vec3(0.381,0.247,0.978),smoothstep(0.16,0.63,t))
+       tint=mix(tint,vec3(0.46,0.846,1),smoothstep(0.58,0.91,t))
+       const band=exp(z.mul(z).mul(-3.54)).mul(float(0.81).add(uShock.mul(0.13))).mul(wave)
+       const rgb=tint.mul(band).add(vec3(0.49,0.744,0.912).mul(exp(z.mul(z).mul(-38)).mul(0.5))).mul(pwr).mul(float(1).sub(uPaper.mul(0.4)))
+       return applyExp(rgb,0)
+     })()
+     syncU(keelMat)
+     const kMesh=new T.Mesh(new T.PlaneGeometry(1,1,1,4),keelMat)
      kMesh.layers.set(1);kMesh.renderOrder=1;kMesh.frustumCulled=false;kMesh.name='Luminous spine';veil.add(kMesh)
+
      const dCnt=23
      const dGeo=new T.InstancedBufferGeometry()
      const dQuad=new T.PlaneGeometry(1,1)
@@ -248,26 +429,26 @@ export function radiators(wings,camera,options=null){
      dGeo.setAttribute('aSeedPos',new T.InstancedBufferAttribute(new Float32Array(Array.from({length:dCnt*3},randD)),3))
      dGeo.instanceCount=dCnt
      const aSP=attribute('aSeedPos','vec3')
-     const vDS=varying(float(0),'vSDustS')
-     tslMats.dustMat=createNodeMaterial('base',{...blend,side:requireTslRuntime().WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
-     tslMats.dustMat.vertexNode=Fn(()=>{
+     const vDS=varying(float(0),'vSDustS_'+i+'_'+(side>0?'L':'R'))
+     const dustMat=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
+     dustMat.vertexNode=Fn(()=>{
        const u=TSL.fract(aSP.y.add(uTime.mul(float(0.179).add(aSP.x.mul(0.274)))))
        const x=float(0.183).add(aSP.x.mul(0.78).add(aSP.z.mul(0.396)).sub(0.254).mul(float(1).sub(u)))
        const p=vec3(x.mul(uFlank),uSpan.mul(u),aSP.z.sub(0.5).mul(0.31).mul(float(1).sub(u.mul(0.76))))
        const viewPos=modelViewMatrix.mul(vec4(p,1)).toVar()
-       const sz=float(0.032).add(aSP.z.mul(0.058))
+       const sz=float(0.032).add(aSP.z.mul(0.058)).mul(float(0.8).add(uShock.mul(0.6)))
        viewPos.xy.addAssign(positionLocal.xy.mul(sz))
        vDS.assign(uLevel.mul(1.08).mul(sin(u.mul(3.141593))).mul(smoothstep(0.691,0.945,aSP.z)).mul(float(0.522).add(uShock).add(sin(u.mul(31).add(aSP.y.mul(13))).mul(0.463))))
        return cameraProjectionMatrix.mul(viewPos)
      })()
-     tslMats.dustMat.fragmentNode=Fn(()=>{
+     dustMat.fragmentNode=Fn(()=>{
        const q=abs(uv().mul(2).sub(1)),d=length(q)
-       return vec4(vec3(0.894,1,1.26).mul(exp(d.mul(d).mul(-12.5)).add(exp(d.mul(-3.8).sub(min(q.x,q.y).mul(13))).mul(0.75))).mul(vDS),0)
+       return applyExp(vec3(0.894,1,1.26).mul(exp(d.mul(d).mul(-12.5)).add(exp(d.mul(-3.8).sub(min(q.x,q.y).mul(13))).mul(0.75))).mul(vDS),0)
      })()
-     tslMats.dustMat.onBeforeRender=syncTime
-     syncU(tslMats.dustMat)
-     const dMesh=new T.Mesh(dGeo,tslMats.dustMat)
+     syncU(dustMat)
+     const dMesh=new T.Mesh(dGeo,dustMat)
      dMesh.name='Stardust';dMesh.layers.set(1);dMesh.renderOrder=1;dMesh.frustumCulled=false;veil.add(dMesh)
+
      const fGeo=new T.BufferGeometry(),fPts=[],fRand=[]
      let fn=seed*91347|0
      const randF=()=>((fn=Math.imul(fn,1664525)+1013904223>>>0)/4294967296)
@@ -277,22 +458,29 @@ export function radiators(wings,camera,options=null){
      }
      fGeo.setAttribute('position',new T.Float32BufferAttribute(fPts,3))
      fGeo.setAttribute('rand',new T.Float32BufferAttribute(fRand,4))
-     const aFr=TSL.attribute('rand','vec4'),vFC=TSL.varying(vec3(0,0,0),'vSFragC')
-     tslMats.fragMat.vertexNode=Fn(()=>{
+     const aFr=attribute('rand','vec4'),vFC=varying(vec3(0,0,0),'vSFragC_'+i+'_'+(side>0?'L':'R'))
+     const fragMat=createNodeMaterial('base',{...blend,toneMapped:false})
+     fragMat.vertexNode=Fn(()=>{
        const ph=TSL.fract(aFr.y.add(uTime.mul(float(0.32).add(aFr.w.mul(0.446)))))
        const a=aFr.x.mul(6.283).add(ph.mul(0.73)),tr=float(1).sub(exp(ph.mul(-1.7)))
-       const vel=vec3(cos(a).mul(float(0.11).add(tr.mul(0.8))),float(1.82).add(aFr.y.mul(4.37)).mul(tr).add(0.015),sin(a).mul(0.08))
-       vFC.assign(mix(vec3(0.01,0.489,1),vec3(0.514,1,1),aFr.x).mul(sin(ph.mul(3.141593)).mul(uLevel).mul(float(0.58).add(uShock))))
-       return cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(vel.add(positionLocal.mul(0.03)),1)))
+       const sz=float(0.007).add(aFr.z.mul(aFr.z).mul(0.021)).mul(float(0.77).add(uShock.mul(0.84)))
+       const lat=float(0.11).add(tr.mul(float(0.57).add(aFr.w.mul(0.79))))
+       const vel=vec3(cos(a).mul(lat),float(1.82).add(aFr.y.mul(4.37)).mul(tr).add(0.015),sin(a).mul(float(0.035).add(tr.mul(0.157))))
+       const p=modelViewMatrix.mul(vec4(vel,1)).toVar()
+       const d=normalize(modelViewMatrix.mul(vec4(vel,0)).xy.add(vec2(0.001,0.001)))
+       const r=vec2(d.y.negate(),d.x)
+       p.xy.addAssign(d.mul(positionLocal.y.mul(float(1.37).add(aFr.z.mul(2.66)).add(uShock.mul(5.75)))).add(r.mul(positionLocal.x.mul(float(0.42).add(cos(ph.mul(19)).mul(0.46))))).mul(sz))
+       const shine=sin(ph.mul(3.141593)).mul(smoothstep(0.011,0.19,ph)).mul(float(0.198).add(aFr.w.mul(0.82)))
+       vFC.assign(mix(vec3(0.01,0.489,1),vec3(0.514,1,1),aFr.x).mul(shine).mul(float(0.58).add(uShock)).mul(uLevel))
+       return cameraProjectionMatrix.mul(p)
      })()
-     tslMats.fragMat.fragmentNode=Fn(()=>vec4(vFC.mul(uRad),0))()
-     tslMats.fragMat.onBeforeRender=syncTime
-     syncU(tslMats.fragMat)
-     const fMesh=new T.Mesh(fGeo,tslMats.fragMat)
-     fMesh.layers.set(1);fMesh.frustumCulled=false;veil.add(fMesh)
+     fragMat.fragmentNode=Fn(()=>applyExp(vFC,0))()
+     syncU(fragMat)
+     const fMesh=new T.Mesh(fGeo,fragMat)
+     fMesh.name='Fragments';fMesh.layers.set(1);fMesh.frustumCulled=false;veil.add(fMesh)
      w.effects=[vol,kMesh,dMesh,fMesh]
      w.tip=new T.Vector3(.189*flank,span,0)
-     void modelNormalMatrix; void dot; void normalize; void select
+     void node
      continue
    }
    const mat=new T.ShaderMaterial({...blend,uniforms,side:T.DoubleSide,forceSinglePass:true,
@@ -389,65 +577,37 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  const {WebGPU,TSL}=requireTslRuntime()
  const {
   Fn,float,int,vec2,vec3,vec4,attribute,varying,uniform,uniformArray,uv,
-  mix,clamp,smoothstep,abs,floor,fract,min,max,pow,exp,sin,cos,dot,normalize,length,fwidth,
+  mix,clamp,smoothstep,abs,fract,min,max,exp,sin,cos,dot,normalize,length,
   modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,instanceIndex,storage,select
  }=TSL
- const mirrorScalar=(src,init)=>{
-  const n=uniform(src?.value??init)
-  if(src&&typeof src==='object'&&'value' in src){
-   const d=Object.getOwnPropertyDescriptor(src,'value')
-   if(!d||d.configurable){
-    let v=src.value
-    Object.defineProperty(src,'value',{configurable:true,enumerable:true,get(){return n.value},set(x){v=x;n.value=x}})
-    n.value=v
-   }
-  }
-  return n
- }
- const uTime=mirrorScalar(timeRef,0)
- const uPaper=mirrorScalar(paperRef,0)
- const uShock=mirrorScalar(shockRef,0)
+ const uTime=mirrorRadiatorScalar(uniform,timeRef,0)
+ const uPaper=mirrorRadiatorScalar(uniform,paperRef,0)
+ const uShock=mirrorRadiatorScalar(uniform,shockRef,0)
  const uRadiance=uniform(1)
- const applyExp=(rgb,alpha)=>{
-  const c=max(vec3(0,0,0),rgb)
-  const peak=max(c.r,max(c.g,c.b))
-  const dye=c.div(max(0.0001,peak))
-  const hb=dye.mul(float(0.13).add(dye.mul(0.87)))
-  const jade=clamp(dye.g.sub(max(dye.b,dye.r)).mul(1.46),0,1)
-  const hue=vec3(hb.r.mul(float(1).sub(jade.mul(0.19))),hb.g,hb.b.add(jade.mul(0.238)))
-  const lit=peak.mul(float(0.46).add(smoothstep(0,0.87,peak).mul(0.54))).div(float(1).add(peak.mul(0.166)))
-  return vec4(hue.mul(lit).mul(uRadiance),clamp(alpha,0,1))
- }
- const hash2=(p)=>{
-  const q0=fract(vec3(p.x,p.y,p.x).mul(vec3(0.123,0.137,0.106)))
-  const q=q0.add(dot(q0,vec3(q0.y,q0.z,q0.x).add(28.73)))
-  return fract(q.x.add(q.y).mul(q.z))
- }
+ const applyExp=makeRadiatorExp(TSL,uRadiance)
  const attachSight=(m,clipV)=>{
   m.vertexShader=''
   m.fragmentShader=''
   const uFS=uniform(new WebGPU.Vector2(1,0))
-  const prev=m.onBeforeRender
-  m.onBeforeRender=(...args)=>{
+  const syncSight=()=>{
    const fs=m.uniforms?.fanSight?.value
    if(fs)uFS.value.set(Number(fs.x)||1,Number(fs.y)||0)
-   prev?.(...args)
   }
+  // WebGPURenderer invokes object.onBeforeRender (NOT material.onBeforeRender).
+  const prevHook=m.userData._wgBeforeRender
+  m.userData._wgBeforeRender=()=>{prevHook?.();syncSight()}
   return (rgba)=>{
    const ray=clipV.xy.mul(vec2(uFS.x,1)).div(max(clipV.z,0.0001))
    const centre=float(1).sub(smoothstep(0.085*0.085,0.285*0.285,dot(ray,ray)))
    return rgba.mul(float(1).sub(centre.mul(uFS.y).mul(0.922)))
   }
  }
- const field=(p)=>{
-  const i=floor(p),f=fract(p)
-  const u=f.mul(f).mul(vec2(3,3).sub(f.mul(2)))
-  return mix(mix(hash2(i),hash2(i.add(vec2(1,0))),u.x),mix(hash2(i.add(vec2(0,1))),hash2(i.add(vec2(1,1))),u.x),u.y)
- }
  const sheetMat=createNodeMaterial('base',{
   ...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false,
-  blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantColorFactor,blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+  blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantColorFactor,
+  blendColor:new WebGPU.Color(0.5,0.5,0.5),blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
  })
+ bindConstAlphaColor(sheetMat,WebGPU,0.5)
  const aSpan=attribute('aSpan','float'),aFlank=attribute('aFlank','float'),aSeed=attribute('aSeed','float'),aLevel=attribute('aLevel','float')
  const vLoc=varying(vec2(0,0),'vRadLoc'),vMeta=varying(vec3(0,0,0),'vRadMeta'),vSClip=varying(vec3(0,0,1),'vRadClip')
  const applySheetSight=attachSight(sheetMat,vSClip)
@@ -465,28 +625,9 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
   vSClip.assign(clip.xyw)
   return clip
  })()
- sheetMat.fragmentNode=Fn(()=>{
-  const x=vLoc.x,u=vLoc.y,seed=vMeta.y,level=vMeta.z
-  const t=clamp(u,0,1),tail=float(1).sub(t)
-  const aa=clamp(fwidth(x).mul(0.49).add(fwidth(u).mul(0.85)),0.002,0.055)
-  const tt=seed.mul(27.27).add(uTime.mul(1.69)),sw=sin(t.mul(3.14159))
-  const ridge=x.add(t.mul(0.67)).sub(sin(t.mul(3.1416).add(0.29)).mul(0.31))
-  const flow=vec2(ridge.mul(5.71).add(tt.mul(0.067)),u.mul(6.18).sub(tt))
-  const broad=field(flow.mul(0.537)).sub(0.5),fine=field(flow.mul(2.36)).sub(0.5)
-  const a=float(-0.107).add(t.mul(0.296))
-  const w=tail.mul(0.046).add(float(1.569).mul(float(1).sub(exp(t.mul(-9.51)))).mul(pow(max(tail,0),1.17))).add(uShock.mul(0.167).add(broad.mul(0.045)).mul(sw))
-  const d=x.sub(a.add(w.mul(0.455))).add(broad.mul(0.105).add(fine.mul(0.088)).mul(tail))
-  const spread=abs(d).div(w.mul(0.494).add(0.006).add(aa.mul(0.68)))
-  const fieldMask=float(1).sub(smoothstep(0.665,1.119,spread))
-  const fog=exp(pow(spread.mul(0.781),2).negate()).mul(float(0.93).add(fine.mul(0.34)).add(broad.mul(0.286)))
-  const indigo=mix(vec3(0.535,0.247,0.889),vec3(0.154,0.215,0.915),smoothstep(0.305,0.621,t))
-  let core=mix(vec3(0.176,0.771,0.955),indigo,smoothstep(0.077,0.312,t.add(broad.mul(0.143))))
-  core=mix(core,vec3(0.856,0.903,1),smoothstep(0.579,0.96,t))
-  let c=core.mul(fieldMask).mul(float(0.875).add(broad.mul(0.196)).add(fine.mul(0.172))).add(vec3(0.065,0.097,0.141).mul(fog).mul(0.7)).add(vec3(0.078,0.197,0.204).mul(uShock).mul(fog))
-  const power=level.mul(float(1).sub(smoothstep(float(0.997).sub(aa.mul(0.21)),float(1.001).add(aa.mul(0.21)),u))).mul(exp(abs(min(u,0)).mul(-39))).mul(smoothstep(-0.033,0.087,u))
-  void uPaper
-  return applySheetSight(applyExp(c.mul(power),min(0.991,fieldMask.mul(0.684).add(fog.mul(0.25)).mul(power).mul(1.128))))
- })()
+ sheetMat.fragmentNode=buildRadiatorSheetFragment(TSL,{
+  vLoc,vSpan:vMeta.x,vSeed:vMeta.y,vLevel:vMeta.z,uTime,uPaper,uShock,applyExp,applySight:applySheetSight
+ })
  bindUniformProxy(sheetMat,{time:uTime,paper:uPaper,shock:uShock,radiance:uRadiance})
 
  const keelMat=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
@@ -522,16 +663,17 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  })()
  bindUniformProxy(keelMat,{time:uTime,paper:uPaper,shock:uShock,radiance:uRadiance})
 
- let dustMat=null,fragMat=null
+ let dustMat=null,fragMat=null,syncLevels=null
  if(includeParticles){
   const uMats=uniformArray(wingMats,'mat4')
   const uLevels=uniformArray(Array.from(levels),'float')
+  syncLevels=(src)=>{for(let i=0;i<count;i++)uLevels.array[i]=src[i]}
   dustMat=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
   const aWi=attribute('aWingIdx','float'),aPart=attribute('aSeedPos','vec3')
   const vDS=varying(float(0),'vDustS'),vDClip=varying(vec3(0,0,1),'vDustC')
   const applyDustSight=attachSight(dustMat,vDClip)
-  const prevDustSync=dustMat.onBeforeRender
-  dustMat.onBeforeRender=(...args)=>{for(let i=0;i<count;i++)uLevels.array[i]=levels[i];prevDustSync?.(...args)}
+  const prevDustHook=dustMat.userData._wgBeforeRender
+  dustMat.userData._wgBeforeRender=()=>{syncLevels(levels);prevDustHook?.()}
   dustMat.vertexNode=Fn(()=>{
    const wi=int(aWi.add(0.5)),lvl=uLevels.element(wi)
    const u=fract(aPart.y.add(uTime.mul(float(0.179).add(aPart.x.mul(0.274)))))
@@ -555,8 +697,8 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
   const aRand=attribute('rand','vec4')
   const vFC=varying(vec3(0,0,0),'vFragC'),vFClip=varying(vec3(0,0,1),'vFragClip')
   const applyFragSight=attachSight(fragMat,vFClip)
-  const prevFragSync=fragMat.onBeforeRender
-  fragMat.onBeforeRender=(...args)=>{for(let i=0;i<count;i++)uLevels.array[i]=levels[i];prevFragSync?.(...args)}
+  const prevFragHook=fragMat.userData._wgBeforeRender
+  fragMat.userData._wgBeforeRender=()=>{syncLevels(levels);prevFragHook?.()}
   fragMat.vertexNode=Fn(()=>{
    const wi=int(aWi.add(0.5)),lvl=uLevels.element(wi)
    const phase=fract(aRand.y.add(uTime.mul(float(0.32).add(aRand.w.mul(0.446)))))
@@ -576,7 +718,7 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
   fragMat.fragmentNode=Fn(()=>applyFragSight(applyExp(vFC,0)))()
   bindUniformProxy(fragMat,{time:uTime,shock:uShock,radiance:uRadiance,uWingMats:{value:wingMats},uLevels:{value:levels}})
  }
- return {sheetMat,keelMat,dustMat,fragMat}
+ return {sheetMat,keelMat,dustMat,fragMat,syncLevels}
 }
 
 export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}={}){
@@ -783,6 +925,7 @@ export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}=
    }else{
      slotWings.fill(-1)
    }
+   if(tslMats?.syncLevels)tslMats.syncLevels(levels)
    if(dustMesh)dustMesh.visible=vis&&!quiet
    if(fragMesh)fragMesh.visible=vis&&!quiet
    return sum/count
@@ -791,6 +934,7 @@ export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}=
    levels.fill(0)
    packedLevels.fill(0)
    slotWings.fill(-1)
+   if(tslMats?.syncLevels)tslMats.syncLevels(levels)
    sheetMesh.count=keelMesh.count=0
    sheetMesh.visible=keelMesh.visible=false
    if(dustMesh)dustMesh.visible=false

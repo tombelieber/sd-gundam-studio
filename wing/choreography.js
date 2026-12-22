@@ -3,6 +3,8 @@ import {nose,seamPose,pairLight} from './mating'
 import {flyby,watch} from './formation'
 import {v,pink,green,ice,white} from './flow'
 import {clamp,ramp,pulse,scatter,swarmBeat,swarmFlash} from './score'
+import {isActiveWebGPU,requireTslRuntime} from '../arena/renderer-backend.mjs'
+import {createNodeMaterial} from '../arena/tsl-helpers.mjs'
 
 const {PI,sin,cos}=Math,tau=PI*2
 const Y=v(0,1,0)
@@ -75,12 +77,26 @@ export function solo(wings,fx,{id,t},clock){
 export function makePrism(scene){
  const prism=new T.Group()
  const geo=new T.IcosahedronGeometry(.72,0)
- const core=new T.Mesh(geo,new T.ShaderMaterial({
+ const coreMat=isActiveWebGPU()?(()=>{
+  const {TSL}=requireTslRuntime()
+  const {Fn,float,vec3,vec4,varying,abs,max,pow,normalize,normalLocal,modelNormalMatrix,modelViewMatrix,cameraProjectionMatrix,positionLocal}=TSL
+  const vFace=varying(vec3(0,0,1),'vPrismFace')
+  const m=createNodeMaterial('base',{toneMapped:false})
+  m.vertexShader='';m.fragmentShader=''
+  m.vertexNode=Fn(()=>{vFace.assign(modelNormalMatrix.mul(normalLocal));return cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(positionLocal,1)))})()
+  m.fragmentNode=Fn(()=>{
+   const n=normalize(vFace)
+   const vv=pow(max(0,float(1).sub(abs(n.z))),2).add(max(n.y,0).mul(0.55))
+   return vec4(vec3(0.21,0.058,0.153).add(vec3(0.89,0.32,0.045).mul(vv)),1)
+  })()
+  return m
+ })():new T.ShaderMaterial({
    vertexShader:`varying vec3 face;
    void main(){face=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
    fragmentShader:`varying vec3 face;
    void main(){vec3 n=normalize(face);float v=pow(1.-abs(n.z),2.)+.55*max(n.y,0.);
-   gl_FragColor=vec4(vec3(.21,.058,.153)+vec3(.89,.32,.045)*v,1.);}`}))
+   gl_FragColor=vec4(vec3(.21,.058,.153)+vec3(.89,.32,.045)*v,1.);}`})
+ const core=new T.Mesh(geo,coreMat)
  const edges=new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({color:0xff9031}))
  prism.add(core,edges)
  for(const count of [1,-1]){

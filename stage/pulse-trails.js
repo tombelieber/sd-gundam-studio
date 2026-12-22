@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {blend} from './effects'
+import {isActiveWebGPU,requireTslRuntime} from '../arena/renderer-backend.mjs'
+import {bindUniformProxy,createNodeMaterial} from '../arena/tsl-helpers.mjs'
 
 const {smoothstep:smooth}=T.MathUtils
 const fragment=`
@@ -31,6 +33,37 @@ const random=i=>fract(Math.sin(i*194.12)*1328.77)
 
 // One dynamic vertex buffer for the two shells, regardless of how many
 // traces survive from the previous exposure. No additional model parts.
+function makePenMaterial(){
+ if(!isActiveWebGPU())return new T.ShaderMaterial({...coverage,side:T.DoubleSide,forceSinglePass:true,vertexShader:vertex,fragmentShader:fragment})
+ const {WebGPU,TSL}=requireTslRuntime()
+ const {Fn,float,vec3,vec4,attribute,varying,uniform,mix,clamp,smoothstep,abs,max,exp,fwidth,modelViewMatrix,cameraProjectionMatrix,positionLocal}=TSL
+ const uRadiance=uniform(1)
+ const aShade=attribute('shade','vec4'),aEdge=attribute('edge','float')
+ const vBrush=varying(vec4(0,0,0,0),'vPenBrush'),vAcross=varying(float(0),'vPenAcross')
+ const mat=createNodeMaterial('base',{...coverage,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
+ mat.vertexShader='';mat.fragmentShader=''
+ mat.vertexNode=Fn(()=>{
+  vBrush.assign(aShade);vAcross.assign(aEdge)
+  return cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(positionLocal,1)))
+ })()
+ mat.fragmentNode=Fn(()=>{
+  const f=abs(vAcross)
+  const aa=clamp(fwidth(vAcross),0.012,0.88)
+  const opacity=float(1).sub(smoothstep(float(0.32).sub(aa),float(0.428).add(aa),f))
+  const k=exp(f.mul(f).mul(-5.8))
+  const rgb=mix(vBrush.rgb,vec3(1,0.97,0.796),k.mul(0.39))
+  const raw=max(vec3(0,0,0),rgb.mul(opacity.add(k.mul(0.4)).add(float(1).sub(f).mul(0.125))).mul(vBrush.a))
+  const peak=max(raw.r,max(raw.g,raw.b))
+  const dye=raw.div(max(0.0001,peak))
+  const hb=dye.mul(float(0.13).add(dye.mul(0.87)))
+  const jade=clamp(dye.g.sub(max(dye.b,dye.r)).mul(1.46),0,1)
+  const hue=vec3(hb.r.mul(float(1).sub(jade.mul(0.19))),hb.g,hb.b.add(jade.mul(0.238)))
+  const lit=peak.mul(float(0.46).add(smoothstep(0,0.87,peak).mul(0.54))).div(float(1).add(peak.mul(0.166)))
+  return vec4(hue.mul(lit).mul(uRadiance),clamp(opacity.mul(0.83).mul(vBrush.a),0,1))
+ })()
+ bindUniformProxy(mat,{radiance:uRadiance})
+ return mat
+}
 export function pen(scene,camera){
  const geo=new T.BufferGeometry()
  const n=4608,xy=new T.BufferAttribute(new Float32Array(n*3),3),ink=new T.BufferAttribute(new Float32Array(n*4),4)
@@ -42,7 +75,7 @@ export function pen(scene,camera){
  xy.setUsage(T.DynamicDrawUsage);ink.setUsage(T.DynamicDrawUsage)
  geo.setIndex(idx);geo.setAttribute('position',xy);geo.setAttribute('shade',ink)
  geo.setAttribute('edge',new T.BufferAttribute(edge,1))
- const m=new T.Mesh(geo,new T.ShaderMaterial({...coverage,side:T.DoubleSide,forceSinglePass:true,vertexShader:vertex,fragmentShader:fragment}))
+ const m=new T.Mesh(geo,makePenMaterial())
  m.name='Engraved light';m.layers.set(1);m.frustumCulled=false;m.visible=false;m.renderOrder=64;scene.add(m)
  const eye=new T.Vector3(),dir=new T.Vector3(),normal=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3()
  let count=0
