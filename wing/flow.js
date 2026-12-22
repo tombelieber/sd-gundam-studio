@@ -2,6 +2,8 @@ import * as T from 'three'
 import {palette,blend} from '../stage/effects'
 import fan from '../fans.json'
 import {clamp,ramp} from './score'
+import {isActiveWebGPU,requireTslRuntime} from '../arena/renderer-backend.mjs'
+import {createNodeMaterial} from '../arena/tsl-helpers.mjs'
 
 export const v=(...n)=>new T.Vector3(...n)
 export const point=(node,...a)=>v(...a).applyMatrix4(node.matrixWorld)
@@ -40,7 +42,16 @@ function wisps(scene,camera){
  const colours=new T.BufferAttribute(new Float32Array(coords.count*3),3).setUsage(T.DynamicDrawUsage)
  geo.setAttribute('position',coords)
  geo.setAttribute('tint',colours)
- const mat=new T.ShaderMaterial({...blend,side:T.DoubleSide,forceSinglePass:true,
+ const mat=isActiveWebGPU()?(()=>{
+  const {WebGPU,TSL}=requireTslRuntime()
+  const {Fn,vec3,vec4,attribute,varying,cameraViewMatrix,cameraProjectionMatrix,positionLocal}=TSL
+  const aTint=attribute('tint','vec3'),vCol=varying(vec3(0,0,0),'vWispCol')
+  const m=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
+  m.vertexShader='';m.fragmentShader=''
+  m.vertexNode=Fn(()=>{vCol.assign(aTint);return cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(positionLocal,1)))})()
+  m.fragmentNode=Fn(()=>vec4(vCol,0))()
+  return m
+ })():new T.ShaderMaterial({...blend,side:T.DoubleSide,forceSinglePass:true,
  vertexShader:`attribute vec3 tint; varying vec3 color;
  void main(){color=tint;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
  fragmentShader:`varying vec3 color;

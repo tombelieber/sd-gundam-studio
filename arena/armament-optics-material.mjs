@@ -63,18 +63,50 @@ function applyStudioExposure(rgbNode, alphaNode, uRadiance) {
   return TSL.vec4(hue.mul(light).mul(uRadiance), clamp(alphaNode, 0, 1))
 }
 
-function copyBlendProps(srcMat, dstMat) {
+export function copyBlendProps(srcMat, dstMat) {
   const { WebGPU } = requireTslRuntime()
+  let usedConstantAlpha = false
   const remapFactor = (v) => {
-    if (v === 213 || v === T.ConstantAlphaFactor) return WebGPU.ConstantColorFactor
-    if (v === 214 || v === T.OneMinusConstantAlphaFactor) return WebGPU.OneMinusConstantColorFactor
+    if (v === 213 || v === T.ConstantAlphaFactor) {
+      usedConstantAlpha = true
+      return WebGPU.ConstantColorFactor
+    }
+    if (v === 214 || v === T.OneMinusConstantAlphaFactor) {
+      usedConstantAlpha = true
+      return WebGPU.OneMinusConstantColorFactor
+    }
     return v
   }
-  for (const k of ['transparent', 'depthWrite', 'depthTest', 'side', 'blending', 'blendSrc', 'blendDst', 'blendSrcAlpha', 'blendDstAlpha', 'blendAlpha', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'forceSinglePass']) {
+  for (const k of ['transparent', 'depthWrite', 'depthTest', 'side', 'blending', 'blendSrc', 'blendDst', 'blendSrcAlpha', 'blendDstAlpha', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'forceSinglePass']) {
     if (k in srcMat && srcMat[k] !== undefined && srcMat[k] !== null) {
       dstMat[k] = (k === 'blendSrc' || k === 'blendDst' || k === 'blendSrcAlpha' || k === 'blendDstAlpha')
         ? remapFactor(srcMat[k])
         : srcMat[k]
+    }
+  }
+  if (usedConstantAlpha) {
+    const a = Number.isFinite(srcMat.blendAlpha) ? srcMat.blendAlpha : 1
+    dstMat.blendColor = new WebGPU.Color(a, a, a)
+    let alphaVal = a
+    Object.defineProperty(dstMat, 'blendAlpha', {
+      configurable: true,
+      enumerable: true,
+      get() { return dstMat.blendColor ? dstMat.blendColor.r : alphaVal },
+      set(next) {
+        const v = Number.isFinite(next) ? next : 1
+        alphaVal = v
+        if (dstMat.blendColor?.setRGB) dstMat.blendColor.setRGB(v, v, v)
+        else dstMat.blendColor = new WebGPU.Color(v, v, v)
+      }
+    })
+  } else {
+    if (srcMat.blendColor?.isColor) {
+      dstMat.blendColor = dstMat.blendColor?.copy
+        ? dstMat.blendColor.copy(srcMat.blendColor)
+        : new WebGPU.Color(srcMat.blendColor.r, srcMat.blendColor.g, srcMat.blendColor.b)
+    }
+    if (srcMat.blendAlpha !== undefined && srcMat.blendAlpha !== null) {
+      dstMat.blendAlpha = srcMat.blendAlpha
     }
   }
   if (dstMat.blending === WebGPU.CustomBlending) {
@@ -84,7 +116,7 @@ function copyBlendProps(srcMat, dstMat) {
   dstMat.toneMapped = false
 }
 
-function attachSightMask(mat, clipNode) {
+function attachSightMask(mat, clipNode, mesh = null) {
   const { WebGPU, TSL } = requireTslRuntime()
   const vec = new WebGPU.Vector2(1, 0)
   const uFanSight = TSL.uniform(vec)
@@ -93,11 +125,24 @@ function attachSightMask(mat, clipNode) {
     const centre = TSL.float(1).sub(TSL.smoothstep(0.085 * 0.085, 0.285 * 0.285, TSL.dot(ray, ray)))
     return rgba.mul(TSL.float(1).sub(centre.mul(uFanSight.y).mul(0.922)))
   }
-  // Sync plain `{ value: { x, y } }` written by `sightMask().attach(material)`.
-  mat.onBeforeRender = () => {
+  // WebGPURenderer invokes object.onBeforeRender (NOT material.onBeforeRender).
+  const sync = () => {
     const fs = mat.uniforms?.fanSight?.value
     if (fs) {
       uFanSight.value.set(Number(fs.x) || 1, Number(fs.y) || 0)
+    }
+  }
+  const prevMatHook = mat.userData?._wgBeforeRender
+  if (!mat.userData) mat.userData = {}
+  mat.userData._wgBeforeRender = () => {
+    prevMatHook?.()
+    sync()
+  }
+  if (mesh) {
+    const prevMesh = mesh.onBeforeRender
+    mesh.onBeforeRender = (...args) => {
+      sync()
+      prevMesh?.(...args)
     }
   }
   return applyFade
@@ -110,12 +155,14 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     // Allow legacy string-patchers (e.g. sightMask.attach) to read/write without throwing.
     if (old.vertexShader === undefined) old.vertexShader = ''
     if (old.fragmentShader === undefined) old.fragmentShader = ''
-    // Keep photons.js / pre-built TSL NodeMaterials synced with rig.gain.
+    // Keep photons.js / pre-built TSL NodeMaterials synced with rig.gain & _wgBeforeRender hooks.
     const rad = old.uniforms?.radiance
-    if (rad && rad.isUniformNode) {
+    const matHook = old.userData?._wgBeforeRender
+    if ((rad && rad.isUniformNode) || typeof matHook === 'function') {
       const prev = mesh.onBeforeRender
       mesh.onBeforeRender = (...args) => {
-        rad.value = uRadiance.value
+        if (rad && rad.isUniformNode) rad.value = uRadiance.value
+        old.userData?._wgBeforeRender?.()
         prev?.(...args)
       }
     }
@@ -154,7 +201,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       const base = cameraViewMatrix.mul(vec4(uOrigin, 1)).xyz
       const fwd = cameraViewMatrix.mul(vec4(uAxis, 0)).xyz
       const rawSide = cross(fwd, base.negate())
-      const side = select(dot(rawSide, rawSide).greaterThan(1e-7), normalize(rawSide), vec3(0, 1, 0))
+      const side = normalize(select(dot(rawSide, rawSide).greaterThan(1e-7), rawSide, vec3(0, 1, 0)))
       const p = vec2(uv().x, uv().y.mul(2).sub(1))
       vPaper.assign(p)
       const pt = base.add(fwd.mul(uSpan.x.mul(p.x))).add(side.mul(uSpan.y.mul(p.y).mul(uAperture)))
@@ -331,7 +378,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       const p = cameraViewMatrix.mul(vec4(positionLocal, 1)).xyz
       const tang = cameraViewMatrix.mul(vec4(aTangent.xyz, 0)).xyz
       const rawSide = cross(tang, p.negate())
-      const side = select(dot(rawSide, rawSide).greaterThan(1e-12), normalize(rawSide), vec3(1, 0, 0))
+      const side = normalize(select(dot(rawSide, rawSide).greaterThan(1e-12), rawSide, vec3(1, 0, 0)))
       vAcross.assign(sign(aTangent.w))
       vColor.assign(aDye)
       return cameraProjectionMatrix.mul(vec4(p.add(side.mul(aTangent.w)), 1))
@@ -357,7 +404,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     const vLocal = varying(vec2(0, 0), 'vAirLocal')
     const vMeta = varying(vec3(0, 0, 0), 'vAirMeta')
     const vClip = varying(vec3(0, 0, 1), 'vAirClip')
-    const applySight = attachSightMask(mat, vClip)
+    const applySight = attachSightMask(mat, vClip, mesh)
     const hash2 = (p) => {
       const q0 = fract(vec3(p.x, p.y, p.x).mul(vec3(0.123, 0.137, 0.106)))
       const q = q0.add(dot(q0, vec3(q0.y, q0.z, q0.x).add(28.73)))
@@ -365,8 +412,14 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     }
     const field = (p) => {
       const i = floor(p), f = fract(p)
-      const u = f.mul(f).mul(vec2(3, 3).sub(f.mul(2)))
-      return mix(mix(hash2(i), hash2(i.add(vec2(1, 0))), u.x), mix(hash2(i.add(vec2(0, 1))), hash2(i.add(vec2(1, 1))), u.x), u.y)
+      const sm = f.mul(f).mul(vec2(3, 3).sub(f.mul(2)))
+      return mix(mix(hash2(i), hash2(i.add(vec2(1, 0))), sm.x), mix(hash2(i.add(vec2(0, 1))), hash2(i.add(vec2(1, 1))), sm.x), sm.y)
+    }
+    const gau = (v) => exp(v.mul(v).negate())
+    const line = (p, a0, b0, width, aa) => {
+      const v = b0.sub(a0)
+      const lt = clamp(dot(p.sub(a0), v).div(max(dot(v, v), 1e-8)), 0, 1)
+      return gau(length(p.sub(a0).sub(v.mul(lt))).div(aa.add(float(width).mul(float(1).sub(lt.mul(0.93))))))
     }
     mat.vertexNode = Fn(() => {
       const u = uv().y.mul(1.144).sub(0.081)
@@ -399,8 +452,8 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       const d = x.sub(a.add(w.mul(0.455))).add(ripple.mul(tail))
       const spread = abs(d).div(w.mul(0.494).add(0.006).add(aa.mul(0.68)))
       const fieldMask = float(1).sub(smoothstep(0.665, 1.119, spread))
-      const fog = exp(spread.mul(0.781).mul(spread.mul(0.781)).negate()).mul(float(0.93).add(fine.mul(0.34)).add(broad.mul(0.286)))
-      const nucleus = exp(pow(t.sub(0.114).div(0.115), 2).negate()).mul(exp(pow(d.add(0.21).mul(2.61), 2).negate())).mul(fieldMask)
+      const fog = gau(spread.mul(0.781)).mul(float(0.93).add(fine.mul(0.34)).add(broad.mul(0.286)))
+      const nucleus = gau(t.sub(0.114).div(0.115)).mul(gau(d.add(0.21).mul(2.61))).mul(fieldMask)
       const tint = smoothstep(0.077, 0.312, t.add(broad.mul(0.143)).add(fine.mul(0.059)).sub(d.mul(0.077)))
       const indigo = mix(vec3(0.535, 0.247, 0.889), vec3(0.154, 0.215, 0.915), smoothstep(0.305, 0.621, t))
       let core = mix(vec3(0.176, 0.771, 0.955), indigo, tint)
@@ -410,25 +463,46 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       c = c.add(vec3(0.065, 0.097, 0.141).mul(fog).mul(float(0.52).add(filament.mul(0.57))))
       c = c.add(vec3(0.473, 0.205, 0.172).mul(nucleus))
       c = c.add(vec3(0.078, 0.197, 0.204).mul(uShock).mul(fog))
-      const rim = x.sub(a.add(w)).add(broad.mul(0.151).add(fine.mul(0.132)).mul(sw))
+      const fringe = field(vec2(x.mul(8.4), u.mul(48).sub(tt.mul(0.7)))).sub(0.5)
+      const eddy = field(vec2(x.mul(15.9).add(fine.mul(0.51)), t.mul(93).add(broad.mul(0.87)).sub(tt.mul(0.492)))).sub(0.5)
+      const rim = x.sub(a.add(w)).add(broad.mul(0.151).add(fine.mul(0.132)).add(fringe.mul(0.098)).add(eddy.mul(0.07)).mul(sw))
+      const billow = broad.mul(0.165).add(fine.mul(0.093)).add(fringe.mul(0.066)).add(eddy.mul(0.077))
       const halo = sw.mul(0.525).mul(float(1).sub(t.mul(0.63))).add(0.018).add(aa)
-      const vapour = float(1).sub(smoothstep(0.38, 1.06, rim.div(halo))).mul(smoothstep(0.09, 0.403, sw)).mul(smoothstep(sw.mul(-0.34).sub(0.03), sw.mul(-0.054), rim)).mul(0.617).mul(float(1).sub(fieldMask.mul(0.57)))
-      const edge = exp(pow(x.sub(a).div(float(0.014).add(aa).add(tail.mul(0.021))), 2).negate())
-      const tip = exp(pow(d.add(tail.mul(0.03)).div(float(0.012).add(aa.mul(0.64))), 2).negate()).mul(smoothstep(0.69, 1, t))
+      const folds = float(1).sub(smoothstep(0.38, 1.06, rim.div(halo)))
+      const vapour = folds.mul(smoothstep(0.09, 0.403, sw)).mul(smoothstep(sw.mul(-0.34).sub(0.03), sw.mul(-0.054), rim)).mul(float(0.617).add(billow)).mul(float(1).sub(fieldMask.mul(0.57)))
+      const edge = gau(x.sub(a).add(fine.mul(tail).mul(0.023)).div(float(0.014).add(aa).add(tail.mul(0.021))))
+      const tip = gau(d.add(tail.mul(0.03)).div(float(0.012).add(aa.mul(0.64)))).mul(smoothstep(0.69, 1, t))
       c = c.add(vec3(0.398, 0.584, 0.657).mul(vapour)).add(vec3(0.536, 0.661, 0.807).mul(edge.mul(0.31).mul(smoothstep(0.093, 0.316, t)).add(tip.mul(0.42))))
-      // Energy filaments travelling along the wing span
+      const p = vec2(x, t.mul(span))
+      const start = vec2(0.518, span.mul(0.084))
+      const point = vec2(1.417, span.mul(0.437))
+      const primary = line(p, start, point, 0.224, aa)
+      const feather = line(p, start, point, 0.499, aa).mul(float(0.839).add(fine.mul(0.326)).add(band.mul(0.214)))
+      const thin = line(p, vec2(0.683, span.mul(0.134)), vec2(1.443, span.mul(0.394)), 0.099, aa)
+      const glint = primary.mul(0.485).add(thin.mul(0.122)).mul(float(0.871).add(fine.mul(0.289))).mul(float(1).sub(fieldMask.mul(0.76)))
+      c = c.add(vec3(0.098, 0.187, 0.221).mul(feather)).add(vec3(0.845, 0.968, 1).mul(glint))
+      const fork = field(vec2(ridge.mul(4.84).add(fine.mul(0.57)).add(fringe.mul(0.23)), t.mul(14.1).add(tt.mul(0.26)).add(broad.mul(2.35)))).sub(0.5)
+      const vein = gau(fork.div(float(0.013).add(fwidth(fork).mul(0.127)))).mul(fieldMask).mul(sw).mul(smoothstep(-0.33, 0.14, broad))
+      const spark = pow(max(0, filament), 5).mul(float(0.238).add(abs(band).mul(0.72)))
+      c = c.add(vec3(0.215, 0.187, 0.207).mul(vein)).add(vec3(0.092, 0.223, 0.321).mul(spark).mul(fog.add(feather.mul(0.653))))
       const lane = d.div(float(0.044).add(w.mul(0.49)))
       const phase = t.mul(16.8).sub(uTime.mul(9.1)).add(seed.mul(22.07))
       const crest = pow(max(0, float(0.5).add(cos(phase.add(lane.mul(1.19)).add(fine.mul(0.49))).mul(0.5))), 5)
       const edgeFlow = float(0.51).add(sin(t.mul(12.7).sub(uTime.mul(6.84)).add(seed.mul(11)).sub(lane.mul(1.72))).mul(0.49))
-      const glimmer = mix(vec3(0.027, 0.383, 0.62), vec3(0.207, 0.087, 0.458), smoothstep(0.17, 0.404, t))
+      const thread = field(vec2(lane.mul(9).add(fine.mul(0.49)).add(sin(phase.mul(0.47)).mul(0.27)), t.mul(4.36).sub(uTime.mul(3.57))))
+      const strand = smoothstep(0.43, 0.89, thread).mul(float(0.37).add(edgeFlow.mul(0.63)))
       const wash = fieldMask.mul(float(0.215).add(sw.mul(0.785))).mul(float(0.89).add(band.mul(0.11)))
-      const energy = glimmer.mul(float(0.26).add(crest.mul(0.54))).mul(wash)
-        .add(vec3(0.14, 0.42, 0.71).mul(edge).mul(float(0.17).add(edgeFlow.mul(0.79))).mul(smoothstep(0.02, 0.32, t)))
+      const glimmer = mix(vec3(0.027, 0.383, 0.62), vec3(0.207, 0.087, 0.458), smoothstep(0.17, 0.404, t))
+      let energy = glimmer.mul(float(0.16).add(strand.mul(1.07)).add(crest.mul(0.54))).mul(wash)
+      energy = energy.add(vec3(0.39, 0.716, 1).mul(float(0.098).add(crest.mul(0.828))).mul(strand).mul(wash))
+      energy = energy.add(vec3(0.14, 0.42, 0.71).mul(edge).mul(float(0.17).add(edgeFlow.mul(0.79))).mul(smoothstep(0.02, 0.32, t)))
+      energy = energy.add(vec3(0.055, 0.056, 0.32).mul(gau(spread.mul(0.673))).mul(sw).mul(float(0.48).add(crest.mul(0.64))))
+      energy = energy.add(vec3(0.075, 0.277, 0.485).mul(vapour).mul(float(0.6).add(edgeFlow)))
+      energy = energy.add(vec3(0.167, 0.256, 0.387).mul(glint).mul(float(0.32).add(edgeFlow.mul(0.68))))
       c = c.add(energy.mul(float(1).sub(uPaper.mul(0.65))))
-      const power = level.mul(end).mul(origin).mul(smoothstep(-0.033, 0.087, u)).mul(float(0.955).sub(sw.mul(0.014)))
-      const opacity = min(0.948, fieldMask.mul(0.684).add(fog.mul(0.25)).add(vapour.mul(0.57)))
-      void span
+      const inflow = smoothstep(-0.033, 0.087, u)
+      const power = level.mul(end).mul(origin).mul(inflow).mul(float(0.955).sub(sw.mul(0.014)))
+      const opacity = min(0.948, fieldMask.mul(0.684).add(fog.mul(0.25)).add(primary.mul(0.38)).add(feather.mul(0.386)).add(vapour.mul(0.57)))
       return applySight(applyStudioExposure(c.mul(power), min(0.991, opacity.mul(power).mul(1.128)), uRadiance))
     })()
     bindUniformProxy(mat, { time: uTime, paper: uPaper, shock: uShock, ...proxyExtras })
@@ -443,7 +517,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     const vEdge = varying(float(0), 'vSpineEdge')
     const vLevel = varying(float(0), 'vSpineLevel')
     const vClip = varying(vec3(0, 0, 1), 'vSpineClip')
-    const applySight = attachSightMask(mat, vClip)
+    const applySight = attachSightMask(mat, vClip, mesh)
     mat.vertexNode = Fn(() => {
       const t = uv().y, z = uv().x.mul(2).sub(1)
       vSt.assign(vec2(z, t))
@@ -481,10 +555,10 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     const uMats = TSL.uniformArray(wingMatsSrc.length ? wingMatsSrc : Array.from({ length: 8 }, () => new WebGPU.Matrix4()), 'mat4')
     const ptsMat = createNodeMaterial('points')
     copyBlendProps(old, ptsMat)
-    const applySight = attachSightMask(ptsMat, vClip)
-    const syncSight = ptsMat.onBeforeRender
-    ptsMat.onBeforeRender = (...args) => {
-      syncSight?.(...args)
+    const applySight = attachSightMask(ptsMat, vClip, mesh)
+    const prevDust = mesh.onBeforeRender
+    mesh.onBeforeRender = (...args) => {
+      prevDust?.(...args)
       if (levelsSrc.length && uLevels.array) {
         for (let i = 0; i < Math.min(levelsSrc.length, uLevels.array.length); i++) uLevels.array[i] = levelsSrc[i]
       }
@@ -520,12 +594,12 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
     const aWingIdx = attribute('aWingIdx', 'float')
     const vCol = varying(vec3(0, 0, 0), 'vFragCol')
     const vClip = varying(vec3(0, 0, 1), 'vFragClip')
-    const applySight = attachSightMask(mat, vClip)
+    const applySight = attachSightMask(mat, vClip, mesh)
     const uLevels = TSL.uniformArray(levelsSrc.length ? Array.from(levelsSrc) : [0, 0, 0, 0, 0, 0, 0, 0], 'float')
     const uMats = TSL.uniformArray(wingMatsSrc.length ? wingMatsSrc : Array.from({ length: 8 }, () => new WebGPU.Matrix4()), 'mat4')
-    const syncFragSight = mat.onBeforeRender
-    mat.onBeforeRender = (...args) => {
-      syncFragSight?.(...args)
+    const prevFrag = mesh.onBeforeRender
+    mesh.onBeforeRender = (...args) => {
+      prevFrag?.(...args)
       if (levelsSrc.length && uLevels.array) {
         for (let i = 0; i < Math.min(levelsSrc.length, uLevels.array.length); i++) uLevels.array[i] = levelsSrc[i]
       }
