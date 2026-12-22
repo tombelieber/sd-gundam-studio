@@ -220,6 +220,8 @@ function startWorkerRuntime(scope) {
   let loadLocaleFn = null
   const loadedLocales = new Set(['en'])
   let gpuHud = null
+  let gpuHudAllowed = false
+  let gpuHudMaxDpr = 1.5
   let workerHud = null
   let workerMapZoom = null
   let lastHudMeta = null
@@ -302,7 +304,7 @@ function startWorkerRuntime(scope) {
           backend: eng?.backend || game.backend || 'webgl2',
           isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
           offscreenWorker: true,
-          gpuHud: Boolean(gpuHud?.active || eng?.gpuHud),
+          gpuHud: Boolean(gpuHudAllowed && gpuHud?.active || eng?.gpuHud),
           wasmSimd: Boolean(eng?.wasmSimd),
           wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
           ktx2Supported: Boolean(eng?.ktx2Supported),
@@ -360,7 +362,7 @@ function startWorkerRuntime(scope) {
     const t0 = performance.now()
     const beforeTrack = game.track?.index ?? 0
     let forceMeta = false
-    if (gpuHud && workerHud) {
+    if (gpuHudAllowed && gpuHud && workerHud) {
       if (f.menu) {
         if (!hudWasMenu) {
           workerHud.clear?.()
@@ -424,11 +426,16 @@ function startWorkerRuntime(scope) {
       await Promise.all([cityPromise, localePromise])
 
       // Import airspace and hud AFTER city slab hydration because map modules read CITY_DATA at eval time.
-      const hudModsP = Promise.all([
-        import('./gpu-hud.mjs'),
-        import('./hud.mjs'),
-        import('./map-zoom.mjs'),
-      ])
+      const wantGpuHud = msg.useGpuHud === true
+      gpuHudAllowed = wantGpuHud
+      gpuHudMaxDpr = Number.isFinite(msg.maxDpr) ? Math.max(0.5, Math.min(1.5, msg.maxDpr)) : 1.5
+      const hudModsP = wantGpuHud
+        ? Promise.all([
+            import('./gpu-hud.mjs'),
+            import('./hud.mjs'),
+            import('./map-zoom.mjs'),
+          ])
+        : null
       const [{ airspace }, { freeAirspace }, { setCombat2Frame }] = await Promise.all([
         import('./airspace.mjs'),
         import('./free-airspace.mjs'),
@@ -438,7 +445,7 @@ function startWorkerRuntime(scope) {
       setCombat2FrameFn = setCombat2Frame
 
       const onBeforeOptics = (cam, weather, clk) => {
-        if (!gpuHud || !workerHud || !activeFrameCtx || !lastHudMeta) return
+        if (!gpuHudAllowed || !gpuHud || !workerHud || !activeFrameCtx || !lastHudMeta) return
         const { f, me, events, camOverride } = activeFrameCtx
         const th0 = performance.now()
         const hudOpts = {
@@ -464,24 +471,30 @@ function startWorkerRuntime(scope) {
         {
           lowGpu: Boolean(msg.lowGpu),
           maxTargetHz: msg.maxTargetHz || 240,
+          maxDpr: msg.maxDpr,
+          qualityCap: msg.qualityCap,
+          enginePreference: msg.enginePreference,
           search: msg.search || '',
           offscreenWorker: true,
           onBeforeOptics,
         }
       )
 
-      if (game.isWebGPU && game.optics?.setHudOverlay) {
+      if (wantGpuHud && game.isWebGPU && game.optics?.setHudOverlay && hudModsP) {
         try {
           const [{ createGpuHud }, { hud }, { createMapZoom }] = await hudModsP
           workerMapZoom = createMapZoom()
+          const clampedDpr = Math.min(gpuHudMaxDpr, shims.state.dpr || 1)
           gpuHud = createGpuHud(game.renderer, {
             width: shims.state.width,
             height: shims.state.height,
-            dpr: Math.min(2, shims.state.dpr || 1),
+            dpr: clampedDpr,
+            maxDpr: gpuHudMaxDpr,
+            gpuHudMaxHz: Number.isFinite(msg.gpuHudMaxHz) ? msg.gpuHudMaxHz : 30,
           })
           workerHud = hud(null, workerMapZoom, {
             gpuHud,
-            dpr: Math.min(2, shims.state.dpr || 1),
+            dpr: clampedDpr,
             touch: shims.state.pilotTouch,
           })
           gpuHud.setActive(false)
@@ -490,9 +503,12 @@ function startWorkerRuntime(scope) {
           console.warn('Worker GPU HUD unavailable', hudErr)
           gpuHud?.dispose?.()
           gpuHud = null
+          gpuHudAllowed = false
           workerHud = null
           workerMapZoom = null
         }
+      } else {
+        gpuHudAllowed = false
       }
 
       const eng = game.engineInfo
@@ -502,7 +518,7 @@ function startWorkerRuntime(scope) {
           backend: eng?.backend || game.backend || 'webgl2',
           isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
           offscreenWorker: true,
-          gpuHud: Boolean(gpuHud?.active || eng?.gpuHud),
+          gpuHud: Boolean(gpuHudAllowed && gpuHud?.active || eng?.gpuHud),
           wasmSimd: Boolean(eng?.wasmSimd),
           wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
           ktx2Supported: Boolean(eng?.ktx2Supported),
@@ -560,6 +576,21 @@ function startWorkerRuntime(scope) {
       case 'setMaxTargetHz':
         game.setMaxTargetHz?.(msg.hz || 240)
         break
+      case 'setGpuHudEnabled': {
+        const next = Boolean(msg.enabled && gpuHud)
+        gpuHudAllowed = next
+        if (!next) {
+          workerHud?.clear?.()
+          gpuHud?.setActive?.(false)
+          game.optics?.setGlassRegions?.([])
+          hudWasMenu = true
+          lastHudMs = 0
+        } else {
+          gpuHud?.setActive?.(true)
+        }
+        sendTelemetry(true)
+        break
+      }
       case 'angles':
         if (game.angles) {
           if (Number.isFinite(msg.yaw)) game.angles.yaw = msg.yaw
@@ -611,7 +642,7 @@ function startWorkerRuntime(scope) {
         break
       case MSG.RESIZE:
         shims?.updateSize(msg.width, msg.height, msg.dpr)
-        if (gpuHud) gpuHud.resize(shims.state.width, shims.state.height, Math.min(2, shims.state.dpr || 1))
+        if (gpuHud) gpuHud.resize(shims.state.width, shims.state.height, Math.min(gpuHudMaxDpr, shims.state.dpr || 1))
         workerHud?.resize?.()
         game?.resize?.()
         break

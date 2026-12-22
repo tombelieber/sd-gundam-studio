@@ -41,7 +41,8 @@ export function detectIosProMotionSupport({
   maxTouchPoints,
   platform,
   search,
-  setting = 'auto'
+  setting = 'auto',
+  allowAdaptiveIos120 = false
 } = {}) {
   const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
   const mtp = maxTouchPoints ?? (typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0)
@@ -58,7 +59,8 @@ export function detectIosProMotionSupport({
   const isIpadOs = plat === 'MacIntel' && Number(mtp) > 1 && !NON_SAFARI_UA_RE.test(ua)
   if (!isIosDevice && !isIpadOs) return false
 
-  return opt === 'auto' || opt === 'on'
+  if (opt === 'on') return true
+  return opt === 'auto' && allowAdaptiveIos120 === true
 }
 
 export function computeLookDelta(scrollLeft, scrollTop, lastLeft, lastTop, sensitivity = 1) {
@@ -95,6 +97,7 @@ export function createIosProMotionController({
   getExcludedRects,
   search,
   setting = 'auto',
+  allowAdaptiveIos120 = false,
   userAgent,
   maxTouchPoints,
   platform,
@@ -106,11 +109,14 @@ export function createIosProMotionController({
 } = {}) {
   const envOpts = { userAgent, maxTouchPoints, platform, search }
   let currentSetting = setting ?? 'auto'
-  let supported = detectIosProMotionSupport({ ...envOpts, setting: currentSetting })
+  let adaptiveAllowed = allowAdaptiveIos120 === true
+  let supported = detectIosProMotionSupport({ ...envOpts, setting: currentSetting, allowAdaptiveIos120: adaptiveAllowed })
   let combat = false
   let paused = false
   let hidden = false
   let thermalBackoff = false
+  let suspended = false
+  let suspendReason = ''
   let disposed = false
   let lookSensitivity = Number.isFinite(sensitivity) ? Math.max(0.2, Math.min(4, sensitivity)) : 1
   let lookDeltasSent = 0
@@ -155,7 +161,7 @@ export function createIosProMotionController({
   const resolveContainer = () => container ?? (typeof document !== 'undefined' ? document.body : null)
 
   function isEligible() {
-    return !disposed && supported && combat && !paused && !hidden && currentSetting !== 'off'
+    return !disposed && !suspended && supported && combat && !paused && !hidden && currentSetting !== 'off'
   }
 
   function isWakeActive() {
@@ -447,15 +453,22 @@ export function createIosProMotionController({
     syncDomState()
   }
 
-  function unmountDom() {
-    stopWakeLoop()
-    clearRecenterTimer()
-    if (lookEl) {
+  function detachLookListeners() {
+    if (!lookEl) return
+    try {
       lookEl.removeEventListener?.('scroll', onLookScroll)
       lookEl.removeEventListener?.('scrollend', onLookScrollEnd)
       lookEl.removeEventListener?.('touchstart', onLookTouchStart)
       lookEl.removeEventListener?.('touchend', onLookTouchEnd)
       lookEl.removeEventListener?.('touchcancel', onLookTouchEnd)
+    } catch {}
+  }
+
+  function unmountDom() {
+    stopWakeLoop()
+    clearRecenterTimer()
+    if (lookEl) {
+      detachLookListeners()
       lookEl.remove?.()
       lookEl = null
     }
@@ -468,6 +481,22 @@ export function createIosProMotionController({
       styleEl = null
     }
     mounted = false
+  }
+
+  function suspend(reason = 'watchdog') {
+    if (disposed || suspended) return getState()
+    suspended = true
+    suspendReason = String(reason || 'watchdog')
+    touchingLook = false
+    excludedTouch = false
+    try { stopWakeLoop() } catch {}
+    try { clearRecenterTimer() } catch {}
+    detachLookListeners()
+    if (lookEl) {
+      try { lookEl.hidden = true } catch {}
+      try { if (lookEl.style) lookEl.style.pointerEvents = 'none' } catch {}
+    }
+    return getState()
   }
 
   function resetThermalBackoff() {
@@ -507,9 +536,19 @@ export function createIosProMotionController({
 
   function setActive(opts = {}) {
     if (disposed) return getState()
+    let supportChanged = false
     if (opts.setting !== undefined && opts.setting !== currentSetting) {
       currentSetting = opts.setting
-      const nextSupported = detectIosProMotionSupport({ ...envOpts, setting: currentSetting })
+      suspended = false
+      suspendReason = ''
+      supportChanged = true
+    }
+    if (opts.allowAdaptiveIos120 !== undefined && Boolean(opts.allowAdaptiveIos120) !== adaptiveAllowed) {
+      adaptiveAllowed = Boolean(opts.allowAdaptiveIos120)
+      supportChanged = true
+    }
+    if (supportChanged) {
+      const nextSupported = detectIosProMotionSupport({ ...envOpts, setting: currentSetting, allowAdaptiveIos120: adaptiveAllowed })
       supported = nextSupported
       resetThermalBackoff()
       if (!supported) unmountDom()
@@ -518,7 +557,7 @@ export function createIosProMotionController({
     if (opts.paused !== undefined) paused = Boolean(opts.paused)
     if (opts.hidden !== undefined) hidden = Boolean(opts.hidden)
 
-    if (supported && !mounted) mountDom()
+    if (supported && !suspended && !mounted) mountDom()
     syncDomState()
     return getState()
   }
@@ -579,6 +618,9 @@ export function createIosProMotionController({
 
   return {
     setActive,
+    suspend,
+    isSuspended: () => suspended,
+    getSuspendReason: () => suspendReason,
     recordFrameInterval,
     resetThermalBackoff,
     setSensitivity,
