@@ -53,7 +53,7 @@ function createPodBeamFeed(){
     if(hit<1)out.lerpVectors(eyeTmp,out,hit)
     return out
   }
-  function update(state,events,me,t,emitWingBeam,getAnchor){
+  function update(state,events,me,t,emitWingBeam,getAnchor,maxRemoteBeams=16){
     if(!events?.length&&!podBeams.length){
       lastSimTime=t
       return
@@ -108,6 +108,7 @@ function createPodBeamFeed(){
       }
     }
     // Render local pilot's DRAGOON beams first so remote bots can never starve wingCap.
+    let remoteEmitted=0
     for(let pass=0;pass<2;pass++){
       const wantSelf=pass===0
       for(let i=podBeams.length-1;i>=0;i--){
@@ -119,6 +120,7 @@ function createPodBeamFeed(){
         if(bm.isSelf!==wantSelf)continue
         const elapsed=bm.age-bm.delay
         if(elapsed<0)continue
+        if(!bm.isSelf&&remoteEmitted>=maxRemoteBeams)continue
         // Snapshot both muzzle and free-aim crosshair destination at the staggered beam's
         // actual firing onset so turning/strafing never fires angled off-crosshair beams.
         if(!bm.lockedOnset){
@@ -150,6 +152,7 @@ function createPodBeamFeed(){
         if(travel<1)p1.lerpVectors(p0,p1,Math.max(.18,travel))
         const clock=.061+Math.min(1,elapsed/bm.life)*.32
         emitWingBeam(p0,p1,clock,bm.hold,bm.seed,bm.size,bm.enemy)
+        if(!bm.isSelf)remoteEmitted++
       }
     }
   }
@@ -532,7 +535,8 @@ export function armamentOptics(scene,getPilot){
     coarseMobile=!!coarse
   }
   function finish(me,t,getAnchor){
-    podBeamFeed.update(combat2StateRef,combat2EventsRef,me,t,emitWingBeam,getAnchor)
+    const maxRemotePodBeams=coarseMobile&&quality<=1?2:wingCap
+    podBeamFeed.update(combat2StateRef,combat2EventsRef,me,t,emitWingBeam,getAnchor,maxRemotePodBeams)
     const remoteWingCap=quality===0?0:coarseMobile?1:quality===1?2:4
     if(remoteWingCap>0&&combat2StateRef?.players){
       wingViewProj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
