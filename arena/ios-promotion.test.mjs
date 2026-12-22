@@ -141,22 +141,30 @@ test('detectIosProMotionSupport gates strictly to iOS/iPadOS or ?ios120=1 and ex
     setting: 'on'
   }), false)
 
-  // iPhone / iPad / iPod Safari -> true
+  // iPhone / iPad / iPod Safari -> false by default unless adaptive flag explicitly enabled
   assert.equal(detectIosProMotionSupport({
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Version/18.2 Mobile/15E148 Safari/604.1',
     platform: 'iPhone',
     maxTouchPoints: 5
+  }), false)
+  assert.equal(detectIosProMotionSupport({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Version/18.2 Mobile/15E148 Safari/604.1',
+    platform: 'iPhone',
+    maxTouchPoints: 5,
+    allowAdaptiveIos120: true
   }), true)
   assert.equal(detectIosProMotionSupport({
     userAgent: 'Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
     platform: 'iPod',
-    maxTouchPoints: 5
+    maxTouchPoints: 5,
+    allowAdaptiveIos120: true
   }), true)
-  // iPadOS desktop-class Safari (MacIntel + maxTouchPoints > 1) -> true
+  // iPadOS desktop-class Safari (MacIntel + maxTouchPoints > 1) -> true with adaptive opt-in or 'on'
   assert.equal(detectIosProMotionSupport({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.2 Safari/605.1.15',
     platform: 'MacIntel',
-    maxTouchPoints: 5
+    maxTouchPoints: 5,
+    allowAdaptiveIos120: true
   }), true)
   assert.equal(detectIosProMotionSupport({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.2 Safari/605.1.15',
@@ -223,6 +231,7 @@ test('wake element and look surface auto-pause in Hangar, menus, and hidden tab'
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) Safari/604.1',
     platform: 'iPhone',
     maxTouchPoints: 5,
+    allowAdaptiveIos120: true,
     now: () => clock,
     scheduleFrame: raf.schedule,
     cancelFrame: raf.cancel
@@ -305,6 +314,7 @@ test('thermal / Low Power Mode backoff trips after >= 15.5ms sustained for >= 30
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) Safari/604.1',
     platform: 'iPhone',
     maxTouchPoints: 5,
+    allowAdaptiveIos120: true,
     scheduleFrame: raf.schedule,
     cancelFrame: raf.cancel
   })

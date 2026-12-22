@@ -198,7 +198,7 @@ test('gpu-hud batches instanced quads, skips clean texture uploads, and composit
   const restore = setTslRuntime(REAL_RUNTIME, true)
   try {
     const renderer = makeMockWebGPURenderer(1280, 720)
-    const gpuHud = createGpuHud(renderer, { width: 1280, height: 720, dpr: 1, maxQuads: 32 })
+    const gpuHud = createGpuHud(renderer, { width: 1280, height: 720, dpr: 1, maxQuads: 32, minUploadIntervalMs: 0 })
     assert.equal(gpuHud.active, true)
     assert.equal(gpuHud.hasGpuPipeline, true)
     assert.equal(gpuHud.isDirty, true)
@@ -239,14 +239,14 @@ test('gpu-hud batches instanced quads, skips clean texture uploads, and composit
     assert.ok(Math.abs(gpuHud.quadBuffers.color[4] - 1) < 1e-6)
     assert.ok(Math.abs(gpuHud.quadBuffers.color[7] - 0.9) < 1e-6)
 
-    // Resize updates backing dimensions and marks dirty
+    // Resize updates backing dimensions (DPR capped to 1.5x) and marks dirty
     gpuHud.resize(1920, 1080, 2)
     assert.equal(gpuHud.width, 1920)
     assert.equal(gpuHud.height, 1080)
-    assert.equal(gpuHud.dpr, 2)
+    assert.equal(gpuHud.dpr, 1.5)
     assert.equal(gpuHud.isDirty, true)
-    assert.equal(gpuHud.getStats().pixelWidth, 3840)
-    assert.equal(gpuHud.getStats().pixelHeight, 2160)
+    assert.equal(gpuHud.getStats().pixelWidth, 2880)
+    assert.equal(gpuHud.getStats().pixelHeight, 1620)
 
     // Verify lensTSL setHudOverlay + gpuHud getter hooks without touching pipeline graph
     const optics = lensTSL(renderer)

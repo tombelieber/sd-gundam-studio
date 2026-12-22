@@ -166,8 +166,11 @@ export function facadeMaterial(scene) {
     const uTenants = TSL.texture(tenants)
     const uNeighbours = TSL.texture(neighbours)
     const uSky = TSL.texture(uniforms.lmSky.value ?? dummy)
-    const prevSkyUpd = uSky.update.bind(uSky)
-    uSky.onUpdate((f) => { uSky.value = uniforms.lmSky.value ?? dummy; return prevSkyUpd(f) }, TSL.NodeUpdateType.OBJECT)
+    Object.defineProperty(uSky, '_value', {
+      configurable: true,
+      get() { return uniforms.lmSky.value ?? dummy },
+      set() {},
+    })
 
     const panelAttr = TSL.attribute('panel', 'vec4')
     const landmarkAttr = TSL.attribute('landmark', 'float')

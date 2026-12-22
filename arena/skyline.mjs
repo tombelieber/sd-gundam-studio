@@ -40,7 +40,18 @@ export function skyline(scene) {
       return d
     }
     const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
-    const texSync = (box) => { const fb = makeDummy(); const n = TSL.texture(box?.value ?? fb); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? fb; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+    const texSync = (box) => {
+      const fb = makeDummy()
+      const n = TSL.texture(box?.value ?? fb)
+      if (box) {
+        Object.defineProperty(n, '_value', {
+          configurable: true,
+          get() { return box.value ?? fb },
+          set() {},
+        })
+      }
+      return n
+    }
     const uSun = uSync(uniforms.sun, new Vector3(100, 53, -130).normalize())
     const uClimate = uSync(uniforms.climate, new Vector4())
     const uTime = uSync(uniforms.programmeTime, 0)
