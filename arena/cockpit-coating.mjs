@@ -243,7 +243,16 @@ function buildFinishesTSL(uniforms,grain){
   const tGrain=texture(grain)
   const tDigits=uniforms.digits?.value?texture(uniforms.digits.value):null
   const tPanorama=uniforms.panorama?.value?texture(uniforms.panorama.value):null
-  const tOutside=uniforms.outside?.value?texture(uniforms.outside.value):null
+  const dummyOutside=new WebGPU.DataTexture(new Uint8Array([0,0,0,255]),1,1)
+  dummyOutside.magFilter=dummyOutside.minFilter=WebGPU.LinearFilter
+  dummyOutside.generateMipmaps=false
+  dummyOutside.needsUpdate=true
+  const tOutside=texture(uniforms.outside?.value||dummyOutside)
+  const origOutsideUpdate=tOutside.update.bind(tOutside)
+  tOutside.onUpdate((frame)=>{
+    tOutside.value=uniforms.outside?.value||dummyOutside
+    return origOutsideUpdate(frame)
+  },TSL.NodeUpdateType.OBJECT)
   const tEmboss=uniforms.emboss?.value?texture(uniforms.emboss.value):null
 
   const aFinish=attribute('finish','vec4')
@@ -283,12 +292,10 @@ function buildFinishesTSL(uniforms,grain){
     }
     const open=float(1).sub(smoothstep(0.17,0.72,refl.z))
     const seat=vec3(0.018,0.028,0.041).add(smoothstep(0.28,0.89,refl.y).mul(vec3(0.14,0.18,0.215)))
-    if(tOutside){
-      const ouv=vec2(float(0.5).add(refl.x.mul(0.414).div(max(refl.z.negate(),0.05))),float(0.5).add(refl.y.mul(0.72).div(max(refl.z.negate(),0.05))))
-      const inView=float(1).sub(smoothstep(0.39,0.49,max(abs(ouv.x.sub(0.5)),abs(ouv.y.sub(0.5)))))
-      const canRefl=uVision.greaterThan(0.5).and(uDetail.greaterThan(1)).and(rough.lessThan(0.49)).and(refl.z.lessThan(-0.14))
-      sky=mix(sky,min(tOutside.sample(clamp(ouv,vec2(0.01,0.01),vec2(0.99,0.99))).rgb,vec3(2,2,2)),select(canRefl,inView.mul(float(0.82).sub(rough)),float(0)))
-    }
+    const ouv=vec2(float(0.5).add(refl.x.mul(0.414).div(max(refl.z.negate(),0.05))),float(0.5).add(refl.y.mul(0.72).div(max(refl.z.negate(),0.05))))
+    const inView=float(1).sub(smoothstep(0.39,0.49,max(abs(ouv.x.sub(0.5)),abs(ouv.y.sub(0.5)))))
+    const canRefl=uVision.greaterThan(0.5).and(uDetail.greaterThan(1)).and(rough.lessThan(0.49)).and(refl.z.lessThan(-0.14))
+    sky=mix(sky,min(tOutside.sample(clamp(ouv,vec2(0.01,0.01),vec2(0.99,0.99))).rgb,vec3(2,2,2)),select(canRefl,inView.mul(float(0.82).sub(rough)),float(0)))
     const reflected=mix(seat,sky,open)
 
     // Painted chassis

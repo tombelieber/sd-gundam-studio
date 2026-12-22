@@ -66,6 +66,7 @@ export function lensTSL(renderer, options = null) {
   let farBloomNode = null
   let activeScene = null
   let activeCamera = null
+  let activeForeground = null
   let outputNode = null
 
   function setGlassRegions(rects) {
@@ -375,6 +376,27 @@ export function lensTSL(renderer, options = null) {
     nearBloomNode?.dispose?.()
     farBloomNode?.dispose?.()
     scenePass = pass(scene, camera)
+    // Mirror WebGL2 arena/lens.mjs: render 1P foreground (forearms + MX2200 beam shields)
+    // directly into scenePass.renderTarget BEFORE HDR bloom + ACES tonemapping, so beam
+    // shields receive full HDR bloom and never disturb the swapchain color/depth buffers.
+    const origUpdateBefore = scenePass.updateBefore.bind(scenePass)
+    scenePass.updateBefore = (frame) => {
+      origUpdateBefore(frame)
+      if (!activeForeground) return
+      const r = frame.renderer
+      const prevRT = r.getRenderTarget()
+      const prevMRT = r.getMRT()
+      const prevClear = r.autoClear
+      try {
+        r.setRenderTarget(scenePass.renderTarget)
+        r.setMRT(scenePass._mrt)
+        activeForeground(r, activeCamera)
+      } finally {
+        r.setRenderTarget(prevRT)
+        r.setMRT(prevMRT)
+        r.autoClear = prevClear
+      }
+    }
     sceneColorTex = scenePass.getTextureNode('output')
     sceneDepthTex = scenePass.getTextureNode('depth')
     // Dual-spread HDR bloom: crisp near core + wide atmospheric scatter.
@@ -430,9 +452,13 @@ export function lensTSL(renderer, options = null) {
     } else {
       uSunlight.value = 0
     }
+    activeForeground = foreground || null
     renderer.setRenderTarget?.(null)
-    pipeline.render()
-    foreground?.(renderer, camera)
+    try {
+      pipeline.render()
+    } finally {
+      activeForeground = null
+    }
   }
 
   function recover() {

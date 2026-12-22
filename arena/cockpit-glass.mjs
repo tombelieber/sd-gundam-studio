@@ -134,7 +134,16 @@ function buildGlazingTSL(uniforms,pane,drops){
   const uClimate=wrap(uniforms.climate,new WebGPU.Vector4())
   const uFlow=wrap(uniforms.flow,new WebGPU.Vector4())
   const uVision=wrap(uniforms.vision,0)
-  const tOutside=uniforms.outside?.value?texture(uniforms.outside.value):null
+  const dummyOutside=new WebGPU.DataTexture(new Uint8Array([0,0,0,255]),1,1)
+  dummyOutside.magFilter=dummyOutside.minFilter=WebGPU.LinearFilter
+  dummyOutside.generateMipmaps=false
+  dummyOutside.needsUpdate=true
+  const tOutside=texture(uniforms.outside?.value||dummyOutside)
+  const origOutsideUpdate=tOutside.update.bind(tOutside)
+  tOutside.onUpdate((frame)=>{
+    tOutside.value=uniforms.outside?.value||dummyOutside
+    return origOutsideUpdate(frame)
+  },TSL.NodeUpdateType.OBJECT)
 
   const curvedTSL=(uv2)=>{
     const ax=uv2.x.mul(1.09),ay=uv2.y.mul(0.66)
@@ -206,10 +215,8 @@ function buildGlazingTSL(uniforms,pane,drops){
     const src=normalize(vec3(uSun.x,uSun.y,abs(uSun.z).add(0.37)))
     const glint=pow(max(dot(src,n),0),24).add(pow(max(dot(normalize(vRay),uSun),0),17).mul(pow(max(z,0),14)))
     let col=vec3(0.07,0.15,0.24)
-    if(tOutside){
-      const sp=clamp(screenCoordinate.xy.div(max(uRes,vec2(1,1))).sub(d.mul(0.018).div(z.add(0.79))),vec2(0.001,0.001),vec2(0.999,0.999))
-      col=select(uVision.greaterThan(0.5),tOutside.sample(sp).rgb,col)
-    }
+    const sp=clamp(screenCoordinate.xy.div(max(uRes,vec2(1,1))).sub(d.mul(0.018).div(z.add(0.79))),vec2(0.001,0.001),vec2(0.999,0.999))
+    col=select(uVision.greaterThan(0.5),tOutside.sample(sp).rgb,col)
     const focus=smoothstep(0.12,0.67,d.y.negate())
     col=col.mul(float(1).sub(r2.mul(0.38))).add(vec3(0.12,0.16,0.19).mul(focus).mul(vFill)).add(vec3(0.65,0.68,0.72).mul(glint).mul(vFill)).add(vec3(0.18,0.22,0.32).mul(uClimate.w).mul(vFill))
     const alpha=edge.mul(clamp(vFill,0,1)).mul(valid)

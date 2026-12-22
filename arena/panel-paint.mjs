@@ -189,6 +189,7 @@ export function markPanels(material){
       const d=abs(p).sub(b).add(r)
       return length(max(d,vec2(0,0))).add(min(max(d.x,d.y),0)).sub(r)
     }
+    const prevColor=material.colorNode||vec3(1,1,1)
     const panelColorMod=Fn(()=>{
       const p=vPanel.xyz,part=vPanel.w,ax=abs(p.x)
       // Unit label plate on receiver flanks (part==1)
@@ -203,7 +204,7 @@ export function markPanels(material){
       // Receiver seam & panel shading
       const groove1=float(1).sub(ss(0.001,0.003,abs(sdBox2(p.yz.sub(vec2(0.42,-0.24)),vec2(0.18,0.075),0.002))))
       const seamed=mix(vec3(1,1,1),vec3(0.51,0.51,0.51),groove1.mul(ss(0.04,0.08,ax)).mul(select(part.greaterThan(0.5).and(part.lessThan(1.5)),float(0.73),float(0))))
-      const base=(material.colorNode||vec3(1,1,1)).mul(seamed)
+      const base=prevColor.mul(seamed)
       const stamped=mix(base,lblCol,panelCov)
       return stamped.mul(mix(uEnv,vec3(1,1,1),ss(0,0.72,vCoat.b)))
     })()

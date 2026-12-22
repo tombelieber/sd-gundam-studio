@@ -274,7 +274,7 @@ export function upgradeGeometryForWebGPU(geometry) {
   if (geometry.userData?._wgUpgradedSig === sig) return geometry
   const toInterleave = []
   const taintedInterleaved = new Set()
-  const needsPackAll = bufCount > 7
+  const needsPackAll = bufCount > 5
   const isAttrNeedsPromote = (attr) => {
     const isInterleaved = attr.isInterleavedBufferAttribute === true
     const srcArr = isInterleaved ? attr.data?.array : attr.array
@@ -419,6 +419,7 @@ export function upgradeGeometryForWebGPU(geometry) {
   void promotedInstanced
   if (!geometry.userData) geometry.userData = {}
   geometry.userData._wgUpgraded = true
-  geometry.userData._wgUpgradedSig = `${Object.keys(attrs).join(',')}:${uniqueBuffers()}`
+  const finalBufs = uniqueBuffers()
+  geometry.userData._wgUpgradedSig = `${Object.keys(attrs).join(',')}:${finalBufs}`
   return geometry
 }
