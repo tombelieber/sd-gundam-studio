@@ -62,7 +62,7 @@ surfaceContact(state, _prev, _end, now, obs)\n`,
     'arena/mooring.mjs': 'm.setColorAt(0, new Color())\n',
     'arena/boats.mjs': 'mesh.setColorAt(i, WHITE)\n',
     'arena/contact.mjs': 'patches.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
-    'arena/formation.mjs': 'const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
+    'arena/formation.mjs': 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
     'arena/weapon-blend.mjs': 'let bodyWorldReady = false; const ensureBodyWorld = () => { bodyWorldReady = true }\n',
   }
   for (const [rel, content] of Object.entries(files)) {
@@ -106,6 +106,12 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.equal(res.ok, false)
     assert.ok(res.failures.some(f => f.id === 'hud-no-shadow-blur'))
     fs.writeFileSync(path.join(dir, 'arena/hud.mjs'), '// shadowBlur comment is fine\nexport function draw() {}\n')
+
+    // 1b. Geometric pilot proxy reintroduced in arena/formation.mjs
+    fs.writeFileSync(path.join(dir, 'arena/formation.mjs'), 'export function buildSilhouetteGeometry() {} const geo = new OctahedronGeometry(1.15, 0); const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'aaa-no-geometric-pilot-proxies'))
+    fs.writeFileSync(path.join(dir, 'arena/formation.mjs'), 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n')
 
     // 2. Banned procedural primitive in armament-optics.mjs
     fs.writeFileSync(path.join(dir, 'arena/armament-optics.mjs'), 'export function x() { return new ConeGeometry(1, 2) }\n')

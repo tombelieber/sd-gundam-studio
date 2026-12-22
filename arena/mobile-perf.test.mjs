@@ -11,8 +11,8 @@ import {
 } from 'three'
 import { readOptions } from './options.mjs'
 import {
-  BASE_OPTIC_FOV, MOBILE_RIVAL_MID_DIST, MOBILE_RIVAL_PROXY_DIST,
-  SCOPED_OPTIC_FOV_MAX, opticDistanceScale, selectSuitLod
+  BASE_OPTIC_FOV, MOBILE_RIVAL_MID_DIST,
+  SCOPED_OPTIC_FOV_MAX, buildSilhouetteGeometry, opticDistanceScale, selectSuitLod
 } from './formation.mjs'
 import { createMatch, join } from './sim.mjs'
 import {
@@ -45,9 +45,8 @@ test('readOptions persists fpsCap preference with safe defaults and validation',
   }
 })
 
-test('mobile LOD thresholds keep hero at lod[1], rivals <=22m compact, >22m lod[2], >75m proxy', () => {
+test('mobile LOD thresholds keep hero at lod[1], rivals <=22m compact, >22m lod[2], >42m lod[3] (never diamond proxy)', () => {
   assert.equal(MOBILE_RIVAL_MID_DIST, 22)
-  assert.equal(MOBILE_RIVAL_PROXY_DIST, 75)
 
   // Desktop stays at lod[0] for menu/hero when quality >= 1
   assert.equal(selectSuitLod({ menu: true, hero: true, quality: 2, distance: 5, coarseMobile: false }), 0)
@@ -255,7 +254,7 @@ test('opticDistanceScale and selectSuitLod upgrade distant rivals under sniper o
   assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 383, fov: 3.2, coarseMobile: false }), 2)
 })
 
-test('formation renders real 3D Gundam rigs for distant rivals across 2x-16x sniper scope on mobile', async () => {
+test('formation renders real 3D Gundam rigs at all distances on mobile and bakes lod[3] silhouette for >10 crowds', async () => {
   const { formation } = await loadBundledFormation()
   const scene = new Scene()
   const assets = [makeRigAsset(), makeRigAsset(), makeRigAsset()]
@@ -278,17 +277,27 @@ test('formation renders real 3D Gundam rigs for distant rivals across 2x-16x sni
   scene.traverse(obj => { if (obj.name === 'Distant pilots') proxyMesh = obj })
   assert.ok(proxyMesh)
 
-  // Unscoped 54°: distant rival beyond 75u stays a lightweight mobile proxy.
-  fleet.update(state, [], me, 1 / 60, 0.1, camera, false, false, { night: 0, cloud: 0 }, false)
-  assert.equal(proxyMesh.count, 1)
-  assert.equal(fleet.pilot(1), undefined)
+  // Verify silhouette geometry is baked from lod[3] (compact indexed BufferGeometry, never an octahedron).
+  const baked = buildSilhouetteGeometry(assets[0])
+  assert.equal(baked.index.count, assets[0].lod[3].index.count)
+  assert.equal(proxyMesh.geometry.index.count, assets[0].lod[3].index.count)
+  assert.ok(baked.getAttribute('position') && baked.getAttribute('normal') && baked.getAttribute('color'))
+  assert.ok(baked.boundingSphere && Number.isFinite(baked.boundingSphere.radius))
+  baked.dispose()
 
-  // Across all 2× / 4× / 8× / 16× sniper FOVs, distant rival MUST render as a real 3D Gundam rig.
+  // Unscoped 54°: distant rival at 383u (~1,914m) MUST still render as a real 3D skeletal Gundam (lod[3]).
+  fleet.update(state, [], me, 1 / 60, 0.1, camera, false, false, { night: 0, cloud: 0 }, false)
+  assert.equal(proxyMesh.count, 0, 'unscoped rival within pool budget must never downgrade to proxy')
+  const unscopedRig = fleet.pilot(1)
+  assert.ok(unscopedRig && unscopedRig.root.visible, 'unscoped distant rival rig must stay active and visible')
+  assert.equal(unscopedRig.mesh.geometry, assets[foe.role].lod[3], 'unscoped distant rival uses compact lod[3]')
+
+  // Across all 2× / 4× / 8× / 16× sniper FOVs, distant rival stays a real 3D Gundam and sharpens to lod[1] at 16×.
   for (const fov of [26, 13, 6.5, 3.2]) {
     camera.fov = fov
     camera.updateProjectionMatrix()
     fleet.update(state, [], me, 1 / 60, 0.2, camera, false, false, { night: 0, cloud: 0 }, false)
-    assert.equal(proxyMesh.count, 0, `fov=${fov}: scoped enemy must not downgrade to red diamond proxy`)
+    assert.equal(proxyMesh.count, 0, `fov=${fov}: scoped enemy must stay a real 3D Gundam`)
     const rig = fleet.pilot(1)
     assert.ok(rig && rig.root.visible, `fov=${fov}: scoped enemy rig must be active and visible`)
     if (fov === 3.2) {
@@ -296,13 +305,12 @@ test('formation renders real 3D Gundam rigs for distant rivals across 2x-16x sni
     }
   }
 
-  // With 30 visible pilots in 16× scope, mobile rig pool stays <= 10 and prioritizes crosshair center.
+  // With 30 visible pilots in 16× scope, mobile rig pool stays <= 10 and overflow batches baked Gundam silhouettes.
   for (let i = 2; i < 30; i++) {
     const p = join(state, i, 2, `Pilot ${i}`)
     const lateral = (i === 25) ? 0.2 : (i % 2 === 0 ? 1 : -1) * (1.2 + i * 0.25)
     Object.assign(p, { x: lateral, y: 20, z: -383, yaw: Math.PI, pitch: 0, hp: 450, invuln: 0 })
   }
-  // Place enemy 25 closest to crosshair center, further in world Z than enemy 1? Same Z, tiny offset.
   state.players[1].x = 0.05
   camera.fov = 3.2
   camera.updateProjectionMatrix()
@@ -312,7 +320,7 @@ test('formation renders real 3D Gundam rigs for distant rivals across 2x-16x sni
   assert.ok(skinnedCount <= 10, `mobile pool grew to ${skinnedCount} > 10`)
   assert.ok(fleet.pilot(1)?.root.visible, 'pilot nearest crosshair must keep a real 3D rig')
   assert.ok(fleet.pilot(25)?.root.visible, 'second-nearest pilot to crosshair must keep a real 3D rig')
-  assert.ok(proxyMesh.count >= 20, 'overflow pilots beyond 10 rig pool still batch into Distant pilots')
+  assert.equal(proxyMesh.count, 20, '20 overflow pilots beyond 10 rig pool batch into baked Gundam silhouettes')
 
   fleet.clear()
 })

@@ -178,15 +178,27 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.26 is the sole featured LATEST release and v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-22-mobile-sniper-3d-scope-hud')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.26')
+test('v1.27 is the sole featured LATEST release and v1.26/v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-22-zero-diamond-aaa-gundam-silhouettes')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.27')
   assert.equal(RELEASE_NOTES[0].category, 'combat')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV126 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV127 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV127, /3D/i)
+  assert.match(enV127, /diamond/i)
+  assert.match(enV127, /100-pilot|silhouette/i)
+  assert.equal(RELEASE_MEDIA['2026-12-22-zero-diamond-aaa-gundam-silhouettes'].length, 1)
+
+  const v126 = RELEASE_NOTES.find(r => r.id === '2026-12-22-mobile-sniper-3d-scope-hud')
+  assert.ok(v126)
+  assert.equal(v126.version, 'v1.26')
+  assert.equal(v126.featured, false)
+  assert.notEqual(v126.badge.en, 'LATEST')
+
+  const enV126 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-22-mobile-sniper-3d-scope-hud')).join(' ')
   assert.match(enV126, /3D/i)
   assert.match(enV126, /16×/)
   assert.match(enV126, /mobile/i)

@@ -7,6 +7,33 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-zero-diamond-aaa-gundam-silhouettes': Object.freeze([
+    {
+      id: 'v127-gundam-lod-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v127-gundam-lod-before.webp'),
+      after: M('v127-gundam-lod-after.webp'),
+      title: {
+        en: 'Before: Floating Diamond Placeholder → After: Real 3D Mobile Suits Everywhere',
+        'zh-HK': '對比：舊版遠距浮空菱形 → 新版全距離真 3D 高達機體',
+        'zh-TW': '對比：舊版遠距浮空菱形 → 新版全距離真 3D 高達機體',
+        'zh-CN': '对比：旧版远距浮空菱形 → 新版全距离真 3D 高达机体',
+        ja: '比較：ひし形プレースホルダー → 全距離で本物の3D機体',
+        ko: '비교: 부유 마름모 대용 모델 → 전 거리 실제 3D 건담 기체',
+        th: 'เทียบ: เพชรลอยระยะไกล → หุ่น 3D จริงทุกระยะ'
+      },
+      caption: {
+        en: 'Left: distant rivals dropped into glowing geometric diamonds past mid-range on mobile. Right: every visible pilot retains a real 3D mobile suit with authentic wing silhouettes and faction colors.',
+        'zh-HK': '左圖：舊版手機遠距敵機會硬切做浮空紅／青色菱形。右圖：全場敵我保持真正 3D 高達骨架同機翼剪影，百人混戰亦一樣零菱形。',
+        'zh-TW': '左圖：舊版手機遠距敵機會硬切為浮空紅／青色菱形。右圖：全場敵我保持真正 3D 高達骨架與機翼剪影，百人混戰同樣零菱形。',
+        'zh-CN': '左图：旧版手机远距敌机会硬切为浮空红／青色菱形。右图：全场敌我保持真正 3D 高达骨架与机翼剪影，百人混战同样零菱形。',
+        ja: '左：モバイルで遠距離機体がひし形へ切り替わっていました。右：通常・拡大時ともに実機3Dモデルと翼シルエットを維持します。',
+        ko: '좌: 모바일에서 원거리 기체가 마름모로 바뀌었습니다. 우: 모든 거리에서 실제 3D 모델과 날개 실루엣을 그대로 유지합니다.',
+        th: 'ซ้าย: มือถือเปลี่ยนศัตรูระยะไกลเป็นเพชรเรขาคณิต ขวา: ผู้เล่นทุกคนคงโมเดล 3D และเงาปีกจริงครบถ้วนทุกระยะ'
+      }
+    }
+  ]),
   '2026-12-22-mobile-sniper-3d-scope-hud': Object.freeze([
     {
       id: 'v126-mobile-sniper-compare',
