@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { registerHooks } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { buildSync } from 'esbuild'
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, DataTexture, DynamicDrawUsage,
   Group, InstancedMesh, InterleavedBuffer, InterleavedBufferAttribute,
-  Mesh, MeshBasicMaterial, RedFormat, Scene, UnsignedByteType
+  Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, RedFormat, Scene,
+  UnsignedByteType, Vector3, Float32BufferAttribute, Uint16BufferAttribute
 } from 'three'
 import { readOptions } from './options.mjs'
-import { MOBILE_RIVAL_MID_DIST, MOBILE_RIVAL_PROXY_DIST, selectSuitLod } from './formation.mjs'
+import {
+  BASE_OPTIC_FOV, MOBILE_RIVAL_MID_DIST, MOBILE_RIVAL_PROXY_DIST,
+  SCOPED_OPTIC_FOV_MAX, opticDistanceScale, selectSuitLod
+} from './formation.mjs'
+import { createMatch, join } from './sim.mjs'
 import {
   applyMobileSceneLod, releaseBufferCpuOnUpload, releaseDataTextureOnUpload,
   releaseStaticSceneCpuMemory
@@ -174,4 +182,137 @@ test('applyMobileSceneLod trims distant sub-pixel density on coarseMobile q<=1 a
   assert.equal(roads.visible, true)
   assert.equal(tower.visible, true)
   assert.equal(roofPlant.visible, true)
+})
+
+function makeRigAsset() {
+  const mkGeo = (triCount) => {
+    const vCount = 4
+    const geo = new BufferGeometry()
+    geo.setAttribute('position', new Float32BufferAttribute(new Float32Array(vCount * 3), 3))
+    geo.setAttribute('normal', new Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3))
+    geo.setAttribute('color', new Float32BufferAttribute(new Float32Array(vCount * 3).fill(0.5), 3))
+    geo.setAttribute('finish', new Float32BufferAttribute(new Float32Array(vCount * 3).fill(0.4), 3))
+    geo.setAttribute('cavity', new Float32BufferAttribute(new Float32Array(vCount).fill(1), 1))
+    geo.setAttribute('skinIndex', new Uint16BufferAttribute(new Uint16Array(vCount * 4), 4))
+    geo.setAttribute('skinWeight', new Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4))
+    const idx = new Uint16Array(triCount * 3)
+    for (let i = 0; i < triCount; i++) {
+      idx[i * 3] = 0
+      idx[i * 3 + 1] = 1
+      idx[i * 3 + 2] = 2
+    }
+    geo.setIndex(new BufferAttribute(idx, 1))
+    return geo
+  }
+  const restPose = [0, 1, 2].map(() => ({ p: new Vector3(0, 0, 0), q: new Quaternion(), s: new Vector3(1, 1, 1) }))
+  return {
+    links: [['root', -1], ['Set.R', 0], ['Set.L', 0]],
+    poses: { bind: restPose, rest: restPose, aim: restPose, fly: restPose },
+    motion: {},
+    lod: [mkGeo(12), mkGeo(8), mkGeo(4), mkGeo(2)],
+    top: 3.22,
+    bottom: 0,
+    hasFinish: false,
+  }
+}
+
+async function loadBundledFormation() {
+  const entry = import.meta.resolve('./formation.mjs')
+  const hook = registerHooks({
+    load(url, context, next) {
+      if (url !== entry) return next(url, context)
+      const result = buildSync({
+        entryPoints: [fileURLToPath(entry)],
+        bundle: true,
+        format: 'esm',
+        write: false,
+        external: ['three'],
+        target: 'es2022',
+      })
+      return { shortCircuit: true, format: 'module', source: result.outputFiles[0].text }
+    },
+  })
+  return import(entry).finally(() => hook.deregister())
+}
+
+test('opticDistanceScale and selectSuitLod upgrade distant rivals under sniper optics', () => {
+  assert.equal(BASE_OPTIC_FOV, 54)
+  assert.equal(SCOPED_OPTIC_FOV_MAX, 30)
+  assert.equal(opticDistanceScale(54), 1)
+  assert.equal(opticDistanceScale(70), 1)
+  assert.equal(opticDistanceScale(0), 1)
+  assert.equal(opticDistanceScale(NaN), 1)
+  assert.ok(opticDistanceScale(26) < 0.5 && opticDistanceScale(26) > 0.4)
+  assert.ok(opticDistanceScale(13) < opticDistanceScale(26))
+  assert.ok(opticDistanceScale(6.5) < opticDistanceScale(13))
+  assert.ok(opticDistanceScale(3.2) < 0.06 && opticDistanceScale(3.2) > 0.04)
+  assert.equal(opticDistanceScale(0.1), 0.04)
+
+  // 383u (~1,914m): lod[3] at 54° -> lod[1] at 3.2° (16×) on mobile, lod[2] on desktop q=2
+  assert.equal(selectSuitLod({ hero: false, quality: 1, distance: 383, fov: 54, coarseMobile: true }), 3)
+  assert.equal(selectSuitLod({ hero: false, quality: 1, distance: 383, fov: 3.2, coarseMobile: true }), 1)
+  assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 383, fov: 54, coarseMobile: false }), 3)
+  assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 383, fov: 3.2, coarseMobile: false }), 2)
+})
+
+test('formation renders real 3D Gundam rigs for distant rivals across 2x-16x sniper scope on mobile', async () => {
+  const { formation } = await loadBundledFormation()
+  const scene = new Scene()
+  const assets = [makeRigAsset(), makeRigAsset(), makeRigAsset()]
+  const fleet = formation(scene, assets, { coarseMobile: true })
+  fleet.setQuality(1)
+  fleet.prepare()
+
+  const state = createMatch('pvp', 0.25, 32)
+  const me = join(state, 0, 0, 'Hero')
+  Object.assign(me, { x: 0, y: 20, z: 0, yaw: 0, pitch: 0, hp: 450, invuln: 0 })
+  const foe = join(state, 1, 1, 'DistantFoe')
+  Object.assign(foe, { x: 0, y: 20, z: -383, yaw: Math.PI, pitch: 0, hp: 450, invuln: 0 })
+
+  const camera = new PerspectiveCamera(54, 844 / 390, 0.14, 3500)
+  camera.position.set(0, 22, 6)
+  camera.lookAt(0, 22, -383)
+  camera.updateMatrixWorld()
+
+  let proxyMesh = null
+  scene.traverse(obj => { if (obj.name === 'Distant pilots') proxyMesh = obj })
+  assert.ok(proxyMesh)
+
+  // Unscoped 54°: distant rival beyond 75u stays a lightweight mobile proxy.
+  fleet.update(state, [], me, 1 / 60, 0.1, camera, false, false, { night: 0, cloud: 0 }, false)
+  assert.equal(proxyMesh.count, 1)
+  assert.equal(fleet.pilot(1), undefined)
+
+  // Across all 2× / 4× / 8× / 16× sniper FOVs, distant rival MUST render as a real 3D Gundam rig.
+  for (const fov of [26, 13, 6.5, 3.2]) {
+    camera.fov = fov
+    camera.updateProjectionMatrix()
+    fleet.update(state, [], me, 1 / 60, 0.2, camera, false, false, { night: 0, cloud: 0 }, false)
+    assert.equal(proxyMesh.count, 0, `fov=${fov}: scoped enemy must not downgrade to red diamond proxy`)
+    const rig = fleet.pilot(1)
+    assert.ok(rig && rig.root.visible, `fov=${fov}: scoped enemy rig must be active and visible`)
+    if (fov === 3.2) {
+      assert.equal(rig.mesh.geometry, assets[foe.role].lod[1], '16× scoped mobile enemy should upgrade to lod[1]')
+    }
+  }
+
+  // With 30 visible pilots in 16× scope, mobile rig pool stays <= 10 and prioritizes crosshair center.
+  for (let i = 2; i < 30; i++) {
+    const p = join(state, i, 2, `Pilot ${i}`)
+    const lateral = (i === 25) ? 0.2 : (i % 2 === 0 ? 1 : -1) * (1.2 + i * 0.25)
+    Object.assign(p, { x: lateral, y: 20, z: -383, yaw: Math.PI, pitch: 0, hp: 450, invuln: 0 })
+  }
+  // Place enemy 25 closest to crosshair center, further in world Z than enemy 1? Same Z, tiny offset.
+  state.players[1].x = 0.05
+  camera.fov = 3.2
+  camera.updateProjectionMatrix()
+  fleet.update(state, [], me, 1 / 60, 0.3, camera, false, false, { night: 0, cloud: 0 }, false)
+  let skinnedCount = 0
+  scene.traverse(obj => { if (obj.isSkinnedMesh) skinnedCount++ })
+  assert.ok(skinnedCount <= 10, `mobile pool grew to ${skinnedCount} > 10`)
+  assert.ok(fleet.pilot(1)?.root.visible, 'pilot nearest crosshair must keep a real 3D rig')
+  assert.ok(fleet.pilot(25)?.root.visible, 'second-nearest pilot to crosshair must keep a real 3D rig')
+  assert.ok(proxyMesh.count >= 20, 'overflow pilots beyond 10 rig pool still batch into Distant pilots')
+
+  fleet.clear()
 })

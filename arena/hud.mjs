@@ -311,7 +311,11 @@ export function hud(canvas,mapZoom=createMapZoom()){
     sights.draw(g,state,me,camera,events,dt,t,code,opts)
     const overheadEmotes=collectOverheadEmotes(state.players,camera,w,h,performance.now(),{meId:me.id,zh:code})
     if(overheadEmotes.length)drawOverheadEmotes(g,overheadEmotes,w,h,t,code)
-    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,code,opts.reduced,touch)
+    if(!touch)layout=null
+    else if(!layout||layout.cockpit!==opts.cockpit||(!layout.keys&&me.hp)){
+      layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
+    }
+    if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,code,opts.reduced,touch,layout)
     else if(me.hp>0&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
       const since = t - sniperEquipAt
       if (since >= 0 && since < 6.5) {
@@ -324,10 +328,6 @@ export function hud(canvas,mapZoom=createMapZoom()){
     if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, code)
     g.save()
     g.textBaseline='middle'
-    if(!touch)layout=null
-    else if(!layout||layout.cockpit!==opts.cockpit||(!layout.keys&&me.hp)){
-      layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
-    }
     const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight)
     if (!track.active || w > 610) map.draw(g, state, me, rX, rY, radius, me.yaw, code, stop, {now:t,mapZoom,reduced:!!opts.reduced})
     let miniRosterBox = null
@@ -432,7 +432,9 @@ export function hud(canvas,mapZoom=createMapZoom()){
       else reserve(x, y, 150, netH)
     }
     let showStandaloneAutoHeal=false
-    if(stacked){
+    if(scoped&&touch){
+      showStandaloneAutoHeal=false
+    }else if(stacked){
       // The sight and the pilot overlap the thumb controls on short phones.
       // Stack readings under the network meter, clear of the model.
       fit(g,Math.max(x,tools.right+8)+146,compactY,1,()=>compact(g,me,code,cruising,opts,true))

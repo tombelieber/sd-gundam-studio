@@ -9,18 +9,27 @@ import { uploadRange } from './zero-copy.mjs'
 const {damp,clamp,smoothstep}=T.MathUtils
 const turn=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f
 const RIG_BUDGET=[12,18,24]
+export const BASE_OPTIC_FOV=54
+export const SCOPED_OPTIC_FOV_MAX=30
+const BASE_HALF_FOV_TAN=Math.tan((BASE_OPTIC_FOV*Math.PI)/360)
 export const MOBILE_RIVAL_MID_DIST=22
 export const MOBILE_RIVAL_PROXY_DIST=75
 const PROXY_CAP=100
 
-export function selectSuitLod({menu=false,hero=false,quality=2,distance=0,coarseMobile=false}={}){
+export function opticDistanceScale(fov=BASE_OPTIC_FOV){
+  if(!Number.isFinite(fov)||fov<=0||fov>=BASE_OPTIC_FOV)return 1
+  return clamp(Math.tan((fov*Math.PI)/360)/BASE_HALF_FOV_TAN,0.04,1)
+}
+
+export function selectSuitLod({menu=false,hero=false,quality=2,distance=0,fov=BASE_OPTIC_FOV,coarseMobile=false}={}){
   if(menu)return coarseMobile?1:0
   if(hero)return (quality===0||coarseMobile)?1:0
+  const effectiveDist=distance*opticDistanceScale(fov)
   if(coarseMobile){
-    if(distance<=MOBILE_RIVAL_MID_DIST)return quality===0?2:1
-    return distance<=42?2:3
+    if(effectiveDist<=MOBILE_RIVAL_MID_DIST)return quality===0?2:1
+    return effectiveDist<=42?2:3
   }
-  return distance<(quality===2?16:8)?1:distance<(quality===2?58:42)?2:3
+  return effectiveDist<(quality===2?16:8)?1:effectiveDist<(quality===2?58:42)?2:3
 }
 
 function distantProxies(scene){
@@ -100,7 +109,7 @@ function pilot(asset,enemy,coarseMobile=false){
       root.rotateX(.019*Math.sin(t*1.48))
     }
   }
-  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false){
+  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false,fov=BASE_OPTIC_FOV){
     if(!p.hp){root.visible=false;initialized=false;return}
     for(const e of events)gestures.event(e,p,state.players,reduced)
     // Keep the view pilot's sockets alive behind the first-person camera.
@@ -122,7 +131,7 @@ function pilot(asset,enemy,coarseMobile=false){
     mat.userData.edgeLight.value.set(moon+.39*weather.cloud,
       smoothstep(weather.night,.46,.68),(.2+.17*moon)*low*(1+.12*sway))
     mesh.userData.isHero=hero
-    const index=selectSuitLod({menu,hero,quality,distance,coarseMobile})
+    const index=selectSuitLod({menu,hero,quality,distance,fov,coarseMobile})
     mesh.geometry=asset.lod[index]
     mesh.castShadow=quality===2?index<=2&&distance<48:index<=1&&distance<38
     const {hit,pulse,glow}=moving
@@ -156,7 +165,7 @@ export function formation(scene,assets,options=null){
   const bySeat=new Map()
   const proxies=distantProxies(scene)
   let quality=2
-  const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5)
+  const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5),ndc=new T.Vector3()
   const candidates=[]
   const chosen=new Set()
 
@@ -207,6 +216,9 @@ export function formation(scene,assets,options=null){
     proxies.begin()
     const players=state.players
     const budget=coarseMobile?Math.min(10,RIG_BUDGET[quality]??18):(RIG_BUDGET[quality]??18)
+    const fov=Number.isFinite(camera?.fov)&&camera.fov>0?camera.fov:BASE_OPTIC_FOV
+    const fovScale=opticDistanceScale(fov)
+    const scopedOptic=!menu&&fov<=SCOPED_OPTIC_FOV_MAX
     candidates.length=0
     for(let i=0;i<players.length;i++){
       const p=players[i]
@@ -217,14 +229,15 @@ export function formation(scene,assets,options=null){
       }
       ball.center.set(p.x,p.y+1.6,p.z)
       const distance=ball.center.distanceTo(camera.position)
+      const effectiveDist=distance*fovScale
       const hero=me.id===p.id
       const visible=menu||hero||view.intersectsSphere(ball)
       if(!visible&&!hero){
         const existing=bySeat.get(i)
-        if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false)
+        if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov)
         continue
       }
-      if(coarseMobile&&!menu&&!hero&&distance>MOBILE_RIVAL_PROXY_DIST){
+      if(coarseMobile&&!menu&&!hero&&!scopedOptic&&effectiveDist>MOBILE_RIVAL_PROXY_DIST){
         const existing=bySeat.get(i)
         if(existing)releaseRig(existing)
         proxies.push(p,p.team!==me.team)
@@ -233,7 +246,15 @@ export function formation(scene,assets,options=null){
       const locked=p.id===me.target
       // Hysteresis keeps rigs from popping between full mesh and proxy at the boundary.
       const held=bySeat.has(p.id)?-8:0
-      const rank=hero?-1e9:locked?-1e6:distance+held
+      let rank
+      if(hero)rank=-1e9
+      else if(locked)rank=-1e6
+      else if(scopedOptic){
+        ndc.copy(ball.center).project(camera)
+        rank=Math.hypot(ndc.x,ndc.y)*250+effectiveDist+held
+      }else{
+        rank=distance+held
+      }
       candidates.push({p,distance,hero,visible,rank})
     }
     if(candidates.length>budget){
@@ -258,7 +279,7 @@ export function formation(scene,assets,options=null){
         proxies.push(p,enemy)
         continue
       }
-      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile)
+      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov)
     }
     proxies.end()
   }

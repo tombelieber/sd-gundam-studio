@@ -165,8 +165,9 @@ const roomMeta=()=>{
     country:session.link.country?.()||''
   }
 }
+let lastScopedInvite=false
 const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,getSafeInsets:readSafeInsets,onToast:toast,t,analytics})
-const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open&&!roomChat?.isOpen?.()&&!scoreInteractive})
+const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open&&!roomChat?.isOpen?.()&&!scoreInteractive&&!(game?.scope?.open>0.35)})
 function chatTeamTone(pilotId,team){
   if(!session?.state)return 'neutral'
   const me=pilot()
@@ -569,6 +570,7 @@ function disconnect(){
   standings?.hide()
   finalTable?.hide()
   instruments.clear()
+  lastScopedInvite=false
   inviteHud.hide()
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
@@ -809,6 +811,7 @@ function pause(chart=false){
   session.pausedWeapon=controls.weapon
   session.link?.send({yaw:pilot().yaw,pitch:pilot().pitch,weapon:controls.weapon,stow:pilot().stow})
   controls.deactivate()
+  lastScopedInvite=false
   inviteHud.hide()
   if(chart===true&&session.state.flight&&session.state.airspace)ui.chart()
   else ui.pause()
@@ -1537,9 +1540,14 @@ function battle(dt,rawFrameMs=dt*1000){
   profiler.markPhase(0)
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   controls.aimScale=game.scope?.sensitivityScale??1
+  const scopedHud=Boolean(game.scope?.open>0.35)
+  if(scopedHud!==lastScopedInvite){
+    lastScopedInvite=scopedHud
+    syncInviteHud()
+  }
   controls.setViewState?.({
     cockpit:game.cockpit,
-    scoped:Boolean(game.scope?.open>0.35),
+    scoped:scopedHud,
     zoomIndex:game.scope?.zoomIndex??0
   })
   controls.setCombatState?.({

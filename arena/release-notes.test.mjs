@@ -178,15 +178,27 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.25 is the sole featured LATEST release and v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-22-dragoon-beams-mobile-ergonomics')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.25')
+test('v1.26 is the sole featured LATEST release and v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-22-mobile-sniper-3d-scope-hud')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.26')
   assert.equal(RELEASE_NOTES[0].category, 'combat')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
 
-  const enV125 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const enV126 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV126, /3D/i)
+  assert.match(enV126, /16×/)
+  assert.match(enV126, /mobile/i)
+  assert.equal(RELEASE_MEDIA['2026-12-22-mobile-sniper-3d-scope-hud'].length, 1)
+
+  const v125 = RELEASE_NOTES.find(r => r.id === '2026-12-22-dragoon-beams-mobile-ergonomics')
+  assert.ok(v125)
+  assert.equal(v125.version, 'v1.25')
+  assert.equal(v125.featured, false)
+  assert.notEqual(v125.badge.en, 'LATEST')
+
+  const enV125 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-22-dragoon-beams-mobile-ergonomics')).join(' ')
   assert.match(enV125, /remote pod|beam/i)
   assert.match(enV125, /free-aim/i)
   assert.match(enV125, /mobile|thumb/i)
