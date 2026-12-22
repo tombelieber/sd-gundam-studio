@@ -114,8 +114,9 @@ export function detectDeviceKind(win = globalThis) {
 
 function cleanTag(event, arg) {
   if (!event || event === 'none') return ''
-  const raw = arg ? event + '#' + arg : event
-  return TAG_RE.test(raw) ? raw : event.slice(0, 28)
+  const norm = String(event).toLowerCase().replace(/_/g, '-').replace(/[^a-z0-9#-]/g, '').slice(0, 28)
+  const raw = arg ? norm + '#' + arg : norm
+  return TAG_RE.test(raw) ? raw : norm
 }
 
 export function createTelemetryClient(profiler, {
@@ -138,7 +139,10 @@ export function createTelemetryClient(profiler, {
   let sentCount = 0
   let lastSentAt = null
   let lastKind = null
+  let bootStartSent = false
   let bootReadySent = false
+  let bootStallSent = false
+  let bootErrorSent = false
   let crashSent = false
   let crashTimer = null
   let activeSec = 0
@@ -192,6 +196,50 @@ export function createTelemetryClient(profiler, {
     } catch {
       return Promise.resolve(false)
     }
+  }
+
+  function reportBootEvent(kind, { stage = '', cause = null, verdict = null, bootMs = null } = {}) {
+    if (kind === 'boot-start') {
+      if (bootStartSent || bootReadySent) return Promise.resolve(false)
+      bootStartSent = true
+    } else if (kind === 'boot-stall') {
+      if (bootReadySent || bootStallSent) return Promise.resolve(false)
+      bootStallSent = true
+    } else if (kind === 'boot-error') {
+      if (bootErrorSent) return Promise.resolve(false)
+      bootErrorSent = true
+    } else {
+      return Promise.resolve(false)
+    }
+    const resolvedCause = cause || kind
+    const resolvedVerdict = verdict || (kind === 'boot-start' ? 'smooth' : (kind === 'boot-stall' ? 'degraded' : 'critical'))
+    const payload = withExtra({
+      kind,
+      revision,
+      mode: 'hangar',
+      quality: 1,
+      device,
+      frames: 0,
+      fps: 0,
+      p50: 0,
+      p95: 0,
+      p99: 0,
+      maxMs: 0,
+      hitches33: 0,
+      hitches50: 0,
+      freezes120: 0,
+      freezes250: 0,
+      verdict: resolvedVerdict,
+      cause: resolvedCause,
+      tag: cleanTag(stage),
+      programs: 0,
+      textures: 0,
+      heapMb: -1
+    })
+    if (Number.isFinite(bootMs) && bootMs >= 0) {
+      payload.bootMs = Math.max(0, Math.min(120_000, Math.round(bootMs)))
+    }
+    return post(payload)
   }
 
   function reportBootReady() {
@@ -376,5 +424,5 @@ export function createTelemetryClient(profiler, {
     }
   }
 
-  return { reportBootReady, scheduleCrashUpload, tick, flush, status, dispose }
+  return { reportBootEvent, reportBootReady, scheduleCrashUpload, tick, flush, status, dispose }
 }

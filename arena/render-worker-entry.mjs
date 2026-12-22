@@ -398,6 +398,8 @@ function startWorkerRuntime(scope) {
 
   async function handleInit(msg) {
     try {
+      post({ type: MSG.STAGE, stage: 'worker-alive' })
+      post({ type: MSG.PROGRESS, p: 0.24 })
       canvas = msg.canvas
       shims = installWorkerShims(globalThis, {
         width: msg.width,
@@ -424,6 +426,7 @@ function startWorkerRuntime(scope) {
         ? loadLocale(initLang).then(() => loadedLocales.add(initLang)).catch(() => {})
         : Promise.resolve()
       await Promise.all([cityPromise, localePromise])
+      post({ type: MSG.PROGRESS, p: 0.28 })
 
       // Import airspace and hud AFTER city slab hydration because map modules read CITY_DATA at eval time.
       const wantGpuHud = msg.useGpuHud === true

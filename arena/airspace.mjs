@@ -68,7 +68,9 @@ function fallbackPavementTexture(){
 }
 
 async function loadTextureWithAbort(url,signal,loader){
+  const hasDomImage=typeof globalThis.Image==='function'
   if(typeof fetch!=='function'||typeof createImageBitmap!=='function'){
+    if(!hasDomImage)throw new Error('Image decode unavailable in worker')
     return loader.loadAsync(url)
   }
   const res=await fetch(url,{mode:'same-origin',priority:'high',...(signal?{signal}:{})})
@@ -76,17 +78,27 @@ async function loadTextureWithAbort(url,signal,loader){
   const blob=await res.blob()
   try{
     const bitmap=await createImageBitmap(blob,{imageOrientation:'flipY',colorSpaceConversion:'none',premultiplyAlpha:'none'})
-    if(!bitmap||bitmap.width===0||bitmap.height===0||bitmap.closed){
-      bitmap?.close?.()
-      return loader.loadAsync(url)
+    if(bitmap&&bitmap.width>0&&bitmap.height>0&&!bitmap.closed){
+      const tex=new T.Texture(bitmap)
+      tex.flipY=false
+      tex.needsUpdate=true
+      return tex
     }
-    const tex=new T.Texture(bitmap)
-    tex.flipY=false
-    tex.needsUpdate=true
-    return tex
-  }catch{
-    return loader.loadAsync(url)
-  }
+    bitmap?.close?.()
+  }catch{}
+  // iOS Safari WebKit can reject createImageBitmap options; retry plain createImageBitmap before DOM fallback.
+  try{
+    const bitmap=await createImageBitmap(blob)
+    if(bitmap&&bitmap.width>0&&bitmap.height>0&&!bitmap.closed){
+      const tex=new T.Texture(bitmap)
+      tex.flipY=true
+      tex.needsUpdate=true
+      return tex
+    }
+    bitmap?.close?.()
+  }catch{}
+  if(!hasDomImage)throw new Error('createImageBitmap failed in worker')
+  return loader.loadAsync(url)
 }
 
 export async function airspace(canvas,paths,progress,profiler=null,onStage=null,options=null){

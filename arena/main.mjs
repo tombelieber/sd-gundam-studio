@@ -162,7 +162,7 @@ profiler.installObservers()
 function buildTelemetryExtra(){
   const rep=profiler.report()
   const eng=game?.engineInfo
-  const backendRaw=eng?.backend||game?.backend||'unknown'
+  const backendRaw=eng?.backend||game?.backend||autoFitProfile?.engine||'unknown'
   const backend=backendRaw==='webgpu'||backendRaw==='webgl2'?backendRaw:'unknown'
   const os=clientEnv?.os||'unknown'
   const browser=clientEnv?.browser||'unknown'
@@ -175,7 +175,7 @@ function buildTelemetryExtra(){
   return {
     variant:detectVariant(),
     backend,
-    worker:eng?.offscreenWorker?1:0,
+    worker:(eng?eng.offscreenWorker:autoFitProfile?.useWorker)?1:0,
     gpuHud:(gpuHudActive||Boolean(eng?.gpuHud))&&!gpuHudDisabledByWatchdog?1:0,
     wasmSimd:eng?.wasmSimd?1:0,
     ktx2:Math.max(0,Math.min(500,Math.round(Number(eng?.ktx2Count||0)))),
@@ -1571,6 +1571,7 @@ addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
   bootGate.onVisibilityChange(document.hidden)
   if(document.hidden){
+    if(!bootReadyMs)telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs})
     if(active()&&!session.paused)telemetry.flush('session-end')
     if(active())profiler.endSession(true,'hidden')
     profiler.flushCheckpoint?.()
@@ -1585,6 +1586,7 @@ document.addEventListener('visibilitychange',()=>{
   last=0
 })
 addEventListener('pagehide',()=>{
+  if(!bootReadyMs)telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs})
   profiler.flushCheckpoint?.()
   if(active()){
     telemetry.flush('session-end')
@@ -1837,6 +1839,8 @@ function battle(dt,rawFrameMs=dt*1000){
 const bootGate=createBootErrorGate()
 const CTX_RELOAD_KEY='sdGundamCtxReloadAt'
 let bootStage='boot'
+let bootStallTimer=null
+const clearBootStallTimer=()=>{if(bootStallTimer!==null){clearTimeout(bootStallTimer);bootStallTimer=null}}
 let contextLost=false,contextLossBlocked=false,loopRunning=false,restoreTimer=null,resumeGraceTimer=null,loadFadeTimer=null,offlineReloadBound=false,menuReady=false
 const currentBootStage=()=>!game?bootStage:(session?.link?'online':session?'flight':'hangar')
 function canAutoReloadContext(){
@@ -2046,6 +2050,15 @@ async function init(){
   }
   clientEnv=detectClientEnvironment({coarseMobile,hasWebGPU,hasOffscreenCanvas,adapterInfo})
   autoFitProfile=selectClientProfile(clientEnv,{search:location.search,savedFallback,measuredHz})
+  telemetry.reportBootEvent?.('boot-start',{stage:bootStage,bootMs:performance.now()-bootStartMs})
+  clearBootStallTimer()
+  bootStallTimer=setTimeout(()=>{
+    bootStallTimer=null
+    if(!bootReadyMs){
+      telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs})
+    }
+  },12000)
+  if(bar&&bar.value<22)bar.value=22
   hzPromise.then(hz=>{
     measuredHz=hz||60
     if(!autoFitProfile)return
@@ -2055,7 +2068,7 @@ async function init(){
     if(game&&opts.fpsCap==='auto'&&!runtimeFallbackReason)game.setMaxTargetHz?.(autoFitProfile.targetHz)
   }).catch(()=>{})
   const effLowGpu=lowGpu||clientEnv.lowGpu
-  const workerEligible=autoFitProfile.useWorker&&await canUseRenderWorker(view,{lowGpu:effLowGpu,coarseMobile,useWorker:autoFitProfile.useWorker,search:location.search,paths})
+  const workerEligible=autoFitProfile.useWorker&&await canUseRenderWorker(view,{lowGpu:effLowGpu,coarseMobile,useWorker:autoFitProfile.useWorker,search:location.search,paths,skipAdapterProbe:hasWebGPU})
   const progressFn=p=>{if(bar)bar.value=p*100}
   const stageFn=stage=>{bootStage=stage}
   const engineOpts={
@@ -2078,11 +2091,17 @@ async function init(){
     }catch(workerErr){
       console.warn('Render worker unavailable, falling back to main thread',workerErr)
       recordRuntimeError(workerErr)
-      runtimeFallbackReason='worker-boot-failed'
-      autoFitProfile={...autoFitProfile,useWorker:false,fallbackReason:runtimeFallbackReason}
+      const isIosDevice=clientEnv.os==='ios'||clientEnv.os==='ipados'
+      const workerTimedOut=workerErr?.code==='WORKER_TIMEOUT'||/timed out/i.test(String(workerErr?.message||''))
+      runtimeFallbackReason=workerTimedOut?'worker-boot-timeout':'worker-boot-failed'
+      const fallbackEngine=isIosDevice?'webgl2':autoFitProfile.engine
+      autoFitProfile={...autoFitProfile,engine:fallbackEngine,useWorker:false,useGpuHud:false,ios120:false,allowAdaptiveIos120:false,fallbackReason:runtimeFallbackReason}
+      if(isIosDevice){
+        writeSavedFallback(globalThis.sessionStorage,{engine:'webgl2',reason:runtimeFallbackReason,rev,ua})
+      }
       if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
       const airspace=await loadMainThreadAirspace()
-      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,autoFit:autoFitProfile})
+      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,enginePreference:fallbackEngine,useGpuHud:false,autoFit:autoFitProfile})
     }
   }else{
     const airspace=await loadMainThreadAirspace()
@@ -2163,6 +2182,7 @@ async function init(){
   loopRunning=true
   frame(performance.now())
   bootReadyMs=Math.round(performance.now()-bootStartMs)
+  clearBootStallTimer()
   telemetry.reportBootReady?.()
   bootStage='hangar'
   if(bar)bar.value=100
@@ -2213,6 +2233,9 @@ async function init(){
   }
 }
 init().catch(error=>{
+  clearBootStallTimer()
+  recordRuntimeError(error)
+  telemetry.reportBootEvent?.('boot-error',{stage:bootStage,bootMs:performance.now()-bootStartMs})
   console.error(error)
   const blocked=isContextLossBlocked(error)
   if(blocked)contextLossBlocked=true

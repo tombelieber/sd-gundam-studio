@@ -197,7 +197,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
     if (adapter) {
       let renderer = null
       try {
-        const runtime = opts.tslRuntime || await ensureTslRuntime()
+        const runtime = opts.tslRuntime || await withTimeout(ensureTslRuntime(), Number.isFinite(opts.tslTimeoutMs) ? opts.tslTimeoutMs : 10000, 'WebGPU TSL runtime load timeout')
         state.cachedRuntime = runtime
         const { WebGPU, TSL, bloom } = runtime
         if (WebGPU?.Node && typeof opts.search === 'string' && opts.search.includes('tsldebug=1')) {

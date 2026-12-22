@@ -3,7 +3,7 @@ import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
 import { callDoWithRetry, DO_RETRY_DELAYS_MS } from './do-retry.mjs'
 
-const KINDS = new Set(['boot-ready', 'heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
+const KINDS = new Set(['boot-start', 'boot-ready', 'boot-stall', 'boot-error', 'heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
 const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
 const DEVICES = new Set(['mobile', 'tablet', 'desktop', 'unknown'])
 const VARIANTS = new Set(['preview', 'prod', 'local'])
@@ -13,7 +13,7 @@ const BROWSER_LIST = new Set(['safari', 'chrome', 'edge', 'firefox', 'inapp', 'u
 const CAUSES = new Set([
   'smooth', 'shader-compile', 'texture-upload', 'planar-mirror', 'gpu-driver-stall',
   'world-cpu', 'render-draw', 'hud-audio', 'browser-longtask', 'driver-frame-drop',
-  'crash-reload', 'contextlost', 'unknown', 'none'
+  'crash-reload', 'contextlost', 'boot-start', 'boot-stall', 'boot-error', 'unknown', 'none'
 ])
 const VERDICTS = new Set([...CAUSES, 'healthy', 'degraded', 'critical'])
 const TAG_RE = /^[a-z0-9#-]{0,28}$/

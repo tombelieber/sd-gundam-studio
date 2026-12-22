@@ -61,9 +61,17 @@ function buildPreviewStats(items) {
   const p95Vals=[]
   let freezes120=0
   let errCount=0
+  let bootStarts=0
+  let bootReadies=0
+  let bootStalls=0
+  let bootErrors=0
   const fallbacks={}
   for(const it of items){
-    if(it.kind!=='boot-ready'&&(it.frames>0||it.fps>0)){
+    if(it.kind==='boot-start')bootStarts++
+    else if(it.kind==='boot-ready')bootReadies++
+    else if(it.kind==='boot-stall')bootStalls++
+    else if(it.kind==='boot-error')bootErrors++
+    if(!String(it.kind||'').startsWith('boot-')&&(it.frames>0||it.fps>0)){
       fpsVals.push(it.fps)
       p95Vals.push(it.p95)
     }
@@ -74,6 +82,10 @@ function buildPreviewStats(items) {
   p95Vals.sort((a,b)=>a-b)
   return {
     count:items.length,
+    bootStarts,
+    bootReadies,
+    bootStalls,
+    bootErrors,
     medianFps:median(fpsVals),
     p95FrameMs:percentile(p95Vals,0.95),
     freezes120,

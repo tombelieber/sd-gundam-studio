@@ -556,3 +556,55 @@ test('analytics-server tags preview events with environment preview and analytic
   spoofClient.flush()
   assert.equal(sent.length, 1)
 })
+
+test('boot-start, boot-stall, and boot-error validate, persist, and aggregate cleanly without skewing medianFps', async t => {
+  const { env } = makeEnv(t, {
+    PREVIEW_ORIGIN: PREVIEW,
+    PREVIEW_TELEMETRY_TOKEN: TOKEN
+  })
+  const posts = []
+  const client = createTelemetryClient({ report: () => ({ mode: 'hangar', quality: 1, frames: 0, fpsAvg: 0, total: { p50: 0, p95: 0, p99: 0 }, maxMs: 0, hitches33: 0, hitches50: 0, freezes120: 0, freezes250: 0, gpu: { programs: 0, textures: 0 }, heapMb: -1 }) }, {
+    host: { location: { hostname: 'sd-gundam-studio-preview.vickyai-tech.workers.dev' }, innerWidth: 393, innerHeight: 852, matchMedia: () => ({ matches: true }) },
+    doc: { querySelector: () => ({ content: 'rev-boot-1' }) },
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(init.body)
+      posts.push(body)
+      const res = await worker.fetch(new Request(PREVIEW + '/telemetry/report', {
+        method: 'POST',
+        headers: { Origin: PREVIEW, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.88' },
+        body: init.body
+      }), env)
+      assert.equal(res.status, 202)
+      return { ok: true }
+    },
+    getExtra: () => ({
+      variant: 'preview',
+      backend: 'webgpu',
+      worker: 1,
+      os: 'ios',
+      browser: 'safari',
+      profile: 'ios-safari-webgpu-adaptive',
+      fallback: 'worker-boot-timeout',
+      errCount: 1,
+      lastErr: 'Render worker boot timed out'
+    })
+  })
+
+  await client.reportBootEvent('boot-start', { stage: 'renderer', bootMs: 42 })
+  await client.reportBootEvent('boot-start', { stage: 'renderer', bootMs: 99 }) // deduped
+  await client.reportBootEvent('boot-stall', { stage: 'assets', bootMs: 12010 })
+  await client.reportBootEvent('boot-error', { stage: 'first_frame', bootMs: 15500 })
+  assert.deepEqual(posts.map(p => p.kind), ['boot-start', 'boot-stall', 'boot-error'])
+  assert.equal(posts[2].tag, 'first-frame')
+
+  const sumRes = await worker.fetch(new Request(PREVIEW + '/telemetry/preview-summary?limit=10', {
+    headers: { Authorization: `Bearer ${TOKEN}` }
+  }), env)
+  assert.equal(sumRes.status, 200)
+  const data = await sumRes.json()
+  assert.equal(data.summary.overall.bootStarts, 1)
+  assert.equal(data.summary.overall.bootStalls, 1)
+  assert.equal(data.summary.overall.bootErrors, 1)
+  assert.equal(data.summary.overall.medianFps, null, 'boot-* events with 0 fps must not skew medianFps')
+  assert.equal(data.summary.byOs.ios.bootStalls, 1)
+})

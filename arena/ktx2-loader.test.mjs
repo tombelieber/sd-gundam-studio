@@ -415,3 +415,51 @@ test('all 6 combat UI stylesheets disable backdrop-filter during active gameplay
     }
   }
 })
+
+test('createKtx2Manager trips circuit breaker on transcode timeout/EvalError and falls back to WebP immediately', async () => {
+  const ktx2Buf = makeFakeKtx2Buffer({ width: 512, height: 512, levels: 1 })
+  let parseCalls = 0
+  let disposeCalls = 0
+  const mgr = createKtx2Manager({
+    renderer: {
+      backend: {
+        isWebGPUBackend: true,
+        device: { features: new Set(['texture-compression-astc']) }
+      }
+    },
+    transcoderPath: '/sortie/',
+    transcodeTimeoutMs: 40,
+    runtimeCheck: () => true,
+    fetchImpl: async () => ({ ok: true, arrayBuffer: async () => ktx2Buf.slice(0) }),
+    loaderFactory: () => ({
+      setTranscoderPath() {},
+      setWorkerLimit() {},
+      detectSupport() {},
+      // Simulate KTX2Loader Blob Worker hitting CSP EvalError and never settling parse().
+      parse() { parseCalls++ },
+      dispose() { disposeCalls++ }
+    })
+  })
+
+  const webpMarker = { isTexture: true, name: 'webp-fallback' }
+  const first = await loadTextureWithKtx2Fallback({
+    ktx2Url: '/sortie/sky.ktx2',
+    webpUrl: '/sortie/sky.webp',
+    ktx2Manager: mgr,
+    loadWebp: async () => webpMarker
+  })
+  assert.equal(first, webpMarker, 'timed-out KTX2 must fall back to WebP on first attempt')
+  assert.equal(parseCalls, 1)
+  assert.equal(disposeCalls, 1)
+  assert.equal(mgr.isSupported, false, 'circuit breaker must disable KTX2 after first transcode timeout')
+
+  // Second texture skips KTX2 instantaneously (0 parse calls).
+  const second = await loadTextureWithKtx2Fallback({
+    ktx2Url: '/sortie/pavement.ktx2',
+    webpUrl: '/sortie/pavement.webp',
+    ktx2Manager: mgr,
+    loadWebp: async () => webpMarker
+  })
+  assert.equal(second, webpMarker)
+  assert.equal(parseCalls, 1, 'subsequent textures must bypass broken KTX2 transcoder immediately')
+})

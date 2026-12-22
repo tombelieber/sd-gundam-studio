@@ -51,6 +51,7 @@ export async function canUseRenderWorker(canvas, opts = {}) {
 
   const gpu = opts.gpu ?? globalThis.navigator?.gpu
   if (!gpu || typeof gpu.requestAdapter !== 'function') return false
+  if (opts.skipAdapterProbe) return true
 
   try {
     const adapter = await withProbeTimeout(
@@ -108,8 +109,8 @@ function makeSparseEmotes(players) {
 export async function createRenderWorkerGame(canvas, paths, progress, profiler = null, onStage = null, options = {}) {
   const WorkerCtor = options.Worker ?? globalThis.Worker
   const hasExplicitBootTimeout = Number.isFinite(options.bootTimeoutMs)
-  const bootTimeoutMs = hasExplicitBootTimeout ? options.bootTimeoutMs : 3500
-  const assetTimeoutMs = Number.isFinite(options.assetTimeoutMs) ? options.assetTimeoutMs : 30000
+  const bootTimeoutMs = hasExplicitBootTimeout ? options.bootTimeoutMs : (options.coarseMobile ? 9000 : 6000)
+  const assetTimeoutMs = Number.isFinite(options.assetTimeoutMs) ? options.assetTimeoutMs : 20000
   let offscreen
   try {
     offscreen = canvas.transferControlToOffscreen()
@@ -349,7 +350,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
         progress?.(msg.p)
         break
       case MSG.STAGE:
-        if (!hasExplicitBootTimeout && !ready && !assetPhaseExtended && (msg.stage === 'assets' || msg.stage === 'scene' || msg.stage === 'shaders')) {
+        if (!hasExplicitBootTimeout && !ready && !assetPhaseExtended && (msg.stage === 'worker-alive' || msg.stage === 'assets' || msg.stage === 'scene' || msg.stage === 'shaders')) {
           assetPhaseExtended = true
           armBootTimer(assetTimeoutMs)
         }

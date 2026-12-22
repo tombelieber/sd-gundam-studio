@@ -221,10 +221,28 @@ export function detectCompressedTextureSupport(renderer) {
   return { backend, supported, astc, bc, etc2, etc1, s3tc, pvrtc, preferredFormat }
 }
 
+let dynamicFunctionAllowed = null
+
+function canUseDynamicFunction() {
+  if (dynamicFunctionAllowed !== null) return dynamicFunctionAllowed
+  try {
+    // Emscripten's basis_transcoder.js embind craftInvokerFunction uses Function(...).
+    // Probe once (<0.05ms) so strict CSP pages without 'unsafe-eval' skip KTX2 immediately
+    // instead of letting KTX2Loader's Blob Worker throw an unhandled EvalError and hang.
+    // eslint-disable-next-line no-new-func
+    new Function('')
+    dynamicFunctionAllowed = true
+  } catch {
+    dynamicFunctionAllowed = false
+  }
+  return dynamicFunctionAllowed
+}
+
 function canRunKtx2Transcoder() {
   return typeof globalThis.WebAssembly === 'object' &&
     typeof globalThis.Worker === 'function' &&
-    typeof globalThis.URL?.createObjectURL === 'function'
+    typeof globalThis.URL?.createObjectURL === 'function' &&
+    canUseDynamicFunction()
 }
 
 function createDetectSupportAdapter(renderer, support) {
@@ -250,12 +268,29 @@ function abortError(signal) {
   return err
 }
 
-function parseKtx2Async(ktx2Loader, arrayBuffer) {
+function parseKtx2Async(ktx2Loader, arrayBuffer, timeoutMs = 4500) {
   return new Promise((resolve, reject) => {
+    let settled = false
+    let timer = null
+    const finish = (ok, val) => {
+      if (settled) return
+      settled = true
+      if (timer !== null) clearTimeout(timer)
+      if (ok) resolve(val)
+      else reject(val)
+    }
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        finish(false, Object.assign(new Error(`KTX2 transcode timed out after ${timeoutMs}ms`), {
+          code: 'KTX2_TRANSCODE_TIMEOUT'
+        }))
+      }, timeoutMs)
+      timer?.unref?.()
+    }
     try {
-      ktx2Loader.parse(arrayBuffer, resolve, reject)
+      ktx2Loader.parse(arrayBuffer, tex => finish(true, tex), err => finish(false, err))
     } catch (err) {
-      reject(err)
+      finish(false, err)
     }
   })
 }
@@ -264,6 +299,7 @@ export function createKtx2Manager({
   renderer = null,
   transcoderPath = '/sortie/',
   workerLimit = 2,
+  transcodeTimeoutMs = 4500,
   loaderFactory = () => new KTX2Loader(),
   fetchImpl = globalThis.fetch,
   runtimeCheck = canRunKtx2Transcoder
@@ -271,9 +307,10 @@ export function createKtx2Manager({
   const support = detectCompressedTextureSupport(renderer)
   let loader = null
   let disposed = false
+  let transcoderBroken = false
 
   function ensureLoader() {
-    if (disposed || !support.supported || !transcoderPath || !runtimeCheck()) return null
+    if (disposed || transcoderBroken || !support.supported || !transcoderPath || !runtimeCheck()) return null
     if (!loader) {
       loader = loaderFactory()
       loader.setTranscoderPath?.(transcoderPath)
@@ -283,8 +320,14 @@ export function createKtx2Manager({
     return loader
   }
 
+  function tripBreaker() {
+    transcoderBroken = true
+    try { loader?.dispose?.() } catch {}
+    loader = null
+  }
+
   async function loadKtx2Texture(url, options = {}) {
-    if (disposed || !url || typeof fetchImpl !== 'function') return null
+    if (disposed || transcoderBroken || !url || typeof fetchImpl !== 'function') return null
     const signal = options.signal
     if (signal?.aborted) throw abortError(signal)
     const activeLoader = ensureLoader()
@@ -297,7 +340,16 @@ export function createKtx2Manager({
     const header = parseKtx2Header(buffer)
     if (!header || !header.pixelWidth || !header.pixelHeight) return null
 
-    const tex = await parseKtx2Async(activeLoader, buffer)
+    let tex
+    try {
+      const effectiveTimeout = Number.isFinite(options.transcodeTimeoutMs) ? options.transcodeTimeoutMs : transcodeTimeoutMs
+      tex = await parseKtx2Async(activeLoader, buffer, effectiveTimeout)
+    } catch (err) {
+      if (err?.code === 'KTX2_TRANSCODE_TIMEOUT' || err instanceof EvalError || /unsafe-eval|EvalError/i.test(String(err?.message || ''))) {
+        tripBreaker()
+      }
+      throw err
+    }
     if (!tex) return null
     if (signal?.aborted) {
       tex.dispose?.()
@@ -348,7 +400,7 @@ export function createKtx2Manager({
   return {
     support,
     get isSupported() {
-      return !disposed && support.supported && !!transcoderPath && runtimeCheck()
+      return !disposed && !transcoderBroken && support.supported && !!transcoderPath && runtimeCheck()
     },
     loadKtx2Texture,
     dispose
@@ -399,8 +451,8 @@ export async function loadTextureWithKtx2Fallback({
         const tex = await manager.loadKtx2Texture(ktx2Url, options)
         if (tex) return tex
       } catch (err) {
-        if (signal?.aborted || err?.name === 'AbortError') throw err
-        // Fall through to WebP on any decode/transcode/network error.
+        if (signal?.aborted) throw err
+        // Fall through to WebP on any decode/transcode/CSP/timeout/network error.
       }
     }
   }

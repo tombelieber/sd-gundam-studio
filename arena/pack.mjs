@@ -114,21 +114,9 @@ const browserSplitPlugin={
     b.onLoad({filter:/.*/,namespace:'empty-stub'},()=>({contents:'',loader:'js'}))
   }
 }
-const renderWorkerBundle=await build({
-  ...common,
-  entryPoints:['arena/render-worker-entry.mjs'],
-  platform:'browser',
-  format:'esm',
-  bundle:true,
-  minify:true,
-  define:{__SURVEY_WORKER_CODE__:JSON.stringify(workerBundle.outputFiles[0].text)},
-  plugins:[browserSplitPlugin],
-  write:false
-})
-paths.renderWorker=write(renderWorkerBundle.outputFiles[0].contents,'js')
 const bundle=await build({
   ...common,
-  entryPoints:{boot:'arena/boot.mjs'},
+  entryPoints:{boot:'arena/boot.mjs',renderWorker:'arena/render-worker-entry.mjs'},
   platform:'browser',
   splitting:true,
   outdir:'out',
@@ -161,6 +149,9 @@ for(const [orig,text] of chunkTexts){
 const outputs=bundle.metafile.outputs
 const bootOutKey=Object.keys(outputs).find(k=>outputs[k].entryPoint==='arena/boot.mjs')
 if(!bootOutKey)throw Error('Missing boot entry chunk')
+const workerOutKey=Object.keys(outputs).find(k=>outputs[k].entryPoint==='arena/render-worker-entry.mjs')
+if(!workerOutKey)throw Error('Missing render worker entry chunk')
+paths.renderWorker='/sortie/'+nameMap.get(path.basename(workerOutKey))
 const mainOutKey=Object.keys(outputs).find(k=>{
   const inputs=outputs[k].inputs||{}
   return Object.keys(inputs).some(i=>i.endsWith('arena/main.mjs'))
