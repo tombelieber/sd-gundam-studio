@@ -229,12 +229,16 @@ export function tramCars(breaches) {
     const charAmt = TSL.clamp(vState.w, 0.0, 1.0)
     mat.colorNode = TSL.mix(TSL.vertexColor().rgb, TSL.vec3(0.012, 0.010, 0.009), charAmt)
     mat.emissiveNode = TSL.Fn(() => {
+      // Evaluate normalView unconditionally at top level so TSL never hoists
+      // its initialization inside the window-only branch (which leaves car bodies unlit).
+      const nView = TSL.normalView.toVar()
+      const vDir = TSL.normalize(TSL.positionView.negate()).toVar()
       const kind = TSL.floor(vPart.x.add(0.5))
       const alive = TSL.float(1.0).sub(charAmt)
       const nightGlow = TSL.clamp(nightNode.mul(1.15).add(0.12), 0.0, 1.0)
       const out = TSL.vec3(0.0).toVar()
       TSL.If(kind.equal(1.0).or(kind.equal(2.0)), () => {
-        const fresnel = TSL.pow(TSL.float(1.0).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.positionView.negate())))), 2.0)
+        const fresnel = TSL.pow(TSL.float(1.0).sub(TSL.abs(TSL.dot(nView, vDir))), 2.0)
         const bay = TSL.float(0.72).add(TSL.sin(vLocal.z.mul(11.2)).mul(0.28))
         const seatWarmth = TSL.smoothstep(0.56, 0.30, vLocal.y)
         const skyTint = TSL.vec3(0.06, 0.12, 0.15).mul(fresnel.add(0.35)).mul(TSL.float(1.0).sub(nightNode.mul(0.65))).mul(TSL.float(1.0).sub(charAmt.mul(0.85)))

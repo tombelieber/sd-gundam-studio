@@ -160,6 +160,11 @@ export function vehicleMesh(type,night,atlas) {
     })()
     const FleetOut = TSL.struct({ col: 'vec3', em: 'vec3' })
     const res = TSL.Fn(() => {
+      // Evaluate normalView unconditionally at top level so TSL never hoists
+      // `normalView = NORMAL_normalView` inside the window-only `If` branch
+      // (which otherwise leaves `normalView = vec3(0)` -> NaN lighting -> black car bodies).
+      const nView = TSL.normalView.toVar()
+      const vDir = TSL.normalize(TSL.positionView.negate()).toVar()
       const col = vCol.toVar()
       const em = vLamp.mul(TSL.float(0.025).add(uNight)).toVar()
       TSL.If(vPanel.z.greaterThan(7.5).and(uReady.greaterThan(0.5)), () => {
@@ -170,7 +175,7 @@ export function vehicleMesh(type,night,atlas) {
         em.addAssign(col.mul(TSL.float(0.097).add(uNight)).mul(power))
       })
       TSL.If(vPanel.z.greaterThan(0.005).and(vPanel.z.lessThan(0.98)), () => {
-        const fresnel = TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.positionView.negate()))))
+        const fresnel = TSL.float(1).sub(TSL.abs(TSL.dot(nView, vDir)))
         em.addAssign(TSL.vec3(0.044, 0.088, 0.124).mul(TSL.float(0.22).add(fresnel)).mul(TSL.float(1).sub(uNight.mul(0.67))))
       })
       TSL.If(TSL.abs(vPanel.z.sub(5)).lessThan(0.1), () => {

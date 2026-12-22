@@ -147,11 +147,16 @@ function garments(texture,lighting) {
         col.mulAssign(TSL.mix(1.0, fabric.mul(TSL.float(1).sub(TSL.min(seam, 0.92))), close))
       })
       const em = TSL.vec3(0).toVar()
+      // Evaluate normalView & normalWorld unconditionally before the dusk-only If
+      // so daytime pedestrians never get uninitialized vec3(0) normals (black silhouettes).
+      const nView = TSL.normalView.toVar()
+      const nWorld = TSL.normalWorld.toVar()
+      const vDir = TSL.normalize(TSL.positionView.negate()).toVar()
       TSL.If(uShops.greaterThan(0.5).and(uDusk.greaterThan(0.01)), () => {
-        const uv = vStreet.add(TSL.normalWorld.xz.mul(0.58)).sub(uRect.xy).div(uRect.zw)
+        const uv = vStreet.add(nWorld.xz.mul(0.58)).sub(uRect.xy).div(uRect.zw)
         const b = TSL.min(uv, TSL.vec2(1).sub(uv))
         const glow = uNeon.sample(uv).level(0).rgb.mul(TSL.smoothstep(0, 0.006, TSL.min(b.x, b.y)))
-        const rim = TSL.pow(TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.positionView.negate())))), 3.0)
+        const rim = TSL.pow(TSL.float(1).sub(TSL.abs(TSL.dot(nView, vDir))), 3.0)
         const varnish = TSL.select(d.equal(5).or(d.equal(10)), 0.22, 0.043)
         em.addAssign(glow.mul(uDusk).mul(col.mul(0.94).add(rim.mul(varnish))))
       })

@@ -8,6 +8,7 @@ import * as T from 'three'
 import * as WebGPU from 'three/webgpu'
 import * as TSL from 'three/tsl'
 import { closeVehicle } from './roads-coat.mjs'
+import { vehicleMesh } from './roads-fleet.mjs'
 import { createBreachField } from './breach-field.mjs'
 import { releaseDataTextureOnUpload, releaseImageOnUpload } from './texture-memory.mjs'
 import { chase } from './chase.mjs'
@@ -125,6 +126,17 @@ test('roads-coat and all manual-vertexColor NodeMaterials avoid double vertexCol
     assert.doesNotMatch(src, /instancedBufferAttribute\([^)]*instanceColor/, `${file} must not call buggy r185 instancedBufferAttribute(instanceColor)`)
     assert.match(src, /_wgInstColorStorage/, `${file} must use _wgInstColorStorage for live per-instance colors`)
   }
+
+  // Verify TSL never hoists `normalView = ...` inside an `if (...)` branch on roads-fleet
+  // (which previously left all non-window car/bus/taxi bodies with normalView = vec3(0) -> pitch black!).
+  withWebGPU(() => {
+    const batch = vehicleMesh(0, { value: 0 }, null)
+    const { frag } = compileWGSL(batch)
+    const nInitLine = frag.split('\n').find(l => l.includes('normalView = NORMAL_normalView'))
+    assert.ok(nInitLine, 'Expected normalView initialization in roads-fleet fragment WGSL')
+    const indentTabs = (nInitLine.match(/^\t+/)?.[0] || '').length
+    assert.equal(indentTabs, 1, `normalView initialization must be at top-level function scope (1 tab), got ${indentTabs} tabs: ${nInitLine}`)
+  })
 
   const mustBeVertexColorsFalse = [
     'roads-fleet.mjs',
