@@ -253,7 +253,7 @@ function startWorkerRuntime(scope) {
     try { lookPort.start?.() } catch {}
   }
 
-  function sendTelemetry() {
+  function sendTelemetry(forceMeta = false) {
     if (!game) return
     // Reallocate only if previous buffer was transferred (always true for postMessage transfer).
     const buf = telemetryScratch.byteLength >= TELEMETRY_FLOATS * 4
@@ -289,7 +289,7 @@ function startWorkerRuntime(scope) {
       seq: frameSeq,
     }, buf)
     // Detach ownership via Transferable; allocate a fresh tiny 288B slab next frame if detached.
-    const meta = (++telemetryTick % 15 === 1 || telemetryTick <= 2)
+    const meta = (forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2)
       ? {
           backend: eng?.backend || game.backend || 'webgl2',
           isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
@@ -317,7 +317,7 @@ function startWorkerRuntime(scope) {
     rafId = scope.requestAnimationFrame(renderTick)
     if (!game || !hasFrame || shims?.state.hidden) return
     if (!pendingFrame && performance.now() - lastTelemetryAt > 500) {
-      sendTelemetry()
+      sendTelemetry(forceMeta)
     }
     if (!pendingFrame) return
     pendingFrame = false
@@ -350,6 +350,7 @@ function startWorkerRuntime(scope) {
     const camOverride = f.freeCam ? f.cameraOverride : undefined
     const t0 = performance.now()
     const beforeTrack = game.track?.index ?? 0
+    let forceMeta = false
     if (gpuHud && workerHud) {
       if (f.menu) {
         if (!hudWasMenu) {
@@ -357,9 +358,11 @@ function startWorkerRuntime(scope) {
           gpuHud.setActive(false)
           game.optics?.setGlassRegions?.([])
           hudWasMenu = true
+          forceMeta = true
         }
         activeFrameCtx = null
       } else {
+        if (hudWasMenu) forceMeta = true
         hudWasMenu = false
         gpuHud.setActive(true)
         activeFrameCtx = { f, me, events, camOverride }
@@ -377,7 +380,7 @@ function startWorkerRuntime(scope) {
     if (game.track?.active && afterTrack > beforeTrack) {
       post({ type: MSG.AUDIO, events: [{ type: 'gate', index: afterTrack, finish: !!game.track.finish }] })
     }
-    sendTelemetry()
+    sendTelemetry(forceMeta)
   }
 
   async function handleInit(msg) {
@@ -494,7 +497,7 @@ function startWorkerRuntime(scope) {
         },
         q: game.q,
       })
-      sendTelemetry()
+      sendTelemetry(forceMeta)
       rafId = scope.requestAnimationFrame(renderTick)
     } catch (err) {
       post({
@@ -517,15 +520,15 @@ function startWorkerRuntime(scope) {
         break
       case 'toggle':
         game.toggle?.()
-        sendTelemetry()
+        sendTelemetry(forceMeta)
         break
       case 'toggleConsole':
         game.toggleConsole?.()
-        sendTelemetry()
+        sendTelemetry(forceMeta)
         break
       case 'cycle':
         game.cycle?.()
-        sendTelemetry()
+        sendTelemetry(forceMeta)
         break
       case 'stepScopeZoom':
         game.stepScopeZoom?.(msg.delta || 0)
@@ -595,13 +598,13 @@ function startWorkerRuntime(scope) {
         break
       case MSG.QUALITY:
         game?.quality?.(msg.mode)
-        sendTelemetry()
+        sendTelemetry(forceMeta)
         break
       case MSG.RESET:
         pendingEvents.length = 0
         damageChunks = []
         game?.reset?.()
-        sendTelemetry()
+        sendTelemetry(forceMeta)
         break
       case MSG.PREPARE_FLIGHT:
         Promise.resolve(msg.async ? game?.prepareFlightAsync?.() : game?.prepareFlight?.())

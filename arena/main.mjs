@@ -15,7 +15,6 @@ import {prewarmAudioPatches,prewarmCombatAudioPatches} from './audio-patches.mjs
 import {input} from './input.mjs'
 import {audio} from './audio.mjs'
 import {hud} from './hud.mjs'
-import {createGpuHud} from './gpu-hud.mjs'
 import {createRoomInviteHud} from './room-invite-hud.mjs'
 import {canNativeShare,shareOrCopyInvite} from './invite.mjs'
 import {createRoomChat} from './room-chat.mjs'
@@ -1897,6 +1896,7 @@ async function init(){
     }
   }else if(game.isWebGPU&&game.optics?.setHudOverlay){
     try{
+      const {createGpuHud}=await import('./gpu-hud.mjs')
       const dpr=Math.min(2,devicePixelRatio||1)
       activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr})
       activeGpuHud.setActive(false)
@@ -1945,7 +1945,7 @@ async function init(){
   if(document.fonts?.ready){
     await Promise.race([document.fonts.ready.catch(()=>null),new Promise(resolve=>setTimeout(resolve,1500))])
   }
-  if(contextLost||game?.renderer?.getContext?.().isContextLost?.())throw Object.assign(new Error('WebGL context lost before first frame'),{code:'CONTEXT_LOST'})
+  if(contextLost||game?.renderer?.getContext?.()?.isContextLost?.())throw Object.assign(new Error('WebGL context lost before first frame'),{code:'CONTEXT_LOST'})
   loopRunning=true
   frame(performance.now())
   bootStage='hangar'
@@ -1999,7 +1999,7 @@ init().catch(error=>{
   console.error(error)
   const blocked=isContextLossBlocked(error)
   if(blocked)contextLossBlocked=true
-  const lostNow=contextLost||!!game?.renderer?.getContext?.().isContextLost?.()
+  const lostNow=contextLost||!!game?.renderer?.getContext?.()?.isContextLost?.()
   const reason=classifyBootReason(error,{online:navigator?.onLine!==false,contextLost:lostNow})
   if(reason==='context_lost'||reason==='out_of_memory'||blocked)markLowGpuSession()
   const detail=extractBootDetail(error)
