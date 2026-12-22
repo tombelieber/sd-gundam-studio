@@ -67,12 +67,12 @@ function assertNodeGraphOnly(root, label) {
   assert.ok(count > 0, `${label}: expected at least one mesh material`)
 }
 
-test('copyBlendProps remaps ConstantAlphaFactor/OneMinusConstantAlphaFactor to blendColor and keeps blendAlpha synced', () => {
+test('copyBlendProps remaps ConstantAlphaFactor/OneMinusConstantAlphaFactor off dead WebGPU ConstantColorFactor and keeps blendAlpha synced', () => {
   withWebGPU(() => {
     for (const factor of [T.ConstantAlphaFactor, 213, T.OneMinusConstantAlphaFactor, 214]) {
       const expectedFactor = (factor === T.ConstantAlphaFactor || factor === 213)
-        ? WebGPU.ConstantColorFactor
-        : WebGPU.OneMinusConstantColorFactor
+        ? WebGPU.OneFactor
+        : WebGPU.OneMinusSrcAlphaFactor
       const src = new T.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -173,7 +173,7 @@ test('photons.js radiatorBatch and radiators share full Studio WOL shader, set b
     const sheetMesh = batch.meshes[0]
     const keelMesh = batch.meshes[1]
     assert.equal(sheetMesh.material.isNodeMaterial, true)
-    assert.equal(sheetMesh.material.blendSrcAlpha, WebGPU.ConstantColorFactor)
+    assert.equal(sheetMesh.material.blendSrcAlpha, WebGPU.OneFactor)
     assert.equal(sheetMesh.material.blendColor.r, 0.5)
     assert.equal(sheetMesh.material.blendColor.g, 0.5)
     assert.equal(sheetMesh.material.blendColor.b, 0.5)
@@ -215,7 +215,7 @@ test('photons.js radiatorBatch and radiators share full Studio WOL shader, set b
         assert.ok(eff.material.vertexNode, `${eff.name} must have vertexNode`)
       }
       const sm = w.effects[0].material
-      assert.equal(sm.blendSrcAlpha, WebGPU.ConstantColorFactor)
+      assert.equal(sm.blendSrcAlpha, WebGPU.OneFactor)
       assert.equal(sm.blendColor.r, 0.5)
       assert.equal(sm.blendColor.g, 0.5)
       assert.equal(sm.blendColor.b, 0.5)
@@ -268,7 +268,7 @@ test('edgeOptics, batchedPalette, palette, stage/*, wing/*, and armamentOptics r
     assertNodeGraphOnly(specRig.group, 'stage/spectrum + spectrum-pen')
     for (const child of specRig.group.children) {
       if (['Colour ribbon', 'Corona', 'Light filaments'].includes(child.name)) {
-        assert.equal(child.material.blendSrcAlpha, WebGPU.ConstantColorFactor)
+        assert.equal(child.material.blendSrcAlpha, WebGPU.OneFactor)
         assert.equal(child.material.blendColor.r, 0.5)
         assert.equal(child.material.blendColor.g, 0.5)
         assert.equal(child.material.blendColor.b, 0.5)

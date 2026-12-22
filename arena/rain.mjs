@@ -72,7 +72,7 @@ function makeRainLayerNodeMaterial(rt, uniforms, kind) {
   const vPower = varyingProperty('float', `vRainP_${kind}`)
   const vExtra = varyingProperty(kind === 'mist' ? 'vec2' : 'float', `vRainE_${kind}`)
 
-  const wrap = (p, span) => mod(p.sub(cameraPosition).add(span.mul(0.5)), span).sub(span.mul(0.5))
+  const wrap = (p, span) => mod(p.sub(cameraPosition).add(span.mul(0.5)), vec3(span)).sub(span.mul(0.5))
   const toEye = offset => mat3(cameraViewMatrix[0].xyz, cameraViewMatrix[1].xyz, cameraViewMatrix[2].xyz).mul(offset)
   const perp = (v, p) => {
     const axis = v.xy.sub(p.xy.mul(v.z.div(min(-0.1, p.z))))

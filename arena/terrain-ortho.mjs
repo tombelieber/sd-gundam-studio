@@ -22,7 +22,90 @@ function register(shader,layer,suffix) {
   `
 }
 
+export function createDynamicOrthoSlot() {
+  return { map: { value: null }, bounds: { value: new Vector4(0, 0, 0, 0) } }
+}
+
+export function bindDynamicOrthoLayer(slot, layer) {
+  if (!slot) return
+  if (!layer?.texture || !(layer.east > layer.west && layer.south > layer.north)) {
+    slot.map.value = null
+    slot.bounds.value.set(0, 0, 0, 0)
+    return
+  }
+  const { texture, west, east, north, south } = layer
+  const z0 = texture.flipY ? south : north
+  slot.map.value = texture
+  slot.bounds.value.set(west, z0, 1 / (east - west), (texture.flipY ? -1 : 1) / (south - north))
+}
+
+export function createOrthoSamplerTSL(TSL, WebGPU, ortho, { level0 = false, dummy = null } = {}) {
+  const makeDummy = () => {
+    const d = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
+    d.magFilter = d.minFilter = WebGPU.LinearFilter
+    d.needsUpdate = true
+    return d
+  }
+  const fb = dummy || makeDummy()
+  const makeDynamicLayer = (slot) => {
+    const texNode = TSL.texture(slot.map.value ?? fb)
+    Object.defineProperty(texNode, '_value', {
+      configurable: true,
+      get() { return slot.map.value ?? fb },
+      set() {},
+    })
+    const uBounds = TSL.uniform(slot.bounds.value)
+    uBounds.onUpdate(() => { uBounds.value = slot.bounds.value; return uBounds.value }, TSL.NodeUpdateType.OBJECT)
+    return (xz) => {
+      const uv = xz.sub(uBounds.xy).mul(uBounds.zw)
+      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
+      const g = level0 ? texNode.sample(uv).level(0) : texNode.sample(uv)
+      const active = TSL.step(1e-7, TSL.abs(uBounds.z))
+      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))).mul(active))
+    }
+  }
+  const makeStaticLayer = (layer) => {
+    const z0 = layer.texture.flipY ? layer.south : layer.north
+    const sx = 1 / (layer.east - layer.west)
+    const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
+    const texNode = TSL.texture(layer.texture)
+    return (xz) => {
+      const uv = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
+      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
+      const g = level0 ? texNode.sample(uv).level(0) : texNode.sample(uv)
+      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
+    }
+  }
+  if (ortho?.isDynamicOrtho) {
+    const sampleInner = ortho.inner ? makeDynamicLayer(ortho.inner) : null
+    const sampleOuter = ortho.outer ? makeDynamicLayer(ortho.outer) : null
+    if (!sampleInner && !sampleOuter) return () => TSL.vec4(0)
+    if (sampleInner && !sampleOuter) return sampleInner
+    if (!sampleInner && sampleOuter) return sampleOuter
+    return (xz) => {
+      const c = sampleInner(xz), h = sampleOuter(xz)
+      const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
+      return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
+    }
+  }
+  const inner = ortho?.texture ? ortho : ortho?.outer
+  const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
+  if (!inner?.texture) return () => TSL.vec4(0)
+  const sampleInner = makeStaticLayer(inner)
+  if (!outer) return sampleInner
+  const sampleOuter = makeStaticLayer(outer)
+  return (xz) => {
+    const c = sampleInner(xz), h = sampleOuter(xz)
+    const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
+    return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
+  }
+}
+
 export function orthoKey(ortho) {
+  if (ortho?.isDynamicOrtho) {
+    const base = ortho.inner && ortho.outer ? 'dynamic-dual' : (ortho.inner || ortho.outer ? 'dynamic-single' : 'none')
+    return base !== 'none' && ortho.wing ? base + '-wing' : base
+  }
   const base=ortho?.texture && ortho?.outer?.texture ? 'dual' : (ortho?.texture || ortho?.outer?.texture ? 'single':'none')
   return base!=='none' && ortho?.wing ? base+'-wing':base
 }

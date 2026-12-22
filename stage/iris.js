@@ -93,7 +93,7 @@ function buildIrisTSL(layerFx){
   const rays=pow(max(0,theta),3).mul(float(0.73).add(sin(t.mul(15).add(phase).add(r.mul(8))).mul(0.27)))
   const band=float(0.604).add(ray.sub(0.5).mul(0.134)).add(twig.sub(0.5).mul(0.055))
   const rim=exp(abs(r.sub(0.983)).mul(-64)).add(exp(abs(r.sub(0.941)).mul(-194)).mul(0.33))
-  const facets=exp(abs(r.sub(band)).mul(-31)).mul(float(0.22).add(pow(ray,2)))
+  const facets=exp(abs(r.sub(band)).mul(-31)).mul(float(0.22).add(ray.mul(ray)))
   const slate=mix(vec3(0.093,0.233,0.734),vec3(0.15,0.792,1),wide)
   const hue=mix(slate,vec3(0.646,0.516,1),smoothstep(0.03,0.8,ray).sub(0.17))
   const bands=float(0.15).add(flowing.mul(0.24)).add(ray.mul(0.22)).add(twig.mul(0.19))
@@ -116,7 +116,16 @@ function buildIrisTSL(layerFx){
   c=c.mul(vec3(1.016,0.937,0.996))
   c=c.add(fill.mul(vec3(0.231,0.171,0.236)).mul(float(0.56).add(ray.mul(0.39))))
   c=c.add(vec3(0.327,0.341,0.43).mul(smoothstep(0.95,0.99,r)).mul(fill))
-  return vec4(c.mul(uStrength),alpha.mul(min(1,uStrength.mul(1.58))))
+  // Preserve translucent Studio cyan-sapphire chroma under HDR bloom + ACES Filmic
+  // so MX2200 shields never blow out into opaque white diamonds over the Wings of Light.
+  const rawRgb=max(vec3(0,0,0),c.mul(uStrength))
+  const peak=max(rawRgb.r,max(rawRgb.g,rawRgb.b))
+  const dye=rawRgb.div(max(0.0001,peak))
+  const hb=dye.mul(float(0.18).add(dye.mul(0.82)))
+  const azure=clamp(dye.b.sub(max(dye.r,dye.g)).mul(1.15),0,1)
+  const exposedHue=vec3(hb.r.mul(float(1).sub(azure.mul(0.22))),hb.g.add(azure.mul(0.1)),hb.b)
+  const lit=peak.mul(float(0.42).add(smoothstep(0,0.92,peak).mul(0.46))).div(float(1).add(peak.mul(0.24)))
+  return vec4(exposedHue.mul(lit),clamp(alpha.mul(min(1,uStrength.mul(1.25))),0,0.86))
  })()
  mat.userData.isIrisTSL=true
  const proxy=bindUniformProxy(mat,{tint:uTint,strength:uStrength,clock:uClock,seed:uSeed})

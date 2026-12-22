@@ -1,6 +1,6 @@
 import { slab } from './shore-slab.mjs'
 import * as T from 'three'
-import { orthoShader, orthoKey } from './terrain-ortho.mjs'
+import { orthoShader, orthoKey, createOrthoSamplerTSL } from './terrain-ortho.mjs'
 
 // The four channels store relief, flecked granite, run-off and a longer
 // pattern of damp patches. They share one repeatable, mipmapped texture.
@@ -143,24 +143,7 @@ export function masonry(texture, ortho) {
     })
     mat.customProgramCacheKey = () => 'quay-stone-' + orthoKey(ortho)
     const uMap = TSL.texture(texture)
-    const inner = ortho?.texture ? ortho : ortho?.outer
-    const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
-    const sampleLayer = (layer, xz) => {
-      const z0 = layer.texture.flipY ? layer.south : layer.north
-      const sx = 1 / (layer.east - layer.west)
-      const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
-      const uv = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
-      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
-      const g = TSL.texture(layer.texture).sample(uv).level(0)
-      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
-    }
-    const sampleOrtho = (xz) => {
-      if (!inner?.texture) return TSL.vec4(0)
-      if (!outer) return sampleLayer(inner, xz)
-      const c = sampleLayer(inner, xz), h = sampleLayer(outer, xz)
-      const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
-      return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
-    }
+    const sampleOrtho = createOrthoSamplerTSL(TSL, WebGPU, ortho, { level0: true })
     const apH = (p) => {
       const r = TSL.fract(p.xyx.mul(TSL.vec3(0.1031, 0.103, 0.0973)).add(TSL.vec3(0.19, 0.37, 0.73))).toVar()
       r.addAssign(TSL.dot(r, r.yzx.add(33.33)))

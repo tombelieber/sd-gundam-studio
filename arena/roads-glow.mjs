@@ -194,8 +194,9 @@ export function streetGlow(group,lighting,lamps,signals,stops=0) {
         }).Else(() => {
           const x = TSL.abs(TSL.abs(vSt.x.add(gr.x.mul(0.23))).sub(TSL.abs(vShape.y)))
           const w = TSL.float(0.102).sub(vShape.z.mul(0.041))
-          const core = TSL.exp(TSL.pow(x.div(w), 2).negate())
-          const halo = TSL.exp(TSL.pow(x.div(w.mul(2.15)), 2).negate())
+          const xw = x.div(w), xw2 = x.div(w.mul(2.15))
+          const core = TSL.exp(xw.mul(xw).negate())
+          const halo = TSL.exp(xw2.mul(xw2).negate())
           const brk = TSL.clamp(TSL.float(0.91).add(gr.x.mul(4.68)).add(gr.y.mul(5.0)), 0.11, 1.93)
           const tail = TSL.float(1).sub(TSL.smoothstep(0.03, 1.0, TSL.abs(vSt.y.add(gr.x.mul(0.53)))))
           eScale.assign(core.mul(0.62).add(halo.mul(0.24)).mul(tail).mul(brk).mul(TSL.float(0.055).add(damp.mul(0.98))))

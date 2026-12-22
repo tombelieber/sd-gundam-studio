@@ -754,7 +754,7 @@ export function districtWeather(shared) {
       }
       const brNoise = (q) => {
         const i = TSL.floor(q), f0 = TSL.fract(q), f = f0.mul(f0).mul(TSL.vec2(3).sub(f0.mul(2)))
-        const c0 = TSL.mod(i, 512), c1 = TSL.mod(i.add(1), 512)
+        const c0 = TSL.mod(i, TSL.vec2(512)), c1 = TSL.mod(i.add(1), TSL.vec2(512))
         return TSL.mix(TSL.mix(hash21(c0), hash21(TSL.vec2(c1.x, c0.y)), f.x), TSL.mix(hash21(TSL.vec2(c0.x, c1.y)), hash21(c1), f.x), f.y)
       }
       const plateCov = (x, hw, px) => TSL.smoothstep(px.negate(), px, hw.sub(x)).sub(TSL.smoothstep(px.negate(), px, hw.negate().sub(x)))
@@ -762,7 +762,15 @@ export function districtWeather(shared) {
 
       const mat = new WebGPU.MeshLambertNodeMaterial({ map, side: DoubleSide, alphaTest: 0.42, fog: true })
       mat.customProgramCacheKey = () => 'harbour-survey-v15-' + interiors + '-' + lots
-      const texNode = TSL.texture(map ?? makeDummy(), TSL.uv())
+      const fallbackMap = makeDummy()
+      const texNode = TSL.texture(map ?? fallbackMap, TSL.uv())
+      // Dynamically follow mat.map so fallingSurvey (survey-fall.mjs) swapping
+      // slot.paint.map from placeholderMap to the live district atlas updates WebGPU bind groups.
+      Object.defineProperty(texNode, '_value', {
+        configurable: true,
+        get() { return mat.map ?? fallbackMap },
+        set() {},
+      })
       const SurveyOut = TSL.struct({ col: 'vec3', alpha: 'float', em: 'vec3' })
       const res = TSL.Fn(() => {
         const samp = texNode.toVar()
@@ -998,7 +1006,7 @@ export function districtWeather(shared) {
           const uvs = TSL.vec2(uvB.x.add(TSL.mod(TSL.floor(uvB.y), 2).mul(0.5)), uvB.y)
           const mw = TSL.vec2(0.009 / 0.225, 0.009 / 0.073), m = brPulse(uvs, mw, fwB)
           const mortar = TSL.clamp(m.x.add(m.y).sub(m.x.mul(m.y)).mul(lod), 0, 1)
-          const cellB = TSL.mod(TSL.floor(uvs), 512)
+          const cellB = TSL.mod(TSL.floor(uvs), TSL.vec2(512))
           const h1 = hash21(cellB).sub(0.5), h2 = hash21(cellB.add(TSL.vec2(37.1, 17.3))).sub(0.5)
           const macro = brNoise(mp.mul(TSL.vec2(1.4, 1.8))).sub(0.5).mul(TSL.float(1).sub(TSL.smoothstep(0.25, 0.85, TSL.max(fwB.x, fwB.y))))
           const kiln = TSL.vec3(TSL.float(1).add(h2.mul(0.08).add(0.11).mul(lod)), TSL.float(1).add(TSL.float(0.171).sub(h2.mul(0.055)).mul(lod)), TSL.float(1).sub(TSL.float(0.14).add(h2.mul(0.075)).mul(lod)))

@@ -3,7 +3,7 @@ import {rangeFog} from './skyline-distance.mjs'
 import {housingPlan} from './estate-plan.mjs'
 import {outerCoast} from './terrain-coast.mjs'
 import {matchHorizonContrast} from './terrain-horizon.mjs'
-import {orthoShader,orthoKey} from './terrain-ortho.mjs'
+import {orthoShader,orthoKey,createOrthoSamplerTSL} from './terrain-ortho.mjs'
 
 // Narrow belts of low land continue beyond the detailed city. Retain the
 // Aberdeen and Ap Lei Chau channels between the individual surveyed rings.
@@ -26,29 +26,11 @@ function lowlands(ortho) {
   let m
   if (rt) {
     const { TSL, WebGPU } = rt
-    const inner = ortho?.texture ? ortho : ortho?.outer
-    const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
-    const sampleLayer = (layer, xz) => {
-      const z0 = layer.texture.flipY ? layer.south : layer.north
-      const sx = 1 / (layer.east - layer.west)
-      const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
-      const u = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
-      const border = TSL.min(u, TSL.vec2(1).sub(u))
-      const g = TSL.texture(layer.texture, u)
-      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
-    }
+    const sampleOrtho = createOrthoSamplerTSL(TSL, WebGPU, ortho)
     const coastXZ = TSL.positionGeometry.xz.toVarying('coastXZ')
     m = new WebGPU.MeshLambertNodeMaterial()
     m.colorNode = TSL.Fn(() => {
-      const ground = !inner?.texture
-        ? TSL.vec4(0)
-        : outer
-          ? (() => {
-              const c = sampleLayer(inner, coastXZ), h = sampleLayer(outer, coastXZ)
-              const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
-              return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
-            })()
-          : sampleLayer(inner, coastXZ)
+      const ground = sampleOrtho(coastXZ)
       const rx = coastXZ.x.mul(0.94).add(coastXZ.y.mul(-0.342)).mul(0.043)
       const ry = coastXZ.x.mul(0.342).add(coastXZ.y.mul(0.94)).mul(0.043)
       const grain = TSL.fract(TSL.sin(TSL.dot(TSL.floor(TSL.vec2(rx, ry)), TSL.vec2(77.11, 23.41))).mul(1375.0))

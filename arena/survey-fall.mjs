@@ -285,9 +285,8 @@ export function fallingSurvey(scene,light,sources) {
         return TSL.vec3(rigidOffset.x.add(splay.x), TSL.max(c.negate(), rigidOffset.y.sub(drop)), rigidOffset.z.add(splay.y))
       }
       const vPoint = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz.toVarying('vSfPoint')
-      const vFallState = TSL.vec3(0, 0, 1).toVarying('vSfState')
-      const vFallDim = TSL.float(1).toVarying('vSfDim')
-      const vFallRot = TSL.vec4(0, 0, 0, 1).toVarying('vSfRot')
+      const vFallState = TSL.varyingProperty('vec3', 'vSfState')
+      const vFallRot = TSL.varyingProperty('vec4', 'vSfRot')
       paint.positionNode = TSL.Fn(() => {
         const rest = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz
         const band = TSL.int(0).toVar()
@@ -331,7 +330,6 @@ export function fallingSurvey(scene,light,sources) {
           .mul(TSL.float(1).sub(strain.mul(0.29)).sub(vFallState.y.mul(0.47)))
         return SfOut(TSL.vec4(c.rgb.mul(dim), c.a), dim)
       })()
-      void vFallDim
       paint.colorNode = sfEval.get('col')
       paint.emissiveNode = TSL.vec3(baseEm).mul(sfEval.get('dim'))
       paint.userData.uniforms = { ...(paint.userData.uniforms || {}), dropPose: slot.dropPose, dropLimit: slot.dropLimit, dropCount: slot.dropCount }

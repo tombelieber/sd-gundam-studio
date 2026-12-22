@@ -98,7 +98,7 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
   const wetness = mix(0.03, 1.0, deckWet)
   const waterRaw = puddle.mul(smoothstep(0.02, 0.55, deckWet))
   const r = length(p)
-  const panel = mod(p.add(2.0), 4.0).sub(2.0)
+  const panel = mod(p.add(2.0), vec2(4.0)).sub(2.0)
   const tile = deckHash(floor(p.add(2.0).mul(0.25)))
   const edge = vec2(2.0).sub(abs(panel))
   const seam = min(edge.x, edge.y)

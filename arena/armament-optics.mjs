@@ -530,13 +530,13 @@ export function armamentOptics(scene,getPilot){
     coatLights(pilot?.mat,data)
     // Activate sightMask in 3P free-aim as well as locked-on combat views.
     const aimed=me.target>=0||(!inside&&me.hp>0&&!me.stow)
-    trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect,coarseMobile&&quality<=1)
+    trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect,coarseMobile&&quality===0)
     for(const rid of remoteWingIds){
       const rp=getPilot?.(rid)
       if(rp)remoteWings.draw(rp,t,false,camera.aspect)
     }
     if(!inside&&me.hp>0&&pilot?.mesh.visible&&pilot.byName['ZGMF-X20A']){
-      const quiet=reduced||(coarseMobile&&quality<=1)||(pilot.mesh.userData.isHero!==true&&pilot.mesh.geometry===pilot.asset.lod[1])
+      const quiet=reduced||(coarseMobile&&quality===0)||(pilot.mesh.userData.isHero!==true&&pilot.mesh.geometry===pilot.asset.lod[1])
       edges.draw(camera,pilot,me,t,scale,quiet)
     }
     const blades=me.hp>0&&me.weapon===1&&!me.guard&&!me.stow

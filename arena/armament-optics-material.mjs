@@ -69,11 +69,14 @@ export function copyBlendProps(srcMat, dstMat) {
   const remapFactor = (v) => {
     if (v === 213 || v === T.ConstantAlphaFactor) {
       usedConstantAlpha = true
-      return WebGPU.ConstantColorFactor
+      // Three.js r185 WebGPURenderer maps ConstantColorFactor to `'constant'` without
+      // invoking passEncoder.setBlendConstant(), so constant alpha evaluates as 0.0.
+      // Use OneFactor so alpha coverage accumulates cleanly on WebGPU.
+      return WebGPU.OneFactor
     }
     if (v === 214 || v === T.OneMinusConstantAlphaFactor) {
       usedConstantAlpha = true
-      return WebGPU.OneMinusConstantColorFactor
+      return WebGPU.OneMinusSrcAlphaFactor
     }
     return v
   }
@@ -121,7 +124,7 @@ function attachSightMask(mat, clipNode, mesh = null) {
   const vec = new WebGPU.Vector2(1, 0)
   const uFanSight = TSL.uniform(vec)
   const applyFade = (rgba) => {
-    const ray = clipNode.xy.mul(TSL.vec2(uFanSight.x, 1)).div(TSL.max(clipNode.z, 0.0001))
+    const ray = clipNode.xy.mul(TSL.vec2(TSL.max(1, uFanSight.x), 1)).div(TSL.max(clipNode.z, 0.0001))
     const centre = TSL.float(1).sub(TSL.smoothstep(0.085 * 0.085, 0.285 * 0.285, TSL.dot(ray, ray)))
     return rgba.mul(TSL.float(1).sub(centre.mul(uFanSight.y).mul(0.922)))
   }
@@ -170,7 +173,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
   }
   const { WebGPU, TSL } = requireTslRuntime()
   const {
-    Fn, float, vec2, vec3, vec4, attribute, varying, uniform, uv,
+    Fn, If, Discard, float, vec2, vec3, vec4, attribute, varying, uniform, uv,
     mix, clamp, smoothstep, step, abs, sign, floor, fract, mod,
     min, max, pow, sqrt, exp, sin, cos, atan, dot, cross, normalize, length, fwidth,
     cameraViewMatrix, cameraProjectionMatrix, modelViewMatrix, modelNormalMatrix,
@@ -681,6 +684,8 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       vSt.assign(uv())
       return cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(positionLocal, 1)))
     })()
+    const sq = (v) => v.mul(v)
+    const peak = (x, s) => exp(sq(x.div(s)).negate())
     const honey = vec3(0.99, 0.557, 0.132)
     const lemon = vec3(1, 0.913, 0.37)
     const white = vec3(1, 1, 0.922)
@@ -689,66 +694,165 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       const i = floor(x), f = fract(x)
       return mix(rand1(i), rand1(i.add(1)), smoothstep(0, 1, f))
     }
+    const curl = (pt, center, radius, phase) => {
+      const d = pt.sub(center)
+      const angle = phase.mul(exp(dot(d, d).negate().div(max(sq(radius), 1e-6))))
+      const s = sin(angle), c = cos(angle)
+      // GLSL mat2(c, s, -s, c) * d = vec2(c*d.x - s*d.y, s*d.x + c*d.y)
+      return center.add(vec2(c.mul(d.x).sub(s.mul(d.y)), s.mul(d.x).add(c.mul(d.y))))
+    }
     mat.fragmentNode = Fn(() => {
       if (name === 'Bloom') {
         const p = vSt.mul(2).sub(1)
         const d = length(p)
         const a = atan(p.y, p.x.add(1e-7))
-        const flare = exp(abs(p.y).mul(-169).sub(pow(p.x.div(0.328), 2))).add(exp(abs(p.x).mul(-184).sub(pow(p.y.div(0.286), 2))).mul(0.7))
+        const flare = exp(abs(p.y).mul(-169).sub(sq(p.x.div(0.328)))).add(exp(abs(p.x).mul(-184).sub(sq(p.y.div(0.286)))).mul(0.7))
         const spikes = tslMask(abs(p.x.mul(p.y)).add(d.mul(0.011)), float(0.003), float(0.0025)).mul(tslMask(d, float(0.47), float(0.33)))
-        const centre = exp(pow(d.div(0.067), 2).negate())
-        const corona = exp(d.mul(-7.12)).mul(0.38).add(exp(pow(d.div(0.215), 2).negate()).mul(0.295))
-        const flarelets = pow(max(cos(a.mul(7).add(uSeed)), 0), 24).mul(exp(pow(d.div(0.145), 2).negate()))
+        const centre = peak(d, float(0.067))
+        const corona = exp(d.mul(-7.12)).mul(0.38).add(peak(d, float(0.215)).mul(0.295))
+        const flarelets = pow(max(cos(a.mul(7).add(uSeed)), 0), 24).mul(peak(d, float(0.145)))
         const k = spikes.add(flare.mul(0.979)).add(flarelets.mul(0.397))
         const c = honey.mul(corona).add(lemon.mul(k)).add(white.mul(centre.mul(1.54)))
         const m = uStrength.mul(tslMask(d, float(0.8), float(0.195)))
         return applyStudioExposure(c.mul(m), min(1, k.mul(0.63).add(centre)).mul(m), uRadiance)
       }
       if (name === 'Chalk') {
+        // 1:1 faithful TSL port of stage/pulse-shaders.js `lance` (zero pow(negative, 2) WGSL NaNs).
         const p = vec2(vSt.x.mul(uExtent.x), vSt.y.mul(2).sub(1).mul(uExtent.y))
-        const x = p.x, y = p.y, age = max(uClock, 0)
+        const x = p.x, y = p.y, t = uClock, age = max(t, 0)
         const front = float(0.065).add(age.mul(20)).add(max(0, age.sub(0.027)).mul(137))
-        const tail = pow(max(0, age.sub(0.149)), 2).mul(764)
+        const tailBase = max(0, age.sub(0.149))
+        const tail = sq(tailBase).mul(764)
         const alive = float(1).sub(smoothstep(0.09, 0.24, age))
         const line = mix(0.195, 0.021, smoothstep(0.077, 0.205, age))
         const aa = clamp(fwidth(y).mul(0.79), 0.001, 0.058)
         const u = x.sub(age.mul(40))
         const n = brushN(u.mul(1.67).add(uSeed))
+        const top = step(0, y)
+        const phase = uSeed.add(top.mul(12))
         const v = abs(y.add(n.mul(2).sub(1).mul(0.0027)))
-        const r = mix(0.063, line, smoothstep(0.012, 0.484, x))
+        If(abs(y).greaterThan(0.947).or(x.greaterThan(front.add(1.72))).or(x.lessThan(tail.sub(0.17))), () => { Discard() })
+        let r = mix(0.063, line, smoothstep(0.012, 0.484, x))
           .add(min(x, 7.5).mul(0.0076).mul(alive))
-          .add(exp(pow(x.sub(0.82).div(0.75), 2).negate()).mul(0.179).mul(alive).mul(smoothstep(0, 0.38, x)))
+          .add(peak(x.sub(0.82), float(0.75)).mul(0.179).mul(alive).mul(smoothstep(0, 0.38, x)))
+        r = r.mul(float(0.975).add(n.mul(0.031)).add(brushN(u.mul(13).add(phase)).mul(0.012)))
         const leave = smoothstep(tail.sub(0.059), tail.add(0.035).add(tail.mul(0.12)), x)
         const join = tslMask(x, front, float(0.08).add(front.mul(0.069)))
+        const head = length(vec2(x.sub(front).mul(0.698), y))
+        const bloom = float(0.087).add(smoothstep(0, 0.02, t).mul(0.24)).mul(float(1).sub(smoothstep(0.025, 0.069, t)))
+        const phaseAngle = atan(y, x.sub(front).add(1e-7))
+        const sun = float(1).sub(smoothstep(0.048, 0.07, t))
+        const haloRadius = bloom.mul(float(1).add(cos(phaseAngle.mul(7).add(uSeed).add(t.mul(123))).mul(0.038)))
+        const rim = tslMask(head, haloRadius.mul(1.29), float(0.052)).mul(sun)
+        const orb = tslMask(head, haloRadius, float(0.035)).mul(sun)
+        const whisker = pow(max(0, abs(sin(phaseAngle.mul(4).add(uSeed.mul(0.51)).add(t.mul(21))))), 22)
+        const spray = whisker.mul(tslMask(head, haloRadius.mul(1.82), float(0.17))).mul(sun)
         const body = join.mul(leave)
-        const outer = tslMask(v, r, aa).mul(body)
-        const core = tslMask(v, r.mul(0.668), aa).mul(body)
-        const wire = tslMask(v, r.mul(0.417), aa).mul(body)
+        const band = tslMask(v, r, aa)
+        const core = tslMask(v, r.mul(float(0.668).add(brushN(u.mul(1.92)).mul(0.062))), aa)
+        const glintVal = float(0.775).add(brushN(u.mul(1.632).add(phase)).mul(0.224)).add(peak(y, float(0.077)).mul(0.121))
+        const wire = tslMask(v, r.mul(0.417), aa)
+        const aaStroke = min(aa, 0.013)
+        // Hooked accents (6 unrolled matching stage/pulse-shaders.js).
+        const fan = float(0).toVar()
+        If(x.lessThan(3.17), () => {
+          for (let i = 0; i < 6; i++) {
+            const k = float(i)
+            const rough = rand1(k.add(phase))
+            const root = float(0.02).add(rough.mul(0.247)).add(k.mul(0.16))
+            const rise = float(0.36).add(rand1(phase.add(3 + i)).mul(0.239)).add(float((i % 2) * 0.067))
+            const len = float(0.489).add(rand1(phase.add(7 + i)).mul(0.904)).add(alive.mul(0.47))
+            const a = clamp(x.sub(root).div(max(len, 1e-4)), 0, 1)
+            const curve = mix(0.05, rise, a).add(sin(a.mul(3.14159)).mul(0.089)).add(a.mul(i * 0.04))
+            const w = float(0.065).add(rough.mul(0.154)).mul(pow(max(0, float(1).sub(a)), 1.14)).mul(smoothstep(0, 0.18, a))
+            const brushEdge = tslMask(abs(v.sub(curve)), w, aaStroke)
+            fan.assign(max(fan, brushEdge.mul(tslMask(a, float(0.917), float(0.081))).mul(smoothstep(0, 0.12, a))))
+          }
+        })
+        let slashes = float(0)
+        for (let i = 0; i < 3; i++) {
+          const s = rand1(phase.add(17 + i))
+          const z = clamp(x.sub(t.mul(float(2).add(s.mul(6)))).sub(s.mul(1.35)).div(float(1.1).add(s.mul(1.95))), 0, 1)
+          const w = sin(z.mul(3.14159)).mul(0.035).mul(float(0.34).add(s.mul(0.53)))
+          const offset = float(0.141 + 0.018 * i).add(s.mul(z).mul(0.183))
+          const cut = tslMask(abs(v.sub(offset)), max(0.001, w), aaStroke)
+          slashes = max(slashes, cut.mul(tslMask(abs(z.sub(0.5)), float(0.4), float(0.099))))
+        }
+        const rays = max(fan, slashes.mul(0.84)).mul(body).mul(alive)
+        const outer = max(max(band.mul(body), rays), max(rim.mul(0.84), orb))
+        let cream = max(max(core.mul(body), rays.mul(0.144)), orb.mul(0.88))
+        const bright = max(orb, max(wire.mul(body), cream.mul(0.78)))
+        const light = peak(y, r.mul(1.66).add(0.079)).mul(body).mul(0.269).add(peak(head, float(0.484)).mul(0.19)).add(spray.mul(0.83))
+        const soft = tslMask(v, r.mul(float(0.84).add(brushN(u.mul(2.173)).mul(0.214))).add(0.067), float(0.17))
+        const wash = soft.mul(body).mul(0.411).add(peak(y, float(0.46)).mul(peak(x.sub(0.95), float(0.945))).mul(0.131).mul(alive).mul(body))
+        const halo = peak(abs(v.sub(r.mul(0.98))), float(0.16)).mul(body)
+        cream = max(cream, rays.mul(float(0.29).add(peak(x.sub(0.42), float(0.78)).mul(0.39))))
+        let color = mix(honey, lemon, float(0.14).add(cream.mul(0.86)))
+        color = mix(color, white, bright)
+        color = color.mul(outer).add(lemon.mul(light).mul(0.693)).add(honey.mul(wash))
+        const colB = mix(color.b, min(0.881, color.b.mul(float(0.86).add(n.mul(0.12)))), body.mul(0.82))
+        const colG = mix(color.g, mix(0.772, 1, core.mul(0.82).add(wire.mul(0.18))).mul(glintVal), band.mul(body).mul(0.61))
+        const edgeSub = smoothstep(r.mul(0.48), r.mul(0.92), v).mul(band).mul(body)
+        const colFinal = vec3(
+          color.r.sub(edgeSub.mul(0.036)),
+          colG,
+          colB.sub(edgeSub.mul(0.044))
+        ).add(vec3(0.063, 0.039, 0.02).mul(halo)).sub(vec3(0, 0.05, 0.09).mul(rim).mul(float(1).sub(orb)))
         const clip = tslMask(abs(vSt.y.mul(2).sub(1)), float(0.739), float(0.241))
           .mul(smoothstep(0, 0.058, x))
           .mul(tslMask(x.sub(front), float(1.15), float(0.49)))
           .mul(tslMask(vSt.x, float(0.899), float(0.1)))
           .mul(smoothstep(tail.sub(0.141), tail.add(0.012), x))
-        const col = mix(mix(honey, lemon, float(0.14).add(core.mul(0.86))), white, wire).mul(outer)
-        return applyStudioExposure(col.mul(uStrength).mul(clip), outer.mul(uStrength).mul(clip), uRadiance)
+        return applyStudioExposure(colFinal.mul(uStrength).mul(clip), outer.mul(uStrength).mul(clip), uRadiance)
       }
-      // Vapour
+      // Vapour — 1:1 faithful TSL port of stage/pulse-shaders.js `vapour` (6 vortex curls + 6 cloud/chalk puffs).
       const t = uClock
-      const p = vec2(vSt.x.mul(uExtent.x), vSt.y.mul(2).sub(1).mul(uExtent.y))
-      const x = p.x, k = uSeed.mul(1.564)
+      const p0 = vec2(vSt.x.mul(uExtent.x), vSt.y.mul(2).sub(1).mul(uExtent.y))
+      const x = p0.x, k = uSeed.mul(1.564)
       const grow = smoothstep(0.05, 0.48, t)
+      const v = x.sub(t.mul(float(1.18).add(sin(k).mul(0.57))))
       const w = smoothstep(0, 2.1, x)
       const amp = float(0.081).add(grow.mul(0.16)).add(min(x, 3).mul(0.074)).mul(float(0.44).add(w.mul(0.56)))
-      const v = x.sub(t.mul(float(1.18).add(sin(k).mul(0.57))))
-      const py = p.y.sub(grow.mul(0.236).add(sin(v.mul(2.897).add(k)).mul(0.164).mul(w)))
-      const u = x.sub(t.mul(1.36))
-      const noise = float(0.68).add(brushN(u.mul(4.2).add(k)).mul(0.49)).add(brushN(u.mul(9).sub(py)).mul(0.211))
-      const den = py.div(max(amp.mul(noise), 1e-4))
+      If(abs(vSt.y.mul(2).sub(1)).greaterThan(0.996).or(x.greaterThan(float(1.66).add(t.mul(14)))), () => { Discard() })
+      const py0 = p0.y.sub(grow.mul(0.236).add(sin(v.mul(2.897).add(k)).mul(0.164).mul(w)).add(sin(v.mul(4.144).add(k).add(t.mul(0.83))).mul(0.091).mul(w)))
+      const raw = vec2(p0.x, py0)
+      let p = raw
+      for (let i = 0; i < 6; i++) {
+        const m = float(i)
+        const side = float((i % 2) * 2 - 1)
+        const pivot = vec2(float(0.24 + 0.834 * i).add(t.mul(0.851)).add(rand1(m).mul(0.237)), side.mul(float(0.13).add(grow.mul(0.19))))
+        const radius = float(0.205).add(w.mul(0.29)).add(grow.mul(0.204)).mul(float(0.7).add(rand1(float(i + 10)).mul(0.73)))
+        p = curl(p, pivot, radius, side.mul(float(1.81).add(grow.mul(1.21)).add(sin(k.add(i)).mul(0.68))))
+      }
+      const u = p.x.sub(t.mul(1.36))
+      const flow = sin(u.mul(4.14).add(k)).add(sin(u.mul(6.18).add(k).add(t)).mul(0.43)).add(sin(u.mul(14.07).sub(t.mul(3)).add(k)).mul(0.16))
+      const r = p.y.sub(flow.mul(amp).mul(0.328))
+      const noise = float(0.68).add(brushN(u.mul(4.2).add(k)).mul(0.49)).add(brushN(u.mul(9).sub(p.y)).mul(0.211))
+      const den = r.div(max(amp.mul(noise), 1e-4))
       const body = tslMask(abs(den), float(1), float(0.21))
       const curlEdge = tslMask(abs(den.sub(0.52)), float(0.32), float(0.23))
+      const gaps = brushN(u.mul(2.38).add(k).add(den.mul(0.16)))
+      const outer = tslMask(abs(den.add(1.46)), float(0.28), float(0.14)).mul(smoothstep(0.16, 0.69, gaps))
+      let cloud = float(0), chalk = float(0)
+      const mixP = mix(p, raw, 0.817)
+      for (let j = 0; j < 6; j++) {
+        const id = float(j)
+        const cx = float(0.52 + j * 0.872).add(t.mul(float(0.71).add(rand1(id).mul(0.16))))
+        const cy = rand1(float(j + 1.4)).sub(0.5).mul(float(0.123).add(w.mul(0.95))).add(cos(float(j).add(t.mul(4))).mul(0.227))
+        const q = float(0.132).add(w.mul(0.475)).add(t.mul(0.186)).mul(float(0.646).add(rand1(float(j + 14)).mul(0.58)))
+        const pt = mixP.sub(vec2(cx, cy)).div(max(q, 1e-4))
+        const ang = atan(pt.y, pt.x.add(1e-7))
+        const l = length(pt).sub(cos(ang.mul(4).add(j).add(t.mul(9))).mul(0.143)).sub(sin(ang.mul(7).add(j)).mul(0.047))
+        cloud = max(cloud, tslMask(l, float(0.94), float(0.272)))
+        chalk = max(chalk, tslMask(abs(l.sub(0.884)), float(0.144), float(0.229)).mul(smoothstep(0.02, 0.66, pt.y)).mul(tslMask(l, float(1.44), float(0.11))))
+      }
+      const breakup = float(1).sub(smoothstep(0.34, 0.78, t).mul(float(1).sub(gaps)))
       const drift = smoothstep(t.mul(0.72), t.mul(0.72).add(0.174), x).mul(tslMask(x, t.mul(14).add(1), float(0.66)))
-      const a = body.mul(0.139).add(curlEdge.mul(0.125)).mul(drift).mul(tslMask(abs(vSt.y.mul(2).sub(1)), float(0.813), float(0.18))).mul(tslMask(vSt.x, float(0.84), float(0.14)))
-      const col = mix(vec3(0.253, 0.292, 0.35), vec3(0.609, 0.665, 0.764), min(1, float(0.22).add(curlEdge.mul(0.513))))
+      const a = body.mul(0.139).add(curlEdge.mul(0.125)).add(outer.mul(0.088)).add(cloud.mul(0.486)).add(chalk.mul(0.153))
+        .mul(breakup).mul(drift)
+        .mul(tslMask(abs(vSt.y.mul(2).sub(1)), float(0.813), float(0.18)))
+        .mul(tslMask(vSt.x, float(0.84), float(0.14)))
+      const col = mix(vec3(0.253, 0.292, 0.35), vec3(0.609, 0.665, 0.764), min(1, float(0.22).add(curlEdge.mul(0.513)).add(outer.mul(0.34)).add(chalk.mul(0.472)).add(cloud.mul(0.271))))
       return applyStudioExposure(col.mul(a).mul(uStrength), a.mul(uStrength), uRadiance)
     })()
     bindUniformProxy(mat, { tint: uTint, strength: uStrength, clock: uClock, seed: uSeed, extent: uExtent, ...proxyExtras })

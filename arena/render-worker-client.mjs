@@ -109,8 +109,8 @@ function makeSparseEmotes(players) {
 export async function createRenderWorkerGame(canvas, paths, progress, profiler = null, onStage = null, options = {}) {
   const WorkerCtor = options.Worker ?? globalThis.Worker
   const hasExplicitBootTimeout = Number.isFinite(options.bootTimeoutMs)
-  const bootTimeoutMs = hasExplicitBootTimeout ? options.bootTimeoutMs : (options.coarseMobile ? 9000 : 6000)
-  const assetTimeoutMs = Number.isFinite(options.assetTimeoutMs) ? options.assetTimeoutMs : 20000
+  const bootTimeoutMs = hasExplicitBootTimeout ? options.bootTimeoutMs : (options.coarseMobile ? 14000 : 6000)
+  const assetTimeoutMs = Number.isFinite(options.assetTimeoutMs) ? options.assetTimeoutMs : 22000
   let offscreen
   try {
     offscreen = canvas.transferControlToOffscreen()
@@ -441,6 +441,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     const pose = view?.state ?? state
     const actor = view?.me ?? me
     const cues = view?.events ?? events
+    const fxCues = view?.fx ?? cues
     const hidden = Boolean(globalThis.document?.hidden)
     const touch = Boolean(globalThis.document?.documentElement?.classList?.contains?.('pilot-touch'))
     const playerCount = pose?.players?.length || 0
@@ -497,6 +498,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       buf,
       ...(emotes ? { emotes } : {}),
       ...(cues?.length ? { events: cues } : {}),
+      ...(fxCues && fxCues !== cues && fxCues.length ? { fxEvents: fxCues } : {}),
       ...(pose?.damageChunks?.length ? { damageChunks: pose.damageChunks } : {}),
       ...(dragoonField || {}),
       ...(pendingHudMeta ? { hudMeta: pendingHudMeta } : {}),

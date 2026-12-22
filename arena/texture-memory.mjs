@@ -289,6 +289,10 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   function release(uploaded) {
     if (released) return
     released = true
+    if (uploaded) {
+      if (!texture.userData) texture.userData = {}
+      texture.userData._uploaded = true
+    }
     if (uploaded && typeof onBeforeRelease === 'function') {
       try { onBeforeRelease(image) } catch { /* An optional preview must not block cleanup. */ }
     }

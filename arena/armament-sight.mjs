@@ -41,7 +41,7 @@ export function sightMask(){
     // corrected so the falloff remains circular at every depth and aspect.
     material.fragmentShader='uniform vec2 fanSight; varying vec3 fanClip;\n'+material.fragmentShader.replace(
       '#include <colorspace_fragment>',`#include <colorspace_fragment>
-        vec2 ray=fanClip.xy*vec2(fanSight.x,1.)/max(fanClip.z,.0001);
+        vec2 ray=fanClip.xy*vec2(max(1.,fanSight.x),1.)/max(fanClip.z,.0001);
         float centre=1.-smoothstep(.085*.085,.285*.285,dot(ray,ray));
         gl_FragColor*=1.-.922*centre*fanSight.y;`)
   }

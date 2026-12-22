@@ -364,8 +364,10 @@ export function createGpuPacer(renderer, profiler = null) {
     while (queue.length) {
       const job = queue.shift()
       const tex = job.texture
-      if (!tex || !tex.image) {
-        job.onUploaded?.()
+      if (!tex) continue
+      const hasData = Boolean(tex.image) || (tex.isCompressedTexture && tex.mipmaps?.length > 0)
+      if (!hasData) {
+        if (tex.userData?._uploaded) job.onUploaded?.()
         continue
       }
       slotClaimedFrame = frameIndex
@@ -377,6 +379,8 @@ export function createGpuPacer(renderer, profiler = null) {
         console.warn('gpu-pacer: texture upload failed; skipping onUploaded', err)
         return false
       }
+      if (!tex.userData) tex.userData = {}
+      tex.userData._uploaded = true
       if (job.onUploaded) {
         readyCallback = job.onUploaded
         readyAtFrame = frameIndex + 1

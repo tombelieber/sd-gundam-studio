@@ -16,6 +16,7 @@ import { builders } from './landmark-builders.mjs'
 import { createBreachField } from './breach-field.mjs'
 import { crowds } from './crowds.mjs'
 import { loadOrthophoto } from './survey-format.mjs'
+import { bindDynamicOrthoLayer, createDynamicOrthoSlot } from './terrain-ortho.mjs'
 import { wingStream } from './terrain-stream.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
 import { skyline } from './skyline.mjs'
@@ -170,18 +171,24 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const optionalRigOpts={attempts:2,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:10000,timeoutScale:1.4,maxTimeoutMs:20000}
   const rigUrls=Array.isArray(paths.rigs)?paths.rigs:[]
   const rig0Url=rigUrls[0]??null
-  // Fetch core + terrain assets concurrently over HTTP/2 so cellular networks never pay a 2-wave waterfall,
-  // advancing the boot progress bar incrementally as each asset finishes.
+  // Stage A: await critical core assets (sky, pavement, primary rig0) concurrently over HTTP/2
+  // so cellular networks never pay a 2-wave waterfall.
+  // Stage B: on WebGPU, stream the 4.2 MB optional terrain orthophotos (ortho_hills + ortho_playfield)
+  // asynchronously after Stage A without blocking Hangar Frame 1; dynamic TSL ortho slots activate on arrival.
+  const deferOrthos = isWebGPU
   let loadedSteps=0
+  const bootAssetStep = deferOrthos ? .07 : .045
   const bumpProgress=()=>{
     loadedSteps++
-    progress(Math.min(.56,.28+loadedSteps*.045))
+    progress(Math.min(.56,.28+loadedSteps*bootAssetStep))
   }
   const trackBootAsset=p=>Promise.resolve(p).finally(bumpProgress)
   const loadCloudVolume=paths.clouds?retryLoad(signal=>
     fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
   {attempts:coarseMobile?1:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:coarseMobile?6000:10000,tag:'clouds'}).catch(()=>null):null
-  const [sky,pavement,rig0,hills,playfield,volume,...optionalModels]=await Promise.all([
+  const hillsPromise=imagery(paths.ortho?.hills,true,'ortho_hills','hills').catch(()=>null)
+  const playfieldPromise=imagery(paths.ortho?.playfield,false,'ortho_playfield','playfield').catch(()=>null)
+  const [sky,pavement,rig0,awaitedHills,awaitedPlayfield,volume,...optionalModels]=await Promise.all([
     trackBootAsset(retryLoad(signal=>loadTextureWithKtx2Fallback({
       ktx2Url:paths.ktx2?.sky,
       webpUrl:paths.sky,
@@ -201,8 +208,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       .then(tex=>{if(tex?.isCompressedTexture)ktx2Count++;return tex})
       .catch(error=>{console.warn('Pavement texture fallback used',error);return fallbackPavementTexture()})),
     trackBootAsset(rig0Url?retryLoad(signal=>readRig(rig0Url,signal),rigLoadOpts):null),
-    trackBootAsset(imagery(paths.ortho?.hills,true,'ortho_hills','hills').catch(()=>null)),
-    trackBootAsset(imagery(paths.ortho?.playfield,false,'ortho_playfield','playfield').catch(()=>null)),
+    deferOrthos?Promise.resolve(null):trackBootAsset(hillsPromise),
+    deferOrthos?Promise.resolve(null):trackBootAsset(playfieldPromise),
     trackBootAsset(loadCloudVolume),
     ...rigUrls.slice(1).map((url,idx)=>{
       if(!url)return null
@@ -211,6 +218,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         .catch(error=>{console.warn('Optional rig load failed',index,error);return null})
     })
   ])
+  let airspaceDisposed=false
+  let hills=awaitedHills
+  let playfield=awaitedPlayfield
   const models=[rig0,...optionalModels]
   onStage?.('scene')
   // Let the browser paint the loader between CPU-heavy geometry batches.
@@ -221,13 +231,50 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const skybox=atmosphere(scene,sky,renderer,volume,{coarseMobile})
   pavement.colorSpace=T.SRGBColorSpace
   const signs=neon(scene)
-  const ground=playfield?{...playfield,outer:hills}:hills
-  const wings=ground?wingStream(paths.ortho,undefined,pacer,{ktx2Ortho:paths.ktx2?.ortho,ktx2Manager}):null
-  if(wings){
-    ground.wing=wings.uniforms
-    if(hills)hills.wing=wings.uniforms
+  const hillsSlot=deferOrthos?createDynamicOrthoSlot():null
+  const playfieldSlot=deferOrthos?createDynamicOrthoSlot():null
+  const wings=(deferOrthos?Boolean(paths.ortho):Boolean(playfield||hills))
+    ? wingStream(paths.ortho,undefined,pacer,{ktx2Ortho:paths.ktx2?.ortho,ktx2Manager})
+    : null
+  const hillsOrtho=deferOrthos
+    ? {isDynamicOrtho:true,inner:hillsSlot,outer:null,wing:wings?.uniforms??null}
+    : hills
+  const groundOrtho=deferOrthos
+    ? {isDynamicOrtho:true,inner:playfieldSlot,outer:hillsSlot,wing:wings?.uniforms??null}
+    : (playfield?{...playfield,outer:hills}:hills)
+  const syncAerialMap=()=>{
+    const live=playfield?{...playfield,outer:hills}:hills
+    if(live&&wings){
+      live.wing=wings.uniforms
+      if(hills)hills.wing=wings.uniforms
+    }
+    scene.userData.aerialMap=live
   }
-  scene.userData.aerialMap=ground
+  if(!deferOrthos){
+    if(wings&&groundOrtho){
+      groundOrtho.wing=wings.uniforms
+      if(hills)hills.wing=wings.uniforms
+    }
+    scene.userData.aerialMap=groundOrtho
+  }else{
+    scene.userData.aerialMap=null
+    hillsPromise.then(layer=>{
+      if(!layer)return
+      if(airspaceDisposed){layer.texture?.dispose?.();return}
+      hills=layer
+      bindDynamicOrthoLayer(hillsSlot,layer)
+      syncAerialMap()
+      if(layer.texture)pacer.enqueueTexture(layer.texture)
+    })
+    playfieldPromise.then(layer=>{
+      if(!layer)return
+      if(airspaceDisposed){layer.texture?.dispose?.();return}
+      playfield=layer
+      bindDynamicOrthoLayer(playfieldSlot,layer)
+      syncAerialMap()
+      if(layer.texture)pacer.enqueueTexture(layer.texture)
+    })
+  }
   await bootYield()
   const breaches=createBreachField(scene)
   const city=skyline(scene),landmarks=architecture(scene,builders)
@@ -238,9 +285,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
   },city.uniforms,undefined,pacer,{coarseMobile})
-  const relief=terrain(scene,hills,{coarseMobile})
+  const relief=terrain(scene,hillsOrtho,{coarseMobile})
   await bootYield()
-  const quays=shores(scene,ground)
+  const quays=shores(scene,groundOrtho)
   await bootYield()
   const streets=roads(scene,pavement,{coarseMobile})
   const building=[relief,quays,signs,streets,city,landmarks,crowds(scene),districts]
@@ -845,6 +892,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     resize()
   }
   function dispose(){
+    airspaceDisposed=true
     wings?.reset?.()
     fx.clear?.()
     computeFx.dispose?.()
@@ -880,7 +928,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get autoFit(){return autoFitMeta}
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
-  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,photo:hills,cycle:flight.cycle,renderer,degraded,
+  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
     backend,isWebGPU,optics,computeFx,engineInfo,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},

@@ -210,6 +210,8 @@ function startWorkerRuntime(scope) {
   let pendingLookDy = 0
   let pendingLookCount = 0
   let pendingEvents = []
+  let pendingFxEvents = []
+  let hasDistinctFx = false
   let damageChunks = []
   let activeDragoonPods = []
   let setCombat2FrameFn = null
@@ -347,6 +349,10 @@ function startWorkerRuntime(scope) {
 
     const f = frameTarget
     const events = pendingEvents.length ? pendingEvents.splice(0) : []
+    const fxEvents = hasDistinctFx
+      ? (pendingFxEvents.length ? pendingFxEvents.splice(0) : [])
+      : (pendingFxEvents.length = 0, events)
+    hasDistinctFx = false
     f.state.events = events
     f.state.damageChunks = damageChunks
     f.state.dragoonPods = activeDragoonPods
@@ -379,9 +385,10 @@ function startWorkerRuntime(scope) {
         activeFrameCtx = { f, me, events, camOverride }
       }
     }
-    setCombat2FrameFn?.(f.state, events)
+    setCombat2FrameFn?.(f.state, fxEvents)
+    const viewArg = fxEvents !== events ? { state: f.state, me, events, fx: fxEvents } : null
     const nextWeather = game.draw(
-      f.state, me, events, inp, f.dt, f.menu, f.settings, null,
+      f.state, me, events, inp, f.dt, f.menu, f.settings, viewArg,
       f.passiveShield, f.rawFrameMs, camOverride
     )
     if (nextWeather) lastWeather = nextWeather
@@ -631,6 +638,19 @@ function startWorkerRuntime(scope) {
           for (let i = 0; i < msg.events.length; i++) pendingEvents.push(msg.events[i])
           if (pendingEvents.length > 240) pendingEvents.splice(0, pendingEvents.length - 240)
         }
+        if (Array.isArray(msg.fxEvents)) {
+          if (!hasDistinctFx && pendingEvents.length && !pendingFxEvents.length) {
+            // Backfill earlier non-distinct events queued in this same tick before the first distinct fxEvents.
+            const back = pendingEvents.length - (Array.isArray(msg.events) ? msg.events.length : 0)
+            for (let i = 0; i < back; i++) pendingFxEvents.push(pendingEvents[i])
+          }
+          hasDistinctFx = true
+          for (let i = 0; i < msg.fxEvents.length; i++) pendingFxEvents.push(msg.fxEvents[i])
+          if (pendingFxEvents.length > 240) pendingFxEvents.splice(0, pendingFxEvents.length - 240)
+        } else if (hasDistinctFx && Array.isArray(msg.events) && msg.events.length) {
+          for (let i = 0; i < msg.events.length; i++) pendingFxEvents.push(msg.events[i])
+          if (pendingFxEvents.length > 240) pendingFxEvents.splice(0, pendingFxEvents.length - 240)
+        }
         if (msg.damageChunks) damageChunks = msg.damageChunks
         if ('dragoonPods' in msg) activeDragoonPods = Array.isArray(msg.dragoonPods) ? msg.dragoonPods : []
         if (msg.hudMeta) {
@@ -658,6 +678,8 @@ function startWorkerRuntime(scope) {
         break
       case MSG.RESET:
         pendingEvents.length = 0
+        pendingFxEvents.length = 0
+        hasDistinctFx = false
         damageChunks = []
         activeDragoonPods = []
         game?.reset?.()

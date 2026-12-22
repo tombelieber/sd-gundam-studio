@@ -303,7 +303,13 @@ function makeRadiatorExp(TSL,uRadiance){
   const dye=c.div(max(0.0001,peak))
   const hb=dye.mul(float(0.13).add(dye.mul(0.87)))
   const jade=clamp(dye.g.sub(max(dye.b,dye.r)).mul(1.46),0,1)
-  const hue=vec3(hb.r.mul(float(1).sub(jade.mul(0.19))),hb.g,hb.b.add(jade.mul(0.238)))
+  // Preserve Studio Wings.html electric cyan -> cobalt-indigo hue against ACES magenta-white shift.
+  const azure=clamp(dye.b.sub(max(dye.r,dye.g)).mul(1.25),0,1)
+  const hue=vec3(
+   hb.r.mul(float(1).sub(jade.mul(0.19)).sub(azure.mul(0.26))),
+   hb.g.add(azure.mul(0.14)),
+   hb.b.add(jade.mul(0.238))
+  )
   const lit=peak.mul(float(0.46).add(smoothstep(0,0.87,peak).mul(0.54))).div(float(1).add(peak.mul(0.166)))
   return vec4(hue.mul(lit).mul(uRadiance),clamp(alpha,0,1))
  }
@@ -375,8 +381,8 @@ export function radiators(wings,camera,options=null){
      }
      const sheetMat=createNodeMaterial('base',{
        ...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false,
-       blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantColorFactor,
-       blendColor:new WebGPU.Color(0.5,0.5,0.5),blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+       blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.OneFactor,
+       blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
      })
      bindConstAlphaColor(sheetMat,WebGPU,0.5)
      const vLoc=varying(vec2(0,0),'vSingleLoc_'+i+'_'+(side>0?'L':'R'))
@@ -597,15 +603,15 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
   const prevHook=m.userData._wgBeforeRender
   m.userData._wgBeforeRender=()=>{prevHook?.();syncSight()}
   return (rgba)=>{
-   const ray=clipV.xy.mul(vec2(uFS.x,1)).div(max(clipV.z,0.0001))
+   const ray=clipV.xy.mul(vec2(max(1,uFS.x),1)).div(max(clipV.z,0.0001))
    const centre=float(1).sub(smoothstep(0.085*0.085,0.285*0.285,dot(ray,ray)))
    return rgba.mul(float(1).sub(centre.mul(uFS.y).mul(0.922)))
   }
  }
  const sheetMat=createNodeMaterial('base',{
   ...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false,
-  blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.ConstantColorFactor,
-  blendColor:new WebGPU.Color(0.5,0.5,0.5),blendAlpha:0.5,blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+  blendDst:WebGPU.OneMinusSrcAlphaFactor,blendSrcAlpha:WebGPU.OneFactor,
+  blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
  })
  bindConstAlphaColor(sheetMat,WebGPU,0.5)
  const aSpan=attribute('aSpan','float'),aFlank=attribute('aFlank','float'),aSeed=attribute('aSeed','float'),aLevel=attribute('aLevel','float')

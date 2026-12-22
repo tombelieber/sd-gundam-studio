@@ -2,7 +2,7 @@ import * as T from 'three'
 import {horizonVertex, ridgeFog, matchHorizonContrast} from './terrain-horizon.mjs'
 import {forestMap} from './terrain-forest.mjs'
 import {jointMap} from './terrain-geology.mjs'
-import {orthoShader,orthoKey} from './terrain-ortho.mjs'
+import {orthoShader,orthoKey,createOrthoSamplerTSL} from './terrain-ortho.mjs'
 
 // Recover ground-cover normals from the wrapped height field.
 // BA stores the signed slopes, R carries shade and G retains hue.
@@ -159,20 +159,16 @@ export function mountainMaterial(ortho,shadowMap) {
     const uNoise = TSL.texture(tex)
     const uStone = TSL.texture(stone)
     const uTreeSh = TSL.texture(shadowMap)
-    const inner = ortho?.texture ? ortho : ortho?.outer
-    const outer = ortho?.texture && ortho?.outer?.texture ? ortho.outer : null
+    const sampleBaseOrtho = createOrthoSamplerTSL(TSL, WebGPU, ortho, { dummy })
     const wing = ortho?.wing
-    const sampleLayer = (layer, xz) => {
-      const z0 = layer.texture.flipY ? layer.south : layer.north
-      const sx = 1 / (layer.east - layer.west)
-      const sy = (layer.texture.flipY ? -1 : 1) / (layer.south - layer.north)
-      const uv = xz.sub(TSL.vec2(layer.west, z0)).mul(TSL.vec2(sx, sy))
-      const border = TSL.min(uv, TSL.vec2(1).sub(uv))
-      const g = TSL.texture(layer.texture, uv)
-      return TSL.vec4(g.rgb, g.a.mul(TSL.smoothstep(0.0, 0.012, TSL.min(border.x, border.y))))
-    }
     const uWingMap = wing?.map ? TSL.texture(wing.map.value ?? dummy) : null
-    if (uWingMap && wing.map) { const prev = uWingMap.update.bind(uWingMap); uWingMap.onUpdate((f) => { uWingMap.value = wing.map.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT) }
+    if (uWingMap && wing.map) {
+      Object.defineProperty(uWingMap, '_value', {
+        configurable: true,
+        get() { return wing.map.value ?? dummy },
+        set() {},
+      })
+    }
     const uWingBounds = wing?.bounds ? TSL.uniform(wing.bounds.value ?? new T.Vector4()) : null
     if (uWingBounds && wing.bounds) uWingBounds.onUpdate(() => { uWingBounds.value = wing.bounds.value; return uWingBounds.value }, TSL.NodeUpdateType.OBJECT)
     const uWingWeight = wing?.weight ? TSL.uniform(wing.weight.value ?? 0) : null
@@ -183,15 +179,7 @@ export function mountainMaterial(ortho,shadowMap) {
       return TSL.clamp(uWingWeight, 0, 1).mul(TSL.smoothstep(0.0, 22.0, TSL.min(dist.x, dist.y)))
     }
     const sampleOrtho = (xz) => {
-      const base = !inner?.texture
-        ? TSL.vec4(0)
-        : outer
-          ? (() => {
-              const c = sampleLayer(inner, xz), h = sampleLayer(outer, xz)
-              const fw = h.a.mul(TSL.float(1).sub(c.a)), w = c.a.add(fw)
-              return TSL.vec4(c.rgb.mul(c.a).add(h.rgb.mul(fw)).div(TSL.max(0.0001, w)), w)
-            })()
-          : sampleLayer(inner, xz)
+      const base = sampleBaseOrtho(xz)
       if (!uWingMap) return base
       const uvW = xz.sub(uWingBounds.xy).mul(uWingBounds.zw)
       const mask = wingMask(uvW)
