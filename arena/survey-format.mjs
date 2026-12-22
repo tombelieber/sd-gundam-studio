@@ -42,6 +42,18 @@ export async function surveyGeometry(h, bytes) {
 }
 
 export function surveyAtlas(bitmap, options) {
+  if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
+    // WebGPU has no VideoFrameTexture/SRGB8_ALPHA8 internalFormat path. Use a
+    // standard sRGB Texture so WebGPURenderer uploads RGBA8 sRGB with mipmaps.
+    const map = new T.Texture(bitmap)
+    map.colorSpace = T.SRGBColorSpace
+    map.generateMipmaps = true
+    map.minFilter = T.LinearMipmapLinearFilter
+    map.flipY = false
+    map.anisotropy = 4
+    map.needsUpdate = true
+    return releaseImageOnUpload(map, options?.onBeforeRelease)
+  }
   // Upload one still frame through texImage2D. The immutable sRGB subimage
   // path can stall a flight for >100 ms on Metal at 4K. Keep sRGB in the
   // actual storage so mips filter in linear light. Do not decode it twice.
@@ -56,10 +68,16 @@ export function surveyAtlas(bitmap, options) {
 }
 
 async function decodedOrthophoto(image, decode, options) {
-  // ImageBitmap ignores UNPACK_FLIP_Y_WEBGL. Keep north at V=1 through
-  // the decode and retain the corresponding world-space registration.
+  // WebGL2 VideoFrameTexture ignores UNPACK_FLIP_Y_WEBGL, so decode pre-flipped
+  // there. WebGPU copyExternalImageToTexture honors map.flipY directly, so keep
+  // imageOrientation:'none' with map.flipY=true to avoid a double flip while
+  // keeping south at V=0 / north at V=1 for terrain-ortho, terrain-surface,
+  // shore-masonry, and skyline-lighting.
+  const isWebGPU = !!globalThis.__ARENA_WEBGPU_RUNTIME__
   const bitmap = await decode.call(globalThis, image, {
-    imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none'
+    imageOrientation: isWebGPU ? 'none' : 'flipY',
+    colorSpaceConversion: 'none',
+    premultiplyAlpha: 'none'
   })
   const map = surveyAtlas(bitmap, options)
   map.flipY = true

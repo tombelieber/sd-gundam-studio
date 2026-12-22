@@ -22,9 +22,47 @@ for (const {x,z,lot} of ferryLots) {
 export function pierFinish(material, field) {
   const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
   if (rt) {
+    const { TSL, WebGPU } = rt
     material.userData.pierLimits = bounds
     const key = (material.customProgramCacheKey?.() ?? '') + '|terminal'
     material.customProgramCacheKey = () => key
+    if (material.userData._hasTerminalAttr) {
+      const flat = new Float32Array(bounds.length * 4)
+      for (let i = 0; i < bounds.length; i++) {
+        flat[i * 4] = bounds[i].x
+        flat[i * 4 + 1] = bounds[i].y
+        flat[i * 4 + 2] = bounds[i].z
+        flat[i * 4 + 3] = bounds[i].w
+      }
+      const pierStorage = new WebGPU.StorageBufferAttribute(flat, 4)
+      const uPierLimits = TSL.storage(pierStorage, 'vec4', bounds.length).toReadOnly()
+      const vFerry = TSL.varyingProperty('vec4', 'vFerryPoint')
+      const prevPos = material.positionNode
+      material.positionNode = TSL.Fn(() => {
+        const p = prevPos ? prevPos : TSL.positionLocal
+        const wp = TSL.modelWorldMatrix.mul(TSL.vec4(p, 1.0)).xyz
+        vFerry.assign(TSL.vec4(wp, TSL.attribute('terminal', 'float')))
+        return p
+      })()
+      const hiVec = field?.uniforms?.breachHigh
+        ? TSL.uniform(field.uniforms.breachHigh.value)
+        : TSL.vec3(1e5)
+      if (field?.uniforms?.breachHigh) {
+        hiVec.onUpdate(() => { hiVec.value = field.uniforms.breachHigh.value; return hiVec.value }, TSL.NodeUpdateType.OBJECT)
+      }
+      material.userData.ferrySurfaceNode = TSL.Fn(() => {
+        const term = vFerry.w
+        const raw = vFerry.xyz
+        const idx = TSL.clamp(TSL.int(term.add(0.5)), 0, Math.max(0, bounds.length - 1))
+        const lim = uPierLimits.element(idx)
+        const clamped = TSL.vec3(
+          TSL.clamp(raw.x, lim.x, lim.z),
+          raw.y,
+          TSL.clamp(raw.z, lim.y, lim.w)
+        )
+        return TSL.select(term.lessThan(0.5), hiVec.add(1.0), TSL.select(term.greaterThan(254.5), raw, clamped))
+      })
+    }
     field?.patch?.(material, 'ferrySurface', true)
     return
   }
@@ -64,5 +102,6 @@ export function pierFinish(material, field) {
 export function pierInstances(mesh, terminals, field) {
   if (!field) return
   mesh.geometry.setAttribute('terminal', new InstancedBufferAttribute(terminals, 1))
+  if (mesh.material?.userData) mesh.material.userData._hasTerminalAttr = true
   pierFinish(mesh.material, field)
 }

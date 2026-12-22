@@ -286,6 +286,8 @@ export function fallingSurvey(scene,light,sources) {
       }
       const vPoint = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz.toVarying('vSfPoint')
       const vFallState = TSL.vec3(0, 0, 1).toVarying('vSfState')
+      const vFallDim = TSL.float(1).toVarying('vSfDim')
+      const vFallRot = TSL.vec4(0, 0, 0, 1).toVarying('vSfRot')
       paint.positionNode = TSL.Fn(() => {
         const rest = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz
         const band = TSL.int(0).toVar()
@@ -298,6 +300,7 @@ export function fallingSurvey(scene,light,sources) {
         const rotation = uDropPose.element(band.add(1))
         const section = uDropPose.element(band.add(2))
         const shape = uDropPose.element(band.add(3))
+        vFallRot.assign(rotation)
         vFallState.assign(TSL.vec3(TSL.clamp(section.z.negate(), 0, 1), section.w, TSL.select(rest.y.greaterThan(section.x.add(0.01)).and(band.add(4).lessThan(TSL.int(uDropCount).mul(4))), 0.0, 1.0)))
         const arm = rest.sub(TSL.vec3(uDropLimit.x, section.y, uDropLimit.z))
         const folded = turnTier(rotation, arm.mul(shape.w)).toVar()
@@ -308,8 +311,12 @@ export function fallingSurvey(scene,light,sources) {
         const mScale = TSL.max(TSL.modelWorldMatrix.element(0).x, 1e-4)
         return target.xyz.add(folded).sub(mPos).div(mScale)
       })()
+      const vm3 = TSL.mat3(TSL.modelViewMatrix.element(0).xyz, TSL.modelViewMatrix.element(1).xyz, TSL.modelViewMatrix.element(2).xyz)
+      paint.normalNode = TSL.normalize(vm3.mul(turnTier(vFallRot, TSL.normalGeometry)))
       const baseColor = paint.colorNode || TSL.texture(map, TSL.uv())
-      paint.colorNode = TSL.Fn(() => {
+      const baseEm = paint.emissiveNode || TSL.vec3(0)
+      const SfOut = TSL.struct({ col: 'vec4', dim: 'float' })
+      const sfEval = TSL.Fn(() => {
         const c = TSL.vec4(baseColor).toVar()
         TSL.If(vPoint.y.lessThan(uDropLimit.y).or(vPoint.y.greaterThan(uDropLimit.w)).or(vFallState.z.lessThan(0.51)), () => { TSL.Discard() })
         const cell = TSL.floor(vPoint.mul(TSL.vec3(1.63, 1.22, 1.63)))
@@ -322,8 +329,11 @@ export function fallingSurvey(scene,light,sources) {
         TSL.If(paneLoss.lessThan(broken.mul(0.18)).or(vFallState.y.greaterThan(0.62).and(paneLoss.lessThan(TSL.smoothstep(0.62, 1.0, vFallState.y)))), () => { TSL.Discard() })
         const dim = TSL.float(1).sub(TSL.smoothstep(0.0, broken.add(0.045), TSL.max(0.0, broken.mul(1.4).sub(paneLoss))).mul(0.93))
           .mul(TSL.float(1).sub(strain.mul(0.29)).sub(vFallState.y.mul(0.47)))
-        return TSL.vec4(c.rgb.mul(dim), c.a)
+        return SfOut(TSL.vec4(c.rgb.mul(dim), c.a), dim)
       })()
+      void vFallDim
+      paint.colorNode = sfEval.get('col')
+      paint.emissiveNode = TSL.vec3(baseEm).mul(sfEval.get('dim'))
       paint.userData.uniforms = { ...(paint.userData.uniforms || {}), dropPose: slot.dropPose, dropLimit: slot.dropLimit, dropCount: slot.dropCount }
       slot.paint = paint
       return paint
@@ -491,6 +501,7 @@ export function fallingSurvey(scene,light,sources) {
       const src=indices[j]*16, dst=j*16, low=data[src+13]*h, high=data[src+14]*h
       fillFrame(slot.frames,dst,data,src,low,high,w,d)
     }
+    if (slot._wgFramesStorage) slot._wgFramesStorage.needsUpdate = true
     mountSlot(slot,districtId,cacheKey,source,geometry)
     return true
   }
@@ -529,6 +540,7 @@ export function fallingSurvey(scene,light,sources) {
       const high=ground+data[src+14]*spanH
       fillFrame(slot.frames,dst,data,src,low,high,w,d)
     }
+    if (slot._wgFramesStorage) slot._wgFramesStorage.needsUpdate = true
     mountSlot(slot,districtId,cacheKey,source,geometry)
     return true
   }

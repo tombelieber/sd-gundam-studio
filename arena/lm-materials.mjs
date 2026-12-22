@@ -173,6 +173,7 @@ export function facadeMaterial(scene) {
     const landmarkAttr = TSL.attribute('landmark', 'float')
     const vPanel = TSL.vec4(panelAttr.xyz, landmarkAttr).toVarying('vLmPanel')
     const vWorld = TSL.vec3(0).toVarying('vLmWorld')
+    const vLmNorm = TSL.normalGeometry.toVarying('vLmNorm')
     const ifcIdx = landmarks.findIndex(l => l.key === 'ifc')
     const plazaIdx = landmarks.findIndex(l => l.key === 'plaza')
     const iccIdx = landmarks.findIndex(l => l.key === 'icc')
@@ -190,14 +191,21 @@ export function facadeMaterial(scene) {
     const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: true, side: DoubleSide })
     material.name = 'Harbour glass, stone and steel'
     material.positionNode = TSL.Fn(() => {
-      const p = TSL.positionGeometry.toVar()
+      const p = TSL.positionLocal.toVar()
       const panelUV = panelAttr.xy.toVar()
+      const nRot = TSL.normalGeometry.toVar()
       TSL.If(panelAttr.w.greaterThan(0.0), () => {
         const rx = uTurn.x.mul(panelAttr.x).sub(uTurn.y.mul(panelAttr.y))
         const ry = uTurn.y.mul(panelAttr.x).add(uTurn.x.mul(panelAttr.y))
         p.xy.addAssign(TSL.vec2(rx, ry).sub(panelAttr.xy))
         panelUV.assign(TSL.positionGeometry.xy)
       })
+      TSL.If(panelAttr.w.equal(1.0), () => {
+        const nrx = uTurn.x.mul(nRot.x).sub(uTurn.y.mul(nRot.y))
+        const nry = uTurn.y.mul(nRot.x).add(uTurn.x.mul(nRot.y))
+        nRot.xy.assign(TSL.vec2(nrx, nry))
+      })
+      vLmNorm.assign(nRot)
       vPanel.assign(TSL.vec4(panelUV, panelAttr.z, landmarkAttr))
       vWorld.assign(p)
       return p
@@ -210,7 +218,7 @@ export function facadeMaterial(scene) {
       const night = uWeather.x, wet = uWeather.y, flash = uWeather.z, cloud = uWeather.w
       const dark = TSL.smoothstep(0.72, 1.0, night)
       const dusk = TSL.smoothstep(0.065, 0.71, night)
-      const outward = TSL.normalize(TSL.normalWorld).toVar()
+      const outward = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(vLmNorm, 0.0)).xyz).toVar()
       const horiz = TSL.abs(outward.y).greaterThan(0.72)
       const axis = TSL.select(horiz, TSL.vec3(1, 0, 0), TSL.normalize(TSL.vec3(outward.z, 0, outward.x.negate())).mul(TSL.select(TSL.abs(outward.z).greaterThan(TSL.abs(outward.x)), TSL.sign(outward.z), TSL.sign(outward.x))))
       const up0 = TSL.cross(outward, axis)

@@ -9,7 +9,7 @@ function garments(texture,lighting) {
   const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
   if (rt) {
     const { TSL, WebGPU } = rt
-    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
+    const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.magFilter = dummy.minFilter = WebGPU.LinearFilter; dummy.needsUpdate = true
     const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
     const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
     const uNeon = texSync(lighting.uRoadNeon)
@@ -22,6 +22,7 @@ function garments(texture,lighting) {
     const vBody = TSL.positionGeometry.toVarying('vCwBody')
     const vStreet = TSL.vec2(0).toVarying('vCwStreet')
     const vCol = TSL.vec3(1).toVarying('vCwCol')
+    const vCwNorm = TSL.vec3(0, 1, 0).toVarying('vCwNorm')
     const pose = (i) => TSL.textureLoad(uPeople, TSL.ivec2(i, TSL.instanceIndex))
     const drapeZ = (p) => {
       const l = pose(3 * bone.count + dye.trousers).a
@@ -36,6 +37,10 @@ function garments(texture,lighting) {
       const a = pose(part), b = pose(part.add(1)), c = pose(part.add(2))
       const origin = TSL.vec3(a.w, b.w, c.w)
       const pLocal = TSL.positionGeometry
+      const size = TSL.vec3(TSL.dot(a.xyz, a.xyz), TSL.dot(b.xyz, b.xyz), TSL.dot(c.xyz, c.xyz))
+      const ns = TSL.normalGeometry.div(TSL.max(size, TSL.vec3(1e-5)))
+      const rotN = a.xyz.mul(ns.x).add(b.xyz.mul(ns.y)).add(c.xyz.mul(ns.z))
+      vCwNorm.assign(TSL.select(size.x.equal(0.0), TSL.vec3(0, 1, 0), rotN))
       const tr = origin.add(a.xyz.mul(pLocal.x)).add(b.xyz.mul(pLocal.y)).add(c.xyz.mul(pLocal.z)).toVar()
       const pal = pose(TSL.int(3 * bone.count).add(TSL.int(panel.y)))
       vCol.assign(TSL.vertexColor().rgb.mul(pal.rgb))
@@ -49,21 +54,42 @@ function garments(texture,lighting) {
         })
       }).ElseIf(part.equal(3 * bone.hem), () => {
         tr.addAssign(c.xyz.mul(drapeZ(pLocal)))
+      }).ElseIf(part.equal(3 * bone.leg).or(part.equal(3 * (bone.leg + 3))), () => {
+        const ih = TSL.int(3 * bone.hem)
+        const x = pose(ih).toVar(), y = pose(ih.add(1)).toVar(), z = pose(ih.add(2)).toVar()
+        const isCoat = TSL.dot(x.xyz, x.xyz).greaterThan(0.0)
+        TSL.If(isCoat.not(), () => { x.assign(pose(0)); y.assign(pose(1)); z.assign(pose(2)) })
+        TSL.If(isCoat.or(pLocal.y.greaterThan(-0.21)), () => {
+          const sz = TSL.max(TSL.vec3(TSL.dot(x.xyz, x.xyz), TSL.dot(y.xyz, y.xyz), TSL.dot(z.xyz, z.xyz)), TSL.vec3(1e-5))
+          const delta = tr.sub(TSL.vec3(x.w, y.w, z.w))
+          const local = TSL.vec3(TSL.dot(delta, x.xyz), TSL.dot(delta, y.xyz), TSL.dot(delta, z.xyz)).div(sz)
+          const fold = TSL.select(isCoat, drapeZ(local), TSL.float(0))
+          const radial = TSL.vec2(local.x, local.z.sub(fold))
+          const radius = TSL.length(radial.div(TSL.vec2(0.169, 0.126)))
+          const under = TSL.select(isCoat, TSL.smoothstep(-0.362, -0.247, local.y), TSL.smoothstep(-0.17, -0.074, local.y))
+          const push = TSL.float(1).sub(TSL.float(1).div(TSL.max(1.0, radius))).mul(under)
+          tr.subAssign(x.xyz.mul(radial.x).add(z.xyz.mul(radial.y)).mul(push))
+        })
       })
       vStreet.assign(tr.xz)
       return tr
     })()
-    const lineBand = (d, w) => {
-      const aa = TSL.max(0.00073, TSL.fwidth(d))
+    const vm3 = TSL.mat3(TSL.modelViewMatrix.element(0).xyz, TSL.modelViewMatrix.element(1).xyz, TSL.modelViewMatrix.element(2).xyz)
+    mat.normalNode = TSL.normalize(vm3.mul(vCwNorm))
+    const lineBandAA = (d, w, fw) => {
+      const aa = TSL.max(0.00073, fw)
       return TSL.float(1).sub(TSL.smoothstep(w.sub(aa), w.add(aa), TSL.abs(d)))
     }
     const CrowdOut = TSL.struct({ col: 'vec3', em: 'vec3' })
     const res = TSL.Fn(() => {
       const col = vCol.toVar()
       const p = vBody
+      const joint = TSL.floor(vTailor.x.add(0.5))
       const d = TSL.floor(vTailor.y.add(0.5))
       const st = TSL.floor(vTailor.z.add(0.5))
-      const aa = TSL.length(TSL.fwidth(p))
+      const fwBody = TSL.fwidth(p).toVar()
+      const fwPx = TSL.max(fwBody.x, fwBody.y).toVar()
+      const aa = TSL.length(fwBody)
       const close = TSL.float(1).sub(TSL.smoothstep(0.025, 0.09, aa))
       TSL.If(close.greaterThan(0.001), () => {
         const fabric = TSL.float(1).toVar(), seam = TSL.float(0).toVar()
@@ -72,6 +98,44 @@ function garments(texture,lighting) {
           const fold = TSL.sin(drape.mul(129).add(TSL.sin(p.x.mul(37).add(p.y.mul(19)).add(TSL.cos(p.y.mul(12)).mul(2.5))).mul(3)))
           fabric.subAssign(TSL.select(d.equal(1), 0.11, 0.077).mul(TSL.max(0, fold)).mul(TSL.float(1).sub(TSL.smoothstep(0.009, 0.025, aa))))
           fabric.mulAssign(TSL.float(0.96).add(TSL.sin(p.y.mul(60).add(p.x.mul(24))).mul(0.052)))
+          TSL.If(d.equal(1), () => {
+            fabric.mulAssign(TSL.float(0.94).add(TSL.sin(p.z.mul(78).add(p.y.mul(16))).mul(0.064)))
+            seam.addAssign(lineBandAA(p.z, TSL.float(0.002), fwBody.z).mul(0.31))
+          }).ElseIf(d.equal(0).and(st.equal(2)), () => {
+            const stripe = TSL.fract(drape.mul(14).add(0.21))
+            fabric.mulAssign(TSL.float(1).sub(lineBandAA(stripe.sub(0.5).div(14), TSL.float(0.006), fwBody.y).mul(0.39)))
+          })
+        })
+        TSL.If(joint.equal(0).and(d.equal(0)), () => {
+          const panelAbs = TSL.abs(p.x)
+          const chest = TSL.step(0.09, p.z).mul(TSL.step(0.132, p.y))
+          TSL.If(st.equal(1), () => {
+            seam.addAssign(chest.mul(lineBandAA(p.x, TSL.float(0.004), fwBody.x)).mul(0.53))
+            const btn = TSL.length(TSL.vec2(p.x, TSL.fract(p.y.mul(11.4).add(0.13)).div(11.4).sub(0.043)))
+            fabric.addAssign(chest.mul(lineBandAA(btn, TSL.float(0.005), fwPx)).mul(0.78))
+            const sq = TSL.max(TSL.abs(p.x.sub(0.094)), TSL.abs(p.y.sub(0.364)))
+            seam.addAssign(chest.mul(lineBandAA(sq.sub(0.044), TSL.float(0.002), fwPx)).mul(0.31))
+          }).ElseIf(st.equal(3).or(st.equal(4)), () => {
+            const cord = panelAbs.sub(0.048).sub(TSL.sin(p.y.mul(42)).mul(0.005))
+            seam.addAssign(chest.mul(lineBandAA(p.x, TSL.float(0.008), fwBody.x)).mul(0.88))
+            fabric.addAssign(chest.mul(lineBandAA(p.x, TSL.float(0.002), fwBody.x)).mul(0.45))
+            fabric.addAssign(chest.mul(lineBandAA(cord, TSL.float(0.003), fwBody.x)).mul(TSL.step(0.347, p.y)).mul(0.63))
+            seam.addAssign(TSL.step(0.07, p.z).mul(lineBandAA(panelAbs.add(p.y.mul(0.48)).sub(0.189), TSL.float(0.006), fwPx)).mul(TSL.step(0.046, p.y)).mul(TSL.step(p.y, 0.175)).mul(0.55))
+          })
+          fabric.mulAssign(TSL.float(1).sub(lineBandAA(p.y.sub(0.004), TSL.float(0.008), fwBody.y).mul(0.21)))
+        })
+        TSL.If(joint.equal(1).and(d.equal(3)).and(p.z.greaterThan(0.03)), () => {
+          const cheek = TSL.length(TSL.vec2(TSL.abs(p.x).sub(0.044), p.y.add(0.029)))
+          const orbital = TSL.length(TSL.vec2(TSL.abs(p.x).sub(0.032), p.y.sub(0.001).mul(1.7)))
+          const nose = TSL.length(TSL.vec2(p.x, p.y.add(0.04)))
+          col.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(1.0, 0.83, 0.8), TSL.float(1).sub(TSL.smoothstep(0.008, 0.032, cheek))))
+          seam.addAssign(TSL.float(1).sub(TSL.smoothstep(0.002, 0.024, orbital)).mul(0.23))
+          seam.addAssign(TSL.float(1).sub(TSL.smoothstep(0.006, 0.016, nose)).mul(0.18))
+          TSL.If(p.z.greaterThan(0.087), () => {
+            const mouth = TSL.length(TSL.vec2(p.x, p.y.add(0.062).sub(TSL.smoothstep(0, 0.02, TSL.abs(p.x)).mul(0.004)).mul(3)))
+            col.mulAssign(TSL.mix(TSL.vec3(1), TSL.vec3(0.88, 0.57, 0.53), TSL.float(1).sub(TSL.smoothstep(0.011, 0.023, mouth))))
+            seam.addAssign(TSL.float(1).sub(TSL.smoothstep(0.006, 0.022, mouth)).mul(0.25))
+          })
         })
         TSL.If(d.equal(5), () => {
           const ang = TSL.atan(p.x, p.z)
@@ -86,7 +150,7 @@ function garments(texture,lighting) {
       TSL.If(uShops.greaterThan(0.5).and(uDusk.greaterThan(0.01)), () => {
         const uv = vStreet.add(TSL.normalWorld.xz.mul(0.58)).sub(uRect.xy).div(uRect.zw)
         const b = TSL.min(uv, TSL.vec2(1).sub(uv))
-        const glow = uNeon.sample(uv).rgb.mul(TSL.smoothstep(0, 0.006, TSL.min(b.x, b.y)))
+        const glow = uNeon.sample(uv).level(0).rgb.mul(TSL.smoothstep(0, 0.006, TSL.min(b.x, b.y)))
         const rim = TSL.pow(TSL.float(1).sub(TSL.abs(TSL.dot(TSL.normalView, TSL.normalize(TSL.positionView.negate())))), 3.0)
         const varnish = TSL.select(d.equal(5).or(d.equal(10)), 0.22, 0.043)
         em.addAssign(glow.mul(uDusk).mul(col.mul(0.94).add(rim.mul(varnish))))
@@ -339,7 +403,7 @@ export function crowds(scene) {
       const {x,y,z} = camera.position
       const distance = CROWD_DISTANCE[quality]
       if (y>distance) return
-      screen.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      screen.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse), camera.coordinateSystem)
       visible.length=0
       for(const site of spots) {
         const {route,people,radius}=site

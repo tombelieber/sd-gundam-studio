@@ -12,7 +12,7 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
     Fn, If, vec2, vec3, vec4, float, mat3,
     abs, atan, clamp, cos, dot, exp, floor, fract, fwidth, length, max, min, mix,
     mod, normalize, pow, sign, sin, smoothstep, step,
-    cameraViewMatrix, normalView, positionGeometry, positionView,
+    cameraViewMatrix, normalView, positionGeometry, positionLocal, positionView,
     texture, uniform, varyingProperty,
   } = TSL
   const bindU = (holder, fb) => {
@@ -77,7 +77,7 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
   const material = new WebGPU.MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0.13 })
   material.positionNode = Fn(() => {
     vDeckXZ.assign(positionGeometry.xz)
-    return positionGeometry
+    return positionLocal
   })()
   const p = vDeckXZ
   const aa = max(0.002, length(fwidth(p)).mul(0.5))
@@ -148,7 +148,7 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
       .toVar()
     If(deckRain.greaterThan(0.02).and(detail.greaterThan(0.05)), () => {
       slope.addAssign(raindrops(p.mul(1.68), deckClock).mul(deckRain).mul(detail).mul(0.18))
-      slope.addAssign(deckGrain.sample(p.mul(0.48).sub(deckWind.mul(deckClock.mul(0.035)))).rg.sub(0.2).mul(deckRain).mul(0.09))
+      slope.addAssign(deckGrain.sample(p.mul(0.48).sub(deckWind.mul(deckClock.mul(0.035)))).level(0).rg.sub(0.2).mul(deckRain).mul(0.09))
     })
     return slope
   })()
@@ -179,7 +179,7 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
       const viewDir = normalize(positionView.negate())
       const grazing = float(1.0).sub(clamp(dot(deckNormalView, viewDir), 0.0, 1.0))
       const fresnel = float(0.15).add(pow(grazing, 3.0).mul(0.74))
-      em.addAssign(deckMirror.sample(scr).rgb.mul(mask.mul(fresnel).mul(water).mul(deckReflection)))
+      em.addAssign(deckMirror.sample(scr).level(0).rgb.mul(mask.mul(fresnel).mul(water).mul(deckReflection)))
     })
     return em
   })()
