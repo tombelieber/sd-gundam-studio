@@ -216,7 +216,7 @@ function buildFinishesTSL(uniforms,grain){
     Fn,float,int,vec2,vec3,vec4,attribute,varying,uniform,uniformArray,texture,
     mix,clamp,smoothstep,step,abs,max,min,pow,sin,cos,exp,atan,asin,dot,normalize,length,reflect,
     positionLocal,normalLocal,modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,
-    fwidth,select,acesFilmicToneMapping,workingToColorSpace
+    fwidth,select,acesFilmicToneMapping,sRGBTransferOETF
   }=TSL
   const paint=createNodeMaterial('base',{side:WebGPU.DoubleSide,toneMapped:false})
   const wrap=(src,fallback)=>uniform(src&&'value' in src?src.value:fallback)
@@ -365,7 +365,7 @@ function buildFinishesTSL(uniforms,grain){
     void uBlips; void uFlightCourse; void cos
 
     const outCol=select(matId.greaterThan(13.5),proj,select(matId.greaterThan(12.5),glassCol,painted))
-    return vec4(workingToColorSpace(acesFilmicToneMapping(max(outCol,vec3(0,0,0)),float(1.05)),WebGPU.SRGBColorSpace),1)
+    return vec4(sRGBTransferOETF(acesFilmicToneMapping(max(outCol,vec3(0,0,0)),float(1.05))),1)
   })()
 
   bindUniformProxy(paint,{

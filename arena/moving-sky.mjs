@@ -185,7 +185,8 @@ export function movingSky(renderer,volume,dome){
   const camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const RT=rt ? rt.WebGPU.RenderTarget : T.WebGLRenderTarget
   const targets=[0,1].map(()=>new RT(1,1,{
-    type:T.HalfFloatType,depthBuffer:false,wrapS:T.RepeatWrapping
+    type:T.HalfFloatType,depthBuffer:false,wrapS:T.RepeatWrapping,
+    minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false
   }))
   let index=0,q=-1,last=-10
   function setQuality(quality){

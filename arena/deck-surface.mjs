@@ -153,6 +153,9 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
     return slope
   })()
 
+  const vm3 = mat3(cameraViewMatrix[0].xyz, cameraViewMatrix[1].xyz, cameraViewMatrix[2].xyz)
+  const deckNormalView = normalize(vm3.mul(vec3(slopeNode.x, 1.0, slopeNode.y)))
+
   const emissiveAndRefl = Fn(() => {
     const phase = atan(p.x, p.y.add(1e-5)).div(6.2831853).add(0.5)
     const chase = pow(fract(phase.mul(6.0).sub(deckClock.mul(0.55))), 6.0)
@@ -174,18 +177,18 @@ function makeDeckSurfaceNodeMaterial(rt, uniforms) {
       const bounds = min(scr, vec2(1.0).sub(scr))
       const mask = smoothstep(0.005, 0.09, min(bounds.x, bounds.y))
       const viewDir = normalize(positionView.negate())
-      const grazing = float(1.0).sub(clamp(dot(normalView, viewDir), 0.0, 1.0))
+      const grazing = float(1.0).sub(clamp(dot(deckNormalView, viewDir), 0.0, 1.0))
       const fresnel = float(0.15).add(pow(grazing, 3.0).mul(0.74))
       em.addAssign(deckMirror.sample(scr).rgb.mul(mask.mul(fresnel).mul(water).mul(deckReflection)))
     })
     return em
   })()
 
-  const vm3 = mat3(cameraViewMatrix[0].xyz, cameraViewMatrix[1].xyz, cameraViewMatrix[2].xyz)
+  void normalView
   material.colorNode = baseColor
   material.roughnessNode = clamp(mix(float(0.80).sub(wetness.mul(0.25)).sub(damp.mul(0.16)), 0.11, water).add(fine.sub(0.16).mul(0.22)).add(grate.mul(0.13)), 0.105, 0.94)
   material.metalnessNode = float(0.13).add(grate.mul(0.3)).add(socket.mul(0.24).mul(detail))
-  material.normalNode = normalize(vm3.mul(vec3(slopeNode.x, 1.0, slopeNode.y)))
+  material.normalNode = deckNormalView
   material.emissiveNode = emissiveAndRefl
   material.userData.tslUniforms = uniforms
   return material

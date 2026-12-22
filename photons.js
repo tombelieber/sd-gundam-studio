@@ -390,7 +390,7 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  const {
   Fn,float,int,vec2,vec3,vec4,attribute,varying,uniform,uniformArray,uv,
   mix,clamp,smoothstep,abs,floor,fract,min,max,pow,exp,sin,cos,dot,normalize,length,fwidth,
-  modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,select
+  modelViewMatrix,modelNormalMatrix,cameraProjectionMatrix,positionLocal,instanceIndex,storage,select
  }=TSL
  const mirrorScalar=(src,init)=>{
   const n=uniform(src?.value??init)
@@ -451,10 +451,17 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  const aSpan=attribute('aSpan','float'),aFlank=attribute('aFlank','float'),aSeed=attribute('aSeed','float'),aLevel=attribute('aLevel','float')
  const vLoc=varying(vec2(0,0),'vRadLoc'),vMeta=varying(vec3(0,0,0),'vRadMeta'),vSClip=varying(vec3(0,0,1),'vRadClip')
  const applySheetSight=attachSight(sheetMat,vSClip)
- sheetMat.vertexNode=Fn(()=>{
+ sheetMat.vertexNode=Fn((builder)=>{
+  const obj=builder.object
   const u=uv().y.mul(1.144).sub(0.081),x=uv().x.mul(3.12).sub(0.81)
   vLoc.assign(vec2(x,u));vMeta.assign(vec3(aSpan,aSeed,aLevel))
-  const clip=cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(aFlank.mul(x),aSpan.mul(u),0,1)))
+  let lp=vec4(aFlank.mul(x),aSpan.mul(u),0,1)
+  if(obj?.isInstancedMesh&&obj.instanceMatrix){
+   const st=obj.userData._wgInstStorage||(obj.userData._wgInstStorage=new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array,16))
+   const im=storage(st,'mat4',Math.max(obj.instanceMatrix.count,1)).toReadOnly().element(instanceIndex)
+   lp=im.mul(lp)
+  }
+  const clip=cameraProjectionMatrix.mul(modelViewMatrix.mul(lp))
   vSClip.assign(clip.xyw)
   return clip
  })()
@@ -485,12 +492,20 @@ function buildRadiatorNodeMaterials(count,timeRef,paperRef,shockRef,wingMats,lev
  const keelMat=createNodeMaterial('base',{...blend,side:WebGPU.DoubleSide,forceSinglePass:true,toneMapped:false})
  const vSt=varying(vec2(0,0),'vKeelSt'),vEdge=varying(float(0),'vKeelEdge'),vKL=varying(float(0),'vKeelLvl'),vKClip=varying(vec3(0,0,1),'vKeelClip')
  const applyKeelSight=attachSight(keelMat,vKClip)
- keelMat.vertexNode=Fn(()=>{
+ keelMat.vertexNode=Fn((builder)=>{
+  const obj=builder.object
   const t=uv().y,z=uv().x.mul(2).sub(1)
   vSt.assign(vec2(z,t));vKL.assign(aLevel)
-  const p=vec3(aFlank.mul(0.186),t.mul(aSpan),z.mul(float(0.18).mul(float(1).sub(t)).add(0.006)))
-  const view=modelViewMatrix.mul(vec4(p,1))
-  const n=normalize(modelNormalMatrix.mul(vec3(0,0,1)))
+  let lp=vec4(aFlank.mul(0.186),t.mul(aSpan),z.mul(float(0.18).mul(float(1).sub(t)).add(0.006)),1)
+  let ln=vec4(0,0,1,0)
+  if(obj?.isInstancedMesh&&obj.instanceMatrix){
+   const st=obj.userData._wgInstStorage||(obj.userData._wgInstStorage=new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array,16))
+   const im=storage(st,'mat4',Math.max(obj.instanceMatrix.count,1)).toReadOnly().element(instanceIndex)
+   lp=im.mul(lp)
+   ln=im.mul(ln)
+  }
+  const view=modelViewMatrix.mul(lp)
+  const n=normalize(modelNormalMatrix.mul(ln.xyz))
   vEdge.assign(float(1).sub(smoothstep(0.035,0.43,abs(dot(n,normalize(view.xyz))))))
   const clip=cameraProjectionMatrix.mul(view)
   vKClip.assign(clip.xyw)
@@ -755,6 +770,8 @@ export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}=
    if(vis){
      sheetMesh.instanceMatrix.needsUpdate=true
      keelMesh.instanceMatrix.needsUpdate=true
+     if(sheetMesh.userData?._wgInstStorage)sheetMesh.userData._wgInstStorage.needsUpdate=true
+     if(keelMesh.userData?._wgInstStorage)keelMesh.userData._wgInstStorage.needsUpdate=true
      if(attrsDirty){
        sheetGeo.attributes.aSpan.needsUpdate=true
        sheetGeo.attributes.aFlank.needsUpdate=true

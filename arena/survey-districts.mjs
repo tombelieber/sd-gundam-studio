@@ -7,6 +7,7 @@ import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
 import { fallingSurvey } from './survey-fall.mjs'
 import { limitDistrictDraw } from './survey-range.mjs'
+import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
 const REACH = [0, 42, 118]
 const MOBILE_BASE_REACH = [0, 60, 140]
@@ -63,6 +64,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   }
 
   function shell(geometry, map) {
+    upgradeGeometryForWebGPU(geometry)
     const mesh = new Mesh(geometry, light.material(map))
     scene.userData.breachField?.mesh(mesh, 'vPoint', true,'survey')
     return mesh

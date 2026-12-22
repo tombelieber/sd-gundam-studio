@@ -566,8 +566,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           extraWarmMeshes.push(m)
         }
       }
-      releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:q<=1})
-      staticBuffersReleased=true
+      if(!isWebGPU){
+        releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:q<=1})
+        staticBuffersReleased=true
+      }
     }
     const restoreWarmVfx=pushWarmVfx()
     try{

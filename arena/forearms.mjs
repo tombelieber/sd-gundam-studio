@@ -7,6 +7,7 @@ import {sleeve} from './sleeve.mjs'
 import {enamel} from './model.mjs'
 import {localPaint,markPanels,envelope} from './panel-paint.mjs'
 import {gripShade} from './grip-shade.mjs'
+import {upgradeGeometryForWebGPU} from './tsl-helpers.mjs'
 
 const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash|Plume[0-3])\.([LR])$/
 const parts=['hand','rifle','rail','cuff','upper','pod0','pod1','pod2','pod3']
@@ -178,7 +179,10 @@ export function forearms(world,assets){
     const subset=geometries.get(pilot.asset)
     if(!Object.values(subset)[0]?.getAttribute('panelPosition')){
       const attribute=localPaint(pilot.asset.lod[0],pilot.asset.links,pilot.mesh.skeleton.boneInverses)
-      for(const g of Object.values(subset))g.setAttribute('panelPosition',attribute)
+      for(const g of Object.values(subset)){
+        g.setAttribute('panelPosition',attribute)
+        upgradeGeometryForWebGPU(g)
+      }
     }
     for(const [side,meshes] of Object.entries(arms)){
       const socket=pilot.byName['Set.'+side]
@@ -274,6 +278,7 @@ export function forearms(world,assets){
   async function prepare(renderer,camera,pilot){
     begin(pilot,camera,{})
     for(const side of ['L','R'])for(const kind of parts)arms[side][kind].visible=!!arms[side][kind].geometry
+    scene.traverse(o=>{if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)})
     await renderer.compileAsync(scene,camera)
     const rect=renderer.getScissor(new T.Vector4()),enabled=renderer.getScissorTest()
     try{

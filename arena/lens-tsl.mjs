@@ -20,7 +20,7 @@ export function lensTSL(renderer, options = null) {
     Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, uniformArray,
     pass, screenUV, screenCoordinate, mix, clamp, smoothstep, step, abs,
     dot, length, max, min, pow, exp, fract, sqrt, inversesqrt, normalize,
-    cross, acesFilmicToneMapping, workingToColorSpace
+    cross, acesFilmicToneMapping, sRGBTransferOETF
   } = TSL
 
   const keepHdrOnDrop = Boolean(options?.keepHdrOnDrop)
@@ -356,7 +356,7 @@ export function lensTSL(renderer, options = null) {
       c.mulAssign(float(1.028).sub(smoothstep(0.045, 0.49, dot(radius, radius)).mul(0.255)))
       const linearClamped = max(c, vec3(0, 0, 0))
       // Single-pass ACES Filmic tonemapping + sRGB encode + 8-bit sky dither.
-      const mapped = workingToColorSpace(acesFilmicToneMapping(linearClamped, uExposure), WebGPU.SRGBColorSpace)
+      const mapped = sRGBTransferOETF(acesFilmicToneMapping(linearClamped, uExposure))
       const dither = fract(float(52.982).mul(fract(dot(screenCoordinate.xy, vec2(0.06711, 0.00584))))).sub(0.5).div(255)
       return vec4(max(mapped.add(dither), vec3(0, 0, 0)), 1)
     })()

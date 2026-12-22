@@ -305,9 +305,15 @@ export function atmosphere(scene,texture,renderer,volume){
   const domeMat=rt
     ? (()=>{
         const fb2=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1)
+        fb2.wrapS=T.RepeatWrapping
+        fb2.minFilter=fb2.magFilter=T.LinearFilter
+        fb2.generateMipmaps=false
         fb2.needsUpdate=true
         const fb3=new T.Data3DTexture(new Uint8Array([0,0]),1,1,1)
         fb3.format=T.RGFormat
+        fb3.wrapS=fb3.wrapT=fb3.wrapR=T.RepeatWrapping
+        fb3.minFilter=fb3.magFilter=T.LinearFilter
+        fb3.generateMipmaps=false
         fb3.needsUpdate=true
         return makeDomeNodeMaterial(rt,u,fb2,fb3)
       })()

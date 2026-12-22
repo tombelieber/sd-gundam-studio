@@ -7,6 +7,7 @@ import { glazing } from './cockpit-glass.mjs'
 import { projector, tracker } from './cockpit-optic.mjs'
 import { reliefMap } from './cockpit-depth.mjs'
 import { ice, rose, jade, mint, gold } from './fx-shapes.mjs'
+import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
 const { clamp,damp,smoothstep }=T.MathUtils
 
@@ -269,6 +270,7 @@ function interior(){
     const visor=glass.visor.visible,rain=glass.rain.visible
     glass.visor.visible=glass.rain.visible=true
     try{
+      near.traverse(o=>{if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)})
       await prepareDisplay(renderer,near,eye)
     }finally{
       glass.visor.visible=visor
