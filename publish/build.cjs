@@ -110,7 +110,7 @@ for(const file of fs.readdirSync(site).sort()){
 const tokens={
  __REV__:hash.digest('hex').slice(0,16),__PLAY_REV__:playRevision,
  __VIEW_REV__:['Freedom','Kit','Wings'].map(view=>views[view+'.html']).join('-'),
- __PLAY_ASSETS__:assets.filter(file=>/\.(?:js|bin|webp|woff2)$/.test(file)).map(file=>'/sortie/'+file).join(',')
+ __PLAY_ASSETS__:assets.filter(file=>/\.(?:js|bin|webp|woff2|ktx2|wasm)$/.test(file)).map(file=>'/sortie/'+file).join(',')
 }
 fs.writeFileSync(site+'/sw.js',fs.readFileSync('publish/sw.js','utf8')
  .replace(/__(?:REV|PLAY_REV|VIEW_REV|PLAY_ASSETS)__/g,token=>tokens[token]))

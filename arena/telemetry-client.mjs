@@ -198,13 +198,17 @@ export function createTelemetryClient(profiler, {
     }
   }
 
-  function reportBootEvent(kind, { stage = '', cause = null, verdict = null, bootMs = null } = {}) {
+  let bootStallCount = 0
+  function reportBootEvent(kind, { stage = '', cause = null, verdict = null, bootMs = null, force = false } = {}) {
     if (kind === 'boot-start') {
       if (bootStartSent || bootReadySent) return Promise.resolve(false)
       bootStartSent = true
     } else if (kind === 'boot-stall') {
-      if (bootReadySent || bootStallSent) return Promise.resolve(false)
+      if (bootReadySent) return Promise.resolve(false)
+      if (!force && bootStallSent) return Promise.resolve(false)
+      if (bootStallCount >= 2) return Promise.resolve(false)
       bootStallSent = true
+      bootStallCount++
     } else if (kind === 'boot-error') {
       if (bootErrorSent) return Promise.resolve(false)
       bootErrorSent = true

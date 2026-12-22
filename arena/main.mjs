@@ -1579,7 +1579,7 @@ addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{
   bootGate.onVisibilityChange(document.hidden)
   if(document.hidden){
-    if(!bootReadyMs)telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs})
+    if(!bootReadyMs)telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs,force:true})
     if(active()&&!session.paused)telemetry.flush('session-end')
     if(active())profiler.endSession(true,'hidden')
     profiler.flushCheckpoint?.()
@@ -1594,7 +1594,7 @@ document.addEventListener('visibilitychange',()=>{
   last=0
 })
 addEventListener('pagehide',()=>{
-  if(!bootReadyMs)telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs})
+  if(!bootReadyMs)telemetry.reportBootEvent?.('boot-stall',{stage:bootStage,bootMs:performance.now()-bootStartMs,force:true})
   profiler.flushCheckpoint?.()
   if(active()){
     telemetry.flush('session-end')

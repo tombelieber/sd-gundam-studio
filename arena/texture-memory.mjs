@@ -306,7 +306,9 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
     }
     // A queued district may be disposed before the pacer reaches it.
     // Leave no closed bitmap for a later initTexture call.
-    if (source.data === image) source.data = null
+    // Three.js r185 WebGPURenderer checks `image === undefined` before reading `image.complete`,
+    // so clearing to `null` throws TypeError on WebGPU while WebGL2 expects `null`.
+    if (source.data === image) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
   }
   const prev = texture.onUpdate
   texture.onUpdate = tex => {
@@ -417,7 +419,7 @@ export function releaseDataTextureOnUpload(texture) {
   texture.onUpdate = tex => {
     texture.onUpdate = null
     prev?.(tex)
-    if (source.data === data) source.data = null
+    if (source.data === data) source.data = globalThis.__ARENA_WEBGPU_RUNTIME__ ? undefined : null
   }
   return true
 }

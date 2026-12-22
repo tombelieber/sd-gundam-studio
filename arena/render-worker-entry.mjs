@@ -414,6 +414,9 @@ function startWorkerRuntime(scope) {
       if (msg.lookPort) bindLookPort(msg.lookPort)
 
       const initLang = msg.lang || 'en'
+      const wantGpuHud = msg.useGpuHud === true
+      gpuHudAllowed = wantGpuHud
+      gpuHudMaxDpr = Number.isFinite(msg.maxDpr) ? Math.max(0.5, Math.min(1.5, msg.maxDpr)) : 1.5
       const [{ hydrateCityFromSlab, loadCityData }, { loadLocale }] = await Promise.all([
         import('./city-data-stub.mjs'),
         import('./locale-loader.mjs'),
@@ -425,13 +428,12 @@ function startWorkerRuntime(scope) {
       const localePromise = initLang && initLang !== 'en'
         ? loadLocale(initLang).then(() => loadedLocales.add(initLang)).catch(() => {})
         : Promise.resolve()
-      await Promise.all([cityPromise, localePromise])
+      // Hydrate CITY_DATA BEFORE importing airspace because map modules read CITY_DATA at eval time;
+      // fetch locale in parallel with airspace/hud imports.
+      await cityPromise
+      post({ type: MSG.STAGE, stage: 'worker-imports' })
       post({ type: MSG.PROGRESS, p: 0.28 })
 
-      // Import airspace and hud AFTER city slab hydration because map modules read CITY_DATA at eval time.
-      const wantGpuHud = msg.useGpuHud === true
-      gpuHudAllowed = wantGpuHud
-      gpuHudMaxDpr = Number.isFinite(msg.maxDpr) ? Math.max(0.5, Math.min(1.5, msg.maxDpr)) : 1.5
       const hudModsP = wantGpuHud
         ? Promise.all([
             import('./gpu-hud.mjs'),
@@ -444,6 +446,7 @@ function startWorkerRuntime(scope) {
         import('./free-airspace.mjs'),
         import('./armament-optics.mjs'),
       ])
+      await localePromise
       freeAirspaceFn = freeAirspace
       setCombat2FrameFn = setCombat2Frame
 

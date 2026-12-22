@@ -148,8 +148,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       ...(ktx2Url&&ktx2Manager?.isSupported?{ktx2Url,ktx2Manager,flipY:true,name:tag}:{})
     }
     const texture=await retryLoad(
-      ()=>loadOrthophoto(spec.url,loader,undefined,undefined,loadOpts),
-      {attempts:2,delayMs:400,maxDelayMs:1500,jitterRatio:.2,timeoutMs:20000,tag}
+      signal=>loadOrthophoto(spec.url,loader,undefined,undefined,{...loadOpts,...(signal?{signal}:{})}),
+      {attempts:coarseMobile?1:2,delayMs:350,maxDelayMs:1200,jitterRatio:.2,timeoutMs:coarseMobile?8000:16000,tag}
     ).catch(()=>null)
     if(!texture)return
     if(texture.isCompressedTexture)ktx2Count++
@@ -157,7 +157,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const fresh=await loadOrthophoto(spec.url,loader,undefined,undefined,ktx2Url&&ktx2Manager?.isSupported?{ktx2Url,ktx2Manager,flipY:true,name:tag}:undefined).catch(()=>null)
       if(!fresh)return null
       const data=fresh.source?.data??null
-      if(data)fresh.source.data=null
+      if(data)fresh.source.data=isWebGPU?undefined:null
       fresh.dispose()
       return data
     })
@@ -165,14 +165,24 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     return {texture,west,north,east:west+width,south:north+height,rect:spec.rect,
       get chartImage(){return chartImage}}
   }
-  const textureLoadOpts={attempts:3,delayMs:250,maxDelayMs:2000,jitterRatio:.2,timeoutMs:12000,timeoutScale:1.5,maxTimeoutMs:30000}
-  const rigLoadOpts={attempts:4,delayMs:300,maxDelayMs:2500,jitterRatio:.2,timeoutMs:30000,timeoutScale:1.5,maxTimeoutMs:60000,tag:'rig0'}
-  const optionalRigOpts={attempts:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:12000,timeoutScale:1.5,maxTimeoutMs:30000}
+  const textureLoadOpts={attempts:coarseMobile?2:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:coarseMobile?8000:12000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?12000:24000}
+  const rigLoadOpts={attempts:coarseMobile?3:4,delayMs:300,maxDelayMs:2000,jitterRatio:.2,timeoutMs:coarseMobile?18000:25000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?30000:45000,tag:'rig0'}
+  const optionalRigOpts={attempts:2,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:10000,timeoutScale:1.4,maxTimeoutMs:20000}
   const rigUrls=Array.isArray(paths.rigs)?paths.rigs:[]
   const rig0Url=rigUrls[0]??null
-  // Stage A: load critical core assets (sky, pavement, primary rig0) without contention from optional orthophotos.
-  const [sky,pavement,rig0]=await Promise.all([
-    retryLoad(signal=>loadTextureWithKtx2Fallback({
+  // Fetch core + terrain assets concurrently over HTTP/2 so cellular networks never pay a 2-wave waterfall,
+  // advancing the boot progress bar incrementally as each asset finishes.
+  let loadedSteps=0
+  const bumpProgress=()=>{
+    loadedSteps++
+    progress(Math.min(.56,.28+loadedSteps*.045))
+  }
+  const trackBootAsset=p=>Promise.resolve(p).finally(bumpProgress)
+  const loadCloudVolume=paths.clouds?retryLoad(signal=>
+    fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
+  {attempts:coarseMobile?1:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:coarseMobile?6000:10000,tag:'clouds'}).catch(()=>null):null
+  const [sky,pavement,rig0,hills,playfield,volume,...optionalModels]=await Promise.all([
+    trackBootAsset(retryLoad(signal=>loadTextureWithKtx2Fallback({
       ktx2Url:paths.ktx2?.sky,
       webpUrl:paths.sky,
       ktx2Manager,
@@ -180,8 +190,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       loadWebp:url=>loadTextureWithAbort(url,signal,loader)
     }),{...textureLoadOpts,tag:'sky'})
       .then(tex=>{if(tex?.isCompressedTexture)ktx2Count++;return tex})
-      .catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()}),
-    retryLoad(signal=>loadTextureWithKtx2Fallback({
+      .catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()})),
+    trackBootAsset(retryLoad(signal=>loadTextureWithKtx2Fallback({
       ktx2Url:paths.ktx2?.pavement,
       webpUrl:paths.pavement,
       ktx2Manager,
@@ -189,18 +199,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       loadWebp:url=>loadTextureWithAbort(url,signal,loader)
     }),{...textureLoadOpts,tag:'pavement'})
       .then(tex=>{if(tex?.isCompressedTexture)ktx2Count++;return tex})
-      .catch(error=>{console.warn('Pavement texture fallback used',error);return fallbackPavementTexture()}),
-    rig0Url?retryLoad(signal=>readRig(rig0Url,signal),rigLoadOpts):null
-  ])
-  progress(.35)
-  // Stage B: load non-fatal terrain imagery, cloud volume, and optional secondary rigs after rig0 settles.
-  const loadCloudVolume=paths.clouds?retryLoad(signal=>
-    fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
-  {attempts:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:10000,tag:'clouds'}).catch(()=>null):null
-  const [hills,playfield,volume,...optionalModels]=await Promise.all([
-    imagery(paths.ortho?.hills,true,'ortho_hills','hills').catch(()=>null),
-    imagery(paths.ortho?.playfield,false,'ortho_playfield','playfield').catch(()=>null),
-    loadCloudVolume,
+      .catch(error=>{console.warn('Pavement texture fallback used',error);return fallbackPavementTexture()})),
+    trackBootAsset(rig0Url?retryLoad(signal=>readRig(rig0Url,signal),rigLoadOpts):null),
+    trackBootAsset(imagery(paths.ortho?.hills,true,'ortho_hills','hills').catch(()=>null)),
+    trackBootAsset(imagery(paths.ortho?.playfield,false,'ortho_playfield','playfield').catch(()=>null)),
+    trackBootAsset(loadCloudVolume),
     ...rigUrls.slice(1).map((url,idx)=>{
       if(!url)return null
       const index=idx+1

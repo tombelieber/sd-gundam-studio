@@ -6,7 +6,7 @@ const revision='__PLAY_REV__'
 const published=new Set('__PLAY_ASSETS__'.split(','))
 const shell=['/','/shell.js','/install.js','/en.json','/manifest.webmanifest','/icon-192.png','/icon-512.png']
 const play=path=>path==='/play'||path==='/play.html'
-const asset=path=>typeof path==='string'&&/^\/sortie\/(?:[0-9a-f]{16}\.(?:js|webp|bin)|(?:label|mark)\.woff2)$/.test(path)
+const asset=path=>typeof path==='string'&&/^\/sortie\/(?:[0-9a-f]{16}\.(?:js|webp|bin|ktx2|wasm)|(?:label|mark)\.woff2|basis_transcoder\.(?:js|wasm))$/.test(path)
 const view=path=>/^\/(Kit|Freedom|Wings)(\.html)?$/.test(path)
 const publicRequest={credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',mode:'same-origin'}
 
@@ -96,14 +96,17 @@ async function cached(key,href){
  const cache=await caches.open(name).catch(()=>null)
  const hit=await cache?.match(key)
  if(hit)return {response:hit}
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),10000)
  try{
-  const network=await fetch(href,binary?publicRequest:{redirect:'follow'})
+  const network=await fetch(href,{...(binary?publicRequest:{redirect:'follow'}),signal:controller.signal})
+  clearTimeout(timer)
   if(binary&&!valid(network,href,false))return unavailable(true)
   const response=network.redirected?new Response(network.body,{headers:network.headers,status:network.status}):network
   if(!response.ok)throw Error('Unavailable')
   const write=!binary||shareable(response)?cache?.put(key,response.clone()):undefined
   return {response,write}
- }catch{return unavailable(binary)}
+ }catch{clearTimeout(timer);return unavailable(binary)}
 }
 
 self.addEventListener('message',e=>{
