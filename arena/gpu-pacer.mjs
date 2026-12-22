@@ -42,7 +42,7 @@ function classifyRefreshBucket(frameMs, maxHz) {
 // renderScale to near minScale BEFORE stepping down the refresh-rate tier.
 export function createDrsController({
   coarseMobile = false,
-  minScale = coarseMobile ? 0.68 : 0.72,
+  minScale = coarseMobile ? 0.78 : 0.75,
   maxScale = 1.0,
   stepDown = 0.08,
   stepUp = 0.06,
@@ -56,8 +56,8 @@ export function createDrsController({
   emaAlpha = 0.14,
   targetHz = 0,
   maxTargetHz = 240,
-  minPixelRatio = coarseMobile ? 0.65 : 0.75,
-  maxPixelRatio = coarseMobile ? 1.25 : 2.0,
+  minPixelRatio = coarseMobile ? 1.0 : 0.85,
+  maxPixelRatio = coarseMobile ? 1.75 : 2.0,
 } = {}) {
   const ring = new Float32Array(DRS_RING_CAP)
   const scratch = new Float32Array(DRS_RING_CAP)
@@ -77,6 +77,7 @@ export function createDrsController({
   let upTierStreak = 0
   let upTierCandidate = 0
   let slowTierStreak = 0
+  let vsync30Streak = 0
   let lastP90Ms = 0
 
   function reset(nextScale = maxScale) {
@@ -91,6 +92,7 @@ export function createDrsController({
     upTierStreak = 0
     upTierCandidate = 0
     slowTierStreak = 0
+    vsync30Streak = 0
     lastP90Ms = 0
     if (!fixedHz) {
       detectedHz = Math.min(60, hzCap)
@@ -115,7 +117,7 @@ export function createDrsController({
     return prevCap !== hzCap
   }
 
-  function computeP90() {
+  function sortRing() {
     const n = count
     for (let i = 0; i < n; i++) scratch[i] = ring[i]
     for (let i = 1; i < n; i++) {
@@ -127,8 +129,7 @@ export function createDrsController({
       }
       scratch[j + 1] = v
     }
-    const idx = Math.min(n - 1, Math.floor((n - 1) * 0.9))
-    return scratch[idx]
+    return n
   }
 
   function sample(frameMs, hidden = false) {
@@ -141,10 +142,13 @@ export function createDrsController({
     samplesSinceChange++
 
     if (!fixedHz) {
+      const in30Band = frameMs >= 29.5 && frameMs <= 43.5
+      vsync30Streak = in30Band ? Math.min(32, vsync30Streak + 1) : 0
       const canPromote = scale >= maxScale - 0.02
       const candidateHz = classifyRefreshBucket(frameMs, hzCap)
-      if (canPromote && candidateHz > detectedHz) {
-        if (lastTierChangeMs === -Infinity || elapsedMs - lastTierChangeMs >= tierUpCooldownMs) {
+      const promoCooldown = detectedHz < HZ_BUCKETS[0] ? 1000 : tierUpCooldownMs
+      if (canPromote && candidateHz > detectedHz && frameMs < 24) {
+        if (lastTierChangeMs === -Infinity || elapsedMs - lastTierChangeMs >= promoCooldown) {
           if (upTierCandidate === 0 || candidateHz < upTierCandidate) upTierCandidate = candidateHz
           upTierStreak++
           if (upTierStreak >= tierStreakSamples) {
@@ -185,8 +189,32 @@ export function createDrsController({
     }
 
     if (count < 16) return false
-    const p90Ms = computeP90()
+    const n = sortRing()
+    const p10Ms = scratch[Math.min(n - 1, Math.floor((n - 1) * 0.1))]
+    const p50Ms = scratch[Math.min(n - 1, Math.floor((n - 1) * 0.5))]
+    const p90Ms = scratch[Math.min(n - 1, Math.floor((n - 1) * 0.9))]
     lastP90Ms = p90Ms
+
+    // OS 30Hz VSync cap (iOS Low Power Mode on 60Hz or 120Hz ProMotion where occasional
+    // 5x8.33ms = 41.7ms ticks occur): median ~33.3ms is a display cap, not fillrate pressure.
+    if (!fixedHz && vsync30Streak >= 16 && p10Ms >= 29.5 && p50Ms >= 30.5 && p50Ms <= 37.5 && p90Ms <= 43.5) {
+      if (detectedHz !== 30) {
+        detectedHz = 30
+        targetMs = 1000 / 30
+        lastTierChangeMs = elapsedMs
+        slowTierStreak = 0
+        upTierStreak = 0
+        upTierCandidate = 0
+      }
+      if (scale < maxScale) {
+        scale = maxScale
+        lastChangeMs = elapsedMs
+        samplesSinceChange = 0
+        return true
+      }
+      return false
+    }
+
     const sinceChangeMs = elapsedMs - lastChangeMs
 
     if (

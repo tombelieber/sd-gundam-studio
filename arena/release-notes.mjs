@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-destruction-fix-autolock-shield',
-    version: 'v1.28',
+    id: '2026-12-22-mobile-retina-sharpness-grounded-skyline',
+    version: 'v1.29',
     date: '2026-12-22',
-    category: 'combat',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Crisp Mobile Retina Sharpness, Low Power Mode Protection & Grounded Kowloon Mountains',
+      'zh-HK': '手機高清畫質全面還原 · 低耗電模式唔再變格仔＋九龍山脈完整回歸',
+      'zh-TW': '手機高畫質全面還原 · 低耗電模式不再糊成方塊＋九龍山脈完整回歸',
+      'zh-CN': '手机高清画质全面还原 · 低耗电模式不再糊成方块＋九龙山脉完整回归',
+      ja: 'モバイル高精細画質を完全復旧・省電力モード保護＆九龍山脈の地形復元',
+      ko: '모바일 고해상도 선명도 복원 · 저전력 모드 화질 보호 및 구룡 산맥 복구',
+      th: 'คืนความคมชัดระดับเรตินาบนมือถือ ป้องกันภาพแตกในโหมดประหยัดพลังงาน และกู้คืนแนวเขาเกาลูน'
+    },
+    summary: {
+      en: 'Fixed a triple resolution downgrade triggered when phone battery saver capped frames at 30 FPS—eliminating blocky low-res mobile visuals while lifting mobile sharpness to 1.65× and restoring Kowloon mountain ridges beneath hillside housing estates across Victoria Harbour.',
+      'zh-HK': '修復手機開低耗電模式（30 FPS）時觸發三重疊加降解像度導致畫面起大格仔嘅問題！而家會自動識別系統 30Hz 省電鎖幀並保持高清銳利，同時將手機預設解析度提升至 1.65×、拎走低畫質二次縮放，並還原九龍山脈同更飽滿嘅維港大廈，徹底消滅半空浮樓。',
+      'zh-TW': '修復手機開啟低耗電模式（30 FPS）時觸發三重疊加降解析度導致畫面變馬賽克的問題！現在會自動識別系統 30Hz 省電鎖幀並維持高解析度銳利畫面，同時將手機預設解析度提升至 1.65×、移除低畫質二次縮放，並還原九龍山脈與更完整的維港天際線，徹底消除半空浮樓。',
+      'zh-CN': '修复手机开启低耗电模式（30 FPS）时触发三重叠加降分辨率导致画面变马赛克的问题！现在会自动识别系统 30Hz 省电锁帧并维持高分辨率锐利画面，同时将手机默认分辨率提升至 1.65×、移除低画质二次缩放，并还原九龙山脉与更完整的维港天际线，彻底消除半空浮楼。',
+      ja: 'モバイルの省電力モード（30 FPS固定）で解像度が三重に低下して画面が粗くなる問題を修正しました。システム側の30Hz制限を自動判別して高精細表示を維持し、標準モバイル解像度を1.65×へ引き上げ、九龍山脈と高層ビル群の遠景も自然に復元しています。',
+      ko: '모바일 저전력 모드(30 FPS 고정)에서 해상도가 3중으로 떨어져 화면이 거칠어지던 문제를 해결했습니다. OS의 30Hz 제한을 자동 감지해 선명한 고해상도를 유지하며, 모바일 기본 해상도를 1.65×로 높이고 구룡 산맥과 항만 스카이라인도 온전히 복구했습니다.',
+      th: 'แก้ไขปัญหาความละเอียดลดลงซ้อนกัน 3 ชั้นจนภาพแตกเป็นบล็อกเมื่อเปิดโหมดประหยัดพลังงาน 30 FPS บนมือถือ ระบบตรวจจับการล็อก 30Hz อัตโนมัติเพื่อคงภาพคมชัด อัปเกรดความละเอียดมือถือเป็น 1.65× และกู้คืนแนวเขาเกาลูนพร้อมตึกริมอ่าวไม่ให้อาคารลอยกลางอากาศอีกต่อไป'
+    },
+    highlights: {
+      en: [
+        'Low Power Mode sharpness lock: steady 30 FPS OS battery-saver pacing is now recognized as a display cap instead of GPU overload, preserving crisp full-detail visuals.',
+        'Zero triple-shrink pixelation: removed stacked HDR/DRS sub-CSS downscales and upgraded mobile pixel ratio to 1.65× (1.0× minimum floor) for sharp mobile suit panels and skyline edges.',
+        'Grounded Hong Kong horizon: restored compact Kowloon mountain ridges under hillside estates and increased Victoria Harbour skyline building density on mobile.'
+      ],
+      'zh-HK': [
+        '低耗電模式零糊化：自動分辨系統 30 FPS 省電鎖幀同真正 GPU 過載，開省電模式一樣保持銳利高清。',
+        '手機畫質躍升 1.65×：移除三重疊加縮放並鎖定最低 1.0× 原生邏輯像素底線，高達裝甲線條同大廈窗格重新清晰銳利。',
+        '九龍山脈＋維港天際線回歸：還原九龍群山托住全部半山屋苑（唔再浮喺半空），並提高手機版維港樓宇密度。'
+      ],
+      'zh-TW': [
+        '低耗電模式零模糊：自動分辨系統 30 FPS 省電鎖幀與真正 GPU 過載，開啟省電模式依舊維持銳利高畫質。',
+        '手機畫質躍升 1.65×：移除三重疊加縮放並鎖定最低 1.0× 原生邏輯像素底線，機體裝甲線條與大廈窗格重新清晰銳利。',
+        '九龍山脈＋維港天際線回歸：還原九龍群山承托所有半山住宅（不再浮在半空），並提高手機版維港建築密度。'
+      ],
+      'zh-CN': [
+        '低耗电模式零模糊：自动分辨系统 30 FPS 省电锁帧与真正 GPU 过载，开启省电模式依旧维持锐利高画质。',
+        '手机画质跃升 1.65×：移除三重叠加缩放并锁定最低 1.0× 原生逻辑像素底线，机体装甲线条与大厦窗格重新清晰锐利。',
+        '九龙山脉＋维港天际线回归：还原九龙群山承托所有半山住宅（不再浮在半空），并提高手机版维港建筑密度。'
+      ],
+      ja: [
+        '省電力モードでもくっきり表示：OS側の30 FPS固定を過負荷と誤認せず、高精細な解像度と画質を維持します。',
+        'モバイル解像度を1.65×へ向上：三重の縮小処理を廃止し、最低1.0×以上のシャープな描画で機体ディテールを鮮明化。',
+        '九龍山脈と街並みを復元：山肌を軽量メッシュで戻して団地の宙浮きを解消し、ビクトリアハーバーの高層群も充実させました。'
+      ],
+      ko: [
+        '저전력 모드 화질 보호: OS의 30 FPS 제한을 GPU 과부하로 오인하지 않아 선명한 화질을 그대로 유지합니다.',
+        '모바일 해상도 1.65× 상향: 3중 축소를 제거하고 최소 1.0× 픽셀 하한을 보장해 기체 윤곽과 건물 디테일이 또렷해졌습니다.',
+        '구룡 산맥과 스카이라인 복구: 산악 지형을 경량 복원해 언덕 주택이 공중에 뜨는 현상을 없애고 항만 건물 밀도도 높였습니다.'
+      ],
+      th: [
+        'คมชัดแม้เปิดโหมดประหยัดพลังงาน: แยกแยะการล็อก 30 FPS ของระบบออกจากโหลด GPU ทำให้ภาพยังคมเต็มที่',
+        'อัปเกรดความคมชัดมือถือ 1.65×: ตัดการย่อภาพซ้อน 3 ชั้นและตั้งเพดานขั้นต่ำ 1.0× ให้เส้นสายหุ่นและตึกคมกริบ',
+        'กู้คืนแนวเขาเกาลูนและเส้นขอบฟ้าอ่าว: คืนภูเขาใต้กลุ่มอาคารบนเนินเขาและเพิ่มความหนาแน่นของตึกริมอ่าวบนมือถือ'
+      ]
+    },
+    tip: {
+      en: { keys: ['AUTO', '30 FPS', '60–120 FPS'], text: 'Play on your phone normally or even with battery saver enabled—visuals now stay razor-sharp across every match with full Kowloon mountain ridges behind Victoria Harbour.' },
+      'zh-HK': { keys: ['自動畫質', '低耗電 30 FPS', '60–120 FPS'], text: '無論正常 60–120 FPS 定開住手機低耗電模式玩，高達同香港維港山脈都會一直維持高清銳利，唔會再突然跌成馬賽克！' },
+      'zh-TW': { keys: ['自動畫質', '低耗電 30 FPS', '60–120 FPS'], text: '無論正常 60–120 FPS 或開啟手機低耗電模式遊玩，機體與香港維港山脈都會始終維持高畫質銳利，不再突然糊成馬賽克！' },
+      'zh-CN': { keys: ['自动画质', '低耗电 30 FPS', '60–120 FPS'], text: '无论正常 60–120 FPS 或开启手机低耗电模式游玩，机体与香港维港山脉都会始终维持高画质锐利，不再突然糊成马赛克！' },
+      ja: { keys: ['自動画質', '30 FPS', '60–120 FPS'], text: '通常の60〜120 FPSはもちろん省電力モード時でも、機体と香港ハーバーの山並みがくっきり高精細に表示されます。' },
+      ko: { keys: ['자동 화질', '30 FPS', '60–120 FPS'], text: '일반 60–120 FPS는 물론 저전력 모드에서도 기체와 홍콩 하버 스카이라인이 선명하게 유지됩니다.' },
+      th: { keys: ['อัตโนมัติ', '30 FPS', '60–120 FPS'], text: 'ไม่ว่าจะเล่นที่ 60–120 FPS ปกติหรือเปิดโหมดประหยัดพลังงาน ภาพหุ่นและทิวเขาอ่าวฮ่องกงจะยังคงคมชัดตลอดเกม' }
+    }
+  },
+  {
+    id: '2026-12-22-destruction-fix-autolock-shield',
+    version: 'v1.28',
+    date: '2026-12-22',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥升級',
+      'zh-TW': '戰鬥升級',
+      'zh-CN': '战斗升级',
+      ja: '戦闘強化',
+      ko: '전투 개선',
+      th: 'อัปเกรดการต่อสู้'
     },
     title: {
       en: 'Solid Building Destruction, Assistive Auto-Lock (L) & Unlimited Shield Hold',

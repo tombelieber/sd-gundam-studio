@@ -154,10 +154,12 @@ test('releaseStaticSceneCpuMemory releases static VBOs/IBOs/DataTextures on uplo
   assert.equal(releaseDataTextureOnUpload(breachTex), false)
 })
 
-test('applyMobileSceneLod trims distant sub-pixel density on coarseMobile q<=1 and restores cleanly', () => {
+test('applyMobileSceneLod trims distant sub-pixel density on coarseMobile q<=1 while keeping Kowloon ridges grounded', () => {
   const scene = new Scene()
   const estates = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 7173)
   estates.name = 'Hillside housing estates'
+  const ridges = new Mesh(new BoxGeometry(), new MeshBasicMaterial())
+  ridges.name = 'Kowloon and outlying ridges'
   const roads = new Mesh(new BoxGeometry(), new MeshBasicMaterial())
   roads.name = 'Outlying arterial roads'
   const buildingsGroup = new Group()
@@ -168,16 +170,18 @@ test('applyMobileSceneLod trims distant sub-pixel density on coarseMobile q<=1 a
   roofPlant.userData.surveyDistrict = 2
   roofPlant.userData.noReflection = true
   buildingsGroup.add(tower, roofPlant)
-  scene.add(estates, roads, buildingsGroup)
+  scene.add(estates, ridges, roads, buildingsGroup)
 
   applyMobileSceneLod(scene, true, 1)
   assert.equal(estates.count, 800)
+  assert.equal(ridges.visible, true, 'Kowloon ridges must remain visible so hillside estates never float in mid-air')
   assert.equal(roads.visible, false)
   assert.equal(tower.visible, true)
   assert.equal(roofPlant.visible, false)
 
   applyMobileSceneLod(scene, false, 2)
   assert.equal(estates.count, 7173)
+  assert.equal(ridges.visible, true)
   assert.equal(roads.visible, true)
   assert.equal(tower.visible, true)
   assert.equal(roofPlant.visible, true)

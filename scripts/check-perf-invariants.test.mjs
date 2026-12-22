@@ -38,7 +38,9 @@ function makeFixtureRepo() {
     'arena/atmosphere.mjs': 'renderer.shadowMap.autoUpdate = false\n',
     'arena/model.mjs': 'mesh.userData.reflectionGeometry = asset.lod[2]; mesh.onBeforeShadow = () => {}; mesh.onAfterShadow = () => {}\n',
     'arena/airspace.mjs': "renderer.debug.checkShaderErrors = false; resolveRendererOptions({ coarseMobile, lowGpu }); createDrsController({ coarseMobile, maxTargetHz }); optics.setRenderScale(1); const W=['Combat fragments','Masonry dust','Rubble mounds']; obj.name?.startsWith('Falling ')\n",
-    'arena/gpu-pacer.mjs': 'export const HZ = [60, 90, 120, 144, 165, 240]; export function createDrsController() { return { setMaxTargetHz() {} } }\n',
+    'arena/gpu-pacer.mjs': 'export const HZ = [60, 90, 120, 144, 165, 240]; export function createDrsController({ coarseMobile = false, minPixelRatio = coarseMobile ? 1.0 : 0.85 } = {}) { let vsync30Streak = 0; return { setMaxTargetHz() {}, vsync30Streak, minPixelRatio } }\n',
+    'arena/quality-policy.mjs': 'export function pixelBudget(q, coarse) { return coarse ? { limit: 0.85e6, ratio: 1.1 } : { limit: 0.85e6, ratio: 1 } } export function stepQualityBudget(s) { s.vsync30 = 0; return s.q }\n',
+    'arena/texture-memory.mjs': 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"])\n',
     'arena/webgl-context.mjs': 'export function resolveRendererOptions() { return { desynchronized: true } }\n',
     'arena/whats-new.mjs': "export async function open() { return import('./release-notes.mjs') }\n",
     'arena/release-notes-meta.mjs': "export const LATEST_RELEASE_ID = 'v1'\n",
@@ -112,6 +114,16 @@ test('synthetic regressions fail closed for each critical invariant category', (
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'aaa-no-geometric-pilot-proxies'))
     fs.writeFileSync(path.join(dir, 'arena/formation.mjs'), 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n')
+
+    // 1c. Sub-CSS Minecraft resolution crush or floating Kowloon estates reintroduced
+    fs.writeFileSync(path.join(dir, 'arena/lens.mjs'), 'export function setRenderScale(next) { const tw = q === 0 ? w * .75 : w; return tw + next }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'aaa-crisp-mobile-resolution-and-grounded-hills'))
+    fs.writeFileSync(path.join(dir, 'arena/lens.mjs'), 'export function setRenderScale(next) { return next }\n')
+    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Kowloon and outlying ridges"])\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'aaa-crisp-mobile-resolution-and-grounded-hills'))
+    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"])\n')
 
     // 2. Banned procedural primitive in armament-optics.mjs
     fs.writeFileSync(path.join(dir, 'arena/armament-optics.mjs'), 'export function x() { return new ConeGeometry(1, 2) }\n')

@@ -316,12 +316,11 @@ const MOBILE_HIDDEN_NAMES = new Set([
   'Jointed volcanic outcrops',
   'Tunnel portals · guide signs · streetlights',
   'Outlying islands and New Territories',
-  'Kowloon and outlying ridges',
   'City roads · lane markings',
   'Viaducts · fascia and pier caps',
 ])
 
-const MOBILE_SKYLINE_SHELL_RATIO = 0.36
+const MOBILE_SKYLINE_SHELL_RATIO = 0.68
 
 // Trim distant sub-pixel background density on coarse mobile (q <= 1) while keeping
 // hero/rival rigs, combat VFX, deck, water, Harbour terminal, landmarks, and

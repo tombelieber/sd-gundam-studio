@@ -183,7 +183,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
   },city.uniforms,undefined,pacer,{coarseMobile})
-  const relief=terrain(scene,hills)
+  const relief=terrain(scene,hills,{coarseMobile})
   await yieldToBrowser()
   const quays=shores(scene,ground)
   await yieldToBrowser()
@@ -217,7 +217,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const baseScale=Math.min(cachedDpr,maxRatio,Math.sqrt(limit/(w*h)))
     const ratio=Math.max(baseScale,1/w,1/h)
     const drsRatio=mode==='auto'?drs.applyBudget(baseScale):baseScale
-    const renderScale=Math.max(.65,Math.min(1,drsRatio/Math.max(.001,baseScale)))
+    const renderScale=Math.max(.75,Math.min(1,drsRatio/Math.max(.001,baseScale)))
     // Reallocate drawing buffer & lens HDR RTs only on viewport/base-quality changes.
     // DRS adjustments scale the viewport inside pre-allocated RTs (0 mid-combat stalls).
     if(width!==w||height!==h||Math.abs(basePixel-ratio)>=0.015){

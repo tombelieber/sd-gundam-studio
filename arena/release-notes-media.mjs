@@ -7,6 +7,33 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-mobile-retina-sharpness-grounded-skyline': Object.freeze([
+    {
+      id: 'v129-mobile-retina-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v129-mobile-retina-before.webp'),
+      after: M('v129-mobile-retina-after.webp'),
+      title: {
+        en: 'Before: Low-Power Sub-CSS Pixelation & Missing Ridges → After: Crisp 1.65× Mobile Sharpness',
+        'zh-HK': '對比：舊版低耗電起格仔＋九龍缺山 → 新版 1.65× 手機高清銳利＋完整山脈',
+        'zh-TW': '對比：舊版低耗電馬賽克＋九龍缺山 → 新版 1.65× 手機高畫質銳利＋完整山脈',
+        'zh-CN': '对比：旧版低耗电马赛克＋九龙缺山 → 新版 1.65× 手机高画质锐利＋完整山脉',
+        ja: '比較：省電力時の粗い解像度・山脈欠損 → 1.65×高精細モバイル画質＆九龍山脈復元',
+        ko: '비교: 저전력 저해상도 깨짐·산맥 누락 → 1.65× 모바일 고화질 & 구룡 산맥 복구',
+        th: 'เทียบ: ภาพแตกในโหมดประหยัดพลังงานและแนวเขาหาย → ภาพคม 1.65× พร้อมภูเขาเกาลูนครบ'
+      },
+      caption: {
+        en: 'Left: battery-saver 30 FPS pacing stacked three downscales into blocky pixels while hiding Kowloon mountain ridges. Right: 30Hz VSync detection locks full 1.65× Retina clarity and keeps Kowloon mountains grounded behind the harbour.',
+        'zh-HK': '左圖：舊版開省電模式（30 FPS）會觸發三重縮放壓成超低解像度大格仔，仲隱藏九龍山脈搞到半山樓浮空。右圖：自動護航 30Hz 省電鎖幀並升到 1.65× 高清解像度，高達線條同維港山景全面銳利還原。',
+        'zh-TW': '左圖：舊版開啟省電模式（30 FPS）會觸發三重縮放壓成超低解析度馬賽克，且隱藏九龍山脈導致半山住宅浮空。右圖：自動識別 30Hz 省電鎖幀並提升至 1.65× 高解析度，機體線條與維港山景全面銳利還原。',
+        'zh-CN': '左图：旧版开启省电模式（30 FPS）会触发三重缩放压成超低分辨率马赛克，且隐藏九龙山脉导致半山住宅浮空。右图：自动识别 30Hz 省电锁帧并提升至 1.65× 高分辨率，机体线条与维港山景全面锐利还原。',
+        ja: '左：30 FPS省電力時に三重縮小で粗いブロック画質になり、九龍山脈も非表示でした。右：30Hz制限を自動判別し1.65×の高精細表示と山脈・街並みをしっかり維持します。',
+        ko: '좌: 30 FPS 저전력 시 3중 축소로 화면이 뭉개지고 구룡 산맥이 사라졌습니다. 우: 30Hz 제한을 자동 보호해 1.65× 선명한 화질과 산맥·스카이라인을 유지합니다.',
+        th: 'ซ้าย: โหมดประหยัดพลังงาน 30 FPS ย่อภาพซ้อน 3 ชั้นจนเป็นบล็อกและซ่อนแนวเขาเกาลูน ขวา: คงความคมชัด 1.65× พร้อมแนวเขาและตึกริมอ่าวครบถ้วน'
+      }
+    }
+  ]),
   '2026-12-22-destruction-fix-autolock-shield': Object.freeze([
     {
       id: 'v128-destruction-compare',

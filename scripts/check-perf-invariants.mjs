@@ -766,7 +766,56 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 21. Staged public-repo hygiene (pre-commit only)
+  // 21. AAA crisp mobile resolution & zero floating hillside buildings
+  // Never stack triple resolution downscales (pixelBudget * lens 0.75x * DRS)
+  // or mistake OS 30Hz Low Power Mode VSync caps for GPU overload, and never
+  // hide Kowloon ridges while leaving Kowloon hillside estates floating in air.
+  {
+    const errs = []
+    const lensSrc = readRel(absRoot, 'arena/lens.mjs')
+    if (lensSrc != null) {
+      const stripped = stripJsComments(lensSrc)
+      if (/w\s*\*\s*\.?75\b|h\s*\*\s*\.?75\b/.test(stripped)) {
+        errs.push('arena/lens.mjs must not double-shrink q===0 HDR target by 0.75x on top of pixelBudget/DRS')
+      }
+    }
+    const qpSrc = readRel(absRoot, 'arena/quality-policy.mjs')
+    if (qpSrc != null) {
+      const stripped = stripJsComments(qpSrc)
+      const mobileLowRatio = stripped.match(/return\s+coarse\s*\?\s*\{\s*limit\s*:[^,]+,\s*ratio\s*:\s*([0-9.]+)/)
+      if (mobileLowRatio && Number(mobileLowRatio[1]) < 1.0) {
+        errs.push(`arena/quality-policy.mjs coarse q=0 ratio ${mobileLowRatio[1]} < 1.0 (sub-CSS Minecraft pixelation)`)
+      }
+      if (!/\bvsync30\b/.test(stripped)) {
+        errs.push('arena/quality-policy.mjs missing 30Hz OS VSync cap guard (Low Power Mode)')
+      }
+    }
+    const pacerSrc = readRel(absRoot, 'arena/gpu-pacer.mjs')
+    if (pacerSrc != null) {
+      const stripped = stripJsComments(pacerSrc)
+      if (!/\bvsync30Streak\b/.test(stripped)) {
+        errs.push('arena/gpu-pacer.mjs missing 30Hz OS VSync cap guard in DRS')
+      }
+      const minPr = stripped.match(/minPixelRatio\s*=\s*coarseMobile\s*\?\s*([0-9.]+)/)
+      if (minPr && Number(minPr[1]) < 1.0) {
+        errs.push(`arena/gpu-pacer.mjs mobile minPixelRatio ${minPr[1]} < 1.0 (sub-CSS pixelation)`)
+      }
+    }
+    const texMemSrc = readRel(absRoot, 'arena/texture-memory.mjs')
+    if (texMemSrc != null) {
+      const stripped = stripJsComments(texMemSrc)
+      if (/['"]Kowloon and outlying ridges['"]/.test(stripped)) {
+        errs.push('arena/texture-memory.mjs hides Kowloon and outlying ridges while hillside estates remain visible')
+      }
+    }
+    record(
+      'aaa-crisp-mobile-resolution-and-grounded-hills',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'no triple resolution crush, 30Hz LPM guard intact, Kowloon ridges grounded',
+    )
+  }
+
+  // 22. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

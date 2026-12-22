@@ -172,7 +172,7 @@ export function lens(renderer,options=null){
     }
   }
   function setRenderScale(nextScale){
-    const clamped=Math.max(.65,Math.min(1,Number.isFinite(nextScale)?nextScale:1))
+    const clamped=Math.max(.75,Math.min(1,Number.isFinite(nextScale)?nextScale:1))
     if(Math.abs(clamped-renderScale)<.005)return
     renderScale=clamped
     applyScale()
@@ -180,10 +180,10 @@ export function lens(renderer,options=null){
   function resize(q){
     const w=renderer.domElement.width,h=renderer.domElement.height
     const useHdr=q>0||(keepHdrOnDrop&&hdrActive)
-    // Downscale the retained HDR target on q===0 so we avoid mid-flight shader
-    // recompilation while cutting HalfFloat fillrate overhead cleanly.
-    const tw=q===0?Math.max(1,Math.ceil(w*.75)):w
-    const th=q===0?Math.max(1,Math.ceil(h*.75)):h
+    // Keep the retained HDR target at full drawing-buffer resolution on q===0 so
+    // pixelBudget + DRS renderScale never compound into sub-CSS pixelation.
+    const tw=w
+    const th=h
     if(level===q&&(!useHdr||(full&&full.width===tw&&full.height===th)))return
     for(const target of [full,light,pass,wide,widePass,shadeTarget])target?.dispose()
     full=light=pass=wide=widePass=shadeTarget=null

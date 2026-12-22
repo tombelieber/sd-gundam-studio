@@ -69,6 +69,8 @@ test('keepHdrOnDrop avoids mid-flight HDR target removal on q 1->0 while droppin
 
   optics.resize(0)
   assert.ok(optics.frameBuffer)
+  assert.equal(optics.frameBuffer.width,600)
+  assert.equal(optics.frameBuffer.height,900)
   draws.length=0
   optics.render(screen,camera,0,weather,null,new Vector3(),false)
   assert.equal(draws.length,2)
