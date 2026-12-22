@@ -128,7 +128,7 @@ export function createShaderWarmupScheduler({
 
   function contextLost() {
     if (isLost?.()) return true
-    try { return !!renderer?.getContext?.().isContextLost?.() } catch { return false }
+    try { return !!renderer?.getContext?.()?.isContextLost?.() } catch { return false }
   }
 
   function finish() {
@@ -313,7 +313,7 @@ export function createUploadBudgetQueue({
 
   function contextLost() {
     if (isLost?.()) return true
-    try { return !!renderer?.getContext?.().isContextLost?.() } catch { return false }
+    try { return !!renderer?.getContext?.()?.isContextLost?.() } catch { return false }
   }
 
   function insertSorted(job) {
