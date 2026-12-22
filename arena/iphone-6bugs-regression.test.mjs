@@ -366,8 +366,8 @@ test('Bug #2: iOS 120Hz ProMotion tolerates 60Hz Worker frames without false the
   ctrl.dispose()
 
   const workerSrc = fs.readFileSync(new URL('./render-worker-entry.mjs', import.meta.url), 'utf8')
-  assert.match(workerSrc, /midFrameTimer/, 'render-worker-entry must support adaptive mid-frame 120Hz sub-ticks')
-  assert.match(workerSrc, /rafIntervalEma >= 13\.5 &&[\s\S]*?rafIntervalEma <= 19\.5/, 'mid-frame timer must only fire in 60Hz band')
+  assert.match(workerSrc, /const canSubFrame = !pendingFrame &&/, 'render-worker-entry must extrapolate 120Hz sub-frames inside native Worker rAF')
+  assert.equal(/midFrameTimer/.test(workerSrc), false, 'render-worker-entry must NEVER call renderer.render() via setTimeout off-rAF (races WebKit OffscreenCanvas swapchain)')
 
   const mainSrc = fs.readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')
   assert.match(mainSrc, /ios120GraceSec>=5/, 'main.mjs must apply grace window before suspending adaptive ios120')
