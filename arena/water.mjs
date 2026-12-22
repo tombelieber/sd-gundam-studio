@@ -1,5 +1,5 @@
 import {
-  DataTexture, Mesh, PlaneGeometry, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, Vector4,
+  DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, Vector4,
 } from 'three'
 import {surf} from './water-surf.mjs'
 import {rippleField} from './water-ripples.mjs'
@@ -58,10 +58,30 @@ function makeWaterNodeMaterial(rt, uniforms) {
     return node
   }
   const fb = new DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1)
+  fb.minFilter = LinearFilter
+  fb.magFilter = LinearFilter
+  fb.generateMipmaps = false
+  fb.matrixAutoUpdate = false
   fb.needsUpdate = true
-  const bindTex = holder => {
-    const node = texture(holder.value || fb)
-    node.onRenderUpdate(() => holder.value || fb)
+  // uSky is sampled with explicit mip level; use a filterable mipmapped
+  // fallback so WGSLNodeBuilder emits textureSampleLevel + sampler.
+  const fbSky = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+  fbSky.minFilter = LinearMipmapLinearFilter
+  fbSky.magFilter = LinearFilter
+  fbSky.generateMipmaps = true
+  fbSky.matrixAutoUpdate = false
+  fbSky.needsUpdate = true
+  // TextureNode clones (.sample/.level/.bias/.grad) set updateType = NONE in
+  // setup(), so serve live uniform textures via a getter on the base _value.
+  const bindTex = (holder, fallback = fb) => {
+    const node = texture(holder.value || fallback)
+    node.setUpdateMatrix(false)
+    Object.defineProperty(node, '_value', {
+      configurable: true,
+      enumerable: true,
+      get() { return holder.value || fallback },
+      set() {},
+    })
     return node
   }
 
@@ -88,7 +108,7 @@ function makeWaterNodeMaterial(rt, uniforms) {
   const uEdge = bindTex(uniforms.uEdge)
   const uMirror = bindTex(uniforms.uMirror)
   const uMirrorDepth = bindTex(uniforms.uMirrorDepth)
-  const uSky = bindTex(uniforms.uSky)
+  const uSky = bindTex(uniforms.uSky, fbSky)
 
   const vWorld = varyingProperty('vec3', 'vWaterWorld')
   const vWake = varyingProperty('vec3', 'vWaterWake')
@@ -184,7 +204,7 @@ function makeWaterNodeMaterial(rt, uniforms) {
       If(p.w.greaterThanEqual(0.001), () => {
         If(dot(uDelta, uDelta).greaterThan(0.000001), () => {
           const at = p.xy.div(p.w)
-          const depth = uMirrorDepth.sample(at).r
+          const depth = uMirrorDepth.sample(at).setUpdateMatrix(false).r
           const ratio = clamp(p.w.mul(dot(uDepthRow, vec4(at, depth, 1.0))), 0.0, 1.0)
           p.addAssign(uDelta.mul(float(1.0).sub(ratio)))
         })
@@ -330,7 +350,7 @@ function makeWaterNodeMaterial(rt, uniforms) {
       swell.addAssign(harbourSpectrum(xz, uTime, uWind, uRain, footprint).yzw)
     })
     const current = uSlopes.sample(xz.sub(uDrift.mul(0.83)).mul(0.0027)).bias(2.0)
-    const low = uSlopes.sample(xz.sub(uDrift.mul(1.54)).mul(vec2(0.018, 0.011)).add(current.rg.sub(0.5).mul(0.145)))
+    const low = uSlopes.sample(xz.sub(uDrift.mul(1.54)).mul(vec2(0.018, 0.011)).add(current.rg.sub(0.5).mul(0.145))).setUpdateMatrix(false)
     const windFrame = mat2(0.943, 0.333, -0.333, 0.943)
     const crossFrame = mat2(0.84, -0.543, 0.543, 0.84)
     const local = xz.add(low.rg.sub(0.5).mul(0.54)).add(current.rg.sub(0.5).mul(1.25))

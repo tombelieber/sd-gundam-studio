@@ -1,5 +1,5 @@
 import { Color, DoubleSide, Group, Mesh, DynamicDrawUsage, Frustum, InstancedMesh, MathUtils, Matrix4, MeshStandardMaterial, Object3D, Sphere } from 'three'
-import { uploadRange } from './zero-copy.mjs'
+import { syncInstStorage, uploadRange } from './zero-copy.mjs'
 import { buildHull } from './boats-hulls.mjs'
 import { wash } from './boats-wash.mjs'
 import { moorings } from './mooring.mjs'
@@ -28,8 +28,8 @@ function shipPaint(night,flutter) {
   if (rt) {
     const { TSL, WebGPU } = rt
     const {
-      Fn, If, vec3, float, cos, dot, floor, fract, length, mix, sin, smoothstep,
-      attribute, positionGeometry, positionView, vertexColor, uniform, varyingProperty,
+      Fn, If, vec3, vec4, float, cos, dot, floor, fract, instanceIndex, length, mix, sin, smoothstep, storage,
+      attribute, positionGeometry, positionLocal, positionView, vertexColor, uniform, varyingProperty,
     } = TSL
     const harbourDusk = uniform(night.value)
     harbourDusk.onRenderUpdate(() => night.value)
@@ -45,18 +45,33 @@ function shipPaint(night,flutter) {
     const material = new WebGPU.MeshStandardNodeMaterial({
       vertexColors: true, side: DoubleSide, metalness: 0.14, roughness: 0.54,
     })
-    material.positionNode = Fn(() => {
-      const pos = positionGeometry.toVar()
+    // NodeMaterial.setupPosition applies instancedMesh/batching/skinning into
+    // positionLocal before positionNode runs, so start from positionLocal and
+    // transform the local-space sail flutter vector by the instance matrix.
+    material.positionNode = Fn((builder) => {
+      const pos = positionLocal.toVar()
       const lamp = attribute('lamp', 'float')
       vLight.assign(lamp)
       vHullPos.assign(positionGeometry)
       If(lamp.lessThan(0.0).and(lamp.greaterThan(-2.5)), () => {
-        pos.x.addAssign(harbourFlutter.mul(sin(positionGeometry.z.mul(7.1).add(positionGeometry.y.mul(3.0))).mul(positionGeometry.x)))
+        const dx = harbourFlutter.mul(sin(positionGeometry.z.mul(7.1).add(positionGeometry.y.mul(3.0))).mul(positionGeometry.x))
+        const obj = builder.object
+        if (obj?.isInstancedMesh && obj.instanceMatrix) {
+          const st = obj.userData._wgInstStorage ||
+            (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16))
+          const im = storage(st, 'mat4', Math.max(1, obj.instanceMatrix.count)).toReadOnly().element(instanceIndex)
+          pos.addAssign(im.mul(vec4(dx, 0.0, 0.0, 0.0)).xyz)
+        } else {
+          pos.x.addAssign(dx)
+        }
       })
       return pos
     })()
+    // NodeMaterial.setupDiffuseColor already multiplies colorNode by both
+    // vertexColor() and vInstanceColor, so keep col as a multiplicative tint
+    // starting at 1.0 to match WebGL2 without squaring vertex colors.
     material.colorNode = Fn(() => {
-      const col = vertexColor().rgb.toVar()
+      const col = vec3(1.0).toVar()
       const dist = length(positionView)
       const detail = float(1.0).sub(smoothstep(9.0, 50.0, dist))
       const panel = vHullPos.mul(vec3(8.0, 14.0, 7.0))
@@ -84,10 +99,15 @@ function shipPaint(night,flutter) {
       If(vLight.lessThan(-3.5), () => { r.assign(mix(0.25, 0.92, smoothstep(-2.78, -2.0, vHullPos.y))) })
       return r
     })()
-    material.emissiveNode = Fn(() => {
+    material.emissiveNode = Fn((builder) => {
       const em = vec3(0.0).toVar()
+      const obj = builder.object
+      const baseColor = vertexColor().rgb
+      const vCol = obj?.isInstancedMesh && obj.instanceColor
+        ? baseColor.mul(varyingProperty('vec3', 'vInstanceColor'))
+        : baseColor
       If(vLight.greaterThan(1.0), () => {
-        em.assign(vertexColor().rgb.mul(float(1.0).add(harbourDusk.mul(3.0))))
+        em.assign(vCol.mul(float(1.0).add(harbourDusk.mul(3.0))))
       }).ElseIf(vLight.greaterThan(0.0), () => {
         em.assign(vec3(1.65, 0.81, 0.29).mul(vLight).mul(harbourDusk))
       }).ElseIf(vLight.lessThan(-0.5).and(vLight.greaterThan(-1.5)), () => {
@@ -220,7 +240,7 @@ export function boats(scene,options=null) {
     projected.copy(camera.projectionMatrix)
     projected.elements[0] *= .84
     projected.elements[5] *= .84
-    screen.setFromProjectionMatrix(projected.multiply(camera.matrixWorldInverse))
+    screen.setFromProjectionMatrix(projected.multiply(camera.matrixWorldInverse), camera.coordinateSystem)
     night.value = Math.max(weather.night, (weather.cloud ?? 0) * .55)
     const breeze = Math.min(1,Math.hypot(weather.windX,weather.windZ)/15)
     flutter.value = (.02+.075*breeze)*Math.sin(t*4)
@@ -338,6 +358,7 @@ export function boats(scene,options=null) {
       mesh.visible = mesh.count > 0
       if (mesh.visible) {
         uploadRange(mesh.instanceMatrix, mesh.count * 16)
+        syncInstStorage(mesh, mesh.count * 16)
         // The broad visibility test includes long wakes and mirror overscan.
         // Only draw the hull when its moving batch reaches this camera.
         mesh.computeBoundingSphere()
