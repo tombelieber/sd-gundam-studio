@@ -178,7 +178,7 @@ export function panel(options,actions,paths,analytics){
       select('fpsCap',t('Max frame rate','最高影格率'),['auto','60','120'],t(['Auto (Max Hz)','60 FPS','120 FPS'],['自動（最高更新率）','60 FPS','120 FPS']))+
       select('weather',t('Weather','天氣'),['auto','sun','storm','sunset','night'],locale)+
       range('sensitivity',t('Aim sensitivity','瞄準靈敏度'),.2,4,.05)+
-      toggle('autoLock',t('Auto-lock assist (L)','輔助自動鎖定（L）'))+
+      toggle('autoLock',t('Hold RMB soft auto-aim (L)','按住右鍵輔助自瞄（L）'))+
       range('volume',t('Volume','音量'),0,1,.02)+
       toggle('reduced',t('Reduce camera motion','減少鏡頭晃動'))+
       toggle('markers',t('Landmark names in flight','飛行時顯示地標'))+

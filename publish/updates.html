@@ -24,6 +24,7 @@
 <meta name="twitter:image:alt" content="SD Gundam Browser · What's New Release Notes">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/icon-192.png">
 <title>What's New · SD Gundam Studio</title>
 <script>
@@ -302,6 +303,7 @@ footer a{color:var(--accent);font-weight:650}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
+<link rel="stylesheet" href="/studio-ux.css">
 </head>
 <body>
 <div class="shell-top-edge" aria-hidden="true"></div>
@@ -321,5 +323,6 @@ footer a{color:var(--accent);font-weight:650}
 <main id="app"></main>
 <output id="toast" role="status"></output>
 <script type="module" src="/updates.js"></script>
+<script defer src="/studio-ux.js"></script>
 </body>
 </html>

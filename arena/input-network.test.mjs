@@ -66,7 +66,7 @@ test('two jumps inside one render arrive in order and a double-tap dash retains 
   assert(!r.step(233).boost)
 })
 
-test('guard then fire before a tick performs one counter on that tick with the correct hand', () => {
+test('guard then fire before a tick performs one counter on single-arm cover (1/2) and auto-cancels full guard (3) on fire', () => {
   for (const side of [3, 1, 2]) {
     const r = rig(), state = createMatch('relay')
     const p = join(state, 0, 0, 'Ace')
@@ -82,19 +82,30 @@ test('guard then fire before a tick performs one counter on that tick with the c
     assert(p.stow)
     r.at(5)
     r.state.key('KeyE', true)
+    r.state.key('KeyE', false)
     r.state.action('mouse0', 'fire', true)
     r.at(7)
     r.state.action('mouse0', 'fire', false)
-    r.state.key('KeyE', false)
+    if (side !== 3) {
+      r.state.key('KeyE', true)
+      r.state.key('KeyE', false)
+    }
     const first = r.step(33)
-    assert.deepEqual([first.guard, first.fire, first.stow], [side, true, false])
-    step(state, [first], tick)
-    const attacks = state.events.filter(e => e.id === 0 && e.type === 'shot')
-    assert.deepEqual(attacks.map(e => e.weapon), side === 3 ? [] : [8 + side])
-    assert.equal(buttons(r.step(66)), 32768)
-    const local = r.frame(.01)
-    assert(local.guard === side && local.fire)
-    assert.equal(buttons(r.step(99)), 32768)
+    if (side === 3) {
+      assert.deepEqual([first.guard, first.fire, first.stow], [3, false, false])
+      const second = r.step(66)
+      assert.deepEqual([second.guard, second.fire, second.stow], [0, true, false])
+      assert.equal(buttons(r.step(99)), 32768)
+    } else {
+      assert.deepEqual([first.guard, first.fire, first.stow], [side, true, false])
+      step(state, [first], tick)
+      const attacks = state.events.filter(e => e.id === 0 && e.type === 'shot')
+      assert.deepEqual(attacks.map(e => e.weapon), [8 + side])
+      assert.equal(buttons(r.step(66)), 32768)
+      const local = r.frame(.01)
+      assert(local.guard === side && local.fire)
+      assert.equal(buttons(r.step(99)), 32768)
+    }
   }
 })
 

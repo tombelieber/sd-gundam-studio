@@ -21,6 +21,9 @@ const MAX_REWIND_MS = 180
 const historySym = Symbol('poseHistory')
 const lagSym = Symbol('pilotLagMs')
 const rewindScratch = { x: 0, y: 0, z: 0 }
+const lockDirScratch = { x: 0, y: 0, z: 0 }
+const lockOriginScratch = { x: 0, y: 0, z: 0 }
+const lockBodyScratch = { x: 0, y: 0, z: 0 }
 
 export function setPilotLag(state, id, rttMs, interpDelayMs = state?.shared ? 25 : 33) {
   const p = state?.players?.[id]
@@ -166,13 +169,68 @@ export function effectiveRange(weapon) {
 }
 
 export const SOFT_LOCK_MAX_RANGE = 96
-export const AUTO_LOCK_ACQUIRE_COS = 0.945
-export const AUTO_LOCK_HOLD_COS = 0.89
-export const AUTO_LOCK_MAX_CONVERGE_COS = 0.939
+export const AUTO_LOCK_ACQUIRE_COS = 0.90
+export const AUTO_LOCK_HOLD_COS = 0.84
+export const AUTO_LOCK_MAX_CONVERGE_COS = 0.9981
+export const SOFT_AIM_MAX_YAW_RATE = 1.55
+export const SOFT_AIM_MAX_PITCH_RATE = 1.15
+export const SOFT_AIM_OMEGA_REF = 0.55
+export const SOFT_AIM_CONVERGE_MAX_OMEGA = 0.35
 const SOFT_LOCK_TURN_RATE = 2.8
 
 function wrapAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a))
+}
+
+// Compute target's angular velocity perpendicular to the line of sight (rad/s).
+export function targetLateralOmega(me, target) {
+  if (!me || !target) return 0
+  const dx = target.x - me.x
+  const dy = (target.y + BODY_CENTER_Y) - (me.y + BODY_CENTER_Y)
+  const dz = target.z - me.z
+  const dist = Math.hypot(dx, dy, dz)
+  if (dist < 0.001) return 0
+  const invD = 1 / dist
+  const ux = dx * invD, uy = dy * invD, uz = dz * invD
+  const tvx = target.vx || 0, tvy = target.vy || 0, tvz = target.vz || 0
+  const radial = tvx * ux + tvy * uy + tvz * uz
+  const lx = tvx - radial * ux, ly = tvy - radial * uy, lz = tvz - radial * uz
+  return Math.hypot(lx, ly, lz) / Math.max(4, dist)
+}
+
+// Hold-RMB bounded soft auto-aim step: slews camera smoothly toward target body center
+// with ZERO velocity lead and speed-falloff lag, so fast-dashing rivals outrun tracking
+// until they pause, land, or get cornered — and opposing mouse movement immediately overrides.
+export function computeSoftAutoAimStep({ me, target, yaw, pitch, dt, lastUserLook = null, nowMs = 0 } = {}) {
+  if (!me || !target || !(dt > 0)) return null
+  const dx = target.x - me.x
+  const dy = (target.y + BODY_CENTER_Y) - (me.y + BODY_CENTER_Y)
+  const dz = target.z - me.z
+  const dist = Math.hypot(dx, dy, dz)
+  if (dist < 0.5) return null
+  const wantYaw = Math.atan2(dx, -dz)
+  const wantPitch = Math.atan2(dy, Math.hypot(dx, dz))
+  const errYaw = wrapAngle(wantYaw - yaw)
+  const errPitch = wantPitch - pitch
+  const errMag = Math.hypot(errYaw, errPitch)
+  if (errMag <= 0.008 || errMag >= 0.62) return null
+
+  let userScale = 1
+  if (lastUserLook && nowMs - lastUserLook.at < 140) {
+    if (Math.hypot(lastUserLook.dx || 0, lastUserLook.dy || 0) > 8 || (lastUserLook.dx || 0) * errYaw < -0.5) {
+      return null
+    }
+    userScale = 0.5
+  }
+
+  const omega = targetLateralOmega(me, target)
+  const speedFactor = 1 / (1 + Math.pow(omega / SOFT_AIM_OMEGA_REF, 1.6))
+  const maxYaw = SOFT_AIM_MAX_YAW_RATE * speedFactor * userScale * dt
+  const maxPitch = SOFT_AIM_MAX_PITCH_RATE * speedFactor * userScale * dt
+  const k = Math.min(1, 5.2 * dt) * speedFactor * userScale
+  const dyaw = Math.max(-maxYaw, Math.min(maxYaw, errYaw * k))
+  const dpitch = Math.max(-maxPitch, Math.min(maxPitch, errPitch * k))
+  return { dyaw, dpitch, omega, speedFactor }
 }
 
 // Finite-rate soft lock assist with light velocity lead. Never snaps instantly
@@ -298,16 +356,22 @@ export function pickTarget(state, p, input = p) {
 export function pickAutoLockTarget(state, p, input = p) {
   if ((state.flight && !state.pvp) || p.stow) return -1
   const now = state?.time ?? 0
-  const v = direction(input.yaw ?? p.yaw, input.pitch ?? p.pitch)
-  const origin = center(p)
+  const v = writeDirection(input.yaw ?? p.yaw, input.pitch ?? p.pitch, lockDirScratch)
+  lockOriginScratch.x = p.x
+  lockOriginScratch.y = p.y + BODY_CENTER_Y
+  lockOriginScratch.z = p.z
   const held = state.players[p.target]
   if (held && !held.vacant && held.team !== p.team && held.hp > 0 && !held.invuln && (held.evadeUntil ?? 0) <= now) {
-    const hBody = center(held)
-    const hdx = hBody.x - origin.x, hdy = hBody.y - origin.y, hdz = hBody.z - origin.z
+    lockBodyScratch.x = held.x
+    lockBodyScratch.y = held.y + BODY_CENTER_Y
+    lockBodyScratch.z = held.z
+    const hdx = lockBodyScratch.x - lockOriginScratch.x
+    const hdy = lockBodyScratch.y - lockOriginScratch.y
+    const hdz = lockBodyScratch.z - lockOriginScratch.z
     const hd = Math.hypot(hdx, hdy, hdz)
     if (hd <= SOFT_LOCK_MAX_RANGE && !(isStealthSniping(held, now) && hd > SNIPER_STEALTH_TAG_RANGE)) {
       const hcos = hd > .001 ? (hdx * v.x + hdy * v.y + hdz * v.z) / hd : 1
-      if (hcos >= AUTO_LOCK_HOLD_COS && !blocked(origin, hBody, 0, state.damageChunks, state.airspace)) {
+      if (hcos >= AUTO_LOCK_HOLD_COS && !blocked(lockOriginScratch, lockBodyScratch, 0, state.damageChunks, state.airspace)) {
         return held.id
       }
     }
@@ -317,13 +381,17 @@ export function pickAutoLockTarget(state, p, input = p) {
   for (let i = 0; i < state.players.length; i++) {
     const q = state.players[i]
     if (!q || q.vacant || q.team === p.team || q.hp <= 0 || q.invuln || (q.evadeUntil ?? 0) > now) continue
-    const body = center(q)
-    const dx = body.x - origin.x, dy = body.y - origin.y, dz = body.z - origin.z
+    lockBodyScratch.x = q.x
+    lockBodyScratch.y = q.y + BODY_CENTER_Y
+    lockBodyScratch.z = q.z
+    const dx = lockBodyScratch.x - lockOriginScratch.x
+    const dy = lockBodyScratch.y - lockOriginScratch.y
+    const dz = lockBodyScratch.z - lockOriginScratch.z
     const d = Math.hypot(dx, dy, dz)
     if (d > SOFT_LOCK_MAX_RANGE || (isStealthSniping(q, now) && d > SNIPER_STEALTH_TAG_RANGE)) continue
     const cosine = d > .001 ? (dx * v.x + dy * v.y + dz * v.z) / d : 1
     if (cosine < AUTO_LOCK_ACQUIRE_COS) continue
-    if (blocked(origin, body, 0, state.damageChunks, state.airspace)) continue
+    if (blocked(lockOriginScratch, lockBodyScratch, 0, state.damageChunks, state.airspace)) continue
     const rank = (1 - cosine) * 260 + d * 0.45
     if (rank < bestRank) {
       bestRank = rank
@@ -333,21 +401,16 @@ export function pickAutoLockTarget(state, p, input = p) {
   return bestId
 }
 
-// Straight-line launch convergence vector with light velocity lead for Red-Locked targets.
+// Subtle shoulder-parallax convergence for Hold-RMB soft auto-aim on slow/paused targets only.
+// Zero velocity lead, tight 3.5° cone, and ZERO assist against fast lateral movers (omega >= 0.35 rad/s).
 // Projectiles stay strictly straight (tracking: false); never bends mid-air.
-export function aimConvergeDir(state, p, q, speed, maxCos = AUTO_LOCK_MAX_CONVERGE_COS) {
+export function aimConvergeDir(state, p, q, _speed, maxCos = AUTO_LOCK_MAX_CONVERGE_COS) {
   if (!p || !q || q.vacant || q.hp <= 0) return null
+  if (targetLateralOmega(p, q) >= SOFT_AIM_CONVERGE_MAX_OMEGA) return null
   const raw = direction(p.yaw || 0, p.pitch || 0)
   const origin = center(p)
-  const base = center(q)
-  const dist = Math.hypot(base.x - origin.x, base.y - origin.y, base.z - origin.z)
-  const leadT = speed > 0 ? Math.min(0.22, (dist / speed) * 0.32) : 0
-  let pt = leadT > 0
-    ? { x: base.x + (q.vx || 0) * leadT, y: base.y + (q.vy || 0) * leadT, z: base.z + (q.vz || 0) * leadT }
-    : base
-  if (leadT > 0 && blocked(origin, pt, 0, state.damageChunks, state.airspace)) {
-    pt = base
-  }
+  const pt = center(q)
+  if (blocked(origin, pt, 0, state.damageChunks, state.airspace)) return null
   const dx = pt.x - origin.x, dy = pt.y - origin.y, dz = pt.z - origin.z
   const len = Math.hypot(dx, dy, dz)
   if (len <= 0.001) return null

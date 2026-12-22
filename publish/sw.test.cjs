@@ -39,6 +39,7 @@ function worker({fetch}={}){
   store,requests,inits,precache,offline:()=>online=false,
   load:(path,method='GET')=>dispatch('fetch',{request:{url:new URL(path,origin).href,method}}),
   install:()=>dispatch('install',{}),
+  catalog:(clips,path)=>dispatch('message',{source:{url:new URL(path,origin).href},data:{type:'cache-catalog',clips}}),
   warm:(assets,path)=>dispatch('message',{source:{url:new URL(path,origin).href},data:{type:'cache-play',assets}})
  }
 }
@@ -187,4 +188,57 @@ test('activate migrates matching offline viewers without carrying account data o
  assert.ok(keys.includes(origin+'/play'))
  assert.ok(keys.includes(origin+playAssets[0]))
  assert.ok(keys.every(key=>!key.includes('?')&&!key.includes('/auth/')))
+})
+
+test('trio rigs load only on demand and reuse the correct unit when offline',async()=>{
+ const sw=worker({fetch:url=>url.endsWith('.html')?html():new Response(url)})
+ await sw.install()
+ assert.ok(!sw.precache.some(key=>/trio/i.test(key)))
+ for(const path of ['/trio/other/model.glb','/trio/legend/original.jpg','/trio/legend/source.py']){
+  assert.equal(await sw.load(path),undefined)
+ }
+ const paths=['/Trio.html','/trio.js','/trio/destiny/model.glb','/trio/legend/model.glb']
+ for(const path of paths)assert.equal((await sw.load(path+'?unit=legend&room=private')).status,200)
+ assert.deepEqual(sw.requests,paths.map(p=>origin+p))
+ assert.ok(sw.inits.every(init=>init.credentials==='omit'&&init.referrerPolicy==='no-referrer'))
+ sw.offline()
+ assert.equal(await (await sw.load('/Trio?unit=destiny')).text(),'scene')
+ for(const path of paths.slice(1))assert.equal(await (await sw.load(path)).text(),origin+path)
+ assert.equal((await sw.load('/trio/infinite-justice/model.glb')).status,503)
+})
+test('trio redirects can only canonicalize HTML and model routes reject fallback HTML',async()=>{
+ const canonical=Object.defineProperties(html(),{redirected:{value:true},url:{value:origin+'/Trio'}})
+ const sw=worker({fetch:url=>url.endsWith('.html')?canonical:html()})
+ assert.equal((await sw.load('/Trio.html?unit=legend')).status,200)
+ assert.equal((await sw.load('/trio/legend/model.glb')).status,503)
+ const login=Object.defineProperties(html(),{redirected:{value:true},url:{value:origin+'/login'}})
+ const invalid=worker({fetch:()=>login})
+ assert.equal((await invalid.load('/Trio.html')).status,503)
+ assert.equal(invalid.store.size,0)
+})
+
+test('save a single visited catalog offline with two fetches at a time and no film requests',async()=>{
+ let active=0,peak=0
+ const sw=worker({fetch:async url=>{
+  peak=Math.max(peak,++active)
+  await new Promise(resolve=>setTimeout(resolve,1))
+  active--
+  return url.endsWith('.html')?html():new Response(url)
+ }})
+ const path='/Trio.html?unit=legend&view=Kit&room=secret'
+ const clips=['idle','legendEx','idle','../2','other/leg','bad.mp4','?room=secret',null,{}]
+ for(const from of ['/Trio.html?unit=other','/Trio?unit=legend/../destiny','/?unit=legend','/play','https://x.example.org'+path])await sw.catalog(clips,from)
+ await sw.catalog(Array(51).fill('idle'),path)
+ assert.equal(sw.requests.length,0)
+ await sw.catalog(clips,path)
+ assert.equal(peak,2)
+ assert.equal(sw.requests.length,20)
+ assert.ok(sw.requests.every(url=>!url.includes('?')&&!url.includes('.mp4')&&!url.includes('destiny')))
+ await sw.catalog(clips,path)
+ assert.equal(sw.requests.length,20)
+ sw.offline()
+ for(const item of ['plates/O.webp','clips/legendEx.webp','model.glb']){
+  assert.equal((await sw.load('/trio/legend/'+item)).status,200)
+  assert.equal((await sw.load('/trio/destiny/'+item)).status,503)
+ }
 })

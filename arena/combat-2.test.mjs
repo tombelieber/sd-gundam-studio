@@ -167,16 +167,16 @@ test('4. Crosshair target Red vs Yellow (NO hard auto-lock) + w2 Twin Salvo + Sc
   assert.equal(p.target, q.id)
   assert.equal(p.lockState, 'yellow')
 
-  // Red-Lock inside effective range (30u) without snapping camera yaw/pitch.
+  // Red-Lock inside effective range (30u) without snapping camera yaw/pitch; twinSalvoMode fires 2 parallel beams on LMB.
   q.z = p.z - 30
   q.x = p.x + 2
   const startYaw = p.yaw
-  inputs[0] = { lock: true, weapon: 2, fire: true }
+  inputs[0] = { lock: true, weapon: 2, fire: true, twinSalvoMode: true }
   tick(1)
   assert.equal(p.lockState, 'red')
   assert.equal(p.yaw, startYaw, 'v1.20 removes softFace camera snap on PC mouse')
   const projs = getProjectiles(s)
-  assert.equal(projs.length, 2, 'w2 RMB Twin Salvo spawns 2 parallel projectiles')
+  assert.equal(projs.length, 2, 'w2 Twin Salvo mode spawns 2 parallel projectiles on LMB')
   assert.ok(projs.every(pr => pr.weapon === 2 && !pr.tracking))
 
   // HARD INVARIANT: Scoped Weapon 5 stays 0ms instant hitscan with Head Crit & 120ms quick-scope grace.
@@ -459,7 +459,7 @@ test('9. Binary wire codec roundtrip for bits 9/10, player C2 state, projectiles
   p.streak = 3; p.ace = true; p.bountyScore = 2; p.passiveShield = false; p.dragoonMode = 1
   inputs[0] = { weapon: 5, fire: true, lock: false, yaw: 0.45 }
   inputs[1] = { weapon: 6, dragoonMode: 1, fire: true, lock: true }
-  tick(4)
+  tick(9)
   s.events.push({ type: 'hit', id: 0, target: 1, x: 1, y: 2, z: 3, amount: 46, weapon: 2, blocked: 0, crit: true, backCrit: true })
   assert.ok(getProjectiles(s).length >= 1)
   assert.ok(getDragoonPods(s).length >= 7 && getDragoonPods(s).length <= 8)

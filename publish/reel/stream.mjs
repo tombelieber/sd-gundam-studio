@@ -1,6 +1,6 @@
-// The native player handles HLS on iOS. Import the MSE bridge only on
-// browsers that need it. The regular MP4 is also the network failure path.
-export function stream(video, onError) {
+// Unit films use native progressive MP4. Strike Freedom uses native HLS on
+// iOS and the MSE bridge only where required. Both have a separate HD file.
+export function stream(video, onError, film) {
   let active, hd
   function detach() {
     if (!active) return
@@ -33,17 +33,19 @@ export function stream(video, onError) {
     try {
       if (quality === 'hd') {
         // Some static hosts answer byte-range requests with the full MP4.
-        // A bounded 14 MiB blob remains seekable without 206 support.
+        // The short HD film remains seekable as a blob without 206 support.
         // Keep a single URL for this player. WebKit can still read from
         // it while the next quality is loading.
         if (!hd) {
-          const response = await fetch('/reel/fallback.mp4', { signal })
+          const response = await fetch(film?.hd ?? '/reel/fallback.mp4', { signal })
           if (!response.ok) return failed()
           const bytes = await response.blob()
           if (active !== job) return
           hd = URL.createObjectURL(bytes)
         }
         video.src = hd
+      } else if (film) {
+        video.src = film.uhd
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = '/reel/film.m3u8'
       } else {

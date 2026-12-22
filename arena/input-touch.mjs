@@ -44,7 +44,7 @@ function button(id) {
   const tag = id === 'cycle' ? '3P'
     : id === 'shield' ? 'ON'
     : id === 'lock' ? 'ALT'
-    : id === 'skill' ? 'G'
+    : id === 'skill' ? 'F'
     : id === 'ult' ? 'Q'
     : id === 'bank' ? 'R'
     : (+id || (id === 'cover' ? ' ' : ''))
@@ -90,7 +90,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     }
   })
   const pointers = new Map()
-  let stickId, selected, bank, cover, stow, shieldOn, curLang = 'en'
+  let stickId, selected, bank, cover, stow, shieldOn, dragoonMode, twinSalvoMode, curLang = 'en'
   let viewCockpit = false, viewScoped = false, viewZoomIndex = 0, pinchDist = 0
   let ultPct = 0, skillCd = 0, overdriveOn = false
   function zoomAtClient(clientX, clientY) {
@@ -146,7 +146,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       keys.skill.classList.toggle('is-cooling', skillCd > 0)
       keys.skill.classList.toggle('is-active', overdriveOn)
       const span = keys.skill.querySelector('span')
-      if (span) span.textContent = overdriveOn ? 'ON' : skillCd > 0 ? skillCd + 's' : 'G'
+      if (span) span.textContent = overdriveOn ? 'ON' : skillCd > 0 ? skillCd + 's' : 'F'
     }
   }
   function toggle(name, active) {
@@ -163,8 +163,25 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   }
   function press(p) {
     const {el, name, id} = p
-    if (name === 'lock' || name === 'guard') {
+    if (name === 'guard') {
       toggle(name, el.getAttribute('aria-pressed') !== 'true')
+    } else if (name === 'lock') {
+      if (state.weapon === 6) {
+        el.classList.add('lit')
+        state.action(id, 'dragoon', true)
+        state.action(id, 'dragoon', false)
+      } else if (state.weapon === 2) {
+        el.classList.add('lit')
+        state.action(id, 'twinMode', true)
+        state.action(id, 'twinMode', false)
+      } else if (state.weapon === 1) {
+        p.dashSlash = true
+        el.classList.add('lit')
+        state.action(id + '-b', 'boost', true)
+        state.action(id, 'fire', true)
+      } else {
+        toggle(name, el.getAttribute('aria-pressed') !== 'true')
+      }
     } else if (name === 'score') {
       if (onScoreToggle) {
         onScoreToggle()
@@ -190,7 +207,18 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   }
   function release(p) {
     const {el, name, id} = p
-    if (!name || name === 'lock' || name === 'guard' || name === 'score') return
+    if (!name || name === 'guard' || name === 'score') return
+    if (p.dashSlash) {
+      state.action(id, 'fire', false)
+      state.action(id + '-b', 'boost', false)
+      p.dashSlash = false
+      el.classList.remove('lit')
+      return
+    }
+    if (name === 'lock') {
+      el.classList.remove('lit')
+      return
+    }
     if (p.quickFire) {
       state.action(id, 'fire', false)
       p.quickFire = false
@@ -359,9 +387,9 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   function altLabelFor(weapon) {
     if (weapon === 5) return tr('SCOPE', '開鏡')
     if (weapon === 1) return tr('DASH', '突斬')
-    if (weapon === 2) return tr('SALVO', '齊射')
-    if (weapon === 6) return '8×'
-    return tr('ALT', '副擊')
+    if (weapon === 2) return state.twinSalvoMode ? tr('SALVO', '齊射') : tr('RAPID', '連射')
+    if (weapon === 6) return state.dragoonMode ? '8×' : tr('FOLLOW', '護衛')
+    return tr('LOCK', '自瞄')
   }
   function sync() {
     if (hud.hidden) return
@@ -386,7 +414,12 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       stow = state.stow
       keys.stow?.setAttribute('aria-pressed', String(stow))
     }
-    if (selected === state.weapon && bank === state.bank) return
+    const modeChanged = dragoonMode !== state.dragoonMode || twinSalvoMode !== state.twinSalvoMode
+    if (modeChanged) {
+      dragoonMode = state.dragoonMode
+      twinSalvoMode = state.twinSalvoMode
+    }
+    if (selected === state.weapon && bank === state.bank && !modeChanged) return
     selected = state.weapon
     bank = state.bank
     if (keys.bank) {
@@ -400,6 +433,9 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     if (keys.lock) {
       const span = keys.lock.querySelector('span')
       if (span) span.textContent = altLabelFor(selected)
+      if (selected === 6) keys.lock.setAttribute('aria-pressed', String(Boolean(state.dragoonMode)))
+      else if (selected === 2) keys.lock.setAttribute('aria-pressed', String(Boolean(state.twinSalvoMode)))
+      else if (selected === 1) keys.lock.setAttribute('aria-pressed', 'false')
     }
     banks[bank].forEach((id, index) => {
       const btn = keys[index + 1]
@@ -433,7 +469,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       hud.classList.toggle('pilot-free', flight)
       hud.classList.toggle('pilot-online', !!online)
       curLang = normalizeLocale(document.documentElement.lang) || 'en'
-      bank = cover = shieldOn = selected = undefined
+      bank = cover = shieldOn = selected = dragoonMode = twinSalvoMode = undefined
       for (const btn of hud.querySelectorAll('button[data-action]')) {
         const {action} = btn.dataset
         if (!icons[action]) continue

@@ -1,10 +1,14 @@
 const cacheName='studio-__REV__'
 const scenes='__VIEW_REV__'
 const viewName='studio-views-'+scenes
+const trioRevision='__TRIO_REV__'
+const trioName='studio-trio-'+trioRevision
+const trioAsset=path=>path==='/trio.js'||/^\/trio\/(?:destiny|infinite-justice|legend)\/(?:model\.glb|plates\/[A-O]\.webp|clips\/[A-Za-z][A-Za-z0-9-]{0,39}\.webp)$/.test(path)
+const trioView=path=>path==='/Trio'||path==='/Trio.html'
 const gameName='sortie-v1'
 const revision='__PLAY_REV__'
 const published=new Set('__PLAY_ASSETS__'.split(','))
-const shell=['/','/shell.js','/install.js','/en.json','/manifest.webmanifest','/icon-192.png','/icon-512.png']
+const shell=['/','/shell.js','/install.js','/studio-ux.css','/studio-ux.js','/favicon.ico','/en.json','/manifest.webmanifest','/icon-192.png','/icon-512.png']
 const play=path=>path==='/play'||path==='/play.html'
 const asset=path=>typeof path==='string'&&/^\/sortie\/(?:[0-9a-f]{16}\.(?:js|webp|bin|ktx2|wasm)|(?:label|mark)\.woff2|basis_transcoder\.(?:js|wasm))$/.test(path)
 const view=path=>/^\/(Kit|Freedom|Wings)(\.html)?$/.test(path)
@@ -50,7 +54,7 @@ async function trimGame(){
 }
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const key of await caches.keys()){
-  if(!key.startsWith('studio-')||key===cacheName||key===viewName)continue
+  if(!key.startsWith('studio-')||key===cacheName||key===viewName||key===trioName)continue
   if(/^studio-[0-9a-f]{16}$/.test(key)){
    try{await migrate(key)}catch{continue}
   }
@@ -91,29 +95,69 @@ async function gamePage(origin){
  return valid(response,url,true)&&shareable(response)?{response}:unavailable()
 }
 async function cached(key,href){
- const binary=asset(key)
- const name=binary?gameName:view(key)?viewName:cacheName
+ const trio=trioAsset(key)||trioView(key)
+ const binary=asset(key)||trioAsset(key)
+ const name=trio?trioName:binary?gameName:view(key)?viewName:cacheName
  const cache=await caches.open(name).catch(()=>null)
  const hit=await cache?.match(key)
  if(hit)return {response:hit}
  const controller=new AbortController()
  const timer=setTimeout(()=>controller.abort(),10000)
  try{
-  const network=await fetch(href,{...(binary?publicRequest:{redirect:'follow'}),signal:controller.signal})
+  const request=trio?{...publicRequest,cache:'no-cache',redirect:binary?'error':'follow'}:binary?publicRequest:{redirect:'follow'}
+  const network=await fetch(href,{...request,signal:controller.signal})
   clearTimeout(timer)
   if(binary&&!valid(network,href,false))return unavailable(true)
+  if(trio&&!binary){
+   const target=network.url||href
+   if(target!==href&&target!==location.origin+'/Trio')return unavailable()
+   if(network.status!==200||!/^text\/html(?:;|$)/i.test(network.headers.get('Content-Type')||''))return unavailable()
+  }
   const response=network.redirected?new Response(network.body,{headers:network.headers,status:network.status}):network
   if(!response.ok)throw Error('Unavailable')
-  const write=!binary||shareable(response)?cache?.put(key,response.clone()):undefined
+  const write=(!binary&&!trio)||shareable(response)?cache?.put(key,response.clone()):undefined
   return {response,write}
  }catch{clearTimeout(timer);return unavailable(binary)}
+}
+
+// The loaded document selects its own slug. Never trust supplied paths,
+// query parameters, room credentials, film URLs or another model's roster.
+const catalogs=new Map()
+function saveCatalog(sender,clips){
+ const slug=sender.searchParams.get('unit')
+ if(!['destiny','infinite-justice','legend'].includes(slug)||!Array.isArray(clips)||clips.length>50)return
+ if(catalogs.has(slug))return catalogs.get(slug)
+ const base='/trio/'+slug+'/'
+ const paths=['/Trio','/trio.js',base+'model.glb']
+ for(const id of new Set(clips)){
+  if(typeof id==='string'&&/^[A-Za-z][A-Za-z0-9-]{0,39}$/.test(id))paths.push(base+'clips/'+id+'.webp')
+ }
+ for(const letter of 'ABCDEFGHIJKLMNO')paths.push(base+'plates/'+letter+'.webp')
+ async function read(){
+  while(paths.length){
+   const key=paths.shift(),file=key==='/Trio'?key+'.html':key
+   const {response,write}=await cached(key,location.origin+file)
+   // Release the unused reader of a cloned response (especially the rig).
+   response.body?.cancel().catch(()=>{})
+   await write
+  }
+ }
+ const work=Promise.all([read(),read()]).finally(()=>catalogs.delete(slug))
+ catalogs.set(slug,work)
+ return work
 }
 
 self.addEventListener('message',e=>{
  if(e.data==='activate')return e.waitUntil(self.skipWaiting())
  if(!e.source?.url)return
  const sender=new URL(e.source.url)
- if(sender.origin!==location.origin||!play(sender.pathname))return
+ if(sender.origin!==location.origin)return
+ if(trioRevision&&trioView(sender.pathname)&&e.data?.type==='cache-catalog'){
+  const saved=saveCatalog(sender,e.data.clips)
+  if(saved)e.waitUntil(saved.catch(()=>{}))
+  return
+ }
+ if(!play(sender.pathname))return
  if(e.data?.type==='play-revision')return e.source.postMessage({type:'play-revision',revision})
  // A first visit via invite can finish loading before clients.claim().
  if(e.data?.type!=='cache-play'||!Array.isArray(e.data.assets)||e.data.assets.length>24)return
@@ -125,10 +169,12 @@ self.addEventListener('fetch',e=>{
  const url=new URL(e.request.url)
  if(url.origin!==location.origin||e.request.method!=='GET')return
  const path=url.pathname
- if(!view(path)&&!play(path)&&!asset(path)&&!shell.includes(path))return
+ const trio=trioRevision&&(trioAsset(path)||trioView(path))
+ if(!trio&&!view(path)&&!play(path)&&!asset(path)&&!shell.includes(path))return
  const key=path.replace(/\.html$/,'')
  // Invites stay in the tab. Passkeys and battle traffic bypass this worker.
- const result=play(path)?gamePage(url.origin):cached(key,asset(path)?url.origin+key:url.href)
+ const href=trioView(path)?url.origin+'/Trio.html':asset(path)||trio?url.origin+key:url.href
+ const result=play(path)?gamePage(url.origin):cached(key,href)
  e.respondWith(result.then(r=>r.response))
  e.waitUntil(result.then(r=>r.write).catch(()=>{}))
 })

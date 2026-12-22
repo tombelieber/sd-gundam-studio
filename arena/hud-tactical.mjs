@@ -623,30 +623,35 @@ export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now =
   return { left: x, top: y, right: x + width, bottom: y + h }
 }
 
+export function drawWeaponModeBadge(g, x, y, keyLabel, label, highlight = false, active = true, compact = false) {
+  const keyW = keyLabel.length > 3 ? 48 : keyLabel.length > 1 ? 26 : 18
+  const w = compact ? 74 : Math.max(106, keyW + 84)
+  const h = 20
+  if (g.save) g.save()
+  const fill = highlight ? 'rgba(92,62,14,0.64)' : 'rgba(10,38,58,0.56)'
+  const rim = highlight
+    ? 'rgba(255,212,100,0.82)'
+    : active ? 'rgba(110,236,255,0.72)' : 'rgba(170,224,248,0.34)'
+  glass(g, x, y, w, h, h / 2, fill, rim, true)
+  if (!compact) {
+    glass(g, x + 5, y + 3.5, keyW, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
+    type(g, keyLabel, x + 5 + keyW / 2, y + 10.5, 8, highlight ? gold : blue, 'center', keyW - 2, true)
+    type(g, label, x + 10 + keyW, y + 10.5, 9.5, highlight ? '#fff2c2' : '#d8f6ff', 'left', w - keyW - 14, highlight)
+  } else {
+    type(g, label, x + w / 2, y + 10.5, 9.5, highlight ? '#fff2c2' : '#d8f6ff', 'center', w - 10, highlight)
+  }
+  if (g.restore) g.restore()
+  return { left: x, top: y, right: x + w, bottom: y + h }
+}
+
 export function drawDragoonModeBadge(g, x, y, mode = 0, zh = false, active = false, compact = false) {
   const code = resolveHudLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const swarm = Boolean(mode)
   const label = swarm
-    ? tr('SWARM 8×', '纏身 8×')
-    : (compact ? tr('FOLLOW', '護衛') : tr('RMB SWARM', '右鍵包圍'))
-  const w = compact ? 74 : (code === 'en' ? 108 : 98)
-  const h = 20
-  if (g.save) g.save()
-  const fill = swarm ? 'rgba(92,62,14,0.64)' : 'rgba(10,38,58,0.56)'
-  const rim = swarm
-    ? 'rgba(255,212,100,0.82)'
-    : active ? 'rgba(110,236,255,0.72)' : 'rgba(170,224,248,0.34)'
-  glass(g, x, y, w, h, h / 2, fill, rim, true)
-  if (!compact) {
-    glass(g, x + 5, y + 3.5, 26, 13, 4, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)', false)
-    type(g, 'RMB', x + 18, y + 10.5, 8, swarm ? gold : blue, 'center', 24, true)
-    type(g, label, x + 36, y + 10.5, 9.5, swarm ? '#fff2c2' : '#d8f6ff', 'left', w - 40, swarm)
-  } else {
-    type(g, label, x + w / 2, y + 10.5, 9.5, swarm ? '#fff2c2' : '#d8f6ff', 'center', w - 10, swarm)
-  }
-  if (g.restore) g.restore()
-  return { left: x, top: y, right: x + w, bottom: y + h }
+    ? (compact ? 'SWARM 8×' : tr('SWARM 8×', '包圍 8×'))
+    : (compact ? 'FOLLOW' : tr('FOLLOW FIRE', '護衛齊射'))
+  return drawWeaponModeBadge(g, x, y, '3', label, swarm, active, compact)
 }
 
 // Golden Liquid Glass full-screen Ultimate vignette during HiMAT windup & 3-wave barrage.

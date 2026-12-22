@@ -90,11 +90,12 @@ export function parseHello(value) {
 }
 
 export function buttons(input) {
+  const altMode = input.weapon === 2 ? (input.twinSalvoMode ? 1 : 0) : (input.dragoonMode === 1 ? 1 : 0)
   return +!!input.fire | (!!input.lock << 1) | (!!input.jump << 2) |
     (!!input.boost << 3) | (!!input.dive << 4) | (!!input.ping << 5) |
     ((input.guard & 3) << 6) | (!!input.stow << 8) |
     ((input.passiveShield === false ? 1 : 0) << 9) |
-    ((input.dragoonMode === 1 ? 1 : 0) << 10) |
+    (altMode << 10) |
     ((input.castUlt ? 1 : 0) << 11) |
     ((input.castSkill ? 1 : 0) << 12) |
     ((input.mobilityMode === 1 ? 1 : 0) << 13) |
@@ -115,7 +116,8 @@ export function parseCommand(value) {
     boost: !!(bits & 8), dive: !!(bits & 16), ping: !!(bits & 32),
     guard: (bits >> 6) & 3, stow: !!(bits & 256),
     passiveShield: !(bits & 512),
-    dragoonMode: (bits & 1024) ? 1 : 0,
+    dragoonMode: weapon === 2 ? 0 : ((bits & 1024) ? 1 : 0),
+    twinSalvoMode: weapon === 2 && !!(bits & 1024),
     castUlt: !!(bits & 2048),
     castSkill: !!(bits & 4096),
     mobilityMode: (bits & 8192) ? 1 : 0,

@@ -91,8 +91,26 @@ for(const [from,to] of [
   ['barlow-condensed-latin-700-normal.woff2','label.woff2'],
   ['OFL.txt','OFL.txt']
 ])fs.copyFileSync('arena/fonts/'+from,path.join(output,to))
+const mediaSizes={}
+const reelDir=path.join(site,'reel')
+if(fs.existsSync(reelDir)){
+  for(const name of fs.readdirSync(reelDir).sort()){
+    if(!/\.(?:m4s|mp4)$/.test(name))continue
+    const stat=fs.lstatSync(path.join(reelDir,name))
+    if(stat.isFile()&&stat.size>0)mediaSizes['/reel/'+name]=stat.size
+  }
+}
+for(const unit of ['destiny','infinite-justice','legend']){
+  const unitDir=path.join(site,'trio',unit)
+  if(!fs.existsSync(unitDir))continue
+  for(const name of fs.readdirSync(unitDir).sort()){
+    if(!name.endsWith('.mp4'))continue
+    const stat=fs.lstatSync(path.join(unitDir,name))
+    if(stat.isFile()&&stat.size>0)mediaSizes['/trio/'+unit+'/'+name]=stat.size
+  }
+}
 const common={bundle:true,minify:true,format:'esm',legalComments:'inline',target:'es2022'}
-await build({...common,entryPoints:['arena/worker.mjs'],platform:'neutral',mainFields:['module','main'],external:['cloudflare:workers'],outfile:path.join(dest,'worker.mjs')})
+await build({...common,entryPoints:['arena/worker.mjs'],platform:'neutral',mainFields:['module','main'],external:['cloudflare:workers'],define:{__PUBLIC_MEDIA_SIZES__:JSON.stringify(mediaSizes)},outfile:path.join(dest,'worker.mjs')})
 const workerBundle=await build({...common,entryPoints:['arena/survey-worker-entry.mjs'],platform:'browser',format:'iife',write:false})
 const cityTargets=new Set([
   path.resolve('arena/skyline-data.mjs'),

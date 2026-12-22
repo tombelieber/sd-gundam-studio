@@ -5,7 +5,7 @@ import {surfaceData,wingCoat} from './wing-coat.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Preserve every moving transform. Consolidate the glTF primitives below each pivot.
-export function groupShells(model, material, retainLights=false) {
+export function groupShells(model, material, retainLights=false, authoredOptics=false) {
  // Native fallback meshes have translucent materials. The offline viewer
  // uses the animated filaments on these very same rigid anchor transforms.
  const optics=[]
@@ -40,7 +40,12 @@ export function groupShells(model, material, retainLights=false) {
      if(coat==='Sensor')property=4
      if(m.name==='Rose'||m.name==='Peach')property=5
      if(coat==='Optic'||coat==='Core')property=3
-     if(coat==='Gold'||coat==='Trim')property=2
+     // Trim is pale gold on the original kit and slate blue on a second palette.
+     const goldTrim=coat==='Trim'&&(!authoredOptics||base.r>base.b)
+     if(coat==='Gold'||goldTrim||(authoredOptics&&coat==='Aureole'))property=2
+     // New rigs carry their own optical hues. The original rig keeps the
+     // calibrated amber visor and cyan camera response from its finish pass.
+     if(authoredOptics&&m.emissive?.getHex()&&m.emissiveIntensity>0)property=5
      if(root.name.startsWith('ZGMF')&&m.name==='Gold')property=2.04
      for(let i=0;i<attr.length;i+=4){attr[i]=base.r;attr[i+1]=base.g;attr[i+2]=base.b;attr[i+3]=property}
      g.setAttribute('paint',new T.BufferAttribute(attr,4))

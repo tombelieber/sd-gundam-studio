@@ -16,6 +16,7 @@ import {shotReceipts} from './network-receipts.mjs'
 import {sandboxLimits} from './world-config.mjs'
 import {createWorldDamage} from './world-damage.mjs'
 import {createInterestManager} from './world-interest.mjs'
+import {handleMediaRange, isRangeMediaPath} from './media-range.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
@@ -122,11 +123,15 @@ export default {
       } else if (!url.pathname.startsWith('/battle/')) {
         if (env.ASSETS) {
           try {
-            const aliasPath = resolveAssetAlias(url.pathname, request.method)
-            const assetReq = aliasPath
-              ? new Request(new URL(aliasPath, url), {method: request.method, headers: request.headers})
-              : request
-            response = await env.ASSETS.fetch(assetReq)
+            if (isRangeMediaPath(url.pathname)) {
+              response = await handleMediaRange(request, env, url)
+            } else {
+              const aliasPath = resolveAssetAlias(url.pathname, request.method)
+              const assetReq = aliasPath
+                ? new Request(new URL(aliasPath, url), {method: request.method, headers: request.headers})
+                : request
+              response = await env.ASSETS.fetch(assetReq)
+            }
           } catch {
             console.warn({event: 'assets_fetch_failed', path: url.pathname.slice(0, 64)})
             response = new Response('Service temporarily unavailable', {status: 503, headers: {'Cache-Control': 'no-store'}})

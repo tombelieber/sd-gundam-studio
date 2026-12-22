@@ -8,6 +8,7 @@ import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.
 import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
+import {computeSoftAutoAimStep} from './sim-aim.mjs'
 import {prewarmStaticProps} from './static-props.mjs'
 import {prewarmDynamicDestructibles} from './dynamic-destructibles.mjs'
 import {prewarmRoadCraters} from './road-craters.mjs'
@@ -574,13 +575,18 @@ const controls=input(view,{
     opts.autoLock=!!on
     settings.save()
     toast(on
-      ? t('Auto-lock assist ON · Press L to toggle','輔助自動鎖定 開啟 · 按 L 切換')
-      : t('Auto-lock assist OFF · Manual aim','輔助自動鎖定 關閉 · 純手動瞄準'))
+      ? t('Hold RMB soft auto-aim ON · Press L to toggle','按住右鍵輔助自瞄 開啟 · 按 L 切換')
+      : t('Hold RMB soft auto-aim OFF · Manual aim','按住右鍵輔助自瞄 關閉 · 純手動瞄準'))
   },
   onDragoon(mode){
     toast(mode
-      ? t('DRAGOON: SWARM 8× (Orbit)','龍騎兵：包圍攻擊 8×')
-      : t('DRAGOON: FOLLOW FIRE','龍騎兵：護衛齊射'))
+      ? t('DRAGOON: SWARM 8× (Orbit) · Tap 3 to switch','龍騎兵：包圍攻擊 8× · 再按 3 切換')
+      : t('DRAGOON: FOLLOW FIRE · Tap 3 to switch','龍騎兵：護衛齊射 · 再按 3 切換'))
+  },
+  onTwinMode(mode){
+    toast(mode
+      ? t('Twin Rifles: TWIN SALVO (2× Burst) · Tap 2 to switch','雙槍：雙槍齊射（2 連發）· 再按 2 切換')
+      : t('Twin Rifles: RAPID FIRE · Tap 2 to switch','雙槍：高速連射 · 再按 2 切換'))
   },
   onBank(mode){
     toast(mode
@@ -1693,34 +1699,21 @@ function battle(dt,rawFrameMs=dt*1000){
   const pan=cur.pan(loss,me.respawn,dt)
   if(!me.hp){
     cancelLocalEmote(cur,false)
+    controls.cancelGuard?.()
     camInput={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
+  }else if(me.shieldBroken&&controls.guardActive){
+    controls.cancelGuard?.()
   }
-  // SDGO-style gentle mouse-overridable soft camera follow when Red-Locked.
-  if(controls.autoLock&&!cur.paused&&!cur.showcase?.active&&me.hp>0&&(!state.flight||state.pvp)&&
-      me.target>=0&&me.lockState==='red'&&!(game.scope?.open>0.15)&&!me.stow){
+  // Hold-RMB bounded soft auto-aim (non-sniper weapons only): smooth angular slew with
+  // lateral speed-falloff lag so fast-dashing rivals outrun tracking until they pause.
+  if(input.lock&&controls.autoLock&&!cur.paused&&!cur.showcase?.active&&me.hp>0&&(!state.flight||state.pvp)&&
+      me.weapon!==5&&me.target>=0&&me.lockState==='red'&&!(game.scope?.open>0.15)&&!me.stow&&controls.nudge){
     const q=state.players[me.target]
     if(q&&!q.vacant&&!q.distant&&q.team!==me.team&&q.hp>0&&!q.invuln&&(q.evadeUntil??0)<=state.time){
-      const dx=q.x-me.x,dy=(q.y+1.6)-(me.y+1.6),dz=q.z-me.z
-      const wantYaw=Math.atan2(dx,-dz)
-      const wantPitch=Math.atan2(dy,Math.hypot(dx,dz))
-      const errYaw=Math.atan2(Math.sin(wantYaw-input.yaw),Math.cos(wantYaw-input.yaw))
-      const errPitch=wantPitch-input.pitch
-      const errMag=Math.hypot(errYaw,errPitch)
-      if(errMag>0.012&&errMag<0.45){
-        const look=controls.lastUserLook
-        let userScale=1
-        if(look&&nowMs-look.at<180){
-          if(Math.hypot(look.dx,look.dy)>6||look.dx*errYaw<-0.5)userScale=0
-          else userScale=0.35
-        }
-        if(userScale>0&&controls.nudge){
-          const maxStep=1.35*dt
-          const k=Math.min(1,3.2*dt)*userScale
-          const stepY=Math.max(-maxStep,Math.min(maxStep,errYaw*k))
-          const stepP=Math.max(-maxStep*0.75,Math.min(maxStep*0.75,errPitch*k))
-          controls.nudge(stepY,stepP)
-        }
-      }
+      const aimStep=computeSoftAutoAimStep({
+        me,target:q,yaw:input.yaw,pitch:input.pitch,dt,lastUserLook:controls.lastUserLook,nowMs
+      })
+      if(aimStep)controls.nudge(aimStep.dyaw,aimStep.dpitch)
     }
   }
   // Compute gentle close-proximity turn slowdown for mobile touch aim assist only.
@@ -1868,6 +1861,7 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.passiveShield=controls.passiveShield
   diagnostics.autoLock=controls.autoLock
   diagnostics.dragoonMode=controls.dragoonMode
+  diagnostics.twinSalvoMode=controls.twinSalvoMode
   diagnostics.mobilityMode=controls.mobilityMode
   diagnostics.cockpit=game.cockpit
   diagnostics.cockpitConsole=game.console

@@ -357,7 +357,7 @@ export function input(canvas, callbacks = {}) {
     return command
   }
   return {
-    sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, nudge: state.nudge, rearm: release,
+    sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, nudge: state.nudge, cancelGuard: state.cancelGuard, rearm: release,
     setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, setViewState: touch.setViewState,
     setCombatState: touch.setCombatState,
     setTouchSlowdown(v) {
@@ -376,6 +376,8 @@ export function input(canvas, callbacks = {}) {
     get passiveShield() { return state.passiveShield },
     get passiveShieldEnabled() { return state.passiveShieldEnabled },
     get dragoonMode() { return state.dragoonMode },
+    get twinSalvoMode() { return state.twinSalvoMode },
+    get guardActive() { return state.guardActive },
     get aimAssist() { return state.aimAssist },
     get autoLock() { return state.autoLock },
     set autoLock(v) { state.autoLock = !!v },

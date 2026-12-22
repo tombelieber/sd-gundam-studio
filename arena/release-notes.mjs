@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-mobile-retina-sharpness-grounded-skyline',
-    version: 'v1.29',
+    id: '2026-12-22-four-gundams-studio-4k-reels',
+    version: 'v1.31',
     date: '2026-12-22',
     category: 'performance',
     featured: true,
@@ -39,6 +39,166 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Four Gundams in 3D Studio, Four 4K 60fps Reels & Cmd+K Quick Jump',
+      'zh-HK': '四部高達齊聚 3D 工作室 · 四條 4K 60fps 影片＋⌘K 快速跳轉',
+      'zh-TW': '四架鋼彈齊聚 3D 工作室 · 四支 4K 60fps 影片＋⌘K 快速跳轉',
+      'zh-CN': '四台高达齐聚 3D 工作室 · 四支 4K 60fps 影片＋⌘K 快速跳转',
+      ja: '3Dスタジオに4機勢ぞろい・4K 60fps映像4本＆⌘Kクイックジャンプ',
+      ko: '3D 스튜디오 4기체 집결 · 4K 60fps 영상 4편 & ⌘K 빠른 이동',
+      th: 'ครบ 4 หุ่นในสตูดิโอ 3D · วิดีโอ 4K 60fps ทั้ง 4 เรื่อง และเมนูลัด ⌘K'
+    },
+    summary: {
+      en: 'Expanded the public 3D Studio from Strike Freedom to all four mobile suits—Destiny, Infinite Justice, and Legend join with interactive 3D rigs, A–O plate breakdowns, pack/wing modes, and dedicated 16-second 4K 60fps reels. Added a 4-unit reel switcher, smooth byte-range video streaming for iOS and Safari, unified light/dark theming, and a bilingual Cmd+K Quick Jump palette.',
+      'zh-HK': '公開 3D 工作室由突擊自由正式擴展到齊集四部機體：命運、無限正義同傳說同步上線，全部支援互動 3D 檢視、A–O 拆件圖鑑、背包與光翼型態切換，以及各自獨立嘅 16 秒 4K 60fps 展示片。同時加入影片頁四機切換列、iOS／Safari 流暢分段播放、深淺色主題同步，以及中英雙語 ⌘K 快速跳轉面板。',
+      'zh-TW': '公開 3D 工作室由攻擊自由正式擴展至齊集四架機體：命運、無限正義與傳說同步上線，全部支援互動 3D 檢視、A–O 零件圖鑑、背包與光翼型態切換，以及各自獨立的 16 秒 4K 60fps 展示片。同時加入影片頁四機切換列、iOS／Safari 流暢分段播放、深淺色主題同步，以及中英雙語 ⌘K 快速跳轉面板。',
+      'zh-CN': '公开 3D 工作室由强袭自由正式扩展至齐集四台机体：命运、无限正义与传说同步上线，全部支持互动 3D 检视、A–O 零件图鉴、背包与光翼形态切换，以及各自独立的 16 秒 4K 60fps 展示片。同时加入影片页四机切换栏、iOS／Safari 流畅分段播放、深浅色主题同步，以及中英双语 ⌘K 快速跳转面板。',
+      ja: '公開3Dスタジオにデスティニー、インフィニットジャスティス、レジェンドが加わり、ストライクフリーダムと合わせて4機体制になりました。全機とも3D閲覧・A〜Oパーツ分解・武装モード切替・16秒4K 60fps映像に対応し、4機切替バーやiOS／Safariでの滑らかな動画再生、テーマ同期、⌘Kクイックジャンプも備えています。',
+      ko: '공개 3D 스튜디오에 데스티니, 인피니트 저스티스, 레전드가 합류해 스트라이크 프리덤까지 총 4기를 한곳에서 감상할 수 있습니다. 모든 기체가 3D 뷰어, A–O 파츠 분해, 백팩·날개 모드 전환, 16초 4K 60fps 영상을 지원하며, 4기 전환 바·iOS/Safari 끊김 없는 스트리밍·테마 동기화·⌘K 빠른 이동을 추가했습니다.',
+      th: 'ขยายสตูดิโอ 3D สาธารณะให้ครบทั้ง 4 หุ่น โดยเพิ่ม Destiny, Infinite Justice และ Legend พร้อมโมเดล 3D โต้ตอบได้ ตารางแยกชิ้นส่วน A–O สลับโหมดปีกและแบ็กแพ็ก และวิดีโอ 4K 60fps ความยาว 16 วินาทีเฉพาะตัว เพิ่มแถบสลับ 4 หุ่น สตรีมมิงลื่นไหลบน iOS/Safari ธีมสว่าง-มืดซิงก์อัตโนมัติ และเมนูลัด ⌘K สองภาษา'
+    },
+    highlights: {
+      en: [
+        'All four Gundams in 3D Studio: switch instantly between Strike Freedom, Destiny, Infinite Justice, and Legend with full A–O parts inspection, wings/pack modes, Pilot view, and on-demand offline saving.',
+        'Four 4K 60fps showcase reels: watch every suit in 4K or 1080p fallback with a new 4-unit switcher bar, keyboard seek (←/→) and chapter shortcuts (1–6), plus smooth range-based playback on iOS and Safari.',
+        'Faster navigation & mobile polish: press Cmd+K (Ctrl+K) for bilingual Quick Jump across models, parts, reels, Arena, and themes, with zero-zoom touch guards and crisp single-row mobile controls down to 320px.'
+      ],
+      'zh-HK': [
+        '四部高達齊聚 3D 工作室：一撳切換突擊自由、命運、無限正義與傳說，支援完整 A–O 拆件檢視、光翼／背包型態、機師模式及按需離線快取。',
+        '四條 4K 60fps 展示影片：支援 4K 與 1080p 自動切換，新增四機切換列、方向鍵快轉（←／→）及 1–6 章節快捷鍵，並大幅提升 iOS／Safari 分段播放穩定度。',
+        '更快導覽與手機優化：新增中英雙語 ⌘K（Ctrl+K）快速跳轉面板，一鍵直達機體、拆件、4K 影片、Arena 與深淺色主題同步，手機窄螢幕至 320px 一樣零爆版。'
+      ],
+      'zh-TW': [
+        '四架鋼彈齊聚 3D 工作室：一鍵切換攻擊自由、命運、無限正義與傳說，支援完整 A–O 零件檢視、光翼／背包型態、駕駛模式與按需離線快取。',
+        '四支 4K 60fps 展示影片：支援 4K 與 1080p 自動切換，新增四機切換列、方向鍵快轉（←／→）及 1–6 章節快捷鍵，並大幅提升 iOS／Safari 分段播放穩定度。',
+        '更快導覽與行動優化：新增中英雙語 ⌘K（Ctrl+K）快速跳轉面板，一鍵直達機體、零件、4K 影片、Arena 與深淺色主題同步，窄螢幕至 320px 依然整齊無溢位。'
+      ],
+      'zh-CN': [
+        '四台高达齐聚 3D 工作室：一键切换强袭自由、命运、无限正义与传说，支持完整 A–O 零件检视、光翼／背包形态、驾驶模式与按需离线缓存。',
+        '四支 4K 60fps 展示影片：支持 4K 与 1080p 自动切换，新增四机切换栏、方向键快进（←／→）及 1–6 章节快捷键，并大幅提升 iOS／Safari 分段播放稳定度。',
+        '更快导航与移动优化：新增中英双语 ⌘K（Ctrl+K）快速跳转面板，一键直达机体、零件、4K 影片、Arena 与深浅色主题同步，窄屏幕至 320px 依然整齐无溢出。'
+      ],
+      ja: [
+        '4機すべてが3Dスタジオに対応：ストライクフリーダム、デスティニー、インフィニットジャスティス、レジェンドを即座に切り替え、A〜Oパーツ・装備モード・パイロット表示・オンデマンド保存に対応。',
+        '4本の4K 60fps映像：4機切替バー、矢印キーシーク（←/→）、1〜6のチャプターショートカットを追加し、iOS／Safariでの再生とシークも滑らかに改善。',
+        '快適なナビゲーション：⌘K（Ctrl+K）で機体・パーツ・映像・アリーナ・テーマへ即座に移動でき、320px幅のスマホでも崩れにくいレイアウトと誤ズーム防止を強化。'
+      ],
+      ko: [
+        '4기 모두 3D 스튜디오 지원: 스트라이크 프리덤, 데스티니, 인피니트 저스티스, 레전드를 즉시 전환하며 A–O 파츠, 백팩·날개 모드, 파일럿 뷰, 온디맨드 오프라인 저장을 제공합니다.',
+        '4편의 4K 60fps 영상: 4기 전환 바, 방향키 탐색(←/→), 1–6 챕터 단축키를 추가하고 iOS/Safari 구간 스트리밍 안정성을 높였습니다.',
+        '빠른 이동과 모바일 완성도: ⌘K(Ctrl+K)로 기체·파츠·영상·아레나·테마로 바로 점프하며, 320px 화면까지 깔끔하게 정리된 상단 바와 오작동 줌 방지를 적용했습니다.'
+      ],
+      th: [
+        'ครบทั้ง 4 หุ่นในสตูดิโอ 3D: สลับระหว่าง Strike Freedom, Destiny, Infinite Justice และ Legend ได้ทันที พร้อมดูชิ้นส่วน A–O โหมดปีก/แบ็กแพ็ก มุมมองนักบิน และบันทึกใช้งานออฟไลน์เมื่อต้องการ',
+        'วิดีโอ 4K 60fps ทั้ง 4 เรื่อง: เพิ่มแถบสลับ 4 หุ่น ปุ่มเลื่อนเวลา (←/→) และลัดไปตอน 1–6 พร้อมสตรีมมิงที่ลื่นไหลขึ้นบน iOS และ Safari',
+        'นำทางไวขึ้นบนทุกจอ: กด ⌘K (Ctrl+K) เพื่อกระโดดไปหุ่น ชิ้นส่วน วิดีโอ Arena หรือเปลี่ยนธีมได้ทันที พร้อมป้องกันการซูมพลาดและจัดแถบด้านบนให้พอดีแม้จอกว้าง 320px'
+      ]
+    },
+    tip: {
+      en: { keys: ['⌘K', '← / →', '1–6'], text: 'Press Cmd+K (Ctrl+K) from Studio, Reels, or Updates to jump between all four Gundams and 4K reels. On any reel, use ←/→ to skip 2 seconds and 1–6 to jump straight to a chapter.' },
+      'zh-HK': { keys: ['⌘K', '← / →', '1–6'], text: '喺工作室、4K 影片或更新頁按 ⌘K（Ctrl+K）即可快速跳轉四部機體與影片；睇片時按 ←／→ 快轉 2 秒，按 1–6 直接跳章節。' },
+      'zh-TW': { keys: ['⌘K', '← / →', '1–6'], text: '在工作室、4K 影片或更新頁按 ⌘K（Ctrl+K）即可快速跳轉四架機體與影片；觀賞影片時按 ←／→ 快轉 2 秒，按 1–6 直接跳轉章節。' },
+      'zh-CN': { keys: ['⌘K', '← / →', '1–6'], text: '在工作室、4K 影片或更新页按 ⌘K（Ctrl+K）即可快速跳转四台机体与影片；观看影片时按 ←／→ 快进 2 秒，按 1–6 直接跳转章节。' },
+      ja: { keys: ['⌘K', '← / →', '1–6'], text: 'スタジオ・映像・更新ページで ⌘K（Ctrl+K）を押すと4機と映像へすぐ移動できます。再生中は ←/→ で2秒移動、1〜6 で各チャプターへ飛べます。' },
+      ko: { keys: ['⌘K', '← / →', '1–6'], text: '스튜디오·영상·업데이트 페이지에서 ⌘K(Ctrl+K)로 4기와 영상으로 바로 이동하세요. 영상 재생 중 ←/→로 2초 이동, 1–6으로 챕터에 바로 이동할 수 있습니다.' },
+      th: { keys: ['⌘K', '← / →', '1–6'], text: 'กด ⌘K (Ctrl+K) จากหน้าสตูดิโอ วิดีโอ หรืออัปเดต เพื่อสลับไปยังหุ่นทั้ง 4 ตัวและวิดีโอได้ทันที ขณะดูวิดีโอกด ←/→ เพื่อเลื่อน 2 วินาที หรือกด 1–6 เพื่อข้ามตอน' }
+    }
+  },
+  {
+    id: '2026-12-22-rmb-soft-auto-aim-controls',
+    version: 'v1.30',
+    date: '2026-12-22',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥',
+      'zh-TW': '戰鬥',
+      'zh-CN': '战斗',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
+    },
+    title: {
+      en: 'Hold-RMB Soft Auto-Aim, Weapon Mode Re-Tap, Tap-to-Toggle Guard (E) & Role Skill on F',
+      'zh-HK': '按住滑鼠右鍵輔助自瞄 · 武器鍵再按切換模式 · 點按 E 開關舉盾 · F 角色技能',
+      'zh-TW': '按住滑鼠右鍵輔助自瞄 · 武器鍵再按切換模式 · 點按 E 開關舉盾 · F 角色技能',
+      'zh-CN': '按住鼠标右键辅助自瞄 · 武器键再按切换模式 · 点按 E 开关举盾 · F 角色技能',
+      ja: '右クリック長押し補助エイム・武器キー再押しモード切替・Eタップガード・Fロールスキル',
+      ko: '우클릭 유지 보조 에임 · 무기 키 재입력 모드 전환 · E 탭 가드 토글 · F 역할 스킬',
+      th: 'กดคลิกขวาค้างช่วยเล็งอัตโนมัติ · กดซ้ำปุ่มอาวุธสลับโหมด · แตะ E สลับยกโล่ · สกิลประจำสายปุ่ม F'
+    },
+    summary: {
+      en: 'Moved assistive auto-aim right onto your mouse hand: hold Right Click on any non-sniper weapon for bounded-speed soft tracking that rewards catching pauses and positioning while fast-dashing rivals can still outrun it. Re-tap active weapon keys (2/3) to switch fire modes, tap E to toggle front guard without blocking D strafing, and trigger Role Skills right on F.',
+      'zh-HK': '將輔助自動瞄準搬返去最順手嘅滑鼠右鍵：除合體長槍（右鍵保持 2×–16× 純手動狙擊鏡）外，按住右鍵就會啟動有限轉向速度嘅輔助自瞄，敵機高速橫衝一樣會跟唔切、要抓對方停頓卡位或者手動微調先打得中；武器模式改做再按當前數字鍵（3 龍騎兵／R→2 雙槍）切換，E 改為點按開關舉盾唔再阻住 D 鍵橫移，角色技能亦搬到最就手嘅 F 鍵。',
+      'zh-TW': '將輔助自動瞄準移回最順手的滑鼠右鍵：除合體長槍（右鍵維持 2×–16× 純手動狙擊鏡）外，按住右鍵即可啟動有限轉向速度的輔助自瞄，敵機高速橫衝仍可甩開追蹤，需抓準對方停頓卡位或手動微調命中；武器模式改為再按當前數字鍵（3 龍騎兵／R→2 雙槍）切換，E 改為點按開關舉盾不再妨礙 D 鍵橫移，角色技能也移至順手的 F 鍵。',
+      'zh-CN': '将辅助自动瞄准移回最顺手的鼠标右键：除合体长枪（右键维持 2×–16× 纯手动狙击镜）外，按住右键即可启动有限转向速度的辅助自瞄，敌机高速横冲仍可甩开追踪，需抓准对方停顿卡位或手动微调命中；武器模式改为再按当前数字键（3 龙骑兵／R→2 双枪）切换，E 改为点按开关举盾不再妨碍 D 键横移，角色技能也移至顺手的 F 键。',
+      ja: '補助オートエイムを右クリック長押しへ刷新しました（合体ライフルの2×–16×手動スコープはそのまま維持）。追従速度に上限と速度減衰を設けているため、高速ダッシュする敵は振り切ることができ、着地や硬直の隙を突く駆け引きが楽しめます。武装モードは3キー・2キー再押しで切替、Eはタップ切替ガード、ロールスキルはFキーへ配置しました。',
+      ko: '보조 자동 조준을 마우스 우클릭 유지로 개편했습니다(합체 라이플의 2×–16× 수동 스코프는 그대로 유지). 회전 속도에 상한과 고속 감쇠를 적용해 빠르게 대시하는 적은 추적을 떨쳐낼 수 있으며, 멈춤·착지 타이밍을 노리는 공방이 살아납니다. 무기 모드는 3/2키 재입력으로 전환하고, E 탭 토글 가드와 F 역할 스킬로 손 동선을 최적화했습니다.',
+      th: 'ย้ายระบบช่วยเล็งอัตโนมัติมาไว้ที่การกดคลิกขวาค้าง (ปืนยาว合體ยังคงเปิดสโคป 2×–16× เล็งเองเหมือนเดิม) โดยจำกัดความเร็วหันเพื่อให้ศัตรูที่พุ่งเร็วหลบพ้นได้ ต้องจับจังหวะตอนศัตรูหยุดหรือชะลอ พร้อมสลับโหมดอาวุธด้วยการกดปุ่ม 2/3 ซ้ำ แตะ E เปิด/ปิดโล่โดยไม่ขวางปุ่ม D และย้ายสกิลประจำสายมาที่ปุ่ม F'
+    },
+    highlights: {
+      en: [
+        'Hold-RMB Soft Auto-Aim (non-sniper weapons): smooth bounded-rate tracking with zero velocity lead—fast lateral dashes visibly outrun tracking until rivals pause, land, or get cornered, and releasing RMB or flicking your mouse immediately restores 100% manual control.',
+        'Linked Rifle (2) keeps 0ms 2×–16× manual Sniper Scope on Hold RMB; re-tap 3 (DRAGOON Follow Fire ↔ Swarm 8×) or R→2 (Twin Rifles Rapid ↔ Twin Salvo) to switch modes, and use Dash/Shift + LMB for Dual Blades Dash Heavy Slash.',
+        'WASD-friendly combat row: tap E to toggle Front Guard ON/OFF (keeps D strafing free and auto-cancels when firing or dashing), press F for Role Skill, G for passive side shields, and L or Settings to toggle Hold-RMB assist.'
+      ],
+      'zh-HK': [
+        '按住右鍵輔助自瞄（非狙擊武器）：有限轉向速度＋橫向高速衰減、零預判鎖死，敵機高速衝刺會自然甩開追蹤，等你抓對方停頓卡位或者手動補槍；鬆開右鍵或逆向郁滑鼠即時 100% 手動。',
+        '合體長槍（2）按住右鍵保留 0ms 2×–16× 純手動狙擊鏡；再按 3 切換龍騎兵（護衛齊射 ↔ 包圍 8×）、R→2 再按 2 切換雙槍（高速連射 ↔ 雙槍齊射），雙刀衝刺／Shift + 左鍵直接出突進重斬。',
+        '無衝突左手按鍵配置：點按 E 開關正面舉盾（完全唔阻 D 鍵橫移，開槍或衝刺自動收盾），F 鍵即時開角色技能，G 鍵開關被動側盾，L 鍵或設定可隨時開關右鍵輔助自瞄。'
+      ],
+      'zh-TW': [
+        '按住右鍵輔助自瞄（非狙擊武器）：有限轉向速度與橫向高速衰減、零預判鎖死，敵機高速衝刺會自然甩開追蹤，需抓準對方停頓卡位或手動微調命中；放開右鍵或反向移動滑鼠立即回到 100% 手動。',
+        '合體長槍（2）按住右鍵保留 0ms 2×–16× 純手動狙擊鏡；再按 3 切換龍騎兵（護衛齊射 ↔ 包圍 8×）、R→2 再按 2 切換雙槍（高速連射 ↔ 雙槍齊射），雙刀衝刺／Shift + 左鍵直接施放突進重斬。',
+        '無衝突左手按鍵配置：點按 E 開關正面舉盾（不妨礙 D 鍵橫移，開火或衝刺自動收盾），F 鍵即時施放角色技能，G 鍵開關被動側盾，L 鍵或設定可隨時開關右鍵輔助自瞄。'
+      ],
+      'zh-CN': [
+        '按住右键辅助自瞄（非狙击武器）：有限转向速度与横向高速衰减、零预判锁死，敌机高速冲刺会自然甩开追踪，需抓准对方停顿卡位或手动微调命中；松开右键或反向移动鼠标立即回到 100% 手动。',
+        '合体长枪（2）按住右键保留 0ms 2×–16× 纯手动狙击镜；再按 3 切换龙骑兵（护卫齐射 ↔ 包围 8×）、R→2 再按 2 切换双枪（高速连射 ↔ 双枪齐射），双刀冲刺／Shift + 左键直接施放突进重斩。',
+        '无冲突左手按键配置：点按 E 开关正面举盾（不妨碍 D 键横移，开火或冲刺自动收盾），F 键即时施放角色技能，G 键开关被动侧盾，L 键或设置可随时开关右键辅助自瞄。'
+      ],
+      ja: [
+        '右クリック長押し補助エイム（狙撃以外）：追従速度上限＋高速移動減衰・偏差予測なし。高速ダッシュする敵は追従を振り切れるため、硬直や着地を狙う駆け引きが生まれます。',
+        '合体ライフル(2)の右クリックは0ms 2×–16×手動スコープを維持。3キー再押しでドラグーン（護衛斉射↔包囲8×）、R→2再押しでツインライフル（連射↔同時斉射）を切替、双剣はダッシュ＋左クリックで突進強斬。',
+        'WASDと干渉しない配置：Eタップで正面ガードON/OFF（D横移動を妨げず射撃・ダッシュで自動解除）、Fでロールスキル、Gで側面パッシブ盾、Lまたは設定で補助エイム切替。'
+      ],
+      ko: [
+        '우클릭 유지 보조 에임(비저격 무기): 회전 속도 상한과 고속 이동 감쇠를 적용해 예측 에임봇 없이 자연스럽게 보조하며, 빠르게 대시하는 적은 추적을 벗어날 수 있습니다.',
+        '합체 라이플(2)은 우클릭 0ms 2×–16× 수동 스코프 유지. 3키 재입력(드라군 호위↔포위 8×), R→2 재입력(트윈 라이플 연사↔동시 사격)으로 모드를 전환하고 쌍검은 대시+좌클릭으로 돌진 강베기를 발동합니다.',
+        'WASD 간섭 없는 키 배치: E 탭으로 정면 가드 토글(D 횡이동 자유, 사격/대시 시 자동 해제), F 역할 스킬, G 측면 패시브 실드, L 또는 설정에서 우클릭 보조 에임 전환.'
+      ],
+      th: [
+        'กดคลิกขวาค้างช่วยเล็งอัตโนมัติ (อาวุธที่ไม่ใช่สไนเปอร์): จำกัดความเร็วการหันและลดการตามเมื่อศัตรูพุ่งเร็วโดยไม่ล็อกนำหน้า ปล่อยคลิกขวาหรือสะบัดเมาส์สวนคืนการคุมเอง 100% ทันที',
+        'ปืนยาวรวมร่าง (2) ยังคงเปิดสโคป 2×–16× แบบเล็งเอง 0ms เมื่อกดคลิกขวาค้าง; กด 3 ซ้ำสลับโหมดดรากูน, กด R→2 แล้วกด 2 ซ้ำสลับโหมดปืนคู่ และกดพุ่ง/Shift + คลิกซ้ายเพื่อพุ่งฟันหนักด้วยดาบคู่',
+        'ผังปุ่มมือซ้ายไม่ขัด WASD: แตะ E เปิด/ปิดโล่กันหน้า (เดินขวา D ได้อิสระและเก็บโล่อัตโนมัติเมื่อยิงหรือพุ่ง), กด F ใช้สกิลประจำสาย, กด G สลับโล่ข้างอัตโนมัติ และกด L หรือตั้งค่าเพื่อเปิด/ปิดระบบช่วยเล็ง'
+      ]
+    },
+    tip: {
+      en: { keys: ['Hold RMB', '2 / 3', 'Tap E', 'F'], text: 'Hold Right Click to soft-track rivals while firing (or open 2×–16× Sniper Scope on slot 2), re-tap 2 or 3 to switch fire modes, tap E to toggle Front Guard while strafing freely, and press F for your Role Skill.' },
+      'zh-HK': { keys: ['按住右鍵', '再按 2／3', '點按 E', 'F'], text: '非狙擊武器按住右鍵即可輔助自瞄追蹤（2 號合體長槍照舊開 2×–16× 狙擊鏡）；再按 2／3 切換武器模式，點按 E 開關舉盾兼自由橫移，按 F 即開角色技能！' },
+      'zh-TW': { keys: ['按住右鍵', '再按 2／3', '點按 E', 'F'], text: '非狙擊武器按住右鍵即可輔助自瞄追蹤（2 號合體長槍維持 2×–16× 狙擊鏡）；再按 2／3 切換武器模式，點按 E 開關舉盾並自由橫移，按 F 立即施放角色技能！' },
+      'zh-CN': { keys: ['按住右键', '再按 2／3', '点按 E', 'F'], text: '非狙击武器按住右键即可辅助自瞄追踪（2 号合体长枪维持 2×–16× 狙击镜）；再按 2／3 切换武器模式，点按 E 开关举盾并自由横移，按 F 立即施放角色技能！' },
+      ja: { keys: ['右長押し', '2 / 3再押し', 'Eタップ', 'F'], text: '狙撃以外は右クリック長押しで補助エイム（2番は2×–16×手動スコープ）、2/3再押しでモード切替、Eタップで自由に横移動しながらガード、Fでロールスキルを発動できます。' },
+      ko: { keys: ['우클릭 유지', '2 / 3 재입력', 'E 탭', 'F'], text: '저격 외 무기는 우클릭 유지로 보조 에임(2번은 2×–16× 수동 스코프), 2/3 재입력으로 모드 전환, E 탭으로 자유롭게 횡이동하며 가드, F로 역할 스킬을 발동하세요.' },
+      th: { keys: ['คลิกขวาค้าง', 'กด 2 / 3 ซ้ำ', 'แตะ E', 'F'], text: 'กดคลิกขวาค้างเพื่อช่วยเล็งอัตโนมัติ (ช่อง 2 ยังคงเปิดสโคป 2×–16× เล็งเอง), กด 2 หรือ 3 ซ้ำสลับโหมดยิง, แตะ E สลับยกโล่พร้อมเดินข้างอิสระ และกด F ใช้สกิลประจำสาย' }
+    }
+  },
+  {
+    id: '2026-12-22-mobile-retina-sharpness-grounded-skyline',
+    version: 'v1.29',
+    date: '2026-12-22',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'PERFORMANCE',
+      'zh-HK': '畫質修復',
+      'zh-TW': '畫質修復',
+      'zh-CN': '画质修复',
+      ja: '高精細化',
+      ko: '화질 복원',
+      th: 'คมชัดมือถือ'
     },
     title: {
       en: 'Crisp Mobile Retina Sharpness, Low Power Mode Protection & Grounded Kowloon Mountains',
