@@ -76,9 +76,26 @@ export function input(canvas, callbacks = {}) {
     onScoreToggle: callbacks.onScoreToggle,
     onScopeZoom: callbacks.onScopeZoom,
     onScopeZoomSet: callbacks.onScopeZoomSet,
-    getTouchSlowdown: () => touchSlowdown
+    getTouchSlowdown: () => touchSlowdown,
+    ios120Setting: callbacks.ios120,
+    onIosLookDelta: (dx, dy) => {
+      if (!active || locked || state.chatOpen || overlayOpen || scoreInteractive) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      const slowdown = Number.isFinite(touchSlowdown) ? Math.max(.45, Math.min(1, touchSlowdown)) : 1
+      state.aimAssist = slowdown < 0.99
+      const w = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : 844
+      const speed = (3.4 / Math.min(920, Math.max(340, w * .82))) * slowdown
+      state.turn(dx * speed, dy * speed)
+    }
   })
   let touchSlowdown = 1
+  function syncIosActive() {
+    touch.setIosActive?.({
+      combat: active,
+      paused: state.chatOpen || overlayOpen || scoreInteractive,
+      hidden: typeof document !== 'undefined' && Boolean(document.hidden)
+    })
+  }
   const old = {
     cursor: canvas.style.cursor,
     touchAction: canvas.style.touchAction,
@@ -116,6 +133,7 @@ export function input(canvas, callbacks = {}) {
       touch.clear()
       exitLockQuietly()
     }
+    syncIosActive()
   }
   function setCommOpen(open) {
     commOpen = !!open
@@ -129,6 +147,7 @@ export function input(canvas, callbacks = {}) {
       touch.clear()
       exitLockQuietly()
     }
+    syncIosActive()
   }
   function setScoreInteractive(open) {
     const next = !!open
@@ -141,6 +160,7 @@ export function input(canvas, callbacks = {}) {
       touch.clear(true)
       exitLockQuietly()
     }
+    syncIosActive()
   }
   function relock() {
     if (active && !state.chatOpen && !overlayOpen && !scoreInteractive &&
@@ -204,6 +224,7 @@ export function input(canvas, callbacks = {}) {
   window.addEventListener('blur', blur, {signal})
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) blur()
+    syncIosActive()
   }, {signal})
 
   installGameModeGuards({canvas, isActive: () => active && !state.chatOpen && !overlayOpen && !scoreInteractive, signal})
@@ -311,6 +332,7 @@ export function input(canvas, callbacks = {}) {
     canvas.style.webkitTouchCallout = 'none'
     canvas.style.overscrollBehavior = 'none'
     touch.show(flight, pvp, online)
+    syncIosActive()
     if (matchMedia('(pointer: fine)').matches && navigator.userActivation?.isActive !== false) request()
   }
   function deactivate() {
@@ -318,6 +340,7 @@ export function input(canvas, callbacks = {}) {
     setGameModeActive(false)
     release()
     touch.hide()
+    syncIosActive()
     Object.assign(canvas.style, old)
     if (document.pointerLockElement === canvas) document.exitPointerLock()
   }
@@ -334,6 +357,11 @@ export function input(canvas, callbacks = {}) {
       touchSlowdown = Number.isFinite(v) ? Math.max(.45, Math.min(1, v)) : 1
       if (touchSlowdown >= 0.99) state.aimAssist = false
     },
+    iosPromotion: touch.iosPromotion,
+    getIos120State: () => touch.getIos120State(),
+    attachIosLookPort: port => touch.attachIosLookPort(port),
+    getIosLookPort: () => touch.getIosLookPort(),
+    setIos120Setting: setting => touch.setIosActive?.({ setting }),
     relock,
     get bank() { return state.bank },
     get mobilityMode() { return state.mobilityMode },
