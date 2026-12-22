@@ -2,6 +2,7 @@ import styles from './input-touch.css'
 import {banks, stick} from './input-state.mjs'
 import {normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
+import {createIosProMotionController, EXCLUDED_TOUCH_SELECTORS} from './ios-promotion.mjs'
 
 const icons = {
   menu: ['Menu', 'M8 5v14M16 5v14'],
@@ -50,7 +51,7 @@ function button(id) {
   return `<button type="button" tabindex="-1" data-action="${id}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${tag ? '<span>' + tag + '</span>' : ''}</button>`
 }
 
-export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom, onScopeZoomSet, getTouchSlowdown} = {}) {
+export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom, onScopeZoomSet, getTouchSlowdown, onIosLookDelta, ios120Setting, iosPromotionOptions} = {}) {
   const hud = document.createElement('div')
   hud.className = 'pilot-controls'
   hud.hidden = true
@@ -68,6 +69,26 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   const zoomRail = rawZoomRail && rawZoomRail !== hud ? rawZoomRail : null
   const zoomBtns = zoomRail?.querySelectorAll ? [...zoomRail.querySelectorAll('button[data-zoom]')] : []
   const keys = Object.fromEntries([...hud.querySelectorAll('button')].filter(el => el?.dataset?.action).map(el => [el.dataset.action, el]))
+  let waiting = false
+  const iosPromotion = createIosProMotionController({
+    ...iosPromotionOptions,
+    setting: ios120Setting ?? 'auto',
+    getExcludedRects: () => {
+      if (hud.hidden || typeof hud.querySelectorAll !== 'function') return []
+      const rects = []
+      for (const sel of EXCLUDED_TOUCH_SELECTORS) {
+        for (const el of hud.querySelectorAll(sel)) {
+          const r = el?.getBoundingClientRect?.()
+          if (r && r.width > 0 && r.height > 0) rects.push(r)
+        }
+      }
+      return rects
+    },
+    onLookDelta: (dx, dy, dt) => {
+      if (hud.hidden || waiting) return
+      onIosLookDelta?.(dx, dy, dt)
+    }
+  })
   const pointers = new Map()
   let stickId, selected, bank, cover, stow, shieldOn, curLang = 'en'
   let viewCockpit = false, viewScoped = false, viewZoomIndex = 0, pinchDist = 0
@@ -178,8 +199,6 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     }
     el.classList.remove('lit')
   }
-  let waiting = false
-
   function isWaitAllowed(name) {
     return name === 'menu' || name === 'score'
   }
@@ -189,6 +208,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     if (next === waiting) return
     waiting = next
     hud.classList.toggle('pilot-wait', waiting)
+    iosPromotion.setActive({ paused: waiting })
     if (!waiting) {
       if (zoomRail) zoomRail.hidden = !viewScoped || hud.hidden
       return
@@ -401,6 +421,13 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   }
   return {
     sync, clear, redeploy, setScoreActive, setViewState, setCombatState,
+    iosPromotion,
+    getIos120State: () => iosPromotion.getState(),
+    attachIosLookPort: port => iosPromotion.attachLookPort(port),
+    getIosLookPort: () => iosPromotion.getLookPort(),
+    setIosActive: opts => iosPromotion.setActive(
+      opts && 'paused' in opts ? { ...opts, paused: Boolean(opts.paused) || waiting } : opts
+    ),
     show(flight, pvp, online = false) {
       hud.classList.toggle('pilot-pvp', !!pvp)
       hud.classList.toggle('pilot-free', flight)
@@ -419,6 +446,11 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       setViewState({cockpit: viewCockpit, scoped: viewScoped, zoomIndex: viewZoomIndex})
       sync()
       document.documentElement.classList.toggle('pilot-touch', !hud.hidden)
+      iosPromotion.setActive({
+        combat: !hud.hidden,
+        paused: waiting,
+        hidden: typeof document !== 'undefined' && Boolean(document.hidden)
+      })
     },
     hide() {
       redeploy(false)
@@ -426,7 +458,11 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       setViewState({cockpit: false, scoped: false, zoomIndex: 0})
       hud.hidden = true
       document.documentElement.classList.remove('pilot-touch')
+      iosPromotion.setActive({ combat: false })
     },
-    dispose() { hud.remove() }
+    dispose() {
+      iosPromotion.dispose()
+      hud.remove()
+    }
   }
 }
