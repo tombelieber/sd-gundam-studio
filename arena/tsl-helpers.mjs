@@ -121,6 +121,28 @@ export function applyOnBeforeCompileOrTsl(material, { glsl, tsl }) {
   return glsl ? glsl(material) : material
 }
 
+/**
+ * Suppresses Three.js NodeMaterial's automatic `instanceColor.mul(colorNode)` in
+ * `setupDiffuseColor` for materials that already sample `instanceColor` selectively
+ * in their own vertex/color nodes (preventing double-multiplication and tinting of
+ * unpainted trim/glass/roofs).
+ */
+export function disableAutoInstanceColor(mat) {
+  if (!mat || typeof mat.setupDiffuseColor !== 'function') return mat
+  const orig = mat.setupDiffuseColor
+  mat.setupDiffuseColor = function setupDiffuseColorNoAutoInstance(builder) {
+    const obj = builder.object
+    const saved = obj?.instanceColor
+    if (saved) obj.instanceColor = null
+    try {
+      return orig.call(this, builder)
+    } finally {
+      if (saved) obj.instanceColor = saved
+    }
+  }
+  return mat
+}
+
 export function tslMix(a, b, t) {
   const { TSL } = requireTslRuntime()
   return TSL.mix(a, b, t)

@@ -190,7 +190,7 @@ export function mountainMaterial(ortho,shadowMap) {
     const vHillPos = TSL.positionGeometry.toVarying('hillPosition')
     const vHillNrm = TSL.normalGeometry.toVarying('hillNormal')
     const vSlope = TSL.attribute('skylineHorizon', 'vec2').toVarying('skylineSlope')
-    const material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    const material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: false })
     material.positionNode = TSL.Fn(() => {
       const p = TSL.positionGeometry
       const range = TSL.length(p.xz.sub(TSL.cameraPosition.xz))

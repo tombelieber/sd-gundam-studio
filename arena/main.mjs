@@ -754,6 +754,7 @@ function disconnect(){
   standings?.hide()
   finalTable?.hide()
   instruments.clear()
+  el('hud').hidden=true
   lastScopedInvite=false
   inviteHud.hide()
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
@@ -1793,7 +1794,8 @@ function battle(dt,rawFrameMs=dt*1000){
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
   if(game.offscreenWorker)profiler.markPhase(3)
   if(!cur.paused){
-    const p95Now=diagnostics.p95||0
+    const workerP95=(game.offscreenWorker&&game.workerP95Ms>0)?game.workerP95Ms:0
+    const p95Now=workerP95||diagnostics.p95||0
     if(autoFitProfile?.ios120==='adaptive'&&p95Now>22){
       controls.iosPromotion?.suspend?.('p95-exceeded')
     }
@@ -1911,6 +1913,12 @@ function frame(now){
         diagnostics.fps=Math.max(1,Math.round(1000/ms))
         diagnostics.p95=Math.max(diagnostics.p95||0,Math.round(ms))
       }
+      // Report true OffscreenCanvas Worker FPS/p95 so iOS ProMotion 120Hz displays
+      // the actual presented frame rate instead of the 60Hz Main-Thread rAF cap.
+      if(game?.offscreenWorker&&game.workerFps>0){
+        diagnostics.fps=Math.round(game.workerFps)
+        if(game.workerP95Ms>0)diagnostics.p95=Math.round(game.workerP95Ms)
+      }
     }
     const rawMs=last?ms:1000/60
     last=now
@@ -1919,10 +1927,25 @@ function frame(now){
       profiler.beginFrame(performance.now(),modeCodeOf(session),game.q)
       perfBudget?.beginFrame(rawMs,now)
     }
-    if(playing&&!idle)controls.iosPromotion?.recordFrameInterval?.(rawMs)
+    if(playing&&!idle){
+      // Feed true Worker frame interval (not 60Hz Main-Thread rawMs) so ProMotion
+      // thermalBackoff never falsely trips after 3s on 120Hz iPhones.
+      const iosInterval=(game?.offscreenWorker&&game.workerFrameMs>0)?game.workerFrameMs:rawMs
+      controls.iosPromotion?.recordFrameInterval?.(iosInterval)
+    }
     if(playing&&session.mode==='replay')replayStep(dt)
     else if(playing)battle(dt,transitionFrame?0:rawMs)
     else{
+      // Never allow Hangar portraitDOF preview to render behind a lingering combat HUD.
+      if(!el('hud').hidden){
+        el('hud').hidden=true
+        controls.deactivate()
+        instruments.clear()
+        inviteHud.hide()
+        roomChat.setVisible(false)
+        commWheel.setVisible(false)
+        standings?.hide()
+      }
       if(activeGpuHud){
         activeGpuHud.setActive(false)
         game.optics?.setGlassRegions?.([])

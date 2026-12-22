@@ -581,7 +581,7 @@ export function createBreachField(scene) {
     patched.add(material)
     const rt = tslRt()
     if (rt && material?.isNodeMaterial) {
-      return patchBreachNodeMaterial(rt, material, index.uniforms, position, trim, deck, !!material.userData?.isBreachDepth || !!material.defines?.BREACH_INTERIOR)
+      return patchBreachNodeMaterial(rt, material, index.uniforms, position, trim, deck, !!material.userData?.isBreachDepth)
     }
     const original = material.onBeforeCompile
     const key = material.customProgramCacheKey()+'|breach-'+(position ?? 'world')+'-'+trim+'-'+deck

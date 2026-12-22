@@ -413,7 +413,6 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const left=touch?Math.max(8+safeLeft,layout.left):w<530?safeLeft:pad+safeLeft+106
     const gauge=Math.min(scale,(right-left)/328)
     const cx=clamp(w/2,left+164*gauge,right-164*gauge)
-    const clockX=flight?right:cx-164*gauge
     let compassBox=null
     if(!flight){
       const clockTop=Math.min(22,h*.022)+safe
@@ -423,20 +422,25 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340),me.yaw,code,stop,me)
       if(gpuHud&&compassBox)glassLayoutScratch.compass={left:compassBox.left,top:compassBox.top,right:compassBox.right,bottom:compassBox.bottom,radius:10}
     }
+    const clockX=flight?(compassBox?compassBox.left-8:right):cx-164*gauge
     const menuY=(clockX<pad+safeLeft+98?80:pad)+safe
     const ctrl=!touch?drawTopControls(g,pad+safeLeft,menuY,opts,state,code,w<1100):{width:0,height:0}
     if(gpuHud&&!touch&&ctrl.width>0)glassLayoutScratch.topControls={x:pad+safeLeft,y:menuY,w:ctrl.width,h:ctrl.height,radius:ctrl.height/2}
     const meterX=touch?Math.max(left+3,pad+safeLeft):pad+safeLeft+ctrl.width+10
     const inline=!touch?clockX>=meterX+150&&menuY===pad+safe:clockX>=Math.max(left+3,pad+safeLeft)+151
+    const rightCompassGap=touch&&flight&&compassBox&&!inline?(right-(compassBox.right+8)):0
+    const rightInline=rightCompassGap>=112
+    const rightInlineScale=rightInline?Math.min(1,rightCompassGap/152):1
     const tools=layout?.tools
     const vertical=tools&&tools.height>100
-    const x=vertical?tools.right+8:inline?meterX:pad+safeLeft
-    const y=inline?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6
+    const x=rightInline?(compassBox.right+8):vertical?tools.right+8:inline?meterX:pad+safeLeft
+    const y=(inline||rightInline)?pad+safe:touch?vertical?78+safe:tools?.bottom+6||90:menuY+ctrl.height+6
     // The short landscape deck reserves a gap below the stick, beside the weapon row.
     const dock=layout?.keys&&w>h&&w<553?Math.min(.9,(layout.keys.left-pad-safeLeft-5)/150):0
     if(dock>0)fit(g,pad+safeLeft,layout.keys.bottom-(opts.diagnostics?52:27)*dock,dock,()=>metrics(g,0,0,state,opts,code,code))
+    else if(rightInline&&rightInlineScale<0.995)fit(g,x,y,rightInlineScale,()=>metrics(g,0,0,state,opts,code,code))
     else metrics(g,x,y,state,opts,code,code)
-    const feedY=Math.max(inline?menuY+ctrl.height+10:y+(opts.diagnostics?58:32),60+safe)
+    const feedY=Math.max((inline||rightInline)?menuY+ctrl.height+10:y+(opts.diagnostics?58:32),60+safe)
     for(const e of events){
       if(e.type!=='kill')continue
       const killer=state.players[e.id],victim=state.players[e.target]

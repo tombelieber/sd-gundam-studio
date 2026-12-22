@@ -94,10 +94,18 @@ export function closeVehicle(type,lighting,atlas) {
     const driveAttr = TSL.attribute('drive', 'vec4')
     const vPanel = TSL.vec4(TSL.uv(), finish).toVarying('vRcPanel')
     const vDrive = driveAttr.toVarying('vRcDrive')
-    const vWorld = TSL.vec3(0).toVarying('vRcWorld')
-    const vPaint = TSL.vertexColor().rgb.toVarying('vRcPaint')
+    const vWorld = TSL.varyingProperty('vec3', 'vRcWorld')
+    const vPaint = TSL.varyingProperty('vec3', 'vRcPaint')
     const isSaloon = type === 0
-    mat = new WebGPU.MeshStandardNodeMaterial({ vertexColors: true, side: T.DoubleSide })
+    mat = new WebGPU.MeshStandardNodeMaterial({ vertexColors: false, side: T.DoubleSide })
+    const origDiffuse = mat.setupDiffuseColor
+    if (typeof origDiffuse === 'function') {
+      mat.setupDiffuseColor = function setupDiffuseColorNoAutoInstance(builder) {
+        const obj = builder.object, saved = obj?.instanceColor
+        if (saved) obj.instanceColor = null
+        try { return origDiffuse.call(this, builder) } finally { if (saved) obj.instanceColor = saved }
+      }
+    }
     mat.positionNode = TSL.Fn((builder) => {
       const obj = builder.object
       const p = TSL.positionGeometry.toVar()

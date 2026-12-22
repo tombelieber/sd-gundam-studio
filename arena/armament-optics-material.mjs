@@ -251,7 +251,7 @@ function upgradeMeshMaterialToTSL(mesh, uRadiance) {
       const q = abs(d).div(max(0.006, r))
       const body = tslBand(d, r, 0.009)
       const centre = tslBand(d, r.mul(float(0.431).add(wave.mul(0.022))), 0.006)
-      const haze = exp(q.mul(q).mul(-0.66)).mul(0.52).add(exp(q.mul(-0.94)).mul(0.37))
+      const haze = exp(q.mul(q).mul(-0.66)).mul(0.52).add(exp(q.mul(q).mul(-0.94)).mul(0.37))
       const filament = pow(max(0, sin(q.mul(12.2).add(x.mul(6.43)).sub(t.mul(3)).add(sign(y)))), 7)
       const stream = smoothstep(-0.45, 0.94, sin(x.mul(4.57).sub(t.mul(1.28)).add(q.mul(6.3)).add(sign(y).mul(3.7))))
       const rim = tslBand(q.sub(1.18).sub(group.mul(0.044)), float(0.029), 0.056)

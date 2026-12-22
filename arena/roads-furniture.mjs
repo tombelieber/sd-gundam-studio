@@ -141,7 +141,7 @@ export function streetscape(group,network,night,bulbs,trams,transit,clock) {
     const activeLight = TSL.select(cycle.lessThan(8.4), 2.0, TSL.select(cycle.lessThan(10.0), 1.0, 0.0))
     const sigLamp = TSL.select(TSL.abs(TSL.floor(lamp.negate().sub(1.0).mul(0.05)).sub(activeLight)).lessThan(0.5), -2.0, -1.0)
     const vLamp = TSL.select(lamp.lessThan(0.0), sigLamp, lamp).toVarying('vRfLamp')
-    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true, side: T.DoubleSide })
+    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: false, side: T.DoubleSide })
     const FurnOut = TSL.struct({ col: 'vec3', em: 'vec3' })
     const res = TSL.Fn(() => {
       const col = TSL.vertexColor().rgb.toVar()

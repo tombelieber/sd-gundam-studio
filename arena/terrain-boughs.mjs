@@ -177,7 +177,7 @@ export function boughs(max, breeze, sunlight) {
     const aBough = TSL.attribute('aBough', 'vec4')
     const vLeaf = aBough.yz.toVarying('vBoughLeaf')
     const vSunV = TSL.normalize(TSL.cameraViewMatrix.mul(TSL.vec4(uSun.xyz, 0.0)).xyz).toVarying('vBoughSunV')
-    mat = new WebGPU.MeshLambertNodeMaterial({ map, side: T.DoubleSide, vertexColors: true, alphaTest: 0.48, depthWrite: true })
+    mat = new WebGPU.MeshLambertNodeMaterial({ map, side: T.DoubleSide, vertexColors: false, alphaTest: 0.48, depthWrite: true })
     mat.customProgramCacheKey = () => 'upland-boughs-v1'
     mat.positionNode = TSL.Fn((builder) => {
       const obj = builder.object

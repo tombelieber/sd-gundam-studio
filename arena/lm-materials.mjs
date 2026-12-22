@@ -174,9 +174,9 @@ export function facadeMaterial(scene) {
 
     const panelAttr = TSL.attribute('panel', 'vec4')
     const landmarkAttr = TSL.attribute('landmark', 'float')
-    const vPanel = TSL.vec4(panelAttr.xyz, landmarkAttr).toVarying('vLmPanel')
-    const vWorld = TSL.vec3(0).toVarying('vLmWorld')
-    const vLmNorm = TSL.normalGeometry.toVarying('vLmNorm')
+    const vPanel = TSL.varyingProperty('vec4', 'vLmPanel')
+    const vWorld = TSL.varyingProperty('vec3', 'vLmWorld')
+    const vLmNorm = TSL.varyingProperty('vec3', 'vLmNorm')
     const ifcIdx = landmarks.findIndex(l => l.key === 'ifc')
     const plazaIdx = landmarks.findIndex(l => l.key === 'plaza')
     const iccIdx = landmarks.findIndex(l => l.key === 'icc')
@@ -191,7 +191,7 @@ export function facadeMaterial(scene) {
       return TSL.mix(mask, w.mul(2.0), TSL.smoothstep(0.12, 0.49, fp))
     }
 
-    const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: true, side: DoubleSide })
+    const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: false, side: DoubleSide })
     material.name = 'Harbour glass, stone and steel'
     material.positionNode = TSL.Fn(() => {
       const p = TSL.positionLocal.toVar()

@@ -90,7 +90,7 @@ export function waterlinePaint(texture) {
     const uMap = TSL.texture(texture)
     const vPaintAt = TSL.vec4(TSL.positionGeometry, TSL.attribute('alloy', 'float')).toVarying('vPaintAt')
     const uvBase = TSL.uv()
-    const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.6 })
+    const material = new WebGPU.MeshStandardNodeMaterial({ vertexColors: false, side: DoubleSide, roughness: 0.6 })
     const CoatOut = TSL.struct({ col: 'vec3', em: 'vec3', rgh: 'float', met: 'float' })
     const evalCoat = TSL.Fn(() => {
       const recipe = TSL.floor(vPaintAt.w.add(0.5))

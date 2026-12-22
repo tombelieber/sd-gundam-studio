@@ -400,7 +400,17 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
 
   // 3. Precision hairline crosshair + mil-dot stadia marks.
   const gap = 8 + (1 - charge) * 6
-  const innerSpan = Math.min(aperture * 0.82, 240)
+  const rawInnerSpan = Math.min(aperture * 0.82, 240)
+  // On phone landscape touch screens, keep horizontal reticle ticks clear of the
+  // right-side .pilot-scope-zoom rail (which sits just left of .pilot-actions).
+  const innerSpan = shortLandscape && touch
+    ? Math.min(
+        rawInnerSpan,
+        layout?.fire?.left > cx + 110
+          ? Math.max(58, layout.fire.left - cx - 58)
+          : Math.min(aperture * 0.44, 72)
+      )
+    : rawInnerSpan
   const hairColor = critAligned ? '#ff6f61' : targetLocked ? '#ffd166' : 'rgba(232, 250, 255, 0.9)'
 
   // Horizontal & vertical primary hairlines (break bottom vertical hairline before charge arc / % readout / rangefinder)
@@ -700,7 +710,10 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
   const minBotY = cy + arcR + (shortLandscape ? 32 : phase === 2 ? 48 : 34)
   const botY = Math.max(minBotY, rawBotY)
   const distM = Math.round((scope.rangeInfo?.distance ?? SNIPER_SCOPED_RANGE) * 5)
-  const leftText = `${distM.toLocaleString('en-US')} m  ·  ${scope.zoom}×`
+  const zoomLabel = Number.isFinite(scope.zoom) && scope.zoom > 0
+    ? scope.zoom
+    : (SNIPER_ZOOMS[scope.zoomIndex ?? 0] ?? SNIPER_ZOOMS[0])
+  const leftText = `${distM.toLocaleString('en-US')} m  ·  ${zoomLabel}×`
   const statusLabel = scope.revealLeft > 0
     ? tr('EXPOSED', '光束暴露') + ` ${scope.revealLeft.toFixed(1)}s`
     : scope.stealth

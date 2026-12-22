@@ -77,8 +77,8 @@ export const PLAYER_FLAG = Object.freeze({
   ACE: 1 << 22,
 })
 
-// Telemetry Float32 layout (72 floats = 288 bytes).
-export const TELEMETRY_FLOATS = 72
+// Telemetry Float32 layout (92 floats = 368 bytes).
+export const TELEMETRY_FLOATS = 92
 // Look delta Float32 layout (4 floats = 16 bytes).
 export const LOOK_DELTA_FLOATS = 4
 
@@ -455,7 +455,7 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
 }
 
 /**
- * Pack Worker telemetry into a compact Transferable Float32Array (72 floats).
+ * Pack Worker telemetry into a compact Transferable Float32Array (92 floats).
  */
 export function packTelemetry(src, out = null) {
   const buf = out && out.length >= TELEMETRY_FLOATS ? out : new Float32Array(TELEMETRY_FLOATS)
@@ -503,6 +503,28 @@ export function packTelemetry(src, out = null) {
   buf[69] = w?.windX ?? 0
   buf[70] = w?.windZ ?? 0
   buf[71] = src.seq ?? 0
+  const sc = src.scope
+  const ri = sc?.rangeInfo
+  buf[72] = sc?.zoom ?? 0
+  buf[73] = sc?.zoomDisplay ?? (sc?.zoomIndex ?? 0)
+  buf[74] = sc?.charge ?? 0
+  buf[75] = sc?.phase ?? 0
+  buf[76] = sc?.stealth ? 1 : 0
+  buf[77] = sc?.revealLeft ?? 0
+  buf[78] = ri && Number.isFinite(ri.distance) ? ri.distance : -1
+  buf[79] = ri?.target ? 1 : 0
+  buf[80] = ri?.crit ? 1 : 0
+  buf[81] = sc?.readyPulse ?? 0
+  buf[82] = sc?.critPulse ?? 0
+  buf[83] = sc?.blockedPulse ?? 0
+  buf[84] = sc?.killPulse ?? 0
+  buf[85] = sc?.shotFlash ?? 0
+  buf[86] = sc?.hitFlash ?? 0
+  buf[87] = src.workerFps ?? 0
+  buf[88] = src.workerFrameMs ?? 0
+  buf[89] = src.workerP95Ms ?? 0
+  buf[90] = sc?.active ? 1 : 0
+  buf[91] = sc?.fov ?? 54
   return buf
 }
 
@@ -559,6 +581,28 @@ export function unpackTelemetry(buffer, out) {
   out.windX = buf[69]
   out.windZ = buf[70]
   out.seq = buf[71] | 0
+  if (buf.length >= 92) {
+    out.scopeZoom = buf[72]
+    out.scopeZoomDisplay = buf[73]
+    out.scopeCharge = buf[74]
+    out.scopePhase = buf[75] | 0
+    out.scopeStealth = buf[76] > 0.5
+    out.scopeRevealLeft = buf[77]
+    out.scopeRangeDist = buf[78]
+    out.scopeRangeTarget = buf[79] > 0.5
+    out.scopeRangeCrit = buf[80] > 0.5
+    out.scopeReadyPulse = buf[81]
+    out.scopeCritPulse = buf[82]
+    out.scopeBlockedPulse = buf[83]
+    out.scopeKillPulse = buf[84]
+    out.scopeShotFlash = buf[85]
+    out.scopeHitFlash = buf[86]
+    out.workerFps = buf[87]
+    out.workerFrameMs = buf[88]
+    out.workerP95Ms = buf[89]
+    out.scopeActive = buf[90] > 0.5
+    out.scopeFov = buf[91] || 54
+  }
   return out
 }
 

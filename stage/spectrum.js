@@ -59,7 +59,7 @@ export function spectrum(scene,uniforms){
    u.seed.value=seed;u.scale.value=size
    mesh.visible=true
  }
- function emit(kind,p,axis,t,hold,seed=0,scale=1,length=24){
+ function emit(kind,p,axis,t,hold,seed=0,scale=1,length=24,skipGestures=false){
    const s=moment(kind,t,hold,seed,scale)
    if(!s)return
    uniforms.opticalCover.value=1
@@ -70,7 +70,7 @@ export function spectrum(scene,uniforms){
       s.ball=flash*.93;s.rush=0;s.heat=0
    }
    const power=amber?flash+.31*charge:.834*charge+.82*s.ball+.72*heat+.41*flash
-   if(power>.006){
+   if(!skipGestures&&power>.006){
       const radius=size*(amber?.75:ruby?1:1.14)*(.44+.41*charge+.41*s.ball+.37*heat+.171*rush)
         *(rose?1+.66*charge+.33*rush:1)
       const lead=amber?0:ruby?.128+.243*s.ball:.016+(rose?.067:.149)*s.ball+.047*charge
@@ -87,8 +87,10 @@ export function spectrum(scene,uniforms){
       const width=rose?.421*size:veil?size*.95+.324*reach:ruby?size*.72+.181*reach:.667*size
       if(reach>.002)paint(band,s,source,axis,reach,width,1)
    }
-   pen.align(p,axis,size)
-   gestures(pen,s,travel/size)
+   if(!skipGestures){
+      pen.align(p,axis,size)
+      gestures(pen,s,travel/size)
+   }
    // Lens settling is opt-in, and never applied to art plates or exports.
    kick=Math.max(kick,scale*(.72*bell(t,.064,.045)+.25*bell(t,.157,.031))*(amber?.36:1))
  }

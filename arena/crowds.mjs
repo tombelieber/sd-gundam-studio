@@ -18,11 +18,11 @@ function garments(texture,lighting) {
     const uDusk = uSync(lighting.streetDusk, 0)
     const uPeople = TSL.texture(texture)
     const panel = TSL.attribute('panel', 'vec2')
-    const vTailor = TSL.vec4(0).toVarying('vCwTailor')
+    const vTailor = TSL.varyingProperty('vec4', 'vCwTailor')
     const vBody = TSL.positionGeometry.toVarying('vCwBody')
-    const vStreet = TSL.vec2(0).toVarying('vCwStreet')
-    const vCol = TSL.vec3(1).toVarying('vCwCol')
-    const vCwNorm = TSL.vec3(0, 1, 0).toVarying('vCwNorm')
+    const vStreet = TSL.varyingProperty('vec2', 'vCwStreet')
+    const vCol = TSL.varyingProperty('vec3', 'vCwCol')
+    const vCwNorm = TSL.varyingProperty('vec3', 'vCwNorm')
     const pose = (i) => TSL.textureLoad(uPeople, TSL.ivec2(i, TSL.instanceIndex))
     const drapeZ = (p) => {
       const l = pose(3 * bone.count + dye.trousers).a
@@ -30,7 +30,7 @@ function garments(texture,lighting) {
       return TSL.max(0.0, p.y.negate()).mul(TSL.mix(l, r, TSL.smoothstep(-0.076, 0.076, p.x))).mul(0.74)
     }
     const mat = new WebGPU.MeshStandardNodeMaterial({
-      vertexColors: true, roughness: 0.78, metalness: 0.018, envMapIntensity: 0.55, side: T.DoubleSide
+      vertexColors: false, roughness: 0.78, metalness: 0.018, envMapIntensity: 0.55, side: T.DoubleSide
     })
     mat.positionNode = TSL.Fn(() => {
       const part = TSL.int(panel.x).mul(3)

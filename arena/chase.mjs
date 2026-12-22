@@ -297,7 +297,14 @@ export function chase(camera){
       else reach=1/((1-w)/(length+near)+w/(length+reach))-length
     }
     prior=manual?reach:0
-    target.copy(pivot).addScaledVector(forward,reach)
+    let aimReach=reach
+    // Converge 3P free-aim reticle onto close buildings/terrain along the weapon ray
+    // without triggering close-range melee camera orbit or multi-frame rack lag.
+    if(combat&&!foe&&!locked&&!scopeState.active){
+      const aimWall=obstruction(pivot,target.copy(pivot).addScaledVector(forward,reach),0,damageChunks,state.airspace)
+      if(aimWall<1)aimReach=Math.max(4,aimWall*reach)
+    }
+    target.copy(pivot).addScaledVector(forward,aimReach)
     camera.lookAt(target)
     const bank=clamp((me.vx*Math.cos(yaw)+me.vz*Math.sin(yaw))/25,-1,1)
     roll=damp(roll,reduced?0:-.047*bank*(1-scopeBlend),7,dt)

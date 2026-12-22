@@ -139,7 +139,7 @@ export function masonry(texture, ortho) {
   if (rt) {
     const { TSL, WebGPU } = rt
     const mat = new WebGPU.MeshStandardNodeMaterial({
-      bumpMap: texture, bumpScale: 0.028, vertexColors: true, roughness: 0.84, side: T.DoubleSide
+      bumpMap: texture, bumpScale: 0.028, vertexColors: false, roughness: 0.84, side: T.DoubleSide
     })
     mat.customProgramCacheKey = () => 'quay-stone-' + orthoKey(ortho)
     const uMap = TSL.texture(texture)

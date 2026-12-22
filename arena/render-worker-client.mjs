@@ -154,6 +154,12 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     clock: 0, q: 2, pendingUploads: 0,
     cockpit: false, console: false, showcasing: false,
     scopeOpen: 0, scopeZoomIndex: 0, scopeSensScale: 1,
+    scopeActive: false, scopeZoom: 2, scopeZoomDisplay: 0, scopeFov: 54,
+    scopeCharge: 0, scopePhase: 0, scopeStealth: false, scopeRevealLeft: 0,
+    scopeRangeDist: -1, scopeRangeTarget: false, scopeRangeCrit: false,
+    scopeReadyPulse: 0, scopeCritPulse: 0, scopeBlockedPulse: 0, scopeKillPulse: 0,
+    scopeShotFlash: 0, scopeHitFlash: 0,
+    workerFps: 0, workerFrameMs: 0, workerP95Ms: 0,
     drsScale: 1, drsTargetHz: 60, drsMaxTargetHz: options.maxTargetHz || 240,
     trackActive: false, trackIndex: 0, trackFinish: false,
     renderMs: 0, calls: 0, triangles: 0, programs: 0, textures: 0, geometries: 0,
@@ -161,10 +167,33 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     sunX: 0, sunY: 1, sunZ: 0, night: 0, cloud: 0, rain: 0, lightning: 0, windX: 0, windZ: 0,
     seq: 0,
   }
+  const scopeRangeScratch = { distance: 0, target: null, crit: false }
+  const SCOPE_ZOOMS_FALLBACK = [2, 4, 8, 16]
   const scopeMirror = {
+    get active() { return telState.scopeActive || telState.scopeOpen > 0.05 },
     get open() { return telState.scopeOpen },
     get zoomIndex() { return telState.scopeZoomIndex },
+    get zoomDisplay() { return telState.scopeZoomDisplay },
+    get zoom() { return telState.scopeZoom > 0 ? telState.scopeZoom : (SCOPE_ZOOMS_FALLBACK[telState.scopeZoomIndex] ?? 2) },
+    get fov() { return telState.scopeFov || 54 },
     get sensitivityScale() { return telState.scopeSensScale },
+    get charge() { return telState.scopeCharge },
+    get phase() { return telState.scopePhase },
+    get stealth() { return telState.scopeStealth },
+    get revealLeft() { return telState.scopeRevealLeft },
+    get readyPulse() { return telState.scopeReadyPulse },
+    get critPulse() { return telState.scopeCritPulse },
+    get blockedPulse() { return telState.scopeBlockedPulse },
+    get killPulse() { return telState.scopeKillPulse },
+    get shotFlash() { return telState.scopeShotFlash },
+    get hitFlash() { return telState.scopeHitFlash },
+    get rangeInfo() {
+      if (!(telState.scopeRangeDist >= 0)) return null
+      scopeRangeScratch.distance = telState.scopeRangeDist
+      scopeRangeScratch.target = telState.scopeRangeTarget ? true : null
+      scopeRangeScratch.crit = telState.scopeRangeCrit
+      return scopeRangeScratch
+    },
     cues: null,
   }
   const rendererMirror = {
@@ -265,6 +294,9 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get workerReady() { return ready },
     get lastRenderMs() { return telState.renderMs },
     get lastHudMs() { return workerMeta.hudMs || 0 },
+    get workerFps() { return telState.workerFps },
+    get workerFrameMs() { return telState.workerFrameMs },
+    get workerP95Ms() { return telState.workerP95Ms },
   }
   let ios120ActiveFn = null
   let pendingHudMeta = null
@@ -609,6 +641,9 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     collapseImpulses,
     get q() { return telState.q },
     get clock() { return telState.clock },
+    get workerFps() { return telState.workerFps },
+    get workerFrameMs() { return telState.workerFrameMs },
+    get workerP95Ms() { return telState.workerP95Ms },
     connectLookPort,
     setHidden,
     setHudMeta,

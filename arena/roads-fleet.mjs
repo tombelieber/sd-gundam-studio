@@ -114,10 +114,18 @@ export function vehicleMesh(type,night,atlas) {
     const uAtlas = TSL.texture(atlas ?? dummy)
     const uReady = TSL.uniform(atlas ? 1 : 0)
     const paint = TSL.attribute('paint', 'float')
-    const vLamp = TSL.vec3(0).toVarying('vFlLamp')
+    const vLamp = TSL.varyingProperty('vec3', 'vFlLamp')
     const vPanel = TSL.vec3(TSL.uv(), paint).toVarying('vFlPanel')
-    const vCol = TSL.vec3(1).toVarying('vFlCol')
-    material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    const vCol = TSL.varyingProperty('vec3', 'vFlCol')
+    material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: false })
+    const origDiffuse = material.setupDiffuseColor
+    if (typeof origDiffuse === 'function') {
+      material.setupDiffuseColor = function setupDiffuseColorNoAutoInstance(builder) {
+        const obj = builder.object, saved = obj?.instanceColor
+        if (saved) obj.instanceColor = null
+        try { return origDiffuse.call(this, builder) } finally { if (saved) obj.instanceColor = saved }
+      }
+    }
     material.positionNode = TSL.Fn((builder) => {
       const obj = builder.object
       const p = TSL.positionGeometry.toVar()

@@ -186,10 +186,19 @@ export function spawnDragoonFollow(state, p, targets, spec) {
   let assigned = 0
   let targetIdx = 0
   let remainForTarget = beamsPerTarget[0] ?? 0
-  const fallbackAim = {
-    x: ownerOrigin.x + Math.sin(p.yaw || 0) * Math.cos(p.pitch || 0) * spec.range,
-    y: ownerOrigin.y + Math.sin(p.pitch || 0) * spec.range,
-    z: ownerOrigin.z - Math.cos(p.yaw || 0) * Math.cos(p.pitch || 0) * spec.range
+  let fallbackAim = null
+  if (!list.length) {
+    const aimEnd = {
+      x: ownerOrigin.x + Math.sin(p.yaw || 0) * Math.cos(p.pitch || 0) * spec.range,
+      y: ownerOrigin.y + Math.sin(p.pitch || 0) * spec.range,
+      z: ownerOrigin.z - Math.cos(p.yaw || 0) * Math.cos(p.pitch || 0) * spec.range
+    }
+    const hitFrac = obstruction(ownerOrigin, aimEnd, 0, state.damageChunks, state.airspace)
+    fallbackAim = hitFrac < 1 ? {
+      x: ownerOrigin.x + (aimEnd.x - ownerOrigin.x) * hitFrac,
+      y: ownerOrigin.y + (aimEnd.y - ownerOrigin.y) * hitFrac,
+      z: ownerOrigin.z + (aimEnd.z - ownerOrigin.z) * hitFrac
+    } : aimEnd
   }
   for (let i = 0; i < DRAGOON_COUNT; i++) {
     let q = null

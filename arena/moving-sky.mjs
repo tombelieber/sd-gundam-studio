@@ -68,7 +68,10 @@ function makeBankNodeMaterial(rt, uniforms, fallbackField) {
     depthWrite: false, depthTest: false, toneMapped: false,
   })
   material.vertexNode = Fn(() => {
-    vPolar.assign(uv())
+    // WebGPU RenderTarget clip y=+1 maps to texel row 0 (v=0), whereas
+    // atmosphere.mjs samples sampleAt.y=1 at zenith. Flip uv.y on write so
+    // v=0 stores horizon and v=1 stores zenith (preventing zenith pinwheel streaks).
+    vPolar.assign(vec2(uv().x, float(1.0).sub(uv().y)))
     return vec4(positionGeometry.xy, 0.0, 1.0)
   })()
   material.fragmentNode = Fn(() => {

@@ -160,7 +160,7 @@ export function closeTrees(group,trees,sites,wind,random) {
   const map = leaflets(random)
   const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
   const mat = rt
-    ? new rt.WebGPU.MeshLambertNodeMaterial({ map, alphaTest:.36, side:T.DoubleSide, vertexColors:true })
+    ? new rt.WebGPU.MeshLambertNodeMaterial({ map, alphaTest:.36, side:T.DoubleSide, vertexColors:false })
     : new T.MeshLambertMaterial({ map, alphaTest:.36, side:T.DoubleSide, vertexColors:true })
   if (rt) {
     const { TSL } = rt

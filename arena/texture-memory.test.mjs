@@ -150,16 +150,20 @@ test('WebGPU upload release replaces source.data with frozen zero-pixel stub so 
   assert.equal(tex.width, 256)
   assert.equal(tex.height, 128)
 
-  // DataTexture follows the same zero-pixel stub contract under WebGPU.
+  // DataTexture backing stays intact under WebGPU because replacing source.data
+  // with a { complete: false } stub causes Three.js r185 to skip uploading shared
+  // static DataTextures across passes -> `u.texture.mipLevelCount` crash.
   const dataTex = new DataTexture(new Uint8Array(16), 2, 2)
-  assert.equal(releaseDataTextureOnUpload(dataTex), true)
-  dataTex.onUpdate(dataTex)
-  assert.equal(dataTex.width, 2)
-  await Promise.resolve()
-  assert.equal(dataTex.source.data._released, true)
-  assert.equal(dataTex.source.data.complete, false)
+  assert.equal(releaseDataTextureOnUpload(dataTex), false)
   assert.equal(dataTex.width, 2)
   assert.equal(dataTex.height, 2)
+  assert.ok(dataTex.source.data.data instanceof Uint8Array)
+
+  // Uploaded texture disposed later under WebGPU also resets version = 0 so
+  // evicted GPU textures never leave version > 0 paired with a released stub.
+  tex.dispose()
+  assert.equal(tex.version, 0)
+  assert.equal(tex.source.version, 0)
 
   // Early disposal before upload releases immediately, preserves safe width/complete stub,
   // and resets source.version = 0 so WebGPURenderer falls back to createDefaultTexture().

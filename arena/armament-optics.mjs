@@ -10,6 +10,7 @@ import { coatLights } from './armament-optics-coat.mjs'
 import { lightRig } from './armament-optics-material.mjs'
 import { railOptics } from './armament-optics-pulse.mjs'
 import { setRigCombatState } from './weapon-blend.mjs'
+import { obstruction } from './map.mjs'
 
 // The authored 8.215-unit silhouette is 3.22 units in the harbour. Preserve
 // Studio's light radii, colour profiles, per-side seeds and exposure order.
@@ -37,7 +38,21 @@ function createPodBeamFeed(){
     podBeams.length=0
     lastSimTime=-Infinity
   }
-  const p0=V(),p1=V(),anchorTmp=V()
+  const p0=V(),p1=V(),anchorTmp=V(),eyeTmp=V(),farTmp=V()
+  function aimPointFor(owner,state,out){
+    const yaw=owner.yaw||0,pitch=owner.pitch||0
+    const cp=Math.cos(pitch)
+    const reach=arsenal[6]?.range||64
+    eyeTmp.set(owner.x,owner.y+1.6,owner.z)
+    out.set(
+      eyeTmp.x+Math.sin(yaw)*cp*reach,
+      eyeTmp.y+Math.sin(pitch)*reach,
+      eyeTmp.z-Math.cos(yaw)*cp*reach
+    )
+    const hit=obstruction(eyeTmp,out,0,state?.damageChunks,state?.airspace)
+    if(hit<1)out.lerpVectors(eyeTmp,out,hit)
+    return out
+  }
   function update(state,events,me,t,emitWingBeam,getAnchor){
     if(!events?.length&&!podBeams.length){
       lastSimTime=t
@@ -61,17 +76,13 @@ function createPodBeamFeed(){
           const liveMuzzle=getAnchor(ev.id,hardpoints[5+slot],anchorTmp)
           if(liveMuzzle){x0=liveMuzzle.x;y0=liveMuzzle.y;z0=liveMuzzle.z}
         }
-        // Destination: live target center if locked, else straight along owner's free-aim crosshair ray.
+        // Destination: live target center if locked, else straight along owner's free-aim crosshair ray (truncated at walls).
         let x1,y1,z1
         if(tgt&&!tgt.vacant){
           x1=tgt.x;y1=tgt.y+1.6;z1=tgt.z
         }else if(owner){
-          const yaw=owner.yaw||0,pitch=owner.pitch||0
-          const cp=Math.cos(pitch)
-          const reach=arsenal[6]?.range||64
-          x1=owner.x+Math.sin(yaw)*cp*reach
-          y1=owner.y+1.6+Math.sin(pitch)*reach
-          z1=owner.z-Math.cos(yaw)*cp*reach
+          aimPointFor(owner,state,farTmp)
+          x1=farTmp.x;y1=farTmp.y;z1=farTmp.z
         }else{
           continue
         }
@@ -86,6 +97,7 @@ function createPodBeamFeed(){
           x0,y0,z0,x1,y1,z1,
           targetId:tgt?ev.target:-1,
           ownerId:ev.id,slot,isFollow,isSelf,enemy,
+          lockedOnset:false,
           seed:slot*1.37+i*.41,
           delay:isFollow?row*.024:0,
           age:0,
@@ -107,7 +119,22 @@ function createPodBeamFeed(){
         if(bm.isSelf!==wantSelf)continue
         const elapsed=bm.age-bm.delay
         if(elapsed<0)continue
-        if(bm.isFollow&&elapsed<.06&&getAnchor){
+        // Snapshot both muzzle and free-aim crosshair destination at the staggered beam's
+        // actual firing onset so turning/strafing never fires angled off-crosshair beams.
+        if(!bm.lockedOnset){
+          bm.lockedOnset=true
+          if(bm.isFollow&&getAnchor){
+            const liveMuzzle=getAnchor(bm.ownerId,hardpoints[5+bm.slot],anchorTmp)
+            if(liveMuzzle){bm.x0=liveMuzzle.x;bm.y0=liveMuzzle.y;bm.z0=liveMuzzle.z}
+          }
+          if(bm.targetId<0){
+            const liveOwner=state?.players?.[bm.ownerId]
+            if(liveOwner&&!liveOwner.vacant){
+              aimPointFor(liveOwner,state,farTmp)
+              bm.x1=farTmp.x;bm.y1=farTmp.y;bm.z1=farTmp.z
+            }
+          }
+        }else if(bm.isFollow&&elapsed<.025&&getAnchor){
           const liveMuzzle=getAnchor(bm.ownerId,hardpoints[5+bm.slot],anchorTmp)
           if(liveMuzzle){bm.x0=liveMuzzle.x;bm.y0=liveMuzzle.y;bm.z0=liveMuzzle.z}
         }
@@ -255,7 +282,9 @@ export function armamentOptics(scene,getPilot){
       return true
     }
     if(count+rays>=cap)return false
-    color.emit(kind,origin,dir,t,holdLen,seed,size*s,length)
+    // Skip close-range muzzle star & Light filaments petals in 1P telephoto sniper scope
+    // so 2.15u muzzle polygons never project across the 16x viewport as giant white squares.
+    color.emit(kind,origin,dir,t,holdLen,seed,size*s,length,Boolean(scopedBeam&&inside))
     const band=columns[count++]
     if(!band.visible)return true
     const u=band.material.uniforms

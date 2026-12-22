@@ -107,7 +107,7 @@ function bindUniform(TSL, holder, fallback = 0) {
   return node
 }
 
-function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D) {
+function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D, fallbackBank0 = fallback2D, fallbackBank1 = fallback2D) {
   const { TSL, WebGPU } = rt
   const {
     Fn, If, vec2, vec3, vec4, float, mat2,
@@ -118,10 +118,10 @@ function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D) {
   } = TSL
   const skyDayTex = texture(u.skyDay?.value || fallback2D)
   skyDayTex.onRenderUpdate(() => u.skyDay?.value || fallback2D)
-  const bank0Tex = texture(u.bank0?.value || fallback2D)
-  bank0Tex.onRenderUpdate(() => u.bank0?.value || fallback2D)
-  const bank1Tex = texture(u.bank1?.value || fallback2D)
-  bank1Tex.onRenderUpdate(() => u.bank1?.value || fallback2D)
+  const bank0Tex = texture(u.bank0?.value || fallbackBank0)
+  bank0Tex.onRenderUpdate(() => u.bank0?.value || fallbackBank0)
+  const bank1Tex = texture(u.bank1?.value || fallbackBank1)
+  bank1Tex.onRenderUpdate(() => u.bank1?.value || fallbackBank1)
   const cloudFieldTex = texture3D(u.cloudField?.value || fallback3D)
   cloudFieldTex.onRenderUpdate(() => u.cloudField?.value || fallback3D)
 
@@ -306,18 +306,22 @@ export function atmosphere(scene,texture,renderer,volume,options=null){
   const rt=tslRt()
   const domeMat=rt
     ? (()=>{
-        const fb2=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1)
-        fb2.wrapS=T.RepeatWrapping
-        fb2.minFilter=fb2.magFilter=T.LinearFilter
-        fb2.generateMipmaps=false
-        fb2.needsUpdate=true
+        const makeFb2=()=>{
+          const t=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1)
+          t.wrapS=T.RepeatWrapping
+          t.minFilter=t.magFilter=T.LinearFilter
+          t.generateMipmaps=false
+          t.needsUpdate=true
+          return t
+        }
+        const fb2=makeFb2(),fbBank0=makeFb2(),fbBank1=makeFb2()
         const fb3=new T.Data3DTexture(new Uint8Array([0,0]),1,1,1)
         fb3.format=T.RGFormat
         fb3.wrapS=fb3.wrapT=fb3.wrapR=T.RepeatWrapping
         fb3.minFilter=fb3.magFilter=T.LinearFilter
         fb3.generateMipmaps=false
         fb3.needsUpdate=true
-        return makeDomeNodeMaterial(rt,u,fb2,fb3)
+        return makeDomeNodeMaterial(rt,u,fb2,fb3,fbBank0,fbBank1)
       })()
     : new T.ShaderMaterial({
         uniforms:u,vertexShader,fragmentShader,side:T.BackSide,depthWrite:false,depthTest:true

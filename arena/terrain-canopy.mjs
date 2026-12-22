@@ -34,7 +34,7 @@ function leaves(map,breeze,sunlight) {
     const slope = TSL.mix(occ.y, occ.x, TSL.smoothstep(-0.48, 0.48, uLight.x))
     const shadow = TSL.smoothstep(grade.sub(0.08), grade.add(0.18), slope).mul(uLight.w)
     const vLight = TSL.mix(0.31, 1.16, TSL.smoothstep(-0.58, 0.76, pos.y)).mul(TSL.float(1).sub(shadow.mul(0.56))).toVarying('foliageLight')
-    const material = new rt.WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    const material = new rt.WebGPU.MeshLambertNodeMaterial({ vertexColors: false })
     material.positionNode = transformed
     material.customProgramCacheKey = () => 'peak-hardwoods-v3'
     material.colorNode = TSL.Fn(() => {

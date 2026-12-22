@@ -83,7 +83,7 @@ export function outcrops(shade,stone,sunlight,rain) {
     const slope = TSL.mix(obs.y, obs.x, TSL.smoothstep(-0.48, 0.48, uInc.x))
     const vExp = TSL.float(1).sub(TSL.smoothstep(grade.sub(0.12), grade.add(0.18), slope).mul(uInc.w).mul(0.58)).toVarying('outcropExp')
     const vCoord = TSL.positionGeometry.toVarying('mineralCoord')
-    material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    material = new WebGPU.MeshLambertNodeMaterial({ vertexColors: false })
     material.colorNode = TSL.Fn(() => {
       const uv = TSL.vec2(vCoord.x.mul(0.64).add(vCoord.z.mul(-0.77)), vCoord.x.mul(0.77).add(vCoord.z.mul(0.64)))
       const grit = uStone.sample(uv.mul(0.83))

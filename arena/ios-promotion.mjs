@@ -327,7 +327,7 @@ export function createIosProMotionController({
     if (t - lastWakeAt >= WAKE_INTERVAL_MS) {
       lastWakeAt = t
       wakeTargetHigh = !wakeTargetHigh
-      applyScrollPosition(wakeEl, 0, wakeTargetHigh ? 18 : 2, true)
+      applyScrollPosition(wakeEl, 0, wakeTargetHigh ? 40 : 4, true)
     }
     if (raf) {
       wakeRaf = raf(tickWake)
@@ -376,11 +376,13 @@ export function createIosProMotionController({
       styleEl = document.createElement('style')
       if (styleEl.dataset) styleEl.dataset.iosPromotionStyle = '1'
       else styleEl.setAttribute?.('data-ios-promotion-style', '1')
-      styleEl.textContent = '.ios-promotion-look::-webkit-scrollbar{display:none}'
+      styleEl.textContent = '.ios-promotion-wake::-webkit-scrollbar,.ios-promotion-look::-webkit-scrollbar{display:none}'
       document.head.append(styleEl)
     }
 
     // 2x2px fixed off-edge smooth-scroll wake element to nudge iOS ProMotion to 120Hz.
+    // Must use overflow:scroll (never hidden) so WebKit treats it as a real scrollable
+    // compositor layer and keeps ProMotion elevated at 120Hz during combat.
     wakeEl = document.createElement('div')
     wakeEl.className = 'ios-promotion-wake'
     wakeEl.setAttribute?.('aria-hidden', 'true')
@@ -395,7 +397,9 @@ export function createIosProMotionController({
         height: '2px',
         opacity: '0.001',
         pointerEvents: 'none',
-        overflow: 'hidden',
+        overflow: 'scroll',
+        webkitOverflowScrolling: 'touch',
+        scrollbarWidth: 'none',
         zIndex: '0',
         contain: 'strict'
       })
@@ -403,7 +407,7 @@ export function createIosProMotionController({
     const wakeSpacer = document.createElement('div')
     if (wakeSpacer.style) {
       wakeSpacer.style.width = '2px'
-      wakeSpacer.style.height = '48px'
+      wakeSpacer.style.height = '120px'
     }
     wakeEl.append?.(wakeSpacer)
     parent.append(wakeEl)

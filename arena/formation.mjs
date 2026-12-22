@@ -6,7 +6,7 @@ import { locomotion } from './locomotion.mjs'
 import { floorAt } from './map.mjs'
 import { uploadRange } from './zero-copy.mjs'
 import { LOD_CULLED, createSphereSlab, isWasmSimdActive } from './wasm-accel.mjs'
-import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
+import { upgradeGeometryForWebGPU, disableAutoInstanceColor } from './tsl-helpers.mjs'
 
 const WASM_CALLS_KEY=Symbol.for('sdg.arena.wasmCalls')
 const SIMD_LOD_THRESHOLD=4
@@ -161,12 +161,15 @@ function distantProxies(scene,asset){
   if(rt){
     const {TSL,WebGPU}=rt
     upgradeGeometryForWebGPU(geo)
-    mat=new WebGPU.MeshLambertNodeMaterial({vertexColors:true,emissive:0x0a101a})
-    const c=TSL.attribute('color','vec3').toVar()
-    const ic=TSL.varyingProperty('vec3','vInstanceColor')
-    const swap=ic.b.lessThan(0.5).and(c.b.greaterThan(c.r.mul(1.75))).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23))
-    const gc=TSL.select(swap,TSL.vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c)
-    mat.colorNode=TSL.pow(TSL.max(TSL.vec3(0.0),gc),TSL.vec3(2.18))
+    mat=disableAutoInstanceColor(new WebGPU.MeshLambertNodeMaterial({vertexColors:false,emissive:0x0a101a}))
+    mat.colorNode=TSL.Fn((builder)=>{
+      const c=TSL.attribute('color','vec3')
+      const obj=builder.object
+      const ic=obj?.instanceColor?TSL.instancedBufferAttribute(obj.instanceColor).toVarying('vFormInstCol'):TSL.vec3(1,1,1)
+      const swap=ic.b.lessThan(0.5).and(c.b.greaterThan(c.r.mul(1.75))).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23))
+      const gc=TSL.select(swap,TSL.vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c)
+      return TSL.pow(TSL.max(TSL.vec3(0.0),gc),TSL.vec3(2.18))
+    })()
   }else{
     mat=new T.MeshLambertMaterial({vertexColors:true,emissive:0x0a101a})
     mat.customProgramCacheKey=()=>'gundam-silhouette'

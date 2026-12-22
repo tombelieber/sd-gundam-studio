@@ -214,7 +214,7 @@ export function tramCars(breaches) {
     )
     const localPos = TSL.positionGeometry.add(TSL.vec3(0, 0, doorSlide))
     const vLocal = localPos.toVarying('vTramLocal')
-    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+    mat = new WebGPU.MeshLambertNodeMaterial({ vertexColors: false })
     mat.customProgramCacheKey = () => 'peakTramCar_v1'
     // Apply door slide in local instance space before instanceMatrix (note setupPosition runs instancedMesh first).
     mat.positionNode = TSL.Fn((builder) => {

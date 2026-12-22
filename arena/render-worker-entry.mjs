@@ -234,6 +234,36 @@ function startWorkerRuntime(scope) {
   let telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
   const lookScratch = { dx: 0, dy: 0, t: 0 }
   let telemetryTick = 0
+  let maxTargetHz = 240
+  let lastDrawAt = 0
+  let lastCmdAt = 0
+  let extrapolatedElapsed = 0
+  const WORKER_FRAME_WINDOW = 32
+  const workerFrameRing = new Float32Array(WORKER_FRAME_WINDOW)
+  const workerFrameSort = new Float32Array(WORKER_FRAME_WINDOW)
+  let workerFrameCount = 0
+  let workerFrameHead = 0
+  let workerFrameMs = 0
+  let workerFps = 0
+  let workerP95Ms = 0
+
+  function recordWorkerFrameInterval(intervalMs) {
+    if (!(intervalMs > 0 && intervalMs < 250)) return
+    workerFrameMs = intervalMs
+    workerFrameRing[workerFrameHead] = intervalMs
+    workerFrameHead = (workerFrameHead + 1) % WORKER_FRAME_WINDOW
+    if (workerFrameCount < WORKER_FRAME_WINDOW) workerFrameCount++
+    let sum = 0
+    for (let i = 0; i < workerFrameCount; i++) {
+      const v = workerFrameRing[i]
+      sum += v
+      workerFrameSort[i] = v
+    }
+    const mean = sum / workerFrameCount
+    workerFps = mean > 0 ? Math.min(240, 1000 / mean) : 0
+    const slice = workerFrameSort.subarray(0, workerFrameCount).sort()
+    workerP95Ms = slice[Math.min(workerFrameCount - 1, Math.floor(workerFrameCount * 0.95))]
+  }
 
   const post = (msg, transfer) => {
     try {
@@ -299,6 +329,9 @@ function startWorkerRuntime(scope) {
       vramMb: eng?.vramMb ?? 0,
       weather: lastWeather,
       seq: frameSeq,
+      workerFps,
+      workerFrameMs,
+      workerP95Ms,
     }, buf)
     // Detach ownership via Transferable; allocate a fresh tiny 288B slab next frame if detached.
     const meta = (forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2)
@@ -328,31 +361,89 @@ function startWorkerRuntime(scope) {
     if (disposed) return
     rafId = scope.requestAnimationFrame(renderTick)
     if (!game || !hasFrame || shims?.state.hidden) return
-    if (!pendingFrame && performance.now() - lastTelemetryAt > 500) {
-      sendTelemetry()
+    const now = performance.now()
+    const f = frameTarget
+    const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
+    const sinceLastCmd = lastCmdAt > 0 ? (now - lastCmdAt) : 0
+    // On iOS ProMotion 120Hz (where Main Thread rAF is locked at 60Hz = 16.67ms while
+    // OffscreenCanvas Worker rAF fires at 120Hz = 8.33ms), synthesize an extrapolated
+    // intermediate 120Hz frame with direct 120Hz lookPort camera rotation instead of
+    // skipping every other Worker rAF waiting for the next 60Hz FRAME_CMD.
+    const canSubFrame = !pendingFrame &&
+      !f.menu &&
+      f.hasInput &&
+      maxTargetHz > 65 &&
+      lastDrawAt > 0 &&
+      sinceLastDraw >= 6.5 &&
+      sinceLastCmd >= 6.5 &&
+      extrapolatedElapsed < 0.025
+    if (!pendingFrame && !canSubFrame) {
+      if (now - lastTelemetryAt > 500) sendTelemetry()
+      return
     }
-    if (!pendingFrame) return
+    const isSubFrame = !pendingFrame
     pendingFrame = false
 
-    // ── STEP 3 INTEGRATION HOOK: ios-120hz & gpu-hud ─────────────────────────────
-    // 1. ios-120hz: Drain pendingLookDx / pendingLookDy (fed directly over lookPort
-    //    MessagePort with zero Main-Thread hops) into Worker camera/look state here.
-    // 2. gpu-hud: Pass HUD state to `game.optics.setGlassRegions(...)` / `gpu-hud`
-    //    inside this Worker right around `game.draw(...)` for zero-hop 120Hz glass HUD.
-    // ─────────────────────────────────────────────────────────────────────────────
-    if (pendingLookCount > 0) {
-      // Consumed cleanly once Step 3 binds Worker-owned look yaw/pitch.
-      pendingLookDx = 0
-      pendingLookDy = 0
-      pendingLookCount = 0
+    const me = f.state.players[f.actorId] || f.state.players[0]
+    if (!me) return
+    const inp = f.hasInput ? f.input : null
+
+    let drawDt = f.dt
+    let drawRawMs = f.rawFrameMs
+    let events
+    let fxEvents
+    if (isSubFrame) {
+      const subDt = Math.max(0.002, Math.min(0.016, sinceLastDraw / 1000))
+      extrapolatedElapsed += subDt
+      drawDt = subDt
+      drawRawMs = sinceLastDraw
+      // Extrapolate active players smoothly along their velocity without double-firing events.
+      const players = f.state.players
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i]
+        if (!p || p.vacant || p.hp <= 0) continue
+        p.x += (p.vx || 0) * subDt
+        p.y += (p.vy || 0) * subDt
+        p.z += (p.vz || 0) * subDt
+      }
+      f.state.time += subDt
+      // Drain direct 120Hz lookPort touch deltas into local aim before Main Thread's next 60Hz tick.
+      if (pendingLookCount > 0 && (pendingLookDx !== 0 || pendingLookDy !== 0)) {
+        const vw = shims?.state.width > 0 ? shims.state.width : 844
+        const sens = game.scope?.sensitivityScale ?? 1
+        const speed = (3.4 / Math.min(920, Math.max(340, vw * 0.82))) * sens
+        const dYaw = pendingLookDx * speed
+        const dPitch = pendingLookDy * speed
+        const clampPitch = v => Math.max(-1.52, Math.min(1.52, v))
+        me.yaw = (me.yaw || 0) + dYaw
+        me.pitch = clampPitch((me.pitch || 0) + dPitch)
+        if (inp) {
+          inp.yaw = (inp.yaw ?? me.yaw) + dYaw
+          inp.pitch = clampPitch((inp.pitch ?? me.pitch) + dPitch)
+        }
+        pendingLookDx = 0
+        pendingLookDy = 0
+        pendingLookCount = 0
+      }
+      events = []
+      fxEvents = []
+    } else {
+      extrapolatedElapsed = 0
+      if (pendingLookCount > 0) {
+        pendingLookDx = 0
+        pendingLookDy = 0
+        pendingLookCount = 0
+      }
+      events = pendingEvents.length ? pendingEvents.splice(0) : []
+      fxEvents = hasDistinctFx
+        ? (pendingFxEvents.length ? pendingFxEvents.splice(0) : [])
+        : (pendingFxEvents.length = 0, events)
+      hasDistinctFx = false
     }
 
-    const f = frameTarget
-    const events = pendingEvents.length ? pendingEvents.splice(0) : []
-    const fxEvents = hasDistinctFx
-      ? (pendingFxEvents.length ? pendingFxEvents.splice(0) : [])
-      : (pendingFxEvents.length = 0, events)
-    hasDistinctFx = false
+    if (lastDrawAt > 0) recordWorkerFrameInterval(now - lastDrawAt)
+    lastDrawAt = now
+
     f.state.events = events
     f.state.damageChunks = damageChunks
     f.state.dragoonPods = activeDragoonPods
@@ -361,9 +452,6 @@ function startWorkerRuntime(scope) {
       game.angles.yaw = f.angles.yaw
       game.angles.zoom = f.angles.zoom
     }
-    const me = f.state.players[f.actorId] || f.state.players[0]
-    if (!me) return
-    const inp = f.hasInput ? f.input : null
     const camOverride = f.freeCam ? f.cameraOverride : undefined
     const t0 = performance.now()
     const beforeTrack = game.track?.index ?? 0
@@ -388,8 +476,8 @@ function startWorkerRuntime(scope) {
     setCombat2FrameFn?.(f.state, fxEvents)
     const viewArg = fxEvents !== events ? { state: f.state, me, events, fx: fxEvents } : null
     const nextWeather = game.draw(
-      f.state, me, events, inp, f.dt, f.menu, f.settings, viewArg,
-      f.passiveShield, f.rawFrameMs, camOverride
+      f.state, me, events, inp, drawDt, f.menu, f.settings, viewArg,
+      f.passiveShield, drawRawMs, camOverride
     )
     if (nextWeather) lastWeather = nextWeather
     activeFrameCtx = null
@@ -475,6 +563,7 @@ function startWorkerRuntime(scope) {
         lastHudMs = performance.now() - th0
       }
 
+      maxTargetHz = Number(msg.maxTargetHz) || 240
       game = await airspace(
         canvas,
         msg.paths,
@@ -587,7 +676,8 @@ function startWorkerRuntime(scope) {
         game.cycleScopeZoom?.()
         break
       case 'setMaxTargetHz':
-        game.setMaxTargetHz?.(msg.hz || 240)
+        maxTargetHz = Number(msg.hz) || 240
+        game.setMaxTargetHz?.(maxTargetHz)
         break
       case 'setGpuHudEnabled': {
         const next = Boolean(msg.enabled && gpuHud)
@@ -663,6 +753,7 @@ function startWorkerRuntime(scope) {
         }
         shims?.setHidden(frameTarget.hidden)
         shims?.setPilotTouch(frameTarget.touch)
+        lastCmdAt = performance.now()
         hasFrame = true
         pendingFrame = true
         break
@@ -682,6 +773,11 @@ function startWorkerRuntime(scope) {
         hasDistinctFx = false
         damageChunks = []
         activeDragoonPods = []
+        extrapolatedElapsed = 0
+        workerHud?.clear?.()
+        gpuHud?.setActive?.(false)
+        game?.optics?.setGlassRegions?.([])
+        hudWasMenu = true
         game?.reset?.()
         sendTelemetry()
         break

@@ -358,7 +358,10 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   texture.addEventListener?.('dispose', () => {
     const wasUploaded = Boolean(texture.userData?._uploaded)
     release(false)
-    finalizeRelease(wasUploaded)
+    // On WebGPU, disposing a texture destroys its GPU handle; never leave
+    // `version > 0` paired with a `{ complete: false }` stub or a subsequent
+    // draw/eviction race reads `u.texture.mipLevelCount` on an undefined handle.
+    finalizeRelease(globalThis.__ARENA_WEBGPU_RUNTIME__ ? false : wasUploaded)
   })
   return texture
 }
@@ -451,6 +454,11 @@ export function releaseBufferCpuOnUpload(target) {
 
 // Drop CPU pixel backing store for single-upload static DataTextures right after texImage2D.
 export function releaseDataTextureOnUpload(texture) {
+  // On WebGPU, Three.js r185 skips uploading DataTextures whose source.data is
+  // replaced by a `{ complete: false }` stub (leaving textureData.texture
+  // undefined -> `u.texture.mipLevelCount` crash when shared across pipelines
+  // or shadow passes). Static DataTextures are tiny; keep their backing intact.
+  if (globalThis.__ARENA_WEBGPU_RUNTIME__) return false
   const source = texture?.source
   const data = source?.data
   if (!texture?.isDataTexture || !data || texture.isRenderTargetTexture) return false
