@@ -479,6 +479,8 @@ async function withScenarioPage(chrome, fn) {
     await page.send('Page.enable')
     await page.send('Runtime.enable')
     await page.send('Log.enable')
+    await chrome.browser.send('Target.activateTarget', { targetId }).catch(() => {})
+    await page.send('Page.bringToFront').catch(() => {})
     page.on('Runtime.exceptionThrown', (params) => {
       const desc = params?.exceptionDetails?.exception?.description || params?.exceptionDetails?.text || 'Uncaught exception'
       errors.push(`exception: ${desc}`)
@@ -542,7 +544,19 @@ async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {})
   )
   const bootMs = Math.round(performance.now() - bootStart)
   if (!booted) {
-    throw new Error(`Timed out waiting for /play Hangar boot (${playUrl})`)
+    let diag = ''
+    try {
+      const info = await page.evalJson(`({
+        loadingHidden: document.getElementById('loading')?.hidden,
+        loadLabel: document.getElementById('loadLabel')?.textContent,
+        loadDetail: document.getElementById('loadDetail')?.textContent,
+        hasMetrics: Boolean(window.__arenaMetrics?.report),
+        drillExists: Boolean(document.getElementById('drill')),
+        drillDisabled: document.getElementById('drill')?.disabled
+      })`)
+      diag = ` diag=${JSON.stringify(info)}`
+    } catch {}
+    throw new Error(`Timed out waiting for /play Hangar boot (${playUrl})${diag}`)
   }
   await sleep(mobile ? 1000 : 800)
   return { bootMs }
@@ -590,6 +604,13 @@ async function runDesktopDrill(chrome, playUrl) {
 
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
     const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
+    let postGcHeapMb = finalRep?.heapMb ?? null
+    try {
+      await page.send('HeapProfiler.enable')
+      await page.send('HeapProfiler.collectGarbage')
+      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
+      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+    } catch {}
     const programsAfter = finalRep?.gpu?.programs ?? programsBefore
     return {
       renderer,
@@ -610,6 +631,7 @@ async function runDesktopDrill(chrome, playUrl) {
         jsP95Ms: finalRep?.js?.p95 ?? 0,
         hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
         heapMb: finalRep?.heapMb ?? null,
+        postGcHeapMb,
         verdict: finalRep?.verdict ?? 'unknown',
         worst: (finalRep?.worst || []).slice(0, 3),
       },

@@ -145,6 +145,7 @@ export function createBackingCanvas(width, height) {
 }
 
 function makeCanvasTexture(canvas) {
+  if (!canvas || !(canvas.width > 0) || !(canvas.height > 0)) return null
   const rt = isActiveWebGPU() ? getTslRuntime() : null
   const TexCtor = rt?.WebGPU?.CanvasTexture || CanvasTexture
   const tex = new TexCtor(canvas)
@@ -152,7 +153,7 @@ function makeCanvasTexture(canvas) {
   tex.generateMipmaps = false
   tex.minFilter = LinearFilter
   tex.magFilter = LinearFilter
-  if (SRGBColorSpace !== undefined) tex.colorSpace = SRGBColorSpace
+  tex.colorSpace = rt?.WebGPU?.NoColorSpace ?? ''
   tex.needsUpdate = true
   return tex
 }

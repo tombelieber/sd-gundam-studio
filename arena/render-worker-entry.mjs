@@ -209,6 +209,8 @@ function startWorkerRuntime(scope) {
   let frameTarget = null
   let hasFrame = false
   let freeAirspaceFn = null
+  let loadLocaleFn = null
+  const loadedLocales = new Set(['en'])
   let gpuHud = null
   let workerHud = null
   let workerMapZoom = null
@@ -216,6 +218,7 @@ function startWorkerRuntime(scope) {
   let lastHudMs = 0
   let hudWasMenu = true
   let hudOverlayHandle = null
+  let activeFrameCtx = null
   let telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
   const lookScratch = { dx: 0, dy: 0, t: 0 }
   let telemetryTick = 0
@@ -355,33 +358,20 @@ function startWorkerRuntime(scope) {
           game.optics?.setGlassRegions?.([])
           hudWasMenu = true
         }
+        activeFrameCtx = null
       } else {
         hudWasMenu = false
         gpuHud.setActive(true)
-        game.optics?.setGlassRegions?.(workerHud.getGlassRegions?.() || [])
+        activeFrameCtx = { f, me, events, camOverride }
       }
     }
     lastWeather = game.draw(
       f.state, me, events, inp, f.dt, f.menu, f.settings, null,
       f.passiveShield, f.rawFrameMs, camOverride
     )
+    activeFrameCtx = null
     lastRenderMs = performance.now() - t0
-    if (gpuHud && workerHud && !f.menu && lastHudMeta) {
-      const th0 = performance.now()
-      const hudOpts = {
-        ...lastHudMeta,
-        cockpit: Boolean(game.cockpit && !camOverride?.freeCam),
-        cockpitConsole: Boolean(game.console),
-        scope: game.scope,
-        quality: game.q,
-        photo: game.photo,
-      }
-      workerHud.draw(f.state, me, game.camera, events, f.dt, game.clock, lastHudMeta.lang || 'en', lastWeather, game.track, hudOpts)
-      gpuHud.render(game.renderer)
-      lastHudMs = performance.now() - th0
-    } else {
-      lastHudMs = 0
-    }
+    if (f.menu) lastHudMs = 0
     frameSeq = f.seq
     const afterTrack = game.track?.index ?? 0
     if (game.track?.active && afterTrack > beforeTrack) {
@@ -405,11 +395,40 @@ function startWorkerRuntime(scope) {
       ensureCanvasShims(canvas, () => ({ w: shims.state.width, h: shims.state.height }))
       if (msg.lookPort) bindLookPort(msg.lookPort)
 
+      const [{ loadCityData }, { loadLocale }] = await Promise.all([
+        import('./city-data-stub.mjs'),
+        import('./locale-loader.mjs'),
+      ])
+      loadLocaleFn = loadLocale
+      const initLang = msg.lang || 'en'
+      await Promise.all([
+        msg.paths?.city ? loadCityData(msg.paths.city) : Promise.resolve(true),
+        initLang && initLang !== 'en' ? loadLocale(initLang).then(() => loadedLocales.add(initLang)).catch(() => {}) : Promise.resolve(),
+      ])
+
       const [{ airspace }, { freeAirspace }] = await Promise.all([
         import('./airspace.mjs'),
         import('./free-airspace.mjs'),
       ])
       freeAirspaceFn = freeAirspace
+
+      const onBeforeOptics = (cam, weather, clk) => {
+        if (!gpuHud || !workerHud || !activeFrameCtx || !lastHudMeta) return
+        const { f, me, events, camOverride } = activeFrameCtx
+        const th0 = performance.now()
+        const hudOpts = {
+          ...lastHudMeta,
+          cockpit: Boolean(game.cockpit && !camOverride?.freeCam),
+          cockpitConsole: Boolean(game.console),
+          scope: game.scope,
+          quality: game.q,
+          photo: game.photo,
+        }
+        workerHud.draw(f.state, me, cam, events, f.dt, clk, lastHudMeta.lang || 'en', weather, game.track, hudOpts)
+        game.optics?.setGlassRegions?.(workerHud.getGlassRegions?.() || [])
+        gpuHud.syncTextures?.()
+        lastHudMs = performance.now() - th0
+      }
 
       game = await airspace(
         canvas,
@@ -422,6 +441,7 @@ function startWorkerRuntime(scope) {
           maxTargetHz: msg.maxTargetHz || 240,
           search: msg.search || '',
           offscreenWorker: true,
+          onBeforeOptics,
         }
       )
 
@@ -444,11 +464,7 @@ function startWorkerRuntime(scope) {
             touch: shims.state.pilotTouch,
           })
           gpuHud.setActive(false)
-          hudOverlayHandle = {
-            get active() { return Boolean(gpuHud?.active) },
-            render() {},
-          }
-          game.optics.setHudOverlay(hudOverlayHandle)
+          game.optics.setHudOverlay(gpuHud)
         } catch (hudErr) {
           console.warn('Worker GPU HUD unavailable', hudErr)
           gpuHud?.dispose?.()
@@ -558,7 +574,14 @@ function startWorkerRuntime(scope) {
           if (pendingEvents.length > 240) pendingEvents.splice(0, pendingEvents.length - 240)
         }
         if (msg.damageChunks) damageChunks = msg.damageChunks
-        if (msg.hudMeta) lastHudMeta = msg.hudMeta
+        if (msg.hudMeta) {
+          lastHudMeta = msg.hudMeta
+          const nextLang = msg.hudMeta.lang
+          if (nextLang && loadLocaleFn && !loadedLocales.has(nextLang)) {
+            loadedLocales.add(nextLang)
+            loadLocaleFn(nextLang).catch(() => loadedLocales.delete(nextLang))
+          }
+        }
         shims?.setHidden(frameTarget.hidden)
         shims?.setPilotTouch(frameTarget.touch)
         hasFrame = true

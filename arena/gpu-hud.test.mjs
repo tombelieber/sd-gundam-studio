@@ -254,35 +254,42 @@ test('gpu-hud batches instanced quads, skips clean texture uploads, and composit
     optics.setHudOverlay(gpuHud)
     assert.equal(optics.gpuHud, true)
 
-    // level === 0 direct path renders HUD overlay right after foreground
-    optics.resize(0)
+    // Verify single-pass TSL HUD composite: syncTextures() runs BEFORE pipeline.render()
+    // with zero second swapchain render() pass when surfaceTexture is present.
     const scene = new WebGPU.Scene()
     const camera = new WebGPU.PerspectiveCamera(50, 16 / 9, 0.14, 3500)
-    let fgOrder = -1
-    let hudOrder = -1
-    let step = 0
-    const origRender = gpuHud.render
-    gpuHud.render = () => { hudOrder = ++step; return true }
-    optics.render(scene, camera, 0, null, () => { fgOrder = ++step })
-    assert.equal(fgOrder, 1)
-    assert.equal(hudOrder, 2)
-    gpuHud.render = origRender
-
-    // level > 0 pipeline path renders HUD overlay right AFTER pipeline.render()
     optics.resize(1)
-    step = 0
+    let step = 0
+    let syncOrder = -1
     let pipeOrder = -1
+    let hudOrder = -1
+    const origSync = gpuHud.syncTextures
+    const origRender = gpuHud.render
     const origPipeRender = WebGPU.RenderPipeline.prototype.render
-    WebGPU.RenderPipeline.prototype.render = function () { pipeOrder = ++step }
+    gpuHud.syncTextures = () => { syncOrder = ++step; return true }
     gpuHud.render = () => { hudOrder = ++step; return true }
+    WebGPU.RenderPipeline.prototype.render = function () { pipeOrder = ++step }
     try {
       optics.render(scene, camera, 0, null, null)
     } finally {
       WebGPU.RenderPipeline.prototype.render = origPipeRender
+      gpuHud.syncTextures = origSync
       gpuHud.render = origRender
     }
-    assert.equal(pipeOrder, 1)
+    assert.equal(syncOrder, 1)
+    assert.equal(pipeOrder, 2)
+    assert.equal(hudOrder, -1, 'single-pass HUD must not run a second swapchain render pass')
+
+    // Fallback overlay without surfaceTexture still renders after foreground/pipeline
+    let fgOrder = -1
+    step = 0
+    hudOrder = -1
+    optics.setHudOverlay({ active: true, render() { hudOrder = ++step; return true } })
+    optics.resize(0)
+    optics.render(scene, camera, 0, null, () => { fgOrder = ++step })
+    assert.equal(fgOrder, 1)
     assert.equal(hudOrder, 2)
+    optics.setHudOverlay(gpuHud)
 
     gpuHud.dispose()
     assert.equal(gpuHud.active, false)

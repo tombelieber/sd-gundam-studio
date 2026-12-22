@@ -360,6 +360,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     lowGpu: Boolean(options.lowGpu),
     maxTargetHz: options.maxTargetHz || 240,
     search: parseQuery(options.search),
+    lang: options.lang || globalThis.document?.documentElement?.lang || 'en',
     hidden: lastHidden,
   }, [offscreen])
 

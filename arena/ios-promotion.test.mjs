@@ -121,6 +121,12 @@ test('detectIosProMotionSupport gates strictly to iOS/iPadOS or ?ios120=1 and ex
     platform: 'Linux x86_64',
     maxTouchPoints: 0
   }), false)
+  // macOS Chrome with CDP touch emulation (maxTouchPoints: 5) -> strictly false
+  assert.equal(detectIosProMotionSupport({
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+    platform: 'MacIntel',
+    maxTouchPoints: 5
+  }), false)
   // Android Chrome -> strictly false
   assert.equal(detectIosProMotionSupport({
     userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36',

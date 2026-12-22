@@ -46,6 +46,19 @@ export function lensTSL(renderer, options = null) {
   const uExposure = uniform(renderer?.toneMappingExposure ?? 1.05)
   const uAspect = uniform(16 / 9)
   const uGlassCount = uniform(0, 'int')
+  const uHudActive = uniform(0)
+  const dummyHudTex = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1)
+  dummyHudTex.magFilter = dummyHudTex.minFilter = WebGPU.LinearFilter
+  dummyHudTex.generateMipmaps = false
+  dummyHudTex.colorSpace = WebGPU.NoColorSpace ?? ''
+  dummyHudTex.needsUpdate = true
+  const tHud = TSL.texture(dummyHudTex)
+  const origHudTexUpdate = tHud.update.bind(tHud)
+  tHud.onUpdate((frame) => {
+    const live = hudOverlay?.active && hudOverlay?.surfaceTexture ? hudOverlay.surfaceTexture : dummyHudTex
+    if (tHud.value !== live) tHud.value = live
+    return origHudTexUpdate(frame)
+  }, TSL.NodeUpdateType.OBJECT)
 
   const glassRectsData = Array.from({ length: MAX_GLASS_REGIONS }, () => new WebGPU.Vector4(0, 0, 0, 0))
   const glassStyleData = Array.from({ length: MAX_GLASS_REGIONS }, () => new WebGPU.Vector4(0, 0.06, 0.1, 0.16))
@@ -364,7 +377,13 @@ export function lensTSL(renderer, options = null) {
       // Single-pass ACES Filmic tonemapping + sRGB encode + 8-bit sky dither.
       const mapped = sRGBTransferOETF(acesFilmicToneMapping(linearClamped, uExposure))
       const dither = fract(float(52.982).mul(fract(dot(screenCoordinate.xy, vec2(0.06711, 0.00584))))).sub(0.5).div(255)
-      return vec4(max(mapped.add(dither), vec3(0, 0, 0)), 1)
+      const baseSrgb = max(mapped.add(dither), vec3(0, 0, 0))
+      const finalRgb = baseSrgb.toVar()
+      If(uHudActive.greaterThan(0.5), () => {
+        const h = tHud.sample(uvScreen)
+        finalRgb.assign(mix(baseSrgb, h.rgb, h.a))
+      })
+      return vec4(finalRgb, 1)
     })()
   }
 
@@ -427,7 +446,8 @@ export function lensTSL(renderer, options = null) {
 
   function render(scene, camera, focus = 0, weather = null, foreground = null, motion = null, high = false) {
     if (level < 0) resize(1)
-    if (!hdrActive && level === 0 && !glassCount) {
+    const hasTexHud = Boolean(hudOverlay?.active && hudOverlay?.surfaceTexture)
+    if (!hdrActive && level === 0 && !glassCount && !hasTexHud) {
       renderer.render(scene, camera)
       foreground?.(renderer, camera)
       hudOverlay?.render?.(renderer)
@@ -458,6 +478,12 @@ export function lensTSL(renderer, options = null) {
     } else {
       uSunlight.value = 0
     }
+    if (hasTexHud) {
+      hudOverlay.syncTextures?.()
+      uHudActive.value = 1
+    } else {
+      uHudActive.value = 0
+    }
     activeForeground = foreground || null
     renderer.setRenderTarget?.(null)
     try {
@@ -465,7 +491,9 @@ export function lensTSL(renderer, options = null) {
     } finally {
       activeForeground = null
     }
-    hudOverlay?.render?.(renderer)
+    if (hudOverlay && !hudOverlay.surfaceTexture) {
+      hudOverlay.render?.(renderer)
+    }
   }
 
   function recover() {

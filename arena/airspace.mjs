@@ -411,6 +411,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       motion.y=motion.z*me.vy*.008
     }
     city.clip(camera)
+    options?.onBeforeOptics?.(camera,weather,clock)
     try {
       optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
     } finally {

@@ -107,7 +107,8 @@ function createSurfaceTexture(canvas, WebGPU) {
   tex.generateMipmaps = false
   tex.minFilter = LinearFilter
   tex.magFilter = LinearFilter
-  if (SRGBColorSpace !== undefined) tex.colorSpace = SRGBColorSpace
+  // Keep raw sRGB bytes (rgba8unorm) because lens-tsl blends HUD post-ACES/post-sRGB.
+  tex.colorSpace = WebGPU?.NoColorSpace ?? ''
   tex.needsUpdate = true
   return tex
 }
@@ -434,15 +435,8 @@ export function createGpuHud(renderer = null, {
     }
   }
 
-  /**
-   * Composite HUD layer onto the active framebuffer AFTER `lens-tsl.mjs` ACES tonemapping.
-   * Zero per-frame allocations. Skips GPU texture re-upload when surface is clean.
-   */
-  function render(activeRenderer = renderer) {
-    if (disposed || !enabled) {
-      skippedRenders++
-      return false
-    }
+  function syncTextures() {
+    if (disposed || !enabled) return false
     if (dirty) {
       if (surfaceTexture) surfaceTexture.needsUpdate = true
       dirty = false
@@ -453,6 +447,19 @@ export function createGpuHud(renderer = null, {
     if (glyphAtlas.consumeDirty()) {
       atlasUploads++
     }
+    return Boolean(surfaceTexture)
+  }
+
+  /**
+   * Composite HUD layer onto the active framebuffer AFTER `lens-tsl.mjs` ACES tonemapping.
+   * Zero per-frame allocations. Skips GPU texture re-upload when surface is clean.
+   */
+  function render(activeRenderer = renderer) {
+    if (disposed || !enabled) {
+      skippedRenders++
+      return false
+    }
+    syncTextures()
     if (!useGpuPipeline || !activeRenderer || typeof activeRenderer.render !== 'function') {
       skippedRenders++
       return false
@@ -520,6 +527,7 @@ export function createGpuHud(renderer = null, {
     setActive,
     setQuads,
     resize,
+    syncTextures,
     render,
     getStats,
     dispose,

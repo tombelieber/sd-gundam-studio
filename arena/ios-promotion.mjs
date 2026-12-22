@@ -19,6 +19,7 @@ const RECENTER_IDLE_MS = 140
 const EDGE_MARGIN_PX = 96
 const IOS_UA_RE = /\b(?:iPhone|iPad|iPod)\b/i
 const ANDROID_UA_RE = /Android/i
+const NON_SAFARI_UA_RE = /\b(?:Chrome|Chromium|CriOS|FxiOS|Edg|EdgiOS|OPR|Firefox)\b/i
 
 const defaultNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
   ? performance.now()
@@ -54,7 +55,7 @@ export function detectIosProMotionSupport({
   if (ANDROID_UA_RE.test(ua)) return false
 
   const isIosDevice = IOS_UA_RE.test(ua)
-  const isIpadOs = plat === 'MacIntel' && Number(mtp) > 1
+  const isIpadOs = plat === 'MacIntel' && Number(mtp) > 1 && !NON_SAFARI_UA_RE.test(ua)
   if (!isIosDevice && !isIpadOs) return false
 
   return opt === 'auto' || opt === 'on'
@@ -367,8 +368,8 @@ export function createIosProMotionController({
     // Minimal style rule to hide scrollbars cleanly on the invisible look surface.
     if (typeof document.head?.append === 'function') {
       styleEl = document.createElement('style')
-      styleEl.dataset = styleEl.dataset || {}
-      styleEl.dataset.iosPromotionStyle = '1'
+      if (styleEl.dataset) styleEl.dataset.iosPromotionStyle = '1'
+      else styleEl.setAttribute?.('data-ios-promotion-style', '1')
       styleEl.textContent = '.ios-promotion-look::-webkit-scrollbar{display:none}'
       document.head.append(styleEl)
     }
@@ -377,8 +378,8 @@ export function createIosProMotionController({
     wakeEl = document.createElement('div')
     wakeEl.className = 'ios-promotion-wake'
     wakeEl.setAttribute?.('aria-hidden', 'true')
-    wakeEl.dataset = wakeEl.dataset || {}
-    wakeEl.dataset.iosPromotionWake = '1'
+    if (wakeEl.dataset) wakeEl.dataset.iosPromotionWake = '1'
+    else wakeEl.setAttribute?.('data-ios-promotion-wake', '1')
     if (wakeEl.style) {
       Object.assign(wakeEl.style, {
         position: 'fixed',
@@ -406,8 +407,8 @@ export function createIosProMotionController({
     lookEl.className = 'ios-promotion-look'
     lookEl.hidden = true
     lookEl.setAttribute?.('aria-hidden', 'true')
-    lookEl.dataset = lookEl.dataset || {}
-    lookEl.dataset.iosPromotionLook = '1'
+    if (lookEl.dataset) lookEl.dataset.iosPromotionLook = '1'
+    else lookEl.setAttribute?.('data-ios-promotion-look', '1')
     if (lookEl.style) {
       Object.assign(lookEl.style, {
         position: 'fixed',

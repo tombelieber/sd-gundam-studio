@@ -63,6 +63,7 @@ let instruments=hud(hudCanvas,mapZoom)
 let activeGpuHud=null
 let gpuHudActive=false
 let iosLookChannel=null
+let lastMainWeather=null
 const setHudCanvasHidden=(hide)=>{
   if(hide){
     hudCanvas.hidden=true
@@ -1609,7 +1610,13 @@ function battle(dt,rawFrameMs=dt*1000){
     diagnostics.maxSpike=profiler.maxMs
     game.setHudMeta?.(serializeHudMeta(diagnostics))
   }
+  if(activeGpuHud){
+    activeGpuHud.setActive(true)
+    instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),lastMainWeather,game.track,diagnostics)
+    game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
+  }
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
+  lastMainWeather=weather
   controls.aimScale=game.scope?.sensitivityScale??1
   controls.setViewState?.({
     cockpit:game.cockpit,
@@ -1665,14 +1672,11 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.hitches=profiler.hitches50
   diagnostics.maxSpike=profiler.maxMs
   if(gpuHudActive&&game.offscreenWorker){
-    game.setHudMeta?.(serializeHudMeta(diagnostics))
+    setHudCanvasHidden(!mapZoom.open)
+  }else if(activeGpuHud){
     setHudCanvasHidden(!mapZoom.open)
   }else{
     instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
-    if(activeGpuHud){
-      game.optics?.setGlassRegions?.(instruments.getGlassRegions?.()||[])
-      setHudCanvasHidden(!mapZoom.open)
-    }
   }
   profiler.markPhase(4)
 }
@@ -1725,6 +1729,10 @@ function frame(now){
     if(playing&&session.mode==='replay')replayStep(dt)
     else if(playing)battle(dt,transitionFrame?0:rawMs)
     else{
+      if(activeGpuHud){
+        activeGpuHud.setActive(false)
+        game.optics?.setGlassRegions?.([])
+      }
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
     }
@@ -1891,6 +1899,7 @@ async function init(){
     try{
       const dpr=Math.min(2,devicePixelRatio||1)
       activeGpuHud=createGpuHud(game.renderer,{width:Math.max(1,innerWidth||1280),height:Math.max(1,innerHeight||720),dpr})
+      activeGpuHud.setActive(false)
       instruments=hud(hudCanvas,mapZoom,{gpuHud:activeGpuHud,dpr})
       game.optics.setHudOverlay(activeGpuHud)
       gpuHudActive=true
