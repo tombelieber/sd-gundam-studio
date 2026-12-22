@@ -89,7 +89,7 @@ export function chase(camera){
     scopeState=optics.update(me,input,events,step,state?.time??t,state,reduced)
     const scopedView=scopeState.open>.35&&me.hp>0
     const locked=!scopeState.active&&me.target>=0&&!!input.lock
-    const yaw=locked?me.yaw:input.yaw, pitch=locked?me.pitch:input.pitch
+    const yaw=input.yaw??me.yaw, pitch=input.pitch??me.pitch
     const accel=Math.min(1,Math.hypot(me.vx,me.vy,me.vz)/53)
     const shift=me.hp===0?0:me.dashing?(state.airspace?accel:1):accel*.44
     if(reduced){
@@ -210,7 +210,7 @@ export function chase(camera){
       (slot===2||slot===9||slot===10||input.guard===1||input.guard===2)
     const sight=manual?rifleZero:30
     zero=zero&&combat&&!locked?damp(zero,sight,24,dt):sight
-    const foe=locked?state.players[me.target]:null
+    const foe=(locked||(!scopeState.active&&me.target>=0&&me.lockState==='red'))?state.players[me.target]:null
     let reach=foe?pivot.distanceTo(target.set(foe.x,foe.y+1.6,foe.z)):combat?zero:42
     const reachBack=(distant?12.7:home?6.5:9.18)+(portrait?3.25:0)+shift*1.3
     const mount=home?(combat?2.42:1.4):distant?3.95:combat?2.34:1.94

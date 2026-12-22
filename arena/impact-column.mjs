@@ -1,6 +1,7 @@
 import { chunkById } from './chunk-layout.mjs'
 import { channels } from './impact-channel.mjs'
 import { damageRow } from './impact-body.mjs'
+import { sectionLost } from './impact-support.mjs'
 
 // Intersect the vertical through the pilot with a finite cylinder. Leave
 // room for its horizontal footprint at each side. A ray-sized opening
@@ -48,10 +49,15 @@ export function solidColumn(g,offset,rows,x,z,pad,bands) {
       add(bands,bottom,top)
       continue
     }
-    // A released floor or a detached arena cover panel has no material.
-    if (!row[2] || g.site.kind) continue
+    // A released floor, collapsed floor under an erased storey, or detached cover panel has no material.
+    const chunk=!row[2] || g.site.kind ? null : chunkById(id)
+    if (!chunk) continue
+    if (sectionLost(chunk,row[2]) && i+1<g.ny) {
+      const aboveRow=damageRow(rows,id+g.stride)
+      if (aboveRow && aboveRow[1]>=g.hp && !aboveRow[2]) continue
+    }
     const holes=[]
-    for (const a of channels(chunkById(id),row[2])) {
+    for (const a of channels(chunk,row[2])) {
       const hole=opening(a,x,z,pad)
       if (hole && hole[1]>bottom && hole[0]<top && hole[0]<hole[1]) holes.push(hole)
     }

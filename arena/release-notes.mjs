@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-zero-diamond-aaa-gundam-silhouettes',
-    version: 'v1.27',
+    id: '2026-12-22-destruction-fix-autolock-shield',
+    version: 'v1.28',
     date: '2026-12-22',
     category: 'combat',
     featured: true,
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Solid Building Destruction, Assistive Auto-Lock (L) & Unlimited Shield Hold',
+      'zh-HK': '修復建築破壞破圖 · 經典輔助自動鎖定回歸（L）· 無限舉盾＋20 秒破盾重充',
+      'zh-TW': '修復建築破壞破圖 · 經典輔助自動鎖定回歸（L）· 無限舉盾＋20 秒破盾重充',
+      'zh-CN': '修复建筑破坏破图 · 经典辅助自动锁定回归（L）· 无限举盾＋20 秒破盾重充',
+      ja: '建物破壊の抜け修正・補助オートロック(L)復活・無制限ガード＆20秒破盾再充電',
+      ko: '건물 파괴 깨짐 수정 · 보조 자동 록온(L) 복귀 · 무제한 가드 및 20초 재충전',
+      th: 'แก้ตึกพังทะลุ · เพิ่มช่วยล็อกเป้าอัตโนมัติ (L) · ยกโล่ไม่จำกัดเวลาและรอ 20 วิเมื่อแตก'
+    },
+    summary: {
+      en: 'Breached skyscrapers now keep solid concrete interiors and full-depth slab-banded tunnel walls instead of turning paper-thin or see-through, while collapsed lower bays under fallen floors convert cleanly into full rubble ruins. Classic arcade-style assistive auto-lock returns as default ON (toggle anytime with L or in Settings), keeping all beams strictly straight and leaving sniper scope 100% manual. Holding E now maintains Active Guard with unlimited hold time and zero boost drain, while breaking a shield requires a longer 20-second lockout before energy charges back from 25%.',
+      'zh-HK': '修復建築被轟穿或倒塌後會破圖、透光同變成紙片牆嘅問題：雙面渲染嘅立體混凝土內牆同全深度樓層分帶隧道壁令彈孔紮實真實，上層塌陷後嘅受損下層亦會完整轉為瓦礫廢墟。經典街機風格嘅輔助自動鎖定正式回歸（預設開啟，按 L 或喺設定隨時切換），所有光束保持絕對直線，狙擊開鏡維持 100% 純手動。長按 E 舉盾唔再受推進能量同時間限制，破盾後需等待更長嘅 20 秒冷卻先會由 25% 開始慢慢回充。',
+      'zh-TW': '修復建築被轟穿或倒塌後會破圖、透光與變成紙片牆的問題：雙面渲染的立體混凝土內牆與全深度樓層分帶隧道壁讓彈孔紮實真實，上層塌陷後的受損下層也會完整轉為瓦礫廢墟。經典街機風格的輔助自動鎖定正式回歸（預設開啟，按 L 或在設定隨時切換），所有光束保持絕對直線，狙擊開鏡維持 100% 純手動。長按 E 舉盾不再受推進能量與時間限制，破盾後需等待更長的 20 秒冷卻才會從 25% 開始慢慢回充。',
+      'zh-CN': '修复建筑被轰穿或倒塌后会破图、透光与变成纸片墙的问题：双面渲染的立体混凝土内墙与全深度楼层分带隧道壁让弹孔扎实真实，上层塌陷后的受损下层也会完整转为瓦砾废墟。经典街机风格的辅助自动锁定正式回归（默认开启，按 L 或在设置随时切换），所有光束保持绝对直线，狙击开镜维持 100% 纯手动。长按 E 举盾不再受推进能量与时间限制，破盾后需等待更长的 20 秒冷却才会从 25% 开始慢慢回充。',
+      ja: '破壊・倒壊したビルの裏側が透けたり紙のように薄く抜けていた不具合を修正しました。両面描画のコンクリート内壁と奥まで続く階層付きトンネル壁で重厚な破壊表現を保ち、上層が崩落した階も瓦礫へ綺麗に置き換わります。さらにクラシックな補助オートロックを復活（初期ON・Lキー／設定で切替可）、ビームの直線性とスナイパー手動操作を維持します。Eキーの正面ガードは時間・ブースト制限がなくなり、破盾時の再充電待機を20秒（25%から復帰）へ延長しました。',
+      ko: '파괴되거나 무너진 건물의 반대편 벽이 투명하게 뚫려 보이던 문제를 수정했습니다. 양면 렌더링의 콘크리트 내벽과 깊은 층간 터널 벽으로 묵직한 파괴 표현을 유지하며, 상층이 무너진 구역도 잔해로 깔끔하게 전환됩니다. 또한 클래식 보조 자동 록온이 기본 ON으로 돌아왔으며(L키·설정에서 전환, 직선 빔·저격 수동 유지), E키 정면 가드는 시간·부스트 제한 없이 유지되고 실드 파괴 시 재충전 대기가 20초(25% 복귀)로 늘어났습니다.',
+      th: 'แก้ปัญหาตึกถูกยิงทะลุแล้วเห็นทะลุด้านหลังหรือบางเหมือนกระดาษ ด้วยผนังคอนกรีตด้านในสองด้านและผนังอุโมงค์เจาะแบบมีชั้นอาคารเต็มความลึก พร้อมเปลี่ยนชั้นล่างที่พังใต้ซากให้เป็นกองเศษคอนกรีตสมบูรณ์ เพิ่มระบบช่วยล็อกเป้าอัตโนมัติแบบคลาสสิก (เปิดเป็นค่าเริ่มต้น กด L หรือตั้งค่าเพื่อสลับ ลำแสงยังตรง 100% และสไนเปอร์ยังเล็งเองเต็มตัว) กด E ค้างยกโล่ได้ไม่จำกัดเวลาและไม่กินบูสต์ ส่วนโล่แตกจะต้องรอ 20 วินาทีก่อนเริ่มชาร์จกลับจาก 25%'
+    },
+    highlights: {
+      en: [
+        'Solid building destruction: double-sided concrete interiors, full-depth slab-banded tunnel walls, and clean rubble conversion underneath collapsed storeys eliminate hollow floating arches and see-through voids.',
+        'Assistive forward-cone auto-lock (L): automatically acquires nearby enemies ahead without spinning your camera, converges ranged shots in razor-straight lines inside Red-Lock range, yields immediately to mouse flicks, and leaves scoped sniping 100% manual.',
+        'Unlimited Active Guard (E) & 20s shield reboot: hold front guard indefinitely with zero boost drain (displays live Shield HP), while breaking your shield triggers a 20-second lockout before recharging from 25%.'
+      ],
+      'zh-HK': [
+        '修復建築破圖與透光：為建築同掩體補上雙面渲染與立體混凝土內牆，將貫通彈孔補齊全深度樓層分帶隧道壁，並令上層塌陷後嘅受損下層轉為完整瓦礫結構。',
+        '經典輔助自動鎖定回歸（L）：自動鎖定前方錐形範圍敵機，紅鎖內射出筆直輔助彈道並提供溫和可覆蓋鏡頭跟隨；黃鎖唔補正，開鏡狙擊維持純手動。',
+        '無限舉盾（E）與 20 秒破盾重充：長按舉盾唔再受時間或推進過熱限制、擋傷只扣護盾血量並顯示盾血數值；破盾後需等 20 秒先由 25% 開始回復。'
+      ],
+      'zh-TW': [
+        '修復建築破圖與透光：為建築與掩體補上雙面渲染與立體混凝土內牆，將貫通彈孔補齊全深度樓層分帶隧道壁，並讓上層塌陷後的受損下層轉為完整瓦礫結構。',
+        '經典輔助自動鎖定回歸（L）：自動鎖定前方錐形範圍敵機，紅鎖內射出筆直輔助彈道並提供溫和可覆蓋鏡頭跟隨；黃鎖不補正，開鏡狙擊維持純手動。',
+        '無限舉盾（E）與 20 秒破盾重充：長按舉盾不再受時間或推進過熱限制、擋傷只扣護盾血量並顯示盾量數值；破盾後需等 20 秒才從 25% 開始回復。'
+      ],
+      'zh-CN': [
+        '修复建筑破图与透光：为建筑与掩体补上双面渲染与立体混凝土内墙，将贯通弹孔补齐全深度楼层分带隧道壁，并让上层塌陷后的受损下层转为完整瓦砾结构。',
+        '经典辅助自动锁定回归（L）：自动锁定前方锥形范围敌机，红锁内射出笔直辅助弹道并提供温和可覆盖镜头跟随；黄锁不补正，开镜狙击维持纯手动。',
+        '无限举盾（E）与 20 秒破盾重充：长按举盾不再受时间或推进过热限制、挡伤只扣护盾血量并显示盾量数值；破盾后需等 20 秒才从 25% 开始回复。'
+      ],
+      ja: [
+        '建物破壊の透け修正：両面描画のコンクリート内壁と奥まで続く階層付きトンネル壁、崩落階下の瓦礫化で中空の浮遊壁を解消。',
+        '補助オートロック(L)復活：前方コーン内の敵を自動捕捉し、赤ロック内で直線弾道補正と滑らかなカメラ追従を提供（マウス操作優先・スコープ手動）。',
+        '無制限ガード(E)＆20秒破盾再充電：ブースト消費や時間制限なく正面ガードを維持しシールド残量を表示、破盾時は20秒待機後に25%から再充電。'
+      ],
+      ko: [
+        '건물 파괴 깨짐 수정: 양면 콘크리트 내벽, 깊은 층간 관통 터널 벽, 붕괴 하층부 잔해화로 투명하게 뚫리던 현상을 해결했습니다.',
+        '보조 자동 록온(L) 복귀: 전방 원뿔 내 적을 자동 포착하고 레드 록에서 직선 탄도 보정과 부드러운 시점 보조를 제공합니다(마우스 우선·저격 수동).',
+        '무제한 가드(E) 및 20초 실드 재충전: 부스트 소모나 시간 제한 없이 가드를 유지하고 실드 수치를 표시하며, 파괴 시 20초 대기 후 25%부터 충전됩니다.'
+      ],
+      th: [
+        'แก้ตึกพังทะลุ: เพิ่มผนังคอนกรีตด้านในสองด้าน ผนังอุโมงค์เจาะแบบมีชั้นอาคารเต็มความลึก และเปลี่ยนชั้นใต้ซากที่ถล่มให้เป็นกองเศษคอนกรีตเต็มรูปแบบ',
+        'ช่วยล็อกเป้าอัตโนมัติ (L): จับเป้าหมายด้านหน้าอัตโนมัติ ปรับวิถียิงตรงภายในระยะล็อกแดงพร้อมกล้องช่วยตามแบบนุ่มนวล (ขยับเมาส์แซงได้ทันที สไนเปอร์เล็งเองเต็มตัว)',
+        'ยกโล่ไม่จำกัดเวลา (E) & รอ 20 วิเมื่อแตก: ยกโล่ค้างได้ตลอดไม่กินบูสต์พร้อมแสดงพลังโล่ และหากโล่แตกต้องรอ 20 วินาทีก่อนเริ่มชาร์จกลับจาก 25%'
+      ]
+    },
+    tip: {
+      en: { keys: ['L', 'E', '1'], text: 'Press L anytime to toggle assistive auto-lock ON/OFF, hold E as long as you need with live Shield HP readout, and blast skyscrapers with 1 to see solid concrete ruins.' },
+      'zh-HK': { keys: ['L', 'E', '1'], text: '按 L 隨時開關輔助自動鎖定，長按 E 可無限舉盾並即時睇到剩餘盾血量，再用 1 胸砲轟開大樓試下紮實立體嘅混凝土內牆斷口！' },
+      'zh-TW': { keys: ['L', 'E', '1'], text: '按 L 隨時開關輔助自動鎖定，長按 E 可無限舉盾並即時看到剩餘盾量，再用 1 胸砲轟開大樓體驗紮實立體的混凝土內牆斷口！' },
+      'zh-CN': { keys: ['L', 'E', '1'], text: '按 L 随时开关辅助自动锁定，长按 E 可无限举盾并实时看到剩余盾量，再用 1 胸炮轰开大楼体验扎实立体的混凝土内墙断口！' },
+      ja: { keys: ['L', 'E', '1'], text: 'Lキーでいつでも補助オートロックを切替可能。E長押しでシールド残量を見ながら無制限ガード、1の胸部砲でビルの重厚な破壊断面もぜひお試しください。' },
+      ko: { keys: ['L', 'E', '1'], text: 'L키로 보조 자동 록온을 언제든 켜고 끄세요. E키를 길게 눌러 실드 수치를 보며 무제한 가드를 유지하고, 1번 코어 캐논으로 개선된 건물 단면도 확인해 보세요!' },
+      th: { keys: ['L', 'E', '1'], text: 'กด L สลับช่วยล็อกเป้าอัตโนมัติได้ตลอด กด E ค้างยกโล่ได้เรื่อยๆ พร้อมดูพลังโล่สดๆ แล้วลองกด 1 ยิงปืนอกใส่ตึกเพื่อดูผนังคอนกรีตด้านในที่ปิดสนิทได้เลย!' }
+    }
+  },
+  {
+    id: '2026-12-22-zero-diamond-aaa-gundam-silhouettes',
+    version: 'v1.27',
+    date: '2026-12-22',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥',
+      'zh-TW': '戰鬥',
+      'zh-CN': '战斗',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การรบ'
     },
     title: {
       en: 'Zero Diamond Placeholders — True 3D Mobile Suits at Every Distance & Crowd Size',

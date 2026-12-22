@@ -297,3 +297,69 @@ test('v1.20 instant G Role Skills without overwriting weapon: Duelist SEED Overd
   assert.equal(sup.p.hp, 315)
   assert.ok(Math.abs(sup.p.shieldHp - 105) < 1, `expected +50% shield restore (~105), got ${sup.p.shieldHp}`)
 })
+
+test('v1.26 SDGO assistive auto-lock: bit 15 codec, forward cone, straight Red-Lock convergence & manual scope', () => {
+  const cmd = {
+    seq: 99, mx: 0, mz: 0, yaw: 0, pitch: 0, weapon: 2,
+    fire: false, lock: false, jump: false, boost: false, dive: false, ping: false,
+    guard: 0, stow: false, passiveShield: true, dragoonMode: 0,
+    castUlt: false, castSkill: false, mobilityMode: 0, aimAssist: false, autoLock: true
+  }
+  const b = buttons(cmd)
+  assert.equal(b & 32768, 32768)
+  assert.equal(parseCommand([99, 0, 0, 0, 0, b, 2]).autoLock, true)
+  assert.equal(parseCommand([99, 0, 0, 0, 0, b & ~32768, 2]).autoLock, false)
+  assert.equal(decodeBinaryCommand(encodeBinaryCommand(cmd)).autoLock, true)
+  assert.equal(decodeBinaryCommand(encodeBinaryCommandEx(cmd, 1.5, 30)).autoLock, true)
+
+  // Passive forward-cone acquisition (~10° off-axis, 30u away) without holding RMB.
+  const d = openAirPvp()
+  d.q.x = d.p.x + Math.sin(0.17) * 30
+  d.q.z = d.p.z - Math.cos(0.17) * 30
+  d.inputs[0] = { weapon: 2, autoLock: true, fire: true, lock: false }
+  d.tick(1)
+  assert.equal(d.p.target, d.q.id)
+  assert.equal(d.p.lockState, 'red')
+  assert.equal(d.p.yaw, 0, 'server p.yaw never snaps during assistive auto-lock')
+  const proj = getProjectiles(d.s)[0]
+  assert.ok(proj, 'expected straight-line converged projectile')
+  assert.equal(proj.tracking, false, 'beam must remain 100% straight')
+  assert.equal(proj.aimAssist, true)
+  d.tick(14)
+  assert.ok(d.q.hp < d.q.maxHp, 'converged straight beam must hit target')
+
+  // Yellow-Lock beyond effective weapon range applies ZERO convergence.
+  const y = openAirPvp()
+  y.q.x = y.p.x + Math.sin(0.17) * 86
+  y.q.z = y.p.z - Math.cos(0.17) * 86
+  y.inputs[0] = { weapon: 2, autoLock: true, fire: true, lock: false }
+  y.tick(1)
+  assert.equal(y.p.target, y.q.id)
+  assert.equal(y.p.lockState, 'yellow')
+  assert.equal(getProjectiles(y.s)[0].aimAssist, false)
+  assert.ok(Math.abs(getProjectiles(y.s)[0].vx) < 0.1, 'yellow-lock must not converge')
+
+  // Outside forward cone (>19°), autoLock=false, Step-Cut evade, and scoped w5 stay unlocked.
+  const off = openAirPvp()
+  off.q.x = off.p.x + Math.sin(0.45) * 30
+  off.q.z = off.p.z - Math.cos(0.45) * 30
+  off.inputs[0] = { weapon: 2, autoLock: true }
+  off.tick(1)
+  assert.equal(off.p.target, -1)
+
+  const disabled = openAirPvp()
+  disabled.inputs[0] = { weapon: 2, autoLock: false }
+  disabled.tick(1)
+  assert.equal(disabled.p.target, -1)
+
+  const ev = openAirPvp()
+  ev.q.evadeUntil = ev.s.time + 0.2
+  ev.inputs[0] = { weapon: 2, autoLock: true }
+  ev.tick(1)
+  assert.equal(ev.p.target, -1)
+
+  const sc = openAirPvp()
+  sc.inputs[0] = { weapon: 5, autoLock: true, lock: true }
+  sc.tick(1)
+  assert.equal(sc.p.target, -1, 'scoped w5 must stay pure manual')
+})

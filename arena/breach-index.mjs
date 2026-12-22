@@ -3,6 +3,8 @@ import { enclosedPanel } from './wan-chai-support.mjs'
 import { channels } from './impact-channel.mjs'
 import { damageRow } from './impact-body.mjs'
 import { channelLookup } from './breach-channel.mjs'
+import { chunkNeighbor } from './chunk-layout.mjs'
+import { sectionLost } from './impact-support.mjs'
 
 // Buckets are only a broad phase. Every candidate still gets an exact box
 // test against the simulation's world-space chunk, including hash collisions.
@@ -71,7 +73,14 @@ export function breachIndex(resolve) {
       // A failed span stores its graded centreline in place of the cuts.
       // AABB removal would swallow adjacent ramps and unrelated facades.
       const deck=chunk.kind==='bridge' && damage>=hp && chunk.segments?.length
-      if (list && (deck || chunk.dynamic || (!chunk.staticProp && !chunk.cover) || damage<hp)) {
+      let collapsedFloor=false
+      if (!deck && !chunk.dynamic && !chunk.staticProp && !chunk.cover && !chunk.crater && damage>=hp && list && sectionLost(chunk,list)) {
+        const above=chunkNeighbor(id,4)
+        const aboveRow=above ? damageRow(chunks,above) : null
+        const aboveChunk=aboveRow && !aboveRow[2] ? resolve(above) : null
+        collapsedFloor=Boolean(aboveChunk && aboveRow[1]>=aboveChunk.hp)
+      }
+      if (list && !collapsedFloor && (deck || chunk.dynamic || (!chunk.staticProp && !chunk.cover) || damage<hp)) {
         const cuts = deck ? chunk.segments : channels(chunk,list)
         const start = cursor/4
         const times=deck ? null : cutTimes(list,id,time,events,prior)

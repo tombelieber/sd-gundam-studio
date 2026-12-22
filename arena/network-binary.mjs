@@ -430,7 +430,8 @@ export function encodeBinaryCommand(cmd, target = new ArrayBuffer(BINARY_CMD_BYT
     ((cmd.castUlt ? 1 : 0) << 11) |
     ((cmd.castSkill ? 1 : 0) << 12) |
     ((cmd.mobilityMode === 1 ? 1 : 0) << 13) |
-    ((cmd.aimAssist ? 1 : 0) << 14)
+    ((cmd.aimAssist ? 1 : 0) << 14) |
+    ((cmd.autoLock ? 1 : 0) << 15)
   )
   const weapon = isArr ? cmd[6] : cmd.weapon
   if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
@@ -475,7 +476,8 @@ export function encodeBinaryCommandEx(cmd, subTickMs = 0, rttMs = null, target =
     ((cmd.castUlt ? 1 : 0) << 11) |
     ((cmd.castSkill ? 1 : 0) << 12) |
     ((cmd.mobilityMode === 1 ? 1 : 0) << 13) |
-    ((cmd.aimAssist ? 1 : 0) << 14)
+    ((cmd.aimAssist ? 1 : 0) << 14) |
+    ((cmd.autoLock ? 1 : 0) << 15)
   )
   const weapon = isArr ? cmd[6] : cmd.weapon
   if (!Number.isSafeInteger(seq) || seq < 1 || seq > 0xffffffff ||
@@ -540,7 +542,8 @@ export function decodeBinaryCommand(data) {
     castUlt: !!(bits & 2048),
     castSkill: !!(bits & 4096),
     mobilityMode: (bits & 8192) ? 1 : 0,
-    aimAssist: !!(bits & 16384)
+    aimAssist: !!(bits & 16384),
+    autoLock: !!(bits & 32768)
   }
   if (isEx) {
     cmd.subTickOffsetMs = view.getUint16(16, true) / 100

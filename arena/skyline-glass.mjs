@@ -357,15 +357,18 @@ void main() {
   vec3 glow = streetLight(range);
   light += glow;
   vec3 c;
-  if (vFinish.x>26.5) c = stadiumSkin(light,range);
+  if (!gl_FrontFacing) {
+    float slabBand = smoothstep(.0,.08,abs(fract(vPoint.y/1.2)-.5));
+    c = vec3(.16,.155,.148) * (.72 + .28*slabBand) * (ambient*skyReach*1.15 + vec3(.06,.07,.08));
+  } else if (vFinish.x>26.5) c = stadiumSkin(light,range);
   else if (vFinish.x>10.5) c = nearStructure(light,1.-smoothstep(45.,130.,range),vFinish.y);
   else if (vFace.y>.5) c = roof(light,vFinish.y);
   else if (vFinish.x>5.5) c = equipment(light,1.-smoothstep(45.,130.,range),vFinish.y);
   else c = facade(light,sunny,vFinish.y,range);
-  if (vFace.y>.5 && vFinish.x<5.5 && vPoint.z< -451.) {
+  if (gl_FrontFacing && vFace.y>.5 && vFinish.x<5.5 && vPoint.z< -451.) {
     c = outerRoof(c,light,range);
   }
-  c += glow*.055;
+  c += glow*(gl_FrontFacing ? .055 : .012);
   gl_FragColor = vec4(max(c,vec3(.0)),1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

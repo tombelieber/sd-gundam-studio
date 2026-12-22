@@ -35,6 +35,14 @@ export function crossSection(cell,shape) {
 // fit inside both the surveyed outline and the cell. There is no end cap
 // between adjoining holes. Fine rods lie in the same two ruin batches.
 export function lining(mesh,cell,list,section,fine) {
+  const minX=cell.x-cell.w/2+.02, maxX=cell.x+cell.w/2-.02
+  const minY=cell.y-cell.h/2+.02, maxY=cell.y+cell.h/2-.02
+  const minZ=cell.z-cell.d/2+.02, maxZ=cell.z+cell.d/2-.02
+  const clampPoint=([x,y,z])=>[
+    Math.max(minX,Math.min(maxX,x)),
+    Math.max(minY,Math.min(maxY,y)),
+    Math.max(minZ,Math.min(maxZ,z))
+  ]
   const inside=([x,y,z])=>{
     if(Math.abs(x-cell.x)>cell.w/2 || Math.abs(z-cell.z)>cell.d/2 ||
         Math.abs(y-cell.y)>cell.h/2) return false
@@ -57,11 +65,19 @@ export function lining(mesh,cell,list,section,fine) {
       return [a.x+ux*u+vx*v+a.dx*h,a.y+vy*v+a.dy*h,a.z+uz*u+vz*v+a.dz*h]
     }
     let prev
+    const minRad2=1.03*a.radius*a.radius
     for(let i=0;i<=steps;i++) {
       const row=[]
       for(let j=0;j<sectors;j++) {
-        const p=ring(i,j,i===steps || !i ? 0 : .36*(rand()-.5),.99+.16*rand())
-        row.push(inside(p)?p:null)
+        const p=clampPoint(ring(i,j,i===steps || !i ? 0 : .36*(rand()-.5),1.02+.14*rand()))
+        if(!inside(p)) {
+          row.push(null)
+          continue
+        }
+        const qx=p[0]-a.x,qy=p[1]-a.y,qz=p[2]-a.z
+        const h=qx*a.dx+qy*a.dy+qz*a.dz
+        const rx=qx-a.dx*h,ry=qy-a.dy*h,rz=qz-a.dz*h
+        row.push(rx*rx+ry*ry+rz*rz>=minRad2?p:null)
       }
       if(prev) for(let j=0;j<sectors;j++) {
         const next=(j+1)%sectors
@@ -70,8 +86,8 @@ export function lining(mesh,cell,list,section,fine) {
         if(!p||!q||!r||!s) continue
         if(fine) {
           if(k>.21) continue
-          const anchor=ring(i,j,-.6,1.03), end=ring(i,j+.54,-.48,.94-.19*bend)
-          end[1]-=.07+.23*shade
+          const anchor=clampPoint(ring(i,j,-.6,1.03)), end=clampPoint(ring(i,j+.54,-.48,.94-.19*bend))
+          end[1]=Math.max(minY,end[1]-(.07+.23*shade))
           if(inside(anchor)&&inside(end)) {
             mesh.wire(p,anchor,.018,finish.steel)
             mesh.wire(anchor,end,.012,finish.rust)

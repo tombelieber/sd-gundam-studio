@@ -274,3 +274,23 @@ test('superficial hits do not resubmit intact interiors or leave stale distant g
   assert.ok(version().every((v,i)=>v>prior[i]))
   model.dispose()
 })
+
+test('collapsed sectionLost bay renders full rubble hull and radial lining pull seals edge bores', async ()=>{
+  const {cutChannel}=await import('./impact-channel.mjs')
+  const {lining}=await import('./ruins-section.mjs')
+  const {model,camera,draw}=fixture()
+  const cell=chunkById(first), above=chunkNeighbor(first,4)
+  const list=cutChannel(cell,undefined,{x:cell.x,y:cell.y,z:cell.z-20},{x:cell.x,y:cell.y,z:cell.z-cell.d/2},8,cell.hp,true)
+  camera.position.set(cell.x,cell.y,cell.z-18)
+  const collapsed={damageChunks:[[first,cell.hp,list],[above,chunkById(above).hp]].sort((a,b)=>a[0]-b[0])}
+  const meshes=draw(collapsed)
+  assert.equal(meshes.length,2)
+  assert.ok(meshes[0].geometry.drawRange.count>0)
+  // Edge bore near +X corner still produces finite quads via radial pull.
+  const m=new Masonry(), shape=envelope(cell)
+  const edgeList=cutChannel(cell,undefined,{x:cell.x+cell.w*.42,y:cell.y,z:cell.z-20},{x:cell.x+cell.w*.42,y:cell.y,z:cell.z-cell.d/2},8,cell.hp,true)
+  lining(m,cell,edgeList,shape,false)
+  const verts=m.take()
+  assert.ok(verts.length>0 && verts.every(Number.isFinite))
+  model.dispose()
+})

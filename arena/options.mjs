@@ -21,6 +21,7 @@ export function readOptions(data,name,reduced=false){
     fpsCap:inList(String(data?.fpsCap??'auto'),['auto','60','120']),
     weather:inList(data?.weather,['auto','sun','storm','sunset','night']),
     volume:inRange(data?.volume,0,1,.6),sensitivity:inRange(data?.sensitivity,.2,4,1),
+    autoLock:data?.autoLock!==false,
     reduced:typeof data?.reduced==='boolean'?data.reduced:reduced,
     muted:data?.muted===true,markers:data?.markers!==false,hints:data?.hints!==false,diagnostics:data?.diagnostics===true
   }

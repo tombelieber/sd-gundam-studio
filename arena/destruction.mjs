@@ -309,9 +309,15 @@ function testStructureBox(box,base,a,dx,dy,dz,low,high,rows,pad,best,hit,airspac
         const row=rows[lowerBound(rows,id)]
         if(row?.[0]===id) {
           if(row[2] && (!pad || row[1]>=g.hp) && !g.site.kind) {
+            const chunk=chunkById(id)
+            if(row[1]>=g.hp && sectionLost(chunk,row[2]) && y+1<g.ny) {
+              const aboveId=id+g.stride
+              const aboveRow=rows[lowerBound(rows,aboveId)]
+              if(aboveRow?.[0]===aboveId && aboveRow[1]>=g.hp && !aboveRow[2]) continue
+            }
             const end={x:a.x+dx,y:a.y+dy,z:a.z+dz}
             const exit=Math.min(stop,1-entry(end,-dx,-dy,-dz,cell,bottom,pad,top))
-            t=strikeTime(channels(chunkById(id),row[2]),a,dx,dy,dz,t,exit,pad)
+            t=strikeTime(channels(chunk,row[2]),a,dx,dy,dz,t,exit,pad)
           } else if(row[1]>=g.hp) continue
         }
       }

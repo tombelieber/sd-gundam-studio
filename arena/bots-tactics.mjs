@@ -24,7 +24,7 @@ export function tactics(t, p, stagger) {
 export function underFire(t, p, brain) {
   const plan = brain.tactics
   if (t < plan.nextGuard || t < plan.committed || brain.covered ||
-    !brain.focus || p.boost < 34 || p.hp >= brain.hp) return
+    !brain.focus || p.shieldBroken || (p.shieldHp ?? 1) <= 0 || p.hp >= brain.hp) return
   const c = Math.cos(brain.yaw), s = Math.sin(brain.yaw)
   const side = (brain.focus.x - p.x) * c + (brain.focus.z - p.z) * s
   plan.guard = p.hp < p.maxHp * .3 ? 3 : side < 0 ? 1 : 2
@@ -61,7 +61,7 @@ function charged(t, p, brain, linedUp, distance) {
 export function engage(t, p, brain, shot, linedUp, distance) {
   const plan = brain.tactics
   const support = shot === 3 && p.role !== 0
-  if (support || brain.covered || !brain.focus || p.boost < 8 || p.shieldBroken || p.boostOverheated) plan.guard = 0
+  if (support || brain.covered || !brain.focus || p.shieldBroken || (p.shieldHp ?? 1) <= 0) plan.guard = 0
   if (plan.guard && t >= plan.raiseAt && t < plan.lowerAt && t >= plan.committed && linedUp) {
     plan.windup = null
     const single = plan.guard !== 3

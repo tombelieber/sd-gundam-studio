@@ -3,7 +3,7 @@ import { clashSite } from './clash-site.mjs'
 import { createLagQuery, resolveTargetForHit } from './lag-comp.mjs'
 import { blocked } from './map.mjs'
 import { relayAt } from './relay.mjs'
-import { aimPoint, center, face, impact, lockStateFor, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
+import { aimConvergeDir, aimPoint, center, face, impact, impactAlong, lockStateFor, pickAutoLockTarget, pickTarget, range, sector, trace, traceSniper } from './sim-aim.mjs'
 import {
   SNIPER_CHARGE_DURATION,
   SNIPER_REVEAL_DURATION,
@@ -209,7 +209,11 @@ function twinSalvo(state, p, g, spec, input) {
   const origin = center(p)
   const cp = Math.cos(p.pitch || 0)
   const yaw = p.yaw || 0
-  const dir = {
+  const lockedQ = p.target >= 0 && p.lockState === 'red' && (input?.autoLock || input?.lock) ? state.players[p.target] : null
+  const converged = lockedQ && !lockedQ.vacant && lockedQ.hp > 0 && lockedQ.team !== p.team
+    ? aimConvergeDir(state, p, lockedQ, PROJECTILE_SPEEDS[2] ?? 200)
+    : null
+  const dir = converged ?? {
     x: Math.sin(yaw) * cp,
     y: Math.sin(p.pitch || 0),
     z: -Math.cos(yaw) * cp
@@ -217,7 +221,7 @@ function twinSalvo(state, p, g, spec, input) {
   const rx = Math.cos(yaw) * 0.55
   const rz = Math.sin(yaw) * 0.55
   const perPower = TWIN_SALVO_DAMAGE / 2
-  const at = impact(p, spec.range, state.damageChunks, state.airspace)
+  const at = impactAlong(origin, dir, spec.range, state.damageChunks, state.airspace)
   for (const [hand, sign] of [[1, -1], [2, 1]]) {
     const muzzle = { x: origin.x + rx * sign, y: origin.y, z: origin.z + rz * sign }
     spawnProjectile(state, p, 2, dir, {
@@ -228,9 +232,9 @@ function twinSalvo(state, p, g, spec, input) {
       maxDist: spec.range,
       target: -1,
       tracking: false,
-      aimAssist: !!input?.aimAssist
+      aimAssist: !!input?.aimAssist || Boolean(converged)
     })
-    emit(state, 'shot', p, null, at, { weapon: 2, hand })
+    emit(state, 'shot', p, converged ? lockedQ : null, at, { weapon: 2, hand })
   }
   p.ammo = Math.max(0, p.ammo - TWIN_SALVO_COST)
   if (p.ammo <= 0) {
@@ -254,18 +258,22 @@ function impulse(p, from, to, force, launch = false) {
   v.launch ||= launch
 }
 
-function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null, aimAssist = false) {
+function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null, aimAssist = false, useAutoLock = false) {
   const weapon = p.weapon
   const origin = center(p)
   const reach = scoped ? SNIPER_SCOPED_RANGE : spec.range
 
-  // v1.20: High-speed visible 3D projectiles for Weapons 2, 5 (hip-fire), 7, 8, 9, 10.
+  // v1.20/v1.26: High-speed visible 3D projectiles for Weapons 2, 5 (hip-fire), 7, 8, 9, 10.
   // HARD INVARIANT: Scoped Weapon 5 NEVER enters this branch (stays 0ms instant hitscan)!
   if (!scoped && PROJECTILE_WEAPONS.has(weapon)) {
     const hand = weapon === 2 ? g.hand : weapon >= 9 ? weapon - 8 : 0
     if (weapon === 2) g.hand = 3 - g.hand
+    const lockedQ = p.target >= 0 && p.lockState === 'red' && useAutoLock ? state.players[p.target] : null
+    const converged = lockedQ && !lockedQ.vacant && lockedQ.hp > 0 && lockedQ.team !== p.team
+      ? aimConvergeDir(state, p, lockedQ, PROJECTILE_SPEEDS[weapon] ?? 200)
+      : null
     const cp = Math.cos(p.pitch || 0)
-    const dir = {
+    const dir = converged ?? {
       x: Math.sin(p.yaw || 0) * cp,
       y: Math.sin(p.pitch || 0),
       z: -Math.cos(p.yaw || 0) * cp
@@ -279,10 +287,10 @@ function guns(state, p, g, strikes, spec, impacts, scoped = false, lagCtx = null
       maxDist: reach,
       target: -1,
       tracking: false,
-      aimAssist
+      aimAssist: aimAssist || Boolean(converged)
     })
-    const at = impact(p, reach, state.damageChunks, state.airspace)
-    emit(state, 'shot', p, null, at, hand ? { weapon, hand } : { weapon })
+    const at = impactAlong(origin, dir, reach, state.damageChunks, state.airspace)
+    emit(state, 'shot', p, converged ? lockedQ : null, at, hand ? { weapon, hand } : { weapon })
     if (weapon === 7 || weapon === 8) impulse(p, at, origin, weapon === 7 ? .65 : 1.2)
     return proj
   }
@@ -490,10 +498,18 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
   const scoping = isSniperActive(p, input)
   s.scoping = scoping
   if (scoping) s.lastScopedAt = state.time
-  // Crosshair hover target for Red/Yellow reticle & w6 Swarm tagging ONLY.
-  // v1.20: ZERO hard auto-lock, ZERO softFace camera snap!
+  // SDGO-style assistive forward-cone auto-lock (default ON via input.autoLock, toggleable with L).
+  // Explicit RMB still handles w5 scope / w6 Swarm / non-scope pickTarget; ZERO 360° camera snap.
   const prevTarget = p.target
-  p.target = input.lock && !scoping ? pickTarget(state, p, input) : -1
+  if (scoping || p.stow) {
+    p.target = -1
+  } else if (input.lock) {
+    p.target = pickTarget(state, p, input)
+  } else if (input.autoLock) {
+    p.target = pickAutoLockTarget(state, p, input)
+  } else {
+    p.target = -1
+  }
   if (prevTarget >= 0 && p.target === -1) {
     const prevQ = state.players[prevTarget]
     if (prevQ && (prevQ.evadeUntil ?? 0) > state.time) {
@@ -613,7 +629,7 @@ export function updateWeapon(state, p, input, strikes, impacts = [], dt = 1 / 60
     case 1: saber(state, p, g, strikes, spec, combo, impacts, lagCtx); break
     case 3: skill(state, p); break
     case 6: salvo(state, p, g, spec, lagCtx, false); break
-    default: guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx, !!input.aimAssist)
+    default: guns(state, p, g, strikes, spec, impacts, scopedShot, lagCtx, !!input.aimAssist, Boolean(input.autoLock || input.lock))
   }
 }
 

@@ -208,16 +208,19 @@ test('manual defense respects pilot-relative left, right, rear and vertical aim'
   }
 })
 
-test('low boost breaks guard with partial mitigation and a timed recharge before auto-raising', () => {
+test('zero boost keeps active guard up; only shield HP depletion breaks guard into 20s cooldown', () => {
   const { q, inputs, tick, events } = duel()
   inputs[5] = { guard: 3, fire: true }
-  q.boost = 9
-  tick(6)
-  assert.ok(q.hp < q.maxHp || q.boost >= 0)
-  inputs[0] = {}
-  tick(24)
-  assert.ok(q.boost > 10)
+  q.boost = 0
+  tick(20)
+  assert.equal(q.guard, 3)
+  assert.equal(q.shieldBroken, false)
   assert.ok(events('guard').length >= 1)
+  q.shieldHp = 10
+  tick(10)
+  assert.equal(q.guard, 0)
+  assert.equal(q.shieldBroken, true)
+  assert.ok(q.shieldCooldown > 18)
 })
 
 test('opposing rails meet at the same contact point before their impulses cancel', () => {

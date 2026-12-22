@@ -339,8 +339,9 @@ export function weapons(g, p, zh, opts, t = 0) {
         i < filled ? (available ? white : '#ffab72') : 'rgba(255,255,255,0.18)', null, 0)
     }
   } else {
-    const reading = guarded ? Math.floor(p.boost) + '%' : status(p, id, zh)
-    type(g, reading, -168, -104, 24, id === 4 ? gold : white, 'right', 110, true)
+    const reading = guarded ? Math.round(p.shieldHp ?? 0) + '/' + (p.maxShieldHp ?? 180) : status(p, id, zh)
+    const color = guarded ? (p.shieldBroken ? '#ff988c' : '#8ef2ff') : (id === 4 ? gold : white)
+    type(g, reading, -168, -104, 24, color, 'right', 110, true)
   }
 
   // Dedicated [G] Role Skill card + [F] Shield Toggle card stacked cleanly above-right
@@ -390,7 +391,7 @@ export function compact(g, p, zh, flight, opts, stack = false) {
     hairBar(g, -82, 26, 68, 5, p.boost / 100, p.boost < 20 ? gold : blue, 'rgba(255,255,255,0.16)', p.boost < 20)
   }
   if (stack) g.translate(-136, 46)
-  const label = p.guard === 3 ? Math.floor(p.boost) + '%' : status(p, id, code)
+  const label = p.guard === 3 ? String(Math.round(p.shieldHp ?? 0)) : status(p, id, code)
   type(g, name, 0, 13, 14, white, 'left', 90)
   type(g, label, 131, 13, 14, available ? blue : gold, 'right', 38)
   type(g, tr('FULL BURST', '全彈發射'), -2, 29, 11.5, gold, 'left', 54)

@@ -186,11 +186,10 @@ function predictor(tick) {
       count--
     }
     const {x, y, z, vx, vy, vz, dashing} = local
-    const aiming = p.target >= 0 && input.lock
     return {
       ...p, x, y, z, vx, vy, vz, dashing,
-      yaw: aiming ? p.yaw : input.yaw ?? p.yaw,
-      pitch: aiming ? p.pitch : input.pitch ?? p.pitch
+      yaw: input.yaw ?? p.yaw,
+      pitch: input.pitch ?? p.pitch
     }
   }
 }

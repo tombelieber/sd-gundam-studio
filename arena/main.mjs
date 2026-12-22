@@ -454,6 +454,13 @@ const controls=input(view,{
     const label=mask?t(['Left beam shield ON','Right beam shield ON','Dual beam shields ON'],['左光束盾 開啟','右光束盾 開啟','雙光束盾 開啟'])[mask-1]:t('Beam shields OFF','光束盾 關閉')
     toast(label)
   },
+  onAutoLock(on){
+    opts.autoLock=!!on
+    settings.save()
+    toast(on
+      ? t('Auto-lock assist ON · Press L to toggle','輔助自動鎖定 開啟 · 按 L 切換')
+      : t('Auto-lock assist OFF · Manual aim','輔助自動鎖定 關閉 · 純手動瞄準'))
+  },
   onDragoon(mode){
     toast(mode
       ? t('DRAGOON: SWARM 8× (Orbit)','龍騎兵：包圍攻擊 8×')
@@ -536,6 +543,7 @@ function configure(key){
   if(!key||key==='fpsCap')game?.setMaxTargetHz?.(fpsCapHz())
   if(!key||key==='volume')sound.setVolume(opts.muted?0:opts.volume)
   controls.sensitivity=opts.sensitivity
+  controls.autoLock=opts.autoLock!==false
   preview.players[0].role=opts.role
 }
 function transmit(cur,input,eventAt){
@@ -1493,7 +1501,34 @@ function battle(dt,rawFrameMs=dt*1000){
     cancelLocalEmote(cur,false)
     camInput={...lastLook(me,loss,opts.reduced,pan),weapon:me.weapon}
   }
-  // v1.20: Zero hard auto-lock / camera snap on PC mouse!
+  // SDGO-style gentle mouse-overridable soft camera follow when Red-Locked.
+  if(controls.autoLock&&!cur.paused&&!cur.showcase?.active&&me.hp>0&&(!state.flight||state.pvp)&&
+      me.target>=0&&me.lockState==='red'&&!(game.scope?.open>0.15)&&!me.stow){
+    const q=state.players[me.target]
+    if(q&&!q.vacant&&!q.distant&&q.team!==me.team&&q.hp>0&&!q.invuln&&(q.evadeUntil??0)<=state.time){
+      const dx=q.x-me.x,dy=(q.y+1.6)-(me.y+1.6),dz=q.z-me.z
+      const wantYaw=Math.atan2(dx,-dz)
+      const wantPitch=Math.atan2(dy,Math.hypot(dx,dz))
+      const errYaw=Math.atan2(Math.sin(wantYaw-input.yaw),Math.cos(wantYaw-input.yaw))
+      const errPitch=wantPitch-input.pitch
+      const errMag=Math.hypot(errYaw,errPitch)
+      if(errMag>0.012&&errMag<0.45){
+        const look=controls.lastUserLook
+        let userScale=1
+        if(look&&nowMs-look.at<180){
+          if(Math.hypot(look.dx,look.dy)>6||look.dx*errYaw<-0.5)userScale=0
+          else userScale=0.35
+        }
+        if(userScale>0&&controls.nudge){
+          const maxStep=1.35*dt
+          const k=Math.min(1,3.2*dt)*userScale
+          const stepY=Math.max(-maxStep,Math.min(maxStep,errYaw*k))
+          const stepP=Math.max(-maxStep*0.75,Math.min(maxStep*0.75,errPitch*k))
+          controls.nudge(stepY,stepP)
+        }
+      }
+    }
+  }
   // Compute gentle close-proximity turn slowdown for mobile touch aim assist only.
   if(me.hp>0&&!state.flight&&controls.setTouchSlowdown){
     let slowdown=1
@@ -1580,6 +1615,7 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.weapon=controls.weapon
   diagnostics.cover=controls.cover
   diagnostics.passiveShield=controls.passiveShield
+  diagnostics.autoLock=controls.autoLock
   diagnostics.dragoonMode=controls.dragoonMode
   diagnostics.mobilityMode=controls.mobilityMode
   diagnostics.cockpit=game.cockpit

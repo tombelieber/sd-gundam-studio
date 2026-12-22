@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-destruction-fix-autolock-shield': Object.freeze([
+    {
+      id: 'v128-destruction-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v128-destruction-before.webp'),
+      after: M('v128-destruction-after.webp'),
+      title: {
+        en: 'Building Destruction: See-Through Paper Wall → Solid Double-Sided Concrete Interior',
+        'zh-HK': '建築破壞對比：舊版透光紙片破圖 → 新版雙面立體混凝土內牆與貫通隧道壁',
+        'zh-TW': '建築破壞對比：舊版透光紙片破圖 → 新版雙面立體混凝土內牆與貫通隧道壁',
+        'zh-CN': '建筑破坏对比：旧版透光纸片破图 → 新版双面立体混凝土内墙与贯通隧道壁',
+        ja: '建物破壊比較：裏抜けの薄い壁 → 両面コンクリート内壁と貫通トンネル断面',
+        ko: '건물 파괴 비교: 투명하게 뚫리던 벽 → 양면 콘크리트 내벽 및 관통 터널 단면',
+        th: 'เทียบตึกถูกทำลาย: แบบเดิมเห็นทะลุบางเฉียบ → แบบใหม่ผนังคอนกรีตสองด้านและอุโมงค์เจาะปิดสนิท'
+      },
+      caption: {
+        en: 'Left: breached tower walls culled out interior backfaces and looked hollow against the sky. Right: double-sided concrete interiors, full-depth slab-banded tunnel walls, and proper rubble ruins fill every blast opening.',
+        'zh-HK': '左圖：大樓轟穿後背面消失，望穿到後面嘅天空同其他大廈。右圖：補齊雙面混凝土內牆、全深度樓層分帶隧道壁同完整瓦礫廢墟，徹底告別紙片牆破圖。',
+        'zh-TW': '左圖：大樓轟穿後背面消失，看穿到後方的天空與其他大樓。右圖：補齊雙面混凝土內牆、全深度樓層分帶隧道壁與完整瓦礫廢墟，徹底告別紙片牆破圖。',
+        'zh-CN': '左图：大楼轰穿后背面消失，看穿到后方的天空与其他大楼。右图：补齐双面混凝土内墙、全深度楼层分带隧道壁与完整瓦砾废墟，彻底告别纸片墙破图。',
+        ja: '左：背面が抜けて空や奥のビルが透けていました。右：両面コンクリート内壁・奥まで続く階層付きトンネル壁・崩落階下の瓦礫がしっかり描画されます。',
+        ko: '좌: 반대편 벽이 사라져 하늘과 뒤쪽 건물이 그대로 보였습니다. 우: 양면 콘크리트 내벽과 깊은 층간 터널 벽, 붕괴 잔해가 모든 파공을 채웁니다.',
+        th: 'ซ้าย: ด้านหลังตึกหายไปจนเห็นท้องฟ้าและตึกข้างหลัง ขวา: เติมผนังคอนกรีตสองด้าน ผนังอุโมงค์เจาะแบบมีชั้นอาคารเต็มความลึก และกองซากคอนกรีตสมบูรณ์'
+      }
+    },
+    {
+      id: 'v128-autolock-shield',
+      kind: 'single',
+      src: M('v128-autolock-shield-after.webp'),
+      tag: {
+        en: 'AUTO-LOCK · GUARD',
+        'zh-HK': '輔助鎖定・無限舉盾',
+        'zh-TW': '輔助鎖定・無限舉盾',
+        'zh-CN': '辅助锁定・无限举盾',
+        ja: '補助ロック・無制限盾',
+        ko: '보조 록온 · 무제한 가드',
+        th: 'ล็อกเป้าช่วย · โล่ไม่จำกัด'
+      },
+      title: {
+        en: 'Forward-Cone Auto-Lock (L) & Unlimited Active Guard (E) With Live Shield HP',
+        'zh-HK': '前方錐形輔助自動鎖定（L）與無限時長舉盾（E）顯示即時盾血',
+        'zh-TW': '前方錐形輔助自動鎖定（L）與無限時長舉盾（E）顯示即時盾量',
+        'zh-CN': '前方锥形辅助自动锁定（L）与无限时长举盾（E）显示实时盾量',
+        ja: '前方コーン補助オートロック(L)とシールド残量表示つきの無制限ガード(E)',
+        ko: '전방 원뿔 보조 자동 록온(L) 및 실드 수치를 표시하는 무제한 가드(E)',
+        th: 'ล็อกเป้าช่วยด้านหน้า (L) และยกโล่ไม่จำกัดเวลา (E) พร้อมพลังโล่สด'
+      },
+      caption: {
+        en: 'Red-Lock brackets appear automatically inside your forward cone with straight-line shot convergence, while holding E keeps your shield raised indefinitely and shows live Shield HP.',
+        'zh-HK': '敵機進入前方錐形視野即自動亮起紅鎖並提供筆直輔助彈道，長按 E 無限舉盾兼即時顯示盾血量，破盾後需等 20 秒重新回充。',
+        'zh-TW': '敵機進入前方錐形視野即自動亮起紅鎖並提供筆直輔助彈道，長按 E 無限舉盾並即時顯示盾量，破盾後需等 20 秒重新回充。',
+        'zh-CN': '敌机进入前方锥形视野即自动亮起红锁并提供笔直辅助弹道，长按 E 无限举盾并实时显示盾量，破盾后需等 20 秒重新回充。',
+        ja: '前方の敵を自動で赤ロックして直線弾道を補正し、E長押し中は時間制限なしでシールド残量を表示。破盾時は20秒待機後に25%から再充電します。',
+        ko: '전방의 적을 자동으로 레드 록해 직선 탄도를 보정하며, E 유지 중 시간 제한 없이 실드 수치를 표시합니다. 파괴 시 20초 후 25%부터 재충전됩니다.',
+        th: 'ศัตรูด้านหน้าจะขึ้นกรอบล็อกแดงอัตโนมัติพร้อมปรับวิถียิงตรง กด E ค้างยกโล่ได้ตลอดพร้อมแสดงค่าพลังโล่ และรอ 20 วินาทีหากโล่แตก'
+      }
+    }
+  ]),
   '2026-12-22-zero-diamond-aaa-gundam-silhouettes': Object.freeze([
     {
       id: 'v127-gundam-lod-compare',

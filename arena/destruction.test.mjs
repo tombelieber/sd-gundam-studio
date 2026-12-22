@@ -192,3 +192,19 @@ test('a full ledger never publishes partial unsupported floors', () => {
   assert.deepEqual(applyDamage(s,1,1000),[1])
   assert.equal(s.damageChunks.length,MAX_DAMAGE_CHUNKS)
 })
+
+test('collapsed sectionLost bay clears corner collision only when the storey above is AABB-erased', async () => {
+  const { cutChannel } = await import('./impact-channel.mjs')
+  const { sectionLost } = await import('./impact-support.mjs')
+  const id = 55, c = chunkById(id), above = chunkNeighbor(id, 4)
+  const list = cutChannel(c, undefined, { x: c.x, y: c.y, z: c.z - 20 }, { x: c.x, y: c.y, z: c.z - c.d / 2 }, 8, c.hp, true)
+  assert.equal(sectionLost(c, list), true)
+  const cornerA = v(c.x + c.w * 0.48, c.y, c.z - c.d / 2 - 2)
+  const cornerB = v(c.x + c.w * 0.48, c.y, c.z + c.d * 0.45)
+  // Upper storey intact -> corner outside bore still blocks ray.
+  assert.ok(firstStructure(cornerA, cornerB, [[id, c.hp, list]])?.id === id)
+  // Upper storey AABB-erased -> collapsed lower sectionLost bay clears corner completely.
+  const rows = [[id, c.hp, list], [above, chunkById(above).hp]].sort((a, b) => a[0] - b[0])
+  assert.equal(firstStructure(cornerA, cornerB, rows), null)
+  assert.ok(floorAt(c.x + c.w * 0.48, c.z, 0, rows, c.y) < c.y)
+})

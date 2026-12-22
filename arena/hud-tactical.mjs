@@ -4,6 +4,7 @@ import {buildMiniRoster} from './room-roster.mjs'
 import {pingColor} from './country-flag.mjs'
 import {translate} from './locale-translate.mjs'
 import {normalizeLocale} from './locale.mjs'
+import {SHIELD_BREAK_COOLDOWN} from './sim-defense.mjs'
 
 const resolveHudLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
@@ -601,7 +602,7 @@ export function drawShieldStatusPill(g, x, y, width, me, opts, zh = false, now =
   g.fillStyle = 'rgba(255,255,255,0.14)'
   g.fill()
   if (res.shieldBroken) {
-    const cdFrac = clamp(1 - res.shieldCooldownRem / 12, 0, 1)
+    const cdFrac = clamp(1 - res.shieldCooldownRem / SHIELD_BREAK_COOLDOWN, 0, 1)
     if (cdFrac > 0.02) {
       traceRoundRect(g, barX, barY, barW * cdFrac, 5, 2.5)
       g.fillStyle = reduced ? 'rgba(255,112,96,0.65)' : `rgba(255,112,96,${(0.45 + 0.35 * Math.abs(Math.sin(now * 5))).toFixed(2)})`

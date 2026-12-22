@@ -1,4 +1,4 @@
-import { Frustum, Group, Matrix4, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
+import { DoubleSide, Frustum, Group, Matrix4, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4 } from 'three'
 import { reflectionAtlas } from './skyline-reflections.mjs'
 import { tenantAtlas } from './skyline-panes.mjs'
 import { roomAtlas } from './skyline-rooms.mjs'
@@ -29,7 +29,7 @@ export function skyline(scene) {
     climate: { value: new Vector4(0,0,0,0) },
     sky: { value: null }, useSky: { value: false }
   }
-  const material = new ShaderMaterial({ vertexShader, fragmentShader, uniforms, fog:true })
+  const material = new ShaderMaterial({ vertexShader, fragmentShader, uniforms, fog:true, side:DoubleSide })
   scene.userData.breachField?.patch(material,'vPoint','vFinish.x>5.5')
   const shadows = streetShadows(group)
   const plant = []

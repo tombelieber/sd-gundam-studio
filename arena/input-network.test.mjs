@@ -91,10 +91,10 @@ test('guard then fire before a tick performs one counter on that tick with the c
     step(state, [first], tick)
     const attacks = state.events.filter(e => e.id === 0 && e.type === 'shot')
     assert.deepEqual(attacks.map(e => e.weapon), side === 3 ? [] : [8 + side])
-    assert.equal(buttons(r.step(66)), 0)
+    assert.equal(buttons(r.step(66)), 32768)
     const local = r.frame(.01)
     assert(local.guard === side && local.fire)
-    assert.equal(buttons(r.step(99)), 0)
+    assert.equal(buttons(r.step(99)), 32768)
   }
 })
 
@@ -118,7 +118,7 @@ test('live movement freshens pad axes without rotating the camera or splitting a
   r.frame(.01, pad)
   assert(!r.packets.at(-1).ping)
   r.frame(.01, null)
-  assert.equal(buttons(r.packets.at(-1)), 0)
+  assert.equal(buttons(r.packets.at(-1)), 32768)
 })
 
 test('source release, system modifiers, wheel, and touch overdrive keep one coherent held state', () => {
@@ -135,7 +135,7 @@ test('source release, system modifiers, wheel, and touch overdrive keep one cohe
   r.state.releaseKeys()
   r.state.key('KeyE', true, 45, true)
   assert.equal(r.packets.length, before + 1)
-  assert.equal(buttons(r.packets.at(-1)), 1)
+  assert.equal(buttons(r.packets.at(-1)), 32769)
   r.state.cycleWeapon(1)
   assert.equal(r.packets.at(-1).weapon, 2)
   assert.equal(r.packets.at(-1).mobilityMode, 1)
