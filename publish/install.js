@@ -1,3 +1,4 @@
+export {studioRoster} from './roster.mjs'
 import {bindGuide} from '../arena/install-sheet.mjs'
 import {SUPPORTED_LOCALES,LOCALE_META,normalizeLocale,detectLocaleWithSource} from '../arena/locale.mjs'
 import {translate} from '../arena/locale-translate.mjs'
@@ -44,8 +45,10 @@ export function theme(){
  document.querySelector('meta[name=theme-color]').content=light?'#edf3fa':'#07101d'
  localStorage.platePaper=light?'1':'0'
  localStorage.atelierColor=light?'paper':'space'
- const button=document.querySelector('iframe').contentDocument?.getElementById('theme')
- if(button?.onclick&&button.getAttribute('aria-pressed')!==String(light))button.click()
+ const doc=document.querySelector('iframe').contentDocument
+ if(doc)doc.documentElement.dataset.mode=light?'light':'dark'
+ const button=doc?.getElementById('theme')
+ if(!doc?.getElementById('pilotToggle')&&button?.onclick&&button.getAttribute('aria-pressed')!==String(light))button.click()
 }
 for(const item of modes)item.onclick=()=>{localStorage.studioTheme=item.dataset.themeMode;theme()}
 document.querySelector('iframe').addEventListener('load',theme)

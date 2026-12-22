@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-22-four-gundams-studio-4k-reels': Object.freeze([
+    {
+      id: 'v131-four-units-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v131-four-units-before.webp'),
+      after: M('v131-four-units-after.webp'),
+      title: {
+        en: 'Before: Strike Freedom Only → After: 4-Unit Picker, Destiny 3D & Cmd+K Quick Jump',
+        'zh-HK': '對比：舊版只有突擊自由 → 新版四機切換、命運 3D 與 ⌘K 快速跳轉',
+        'zh-TW': '對比：舊版僅有攻擊自由 → 新版四機切換、命運 3D 與 ⌘K 快速跳轉',
+        'zh-CN': '对比：旧版仅有强袭自由 → 新版四机切换、命运 3D 与 ⌘K 快速跳转',
+        ja: '比較：従来ストライクフリーダム単機 → 4機切替・デスティニー3D＆⌘K対応',
+        ko: '비교: 기존 스트라이크 프리덤 단일 → 4기 전환·데스티니 3D & ⌘K 빠른 이동',
+        th: 'เทียบ: เดิมมีแค่ Strike Freedom → ใหม่เลือกครบ 4 หุ่น Destiny 3D และเมนูลัด ⌘K'
+      },
+      caption: {
+        en: 'A single unit picker in the Studio header now switches between Strike Freedom, Destiny, Infinite Justice, and Legend—paired with a bilingual Cmd+K Quick Jump palette and single-row mobile controls.',
+        'zh-HK': '頂部導覽列新增機體切換器與 ⌘K 快速跳轉掣，隨時喺突擊自由、命運、無限正義與傳說之間無縫切換，手機窄螢幕一樣齊整。',
+        'zh-TW': '頂部導覽列新增機體切換器與 ⌘K 快速跳轉按鈕，隨時在攻擊自由、命運、無限正義與傳說之間無縫切換，窄螢幕依然整齊。',
+        'zh-CN': '顶部导航栏新增机体切换器与 ⌘K 快速跳转按钮，随时在强袭自由、命运、无限正义与传说之间无缝切换，窄屏幕依然整齐。',
+        ja: 'ヘッダーの機体切替と⌘Kボタンから4機を即座に切り替え可能。スマホの狭い画面でも整った操作バーを維持します。',
+        ko: '상단 바에 기체 전환기와 ⌘K 빠른 이동 버튼을 추가해 4기를 즉시 오갈 수 있으며 좁은 모바일 화면에서도 깔끔하게 정렬됩니다.',
+        th: 'เพิ่มตัวเลือกหุ่นและปุ่ม ⌘K บนแถบด้านบนเพื่อสลับครบ 4 หุ่นได้ทันที พร้อมจัดเลย์เอาต์บนมือถือให้เรียบร้อย'
+      }
+    },
+    {
+      id: 'v131-trio-showcase',
+      kind: 'single',
+      src: M('v131-trio-showcase.webp'),
+      tag: {
+        en: '4 GUNDAMS · 4K REELS',
+        'zh-HK': '四機齊集・4K 影片',
+        'zh-TW': '四機齊集・4K 影片',
+        'zh-CN': '四机齐集・4K 影片',
+        ja: '4機勢ぞろい・4K映像',
+        ko: '4기 집결 · 4K 영상',
+        th: 'ครบ 4 หุ่น · วิดีโอ 4K'
+      },
+      title: {
+        en: 'Destiny, Infinite Justice & Legend 3D Studios Plus 4-Unit 4K 60fps Reel Switcher',
+        'zh-HK': '命運、無限正義、傳說 3D 檢視與全新 4K 60fps 四機影片切換列',
+        'zh-TW': '命運、無限正義、傳說 3D 檢視與全新 4K 60fps 四機影片切換列',
+        'zh-CN': '命运、无限正义、传说 3D 检视与全新 4K 60fps 四机影片切换栏',
+        ja: 'デスティニー・インフィニットジャスティス・レジェンド3D＆4機切替4K映像',
+        ko: '데스티니·인피니트 저스티스·레전드 3D 및 4기 전환 4K 60fps 영상 바',
+        th: 'สตูดิโอ 3D Destiny, Infinite Justice, Legend และแถบสลับวิดีโอ 4K 60fps'
+      },
+      caption: {
+        en: 'Each new suit ships with its own 3D viewer, A–O plate breakdowns, pack/wing modes, and a dedicated 16-second 4K 60fps reel connected by the top switcher bar and smooth range streaming.',
+        'zh-HK': '三部新機各自配有完整 3D 模型、A–O 拆件圖鑑、型態動作與 16 秒 4K 60fps 影片，影片頂部加入四機切換列同流暢分段載入。',
+        'zh-TW': '三架新機各自配有完整 3D 模型、A–O 零件圖鑑、型態動作與 16 秒 4K 60fps 影片，影片頂部加入四機切換列與流暢分段載入。',
+        'zh-CN': '三台新机各自配有完整 3D 模型、A–O 零件图鉴、形态动作与 16 秒 4K 60fps 影片，影片顶部加入四机切换栏与流畅分段加载。',
+        ja: '新3機はそれぞれ3Dモデル・A〜Oパーツ・装備モード・16秒4K 60fps映像を搭載し、上部の4機切替バーからすぐに見比べられます。',
+        ko: '신규 3기는 각각 3D 모델·A–O 파츠·모드 액션·16초 4K 60fps 영상을 제공하며 상단 4기 전환 바로 손쉽게 오갈 수 있습니다.',
+        th: 'หุ่นใหม่ทั้ง 3 มาพร้อมโมเดล 3D ชิ้นส่วน A–O แอ็กชัน และวิดีโอ 4K 60fps 16 วินาที เชื่อมด้วยแถบสลับด้านบนที่สตรีมได้ลื่นไหล'
+      }
+    }
+  ]),
   '2026-12-22-rmb-soft-auto-aim-controls': Object.freeze([
     {
       id: 'v130-rmb-soft-aim',

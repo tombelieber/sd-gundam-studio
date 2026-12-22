@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SD Gundam Studio</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{--fg:#f4f9ff;--dim:#b4c5de;--accent:#76e2ff;--base:#091327;--glass:linear-gradient(126deg,#223557c7,#0a182ecd);--line:#c2dfff3d;--shine:#fff3;--shadow:0 6px 30px #04112644;--edge:clamp(14px,3.5vmin,38px);--floor:max(var(--edge),env(safe-area-inset-bottom));--rail:936px;color-scheme:dark;background:var(--base);color:var(--fg);font:14px/1.38 -apple-system,BlinkMacSystemFont,"PingFang HK",system-ui,sans-serif}
+[data-paper=yes]{--fg:#0a1b35;--dim:#3c536e;--accent:#005fbe;--base:#f4f8ff;--glass:linear-gradient(115deg,#ffffffeb,#e4edf9c9);--line:#8daaC354;--shine:#fffe;--shadow:0 7px 33px #26456b20;color-scheme:light}
+body{margin:0;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100dvh;touch-action:none;cursor:grab;outline:none}
+canvas:active{cursor:grabbing}
+[hidden],.clean .ui,body[aria-busy=true] .ui{display:none!important}
+header,#tools,#dock,#restore,#panel,#boot{position:fixed;z-index:2}
+header{top:var(--edge);left:max(var(--edge),env(safe-area-inset-left));pointer-events:none}
+header small{font:800 11px ui-monospace,monospace;letter-spacing:.15em;color:var(--accent);display:flex;gap:8px;align-items:center}
+header small svg{width:29px;fill:#ff4258;stroke:none}
+h1{font:italic 900 clamp(22px,2.62vw,44px)/1.05 "Avenir Next Condensed","Arial Narrow",system-ui,sans-serif;letter-spacing:-.015em;margin:6px 0 14px;text-transform:uppercase;text-shadow:0 2px 12px color-mix(in srgb,var(--base) 78%,transparent)}
+button,select{appearance:none;border:0;border-radius:13px;background:transparent;color:inherit;font:650 13px/1.2 system-ui;min-height:44px;min-width:44px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;touch-action:manipulation}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0;display:block}
+.glass,select{border:1px solid var(--line);border-radius:21px;background:var(--glass);box-shadow:var(--shadow),inset 0 1px 1px var(--shine);backdrop-filter:blur(25px) saturate(1.45);-webkit-backdrop-filter:blur(25px) saturate(1.45)}
+button:is([aria-pressed=true],[aria-expanded=true]){color:var(--accent);background-color:color-mix(in srgb,var(--accent) 12%,transparent)}
+button:not(:disabled):active{transform:scale(.957)}
+@media(hover:hover){button:not(:disabled):hover{background-color:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent)}}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#pilotToggle{pointer-events:auto;padding-inline:15px;gap:8px;border-radius:30px;color:var(--accent);font-size:14px}
+kbd{font:750 11px/18px ui-monospace,monospace;border-radius:6px;padding:0 5px;border:1px solid var(--line);background:color-mix(in srgb,var(--base) 48%,transparent)}
+#tools,#restore{top:var(--edge);right:max(var(--edge),env(safe-area-inset-right))}
+#tools,#dock{display:flex;align-items:center;padding:3px;gap:1px}
+#dock{margin-inline:auto;width:min(var(--rail),calc(100% - 2 * var(--edge)));inset-inline:0;bottom:var(--floor);padding:8px 11px;gap:3px;border-radius:23px}
+#play{background:var(--accent);color:var(--base);border-radius:50%;width:44px;height:44px;flex:none;margin-inline:6px}
+#play svg{fill:currentColor;stroke-width:1}
+#play:hover{filter:brightness(1.13)}
+#menu{min-width:0;width:25%;justify-content:start;text-align:left;gap:10px;padding:1px 7px 1px 1px}
+#thumb{width:56px;height:48px;border-radius:11px;flex:none;object-fit:cover;background:#07142a}
+#menu span{display:grid;gap:4px;min-width:0;flex:1}
+#menu i svg{width:16px}
+#menu b,#seq{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#menu b{font-size:14px}
+#seq,time{color:var(--accent);font:700 11px ui-monospace,monospace;letter-spacing:.06em}
+#scrub{flex:1;min-width:0;position:relative;height:47px;display:flex;flex-direction:column}
+time{display:flex;justify-content:space-between;pointer-events:none;font-size:11px;line-height:14px;letter-spacing:.02em;color:var(--dim);position:absolute;inset:auto 4px 2px}
+input[type=range]{width:100%;min-width:0;cursor:pointer;margin:0;accent-color:var(--accent)}
+#meter{--progress:0%;appearance:none;background:transparent;height:44px;padding-bottom:13px;touch-action:pan-y}
+#meter::-webkit-slider-runnable-track{border-radius:8px;height:5px;background:linear-gradient(to right,var(--accent) var(--progress),color-mix(in srgb,var(--dim) 20%,transparent) var(--progress))}
+#meter::-webkit-slider-thumb{appearance:none;width:14px;height:14px;background:var(--accent);border-radius:14px;box-shadow:0 1px 4px #14234347;margin-top:-4.5px}
+#meter::-moz-range-track{height:5px;border-radius:8px;background:var(--line)}
+#meter::-moz-range-progress{background:var(--accent);height:5px}
+#meter::-moz-range-thumb{border-radius:50%;background:var(--accent);border:0}
+#loop{margin-right:7px}
+#camera,#joints,#states{flex-direction:column;gap:6px;padding-inline:7px;min-width:50px;font-size:11px}
+#divider{width:1px;height:34px;margin-right:7px;background:var(--line)}
+#panel{bottom:calc(79px + var(--floor));width:min(380px,100% - 28px);right:max(var(--edge),50% - var(--rail)/2);max-height:calc(100dvh - 196px);overflow:hidden;display:flex;flex-direction:column;border-radius:24px}
+#panel[data-tab=menu]{left:max(var(--edge),50% - var(--rail)/2);right:auto}
+#panel h2{margin:5px 6px 4px 17px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:17px}
+#panel h3{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.09em;margin:15px 6px 6px}
+#panel h3:first-child{margin-top:2px}
+#panelBody{overflow:auto;overscroll-behavior:contain;padding:3px 12px 15px;min-height:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.grid button{background-color:color-mix(in srgb,var(--dim) 10%,transparent);text-align:left;justify-content:start;min-height:46px;min-width:0;overflow-wrap:anywhere}
+.grid button[aria-pressed=true]{background-color:color-mix(in srgb,var(--accent) 16%,transparent)}
+.grid button svg{color:var(--accent);flex:none}
+.cards{gap:9px}
+.cards button{flex-direction:column;align-items:stretch;gap:7px;overflow:hidden;padding:0 0 9px;border:1px solid transparent}
+.cards button[aria-pressed=true]{border-color:var(--accent)}
+.cards img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#081730}
+.cards b{font:inherit;margin:0 9px;line-height:1.28;flex:1}
+.cards small{color:var(--dim);font:650 11px ui-monospace,monospace;display:flex;justify-content:space-between;margin-inline:9px}
+#controls{inset:0;position:fixed;pointer-events:none}
+#boot{inset:0;display:grid;place-content:center;text-align:center;gap:13px;background:var(--base)}
+#boot:before{content:'';display:block;margin:auto;width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#restore{opacity:.55;border-radius:50%}
+#restore:hover,#restore:focus-visible{opacity:1}
+@media(min-width:1150px){#panel{right:var(--edge)}#panel[data-tab=menu]{left:var(--edge)}}
+@media(max-width:950px){#dock{padding:6px;gap:0}#dock button{padding-inline:6px}#menu{width:26%;gap:6px}#menu b{font-size:13px}#divider,#menu i{display:none}#thumb{width:46px;height:44px}#loop{margin:0}}
+@media(max-width:799px){#dock :is(#camera,#states,#joints){min-width:44px}#dock :is(#camera,#states,#joints) span{display:none}#menu{width:28%}#thumb{width:42px;height:42px}#play{margin-inline:3px}}
+@media(max-width:690px){
+ header{top:15px}header small{font-size:9px;gap:5px}header small svg{width:22px}
+ h1{font-size:clamp(16px,4.65vw,24px);margin:4px 0 8px}
+ #tools{padding:2px;gap:0;top:10px}#tools button{padding-inline:5px}#tools svg{width:17px}
+ #pilotToggle{font-size:12px;padding-inline:11px}kbd{display:none}
+ #dock{display:grid;padding:4px 6px}
+ #dock #menu{width:100%;padding:1px;gap:7px}#menu b{font-size:12px}#play{margin:0}
+ #seq{font-size:10px}#thumb{width:39px;height:38px}
+ #scrub{grid-area:2/2/3/4;display:block;height:44px}
+ #meter{padding-bottom:10px}time{font-size:10px;bottom:0}
+ #dock{grid-template-columns:44px minmax(0,1fr) repeat(4,44px)}
+ #menu{grid-area:1/1/2/3}#play{grid-area:1/3/2/4}#camera{grid-area:1/4/2/5}#joints{grid-area:1/5/2/6}#states{grid-area:1/6/2/7}
+ #stepBack{grid-area:2/1/3/2}#step{grid-area:2/4/3/5}#speed{grid-area:2/5/3/6}#loop{grid-area:2/6/3/7}
+}
+@media(max-width:767px),(max-height:510px) and (orientation:landscape){
+ html[data-panel] #dock{display:none}
+ #panel,#panel[data-tab=menu]{inset: auto 12px max(8px,env(safe-area-inset-bottom));width:auto;max-height:52dvh}
+}
+@media(max-height:510px) and (orientation:landscape){
+ header{top:10px}header h1{font-size:17px;margin:3px 0}header small{font-size:9px}
+ #dock{padding:4px 8px;bottom:max(6px,env(safe-area-inset-bottom))}#tools{top:7px}
+ #pilotToggle{min-height:40px}#pilotToggle kbd{display:none}
+ #panel,#panel[data-tab=menu]{inset:8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) auto;width:min(370px,49%);max-height:none}
+ html[data-panel] #tools{display:none}
+}
+@media(max-width:370px){#thumb{display:none}#tools{right:7px}#name{max-width:118px;font-size:15px}#pilotToggle{margin-top:0}#tools button{padding-inline:4px}}
+@media(max-width:355px){#show{position:absolute;top:55px;right:0;background:var(--glass);box-shadow:var(--shadow);border:1px solid var(--line);border-radius:50%}}
+@media(min-height:511px) and (min-width:768px){html[data-panel=menu] #pilotToggle{visibility:hidden}#panel[data-tab=menu]{max-height:calc(100dvh - 225px)}}
+@media(max-width:690px){header{max-width:calc(100% - 2 * var(--edge) - 187px)}}
+@media(max-height:510px) and (orientation:landscape){html[data-panel] #brand{max-width:39%}}
+@media(max-width:355px){header{max-width:126px}}
+@media(max-width:600px) and (max-height:365px){#brand{display:flex;align-items:center;gap:6px}#brand :is(small,h1){display:none}}
+#panelBody :is(button,select,input):focus-visible{outline-offset:-2px}
+#boot{z-index:6}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head><body aria-busy="true">
+<canvas id="stage" tabindex="0"></canvas>
+<header class="ui" id="brand"><small><svg viewBox="0 0 34 16" aria-hidden="true"><path d="M0 0h24l-4 5H4Zm5 7h13l-4 5H9ZM26 0h8L21 16h-8Z"/></svg><span id="code"></span></small>
+<h1 id="name"></h1><button class="glass" id="pilotToggle"></button></header>
+<div class="glass ui" id="tools"><button id="sound"></button><button id="clay" data-icon="cube"></button><button id="theme" data-icon="half"></button><button id="show" data-icon="frame"></button></div>
+<section class="glass ui" id="panel" aria-labelledby="panelTitle" hidden>
+<h2><span id="panelTitle"></span><button id="dismiss" data-icon="exit"></button></h2>
+<div id="panelBody"></div></section>
+<footer class="glass ui" id="dock">
+<button id="menu" aria-controls="panel"><img id="thumb" alt=""><span><small id="seq"></small><b id="cue"></b></span><i data-icon="more"></i></button>
+<button id="play"></button><button id="stepBack" data-icon="previous"></button>
+<div id="scrub"><input id="meter" type="range" min="0" step="1"><time><span id="now"></span><span id="length"></span></time></div>
+<button id="step" data-icon="next"></button><button id="speed">1×</button><button id="loop" data-icon="loop"></button>
+<i id="divider" aria-hidden="true"></i>
+<button id="camera" data-icon="lens" aria-controls="panel"><span></span></button>
+<button id="joints" data-icon="rig" aria-controls="panel"><span></span></button>
+<button id="states" data-icon="spark" aria-controls="panel"><span></span></button></footer>
+<div id="controls" class="ui" hidden></div><button id="restore" class="glass" data-icon="restore" hidden></button>
+<output id="boot" aria-live="polite">SD GUNDAM STUDIO</output>
+<script type="module" src="trio.js"></script></body></html>

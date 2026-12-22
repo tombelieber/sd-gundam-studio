@@ -2,12 +2,24 @@
 <html lang="en-US">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#050913">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/reel/player.css">
+<link rel="stylesheet" href="/studio-ux.css">
+<script>
+{
+ let mode='auto'
+ try{mode=localStorage.studioTheme||'auto'}catch{}
+ const light=mode==='light'||mode==='auto'&&matchMedia('(prefers-color-scheme: light)').matches
+ document.documentElement.dataset.mode=document.documentElement.style.colorScheme=light?'light':'dark'
+ document.documentElement.dataset.paper=light?'yes':'no'
+ document.querySelector('meta[name=theme-color]').content=light?'#f1f5fb':'#050913'
+}
+</script>
 <meta name="description" content="Watch Strike Freedom unfold its wings in a 16-second 4K reel from SD Gundam Studio.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SD Gundam Studio">
@@ -45,9 +57,16 @@
       <select id="resolution" aria-label="Picture quality"><option value="4k">4K · 60 fps</option><option value="hd">1080p · 60 fps</option></select>
     </label>
   </header>
+  <nav class="su-reel-units" id="su-reel-units" aria-label="4K Reels" hidden>
+    <a href="/spectrum" data-unit="freedom">Strike Freedom</a>
+    <a href="/spectrum?unit=destiny" data-unit="destiny">Destiny</a>
+    <a href="/spectrum?unit=infinite-justice" data-unit="infinite-justice">Infinite Justice</a>
+    <a href="/spectrum?unit=legend" data-unit="legend">Legend</a>
+    <a href="/play" class="su-reel-arena">Arena ↗</a>
+  </nav>
   <section id="screen" aria-busy="true" aria-label="Strike Freedom">
     <div id="viewport">
-      <video id="video" playsinline muted controls poster="/reel/poster.jpg"></video>
+      <video id="video" playsinline muted controls controlslist="nodownload" poster="/reel/poster.jpg"></video>
       <button id="center" hidden aria-label="Play"><svg><use href="#play"/></svg></button>
       <div id="wait" aria-hidden="true"></div>
     </div>
@@ -67,5 +86,6 @@
   <noscript><a href="/reel/fallback.mp4">Play video · 播放影片</a></noscript>
 </main>
 <script type="module" src="/reel/player.js"></script>
+<script defer src="/studio-ux.js"></script>
 </body>
 </html>

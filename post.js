@@ -3,7 +3,7 @@ import {FXAAShader} from 'three/addons/shaders/FXAAShader.js'
 import {full,bloom} from './atmosphere.js'
 import {sparkle} from './gleam.js'
 import {galaxy} from './sky.js'
-export function composite(renderer,scene,camera,opticalCover={value:0}) {
+export function composite(renderer,scene,camera,opticalCover={value:0},study=null) {
  const rt=new T.WebGLRenderTarget(8,8,{depthTexture:new T.DepthTexture(8,8,T.UnsignedIntType),samples:4,minFilter:T.LinearFilter,magFilter:T.LinearFilter})
  const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  // MSAA resolves the enamel edges. The depth contour and light passes need
@@ -18,13 +18,14 @@ export function composite(renderer,scene,camera,opticalCover={value:0}) {
  const halo=bloom(renderer,ortho,rt.texture)
  const size=new T.Vector2()
  const uniforms={opticalCover,pulseStudy:{value:0},inkDetail:{value:0},tabletop:{value:0},nebula:{value:0},eyes:{value:[new T.Vector3(),new T.Vector3()]},headOn:{value:0},gleam:{value:0},img:{value:rt.texture},zbuf:{value:rt.depthTexture},res:{value:size},paper:{value:0},pixel:{value:1},plain:{value:0},radiance:{value:halo.near},mist:{value:halo.far},zoom:{value:1},flare:{value:0},energy:{value:0},clock:{value:0},pan:{value:new T.Vector2()}}
+ if(study)Object.assign(uniforms,study.uniforms)
  const pass=full(uniforms,`
  uniform sampler2D img,zbuf,radiance,mist;
  uniform vec2 res,pan;
  uniform float opticalCover,pulseStudy,pixel,paper,plain,zoom,flare,energy,clock,nebula,tabletop,inkDetail;
- float depth(vec2 p){float z=texture2D(zbuf,p).x;return 24./(80.-79.7*z);}
+ ${study?.depth??'float depth(vec2 p){float z=texture2D(zbuf,p).x;return 24./(80.-79.7*z);}' }
  ${galaxy}
- ${sparkle}
+ ${study?.sparkle??sparkle}
  void main(){
    vec2 p=(t-.5)*res/res.y;
    vec4 rgba=texture2D(img,t);
@@ -105,6 +106,7 @@ export function composite(renderer,scene,camera,opticalCover={value:0}) {
      col+=((c1+c2)*.25-rgba.rgb)*(.165+.241*nebula)*rgba.a;
      col+=vec3(.041,.066,.102)*b*nebula+diff*(.335*nebula);
    }
+   ${study?.finish??''}
    col+=(hash(gl_FragCoord.xy)-.5)*.006;
    gl_FragColor=vec4(col,1.);
  }`)

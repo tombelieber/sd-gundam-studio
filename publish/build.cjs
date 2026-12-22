@@ -22,7 +22,7 @@ for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['w
  if(clean.includes('model/gltf-binary')&&page==='Kit'&&clean.includes('X20A-'))throw Error('export enabled')
  fs.writeFileSync(site+'/'+page+'.html',clean)
 }
-for(const file of ['index.html','privacy.html','updates.html','shell.js','en.json','manifest.webmanifest','icon-192.png','icon-512.png','og-studio.png','og-play.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
+for(const file of ['privacy.html','updates.html','en.json','manifest.webmanifest','favicon.ico','studio-ux.css','studio-ux.js','icon-192.png','icon-512.png','og-studio.png','og-play.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
 // Bundle standalone shareable release notes page from the single source module.
 require('esbuild').buildSync({
  entryPoints:['publish/updates.mjs'],bundle:true,minify:true,format:'esm',target:'es2022',outfile:site+'/updates.js'
@@ -40,16 +40,7 @@ if(fs.existsSync(updatesMediaSrc)){
   fs.copyFileSync(updatesMediaSrc+'/'+file,updatesMediaDest+'/'+file)
  }
 }
-// Inline the shared install guide so offline startup needs no new request.
-require('esbuild').buildSync({
- entryPoints:['publish/install.js'],bundle:true,format:'esm',target:'es2022',outfile:site+'/install.js'
-})
-// Keep the image editor in the existing offline shell and its content revision.
-const feedback=require('esbuild').buildSync({
- entryPoints:['publish/feedback/public.mjs'],bundle:true,minify:true,write:false,
- format:'iife',target:'es2022',platform:'browser',loader:{'.css':'text'}
-}).outputFiles[0].text
-fs.appendFileSync(site+'/shell.js','\n;'+feedback)
+const trioRevision=require('./trio-pack.cjs').packShell(input,site)
 for(const name of ['Kit.glb','Freedom.glb','Cues.json','posters','thumbnails'])fs.unlinkSync(path.join(dest,name))
 const hash=require('node:crypto').createHash('sha256').update(fs.readFileSync('publish/sw.js'))
 require('./reel/pack.cjs').packReel(input,site,hash)
@@ -77,7 +68,7 @@ function inlineScriptHashes(html){
  return [...new Set(hashes)]
 }
 const pageHeaderBlocks=[]
-for(const file of ['index.html','privacy.html','updates.html','Freedom.html','Kit.html','Wings.html','spectrum.html','play.html']){
+for(const file of ['index.html','privacy.html','updates.html','Freedom.html','Kit.html','Wings.html','Trio.html','spectrum.html','play.html']){
  const full=site+'/'+file
  if(!fs.existsSync(full))continue
  const isPlay=file==='play.html'
@@ -102,16 +93,18 @@ const assets=fs.readdirSync(site+'/sortie').sort()
 for(const file of assets)hash.update(file).update(fs.readFileSync(site+'/sortie/'+file))
 const views={}
 for(const file of fs.readdirSync(site).sort()){
- if(file==='reel'||file==='sortie'||file==='updates-media')continue
+ if(file==='trio'||file==='reel'||file==='sortie'||file==='updates-media')continue
  const bytes=fs.readFileSync(site+'/'+file)
  hash.update(bytes)
  if(/^(Kit|Freedom|Wings)\.html$/.test(file))views[file]=digest(bytes)
 }
+hash.update(trioRevision)
 const tokens={
+ __TRIO_REV__:trioRevision,
  __REV__:hash.digest('hex').slice(0,16),__PLAY_REV__:playRevision,
  __VIEW_REV__:['Freedom','Kit','Wings'].map(view=>views[view+'.html']).join('-'),
  __PLAY_ASSETS__:assets.filter(file=>/\.(?:js|bin|webp|woff2)$/.test(file)).map(file=>'/sortie/'+file).join(',')
 }
 fs.writeFileSync(site+'/sw.js',fs.readFileSync('publish/sw.js','utf8')
- .replace(/__(?:REV|PLAY_REV|VIEW_REV|PLAY_ASSETS)__/g,token=>tokens[token]))
+ .replace(/__(?:REV|PLAY_REV|VIEW_REV|TRIO_REV|PLAY_ASSETS)__/g,token=>tokens[token]))
 console.log(site)

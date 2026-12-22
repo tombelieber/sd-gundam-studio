@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-rmb-soft-auto-aim-controls',
-    version: 'v1.30',
+    id: '2026-12-22-four-gundams-studio-4k-reels',
+    version: 'v1.31',
     date: '2026-12-22',
-    category: 'combat',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Four Gundams in 3D Studio, Four 4K 60fps Reels & Cmd+K Quick Jump',
+      'zh-HK': '四部高達齊聚 3D 工作室 · 四條 4K 60fps 影片＋⌘K 快速跳轉',
+      'zh-TW': '四架鋼彈齊聚 3D 工作室 · 四支 4K 60fps 影片＋⌘K 快速跳轉',
+      'zh-CN': '四台高达齐聚 3D 工作室 · 四支 4K 60fps 影片＋⌘K 快速跳转',
+      ja: '3Dスタジオに4機勢ぞろい・4K 60fps映像4本＆⌘Kクイックジャンプ',
+      ko: '3D 스튜디오 4기체 집결 · 4K 60fps 영상 4편 & ⌘K 빠른 이동',
+      th: 'ครบ 4 หุ่นในสตูดิโอ 3D · วิดีโอ 4K 60fps ทั้ง 4 เรื่อง และเมนูลัด ⌘K'
+    },
+    summary: {
+      en: 'Expanded the public 3D Studio from Strike Freedom to all four mobile suits—Destiny, Infinite Justice, and Legend join with interactive 3D rigs, A–O plate breakdowns, pack/wing modes, and dedicated 16-second 4K 60fps reels. Added a 4-unit reel switcher, smooth byte-range video streaming for iOS and Safari, unified light/dark theming, and a bilingual Cmd+K Quick Jump palette.',
+      'zh-HK': '公開 3D 工作室由突擊自由正式擴展到齊集四部機體：命運、無限正義同傳說同步上線，全部支援互動 3D 檢視、A–O 拆件圖鑑、背包與光翼型態切換，以及各自獨立嘅 16 秒 4K 60fps 展示片。同時加入影片頁四機切換列、iOS／Safari 流暢分段播放、深淺色主題同步，以及中英雙語 ⌘K 快速跳轉面板。',
+      'zh-TW': '公開 3D 工作室由攻擊自由正式擴展至齊集四架機體：命運、無限正義與傳說同步上線，全部支援互動 3D 檢視、A–O 零件圖鑑、背包與光翼型態切換，以及各自獨立的 16 秒 4K 60fps 展示片。同時加入影片頁四機切換列、iOS／Safari 流暢分段播放、深淺色主題同步，以及中英雙語 ⌘K 快速跳轉面板。',
+      'zh-CN': '公开 3D 工作室由强袭自由正式扩展至齐集四台机体：命运、无限正义与传说同步上线，全部支持互动 3D 检视、A–O 零件图鉴、背包与光翼形态切换，以及各自独立的 16 秒 4K 60fps 展示片。同时加入影片页四机切换栏、iOS／Safari 流畅分段播放、深浅色主题同步，以及中英双语 ⌘K 快速跳转面板。',
+      ja: '公開3Dスタジオにデスティニー、インフィニットジャスティス、レジェンドが加わり、ストライクフリーダムと合わせて4機体制になりました。全機とも3D閲覧・A〜Oパーツ分解・武装モード切替・16秒4K 60fps映像に対応し、4機切替バーやiOS／Safariでの滑らかな動画再生、テーマ同期、⌘Kクイックジャンプも備えています。',
+      ko: '공개 3D 스튜디오에 데스티니, 인피니트 저스티스, 레전드가 합류해 스트라이크 프리덤까지 총 4기를 한곳에서 감상할 수 있습니다. 모든 기체가 3D 뷰어, A–O 파츠 분해, 백팩·날개 모드 전환, 16초 4K 60fps 영상을 지원하며, 4기 전환 바·iOS/Safari 끊김 없는 스트리밍·테마 동기화·⌘K 빠른 이동을 추가했습니다.',
+      th: 'ขยายสตูดิโอ 3D สาธารณะให้ครบทั้ง 4 หุ่น โดยเพิ่ม Destiny, Infinite Justice และ Legend พร้อมโมเดล 3D โต้ตอบได้ ตารางแยกชิ้นส่วน A–O สลับโหมดปีกและแบ็กแพ็ก และวิดีโอ 4K 60fps ความยาว 16 วินาทีเฉพาะตัว เพิ่มแถบสลับ 4 หุ่น สตรีมมิงลื่นไหลบน iOS/Safari ธีมสว่าง-มืดซิงก์อัตโนมัติ และเมนูลัด ⌘K สองภาษา'
+    },
+    highlights: {
+      en: [
+        'All four Gundams in 3D Studio: switch instantly between Strike Freedom, Destiny, Infinite Justice, and Legend with full A–O parts inspection, wings/pack modes, Pilot view, and on-demand offline saving.',
+        'Four 4K 60fps showcase reels: watch every suit in 4K or 1080p fallback with a new 4-unit switcher bar, keyboard seek (←/→) and chapter shortcuts (1–6), plus smooth range-based playback on iOS and Safari.',
+        'Faster navigation & mobile polish: press Cmd+K (Ctrl+K) for bilingual Quick Jump across models, parts, reels, Arena, and themes, with zero-zoom touch guards and crisp single-row mobile controls down to 320px.'
+      ],
+      'zh-HK': [
+        '四部高達齊聚 3D 工作室：一撳切換突擊自由、命運、無限正義與傳說，支援完整 A–O 拆件檢視、光翼／背包型態、機師模式及按需離線快取。',
+        '四條 4K 60fps 展示影片：支援 4K 與 1080p 自動切換，新增四機切換列、方向鍵快轉（←／→）及 1–6 章節快捷鍵，並大幅提升 iOS／Safari 分段播放穩定度。',
+        '更快導覽與手機優化：新增中英雙語 ⌘K（Ctrl+K）快速跳轉面板，一鍵直達機體、拆件、4K 影片、Arena 與深淺色主題同步，手機窄螢幕至 320px 一樣零爆版。'
+      ],
+      'zh-TW': [
+        '四架鋼彈齊聚 3D 工作室：一鍵切換攻擊自由、命運、無限正義與傳說，支援完整 A–O 零件檢視、光翼／背包型態、駕駛模式與按需離線快取。',
+        '四支 4K 60fps 展示影片：支援 4K 與 1080p 自動切換，新增四機切換列、方向鍵快轉（←／→）及 1–6 章節快捷鍵，並大幅提升 iOS／Safari 分段播放穩定度。',
+        '更快導覽與行動優化：新增中英雙語 ⌘K（Ctrl+K）快速跳轉面板，一鍵直達機體、零件、4K 影片、Arena 與深淺色主題同步，窄螢幕至 320px 依然整齊無溢位。'
+      ],
+      'zh-CN': [
+        '四台高达齐聚 3D 工作室：一键切换强袭自由、命运、无限正义与传说，支持完整 A–O 零件检视、光翼／背包形态、驾驶模式与按需离线缓存。',
+        '四支 4K 60fps 展示影片：支持 4K 与 1080p 自动切换，新增四机切换栏、方向键快进（←／→）及 1–6 章节快捷键，并大幅提升 iOS／Safari 分段播放稳定度。',
+        '更快导航与移动优化：新增中英双语 ⌘K（Ctrl+K）快速跳转面板，一键直达机体、零件、4K 影片、Arena 与深浅色主题同步，窄屏幕至 320px 依然整齐无溢出。'
+      ],
+      ja: [
+        '4機すべてが3Dスタジオに対応：ストライクフリーダム、デスティニー、インフィニットジャスティス、レジェンドを即座に切り替え、A〜Oパーツ・装備モード・パイロット表示・オンデマンド保存に対応。',
+        '4本の4K 60fps映像：4機切替バー、矢印キーシーク（←/→）、1〜6のチャプターショートカットを追加し、iOS／Safariでの再生とシークも滑らかに改善。',
+        '快適なナビゲーション：⌘K（Ctrl+K）で機体・パーツ・映像・アリーナ・テーマへ即座に移動でき、320px幅のスマホでも崩れにくいレイアウトと誤ズーム防止を強化。'
+      ],
+      ko: [
+        '4기 모두 3D 스튜디오 지원: 스트라이크 프리덤, 데스티니, 인피니트 저스티스, 레전드를 즉시 전환하며 A–O 파츠, 백팩·날개 모드, 파일럿 뷰, 온디맨드 오프라인 저장을 제공합니다.',
+        '4편의 4K 60fps 영상: 4기 전환 바, 방향키 탐색(←/→), 1–6 챕터 단축키를 추가하고 iOS/Safari 구간 스트리밍 안정성을 높였습니다.',
+        '빠른 이동과 모바일 완성도: ⌘K(Ctrl+K)로 기체·파츠·영상·아레나·테마로 바로 점프하며, 320px 화면까지 깔끔하게 정리된 상단 바와 오작동 줌 방지를 적용했습니다.'
+      ],
+      th: [
+        'ครบทั้ง 4 หุ่นในสตูดิโอ 3D: สลับระหว่าง Strike Freedom, Destiny, Infinite Justice และ Legend ได้ทันที พร้อมดูชิ้นส่วน A–O โหมดปีก/แบ็กแพ็ก มุมมองนักบิน และบันทึกใช้งานออฟไลน์เมื่อต้องการ',
+        'วิดีโอ 4K 60fps ทั้ง 4 เรื่อง: เพิ่มแถบสลับ 4 หุ่น ปุ่มเลื่อนเวลา (←/→) และลัดไปตอน 1–6 พร้อมสตรีมมิงที่ลื่นไหลขึ้นบน iOS และ Safari',
+        'นำทางไวขึ้นบนทุกจอ: กด ⌘K (Ctrl+K) เพื่อกระโดดไปหุ่น ชิ้นส่วน วิดีโอ Arena หรือเปลี่ยนธีมได้ทันที พร้อมป้องกันการซูมพลาดและจัดแถบด้านบนให้พอดีแม้จอกว้าง 320px'
+      ]
+    },
+    tip: {
+      en: { keys: ['⌘K', '← / →', '1–6'], text: 'Press Cmd+K (Ctrl+K) from Studio, Reels, or Updates to jump between all four Gundams and 4K reels. On any reel, use ←/→ to skip 2 seconds and 1–6 to jump straight to a chapter.' },
+      'zh-HK': { keys: ['⌘K', '← / →', '1–6'], text: '喺工作室、4K 影片或更新頁按 ⌘K（Ctrl+K）即可快速跳轉四部機體與影片；睇片時按 ←／→ 快轉 2 秒，按 1–6 直接跳章節。' },
+      'zh-TW': { keys: ['⌘K', '← / →', '1–6'], text: '在工作室、4K 影片或更新頁按 ⌘K（Ctrl+K）即可快速跳轉四架機體與影片；觀賞影片時按 ←／→ 快轉 2 秒，按 1–6 直接跳轉章節。' },
+      'zh-CN': { keys: ['⌘K', '← / →', '1–6'], text: '在工作室、4K 影片或更新页按 ⌘K（Ctrl+K）即可快速跳转四台机体与影片；观看影片时按 ←／→ 快进 2 秒，按 1–6 直接跳转章节。' },
+      ja: { keys: ['⌘K', '← / →', '1–6'], text: 'スタジオ・映像・更新ページで ⌘K（Ctrl+K）を押すと4機と映像へすぐ移動できます。再生中は ←/→ で2秒移動、1〜6 で各チャプターへ飛べます。' },
+      ko: { keys: ['⌘K', '← / →', '1–6'], text: '스튜디오·영상·업데이트 페이지에서 ⌘K(Ctrl+K)로 4기와 영상으로 바로 이동하세요. 영상 재생 중 ←/→로 2초 이동, 1–6으로 챕터에 바로 이동할 수 있습니다.' },
+      th: { keys: ['⌘K', '← / →', '1–6'], text: 'กด ⌘K (Ctrl+K) จากหน้าสตูดิโอ วิดีโอ หรืออัปเดต เพื่อสลับไปยังหุ่นทั้ง 4 ตัวและวิดีโอได้ทันที ขณะดูวิดีโอกด ←/→ เพื่อเลื่อน 2 วินาที หรือกด 1–6 เพื่อข้ามตอน' }
+    }
+  },
+  {
+    id: '2026-12-22-rmb-soft-auto-aim-controls',
+    version: 'v1.30',
+    date: '2026-12-22',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥',
+      'zh-TW': '戰鬥',
+      'zh-CN': '战斗',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: 'Hold-RMB Soft Auto-Aim, Weapon Mode Re-Tap, Tap-to-Toggle Guard (E) & Role Skill on F',
