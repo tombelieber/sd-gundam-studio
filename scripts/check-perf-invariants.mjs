@@ -1471,15 +1471,13 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
         errs.push('arena/replay-hud.mjs update() must dirty-check playBtn/timeEl textContent to eliminate 120Hz Blink DOM layout thrash')
       }
     }
-    const mainSrc = readArenaStripped('arena/main.mjs')
-    if (mainSrc != null && mainSrc.includes('setWorkerFrameListener')) {
-      const listenerIdx = mainSrc.indexOf('setWorkerFrameListener')
-      const recordIdx = mainSrc.indexOf('recordWorkerFrame', listenerIdx)
-      if (recordIdx > listenerIdx) {
-        const between = mainSrc.slice(listenerIdx, recordIdx)
-        if (/session\.mode\s*===\s*['"]replay['"]\s*\|\|/.test(between)) {
-          errs.push('arena/main.mjs setWorkerFrameListener must record unpaused replay frames in profiler.recordWorkerFrame (needed for Android Chrome Offscreen Worker route benchmarks)')
-        }
+    const mainRaw = readArenaRaw('arena/main.mjs')
+    if (mainRaw != null && mainRaw.includes('setWorkerFrameListener')) {
+      const rawIdx = mainRaw.indexOf('setWorkerFrameListener')
+      const mainWin = stripJsComments(mainRaw.slice(rawIdx, rawIdx + 900))
+      const recordIdx = mainWin.indexOf('recordWorkerFrame')
+      if (recordIdx > 0 && /session\.mode\s*===\s*['"]replay['"]\s*\|\|/.test(mainWin.slice(0, recordIdx))) {
+        errs.push('arena/main.mjs setWorkerFrameListener must record unpaused replay frames in profiler.recordWorkerFrame (needed for Android Chrome Offscreen Worker route benchmarks)')
       }
     }
     const profSrc = readArenaStripped('arena/frame-profiler.mjs')
