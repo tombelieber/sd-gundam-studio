@@ -304,21 +304,39 @@ export function lensTSL(renderer, options = null) {
   function applyScale() {
     const w = Math.max(1, renderer?.domElement?.width || 1280)
     const h = Math.max(1, renderer?.domElement?.height || 720)
-    const sw = Math.max(1, Math.round(w * renderScale))
-    const sh = Math.max(1, Math.round(h * renderScale))
+    const isFull = renderScale >= 0.999
+    const sw = isFull ? w : Math.max(1, Math.min(w, Math.round(w * renderScale)))
+    const sh = isFull ? h : Math.max(1, Math.min(h, Math.round(h * renderScale)))
+    const scaled = !isFull && (sw < w || sh < h)
     uRenderScale.value = renderScale
-    // Scale scenePass natively via PassNode.setResolutionScale(renderScale) only when
-    // scaled dimensions actually change so we avoid unnecessary Metal RT reallocations.
-    if (scenePass && (sw !== lastPassW || sh !== lastPassH)) {
-      lastPassW = sw
-      lastPassH = sh
-      scenePass?.setResolutionScale?.(renderScale)
-      scenePass?.setSize?.(w, h)
+    // Keep scenePass.renderTarget pinned to full drawing-buffer dimensions (resolutionScale = 1)
+    // so DRS steps NEVER reallocate the RenderTarget or rotate RenderContext.id (preventing
+    // mid-combat NodeBuilder.build() invalidation of Hangar-compiled WebGPU pipelines).
+    if (scenePass && (w !== lastPassW || h !== lastPassH)) {
+      lastPassW = w
+      lastPassH = h
+      scenePass.setResolutionScale?.(1)
+      scenePass.setSize?.(w, h)
       syncSceneTargetGpu()
     }
-    uUvScale.value.set(1, 1)
-    uUvMax.value.set(1, 1)
-    uPixel.value.set(1 / sw, 1 / sh)
+    if (scenePass) {
+      if (scaled) {
+        scenePass.setViewport?.(0, 0, sw, sh)
+        scenePass.setScissor?.(0, 0, sw, sh)
+        scenePass.renderTarget?.viewport?.set?.(0, 0, sw, sh)
+        scenePass.renderTarget?.scissor?.set?.(0, 0, sw, sh)
+        if (scenePass.renderTarget) scenePass.renderTarget.scissorTest = true
+      } else {
+        scenePass.setViewport?.(null)
+        scenePass.setScissor?.(null)
+        scenePass.renderTarget?.viewport?.set?.(0, 0, w, h)
+        scenePass.renderTarget?.scissor?.set?.(0, 0, w, h)
+        if (scenePass.renderTarget) scenePass.renderTarget.scissorTest = false
+      }
+    }
+    uUvScale.value.set(sw / w, sh / h)
+    uUvMax.value.set((sw - 0.5) / w, (sh - 0.5) / h)
+    uPixel.value.set(1 / w, 1 / h)
     uAspect.value = w / h
   }
 
@@ -337,7 +355,7 @@ export function lensTSL(renderer, options = null) {
     }
 
     const viewPosAt = (uvCoord, z) => vec3(
-      uvCoord.mul(2).sub(1).mul(uTanHalfFov).mul(z),
+      uvCoord.div(max(uUvScale, vec2(1e-4, 1e-4))).mul(2).sub(1).mul(uTanHalfFov).mul(z),
       z.negate()
     )
 
@@ -388,10 +406,10 @@ export function lensTSL(renderer, options = null) {
       return out
     })
 
-    const velocityPass = Fn(([p, original]) => {
+    const velocityPass = Fn(([p, uvScreen, original]) => {
       const out = original.toVar()
       const safeAspect = vec2(uPixel.y.div(max(uPixel.x, 1e-6)), 1)
-      const rel = p.sub(0.5).mul(safeAspect)
+      const rel = uvScreen.sub(0.5).mul(safeAspect)
       const radius = length(rel)
       const edge = smoothstep(0.18, 0.56, radius)
       const dashAmt = clamp(uMomentum.z, 0, 1)
@@ -403,7 +421,7 @@ export function lensTSL(renderer, options = null) {
         const dir = mix(radial, vel.div(max(speed, 1e-4)), step(1e-4, speed))
         const uvDir = dir.div(safeAspect)
         const normUvDir = uvDir.mul(inversesqrt(max(dot(uvDir, uvDir), 1e-6)))
-        const stepUv = normUvDir.mul(min(0.01, drive.mul(0.01)).mul(0.5))
+        const stepUv = normUvDir.mul(min(0.01, drive.mul(0.01)).mul(0.5)).mul(uUvScale)
         const base = max(original, vec3(0, 0, 0))
         const baseLuma = tslLuma(base)
         const wSum = float(0.36).div(float(1).add(baseLuma)).toVar()
@@ -442,7 +460,7 @@ export function lensTSL(renderer, options = null) {
         const dY = mix(pC.sub(viewPosAt(p.sub(dy), zD)), viewPosAt(p.add(dy), zU).sub(pC), useU)
         const n = normalize(cross(dX, dY))
         const worldR = clamp(zC.mul(0.024).add(0.16), 0.16, 5.5)
-        const mpp = zC.mul(2).mul(uTanHalfFov.y).mul(uPixel.y)
+        const mpp = zC.mul(2).mul(uTanHalfFov.y).mul(uPixel.y).div(max(uUvScale.y, 1e-4))
         const pxR = clamp(worldR.div(max(mpp, 1e-5)), 2.2, 12.0)
         const invMaxDist = float(1).div(max(pxR.mul(mpp).mul(1.6), 1e-4))
         const sinBias = clamp(zC.mul(2.5e-5).add(0.12), 0.12, 0.22)
@@ -543,7 +561,7 @@ export function lensTSL(renderer, options = null) {
         c.assign(distantGlassAA(p, c))
       })
       If(uMomentum.z.greaterThan(0.001), () => {
-        c.assign(velocityPass(p, c))
+        c.assign(velocityPass(p, uvScreen, c))
       })
       If(uWithShade.greaterThan(0.5), () => {
         const vis = mix(1, contactShadeNode(p), 0.86)
@@ -566,7 +584,7 @@ export function lensTSL(renderer, options = null) {
         c.assign(applyLiquidGlass(uvScreen, c, bloomMix))
       })
       const l = tslLuma(c)
-      const radius = p.sub(0.5)
+      const radius = uvScreen.sub(0.5)
       c.assign(mix(vec3(l, l, l), c, 1.065))
       c.mulAssign(mix(vec3(0.945, 1, 1.051), vec3(1.027, 1.012, 0.982), smoothstep(0.04, 0.88, l)))
       c.mulAssign(float(1.028).sub(smoothstep(0.045, 0.49, dot(radius, radius)).mul(0.255)))
@@ -608,8 +626,10 @@ export function lensTSL(renderer, options = null) {
     }
     const initW = Math.max(1, renderer?.domElement?.width || 1280)
     const initH = Math.max(1, renderer?.domElement?.height || 720)
-    scenePass.setResolutionScale?.(renderScale)
+    scenePass.setResolutionScale?.(1)
     scenePass.setSize?.(initW, initH)
+    lastPassW = initW
+    lastPassH = initH
     syncSceneTargetGpu()
     // Mirror WebGL2 arena/lens.mjs: render 1P foreground (forearms + MX2200 beam shields)
     // directly into scenePass.renderTarget BEFORE HDR bloom + ACES tonemapping, so beam
@@ -645,6 +665,7 @@ export function lensTSL(renderer, options = null) {
     )
     pipeline.outputNode = outputNode
     pipeline.needsUpdate = true
+    applyScale()
   }
 
   function resize(q) {
@@ -763,6 +784,7 @@ export function lensTSL(renderer, options = null) {
     dispose,
     get gpuHud() { return Boolean(hudOverlay && hudOverlay.active !== false) },
     get frameBuffer() { return scenePass?.renderTarget ?? null },
+    get mrt() { return scenePass?._mrt ?? null },
     get colorMap() { return scenePass?.getTextureNode?.('output')?.value ?? null },
     get renderScale() { return renderScale },
     get glassCount() { return glassCount },

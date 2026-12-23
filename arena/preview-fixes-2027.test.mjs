@@ -201,6 +201,6 @@ test('iPhone 120Hz unlock, worker-import resilience, mobile single-band TSL bloo
   assert.ok(mainSrc.includes('isTransientImport'), 'transient worker module-import failure must keep main-thread WebGPU instead of poisoning saved-webgl2-fallback')
   assert.ok(workerSrc.includes('importWithRetry'), 'render worker must retry transient dynamic import() failures on cellular networks')
   assert.ok(lensSrc.includes('uBloomSingleBand'), 'lensTSL must skip Far H/V bloom passes on coarseMobile q<=1 (-40% bloom passes)')
-  assert.ok(lensSrc.includes('sw !== lastPassW || sh !== lastPassH'), 'lensTSL applyScale must deduplicate scenePass.setSize calls')
+  assert.ok(lensSrc.includes('w !== lastPassW || h !== lastPassH'), 'lensTSL applyScale must deduplicate scenePass.setSize calls on full drawing-buffer dimensions')
   assert.ok(panelSrc.includes('Prefer Page Rendering Updates near 60fps'), 'Settings must surface the 1-line iOS Safari 120Hz Feature Flag tip on 60Hz-capped iOS')
 })

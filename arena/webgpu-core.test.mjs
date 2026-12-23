@@ -464,6 +464,36 @@ test('DualBandBloomNode uses 4 fixed-texture blur materials/quads, bypasses appl
     const cb = new WebGPU.WGSLNodeBuilder(new WebGPU.QuadMesh(compMat), renderer)
     cb.scene = scene; cb.camera = cam; cb.build()
     assert.match(cb.fragmentShader, /if\s*\(\s*\(\s*f32\(\s*object\.nodeUniform\d+\s*\)\s*>\s*0\.0\s*\)\s*\)/)
+
+    // Verify zero-reallocation viewport DRS + optics.mrt getter + true resize reallocation.
+    assert.equal(optics.mrt, null, 'optics.mrt must expose scenePass._mrt (null when unset)')
+    const fb = optics.frameBuffer
+    let rtDisposals = 0
+    const origFbDispose = fb.dispose.bind(fb)
+    fb.dispose = () => { rtDisposals++; origFbDispose() }
+    optics.setRenderScale(0.85)
+    assert.equal(rtDisposals, 0, 'DRS 1.0 -> 0.85 must NOT dispose scenePass.renderTarget')
+    assert.equal(fb.width, 1280)
+    assert.equal(fb.height, 720)
+    assert.deepEqual([fb.viewport.x, fb.viewport.y, fb.viewport.z, fb.viewport.w], [0, 0, 1088, 612])
+    assert.deepEqual([fb.scissor.x, fb.scissor.y, fb.scissor.z, fb.scissor.w], [0, 0, 1088, 612])
+    assert.equal(fb.scissorTest, true)
+    optics.setRenderScale(0.75)
+    assert.equal(rtDisposals, 0, 'DRS 0.85 -> 0.75 must NOT dispose scenePass.renderTarget')
+    assert.deepEqual([fb.viewport.x, fb.viewport.y, fb.viewport.z, fb.viewport.w], [0, 0, 960, 540])
+    optics.setRenderScale(1)
+    assert.equal(rtDisposals, 0, 'DRS 0.75 -> 1.0 must NOT dispose scenePass.renderTarget')
+    assert.deepEqual([fb.viewport.x, fb.viewport.y, fb.viewport.z, fb.viewport.w], [0, 0, 1280, 720])
+    assert.equal(fb.scissorTest, false)
+    // True drawing-buffer resize DOES reallocate RT to new (w, h).
+    renderer.domElement.width = 1920
+    renderer.domElement.height = 1080
+    optics.resize(2)
+    assert.equal(rtDisposals, 1, 'true drawing-buffer resize must reallocate scenePass.renderTarget once')
+    assert.equal(fb.width, 1920)
+    assert.equal(fb.height, 1080)
+    renderer.domElement.width = 1280
+    renderer.domElement.height = 720
     optics.dispose()
 
     // Verify lensTSL prefers renderer.userData.sceneSamples for scenePass MSAA (avoiding duplicate swapchain MSAA target).

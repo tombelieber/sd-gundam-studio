@@ -291,7 +291,7 @@ test('Bug #1 & #5: breached city, roadside, demolition, and compute shaders stay
   breaches.dispose?.()
 })
 
-test('Bug #5: lensTSL DRS scales scenePass resolution natively without top-left UV crop or crosshair shift', t => {
+test('Bug #5: lensTSL DRS uses zero-reallocation viewport scaling without RT disposal or crosshair/vignette shift', t => {
   const restore = setTslRuntime({ WebGPU, TSL })
   t.after(restore)
 
@@ -307,16 +307,46 @@ test('Bug #5: lensTSL DRS scales scenePass resolution natively without top-left 
   const scene = new WebGPU.Scene()
   const cam = new WebGPU.PerspectiveCamera(57, 16 / 9, 0.14, 3500)
   lens.prepare(scene, cam)
+  const fbBefore = lens.frameBuffer
+  let disposeCount = 0
+  const origDispose = fbBefore.dispose.bind(fbBefore)
+  fbBefore.dispose = () => { disposeCount++; origDispose() }
+
   lens.setRenderScale(0.75)
 
   assert.equal(lens.renderScale, 0.75)
-  assert.equal(lens.frameBuffer.width, 960, 'scenePass.renderTarget must scale width natively (1280 * 0.75 = 960)')
-  assert.equal(lens.frameBuffer.height, 540, 'scenePass.renderTarget must scale height natively (720 * 0.75 = 540)')
+  assert.equal(lens.frameBuffer, fbBefore, 'DRS step must preserve the exact RenderTarget instance')
+  assert.equal(disposeCount, 0, 'DRS step must NEVER dispose/reallocate scenePass.renderTarget (preserves RenderContext.id)')
+  assert.equal(lens.frameBuffer.width, 1280, 'scenePass.renderTarget must stay at full drawing-buffer width (1280)')
+  assert.equal(lens.frameBuffer.height, 720, 'scenePass.renderTarget must stay at full drawing-buffer height (720)')
+  assert.deepEqual(
+    [lens.frameBuffer.viewport.x, lens.frameBuffer.viewport.y, lens.frameBuffer.viewport.z, lens.frameBuffer.viewport.w],
+    [0, 0, 960, 540],
+    'DRS 0.75 must render into (0, 0, 960, 540) viewport',
+  )
+  assert.deepEqual(
+    [lens.frameBuffer.scissor.x, lens.frameBuffer.scissor.y, lens.frameBuffer.scissor.z, lens.frameBuffer.scissor.w],
+    [0, 0, 960, 540],
+    'DRS 0.75 must scissor to (0, 0, 960, 540)',
+  )
+  assert.equal(lens.frameBuffer.scissorTest, true, 'DRS < 1 must enable scissorTest on scenePass.renderTarget')
+
+  lens.setRenderScale(1)
+  assert.equal(disposeCount, 0, 'returning to renderScale = 1 must NOT dispose scenePass.renderTarget')
+  assert.deepEqual(
+    [lens.frameBuffer.viewport.x, lens.frameBuffer.viewport.y, lens.frameBuffer.viewport.z, lens.frameBuffer.viewport.w],
+    [0, 0, 1280, 720],
+    'renderScale = 1 must restore full viewport (0, 0, 1280, 720)',
+  )
+  assert.equal(lens.frameBuffer.scissorTest, false, 'renderScale = 1 must disable scissorTest')
 
   const lensSrc = fs.readFileSync(new URL('./lens-tsl.mjs', import.meta.url), 'utf8')
-  assert.match(lensSrc, /scenePass\?\.setResolutionScale\?\.\(renderScale\)/, 'lens-tsl must scale scenePass via PassNode.setResolutionScale')
-  assert.match(lensSrc, /uUvScale\.value\.set\(1,\s*1\)/, 'lens-tsl must keep uUvScale at (1, 1) for full-frame UV mapping')
-  assert.equal(/uUvScale\.value\.set\(sw \/ w/.test(lensSrc), false, 'lens-tsl must never crop top-left via sw / w')
+  assert.match(lensSrc, /scenePass\.setResolutionScale\?\.\(1\)/, 'lens-tsl must pin PassNode resolutionScale to 1')
+  assert.equal(/setResolutionScale\?\.\(renderScale\)/.test(lensSrc), false, 'lens-tsl must never pass renderScale to setResolutionScale (triggers RT reallocation + RenderContext.id churn)')
+  assert.match(lensSrc, /scenePass\.setViewport\?\.\(0,\s*0,\s*sw,\s*sh\)/, 'lens-tsl must apply DRS via PassNode.setViewport')
+  assert.match(lensSrc, /uUvScale\.value\.set\(sw \/ w,\s*sh \/ h\)/, 'lens-tsl must sample active viewport sub-rect via uUvScale')
+  assert.match(lensSrc, /const radius = uvScreen\.sub\(0\.5\)/, 'vignette must stay centered on full-screen uvScreen (0.5, 0.5) under DRS')
+  assert.match(lensSrc, /const rel = uvScreen\.sub\(0\.5\)\.mul\(safeAspect\)/, 'velocityPass must stay centered on full-screen uvScreen (0.5, 0.5) under DRS')
 
   // Verify shore-crown uses 4-byte aligned Float32Array (not Uint8Array) for WebGPU vertex buffer stride
   const crownSrc = fs.readFileSync(new URL('./shore-crown.mjs', import.meta.url), 'utf8')
