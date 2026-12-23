@@ -151,6 +151,26 @@ export function resolveWorkerRawMs(workerIntervalMs, lastWorkerFrameMs, cmdRawFr
 }
 
 /**
+ * Eliminates Main-Thread rAF vs Worker rAF same-VSync beat-frequency hitches (33.4ms on 4ms GPU):
+ * when Worker rAF fires right before Main-Thread `sim()` posts `MSG.FRAME_CMD` (1-12ms late),
+ * dispatch the frame immediately upon `FRAME_CMD` arrival while keeping strictly <= 1 draw per VSync.
+ */
+export function shouldDispatchOnMissedRaf({
+  missedRafAt = 0,
+  now = 0,
+  lastDrawAt = 0,
+  rafIntervalMs = 16.67,
+  hidden = false,
+  menu = false,
+  hasGame = true,
+} = {}) {
+  if (!hasGame || hidden || menu || !(missedRafAt > 0)) return false
+  const lateMs = now - missedRafAt
+  if (!(lateMs >= 0 && lateMs <= Math.max(4, Math.min(13, rafIntervalMs * 0.72)))) return false
+  return lastDrawAt <= 0 || (now - lastDrawAt) >= Math.max(3, rafIntervalMs * 0.55)
+}
+
+/**
  * Zero-allocation TTL + O(1) memory-counter cache for Worker telemetry VRAM queries.
  * Prevents calling `vramBreakdown()` (`scene.traverse()` + `memoryMap.forEach()`) 60x/sec
  * or periodically during combat when `renderer.info.memory` texture/geometry counts have
@@ -454,6 +474,9 @@ function startWorkerRuntime(scope) {
   let maxTargetHz = 240
   let lastDrawAt = 0
   let lastCmdAt = 0
+  let rafIntervalMs = 16.67
+  let prevRafAt = 0
+  let missedRafAt = 0
   let extrapolatedElapsed = 0
   let accumulatedDt = 0
   let prevWasMenu = true
@@ -587,36 +610,11 @@ function startWorkerRuntime(scope) {
     lastTelemetryAt = nowTel
   }
 
-  function renderTick() {
-    if (disposed) return
-    rafId = scope.requestAnimationFrame(renderTick)
-    if (!game || !hasFrame) return
-    if (shims?.state.hidden) {
-      lastDrawAt = 0
-      accumulatedDt = 0
-      return
-    }
-    const now = performance.now()
+  function drawFrame(now, isSubFrame) {
     const f = frameTarget
-    const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
-    const sinceLastCmd = lastCmdAt > 0 ? (now - lastCmdAt) : 0
-    // On high-Hz OffscreenCanvas Worker rAF, synthesize an extrapolated intermediate
-    // frame inside native rAF (never via off-rAF setTimeout) only when Main Thread is
-    // strictly slower than Worker rAF.
-    const canSubFrame = !pendingFrame &&
-      !f.menu &&
-      f.hasInput &&
-      maxTargetHz > 65 &&
-      lastDrawAt > 0 &&
-      sinceLastDraw >= 6.5 &&
-      sinceLastCmd >= 6.5 &&
-      extrapolatedElapsed < 0.025
-    if (!pendingFrame && !canSubFrame) {
-      if (now - lastTelemetryAt > 500) sendTelemetry(false, 0, Boolean(f.menu))
-      return
-    }
-    const isSubFrame = !pendingFrame
+    if (!game || !f) return
     pendingFrame = false
+    const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
 
     const me = f.state.players[f.actorId] || f.state.players[0]
     if (!me) return
@@ -734,6 +732,47 @@ function startWorkerRuntime(scope) {
       post({ type: MSG.AUDIO, events: [{ type: 'gate', index: afterTrack, finish: !!game.track.finish }] })
     }
     sendTelemetry(forceMeta, f.menu ? 0 : workerIntervalMs, Boolean(f.menu), false)
+  }
+
+  function renderTick() {
+    if (disposed) return
+    rafId = scope.requestAnimationFrame(renderTick)
+    const now = performance.now()
+    if (prevRafAt > 0) {
+      const dtRaf = now - prevRafAt
+      if (dtRaf >= 3 && dtRaf <= 22) rafIntervalMs = rafIntervalMs * 0.8 + dtRaf * 0.2
+    }
+    prevRafAt = now
+    if (!game || !hasFrame) return
+    if (shims?.state.hidden) {
+      lastDrawAt = 0
+      accumulatedDt = 0
+      missedRafAt = 0
+      prevRafAt = 0
+      return
+    }
+    const f = frameTarget
+    const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
+    const sinceLastCmd = lastCmdAt > 0 ? (now - lastCmdAt) : 0
+    // On high-Hz OffscreenCanvas Worker rAF, synthesize an extrapolated intermediate
+    // frame inside native rAF (never via off-rAF setTimeout) only when Main Thread is
+    // strictly slower than Worker rAF.
+    const canSubFrame = !pendingFrame &&
+      !f.menu &&
+      f.hasInput &&
+      maxTargetHz > 65 &&
+      lastDrawAt > 0 &&
+      sinceLastDraw >= 6.5 &&
+      sinceLastCmd >= 6.5 &&
+      extrapolatedElapsed < 0.025
+    if (!pendingFrame && !canSubFrame) {
+      if (!f.menu && !shims?.state.hidden) missedRafAt = now
+      if (now - lastTelemetryAt > 500) sendTelemetry(false, 0, Boolean(f.menu))
+      return
+    }
+    const isSubFrame = !pendingFrame
+    missedRafAt = 0
+    drawFrame(now, isSubFrame)
   }
 
   async function handleInit(msg) {
@@ -1013,6 +1052,8 @@ function startWorkerRuntime(scope) {
         if (msg.hidden) {
           lastDrawAt = 0
           accumulatedDt = 0
+          missedRafAt = 0
+          prevRafAt = 0
         }
         break
       case 'resetMetrics':
@@ -1125,12 +1166,26 @@ function startWorkerRuntime(scope) {
         if (frameTarget.hidden) {
           lastDrawAt = 0
           accumulatedDt = 0
+          missedRafAt = 0
+          prevRafAt = 0
         } else {
           accumulatedDt = accumulateWorkerDt(accumulatedDt, frameTarget.dt)
         }
         lastCmdAt = performance.now()
         hasFrame = true
         pendingFrame = true
+        if (shouldDispatchOnMissedRaf({
+          missedRafAt,
+          now: lastCmdAt,
+          lastDrawAt,
+          rafIntervalMs,
+          hidden: frameTarget.hidden || Boolean(shims?.state.hidden),
+          menu: Boolean(frameTarget.menu),
+          hasGame: Boolean(game),
+        })) {
+          missedRafAt = 0
+          drawFrame(lastCmdAt, false)
+        }
         break
       case MSG.RESIZE:
         shims?.updateSize(msg.width, msg.height, msg.dpr)
@@ -1151,6 +1206,7 @@ function startWorkerRuntime(scope) {
         extrapolatedElapsed = 0
         accumulatedDt = 0
         lastDrawAt = 0
+        missedRafAt = 0
         prevWasMenu = true
         workerHud?.clear?.()
         gpuHud?.setActive?.(false)
@@ -1174,6 +1230,8 @@ function startWorkerRuntime(scope) {
         vramCache.reset()
         gpuHudWarmed = false
         workerSpatialStep = 0
+        missedRafAt = 0
+        prevRafAt = 0
         if (rafId) scope.cancelAnimationFrame?.(rafId)
         try { lookPort?.close?.() } catch {}
         lookPort = null

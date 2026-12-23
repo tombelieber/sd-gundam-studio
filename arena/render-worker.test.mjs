@@ -24,6 +24,7 @@ import {
   ensureCanvasShims,
   installWorkerShims,
   resolveWorkerRawMs,
+  shouldDispatchOnMissedRaf,
 } from './render-worker-entry.mjs'
 import {
   canUseRenderWorker,
@@ -681,4 +682,65 @@ test('render-worker-entry: telemetry VRAM cache skips unchanged combat traversal
   assert.match(workerSrc, /prewarmStaticProps/)
   assert.match(workerSrc, /prewarmDynamicDestructibles/)
   assert.match(workerSrc, /floorAt\(128,\s*-68\)/)
+})
+
+test('render-worker-entry: shouldDispatchOnMissedRaf eliminates 33.4ms VSync-edge beat hitches while preserving <=1 draw/VSync', () => {
+  // 60Hz VSync (rafIntervalMs=16.67): Worker rAF missed at t=1016.67, FRAME_CMD arrives 2.5ms later (t=1019.17).
+  assert.equal(shouldDispatchOnMissedRaf({
+    missedRafAt: 1016.67,
+    now: 1019.17,
+    lastDrawAt: 1000,
+    rafIntervalMs: 16.67,
+    hidden: false,
+    menu: false,
+    hasGame: true,
+  }), true)
+
+  // First combat draw after missed rAF (lastDrawAt=0) dispatches immediately.
+  assert.equal(shouldDispatchOnMissedRaf({
+    missedRafAt: 1016.67,
+    now: 1020.0,
+    lastDrawAt: 0,
+    rafIntervalMs: 16.67,
+  }), true)
+
+  // Guard: never double-draw inside the same VSync (now - lastDrawAt < 0.55 * rafIntervalMs).
+  assert.equal(shouldDispatchOnMissedRaf({
+    missedRafAt: 1016.67,
+    now: 1020.0,
+    lastDrawAt: 1014.0,
+    rafIntervalMs: 16.67,
+  }), false)
+
+  // Guard: too late (> 0.72 * 16.67 = 12.0ms) -> wait cleanly for next hardware VSync.
+  assert.equal(shouldDispatchOnMissedRaf({
+    missedRafAt: 1016.67,
+    now: 1029.5,
+    lastDrawAt: 1000,
+    rafIntervalMs: 16.67,
+  }), false)
+
+  // 120Hz VSync (rafIntervalMs=8.33): 3ms late with 11.33ms since lastDrawAt -> dispatch; 7ms late -> wait.
+  assert.equal(shouldDispatchOnMissedRaf({
+    missedRafAt: 1008.33,
+    now: 1011.33,
+    lastDrawAt: 1000,
+    rafIntervalMs: 8.33,
+  }), true)
+  assert.equal(shouldDispatchOnMissedRaf({
+    missedRafAt: 1008.33,
+    now: 1015.5,
+    lastDrawAt: 1000,
+    rafIntervalMs: 8.33,
+  }), false)
+
+  // Guard: disabled when hidden, menu, no game, or no missed rAF.
+  assert.equal(shouldDispatchOnMissedRaf({ missedRafAt: 0, now: 1019, lastDrawAt: 1000 }), false)
+  assert.equal(shouldDispatchOnMissedRaf({ missedRafAt: 1016, now: 1019, lastDrawAt: 1000, hidden: true }), false)
+  assert.equal(shouldDispatchOnMissedRaf({ missedRafAt: 1016, now: 1019, lastDrawAt: 1000, menu: true }), false)
+  assert.equal(shouldDispatchOnMissedRaf({ missedRafAt: 1016, now: 1019, lastDrawAt: 1000, hasGame: false }), false)
+
+  const workerSrc = fs.readFileSync(path.join(__dirname, 'render-worker-entry.mjs'), 'utf8')
+  assert.match(workerSrc, /if \(!f\.menu && !shims\?\.state\.hidden\) missedRafAt = now/)
+  assert.match(workerSrc, /drawFrame\(lastCmdAt,\s*false\)/)
 })
