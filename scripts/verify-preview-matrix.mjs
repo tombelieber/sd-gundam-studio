@@ -416,6 +416,9 @@ async function tapKey(page, code, key, vk, holdMs = 50) {
 
 async function capturePngBuffer(page, shotsDir, name) {
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
+  // Mark CDP GPU-readback pause so back-to-back matrix screenshots never masquerade
+  // as real WebGPU stalls in freezeWatchdog (offline ?tsldebug=1 only; perf:gate takes 0 shots).
+  await page.evalJson(`window.__arenaDebug?.notifyExternalPause?.()`).catch(() => {})
   const buf = Buffer.from(data, 'base64')
   let fp = null
   if (shotsDir && name) {
