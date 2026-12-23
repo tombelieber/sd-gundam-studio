@@ -361,7 +361,7 @@ export function createGpuPacer(renderer, profiler = null) {
         }
       }
     }
-    queue.push({ texture, eventCode, eventArg, onUploaded, onFailed })
+    queue.push({ texture, eventCode, eventArg, onUploaded, onFailed, enqueuedFrame: frameIndex })
     return true
   }
 
@@ -374,12 +374,20 @@ export function createGpuPacer(renderer, profiler = null) {
     if (queue.length === 0) return false
     if (renderer.getContext?.()?.isContextLost?.()) return false
     if (slotClaimedFrame === frameIndex) return false
-    // Strictly gate mid-flight texture uploads: max 1 upload per 4 frames, ONLY when
-    // previous frame < 20ms, and NEVER colliding with shadow or mirror updates.
+    // Strictly gate mid-flight texture uploads: max 1 upload per 4 frames when
+    // previous frame < 20ms, NEVER colliding with shadow or mirror updates, with a
+    // bounded starvation escape (>=12 queued frames + >=12 frames since last upload
+    // when prevFrameMs < 32ms) so steady 40-50 FPS mobile devices still stream districts
+    // without ever piling uploads onto >=32ms hitch frames.
     if (!isMenu && (shadowUpdatedFrame === frameIndex || renderer.shadowMap?.needsUpdate)) return false
     const cooldown = isMenu ? 2 : 4
     if (frameIndex - lastUploadFrame < cooldown) return false
-    if (!isMenu && prevFrameMs >= 20) return false
+    if (!isMenu && prevFrameMs >= 20) {
+      const oldest = queue[0]
+      const waitedFrames = frameIndex - (oldest?.enqueuedFrame ?? frameIndex)
+      const sinceLast = frameIndex - lastUploadFrame
+      if (!(prevFrameMs < 32 && waitedFrames >= 12 && sinceLast >= 12)) return false
+    }
 
     while (queue.length) {
       const job = queue.shift()

@@ -755,10 +755,11 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
   assert.ok(skyKtx2Idx > 0 && skyKtx2Idx < rendererCallIdx, 'sky ktx2 prefetch must start before await createArenaRenderer()')
   assert.ok(paveKtx2Idx > 0 && paveKtx2Idx < rendererCallIdx, 'pavement ktx2 prefetch must start before await createArenaRenderer()')
 
-  // Verify WebGPU runs releaseStaticSceneCpuMemory (no !isWebGPU skip) + macrotask-yielded compileAsync slices + shadow pacer mark
+  // Verify WebGPU runs releaseStaticSceneCpuMemory (no !isWebGPU skip) + macrotask-yielded compileAsync + shadow pacer mark
   assert.doesNotMatch(airSrc, /if\s*\(\s*!isWebGPU\s*\)\s*\{\s*releaseStaticSceneCpuMemory/)
   assert.match(airSrc, /releaseStaticSceneCpuMemory\(scene,\{releaseHiddenStatic:coarseMobile&&q<=1,renderer\}\)/)
-  assert.match(airSrc, /renderer\.compileAsync\(obj,camera,scene\)/)
+  assert.match(airSrc, /renderer\.compileAsync\(scene,camera\)/)
+  assert.match(airSrc, /restoreWarmVfx\.restoreVisibility\(\)/)
   assert.match(airSrc, /await macroYield\(\)/)
   assert.match(airSrc, /pacer\.markShadowUpdate\?\.\(\)/)
 

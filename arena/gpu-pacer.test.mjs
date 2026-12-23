@@ -315,3 +315,42 @@ test('gpu pacer strictly gates mid-flight uploads: 1 per 4 frames, prevFrame < 2
   assert.equal(pacer.pumpUploads(true), true)
   assert.deepEqual(ctx.uploaded, ['a', 'b', 'c'])
 })
+
+test('gpu pacer starvation escape prevents District 16 deadlock at 44-50 FPS (20-31ms) while still blocking >=32ms hitches & shadow/mirror', () => {
+  const ctx = makeRenderer()
+  const pacer = createGpuPacer(ctx.renderer)
+  pacer.enqueueTexture({ id: 'd16-base', image: {} }, 2, 16)
+  pacer.enqueueTexture({ id: 'd16-detail', image: {} }, 3, 16)
+
+  // First 11 frames at 22ms (45 FPS) stay gated by normal <20ms rule
+  for (let i = 0; i < 11; i++) {
+    pacer.beginFrame(22.0)
+    assert.equal(pacer.pumpUploads(false), false)
+  }
+  assert.deepEqual(ctx.uploaded, [])
+
+  // Frame 12: shadow or mirror collision STILL blocks even during starvation escape
+  ctx.renderer.shadowMap.needsUpdate = true
+  pacer.beginFrame(22.0)
+  assert.equal(pacer.pumpUploads(false), false)
+  ctx.renderer.shadowMap.needsUpdate = false
+
+  // >=32ms hitch STILL blocks even after >=12 queued frames
+  pacer.beginFrame(32.0)
+  assert.equal(pacer.pumpUploads(false), false)
+  assert.deepEqual(ctx.uploaded, [])
+
+  // Clean 22ms frame (>=12 queued frames, <32ms, no shadow/mirror) allows 1 upload
+  pacer.beginFrame(22.0)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(ctx.uploaded, ['d16-base'])
+
+  // Next 11 frames at 22ms stay paced (no back-to-back burst), 12th frame uploads detail
+  for (let i = 0; i < 11; i++) {
+    pacer.beginFrame(22.0)
+    assert.equal(pacer.pumpUploads(false), false)
+  }
+  pacer.beginFrame(22.0)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(ctx.uploaded, ['d16-base', 'd16-detail'])
+})

@@ -667,18 +667,27 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         }
       }
     })
-    let restored=false
-    return ()=>{
-      if(restored)return
-      restored=true
-      for(let i=savedRange.length-1;i>=0;i--){
-        const [geo,start,count]=savedRange[i]
-        geo.setDrawRange(start,count)
-      }
-      for(let i=savedInst.length-1;i>=0;i--){const [g,c]=savedInst[i];g.instanceCount=Number.isFinite(c)?c:0}
-      for(let i=savedCount.length-1;i>=0;i--)savedCount[i].count=0
+    let visRestored=false
+    let countsRestored=false
+    const restoreVisibility=()=>{
+      if(visRestored)return
+      visRestored=true
       for(let i=savedVis.length-1;i>=0;i--)savedVis[i].visible=false
     }
+    const restore=()=>{
+      if(!countsRestored){
+        countsRestored=true
+        for(let i=savedRange.length-1;i>=0;i--){
+          const [geo,start,count]=savedRange[i]
+          geo.setDrawRange(start,count)
+        }
+        for(let i=savedInst.length-1;i>=0;i--){const [g,c]=savedInst[i];g.instanceCount=Number.isFinite(c)?c:0}
+        for(let i=savedCount.length-1;i>=0;i--)savedCount[i].count=0
+      }
+      restoreVisibility()
+    }
+    restore.restoreVisibility=restoreVisibility
+    return restore
   }
   const ensureTargetGpu=(rt)=>{
     if(rt&&renderer?._initialized!==false&&typeof renderer?.initRenderTarget==='function'){
@@ -693,83 +702,35 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   async function warmWebGpuCombatPassAsync(){
     if(webgpuCombatWarmed||!isWebGPU)return
     const prevTarget=renderer.getRenderTarget?.()??null
+    const savedCull=[]
+    const restoreWarmVfx=pushWarmVfx()
     try{
+      scene.traverse(obj=>{
+        if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
+          savedCull.push(obj)
+          obj.frustumCulled=false
+        }
+      })
       if(typeof renderer.compileAsync==='function'){
-        // Non-blocking macrotask-yielded WGSL/Metal pipeline prewarm slices:
-        // deduplicate by material + geometry kind and compile small slices via
-        // compileAsync(obj, camera, scene) with macrotask yields between slices so
-        // Hangar & combat never suffer 68-108ms monolithic Metal compile stalls.
+        // Single-pass async WGSL/Metal pipeline prewarm (Three.js compileAsync projects
+        // once and yields between objects via scheduler.yield()). Restore visibility &
+        // renderTarget immediately after synchronous projection (0 Hangar flash), while
+        // keeping drawRange/count intact until compilePromise settles.
         const fb=optics.frameBuffer??null
         ensureTargetGpu(fb)
-        const combatTargets=[]
-        const sceneTargets=[]
-        const seenKeys=new Set()
-        scene.traverse(obj=>{
-          if(!obj.isMesh&&!obj.isPoints&&!obj.isLine)return
-          const geo=obj.geometry
-          if(!geo?.attributes?.position||geo.attributes.position.count===0)return
-          const mats=Array.isArray(obj.material)?obj.material:(obj.material?[obj.material]:[])
-          if(!mats.length)return
-          const matKey=mats.map(m=>m?.customProgramCacheKey?.()||`${m?.type||''}:${m?.id||0}`).join('|')
-          const attrKey=Object.keys(geo.attributes).sort().join(',')
-          const sig=`${matKey}:${obj.isSkinnedMesh?1:0}:${obj.isInstancedMesh?1:0}:${geo.index?1:0}:${attrKey}`
-          if(seenKeys.has(sig))return
-          seenKeys.add(sig)
-          const isEssentialCombat=WARM_VFX_NAMES.has(obj.name)||obj.name?.startsWith('Falling ')||obj.isSkinnedMesh||obj.parent?.name==='Pilot light'||obj.parent?.name==='Remote wing light'||obj.parent?.name==='Remote pilot light'||obj.parent?.name==='Full burst wing light'
-          if(isEssentialCombat)combatTargets.push(obj)
-          else sceneTargets.push(obj)
-        })
-        const targets=[...combatTargets,...sceneTargets]
-        const sliceSize=coarseMobile?2:4
-        for(let i=0;i<targets.length;i++){
-          if(airspaceDisposed||isLost())return
-          const obj=targets[i]
-          const savedVis=[]
-          let cur=obj
-          while(cur&&cur!==scene){
-            if(!cur.visible){savedVis.push(cur);cur.visible=true}
-            cur=cur.parent
-          }
-          const prevCull=obj.frustumCulled
-          obj.frustumCulled=false
-          const prevInstCount=obj.isInstancedMesh&&obj.count===0?0:-1
-          if(prevInstCount===0)obj.count=1
-          const geo=obj.geometry
-          const prevGeoInst=geo?.isInstancedBufferGeometry&&(geo.instanceCount===0||!Number.isFinite(geo.instanceCount))?geo.instanceCount:null
-          if(prevGeoInst!==null)geo.instanceCount=1
-          let prevRange=null
-          if(geo?.drawRange&&geo.drawRange.count===0){
-            const maxCount=geo.index?geo.index.count:geo.attributes.position.count
-            if(maxCount>=3){
-              prevRange=[geo.drawRange.start,geo.drawRange.count]
-              geo.setDrawRange(geo.drawRange.start,Math.min(6,maxCount))
-            }
-          }
-          renderer.setRenderTarget?.(fb)
-          const compilePromise=renderer.compileAsync(obj,camera,scene)
-          if(prevRange)geo.setDrawRange(prevRange[0],prevRange[1])
-          if(prevGeoInst!==null)geo.instanceCount=Number.isFinite(prevGeoInst)?prevGeoInst:0
-          if(prevInstCount===0)obj.count=0
-          obj.frustumCulled=prevCull
-          for(let j=savedVis.length-1;j>=0;j--)savedVis[j].visible=false
-          renderer.setRenderTarget?.(prevTarget)
-          await compilePromise
-          if((i+1)%sliceSize===0)await macroYield()
-        }
+        renderer.setRenderTarget?.(fb)
+        const compilePromise=renderer.compileAsync(scene,camera)
+        for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+        savedCull.length=0
+        restoreWarmVfx.restoreVisibility()
+        renderer.setRenderTarget?.(prevTarget)
+        await compilePromise
       }else{
-        const savedCull=[]
-        const restoreWarmVfx=pushWarmVfx()
         const prevAutoClear=renderer.autoClear
         const prevScissorTest=renderer.getScissorTest?.()??false
         const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
         const prevShadowNeedsUpdate=renderer.shadowMap?renderer.shadowMap.needsUpdate:false
         try{
-          scene.traverse(obj=>{
-            if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
-              savedCull.push(obj)
-              obj.frustumCulled=false
-            }
-          })
           renderer.autoClear=false
           renderer.setScissor?.(0,0,1,1)
           renderer.setScissorTest?.(true)
@@ -777,8 +738,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(renderer.shadowMap)renderer.shadowMap.needsUpdate=true
           renderer.render(scene,camera)
         }finally{
-          for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
-          restoreWarmVfx()
           if(renderer.shadowMap)renderer.shadowMap.needsUpdate=prevShadowNeedsUpdate
           renderer.setScissorTest?.(prevScissorTest)
           if(prevScissor)renderer.setScissor?.(prevScissor)
@@ -789,6 +748,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(computeFx.active)computeFx.update(renderer,0)
       webgpuCombatWarmed=true
     }finally{
+      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
       upgradeSceneGeometries()
     }
@@ -847,7 +808,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         savedNoRefl.length=0
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
         savedCull.length=0
-        restoreWarmVfx()
+        restoreWarmVfx.restoreVisibility()
         renderer.setRenderTarget?.(prevTarget)
         await p
       }else{
@@ -987,6 +948,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             await warmWebGpuCombatPassAsync()
             releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:coarseMobile&&q<=1,renderer})
             renderer.setRenderTarget(target)
+            await macroYield()
             await stepYield()
             if(isLost()||linked)return
           }
@@ -997,11 +959,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             await Promise.resolve(districts.prepare(renderer,camera))
             districtsWarmed=true
             renderer.setRenderTarget(target)
+            await macroYield()
             await stepYield()
             if(isLost()||linked)return
           }
           if(!webgpuMirrorWarmed){
             await warmWebGpuMirrorPassAsync()
+            await macroYield()
             await stepYield()
             if(isLost()||linked)return
           }
