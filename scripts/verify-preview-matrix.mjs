@@ -746,6 +746,9 @@ async function main() {
         })
         await sleep(360)
         const prep = await page.evalJson(PREPARE_DYNAMIC_HUD_EXPR)
+        if (prep?.posed) {
+          await waitCond(page, `Boolean(window.__arenaHudRects?.bearing && window.__arenaHudRects?.flightWarning)`, 1500)
+        }
         await sleep(240)
         const raw = await page.evalJson(COLLECT_DYNAMIC_HUD_EXPR)
         const evaluated = auditDynamicHudBoxes({
@@ -889,6 +892,9 @@ async function main() {
         await page.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: 1, mobile: false })
         await sleep(320)
         const prep = await page.evalJson(PREPARE_DYNAMIC_HUD_EXPR)
+        if (prep?.posed) {
+          await waitCond(page, `Boolean(window.__arenaHudRects?.bearing && window.__arenaHudRects?.flightWarning)`, 1500)
+        }
         await sleep(240)
         const raw = await page.evalJson(COLLECT_DYNAMIC_HUD_EXPR)
         const evaluated = auditDynamicHudBoxes({

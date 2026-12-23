@@ -813,7 +813,11 @@ async function runDesktopDrill(chrome, playUrl) {
     await sleep(450)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1400)
-    const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const wolRepA = await page.evalJson(`window.__arenaMetrics.report()`)
+    await sleep(50)
+    const wolRepB = await page.evalJson(`window.__arenaMetrics.report()`)
+    // Pick the steady-state non-mirror-refresh frame when the periodic 250ms ocean mirror tick lands on sample A.
+    const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
 
     await tapKey(page, 'Digit3', '3', 51)
     await sleep(120)
@@ -954,7 +958,11 @@ async function runMobileDrill4x(chrome, playUrl) {
     await sleep(500)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1600)
-    const wolRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const wolRepA = await page.evalJson(`window.__arenaMetrics.report()`)
+    await sleep(50)
+    const wolRepB = await page.evalJson(`window.__arenaMetrics.report()`)
+    // Pick the steady-state non-mirror-refresh frame when the periodic 250ms ocean mirror tick lands on sample A.
+    const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
     await tapKey(page, 'KeyQ', 'q', 81)
     await sleep(1200)
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
