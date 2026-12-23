@@ -267,3 +267,51 @@ test('DRS unlocks 60/90/120/144/165/240Hz on both desktop and mobile, scales dow
   for (let i = 0; i < 30; i++) thermal.sample(4.1, false)
   assert.equal(thermal.targetHz, 144)
 })
+
+test('gpu pacer strictly gates mid-flight uploads: 1 per 4 frames, prevFrame < 20ms, zero shadow/mirror collision', () => {
+  const ctx = makeRenderer()
+  const pacer = createGpuPacer(ctx.renderer)
+  pacer.enqueueTexture({ id: 'a', image: {} }, 2, 1)
+  pacer.enqueueTexture({ id: 'b', image: {} }, 2, 2)
+  pacer.enqueueTexture({ id: 'c', image: {} }, 2, 3)
+
+  // 1. prevFrameMs >= 20ms blocks mid-flight upload completely
+  for (let i = 0; i < 8; i++) {
+    pacer.beginFrame(20.0)
+    assert.equal(pacer.pumpUploads(false), false)
+  }
+  assert.deepEqual(ctx.uploaded, [])
+
+  // 2. Shadow map update on current frame (either shadowMap.needsUpdate OR markShadowUpdate()) blocks mid-flight upload
+  ctx.renderer.shadowMap.needsUpdate = true
+  pacer.beginFrame(14.0)
+  assert.equal(pacer.pumpUploads(false), false)
+  ctx.renderer.shadowMap.needsUpdate = false
+
+  pacer.beginFrame(14.0)
+  pacer.markShadowUpdate()
+  assert.equal(pacer.pumpUploads(false), false)
+  assert.deepEqual(ctx.uploaded, [])
+
+  // 3. Clean frame (< 20ms, no shadow, no mirror) uploads 'a', then enforces 4-frame cooldown
+  pacer.beginFrame(19.5)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(ctx.uploaded, ['a'])
+
+  // Next 3 frames must stay blocked even at 8.3ms
+  for (let i = 0; i < 3; i++) {
+    pacer.beginFrame(8.3)
+    assert.equal(pacer.pumpUploads(false), false)
+  }
+  // 4th frame after 'a' uploads 'b'
+  pacer.beginFrame(8.3)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(ctx.uploaded, ['a', 'b'])
+
+  // Menu (Hangar) still allows 2-frame cadence even on >20ms Hangar 30fps throttle
+  pacer.beginFrame(33.3)
+  assert.equal(pacer.pumpUploads(true), false)
+  pacer.beginFrame(33.3)
+  assert.equal(pacer.pumpUploads(true), true)
+  assert.deepEqual(ctx.uploaded, ['a', 'b', 'c'])
+})

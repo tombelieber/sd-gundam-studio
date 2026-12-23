@@ -2,11 +2,36 @@ import {build} from 'esbuild'
 import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {vaporNoise} from './bake-weather.mjs'
 import {bakeRig} from './bake-rig.mjs'
 import {buildCityDataAsset} from './city-data-pack.mjs'
 import {bakeArenaKtx2} from '../scripts/bake-ktx2.mjs'
 
+const CRITICAL_DYNAMIC_ENTRY_RE = /(?:^|\/)(?:arena\/(?:airspace|armament-optics)\.mjs|three\.webgpu\.js|three\.tsl\.js|BloomNode\.js)$/
+
+export function collectStartupPreloadKeys(outputs, bootOutKey, mainOutKey) {
+  const preloadKeys = new Set()
+  const visitStatic = key => {
+    if (!key || preloadKeys.has(key) || !outputs?.[key]) return
+    preloadKeys.add(key)
+    for (const imp of outputs[key].imports || []) {
+      if (imp.kind === 'import-statement' && outputs[imp.path]) visitStatic(imp.path)
+    }
+  }
+  visitStatic(bootOutKey)
+  if (mainOutKey) visitStatic(mainOutKey)
+  // Preload critical WebGPU/TSL/airspace dynamic entry chunks in Wave 1 of play.html
+  // to cut the 6-wave 5G cold-boot waterfall while keeping release-notes, non-English
+  // locale dicts, and optional gpu-hud strictly lazy.
+  for (const key of Object.keys(outputs || {})) {
+    const ep = outputs[key]?.entryPoint || ''
+    if (CRITICAL_DYNAMIC_ENTRY_RE.test(ep)) visitStatic(key)
+  }
+  return preloadKeys
+}
+
+async function runPack() {
 const [input,dest]=process.argv.slice(2).map(p=>path.resolve(p))
 const site=path.join(dest,'site')
 const output=path.join(site,'sortie')
@@ -174,16 +199,7 @@ const mainOutKey=Object.keys(outputs).find(k=>{
   const inputs=outputs[k].inputs||{}
   return Object.keys(inputs).some(i=>i.endsWith('arena/main.mjs'))
 })
-const preloadKeys=new Set()
-const visitStatic=key=>{
-  if(!key||preloadKeys.has(key)||!outputs[key])return
-  preloadKeys.add(key)
-  for(const imp of outputs[key].imports||[]){
-    if(imp.kind==='import-statement'&&outputs[imp.path])visitStatic(imp.path)
-  }
-}
-visitStatic(bootOutKey)
-if(mainOutKey)visitStatic(mainOutKey)
+const preloadKeys=collectStartupPreloadKeys(outputs,bootOutKey,mainOutKey)
 const bootHref='/sortie/'+nameMap.get(path.basename(bootOutKey))
 const preloadTags=Array.from(preloadKeys,k=>'/sortie/'+nameMap.get(path.basename(k)))
   .filter(href=>href!==bootHref)
@@ -194,3 +210,8 @@ const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','respon
   .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',bootHref)
 if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')))throw Error('Private source in game')
 fs.writeFileSync(path.join(site,'play.html'),html)
+}
+
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  await runPack()
+}

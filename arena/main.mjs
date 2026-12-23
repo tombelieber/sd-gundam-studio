@@ -206,7 +206,68 @@ function buildTelemetryExtra(){
 }
 const telemetry=createTelemetryClient(profiler,{getExtra:buildTelemetryExtra})
 const analytics=createAnalyticsClient()
-window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
+let debugPassiveShield=null
+window.__arenaMetrics={
+  report:()=>profiler.report(),
+  reset:()=>{profiler.reset();game?.resetMetrics?.()},
+  telemetry:()=>telemetry.status()
+}
+if(typeof location==='object'&&String(location.search||'').includes('tsldebug=1')){
+  window.__arenaDebug={
+    setPilotPose(pose={}){
+      if(!session||session.link||!session.state)return false
+      const me=pilot()
+      if(!me)return false
+      if(Number.isFinite(pose.x))me.x=pose.x
+      if(Number.isFinite(pose.y))me.y=pose.y
+      if(Number.isFinite(pose.z))me.z=pose.z
+      if(Number.isFinite(pose.vx))me.vx=pose.vx
+      if(Number.isFinite(pose.vy))me.vy=pose.vy
+      if(Number.isFinite(pose.vz))me.vz=pose.vz
+      if(Number.isFinite(pose.yaw))me.yaw=pose.yaw
+      if(Number.isFinite(pose.pitch))me.pitch=Math.max(-1.52,Math.min(1.52,pose.pitch))
+      if(Number.isInteger(pose.weapon)){
+        me.weapon=pose.weapon
+        controls.activate?.(me.yaw,me.pitch,pose.weapon,!!session.state.flight,me.stow,!!session.state.pvp,false)
+      }else{
+        controls.align?.(me.yaw,me.pitch)
+      }
+      if(pose.passiveShield===null)debugPassiveShield=null
+      else if(Number.isInteger(pose.passiveShield)){
+        debugPassiveShield=pose.passiveShield
+        me.passiveShield=pose.passiveShield
+      }
+      return {x:me.x,y:me.y,z:me.z,yaw:me.yaw,pitch:me.pitch,weapon:me.weapon,passiveShield:debugPassiveShield??controls.passiveShield}
+    },
+    toast(msg,ms){
+      if(typeof msg==='string'&&msg)toast(msg,ms)
+      return true
+    },
+    pushChat(lines=[]){
+      const list=Array.isArray(lines)?lines:[lines]
+      const me=pilot()
+      for(let i=0;i<list.length;i++){
+        const text=String(list[i]||'').trim()
+        if(!text)continue
+        roomChat.pushMessage({
+          id:'dbg-'+(++localChatSeq),
+          pilotId:me?.id??0,
+          name:me?.name||'Pilot',
+          country:me?.country||null,
+          team:me?.team??0,
+          teamTone:'self',
+          text,
+          ts:Date.now(),
+          kind:'chat'
+        })
+      }
+      return list.length
+    },
+    getDistricts(){
+      return game?.getDistrictDebug?.()??null
+    }
+  }
+}
 const diagnostics={fps:0,clean:false,safe:0,safeInsets:{top:0,right:0,bottom:0,left:0},hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.mode==='online'?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
 const sessionModeName=cur=>{
@@ -768,6 +829,7 @@ function transmit(cur,input,eventAt){
   if(seq&&!cur.paused)cur.shots.sent(seq,input)
 }
 function disconnect(){
+  debugPassiveShield=null
   setReconnectUi(null)
   session?.reconnector?.cancel()
   session?.shots?.close()
@@ -1851,7 +1913,7 @@ function battle(dt,rawFrameMs=dt*1000){
     activeGpuHud.setActive(true)
     mainHudFrameCtx={state,me,events,dt,diag:diagnostics}
   }
-  const weather=game.draw(state,me,events,camInput,dt,false,opts,view,controls.passiveShield,rawFrameMs)
+  const weather=game.draw(state,me,events,camInput,dt,false,opts,view,debugPassiveShield??controls.passiveShield,rawFrameMs)
   mainHudFrameCtx=null
   if(game.offscreenWorker)profiler.markPhase(3)
   if(!cur.paused){
@@ -1903,7 +1965,9 @@ function battle(dt,rawFrameMs=dt*1000){
         }
       }
     }
-    freezeWatchdog.recordFrame(rawFrameMs,{hidden:Boolean(document.hidden),paused:Boolean(cur.paused),isWebGPU:Boolean(game.isWebGPU),p95Ms:p95Now})
+    if(!game.offscreenWorker||rawFrameMs>=120){
+      freezeWatchdog.recordFrame(rawFrameMs,{hidden:Boolean(document.hidden),paused:Boolean(cur.paused),isWebGPU:Boolean(game.isWebGPU),p95Ms:p95Now})
+    }
   }
   lastMainWeather=weather
   controls.aimScale=game.scope?.sensitivityScale??1
@@ -2014,9 +2078,10 @@ function frame(now){
     }
     if(playing&&!idle){
       // Feed true Worker frame interval (not 60Hz Main-Thread rawMs) so ProMotion
-      // thermalBackoff never falsely trips after 3s on 120Hz iPhones.
+      // thermalBackoff never falsely trips; Worker samples are already forwarded in
+      // setWorkerFrameListener so only direct Main-Thread frames record here.
       const iosInterval=(game?.offscreenWorker&&game.workerFrameMs>0)?game.workerFrameMs:rawMs
-      controls.iosPromotion?.recordFrameInterval?.(iosInterval)
+      if(!game?.offscreenWorker)controls.iosPromotion?.recordFrameInterval?.(iosInterval)
     }
     if(playing&&session.mode==='replay')replayStep(dt)
     else if(playing)battle(dt,transitionFrame?0:rawMs)
@@ -2275,6 +2340,30 @@ async function init(){
     const airspace=await loadMainThreadAirspace()
     game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,onBeforeOptics:onMainBeforeOptics})
   }
+  // Configure FrameProfiler & FreezeWatchdog to measure true presented render frames
+  // (Offscreen Worker intervals when Worker is active; Main-Thread frames when direct).
+  profiler.setOffscreenWorker(Boolean(game.offscreenWorker))
+  if(game.offscreenWorker){
+    game.setWorkerFrameListener?.(wf=>{
+      if(!wf||wf.menu||!(wf.intervalMs>0))return
+      if(!active()||session.mode==='replay'||session.paused||document.hidden||session.entering)return
+      profiler.recordWorkerFrame({
+        intervalMs:wf.intervalMs,
+        renderMs:wf.renderMs,
+        hudMs:wf.hudMs,
+        rendererInfo:wf.gpu,
+        pilot:pilot(),
+        pendingUploads:wf.pendingUploads
+      })
+      controls.iosPromotion?.recordFrameInterval?.(wf.intervalMs)
+      freezeWatchdog.recordFrame(wf.intervalMs,{
+        hidden:Boolean(document.hidden),
+        paused:Boolean(session.paused),
+        isWebGPU:Boolean(game.isWebGPU),
+        p95Ms:wf.p95Ms||diagnostics.p95||0
+      })
+    })
+  }
   // Only enable adaptive iOS 120Hz wake while running active WebGPU inside a dedicated
   // Render Worker AND native rAF is not already >= 90Hz.
   if(autoFitProfile.ios120==='adaptive'&&game.offscreenWorker&&game.isWebGPU&&measuredHz<90){
@@ -2328,7 +2417,12 @@ async function init(){
         get computeCapacity(){return base.computeCapacity},
         get combatReady(){return Boolean(base.combatReady)},
         get ios120Active(){return Boolean(controls.getIos120State?.().wakeActive)},
-        get autoFit(){return autoFitProfile}
+        get autoFit(){return autoFitProfile},
+        get workerFps(){return 0},
+        get workerFrameMs(){return 0},
+        get workerP95Ms(){return 0},
+        get workerMaxMs(){return 0},
+        get gpuDriverStalls50(){return profiler.gpuDriverStalls50}
       }
     }
   }

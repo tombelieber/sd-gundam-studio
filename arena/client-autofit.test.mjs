@@ -99,12 +99,14 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   const iphoneProf = selectClientProfile(iphoneEnv)
   assert.equal(iphoneProf.profile, 'ios-safari-webgpu-adaptive')
   assert.equal(iphoneProf.engine, 'webgpu')
-  assert.equal(iphoneProf.useWorker, true)
+  assert.equal(iphoneProf.useWorker, false)
   assert.equal(iphoneProf.useGpuHud, false)
   assert.equal(iphoneProf.ios120, 'adaptive')
   assert.equal(iphoneProf.maxDpr, 1.5)
   assert.equal(iphoneProf.targetHz, 120)
   assert.equal(iphoneProf.qualityCap, 1)
+  // Explicit ?worker=1 debug override still works on iOS
+  assert.equal(selectClientProfile(iphoneEnv, { search: '?worker=1' }).useWorker, true)
 
   // 2. iOS In-App WebView (Instagram / Threads / FB) -> ios-webgl2-safe
   const inAppEnv = detectClientEnvironment({
@@ -139,7 +141,9 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   })
   assert.equal(ipadEnv.os, 'ipados')
   assert.equal(ipadEnv.browser, 'safari')
-  assert.equal(selectClientProfile(ipadEnv).profile, 'ios-safari-webgpu-adaptive')
+  const ipadProf = selectClientProfile(ipadEnv)
+  assert.equal(ipadProf.profile, 'ios-safari-webgpu-adaptive')
+  assert.equal(ipadProf.useWorker, false)
   assert.equal(selectClientProfile({ ...ipadEnv, hasWebGPU: false }).profile, 'ios-webgl2-safe')
 
   // 4. Android Flagship 120Hz Chrome -> android-webgpu-120

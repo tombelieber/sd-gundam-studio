@@ -449,3 +449,61 @@ test('ZERO ShaderMaterial, RawShaderMaterial, or onBeforeCompile emitted across 
     restore()
   }
 })
+
+test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts Wave-1 fetches in parallel & enables WebGPU CPU release + sliced compileAsync', async () => {
+  const fs = await import('node:fs')
+  const { collectStartupPreloadKeys } = await import('./pack.mjs')
+
+  const mockOutputs = {
+    'out/boot.js': { entryPoint: 'arena/boot.mjs', imports: [{ kind: 'dynamic-import', path: 'out/main.js' }] },
+    'out/main.js': { entryPoint: 'arena/main.mjs', imports: [{ kind: 'import-statement', path: 'out/shared.js' }, { kind: 'dynamic-import', path: 'out/airspace.js' }, { kind: 'dynamic-import', path: 'out/release-notes.js' }] },
+    'out/shared.js': { imports: [] },
+    'out/airspace.js': { entryPoint: 'arena/airspace.mjs', imports: [{ kind: 'import-statement', path: 'out/backend.js' }] },
+    'out/armament.js': { entryPoint: 'arena/armament-optics.mjs', imports: [{ kind: 'import-statement', path: 'out/optics-core.js' }] },
+    'out/optics-core.js': { imports: [] },
+    'out/backend.js': { imports: [{ kind: 'dynamic-import', path: 'out/three.webgpu.js' }, { kind: 'dynamic-import', path: 'out/three.tsl.js' }, { kind: 'dynamic-import', path: 'out/bloom.js' }] },
+    'out/three.webgpu.js': { entryPoint: 'node_modules/three/build/three.webgpu.js', imports: [{ kind: 'import-statement', path: 'out/webgpu-core.js' }] },
+    'out/webgpu-core.js': { imports: [] },
+    'out/three.tsl.js': { entryPoint: 'node_modules/three/build/three.tsl.js', imports: [{ kind: 'import-statement', path: 'out/tsl-core.js' }] },
+    'out/tsl-core.js': { imports: [] },
+    'out/bloom.js': { entryPoint: 'node_modules/three/examples/jsm/tsl/display/BloomNode.js', imports: [] },
+    'out/release-notes.js': { entryPoint: 'arena/release-notes.mjs', imports: [] },
+    'out/locale-ja.js': { entryPoint: 'arena/locale-dict-ja.mjs', imports: [] },
+    'out/gpu-hud.js': { entryPoint: 'arena/gpu-hud.mjs', imports: [] },
+  }
+  const preloads = collectStartupPreloadKeys(mockOutputs, 'out/boot.js', 'out/main.js')
+  for (const key of [
+    'out/boot.js', 'out/main.js', 'out/shared.js',
+    'out/airspace.js', 'out/armament.js', 'out/optics-core.js', 'out/backend.js',
+    'out/three.webgpu.js', 'out/webgpu-core.js', 'out/three.tsl.js', 'out/tsl-core.js', 'out/bloom.js',
+  ]) {
+    assert.equal(preloads.has(key), true, `expected ${key} in modulepreload`)
+  }
+  for (const lazyKey of ['out/release-notes.js', 'out/locale-ja.js', 'out/gpu-hud.js']) {
+    assert.equal(preloads.has(lazyKey), false, `${lazyKey} must stay lazy`)
+  }
+
+  // Verify Wave-1 parallel asset fetches start BEFORE await createArenaRenderer(...)
+  const airSrc = fs.readFileSync(new URL('./airspace.mjs', import.meta.url), 'utf8')
+  const rendererCallIdx = airSrc.indexOf('await createArenaRenderer(')
+  const rig0FetchIdx = airSrc.indexOf('readRig(rig0Url')
+  const skyKtx2Idx = airSrc.indexOf('startKtx2Prefetch(paths.ktx2.sky)')
+  const paveKtx2Idx = airSrc.indexOf('startKtx2Prefetch(paths.ktx2.pavement)')
+  assert.ok(rendererCallIdx > 0 && rig0FetchIdx > 0 && rig0FetchIdx < rendererCallIdx, 'rig0 fetch must start before await createArenaRenderer()')
+  assert.ok(skyKtx2Idx > 0 && skyKtx2Idx < rendererCallIdx, 'sky ktx2 prefetch must start before await createArenaRenderer()')
+  assert.ok(paveKtx2Idx > 0 && paveKtx2Idx < rendererCallIdx, 'pavement ktx2 prefetch must start before await createArenaRenderer()')
+
+  // Verify WebGPU runs releaseStaticSceneCpuMemory (no !isWebGPU skip) + macrotask-yielded compileAsync slices + shadow pacer mark
+  assert.doesNotMatch(airSrc, /if\s*\(\s*!isWebGPU\s*\)\s*\{\s*releaseStaticSceneCpuMemory/)
+  assert.match(airSrc, /releaseStaticSceneCpuMemory\(scene,\{releaseHiddenStatic:coarseMobile&&q<=1,renderer\}\)/)
+  assert.match(airSrc, /renderer\.compileAsync\(obj,camera,scene\)/)
+  assert.match(airSrc, /await macroYield\(\)/)
+  assert.match(airSrc, /pacer\.markShadowUpdate\?\.\(\)/)
+
+  // Verify renderer-backend overlaps ensureTslRuntime() with probeWebGPUAdapter()
+  const backendSrc = fs.readFileSync(new URL('./renderer-backend.mjs', import.meta.url), 'utf8')
+  assert.ok(
+    backendSrc.indexOf('ensureTslRuntime()') < backendSrc.indexOf('await probeWebGPUAdapter('),
+    'renderer-backend must start ensureTslRuntime() before awaiting probeWebGPUAdapter()'
+  )
+})

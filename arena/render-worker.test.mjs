@@ -17,7 +17,13 @@ import {
   encodeWeather,
   decodeWeather,
 } from './render-worker-protocol.mjs'
-import { ensureCanvasShims, installWorkerShims } from './render-worker-entry.mjs'
+import {
+  accumulateWorkerDt,
+  createWorkerFrameStats,
+  ensureCanvasShims,
+  installWorkerShims,
+  resolveWorkerRawMs,
+} from './render-worker-entry.mjs'
 import {
   canUseRenderWorker,
   createRenderWorkerGame,
@@ -479,4 +485,140 @@ test('WASM SIMD hot paths match pure-JS fallback 1:1 and increment wasmCalls', a
   }
   assert.ok(globalThis[WASM_CALLS_KEY] >= 5, `expected wasmCalls >= 5, got ${globalThis[WASM_CALLS_KEY]}`)
   resetWasmAccel('test-cleanup')
+})
+
+test('render-worker-client: Frame-Ack coalescing stops 120Hz flooding, accumulates dt & events, and flushes on ack', async () => {
+  const frameCmds = []
+  const actions = []
+  let activeWorker = null
+  let fakeNow = 1000
+  class CoalesceMockWorker {
+    constructor() { activeWorker = this }
+    postMessage(msg, transfer) {
+      if (msg.type === MSG.INIT) {
+        queueMicrotask(() => {
+          this.onmessage?.({ data: { type: MSG.READY, meta: { backend: 'webgpu', isWebGPU: true }, q: 2 } })
+        })
+      } else if (msg.type === MSG.FRAME_CMD) {
+        frameCmds.push({ msg, transfer })
+      } else if (msg.type === MSG.ACTION) {
+        actions.push(msg)
+      }
+    }
+    terminate() {}
+  }
+
+  const fakeCanvas = { transferControlToOffscreen: () => ({}), cloneNode: () => ({}) }
+  const receivedWorkerFrames = []
+  const game = await createRenderWorkerGame(
+    fakeCanvas,
+    { renderWorker: '/sortie/worker.js' },
+    null,
+    null,
+    null,
+    {
+      Worker: CoalesceMockWorker,
+      now: () => fakeNow,
+      ackTimeoutMs: 120,
+      onWorkerFrame: wf => receivedWorkerFrames.push(wf),
+    }
+  )
+
+  const me = { id: 0, hp: 450, x: 0, y: 10, z: 0, yaw: 0, pitch: 0 }
+  const state = { time: 1, players: [me], damageChunks: [] }
+  const input = { yaw: 0, pitch: 0, weapon: 2 }
+  const settings = { reduced: false, weather: 'auto' }
+
+  // Frame 1 dispatches immediately (seq=1, dt=1/120).
+  game.draw(state, me, [{ type: 'shot', id: 0 }], input, 1 / 120, false, settings, null, 0, 8.33)
+  assert.equal(frameCmds.length, 1)
+  const cmd1 = unpackFrameSnapshot(frameCmds[0].msg.buf)
+  assert.equal(cmd1.seq, 1)
+  assert.ok(Math.abs(cmd1.dt - 1 / 120) < 1e-5)
+
+  // Next 3 Main-Thread 120Hz rAF calls while seq=1 is still in flight MUST coalesce (0 extra postMessages!).
+  fakeNow += 8.33
+  game.draw(state, me, [{ type: 'hit', id: 0 }], input, 1 / 120, false, settings, { state, me, events: [{ type: 'hit', id: 0 }], fx: [{ type: 'fx-hit', id: 0 }] }, 0, 8.33)
+  fakeNow += 8.33
+  game.draw(state, me, [{ type: 'dash', id: 0 }], input, 1 / 120, false, settings, null, 0, 8.33)
+  fakeNow += 8.33
+  state.time = 1.033
+  game.draw(state, me, [{ type: 'kill', id: 0 }], input, 1 / 120, false, settings, null, 0, 8.33)
+  assert.equal(frameCmds.length, 1, 'must NOT flood FRAME_CMD while previous frame is unacked')
+  assert.equal(game.coalescedFrames, 3)
+
+  // Worker finishes seq=1 and sends TELEMETRY ack + truthful workerFrame stats -> flushes ONE coalesced FRAME_CMD!
+  const telBuf = packTelemetry({
+    camera: { matrixWorldInverse: { elements: new Float32Array(16) }, projectionMatrix: { elements: new Float32Array(16) }, position: { x: 0, y: 10, z: 0 } },
+    seq: 1,
+    workerFps: 48,
+    workerFrameMs: 20.8,
+    workerP95Ms: 24.5,
+  })
+  activeWorker.onmessage({
+    data: {
+      type: MSG.TELEMETRY,
+      buf: telBuf,
+      workerFrame: {
+        seq: 1, intervalMs: 20.8, renderMs: 6.2, hudMs: 0.4, menu: false,
+        fps: 48, p95Ms: 24.5, maxMs: 68.4, frames: 12, gpuDriverStalls50: 1,
+      },
+    },
+  })
+
+  assert.equal(frameCmds.length, 2, 'ack must immediately flush coalesced frame')
+  const cmd2 = unpackFrameSnapshot(frameCmds[1].msg.buf)
+  assert.equal(cmd2.seq, 2)
+  assert.ok(Math.abs(cmd2.dt - 3 / 120) < 1e-4, `expected accumulated dt=0.025, got ${cmd2.dt}`)
+  assert.deepEqual(frameCmds[1].msg.events.map(e => e.type), ['hit', 'dash', 'kill'])
+  assert.deepEqual(frameCmds[1].msg.fxEvents.map(e => e.type), ['fx-hit', 'dash', 'kill'])
+
+  // Truthful worker metrics mirrored onto engineInfo and game proxy, and cleared by resetMetrics()
+  assert.equal(game.workerFps, 48)
+  assert.equal(game.workerP95Ms, 24.5)
+  assert.equal(game.workerMaxMs, 68.4)
+  assert.equal(game.gpuDriverStalls50, 1)
+  assert.equal(game.engineInfo.workerMaxMs, 68.4)
+  assert.equal(game.engineInfo.gpuDriverStalls50, 1)
+  assert.equal(receivedWorkerFrames.length, 1)
+  assert.equal(receivedWorkerFrames[0].intervalMs, 20.8)
+
+  game.resetMetrics()
+  assert.equal(game.workerMaxMs, 0)
+  assert.equal(game.gpuDriverStalls50, 0)
+  assert.ok(actions.some(a => a.action === 'resetMetrics'))
+  game.dispose()
+})
+
+test('render-worker-entry: Worker dt accumulation, true workerRawMs DRS resolution, and truthful >=250ms freeze/stall stats', () => {
+  assert.ok(Math.abs(accumulateWorkerDt(0.00833, 0.00833) - 0.01666) < 1e-5)
+  assert.equal(accumulateWorkerDt(0.08, 0.05), 0.1, 'accumulated dt clamps cleanly at 0.1s')
+
+  // True Worker interval beats idle 8.33ms Main-Thread cmdRawFrameMs for DRS/qualityBudget!
+  assert.equal(resolveWorkerRawMs(28.5, 16.6, 8.33), 28.5)
+  assert.equal(resolveWorkerRawMs(0, 22.4, 8.33), 22.4)
+  assert.equal(resolveWorkerRawMs(0, 0, 16.67), 16.67)
+
+  const stats = createWorkerFrameStats(64)
+  for (let i = 0; i < 10; i++) stats.record(16.6, 4.0)
+  assert.ok(Math.abs(stats.fps - 60.24) < 0.5)
+  assert.equal(stats.gpuDriverStalls50, 0)
+  assert.equal(stats.freezes120, 0)
+
+  // 78ms GPU driver stall (renderMs=6ms -> gapMs=72ms > 25 && > 6*1.4) + 310ms real freeze MUST both be recorded!
+  stats.record(78.0, 6.0)
+  stats.record(310.0, 8.0)
+  assert.equal(stats.frames, 12)
+  assert.equal(stats.maxMs, 310)
+  assert.equal(stats.hitches50, 2)
+  assert.equal(stats.freezes120, 1)
+  assert.equal(stats.freezes250, 1)
+  assert.equal(stats.gpuDriverStalls50, 2)
+  assert.ok(stats.p95Ms >= 78)
+
+  stats.reset()
+  assert.equal(stats.frames, 0)
+  assert.equal(stats.maxMs, 0)
+  assert.equal(stats.gpuDriverStalls50, 0)
+  assert.equal(stats.fps, 0)
 })

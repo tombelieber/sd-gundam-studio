@@ -355,3 +355,72 @@ test('frameProfiler defers localStorage writes off endFrame() and flushes cleanl
 
   profiler.dispose()
 })
+
+test('frameProfiler reports truthful Worker presented intervals (never idle Main-Thread rAF) and counts >50ms gpu-driver-stalls', () => {
+  let now = 100
+  const host = { performance: { now: () => now } }
+  const profiler = createFrameProfiler({ storage: memoryStorage(), host, wallClock: () => 1700000010000 })
+  profiler.setOffscreenWorker(true)
+  profiler.startSession(5, 2)
+
+  // Main Thread runs smoothly at 120Hz (8.33ms, 1.2ms JS) for 20 ticks
+  for (let i = 0; i < 20; i++) {
+    profiler.beginFrame(now, 5, 2)
+    now += 0.8; profiler.markPhase(0, now)
+    now += 0.4; profiler.markPhase(4, now)
+    profiler.endFrame(now)
+    now += 7.13
+  }
+  // Without Worker presented frames yet, render frames/fps MUST NOT falsely report 120Hz Main-Thread rAF!
+  assert.equal(profiler.report().frames, 0)
+  assert.equal(profiler.report().fpsAvg, 0)
+  assert.equal(profiler.report().mainFrames, 20)
+
+  // Worker presents 9 frames at 22ms + 1 periodic 76ms gpu-driver-stall (renderMs=5ms, gapMs=71ms)
+  const gpu = { programs: [1, 2], memory: { textures: 14, geometries: 8 }, render: { calls: 92, triangles: 410000 } }
+  for (let i = 0; i < 9; i++) {
+    profiler.recordWorkerFrame({ intervalMs: 22, renderMs: 5, hudMs: 0.4, rendererInfo: gpu, atMs: now + i * 22 })
+  }
+  profiler.recordWorkerFrame({ intervalMs: 76, renderMs: 5, hudMs: 0.4, rendererInfo: gpu, atMs: now + 260 })
+
+  const rep = profiler.report()
+  assert.equal(rep.offscreenWorker, true)
+  assert.equal(rep.frames, 10)
+  assert.equal(rep.mainFrames, 20)
+  assert.ok(rep.workerFps < 45 && rep.workerFps > 30, `expected truthful Worker FPS ~36.5, got ${rep.workerFps}`)
+  assert.equal(rep.fpsAvg, Math.round(rep.workerFps))
+  assert.equal(rep.workerP95Ms, 76)
+  assert.equal(rep.total.p95, 76)
+  assert.equal(rep.workerMaxMs, 76)
+  assert.equal(rep.maxMs, 76)
+  assert.equal(rep.hitches50, 1)
+  assert.equal(rep.gpuDriverStalls50, 1)
+  assert.equal(rep.verdict, 'gpu-driver-stall')
+  assert.equal(rep.gpu.calls, 92)
+  assert.equal(rep.gpu.triangles, 410000)
+  assert.ok(rep.js.p95 <= 2.0, 'Main-Thread JS p95 stays separate from Worker render p95')
+  assert.equal(rep.phases.render.p95, 5)
+
+  const iv = profiler.intervalStats()
+  assert.equal(iv.offscreenWorker, true)
+  assert.equal(iv.workerFps, rep.workerFps)
+  assert.equal(iv.workerP95Ms, 76)
+  assert.equal(iv.workerMaxMs, 76)
+  assert.equal(iv.gpuDriverStalls50, 1)
+
+  // Main-Thread mode also counts >=50ms gpu-driver-stall accurately
+  const mt = createFrameProfiler({ storage: memoryStorage(), host, wallClock: () => 1700000010000 })
+  mt.startSession(5, 2)
+  mt.beginFrame(1000, 5, 2)
+  mt.endFrame(1006, gpu)
+  mt.beginFrame(1078, 5, 2) // 78ms total, 72ms gap
+  mt.endFrame(1084, gpu)    // 6ms js -> gpu-driver-stall
+  const mtRep = mt.report()
+  assert.equal(mtRep.offscreenWorker, false)
+  assert.equal(mtRep.workerFps, 0)
+  assert.equal(mtRep.gpuDriverStalls50, 1)
+  assert.equal(mt.gpuDriverStalls50, 1)
+
+  profiler.dispose()
+  mt.dispose()
+})

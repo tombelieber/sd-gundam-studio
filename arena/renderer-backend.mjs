@@ -240,11 +240,19 @@ export async function createArenaRenderer(canvas, opts = {}) {
   if (shouldTryWebGPU) {
     const adapterTimeoutMs = Number.isFinite(opts.adapterTimeoutMs) ? opts.adapterTimeoutMs : 1500
     const initTimeoutMs = Number.isFinite(opts.initTimeoutMs) ? opts.initTimeoutMs : 3500
+    const tslTimeoutMs = Number.isFinite(opts.tslTimeoutMs) ? opts.tslTimeoutMs : 10000
+    const canProbeGpu = Boolean(opts.skipAdapterProbe || typeof globalThis.navigator?.gpu?.requestAdapter === 'function')
+    // Overlap dynamic three/webgpu + three/tsl + BloomNode imports with GPU adapter probing
+    // so cold-start WebGPU sessions eliminate a full sequential network/parse wave.
+    const runtimePromise = (!opts.tslRuntime && canProbeGpu)
+      ? withTimeout(ensureTslRuntime(), tslTimeoutMs, 'WebGPU TSL runtime load timeout')
+      : null
+    if (runtimePromise) runtimePromise.catch(() => {})
     const adapter = opts.skipAdapterProbe ? {} : await probeWebGPUAdapter(preferred.powerPreference, adapterTimeoutMs)
     if (adapter) {
       let renderer = null
       try {
-        const runtime = opts.tslRuntime || await withTimeout(ensureTslRuntime(), Number.isFinite(opts.tslTimeoutMs) ? opts.tslTimeoutMs : 10000, 'WebGPU TSL runtime load timeout')
+        const runtime = opts.tslRuntime || await (runtimePromise || withTimeout(ensureTslRuntime(), tslTimeoutMs, 'WebGPU TSL runtime load timeout'))
         state.cachedRuntime = runtime
         const { WebGPU, TSL, bloom } = runtime
         if (WebGPU?.Node && typeof opts.search === 'string' && opts.search.includes('tsldebug=1')) {

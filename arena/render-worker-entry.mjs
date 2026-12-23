@@ -26,6 +26,130 @@ async function importWithRetry(loadFn, attempts = 3) {
 
 const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
 
+const WORKER_FRAME_WINDOW_DEFAULT = 240
+const MAX_VALID_WORKER_INTERVAL_MS = 15_000
+
+/**
+ * Zero-allocation presented-frame interval & GPU-driver-stall tracker for the
+ * OffscreenCanvas Render Worker. Captures real stalls/freezes up to 15s (never
+ * truncating >=250ms spikes) and supports clean reset via window.__arenaMetrics.reset().
+ */
+export function createWorkerFrameStats(windowSize = WORKER_FRAME_WINDOW_DEFAULT) {
+  const cap = Math.max(8, Math.round(windowSize) || WORKER_FRAME_WINDOW_DEFAULT)
+  const intervalRing = new Float32Array(cap)
+  const renderRing = new Float32Array(cap)
+  const scratch = new Float32Array(cap)
+  let count = 0
+  let head = 0
+  let frames = 0
+  let frameMs = 0
+  let fps = 0
+  let p50Ms = 0
+  let p95Ms = 0
+  let p99Ms = 0
+  let maxMs = 0
+  let renderP95Ms = 0
+  let hitches33 = 0
+  let hitches50 = 0
+  let freezes120 = 0
+  let freezes250 = 0
+  let gpuDriverStalls50 = 0
+
+  function pct(sorted, n, p) {
+    if (!n) return 0
+    return sorted[Math.min(n - 1, Math.max(0, Math.ceil(p * n) - 1))]
+  }
+
+  function record(intervalMs, renderMs = 0) {
+    if (!(intervalMs > 0 && intervalMs < MAX_VALID_WORKER_INTERVAL_MS)) return false
+    const rMs = Number.isFinite(renderMs) && renderMs >= 0 ? renderMs : 0
+    frameMs = intervalMs
+    frames++
+    if (intervalMs > maxMs) maxMs = intervalMs
+    if (intervalMs >= 33.4) hitches33++
+    if (intervalMs >= 50) {
+      hitches50++
+      const gapMs = Math.max(0, intervalMs - rMs)
+      if (gapMs >= 25 && gapMs > rMs * 1.4) gpuDriverStalls50++
+    }
+    if (intervalMs >= 120) freezes120++
+    if (intervalMs >= 250) freezes250++
+
+    intervalRing[head] = intervalMs
+    renderRing[head] = rMs
+    head = (head + 1) % cap
+    if (count < cap) count++
+
+    let sum = 0
+    for (let i = 0; i < count; i++) {
+      const v = intervalRing[i]
+      sum += v
+      scratch[i] = v
+    }
+    const mean = sum / count
+    fps = mean > 0 ? Math.min(240, 1000 / mean) : 0
+    const sorted = scratch.subarray(0, count).sort()
+    p50Ms = pct(sorted, count, 0.5)
+    p95Ms = pct(sorted, count, 0.95)
+    p99Ms = pct(sorted, count, 0.99)
+
+    for (let i = 0; i < count; i++) scratch[i] = renderRing[i]
+    const sortedRender = scratch.subarray(0, count).sort()
+    renderP95Ms = pct(sortedRender, count, 0.95)
+    return true
+  }
+
+  function reset() {
+    count = 0
+    head = 0
+    frames = 0
+    frameMs = 0
+    fps = 0
+    p50Ms = 0
+    p95Ms = 0
+    p99Ms = 0
+    maxMs = 0
+    renderP95Ms = 0
+    hitches33 = 0
+    hitches50 = 0
+    freezes120 = 0
+    freezes250 = 0
+    gpuDriverStalls50 = 0
+  }
+
+  return {
+    record,
+    reset,
+    get frames() { return frames },
+    get frameMs() { return frameMs },
+    get fps() { return fps },
+    get p50Ms() { return p50Ms },
+    get p95Ms() { return p95Ms },
+    get p99Ms() { return p99Ms },
+    get maxMs() { return maxMs },
+    get renderP95Ms() { return renderP95Ms },
+    get hitches33() { return hitches33 },
+    get hitches50() { return hitches50 },
+    get freezes120() { return freezes120 },
+    get freezes250() { return freezes250 },
+    get gpuDriverStalls50() { return gpuDriverStalls50 },
+  }
+}
+
+export function accumulateWorkerDt(accumulatedDt, cmdDt) {
+  const step = Number.isFinite(cmdDt) && cmdDt > 0 ? cmdDt : 0
+  const base = Number.isFinite(accumulatedDt) && accumulatedDt > 0 ? accumulatedDt : 0
+  return Math.min(0.1, base + step)
+}
+
+export function resolveWorkerRawMs(workerIntervalMs, lastWorkerFrameMs, cmdRawFrameMs) {
+  if (Number.isFinite(workerIntervalMs) && workerIntervalMs > 0 && workerIntervalMs < MAX_VALID_WORKER_INTERVAL_MS) {
+    return workerIntervalMs
+  }
+  if (Number.isFinite(lastWorkerFrameMs) && lastWorkerFrameMs > 0) return lastWorkerFrameMs
+  return Number.isFinite(cmdRawFrameMs) && cmdRawFrameMs > 0 ? cmdRawFrameMs : 16.67
+}
+
 function createClassList(hasTouchGetter) {
   const set = new Set()
   return {
@@ -273,31 +397,13 @@ function startWorkerRuntime(scope) {
   let lastDrawAt = 0
   let lastCmdAt = 0
   let extrapolatedElapsed = 0
-  const WORKER_FRAME_WINDOW = 32
-  const workerFrameRing = new Float32Array(WORKER_FRAME_WINDOW)
-  const workerFrameSort = new Float32Array(WORKER_FRAME_WINDOW)
-  let workerFrameCount = 0
-  let workerFrameHead = 0
-  let workerFrameMs = 0
-  let workerFps = 0
-  let workerP95Ms = 0
+  let accumulatedDt = 0
+  let prevWasMenu = true
+  let tslDebug = false
+  const workerStats = createWorkerFrameStats(WORKER_FRAME_WINDOW_DEFAULT)
 
-  function recordWorkerFrameInterval(intervalMs) {
-    if (!(intervalMs > 0 && intervalMs < 250)) return
-    workerFrameMs = intervalMs
-    workerFrameRing[workerFrameHead] = intervalMs
-    workerFrameHead = (workerFrameHead + 1) % WORKER_FRAME_WINDOW
-    if (workerFrameCount < WORKER_FRAME_WINDOW) workerFrameCount++
-    let sum = 0
-    for (let i = 0; i < workerFrameCount; i++) {
-      const v = workerFrameRing[i]
-      sum += v
-      workerFrameSort[i] = v
-    }
-    const mean = sum / workerFrameCount
-    workerFps = mean > 0 ? Math.min(240, 1000 / mean) : 0
-    const slice = workerFrameSort.subarray(0, workerFrameCount).sort()
-    workerP95Ms = slice[Math.min(workerFrameCount - 1, Math.floor(workerFrameCount * 0.95))]
+  function recordWorkerFrameInterval(intervalMs, renderMs = 0) {
+    return workerStats.record(intervalMs, renderMs)
   }
 
   const post = (msg, transfer) => {
@@ -330,7 +436,7 @@ function startWorkerRuntime(scope) {
     try { lookPort.start?.() } catch {}
   }
 
-  function sendTelemetry(forceMeta = false) {
+  function sendTelemetry(forceMeta = false, presentedIntervalMs = 0, isMenuFrame = false) {
     if (!game) return
     // Reallocate only if previous buffer was transferred (always true for postMessage transfer).
     const buf = telemetryScratch.byteLength >= TELEMETRY_FLOATS * 4
@@ -364,15 +470,15 @@ function startWorkerRuntime(scope) {
       vramMb: eng?.vramMb ?? 0,
       weather: lastWeather,
       seq: frameSeq,
-      workerFps,
-      workerFrameMs,
-      workerP95Ms,
+      workerFps: workerStats.fps,
+      workerFrameMs: workerStats.frameMs,
+      workerP95Ms: workerStats.p95Ms,
       view: game.view ?? 0,
       side: game.side ?? 1,
       aimYaw: game.aimYaw ?? 0,
       aimPitch: game.aimPitch ?? 0,
     }, buf)
-    // Detach ownership via Transferable; allocate a fresh tiny 288B slab next frame if detached.
+    // Detach ownership via Transferable; allocate a fresh tiny slab next frame if detached.
     const meta = (forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2)
       ? {
           backend: eng?.backend || game.backend || 'webgl2',
@@ -390,9 +496,29 @@ function startWorkerRuntime(scope) {
           combatReady: Boolean(eng?.combatReady),
           ios120Active: Boolean(eng?.ios120Active),
           hudMs: lastHudMs,
+          ...(tslDebug ? { districts: game.getDistrictDebug?.() ?? null } : {}),
         }
       : null
-    post({ type: MSG.TELEMETRY, buf, meta }, [buf.buffer])
+    const workerFrame = {
+      seq: frameSeq,
+      intervalMs: presentedIntervalMs,
+      renderMs: lastRenderMs,
+      hudMs: lastHudMs,
+      menu: Boolean(isMenuFrame),
+      fps: workerStats.fps,
+      p50Ms: workerStats.p50Ms,
+      p95Ms: workerStats.p95Ms,
+      p99Ms: workerStats.p99Ms,
+      maxMs: workerStats.maxMs,
+      renderP95Ms: workerStats.renderP95Ms,
+      frames: workerStats.frames,
+      hitches33: workerStats.hitches33,
+      hitches50: workerStats.hitches50,
+      freezes120: workerStats.freezes120,
+      freezes250: workerStats.freezes250,
+      gpuDriverStalls50: workerStats.gpuDriverStalls50,
+    }
+    post({ type: MSG.TELEMETRY, buf, meta, workerFrame }, [buf.buffer])
     telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
     lastTelemetryAt = performance.now()
   }
@@ -400,16 +526,19 @@ function startWorkerRuntime(scope) {
   function renderTick() {
     if (disposed) return
     rafId = scope.requestAnimationFrame(renderTick)
-    if (!game || !hasFrame || shims?.state.hidden) return
+    if (!game || !hasFrame) return
+    if (shims?.state.hidden) {
+      lastDrawAt = 0
+      accumulatedDt = 0
+      return
+    }
     const now = performance.now()
     const f = frameTarget
     const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
     const sinceLastCmd = lastCmdAt > 0 ? (now - lastCmdAt) : 0
-    // On iOS ProMotion 120Hz (where Main Thread rAF is locked at 60Hz = 16.67ms while
-    // OffscreenCanvas Worker rAF fires at 120Hz = 8.33ms), synthesize an extrapolated
-    // intermediate 120Hz frame inside native rAF (never via setTimeout off-rAF, which
-    // races WebKit's OffscreenCanvas swapchain and wastes 2x GPU on 60Hz displays)
-    // with direct 120Hz lookPort camera rotation instead of skipping every other Worker rAF.
+    // On high-Hz OffscreenCanvas Worker rAF, synthesize an extrapolated intermediate
+    // frame inside native rAF (never via off-rAF setTimeout) only when Main Thread is
+    // strictly slower than Worker rAF.
     const canSubFrame = !pendingFrame &&
       !f.menu &&
       f.hasInput &&
@@ -419,7 +548,7 @@ function startWorkerRuntime(scope) {
       sinceLastCmd >= 6.5 &&
       extrapolatedElapsed < 0.025
     if (!pendingFrame && !canSubFrame) {
-      if (now - lastTelemetryAt > 500) sendTelemetry()
+      if (now - lastTelemetryAt > 500) sendTelemetry(false, 0, Boolean(f.menu))
       return
     }
     const isSubFrame = !pendingFrame
@@ -429,15 +558,22 @@ function startWorkerRuntime(scope) {
     if (!me) return
     const inp = f.hasInput ? f.input : null
 
+    if (Boolean(f.menu) !== prevWasMenu) {
+      prevWasMenu = Boolean(f.menu)
+      lastDrawAt = 0
+    }
+    const workerIntervalMs = lastDrawAt > 0 ? (now - lastDrawAt) : 0
+    // Feed TRUE Worker presented frame interval (NOT Main-Thread f.rawFrameMs!) into
+    // game.draw(..., workerRawMs) so DRS and stepQualityBudget react to real GPU frame cost.
+    const workerRawMs = resolveWorkerRawMs(workerIntervalMs, workerStats.frameMs, f.rawFrameMs)
+
     let drawDt = f.dt
-    let drawRawMs = f.rawFrameMs
     let events
     let fxEvents
     if (isSubFrame) {
       const subDt = Math.max(0.002, Math.min(0.016, sinceLastDraw / 1000))
       extrapolatedElapsed += subDt
       drawDt = subDt
-      drawRawMs = sinceLastDraw
       // Extrapolate active players smoothly along their velocity without double-firing events.
       const players = f.state.players
       for (let i = 0; i < players.length; i++) {
@@ -470,6 +606,10 @@ function startWorkerRuntime(scope) {
       fxEvents = []
     } else {
       extrapolatedElapsed = 0
+      // Consume accumulated elapsed dt across any coalesced FRAME_CMD packets so
+      // camera/animation/simulation never suffer slow-motion stutter.
+      drawDt = Math.max(0.001, Math.min(0.1, accumulatedDt > 0 ? accumulatedDt : f.dt))
+      accumulatedDt = 0
       if (pendingLookCount > 0) {
         pendingLookDx = 0
         pendingLookDy = 0
@@ -482,7 +622,6 @@ function startWorkerRuntime(scope) {
       hasDistinctFx = false
     }
 
-    if (lastDrawAt > 0) recordWorkerFrameInterval(now - lastDrawAt)
     lastDrawAt = now
 
     f.state.events = events
@@ -518,18 +657,19 @@ function startWorkerRuntime(scope) {
     const viewArg = fxEvents !== events ? { state: f.state, me, events, fx: fxEvents } : null
     const nextWeather = game.draw(
       f.state, me, events, inp, drawDt, f.menu, f.settings, viewArg,
-      f.passiveShield, drawRawMs, camOverride
+      f.passiveShield, workerRawMs, camOverride
     )
     if (nextWeather) lastWeather = nextWeather
     activeFrameCtx = null
     lastRenderMs = performance.now() - t0
     if (f.menu) lastHudMs = 0
+    if (workerIntervalMs > 0 && !f.menu) recordWorkerFrameInterval(workerIntervalMs, lastRenderMs)
     frameSeq = f.seq
     const afterTrack = game.track?.index ?? 0
     if (game.track?.active && afterTrack > beforeTrack) {
       post({ type: MSG.AUDIO, events: [{ type: 'gate', index: afterTrack, finish: !!game.track.finish }] })
     }
-    sendTelemetry(forceMeta)
+    sendTelemetry(forceMeta, f.menu ? 0 : workerIntervalMs, Boolean(f.menu))
   }
 
   async function handleInit(msg) {
@@ -538,6 +678,7 @@ function startWorkerRuntime(scope) {
       post({ type: MSG.STAGE, stage: 'worker-alive' })
       post({ type: MSG.PROGRESS, p: 0.24 })
       canvas = msg.canvas
+      tslDebug = typeof msg.search === 'string' && msg.search.includes('tsldebug=1')
       shims = installWorkerShims(globalThis, {
         width: msg.width,
         height: msg.height,
@@ -697,6 +838,15 @@ function startWorkerRuntime(scope) {
     switch (msg.action) {
       case 'visibility':
         shims?.setHidden(msg.hidden)
+        if (msg.hidden) {
+          lastDrawAt = 0
+          accumulatedDt = 0
+        }
+        break
+      case 'resetMetrics':
+        workerStats.reset()
+        lastDrawAt = 0
+        sendTelemetry(true, 0, prevWasMenu)
         break
       case 'pilotTouch':
         shims?.setPilotTouch(msg.value)
@@ -800,6 +950,12 @@ function startWorkerRuntime(scope) {
         }
         shims?.setHidden(frameTarget.hidden)
         shims?.setPilotTouch(frameTarget.touch)
+        if (frameTarget.hidden) {
+          lastDrawAt = 0
+          accumulatedDt = 0
+        } else {
+          accumulatedDt = accumulateWorkerDt(accumulatedDt, frameTarget.dt)
+        }
         lastCmdAt = performance.now()
         hasFrame = true
         pendingFrame = true
@@ -821,6 +977,9 @@ function startWorkerRuntime(scope) {
         damageChunks = []
         activeDragoonPods = []
         extrapolatedElapsed = 0
+        accumulatedDt = 0
+        lastDrawAt = 0
+        prevWasMenu = true
         workerHud?.clear?.()
         gpuHud?.setActive?.(false)
         game?.optics?.setGlassRegions?.([])

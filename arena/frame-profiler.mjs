@@ -86,12 +86,14 @@ function pctFromSorted(sorted, count, p) {
 }
 
 function ringStats(ring, scratch, cursor, count) {
-  if (!count) return { p50: 0, p95: 0, p99: 0, max: 0 }
+  if (!count) return { p50: 0, p95: 0, p99: 0, max: 0, mean: 0 }
   const start = count === RING_SIZE ? cursor : 0
   let max = 0
+  let sum = 0
   for (let i = 0; i < count; i++) {
     const v = ring[(start + i) % RING_SIZE]
     scratch[i] = v
+    sum += v
     if (v > max) max = v
   }
   const view = scratch.subarray(0, count).sort()
@@ -99,7 +101,8 @@ function ringStats(ring, scratch, cursor, count) {
     p50: pctFromSorted(view, count, 0.5),
     p95: pctFromSorted(view, count, 0.95),
     p99: pctFromSorted(view, count, 0.99),
-    max: round1(max)
+    max: round1(max),
+    mean: round1(sum / count)
   }
 }
 
@@ -168,6 +171,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   const perfNow = () => (host?.performance?.now ? host.performance.now() : Date.now())
 
   const totalRing = new Float32Array(RING_SIZE)
+  const mainTotalRing = new Float32Array(RING_SIZE)
   const jsRing = new Float32Array(RING_SIZE)
   const gapRing = new Float32Array(RING_SIZE)
   const simRing = new Float32Array(RING_SIZE)
@@ -189,16 +193,19 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   const scratchHitch = emptyHitch()
 
   let ringCursor = 0, ringCount = 0
+  let mainRingCursor = 0, mainRingCount = 0, mainFrames = 0
   let recentCursor = 0, recentCount = 0, worstCount = 0
-  let totalFrames = 0, hitches33 = 0, hitches50 = 0, freezes120 = 0, freezes250 = 0, maxMs = 0
-  let ivFrames = 0, ivHitches33 = 0, ivHitches50 = 0, ivFreezes120 = 0, ivFreezes250 = 0, ivMaxMs = 0
+  let totalFrames = 0, hitches33 = 0, hitches50 = 0, freezes120 = 0, freezes250 = 0, gpuDriverStalls50 = 0, maxMs = 0
+  let ivFrames = 0, ivHitches33 = 0, ivHitches50 = 0, ivFreezes120 = 0, ivFreezes250 = 0, ivGpuDriverStalls50 = 0, ivMaxMs = 0
   let ivHasWorst = false
   const ivWorst = emptyHitch()
   let prevStart = 0, prevEnd = 0, frameStart = 0, phaseStart = 0, eventWindowFloor = 0
   let frameMode = 0, frameQuality = 0
   let phaseSim = 0, phaseWorld = 0, phaseMirror = 0, phaseRender = 0, phaseHud = 0
+  let latestMainSimMs = 0, latestMainHudMs = 0
   let curTotalMs = 0, curGapMs = 0, inFrame = false
   let sessionActive = false, sessionMode = 0, sessionQuality = 2
+  let offscreenWorkerMode = false
   let desynchronized = false
   let lastFreezeCheckpointAt = -Infinity
   let observer = null
@@ -373,14 +380,15 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   }
 
   function resetInterval() {
-    ivFrames = ivHitches33 = ivHitches50 = ivFreezes120 = ivFreezes250 = ivMaxMs = 0
+    ivFrames = ivHitches33 = ivHitches50 = ivFreezes120 = ivFreezes250 = ivGpuDriverStalls50 = ivMaxMs = 0
     ivHasWorst = false
   }
 
   function reset() {
     cancelPendingCheckpoint()
-    ringCursor = ringCount = recentCursor = recentCount = worstCount = 0
-    totalFrames = hitches33 = hitches50 = freezes120 = freezes250 = maxMs = 0
+    ringCursor = ringCount = mainRingCursor = mainRingCount = mainFrames = recentCursor = recentCount = worstCount = 0
+    totalFrames = hitches33 = hitches50 = freezes120 = freezes250 = gpuDriverStalls50 = maxMs = 0
+    latestMainSimMs = latestMainHudMs = 0
     resetInterval()
     eventCursor = eventCount = 0
     prevGpu.ready = false
@@ -448,20 +456,18 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     }
   }
 
-  function endFrame(endNow, rendererInfo = null, pilot = null, pendingUploads = 0) {
-    if (!inFrame) return
-    inFrame = false
-    const t = Number.isFinite(endNow) ? endNow : perfNow()
-    const jsMs = Math.max(0, t - frameStart)
-    prevEnd = t
-
+  function updateGpuSnapshot(rendererInfo) {
     let programsDelta = 0, texturesDelta = 0, geometriesDelta = 0
     if (rendererInfo) {
-      const programs = rendererInfo.programs?.length || 0
-      const textures = rendererInfo.memory?.textures || 0
-      const geometries = rendererInfo.memory?.geometries || 0
-      const calls = Number.isFinite(rendererInfo.render?.drawCalls) ? rendererInfo.render.drawCalls : (rendererInfo.render?.calls || 0)
-      const triangles = rendererInfo.render?.triangles || 0
+      const programs = Array.isArray(rendererInfo.programs)
+        ? rendererInfo.programs.length
+        : (Number.isFinite(rendererInfo.programs) ? rendererInfo.programs : 0)
+      const textures = rendererInfo.memory?.textures ?? rendererInfo.textures ?? 0
+      const geometries = rendererInfo.memory?.geometries ?? rendererInfo.geometries ?? 0
+      const calls = Number.isFinite(rendererInfo.render?.drawCalls)
+        ? rendererInfo.render.drawCalls
+        : (rendererInfo.render?.calls ?? rendererInfo.calls ?? 0)
+      const triangles = rendererInfo.render?.triangles ?? rendererInfo.triangles ?? 0
       if (prevGpu.ready) {
         programsDelta = Math.max(0, programs - prevGpu.programs)
         texturesDelta = Math.max(0, textures - prevGpu.textures)
@@ -477,18 +483,37 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       currentGpu.calls = calls
       currentGpu.triangles = triangles
     }
+    return { programsDelta, texturesDelta, geometriesDelta }
+  }
 
-    const totalMs = curTotalMs > 0 ? curTotalMs : jsMs
+  function recordPresentedSample({
+    totalMs,
+    jsMs,
+    gapMs,
+    simMs,
+    worldMs,
+    mirrorMs,
+    renderMs,
+    hudMs,
+    atMs,
+    rendererInfo = null,
+    pilot = null,
+    pendingUploads = 0,
+    isWorkerSample = false
+  }) {
+    const { programsDelta, texturesDelta, geometriesDelta } = updateGpuSnapshot(rendererInfo)
     totalFrames++
     ivFrames++
     totalRing[ringCursor] = totalMs
-    jsRing[ringCursor] = jsMs
-    gapRing[ringCursor] = curGapMs
-    simRing[ringCursor] = phaseSim
-    worldRing[ringCursor] = phaseWorld
-    mirrorRing[ringCursor] = phaseMirror
-    renderRing[ringCursor] = phaseRender
-    hudRing[ringCursor] = phaseHud
+    gapRing[ringCursor] = gapMs
+    worldRing[ringCursor] = worldMs
+    mirrorRing[ringCursor] = mirrorMs
+    renderRing[ringCursor] = renderMs
+    if (!isWorkerSample) {
+      jsRing[ringCursor] = jsMs
+      simRing[ringCursor] = simMs
+      hudRing[ringCursor] = hudMs
+    }
     ringCursor = (ringCursor + 1) % RING_SIZE
     if (ringCount < RING_SIZE) ringCount++
 
@@ -500,18 +525,19 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     if (totalMs >= 250) { freezes250++; ivFreezes250++ }
 
     if (totalMs >= 33.4 || jsMs >= 22) {
-      const { bestCode, bestArg } = latestEventSince(eventWindowFloor)
-      scratchHitch.atMs = t
-      scratchHitch.mode = frameMode
-      scratchHitch.quality = frameQuality
+      const floor = isWorkerSample ? (atMs - Math.max(280, totalMs + 100)) : eventWindowFloor
+      const { bestCode, bestArg } = latestEventSince(floor)
+      scratchHitch.atMs = atMs
+      scratchHitch.mode = isWorkerSample ? sessionMode : frameMode
+      scratchHitch.quality = isWorkerSample ? sessionQuality : frameQuality
       scratchHitch.totalMs = totalMs
       scratchHitch.jsMs = jsMs
-      scratchHitch.gapMs = curGapMs
-      scratchHitch.simMs = phaseSim
-      scratchHitch.worldMs = phaseWorld
-      scratchHitch.mirrorMs = phaseMirror
-      scratchHitch.renderMs = phaseRender
-      scratchHitch.hudMs = phaseHud
+      scratchHitch.gapMs = gapMs
+      scratchHitch.simMs = simMs
+      scratchHitch.worldMs = worldMs
+      scratchHitch.mirrorMs = mirrorMs
+      scratchHitch.renderMs = renderMs
+      scratchHitch.hudMs = hudMs
       scratchHitch.programsDelta = programsDelta
       scratchHitch.texturesDelta = texturesDelta
       scratchHitch.geometriesDelta = geometriesDelta
@@ -524,6 +550,11 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       scratchHitch.pz = safeInt(pilot?.z)
       scratchHitch.cause = classifyCause(scratchHitch)
 
+      if (totalMs >= 50 && scratchHitch.cause === 'gpu-driver-stall') {
+        gpuDriverStalls50++
+        ivGpuDriverStalls50++
+      }
+
       copyHitch(recentPool[recentCursor], scratchHitch)
       recentCursor = (recentCursor + 1) % HITCH_CAP
       if (recentCount < HITCH_CAP) recentCount++
@@ -534,9 +565,82 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       }
 
       if (sessionActive && totalMs >= CRITICAL_FREEZE_MS) {
-        checkpoint(true, false, 'freeze', t)
+        checkpoint(true, false, 'freeze', atMs)
       }
     }
+  }
+
+  function recordWorkerFrame({
+    intervalMs,
+    renderMs = 0,
+    hudMs = 0,
+    rendererInfo = null,
+    gpu = null,
+    pilot = null,
+    pendingUploads = 0,
+    atMs
+  } = {}) {
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0 || intervalMs > 15_000) return false
+    const t = Number.isFinite(atMs) ? atMs : perfNow()
+    const rMs = Number.isFinite(renderMs) && renderMs >= 0 ? renderMs : 0
+    const wHudMs = Number.isFinite(hudMs) && hudMs >= 0 ? hudMs : latestMainHudMs
+    const gapMs = Math.max(0, intervalMs - rMs)
+    recordPresentedSample({
+      totalMs: intervalMs,
+      jsMs: rMs,
+      gapMs,
+      simMs: latestMainSimMs,
+      worldMs: 0,
+      mirrorMs: 0,
+      renderMs: rMs,
+      hudMs: wHudMs,
+      atMs: t,
+      rendererInfo: rendererInfo || gpu,
+      pilot,
+      pendingUploads,
+      isWorkerSample: true
+    })
+    return true
+  }
+
+  function endFrame(endNow, rendererInfo = null, pilot = null, pendingUploads = 0) {
+    if (!inFrame) return
+    inFrame = false
+    const t = Number.isFinite(endNow) ? endNow : perfNow()
+    const jsMs = Math.max(0, t - frameStart)
+    prevEnd = t
+    const totalMs = curTotalMs > 0 ? curTotalMs : jsMs
+
+    if (offscreenWorkerMode) {
+      // Offscreen Worker owns presented render frame intervals; keep Main-Thread rAF
+      // strictly in Main-Thread diagnostic rings so idle Main-Thread rAF never masks Worker FPS/stalls.
+      mainFrames++
+      mainTotalRing[mainRingCursor] = totalMs
+      jsRing[mainRingCursor] = jsMs
+      simRing[mainRingCursor] = phaseSim
+      hudRing[mainRingCursor] = phaseHud
+      mainRingCursor = (mainRingCursor + 1) % RING_SIZE
+      if (mainRingCount < RING_SIZE) mainRingCount++
+      latestMainSimMs = phaseSim
+      latestMainHudMs = phaseHud
+      return
+    }
+
+    recordPresentedSample({
+      totalMs,
+      jsMs,
+      gapMs: curGapMs,
+      simMs: phaseSim,
+      worldMs: phaseWorld,
+      mirrorMs: phaseMirror,
+      renderMs: phaseRender,
+      hudMs: phaseHud,
+      atMs: t,
+      rendererInfo,
+      pilot,
+      pendingUploads,
+      isWorkerSample: false
+    })
   }
 
   function installObservers() {
@@ -569,14 +673,17 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
 
   function report() {
     const total = ringStats(totalRing, scratch, ringCursor, ringCount)
-    const js = ringStats(jsRing, scratch, ringCursor, ringCount)
+    const jsCursor = offscreenWorkerMode ? mainRingCursor : ringCursor
+    const jsCount = offscreenWorkerMode ? mainRingCount : ringCount
+    const js = ringStats(jsRing, scratch, jsCursor, jsCount)
     const gap = ringStats(gapRing, scratch, ringCursor, ringCount)
+    const mainTotal = offscreenWorkerMode ? ringStats(mainTotalRing, scratch, mainRingCursor, mainRingCount) : total
     const phases = {
-      sim: ringStats(simRing, scratch, ringCursor, ringCount),
+      sim: ringStats(simRing, scratch, jsCursor, jsCount),
       world: ringStats(worldRing, scratch, ringCursor, ringCount),
       mirror: ringStats(mirrorRing, scratch, ringCursor, ringCount),
       render: ringStats(renderRing, scratch, ringCursor, ringCount),
-      hud: ringStats(hudRing, scratch, ringCursor, ringCount)
+      hud: ringStats(hudRing, scratch, jsCursor, jsCount)
     }
     const worst = []
     for (let i = 0; i < worstCount; i++) worst.push(exportHitch(worstPool[i]))
@@ -586,18 +693,30 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       recent.push(exportHitch(recentPool[idx]))
     }
     const { heapMb, deviceMemoryGb } = readMemory(host)
+    const workerFps = offscreenWorkerMode && total.mean > 0 ? round1(Math.min(240, 1000 / total.mean)) : 0
+    const fpsAvg = offscreenWorkerMode
+      ? (workerFps > 0 ? Math.min(240, Math.round(workerFps)) : 0)
+      : (total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0)
+    const mainFpsAvg = mainTotal.p50 > 0 ? Math.min(240, Math.round(1000 / mainTotal.p50)) : 0
     return {
       version: 1,
       mode: MODE_NAMES[sessionMode] || 'hangar',
       quality: sessionQuality,
+      offscreenWorker: offscreenWorkerMode,
       frames: totalFrames,
       windowFrames: ringCount,
-      fpsAvg: total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0,
+      fpsAvg,
+      workerFps,
+      workerP95Ms: offscreenWorkerMode ? total.p95 : 0,
+      workerMaxMs: offscreenWorkerMode ? round1(maxMs) : 0,
+      mainFrames: offscreenWorkerMode ? mainFrames : totalFrames,
+      mainFpsAvg,
       maxMs: round1(maxMs),
       hitches33,
       hitches50,
       freezes120,
       freezes250,
+      gpuDriverStalls50,
       verdict: dominantVerdict(total, worst, recent),
       total,
       js,
@@ -619,16 +738,25 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     const verdict = (ivFreezes120 === 0 && ivHitches50 === 0 && total.p95 <= 25)
       ? 'smooth'
       : ivHasWorst ? ivWorst.cause : 'driver-frame-drop'
+    const workerFps = offscreenWorkerMode && total.mean > 0 ? round1(Math.min(240, 1000 / total.mean)) : 0
+    const fpsAvg = offscreenWorkerMode
+      ? (workerFps > 0 ? Math.min(240, Math.round(workerFps)) : 0)
+      : (total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0)
     return {
       mode: MODE_NAMES[sessionMode] || 'hangar',
       quality: sessionQuality,
+      offscreenWorker: offscreenWorkerMode,
       frames: ivFrames,
-      fpsAvg: total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0,
+      fpsAvg,
+      workerFps,
+      workerP95Ms: offscreenWorkerMode ? total.p95 : 0,
+      workerMaxMs: offscreenWorkerMode ? round1(ivMaxMs) : 0,
       maxMs: round1(ivMaxMs),
       hitches33: ivHitches33,
       hitches50: ivHitches50,
       freezes120: ivFreezes120,
       freezes250: ivFreezes250,
+      gpuDriverStalls50: ivGpuDriverStalls50,
       verdict,
       total,
       gpu: { ...currentGpu },
@@ -641,10 +769,12 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     beginFrame,
     markPhase,
     endFrame,
+    recordWorkerFrame,
     noteEvent,
     startSession,
     endSession,
     noteContextLost,
+    setOffscreenWorker(enabled) { offscreenWorkerMode = enabled === true },
     setDesynchronized(enabled) { desynchronized = enabled === true },
     flushCheckpoint,
     resetGap,
@@ -658,9 +788,11 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       observer?.disconnect?.()
       observer = null
     },
+    get offscreenWorker() { return offscreenWorkerMode },
     get hitches50() { return hitches50 },
     get freezes120() { return freezes120 },
     get freezes250() { return freezes250 },
+    get gpuDriverStalls50() { return gpuDriverStalls50 },
     get maxMs() { return maxMs },
     get previousCrash() { return previousUncleanSession }
   }

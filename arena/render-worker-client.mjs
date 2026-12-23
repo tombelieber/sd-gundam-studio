@@ -159,7 +159,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     scopeRangeDist: -1, scopeRangeTarget: false, scopeRangeCrit: false,
     scopeReadyPulse: 0, scopeCritPulse: 0, scopeBlockedPulse: 0, scopeKillPulse: 0,
     scopeShotFlash: 0, scopeHitFlash: 0,
-    workerFps: 0, workerFrameMs: 0, workerP95Ms: 0,
+    workerFps: 0, workerFrameMs: 0, workerP95Ms: 0, workerMaxMs: 0,
+    gpuDriverStalls50: 0, workerFrames: 0, workerRenderP95Ms: 0,
     drsScale: 1, drsTargetHz: 60, drsMaxTargetHz: options.maxTargetHz || 240,
     trackActive: false, trackIndex: 0, trackFinish: false,
     renderMs: 0, calls: 0, triangles: 0, programs: 0, textures: 0, geometries: 0,
@@ -229,9 +230,26 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
   let autoFitMeta = options.autoFit || null
   let gpuHudOverride = null
   const onError = typeof options.onError === 'function' ? options.onError : null
+  let workerFrameListener = typeof options.onWorkerFrame === 'function' ? options.onWorkerFrame : null
+  const nowMs = typeof options.now === 'function'
+    ? options.now
+    : () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
+  const ackTimeoutMs = Number.isFinite(options.ackTimeoutMs) ? Math.max(20, options.ackTimeoutMs) : 120
   let ready = false
   let disposed = false
   let seq = 0
+  let sentSeq = 0
+  let ackedSeq = 0
+  let inFlight = false
+  let inFlightSince = 0
+  let coalescedPending = false
+  let coalescedDt = 0
+  let coalescedRawMs = 0
+  let coalescedArgs = null
+  const coalescedEvents = []
+  const coalescedFxEvents = []
+  let hasCoalescedDistinctFx = false
+  let coalescedCount = 0
   let lookPortConnected = false
   let pendingLookPort = null
   let flightWaiters = new Map()
@@ -300,11 +318,14 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get workerFps() { return telState.workerFps },
     get workerFrameMs() { return telState.workerFrameMs },
     get workerP95Ms() { return telState.workerP95Ms },
+    get workerMaxMs() { return telState.workerMaxMs },
+    get gpuDriverStalls50() { return telState.gpuDriverStalls50 },
   }
   let ios120ActiveFn = null
   let pendingHudMeta = null
   function setHudMeta(meta) { pendingHudMeta = meta || null }
   function setIos120ActiveGetter(fn) { ios120ActiveFn = typeof fn === 'function' ? fn : null }
+  function setWorkerFrameListener(fn) { workerFrameListener = typeof fn === 'function' ? fn : null }
   function setGpuHudEnabled(enabled) {
     const next = Boolean(enabled)
     gpuHudOverride = next
@@ -313,8 +334,29 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     return next
   }
   function setAutoFit(meta) { autoFitMeta = meta || null }
+  function resetMetrics() {
+    telState.workerFps = 0
+    telState.workerFrameMs = 0
+    telState.workerP95Ms = 0
+    telState.workerMaxMs = 0
+    telState.gpuDriverStalls50 = 0
+    telState.workerFrames = 0
+    telState.workerRenderP95Ms = 0
+    coalescedCount = 0
+    sendAction('resetMetrics')
+  }
+  function clearCoalesced() {
+    inFlight = false
+    coalescedPending = false
+    coalescedDt = 0
+    coalescedRawMs = 0
+    coalescedArgs = null
+    coalescedEvents.length = 0
+    coalescedFxEvents.length = 0
+    hasCoalescedDistinctFx = false
+  }
 
-  function applyTelemetry(buf, meta) {
+  function applyTelemetry(buf, meta, workerFrame = null) {
     unpackTelemetry(buf, telState)
     camera.position.set(telState.camX, telState.camY, telState.camZ)
     camera.near = telState.camNear
@@ -336,6 +378,31 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       rendererMirror.info.programs.length = telState.programs
     }
     if (meta) workerMeta = { ...workerMeta, ...meta, offscreenWorker: true }
+    if (workerFrame && typeof workerFrame === 'object') {
+      if (Number.isFinite(workerFrame.fps)) telState.workerFps = workerFrame.fps
+      if (Number.isFinite(workerFrame.p95Ms)) telState.workerP95Ms = workerFrame.p95Ms
+      if (Number.isFinite(workerFrame.maxMs)) telState.workerMaxMs = workerFrame.maxMs
+      if (Number.isFinite(workerFrame.gpuDriverStalls50)) telState.gpuDriverStalls50 = workerFrame.gpuDriverStalls50
+      if (Number.isFinite(workerFrame.frames)) telState.workerFrames = workerFrame.frames
+      if (Number.isFinite(workerFrame.renderP95Ms)) telState.workerRenderP95Ms = workerFrame.renderP95Ms
+      if (Number.isFinite(workerFrame.intervalMs) && workerFrame.intervalMs > 0) {
+        telState.workerFrameMs = workerFrame.intervalMs
+      }
+      if (workerFrameListener) {
+        workerFrameListener({
+          ...workerFrame,
+          gpu: rendererMirror.info,
+          pendingUploads: telState.pendingUploads,
+        })
+      }
+    }
+    if (telState.seq > ackedSeq) ackedSeq = telState.seq
+    if (inFlight && ackedSeq >= sentSeq) {
+      inFlight = false
+      if (coalescedPending && coalescedArgs && !disposed) {
+        flushCoalescedFrame()
+      }
+    }
   }
 
   function connectLookPort(port) {
@@ -404,7 +471,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
         readyResolve(true)
         break
       case MSG.TELEMETRY:
-        if (msg.buf) applyTelemetry(msg.buf, msg.meta)
+        if (msg.buf) applyTelemetry(msg.buf, msg.meta, msg.workerFrame || null)
         break
       case MSG.PREPARE_FLIGHT_DONE: {
         const resolver = flightWaiters.get(msg.id)
@@ -474,18 +541,33 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     throw Object.assign(err, { code: 'WORKER_BOOT_FAILED', fallbackCanvas })
   }
 
-  function draw(state, me, events, input, dt, menu, settings, view, passiveShield, rawFrameMs, cameraOverride) {
-    if (disposed) return weatherMirror
-    const pose = view?.state ?? state
-    const actor = view?.me ?? me
-    const cues = view?.events ?? events
-    const fxCues = view?.fx ?? cues
+  function queueCoalescedEvents(cues, fxCues) {
+    if (Array.isArray(cues) && cues.length) {
+      for (let i = 0; i < cues.length; i++) coalescedEvents.push(cues[i])
+      if (coalescedEvents.length > 240) coalescedEvents.splice(0, coalescedEvents.length - 240)
+    }
+    if (fxCues && fxCues !== cues && Array.isArray(fxCues)) {
+      if (!hasCoalescedDistinctFx && coalescedEvents.length && !coalescedFxEvents.length) {
+        const back = coalescedEvents.length - (Array.isArray(cues) ? cues.length : 0)
+        for (let i = 0; i < back; i++) coalescedFxEvents.push(coalescedEvents[i])
+      }
+      hasCoalescedDistinctFx = true
+      for (let i = 0; i < fxCues.length; i++) coalescedFxEvents.push(fxCues[i])
+      if (coalescedFxEvents.length > 240) coalescedFxEvents.splice(0, coalescedFxEvents.length - 240)
+    } else if (hasCoalescedDistinctFx && Array.isArray(cues) && cues.length) {
+      for (let i = 0; i < cues.length; i++) coalescedFxEvents.push(cues[i])
+      if (coalescedFxEvents.length > 240) coalescedFxEvents.splice(0, coalescedFxEvents.length - 240)
+    }
+  }
+
+  function dispatchFrame(pose, actor, cues, fxCues, input, dt, menu, settings, passiveShield, rawFrameMs, cameraOverride) {
     const hidden = Boolean(globalThis.document?.hidden)
     const touch = Boolean(globalThis.document?.documentElement?.classList?.contains?.('pilot-touch'))
     const playerCount = pose?.players?.length || 0
     const needed = FRAME_HEADER_FLOATS + playerCount * PLAYER_STRIDE
+    const nextSeq = ++seq
     const buf = packFrameSnapshot({
-      seq: ++seq,
+      seq: nextSeq,
       dt,
       rawFrameMs: rawFrameMs === undefined ? dt * 1000 : rawFrameMs,
       state: pose,
@@ -549,7 +631,105 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
       ...(pendingHudMeta ? { hudMeta: pendingHudMeta } : {}),
     }
     pendingHudMeta = null
+    sentSeq = nextSeq
+    inFlight = true
+    inFlightSince = nowMs()
     worker.postMessage(msg, [buf.buffer])
+  }
+
+  function flushCoalescedFrame() {
+    if (!coalescedPending || !coalescedArgs || disposed) return
+    const args = coalescedArgs
+    const accDt = Math.max(0.001, Math.min(0.1, coalescedDt))
+    const accRawMs = coalescedRawMs
+    const evs = coalescedEvents.length ? coalescedEvents.splice(0) : []
+    const fxEvs = hasCoalescedDistinctFx
+      ? (coalescedFxEvents.length ? coalescedFxEvents.splice(0) : [])
+      : (coalescedFxEvents.length = 0, evs)
+    coalescedPending = false
+    coalescedDt = 0
+    coalescedRawMs = 0
+    coalescedArgs = null
+    hasCoalescedDistinctFx = false
+    dispatchFrame(
+      args.pose,
+      args.actor,
+      evs,
+      fxEvs,
+      args.input,
+      accDt,
+      args.menu,
+      args.settings,
+      args.passiveShield,
+      accRawMs,
+      args.cameraOverride
+    )
+  }
+
+  function draw(state, me, events, input, dt, menu, settings, view, passiveShield, rawFrameMs, cameraOverride) {
+    if (disposed) return weatherMirror
+    const pose = view?.state ?? state
+    const actor = view?.me ?? me
+    const cues = view?.events ?? events
+    const fxCues = view?.fx ?? cues
+    const stepDt = Number.isFinite(dt) && dt > 0 ? dt : (1 / 60)
+    const stepRawMs = rawFrameMs === undefined ? stepDt * 1000 : rawFrameMs
+    const now = nowMs()
+
+    // Frame-Ack coalescing: never flood 120Hz FRAME_CMD buffers/postMessages faster
+    // than the Render Worker draws. Accumulate true elapsed dt & combat events across
+    // coalesced frames with zero Float32Array allocation until the Worker acks.
+    if (inFlight && (now - inFlightSince) < ackTimeoutMs) {
+      coalescedCount++
+      coalescedPending = true
+      coalescedDt = Math.min(0.1, coalescedDt + stepDt)
+      coalescedRawMs += Math.max(0, Number.isFinite(stepRawMs) ? stepRawMs : 0)
+      queueCoalescedEvents(cues, fxCues)
+      const camSnap = cameraOverride?.freeCam
+        ? {
+            freeCam: true,
+            position: {
+              x: cameraOverride.position?.x ?? 0,
+              y: cameraOverride.position?.y ?? 0,
+              z: cameraOverride.position?.z ?? 0,
+            },
+            yaw: cameraOverride.yaw ?? 0,
+            pitch: cameraOverride.pitch ?? 0,
+            fov: cameraOverride.fov ?? 54,
+          }
+        : undefined
+      coalescedArgs = {
+        pose,
+        actor,
+        input,
+        menu: Boolean(menu),
+        settings,
+        passiveShield,
+        cameraOverride: camSnap,
+      }
+      return weatherMirror
+    }
+
+    let sendDt = stepDt
+    let sendRawMs = stepRawMs
+    let sendEvents = cues
+    let sendFxEvents = fxCues
+    if (coalescedPending) {
+      sendDt = Math.max(0.001, Math.min(0.1, coalescedDt + stepDt))
+      sendRawMs = coalescedRawMs + Math.max(0, Number.isFinite(stepRawMs) ? stepRawMs : 0)
+      queueCoalescedEvents(cues, fxCues)
+      sendEvents = coalescedEvents.length ? coalescedEvents.splice(0) : []
+      sendFxEvents = hasCoalescedDistinctFx
+        ? (coalescedFxEvents.length ? coalescedFxEvents.splice(0) : [])
+        : (coalescedFxEvents.length = 0, sendEvents)
+      coalescedPending = false
+      coalescedDt = 0
+      coalescedRawMs = 0
+      coalescedArgs = null
+      hasCoalescedDistinctFx = false
+    }
+
+    dispatchFrame(pose, actor, sendEvents, sendFxEvents, input, sendDt, menu, settings, passiveShield, sendRawMs, cameraOverride)
     return weatherMirror
   }
 
@@ -570,6 +750,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
 
   function reset() {
     if (disposed) return
+    clearCoalesced()
     worker.postMessage({ type: MSG.RESET })
   }
 
@@ -591,12 +772,14 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     const h = Boolean(hidden)
     if (h === lastHidden) return
     lastHidden = h
+    clearCoalesced()
     sendAction('visibility', { hidden: h })
   }
 
   function dispose() {
     if (disposed) return
     disposed = true
+    clearCoalesced()
     clearTimeout(bootTimer)
     for (const resolve of flightWaiters.values()) resolve()
     flightWaiters.clear()
@@ -666,6 +849,12 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get workerFps() { return telState.workerFps },
     get workerFrameMs() { return telState.workerFrameMs },
     get workerP95Ms() { return telState.workerP95Ms },
+    get workerMaxMs() { return telState.workerMaxMs },
+    get gpuDriverStalls50() { return telState.gpuDriverStalls50 },
+    get coalescedFrames() { return coalescedCount },
+    getDistrictDebug() { return workerMeta.districts ?? null },
+    resetMetrics,
+    setWorkerFrameListener,
     connectLookPort,
     setHidden,
     setHudMeta,

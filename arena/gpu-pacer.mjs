@@ -319,6 +319,7 @@ export function createGpuPacer(renderer, profiler = null) {
   const queue = []
   let frameIndex = 0
   let slotClaimedFrame = -1
+  let shadowUpdatedFrame = -1
   let lastUploadFrame = -10
   let prevFrameMs = 16.6
   let readyCallback = null
@@ -333,6 +334,10 @@ export function createGpuPacer(renderer, profiler = null) {
       readyCallback = null
       try { fn() } catch { /* Allow remaining uploads to continue. */ }
     }
+  }
+
+  function markShadowUpdate() {
+    shadowUpdatedFrame = frameIndex
   }
 
   function claimMirrorSlot() {
@@ -369,10 +374,12 @@ export function createGpuPacer(renderer, profiler = null) {
     if (queue.length === 0) return false
     if (renderer.getContext?.()?.isContextLost?.()) return false
     if (slotClaimedFrame === frameIndex) return false
+    // Strictly gate mid-flight texture uploads: max 1 upload per 4 frames, ONLY when
+    // previous frame < 20ms, and NEVER colliding with shadow or mirror updates.
+    if (!isMenu && (shadowUpdatedFrame === frameIndex || renderer.shadowMap?.needsUpdate)) return false
     const cooldown = isMenu ? 2 : 4
     if (frameIndex - lastUploadFrame < cooldown) return false
-    if (!isMenu && prevFrameMs > 30 && frameIndex - lastUploadFrame < 12) return false
-    if (!isMenu && prevFrameMs > 24 && frameIndex - lastUploadFrame < 8) return false
+    if (!isMenu && prevFrameMs >= 20) return false
 
     while (queue.length) {
       const job = queue.shift()
@@ -508,6 +515,7 @@ export function createGpuPacer(renderer, profiler = null) {
 
   return {
     beginFrame,
+    markShadowUpdate,
     claimMirrorSlot,
     enqueueTexture,
     noteEvent,

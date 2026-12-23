@@ -418,7 +418,7 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       selected = {
         profile: 'ios-safari-webgpu-adaptive',
         engine: 'webgpu',
-        useWorker: hasOffscreen,
+        useWorker: false,
         useGpuHud: false,
         gpuHudMaxHz: 30,
         ios120: 'adaptive',
