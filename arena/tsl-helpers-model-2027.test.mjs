@@ -114,7 +114,13 @@ test('Item 4: upgradeGeometryForWebGPU packs normalized Int8/Uint8/Int16/Uint16 
       assert.equal(asset.lod[i].boundingBox, asset.lod[0].boundingBox, `lod[${i}] shares lod[0].boundingBox`)
       assert.equal(asset.lod[i].boundingSphere, asset.lod[0].boundingSphere, `lod[${i}] shares lod[0].boundingSphere`)
     }
+    assert.ok(Array.isArray(rig.root.userData.noReflectionChildren), 'suit() attaches noReflectionChildren for O(2) ocean-mirror hiding')
+    assert.equal(rig.root.userData.noReflectionChildren.length, 2)
+    assert.ok(rig.root.userData.noReflectionChildren.every(s => s.name === 'Optical layer' && s.userData.noReflection === true))
+    assert.equal(rig.root.userData.noReflectionChildren[0].parent, rig.byName['Halo.L'])
+    assert.equal(rig.root.userData.noReflectionChildren[1].parent, rig.byName['Halo.R'])
     rig.dispose()
+    assert.equal(rig.root.userData.noReflectionChildren, undefined)
 
     // Regression (#42): Adding panelPosition (pushing bufCount 5->6) must NOT re-pack
     // an already-interleaved 5-attribute Uint8 InterleavedBuffer (uniqueGroupBufs === 1)

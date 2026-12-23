@@ -593,8 +593,10 @@ export function suit(asset,enemy=false,options=null){
     shields.push(result.item)
     return result
   }) : null
+  if(shields.length)root.userData.noReflectionChildren=shields
   function dispose(){
     for(const shield of shields){shield.geometry.dispose();shield.material.dispose()}
+    delete root.userData.noReflectionChildren
     root.removeFromParent()
     mesh.skeleton.dispose()
     mat.dispose()
