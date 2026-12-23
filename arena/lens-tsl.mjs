@@ -595,7 +595,7 @@ export function lensTSL(renderer, options = null) {
     }
     scenePass?.dispose?.()
     bloomNode?.dispose?.()
-    const targetSamples = renderer?.samples ?? 0
+    const targetSamples = renderer?.userData?.sceneSamples ?? renderer?.samples ?? 0
     scenePass = pass(scene, camera, { samples: targetSamples })
     scenePass.renderTarget.samples = targetSamples
     if (typeof renderer?.getOutputBufferType === 'function') {

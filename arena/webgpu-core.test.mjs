@@ -466,6 +466,19 @@ test('DualBandBloomNode uses 4 fixed-texture blur materials/quads, bypasses appl
     assert.match(cb.fragmentShader, /if\s*\(\s*\(\s*f32\(\s*object\.nodeUniform\d+\s*\)\s*>\s*0\.0\s*\)\s*\)/)
     optics.dispose()
 
+    // Verify lensTSL prefers renderer.userData.sceneSamples for scenePass MSAA (avoiding duplicate swapchain MSAA target).
+    const msaaRenderer = { ...renderer, samples: 0, userData: { sceneSamples: 4 } }
+    const msaaOptics = lensTSL(msaaRenderer)
+    msaaOptics.prepare(scene, cam)
+    assert.equal(msaaOptics.frameBuffer.samples, 4, 'scenePass.renderTarget must adopt renderer.userData.sceneSamples (4x MSAA)')
+    msaaOptics.dispose()
+
+    const fallbackRenderer = { ...renderer, samples: 2, userData: {} }
+    const fallbackOptics = lensTSL(fallbackRenderer)
+    fallbackOptics.prepare(scene, cam)
+    assert.equal(fallbackOptics.frameBuffer.samples, 2, 'scenePass.renderTarget must fall back to renderer.samples when sceneSamples is unset')
+    fallbackOptics.dispose()
+
     // Static check: 0 onUpdate/onRenderUpdate polling closures across all Track B world/lens TSL modules
     // and 0 un-ranged _wgInstStorage/_wgInstColorStorage .needsUpdate = true assignments.
     for (const rel of ['./lens-tsl.mjs', './skyline.mjs', './atmosphere.mjs', './moving-sky.mjs', './water.mjs', './tram-cars.mjs', './shore-crown.mjs']) {
