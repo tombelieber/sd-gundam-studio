@@ -1546,6 +1546,7 @@ async function main() {
 
     // Phase 1: Chromium/Dawn Metal runs (Desktop + Laptop Retina Chrome + Mobile Android Chrome 4x)
     chrome = await launchChrome(chromeBin)
+    await sleep(600)
     const allErrors = []
 
     const drillRun = await runDesktopDrill(chrome, playUrl)
@@ -1556,41 +1557,53 @@ async function main() {
       throw new Error(`Refusing software WebGL renderer "${renderer}". Run on real GPU or pass --allow-software explicitly.`)
     }
 
+    await sleep(400)
     const desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
     allErrors.push(...desktop1440pRun.errors.map(e => `[desktop1440pDrill] ${e}`))
 
+    await sleep(300)
     const exploreRun = await runDesktopExplore(chrome, playUrl)
     allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
 
+    await sleep(300)
     const routeRun = await runDesktopRoute(chrome, playUrl)
     allErrors.push(...routeRun.errors.map(e => `[desktopRoute] ${e}`))
 
+    await sleep(500)
     const laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
     allErrors.push(...laptopChromeRun.errors.map(e => `[laptopChromeDrill] ${e}`))
 
+    await sleep(400)
     const mobileRun = await runMobileDrill4x(chrome, playUrl)
     allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
 
     // Close Chrome completely BEFORE launching Apple WebKit so CrGpuMain releases Metal (0 GPU contention).
     await chrome.close()
     chrome = null
+    await sleep(800)
 
-    // Phase 2: Real Apple WebKit/Safari Metal runs (Laptop Safari + Mobile iOS Safari + Mobile iOS Chrome CriOS)
-    webkitBrowser = await launchWebKitBrowser({ headless: true })
-    const laptopSafariRun = await runWebKitSpecDrill(webkitBrowser, playUrl, ALL_PERF_SPECS.laptopSafariRetina)
-    allErrors.push(...laptopSafariRun.errors.map(e => `[laptopSafariDrill] ${e}`))
+    // Phase 2: Real Apple WebKit/Safari Metal runs — isolate each spec in its own WebKit GPUProcess.
+    const runIsolatedWebKitSpec = async (spec, tag) => {
+      webkitBrowser = await launchWebKitBrowser({ headless: true })
+      await sleep(350)
+      try {
+        const res = await runWebKitSpecDrill(webkitBrowser, playUrl, spec)
+        allErrors.push(...res.errors.map(e => `[${tag}] ${e}`))
+        return res
+      } finally {
+        await webkitBrowser.close().catch(() => {})
+        webkitBrowser = null
+        await sleep(400)
+      }
+    }
+
+    const laptopSafariRun = await runIsolatedWebKitSpec(ALL_PERF_SPECS.laptopSafariRetina, 'laptopSafariDrill')
     if (!opts['allow-software'] && isSoftwareRenderer(laptopSafariRun.renderer)) {
       throw new Error(`Refusing software WebKit renderer "${laptopSafariRun.renderer}".`)
     }
 
-    const mobileIosSafariRun = await runWebKitSpecDrill(webkitBrowser, playUrl, ALL_PERF_SPECS.mobileIosSafari)
-    allErrors.push(...mobileIosSafariRun.errors.map(e => `[mobileIosSafariDrill] ${e}`))
-
-    const mobileIosChromeRun = await runWebKitSpecDrill(webkitBrowser, playUrl, ALL_PERF_SPECS.mobileIosChrome)
-    allErrors.push(...mobileIosChromeRun.errors.map(e => `[mobileIosChromeDrill] ${e}`))
-
-    await webkitBrowser.close()
-    webkitBrowser = null
+    const mobileIosSafariRun = await runIsolatedWebKitSpec(ALL_PERF_SPECS.mobileIosSafari, 'mobileIosSafariDrill')
+    const mobileIosChromeRun = await runIsolatedWebKitSpec(ALL_PERF_SPECS.mobileIosChrome, 'mobileIosChromeDrill')
 
     const coldLoad = {
       bootMs: drillRun.result.bootMs,
