@@ -45,7 +45,7 @@ test('readOptions persists fpsCap preference with safe defaults and validation',
   }
 })
 
-test('mobile LOD thresholds keep hero at lod[1], rivals <=22m compact, >22m lod[2], >34m lod[3] (never diamond proxy)', () => {
+test('mobile LOD thresholds keep hero at lod[1], rivals <=22m compact, >22m lod[2], >26m lod[3] (never diamond proxy)', () => {
   assert.equal(MOBILE_RIVAL_MID_DIST, 22)
 
   // Desktop stays at lod[0] for menu/hero when quality >= 1
@@ -59,13 +59,13 @@ test('mobile LOD thresholds keep hero at lod[1], rivals <=22m compact, >22m lod[
   assert.equal(selectSuitLod({ menu: false, hero: true, quality: 1, distance: 5, coarseMobile: true }), 1)
   assert.equal(selectSuitLod({ menu: false, hero: true, quality: 0, distance: 5, coarseMobile: true }), 1)
 
-  // Mobile rivals: <=22m lod[1] (q>=1) or lod[2] (q=0); 22..34m lod[2]; >34m lod[3]
+  // Mobile rivals: <=22m lod[1] (q>=1) or lod[2] (q=0); 22..26m lod[2]; >26m lod[3]
   assert.equal(selectSuitLod({ hero: false, quality: 1, distance: 15, coarseMobile: true }), 1)
   assert.equal(selectSuitLod({ hero: false, quality: 1, distance: 22, coarseMobile: true }), 1)
   assert.equal(selectSuitLod({ hero: false, quality: 0, distance: 15, coarseMobile: true }), 2)
   assert.equal(selectSuitLod({ hero: false, quality: 1, distance: 23, coarseMobile: true }), 2)
-  assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 34, coarseMobile: true }), 2)
-  assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 35, coarseMobile: true }), 3)
+  assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 26, coarseMobile: true }), 2)
+  assert.equal(selectSuitLod({ hero: false, quality: 2, distance: 27, coarseMobile: true }), 3)
   assert.equal(selectSuitLod({ hero: false, quality: 1, distance: 50, coarseMobile: true }), 3)
 })
 
