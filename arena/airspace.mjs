@@ -248,8 +248,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   const ktx2Manager=hasKtx2Boot
     ? (prefetchedKtx2.size>0
-      ? createKtx2Manager({renderer,transcoderPath:paths.basis,fetchImpl:prefetchAwareFetch})
-      : getSharedKtx2Manager(renderer,paths.basis))
+      ? createKtx2Manager({renderer,transcoderPath:paths.basis,workerUrl:paths.ktx2Worker||null,fetchImpl:prefetchAwareFetch})
+      : getSharedKtx2Manager(renderer,paths.basis,paths.ktx2Worker||null))
     : null
   if(!ktx2Manager?.isSupported)prefetchedKtx2.clear()
   let ktx2Count=0

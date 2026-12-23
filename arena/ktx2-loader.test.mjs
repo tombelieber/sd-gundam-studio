@@ -463,3 +463,112 @@ test('createKtx2Manager trips circuit breaker on transcode timeout/EvalError and
   assert.equal(second, webpMarker)
   assert.equal(parseCalls, 1, 'subsequent textures must bypass broken KTX2 transcoder immediately')
 })
+
+test('CSP-blocked Main Thread proxies KTX2 transcoding through same-origin ktx2Worker and reconstructs CompressedTexture with zero EvalError', async () => {
+  clearTextureVramRegistry()
+  const { attachKtx2WorkerHandler } = await import('./ktx2-worker-entry.mjs')
+  const ktx2Buf = makeFakeKtx2Buffer({ width: 1024, height: 1024, levels: 2 })
+  const workerEvents = []
+  let disposedLoaderCalls = 0
+  let terminated = false
+  let createdWorkerUrl = null
+  let createdWorkerOpts = null
+
+  // Wire a real in-process pipe between createKtx2Manager's proxy Worker and attachKtx2WorkerHandler.
+  class PipeKtx2Worker {
+    constructor(url, opts) {
+      createdWorkerUrl = url
+      createdWorkerOpts = opts
+      this.onmessage = null
+      this.onerror = null
+      this._workerScope = {
+        onmessage: null,
+        postMessage: (data, transfer) => {
+          workerEvents.push({ dir: 'worker->main', data, transfer })
+          queueMicrotask(() => this.onmessage?.({ data }))
+        }
+      }
+      attachKtx2WorkerHandler(this._workerScope, {
+        loaderFactory: () => ({
+          setTranscoderPath(p) { workerEvents.push({ dir: 'setTranscoderPath', p }) },
+          setWorkerLimit(n) { workerEvents.push({ dir: 'setWorkerLimit', n }) },
+          detectSupport(adapter) {
+            workerEvents.push({
+              dir: 'detectSupport',
+              isWebGPURenderer: adapter.isWebGPURenderer,
+              astc: adapter.hasFeature('texture-compression-astc'),
+              bc: adapter.hasFeature('texture-compression-bc'),
+            })
+          },
+          parse(ab, onLoad) {
+            assert.ok(ab instanceof ArrayBuffer && ab.byteLength > 0)
+            const mip0 = { data: new Uint8Array(Math.ceil(1024 / 4) * Math.ceil(1024 / 4) * 16), width: 1024, height: 1024 }
+            const mip1 = { data: new Uint8Array(Math.ceil(512 / 4) * Math.ceil(512 / 4) * 16), width: 512, height: 512 }
+            const tex = new CompressedTexture([mip0, mip1], 1024, 1024, RGBA_ASTC_4x4_Format)
+            onLoad(tex)
+          },
+          dispose() { disposedLoaderCalls++ }
+        })
+      })
+    }
+    postMessage(data, transfer) {
+      workerEvents.push({ dir: 'main->worker', type: data.type, transferLen: transfer?.length || 0 })
+      queueMicrotask(() => this._workerScope.onmessage?.({ data }))
+    }
+    terminate() { terminated = true }
+  }
+
+  const mgr = createKtx2Manager({
+    renderer: {
+      isWebGPURenderer: true,
+      hasFeature: f => f === 'texture-compression-astc'
+    },
+    transcoderPath: '/sortie/',
+    workerUrl: '/sortie/fake-ktx2-worker.js',
+    idleTerminateMs: 30,
+    WorkerCtor: PipeKtx2Worker,
+    // Simulate /play strict CSP (no 'unsafe-eval'): direct KTX2Loader unavailable on Main Thread.
+    runtimeCheck: () => false,
+    fetchImpl: async () => ({ ok: true, arrayBuffer: async () => ktx2Buf.slice(0) }),
+    loaderFactory: () => { throw new Error('direct loader must not be invoked under strict CSP') }
+  })
+
+  assert.equal(mgr.isSupported, true, 'manager must report supported via same-origin ktx2Worker proxy')
+  const tex = await mgr.loadKtx2Texture('/sortie/sky.ktx2', { flipY: true, colorSpace: SRGBColorSpace, name: 'sky' })
+  assert.ok(tex instanceof CompressedTexture)
+  assert.equal(tex.isCompressedTexture, true)
+  assert.equal(tex.format, RGBA_ASTC_4x4_Format)
+  assert.equal(tex.image.width, 1024)
+  assert.equal(tex.image.height, 1024)
+  assert.equal(tex.mipmaps.length, 2)
+  assert.equal(tex.generateMipmaps, false)
+  assert.equal(tex.minFilter, LinearMipmapLinearFilter)
+  assert.equal(tex.magFilter, LinearFilter)
+  assert.equal(tex.flipY, true)
+  assert.equal(tex.colorSpace, SRGBColorSpace)
+  assert.equal(tex.name, 'sky')
+  assert.equal(createdWorkerUrl, '/sortie/fake-ktx2-worker.js')
+  assert.deepEqual(createdWorkerOpts, { type: 'module', name: 'arena-ktx2-worker' })
+  assert.ok(workerEvents.some(e => e.dir === 'setWorkerLimit' && e.n === 1))
+  assert.ok(workerEvents.some(e => e.dir === 'detectSupport' && e.isWebGPURenderer && e.astc && !e.bc))
+  const reply = workerEvents.find(e => e.dir === 'worker->main')
+  assert.equal(reply.transfer.length, 2, 'must transfer mipmap ArrayBuffers zero-copy')
+  assert.ok(totalTextureVramMb() > 1.2 && totalTextureVramMb() < 1.5, `expected ASTC VRAM ~1.31MB, got ${totalTextureVramMb()}`)
+
+  // Idle auto-termination cleans up worker + internal loader after idleTerminateMs with 0 inflight jobs.
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(terminated, true, 'idle ktx2 proxy worker must auto-terminate')
+  assert.equal(disposedLoaderCalls, 1)
+
+  // Verify zero SharedArrayBuffer/Atomics in ktx2-worker-entry.mjs and pack.mjs wiring.
+  const workerEntrySrc = fs.readFileSync(new URL('./ktx2-worker-entry.mjs', import.meta.url), 'utf8')
+  const stripped = workerEntrySrc.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.equal(/\bSharedArrayBuffer\b/.test(stripped), false)
+  assert.equal(/\bAtomics\b/.test(stripped), false)
+  const packSrc = fs.readFileSync(new URL('./pack.mjs', import.meta.url), 'utf8')
+  assert.match(packSrc, /ktx2Worker:\s*'arena\/ktx2-worker-entry\.mjs'/)
+  assert.match(packSrc, /paths\.ktx2Worker\s*=\s*'\/sortie\/'/)
+
+  tex.dispose()
+  mgr.dispose()
+})

@@ -245,6 +245,13 @@ function canRunKtx2Transcoder() {
     canUseDynamicFunction()
 }
 
+function canUseKtx2WorkerProxy(workerUrl, WorkerCtor = globalThis.Worker) {
+  return typeof workerUrl === 'string' &&
+    workerUrl.length > 0 &&
+    typeof WorkerCtor === 'function' &&
+    typeof globalThis.WebAssembly === 'object'
+}
+
 function createDetectSupportAdapter(renderer, support) {
   if (renderer?.isWebGPURenderer === true || support.backend !== 'webgpu') return renderer
   const featureMap = {
@@ -298,19 +305,73 @@ function parseKtx2Async(ktx2Loader, arrayBuffer, timeoutMs = 4500) {
 export function createKtx2Manager({
   renderer = null,
   transcoderPath = '/sortie/',
+  workerUrl = null,
   workerLimit = 2,
   transcodeTimeoutMs = 4500,
+  idleTerminateMs = 8000,
   loaderFactory = () => new KTX2Loader(),
+  WorkerCtor = globalThis.Worker,
   fetchImpl = globalThis.fetch,
   runtimeCheck = canRunKtx2Transcoder
 } = {}) {
   const support = detectCompressedTextureSupport(renderer)
   let loader = null
+  let proxyWorker = null
+  let proxyNextReqId = 1
+  let proxyIdleTimer = null
+  const proxyPending = new Map()
   let disposed = false
   let transcoderBroken = false
 
+  function useDirect() {
+    return Boolean(runtimeCheck())
+  }
+
+  function useProxy() {
+    return !useDirect() && canUseKtx2WorkerProxy(workerUrl, WorkerCtor)
+  }
+
+  function clearProxyIdleTimer() {
+    if (proxyIdleTimer !== null) {
+      clearTimeout(proxyIdleTimer)
+      proxyIdleTimer = null
+    }
+  }
+
+  function terminateProxyWorker() {
+    clearProxyIdleTimer()
+    if (!proxyWorker) return
+    const w = proxyWorker
+    proxyWorker = null
+    try {
+      w.onmessage = null
+      w.onerror = null
+      w.postMessage?.({ type: 'dispose' })
+    } catch {}
+    try { w.terminate?.() } catch {}
+  }
+
+  function rejectAllProxyPending(err) {
+    if (!proxyPending.size) return
+    for (const entry of proxyPending.values()) {
+      if (entry.timer !== null) clearTimeout(entry.timer)
+      entry.reject(err)
+    }
+    proxyPending.clear()
+  }
+
+  function scheduleProxyIdleTerminate() {
+    clearProxyIdleTimer()
+    if (!proxyWorker || proxyPending.size > 0 || !(Number.isFinite(idleTerminateMs) && idleTerminateMs > 0)) return
+    proxyIdleTimer = setTimeout(() => {
+      proxyIdleTimer = null
+      if (proxyPending.size === 0) terminateProxyWorker()
+    }, idleTerminateMs)
+    proxyIdleTimer?.unref?.()
+  }
+
   function ensureLoader() {
-    if (disposed || transcoderBroken || !support.supported || !transcoderPath || !runtimeCheck()) return null
+    if (disposed || transcoderBroken || !support.supported || !transcoderPath || !useDirect()) return null
     if (!loader) {
       loader = loaderFactory()
       loader.setTranscoderPath?.(transcoderPath)
@@ -320,18 +381,91 @@ export function createKtx2Manager({
     return loader
   }
 
-  function tripBreaker() {
+  function ensureProxyWorker() {
+    if (disposed || transcoderBroken || !support.supported || !transcoderPath || !useProxy()) return null
+    if (!proxyWorker) {
+      proxyWorker = new WorkerCtor(workerUrl, { type: 'module', name: 'arena-ktx2-worker' })
+      proxyWorker.onmessage = ev => {
+        const data = ev?.data
+        if (!data || typeof data !== 'object') return
+        const entry = proxyPending.get(data.reqId)
+        if (!entry) return
+        proxyPending.delete(data.reqId)
+        if (entry.timer !== null) clearTimeout(entry.timer)
+        if (proxyPending.size === 0) scheduleProxyIdleTerminate()
+        if (data.ok && Array.isArray(data.mipmaps) && data.mipmaps.length > 0 && data.width > 0 && data.height > 0) {
+          const tex = new T.CompressedTexture(data.mipmaps, data.width, data.height, data.format, data.type)
+          tex.generateMipmaps = false
+          tex.minFilter = data.mipmaps.length > 1 ? T.LinearMipmapLinearFilter : T.LinearFilter
+          tex.magFilter = T.LinearFilter
+          if (data.premultiplyAlpha) tex.premultiplyAlpha = true
+          tex.needsUpdate = true
+          entry.resolve(tex)
+        } else {
+          const err = new Error(data.error || 'KTX2 worker parse failed')
+          if (data.isEvalError) err.code = 'KTX2_EVAL_ERROR'
+          entry.reject(err)
+        }
+      }
+      proxyWorker.onerror = ev => {
+        const err = new Error(ev?.message || 'KTX2 worker failed')
+        tripBreaker(err)
+      }
+    }
+    return proxyWorker
+  }
+
+  function parseViaProxyWorker(arrayBuffer, timeoutMs = 4500) {
+    clearProxyIdleTimer()
+    const w = ensureProxyWorker()
+    if (!w) return Promise.reject(new Error('KTX2 proxy worker unavailable'))
+    return new Promise((resolve, reject) => {
+      const reqId = proxyNextReqId++
+      const entry = { resolve, reject, timer: null }
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        entry.timer = setTimeout(() => {
+          if (!proxyPending.delete(reqId)) return
+          if (proxyPending.size === 0) scheduleProxyIdleTerminate()
+          reject(Object.assign(new Error(`KTX2 transcode timed out after ${timeoutMs}ms`), {
+            code: 'KTX2_TRANSCODE_TIMEOUT'
+          }))
+        }, timeoutMs)
+        entry.timer?.unref?.()
+      }
+      proxyPending.set(reqId, entry)
+      try {
+        w.postMessage({
+          type: 'parse',
+          reqId,
+          buffer: arrayBuffer,
+          transcoderPath,
+          support
+        }, [arrayBuffer])
+      } catch (err) {
+        proxyPending.delete(reqId)
+        if (entry.timer !== null) clearTimeout(entry.timer)
+        if (proxyPending.size === 0) scheduleProxyIdleTerminate()
+        reject(err)
+      }
+    })
+  }
+
+  function tripBreaker(err = new Error('KTX2 transcoder disabled')) {
     transcoderBroken = true
     try { loader?.dispose?.() } catch {}
     loader = null
+    rejectAllProxyPending(err)
+    terminateProxyWorker()
   }
 
   async function loadKtx2Texture(url, options = {}) {
     if (disposed || transcoderBroken || !url || typeof fetchImpl !== 'function') return null
     const signal = options.signal
     if (signal?.aborted) throw abortError(signal)
-    const activeLoader = ensureLoader()
-    if (!activeLoader) return null
+    const directMode = useDirect()
+    const activeLoader = directMode ? ensureLoader() : null
+    const proxyMode = !directMode && useProxy()
+    if (!activeLoader && !proxyMode) return null
 
     const res = await fetchImpl(url, { mode: 'same-origin', ...(signal ? { signal } : {}) })
     if (!res?.ok) return null
@@ -343,10 +477,17 @@ export function createKtx2Manager({
     let tex
     try {
       const effectiveTimeout = Number.isFinite(options.transcodeTimeoutMs) ? options.transcodeTimeoutMs : transcodeTimeoutMs
-      tex = await parseKtx2Async(activeLoader, buffer, effectiveTimeout)
+      tex = activeLoader
+        ? await parseKtx2Async(activeLoader, buffer, effectiveTimeout)
+        : await parseViaProxyWorker(buffer, effectiveTimeout)
     } catch (err) {
-      if (err?.code === 'KTX2_TRANSCODE_TIMEOUT' || err instanceof EvalError || /unsafe-eval|EvalError/i.test(String(err?.message || ''))) {
-        tripBreaker()
+      if (
+        err?.code === 'KTX2_TRANSCODE_TIMEOUT' ||
+        err?.code === 'KTX2_EVAL_ERROR' ||
+        err instanceof EvalError ||
+        /unsafe-eval|EvalError/i.test(String(err?.message || ''))
+      ) {
+        tripBreaker(err)
       }
       throw err
     }
@@ -395,12 +536,14 @@ export function createKtx2Manager({
     disposed = true
     loader?.dispose?.()
     loader = null
+    rejectAllProxyPending(new Error('KTX2 manager disposed'))
+    terminateProxyWorker()
   }
 
   return {
     support,
     get isSupported() {
-      return !disposed && !transcoderBroken && support.supported && !!transcoderPath && runtimeCheck()
+      return !disposed && !transcoderBroken && support.supported && !!transcoderPath && (useDirect() || useProxy())
     },
     loadKtx2Texture,
     dispose
@@ -410,16 +553,18 @@ export function createKtx2Manager({
 let sharedManager = null
 let sharedRenderer = null
 let sharedPath = null
+let sharedWorkerUrl = null
 
-export function getSharedKtx2Manager(renderer, transcoderPath = '/sortie/') {
+export function getSharedKtx2Manager(renderer, transcoderPath = '/sortie/', workerUrl = null) {
   if (!renderer || !transcoderPath) return null
-  if (sharedManager && sharedRenderer === renderer && sharedPath === transcoderPath) {
+  if (sharedManager && sharedRenderer === renderer && sharedPath === transcoderPath && sharedWorkerUrl === workerUrl) {
     return sharedManager
   }
   sharedManager?.dispose?.()
   sharedRenderer = renderer
   sharedPath = transcoderPath
-  sharedManager = createKtx2Manager({ renderer, transcoderPath })
+  sharedWorkerUrl = workerUrl
+  sharedManager = createKtx2Manager({ renderer, transcoderPath, workerUrl })
   return sharedManager
 }
 
@@ -428,6 +573,7 @@ export function disposeSharedKtx2Manager() {
   sharedManager = null
   sharedRenderer = null
   sharedPath = null
+  sharedWorkerUrl = null
 }
 
 /**
@@ -440,12 +586,13 @@ export async function loadTextureWithKtx2Fallback({
   ktx2Manager = null,
   renderer = null,
   transcoderPath = '/sortie/',
+  workerUrl = null,
   options = {},
   loadWebp
 } = {}) {
   const signal = options?.signal
   if (ktx2Url) {
-    const manager = ktx2Manager ?? (renderer ? getSharedKtx2Manager(renderer, transcoderPath) : null)
+    const manager = ktx2Manager ?? (renderer ? getSharedKtx2Manager(renderer, transcoderPath, workerUrl) : null)
     if (manager?.isSupported) {
       try {
         const tex = await manager.loadKtx2Texture(ktx2Url, options)
