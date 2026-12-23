@@ -260,8 +260,17 @@ test('3rd-person G passiveShield deploys authentic stage/iris.js forearm Beam Sh
     assert.ok(a.halo.scale.x >= 1.1 && a.halo.scale.x <= 1.35, `Passive ${side} shield must deploy cleanly in 3P`)
     assert.ok(a.optical.material.uniforms.strength.value > 0.7)
     const normal = new T.Vector3(0, 0, 1).transformDirection(a.halo.matrixWorld).normalize()
-    assert.ok(sign * normal.x > 0.35 && normal.z > 0.55, `Passive ${side} side-buckler shield must face outward-forward, got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
+    assert.ok(sign * normal.x > 0.85 && normal.y >= 0, `Passive ${side} default side shield must face outer SIDE (not under), got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
   }
+  // Verify linked sniper rifle (w5): right rifle half (Set.R) must NEVER detach when G passive shield is ON
+  p.weapon = 5
+  p.passiveShield = 0
+  ally.run(p, 45)
+  const linkedOffDist = ally.rig.byName['Set.L'].getWorldPosition(new T.Vector3()).distanceTo(ally.rig.byName['Set.R'].getWorldPosition(new T.Vector3()))
+  p.passiveShield = 3
+  ally.run(p, 45)
+  const linkedOnDist = ally.rig.byName['Set.L'].getWorldPosition(new T.Vector3()).distanceTo(ally.rig.byName['Set.R'].getWorldPosition(new T.Vector3()))
+  assert.ok(Math.abs(linkedOnDist - linkedOffDist) < 0.005, `Linked rifle Set.L-Set.R must stay locked with G ON (off=${linkedOffDist.toFixed(3)}, on=${linkedOnDist.toFixed(3)})`)
   // Verify armed weapon (w2 twin rifles): shield stays 100% coplanar with Guard without locking weapon aim
   p.weapon = 2
   ally.run(p, 20)
@@ -475,9 +484,9 @@ test('1st-person passive Left/Right/Both Beam Shields preserve authentic stage/i
         assert.ok(normal.dot(guardNormal) > 0.999, `${label} ${s} Halo must remain 100% coplanar with real forearm Guard emitter (0 deg detachment)`)
         const viewDir = pos.clone().normalize()
         const facing = Math.abs(viewDir.dot(normal))
-        assert.ok(sign * normal.x > 0.25 && normal.z < -0.50,
-          `${label} ${s} normal must face outward-forward in camera space, got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
-        assert.ok(facing >= 0.55, `${label} ${s} must read broadly (|view·n|>=0.55), got ${facing.toFixed(2)}`)
+        assert.ok(sign * normal.x > 0.85 && normal.y >= 0,
+          `${label} ${s} default side shield must face outer SIDE (not under) in camera space, got (${normal.x.toFixed(2)}, ${normal.y.toFixed(2)}, ${normal.z.toFixed(2)})`)
+        assert.ok(facing >= 0.50, `${label} ${s} must read broadly (|view·n|>=0.50), got ${facing.toFixed(2)}`)
         const innerEdge = new T.Vector3(-sign * 0.95, 0, 0).applyMatrix4(haloInCam).applyMatrix4(camera.projectionMatrix)
         assert.ok(sign * innerEdge.x >= 0.16, `${label} ${s} inner shield edge must keep center crosshair open, got ${innerEdge.x.toFixed(2)}`)
       }

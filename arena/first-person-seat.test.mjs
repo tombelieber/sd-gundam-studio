@@ -634,10 +634,10 @@ test('1P E guard locks forearm & shield axes forward, clears center aiming retic
     const guardNormal = new T.Vector3(0, 0, 1).transformDirection(guardInCam).normalize()
     assert.ok(normal.dot(guardNormal) > 0.999, `1P passive ${s} Halo must stay 100% coplanar with real forearm Guard emitter`)
     const viewDir = pos.clone().normalize()
-    assert.ok(sign * normal.x > 0.20 && normal.z < -0.60, `1P passive ${s} normal outward-forward, got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
-    assert.ok(Math.abs(viewDir.dot(normal)) >= 0.55, `1P passive ${s} broad facing angle`)
+    assert.ok(sign * normal.x > 0.85 && normal.y >= 0, `1P passive ${s} default shield must face outer SIDE (not under), got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
+    assert.ok(Math.abs(viewDir.dot(normal)) >= 0.50, `1P passive ${s} broad side facing angle`)
     const kiteUp = new T.Vector3(0, -1, 0).transformDirection(haloInCam).normalize()
-    assert.ok(kiteUp.y > 0.65, `1P passive ${s} tall -Y kite blade must rise upright along forearm, got ${kiteUp.y.toFixed(2)}`)
+    assert.ok(kiteUp.y > 0.20, `1P passive ${s} kite blade rises naturally along side forearm, got ${kiteUp.y.toFixed(2)}`)
     const scaleMag = new T.Vector3().setFromMatrixScale(haloInCam).x
     assert.ok(scaleMag > 0.30 && scaleMag < 0.52, `1P passive ${s} scale should match ~1.08x baseScale, got ${scaleMag.toFixed(3)}`)
   }

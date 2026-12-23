@@ -172,23 +172,23 @@ export function weaponBlend(rig,asset,studio) {
           halo.scale.setScalar(Math.max(0.0001,targetScale*smoothstep(active,0.05,0.95)))
         }
       }else if(pw>0.001&&halo){
-        // Passive outer-forearm Beam Shield (G toggle): keep the MX2200 beam shield 100% locked
+        // Passive outer-forearm Beam Shield (G default): keep the MX2200 beam shield 100% locked
         // flat onto the real Guard red emitter gem (halo.quaternion.identity(), identical to E!)
-        // so it NEVER twists off the forearm or slices through arm armor/wings. Animate the
-        // actual arm & forearm cleanly into a flanking side-buckler stance on unarmed/free limbs.
-        const freeHand=f.phase==='stowed'||f.phase==='stow'||f.id==='waist'||f.id==='core'||f.id==='wings'||f.id==='burst'||(f.id==='linked'&&side==='R')
+        // and present it cleanly on the OUTER SIDE (never tilted underneath, and NEVER hijack
+        // Wrist.R during linked rifle because Set.R carries a 7.6u local offset from Wrist.R).
+        const rifleVisible=(setNode?.scale?.x??0)>=0.01||(f.id==='linked'&&f.phase!=='stowed')
+        const freeHand=!rifleVisible&&(f.phase==='stowed'||f.id==='waist'||f.id==='core'||f.id==='wings'||f.id==='burst')
         if(upper&&elbow&&freeHand){
           if(shoulder){
-            shoulder.rotateZ(sign*0.14*pw)
-            shoulder.rotateY(-sign*0.08*pw)
+            shoulder.rotateZ(sign*0.10*pw)
+            shoulder.rotateY(-sign*0.04*pw)
           }
-          // Sleek flanking side-buckler arm presentation (clearly distinct from E high frontal brace):
-          // upper arm flares cleanly wide-low; forearm rises upright-forward (orthogonal to Guard +Z)
-          // so Guard +Z faces cleanly outward-forward (+-0.58 X, 0.00 Y, +0.81 Z) and the kite blade
-          // rises upright along the forearm just like E, with zero arm/wing/torso clipping.
-          const uX=sign*0.72,uY=-0.38,uZ=0.58
-          const fX=-sign*0.18,fY=0.92,fZ=0.34
-          const nX=sign*0.58,nY=-0.04,nZ=0.81
+          // Pure lateral side-buckler arm presentation (clearly distinct from E front guard):
+          // upper arm hangs naturally wide, forearm aims cleanly forward-level, and Guard +Z
+          // faces strictly OUTWARD TO THE SIDE (+-0.97 X, +0.20 Y, +0.06 Z — NEVER under!).
+          const uX=sign*0.64,uY=-0.68,uZ=0.35
+          const fX=-sign*0.14,fY=0.22,fZ=0.965
+          const nX=sign*0.96,nY=0.18,nZ=0.22
           _armY.set(uX,uY,uZ).normalize()
           _upperQ.setFromUnitVectors(_downAxis,_armY)
           armBasis(fX,fY,fZ,nX,nY,nZ,_elbowQ)
@@ -197,7 +197,7 @@ export function weaponBlend(rig,asset,studio) {
           elbow.quaternion.slerp(_targetQ,pw)
           if(wrist){
             _wristQ.setFromAxisAngle(_downAxis,-Math.PI*sign)
-            wrist.quaternion.slerp(_wristQ,pw*0.65)
+            wrist.quaternion.slerp(_wristQ,pw*0.45)
           }
           if(guardNode){
             guardNode.position.set(0,-0.073,0.229)
