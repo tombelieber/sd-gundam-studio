@@ -372,15 +372,15 @@ test('room-chat skips auto-focus on coarse touch pointers', async t => {
   chat.close()
 })
 
-test('room-chat.css keeps closed Portrait .rchat-log in left safe lane with exact whole-line 3-message height (0 clipped top line)', () => {
+test('room-chat.css keeps closed Portrait & Landscape .rchat-log in left safe lane with exact whole-line height (0 clipped top line)', () => {
   const css = fs.readFileSync(new URL('./room-chat.css', import.meta.url), 'utf8')
   const portraitBlock = css.slice(
     css.indexOf('@media (max-width: 640px)'),
     css.indexOf('@media (max-height: 499px) and (orientation: landscape)')
   )
-  // Left safe lane clear of center Gundam & reticle (x = 50%)
-  assert.match(portraitBlock, /width:\s*min\(146px,\s*calc\(50vw - 44px\)\)/,
-    'Portrait closed .rchat-root must stay inside the left safe lane clear of center x=50%')
+  // Left safe lane clear of center Gundam & ICC bearing (402px: left 18 + width 136 = right 154, 47px clear of x=201)
+  assert.match(portraitBlock, /width:\s*min\(136px,\s*calc\(50vw - 54px\)\)/,
+    'Portrait closed .rchat-root must stay inside the left safe lane clear of center x=50% and ICC bearing')
   // Exact 3-line container height: 3 * 22px + 2 * 4px = 74px, overflow hidden, older rows hidden
   assert.match(portraitBlock, /\.rchat-root:not\(\.is-open\) \.rchat-log\s*\{[\s\S]*?gap:\s*4px;[\s\S]*?max-height:\s*74px;[\s\S]*?overflow:\s*hidden;/,
     'Portrait closed .rchat-log must lock exact 74px whole-line height with overflow:hidden')
@@ -388,8 +388,16 @@ test('room-chat.css keeps closed Portrait .rchat-log in left safe lane with exac
     'Portrait closed .rchat-log must show only latest 3 lines so 3+ messages never slice top line')
   assert.match(portraitBlock, /\.rchat-root:not\(\.is-open\) \.rchat-line\s*\{[\s\S]*?height:\s*22px;[\s\S]*?padding:\s*3px 7px;[\s\S]*?line-height:\s*16px;/,
     'Portrait closed .rchat-line must lock exact 22px integer single-line height (3+16+3)')
-  // Short Safari landscape also locks exact 2-line whole height (48px) clear of #hudInvite & center
+  // Landscape 874x402 keeps right <= 280px (left 144.5 + width 130 = 274.5px clear of #notice at 292px)
+  const landscape499 = css.slice(
+    css.indexOf('@media (max-height: 499px) and (orientation: landscape)'),
+    css.indexOf('@media (max-height: 385px) and (orientation: landscape)')
+  )
+  assert.match(landscape499, /width:\s*min\(130px,\s*16vw\)/)
+  // Short Safari landscape (874x348 & 874x292) docks left below Emote/Chat (right <= 265px) with exact 2-line integer height
   const shortLand = css.slice(css.indexOf('@media (max-height: 385px) and (orientation: landscape)'))
+  assert.match(shortLand, /width:\s*min\(226px,\s*26vw\)/)
   assert.match(shortLand, /max-height:\s*48px;[\s\S]*?overflow:\s*hidden;/)
   assert.match(shortLand, /\.rchat-line:nth-last-child\(n \+ 3\)\s*\{\s*display:\s*none;\s*\}/)
+  assert.match(shortLand, /@media \(max-height: 320px\) and \(orientation: landscape\)[\s\S]*?max-height:\s*36px;[\s\S]*?height:\s*17px;/)
 })

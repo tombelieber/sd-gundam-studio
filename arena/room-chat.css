@@ -393,7 +393,7 @@
     left: max(18px, calc(env(safe-area-inset-left) + 12px));
     top: calc(max(52px, calc(env(safe-area-inset-top) + 12px)) + 282px);
     bottom: auto;
-    width: min(146px, calc(50vw - 44px));
+    width: min(136px, calc(50vw - 54px));
     font-size: 12px;
     flex-direction: column-reverse;
   }
@@ -455,7 +455,7 @@
     position: fixed;
     left: calc(max(24px, 4.4vw, calc(env(safe-area-inset-left) + 16px)) + 106px);
     bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 190px);
-    width: min(216px, 26vw);
+    width: min(130px, 16vw);
     margin: 0;
     gap: 4px;
     max-height: 74px;
@@ -502,15 +502,28 @@
     padding: 0 12px;
   }
   .rchat-root:not(.is-open) .rchat-log {
-    left: calc(max(18px, 4.4vw, calc(env(safe-area-inset-left) + 16px)) + 188px);
-    top: calc(max(10px, env(safe-area-inset-top)) + 44px);
+    left: max(18px, 4.4vw, calc(env(safe-area-inset-left) + 16px));
+    top: calc(max(10px, env(safe-area-inset-top)) + 86px);
     bottom: auto;
-    width: min(140px, max(104px, calc(50vw - 294px)));
+    width: min(226px, 26vw);
     max-height: 48px;
     overflow: hidden;
   }
   .rchat-root:not(.is-open) .rchat-log > .rchat-line:nth-last-child(n + 3) {
     display: none;
+  }
+}
+@media (max-height: 320px) and (orientation: landscape) {
+  .rchat-root:not(.is-open) .rchat-log {
+    top: calc(max(10px, env(safe-area-inset-top)) + 85px);
+    gap: 2px;
+    max-height: 36px;
+  }
+  .rchat-root:not(.is-open) .rchat-line {
+    height: 17px;
+    padding: 1px 7px;
+    font-size: 10px;
+    line-height: 15px;
   }
 }
 @media (max-width: 552px) and (orientation: landscape) {

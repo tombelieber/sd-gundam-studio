@@ -386,6 +386,11 @@
     width: calc(var(--size) * 4.4);
     height: calc(var(--size) * 3.55);
   }
+  .pilot-controls [data-action="fire"] {
+    top: 29.5%;
+    width: calc(var(--size) * 1.44);
+    height: calc(var(--size) * 1.44);
+  }
   .pilot-tools button:first-child { border-radius: 14px 0 0 14px }
   .pilot-tools button:last-child, .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 14px 14px 0 }
   .pilot-actions, .pilot-controls .pilot-stick { bottom: var(--bottom) }

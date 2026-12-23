@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { PerspectiveCamera } from 'three'
-import { desktopHudScale, desktopInsetX, drawReticleArcs, hud, radarLayout, resolveBearingLabelY } from './hud.mjs'
+import { desktopHudScale, desktopInsetX, drawReticleArcs, hud, radarLayout, resolveBearingLabelY, resolveBearingLabelPos } from './hud.mjs'
 import { landmarks } from './landmarks.mjs'
 import {
   DAMAGE_FLASH_DURATION,
@@ -457,6 +457,8 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
         const inviteBox = { left: 66, top: 41, right: 196, bottom: 71, width: 130, height: 30 }
         const toolsBox = { left: 18, top: 52, right: 58, bottom: 204, width: 40, height: 152 }
         const emoteBox = { left: 18, top: 282, right: 108, bottom: 326, width: 90, height: 44 }
+        const chatBtnBox = { left: 18, top: 334, right: 100, bottom: 378, width: 82, height: 44 }
+        const rchatLogBox = { left: 18, top: 384, right: 154, bottom: 458, width: 136, height: 74 }
         const defenseBox = { left: 348, top: h - 286 - 153, right: 384, bottom: h - 286, width: 36, height: 153 }
         const weaponsBox = { left: 162, top: h - 92, right: 384, bottom: h - 42, width: 222, height: 50 }
         const actionsBox = { left: 268, top: h - 246, right: 384, bottom: h - 102, width: 116, height: 144 }
@@ -476,6 +478,9 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
             if (sel === '.pilot-controls .pilot-actions') return { getBoundingClientRect: () => actionsBox }
             if (sel === '.pilot-controls .pilot-stick') return { getBoundingClientRect: () => stickBox }
             if (sel === '.cwheel-mobile-btn') return { hidden: false, getBoundingClientRect: () => emoteBox }
+            if (sel === '.rchat-mobile-btn') return { hidden: false, getBoundingClientRect: () => chatBtnBox }
+            if (sel === '.rchat-root') return { hidden: false, classList: { contains: () => false }, querySelector: s => s === '.rchat-log' ? { hidden: false, getBoundingClientRect: () => rchatLogBox } : null }
+            if (sel === '.rchat-log') return { hidden: false, getBoundingClientRect: () => rchatLogBox }
             return null
           }
         }
@@ -517,7 +522,9 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
           ['stackedHpAmmo', rects.stackedHpAmmo],
           ['miniRoster', rects.miniRoster],
           ['invite', inviteBox],
-          ['emote', emoteBox]
+          ['emote', emoteBox],
+          ['chatBtn', chatBtnBox],
+          ['rchatLog', rchatLogBox]
         ]
         if (rects.bearing) named.push(['bearing', rects.bearing])
         if (rects.shieldPill) named.push(['shieldPill', rects.shieldPill])
@@ -530,6 +537,117 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
         }
       }
     }
+
+    // 4. End-to-end Landscape (874x402, 874x348, 874x292): simultaneous #notice + DESCEND flightWarning + ICC bearing + rchatLog + sniper prompt yield
+    for (const [w, h] of [[874, 402], [874, 348], [874, 292]]) {
+      globalThis.innerWidth = w
+      globalThis.innerHeight = h
+      const short350 = h <= 350
+      const noticeBox = { left: 292, top: 80, right: 582, bottom: 107, width: 290, height: 27 }
+      const inviteBox = { left: 372, top: 40, right: 502, bottom: 70, width: 130, height: 30 }
+      const toolsBox = { left: 18, top: short350 ? 10 : 16, right: 194, bottom: short350 ? 48 : 58, width: 176, height: short350 ? 38 : 42 }
+      const emoteBox = short350
+        ? { left: 38.5, top: 54, right: 126, bottom: 92, width: 87.5, height: 38 }
+        : { left: 38.5, top: 104, right: 122, bottom: 148, width: 83.5, height: 44 }
+      const chatBtnBox = short350
+        ? { left: 136.5, top: 54, right: 218, bottom: 92, width: 81.5, height: 38 }
+        : { left: 38.5, top: 156, right: 122, bottom: 200, width: 83.5, height: 44 }
+      const rchatLogBox = h <= 320
+        ? { left: 38.5, top: 95, right: 264.5, bottom: 131, width: 226, height: 36 }
+        : short350
+          ? { left: 38.5, top: 96, right: 264.5, bottom: 144, width: 226, height: 48 }
+          : { left: 144.5, top: 120, right: 274.5, bottom: 194, width: 130, height: 74 }
+      const defenseBox = short350
+        ? { left: 18, top: h - 158, right: 146, bottom: h - 118, width: 128, height: 40 }
+        : { left: 38.5, top: 210, right: 186, bottom: 256, width: 147.5, height: 46 }
+      const actionsBox = short350
+        ? { left: 671, top: h - 161, right: 856, bottom: h - 12, width: 185, height: 149 }
+        : { left: 649, top: h - 184, right: 852, bottom: h - 16, width: 203, height: 168 }
+      const weaponsBox = { left: 260, top: h - 54, right: 614, bottom: h - 12, width: 354, height: 42 }
+      const stickBox = { left: 18, top: h - 116, right: 122, bottom: h - 12, width: 104, height: 104 }
+      globalThis.document = {
+        documentElement: { classList: { contains: c => c === 'pilot-touch' } },
+        createElement: () => makeRecorderCtx(128, 128).canvas,
+        getElementById: id => {
+          if (id === 'notice') return { classList: { contains: c => c === 'visible' }, getBoundingClientRect: () => noticeBox }
+          if (id === 'hudInvite') return { hidden: false, getBoundingClientRect: () => inviteBox }
+          return null
+        },
+        querySelector: sel => {
+          if (sel === '.pilot-controls .pilot-tools') return { getBoundingClientRect: () => toolsBox }
+          if (sel === '.pilot-controls .pilot-defense') return { getBoundingClientRect: () => defenseBox }
+          if (sel === '.pilot-controls .pilot-weapons') return { getBoundingClientRect: () => weaponsBox }
+          if (sel === '.pilot-controls .pilot-actions') return { getBoundingClientRect: () => actionsBox }
+          if (sel === '.pilot-controls .pilot-stick') return { getBoundingClientRect: () => stickBox }
+          if (sel === '.cwheel-mobile-btn') return { hidden: false, getBoundingClientRect: () => emoteBox }
+          if (sel === '.rchat-mobile-btn') return { hidden: false, getBoundingClientRect: () => chatBtnBox }
+          if (sel === '.rchat-root') return { hidden: false, classList: { contains: () => false }, querySelector: s => s === '.rchat-log' ? { hidden: false, getBoundingClientRect: () => rchatLogBox } : null }
+          if (sel === '.rchat-log') return { hidden: false, getBoundingClientRect: () => rchatLogBox }
+          return null
+        }
+      }
+      const rec = makeRecorderCtx(w, h)
+      const api = hud(rec.canvas, undefined, { touch: true, dpr: 1 })
+      const airspace = { x: 420, y: 120, z: 420, west: -420, north: -420 }
+      const px = icc.x, py = airspace.y - 2.2, pz = icc.z + 205
+      const me = {
+        id: 0, team: 0, role: 0, name: 'Pilot 6705', hp: 450, maxHp: 450,
+        shieldHp: 180, maxShieldHp: 180, boost: 100, ammo: 6, sp: 85, weapon: 5,
+        x: px, y: py, z: pz, vx: 0, vy: 2, vz: 0, yaw: 0, pitch: 0
+      }
+      const cam = new PerspectiveCamera(65, w / h, 0.14, 3500)
+      cam.position.set(px, py + 1.6, pz)
+      cam.lookAt(icc.x, icc.h + 1, icc.z)
+      cam.updateMatrixWorld(true)
+      const state = { flight: true, pvp: false, activeCount: 1, score: [0, 0], remaining: 180, airspace, players: [me], time: 5 }
+      const track = { active: false, draw() {} }
+      api.draw(state, me, cam, [], 0.016, 5, 'en', {}, track, { touch: true, online: true, markers: true, weapon: 5, bank: 0 })
+
+      const rects = api.getLastHudRects()
+      assert.ok(rects.flightWarning, `${w}x${h}: expected active DESCEND flightWarning rect`)
+      assert.ok(rects.bearing, `${w}x${h}: expected active ICC bearing rect even on ultra-short 874x292 landscape`)
+      assert.ok(rects.bearing.label.includes('ICC'), `${w}x${h}: expected ICC bearing label`)
+      if (h === 348) {
+        const drewSniperHint = rec.texts.some(t => String(t.text).includes('SCOPE'))
+        assert.equal(drewSniperHint, false, '874x348: sniper LOCK|SCOPE hint must yield while flightWarning occupies the upper sky lane')
+      }
+      const named = [
+        ['notice', noticeBox],
+        ['invite', inviteBox],
+        ['flightWarning', rects.flightWarning],
+        ['bearing', rects.bearing],
+        ['rchatLog', rchatLogBox],
+        ['emote', emoteBox],
+        ['chatBtn', chatBtnBox],
+        ['tools', toolsBox],
+        ['defense', defenseBox],
+        ['actions', actionsBox],
+        ['weapons', weaponsBox]
+      ]
+      if (rects.miniRoster) named.push(['miniRoster', rects.miniRoster])
+      for (let i = 0; i < named.length; i++) {
+        for (let j = i + 1; j < named.length; j++) {
+          const [na, a] = named[i], [nb, b] = named[j]
+          assert.equal(boxesOverlap(a, b), false,
+            `${w}x${h} landscape: ${na} ${JSON.stringify(a)} overlapped ${nb} ${JSON.stringify(b)}`)
+        }
+      }
+    }
+
+    // 5. Short landscape <=350px input-touch.css action:fire clears both action:lock and action:boost with >= 1.5px gap
+    const touchCss = fs.readFileSync(new URL('./input-touch.css', import.meta.url), 'utf8')
+    const shortTouch = touchCss.slice(touchCss.indexOf('@media (max-height: 350px) and (orientation: landscape)'))
+    const fireMatch = shortTouch.match(/\[data-action="fire"\]\s*\{[\s\S]*?top:\s*([\d.]+)%;[\s\S]*?height:\s*calc\(var\(--size\)\s*\*\s*([\d.]+)\)/)
+    assert.ok(fireMatch, 'short landscape <=350px must size and position [data-action="fire"] cleanly')
+    const size = 42, actH = size * 3.55
+    const fireTop = (Number(fireMatch[1]) / 100) * actH
+    const fireBot = fireTop + size * Number(fireMatch[2])
+    assert.ok(fireTop >= size + 1.5, `short landscape fire top (${fireTop.toFixed(2)}) must clear lock bottom (${size})`)
+    assert.ok(fireBot <= actH - size - 1.5, `short landscape fire bottom (${fireBot.toFixed(2)}) must clear boost top (${(actH - size).toFixed(2)})`)
+    assert.ok(resolveBearingLabelPos(437, 146, 96, 874, 292, 50, 164, [
+      { left: 292, top: 80, right: 582, bottom: 107 },
+      { left: 465, top: 134, right: 535, bottom: 158 }
+    ]), 'resolveBearingLabelPos must find a horizontal sky slot on saturated 874x292')
   } finally {
     if (prevDoc === undefined) delete globalThis.document
     else globalThis.document = prevDoc

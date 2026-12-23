@@ -33,9 +33,15 @@ const titles={
   k11:['Victoria Dockside','尖沙咀海濱'],wheel:['Observation Wheel','香港摩天輪'],hopewell:['Hopewell Centre','合和中心']
 }
 const bearingCandidatesScratch=new Float64Array(16)
+const bearingXScratch=new Float64Array(32)
+const bearingPosScratch={x:0,y:0}
 const bearingAvoidScratch=[]
 const noticeRectScratch={left:0,top:0,right:0,bottom:0}
 const inviteRectScratch={left:0,top:0,right:0,bottom:0}
+const rchatRectScratch={left:0,top:0,right:0,bottom:0}
+const emoteRectScratch={left:0,top:0,right:0,bottom:0}
+const chatBtnRectScratch={left:0,top:0,right:0,bottom:0}
+const radarRectScratch={left:0,top:0,right:0,bottom:0}
 const stackedRectScratch={left:0,top:0,right:0,bottom:0}
 const fwRectScratch={left:0,top:0,right:0,bottom:0,width:0,height:0,compact:false,caption:'',meters:0}
 const bearingRectScratch={left:0,top:0,right:0,bottom:0,width:0,height:27,label:''}
@@ -84,7 +90,51 @@ export function resolveBearingLabelY(cx,cy,len,h,topSafeY,bottomHudTop,avoidBoxe
   return bestY
 }
 
-function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54,avoidBoxes=null,outRect=null){
+export function resolveBearingLabelPos(cx,cy,len,w,h,topSafeY,bottomHudTop,avoidBoxes=null,gap=8,out=null,minX=12,maxX=w-12){
+  const directY=resolveBearingLabelY(cx,cy,len,h,topSafeY,bottomHudTop,avoidBoxes,gap)
+  if(directY!==null){
+    const res=out||{}
+    res.x=cx;res.y=directY
+    return res
+  }
+  const halfW=len*0.5
+  const loX=minX+halfW
+  const hiX=maxX-halfW
+  if(hiX<loX)return null
+  let xCount=0
+  const pushX=v=>{
+    if(xCount>=bearingXScratch.length)return
+    if(v>=loX&&v<=hiX)bearingXScratch[xCount++]=v
+  }
+  if(avoidBoxes){
+    for(let i=0;i<avoidBoxes.length;i++){
+      const r=avoidBoxes[i]
+      if(!r)continue
+      pushX(r.left-gap-halfW)
+      pushX(r.right+gap+halfW)
+    }
+  }
+  pushX(cx-len-24)
+  pushX(cx+len+24)
+  pushX(loX)
+  pushX(hiX)
+  let bestX=0,bestY=0,bestScore=Infinity,found=false
+  for(let i=0;i<xCount;i++){
+    const candX=bearingXScratch[i]
+    const candY=resolveBearingLabelY(candX,cy,len,h,topSafeY,bottomHudTop,avoidBoxes,gap)
+    if(candY===null)continue
+    const score=Math.hypot(candX-cx,(candY-cy)*1.4)
+    if(score<bestScore){
+      bestScore=score;bestX=candX;bestY=candY;found=true
+    }
+  }
+  if(!found)return null
+  const res=out||{}
+  res.x=bestX;res.y=bestY
+  return res
+}
+
+function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54,avoidBoxes=null,outRect=null,minX=12,maxX=w-12){
   const code=typeof zh==='string'?(normalizeLocale(zh)||'en'):(zh?'zh-HK':'en')
   const isZh=isZhLocale(code)
   let aim=.26,hasChosen=false
@@ -111,20 +161,21 @@ function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54,avoidBoxes=null,ou
     labelWidthCache.set(label,measured)
   }
   const len=Math.min(w*.72,measured+23)
-  const labelY=resolveBearingLabelY(cx,cy,len,h,topSafeY,bottomHudTop,avoidBoxes,8)
-  if(labelY===null)return null
+  const pos=resolveBearingLabelPos(cx,cy,len,w,h,topSafeY,bottomHudTop,avoidBoxes,8,bearingPosScratch,minX,maxX)
+  if(!pos)return null
+  const labelX=pos.x,labelY=pos.y
   g.save()
   g.globalAlpha=clamp((.26-aim)*14,0,1)
   g.strokeStyle=blue;g.lineWidth=1.5
-  g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,labelY);g.stroke()
+  g.beginPath();g.moveTo(cx,cy);g.lineTo(labelX,labelY);g.stroke()
   plate(g,cx-2,cy-2,4,4,blue,0)
-  glass(g,cx-len/2,labelY-14,len,27,13.5,'rgba(6,20,34,0.68)','rgba(148,228,255,0.28)',false)
-  type(g,label,cx,labelY,15,blue,'center',len-14)
+  glass(g,labelX-len/2,labelY-14,len,27,13.5,'rgba(6,20,34,0.68)','rgba(148,228,255,0.28)',false)
+  type(g,label,labelX,labelY,15,blue,'center',len-14)
   g.restore()
   const rect=outRect||{}
-  rect.left=cx-len/2
+  rect.left=labelX-len/2
   rect.top=labelY-14
-  rect.right=cx+len/2
+  rect.right=labelX+len/2
   rect.bottom=labelY+13
   rect.width=len
   rect.height=27
@@ -738,14 +789,6 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       layout={...touchLayout(w,h,opts.cockpit),cockpit:opts.cockpit}
     }
     if(me.hp>0&&opts.scope?.open>0.02)drawSniperScope(g,w,h,opts.scope,me,t,code,opts.reduced,touch,layout)
-    else if(me.hp>0&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
-      const since = t - sniperEquipAt
-      if (since >= 0 && since < 6.5) {
-        const a = Math.min(1, since / 0.25) * Math.min(1, (6.5 - since) / 0.8)
-        const touchShieldTop = touch && layout?.y ? (cruising ? layout.y - 6 : layout.y - 26) : 0
-        drawSniperPrompt(g, w, h, a, code, touch, !!opts.reduced, t, touchShieldTop)
-      }
-    }
     if(me.hp>0&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code,t,scale,arcFxScratch)
     track.draw(g,code)
     const bearingBottomCap = touch
@@ -895,6 +938,35 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         inviteRect=inviteRectScratch
       }
     }
+    let rchatRect=null
+    let emoteRect=null
+    let chatBtnRect=null
+    if(typeof document!=='undefined'){
+      const rchatRootEl=document.querySelector('.rchat-root')
+      const rchatLogEl=rchatRootEl&&!rchatRootEl.hidden&&!rchatRootEl.classList?.contains('is-faded')
+        ? (rchatRootEl.querySelector?.('.rchat-log')||document.querySelector('.rchat-log'))
+        : (!rchatRootEl ? document.querySelector('.rchat-log') : null)
+      const rr=rchatLogEl&&!rchatLogEl.hidden?rchatLogEl.getBoundingClientRect?.():null
+      if(rr&&rr.width>1&&rr.height>1){
+        rchatRectScratch.left=rr.left;rchatRectScratch.top=rr.top
+        rchatRectScratch.right=rr.right;rchatRectScratch.bottom=rr.bottom
+        rchatRect=rchatRectScratch
+      }
+      const emoteEl=document.querySelector('.cwheel-mobile-btn')
+      const er=emoteEl&&!emoteEl.hidden?emoteEl.getBoundingClientRect?.():null
+      if(er&&er.width>1&&er.height>1){
+        emoteRectScratch.left=er.left;emoteRectScratch.top=er.top
+        emoteRectScratch.right=er.right;emoteRectScratch.bottom=er.bottom
+        emoteRect=emoteRectScratch
+      }
+      const chatBtnEl=document.querySelector('.rchat-mobile-btn')
+      const cr=chatBtnEl&&!chatBtnEl.hidden?chatBtnEl.getBoundingClientRect?.():null
+      if(cr&&cr.width>1&&cr.height>1){
+        chatBtnRectScratch.left=cr.left;chatBtnRectScratch.top=cr.top
+        chatBtnRectScratch.right=cr.right;chatBtnRectScratch.bottom=cr.bottom
+        chatBtnRect=chatBtnRectScratch
+      }
+    }
     let fwMinY=stacked?compactY+(cruising?109:130):0
     if(stacked&&miniRosterBox&&miniRosterBox.bottom>0){
       fwMinY=Math.max(fwMinY,miniRosterBox.bottom+21)
@@ -903,13 +975,11 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       fwMinY=Math.max(fwMinY,noticeRect.bottom+23)
     }
     let fwCenterX=w/2
-    if(stacked&&typeof document!=='undefined'){
-      const emoteEl=document.querySelector('.cwheel-mobile-btn')
-      const er=emoteEl&&!emoteEl.hidden?emoteEl.getBoundingClientRect?.():null
+    if(stacked&&emoteRect){
       const fwBottomEst=Math.round(Math.max(h*.29,fwMinY))+16
-      if(er&&er.width>1&&fwBottomEst>er.top-4&&fwCenterX-91<er.right+6){
+      if(fwBottomEst>emoteRect.top-4&&fwCenterX-91<emoteRect.right+6){
         const maxRight=(layout?.guard?.left??w-18)-6
-        fwCenterX=Math.min(Math.max(fwCenterX,er.right+97),maxRight-92)
+        fwCenterX=Math.min(Math.max(fwCenterX,emoteRect.right+97),maxRight-92)
       }
     }
     let fwRect=null
@@ -936,10 +1006,46 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       if(fwRect)bearingAvoidScratch.push(fwRect)
       if(noticeRect)bearingAvoidScratch.push(noticeRect)
       if(inviteRect)bearingAvoidScratch.push(inviteRect)
+      if(rchatRect)bearingAvoidScratch.push(rchatRect)
+      if(emoteRect)bearingAvoidScratch.push(emoteRect)
+      if(chatBtnRect)bearingAvoidScratch.push(chatBtnRect)
       if(miniRosterBox)bearingAvoidScratch.push(miniRosterBox)
       if(compassBox)bearingAvoidScratch.push(compassBox)
       if(stacked)bearingAvoidScratch.push(stackedRectScratch)
-      hudRectsScratch.bearing=bearing(g,w,h,me,camera,code,bearingBottomCap,safe+50,bearingAvoidScratch,bearingRectScratch)
+      if(!track.active||w>610){
+        radarRectScratch.left=rX-radius;radarRectScratch.top=rY-radius
+        radarRectScratch.right=rX+radius;radarRectScratch.bottom=rY+radius
+        bearingAvoidScratch.push(radarRectScratch)
+      }
+      if(touch&&layout){
+        if(layout.tools?.width)bearingAvoidScratch.push(layout.tools)
+        if(layout.guard?.width)bearingAvoidScratch.push(layout.guard)
+        if(layout.fire?.width)bearingAvoidScratch.push(layout.fire)
+        if(layout.keys?.width)bearingAvoidScratch.push(layout.keys)
+        if(layout.stick?.width)bearingAvoidScratch.push(layout.stick)
+      }
+      hudRectsScratch.bearing=bearing(g,w,h,me,camera,code,bearingBottomCap,safe+50,bearingAvoidScratch,bearingRectScratch,12+safeLeft,w-12-safeRight)
+    }
+    if(!(opts.scope?.open>0.02)&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
+      const since = t - sniperEquipAt
+      if (since >= 0 && since < 6.5) {
+        let promptBlocked=false
+        if(touch&&w>h){
+          const promptCy=Math.max(96,Math.round(h/2-52))
+          const pTop=promptCy-18,pBot=promptCy+18,pLeft=w/2-145,pRight=w/2+145
+          const bRect=hudRectsScratch.bearing
+          promptBlocked=Boolean(
+            (fwRect&&pRight>fwRect.left&&pLeft<fwRect.right&&pBot>fwRect.top&&pTop<fwRect.bottom)
+            ||(noticeRect&&pRight>noticeRect.left&&pLeft<noticeRect.right&&pBot>noticeRect.top&&pTop<noticeRect.bottom)
+            ||(bRect&&pRight>bRect.left&&pLeft<bRect.right&&pBot>bRect.top&&pTop<bRect.bottom)
+          )
+        }
+        if(!promptBlocked){
+          const a = Math.min(1, since / 0.25) * Math.min(1, (6.5 - since) / 0.8)
+          const touchShieldTop = touch && layout?.y ? (cruising ? layout.y - 6 : layout.y - 26) : 0
+          drawSniperPrompt(g, w, h, a, code, touch, !!opts.reduced, t, touchShieldTop)
+        }
+      }
     }
     const compactCockpit=opts.cockpit&&opts.cockpitConsole&&w<900
     const blocked = stop ? [layout?.tools, layout?.keys, layout?.fire, layout?.guard, layout?.stick].filter(Boolean) : null
