@@ -120,63 +120,50 @@ function listArenaSourceFiles(absRoot) {
 export function stripJsComments(source) {
   let out = ''
   let i = 0
+  let segStart = 0
   const n = source.length
-  let inSingle = false
-  let inDouble = false
-  let inTemplate = false
+  let quote = 0
   let escaped = false
 
   while (i < n) {
-    const ch = source[i]
-    const next = source[i + 1]
-
-    if (inSingle) {
-      out += ch
+    const code = source.charCodeAt(i)
+    if (quote !== 0) {
       if (escaped) escaped = false
-      else if (ch === '\\') escaped = true
-      else if (ch === "'") inSingle = false
+      else if (code === 92 /* \ */) escaped = true
+      else if (code === quote) quote = 0
       i++
       continue
     }
-    if (inDouble) {
-      out += ch
-      if (escaped) escaped = false
-      else if (ch === '\\') escaped = true
-      else if (ch === '"') inDouble = false
-      i++
-      continue
-    }
-    if (inTemplate) {
-      out += ch
-      if (escaped) escaped = false
-      else if (ch === '\\') escaped = true
-      else if (ch === '`') inTemplate = false
-      i++
-      continue
-    }
-
-    if (ch === '/' && next === '/') {
-      i += 2
-      while (i < n && source[i] !== '\n') i++
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      i += 2
-      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
-        if (source[i] === '\n') out += '\n'
-        i++
+    if (code === 47 /* / */ && i + 1 < n) {
+      const next = source.charCodeAt(i + 1)
+      if (next === 47 /* / */) {
+        if (i > segStart) out += source.slice(segStart, i)
+        i += 2
+        while (i < n && source.charCodeAt(i) !== 10 /* \n */) i++
+        segStart = i
+        continue
       }
-      i += 2
-      continue
+      if (next === 42 /* * */) {
+        if (i > segStart) out += source.slice(segStart, i)
+        i += 2
+        let nl = ''
+        while (i < n && !(source.charCodeAt(i) === 42 && source.charCodeAt(i + 1) === 47)) {
+          if (source.charCodeAt(i) === 10 /* \n */) nl += '\n'
+          i++
+        }
+        if (nl) out += nl
+        i = Math.min(n, i + 2)
+        segStart = i
+        continue
+      }
     }
-
-    if (ch === "'") inSingle = true
-    else if (ch === '"') inDouble = true
-    else if (ch === '`') inTemplate = true
-
-    out += ch
+    if (code === 39 /* ' */ || code === 34 /* " */ || code === 96 /* ` */) {
+      quote = code
+    }
     i++
   }
+  if (segStart === 0) return source
+  if (segStart < n) out += source.slice(segStart)
   return out
 }
 
