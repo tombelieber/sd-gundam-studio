@@ -113,6 +113,7 @@ export function createPlayStatsStore(storage, { maxActorRows = DEFAULT_MAX_ACTOR
       else if (ev.event === 'solo_started') soloStarts = 1
       else if (ev.event === 'room_joined') roomJoins = 1
       else if (ev.event === 'session_summary') {
+        if (String(p.mode || '').trim().toLowerCase() === 'replay') continue
         summaries = 1
         playSec = clampInt(p.play_sec, 86_400)
         actions = clampInt(p.actions, 10_000)
@@ -308,7 +309,7 @@ export function createPlayStatsStore(storage, { maxActorRows = DEFAULT_MAX_ACTOR
     const seriesAgg = new Map()
 
     for (const row of bucketRows) {
-      const sessions = row.sessions_started + row.solo_starts + row.room_joins
+      const sorties = row.solo_starts + row.room_joins
       sessionsStarted += row.sessions_started
       soloStarts += row.solo_starts
       roomJoins += row.room_joins
@@ -319,19 +320,19 @@ export function createPlayStatsStore(storage, { maxActorRows = DEFAULT_MAX_ACTOR
       if (row.mode !== 'unknown') {
         let ma = modeAgg.get(row.mode)
         if (!ma) { ma = { sessions: 0, playSec: 0 }; modeAgg.set(row.mode, ma) }
-        ma.sessions += Math.max(sessions, row.summaries)
+        ma.sessions += Math.max(sorties, row.summaries)
         ma.playSec += row.play_sec
       }
 
       let da = deviceAgg.get(row.device)
       if (!da) { da = { sessions: 0, playSec: 0 }; deviceAgg.set(row.device, da) }
-      da.sessions += Math.max(sessions, row.summaries)
+      da.sessions += row.sessions_started
       da.playSec += row.play_sec
 
       const hourBucket = Math.floor(row.bucket / ACTOR_BUCKET_MS) * ACTOR_BUCKET_MS
       let sb = seriesAgg.get(hourBucket)
       if (!sb) { sb = { sessions: 0, playSec: 0 }; seriesAgg.set(hourBucket, sb) }
-      sb.sessions += Math.max(sessions, row.summaries)
+      sb.sessions += row.sessions_started
       sb.playSec += row.play_sec
     }
 

@@ -86,12 +86,14 @@ function pctFromSorted(sorted, count, p) {
 }
 
 function ringStats(ring, scratch, cursor, count) {
-  if (!count) return { p50: 0, p95: 0, p99: 0, max: 0 }
-  const start = count === RING_SIZE ? cursor : 0
+  if (!count) return { p50: 0, p95: 0, p99: 0, max: 0, mean: 0 }
+  const start = (cursor - count + RING_SIZE) % RING_SIZE
   let max = 0
+  let sum = 0
   for (let i = 0; i < count; i++) {
     const v = ring[(start + i) % RING_SIZE]
     scratch[i] = v
+    sum += v
     if (v > max) max = v
   }
   const view = scratch.subarray(0, count).sort()
@@ -99,7 +101,8 @@ function ringStats(ring, scratch, cursor, count) {
     p50: pctFromSorted(view, count, 0.5),
     p95: pctFromSorted(view, count, 0.95),
     p99: pctFromSorted(view, count, 0.99),
-    max: round1(max)
+    max: round1(max),
+    mean: round1(sum / count)
   }
 }
 
@@ -187,6 +190,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   const currentGpu = { programs: 0, textures: 0, geometries: 0, calls: 0, triangles: 0 }
   const prevGpu = { ready: false, programs: 0, textures: 0, geometries: 0 }
   const scratchHitch = emptyHitch()
+  const sortScratch = emptyHitch()
 
   let ringCursor = 0, ringCount = 0
   let recentCursor = 0, recentCount = 0, worstCount = 0
@@ -441,9 +445,9 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     else return
     copyHitch(worstPool[idx], item)
     while (idx > 0 && worstPool[idx].totalMs > worstPool[idx - 1].totalMs) {
-      copyHitch(scratchHitch, worstPool[idx - 1])
+      copyHitch(sortScratch, worstPool[idx - 1])
       copyHitch(worstPool[idx - 1], worstPool[idx])
-      copyHitch(worstPool[idx], scratchHitch)
+      copyHitch(worstPool[idx], sortScratch)
       idx--
     }
   }
@@ -614,7 +618,8 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   }
 
   function intervalStats() {
-    const total = ringStats(totalRing, scratch, ringCursor, ringCount)
+    const ivCount = Math.min(ivFrames, ringCount)
+    const total = ringStats(totalRing, scratch, ringCursor, ivCount)
     const { heapMb } = readMemory(host)
     const verdict = (ivFreezes120 === 0 && ivHitches50 === 0 && total.p95 <= 25)
       ? 'smooth'
@@ -624,6 +629,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       quality: sessionQuality,
       frames: ivFrames,
       fpsAvg: total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0,
+      fpsMean: total.mean > 0 ? Math.min(240, Math.round(1000 / total.mean)) : 0,
       maxMs: round1(ivMaxMs),
       hitches33: ivHitches33,
       hitches50: ivHitches50,

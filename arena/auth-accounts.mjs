@@ -178,6 +178,12 @@ export class PilotAccounts extends DurableObject {
     return current?{pilot:{name:current.name},expiresAt:current.expiresAt,renewed:Boolean(current.renewed)}:{pilot:null}
   }
 
+  // Internal analytics RPC: returns the stable account handle without exposing it on HTTP /auth/*.
+  analyticsSession(digest) {
+    const current=this.#db().session(digest,Date.now())
+    return current?{actorId:current.id,hasPilot:true}:{actorId:null,hasPilot:false}
+  }
+
   admit(digest,shard,followRoom) {
     if(!validShard(shard)||!isToken(digest))return null
     const now=Date.now()
