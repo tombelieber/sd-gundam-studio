@@ -373,7 +373,10 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       profile: useWorker ? 'desktop-webgpu-worker' : 'desktop-webgpu-main',
       engine: 'webgpu',
       useWorker,
-      useGpuHud: !desktopCoarse,
+      // Main-Thread Desktop WebGPU draws directly to native <canvas id="hud"> in
+      // 0-latency lockstep (avoiding +2.5ms CPU/frame & +16MB VRAM GPU-HUD uploads).
+      // Desktop GPU HUD is enabled only when running Offscreen Worker (e.g. ?worker=1).
+      useGpuHud: false,
       gpuHudMaxHz: 30,
       ios120: false,
       maxDpr: 1.5,
@@ -455,7 +458,14 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       selected.fallbackReason = ''
     }
   }
-  if (overrides.worker !== null) selected.useWorker = overrides.worker
+  if (overrides.worker !== null) {
+    selected.useWorker = overrides.worker
+    if (overrides.worker === true && overrides.hud === null && selected.engine === 'webgpu' && isDesktop && !env.coarseMobile) {
+      selected.useGpuHud = true
+    } else if (overrides.worker === false && overrides.hud === null && selected.profile === 'desktop-webgpu-worker') {
+      selected.useGpuHud = false
+    }
+  }
   if (overrides.hud !== null) selected.useGpuHud = overrides.hud
   if (overrides.ios120 !== null) selected.ios120 = overrides.ios120
   if (overrides.fps !== null) selected.targetHz = overrides.fps

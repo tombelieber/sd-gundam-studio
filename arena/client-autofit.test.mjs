@@ -228,13 +228,17 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   assert.equal(macProf.profile, 'desktop-webgpu-main')
   assert.equal(macProf.engine, 'webgpu')
   assert.equal(macProf.useWorker, false)
-  assert.equal(macProf.useGpuHud, true)
+  assert.equal(macProf.useGpuHud, false)
   assert.equal(macProf.gpuHudMaxHz, 30)
   assert.equal(macProf.ios120, false)
   assert.equal(macProf.targetHz, 120)
   assert.equal(macProf.qualityCap, 2)
-  // Explicit ?worker=1 debug override still activates Offscreen Worker on Desktop
-  assert.equal(selectClientProfile(macEnv, { search: '?worker=1' }).useWorker, true)
+  // Explicit ?worker=1 debug override still activates Offscreen Worker + GPU HUD on Desktop
+  const macWorkerProf = selectClientProfile(macEnv, { search: '?worker=1' })
+  assert.equal(macWorkerProf.useWorker, true)
+  assert.equal(macWorkerProf.useGpuHud, true)
+  // Explicit ?worker=1&hud=2d still lets user force 2D HUD
+  assert.equal(selectClientProfile(macEnv, { search: '?worker=1&hud=2d' }).useGpuHud, false)
   // Desktop WebGPU without OffscreenCanvas still gets desktop-webgpu-main
   assert.equal(selectClientProfile({ ...macEnv, hasOffscreenCanvas: false }).profile, 'desktop-webgpu-main')
 
