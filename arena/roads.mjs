@@ -87,13 +87,7 @@ export function roads(scene,pavement,options=null) {
     },
     prepareFlight(renderer,camera) {
       move.prepare?.()
-      const { mesh, glow, restore } = withPreparedMeshes()
-      try {
-        renderer.compile(mesh,camera,scene)
-        if (glow) renderer.compile(glow,camera,scene)
-      } finally {
-        restore()
-      }
+      renderer.compile(enclosure(),camera,scene)
     },
     async prepareFlightAsync(renderer,camera) {
       move.prepare?.()
