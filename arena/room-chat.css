@@ -111,6 +111,13 @@
   min-width: 0;
 }
 .rchat-log:empty {display: none}
+.rchat-root:not(.is-open) .rchat-log {
+  max-height: none;
+  overflow: hidden;
+}
+.rchat-root:not(.is-open) .rchat-log > .rchat-line:nth-last-child(n + 5) {
+  display: none;
+}
 .rchat-root.is-faded:not(.is-open) .rchat-log {
   opacity: 0;
   transform: translateY(4px);

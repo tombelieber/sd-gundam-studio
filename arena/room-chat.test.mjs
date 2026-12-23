@@ -372,8 +372,13 @@ test('room-chat skips auto-focus on coarse touch pointers', async t => {
   chat.close()
 })
 
-test('room-chat.css keeps closed Portrait & Landscape .rchat-log in left safe lane with exact whole-line height (0 clipped top line)', () => {
+test('room-chat.css keeps closed Desktop, Portrait & Landscape .rchat-log free of clipped top lines', () => {
   const css = fs.readFileSync(new URL('./room-chat.css', import.meta.url), 'utf8')
+  const desktopBlock = css.slice(0, css.indexOf('@media (max-width: 640px)'))
+  assert.match(desktopBlock, /\.rchat-root:not\(\.is-open\) \.rchat-log\s*\{\s*max-height:\s*none;\s*overflow:\s*hidden;\s*\}/,
+    'Closed desktop .rchat-log must not clip top line via fixed max-height scrolling')
+  assert.match(desktopBlock, /\.rchat-root:not\(\.is-open\) \.rchat-log > \.rchat-line:nth-last-child\(n \+ 5\)\s*\{\s*display:\s*none;\s*\}/,
+    'Closed desktop .rchat-log must cap to latest 4 whole messages while .is-open stays scrollable')
   const portraitBlock = css.slice(
     css.indexOf('@media (max-width: 640px)'),
     css.indexOf('@media (max-height: 499px) and (orientation: landscape)')
