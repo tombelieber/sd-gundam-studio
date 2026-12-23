@@ -388,3 +388,72 @@ for (const quality of [1, 2]) {
     assert.ok(scene.getObjectByName('District 15 · base').visible)
   })
 }
+
+test('Item 10: WebGPU mobile allows detailBudget=2 (<=2048 zero-mip) and 8u swap hysteresis so Sheung Wan UBS (District 16) upgrades crisply near Central (District 2)', async t => {
+  const scene = new Scene()
+  const detailRequests = []
+  const load = async (url, id, tier, _sig, opts) => {
+    const res = tier === 'detail' ? (opts?.maxResolution || 4096) : 512
+    const map = new Texture({ width: res, height: res })
+    map.generateMipmaps = !opts?.noMipmaps
+    if (tier === 'detail') detailRequests.push({ id, opts })
+    return { geometry: new BufferGeometry(), map, scale: 1, min: [0, 0, 0], resolution: res }
+  }
+  const group = surveyDistricts(scene, assets(2, 16, 14), null, null, load, null, { coarseMobile: true, isWebGPU: true })
+  t.after(() => group.dispose())
+  group.setQuality(1)
+  await group.ready
+
+  // 1. Start in Central (District 2) -> loads District 2 base + 2048 zero-mip detail
+  const centralCam = { position: new Vector3(-200, 12, 100) }
+  for (let i = 0; i < 4; i++) { group.update(i, 0.05, centralCam, {}); await tick() }
+  let st = group.inspect()
+  assert.equal(st.detailBudget, 2)
+  assert.equal(st.webgpuMobile, true)
+  assert.ok(st.activeDetailIds.includes(2), 'Central District 2 detail must load')
+
+  // 2. Fly in front of Sheung Wan UBS (District 16, ~26u from Central District 2)
+  const ubsCam = { position: new Vector3(-318, 12, 55) }
+  for (let i = 4; i < 9; i++) { group.update(i, 0.05, ubsCam, {}); await tick() }
+  st = group.inspect()
+  assert.equal(scene.userData.surveyDistricts.inspect().detailBudget, 2)
+  const d16 = st.districts.find(d => d.id === 16)
+  assert.ok(d16, 'District 16 must be present in inspect()')
+  assert.equal(d16.tier, 'detail', 'District 16 UBS must upgrade from base to detail')
+  assert.equal(d16.detailReady, true)
+  assert.equal(d16.detailVisible, true)
+  assert.equal(d16.detailResolution, 2048)
+  assert.equal(d16.resolution, 2048)
+  assert.ok(st.activeDetailIds.includes(16))
+  assert.ok(st.activeDetailIds.includes(2), 'detailBudget=2 keeps both Central (2) and Sheung Wan UBS (16) crisp')
+  const req16 = detailRequests.find(r => r.id === 16)
+  assert.deepEqual(req16.opts, { maxResolution: 2048, noMipmaps: true })
+})
+
+test('Item 10: 8u hysteresis margin when next.distance < 20 breaks Q1 detail deadlock between Central (District 2) and Sheung Wan UBS (District 16)', async t => {
+  const scene = new Scene()
+  const group = surveyDistricts(scene, assets(2, 16), null, null, async (_url, _id, tier) => {
+    const res = tier === 'detail' ? 4096 : 512
+    return { geometry: new BufferGeometry(), map: new Texture({ width: res, height: res }), scale: 1, min: [0, 0, 0], resolution: res }
+  })
+  t.after(() => group.dispose())
+  await group.ready
+  group.setQuality(1) // detailBudget = 1
+
+  // Load Central District 2 detail first
+  group.update(1, 0.05, { position: new Vector3(-200, 12, 100) }, {})
+  await tick()
+  assert.deepEqual(group.inspect().activeDetailIds, [2])
+
+  // Move to UBS in District 16: inside District 16 (distance=0 < 20), ~26u from District 2 (< old 30u deadlock!)
+  const ubsPos = new Vector3(-318, 12, 55)
+  group.update(2, 0.05, { position: ubsPos }, {})
+  await tick()
+  const st = group.inspect()
+  const d2 = st.districts.find(d => d.id === 2)
+  const d16 = st.districts.find(d => d.id === 16)
+  assert.ok(d2.distance > 20 && d2.distance < 30, `expected Central District 2 distance ~26u, got ${d2.distance}`)
+  assert.equal(d16.distance, 0)
+  assert.equal(d16.tier, 'detail', '8u margin must immediately evict 26u-away District 2 and upgrade District 16')
+  assert.deepEqual(st.activeDetailIds, [16])
+})

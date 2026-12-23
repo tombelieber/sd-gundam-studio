@@ -90,38 +90,55 @@ export function decodeMeshIntoSlab(decoder, h, raw) {
 }
 
 /**
- * Promote decoded survey 16-bit/8-bit interleaved streams into a single 10-float
- * WebGPU-aligned Transferable slab OFF-THREAD so the 120Hz render thread does 0ms
- * of attribute conversion work in upgradeGeometryForWebGPU().
+ * Pack decoded survey streams into a single compact 24-byte/vertex 4-byte-aligned
+ * WebGPU Transferable slab OFF-THREAD (zero Float32 expansion of position/uv/normal;
+ * -40% vertex VRAM & bandwidth vs legacy 40 B/v Float32 expansion):
+ * - Stream 0 (12 B/v, Uint16 stride 6): position unorm16x4 @0 (8B) + uv unorm16x2 @4 (4B)
+ * - Stream 1 (4 B/v, Int8 stride 4):    normal snorm8x4 @0 (4B)
+ * - Stream 2 (8 B/v, Float32 stride 2): exposureSeed f32 @0 (4B) + surfaceClass f32 @1 (4B)
  */
 export function promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray) {
   const vertices = h.vertices
   const count = h.count
   const u32 = vertices > 65535
   const IndexType = u32 ? Uint32Array : Uint16Array
-  const vertFloats = vertices * 10
-  const indexOffset = vertFloats * 4
+  const posUvBytes = vertices * 12 // 6 * Uint16 -> multiple of 4
+  const normOffset = posUvBytes
+  const normBytes = vertices * 4 // 4 * Int8 -> multiple of 4
+  const metaOffset = normOffset + normBytes
+  const metaBytes = vertices * 8 // 2 * Float32 -> multiple of 4
+  const indexOffset = metaOffset + metaBytes
   const indexBytes = align4(count * IndexType.BYTES_PER_ELEMENT)
   const slab = new ArrayBuffer(indexOffset + indexBytes)
-  const f32 = new Float32Array(slab, 0, vertFloats)
+  const posUvArray = new Uint16Array(slab, 0, vertices * 6)
+  const normArray = new Int8Array(slab, normOffset, vertices * 4)
+  const metaArray = new Float32Array(slab, metaOffset, vertices * 2)
   const idxOut = new IndexType(slab, indexOffset, count)
   idxOut.set(indexArray)
-  const invU16 = 1 / 65535
-  const invI8 = 1 / 127
-  for (let i = 0, pOff = 0, fOff = 0, dOff = 0; i < vertices; i++, pOff += 6, fOff += 4, dOff += 10) {
-    f32[dOff] = posArray[pOff] * invU16
-    f32[dOff + 1] = posArray[pOff + 1] * invU16
-    f32[dOff + 2] = posArray[pOff + 2] * invU16
-    f32[dOff + 3] = posArray[pOff + 3] * invU16
-    f32[dOff + 4] = posArray[pOff + 4] * invU16
-    f32[dOff + 5] = posArray[pOff + 5]
-    const nx = faceArray[fOff] * invI8
-    const ny = faceArray[fOff + 1] * invI8
-    const nz = faceArray[fOff + 2] * invI8
-    f32[dOff + 6] = nx < -1 ? -1 : nx
-    f32[dOff + 7] = ny < -1 ? -1 : ny
-    f32[dOff + 8] = nz < -1 ? -1 : nz
-    f32[dOff + 9] = faceArray[fOff + 3]
+  for (let i = 0, pOff = 0, fOff = 0, mOff = 0; i < vertices; i++, pOff += 6, fOff += 4, mOff += 2) {
+    posUvArray[pOff] = posArray[pOff]
+    posUvArray[pOff + 1] = posArray[pOff + 1]
+    posUvArray[pOff + 2] = posArray[pOff + 2]
+    posUvArray[pOff + 3] = 0
+    posUvArray[pOff + 4] = posArray[pOff + 3]
+    posUvArray[pOff + 5] = posArray[pOff + 4]
+    normArray[fOff] = faceArray[fOff]
+    normArray[fOff + 1] = faceArray[fOff + 1]
+    normArray[fOff + 2] = faceArray[fOff + 2]
+    normArray[fOff + 3] = 0
+    metaArray[mOff] = posArray[pOff + 5]
+    metaArray[mOff + 1] = faceArray[fOff + 3]
   }
-  return { slab, f32Array: f32, indexArray: idxOut, indexOffset, u32 }
+  return {
+    slab,
+    posUvArray,
+    normArray,
+    metaArray,
+    indexArray: idxOut,
+    normOffset,
+    metaOffset,
+    indexOffset,
+    u32,
+    bytesPerVertex: 24
+  }
 }

@@ -294,10 +294,101 @@ export function tslMask(x, b, feather) {
   return TSL.float(1).sub(TSL.smoothstep(b.sub(feather), b.add(feather), x))
 }
 
+const NORMALIZED_FAMILY_META = new Map([
+  [Uint8Array, { key: 'u8', Ctor: Uint8Array, one: 255, bpe: 1 }],
+  [Int8Array, { key: 'i8', Ctor: Int8Array, one: 127, bpe: 1 }],
+  [Uint16Array, { key: 'u16', Ctor: Uint16Array, one: 65535, bpe: 2 }],
+  [Int16Array, { key: 'i16', Ctor: Int16Array, one: 32767, bpe: 2 }],
+])
+
+function isFloat16Attr(attr, srcArr) {
+  return Boolean(
+    attr?.isFloat16BufferAttribute ||
+    attr?.constructor?.name === 'Float16BufferAttribute' ||
+    (typeof Float16Array !== 'undefined' && srcArr instanceof Float16Array)
+  )
+}
+
+function compactNormalizedTargetSize(bpe, itemSize) {
+  // Hardware-valid 4-byte-aligned WebGPU normalized formats:
+  // 8-bit:  snorm8x4 / unorm8x4 (4 bytes/vertex, itemSize 4)
+  // 16-bit: snorm16x2 / unorm16x2 (4 bytes/vertex, itemSize 2) or snorm16x4 / unorm16x4 (8 bytes/vertex, itemSize 4)
+  if (bpe === 1) return 4
+  return itemSize === 2 ? 2 : 4
+}
+
+function readNormalizedComponent(srcArr, idx) {
+  return srcArr[idx]
+}
+
+function packNormalizedGroup(TSLrt, geometry, entries, vertexCount, familyMeta) {
+  const { Ctor, one } = familyMeta
+  if (entries.length === 1) {
+    const { name, attr, srcArr, isInterleaved, itemSize, targetSize } = entries[0]
+    const count = attr.count
+    const out = new Ctor(count * targetSize)
+    const padAlpha = name === 'color' && itemSize === 3 && targetSize === 4 ? one : 0
+    if (isInterleaved) {
+      const srcStride = attr.data.stride
+      const srcOff = attr.offset
+      for (let i = 0; i < count; i++) {
+        const baseIn = i * srcStride + srcOff
+        const baseOut = i * targetSize
+        for (let k = 0; k < itemSize; k++) out[baseOut + k] = readNormalizedComponent(srcArr, baseIn + k)
+        if (padAlpha) out[baseOut + 3] = padAlpha
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const baseIn = i * itemSize
+        const baseOut = i * targetSize
+        for (let k = 0; k < itemSize; k++) out[baseOut + k] = readNormalizedComponent(srcArr, baseIn + k)
+        if (padAlpha) out[baseOut + 3] = padAlpha
+      }
+    }
+    const next = new TSLrt.WebGPU.BufferAttribute(out, targetSize, true)
+    if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
+    next.needsUpdate = true
+    geometry.setAttribute(name, next)
+    return
+  }
+  let stride = 0
+  for (const entry of entries) {
+    entry.offset = stride
+    stride += entry.targetSize
+  }
+  const packed = new Ctor(vertexCount * stride)
+  for (const entry of entries) {
+    const { name, attr, srcArr, isInterleaved, itemSize, targetSize, offset } = entry
+    const count = attr.count
+    const padAlpha = name === 'color' && itemSize === 3 && targetSize === 4 ? one : 0
+    if (isInterleaved) {
+      const srcStride = attr.data.stride
+      const srcOff = attr.offset
+      for (let i = 0; i < count; i++) {
+        const baseIn = i * srcStride + srcOff
+        const baseOut = i * stride + offset
+        for (let k = 0; k < itemSize; k++) packed[baseOut + k] = readNormalizedComponent(srcArr, baseIn + k)
+        if (padAlpha) packed[baseOut + 3] = padAlpha
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const baseIn = i * itemSize
+        const baseOut = i * stride + offset
+        for (let k = 0; k < itemSize; k++) packed[baseOut + k] = readNormalizedComponent(srcArr, baseIn + k)
+        if (padAlpha) packed[baseOut + 3] = padAlpha
+      }
+    }
+  }
+  const inter = new TSLrt.WebGPU.InterleavedBuffer(packed, stride)
+  for (const { name, targetSize, offset } of entries) {
+    geometry.setAttribute(name, new TSLrt.WebGPU.InterleavedBufferAttribute(inter, targetSize, offset, true))
+  }
+}
+
 export function upgradeGeometryForWebGPU(geometry) {
   if (!geometry?.attributes) return geometry
   const TSLrt = getTslRuntime()
-  if (!TSLrt) return geometry
+  if (!TSLrt?.WebGPU?.BufferAttribute) return geometry
   const attrs = geometry.attributes
   const uniqueBuffers = () => {
     const set = new Set()
@@ -311,28 +402,42 @@ export function upgradeGeometryForWebGPU(geometry) {
   const bufCount = uniqueBuffers()
   const sig = `${attrNames.join(',')}:${bufCount}`
   if (geometry.userData?._wgUpgradedSig === sig) return geometry
-  const toInterleave = []
-  const taintedInterleaved = new Set()
-  const needsPackAll = bufCount > 5
-  const isAttrNeedsPromote = (attr) => {
+
+  const needsSlotConsolidation = bufCount > 5
+  const isAttrInvalidInWebGPU = (attr) => {
     const isInterleaved = attr.isInterleavedBufferAttribute === true
     const srcArr = isInterleaved ? attr.data?.array : attr.array
     if (!srcArr) return false
+    if (isFloat16Attr(attr, srcArr)) return attr.itemSize === 1 || attr.itemSize === 3
     const itemSize = attr.itemSize
     const is8Bit = srcArr instanceof Uint8Array || srcArr instanceof Int8Array
     const is16Bit = srcArr instanceof Uint16Array || srcArr instanceof Int16Array
     const is32BitOrFloat = srcArr instanceof Uint32Array || srcArr instanceof Int32Array || srcArr instanceof Float32Array
-    return (is8Bit && (itemSize === 1 || itemSize === 3)) ||
-      (is16Bit && (itemSize === 1 || itemSize === 3)) ||
-      (is32BitOrFloat && attr.normalized === true)
+    if (is8Bit) {
+      if (attr.normalized === true) return itemSize === 1 || itemSize === 2 || itemSize === 3
+      return itemSize === 1 || itemSize === 3
+    }
+    if (is16Bit) {
+      if (attr.normalized === true) return itemSize === 1 || itemSize === 3
+      return itemSize === 1 || itemSize === 3
+    }
+    return is32BitOrFloat && attr.normalized === true
   }
+
+  const taintedInterleaved = new Set()
   for (const name of attrNames) {
     const attr = attrs[name]
     if (!attr || !attr.isInterleavedBufferAttribute) continue
-    if (isAttrNeedsPromote(attr)) taintedInterleaved.add(attr.data)
+    if (isAttrInvalidInWebGPU(attr)) taintedInterleaved.add(attr.data)
   }
+
+  // Group normalized 8-/16-bit attributes by typed-array family so they stay in
+  // compact hardware formats (snorm8x4 / unorm8x4 / snorm16x4 / unorm16x4 /
+  // snorm16x2 / unorm16x2) instead of inflating 2.5x-4x into Float32Array.
+  const normGroups = new Map()
+  const floatPromotions = []
   let vertexCount = 0
-  const promotedInstanced = []
+
   for (const name of attrNames) {
     const attr = attrs[name]
     if (!attr) continue
@@ -340,21 +445,70 @@ export function upgradeGeometryForWebGPU(geometry) {
     const srcArr = isInterleaved ? attr.data?.array : attr.array
     if (!srcArr) continue
     const itemSize = attr.itemSize
-    const needsPromote = isAttrNeedsPromote(attr) || (isInterleaved && taintedInterleaved.has(attr.data))
-    const canPack = needsPackAll && !attr.isInstancedBufferAttribute && name !== 'skinIndex'
-    if (!needsPromote && !canPack) continue
+    const invalid = isAttrInvalidInWebGPU(attr)
+    const tainted = isInterleaved && taintedInterleaved.has(attr.data)
+
+    // Keep Float16BufferAttribute compact (never inflate to Float32).
+    if (isFloat16Attr(attr, srcArr)) {
+      if (!invalid) continue
+      const targetSize = itemSize === 1 ? 2 : 4
+      const count = attr.count
+      const out = new Uint16Array(count * targetSize)
+      for (let i = 0; i < count; i++) {
+        const baseIn = isInterleaved ? i * attr.data.stride + attr.offset : i * itemSize
+        const baseOut = i * targetSize
+        for (let k = 0; k < itemSize; k++) out[baseOut + k] = srcArr[baseIn + k]
+      }
+      const next = new TSLrt.WebGPU.Float16BufferAttribute(out, targetSize)
+      if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
+      next.needsUpdate = true
+      geometry.setAttribute(name, next)
+      continue
+    }
+
+    const familyMeta = attr.normalized === true ? NORMALIZED_FAMILY_META.get(srcArr.constructor) : null
+    if (familyMeta) {
+      const targetSize = compactNormalizedTargetSize(familyMeta.bpe, itemSize)
+      if (attr.isInstancedBufferAttribute) {
+        if (!invalid) continue
+        const count = attr.count
+        const out = new familyMeta.Ctor(count * targetSize)
+        const padAlpha = name === 'color' && itemSize === 3 && targetSize === 4 ? familyMeta.one : 0
+        for (let i = 0; i < count; i++) {
+          const baseIn = i * itemSize
+          const baseOut = i * targetSize
+          for (let k = 0; k < itemSize; k++) out[baseOut + k] = srcArr[baseIn + k]
+          if (padAlpha) out[baseOut + 3] = padAlpha
+        }
+        const next = new TSLrt.WebGPU.InstancedBufferAttribute(out, targetSize, true, attr.meshPerAttribute ?? 1)
+        if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
+        next.needsUpdate = true
+        geometry.setAttribute(name, next)
+        continue
+      }
+      if (!invalid && !tainted && !needsSlotConsolidation) continue
+      if (!vertexCount) vertexCount = attr.count
+      let list = normGroups.get(familyMeta.Ctor)
+      if (!list) {
+        list = []
+        normGroups.set(familyMeta.Ctor, list)
+      }
+      list.push({ name, attr, srcArr, isInterleaved, itemSize, targetSize, invalid, tainted })
+      continue
+    }
+
+    // Only unnormalized 1-/3-component 8-/16-bit tags (e.g. alloy, surfaceClass, exposureSeed)
+    // or invalid WebGPU normalized 32-bit ints promote to Float32 (4-byte WebGPU scalar minimum).
+    if (!invalid && !tainted) continue
     if (attr.isInstancedBufferAttribute) {
       const count = attr.count
       const out = new Float32Array(count * itemSize)
       const norm = !!attr.normalized
       const inv = !norm ? 1
-        : srcArr instanceof Uint8Array ? 1 / 255
-          : srcArr instanceof Int8Array ? 1 / 127
-            : srcArr instanceof Uint16Array ? 1 / 65535
-              : srcArr instanceof Uint32Array ? 1 / 4294967295
-                : srcArr instanceof Int32Array ? 1 / 2147483647
-                  : 1 / 32767
-      const clampMin = (norm && (srcArr instanceof Int8Array || srcArr instanceof Int16Array || srcArr instanceof Int32Array)) ? -1 : -Infinity
+        : srcArr instanceof Uint32Array ? 1 / 4294967295
+          : srcArr instanceof Int32Array ? 1 / 2147483647
+            : 1
+      const clampMin = (norm && srcArr instanceof Int32Array) ? -1 : -Infinity
       for (let i = 0; i < count * itemSize; i++) {
         const v = norm ? srcArr[i] * inv : srcArr[i]
         out[i] = v < clampMin ? clampMin : v
@@ -363,12 +517,28 @@ export function upgradeGeometryForWebGPU(geometry) {
       if (attr.usage !== undefined && typeof next.setUsage === 'function') next.setUsage(attr.usage)
       next.needsUpdate = true
       geometry.setAttribute(name, next)
-      promotedInstanced.push(name)
     } else {
       if (!vertexCount) vertexCount = attr.count
-      toInterleave.push({ name, attr, srcArr, isInterleaved, itemSize })
+      floatPromotions.push({ name, attr, srcArr, isInterleaved, itemSize })
     }
   }
+
+  // Pack each normalized 8-/16-bit typed-array family into compact 4-byte hardware buffers.
+  for (const [Ctor, list] of normGroups) {
+    const familyMeta = NORMALIZED_FAMILY_META.get(Ctor)
+    const anyNeeded = list.some(e => e.invalid || e.tainted) || (needsSlotConsolidation && list.length > 1)
+    if (!anyNeeded) continue
+    const sameCount = vertexCount > 0 && list.every(e => e.attr.count === vertexCount)
+    if (sameCount) {
+      packNormalizedGroup(TSLrt, geometry, list, vertexCount, familyMeta)
+    } else {
+      for (const entry of list) {
+        if (!entry.invalid && !entry.tainted) continue
+        packNormalizedGroup(TSLrt, geometry, [entry], entry.attr.count, familyMeta)
+      }
+    }
+  }
+
   const readIntoFloat = (entry, target, stride, offset) => {
     const { attr, srcArr, isInterleaved, itemSize } = entry
     const count = attr.count
@@ -405,23 +575,21 @@ export function upgradeGeometryForWebGPU(geometry) {
       }
     }
   }
-  if (toInterleave.length > 0 && vertexCount > 0 && toInterleave.every(e => e.attr.count === vertexCount)) {
-    // Pack all promoted/overflow non-instanced attributes into ONE interleaved Float32 buffer
-    // so meshes stay strictly within WebGPU's 8-vertex-buffer-slot cap and never leave
-    // half-promoted Uint16/Int8 interleaved buffers behind (e.g. unorm32x2).
+
+  if (floatPromotions.length > 0 && vertexCount > 0 && floatPromotions.every(e => e.attr.count === vertexCount)) {
     let stride = 0
-    for (const entry of toInterleave) {
+    for (const entry of floatPromotions) {
       entry.offset = stride
       stride += entry.itemSize
     }
     const packed = new Float32Array(vertexCount * stride)
-    for (const entry of toInterleave) readIntoFloat(entry, packed, stride, entry.offset)
+    for (const entry of floatPromotions) readIntoFloat(entry, packed, stride, entry.offset)
     const inter = new TSLrt.WebGPU.InterleavedBuffer(packed, stride)
-    for (const { name, itemSize, offset } of toInterleave) {
+    for (const { name, itemSize, offset } of floatPromotions) {
       geometry.setAttribute(name, new TSLrt.WebGPU.InterleavedBufferAttribute(inter, itemSize, offset, false))
     }
   } else {
-    for (const entry of toInterleave) {
+    for (const entry of floatPromotions) {
       const { name, attr, itemSize } = entry
       const out = new Float32Array(attr.count * itemSize)
       readIntoFloat(entry, out, itemSize, 0)
@@ -431,6 +599,33 @@ export function upgradeGeometryForWebGPU(geometry) {
       geometry.setAttribute(name, next)
     }
   }
+
+  // If a mesh still exceeds WebGPU's 8-slot vertex buffer cap, consolidate standalone Float32
+  // non-instanced attributes into one interleaved Float32 buffer (keeping compact 8/16-bit buffers intact).
+  if (uniqueBuffers() > 7) {
+    const f32Candidates = Object.keys(attrs)
+      .map(name => ({ name, attr: attrs[name] }))
+      .filter(({ name, attr }) => attr && !attr.isInstancedBufferAttribute && !attr.isInterleavedBufferAttribute && name !== 'skinIndex' && attr.array instanceof Float32Array && !attr.normalized && !attr.usage)
+    if (f32Candidates.length > 1) {
+      const cnt = f32Candidates[0].attr.count
+      if (cnt > 0 && f32Candidates.every(e => e.attr.count === cnt)) {
+        let stride = 0
+        for (const e of f32Candidates) { e.offset = stride; stride += e.attr.itemSize }
+        const packed = new Float32Array(cnt * stride)
+        for (const { attr, offset } of f32Candidates) {
+          const itemSize = attr.itemSize
+          for (let i = 0; i < cnt; i++) {
+            for (let k = 0; k < itemSize; k++) packed[i * stride + offset + k] = attr.array[i * itemSize + k]
+          }
+        }
+        const inter = new TSLrt.WebGPU.InterleavedBuffer(packed, stride)
+        for (const { name, attr, offset } of f32Candidates) {
+          geometry.setAttribute(name, new TSLrt.WebGPU.InterleavedBufferAttribute(inter, attr.itemSize, offset, false))
+        }
+      }
+    }
+  }
+
   if (uniqueBuffers() > 7) {
     // Last-resort packing for non-dynamic instanced Float32 attributes sharing count.
     const instCandidates = Object.keys(attrs)
@@ -455,7 +650,6 @@ export function upgradeGeometryForWebGPU(geometry) {
       }
     }
   }
-  void promotedInstanced
   if (!geometry.userData) geometry.userData = {}
   geometry.userData._wgUpgraded = true
   const finalBufs = uniqueBuffers()

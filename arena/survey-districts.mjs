@@ -1,13 +1,14 @@
 import { nearTread } from './findlay-grade.mjs'
 import { nearRailDeck } from './tram-plinth.mjs'
 import { onOverpass } from './tram-decks.mjs'
-import { Box3, BufferAttribute, DataTexture, Frustum, Matrix4, Mesh, PlaneGeometry, Scene, Vector3 } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, DataTexture, Frustum, InterleavedBuffer, InterleavedBufferAttribute, Matrix4, Mesh, PlaneGeometry, Scene, Vector3 } from 'three'
 import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
 import { fallingSurvey } from './survey-fall.mjs'
 import { limitDistrictDraw } from './survey-range.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
+import { recordTextureVram } from './texture-memory.mjs'
 
 const REACH = [0, 42, 118]
 const MOBILE_BASE_REACH = [55, 80, 140]
@@ -36,6 +37,7 @@ function release(item, onEvict) {
   destroy(item.detail)
   item.detail = null
   item.detailReady = false
+  item.detailResolution = 0
   item.hold = 0
 }
 
@@ -44,13 +46,18 @@ function release(item, onEvict) {
 function regionState(region,entry) {
   const [x0,z0,x1,z1] = region.bounds
   const box = new Box3(new Vector3(x0,-1,z0), new Vector3(x1,region.roof,z1))
-  return { region, entry, box, distance: Infinity, score: Infinity, hold: 0, baseReady: false, detailReady: false }
+  return {
+    region, entry, box, distance: Infinity, score: Infinity, hold: 0,
+    baseReady: false, detailReady: false, baseResolution: 0, detailResolution: 0
+  }
 }
 
 // The fallback skyline remains in place until the entire replacement,
 // including its decoded texture, is ready. This never holds up the match.
 export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null, options = null) {
-  const light = districtWeather(shared)
+  const coarseMobile = !!options?.coarseMobile
+  const webgpuMobile = coarseMobile && !!options?.isWebGPU
+  const light = districtWeather(shared, { coarseMobile })
   const districts = []
   const released=fallingSurvey(scene,light,id=>{
     const item=districts.find(entry=>entry.region.id===id)
@@ -61,8 +68,6 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const evict=item=>release(item,released.invalidate)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
-  const coarseMobile = !!options?.coarseMobile
-  const webgpuMobile = coarseMobile && !!options?.isWebGPU
   const detailLoadOpts = webgpuMobile ? { maxResolution: 2048, noMipmaps: true } : null
   const baseLoadOpts = webgpuMobile ? { noMipmaps: true } : null
   let quality = 0, pending = null
@@ -84,10 +89,30 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function prepare(renderer, camera) {
     if (!districts.length || lifecycle.signal.aborted) return
     if (prepared) return prepared
-    const geo = new PlaneGeometry()
-    const vCount = geo.attributes.position.count
-    geo.setAttribute('exposureSeed', new BufferAttribute(new Float32Array(vCount), 1))
-    geo.setAttribute('surfaceClass', new BufferAttribute(new Float32Array(vCount), 1))
+    let geo
+    if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
+      // Match the exact compact WebGPU streamed survey buffer layout (unorm16x4 pos +
+      // unorm16x2 uv, snorm8x4 normal, f32x2 exposureSeed/surfaceClass) so compileAsync
+      // prewarms the exact same GPURenderPipeline cache key as real districts.
+      const vCount = 4
+      const posUv = new InterleavedBuffer(new Uint16Array(vCount * 6), 6)
+      const norm = new InterleavedBuffer(new Int8Array([0, 127, 0, 0, 0, 127, 0, 0, 0, 127, 0, 0, 0, 127, 0, 0]), 4)
+      const meta = new InterleavedBuffer(new Float32Array(vCount * 2), 2)
+      geo = new BufferGeometry()
+      geo.setAttribute('position', new InterleavedBufferAttribute(posUv, 4, 0, true))
+      geo.setAttribute('uv', new InterleavedBufferAttribute(posUv, 2, 4, true))
+      geo.setAttribute('normal', new InterleavedBufferAttribute(norm, 4, 0, true))
+      geo.setAttribute('exposureSeed', new InterleavedBufferAttribute(meta, 1, 0, false))
+      geo.setAttribute('surfaceClass', new InterleavedBufferAttribute(meta, 1, 1, false))
+      geo.setIndex(new BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 3]), 1))
+      geo.userData._wgUpgraded = true
+      geo.userData._wgUpgradedSig = 'position,uv,normal,exposureSeed,surfaceClass:3'
+    } else {
+      geo = new PlaneGeometry()
+      const vCount = geo.attributes.position.count
+      geo.setAttribute('exposureSeed', new BufferAttribute(new Float32Array(vCount), 1))
+      geo.setAttribute('surfaceClass', new BufferAttribute(new Float32Array(vCount), 1))
+    }
     const dummyMap = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
     dummyMap.needsUpdate = true
     const sample = shell(geo, dummyMap)
@@ -116,9 +141,21 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     let mesh
     try {
       const loadOpts = tier === 'detail' ? detailLoadOpts : baseLoadOpts
-      const { geometry, map, scale, min } = loadOpts
+      const { geometry, map, scale, min, resolution } = loadOpts
         ? await load(entry[tier], region.id, tier, signal, loadOpts)
         : await load(entry[tier], region.id, tier, signal)
+      const resolvedRes = Number(resolution || map?.image?.width || map?.source?.data?.width) ||
+        (tier === 'detail' ? (webgpuMobile ? 2048 : 4096) : 512)
+      if (map?.isTexture && (resolution > 0 || map?.image?.width > 0 || map?.source?.data?.width > 0)) {
+        recordTextureVram(map, {
+          label: `District ${region.id} · ${tier}`,
+          category: tier === 'detail' ? 'surveyDetail' : 'surveyBase',
+          compressed: false,
+          width: resolvedRes,
+          height: resolvedRes,
+          mipmaps: map.generateMipmaps !== false
+        })
+      }
       mesh = shell(geometry, map)
       mesh.name = 'District ' + region.id + ' · ' + tier
       mesh.position.fromArray(min)
@@ -138,6 +175,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       scene.add(mesh)
       if (tier === 'base') {
         item.base = mesh
+        item.baseResolution = resolvedRes
         if (pacer) {
           mesh.visible = false
           item.baseReady = false
@@ -159,6 +197,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         }
       } else {
         item.detail = mesh
+        item.detailResolution = resolvedRes
         if (item.base?.geometry) {
           const baseIdx = item.base.geometry.index?.count ?? Infinity
           const detailIdx = mesh.geometry.index?.count ?? 0
@@ -184,9 +223,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       return region.id
     } catch {
       destroy(mesh)
-      if (tier === 'base') { item.base = null; item.baseReady = false }
+      if (tier === 'base') { item.base = null; item.baseReady = false; item.baseResolution = 0 }
       else {
         item.detailReady = false
+        item.detailResolution = 0
         if (!signal.aborted) item.degraded = true
       }
       // An offline or missing package keeps the previous fully loaded layer.
@@ -264,7 +304,8 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function setQuality(q) {
     q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
     quality = q
-    const maxResident = webgpuMobile ? (q >= 1 ? 1 : 0) : (coarseMobile && q <= 1 ? 0 : q)
+    light.setQuality?.(q)
+    const maxResident = webgpuMobile ? (q >= 1 ? 2 : 0) : (coarseMobile && q <= 1 ? 0 : q)
     const resident = districts.filter(item => item.detail).sort(byDistance)
     if (maxResident <= resident.length) pending?.abort()
     for (let i=maxResident; i<resident.length; ++i) evict(resident[i])
@@ -279,11 +320,12 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     // The mast and museum use the shared match clock, including late joins.
     light.update(scene, weather, state?.time ?? t)
     // Skip mid-flight 4K detail atlas uploads on legacy WebGL2 coarse/mobile q<=1 to prevent >120ms mipmap stalls.
-    // On 2027 WebGPU mobile (off-thread Float32 slab + 2K downscaled zero-mip atlas = 16MB), keep the nearest 1 district razor-sharp!
+    // On 2027 WebGPU mobile (compact off-thread slab + <=2048 zero-mip atlases = 16MB each), allow 2 resident
+    // detail districts so adjacent Central (District 2) & Sheung Wan UBS (District 16) both stay razor-sharp.
     const reach = webgpuMobile
       ? (quality >= 2 ? REACH[2] : quality >= 1 ? WEBGPU_MOBILE_DETAIL_REACH : 0)
       : (coarseMobile && quality <= 1) ? 0 : REACH[quality]
-    const detailBudget = webgpuMobile ? (quality >= 1 ? 1 : 0) : quality
+    const detailBudget = webgpuMobile ? (quality >= 1 ? 2 : 0) : (coarseMobile && quality <= 1 ? 0 : quality)
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix, camera.coordinateSystem)
@@ -313,6 +355,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
           destroy(item.base)
           item.base = null
           item.baseReady = false
+          item.baseResolution = 0
           item.baseHold = 0
           onReady?.(item.region.id, false)
           continue
@@ -344,8 +387,11 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     }
     if (!next || pending) return
     if (count >= detailBudget) {
-      // Hysteresis at a shared street avoids cycling 4K atlases every frame.
-      if (!worst || worst.distance < next.distance + 30 || (worst.hold > 0 && worst.hold < .45)) return
+      // Lower swap hysteresis margin to 8u when the pilot is right beside a district (<20u)
+      // so approaching adjacent Sheung Wan UBS (District 16, ~26u from Central District 2)
+      // upgrades immediately instead of deadlocking on 512x512 base.
+      const swapMargin = next.distance < 20 ? 8 : 30
+      if (!worst || worst.distance < next.distance + swapMargin || (worst.hold > 0 && worst.hold < .45)) return
       evict(worst)
     }
     pending = new AbortController()
@@ -355,7 +401,40 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       pending = null
     })
   }
+  function inspect() {
+    const detailBudget = webgpuMobile ? (quality >= 1 ? 2 : 0) : (coarseMobile && quality <= 1 ? 0 : quality)
+    const items = districts.map(item => {
+      const detailActive = Boolean(item.detail && item.detailReady && item.detail.visible)
+      const baseActive = Boolean(item.base && item.baseReady && item.base.visible)
+      return {
+        id: item.region.id,
+        distance: Number.isFinite(item.distance) ? +item.distance.toFixed(2) : null,
+        hasBase: Boolean(item.base),
+        baseReady: Boolean(item.baseReady),
+        baseVisible: Boolean(item.base?.visible),
+        baseResolution: item.baseResolution || 0,
+        hasDetail: Boolean(item.detail),
+        detailReady: Boolean(item.detailReady),
+        detailVisible: Boolean(item.detail?.visible),
+        detailResolution: item.detailResolution || 0,
+        tier: detailActive ? 'detail' : (baseActive ? 'base' : 'none'),
+        resolution: detailActive ? (item.detailResolution || 0) : (baseActive ? (item.baseResolution || 0) : 0),
+        degraded: Boolean(item.degraded)
+      }
+    })
+    return {
+      quality,
+      coarseMobile,
+      webgpuMobile,
+      detailBudget,
+      pending: Boolean(pending),
+      activeDetailIds: items.filter(d => d.tier === 'detail').map(d => d.id),
+      districts: items
+    }
+  }
+  if (scene?.userData) scene.userData.surveyDistricts = { inspect }
   function dispose() {
+    if (scene?.userData?.surveyDistricts?.inspect === inspect) delete scene.userData.surveyDistricts
     released.dispose()
     lifecycle.abort()
     pending?.abort()
@@ -369,7 +448,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       destroy(item.base)
       destroy(item.detail)
       item.base = item.detail = null
+      item.baseReady = item.detailReady = false
+      item.baseResolution = item.detailResolution = 0
     }
   }
-  return { ready, prepare, update, setQuality, dispose, released }
+  return { ready, prepare, update, setQuality, dispose, released, inspect }
 }

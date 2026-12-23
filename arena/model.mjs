@@ -9,8 +9,7 @@ import { rigPaint } from './rig-paint.mjs'
 import { decodeMotion } from './articulation.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
 import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
-import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
-import { bindUniformProxy, createNodeMaterial, makeAdditiveNodeMat, tslLuma, tslSrgbToLin } from './tsl-helpers.mjs'
+import { bindUniformProxy, createNodeMaterial, makeAdditiveNodeMat, tslLocalFn, tslLuma, tslSrgbToLin, upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
 export async function readRig(url, signal) {
   const res = await fetch(url, signal ? { signal, priority: 'high' } : { priority: 'high' })
@@ -71,9 +70,17 @@ export async function readRig(url, signal) {
     const g=new T.BufferGeometry()
     for(const [key,attr] of Object.entries(attrs))g.setAttribute(key,attr)
     g.setIndex(new T.BufferAttribute(arr,1))
-    if(isActiveWebGPU())upgradeGeometryForWebGPU(g)
     return g
   })
+  if(isActiveWebGPU()&&lod[0]){
+    // Upgrade lod[0] ONCE into compact 4-byte hardware buffers (snorm8x4/unorm8x4/float16x4)
+    // and share the exact same GPU vertex buffers across all 4 LODs (0 duplicate VRAM).
+    upgradeGeometryForWebGPU(lod[0])
+    for(let i=1;i<lod.length;i++){
+      for(const [key,attr] of Object.entries(lod[0].attributes))lod[i].setAttribute(key,attr)
+      lod[i].userData={...lod[i].userData,_wgUpgraded:true,_wgUpgradedSig:lod[0].userData._wgUpgradedSig}
+    }
+  }
   const poses={}
   for(const [name,pose] of Object.entries(head.poses)){
     poses[name]=pose.map(v=>({
@@ -88,7 +95,7 @@ export async function readRig(url, signal) {
 function buildEnamelTSL(enemy,coated){
   const {WebGPU,TSL}=requireTslRuntime()
   const {
-    Fn,float,vec3,vec4,attribute,uniform,mix,clamp,smoothstep,step,max,min,pow,dot,
+    Fn,If,float,vec3,vec4,attribute,uniform,mix,clamp,smoothstep,step,max,min,pow,dot,
     normalize,reflect,sqrt,exp,abs,positionView,normalView,modelViewMatrix,select,color:tslColor
   }=TSL
   const mat=createNodeMaterial('standard',{
@@ -132,7 +139,7 @@ function buildEnamelTSL(enemy,coated){
     return lin.mul(mix(vec3(0.92,0.96,1).mul(occ),vec3(1,1,1),0.2))
   })()
 
-  const invAcesFilmic=(targetSrgb)=>{
+  const invAcesFilmic=Fn(([targetSrgb])=>{
     const c=clamp(targetSrgb,0,1)
     const lin=tslSrgbToLin(c)
     const u0=vec3(
@@ -152,147 +159,184 @@ function buildEnamelTSL(enemy,coated){
       dot(vec3(-0.03634,-0.16244,1.19877),v)
     )
     return max(out.mul(0.6/1.05),vec3(0,0,0))
-  }
+  }).setLayout({
+    name:'enamelInvAces',
+    type:'vec3',
+    inputs:[{name:'targetSrgb',type:'vec3'}]
+  })
 
   let exhibitBlendWeight=null
   let exhibitEmissiveAdd=null
   if(coated){
-    // Exact 1:1 TSL port of sortie-enamel.mjs + helmet-coat.js + wing-coat.js.
+    // Exact 1:1 TSL port of sortie-enamel.mjs + helmet-coat.js + wing-coat.js,
+    // gated behind a true WGSL `if (isExhibit)` branch inside a function-local
+    // tslLocalFn so non-hero / distant / body fragments skip all Studio helmet,
+    // wing, and invAcesFilmic ALU while keeping WebKit var<private> <= 2,048B.
     const vStudioPoint=attribute('studioPoint','vec4').toVarying('vStudioPoint')
     const vStudioFinish=attribute('studioFinish','vec3').toVarying('vStudioFinish')
-    const sFinishX=vStudioFinish.x.mul(255)
-    const isExhibit=uPaintHero.greaterThan(0.5).and(vStudioPoint.w.greaterThan(0.5)).and(vStudioPoint.w.lessThan(1.5).or(sFinishX.greaterThan(0.5)))
-    const isHelmet=vStudioPoint.w.lessThan(1.5)
-    const isGlass=isHelmet.and(sFinishX.greaterThan(2.5))
-    const isGold=step(1.5,sFinishX)
-    const c=vColor
-    const n=normalize(normalView)
-    const eye=normalize(positionView.negate())
-    const ray=reflect(eye.negate(),n)
-    const keyDir=normalize(vec3(0.76,1,0.57))
-    const facing=clamp(dot(n,eye),0,1)
-    const f=dot(n,keyDir)
-    const light=clamp(float(0.14).add(vVis.mul(1.05)),0,1)
-    const dusk=clamp(uEdgeLight.x,0,1)
-    const shade=clamp(float(0.5).add(f.mul(0.5)).mul(light),0,1)
-    const eyePanel=vStudioPoint.xyz
-    // Orthonormal view-space rotation matching sortie-enamel.mjs (removes 0.392 mesh scale).
-    const h0=normalize(modelViewMatrix.mul(vec4(1,0,0,0)).xyz)
-    const h1=normalize(modelViewMatrix.mul(vec4(0,1,0,0)).xyz)
-    const h2=normalize(modelViewMatrix.mul(vec4(0,0,1,0)).xyz)
-    const P=h0.mul(eyePanel.x).add(h1.mul(eyePanel.y)).add(h2.mul(eyePanel.z))
-    const keyPower=smoothstep(-0.18,0.94,f).mul(float(0.2).add(light.mul(0.8)))
-    const skyLight=smoothstep(-0.6,0.78,n.y)
-    const edgeH=pow(max(float(1).sub(facing),0),2)
-    const cool=pow(max(dot(n,normalize(vec3(0.88,0.26,-0.38))),0),6)
-    const kick=pow(max(dot(n,normalize(vec3(-0.93,0.17,-0.25))),0),6)
-    const rims=vec3(0.15,0.33,0.64).mul(cool.add(edgeH.mul(0.35))).add(vec3(0.36,0.47,0.68).mul(kick))
-    const card=normalize(vec3(-0.69,0.78,0.48).sub(P.mul(0.32)))
-    const shineCard=max(dot(ray,card),0)
-    const soft=pow(max(shineCard,0),5)
-    const hard=pow(max(shineCard,0),36)
-    const bandH=ray.y.add(ray.x.mul(0.21)).add(P.y.mul(0.29)).sub(P.x.mul(0.15))
-    const stripLine=exp(bandH.sub(0.45).mul(10).mul(bandH.sub(0.45).mul(10)).negate())
+    const evalExhibit=tslLocalFn(TSL,([c,visIn,spIn,sfIn,n,eye,mv])=>{
+      const result=vec4(0,0,0,0).toVar()
+      const sFinishX=sfIn.x.mul(255)
+      const isExhibit=uPaintHero.greaterThan(0.5)
+        .and(spIn.w.greaterThan(0.5))
+        .and(spIn.w.lessThan(1.5).or(sFinishX.greaterThan(0.5)))
+      If(isExhibit,()=>{
+        const isHelmet=spIn.w.lessThan(1.5)
+        const isGlass=isHelmet.and(sFinishX.greaterThan(2.5))
+        const facing=clamp(dot(n,eye),0,1)
+        const eyePanel=spIn.xyz
+        If(isGlass,()=>{
+          const hotLens=float(1).sub(smoothstep(0,0.22,abs(eyePanel.x)))
+          const amberCore=smoothstep(0.175,0.245,c.b)
+          const visorLens=vec3(0,0,0).toVar()
+          If(sFinishX.greaterThan(3.5),()=>{
+            visorLens.assign(mix(vec3(0,0.48,0.67),vec3(0,1.13,1.24),hotLens).mul(float(0.9).add(facing.mul(0.1))))
+          }).Else(()=>{
+            visorLens.assign(invAcesFilmic(mix(vec3(0.991,0.714,0.063),vec3(0.984,0.947,0.246),amberCore).add(vec3(0,0.022,0.068).mul(amberCore).mul(smoothstep(-0.33,-0.11,eyePanel.y)))))
+          })
+          result.assign(vec4(visorLens,float(1)))
+        }).Else(()=>{
+          const ray=reflect(eye.negate(),n)
+          const keyDir=normalize(vec3(0.76,1,0.57))
+          const f=dot(n,keyDir)
+          const light=clamp(float(0.14).add(visIn.mul(1.05)),0,1)
+          const dusk=clamp(uEdgeLight.x,0,1)
+          const shade=clamp(float(0.5).add(f.mul(0.5)).mul(light),0,1)
+          const targetSrgb=vec3(0,0,0).toVar()
+          const sel=float(0.52).toVar()
+          const brass=float(0).toVar()
+          If(isHelmet,()=>{
+            const isGold=step(1.5,sFinishX)
+            const h0=normalize(mv.mul(vec4(1,0,0,0)).xyz)
+            const h1=normalize(mv.mul(vec4(0,1,0,0)).xyz)
+            const h2=normalize(mv.mul(vec4(0,0,1,0)).xyz)
+            const P=h0.mul(eyePanel.x).add(h1.mul(eyePanel.y)).add(h2.mul(eyePanel.z))
+            const keyPower=smoothstep(-0.18,0.94,f).mul(float(0.2).add(light.mul(0.8)))
+            const skyLight=smoothstep(-0.6,0.78,n.y)
+            const edgeH=pow(max(float(1).sub(facing),0),2)
+            const cool=pow(max(dot(n,normalize(vec3(0.88,0.26,-0.38))),0),6)
+            const kick=pow(max(dot(n,normalize(vec3(-0.93,0.17,-0.25))),0),6)
+            const rims=vec3(0.15,0.33,0.64).mul(cool.add(edgeH.mul(0.35))).add(vec3(0.36,0.47,0.68).mul(kick))
+            const card=normalize(vec3(-0.69,0.78,0.48).sub(P.mul(0.32)))
+            const shineCard=max(dot(ray,card),0)
+            const soft=pow(max(shineCard,0),5)
+            const hard=pow(max(shineCard,0),36)
+            const bandH=ray.y.add(ray.x.mul(0.21)).add(P.y.mul(0.29)).sub(P.x.mul(0.15))
+            const stripLine=exp(bandH.sub(0.45).mul(10).mul(bandH.sub(0.45).mul(10)).negate())
 
-    // Helmet base shade + gold/pearl/ruby branches.
-    const pearl=smoothstep(0.5,0.8,min(c.b,c.g)).mul(float(1).sub(isGold))
-    const ruby=smoothstep(0.32,0.61,c.r.sub(c.b)).mul(float(1).sub(isGold))
-    const shaded=c.mul(mix(vec3(0.34,0.38,0.58),vec3(1.05,1.06,1.08),shade)).mul(mix(vec3(1,1,1),vec3(1.12,0.52,0.5),ruby))
+            const pearl=smoothstep(0.5,0.8,min(c.b,c.g)).mul(float(1).sub(isGold))
+            const ruby=smoothstep(0.32,0.61,c.r.sub(c.b)).mul(float(1).sub(isGold))
+            const shaded=c.mul(mix(vec3(0.34,0.38,0.58),vec3(1.05,1.06,1.08),shade)).mul(mix(vec3(1,1,1),vec3(1.12,0.52,0.5),ruby))
 
-    const uG=dot(P,vec3(-0.24,0.82,0.05)).add(ray.y.mul(0.26)).add(ray.x.mul(0.16))
-    const wideG=exp(uG.sub(0.77).mul(3.6).mul(uG.sub(0.77).mul(3.6)).negate())
-    const lineG=exp(uG.sub(0.84).mul(28).mul(uG.sub(0.84).mul(28)).negate())
-    const flagG=exp(uG.sub(0.44).mul(7).mul(uG.sub(0.44).mul(7)).negate())
-    const toneG=clamp(float(0.24).add(keyPower.mul(0.22)).add(skyLight.mul(0.24)).add(ray.y.mul(0.14)).add(P.y.mul(0.11)).add(light.mul(0.08)).sub(flagG.mul(0.29)),0,1)
-    let alloy=mix(vec3(0.355,0.154,0.023),vec3(1,0.801,0.153),toneG)
-    alloy=mix(alloy,vec3(1,0.875,0.625),wideG.mul(0.51).add(lineG.mul(0.43)))
-    alloy=alloy.add(vec3(0.14,0.11,0.10).mul(hard)).add(vec3(0.25,0.22,0.14).mul(edgeH))
-    alloy=alloy.add(rims.mul(vec3(0.8,0.53,0.16))).add(vec3(0.169,0.15,0.13).mul(stripLine))
-    const goldRaw=mix(shaded,alloy,0.91)
-    const knee=vec3(0.88,0.764,0.51),gSpan=vec3(0.065,0.072,0.136)
-    const goldHi=max(goldRaw.sub(knee),vec3(0,0,0))
-    const goldCol=min(goldRaw,knee).add(gSpan.mul(vec3(1,1,1).sub(exp(goldHi.negate().div(gSpan)))))
+            const helmetStudio=vec3(0,0,0).toVar()
+            If(isGold.greaterThan(0.5),()=>{
+              const uG=dot(P,vec3(-0.24,0.82,0.05)).add(ray.y.mul(0.26)).add(ray.x.mul(0.16))
+              const wideG=exp(uG.sub(0.77).mul(3.6).mul(uG.sub(0.77).mul(3.6)).negate())
+              const lineG=exp(uG.sub(0.84).mul(28).mul(uG.sub(0.84).mul(28)).negate())
+              const flagG=exp(uG.sub(0.44).mul(7).mul(uG.sub(0.44).mul(7)).negate())
+              const toneG=clamp(float(0.24).add(keyPower.mul(0.22)).add(skyLight.mul(0.24)).add(ray.y.mul(0.14)).add(P.y.mul(0.11)).add(light.mul(0.08)).sub(flagG.mul(0.29)),0,1)
+              let alloy=mix(vec3(0.355,0.154,0.023),vec3(1,0.801,0.153),toneG)
+              alloy=mix(alloy,vec3(1,0.875,0.625),wideG.mul(0.51).add(lineG.mul(0.43)))
+              alloy=alloy.add(vec3(0.14,0.11,0.10).mul(hard)).add(vec3(0.25,0.22,0.14).mul(edgeH))
+              alloy=alloy.add(rims.mul(vec3(0.8,0.53,0.16))).add(vec3(0.169,0.15,0.13).mul(stripLine))
+              const goldRaw=mix(shaded,alloy,0.91)
+              const knee=vec3(0.88,0.764,0.51),gSpan=vec3(0.065,0.072,0.136)
+              const goldHi=max(goldRaw.sub(knee),vec3(0,0,0))
+              helmetStudio.assign(min(goldRaw,knee).add(gSpan.mul(vec3(1,1,1).sub(exp(goldHi.negate().div(gSpan))))))
+            }).ElseIf(pearl.greaterThan(0.25),()=>{
+              const lift=pow(max(dot(n,normalize(vec3(-0.32,-0.17,0.79))),0),4)
+              const plane=skyLight.mul(0.18).add(keyPower.mul(0.82))
+              const pTint=mix(vec3(0.222,0.275,0.438),vec3(1,0.996,0.992),plane)
+              const sheenDir=normalize(vec3(0.62,0.1,0.65).sub(P.mul(0.63)))
+              const sheenPower=pow(max(dot(ray,sheenDir),0),5)
+              const bounceP=pow(max(dot(n,normalize(vec3(0.62,-0.67,0.25))),0),5)
+              let pBase=c.mul(pTint).mul(float(0.96).add(P.y.mul(0.13))).add(vec3(0.93,0.923,1).mul(lift.mul(0.198)))
+              pBase=pBase.add(soft.mul(0.113).add(hard.mul(0.082)).add(stripLine.mul(0.054)).add(sheenPower.mul(0.24)))
+              pBase=pBase.add(vec3(0.056,0.118,0.217).mul(bounceP))
+              let pearlCol=mix(shaded,pBase,pearl.mul(0.77)).add(rims.mul(0.88))
+              const whiteCard=pow(max(dot(ray,normalize(vec3(0.42,-0.24,0.72).sub(P.mul(0.30)))),0),5)
+              const railPArg=P.y.add(P.x.mul(0.18)).add(ray.y.mul(0.14)).add(0.5)
+              const railP=exp(railPArg.mul(railPArg).mul(-16))
+              pearlCol=pearlCol.add(vec3(0.102,0.094,0.086).mul(railP).mul(whiteCard))
+              pearlCol=pearlCol.add(vec3(0.038,0.052,0.09).mul(pow(max(n.x.negate(),0),6)))
+              pearlCol=pearlCol.add(vec3(0.104,0.085,0.047).mul(soft).mul(lift))
+              pearlCol=pearlCol.add(vec3(0.114,0.099,0.081).mul(pow(max(dot(n,normalize(vec3(-0.92,-0.14,0.52))),0),3)))
+              helmetStudio.assign(pearlCol.sub(max(pearlCol.sub(0.88),vec3(0,0,0)).mul(0.54)))
+            }).Else(()=>{
+              const coatLineArg=P.y.add(P.x.mul(0.44)).add(ray.y.mul(0.31)).sub(0.22)
+              const coatLine=exp(coatLineArg.mul(coatLineArg).mul(-121))
+              let otherCol=shaded.mul(mix(vec3(0.6,0.66,0.79),vec3(1.04,0.98,0.97),keyPower))
+              otherCol=otherCol.add(rims.mul(0.37)).add(mix(vec3(1,1,1),vec3(0.98,0.53,0.43),ruby).mul(soft.mul(0.055).add(hard.mul(0.12)).add(stripLine.mul(0.12))))
+              helmetStudio.assign(otherCol.add(vec3(0.205,0.053,0.036).mul(ruby).mul(float(0.62).add(coatLine.mul(0.87)).add(ray.y.mul(0.43)))))
+            })
 
-    const lift=pow(max(dot(n,normalize(vec3(-0.32,-0.17,0.79))),0),4)
-    const plane=skyLight.mul(0.18).add(keyPower.mul(0.82))
-    const pTint=mix(vec3(0.222,0.275,0.438),vec3(1,0.996,0.992),plane)
-    const sheenDir=normalize(vec3(0.62,0.1,0.65).sub(P.mul(0.63)))
-    const sheenPower=pow(max(dot(ray,sheenDir),0),5)
-    const bounceP=pow(max(dot(n,normalize(vec3(0.62,-0.67,0.25))),0),5)
-    let pBase=c.mul(pTint).mul(float(0.96).add(P.y.mul(0.13))).add(vec3(0.93,0.923,1).mul(lift.mul(0.198)))
-    pBase=pBase.add(soft.mul(0.113).add(hard.mul(0.082)).add(stripLine.mul(0.054)).add(sheenPower.mul(0.24)))
-    pBase=pBase.add(vec3(0.056,0.118,0.217).mul(bounceP))
-    let pearlCol=mix(shaded,pBase,pearl.mul(0.77)).add(rims.mul(0.88))
-    const whiteCard=pow(max(dot(ray,normalize(vec3(0.42,-0.24,0.72).sub(P.mul(0.30)))),0),5)
-    const railPArg=P.y.add(P.x.mul(0.18)).add(ray.y.mul(0.14)).add(0.5)
-    const railP=exp(railPArg.mul(railPArg).mul(-16))
-    pearlCol=pearlCol.add(vec3(0.102,0.094,0.086).mul(railP).mul(whiteCard))
-    pearlCol=pearlCol.add(vec3(0.038,0.052,0.09).mul(pow(max(n.x.negate(),0),6)))
-    pearlCol=pearlCol.add(vec3(0.104,0.085,0.047).mul(soft).mul(lift))
-    pearlCol=pearlCol.add(vec3(0.114,0.099,0.081).mul(pow(max(dot(n,normalize(vec3(-0.92,-0.14,0.52))),0),3)))
-    pearlCol=pearlCol.sub(max(pearlCol.sub(0.88),vec3(0,0,0)).mul(0.54))
-
-    const coatLineArg=P.y.add(P.x.mul(0.44)).add(ray.y.mul(0.31)).sub(0.22)
-    const coatLine=exp(coatLineArg.mul(coatLineArg).mul(-121))
-    let otherCol=shaded.mul(mix(vec3(0.6,0.66,0.79),vec3(1.04,0.98,0.97),keyPower))
-    otherCol=otherCol.add(rims.mul(0.37)).add(mix(vec3(1,1,1),vec3(0.98,0.53,0.43),ruby).mul(soft.mul(0.055).add(hard.mul(0.12)).add(stripLine.mul(0.12))))
-    otherCol=otherCol.add(vec3(0.205,0.053,0.036).mul(ruby).mul(float(0.62).add(coatLine.mul(0.87)).add(ray.y.mul(0.43))))
-
-    let helmetStudio=select(isGold.greaterThan(0.5),goldCol,select(pearl.greaterThan(0.25),pearlCol,otherCol))
-    helmetStudio=mix(helmetStudio,min(helmetStudio.mul(vec3(1.035,1.042,1.04)).add(vec3(0.062,0.022,0)),vec3(0.975,0.875,0.66)),isGold)
-    helmetStudio=helmetStudio.mul(mix(vec3(1,1,1),vec3(float(1.022).add(f.mul(0.098)),float(1.016).add(f.mul(0.084)),1.067),pearl))
-    helmetStudio=helmetStudio.mul(mix(vec3(0.942,0.942,0.962),vec3(0.964,0.954,0.973),isGold))
-    const underH=float(1).sub(smoothstep(0.19,0.59,max(c.r,c.g)))
-    helmetStudio=helmetStudio.mul(float(1).sub(underH.mul(0.24).mul(float(1).sub(max(isGold,ruby)))))
-    const rollH=max(helmetStudio.sub(0.78),vec3(0,0,0))
-    helmetStudio=min(helmetStudio,vec3(0.78,0.78,0.78)).add(rollH.div(vec3(1,1,1).add(rollH.mul(float(2.65).mul(float(1).sub(max(isGold,ruby)))))))
-    helmetStudio=helmetStudio.mul(float(1).sub(isGold.mul(0.18).mul(float(1).sub(smoothstep(0.21,0.78,eyePanel.y)))))
-    helmetStudio=helmetStudio.mul(mix(vec3(1,1,1),vec3(0.92,0.61,0.57),ruby))
-
-    // Exact wingFinish with all 4 finish IDs.
-    const paintID=vStudioFinish.x.mul(255)
-    const wingRough=vStudioFinish.y
-    const wingU=vStudioFinish.z
-    const incidence=smoothstep(-0.42,0.88,f)
-    const wExp=float(0.50).add(incidence.mul(0.50)).mul(float(0.65).add(light.mul(0.35)))
-    const gloss=pow(max(dot(n,normalize(keyDir.add(eye))),0),mix(116,12,wingRough))
-    const softbox=smoothstep(0.09,0.93,dot(ray,normalize(vec3(0.12,0.85,0.46))))
-    const wLight=float(0.34).add(light.mul(0.66)).mul(gloss.mul(0.74).add(softbox.mul(0.26))).mul(float(1).sub(wingRough))
-    const wRim=pow(max(float(1).sub(facing),0),3)
-    const wEdge=float(0.33).add(light.mul(0.67)).mul(wRim)
-    const wRimLight=smoothstep(0.35,0.94,dot(n,normalize(vec3(0.87,0.51,-0.12)))).mul(float(0.27).add(light.mul(0.73)))
-    const wOff=wingU.sub(float(0.817).add(ray.y.mul(0.082))).div(max(float(0.062).add(wingRough.mul(0.34)),1e-4))
-    const wRoll=exp(wOff.mul(wOff).negate())
-    const wSheen=float(0.18).add(light.mul(0.82)).mul(float(0.54).add(incidence.mul(0.46)))
-    const wLacquer=smoothstep(-0.57,0.59,f).mul(float(0.46).add(light.mul(0.54)))
-    const endFade=smoothstep(0.28,0.68,eyePanel.y).mul(float(1).sub(smoothstep(2.55,3.57,eyePanel.y)))
-    const wCobalt=mix(vec3(0.060,0.150,0.566),vec3(0.122,0.332,0.951),wExp.mul(0.42).add(wLacquer.mul(0.58)))
-      .add(vec3(0.134,0.310,0.189).mul(wRoll).mul(wSheen).mul(float(0.49).add(endFade.mul(0.51))))
-      .add(vec3(0.018,0.043,0.072).mul(smoothstep(0.60,0.93,wingU)).mul(light))
-    const wUltra=mix(vec3(0.024,0.052,0.241),vec3(0.074,0.164,0.551),wExp.mul(0.61).add(wingU.mul(0.39)))
-      .add(vec3(0.042,0.112,0.247).mul(smoothstep(0.192,0.53,wingU)).mul(wExp))
-    const wGlacier=mix(vec3(0.146,0.260,0.532),vec3(0.437,0.725,1),wExp.mul(0.54).add(wLacquer.mul(0.46)))
-    const wReflex=mix(vec3(0.082,0.196,0.570),vec3(0.306,0.590,1),wLacquer)
-    let wingCol=select(paintID.greaterThan(1.5).and(paintID.lessThan(2.5)),wUltra,select(paintID.greaterThan(2.5).and(paintID.lessThan(3.5)),wGlacier,select(paintID.greaterThan(3.5).and(paintID.lessThan(4.5)),wReflex,wCobalt)))
-    wingCol=wingCol.add(vec3(0.151,0.198,0.110).mul(wLight)).add(vec3(0.052,0.126,0.191).mul(wEdge)).add(vec3(0.11,0.287,0.33).mul(wRimLight))
-    wingCol=min(vec3(0.073,0.117,0.103).add(vec3(0.97,0.727,0.716).mul(wingCol)).add(vec3(0.035,0.042,0).mul(wingCol.b)),vec3(0.59,0.79,0.953))
-
-    const targetSrgb=select(isHelmet,helmetStudio,wingCol)
-    const hotLens=float(1).sub(smoothstep(0,0.22,abs(eyePanel.x)))
-    const amberCore=smoothstep(0.175,0.245,c.b)
-    const amberLens=invAcesFilmic(mix(vec3(0.991,0.714,0.063),vec3(0.984,0.947,0.246),amberCore).add(vec3(0,0.022,0.068).mul(amberCore).mul(smoothstep(-0.33,-0.11,eyePanel.y))))
-    const cyanLens=mix(vec3(0,0.48,0.67),vec3(0,1.13,1.24),hotLens).mul(float(0.9).add(facing.mul(0.1)))
-    const visorLens=select(sFinishX.greaterThan(3.5),cyanLens,amberLens)
-
-    const sel=select(isHelmet,float(0.83).add(isGold.mul(0.12)).add(ruby.mul(0.134)),float(0.52))
-    const strength=sel.mul(float(1).sub(dusk.mul(0.40))).mul(float(0.6).add(light.mul(0.4)))
-    const brass=select(isHelmet,isGold,float(0))
-    const coverBase=mix(float(0.54),float(1.12),smoothstep(0.03,1.9,float(1.0)))
-    const cover=mix(coverBase,float(0.96),brass.mul(float(1).sub(dusk)).mul(0.58)).mul(select(isHelmet,mix(float(0.72),float(1.09),max(brass,shade)),float(1)))
-    const exhibitPaint=invAcesFilmic(targetSrgb).mul(cover)
-
-    exhibitBlendWeight=select(isExhibit,select(isGlass,float(1),strength),float(0))
-    exhibitEmissiveAdd=select(isExhibit,select(isGlass,visorLens,exhibitPaint.mul(strength)),vec3(0,0,0))
+            let hs=mix(helmetStudio,min(helmetStudio.mul(vec3(1.035,1.042,1.04)).add(vec3(0.062,0.022,0)),vec3(0.975,0.875,0.66)),isGold)
+            hs=hs.mul(mix(vec3(1,1,1),vec3(float(1.022).add(f.mul(0.098)),float(1.016).add(f.mul(0.084)),1.067),pearl))
+            hs=hs.mul(mix(vec3(0.942,0.942,0.962),vec3(0.964,0.954,0.973),isGold))
+            const underH=float(1).sub(smoothstep(0.19,0.59,max(c.r,c.g)))
+            hs=hs.mul(float(1).sub(underH.mul(0.24).mul(float(1).sub(max(isGold,ruby)))))
+            const rollH=max(hs.sub(0.78),vec3(0,0,0))
+            hs=min(hs,vec3(0.78,0.78,0.78)).add(rollH.div(vec3(1,1,1).add(rollH.mul(float(2.65).mul(float(1).sub(max(isGold,ruby)))))))
+            hs=hs.mul(float(1).sub(isGold.mul(0.18).mul(float(1).sub(smoothstep(0.21,0.78,eyePanel.y)))))
+            hs=hs.mul(mix(vec3(1,1,1),vec3(0.92,0.61,0.57),ruby))
+            targetSrgb.assign(hs)
+            sel.assign(float(0.83).add(isGold.mul(0.12)).add(ruby.mul(0.134)))
+            brass.assign(isGold)
+          }).Else(()=>{
+            // Exact wingFinish with all 4 finish IDs.
+            const paintID=sFinishX
+            const wingRough=sfIn.y
+            const wingU=sfIn.z
+            const incidence=smoothstep(-0.42,0.88,f)
+            const wExp=float(0.50).add(incidence.mul(0.50)).mul(float(0.65).add(light.mul(0.35)))
+            const gloss=pow(max(dot(n,normalize(keyDir.add(eye))),0),mix(116,12,wingRough))
+            const softbox=smoothstep(0.09,0.93,dot(ray,normalize(vec3(0.12,0.85,0.46))))
+            const wLight=float(0.34).add(light.mul(0.66)).mul(gloss.mul(0.74).add(softbox.mul(0.26))).mul(float(1).sub(wingRough))
+            const wRim=pow(max(float(1).sub(facing),0),3)
+            const wEdge=float(0.33).add(light.mul(0.67)).mul(wRim)
+            const wRimLight=smoothstep(0.35,0.94,dot(n,normalize(vec3(0.87,0.51,-0.12)))).mul(float(0.27).add(light.mul(0.73)))
+            const wOff=wingU.sub(float(0.817).add(ray.y.mul(0.082))).div(max(float(0.062).add(wingRough.mul(0.34)),1e-4))
+            const wRoll=exp(wOff.mul(wOff).negate())
+            const wSheen=float(0.18).add(light.mul(0.82)).mul(float(0.54).add(incidence.mul(0.46)))
+            const wLacquer=smoothstep(-0.57,0.59,f).mul(float(0.46).add(light.mul(0.54)))
+            const endFade=smoothstep(0.28,0.68,eyePanel.y).mul(float(1).sub(smoothstep(2.55,3.57,eyePanel.y)))
+            const wCobalt=mix(vec3(0.060,0.150,0.566),vec3(0.122,0.332,0.951),wExp.mul(0.42).add(wLacquer.mul(0.58)))
+              .add(vec3(0.134,0.310,0.189).mul(wRoll).mul(wSheen).mul(float(0.49).add(endFade.mul(0.51))))
+              .add(vec3(0.018,0.043,0.072).mul(smoothstep(0.60,0.93,wingU)).mul(light))
+            const wUltra=mix(vec3(0.024,0.052,0.241),vec3(0.074,0.164,0.551),wExp.mul(0.61).add(wingU.mul(0.39)))
+              .add(vec3(0.042,0.112,0.247).mul(smoothstep(0.192,0.53,wingU)).mul(wExp))
+            const wGlacier=mix(vec3(0.146,0.260,0.532),vec3(0.437,0.725,1),wExp.mul(0.54).add(wLacquer.mul(0.46)))
+            const wReflex=mix(vec3(0.082,0.196,0.570),vec3(0.306,0.590,1),wLacquer)
+            let wingCol=select(paintID.greaterThan(1.5).and(paintID.lessThan(2.5)),wUltra,select(paintID.greaterThan(2.5).and(paintID.lessThan(3.5)),wGlacier,select(paintID.greaterThan(3.5).and(paintID.lessThan(4.5)),wReflex,wCobalt)))
+            wingCol=wingCol.add(vec3(0.151,0.198,0.110).mul(wLight)).add(vec3(0.052,0.126,0.191).mul(wEdge)).add(vec3(0.11,0.287,0.33).mul(wRimLight))
+            targetSrgb.assign(min(vec3(0.073,0.117,0.103).add(vec3(0.97,0.727,0.716).mul(wingCol)).add(vec3(0.035,0.042,0).mul(wingCol.b)),vec3(0.59,0.79,0.953)))
+          })
+          const strength=sel.mul(float(1).sub(dusk.mul(0.40))).mul(float(0.6).add(light.mul(0.4)))
+          const coverBase=mix(float(0.54),float(1.12),smoothstep(0.03,1.9,float(1.0)))
+          const cover=mix(coverBase,float(0.96),brass.mul(float(1).sub(dusk)).mul(0.58)).mul(select(isHelmet,mix(float(0.72),float(1.09),max(brass,shade)),float(1)))
+          const exhibitPaint=invAcesFilmic(targetSrgb).mul(cover)
+          result.assign(vec4(exhibitPaint.mul(strength),strength))
+        })
+      })
+      return result
+    },{
+      name:'enamelExhibit',
+      type:'vec4',
+      inputs:[
+        {name:'c',type:'vec3'},
+        {name:'visIn',type:'float'},
+        {name:'spIn',type:'vec4'},
+        {name:'sfIn',type:'vec3'},
+        {name:'n',type:'vec3'},
+        {name:'eye',type:'vec3'},
+        {name:'mv',type:'mat4'}
+      ]
+    })
+    const nShared=normalize(normalView)
+    const eyeShared=normalize(positionView.negate())
+    const exhibitOut=evalExhibit(vColor,vVis,vStudioPoint,vStudioFinish,nShared,eyeShared,modelViewMatrix)
+    exhibitBlendWeight=exhibitOut.w
+    exhibitEmissiveAdd=exhibitOut.xyz
   }
 
   const occlusionNode=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
@@ -301,11 +345,7 @@ function buildEnamelTSL(enemy,coated){
   mat.metalnessNode=vCoat.r.mul(0.78)
   mat.aoNode=occlusionNode
 
-  const enamelEmissive=Fn(()=>{
-    const c=vColor
-    const occ=occlusionNode
-    const n=normalize(normalView)
-    const eye=normalize(positionView.negate())
+  const evalEnamelRim=tslLocalFn(TSL,([c,baseCol,coat,occ,n,eye])=>{
     const ray=reflect(eye.negate(),n)
     const edge=pow(clamp(float(1).sub(dot(n,eye)),0,1),3)
     const upper=smoothstep(0.35,0.42,ray.y.add(ray.x.mul(0.18))).mul(float(1).sub(smoothstep(0.43,0.58,ray.y.add(ray.x.mul(0.18)))))
@@ -315,13 +355,29 @@ function buildEnamelTSL(enemy,coated){
     const lacquer=smoothstep(0.16,0.58,c.b).mul(float(1).sub(smoothstep(0.12,0.46,c.r)))
     const ridge=pow(max(0,dot(n,normalize(vec3(-0.52,0.72,-0.29)))),3)
     const wash=mix(vec3(0.17,0.61,1),vec3(0.95,0.42,0.18),uEdgeLight.y)
-    let em=baseColor.mul(vCoat.b.mul(6.7).add(0.046))
+    let em=baseCol.mul(coat.b.mul(6.7).add(0.046))
     em=em.add(vec3(0.84,0.92,1).mul(upper.mul(0.077).add(sheen.mul(0.19))).mul(occ))
     em=em.add(vec3(0.69,0.85,1).mul(side.mul(0.39))
       .add(vec3(0.083,0.163,0.28).mul(edge))
-      .add(uEdgeLight.x.mul(vec3(0.20,0.48,0.78).mul(ridge).mul(float(0.28).add(lacquer)).add(baseColor.mul(lacquer.mul(0.47)))))
-      .add(wash.mul(bounced).mul(baseColor.mul(0.58).add(0.21)))
+      .add(uEdgeLight.x.mul(vec3(0.20,0.48,0.78).mul(ridge).mul(float(0.28).add(lacquer)).add(baseCol.mul(lacquer.mul(0.47)))))
+      .add(wash.mul(bounced).mul(baseCol.mul(0.58).add(0.21)))
       .mul(occ))
+    return em
+  },{
+    name:'enamelRim',
+    type:'vec3',
+    inputs:[
+      {name:'c',type:'vec3'},
+      {name:'baseCol',type:'vec3'},
+      {name:'coat',type:'vec3'},
+      {name:'occ',type:'float'},
+      {name:'n',type:'vec3'},
+      {name:'eye',type:'vec3'}
+    ]
+  })
+
+  const enamelEmissive=Fn(()=>{
+    let em=evalEnamelRim(vColor,baseColor,vCoat,occlusionNode,normalize(normalView),normalize(positionView.negate()))
     if(exhibitEmissiveAdd){
       em=em.add(exhibitEmissiveAdd)
       void tslColor
@@ -383,8 +439,17 @@ export function enamel(enemy,coated=false) {
 export function suit(asset,enemy=false,options=null){
   const mat=enamel(enemy,!enemy&&asset.hasFinish)
   if(isActiveWebGPU()&&Array.isArray(asset.lod)){
-    for(let i=0;i<asset.lod.length;i++){
-      if(asset.lod[i])upgradeGeometryForWebGPU(asset.lod[i])
+    const basePos=asset.lod[0]?.attributes?.position
+    if(asset.lod[0])upgradeGeometryForWebGPU(asset.lod[0])
+    for(let i=1;i<asset.lod.length;i++){
+      const g=asset.lod[i]
+      if(!g)continue
+      if(basePos&&g.attributes?.position===basePos&&asset.lod[0]?.userData?._wgUpgraded){
+        for(const [key,attr] of Object.entries(asset.lod[0].attributes))g.setAttribute(key,attr)
+        g.userData={...g.userData,_wgUpgraded:true,_wgUpgradedSig:asset.lod[0].userData._wgUpgradedSig}
+      }else{
+        upgradeGeometryForWebGPU(g)
+      }
     }
   }
   const initialLod=options?.coarseMobile&&asset.lod[1]?asset.lod[1]:asset.lod[0]

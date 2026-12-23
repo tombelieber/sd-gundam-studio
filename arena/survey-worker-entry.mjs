@@ -74,7 +74,19 @@ export function attachSurveyWorker(port, deps = {}) {
       if (webgpu) {
         const wg = promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray)
         port.postMessage(
-          { reqId, ok: true, h, slab: wg.slab, indexOffset: wg.indexOffset, u32: wg.u32, bitmap, pages, webgpuPromoted: true },
+          {
+            reqId,
+            ok: true,
+            h,
+            slab: wg.slab,
+            normOffset: wg.normOffset,
+            metaOffset: wg.metaOffset,
+            indexOffset: wg.indexOffset,
+            u32: wg.u32,
+            bitmap,
+            pages,
+            webgpuCompact: true
+          },
           pages ? [wg.slab, bitmap, pages.buffer] : [wg.slab, bitmap]
         )
         return

@@ -406,7 +406,8 @@ const locate = /* glsl */`
   #endif
 `
 
-export function districtWeather(shared) {
+export function districtWeather(shared, options = null) {
+  const coarseMobile = Boolean(options?.coarseMobile)
   const interiors = !!(shared?.rooms?.value && shared?.district?.value)
   const lots = !!shared?.lots?.value
   const uniforms = {
@@ -415,13 +416,23 @@ export function districtWeather(shared) {
     detailLevel: shared?.detailLevel ?? { value: 0 },
     drift: shared?.drift ?? { value: 0 },
     programmeTime: { value: 0 },
-    climate: { value: new Vector4() }
+    climate: { value: new Vector4() },
+    mobileDiet: { value: coarseMobile && ((shared?.detailLevel?.value ?? 0) <= 1) ? 1 : 0 }
   }
   if (interiors) Object.assign(uniforms, { rooms: shared.rooms, district: shared.district })
   if (lots) Object.assign(uniforms, {
     lots: shared.lots, aerial: shared.aerial, aerialArea: shared.aerialArea,
     neon: shared.neon, neonArea: shared.neonArea, sun: uniforms.districtSun
   })
+  const tslSyncs = []
+  function syncTslUniforms() {
+    uniforms.mobileDiet.value = (coarseMobile && (uniforms.detailLevel.value ?? 0) <= 1) ? 1 : 0
+    for (let i = 0; i < tslSyncs.length; i++) tslSyncs[i]()
+  }
+  function setQuality(q) {
+    if (!shared?.detailLevel) uniforms.detailLevel.value = q
+    syncTslUniforms()
+  }
   function update(scene, weather, time) {
     uniforms.programmeTime.value = time
     const sky = scene.environment
@@ -431,6 +442,7 @@ export function districtWeather(shared) {
     if (weather?.sun) uniforms.districtSun.value.copy(weather.sun)
     uniforms.climate.value.set(weather?.cloud ?? 0, weather?.night ?? 0,
       weather?.lightning ?? 0, weather?.wet ?? 0)
+    syncTslUniforms()
   }
 
   const slotDummies = []
@@ -451,7 +463,12 @@ export function districtWeather(shared) {
         }
         return d
       }
-      const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+      // Update frame-level uniforms directly from update()/setQuality() (0 per-draw-call onUpdate polling).
+      const uSync = (box, fb) => {
+        const n = TSL.uniform(box?.value ?? fb)
+        if (box) tslSyncs.push(() => { n.value = box.value ?? fb })
+        return n
+      }
       const texSync = (box) => {
         const fb = makeDummy()
         const n = TSL.texture(box?.value ?? fb)
@@ -469,8 +486,9 @@ export function districtWeather(shared) {
       const uDetail = uSync(uniforms.detailLevel, 0)
       const uDrift = uSync(uniforms.drift, 0)
       const uTime = uSync(uniforms.programmeTime, 0)
+      const uMobileDiet = uSync(uniforms.mobileDiet, coarseMobile ? 1 : 0)
       const uSampleSky = TSL.uniform(uniforms.sampleSky.value ? 1 : 0)
-      uSampleSky.onUpdate(() => { uSampleSky.value = uniforms.sampleSky.value ? 1 : 0; return uSampleSky.value }, TSL.NodeUpdateType.OBJECT)
+      tslSyncs.push(() => { uSampleSky.value = uniforms.sampleSky.value ? 1 : 0 })
       const uSky = texSync(uniforms.harbourSky)
       const uDistrict = interiors ? texSync(uniforms.district) : null
       const uRooms = interiors ? texSync(uniforms.rooms) : null
@@ -771,7 +789,10 @@ export function districtWeather(shared) {
         refl.add(TSL.mix(rm, blind, lowered).mul(TSL.vec3(1).sub(total)).mul(TSL.mix(TSL.vec3(0.92, 1, 0.96), tint, 0.25).mul(TSL.mix(0.47, 0.32, tier).mul(TSL.float(0.76).add(cosine.mul(0.24))))))
       const sunGlass = tslLocalFn(TSL, ([ext, interior, coating, uv, fw, ray, nv, ndl, seed, pane, litSun, wet]) => {
         const out = TSL.vec3(0).toVar()
-        TSL.If(uDetail.lessThan(0.5).or(fw.y.greaterThan(0.29)), () => {
+        // On coarseMobile q<=1 (uMobileDiet > 0.5), switch distant panes (fw.y > 0.16) to the
+        // lightweight Fresnel branch while preserving full crisp detail on close-up buildings.
+        const fastPath = uDetail.lessThan(0.5).or(fw.y.greaterThan(0.29)).or(uMobileDiet.greaterThan(0.5).and(fw.y.greaterThan(0.16)))
+        TSL.If(fastPath, () => {
           const ang = TSL.float(1).sub(nv), fr = ang.mul(ang).mul(ang)
           out.assign(ext.mul(TSL.mix(coating.mul(TSL.float(0.28).add(seed.mul(0.13))), TSL.vec3(0.89), fr)).add(TSL.mix(interior, TSL.vec3(TSL.float(0.043).add(ndl.mul(litSun).mul(0.072))), 0.35).mul(TSL.float(0.32).sub(fr.mul(0.25)))))
         }).Else(() => {
@@ -1131,7 +1152,10 @@ export function districtWeather(shared) {
           }).Else(() => { done.assign(1) })
         })
         // Under-resolved podium cladding + arcade canopy light rails
-        const soft = TSL.float(1).sub(TSL.smoothstep(0.26, 1.04, texels)).mul(TSL.float(1).sub(TSL.smoothstep(31, 69, range))).mul(TSL.step(0.5, uDetail))
+        // Mobile ALU diet tightens distant cladding range while keeping close facades crisp.
+        const softNear = TSL.select(uMobileDiet.greaterThan(0.5), 18.0, 31.0)
+        const softFar = TSL.select(uMobileDiet.greaterThan(0.5), 36.0, 69.0)
+        const soft = TSL.float(1).sub(TSL.smoothstep(0.26, 1.04, texels)).mul(TSL.float(1).sub(TSL.smoothstep(softNear, softFar, range))).mul(TSL.step(0.5, uDetail))
         const podium = kind.greaterThan(3.5).and(kind.lessThan(6.5)).and(height.lessThan(8))
         TSL.If(done.lessThan(0.5).and(podium), () => {
           wall.assign(TSL.mix(wall, TSL.float(1).sub(TSL.smoothstep(0.28, 0.49, TSL.abs(n.y))), soft))
@@ -1263,13 +1287,21 @@ export function districtWeather(shared) {
             const skyS = TSL.select(uSampleSky.greaterThan(0.5), uSky.sample(TSL.vec2(TSL.fract(az.add(0.308).add(uDrift)), TSL.float(0.545).add(TSL.asin(TSL.clamp(ray.y, 0, 0.999)).mul(0.28)))).level(0).rgb, TSL.vec3(0.24, 0.42, 0.61))
             const amb = TSL.mix(skyS.mul(TSL.mix(TSL.vec3(0.59, 0.82, 1.16), TSL.vec3(1.16, 0.36, 0.13), evening)), TSL.vec3(0.021, 0.052, 0.103), dark).mul(TSL.mix(1.0, 0.22, cloud)).mul(TSL.mix(0.22, 1.0, TSL.smoothstep(-0.20, 0.23, ray.y))).toVar()
             TSL.If(daylight.greaterThan(0), () => {
-              amb.assign(TSL.mix(amb, surfaceBounce(ray, daylightProbe(skyS, ray, uSun), uSun, ptV), daylight))
+              const probe = daylightProbe(skyS, ray, uSun).toVar()
+              // On coarseMobile q<=1, skip distant heightmap sea-bounce lookup beyond 65u.
+              TSL.If(uMobileDiet.lessThan(0.5).or(range.lessThan(65)), () => {
+                probe.assign(surfaceBounce(ray, probe, uSun, ptV))
+              })
+              amb.assign(TSL.mix(amb, probe, daylight))
             })
             const gaze = TSL.vec3(TSL.dot(view.xz, tan), view.y.negate(), facing)
             const shift = TSL.select(lobby.or(centre).or(hall), 0.0, dusk.mul(TSL.smoothstep(28, 70, range)))
             const room = TSL.vec3(0).toVar()
             if (uDistrict) {
-              TSL.If(uDetail.greaterThan(0.5).or(daylight.greaterThan(0)), () => { amb.assign(reflectedCity(ray, amb, az, night, kind, ptV)) })
+              // On coarseMobile q<=1, skip distant 13-branch reflectedCity lookup beyond 75u.
+              TSL.If(uDetail.greaterThan(0.5).or(daylight.greaterThan(0)).and(uMobileDiet.lessThan(0.5).or(range.lessThan(75))), () => {
+                amb.assign(reflectedCity(ray, amb, az, night, kind, ptV))
+              })
               const distantRoom = TSL.select(lobby, 0.0, daylight.mul(TSL.select(uDetail.lessThan(0.5), 1.0, TSL.smoothstep(32, 71, range))))
               room.assign(TSL.select(shift.greaterThanEqual(1), TSL.vec3(0), TSL.vec3(TSL.float(0.051).add(cloud.mul(0.024))).mul(TSL.float(0.82).add(vari.mul(0.36)))))
               if (uRooms) {
@@ -1282,7 +1314,7 @@ export function districtWeather(shared) {
                   const act = occR.mul(TSL.float(0.55).add(TSL.fract(unitR.mul(33.47)).mul(0.68))).mul(TSL.float(0.024).add(cloud.mul(0.12)).add(night.mul(0.24)).add(TSL.smoothstep(0.57, 1, night).mul(0.42)))
                   const stockR = TSL.float(0.068).add(unitR.mul(0.131)).mul(TSL.float(1).sub(night.mul(0.92)))
                   const rmC = lampR.mul(TSL.mix(TSL.float(0.006).add(cloud.mul(0.019)).add(night.mul(0.11)), act, detail)).mul(TSL.float(0.39).add(vari.mul(0.61))).add(TSL.vec3(0.31, 0.34, 0.36).mul(stockR)).toVar()
-                  const extR = TSL.select(uDetail.greaterThan(1.5), 60.0, 27.0)
+                  const extR = TSL.select(uDetail.greaterThan(1.5), 60.0, TSL.select(uMobileDiet.greaterThan(0.5), 16.0, 27.0))
                   TSL.If(uDetail.greaterThan(0.5).and(range.lessThan(extR)).and(detail.greaterThan(0.06)), () => {
                     const tileR = TSL.vec2(TSL.floor(TSL.fract(unitR.mul(19)).mul(4)), TSL.select(lobby.and(seed.greaterThan(0.37)), 2.0, TSL.select(lobby, 3.0, TSL.select(hotel, 1.0, 0.0))))
                     const rayR = TSL.vec3(gaze.x.negate().div(pitch.x.mul(spanR)), gaze.y.div(pitch.y), gaze.z.div(pitch.y.mul(1.63)))
@@ -1341,11 +1373,17 @@ export function districtWeather(shared) {
                   .add(heat.mul(nfLine(yH.sub(0.058), TSL.float(0.012), pyH)).mul(0.23))
                 room.assign(TSL.mix(room, TSL.mix(room, inter, TSL.smoothstep(-0.4, 0.98, ptV.y).mul(TSL.float(1).sub(TSL.smoothstep(10.42, 11.37, ptV.y))).mul(0.84)), dusk))
               }).ElseIf(shift.greaterThan(0).and(layer.greaterThan(0.05)), () => {
-                const occN = nfTenants(uv, fp, seed, uTime, TSL.select(hotel, TSL.float(1.0), TSL.float(0.0)), vari).toVar()
-                occN.mulAssign(TSL.select(hotel, 0.84, TSL.select(bank, 0.56, TSL.select(tower, 0.92, 0.8))))
-                TSL.If(plaza.or(hotel), () => { occN.mulAssign(TSL.vec3(1.21, 0.92, 0.53)) })
-                TSL.If(bank.or(icc), () => { occN.mulAssign(TSL.vec3(0.69, 0.93, 1.14)) })
-                room.assign(TSL.mix(room, occN, shift))
+                // On coarseMobile q<=1 beyond 95u, skip per-suite/blind/troffer synthesis for a fast warm-lit facade tone.
+                TSL.If(uMobileDiet.greaterThan(0.5).and(range.greaterThan(95)), () => {
+                  const fastLit = TSL.mix(TSL.vec3(0.49, 0.79, 1.23), TSL.vec3(1.36, 0.57, 0.17), TSL.mix(0.32, 0.78, TSL.select(hotel, 1.0, 0.0))).mul(TSL.float(0.075).add(vari.mul(0.095)))
+                  room.assign(TSL.mix(room, fastLit, shift))
+                }).Else(() => {
+                  const occN = nfTenants(uv, fp, seed, uTime, TSL.select(hotel, TSL.float(1.0), TSL.float(0.0)), vari).toVar()
+                  occN.mulAssign(TSL.select(hotel, 0.84, TSL.select(bank, 0.56, TSL.select(tower, 0.92, 0.8))))
+                  TSL.If(plaza.or(hotel), () => { occN.mulAssign(TSL.vec3(1.21, 0.92, 0.53)) })
+                  TSL.If(bank.or(icc), () => { occN.mulAssign(TSL.vec3(0.69, 0.93, 1.14)) })
+                  room.assign(TSL.mix(room, occN, shift))
+                })
               })
             })
             const b = estBase()
@@ -1554,5 +1592,5 @@ export function districtWeather(shared) {
     }
     return mat
   }
-  return { material, update }
+  return { material, update, setQuality }
 }

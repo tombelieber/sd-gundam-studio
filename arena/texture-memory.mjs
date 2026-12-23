@@ -50,8 +50,17 @@ export function recoveryRegistrySize() {
   return recoveryRegistry.size
 }
 
-// Three.js WebGL/WebGPU texture format constants (kept literal so this module stays dependency-free).
+// Three.js WebGL/WebGPU texture format & type constants (kept literal so this module stays dependency-free).
+const FMT_ALPHA = 1021
+const FMT_RGB = 1022
 const FMT_RGBA = 1023
+const FMT_DEPTH = 1026
+const FMT_DEPTH_STENCIL = 1027
+const FMT_RED = 1028
+const FMT_RED_INT = 1029
+const FMT_RG = 1030
+const FMT_RG_INT = 1031
+const FMT_RGBA_INT = 1033
 const FMT_RGB_S3TC_DXT1 = 33776
 const FMT_RGBA_S3TC_DXT1 = 33777
 const FMT_RGBA_S3TC_DXT3 = 33778
@@ -74,8 +83,15 @@ const FMT_RGBA_ASTC_6X6 = 37812
 const FMT_RGBA_ASTC_8X5 = 37813
 const FMT_RGBA_ASTC_8X6 = 37814
 const FMT_RGBA_ASTC_8X8 = 37815
+const TYPE_SHORT = 1011
+const TYPE_USHORT = 1012
+const TYPE_INT = 1013
+const TYPE_UINT = 1014
 const TYPE_FLOAT = 1015
 const TYPE_HALF_FLOAT = 1016
+const TYPE_UINT_24_8 = 1020
+const FILTER_LINEAR = 1006
+const isMipmappedFilter = f => f === 1004 || f === 1005 || f === 1007 || f === 1008
 
 const COMPRESSED_BLOCK_SPECS = new Map([
   [FMT_RGBA_ASTC_4X4, [4, 4, 16]],
@@ -104,6 +120,21 @@ export function isCompressedFormat(format) {
     format === FMT_RGB_PVRTC_2BPP || format === FMT_RGBA_PVRTC_2BPP
 }
 
+function uncompressedBytesPerPixel(format, type) {
+  if (format === FMT_DEPTH || format === FMT_DEPTH_STENCIL) {
+    return type === TYPE_USHORT ? 2 : 4
+  }
+  if (type === TYPE_UINT_24_8) return 4
+  const channels = (format === FMT_ALPHA || format === FMT_RED || format === FMT_RED_INT) ? 1
+    : (format === FMT_RG || format === FMT_RG_INT) ? 2
+      : (format === FMT_RGB || format === FMT_RGBA || format === FMT_RGBA_INT) ? 4
+        : 4
+  const bpc = (type === TYPE_FLOAT || type === TYPE_INT || type === TYPE_UINT) ? 4
+    : (type === TYPE_HALF_FLOAT || type === TYPE_SHORT || type === TYPE_USHORT) ? 2
+      : 1
+  return channels * bpc
+}
+
 export function estimateFormatVramBytes(width, height, format = FMT_RGBA, { mipmaps = true, type } = {}) {
   const w0 = Math.max(0, Math.floor(Number(width) || 0))
   const h0 = Math.max(0, Math.floor(Number(height) || 0))
@@ -111,7 +142,7 @@ export function estimateFormatVramBytes(width, height, format = FMT_RGBA, { mipm
   const blockSpec = COMPRESSED_BLOCK_SPECS.get(format)
   const isPvrtc4 = format === FMT_RGB_PVRTC_4BPP || format === FMT_RGBA_PVRTC_4BPP
   const isPvrtc2 = format === FMT_RGB_PVRTC_2BPP || format === FMT_RGBA_PVRTC_2BPP
-  const bpp = type === TYPE_FLOAT ? 16 : type === TYPE_HALF_FLOAT ? 8 : 4
+  const bpp = uncompressedBytesPerPixel(format, type)
   let w = w0
   let h = h0
   let total = 0
@@ -134,16 +165,24 @@ export function estimateFormatVramBytes(width, height, format = FMT_RGBA, { mipm
 
 function readTextureDimensions(tex) {
   const img = tex?.image ?? tex?.source?.data
-  const w = img?.width || tex?.mipmaps?.[0]?.width || 0
-  const h = img?.height || tex?.mipmaps?.[0]?.height || 0
+  if (Array.isArray(img) && img.length > 0) {
+    const face = img[0]
+    const w = face?.width || tex?.mipmaps?.[0]?.width || 0
+    const h = face?.height || tex?.mipmaps?.[0]?.height || 0
+    return { width: Number(w) || 0, height: Number(h) || 0 }
+  }
+  const w = img?.width || img?.videoWidth || img?.displayWidth || tex?.mipmaps?.[0]?.width || tex?._renderTarget?.width || 0
+  const h = img?.height || img?.videoHeight || img?.displayHeight || tex?.mipmaps?.[0]?.height || tex?._renderTarget?.height || 0
   return { width: Number(w) || 0, height: Number(h) || 0 }
 }
 
-export function estimateTextureVramBytes(tex) {
+export function estimateTextureVramBytes(tex, { samples = 1 } = {}) {
   if (!tex) return 0
-  const layers = Math.max(1, Number(tex.isCompressedArrayTexture ? tex.image?.depth : 1) || 1)
+  const layers = tex.isCubeTexture
+    ? 6
+    : Math.max(1, Number((tex.isCompressedArrayTexture || tex.isDataArrayTexture || tex.isData3DTexture) ? tex.image?.depth : 1) || 1)
   const mipmaps = Array.isArray(tex.mipmaps) ? tex.mipmaps : null
-  if (mipmaps && mipmaps.length > 0) {
+  if (mipmaps && mipmaps.length > 0 && !tex.isRenderTargetTexture && !tex.isDepthTexture) {
     let mipBytes = 0
     for (let i = 0; i < mipmaps.length; i++) {
       const m = mipmaps[i]
@@ -153,35 +192,116 @@ export function estimateTextureVramBytes(tex) {
         mipBytes += estimateFormatVramBytes(m.width, m.height, tex.format, { mipmaps: false, type: tex.type })
       }
     }
-    if (mipBytes > 0) return mipBytes
+    if (mipBytes > 0) return mipBytes * (tex.isCubeTexture ? 6 : 1)
   }
   const { width, height } = readTextureDimensions(tex)
   if (!width || !height) return 0
-  const hasMips = tex.generateMipmaps !== false || (tex.minFilter >= 1004 && tex.minFilter <= 1008)
-  return estimateFormatVramBytes(width, height, tex.format, { mipmaps: hasMips, type: tex.type }) * layers
+  const isRt = Boolean(tex.isRenderTargetTexture || tex.isDepthTexture)
+  const hasMips = isRt
+    ? Boolean(tex.generateMipmaps === true && !tex.isDepthTexture)
+    : Boolean(tex.generateMipmaps !== false || (tex.minFilter !== FILTER_LINEAR && isMipmappedFilter(tex.minFilter)))
+  const baseBytes = estimateFormatVramBytes(width, height, tex.format ?? (tex.isDepthTexture ? FMT_DEPTH : FMT_RGBA), { mipmaps: hasMips, type: tex.type }) * layers
+  const msaa = Math.max(1, Number(samples || tex.userData?._vramSamples || tex._renderTarget?.samples || 1) || 1)
+  // MSAA render targets allocate both the multisample surface and (for color) the resolved target.
+  if (isRt && msaa > 1) return tex.isDepthTexture ? baseBytes * msaa : baseBytes * (msaa + 1)
+  return baseBytes
 }
 
 const vramRegistry = new Map()
 const vramDisposeBound = new WeakSet()
+const vramRenderTargets = new Map()
+const vramRtDisposeBound = new WeakSet()
+const vramContext = { scene: null, renderer: null, renderTargets: new Set() }
+
+function inferTextureCategory(texture, label = '', explicit = '') {
+  if (explicit === 'surveyBase' || explicit === 'surveyDetail' || explicit === 'renderTargets' ||
+      explicit === 'ktx2' || explicit === 'dataTextures' || explicit === 'other') {
+    return explicit
+  }
+  if (explicit === 'surveyAtlas') {
+    const low = String(label || texture?.name || '').toLowerCase()
+    if (low.includes('detail')) return 'surveyDetail'
+    return 'surveyBase'
+  }
+  if (texture?.isRenderTargetTexture || texture?.isDepthTexture) return 'renderTargets'
+  if (texture?.isCompressedTexture || isCompressedFormat(texture?.format)) return 'ktx2'
+  const low = String(label || texture?.name || '').toLowerCase()
+  if (low.includes('district ') && low.includes('detail')) return 'surveyDetail'
+  if (low.includes('district ') && low.includes('base')) return 'surveyBase'
+  if (low.includes('surveyatlas') || low.includes('survey ')) return 'surveyBase'
+  if (texture?.isDataTexture || texture?.isDataArrayTexture || texture?.isData3DTexture) return 'dataTextures'
+  return 'other'
+}
+
+export function setVramTrackingContext({ scene, renderer, renderTargets } = {}) {
+  if (scene !== undefined) vramContext.scene = scene || null
+  if (renderer !== undefined) vramContext.renderer = renderer || null
+  if (Array.isArray(renderTargets)) {
+    for (let i = 0; i < renderTargets.length; i++) {
+      if (renderTargets[i]) recordRenderTargetVram(renderTargets[i])
+    }
+  }
+}
+
+export function recordRenderTargetVram(target, options = {}) {
+  if (!target || typeof target !== 'object') return 0
+  const label = options.label || target.name || 'RenderTarget'
+  vramRenderTargets.set(target, { label, disposed: false })
+  vramContext.renderTargets.add(target)
+  if (!vramRtDisposeBound.has(target) && typeof target.addEventListener === 'function') {
+    vramRtDisposeBound.add(target)
+    target.addEventListener('dispose', () => {
+      const saved = vramRenderTargets.get(target)
+      if (saved) saved.disposed = true
+      vramRenderTargets.delete(target)
+      vramContext.renderTargets.delete(target)
+    })
+  }
+  let total = 0
+  const colorTexes = Array.isArray(target.textures) && target.textures.length > 0
+    ? target.textures
+    : target.texture ? [target.texture] : []
+  for (let i = 0; i < colorTexes.length; i++) {
+    const t = colorTexes[i]
+    if (!t) continue
+    total += estimateTextureVramBytes(t, { samples: target.samples || 1 })
+  }
+  if (target.depthTexture) {
+    total += estimateTextureVramBytes(target.depthTexture, { samples: target.samples || 1 })
+  } else if (target.depthBuffer !== false && target.width > 0 && target.height > 0) {
+    const msaa = Math.max(1, Number(target.samples) || 1)
+    total += target.width * target.height * 4 * msaa
+  }
+  return total
+}
 
 export function recordTextureVram(texture, options = {}) {
   if (!texture || typeof texture !== 'object') return 0
-  const { width, height } = readTextureDimensions(texture)
+  const dims = readTextureDimensions(texture)
+  const width = Number(options.width) || dims.width
+  const height = Number(options.height) || dims.height
   const compressed = options.compressed ?? (!!texture.isCompressedTexture || isCompressedFormat(texture.format))
-  const bytes = Number.isFinite(options.bytes)
-    ? Math.max(0, options.bytes)
-    : estimateTextureVramBytes(texture)
   const hasMips = options.mipmaps ?? (
     (Array.isArray(texture.mipmaps) && texture.mipmaps.length > 1) ||
     texture.generateMipmaps !== false
   )
+  const bytes = Number.isFinite(options.bytes)
+    ? Math.max(0, options.bytes)
+    : (dims.width > 0 && dims.height > 0
+      ? estimateTextureVramBytes(texture)
+      : (width > 0 && height > 0
+        ? estimateFormatVramBytes(width, height, texture.format ?? FMT_RGBA, { mipmaps: hasMips, type: texture.type })
+        : 0))
   const baselineBytes = Number.isFinite(options.baselineBytes)
     ? Math.max(0, options.baselineBytes)
     : (width > 0 && height > 0
       ? estimateFormatVramBytes(width, height, FMT_RGBA, { mipmaps: hasMips })
       : bytes)
+  const label = options.label || texture.name || ''
+  const category = inferTextureCategory(texture, label, options.category)
   const entry = {
-    label: options.label || texture.name || '',
+    label,
+    category,
     compressed,
     width,
     height,
@@ -209,32 +329,216 @@ export function vramBreakdown() {
   let compressedCount = 0
   let uncompressedCount = 0
   const entries = []
+  const seen = new Set()
+  const categories = {
+    surveyBase: { bytes: 0, mb: 0, count: 0 },
+    surveyDetail: { bytes: 0, mb: 0, count: 0 },
+    renderTargets: { bytes: 0, mb: 0, count: 0 },
+    ktx2: { bytes: 0, mb: 0, count: 0 },
+    dataTextures: { bytes: 0, mb: 0, count: 0 },
+    other: { bytes: 0, mb: 0, count: 0 },
+  }
+  const trackedSources = { explicitRegistry: 0, rendererMemoryMap: 0, sceneScan: 0 }
+
+  const pushEntry = (tex, info, sourceKey) => {
+    if (tex && seen.has(tex)) return
+    if (tex) seen.add(tex)
+    const bytes = Math.max(0, Number(info.bytes) || 0)
+    if (bytes <= 0 && !info.keepZero) return
+    const base = Math.max(bytes, Number(info.baselineBytes) || bytes)
+    const cat = categories[info.category] ? info.category : 'other'
+    if (info.compressed) {
+      compressedBytes += bytes
+      compressedCount++
+    } else {
+      uncompressedBytes += bytes
+      uncompressedCount++
+    }
+    baselineBytes += base
+    categories[cat].bytes += bytes
+    categories[cat].count++
+    trackedSources[sourceKey]++
+    entries.push({
+      label: info.label || '',
+      category: cat,
+      compressed: !!info.compressed,
+      width: info.width || 0,
+      height: info.height || 0,
+      format: info.format ?? FMT_RGBA,
+      bytes,
+      mb: +(bytes / 1048576).toFixed(3),
+      baselineBytes: base
+    })
+  }
+
+  // 1. Explicit registry (KTX2, surveyAtlas base/detail, orthophotos)
   for (const [texture, entry] of vramRegistry) {
     if (entry.disposed) {
       vramRegistry.delete(texture)
       continue
     }
-    if (entry.compressed) {
-      compressedBytes += entry.bytes
-      compressedCount++
-    } else {
-      uncompressedBytes += entry.bytes
-      uncompressedCount++
+    pushEntry(texture, { ...entry, keepZero: true }, 'explicitRegistry')
+  }
+
+  // 2. Explicit RenderTargets (both color attachments & implicit/explicit depth buffers)
+  const implicitDepthTargets = []
+  for (const [rt, meta] of vramRenderTargets) {
+    if (meta.disposed) {
+      vramRenderTargets.delete(rt)
+      vramContext.renderTargets.delete(rt)
+      continue
     }
-    baselineBytes += entry.baselineBytes
-    entries.push({
-      label: entry.label,
-      compressed: entry.compressed,
-      width: entry.width,
-      height: entry.height,
-      format: entry.format,
-      bytes: entry.bytes,
-      mb: +(entry.bytes / 1048576).toFixed(3),
-      baselineBytes: entry.baselineBytes
+    const colorTexes = Array.isArray(rt.textures) && rt.textures.length > 0
+      ? rt.textures
+      : rt.texture ? [rt.texture] : []
+    for (let i = 0; i < colorTexes.length; i++) {
+      const t = colorTexes[i]
+      if (!t || seen.has(t)) continue
+      const dims = readTextureDimensions(t)
+      const w = dims.width || rt.width || 0
+      const h = dims.height || rt.height || 0
+      const bytes = estimateTextureVramBytes(t, { samples: rt.samples || 1 }) ||
+        (w > 0 && h > 0 ? estimateFormatVramBytes(w, h, t.format ?? FMT_RGBA, { mipmaps: t.generateMipmaps === true, type: t.type }) : 0)
+      pushEntry(t, {
+        label: meta.label + (colorTexes.length > 1 ? `[${i}]` : ''),
+        category: 'renderTargets',
+        compressed: false,
+        width: w,
+        height: h,
+        format: t.format ?? FMT_RGBA,
+        bytes,
+        baselineBytes: bytes
+      }, 'explicitRegistry')
+    }
+    if (rt.depthTexture && !seen.has(rt.depthTexture)) {
+      const dt = rt.depthTexture
+      const dims = readTextureDimensions(dt)
+      const w = dims.width || rt.width || 0
+      const h = dims.height || rt.height || 0
+      const bytes = estimateTextureVramBytes(dt, { samples: rt.samples || 1 }) ||
+        (w > 0 && h > 0 ? w * h * 4 * Math.max(1, Number(rt.samples) || 1) : 0)
+      pushEntry(dt, {
+        label: meta.label + ':depth',
+        category: 'renderTargets',
+        compressed: false,
+        width: w,
+        height: h,
+        format: dt.format ?? FMT_DEPTH,
+        bytes,
+        baselineBytes: bytes
+      }, 'explicitRegistry')
+    } else if (!rt.depthTexture && rt.depthBuffer !== false && rt.width > 0 && rt.height > 0) {
+      implicitDepthTargets.push({ label: meta.label + ':depth', width: rt.width, height: rt.height, samples: rt.samples || 1 })
+    }
+  }
+  for (let i = 0; i < implicitDepthTargets.length; i++) {
+    const dt = implicitDepthTargets[i]
+    const bytes = dt.width * dt.height * 4 * Math.max(1, Number(dt.samples) || 1)
+    pushEntry(null, {
+      label: dt.label,
+      category: 'renderTargets',
+      compressed: false,
+      width: dt.width,
+      height: dt.height,
+      format: FMT_DEPTH,
+      bytes,
+      baselineBytes: bytes
+    }, 'explicitRegistry')
+  }
+
+  // 3. Live WebGPU renderer.info.memoryMap (captures EVERY allocated GPU Texture, RenderTarget,
+  //    DepthTexture, bloom mip target, shadow map, DataTexture, and PMREM environment map).
+  const memMap = vramContext.renderer?.info?.memoryMap
+  if (memMap && typeof memMap.forEach === 'function') {
+    memMap.forEach((reportedSize, resource) => {
+      if (!resource || !resource.isTexture || seen.has(resource)) return
+      const dims = readTextureDimensions(resource)
+      const compressed = Boolean(resource.isCompressedTexture || isCompressedFormat(resource.format))
+      const estBytes = estimateTextureVramBytes(resource)
+      const bytes = estBytes > 0 ? estBytes : (Number(reportedSize) > 1 ? Number(reportedSize) : 0)
+      if (bytes <= 0) return
+      const hasMips = Boolean(!resource.isRenderTargetTexture && !resource.isDepthTexture &&
+        (resource.generateMipmaps !== false || (resource.minFilter !== FILTER_LINEAR && isMipmappedFilter(resource.minFilter))))
+      const baseline = compressed && dims.width > 0 && dims.height > 0
+        ? estimateFormatVramBytes(dims.width, dims.height, FMT_RGBA, { mipmaps: hasMips })
+        : bytes
+      const label = resource.name || (resource.isDepthTexture ? 'DepthAttachment' : resource.isRenderTargetTexture ? 'RenderTarget' : resource.isDataTexture ? 'DataTexture' : 'Texture')
+      pushEntry(resource, {
+        label,
+        category: inferTextureCategory(resource, label),
+        compressed,
+        width: dims.width,
+        height: dims.height,
+        format: resource.format ?? FMT_RGBA,
+        bytes,
+        baselineBytes: Math.max(bytes, baseline)
+      }, 'rendererMemoryMap')
     })
+  }
+
+  // 4. Scene traversal fallback (catches DataTextures, shadow maps, env maps & WebGL2 textures
+  //    not registered via recordTextureVram or renderer.info.memoryMap).
+  const scanTex = (tex, fallbackLabel = '') => {
+    if (!tex || !tex.isTexture || seen.has(tex)) return
+    const dims = readTextureDimensions(tex)
+    const bytes = estimateTextureVramBytes(tex)
+    if (bytes <= 0) return
+    const compressed = Boolean(tex.isCompressedTexture || isCompressedFormat(tex.format))
+    const label = tex.name || fallbackLabel
+    const hasMips = Boolean(!tex.isRenderTargetTexture && !tex.isDepthTexture &&
+      (tex.generateMipmaps !== false || (tex.minFilter !== FILTER_LINEAR && isMipmappedFilter(tex.minFilter))))
+    const baseline = compressed && dims.width > 0 && dims.height > 0
+      ? estimateFormatVramBytes(dims.width, dims.height, FMT_RGBA, { mipmaps: hasMips })
+      : bytes
+    pushEntry(tex, {
+      label,
+      category: inferTextureCategory(tex, label),
+      compressed,
+      width: dims.width,
+      height: dims.height,
+      format: tex.format ?? FMT_RGBA,
+      bytes,
+      baselineBytes: Math.max(bytes, baseline)
+    }, 'sceneScan')
+  }
+  const scene = vramContext.scene
+  if (scene?.traverse) {
+    if (scene.environment?.isTexture) scanTex(scene.environment, 'scene.environment')
+    if (scene.background?.isTexture) scanTex(scene.background, 'scene.background')
+    scene.traverse(obj => {
+      if (obj.isLight && obj.shadow?.map) {
+        const sm = obj.shadow.map
+        if (sm.texture) scanTex(sm.texture, (obj.name || 'light') + ':shadowMap')
+        if (sm.depthTexture) scanTex(sm.depthTexture, (obj.name || 'light') + ':shadowDepth')
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : []
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i]
+        if (!mat) continue
+        for (let k = 0; k < MAT_TEX_KEYS.length; k++) {
+          const tex = mat[MAT_TEX_KEYS[k]]
+          if (tex?.isTexture) scanTex(tex, (obj.name || mat.name || 'mat') + '.' + MAT_TEX_KEYS[k])
+        }
+        if (mat.envMap?.isTexture) scanTex(mat.envMap, (obj.name || 'mat') + '.envMap')
+        if (mat.uniforms) {
+          for (const key in mat.uniforms) {
+            const val = mat.uniforms[key]?.value
+            if (val?.isTexture) scanTex(val, key)
+          }
+        }
+      }
+    })
+  }
+
+  for (const key of Object.keys(categories)) {
+    categories[key].mb = +(categories[key].bytes / 1048576).toFixed(3)
   }
   const totalBytes = compressedBytes + uncompressedBytes
   const savedBytes = Math.max(0, baselineBytes - totalBytes)
+  const mem = vramContext.renderer?.info?.memory
+  const geometryBytes = mem
+    ? (Number(mem.attributesSize) || 0) + (Number(mem.indexAttributesSize) || 0) + (Number(mem.storageAttributesSize) || 0)
+    : 0
   return {
     totalBytes,
     totalMb: +(totalBytes / 1048576).toFixed(3),
@@ -250,6 +554,13 @@ export function vramBreakdown() {
     count: compressedCount + uncompressedCount,
     compressedCount,
     uncompressedCount,
+    renderTargetMb: categories.renderTargets.mb,
+    surveyAtlasMb: +((categories.surveyBase.bytes + categories.surveyDetail.bytes) / 1048576).toFixed(3),
+    ktx2Mb: categories.ktx2.mb,
+    dataTextureMb: categories.dataTextures.mb,
+    geometryMb: +(geometryBytes / 1048576).toFixed(3),
+    categories,
+    trackedSources,
     entries
   }
 }
@@ -260,6 +571,10 @@ export function totalTextureVramMb() {
 
 export function clearTextureVramRegistry() {
   vramRegistry.clear()
+  vramRenderTargets.clear()
+  vramContext.renderTargets.clear()
+  vramContext.scene = null
+  vramContext.renderer = null
 }
 
 // Three.js r185 Catch-22:
@@ -437,12 +752,58 @@ function shouldSkipStaticCpuRelease(name) {
   return false
 }
 
+const webgpuPendingReleaseByUtils = new WeakMap()
+
+function bindWebGpuAttributeReleaseHook(renderer, target) {
+  const backend = renderer?.backend
+  const utils = backend?.attributeUtils
+  if (!backend || !utils || typeof utils.createAttribute !== 'function') return false
+  let pending = webgpuPendingReleaseByUtils.get(utils)
+  if (!pending) {
+    pending = new WeakSet()
+    webgpuPendingReleaseByUtils.set(utils, pending)
+    const origCreate = utils.createAttribute.bind(utils)
+    utils.createAttribute = function createAttributeWithCpuRelease(attribute, usage) {
+      origCreate(attribute, usage)
+      const bufAttr = attribute?.isInterleavedBufferAttribute ? attribute.data : attribute
+      if (!bufAttr || !pending.has(bufAttr)) return
+      pending.delete(bufAttr)
+      // Defer to microtask so Three.js r185's `this.info.createAttribute(attribute)`
+      // (called immediately after `backend.createAttribute`) reads real byteLength
+      // before we release the CPU backing TypedArray while preserving .count/.itemSize/.stride.
+      queueMicrotask(() => {
+        if (bufAttr.array && bufAttr.array.length > 0 && backend.get?.(bufAttr)?.buffer) {
+          bufAttr.array = new bufAttr.array.constructor(0)
+        }
+      })
+    }
+  }
+  pending.add(target)
+  return true
+}
+
 // Schedule a BufferAttribute or InterleavedBuffer to drop its CPU TypedArray
-// immediately after Three.js completes gl.bufferData(). Preserves .count/.version.
-export function releaseBufferCpuOnUpload(target) {
+// immediately after GPU upload (gl.bufferData on WebGL2, GPUBuffer creation on WebGPU).
+// Preserves .count/.itemSize/.stride/.version/.array.constructor/.array.BYTES_PER_ELEMENT.
+export function releaseBufferCpuOnUpload(target, renderer = null) {
   if (!target || !target.array || target.array.length === 0) return false
   if (target.usage === DYNAMIC_DRAW_USAGE) return false
   if (target.isInstancedBufferAttribute || target.isInstancedInterleavedBuffer) return false
+  if (target.isStorageBufferAttribute || target.isStorageInstancedBufferAttribute) return false
+  const isWebGPU = Boolean(renderer?.isWebGPURenderer || renderer?.backend?.isWebGPUBackend || globalThis.__ARENA_WEBGPU_RUNTIME__)
+  if (isWebGPU) {
+    // If GPUBuffer already exists on WebGPU backend, release CPU backing store immediately.
+    if (renderer?.backend?.get?.(target)?.buffer) {
+      target.array = new target.array.constructor(0)
+      target.__cpuReleaseBound = true
+      return true
+    }
+    const hooked = bindWebGpuAttributeReleaseHook(renderer, target)
+    if (hooked) {
+      target.__cpuReleaseBound = true
+      return true
+    }
+  }
   if (target.userData?.cpuReleaseBound || target.__cpuReleaseBound) return false
   const prev = target.onUploadCallback
   const fn = function releaseOnUpload() {
@@ -489,9 +850,12 @@ export function releaseDataTextureOnUpload(texture) {
 }
 
 // Release duplicate CPU staging buffers for static scene VBOs/IBOs and DataTextures
-// on memory-constrained mobile GPUs right after boot preparation and before warmBoot.
-export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false } = {}) {
-  if (!scene?.traverse) return { buffersScheduled: 0, texturesScheduled: 0, hiddenReleased: 0 }
+// on both WebGL2 and WebGPU (safe before or after initial GPU buffer upload while
+// keeping .count/.itemSize/.stride/boundingSphere intact).
+export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false, renderer = null } = {}) {
+  if (!scene?.traverse) return { buffersScheduled: 0, buffersReleased: 0, texturesScheduled: 0, hiddenReleased: 0 }
+  vramContext.scene = scene
+  if (renderer) vramContext.renderer = renderer
   const dynamicBuffers = new Set()
   const skippedBuffers = new Set()
   const candidateBuffers = new Set()
@@ -515,7 +879,8 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
         const attr = attrs[key]
         const target = attr?.isInterleavedBufferAttribute ? attr.data : attr
         if (!target) continue
-        if (target.usage === DYNAMIC_DRAW_USAGE || target.isInstancedBufferAttribute || target.isInstancedInterleavedBuffer) {
+        if (target.usage === DYNAMIC_DRAW_USAGE || target.isInstancedBufferAttribute || target.isInstancedInterleavedBuffer ||
+            target.isStorageBufferAttribute || target.isStorageInstancedBufferAttribute) {
           dynamicBuffers.add(target)
         } else if (isHiddenMobile) hiddenBuffers.add(target)
         else if (skipMesh) skippedBuffers.add(target)
@@ -523,7 +888,7 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
       }
     }
     if (geo.index) {
-      if (geo.index.usage === DYNAMIC_DRAW_USAGE) dynamicBuffers.add(geo.index)
+      if (geo.index.usage === DYNAMIC_DRAW_USAGE || geo.index.isStorageBufferAttribute) dynamicBuffers.add(geo.index)
       else if (isHiddenMobile) hiddenBuffers.add(geo.index)
       else if (skipMesh || keepIndex) skippedBuffers.add(geo.index)
       else candidateBuffers.add(geo.index)
@@ -573,15 +938,20 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
     }
   }
   let buffersScheduled = 0
+  let buffersReleased = 0
   for (const target of candidateBuffers) {
     if (dynamicBuffers.has(target) || skippedBuffers.has(target)) continue
-    if (releaseBufferCpuOnUpload(target)) buffersScheduled++
+    const hadLen = target.array?.length || 0
+    if (releaseBufferCpuOnUpload(target, renderer)) {
+      buffersScheduled++
+      if (hadLen > 0 && target.array?.length === 0) buffersReleased++
+    }
   }
   let texturesScheduled = 0
   for (const tex of candidateTextures) {
     if (releaseDataTextureOnUpload(tex)) texturesScheduled++
   }
-  return { buffersScheduled, texturesScheduled, hiddenReleased }
+  return { buffersScheduled, buffersReleased, texturesScheduled, hiddenReleased }
 }
 
 const MOBILE_INSTANCED_CAPS = {
@@ -599,13 +969,14 @@ const MOBILE_HIDDEN_NAMES = new Set([
   'Viaducts · fascia and pier caps',
 ])
 
-const MOBILE_SKYLINE_SHELL_RATIO = 0.28
+export const MOBILE_SKYLINE_SHELL_RATIO = 0.68
 
 // Trim distant sub-pixel background density on coarse mobile (q <= 1) while keeping
 // hero/rival rigs, combat VFX, deck, water, Harbour terminal, landmarks, and
-// tallest skyline towers intact (skyline-mesh sorts prominent towers first).
+// 68% Hong Kong / West Kowloon skyline towers intact (skyline-mesh sorts prominent towers first).
 export function applyMobileSceneLod(scene, coarseMobile, quality) {
   if (!scene?.traverse) return 0
+  vramContext.scene = scene
   const compact = !!coarseMobile && quality <= 1
   let touched = 0
   scene.traverse(obj => {

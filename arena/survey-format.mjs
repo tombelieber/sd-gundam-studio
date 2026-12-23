@@ -22,18 +22,20 @@ function finalizeSurveyBounds(g, h, pages) {
   return g
 }
 
-function geometryFromWebGPUSlab(h, f32Array, indexArray, pages) {
-  const inter = new T.InterleavedBuffer(f32Array, 10)
+function geometryFromWebGPUSlab(h, posUvArray, normArray, metaArray, indexArray, pages) {
+  const posUv = new T.InterleavedBuffer(posUvArray, 6)
+  const norm = new T.InterleavedBuffer(normArray, 4)
+  const meta = new T.InterleavedBuffer(metaArray, 2)
   const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.InterleavedBufferAttribute(inter, 3, 0, false))
-  g.setAttribute('uv', new T.InterleavedBufferAttribute(inter, 2, 3, false))
-  g.setAttribute('exposureSeed', new T.InterleavedBufferAttribute(inter, 1, 5, false))
-  g.setAttribute('normal', new T.InterleavedBufferAttribute(inter, 3, 6, false))
-  g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(inter, 1, 9, false))
+  g.setAttribute('position', new T.InterleavedBufferAttribute(posUv, 4, 0, true))
+  g.setAttribute('uv', new T.InterleavedBufferAttribute(posUv, 2, 4, true))
+  g.setAttribute('normal', new T.InterleavedBufferAttribute(norm, 4, 0, true))
+  g.setAttribute('exposureSeed', new T.InterleavedBufferAttribute(meta, 1, 0, false))
+  g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(meta, 1, 1, false))
   g.setIndex(new T.BufferAttribute(indexArray, 1))
   finalizeSurveyBounds(g, h, pages)
   g.userData._wgUpgraded = true
-  g.userData._wgUpgradedSig = 'position,uv,exposureSeed,normal,surfaceClass:1'
+  g.userData._wgUpgradedSig = 'position,uv,normal,exposureSeed,surfaceClass:3'
   return g
 }
 
@@ -60,7 +62,7 @@ export async function surveyGeometry(h, bytes) {
   const pages = surveyPages(posArray, indexArray)
   if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
     const wg = promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray)
-    return geometryFromWebGPUSlab(h, wg.f32Array, wg.indexArray, pages)
+    return geometryFromWebGPUSlab(h, wg.posUvArray, wg.normArray, wg.metaArray, wg.indexArray, pages)
   }
   return geometryFromSlab(h, posArray, faceArray, indexArray, pages)
 }
@@ -81,6 +83,16 @@ export function surveyAtlas(bitmap, options) {
     map.flipY = false
     map.anisotropy = mobileAniso
     map.needsUpdate = true
+    if (options?.recordVram !== false && bitmap?.width > 0 && bitmap?.height > 0) {
+      recordTextureVram(map, {
+        label: options?.label || 'surveyAtlas',
+        category: options?.category || 'surveyAtlas',
+        compressed: false,
+        width: bitmap.width,
+        height: bitmap.height,
+        mipmaps: useMips
+      })
+    }
     return releaseImageOnUpload(map, options?.onBeforeRelease)
   }
   // Upload one still frame through texImage2D. The immutable sRGB subimage
@@ -93,6 +105,16 @@ export function surveyAtlas(bitmap, options) {
   map.flipY = false
   map.anisotropy = mobileAniso
   map.setFrame(bitmap)
+  if (options?.recordVram !== false && bitmap?.width > 0 && bitmap?.height > 0) {
+    recordTextureVram(map, {
+      label: options?.label || 'surveyAtlas',
+      category: options?.category || 'surveyAtlas',
+      compressed: false,
+      width: bitmap.width,
+      height: bitmap.height,
+      mipmaps: true
+    })
+  }
   return releaseImageOnUpload(map, options?.onBeforeRelease)
 }
 
@@ -183,11 +205,18 @@ export async function fetchSurvey(url, id, tier, signal, options = null) {
   const workerJob = decodeSurveyInWorker(url, id, tier, signal, workerOpts)
   if (workerJob) {
     try {
-      const { h, slab, posBytes, indexOffset, u32, bitmap, pages, webgpuPromoted } = await workerJob
+      const { h, slab, posBytes, normOffset, metaOffset, indexOffset, u32, bitmap, pages, webgpuCompact } = await workerJob
       const IndexType = u32 ? Uint32Array : Uint16Array
       const indexArray = new IndexType(slab, indexOffset, h.count)
-      const geometry = webgpuPromoted
-        ? geometryFromWebGPUSlab(h, new Float32Array(slab, 0, h.vertices * 10), indexArray, pages)
+      const geometry = webgpuCompact
+        ? geometryFromWebGPUSlab(
+            h,
+            new Uint16Array(slab, 0, h.vertices * 6),
+            new Int8Array(slab, normOffset, h.vertices * 4),
+            new Float32Array(slab, metaOffset, h.vertices * 2),
+            indexArray,
+            pages
+          )
         : geometryFromSlab(
             h,
             new Uint16Array(slab, 0, h.vertices * 6),

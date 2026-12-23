@@ -1,8 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DataTexture, Texture } from 'three'
+import {
+  BoxGeometry, BufferAttribute, BufferGeometry, CompressedTexture, DataTexture,
+  DepthFormat, DepthTexture, DynamicDrawUsage, Group, HalfFloatType, InterleavedBuffer,
+  InterleavedBufferAttribute, LinearFilter, Mesh, MeshBasicMaterial, RGBAFormat,
+  RGBA_ASTC_4x4_Format, Scene, Texture, UnsignedByteType, WebGLRenderTarget
+} from 'three'
 import { createGpuPacer } from './gpu-pacer.mjs'
-import { releaseImageOnUpload, releaseDataTextureOnUpload, downsampleChartPreview, recoverRegisteredTextures, recoveryRegistrySize } from './texture-memory.mjs'
+import {
+  MOBILE_SKYLINE_SHELL_RATIO,
+  applyMobileSceneLod,
+  clearTextureVramRegistry,
+  downsampleChartPreview,
+  estimateTextureVramBytes,
+  recordRenderTargetVram,
+  recordTextureVram,
+  recoverRegisteredTextures,
+  recoveryRegistrySize,
+  releaseDataTextureOnUpload,
+  releaseImageOnUpload,
+  releaseStaticSceneCpuMemory,
+  setVramTrackingContext,
+  totalTextureVramMb,
+  vramBreakdown
+} from './texture-memory.mjs'
 import { surveyAtlas, loadOrthophoto } from './survey-format.mjs'
 import { drawChart } from './chart-surface.mjs'
 
@@ -179,4 +200,189 @@ test('WebGPU upload release replaces source.data with frozen zero-pixel stub so 
   assert.equal(earlyTex.version, 0)
   assert.equal(earlyTex.width, 64)
   assert.equal(earlyTex.height, 64)
+})
+
+test('MOBILE_SKYLINE_SHELL_RATIO is restored to 0.68 and applyMobileSceneLod retains 68% of skyline shells on mobile q<=1', () => {
+  assert.equal(MOBILE_SKYLINE_SHELL_RATIO, 0.68)
+  const scene = new Scene()
+  const grp = new Group()
+  grp.name = 'Victoria Harbour buildings'
+  const geo = new BufferGeometry()
+  const idxCount = 3000
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(300), 3))
+  geo.setIndex(new BufferAttribute(new Uint16Array(idxCount), 1))
+  const mesh = new Mesh(geo, new MeshBasicMaterial())
+  grp.add(mesh)
+  scene.add(grp)
+
+  applyMobileSceneLod(scene, true, 1)
+  const expected = Math.floor((idxCount * 0.68) / 3) * 3
+  assert.equal(geo.drawRange.count, expected)
+  assert.ok(geo.drawRange.count / idxCount >= 0.67 && geo.drawRange.count / idxCount <= 0.68)
+
+  applyMobileSceneLod(scene, false, 2)
+  assert.equal(geo.drawRange.count, idxCount)
+})
+
+test('releaseStaticSceneCpuMemory is 100% WebGPU-safe: releases already-uploaded & post-createAttribute buffers while preserving metadata and storage buffers', async t => {
+  const prevRuntime = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { TSL: {}, WebGPU: {} }
+  t.after(() => {
+    globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRuntime
+    clearTextureVramRegistry()
+  })
+
+  const scene = new Scene()
+  const gpuMap = new WeakMap()
+
+  // Already-uploaded static mesh
+  const uploadedGeo = new BufferGeometry()
+  const uploadedPos = new BufferAttribute(new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 0]), 3)
+  const uploadedIdx = new BufferAttribute(new Uint16Array([0, 1, 2]), 1)
+  uploadedGeo.setAttribute('position', uploadedPos)
+  uploadedGeo.setIndex(uploadedIdx)
+  gpuMap.set(uploadedPos, { buffer: { label: 'gpu-pos' } })
+  gpuMap.set(uploadedIdx, { buffer: { label: 'gpu-idx' } })
+  const uploadedMesh = new Mesh(uploadedGeo, new MeshBasicMaterial())
+  uploadedMesh.name = 'StaticUploaded'
+
+  // Not-yet-uploaded interleaved static mesh
+  const deferredGeo = new BufferGeometry()
+  const ib = new InterleavedBuffer(new Float32Array(24), 4)
+  deferredGeo.setAttribute('position', new InterleavedBufferAttribute(ib, 3, 0))
+  const deferredMesh = new Mesh(deferredGeo, new MeshBasicMaterial())
+  deferredMesh.name = 'StaticDeferred'
+
+  // Storage / dynamic buffer must NEVER be released
+  const storageGeo = new BufferGeometry()
+  const storageAttr = new BufferAttribute(new Float32Array(12), 3)
+  storageAttr.isStorageBufferAttribute = true
+  const dynAttr = new BufferAttribute(new Float32Array(12), 3).setUsage(DynamicDrawUsage)
+  storageGeo.setAttribute('position', storageAttr)
+  storageGeo.setAttribute('normal', dynAttr)
+  const storageMesh = new Mesh(storageGeo, new MeshBasicMaterial())
+  storageMesh.name = 'ComputePool'
+
+  scene.add(uploadedMesh, deferredMesh, storageMesh)
+
+  const fakeRenderer = {
+    isWebGPURenderer: true,
+    backend: {
+      isWebGPUBackend: true,
+      get: k => gpuMap.get(k),
+      attributeUtils: {
+        createAttribute(attr) {
+          const buf = attr.isInterleavedBufferAttribute ? attr.data : attr
+          gpuMap.set(buf, { buffer: { label: 'uploaded-now' } })
+        }
+      }
+    }
+  }
+
+  const res = releaseStaticSceneCpuMemory(scene, { renderer: fakeRenderer })
+  assert.ok(res.buffersReleased >= 2, 'already-uploaded WebGPU buffers release immediately')
+  assert.equal(uploadedPos.array.length, 0)
+  assert.equal(uploadedPos.count, 3)
+  assert.equal(uploadedPos.itemSize, 3)
+  assert.equal(uploadedPos.array.BYTES_PER_ELEMENT, 4)
+  assert.equal(uploadedIdx.array.length, 0)
+  assert.equal(uploadedIdx.count, 3)
+  assert.ok(uploadedGeo.boundingSphere && Number.isFinite(uploadedGeo.boundingSphere.radius))
+
+  // Deferred buffer stays populated until createAttribute uploads it, then frees on microtask
+  assert.equal(ib.array.length, 24)
+  fakeRenderer.backend.attributeUtils.createAttribute(deferredGeo.attributes.position, 0)
+  assert.equal(ib.array.length, 24, 'still readable synchronously during info.createAttribute()')
+  await Promise.resolve()
+  assert.equal(ib.array.length, 0, 'freed automatically on microtask after WebGPU buffer upload')
+  assert.equal(ib.count, 6)
+  assert.equal(ib.stride, 4)
+  assert.ok(deferredGeo.boundingSphere && Number.isFinite(deferredGeo.boundingSphere.radius))
+
+  // Storage & dynamic attributes remain 100% untouched
+  assert.equal(storageAttr.array.length, 12)
+  assert.equal(dynAttr.array.length, 12)
+})
+
+test('complete VRAM accounting includes surveyBase, surveyDetail, RenderTargets (color+depth+MSAA), KTX2, DataTextures, and exact LinearFilter zero-mip bytes', t => {
+  clearTextureVramRegistry()
+  t.after(() => clearTextureVramRegistry())
+
+  // 1. LinearFilter (1006) with generateMipmaps=false must NOT add +33% mipmap overhead
+  const zeroMip2K = new Texture({ width: 2048, height: 2048 })
+  zeroMip2K.generateMipmaps = false
+  zeroMip2K.minFilter = LinearFilter
+  assert.equal(estimateTextureVramBytes(zeroMip2K), 2048 * 2048 * 4) // exact 16 MB
+
+  // 2. Record surveyBase (512 zero-mip = 1 MB) + surveyDetail (2048 zero-mip = 16 MB) + KTX2 ASTC (1024x1024 = 1 MB)
+  const baseTex = new Texture({ width: 512, height: 512 })
+  baseTex.generateMipmaps = false
+  baseTex.minFilter = LinearFilter
+  recordTextureVram(baseTex, { label: 'District 16 · base', category: 'surveyBase', mipmaps: false })
+  recordTextureVram(zeroMip2K, { label: 'District 16 · detail', category: 'surveyDetail', mipmaps: false })
+  const ktxTex = new CompressedTexture(
+    [{ data: new Uint8Array(Math.ceil(1024 / 4) * Math.ceil(1024 / 4) * 16), width: 1024, height: 1024 }],
+    1024, 1024, RGBA_ASTC_4x4_Format
+  )
+  recordTextureVram(ktxTex, { label: 'sky.ktx2', mipmaps: false })
+
+  // 3. RenderTarget (1024x1024 HalfFloat color = 8 MB + DepthTexture 4 MB = 12 MB)
+  const rt = new WebGLRenderTarget(1024, 1024, { type: HalfFloatType, format: RGBAFormat })
+  rt.depthTexture = new DepthTexture(1024, 1024)
+  rt.depthTexture.format = DepthFormat
+  recordRenderTargetVram(rt, { label: 'HDR scenePass' })
+
+  // 4. WebGPU renderer.info.memoryMap with additional Bloom RT texture (512x512 HalfFloat = 2 MB) + DataTexture (2048x1536 RGBA = 12 MB)
+  const bloomTex = new Texture({ width: 512, height: 512 })
+  bloomTex.isRenderTargetTexture = true
+  bloomTex.type = HalfFloatType
+  bloomTex.format = RGBAFormat
+  bloomTex.generateMipmaps = false
+  bloomTex.minFilter = LinearFilter
+  const lotsTex = new DataTexture(new Uint8Array(2048 * 1536 * 4), 2048, 1536, RGBAFormat, UnsignedByteType)
+  lotsTex.name = 'skylineLots'
+  lotsTex.generateMipmaps = false
+  lotsTex.minFilter = LinearFilter
+
+  const memoryMap = new Map([
+    [zeroMip2K, 16 * 1048576], // already in explicit registry -> must deduplicate!
+    [bloomTex, 2 * 1048576],
+    [lotsTex, 12 * 1048576]
+  ])
+  // Match Three.js WebGPURenderer Info.destroyTexture(texture) on dispose
+  zeroMip2K.addEventListener('dispose', () => memoryMap.delete(zeroMip2K))
+  const fakeRenderer = {
+    info: {
+      memoryMap,
+      memory: { attributesSize: 6 * 1048576, indexAttributesSize: 2 * 1048576, storageAttributesSize: 0 }
+    }
+  }
+  const scene = new Scene()
+  const extraDataTex = new DataTexture(new Uint8Array(256 * 256 * 4), 256, 256)
+  extraDataTex.generateMipmaps = false
+  extraDataTex.minFilter = LinearFilter
+  scene.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial({ map: extraDataTex })))
+
+  setVramTrackingContext({ scene, renderer: fakeRenderer })
+
+  const b = vramBreakdown()
+  assert.equal(b.categories.surveyBase.mb, 1)
+  assert.equal(b.categories.surveyDetail.mb, 16)
+  assert.equal(b.categories.ktx2.mb, 1)
+  assert.equal(b.categories.renderTargets.mb, 14) // 8 + 4 + 2 MB
+  assert.equal(b.categories.dataTextures.mb, 12.25) // 12 + 0.25 MB
+  assert.equal(b.surveyAtlasMb, 17)
+  assert.equal(b.renderTargetMb, 14)
+  assert.equal(b.ktx2Mb, 1)
+  assert.equal(b.dataTextureMb, 12.25)
+  assert.equal(b.geometryMb, 8)
+  assert.equal(b.totalMb, 44.25)
+  assert.equal(totalTextureVramMb(), 44.25)
+
+  // Disposal removes tracked entries cleanly
+  rt.dispose()
+  baseTex.dispose()
+  zeroMip2K.dispose()
+  ktxTex.dispose()
+  assert.ok(vramBreakdown().totalMb < 20)
 })

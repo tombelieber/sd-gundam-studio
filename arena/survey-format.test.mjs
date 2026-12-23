@@ -6,6 +6,9 @@ import {
 import { createBreachField } from './breach-field.mjs'
 import { surveyDistricts } from './survey-districts.mjs'
 import { loadOrthophoto, orthophotoTexture, surveyAtlas } from './survey-format.mjs'
+import { promoteSurveyWebGPUSlab } from './survey-header.mjs'
+import { attachSurveyWorker } from './survey-worker-entry.mjs'
+import { clearTextureVramRegistry, vramBreakdown } from './texture-memory.mjs'
 import { orthoShader } from './terrain-ortho.mjs'
 
 test('a streamed district uploads one sRGB frame, preserves mip filtering and releases its bitmap', () => {
@@ -166,4 +169,85 @@ test('missing bitmap support takes the direct image path and missing optional ma
   assert.equal(map.colorSpace, SRGBColorSpace)
   const missing = await loadOrthophoto('/missing.webp', null, () => assert.fail('empty response'), async () => ({ ok: false }))
   assert.equal(missing, null)
+})
+
+test('Item 4: promoteSurveyWebGPUSlab packs compact 24 B/v hardware normalized streams (unorm16x4 + unorm16x2 + snorm8x4) with 0 Float32 pos/uv/normal inflation', () => {
+  const h = { vertices: 3, count: 3, min: [0, 0, 0], max: [10, 10, 10], scale: 1 }
+  const pos = new Uint16Array([
+    0, 32768, 65535, 16384, 49152, 519,
+    65535, 0, 32768, 65535, 0, 1036,
+    12345, 54321, 1111, 2222, 3333, 7
+  ])
+  const face = new Int8Array([
+    0, 127, -128, 6,
+    -127, 0, 127, 9,
+    64, -64, 32, 10
+  ])
+  const idx = new Uint16Array([0, 1, 2])
+  const wg = promoteSurveyWebGPUSlab(h, pos, face, idx)
+
+  assert.equal(wg.bytesPerVertex, 24, 'compact 4-byte aligned hardware layout must be 24 B/v (-40% vs 40 B/v Float32)')
+  assert.ok(wg.posUvArray instanceof Uint16Array && wg.posUvArray.length === 18)
+  assert.ok(wg.normArray instanceof Int8Array && wg.normArray.length === 12)
+  assert.ok(wg.metaArray instanceof Float32Array && wg.metaArray.length === 6)
+  assert.equal(wg.normOffset % 4, 0)
+  assert.equal(wg.metaOffset % 4, 0)
+  assert.equal(wg.indexOffset % 4, 0)
+
+  // Vertex 0: position [0, 32768, 65535, 0], uv [16384, 49152], normal [0, 127, -128, 0], exposureSeed 519, surfaceClass 6
+  assert.deepEqual([...wg.posUvArray.subarray(0, 6)], [0, 32768, 65535, 0, 16384, 49152])
+  assert.deepEqual([...wg.normArray.subarray(0, 4)], [0, 127, -128, 0])
+  assert.deepEqual([...wg.metaArray.subarray(0, 2)], [519, 6])
+  // Vertex 1
+  assert.deepEqual([...wg.posUvArray.subarray(6, 12)], [65535, 0, 32768, 0, 65535, 0])
+  assert.deepEqual([...wg.normArray.subarray(4, 8)], [-127, 0, 127, 0])
+  assert.deepEqual([...wg.metaArray.subarray(2, 4)], [1036, 9])
+})
+
+test('Item 4 & 15: surveyAtlas registers VRAM automatically and survey-worker-entry transfers compact webgpuCompact slab', async t => {
+  clearTextureVramRegistry()
+  t.after(() => clearTextureVramRegistry())
+
+  const bmp = { width: 512, height: 512, close() {} }
+  const map = surveyAtlas(bmp, { label: 'District 16 · base', category: 'surveyBase' })
+  const stats = vramBreakdown()
+  assert.equal(stats.categories.surveyBase.count, 1)
+  assert.ok(stats.categories.surveyBase.mb > 1.0)
+  map.dispose()
+  assert.equal(vramBreakdown().count, 0)
+
+  // Verify attachSurveyWorker emits webgpuCompact: true with compact 24 B/v slab when webgpu=true
+  const header = {
+    format: 1, id: 16, tier: 'detail', min: [0, 0, 0], max: [10, 10, 10],
+    scale: 10, vertices: 3, count: 3, resolution: 512, bytes: [36, 12, 6], packed: 0
+  }
+  const gzipSync = (await import('node:zlib')).gzipSync
+  const meshGz = gzipSync(new Uint8Array(54))
+  header.packed = meshGz.length
+  const headBytes = Buffer.from(JSON.stringify(header))
+  const prefix = Buffer.alloc(8)
+  prefix.write('SVM1', 0)
+  prefix.writeUInt32LE(headBytes.length, 4)
+  const webpStub = Buffer.from('RIFF\x04\x00\x00\x00WEBP')
+  const pkg = Buffer.concat([prefix, headBytes, meshGz, webpStub])
+
+  const posted = []
+  const port = { postMessage(msg, transfer) { posted.push({ msg, transfer }) } }
+  const worker = attachSurveyWorker(port, {
+    decoderReady: Promise.resolve(true),
+    decoder: {
+      decodeVertexBuffer(dst) { dst.fill(1) },
+      decodeIndexBuffer(dst) { dst.fill(0) }
+    },
+    fetch: async () => ({ ok: true, arrayBuffer: async () => pkg.buffer.slice(pkg.byteOffset, pkg.byteOffset + pkg.byteLength) }),
+    createImageBitmap: async () => ({ width: 512, height: 512, close() {} })
+  })
+  await worker.dispatch({ reqId: 1, type: 'survey', url: '/16.svm', id: 16, tier: 'detail', webgpu: true })
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0].msg.ok, true)
+  assert.equal(posted[0].msg.webgpuCompact, true)
+  assert.equal(posted[0].msg.normOffset, 3 * 12)
+  assert.equal(posted[0].msg.metaOffset, 3 * 16)
+  assert.equal(posted[0].msg.indexOffset, 3 * 24)
+  assert.equal(posted[0].transfer[0], posted[0].msg.slab)
 })
