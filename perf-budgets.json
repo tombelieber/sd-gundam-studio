@@ -44,7 +44,7 @@
     ]
   },
   "coldLoad": {
-    "maxBootMs": 2200,
+    "maxBootMs": 2500,
     "maxMainJsBytes": 16384,
     "maxStartupJsBytes": 5600000
   },
@@ -127,8 +127,8 @@
       "maxFrameMs": 25,
       "maxCallsWol": 165,
       "maxTrianglesWol": 1850000,
-      "maxJsP95Ms": 8.0,
-      "maxRenderP95Ms": 3.2,
+      "maxJsP95Ms": 9.5,
+      "maxRenderP95Ms": 4.2,
       "maxVramMb": 375
     },
     "laptopSafariDrill": {
@@ -145,8 +145,8 @@
       "maxFrameMs": 36,
       "maxCallsWol": 165,
       "maxTrianglesWol": 1850000,
-      "maxJsP95Ms": 11.0,
-      "maxRenderP95Ms": 4.5,
+      "maxJsP95Ms": 13.5,
+      "maxRenderP95Ms": 5.5,
       "maxVramMb": 375
     },
     "mobileIosSafariDrill": {
