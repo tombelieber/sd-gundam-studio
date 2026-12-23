@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {BoxGeometry, DirectionalLight, Group, Mesh, PerspectiveCamera, Scene, Vector3, Vector4} from 'three'
+import {Bone, BoxGeometry, DirectionalLight, Group, Mesh, PerspectiveCamera, Scene, Vector3, Vector4} from 'three'
 import {pilotPressure, seaLevel, waveHeight} from './water-height.mjs'
 import {planarMirror} from './water-mirror.mjs'
 import {water} from './water.mjs'
@@ -273,4 +273,40 @@ test('coarse mobile gates off planar sea mirror at q<=1 while keeping desktop in
   desktop.update(.4,1/60,camera,calm)
   assert.equal(desktop.reflection.active,true)
   desktop.dispose()
+})
+
+test('mirror hides bone-attached noReflectionChildren without walking bones and restores visibility after render or failure', () => {
+  const {scene,camera,renderer}=fixture()
+  const rigRoot=new Group()
+  const bone=new Bone()
+  const activeShield=new Mesh(new BoxGeometry())
+  const stowedShield=new Mesh(new BoxGeometry())
+  activeShield.visible=true
+  stowedShield.visible=false
+  activeShield.userData.noReflection=true
+  stowedShield.userData.noReflection=true
+  bone.add(activeShield,stowedShield)
+  rigRoot.add(bone)
+  rigRoot.userData.noReflectionChildren=[activeShield,stowedShield]
+  scene.add(rigRoot)
+
+  const mirror=planarMirror(scene,renderer,seaLevel,true)
+  let seenDuringRender=null
+  renderer.render=()=>{
+    seenDuringRender={active:activeShield.visible,stowed:stowedShield.visible}
+  }
+  mirror.update(0,camera,2)
+  assert.deepEqual(seenDuringRender,{active:false,stowed:false},'visible bone-attached shields must be hidden during mirror render')
+  assert.equal(activeShield.visible,true,'visible bone-attached shield must be restored after mirror render')
+  assert.equal(stowedShield.visible,false,'stowed bone-attached shield must remain hidden after mirror render')
+
+  // Failure path must still restore visible bone-attached shield without revealing stowed one
+  renderer.render=()=>{
+    assert.equal(activeShield.visible,false)
+    throw Error('mirror render fault')
+  }
+  assert.throws(()=>mirror.update(1,camera,2),/mirror render fault/)
+  assert.equal(activeShield.visible,true)
+  assert.equal(stowedShield.visible,false)
+  mirror.dispose()
 })

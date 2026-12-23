@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { isActiveWebGPU, requireTslRuntime } from '../arena/renderer-backend.mjs'
-import { bindUniformProxy, makeAdditiveNodeMat, tslHash11, tslSmoothNoise1 } from '../arena/tsl-helpers.mjs'
+import { makeAdditiveNodeMat, tslHash11, tslSmoothNoise1 } from '../arena/tsl-helpers.mjs'
 
 // The two short ends and unequal sloping sides are measured in guard space.
 // Height above the inset is a little over half the span below it.
@@ -55,25 +55,20 @@ const surface=`
     c+=vec3(.327,.341,.43)*smoothstep(.95,.99,r)*fill;
     gl_FragColor=vec4(c*strength,alpha*min(1.,strength*1.58));
  }`
-function buildIrisTSL(layerFx){
- const {WebGPU,TSL}=requireTslRuntime()
+const irisFragmentCache=new WeakMap()
+
+function getSharedIrisFragmentNode(TSL){
+ let cached=irisFragmentCache.get(TSL)
+ if(cached)return cached
  const {
-  Fn,float,vec2,vec3,vec4,uniform,uv,mix,clamp,smoothstep,abs,max,pow,sin,exp,atan,
+  Fn,float,vec2,vec3,vec4,materialReference,uv,mix,clamp,smoothstep,abs,max,pow,sin,exp,atan,
   floor,length,fwidth,min
  }=TSL
- const prev=layerFx.item.material
- const oldU=prev?.uniforms||{}
- const uTint=uniform(oldU.tint?.value?.isVector3?oldU.tint.value:new WebGPU.Vector3(1,1,1))
- const uStrength=uniform(oldU.strength?.value??0)
- const uClock=uniform(oldU.clock?.value??0)
- const uSeed=uniform(oldU.seed?.value??0)
- const mat=makeAdditiveNodeMat({
-  side:WebGPU.DoubleSide,
-  blendDst:WebGPU.OneMinusSrcAlphaFactor,
-  blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
- })
+ const uStrength=materialReference('irisStrength','float')
+ const uClock=materialReference('irisClock','float')
+ const uSeed=materialReference('irisSeed','float')
  const st=uv()
- mat.fragmentNode=Fn(()=>{
+ cached=Fn(()=>{
   const p=st.sub(0.5).mul(vec2(2.84,4.79)).sub(vec2(0,0.479))
   const q=vec2(abs(p.x),p.y)
   const u=max(q.y.div(1.245),q.y.negate().div(2.21))
@@ -127,16 +122,65 @@ function buildIrisTSL(layerFx){
   const lit=peak.mul(float(0.42).add(smoothstep(0,0.92,peak).mul(0.46))).div(float(1).add(peak.mul(0.24)))
   return vec4(exposedHue.mul(lit),clamp(alpha.mul(min(1,uStrength.mul(1.25))),0,0.86))
  })()
+ irisFragmentCache.set(TSL,cached)
+ return cached
+}
+
+function buildIrisTSL(layerFx){
+ const {WebGPU,TSL}=requireTslRuntime()
+ const prev=layerFx.item.material
+ const oldU=prev?.uniforms||{}
+ const mat=makeAdditiveNodeMat({
+  side:WebGPU.DoubleSide,
+  blendDst:WebGPU.OneMinusSrcAlphaFactor,
+  blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+ })
+ mat.fragmentNode=getSharedIrisFragmentNode(TSL)
  mat.userData.isIrisTSL=true
- const proxy=bindUniformProxy(mat,{tint:uTint,strength:uStrength,clock:uClock,seed:uSeed})
+ // Store per-shield scalars on _-prefixed backing fields and expose non-enumerable
+ // irisTint/irisStrength/irisClock/irisSeed + uniforms proxy so RenderObject.getMaterialCacheKey()
+ // stays 100% invariant across 0 <-> non-zero shield activation (1 shared WebGPU shader compile
+ // across all 10 Gundams + 1P).
+ mat._irisTint=oldU.tint?.value?.isVector3?oldU.tint.value.clone():new WebGPU.Vector3(1,1,1)
+ mat._irisStrength=Number(oldU.strength?.value)||0
+ mat._irisClock=Number(oldU.clock?.value)||0
+ mat._irisSeed=Number(oldU.seed?.value)||0
+ const proxy={
+  tint:{
+   get value(){return mat._irisTint},
+   set value(v){
+    if(v&&typeof v.x==='number')mat._irisTint.copy(v)
+    else if(Array.isArray(v))mat._irisTint.fromArray(v)
+   }
+  },
+  strength:{
+   get value(){return mat._irisStrength},
+   set value(v){mat._irisStrength=Number(v)||0}
+  },
+  clock:{
+   get value(){return mat._irisClock},
+   set value(v){mat._irisClock=Number(v)||0}
+  },
+  seed:{
+   get value(){return mat._irisSeed},
+   set value(v){mat._irisSeed=Number(v)||0}
+  }
+ }
+ Object.defineProperties(mat,{
+  irisTint:{enumerable:false,configurable:true,get(){return this._irisTint},set(v){proxy.tint.value=v}},
+  irisStrength:{enumerable:false,configurable:true,get(){return this._irisStrength},set(v){this._irisStrength=Number(v)||0}},
+  irisClock:{enumerable:false,configurable:true,get(){return this._irisClock},set(v){this._irisClock=Number(v)||0}},
+  irisSeed:{enumerable:false,configurable:true,get(){return this._irisSeed},set(v){this._irisSeed=Number(v)||0}},
+  uniforms:{value:proxy,enumerable:false,configurable:true,writable:true}
+ })
  layerFx.item.material=mat
  if(prev&&prev!==mat)prev.dispose?.()
  return {...layerFx,uniforms:proxy,show(color,intensity,time=0){
   if(intensity<=0.0001)return
   layerFx.item.visible=true
-  proxy.strength.value=intensity
-  proxy.tint.value.fromArray(color)
-  proxy.clock.value=time
+  mat._irisStrength=intensity
+  if(color)mat._irisTint.fromArray(color)
+  mat._irisClock=time
  }}
 }
 

@@ -684,14 +684,36 @@ test('ZERO ShaderMaterial, RawShaderMaterial, or onBeforeCompile emitted across 
     }
     const asset = makeMinimalSuitAsset()
     const heroRig = suit(asset, false)
+    const rivalRig = suit(asset, true)
     assert.equal(heroRig.mat.isNodeMaterial, true)
     const haloL = heroRig.byName['Halo.L'].getObjectByName('Optical layer')
-    assert.ok(haloL)
+    const haloR = heroRig.byName['Halo.R'].getObjectByName('Optical layer')
+    const rivalHaloL = rivalRig.byName['Halo.L'].getObjectByName('Optical layer')
+    assert.ok(haloL && haloR && rivalHaloL)
     assert.equal(haloL.material.isNodeMaterial, true)
     assert.equal(haloL.material.userData.isIrisTSL, true)
     assert.equal(haloL.geometry.parameters.width, 2.84)
     assert.equal(haloL.geometry.parameters.height, 4.79)
     assert.equal(haloL.material.side, T.DoubleSide)
+    // Shared TSL fragmentNode + identical customProgramCacheKey across all MX2200 shields
+    // even as per-shield irisStrength/irisClock/irisSeed transition 0 <-> non-zero.
+    assert.equal(haloL.material.fragmentNode, haloR.material.fragmentNode, 'L/R shields must share 1 cached fragmentNode')
+    assert.equal(haloL.material.fragmentNode, rivalHaloL.material.fragmentNode, 'hero & rival shields must share 1 cached fragmentNode')
+    assert.equal(haloL.material.customProgramCacheKey(), rivalHaloL.material.customProgramCacheKey())
+    haloL.material.uniforms.strength.value = 0.85
+    haloL.material.uniforms.clock.value = 12.5
+    haloL.material.uniforms.seed.value = 0.7
+    assert.equal(haloL.material.irisStrength, 0.85)
+    assert.equal(haloL.material.irisClock, 12.5)
+    assert.equal(haloL.material.irisSeed, 0.7)
+    assert.equal(rivalHaloL.material.irisStrength, 0, 'per-shield irisStrength must remain isolated per material')
+    assert.equal(haloL.material.customProgramCacheKey(), rivalHaloL.material.customProgramCacheKey())
+    assert.deepEqual(
+      Object.keys(haloL.material).filter(k => /^(iris|uniforms)/.test(k)),
+      [],
+      'iris scalar/proxy fields must stay non-enumerable or _-prefixed so RenderObject.getMaterialCacheKey never churns',
+    )
+    rivalRig.dispose()
     scene.add(heroRig.root)
 
     // Attach armament coat lights, grip shade, panel paint — verify zero legacy GLSL hooks

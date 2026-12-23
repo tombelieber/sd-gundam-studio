@@ -89,6 +89,16 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       hidden.push(node)
       return
     }
+    const noReflChildren = node.userData.noReflectionChildren
+    if (noReflChildren && noReflChildren.length) {
+      for (let i = 0; i < noReflChildren.length; i++) {
+        const c = noReflChildren[i]
+        if (c && c.visible) {
+          c.visible = false
+          hidden.push(c)
+        }
+      }
+    }
     if (node.isMesh && node.userData.reflectionGeometry &&
         (node.geometry.index?.count ?? Infinity) > (node.userData.reflectionGeometry.index?.count ?? 0)) {
       // The full pilot has hundreds of thousands of triangles. Reuse the
