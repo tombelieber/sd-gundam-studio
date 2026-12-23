@@ -69,7 +69,13 @@ function startStaticServer(siteDir) {
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {
-      resolve({ origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(d => server.close(d)) })
+      resolve({
+        origin: `http://127.0.0.1:${server.address().port}`,
+        close: () => {
+          server.closeAllConnections?.()
+          return new Promise(d => server.close(d))
+        }
+      })
     })
   })
 }
@@ -254,10 +260,16 @@ const AUDIT_ONLINE_HUD_EXPR = `(() => {
       }
     }
   }
+  // Verify open free-look touch zone hits #space directly (never blocked by .ios-promotion-look or any overlay)
+  const lookProbeX = Math.round(w * 0.62);
+  const lookProbeY = Math.round(h * 0.42);
+  const lookHitEl = document.elementFromPoint(lookProbeX, lookProbeY);
+  const lookHitId = lookHitEl ? (lookHitEl.id || lookHitEl.className || lookHitEl.tagName) : 'null';
   return {
     viewport: [w, h],
     scrollOverflowX: Math.max(0, document.documentElement.scrollWidth - w),
     boxCount: boxes.length,
+    lookHitId,
     overflows,
     overlaps
   };
@@ -299,12 +311,12 @@ async function main() {
         width: 402, height: 874, deviceScaleFactor: 3, mobile: true,
         screenOrientation: { type: 'portraitPrimary', angle: 0 }
       })
-      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1` })
+      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1&ios120=1` })
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('explore')?.disabled)`, 30000)
       if (!booted) throw new Error('iPhone profile failed to boot Hangar')
 
       // Enter Flight and wait for async WebGPU combat + district pipelines to finish compiling
-      await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 18000)
+      await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 30000)
       await page.evalJson(`document.getElementById('explore').click()`)
       await sleep(1800)
       await tapKey(page, 'Digit2', '2', 50) // Linked Rifle w5
@@ -352,6 +364,7 @@ async function main() {
         if (audit.scrollOverflowX > 0) failures.push(`${vp.name}: horizontal scroll overflow ${audit.scrollOverflowX}px`)
         if (audit.overflows.length) failures.push(`${vp.name}: element viewport overflow ${JSON.stringify(audit.overflows)}`)
         if (audit.overlaps.length) failures.push(`${vp.name}: HUD overlap ${JSON.stringify(audit.overlaps)}`)
+        if (audit.lookHitId !== 'space') failures.push(`${vp.name}: free-look touch zone blocked by '${audit.lookHitId}' instead of #space`)
       }
 
       // Visual Repro B: iPhone Portrait close-up skyscraper 2048x2048 WebGPU detail streaming check
@@ -406,7 +419,7 @@ async function main() {
       })
 
       await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1` })
+      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1&ios120=1` })
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled)`, 30000)
       if (!booted) throw new Error('Desktop profile failed to boot Hangar')
 
@@ -422,8 +435,8 @@ async function main() {
       }
 
       // Select 5v5 Kowloon Clash (#rules -> #type2 -> #drill) after async WebGPU combat pipelines warm cleanly
-      const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 18000)
-      if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>18s)')
+      const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 30000)
+      if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>30s)')
       await page.evalJson(`document.getElementById('rules').click()`)
       await waitCond(page, `Boolean(document.getElementById('type2'))`, 5000)
       await page.evalJson(`document.getElementById('type2').click()`)

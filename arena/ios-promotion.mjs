@@ -104,6 +104,7 @@ export function createIosProMotionController({
   maxTouchPoints,
   platform,
   sensitivity = 1,
+  useLookOverlay = true,
   now = defaultNow,
   scheduleFrame,
   cancelFrame,
@@ -120,6 +121,7 @@ export function createIosProMotionController({
   let suspended = false
   let suspendReason = ''
   let disposed = false
+  const lookOverlayEnabled = useLookOverlay !== false
   let lookSensitivity = Number.isFinite(sensitivity) ? Math.max(0.2, Math.min(4, sensitivity)) : 1
   let lookDeltasSent = 0
 
@@ -346,12 +348,13 @@ export function createIosProMotionController({
   function syncDomState() {
     if (!mounted) return
     const lookOn = isLookActive()
+    const domLookOn = lookOn && lookOverlayEnabled
     if (lookEl) {
-      lookEl.hidden = !lookOn
+      lookEl.hidden = !domLookOn
       if (lookEl.style) {
-        lookEl.style.pointerEvents = lookOn ? 'auto' : 'none'
+        lookEl.style.pointerEvents = domLookOn ? 'auto' : 'none'
       }
-      if (lookOn) {
+      if (domLookOn) {
         recenter()
       } else {
         touchingLook = false

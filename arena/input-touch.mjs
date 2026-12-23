@@ -51,7 +51,8 @@ function button(id) {
   return `<button type="button" tabindex="-1" data-action="${id}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${tag ? '<span>' + tag + '</span>' : ''}</button>`
 }
 
-export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom, onScopeZoomSet, getTouchSlowdown, onIosLookDelta, ios120Setting, iosPromotionOptions} = {}) {
+export function touchControls(initialCanvas, state, signal, {onScoreToggle, onScopeZoom, onScopeZoomSet, getTouchSlowdown, onIosLookDelta, ios120Setting, iosPromotionOptions} = {}) {
+  let canvas = initialCanvas
   const hud = document.createElement('div')
   hud.className = 'pilot-controls'
   hud.hidden = true
@@ -72,6 +73,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
   let waiting = false
   const iosPromotion = createIosProMotionController({
     ...iosPromotionOptions,
+    useLookOverlay: false,
     setting: ios120Setting ?? 'auto',
     getExcludedRects: () => {
       if (hud.hidden || typeof hud.querySelectorAll !== 'function') return []
@@ -347,13 +349,35 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
       if (!draggingLook) state.aimAssist = false
     }
   }
-  for (const el of [canvas, hud]) {
-    el.addEventListener('pointerdown', down, {signal, passive: false})
-    el.addEventListener('pointermove', move, {signal})
+  function bindCanvasListeners(target) {
+    if (!target) return
+    target.addEventListener('pointerdown', down, {signal, passive: false})
+    target.addEventListener('pointermove', move, {signal})
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      el.addEventListener(type, up, {signal})
+      target.addEventListener(type, up, {signal})
     }
   }
+  function unbindCanvasListeners(target) {
+    if (!target) return
+    try {
+      target.removeEventListener('pointerdown', down)
+      target.removeEventListener('pointermove', move)
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        target.removeEventListener(type, up)
+      }
+    } catch {}
+  }
+  function rebindCanvas(nextCanvas) {
+    if (!nextCanvas || nextCanvas === canvas) return
+    for (const [pointerId, p] of pointers) {
+      if (p.el === canvas) up({pointerId})
+    }
+    unbindCanvasListeners(canvas)
+    canvas = nextCanvas
+    bindCanvasListeners(canvas)
+  }
+  bindCanvasListeners(canvas)
+  bindCanvasListeners(hud)
   // Voice and switch controls can activate a button without pointer events.
   hud.addEventListener('click', e => {
     if (hud.hidden || e.detail || e.pointerType) return
@@ -456,7 +480,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     keys.score?.setAttribute('aria-pressed', String(!!open))
   }
   return {
-    sync, clear, redeploy, setScoreActive, setViewState, setCombatState,
+    sync, clear, redeploy, rebindCanvas, setScoreActive, setViewState, setCombatState,
     iosPromotion,
     getIos120State: () => iosPromotion.getState(),
     attachIosLookPort: port => iosPromotion.attachLookPort(port),

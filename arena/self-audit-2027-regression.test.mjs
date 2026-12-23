@@ -293,4 +293,127 @@ test('iPhone 120Hz anti-lockout, portrait/short-landscape HUD zero-collision rul
   // 4. WebGPU suit shadow pass must slice compact lod[2] shadowDrawRange (-80% to -95% shadow triangles)
   const modelSrc = fs.readFileSync(new URL('./model.mjs', import.meta.url), 'utf8')
   assert.match(modelSrc, /shadowDrawRange:\[mainCount,shadowIndex\.count\]/)
+
+  // 5. Touch free-look camera drag must NEVER be blocked by .ios-promotion-look overlay or fallbackCanvas replacement
+  const touchSrc = fs.readFileSync(new URL('./input-touch.mjs', import.meta.url), 'utf8')
+  const iosPromoSrc = fs.readFileSync(new URL('./ios-promotion.mjs', import.meta.url), 'utf8')
+  assert.match(touchSrc, /useLookOverlay:\s*false/, 'touchControls must disable .ios-promotion-look pointer-events overlay so free-look drag always reaches #space')
+  assert.match(touchSrc, /function rebindCanvas\(nextCanvas\)/, 'touchControls must support rebindCanvas when fallbackCanvas replaces #space')
+  assert.match(iosPromoSrc, /const domLookOn = lookOn && lookOverlayEnabled/, 'ios-promotion must keep lookEl pointer-events:none when useLookOverlay is false')
+  assert.match(mainSrc, /controls\.rebindCanvas\?\.\(view\)/, 'main.mjs must rebind input/touch listeners when worker fallbackCanvas replaces view')
+})
+
+test('Behavioral iPhone touch free-look rotates yaw/pitch without holding Fire even with ios120=on and after rebindCanvas(fallbackCanvas)', async t => {
+  const { registerHooks } = await import('node:module')
+  const cssHook = registerHooks({
+    load(url, ctx, next) {
+      if (!url.endsWith('.css')) return next(url, ctx)
+      return { format: 'module', source: "export default ''", shortCircuit: true }
+    }
+  })
+  t.after(() => cssHook.deregister())
+
+  const makeEl = (tag = 'div') => {
+    const map = new Map()
+    const attrs = new Map()
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      hidden: false,
+      style: {},
+      dataset: {},
+      children: [],
+      classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+      setAttribute(k, v) { attrs.set(k, String(v)) },
+      getAttribute(k) { return attrs.get(k) ?? null },
+      firstElementChild: null,
+      querySelector: (sel) => sel === '.pilot-stick' ? Object.assign(makeEl('div'), { firstElementChild: makeEl('i') }) : null,
+      querySelectorAll: () => [],
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 402, bottom: 874, width: 402, height: 874 }),
+      append(...nodes) { el.children.push(...nodes) },
+      remove() {},
+      scrollTo() {},
+      setPointerCapture() {},
+      addEventListener(type, fn) { if (!map.has(type)) map.set(type, new Set()); map.get(type).add(fn) },
+      removeEventListener(type, fn) { map.get(type)?.delete(fn) },
+      emit(type, ev) { for (const fn of [...(map.get(type) ?? [])]) fn(ev) }
+    }
+    return el
+  }
+
+  const body = makeEl('body')
+  const head = makeEl('head')
+  const canvas1 = makeEl('canvas'); canvas1.id = 'space'
+  const canvas2 = makeEl('canvas'); canvas2.id = 'space'
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prev = {
+    window: globalThis.window, document: globalThis.document,
+    location: globalThis.location, matchMedia: globalThis.matchMedia, innerWidth: globalThis.innerWidth, innerHeight: globalThis.innerHeight
+  }
+  const winListeners = new Map()
+  globalThis.innerWidth = 402
+  globalThis.innerHeight = 874
+  globalThis.location = { search: '?ios120=1' }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 Version/18.4 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+      maxTouchPoints: 5
+    }
+  })
+  globalThis.matchMedia = q => ({ matches: q.includes('coarse'), addEventListener() {}, removeEventListener() {} })
+  globalThis.document = {
+    body, head, hidden: false, documentElement: makeEl('html'), pointerLockElement: null,
+    createElement: tag => makeEl(tag),
+    hasFocus: () => true,
+    addEventListener() {}, removeEventListener() {}
+  }
+  globalThis.window = {
+    innerWidth: 402, innerHeight: 874,
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    getSelection: () => ({ removeAllRanges() {} }),
+    addEventListener(type, fn) { if (!winListeners.has(type)) winListeners.set(type, new Set()); winListeners.get(type).add(fn) },
+    removeEventListener(type, fn) { winListeners.get(type)?.delete(fn) }
+  }
+  t.after(() => {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+
+  const { input } = await import('./input.mjs')
+  const ctrl = input(canvas1, { ios120: 'on' })
+  ctrl.activate(0, 0, 5, true, false, false, true)
+
+  // 1. Even with ios120='on' & ?ios120=1, .ios-promotion-look MUST stay hidden + pointer-events:none!
+  const lookEl = body.children.find(c => c?.dataset?.iosPromotionLook === '1')
+  assert.ok(lookEl, 'ios-promotion lookEl mounted')
+  assert.equal(lookEl.hidden, true, 'lookEl must remain hidden so it never blocks touch free-look on #space')
+  assert.equal(lookEl.style.pointerEvents, 'none', 'lookEl must keep pointer-events:none')
+
+  // 2. Free-look swipe on canvas1 rotates yaw & pitch WITHOUT pressing Fire
+  canvas1.emit('pointerdown', { pointerId: 11, pointerType: 'touch', currentTarget: canvas1, target: canvas1, clientX: 280, clientY: 420, preventDefault() {} })
+  canvas1.emit('pointermove', { pointerId: 11, pointerType: 'touch', currentTarget: canvas1, target: canvas1, clientX: 340, clientY: 360, preventDefault() {} })
+  canvas1.emit('pointerup', { pointerId: 11, pointerType: 'touch', currentTarget: canvas1, target: canvas1, clientX: 340, clientY: 360, preventDefault() {} })
+  const snap1 = ctrl.sample(1 / 120)
+  assert.ok(Math.abs(snap1.yaw) > 0.05, `expected canvas1 free-look yaw change, got ${snap1.yaw}`)
+  assert.ok(Math.abs(snap1.pitch) > 0.05, `expected canvas1 free-look pitch change, got ${snap1.pitch}`)
+  assert.equal(Boolean(snap1.fire), false, 'free-look must not require or trigger fire')
+
+  // 3. After Worker fallback replaces canvas1 -> canvas2, rebindCanvas(canvas2) preserves free-look!
+  ctrl.align(0, 0)
+  ctrl.rebindCanvas(canvas2)
+  canvas2.emit('pointerdown', { pointerId: 12, pointerType: 'touch', currentTarget: canvas2, target: canvas2, clientX: 260, clientY: 400, preventDefault() {} })
+  canvas2.emit('pointermove', { pointerId: 12, pointerType: 'touch', currentTarget: canvas2, target: canvas2, clientX: 190, clientY: 450, preventDefault() {} })
+  canvas2.emit('pointerup', { pointerId: 12, pointerType: 'touch', currentTarget: canvas2, target: canvas2, clientX: 190, clientY: 450, preventDefault() {} })
+  const snap2 = ctrl.sample(1 / 120)
+  assert.ok(Math.abs(snap2.yaw) > 0.05, `expected rebound fallbackCanvas free-look yaw change, got ${snap2.yaw}`)
+  assert.ok(Math.abs(snap2.pitch) > 0.05, `expected rebound fallbackCanvas free-look pitch change, got ${snap2.pitch}`)
+  assert.equal(Boolean(snap2.fire), false)
+
+  ctrl.dispose()
 })

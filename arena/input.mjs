@@ -65,7 +65,8 @@ function isTextTarget(node) {
   return false
 }
 
-export function input(canvas, callbacks = {}) {
+export function input(initialCanvas, callbacks = {}) {
+  let canvas = initialCanvas
   const events = new AbortController()
   const {signal} = events
   let active = false, locked = false, requesting = false, dragging = false
@@ -239,7 +240,7 @@ export function input(canvas, callbacks = {}) {
 
   // Mouse events report secondary button changes while primary is still
   // held. A pointerdown-only handler would lose lock + fire combinations.
-  canvas.addEventListener('mousedown', e => {
+  function onCanvasMouseDown(e) {
     if (!active || state.chatOpen || overlayOpen || scoreInteractive || e.sourceCapabilities?.firesTouchEvents || e.button > 2) return
     e.preventDefault()
     if (commOpen) {
@@ -258,7 +259,25 @@ export function input(canvas, callbacks = {}) {
     dragging = true
     state.action('mouse' + e.button, e.button === 0 ? 'fire' : 'lock', true, true, e.timeStamp)
     request()
-  }, {signal})
+  }
+  function onCanvasWheel(e) {
+    // A trackpad pinch also carries ctrlKey, without a physical dive key.
+    if (!active || state.chatOpen || overlayOpen || scoreInteractive || commOpen || e.metaKey || !e.deltaY) return
+    e.preventDefault()
+    if (e.ctrlKey && !state.controlDown) return
+    if (e.timeStamp - lastWheel < 35) return
+    if (state.weapon === 5 && state.lockHeld && callbacks.onScopeZoom) {
+      // Scroll up zooms IN (2x -> 4x -> 8x -> 16x); scroll down zooms OUT.
+      callbacks.onScopeZoom(e.deltaY < 0 ? 1 : -1)
+    } else {
+      state.cycleWeapon(Math.sign(e.deltaY), true, e.timeStamp)
+    }
+    lastWheel = e.timeStamp
+  }
+  function onCanvasTouchStart(e) {
+    if (active && !state.chatOpen && !overlayOpen && !scoreInteractive) e.preventDefault()
+  }
+  canvas.addEventListener('mousedown', onCanvasMouseDown, {signal})
   window.addEventListener('mousedown', e => {
     if (!active || state.chatOpen || overlayOpen || scoreInteractive || e.button !== 2 || !state.scoreHeld) return
     if (e.target === canvas) return
@@ -309,20 +328,29 @@ export function input(canvas, callbacks = {}) {
   }
   document.addEventListener('pointermove', e => handleLookMove(e, 'pointer'), {signal, passive: true})
   document.addEventListener('mousemove', e => handleLookMove(e, 'mouse'), {signal})
-  canvas.addEventListener('wheel', e => {
-    // A trackpad pinch also carries ctrlKey, without a physical dive key.
-    if (!active || state.chatOpen || overlayOpen || scoreInteractive || commOpen || e.metaKey || !e.deltaY) return
-    e.preventDefault()
-    if (e.ctrlKey && !state.controlDown) return
-    if (e.timeStamp - lastWheel < 35) return
-    if (state.weapon === 5 && state.lockHeld && callbacks.onScopeZoom) {
-      // Scroll up zooms IN (2x -> 4x -> 8x -> 16x); scroll down zooms OUT.
-      callbacks.onScopeZoom(e.deltaY < 0 ? 1 : -1)
-    } else {
-      state.cycleWeapon(Math.sign(e.deltaY), true, e.timeStamp)
+  canvas.addEventListener('wheel', onCanvasWheel, {signal, passive: false})
+
+  function rebindCanvas(nextCanvas) {
+    if (!nextCanvas || nextCanvas === canvas) return
+    try {
+      canvas.removeEventListener('mousedown', onCanvasMouseDown)
+      canvas.removeEventListener('wheel', onCanvasWheel)
+      canvas.removeEventListener('touchstart', onCanvasTouchStart)
+    } catch {}
+    canvas = nextCanvas
+    canvas.addEventListener('mousedown', onCanvasMouseDown, {signal})
+    canvas.addEventListener('wheel', onCanvasWheel, {signal, passive: false})
+    canvas.addEventListener('touchstart', onCanvasTouchStart, {signal, passive: false})
+    if (active) {
+      canvas.style.touchAction = 'none'
+      canvas.style.cursor = 'crosshair'
+      canvas.style.userSelect = 'none'
+      canvas.style.webkitUserSelect = 'none'
+      canvas.style.webkitTouchCallout = 'none'
+      canvas.style.overscrollBehavior = 'none'
     }
-    lastWheel = e.timeStamp
-  }, {signal, passive: false})
+    touch.rebindCanvas?.(nextCanvas)
+  }
 
   function activate(yaw, pitch, weapon = 5, flight = false, stow = false, pvp = false, online = false) {
     release()
@@ -357,7 +385,7 @@ export function input(canvas, callbacks = {}) {
     return command
   }
   return {
-    sample, activate, deactivate, redeploy: touch.redeploy, align: state.align, nudge: state.nudge, cancelGuard: state.cancelGuard, rearm: release,
+    sample, activate, deactivate, rebindCanvas, redeploy: touch.redeploy, align: state.align, nudge: state.nudge, cancelGuard: state.cancelGuard, rearm: release,
     setChatOpen, setCommOpen, setOverlayOpen, setScoreInteractive, setViewState: touch.setViewState,
     setCombatState: touch.setCombatState,
     setTouchSlowdown(v) {

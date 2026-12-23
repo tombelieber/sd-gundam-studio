@@ -635,6 +635,14 @@ export function applyMobileSceneLod(scene, coarseMobile, quality) {
         }
         return
       }
+      if (compact) {
+        if (!('mobileOrigCastShadow' in obj.userData)) obj.userData.mobileOrigCastShadow = obj.castShadow
+        if (obj.castShadow) { obj.castShadow = false; touched++ }
+      } else if ('mobileOrigCastShadow' in obj.userData) {
+        obj.castShadow = obj.userData.mobileOrigCastShadow
+        delete obj.userData.mobileOrigCastShadow
+        touched++
+      }
       const geo = obj.geometry
       const idxCount = geo?.index?.count || 0
       if (idxCount >= 300) {

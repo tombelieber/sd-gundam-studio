@@ -64,7 +64,13 @@ function startStaticServer(siteDir) {
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {
-      resolve({ url: `http://127.0.0.1:${server.address().port}/play`, close: () => new Promise(d => server.close(d)) })
+      resolve({
+        url: `http://127.0.0.1:${server.address().port}/play`,
+        close: () => {
+          server.closeAllConnections?.()
+          return new Promise(d => server.close(d))
+        }
+      })
     })
   })
 }

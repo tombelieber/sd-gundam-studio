@@ -1880,6 +1880,9 @@ function battle(dt,rawFrameMs=dt*1000){
       // suspend the wake hack for this session so it never causes p95=29ms driver stalls.
       if(iosState?.wakeActive&&ios120GraceSec>=2.5&&liveFps>0&&liveFps<72){
         controls.iosPromotion?.suspend?.('os-60hz-cap')
+      }else if(iosState?.wakeActive&&ios120GraceSec>=2.5&&liveFps>=96){
+        // Native Safari 120Hz is already unlocked; stop the 240ms smooth-scroll wake timer.
+        controls.iosPromotion?.suspend?.('native-120hz')
       }else if(ios120GraceSec>=3.0){
         if(p95Now>22){
           ios120BadSec+=dt
@@ -2261,7 +2264,10 @@ async function init(){
       if(isIosDevice&&!isTransientImport){
         writeSavedFallback(globalThis.sessionStorage,{engine:'webgl2',reason:runtimeFallbackReason,rev,ua})
       }
-      if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
+      if(workerErr?.fallbackCanvas){
+        view=workerErr.fallbackCanvas
+        controls.rebindCanvas?.(view)
+      }
       const airspace=await loadMainThreadAirspace()
       game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,enginePreference:fallbackEngine,useGpuHud:false,autoFit:autoFitProfile,onBeforeOptics:onMainBeforeOptics})
     }
