@@ -170,12 +170,21 @@ export function panel(options,actions,paths,analytics){
       '<option value="'+k+'">'+labels[i]+'</option>').join('')+'</select></label>'
     const range=(key,title,min,max,step)=>'<label>'+title+'<input id="'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'"></label>'
     const toggle=(key,title)=>'<label>'+title+'<input id="'+key+'" type="checkbox"></label>'
-    const online=actions.status?.().online&&actions.networkReport
+    const statusInfo=actions.status?.()||{}
+    const online=statusInfo.online&&actions.networkReport
     const hasHitches=!!actions.frameReport
+    const ios60CapHint=Boolean(statusInfo.isIos&&(statusInfo.screenHz||60)<=65)
+      ?'<p class="ios-hz-tip">'+
+        t(
+          'iPhone Safari caps Web rAF at 60Hz by default. To unlock 120Hz: Settings → Apps → Safari → Advanced → Feature Flags → turn OFF "Prefer Page Rendering Updates near 60fps", then open in Safari.',
+          'iPhone Safari 預設將網頁鎖定於 60Hz。如要解鎖真 120Hz：設定 → App → Safari → 進階 → Feature Flags → 關閉「Prefer Page Rendering Updates near 60fps」，並用 Safari 開啟。'
+        )+'</p>'
+      :''
     const locale=t(['Dynamic','Clear','Thunderstorm','Sunset','Night'],['動態','晴朗','雷雨','黃昏','夜景'])
     const signal=show('settings',t('Settings','設定'),'<div id="prefs">'+
       select('quality',t('Graphics','畫質'),['auto','2','1','0'],t(['Adaptive','High','Balanced','Performance'],['自動調節','高','平衡','效能優先']))+
       select('fpsCap',t('Max frame rate','最高影格率'),['auto','60','120'],t(['Auto (Max Hz)','60 FPS','120 FPS'],['自動（最高更新率）','60 FPS','120 FPS']))+
+      ios60CapHint+
       select('weather',t('Weather','天氣'),['auto','sun','storm','sunset','night'],locale)+
       range('sensitivity',t('Aim sensitivity','瞄準靈敏度'),.2,4,.05)+
       toggle('autoLock',t('Hold RMB soft auto-aim (L)','按住右鍵輔助自瞄（L）'))+

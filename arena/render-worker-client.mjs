@@ -416,7 +416,10 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
         clearTimeout(bootTimer)
         bootTimer = null
         if (!ready) {
-          readyReject(Object.assign(new Error(msg.message || 'Render worker error'), { code: msg.code || 'WORKER_BOOT_FAILED' }))
+          readyReject(Object.assign(new Error(msg.message || 'Render worker error'), {
+            code: msg.code || 'WORKER_BOOT_FAILED',
+            stage: msg.stage || '',
+          }))
         } else {
           onError?.(msg.message || 'Render worker error')
           console.error('[render-worker]', msg.message)

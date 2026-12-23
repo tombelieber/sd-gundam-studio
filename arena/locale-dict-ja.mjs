@@ -809,6 +809,7 @@ export const JA_DICT = {
   'Wings of Light': '光の翼',
   'Heavy': '重装',
   'Max frame rate': '最大フレームレート',
+  'iPhone Safari caps Web rAF at 60Hz by default. To unlock 120Hz: Settings → Apps → Safari → Advanced → Feature Flags → turn OFF "Prefer Page Rendering Updates near 60fps", then open in Safari.': 'iPhoneのSafariは標準で60Hzに制限されています。120Hzを解放するには「設定 → アプリ → Safari → 詳細 → Feature Flags → Prefer Page Rendering Updates near 60fps」をオフにしてSafariで開いてください。',
   'Auto (Max Hz)': '自動（最大 Hz）',
   'Auto-lock assist (L)': '補助オートロック（L）',
   'Auto-lock assist ON · Press L to toggle': '補助オートロック ON · Lキーで切替',

@@ -42,6 +42,7 @@ export async function surveyGeometry(h, bytes) {
 }
 
 export function surveyAtlas(bitmap, options) {
+  const mobileAniso = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) ? 1 : 4
   if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
     // WebGPU has no VideoFrameTexture/SRGB8_ALPHA8 internalFormat path. Use a
     // standard sRGB Texture so WebGPURenderer uploads RGBA8 sRGB with mipmaps.
@@ -50,7 +51,7 @@ export function surveyAtlas(bitmap, options) {
     map.generateMipmaps = true
     map.minFilter = T.LinearMipmapLinearFilter
     map.flipY = false
-    map.anisotropy = 4
+    map.anisotropy = mobileAniso
     map.needsUpdate = true
     return releaseImageOnUpload(map, options?.onBeforeRelease)
   }
@@ -62,7 +63,7 @@ export function surveyAtlas(bitmap, options) {
   map.generateMipmaps = true
   map.minFilter = T.LinearMipmapLinearFilter
   map.flipY = false
-  map.anisotropy = 4
+  map.anisotropy = mobileAniso
   map.setFrame(bitmap)
   return releaseImageOnUpload(map, options?.onBeforeRelease)
 }

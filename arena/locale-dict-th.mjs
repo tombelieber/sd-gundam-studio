@@ -799,6 +799,7 @@ export const TH_DICT = {
   'Wings of Light': 'ปีกแห่งแสง',
   'Heavy': 'ยิงหนัก',
   'Max frame rate': 'เฟรมเรตสูงสุด',
+  'iPhone Safari caps Web rAF at 60Hz by default. To unlock 120Hz: Settings → Apps → Safari → Advanced → Feature Flags → turn OFF "Prefer Page Rendering Updates near 60fps", then open in Safari.': 'Safari บน iPhone จำกัดเฟรมเรตเว็บไว้ที่ 60Hz โดยค่าเริ่มต้น หากต้องการปลดล็อก 120Hz ให้ไปที่ การตั้งค่า → แอป → Safari → ขั้นสูง → Feature Flags แล้วปิด "Prefer Page Rendering Updates near 60fps" จากนั้นเปิดใน Safari',
   'Auto (Max Hz)': 'อัตโนมัติ (สูงสุด Hz)',
   'Auto-lock assist (L)': 'ช่วยล็อกเป้าอัตโนมัติ (L)',
   'Auto-lock assist ON · Press L to toggle': 'เปิดช่วยล็อกเป้าอัตโนมัติ · กด L เพื่อสลับ',

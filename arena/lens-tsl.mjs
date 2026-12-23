@@ -26,6 +26,7 @@ export function lensTSL(renderer, options = null) {
   } = TSL
 
   const keepHdrOnDrop = Boolean(options?.keepHdrOnDrop)
+  const coarseMobile = Boolean(options?.coarseMobile)
   const amber = new WebGPU.Color(1, 0.464, 0.181)
   const sunScreen = new WebGPU.Vector3()
   const emptyVec2 = new WebGPU.Vector2(1, 1)
@@ -43,6 +44,7 @@ export function lensTSL(renderer, options = null) {
   const uNight = uniform(0)
   const uWithShade = uniform(0)
   const uWithBloom = uniform(1)
+  const uBloomSingleBand = uniform(0)
   const uDistantAA = uniform(0)
   const uRenderScale = uniform(1)
   const uExposure = uniform(renderer?.toneMappingExposure ?? 1.05)
@@ -72,6 +74,8 @@ export function lensTSL(renderer, options = null) {
   let level = -1
   let hdrActive = false
   let renderScale = 1
+  let lastPassW = 0
+  let lastPassH = 0
   let glassCount = 0
   let pipeline = null
   let scenePass = null
@@ -117,15 +121,17 @@ export function lensTSL(renderer, options = null) {
     setSize(width, height) {
       const w4 = Math.max(1, Math.ceil(width / 4))
       const h4 = Math.max(1, Math.ceil(height / 4))
-      const w8 = Math.max(1, Math.ceil(width / 8))
-      const h8 = Math.max(1, Math.ceil(height / 8))
       if (this._light.width !== w4 || this._light.height !== h4) {
         this._light.setSize(w4, h4)
         this._pass.setSize(w4, h4)
       }
-      if (this._wide.width !== w8 || this._wide.height !== h8) {
-        this._wide.setSize(w8, h8)
-        this._widePass.setSize(w8, h8)
+      if (uBloomSingleBand.value < 0.5) {
+        const w8 = Math.max(1, Math.ceil(width / 8))
+        const h8 = Math.max(1, Math.ceil(height / 8))
+        if (this._wide.width !== w8 || this._wide.height !== h8) {
+          this._wide.setSize(w8, h8)
+          this._widePass.setSize(w8, h8)
+        }
       }
     }
     setup(builder) {
@@ -197,6 +203,10 @@ export function lensTSL(renderer, options = null) {
         this._quad.name = 'DualBloom [ Near V ]'
         this._quad.render(renderer)
 
+        // Skip far-band passes on coarseMobile q<=1 (-40% bloom render passes on TBDR GPUs,
+        // matching WebGL2 arena/lens.mjs mobileSingleBand parity).
+        if (uBloomSingleBand.value > 0.5) return
+
         // 3. Far separable blur (eighth-res, distance 1.86)
         this._blurTex.value = this._light.texture
         this._stride.value.set(1.86 / w8, 0)
@@ -266,10 +276,14 @@ export function lensTSL(renderer, options = null) {
     const sw = Math.max(1, Math.round(w * renderScale))
     const sh = Math.max(1, Math.round(h * renderScale))
     uRenderScale.value = renderScale
-    // Scale scenePass natively via PassNode.setResolutionScale(renderScale) so the
-    // full [0..1] UV frame always maps 1:1 to the viewport (zero top-left crop/blur/shift).
-    scenePass?.setResolutionScale?.(renderScale)
-    scenePass?.setSize?.(w, h)
+    // Scale scenePass natively via PassNode.setResolutionScale(renderScale) only when
+    // scaled dimensions actually change so we avoid unnecessary Metal RT reallocations.
+    if (scenePass && (sw !== lastPassW || sh !== lastPassH)) {
+      lastPassW = sw
+      lastPassH = sh
+      scenePass?.setResolutionScale?.(renderScale)
+      scenePass?.setSize?.(w, h)
+    }
     uUvScale.value.set(1, 1)
     uUvMax.value.set(1, 1)
     uPixel.value.set(1 / sw, 1 / sh)
@@ -507,9 +521,14 @@ export function lensTSL(renderer, options = null) {
       })
       const bloomMix = vec3(0, 0, 0).toVar()
       If(uWithBloom.greaterThan(0.5), () => {
-        const b = nearBloomTex.sample(uvScreen).level(0).rgb.mul(0.166)
-          .add(farBloomTex.sample(uvScreen).level(0).rgb.mul(0.216))
-          .mul(float(1).add(uNight.mul(0.26)))
+        const nearB = nearBloomTex.sample(uvScreen).level(0).rgb
+        const b = vec3(0, 0, 0).toVar()
+        If(uBloomSingleBand.greaterThan(0.5), () => {
+          b.assign(nearB.mul(0.34))
+        }).Else(() => {
+          b.assign(nearB.mul(0.166).add(farBloomTex.sample(uvScreen).level(0).rgb.mul(0.216)))
+        })
+        b.mulAssign(float(1).add(uNight.mul(0.26)))
         bloomMix.assign(b)
         c.addAssign(b)
       })
@@ -627,6 +646,7 @@ export function lensTSL(renderer, options = null) {
     uNight.value = weather?.night || 0
     uWithShade.value = level === 2 ? 1 : 0
     uWithBloom.value = useBloom ? 1 : 0
+    uBloomSingleBand.value = (coarseMobile && level <= 1) ? 1 : 0
     uExposure.value = Number.isFinite(renderer?.toneMappingExposure) ? renderer.toneMappingExposure : 1.05
     if (level === 2 && weather?.sun) {
       const lensProj = camera.projectionMatrix.elements
@@ -665,6 +685,8 @@ export function lensTSL(renderer, options = null) {
     level = -1
     hdrActive = false
     renderScale = 1
+    lastPassW = 0
+    lastPassH = 0
   }
 
   function dispose() {

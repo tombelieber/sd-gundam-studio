@@ -10,6 +10,20 @@ import {
 
 const noop = () => {}
 
+async function importWithRetry(loadFn, attempts = 3) {
+  let lastErr = null
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await loadFn()
+    } catch (err) {
+      lastErr = err
+      if (i + 1 >= attempts) break
+      await new Promise(resolve => setTimeout(resolve, i === 0 ? 150 : 350))
+    }
+  }
+  throw lastErr
+}
+
 const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
 
 function createClassList(hasTouchGetter) {
@@ -497,6 +511,7 @@ function startWorkerRuntime(scope) {
   }
 
   async function handleInit(msg) {
+    let bootStage = 'worker-alive'
     try {
       post({ type: MSG.STAGE, stage: 'worker-alive' })
       post({ type: MSG.PROGRESS, p: 0.24 })
@@ -518,9 +533,10 @@ function startWorkerRuntime(scope) {
       gpuHudAllowed = wantGpuHud
       const gpuHudDprCap = msg.coarseMobile ? 1.5 : 2.0
       gpuHudMaxDpr = Number.isFinite(msg.maxDpr) ? Math.max(0.5, Math.min(gpuHudDprCap, msg.maxDpr)) : gpuHudDprCap
+      bootStage = 'worker-imports'
       const [{ hydrateCityFromSlab, loadCityData }, { loadLocale }] = await Promise.all([
-        import('./city-data-stub.mjs'),
-        import('./locale-loader.mjs'),
+        importWithRetry(() => import('./city-data-stub.mjs')),
+        importWithRetry(() => import('./locale-loader.mjs')),
       ])
       loadLocaleFn = loadLocale
       const cityPromise = msg.cityData?.header && msg.cityData?.slab
@@ -537,17 +553,18 @@ function startWorkerRuntime(scope) {
 
       const hudModsP = wantGpuHud
         ? Promise.all([
-            import('./gpu-hud.mjs'),
-            import('./hud.mjs'),
-            import('./map-zoom.mjs'),
+            importWithRetry(() => import('./gpu-hud.mjs')),
+            importWithRetry(() => import('./hud.mjs')),
+            importWithRetry(() => import('./map-zoom.mjs')),
           ])
         : null
       const [{ airspace }, { freeAirspace }, { setCombat2Frame }] = await Promise.all([
-        import('./airspace.mjs'),
-        import('./free-airspace.mjs'),
-        import('./armament-optics.mjs'),
+        importWithRetry(() => import('./airspace.mjs')),
+        importWithRetry(() => import('./free-airspace.mjs')),
+        importWithRetry(() => import('./armament-optics.mjs')),
       ])
       await localePromise
+      bootStage = 'renderer-init'
       freeAirspaceFn = freeAirspace
       setCombat2FrameFn = setCombat2Frame
 
@@ -645,6 +662,7 @@ function startWorkerRuntime(scope) {
       post({
         type: MSG.ERROR,
         code: err?.code || 'WORKER_BOOT_FAILED',
+        stage: bootStage,
         message: err?.message || String(err),
         stack: err?.stack || '',
       })

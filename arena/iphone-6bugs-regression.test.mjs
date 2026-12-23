@@ -370,8 +370,9 @@ test('Bug #2: iOS 120Hz ProMotion tolerates 60Hz Worker frames without false the
   assert.equal(/midFrameTimer/.test(workerSrc), false, 'render-worker-entry must NEVER call renderer.render() via setTimeout off-rAF (races WebKit OffscreenCanvas swapchain)')
 
   const mainSrc = fs.readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')
-  assert.match(mainSrc, /ios120GraceSec>=5/, 'main.mjs must apply grace window before suspending adaptive ios120')
-  assert.match(mainSrc, /controls\.iosPromotion\?\.resume\?\.\(\)/, 'main.mjs must auto-resume iosPromotion after recovery')
+  assert.match(mainSrc, /ios120GraceSec>=3\.0/, 'main.mjs must apply grace window before suspending adaptive ios120 on p95')
+  assert.match(mainSrc, /suspend\?\.\('os-60hz-cap'\)/, 'main.mjs must permanently suspend adaptive wake if OS clamps rAF at 60Hz')
+  assert.match(mainSrc, /controls\.iosPromotion\?\.resume\?\.\(\)/, 'main.mjs must auto-resume iosPromotion after p95 recovery')
 })
 
 test('Bug #3 & #6: Join Free Flight never blocks synchronously, rchat-log avoids pilot-tools, debris never renders white squares', () => {

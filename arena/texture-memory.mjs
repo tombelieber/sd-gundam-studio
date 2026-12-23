@@ -358,9 +358,14 @@ export function releaseImageOnUpload(texture, onBeforeRelease, onRecover) {
   texture.addEventListener?.('dispose', () => {
     const wasUploaded = Boolean(texture.userData?._uploaded)
     release(false)
-    // On WebGPU, disposing a texture destroys its GPU handle; never leave
-    // `version > 0` paired with a `{ complete: false }` stub or a subsequent
-    // draw/eviction race reads `u.texture.mipLevelCount` on an undefined handle.
+    // On WebGPU, disposing a texture destroys its GPU handle; ALWAYS reset
+    // `texture.version = 0` & `source.version = 0` (even if already finalized after upload!)
+    // so Three.js r185 enters `backend.createDefaultTexture()` instead of skipping
+    // GPU texture creation on `{ complete: false }` and crashing on `u.texture.mipLevelCount`.
+    if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
+      texture.version = 0
+      if (source) source.version = 0
+    }
     finalizeRelease(globalThis.__ARENA_WEBGPU_RUNTIME__ ? false : wasUploaded)
   })
   return texture

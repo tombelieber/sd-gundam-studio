@@ -45,6 +45,7 @@ input[type=checkbox]{appearance:none;height:25px;min-height:0;border-radius:13px
 input[type=checkbox]:after{content:"";width:17px;height:17px;top:3px;left:4px;background:var(--text);position:absolute;transition:transform .18s;border-radius:50%}
 input:checked[type=checkbox]{background:#027d92}
 input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
+.ios-hz-tip{margin:-4px 0 6px;font-size:11px;line-height:1.4;opacity:.78}
 .busy{padding-block:15px;display:flex;gap:12px;align-items:center;justify-content:center}
 .busy:before{content:"";width:15px;height:15px;display:block;border:2px solid var(--link);border-top-color:transparent;border-radius:100%;animation:rotate .8s infinite linear}
 #results{display:grid;place-items:center;grid-template-columns:minmax(0,1fr);overflow:auto;overscroll-behavior:contain;background:radial-gradient(ellipse at 16% 4%,#0a567695,transparent 57%),linear-gradient(135deg,#021022f7,#051b33dc 64%,#071121ed);backdrop-filter:blur(9px)}

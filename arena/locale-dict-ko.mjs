@@ -799,6 +799,7 @@ export const KO_DICT = {
   'Wings of Light': '빛의 날개',
   'Heavy': '원거리',
   'Max frame rate': '최대 프레임 레이트',
+  'iPhone Safari caps Web rAF at 60Hz by default. To unlock 120Hz: Settings → Apps → Safari → Advanced → Feature Flags → turn OFF "Prefer Page Rendering Updates near 60fps", then open in Safari.': 'iPhone Safari는 기본적으로 웹 프레임을 60Hz로 제한합니다. 120Hz를 활성화하려면 설정 → 앱 → Safari → 고급 → Feature Flags에서 "Prefer Page Rendering Updates near 60fps"를 끄고 Safari에서 여세요.',
   'Auto (Max Hz)': '자동 (최대 Hz)',
   'Auto-lock assist (L)': '보조 자동 록온 (L)',
   'Auto-lock assist ON · Press L to toggle': '보조 자동 록온 ON · L키로 전환',

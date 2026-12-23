@@ -161,3 +161,46 @@ test('bottom-right HUD ammo readout clears off-bank indicator and saber-sweep fe
   assert.ok(sweepSrc.includes('smoothstep(0.68, 1.0, v)'), 'saber-sweep must smoothly feather tipCap all the way to 0')
   assert.ok(sweepSrc.includes('ang > 1.75'), 'saber-sweep must reset ribbon on sharp combo/angle jumps')
 })
+
+test('iPhone 120Hz unlock, worker-import resilience, mobile single-band TSL bloom, and WebGPU mipLevelCount dispose guard', async () => {
+  const { releaseImageOnUpload } = await import('./texture-memory.mjs')
+  const { setTslRuntime } = await import('./renderer-backend.mjs')
+  const T = await import('three')
+
+  // 1. WebGPU disposed texture after upload must ALWAYS reset texture.version & source.version to 0
+  // so Three.js r185 enters createDefaultTexture() instead of crashing on `u.texture.mipLevelCount`.
+  const restore = setTslRuntime({ WebGPU: T, TSL: {} }, true)
+  try {
+    let closed = false
+    const img = { width: 256, height: 256, close() { closed = true } }
+    const tex = new T.Texture(img)
+    tex.needsUpdate = true
+    assert.ok(tex.version > 0)
+    releaseImageOnUpload(tex)
+    tex.onUpdate(tex)
+    await new Promise(r => queueMicrotask(r))
+    assert.equal(closed, true)
+    assert.equal(tex.source.data.complete, false)
+    assert.ok(tex.version > 0, 'uploaded texture stays active until disposed')
+    tex.dispose()
+    assert.equal(tex.version, 0, 'disposed uploaded WebGPU texture must reset texture.version to 0')
+    assert.equal(tex.source.version, 0, 'disposed uploaded WebGPU texture must reset source.version to 0')
+  } finally {
+    restore()
+  }
+
+  // 2. Main loop, worker retry, and lensTSL single-band mobile bloom contracts
+  const mainSrc = fs.readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')
+  const workerSrc = fs.readFileSync(new URL('./render-worker-entry.mjs', import.meta.url), 'utf8')
+  const lensSrc = fs.readFileSync(new URL('./lens-tsl.mjs', import.meta.url), 'utf8')
+  const panelSrc = fs.readFileSync(new URL('./panel.mjs', import.meta.url), 'utf8')
+
+  assert.ok(mainSrc.includes('cap<=60?14.5:0'), '120Hz VSync ticks must never be skipped by a 7.4ms software throttle')
+  assert.ok(mainSrc.includes("suspend?.('os-60hz-cap')"), 'adaptive ios120 wake must auto-suspend after 2.5s if OS clamps rAF at 60Hz')
+  assert.ok(mainSrc.includes("suspend?.('native-120hz')"), 'native >=90Hz rAF must skip wakeEl smooth-scroll hack')
+  assert.ok(mainSrc.includes('isTransientImport'), 'transient worker module-import failure must keep main-thread WebGPU instead of poisoning saved-webgl2-fallback')
+  assert.ok(workerSrc.includes('importWithRetry'), 'render worker must retry transient dynamic import() failures on cellular networks')
+  assert.ok(lensSrc.includes('uBloomSingleBand'), 'lensTSL must skip Far H/V bloom passes on coarseMobile q<=1 (-40% bloom passes)')
+  assert.ok(lensSrc.includes('sw !== lastPassW || sh !== lastPassH'), 'lensTSL applyScale must deduplicate scenePass.setSize calls')
+  assert.ok(panelSrc.includes('Prefer Page Rendering Updates near 60fps'), 'Settings must surface the 1-line iOS Safari 120Hz Feature Flag tip on 60Hz-capped iOS')
+})

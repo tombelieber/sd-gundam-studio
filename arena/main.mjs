@@ -666,6 +666,8 @@ const menu=hangar(opts,paths,{
       worldSlot:info?.slot ?? null,
       worldRegion:info?.region ?? '',
       followCode:info?.followCode ?? null,
+      screenHz:measuredHz||0,
+      isIos:clientEnv?.os==='ios'||clientEnv?.os==='ipados',
       chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
     }
   },
@@ -685,7 +687,8 @@ const {ui}=menu
 const fpsCapHz=()=>opts.fpsCap==='60'?60:opts.fpsCap==='120'?120:(autoFitProfile?.targetHz||240)
 const fpsMinFrameMs=()=>{
   const cap=fpsCapHz()
-  return cap<=60?15.2:(cap<=120?7.4:0)
+  // Never drop jittery 7.1-7.3ms ProMotion 120Hz VSync ticks; only pace when capped at 60Hz.
+  return cap<=60?14.5:0
 }
 function disableGpuHudRuntime(){
   if(gpuHudDisabledByWatchdog)return
@@ -1847,16 +1850,24 @@ function battle(dt,rawFrameMs=dt*1000){
     const p95Now=workerP95||diagnostics.p95||0
     if(autoFitProfile?.ios120==='adaptive'&&!runtimeFallbackReason){
       ios120GraceSec+=dt
-      if(ios120GraceSec>=5){
-        if(p95Now>28){
+      const iosState=controls.iosPromotion?.getState?.()
+      const liveFps=game.offscreenWorker&&game.workerFps>0?game.workerFps:(diagnostics.fps||0)
+      // Self-verifying ProMotion effectiveness gate: Apple's default Safari flag
+      // ("Prefer Page Rendering Updates near 60fps") clamps rAF at 60Hz regardless of
+      // smooth-scroll wake. If 2.5s of active wake still yields < 72 FPS, permanently
+      // suspend the wake hack for this session so it never causes p95=29ms driver stalls.
+      if(iosState?.wakeActive&&ios120GraceSec>=2.5&&liveFps>0&&liveFps<72){
+        controls.iosPromotion?.suspend?.('os-60hz-cap')
+      }else if(ios120GraceSec>=3.0){
+        if(p95Now>22){
           ios120BadSec+=dt
           ios120GoodSec=0
-          if(ios120BadSec>=4)controls.iosPromotion?.suspend?.('p95-exceeded')
+          if(ios120BadSec>=2.5)controls.iosPromotion?.suspend?.('p95-exceeded')
         }else{
           ios120BadSec=0
-          if(controls.iosPromotion?.isSuspended?.()&&controls.iosPromotion?.getSuspendReason?.()==='p95-exceeded'&&p95Now>0&&p95Now<=19){
+          if(controls.iosPromotion?.isSuspended?.()&&controls.iosPromotion?.getSuspendReason?.()==='p95-exceeded'&&p95Now>0&&p95Now<=17.5){
             ios120GoodSec+=dt
-            if(ios120GoodSec>=5){
+            if(ios120GoodSec>=6){
               ios120GoodSec=0
               controls.iosPromotion?.resume?.()
             }
@@ -2169,6 +2180,11 @@ async function init(){
     if(!autoFitProfile)return
     const next=selectClientProfile(clientEnv,{search:location.search,savedFallback,measuredHz})
     autoFitProfile={...autoFitProfile,targetHz:runtimeFallbackReason?60:next.targetHz}
+    // If native hardware rAF is ALREADY >= 90Hz (e.g. Safari 60fps cap disabled),
+    // never run the smooth-scroll wake DOM hack — native 120Hz rAF runs at 0ms overhead.
+    if(measuredHz>=90&&autoFitProfile.ios120==='adaptive'){
+      controls.iosPromotion?.suspend?.('native-120hz')
+    }
     game?.setAutoFit?.(autoFitProfile)
     if(game&&opts.fpsCap==='auto'&&!runtimeFallbackReason)game.setMaxTargetHz?.(autoFitProfile.targetHz)
   }).catch(()=>{})
@@ -2209,11 +2225,15 @@ async function init(){
       console.warn('Render worker unavailable, falling back to main thread',workerErr)
       recordRuntimeError(workerErr)
       const isIosDevice=clientEnv.os==='ios'||clientEnv.os==='ipados'
-      const workerTimedOut=workerErr?.code==='WORKER_TIMEOUT'||/timed out/i.test(String(workerErr?.message||''))
-      runtimeFallbackReason=workerTimedOut?'worker-boot-timeout':'worker-boot-failed'
-      const fallbackEngine=isIosDevice?'webgl2':autoFitProfile.engine
+      const workerMsg=String(workerErr?.message||'')
+      const isTransientImport=workerErr?.stage==='worker-imports'||/Importing a module script failed|Failed to fetch dynamically imported module|Load failed/i.test(workerMsg)
+      const workerTimedOut=workerErr?.code==='WORKER_TIMEOUT'||/timed out/i.test(workerMsg)
+      runtimeFallbackReason=isTransientImport?'worker-import-failed':(workerTimedOut?'worker-boot-timeout':'worker-boot-failed')
+      // Transient 5G/SW module-import errors must NOT kick iOS out of WebGPU or poison
+      // sessionStorage for 60 minutes — stay on Main-Thread WebGPU + 19.7MB KTX2 + 120Hz!
+      const fallbackEngine=(isIosDevice&&!isTransientImport)?'webgl2':autoFitProfile.engine
       autoFitProfile={...autoFitProfile,engine:fallbackEngine,useWorker:false,useGpuHud:false,ios120:false,allowAdaptiveIos120:false,fallbackReason:runtimeFallbackReason}
-      if(isIosDevice){
+      if(isIosDevice&&!isTransientImport){
         writeSavedFallback(globalThis.sessionStorage,{engine:'webgl2',reason:runtimeFallbackReason,rev,ua})
       }
       if(workerErr?.fallbackCanvas)view=workerErr.fallbackCanvas
@@ -2224,8 +2244,9 @@ async function init(){
     const airspace=await loadMainThreadAirspace()
     game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,onBeforeOptics:onMainBeforeOptics})
   }
-  // Only enable adaptive iOS 120Hz wake while running active WebGPU inside a dedicated Render Worker.
-  if(autoFitProfile.ios120==='adaptive'&&game.offscreenWorker&&game.isWebGPU){
+  // Only enable adaptive iOS 120Hz wake while running active WebGPU inside a dedicated
+  // Render Worker AND native rAF is not already >= 90Hz.
+  if(autoFitProfile.ios120==='adaptive'&&game.offscreenWorker&&game.isWebGPU&&measuredHz<90){
     controls.iosPromotion?.setActive?.({allowAdaptiveIos120:true})
   }
   if(game.offscreenWorker){
