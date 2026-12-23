@@ -265,6 +265,12 @@ if(typeof location==='object'&&String(location.search||'').includes('tsldebug=1'
     },
     getDistricts(){
       return game?.getDistrictDebug?.()??null
+    },
+    notifyExternalPause(){
+      if(session?.link)return false
+      freezeWatchdog.notifyResume()
+      profiler.resetGap()
+      return true
     }
   }
 }
@@ -1965,7 +1971,7 @@ function battle(dt,rawFrameMs=dt*1000){
         }
       }
     }
-    if(!game.offscreenWorker||rawFrameMs>=120){
+    if(!game.offscreenWorker){
       freezeWatchdog.recordFrame(rawFrameMs,{hidden:Boolean(document.hidden),paused:Boolean(cur.paused),isWebGPU:Boolean(game.isWebGPU),p95Ms:p95Now})
     }
   }

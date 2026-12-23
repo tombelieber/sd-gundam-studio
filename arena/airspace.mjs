@@ -1100,7 +1100,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get vram(){return vramBreakdown()},
     get computeActive(){return computeFx.active},
     get computeCapacity(){return computeFx.capacity},
-    get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||(districtsWarmed&&webgpuMirrorWarmed)))},
+    get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||linked))},
     get ios120Active(){return false},
     get autoFit(){return autoFitMeta}
   }
