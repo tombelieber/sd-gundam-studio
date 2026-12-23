@@ -294,18 +294,37 @@ export function forearms(world,assets){
   }
   async function prepare(renderer,camera,pilot){
     begin(pilot,camera,{})
-    for(const side of ['L','R'])for(const kind of parts)arms[side][kind].visible=!!arms[side][kind].geometry
-    scene.traverse(o=>{if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)})
-    await renderer.compileAsync(scene,camera)
-    if(renderer?.isWebGPURenderer)return
-    const rect=renderer.getScissor(new T.Vector4()),enabled=renderer.getScissorTest()
+    const savedVis=[]
+    const savedCull=[]
+    scene.traverse(o=>{
+      if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)
+      if(o===scene)return
+      if(o.isSkinnedMesh&&!o.geometry)return
+      if((o.isMesh||o.isPoints||o.isLine)&&(!o.geometry?.attributes?.position||o.geometry.attributes.position.count===0))return
+      if(!o.visible){
+        savedVis.push(o)
+        o.visible=true
+      }
+      if((o.isMesh||o.isPoints||o.isLine)&&o.frustumCulled){
+        savedCull.push(o)
+        o.frustumCulled=false
+      }
+    })
     try{
-      renderer.setScissor(0,0,0,0)
-      renderer.setScissorTest(true)
-      render(renderer,camera)
+      await renderer.compileAsync(scene,camera)
+      if(renderer?.isWebGPURenderer)return
+      const rect=renderer.getScissor(new T.Vector4()),enabled=renderer.getScissorTest()
+      try{
+        renderer.setScissor(0,0,0,0)
+        renderer.setScissorTest(true)
+        render(renderer,camera)
+      }finally{
+        renderer.setScissor(rect)
+        renderer.setScissorTest(enabled)
+      }
     }finally{
-      renderer.setScissor(rect)
-      renderer.setScissorTest(enabled)
+      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      for(let i=savedVis.length-1;i>=0;i--)savedVis[i].visible=false
     }
   }
   return {begin,place,render,prepare,shields}

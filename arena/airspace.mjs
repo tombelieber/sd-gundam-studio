@@ -93,6 +93,138 @@ export function createPassCompileRenderer(renderer,targetRt,{callDepth=1,mrt=nul
   })
 }
 
+/**
+ * Class-level WebGPU `compileAsync` prewarm helper: Three.js `_projectObject` skips
+ * `visible === false` subtrees and drops zero-count `InstancedMesh`, zero-`instanceCount`
+ * `InstancedBufferGeometry`, and empty-`drawRange` meshes during compilation.
+ * Walks `root` (skipping `userData.noReflection` subtrees when `skipNoReflection` is true),
+ * exposes every valid renderable object with count >= 1 for compilation, hides bumped
+ * visible-but-empty objects during async `await` (zero Hangar flash), and restores all
+ * mutated properties cleanly in LIFO order.
+ */
+export function prepareHiddenSceneForCompile(root,{skipNoReflection=false}={}){
+  const savedHiddenVis=[]
+  const savedNoRefl=[]
+  const savedCull=[]
+  const savedCount=[]
+  const savedInst=[]
+  const savedRange=[]
+  const bumpedVisible=[]
+
+  const markVisible=obj=>{
+    let cur=obj
+    while(cur&&cur!==root){
+      if(!cur.visible){
+        savedHiddenVis.push(cur)
+        cur.visible=true
+      }
+      cur=cur.parent
+    }
+  }
+  const canBumpInstancedGeo=geo=>{
+    const attrs=geo.attributes
+    if(!attrs)return false
+    for(const key in attrs){
+      const a=attrs[key]
+      if(a?.isInstancedBufferAttribute&&!(a.count>=1))return false
+    }
+    return true
+  }
+  const visit=(obj,ancestorHidden)=>{
+    if(!obj)return
+    if(skipNoReflection&&obj!==root&&obj.userData?.noReflection){
+      if(obj.visible){
+        savedNoRefl.push(obj)
+        obj.visible=false
+      }
+      return
+    }
+    const wasHidden=ancestorHidden||!obj.visible
+    if(obj.isMesh||obj.isPoints||obj.isLine){
+      const geo=obj.geometry
+      const mat=obj.material
+      const hasMat=Array.isArray(mat)?mat.length>0&&mat.every(Boolean):Boolean(mat)
+      const hasPos=Boolean(geo?.attributes?.position&&geo.attributes.position.count>0)
+      const skinOk=!obj.isSkinnedMesh||Boolean(obj.skeleton)
+      const instMeshOk=!obj.isInstancedMesh||Boolean(obj.instanceMatrix&&obj.instanceMatrix.count>=1)
+      if(hasMat&&hasPos&&skinOk&&instMeshOk){
+        const needInstCount=Boolean(geo.isInstancedBufferGeometry&&(geo.instanceCount===0||!Number.isFinite(geo.instanceCount)))
+        const needRange=Boolean(geo.drawRange&&geo.drawRange.count===0)
+        const instGeoOk=!needInstCount||canBumpInstancedGeo(geo)
+        let rangeAvail=0
+        let rangeMinVerts=3
+        if(needRange){
+          const total=geo.index?geo.index.count:geo.attributes.position.count
+          rangeAvail=total-(geo.drawRange.start||0)
+          rangeMinVerts=obj.isPoints?1:(obj.isLine?2:3)
+        }
+        const rangeOk=!needRange||rangeAvail>=rangeMinVerts
+        if(instGeoOk&&rangeOk){
+          let bumped=false
+          if(obj.isInstancedMesh&&obj.count===0){
+            savedCount.push([obj,0])
+            obj.count=1
+            bumped=true
+          }
+          if(needInstCount){
+            savedInst.push([geo,geo.instanceCount])
+            geo.instanceCount=1
+            bumped=true
+          }
+          if(needRange){
+            savedRange.push([geo,geo.drawRange.start||0,geo.drawRange.count])
+            geo.setDrawRange(geo.drawRange.start||0,Math.min(6,rangeAvail))
+            bumped=true
+          }
+          if(wasHidden)markVisible(obj)
+          else if(bumped)bumpedVisible.push(obj)
+          if(obj.frustumCulled){
+            savedCull.push(obj)
+            obj.frustumCulled=false
+          }
+        }
+      }
+    }
+    const children=obj.children
+    if(children&&children.length){
+      for(let i=0;i<children.length;i++)visit(children[i],wasHidden)
+    }
+  }
+
+  visit(root,false)
+
+  let visRestored=false
+  let fullRestored=false
+  const restoreVisibility=()=>{
+    if(visRestored)return
+    visRestored=true
+    for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+    for(let i=savedHiddenVis.length-1;i>=0;i--)savedHiddenVis[i].visible=false
+    for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
+    for(let i=bumpedVisible.length-1;i>=0;i--)bumpedVisible[i].visible=false
+  }
+  const restore=()=>{
+    restoreVisibility()
+    if(fullRestored)return
+    fullRestored=true
+    for(let i=savedRange.length-1;i>=0;i--){
+      const [geo,start,count]=savedRange[i]
+      geo.setDrawRange(start,count)
+    }
+    for(let i=savedInst.length-1;i>=0;i--){
+      const [geo,prev]=savedInst[i]
+      geo.instanceCount=prev
+    }
+    for(let i=savedCount.length-1;i>=0;i--){
+      const [obj,prev]=savedCount[i]
+      obj.count=prev
+    }
+    for(let i=bumpedVisible.length-1;i>=0;i--)bumpedVisible[i].visible=true
+  }
+  restore.restoreVisibility=restoreVisibility
+  return restore
+}
+
 // Precomputed radial outward directions (zero per-frame allocations) for multi-layer GPU kill bursts.
 const KILL_RADIAL_DIRS=Object.freeze([
   [1,0.22,0],[-1,0.22,0],[0,0.22,1],[0,0.22,-1],
@@ -774,9 +906,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   async function warmWebGpuCombatPassAsync(){
     if(webgpuCombatWarmed||!isWebGPU)return
     const prevTarget=renderer.getRenderTarget?.()??null
-    const savedCull=[]
     const extraWarmMeshes=[]
     const restoreWarmVfx=pushWarmVfx()
+    let restoreHidden=null
     try{
       // Upload models[0].lod[0..3] index buffers (s1/s2/s3) during Hangar warmup instead
       // of triggering writeBuffer + geometry setup on Clash Frame 1 when rivals spawn.
@@ -792,12 +924,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           extraWarmMeshes.push(m)
         }
       }
-      scene.traverse(obj=>{
-        if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
-          savedCull.push(obj)
-          obj.frustumCulled=false
-        }
-      })
+      restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:false})
       if(typeof renderer.compileAsync==='function'){
         // Single-pass async WGSL/Metal pipeline prewarm into live PostProcessing PassNode's
         // nested callDepth=1 RenderContext (ctxId match -> 0 mid-combat cache misses).
@@ -805,8 +932,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         const fb=optics.frameBuffer??null
         ensureTargetGpu(fb)
         const compilePromise=compilePass(scene,camera,null,fb,1)
-        for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
-        savedCull.length=0
+        restoreHidden.restoreVisibility()
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
         await compilePromise
@@ -834,7 +960,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       webgpuCombatWarmed=true
     }finally{
       for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].removeFromParent()
-      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      restoreHidden?.()
       restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
       upgradeSceneGeometries()
@@ -858,14 +984,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       return
     }
     const prevTarget=renderer.getRenderTarget?.()??null
-    const savedCull=[]
-    const savedNoRefl=[]
     const pausedShadows=[]
     const extraWarmMeshes=[]
     const restoreWarmVfx=pushWarmVfx()
+    let restoreHidden=null
     try{
-      // Include models[0].lod[0..3] + combat/WOL VFX in mirror target precompilation
-      // so crimson-tsl, cobalt-tsl, lod[1..3], and WOL beams never compile mid-fight.
+      // Include models[0].lod[0..3] + combat/WOL VFX + all reflective hidden/zero-count
+      // scene objects (e.g. Harbour scud) in mirror precompilation while skipping noReflection subtrees.
       if(seated?.mesh&&models[0]?.lod){
         for(const lvl of [0,1,2,3]){
           const g=models[0].lod[lvl]
@@ -878,19 +1003,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           extraWarmMeshes.push(m)
         }
       }
-      scene.traverse(obj=>{
-        if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
-          savedCull.push(obj)
-          obj.frustumCulled=false
-        }
-      })
+      restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:true})
       scene.traverse(obj=>{
         if(!obj.visible)return
-        if(obj.userData?.noReflection){
-          obj.visible=false
-          savedNoRefl.push(obj)
-          return
-        }
         if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
           pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
           obj.shadow.autoUpdate=false
@@ -904,10 +1019,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           pausedShadows[i].needsUpdate=pausedShadows[i+2]
         }
         pausedShadows.length=0
-        for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
-        savedNoRefl.length=0
-        for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
-        savedCull.length=0
+        restoreHidden.restoreVisibility()
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
         await p
@@ -935,8 +1047,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         pausedShadows[i].autoUpdate=pausedShadows[i+1]
         pausedShadows[i].needsUpdate=pausedShadows[i+2]
       }
-      for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
-      for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      restoreHidden?.()
       restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
     }
