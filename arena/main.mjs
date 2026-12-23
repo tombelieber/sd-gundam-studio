@@ -206,7 +206,7 @@ function buildTelemetryExtra(){
 }
 const telemetry=createTelemetryClient(profiler,{getExtra:buildTelemetryExtra})
 const analytics=createAnalyticsClient()
-let debugPassiveShield=null
+let debugPassiveShield=null,renderDrawSeq=0
 window.__arenaMetrics={
   report:()=>profiler.report(),
   reset:()=>{profiler.reset();game?.resetMetrics?.()},
@@ -275,6 +275,22 @@ if(typeof location==='object'&&String(location.search||'').includes('tsldebug=1'
     },
     getQuality(){
       return {q:game?.q??0,setting:opts.quality,weather:opts.weather}
+    },
+    setQuality(mode){
+      if(session?.link)return false
+      const next=['auto','2','1','0'].includes(String(mode))?String(mode):null
+      if(!next)return false
+      opts.quality=next
+      configure('quality')
+      return game?.q??0
+    },
+    getCameraYaw(){
+      if(session?.link||!game?.camera)return false
+      const e=game.camera.matrixWorld?.elements
+      const camYaw=e?Math.atan2(-e[8],e[10]):0
+      const camPitch=e?Math.atan2(-e[9],Math.max(1e-6,Math.hypot(-e[8],e[10]))):0
+      const me=pilot()
+      return {camYaw,camPitch,pilotYaw:me?.yaw??0,pilotPitch:me?.pitch??0,drawSeq:renderDrawSeq}
     },
     notifyExternalPause(){
       if(session?.link)return false
@@ -1096,6 +1112,7 @@ function replayStep(dt){
     mainHudFrameCtx={state:snap.state,me:snap.me,events:snap.events,dt:snap.simDt,diag:diagnostics}
   }
   const weather=game.draw(snap.state,snap.me,snap.events,snap.input,snap.simDt,false,effectiveOpts,null,0,dt*1000,camOverride)
+  if(!game.offscreenWorker)renderDrawSeq++
   mainHudFrameCtx=null
   sound.update(snap.state,snap.events,snap.me,snap.simDt,game.clock,game.camera,weather,game.cockpit&&!camOverride?.freeCam)
   if(gpuHudActive&&game.offscreenWorker){
@@ -1969,6 +1986,7 @@ function battle(dt,rawFrameMs=dt*1000){
     mainHudFrameCtx={state,me,events,dt,diag:diagnostics}
   }
   const weather=game.draw(state,me,events,camInput,dt,false,opts,view,debugPassiveShield??controls.passiveShield,rawFrameMs)
+  if(!game.offscreenWorker)renderDrawSeq++
   mainHudFrameCtx=null
   if(game.offscreenWorker)profiler.markPhase(3)
   if(!cur.paused){
@@ -2164,6 +2182,7 @@ function frame(now){
         game.optics?.setGlassRegions?.([])
       }
       const weather=game.draw(preview,preview.players[0],[],null,dt,true,opts)
+      if(!game.offscreenWorker)renderDrawSeq++
       sound.update(null,[],null,dt,game.clock,game.camera,weather)
     }
     if(!contextLost)perfBudget?.pumpFrame(performance.now())
@@ -2415,6 +2434,7 @@ async function init(){
         }
       }
       if(wf.menu||!(wf.intervalMs>0))return
+      renderDrawSeq++
       if(!active()||session.mode==='replay'||session.paused||document.hidden||session.entering)return
       profiler.recordWorkerFrame({
         intervalMs:wf.intervalMs,

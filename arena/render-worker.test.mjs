@@ -804,4 +804,6 @@ test('render-worker-entry: disables frozen-mouse Desktop canSubFrame, enables So
   assert.match(mainSrc, /if\(contextLost\|\|session\|\|game\?\.offscreenWorker\|\|!game\|\|!instruments\)return/)
   assert.match(mainSrc, /setWeather\(mode\)/)
   assert.match(mainSrc, /getQuality\(\)/)
+  assert.match(mainSrc, /setQuality\(mode\)/)
+  assert.match(mainSrc, /getCameraYaw\(\)/)
 })
