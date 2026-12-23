@@ -414,11 +414,16 @@ async function tapKey(page, code, key, vk, holdMs = 50) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
 }
 
-async function capturePngBuffer(page, shotsDir, name) {
-  const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
-  // Mark CDP GPU-readback pause so back-to-back matrix screenshots never masquerade
-  // as real WebGPU stalls in freezeWatchdog (offline ?tsldebug=1 only; perf:gate takes 0 shots).
+async function notifyPause(page) {
   await page.evalJson(`window.__arenaDebug?.notifyExternalPause?.()`).catch(() => {})
+}
+
+async function capturePngBuffer(page, shotsDir, name, { markPause = false } = {}) {
+  if (markPause) await notifyPause(page)
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
+  // Only mark CDP GPU-readback pause on Phase 2 Desktop screenshot sweeps (NEVER on Phase 1
+  // iPhone rotation immunity!). Offline ?tsldebug=1 only; perf:gate takes 0 screenshots.
+  if (markPause) await notifyPause(page)
   const buf = Buffer.from(data, 'base64')
   let fp = null
   if (shotsDir && name) {
@@ -429,9 +434,9 @@ async function capturePngBuffer(page, shotsDir, name) {
   return { buf, path: fp }
 }
 
-async function saveShot(page, shotsDir, name) {
+async function saveShot(page, shotsDir, name, opts) {
   if (!shotsDir) return null
-  const { path: fp } = await capturePngBuffer(page, shotsDir, name)
+  const { path: fp } = await capturePngBuffer(page, shotsDir, name, opts)
   return fp
 }
 
@@ -884,12 +889,17 @@ async function main() {
       await page.evalJson(`document.getElementById('explore').click()`)
       await waitCond(page, `((window.__arenaMetrics?.report?.()?.frames || 0) >= 5)`, 10000)
       await sleep(300)
+      const resizeDesktop = async (w, h) => {
+        await notifyPause(page)
+        await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+        await notifyPause(page)
+      }
       const desktopViewports = [
         { name: 'desktop-1440x900', w: 1440, h: 900 },
         { name: 'desktop-2560x1440', w: 2560, h: 1440 },
       ]
       for (const vp of desktopViewports) {
-        await page.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: 1, mobile: false })
+        await resizeDesktop(vp.w, vp.h)
         await sleep(320)
         const prep = await page.evalJson(PREPARE_DYNAMIC_HUD_EXPR)
         if (prep?.posed) {
@@ -904,7 +914,7 @@ async function main() {
           rchatLog: raw.rchatLog,
           chatLines: raw.chatLines,
         })
-        const shot = await saveShot(page, args.shotsDir, `${vp.name}-dynamic-hud.png`)
+        const shot = await saveShot(page, args.shotsDir, `${vp.name}-dynamic-hud.png`, { markPause: true })
         summary.viewports.push({
           name: vp.name,
           viewport: raw.viewport,
@@ -932,7 +942,7 @@ async function main() {
       }
 
       // Return to Hangar and enter 5v5 Kowloon Clash (#rules -> #type2 -> #drill)
-      await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+      await resizeDesktop(1440, 900)
       await sleep(250)
       await tapKey(page, 'Escape', 'Escape', 27)
       await sleep(350)
@@ -958,25 +968,25 @@ async function main() {
       await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ passiveShield: 3 }) ?? null`)
       await sleep(250)
       await tapKey(page, 'Digit1', '1', 49); await sleep(450) // w8 Core Cannon (Heavy bank)
-      const shotW8 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w8-core-gshield.png')
+      const shotW8 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w8-core-gshield.png', { markPause: true })
       await tapKey(page, 'Digit2', '2', 50); await sleep(550) // w5 Linked Rifle
-      const shot3p = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-linked-3p.png')
+      const shot3p = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-linked-3p.png', { markPause: true })
       await tapKey(page, 'Digit3', '3', 51); await sleep(450) // w6 DRAGOONs
-      const shotW6 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w6-dragoon-gshield.png')
+      const shotW6 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w6-dragoon-gshield.png', { markPause: true })
       await tapKey(page, 'Digit3', '3', 51); await sleep(350) // Toggle DRAGOON Mode 1 SWARM 4+4
       await tapKey(page, 'KeyV', 'v', 86); await sleep(450)   // 1P view
-      const shot1p = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-dragoon-1p.png')
+      const shot1p = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-dragoon-1p.png', { markPause: true })
       await tapKey(page, 'KeyV', 'v', 86); await sleep(350)   // Back to 3P
       await tapKey(page, 'KeyR', 'r', 82); await sleep(1200)  // Staged WoL transition (Mobility bank: w1/w2/w7)
       await tapKey(page, 'Digit1', '1', 49); await sleep(350) // w1 Dual Blades
       await tapKey(page, 'Digit2', '2', 50); await sleep(350) // w2 Twin Rifles
       await tapKey(page, 'Digit3', '3', 51); await sleep(450) // w7 Waist Railguns
-      const shotW7 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w7-waist-gshield.png')
+      const shotW7 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w7-waist-gshield.png', { markPause: true })
 
       // Large-screen 2560x1440 5v5 capture
-      await page.send('Emulation.setDeviceMetricsOverride', { width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false })
+      await resizeDesktop(2560, 1440)
       await sleep(550)
-      const shot2k = await saveShot(page, args.shotsDir, 'desktop-2560x1440-5v5-3p.png')
+      const shot2k = await saveShot(page, args.shotsDir, 'desktop-2560x1440-5v5-3p.png', { markPause: true })
 
       const clashRep = await page.evalJson(`({
         gpuRenderer: ${JSON.stringify(gpuRenderer)},
