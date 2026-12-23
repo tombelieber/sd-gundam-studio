@@ -165,28 +165,49 @@ test('REAL Freedom.glb asset: Linked Rifle Set.R stays 0.000m welded to Set.L ac
     }
   }
 
-  // Confirm ALL 6 weapons in 3P keep BOTH Halo.L (+X) and Halo.R (-X) strictly on OUTER/UPPER side (never inward or under!)
+  // Confirm ALL 6 weapons in 3P keep BOTH Halo.L (+X) and Halo.R (-X) strictly on OUTER SIDE
+  // across level flight (0 deg) AND steep pitch (-75 deg ocean dive & +75 deg climb) — never
+  // rear-facing toward the camera or twisted edge-on/underneath, while keeping w5 welded 0.000m!
   loco.reset()
   p.yaw = 0; p.dashing = false
-  for (const wid of [8, 5, 6, 1, 2, 7]) {
+  const pitchChecks = [
+    { label: 'level (0 deg)', pitch: 0 },
+    { label: 'steep dive (-75 deg)', pitch: -1.309 },
+    { label: 'steep climb (+75 deg)', pitch: 1.309 },
+  ]
+  for (const wid of [8, 6, 7, 5, 2, 1]) {
+    const isFreeArm = wid === 8 || wid === 6 || wid === 7
     p.weapon = wid
     p.mobilityMode = [1, 2, 7].includes(wid)
-    p.passiveShield = 3; p.pitch = 0; p.vx = p.vy = p.vz = 0
-    for (let i = 0; i < 90; i++) { clock += 1 / 60; step(1 / 60, clock) }
-    const bodyInv = body.matrixWorld.clone().invert()
-    for (const side of ['L', 'R']) {
-      const sign = side === 'L' ? 1 : -1
-      const haloM = new T.Matrix4().multiplyMatrices(bodyInv, rig.byName['Halo.' + side].matrixWorld)
-      const norm = new T.Vector3(0, 0, 1).transformDirection(haloM).normalize()
-      assert.ok(sign * norm.x > 0.25 && norm.y >= -0.18,
-        `Real Freedom.glb w${wid} 3P Halo.${side} must face outer/upper side (never under), got (${norm.x.toFixed(2)}, ${norm.y.toFixed(2)}, ${norm.z.toFixed(2)})`)
+    p.passiveShield = 3; p.vx = p.vy = p.vz = 0
+    for (const pc of pitchChecks) {
+      p.pitch = pc.pitch
+      for (let i = 0; i < 65; i++) { clock += 1 / 60; step(1 / 60, clock) }
+      const bodyInv = body.matrixWorld.clone().invert()
+      const rootInv = rig.root.matrixWorld.clone().invert()
+      for (const side of ['L', 'R']) {
+        const sign = side === 'L' ? 1 : -1
+        const haloW = rig.byName['Halo.' + side].matrixWorld
+        const haloBody = new T.Matrix4().multiplyMatrices(bodyInv, haloW)
+        const haloRoot = new T.Matrix4().multiplyMatrices(rootInv, haloW)
+        const normB = new T.Vector3(0, 0, 1).transformDirection(haloBody).normalize()
+        const normR = new T.Vector3(0, 0, 1).transformDirection(haloRoot).normalize()
+        const minOutB = isFreeArm ? 0.88 : 0.75
+        const minY = isFreeArm ? 0.12 : -0.15
+        const minOutR = isFreeArm ? 0.92 : 0.80
+        const maxRearR = isFreeArm ? 0.05 : 0.52
+        assert.ok(sign * normB.x >= minOutB && normB.y >= minY,
+          `Real Freedom.glb w${wid} ${pc.label} 3P Halo.${side} body normal must face outer side (>=${minOutB}, y>=${minY}), got (${normB.x.toFixed(3)}, ${normB.y.toFixed(3)}, ${normB.z.toFixed(3)})`)
+        assert.ok(sign * normR.x >= minOutR && -normR.z <= maxRearR,
+          `Real Freedom.glb w${wid} ${pc.label} 3P Halo.${side} chassis normal must face outer side (>=${minOutR}, -z<=${maxRearR}), got (${normR.x.toFixed(3)}, ${normR.y.toFixed(3)}, ${normR.z.toFixed(3)})`)
+      }
+      if (wid === 5) assertWelded(`w5 during full 6-weapon sweep (${pc.label})`)
     }
-    if (wid === 5) assertWelded('w5 after full 6-weapon sweep')
   }
   rig.dispose()
 })
 
-test('promoteSurveyWebGPUSlab packs 10-float interleaved attributes off-thread and bypasses render-thread upgradeGeometryForWebGPU', () => {
+test('promoteSurveyWebGPUSlab packs compact 24B/v hardware 4-byte attributes off-thread and bypasses render-thread upgradeGeometryForWebGPU', () => {
   const h = { vertices: 2, count: 3, min: [0, 0, 0], max: [10, 10, 10], scale: 1 }
   const pos = new Uint16Array([
     0, 32768, 65535, 16384, 49152, 7,
@@ -198,61 +219,90 @@ test('promoteSurveyWebGPUSlab packs 10-float interleaved attributes off-thread a
   ])
   const idx = new Uint16Array([0, 1, 0])
   const wg = promoteSurveyWebGPUSlab(h, pos, face, idx)
-  assert.equal(wg.f32Array.length, 20)
-  assert.ok(Math.abs(wg.f32Array[0] - 0) < 1e-6)
-  assert.ok(Math.abs(wg.f32Array[2] - 1) < 1e-6)
-  assert.equal(wg.f32Array[5], 7)
-  assert.ok(Math.abs(wg.f32Array[7] - 1) < 1e-6)
-  assert.equal(wg.f32Array[8], -1, '-128 Int8 normal must clamp cleanly to -1')
-  assert.equal(wg.f32Array[9], 3)
+  assert.equal(wg.bytesPerVertex, 24, 'compact WebGPU survey vertex format must stay 24B/v (-40% vs 40B/v Float32)')
+  assert.ok(wg.posUvArray instanceof Uint16Array, 'position + uv must stay compact Uint16Array (unorm16x4 + unorm16x2)')
+  assert.equal(wg.posUvArray.length, 12)
+  assert.equal(wg.posUvArray[0], 0)
+  assert.equal(wg.posUvArray[2], 65535)
+  assert.equal(wg.posUvArray[4], 16384)
+  assert.equal(wg.posUvArray[5], 49152)
+  assert.ok(wg.normArray instanceof Int8Array, 'normal must stay compact Int8Array (snorm8x4)')
+  assert.equal(wg.normArray.length, 8)
+  assert.equal(wg.normArray[1], 127)
+  assert.equal(wg.normArray[2], -128)
+  assert.ok(wg.metaArray instanceof Float32Array)
+  assert.equal(wg.metaArray[0], 7)
+  assert.equal(wg.metaArray[1], 3)
 
-  const inter = new T.InterleavedBuffer(wg.f32Array, 10)
+  const posUvInter = new T.InterleavedBuffer(wg.posUvArray, 6)
+  const normInter = new T.InterleavedBuffer(wg.normArray, 4)
+  const metaInter = new T.InterleavedBuffer(wg.metaArray, 2)
   const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.InterleavedBufferAttribute(inter, 3, 0, false))
-  g.setAttribute('uv', new T.InterleavedBufferAttribute(inter, 2, 3, false))
-  g.setAttribute('exposureSeed', new T.InterleavedBufferAttribute(inter, 1, 5, false))
-  g.setAttribute('normal', new T.InterleavedBufferAttribute(inter, 3, 6, false))
-  g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(inter, 1, 9, false))
+  g.setAttribute('position', new T.InterleavedBufferAttribute(posUvInter, 4, 0, true))
+  g.setAttribute('uv', new T.InterleavedBufferAttribute(posUvInter, 2, 4, true))
+  g.setAttribute('normal', new T.InterleavedBufferAttribute(normInter, 4, 0, true))
+  g.setAttribute('exposureSeed', new T.InterleavedBufferAttribute(metaInter, 1, 0, false))
+  g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(metaInter, 1, 1, false))
   g.setIndex(new T.BufferAttribute(wg.indexArray, 1))
   g.userData._wgUpgraded = true
-  g.userData._wgUpgradedSig = 'position,uv,exposureSeed,normal,surfaceClass:1'
+  g.userData._wgUpgradedSig = 'position,uv,normal,exposureSeed,surfaceClass:3'
   const prevPosAttr = g.getAttribute('position')
   upgradeGeometryForWebGPU(g)
-  assert.equal(g.getAttribute('position'), prevPosAttr, 'pre-promoted WebGPU survey geometry must be a 0ms no-op on render thread')
+  assert.equal(g.getAttribute('position'), prevPosAttr, 'pre-packed compact WebGPU survey geometry must be a 0ms no-op on render thread')
 })
 
-test('WebGPU mobile streams 1 downscaled 2048 zero-mip detail district for sharp nearby buildings while legacy WebGL2 mobile skips 4K detail', async () => {
+test('WebGPU mobile streams up to 2 crisp 2048 zero-mip detail districts and upgrades Sheung Wan UBS (District 16) with 8u hysteresis', async () => {
   const tick = () => new Promise(r => setImmediate(r))
-  const makePacket = () => ({
-    geometry: (() => {
-      const g = new T.BufferGeometry()
-      g.setAttribute('position', new T.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3))
-      g.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1]), 2))
-      g.setAttribute('exposureSeed', new T.BufferAttribute(new Float32Array(3), 1))
-      g.setAttribute('normal', new T.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3))
-      g.setAttribute('surfaceClass', new T.BufferAttribute(new Float32Array(3), 1))
-      g.setIndex([0, 1, 2])
-      return g
-    })(),
-    map: new T.Texture(),
-    scale: 1,
-    min: [0, 0, 0]
-  })
-  const manifest = { survey: [{ id: 1, base: '1/base', detail: '1/detail' }, { id: 2, base: '2/base', detail: '2/detail' }] }
+  const makePacket = (res = 2048) => {
+    const tex = new T.Texture()
+    tex.image = { width: res, height: res }
+    return {
+      geometry: (() => {
+        const g = new T.BufferGeometry()
+        g.setAttribute('position', new T.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3))
+        g.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1]), 2))
+        g.setAttribute('exposureSeed', new T.BufferAttribute(new Float32Array(3), 1))
+        g.setAttribute('normal', new T.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3))
+        g.setAttribute('surfaceClass', new T.BufferAttribute(new Float32Array(3), 1))
+        g.setIndex([0, 1, 2])
+        return g
+      })(),
+      map: tex,
+      scale: 1,
+      min: [0, 0, 0]
+    }
+  }
+  const manifest = {
+    survey: [
+      { id: 2, base: '2/base', detail: '2/detail' },
+      { id: 16, base: '16/base', detail: '16/detail' }
+    ]
+  }
   const scene = new T.Scene()
   const calls = []
   const group = surveyDistricts(scene, manifest, null, null, async (url, id, tier, _sig, opts) => {
     calls.push({ id, tier, opts: opts || null })
-    return makePacket()
+    return makePacket(tier === 'detail' ? 2048 : 512)
   }, null, { coarseMobile: true, isWebGPU: true })
   group.setQuality(1)
   await group.ready
-  const cam = { position: { x: 155, y: 8, z: -62 } }
-  for (let k = 0; k < 5; k++) { group.update(k, 0.016, cam, {}); await tick() }
+  // Position right in front of Sheung Wan UBS (District 16, adjacent to Central District 2)
+  const cam = { position: { x: -302, y: 18, z: 14 } }
+  for (let k = 0; k < 10; k++) { group.update(k * 0.25, 0.25, cam, {}); await tick() }
 
   const detailCalls = calls.filter(c => c.tier === 'detail')
-  assert.equal(detailCalls.length, 1, 'WebGPU mobile q=1 must upgrade the 1 nearest district to crisp detail')
-  assert.deepEqual(detailCalls[0].opts, { maxResolution: 2048, noMipmaps: true })
+  assert.ok(detailCalls.length >= 1 && detailCalls.length <= 2, `WebGPU mobile q=1 must allow detailBudget=2 (got ${detailCalls.length})`)
+  assert.ok(detailCalls.some(c => c.id === 16), 'District 16 (Sheung Wan UBS) must upgrade to crisp detail without Central deadlock')
+  for (const dc of detailCalls) {
+    assert.deepEqual(dc.opts, { maxResolution: 2048, noMipmaps: true })
+  }
+  if (typeof group.inspect === 'function') {
+    const state = group.inspect()
+    assert.equal(state.detailBudget, 2)
+    const d16 = state.districts.find(d => d.id === 16)
+    assert.ok(d16 && d16.tier === 'detail' && d16.detailReady && d16.detailResolution === 2048,
+      `inspect() must confirm District 16 detail 2048 loaded, got ${JSON.stringify(d16)}`)
+  }
   group.dispose()
 })
 
@@ -271,12 +321,17 @@ test('iPhone 120Hz anti-lockout, portrait/short-landscape HUD zero-collision rul
   assert.match(mainSrc, /if\(liveFps>=78\)nativeHighHzConfirmed=true/)
 
   // 2. Portrait HUD & touch controls zero-collision invariants
+  const panelCss = fs.readFileSync(new URL('./panel.css', import.meta.url), 'utf8')
   assert.match(hudSrc, /const stacked=touch&&vertical&&w<620&&!track\.active/, 'All <620px portrait phones must stack HP/Ammo in upper-left lane clear of F/ULT buttons')
   assert.match(hudSrc, /const inviteClearance=stacked&&\(opts\.online\|\|inviteDomShown\)&&!scoped\?40:0/, 'Portrait Online stacked HP card must clear #hudInvite')
+  assert.match(hudSrc, /__arenaHudRects/, 'hud.mjs must publish live 2D HUD bounding rects for flightWarning/bearing/stackedHpAmmo overlap verification')
+  assert.match(hudSrc, /resolveBearingLabelY/, 'hud.mjs must resolve bearing label Y clear of active flightWarning & HUD boxes')
+  assert.match(panelCss, /@media\s*\(\s*orientation\s*:\s*portrait\s*\)\s*and\s*\(\s*width\s*<\s*620px\s*\)/, 'Portrait #notice must clear stacked HP/Ammo and miniRoster cards')
   assert.match(inviteSrc, /root\.dataset\.placement = 'portrait'/, '#hudInvite must use dedicated portrait left-lane placement')
   assert.match(touchCss, /@media \(max-width: 620px\) and \(orientation: portrait\) \{[\s\S]*?bottom: calc\(var\(--bottom\) \+ 270px\)/, 'Portrait .pilot-defense must sit >=270px above bottom so ULT never overlaps stow')
   assert.match(wheelCss, /@media \(max-height: 385px\) and \(orientation: landscape\)/, 'Short Safari-bar landscape must place Emote side-by-side below .pilot-tools')
   assert.match(chatCss, /@media \(max-height: 385px\) and \(orientation: landscape\)/, 'Short Safari-bar landscape must place Chat side-by-side below .pilot-tools')
+  assert.match(chatCss, /nth-last-child\(n\s*\+\s*4\)/, 'Closed .rchat-log must hide lines beyond exact integer 3-line height to prevent half-clipped top line')
 
   // 3. Desktop sniper prompt must sit strictly below reticle arc tips at 1440x900 & 2560x1440
   let drawnY = 0

@@ -5,18 +5,28 @@
  * Self-verifies without human back-and-forth:
  * 1. Hardware Apple Metal WebGPU active (fails closed on SwiftShader / software renderer).
  * 2. Zero console errors & zero THREE.TSL NodeErrors across Main Thread + Render Worker.
- * 3. Pairwise DOM/HUD interactive bounding-box 0px-overlap & 0px-overflow audit in ONLINE PvP UI state
- *    across Desktop (1440x900, 2560x1440), iPhone Portrait (402x874, 402x682), and iPhone Landscape
- *    (874x402, 874x348, 874x292 Safari toolbar).
- * 4. iPhone Portrait -> Landscape -> Short-Safari-Landscape live rotation stress test:
- *    asserts freezeWatchdog NEVER false-triggers `freeze-tier1-mitigate` or clamps targetHz to 60.
- * 5. Live 5v5 Kowloon Clash combat + all 6 weapons + G outer-side shield + E front guard + R WoL + Q Full Burst + w5 Scope.
+ * 3. Dynamic Player-State HUD Audit across ALL 7 viewports:
+ *    - Desktop (1440x900, 2560x1440)
+ *    - iPhone 3x Portrait (402x874, 402x682)
+ *    - iPhone 3x Landscape (874x402, 874x348, 874x292 Safari tab bar)
+ *    Triggers live visible `#notice` toast + 3-line closed `.rchat-log` + simultaneous
+ *    `DESCEND` `flightWarning` & `ICC` `bearing`, asserting:
+ *    - 0px AABB overlap across all HUD elements (incl. `#notice` vs stacked Portrait cards, `flightWarning` vs `bearing`)
+ *    - 0 half-clipped top/bottom chat lines in `.rchat-log`
+ *    - `.rchat-log` strictly clear of center Gundam/reticle box (`x = 50%`)
+ *    - 0px horizontal overflow & free-look touch zone hits `#space` directly
+ * 4. District 16 (Sheung Wan UBS) crisp `2048` detail loaded when positioned in front of UBS.
+ * 5. `-80 deg` steep ocean dive screenshot + automated PNG pixel/line check free of center vertical cyan streak.
+ * 6. iPhone Portrait -> Landscape -> Short-Safari-Landscape live rotation immunity (`targetHz >= 120`).
+ * 7. Live 5v5 Kowloon Clash + all 6 weapons (`w8`, `w5`, `w6`, `w1`, `w2`, `w7`) with `G` passive side shield + `R` WoL + `Q` Full Burst + `w5` weld.
  */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import zlib from 'node:zlib'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -34,18 +44,252 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
   '.ktx2': 'image/ktx2',
 }
+
 const IGNORED_NET_ERR_RE = /\/(?:auth|battle|api|telemetry)\b|Failed to load resource: the server responded with a status of 404/i
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
+// Pure-Node zero-dependency 8-bit non-interlaced PNG decoder (RGB/RGBA).
+export function decodePngRgba(buffer) {
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer)
+  if (buf.length < 33 || buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(4) !== 0x0d0a1a0a) {
+    throw new Error('Invalid PNG signature')
+  }
+  let offset = 8
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  const idatParts = []
+  while (offset + 8 <= buf.length) {
+    const len = buf.readUInt32BE(offset)
+    const type = buf.toString('ascii', offset + 4, offset + 8)
+    const dataStart = offset + 8
+    const dataEnd = dataStart + len
+    if (dataEnd + 4 > buf.length) break
+    if (type === 'IHDR') {
+      width = buf.readUInt32BE(dataStart)
+      height = buf.readUInt32BE(dataStart + 4)
+      bitDepth = buf[dataStart + 8]
+      colorType = buf[dataStart + 9]
+      const interlace = buf[dataStart + 12]
+      if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6) || interlace !== 0) {
+        throw new Error(`Unsupported PNG format: depth=${bitDepth}, colorType=${colorType}, interlace=${interlace}`)
+      }
+    } else if (type === 'IDAT') {
+      idatParts.push(buf.subarray(dataStart, dataEnd))
+    } else if (type === 'IEND') {
+      break
+    }
+    offset = dataEnd + 4
+  }
+  if (!width || !height || !idatParts.length) {
+    throw new Error('Incomplete PNG chunks')
+  }
+  const bpp = colorType === 6 ? 4 : 3
+  const stride = width * bpp
+  const inflated = zlib.inflateSync(Buffer.concat(idatParts))
+  if (inflated.length < height * (stride + 1)) {
+    throw new Error('Truncated PNG image data')
+  }
+  const recon = new Uint8Array(height * stride)
+  for (let y = 0; y < height; y++) {
+    const filter = inflated[y * (stride + 1)]
+    const rowIn = y * (stride + 1) + 1
+    const rowOut = y * stride
+    const prevOut = (y - 1) * stride
+    for (let i = 0; i < stride; i++) {
+      const raw = inflated[rowIn + i]
+      const a = i >= bpp ? recon[rowOut + i - bpp] : 0
+      const b = y > 0 ? recon[prevOut + i] : 0
+      const c = (i >= bpp && y > 0) ? recon[prevOut + i - bpp] : 0
+      let val = raw
+      if (filter === 1) val = (raw + a) & 0xff
+      else if (filter === 2) val = (raw + b) & 0xff
+      else if (filter === 3) val = (raw + ((a + b) >> 1)) & 0xff
+      else if (filter === 4) {
+        const p = a + b - c
+        const pa = Math.abs(p - a)
+        const pb = Math.abs(p - b)
+        const pc = Math.abs(p - c)
+        const pr = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c)
+        val = (raw + pr) & 0xff
+      }
+      recon[rowOut + i] = val
+    }
+  }
+  if (bpp === 4) return { width, height, pixels: recon }
+  const rgba = new Uint8Array(width * height * 4)
+  for (let p = 0, s = 0, d = 0; p < width * height; p++, s += 3, d += 4) {
+    rgba[d] = recon[s]
+    rgba[d + 1] = recon[s + 1]
+    rgba[d + 2] = recon[s + 2]
+    rgba[d + 3] = 255
+  }
+  return { width, height, pixels: rgba }
+}
+
+/**
+ * Automated pixel/line detector for the `-80 deg` steep ocean-dive vertical cyan
+ * condensation-trail streak across upper-center (`x in [42%..58%]`, `y in [6%..44%]`).
+ * Uses horizontal contrast against `x ± 2.5%W` neighbors so uniform blue sea/sky never
+ * triggers false positives, while a thin bright cyan vertical line spanning >= 16% of
+ * viewport height fails closed immediately.
+ */
+export function detectCenterVerticalCyanStreak(pngBuffer) {
+  const { width, height, pixels } = decodePngRgba(pngBuffer)
+  const x0 = Math.max(0, Math.floor(width * 0.42))
+  const x1 = Math.min(width - 1, Math.ceil(width * 0.58))
+  const y0 = Math.max(0, Math.floor(height * 0.06))
+  const y1 = Math.min(height - 1, Math.ceil(height * 0.44))
+  const span = Math.max(10, Math.round(width * 0.025))
+  const minRunPx = Math.max(48, Math.round(height * 0.16))
+
+  const lumaAt = (x, y) => {
+    const o = (y * width + x) * 4
+    return 0.2126 * pixels[o] + 0.7152 * pixels[o + 1] + 0.0722 * pixels[o + 2]
+  }
+  const isStreakPixel = (x, y) => {
+    if (x - span < 0 || x + span >= width) return false
+    const o = (y * width + x) * 4
+    const r = pixels[o], g = pixels[o + 1], b = pixels[o + 2]
+    const cyanTinted = b >= 175 && g >= 155 && (b - r) >= 24 && (g - r) >= 12
+    const brightIceCore = r >= 180 && g >= 225 && b >= 240 && (b - r) >= 14
+    if (!cyanTinted && !brightIceCore) return false
+    const lCenter = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    const lLeft = lumaAt(x - span, y)
+    const lRight = lumaAt(x + span, y)
+    const bLeft = pixels[(y * width + (x - span)) * 4 + 2]
+    const bRight = pixels[(y * width + (x + span)) * 4 + 2]
+    return (lCenter - Math.max(lLeft, lRight) >= 28) || (b - Math.max(bLeft, bRight) >= 32)
+  }
+
+  let best = { runPx: 0, x: -1, yStart: -1, yEnd: -1 }
+  for (let x = x0; x <= x1; x++) {
+    let runStart = -1
+    let runLast = -1
+    let gap = 0
+    for (let y = y0; y <= y1; y++) {
+      const hit = isStreakPixel(x, y) || isStreakPixel(x - 1, y) || isStreakPixel(x + 1, y)
+      if (hit) {
+        if (runStart < 0) runStart = y
+        runLast = y
+        gap = 0
+        const len = runLast - runStart + 1
+        if (len > best.runPx) {
+          best = { runPx: len, x, yStart: runStart, yEnd: runLast }
+        }
+      } else if (runStart >= 0) {
+        gap++
+        if (gap > 2) {
+          runStart = -1
+          runLast = -1
+          gap = 0
+        }
+      }
+    }
+  }
+  const runPct = height > 0 ? +((best.runPx / height) * 100).toFixed(1) : 0
+  return {
+    detected: best.runPx >= minRunPx,
+    width,
+    height,
+    minRunPx,
+    bestRunPx: best.runPx,
+    bestRunPct: runPct,
+    x: best.x,
+    yStart: best.yStart,
+    yEnd: best.yEnd,
+  }
+}
+
+/**
+ * Pure pairwise AABB overlap & overflow checker reused both in live CDP audits
+ * and offline unit tests.
+ */
+export function auditDynamicHudBoxes({ width, height, boxes = [], rchatLog = null, chatLines = [] }) {
+  const overflows = []
+  for (const b of boxes) {
+    if (b.left < -1 || b.top < -1 || b.right > width + 1 || b.bottom > height + 1) {
+      overflows.push({ id: b.id, box: b, viewport: [width, height] })
+    }
+  }
+  const overlaps = []
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j]
+      const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+      const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      if (ix > 0.5 && iy > 0.5) {
+        overlaps.push({ a: a.id, b: b.id, overlapPx: [+ix.toFixed(1), +iy.toFixed(1)], boxA: a, boxB: b })
+      }
+    }
+  }
+  const clippedChatLines = []
+  let visibleChatLines = 0
+  if (rchatLog) {
+    for (let i = 0; i < chatLines.length; i++) {
+      const r = chatLines[i]
+      if (!r || r.h <= 1) continue
+      const intersectsLog = r.bottom > rchatLog.top + 0.75 && r.top < rchatLog.bottom - 0.75
+      if (!intersectsLog) continue
+      const topClipped = r.top < rchatLog.top - 0.75
+      const bottomClipped = r.bottom > rchatLog.bottom + 0.75
+      if (topClipped || bottomClipped) {
+        clippedChatLines.push({ index: i, topClipped, bottomClipped, line: r, container: rchatLog })
+      } else {
+        visibleChatLines++
+      }
+    }
+  }
+  const centerX = width * 0.5
+  const centerHalfW = Math.min(32, width * 0.08)
+  const centerBox = {
+    left: +(centerX - centerHalfW).toFixed(1),
+    right: +(centerX + centerHalfW).toFixed(1),
+    top: +(height * 0.34).toFixed(1),
+    bottom: +(height * 0.72).toFixed(1),
+  }
+  const chatClearsCenter = !rchatLog || (
+    rchatLog.right <= centerX - 16 &&
+    !(rchatLog.right > centerBox.left && rchatLog.left < centerBox.right &&
+      rchatLog.bottom > centerBox.top && rchatLog.top < centerBox.bottom)
+  )
+  return {
+    overflows,
+    overlaps,
+    clippedChatLines,
+    visibleChatLines,
+    chatClearsCenter,
+    centerBox,
+  }
+}
+
 function parseArgs(argv) {
-  const out = { site: '', url: '', shotsDir: '' }
+  const out = { site: '', url: '', shotsDir: '', chrome: '' }
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--site' && argv[i + 1]) out.site = argv[++i]
     else if (argv[i] === '--url' && argv[i + 1]) out.url = argv[++i]
     else if (argv[i] === '--shots-dir' && argv[i + 1]) out.shotsDir = argv[++i]
+    else if (argv[i] === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
   }
   return out
+}
+
+function findChromeBinary(override = '') {
+  const candidates = [
+    override,
+    process.env.CHROME_BIN,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].filter(Boolean)
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin
+  }
+  throw new Error('Could not locate Chrome binary. Pass --chrome <path> or set CHROME_BIN.')
 }
 
 function startStaticServer(siteDir) {
@@ -74,7 +318,7 @@ function startStaticServer(siteDir) {
         close: () => {
           server.closeAllConnections?.()
           return new Promise(d => server.close(d))
-        }
+        },
       })
     })
   })
@@ -121,14 +365,25 @@ class CdpClient {
   close() { try { this.ws?.close() } catch {} }
 }
 
-async function launchMetalChrome() {
+async function launchMetalChrome(chromeBin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-matrix-'))
-  const child = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-    '--headless=new', '--use-gl=angle', '--use-angle=metal', '--enable-webgl', '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist', '--no-first-run', '--no-default-browser-check',
-    '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding', '--mute-audio', '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`, '--window-size=1440,900', 'about:blank'
+  const child = spawn(chromeBin, [
+    '--headless=new',
+    '--use-gl=angle',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    '--enable-webgl',
+    '--enable-unsafe-webgpu',
+    '--ignore-gpu-blocklist',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--mute-audio',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    '--window-size=1440,900',
+    'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
   let buf = ''
   const wsUrl = await new Promise((resolve, reject) => {
@@ -142,13 +397,14 @@ async function launchMetalChrome() {
   const browser = new CdpClient(wsUrl)
   await browser.connect()
   return {
-    browser, port: Number(new URL(wsUrl).port),
+    browser,
+    port: Number(new URL(wsUrl).port),
     async close() {
       browser.close()
       try { child.kill('SIGTERM') } catch {}
       await sleep(250)
       fs.rmSync(userDataDir, { recursive: true, force: true })
-    }
+    },
   }
 }
 
@@ -158,34 +414,50 @@ async function tapKey(page, code, key, vk, holdMs = 50) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
 }
 
+async function capturePngBuffer(page, shotsDir, name) {
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
+  const buf = Buffer.from(data, 'base64')
+  let fp = null
+  if (shotsDir && name) {
+    fs.mkdirSync(shotsDir, { recursive: true })
+    fp = path.join(shotsDir, name)
+    fs.writeFileSync(fp, buf)
+  }
+  return { buf, path: fp }
+}
+
 async function saveShot(page, shotsDir, name) {
   if (!shotsDir) return null
-  fs.mkdirSync(shotsDir, { recursive: true })
-  const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
-  const fp = path.join(shotsDir, name)
-  fs.writeFileSync(fp, Buffer.from(data, 'base64'))
+  const { path: fp } = await capturePngBuffer(page, shotsDir, name)
   return fp
 }
 
 async function waitCond(page, expr, timeoutMs = 25000) {
   const end = Date.now() + timeoutMs
-  while (Date.now() < end) { if (await page.evalJson(expr)) return true; await sleep(100) }
+  while (Date.now() < end) {
+    if (await page.evalJson(expr)) return true
+    await sleep(100)
+  }
   return false
 }
 
-// Injects full Online PvP UI visibility (Invite + Share + Emote + Chat + 5-button .pilot-tools + ULT/F/SCOPE)
-// and computes exact pairwise AABB intersections & viewport overflows.
-const AUDIT_ONLINE_HUD_EXPR = `(() => {
+// Phase A of dynamic HUD audit: trigger live Online PvP controls + `#notice` toast +
+// 3-line closed `.rchat-log` + ceiling/ICC pose so `hud.draw()` has 2+ frames to read
+// `#notice`/`#hudInvite` DOM bounds and lay out `flightWarning` & `bearing` cleanly.
+const PREPARE_DYNAMIC_HUD_EXPR = `(() => {
   const w = window.innerWidth, h = window.innerHeight;
   const ctrl = document.querySelector('.pilot-controls');
   const invite = document.getElementById('hudInvite');
   const inviteShare = document.getElementById('hudInviteShare');
   const inviteLabel = document.getElementById('hudInviteLabel');
   const inviteKey = document.getElementById('hudInviteKey');
+  const notice = document.getElementById('notice');
   const emoteBtn = document.querySelector('.cwheel-mobile-btn');
   const chatRoot = document.querySelector('.rchat-root');
   const chatBtn = document.querySelector('.rchat-mobile-btn');
+  const chatLog = document.querySelector('.rchat-log');
   const isTouch = document.documentElement.classList.contains('pilot-touch');
+
   if (ctrl && !ctrl.hidden) {
     ctrl.classList.add('pilot-online', 'pilot-pvp');
   }
@@ -209,24 +481,119 @@ const AUDIT_ONLINE_HUD_EXPR = `(() => {
       }
     }
   }
-  if (emoteBtn && document.documentElement.classList.contains('pilot-touch')) emoteBtn.hidden = false;
-  if (chatRoot && document.documentElement.classList.contains('pilot-touch')) {
-    chatRoot.hidden = false;
-    if (chatBtn) chatBtn.hidden = false;
+
+  // Trigger live visible #notice toast (use real __arenaDebug.toast when exposed)
+  if (typeof window.__arenaDebug?.toast === 'function') {
+    try { window.__arenaDebug.toast('Rooms open · Invite pilots or switch mode', 15000) } catch {}
   }
+  if (notice) {
+    notice.style.transition = 'none';
+    notice.textContent = 'Rooms open · Invite pilots or switch mode';
+    notice.classList.add('visible');
+  }
+
+  // Trigger live 3-line closed .rchat-log (non-faded, non-open)
+  if (chatRoot) {
+    chatRoot.hidden = false;
+    chatRoot.classList.remove('is-open', 'is-faded');
+    if (chatBtn && isTouch) chatBtn.hidden = false;
+    const existingLines = chatLog ? chatLog.querySelectorAll('.rchat-line').length : 0;
+    if (existingLines < 3 && typeof window.__arenaDebug?.pushChat === 'function') {
+      try {
+        window.__arenaDebug.pushChat([
+          'Formation over Victoria Harbour',
+          'Watch Central airspace ceiling',
+          'Target locked near ICC'
+        ]);
+      } catch {}
+    }
+    if (chatLog && chatLog.querySelectorAll('.rchat-line').length < 3) {
+      const sample = [
+        ['[Room]', 'Kira', 'Formation over Victoria Harbour'],
+        ['[Room]', 'Athrun', 'Watch Central airspace ceiling'],
+        ['[Room]', 'Shinn', 'Target locked near ICC']
+      ];
+      for (const [tagTxt, nameTxt, msgTxt] of sample) {
+        const row = document.createElement('div');
+        row.className = 'rchat-line';
+        const tag = document.createElement('span'); tag.className = 'rchat-tag'; tag.textContent = tagTxt;
+        const nm = document.createElement('bdi'); nm.className = 'rchat-name'; nm.textContent = nameTxt;
+        const sep = document.createElement('span'); sep.className = 'rchat-sep'; sep.textContent = ':';
+        const txt = document.createElement('span'); txt.className = 'rchat-text'; txt.textContent = msgTxt;
+        row.append(tag, nm, sep, txt);
+        chatLog.append(row);
+      }
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+    chatRoot.classList.remove('is-open', 'is-faded');
+  }
+  if (emoteBtn && isTouch) emoteBtn.hidden = false;
+
+  // Position pilot near ceiling facing ICC so DESCEND flightWarning & ICC bearing render simultaneously
+  const posed = typeof window.__arenaDebug?.setPilotPose === 'function'
+    ? Boolean(window.__arenaDebug.setPilotPose({ x: -129.33, y: 152, z: -100, yaw: 0, pitch: -0.30, vx: 0, vy: 5, vz: 0 }))
+    : false;
+  void document.body.offsetHeight;
+  return { posed };
+})()`
+
+// Phase B of dynamic HUD audit: collect settled DOM + 2D canvas `window.__arenaHudRects` boxes
+// and `.rchat-log` line metrics for strict 0px-overlap / 0-clipped-line verification.
+const COLLECT_DYNAMIC_HUD_EXPR = `(() => {
+  const w = window.innerWidth, h = window.innerHeight;
+  const invite = document.getElementById('hudInvite');
+  const notice = document.getElementById('notice');
+  const emoteBtn = document.querySelector('.cwheel-mobile-btn');
+  const chatBtn = document.querySelector('.rchat-mobile-btn');
+  const chatLog = document.querySelector('.rchat-log');
+  const isTouch = document.documentElement.classList.contains('pilot-touch');
+
+  const toBox = (id, r) => ({
+    id,
+    left: +r.left.toFixed(1),
+    top: +r.top.toFixed(1),
+    right: +r.right.toFixed(1),
+    bottom: +r.bottom.toFixed(1),
+    w: +(r.width ?? (r.right - r.left)).toFixed(1),
+    h: +(r.height ?? (r.bottom - r.top)).toFixed(1),
+  });
 
   const boxes = [];
   const add = (id, el) => {
-    if (!el || el.hidden) return;
+    if (!el || el.hidden) return null;
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return null;
     const r = el.getBoundingClientRect();
-    if (r.width <= 1 || r.height <= 1) return;
-    boxes.push({ id, left: +r.left.toFixed(1), top: +r.top.toFixed(1), right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) });
+    if (r.width <= 1 || r.height <= 1) return null;
+    const box = toBox(id, r);
+    boxes.push(box);
+    return box;
+  };
+  const addRect = (id, raw) => {
+    if (!raw) return null;
+    const rw = raw.right - raw.left;
+    const rh = raw.bottom - raw.top;
+    if (!(rw > 1 && rh > 1)) return null;
+    const box = toBox(id, raw);
+    boxes.push(box);
+    return box;
   };
 
+  const noticeBox = add('notice', notice);
   add('hudInvite', invite);
-  if (document.documentElement.classList.contains('pilot-touch')) {
+  const rchatLogBox = add('rchatLog', chatLog);
+  const chatLines = [];
+  if (chatLog && rchatLogBox) {
+    for (const ln of chatLog.querySelectorAll('.rchat-line')) {
+      const cs = getComputedStyle(ln);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = ln.getBoundingClientRect();
+      chatLines.push(toBox('rchatLine', r));
+    }
+  }
+
+  const hudRects = window.__arenaHudRects || window.__arenaHudBounds || null;
+  if (isTouch) {
     add('emoteBtn', emoteBtn);
     add('chatBtn', chatBtn);
     add('pilotTools', document.querySelector('.pilot-tools'));
@@ -236,64 +603,79 @@ const AUDIT_ONLINE_HUD_EXPR = `(() => {
     for (const btn of document.querySelectorAll('.pilot-actions button')) {
       add('action:' + (btn.dataset.action || 'btn'), btn);
     }
-    // Also reserve the Portrait stacked 2D HUD HP/Ammo card (x=tools.right+8..+154, y=85..185)
-    if (h > w && w < 620) {
+    if (!addRect('hud2d:stackedHpAmmo', hudRects?.stackedHpAmmo) && h > w && w < 620) {
       const toolsR = document.querySelector('.pilot-tools')?.getBoundingClientRect()?.right || 58;
       boxes.push({ id: 'hud2d:stackedHpAmmo', left: +(toolsR + 8).toFixed(1), top: 85, right: +(toolsR + 154).toFixed(1), bottom: 185, w: 146, h: 100 });
     }
   }
 
-  const overflows = [];
-  for (const b of boxes) {
-    if (b.left < -1 || b.top < -1 || b.right > w + 1 || b.bottom > h + 1) {
-      overflows.push({ id: b.id, box: b, viewport: [w, h] });
-    }
-  }
-  const overlaps = [];
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      if (ix > 1.5 && iy > 1.5) {
-        overlaps.push({ a: a.id, b: b.id, overlapPx: [+ix.toFixed(1), +iy.toFixed(1)], boxA: a, boxB: b });
-      }
-    }
-  }
-  // Verify open free-look touch zone hits #space directly (never blocked by .ios-promotion-look or any overlay)
+  addRect('hud2d:miniRoster', hudRects?.miniRoster);
+  addRect('hud2d:compass', hudRects?.compass);
+  const flightWarningBox = addRect('hud2d:flightWarning', hudRects?.flightWarning);
+  const bearingBox = addRect('hud2d:bearing', hudRects?.bearing);
+
   const lookProbeX = Math.round(w * 0.62);
   const lookProbeY = Math.round(h * 0.42);
   const lookHitEl = document.elementFromPoint(lookProbeX, lookProbeY);
   const lookHitId = lookHitEl ? (lookHitEl.id || lookHitEl.className || lookHitEl.tagName) : 'null';
+
   return {
     viewport: [w, h],
+    isTouch,
     scrollOverflowX: Math.max(0, document.documentElement.scrollWidth - w),
     boxCount: boxes.length,
+    boxes,
+    noticeVisible: Boolean(noticeBox),
+    rchatLog: rchatLogBox,
+    chatLines,
+    flightWarning: flightWarningBox,
+    bearing: bearingBox,
     lookHitId,
-    overflows,
-    overlaps
   };
 })()`
+
+function findDistrict16State(districtsPayload) {
+  if (!districtsPayload) return null
+  const list = Array.isArray(districtsPayload)
+    ? districtsPayload
+    : Array.isArray(districtsPayload.districts)
+      ? districtsPayload.districts
+      : null
+  if (list) {
+    return list.find(d => Number(d?.id) === 16) || null
+  }
+  return districtsPayload[16] || districtsPayload['16'] || null
+}
 
 async function main() {
   const args = parseArgs(process.argv)
   if (!args.site && !args.url) {
     throw new Error('Usage: node scripts/verify-preview-matrix.mjs --site <built-site-dir> [--shots-dir <dir>]')
   }
+  const chromeBin = findChromeBinary(args.chrome)
   const server = args.site ? await startStaticServer(args.site) : null
   const baseOrigin = args.url ? args.url.replace(/\/play.*$/, '') : server.origin
   const playUrl = `${baseOrigin}/play`
-  const chrome = await launchMetalChrome()
+  const chrome = await launchMetalChrome(chromeBin)
   const failures = []
-  const summary = { viewports: [], rotation: null, clash5v5: null, consoleErrors: [], tslErrors: [] }
+  const summary = {
+    viewports: [],
+    oceanDive: null,
+    ubsDistrict16: null,
+    rotation: null,
+    clash5v5: null,
+    consoleErrors: [],
+    tslErrors: [],
+  }
 
   try {
-    // --- PHASE 1: Mobile iPhone Viewports + Live Rotation Immunity + Online HUD Collision Audit ---
+    // --- PHASE 1: Mobile iPhone 3x Viewports + Dynamic HUD + -80 deg Dive + UBS District 16 + Rotation Immunity ---
     {
       const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
       const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
       await page.connect()
-      await page.send('Page.enable'); await page.send('Runtime.enable')
+      await page.send('Page.enable')
+      await page.send('Runtime.enable')
       await page.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
       page.on('Target.attachedToTarget', p => {
         page.send('Runtime.enable', {}, p.sessionId).catch(() => {})
@@ -309,38 +691,41 @@ async function main() {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
       await page.send('Emulation.setDeviceMetricsOverride', {
         width: 402, height: 874, deviceScaleFactor: 3, mobile: true,
-        screenOrientation: { type: 'portraitPrimary', angle: 0 }
+        screenOrientation: { type: 'portraitPrimary', angle: 0 },
       })
       await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1&ios120=1` })
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('explore')?.disabled)`, 30000)
       if (!booted) throw new Error('iPhone profile failed to boot Hangar')
 
-      // Enter Flight and wait for async WebGPU combat + district pipelines to finish compiling
       await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 30000)
       await page.evalJson(`document.getElementById('explore').click()`)
       await sleep(1800)
       await tapKey(page, 'Digit2', '2', 50) // Linked Rifle w5
-      await sleep(600)
+      await sleep(500)
 
-      // Visual Repro A: iPhone Portrait steep -70deg downward ocean pitch + Linked Rifle w5 + G Side Shield ON + Shot
+      // Visual Repro A: -80 deg steep ocean dive + Linked Rifle w5 + G passive shield + automated cyan streak check
       {
-        const cx = 270, cy = 480
-        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy, id: 1 }] })
-        for (let s = 1; s <= 12; s++) {
-          await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy + s * 22, id: 1 }] })
-          await sleep(18)
+        const posed = await page.evalJson(`(() => {
+          if (typeof window.__arenaDebug?.setPilotPose !== 'function') return false
+          window.__arenaDebug.setPilotPose({ x: 0, y: 54, z: 0, yaw: 0, pitch: -1.396, vx: 12, vy: -10, vz: -16, weapon: 5, passiveShield: 3 })
+          return true
+        })()`)
+        if (!posed) {
+          const cx = 270, cy = 480
+          await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy, id: 1 }] })
+          for (let s = 1; s <= 14; s++) {
+            await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy + s * 22, id: 1 }] })
+            await sleep(18)
+          }
+          await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         }
-        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await sleep(220)
-        await saveShot(page, args.shotsDir, 'iphone-ocean-dive-linked-rifle.png')
-        // Pitch back level facing Victoria Harbour / Central towers
-        await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy + 260, id: 1 }] })
-        for (let s = 1; s <= 12; s++) {
-          await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy + 260 - s * 22, id: 1 }] })
-          await sleep(18)
+        await sleep(360)
+        const { buf: divePng, path: diveShot } = await capturePngBuffer(page, args.shotsDir, 'iphone-ocean-dive-linked-rifle.png')
+        const streak = detectCenterVerticalCyanStreak(divePng)
+        summary.oceanDive = { posed, shot: diveShot, ...streak }
+        if (streak.detected) {
+          failures.push(`-80 deg ocean dive center vertical cyan streak detected: x=${streak.x}, run=${streak.bestRunPx}px (${streak.bestRunPct}% height)`)
         }
-        await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await sleep(200)
       }
 
       const mobileViewports = [
@@ -354,25 +739,74 @@ async function main() {
       for (const vp of mobileViewports) {
         await page.send('Emulation.setDeviceMetricsOverride', {
           width: vp.w, height: vp.h, deviceScaleFactor: 3, mobile: true,
-          screenOrientation: { type: vp.type, angle: vp.angle }
+          screenOrientation: { type: vp.type, angle: vp.angle },
         })
-        await sleep(450)
-        const audit = await page.evalJson(AUDIT_ONLINE_HUD_EXPR)
-        await sleep(220)
+        await sleep(360)
+        const prep = await page.evalJson(PREPARE_DYNAMIC_HUD_EXPR)
+        await sleep(240)
+        const raw = await page.evalJson(COLLECT_DYNAMIC_HUD_EXPR)
+        const evaluated = auditDynamicHudBoxes({
+          width: raw.viewport[0],
+          height: raw.viewport[1],
+          boxes: raw.boxes,
+          rchatLog: raw.rchatLog,
+          chatLines: raw.chatLines,
+        })
+        await sleep(120)
         const shot = await saveShot(page, args.shotsDir, `${vp.name}.png`)
-        summary.viewports.push({ name: vp.name, ...audit, shot })
-        if (audit.scrollOverflowX > 0) failures.push(`${vp.name}: horizontal scroll overflow ${audit.scrollOverflowX}px`)
-        if (audit.overflows.length) failures.push(`${vp.name}: element viewport overflow ${JSON.stringify(audit.overflows)}`)
-        if (audit.overlaps.length) failures.push(`${vp.name}: HUD overlap ${JSON.stringify(audit.overlaps)}`)
-        if (audit.lookHitId !== 'space') failures.push(`${vp.name}: free-look touch zone blocked by '${audit.lookHitId}' instead of #space`)
+        const record = {
+          name: vp.name,
+          viewport: raw.viewport,
+          scrollOverflowX: raw.scrollOverflowX,
+          boxCount: raw.boxCount,
+          noticeVisible: raw.noticeVisible,
+          flightWarningActive: Boolean(raw.flightWarning),
+          bearingActive: Boolean(raw.bearing),
+          visibleChatLines: evaluated.visibleChatLines,
+          clippedChatLines: evaluated.clippedChatLines,
+          chatClearsCenter: evaluated.chatClearsCenter,
+          lookHitId: raw.lookHitId,
+          overflows: evaluated.overflows,
+          overlaps: evaluated.overlaps,
+          shot,
+        }
+        summary.viewports.push(record)
+        if (raw.scrollOverflowX > 0) failures.push(`${vp.name}: horizontal scroll overflow ${raw.scrollOverflowX}px`)
+        if (!raw.noticeVisible) failures.push(`${vp.name}: live #notice toast not visible during audit`)
+        if (prep?.posed && (!raw.flightWarning || !raw.bearing)) {
+          failures.push(`${vp.name}: expected simultaneous DESCEND flightWarning & ICC bearing (fw=${Boolean(raw.flightWarning)}, bearing=${Boolean(raw.bearing)})`)
+        }
+        if (evaluated.overflows.length) failures.push(`${vp.name}: element viewport overflow ${JSON.stringify(evaluated.overflows)}`)
+        if (evaluated.overlaps.length) failures.push(`${vp.name}: HUD overlap ${JSON.stringify(evaluated.overlaps)}`)
+        if (evaluated.clippedChatLines.length) failures.push(`${vp.name}: half-clipped chat line(s) in .rchat-log ${JSON.stringify(evaluated.clippedChatLines)}`)
+        if (raw.rchatLog && !evaluated.chatClearsCenter) failures.push(`${vp.name}: .rchat-log invades center Gundam/reticle lane (right=${raw.rchatLog.right}, centerX=${raw.viewport[0] * 0.5})`)
+        if (raw.lookHitId !== 'space') failures.push(`${vp.name}: free-look touch zone blocked by '${raw.lookHitId}' instead of #space`)
       }
 
-      // Visual Repro B: iPhone Portrait close-up skyscraper 2048x2048 WebGPU detail streaming check
+      // Visual Repro B: Position at Sheung Wan UBS (District 16) on iPhone 3x Portrait and assert crisp 2048 detail loads!
       await page.send('Emulation.setDeviceMetricsOverride', {
         width: 402, height: 874, deviceScaleFactor: 3, mobile: true,
-        screenOrientation: { type: 'portraitPrimary', angle: 0 }
+        screenOrientation: { type: 'portraitPrimary', angle: 0 },
       })
       await sleep(300)
+      await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: -302, y: 18, z: 14, yaw: Math.PI, pitch: -0.05, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
+      let d16 = null
+      const ubsDeadline = Date.now() + 10000
+      while (Date.now() < ubsDeadline) {
+        const distPayload = await page.evalJson(`window.__arenaDebug?.getDistricts?.() ?? window.__arenaEngine?.districts ?? null`)
+        d16 = findDistrict16State(distPayload)
+        const d16Res = Number(d16?.detailResolution ?? d16?.resolution ?? 0)
+        if (d16 && d16.tier === 'detail' && d16.detailReady && d16Res >= 2048) break
+        await sleep(250)
+      }
+      const ubsShot = await saveShot(page, args.shotsDir, 'iphone-sheung-wan-ubs-d16-2048.png')
+      summary.ubsDistrict16 = { state: d16, shot: ubsShot }
+      const d16Res = Number(d16?.detailResolution ?? d16?.resolution ?? 0)
+      if (!d16 || d16.tier !== 'detail' || !d16.detailReady || d16Res < 2048) {
+        failures.push(`District 16 (Sheung Wan UBS) did not load 2048 detail: ${JSON.stringify(d16)}`)
+      }
+
+      // Visual Repro C: Enter 5v5 Kowloon Clash on iPhone 3x Portrait & verify rotation immunity + complete VRAM
       await tapKey(page, 'Escape', 'Escape', 27)
       await sleep(350)
       await page.evalJson(`document.getElementById('rules')?.click()`)
@@ -380,33 +814,36 @@ async function main() {
       await page.evalJson(`document.getElementById('type2')?.click()`)
       await sleep(200)
       await page.evalJson(`document.getElementById('drill')?.click()`)
-      await sleep(2600) // Allow nearest 2048x2048 detail district to stream in off-thread
+      await sleep(2600)
       await tapKey(page, 'Digit2', '2', 50)
       await sleep(350)
       const buildingShot = await saveShot(page, args.shotsDir, 'iphone-closeup-building-detail-2048.png')
 
       const rotState = await page.evalJson(`({
         backend: window.__arenaEngine?.backend,
+        offscreenWorker: Boolean(window.__arenaEngine?.offscreenWorker),
         targetHz: window.__arenaEngine?.autoFit?.targetHz,
         fallbackReason: window.__arenaEngine?.autoFit?.fallbackReason || '',
         vramMb: window.__arenaEngine?.vramMb,
-        vram: window.__arenaEngine?.vram
+        vram: window.__arenaEngine?.vram,
       })`)
       summary.rotation = { ...rotState, buildingShot }
       if (rotState.backend !== 'webgpu') failures.push(`Expected WebGPU on iPhone profile, got ${rotState.backend}`)
+      if (rotState.offscreenWorker) failures.push('iPhone profile should run Main-Thread WebGPU (useWorker: false) for true zero-copy')
       if (rotState.targetHz < 120) failures.push(`Rotation falsely clamped iPhone targetHz to ${rotState.targetHz} (${rotState.fallbackReason})`)
-      if (rotState.vramMb > 62) failures.push(`iPhone WebGPU VRAM exceeded 62MB cap: ${rotState.vramMb}MB`)
+      if (Number(rotState.vramMb) > 165) failures.push(`iPhone WebGPU total VRAM exceeded 165MB cap: ${rotState.vramMb}MB`)
 
       page.close()
       await chrome.browser.send('Target.closeTarget', { targetId }).catch(() => {})
     }
 
-    // --- PHASE 2: Desktop Standard (1440x900) + Large (2560x1440) + 5v5 Kowloon Clash Combat Audit ---
+    // --- PHASE 2: Desktop 1440x900 + 2560x1440 Dynamic HUD + 5v5 Clash + 6-Weapon G Shield Sweep ---
     {
       const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
       const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
       await page.connect()
-      await page.send('Page.enable'); await page.send('Runtime.enable')
+      await page.send('Page.enable')
+      await page.send('Runtime.enable')
       await page.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
       page.on('Target.attachedToTarget', p => {
         page.send('Runtime.enable', {}, p.sessionId).catch(() => {})
@@ -423,7 +860,6 @@ async function main() {
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled)`, 30000)
       if (!booted) throw new Error('Desktop profile failed to boot Hangar')
 
-      // Verify hardware Metal GPU (never SwiftShader)
       const gpuRenderer = await page.evalJson(`(() => {
         const c = document.createElement('canvas');
         const gl = c.getContext('webgl2');
@@ -434,9 +870,61 @@ async function main() {
         throw new Error(`Refusing software GPU in verify-preview-matrix: ${gpuRenderer}`)
       }
 
-      // Select 5v5 Kowloon Clash (#rules -> #type2 -> #drill) after async WebGPU combat pipelines warm cleanly
       const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 30000)
       if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>30s)')
+
+      // Desktop Free Flight dynamic HUD audit at 1440x900 & 2560x1440 (live #notice + 3-line .rchat-log + DESCEND + ICC)
+      await page.evalJson(`document.getElementById('explore').click()`)
+      await sleep(1600)
+      const desktopViewports = [
+        { name: 'desktop-1440x900', w: 1440, h: 900 },
+        { name: 'desktop-2560x1440', w: 2560, h: 1440 },
+      ]
+      for (const vp of desktopViewports) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: 1, mobile: false })
+        await sleep(320)
+        const prep = await page.evalJson(PREPARE_DYNAMIC_HUD_EXPR)
+        await sleep(240)
+        const raw = await page.evalJson(COLLECT_DYNAMIC_HUD_EXPR)
+        const evaluated = auditDynamicHudBoxes({
+          width: raw.viewport[0],
+          height: raw.viewport[1],
+          boxes: raw.boxes,
+          rchatLog: raw.rchatLog,
+          chatLines: raw.chatLines,
+        })
+        const shot = await saveShot(page, args.shotsDir, `${vp.name}-dynamic-hud.png`)
+        summary.viewports.push({
+          name: vp.name,
+          viewport: raw.viewport,
+          scrollOverflowX: raw.scrollOverflowX,
+          boxCount: raw.boxCount,
+          noticeVisible: raw.noticeVisible,
+          flightWarningActive: Boolean(raw.flightWarning),
+          bearingActive: Boolean(raw.bearing),
+          visibleChatLines: evaluated.visibleChatLines,
+          clippedChatLines: evaluated.clippedChatLines,
+          chatClearsCenter: evaluated.chatClearsCenter,
+          overflows: evaluated.overflows,
+          overlaps: evaluated.overlaps,
+          shot,
+        })
+        if (raw.scrollOverflowX > 0) failures.push(`${vp.name}: horizontal scroll overflow ${raw.scrollOverflowX}px`)
+        if (!raw.noticeVisible) failures.push(`${vp.name}: live #notice toast not visible during audit`)
+        if (prep?.posed && (!raw.flightWarning || !raw.bearing)) {
+          failures.push(`${vp.name}: expected simultaneous DESCEND flightWarning & ICC bearing (fw=${Boolean(raw.flightWarning)}, bearing=${Boolean(raw.bearing)})`)
+        }
+        if (evaluated.overflows.length) failures.push(`${vp.name}: element viewport overflow ${JSON.stringify(evaluated.overflows)}`)
+        if (evaluated.overlaps.length) failures.push(`${vp.name}: HUD overlap ${JSON.stringify(evaluated.overlaps)}`)
+        if (evaluated.clippedChatLines.length) failures.push(`${vp.name}: half-clipped chat line(s) in .rchat-log ${JSON.stringify(evaluated.clippedChatLines)}`)
+        if (raw.rchatLog && !evaluated.chatClearsCenter) failures.push(`${vp.name}: .rchat-log invades center Gundam/reticle lane (right=${raw.rchatLog.right}, centerX=${raw.viewport[0] * 0.5})`)
+      }
+
+      // Return to Hangar and enter 5v5 Kowloon Clash (#rules -> #type2 -> #drill)
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+      await sleep(250)
+      await tapKey(page, 'Escape', 'Escape', 27)
+      await sleep(350)
       await page.evalJson(`document.getElementById('rules').click()`)
       await waitCond(page, `Boolean(document.getElementById('type2'))`, 5000)
       await page.evalJson(`document.getElementById('type2').click()`)
@@ -444,20 +932,28 @@ async function main() {
       await page.evalJson(`document.getElementById('drill').click()`)
       await sleep(2200)
 
-      // Exercise w5 Linked Rifle sniper prompt + 3P capture, then 1P, WoL, DRAGOON Swarm, Full Burst, E Guard
-      await tapKey(page, 'Digit2', '2', 50); await sleep(650)
+      // Sweep all 6 weapons with G passive side shield ON + 3P visual captures (w8, w5, w6, w1, w2, w7)
+      await tapKey(page, 'KeyG', 'g', 71)
+      await sleep(350)
+      await tapKey(page, 'Digit1', '1', 49); await sleep(450) // w8 Core Cannon (Heavy bank)
+      const shotW8 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w8-core-gshield.png')
+      await tapKey(page, 'Digit2', '2', 50); await sleep(550) // w5 Linked Rifle
       const shot3p = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-linked-3p.png')
-      await tapKey(page, 'Digit3', '3', 51); await sleep(200)
+      await tapKey(page, 'Digit3', '3', 51); await sleep(450) // w6 DRAGOONs
+      const shotW6 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w6-dragoon-gshield.png')
       await tapKey(page, 'Digit3', '3', 51); await sleep(350) // Toggle DRAGOON Mode 1 SWARM 4+4
-      await tapKey(page, 'KeyV', 'v', 86); await sleep(500)   // 1P view
+      await tapKey(page, 'KeyV', 'v', 86); await sleep(450)   // 1P view
       const shot1p = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-dragoon-1p.png')
-      await tapKey(page, 'KeyR', 'r', 82); await sleep(1200)  // Staged WoL transition
-      await tapKey(page, 'Digit1', '1', 49); await sleep(400) // w1 Dual Blades
-      await tapKey(page, 'KeyV', 'v', 86); await sleep(400)   // Back to 3P
+      await tapKey(page, 'KeyV', 'v', 86); await sleep(350)   // Back to 3P
+      await tapKey(page, 'KeyR', 'r', 82); await sleep(1200)  // Staged WoL transition (Mobility bank: w1/w2/w7)
+      await tapKey(page, 'Digit1', '1', 49); await sleep(350) // w1 Dual Blades
+      await tapKey(page, 'Digit2', '2', 50); await sleep(350) // w2 Twin Rifles
+      await tapKey(page, 'Digit3', '3', 51); await sleep(450) // w7 Waist Railguns
+      const shotW7 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w7-waist-gshield.png')
 
-      // Large-screen 2560x1440 proportional HUD check
+      // Large-screen 2560x1440 5v5 capture
       await page.send('Emulation.setDeviceMetricsOverride', { width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false })
-      await sleep(600)
+      await sleep(550)
       const shot2k = await saveShot(page, args.shotsDir, 'desktop-2560x1440-5v5-3p.png')
 
       const clashRep = await page.evalJson(`({
@@ -465,11 +961,17 @@ async function main() {
         backend: window.__arenaEngine?.backend,
         offscreenWorker: window.__arenaEngine?.offscreenWorker,
         vramMb: window.__arenaEngine?.vramMb,
-        report: window.__arenaMetrics?.report?.()
+        vram: window.__arenaEngine?.vram,
+        report: window.__arenaMetrics?.report?.(),
       })`)
-      summary.clash5v5 = { ...clashRep, shots: [shot3p, shot1p, shot2k].filter(Boolean) }
+      summary.clash5v5 = {
+        ...clashRep,
+        shots: [shotW8, shot3p, shotW6, shot1p, shotW7, shot2k].filter(Boolean),
+      }
       if (clashRep.backend !== 'webgpu') failures.push(`Desktop 5v5 expected webgpu, got ${clashRep.backend}`)
-      if (clashRep.vramMb > 95) failures.push(`Desktop 5v5 VRAM exceeded 95MB: ${clashRep.vramMb}MB`)
+      if (Number(clashRep.vramMb) > 360) failures.push(`Desktop 5v5 VRAM exceeded 360MB: ${clashRep.vramMb}MB`)
+      const stalls50 = Number(clashRep.report?.gpuDriverStalls50 ?? 0)
+      if (stalls50 > 0) failures.push(`Desktop 5v5 recorded ${stalls50} >50ms gpu-driver-stall(s)`)
 
       page.close()
       await chrome.browser.send('Target.closeTarget', { targetId }).catch(() => {})
@@ -486,7 +988,9 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error('[verify-preview-matrix] FAIL:', err)
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(err => {
+    console.error('[verify-preview-matrix] FAIL:', err)
+    process.exit(1)
+  })
+}

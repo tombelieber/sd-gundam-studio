@@ -3,7 +3,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { evaluateBudgets, isSoftwareRenderer, ratchetBudgets } from './perf-gate.mjs'
+import zlib from 'node:zlib'
+import { BENCH_PROFILES, computeProfileDeltas, pctDelta } from './bench-5v5-vs-prod.mjs'
+import {
+  evaluateBudgets,
+  extractTruthfulFrameMetrics,
+  extractTruthfulVram,
+  isSoftwareRenderer,
+  ratchetBudgets,
+} from './perf-gate.mjs'
+import {
+  auditDynamicHudBoxes,
+  decodePngRgba,
+  detectCenterVerticalCyanStreak,
+} from './verify-preview-matrix.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BUDGETS = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'perf-budgets.json'), 'utf8'))
@@ -97,4 +110,219 @@ test('isSoftwareRenderer rejects SwiftShader/llvmpipe and allows Metal', () => {
   assert.equal(isSoftwareRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))'), true)
   assert.equal(isSoftwareRenderer('llvmpipe (LLVM 15.0.7, 256 bits)'), true)
   assert.equal(isSoftwareRenderer('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)'), false)
+})
+
+test('extractTruthfulFrameMetrics prefers presented worker intervals over idle Main-Thread rAF when Offscreen Worker is active', () => {
+  const rep = {
+    fpsAvg: 120,
+    maxMs: 8.5,
+    total: { p95: 8.4 },
+    workerFps: 58.2,
+    workerP95Ms: 18.7,
+    workerMaxMs: 24.3,
+    gpuDriverStalls50: 0,
+    worst: [],
+  }
+  const res = extractTruthfulFrameMetrics(rep, { offscreenWorker: true })
+  assert.equal(res.workerActive, true)
+  assert.equal(res.fpsAvg, 58)
+  assert.equal(res.frameP95Ms, 18.7)
+  assert.equal(res.maxMs, 24.3)
+  assert.equal(res.mainThreadFpsAvg, 120)
+  assert.equal(res.gpuDriverStalls50, 0)
+
+  // Main-thread WebGPU (e.g. iOS useWorker: false) uses direct main-thread render intervals
+  const mt = extractTruthfulFrameMetrics({ fpsAvg: 118, maxMs: 12.1, total: { p95: 9.2 }, worst: [] }, { offscreenWorker: false })
+  assert.equal(mt.workerActive, false)
+  assert.equal(mt.fpsAvg, 118)
+  assert.equal(mt.frameP95Ms, 9.2)
+  assert.equal(mt.maxMs, 12.1)
+})
+
+test('evaluateBudgets fails closed on any >50ms gpu-driver-stall (explicit count or worst hitch)', () => {
+  const badExplicit = structuredClone(GOOD_METRICS)
+  badExplicit.desktopDrill.gpuDriverStalls50 = 1
+  const res1 = evaluateBudgets(BUDGETS, badExplicit, [])
+  assert.equal(res1.ok, false)
+  assert.ok(res1.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'gpuDriverStalls50'))
+
+  const badWorst = structuredClone(GOOD_METRICS)
+  badWorst.mobileDrill4x.worst = [{ atMs: 4200, totalMs: 74.2, cause: 'gpu-driver-stall' }]
+  const res2 = evaluateBudgets(BUDGETS, badWorst, [])
+  assert.equal(res2.ok, false)
+  assert.ok(res2.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'gpuDriverStalls50'))
+
+  // A <=50ms hitch is not a >50ms gpu-driver-stall
+  const okShort = structuredClone(GOOD_METRICS)
+  okShort.desktopDrill.worst = [{ atMs: 1200, totalMs: 41.0, cause: 'gpu-driver-stall' }]
+  const res3 = evaluateBudgets(BUDGETS, okShort, [])
+  assert.equal(res3.ok, true)
+})
+
+test('extractTruthfulVram logs complete breakdown across surveyAtlas, RenderTargets, KTX2, and DataTextures', () => {
+  const MB = 1048576
+  const info = {
+    vramMb: 86.5,
+    vram: {
+      totalMb: 86.5,
+      compressedMb: 12.5,
+      uncompressedMb: 74.0,
+      count: 6,
+      entries: [
+        { label: 'District 2 base', category: 'survey-base', bytes: 8 * MB },
+        { label: 'District 16 detail', category: 'survey-detail', bytes: 16 * MB },
+        { label: 'DualBloom.near', category: 'render-target', bytes: 42 * MB },
+        { label: 'sky.ktx2', category: 'ktx2', compressed: true, bytes: 12.5 * MB },
+        { label: 'cloudField', category: 'data', bytes: 8 * MB },
+      ],
+    },
+  }
+  const out = extractTruthfulVram(info)
+  assert.equal(out.vramMb, 86.5)
+  assert.equal(out.vramBreakdown.surveyBaseMb, 8)
+  assert.equal(out.vramBreakdown.surveyDetailMb, 16)
+  assert.equal(out.vramBreakdown.surveyAtlasMb, 24)
+  assert.equal(out.vramBreakdown.renderTargetsMb, 42)
+  assert.equal(out.vramBreakdown.ktx2Mb, 12.5)
+  assert.equal(out.vramBreakdown.dataTexturesMb, 8)
+})
+
+function encodeSyntheticRgbaPng(width, height, rgba) {
+  const crcTable = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1)
+    crcTable[n] = c >>> 0
+  }
+  const crc32 = buf => {
+    let c = 0xffffffff
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length)
+    out.writeUInt32BE(data.length, 0)
+    out.write(type, 4, 4, 'ascii')
+    data.copy(out, 8)
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length)
+    return out
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0
+  const raw = Buffer.alloc(height * (1 + width * 4))
+  for (let y = 0; y < height; y++) {
+    const dst = y * (1 + width * 4)
+    raw[dst] = 0
+    Buffer.from(rgba.buffer, rgba.byteOffset + y * width * 4, width * 4).copy(raw, dst + 1)
+  }
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+
+test('detectCenterVerticalCyanStreak distinguishes clean blue ocean from a -80 deg vertical cyan streak', () => {
+  const w = 200, h = 400
+  const fillOcean = () => {
+    const px = new Uint8Array(w * h * 4)
+    for (let i = 0; i < w * h; i++) {
+      px[i * 4] = 28; px[i * 4 + 1] = 88; px[i * 4 + 2] = 148; px[i * 4 + 3] = 255
+    }
+    return px
+  }
+  // 1. Clean ocean dive -> no streak
+  const cleanPng = encodeSyntheticRgbaPng(w, h, fillOcean())
+  const decoded = decodePngRgba(cleanPng)
+  assert.equal(decoded.width, w)
+  assert.equal(decoded.height, h)
+  const cleanRes = detectCenterVerticalCyanStreak(cleanPng)
+  assert.equal(cleanRes.detected, false)
+
+  // 2. Thin vertical cyan streak in top-center (x=100, y=40..150 = 111px > 16% of 400) -> detected!
+  const badPx = fillOcean()
+  for (let y = 40; y <= 150; y++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const o = (y * w + (100 + dx)) * 4
+      badPx[o] = 110; badPx[o + 1] = 232; badPx[o + 2] = 255; badPx[o + 3] = 255
+    }
+  }
+  const streakRes = detectCenterVerticalCyanStreak(encodeSyntheticRgbaPng(w, h, badPx))
+  assert.equal(streakRes.detected, true)
+  assert.ok(streakRes.bestRunPx >= 100)
+
+  // 3. Short 20px HUD tick does not false-trigger
+  const tickPx = fillOcean()
+  for (let y = 80; y < 100; y++) {
+    const o = (y * w + 100) * 4
+    tickPx[o] = 110; tickPx[o + 1] = 232; tickPx[o + 2] = 255; tickPx[o + 3] = 255
+  }
+  assert.equal(detectCenterVerticalCyanStreak(encodeSyntheticRgbaPng(w, h, tickPx)).detected, false)
+})
+
+test('auditDynamicHudBoxes catches #notice/flightWarning overlaps, half-clipped chat lines, and center lane invasion', () => {
+  const clean = auditDynamicHudBoxes({
+    width: 402,
+    height: 874,
+    boxes: [
+      { id: 'hud2d:stackedHpAmmo', left: 66, top: 86, right: 212, bottom: 174, w: 146, h: 88 },
+      { id: 'notice', left: 80, top: 202, right: 322, bottom: 230, w: 242, h: 28 },
+      { id: 'hud2d:flightWarning', left: 110, top: 240, right: 292, bottom: 270, w: 182, h: 30 },
+      { id: 'hud2d:bearing', left: 120, top: 282, right: 282, bottom: 309, w: 162, h: 27 },
+      { id: 'rchatLog', left: 18, top: 450, right: 164, bottom: 524, w: 146, h: 74 },
+    ],
+    rchatLog: { id: 'rchatLog', left: 18, top: 450, right: 164, bottom: 524, w: 146, h: 74 },
+    chatLines: [
+      { left: 18, top: 450, right: 164, bottom: 472, w: 146, h: 22 },
+      { left: 18, top: 476, right: 164, bottom: 498, w: 146, h: 22 },
+      { left: 18, top: 502, right: 164, bottom: 524, w: 146, h: 22 },
+    ],
+  })
+  assert.equal(clean.overlaps.length, 0)
+  assert.equal(clean.overflows.length, 0)
+  assert.equal(clean.clippedChatLines.length, 0)
+  assert.equal(clean.visibleChatLines, 3)
+  assert.equal(clean.chatClearsCenter, true)
+
+  const broken = auditDynamicHudBoxes({
+    width: 402,
+    height: 874,
+    boxes: [
+      { id: 'hud2d:stackedHpAmmo', left: 66, top: 85, right: 212, bottom: 185, w: 146, h: 100 },
+      { id: 'notice', left: 80, top: 160, right: 322, bottom: 188, w: 242, h: 28 },
+      { id: 'hud2d:flightWarning', left: 110, top: 250, right: 292, bottom: 280, w: 182, h: 30 },
+      { id: 'hud2d:bearing', left: 120, top: 268, right: 282, bottom: 295, w: 162, h: 27 },
+    ],
+    rchatLog: { id: 'rchatLog', left: 10, top: 450, right: 220, bottom: 510, w: 210, h: 60 },
+    chatLines: [
+      { left: 12, top: 441, right: 216, bottom: 461, w: 204, h: 20 }, // half-clipped top line!
+      { left: 12, top: 463, right: 216, bottom: 483, w: 204, h: 20 },
+      { left: 12, top: 485, right: 216, bottom: 505, w: 204, h: 20 },
+    ],
+  })
+  assert.ok(broken.overlaps.some(o => o.a === 'hud2d:stackedHpAmmo' && o.b === 'notice'))
+  assert.ok(broken.overlaps.some(o => o.a === 'hud2d:flightWarning' && o.b === 'hud2d:bearing'))
+  assert.equal(broken.clippedChatLines.length, 1)
+  assert.equal(broken.clippedChatLines[0].topClipped, true)
+  assert.equal(broken.chatClearsCenter, false)
+})
+
+test('bench-5v5-vs-prod covers Desktop 1440p + iPhone 3x Portrait/Landscape + Mobile 4x and computes exact % deltas', () => {
+  assert.equal(BENCH_PROFILES.desktop1440p.width, 2560)
+  assert.equal(BENCH_PROFILES.desktop1440p.height, 1440)
+  assert.equal(BENCH_PROFILES.iphonePortrait3x.width, 402)
+  assert.equal(BENCH_PROFILES.iphonePortrait3x.height, 874)
+  assert.equal(BENCH_PROFILES.iphonePortrait3x.dpr, 3)
+  assert.equal(BENCH_PROFILES.iphoneLandscape3x.width, 874)
+  assert.equal(BENCH_PROFILES.iphoneLandscape3x.height, 402)
+  assert.equal(BENCH_PROFILES.iphoneLandscape3x.dpr, 3)
+  assert.equal(pctDelta(100, 75), '-25.0%')
+  const deltas = computeProfileDeltas(
+    { coldBootMs: 2000, fpsAvg: 60, frameP95Ms: 16.0, maxMs: 40.0, vramMb: 120, gpuDriverStalls50: 3 },
+    { coldBootMs: 1500, fpsAvg: 120, frameP95Ms: 8.0, maxMs: 16.0, vramMb: 90, gpuDriverStalls50: 0 },
+  )
+  assert.equal(deltas.coldBootMs, '-25.0%')
+  assert.equal(deltas.fpsAvg, '+100.0%')
+  assert.equal(deltas.frameP95Ms, '-50.0%')
+  assert.equal(deltas.vramMb, '-25.0%')
+  assert.equal(deltas.gpuDriverStalls50Diff, -3)
 })

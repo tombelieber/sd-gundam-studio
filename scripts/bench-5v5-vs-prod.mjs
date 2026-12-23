@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 /**
- * Apples-to-Apples 5v5 Kowloon Clash Stress Benchmark: Prod Baseline vs New Preview
+ * Apples-to-Apples 5v5 Kowloon Clash Stress Benchmark: Prod v1.31 vs Preview WebGPU
  * (`npm run bench:5v5 -- --preview <built-site-dir-or-url> [--prod https://sd-gundam-studio.tomtang3.ai/play]`)
  *
  * Runs active 5v5 Kowloon Clash combat (10 full 3D skeletal Gundams fighting with beams,
  * DRAGOONs, Wings of Light, shields, and destruction — NEVER idle load/fly!) on real
  * Apple Silicon Metal GPU across:
- *   1. Desktop (1280x720 @ 1x)
- *   2. Mobile 4x CPU Throttle (844x390 @ 2x, 4x CPU slowdown)
+ *   1. Desktop 1440p (2560x1440 @ 1x)
+ *   2. iPhone 3x DPR Portrait (402x874 @ 3x)
+ *   3. iPhone 3x DPR Landscape (874x402 @ 3x)
+ *   4. Mobile 4x CPU Throttle (844x390 @ 2x, 4x CPU slowdown)
+ *
+ * Reports truthful presented render-frame intervals (`workerFps` / `workerP95Ms` / `workerMaxMs`
+ * when an Offscreen Render Worker is active — NEVER idle Main-Thread rAF), `gpuDriverStalls50`,
+ * cold boot, hitches, JS/sim/render/HUD P95, draw calls/triangles, post-GC JS heap, complete
+ * VRAM breakdown (`surveyAtlas` + `RenderTargets` + `KTX2` + `DataTextures`), and exact `%` deltas.
  * Zero screenshots are taken during timing windows so GPU readback never pollutes p95/maxMs.
  */
 import { spawn } from 'node:child_process'
@@ -15,6 +22,12 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  extractTruthfulFrameMetrics,
+  extractTruthfulVram,
+  isSoftwareRenderer,
+} from './perf-gate.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -32,15 +45,93 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
   '.ktx2': 'image/ktx2',
 }
+
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
+export const BENCH_PROFILES = Object.freeze({
+  desktop1440p: {
+    key: 'desktop1440p',
+    title: 'Desktop 1440p (2560x1440 @ 1x)',
+    width: 2560,
+    height: 1440,
+    dpr: 1,
+    mobile: false,
+    cpuRate: 1,
+    ua: null,
+    orientation: null,
+  },
+  iphonePortrait3x: {
+    key: 'iphonePortrait3x',
+    title: 'iPhone 3x Portrait (402x874 @ 3x)',
+    width: 402,
+    height: 874,
+    dpr: 3,
+    mobile: true,
+    cpuRate: 1,
+    ua: IPHONE_UA,
+    orientation: { type: 'portraitPrimary', angle: 0 },
+  },
+  iphoneLandscape3x: {
+    key: 'iphoneLandscape3x',
+    title: 'iPhone 3x Landscape (874x402 @ 3x)',
+    width: 874,
+    height: 402,
+    dpr: 3,
+    mobile: true,
+    cpuRate: 1,
+    ua: IPHONE_UA,
+    orientation: { type: 'landscapePrimary', angle: 90 },
+  },
+  mobile4x: {
+    key: 'mobile4x',
+    title: 'Mobile 4x CPU (844x390 @ 2x, 4x CPU)',
+    width: 844,
+    height: 390,
+    dpr: 2,
+    mobile: true,
+    cpuRate: 4,
+    ua: IPHONE_UA,
+    orientation: { type: 'landscapePrimary', angle: 90 },
+  },
+})
+
+const DEFAULT_PROFILE_KEYS = ['desktop1440p', 'iphonePortrait3x', 'iphoneLandscape3x', 'mobile4x']
+
 function parseArgs(argv) {
-  const out = { preview: '', prod: 'https://sd-gundam-studio.tomtang3.ai/play' }
+  const out = {
+    preview: '',
+    prod: 'https://sd-gundam-studio.tomtang3.ai/play',
+    profiles: DEFAULT_PROFILE_KEYS.slice(),
+    allowSoftware: false,
+    chrome: '',
+  }
   for (let i = 2; i < argv.length; i++) {
-    if (argv[i] === '--preview' && argv[i + 1]) out.preview = argv[++i]
-    else if (argv[i] === '--prod' && argv[i + 1]) out.prod = argv[++i]
+    const tok = argv[i]
+    if (tok === '--preview' && argv[i + 1]) out.preview = argv[++i]
+    else if (tok === '--prod' && argv[i + 1]) out.prod = argv[++i]
+    else if (tok === '--profiles' && argv[i + 1]) {
+      out.profiles = argv[++i].split(',').map(s => s.trim()).filter(Boolean)
+    } else if (tok === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
+    else if (tok === '--allow-software') out.allowSoftware = true
   }
   return out
+}
+
+function findChromeBinary(override = '') {
+  const candidates = [
+    override,
+    process.env.CHROME_BIN,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].filter(Boolean)
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin
+  }
+  throw new Error('Could not locate Chrome binary. Pass --chrome <path> or set CHROME_BIN.')
 }
 
 function startStaticServer(siteDir) {
@@ -69,7 +160,7 @@ function startStaticServer(siteDir) {
         close: () => {
           server.closeAllConnections?.()
           return new Promise(d => server.close(d))
-        }
+        },
       })
     })
   })
@@ -110,14 +201,25 @@ class CdpClient {
   close() { try { this.ws?.close() } catch {} }
 }
 
-async function launchIsolatedChrome() {
+async function launchIsolatedChrome(chromeBin, width, height) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-5v5-iso-'))
-  const child = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-    '--headless=new', '--use-gl=angle', '--use-angle=metal', '--enable-webgl', '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist', '--no-first-run', '--no-default-browser-check',
-    '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding', '--mute-audio', '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`, '--window-size=1280,720', 'about:blank'
+  const child = spawn(chromeBin, [
+    '--headless=new',
+    '--use-gl=angle',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    '--enable-webgl',
+    '--enable-unsafe-webgpu',
+    '--ignore-gpu-blocklist',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--mute-audio',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    `--window-size=${Math.min(width, 2560)},${Math.min(height, 1440)}`,
+    'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   const wsUrl = await new Promise((resolve, reject) => {
@@ -131,13 +233,14 @@ async function launchIsolatedChrome() {
   const browser = new CdpClient(wsUrl)
   await browser.connect()
   return {
-    browser, port: Number(new URL(wsUrl).port),
+    browser,
+    port: Number(new URL(wsUrl).port),
     async close() {
       browser.close()
       try { child.kill('SIGTERM') } catch {}
       await sleep(300)
       fs.rmSync(userDataDir, { recursive: true, force: true })
-    }
+    },
   }
 }
 
@@ -146,42 +249,100 @@ async function tapKey(page, code, key, vk, holdMs = 45) {
   await sleep(holdMs)
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
 }
+
 async function clickMouse(page, x, y, button = 'left', holdMs = 65) {
   const buttons = button === 'right' ? 2 : 1
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount: 1 })
   await sleep(holdMs)
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 })
 }
+
 async function waitCond(page, expr, timeoutMs = 30000) {
   const end = Date.now() + timeoutMs
-  while (Date.now() < end) { if (await page.evalJson(expr)) return true; await sleep(100) }
+  while (Date.now() < end) {
+    if (await page.evalJson(expr)) return true
+    await sleep(100)
+  }
   return false
 }
 
-async function measure5v5Run(url, { mobile = false, cpuRate = 1, label = '' }) {
-  const chrome = await launchIsolatedChrome()
+export function pctDelta(base, cur) {
+  if (!Number.isFinite(base) || !Number.isFinite(cur) || base === 0) return 'n/a'
+  const d = ((cur - base) / base) * 100
+  return `${d >= 0 ? '+' : ''}${d.toFixed(1)}%`
+}
+
+export function computeProfileDeltas(prod, preview) {
+  return {
+    coldBootMs: pctDelta(prod?.coldBootMs, preview?.coldBootMs),
+    fpsAvg: pctDelta(prod?.fpsAvg, preview?.fpsAvg),
+    frameP95Ms: pctDelta(prod?.frameP95Ms, preview?.frameP95Ms),
+    maxMs: pctDelta(prod?.maxMs, preview?.maxMs),
+    jsP95Ms: pctDelta(prod?.jsP95Ms, preview?.jsP95Ms),
+    simP95Ms: pctDelta(prod?.simP95Ms, preview?.simP95Ms),
+    renderP95Ms: pctDelta(prod?.renderP95Ms, preview?.renderP95Ms),
+    hudP95Ms: pctDelta(prod?.hudP95Ms, preview?.hudP95Ms),
+    drawCallsWol: pctDelta(prod?.drawCallsWol, preview?.drawCallsWol),
+    trianglesWol: pctDelta(prod?.trianglesWol, preview?.trianglesWol),
+    heapMb: pctDelta(prod?.heapMb, preview?.heapMb),
+    postGcHeapMb: pctDelta(prod?.postGcHeapMb, preview?.postGcHeapMb),
+    vramMb: pctDelta(prod?.vramMb, preview?.vramMb),
+    hitches33Diff: (preview?.hitches33 ?? 0) - (prod?.hitches33 ?? 0),
+    hitches50Diff: (preview?.hitches50 ?? 0) - (prod?.hitches50 ?? 0),
+    freezes120Diff: (preview?.freezes120 ?? 0) - (prod?.freezes120 ?? 0),
+    gpuDriverStalls50Diff: (preview?.gpuDriverStalls50 ?? 0) - (prod?.gpuDriverStalls50 ?? 0),
+  }
+}
+
+async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = false }) {
+  const chrome = await launchIsolatedChrome(chromeBin, profile.width, profile.height)
   try {
     const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
     const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
     await page.connect()
-    await page.send('Page.enable'); await page.send('Runtime.enable')
-    if (mobile) {
-      await page.send('Emulation.setDeviceMetricsOverride', {
-        width: 844, height: 390, deviceScaleFactor: 2, mobile: true,
-        screenOrientation: { type: 'landscapePrimary', angle: 90 }
-      })
-      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-    } else {
-      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false })
+    await page.send('Page.enable')
+    await page.send('Runtime.enable')
+    if (profile.ua) {
+      await page.send('Emulation.setUserAgentOverride', { userAgent: profile.ua, platform: 'iPhone' })
     }
-    if (cpuRate > 1) await page.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: profile.width,
+      height: profile.height,
+      deviceScaleFactor: profile.dpr,
+      mobile: profile.mobile,
+      ...(profile.orientation ? { screenOrientation: profile.orientation } : {}),
+    })
+    if (profile.mobile) {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    }
+    if (profile.cpuRate > 1) {
+      await page.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuRate })
+    }
 
     const t0 = performance.now()
     await page.send('Page.navigate', { url })
-    const ok = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled)`, 30000)
+    const ok = await waitCond(
+      page,
+      `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled)`,
+      35000,
+    )
     const coldBootMs = Math.round(performance.now() - t0)
     if (!ok) throw new Error(`${label}: boot timeout`)
-    await sleep(mobile ? 1000 : 700)
+
+    const renderer = await page.evalJson(`(() => {
+      const c = document.createElement('canvas')
+      const gl = c.getContext('webgl2') || c.getContext('webgl')
+      if (!gl) return 'NO_WEBGL'
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      return String(r || 'UNKNOWN')
+    })()`)
+    if (!allowSoftware && isSoftwareRenderer(renderer)) {
+      throw new Error(`${label}: refusing software GPU "${renderer}"`)
+    }
+
+    await sleep(profile.mobile ? 1000 : 750)
 
     // Enter 5v5 Kowloon Clash (#rules -> #type2 -> #drill)
     await page.evalJson(`document.getElementById('rules').click()`)
@@ -190,98 +351,147 @@ async function measure5v5Run(url, { mobile = false, cpuRate = 1, label = '' }) {
     await sleep(250)
     await page.evalJson(`window.__arenaMetrics?.reset?.()`)
     await page.evalJson(`document.getElementById('drill').click()`)
-    await sleep(1600)
+    await sleep(1800)
     const entryRep = await page.evalJson(`window.__arenaMetrics?.report?.()`)
     const entryFreezes120 = entryRep?.freezes120 ?? 0
+    const entryMaxMs = entryRep?.maxMs ?? 0
 
-    // Reset metrics after initial entry and run 8s intense 5v5 Kowloon Clash combat (all 9 bots + player firing/dashing/WoL)
+    // Reset metrics after initial entry and run 8s intense 5v5 Kowloon Clash combat
     await page.evalJson(`window.__arenaMetrics?.reset?.()`)
-    const cx = mobile ? 422 : 640, cy = mobile ? 195 : 360
+    const cx = Math.round(profile.width * 0.5)
+    const cy = Math.round(profile.height * 0.5)
+    let wolRep = null
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
     for (let step = 0; step < 8; step++) {
       if (step === 1) await tapKey(page, 'Digit2', '2', 50)
       if (step === 2) await tapKey(page, 'Digit3', '3', 51)
       if (step === 4) await tapKey(page, 'KeyR', 'r', 82)
-      if (step === 5) await tapKey(page, 'Digit2', '2', 50)
-      if (step === 6) await tapKey(page, 'KeyE', 'e', 69)
+      if (step === 5) {
+        await tapKey(page, 'KeyQ', 'q', 81)
+        await sleep(350)
+        wolRep = await page.evalJson(`window.__arenaMetrics?.report?.()`)
+      }
+      if (step === 6) await tapKey(page, 'KeyG', 'g', 71)
       if (step === 7) await tapKey(page, 'KeyE', 'e', 69)
       await clickMouse(page, cx, cy, 'left', 90)
-      await sleep(880)
+      await sleep(step === 5 ? 530 : 880)
     }
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
     await sleep(300)
 
-    const result = await page.evalJson(`(() => {
-      try { window.gc?.() } catch {}
-      const rep = window.__arenaMetrics?.report?.() || {};
-      const eng = window.__arenaEngine || {};
-      const heapMb = performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null;
-      return {
-        backend: eng.backend || 'webgl2',
-        worker: Boolean(eng.offscreenWorker),
-        vramMb: eng.vramMb ?? null,
-        heapMb,
-        fpsAvg: rep.fpsAvg ?? null,
-        totalP95: rep.total?.p95 ?? null,
-        simP95: rep.sim?.p95 ?? null,
-        renderP95: rep.render?.p95 ?? null,
-        maxMs: rep.maxMs ?? null,
-        hitches50: rep.hitches50 ?? 0,
-        freezes120: rep.freezes120 ?? 0,
-        drawCalls: rep.callsPeak ?? rep.calls ?? eng.calls ?? null,
-        triangles: rep.trianglesPeak ?? rep.triangles ?? eng.triangles ?? null
-      };
-    })()`)
+    const { rep, eng, liveHeapMb } = await page.evalJson(`(() => ({
+      rep: window.__arenaMetrics?.report?.() || {},
+      eng: window.__arenaEngine || null,
+      liveHeapMb: performance?.memory?.usedJSHeapSize ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
+    }))()`)
+
+    // Trigger GC strictly AFTER timed window completes to measure retained JS heap.
+    let postGcHeapMb = liveHeapMb ?? rep?.heapMb ?? null
+    try {
+      await page.send('HeapProfiler.enable')
+      await page.send('HeapProfiler.collectGarbage')
+      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null`)
+      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+    } catch {}
+
+    const truthful = extractTruthfulFrameMetrics(rep, eng)
+    const vramInfo = extractTruthfulVram(eng, rep)
+    const wolCalls = wolRep?.gpu?.calls ?? rep?.gpu?.calls ?? null
+    const wolTris = wolRep?.gpu?.triangles ?? rep?.gpu?.triangles ?? null
+
     page.close()
-    return { label, coldBootMs, entryFreezes120, ...result }
+    return {
+      label,
+      profile: profile.key,
+      viewport: `${profile.width}x${profile.height}@${profile.dpr}x`,
+      cpuRate: profile.cpuRate,
+      renderer,
+      backend: eng?.backend || 'webgl2',
+      workerActive: truthful.workerActive,
+      coldBootMs,
+      entryFreezes120,
+      entryMaxMs,
+      frames: rep?.frames ?? 0,
+      fpsAvg: truthful.fpsAvg,
+      frameP95Ms: truthful.frameP95Ms,
+      maxMs: truthful.maxMs,
+      workerFps: truthful.workerFps,
+      workerP95Ms: truthful.workerP95Ms,
+      workerMaxMs: truthful.workerMaxMs,
+      mainThreadFpsAvg: truthful.mainThreadFpsAvg,
+      mainThreadP95Ms: truthful.mainThreadP95Ms,
+      mainThreadMaxMs: truthful.mainThreadMaxMs,
+      hitches33: rep?.hitches33 ?? 0,
+      hitches50: rep?.hitches50 ?? 0,
+      freezes120: rep?.freezes120 ?? 0,
+      gpuDriverStalls50: truthful.gpuDriverStalls50,
+      jsP95Ms: rep?.js?.p95 ?? null,
+      simP95Ms: rep?.phases?.sim?.p95 ?? null,
+      renderP95Ms: rep?.phases?.render?.p95 ?? null,
+      hudP95Ms: rep?.phases?.hud?.p95 ?? null,
+      drawCallsWol: wolCalls,
+      trianglesWol: wolTris,
+      drawCallsEnd: rep?.gpu?.calls ?? null,
+      trianglesEnd: rep?.gpu?.triangles ?? null,
+      textures: rep?.gpu?.textures ?? null,
+      heapMb: liveHeapMb ?? rep?.heapMb ?? null,
+      postGcHeapMb,
+      vramMb: vramInfo.vramMb || null,
+      vramBreakdown: vramInfo.vramBreakdown,
+      verdict: rep?.verdict ?? 'unknown',
+      worst: (rep?.worst || []).slice(0, 3),
+    }
   } finally {
     await chrome.close()
   }
 }
 
-function pctDelta(base, cur) {
-  if (!Number.isFinite(base) || !Number.isFinite(cur) || base === 0) return 'n/a'
-  const d = ((cur - base) / base) * 100
-  return `${d >= 0 ? '+' : ''}${d.toFixed(1)}%`
-}
-
 async function main() {
   const args = parseArgs(process.argv)
-  if (!args.preview) throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>]')
+  if (!args.preview) {
+    throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>] [--profiles desktop1440p,iphonePortrait3x,iphoneLandscape3x,mobile4x]')
+  }
+  const chromeBin = findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
   const server = isUrl ? null : await startStaticServer(args.preview)
   const previewUrl = isUrl ? args.preview : server.url
 
   try {
-    const prodDesktop = await measure5v5Run(args.prod, { mobile: false, cpuRate: 1, label: 'Prod v1.31 (Desktop 5v5)' })
-    const prevDesktop = await measure5v5Run(previewUrl, { mobile: false, cpuRate: 1, label: 'Preview WebGPU (Desktop 5v5)' })
-    const prodMobile4x = await measure5v5Run(args.prod, { mobile: true, cpuRate: 4, label: 'Prod v1.31 (Mobile 4x 5v5)' })
-    const prevMobile4x = await measure5v5Run(previewUrl, { mobile: true, cpuRate: 4, label: 'Preview WebGPU (Mobile 4x 5v5)' })
-
-    console.log(JSON.stringify({
-      prodDesktop, prevDesktop,
-      desktopDeltas: {
-        coldBootMs: pctDelta(prodDesktop.coldBootMs, prevDesktop.coldBootMs),
-        totalP95: pctDelta(prodDesktop.totalP95, prevDesktop.totalP95),
-        maxMs: pctDelta(prodDesktop.maxMs, prevDesktop.maxMs),
-        vramMb: pctDelta(prodDesktop.vramMb, prevDesktop.vramMb),
-        heapMb: pctDelta(prodDesktop.heapMb, prevDesktop.heapMb),
-      },
-      prodMobile4x, prevMobile4x,
-      mobile4xDeltas: {
-        coldBootMs: pctDelta(prodMobile4x.coldBootMs, prevMobile4x.coldBootMs),
-        totalP95: pctDelta(prodMobile4x.totalP95, prevMobile4x.totalP95),
-        maxMs: pctDelta(prodMobile4x.maxMs, prevMobile4x.maxMs),
-        vramMb: pctDelta(prodMobile4x.vramMb, prevMobile4x.vramMb),
-        heapMb: pctDelta(prodMobile4x.heapMb, prevMobile4x.heapMb),
+    const results = {}
+    for (const key of args.profiles) {
+      const profile = BENCH_PROFILES[key]
+      if (!profile) throw new Error(`Unknown benchmark profile "${key}". Valid: ${Object.keys(BENCH_PROFILES).join(', ')}`)
+      const prod = await measure5v5Run(args.prod, profile, {
+        label: `Prod v1.31 (${profile.title})`,
+        chromeBin,
+        allowSoftware: args.allowSoftware,
+      })
+      const preview = await measure5v5Run(previewUrl, profile, {
+        label: `Preview WebGPU (${profile.title})`,
+        chromeBin,
+        allowSoftware: args.allowSoftware,
+      })
+      results[key] = {
+        profile: profile.title,
+        prod,
+        preview,
+        deltas: computeProfileDeltas(prod, preview),
       }
+    }
+    console.log(JSON.stringify({
+      timestamp: new Date().toISOString(),
+      prodUrl: args.prod,
+      previewUrl,
+      profiles: results,
     }, null, 2))
   } finally {
     if (server) await server.close()
   }
 }
 
-main().catch(err => {
-  console.error('[bench-5v5-vs-prod] FAIL:', err)
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(err => {
+    console.error('[bench-5v5-vs-prod] FAIL:', err)
+    process.exit(1)
+  })
+}

@@ -53,6 +53,25 @@ const INSTANCED_COLOR_POOLS = [
   'arena/formation.mjs',
 ]
 
+const WEBGPU_INSTANCED_UPLOAD_FILES = [
+  'arena/formation.mjs',
+  'arena/fx-flight.mjs',
+  'arena/fx-afterburn.mjs',
+  'arena/tram-cars.mjs',
+  'arena/roads-vehicles.mjs',
+  'arena/shore-crown.mjs',
+  'arena/contact.mjs',
+  'photons.js',
+]
+
+const TSL_ZERO_POLL_FILES = [
+  'arena/skyline.mjs',
+  'arena/atmosphere.mjs',
+  'arena/moving-sky.mjs',
+  'arena/water.mjs',
+  'arena/lens-tsl.mjs',
+]
+
 const HYGIENE_SELF_EXEMPT = new Set([
   'publish/build.cjs',
   'scripts/check-perf-invariants.mjs',
@@ -168,6 +187,49 @@ export function extractFunctionBody(strippedSource, fnName) {
     else if (ch === '}') braceDepth--
   }
   return strippedSource.slice(start, i)
+}
+
+/**
+ * Walk enclosing `{ ... }` blocks around `targetIndex` in comment-stripped JS
+ * and return true if any enclosing `if (...)` header matches `guardRe`.
+ */
+export function isInsideIfGuard(stripped, targetIndex, guardRe) {
+  let quote = ''
+  let esc = false
+  const openBraces = []
+  for (let i = 0; i < targetIndex && i < stripped.length; i++) {
+    const ch = stripped[i]
+    if (quote) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+    if (ch === '{') openBraces.push(i)
+    else if (ch === '}') openBraces.pop()
+  }
+  for (const bracePos of openBraces) {
+    let p = bracePos - 1
+    while (p >= 0 && /\s/.test(stripped[p])) p--
+    if (p < 0 || stripped[p] !== ')') continue
+    let pDepth = 1
+    const condEnd = p
+    p--
+    while (p >= 0 && pDepth > 0) {
+      const c = stripped[p--]
+      if (c === ')') pDepth++
+      else if (c === '(') pDepth--
+    }
+    const condStart = p + 1
+    let kwEnd = p
+    while (kwEnd >= 0 && /\s/.test(stripped[kwEnd])) kwEnd--
+    if (kwEnd >= 1 && stripped.slice(kwEnd - 1, kwEnd + 1) === 'if' && (kwEnd - 2 < 0 || !/[\w$]/.test(stripped[kwEnd - 2]))) {
+      const cond = stripped.slice(condStart, condEnd + 1)
+      if (guardRe.test(cond)) return true
+    }
+  }
+  return false
 }
 
 /**
@@ -815,7 +877,243 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 22. Staged public-repo hygiene (pre-commit only)
+  // 22. Layer 1 (2027 WebGPU): Mobile skyline shell ratio must stay >= 0.65 (never bare grey ground)
+  {
+    const errs = []
+    const texMemSrc = readRel(absRoot, 'arena/texture-memory.mjs')
+    if (texMemSrc == null) errs.push('arena/texture-memory.mjs missing')
+    else {
+      const stripped = stripJsComments(texMemSrc)
+      const m = stripped.match(/\bMOBILE_SKYLINE_SHELL_RATIO\s*=\s*([0-9.]+)/)
+      if (!m) errs.push('arena/texture-memory.mjs missing MOBILE_SKYLINE_SHELL_RATIO')
+      else if (Number(m[1]) < 0.65) {
+        errs.push(`arena/texture-memory.mjs MOBILE_SKYLINE_SHELL_RATIO=${m[1]} < 0.65 (guts HK/West Kowloon skyline)`)
+      }
+    }
+    record(
+      'webgpu-mobile-skyline-shell-ratio',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'MOBILE_SKYLINE_SHELL_RATIO >= 0.65 intact',
+    )
+  }
+
+  // 23. Layer 1 (2027 WebGPU): Compact 4-byte hardware vertex formats (no full Float32 expansion of Int8/Uint8/Int16)
+  {
+    const errs = []
+    const tslSrc = readRel(absRoot, 'arena/tsl-helpers.mjs')
+    if (tslSrc == null) errs.push('arena/tsl-helpers.mjs missing')
+    else {
+      const stripped = stripJsComments(tslSrc)
+      const body = extractFunctionBody(stripped, 'upgradeGeometryForWebGPU')
+      if (!body) errs.push('upgradeGeometryForWebGPU() missing in arena/tsl-helpers.mjs')
+      else {
+        const hasCompactPack = /\bpackNormalizedGroup\s*\(/.test(body) && /\bNORMALIZED_FAMILY_META\b/.test(body)
+        const hasLegacyExpandAll = /\btoInterleave\b/.test(body) && !hasCompactPack
+        if (!hasCompactPack || hasLegacyExpandAll) {
+          errs.push('arena/tsl-helpers.mjs upgradeGeometryForWebGPU() must pack normalized Int8/Uint8/Int16/Uint16 into compact 4-byte hardware formats (packNormalizedGroup + NORMALIZED_FAMILY_META) instead of full Float32 expansion')
+        }
+        const packBody = extractFunctionBody(stripped, 'packNormalizedGroup')
+        if (packBody && !/BufferAttribute\s*\([^;\n]*,\s*true\s*\)/.test(packBody)) {
+          errs.push('arena/tsl-helpers.mjs packNormalizedGroup() must emit normalized=true hardware BufferAttributes')
+        }
+      }
+    }
+    const headerSrc = readRel(absRoot, 'arena/survey-header.mjs')
+    if (headerSrc != null) {
+      const stripped = stripJsComments(headerSrc)
+      const body = extractFunctionBody(stripped, 'promoteSurveyWebGPUSlab')
+      if (body) {
+        if (/\bvertices\s*\*\s*10\b/.test(body) || /\binvU16\s*=\s*1\s*\/\s*65535\b/.test(body) || /\binvI8\s*=\s*1\s*\/\s*127\b/.test(body)) {
+          errs.push('arena/survey-header.mjs promoteSurveyWebGPUSlab() still expands survey vertices into 10-float Float32 (40B/v)')
+        }
+        if (!/\bUint16Array\b/.test(body) || !/\bInt8Array\b/.test(body)) {
+          errs.push('arena/survey-header.mjs promoteSurveyWebGPUSlab() must preserve compact Uint16Array pos/uv and Int8Array normal views')
+        }
+      }
+    }
+    const workerSrc = readRel(absRoot, 'arena/survey-worker-entry.mjs')
+    if (workerSrc == null) errs.push('arena/survey-worker-entry.mjs missing')
+    else {
+      const stripped = stripJsComments(workerSrc)
+      if (/\bwebgpuPromoted\s*:\s*true\b/.test(stripped) && !/\bwebgpuCompact\s*:\s*true\b/.test(stripped)) {
+        errs.push('arena/survey-worker-entry.mjs still posts legacy Float32-expanded webgpuPromoted slab instead of webgpuCompact')
+      }
+      if (/\bnew\s+Float32Array\s*\(/.test(stripped)) {
+        errs.push('arena/survey-worker-entry.mjs allocates Float32Array vertex expansion in survey worker')
+      }
+    }
+    record(
+      'webgpu-compact-vertex-formats',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : '4-byte hardware normalized vertex packing intact (no Float32 Int8/Uint8/Int16 expansion)',
+    )
+  }
+
+  // 24. Layer 1 (2027 WebGPU): WebGPU must NOT skip releaseStaticSceneCpuMemory in arena/airspace.mjs
+  {
+    const errs = []
+    const airSrc = readRel(absRoot, 'arena/airspace.mjs')
+    if (airSrc == null) errs.push('arena/airspace.mjs missing')
+    else {
+      const stripped = stripJsComments(airSrc)
+      const callRe = /\breleaseStaticSceneCpuMemory\s*\(/g
+      let totalCalls = 0
+      let webgpuReachableCalls = 0
+      let m
+      while ((m = callRe.exec(stripped)) !== null) {
+        totalCalls++
+        const lead = stripped.slice(Math.max(0, m.index - 80), m.index)
+        const inlineSkipped = /if\s*\([^)]*!\s*isWebGPU[^)]*\)\s*$|!\s*isWebGPU\s*&&\s*$/.test(lead)
+        const blockSkipped = isInsideIfGuard(stripped, m.index, /!\s*isWebGPU\b/)
+        if (!inlineSkipped && !blockSkipped) webgpuReachableCalls++
+      }
+      if (totalCalls === 0) {
+        errs.push('arena/airspace.mjs missing releaseStaticSceneCpuMemory() call')
+      } else if (webgpuReachableCalls === 0) {
+        errs.push('arena/airspace.mjs skips releaseStaticSceneCpuMemory() on WebGPU (guarded behind !isWebGPU)')
+      }
+    }
+    record(
+      'webgpu-release-static-cpu-memory',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'releaseStaticSceneCpuMemory() enabled on WebGPU',
+    )
+  }
+
+  // 25. Layer 1 (2027 WebGPU): Zero-particle compute pass short-circuit in arena/compute-fx.mjs
+  {
+    const errs = []
+    const fxSrc = readRel(absRoot, 'arena/compute-fx.mjs')
+    if (fxSrc == null) errs.push('arena/compute-fx.mjs missing')
+    else {
+      const stripped = stripJsComments(fxSrc)
+      const updateBody = extractFunctionBody(stripped, 'update')
+      if (!updateBody) {
+        errs.push('update() missing in arena/compute-fx.mjs')
+      } else {
+        const computeIdx = updateBody.search(/\brenderer\s*\??\.\s*compute\s*\(/)
+        if (computeIdx < 0) {
+          errs.push('arena/compute-fx.mjs update() missing renderer.compute() dispatch')
+        } else {
+          const beforeCompute = updateBody.slice(0, computeIdx)
+          const hidesMesh = /\bmesh\.visible\s*=\s*false\b/.test(beforeCompute)
+          const returnsEarly = /\breturn\b/.test(beforeCompute)
+          if (!hidesMesh || !returnsEarly) {
+            errs.push('arena/compute-fx.mjs update() must short-circuit 0-particle idle state (mesh.visible = false + early return before renderer.compute)')
+          }
+        }
+      }
+    }
+    record(
+      'webgpu-compute-fx-zero-shortcircuit',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'compute-fx.mjs hides mesh and skips compute() when 0 particles are alive',
+    )
+  }
+
+  // 26. Layer 1 (2027 WebGPU): Zero un-ranged _wgInstStorage.needsUpdate=true & zero duplicate WebGPU instanced uploads
+  {
+    const errs = []
+    const hasDuplicateInstancedUpload = (stripped, storageKey, legacyAttr) => {
+      const storageRe = new RegExp(`\\bif\\s*\\(([^)]*\\b${storageKey}\\b[^)]*)\\)\\s*(?:\\{[^}]*\\}|[^;\\n]+)`, 'g')
+      const negRe = new RegExp(`!\\s*[\\w.?]*\\b${storageKey}\\b`)
+      const legacyUploadRe = new RegExp(`(?:uploadRange|syncAttr)\\s*\\([^;\\n]*\\.${legacyAttr}\\b|\\.${legacyAttr}\\s*\\.\\s*needsUpdate\\s*=\\s*true\\b`)
+      let m
+      while ((m = storageRe.exec(stripped)) !== null) {
+        if (negRe.test(m[1])) continue
+        const after = stripped.slice(m.index + m[0].length)
+        if (/^\s*;?\s*else\b/.test(after)) continue
+        const nearby = stripped.slice(Math.max(0, m.index - 180), Math.min(stripped.length, m.index + m[0].length + 180))
+        if (legacyUploadRe.test(nearby)) return true
+      }
+      return false
+    }
+    for (const rel of WEBGPU_INSTANCED_UPLOAD_FILES) {
+      const src = readRel(absRoot, rel)
+      if (src == null) { errs.push(`${rel} missing`); continue }
+      const stripped = stripJsComments(src)
+      if (/\b_wgInst(?:Color)?Storage\s*\.\s*needsUpdate\s*=\s*true\b/.test(stripped)) {
+        errs.push(`${rel} performs un-ranged _wgInst(Color)Storage.needsUpdate = true (must use uploadRange)`)
+      }
+      if (/\b_wgInstStorage\b/.test(stripped) && hasDuplicateInstancedUpload(stripped, '_wgInstStorage', 'instanceMatrix')) {
+        errs.push(`${rel} uploads both instanceMatrix and _wgInstStorage on WebGPU (duplicate writeBuffer)`)
+      }
+      if (/\b_wgInstColorStorage\b/.test(stripped) && hasDuplicateInstancedUpload(stripped, '_wgInstColorStorage', 'instanceColor')) {
+        errs.push(`${rel} uploads both instanceColor and _wgInstColorStorage on WebGPU (duplicate writeBuffer)`)
+      }
+    }
+    record(
+      'webgpu-instanced-upload-dedup-and-range',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `0 un-ranged _wgInstStorage uploads & 0 duplicate WebGPU uploads across ${WEBGPU_INSTANCED_UPLOAD_FILES.length} files`,
+    )
+  }
+
+  // 27. Layer 1 (2027 WebGPU): WebGPU chunk modulepreload in pack.mjs + parallel rig0 fetch with createArenaRenderer() in airspace.mjs
+  {
+    const errs = []
+    const packSrc = readRel(absRoot, 'arena/pack.mjs')
+    if (packSrc == null) errs.push('arena/pack.mjs missing')
+    else {
+      const stripped = stripJsComments(packSrc)
+      const hasModulePreload = /rel="modulepreload"/.test(stripped)
+      const preloadsWebGpu = /three\\?\.webgpu|webgpu/i.test(stripped) && /(?:three\\?\.tsl|airspace)/i.test(stripped)
+      if (!hasModulePreload || !preloadsWebGpu) {
+        errs.push('arena/pack.mjs missing WebGPU/TSL/airspace chunk modulepreload wiring')
+      }
+    }
+    const airSrc = readRel(absRoot, 'arena/airspace.mjs')
+    if (airSrc == null) errs.push('arena/airspace.mjs missing')
+    else {
+      const stripped = stripJsComments(airSrc)
+      const body = extractFunctionBody(stripped, 'airspace')
+      if (!body) errs.push('airspace() missing in arena/airspace.mjs')
+      else {
+        const rendererInitIdx = body.search(/\bcreateArenaRenderer\s*\(/)
+        if (rendererInitIdx < 0) errs.push('arena/airspace.mjs missing createArenaRenderer()')
+        else {
+          const beforeRenderer = body.slice(0, rendererInitIdx)
+          if (!/\bpaths\s*\??\.\s*rigs\b/.test(beforeRenderer) && !/\breadRig\s*\(/.test(beforeRenderer)) {
+            errs.push('arena/airspace.mjs must kick off Wave-1 rig0 fetch in parallel BEFORE await createArenaRenderer()')
+          }
+        }
+      }
+    }
+    record(
+      'webgpu-parallel-cold-boot-preload',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'pack.mjs preloads WebGPU/TSL/airspace chunks + airspace.mjs fetches rig0 in parallel with createArenaRenderer()',
+    )
+  }
+
+  // 28. Layer 1 (2027 WebGPU): Zero TSL onUpdate/onRenderUpdate polling closures & zero per-frame BindGroup churn
+  {
+    const errs = []
+    for (const rel of TSL_ZERO_POLL_FILES) {
+      const src = readRel(absRoot, rel)
+      if (src == null) { errs.push(`${rel} missing`); continue }
+      const stripped = stripJsComments(src)
+      const matches = stripped.match(/\.\s*on(?:Render)?Update\s*\(/g)
+      const count = matches ? matches.length : 0
+      if (count > 0) {
+        errs.push(`${rel} has ${count} TSL onUpdate/onRenderUpdate polling closure(s) (max 0)`)
+      }
+    }
+    const lensTslSrc = readRel(absRoot, 'arena/lens-tsl.mjs')
+    if (lensTslSrc != null) {
+      const stripped = stripJsComments(lensTslSrc)
+      if (/\bthis\._blurTex\.value\s*=/.test(stripped)) {
+        errs.push('arena/lens-tsl.mjs mutates this._blurTex.value per pass (causes WebGPU BindGroup churn)')
+      }
+    }
+    record(
+      'webgpu-no-tsl-polling-closures',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `0 TSL onUpdate/onRenderUpdate polling closures across ${TSL_ZERO_POLL_FILES.length} modules & 0 bloom BindGroup churn`,
+    )
+  }
+
+  // 29. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

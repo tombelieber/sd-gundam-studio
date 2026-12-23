@@ -13,6 +13,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import zlib from 'node:zlib'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -38,6 +39,7 @@ const BUDGET_CHECKS = [
   ['maxEntryFreezes120', 'entryFreezes120', 'max', 'entry freezes (>=120ms)'],
   ['maxFreezes120', 'freezes120', 'max', 'freezes (>=120ms)'],
   ['maxHitches33', 'hitches33', 'max', 'hitches (>=33.4ms)'],
+  ['maxGpuDriverStalls50', 'gpuDriverStalls50', 'max', 'gpu-driver-stalls (>50ms)'],
   ['maxProgramsDelta', 'programsDelta', 'max', 'shader program delta'],
   ['maxFrameMs', 'maxMs', 'max', 'max frame ms'],
   ['maxCallsWol', 'callsWol', 'max', 'WOL draw calls'],
@@ -48,10 +50,181 @@ const BUDGET_CHECKS = [
   ['maxVramMb', 'vramMb', 'max', 'texture VRAM MB'],
 ]
 
+function firstFinitePositive(...vals) {
+  for (const v of vals) {
+    const n = Number(v)
+    if (Number.isFinite(n) && n > 0) return n
+  }
+  return null
+}
+
+function countGpuDriverStalls50(rep, engineInfo = null) {
+  const explicit = Number(
+    rep?.gpuDriverStalls50 ??
+    rep?.stalls?.gpuDriverStalls50 ??
+    rep?.stalls?.gpuDriver50 ??
+    engineInfo?.gpuDriverStalls50
+  )
+  const seen = new Set()
+  let scanned = 0
+  for (const list of [rep?.worst, rep?.recent]) {
+    if (!Array.isArray(list)) continue
+    for (const h of list) {
+      if (!h || h.cause !== 'gpu-driver-stall') continue
+      const ms = Number(h.totalMs)
+      if (!Number.isFinite(ms) || ms <= 50) continue
+      const key = `${h.atMs ?? ''}:${ms}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      scanned++
+    }
+  }
+  return Math.max(Number.isFinite(explicit) && explicit >= 0 ? Math.round(explicit) : 0, scanned)
+}
+
+/**
+ * Extract truthful presented render-frame metrics.
+ * Whenever an OffscreenCanvas Render Worker is active, report true worker presented
+ * frame intervals (`workerFps` / `workerP95Ms` / `workerMaxMs`) instead of idle
+ * Main-Thread rAF intervals.
+ */
+export function extractTruthfulFrameMetrics(rep, engineInfo = null) {
+  const workerActive = Boolean(
+    engineInfo?.offscreenWorker ||
+    rep?.workerActive ||
+    rep?.offscreenWorker
+  )
+  const workerFps = firstFinitePositive(
+    rep?.workerFps,
+    rep?.worker?.fpsAvg,
+    rep?.worker?.fps,
+    engineInfo?.workerFps,
+  )
+  const workerP95Ms = firstFinitePositive(
+    rep?.workerP95Ms,
+    rep?.worker?.p95Ms,
+    rep?.worker?.p95,
+    engineInfo?.workerP95Ms,
+  )
+  const workerMaxMs = firstFinitePositive(
+    rep?.workerMaxMs,
+    rep?.worker?.maxMs,
+    rep?.worker?.max,
+    engineInfo?.workerMaxMs,
+  )
+  const mainThreadFpsAvg = Number.isFinite(Number(rep?.mainFpsAvg ?? rep?.mainThreadFpsAvg ?? rep?.fpsAvg))
+    ? Number(rep?.mainFpsAvg ?? rep?.mainThreadFpsAvg ?? rep?.fpsAvg)
+    : 0
+  const mainThreadFrames = Number.isFinite(Number(rep?.mainFrames ?? rep?.frames))
+    ? Number(rep?.mainFrames ?? rep?.frames)
+    : 0
+  const mainThreadP95Ms = Number.isFinite(Number(rep?.mainThreadP95Ms ?? rep?.total?.p95))
+    ? Number(rep?.mainThreadP95Ms ?? rep?.total?.p95)
+    : 0
+  const mainThreadMaxMs = Number.isFinite(Number(rep?.mainThreadMaxMs ?? rep?.maxMs))
+    ? Number(rep?.mainThreadMaxMs ?? rep?.maxMs)
+    : 0
+
+  const fpsAvg = workerActive && workerFps != null ? Math.round(workerFps) : mainThreadFpsAvg
+  const frameP95Ms = workerActive && workerP95Ms != null ? Math.round(workerP95Ms * 10) / 10 : mainThreadP95Ms
+  const maxMs = workerActive && workerMaxMs != null ? Math.round(workerMaxMs * 10) / 10 : mainThreadMaxMs
+  const gpuDriverStalls50 = countGpuDriverStalls50(rep, engineInfo)
+
+  return {
+    workerActive,
+    fpsAvg,
+    frameP95Ms,
+    maxMs,
+    workerFps: workerFps != null ? Math.round(workerFps) : null,
+    workerP95Ms: workerP95Ms != null ? Math.round(workerP95Ms * 10) / 10 : null,
+    workerMaxMs: workerMaxMs != null ? Math.round(workerMaxMs * 10) / 10 : null,
+    mainThreadFrames,
+    mainThreadFpsAvg,
+    mainThreadP95Ms,
+    mainThreadMaxMs,
+    gpuDriverStalls50,
+  }
+}
+
+/**
+ * Extract complete GPU texture VRAM accounting (surveyAtlas base/detail +
+ * RenderTargets + KTX2 + DataTextures) so telemetry never under-reports.
+ */
+export function extractTruthfulVram(engineInfo = null, rep = null) {
+  const v = engineInfo?.vram && typeof engineInfo.vram === 'object' ? engineInfo.vram : null
+  const cats = v?.categories && typeof v.categories === 'object' ? v.categories : null
+  let surveyBaseBytes = 0
+  let surveyDetailBytes = 0
+  let renderTargetBytes = 0
+  let ktx2Bytes = 0
+  let dataTextureBytes = 0
+  let otherBytes = 0
+
+  if (Array.isArray(v?.entries)) {
+    for (const e of v.entries) {
+      const bytes = Number(e?.bytes) || 0
+      if (bytes <= 0) continue
+      const cat = String(e?.category || '').toLowerCase()
+      const lbl = String(e?.label || '').toLowerCase()
+      if (cat === 'survey-detail' || cat === 'surveydetail' || /district.*detail|survey.*detail/.test(lbl)) {
+        surveyDetailBytes += bytes
+      } else if (cat === 'survey-base' || cat === 'surveybase' || cat === 'survey' || /district|survey/.test(lbl)) {
+        surveyBaseBytes += bytes
+      } else if (cat === 'render-target' || cat === 'rendertarget' || cat === 'rt' || /target|bloom|mirror|shadow|depth|hdr|scene/.test(lbl)) {
+        renderTargetBytes += bytes
+      } else if (cat === 'ktx2' || e?.compressed || /ktx2|basis|astc|bc7|etc2/.test(lbl)) {
+        ktx2Bytes += bytes
+      } else if (cat === 'data' || cat === 'datatexture' || /data|noise|cloud|lut|breach|hud/.test(lbl)) {
+        dataTextureBytes += bytes
+      } else {
+        otherBytes += bytes
+      }
+    }
+  }
+
+  const toMb = b => Math.round((b / 1048576) * 100) / 100
+  const pickMb = (direct, fallbackBytes) => {
+    const n = Number(direct)
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : toMb(fallbackBytes)
+  }
+
+  const surveyBaseMb = pickMb(v?.surveyBaseMb ?? cats?.surveyBase?.mb ?? cats?.surveyBaseMb ?? cats?.surveyBase, surveyBaseBytes)
+  const surveyDetailMb = pickMb(v?.surveyDetailMb ?? cats?.surveyDetail?.mb ?? cats?.surveyDetailMb ?? cats?.surveyDetail, surveyDetailBytes)
+  const surveyAtlasMb = pickMb(v?.surveyAtlasMb ?? cats?.surveyAtlasMb, surveyBaseBytes + surveyDetailBytes) ||
+    Math.round((surveyBaseMb + surveyDetailMb) * 100) / 100
+  const renderTargetsMb = pickMb(v?.renderTargetMb ?? v?.renderTargetsMb ?? cats?.renderTargets?.mb ?? cats?.renderTargetsMb ?? cats?.renderTargets, renderTargetBytes)
+  const ktx2Mb = pickMb(v?.ktx2Mb ?? cats?.ktx2?.mb ?? cats?.ktx2Mb ?? cats?.ktx2 ?? v?.compressedMb, ktx2Bytes)
+  const dataTexturesMb = pickMb(v?.dataTextureMb ?? v?.dataTexturesMb ?? cats?.dataTextures?.mb ?? cats?.dataTexturesMb ?? cats?.dataTextures, dataTextureBytes)
+  const otherMb = pickMb(v?.otherMb ?? cats?.other?.mb ?? cats?.otherMb, otherBytes)
+  const geometryMb = Number.isFinite(Number(v?.geometryMb)) ? Math.round(Number(v.geometryMb) * 100) / 100 : null
+
+  const rawTotal = Number(engineInfo?.vramMb ?? v?.totalMb ?? rep?.vramMb ?? 0)
+  const vramMb = Number.isFinite(rawTotal) ? Math.round(rawTotal * 100) / 100 : 0
+
+  return {
+    vramMb,
+    vramBreakdown: {
+      totalMb: vramMb,
+      surveyAtlasMb,
+      surveyBaseMb,
+      surveyDetailMb,
+      renderTargetsMb,
+      ktx2Mb,
+      dataTexturesMb,
+      otherMb,
+      ...(geometryMb !== null ? { geometryMb } : {}),
+      compressedMb: Number.isFinite(Number(v?.compressedMb)) ? Math.round(Number(v.compressedMb) * 100) / 100 : ktx2Mb,
+      uncompressedMb: Number.isFinite(Number(v?.uncompressedMb)) ? Math.round(Number(v.uncompressedMb) * 100) / 100 : 0,
+      count: Number(v?.count) || 0,
+    },
+  }
+}
+
 const COLD_LOAD_CHECKS = [
   ['maxBootMs', 'bootMs', 'max', 'cold boot ms'],
   ['maxMainJsBytes', 'mainJsBytes', 'max', 'main entry JS bytes'],
   ['maxStartupJsBytes', 'startupJsBytes', 'max', 'startup JS bytes'],
+  ['maxStartupJsGzipBytes', 'startupJsGzipBytes', 'max', 'startup JS gzip bytes'],
 ]
 
 export function measureSiteBundle(siteDir) {
@@ -68,7 +241,14 @@ export function measureSiteBundle(siteDir) {
   const mainJsBytes = sizeOf(entryHref)
   const uniqueStartup = new Set([entryHref, ...preloadHrefs].filter(Boolean))
   let startupJsBytes = 0
-  for (const href of uniqueStartup) startupJsBytes += sizeOf(href)
+  let startupJsGzipBytes = 0
+  for (const href of uniqueStartup) {
+    startupJsBytes += sizeOf(href)
+    if (href && href.startsWith('/')) {
+      const fp = path.join(absSite, href.slice(1))
+      if (fs.existsSync(fp)) startupJsGzipBytes += zlib.gzipSync(fs.readFileSync(fp), { level: 6 }).byteLength
+    }
+  }
   const pathsMatch = playHtml.match(/<script\s+type="application\/json"\s+id="paths">([\s\S]*?)<\/script>/)
   let cityBinBytes = 0
   if (pathsMatch) {
@@ -77,7 +257,7 @@ export function measureSiteBundle(siteDir) {
       if (parsed?.city) cityBinBytes = sizeOf(parsed.city)
     } catch {}
   }
-  return { mainJsBytes, startupJsBytes, cityBinBytes, startupChunks: uniqueStartup.size }
+  return { mainJsBytes, startupJsBytes, startupJsGzipBytes, cityBinBytes, startupChunks: uniqueStartup.size }
 }
 
 export function isSoftwareRenderer(renderer) {
@@ -127,6 +307,24 @@ export function evaluateBudgets(budgetDoc, metrics, errors = []) {
           limit,
           actual,
           detail: `${scenarioName} ${label}: ${actual} > budget ${limit}`,
+        })
+      }
+    }
+    // Permanent Layer 2 invariant: fail closed on ANY >50ms gpu-driver-stall even if
+    // perf-budgets.json omits maxGpuDriverStalls50.
+    if (limits.maxGpuDriverStalls50 == null) {
+      const explicitStalls = Number(measured.gpuDriverStalls50 ?? 0)
+      const worstStalls = Array.isArray(measured.worst)
+        ? measured.worst.filter(w => w?.cause === 'gpu-driver-stall' && Number(w?.totalMs) > 50).length
+        : 0
+      const stalls = Math.max(Number.isFinite(explicitStalls) ? explicitStalls : 0, worstStalls)
+      if (stalls > 0) {
+        failures.push({
+          scenario: scenarioName,
+          metric: 'gpuDriverStalls50',
+          limit: 0,
+          actual: stalls,
+          detail: `${scenarioName} gpu-driver-stalls (>50ms): ${stalls} > budget 0`,
         })
       }
     }
@@ -632,6 +830,8 @@ async function runDesktopDrill(chrome, playUrl) {
       if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
     } catch {}
     const programsAfter = finalRep?.gpu?.programs ?? programsBefore
+    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
     return {
       renderer,
       bootMs,
@@ -639,13 +839,22 @@ async function runDesktopDrill(chrome, playUrl) {
       metrics: {
         mode: 'clash-5v5',
         frames: finalRep.frames,
-        fpsAvg: finalRep.fpsAvg,
-        maxMs: finalRep.maxMs,
+        fpsAvg: truthful.fpsAvg,
+        frameP95Ms: truthful.frameP95Ms,
+        maxMs: truthful.maxMs,
+        workerActive: truthful.workerActive,
+        workerFps: truthful.workerFps,
+        workerP95Ms: truthful.workerP95Ms,
+        workerMaxMs: truthful.workerMaxMs,
+        mainThreadFpsAvg: truthful.mainThreadFpsAvg,
+        mainThreadP95Ms: truthful.mainThreadP95Ms,
+        mainThreadMaxMs: truthful.mainThreadMaxMs,
         entryFreezes120,
         entryMaxMs,
         hitches33: finalRep.hitches33,
         hitches50: finalRep.hitches50,
         freezes120: finalRep.freezes120,
+        gpuDriverStalls50: truthful.gpuDriverStalls50,
         programsBefore,
         programsAfter,
         programsDelta: Math.max(0, programsAfter - programsBefore),
@@ -657,7 +866,8 @@ async function runDesktopDrill(chrome, playUrl) {
         hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
         heapMb: finalRep?.heapMb ?? null,
         postGcHeapMb,
-        vramMb: engineInfo?.vramMb ?? 0,
+        vramMb: vramInfo.vramMb,
+        vramBreakdown: vramInfo.vramBreakdown,
         verdict: finalRep?.verdict ?? 'unknown',
         worst: (finalRep?.worst || []).slice(0, 3),
       },
@@ -682,6 +892,7 @@ async function runDesktopExplore(chrome, playUrl) {
     const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
     await sleep(750)
     const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
     // Trigger GC strictly AFTER timed window completes to measure live retained heap.
     let postGcHeapMb = finalRep?.heapMb ?? null
     try {
@@ -690,19 +901,30 @@ async function runDesktopExplore(chrome, playUrl) {
       const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
       if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
     } catch {}
+    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
 
     return {
       frames: finalRep.frames,
-      fpsAvg: finalRep.fpsAvg,
-      maxMs: finalRep.maxMs,
+      fpsAvg: truthful.fpsAvg,
+      frameP95Ms: truthful.frameP95Ms,
+      maxMs: truthful.maxMs,
+      workerActive: truthful.workerActive,
+      workerFps: truthful.workerFps,
+      workerP95Ms: truthful.workerP95Ms,
+      workerMaxMs: truthful.workerMaxMs,
+      mainThreadFpsAvg: truthful.mainThreadFpsAvg,
       hitches33: finalRep.hitches33,
       freezes120: finalRep.freezes120,
+      gpuDriverStalls50: truthful.gpuDriverStalls50,
       callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
       trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
       jsP95Ms: finalRep?.js?.p95 ?? 0,
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
       postGcHeapMb,
+      vramMb: vramInfo.vramMb,
+      vramBreakdown: vramInfo.vramBreakdown,
       verdict: finalRep?.verdict ?? 'unknown',
       worst: (finalRep?.worst || []).slice(0, 3),
     }
@@ -737,16 +959,25 @@ async function runMobileDrill4x(chrome, playUrl) {
       const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
       if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
     } catch {}
+    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
 
     return {
       mode: 'clash-5v5',
       frames: finalRep.frames,
-      fpsAvg: finalRep.fpsAvg,
-      maxMs: finalRep.maxMs,
+      fpsAvg: truthful.fpsAvg,
+      frameP95Ms: truthful.frameP95Ms,
+      maxMs: truthful.maxMs,
+      workerActive: truthful.workerActive,
+      workerFps: truthful.workerFps,
+      workerP95Ms: truthful.workerP95Ms,
+      workerMaxMs: truthful.workerMaxMs,
+      mainThreadFpsAvg: truthful.mainThreadFpsAvg,
       entryFreezes120,
       entryMaxMs,
       hitches33: finalRep.hitches33,
       freezes120: finalRep.freezes120,
+      gpuDriverStalls50: truthful.gpuDriverStalls50,
       callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
       trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
       textures: wolRep?.gpu?.textures ?? finalRep?.gpu?.textures ?? 0,
@@ -755,7 +986,8 @@ async function runMobileDrill4x(chrome, playUrl) {
       hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
       heapMb: finalRep?.heapMb ?? null,
       postGcHeapMb,
-      vramMb: engineInfo?.vramMb ?? 0,
+      vramMb: vramInfo.vramMb,
+      vramBreakdown: vramInfo.vramBreakdown,
       verdict: finalRep?.verdict ?? 'unknown',
       worst: (finalRep?.worst || []).slice(0, 3),
     }

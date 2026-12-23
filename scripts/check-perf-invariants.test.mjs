@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import {
   extractFunctionBody,
   findDuplicateObjectKeys,
+  isInsideIfGuard,
   runPerfInvariantChecks,
   stripJsComments,
 } from './check-perf-invariants.mjs'
@@ -36,18 +37,50 @@ function makeFixtureRepo() {
   return { pumpFrame }
 }\n`,
     'arena/atmosphere.mjs': 'renderer.shadowMap.autoUpdate = false\n',
+    'arena/moving-sky.mjs': 'export function updateSky(u, v) { u.value = v }\n',
+    'arena/skyline.mjs': 'export function updateSkyline(u, v) { u.value = v }\n',
+    'arena/water.mjs': 'export function updateWater(u, v) { u.value = v }\n',
+    'arena/lens-tsl.mjs': 'export function lensTSL() { return { nearHMat: {}, nearVMat: {}, farHMat: {}, farVMat: {} } }\n',
     'arena/model.mjs': 'mesh.userData.reflectionGeometry = asset.lod[2]; mesh.onBeforeShadow = () => {}; mesh.onAfterShadow = () => {}\n',
-    'arena/airspace.mjs': "renderer.debug.checkShaderErrors = false; resolveRendererOptions({ coarseMobile, lowGpu }); createDrsController({ coarseMobile, maxTargetHz }); optics.setRenderScale(1); const W=['Combat fragments','Masonry dust','Rubble mounds']; obj.name?.startsWith('Falling ')\n",
+    'arena/airspace.mjs': `export async function airspace(canvas, paths) {
+  const rig0Promise = paths.rigs?.[0] ? readRig(paths.rigs[0]) : null
+  const backend = await createArenaRenderer(canvas, resolveRendererOptions({ coarseMobile, lowGpu }))
+  renderer.debug.checkShaderErrors = false
+  createDrsController({ coarseMobile, maxTargetHz })
+  optics.setRenderScale(1)
+  releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic: q <= 1, renderer })
+  const W = ['Combat fragments', 'Masonry dust', 'Rubble mounds']
+  obj.name?.startsWith('Falling ')
+  return { rig0Promise, backend, W }
+}\n`,
     'arena/gpu-pacer.mjs': 'export const HZ = [60, 90, 120, 144, 165, 240]; export function createDrsController({ coarseMobile = false, minPixelRatio = coarseMobile ? 1.0 : 0.85 } = {}) { let vsync30Streak = 0; return { setMaxTargetHz() {}, vsync30Streak, minPixelRatio } }\n',
     'arena/quality-policy.mjs': 'export function pixelBudget(q, coarse) { return coarse ? { limit: 0.85e6, ratio: 1.1 } : { limit: 0.85e6, ratio: 1 } } export function stepQualityBudget(s) { s.vsync30 = 0; return s.q }\n',
-    'arena/texture-memory.mjs': 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"])\n',
+    'arena/texture-memory.mjs': 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"]); export const MOBILE_SKYLINE_SHELL_RATIO = 0.68\n',
+    'arena/tsl-helpers.mjs': 'const NORMALIZED_FAMILY_META = new Map(); function packNormalizedGroup(rt, g) { return new rt.WebGPU.BufferAttribute(new Uint8Array(4), 4, true) } export function upgradeGeometryForWebGPU(geometry) { const meta = NORMALIZED_FAMILY_META.get(Uint8Array); packNormalizedGroup(rt, geometry, meta); return geometry }\n',
+    'arena/survey-header.mjs': 'export function promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray) { return { posUvArray: new Uint16Array(6), normArray: new Int8Array(4), bytesPerVertex: 24 } }\n',
+    'arena/survey-worker-entry.mjs': 'export function run(wg) { port.postMessage({ ok: true, webgpuCompact: true, slab: wg.slab }) }\n',
+    'arena/compute-fx.mjs': `export function createComputeFx() {
+  function update(renderer, dt) {
+    if (!hasPending && simTime >= liveUntilTime) {
+      mesh.visible = false
+      return
+    }
+    mesh.visible = true
+    if (renderer && typeof renderer.compute === 'function') renderer.compute(computeNode)
+  }
+  return { update }
+}\n`,
     'arena/webgl-context.mjs': 'export function resolveRendererOptions() { return { desynchronized: true } }\n',
     'arena/whats-new.mjs': "export async function open() { return import('./release-notes.mjs') }\n",
     'arena/release-notes-meta.mjs': "export const LATEST_RELEASE_ID = 'v1'\n",
     'arena/locale-translate.mjs': "import { getLoadedDict } from './locale-loader.mjs'; export function translate() { return getLoadedDict() }\n",
     'arena/locale-loader.mjs': "export function loadLocale(c) { return c === 'ja' ? import('./locale-dict-ja.mjs') : null }\n",
     'arena/city-data-codec.mjs': 'export function decodeCity() { return viewTypedArray() }\n',
-    'arena/pack.mjs': "import { packCityData } from './city-data-pack.mjs'; export const cfg = { splitting: true, packCityData }\n",
+    'arena/pack.mjs': `import { packCityData } from './city-data-pack.mjs'
+export const cfg = { splitting: true, packCityData }
+const critical = ['arena/airspace.mjs', 'three.webgpu.js', 'three.tsl.js']
+const tag = href => '<link rel="modulepreload" href="' + href + '">'
+export { critical, tag }\n`,
     'arena/net.mjs': 'export function connect({ binary }) { const useBinary = binary !== false; const serverHz = 60; return { useBinary, serverHz } }\n',
     'arena/lens.mjs': 'export function setRenderScale(next) { return next }\n',
     'arena/network-binary-ow.mjs': 'export function encodeOpenWorldFrame({ slices }) { return slices.length }\n',
@@ -57,14 +90,23 @@ function makeFixtureRepo() {
 Object.defineProperty(pod, 'cycleTracker', { value: c, enumerable: false })
 surfaceContact(state, _prev, _end, now, obs)\n`,
     'arena/locale-dict-zh.mjs': "export const ZH = { 'Play': '開始', 'Exit': '離開' }\n",
-    'arena/fx-flight.mjs': 'const SHIELD_CAP = 24, MAX_REMOTE_JETS = 12, MAX_SEATS = 100; mesh.setColorAt(0, color)\n',
+    'arena/fx-flight.mjs': `const SHIELD_CAP = 24, MAX_REMOTE_JETS = 12, MAX_SEATS = 100
+mesh.setColorAt(0, color)
+if (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, count * 16)
+else uploadRange(mesh.instanceMatrix, count * 16)
+if (mesh.userData?._wgInstColorStorage) uploadRange(mesh.userData._wgInstColorStorage, count * 3)
+else uploadRange(mesh.instanceColor, count * 3)\n`,
+    'arena/fx-afterburn.mjs': 'if (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, count * 16); else uploadRange(mesh.instanceMatrix, count * 16)\n',
+    'arena/tram-cars.mjs': 'if (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, count * 16); else uploadRange(mesh.instanceMatrix, count * 16)\n',
+    'arena/roads-vehicles.mjs': 'if (batch.userData?._wgInstStorage) syncAttr(batch.userData._wgInstStorage, batch.count); else syncAttr(batch.instanceMatrix, batch.count)\n',
     'arena/roads-fleet.mjs': 'batch.setColorAt(0, new Color())\n',
     'arena/roads-coat.mjs': 'batch.setColorAt(0, new Color())\n',
-    'arena/shore-crown.mjs': 'near.setColorAt(0, new Color())\n',
+    'arena/shore-crown.mjs': 'near.setColorAt(0, new Color()); if (near.userData?._wgInstStorage) uploadRange(near.userData._wgInstStorage, near.count * 16); else uploadRange(near.instanceMatrix, near.count * 16)\n',
     'arena/mooring.mjs': 'm.setColorAt(0, new Color())\n',
     'arena/boats.mjs': 'mesh.setColorAt(i, WHITE)\n',
-    'arena/contact.mjs': 'patches.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
-    'arena/formation.mjs': 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n',
+    'arena/contact.mjs': 'patches.instanceColor = new InstancedBufferAttribute(arr, 3); if (patches.userData?._wgInstStorage) uploadRange(patches.userData._wgInstStorage, i * 16); else uploadRange(patches.instanceMatrix, i * 16)\n',
+    'arena/formation.mjs': 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3); uploadRange(mesh.instanceMatrix, count * 16); if (mesh.userData?._wgInstColorStorage) uploadRange(mesh.userData._wgInstColorStorage, count * 3); else uploadRange(mesh.instanceColor, count * 3)\n',
+    'photons.js': 'if (sheetMesh.userData?._wgInstStorage) uploadRange(sheetMesh.userData._wgInstStorage, active * 16); else uploadRange(sheetMesh.instanceMatrix, active * 16)\n',
     'arena/weapon-blend.mjs': 'let bodyWorldReady = false; const ensureBodyWorld = () => { bodyWorldReady = true }\n',
   }
   for (const [rel, content] of Object.entries(files)) {
@@ -73,10 +115,13 @@ surfaceContact(state, _prev, _end, now, obs)\n`,
   return dir
 }
 
-test('live repository passes all static performance & historical invariants', () => {
+test('live repository passes all static performance & historical invariants in <200ms', () => {
+  const started = performance.now()
   const res = runPerfInvariantChecks(REPO_ROOT)
+  const elapsedMs = performance.now() - started
+  assert.ok(elapsedMs < 200, `perf:static exceeded 200ms budget (${elapsedMs.toFixed(1)}ms)`)
   assert.equal(res.ok, true, JSON.stringify(res.failures, null, 2))
-  assert.ok(res.checks.length >= 19)
+  assert.ok(res.checks.length >= 28)
 })
 
 test('stripJsComments preserves strings while removing line and block comments', () => {
@@ -120,10 +165,91 @@ test('synthetic regressions fail closed for each critical invariant category', (
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'aaa-crisp-mobile-resolution-and-grounded-hills'))
     fs.writeFileSync(path.join(dir, 'arena/lens.mjs'), 'export function setRenderScale(next) { return next }\n')
-    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Kowloon and outlying ridges"])\n')
+    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Kowloon and outlying ridges"]); export const MOBILE_SKYLINE_SHELL_RATIO = 0.68\n')
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'aaa-crisp-mobile-resolution-and-grounded-hills'))
-    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"])\n')
+    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"]); export const MOBILE_SKYLINE_SHELL_RATIO = 0.68\n')
+
+    // 1d. Layer 1 (2027 WebGPU): all 7 new anti-regression checks fail closed
+    // 1d-1: MOBILE_SKYLINE_SHELL_RATIO < 0.65
+    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"]); export const MOBILE_SKYLINE_SHELL_RATIO = 0.28\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-mobile-skyline-shell-ratio'))
+    fs.writeFileSync(path.join(dir, 'arena/texture-memory.mjs'), 'export const MOBILE_HIDDEN_NAMES = new Set(["Outlying arterial roads"]); export const MOBILE_SKYLINE_SHELL_RATIO = 0.68\n')
+
+    // 1d-2: Full Float32 vertex expansion in tsl-helpers / survey-header / survey-worker-entry
+    fs.writeFileSync(path.join(dir, 'arena/tsl-helpers.mjs'), 'export function upgradeGeometryForWebGPU(g) { const toInterleave = []; const readIntoFloat = () => new Float32Array(12); return toInterleave && readIntoFloat() && g }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-compact-vertex-formats'))
+    fs.writeFileSync(path.join(dir, 'arena/tsl-helpers.mjs'), 'const NORMALIZED_FAMILY_META = new Map(); function packNormalizedGroup(rt, g) { return new rt.WebGPU.BufferAttribute(new Uint8Array(4), 4, true) } export function upgradeGeometryForWebGPU(geometry) { const meta = NORMALIZED_FAMILY_META.get(Uint8Array); packNormalizedGroup(rt, geometry, meta); return geometry }\n')
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-header.mjs'), 'export function promoteSurveyWebGPUSlab(h) { const vertFloats = vertices * 10; const invU16 = 1 / 65535; return { vertFloats, invU16 } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-compact-vertex-formats'))
+    fs.writeFileSync(path.join(dir, 'arena/survey-header.mjs'), 'export function promoteSurveyWebGPUSlab() { return { posUvArray: new Uint16Array(6), normArray: new Int8Array(4) } }\n')
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-worker-entry.mjs'), 'export function run(wg) { port.postMessage({ ok: true, webgpuPromoted: true, slab: wg.slab }) }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-compact-vertex-formats'))
+    fs.writeFileSync(path.join(dir, 'arena/survey-worker-entry.mjs'), 'export function run(wg) { port.postMessage({ ok: true, webgpuCompact: true, slab: wg.slab }) }\n')
+
+    // 1d-3: WebGPU skipping releaseStaticSceneCpuMemory in airspace.mjs
+    const origAir = fs.readFileSync(path.join(dir, 'arena/airspace.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/airspace.mjs'), origAir.replace(
+      'releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic: q <= 1, renderer })',
+      'if (!isWebGPU) { releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic: q <= 1 }) }',
+    ))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-release-static-cpu-memory'))
+    assert.equal(isInsideIfGuard('if (!isWebGPU) { if (coarse) { call() } }', 32, /!\s*isWebGPU\b/), true)
+    assert.equal(isInsideIfGuard('if (!isWebGPU) { a() } else { call() }', 31, /!\s*isWebGPU\b/), false)
+    fs.writeFileSync(path.join(dir, 'arena/airspace.mjs'), origAir)
+
+    // 1d-4: Missing 0-particle short-circuit in compute-fx.mjs
+    const origFx = fs.readFileSync(path.join(dir, 'arena/compute-fx.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/compute-fx.mjs'), 'export function createComputeFx() { function update(renderer) { renderer.compute(computeNode) } return { update } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-compute-fx-zero-shortcircuit'))
+    fs.writeFileSync(path.join(dir, 'arena/compute-fx.mjs'), origFx)
+
+    // 1d-5: Un-ranged _wgInstStorage.needsUpdate = true & duplicate WebGPU instanced upload
+    const origTram = fs.readFileSync(path.join(dir, 'arena/tram-cars.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/tram-cars.mjs'), 'mesh.instanceMatrix.needsUpdate = true\nif (mesh.userData?._wgInstStorage) mesh.userData._wgInstStorage.needsUpdate = true\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-instanced-upload-dedup-and-range'))
+    fs.writeFileSync(path.join(dir, 'arena/tram-cars.mjs'), origTram)
+
+    const origFlight = fs.readFileSync(path.join(dir, 'arena/fx-flight.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/fx-flight.mjs'), 'const SHIELD_CAP = 24, MAX_REMOTE_JETS = 12, MAX_SEATS = 100; mesh.setColorAt(0, color); uploadRange(mesh.instanceMatrix, count * 16)\nif (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, count * 16)\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-instanced-upload-dedup-and-range'))
+    fs.writeFileSync(path.join(dir, 'arena/fx-flight.mjs'), origFlight)
+
+    // 1d-6: Missing WebGPU modulepreload in pack.mjs & serialized rig0 fetch after createArenaRenderer()
+    const origPack = fs.readFileSync(path.join(dir, 'arena/pack.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/pack.mjs'), "import { packCityData } from './city-data-pack.mjs'; export const cfg = { splitting: true, packCityData }\n")
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-parallel-cold-boot-preload'))
+    fs.writeFileSync(path.join(dir, 'arena/pack.mjs'), origPack)
+
+    fs.writeFileSync(path.join(dir, 'arena/airspace.mjs'), origAir.replace(
+      'const rig0Promise = paths.rigs?.[0] ? readRig(paths.rigs[0]) : null\n  const backend = await createArenaRenderer(canvas, resolveRendererOptions({ coarseMobile, lowGpu }))',
+      'const backend = await createArenaRenderer(canvas, resolveRendererOptions({ coarseMobile, lowGpu }))\n  const rig0Promise = paths.rigs?.[0] ? readRig(paths.rigs[0]) : null',
+    ))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-parallel-cold-boot-preload'))
+    fs.writeFileSync(path.join(dir, 'arena/airspace.mjs'), origAir)
+
+    // 1d-7: TSL onUpdate/onRenderUpdate polling closures & bloom _blurTex BindGroup churn
+    fs.writeFileSync(path.join(dir, 'arena/water.mjs'), 'node.onRenderUpdate(() => holder.value)\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-no-tsl-polling-closures'))
+    fs.writeFileSync(path.join(dir, 'arena/water.mjs'), 'export function updateWater(u, v) { u.value = v }\n')
+
+    fs.writeFileSync(path.join(dir, 'arena/lens-tsl.mjs'), 'export function lensTSL() { this._blurTex.value = pass.texture }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-no-tsl-polling-closures'))
+    fs.writeFileSync(path.join(dir, 'arena/lens-tsl.mjs'), 'export function lensTSL() { return { nearHMat: {}, nearVMat: {}, farHMat: {}, farVMat: {} } }\n')
 
     // 2. Banned procedural primitive in armament-optics.mjs
     fs.writeFileSync(path.join(dir, 'arena/armament-optics.mjs'), 'export function x() { return new ConeGeometry(1, 2) }\n')
