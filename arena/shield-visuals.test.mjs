@@ -300,10 +300,11 @@ test('3rd-person G passiveShield deploys authentic stage/iris.js forearm Beam Sh
   foe.rig.dispose()
 })
 
-test('3rd-person shield FX emits emitter glow and plasma sparks for local 3P and remote pilots, suppressed in local 1P cockpit', () => {
+test('fx-flight emits 0 procedural orbiting electric spark lines/sprites around shieldL/shieldR in Hangar and 3P (shield visuals come 100% from stage/iris.js)', () => {
+  const { rig, pose } = buildRig(false)
   const scene = new T.Scene(), camera = new T.PerspectiveCamera()
   camera.position.set(0, 8, 22)
-  const me = { id: 0, team: 0, hp: 420, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, invuln: 0, guard: 3, passiveShield: 0 }
+  const me = { id: 0, team: 0, hp: 420, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, invuln: 0, guard: 0, passiveShield: true }
   const remote = { id: 1, team: 1, hp: 420, x: 6, y: 2, z: -4, vx: 4, vy: 0, vz: -2, yaw: 0, invuln: 0, guard: 0, passiveShield: 3 }
   const state = { players: [me, remote], damageChunks: [] }
   const sockets = {
@@ -312,25 +313,56 @@ test('3rd-person shield FX emits emitter glow and plasma sparks for local 3P and
     '1:shieldL': new T.Vector3(6.8, 4.1, -3.5),
     '1:shieldR': new T.Vector3(5.2, 4.1, -3.5)
   }
+  const shieldAnchorsQueried = []
   let lines = [], sprites = []
   const engine = flight(scene, {
     line: (a, b, w, end, tint, power) => lines.push({ a: a.clone(), b: b.clone(), power, tint }),
     sprite: (a, w, h, tint, power) => sprites.push({ p: a.clone(), w, power, tint }),
     ring: () => {}
-  }, (id, name) => sockets[id + ':' + name] ?? null)
+  }, (id, name) => {
+    if (name === 'shieldL' || name === 'shieldR') shieldAnchorsQueried.push(`${id}:${name}`)
+    return sockets[id + ':' + name] ?? null
+  })
 
-  // 3rd person: both local (E guard) and remote (F passive shield) emit forearm emitter flares & plasma sparks
+  const assertZeroShieldSparks = (label) => {
+    assert.deepEqual(shieldAnchorsQueried, [], `${label}: fx-flight must never query shieldL/shieldR for procedural 2D sparks`)
+    for (const [key, pos] of Object.entries(sockets)) {
+      assert.equal(
+        sprites.some(s => s.p.distanceTo(pos) < 0.25),
+        false,
+        `${label}: expected 0 procedural sprites around ${key}`
+      )
+      assert.equal(
+        lines.some(l => l.a.distanceTo(pos) < 0.25 || l.b.distanceTo(pos) < 0.25),
+        false,
+        `${label}: expected 0 procedural electric spark lines around ${key}`
+      )
+    }
+  }
+
+  // 1. Hangar (menu = true): sortie-pose hides stage/iris.js while default p.passiveShield = true (left hand bit 1);
+  // fx-flight must emit 0 forearm sparks around Strike Freedom's left hand.
+  pose.animate(me, 1 / 60, 0.5, true, 0, 0, 0, 0, 0, false)
+  pose.tick(me, 1 / 60)
+  rig.root.updateMatrixWorld(true)
+  assert.equal(shieldMeshes(rig, 'L').optical.visible, false, 'Hangar must keep 3D iris shield hidden')
+  engine.update({ players: [me], damageChunks: [] }, me, 0.5, camera, false, false)
+  assertZeroShieldSparks('Hangar (menu=true, passiveShield=true)')
+
+  // 2. 3rd person active E guard (guard = 3) + remote F passive shield (passiveShield = 3): 0 procedural 2D forearm sparks
+  lines = []; sprites = []; shieldAnchorsQueried.length = 0
+  me.guard = 3
+  me.passiveShield = 3
   engine.update(state, me, 1.2, camera, false, false)
-  assert.ok(sprites.some(s => s.p.distanceTo(sockets['0:shieldL']) < 0.01 && s.w > 0.5), 'local 3P E guard must emit shield core flare')
-  assert.ok(sprites.some(s => s.p.distanceTo(sockets['1:shieldL']) < 0.01 && s.w > 0.4), 'remote pilot F shield must emit shield core flare')
-  assert.ok(lines.length >= 10, `expected plasma spark lines from active shields, got ${lines.length}`)
+  assertZeroShieldSparks('3P active E guard + F passive shield')
 
-  // 1st person cockpit: local 3P sparks suppressed while remote pilot shield FX still renders
-  lines = []; sprites = []
+  // 3. 1st person cockpit: also 0 procedural 2D forearm sparks
+  lines = []; sprites = []; shieldAnchorsQueried.length = 0
   engine.update(state, me, 1.3, camera, false, true)
-  assert.equal(sprites.some(s => s.p.distanceTo(sockets['0:shieldL']) < 0.01), false, 'local 3P shield flare must not render inside 1P cockpit')
-  assert.ok(sprites.some(s => s.p.distanceTo(sockets['1:shieldL']) < 0.01), 'remote pilot shield flare must remain visible from 1P cockpit')
+  assertZeroShieldSparks('1P cockpit')
+
   engine.dispose()
+  rig.dispose()
 })
 
 test('3D Comm Wheel emote poses animate hello, salute, and all 8 OW emotes cleanly with zero NaN and instant combat/guard cancel', () => {

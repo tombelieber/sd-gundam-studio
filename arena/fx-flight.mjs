@@ -17,7 +17,7 @@ function barriers(scene) {
         const {
           Fn,float,vec2,vec3,vec4,varying,uniform,uv,
           mix,abs,min,max,pow,exp,dot,normalize,length,smoothstep,fwidth,mod,
-          positionLocal,cameraPosition,cameraProjectionMatrix,cameraViewMatrix,
+          positionGeometry,cameraPosition,cameraProjectionMatrix,cameraViewMatrix,
           instanceIndex,storage,instancedBufferAttribute,frontFacing,select
         }=TSL
         const mat=makePremulNodeMat({side:WebGPU.DoubleSide,forceSinglePass:true})
@@ -28,13 +28,13 @@ function barriers(scene) {
         const vGrid=varying(vec2(0,0),'vBarGrid')
         mat.vertexNode=Fn((builder)=>{
           const obj=builder.object
-          let p=vec4(positionLocal,1)
+          let p=vec4(positionGeometry,1)
           if(obj?.isInstancedMesh&&obj.instanceMatrix){
             const st=obj.userData._wgInstStorage||(obj.userData._wgInstStorage=new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array,16))
             const im=storage(st,'mat4',Math.max(obj.instanceMatrix.count,1)).toReadOnly().element(instanceIndex)
             p=im.mul(p)
           }
-          vRadial.assign(positionLocal)
+          vRadial.assign(positionGeometry)
           vView.assign(cameraPosition.sub(p.xyz))
           if(obj?.instanceColor){
             const cst=obj.userData._wgInstColorStorage||(obj.userData._wgInstColorStorage=new WebGPU.StorageBufferAttribute(obj.instanceColor.array,1))
@@ -365,7 +365,6 @@ export function flight(scene,{line,sprite},getAnchor) {
           sprite(a,.24,.24,tint,gain*.9,1)
         }
       }
-      const guardMask=(p.guard||0)|(p.passiveShield||0)
       if(p.mobilityMode===1)wolTimers[p.id]=Math.min(.78,wolTimers[p.id]+wispDt)
       else if(wolTimers[p.id]>0)wolTimers[p.id]=Math.max(0,wolTimers[p.id]-wispDt*(.78/.25))
       const wolAlpha=T.MathUtils.smoothstep(wolTimers[p.id],.28,.78)
@@ -408,36 +407,6 @@ export function flight(scene,{line,sprite},getAnchor) {
           b.set(p.x+Math.cos(ang-0.55)*1.5,a.y+0.75,p.z+Math.sin(ang-0.55)*1.5)
           line(a,b,0.052,0.008,k%2?gold:blue,0.85*fade,0.05)
           sprite(a,0.28,0.28,k%2?gold:ice,0.72*fade,1)
-        }
-      }
-      if(guardMask>0&&!(p.id===me.id&&cockpit)){
-        const tint=p.team===me.team?ice:coral
-        for(let s=0;s<2;s++){
-          const bit=1<<s
-          if(!(guardMask&bit))continue
-          const activeE=!!(p.guard&bit)
-          const sock=getAnchor?.(p.id,s?'shieldR':'shieldL',a)
-          if(!sock)local(a,p,s?-.9:.9,1.95,.82)
-          else if(sock!==a)a.copy(sock)
-          const hum=reduced?1:.88+.12*Math.sin(t*11+p.id*2.1+s*1.7)
-          const coreR=activeE?.62:.46
-          sprite(a,coreR,coreR,tint,(activeE?.86:.60)*hum,1)
-          if(!reduced){
-            const sparkCount=activeE?4:2
-            for(let k=0;k<sparkCount;k++){
-              const n=p.id*41+s*17+k*11
-              const phase=(seed(n)+t*(1.8+seed(n+1)*1.4))%1
-              const theta=phase*Math.PI*2+k*1.57
-              const rad=(activeE?.95:.72)*(.55+.45*seed(n+2))
-              b.copy(a)
-              b.x+=Math.cos(theta)*rad*.65-p.vx*phase*.045
-              b.y+=Math.sin(theta)*rad*.95-p.vy*phase*.045
-              b.z+=Math.sin(theta+1.1)*rad*.45-p.vz*phase*.045
-              const fade=(1-phase)*(activeE?.72:.48)
-              line(a,b,activeE?.048:.034,.006,tint,fade*.38,fade)
-              sprite(b,.18,.18,k===0?gold:tint,fade*.75,1)
-            }
-          }
         }
       }
     }

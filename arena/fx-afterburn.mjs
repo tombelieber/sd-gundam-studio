@@ -42,7 +42,7 @@ export function plume(T,scene) {
         const {
           Fn, float, vec2, vec3, vec4, attribute, varying, uniform, uv,
           mix, clamp, smoothstep, abs, min, max, pow, sin, cos, exp, dot, normalize,
-          positionLocal, cameraPosition, cameraProjectionMatrix, cameraViewMatrix,
+          positionGeometry, cameraPosition, cameraProjectionMatrix, cameraViewMatrix,
           modelWorldMatrix, instanceIndex, storage, select
         } = TSL;
         const m = createNodeMaterial('base', {
@@ -66,12 +66,12 @@ export function plume(T,scene) {
           const pinch = mix(mix(0.66, 1, pow(abs(cos(t.mul(15.70796))), 0.72)), 0.9, smoothstep(0.65, 1, t));
           const diamond = max(pow(abs(sin(t.mul(15.70796))), 0.85), exp(t.mul(-14)));
           const shellR = select(aLayer.lessThan(0.5), pinch, mix(0.2, 1, diamond).mul(0.54));
-          const wave = sin(t.mul(26).sub(uTime.mul(34)).add(seed).add(positionLocal.x.mul(3))).mul(0.07).mul(t).mul(t);
+          const wave = sin(t.mul(26).sub(uTime.mul(34)).add(seed).add(positionGeometry.x.mul(3))).mul(0.07).mul(t).mul(t);
           const r = max(0, rad.mul(swell.mul(taper).mul(shellR).add(wave.mul(float(1).sub(t.mul(0.4)))))).mul(smoothstep(0, 0.05, pwr));
           const bendOff = aBend.xz.mul(t.mul(t)).mul(len.mul(0.45));
-          const p = vec3(positionLocal.x.mul(r).add(bendOff.x), t.mul(len), positionLocal.z.mul(r).add(bendOff.y));
+          const p = vec3(positionGeometry.x.mul(r).add(bendOff.x), t.mul(len), positionGeometry.z.mul(r).add(bendOff.y));
           let lp = vec4(p, 1);
-          const nObj = normalize(vec3(positionLocal.x, 0.18, positionLocal.z));
+          const nObj = normalize(vec3(positionGeometry.x, 0.18, positionGeometry.z));
           let nInst = nObj;
           if (obj?.isInstancedMesh && obj.instanceMatrix) {
             const st = obj.userData._wgInstStorage || (obj.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array, 16));
@@ -81,7 +81,7 @@ export function plume(T,scene) {
           }
           const wp = modelWorldMatrix.mul(lp);
           vUv.assign(uv());
-          vCirc.assign(positionLocal.xz);
+          vCirc.assign(positionGeometry.xz);
           vWorld.assign(wp.xyz);
           vNormal.assign(normalize(modelWorldMatrix.mul(vec4(nInst, 0)).xyz));
           vMeta.assign(vec3(aLayer, pwr, seed));
@@ -194,6 +194,10 @@ export function plume(T,scene) {
   });
 
   const mesh = new T.InstancedMesh(geo, mat, 2);
+  if (isActiveWebGPU()) {
+    const { WebGPU } = requireTslRuntime();
+    mesh.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(mesh.instanceMatrix.array, 16);
+  }
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
 

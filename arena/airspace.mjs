@@ -663,7 +663,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const cx=6,cz=53.5,cy=.48
     p.x=cx;p.y=cy;p.z=cz
     p.yaw=1.004+angles.yaw+.122*Math.sin(t*.24)
-    p.vx=p.vy=p.vz=p.pitch=p.invuln=0
+    p.vx=p.vy=p.vz=p.pitch=p.invuln=p.guard=p.passiveShield=0
     camera.fov=mobile?41:32
     camera.updateProjectionMatrix()
     // Frame the entire wing sweep across tablets and very narrow displays.
@@ -677,11 +677,17 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   function draw(state,me,events,input,dt,menu,settings,view,passiveShield,rawFrameMs,cameraOverride){
     const sampleMs=rawFrameMs===undefined?dt*1000:rawFrameMs
     const pose=view?.state??state,actor=view?.me??me,cues=view?.events??events
-    const passiveMask=passiveShield!==undefined?passiveShield:(actor?.passiveShield??0)
-    if(!menu&&actor&&passiveShield!==undefined){
-      actor.passiveShield=passiveMask
-      const slot=pose?.players?.[actor.id]
-      if(slot&&slot!==actor)slot.passiveShield=passiveMask
+    const passiveMask=menu?0:(passiveShield!==undefined?passiveShield:(actor?.passiveShield??0))
+    if(actor){
+      if(menu){
+        actor.passiveShield=0
+        const slot=pose?.players?.[actor.id]
+        if(slot&&slot!==actor)slot.passiveShield=0
+      }else if(passiveShield!==undefined){
+        actor.passiveShield=passiveMask
+        const slot=pose?.players?.[actor.id]
+        if(slot&&slot!==actor)slot.passiveShield=passiveMask
+      }
     }
     renderer.info.reset()
     pacer.beginFrame(sampleMs)
@@ -722,10 +728,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     fleet.update(pose,cues,actor,dt,clock,camera,menu,hide||scopedView,weather,settings.reduced)
     const contacts=menu?null:registerAim(actor,pose,cues,dt,settings.reduced)
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask,state)
-    fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
+    fx.update(pose,menu?[]:(view?.fx??events),actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
     if(menu){
       if(!inMenu){
-        demolition.clear();flight.resetCollapse();inMenu=true
+        fx.clear();demolition.clear();flight.resetCollapse();inMenu=true
         if(!linked&&!linking&&isWebGPU)prepareFlightAsync().catch(()=>{})
       }
     }else{

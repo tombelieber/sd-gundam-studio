@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import * as WebGPU from 'three/webgpu';
+import * as TSL from 'three/tsl';
+import { setTslRuntime } from './renderer-backend.mjs';
 import { plume, liftPlume } from './fx-afterburn.mjs';
+import { flight } from './fx-flight.mjs';
+import { contact } from './contact.mjs';
 
 const EPS = 1e-4;
 
@@ -385,5 +390,145 @@ test('outputs stay deterministic and clamped within [0, 1] under extreme dive or
     const b = liftPlume(...args);
     assert.equal(a, b);
     assert.ok(Number.isFinite(a) && a >= 0 && a <= 1, `out of bounds: ${a}`);
+  }
+});
+
+test('WebGPU NodeMaterial vertexNodes for Backpack nozzles, Vanguard fields, and Pilot contact shade read positionGeometry (zero instanceMatrix double-transform at far world coords)', () => {
+  const restore = setTslRuntime({ WebGPU, TSL }, true);
+  const backend = {
+    isWebGPUBackend: true,
+    coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+    device: { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 134217728 } },
+    utils: { hasReversedDepthBuffer: () => false, getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }) },
+    capabilities: { getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4 },
+    getUniformBufferLimit: () => 65536,
+    getMaxAnisotropy: () => 4,
+    hasFeature: () => true,
+  };
+  const mockRenderer = {
+    autoClear: true,
+    xr: { enabled: false },
+    shadowMap: { enabled: false, autoUpdate: false, needsUpdate: false, type: T.PCFSoftShadowMap },
+    backend,
+    library: { fromMaterial: (m) => m, fromLight: () => null, getOutputStructNode: () => null },
+    lighting: { enabled: false },
+    contextNode: TSL.context({}),
+    coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+    toneMapping: WebGPU.NoToneMapping,
+    outputColorSpace: WebGPU.SRGBColorSpace,
+    getOutputColorSpace: () => WebGPU.SRGBColorSpace,
+    getDrawingBufferSize: (v) => v.set(1280, 720),
+    getPixelRatio: () => 1,
+    hasFeature: () => true,
+    getContext: () => ({}),
+    nodes: { hasFog: () => false },
+    getRenderTarget: () => null,
+    getOutputRenderTarget: () => null,
+    getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0,
+    getMRT: () => null,
+    setRenderTarget() {},
+    render() {},
+    initRenderTarget() {},
+  };
+
+  const scene = new T.Scene();
+  const afterburn = plume(T, scene);
+  const nozzlesMesh = scene.getObjectByName('Backpack nozzles');
+  scene.remove(nozzlesMesh);
+
+  const fl = flight(scene, { line() {}, sprite() {} }, () => null);
+  const barriersMesh = scene.getObjectByName('Vanguard fields');
+  const contactShade = contact(scene);
+  const contactMesh = scene.getObjectByName('Pilot contact shade');
+  scene.add(nozzlesMesh);
+
+  try {
+    const farWorld = new T.Vector3(-305, 25, 42);
+    const cam = new T.PerspectiveCamera(60, 16 / 9, 0.1, 3500);
+    cam.position.set(farWorld.x, farWorld.y + 6, farWorld.z + 18);
+    cam.updateMatrixWorld();
+
+    // 1. Sync Backpack nozzles at far world coordinates (-305, 25, 42)
+    afterburn.reset(1.5);
+    afterburn.emit(farWorld, new T.Vector3(0, 0, -1), 1, 2.4, 0.16, 0, 1, { vx: 0, vy: 0, vz: 0 }, cam.position);
+    afterburn.commit();
+    assert.ok(nozzlesMesh.userData._wgInstStorage, 'Backpack nozzles must keep _wgInstStorage synced on commit()');
+    assert.strictEqual(nozzlesMesh.userData._wgInstStorage.array, nozzlesMesh.instanceMatrix.array);
+    assert.deepEqual(nozzlesMesh.userData._wgInstStorage.updateRanges, [{ start: 0, count: 16 }]);
+    assert.equal(nozzlesMesh.userData._wgInstStorage.array[12], -305);
+    assert.equal(nozzlesMesh.userData._wgInstStorage.array[13], 25);
+    assert.equal(nozzlesMesh.userData._wgInstStorage.array[14], 42);
+
+    // 2. Sync Vanguard fields at far world coordinates (-305, 25, 42)
+    const pilotFar = {
+      id: 0, team: 0, hp: 420, shield: 0.85,
+      x: farWorld.x, y: farWorld.y, z: farWorld.z,
+      vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, dashing: true,
+    };
+    fl.update({ players: [pilotFar], damageChunks: [] }, pilotFar, 1.5, cam);
+    assert.equal(barriersMesh.count, 1);
+    assert.equal(barriersMesh.instanceMatrix.array[12], -305);
+    assert.equal(barriersMesh.instanceMatrix.array[14], 42);
+
+    // 3. Position Pilot contact shade at far world coordinates (-305, 25, 42) (and verify deck update syncs storage)
+    const pilotDeck = { ...pilotFar, x: -120, y: 1.5, z: 42 };
+    contactShade.update(1.5, 1 / 60, cam, { night: 0.5 }, { players: [pilotDeck] }, pilotDeck);
+    contactMesh.setMatrixAt(0, new T.Matrix4().makeTranslation(farWorld.x, farWorld.y, farWorld.z));
+    contactMesh.count = 1;
+    contactMesh.visible = true;
+
+    for (const [label, mesh] of [
+      ['Backpack nozzles', nozzlesMesh],
+      ['Vanguard fields', barriersMesh],
+      ['Pilot contact shade', contactMesh],
+    ]) {
+      assert.ok(mesh.material?.isNodeMaterial, `${label} must compile as WebGPU NodeMaterial`);
+      const builder = new WebGPU.WGSLNodeBuilder(mesh, mockRenderer);
+      builder.scene = scene;
+      builder.camera = cam;
+      builder.build();
+      const vs = builder.vertexShader || '';
+      assert.ok(vs.length > 0, `${label}: empty vertex WGSL`);
+
+      // Must bind the read-only mat4x4 storage buffer (_wgInstStorage)
+      const matStorageStruct = vs.match(/struct\s+(NodeBuffer_\d+)Struct\s*\{\s*value\s*:\s*array<\s*mat4x4<f32>\s*>\s*\}/);
+      assert.ok(matStorageStruct, `${label}: missing mat4x4<f32> _wgInstStorage struct in vertex WGSL`);
+      const storageVar = matStorageStruct[1];
+      assert.ok(
+        new RegExp(`var<storage,\\s*read>\\s+${storageVar}\\s*:`).test(vs),
+        `${label}: ${storageVar} must be bound as var<storage, read>`
+      );
+      assert.ok(
+        vs.includes(`${storageVar}.value[ instanceIndex ]`),
+        `${label}: vertex WGSL must index ${storageVar} by instanceIndex`
+      );
+
+      // Extract everything after Three.js r185 setupPosition()'s instancedMesh() prologue write to positionLocal.
+      // Any downstream reference to `positionLocal` means `instanceMatrix` was applied BEFORE `_wgInstStorage` (double-transform!).
+      const mainIdx = vs.indexOf('@vertex');
+      assert.ok(mainIdx >= 0, `${label}: missing @vertex entry point`);
+      const mainBody = vs.slice(mainIdx);
+      const nonPrologueRefs = [...mainBody.matchAll(/\bpositionLocal\b/g)].filter((m) => {
+        const lineStart = mainBody.lastIndexOf('\n', m.index) + 1;
+        const lineEnd = mainBody.indexOf('\n', m.index);
+        const line = mainBody.slice(lineStart, lineEnd < 0 ? mainBody.length : lineEnd).trim();
+        return !line.startsWith('positionLocal = position;') &&
+          !/^positionLocal\s*=\s*\(\s*NodeBuffer_\d+\.value\[\s*instanceIndex\s*\]\s*\*\s*vec4<f32>\(\s*positionLocal,\s*1\.0\s*\)\s*\)\.xyz;$/.test(line);
+      });
+      assert.equal(
+        nonPrologueRefs.length,
+        0,
+        `${label}: vertexNode must read raw @location(0) position (positionGeometry), never pre-instanced positionLocal (found ${nonPrologueRefs.length} double-transform reference(s))`
+      );
+      assert.ok(
+        /\bposition\.(?:x|xz)\b|\bvec4<f32>\(\s*position,\s*1\.0\s*\)|\bvaryings\.vBarRadial\s*=\s*position;/.test(mainBody),
+        `${label}: vertex WGSL must read raw @location(0) position attribute directly`
+      );
+    }
+  } finally {
+    afterburn.dispose();
+    fl.dispose();
+    restore();
   }
 });

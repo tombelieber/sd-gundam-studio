@@ -13,7 +13,7 @@ export function contact(scene){
         const {WebGPU,TSL}=requireTslRuntime()
         const {
           Fn,float,vec2,vec3,vec4,varying,
-          mix,exp,dot,smoothstep,positionLocal,instanceIndex,storage,instancedBufferAttribute,
+          mix,exp,dot,smoothstep,positionGeometry,instanceIndex,storage,instancedBufferAttribute,
           cameraProjectionMatrix,cameraViewMatrix
         }=TSL
         const m=createNodeMaterial('base',{
@@ -24,13 +24,13 @@ export function contact(scene){
         const vJet=varying(vec3(0,0,0),'vContactJet')
         m.vertexNode=Fn((builder)=>{
           const obj=builder.object
-          let wp=vec4(positionLocal,1)
+          let wp=vec4(positionGeometry,1)
           if(obj?.isInstancedMesh&&obj.instanceMatrix){
             const st=obj.userData._wgInstStorage||(obj.userData._wgInstStorage=new WebGPU.StorageBufferAttribute(obj.instanceMatrix.array,16))
             const im=storage(st,'mat4',Math.max(obj.instanceMatrix.count,1)).toReadOnly().element(instanceIndex)
             wp=im.mul(wp)
           }
-          vSpot.assign(positionLocal.xz)
+          vSpot.assign(positionGeometry.xz)
           if(obj?.instanceColor){
             const cst=obj.userData._wgInstColorStorage||(obj.userData._wgInstColorStorage=new WebGPU.StorageBufferAttribute(obj.instanceColor.array,1))
             const cb=storage(cst,'float',Math.max(obj.instanceColor.count*3,3)).toReadOnly()

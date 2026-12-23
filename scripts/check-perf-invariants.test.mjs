@@ -424,6 +424,21 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'webgpu-120hz-writebuffer-shadow-replay-guards'))
     fs.rmSync(path.join(dir, 'arena/survey-fall.mjs'))
 
+    // 6c. InstancedMesh vertexNode using _wgInstStorage + positionLocal fails closed
+    fs.writeFileSync(
+      path.join(dir, 'arena/bad-inst-vn.mjs'),
+      'export function mk(TSL, WebGPU, m) { m.vertexNode = TSL.Fn((b) => { const st = b.object.userData._wgInstStorage || (b.object.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(b.object.instanceMatrix.array, 16)); return TSL.storage(st, "mat4", 2).element(TSL.instanceIndex).mul(TSL.vec4(TSL.positionLocal, 1)) })(); }\n',
+    )
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-instanced-vertexnode-position-geometry'))
+    fs.writeFileSync(
+      path.join(dir, 'arena/bad-inst-vn.mjs'),
+      'export function mk(TSL, WebGPU, m) { m.vertexNode = TSL.Fn((b) => { const st = b.object.userData._wgInstStorage || (b.object.userData._wgInstStorage = new WebGPU.StorageBufferAttribute(b.object.instanceMatrix.array, 16)); return TSL.storage(st, "mat4", 2).element(TSL.instanceIndex).mul(TSL.vec4(TSL.positionGeometry, 1)) })(); }\n',
+    )
+    res = runPerfInvariantChecks(dir)
+    assert.equal(res.failures.some(f => f.id === 'webgpu-instanced-vertexnode-position-geometry'), false)
+    fs.rmSync(path.join(dir, 'arena/bad-inst-vn.mjs'))
+
     // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'
     fs.writeFileSync(path.join(dir, 'arena/leak.mjs'), `export const p = '${leakPath}'\n`)

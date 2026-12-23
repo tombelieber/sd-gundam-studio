@@ -1526,7 +1526,56 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 37. Staged public-repo hygiene (pre-commit only)
+  // 37. Layer 1 (Three.js r185 InstancedMesh vertexNode): Any vertexNode using _wgInstStorage must read positionGeometry, never positionLocal
+  // (Three.js r185 setupPosition() runs instancedMesh() before material.vertexNode, mutating positionLocal in-place by instanceMatrix -> 90-deg world streaks!)
+  {
+    const errs = []
+    const extractBalancedParen = (s, openIdx) => {
+      if (s[openIdx] !== '(') return ''
+      let depth = 1
+      let i = openIdx + 1
+      let quote = ''
+      let esc = false
+      while (i < s.length && depth > 0) {
+        const ch = s[i++]
+        if (quote) {
+          if (esc) esc = false
+          else if (ch === '\\') esc = true
+          else if (ch === quote) quote = ''
+          continue
+        }
+        if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+        if (ch === '(') depth++
+        else if (ch === ')') depth--
+      }
+      return s.slice(openIdx, i)
+    }
+    const scanTargets = [...arenaFiles]
+    if (fs.existsSync(path.join(absRoot, 'photons.js'))) scanTargets.push('photons.js')
+    const vnRe = /\.vertexNode\s*=\s*(?:[\w$]+\.)*Fn\s*(\()/g
+    for (const rel of scanTargets) {
+      const raw = rel.startsWith('arena/') ? readArenaRaw(rel) : readRel(absRoot, rel)
+      if (raw == null || !raw.includes('vertexNode') || !raw.includes('_wgInstStorage')) continue
+      const stripped = rel.startsWith('arena/') ? readArenaStripped(rel) : stripJsComments(raw)
+      if (stripped == null) continue
+      vnRe.lastIndex = 0
+      let m
+      while ((m = vnRe.exec(stripped)) !== null) {
+        const openIdx = m.index + m[0].length - 1
+        const fnBody = extractBalancedParen(stripped, openIdx)
+        if (/\b_wgInstStorage\b/.test(fnBody) && /\bpositionLocal\b/.test(fnBody)) {
+          errs.push(`${rel}: vertexNode using _wgInstStorage reads positionLocal (double-transforms by instanceMatrix in Three.js r185; use positionGeometry)`)
+        }
+      }
+    }
+    record(
+      'webgpu-instanced-vertexnode-position-geometry',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `0 _wgInstStorage vertexNode positionLocal double-transforms across ${scanTargets.length} modules`,
+    )
+  }
+
+  // 38. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)
