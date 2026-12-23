@@ -377,85 +377,12 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const breaches=createBreachField(scene)
   const city=skyline(scene),landmarks=architecture(scene,builders)
   await bootYield()
-  let precompileChain=Promise.resolve()
-  const precompileMesh=isWebGPU?async mesh=>{
-    if(!mesh||airspaceDisposed||typeof renderer.compileAsync!=='function')return
-    const run=async()=>{
-      if(!mesh||airspaceDisposed||isLost())return
-      while(linking){
-        try{await linking}catch{}
-        if(airspaceDisposed||isLost())return
-      }
-      const fb=optics.frameBuffer??null
-      ensureTargetGpu(fb)
-      const prevTarget=renderer.getRenderTarget?.()??null
-      const prevVis=mesh.visible
-      const prevCull=mesh.frustumCulled
-      let p1=null
-      try{
-        mesh.visible=true
-        mesh.frustumCulled=false
-        renderer.setRenderTarget?.(fb)
-        p1=renderer.compileAsync(mesh,camera,scene)
-      }finally{
-        mesh.visible=prevVis
-        mesh.frustumCulled=prevCull
-        renderer.setRenderTarget?.(prevTarget)
-      }
-      if(p1)await p1
-      if(airspaceDisposed||isLost()||coarseMobile||lowGpu||qualityCap<=1)return
-      const reflTarget=(ocean?.mirrorQuality?.(q)??0)>0?ocean?.reflection?.target:null
-      if(!reflTarget)return
-      ensureTargetGpu(reflTarget)
-      const pausedShadows=[]
-      const reflObj=mesh.userData?.reflectionGeometry
-        ? (()=>{
-            const m=new T.Mesh(mesh.userData.reflectionGeometry,mesh.material)
-            m.position.copy(mesh.position)
-            m.scale.copy(mesh.scale)
-            m.updateMatrix()
-            m.matrixAutoUpdate=false
-            m.frustumCulled=false
-            return m
-          })()
-        : mesh
-      const prevVis2=reflObj.visible
-      const prevCull2=reflObj.frustumCulled
-      const prevTarget2=renderer.getRenderTarget?.()??null
-      let p2=null
-      try{
-        scene.traverse(obj=>{
-          if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
-            pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
-            obj.shadow.autoUpdate=false
-            obj.shadow.needsUpdate=false
-          }
-        })
-        reflObj.visible=true
-        reflObj.frustumCulled=false
-        renderer.setRenderTarget?.(reflTarget)
-        p2=renderer.compileAsync(reflObj,camera,scene)
-      }finally{
-        for(let i=pausedShadows.length-3;i>=0;i-=3){
-          pausedShadows[i].autoUpdate=pausedShadows[i+1]
-          pausedShadows[i].needsUpdate=pausedShadows[i+2]
-        }
-        reflObj.visible=prevVis2
-        reflObj.frustumCulled=prevCull2
-        renderer.setRenderTarget?.(prevTarget2)
-      }
-      if(p2)await p2
-    }
-    const next=precompileChain.then(run,run)
-    precompileChain=next.catch(()=>{})
-    return next
-  }:null
   const districts=surveyDistricts(scene,paths,(id, visible = true) => {
     city.onReady(id, visible)
     if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
-  },city.uniforms,undefined,pacer,{coarseMobile,isWebGPU,...(precompileMesh?{precompileMesh}:{})})
+  },city.uniforms,undefined,pacer,{coarseMobile,isWebGPU})
   const relief=terrain(scene,hillsOrtho,{coarseMobile})
   await bootYield()
   const quays=shores(scene,groundOrtho)

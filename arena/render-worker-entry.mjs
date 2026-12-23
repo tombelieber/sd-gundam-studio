@@ -834,16 +834,13 @@ function startWorkerRuntime(scope) {
             gpuHud.ctx.clearRect?.(0, 0, gpuHud.canvas2d.width || gpuHud.width, gpuHud.canvas2d.height || gpuHud.height)
             gpuHud.ctx.restore?.()
           }
-          // 2. Upload the 1st 1280x720 (or DPR-scaled) GPU HUD CanvasTexture + glyph atlas
-          // during Hangar idle (no swapchain render/flicker; lens-tsl composites surfaceTexture).
+          // 2. Upload the 1st 1280x720 (or DPR-scaled) GPU HUD CanvasTexture during Hangar idle
+          // (no swapchain render/flicker; skip unused 2048x2048 glyph atlas upload to save 16 MB VRAM).
           gpuHud.setActive(true)
           gpuHud.markDirty()
           gpuHud.syncTextures?.()
           if (gpuHud.surfaceTexture) {
             try { r.initTexture?.(gpuHud.surfaceTexture) } catch {}
-          }
-          if (gpuHud.atlas?.texture) {
-            try { r.initTexture?.(gpuHud.atlas.texture) } catch {}
           }
         } finally {
           gpuHud.setActive(false)

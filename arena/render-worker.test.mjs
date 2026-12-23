@@ -671,4 +671,5 @@ test('render-worker-entry: telemetry VRAM cache eliminates 60x/sec scene travers
   assert.match(workerSrc, /vramCache\.read\(eng,\s*forceMeta,\s*nowTel\)/)
   assert.match(workerSrc, /onWarmExtra:\s*warmGpuHudInHangar/)
   assert.match(workerSrc, /r\.initTexture\?\.\(gpuHud\.surfaceTexture\)/)
+  assert.doesNotMatch(workerSrc, /initTexture\?\.\(gpuHud\.atlas/)
 })

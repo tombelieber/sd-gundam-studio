@@ -793,7 +793,7 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
   assert.match(airSrc, /webgpuCombatWarmed&&\(!isWebGPU\|\|linked\)/)
   assert.match(airSrc, /if\(!inMenu\|\|inActiveClash\)return/)
   assert.match(airSrc, /const baseGeo=rig0\.lod\[0\]/)
-  assert.match(airSrc, /precompileMesh/)
+  assert.doesNotMatch(airSrc, /precompileMesh/)
   assert.match(airSrc, /for\(const lvl of \[0,1,2,3\]\)/)
   assert.match(airSrc, /m\.bind\(seated\.mesh\.skeleton,seated\.mesh\.bindMatrix\)/)
   assert.match(airSrc, /options\?\.onWarmExtra\?\.\(\)/)
