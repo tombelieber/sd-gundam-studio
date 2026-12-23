@@ -723,11 +723,17 @@ export function lensTSL(renderer, options = null) {
     })()
   }
 
-  function ensurePipeline(scene, camera) {
-    if (pipeline && activeScene === scene && activeCamera === camera) return
+  function ensurePipeline(scene, camera, forceRebuild = false) {
+    const targetSamples = desiredSceneSamples(level)
+    const sampleMismatch = Boolean(scenePass?.renderTarget && scenePass.renderTarget.samples !== targetSamples)
+    if (!forceRebuild && !sampleMismatch && pipeline && activeScene === scene && activeCamera === camera) return
     activeScene = scene
     activeCamera = camera
     const PostCtor = WebGPU.RenderPipeline || WebGPU.PostProcessing
+    if ((forceRebuild || sampleMismatch) && pipeline) {
+      try { pipeline.dispose?.() } catch {}
+      pipeline = null
+    }
     if (!pipeline) {
       pipeline = new PostCtor(renderer)
       pipeline.outputColorTransform = false
@@ -735,7 +741,6 @@ export function lensTSL(renderer, options = null) {
     scenePass?.dispose?.()
     bloomNode?.dispose?.()
     shadeNode?.dispose?.()
-    const targetSamples = desiredSceneSamples(level)
     scenePass = pass(scene, camera, { samples: targetSamples })
     scenePass.renderTarget.samples = targetSamples
     if (typeof renderer?.getOutputBufferType === 'function') {
@@ -799,12 +804,14 @@ export function lensTSL(renderer, options = null) {
     const useHdr = nextLevel > 0 || (keepHdrOnDrop && hdrActive)
     level = nextLevel
     hdrActive = useHdr
-    let samplesChanged = false
     const nextSamples = desiredSceneSamples(nextLevel)
-    if (scenePass?.renderTarget && scenePass.renderTarget.samples !== nextSamples) {
-      if (scenePass.options) scenePass.options.samples = nextSamples
-      scenePass.renderTarget.samples = nextSamples
-      samplesChanged = true
+    const samplesChanged = Boolean(scenePass?.renderTarget && scenePass.renderTarget.samples !== nextSamples)
+    if (samplesChanged && activeScene && activeCamera) {
+      // Rebuild scenePass + HalfResShadeNode + DualBandBloomNode + RenderPipeline cleanly
+      // whenever MSAA sampleCount changes (q=2 <-> q<=1) so WebGPU BindGroupLayouts never
+      // mix multisampled: 1 depth expectations with sampleCount: 1 depth textures.
+      ensurePipeline(activeScene, activeCamera, true)
+      return
     }
     if (pipeline && renderer?.domElement) {
       const w = Math.max(1, renderer.domElement.width || 1280)
@@ -812,11 +819,7 @@ export function lensTSL(renderer, options = null) {
       pipeline.setSize?.(w, h)
       syncSceneTargetGpu()
     }
-    const resizedTarget = applyScale()
-    if (samplesChanged && !resizedTarget && scenePass?.renderTarget) {
-      scenePass.renderTarget.dispose()
-      syncSceneTargetGpu()
-    }
+    applyScale()
   }
 
   function render(scene, camera, focus = 0, weather = null, foreground = null, motion = null, high = false) {

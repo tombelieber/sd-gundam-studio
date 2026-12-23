@@ -32,7 +32,14 @@ function makeMockRenderer(w = 1280, h = 720, { samples = 0, sceneSamples = 4 } =
       isWebGPUBackend: true,
       coordinateSystem: WebGPU.WebGPUCoordinateSystem,
       device: { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 134217728 } },
-      utils: { hasReversedDepthBuffer: () => false, getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }) },
+      utils: {
+        hasReversedDepthBuffer: () => false,
+        getTextureSampleData: (tex) => {
+          const s = tex?.renderTarget?.samples || 1
+          const isMSAA = s > 1 && !tex?.isDepthTexture && !tex?.isFramebufferTexture
+          return { samples: s, primarySamples: isMSAA ? 1 : s, isMSAA }
+        },
+      },
       capabilities: { getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4 },
       getUniformBufferLimit: () => 65536,
       getMaxAnisotropy: () => 4,
@@ -90,7 +97,7 @@ function measurePrivateBytes(wgsl) {
   return bytes
 }
 
-test('lensTSL matches Prod MSAA policy (4x on q=2, 0x on q<=1) while keeping DRS zero-reallocation', t => {
+test('lensTSL matches Prod MSAA policy (4x on q=2, 0x on q<=1), rebuilds pipeline cleanly on MSAA sampleCount changes, and keeps DRS zero-reallocation', t => {
   const restore = setTslRuntime({ WebGPU, TSL }, true)
   t.after(restore)
 
@@ -102,41 +109,89 @@ test('lensTSL matches Prod MSAA policy (4x on q=2, 0x on q<=1) while keeping DRS
   // Start at q=2 ("高") -> 4x MSAA
   optics.resize(2)
   optics.prepare(scene, cam)
-  const fb = optics.frameBuffer
-  assert.equal(fb.samples, 4, 'q=2 must enable 4x MSAA from renderer.userData.sceneSamples')
-  assert.equal(fb.width, 2130)
-  assert.equal(fb.height, 1267)
+  const fbQ2 = optics.frameBuffer
+  const pipeQ2 = optics.postProcessing
+  const shadeQ2 = optics.shadeNode
+  const bloomQ2 = optics.bloomNode
+  assert.equal(fbQ2.samples, 4, 'q=2 must enable 4x MSAA from renderer.userData.sceneSamples')
+  assert.equal(fbQ2.width, 2130)
+  assert.equal(fbQ2.height, 1267)
 
   // Track RT disposals across DRS steps & quality transitions
-  let fbDisposals = 0
-  const origFbDispose = fb.dispose.bind(fb)
-  fb.dispose = () => { fbDisposals++; origFbDispose() }
+  let fbQ2Disposals = 0
+  const origFbQ2Dispose = fbQ2.dispose.bind(fbQ2)
+  fbQ2.dispose = () => { fbQ2Disposals++; origFbQ2Dispose() }
 
-  // DRS steps at q=2 must NEVER dispose RT or change MSAA
+  // DRS steps at q=2 must NEVER dispose RT, rebuild pipeline, or change MSAA
   optics.setRenderScale(0.85)
   optics.setRenderScale(0.75)
   optics.setRenderScale(1)
-  assert.equal(fbDisposals, 0, 'DRS steps must trigger 0 RT disposals')
-  assert.equal(fb.samples, 4)
+  assert.equal(fbQ2Disposals, 0, 'DRS steps must trigger 0 RT disposals')
+  assert.equal(optics.frameBuffer, fbQ2)
+  assert.equal(optics.postProcessing, pipeQ2)
+  assert.equal(optics.frameBuffer.samples, 4)
 
-  // Dropping to q=1 ("中") drops MSAA to 0x (1 disposal on same dimensions)
+  // Verify real WGSL depth texture type switches cleanly across q=2 -> q=1 -> q=0 -> q=2
+  const compileCompositeWgsl = () => {
+    const m = new WebGPU.NodeMaterial()
+    m.fragmentNode = optics.outputNode
+    const b = new WebGPU.WGSLNodeBuilder(new WebGPU.QuadMesh(m), renderer)
+    b.scene = scene
+    b.camera = cam
+    b.build()
+    m.dispose()
+    return b.fragmentShader
+  }
+  const wgslQ2 = compileCompositeWgsl()
+  assert.match(wgslQ2, /\btexture_depth_multisampled_2d\b/, 'q=2 4x MSAA must bind multisampled depth texture')
+  assert.ok(measurePrivateBytes(wgslQ2) <= 2048, 'q=2 Composite FS var<private> must be <= 2048B')
+
+  // Dropping to q=1 ("中") switches MSAA 4x -> 0x: must cleanly rebuild scenePass, HalfResShadeNode,
+  // DualBandBloomNode, and RenderPipeline so WebGPU BindGroupLayouts never mismatch depth sampleCount.
   optics.resize(1)
-  assert.equal(fb.samples, 0, 'q=1 must drop MSAA to 0x (matching Prod lens.mjs)')
-  assert.equal(fbDisposals, 1)
+  const fbQ1 = optics.frameBuffer
+  const pipeQ1 = optics.postProcessing
+  const shadeQ1 = optics.shadeNode
+  const bloomQ1 = optics.bloomNode
+  assert.equal(fbQ2Disposals, 1, 'old 4x MSAA scenePass.renderTarget must be disposed on q=2 -> q=1 rebuild')
+  assert.notEqual(fbQ1, fbQ2, 'q=2 -> q=1 must allocate fresh 0x MSAA RenderTarget')
+  assert.notEqual(pipeQ1, pipeQ2, 'q=2 -> q=1 must rebuild RenderPipeline to flush old multisampled BindGroupLayout')
+  assert.notEqual(shadeQ1, shadeQ2, 'q=2 -> q=1 must rebuild HalfResShadeNode bound to new depthTexture')
+  assert.notEqual(bloomQ1, bloomQ2, 'q=2 -> q=1 must rebuild DualBandBloomNode bound to new colorTexture')
+  assert.equal(fbQ1.samples, 0, 'q=1 must drop MSAA to 0x (matching Prod lens.mjs)')
+  const wgslQ1 = compileCompositeWgsl()
+  assert.match(wgslQ1, /\btexture_depth_2d\b/, 'q=1 0x MSAA must bind single-sample texture_depth_2d')
+  assert.doesNotMatch(wgslQ1, /\btexture_depth_multisampled_2d\b/, 'q=1 must NOT retain stale multisampled depth binding')
+  assert.ok(measurePrivateBytes(wgslQ1) <= 2048, 'q=1 Composite FS var<private> must be <= 2048B')
 
-  // Dropping to q=0 ("低") keeps 0x MSAA with 0 extra disposals
+  // Track disposals on q=1 RT across DRS & q=0 drop (same 0x MSAA -> no rebuild!)
+  let fbQ1Disposals = 0
+  const origFbQ1Dispose = fbQ1.dispose.bind(fbQ1)
+  fbQ1.dispose = () => { fbQ1Disposals++; origFbQ1Dispose() }
+
+  optics.setRenderScale(0.8)
+  optics.setRenderScale(1)
+  assert.equal(fbQ1Disposals, 0, 'DRS steps at q=1 must trigger 0 RT disposals')
+
+  // Dropping to q=0 ("低") keeps 0x MSAA with 0 rebuilds and 0 disposals
   optics.resize(0)
-  assert.equal(fb.samples, 0, 'q=0 must keep 0x MSAA')
-  assert.equal(fbDisposals, 1)
+  assert.equal(optics.frameBuffer, fbQ1)
+  assert.equal(optics.postProcessing, pipeQ1)
+  assert.equal(optics.frameBuffer.samples, 0, 'q=0 must keep 0x MSAA')
+  assert.equal(fbQ1Disposals, 0)
 
-  // Switching back to q=2 ("高") alongside a drawing-buffer resize disposes only ONCE
+  // Switching back to q=2 ("高") alongside a drawing-buffer resize cleanly rebuilds pipeline once at 4x MSAA
   renderer.domElement.width = 1600
   renderer.domElement.height = 900
   optics.resize(2)
-  assert.equal(fb.samples, 4, 'q=2 must restore 4x MSAA')
-  assert.equal(fb.width, 1600)
-  assert.equal(fb.height, 900)
-  assert.equal(fbDisposals, 2, 'simultaneous quality + resize must dispose RT only once')
+  assert.equal(fbQ1Disposals, 1, 'old 0x MSAA RenderTarget must be disposed cleanly once on q=0 -> q=2 rebuild')
+  assert.notEqual(optics.frameBuffer, fbQ1)
+  assert.notEqual(optics.postProcessing, pipeQ1)
+  assert.equal(optics.frameBuffer.samples, 4, 'q=2 must restore 4x MSAA')
+  assert.equal(optics.frameBuffer.width, 1600)
+  assert.equal(optics.frameBuffer.height, 900)
+  const wgslQ2Restored = compileCompositeWgsl()
+  assert.match(wgslQ2Restored, /\btexture_depth_multisampled_2d\b/, 'q=0 -> q=2 must cleanly rebind multisampled depth texture')
 
   optics.dispose()
 })
@@ -208,12 +263,14 @@ test('HalfResShadeNode evaluates SSAO + horizon sun at half resolution on q=2, s
     optics.resize(1)
     optics.render(scene, cam, 0, { sun: new WebGPU.Vector3(0.4, 0.7, -0.5), night: 0, cloud: 0 })
     const passesBeforeQ1 = renderer.passes.length
-    sn.updateBefore({ renderer })
+    optics.shadeNode.setup({ getSharedContext: () => ({}) })
+    optics.shadeNode.updateBefore({ renderer })
     assert.equal(renderer.passes.length, passesBeforeQ1, 'HalfResShadeNode must dispatch 0 passes on q<=1')
 
     optics.resize(2)
     optics.render(scene, cam, 0, { sun: new WebGPU.Vector3(0.4, 0.7, -0.5), night: 0, cloud: 0 })
-    sn.updateBefore({ renderer })
+    optics.shadeNode.setup({ getSharedContext: () => ({}) })
+    optics.shadeNode.updateBefore({ renderer })
     assert.equal(renderer.passes.length, passesBeforeQ1 + 1, 'HalfResShadeNode must dispatch 1 half-res pass on q===2')
     assert.equal(renderer.passes[renderer.passes.length - 1].rt, 'HalfResShade.indirect')
   } finally {
