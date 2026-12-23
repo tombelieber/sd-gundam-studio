@@ -59,6 +59,31 @@ function makeFixtureRepo() {
     'arena/tsl-helpers.mjs': 'const NORMALIZED_FAMILY_META = new Map(); function packNormalizedGroup(rt, g) { return new rt.WebGPU.BufferAttribute(new Uint8Array(4), 4, true) } export function upgradeGeometryForWebGPU(geometry) { const meta = NORMALIZED_FAMILY_META.get(Uint8Array); packNormalizedGroup(rt, geometry, meta); return geometry }\n',
     'arena/survey-header.mjs': 'export function promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray) { return { posUvArray: new Uint16Array(6), normArray: new Int8Array(4), bytesPerVertex: 24 } }\n',
     'arena/survey-worker-entry.mjs': 'export function run(wg) { port.postMessage({ ok: true, webgpuCompact: true, slab: wg.slab }) }\n',
+    'arena/survey-districts.mjs': `export function surveyDistricts() {
+  const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null
+  function makeSurveyDummyMap() {
+    const map = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+    map.colorSpace = SRGBColorSpace
+    map.minFilter = LinearFilter
+    map.magFilter = LinearFilter
+    map.generateMipmaps = false
+    return map
+  }
+  function cloneSurveyMat(proto) {
+    const mat = proto.clone()
+    mat.emissiveNode = proto.emissiveNode
+    mat.alphaTest = proto.alphaTest
+    return mat
+  }
+  function ensureWebGpuProtos() { protoDummyMap = makeSurveyDummyMap() }
+  function prepare() { const dummyMap = makeSurveyDummyMap(); return dummyMap }
+  async function install(item, tier) {
+    const detailMaxRes = isWebGPU ? 2048 : 4096
+    const loadOpts = tier === 'detail' ? (isWebGPU ? { maxResolution: detailMaxRes, noMipmaps: true } : null) : baseLoadOpts
+    return loadOpts
+  }
+  return { ensureWebGpuProtos, cloneSurveyMat, prepare, install }
+}\n`,
     'arena/compute-fx.mjs': `export function createComputeFx() {
   function update(renderer, dt) {
     if (!hasPending && simTime >= liveUntilTime) {
@@ -121,7 +146,7 @@ test('live repository passes all static performance & historical invariants in <
   const elapsedMs = performance.now() - started
   assert.ok(elapsedMs < 200, `perf:static exceeded 200ms budget (${elapsedMs.toFixed(1)}ms)`)
   assert.equal(res.ok, true, JSON.stringify(res.failures, null, 2))
-  assert.ok(res.checks.length >= 28)
+  assert.ok(res.checks.length >= 30)
 })
 
 test('stripJsComments preserves strings while removing line and block comments', () => {
@@ -250,6 +275,30 @@ test('synthetic regressions fail closed for each critical invariant category', (
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'webgpu-no-tsl-polling-closures'))
     fs.writeFileSync(path.join(dir, 'arena/lens-tsl.mjs'), 'export function lensTSL() { return { nearHMat: {}, nearVMat: {}, farHMat: {}, farVMat: {} } }\n')
+
+    // 1d-8: Round 2 survey cloneSurveyMat missing emissiveNode/alphaTest & dummy atlas LinearFilter+SRGBColorSpace
+    const origDist = fs.readFileSync(path.join(dir, 'arena/survey-districts.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('mat.emissiveNode = proto.emissiveNode', '// dropped'))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-survey-clone-and-dummy-parity'))
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('mat.alphaTest = proto.alphaTest', '// dropped'))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-survey-clone-and-dummy-parity'))
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('map.colorSpace = SRGBColorSpace', '// missing srgb'))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-survey-clone-and-dummy-parity'))
+
+    // 1d-9: Round 2 WebGPU survey 4096 detail atlas or webgpuMobile-only base noMipmaps
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null', 'const baseLoadOpts = webgpuMobile ? { noMipmaps: true } : null'))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-survey-2048-nomip-budget'))
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('const detailMaxRes = isWebGPU ? 2048 : 4096', 'const detailMaxRes = (coarseMobile || quality <= 1 || inClash) ? 2048 : 4096'))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-survey-2048-nomip-budget'))
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist)
 
     // 2. Banned procedural primitive in armament-optics.mjs
     fs.writeFileSync(path.join(dir, 'arena/armament-optics.mjs'), 'export function x() { return new ConeGeometry(1, 2) }\n')

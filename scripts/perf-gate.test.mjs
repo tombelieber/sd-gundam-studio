@@ -13,6 +13,7 @@ import {
   ratchetBudgets,
 } from './perf-gate.mjs'
 import {
+  analyzeRegionLuminance,
   auditDynamicHudBoxes,
   decodePngRgba,
   detectCenterVerticalCyanStreak,
@@ -306,7 +307,39 @@ test('auditDynamicHudBoxes catches #notice/flightWarning overlaps, half-clipped 
   assert.equal(broken.chatClearsCenter, false)
 })
 
-test('bench-5v5-vs-prod covers Desktop 1440p + iPhone 3x Portrait/Landscape + Mobile 4x and computes exact % deltas', () => {
+test('analyzeRegionLuminance distinguishes lit daylight/night survey buildings from pitch-black broken towers', () => {
+  const w = 120, h = 100
+  const makeSolid = (r, g, b) => {
+    const px = new Uint8Array(w * h * 4)
+    for (let i = 0; i < w * h; i++) {
+      px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = 255
+    }
+    return px
+  }
+  // 1. Healthy daylight concrete + glass towers -> high median/mean, 0% pitch-black
+  const dayRes = analyzeRegionLuminance(encodeSyntheticRgbaPng(w, h, makeSolid(128, 142, 158)))
+  assert.ok(dayRes.medianLuma >= 120 && dayRes.meanLuma >= 120 && dayRes.pitchBlackPct === 0)
+
+  // 2. Pitch-black broken emissiveNode towers -> fails daytime check
+  const blackRes = analyzeRegionLuminance(encodeSyntheticRgbaPng(w, h, makeSolid(5, 6, 8)))
+  assert.ok(blackRes.medianLuma < 15 && blackRes.pitchBlackPct > 90)
+
+  // 3. Nighttime Victoria Peak with lit tower windows over dark mountain -> passes night lit check
+  const nightPx = makeSolid(12, 16, 26)
+  for (let y = 35; y < 55; y++) {
+    for (let x = 45; x < 75; x++) {
+      const o = (y * w + x) * 4
+      nightPx[o] = 220; nightPx[o + 1] = 195; nightPx[o + 2] = 130; nightPx[o + 3] = 255
+    }
+  }
+  const nightRes = analyzeRegionLuminance(encodeSyntheticRgbaPng(w, h, nightPx))
+  assert.ok(nightRes.p90Luma >= 100 && nightRes.litPixelPct >= 10)
+})
+
+test('bench-5v5-vs-prod covers Desktop Mac 2x + 1440p + iPhone 3x Portrait/Landscape + Mobile 4x and computes exact % deltas', () => {
+  assert.equal(BENCH_PROFILES.desktopMac2x.width, 1728)
+  assert.equal(BENCH_PROFILES.desktopMac2x.height, 1028)
+  assert.equal(BENCH_PROFILES.desktopMac2x.dpr, 2)
   assert.equal(BENCH_PROFILES.desktop1440p.width, 2560)
   assert.equal(BENCH_PROFILES.desktop1440p.height, 1440)
   assert.equal(BENCH_PROFILES.iphonePortrait3x.width, 402)

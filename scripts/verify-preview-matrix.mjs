@@ -204,6 +204,57 @@ export function detectCenterVerticalCyanStreak(pngBuffer) {
 }
 
 /**
+ * Pure-Node Rec.709 luminance analyzer over a normalized ROI of a PNG screenshot.
+ * Catches pitch-black survey tower regressions (e.g. NodeMaterial.copy dropping
+ * emissiveNode -> Y < 18 across building mass) and vanished Victoria Peak night
+ * buildings (zero lit windows / facade glow).
+ */
+export function analyzeRegionLuminance(pngBuffer, { x0 = 0.14, x1 = 0.86, y0 = 0.24, y1 = 0.72 } = {}) {
+  const { width, height, pixels } = decodePngRgba(pngBuffer)
+  const px0 = Math.max(0, Math.min(width - 1, Math.floor(width * x0)))
+  const px1 = Math.max(px0 + 1, Math.min(width, Math.ceil(width * x1)))
+  const py0 = Math.max(0, Math.min(height - 1, Math.floor(height * y0)))
+  const py1 = Math.max(py0 + 1, Math.min(height, Math.ceil(height * y1)))
+  const hist = new Uint32Array(256)
+  let total = 0
+  let sumLuma = 0
+  let pitchBlack = 0
+  let litPixels = 0
+  for (let y = py0; y < py1; y++) {
+    let o = (y * width + px0) * 4
+    for (let x = px0; x < px1; x++, o += 4) {
+      const yVal = 0.2126 * pixels[o] + 0.7152 * pixels[o + 1] + 0.0722 * pixels[o + 2]
+      const bin = yVal <= 0 ? 0 : yVal >= 255 ? 255 : Math.round(yVal)
+      hist[bin]++
+      sumLuma += yVal
+      if (yVal < 18) pitchBlack++
+      if (yVal >= 65) litPixels++
+      total++
+    }
+  }
+  const pct = p => {
+    const target = Math.max(1, Math.ceil(total * p))
+    let acc = 0
+    for (let b = 0; b < 256; b++) {
+      acc += hist[b]
+      if (acc >= target) return b
+    }
+    return 255
+  }
+  return {
+    width,
+    height,
+    sampleCount: total,
+    meanLuma: total > 0 ? +(sumLuma / total).toFixed(1) : 0,
+    medianLuma: total > 0 ? pct(0.5) : 0,
+    p75Luma: total > 0 ? pct(0.75) : 0,
+    p90Luma: total > 0 ? pct(0.9) : 0,
+    pitchBlackPct: total > 0 ? +((pitchBlack / total) * 100).toFixed(1) : 100,
+    litPixelPct: total > 0 ? +((litPixels / total) * 100).toFixed(1) : 0,
+  }
+}
+
+/**
  * Pure pairwise AABB overlap & overflow checker reused both in live CDP audits
  * and offline unit tests.
  */
@@ -642,7 +693,7 @@ const COLLECT_DYNAMIC_HUD_EXPR = `(() => {
   };
 })()`
 
-function findDistrict16State(districtsPayload) {
+function findDistrictState(districtsPayload, id) {
   if (!districtsPayload) return null
   const list = Array.isArray(districtsPayload)
     ? districtsPayload
@@ -650,9 +701,43 @@ function findDistrict16State(districtsPayload) {
       ? districtsPayload.districts
       : null
   if (list) {
-    return list.find(d => Number(d?.id) === 16) || null
+    return list.find(d => Number(d?.id) === Number(id)) || null
   }
-  return districtsPayload[16] || districtsPayload['16'] || null
+  return districtsPayload[id] || districtsPayload[String(id)] || null
+}
+
+async function setWeatherMode(page, mode, { inFlight = false } = {}) {
+  const direct = await page.evalJson(`(() => {
+    if (typeof window.__arenaDebug?.setWeather === 'function') {
+      return Boolean(window.__arenaDebug.setWeather(${JSON.stringify(mode)}))
+    }
+    return false
+  })()`)
+  if (direct) return true
+  if (inFlight) {
+    await notifyPause(page)
+    await tapKey(page, 'Escape', 'Escape', 27)
+    await sleep(320)
+  }
+  await page.evalJson(`document.getElementById('settings')?.click()`)
+  await waitCond(page, `Boolean(document.getElementById('weather'))`, 5000)
+  await page.evalJson(`(() => {
+    const sel = document.getElementById('weather')
+    if (!sel) return false
+    sel.value = ${JSON.stringify(mode)}
+    sel.dispatchEvent(new Event('input', { bubbles: true }))
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  await sleep(120)
+  await page.evalJson(`document.getElementById('done')?.click()`)
+  await sleep(220)
+  if (inFlight) {
+    await page.evalJson(`document.getElementById('explore')?.click()`)
+    await waitCond(page, `((window.__arenaMetrics?.report?.()?.frames || 0) >= 3)`, 8000)
+    await notifyPause(page)
+  }
+  return true
 }
 
 async function main() {
@@ -671,6 +756,9 @@ async function main() {
     oceanDive: null,
     ubsDistrict16: null,
     rotation: null,
+    freeFlightStreaming: null,
+    surveyBuildingsDay: null,
+    victoriaPeak: null,
     clash5v5: null,
     consoleErrors: [],
     tslErrors: [],
@@ -805,7 +893,7 @@ async function main() {
       const ubsDeadline = Date.now() + 10000
       while (Date.now() < ubsDeadline) {
         const distPayload = await page.evalJson(`window.__arenaDebug?.getDistricts?.() ?? window.__arenaEngine?.districts ?? null`)
-        d16 = findDistrict16State(distPayload)
+        d16 = findDistrictState(distPayload, 16)
         const d16Res = Number(d16?.detailResolution ?? d16?.resolution ?? 0)
         if (d16 && d16.tier === 'detail' && d16.detailReady && d16Res >= 2048) break
         await sleep(250)
@@ -884,16 +972,130 @@ async function main() {
       const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
       if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>45s)')
 
-      // Desktop Free Flight dynamic HUD audit at 1440x900 & 2560x1440 (live #notice + 3-line .rchat-log + DESCEND + ICC)
-      await page.evalJson(`window.__arenaMetrics?.reset?.()`)
-      await page.evalJson(`document.getElementById('explore').click()`)
-      await waitCond(page, `((window.__arenaMetrics?.report?.()?.frames || 0) >= 5)`, 10000)
-      await sleep(300)
       const resizeDesktop = async (w, h) => {
         await notifyPause(page)
         await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
         await notifyPause(page)
       }
+
+      // Lock Clear Daytime ('sun') before entering Desktop Free Flight so architectural checks
+      // never depend on dynamic clock time-of-day.
+      await setWeatherMode(page, 'sun', { inFlight: false })
+
+      // Enter Desktop Free Flight at 1440x900
+      await page.evalJson(`window.__arenaMetrics?.reset?.()`)
+      await page.evalJson(`document.getElementById('explore').click()`)
+      await waitCond(page, `((window.__arenaMetrics?.report?.()?.frames || 0) >= 5)`, 10000)
+      await sleep(300)
+
+      // --- Round 2 Check A: Desktop Free Flight Streaming Smoothness (q=2, Main-Thread WebGPU, 0 screenshots during timing) ---
+      {
+        await page.evalJson(`window.__arenaMetrics?.reset?.()`)
+        const sweepWaypoints = [
+          { name: 'wanchai', x: 138, y: 34, z: 88, yaw: 3.09, pitch: -0.06, vx: 0, vy: 0, vz: 8 },
+          { name: 'central', x: -132, y: 42, z: 20, yaw: 3.13, pitch: -0.04, vx: -6, vy: 0, vz: 8 },
+          { name: 'victoria-peak', x: -340, y: 94, z: 365, yaw: Math.PI, pitch: -0.18, vx: 0, vy: 0, vz: 4 },
+        ]
+        for (const wp of sweepWaypoints) {
+          await page.evalJson(`window.__arenaDebug?.setPilotPose?.(${JSON.stringify({ ...wp, weapon: 5, passiveShield: 0 })})`)
+          await sleep(1250)
+        }
+        const ffState = await page.evalJson(`(() => {
+          const dq = window.__arenaDebug?.getQuality?.() ?? null
+          const q = typeof dq === 'number'
+            ? dq
+            : (dq && typeof dq.q === 'number')
+              ? dq.q
+              : (typeof window.__arenaEngine?.quality === 'number'
+                ? window.__arenaEngine.quality
+                : (window.__arenaMetrics?.report?.()?.quality ?? null))
+          return {
+            backend: window.__arenaEngine?.backend,
+            offscreenWorker: Boolean(window.__arenaEngine?.offscreenWorker),
+            autoFitProfile: window.__arenaEngine?.autoFit?.profile || '',
+            fallbackReason: window.__arenaEngine?.autoFit?.fallbackReason || '',
+            quality: q,
+            qualityDetail: dq,
+            vramMb: window.__arenaEngine?.vramMb ?? null,
+            report: window.__arenaMetrics?.report?.() ?? null,
+          }
+        })()`)
+        summary.freeFlightStreaming = ffState
+        if (ffState.backend !== 'webgpu') failures.push(`Desktop Free Flight expected webgpu, got ${ffState.backend}`)
+        if (ffState.offscreenWorker) failures.push('Desktop Free Flight expected Main-Thread WebGPU (offscreenWorker === false)')
+        if (ffState.autoFitProfile && ffState.autoFitProfile !== 'desktop-webgpu-main') {
+          failures.push(`Desktop Free Flight expected autoFit.profile='desktop-webgpu-main', got '${ffState.autoFitProfile}'`)
+        }
+        if (Number(ffState.quality) !== 2) failures.push(`Desktop Free Flight dropped quality from q=2 to q=${ffState.quality} (fallback=${ffState.fallbackReason})`)
+        if (Number(ffState.report?.freezes120 ?? 0) > 0) failures.push(`Desktop Free Flight streaming recorded ${ffState.report.freezes120} freeze(s) >= 120ms (maxMs=${ffState.report.maxMs})`)
+        if (Number(ffState.report?.gpuDriverStalls50 ?? 0) > 0) failures.push(`Desktop Free Flight streaming recorded ${ffState.report.gpuDriverStalls50} >50ms gpu-driver-stall(s)`)
+      }
+
+      // --- Round 2 Check B: Daytime Wan Chai (HKCEC / Central Plaza) & Central (IFC2 / BoC / Admiralty) Luminance ---
+      {
+        await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: 138, y: 34, z: 88, yaw: 3.09, pitch: -0.06, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
+        await sleep(600)
+        const { buf: wcBuf, path: wcShot } = await capturePngBuffer(page, args.shotsDir, 'desktop-1440x900-wanchai-hkcec-day.png', { markPause: true })
+        const wcLuma = analyzeRegionLuminance(wcBuf, { x0: 0.14, x1: 0.86, y0: 0.24, y1: 0.72 })
+
+        await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: -132, y: 42, z: 20, yaw: 3.13, pitch: -0.04, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
+        await sleep(600)
+        const { buf: ctBuf, path: ctShot } = await capturePngBuffer(page, args.shotsDir, 'desktop-1440x900-central-ifc2-day.png', { markPause: true })
+        const ctLuma = analyzeRegionLuminance(ctBuf, { x0: 0.14, x1: 0.86, y0: 0.24, y1: 0.72 })
+
+        summary.surveyBuildingsDay = {
+          wanchai: { ...wcLuma, shot: wcShot },
+          central: { ...ctLuma, shot: ctShot },
+        }
+        if (wcLuma.medianLuma < 45 || wcLuma.meanLuma < 50 || wcLuma.pitchBlackPct > 25) {
+          failures.push(`Daytime Wan Chai/HKCEC/Central Plaza survey buildings appear pitch-black: median=${wcLuma.medianLuma}, mean=${wcLuma.meanLuma}, pitchBlackPct=${wcLuma.pitchBlackPct}%`)
+        }
+        if (ctLuma.medianLuma < 45 || ctLuma.meanLuma < 50 || ctLuma.pitchBlackPct > 25) {
+          failures.push(`Daytime Central/IFC2/BoC survey buildings appear pitch-black: median=${ctLuma.medianLuma}, mean=${ctLuma.meanLuma}, pitchBlackPct=${ctLuma.pitchBlackPct}%`)
+        }
+      }
+
+      // --- Round 2 Check C: Victoria Peak (District 17 Peak Tower & Galleria) Day + Night ---
+      {
+        await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: -340, y: 94, z: 365, yaw: Math.PI, pitch: -0.18, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
+        let d17 = null
+        const peakDeadline = Date.now() + 10000
+        while (Date.now() < peakDeadline) {
+          const distPayload = await page.evalJson(`window.__arenaDebug?.getDistricts?.() ?? window.__arenaEngine?.districts ?? null`)
+          d17 = findDistrictState(distPayload, 17)
+          if (d17 && d17.hasBase && d17.baseReady && d17.tier !== 'none') break
+          await sleep(250)
+        }
+        const { buf: peakDayBuf, path: peakDayShot } = await capturePngBuffer(page, args.shotsDir, 'desktop-1440x900-victoria-peak-day.png', { markPause: true })
+        const peakDayLuma = analyzeRegionLuminance(peakDayBuf, { x0: 0.18, x1: 0.82, y0: 0.26, y1: 0.74 })
+
+        await setWeatherMode(page, 'night', { inFlight: true })
+        await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: -340, y: 94, z: 365, yaw: Math.PI, pitch: -0.18, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
+        await sleep(2200)
+        const { buf: peakNightBuf, path: peakNightShot } = await capturePngBuffer(page, args.shotsDir, 'desktop-1440x900-victoria-peak-night.png', { markPause: true })
+        const peakNightLuma = analyzeRegionLuminance(peakNightBuf, { x0: 0.18, x1: 0.82, y0: 0.26, y1: 0.74 })
+
+        summary.victoriaPeak = {
+          district17: d17,
+          day: { ...peakDayLuma, shot: peakDayShot },
+          night: { ...peakNightLuma, shot: peakNightShot },
+        }
+        if (!d17 || !d17.hasBase || !d17.baseReady || d17.tier === 'none') {
+          failures.push(`Victoria Peak District 17 failed to load/activate: ${JSON.stringify(d17)}`)
+        }
+        if (peakDayLuma.medianLuma < 40 || peakDayLuma.meanLuma < 45 || peakDayLuma.pitchBlackPct > 30) {
+          failures.push(`Daytime Victoria Peak buildings appear dark/missing: median=${peakDayLuma.medianLuma}, mean=${peakDayLuma.meanLuma}, pitchBlackPct=${peakDayLuma.pitchBlackPct}%`)
+        }
+        if (peakNightLuma.p90Luma < 38 && peakNightLuma.litPixelPct < 1.5) {
+          failures.push(`Nighttime Victoria Peak buildings appear vanished/unlit: p90=${peakNightLuma.p90Luma}, litPixelPct=${peakNightLuma.litPixelPct}%`)
+        }
+
+        // Restore daytime weather before Dynamic HUD audit & 5v5 Clash
+        await setWeatherMode(page, 'sun', { inFlight: true })
+        await sleep(1200)
+      }
+
+      // Desktop Free Flight dynamic HUD audit at 1440x900 & 2560x1440 (live #notice + 3-line .rchat-log + DESCEND + ICC)
       const desktopViewports = [
         { name: 'desktop-1440x900', w: 1440, h: 900 },
         { name: 'desktop-2560x1440', w: 2560, h: 1440 },

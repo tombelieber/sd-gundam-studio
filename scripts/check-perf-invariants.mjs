@@ -1113,7 +1113,96 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 29. Staged public-repo hygiene (pre-commit only)
+  // 29. Layer 1 (Round 2): Survey material clone preserves emissiveNode + alphaTest & dummy atlas uses LinearFilter + SRGBColorSpace
+  {
+    const errs = []
+    const distSrc = readRel(absRoot, 'arena/survey-districts.mjs')
+    if (distSrc == null) errs.push('arena/survey-districts.mjs missing')
+    else {
+      const stripped = stripJsComments(distSrc)
+      const cloneBody = extractFunctionBody(stripped, 'cloneSurveyMat')
+      if (!cloneBody) {
+        errs.push('cloneSurveyMat() missing in arena/survey-districts.mjs')
+      } else {
+        const copiesEmissive = /\bmat\.emissiveNode\s*=\s*proto\.emissiveNode\b/.test(cloneBody) ||
+          /['"]emissiveNode['"]/.test(cloneBody)
+        const copiesAlphaTest = /\bmat\.alphaTest\s*=\s*proto\.alphaTest\b/.test(cloneBody) ||
+          /['"]alphaTest['"]/.test(cloneBody)
+        if (!copiesEmissive) {
+          errs.push('arena/survey-districts.mjs cloneSurveyMat() must explicitly copy emissiveNode (NodeMaterial.copy drops it -> pitch-black survey towers)')
+        }
+        if (!copiesAlphaTest) {
+          errs.push('arena/survey-districts.mjs cloneSurveyMat() must explicitly copy alphaTest (NodeMaterial.copy drops _alphaTest -> broken cutouts)')
+        }
+      }
+      const helperBody = extractFunctionBody(stripped, 'makeSurveyDummyMap')
+      const helperHasLinearSrgb = helperBody != null &&
+        /\bLinearFilter\b/.test(helperBody) &&
+        /\bSRGBColorSpace\b/.test(helperBody)
+      const protoBody = extractFunctionBody(stripped, 'ensureWebGpuProtos')
+      const prepBody = extractFunctionBody(stripped, 'prepare')
+      const protoOk = protoBody != null && (
+        (helperHasLinearSrgb && /\bmakeSurveyDummyMap\s*\(/.test(protoBody)) ||
+        (/\bLinearFilter\b/.test(protoBody) && /\bSRGBColorSpace\b/.test(protoBody))
+      )
+      const prepOk = prepBody != null && (
+        (helperHasLinearSrgb && /\bmakeSurveyDummyMap\s*\(/.test(prepBody)) ||
+        (/\bLinearFilter\b/.test(prepBody) && /\bSRGBColorSpace\b/.test(prepBody))
+      )
+      if (!protoOk) {
+        errs.push('arena/survey-districts.mjs protoDummyMap must configure LinearFilter + SRGBColorSpace (prevents textureLoad WGSL mismatch)')
+      }
+      if (!prepOk) {
+        errs.push('arena/survey-districts.mjs prepare() dummyMap must configure LinearFilter + SRGBColorSpace (prevents textureLoad WGSL mismatch)')
+      }
+    }
+    record(
+      'webgpu-survey-clone-and-dummy-parity',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'cloneSurveyMat preserves emissiveNode+alphaTest & dummy atlases use LinearFilter+SRGBColorSpace',
+    )
+  }
+
+  // 30. Layer 1 (Round 2): WebGPU survey atlases capped <= 2048 & noMipmaps: true for base + detail (0 Free Flight Metal upload stalls)
+  {
+    const errs = []
+    const distSrc = readRel(absRoot, 'arena/survey-districts.mjs')
+    if (distSrc == null) errs.push('arena/survey-districts.mjs missing')
+    else {
+      const stripped = stripJsComments(distSrc)
+      if (/\bbaseLoadOpts\s*=\s*webgpuMobile\s*\?/.test(stripped)) {
+        errs.push('arena/survey-districts.mjs baseLoadOpts gates noMipmaps only on webgpuMobile (desktop WebGPU base districts stall on 10-pass mipmap gen)')
+      }
+      if (!/\bbaseLoadOpts\s*=\s*isWebGPU\s*\?\s*\{\s*noMipmaps\s*:\s*true\s*\}\s*:\s*null\b/.test(stripped)) {
+        errs.push('arena/survey-districts.mjs must set baseLoadOpts = isWebGPU ? { noMipmaps: true } : null')
+      }
+      const installBody = extractFunctionBody(stripped, 'install')
+      if (!installBody) {
+        errs.push('install() missing in arena/survey-districts.mjs')
+      } else {
+        const detailResMatch = installBody.match(/\bdetailMaxRes\s*=\s*([^;\n]+)/)
+        const cappedTo2048 = detailResMatch &&
+          /\bisWebGPU\s*\?\s*2048\b/.test(detailResMatch[1])
+        const direct2048 = /\bmaxResolution\s*:\s*2048\b/.test(installBody) && /\bnoMipmaps\s*:\s*true\b/.test(installBody)
+        const allows4096WebGpu = detailResMatch &&
+          !/\bisWebGPU\s*\?\s*2048\b/.test(detailResMatch[1]) &&
+          /\b4096\b/.test(detailResMatch[1])
+        if (allows4096WebGpu || (!cappedTo2048 && !direct2048)) {
+          errs.push('arena/survey-districts.mjs must cap WebGPU detail atlases to <= 2048 zero-mip across ALL WebGPU modes (prevents 401ms Free Flight stalls)')
+        }
+        if (!/\bnoMipmaps\s*:\s*true\b/.test(installBody)) {
+          errs.push('arena/survey-districts.mjs install() missing noMipmaps: true for WebGPU detail atlases')
+        }
+      }
+    }
+    record(
+      'webgpu-survey-2048-nomip-budget',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'WebGPU survey base + detail capped <= 2048 with noMipmaps: true',
+    )
+  }
+
+  // 31. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

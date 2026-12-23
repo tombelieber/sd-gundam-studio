@@ -50,6 +50,17 @@ const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleW
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export const BENCH_PROFILES = Object.freeze({
+  desktopMac2x: {
+    key: 'desktopMac2x',
+    title: 'Desktop MacBook Pro 2x (1728x1028 @ 2x)',
+    width: 1728,
+    height: 1028,
+    dpr: 2,
+    mobile: false,
+    cpuRate: 1,
+    ua: null,
+    orientation: null,
+  },
   desktop1440p: {
     key: 'desktop1440p',
     title: 'Desktop 1440p (2560x1440 @ 1x)',
@@ -96,7 +107,7 @@ export const BENCH_PROFILES = Object.freeze({
   },
 })
 
-const DEFAULT_PROFILE_KEYS = ['desktop1440p', 'iphonePortrait3x', 'iphoneLandscape3x', 'mobile4x']
+const DEFAULT_PROFILE_KEYS = ['desktopMac2x', 'desktop1440p', 'iphonePortrait3x', 'iphoneLandscape3x', 'mobile4x']
 
 function parseArgs(argv) {
   const out = {
@@ -410,6 +421,8 @@ async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = f
       cpuRate: profile.cpuRate,
       renderer,
       backend: eng?.backend || 'webgl2',
+      autoFitProfile: eng?.autoFit?.profile ?? null,
+      quality: eng?.quality ?? null,
       workerActive: truthful.workerActive,
       coldBootMs,
       entryFreezes120,
@@ -452,7 +465,7 @@ async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = f
 async function main() {
   const args = parseArgs(process.argv)
   if (!args.preview) {
-    throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>] [--profiles desktop1440p,iphonePortrait3x,iphoneLandscape3x,mobile4x]')
+    throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>] [--profiles desktopMac2x,desktop1440p,iphonePortrait3x,iphoneLandscape3x,mobile4x]')
   }
   const chromeBin = findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
