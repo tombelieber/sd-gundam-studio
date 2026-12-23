@@ -78,6 +78,41 @@ const HYGIENE_SELF_EXEMPT = new Set([
   'scripts/check-perf-invariants.test.mjs',
 ])
 
+// Pre-existing legacy files with 1x1 Uint8Array DataTexture TSL placeholders lacking LinearFilter.
+// Strictly shrinking ratchet: ZERO new files may be added; remove entries as files are upgraded.
+const LEGACY_UNFILTERED_TSL_DUMMIES = new Set([
+  'arena/deck-hull.mjs',
+  'arena/deck-surface.mjs',
+  'arena/demolition-effects-mesh.mjs',
+  'arena/lm-materials.mjs',
+  'arena/neon-glass.mjs',
+  'arena/neon-spill.mjs',
+  'arena/neon-surface.mjs',
+  'arena/rain.mjs',
+  'arena/roads-coat.mjs',
+  'arena/roads-fleet.mjs',
+  'arena/roads-furniture.mjs',
+  'arena/roads-markings.mjs',
+  'arena/roads-shadow.mjs',
+  'arena/rubble-mounds.mjs',
+  'arena/ruins-light.mjs',
+  'arena/terrain-surface.mjs',
+  'arena/tsl-helpers.mjs',
+  'arena/wakes-brush.mjs',
+])
+
+function listArenaSourceFiles(absRoot) {
+  const arenaDir = path.join(absRoot, 'arena')
+  if (!fs.existsSync(arenaDir)) return []
+  const out = []
+  for (const name of fs.readdirSync(arenaDir)) {
+    if (!name.endsWith('.mjs') || name.endsWith('.test.mjs')) continue
+    out.push(`arena/${name}`)
+  }
+  out.sort()
+  return out
+}
+
 /**
  * Strip JS line & block comments while preserving string literals, template
  * literals, and newlines (so line numbers stay roughly intact for diagnostics).
@@ -1202,7 +1237,206 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 31. Staged public-repo hygiene (pre-commit only)
+  // Single-pass lazy cache for repo-wide Oracle 4 arena/*.mjs scans (keeps perf:static < 100ms).
+  const arenaFiles = listArenaSourceFiles(absRoot)
+  const arenaRawCache = new Map()
+  const arenaStrippedCache = new Map()
+  const readArenaRaw = rel => {
+    if (!arenaRawCache.has(rel)) arenaRawCache.set(rel, readRel(absRoot, rel))
+    return arenaRawCache.get(rel)
+  }
+  const readArenaStripped = rel => {
+    if (!arenaStrippedCache.has(rel)) {
+      const raw = readArenaRaw(rel)
+      arenaStrippedCache.set(rel, raw == null ? null : stripJsComments(raw))
+    }
+    return arenaStrippedCache.get(rel)
+  }
+
+  // 31. Layer 1 (Oracle 4 — Repo-Wide): Any NodeMaterial .clone() across arena/*.mjs must preserve *Node + alphaTest
+  {
+    const errs = []
+    const matCloneRe = /\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\.clone\s*\(\s*\)/g
+    const matIdentRe = /(?:^|_)mat(?:erial)?$|proto(?:mat|depth)?|shader|material/i
+    for (const rel of arenaFiles) {
+      const raw = readArenaRaw(rel)
+      if (raw == null || !raw.includes('.clone(')) continue
+      if (!/NodeMaterial|isNodeMaterial/.test(raw)) continue
+      const stripped = readArenaStripped(rel)
+      if (!/\b(?:Mesh(?:Standard|Physical|Lambert|Basic)|Points|Sprite)?NodeMaterial\b|\bcreateNodeMaterial\b|\bisNodeMaterial\b/.test(stripped)) continue
+      matCloneRe.lastIndex = 0
+      let m
+      while ((m = matCloneRe.exec(stripped))) {
+        const target = m[1]
+        const seg = target.split('.').pop() || target
+        if (!matIdentRe.test(seg)) continue
+        const ctx = stripped.slice(Math.max(0, m.index - 120), Math.min(stripped.length, m.index + 900))
+        const preservesNodes = /\bemissiveNode\b/.test(ctx) && /(?:\bcolorNode\b|\bpositionNode\b|\balphaTestNode\b)/.test(ctx)
+        const preservesAlphaTest = /\balphaTest\b/.test(ctx)
+        if (!preservesNodes || !preservesAlphaTest) {
+          errs.push(`${rel}: ${target}.clone() on NodeMaterial must explicitly preserve *Node properties (emissiveNode + colorNode/positionNode) and alphaTest`)
+        }
+      }
+    }
+    record(
+      'webgpu-nodematerial-clone-safety',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `all NodeMaterial .clone() sites across ${arenaFiles.length} arena modules preserve *Node + alphaTest`,
+    )
+  }
+
+  // 32. Layer 1 (Oracle 4 — Repo-Wide): Multi-material/cloned alphaTest > 0 NodeMaterials must seed shared _cacheShadowNodes
+  {
+    const errs = []
+    for (const rel of arenaFiles) {
+      const raw = readArenaRaw(rel)
+      if (raw == null || !raw.includes('alphaTest') || !/NodeMaterial|isNodeMaterial/.test(raw)) continue
+      const stripped = readArenaStripped(rel)
+      const hasNodeMat = /\b(?:Mesh(?:Standard|Physical|Lambert|Basic)|Points|Sprite)?NodeMaterial\b|\bisNodeMaterial\b/.test(stripped)
+      const hasAlphaTest = /\balphaTest\s*[:=]\s*(?:0?\.[1-9]|[1-9]|proto\.alphaTest|mat\.alphaTest)/.test(stripped)
+      if (!hasNodeMat || !hasAlphaTest) continue
+      const isPerDistrictFactory =
+        /\b(?:proto\w*|mat\w*|material)\s*\.clone\s*\(\s*\)/.test(stripped) ||
+        /\b(?:districts|chunks)\b[\s\S]{0,600}new\s+(?:[\w.]+\.)?Mesh\w*NodeMaterial\b/.test(stripped)
+      if (!isPerDistrictFactory) continue
+      const seedsShadowCache = /\b_cacheShadowNodes\b/.test(stripped)
+      const usesDynMapRef = /reference\s*\(\s*['"]material\.map['"]/.test(stripped) || /materialReference\s*\(\s*['"]map['"]/.test(stripped)
+      if (!seedsShadowCache || !usesDynMapRef) {
+        errs.push(`${rel}: per-district/cloned alphaTest > 0 NodeMaterial must seed shared renderer._cacheShadowNodes using dynamic material.map reference (prevents 980ms/district _getShadowNodes explosion)`)
+      }
+    }
+    const distSrc = readArenaStripped('arena/survey-districts.mjs')
+    if (distSrc != null) {
+      if (!/\b_cacheShadowNodes\b/.test(distSrc) || !/\bsharedShadowNodes\b/.test(distSrc)) {
+        errs.push('arena/survey-districts.mjs must populate renderer._cacheShadowNodes with sharedShadowNodes')
+      }
+      if (!/reference\s*\(\s*['"]material\.map['"]/.test(distSrc)) {
+        errs.push("arena/survey-districts.mjs sharedShadowNodes must use TSL.reference('material.map', 'texture')")
+      }
+      const shellBody = extractFunctionBody(distSrc, 'shell')
+      const prepBody = extractFunctionBody(distSrc, 'prepare')
+      if (shellBody && !/\bseedShadowNodes\s*\(/.test(shellBody) && !/\bshadowCache\b/.test(shellBody)) {
+        errs.push('arena/survey-districts.mjs shell() must seed sharedShadowNodes onto every cloned WebGPU district material')
+      }
+      if (prepBody && !/\b_cacheShadowNodes\b/.test(prepBody)) {
+        errs.push('arena/survey-districts.mjs prepare() must capture renderer._cacheShadowNodes and backfill mounted districts')
+      }
+    }
+    record(
+      'webgpu-alphatest-nodematerial-shadow-cache',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'all cloned/per-district alphaTest > 0 NodeMaterials seed shared _cacheShadowNodes',
+    )
+  }
+
+  // 33. Layer 1 (Oracle 4 — Repo-Wide): 1x1 Uint8Array DataTexture TSL/map placeholders must declare LinearFilter (and SRGBColorSpace for sRGB color maps)
+  {
+    const errs = []
+    const dummyCtorRe = /(?:(?:const|let|var)\s+)?(\w+)\s*=\s*new\s+(?:[\w.]+\.)?DataTexture\s*\(\s*new\s+Uint8Array\s*\([^)]*\)\s*,\s*1\s*,\s*1\b/g
+    for (const rel of arenaFiles) {
+      const raw = readArenaRaw(rel)
+      if (raw == null || !raw.includes('DataTexture') || !raw.includes('Uint8Array')) continue
+      if (!/\b(?:NodeMaterial|TSL|tslRt)\b/.test(raw)) continue
+      const stripped = readArenaStripped(rel)
+      if (!/\b(?:NodeMaterial|TSL|tslRt)\b/.test(stripped)) continue
+      const fileUsesSrgb = /\bSRGBColorSpace\b/.test(stripped)
+      dummyCtorRe.lastIndex = 0
+      let m
+      while ((m = dummyCtorRe.exec(stripped))) {
+        const varName = m[1]
+        const setupWindow = stripped.slice(m.index, Math.min(stripped.length, m.index + 420))
+        if (/\bNearestFilter\b/.test(setupWindow)) continue // intentional point-sampled data table
+        const hasLinear = /\bLinear(?:MipmapLinear)?Filter\b/.test(setupWindow)
+        const hasSrgb = /\bSRGBColorSpace\b/.test(setupWindow)
+        const usedAsMaterialMap =
+          new RegExp(`\\bmap\\s*[:=]\\s*[^,;\\n}]*\\b${varName}\\b`).test(stripped) ||
+          /makeSurveyDummyMap|protoDummyMap|fallbackMap/.test(stripped.slice(Math.max(0, m.index - 120), Math.min(stripped.length, m.index + 500)))
+        if (usedAsMaterialMap) {
+          if (!hasLinear) {
+            errs.push(`${rel}: 1x1 DataTexture '${varName}' used as material.map placeholder lacks explicit LinearFilter`)
+          }
+          if (fileUsesSrgb && !hasSrgb && rel !== 'arena/survey-light.mjs') {
+            errs.push(`${rel}: 1x1 DataTexture '${varName}' paired with SRGBColorSpace maps lacks explicit SRGBColorSpace`)
+          }
+        } else if (!hasLinear && !LEGACY_UNFILTERED_TSL_DUMMIES.has(rel)) {
+          errs.push(`${rel}: 1x1 DataTexture '${varName}' TSL texture() placeholder lacks explicit LinearFilter`)
+        }
+      }
+    }
+    record(
+      'webgpu-dummy-datatexture-filter-parity',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `all guarded 1x1 DataTexture placeholders declare LinearFilter/SRGBColorSpace parity across ${arenaFiles.length} arena modules`,
+    )
+  }
+
+  // 34. Layer 1 (Oracle 4 — Round 2): lens-tsl.mjs MSAA sample changes (q=2 <-> q<=1) must rebuild RenderPipeline (0 GPUValidationError)
+  {
+    const errs = []
+    const lensTslSrc = readRel(absRoot, 'arena/lens-tsl.mjs')
+    if (lensTslSrc == null) errs.push('arena/lens-tsl.mjs missing')
+    else {
+      const stripped = stripJsComments(lensTslSrc)
+      if (/\bdesiredSceneSamples\b/.test(stripped)) {
+        const ensBody = extractFunctionBody(stripped, 'ensurePipeline')
+        if (!ensBody) {
+          errs.push('arena/lens-tsl.mjs defines desiredSceneSamples but is missing ensurePipeline()')
+        } else {
+          const checksMismatch = /\bsampleMismatch\b/.test(ensBody) || /\bforceRebuild\b/.test(ensBody)
+          const disposesPipeline = /\bpipeline\.dispose\s*\??\.\s*\(/.test(ensBody) && /\bscenePass\s*\??\.\s*dispose\s*\??\.\s*\(/.test(ensBody)
+          if (!checksMismatch || !disposesPipeline) {
+            errs.push('arena/lens-tsl.mjs ensurePipeline() must dispose and rebuild pipeline/scenePass when MSAA sample count changes (prevents depth multisampled GPUValidationError)')
+          }
+        }
+      }
+    }
+    record(
+      'webgpu-lens-msaa-pipeline-rebuild',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'lens-tsl.mjs cleanly rebuilds RenderPipeline on MSAA sampleCount transitions',
+    )
+  }
+
+  // 35. Layer 1 (Oracle 4 — Repo-Wide): Prevent vertexColor() * vertexColor() double-multiply black meshes
+  {
+    const errs = []
+    for (const rel of arenaFiles) {
+      const raw = readArenaRaw(rel)
+      if (raw == null || !raw.includes('vertexColor(') || !raw.includes('.colorNode')) continue
+      const stripped = readArenaStripped(rel)
+      if (!/\bvertexColor\s*\(/.test(stripped) || !/\.colorNode\s*=/.test(stripped)) continue
+      if (/NodeMaterial\.setupDiffuseColor already multiplies/i.test(raw)) continue
+
+      const createsOwnNodeMat = /new\s+(?:[\w.]+\.)?(?:Mesh(?:Standard|Physical|Lambert|Basic)|Points|Sprite)?NodeMaterial\s*\(/.test(stripped) ||
+        /\bcreateNodeMaterial\s*\(/.test(stripped)
+      const disablesVc = /\bvertexColors\s*[:=]\s*false\b/.test(stripped)
+
+      if (!createsOwnNodeMat) {
+        // Material decorator (e.g. pavedStone, finishFindlay, railwayStone) may receive a
+        // vertexColors: true material; must explicitly clear vertexColors = false on WebGPU.
+        if (!disablesVc) {
+          errs.push(`${rel}: writes material.colorNode using vertexColor() without setting material.vertexColors = false (causes NodeMaterial.setupDiffuseColor vertexColor()*vertexColor() black-mesh double-multiply)`)
+        }
+      } else {
+        // File constructs its own NodeMaterial: ensure the NodeMaterial constructor/block
+        // does not set vertexColors: true while reading vertexColor() into colorNode.
+        const nodeMatRe = /new\s+(?:[\w.]+\.)?(?:Mesh(?:Standard|Physical|Lambert|Basic)|Points|Sprite)?NodeMaterial\s*\(([^)]*)\)/g
+        let m
+        while ((m = nodeMatRe.exec(stripped))) {
+          if (/\bvertexColors\s*:\s*true\b/.test(m[1]) && !disablesVc) {
+            errs.push(`${rel}: constructs NodeMaterial({ vertexColors: true }) while reading vertexColor() into colorNode (causes black-mesh double-multiply)`)
+          }
+        }
+      }
+    }
+    record(
+      'webgpu-no-vertexcolor-double-multiply',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : `0 accidental vertexColor()*vertexColor() double-multiplies across ${arenaFiles.length} arena modules`,
+    )
+  }
+
+  // 36. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

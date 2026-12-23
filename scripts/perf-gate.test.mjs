@@ -4,6 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
+import { decodeReplayContainer } from '../arena/replay-format.mjs'
+import { createReplayPlayer } from '../arena/replay-player.mjs'
 import { BENCH_PROFILES, computeProfileDeltas, pctDelta } from './bench-5v5-vs-prod.mjs'
 import {
   evaluateBudgets,
@@ -12,6 +14,14 @@ import {
   isSoftwareRenderer,
   ratchetBudgets,
 } from './perf-gate.mjs'
+import {
+  ORACLE_WAYPOINTS,
+  buildWaypointSgrep,
+  compareVisualOracle,
+  encodePngRgba,
+  evaluateCameraCadence,
+  stitchSideBySidePng,
+} from './verify-oracle.mjs'
 import {
   analyzeRegionLuminance,
   auditDynamicHudBoxes,
@@ -358,4 +368,108 @@ test('bench-5v5-vs-prod covers Desktop Mac 2x + 1440p + iPhone 3x Portrait/Lands
   assert.equal(deltas.frameP95Ms, '-50.0%')
   assert.equal(deltas.vramMb, '-25.0%')
   assert.equal(deltas.gpuDriverStalls50Diff, -3)
+})
+
+test('verify-oracle buildWaypointSgrep round-trips all 8 canonical waypoints through SGR1/SGF3 replay decoder', () => {
+  assert.equal(ORACLE_WAYPOINTS.length, 8)
+  for (const wp of ORACLE_WAYPOINTS) {
+    const bytes = buildWaypointSgrep(wp)
+    const decoded = decodeReplayContainer(bytes)
+    assert.equal(decoded.frames.length, 2, `${wp.id} must have 2 frames`)
+    const player = createReplayPlayer(decoded)
+    const snap = player.sample(0)
+    assert.equal(Boolean(snap.state.shared), Boolean(wp.shared), `${wp.id} shared flag mismatch`)
+    assert.equal(Boolean(snap.state.clash), Boolean(wp.clash), `${wp.id} clash flag mismatch`)
+    assert.ok(Math.abs(snap.me.x - wp.pose.x) < 0.05, `${wp.id} x mismatch`)
+    assert.ok(Math.abs(snap.me.y - wp.pose.y) < 0.05, `${wp.id} y mismatch`)
+    assert.ok(Math.abs(snap.me.z - wp.pose.z) < 0.05, `${wp.id} z mismatch`)
+    if (wp.clash) {
+      assert.equal(snap.activePlayers.length, 10, 'Kowloon 5v5 clash waypoint must spawn 10 pilots')
+      assert.equal(snap.me.mobilityMode, 1)
+      assert.notEqual(snap.me.passiveShield, false)
+    }
+  }
+})
+
+test('verify-oracle compareVisualOracle catches dark-collapse and missing-structure collapse while ignoring sky-only variance', () => {
+  const w = 160, h = 120
+  const makeCity = ({ buildingLuma = 135, flatHill = false, skyLuma = 190 } = {}) => {
+    const px = new Uint8Array(w * h * 4)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4
+        if (y < 24) {
+          // Row 0 sky band
+          px[o] = skyLuma - 20; px[o + 1] = skyLuma; px[o + 2] = Math.min(255, skyLuma + 25); px[o + 3] = 255
+        } else if (flatHill) {
+          // Smooth flat hill with zero building facade contrast
+          px[o] = 88; px[o + 1] = 104; px[o + 2] = 82; px[o + 3] = 255
+        } else {
+          // High-contrast architectural window grid on building facades
+          const lit = ((x % 6) < 3) !== ((y % 6) < 3)
+          const v = Math.max(0, Math.min(255, Math.round(buildingLuma + (lit ? 42 : -42))))
+          px[o] = v; px[o + 1] = v; px[o + 2] = Math.min(255, v + 8); px[o + 3] = 255
+        }
+      }
+    }
+    return encodePngRgba(w, h, px)
+  }
+
+  const prodPng = makeCity({ buildingLuma: 135, skyLuma: 190 })
+  // 1. Healthy Preview (even with noticeably dimmer sky) -> PASS
+  const goodPrev = makeCity({ buildingLuma: 126, skyLuma: 110 })
+  const goodRes = compareVisualOracle(goodPrev, prodPng)
+  assert.equal(goodRes.ok, true, JSON.stringify(goodRes))
+
+  // 2. Pitch-black building shader regression -> dark-collapse FAIL CLOSED
+  const darkPrev = makeCity({ buildingLuma: 16, skyLuma: 190 })
+  const darkRes = compareVisualOracle(darkPrev, prodPng)
+  assert.equal(darkRes.ok, false)
+  assert.ok(darkRes.reasons.some(r => r.includes('dark-collapse')))
+
+  // 3. Vanished Victoria Peak buildings (smooth flat green hill replaces structured facades) -> structure-collapse FAIL CLOSED
+  const vanishedPrev = makeCity({ flatHill: true, skyLuma: 190 })
+  const vanishedRes = compareVisualOracle(vanishedPrev, prodPng)
+  assert.equal(vanishedRes.ok, false)
+  assert.ok(vanishedRes.reasons.some(r => r.includes('missing-structure')))
+
+  // 4. Side-by-side PNG stitcher outputs valid decodable 2x-wide RGBA PNG
+  const sbs = stitchSideBySidePng(prodPng, goodPrev, { scale: 0.5 })
+  const dec = decodePngRgba(sbs)
+  assert.equal(dec.width, (w / 2) * 2 + 2)
+  assert.equal(dec.height, h / 2)
+})
+
+test('verify-oracle evaluateCameraCadence catches frozen-input frames, double-jump coalescing, and hidden >33ms frames', () => {
+  const step = 0.0147
+  const makeSmooth = () => {
+    const out = []
+    for (let i = 0; i <= 90; i++) {
+      out.push({ dtMs: 8.33, camYaw: i * step, pilotYaw: i * step, drawSeq: i + 1 })
+    }
+    return out
+  }
+
+  // 1. Clean 120Hz lockstep rotation -> PASS
+  const smoothRes = evaluateCameraCadence(makeSmooth())
+  assert.equal(smoothRes.ok, true, JSON.stringify(smoothRes))
+  assert.equal(smoothRes.frozenFrames, 0)
+  assert.equal(smoothRes.doubleJumpFrames, 0)
+  assert.ok(smoothRes.maxDtMs <= 9)
+
+  // 2. Frozen-input frame (Worker stale camera / canSubFrame judder) + Frame-Ack double-jump -> FAIL CLOSED
+  const judder = makeSmooth()
+  judder[30].camYaw = judder[29].camYaw // frozen rendered yaw while pilotYaw moved!
+  judder[31].camYaw = judder[31].pilotYaw // 2x double-jump catch-up on next frame!
+  const judderRes = evaluateCameraCadence(judder)
+  assert.equal(judderRes.ok, false)
+  assert.equal(judderRes.frozenFrames, 1)
+  assert.equal(judderRes.doubleJumpFrames, 1)
+
+  // 3. Single hidden 48ms spike in steady flight -> FAIL CLOSED
+  const spiky = makeSmooth()
+  spiky[60].dtMs = 48.2
+  const spikyRes = evaluateCameraCadence(spiky)
+  assert.equal(spikyRes.ok, false)
+  assert.ok(spikyRes.reasons.some(r => r.includes('maxDtMs=48.2ms > 33ms')))
 })

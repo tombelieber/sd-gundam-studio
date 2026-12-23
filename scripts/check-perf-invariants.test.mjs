@@ -40,7 +40,16 @@ function makeFixtureRepo() {
     'arena/moving-sky.mjs': 'export function updateSky(u, v) { u.value = v }\n',
     'arena/skyline.mjs': 'export function updateSkyline(u, v) { u.value = v }\n',
     'arena/water.mjs': 'export function updateWater(u, v) { u.value = v }\n',
-    'arena/lens-tsl.mjs': 'export function lensTSL() { return { nearHMat: {}, nearVMat: {}, farHMat: {}, farVMat: {} } }\n',
+    'arena/lens-tsl.mjs': `export function lensTSL() {
+  function desiredSceneSamples(q) { return q >= 2 ? 4 : 0 }
+  function ensurePipeline(scene, camera, forceRebuild = false) {
+    const sampleMismatch = Boolean(scenePass?.renderTarget && scenePass.renderTarget.samples !== desiredSceneSamples(2))
+    if ((forceRebuild || sampleMismatch) && pipeline) { pipeline.dispose?.(); pipeline = null }
+    scenePass?.dispose?.()
+    return { nearHMat: {}, nearVMat: {}, farHMat: {}, farVMat: {} }
+  }
+  return { ensurePipeline, nearHMat: {}, nearVMat: {}, farHMat: {}, farVMat: {} }
+}\n`,
     'arena/model.mjs': 'mesh.userData.reflectionGeometry = asset.lod[2]; mesh.onBeforeShadow = () => {}; mesh.onAfterShadow = () => {}\n',
     'arena/airspace.mjs': `export async function airspace(canvas, paths) {
   const rig0Promise = paths.rigs?.[0] ? readRig(paths.rigs[0]) : null
@@ -61,6 +70,8 @@ function makeFixtureRepo() {
     'arena/survey-worker-entry.mjs': 'export function run(wg) { port.postMessage({ ok: true, webgpuCompact: true, slab: wg.slab }) }\n',
     'arena/survey-districts.mjs': `export function surveyDistricts() {
   const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null
+  let sharedShadowNodes = null
+  let shadowCache = null
   function makeSurveyDummyMap() {
     const map = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
     map.colorSpace = SRGBColorSpace
@@ -71,18 +82,34 @@ function makeFixtureRepo() {
   }
   function cloneSurveyMat(proto) {
     const mat = proto.clone()
+    mat.colorNode = proto.colorNode
     mat.emissiveNode = proto.emissiveNode
     mat.alphaTest = proto.alphaTest
     return mat
   }
-  function ensureWebGpuProtos() { protoDummyMap = makeSurveyDummyMap() }
-  function prepare() { const dummyMap = makeSurveyDummyMap(); return dummyMap }
+  function seedShadowNodes(mat) { shadowCache?.set(mat, { version: mat.version, ...sharedShadowNodes }) }
+  function ensureWebGpuProtos() {
+    protoDummyMap = makeSurveyDummyMap()
+    const shadowAlpha = TSL.reference('material.map', 'texture').a
+    sharedShadowNodes = { colorNode: TSL.vec4(0, 0, 0, shadowAlpha), depthNode: null, positionNode: null }
+  }
+  function shell(geometry, map) {
+    const mat = cloneSurveyMat(protoMat)
+    mat.map = map
+    seedShadowNodes(mat)
+    return new Mesh(geometry, mat)
+  }
+  function prepare(renderer) {
+    shadowCache = renderer?._cacheShadowNodes || null
+    const dummyMap = makeSurveyDummyMap()
+    return dummyMap
+  }
   async function install(item, tier) {
     const detailMaxRes = isWebGPU ? 2048 : 4096
     const loadOpts = tier === 'detail' ? (isWebGPU ? { maxResolution: detailMaxRes, noMipmaps: true } : null) : baseLoadOpts
     return loadOpts
   }
-  return { ensureWebGpuProtos, cloneSurveyMat, prepare, install }
+  return { ensureWebGpuProtos, cloneSurveyMat, shell, prepare, install }
 }\n`,
     'arena/compute-fx.mjs': `export function createComputeFx() {
   function update(renderer, dt) {
@@ -146,7 +173,7 @@ test('live repository passes all static performance & historical invariants in <
   const elapsedMs = performance.now() - started
   assert.ok(elapsedMs < 200, `perf:static exceeded 200ms budget (${elapsedMs.toFixed(1)}ms)`)
   assert.equal(res.ok, true, JSON.stringify(res.failures, null, 2))
-  assert.ok(res.checks.length >= 30)
+  assert.ok(res.checks.length >= 35)
 })
 
 test('stripJsComments preserves strings while removing line and block comments', () => {
@@ -298,7 +325,42 @@ test('synthetic regressions fail closed for each critical invariant category', (
     fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('const detailMaxRes = isWebGPU ? 2048 : 4096', 'const detailMaxRes = (coarseMobile || quality <= 1 || inClash) ? 2048 : 4096'))
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'webgpu-survey-2048-nomip-budget'))
+
+    // 1d-10: Oracle 4 repo-wide NodeMaterial .clone() safety, alphaTest _cacheShadowNodes, 1x1 DataTexture LinearFilter, and lens-tsl MSAA rebuild
+    fs.writeFileSync(path.join(dir, 'arena/bad-clone.mjs'), 'export function mk(protoMat) { const m = new MeshLambertNodeMaterial(); return protoMat.clone() }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-nodematerial-clone-safety'))
+    fs.rmSync(path.join(dir, 'arena/bad-clone.mjs'))
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist.replace('_cacheShadowNodes', '_unusedCache'))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-alphatest-nodematerial-shadow-cache'))
     fs.writeFileSync(path.join(dir, 'arena/survey-districts.mjs'), origDist)
+
+    fs.writeFileSync(path.join(dir, 'arena/bad-dummy.mjs'), 'export function mk(WebGPU, TSL) { const d = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); d.needsUpdate = true; return TSL.texture(d) }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-dummy-datatexture-filter-parity'))
+    fs.rmSync(path.join(dir, 'arena/bad-dummy.mjs'))
+
+    const origLensTsl = fs.readFileSync(path.join(dir, 'arena/lens-tsl.mjs'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'arena/lens-tsl.mjs'), 'export function lensTSL() { function desiredSceneSamples(q) { return q >= 2 ? 4 : 0 } function ensurePipeline() { return {} } return { desiredSceneSamples, ensurePipeline } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-lens-msaa-pipeline-rebuild'))
+    fs.writeFileSync(path.join(dir, 'arena/lens-tsl.mjs'), origLensTsl)
+
+    // 1d-11: Oracle 4 repo-wide vertexColor() * vertexColor() double-multiply black-mesh check
+    fs.writeFileSync(path.join(dir, 'arena/bad-decorator.mjs'), 'export function paint(material, TSL) { material.colorNode = TSL.vertexColor().rgb; return material }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-no-vertexcolor-double-multiply'))
+    fs.writeFileSync(path.join(dir, 'arena/bad-decorator.mjs'), 'export function paint(material, TSL) { material.vertexColors = false; material.colorNode = TSL.vertexColor().rgb; return material }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.equal(res.failures.some(f => f.id === 'webgpu-no-vertexcolor-double-multiply'), false)
+    fs.rmSync(path.join(dir, 'arena/bad-decorator.mjs'))
+
+    fs.writeFileSync(path.join(dir, 'arena/bad-vc-ctor.mjs'), 'export function mk(WebGPU, TSL) { const m = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true }); m.colorNode = TSL.vertexColor().rgb; return m }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-no-vertexcolor-double-multiply'))
+    fs.rmSync(path.join(dir, 'arena/bad-vc-ctor.mjs'))
 
     // 2. Banned procedural primitive in armament-optics.mjs
     fs.writeFileSync(path.join(dir, 'arena/armament-optics.mjs'), 'export function x() { return new ConeGeometry(1, 2) }\n')
