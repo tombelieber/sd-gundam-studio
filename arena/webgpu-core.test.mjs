@@ -496,17 +496,20 @@ test('DualBandBloomNode uses 4 fixed-texture blur materials/quads, bypasses appl
     renderer.domElement.height = 720
     optics.dispose()
 
-    // Verify lensTSL prefers renderer.userData.sceneSamples for scenePass MSAA (avoiding duplicate swapchain MSAA target).
+    // Verify lensTSL matches Prod lens.mjs MSAA policy: 0x MSAA on q<=1, sceneSamples on q===2.
     const msaaRenderer = { ...renderer, samples: 0, userData: { sceneSamples: 4 } }
     const msaaOptics = lensTSL(msaaRenderer)
     msaaOptics.prepare(scene, cam)
-    assert.equal(msaaOptics.frameBuffer.samples, 4, 'scenePass.renderTarget must adopt renderer.userData.sceneSamples (4x MSAA)')
+    assert.equal(msaaOptics.frameBuffer.samples, 0, 'q<=1 must disable MSAA (0x) matching Prod lens.mjs')
+    msaaOptics.resize(2)
+    assert.equal(msaaOptics.frameBuffer.samples, 4, 'q===2 must adopt renderer.userData.sceneSamples (4x MSAA)')
     msaaOptics.dispose()
 
     const fallbackRenderer = { ...renderer, samples: 2, userData: {} }
     const fallbackOptics = lensTSL(fallbackRenderer)
+    fallbackOptics.resize(2)
     fallbackOptics.prepare(scene, cam)
-    assert.equal(fallbackOptics.frameBuffer.samples, 2, 'scenePass.renderTarget must fall back to renderer.samples when sceneSamples is unset')
+    assert.equal(fallbackOptics.frameBuffer.samples, 2, 'q===2 must fall back to renderer.samples when sceneSamples is unset')
     fallbackOptics.dispose()
 
     // Static check: 0 onUpdate/onRenderUpdate polling closures across all Track B world/lens TSL modules

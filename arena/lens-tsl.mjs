@@ -34,6 +34,8 @@ export function lensTSL(renderer, options = null) {
   const uPixel = uniform(new WebGPU.Vector2(1 / 1280, 1 / 720))
   const uUvScale = uniform(new WebGPU.Vector2(1, 1))
   const uUvMax = uniform(new WebGPU.Vector2(1, 1))
+  const uShadeUvScale = uniform(new WebGPU.Vector2(1, 1))
+  const uShadeUvMax = uniform(new WebGPU.Vector2(1, 1))
   const uClipZ = uniform(new WebGPU.Vector2(0.14, 3500))
   const uTanHalfFov = uniform(new WebGPU.Vector2(0.5, 0.5))
   const uMomentum = uniform(new WebGPU.Vector3(0, 0, 0))
@@ -76,6 +78,7 @@ export function lensTSL(renderer, options = null) {
   let sceneColorTex = null
   let sceneDepthTex = null
   let bloomNode = null
+  let shadeNode = null
   let activeScene = null
   let activeCamera = null
   let activeForeground = null
@@ -251,6 +254,169 @@ export function lensTSL(renderer, options = null) {
     }
   }
 
+  // Exact 1:1 parity with Prod arena/lens.mjs: evaluate contact SSAO + horizon sun
+  // glare at half resolution (1/4 pixel invocations vs full-res) on q===2, with a
+  // single pre-allocated RenderTarget, zero per-frame BindGroup churn, and
+  // zero-reallocation viewport DRS scaling. Completely skipped (0 passes) on q<=1.
+  class HalfResShadeNode extends WebGPU.TempNode {
+    static get type() { return 'HalfResShadeNode' }
+    constructor(depthNode) {
+      super('vec4')
+      this.depthNode = depthNode
+      const target = new WebGPU.RenderTarget(1, 1, { depthBuffer: false, type: WebGPU.HalfFloatType })
+      target.texture.name = 'HalfResShade.indirect'
+      target.texture.generateMipmaps = false
+      target.texture.minFilter = WebGPU.LinearFilter
+      target.texture.magFilter = WebGPU.LinearFilter
+      this._target = target
+      this._shadeMat = null
+      this._shadeQuad = new WebGPU.QuadMesh()
+      this._shadeQuad.name = 'HalfResShade [ SSAO + Sun ]'
+      this._size = new WebGPU.Vector2()
+      this._vpW = 1
+      this._vpH = 1
+      this._vpScaled = false
+      this._out = passTexture(this, this._target.texture)
+      this._rendererState = undefined
+      this.updateBeforeType = NodeUpdateType.FRAME
+    }
+    getTextureNode() { return this._out }
+    applyViewport(w2, h2, shw, shh, scaled) {
+      this._vpW = shw
+      this._vpH = shh
+      this._vpScaled = scaled
+      if (scaled) {
+        this._target.viewport?.set?.(0, 0, shw, shh)
+        this._target.scissor?.set?.(0, 0, shw, shh)
+        this._target.scissorTest = true
+      } else {
+        this._target.viewport?.set?.(0, 0, w2, h2)
+        this._target.scissor?.set?.(0, 0, w2, h2)
+        this._target.scissorTest = false
+      }
+    }
+    setSize(width, height) {
+      const w2 = Math.max(1, Math.ceil(width / 2))
+      const h2 = Math.max(1, Math.ceil(height / 2))
+      if (this._target.width !== w2 || this._target.height !== h2) {
+        this._target.setSize(w2, h2)
+        if (this._vpScaled) {
+          const vw = Math.max(1, Math.min(w2, this._vpW))
+          const vh = Math.max(1, Math.min(h2, this._vpH))
+          this._target.viewport?.set?.(0, 0, vw, vh)
+          this._target.scissor?.set?.(0, 0, vw, vh)
+          this._target.scissorTest = true
+        } else {
+          this._target.scissorTest = false
+        }
+      }
+      return { w2, h2 }
+    }
+    setup(builder) {
+      const sharedCtx = builder.getSharedContext()
+      const uvNode = tslUv()
+      const depthTex = this.depthNode
+      const eyeDepth = (uvCoord) => {
+        const q = clamp(uvCoord, vec2(0, 0), uUvMax)
+        const d = depthTex.sample(q).level(0).r
+        return uClipZ.x.mul(uClipZ.y).div(max(uClipZ.y.sub(d.mul(uClipZ.y.sub(uClipZ.x))), 1e-5))
+      }
+      const viewPosAt = (uvCoord, z) => vec3(
+        uvCoord.div(max(uUvScale, vec2(1e-4, 1e-4))).mul(2).sub(1).mul(uTanHalfFov).mul(z),
+        z.negate()
+      )
+      const contactShade = Fn(([p]) => {
+        const dC = depthTex.sample(p).level(0).r
+        const vis = float(1).toVar()
+        If(dC.lessThan(0.9999), () => {
+          const zC = eyeDepth(p)
+          const pC = viewPosAt(p, zC)
+          const dx = vec2(uPixel.x.mul(2), 0)
+          const dy = vec2(0, uPixel.y.mul(2))
+          const zR = eyeDepth(p.add(dx))
+          const zL = eyeDepth(p.sub(dx))
+          const zU = eyeDepth(p.add(dy))
+          const zD = eyeDepth(p.sub(dy))
+          const useR = step(abs(zR.sub(zC)), abs(zL.sub(zC)))
+          const useU = step(abs(zU.sub(zC)), abs(zD.sub(zC)))
+          const dX = mix(pC.sub(viewPosAt(p.sub(dx), zL)), viewPosAt(p.add(dx), zR).sub(pC), useR)
+          const dY = mix(pC.sub(viewPosAt(p.sub(dy), zD)), viewPosAt(p.add(dy), zU).sub(pC), useU)
+          const n = normalize(cross(dX, dY))
+          const worldR = clamp(zC.mul(0.024).add(0.16), 0.16, 5.5)
+          const mpp = zC.mul(2).mul(uTanHalfFov.y).mul(uPixel.y).div(max(uUvScale.y, 1e-4))
+          const pxR = clamp(worldR.div(max(mpp, 1e-5)), 2.2, 12.0)
+          const invMaxDist = float(1).div(max(pxR.mul(mpp).mul(1.6), 1e-4))
+          const sinBias = clamp(zC.mul(2.5e-5).add(0.12), 0.12, 0.22)
+          const occ = float(0).toVar()
+          const taps = [
+            [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5],
+            [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
+          ]
+          for (const [tx, ty] of taps) {
+            const at = clamp(p.add(vec2(tx, ty).mul(pxR).mul(uPixel)), vec2(0, 0), uUvMax)
+            const dS = depthTex.sample(at).level(0).r
+            const v = viewPosAt(at, eyeDepth(at)).sub(pC)
+            const d2 = dot(v, v)
+            const invD = inversesqrt(max(d2, 1e-10))
+            const rNorm = d2.mul(invD).mul(invMaxDist)
+            const elev = max(0, dot(n, v).mul(invD).sub(sinBias)).div(float(1).sub(sinBias))
+            const falloff = float(1).sub(rNorm.mul(rNorm))
+            const valid = step(dS, 0.9999).mul(step(rNorm, 1))
+            occ.addAssign(elev.mul(falloff).mul(falloff).mul(valid))
+          }
+          const farFade = float(1).sub(smoothstep(uClipZ.y.mul(0.5), uClipZ.y.mul(0.85), zC))
+          vis.assign(float(1).sub(clamp(occ.mul(0.3).mul(farFade), 0, 1).mul(0.43)))
+        })
+        return vis
+      })
+      const horizonSun = Fn(([uvScreen]) => {
+        const accum = vec3(0, 0, 0).toVar()
+        If(uSunlight.greaterThan(0.001), () => {
+          const sunOff = uSunUv.sub(0.5)
+          const aspect = vec2(uAspect, 1)
+          const ray = sunOff.sub(uvScreen.sub(0.5)).mul(aspect)
+          const mie = float(1).div(float(1).add(dot(ray, ray).mul(1.8)))
+          const frameFade = float(1).sub(smoothstep(0.48, 0.72, max(abs(sunOff.x), abs(sunOff.y))))
+          const r = length(ray)
+          const glow = exp(r.mul(-5.8)).mul(0.24).add(exp(r.mul(-22)).mul(0.45))
+          const ghostPos = vec2(0.5, 0.5).sub(sunOff.mul(0.55))
+          const gr = length(uvScreen.sub(ghostPos).mul(aspect))
+          const ghost = exp(gr.mul(gr).mul(-120)).mul(0.08)
+          accum.assign(uSunTint.mul(glow.mul(mie).add(ghost)).mul(uSunlight).mul(frameFade).mul(0.42))
+        })
+        return accum
+      })
+      const shadeFrag = Fn(() => {
+        const p = clamp(uvNode.mul(uUvScale), vec2(0, 0), uUvMax)
+        return vec4(horizonSun(uvNode), contactShade(p))
+      })
+      this._shadeMat = this._shadeMat || new WebGPU.NodeMaterial()
+      this._shadeMat.fragmentNode = shadeFrag().context(sharedCtx)
+      this._shadeMat.name = 'HalfResShade_ssaoSun'
+      this._shadeMat.needsUpdate = true
+      this._shadeQuad.material = this._shadeMat
+      return this._out
+    }
+    updateBefore(frame) {
+      if (uWithShade.value < 0.5) return
+      const { renderer } = frame
+      this._rendererState = WebGPU.RendererUtils.resetRendererState(renderer, this._rendererState)
+      try {
+        const size = renderer.getDrawingBufferSize(this._size)
+        this.setSize(Math.max(1, size.width), Math.max(1, size.height))
+        renderer.setRenderTarget(this._target)
+        this._shadeQuad.render(renderer)
+      } finally {
+        WebGPU.RendererUtils.restoreRendererState(renderer, this._rendererState)
+      }
+    }
+    dispose() {
+      this._target.dispose()
+      this._shadeMat?.dispose?.()
+      this._shadeMat = null
+    }
+  }
+
   function syncHudOverlayState() {
     const gpuHudLive = Boolean(hudOverlay && hudOverlay.active !== false)
     const liveTex = gpuHudLive && hudOverlay?.surfaceTexture ? hudOverlay.surfaceTexture : dummyHudTex
@@ -295,6 +461,13 @@ export function lensTSL(renderer, options = null) {
     return count
   }
 
+  // Match Prod arena/lens.mjs:203 MSAA policy: 4x MSAA on q===2 ("高") only;
+  // 0x MSAA on q<=1 ("中"/"低") to save fillrate and ~80MB MSAA VRAM.
+  function desiredSceneSamples(q = level) {
+    if (q < 2) return 0
+    return renderer?.userData?.sceneSamples ?? renderer?.samples ?? 0
+  }
+
   function syncSceneTargetGpu() {
     if (scenePass?.renderTarget && renderer?._initialized !== false && typeof renderer?.initRenderTarget === 'function') {
       try { renderer.initRenderTarget(scenePass.renderTarget) } catch {}
@@ -309,6 +482,7 @@ export function lensTSL(renderer, options = null) {
     const sh = isFull ? h : Math.max(1, Math.min(h, Math.round(h * renderScale)))
     const scaled = !isFull && (sw < w || sh < h)
     uRenderScale.value = renderScale
+    let resizedTarget = false
     // Keep scenePass.renderTarget pinned to full drawing-buffer dimensions (resolutionScale = 1)
     // so DRS steps NEVER reallocate the RenderTarget or rotate RenderContext.id (preventing
     // mid-combat NodeBuilder.build() invalidation of Hangar-compiled WebGPU pipelines).
@@ -318,6 +492,7 @@ export function lensTSL(renderer, options = null) {
       scenePass.setResolutionScale?.(1)
       scenePass.setSize?.(w, h)
       syncSceneTargetGpu()
+      resizedTarget = true
     }
     if (scenePass) {
       if (scaled) {
@@ -334,10 +509,22 @@ export function lensTSL(renderer, options = null) {
         if (scenePass.renderTarget) scenePass.renderTarget.scissorTest = false
       }
     }
+    const w2 = Math.max(1, Math.ceil(w / 2))
+    const h2 = Math.max(1, Math.ceil(h / 2))
+    const shw = isFull ? w2 : Math.max(1, Math.min(w2, Math.ceil(sw / 2)))
+    const shh = isFull ? h2 : Math.max(1, Math.min(h2, Math.ceil(sh / 2)))
+    const shScaled = !isFull && (shw < w2 || shh < h2)
+    if (shadeNode) {
+      shadeNode.setSize(w, h)
+      shadeNode.applyViewport(w2, h2, shw, shh, shScaled)
+    }
+    uShadeUvScale.value.set(shw / w2, shh / h2)
+    uShadeUvMax.value.set((shw - 0.5) / w2, (shh - 0.5) / h2)
     uUvScale.value.set(sw / w, sh / h)
     uUvMax.value.set((sw - 0.5) / w, (sh - 0.5) / h)
     uPixel.value.set(1 / w, 1 / h)
     uAspect.value = w / h
+    return resizedTarget
   }
 
   function setRenderScale(nextScale) {
@@ -347,17 +534,12 @@ export function lensTSL(renderer, options = null) {
     applyScale()
   }
 
-  function buildCompositeNode(colorTex, depthTex, nearBloomTex, farBloomTex) {
+  function buildCompositeNode(colorTex, depthTex, nearBloomTex, farBloomTex, shadeTex) {
     const eyeDepth = (uvCoord) => {
       const p = clamp(uvCoord, vec2(0, 0), uUvMax)
       const d = depthTex.sample(p).level(0).r
       return uClipZ.x.mul(uClipZ.y).div(max(uClipZ.y.sub(d.mul(uClipZ.y.sub(uClipZ.x))), 1e-5))
     }
-
-    const viewPosAt = (uvCoord, z) => vec3(
-      uvCoord.div(max(uUvScale, vec2(1e-4, 1e-4))).mul(2).sub(1).mul(uTanHalfFov).mul(z),
-      z.negate()
-    )
 
     const distantGlassAA = Fn(([p, baseCol]) => {
       const out = baseCol.toVar()
@@ -442,69 +624,6 @@ export function lensTSL(renderer, options = null) {
       return out
     })
 
-    const contactShadeNode = Fn(([p]) => {
-      const dC = depthTex.sample(p).level(0).r
-      const vis = float(1).toVar()
-      If(dC.lessThan(0.9999), () => {
-        const zC = eyeDepth(p)
-        const pC = viewPosAt(p, zC)
-        const dx = vec2(uPixel.x.mul(2), 0)
-        const dy = vec2(0, uPixel.y.mul(2))
-        const zR = eyeDepth(p.add(dx))
-        const zL = eyeDepth(p.sub(dx))
-        const zU = eyeDepth(p.add(dy))
-        const zD = eyeDepth(p.sub(dy))
-        const useR = step(abs(zR.sub(zC)), abs(zL.sub(zC)))
-        const useU = step(abs(zU.sub(zC)), abs(zD.sub(zC)))
-        const dX = mix(pC.sub(viewPosAt(p.sub(dx), zL)), viewPosAt(p.add(dx), zR).sub(pC), useR)
-        const dY = mix(pC.sub(viewPosAt(p.sub(dy), zD)), viewPosAt(p.add(dy), zU).sub(pC), useU)
-        const n = normalize(cross(dX, dY))
-        const worldR = clamp(zC.mul(0.024).add(0.16), 0.16, 5.5)
-        const mpp = zC.mul(2).mul(uTanHalfFov.y).mul(uPixel.y).div(max(uUvScale.y, 1e-4))
-        const pxR = clamp(worldR.div(max(mpp, 1e-5)), 2.2, 12.0)
-        const invMaxDist = float(1).div(max(pxR.mul(mpp).mul(1.6), 1e-4))
-        const sinBias = clamp(zC.mul(2.5e-5).add(0.12), 0.12, 0.22)
-        const occ = float(0).toVar()
-        const taps = [
-          [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5],
-          [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
-        ]
-        for (const [tx, ty] of taps) {
-          const at = clamp(p.add(vec2(tx, ty).mul(pxR).mul(uPixel)), vec2(0, 0), uUvMax)
-          const dS = depthTex.sample(at).level(0).r
-          const v = viewPosAt(at, eyeDepth(at)).sub(pC)
-          const d2 = dot(v, v)
-          const invD = inversesqrt(max(d2, 1e-10))
-          const rNorm = d2.mul(invD).mul(invMaxDist)
-          const elev = max(0, dot(n, v).mul(invD).sub(sinBias)).div(float(1).sub(sinBias))
-          const falloff = float(1).sub(rNorm.mul(rNorm))
-          const valid = step(dS, 0.9999).mul(step(rNorm, 1))
-          occ.addAssign(elev.mul(falloff).mul(falloff).mul(valid))
-        }
-        const farFade = float(1).sub(smoothstep(uClipZ.y.mul(0.5), uClipZ.y.mul(0.85), zC))
-        vis.assign(float(1).sub(clamp(occ.mul(0.3).mul(farFade), 0, 1).mul(0.43)))
-      })
-      return vis
-    })
-
-    const horizonSunNode = Fn(([p]) => {
-      const accum = vec3(0, 0, 0).toVar()
-      If(uSunlight.greaterThan(0.001), () => {
-        const sunOff = uSunUv.sub(0.5)
-        const aspect = vec2(uAspect, 1)
-        const ray = sunOff.sub(p.sub(0.5)).mul(aspect)
-        const mie = float(1).div(float(1).add(dot(ray, ray).mul(1.8)))
-        const frameFade = float(1).sub(smoothstep(0.48, 0.72, max(abs(sunOff.x), abs(sunOff.y))))
-        const r = length(ray)
-        const glow = exp(r.mul(-5.8)).mul(0.24).add(exp(r.mul(-22)).mul(0.45))
-        const ghostPos = vec2(0.5, 0.5).sub(sunOff.mul(0.55))
-        const gr = length(p.sub(ghostPos).mul(aspect))
-        const ghost = exp(gr.mul(gr).mul(-120)).mul(0.08)
-        accum.assign(uSunTint.mul(glow.mul(mie).add(ghost)).mul(uSunlight).mul(frameFade).mul(0.42))
-      })
-      return accum
-    })
-
     // Single-pass Liquid Glass compositor: refracts & frost-blurs live HDR+Bloom
     // inside up to 16 SDF rounded-rect HUD capsules with specular Fresnel rims.
     const applyLiquidGlass = Fn(([uvScreen, hdrColor, bloomMix]) => {
@@ -564,8 +683,10 @@ export function lensTSL(renderer, options = null) {
         c.assign(velocityPass(p, uvScreen, c))
       })
       If(uWithShade.greaterThan(0.5), () => {
-        const vis = mix(1, contactShadeNode(p), 0.86)
-        c.assign(c.mul(vis).add(horizonSunNode(uvScreen)))
+        const shadeP = clamp(uvScreen.mul(uShadeUvScale), vec2(0, 0), uShadeUvMax)
+        const indirect = shadeTex.sample(shadeP).level(0)
+        const vis = mix(1, indirect.a, 0.86)
+        c.assign(c.mul(vis).add(indirect.rgb))
       })
       const bloomMix = vec3(0, 0, 0).toVar()
       If(uWithBloom.greaterThan(0.5), () => {
@@ -613,7 +734,8 @@ export function lensTSL(renderer, options = null) {
     }
     scenePass?.dispose?.()
     bloomNode?.dispose?.()
-    const targetSamples = renderer?.userData?.sceneSamples ?? renderer?.samples ?? 0
+    shadeNode?.dispose?.()
+    const targetSamples = desiredSceneSamples(level)
     scenePass = pass(scene, camera, { samples: targetSamples })
     scenePass.renderTarget.samples = targetSamples
     if (typeof renderer?.getOutputBufferType === 'function') {
@@ -654,6 +776,9 @@ export function lensTSL(renderer, options = null) {
     }
     sceneColorTex = scenePass.getTextureNode('output')
     sceneDepthTex = scenePass.getTextureNode('depth')
+    // Half-resolution SSAO + horizon sun pass matching arena/lens.mjs (4x fewer pixels on q=2, 0 on q<=1).
+    shadeNode = new HalfResShadeNode(sceneDepthTex)
+    shadeNode.setSize(initW, initH)
     // 5-pass dual-band HDR bloom matching arena/lens.mjs (near 0.166 + far 0.216).
     bloomNode = new DualBandBloomNode(sceneColorTex)
     bloomNode.setSize(initW, initH)
@@ -661,7 +786,8 @@ export function lensTSL(renderer, options = null) {
       sceneColorTex,
       sceneDepthTex,
       bloomNode.getNearTextureNode(),
-      bloomNode.getFarTextureNode()
+      bloomNode.getFarTextureNode(),
+      shadeNode.getTextureNode()
     )
     pipeline.outputNode = outputNode
     pipeline.needsUpdate = true
@@ -673,13 +799,24 @@ export function lensTSL(renderer, options = null) {
     const useHdr = nextLevel > 0 || (keepHdrOnDrop && hdrActive)
     level = nextLevel
     hdrActive = useHdr
+    let samplesChanged = false
+    const nextSamples = desiredSceneSamples(nextLevel)
+    if (scenePass?.renderTarget && scenePass.renderTarget.samples !== nextSamples) {
+      if (scenePass.options) scenePass.options.samples = nextSamples
+      scenePass.renderTarget.samples = nextSamples
+      samplesChanged = true
+    }
     if (pipeline && renderer?.domElement) {
       const w = Math.max(1, renderer.domElement.width || 1280)
       const h = Math.max(1, renderer.domElement.height || 720)
       pipeline.setSize?.(w, h)
       syncSceneTargetGpu()
     }
-    applyScale()
+    const resizedTarget = applyScale()
+    if (samplesChanged && !resizedTarget && scenePass?.renderTarget) {
+      scenePass.renderTarget.dispose()
+      syncSceneTargetGpu()
+    }
   }
 
   function render(scene, camera, focus = 0, weather = null, foreground = null, motion = null, high = false) {
@@ -750,9 +887,11 @@ export function lensTSL(renderer, options = null) {
   }
 
   function dispose() {
+    try { shadeNode?.dispose?.() } catch {}
     try { bloomNode?.dispose?.() } catch {}
     try { scenePass?.dispose?.() } catch {}
     try { pipeline?.dispose?.() } catch {}
+    shadeNode = null
     bloomNode = null
     scenePass = null
     sceneColorTex = null
@@ -790,6 +929,7 @@ export function lensTSL(renderer, options = null) {
     get glassCount() { return glassCount },
     get activeGlassCount() { return uGlassCount.value },
     get bloomNode() { return bloomNode },
+    get shadeNode() { return shadeNode },
     get glassRegions() {
       return {
         count: glassCount,
