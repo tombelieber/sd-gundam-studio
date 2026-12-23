@@ -144,7 +144,7 @@ test('lensTSL matches Prod MSAA policy (4x on q=2, 0x on q<=1), rebuilds pipelin
   }
   const wgslQ2 = compileCompositeWgsl()
   assert.match(wgslQ2, /\btexture_depth_multisampled_2d\b/, 'q=2 4x MSAA must bind multisampled depth texture')
-  assert.ok(measurePrivateBytes(wgslQ2) <= 2048, 'q=2 Composite FS var<private> must be <= 2048B')
+  assert.ok(measurePrivateBytes(wgslQ2) <= 1200, `q=2 Composite FS var<private> (${measurePrivateBytes(wgslQ2)}B) must be <= 1200B`)
 
   // Dropping to q=1 ("中") switches MSAA 4x -> 0x: must cleanly rebuild scenePass, HalfResShadeNode,
   // DualBandBloomNode, and RenderPipeline so WebGPU BindGroupLayouts never mismatch depth sampleCount.
@@ -192,6 +192,55 @@ test('lensTSL matches Prod MSAA policy (4x on q=2, 0x on q<=1), rebuilds pipelin
   assert.equal(optics.frameBuffer.height, 900)
   const wgslQ2Restored = compileCompositeWgsl()
   assert.match(wgslQ2Restored, /\btexture_depth_multisampled_2d\b/, 'q=0 -> q=2 must cleanly rebind multisampled depth texture')
+
+  optics.dispose()
+})
+
+test('lensTSL default WebGPU constant-1x (sceneSamples: 0) keeps q=2 -> q=1 -> q=0 -> q=2 at 0 RT disposals, 0 pipeline rebuilds, and <= 1200B var<private>', t => {
+  const restore = setTslRuntime({ WebGPU, TSL }, true)
+  t.after(restore)
+
+  const renderer = makeMockRenderer(1440, 900, { samples: 0, sceneSamples: 0 })
+  const optics = lensTSL(renderer, { keepHdrOnDrop: true })
+  const scene = new WebGPU.Scene()
+  const cam = new WebGPU.PerspectiveCamera(54, 1440 / 900, 0.14, 3500)
+
+  optics.resize(2)
+  optics.prepare(scene, cam)
+  const fb = optics.frameBuffer
+  const pipe = optics.postProcessing
+  const shade = optics.shadeNode
+  const bloom = optics.bloomNode
+  assert.equal(fb.samples, 0, 'constant-1x WebGPU default must stay 0x MSAA at q=2')
+
+  let disposals = 0
+  const origDispose = fb.dispose.bind(fb)
+  fb.dispose = () => { disposals++; origDispose() }
+
+  // Full Oracle 2 quality sweep: q=2 -> q=1 -> q=0 -> q=2 must incur ZERO RT disposals & ZERO pipeline rebuilds
+  for (const q of [1, 0, 2, 1, 2]) {
+    optics.resize(q)
+    assert.equal(optics.frameBuffer, fb, `q=${q} must reuse scenePass.renderTarget`)
+    assert.equal(optics.postProcessing, pipe, `q=${q} must reuse RenderPipeline (0 PSO invalidations)`)
+    assert.equal(optics.shadeNode, shade, `q=${q} must reuse HalfResShadeNode`)
+    assert.equal(optics.bloomNode, bloom, `q=${q} must reuse DualBandBloomNode`)
+    assert.equal(optics.frameBuffer.samples, 0)
+  }
+  assert.equal(disposals, 0, 'constant-1x quality sweep must trigger 0 RT disposals')
+
+  // Verify Composite FS (with 1-pass contrast-gated edgeFilterAA) compiles cleanly <= 1200B var<private>
+  const m = new WebGPU.NodeMaterial()
+  m.fragmentNode = optics.outputNode
+  const b = new WebGPU.WGSLNodeBuilder(new WebGPU.QuadMesh(m), renderer)
+  b.scene = scene
+  b.camera = cam
+  b.build()
+  m.dispose()
+  const compBytes = measurePrivateBytes(b.fragmentShader)
+  assert.match(b.fragmentShader, /\btexture_depth_2d\b/)
+  assert.doesNotMatch(b.fragmentShader, /\btexture_depth_multisampled_2d\b/)
+  assert.ok(compBytes <= 1200, `1x Composite FS var<private> (${compBytes}B) must be <= 1200B`)
+  assert.equal(/\btextureSample\s*\(/.test(b.fragmentShader), false, 'Composite FS must use level(0) / explicit LOD with 0 non-level textureSample inside branches')
 
   optics.dispose()
 })

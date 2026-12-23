@@ -48,6 +48,7 @@ export function lensTSL(renderer, options = null) {
   const uWithBloom = uniform(1)
   const uBloomSingleBand = uniform(0)
   const uDistantAA = uniform(0)
+  const uEdgeAA = uniform(0)
   const uRenderScale = uniform(1)
   const uExposure = uniform(renderer?.toneMappingExposure ?? 1.05)
   const uAspect = uniform(16 / 9)
@@ -541,23 +542,51 @@ export function lensTSL(renderer, options = null) {
       return uClipZ.x.mul(uClipZ.y).div(max(uClipZ.y.sub(d.mul(uClipZ.y.sub(uClipZ.x))), 1e-5))
     }
 
-    const distantGlassAA = Fn(([p, baseCol]) => {
+    const edgeFilterAA = Fn(([p, baseCol]) => {
       const out = baseCol.toVar()
-      const amount = smoothstep(18, 30, eyeDepth(p))
-      If(amount.greaterThan(0.001), () => {
-        const dx = vec2(uPixel.x, 0)
-        const dy = vec2(0, uPixel.y)
-        const w = colorTex.sample(clamp(p.sub(dx), vec2(0, 0), uUvMax)).level(0).rgb
-        const e = colorTex.sample(clamp(p.add(dx), vec2(0, 0), uUvMax)).level(0).rgb
-        const n = colorTex.sample(clamp(p.sub(dy), vec2(0, 0), uUvMax)).level(0).rgb
-        const s = colorTex.sample(clamp(p.add(dy), vec2(0, 0), uUvMax)).level(0).rgb
-        const y = max(0, tslLuma(baseCol))
-        const gw = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(max(0, tslLuma(w)).mul(0.54)))
-        const ge = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(max(0, tslLuma(e)).mul(0.54)))
-        const gn = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(max(0, tslLuma(n)).mul(0.54)))
-        const gs = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(max(0, tslLuma(s)).mul(0.54)))
-        const delta = w.sub(baseCol).mul(gw).add(e.sub(baseCol).mul(ge)).add(n.sub(baseCol).mul(gn)).add(s.sub(baseCol).mul(gs))
-        out.assign(baseCol.add(delta.mul(amount.mul(0.074))))
+      const dx = vec2(uPixel.x, 0)
+      const dy = vec2(0, uPixel.y)
+      const w = colorTex.sample(clamp(p.sub(dx), vec2(0, 0), uUvMax)).level(0).rgb
+      const e = colorTex.sample(clamp(p.add(dx), vec2(0, 0), uUvMax)).level(0).rgb
+      const n = colorTex.sample(clamp(p.sub(dy), vec2(0, 0), uUvMax)).level(0).rgb
+      const s = colorTex.sample(clamp(p.add(dy), vec2(0, 0), uUvMax)).level(0).rgb
+      const y = max(0, tslLuma(baseCol))
+      const lw = max(0, tslLuma(w))
+      const le = max(0, tslLuma(e))
+      const ln = max(0, tslLuma(n))
+      const ls = max(0, tslLuma(s))
+      If(uDistantAA.greaterThan(0.5), () => {
+        const amount = smoothstep(18, 30, eyeDepth(p))
+        If(amount.greaterThan(0.001), () => {
+          const gw = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(lw.mul(0.54)))
+          const ge = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(le.mul(0.54)))
+          const gn = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(ln.mul(0.54)))
+          const gs = float(0.055).add(y).div(float(0.055).add(y.mul(0.46)).add(ls.mul(0.54)))
+          const delta = w.sub(baseCol).mul(gw).add(e.sub(baseCol).mul(ge)).add(n.sub(baseCol).mul(gn)).add(s.sub(baseCol).mul(gs))
+          out.assign(baseCol.add(delta.mul(amount.mul(0.074))))
+        })
+      })
+      // Lightweight 1-pass perceptual-contrast edge AA for 1x native high-DPR (sceneSamples === 0):
+      // Reinhard-compressed luma + Karis neighbor weighting prevents HDR fireflies and leaves flat textures untouched.
+      If(uEdgeAA.greaterThan(0.5), () => {
+        const ry = y.div(float(1).add(y))
+        const rw = lw.div(float(1).add(lw))
+        const re = le.div(float(1).add(le))
+        const rn = ln.div(float(1).add(ln))
+        const rs = ls.div(float(1).add(ls))
+        const rMin = min(ry, min(min(rw, re), min(rn, rs)))
+        const rMax = max(ry, max(max(rw, re), max(rn, rs)))
+        const rRange = rMax.sub(rMin)
+        If(rRange.greaterThan(max(0.08, rMax.mul(0.14))), () => {
+          const isHoriz = step(abs(rw.add(re).sub(ry.mul(2))), abs(rn.add(rs).sub(ry.mul(2))))
+          const wA = float(1).div(float(1).add(mix(lw, ln, isHoriz)))
+          const wB = float(1).div(float(1).add(mix(le, ls, isHoriz)))
+          const colA = mix(w, n, isHoriz)
+          const colB = mix(e, s, isHoriz)
+          const edgeAvg = colA.mul(wA).add(colB.mul(wB)).div(wA.add(wB))
+          const blend = clamp(rRange.sub(0.08).mul(0.65), 0, 0.26)
+          out.assign(mix(out, edgeAvg, blend))
+        })
       })
       return out
     })
@@ -673,11 +702,11 @@ export function lensTSL(renderer, options = null) {
     return Fn(() => {
       const uvScreen = screenUV
       const p = clamp(uvScreen.mul(uUvScale), vec2(0, 0), uUvMax)
-      const c = colorTex.sample(p).rgb.toVar()
+      const c = colorTex.sample(p).level(0).rgb.toVar()
       If(uFocus.greaterThan(0.001), () => {
         c.assign(portraitDOF(c, p))
-      }).ElseIf(uDistantAA.greaterThan(0.5), () => {
-        c.assign(distantGlassAA(p, c))
+      }).ElseIf(uDistantAA.add(uEdgeAA).greaterThan(0.5), () => {
+        c.assign(edgeFilterAA(p, c))
       })
       If(uMomentum.z.greaterThan(0.001), () => {
         c.assign(velocityPass(p, uvScreen, c))
@@ -836,6 +865,7 @@ export function lensTSL(renderer, options = null) {
     ensurePipeline(scene, camera)
     const useBloom = level > 0
     uDistantAA.value = level === 2 && high && !foreground && !focus ? 1 : 0
+    uEdgeAA.value = desiredSceneSamples(level) === 0 && level >= 1 && !foreground && !focus ? 1 : 0
     uFocus.value = level > 0 ? (Number(focus) || 0) : 0
     if (level > 0 && motion) uMomentum.value.copy(motion)
     else uMomentum.value.set(0, 0, 0)

@@ -263,11 +263,11 @@ export async function createArenaRenderer(canvas, opts = {}) {
           TSL.Node.captureStackTrace = true
         }
         const RendererCtor = opts.webgpuRenderer || WebGPU.WebGPURenderer
-        // TBDR mobile GPUs stay sharper and cooler with DRS + no heavy desktop MSAA.
-        // PostProcessing renders 3D into scenePass.renderTarget and blits a 1-triangle quad
-        // to the swapchain, so keep swapchain antialias:false (avoids wasting 69-155 MB on
-        // a duplicate 4x MSAA _frameBufferTarget) and pass desired MSAA via userData.sceneSamples.
-        const useAA = !(coarseMobile || lowGpu) && preferred.antialias !== false
+        // Keep WebGPU scenePass at constant 1x native high-DPR across ALL quality levels
+        // (q=0/1/2) instead of toggling 4x <-> 0x MSAA: switching sampleCount invalidates
+        // all ~83 scene GPURenderPipelines (~6.4s Metal PSO recompile freeze), wastes
+        // ~80 MB MSAA VRAM, and halves 120Hz fillrate headroom. High-DPR + Composite
+        // edge AA keep 1x edges razor-sharp while q=2 <-> q=1 <-> q=0 stays 0-ms.
         renderer = new RendererCtor({
           canvas,
           antialias: false,
@@ -299,7 +299,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
         } : null
         renderer.userData.backend = 'webgpu'
         renderer.userData.desynchronized = false
-        renderer.userData.sceneSamples = useAA ? 4 : 0
+        renderer.userData.sceneSamples = 0
         renderer.userData.tbdrFriendly = coarseMobile || /Apple|Mali|Adreno/i.test(String(adapter?.info?.vendor || ''))
         state.activeWebGPU = true
         syncGlobalRuntime()

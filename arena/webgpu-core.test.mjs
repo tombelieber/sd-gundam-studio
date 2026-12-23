@@ -179,7 +179,7 @@ test('createArenaRenderer activates WebGPU cleanly and falls back seamlessly to 
   assert.equal(gpuRes.renderer.debug.checkShaderErrors, false)
   assert.equal(gpuRes.renderer.toneMapping, WebGPU.ACESFilmicToneMapping)
   assert.equal(gpuRes.renderer.opts.antialias, false)
-  assert.equal(gpuRes.renderer.userData.sceneSamples, 4)
+  assert.equal(gpuRes.renderer.userData.sceneSamples, 0)
   assert.equal(isWebGPURenderer(gpuRes.renderer), true)
   assert.equal(isActiveWebGPU(), true)
   assert.equal(globalThis.__ARENA_WEBGPU_RUNTIME__, REAL_RUNTIME)
