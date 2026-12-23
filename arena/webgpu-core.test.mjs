@@ -178,12 +178,26 @@ test('createArenaRenderer activates WebGPU cleanly and falls back seamlessly to 
   assert.equal(gpuRes.degraded, false)
   assert.equal(gpuRes.renderer.debug.checkShaderErrors, false)
   assert.equal(gpuRes.renderer.toneMapping, WebGPU.ACESFilmicToneMapping)
+  assert.equal(gpuRes.renderer.opts.antialias, false)
+  assert.equal(gpuRes.renderer.userData.sceneSamples, 4)
   assert.equal(isWebGPURenderer(gpuRes.renderer), true)
   assert.equal(isActiveWebGPU(), true)
   assert.equal(globalThis.__ARENA_WEBGPU_RUNTIME__, REAL_RUNTIME)
   gpuRes.dispose()
   assert.equal(isActiveWebGPU(), false)
   assert.equal(globalThis.__ARENA_WEBGPU_RUNTIME__, null)
+
+  // 1b. Mobile WebGPU keeps swapchain antialias:false and sceneSamples:0
+  const mobGpuRes = await createArenaRenderer(canvas, {
+    preference: 'webgpu',
+    coarseMobile: true,
+    skipAdapterProbe: true,
+    tslRuntime: REAL_RUNTIME,
+    webgpuRenderer: FakeWebGPU
+  })
+  assert.equal(mobGpuRes.renderer.opts.antialias, false)
+  assert.equal(mobGpuRes.renderer.userData.sceneSamples, 0)
+  mobGpuRes.dispose()
 
   // 2. Fallback to WebGL2 when WebGPU adapter is unavailable
   class FakeGL {

@@ -264,10 +264,13 @@ export async function createArenaRenderer(canvas, opts = {}) {
         }
         const RendererCtor = opts.webgpuRenderer || WebGPU.WebGPURenderer
         // TBDR mobile GPUs stay sharper and cooler with DRS + no heavy desktop MSAA.
+        // PostProcessing renders 3D into scenePass.renderTarget and blits a 1-triangle quad
+        // to the swapchain, so keep swapchain antialias:false (avoids wasting 69-155 MB on
+        // a duplicate 4x MSAA _frameBufferTarget) and pass desired MSAA via userData.sceneSamples.
         const useAA = !(coarseMobile || lowGpu) && preferred.antialias !== false
         renderer = new RendererCtor({
           canvas,
-          antialias: useAA,
+          antialias: false,
           alpha: Boolean(preferred.alpha),
           powerPreference: preferred.powerPreference === 'default' ? 'low-power' : 'high-performance',
           forceWebGL: false
@@ -296,6 +299,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
         } : null
         renderer.userData.backend = 'webgpu'
         renderer.userData.desynchronized = false
+        renderer.userData.sceneSamples = useAA ? 4 : 0
         renderer.userData.tbdrFriendly = coarseMobile || /Apple|Mali|Adreno/i.test(String(adapter?.info?.vendor || ''))
         state.activeWebGPU = true
         syncGlobalRuntime()
