@@ -146,6 +146,36 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   assert.equal(ipadProf.useWorker, false)
   assert.equal(selectClientProfile({ ...ipadEnv, hasWebGPU: false }).profile, 'ios-webgl2-safe')
 
+  // 3b. Real iPadOS Chrome (CriOS, not desktop Chrome/) stays ipados with useWorker: false
+  const ipadCriosEnv = detectClientEnvironment({
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 CriOS/135.0.0.0 Safari/604.1',
+    platform: 'MacIntel',
+    maxTouchPoints: 5,
+    coarseMobile: true,
+    hasWebGPU: true,
+    hasOffscreenCanvas: true
+  })
+  assert.equal(ipadCriosEnv.os, 'ipados')
+  assert.equal(selectClientProfile(ipadCriosEnv).useWorker, false)
+
+  // 3c. macOS Desktop Chrome with CDP touch emulation (MacIntel + maxTouchPoints>1 + Chrome/)
+  // stays macos desktop-webgpu-worker (useWorker: true) with mobile-safe useGpuHud: false & qualityCap: 1
+  const macTouchEmuEnv = detectClientEnvironment({
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36',
+    platform: 'MacIntel',
+    maxTouchPoints: 5,
+    coarseMobile: true,
+    hasWebGPU: true,
+    hasOffscreenCanvas: true
+  })
+  assert.equal(macTouchEmuEnv.os, 'macos')
+  assert.equal(macTouchEmuEnv.browser, 'chrome')
+  const macTouchEmuProf = selectClientProfile(macTouchEmuEnv)
+  assert.equal(macTouchEmuProf.profile, 'desktop-webgpu-worker')
+  assert.equal(macTouchEmuProf.useWorker, true)
+  assert.equal(macTouchEmuProf.useGpuHud, false)
+  assert.equal(macTouchEmuProf.qualityCap, 1)
+
   // 4. Android Flagship 120Hz Chrome -> android-webgpu-120
   const androidEnv = detectClientEnvironment({
     userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 Chrome/135.0.0.0 Mobile Safari/537.36',

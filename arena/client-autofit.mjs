@@ -104,7 +104,7 @@ export function detectClientEnvironment({
   }
 
   let os = 'unknown'
-  if (IPAD_RE.test(ua) || (plat === 'MacIntel' && mtp > 1)) os = 'ipados'
+  if (IPAD_RE.test(ua) || (plat === 'MacIntel' && mtp > 1 && !/\bChrome\//.test(ua))) os = 'ipados'
   else if (IOS_PHONE_RE.test(ua)) os = 'ios'
   else if (ANDROID_RE.test(ua)) os = 'android'
   else if (/Macintosh|Mac OS X/i.test(ua) || /^Mac/i.test(plat)) os = 'macos'
@@ -368,16 +368,17 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
     !inApp &&
     (browser === 'chrome' || browser === 'edge' || browser === 'safari')
   ) {
+    const desktopCoarse = Boolean(env.coarseMobile)
     selected = {
       profile: 'desktop-webgpu-worker',
       engine: 'webgpu',
       useWorker: true,
-      useGpuHud: true,
+      useGpuHud: !desktopCoarse,
       gpuHudMaxHz: 30,
       ios120: false,
       maxDpr: 1.5,
       targetHz: hz || 120,
-      qualityCap: 2,
+      qualityCap: desktopCoarse ? 1 : 2,
       fallbackReason: ''
     }
   } else if (

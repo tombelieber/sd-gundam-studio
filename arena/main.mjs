@@ -1162,7 +1162,10 @@ function toggleHud(){
   }
 }
 
+let simDestructiblesPrewarmed=false
 function prewarmSimDestructibles(){
+  if(simDestructiblesPrewarmed)return
+  simDestructiblesPrewarmed=true
   prewarmShoreStems()
   prewarmRoadCraters()
   prewarmStaticProps()
@@ -2464,7 +2467,13 @@ async function init(){
     const prewarm=()=>{
       if(contextLost||session)return
       game?.prepareFlightAsync?.()
-      const tasks=[prewarmShoreStems,prewarmRoadCraters,prewarmStaticProps,prewarmDynamicDestructibles]
+      const tasks=[
+        prewarmShoreStems,
+        prewarmRoadCraters,
+        prewarmStaticProps,
+        prewarmDynamicDestructibles,
+        ...(!coarseMobile?[prewarmCombatAudioPatches]:[])
+      ]
       const runNext=(idx)=>{
         if(contextLost||session)return
         if(idx<tasks.length){
@@ -2472,6 +2481,7 @@ async function init(){
           setTimeout(()=>runNext(idx+1),4)
           return
         }
+        simDestructiblesPrewarmed=true
         if(prewarmAudioPatches(16))setTimeout(()=>runNext(idx),8)
       }
       setTimeout(()=>runNext(0),0)
