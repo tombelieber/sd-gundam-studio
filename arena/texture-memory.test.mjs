@@ -386,3 +386,89 @@ test('complete VRAM accounting includes surveyBase, surveyDetail, RenderTargets 
   ktxTex.dispose()
   assert.ok(vramBreakdown().totalMb < 20)
 })
+
+test('vramBreakdown deduplicates cloned textures by tex.source, skips 1x1 WebGPU default textures, and deduplicates shared InterleavedBuffer geometryMb', t => {
+  clearTextureVramRegistry()
+  t.after(() => clearTextureVramRegistry())
+
+  // 1. Cloned textures sharing one `tex.source` (e.g. pavement.clone() in deck-surface & roads) count ONCE
+  const pavement = new CompressedTexture(
+    [{ data: new Uint8Array(Math.ceil(1024 / 4) * Math.ceil(1024 / 4) * 16), width: 1024, height: 1024 }],
+    1024, 1024, RGBA_ASTC_4x4_Format
+  )
+  pavement.name = 'pavement'
+  const pavementClone1 = pavement.clone()
+  const pavementClone2 = pavement.clone()
+  assert.equal(pavementClone1.source, pavement.source)
+  recordTextureVram(pavement, { label: 'pavement', mipmaps: false })
+
+  // 2. Placeholder 1x1 defaultTextures (both renderer._textures and backend.get paths) must be skipped
+  const defaultPlaceholder = new Texture({ width: 2048, height: 2048 })
+  const uninitDefaultPlaceholder = new Texture({ width: 2048, height: 2048 })
+  const texManagerMap = new WeakMap([[defaultPlaceholder, { isDefaultTexture: true }]])
+  const backendMap = new WeakMap([[uninitDefaultPlaceholder, { initialized: false, texture: { width: 1, height: 1 } }]])
+
+  // 3. Implicit RenderTarget depthTexture auto-created by Three.js WebGPU `renderer._textures`
+  //    must be deduplicated against `renderer.info.memoryMap` (counted ONCE, not twice!)
+  const implicitRt = new WebGLRenderTarget(1024, 1024, { type: UnsignedByteType, depthBuffer: true })
+  const autoDepthTex = new Texture({ width: 1024, height: 1024 })
+  autoDepthTex.isDepthTexture = true
+  autoDepthTex.format = 1026
+  autoDepthTex.generateMipmaps = false
+  texManagerMap.set(implicitRt, { depthTexture: autoDepthTex })
+  recordRenderTargetVram(implicitRt, { label: 'implicitDepthRt' })
+
+  // 4. 5 InterleavedBufferAttributes sharing ONE 4 MB InterleavedBuffer + 1 standalone 2 MB index buffer = 6 MB (NOT 5*4 + 2 = 22 MB!)
+  const sharedInter = new InterleavedBuffer(new Uint8Array(4 * 1048576), 20)
+  const attr0 = new InterleavedBufferAttribute(sharedInter, 4, 0, true)
+  const attr1 = new InterleavedBufferAttribute(sharedInter, 4, 4, true)
+  const attr2 = new InterleavedBufferAttribute(sharedInter, 4, 8, true)
+  const attr3 = new InterleavedBufferAttribute(sharedInter, 4, 12, true)
+  const attr4 = new InterleavedBufferAttribute(sharedInter, 4, 16, true)
+  const idxBuf = new BufferAttribute(new Uint16Array(1048576), 1) // 2 MB
+  backendMap.set(sharedInter, { buffer: { size: 4 * 1048576 } })
+
+  const memoryMap = new Map([
+    [pavement, 1],
+    [pavementClone1, 1],
+    [pavementClone2, 1],
+    [defaultPlaceholder, 16 * 1048576],
+    [uninitDefaultPlaceholder, 16 * 1048576],
+    [implicitRt.texture, 4 * 1048576],
+    [autoDepthTex, 4 * 1048576],
+    [attr0, { size: 4 * 1048576, type: 'attributes' }],
+    [attr1, { size: 4 * 1048576, type: 'attributes' }],
+    [attr2, { size: 4 * 1048576, type: 'attributes' }],
+    [attr3, { size: 4 * 1048576, type: 'attributes' }],
+    [attr4, { size: 4 * 1048576, type: 'attributes' }],
+    [idxBuf, { size: 2 * 1048576, type: 'indexAttributes' }]
+  ])
+
+  const scene = new Scene()
+  scene.add(
+    new Mesh(new BoxGeometry(), new MeshBasicMaterial({ map: pavementClone1 })),
+    new Mesh(new BoxGeometry(), new MeshBasicMaterial({ map: pavementClone2 }))
+  )
+
+  setVramTrackingContext({
+    scene,
+    renderer: {
+      _textures: { get: k => texManagerMap.get(k) },
+      backend: { get: k => backendMap.get(k) },
+      info: {
+        memoryMap,
+        memory: { attributesSize: 20 * 1048576, indexAttributesSize: 2 * 1048576, storageAttributesSize: 0 }
+      }
+    }
+  })
+
+  const stats = vramBreakdown()
+  assert.equal(stats.count, 3, 'pavement (once) + implicitRt color + implicitRt depth (once), placeholders skipped')
+  assert.equal(stats.ktx2Mb, 1)
+  assert.equal(stats.renderTargetMb, 8, 'implicitRt 4MB color + 4MB autoDepthTex = 8MB (never 12MB double-counted)')
+  assert.equal(stats.totalMb, 9)
+  assert.equal(stats.geometryMb, 6, '5 InterleavedBufferAttributes sharing one 4MB buffer + 2MB index = 6MB (not 22MB)')
+
+  implicitRt.dispose()
+  pavement.dispose()
+})

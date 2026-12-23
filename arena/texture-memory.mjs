@@ -171,8 +171,8 @@ function readTextureDimensions(tex) {
     const h = face?.height || tex?.mipmaps?.[0]?.height || 0
     return { width: Number(w) || 0, height: Number(h) || 0 }
   }
-  const w = img?.width || img?.videoWidth || img?.displayWidth || tex?.mipmaps?.[0]?.width || tex?._renderTarget?.width || 0
-  const h = img?.height || img?.videoHeight || img?.displayHeight || tex?.mipmaps?.[0]?.height || tex?._renderTarget?.height || 0
+  const w = img?.width || img?.videoWidth || img?.displayWidth || tex?.mipmaps?.[0]?.width || tex?.renderTarget?.width || tex?._renderTarget?.width || 0
+  const h = img?.height || img?.videoHeight || img?.displayHeight || tex?.mipmaps?.[0]?.height || tex?.renderTarget?.height || tex?._renderTarget?.height || 0
   return { width: Number(w) || 0, height: Number(h) || 0 }
 }
 
@@ -201,7 +201,7 @@ export function estimateTextureVramBytes(tex, { samples = 1 } = {}) {
     ? Boolean(tex.generateMipmaps === true && !tex.isDepthTexture)
     : Boolean(tex.generateMipmaps !== false || (tex.minFilter !== FILTER_LINEAR && isMipmappedFilter(tex.minFilter)))
   const baseBytes = estimateFormatVramBytes(width, height, tex.format ?? (tex.isDepthTexture ? FMT_DEPTH : FMT_RGBA), { mipmaps: hasMips, type: tex.type }) * layers
-  const msaa = Math.max(1, Number(samples || tex.userData?._vramSamples || tex._renderTarget?.samples || 1) || 1)
+  const msaa = Math.max(1, Number(samples || tex.userData?._vramSamples || tex.renderTarget?.samples || tex._renderTarget?.samples || 1) || 1)
   // MSAA render targets allocate both the multisample surface and (for color) the resolved target.
   if (isRt && msaa > 1) return tex.isDepthTexture ? baseBytes * msaa : baseBytes * (msaa + 1)
   return baseBytes
@@ -339,10 +339,26 @@ export function vramBreakdown() {
     other: { bytes: 0, mb: 0, count: 0 },
   }
   const trackedSources = { explicitRegistry: 0, rendererMemoryMap: 0, sceneScan: 0 }
+  const texManager = vramContext.renderer?._textures
+  const backend = vramContext.renderer?.backend
+  const texKey = tex => (tex && tex.source) ? tex.source : tex
+  const isDefaultTex = tex => {
+    if (!tex) return false
+    if (texManager?.get?.(tex)?.isDefaultTexture === true) return true
+    if (backend?.get?.(tex)?.isDefaultTexture === true) return true
+    const bData = backend?.get?.(tex)
+    if (bData && bData.texture && bData.initialized !== true &&
+        bData.texture.width === 1 && bData.texture.height === 1 &&
+        !tex.isRenderTargetTexture && !tex.isDepthTexture) {
+      return true
+    }
+    return false
+  }
 
   const pushEntry = (tex, info, sourceKey) => {
-    if (tex && seen.has(tex)) return
-    if (tex) seen.add(tex)
+    const key = texKey(tex)
+    if (key && seen.has(key)) return
+    if (key) seen.add(key)
     const bytes = Math.max(0, Number(info.bytes) || 0)
     if (bytes <= 0 && !info.keepZero) return
     const base = Math.max(bytes, Number(info.baselineBytes) || bytes)
@@ -393,7 +409,7 @@ export function vramBreakdown() {
       : rt.texture ? [rt.texture] : []
     for (let i = 0; i < colorTexes.length; i++) {
       const t = colorTexes[i]
-      if (!t || seen.has(t)) continue
+      if (!t || seen.has(texKey(t))) continue
       const dims = readTextureDimensions(t)
       const w = dims.width || rt.width || 0
       const h = dims.height || rt.height || 0
@@ -410,24 +426,24 @@ export function vramBreakdown() {
         baselineBytes: bytes
       }, 'explicitRegistry')
     }
-    if (rt.depthTexture && !seen.has(rt.depthTexture)) {
-      const dt = rt.depthTexture
-      const dims = readTextureDimensions(dt)
+    const depthTex = rt.depthTexture || texManager?.get?.(rt)?.depthTexture || null
+    if (depthTex && !seen.has(texKey(depthTex))) {
+      const dims = readTextureDimensions(depthTex)
       const w = dims.width || rt.width || 0
       const h = dims.height || rt.height || 0
-      const bytes = estimateTextureVramBytes(dt, { samples: rt.samples || 1 }) ||
+      const bytes = estimateTextureVramBytes(depthTex, { samples: rt.samples || 1 }) ||
         (w > 0 && h > 0 ? w * h * 4 * Math.max(1, Number(rt.samples) || 1) : 0)
-      pushEntry(dt, {
+      pushEntry(depthTex, {
         label: meta.label + ':depth',
         category: 'renderTargets',
         compressed: false,
         width: w,
         height: h,
-        format: dt.format ?? FMT_DEPTH,
+        format: depthTex.format ?? FMT_DEPTH,
         bytes,
         baselineBytes: bytes
       }, 'explicitRegistry')
-    } else if (!rt.depthTexture && rt.depthBuffer !== false && rt.width > 0 && rt.height > 0) {
+    } else if (!depthTex && rt.depthBuffer !== false && rt.width > 0 && rt.height > 0) {
       implicitDepthTargets.push({ label: meta.label + ':depth', width: rt.width, height: rt.height, samples: rt.samples || 1 })
     }
   }
@@ -448,14 +464,38 @@ export function vramBreakdown() {
 
   // 3. Live WebGPU renderer.info.memoryMap (captures EVERY allocated GPU Texture, RenderTarget,
   //    DepthTexture, bloom mip target, shadow map, DataTexture, and PMREM environment map).
+  //    Deduplicated by `tex.source || tex` (cloned textures share one GPUTexture) and skipping
+  //    1x1 fallback default textures (`renderer._textures.get(tex).isDefaultTexture === true`).
   const memMap = vramContext.renderer?.info?.memoryMap
+  let geometryBytes = 0
+  let countedGeomFromMap = false
+  const seenGeomBufs = new Set()
   if (memMap && typeof memMap.forEach === 'function') {
-    memMap.forEach((reportedSize, resource) => {
-      if (!resource || !resource.isTexture || seen.has(resource)) return
+    memMap.forEach((reportedValue, resource) => {
+      if (!resource) return
+      if (reportedValue && typeof reportedValue === 'object' &&
+          (reportedValue.type === 'attributes' || reportedValue.type === 'indexAttributes' ||
+           reportedValue.type === 'storageAttributes' || reportedValue.type === 'indirectStorageAttributes')) {
+        const bufAttr = resource.isInterleavedBufferAttribute ? resource.data : resource
+        const gpuBuf = bufAttr ? backend?.get?.(bufAttr)?.buffer : null
+        const bufKey = gpuBuf || bufAttr
+        if (bufKey && !seenGeomBufs.has(bufKey)) {
+          seenGeomBufs.add(bufKey)
+          const sz = Number(gpuBuf?.size) || Number(reportedValue.size) || 0
+          if (sz > 0) {
+            geometryBytes += sz
+            countedGeomFromMap = true
+          }
+        }
+        return
+      }
+      if (!resource.isTexture || seen.has(texKey(resource))) return
+      if (isDefaultTex(resource)) return
       const dims = readTextureDimensions(resource)
       const compressed = Boolean(resource.isCompressedTexture || isCompressedFormat(resource.format))
-      const estBytes = estimateTextureVramBytes(resource)
-      const bytes = estBytes > 0 ? estBytes : (Number(reportedSize) > 1 ? Number(reportedSize) : 0)
+      const msaaSamples = backend?.get?.(resource)?.msaaTexture?.sampleCount || resource.renderTarget?.samples || resource._renderTarget?.samples || 1
+      const estBytes = estimateTextureVramBytes(resource, { samples: msaaSamples })
+      const bytes = estBytes > 0 ? estBytes : (Number(reportedValue) > 1 ? Number(reportedValue) : 0)
       if (bytes <= 0) return
       const hasMips = Boolean(!resource.isRenderTargetTexture && !resource.isDepthTexture &&
         (resource.generateMipmaps !== false || (resource.minFilter !== FILTER_LINEAR && isMipmappedFilter(resource.minFilter))))
@@ -479,7 +519,8 @@ export function vramBreakdown() {
   // 4. Scene traversal fallback (catches DataTextures, shadow maps, env maps & WebGL2 textures
   //    not registered via recordTextureVram or renderer.info.memoryMap).
   const scanTex = (tex, fallbackLabel = '') => {
-    if (!tex || !tex.isTexture || seen.has(tex)) return
+    if (!tex || !tex.isTexture || seen.has(texKey(tex))) return
+    if (isDefaultTex(tex)) return
     const dims = readTextureDimensions(tex)
     const bytes = estimateTextureVramBytes(tex)
     if (bytes <= 0) return
@@ -535,10 +576,12 @@ export function vramBreakdown() {
   }
   const totalBytes = compressedBytes + uncompressedBytes
   const savedBytes = Math.max(0, baselineBytes - totalBytes)
-  const mem = vramContext.renderer?.info?.memory
-  const geometryBytes = mem
-    ? (Number(mem.attributesSize) || 0) + (Number(mem.indexAttributesSize) || 0) + (Number(mem.storageAttributesSize) || 0)
-    : 0
+  if (!countedGeomFromMap) {
+    const mem = vramContext.renderer?.info?.memory
+    geometryBytes = mem
+      ? (Number(mem.attributesSize) || 0) + (Number(mem.indexAttributesSize) || 0) + (Number(mem.storageAttributesSize) || 0)
+      : 0
+  }
   return {
     totalBytes,
     totalMb: +(totalBytes / 1048576).toFixed(3),
