@@ -234,10 +234,15 @@ export function peakWays() {
   geo.setIndex(new T.BufferAttribute(vCount > 65535 ? new Uint32Array(b.idx) : new Uint16Array(b.idx), 1))
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
-  const mesh = new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true }))
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  const mat = rt?.WebGPU?.MeshLambertNodeMaterial
+    ? new rt.WebGPU.MeshLambertNodeMaterial({ vertexColors: false })
+    : new T.MeshLambertMaterial({ vertexColors: true })
+  const mesh = new T.Mesh(geo, mat)
   mesh.receiveShadow = true
   pavedStone(mesh.material)
   mesh.castShadow = false
+  mesh.userData.noReflection = true
   mesh.name = 'Peak Tram and summit approaches'
   const rail = tramLine()
   mesh.add(rail)

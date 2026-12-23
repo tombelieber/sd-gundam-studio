@@ -195,3 +195,86 @@ test('tram-recess trackSurface and tram-verge nearCableRail agree on corridor vs
   assert.equal(nearCableRail(0, 0, 1), false)
   assert.equal(nearCableRail(-300, 440, 0.4), false)
 })
+
+test('WebGPU peakWays and tramLine use MeshLambertNodeMaterial with vertexColors=false, noReflection=true, and zero vertexColor double-multiply in WGSL', async t => {
+  const WebGPU = await import('three/webgpu')
+  const TSL = await import('three/tsl')
+  const { pavedStone } = await import('./peak-plaza.mjs')
+  const { finishFindlay } = await import('./findlay-finish.mjs')
+  const { railwayStone } = await import('./tram-stone.mjs')
+  const prevRt = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { WebGPU, TSL }
+  t.after(() => { globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRt })
+
+  // 1. Decorators must force vertexColors = false even when passed a material with vertexColors = true
+  const rawPlaza = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+  pavedStone(rawPlaza)
+  assert.equal(rawPlaza.vertexColors, false, 'pavedStone must clear vertexColors to avoid double-multiply')
+  const rawFindlay = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+  finishFindlay(rawFindlay)
+  assert.equal(rawFindlay.vertexColors, false, 'finishFindlay must clear vertexColors to avoid double-multiply')
+  const rawStone = new WebGPU.MeshLambertNodeMaterial({ vertexColors: true })
+  railwayStone(rawStone)
+  assert.equal(rawStone.vertexColors, false, 'railwayStone must clear vertexColors to avoid double-multiply')
+  rawPlaza.dispose()
+  rawFindlay.dispose()
+  rawStone.dispose()
+
+  // 2. peakWays() and tramLine() instantiate MeshLambertNodeMaterial with vertexColors=false and noReflection=true
+  const ways = peakWays()
+  const rail = ways.getObjectByName('Peak Tram • track and haulage bed')
+  assert.ok(rail, 'tramLine child attached to peakWays')
+  assert.equal(ways.material.isMeshLambertNodeMaterial, true, 'peakWays uses MeshLambertNodeMaterial on WebGPU')
+  assert.equal(ways.material.vertexColors, false, 'peakWays disables vertexColors so colorNode is not squared')
+  assert.equal(ways.userData.noReflection, true, 'peakWays skips harbour ocean mirror to avoid 110ms mirror compile')
+  assert.equal(rail.material.isMeshLambertNodeMaterial, true, 'tramLine uses MeshLambertNodeMaterial on WebGPU')
+  assert.equal(rail.material.vertexColors, false, 'tramLine disables vertexColors so colorNode is not squared')
+  assert.equal(rail.userData.noReflection, true, 'tramLine skips harbour ocean mirror')
+
+  // 3. Compile both via real WGSLNodeBuilder and prove DiffuseColor does NOT multiply by v_vertexColor a second time
+  const SHARED_BACKEND = {
+    isWebGPUBackend: true, coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+    utils: { hasReversedDepthBuffer: () => false, getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }) },
+    capabilities: { getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4 },
+    getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4, hasFeature: () => true
+  }
+  const WGSL_TYPE_BYTES = { f32: 4, i32: 4, u32: 4, bool: 4, vec2f: 8, vec3f: 12, vec4f: 16, mat2x2f: 16, mat3x3f: 48, mat4x4f: 64 }
+  const scene = new WebGPU.Scene()
+  const buildFS = (mesh) => {
+    const b = new WebGPU.WGSLNodeBuilder(mesh, {
+      autoClear: true, xr: { enabled: false }, shadowMap: { enabled: false, type: 1 },
+      backend: SHARED_BACKEND,
+      library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
+      lighting: { enabled: true }, contextNode: TSL.context({}),
+      coordinateSystem: WebGPU.WebGPUCoordinateSystem, toneMapping: WebGPU.ACESFilmicToneMapping, outputColorSpace: T.SRGBColorSpace,
+      getOutputColorSpace: () => T.SRGBColorSpace, getDrawingBufferSize: v => v.set(1280, 720), getPixelRatio: () => 1,
+      hasFeature: () => true, getContext: () => ({}), nodes: { hasFog: () => false },
+      getRenderTarget: () => null, getOutputRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null,
+    })
+    b.scene = scene; b.camera = new T.PerspectiveCamera(); b.lightsNode = TSL.lights([]); b.build()
+    const fs = b.fragmentShader || ''
+    let privBytes = 0
+    for (const m of fs.matchAll(/var<private>\s+\w+\s*:\s*([\w<>]+)/g)) {
+      const ty = m[1].replace(/vec(\d)<f32>/, 'vec$1f').replace(/mat(\d)x(\d)<f32>/, 'mat$1x$2f')
+      privBytes += WGSL_TYPE_BYTES[ty] || 16
+    }
+    return { fs, main: fs.slice(fs.indexOf('fn main(')), privBytes }
+  }
+
+  for (const [label, m] of [['peakWays', ways], ['tramLine', rail]]) {
+    const { main, privBytes } = buildFS(m)
+    const diffuseLine = main.split('\n').find(l => /^\s*DiffuseColor\s*=/.test(l)) || ''
+    assert.ok(diffuseLine, `${label} WGSL must assign DiffuseColor`)
+    assert.equal(
+      /\)\s*\*\s*(?:v_vertexColor|nodeVarying\d+)/.test(diffuseLine),
+      false,
+      `${label} WGSL must NOT double-multiply DiffuseColor by vertexColor (got: ${diffuseLine.trim()})`
+    )
+    assert.match(diffuseLine, /^\s*DiffuseColor\s*=\s*vec4<f32>\(/, `${label} DiffuseColor must assign colorNode directly`)
+    assert.ok(privBytes <= 2048, `${label} FS var<private> = ${privBytes}B > 2048B`)
+  }
+  ways.geometry.dispose()
+  ways.material.dispose()
+  rail.geometry.dispose()
+  rail.material.dispose()
+})

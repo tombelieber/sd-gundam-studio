@@ -250,7 +250,10 @@ export function tramLine() {
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
 
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, fog: true, side: T.DoubleSide })
+  const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+  const mat = rt?.WebGPU?.MeshLambertNodeMaterial
+    ? new rt.WebGPU.MeshLambertNodeMaterial({ vertexColors: false, fog: true, side: T.DoubleSide })
+    : new T.MeshLambertMaterial({ vertexColors: true, fog: true, side: T.DoubleSide })
   const mesh = new T.Mesh(geo, mat)
   mesh.name = 'Peak Tram • track and haulage bed'
   mesh.receiveShadow = true

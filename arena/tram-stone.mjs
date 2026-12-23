@@ -521,6 +521,7 @@ export function railwayStone(material) {
       ]
     });
     material.colorNode = rwsEval(TSL.vec3(baseCol), vM, vP, vD, vN, TSL.max(TSL.fwidth(vM.x), 1e-4), TSL.max(TSL.fwidth(vM.y), 1e-4));
+    material.vertexColors = false;
     material.userData.uniforms = { ...(material.userData.uniforms || {}), uTrackFinish };
     material.needsUpdate = true;
     return uTrackFinish;

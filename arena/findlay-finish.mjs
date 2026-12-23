@@ -150,6 +150,7 @@ export function finishFindlay(material) {
     });
     const prevColor = material.colorNode || TSL.vertexColor().rgb;
     material.colorNode = evalFindlay(TSL.vec3(prevColor), vAttr, vDist, TSL.clamp(TSL.fwidth(vAttr.xy), TSL.vec2(1e-4), TSL.vec2(0.08)));
+    material.vertexColors = false;
     material.userData.uniforms = { ...(material.userData.uniforms || {}), uFindlayFinish: fdpUni };
     material.needsUpdate = true;
     return fdpUni;

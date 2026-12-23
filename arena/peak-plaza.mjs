@@ -64,6 +64,7 @@ export function pavedStone(material) {
       return base
     })
     material.colorNode = plazaNode()
+    material.vertexColors = false
     material.needsUpdate = true
     return material
   }
