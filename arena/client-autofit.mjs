@@ -363,16 +363,16 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
   } else if (
     isDesktop &&
     hasWebGPU &&
-    hasOffscreen &&
     !lowGpu &&
     !inApp &&
     (browser === 'chrome' || browser === 'edge' || browser === 'safari')
   ) {
     const desktopCoarse = Boolean(env.coarseMobile)
+    const useWorker = desktopCoarse ? hasOffscreen : false
     selected = {
-      profile: 'desktop-webgpu-worker',
+      profile: useWorker ? 'desktop-webgpu-worker' : 'desktop-webgpu-main',
       engine: 'webgpu',
-      useWorker: true,
+      useWorker,
       useGpuHud: !desktopCoarse,
       gpuHudMaxHz: 30,
       ios120: false,
@@ -464,6 +464,17 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
     ...selected,
     allowAdaptiveIos120: selected.ios120 === 'adaptive' || selected.ios120 === true
   }
+}
+
+/**
+ * Decides whether a Tier-1 watchdog alert represents genuine sustained overload
+ * (warranting destructive GPU HUD teardown + quality cap) vs. a single transient
+ * asset/driver spike on an otherwise smooth machine (rolling p95 <= 14ms and < 2 freezes).
+ */
+export function shouldApplyTier1Downgrade({ freezes120 = 0, p95Ms = 0 } = {}) {
+  const f = Number.isFinite(freezes120) ? freezes120 : 0
+  const p = Number.isFinite(p95Ms) ? p95Ms : 0
+  return f >= 2 || p > 14
 }
 
 /**

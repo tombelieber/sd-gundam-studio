@@ -171,6 +171,71 @@ export function shouldDispatchOnMissedRaf({
 }
 
 /**
+ * Extrapolated intermediate sub-frames are ONLY safe on touch devices streaming
+ * direct 120Hz `lookPort` deltas. On Desktop mouse-look, `lookPort` is unused so
+ * synthesizing extrapolated subframes between 120Hz Main-Thread `sim()` ticks freezes
+ * camera yaw/pitch on alternating frames, causing visible camera judder while still
+ * reporting 120 FPS.
+ */
+export function canSynthesizeWorkerSubFrame({
+  pendingFrame = false,
+  menu = false,
+  hasInput = false,
+  pilotTouch = false,
+  pendingLookCount = 0,
+  hasTouchLookInput = false,
+  maxTargetHz = 60,
+  lastDrawAt = 0,
+  sinceLastDraw = 0,
+  sinceLastCmd = 0,
+  extrapolatedElapsed = 0,
+} = {}) {
+  if (pendingFrame || menu || !hasInput) return false
+  if (!pilotTouch || !(pendingLookCount > 0 || hasTouchLookInput)) return false
+  return maxTargetHz > 65 &&
+    lastDrawAt > 0 &&
+    sinceLastDraw >= 6.5 &&
+    sinceLastCmd >= 6.5 &&
+    extrapolatedElapsed < 0.025
+}
+
+/**
+ * Matches Main-Thread `airspace` attachment: both Online Free Flight (`shared`)
+ * AND Offline Solo Explore (`flight && !clash`) require `freeAirspace()` so
+ * Victoria Peak / survey districts activate outside Clash/Practice.
+ */
+export function shouldEnableWorkerFreeAirspace(state) {
+  return Boolean(state && (state.shared || state.flight) && !state.clash)
+}
+
+/**
+ * Lightweight Worker-side profiler proxy passed into `airspace()` / `createGpuPacer()`
+ * so `pacer.noteEvent(code, arg)` (e.g. `district-detail#N`, `district-base#N`,
+ * `tex-upload`, `shader-compile`) is forwarded over `MSG.TELEMETRY` to Main-Thread
+ * `FrameProfiler` with zero per-frame allocation when no events occurred.
+ */
+export function createWorkerProfilerProxy(maxEvents = 16) {
+  const cap = Math.max(2, (maxEvents | 0) * 2)
+  const pending = []
+  return {
+    markPhase: noop,
+    setDesynchronized: noop,
+    noteEvent(code, arg = 0) {
+      const c = code | 0
+      if (c <= 0) return
+      if (pending.length >= cap) pending.splice(0, 2)
+      pending.push(c, arg | 0)
+    },
+    drain() {
+      return pending.length ? pending.splice(0) : null
+    },
+    clear() {
+      pending.length = 0
+    },
+  }
+}
+
+/**
  * Zero-allocation TTL + O(1) memory-counter cache for Worker telemetry VRAM queries.
  * Prevents calling `vramBreakdown()` (`scene.traverse()` + `memoryMap.forEach()`) 60x/sec
  * or periodically during combat when `renderer.info.memory` texture/geometry counts have
@@ -481,8 +546,10 @@ function startWorkerRuntime(scope) {
   let accumulatedDt = 0
   let prevWasMenu = true
   let tslDebug = false
+  let hasTouchLookInput = false
   const workerStats = createWorkerFrameStats(WORKER_FRAME_WINDOW_DEFAULT)
   const vramCache = createTelemetryVramCache(1500)
+  const workerProfiler = createWorkerProfilerProxy(16)
 
   function recordWorkerFrameInterval(intervalMs, renderMs = 0) {
     return workerStats.record(intervalMs, renderMs)
@@ -500,6 +567,7 @@ function startWorkerRuntime(scope) {
       try { lookPort.onmessage = null; lookPort.close?.() } catch {}
     }
     lookPort = port || null
+    hasTouchLookInput = false
     if (!lookPort) return
     lookPort.onmessage = ev => {
       const data = ev.data
@@ -509,10 +577,12 @@ function startWorkerRuntime(scope) {
         pendingLookDx += lookScratch.dx
         pendingLookDy += lookScratch.dy
         pendingLookCount++
+        hasTouchLookInput = true
       } else if (data.type === 'look' || data.type === MSG.LOOK_DELTA) {
         pendingLookDx += Number(data.dx) || 0
         pendingLookDy += Number(data.dy) || 0
         pendingLookCount++
+        hasTouchLookInput = true
       }
     }
     try { lookPort.start?.() } catch {}
@@ -586,6 +656,7 @@ function startWorkerRuntime(scope) {
           ...(tslDebug ? { districts: game.getDistrictDebug?.() ?? null } : {}),
         }
       : null
+    const pacerEvents = workerProfiler.drain()
     const workerFrame = {
       seq: frameSeq,
       intervalMs: presentedIntervalMs,
@@ -604,6 +675,7 @@ function startWorkerRuntime(scope) {
       freezes120: workerStats.freezes120,
       freezes250: workerStats.freezes250,
       gpuDriverStalls50: workerStats.gpuDriverStalls50,
+      ...(pacerEvents ? { pacerEvents } : {}),
     }
     post({ type: MSG.TELEMETRY, buf, meta, workerFrame }, [buf.buffer])
     telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
@@ -689,7 +761,7 @@ function startWorkerRuntime(scope) {
     f.state.events = events
     f.state.damageChunks = damageChunks
     f.state.dragoonPods = activeDragoonPods
-    f.state.airspace = f.state.shared ? (activeAirspace ??= freeAirspaceFn?.() ?? null) : null
+    f.state.airspace = shouldEnableWorkerFreeAirspace(f.state) ? (activeAirspace ??= freeAirspaceFn?.() ?? null) : null
     if (game.angles) {
       game.angles.yaw = f.angles.yaw
       game.angles.zoom = f.angles.zoom
@@ -755,16 +827,21 @@ function startWorkerRuntime(scope) {
     const sinceLastDraw = lastDrawAt > 0 ? (now - lastDrawAt) : 0
     const sinceLastCmd = lastCmdAt > 0 ? (now - lastCmdAt) : 0
     // On high-Hz OffscreenCanvas Worker rAF, synthesize an extrapolated intermediate
-    // frame inside native rAF (never via off-rAF setTimeout) only when Main Thread is
-    // strictly slower than Worker rAF.
-    const canSubFrame = !pendingFrame &&
-      !f.menu &&
-      f.hasInput &&
-      maxTargetHz > 65 &&
-      lastDrawAt > 0 &&
-      sinceLastDraw >= 6.5 &&
-      sinceLastCmd >= 6.5 &&
-      extrapolatedElapsed < 0.025
+    // frame inside native rAF (never via off-rAF setTimeout) ONLY on touch devices
+    // with active 120Hz lookPort streaming — never on Desktop mouse-look.
+    const canSubFrame = !pendingFrame && canSynthesizeWorkerSubFrame({
+      pendingFrame,
+      menu: Boolean(f.menu),
+      hasInput: Boolean(f.hasInput),
+      pilotTouch: Boolean(shims?.state.pilotTouch),
+      pendingLookCount,
+      hasTouchLookInput,
+      maxTargetHz,
+      lastDrawAt,
+      sinceLastDraw,
+      sinceLastCmd,
+      extrapolatedElapsed,
+    })
     if (!pendingFrame && !canSubFrame) {
       if (!f.menu && !shims?.state.hidden) missedRafAt = now
       if (now - lastTelemetryAt > 500) sendTelemetry(false, 0, Boolean(f.menu))
@@ -955,7 +1032,7 @@ function startWorkerRuntime(scope) {
         canvas,
         msg.paths,
         p => post({ type: MSG.PROGRESS, p }),
-        null,
+        workerProfiler,
         stage => post({ type: MSG.STAGE, stage }),
         {
           lowGpu: Boolean(msg.lowGpu),
@@ -1208,6 +1285,8 @@ function startWorkerRuntime(scope) {
         lastDrawAt = 0
         missedRafAt = 0
         prevWasMenu = true
+        hasTouchLookInput = false
+        workerProfiler.clear()
         workerHud?.clear?.()
         gpuHud?.setActive?.(false)
         game?.optics?.setGlassRegions?.([])
@@ -1228,6 +1307,8 @@ function startWorkerRuntime(scope) {
       case MSG.DISPOSE:
         disposed = true
         vramCache.reset()
+        workerProfiler.clear()
+        hasTouchLookInput = false
         gpuHudWarmed = false
         workerSpatialStep = 0
         missedRafAt = 0

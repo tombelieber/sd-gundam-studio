@@ -299,6 +299,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get backend() { return workerMeta.backend },
     get isWebGPU() { return workerMeta.isWebGPU },
     get offscreenWorker() { return true },
+    get quality() { return telState.q },
     get gpuHud() { return gpuHudOverride !== null ? gpuHudOverride : workerMeta.gpuHud },
     get wasmSimd() { return workerMeta.wasmSimd },
     get wasmCalls() { return (telState.wasmCalls || 0) + (globalThis[WASM_CALLS_KEY] || 0) },

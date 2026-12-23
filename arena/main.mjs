@@ -5,7 +5,7 @@ import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
 import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
 import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.mjs'
-import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,writeSavedFallback} from './client-autofit.mjs'
+import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,shouldApplyTier1Downgrade,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
 import {computeSoftAutoAimStep,pickAutoLockTarget} from './sim-aim.mjs'
@@ -265,6 +265,16 @@ if(typeof location==='object'&&String(location.search||'').includes('tsldebug=1'
     },
     getDistricts(){
       return game?.getDistrictDebug?.()??null
+    },
+    setWeather(mode){
+      if(session?.link)return false
+      const next=['auto','sun','storm','sunset','night'].includes(mode)?mode:null
+      if(!next)return false
+      opts.weather=next
+      return opts.weather
+    },
+    getQuality(){
+      return {q:game?.q??0,setting:opts.quality,weather:opts.weather}
     },
     notifyExternalPause(){
       if(session?.link)return false
@@ -790,7 +800,7 @@ function disableGpuHudRuntime(){
   }
   setHudCanvasHidden(false)
 }
-let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0,tier1RecoverSec=0
+let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0,tier1RecoverSec=0,tier1LockedQuality=false
 let nativeHighHzConfirmed=(measuredHz||0)>=90
 const freezeWatchdog=createFreezeWatchdog({
   graceMs:3500,
@@ -799,12 +809,24 @@ const freezeWatchdog=createFreezeWatchdog({
       controls.iosPromotion?.suspend?.('first-freeze')
     }
   },
-  onTier1Mitigate({reason}){
+  onTier1Mitigate({reason,freezes120=0,p95Ms=0}){
     runtimeFallbackReason=reason
     tier1RecoverSec=0
     controls.iosPromotion?.suspend?.(reason)
+    // Do NOT permanently lock quality to '1' or tear down GPU HUD on a single transient
+    // streaming/OS spike when rolling p95 <= 14ms and freezes120 < 2.
+    if(!shouldApplyTier1Downgrade({freezes120,p95Ms})){
+      if(autoFitProfile){
+        autoFitProfile={...autoFitProfile,fallbackReason:reason}
+        game?.setAutoFit?.(autoFitProfile)
+      }
+      return
+    }
     disableGpuHudRuntime()
-    if(game&&opts.quality==='auto')game.quality('1')
+    if(game&&opts.quality==='auto'){
+      tier1LockedQuality=true
+      game.quality('1')
+    }
     // Never permanently clamp unlocked 120Hz displays (native Safari 120Hz / ProMotion)
     // down to 60 FPS on a transient asset/toolbar/screenshot spike; let DRS scale pixels smoothly.
     const keepHighHz=opts.fpsCap!=='60'&&(nativeHighHzConfirmed||(measuredHz||0)>=90||(autoFitProfile?.targetHz||0)>=120||opts.fpsCap==='120')
@@ -838,7 +860,10 @@ const freezeWatchdog=createFreezeWatchdog({
 })
 function configure(key){
   if(key==='diagnostics')session?.link?.diagnostics(opts.diagnostics&&!document.hidden)
-  if(!key||key==='quality')game?.quality(opts.quality)
+  if(!key||key==='quality'){
+    tier1LockedQuality=false
+    game?.quality(opts.quality)
+  }
   if(!key||key==='fpsCap')game?.setMaxTargetHz?.(fpsCapHz())
   if(!key||key==='volume')sound.setVolume(opts.muted?0:opts.volume)
   controls.sensitivity=opts.sensitivity
@@ -1739,6 +1764,12 @@ function resize(){
   profiler.resetGap()
   freezeWatchdog.notifyResume()
   game?.resize()
+  if(activeGpuHud){
+    const coarse=matchMedia('(pointer: coarse)').matches
+    const maxDpr=coarse?Math.min(autoFitProfile?.maxDpr||1.5,1.5):Math.min(autoFitProfile?.maxDpr||2.0,2.0)
+    const dpr=Math.min(maxDpr,devicePixelRatio||1)
+    activeGpuHud.resize(Math.max(1,innerWidth||1280),Math.max(1,innerHeight||720),dpr)
+  }
   instruments.resize()
   syncInviteHud()
   diagnostics.safeInsets=readSafeInsets()
@@ -1945,15 +1976,23 @@ function battle(dt,rawFrameMs=dt*1000){
     const p95Now=workerP95||diagnostics.p95||0
     const liveFps=game.offscreenWorker&&game.workerFps>0?game.workerFps:(diagnostics.fps||0)
     if(liveFps>=78)nativeHighHzConfirmed=true
-    if(autoFitProfile?.targetHz===60&&opts.fpsCap!=='60'&&runtimeFallbackReason==='freeze-tier1-mitigate'){
-      if(p95Now>0&&p95Now<=16.5&&rawFrameMs<80){
+    if(((autoFitProfile?.targetHz===60&&opts.fpsCap!=='60')||tier1LockedQuality)&&runtimeFallbackReason==='freeze-tier1-mitigate'){
+      const wantQualityRestore=tier1LockedQuality&&opts.quality==='auto'
+      const p95Limit=wantQualityRestore?12:16.5
+      if(p95Now>0&&p95Now<=p95Limit&&rawFrameMs<80){
         tier1RecoverSec+=dt
         if(tier1RecoverSec>=5.0){
           tier1RecoverSec=0
-          const restoredHz=Math.max(120,measuredHz||120)
-          autoFitProfile={...autoFitProfile,targetHz:restoredHz}
-          game?.setMaxTargetHz?.(restoredHz)
-          game?.setAutoFit?.(autoFitProfile)
+          if(autoFitProfile?.targetHz===60&&opts.fpsCap!=='60'){
+            const restoredHz=Math.max(120,measuredHz||120)
+            autoFitProfile={...autoFitProfile,targetHz:restoredHz}
+            game?.setMaxTargetHz?.(restoredHz)
+            game?.setAutoFit?.(autoFitProfile)
+          }
+          if(wantQualityRestore){
+            tier1LockedQuality=false
+            game?.quality?.('auto')
+          }
         }
       }else tier1RecoverSec=0
     }
@@ -2369,7 +2408,13 @@ async function init(){
   profiler.setOffscreenWorker(Boolean(game.offscreenWorker))
   if(game.offscreenWorker){
     game.setWorkerFrameListener?.(wf=>{
-      if(!wf||wf.menu||!(wf.intervalMs>0))return
+      if(!wf)return
+      if(wf.pacerEvents?.length){
+        for(let i=0;i+1<wf.pacerEvents.length;i+=2){
+          profiler.noteEvent(wf.pacerEvents[i],wf.pacerEvents[i+1])
+        }
+      }
+      if(wf.menu||!(wf.intervalMs>0))return
       if(!active()||session.mode==='replay'||session.paused||document.hidden||session.entering)return
       profiler.recordWorkerFrame({
         intervalMs:wf.intervalMs,
@@ -2433,6 +2478,7 @@ async function init(){
         get backend(){return base.backend},
         get isWebGPU(){return base.isWebGPU},
         get offscreenWorker(){return base.offscreenWorker},
+        get quality(){return game?.q??0},
         get gpuHud(){return Boolean(activeGpuHud?.active||base.gpuHud)},
         get wasmSimd(){return base.wasmSimd},
         get wasmCalls(){return base.wasmCalls||0},
@@ -2486,18 +2532,35 @@ async function init(){
       if(contextLost||session)return
       game?.prepareFlightAsync?.()
       const warmMainHud=()=>{
-        if(contextLost||session||gpuHudActive||!game||!instruments)return
+        if(contextLost||session||game?.offscreenWorker||!game||!instruments)return
         try{
           const warmMe=preview.players[0]
           const warmState={...preview,flight:false,clash:true,pvp:false,airspace:null}
           instruments.draw(warmState,warmMe,game.camera,[],1/60,0,lang(),lastMainWeather||{night:0,cloud:0,rain:0,lightning:0},game.track||{active:false,index:0,finish:false},{lang:lang(),fps:60,p95:16,clean:false,safe:0,safeInsets:{top:0,right:0,bottom:0,left:0},bank:0,weapon:2,reduced:Boolean(opts.reduced),online:false})
           instruments.clear()
-          const ctx2d=hudCanvas?.getContext?.('2d')
-          if(ctx2d&&hudCanvas){
-            ctx2d.save()
-            ctx2d.setTransform(1,0,0,1,0,0)
-            ctx2d.clearRect(0,0,hudCanvas.width||1,hudCanvas.height||1)
-            ctx2d.restore()
+          if(activeGpuHud){
+            if(activeGpuHud.ctx&&activeGpuHud.canvas2d){
+              activeGpuHud.ctx.save?.()
+              activeGpuHud.ctx.setTransform?.(1,0,0,1,0,0)
+              activeGpuHud.ctx.clearRect?.(0,0,activeGpuHud.canvas2d.width||activeGpuHud.width,activeGpuHud.canvas2d.height||activeGpuHud.height)
+              activeGpuHud.ctx.restore?.()
+            }
+            activeGpuHud.setActive(true)
+            activeGpuHud.markDirty()
+            activeGpuHud.syncTextures?.()
+            if(activeGpuHud.surfaceTexture){
+              try{game.renderer?.initTexture?.(activeGpuHud.surfaceTexture)}catch{}
+            }
+            activeGpuHud.setActive(false)
+            game.optics?.setGlassRegions?.([])
+          }else{
+            const ctx2d=hudCanvas?.getContext?.('2d')
+            if(ctx2d&&hudCanvas){
+              ctx2d.save()
+              ctx2d.setTransform(1,0,0,1,0,0)
+              ctx2d.clearRect(0,0,hudCanvas.width||1,hudCanvas.height||1)
+              ctx2d.restore()
+            }
           }
           el('hud').hidden=true
         }catch{}

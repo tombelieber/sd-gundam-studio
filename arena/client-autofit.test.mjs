@@ -9,6 +9,7 @@ import {
   readSavedFallback,
   sanitizeErrToken,
   selectClientProfile,
+  shouldApplyTier1Downgrade,
   snapRefreshHz,
   writeSavedFallback
 } from './client-autofit.mjs'
@@ -208,7 +209,7 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   assert.equal(weakAndroid.profile, 'compat-webgl2')
   assert.equal(weakAndroid.engine, 'webgl2')
 
-  // 5. macOS Metal Chrome -> desktop-webgpu-worker
+  // 5. macOS Metal Chrome -> desktop-webgpu-main (Main-Thread WebGPU, true 0-copy + lockstep 120Hz mouse)
   const macEnv = detectClientEnvironment({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36',
     platform: 'MacIntel',
@@ -224,14 +225,18 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   assert.equal(macEnv.lowGpu, false)
 
   const macProf = selectClientProfile(macEnv, { measuredHz: 120 })
-  assert.equal(macProf.profile, 'desktop-webgpu-worker')
+  assert.equal(macProf.profile, 'desktop-webgpu-main')
   assert.equal(macProf.engine, 'webgpu')
-  assert.equal(macProf.useWorker, true)
+  assert.equal(macProf.useWorker, false)
   assert.equal(macProf.useGpuHud, true)
   assert.equal(macProf.gpuHudMaxHz, 30)
   assert.equal(macProf.ios120, false)
   assert.equal(macProf.targetHz, 120)
   assert.equal(macProf.qualityCap, 2)
+  // Explicit ?worker=1 debug override still activates Offscreen Worker on Desktop
+  assert.equal(selectClientProfile(macEnv, { search: '?worker=1' }).useWorker, true)
+  // Desktop WebGPU without OffscreenCanvas still gets desktop-webgpu-main
+  assert.equal(selectClientProfile({ ...macEnv, hasOffscreenCanvas: false }).profile, 'desktop-webgpu-main')
 
   // 6. Software GPU strings & Firefox fallback -> compat-webgl2
   for (const label of [
@@ -493,6 +498,14 @@ test('createFreezeWatchdog escalates Tier-1 then Tier-2 with grace window and hi
   assert.equal(wd2.recordFrame(310, { isWebGPU: true }), 'tier1')
   assert.equal(wd2.recordFrame(360, { isWebGPU: true }), 'ok')
   assert.equal(wd2.recordFrame(360, { isWebGPU: true }), 'tier2')
+
+  // Single transient streaming spike on an otherwise smooth 120Hz machine (p95 <= 14ms, freezes120 < 2)
+  // must NOT trigger destructive Tier-1 quality='1' / disableGpuHudRuntime() lockout.
+  assert.equal(shouldApplyTier1Downgrade({ freezes120: 1, p95Ms: 8.8 }), false)
+  assert.equal(shouldApplyTier1Downgrade({ freezes120: 1, p95Ms: 14.0 }), false)
+  assert.equal(shouldApplyTier1Downgrade({ freezes120: 1, p95Ms: 0 }), false)
+  assert.equal(shouldApplyTier1Downgrade({ freezes120: 2, p95Ms: 8.8 }), true)
+  assert.equal(shouldApplyTier1Downgrade({ freezes120: 1, p95Ms: 18.5 }), true)
 })
 
 test('render-worker-client forwards auto-fit flags and exposes setGpuHudEnabled + autoFit', async () => {

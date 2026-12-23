@@ -19,12 +19,15 @@ import {
 } from './render-worker-protocol.mjs'
 import {
   accumulateWorkerDt,
+  canSynthesizeWorkerSubFrame,
   createTelemetryVramCache,
   createWorkerFrameStats,
+  createWorkerProfilerProxy,
   ensureCanvasShims,
   installWorkerShims,
   resolveWorkerRawMs,
   shouldDispatchOnMissedRaf,
+  shouldEnableWorkerFreeAirspace,
 } from './render-worker-entry.mjs'
 import {
   canUseRenderWorker,
@@ -743,4 +746,62 @@ test('render-worker-entry: shouldDispatchOnMissedRaf eliminates 33.4ms VSync-edg
   const workerSrc = fs.readFileSync(path.join(__dirname, 'render-worker-entry.mjs'), 'utf8')
   assert.match(workerSrc, /if \(!f\.menu && !shims\?\.state\.hidden\) missedRafAt = now/)
   assert.match(workerSrc, /drawFrame\(lastCmdAt,\s*false\)/)
+})
+
+test('render-worker-entry: disables frozen-mouse Desktop canSubFrame, enables Solo Explore freeAirspace, and forwards pacer noteEvent', () => {
+  const baseSub = {
+    pendingFrame: false,
+    menu: false,
+    hasInput: true,
+    maxTargetHz: 120,
+    lastDrawAt: 1000,
+    sinceLastDraw: 8.33,
+    sinceLastCmd: 7.0,
+    extrapolatedElapsed: 0,
+  }
+  // Desktop mouse-look (pilotTouch=false) MUST NEVER synthesize frozen-mouse subframes!
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: false, pendingLookCount: 0, hasTouchLookInput: false }), false)
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: false, pendingLookCount: 2, hasTouchLookInput: true }), false)
+  // Touch mode without active lookPort input also declines subframes
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: true, pendingLookCount: 0, hasTouchLookInput: false }), false)
+  // Touch mode with active 120Hz lookPort streaming allows bounded extrapolation
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: true, pendingLookCount: 1, hasTouchLookInput: false }), true)
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: true, pendingLookCount: 0, hasTouchLookInput: true }), true)
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: true, pendingLookCount: 1, menu: true }), false)
+  assert.equal(canSynthesizeWorkerSubFrame({ ...baseSub, pilotTouch: true, pendingLookCount: 1, pendingFrame: true }), false)
+
+  // Offline Solo Explore (flight=true, shared=false, clash=false) AND Online Free Flight both attach freeAirspace
+  assert.equal(shouldEnableWorkerFreeAirspace({ shared: true, flight: true, clash: false }), true)
+  assert.equal(shouldEnableWorkerFreeAirspace({ shared: false, flight: true, clash: false }), true)
+  assert.equal(shouldEnableWorkerFreeAirspace({ shared: false, flight: false, clash: true }), false)
+  assert.equal(shouldEnableWorkerFreeAirspace({ shared: false, flight: true, clash: true }), false)
+  assert.equal(shouldEnableWorkerFreeAirspace(null), false)
+
+  // Worker profiler proxy queues pacer.noteEvent(code, arg) cleanly with zero allocation when empty
+  const proxy = createWorkerProfilerProxy(4)
+  assert.equal(proxy.drain(), null)
+  proxy.noteEvent(0, 1)
+  assert.equal(proxy.drain(), null)
+  proxy.noteEvent(11, 10)
+  proxy.noteEvent(10, 3)
+  assert.deepEqual(proxy.drain(), [11, 10, 10, 3])
+  assert.equal(proxy.drain(), null)
+  // Bounded ring drops oldest pair when over maxEvents=4
+  for (let i = 1; i <= 6; i++) proxy.noteEvent(i, i * 10)
+  assert.deepEqual(proxy.drain(), [3, 30, 4, 40, 5, 50, 6, 60])
+  proxy.noteEvent(9, 1)
+  proxy.clear()
+  assert.equal(proxy.drain(), null)
+
+  // Wiring checks: worker passes workerProfiler into airspace(), main.mjs forwards pacerEvents to profiler.noteEvent()
+  const workerSrc = fs.readFileSync(path.join(__dirname, 'render-worker-entry.mjs'), 'utf8')
+  assert.match(workerSrc, /shouldEnableWorkerFreeAirspace\(f\.state\)/)
+  assert.match(workerSrc, /canSynthesizeWorkerSubFrame\(/)
+  assert.match(workerSrc, /workerProfiler,/)
+  const mainSrc = fs.readFileSync(path.join(__dirname, 'main.mjs'), 'utf8')
+  assert.match(mainSrc, /profiler\.noteEvent\(wf\.pacerEvents\[i\],wf\.pacerEvents\[i\+1\]\)/)
+  assert.match(mainSrc, /shouldApplyTier1Downgrade\(\{freezes120,p95Ms\}\)/)
+  assert.match(mainSrc, /if\(contextLost\|\|session\|\|game\?\.offscreenWorker\|\|!game\|\|!instruments\)return/)
+  assert.match(mainSrc, /setWeather\(mode\)/)
+  assert.match(mainSrc, /getQuality\(\)/)
 })
