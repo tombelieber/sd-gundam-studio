@@ -328,3 +328,36 @@ test('roads-surface, roads-furniture, and tram-overpass patch materials with sce
   city.dispose()
   breach.dispose()
 })
+
+test('roadTraffic deduplicates WebGPU _wgInstStorage/_wgInstColorStorage active-slice uploads', () => {
+  const { move, batches } = setupTraffic()
+  const bus = PARKED_BUSES[0]
+  const cam = makeCameraAt(bus.x, bus.y, bus.z)
+  const mkStorage = () => ({
+    needsUpdate: false,
+    updateRanges: [],
+    clearUpdateRanges() { this.updateRanges.length = 0 },
+    addUpdateRange(start, count) { this.updateRanges.push({ start, count }) },
+  })
+  const prevVers = new Map()
+  for (const batch of batches) {
+    batch.userData._wgInstStorage = mkStorage()
+    batch.userData._wgInstColorStorage = mkStorage()
+    prevVers.set(batch, { mat: batch.instanceMatrix.version, col: batch.instanceColor.version })
+  }
+  move(10, cam, 2, false, [])
+  let activeBatches = 0
+  for (const batch of batches) {
+    const prev = prevVers.get(batch)
+    if (batch.count > 0) {
+      activeBatches++
+      assert.equal(batch.userData._wgInstStorage.needsUpdate, true)
+      assert.deepEqual(batch.userData._wgInstStorage.updateRanges, [{ start: 0, count: batch.count * 16 }])
+      assert.equal(batch.userData._wgInstColorStorage.needsUpdate, true)
+      assert.deepEqual(batch.userData._wgInstColorStorage.updateRanges, [{ start: 0, count: batch.count * 3 }])
+      assert.equal(batch.instanceMatrix.version, prev.mat, 'roadTraffic must skip duplicate instanceMatrix upload on WebGPU')
+      assert.equal(batch.instanceColor.version, prev.col, 'roadTraffic must skip duplicate instanceColor upload on WebGPU')
+    }
+  }
+  assert.ok(activeBatches > 0, 'expected at least one visible vehicle batch')
+})

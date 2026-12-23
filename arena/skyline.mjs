@@ -11,7 +11,7 @@ import { setRoofRange } from './skyline-service.mjs'
 import { closeStructures } from './skyline-structure.mjs'
 import { tslLocalFn } from './tsl-local-fn.mjs'
 
-export function skyline(scene) {
+export function skyline(scene, options = null) {
   const group = new Group()
   group.name = 'Victoria Harbour buildings'
   const uniforms = {
@@ -26,6 +26,7 @@ export function skyline(scene) {
     neon: { value: null }, neonArea: { value: new Vector4(0,0,0,0) },
     drift: { value: 0 }, programmeTime: { value: 0 },
     detailLevel: { value: 2 },
+    mobileCompact: { value: 0 },
     sun: { value: new Vector3(100,53,-130).normalize() },
     climate: { value: new Vector4(0,0,0,0) },
     sky: { value: null }, useSky: { value: false }
@@ -40,7 +41,28 @@ export function skyline(scene) {
       d.needsUpdate = true
       return d
     }
-    const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
+    const uMirror = (box, fb, transform = null) => {
+      const init = box?.value !== undefined && box?.value !== null ? box.value : fb
+      const n = TSL.uniform(transform ? transform(init) : init)
+      if (box && typeof box === 'object' && 'value' in box) {
+        const prevDesc = Object.getOwnPropertyDescriptor(box, 'value')
+        if (!prevDesc || prevDesc.configurable) {
+          let cur = box.value
+          Object.defineProperty(box, 'value', {
+            configurable: true,
+            enumerable: true,
+            get() { return prevDesc?.get ? prevDesc.get.call(box) : cur },
+            set(v) {
+              cur = v
+              if (prevDesc?.set) prevDesc.set.call(box, v)
+              const next = v !== undefined && v !== null ? v : fb
+              n.value = transform ? transform(next) : next
+            },
+          })
+        }
+      }
+      return n
+    }
     const texSync = (box) => {
       const fb = makeDummy()
       const n = TSL.texture(box?.value ?? fb)
@@ -53,20 +75,20 @@ export function skyline(scene) {
       }
       return n
     }
-    const uSun = uSync(uniforms.sun, new Vector3(100, 53, -130).normalize())
-    const uClimate = uSync(uniforms.climate, new Vector4())
-    const uTime = uSync(uniforms.programmeTime, 0)
-    const uDrift = uSync(uniforms.drift, 0)
-    const uDetail = uSync(uniforms.detailLevel, 2)
-    const uUseSky = TSL.uniform(uniforms.useSky.value ? 1 : 0)
-    uUseSky.onUpdate(() => { uUseSky.value = uniforms.useSky.value ? 1 : 0; return uUseSky.value }, TSL.NodeUpdateType.OBJECT)
+    const uSun = uMirror(uniforms.sun, new Vector3(100, 53, -130).normalize())
+    const uClimate = uMirror(uniforms.climate, new Vector4())
+    const uTime = uMirror(uniforms.programmeTime, 0)
+    const uDrift = uMirror(uniforms.drift, 0)
+    const uDetail = uMirror(uniforms.detailLevel, 2)
+    const uMobileCompact = uMirror(uniforms.mobileCompact, 0)
+    const uUseSky = uMirror(uniforms.useSky, false, v => (v ? 1 : 0))
     const uSky = texSync(uniforms.sky)
     const uNeon = texSync(uniforms.neon)
-    const uNeonArea = uSync(uniforms.neonArea, new Vector4())
+    const uNeonArea = uMirror(uniforms.neonArea, new Vector4())
     const uAerial = texSync(uniforms.aerial)
-    const uAerialArea = uSync(uniforms.aerialArea, new Vector4())
+    const uAerialArea = uMirror(uniforms.aerialArea, new Vector4())
     const uOutskirts = texSync(uniforms.outskirts)
-    const uOutskirtsArea = uSync(uniforms.outskirtsArea, new Vector4())
+    const uOutskirtsArea = uMirror(uniforms.outskirtsArea, new Vector4())
     const uDistrict = texSync(uniforms.district)
     const uTenants = texSync(uniforms.tenants)
     const uRooms = texSync(uniforms.rooms)
@@ -171,7 +193,9 @@ export function skyline(scene) {
     })
     const skyVisibility = tslLocalFn(TSL, ([range, ptV, faceV]) => {
       const out = TSL.float(1.0).toVar()
-      TSL.If(uDetail.greaterThanEqual(0.5).and(range.lessThanEqual(120)).and(TSL.abs(faceV.y).lessThanEqual(0.5)), () => {
+      const reach = TSL.select(uMobileCompact.greaterThan(0.5), 56.0, 120.0)
+      const fadeStart = TSL.select(uMobileCompact.greaterThan(0.5), 34.0, 75.0)
+      TSL.If(uDetail.greaterThanEqual(0.5).and(range.lessThanEqual(reach)).and(TSL.abs(faceV.y).lessThanEqual(0.5)), () => {
         const a = faceV.xz.mul(5.0)
         const b = TSL.vec2(a.y.negate(), a.x).mul(0.78)
         const left = roofHeight(ptV.xz.add(a).add(b)).sub(ptV.y)
@@ -182,7 +206,7 @@ export function skyline(scene) {
           TSL.smoothstep(-2, 14, right),
           TSL.smoothstep(-2, 26, front)
         ), TSL.vec3(0.15, 0.15, 0.21))
-        out.assign(TSL.float(1).sub(cov.mul(TSL.float(1).sub(TSL.smoothstep(75, 120, range)))))
+        out.assign(TSL.float(1).sub(cov.mul(TSL.float(1).sub(TSL.smoothstep(fadeStart, reach, range)))))
       })
       return out
     }, {
@@ -295,7 +319,8 @@ export function skyline(scene) {
       ]
     })
     const nearbyReflection = tslLocalFn(TSL, ([ray, distant, range, ptV, faceV, finY]) => {
-      const reach = TSL.select(uDetail.greaterThan(1.5), 116.0, 43.0)
+      const reach = TSL.select(uDetail.greaterThan(1.5), 116.0, TSL.select(uMobileCompact.greaterThan(0.5), 18.0, 43.0))
+      const maxRayStep = TSL.select(uMobileCompact.greaterThan(0.5), 10.5, 999.0)
       const out = TSL.vec3(distant).toVar()
       TSL.If(range.lessThan(reach).and(uDetail.greaterThanEqual(0.5)), () => {
         const strength = TSL.float(1).sub(TSL.smoothstep(reach.mul(0.56), reach, range))
@@ -310,7 +335,7 @@ export function skyline(scene) {
           TSL.If(hit.x.greaterThan(loc.y).and(hit.x.greaterThan(-0.5)).and(TSL.abs(hit.y.sub(finY)).greaterThan(0.004)), () => {
             found.assign(1.0); TSL.Break()
           })
-          TSL.If(loc.y.lessThan(-0.1).or(loc.y.greaterThan(106)), () => { TSL.Break() })
+          TSL.If(loc.y.lessThan(-0.1).or(loc.y.greaterThan(106)).or(stepLen.greaterThan(maxRayStep)), () => { TSL.Break() })
           stepLen.mulAssign(1.55)
         })
         const night = uClimate.y
@@ -570,7 +595,7 @@ export function skyline(scene) {
       const stock = TSL.float(0.068).add(unit.mul(0.131)).mul(TSL.float(1).sub(uClimate.y.mul(0.92)))
       const bg = TSL.float(0.006).add(uClimate.x.mul(0.019)).add(uClimate.y.mul(0.11))
       const color = lamp.mul(TSL.mix(bg, activity, detail)).mul(TSL.float(0.39).add(variation.mul(0.61))).add(TSL.vec3(0.31, 0.34, 0.36).mul(stock)).toVar()
-      const extent = TSL.select(uDetail.greaterThan(1.5), 60.0, 27.0)
+      const extent = TSL.select(uDetail.greaterThan(1.5), 60.0, TSL.select(uMobileCompact.greaterThan(0.5), 14.0, 27.0))
       const lod = TSL.clamp(TSL.log2(TSL.max(0.012, fwUv.y).mul(127)), 0, 4.9)
       TSL.If(uDetail.greaterThan(0.5).and(range.lessThan(extent)).and(detail.greaterThan(0.06)), () => {
         const kind = TSL.select(shop, 2.0, TSL.select(lobby, 3.0, TSL.select(apartment, 1.0, 0.0)))
@@ -1060,12 +1085,14 @@ export function skyline(scene) {
         })
         stoneBase.assign(TSL.mix(stoneBase, panelCol, core.mul(0.82)))
         // Masonry patina weathering
-        TSL.If(range.lessThan(114).and(uDetail.greaterThanEqual(0.5)), () => {
+        const patinaReach = TSL.select(uMobileCompact.greaterThan(0.5), 52.0, 114.0)
+        const patinaStart = TSL.select(uMobileCompact.greaterThan(0.5), 28.0, 65.0)
+        TSL.If(range.lessThan(patinaReach).and(uDetail.greaterThanEqual(0.5)), () => {
           const shift = TSL.vec2(seed.mul(9), seed.mul(3))
           const fine = uPatina.sample(wallV.xy.mul(0.35).add(shift)).level(0)
           const grain = uPatina.sample(wallV.xy.mul(TSL.vec2(0.073, 0.017)).add(shift)).level(0)
           const cld = uPatina.sample(wallV.xy.mul(TSL.vec2(0.009, 0.0027)).add(shift)).level(0)
-          const sc = TSL.float(1).sub(TSL.smoothstep(65, 114, range))
+          const sc = TSL.float(1).sub(TSL.smoothstep(patinaStart, patinaReach, range))
           const age = TSL.float(0.36).add(TSL.fract(seed.mul(14)).mul(0.87))
           const streaks = TSL.smoothstep(0.42, 0.74, grain.g.mul(0.64).add(cld.g.mul(0.36)))
           const stain = TSL.float(0.32).add(TSL.smoothstep(0.02, 0.22, edge.x).mul(0.68)).mul(streaks)
@@ -1131,7 +1158,8 @@ export function skyline(scene) {
         const shift = TSL.select(lobby, 0.0, dusk.mul(TSL.smoothstep(28, 70, range)))
         const stormShift = TSL.select(lobby, 0.0, stormLit.mul(TSL.smoothstep(24, 65, range)))
         const daylight = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, uClimate.y))
-        const distantRoom = TSL.select(lobby, 0.0, daylight.mul(TSL.select(uDetail.lessThan(0.5), 1.0, TSL.smoothstep(32, 71, range))))
+        const farRoom = TSL.select(uMobileCompact.greaterThan(0.5), TSL.smoothstep(18, 42, range), TSL.smoothstep(32, 71, range))
+        const distantRoom = TSL.select(lobby, 0.0, daylight.mul(TSL.select(uDetail.lessThan(0.5), 1.0, farRoom)))
         const room = TSL.select(shift.greaterThanEqual(1), TSL.vec3(0), TSL.vec3(TSL.float(0.051).add(uClimate.x.mul(0.024))).mul(TSL.float(0.82).add(variation.mul(0.36)))).toVar()
         TSL.If(shift.lessThan(1).and(distantRoom.lessThan(1)), () => {
           room.assign(TSL.mix(roomLight(surf, pitch, gaze, seed, variation, TSL.select(apt, TSL.float(1), TSL.float(0)), TSL.select(lobby, TSL.float(1), TSL.float(0)), TSL.select(shop, TSL.float(1), TSL.float(0)), detail, range, foot), room, distantRoom))
@@ -1308,12 +1336,15 @@ export function skyline(scene) {
     scene.userData.breachField?.patch(material,'vPoint','vFinish.x>5.5')
   }
   const shadows = streetShadows(group)
+  const shells = []
   const plant = []
   const structures = closeStructures(group,material)
   const ready = new Set()
+  const coarseHint = Boolean(options?.coarseMobile ?? (typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)')?.matches))
   for (const {shell, detail, district} of districts()) {
     const buildings = new Mesh(shell, material)
     buildings.userData.surveyDistrict = district
+    shells.push(buildings)
     group.add(buildings)
     if (detail) {
       const systems = new Mesh(detail, material)
@@ -1331,6 +1362,66 @@ export function skyline(scene) {
   const tiles=group.children.filter(mesh=>mesh.material===material && mesh.frustumCulled && !mesh.castShadow)
   for (const mesh of tiles) if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
   const frustum=new Frustum(), view=new Matrix4(), hidden=[]
+  const isCompactMobile = () => {
+    if (uniforms.detailLevel.value > 1) return false
+    if (coarseHint) return true
+    for (let i = 0; i < shells.length; i++) {
+      if ('mobileFullDrawCount' in shells[i].userData) return true
+    }
+    for (let i = 0; i < plant.length; i++) {
+      if ('mobileOrigVis' in plant[i].userData) return true
+    }
+    return false
+  }
+  let farLodActive = false
+  function applyFarShellLod(camera, compact) {
+    if (!compact) {
+      if (!farLodActive) return
+      farLodActive = false
+      for (let i = 0; i < shells.length; i++) {
+        const m = shells[i]
+        if ('skylineFarPrevCount' in m.userData) {
+          if (m.geometry.drawRange.count === m.userData.skylineFarAppliedCount) {
+            m.geometry.setDrawRange(0, m.userData.skylineFarPrevCount)
+          }
+          delete m.userData.skylineFarPrevCount
+          delete m.userData.skylineFarAppliedCount
+        }
+      }
+      return
+    }
+    farLodActive = true
+    const pos = camera?.position
+    if (!pos) return
+    for (let i = 0; i < shells.length; i++) {
+      const m = shells[i]
+      if (ready.has(m.userData.surveyDistrict)) {
+        if (m.visible) m.visible = false
+        continue
+      }
+      const geo = m.geometry
+      const idxCount = geo?.index?.count || 0
+      if (idxCount < 300 || !geo.boundingBox) continue
+      if (!('mobileFullDrawCount' in m.userData)) {
+        m.userData.mobileFullDrawCount = idxCount
+      }
+      const full = m.userData.mobileFullDrawCount
+      if (!('skylineFarPrevCount' in m.userData) || geo.drawRange.count !== m.userData.skylineFarAppliedCount) {
+        m.userData.skylineFarPrevCount = geo.drawRange.count
+      }
+      const baseCap = m.userData.skylineFarPrevCount === Infinity ? full : Math.min(full, m.userData.skylineFarPrevCount)
+      const dist = geo.boundingBox.distanceToPoint(pos)
+      // Keep 100% of MOBILE_SKYLINE_SHELL_RATIO (0.68) across HK / West Kowloon / Central (<=540u);
+      // trim only sub-pixel back-alley tenements on distant outer tiles (>540u, tallest towers stay first).
+      const target = dist > 760
+        ? Math.min(baseCap, Math.max(3, Math.floor((full * 0.28) / 3) * 3))
+        : dist > 540
+          ? Math.min(baseCap, Math.max(3, Math.floor((full * 0.42) / 3) * 3))
+          : baseCap
+      if (geo.drawRange.count !== target) geo.setDrawRange(0, target)
+      m.userData.skylineFarAppliedCount = geo.drawRange.count
+    }
+  }
   scene.add(group)
   return {
     // Survey districts use the same environment probes and interior sheets.
@@ -1348,15 +1439,21 @@ export function skyline(scene) {
       }
     },
     restore() {
-      for (const mesh of hidden) mesh.visible=true
+      for (const mesh of hidden) {
+        if (!ready.has(mesh.userData.surveyDistrict)) mesh.visible=true
+      }
       hidden.length=0
     },
     onReady(id, visible = true) {
       // Restore skyline proxies when leaving a flight-only district
       if (!visible) {
         if (!ready.delete(id)) return
+        const compact = isCompactMobile()
         for (const mesh of group.children) {
-          if (mesh.userData.surveyDistrict === id) mesh.visible = true
+          if (mesh.userData.surveyDistrict === id) {
+            if (compact && mesh.userData.noReflection) continue
+            mesh.visible = true
+          }
         }
         structures.restore(id)
         return
@@ -1368,7 +1465,13 @@ export function skyline(scene) {
       }
       structures.onReady(id)
     },
-    setQuality(q) { uniforms.detailLevel.value = q },
+    setQuality(q) {
+      uniforms.detailLevel.value = q
+      // Reset cached far-LOD baseline whenever quality changes so applyMobileSceneLod's
+      // new drawRange (0.68 vs full) becomes the authoritative base cap.
+      applyFarShellLod(null, false)
+      uniforms.mobileCompact.value = isCompactMobile() ? 1 : 0
+    },
     update(t, dt, camera, weather, state) {
       if (weather) {
         if (weather.sun) uniforms.sun.value.copy(weather.sun)
@@ -1385,11 +1488,27 @@ export function skyline(scene) {
       const usable = env?.isTexture && !env.isCubeTexture && !env.isRenderTargetTexture
       uniforms.sky.value = usable ? env : null
       uniforms.useSky.value = !!usable
-      structures.update(camera,uniforms.detailLevel.value)
-      for (const mesh of plant) {
-        if (ready.has(mesh.userData.surveyDistrict)) continue
-        setRoofRange(mesh,camera,uniforms.detailLevel.value)
+      const compact = isCompactMobile()
+      uniforms.mobileCompact.value = compact ? 1 : 0
+      if (compact) {
+        for (let i = 0; i < group.children.length; i++) {
+          const child = group.children[i]
+          if (child.name === 'Close architecture' && child.visible) {
+            child.visible = false
+            child.geometry?.setDrawRange?.(0, 0)
+          }
+        }
+        for (const mesh of plant) {
+          if (mesh.visible) mesh.visible = false
+        }
+      } else {
+        structures.update(camera,uniforms.detailLevel.value)
+        for (const mesh of plant) {
+          if (ready.has(mesh.userData.surveyDistrict)) continue
+          setRoofRange(mesh,camera,uniforms.detailLevel.value)
+        }
       }
+      applyFarShellLod(camera, compact)
     },
     dispose() {
       structures.dispose()

@@ -49,12 +49,42 @@ function makeWaterNodeMaterial(rt, uniforms) {
 
   const bindU = (holder, fallback = 0) => {
     const node = TSL.uniform(holder.value ?? fallback)
-    node.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fallback))
+    if (holder && typeof holder === 'object' && 'value' in holder) {
+      const prevDesc = Object.getOwnPropertyDescriptor(holder, 'value')
+      if (!prevDesc || prevDesc.configurable) {
+        let cur = holder.value
+        Object.defineProperty(holder, 'value', {
+          configurable: true,
+          enumerable: true,
+          get() { return prevDesc?.get ? prevDesc.get.call(holder) : cur },
+          set(v) {
+            cur = v
+            if (prevDesc?.set) prevDesc.set.call(holder, v)
+            node.value = v !== undefined && v !== null ? v : fallback
+          },
+        })
+      }
+    }
     return node
   }
   const bindBool = holder => {
     const node = TSL.uniform(holder.value ? 1.0 : 0.0)
-    node.onRenderUpdate(() => (holder.value ? 1.0 : 0.0))
+    if (holder && typeof holder === 'object' && 'value' in holder) {
+      const prevDesc = Object.getOwnPropertyDescriptor(holder, 'value')
+      if (!prevDesc || prevDesc.configurable) {
+        let cur = holder.value
+        Object.defineProperty(holder, 'value', {
+          configurable: true,
+          enumerable: true,
+          get() { return prevDesc?.get ? prevDesc.get.call(holder) : cur },
+          set(v) {
+            cur = v
+            if (prevDesc?.set) prevDesc.set.call(holder, v)
+            node.value = v ? 1.0 : 0.0
+          },
+        })
+      }
+    }
     return node
   }
   const fb = new DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1)

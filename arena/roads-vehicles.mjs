@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 import { queuePhase } from './roads-stops.mjs'
 import { streetGlow } from './roads-glow.mjs'
 import { closeVehicle } from './roads-coat.mjs'
@@ -25,10 +26,8 @@ const WRECK_ROLL = 0.25
 const WRECK_PITCH = 0.12
 
 function syncAttr(attr,count) {
-  if (!attr) return
-  attr.clearUpdateRanges()
-  attr.addUpdateRange(0,count*attr.itemSize)
-  attr.needsUpdate=true
+  if (!attr || count <= 0) return
+  uploadRange(attr,count*attr.itemSize)
 }
 
 function hydrateColors(routeList) {
@@ -221,10 +220,10 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       batch.visible=batch.count>0
       if (!batch.visible) continue
       syncAttr(batch.geometry.attributes.drive,batch.count)
-      if (batch.userData?._wgInstStorage) syncAttr(batch.userData._wgInstStorage,batch.count)
-      if (batch.userData?._wgInstColorStorage) syncAttr(batch.userData._wgInstColorStorage,batch.count*3)
-      syncAttr(batch.instanceMatrix,batch.count)
-      syncAttr(batch.instanceColor,batch.count)
+      if (batch.userData?._wgInstStorage) uploadRange(batch.userData._wgInstStorage,batch.count*16)
+      else uploadRange(batch.instanceMatrix,batch.count*16)
+      if (batch.userData?._wgInstColorStorage) uploadRange(batch.userData._wgInstColorStorage,batch.count*3)
+      else uploadRange(batch.instanceColor,batch.count*3)
     }
   }
   update.prepare = ensureCovered

@@ -115,10 +115,10 @@ export function contact(scene){
     patches.visible=i>0
     patches.count=i
     if(i){
-      uploadRange(patches.instanceMatrix,i*16)
       if(patches.userData?._wgInstStorage)uploadRange(patches.userData._wgInstStorage,i*16)
-      uploadRange(patches.instanceColor,i*3)
+      else uploadRange(patches.instanceMatrix,i*16)
       if(patches.userData?._wgInstColorStorage)uploadRange(patches.userData._wgInstColorStorage,i*3)
+      else uploadRange(patches.instanceColor,i*3)
     }
   }
   return {update}

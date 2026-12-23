@@ -4,6 +4,7 @@ import {fragments} from './flecks.js'
 import {blend} from './stage/effects'
 import {isActiveWebGPU,requireTslRuntime} from './arena/renderer-backend.mjs'
 import {bindUniformProxy,createNodeMaterial} from './arena/tsl-helpers.mjs'
+import {uploadRange} from './arena/zero-copy.mjs'
 
 // Each hinge carries a planar light field with the same span as its native translucent
 // counterpart. The interior is mirrored on adjacent hinges, forming four V pairs.
@@ -916,18 +917,21 @@ export function radiatorBatch(wings,camera,{lowLod=false,includeParticles=true}=
    sheetMesh.visible=vis
    keelMesh.visible=vis&&!lowLod
    if(vis){
-     sheetMesh.instanceMatrix.needsUpdate=true
-     if(!lowLod)keelMesh.instanceMatrix.needsUpdate=true
-     if(sheetMesh.userData?._wgInstStorage)sheetMesh.userData._wgInstStorage.needsUpdate=true
-     if(!lowLod&&keelMesh.userData?._wgInstStorage)keelMesh.userData._wgInstStorage.needsUpdate=true
-     if(attrsDirty){
-       sheetGeo.attributes.aSpan.needsUpdate=true
-       sheetGeo.attributes.aFlank.needsUpdate=true
-       sheetGeo.attributes.aSeed.needsUpdate=true
-       keelGeo.attributes.aSpan.needsUpdate=true
-       keelGeo.attributes.aFlank.needsUpdate=true
+     const matElems=active*16
+     if(sheetMesh.userData?._wgInstStorage)uploadRange(sheetMesh.userData._wgInstStorage,matElems)
+     else uploadRange(sheetMesh.instanceMatrix,matElems)
+     if(!lowLod){
+       if(keelMesh.userData?._wgInstStorage)uploadRange(keelMesh.userData._wgInstStorage,matElems)
+       else uploadRange(keelMesh.instanceMatrix,matElems)
      }
-     levelAttr.needsUpdate=true
+     if(attrsDirty){
+       uploadRange(sheetGeo.attributes.aSpan,active)
+       uploadRange(sheetGeo.attributes.aFlank,active)
+       uploadRange(sheetGeo.attributes.aSeed,active)
+       uploadRange(keelGeo.attributes.aSpan,active)
+       uploadRange(keelGeo.attributes.aFlank,active)
+     }
+     uploadRange(levelAttr,active)
    }else{
      slotWings.fill(-1)
    }

@@ -113,3 +113,57 @@ test('wing trails taper out as the high-speed pilot overtakes the chase camera',
   assert.ok(history.every(p=>p.distance>=2.7||p.end===0))
   engine.dispose()
 })
+
+test('steep -80 deg ocean dives fade near-cone and view-ray-aligned self wingtip trails to zero',()=>{
+  const scene=new Scene(),camera=new PerspectiveCamera(54,844/390,0.14,3500)
+  const p={x:0,y:120,z:0,vx:0,vy:-49.2,vz:-8.7,yaw:0,pitch:-1.4,team:0,id:0,hp:420,dashing:true,mobilityMode:1}
+  const state={players:[p],damageChunks:[]}
+  const wingL=new Vector3(),wingR=new Vector3()
+  const diveCondensation=[]
+  const engine=flight(scene,{sprite(){},ring(){},line(a,b,wa,wb,color,start,end){
+    // Wingtip condensation & WOL tip wisps originate near |x| ~= 1.7 (jet exhaust sits near x ~= 0).
+    if(Math.abs(a.x)>1.0||Math.abs(b.x)>1.0){
+      diveCondensation.push({a:a.clone(),b:b.clone(),start,end})
+    }
+  }},(_,name)=>name==='wingL'?wingL:name==='wingR'?wingR:null)
+
+  for(let i=0;i<=18;i++){
+    const t=i/60
+    p.y=120-49.2*t
+    p.z=-8.7*t
+    wingL.set(-1.7,p.y,p.z)
+    wingR.set(1.7,p.y,p.z)
+    // Chase boom directly above/slightly behind the diving pilot looking straight down (-80 deg).
+    camera.position.set(0,p.y+8.8,p.z+1.55)
+    camera.lookAt(p.x,p.y,p.z)
+    camera.updateMatrixWorld(true)
+    engine.update(state,p,t,camera,false,false)
+  }
+  assert.ok(diveCondensation.length>0,'expected condensation samples to be evaluated during dive')
+  assert.ok(
+    diveCondensation.every(s=>Math.max(s.start,s.end)<0.004),
+    `steep -80 deg dive leaked bright vertical trail segment: max=${Math.max(...diveCondensation.map(s=>Math.max(s.start,s.end)))}`
+  )
+
+  // Contrast: normal level flight keeps visible wingtip condensation trails behind the Gundam.
+  engine.clear()
+  const levelCondensation=[]
+  const levelEngine=flight(scene,{sprite(){},ring(){},line(a,b,wa,wb,color,start,end){
+    if(Math.abs(a.x)>1.0||Math.abs(b.x)>1.0)levelCondensation.push({start,end})
+  }},(_,name)=>name==='wingL'?wingL:name==='wingR'?wingR:null)
+  const lp={x:0,y:40,z:0,vx:0,vy:0,vz:-40,yaw:0,pitch:0,team:0,id:0,hp:420,dashing:true,mobilityMode:0}
+  const lState={players:[lp],damageChunks:[]}
+  for(let i=0;i<=12;i++){
+    const t=i/60
+    lp.z=-40*t
+    wingL.set(-1.7,40,lp.z)
+    wingR.set(1.7,40,lp.z)
+    camera.position.set(0,42.5,lp.z+10)
+    camera.lookAt(0,40,lp.z-10)
+    camera.updateMatrixWorld(true)
+    levelEngine.update(lState,lp,t,camera,false,false)
+  }
+  assert.ok(levelCondensation.some(s=>s.end>0.15),'level flight must preserve visible wingtip trails')
+  levelEngine.dispose()
+  engine.dispose()
+})

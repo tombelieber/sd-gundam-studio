@@ -182,13 +182,26 @@ test('photons.js radiatorBatch and radiators share full Studio WOL shader, set b
     assert.equal(sheetMesh.material.blendColor.r, 0.65)
     sheetMesh.material.blendAlpha = 0.5
 
-    // Mock _wgInstStorage attributes and verify sample() marks both needsUpdate = true.
-    sheetMesh.userData._wgInstStorage = { needsUpdate: false }
-    keelMesh.userData._wgInstStorage = { needsUpdate: false }
+    // Mock _wgInstStorage attributes and verify sample() uploads active range ONLY to
+    // _wgInstStorage (skipping duplicate instanceMatrix upload on WebGPU).
+    const makeStorageMock = () => ({
+      needsUpdate: false,
+      updateRanges: [],
+      clearUpdateRanges() { this.updateRanges.length = 0 },
+      addUpdateRange(start, count) { this.updateRanges.push({ start, count }) },
+    })
+    sheetMesh.userData._wgInstStorage = makeStorageMock()
+    keelMesh.userData._wgInstStorage = makeStorageMock()
+    const sheetMatVerBefore = sheetMesh.instanceMatrix.version
+    const keelMatVerBefore = keelMesh.instanceMatrix.version
     const avg = batch.sample(1.25, nodes, 0.4, true, false)
     assert.ok(avg > 0.99)
     assert.equal(sheetMesh.userData._wgInstStorage.needsUpdate, true)
     assert.equal(keelMesh.userData._wgInstStorage.needsUpdate, true)
+    assert.deepEqual(sheetMesh.userData._wgInstStorage.updateRanges, [{ start: 0, count: 8 * 16 }])
+    assert.deepEqual(keelMesh.userData._wgInstStorage.updateRanges, [{ start: 0, count: 8 * 16 }])
+    assert.equal(sheetMesh.instanceMatrix.version, sheetMatVerBefore, 'WebGPU must skip duplicate sheetMesh.instanceMatrix upload')
+    assert.equal(keelMesh.instanceMatrix.version, keelMatVerBefore, 'WebGPU must skip duplicate keelMesh.instanceMatrix upload')
     assert.equal(sheetMesh.count, 8)
     assert.equal(keelMesh.count, 8)
 

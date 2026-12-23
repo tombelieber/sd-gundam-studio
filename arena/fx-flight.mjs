@@ -137,10 +137,10 @@ function barriers(scene) {
     mesh.visible=count>0
     mesh.count=count
     if(!count)return
-    uploadRange(mesh.instanceMatrix,count*16)
     if(mesh.userData?._wgInstStorage)uploadRange(mesh.userData._wgInstStorage,count*16)
-    uploadRange(mesh.instanceColor,count*3)
+    else uploadRange(mesh.instanceMatrix,count*16)
     if(mesh.userData?._wgInstColorStorage)uploadRange(mesh.userData._wgInstColorStorage,count*3)
+    else uploadRange(mesh.instanceColor,count*3)
   }
   function dispose(){
     mesh.removeFromParent()
@@ -163,8 +163,24 @@ export function flight(scene,{line,sprite},getAnchor) {
   const wolTimers=new Float32Array(MAX_SEATS)
   let lastWispTime=-Infinity
   const jetCandidates=[]
-  const a=V(),b=V(),engine=V(),wing=V(),axis=V()
-  function condensation(wake,t,power,color,eye) {
+  const a=V(),b=V(),engine=V(),wing=V(),axis=V(),camFwd=V(),seg=V(),toMid=V()
+  function trailPointFade(pt,eye,dive){
+    const dx=pt.x-eye.x,dy=pt.y-eye.y,dz=pt.z-eye.z
+    const d2=dx*dx+dy*dy+dz*dz
+    const d=Math.sqrt(d2)
+    let w=T.MathUtils.smoothstep(d,2.8,7.8)
+    if(dive>0&&w>0){
+      const along=dx*camFwd.x+dy*camFwd.y+dz*camFwd.z
+      const front=T.MathUtils.smoothstep(along,.4,2.6)
+      const nearDive=T.MathUtils.smoothstep(d,4.8,12.2)
+      const perp=Math.sqrt(Math.max(0,d2-along*along))
+      const coneR=Math.max(2.1,Math.max(0,along)*.28)
+      const coneClear=T.MathUtils.smoothstep(perp,coneR*.55,coneR*1.35)
+      w*=1-dive*(1-front*nearDive*coneClear)
+    }
+    return w
+  }
+  function condensation(wake,t,power,color,eye,diveFactor=0) {
     const dt=t-wake.last
     const path=wake.path
     if(wake.last<0||dt<0||dt>.14||wing.distanceToSquared(wake.previous)>100){
@@ -182,27 +198,42 @@ export function flight(scene,{line,sprite},getAnchor) {
     }
     wake.last=t
     wake.previous.copy(wing)
-    sprite(wing,.21,.21,color,power*.71)
     const f=1-(wake.next-t)/period
-    // A wake moving faster than the chase boom can reach the lens.
-    // Taper each endpoint instead of stretching a luminous stripe over it.
+    // A wake moving faster than the chase boom can reach the lens, and during
+    // steep -70..-85 deg dives rises straight along the view ray. Fade endpoints
+    // in the camera near-cone and segments aligned with the view ray so self
+    // wingtip trails never project a vertical cyan line across the screen.
     a.copy(wing)
-    let start=T.MathUtils.smoothstep(a.distanceTo(eye),2.8,7.8)
+    let start=trailPointFade(a,eye,diveFactor)
+    const tipGain=diveFactor>0?start:1
+    if(tipGain>.01)sprite(wing,.21,.21,color,power*.71*tipGain)
     for(let j=0;j<samples;j++){
       const fade=clamp(1-(j+f)/samples)**1.6
       b.copy(path[(wake.head-j+samples)%samples])
       b.y-=.021*(j+f)
-      const end=T.MathUtils.smoothstep(b.distanceTo(eye),2.8,7.8)
+      const end=trailPointFade(b,eye,diveFactor)
       if(a.distanceToSquared(b)>.0002){
+        let segFade=1
+        if(diveFactor>0){
+          seg.subVectors(b,a)
+          const segLen=seg.length()
+          toMid.addVectors(a,b).multiplyScalar(.5).sub(eye)
+          const midLen=toMid.length()
+          if(segLen>1e-4&&midLen>1e-4){
+            const align=Math.abs(seg.dot(toMid)/(segLen*midLen))
+            segFade=1-diveFactor*T.MathUtils.smoothstep(align,.72,.90)
+          }
+        }
+        const sW=start*segFade,eW=end*segFade
         const core=.56*power*fade,soft=.13*power*fade
-        line(a,b,.056*start,.056*end,color,core*start,core*end)
-        line(a,b,.24*start,.24*end,fog,soft*start,soft*end)
+        line(a,b,.056*sW,.056*eW,color,core*sW,core*eW)
+        line(a,b,.24*sW,.24*eW,fog,soft*sW,soft*eW)
       }
       start=end
       a.copy(b)
     }
   }
-  function jets(p,sign,t,power,speed,enemy,reduced,eye,close,height) {
+  function jets(p,sign,t,power,speed,enemy,reduced,eye,close,height,diveFactor=0) {
     const socket=getAnchor?.(p.id,sign===1?'jetR':'jetL',engine)
     if(!socket)local(engine,p,0,1.74+sign*.146,-1.21)
     else if(socket!==engine)engine.copy(socket)
@@ -280,7 +311,7 @@ export function flight(scene,{line,sprite},getAnchor) {
       const tip=getAnchor?.(p.id,sign===1?'wingR':'wingL',wing)
       if(!tip)local(wing,p,sign*1.68,2.15,-.72)
       else if(tip!==wing)wing.copy(tip)
-      condensation(wake,t,reduced?power*.45:power,color,eye)
+      condensation(wake,t,reduced?power*.45:power,color,eye,diveFactor)
     }else wake.last=-1
   }
   function update(state,me,t,camera,reduced=false,cockpit=false) {
@@ -289,6 +320,14 @@ export function flight(scene,{line,sprite},getAnchor) {
     nozzles.reset(reduced?0:t)
     shield.update(state.players,me,t)
     const cameraPosition=camera.position
+    if(camera?.quaternion&&!camera.parent){
+      camFwd.set(0,0,-1).applyQuaternion(camera.quaternion).normalize()
+    }else if(typeof camera?.getWorldDirection==='function'){
+      camera.getWorldDirection(camFwd)
+    }else{
+      camFwd.set(0,0,-1)
+    }
+    const camDown=clamp(-camFwd.y)
     const maxDist2=215**2
     jetCandidates.length=0
     for(const p of state.players){
@@ -305,11 +344,14 @@ export function flight(scene,{line,sprite},getAnchor) {
       const {p}=jetCandidates[i]
       const speed=Math.hypot(p.vx,p.vy,p.vz)
       const close=p.id===me.id&&!cockpit
+      const diveRate=speed>1?clamp(-p.vy/speed):0
+      const pitchDown=Number.isFinite(p.pitch)?clamp(-Math.sin(p.pitch)):0
+      const diveFactor=close?T.MathUtils.smoothstep(Math.max(camDown,diveRate,pitchDown),.55,.88):0
       const height=close||speed>1?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace):0
       const thrust=p.dashing||Math.abs(p.vy)>1.2||speed>22||(speed>1&&height>.22)
       const power=p.dashing?1:thrust?Math.max(clamp(speed/30),clamp(p.vy/19)):0
-      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
-      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height)
+      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height,diveFactor)
+      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height,diveFactor)
       if(p.invuln>0){
         const gain=clamp(p.invuln*2)*(p.id===me.id?.22:.38)
         const start=reduced?0:t*2.1
@@ -341,7 +383,18 @@ export function flight(scene,{line,sprite},getAnchor) {
             b.copy(a).x-=p.vx*0.055+Math.sin(p.yaw||0)*0.85
             b.y-=p.vy*0.055-0.18
             b.z-=p.vz*0.055-Math.cos(p.yaw||0)*0.85
-            line(a,b,0.08,0.01,tint,0.68*pulse,0.04)
+            let wispFade=1
+            if(diveFactor>0){
+              const aW=trailPointFade(a,cameraPosition,diveFactor)
+              const bW=trailPointFade(b,cameraPosition,diveFactor)
+              seg.subVectors(b,a)
+              const segLen=seg.length()
+              toMid.addVectors(a,b).multiplyScalar(.5).sub(cameraPosition)
+              const midLen=toMid.length()
+              const align=segLen>1e-4&&midLen>1e-4?Math.abs(seg.dot(toMid)/(segLen*midLen)):0
+              wispFade=Math.min(aW,bW)*(1-diveFactor*T.MathUtils.smoothstep(align,.72,.90))
+            }
+            if(wispFade>.01)line(a,b,0.08*wispFade,0.01*wispFade,tint,0.68*pulse*wispFade,0.04*wispFade)
           }
         }
       }

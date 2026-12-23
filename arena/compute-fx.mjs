@@ -23,6 +23,8 @@ function makeNoopComputeFx() {
     backend: 'webgl2',
     capacity: 0,
     activeLimit: 0,
+    isAlive: false,
+    liveUntilTime: 0,
     mesh: null,
     computeNode: null,
     buffers: null,
@@ -61,6 +63,8 @@ export function createComputeFx(scene, opts = {}) {
   let pendingSpawns = 0
   let dirtyStart = capacity
   let dirtyEnd = 0
+  let simTime = 0
+  let liveUntilTime = 0
   let disposed = false
 
   // Contiguous GPU storage buffers (zero CPU copy-back during simulation).
@@ -166,6 +170,7 @@ export function createComputeFx(scene, opts = {}) {
   mesh.name = 'WebGPU Compute FX'
   mesh.frustumCulled = false
   mesh.renderOrder = 44
+  mesh.visible = false
   mesh.userData.noReflection = true
   scene?.add?.(mesh)
 
@@ -210,11 +215,13 @@ export function createComputeFx(scene, opts = {}) {
     const baseSpeed = k === PARTICLE_KIND.DEBRIS ? 9.5 : k === PARTICLE_KIND.SPARK ? 14.0 : 5.5
 
     const start = cursor
+    let maxLife = 0
     for (let i = 0; i < n; i++) {
       const slot = cursor % activeLimit
       cursor = (cursor + 1) % activeLimit
       const o = slot * 4
       const life = (k === PARTICLE_KIND.DEBRIS ? 1.25 : k === PARTICLE_KIND.SPARK ? 0.55 : 0.78) * (0.65 + 0.7 * rand())
+      if (life > maxLife) maxLife = life
       const jx = (rand() - 0.5) * baseSpeed
       const jy = (rand() - 0.3) * baseSpeed
       const jz = (rand() - 0.5) * baseSpeed
@@ -227,6 +234,11 @@ export function createComputeFx(scene, opts = {}) {
     if (cursor < start) {
       markRange(0, activeLimit)
     }
+    if (maxLife > 0) {
+      const expireAt = simTime + maxLife + 0.05
+      if (expireAt > liveUntilTime) liveUntilTime = expireAt
+      mesh.visible = activeLimit > 0
+    }
     pendingSpawns += n
     return n
   }
@@ -234,12 +246,24 @@ export function createComputeFx(scene, opts = {}) {
   function update(renderer, dt = 1 / 60) {
     if (disposed) return
     const clampedDt = Math.max(0, Math.min(0.05, Number.isFinite(dt) ? dt : 1 / 60))
+    const hasPending = pendingSpawns > 0 || dirtyEnd > dirtyStart
+    // Zero-particle TBDR short-circuit: skip empty compute passes & degenerate
+    // instanced draw calls whenever every spawned burst has expired.
+    if (!hasPending && (activeLimit <= 0 || simTime >= liveUntilTime)) {
+      if (mesh.visible) mesh.visible = false
+      return
+    }
     uDt.value = clampedDt
-    uTime.value += clampedDt
+    simTime += clampedDt
+    uTime.value = simTime
     uploadDirtyBuffers()
     pendingSpawns = 0
+    mesh.visible = activeLimit > 0
     if (renderer && typeof renderer.compute === 'function') {
       renderer.compute(computeNode)
+    }
+    if (simTime >= liveUntilTime) {
+      mesh.visible = false
     }
   }
 
@@ -249,7 +273,7 @@ export function createComputeFx(scene, opts = {}) {
     activeLimit = level === 0 ? Math.floor(cap * 0.25) : level === 1 ? Math.floor(cap * 0.6) : cap
     uActiveLimit.value = activeLimit
     mesh.count = activeLimit
-    mesh.visible = activeLimit > 0
+    mesh.visible = activeLimit > 0 && (pendingSpawns > 0 || simTime < liveUntilTime)
   }
 
   function clear() {
@@ -258,6 +282,8 @@ export function createComputeFx(scene, opts = {}) {
     uploadDirtyBuffers()
     cursor = 0
     pendingSpawns = 0
+    liveUntilTime = simTime
+    mesh.visible = false
   }
 
   function dispose() {
@@ -276,6 +302,8 @@ export function createComputeFx(scene, opts = {}) {
     capacity,
     get activeLimit() { return activeLimit },
     get pendingSpawns() { return pendingSpawns },
+    get isAlive() { return activeLimit > 0 && (pendingSpawns > 0 || simTime < liveUntilTime) },
+    get liveUntilTime() { return liveUntilTime },
     mesh,
     computeNode,
     buffers: { posLife: posLifeBuf, velKind: velKindBuf, colSize: colSizeBuf, meta: metaBuf },

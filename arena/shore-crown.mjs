@@ -165,7 +165,22 @@ export function closeTrees(group,trees,sites,wind,random) {
   if (rt) {
     const { TSL } = rt
     const uWind = TSL.uniform(wind.value)
-    uWind.onUpdate(() => { uWind.value = wind.value; return uWind.value }, TSL.NodeUpdateType.OBJECT)
+    if (wind && typeof wind === 'object' && 'value' in wind) {
+      const prevDesc = Object.getOwnPropertyDescriptor(wind, 'value')
+      if (!prevDesc || prevDesc.configurable) {
+        let cur = wind.value
+        Object.defineProperty(wind, 'value', {
+          configurable: true,
+          enumerable: true,
+          get() { return prevDesc?.get ? prevDesc.get.call(wind) : cur },
+          set(v) {
+            cur = v
+            if (prevDesc?.set) prevDesc.set.call(wind, v)
+            uWind.value = v
+          },
+        })
+      }
+    }
     mat.positionNode = TSL.Fn((builder) => {
       const obj = builder.object
       const p = TSL.positionGeometry.toVar()
@@ -274,8 +289,8 @@ export function closeTrees(group,trees,sites,wind,random) {
           trees.getMatrixAt(matches[k].i,transform)
           near.setMatrixAt(k,transform)
         }
-        uploadRange(near.instanceMatrix,near.count*16)
         if(near.userData?._wgInstStorage)uploadRange(near.userData._wgInstStorage,near.count*16)
+        else uploadRange(near.instanceMatrix,near.count*16)
       }
       return
     }
@@ -321,8 +336,8 @@ export function closeTrees(group,trees,sites,wind,random) {
     }
     flags.needsUpdate=true
     if(near.count>0){
-      uploadRange(near.instanceMatrix,near.count*16)
       if(near.userData?._wgInstStorage)uploadRange(near.userData._wgInstStorage,near.count*16)
+      else uploadRange(near.instanceMatrix,near.count*16)
       if(near.instanceColor)uploadRange(near.instanceColor,near.count*3)
     }
   }

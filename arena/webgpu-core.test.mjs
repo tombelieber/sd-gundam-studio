@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +45,9 @@ import { glazing } from './cockpit-glass.mjs'
 import { gripShade } from './grip-shade.mjs'
 import { markPanels } from './panel-paint.mjs'
 import { contact } from './contact.mjs'
+import { tramCars } from './tram-cars.mjs'
+import { closeTrees } from './shore-crown.mjs'
+import { formation } from './formation.mjs'
 
 // Bundle extensionless Studio modules (`armament-optics.mjs`, `photons.js`) the same way Vite/esbuild does.
 function loadBundled(relPath) {
@@ -327,6 +331,7 @@ test('compute-fx creates genuine WebGPU compute shaders, rings bursts via partia
     const spawned = desktopFx.spawnBurst(1, 2, 3, 0, 4, 0, 24, PARTICLE_KIND.EMBER)
     assert.equal(spawned, 24)
     assert.equal(desktopFx.pendingSpawns, 24)
+    assert.equal(desktopFx.mesh.visible, true)
     desktopFx.update(gpuRenderer, 0.016)
     assert.equal(desktopFx.pendingSpawns, 0)
     assert.equal(gpuRenderer.computeCalls.length, 1)
@@ -335,11 +340,268 @@ test('compute-fx creates genuine WebGPU compute shaders, rings bursts via partia
     desktopFx.setQuality(0, true)
     assert.equal(desktopFx.activeLimit, 512)
     desktopFx.clear()
+    assert.equal(desktopFx.mesh.visible, false)
+    assert.equal(desktopFx.isAlive, false)
     desktopFx.dispose()
 
+    // Zero-particle TBDR short-circuit: fresh/idle compute-fx starts hidden with 0 compute dispatches,
+    // wakes on spawnBurst, hibernates once all particles expire, and stays hidden across setQuality().
     const mobileFx = createComputeFx(scene, { renderer: gpuRenderer, coarseMobile: true })
     assert.equal(mobileFx.capacity, 2048)
+    assert.equal(mobileFx.mesh.visible, false)
+    assert.equal(mobileFx.isAlive, false)
+    const beforeIdleCalls = gpuRenderer.computeCalls.length
+    mobileFx.update(gpuRenderer, 0.016)
+    mobileFx.update(gpuRenderer, 0.016)
+    assert.equal(gpuRenderer.computeCalls.length, beforeIdleCalls, 'idle compute-fx must dispatch 0 compute passes')
+    assert.equal(mobileFx.mesh.visible, false)
+    mobileFx.setQuality(1, true)
+    assert.equal(mobileFx.mesh.visible, false, 'setQuality while idle must keep mesh.visible = false')
+
+    // Spawn a short spark burst, advance until expiration, verify automatic hibernation.
+    mobileFx.spawnBurst(0, 2, 0, 0, 1, 0, 12, PARTICLE_KIND.SPARK)
+    assert.equal(mobileFx.mesh.visible, true)
+    assert.equal(mobileFx.isAlive, true)
+    for (let i = 0; i < 40; i++) mobileFx.update(gpuRenderer, 0.05)
+    assert.equal(mobileFx.mesh.visible, false, 'expired compute-fx must set mesh.visible = false')
+    assert.equal(mobileFx.isAlive, false)
+    const afterExpireCalls = gpuRenderer.computeCalls.length
+    assert.ok(afterExpireCalls > beforeIdleCalls, 'live particles must dispatch compute passes')
+    for (let i = 0; i < 10; i++) mobileFx.update(gpuRenderer, 0.016)
+    assert.equal(gpuRenderer.computeCalls.length, afterExpireCalls, 'post-expiration idle ticks must dispatch 0 compute passes')
+
+    // New burst immediately wakes compute-fx back up.
+    mobileFx.spawnBurst(1, 1, 1, 0, 2, 0, 8, PARTICLE_KIND.PLASMA)
+    assert.equal(mobileFx.mesh.visible, true)
+    mobileFx.update(gpuRenderer, 0.016)
+    assert.equal(gpuRenderer.computeCalls.length, afterExpireCalls + 1)
     mobileFx.dispose()
+  } finally {
+    restore()
+  }
+})
+
+test('DualBandBloomNode uses 4 fixed-texture blur materials/quads, bypasses applyLiquidGlass when gpuHud is inactive, and eliminates TSL onUpdate polling', () => {
+  const restore = setTslRuntime(REAL_RUNTIME, true)
+  try {
+    let curRt = null
+    const passes = []
+    const renderer = {
+      isWebGPURenderer: true, autoClear: true, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
+      xr: { enabled: false }, shadowMap: { enabled: false },
+      domElement: { width: 1280, height: 720 }, samples: 0, toneMappingExposure: 1.05,
+      toneMapping: WebGPU.NoToneMapping, outputColorSpace: WebGPU.SRGBColorSpace,
+      coordinateSystem: WebGPU.WebGPUCoordinateSystem, contextNode: TSL.context({}),
+      library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
+      lighting: { enabled: false }, nodes: { hasFog: () => false },
+      backend: {
+        isWebGPUBackend: true, coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+        device: { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 134217728 } },
+        utils: { hasReversedDepthBuffer: () => false, getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }) },
+        capabilities: { getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4 },
+        getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4, hasFeature: () => true,
+      },
+      getDrawingBufferSize: v => v.set(1280, 720), getPixelRatio: () => 1, setPixelRatio() {},
+      getOutputBufferType: () => WebGPU.HalfFloatType, getOutputColorSpace: () => WebGPU.SRGBColorSpace,
+      getRenderTarget: () => curRt, getOutputRenderTarget: () => null, getActiveCubeFace: () => 0,
+      getActiveMipmapLevel: () => 0, getMRT: () => null, setRenderTarget(t) { curRt = t }, setMRT() {},
+      setViewport() {}, setScissor() {}, setScissorTest() {}, getViewport: v => v.set(0, 0, 1280, 720),
+      getScissor: v => v.set(0, 0, 1280, 720), getScissorTest: () => false, getClearColor: c => c.setRGB(0, 0, 0),
+      getClearAlpha: () => 1, setClearColor() {}, setClearAlpha() {}, getToneMapping: () => WebGPU.NoToneMapping,
+      setToneMapping() {}, getRenderObjectFunction: () => null, setRenderObjectFunction() {},
+      getRenderBundle: () => null, setRenderBundle() {}, getOutputNode: () => null,
+      hasFeature: () => true, initRenderTarget() {}, getContext: () => ({}),
+      render(obj) { passes.push({ name: obj.name, mat: obj.material?.name, rt: curRt?.texture?.name }) },
+    }
+    const optics = lensTSL(renderer)
+    const scene = new WebGPU.Scene()
+    const cam = new WebGPU.PerspectiveCamera(54, 16 / 9, 0.14, 3500)
+    optics.prepare(scene, cam)
+    const bn = optics.bloomNode
+    assert.ok(bn)
+    bn.setup({ getSharedContext: () => ({}) })
+
+    const blurMats = [bn._blurNearHMat, bn._blurNearVMat, bn._blurFarHMat, bn._blurFarVMat]
+    assert.equal(new Set(blurMats).size, 4, 'DualBandBloomNode must use 4 distinct fixed-texture blur materials')
+    const texSnap = [bn._texNearH.value, bn._texNearV.value, bn._texFarH.value, bn._texFarV.value]
+    bn.updateBefore({ renderer })
+    bn.updateBefore({ renderer })
+    assert.equal(passes.length, 10)
+    assert.deepEqual(
+      [bn._texNearH.value, bn._texNearV.value, bn._texFarH.value, bn._texFarV.value],
+      texSnap,
+      'DualBandBloomNode must never mutate blur TextureNode.value per frame'
+    )
+
+    // Verify applyLiquidGlass is bypassed when gpuHud is inactive (activeGlassCount === 0).
+    optics.setGlassRegions([[0.1, 0.1, 0.2, 0.1, 0.02, 0.1, 0.2, 0.3, 0.5]])
+    assert.equal(optics.glassCount, 1)
+    assert.equal(optics.activeGlassCount, 0, 'uGlassCount must stay 0 when no gpuHud overlay is active')
+    const mockHud = { active: false, surfaceTexture: new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1) }
+    optics.setHudOverlay(mockHud)
+    assert.equal(optics.activeGlassCount, 0, 'uGlassCount must stay 0 when gpuHud.active === false')
+    mockHud.active = true
+    optics.setHudOverlay(mockHud)
+    assert.equal(optics.activeGlassCount, 1, 'uGlassCount activates once gpuHud is active with regions')
+
+    // Compile composite WGSL and confirm applyLiquidGlass loop is guarded by uGlassCount > 0.
+    const compMat = new WebGPU.NodeMaterial()
+    compMat.fragmentNode = optics.outputNode
+    const cb = new WebGPU.WGSLNodeBuilder(new WebGPU.QuadMesh(compMat), renderer)
+    cb.scene = scene; cb.camera = cam; cb.build()
+    assert.match(cb.fragmentShader, /if\s*\(\s*\(\s*f32\(\s*object\.nodeUniform\d+\s*\)\s*>\s*0\.0\s*\)\s*\)/)
+    optics.dispose()
+
+    // Static check: 0 onUpdate/onRenderUpdate polling closures across all Track B world/lens TSL modules
+    // and 0 un-ranged _wgInstStorage/_wgInstColorStorage .needsUpdate = true assignments.
+    for (const rel of ['./lens-tsl.mjs', './skyline.mjs', './atmosphere.mjs', './moving-sky.mjs', './water.mjs', './tram-cars.mjs', './shore-crown.mjs']) {
+      const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+      assert.equal(/\.\s*on(?:Render)?Update\s*\(/.test(src), false, `${rel} must have 0 TSL onUpdate/onRenderUpdate closures`)
+    }
+    for (const rel of ['./formation.mjs', './fx-flight.mjs', './fx-afterburn.mjs', './tram-cars.mjs', './roads-vehicles.mjs', './shore-crown.mjs', './contact.mjs', '../photons.js']) {
+      const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+      assert.equal(/_wgInst(?:Color)?Storage\s*\.\s*needsUpdate\s*=\s*true/.test(src), false, `${rel} must use uploadRange() instead of un-ranged _wgInstStorage.needsUpdate = true`)
+    }
+  } finally {
+    restore()
+  }
+})
+
+test('WebGPU InstancedMesh upload dedup skips instanceMatrix/instanceColor uploads when _wgInstStorage mirrors are active', () => {
+  const restore = setTslRuntime(REAL_RUNTIME, true)
+  try {
+    const mkStorage = () => ({
+      needsUpdate: false,
+      updateRanges: [],
+      clearUpdateRanges() { this.updateRanges.length = 0 },
+      addUpdateRange(start, count) { this.updateRanges.push({ start, count }) },
+    })
+
+    // 1. fx-afterburn plume
+    {
+      const scene = new T.Scene()
+      const fx = plume(T, scene)
+      const mesh = scene.children[0]
+      const st = mkStorage()
+      mesh.userData._wgInstStorage = st
+      const prevVer = mesh.instanceMatrix.version
+      fx.reset(1)
+      fx.emit(new T.Vector3(0, 1, 0), new T.Vector3(0, 0, -1), 1, 2, 0.15, 0, 1, { vx: 0, vy: 0, vz: 0 }, new T.Vector3(0, 2, 10))
+      fx.commit()
+      assert.equal(st.needsUpdate, true)
+      assert.deepEqual(st.updateRanges, [{ start: 0, count: 16 }])
+      assert.equal(mesh.instanceMatrix.version, prevVer, 'fx-afterburn must skip duplicate instanceMatrix upload on WebGPU')
+      fx.dispose()
+    }
+
+    // 2. contact decals
+    {
+      const scene = new T.Scene()
+      const { update } = contact(scene)
+      const mesh = scene.children[0]
+      const st = mkStorage(), cst = mkStorage()
+      mesh.userData._wgInstStorage = st
+      mesh.userData._wgInstColorStorage = cst
+      const prevMatVer = mesh.instanceMatrix.version
+      const prevColVer = mesh.instanceColor.version
+      const cam = new T.PerspectiveCamera(60, 1, 0.1, 100)
+      cam.position.set(0, 10, 14); cam.updateMatrixWorld()
+      const me = { x: 0, y: 0, z: 0, yaw: 0, dashing: true, team: 0, hp: 100 }
+      update(1, 0.016, cam, { night: 0 }, { players: [me] }, me)
+      assert.equal(st.needsUpdate, true)
+      assert.deepEqual(st.updateRanges, [{ start: 0, count: 16 }])
+      assert.equal(cst.needsUpdate, true)
+      assert.deepEqual(cst.updateRanges, [{ start: 0, count: 3 }])
+      assert.equal(mesh.instanceMatrix.version, prevMatVer, 'contact must skip duplicate instanceMatrix upload on WebGPU')
+      assert.equal(mesh.instanceColor.version, prevColVer, 'contact must skip duplicate instanceColor upload on WebGPU')
+    }
+
+    // 3. fx-flight barriers
+    {
+      const scene = new T.Scene()
+      const fl = flight(scene, { line() {}, sprite() {} }, () => null)
+      const barriers = scene.children.find(c => c.name === 'Vanguard fields')
+      const st = mkStorage(), cst = mkStorage()
+      barriers.userData._wgInstStorage = st
+      barriers.userData._wgInstColorStorage = cst
+      const prevMatVer = barriers.instanceMatrix.version
+      const prevColVer = barriers.instanceColor.version
+      const cam = new T.PerspectiveCamera(60, 1, 0.1, 100)
+      cam.position.set(0, 10, 14); cam.updateMatrixWorld()
+      const me = { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, team: 0, hp: 100, shield: 0.8 }
+      fl.update({ players: [me], damageChunks: [] }, me, 1, cam)
+      assert.deepEqual(st.updateRanges, [{ start: 0, count: 16 }])
+      assert.deepEqual(cst.updateRanges, [{ start: 0, count: 3 }])
+      assert.equal(barriers.instanceMatrix.version, prevMatVer, 'fx-flight barriers must skip duplicate instanceMatrix upload')
+      assert.equal(barriers.instanceColor.version, prevColVer, 'fx-flight barriers must skip duplicate instanceColor upload')
+      fl.dispose()
+    }
+
+    // 4. tram-cars
+    {
+      const mesh = tramCars(null)
+      const st = mkStorage()
+      mesh.userData._wgInstStorage = st
+      const prevVer = mesh.instanceMatrix.version
+      mesh.userData.update(15, { night: 0.5, rain: 0 })
+      assert.equal(st.needsUpdate, true)
+      assert.deepEqual(st.updateRanges, [{ start: 0, count: 4 * 16 }])
+      assert.equal(mesh.instanceMatrix.version, prevVer, 'tram-cars must skip duplicate instanceMatrix upload on WebGPU')
+      mesh.geometry.dispose(); mesh.material.dispose()
+    }
+
+    // 5. shore-crown
+    {
+      const g = new T.Group()
+      const trees = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 2)
+      trees.setMatrixAt(0, new T.Matrix4())
+      trees.setColorAt(0, new T.Color(1, 1, 1))
+      trees.count = 1
+      const crown = closeTrees(g, trees, [{ x: 0, y: 0, z: 0, size: 2 }], { value: new T.Vector3() }, () => 0.5)
+      const near = g.children[0]
+      const st = mkStorage()
+      near.userData._wgInstStorage = st
+      const prevVer = near.instanceMatrix.version
+      const cam = new T.PerspectiveCamera(); cam.position.set(0, 1, 3)
+      crown.update(cam)
+      assert.equal(st.needsUpdate, true)
+      assert.deepEqual(st.updateRanges, [{ start: 0, count: 16 }])
+      assert.equal(near.instanceMatrix.version, prevVer, 'shore-crown must skip duplicate instanceMatrix upload on WebGPU')
+    }
+
+    // 6. formation distantProxies
+    {
+      const scene = new T.Scene()
+      const base = makeMinimalSuitAsset()
+      const asset = {
+        ...base,
+        links: [['root', -1], ['Set.R', 0], ['Set.L', 0]],
+        poses: {
+          bind: base.poses.bind.slice(0, 3),
+          rest: base.poses.rest.slice(0, 3),
+          aim: base.poses.rest.slice(0, 3),
+          fly: base.poses.rest.slice(0, 3),
+        },
+        hasFinish: false,
+      }
+      const fleet = formation(scene, [asset], { coarseMobile: true })
+      fleet.setQuality(0)
+      const proxies = scene.children.find(c => c.name === 'Distant pilots')
+      const cst = mkStorage()
+      proxies.userData._wgInstColorStorage = cst
+      const prevColVer = proxies.instanceColor.version
+      const cam = new T.PerspectiveCamera(54, 16 / 9, 0.14, 3500)
+      cam.position.set(0, 5, 25); cam.lookAt(0, 5, -50); cam.updateMatrixWorld()
+      const players = Array.from({ length: 14 }, (_, i) => ({
+        id: i, team: i % 2, role: 0, hp: 400, x: (i - 7) * 2, y: 5, z: -20 - i * 3, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0
+      }))
+      fleet.update({ players, damageChunks: [] }, [], players[0], 1 / 60, 1, cam)
+      assert.ok(proxies.count > 0)
+      assert.equal(cst.needsUpdate, true)
+      assert.deepEqual(cst.updateRanges, [{ start: 0, count: proxies.count * 3 }])
+      assert.equal(proxies.instanceColor.version, prevColVer, 'formation proxies must skip duplicate instanceColor upload on WebGPU')
+      fleet.clear()
+    }
   } finally {
     restore()
   }

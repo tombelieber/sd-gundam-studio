@@ -57,12 +57,6 @@ export function lensTSL(renderer, options = null) {
   dummyHudTex.colorSpace = WebGPU.NoColorSpace ?? ''
   dummyHudTex.needsUpdate = true
   const tHud = TSL.texture(dummyHudTex)
-  const origHudTexUpdate = tHud.update.bind(tHud)
-  tHud.onUpdate((frame) => {
-    const live = hudOverlay?.surfaceTexture ? hudOverlay.surfaceTexture : dummyHudTex
-    if (tHud.value !== live) tHud.value = live
-    return origHudTexUpdate(frame)
-  }, TSL.NodeUpdateType.OBJECT)
 
   const glassRectsData = Array.from({ length: MAX_GLASS_REGIONS }, () => new WebGPU.Vector4(0, 0, 0, 0))
   const glassStyleData = Array.from({ length: MAX_GLASS_REGIONS }, () => new WebGPU.Vector4(0, 0.06, 0.1, 0.16))
@@ -89,7 +83,8 @@ export function lensTSL(renderer, options = null) {
   let hudOverlay = null
 
   // Exact 1:1 parity with arena/lens.mjs: 5 full-screen passes (1 bright extract
-  // + 2 near separable blur + 2 far separable blur) instead of Three's 12-pass 5-mip BloomNode.
+  // + 2 near separable blur + 2 far separable blur) using 4 dedicated fixed-texture
+  // blur materials/quads so WebGPU BindGroups stay 100% static (zero per-frame churn).
   class DualBandBloomNode extends WebGPU.TempNode {
     static get type() { return 'DualBandBloomNode' }
     constructor(inputNode) {
@@ -106,11 +101,29 @@ export function lensTSL(renderer, options = null) {
       this._wide = makeTarget('DualBloom.far')
       this._widePass = makeTarget('DualBloom.farScratch')
       this._brightMat = null
-      this._blurMat = null
-      this._quad = new WebGPU.QuadMesh()
+      this._blurNearHMat = null
+      this._blurNearVMat = null
+      this._blurFarHMat = null
+      this._blurFarVMat = null
+      this._brightQuad = new WebGPU.QuadMesh()
+      this._brightQuad.name = 'DualBloom [ Bright ]'
+      this._nearHQuad = new WebGPU.QuadMesh()
+      this._nearHQuad.name = 'DualBloom [ Near H ]'
+      this._nearVQuad = new WebGPU.QuadMesh()
+      this._nearVQuad.name = 'DualBloom [ Near V ]'
+      this._farHQuad = new WebGPU.QuadMesh()
+      this._farHQuad.name = 'DualBloom [ Far H ]'
+      this._farVQuad = new WebGPU.QuadMesh()
+      this._farVQuad.name = 'DualBloom [ Far V ]'
       this._size = new WebGPU.Vector2()
-      this._stride = uniform(new WebGPU.Vector2(0, 0))
-      this._blurTex = tslTexture(this._light.texture)
+      this._strideNearH = uniform(new WebGPU.Vector2(0.8, 0))
+      this._strideNearV = uniform(new WebGPU.Vector2(0, 0.8))
+      this._strideFarH = uniform(new WebGPU.Vector2(1.86, 0))
+      this._strideFarV = uniform(new WebGPU.Vector2(0, 1.86))
+      this._texNearH = tslTexture(this._light.texture)
+      this._texNearV = tslTexture(this._pass.texture)
+      this._texFarH = tslTexture(this._light.texture)
+      this._texFarV = tslTexture(this._widePass.texture)
       this._nearOut = passTexture(this, this._light.texture)
       this._farOut = passTexture(this, this._wide.texture)
       this._rendererState = undefined
@@ -124,6 +137,8 @@ export function lensTSL(renderer, options = null) {
       if (this._light.width !== w4 || this._light.height !== h4) {
         this._light.setSize(w4, h4)
         this._pass.setSize(w4, h4)
+        this._strideNearH.value.set(0.8 / w4, 0)
+        this._strideNearV.value.set(0, 0.8 / h4)
       }
       if (uBloomSingleBand.value < 0.5) {
         const w8 = Math.max(1, Math.ceil(width / 8))
@@ -131,6 +146,8 @@ export function lensTSL(renderer, options = null) {
         if (this._wide.width !== w8 || this._wide.height !== h8) {
           this._wide.setSize(w8, h8)
           this._widePass.setSize(w8, h8)
+          this._strideFarH.value.set(1.86 / w8, 0)
+          this._strideFarV.value.set(0, 1.86 / h8)
         }
       }
     }
@@ -155,19 +172,31 @@ export function lensTSL(renderer, options = null) {
       this._brightMat.fragmentNode = brightNode().context(sharedCtx)
       this._brightMat.name = 'DualBloom_bright'
       this._brightMat.needsUpdate = true
+      this._brightQuad.material = this._brightMat
 
-      const blurNode = Fn(() => {
-        const a = this._stride.mul(1.384615)
-        const b = this._stride.mul(3.230769)
-        const c0 = this._blurTex.sample(uvNode).rgb.mul(0.227027)
-        const c1 = this._blurTex.sample(uvNode.sub(a)).rgb.add(this._blurTex.sample(uvNode.add(a)).rgb).mul(0.316216)
-        const c2 = this._blurTex.sample(uvNode.sub(b)).rgb.add(this._blurTex.sample(uvNode.add(b)).rgb).mul(0.070270)
-        return vec4(c0.add(c1).add(c2), 1)
-      })
-      this._blurMat = this._blurMat || new WebGPU.NodeMaterial()
-      this._blurMat.fragmentNode = blurNode().context(sharedCtx)
-      this._blurMat.name = 'DualBloom_blur'
-      this._blurMat.needsUpdate = true
+      const buildBlurMat = (existing, name, texNode, strideNode) => {
+        const blurNode = Fn(() => {
+          const a = strideNode.mul(1.384615)
+          const b = strideNode.mul(3.230769)
+          const c0 = texNode.sample(uvNode).rgb.mul(0.227027)
+          const c1 = texNode.sample(uvNode.sub(a)).rgb.add(texNode.sample(uvNode.add(a)).rgb).mul(0.316216)
+          const c2 = texNode.sample(uvNode.sub(b)).rgb.add(texNode.sample(uvNode.add(b)).rgb).mul(0.070270)
+          return vec4(c0.add(c1).add(c2), 1)
+        })
+        const mat = existing || new WebGPU.NodeMaterial()
+        mat.fragmentNode = blurNode().context(sharedCtx)
+        mat.name = name
+        mat.needsUpdate = true
+        return mat
+      }
+      this._blurNearHMat = buildBlurMat(this._blurNearHMat, 'DualBloom_blurNearH', this._texNearH, this._strideNearH)
+      this._blurNearVMat = buildBlurMat(this._blurNearVMat, 'DualBloom_blurNearV', this._texNearV, this._strideNearV)
+      this._blurFarHMat = buildBlurMat(this._blurFarHMat, 'DualBloom_blurFarH', this._texFarH, this._strideFarH)
+      this._blurFarVMat = buildBlurMat(this._blurFarVMat, 'DualBloom_blurFarV', this._texFarV, this._strideFarV)
+      this._nearHQuad.material = this._blurNearHMat
+      this._nearVQuad.material = this._blurNearVMat
+      this._farHQuad.material = this._blurFarHMat
+      this._farVQuad.material = this._blurFarVMat
 
       return this._nearOut
     }
@@ -178,47 +207,28 @@ export function lensTSL(renderer, options = null) {
       try {
         const size = renderer.getDrawingBufferSize(this._size)
         this.setSize(Math.max(1, size.width), Math.max(1, size.height))
-        const w4 = this._light.width
-        const h4 = this._light.height
-        const w8 = this._wide.width
-        const h8 = this._wide.height
 
         // 1. Bright extract (quarter-res)
         renderer.setRenderTarget(this._light)
-        this._quad.material = this._brightMat
-        this._quad.name = 'DualBloom [ Bright ]'
-        this._quad.render(renderer)
+        this._brightQuad.render(renderer)
 
-        // 2. Near separable blur (quarter-res, distance 0.8)
-        this._quad.material = this._blurMat
-        this._blurTex.value = this._light.texture
-        this._stride.value.set(0.8 / w4, 0)
+        // 2. Near separable blur (quarter-res, fixed textures -> 0 BindGroup churn)
         renderer.setRenderTarget(this._pass)
-        this._quad.name = 'DualBloom [ Near H ]'
-        this._quad.render(renderer)
+        this._nearHQuad.render(renderer)
 
-        this._blurTex.value = this._pass.texture
-        this._stride.value.set(0, 0.8 / h4)
         renderer.setRenderTarget(this._light)
-        this._quad.name = 'DualBloom [ Near V ]'
-        this._quad.render(renderer)
+        this._nearVQuad.render(renderer)
 
         // Skip far-band passes on coarseMobile q<=1 (-40% bloom render passes on TBDR GPUs,
         // matching WebGL2 arena/lens.mjs mobileSingleBand parity).
         if (uBloomSingleBand.value > 0.5) return
 
-        // 3. Far separable blur (eighth-res, distance 1.86)
-        this._blurTex.value = this._light.texture
-        this._stride.value.set(1.86 / w8, 0)
+        // 3. Far separable blur (eighth-res, fixed textures -> 0 BindGroup churn)
         renderer.setRenderTarget(this._widePass)
-        this._quad.name = 'DualBloom [ Far H ]'
-        this._quad.render(renderer)
+        this._farHQuad.render(renderer)
 
-        this._blurTex.value = this._widePass.texture
-        this._stride.value.set(0, 1.86 / h8)
         renderer.setRenderTarget(this._wide)
-        this._quad.name = 'DualBloom [ Far V ]'
-        this._quad.render(renderer)
+        this._farVQuad.render(renderer)
       } finally {
         WebGPU.RendererUtils.restoreRendererState(renderer, this._rendererState)
       }
@@ -229,21 +239,36 @@ export function lensTSL(renderer, options = null) {
       this._wide.dispose()
       this._widePass.dispose()
       this._brightMat?.dispose?.()
-      this._blurMat?.dispose?.()
+      this._blurNearHMat?.dispose?.()
+      this._blurNearVMat?.dispose?.()
+      this._blurFarHMat?.dispose?.()
+      this._blurFarVMat?.dispose?.()
       this._brightMat = null
-      this._blurMat = null
+      this._blurNearHMat = null
+      this._blurNearVMat = null
+      this._blurFarHMat = null
+      this._blurFarVMat = null
     }
+  }
+
+  function syncHudOverlayState() {
+    const gpuHudLive = Boolean(hudOverlay && hudOverlay.active !== false)
+    const liveTex = gpuHudLive && hudOverlay?.surfaceTexture ? hudOverlay.surfaceTexture : dummyHudTex
+    if (tHud.value !== liveTex) tHud.value = liveTex
+    uGlassCount.value = gpuHudLive && glassCount > 0 ? glassCount : 0
+    return gpuHudLive
   }
 
   function setHudOverlay(overlay) {
     hudOverlay = overlay || null
+    syncHudOverlayState()
   }
 
   function setGlassRegions(rects) {
     const list = Array.isArray(rects) ? rects : []
     const count = Math.min(MAX_GLASS_REGIONS, list.length)
     glassCount = count
-    uGlassCount.value = count
+    uGlassCount.value = (hudOverlay && hudOverlay.active !== false) ? count : 0
     for (let i = 0; i < MAX_GLASS_REGIONS; i++) {
       if (i < count) {
         const r = list[i]
@@ -466,43 +491,41 @@ export function lensTSL(renderer, options = null) {
     // inside up to 16 SDF rounded-rect HUD capsules with specular Fresnel rims.
     const applyLiquidGlass = Fn(([uvScreen, hdrColor, bloomMix]) => {
       const out = hdrColor.toVar()
-      If(uGlassCount.greaterThan(0), () => {
-        const corr = vec2(uAspect, 1)
-        Loop({ start: 0, end: MAX_GLASS_REGIONS }, ({ i }) => {
-          If(i.lessThan(uGlassCount), () => {
-            const rect = uGlassRects.element(i)
-            const style = uGlassStyle.element(i)
-            const props = uGlassAlpha.element(i)
-            If(props.w.greaterThan(0.5), () => {
-              const halfSize = rect.zw.mul(0.5).mul(corr)
-              const center = rect.xy.add(rect.zw.mul(0.5))
-              const rel = uvScreen.sub(center).mul(corr)
-              const rad = min(style.x, min(halfSize.x, halfSize.y))
-              const d = tslSdBox2(rel, halfSize, rad)
-              const aa = max(uPixel.y.mul(1.25), 0.0008)
-              const mask = float(1).sub(smoothstep(aa.negate(), aa, d))
-              If(mask.greaterThan(0.002), () => {
-                const eps = max(uPixel.y.mul(2), 0.002)
-                const gx = tslSdBox2(rel.add(vec2(eps, 0)), halfSize, rad).sub(d)
-                const gy = tslSdBox2(rel.add(vec2(0, eps)), halfSize, rad).sub(d)
-                const grad = normalize(vec2(gx, gy).add(vec2(1e-5, 0)))
-                const edgeBand = smoothstep(-0.022, 0, d)
-                const refractOff = grad.mul(edgeBand.mul(0.009)).div(corr)
-                const sampleP = clamp(uvScreen.add(refractOff).mul(uUvScale), vec2(0, 0), uUvMax)
-                // 5-tap frosted HDR blur reusing live scene + bloom energy.
-                const spread = uPixel.mul(props.y.mul(5.5).add(1.2))
-                const s0 = colorTex.sample(sampleP).level(0).rgb
-                const s1 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y)), vec2(0, 0), uUvMax)).level(0).rgb
-                const s2 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y)), vec2(0, 0), uUvMax)).level(0).rgb
-                const s3 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y.negate())), vec2(0, 0), uUvMax)).level(0).rgb
-                const s4 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y.negate())), vec2(0, 0), uUvMax)).level(0).rgb
-                const frost = s0.mul(0.28).add(s1.add(s2).add(s3).add(s4).mul(0.18)).add(bloomMix.mul(0.35))
-                const tint = vec3(style.y, style.z, style.w)
-                const rimMask = exp(abs(d).mul(-220)).mul(props.z)
-                const topSheen = smoothstep(0.0, 0.75, grad.y.negate()).mul(0.55).add(0.45)
-                const glassCol = mix(frost.mul(0.86), tint, props.x).add(vec3(0.72, 0.86, 1).mul(rimMask.mul(topSheen).mul(0.52)))
-                out.assign(mix(out, glassCol, mask))
-              })
+      const corr = vec2(uAspect, 1)
+      Loop({ start: 0, end: MAX_GLASS_REGIONS }, ({ i }) => {
+        If(i.lessThan(uGlassCount), () => {
+          const rect = uGlassRects.element(i)
+          const style = uGlassStyle.element(i)
+          const props = uGlassAlpha.element(i)
+          If(props.w.greaterThan(0.5), () => {
+            const halfSize = rect.zw.mul(0.5).mul(corr)
+            const center = rect.xy.add(rect.zw.mul(0.5))
+            const rel = uvScreen.sub(center).mul(corr)
+            const rad = min(style.x, min(halfSize.x, halfSize.y))
+            const d = tslSdBox2(rel, halfSize, rad)
+            const aa = max(uPixel.y.mul(1.25), 0.0008)
+            const mask = float(1).sub(smoothstep(aa.negate(), aa, d))
+            If(mask.greaterThan(0.002), () => {
+              const eps = max(uPixel.y.mul(2), 0.002)
+              const gx = tslSdBox2(rel.add(vec2(eps, 0)), halfSize, rad).sub(d)
+              const gy = tslSdBox2(rel.add(vec2(0, eps)), halfSize, rad).sub(d)
+              const grad = normalize(vec2(gx, gy).add(vec2(1e-5, 0)))
+              const edgeBand = smoothstep(-0.022, 0, d)
+              const refractOff = grad.mul(edgeBand.mul(0.009)).div(corr)
+              const sampleP = clamp(uvScreen.add(refractOff).mul(uUvScale), vec2(0, 0), uUvMax)
+              // 5-tap frosted HDR blur reusing live scene + bloom energy.
+              const spread = uPixel.mul(props.y.mul(5.5).add(1.2))
+              const s0 = colorTex.sample(sampleP).level(0).rgb
+              const s1 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y)), vec2(0, 0), uUvMax)).level(0).rgb
+              const s2 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y)), vec2(0, 0), uUvMax)).level(0).rgb
+              const s3 = colorTex.sample(clamp(sampleP.add(vec2(spread.x, spread.y.negate())), vec2(0, 0), uUvMax)).level(0).rgb
+              const s4 = colorTex.sample(clamp(sampleP.add(vec2(spread.x.negate(), spread.y.negate())), vec2(0, 0), uUvMax)).level(0).rgb
+              const frost = s0.mul(0.28).add(s1.add(s2).add(s3).add(s4).mul(0.18)).add(bloomMix.mul(0.35))
+              const tint = vec3(style.y, style.z, style.w)
+              const rimMask = exp(abs(d).mul(-220)).mul(props.z)
+              const topSheen = smoothstep(0.0, 0.75, grad.y.negate()).mul(0.55).add(0.45)
+              const glassCol = mix(frost.mul(0.86), tint, props.x).add(vec3(0.72, 0.86, 1).mul(rimMask.mul(topSheen).mul(0.52)))
+              out.assign(mix(out, glassCol, mask))
             })
           })
         })
@@ -539,7 +562,9 @@ export function lensTSL(renderer, options = null) {
         bloomMix.assign(b)
         c.addAssign(b)
       })
-      c.assign(applyLiquidGlass(uvScreen, c, bloomMix))
+      If(uGlassCount.greaterThan(0), () => {
+        c.assign(applyLiquidGlass(uvScreen, c, bloomMix))
+      })
       const l = tslLuma(c)
       const radius = p.sub(0.5)
       c.assign(mix(vec3(l, l, l), c, 1.065))
@@ -638,8 +663,10 @@ export function lensTSL(renderer, options = null) {
 
   function render(scene, camera, focus = 0, weather = null, foreground = null, motion = null, high = false) {
     if (level < 0) resize(1)
-    const hasTexHud = Boolean(hudOverlay?.active && hudOverlay?.surfaceTexture)
-    if (!hdrActive && level === 0 && !glassCount && !hasTexHud) {
+    const gpuHudLive = syncHudOverlayState()
+    const hasTexHud = Boolean(gpuHudLive && hudOverlay?.surfaceTexture)
+    const activeGlass = gpuHudLive && glassCount > 0
+    if (!hdrActive && level === 0 && !activeGlass && !hasTexHud) {
       renderer.render(scene, camera)
       foreground?.(renderer, camera)
       hudOverlay?.render?.(renderer)
@@ -673,6 +700,9 @@ export function lensTSL(renderer, options = null) {
     }
     if (hasTexHud) {
       hudOverlay.syncTextures?.()
+      if (hudOverlay.surfaceTexture && tHud.value !== hudOverlay.surfaceTexture) {
+        tHud.value = hudOverlay.surfaceTexture
+      }
       uHudActive.value = 1
     } else {
       uHudActive.value = 0
@@ -736,6 +766,8 @@ export function lensTSL(renderer, options = null) {
     get colorMap() { return scenePass?.getTextureNode?.('output')?.value ?? null },
     get renderScale() { return renderScale },
     get glassCount() { return glassCount },
+    get activeGlassCount() { return uGlassCount.value },
+    get bloomNode() { return bloomNode },
     get glassRegions() {
       return {
         count: glassCount,

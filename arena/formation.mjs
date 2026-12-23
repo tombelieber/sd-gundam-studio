@@ -225,8 +225,8 @@ function distantProxies(scene,asset){
       mesh.visible=count>0
       if(count>0){
         uploadRange(mesh.instanceMatrix,count*16)
-        uploadRange(mesh.instanceColor,count*3)
         if(mesh.userData?._wgInstColorStorage)uploadRange(mesh.userData._wgInstColorStorage,count*3)
+        else uploadRange(mesh.instanceColor,count*3)
       }
     },
     clear(){count=0;mesh.count=0;mesh.visible=false},

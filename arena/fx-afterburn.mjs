@@ -243,8 +243,8 @@ function bindExhaust(T, scene, mesh, jets, bend) {
       if (disposed) return;
       mesh.count = count; mesh.visible = count > 0;
       if (count > 0) {
-        uploadRange(mesh.instanceMatrix, count * 16);
         if (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, count * 16);
+        else uploadRange(mesh.instanceMatrix, count * 16);
         uploadRange(jets, count * 4);
         uploadRange(bend, count * 3);
       }

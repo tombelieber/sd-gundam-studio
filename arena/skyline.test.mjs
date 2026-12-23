@@ -128,3 +128,84 @@ test('building geometry has finite bounds and releases its scene on teardown', (
   assert.ok(disposed)
   assert.equal(scene.children.length,0)
 })
+
+test('coarseMobile q<=1 trims rooftop props & Close architecture while preserving 0.68 HK/West Kowloon buildings and covered-survey culling', () => {
+  const scene = new Scene()
+  const city = skyline(scene, { coarseMobile: true })
+  const group = scene.children[0]
+  const camera = new PerspectiveCamera(54, 844 / 390, 0.14, 3500)
+
+  // Simulate applyMobileSceneLod at MOBILE_SKYLINE_SHELL_RATIO = 0.68
+  const shells = []
+  const plants = []
+  for (const m of group.children) {
+    if (!m.isMesh || !m.geometry?.index) continue
+    if (m.userData.noReflection) {
+      m.visible = false
+      m.userData.mobileOrigVis = true
+      if (m.userData.surveyDistrict !== undefined) plants.push(m)
+      continue
+    }
+    if (m.userData.surveyDistrict === undefined) continue
+    const full = m.geometry.index.count
+    m.userData.mobileFullDrawCount = full
+    m.geometry.setDrawRange(0, Math.max(3, Math.floor((full * 0.68) / 3) * 3))
+    shells.push(m)
+  }
+
+  city.setQuality(1)
+  assert.equal(city.uniforms.mobileCompact.value, 1)
+
+  camera.position.set(0, 30, -300)
+  camera.lookAt(0, 15, 200)
+  camera.updateMatrixWorld(true)
+  city.update(1, 0.016, camera, { cloud: 0, night: 0 })
+  city.clip(camera)
+
+  // Rooftop plant & Close architecture must stay hidden on compact mobile (0 leaked prop tris)
+  assert.equal(plants.some(m => m.visible), false, 'compact mobile must never re-enable rooftop plant props via setRoofRange')
+  const closeArch = group.children.find(c => c.name === 'Close architecture')
+  assert.ok(!closeArch || !closeArch.visible, 'compact mobile must not spawn visible Close architecture micro-trim')
+
+  // All HK / West Kowloon / Central buildings within 540u retain full 0.68 ratio; distant >540u tiles use silhouette LOD
+  let visibleShellTris = 0
+  let farTrimmed = 0
+  for (const m of shells) {
+    const d = m.geometry.boundingBox.distanceToPoint(camera.position)
+    const full = m.userData.mobileFullDrawCount
+    const expected68 = Math.max(3, Math.floor((full * 0.68) / 3) * 3)
+    if (d <= 540) {
+      assert.equal(m.geometry.drawRange.count, expected68, `near tile (d=${d.toFixed(1)}) must keep full 0.68 ratio`)
+    } else if (full >= 300) {
+      assert.ok(m.geometry.drawRange.count <= expected68)
+      if (m.geometry.drawRange.count < expected68) farTrimmed++
+    }
+    if (m.visible) visibleShellTris += m.geometry.drawRange.count / 3
+  }
+  assert.ok(farTrimmed > 0, 'expected distant >540u outer tiles to apply silhouette LOD')
+  assert.ok(visibleShellTris < 120000, `expected bounded Kowloon Clash visible skyline tris < 120K, got ${Math.round(visibleShellTris)}`)
+  city.restore()
+
+  // Covered survey district stays culled across clip/restore and onReady(id, false) restores shells without leaking plant
+  city.onReady(2, true)
+  const d2Shells = shells.filter(m => m.userData.surveyDistrict === 2)
+  const d2Plants = plants.filter(m => m.userData.surveyDistrict === 2)
+  assert.ok(d2Shells.length > 0)
+  assert.equal(d2Shells.every(m => !m.visible), true)
+  city.clip(camera)
+  city.restore()
+  assert.equal(d2Shells.every(m => !m.visible), true, 'restore() must never unhide covered survey district')
+  city.onReady(2, false)
+  assert.equal(d2Shells.every(m => m.visible), true, 'leaving survey district restores building shells')
+  assert.equal(d2Plants.every(m => !m.visible), true, 'leaving survey district on compact mobile must keep plant hidden')
+
+  // Switching back to q=2 disables mobileCompact and restores saved drawRange
+  city.setQuality(2)
+  assert.equal(city.uniforms.mobileCompact.value, 0)
+  city.update(2, 0.016, camera, { cloud: 0, night: 0 })
+  for (const m of shells) {
+    const expected68 = Math.max(3, Math.floor((m.userData.mobileFullDrawCount * 0.68) / 3) * 3)
+    assert.equal(m.geometry.drawRange.count, expected68, 'leaving compact mobile restores pre-LOD drawRange')
+  }
+  city.dispose()
+})

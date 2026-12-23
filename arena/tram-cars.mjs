@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uploadRange } from './zero-copy.mjs'
 import { tramBody, tramMotion } from './tram-motion.mjs'
 import { damageRow } from './impact-body.mjs'
 import { descent, hitTime, reaction, sinceHit } from './impact-support.mjs'
@@ -202,7 +203,15 @@ export function tramCars(breaches) {
   if (rt) {
     const { TSL, WebGPU } = rt
     const nightNode = TSL.uniform(uNight.value)
-    nightNode.onUpdate(() => { nightNode.value = uNight.value; return nightNode.value }, TSL.NodeUpdateType.OBJECT)
+    {
+      let cur = uNight.value
+      Object.defineProperty(uNight, 'value', {
+        configurable: true,
+        enumerable: true,
+        get() { return cur },
+        set(v) { cur = v; nightNode.value = v },
+      })
+    }
     const partNode = TSL.attribute('partAttr', 'vec4')
     const stateNode = TSL.attribute('aCarState', 'vec4')
     const vPart = partNode.toVarying('vTramPart')
@@ -414,9 +423,9 @@ varying vec3 vTramLocal;\n` +
         idx++
       }
     }
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.userData?._wgInstStorage) mesh.userData._wgInstStorage.needsUpdate = true
-    carState.needsUpdate = true
+    if (mesh.userData?._wgInstStorage) uploadRange(mesh.userData._wgInstStorage, idx * 16)
+    else uploadRange(mesh.instanceMatrix, idx * 16)
+    uploadRange(carState, idx * 4)
   }
 
   update(0, null)

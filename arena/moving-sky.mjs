@@ -7,7 +7,22 @@ function bindUniform(TSL, holder, fallback = 0) {
   if (!holder) return TSL.uniform(fallback)
   if (holder.isUniformNode) return holder
   const node = TSL.uniform(holder.value ?? fallback)
-  node.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fallback))
+  if (typeof holder === 'object' && 'value' in holder) {
+    const prevDesc = Object.getOwnPropertyDescriptor(holder, 'value')
+    if (!prevDesc || prevDesc.configurable) {
+      let cur = holder.value
+      Object.defineProperty(holder, 'value', {
+        configurable: true,
+        enumerable: true,
+        get() { return prevDesc?.get ? prevDesc.get.call(holder) : cur },
+        set(v) {
+          cur = v
+          if (prevDesc?.set) prevDesc.set.call(holder, v)
+          node.value = v !== undefined && v !== null ? v : fallback
+        },
+      })
+    }
+  }
   return node
 }
 
@@ -33,7 +48,23 @@ function makeBankNodeMaterial(rt, uniforms, fallbackField) {
   const uNight = bindUniform(TSL, uniforms.uNight, 0)
   const uTime = bindUniform(TSL, uniforms.uTime, 0)
   const fieldTex = texture3D(uniforms.field?.value || fallbackField)
-  fieldTex.onRenderUpdate(() => uniforms.field?.value || fallbackField)
+  if (uniforms.field && typeof uniforms.field === 'object' && 'value' in uniforms.field) {
+    const prevDesc = Object.getOwnPropertyDescriptor(uniforms.field, 'value')
+    if (!prevDesc || prevDesc.configurable) {
+      let cur = uniforms.field.value
+      Object.defineProperty(uniforms.field, 'value', {
+        configurable: true,
+        enumerable: true,
+        get() { return prevDesc?.get ? prevDesc.get.call(uniforms.field) : cur },
+        set(v) {
+          cur = v
+          if (prevDesc?.set) prevDesc.set.call(uniforms.field, v)
+          const next = v || fallbackField
+          if (fieldTex.value !== next) fieldTex.value = next
+        },
+      })
+    }
+  }
   const vPolar = TSL.varyingProperty('vec2', 'vSkyBankPolar')
   const VAPOUR_Y0 = 222.0
   const VAPOUR_Y1 = 435.0

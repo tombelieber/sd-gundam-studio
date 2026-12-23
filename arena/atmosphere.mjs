@@ -103,7 +103,44 @@ function bindUniform(TSL, holder, fallback = 0) {
   if (!holder) return TSL.uniform(fallback)
   if (holder.isUniformNode) return holder
   const node = TSL.uniform(holder.value ?? fallback)
-  node.onRenderUpdate(() => (holder.value !== undefined && holder.value !== null ? holder.value : fallback))
+  if (typeof holder === 'object' && 'value' in holder) {
+    const prevDesc = Object.getOwnPropertyDescriptor(holder, 'value')
+    if (!prevDesc || prevDesc.configurable) {
+      let cur = holder.value
+      Object.defineProperty(holder, 'value', {
+        configurable: true,
+        enumerable: true,
+        get() { return prevDesc?.get ? prevDesc.get.call(holder) : cur },
+        set(v) {
+          cur = v
+          if (prevDesc?.set) prevDesc.set.call(holder, v)
+          node.value = v !== undefined && v !== null ? v : fallback
+        },
+      })
+    }
+  }
+  return node
+}
+
+function bindTextureNode(TSL, holder, fallback, is3D = false) {
+  const node = is3D ? TSL.texture3D(holder?.value || fallback) : TSL.texture(holder?.value || fallback)
+  if (holder && typeof holder === 'object' && 'value' in holder) {
+    const prevDesc = Object.getOwnPropertyDescriptor(holder, 'value')
+    if (!prevDesc || prevDesc.configurable) {
+      let cur = holder.value
+      Object.defineProperty(holder, 'value', {
+        configurable: true,
+        enumerable: true,
+        get() { return prevDesc?.get ? prevDesc.get.call(holder) : cur },
+        set(v) {
+          cur = v
+          if (prevDesc?.set) prevDesc.set.call(holder, v)
+          const next = v || fallback
+          if (node.value !== next) node.value = next
+        },
+      })
+    }
+  }
   return node
 }
 
@@ -114,16 +151,12 @@ function makeDomeNodeMaterial(rt, u, fallback2D, fallback3D, fallbackBank0 = fal
     dot, mix, clamp, smoothstep, step, mod, fract, floor, abs, min, max,
     sin, cos, asin, atan, pow, sqrt, exp, length, normalize,
     positionGeometry, cameraPosition, cameraViewMatrix, cameraProjectionMatrix,
-    texture, texture3D, varyingProperty,
+    varyingProperty,
   } = TSL
-  const skyDayTex = texture(u.skyDay?.value || fallback2D)
-  skyDayTex.onRenderUpdate(() => u.skyDay?.value || fallback2D)
-  const bank0Tex = texture(u.bank0?.value || fallbackBank0)
-  bank0Tex.onRenderUpdate(() => u.bank0?.value || fallbackBank0)
-  const bank1Tex = texture(u.bank1?.value || fallbackBank1)
-  bank1Tex.onRenderUpdate(() => u.bank1?.value || fallbackBank1)
-  const cloudFieldTex = texture3D(u.cloudField?.value || fallback3D)
-  cloudFieldTex.onRenderUpdate(() => u.cloudField?.value || fallback3D)
+  const skyDayTex = bindTextureNode(TSL, u.skyDay, fallback2D, false)
+  const bank0Tex = bindTextureNode(TSL, u.bank0, fallbackBank0, false)
+  const bank1Tex = bindTextureNode(TSL, u.bank1, fallbackBank1, false)
+  const cloudFieldTex = bindTextureNode(TSL, u.cloudField, fallback3D, true)
 
   const frontBlend = bindUniform(TSL, u.frontBlend, -1)
   const boltBase = bindUniform(TSL, u.boltBase, new T.Vector3())
