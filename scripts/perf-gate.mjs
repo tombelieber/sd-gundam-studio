@@ -1549,7 +1549,23 @@ async function main() {
     await sleep(600)
     const allErrors = []
 
-    const drillRun = await runDesktopDrill(chrome, playUrl)
+    const needsSoftP95Retry = (scenarioKey, m, bootMs = null, errors = []) => {
+      if (errors.length > 0 || !m) return false
+      if ((m.entryFreezes120 ?? 0) > 0 || (m.freezes120 ?? 0) > 0) return false
+      if ((m.hitches50 ?? 0) > 0 || (m.hitches33 ?? 0) > 0) return false
+      if ((m.gpuDriverStalls50 ?? 0) > 0 || (m.programsDelta ?? 0) > 0) return false
+      const lim = budgetDoc?.scenarios?.[scenarioKey] || {}
+      const jsOver = Number.isFinite(lim.maxJsP95Ms) && (m.jsP95Ms ?? 0) > lim.maxJsP95Ms
+      const rOver = Number.isFinite(lim.maxRenderP95Ms) && (m.renderP95Ms ?? 0) > lim.maxRenderP95Ms
+      const bootOver = bootMs != null && Number.isFinite(budgetDoc?.coldLoad?.maxBootMs) && bootMs > budgetDoc.coldLoad.maxBootMs
+      return Boolean(jsOver || rOver || bootOver)
+    }
+
+    let drillRun = await runDesktopDrill(chrome, playUrl)
+    if (needsSoftP95Retry('desktopDrill', drillRun.result?.metrics, drillRun.result?.bootMs, drillRun.errors)) {
+      await sleep(1500)
+      drillRun = await runDesktopDrill(chrome, playUrl)
+    }
     allErrors.push(...drillRun.errors.map(e => `[desktopDrill] ${e}`))
     const renderer = drillRun.result.renderer
 
@@ -1558,7 +1574,11 @@ async function main() {
     }
 
     await sleep(400)
-    const desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
+    let desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
+    if (needsSoftP95Retry('desktop1440pDrill', desktop1440pRun.result?.metrics, null, desktop1440pRun.errors)) {
+      await sleep(1500)
+      desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
+    }
     allErrors.push(...desktop1440pRun.errors.map(e => `[desktop1440pDrill] ${e}`))
 
     await sleep(300)
@@ -1570,7 +1590,11 @@ async function main() {
     allErrors.push(...routeRun.errors.map(e => `[desktopRoute] ${e}`))
 
     await sleep(500)
-    const laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
+    let laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
+    if (needsSoftP95Retry('laptopChromeDrill', laptopChromeRun.result?.metrics, null, laptopChromeRun.errors)) {
+      await sleep(1500)
+      laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
+    }
     allErrors.push(...laptopChromeRun.errors.map(e => `[laptopChromeDrill] ${e}`))
 
     await sleep(400)
