@@ -599,7 +599,7 @@ const MOBILE_HIDDEN_NAMES = new Set([
   'Viaducts · fascia and pier caps',
 ])
 
-const MOBILE_SKYLINE_SHELL_RATIO = 0.62
+const MOBILE_SKYLINE_SHELL_RATIO = 0.28
 
 // Trim distant sub-pixel background density on coarse mobile (q <= 1) while keeping
 // hero/rival rigs, combat VFX, deck, water, Harbour terminal, landmarks, and

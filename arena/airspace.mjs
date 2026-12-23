@@ -325,7 +325,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     if (visible) landmarks.onReady(id)
-  },city.uniforms,undefined,pacer,{coarseMobile})
+  },city.uniforms,undefined,pacer,{coarseMobile,isWebGPU})
   const relief=terrain(scene,hillsOrtho,{coarseMobile})
   await bootYield()
   const quays=shores(scene,groundOrtho)
@@ -632,6 +632,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       for(let i=savedVis.length-1;i>=0;i--)savedVis[i].visible=false
     }
   }
+  const ensureTargetGpu=(rt)=>{
+    if(rt&&renderer?._initialized!==false&&typeof renderer?.initRenderTarget==='function'){
+      try{renderer.initRenderTarget(rt)}catch{}
+    }
+  }
   let webgpuCombatWarmed=!isWebGPU
   let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu||qualityCap<=1
   async function warmWebGpuCombatPassAsync(){
@@ -650,7 +655,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         // Non-blocking parallel WGSL/Metal pipeline compilation on both desktop & mobile:
         // compileAsync traverses the scene synchronously to queue all createRenderPipelineAsync
         // promises in parallel, then resolves off-thread with zero 200ms+ main/worker stalls.
-        renderer.setRenderTarget?.(optics.frameBuffer??null)
+        const fb=optics.frameBuffer??null
+        ensureTargetGpu(fb)
+        renderer.setRenderTarget?.(fb)
         const compilePromise=renderer.compileAsync(scene,camera)
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
         savedCull.length=0
@@ -872,16 +879,20 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       const target=renderer.getRenderTarget()
       try{
         if(isWebGPU){
-          // Kick off parallel non-blocking WGSL/Metal pipeline compilation immediately
-          // while Hangar is visible so 5v5 Clash / Free Flight enters with 0 freezes.
-          const firstWave=[]
-          if(!webgpuCombatWarmed)firstWave.push(warmWebGpuCombatPassAsync())
-          if(!districtsWarmed){
-            renderer.setRenderTarget(optics.frameBuffer??null)
-            firstWave.push(Promise.resolve(districts.prepare(renderer,camera)).then(()=>{districtsWarmed=true}))
+          // Serialize async WGSL/Metal pipeline compilation passes so concurrent
+          // compileAsync loops never clobber renderer._currentRenderContext or _renderLists.
+          if(!webgpuCombatWarmed){
+            await warmWebGpuCombatPassAsync()
+            renderer.setRenderTarget(target)
+            await stepYield()
+            if(isLost()||linked)return
           }
-          if(firstWave.length){
-            await Promise.all(firstWave)
+          if(!districtsWarmed){
+            const fb=optics.frameBuffer??null
+            ensureTargetGpu(fb)
+            renderer.setRenderTarget(fb)
+            await Promise.resolve(districts.prepare(renderer,camera))
+            districtsWarmed=true
             renderer.setRenderTarget(target)
             await stepYield()
             if(isLost()||linked)return
@@ -894,7 +905,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         }
         if(inActiveClash)return
         if(!cockpitWarmed){
-          renderer.setRenderTarget(optics.frameBuffer??null)
+          const fb=optics.frameBuffer??null
+          ensureTargetGpu(fb)
+          renderer.setRenderTarget(fb)
           await hands.prepare(renderer,camera,seated)
           renderer.setRenderTarget(target)
           await stepYield()
@@ -906,7 +919,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(isLost()||linked||inActiveClash)return
         }
         if(!trafficWarmed){
-          renderer.setRenderTarget(optics.frameBuffer??null)
+          const fb=optics.frameBuffer??null
+          ensureTargetGpu(fb)
+          renderer.setRenderTarget(fb)
           await traffic.prepareFlightAsync?.(renderer,camera)
           trafficWarmed=true
           renderer.setRenderTarget(target)
@@ -914,7 +929,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(isLost()||linked||inActiveClash)return
         }
         if(!streetsWarmed){
-          renderer.setRenderTarget(optics.frameBuffer??null)
+          const fb=optics.frameBuffer??null
+          ensureTargetGpu(fb)
+          renderer.setRenderTarget(fb)
           await streets.prepareFlightAsync?.(renderer,camera)
           streetsWarmed=true
           renderer.setRenderTarget(target)
@@ -922,7 +939,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(isLost()||linked||inActiveClash)return
         }
         if(!reliefWarmed){
-          renderer.setRenderTarget(optics.frameBuffer??null)
+          const fb=optics.frameBuffer??null
+          ensureTargetGpu(fb)
+          renderer.setRenderTarget(fb)
           await relief.prepareFlightAsync?.(renderer,camera)
           reliefWarmed=true
           await stepYield()
@@ -1009,6 +1028,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get vram(){return vramBreakdown()},
     get computeActive(){return computeFx.active},
     get computeCapacity(){return computeFx.capacity},
+    get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||districtsWarmed))},
     get ios120Active(){return false},
     get autoFit(){return autoFitMeta}
   }

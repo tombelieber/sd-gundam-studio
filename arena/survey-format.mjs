@@ -3,7 +3,7 @@ import { getSharedKtx2Manager } from './ktx2-loader.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
+import { checked, decodeMeshIntoSlab, promoteSurveyWebGPUSlab, readHeader, unpackBytes } from './survey-header.mjs'
 import { decodeSurveyInWorker } from './survey-worker.mjs'
 import { surveyPages } from './survey-pages.mjs'
 
@@ -12,6 +12,30 @@ export { readHeader }
 // Two interleaved streams remain packed on the GPU: 16 bytes per vertex.
 // The mesh uses a uniform world scale so the original normals need no correction.
 const decoder = MeshoptDecoder.ready?.then(() => true, () => false)
+
+function finalizeSurveyBounds(g, h, pages) {
+  if (pages) g.userData.surveyPages = pages
+  const top = h.max ? new T.Vector3().fromArray(h.max)
+    .sub(new T.Vector3().fromArray(h.min)).multiplyScalar(1 / h.scale) : new T.Vector3(1, 1, 1)
+  g.boundingBox = new T.Box3(new T.Vector3(), top)
+  g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
+  return g
+}
+
+function geometryFromWebGPUSlab(h, f32Array, indexArray, pages) {
+  const inter = new T.InterleavedBuffer(f32Array, 10)
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.InterleavedBufferAttribute(inter, 3, 0, false))
+  g.setAttribute('uv', new T.InterleavedBufferAttribute(inter, 2, 3, false))
+  g.setAttribute('exposureSeed', new T.InterleavedBufferAttribute(inter, 1, 5, false))
+  g.setAttribute('normal', new T.InterleavedBufferAttribute(inter, 3, 6, false))
+  g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(inter, 1, 9, false))
+  g.setIndex(new T.BufferAttribute(indexArray, 1))
+  finalizeSurveyBounds(g, h, pages)
+  g.userData._wgUpgraded = true
+  g.userData._wgUpgradedSig = 'position,uv,exposureSeed,normal,surfaceClass:1'
+  return g
+}
 
 function geometryFromSlab(h, posArray, faceArray, indexArray, pages) {
   const pos = new T.InterleavedBuffer(posArray, 6)
@@ -23,33 +47,37 @@ function geometryFromSlab(h, posArray, faceArray, indexArray, pages) {
   g.setAttribute('normal', new T.InterleavedBufferAttribute(face, 3, 0, true))
   g.setAttribute('surfaceClass', new T.InterleavedBufferAttribute(face, 1, 3))
   g.setIndex(new T.BufferAttribute(indexArray, 1))
-  if (pages) g.userData.surveyPages=pages
-  // Precomputed local extents avoid a per-vertex bounding pass on arrival.
-  const top = h.max ? new T.Vector3().fromArray(h.max)
-    .sub(new T.Vector3().fromArray(h.min)).multiplyScalar(1 / h.scale) : new T.Vector3(1, 1, 1)
-  g.boundingBox = new T.Box3(new T.Vector3(), top)
-  g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
+  finalizeSurveyBounds(g, h, pages)
   if (globalThis.__ARENA_WEBGPU_RUNTIME__) upgradeGeometryForWebGPU(g)
   return g
 }
 
 export async function surveyGeometry(h, bytes) {
   checked(await decoder)
-  const { vertices, count, bytes: [a, b, c] } = h
+  const { bytes: [a, b, c] } = h
   const raw = await unpackBytes(bytes, a + b + c)
   const { posArray, faceArray, indexArray } = decodeMeshIntoSlab(MeshoptDecoder, h, raw)
-  return geometryFromSlab(h, posArray, faceArray, indexArray, surveyPages(posArray,indexArray))
+  const pages = surveyPages(posArray, indexArray)
+  if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
+    const wg = promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray)
+    return geometryFromWebGPUSlab(h, wg.f32Array, wg.indexArray, pages)
+  }
+  return geometryFromSlab(h, posArray, faceArray, indexArray, pages)
 }
 
 export function surveyAtlas(bitmap, options) {
-  const mobileAniso = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) ? 1 : 4
+  const isCoarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches)
+  const mobileAniso = isCoarse ? 1 : 4
   if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
-    // WebGPU has no VideoFrameTexture/SRGB8_ALPHA8 internalFormat path. Use a
-    // standard sRGB Texture so WebGPURenderer uploads RGBA8 sRGB with mipmaps.
+    // WebGPU has no native gl.generateMipmap(); Three.js runs 11-12 full render passes
+    // synchronously inside WebGPUTextureUtils._generateMipmaps. On coarse mobile, skip
+    // dynamic runtime mipmap passes (0ms upload stall, -33% VRAM) while keeping desktop mips.
+    const useMips = !(options?.noMipmaps || isCoarse)
     const map = new T.Texture(bitmap)
     map.colorSpace = T.SRGBColorSpace
-    map.generateMipmaps = true
-    map.minFilter = T.LinearMipmapLinearFilter
+    map.generateMipmaps = useMips
+    map.minFilter = useMips ? T.LinearMipmapLinearFilter : T.LinearFilter
+    map.magFilter = T.LinearFilter
     map.flipY = false
     map.anisotropy = mobileAniso
     map.needsUpdate = true
@@ -147,19 +175,28 @@ export async function loadOrthophoto(url, loader, decode = globalThis.createImag
   }
 }
 
-export async function fetchSurvey(url, id, tier, signal) {
+export async function fetchSurvey(url, id, tier, signal, options = null) {
   signal?.throwIfAborted?.()
-  const workerJob = decodeSurveyInWorker(url, id, tier, signal)
+  const isWebGPU = Boolean(globalThis.__ARENA_WEBGPU_RUNTIME__)
+  const maxResolution = Number.isInteger(options?.maxResolution) && options.maxResolution > 0 ? options.maxResolution : 0
+  const workerOpts = (isWebGPU || maxResolution > 0) ? { webgpu: isWebGPU, maxResolution } : null
+  const workerJob = decodeSurveyInWorker(url, id, tier, signal, workerOpts)
   if (workerJob) {
     try {
-      const { h, slab, posBytes, indexOffset, u32, bitmap, pages } = await workerJob
+      const { h, slab, posBytes, indexOffset, u32, bitmap, pages, webgpuPromoted } = await workerJob
       const IndexType = u32 ? Uint32Array : Uint16Array
-      const posArray = new Uint16Array(slab, 0, h.vertices * 6)
-      const faceArray = new Int8Array(slab, posBytes, h.vertices * 4)
       const indexArray = new IndexType(slab, indexOffset, h.count)
-      const geometry = geometryFromSlab(h, posArray, faceArray, indexArray, pages)
-      const map = surveyAtlas(bitmap)
-      return { geometry, map, scale: h.scale, min: h.min, resolution: h.resolution }
+      const geometry = webgpuPromoted
+        ? geometryFromWebGPUSlab(h, new Float32Array(slab, 0, h.vertices * 10), indexArray, pages)
+        : geometryFromSlab(
+            h,
+            new Uint16Array(slab, 0, h.vertices * 6),
+            new Int8Array(slab, posBytes, h.vertices * 4),
+            indexArray,
+            pages
+          )
+      const map = surveyAtlas(bitmap, options)
+      return { geometry, map, scale: h.scale, min: h.min, resolution: bitmap.width || h.resolution }
     } catch (error) {
       if (!error?.workerUnavailable) throw error
     }
@@ -168,23 +205,41 @@ export async function fetchSurvey(url, id, tier, signal) {
   if (!response.ok) throw new Error('District package is unavailable')
   const data = new Uint8Array(await response.arrayBuffer())
   const { h, mesh, atlas } = readHeader(data, id, tier)
+  const targetRes = (maxResolution > 0 && h.resolution > maxResolution) ? maxResolution : h.resolution
   const atlasBlob = new Blob([atlas], { type: 'image/webp' })
+  const decodeAtlas = async () => {
+    if (targetRes < h.resolution) {
+      try {
+        return await createImageBitmap(atlasBlob, {
+          resizeWidth: targetRes,
+          resizeHeight: targetRes,
+          resizeQuality: 'medium',
+          colorSpaceConversion: 'none',
+          premultiplyAlpha: 'none'
+        })
+      } catch {}
+    }
+    return createImageBitmap(atlasBlob, {
+      colorSpaceConversion: 'none', premultiplyAlpha: 'none'
+    })
+  }
   let geometry, bitmap
   try {
     const [geoRes, bmpRes] = await Promise.allSettled([
       surveyGeometry(h, mesh),
-      createImageBitmap(atlasBlob, {
-        colorSpaceConversion: 'none', premultiplyAlpha: 'none'
-      })
+      decodeAtlas()
     ])
     geometry = geoRes.status === 'fulfilled' ? geoRes.value : null
     bitmap = bmpRes.status === 'fulfilled' ? bmpRes.value : null
     if (geoRes.status === 'rejected') throw geoRes.reason
     if (bmpRes.status === 'rejected') throw bmpRes.reason
     signal?.throwIfAborted?.()
-    checked(bitmap.width === h.resolution && bitmap.height === h.resolution)
-    const map = surveyAtlas(bitmap)
-    return { geometry, map, scale: h.scale, min: h.min, resolution: h.resolution }
+    checked(
+      (bitmap.width === h.resolution && bitmap.height === h.resolution) ||
+      (bitmap.width === targetRes && bitmap.height === targetRes)
+    )
+    const map = surveyAtlas(bitmap, options)
+    return { geometry, map, scale: h.scale, min: h.min, resolution: bitmap.width || h.resolution }
   } catch (error) {
     geometry?.dispose()
     bitmap?.close()

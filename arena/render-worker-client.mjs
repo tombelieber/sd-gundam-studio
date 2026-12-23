@@ -223,6 +223,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     vram: null,
     computeActive: false,
     computeCapacity: 0,
+    combatReady: false,
     ios120Active: false,
   }
   let autoFitMeta = options.autoFit || null
@@ -289,6 +290,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get vram() { return workerMeta.vram },
     get computeActive() { return workerMeta.computeActive },
     get computeCapacity() { return workerMeta.computeCapacity },
+    get combatReady() { return Boolean(workerMeta.combatReady) },
     get ios120Active() { return ios120ActiveFn ? Boolean(ios120ActiveFn()) : workerMeta.ios120Active },
     get autoFit() { return autoFitMeta },
     get lookPortConnected() { return lookPortConnected },

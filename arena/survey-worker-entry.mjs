@@ -1,6 +1,6 @@
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { parseCityContainer, unpackCitySlab } from './city-data-codec.mjs'
-import { checked, decodeMeshIntoSlab, readHeader, unpackBytes } from './survey-header.mjs'
+import { checked, decodeMeshIntoSlab, promoteSurveyWebGPUSlab, readHeader, unpackBytes } from './survey-header.mjs'
 import { surveyPages } from './survey-pages.mjs'
 
 const READY = MeshoptDecoder.ready?.then(() => true, () => false)
@@ -17,20 +17,38 @@ export function attachSurveyWorker(port, deps = {}) {
   const decoder = deps.decoder ?? MeshoptDecoder
   const inflight = new Map()
 
-  async function handleSurvey({ reqId, url, id, tier }, controller) {
+  async function handleSurvey({ reqId, url, id, tier, webgpu = false, maxResolution = 0 }, controller) {
     const { signal } = controller
     const response = await fetchFn(url, { signal, mode: 'same-origin' })
     if (!response.ok) throw new Error('District package is unavailable')
     const data = new Uint8Array(await response.arrayBuffer())
     if (signal.aborted) return
     const { h, mesh, atlas } = readHeader(data, id, tier)
-    const [readyRes, rawRes, bmpRes] = await Promise.allSettled([
-      ready,
-      unpackBytes(mesh, h.bytes[0] + h.bytes[1] + h.bytes[2]),
-      createBitmapFn(new Blob([atlas], { type: 'image/webp' }), {
+    const targetRes = (Number.isInteger(maxResolution) && maxResolution > 0 && h.resolution > maxResolution)
+      ? maxResolution
+      : h.resolution
+    const atlasBlob = new Blob([atlas], { type: 'image/webp' })
+    const decodeAtlas = async () => {
+      if (targetRes < h.resolution) {
+        try {
+          return await createBitmapFn(atlasBlob, {
+            resizeWidth: targetRes,
+            resizeHeight: targetRes,
+            resizeQuality: 'medium',
+            colorSpaceConversion: 'none',
+            premultiplyAlpha: 'none'
+          })
+        } catch {}
+      }
+      return createBitmapFn(atlasBlob, {
         colorSpaceConversion: 'none',
         premultiplyAlpha: 'none'
       })
+    }
+    const [readyRes, rawRes, bmpRes] = await Promise.allSettled([
+      ready,
+      unpackBytes(mesh, h.bytes[0] + h.bytes[1] + h.bytes[2]),
+      decodeAtlas()
     ])
     const bitmap = bmpRes.status === 'fulfilled' ? bmpRes.value : null
     try {
@@ -43,11 +61,22 @@ export function attachSurveyWorker(port, deps = {}) {
         return
       }
       checked(ok)
-      checked(bitmap.width === h.resolution && bitmap.height === h.resolution)
-      const { slab, posBytes, indexOffset, u32, posArray, indexArray } = decodeMeshIntoSlab(decoder, h, raw)
+      checked(
+        (bitmap.width === h.resolution && bitmap.height === h.resolution) ||
+        (bitmap.width === targetRes && bitmap.height === targetRes)
+      )
+      const { slab, posBytes, indexOffset, u32, posArray, faceArray, indexArray } = decodeMeshIntoSlab(decoder, h, raw)
       const pages=surveyPages(posArray,indexArray)
       if (signal.aborted) {
         bitmap?.close?.()
+        return
+      }
+      if (webgpu) {
+        const wg = promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray)
+        port.postMessage(
+          { reqId, ok: true, h, slab: wg.slab, indexOffset: wg.indexOffset, u32: wg.u32, bitmap, pages, webgpuPromoted: true },
+          pages ? [wg.slab, bitmap, pages.buffer] : [wg.slab, bitmap]
+        )
         return
       }
       port.postMessage(

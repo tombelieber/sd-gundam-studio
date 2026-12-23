@@ -317,28 +317,28 @@
 @media (orientation: portrait) {
   .pilot-controls { --size: 46px; --pad-x: 18px; --pad-y: 16px }
   .pilot-controls .pilot-weapons button { width: 46px; height: 44px }
-  .pilot-controls .pilot-tools button { width: 42px; height: 42px }
+  .pilot-controls .pilot-tools button { width: 40px; height: 38px }
   .pilot-defense { bottom: calc(var(--bottom) + 180px) }
-  .pilot-actions, .pilot-controls .pilot-stick { bottom: calc(var(--bottom) + 60px) }
+  .pilot-actions, .pilot-controls .pilot-stick { bottom: calc(var(--bottom) + 54px) }
   .pilot-actions {
-    width: calc(var(--size) * 3.85);
-    height: calc(var(--size) * 3.5);
+    width: calc(var(--size) * 3.68);
+    height: calc(var(--size) * 3.38);
   }
-  .pilot-actions [data-action="lock"] { left: 4%; top: 0 }
-  .pilot-actions [data-action="boost"] { left: 4%; bottom: 0 }
-  .pilot-controls [data-action="fire"] { right: 24%; top: 24% }
+  .pilot-actions [data-action="lock"] { left: 0; top: 0 }
+  .pilot-actions [data-action="boost"] { left: 0; bottom: 0 }
+  .pilot-controls [data-action="fire"] { right: 28%; top: 27% }
   .pilot-actions [data-action="skill"] {
     left: auto;
-    right: 34%;
-    bottom: calc(100% + 8px);
+    right: 32%;
+    bottom: calc(100% + 6px);
   }
   .pilot-actions [data-action="ult"] {
     left: auto;
     right: 0;
     top: auto;
-    bottom: calc(100% + 8px);
+    bottom: calc(100% + 6px);
   }
-  .pilot-controls .pilot-tools { flex-direction: column; top: max(72px, env(safe-area-inset-top)) }
+  .pilot-controls .pilot-tools { flex-direction: column; top: max(52px, calc(env(safe-area-inset-top) + 12px)) }
   .pilot-tools button:first-child { border-radius: 14px 14px 0 0 }
   .pilot-tools button:last-child, .pilot-free .pilot-tools [data-action="lens"] { border-radius: 0 0 14px 14px }
   .pilot-scope-zoom {
@@ -357,23 +357,23 @@
   .pilot-defense {
     left: auto;
     right: var(--right);
-    bottom: calc(var(--bottom) + 258px);
+    bottom: calc(var(--bottom) + 270px);
     flex-direction: column;
     gap: 3px;
   }
   .pilot-controls .pilot-defense button {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
   }
 }
 @media (max-width: 360px) and (orientation: portrait) {
   .pilot-controls { --size: 40px; --pad-x: 12px; --pad-y: 12px }
   .pilot-controls .pilot-weapons button { width: 42px; height: 42px }
   .pilot-actions {
-    width: calc(var(--size) * 3.8);
-    height: calc(var(--size) * 3.45);
+    width: calc(var(--size) * 3.68);
+    height: calc(var(--size) * 3.38);
   }
-  .pilot-defense { bottom: calc(var(--bottom) + 236px) }
+  .pilot-defense { bottom: calc(var(--bottom) + 244px) }
 }
 @media (max-height: 350px) and (orientation: landscape) {
   .pilot-controls { --size: 42px; --pad-x: 18px; --pad-y: 12px }

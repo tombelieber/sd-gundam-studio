@@ -21,9 +21,18 @@ export function createRoomInviteHud({root, getRoomMeta, getSafeInsets, onToast, 
     const insets = typeof getSafeInsets === 'function' ? getSafeInsets() : null
     const safeTop = Number.isFinite(insets?.top) ? insets.top : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0)
     const safeRight = Number.isFinite(insets?.right) ? insets.right : 0
+    const safeLeft = Number.isFinite(insets?.left) ? insets.left : 0
     if (touch || w < 860) {
+      if (h > w && w < 640) {
+        root.dataset.placement = 'portrait'
+        root.style.top = (Math.max(12, pad) + safeTop + 26) + 'px'
+        root.style.left = (Math.max(66, pad + 48) + safeLeft) + 'px'
+        root.style.right = ''
+        return
+      }
       root.dataset.placement = 'compact'
-      root.style.top = (Math.max(48, pad + 32) + safeTop) + 'px'
+      root.style.top = (Math.max(44, pad + 28) + safeTop) + 'px'
+      root.style.left = ''
       root.style.right = ''
       return
     }
@@ -32,6 +41,7 @@ export function createRoomInviteHud({root, getRoomMeta, getSafeInsets, onToast, 
     const rightOffset = Math.max(pad + safeRight, Math.round(w - radarLeft + 12))
     root.dataset.placement = 'desktop'
     root.style.top = (pad + safeTop) + 'px'
+    root.style.left = ''
     root.style.right = rightOffset + 'px'
   }
 

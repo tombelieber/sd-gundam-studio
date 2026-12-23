@@ -32,7 +32,7 @@ const titles={
   clock:['Clock Tower','尖沙咀鐘樓'],museum:['Space Museum','香港太空館'],hsbc:['HSBC Main Building','滙豐總行大廈'],
   k11:['Victoria Dockside','尖沙咀海濱'],wheel:['Observation Wheel','香港摩天輪'],hopewell:['Hopewell Centre','合和中心']
 }
-function bearing(g,w,h,p,cam,zh){
+function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54){
   const code=typeof zh==='string'?(normalizeLocale(zh)||'en'):(zh?'zh-HK':'en')
   const isZh=isZhLocale(code)
   let aim=.26,hasChosen=false
@@ -49,11 +49,13 @@ function bearing(g,w,h,p,cam,zh){
   const {x,y,b}=chosenScratch
   const d=Math.round(Math.hypot(p.x-b.x,p.y-b.h,p.z-b.z)*5)
   const cx=(x+1)*w/2,cy=(1-y)*h/2
-  const offset=cy>h/2?55:-53
+  const rawOffset=cy>h/2?55:-53
+  const offset=(cy+rawOffset+15>bottomHudTop&&cy-53-15>=topSafeY)?-53:rawOffset
+  const labelY=clamp(cy+offset,topSafeY+14,Math.max(topSafeY+14,bottomHudTop-15))
   g.save()
   g.globalAlpha=clamp((.26-aim)*14,0,1)
   g.strokeStyle=blue;g.lineWidth=1.5
-  g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,cy+offset);g.stroke()
+  g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,labelY);g.stroke()
   plate(g,cx-2,cy-2,4,4,blue,0)
   const title=translate(titles[b.key][0],titles[b.key][1],code)
   const label=(isZh||code==='en'?title:title)+'   '+d+' m'
@@ -65,8 +67,8 @@ function bearing(g,w,h,p,cam,zh){
     labelWidthCache.set(label,measured)
   }
   const len=Math.min(w*.72,measured+23)
-  glass(g,cx-len/2,cy+offset-14,len,27,13.5,'rgba(6,20,34,0.68)','rgba(148,228,255,0.28)',false)
-  type(g,label,cx,cy+offset,15,blue,'center',len-14)
+  glass(g,cx-len/2,labelY-14,len,27,13.5,'rgba(6,20,34,0.68)','rgba(148,228,255,0.28)',false)
+  type(g,label,cx,labelY,15,blue,'center',len-14)
   g.restore()
 }
 // Subtle ~2% curved outer visor edge framing when in 1st-person Holo-Visor mode.
@@ -664,12 +666,16 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       const since = t - sniperEquipAt
       if (since >= 0 && since < 6.5) {
         const a = Math.min(1, since / 0.25) * Math.min(1, (6.5 - since) / 0.8)
-        drawSniperPrompt(g, w, h, a, code, touch, !!opts.reduced, t)
+        const touchShieldTop = touch && layout?.y ? (cruising ? layout.y - 6 : layout.y - 26) : 0
+        drawSniperPrompt(g, w, h, a, code, touch, !!opts.reduced, t, touchShieldTop)
       }
     }
     if(me.hp>0&&!touch&&!scoped)drawReticleArcs(g,w,h,me,opts,code,t,scale,arcFxScratch)
     track.draw(g,code)
-    if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, code)
+    const bearingBottomCap = touch
+      ? (layout && !(layout.tools?.height > 100 && w < 620) ? Math.max(120, (cruising ? layout.y : layout.y - 24) - 8) : h - pad - safeBottom - 64)
+      : (h - pad - safeBottom - 114 * scale)
+    if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, code, bearingBottomCap, safe + 50)
     g.save()
     g.textBaseline='middle'
     const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight+insetX)
@@ -786,8 +792,10 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     hpHitScratch.shakeX=!opts.reduced&&hitAge>=0&&hitAge<0.22?Math.sin(hitAge*88)*shakeAmp*(1-hitAge/0.22):0
 
     const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
-    const stacked=touch&&vertical&&w<620&&h<712&&!track.active
-    const compactY=y+(opts.diagnostics?56:31)
+    const stacked=touch&&vertical&&w<620&&!track.active
+    const inviteDomShown=typeof document!=='undefined'&&document.getElementById('hudInvite')?.hidden===false
+    const inviteClearance=stacked&&(opts.online||inviteDomShown)&&!scoped?40:0
+    const compactY=y+(opts.diagnostics?56:31)+inviteClearance
     if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh,stacked?compactY+104:0)
     else if(edge<10){
       glass(g,w/2-112,h*.29,224,28,14,'rgba(8,22,36,0.68)','rgba(255,212,100,0.48)',false)

@@ -113,8 +113,11 @@ export function createStreamWorkerClient(env = {}) {
   }
 
   return {
-    decodeSurvey(url, id, tier, signal) {
-      return request({ type: 'survey', url: resolveUrl(url), id, tier }, signal)
+    decodeSurvey(url, id, tier, signal, opts = null) {
+      const msg = { type: 'survey', url: resolveUrl(url), id, tier }
+      if (opts?.webgpu) msg.webgpu = true
+      if (opts?.maxResolution > 0) msg.maxResolution = opts.maxResolution
+      return request(msg, signal)
     },
     decodeWing(url, maxBytes, width, height, signal) {
       return request({ type: 'wing', url: resolveUrl(url), maxBytes, width, height }, signal)
@@ -127,6 +130,6 @@ export function createStreamWorkerClient(env = {}) {
 }
 
 const shared = createStreamWorkerClient()
-export const decodeSurveyInWorker = (url, id, tier, signal) => shared.decodeSurvey(url, id, tier, signal)
+export const decodeSurveyInWorker = (url, id, tier, signal, opts = null) => shared.decodeSurvey(url, id, tier, signal, opts)
 export const decodeWingInWorker = (url, maxBytes, width, height, signal) => shared.decodeWing(url, maxBytes, width, height, signal)
 export const decodeCityInWorker = (url, signal) => shared.decodeCity(url, signal)

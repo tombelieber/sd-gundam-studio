@@ -15,7 +15,7 @@ export function poseLayers(rig,asset){
   const body=n['ZGMF-X20A']
   const q=new Quaternion(),basis=new Quaternion(),e=new Euler()
   const line=new Vector3(),targetAxis=new Vector3()
-  const relSetMat=new Matrix4(),lockWorldMat=new Matrix4(),lockLocalMat=new Matrix4()
+  const relSetMat=new Matrix4(),lockWorldMat=new Matrix4(),lockLocalMat=new Matrix4(),tmpScale=new Vector3()
   const fly=bones.map((b,i)=>({b,p:asset.poses.fly[i]}))
   const lower=fly.filter(({b})=>legs.test(b.name))
   const belt=fly.find(({b})=>b===n.Pelvis).p
@@ -61,11 +61,23 @@ export function poseLayers(rig,asset){
       const read=clamp(.34+.64*m.air+.41*Math.abs(m.lag),0,1)
       n.Helmet.quaternion.slerp(basis,headMix*Math.min(read,1.04/Math.max(.001,difference)))
     }
-    const arms=balance*(1-m.release)*(1-(gear?.shield||0))*emoteCalm
-    if(arms<.001)return
     const setL=n['Set.L'],setR=n['Set.R'],wristR=n['Wrist.R']
-    const lockLinkedR=gear?.id==='linked'&&setL?.scale?.x>.01&&setR?.scale?.x>.01&&Boolean(wristR)
-    if(lockLinkedR){
+    const lockLinkedR=gear?.id==='linked'&&gear?.phase!=='stowed'&&!gear?.guarding&&(gear?.draw??1)>=0.88&&setL?.scale?.x>.01&&setR?.scale?.x>.01&&Boolean(wristR)
+    const weldLinked=()=>{
+      if(!lockLinkedR)return
+      ;(mesh.parent||mesh).updateMatrixWorld(true)
+      if(gear?.linkedDock)lockWorldMat.multiplyMatrices(setL.matrixWorld,gear.linkedDock)
+      else lockWorldMat.copy(setL.matrixWorld).multiply(relSetMat)
+      lockLocalMat.copy(wristR.matrixWorld).invert().multiply(lockWorldMat)
+      lockLocalMat.decompose(setR.position,setR.quaternion,tmpScale)
+      setR.scale.copy(setL.scale)
+    }
+    const arms=balance*(1-m.release)*(1-(gear?.shield||0))*emoteCalm
+    if(arms<.001){
+      weldLinked()
+      return
+    }
+    if(lockLinkedR&&!gear?.linkedDock){
       ;(mesh.parent||mesh).updateMatrixWorld(true)
       relSetMat.copy(setL.matrixWorld).invert().multiply(setR.matrixWorld)
     }
@@ -105,12 +117,7 @@ export function poseLayers(rig,asset){
       }else elbow.rotateX(sideArms*(-.115*mantle+.18*oppose+.11*tuck))
       n['Shoulder.'+side]?.rotateZ(sideArms*drive*s*(.06*m.liftOff+.04*mantle))
     }
-    if(lockLinkedR){
-      ;(mesh.parent||mesh).updateMatrixWorld(true)
-      lockWorldMat.copy(setL.matrixWorld).multiply(relSetMat)
-      lockLocalMat.copy(wristR.matrixWorld).invert().multiply(lockWorldMat)
-      lockLocalMat.decompose(setR.position,setR.quaternion,setR.scale)
-    }
+    weldLinked()
   }
 
   return function paint(p,m){

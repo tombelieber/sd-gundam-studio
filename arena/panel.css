@@ -167,6 +167,7 @@ body:has(#board.stand-live:not([hidden]))>#notice{top:auto;bottom:max(18px,env(s
 .invite-banner-copy span{font-size:11.5px;line-height:1.3;color:#c9e8fa;overflow-wrap:anywhere}
 #hudInvite{position:fixed;z-index:35;display:inline-flex;align-items:center;gap:5px;pointer-events:auto;user-select:none}
 #hudInvite[data-placement="compact"]{left:50%;transform:translateX(-50%)}
+#hudInvite[data-placement="portrait"]{transform:none}
 #hudInviteCopy,#hudInviteShare{height:30px;border-radius:999px;color:#f4fbff;background:linear-gradient(155deg,rgba(16,30,44,.72),rgba(6,15,26,.84));-webkit-backdrop-filter:blur(22px) saturate(185%);backdrop-filter:blur(22px) saturate(185%);border:1px solid rgba(130,232,255,.44);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 8px 24px rgba(0,12,26,.42);font:700 12px/1 var(--font);letter-spacing:.03em;white-space:nowrap}
 #hudInviteCopy{padding:0 12px 0 8px;gap:6px}
 #hudInviteCopy:is(:lang(zh-HK),:lang(zh-TW),:lang(zh-CN),:lang(ja),:lang(ko),:lang(th)){font-family:'PingFang HK','PingFang TC','PingFang SC','Hiragino Sans','Apple SD Gothic Neo','Thonburi',system-ui,sans-serif;letter-spacing:.01em}
@@ -183,7 +184,7 @@ body:has(#board.stand-live:not([hidden]))>#notice{top:auto;bottom:max(18px,env(s
  .pilot-touch body>#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting:not([hidden])~#notice{top:calc(max(13dvh,172px) + var(--safe-top))}
 }
 @media(max-width:640px){
- #reconnecting,#hudInvite[data-placement="compact"]:not([hidden])~#reconnecting{top:calc(var(--safe-top) + 92px)}
+ #reconnecting,#hudInvite:is([data-placement="compact"],[data-placement="portrait"]):not([hidden])~#reconnecting{top:calc(var(--safe-top) + 92px)}
 }
 @media(orientation:portrait) and (min-width:620px) and (max-width:640px){
  .pilot-touch body>#reconnecting:not([hidden])~#notice{top:calc(138px + var(--safe-top))}

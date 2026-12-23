@@ -270,6 +270,12 @@ export function lensTSL(renderer, options = null) {
     return count
   }
 
+  function syncSceneTargetGpu() {
+    if (scenePass?.renderTarget && renderer?._initialized !== false && typeof renderer?.initRenderTarget === 'function') {
+      try { renderer.initRenderTarget(scenePass.renderTarget) } catch {}
+    }
+  }
+
   function applyScale() {
     const w = Math.max(1, renderer?.domElement?.width || 1280)
     const h = Math.max(1, renderer?.domElement?.height || 720)
@@ -283,6 +289,7 @@ export function lensTSL(renderer, options = null) {
       lastPassH = sh
       scenePass?.setResolutionScale?.(renderScale)
       scenePass?.setSize?.(w, h)
+      syncSceneTargetGpu()
     }
     uUvScale.value.set(1, 1)
     uUvMax.value.set(1, 1)
@@ -578,6 +585,7 @@ export function lensTSL(renderer, options = null) {
     const initH = Math.max(1, renderer?.domElement?.height || 720)
     scenePass.setResolutionScale?.(renderScale)
     scenePass.setSize?.(initW, initH)
+    syncSceneTargetGpu()
     // Mirror WebGL2 arena/lens.mjs: render 1P foreground (forearms + MX2200 beam shields)
     // directly into scenePass.renderTarget BEFORE HDR bloom + ACES tonemapping, so beam
     // shields receive full HDR bloom and never disturb the swapchain color/depth buffers.
@@ -623,6 +631,7 @@ export function lensTSL(renderer, options = null) {
       const w = Math.max(1, renderer.domElement.width || 1280)
       const h = Math.max(1, renderer.domElement.height || 720)
       pipeline.setSize?.(w, h)
+      syncSceneTargetGpu()
     }
     applyScale()
   }

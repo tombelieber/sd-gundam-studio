@@ -388,7 +388,7 @@ export function touchControls(canvas, state, signal, {onScoreToggle, onScopeZoom
     if (weapon === 5) return tr('SCOPE', '開鏡')
     if (weapon === 1) return tr('DASH', '突斬')
     if (weapon === 2) return state.twinSalvoMode ? tr('SALVO', '齊射') : tr('RAPID', '連射')
-    if (weapon === 6) return state.dragoonMode ? '8×' : tr('FOLLOW', '護衛')
+    if (weapon === 6) return state.dragoonMode ? tr('SWARM', '包圍') : tr('ABOVE', '空中')
     return tr('LOCK', '自瞄')
   }
   function sync() {

@@ -88,3 +88,40 @@ export function decodeMeshIntoSlab(decoder, h, raw) {
   )
   return out
 }
+
+/**
+ * Promote decoded survey 16-bit/8-bit interleaved streams into a single 10-float
+ * WebGPU-aligned Transferable slab OFF-THREAD so the 120Hz render thread does 0ms
+ * of attribute conversion work in upgradeGeometryForWebGPU().
+ */
+export function promoteSurveyWebGPUSlab(h, posArray, faceArray, indexArray) {
+  const vertices = h.vertices
+  const count = h.count
+  const u32 = vertices > 65535
+  const IndexType = u32 ? Uint32Array : Uint16Array
+  const vertFloats = vertices * 10
+  const indexOffset = vertFloats * 4
+  const indexBytes = align4(count * IndexType.BYTES_PER_ELEMENT)
+  const slab = new ArrayBuffer(indexOffset + indexBytes)
+  const f32 = new Float32Array(slab, 0, vertFloats)
+  const idxOut = new IndexType(slab, indexOffset, count)
+  idxOut.set(indexArray)
+  const invU16 = 1 / 65535
+  const invI8 = 1 / 127
+  for (let i = 0, pOff = 0, fOff = 0, dOff = 0; i < vertices; i++, pOff += 6, fOff += 4, dOff += 10) {
+    f32[dOff] = posArray[pOff] * invU16
+    f32[dOff + 1] = posArray[pOff + 1] * invU16
+    f32[dOff + 2] = posArray[pOff + 2] * invU16
+    f32[dOff + 3] = posArray[pOff + 3] * invU16
+    f32[dOff + 4] = posArray[pOff + 4] * invU16
+    f32[dOff + 5] = posArray[pOff + 5]
+    const nx = faceArray[fOff] * invI8
+    const ny = faceArray[fOff + 1] * invI8
+    const nz = faceArray[fOff + 2] * invI8
+    f32[dOff + 6] = nx < -1 ? -1 : nx
+    f32[dOff + 7] = ny < -1 ? -1 : ny
+    f32[dOff + 8] = nz < -1 ? -1 : nz
+    f32[dOff + 9] = faceArray[fOff + 3]
+  }
+  return { slab, f32Array: f32, indexArray: idxOut, indexOffset, u32 }
+}

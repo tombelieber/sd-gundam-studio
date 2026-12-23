@@ -183,9 +183,30 @@ export function installWorkerShims(target = globalThis, opts = {}) {
   defineProp('document', { value: doc, writable: true })
 
   // Dedicated Worker never blocks the browser UI thread; avoid Three.js compileAsync
-  // falling back to 16.7ms rAF sleeps per shader stage (~800 frames = 13.6s).
+  // falling back to 16.7ms rAF sleeps (~13.6s) while yielding real 0ms macrotasks via
+  // MessageChannel so Safari WebKit Worker rAF never starves in a microtask loop.
   if (!target.scheduler || typeof target.scheduler.yield !== 'function') {
-    defineProp('scheduler', { value: { yield: () => Promise.resolve() }, writable: true })
+    const yieldFn = typeof MessageChannel === 'function'
+      ? (() => {
+          let ch = null
+          const queue = []
+          return () => new Promise(resolve => {
+            if (!ch) {
+              ch = new MessageChannel()
+              ch.port2.unref?.()
+              ch.port1.onmessage = () => {
+                const fn = queue.shift()
+                if (!queue.length) ch.port1.unref?.()
+                if (fn) fn()
+              }
+            }
+            ch.port1.ref?.()
+            queue.push(resolve)
+            ch.port2.postMessage(0)
+          })
+        })()
+      : () => new Promise(resolve => setTimeout(resolve, 0))
+    defineProp('scheduler', { value: { yield: yieldFn }, writable: true })
   }
 
   // Keep globalThis.location.search readable by renderer-backend.mjs without mutating read-only WorkerLocation.
@@ -366,6 +387,7 @@ function startWorkerRuntime(scope) {
           vram: eng?.vram ?? null,
           computeActive: Boolean(eng?.computeActive),
           computeCapacity: eng?.computeCapacity ?? 0,
+          combatReady: Boolean(eng?.combatReady),
           ios120Active: Boolean(eng?.ios120Active),
           hudMs: lastHudMs,
         }
@@ -652,6 +674,7 @@ function startWorkerRuntime(scope) {
           vram: eng?.vram ?? null,
           computeActive: Boolean(eng?.computeActive),
           computeCapacity: eng?.computeCapacity ?? 0,
+          combatReady: Boolean(eng?.combatReady),
           ios120Active: Boolean(eng?.ios120Active),
         },
         q: game.q,

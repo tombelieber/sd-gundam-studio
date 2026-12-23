@@ -250,6 +250,7 @@ export function sortiePose(rig,asset){
     f.emoteOpts=emoteActive?{hideProps:true,ultPct,onGround:false,reduced}:null
     if(emoteActive)applyEmotePose(n,emoteId,emoteClock,emoteWeight,f.emoteOpts)
     const shieldLevel=Math.max(f.shield,passivePanels.L,passivePanels.R)
+    if(!emoteActive)combat?.weldLinkedRifle?.(f)
     guard?.(pulse,t,!menu&&shieldLevel>.001)
     record(bones,last)
     mounted=true

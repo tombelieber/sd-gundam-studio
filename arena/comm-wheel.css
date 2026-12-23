@@ -323,7 +323,7 @@
   .cwheel-caption {font-size: 10px; bottom: -30px}
   .cwheel-mobile-btn {
     left: max(18px, calc(env(safe-area-inset-left) + 12px));
-    top: calc(max(12px, env(safe-area-inset-top)) + 206px);
+    top: calc(max(52px, calc(env(safe-area-inset-top) + 12px)) + 230px);
     bottom: auto;
   }
   .cwheel-mobile-btn:not([hidden]) {display: inline-flex}
@@ -333,6 +333,15 @@
     top: auto;
     left: max(24px, 4.4vw, calc(env(safe-area-inset-left) + 16px));
     bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 236px);
+  }
+}
+@media (max-height: 385px) and (orientation: landscape) {
+  .cwheel-mobile-btn {
+    top: calc(max(10px, env(safe-area-inset-top)) + 44px);
+    bottom: auto;
+    left: max(18px, 4.4vw, calc(env(safe-area-inset-left) + 16px));
+    min-height: 38px;
+    padding: 0 12px;
   }
 }
 @media (max-width: 552px) and (orientation: landscape) {

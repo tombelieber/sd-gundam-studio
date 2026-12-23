@@ -11,6 +11,8 @@ import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
 const REACH = [0, 42, 118]
 const MOBILE_BASE_REACH = [55, 80, 140]
+const WEBGPU_MOBILE_BASE_REACH = [60, 88, 150]
+const WEBGPU_MOBILE_DETAIL_REACH = 54
 const byDistance = (a, b) => a.distance - b.distance || a.score - b.score
 const byScore = (a, b) => a.score - b.score
 
@@ -60,6 +62,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
   const coarseMobile = !!options?.coarseMobile
+  const webgpuMobile = coarseMobile && !!options?.isWebGPU
+  const detailLoadOpts = webgpuMobile ? { maxResolution: 2048, noMipmaps: true } : null
+  const baseLoadOpts = webgpuMobile ? { noMipmaps: true } : null
   let quality = 0, pending = null
   for (const region of surveyRegistry) {
     const entry = paths?.survey?.find(asset => asset.id === region.id)
@@ -110,7 +115,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     const { region, entry } = item
     let mesh
     try {
-      const { geometry, map, scale, min } = await load(entry[tier], region.id, tier, signal)
+      const loadOpts = tier === 'detail' ? detailLoadOpts : baseLoadOpts
+      const { geometry, map, scale, min } = loadOpts
+        ? await load(entry[tier], region.id, tier, signal, loadOpts)
+        : await load(entry[tier], region.id, tier, signal)
       mesh = shell(geometry, map)
       mesh.name = 'District ' + region.id + ' · ' + tier
       mesh.position.fromArray(min)
@@ -256,9 +264,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function setQuality(q) {
     q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
     quality = q
+    const maxResident = webgpuMobile ? (q >= 1 ? 1 : 0) : (coarseMobile && q <= 1 ? 0 : q)
     const resident = districts.filter(item => item.detail).sort(byDistance)
-    if (q <= resident.length) pending?.abort()
-    for (let i=q; i<resident.length; ++i) evict(resident[i])
+    if (maxResident <= resident.length) pending?.abort()
+    for (let i=maxResident; i<resident.length; ++i) evict(resident[i])
     for (const item of districts) {
       if (item.base) item.base.castShadow = q === 2
       if (item.detail) item.detail.castShadow = q === 2
@@ -269,13 +278,20 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (!districts.length || lifecycle.signal.aborted) return
     // The mast and museum use the shared match clock, including late joins.
     light.update(scene, weather, state?.time ?? t)
-    // Skip mid-flight 4K detail atlas uploads on coarse/mobile q<=1 to prevent >120ms mipmap stalls.
-    const reach = (coarseMobile && quality <= 1) ? 0 : REACH[quality]
+    // Skip mid-flight 4K detail atlas uploads on legacy WebGL2 coarse/mobile q<=1 to prevent >120ms mipmap stalls.
+    // On 2027 WebGPU mobile (off-thread Float32 slab + 2K downscaled zero-mip atlas = 16MB), keep the nearest 1 district razor-sharp!
+    const reach = webgpuMobile
+      ? (quality >= 2 ? REACH[2] : quality >= 1 ? WEBGPU_MOBILE_DETAIL_REACH : 0)
+      : (coarseMobile && quality <= 1) ? 0 : REACH[quality]
+    const detailBudget = webgpuMobile ? (quality >= 1 ? 1 : 0) : quality
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix, camera.coordinateSystem)
     }
-    const baseReach = coarseMobile ? (MOBILE_BASE_REACH[quality] ?? 0) : Infinity
+    const baseReachTable = webgpuMobile ? WEBGPU_MOBILE_BASE_REACH : MOBILE_BASE_REACH
+    const baseReach = coarseMobile ? (baseReachTable[quality] ?? 0) : Infinity
+    const baseEvictPad = webgpuMobile ? 115 : 75
+    const baseHoldMax = webgpuMobile ? 15 : 5
     let next = null, worst = null, count = 0, nextBase = null
     for (let i = 0; i < districts.length; ++i) {
       const item = districts[i]
@@ -289,9 +305,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
             (!nextBase || item.score < nextBase.score)) nextBase = item
         continue
       }
-      if (coarseMobile && !item.region.flightOnly && distance >= baseReach + 75) {
+      if (coarseMobile && !item.region.flightOnly && distance >= baseReach + baseEvictPad) {
         item.baseHold = (item.baseHold || 0) + dt
-        if (item.baseHold > 5) {
+        if (item.baseHold > baseHoldMax) {
           if (item.detail) evict(item)
           released.invalidate(item.base)
           destroy(item.base)
@@ -309,14 +325,14 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.base.renderOrder=-1-1/(1+distance)
       if (item.detail) {
         item.detail.renderOrder=item.base.renderOrder
-        const near = quality > 0 && distance < reach + 55
+        const near = detailBudget > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
         if (item.hold > 5) evict(item)
         else {
           ++count
           if (!worst || distance > worst.distance || (distance === worst.distance && item.score > worst.score)) worst = item
         }
-      } else if (!item.degraded && item.entry.detail && item.score < reach &&
+      } else if (!item.degraded && item.entry.detail && detailBudget > 0 && item.score < reach &&
           (!next || item.score < next.score)) next = item
     }
     if (nextBase && !nextBase.fetching) {
@@ -327,7 +343,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         .finally(() => { if (nextBase.fetching === controller) nextBase.fetching = null })
     }
     if (!next || pending) return
-    if (count >= quality) {
+    if (count >= detailBudget) {
       // Hysteresis at a shared street avoids cycling 4K atlases every frame.
       if (!worst || worst.distance < next.distance + 30 || (worst.hold > 0 && worst.hold < .45)) return
       evict(worst)

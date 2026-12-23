@@ -94,6 +94,52 @@ export function clearTslRuntime() {
  * Lazily imports `three/webgpu`, `three/tsl`, and `BloomNode` only when WebGPU is
  * requested/available so cold-start WebGL2 sessions pay zero TSL parse cost.
  */
+function patchReferenceNodeTextureInit(WebGPU, TSL) {
+  try {
+    const sample = TSL?.materialReference?.('map', 'texture')
+    let proto = sample ? Object.getPrototypeOf(sample) : null
+    while (proto && !Object.prototype.hasOwnProperty.call(proto, 'setNodeType')) {
+      proto = Object.getPrototypeOf(proto)
+    }
+    if (!proto || proto.__sdgSafeTexturePatched) return
+    const origSetNodeType = proto.setNodeType
+    const origUpdateValue = proto.updateValue
+    let fallbackTex = null
+    const getFallbackTex = () => {
+      if (!fallbackTex) {
+        const TexCtor = WebGPU?.DataTexture || T.DataTexture
+        fallbackTex = new TexCtor(new Uint8Array([255, 255, 255, 255]), 1, 1)
+        fallbackTex.needsUpdate = true
+      }
+      return fallbackTex
+    }
+    proto.setNodeType = function setNodeTypeSafe(uniformType) {
+      if (uniformType === 'texture' && this.count === null && !Array.isArray(this.getValueFromReference())) {
+        const initial = this.getValueFromReference()
+        const valid = initial && initial.isTexture === true ? initial : getFallbackTex()
+        const node = TSL.texture(valid)
+        if (this.group !== null) node.setGroup(this.group)
+        if (this.name !== null) node.setName(this.name)
+        this.node = node
+        return
+      }
+      return origSetNodeType.call(this, uniformType)
+    }
+    if (typeof origUpdateValue === 'function') {
+      proto.updateValue = function updateValueSafe() {
+        if (this.uniformType === 'texture' && this.count === null) {
+          if (this.node === null) this.setNodeType(this.uniformType)
+          const val = this.getValueFromReference()
+          this.node.value = val && val.isTexture === true ? val : getFallbackTex()
+          return
+        }
+        return origUpdateValue.call(this)
+      }
+    }
+    Object.defineProperty(proto, '__sdgSafeTexturePatched', { value: true })
+  } catch {}
+}
+
 export async function ensureTslRuntime() {
   if (state.cachedRuntime) return state.cachedRuntime
   if (!state.pendingRuntime) {
@@ -102,6 +148,7 @@ export async function ensureTslRuntime() {
       import('three/tsl'),
       import('three/addons/tsl/display/BloomNode.js')
     ]).then(([WebGPU, TSL, bloomMod]) => {
+      patchReferenceNodeTextureInit(WebGPU, TSL)
       state.cachedRuntime = {
         WebGPU,
         TSL,

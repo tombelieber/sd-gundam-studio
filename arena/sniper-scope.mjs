@@ -780,12 +780,30 @@ export function drawSniperScope(ctx, w, h, scope, me, t = 0, zh = false, reduced
 
 // Clean eye-level Liquid Glass micro-prompt shown briefly beneath the center reticle
 // when equipping Weapon 5 so players immediately discover Hold RMB -> 2x-16x Sniper Scope.
-export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, reduced = false, t = 0) {
+export function drawSniperPrompt(ctx, w, h, alpha, zh = false, touch = false, reduced = false, t = 0, avoidTopY = 0) {
   if (!(alpha > 0.02) || !w || !h) return
   const code = resolveScopeLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const cx = w / 2
-  const cy = touch ? Math.min(h - 68, h / 2 + 64) : h / 2 + 84
+  const arcR = Math.round(clamp(Math.min(w, h) * 0.145, 92, 188))
+  let cy
+  if (touch) {
+    if (w > h) {
+      // Landscape phones: sit cleanly in the upper sky lane above the center reticle,
+      // clear of both the 3P Gundam wings and lower weapon/HP cards.
+      cy = Math.max(96, Math.round(h / 2 - 52))
+    } else {
+      const rawCy = Math.min(h - 68, h / 2 + 56)
+      if (avoidTopY > 0 && rawCy + 16 > avoidTopY) {
+        cy = avoidTopY - 20 >= h / 2 + 30 ? avoidTopY - 20 : Math.max(88, h / 2 - 50)
+      } else {
+        cy = rawCy
+      }
+    }
+  } else {
+    // Sit cleanly below the lower tips of both peripheral reticle arcs (arcR * sin(0.56) + 32px clearance).
+    cy = Math.round(h / 2 + Math.max(102, arcR * Math.sin(0.56) + 32))
+  }
   const pulse = reduced ? 0.75 : 0.6 + 0.4 * Math.sin(t * 4.2)
   const keyText = touch ? tr('LOCK', '準星鍵') : tr('HOLD RMB', '按住右鍵')
   const actionText = touch

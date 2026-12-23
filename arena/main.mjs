@@ -289,7 +289,8 @@ const roomMeta=()=>{
   }
 }
 let lastScopedInvite=false
-const inviteHud=createRoomInviteHud({root:el('hudInvite'),getRoomMeta:roomMeta,getSafeInsets:readSafeInsets,onToast:toast,t,analytics})
+const hudInviteEl=el('hudInvite')
+const inviteHud=createRoomInviteHud({root:hudInviteEl,getRoomMeta:roomMeta,getSafeInsets:readSafeInsets,onToast:toast,t,analytics})
 const syncInviteHud=()=>inviteHud.sync({visible:active()&&!session.paused&&!diagnostics.clean&&!mapZoom.open&&!roomChat?.isOpen?.()&&!scoreInteractive&&!(game?.scope?.open>0.35)})
 function chatTeamTone(pilotId,team){
   if(!session?.state)return 'neutral'
@@ -707,7 +708,8 @@ function disableGpuHudRuntime(){
   }
   setHudCanvasHidden(false)
 }
-let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0
+let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0,tier1RecoverSec=0
+let nativeHighHzConfirmed=(measuredHz||0)>=90
 const freezeWatchdog=createFreezeWatchdog({
   graceMs:3500,
   onFirstFreeze({frameMs}){
@@ -717,12 +719,17 @@ const freezeWatchdog=createFreezeWatchdog({
   },
   onTier1Mitigate({reason}){
     runtimeFallbackReason=reason
+    tier1RecoverSec=0
     controls.iosPromotion?.suspend?.(reason)
     disableGpuHudRuntime()
     if(game&&opts.quality==='auto')game.quality('1')
-    game?.setMaxTargetHz?.(60)
+    // Never permanently clamp unlocked 120Hz displays (native Safari 120Hz / ProMotion)
+    // down to 60 FPS on a transient asset/toolbar/screenshot spike; let DRS scale pixels smoothly.
+    const keepHighHz=opts.fpsCap!=='60'&&(nativeHighHzConfirmed||(measuredHz||0)>=90||(autoFitProfile?.targetHz||0)>=120||opts.fpsCap==='120')
+    const mitigatedHz=keepHighHz?Math.max(120,measuredHz||autoFitProfile?.targetHz||120):60
+    game?.setMaxTargetHz?.(mitigatedHz)
     if(autoFitProfile){
-      autoFitProfile={...autoFitProfile,fallbackReason:reason,useGpuHud:false,ios120:false,targetHz:60}
+      autoFitProfile={...autoFitProfile,fallbackReason:reason,useGpuHud:false,ios120:keepHighHz?autoFitProfile.ios120:false,targetHz:mitigatedHz}
       game?.setAutoFit?.(autoFitProfile)
     }
   },
@@ -1644,6 +1651,7 @@ addEventListener('pagehide',()=>{
 })
 function resize(){
   profiler.resetGap()
+  freezeWatchdog.notifyResume()
   game?.resize()
   instruments.resize()
   syncInviteHud()
@@ -1652,6 +1660,7 @@ function resize(){
   last=0
 }
 addEventListener('resize',resize)
+addEventListener('orientationchange',resize)
 visualViewport?.addEventListener('resize',resize)
 if(typeof ResizeObserver==='function'&&view){
   const viewObserver=new ResizeObserver(()=>resize())
@@ -1825,7 +1834,7 @@ function battle(dt,rawFrameMs=dt*1000){
   diagnostics.twinSalvoMode=controls.twinSalvoMode
   diagnostics.mobilityMode=controls.mobilityMode
   diagnostics.reduced=opts.reduced
-  diagnostics.online=!!cur.link
+  diagnostics.online=!!cur.link||Boolean(hudInviteEl&&!hudInviteEl.hidden)
   diagnostics.reconnecting=!!cur.reconnecting
   diagnostics.room=roomMeta()
   diagnostics.scoresOpen=displayScores
@@ -1848,10 +1857,23 @@ function battle(dt,rawFrameMs=dt*1000){
   if(!cur.paused){
     const workerP95=(game.offscreenWorker&&game.workerP95Ms>0)?game.workerP95Ms:0
     const p95Now=workerP95||diagnostics.p95||0
+    const liveFps=game.offscreenWorker&&game.workerFps>0?game.workerFps:(diagnostics.fps||0)
+    if(liveFps>=78)nativeHighHzConfirmed=true
+    if(autoFitProfile?.targetHz===60&&opts.fpsCap!=='60'&&runtimeFallbackReason==='freeze-tier1-mitigate'){
+      if(p95Now>0&&p95Now<=16.5&&rawFrameMs<80){
+        tier1RecoverSec+=dt
+        if(tier1RecoverSec>=5.0){
+          tier1RecoverSec=0
+          const restoredHz=Math.max(120,measuredHz||120)
+          autoFitProfile={...autoFitProfile,targetHz:restoredHz}
+          game?.setMaxTargetHz?.(restoredHz)
+          game?.setAutoFit?.(autoFitProfile)
+        }
+      }else tier1RecoverSec=0
+    }
     if(autoFitProfile?.ios120==='adaptive'&&!runtimeFallbackReason){
       ios120GraceSec+=dt
       const iosState=controls.iosPromotion?.getState?.()
-      const liveFps=game.offscreenWorker&&game.workerFps>0?game.workerFps:(diagnostics.fps||0)
       // Self-verifying ProMotion effectiveness gate: Apple's default Safari flag
       // ("Prefer Page Rendering Updates near 60fps") clamps rAF at 60Hz regardless of
       // smooth-scroll wake. If 2.5s of active wake still yields < 72 FPS, permanently
@@ -1865,12 +1887,15 @@ function battle(dt,rawFrameMs=dt*1000){
           if(ios120BadSec>=2.5)controls.iosPromotion?.suspend?.('p95-exceeded')
         }else{
           ios120BadSec=0
-          if(controls.iosPromotion?.isSuspended?.()&&controls.iosPromotion?.getSuspendReason?.()==='p95-exceeded'&&p95Now>0&&p95Now<=17.5){
-            ios120GoodSec+=dt
-            if(ios120GoodSec>=6){
-              ios120GoodSec=0
-              controls.iosPromotion?.resume?.()
-            }
+          if(controls.iosPromotion?.isSuspended?.()){
+            const sr=controls.iosPromotion?.getSuspendReason?.()
+            if((sr==='p95-exceeded'||sr==='first-freeze')&&p95Now>0&&p95Now<=17.5){
+              ios120GoodSec+=dt
+              if(ios120GoodSec>=6){
+                ios120GoodSec=0
+                controls.iosPromotion?.resume?.()
+              }
+            }else ios120GoodSec=0
           }else ios120GoodSec=0
         }
       }
@@ -2295,6 +2320,7 @@ async function init(){
         get vram(){return base.vram},
         get computeActive(){return base.computeActive},
         get computeCapacity(){return base.computeCapacity},
+        get combatReady(){return Boolean(base.combatReady)},
         get ios120Active(){return Boolean(controls.getIos120State?.().wakeActive)},
         get autoFit(){return autoFitProfile}
       }

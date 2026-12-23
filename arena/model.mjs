@@ -411,19 +411,46 @@ export function suit(asset,enemy=false,options=null){
   // Render shadows with the compact lod[2] index buffer (13K tris vs 254K hero /
   // 63.5K close rival) using the exact same skeleton & vertex buffers.
   const shadowIndex=mesh.userData.reflectionGeometry?.index??null
-  if(shadowIndex&&!isActiveWebGPU()){
-    let savedIndex=null
-    mesh.onBeforeShadow=()=>{
-      const cur=mesh.geometry?.index
-      if(cur&&cur.count>shadowIndex.count){
-        savedIndex=cur
-        mesh.geometry.index=shadowIndex
+  if(shadowIndex){
+    if(isActiveWebGPU()){
+      // On WebGPU, mutating geometry.index invalidates cached GPUBuffer bindings, whereas
+      // geometry.setDrawRange() slices one persistent combined index buffer at zero bind cost.
+      const shadowArr=shadowIndex.array
+      for(let k=0;k<=1;k++){
+        const g=asset.lod?.[k]
+        const curIdx=g?.index
+        if(!g||!curIdx?.array||curIdx.count<=shadowIndex.count||g.userData?.shadowDrawRange)continue
+        const mainCount=curIdx.count
+        const IndexCtor=curIdx.array.constructor
+        const combined=new IndexCtor(mainCount+shadowIndex.count)
+        combined.set(curIdx.array,0)
+        combined.set(shadowArr,mainCount)
+        g.setIndex(new T.BufferAttribute(combined,1))
+        g.setDrawRange(0,mainCount)
+        g.userData={...g.userData,mainDrawCount:mainCount,shadowDrawRange:[mainCount,shadowIndex.count]}
       }
-    }
-    mesh.onAfterShadow=()=>{
-      if(savedIndex){
-        mesh.geometry.index=savedIndex
-        savedIndex=null
+      mesh.onBeforeShadow=()=>{
+        const sr=mesh.geometry?.userData?.shadowDrawRange
+        if(sr)mesh.geometry.setDrawRange(sr[0],sr[1])
+      }
+      mesh.onAfterShadow=()=>{
+        const mc=mesh.geometry?.userData?.mainDrawCount
+        if(mc!==undefined)mesh.geometry.setDrawRange(0,mc)
+      }
+    }else{
+      let savedIndex=null
+      mesh.onBeforeShadow=()=>{
+        const cur=mesh.geometry?.index
+        if(cur&&cur.count>shadowIndex.count){
+          savedIndex=cur
+          mesh.geometry.index=shadowIndex
+        }
+      }
+      mesh.onAfterShadow=()=>{
+        if(savedIndex){
+          mesh.geometry.index=savedIndex
+          savedIndex=null
+        }
       }
     }
   }
