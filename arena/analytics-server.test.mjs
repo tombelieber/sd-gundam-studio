@@ -293,6 +293,78 @@ test('analytics client persists pilotVisitId in localStorage, migrates legacy se
   assert.equal(qaSession.getItem('pilotAnalyticsQa'), '1')
   assert.equal(qaLocal.getItem('pilotAnalyticsQa'), null)
 
+  // 4b. ?analytics_qa=device persists across sessions in localStorage; ?analytics_qa=0 clears both
+  const devLocal = makeMemoryStorage()
+  const devSession = makeMemoryStorage()
+  withBrowserGlobals({localStorage: devLocal, sessionStorage: devSession, search: '?analytics_qa=device'}, () => {
+    const bodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(bodies[0].qa, true)
+  })
+  assert.equal(devLocal.getItem('pilotAnalyticsQaDevice'), '1')
+  assert.equal(devLocal.getItem('pilotAnalyticsQa'), null)
+  assert.equal(devSession.getItem('pilotAnalyticsQa'), '1')
+
+  // Fresh tab (empty sessionStorage, no query param) still stays QA via localStorage
+  withBrowserGlobals({localStorage: devLocal, sessionStorage: makeMemoryStorage(), search: ''}, () => {
+    const bodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(bodies[0].qa, true)
+  })
+
+  // ?analytics_qa=0 clears both localStorage and sessionStorage
+  withBrowserGlobals({localStorage: devLocal, sessionStorage: devSession, search: '?analytics_qa=0'}, () => {
+    const bodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(bodies[0].qa, false)
+  })
+  assert.equal(devLocal.getItem('pilotAnalyticsQaDevice'), null)
+  assert.equal(devSession.getItem('pilotAnalyticsQa'), null)
+
+  // 4c. navigator.webdriver tags prod reports as qa: true without turning on localhost reporting
+  withBrowserGlobals({localStorage: makeMemoryStorage(), sessionStorage: makeMemoryStorage(), search: '', navigator: {webdriver: true}}, () => {
+    const prodBodies = []
+    const prodClient = createAnalyticsClient({
+      fetchFn: async (_url, init) => { prodBodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) }
+    })
+    prodClient.track('hangar_viewed')
+    prodClient.flush()
+    assert.equal(prodBodies[0].qa, true)
+  })
+  const origLoc = globalThis.location
+  const origNav = globalThis.navigator
+  try {
+    Object.defineProperty(globalThis, 'location', {configurable: true, value: {hostname: '127.0.0.1', search: '', pathname: '/'}})
+    Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {webdriver: true}})
+    const localBodies = []
+    const localClient = createAnalyticsClient({
+      fetchFn: async (_url, init) => { localBodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) }
+    })
+    localClient.track('hangar_viewed')
+    localClient.flush()
+    assert.equal(localBodies.length, 0)
+  } finally {
+    if (origLoc === undefined) delete globalThis.location
+    else Object.defineProperty(globalThis, 'location', {configurable: true, value: origLoc})
+    if (origNav === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', {configurable: true, value: origNav})
+  }
+
   // 5. DNT / Sec-GPC prevents persisting pilotVisitId into storage
   const dntLocal = makeMemoryStorage()
   const dntSession = makeMemoryStorage()

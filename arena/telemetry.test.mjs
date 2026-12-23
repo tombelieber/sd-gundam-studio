@@ -716,3 +716,26 @@ test('PilotAccounts throttles burst WS telemetry summaries and caches queryTelem
   assert.equal(p1.roomJoins, 1)
   assert.equal(telemetryDO.queryPlayStats('24h'), p1)
 })
+
+test('createTelemetryClient suppresses /telemetry/report and crash uploads in QA mode', async () => {
+  const sent = []
+  const profiler = {
+    previousCrash: { mode: 'clash', frames: 200, maxMs: 500, freezes120: 1 },
+    freezes250: 0,
+    intervalStats: () => ({
+      mode: 'clash', quality: 2, frames: 300, fpsAvg: 60,
+      total: { p50: 16.5, p95: 18.0, p99: 21.0 },
+      maxMs: 22.0, hitches33: 0, hitches50: 0, freezes120: 0, freezes250: 0,
+      verdict: 'smooth', worst: [], gpu: { programs: 10, textures: 10 }, heapMb: 120
+    }),
+    commitInterval() {}
+  }
+  const qaClient = createTelemetryClient(profiler, {
+    fetchFn: async (_url, init) => { sent.push(init.body); return new Response(null, { status: 202 }) },
+    isQa: () => true
+  })
+  qaClient.scheduleCrashUpload(0)
+  const ok = await qaClient.flush('heartbeat')
+  assert.equal(ok, false)
+  assert.equal(sent.length, 0)
+})

@@ -1,3 +1,5 @@
+import { isAnalyticsQa } from './analytics-client.mjs'
+
 const REV_RE = /^[a-zA-Z0-9._-]{1,24}$/
 const TAG_RE = /^[a-z0-9#-]{0,28}$/
 
@@ -33,7 +35,8 @@ export function createTelemetryClient(profiler, {
   firstHeartbeatSec = 15,
   heartbeatSec = 60,
   freezeAlertCooldownSec = 15,
-  minFlushFrames = 120
+  minFlushFrames = 120,
+  isQa = isAnalyticsQa
 } = {}) {
   const revision = readRevision(doc)
   const device = detectDeviceKind(host)
@@ -54,7 +57,7 @@ export function createTelemetryClient(profiler, {
   let lastSentFreezes250 = 0
 
   function post(payload) {
-    if (typeof fetchFn !== 'function') return Promise.resolve(false)
+    if (typeof fetchFn !== 'function' || isQa()) return Promise.resolve(false)
     const body = JSON.stringify(payload)
     if (body.length > 3800) return Promise.resolve(false)
     try {
@@ -81,7 +84,7 @@ export function createTelemetryClient(profiler, {
 
   function scheduleCrashUpload(delayMs = 4500) {
     const crash = profiler.previousCrash
-    if (!crash || crashSent || crashTimer) return
+    if (!crash || crashSent || crashTimer || isQa()) return
     crashSent = true
     const worst = crash.worst?.[0]
     const payload = {
