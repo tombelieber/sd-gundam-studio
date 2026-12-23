@@ -33,7 +33,7 @@ export function selectSuitLod({menu=false,hero=false,quality=2,distance=0,fov=BA
   const effectiveDist=distance*opticDistanceScale(fov)
   if(coarseMobile){
     if(effectiveDist<=MOBILE_RIVAL_MID_DIST)return quality===0?2:1
-    return effectiveDist<=26?2:3
+    return 3
   }
   return effectiveDist<(quality===2?16:8)?1:effectiveDist<(quality===2?58:42)?2:3
 }
@@ -442,7 +442,7 @@ export function formation(scene,assets,options=null){
         slab.count=activeIndices.length
         slab.setPlanes(view.planes)
         const lod0=coarseMobile?MOBILE_RIVAL_MID_DIST:(quality===2?16:8)
-        const lod1=coarseMobile?26:(quality===2?58:42)
+        const lod1=coarseMobile?MOBILE_RIVAL_MID_DIST:(quality===2?58:42)
         const lod2=120
         slab.cullAndLod(camera.position.x,camera.position.y,camera.position.z,lod0*lod0,lod1*lod1,lod2*lod2)
         bumpWasmCalls()
