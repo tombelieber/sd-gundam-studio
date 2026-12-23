@@ -702,3 +702,115 @@ test('WebGPU cloned survey material compiles byte-identical WGSL with textureSam
     'EmissiveColor must consume slEval[1u] emissiveNode (never dropped to vec3(0))')
   assert.ok(resLin.privBytes <= 2048, `survey FS var<private> = ${resLin.privBytes}B > 2048B`)
 })
+
+test('WebGPU surveyDistricts seeds shared lightweight _cacheShadowNodes across all districts (zero evalSurvey in shadow pass, dynamic per-district material.map)', async t => {
+  const WebGPU = await import('three/webgpu')
+  const TSL = await import('three/tsl')
+  const { createBreachField } = await import('./breach-field.mjs')
+  const prevRt = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { WebGPU, TSL }
+  const scene = new WebGPU.Scene()
+  const bf = createBreachField(scene)
+  const cacheShadowNodes = new WeakMap()
+  let preparedSample = null
+  const makeAtlas = (r) => {
+    const tex = new DataTexture(new Uint8Array([r, 128, 128, 255]), 1, 1)
+    tex.colorSpace = SRGBColorSpace
+    tex.minFilter = LinearFilter
+    tex.magFilter = LinearFilter
+    tex.generateMipmaps = false
+    tex.needsUpdate = true
+    return tex
+  }
+  const group = surveyDistricts(
+    scene,
+    assets(1, 2),
+    null,
+    null,
+    async (_url, id) => ({ geometry: new BufferGeometry(), map: makeAtlas(id * 80), scale: 1, min: [0, 0, 0], resolution: 512 }),
+    null,
+    { coarseMobile: false, isWebGPU: true }
+  )
+  t.after(() => {
+    group.dispose()
+    bf.dispose()
+    globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRt
+  })
+  // Test backfill when base districts mount BEFORE prepare() AND seeding for sample/future districts
+  await group.ready
+  await group.prepare({
+    _cacheShadowNodes: cacheShadowNodes,
+    compileAsync: async (obj) => {
+      if (!preparedSample && obj?.material?.isNodeMaterial && !obj.material.userData?.isBreachDepth) {
+        preparedSample = obj
+      }
+    }
+  }, new PerspectiveCamera())
+  group.setQuality(2)
+  group.update(1, 0.05, { position: new Vector3(10, 12, 10) }, {})
+  await tick()
+
+  const b1 = scene.getObjectByName('District 1 · base')
+  const b2 = scene.getObjectByName('District 2 · base')
+  const d1 = scene.getObjectByName('District 1 · detail')
+  assert.ok(preparedSample && b1 && b2 && d1)
+
+  const sSample = cacheShadowNodes.get(preparedSample.material)
+  const s1 = cacheShadowNodes.get(b1.material)
+  const s2 = cacheShadowNodes.get(b2.material)
+  const sd1 = cacheShadowNodes.get(d1.material)
+  assert.ok(sSample && s1 && s2 && sd1, 'all WebGPU survey districts must be seeded in renderer._cacheShadowNodes')
+  assert.equal(s1.version, b1.material.version)
+  assert.equal(s1.colorNode, sSample.colorNode, 'all districts share ONE shadow colorNode')
+  assert.equal(s2.colorNode, s1.colorNode)
+  assert.equal(sd1.colorNode, s1.colorNode)
+  assert.equal(s1.positionNode, s2.positionNode)
+  assert.equal(s1.depthNode, null)
+  assert.notEqual(s1.colorNode, b1.material.colorNode, 'shadow pass must NOT pull heavy evalSurvey mat.colorNode')
+
+  // Compile actual WebGPU shadow override material with WGSLNodeBuilder on b1 & b2:
+  // verify byte-identical WGSL, ZERO `slEval`, dynamic `material.map` binding per mesh, and `discard;`!
+  const SHARED_BACKEND = {
+    isWebGPUBackend: true, coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+    utils: { hasReversedDepthBuffer: () => false, getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }) },
+    capabilities: { getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4 },
+    getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4, hasFeature: () => true
+  }
+  const buildShadow = (mesh) => {
+    const shadowMat = new WebGPU.MeshBasicNodeMaterial()
+    shadowMat.alphaTest = mesh.material.alphaTest
+    shadowMat.colorNode = cacheShadowNodes.get(mesh.material).colorNode
+    shadowMat.positionNode = cacheShadowNodes.get(mesh.material).positionNode
+    const fakeMesh = new WebGPU.Mesh(preparedSample.geometry, mesh.material)
+    const b = new WebGPU.WGSLNodeBuilder(fakeMesh, {
+      autoClear: true, xr: { enabled: false }, shadowMap: { enabled: false, type: 1 },
+      backend: SHARED_BACKEND,
+      library: { fromMaterial: () => shadowMat, fromLight: () => null, getOutputStructNode: () => null },
+      lighting: { enabled: false }, contextNode: TSL.context({}),
+      coordinateSystem: WebGPU.WebGPUCoordinateSystem, toneMapping: 0, outputColorSpace: SRGBColorSpace,
+      getOutputColorSpace: () => SRGBColorSpace, getDrawingBufferSize: v => v.set(1024, 1024), getPixelRatio: () => 1,
+      hasFeature: () => true, getContext: () => ({}), nodes: { hasFog: () => false },
+      getRenderTarget: () => null, getOutputRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null,
+    })
+    b.material = shadowMat
+    b.scene = scene; b.camera = new PerspectiveCamera(); b.lightsNode = TSL.lights([]); b.build()
+    const boundMaps = []
+    for (const bg of b.getBindings()) {
+      for (const bind of bg.bindings) {
+        if (bind.isSampledTexture && (bind.texture === b1.material.map || bind.texture === b2.material.map)) {
+          boundMaps.push(bind.texture)
+        }
+      }
+    }
+    return { fs: b.fragmentShader, boundMaps }
+  }
+
+  const sh1 = buildShadow(b1)
+  const sh2 = buildShadow(b2)
+  assert.equal(sh1.fs, sh2.fs, 'shadow pass WGSL must be byte-identical across all survey districts')
+  assert.equal(sh1.fs.includes('slEval'), false, 'shadow pass must NEVER pull 800-line slEval shader')
+  assert.ok(sh1.fs.includes('brEval'), 'shadow pass retains breach cutout')
+  assert.ok(sh1.fs.includes('discard;'), 'shadow pass retains alphaTest discard')
+  assert.ok(sh1.boundMaps.includes(b1.material.map), 'District 1 shadow pass dynamically resolves b1.material.map')
+  assert.ok(sh2.boundMaps.includes(b2.material.map), 'District 2 shadow pass dynamically resolves b2.material.map')
+})

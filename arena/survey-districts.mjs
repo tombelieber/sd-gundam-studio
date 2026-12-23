@@ -71,10 +71,15 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const view = new Frustum(), matrix = new Matrix4()
   const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null
   let quality = 0, pending = null, inClash = false
-  let protoMat = null, protoDepthMat = null, protoDummyMap = null
+  let protoMat = null, protoDepthMat = null, protoDummyMap = null, sharedShadowNodes = null, shadowCache = null
   for (const region of surveyRegistry) {
     const entry = paths?.survey?.find(asset => asset.id === region.id)
     if (entry?.base) districts.push(regionState(region,entry))
+  }
+
+  function seedShadowNodes(mat) {
+    if (!shadowCache || !sharedShadowNodes || !mat) return
+    shadowCache.set(mat, { version: mat.version, ...sharedShadowNodes })
   }
 
   function makeSurveyDummyMap() {
@@ -122,6 +127,22 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     scene.userData.breachField?.mesh(protoMesh, 'vPoint', true, 'survey')
     protoMat = protoMesh.material
     protoDepthMat = protoMesh.customDepthMaterial || null
+    const TSL = globalThis.__ARENA_WEBGPU_RUNTIME__?.TSL
+    if (TSL && protoMat?.isNodeMaterial) {
+      // Upstream Three.js r185 `_getShadowNodes(material)` creates a per-material
+      // `reference('map','texture',material).a.mul(material.colorNode.a)` which pulls
+      // the entire 800-line `evalSurvey` shader into shadows with a unique cache key per
+      // district (~980 ms compile stall each!). Seed ONE lightweight shared shadow node
+      // reading `state.object.material.map` dynamically + breach cutout only.
+      const shadowAlpha = TSL.reference('material.map', 'texture').a
+      sharedShadowNodes = {
+        colorNode: protoDepthMat?.colorNode
+          ? TSL.vec4(protoDepthMat.colorNode, shadowAlpha)
+          : TSL.vec4(0, 0, 0, shadowAlpha),
+        depthNode: null,
+        positionNode: protoDepthMat?.positionNode ?? protoMat?.positionNode ?? null
+      }
+    }
     protoMesh.geometry.dispose()
   }
 
@@ -136,6 +157,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       ensureWebGpuProtos()
       const mat = cloneSurveyMat(protoMat)
       mat.map = map
+      seedShadowNodes(mat)
       const mesh = new Mesh(geometry, mat)
       if (protoDepthMat) {
         const depthMat = cloneSurveyMat(protoDepthMat)
@@ -157,6 +179,15 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   function prepare(renderer, camera) {
     if (!districts.length || lifecycle.signal.aborted) return
     if (prepared) return prepared
+    if (isWebGPU && renderer?._cacheShadowNodes) {
+      shadowCache = renderer._cacheShadowNodes
+      ensureWebGpuProtos()
+      for (let i = 0; i < districts.length; i++) {
+        const item = districts[i]
+        if (item.base?.material) seedShadowNodes(item.base.material)
+        if (item.detail?.material) seedShadowNodes(item.detail.material)
+      }
+    }
     let geo
     if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
       // Match the exact compact WebGPU streamed survey buffer layout (unorm16x4 pos +
@@ -545,6 +576,8 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (protoMat) { protoMat.dispose(); protoMat = null }
     if (protoDepthMat) { protoDepthMat.dispose(); protoDepthMat = null }
     if (protoDummyMap) { protoDummyMap.dispose(); protoDummyMap = null }
+    sharedShadowNodes = null
+    shadowCache = null
     for (const item of districts) {
       item.fetching?.abort()
       item.fetching = null
