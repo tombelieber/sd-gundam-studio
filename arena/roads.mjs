@@ -58,14 +58,26 @@ export function roads(scene,pavement,options=null) {
     const prevMeshVis = mesh.visible
     const prevGlowVis = glow?.visible
     const prevGlowCount = glow?.geometry?.instanceCount
+    const savedCull = []
+    const disableCull = root => {
+      root?.traverse?.(o => {
+        if ((o.isMesh || o.isPoints || o.isLine) && o.frustumCulled) {
+          savedCull.push(o)
+          o.frustumCulled = false
+        }
+      })
+    }
     mesh.visible = true
+    disableCull(mesh)
     if (glow) {
       glow.visible = true
+      disableCull(glow)
       if (glow.geometry && 'instanceCount' in glow.geometry) {
         glow.geometry.instanceCount = Math.max(1, Number.isFinite(prevGlowCount) ? prevGlowCount : 0)
       }
     }
     const restore = () => {
+      for (let i = savedCull.length - 1; i >= 0; i--) savedCull[i].frustumCulled = true
       mesh.visible = prevMeshVis
       if (glow) {
         glow.visible = prevGlowVis

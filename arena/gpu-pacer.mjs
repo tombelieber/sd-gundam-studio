@@ -343,6 +343,15 @@ export function createGpuPacer(renderer, profiler = null) {
   function claimMirrorSlot() {
     if (slotClaimedFrame === frameIndex) return false
     if (prevFrameMs > 28 && frameIndex > 2) return false
+    // Yield 1 mirror frame when a district/texture upload has been queued for >= 6
+    // frames with no upload in >= 6 frames so continuous mirror rendering cannot starve uploads.
+    if (
+      queue.length > 0 &&
+      frameIndex - lastUploadFrame >= 6 &&
+      frameIndex - (queue[0]?.enqueuedFrame ?? frameIndex) >= 6
+    ) {
+      return false
+    }
     slotClaimedFrame = frameIndex
     return true
   }
@@ -374,18 +383,28 @@ export function createGpuPacer(renderer, profiler = null) {
     if (queue.length === 0) return false
     if (renderer.getContext?.()?.isContextLost?.()) return false
     if (slotClaimedFrame === frameIndex) return false
+    const oldest = queue[0]
+    const waitedFrames = frameIndex - (oldest?.enqueuedFrame ?? frameIndex)
+    const sinceLast = frameIndex - lastUploadFrame
     // Strictly gate mid-flight texture uploads: max 1 upload per 4 frames when
-    // previous frame < 20ms, NEVER colliding with shadow or mirror updates, with a
-    // bounded starvation escape (>=12 queued frames + >=12 frames since last upload
-    // when prevFrameMs < 32ms) so steady 40-50 FPS mobile devices still stream districts
-    // without ever piling uploads onto >=32ms hitch frames.
-    if (!isMenu && (shadowUpdatedFrame === frameIndex || (!renderer.isWebGPURenderer && renderer.shadowMap?.needsUpdate))) return false
+    // previous frame < 20ms, avoiding shadow & mirror collisions, with bounded
+    // starvation escapes:
+    //  1) Continuous q=2 moving shadows: after >=12 queued frames & >=8 frames since
+    //     last upload at <24ms (WebGPU or non-shadowMap.needsUpdate), allow 1 upload
+    //     so fast flight never deadlocks district streaming.
+    //  2) Steady 40-50 FPS mobile (20-31ms): after >=12 queued & >=12 since last,
+    //     allow 1 upload without ever piling onto >=32ms hitch frames.
+    const shadowBusy = shadowUpdatedFrame === frameIndex || (!renderer.isWebGPURenderer && renderer.shadowMap?.needsUpdate)
+    if (!isMenu && shadowBusy) {
+      const canEscapeShadow = (renderer.isWebGPURenderer || !renderer.shadowMap?.needsUpdate) &&
+        prevFrameMs < 24 &&
+        waitedFrames >= 12 &&
+        sinceLast >= 8
+      if (!canEscapeShadow) return false
+    }
     const cooldown = isMenu ? 2 : 4
-    if (frameIndex - lastUploadFrame < cooldown) return false
+    if (sinceLast < cooldown) return false
     if (!isMenu && prevFrameMs >= 20) {
-      const oldest = queue[0]
-      const waitedFrames = frameIndex - (oldest?.enqueuedFrame ?? frameIndex)
-      const sinceLast = frameIndex - lastUploadFrame
       if (!(prevFrameMs < 32 && waitedFrames >= 12 && sinceLast >= 12)) return false
     }
 

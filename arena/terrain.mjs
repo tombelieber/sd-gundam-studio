@@ -171,12 +171,24 @@ export function terrain(scene, ortho, options = null) {
       const boughsMesh = group.getObjectByName('Upland branches')
       const temp = new T.Group()
       const saved = []
+      const savedCull = []
+      const savedChildVis = []
       const items = [summitStreets, summitCars, summitStops, trunks, boughsMesh].filter(Boolean)
       for (const obj of items) {
         const hasCount = Boolean(obj.isInstancedMesh && typeof obj.count === 'number')
         saved.push([obj, obj.parent, obj.visible, hasCount, hasCount ? obj.count : 0])
         obj.visible = true
         if (hasCount && !(obj.count > 0)) obj.count = 1
+        obj.traverse(o => {
+          if (o !== obj && !o.visible) {
+            savedChildVis.push(o)
+            o.visible = true
+          }
+          if ((o.isMesh || o.isPoints || o.isLine) && o.frustumCulled) {
+            savedCull.push(o)
+            o.frustumCulled = false
+          }
+        })
         temp.add(obj)
       }
       const prevUnderstoreyVis = understoreyGroup ? understoreyGroup.visible : false
@@ -184,6 +196,8 @@ export function terrain(scene, ortho, options = null) {
       try {
         await compile.call(renderer, temp, camera, scene)
       } finally {
+        for (let i = savedCull.length - 1; i >= 0; i--) savedCull[i].frustumCulled = true
+        for (let i = savedChildVis.length - 1; i >= 0; i--) savedChildVis[i].visible = false
         for (const [obj, parent, vis, hasCount, count] of saved) {
           obj.visible = vis
           if (hasCount) obj.count = count

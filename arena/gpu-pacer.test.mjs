@@ -373,3 +373,28 @@ test('gpu pacer ignores sticky WebGPURenderer shadowMap.needsUpdate while still 
   assert.equal(pacer.pumpUploads(false), true)
   assert.deepEqual(ctx.uploaded, ['wg-d16'])
 })
+
+test('gpu pacer drains queued district uploads under continuous q=2 moving shadows + mirror slot claims at 16.6ms', () => {
+  const ctx = makeRenderer()
+  ctx.renderer.isWebGPURenderer = true
+  ctx.renderer.shadowMap.needsUpdate = true
+  const pacer = createGpuPacer(ctx.renderer)
+  pacer.enqueueTexture({ id: 'd17-base', image: {} }, 10, 17)
+  pacer.enqueueTexture({ id: 'd19-base', image: {} }, 10, 19)
+  pacer.enqueueTexture({ id: 'd17-detail', image: {} }, 11, 17)
+
+  let mirrorGranted = 0
+  let mirrorYielded = 0
+  for (let f = 0; f < 36; f++) {
+    pacer.beginFrame(16.6)
+    pacer.markShadowUpdate()
+    if (pacer.claimMirrorSlot()) mirrorGranted++
+    else mirrorYielded++
+    pacer.pumpUploads(false)
+  }
+
+  assert.deepEqual(ctx.uploaded, ['d17-base', 'd19-base', 'd17-detail'], 'all queued district uploads must drain despite continuous shadows & mirrors')
+  assert.equal(pacer.pendingCount(), 0)
+  assert.ok(mirrorGranted >= 15, `mirror must continue running most frames (got ${mirrorGranted})`)
+  assert.ok(mirrorYielded >= 3, `mirror must yield for queued uploads (got ${mirrorYielded})`)
+})

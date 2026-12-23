@@ -77,12 +77,17 @@ test('terrain.prepareFlightAsync pre-seeds instanceColor and compiles hidden zer
     assert.ok(understoreyGroup && understoreyGroup.visible === false)
 
     const compiled = new Map()
+    let anyCulledDuringCompile = false
     const renderer = {
       async compileAsync(root) {
         root.traverse(obj => {
+          if ((obj.isMesh || obj.isPoints || obj.isLine) && obj.frustumCulled) {
+            anyCulledDuringCompile = true
+          }
           if (obj.name) {
             compiled.set(obj.name, {
               visible: obj.visible,
+              frustumCulled: obj.frustumCulled,
               count: obj.isInstancedMesh ? obj.count : null,
               hasInstanceColor: Boolean(obj.instanceColor),
               understoreyVisible: understoreyGroup.visible,
@@ -94,6 +99,7 @@ test('terrain.prepareFlightAsync pre-seeds instanceColor and compiles hidden zer
 
     await sys.prepareFlightAsync(renderer, cam)
 
+    assert.equal(anyCulledDuringCompile, false, 'all compiled terrain meshes must disable frustumCulled during prepareFlightAsync')
     const trunkRec = compiled.get('Hardwood trunks and forks')
     const boughRec = compiled.get('Upland branches')
     assert.ok(trunkRec, 'prepareFlightAsync must compile Hardwood trunks and forks')

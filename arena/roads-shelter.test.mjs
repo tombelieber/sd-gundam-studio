@@ -125,6 +125,7 @@ test('roads.prepareFlightAsync compiles both enclosure and hidden zero-instance 
         seen.push({
           name: obj.name,
           visible: obj.visible,
+          frustumCulled: obj.frustumCulled,
           instanceCount: obj.geometry?.instanceCount,
         })
       },
@@ -133,12 +134,13 @@ test('roads.prepareFlightAsync compiles both enclosure and hidden zero-instance 
 
     const encRec = seen.find(s => s.name === 'Fortress Hill • acoustic enclosure')
     const glowRec = seen.find(s => s.name === 'Street light · contact, beams, rain reflections')
-    assert.ok(encRec && encRec.visible === true, 'enclosure must be visible during compileAsync')
-    assert.ok(glowRec && glowRec.visible === true && glowRec.instanceCount >= 1, 'street glow must be visible with instanceCount >= 1 during compileAsync')
+    assert.ok(encRec && encRec.visible === true && encRec.frustumCulled === false, 'enclosure must be visible with frustumCulled=false during compileAsync')
+    assert.ok(glowRec && glowRec.visible === true && glowRec.frustumCulled === false && glowRec.instanceCount >= 1, 'street glow must be visible with frustumCulled=false and instanceCount >= 1 during compileAsync')
 
     // Restored cleanly after compileAsync
     const enc = scene.getObjectByName('Fortress Hill • acoustic enclosure')
     assert.equal(enc.visible, false)
+    assert.equal(enc.frustumCulled, true)
     assert.equal(glow.visible, false)
     assert.equal(glow.geometry.instanceCount, 0)
   } finally {
