@@ -56,7 +56,8 @@ function regionState(region,entry) {
 // including its decoded texture, is ready. This never holds up the match.
 export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurvey, pacer = null, options = null) {
   const coarseMobile = !!options?.coarseMobile
-  const webgpuMobile = coarseMobile && !!options?.isWebGPU
+  const isWebGPU = !!options?.isWebGPU
+  const webgpuMobile = coarseMobile && isWebGPU
   const light = districtWeather(shared, { coarseMobile })
   const districts = []
   const released=fallingSurvey(scene,light,id=>{
@@ -68,7 +69,6 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const evict=item=>release(item,released.invalidate)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
-  const detailLoadOpts = webgpuMobile ? { maxResolution: 2048, noMipmaps: true } : null
   const baseLoadOpts = webgpuMobile ? { noMipmaps: true } : null
   let quality = 0, pending = null
   for (const region of surveyRegistry) {
@@ -140,12 +140,15 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     const { region, entry } = item
     let mesh
     try {
-      const loadOpts = tier === 'detail' ? detailLoadOpts : baseLoadOpts
+      const detailMaxRes = (coarseMobile || quality <= 1) ? 2048 : 4096
+      const loadOpts = tier === 'detail'
+        ? (isWebGPU ? { maxResolution: detailMaxRes, noMipmaps: true } : null)
+        : baseLoadOpts
       const { geometry, map, scale, min, resolution } = loadOpts
         ? await load(entry[tier], region.id, tier, signal, loadOpts)
         : await load(entry[tier], region.id, tier, signal)
       const resolvedRes = Number(resolution || map?.image?.width || map?.source?.data?.width) ||
-        (tier === 'detail' ? (webgpuMobile ? 2048 : 4096) : 512)
+        (tier === 'detail' ? (isWebGPU ? detailMaxRes : 4096) : 512)
       if (map?.isTexture && (resolution > 0 || map?.image?.width > 0 || map?.source?.data?.width > 0)) {
         recordTextureVram(map, {
           label: `District ${region.id} · ${tier}`,
@@ -153,7 +156,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
           compressed: false,
           width: resolvedRes,
           height: resolvedRes,
-          mipmaps: map.generateMipmaps !== false
+          mipmaps: loadOpts?.noMipmaps ? false : map.generateMipmaps !== false
         })
       }
       mesh = shell(geometry, map)

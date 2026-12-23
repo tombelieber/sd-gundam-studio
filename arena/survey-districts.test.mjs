@@ -457,3 +457,45 @@ test('Item 10: 8u hysteresis margin when next.distance < 20 breaks Q1 detail dea
   assert.equal(d16.tier, 'detail', '8u margin must immediately evict 26u-away District 2 and upgrade District 16')
   assert.deepEqual(st.activeDetailIds, [16])
 })
+
+test('Desktop WebGPU requests zero-mip detail atlases (4096 at q=2, 2048 at q<=1) while preserving base mipmaps', async t => {
+  const scene = new Scene()
+  const calls = []
+  const group = surveyDistricts(
+    scene,
+    assets(1, 2),
+    null,
+    null,
+    async (_url, id, tier, _signal, opts) => {
+      calls.push({ id, tier, opts })
+      const res = tier === 'detail' ? (opts?.maxResolution ?? 4096) : 512
+      const map = new Texture({ width: res, height: res })
+      if (opts?.noMipmaps) map.generateMipmaps = false
+      return { geometry: new BufferGeometry(), map, scale: 1, min: [0, 0, 0], resolution: res }
+    },
+    null,
+    { coarseMobile: false, isWebGPU: true }
+  )
+  t.after(() => group.dispose())
+  await group.ready
+
+  const baseCalls = calls.filter(c => c.tier === 'base')
+  assert.equal(baseCalls.length, 2)
+  assert.equal(baseCalls[0].opts, undefined, 'Desktop WebGPU base atlases keep default mipmapped loading')
+
+  // q=1 -> 2048 zero-mip detail
+  group.setQuality(1)
+  group.update(1, 0.05, { position: new Vector3(-200, 12, 100) }, {})
+  await tick()
+  const q1Detail = calls.find(c => c.tier === 'detail' && c.id === 2)
+  assert.deepEqual(q1Detail?.opts, { maxResolution: 2048, noMipmaps: true })
+  assert.equal(group.inspect().districts.find(d => d.id === 2)?.detailResolution, 2048)
+
+  // q=2 -> 4096 zero-mip detail (0ms mipmap stall, 64MB instead of 85.33MB)
+  group.setQuality(2)
+  group.update(2, 0.05, { position: new Vector3(10, 12, 10) }, {})
+  await tick()
+  const q2Detail = calls.find(c => c.tier === 'detail' && c.id === 1)
+  assert.deepEqual(q2Detail?.opts, { maxResolution: 4096, noMipmaps: true })
+  assert.equal(group.inspect().districts.find(d => d.id === 1)?.detailResolution, 4096)
+})
