@@ -47,6 +47,52 @@ import { readRig } from './model.mjs'
 
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
+/**
+ * Workaround for Three.js r185 WebGPURenderer compileAsync() callDepth=0 mismatch:
+ * live PostProcessing PassNode renders at nested callDepth=1 (distinct RenderContext.id
+ * hashed into RenderObject.getMaterialCacheKey()). Temporarily forwards callDepth=0 ->
+ * callDepth for targetRt ONLY during compileAsync's synchronous kickoff and restores
+ * _renderContexts.get, MRT, and renderTarget immediately in finally before awaiting.
+ */
+export function compileIntoPassAsync(renderer,sceneOrObj,cam,targetScene,targetRt,{callDepth=0,mrt=null}={}){
+  if(typeof renderer?.compileAsync!=='function')return Promise.resolve()
+  const prevTarget=renderer.getRenderTarget?.()??null
+  const hasMrt=mrt!==null&&mrt!==undefined&&typeof renderer.setMRT==='function'
+  const prevMrt=hasMrt&&typeof renderer.getMRT==='function'?renderer.getMRT():undefined
+  const rcMgr=renderer._renderContexts
+  const origGet=(callDepth>0&&typeof rcMgr?.get==='function')?rcMgr.get:null
+  try{
+    renderer.setRenderTarget?.(targetRt)
+    if(hasMrt)renderer.setMRT(mrt)
+    if(origGet){
+      rcMgr.get=(rt,activeMrt,depth=0)=>origGet.call(
+        rcMgr,
+        rt,
+        activeMrt,
+        (depth===0&&rt===targetRt)?callDepth:depth
+      )
+    }
+    return renderer.compileAsync(sceneOrObj,cam,targetScene??undefined)
+  }finally{
+    if(origGet)rcMgr.get=origGet
+    if(hasMrt&&prevMrt!==undefined)renderer.setMRT(prevMrt)
+    renderer.setRenderTarget?.(prevTarget)
+  }
+}
+
+export function createPassCompileRenderer(renderer,targetRt,{callDepth=1,mrt=null}={}){
+  if(!renderer||typeof renderer.compileAsync!=='function')return renderer
+  return new Proxy(renderer,{
+    get(target,prop){
+      if(prop==='compileAsync'){
+        return (obj,cam,tScene=null)=>compileIntoPassAsync(target,obj,cam,tScene,targetRt,{callDepth,mrt})
+      }
+      const val=Reflect.get(target,prop,target)
+      return typeof val==='function'?val.bind(target):val
+    }
+  })
+}
+
 // Precomputed radial outward directions (zero per-frame allocations) for multi-layer GPU kill bursts.
 const KILL_RADIAL_DIRS=Object.freeze([
   [1,0.22,0],[-1,0.22,0],[0,0.22,1],[0,0.22,-1],
@@ -716,6 +762,15 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     : new Promise(resolve=>setTimeout(resolve,0))
   let webgpuCombatWarmed=!isWebGPU
   let webgpuMirrorWarmed=!isWebGPU||coarseMobile||lowGpu||qualityCap<=1
+  const compilePass=(sceneOrObj,cam,targetScene,targetRt,callDepth=0)=>{
+    const mrt=(targetRt&&targetRt===optics.frameBuffer)?(optics.mrt??null):null
+    return compileIntoPassAsync(renderer,sceneOrObj,cam,targetScene,targetRt,{callDepth,mrt})
+  }
+  const passCompilerFor=(targetRt,callDepth=isWebGPU?1:0)=>{
+    if(!isWebGPU)return renderer
+    const mrt=(targetRt&&targetRt===optics.frameBuffer)?(optics.mrt??null):null
+    return createPassCompileRenderer(renderer,targetRt,{callDepth,mrt})
+  }
   async function warmWebGpuCombatPassAsync(){
     if(webgpuCombatWarmed||!isWebGPU)return
     const prevTarget=renderer.getRenderTarget?.()??null
@@ -744,19 +799,16 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         }
       })
       if(typeof renderer.compileAsync==='function'){
-        // Single-pass async WGSL/Metal pipeline prewarm (Three.js compileAsync projects
-        // once and yields between objects via scheduler.yield()). Restore visibility &
-        // renderTarget immediately after synchronous projection (0 Hangar flash), while
-        // keeping drawRange/count intact until compilePromise settles.
+        // Single-pass async WGSL/Metal pipeline prewarm into live PostProcessing PassNode's
+        // nested callDepth=1 RenderContext (ctxId match -> 0 mid-combat cache misses).
+        // Restore visibility & renderTarget immediately after synchronous projection (0 Hangar flash).
         const fb=optics.frameBuffer??null
         ensureTargetGpu(fb)
-        renderer.setRenderTarget?.(fb)
-        const compilePromise=renderer.compileAsync(scene,camera)
+        const compilePromise=compilePass(scene,camera,null,fb,1)
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
         savedCull.length=0
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
-        renderer.setRenderTarget?.(prevTarget)
         await compilePromise
       }else{
         const prevAutoClear=renderer.autoClear
@@ -846,8 +898,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         }
       })
       if(typeof renderer.compileAsync==='function'){
-        renderer.setRenderTarget?.(warmTargets[0])
-        const p=renderer.compileAsync(scene,camera)
+        const p=compilePass(scene,camera,null,warmTargets[0],0)
         for(let i=pausedShadows.length-3;i>=0;i-=3){
           pausedShadows[i].autoUpdate=pausedShadows[i+1]
           pausedShadows[i].needsUpdate=pausedShadows[i+2]
@@ -859,7 +910,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         savedCull.length=0
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
-        renderer.setRenderTarget?.(prevTarget)
         await p
       }else{
         const prevAutoClear=renderer.autoClear
@@ -1006,8 +1056,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(!districtsWarmed){
             const fb=optics.frameBuffer??null
             ensureTargetGpu(fb)
-            renderer.setRenderTarget(fb)
-            await Promise.resolve(districts.prepare(renderer,camera))
+            await Promise.resolve(districts.prepare(passCompilerFor(fb,1),camera))
             districtsWarmed=true
             renderer.setRenderTarget(target)
             await macroYield()
@@ -1032,8 +1081,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(!cockpitWarmed){
           const fb=optics.frameBuffer??null
           ensureTargetGpu(fb)
-          renderer.setRenderTarget(fb)
-          await hands.prepare(renderer,camera,seated)
+          if(!isWebGPU)renderer.setRenderTarget(fb)
+          await hands.prepare(passCompilerFor(fb,1),camera,seated)
           renderer.setRenderTarget(target)
           await stepYield()
           if(isLost()||linked||!inMenu||inActiveClash)return
@@ -1046,8 +1095,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(!trafficWarmed){
           const fb=optics.frameBuffer??null
           ensureTargetGpu(fb)
-          renderer.setRenderTarget(fb)
-          await traffic.prepareFlightAsync?.(renderer,camera)
+          if(!isWebGPU)renderer.setRenderTarget(fb)
+          await traffic.prepareFlightAsync?.(passCompilerFor(fb,1),camera)
           trafficWarmed=true
           renderer.setRenderTarget(target)
           await stepYield()
@@ -1056,8 +1105,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(!streetsWarmed){
           const fb=optics.frameBuffer??null
           ensureTargetGpu(fb)
-          renderer.setRenderTarget(fb)
-          await streets.prepareFlightAsync?.(renderer,camera)
+          if(!isWebGPU)renderer.setRenderTarget(fb)
+          await streets.prepareFlightAsync?.(passCompilerFor(fb,1),camera)
           streetsWarmed=true
           renderer.setRenderTarget(target)
           await stepYield()
@@ -1066,9 +1115,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(!reliefWarmed){
           const fb=optics.frameBuffer??null
           ensureTargetGpu(fb)
-          renderer.setRenderTarget(fb)
-          await relief.prepareFlightAsync?.(renderer,camera)
+          if(!isWebGPU)renderer.setRenderTarget(fb)
+          await relief.prepareFlightAsync?.(passCompilerFor(fb,1),camera)
           reliefWarmed=true
+          renderer.setRenderTarget(target)
           await stepYield()
           if(isLost()||linked||!inMenu||inActiveClash)return
         }

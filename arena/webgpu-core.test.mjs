@@ -846,3 +846,71 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
     'renderer-backend must start ensureTslRuntime() before awaiting probeWebGPUAdapter()'
   )
 })
+
+test('compileIntoPassAsync forwards callDepth=1 for optics.frameBuffer compileAsync and restores synchronously before await', async () => {
+  const { compileIntoPassAsync, createPassCompileRenderer } = await import('./airspace.mjs')
+  const prevRt = { name: 'prev' }
+  const sceneRt = { name: 'optics.frameBuffer' }
+  const mirrorRt = { name: 'ocean.reflection.target' }
+  const sceneMrt = { id: 7 }
+  const calls = []
+  let activeRt = prevRt
+  let activeMrt = null
+  let resolveCompile = null
+
+  const rcMgr = {
+    get(rt, mrt, depth = 0) {
+      calls.push({ rt, mrt, depth })
+      return { id: depth === 1 ? 3 : 0, rt, mrt, depth }
+    }
+  }
+  const origGet = rcMgr.get
+  const mockRenderer = {
+    isWebGPURenderer: true,
+    _renderContexts: rcMgr,
+    getRenderTarget: () => activeRt,
+    setRenderTarget(rt) { activeRt = rt },
+    getMRT: () => activeMrt,
+    setMRT(m) { activeMrt = m },
+    compileAsync() {
+      // Simulate Three.js r185 compileAsync() synchronous kickoff calling _renderContexts.get(..., 0)
+      rcMgr.get(activeRt, activeMrt)
+      // Also verify non-matching RT stays at callDepth=0
+      rcMgr.get(mirrorRt, null)
+      return new Promise(resolve => { resolveCompile = resolve })
+    }
+  }
+
+  // 1. Optics frameBuffer pass forwards callDepth=0 -> callDepth=1 and applies optics.mrt,
+  // restoring _renderContexts.get, MRT, and renderTarget synchronously BEFORE awaiting.
+  const p = compileIntoPassAsync(mockRenderer, {}, {}, null, sceneRt, { callDepth: 1, mrt: sceneMrt })
+  assert.equal(rcMgr.get, origGet, '_renderContexts.get must be restored synchronously before await')
+  assert.equal(activeRt, prevRt, 'renderTarget must be restored synchronously before await')
+  assert.equal(activeMrt, null, 'MRT must be restored synchronously before await')
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[0], { rt: sceneRt, mrt: sceneMrt, depth: 1 })
+  assert.deepEqual(calls[1], { rt: mirrorRt, mrt: null, depth: 0 })
+  resolveCompile()
+  await p
+
+  // 2. Mirror target pass (callDepth=0) keeps callDepth=0 and leaves _renderContexts.get untouched.
+  calls.length = 0
+  const pMirror = compileIntoPassAsync(mockRenderer, {}, {}, null, mirrorRt, { callDepth: 0 })
+  assert.equal(rcMgr.get, origGet)
+  assert.equal(activeRt, prevRt)
+  assert.equal(calls[0].rt, mirrorRt)
+  assert.equal(calls[0].depth, 0)
+  resolveCompile()
+  await pMirror
+
+  // 3. createPassCompileRenderer forwards nested module prepare() compileAsync calls into callDepth=1.
+  calls.length = 0
+  const proxy = createPassCompileRenderer(mockRenderer, sceneRt, { callDepth: 1, mrt: sceneMrt })
+  assert.equal(proxy.isWebGPURenderer, true)
+  const pProxy = proxy.compileAsync({}, {}, {})
+  assert.equal(rcMgr.get, origGet)
+  assert.equal(activeRt, prevRt)
+  assert.deepEqual(calls[0], { rt: sceneRt, mrt: sceneMrt, depth: 1 })
+  resolveCompile()
+  await pProxy
+})
