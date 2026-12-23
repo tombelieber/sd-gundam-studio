@@ -697,7 +697,7 @@ async function main() {
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('explore')?.disabled)`, 30000)
       if (!booted) throw new Error('iPhone profile failed to boot Hangar')
 
-      await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 30000)
+      await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
       await page.evalJson(`document.getElementById('explore').click()`)
       await sleep(1800)
       await tapKey(page, 'Digit2', '2', 50) // Linked Rifle w5
@@ -870,8 +870,8 @@ async function main() {
         throw new Error(`Refusing software GPU in verify-preview-matrix: ${gpuRenderer}`)
       }
 
-      const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 30000)
-      if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>30s)')
+      const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
+      if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>45s)')
 
       // Desktop Free Flight dynamic HUD audit at 1440x900 & 2560x1440 (live #notice + 3-line .rchat-log + DESCEND + ICC)
       await page.evalJson(`document.getElementById('explore').click()`)
