@@ -1,9 +1,26 @@
 {
   "version": 1,
   "baseline": {
-    "commit": "ab914ac",
-    "release": "2027-sota-preview",
+    "commit": "eea006d",
+    "release": "2027-sota-120hz-target",
+    "targetHz": 120,
     "gpu": "Apple Silicon Metal GPU"
+  },
+  "target120Hz": {
+    "minPacedPct": 98.0,
+    "maxPresentationMs": 8.334,
+    "maxJitteredPresentationMs": 9.0,
+    "maxMainP95Ms": 6.0,
+    "maxGpuProcessP95Ms": 6.0,
+    "maxHitches50": 0,
+    "maxFreezes120": 0,
+    "qualifyDurationSec": 600,
+    "qualifyRounds": 3,
+    "scenarios": [
+      "flight",
+      "clash",
+      "route"
+    ]
   },
   "coldLoad": {
     "maxBootMs": 2200,
@@ -16,26 +33,44 @@
       "minFrames": 30,
       "maxEntryFreezes120": 0,
       "maxFreezes120": 0,
+      "maxHitches50": 0,
       "maxHitches33": 0,
+      "maxGpuDriverStalls50": 0,
       "maxProgramsDelta": 0,
-      "maxFrameMs": 26,
+      "maxFrameMs": 22,
       "maxCallsWol": 165,
       "maxTrianglesWol": 1850000,
-      "maxJsP95Ms": 7.5,
+      "maxJsP95Ms": 6.2,
+      "maxRenderP95Ms": 2.2,
       "maxVramMb": 300
     },
     "desktopExplore": {
       "minFrames": 25,
       "maxFreezes120": 0,
+      "maxHitches50": 0,
+      "maxGpuDriverStalls50": 0,
       "maxCallsWol": 115,
       "maxTrianglesWol": 1650000
+    },
+    "desktopRoute": {
+      "mode": "route-wanchai-central-peak",
+      "minFrames": 30,
+      "maxFreezes120": 0,
+      "maxHitches50": 0,
+      "maxGpuDriverStalls50": 0,
+      "maxFrameMs": 24,
+      "maxJsP95Ms": 5.0,
+      "maxRenderP95Ms": 2.4,
+      "maxVramMb": 350
     },
     "mobileDrill4x": {
       "mode": "clash-5v5",
       "minFrames": 25,
       "maxEntryFreezes120": 0,
       "maxFreezes120": 0,
+      "maxHitches50": 0,
       "maxHitches33": 0,
+      "maxGpuDriverStalls50": 0,
       "maxFrameMs": 35,
       "maxCallsWol": 125,
       "maxTrianglesWol": 490000,

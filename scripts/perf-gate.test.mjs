@@ -7,7 +7,9 @@ import zlib from 'node:zlib'
 import { decodeReplayContainer } from '../arena/replay-format.mjs'
 import { createReplayPlayer } from '../arena/replay-player.mjs'
 import { BENCH_PROFILES, computeProfileDeltas, pctDelta } from './bench-5v5-vs-prod.mjs'
+import { evaluate120HzTarget, summarizeFrameIntervals } from './bench-120hz-target.mjs'
 import {
+  buildAuditRouteSgrep,
   evaluateBudgets,
   extractTruthfulFrameMetrics,
   extractTruthfulVram,
@@ -44,26 +46,45 @@ const GOOD_METRICS = {
     maxMs: 17.4,
     entryFreezes120: 0,
     hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
     freezes120: 0,
     programsDelta: 0,
     callsWol: 113,
     trianglesWol: 1230000,
     jsP95Ms: 4.1,
+    renderP95Ms: 1.4,
     hudMaxMs: 1.5,
     vramMb: 180,
   },
   desktopExplore: {
     frames: 150,
     maxMs: 17.0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
     freezes120: 0,
     callsWol: 90,
     trianglesWol: 1450000,
+  },
+  desktopRoute: {
+    frames: 390,
+    maxMs: 17.2,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    jsP95Ms: 3.9,
+    renderP95Ms: 1.6,
+    hudMaxMs: 1.2,
+    vramMb: 285,
   },
   mobileDrill4x: {
     frames: 180,
     maxMs: 27.6,
     entryFreezes120: 0,
     hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
     freezes120: 0,
     callsWol: 100,
     trianglesWol: 355000,
@@ -85,7 +106,10 @@ test('evaluateBudgets fails closed on freezes, shader compile deltas, draw call 
   bad.coldLoad.mainJsBytes = 5_674_143
   bad.desktopDrill.freezes120 = 1
   bad.desktopDrill.programsDelta = 2
+  bad.desktopDrill.renderP95Ms = 3.2
   bad.desktopExplore.callsWol = 190
+  bad.desktopRoute.hitches50 = 2
+  bad.desktopRoute.jsP95Ms = 7.4
   bad.mobileDrill4x.hudMaxMs = 9.2
   bad.mobileDrill4x.trianglesWol = 980000
   bad.mobileDrill4x.postGcHeapMb = 320
@@ -98,7 +122,10 @@ test('evaluateBudgets fails closed on freezes, shader compile deltas, draw call 
   assert.ok(res.failures.some(f => f.scenario === 'coldLoad' && f.metric === 'mainJsBytes'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'freezes120'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'programsDelta'))
+  assert.ok(res.failures.some(f => f.scenario === 'desktopDrill' && f.metric === 'renderP95Ms'))
   assert.ok(res.failures.some(f => f.scenario === 'desktopExplore' && f.metric === 'callsWol'))
+  assert.ok(res.failures.some(f => f.scenario === 'desktopRoute' && f.metric === 'hitches50'))
+  assert.ok(res.failures.some(f => f.scenario === 'desktopRoute' && f.metric === 'jsP95Ms'))
   assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'hudMaxMs'))
   assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'trianglesWol'))
   assert.ok(res.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'postGcHeapMb'))
@@ -112,9 +139,17 @@ test('ratchetBudgets only tightens caps and never loosens existing budgets', () 
   assert.ok(next.scenarios.mobileDrill4x.maxHudMaxMs < BUDGETS.scenarios.mobileDrill4x.maxHudMaxMs)
 
   const slower = structuredClone(GOOD_METRICS)
-  slower.desktopDrill.maxMs = 25.5
+  slower.desktopDrill.maxMs = 23.5
   const nonLoosened = ratchetBudgets(BUDGETS, slower, 1.2)
   assert.equal(nonLoosened.scenarios.desktopDrill.maxFrameMs, BUDGETS.scenarios.desktopDrill.maxFrameMs)
+
+  const routeBytes = buildAuditRouteSgrep()
+  const decodedRoute = decodeReplayContainer(routeBytes)
+  assert.equal(decodedRoute.frames.length, 321)
+  assert.equal(decodedRoute.tickHz, 20)
+  const routePlayer = createReplayPlayer(decodedRoute)
+  const midSnap = routePlayer.sample(8.0)
+  assert.ok(Number.isFinite(midSnap.me.x) && Number.isFinite(midSnap.me.yaw))
 })
 
 test('isSoftwareRenderer rejects SwiftShader/llvmpipe and allows Metal', () => {
@@ -472,4 +507,35 @@ test('verify-oracle evaluateCameraCadence catches frozen-input frames, double-ju
   const spikyRes = evaluateCameraCadence(spiky)
   assert.equal(spikyRes.ok, false)
   assert.ok(spikyRes.reasons.some(r => r.includes('maxDtMs=48.2ms > 33ms')))
+})
+
+test('bench-120hz-target enforces >=98% 120Hz frame pacing, Main P95 < 6ms, and 0 freezes/hitches', () => {
+  const lockedIntervals = Array.from({ length: 960 }, (_, i) => (i === 100 ? 16.667 : 8.333))
+  const summary = summarizeFrameIntervals(lockedIntervals)
+  assert.equal(summary.n, 960)
+  assert.ok(summary.le8334Pct >= 99.8)
+  assert.equal(summary.over12Count, 1)
+
+  const passEval = evaluate120HzTarget({
+    raf: summary,
+    jsP95Ms: 4.4,
+    hitches50: 0,
+    freezes120: 0,
+    trace: { presentation: summary, mainP95Ms: 5.2, gpuP95Ms: 1.9 },
+  }, BUDGETS.target120Hz)
+  assert.equal(passEval.ok, true, JSON.stringify(passEval.failures))
+
+  const droppedIntervals = Array.from({ length: 100 }, (_, i) => (i % 10 === 0 ? 16.667 : 8.333))
+  const droppedSummary = summarizeFrameIntervals(droppedIntervals)
+  const failEval = evaluate120HzTarget({
+    raf: droppedSummary,
+    jsP95Ms: 4.4,
+    hitches50: 1,
+    freezes120: 0,
+    trace: { presentation: droppedSummary, mainP95Ms: 7.58, gpuP95Ms: 2.54 },
+  }, BUDGETS.target120Hz)
+  assert.equal(failEval.ok, false)
+  assert.ok(failEval.failures.some(f => f.includes('120Hz paced')))
+  assert.ok(failEval.failures.some(f => f.includes('Main P95')))
+  assert.ok(failEval.failures.some(f => f.includes('hitches50')))
 })

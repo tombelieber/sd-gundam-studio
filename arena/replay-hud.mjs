@@ -50,6 +50,14 @@ export function createReplayHud(root, {
   let scrubbing = false
   let lastPilotSig = ''
   let lastHighlightSig = ''
+  let lastPlayState = null
+  let lastTimeText = ''
+  let lastScrubMax = ''
+  let lastScrubCursor = -1
+  let lastCamMode = ''
+  let lastSmooth = null
+  let lastFov = null
+  let lastSpeed = null
   let els = {}
 
   function build() {
@@ -256,6 +264,14 @@ export function createReplayHud(root, {
     weatherVal = weather || 'auto'
     lastPilotSig = ''
     lastHighlightSig = ''
+    lastPlayState = null
+    lastTimeText = ''
+    lastScrubMax = ''
+    lastScrubCursor = -1
+    lastCamMode = ''
+    lastSmooth = null
+    lastFov = null
+    lastSpeed = null
     build()
     els.codeSpan.textContent = code || 'LOCAL'
     els.modeBadge.textContent = modeLabel
@@ -276,22 +292,51 @@ export function createReplayHud(root, {
 
   function update(snap, camState) {
     if (root.hidden || !els.scrub) return
-    els.playBtn.textContent = snap.playing ? '⏸' : '▶'
-    els.timeEl.textContent = `${formatClock(snap.cursor)} / ${formatClock(snap.durationSec)}`
-    els.scrub.max = String(Math.max(0.1, snap.durationSec))
-    if (!scrubbing) els.scrub.value = String(snap.cursor)
-
-    for (const [k, btn] of Object.entries(els.camButtons)) {
-      btn.setAttribute('aria-pressed', String(camState.mode === k))
+    const playing = Boolean(snap.playing)
+    if (playing !== lastPlayState) {
+      lastPlayState = playing
+      els.playBtn.textContent = playing ? '⏸' : '▶'
     }
-    els.smoothBtn.setAttribute('aria-pressed', String(camState.smooth))
-    els.smoothBtn.style.display = camState.mode === 'free' ? '' : 'none'
-    els.fovWrap.style.display = camState.mode === 'free' ? '' : 'none'
-    els.fovLabel.textContent = `FOV ${camState.fov}°`
-    els.fovInput.value = String(camState.fov)
+    const timeText = `${formatClock(snap.cursor)} / ${formatClock(snap.durationSec)}`
+    if (timeText !== lastTimeText) {
+      lastTimeText = timeText
+      els.timeEl.textContent = timeText
+    }
+    const maxStr = String(Math.max(0.1, snap.durationSec))
+    if (maxStr !== lastScrubMax) {
+      lastScrubMax = maxStr
+      els.scrub.max = maxStr
+    }
+    if (!scrubbing && (Math.abs(snap.cursor - lastScrubCursor) >= 0.05 || snap.cursor === 0 || snap.cursor >= snap.durationSec)) {
+      lastScrubCursor = snap.cursor
+      els.scrub.value = String(snap.cursor)
+    }
 
-    for (const [sp, btn] of Object.entries(els.speedButtons)) {
-      btn.setAttribute('aria-pressed', String(Math.abs(snap.speed - Number(sp)) < 0.01))
+    if (camState.mode !== lastCamMode) {
+      lastCamMode = camState.mode
+      for (const [k, btn] of Object.entries(els.camButtons)) {
+        btn.setAttribute('aria-pressed', String(camState.mode === k))
+      }
+      const freeDisplay = camState.mode === 'free' ? '' : 'none'
+      els.smoothBtn.style.display = freeDisplay
+      els.fovWrap.style.display = freeDisplay
+    }
+    const smoothFlag = Boolean(camState.smooth)
+    if (smoothFlag !== lastSmooth) {
+      lastSmooth = smoothFlag
+      els.smoothBtn.setAttribute('aria-pressed', String(smoothFlag))
+    }
+    if (camState.fov !== lastFov) {
+      lastFov = camState.fov
+      els.fovLabel.textContent = `FOV ${camState.fov}°`
+      els.fovInput.value = String(camState.fov)
+    }
+
+    if (lastSpeed === null || Math.abs(snap.speed - lastSpeed) >= 0.005) {
+      lastSpeed = snap.speed
+      for (const [sp, btn] of Object.entries(els.speedButtons)) {
+        btn.setAttribute('aria-pressed', String(Math.abs(snap.speed - Number(sp)) < 0.01))
+      }
     }
 
     const hlSig = `${snap.durationSec}:${snap.highlights.length}`

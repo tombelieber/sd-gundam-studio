@@ -317,9 +317,13 @@ function collectTextures(value, out, seen) {
 
 export function createGpuPacer(renderer, profiler = null) {
   const queue = []
+  const disposeQueue = []
   let frameIndex = 0
   let slotClaimedFrame = -1
   let shadowUpdatedFrame = -1
+  let prevShadowFrame = -10
+  let consecutiveShadows = 0
+  let lastMirrorFrame = -10
   let lastUploadFrame = -10
   let prevFrameMs = 16.6
   let readyCallback = null
@@ -337,11 +341,25 @@ export function createGpuPacer(renderer, profiler = null) {
   }
 
   function markShadowUpdate() {
-    shadowUpdatedFrame = frameIndex
+    if (shadowUpdatedFrame !== frameIndex) {
+      consecutiveShadows = (prevShadowFrame === frameIndex - 1) ? consecutiveShadows + 1 : 1
+      prevShadowFrame = frameIndex
+      shadowUpdatedFrame = frameIndex
+    }
   }
 
   function claimMirrorSlot() {
     if (slotClaimedFrame === frameIndex) return false
+    // Never stack planar-mirror onto an alternating directional shadow-map frame
+    // (consecutiveShadows <= 1); when shadows update on consecutive frames, allow
+    // 2 of every 3 frames so reflections never starve.
+    if (shadowUpdatedFrame === frameIndex && frameIndex > 2) {
+      if (consecutiveShadows <= 1) {
+        if (frameIndex - lastMirrorFrame < 4) return false
+      } else if (consecutiveShadows % 3 === 1) {
+        return false
+      }
+    }
     if (prevFrameMs > 28 && frameIndex > 2) return false
     // Yield 1 mirror frame when a district/texture upload has been queued for >= 6
     // frames with no upload in >= 6 frames so continuous mirror rendering cannot starve uploads.
@@ -353,6 +371,13 @@ export function createGpuPacer(renderer, profiler = null) {
       return false
     }
     slotClaimedFrame = frameIndex
+    lastMirrorFrame = frameIndex
+    return true
+  }
+
+  function enqueueDispose(disposeFn, eventCode = 12, eventArg = 0) {
+    if (typeof disposeFn !== 'function') return false
+    disposeQueue.push({ disposeFn, eventCode, eventArg })
     return true
   }
 
@@ -379,10 +404,24 @@ export function createGpuPacer(renderer, profiler = null) {
   }
 
   function pumpUploads(isMenu = false) {
-    if (!renderer?.initTexture || readyCallback) return false
-    if (queue.length === 0) return false
     if (renderer.getContext?.()?.isContextLost?.()) return false
     if (slotClaimedFrame === frameIndex) return false
+    const shadowBusy = shadowUpdatedFrame === frameIndex || (!renderer.isWebGPURenderer && renderer.shadowMap?.needsUpdate)
+    // Drain at most 1 deferred GPU texture/geometry disposal on an unclaimed, non-shadow
+    // frame when no texture upload is waiting so district eviction / quality step-down
+    // never stalls the Dawn/Metal command queue synchronously.
+    if ((queue.length === 0 || !renderer?.initTexture) && !readyCallback && disposeQueue.length > 0) {
+      if (!isMenu && (shadowBusy || prevFrameMs >= 20)) return false
+      const job = disposeQueue.shift()
+      if (job) {
+        slotClaimedFrame = frameIndex
+        if (job.eventCode) profiler?.noteEvent?.(job.eventCode, job.eventArg)
+        try { job.disposeFn() } catch {}
+        return true
+      }
+    }
+    if (!renderer?.initTexture || readyCallback) return false
+    if (queue.length === 0) return false
     const oldest = queue[0]
     const waitedFrames = frameIndex - (oldest?.enqueuedFrame ?? frameIndex)
     const sinceLast = frameIndex - lastUploadFrame
@@ -394,7 +433,6 @@ export function createGpuPacer(renderer, profiler = null) {
     //     so fast flight never deadlocks district streaming.
     //  2) Steady 40-50 FPS mobile (20-31ms): after >=12 queued & >=12 since last,
     //     allow 1 upload without ever piling onto >=32ms hitch frames.
-    const shadowBusy = shadowUpdatedFrame === frameIndex || (!renderer.isWebGPURenderer && renderer.shadowMap?.needsUpdate)
     if (!isMenu && shadowBusy) {
       const canEscapeShadow = (renderer.isWebGPURenderer || !renderer.shadowMap?.needsUpdate) &&
         prevFrameMs < 24 &&
@@ -545,11 +583,12 @@ export function createGpuPacer(renderer, profiler = null) {
     markShadowUpdate,
     claimMirrorSlot,
     enqueueTexture,
+    enqueueDispose,
     noteEvent,
     pumpUploads,
     warmBoot,
     warmBootAsync,
-    pendingCount: () => queue.length + (readyCallback ? 1 : 0),
+    pendingCount: () => queue.length + disposeQueue.length + (readyCallback ? 1 : 0),
     get prevFrameMs() { return prevFrameMs }
   }
 }

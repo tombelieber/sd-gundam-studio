@@ -841,6 +841,7 @@ const freezeWatchdog=createFreezeWatchdog({
     disableGpuHudRuntime()
     if(game&&opts.quality==='auto'){
       tier1LockedQuality=true
+      profiler.noteEvent?.(5,1)
       game.quality('1')
     }
     // Never permanently clamp unlocked 120Hz displays (native Safari 120Hz / ProMotion)
@@ -1778,6 +1779,7 @@ addEventListener('pagehide',()=>{
   if(session)leave()
 })
 function resize(){
+  profiler.noteEvent?.(14,Math.round(innerWidth||0))
   profiler.resetGap()
   freezeWatchdog.notifyResume()
   game?.resize()
@@ -2133,7 +2135,8 @@ function frame(now){
   const minMs=playing?fpsMinFrameMs():32
   if(!document.hidden&&!session?.finished&&(!last||!idle&&ms>=minMs)){
     const dt=last?Math.max(.001,Math.min(.1,ms/1000)):1/60
-    const profile=playing&&session.mode!=='replay'&&!idle&&!session?.paused
+    const isReplay=session?.mode==='replay'
+    const profile=playing&&!idle&&!session?.paused
     if(!last||!playing){
       monitor.reset()
       diagnostics.fps=diagnostics.p95=0
@@ -2191,7 +2194,7 @@ function frame(now){
       profiler.resetGap()
     }else if(profile){
       profiler.endFrame(performance.now(),game.renderer.info,pilot(),game.pendingUploads?.())
-      telemetry.tick(dt,true)
+      if(!isReplay)telemetry.tick(dt,true)
     }
   }
   requestAnimationFrame(frame)

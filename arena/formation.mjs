@@ -321,7 +321,7 @@ function pilot(asset,enemy,coarseMobile=false){
       motionOpts.reduced=reduced
       motion.update(p,state,poseDt,t,motionOpts)
     }
-    mat.emissive.setRGB(hit*.87+glow*.03,hit*.38+pulse*.052,glow*.09+p.invuln*.03+pulse*.14)
+    mat.emissive.setRGB(hit*.87+glow*.03,hit*.38+pulse*.052,glow*.09+(p.invuln||0)*.03+pulse*.14)
     gestures.tick(p,dt)
     root.updateMatrixWorld(true)
   }

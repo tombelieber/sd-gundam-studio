@@ -1436,7 +1436,59 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 36. Staged public-repo hygiene (pre-commit only)
+  // 36. Layer 1 (120Hz WebGPU Pacing, Version-Gated writeBuffer, Shadow Resize, Replay HUD & Profiler Guards)
+  {
+    const errs = []
+    const rbSrc = readArenaStripped('arena/renderer-backend.mjs')
+    if (rbSrc != null) {
+      if (!rbSrc.includes('__sdgVersionGated') || !/renderer\._attributes/.test(rbSrc) || !/data\.version\s*>=\s*bufferAttribute\.version/.test(rbSrc)) {
+        errs.push('arena/renderer-backend.mjs must version-gate WebGPU renderer._attributes.update (__sdgVersionGated) to stop per-pass DynamicDrawUsage writeBuffer storms')
+      }
+    }
+    const atmoSrc = readArenaStripped('arena/atmosphere.mjs')
+    if (atmoSrc != null && /\blight\.map\.dispose\s*\(\s*\)/.test(atmoSrc)) {
+      if (!/!renderer\?\.\s*isWebGPURenderer/.test(atmoSrc)) {
+        errs.push('arena/atmosphere.mjs must not dispose/null light.map on WebGPU setQuality/recover (causes permanent !light.map 120Hz shadow over-renders)')
+      }
+    }
+    const pacerSrc = readArenaStripped('arena/gpu-pacer.mjs')
+    if (pacerSrc != null && /\bfunction\s+claimMirrorSlot\b/.test(pacerSrc)) {
+      const claimBody = extractFunctionBody(pacerSrc, 'claimMirrorSlot') || ''
+      if (!/\bshadowUpdatedFrame\s*===\s*frameIndex\b/.test(claimBody)) {
+        errs.push('arena/gpu-pacer.mjs claimMirrorSlot() must reject shadowUpdatedFrame === frameIndex to prevent 120Hz shadow+mirror VSync collisions')
+      }
+      if (!/\bfunction\s+enqueueDispose\b/.test(pacerSrc)) {
+        errs.push('arena/gpu-pacer.mjs must provide enqueueDispose() for paced district GPU resource release')
+      }
+    }
+    const rhSrc = readArenaStripped('arena/replay-hud.mjs')
+    if (rhSrc != null && /\bfunction\s+update\b/.test(rhSrc)) {
+      const updBody = extractFunctionBody(rhSrc, 'update') || ''
+      if (!/\blastTimeText\b/.test(updBody) || !/\blastPlayState\b/.test(updBody)) {
+        errs.push('arena/replay-hud.mjs update() must dirty-check playBtn/timeEl textContent to eliminate 120Hz Blink DOM layout thrash')
+      }
+    }
+    const profSrc = readArenaStripped('arena/frame-profiler.mjs')
+    if (profSrc != null && /\bfunction\s+insertWorst\b/.test(profSrc)) {
+      const insBody = extractFunctionBody(profSrc, 'insertWorst') || ''
+      if (/\bscratchHitch\b/.test(insBody) || !/\bsortScratch\b/.test(insBody)) {
+        errs.push('arena/frame-profiler.mjs insertWorst() must use dedicated sortScratch (never overwrite scratchHitch before ivWorst copy)')
+      }
+    }
+    const formSrc = readArenaStripped('arena/formation.mjs')
+    if (formSrc != null && /\bmat\.emissive\.setRGB\s*\(/.test(formSrc)) {
+      if (/\bp\.invuln\s*\*/.test(formSrc)) {
+        errs.push('arena/formation.mjs mat.emissive.setRGB must guard (p.invuln||0) so WebGL2 replays never poison emissive.b with NaN')
+      }
+    }
+    record(
+      'webgpu-120hz-writebuffer-shadow-replay-guards',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : '120Hz version-gated writeBuffer, shadow resize, pacer exclusion, replay HUD & profiler scratch guards intact',
+    )
+  }
+
+  // 37. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

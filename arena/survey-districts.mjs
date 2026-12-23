@@ -17,16 +17,26 @@ const WEBGPU_MOBILE_DETAIL_REACH = 54
 const byDistance = (a, b) => a.distance - b.distance || a.score - b.score
 const byScore = (a, b) => a.score - b.score
 
-function destroy(mesh) {
+function disposeMeshResources(mesh) {
   if (!mesh) return
-  mesh.removeFromParent()
-  mesh.geometry.dispose()
-  mesh.material.map.dispose()
-  mesh.material.dispose()
-  mesh.customDepthMaterial?.dispose()
+  mesh.geometry?.dispose?.()
+  mesh.material?.map?.dispose?.()
+  mesh.material?.dispose?.()
+  mesh.customDepthMaterial?.dispose?.()
 }
 
-function release(item, onEvict) {
+function destroy(mesh, pacer = null, regionId = 0) {
+  if (!mesh) return
+  mesh.visible = false
+  mesh.removeFromParent()
+  if (pacer?.enqueueDispose) {
+    pacer.enqueueDispose(() => disposeMeshResources(mesh), 12, regionId)
+    return
+  }
+  disposeMeshResources(mesh)
+}
+
+function release(item, onEvict, pacer = null) {
   if (item.base && item.baseReady !== false && (!item.region.flightOnly || item.owner)) {
     item.base.visible = true
   }
@@ -34,7 +44,7 @@ function release(item, onEvict) {
     if (item.detail.userData) item.detail.userData.reflectionGeometry = null
     onEvict?.(item.detail)
   }
-  destroy(item.detail)
+  destroy(item.detail, pacer, item.region?.id ?? 0)
   item.detail = null
   item.detailReady = false
   item.detailResolution = 0
@@ -66,7 +76,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if(item.detail && item.detailReady) return item.detail
     return item.base && item.baseReady ? item.base : null
   })
-  const evict=item=>release(item,released.invalidate)
+  const evict=item=>release(item,released.invalidate,pacer)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
   const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null
@@ -318,6 +328,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         }
         const precompileAndReveal = async (notifyReady) => {
           if (precompile) {
+            pacer?.noteEvent?.(13, region.id)
             try { await precompile(mesh, signal) } catch {}
           }
           revealDetail(notifyReady)
@@ -459,6 +470,8 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     for (let i = 0; i < districts.length; ++i) {
       const item = districts[i]
       const distance = item.box.distanceToPoint(camera.position)
+      const shadowAnchor = pilot && Number.isFinite(pilot.x) ? pilot : camera.position
+      const inShadowReach = quality === 2 && item.box.distanceToPoint(shadowAnchor) < 95
       const visible = !camera.isCamera || view.intersectsBox(item.box)
       item.distance = distance
       item.score = distance + (visible ? 0 : 180)
@@ -473,7 +486,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         if (item.baseHold > baseHoldMax) {
           if (item.detail) evict(item)
           released.invalidate(item.base)
-          destroy(item.base)
+          destroy(item.base, pacer, item.region.id)
           item.base = null
           item.baseReady = false
           item.baseResolution = 0
@@ -487,8 +500,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       // The nearest surviving glass can reject far districts. Use the
       // distance to the lot, independent of the atlas download order.
       item.base.renderOrder=-1-1/(1+distance)
+      item.base.castShadow = inShadowReach && item.base.visible
       if (item.detail) {
         item.detail.renderOrder=item.base.renderOrder
+        item.detail.castShadow = inShadowReach && item.detail.visible
         const near = detailBudget > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
         if (item.hold > 5) evict(item)

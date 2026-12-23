@@ -286,6 +286,53 @@ export async function createArenaRenderer(canvas, opts = {}) {
         if (!realWebGPU) {
           throw new Error('WebGPURenderer initialized on non-WebGPU backend')
         }
+        // Version-gate WebGPU attribute uploads: Three.js r185 Renderer stores its
+        // Attributes manager at `renderer._attributes` (shared by both `_geometries`
+        // and `_bindings`) and checks `data.version < bufferAttribute.version ||
+        // bufferAttribute.usage === DynamicDrawUsage`, which re-uploads 100% of every
+        // DynamicDrawUsage buffer via device.queue.writeBuffer on EVERY pass (Shadow +
+        // Mirror + Main) even when unchanged and across sibling InterleavedBufferAttributes.
+        // Every dynamic buffer in Arena bumps `.needsUpdate = true`, so gating strictly on
+        // `bufferAttribute.version` (plus backend bufferData._sdgUploadedVersion dedup)
+        // preserves DynamicDrawUsage while eliminating redundant writeBuffer & CrGpuMain IPC.
+        const attrMgr = renderer._attributes || renderer.attributes
+        if (attrMgr && typeof attrMgr.update === 'function' && !attrMgr.__sdgVersionGated) {
+          const origAttrUpdate = attrMgr.update
+          attrMgr.update = function updateVersionGated(attribute, type) {
+            const bufferAttribute = this._getBufferAttribute
+              ? this._getBufferAttribute(attribute)
+              : (attribute.isInterleavedBufferAttribute ? attribute.data : attribute)
+            const data = this.get(attribute)
+            const bufferData = this.backend?.get?.(bufferAttribute)
+            if (data.version === undefined) {
+              const hadBuffer = Boolean(bufferData && bufferData.buffer !== undefined)
+              const res = origAttrUpdate.call(this, attribute, type)
+              if (bufferData) {
+                if (!hadBuffer || bufferData._sdgUploadedVersion === undefined) {
+                  bufferData._sdgUploadedVersion = bufferAttribute.version
+                } else if (bufferData._sdgUploadedVersion < bufferAttribute.version) {
+                  this.backend.updateAttribute(attribute)
+                  bufferData._sdgUploadedVersion = bufferAttribute.version
+                }
+              }
+              return res
+            }
+            if (bufferData && bufferData._sdgUploadedVersion !== undefined) {
+              if (bufferData._sdgUploadedVersion >= bufferAttribute.version) {
+                data.version = bufferAttribute.version
+                return
+              }
+              this.backend.updateAttribute(attribute)
+              data.version = bufferAttribute.version
+              bufferData._sdgUploadedVersion = bufferAttribute.version
+              return
+            }
+            if (data.version >= bufferAttribute.version) return
+            this.backend.updateAttribute(attribute)
+            data.version = bufferAttribute.version
+          }
+          Object.defineProperty(attrMgr, '__sdgVersionGated', { value: true })
+        }
         configureCommonRenderer(renderer, {
           isProd,
           toneMapping: WebGPU.ACESFilmicToneMapping ?? T.ACESFilmicToneMapping,

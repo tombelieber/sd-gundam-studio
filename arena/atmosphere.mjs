@@ -376,7 +376,11 @@ export function atmosphere(scene,texture,renderer,volume,options=null){
     const size=SHADOW_SIZES[next]
     if(light.mapSize.x!==size||light.mapSize.y!==size){
       light.mapSize.set(size,size)
-      if(light.map){light.map.dispose();light.map=null}
+      // WebGLShadowMap requires disposing light.map to allocate a new size, whereas
+      // Three.js r185 WebGPU ShadowNode owns this.shadowMap and resizes it in-place via
+      // shadowMap.setSize() without reassigning light.map (nulling light.map on WebGPU
+      // permanently forces !light.map === true -> 120Hz every-frame shadow renders).
+      if(light.map&&!renderer?.isWebGPURenderer){light.map.dispose();light.map=null}
       shadowFrame=0
       lastShadowTarget.set(Infinity,Infinity,Infinity)
     }
@@ -463,7 +467,7 @@ export function atmosphere(scene,texture,renderer,volume,options=null){
   }
   function recover(){
     if(texture)texture.needsUpdate=true
-    if(light.map){light.map.dispose();light.map=null}
+    if(light.map&&!renderer?.isWebGPURenderer){light.map.dispose();light.map=null}
     shadowFrame=0
     shadowMenu=null
     lastShadowTarget.set(Infinity,Infinity,Infinity)

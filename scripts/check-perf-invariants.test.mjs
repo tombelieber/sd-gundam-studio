@@ -405,6 +405,12 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'arena-60hz-binary-default'))
     fs.writeFileSync(path.join(dir, 'arena/net.mjs'), 'export function connect({ binary }) { const useBinary = binary !== false; const serverHz = 60; return { useBinary, serverHz } }\n')
 
+    // 6b. 120Hz writeBuffer / profiler sortScratch / replay NaN guards fail closed
+    fs.writeFileSync(path.join(dir, 'arena/frame-profiler.mjs'), 'export function createFrameProfiler() { function insertWorst() { copyHitch(scratchHitch, a) } return { insertWorst } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-120hz-writebuffer-shadow-replay-guards'))
+    fs.rmSync(path.join(dir, 'arena/frame-profiler.mjs'))
+
     // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'
     fs.writeFileSync(path.join(dir, 'arena/leak.mjs'), `export const p = '${leakPath}'\n`)

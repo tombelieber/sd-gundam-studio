@@ -199,6 +199,87 @@ test('createArenaRenderer activates WebGPU cleanly and falls back seamlessly to 
   assert.equal(mobGpuRes.renderer.userData.sceneSamples, 0)
   mobGpuRes.dispose()
 
+  // 1c. Three.js r185 renderer._attributes version-gating stops DynamicDrawUsage & InterleavedBuffer redundant writeBuffers
+  let createCalls = 0
+  let updateCalls = 0
+  class FakeVersionedWebGPU {
+    constructor(opts) {
+      this.opts = opts
+      this.isWebGPURenderer = true
+      const backendMap = new WeakMap()
+      this.backend = {
+        isWebGPUBackend: true,
+        get(obj) {
+          if (!backendMap.has(obj)) backendMap.set(obj, {})
+          return backendMap.get(obj)
+        },
+        createAttribute(attr) {
+          const ba = attr.isInterleavedBufferAttribute ? attr.data : attr
+          const bd = this.get(ba)
+          if (!bd.buffer) { bd.buffer = {}; createCalls++ }
+        },
+        updateAttribute() { updateCalls++ },
+      }
+      this.debug = { checkShaderErrors: true }
+      this.shadowMap = { autoUpdate: true }
+      this.userData = {}
+      this._attributes = null
+    }
+    async init() {
+      const attrMap = new WeakMap()
+      const backend = this.backend
+      this._attributes = {
+        backend,
+        get(obj) {
+          if (!attrMap.has(obj)) attrMap.set(obj, {})
+          return attrMap.get(obj)
+        },
+        _getBufferAttribute(attr) {
+          return attr.isInterleavedBufferAttribute ? attr.data : attr
+        },
+        update(attribute) {
+          const data = this.get(attribute)
+          const ba = this._getBufferAttribute(attribute)
+          if (data.version === undefined) {
+            this.backend.createAttribute(attribute)
+            data.version = ba.version
+          } else if (data.version < ba.version || ba.usage === T.DynamicDrawUsage) {
+            this.backend.updateAttribute(attribute)
+            data.version = ba.version
+          }
+        },
+      }
+    }
+    dispose() {}
+  }
+  const gatedRes = await createArenaRenderer(canvas, {
+    preference: 'webgpu',
+    skipAdapterProbe: true,
+    tslRuntime: REAL_RUNTIME,
+    webgpuRenderer: FakeVersionedWebGPU,
+  })
+  assert.equal(Boolean(gatedRes.renderer._attributes.__sdgVersionGated), true)
+  const sharedBuf = { version: 0, usage: T.DynamicDrawUsage }
+  const posAttr = { isInterleavedBufferAttribute: true, data: sharedBuf }
+  const colAttr = { isInterleavedBufferAttribute: true, data: sharedBuf }
+  // Initial upload across two interleaved attributes creates buffer once, 0 updateAttribute calls
+  gatedRes.renderer._attributes.update(posAttr, 1)
+  gatedRes.renderer._attributes.update(colAttr, 1)
+  assert.equal(createCalls, 1)
+  assert.equal(updateCalls, 0)
+  // Shadow + Mirror + Main passes with unchanged DynamicDrawUsage buffer: 0 updateAttribute calls
+  gatedRes.renderer._attributes.update(posAttr, 1)
+  gatedRes.renderer._attributes.update(colAttr, 1)
+  gatedRes.renderer._attributes.update(posAttr, 1)
+  assert.equal(updateCalls, 0)
+  // Single version bump (.needsUpdate = true): uploaded ONCE across both sibling attributes & multiple passes
+  sharedBuf.version = 1
+  gatedRes.renderer._attributes.update(posAttr, 1)
+  gatedRes.renderer._attributes.update(colAttr, 1)
+  gatedRes.renderer._attributes.update(posAttr, 1)
+  assert.equal(updateCalls, 1)
+  gatedRes.dispose()
+
   // 2. Fallback to WebGL2 when WebGPU adapter is unavailable
   class FakeGL {
     constructor(opts) { this.opts = opts; this.debug = { checkShaderErrors: true }; this.shadowMap = {}; this.userData = {} }

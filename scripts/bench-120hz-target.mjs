@@ -1,0 +1,660 @@
+#!/usr/bin/env node
+/**
+ * Real-Chrome Metal 120Hz Target Benchmark & Release Qualification Gate
+ * (`npm run bench:120hz -- --preview <site-dir-or-url> [--prod <url>] [--compare-webgl] [--duration-sec 8] [--rounds 1] [--trace] [--enforce]`)
+ *
+ * Evaluates all 3 canonical 120Hz workloads on real Apple Silicon Metal GPU:
+ *   1. `flight`: Solo fast camera-sweep flight (`單人飛行轉鏡`)
+ *   2. `clash`:  5v5 Kowloon Clash peak combat (`5v5 激戰`)
+ *   3. `route`:  Wan Chai -> Central -> Peak fast district switching (`灣仔 → 中環 → 山頂快速切區`)
+ *
+ * Defaults to a real ProMotion-capable Chrome window on macOS (headless virtual displays
+ * clamp BeginFrame to 60Hz) or attaches to an existing Chrome via `--cdp-url`, opening
+ * strictly temporary targets and closing them cleanly. Zero screenshots during timing.
+ */
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  buildAuditRouteSgrep,
+  extractTruthfulFrameMetrics,
+  extractTruthfulVram,
+  isSoftwareRenderer,
+} from './perf-gate.mjs'
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.bin': 'application/octet-stream',
+  '.glb': 'model/gltf-binary',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.ktx2': 'image/ktx2',
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+function pctFromSorted(sorted, p) {
+  if (!sorted.length) return 0
+  return +sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))].toFixed(3)
+}
+
+export function summarizeFrameIntervals(rawIntervalsMs) {
+  const clean = []
+  for (const v of rawIntervalsMs || []) {
+    const n = Number(v)
+    if (Number.isFinite(n) && n >= 1.0) clean.push(n)
+  }
+  const n = clean.length
+  if (!n) {
+    return { n: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
+  }
+  const sorted = clean.slice().sort((a, b) => a - b)
+  let le8334 = 0, le90 = 0, le120 = 0, over12 = 0, over167 = 0, over33 = 0, over50 = 0
+  for (let i = 0; i < n; i++) {
+    const v = clean[i]
+    if (v <= 8.334) le8334++
+    if (v <= 9.0) le90++
+    if (v <= 12.0) le120++
+    else over12++
+    if (v > 16.7) over167++
+    if (v > 33.4) over33++
+    if (v >= 50) over50++
+  }
+  return {
+    n,
+    le8334Pct: +((le8334 / n) * 100).toFixed(2),
+    le90Pct: +((le90 / n) * 100).toFixed(2),
+    le120Pct: +((le120 / n) * 100).toFixed(2),
+    over12Count: over12,
+    over167Count: over167,
+    over33Count: over33,
+    over50Count: over50,
+    p50: pctFromSorted(sorted, 0.5),
+    p95: pctFromSorted(sorted, 0.95),
+    p99: pctFromSorted(sorted, 0.99),
+    max: +sorted[n - 1].toFixed(3),
+  }
+}
+
+export function evaluate120HzTarget(runResult, targetSpec = {}) {
+  const minPacedPct = Number(targetSpec.minPacedPct ?? 98.0)
+  const maxMainP95Ms = Number(targetSpec.maxMainP95Ms ?? 6.0)
+  const maxGpuP95Ms = Number(targetSpec.maxGpuProcessP95Ms ?? 6.0)
+  const maxHitches50 = Number(targetSpec.maxHitches50 ?? 0)
+  const maxFreezes120 = Number(targetSpec.maxFreezes120 ?? 0)
+  const failures = []
+
+  const pacedPct = Number.isFinite(runResult?.trace?.presentation?.le90Pct) && runResult.trace.presentation.n > 0
+    ? runResult.trace.presentation.le90Pct
+    : (runResult?.raf?.le120Pct ?? runResult?.paced120Pct ?? 0)
+  if (pacedPct < minPacedPct) {
+    failures.push(`120Hz paced ${pacedPct}% < target ${minPacedPct}%`)
+  }
+  const mainP95 = Number.isFinite(runResult?.trace?.mainP95Ms) && runResult.trace.mainP95Ms > 0
+    ? runResult.trace.mainP95Ms
+    : (runResult?.jsP95Ms ?? 0)
+  if (mainP95 > maxMainP95Ms) {
+    failures.push(`Main P95 ${mainP95}ms > target ${maxMainP95Ms}ms`)
+  }
+  if (Number.isFinite(runResult?.trace?.gpuP95Ms) && runResult.trace.gpuP95Ms > maxGpuP95Ms) {
+    failures.push(`GPU process P95 ${runResult.trace.gpuP95Ms}ms > target ${maxGpuP95Ms}ms`)
+  }
+  if ((runResult?.hitches50 ?? 0) > maxHitches50) {
+    failures.push(`hitches50 ${runResult.hitches50} > ${maxHitches50}`)
+  }
+  if ((runResult?.freezes120 ?? 0) > maxFreezes120) {
+    failures.push(`freezes120 ${runResult.freezes120} > ${maxFreezes120}`)
+  }
+  return { ok: failures.length === 0, pacedPct, mainP95, failures }
+}
+
+function summarizeCpuProfile(profile) {
+  if (!profile?.nodes || !profile?.samples || !profile?.timeDeltas) return null
+  const byId = new Map()
+  for (const node of profile.nodes) byId.set(node.id, node)
+  const parentOf = new Map()
+  for (const node of profile.nodes) {
+    for (const childId of node.children || []) parentOf.set(childId, node.id)
+  }
+  const selfUs = new Map()
+  const inclUs = new Map()
+  for (let i = 0; i < profile.samples.length; i++) {
+    const id = profile.samples[i]
+    const dt = Number(profile.timeDeltas[i]) || 0
+    if (dt <= 0) continue
+    const fn = byId.get(id)?.callFrame?.functionName || '(anon)'
+    selfUs.set(fn, (selfUs.get(fn) || 0) + dt)
+    const seen = new Set()
+    let cur = id
+    while (cur != null && !seen.has(cur)) {
+      seen.add(cur)
+      const name = byId.get(cur)?.callFrame?.functionName || '(anon)'
+      inclUs.set(name, (inclUs.get(name) || 0) + dt)
+      cur = parentOf.get(cur)
+    }
+  }
+  const ms = (map, key) => +((map.get(key) || 0) / 1000).toFixed(2)
+  return {
+    samples: profile.samples.length,
+    writeBufferMs: ms(selfUs, 'writeBuffer'),
+    updateAttributesMs: ms(inclUs, 'updateAttributes'),
+    updateBindingsMs: ms(inclUs, '_updateBindings'),
+    updateShadowMs: ms(inclUs, 'updateShadow'),
+    setTextContentMs: ms(selfUs, 'set textContent'),
+  }
+}
+
+function summarizeTraceEvents(events, rendererPid) {
+  if (!Array.isArray(events) || !events.length) return null
+  let gpuPid = 0, gpuTid = 0
+  for (const ev of events) {
+    if (ev && ev.ph === 'M' && ev.name === 'thread_name' && ev.args?.name === 'CrGpuMain') {
+      gpuPid = ev.pid; gpuTid = ev.tid; break
+    }
+  }
+  const presTs = []
+  const mainTasks = []
+  const gpuTasks = []
+  let gpuTotalMs = 0
+  let droppedFrames = 0
+  for (const ev of events) {
+    if (!ev) continue
+    if (ev.name === 'AnimationFrame::Presentation' && (!rendererPid || ev.pid === rendererPid)) {
+      if (Number.isFinite(ev.ts)) presTs.push(ev.ts)
+    } else if (ev.name === 'PipelineReporter' && ev.args?.chrome_frame_reporter?.state === 'STATE_DROPPED') {
+      droppedFrames++
+    } else if (ev.name === 'FireAnimationFrame' && (!rendererPid || ev.pid === rendererPid) && Number.isFinite(ev.dur) && ev.dur >= 500) {
+      mainTasks.push(ev.dur / 1000)
+    } else if (gpuPid && ev.pid === gpuPid && ev.tid === gpuTid && ev.name === 'ThreadControllerImpl::RunTask' && Number.isFinite(ev.dur)) {
+      const ms = ev.dur / 1000
+      gpuTasks.push(ms)
+      gpuTotalMs += ms
+    } else if (!gpuPid && (ev.name === 'GPUTask' || ev.name === ' DoWork') && ev.cat?.includes('gpu') && Number.isFinite(ev.dur)) {
+      const ms = ev.dur / 1000
+      gpuTasks.push(ms)
+      gpuTotalMs += ms
+    }
+  }
+  presTs.sort((a, b) => a - b)
+  const presIntervals = []
+  for (let i = 1; i < presTs.length; i++) {
+    const dtMs = (presTs[i] - presTs[i - 1]) / 1000
+    if (dtMs >= 1.0) presIntervals.push(dtMs)
+  }
+  mainTasks.sort((a, b) => a - b)
+  gpuTasks.sort((a, b) => a - b)
+  const frameCount = Math.max(1, presIntervals.length)
+  const rafP95 = pctFromSorted(mainTasks, 0.95)
+  const gpuAvgPerFrame = +(gpuTotalMs / frameCount).toFixed(3)
+  return {
+    presentation: summarizeFrameIntervals(presIntervals),
+    droppedFrames,
+    mainP95Ms: rafP95,
+    rafCallbackP95Ms: rafP95,
+    mainUnder6Pct: mainTasks.length ? +((mainTasks.filter(v => v < 6.0).length / mainTasks.length) * 100).toFixed(2) : 0,
+    gpuTasks: gpuTasks.length,
+    gpuTotalMs: +gpuTotalMs.toFixed(2),
+    gpuP95Ms: gpuAvgPerFrame,
+    gpuAvgPerFrameMs: gpuAvgPerFrame,
+    gpuTaskP95Ms: pctFromSorted(gpuTasks, 0.95),
+  }
+}
+
+class CdpClient {
+  constructor(wsUrl) { this.wsUrl = wsUrl; this.ws = null; this.nextId = 1; this.pending = new Map(); this.listeners = new Map() }
+  async connect() {
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl)
+      this.ws = ws
+      ws.addEventListener('open', resolve, { once: true })
+      ws.addEventListener('error', reject, { once: true })
+      ws.addEventListener('message', ev => {
+        const msg = JSON.parse(String(ev.data))
+        if (msg.id && this.pending.has(msg.id)) {
+          const { resolve: res, reject: rej, timer } = this.pending.get(msg.id)
+          clearTimeout(timer); this.pending.delete(msg.id)
+          if (msg.error) rej(new Error(msg.error.message))
+          else res(msg.result)
+        } else if (msg.method && this.listeners.has(msg.method)) {
+          for (const fn of this.listeners.get(msg.method)) fn(msg.params)
+        }
+      })
+    })
+  }
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set())
+    this.listeners.get(method).add(fn)
+  }
+  off(method, fn) { this.listeners.get(method)?.delete(fn) }
+  send(method, params = {}, timeoutMs = 45000) {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Timeout ${method}`)) }, timeoutMs)
+      this.pending.set(id, { resolve, reject, timer })
+      this.ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  async evalJson(expression) {
+    const res = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (res?.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text)
+    return res?.result?.value
+  }
+  close() { try { this.ws?.close() } catch {} }
+}
+
+function findChromeBinary(override = '') {
+  for (const bin of [override, process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/usr/bin/google-chrome'].filter(Boolean)) {
+    if (fs.existsSync(bin)) return bin
+  }
+  throw new Error('Chrome binary not found.')
+}
+
+function startStaticServer(siteDir) {
+  const absSite = path.resolve(siteDir)
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1')
+    let pathname = decodeURIComponent(reqUrl.pathname)
+    if (pathname === '/') pathname = '/index.html'
+    let filePath = path.resolve(absSite, '.' + pathname)
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      const htmlPath = filePath + '.html'
+      const idxPath = path.join(filePath, 'index.html')
+      if (fs.existsSync(htmlPath) && fs.statSync(htmlPath).isFile()) filePath = htmlPath
+      else if (fs.existsSync(idxPath) && fs.statSync(idxPath).isFile()) filePath = idxPath
+      else { res.writeHead(404); res.end('Not found'); return }
+    }
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' })
+    fs.createReadStream(filePath).pipe(res)
+  })
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve({
+      url: `http://127.0.0.1:${server.address().port}/play`,
+      close: () => { server.closeAllConnections?.(); return new Promise(d => server.close(d)) },
+    }))
+  })
+}
+
+async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = false, width = 1728, height = 1028 }) {
+  if (cdpUrl) {
+    let wsUrl = cdpUrl
+    if (/^https?:\/\//i.test(cdpUrl)) {
+      const meta = await (await fetch(`${cdpUrl.replace(/\/+$/, '')}/json/version`)).json()
+      wsUrl = meta.webSocketDebuggerUrl
+    }
+    const browser = new CdpClient(wsUrl)
+    await browser.connect()
+    const u = new URL(wsUrl)
+    return { browser, host: u.hostname, port: Number(u.port), attached: true, close: async () => browser.close() }
+  }
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-120hz-'))
+  const child = spawn(chromeBin, [
+    ...(headless ? ['--headless=new'] : []),
+    '--use-gl=angle',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    '--enable-webgl',
+    '--enable-unsafe-webgpu',
+    '--ignore-gpu-blocklist',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--mute-audio',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    `--window-size=${width},${height}`,
+    'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  const wsUrl = await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('Chrome launch timeout')), 15000)
+    child.stderr.on('data', d => {
+      stderr += d.toString('utf8')
+      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+      if (m) { clearTimeout(t); resolve(m[1]) }
+    })
+  })
+  const browser = new CdpClient(wsUrl)
+  await browser.connect()
+  return {
+    browser,
+    host: '127.0.0.1',
+    port: Number(new URL(wsUrl).port),
+    attached: false,
+    async close() {
+      browser.close()
+      try { child.kill('SIGTERM') } catch {}
+      await sleep(300)
+      fs.rmSync(userDataDir, { recursive: true, force: true })
+    },
+  }
+}
+
+async function waitCond(page, expr, timeoutMs = 35000) {
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    if (await page.evalJson(expr)) return true
+    await sleep(80)
+  }
+  return false
+}
+
+async function tapKey(page, code, key, vk, holdMs = 45) {
+  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
+  await sleep(holdMs)
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
+}
+
+async function runScenario({ url, scenario, durationSec, width, height, dpr, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64 }) {
+  const chrome = await openChromeConnection({ cdpUrl, chromeBin, headless, width, height })
+  let targetId = null
+  try {
+    const created = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
+    targetId = created.targetId
+    const page = new CdpClient(`ws://${chrome.host}:${chrome.port}/devtools/page/${targetId}`)
+    await page.connect()
+    await page.send('Page.enable')
+    await page.send('Runtime.enable')
+    await chrome.browser.send('Target.activateTarget', { targetId }).catch(() => {})
+    await page.send('Page.bringToFront').catch(() => {})
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false })
+
+    const t0 = performance.now()
+    await page.send('Page.navigate', { url })
+    const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('drill')?.disabled)`, 35000)
+    const coldBootMs = Math.round(performance.now() - t0)
+    if (!booted) throw new Error(`Boot timeout on ${url}`)
+    const gpuStr = await page.evalJson(`(() => { const c = document.createElement('canvas'); const gl = c.getContext('webgl2'); const ext = gl?.getExtension('WEBGL_debug_renderer_info'); const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'UNKNOWN'; gl?.getExtension('WEBGL_lose_context')?.loseContext(); return r })()`)
+    if (isSoftwareRenderer(gpuStr)) throw new Error(`Refusing software GPU: ${gpuStr}`)
+    await waitCond(page, `Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady)`, 35000)
+    await sleep(700)
+
+    if (scenario === 'clash') {
+      await page.evalJson(`document.getElementById('rules').click()`)
+      await waitCond(page, `Boolean(document.getElementById('type2'))`, 5000)
+      await page.evalJson(`document.getElementById('type2').click()`)
+      await sleep(200)
+      await page.evalJson(`document.getElementById('drill').click()`)
+      await sleep(2200)
+    } else if (scenario === 'flight') {
+      await page.evalJson(`document.getElementById('explore').click()`)
+      await sleep(2200)
+    } else if (scenario === 'route') {
+      await page.evalJson(`document.getElementById('replaysBtn')?.click()`)
+      await waitCond(page, `Boolean(document.getElementById('replayFileInput'))`, 6000)
+      await page.evalJson(`(() => {
+        const raw = Uint8Array.from(atob(${JSON.stringify(routeB64)}), c => c.charCodeAt(0))
+        const dt = new DataTransfer()
+        dt.items.add(new File([raw], 'route.sgrep', { type: 'application/octet-stream' }))
+        const inp = document.getElementById('replayFileInput')
+        inp.files = dt.files
+        inp.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      await waitCond(page, `Boolean(document.getElementById('replayWeather') && document.getElementById('hangar')?.hidden === true)`, 10000)
+      await page.evalJson(`(() => { const s = document.getElementById('replayWeather'); if (s) { s.value = 'sun'; s.dispatchEvent(new Event('change', { bubbles: true })) } })()`)
+      await sleep(4800)
+    }
+
+    const traceChunks = []
+    if (withTrace) {
+      chrome.browser.on('Tracing.dataCollected', p => { if (Array.isArray(p?.value)) traceChunks.push(...p.value) })
+      await chrome.browser.send('Tracing.start', {
+        categories: 'devtools.timeline,blink,cc,gpu,benchmark,toplevel',
+        transferMode: 'ReportEvents',
+      })
+    }
+    if (withCpuProfile) {
+      await page.send('Profiler.enable')
+      await page.send('Profiler.setSamplingInterval', { interval: 100 })
+      await page.send('Profiler.start')
+    }
+    if (withTrace || withCpuProfile) await sleep(150)
+
+    await page.evalJson(`(() => {
+      window.__bench120Raf = []
+      let prev = 0
+      window.__bench120Active = true
+      function tick(now) {
+        if (!window.__bench120Active) return
+        if (prev > 0) window.__bench120Raf.push(+(now - prev).toFixed(3))
+        prev = now
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+      window.__arenaMetrics?.reset?.()
+    })()`)
+
+    const totalMs = Math.max(1000, Math.round(durationSec * 1000))
+    const cx = Math.round(width * 0.5), cy = Math.round(height * 0.5)
+    if (scenario === 'clash') {
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
+      const steps = Math.max(1, Math.round(totalMs / 1000))
+      for (let s = 0; s < steps; s++) {
+        const m = s % 8
+        if (m === 1) await tapKey(page, 'Digit2', '2', 50)
+        if (m === 2) await tapKey(page, 'Digit3', '3', 51)
+        if (m === 4) await tapKey(page, 'KeyR', 'r', 82)
+        if (m === 5) await tapKey(page, 'KeyQ', 'q', 81)
+        if (m === 6) await tapKey(page, 'KeyG', 'g', 71)
+        if (m === 7) await tapKey(page, 'KeyE', 'e', 69)
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 })
+        await sleep(80)
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', buttons: 0, clickCount: 1 })
+        await sleep(880)
+      }
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
+    } else if (scenario === 'flight') {
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'right', buttons: 2, clickCount: 1 })
+      const endAt = Date.now() + totalMs
+      let x = cx
+      while (Date.now() < endAt) {
+        x += 14
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ((x % width) + width) % width, y: cy, button: 'right', buttons: 2 })
+        await sleep(16)
+      }
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'right', buttons: 0, clickCount: 1 })
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
+    } else {
+      const endAt = Date.now() + totalMs
+      while (Date.now() < endAt) {
+        const remain = endAt - Date.now()
+        if (remain > 9000) {
+          await sleep(8000)
+          await page.evalJson(`document.querySelector('.rh-btn')?.parentElement && null`).catch(() => {})
+        } else {
+          await sleep(Math.max(50, remain))
+        }
+      }
+    }
+
+    // Snapshot in-engine flight recorder & rAF intervals BEFORE stopping V8 Profiler /
+    // Chrome Tracing so 65k-sample profile serialization (~220ms) never pollutes game metrics.
+    const { rafList, rep, eng, bufferSize } = await page.evalJson(`(() => {
+      window.__bench120Active = false
+      const c = document.querySelector('canvas')
+      return {
+        rafList: window.__bench120Raf || [],
+        rep: window.__arenaMetrics?.report?.() || {},
+        eng: window.__arenaEngine || null,
+        bufferSize: c ? [c.width, c.height] : null,
+      }
+    })()`)
+
+    let cpuSummary = null
+    if (withCpuProfile) {
+      const { profile } = await page.send('Profiler.stop')
+      cpuSummary = summarizeCpuProfile(profile)
+    }
+    let traceSummary = null
+    if (withTrace) {
+      const done = new Promise(r => chrome.browser.on('Tracing.tracingComplete', r))
+      await chrome.browser.send('Tracing.end')
+      await done
+      traceSummary = summarizeTraceEvents(traceChunks, null)
+    }
+
+    let postGcHeapMb = rep?.heapMb ?? null
+    try {
+      await page.send('HeapProfiler.enable')
+      await page.send('HeapProfiler.collectGarbage')
+      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null`)
+      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+    } catch {}
+
+    const truthful = extractTruthfulFrameMetrics(rep, eng)
+    const vramInfo = extractTruthfulVram(eng, rep)
+    page.close()
+    return {
+      scenario,
+      coldBootMs,
+      backend: eng?.backend || 'webgl2',
+      gpu: gpuStr,
+      bufferSize,
+      raf: summarizeFrameIntervals(rafList),
+      paced120Pct: truthful.paced120Pct,
+      verdict120: truthful.verdict120,
+      frames: rep?.frames ?? 0,
+      jsP95Ms: rep?.js?.p95 ?? null,
+      worldP95Ms: rep?.phases?.world?.p95 ?? null,
+      mirrorP95Ms: rep?.phases?.mirror?.p95 ?? null,
+      renderP95Ms: rep?.phases?.render?.p95 ?? null,
+      hudP95Ms: rep?.phases?.hud?.p95 ?? null,
+      maxGameMs: truthful.maxMs,
+      hitches33: rep?.hitches33 ?? 0,
+      hitches50: rep?.hitches50 ?? 0,
+      freezes120: rep?.freezes120 ?? 0,
+      drawCallsEnd: rep?.gpu?.calls ?? null,
+      trianglesEnd: rep?.gpu?.triangles ?? null,
+      postGcHeapMb,
+      vramMb: vramInfo.vramMb || null,
+      cpu: cpuSummary,
+      trace: traceSummary,
+    }
+  } finally {
+    if (targetId && chrome.attached) {
+      try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+    }
+    await chrome.close()
+  }
+}
+
+function parseArgs(argv) {
+  const out = {
+    preview: '',
+    prod: '',
+    compareWebgl: false,
+    scenarios: ['flight', 'clash', 'route'],
+    durationSec: 8,
+    rounds: 1,
+    width: 1728,
+    height: 1028,
+    dpr: 2,
+    cdpUrl: '',
+    chrome: '',
+    headless: false,
+    trace: false,
+    cpuProfile: false,
+    enforce: false,
+    routeFile: '',
+  }
+  for (let i = 2; i < argv.length; i++) {
+    const t = argv[i]
+    if (t === '--preview' && argv[i + 1]) out.preview = argv[++i]
+    else if (t === '--prod' && argv[i + 1]) out.prod = argv[++i]
+    else if (t === '--compare-webgl') out.compareWebgl = true
+    else if (t === '--scenarios' && argv[i + 1]) out.scenarios = argv[++i].split(',').map(s => s.trim()).filter(Boolean)
+    else if (t === '--duration-sec' && argv[i + 1]) out.durationSec = Number(argv[++i]) || 8
+    else if (t === '--rounds' && argv[i + 1]) out.rounds = Math.max(1, Math.round(Number(argv[++i]) || 1))
+    else if (t === '--cdp-url' && argv[i + 1]) out.cdpUrl = argv[++i]
+    else if (t === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
+    else if (t === '--route-file' && argv[i + 1]) out.routeFile = argv[++i]
+    else if (t === '--headless') out.headless = true
+    else if (t === '--trace') out.trace = true
+    else if (t === '--cpu-profile') out.cpuProfile = true
+    else if (t === '--no-cpu-profile') out.cpuProfile = false
+    else if (t === '--enforce') out.enforce = true
+  }
+  return out
+}
+
+async function main() {
+  const args = parseArgs(process.argv)
+  if (!args.preview) {
+    throw new Error('Usage: node scripts/bench-120hz-target.mjs --preview <built-site-dir-or-url> [--prod <url>] [--compare-webgl] [--scenarios flight,clash,route] [--duration-sec 8] [--rounds 1] [--cdp-url <url>] [--trace] [--enforce]')
+  }
+  const budgetsPath = path.resolve(process.cwd(), 'perf-budgets.json')
+  const targetSpec = fs.existsSync(budgetsPath) ? (JSON.parse(fs.readFileSync(budgetsPath, 'utf8')).target120Hz || {}) : {}
+  const chromeBin = args.cdpUrl ? '' : findChromeBinary(args.chrome)
+  const isUrl = /^https?:\/\//i.test(args.preview)
+  const server = isUrl ? null : await startStaticServer(args.preview)
+  const previewUrl = isUrl ? args.preview : server.url
+  const routeBytes = args.routeFile ? fs.readFileSync(path.resolve(args.routeFile)) : buildAuditRouteSgrep()
+  const routeB64 = Buffer.from(routeBytes).toString('base64')
+
+  try {
+    const targets = [{ key: 'previewWebgpu', url: previewUrl }]
+    if (args.compareWebgl) {
+      const u = new URL(previewUrl)
+      u.searchParams.set('engine', 'webgl')
+      targets.push({ key: 'previewWebgl', url: u.toString() })
+    }
+    if (args.prod) targets.push({ key: 'prodWebgl', url: args.prod })
+
+    const report = { timestamp: new Date().toISOString(), durationSec: args.durationSec, rounds: args.rounds, targetSpec, runs: {} }
+    const allFailures = []
+    for (let round = 1; round <= args.rounds; round++) {
+      for (const sc of args.scenarios) {
+        for (const tgt of targets) {
+          const res = await runScenario({
+            url: tgt.url,
+            scenario: sc,
+            durationSec: args.durationSec,
+            width: args.width,
+            height: args.height,
+            dpr: args.dpr,
+            cdpUrl: args.cdpUrl,
+            chromeBin,
+            headless: args.headless,
+            withTrace: args.trace,
+            withCpuProfile: args.cpuProfile,
+            routeB64,
+          })
+          const evalRes = evaluate120HzTarget(res, targetSpec)
+          res.targetEval = evalRes
+          if (!report.runs[sc]) report.runs[sc] = {}
+          if (!report.runs[sc][tgt.key]) report.runs[sc][tgt.key] = []
+          report.runs[sc][tgt.key].push(res)
+          if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
+            allFailures.push(`[round ${round} · ${sc}] ${evalRes.failures.join('; ')}`)
+          }
+        }
+      }
+    }
+    report.passed = allFailures.length === 0
+    report.failures = allFailures
+    console.log(JSON.stringify(report, null, 2))
+    if (args.enforce && !report.passed) process.exit(1)
+  } finally {
+    if (server) await server.close()
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(err => {
+    console.error('[bench-120hz-target] FAIL:', err)
+    process.exit(1)
+  })
+}

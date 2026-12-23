@@ -9,7 +9,8 @@ const CRITICAL_FREEZE_MS = 120
 export const MODE_NAMES = ['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online']
 export const EVENT_NAMES = [
   'none', 'boot', 'district-base', 'district-detail', 'wing',
-  'quality', 'mode', 'longtask', 'contextlost', 'resume', 'upload-backlog'
+  'quality', 'mode', 'longtask', 'contextlost', 'resume', 'upload-backlog',
+  'loaf', 'district-evict', 'pipeline-compile', 'resize'
 ]
 
 function emptyHitch() {
@@ -107,13 +108,15 @@ function ringStats(ring, scratch, cursor, count) {
 }
 
 export function classifyCause(h) {
-  if (h.programsDelta > 0) return 'shader-compile'
+  if (h.programsDelta > 0 || h.eventCode === 13) return 'shader-compile'
   if (h.texturesDelta > 0 || (h.eventCode >= 2 && h.eventCode <= 4)) return 'texture-upload'
+  if (h.eventCode === 12) return 'resource-evict'
   if (h.mirrorMs >= 10 && h.mirrorMs >= h.worldMs && h.mirrorMs >= h.renderMs) return 'planar-mirror'
   const cpuMs = h.simMs + h.worldMs
   if (cpuMs >= 18 && cpuMs >= h.renderMs && cpuMs >= h.mirrorMs) return 'world-cpu'
   if (h.renderMs >= 18 && h.renderMs >= h.worldMs && h.renderMs >= h.mirrorMs) return 'render-draw'
   if (h.hudMs >= 12 && h.hudMs > h.renderMs && h.hudMs > h.worldMs) return 'hud-audio'
+  if (h.eventCode === 11) return 'browser-loaf'
   if (h.gapMs >= 25 && h.gapMs > h.jsMs * 1.4) return 'gpu-driver-stall'
   if (h.eventCode === 7 || h.jsMs >= 22) return 'browser-longtask'
   return 'driver-frame-drop'
@@ -191,12 +194,13 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   const currentGpu = { programs: 0, textures: 0, geometries: 0, calls: 0, triangles: 0 }
   const prevGpu = { ready: false, programs: 0, textures: 0, geometries: 0 }
   const scratchHitch = emptyHitch()
+  const sortScratch = emptyHitch()
 
   let ringCursor = 0, ringCount = 0
   let mainRingCursor = 0, mainRingCount = 0, mainFrames = 0
   let recentCursor = 0, recentCount = 0, worstCount = 0
-  let totalFrames = 0, hitches33 = 0, hitches50 = 0, freezes120 = 0, freezes250 = 0, gpuDriverStalls50 = 0, maxMs = 0
-  let ivFrames = 0, ivHitches33 = 0, ivHitches50 = 0, ivFreezes120 = 0, ivFreezes250 = 0, ivGpuDriverStalls50 = 0, ivMaxMs = 0
+  let totalFrames = 0, over12Frames = 0, hitches33 = 0, hitches50 = 0, freezes120 = 0, freezes250 = 0, gpuDriverStalls50 = 0, maxMs = 0
+  let ivFrames = 0, ivOver12Frames = 0, ivHitches33 = 0, ivHitches50 = 0, ivFreezes120 = 0, ivFreezes250 = 0, ivGpuDriverStalls50 = 0, ivMaxMs = 0
   let ivHasWorst = false
   const ivWorst = emptyHitch()
   let prevStart = 0, prevEnd = 0, frameStart = 0, phaseStart = 0, eventWindowFloor = 0
@@ -380,14 +384,14 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   }
 
   function resetInterval() {
-    ivFrames = ivHitches33 = ivHitches50 = ivFreezes120 = ivFreezes250 = ivGpuDriverStalls50 = ivMaxMs = 0
+    ivFrames = ivOver12Frames = ivHitches33 = ivHitches50 = ivFreezes120 = ivFreezes250 = ivGpuDriverStalls50 = ivMaxMs = 0
     ivHasWorst = false
   }
 
   function reset() {
     cancelPendingCheckpoint()
     ringCursor = ringCount = mainRingCursor = mainRingCount = mainFrames = recentCursor = recentCount = worstCount = 0
-    totalFrames = hitches33 = hitches50 = freezes120 = freezes250 = gpuDriverStalls50 = maxMs = 0
+    totalFrames = over12Frames = hitches33 = hitches50 = freezes120 = freezes250 = gpuDriverStalls50 = maxMs = 0
     latestMainSimMs = latestMainHudMs = 0
     resetInterval()
     eventCursor = eventCount = 0
@@ -449,9 +453,9 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     else return
     copyHitch(worstPool[idx], item)
     while (idx > 0 && worstPool[idx].totalMs > worstPool[idx - 1].totalMs) {
-      copyHitch(scratchHitch, worstPool[idx - 1])
+      copyHitch(sortScratch, worstPool[idx - 1])
       copyHitch(worstPool[idx - 1], worstPool[idx])
-      copyHitch(worstPool[idx], scratchHitch)
+      copyHitch(worstPool[idx], sortScratch)
       idx--
     }
   }
@@ -519,6 +523,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
 
     if (totalMs > maxMs) maxMs = totalMs
     if (totalMs > ivMaxMs) ivMaxMs = totalMs
+    if (totalMs > 12) { over12Frames++; ivOver12Frames++ }
     if (totalMs >= 33.4) { hitches33++; ivHitches33++ }
     if (totalMs >= 50) { hitches50++; ivHitches50++ }
     if (totalMs >= CRITICAL_FREEZE_MS) { freezes120++; ivFreezes120++ }
@@ -646,14 +651,28 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   function installObservers() {
     if (observer || typeof host?.PerformanceObserver !== 'function') return
     try {
-      const types = host.PerformanceObserver.supportedEntryTypes
-      if (Array.isArray(types) && !types.includes('longtask')) return
+      const supported = Array.isArray(host.PerformanceObserver.supportedEntryTypes)
+        ? host.PerformanceObserver.supportedEntryTypes
+        : null
+      const observeTypes = []
+      if (!supported || supported.includes('longtask')) observeTypes.push('longtask')
+      if (supported?.includes('long-animation-frame')) observeTypes.push('long-animation-frame')
+      if (!observeTypes.length) return
       observer = new host.PerformanceObserver(list => {
         for (const entry of list.getEntries()) {
-          if (entry.duration >= 50) noteEvent(7, Math.round(entry.duration))
+          if (entry.entryType === 'long-animation-frame') {
+            if (entry.duration >= 50) {
+              const blockMs = Number.isFinite(entry.blockingDuration) && entry.blockingDuration > 0
+                ? entry.blockingDuration
+                : entry.duration
+              noteEvent(11, Math.round(blockMs))
+            }
+          } else if (entry.duration >= 50) {
+            noteEvent(7, Math.round(entry.duration))
+          }
         }
       })
-      observer.observe({ entryTypes: ['longtask'] })
+      observer.observe({ entryTypes: observeTypes })
     } catch {
       observer = null
     }
@@ -698,6 +717,17 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       ? (workerFps > 0 ? Math.min(240, Math.round(workerFps)) : 0)
       : (total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0)
     const mainFpsAvg = mainTotal.p50 > 0 ? Math.min(240, Math.round(1000 / mainTotal.p50)) : 0
+    let windowOver12 = 0
+    const winStart = ringCount === RING_SIZE ? ringCursor : 0
+    for (let i = 0; i < ringCount; i++) {
+      if (totalRing[(winStart + i) % RING_SIZE] > 12) windowOver12++
+    }
+    const paced120Pct = totalFrames > 0 ? round1(((totalFrames - over12Frames) / totalFrames) * 100) : 0
+    const windowPaced120Pct = ringCount > 0 ? round1(((ringCount - windowOver12) / ringCount) * 100) : 0
+    const verdict = dominantVerdict(total, worst, recent)
+    const verdict120 = (freezes120 === 0 && hitches50 === 0 && hitches33 === 0 && totalFrames > 0 && paced120Pct >= 98)
+      ? 'locked-120'
+      : (verdict !== 'smooth' ? verdict : 'vsync-drop-120')
     return {
       version: 1,
       mode: MODE_NAMES[sessionMode] || 'hangar',
@@ -706,6 +736,9 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       frames: totalFrames,
       windowFrames: ringCount,
       fpsAvg,
+      paced120Pct,
+      windowPaced120Pct,
+      over12Frames,
       workerFps,
       workerP95Ms: offscreenWorkerMode ? total.p95 : 0,
       workerMaxMs: offscreenWorkerMode ? round1(maxMs) : 0,
@@ -717,7 +750,8 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       freezes120,
       freezes250,
       gpuDriverStalls50,
-      verdict: dominantVerdict(total, worst, recent),
+      verdict,
+      verdict120,
       total,
       js,
       gap,
@@ -742,12 +776,15 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     const fpsAvg = offscreenWorkerMode
       ? (workerFps > 0 ? Math.min(240, Math.round(workerFps)) : 0)
       : (total.p50 > 0 ? Math.min(240, Math.round(1000 / total.p50)) : 0)
+    const paced120Pct = ivFrames > 0 ? round1(((ivFrames - ivOver12Frames) / ivFrames) * 100) : 0
     return {
       mode: MODE_NAMES[sessionMode] || 'hangar',
       quality: sessionQuality,
       offscreenWorker: offscreenWorkerMode,
       frames: ivFrames,
       fpsAvg,
+      paced120Pct,
+      over12Frames: ivOver12Frames,
       workerFps,
       workerP95Ms: offscreenWorkerMode ? total.p95 : 0,
       workerMaxMs: offscreenWorkerMode ? round1(ivMaxMs) : 0,

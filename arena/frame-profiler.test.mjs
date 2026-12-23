@@ -424,3 +424,79 @@ test('frameProfiler reports truthful Worker presented intervals (never idle Main
   profiler.dispose()
   mt.dispose()
 })
+
+test('frameProfiler preserves exact ivWorst event/cause on ascending spikes (158.8 -> 238.5 -> 577.5) and tracks paced120Pct + LoAF', () => {
+  let t = 100
+  let loafCb = null
+  class FakePerformanceObserver {
+    static supportedEntryTypes = ['longtask', 'long-animation-frame']
+    constructor(cb) { loafCb = cb }
+    observe() {}
+    disconnect() {}
+  }
+  const p = createFrameProfiler({
+    storage: memoryStorage(),
+    host: { performance: { now: () => t }, PerformanceObserver: FakePerformanceObserver }
+  })
+  p.installObservers()
+  p.startSession(6, 2) // emits mode#6
+  const stepFrame = (ms, cost = 3) => {
+    t += ms
+    p.beginFrame(t, 6, 2)
+    p.endFrame(t + cost)
+  }
+
+  stepFrame(8.3)
+  stepFrame(158.8, 4.0) // mode#6
+  const iv0 = p.intervalStats()
+  assert.equal(iv0.maxMs, 158.8)
+  assert.equal(iv0.worst[0].totalMs, 158.8)
+  assert.equal(iv0.worst[0].event, 'mode')
+  assert.equal(iv0.worst[0].eventArg, 6)
+  p.commitInterval()
+
+  for (let i = 0; i < 60; i++) stepFrame(8.333)
+  p.noteEvent(7, 57) // longtask#57
+  stepFrame(238.5, 3.2)
+  const rep1 = p.report()
+  const iv1 = p.intervalStats()
+  assert.equal(rep1.worst[0].totalMs, 238.5)
+  assert.equal(iv1.maxMs, 238.5)
+  assert.equal(iv1.worst[0].totalMs, 238.5)
+  assert.equal(iv1.worst[0].event, 'longtask')
+  assert.equal(iv1.worst[0].eventArg, 57)
+  p.commitInterval()
+
+  for (let i = 0; i < 60; i++) stepFrame(8.333)
+  stepFrame(577.5, 4.5) // no new event -> must NOT inherit longtask#57 or mode#6!
+  const rep2 = p.report()
+  const iv2 = p.intervalStats()
+  assert.equal(rep2.worst[0].totalMs, 577.5)
+  assert.equal(iv2.maxMs, 577.5)
+  assert.equal(iv2.worst[0].totalMs, 577.5)
+  assert.equal(iv2.worst[0].event, 'none')
+  assert.equal(iv2.worst[0].eventArg, 0)
+
+  // LoAF pre-rAF block attributes cause to browser-loaf instead of blind gpu-driver-stall
+  p.commitInterval()
+  t += 180
+  loafCb?.({ getEntries: () => [{ entryType: 'long-animation-frame', duration: 172, blockingDuration: 124 }] })
+  p.beginFrame(t, 6, 1)
+  p.endFrame(t + 3.5)
+  const iv3 = p.intervalStats()
+  assert.equal(iv3.worst[0].event, 'loaf')
+  assert.equal(iv3.worst[0].eventArg, 124)
+  assert.equal(iv3.worst[0].cause, 'browser-loaf')
+
+  // 120Hz pacing truth: 10% 16.67ms drops must lower paced120Pct to ~90% and mark vsync-drop-120
+  p.reset()
+  t = 5000
+  for (let i = 0; i < 100; i++) {
+    stepFrame(i % 10 === 0 ? 16.67 : 8.33, 2.5)
+  }
+  const rep120 = p.report()
+  assert.equal(rep120.verdict, 'smooth')
+  assert.equal(rep120.verdict120, 'vsync-drop-120')
+  assert.ok(rep120.paced120Pct >= 89 && rep120.paced120Pct <= 91, `expected ~90% paced120Pct, got ${rep120.paced120Pct}`)
+  p.dispose()
+})

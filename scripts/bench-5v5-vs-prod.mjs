@@ -116,6 +116,7 @@ function parseArgs(argv) {
     profiles: DEFAULT_PROFILE_KEYS.slice(),
     allowSoftware: false,
     chrome: '',
+    cdpUrl: '',
   }
   for (let i = 2; i < argv.length; i++) {
     const tok = argv[i]
@@ -124,6 +125,7 @@ function parseArgs(argv) {
     else if (tok === '--profiles' && argv[i + 1]) {
       out.profiles = argv[++i].split(',').map(s => s.trim()).filter(Boolean)
     } else if (tok === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
+    else if (tok === '--cdp-url' && argv[i + 1]) out.cdpUrl = argv[++i]
     else if (tok === '--allow-software') out.allowSoftware = true
   }
   return out
@@ -287,6 +289,9 @@ export function computeProfileDeltas(prod, preview) {
   return {
     coldBootMs: pctDelta(prod?.coldBootMs, preview?.coldBootMs),
     fpsAvg: pctDelta(prod?.fpsAvg, preview?.fpsAvg),
+    paced120PctDiff: (Number.isFinite(prod?.paced120Pct) && Number.isFinite(preview?.paced120Pct))
+      ? +(preview.paced120Pct - prod.paced120Pct).toFixed(2)
+      : null,
     frameP95Ms: pctDelta(prod?.frameP95Ms, preview?.frameP95Ms),
     maxMs: pctDelta(prod?.maxMs, preview?.maxMs),
     jsP95Ms: pctDelta(prod?.jsP95Ms, preview?.jsP95Ms),
@@ -305,11 +310,37 @@ export function computeProfileDeltas(prod, preview) {
   }
 }
 
-async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = false }) {
-  const chrome = await launchIsolatedChrome(chromeBin, profile.width, profile.height)
+async function attachExistingChrome(cdpUrl) {
+  let wsUrl = cdpUrl
+  if (/^https?:\/\//i.test(cdpUrl)) {
+    const base = cdpUrl.replace(/\/+$/, '')
+    const meta = await (await fetch(`${base}/json/version`)).json()
+    wsUrl = meta.webSocketDebuggerUrl
+  }
+  const browser = new CdpClient(wsUrl)
+  await browser.connect()
+  const u = new URL(wsUrl)
+  return {
+    browser,
+    host: u.hostname,
+    port: Number(u.port),
+    attached: true,
+    async close() {
+      browser.close()
+    },
+  }
+}
+
+async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allowSoftware = false }) {
+  const chrome = cdpUrl
+    ? await attachExistingChrome(cdpUrl)
+    : await launchIsolatedChrome(chromeBin, profile.width, profile.height)
+  let targetId = null
   try {
-    const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
-    const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
+    const created = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
+    targetId = created.targetId
+    const pageHost = chrome.host || '127.0.0.1'
+    const page = new CdpClient(`ws://${pageHost}:${chrome.port}/devtools/page/${targetId}`)
     await page.connect()
     await page.send('Page.enable')
     await page.send('Runtime.enable')
@@ -429,6 +460,9 @@ async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = f
       entryMaxMs,
       frames: rep?.frames ?? 0,
       fpsAvg: truthful.fpsAvg,
+      paced120Pct: truthful.paced120Pct,
+      over12Frames: truthful.over12Frames,
+      verdict120: truthful.verdict120,
       frameP95Ms: truthful.frameP95Ms,
       maxMs: truthful.maxMs,
       workerFps: truthful.workerFps,
@@ -458,6 +492,9 @@ async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = f
       worst: (rep?.worst || []).slice(0, 3),
     }
   } finally {
+    if (targetId && chrome.attached) {
+      try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+    }
     await chrome.close()
   }
 }
@@ -467,7 +504,7 @@ async function main() {
   if (!args.preview) {
     throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>] [--profiles desktopMac2x,desktop1440p,iphonePortrait3x,iphoneLandscape3x,mobile4x]')
   }
-  const chromeBin = findChromeBinary(args.chrome)
+  const chromeBin = args.cdpUrl ? '' : findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
   const server = isUrl ? null : await startStaticServer(args.preview)
   const previewUrl = isUrl ? args.preview : server.url
@@ -480,11 +517,13 @@ async function main() {
       const prod = await measure5v5Run(args.prod, profile, {
         label: `Prod v1.31 (${profile.title})`,
         chromeBin,
+        cdpUrl: args.cdpUrl,
         allowSoftware: args.allowSoftware,
       })
       const preview = await measure5v5Run(previewUrl, profile, {
         label: `Preview WebGPU (${profile.title})`,
         chromeBin,
+        cdpUrl: args.cdpUrl,
         allowSoftware: args.allowSoftware,
       })
       results[key] = {

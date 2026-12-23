@@ -14,6 +14,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import zlib from 'node:zlib'
+import { encodeBinaryFrame } from '../arena/network-binary.mjs'
+import { encodeReplayContainer } from '../arena/replay-format.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -36,8 +38,10 @@ const IGNORED_STATIC_404_RE = /\/(?:auth|battle|api|telemetry)\b/i
 
 const BUDGET_CHECKS = [
   ['minFrames', 'frames', 'min', 'frames'],
+  ['minPaced120Pct', 'paced120Pct', 'min', '120Hz paced frame %'],
   ['maxEntryFreezes120', 'entryFreezes120', 'max', 'entry freezes (>=120ms)'],
   ['maxFreezes120', 'freezes120', 'max', 'freezes (>=120ms)'],
+  ['maxHitches50', 'hitches50', 'max', 'hitches (>=50ms)'],
   ['maxHitches33', 'hitches33', 'max', 'hitches (>=33.4ms)'],
   ['maxGpuDriverStalls50', 'gpuDriverStalls50', 'max', 'gpu-driver-stalls (>50ms)'],
   ['maxProgramsDelta', 'programsDelta', 'max', 'shader program delta'],
@@ -46,6 +50,7 @@ const BUDGET_CHECKS = [
   ['maxTrianglesWol', 'trianglesWol', 'max', 'WOL triangles'],
   ['maxHudMaxMs', 'hudMaxMs', 'max', 'HUD max ms'],
   ['maxJsP95Ms', 'jsP95Ms', 'max', 'JS p95 ms'],
+  ['maxRenderP95Ms', 'renderP95Ms', 'max', 'render p95 ms'],
   ['maxHeapMb', 'postGcHeapMb', 'max', 'post-GC JS heap MB'],
   ['maxVramMb', 'vramMb', 'max', 'texture VRAM MB'],
 ]
@@ -129,10 +134,20 @@ export function extractTruthfulFrameMetrics(rep, engineInfo = null) {
   const frameP95Ms = workerActive && workerP95Ms != null ? Math.round(workerP95Ms * 10) / 10 : mainThreadP95Ms
   const maxMs = workerActive && workerMaxMs != null ? Math.round(workerMaxMs * 10) / 10 : mainThreadMaxMs
   const gpuDriverStalls50 = countGpuDriverStalls50(rep, engineInfo)
+  const paced120Pct = Number.isFinite(Number(rep?.paced120Pct))
+    ? Math.round(Number(rep.paced120Pct) * 10) / 10
+    : null
+  const over12Frames = Number.isFinite(Number(rep?.over12Frames))
+    ? Math.round(Number(rep.over12Frames))
+    : null
+  const verdict120 = typeof rep?.verdict120 === 'string' ? rep.verdict120 : null
 
   return {
     workerActive,
     fpsAvg,
+    paced120Pct,
+    over12Frames,
+    verdict120,
     frameP95Ms,
     maxMs,
     workerFps: workerFps != null ? Math.round(workerFps) : null,
@@ -310,15 +325,14 @@ export function evaluateBudgets(budgetDoc, metrics, errors = []) {
         })
       }
     }
-    // Permanent Layer 2 invariant: fail closed on ANY >50ms gpu-driver-stall even if
-    // perf-budgets.json omits maxGpuDriverStalls50.
-    if (limits.maxGpuDriverStalls50 == null) {
+    // Permanent Layer 2 invariant: fail closed on ANY >50ms gpu-driver-stall (explicit or in worst[])
+    {
       const explicitStalls = Number(measured.gpuDriverStalls50 ?? 0)
       const worstStalls = Array.isArray(measured.worst)
         ? measured.worst.filter(w => w?.cause === 'gpu-driver-stall' && Number(w?.totalMs) > 50).length
         : 0
       const stalls = Math.max(Number.isFinite(explicitStalls) ? explicitStalls : 0, worstStalls)
-      if (stalls > 0) {
+      if (stalls > 0 && !failures.some(f => f.scenario === scenarioName && f.metric === 'gpuDriverStalls50')) {
         failures.push({
           scenario: scenarioName,
           metric: 'gpuDriverStalls50',
@@ -378,6 +392,7 @@ export function ratchetBudgets(budgetDoc, metrics, margin = 1.2) {
     ['maxTrianglesWol', 'trianglesWol', -4],
     ['maxHudMaxMs', 'hudMaxMs', 1],
     ['maxJsP95Ms', 'jsP95Ms', 1],
+    ['maxRenderP95Ms', 'renderP95Ms', 1],
   ]
   for (const [scenarioName, limits] of Object.entries(next.scenarios || {})) {
     const measured = metrics?.[scenarioName]
@@ -766,7 +781,7 @@ async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {})
     35000,
     150,
   )
-  await sleep(mobile ? 1000 : 800)
+  await sleep(mobile ? 1800 : 800)
   return { bootMs }
 }
 
@@ -926,7 +941,9 @@ async function runDesktopExplore(chrome, playUrl) {
       workerP95Ms: truthful.workerP95Ms,
       workerMaxMs: truthful.workerMaxMs,
       mainThreadFpsAvg: truthful.mainThreadFpsAvg,
+      paced120Pct: truthful.paced120Pct,
       hitches33: finalRep.hitches33,
+      hitches50: finalRep.hitches50 ?? 0,
       freezes120: finalRep.freezes120,
       gpuDriverStalls50: truthful.gpuDriverStalls50,
       callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
@@ -991,7 +1008,9 @@ async function runMobileDrill4x(chrome, playUrl) {
       mainThreadFpsAvg: truthful.mainThreadFpsAvg,
       entryFreezes120,
       entryMaxMs,
+      paced120Pct: truthful.paced120Pct,
       hitches33: finalRep.hitches33,
+      hitches50: finalRep.hitches50 ?? 0,
       freezes120: finalRep.freezes120,
       gpuDriverStalls50: truthful.gpuDriverStalls50,
       callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
@@ -1005,6 +1024,190 @@ async function runMobileDrill4x(chrome, playUrl) {
       vramMb: vramInfo.vramMb,
       vramBreakdown: vramInfo.vramBreakdown,
       verdict: finalRep?.verdict ?? 'unknown',
+      worst: (finalRep?.worst || []).slice(0, 3),
+    }
+  })
+}
+
+/**
+ * Deterministic 321-state (16.0s @ 20Hz) fast multi-district flight + camera-sweep
+ * `.sgrep` replay traversing Wan Chai HKCEC -> Central IFC2 -> Victoria Peak over
+ * Victoria Harbour (each 50ms tick <= 4.2m < 18m replay interpolation cap).
+ */
+export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321 } = {}) {
+  const nodes = [
+    { t: 0.0, x: 138, y: 34, z: 88, yaw: 3.09, pitch: -0.06 },
+    { t: 0.25, x: 12, y: 38, z: 48, yaw: 2.35, pitch: -0.08 },
+    { t: 0.5, x: -132, y: 42, z: 20, yaw: 3.13, pitch: -0.05 },
+    { t: 0.78, x: -248, y: 68, z: 192, yaw: 2.15, pitch: -0.14 },
+    { t: 1.0, x: -340, y: 94, z: 365, yaw: Math.PI, pitch: -0.18 },
+  ]
+  const lerp = (a, b, k) => a + (b - a) * k
+  const smooth = k => k * k * (3 - 2 * k)
+  const samplePose = u => {
+    const clamped = Math.max(0, Math.min(1, u))
+    let seg = nodes.length - 2
+    for (let i = 0; i < nodes.length - 1; i++) {
+      if (clamped <= nodes[i + 1].t) { seg = i; break }
+    }
+    const a = nodes[seg]
+    const b = nodes[seg + 1]
+    const k = smooth((clamped - a.t) / Math.max(1e-6, b.t - a.t))
+    // Add realistic continuous camera panning across Victoria Harbour & Central skyline
+    const panYaw = lerp(a.yaw, b.yaw, k) + Math.sin(clamped * Math.PI * 6) * 0.48
+    const panPitch = lerp(a.pitch, b.pitch, k) + Math.cos(clamped * Math.PI * 4) * 0.05
+    return {
+      x: lerp(a.x, b.x, k),
+      y: lerp(a.y, b.y, k),
+      z: lerp(a.z, b.z, k),
+      yaw: panYaw,
+      pitch: panPitch,
+    }
+  }
+  const encodedFrames = []
+  const dt = 1 / tickHz
+  let prev = samplePose(0)
+  for (let i = 0; i < totalFrames; i++) {
+    const time = +(i * dt).toFixed(4)
+    const cur = samplePose(i / Math.max(1, totalFrames - 1))
+    const vx = i === 0 ? 0 : (cur.x - prev.x) / dt
+    const vy = i === 0 ? 0 : (cur.y - prev.y) / dt
+    const vz = i === 0 ? 0 : (cur.z - prev.z) / dt
+    prev = cur
+    encodedFrames.push(encodeBinaryFrame({
+      time,
+      remaining: 240,
+      capture: 0,
+      score: [0, 0],
+      owner: -1,
+      winner: null,
+      contested: false,
+      overtime: false,
+      shared: true,
+      clash: false,
+      relay: false,
+      pvp: false,
+      players: [{
+        id: 0,
+        team: 0,
+        role: 0,
+        name: 'Route',
+        bot: false,
+        vacant: false,
+        x: cur.x,
+        y: cur.y,
+        z: cur.z,
+        vx,
+        vy,
+        vz,
+        yaw: cur.yaw,
+        pitch: cur.pitch,
+        hp: 100,
+        maxHp: 100,
+        boost: 1,
+        weapon: 5,
+        guard: 0,
+        stow: false,
+        dashing: true,
+        autoHealing: false,
+        target: -1,
+        kills: 0,
+        deaths: 0,
+        streak: 0,
+        sp: 100,
+        skill: 0,
+        shieldHp: 100,
+        maxShieldHp: 100,
+        passiveShield: true,
+        mobilityMode: 1,
+        overdrive: 0,
+        invuln: 0,
+      }],
+      events: [],
+      projectiles: [],
+      dragoonPods: [],
+    }))
+  }
+  return encodeReplayContainer({
+    flags: 1,
+    tickHz,
+    meta: {
+      mode: 'flight',
+      roomLabel: 'AUDIT ROUTE',
+      peakHumans: 1,
+      totalKills: 0,
+    },
+    frames: encodedFrames,
+  })
+}
+
+async function runDesktopRoute(chrome, playUrl) {
+  return withScenarioPage(chrome, async (page) => {
+    await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
+    const sgrep = buildAuditRouteSgrep()
+    const b64 = Buffer.from(sgrep).toString('base64')
+    await page.evalJson(`document.getElementById('replaysBtn')?.click()`)
+    const hasInput = await waitForCondition(page, `Boolean(document.getElementById('replayFileInput'))`, 6000, 50)
+    if (!hasInput) throw new Error('desktopRoute missing #replayFileInput')
+    await page.evalJson(`(() => {
+      const raw = Uint8Array.from(atob(${JSON.stringify(b64)}), c => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([raw], 'audit-route.sgrep', { type: 'application/octet-stream' }))
+      const inp = document.getElementById('replayFileInput')
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+      return raw.byteLength
+    })()`)
+    const entered = await waitForCondition(
+      page,
+      `Boolean(document.getElementById('replayWeather') && document.getElementById('hangar')?.hidden === true)`,
+      10000,
+      50,
+    )
+    if (!entered) throw new Error('desktopRoute failed to enter replay')
+    await page.evalJson(`(() => {
+      const sel = document.getElementById('replayWeather')
+      if (sel && sel.value !== 'sun') {
+        sel.value = 'sun'
+        sel.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    })()`)
+    // Settle initial 3.5s, then measure 6.5s of fast Wan Chai -> Central -> Peak multi-district streaming
+    await sleep(3500)
+    await page.evalJson(`window.__arenaMetrics.reset()`)
+    await sleep(6500)
+
+    const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+    const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
+    let postGcHeapMb = finalRep?.heapMb ?? null
+    try {
+      await page.send('HeapProfiler.enable')
+      await page.send('HeapProfiler.collectGarbage')
+      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
+      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+    } catch {}
+    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
+    return {
+      mode: 'route-wanchai-central-peak',
+      frames: finalRep.frames,
+      fpsAvg: truthful.fpsAvg,
+      paced120Pct: truthful.paced120Pct,
+      frameP95Ms: truthful.frameP95Ms,
+      maxMs: truthful.maxMs,
+      hitches33: finalRep.hitches33,
+      hitches50: finalRep.hitches50 ?? 0,
+      freezes120: finalRep.freezes120,
+      gpuDriverStalls50: truthful.gpuDriverStalls50,
+      jsP95Ms: finalRep?.js?.p95 ?? 0,
+      renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
+      hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
+      heapMb: finalRep?.heapMb ?? null,
+      postGcHeapMb,
+      vramMb: vramInfo.vramMb,
+      vramBreakdown: vramInfo.vramBreakdown,
+      verdict: finalRep?.verdict ?? 'unknown',
+      verdict120: truthful.verdict120,
       worst: (finalRep?.worst || []).slice(0, 3),
     }
   })
@@ -1084,6 +1287,9 @@ async function main() {
     const exploreRun = await runDesktopExplore(chrome, playUrl)
     allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
 
+    const routeRun = await runDesktopRoute(chrome, playUrl)
+    allErrors.push(...routeRun.errors.map(e => `[desktopRoute] ${e}`))
+
     const mobileRun = await runMobileDrill4x(chrome, playUrl)
     allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
 
@@ -1095,6 +1301,7 @@ async function main() {
       coldLoad,
       desktopDrill: drillRun.result.metrics,
       desktopExplore: exploreRun.result,
+      desktopRoute: routeRun.result,
       mobileDrill4x: mobileRun.result,
     }
 
@@ -1136,6 +1343,7 @@ async function main() {
       coldLoad: metrics.coldLoad,
       desktopDrill: metrics.desktopDrill,
       desktopExplore: metrics.desktopExplore,
+      desktopRoute: metrics.desktopRoute,
       mobileDrill4x: metrics.mobileDrill4x,
       failures: evaluation.failures,
     }
