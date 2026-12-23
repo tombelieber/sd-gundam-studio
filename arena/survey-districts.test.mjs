@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BufferGeometry, MeshDepthMaterial, PerspectiveCamera, Scene, Texture, Vector3 } from 'three'
+import { BufferGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial, PerspectiveCamera, Scene, SRGBColorSpace, Texture, Vector3 } from 'three'
 import { surveyDistricts } from './survey-districts.mjs'
 import { findlayRows } from './findlay-grade.mjs'
 import { railPose } from './tram-motion.mjs'
@@ -458,7 +458,7 @@ test('Item 10: 8u hysteresis margin when next.distance < 20 breaks Q1 detail dea
   assert.deepEqual(st.activeDetailIds, [16])
 })
 
-test('Desktop WebGPU requests zero-mip detail atlases (4096 at q=2, 2048 at q<=1) while preserving base mipmaps', async t => {
+test('Desktop WebGPU requests zero-mip 2048 detail atlases (q=1, q=2 Free Flight & Clash) and zero-mip base atlases', async t => {
   const scene = new Scene()
   const calls = []
   const group = surveyDistricts(
@@ -481,7 +481,7 @@ test('Desktop WebGPU requests zero-mip detail atlases (4096 at q=2, 2048 at q<=1
 
   const baseCalls = calls.filter(c => c.tier === 'base')
   assert.equal(baseCalls.length, 2)
-  assert.equal(baseCalls[0].opts, undefined, 'Desktop WebGPU base atlases keep default mipmapped loading')
+  assert.deepEqual(baseCalls[0].opts, { noMipmaps: true }, 'WebGPU base atlases skip synchronous 10-pass mipmap generation')
 
   // q=1 -> 2048 zero-mip detail
   group.setQuality(1)
@@ -491,15 +491,15 @@ test('Desktop WebGPU requests zero-mip detail atlases (4096 at q=2, 2048 at q<=1
   assert.deepEqual(q1Detail?.opts, { maxResolution: 2048, noMipmaps: true })
   assert.equal(group.inspect().districts.find(d => d.id === 2)?.detailResolution, 2048)
 
-  // q=2 Free Flight -> 4096 zero-mip detail (0ms mipmap stall, 64MB instead of 85.33MB)
+  // q=2 Free Flight -> 2048 zero-mip detail (16MB, <4ms upload, eliminates 312–401ms 64MB 4K stalls)
   group.setQuality(2)
   group.update(2, 0.05, { position: new Vector3(10, 12, 10) }, {})
   await tick()
   const q2Detail = calls.find(c => c.tier === 'detail' && c.id === 1)
-  assert.deepEqual(q2Detail?.opts, { maxResolution: 4096, noMipmaps: true })
-  assert.equal(group.inspect().districts.find(d => d.id === 1)?.detailResolution, 4096)
+  assert.deepEqual(q2Detail?.opts, { maxResolution: 2048, noMipmaps: true })
+  assert.equal(group.inspect().districts.find(d => d.id === 1)?.detailResolution, 2048)
 
-  // q=2 active Clash -> 2048 zero-mip detail (16MB, <4ms upload, -48MB VRAM vs 4K)
+  // q=2 active Clash -> 2048 zero-mip detail
   group.setQuality(0)
   group.setQuality(2)
   group.update(3, 0.05, { position: new Vector3(10, 12, 10) }, {}, { clash: true })
@@ -584,11 +584,16 @@ test('WebGPU surveyDistricts clones one prototype material/depth material and aw
   const b2 = scene.getObjectByName('District 2 · base')
   assert.ok(b1 && b2)
   assert.equal(b1.material.colorNode, b2.material.colorNode, 'WebGPU districts must share prototype colorNode (zero NodeBuilder stall)')
+  assert.ok(b1.material.emissiveNode, 'cloned survey material MUST preserve non-null emissiveNode (prevents pitch-black towers)')
   assert.equal(b1.material.emissiveNode, b2.material.emissiveNode)
+  assert.equal(b1.material.alphaTest, 0.42, 'cloned survey material MUST preserve alphaTest 0.42')
+  assert.equal(b1.material.side, DoubleSide)
+  assert.equal(b1.material.fog, true)
   assert.equal(b1.material.customProgramCacheKey(), b2.material.customProgramCacheKey())
   assert.notEqual(b1.material.map, b2.material.map, 'each district clone binds its own atlas map')
   assert.ok(b1.customDepthMaterial && b2.customDepthMaterial)
   assert.equal(b1.customDepthMaterial.opacityNode, b2.customDepthMaterial.opacityNode)
+  assert.equal(b1.customDepthMaterial.alphaTest, 0.42, 'cloned depth material MUST preserve alphaTest 0.42')
 
   // Detail install awaits precompileMesh while hidden, then reveals cleanly
   group.setQuality(2)
@@ -604,4 +609,96 @@ test('WebGPU surveyDistricts clones one prototype material/depth material and aw
   await tick()
   assert.equal(d1.visible, true, 'detail reveals once precompileMesh finishes')
   assert.equal(b1.visible, false, 'base hides once detail reveals')
+})
+
+test('WebGPU cloned survey material compiles byte-identical WGSL with textureSample, alphaTest discard, and real slEval emissiveNode (<=2048B var<private>)', async t => {
+  const WebGPU = await import('three/webgpu')
+  const TSL = await import('three/tsl')
+  const { createBreachField } = await import('./breach-field.mjs')
+  const prevRt = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { WebGPU, TSL }
+  const scene = new WebGPU.Scene()
+  const bf = createBreachField(scene)
+  let preparedSample = null
+  const makeAtlas = (minFilter) => {
+    const tex = new DataTexture(new Uint8Array([180, 190, 200, 255]), 1, 1)
+    tex.colorSpace = SRGBColorSpace
+    tex.minFilter = minFilter
+    tex.magFilter = LinearFilter
+    tex.generateMipmaps = minFilter === LinearMipmapLinearFilter
+    tex.needsUpdate = true
+    return tex
+  }
+  const group = surveyDistricts(
+    scene,
+    assets(1, 2),
+    null,
+    null,
+    async (_url, id) => {
+      const map = makeAtlas(id === 1 ? LinearFilter : LinearMipmapLinearFilter)
+      return { geometry: new BufferGeometry(), map, scale: 1, min: [0, 0, 0], resolution: 512 }
+    },
+    null,
+    { coarseMobile: false, isWebGPU: true }
+  )
+  t.after(() => {
+    group.dispose()
+    bf.dispose()
+    globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRt
+  })
+  await group.prepare({
+    compileAsync: async (obj) => {
+      if (!preparedSample && obj?.material?.isNodeMaterial && !obj.material.userData?.isBreachDepth) {
+        preparedSample = obj
+      }
+    }
+  }, new PerspectiveCamera())
+  await group.ready
+
+  const b1 = scene.getObjectByName('District 1 · base')
+  const b2 = scene.getObjectByName('District 2 · base')
+  assert.ok(preparedSample && b1 && b2)
+  assert.equal(preparedSample.material.map.minFilter, LinearFilter, 'prepare() dummyMap must use LinearFilter')
+  assert.equal(preparedSample.material.map.magFilter, LinearFilter, 'prepare() dummyMap must use LinearFilter')
+  assert.equal(preparedSample.material.map.colorSpace, SRGBColorSpace, 'prepare() dummyMap must use SRGBColorSpace')
+
+  const SHARED_BACKEND = {
+    isWebGPUBackend: true, coordinateSystem: WebGPU.WebGPUCoordinateSystem,
+    utils: { hasReversedDepthBuffer: () => false, getTextureSampleData: () => ({ primarySamples: 1, samples: 1 }) },
+    capabilities: { getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4 },
+    getUniformBufferLimit: () => 65536, getMaxAnisotropy: () => 4, hasFeature: () => true
+  }
+  const WGSL_TYPE_BYTES = { f32: 4, i32: 4, u32: 4, bool: 4, vec2f: 8, vec3f: 12, vec4f: 16, mat2x2f: 16, mat3x3f: 48, mat4x4f: 64 }
+  const buildFS = (mat) => {
+    const b = new WebGPU.WGSLNodeBuilder(new WebGPU.Mesh(preparedSample.geometry, mat), {
+      autoClear: true, xr: { enabled: false }, shadowMap: { enabled: false, type: 1 },
+      backend: SHARED_BACKEND,
+      library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
+      lighting: { enabled: true }, contextNode: TSL.context({}),
+      coordinateSystem: WebGPU.WebGPUCoordinateSystem, toneMapping: WebGPU.ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace,
+      getOutputColorSpace: () => SRGBColorSpace, getDrawingBufferSize: v => v.set(1280, 720), getPixelRatio: () => 1,
+      hasFeature: () => true, getContext: () => ({}), nodes: { hasFog: () => false },
+      getRenderTarget: () => null, getOutputRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null,
+    })
+    b.scene = scene; b.camera = new PerspectiveCamera(); b.lightsNode = TSL.lights([]); b.build()
+    const fs = b.fragmentShader || ''
+    let privBytes = 0
+    for (const m of fs.matchAll(/var<private>\s+\w+\s*:\s*([\w<>]+)/g)) {
+      const t = m[1].replace(/vec(\d)<f32>/, 'vec$1f').replace(/mat(\d)x(\d)<f32>/, 'mat$1x$2f')
+      privBytes += WGSL_TYPE_BYTES[t] || 16
+    }
+    return { fs, main: fs.slice(fs.indexOf('fn main(')), privBytes }
+  }
+
+  const resPrep = buildFS(preparedSample.material)
+  const resLin = buildFS(b1.material)
+  const resMip = buildFS(b2.material)
+  assert.equal(resLin.fs, resPrep.fs, 'cloned LinearFilter district must produce byte-identical WGSL to prepare()')
+  assert.equal(resMip.fs, resPrep.fs, 'cloned LinearMipmapLinearFilter district must produce byte-identical WGSL to prepare()')
+  assert.ok(resLin.main.includes('textureSample('), 'survey atlas must use filtered textureSample()')
+  assert.equal(resLin.main.includes('textureLoad('), false, 'survey atlas must NOT regress to unfiltered textureLoad()')
+  assert.ok(resLin.main.includes('discard;'), 'alphaTest=0.42 must emit fragment discard')
+  assert.match(resLin.main, /EmissiveColor\s*=\s*\(\s*\(\s*nodeVar\d+\[\s*1u\s*\]\s*\*\s*vec3<f32>\(\s*vBreachEmissiveScale\s*\)\s*\)\s*\+\s*vBreachMoltenGlow\s*\)/,
+    'EmissiveColor must consume slEval[1u] emissiveNode (never dropped to vec3(0))')
+  assert.ok(resLin.privBytes <= 2048, `survey FS var<private> = ${resLin.privBytes}B > 2048B`)
 })

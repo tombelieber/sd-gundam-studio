@@ -1,7 +1,7 @@
 import { nearTread } from './findlay-grade.mjs'
 import { nearRailDeck } from './tram-plinth.mjs'
 import { onOverpass } from './tram-decks.mjs'
-import { Box3, BufferAttribute, BufferGeometry, DataTexture, Frustum, InterleavedBuffer, InterleavedBufferAttribute, Matrix4, Mesh, PlaneGeometry, Scene, Vector3 } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, DataTexture, Frustum, InterleavedBuffer, InterleavedBufferAttribute, LinearFilter, Matrix4, Mesh, PlaneGeometry, Scene, SRGBColorSpace, Vector3 } from 'three'
 import { surveyRegistry } from './survey-registry.mjs'
 import { fetchSurvey } from './survey-format.mjs'
 import { districtWeather } from './survey-light.mjs'
@@ -69,7 +69,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const evict=item=>release(item,released.invalidate)
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
-  const baseLoadOpts = webgpuMobile ? { noMipmaps: true } : null
+  const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null
   let quality = 0, pending = null, inClash = false
   let protoMat = null, protoDepthMat = null, protoDummyMap = null
   for (const region of surveyRegistry) {
@@ -77,13 +77,35 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (entry?.base) districts.push(regionState(region,entry))
   }
 
+  function makeSurveyDummyMap() {
+    const map = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+    map.colorSpace = SRGBColorSpace
+    map.minFilter = LinearFilter
+    map.magFilter = LinearFilter
+    map.generateMipmaps = false
+    map.needsUpdate = true
+    return map
+  }
+
   function cloneSurveyMat(proto) {
     // Strip live Three.js refs from userData during clone() so Material/NodeMaterial.copy()
     // never runs JSON.stringify() over Textures/UniformNodes/DataTextures.
+    // Explicitly copy TSL node hooks & Material.prototype flags that Three.js r185
+    // NodeMaterial.prototype.copy() silently drops (emissiveNode on MeshLambertNodeMaterial,
+    // _alphaTest via Material.prototype setter).
     const saved = proto.userData
     proto.userData = {}
     try {
       const mat = proto.clone()
+      if (proto.emissiveNode !== undefined) mat.emissiveNode = proto.emissiveNode
+      if (proto.colorNode !== undefined) mat.colorNode = proto.colorNode
+      if (proto.opacityNode !== undefined) mat.opacityNode = proto.opacityNode
+      if (proto.positionNode !== undefined) mat.positionNode = proto.positionNode
+      if (proto.outputNode !== undefined) mat.outputNode = proto.outputNode
+      if (proto.alphaTestNode !== undefined) mat.alphaTestNode = proto.alphaTestNode
+      mat.alphaTest = proto.alphaTest
+      mat.side = proto.side
+      mat.fog = proto.fog
       mat.customProgramCacheKey = proto.customProgramCacheKey
       mat.userData = { ...saved }
       return mat
@@ -94,8 +116,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
 
   function ensureWebGpuProtos() {
     if (protoMat) return
-    protoDummyMap = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
-    protoDummyMap.needsUpdate = true
+    protoDummyMap = makeSurveyDummyMap()
     const rawMat = light.material(protoDummyMap)
     const protoMesh = new Mesh(new BufferGeometry(), rawMat)
     scene.userData.breachField?.mesh(protoMesh, 'vPoint', true, 'survey')
@@ -160,8 +181,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       geo.setAttribute('exposureSeed', new BufferAttribute(new Float32Array(vCount), 1))
       geo.setAttribute('surfaceClass', new BufferAttribute(new Float32Array(vCount), 1))
     }
-    const dummyMap = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
-    dummyMap.needsUpdate = true
+    const dummyMap = makeSurveyDummyMap()
     const sample = shell(geo, dummyMap)
     released.prepare(sample)
     const passes = [renderer.compileAsync(sample, camera, scene)]
@@ -187,7 +207,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     const { region, entry } = item
     let mesh
     try {
-      const detailMaxRes = (coarseMobile || quality <= 1 || inClash) ? 2048 : 4096
+      // Cap ALL WebGPU detail atlases at 2048 zero-mip (16 MB, <4 ms upload) — including Free Flight q=2 —
+      // to eliminate 312–401 ms 64 MB 4K RGBA8 Metal queue stalls during open-world streaming.
+      const detailMaxRes = isWebGPU ? 2048 : 4096
       const loadOpts = tier === 'detail'
         ? (isWebGPU ? { maxResolution: detailMaxRes, noMipmaps: true } : null)
         : baseLoadOpts
