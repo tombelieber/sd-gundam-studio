@@ -54,10 +54,15 @@ function makeFixtureRepo() {
     'arena/airspace.mjs': `export async function airspace(canvas, paths) {
   const rig0Promise = paths.rigs?.[0] ? readRig(paths.rigs[0]) : null
   const backend = await createArenaRenderer(canvas, resolveRendererOptions({ coarseMobile, lowGpu }))
+  for (const mdl of optionalModels) upgradeRigModel(mdl)
   renderer.debug.checkShaderErrors = false
   createDrsController({ coarseMobile, maxTargetHz })
   optics.setRenderScale(1)
+  traffic.prewarmSceneMeshes?.()
+  streets.prewarmSceneMeshes?.()
+  relief.prewarmSceneMeshes?.()
   releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic: q <= 1, renderer })
+  for (let tIdx = 1; tIdx < warmTargets.length; tIdx++) districts.preparePass?.(warmTargets[tIdx])
   const W = ['Combat fragments', 'Masonry dust', 'Rubble mounds']
   obj.name?.startsWith('Falling ')
   return { rig0Promise, backend, W }
@@ -102,14 +107,17 @@ function makeFixtureRepo() {
   function prepare(renderer) {
     shadowCache = renderer?._cacheShadowNodes || null
     const dummyMap = makeSurveyDummyMap()
+    const sample = { receiveShadow: false }
+    sample.receiveShadow = true
     return dummyMap
   }
+  async function preparePass() {}
   async function install(item, tier) {
     const detailMaxRes = isWebGPU ? 2048 : 4096
     const loadOpts = tier === 'detail' ? (isWebGPU ? { maxResolution: detailMaxRes, noMipmaps: true } : null) : baseLoadOpts
     return loadOpts
   }
-  return { ensureWebGpuProtos, cloneSurveyMat, shell, prepare, install }
+  return { ensureWebGpuProtos, cloneSurveyMat, shell, prepare, preparePass, install }
 }\n`,
     'arena/compute-fx.mjs': `export function createComputeFx() {
   function update(renderer, dt) {
@@ -157,7 +165,7 @@ else uploadRange(mesh.instanceColor, count * 3)\n`,
     'arena/mooring.mjs': 'm.setColorAt(0, new Color())\n',
     'arena/boats.mjs': 'mesh.setColorAt(i, WHITE)\n',
     'arena/contact.mjs': 'patches.instanceColor = new InstancedBufferAttribute(arr, 3); if (patches.userData?._wgInstStorage) uploadRange(patches.userData._wgInstStorage, i * 16); else uploadRange(patches.instanceMatrix, i * 16)\n',
-    'arena/formation.mjs': 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3); uploadRange(mesh.instanceMatrix, count * 16); if (mesh.userData?._wgInstColorStorage) uploadRange(mesh.userData._wgInstColorStorage, count * 3); else uploadRange(mesh.instanceColor, count * 3)\n',
+    'arena/formation.mjs': 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; const extra = assets.slice(1); mesh.instanceColor = new InstancedBufferAttribute(arr, 3); uploadRange(mesh.instanceMatrix, count * 16); if (mesh.userData?._wgInstColorStorage) uploadRange(mesh.userData._wgInstColorStorage, count * 3); else uploadRange(mesh.instanceColor, count * 3)\n',
     'photons.js': 'if (sheetMesh.userData?._wgInstStorage) uploadRange(sheetMesh.userData._wgInstStorage, active * 16); else uploadRange(sheetMesh.instanceMatrix, active * 16)\n',
     'arena/weapon-blend.mjs': 'let bodyWorldReady = false; const ensureBodyWorld = () => { bodyWorldReady = true }\n',
   }
@@ -210,7 +218,7 @@ test('synthetic regressions fail closed for each critical invariant category', (
     fs.writeFileSync(path.join(dir, 'arena/formation.mjs'), 'export function buildSilhouetteGeometry() {} const geo = new OctahedronGeometry(1.15, 0); const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n')
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'aaa-no-geometric-pilot-proxies'))
-    fs.writeFileSync(path.join(dir, 'arena/formation.mjs'), 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n')
+    fs.writeFileSync(path.join(dir, 'arena/formation.mjs'), 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; const extra = assets.slice(1); mesh.instanceColor = new InstancedBufferAttribute(arr, 3)\n')
 
     // 1c. Sub-CSS Minecraft resolution crush or floating Kowloon estates reintroduced
     fs.writeFileSync(path.join(dir, 'arena/lens.mjs'), 'export function setRenderScale(next) { const tw = q === 0 ? w * .75 : w; return tw + next }\n')
@@ -405,11 +413,16 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'arena-60hz-binary-default'))
     fs.writeFileSync(path.join(dir, 'arena/net.mjs'), 'export function connect({ binary }) { const useBinary = binary !== false; const serverHz = 60; return { useBinary, serverHz } }\n')
 
-    // 6b. 120Hz writeBuffer / profiler sortScratch / replay NaN guards fail closed
+    // 6b. 120Hz writeBuffer / profiler sortScratch / collapse PSO / replay NaN guards fail closed
     fs.writeFileSync(path.join(dir, 'arena/frame-profiler.mjs'), 'export function createFrameProfiler() { function insertWorst() { copyHitch(scratchHitch, a) } return { insertWorst } }\n')
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'webgpu-120hz-writebuffer-shadow-replay-guards'))
     fs.rmSync(path.join(dir, 'arena/frame-profiler.mjs'))
+
+    fs.writeFileSync(path.join(dir, 'arena/survey-fall.mjs'), 'export function fallingSurvey() { paint.dropBase = 0; paint.dropCount = 0; function prepare(s) { s.add(new Mesh()) } return { prepare } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-120hz-writebuffer-shadow-replay-guards'))
+    fs.rmSync(path.join(dir, 'arena/survey-fall.mjs'))
 
     // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'

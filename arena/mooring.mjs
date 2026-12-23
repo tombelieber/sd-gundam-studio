@@ -235,8 +235,28 @@ export function moorings(scene,paint) {
       finish(cohort.far)
     }
   }
+  function prewarmSceneMeshes(){
+    if(!cohorts)initialize()
+    if(wall)wall.visible=false
+    if(!stones){
+      stones=surface('Breakwater • armour stone',masonry)
+      stones.visible=false
+    }
+    for(const cohort of cohorts){
+      if(cohort.type!=='dinghy'&&!cohort.far){
+        cohort.far=batch(cohort,false)
+        cohort.far.visible=false
+      }
+      if(!cohort.near){
+        cohort.near=batch(cohort,true)
+        cohort.near.visible=false
+      }
+    }
+    return group
+  }
   async function prepareFlightAsync(renderer,camera){
     if(!cohorts)initialize()
+    if(globalThis.__ARENA_WEBGPU_RUNTIME__&&cohorts?.[0]?.far)return
     const compile=renderer?.compileAsync
     if(!compile)return
     const sample=cohorts[0]
@@ -267,5 +287,5 @@ export function moorings(scene,paint) {
     }
     group.clear()
   }
-  return {update, prepareFlightAsync, dispose, setQuality:q=>{quality=q}}
+  return {update, prepareFlightAsync, prewarmSceneMeshes, dispose, setQuality:q=>{quality=q}}
 }

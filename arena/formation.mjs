@@ -545,14 +545,49 @@ export function formation(scene,assets,options=null){
     proxies.end()
   }
   function prepare(){
-    for(const enemy of [false,false,false,false,false,true,true,true,true,true]){
-      const m=pilot(assets[0],enemy,coarseMobile)
+    const extraAssets=!coarseMobile?assets.slice(1).filter(Boolean):[]
+    const primaryPairs=Math.max(1,5-extraAssets.length)
+    for(let i=0;i<primaryPairs;i++){
+      const m=pilot(assets[0],false,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)
     }
+    for(let i=0;i<primaryPairs;i++){
+      const m=pilot(assets[0],true,coarseMobile)
+      m.root.visible=false
+      scene.add(m.root)
+      pool.push(m)
+    }
+    for(let a=0;a<extraAssets.length;a++){
+      for(const enemy of [false,true]){
+        const m=pilot(extraAssets[a],enemy,coarseMobile)
+        m.root.visible=false
+        scene.add(m.root)
+        pool.push(m)
+      }
+    }
     coatLights(pool[0].mat,scene.userData.armamentLights)
     return pool[0]
+  }
+  let flightRigsPrewarmed=false
+  function prewarmFlightRigs(targetAllyCount=10){
+    if(flightRigsPrewarmed||coarseMobile||!assets?.[0])return []
+    flightRigsPrewarmed=true
+    let curAlly=0
+    for(let i=0;i<pool.length;i++){
+      if(pool[i].asset===assets[0]&&pool[i].enemy===false)curAlly++
+    }
+    const created=[]
+    while(curAlly<targetAllyCount&&pool.length<(RIG_BUDGET[2]??24)){
+      const m=pilot(assets[0],false,coarseMobile)
+      m.root.visible=false
+      scene.add(m.root)
+      pool.push(m)
+      created.push(m.root)
+      curAlly++
+    }
+    return created
   }
   function reset(){
     // Never discard compiled material variants when a pilot takes a seat
@@ -566,7 +601,8 @@ export function formation(scene,assets,options=null){
     return a&&m.root.visible?a.getWorldPosition(out??new T.Vector3()):null
   }
   return {
-    update,prepare,reset,anchor,
+    update,prepare,prewarmFlightRigs,reset,anchor,
+    rigs:pool,
     pilot:id=>bySeat.get(id),
     setQuality(q){quality=q},
     clear(){

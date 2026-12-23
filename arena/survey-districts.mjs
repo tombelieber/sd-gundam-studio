@@ -185,19 +185,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
 
   // Streaming can finish after the hangar's compile pass. Prime both shader
   // variants without waiting for a district download or attaching dummy geometry.
-  let prepared
-  function prepare(renderer, camera) {
-    if (!districts.length || lifecycle.signal.aborted) return
-    if (prepared) return prepared
-    if (isWebGPU && renderer?._cacheShadowNodes) {
-      shadowCache = renderer._cacheShadowNodes
-      ensureWebGpuProtos()
-      for (let i = 0; i < districts.length; i++) {
-        const item = districts[i]
-        if (item.base?.material) seedShadowNodes(item.base.material)
-        if (item.detail?.material) seedShadowNodes(item.detail.material)
-      }
-    }
+  let prepared, preparedSample = null
+  function ensurePreparedSample(dummyMap = null) {
+    if (preparedSample) return preparedSample
     let geo
     if (globalThis.__ARENA_WEBGPU_RUNTIME__) {
       // Match the exact compact WebGPU streamed survey buffer layout (unorm16x4 pos +
@@ -222,11 +212,44 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       geo.setAttribute('exposureSeed', new BufferAttribute(new Float32Array(vCount), 1))
       geo.setAttribute('surfaceClass', new BufferAttribute(new Float32Array(vCount), 1))
     }
-    const dummyMap = makeSurveyDummyMap()
-    const sample = shell(geo, dummyMap)
+    const sample = shell(geo, dummyMap || makeSurveyDummyMap())
+    // Match install() receiveShadow=true so Three.js WebGPU RenderObject.getMaterialCacheKey()
+    // (which hashes object.receiveShadow) hits the prewarmed pipeline on streamed districts & collapses.
+    sample.receiveShadow = true
+    sample.frustumCulled = false
     released.prepare(sample)
+    preparedSample = sample
+    return sample
+  }
+
+  function seedWebGpuShadowCache(renderer) {
+    if (isWebGPU && renderer?._cacheShadowNodes) {
+      shadowCache = renderer._cacheShadowNodes
+      ensureWebGpuProtos()
+      for (let i = 0; i < districts.length; i++) {
+        const item = districts[i]
+        if (item.base?.material) seedShadowNodes(item.base.material)
+        if (item.detail?.material) seedShadowNodes(item.detail.material)
+      }
+    }
+  }
+
+  function getPreparedSample(renderer = null) {
+    if (!districts.length || lifecycle.signal.aborted) return null
+    if (renderer) seedWebGpuShadowCache(renderer)
+    return ensurePreparedSample(preparedSample ? null : makeSurveyDummyMap())
+  }
+
+  function prepare(renderer, camera) {
+    if (!districts.length || lifecycle.signal.aborted) return
+    if (prepared) return prepared
+    if (isWebGPU && renderer?._cacheShadowNodes) {
+      shadowCache = renderer._cacheShadowNodes
+      seedWebGpuShadowCache(renderer)
+    }
+    const sample = ensurePreparedSample(preparedSample ? null : makeSurveyDummyMap())
     const passes = [renderer.compileAsync(sample, camera, scene)]
-    const depth = sample.customDepthMaterial
+    const depth = !isWebGPU ? sample.customDepthMaterial : null
     if (depth) {
       // Shadow draws share the view's lights, but have no scene fog. Match
       // their alpha-tested materials and the survey position, normal and UVs.
@@ -234,14 +257,27 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       scene.traverseVisible(o => { if (o.isLight) shadow.add(o.clone(false)) })
       const { map, side, alphaTest } = sample.material
       Object.assign(depth, { map, side, alphaTest })
-      passes.push(renderer.compileAsync(new Mesh(sample.geometry, depth), camera, shadow))
+      const depthMesh = new Mesh(sample.geometry, depth)
+      depthMesh.frustumCulled = false
+      passes.push(renderer.compileAsync(depthMesh, camera, shadow))
     }
+    prepared = Promise.all(passes)
     // A pending compile still references its materials until the GPU signals.
     lifecycle.signal.addEventListener('abort', () => {
-      Promise.allSettled(passes).then(() => destroy(sample))
+      Promise.allSettled(passes).finally(() => {
+        if (preparedSample) {
+          destroy(preparedSample)
+          preparedSample = null
+        }
+      })
     }, { once: true })
-    prepared = Promise.all(passes)
     return prepared
+  }
+
+  async function preparePass(passRenderer, camera) {
+    if (!districts.length || lifecycle.signal.aborted || typeof passRenderer?.compileAsync !== 'function') return
+    const sample = ensurePreparedSample()
+    await passRenderer.compileAsync(sample, camera, scene)
   }
 
   async function install(item, tier, signal) {
@@ -588,6 +624,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     released.dispose()
     lifecycle.abort()
     pending?.abort()
+    if (!prepared && preparedSample) {
+      destroy(preparedSample)
+      preparedSample = null
+    }
     if (protoMat) { protoMat.dispose(); protoMat = null }
     if (protoDepthMat) { protoDepthMat.dispose(); protoDepthMat = null }
     if (protoDummyMap) { protoDummyMap.dispose(); protoDummyMap = null }
@@ -607,5 +647,5 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       item.baseResolution = item.detailResolution = 0
     }
   }
-  return { ready, prepare, update, setQuality, dispose, released, inspect }
+  return { ready, prepare, preparePass, getPreparedSample, update, setQuality, dispose, released, inspect }
 }

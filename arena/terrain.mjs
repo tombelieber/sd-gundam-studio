@@ -150,6 +150,23 @@ export function terrain(scene, ortho, options = null) {
       const offset = active ? foothills.userData.summitOffset : 0
       g.setDrawRange(offset, active ? g.index.count - offset : foothills.userData.ordinaryCount)
     },
+    prewarmSceneMeshes() {
+      if (!summitStreets) {
+        summitStreets = peakWays()
+        summitCars = tramCars(scene.userData.breachField)
+        summitStops = tramStops()
+        summitStreets.userData.setQuality(summitQuality)
+        summitCars.userData.setQuality(summitQuality)
+        summitStops.userData.setQuality(summitQuality)
+        summitStreets.visible = false
+        summitCars.visible = false
+        summitStops.visible = false
+        group.add(summitStreets, summitCars, summitStops)
+      }
+      const trunks = group.getObjectByName('Hardwood trunks and forks')
+      const leaves = trunks?.parent?.userData?.ensureUnderstorey?.() ?? null
+      return [summitStreets, summitCars, summitStops, leaves].filter(Boolean)
+    },
     async prepareFlightAsync(renderer,camera) {
       if (!summitStreets) {
         summitStreets = peakWays()

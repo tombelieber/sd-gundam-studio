@@ -928,14 +928,20 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
   assert.match(airSrc, /if\(isWebGPU\)renderer\.shadowMap\.needsUpdate=false/)
   assert.match(airSrc, /webgpuCombatWarmed&&\(!isWebGPU\|\|linked\)/)
   assert.match(airSrc, /if\(!inMenu\|\|inActiveClash\)return/)
-  assert.match(airSrc, /const baseGeo=rig0\.lod\[0\]/)
+  assert.match(airSrc, /for\(const mdl of optionalModels\)upgradeRigModel\(mdl\)/)
+  assert.match(airSrc, /traffic\.prewarmSceneMeshes\?\.\(\)/)
+  assert.match(airSrc, /streets\.prewarmSceneMeshes\?\.\(\)/)
+  assert.match(airSrc, /relief\.prewarmSceneMeshes\?\.\(\)/)
+  const mirrorCheck = airSrc.slice(airSrc.indexOf('async function warmWebGpuMirrorPassAsync'), airSrc.indexOf('async function warmWebGpuMirrorPassAsync') + 5600)
+  assert.match(mirrorCheck, /tIdx<warmTargets\.length/)
+  assert.match(mirrorCheck, /districts\.(?:getPreparedSample|preparePass)\?\.\(/)
   assert.doesNotMatch(airSrc, /precompileMesh/)
   assert.match(airSrc, /for\(const lvl of \[0,1,2,3\]\)/)
   assert.match(airSrc, /m\.bind\(seated\.mesh\.skeleton,seated\.mesh\.bindMatrix\)/)
   assert.match(airSrc, /options\?\.onWarmExtra\?\.\(\)/)
   const mirrorWarmIdx = airSrc.indexOf('async function warmWebGpuMirrorPassAsync')
   assert.ok(mirrorWarmIdx > 0, 'warmWebGpuMirrorPassAsync must exist')
-  const mirrorWarmBlock = airSrc.slice(mirrorWarmIdx, mirrorWarmIdx + 3600)
+  const mirrorWarmBlock = airSrc.slice(mirrorWarmIdx, mirrorWarmIdx + 5200)
   assert.match(mirrorWarmBlock, /pushWarmVfx\(\)/)
   assert.match(mirrorWarmBlock, /for\(const lvl of \[0,1,2,3\]\)/)
   assert.match(mirrorWarmBlock, /restoreWarmVfx\.restoreVisibility\(\)/)
@@ -1019,4 +1025,86 @@ test('compileIntoPassAsync forwards callDepth=1 for optics.frameBuffer compileAs
   assert.deepEqual(calls[0], { rt: sceneRt, mrt: sceneMrt, depth: 1 })
   resolveCompile()
   await pProxy
+})
+
+test('WebGPU prewarmSceneMeshes & 4-suit formation pool prevent mid-flight InstancedMesh and rival Gundam spawn allocations', async () => {
+  const { boats } = await import('./boats.mjs')
+  setTslRuntime(REAL_RUNTIME)
+  try {
+    // 1. Causeway Bay Typhoon Shelter moorings pre-allocates all cohorts + breakwater meshes up front
+    const boatScene = new T.Scene()
+    const traffic = boats(boatScene, { coarseMobile: false })
+    traffic.prewarmSceneMeshes()
+    const shelter = boatScene.getObjectByName('Causeway Bay Typhoon Shelter')
+    assert.ok(shelter, 'Typhoon Shelter group must exist')
+    const initialChildUuids = shelter.children.map(c => c.uuid)
+    assert.equal(initialChildUuids.length, 19, 'Expected wall + stones + 17 moored boat InstancedMesh cohorts pre-allocated')
+
+    const cam = new T.PerspectiveCamera(54, 16 / 9, 0.1, 2000)
+    // Approach Typhoon Shelter from Tom's exact flight-recorder positions [245,10,-134] and [334,-1,166]
+    for (const pos of [[245, 10, -134], [334, -1, 166], [395, 4, 125]]) {
+      cam.position.set(pos[0], pos[1], pos[2])
+      cam.lookAt(397, -1, 123)
+      cam.updateMatrixWorld()
+      cam.updateProjectionMatrix()
+      traffic.update(10, 1 / 120, cam, { night: 0, cloud: 0, windX: 3, windZ: 2 }, { time: 10, flight: true })
+    }
+    assert.deepEqual(
+      shelter.children.map(c => c.uuid),
+      initialChildUuids,
+      'zero new InstancedMeshes or breakwater meshes may be allocated mid-flight'
+    )
+    traffic.dispose()
+
+    // 2. Desktop 4-suit formation pool pre-allocates ally + enemy rigs for all 4 Gundams (zero mid-match pilot() spawn)
+    const suitAssets = [0, 1, 2, 3].map(() => {
+      const base = makeMinimalSuitAsset()
+      const three = base.poses.rest.slice(0, 3)
+      return {
+        ...base,
+        hasFinish: false,
+        links: [['root', -1], ['Set.R', 0], ['Set.L', 0]],
+        poses: { bind: three, rest: three, aim: three, fly: three },
+      }
+    })
+    const formScene = new T.Scene()
+    const fleet = formation(formScene, suitAssets, { coarseMobile: false })
+    fleet.prepare()
+    assert.equal(fleet.rigs.length, 10, 'initial desktop rig pool stays bounded at 10 rigs')
+    for (let role = 0; role < 4; role++) {
+      assert.ok(fleet.rigs.some(r => r.asset === suitAssets[role] && r.enemy === false), `missing prewarmed ally rig for role ${role}`)
+      assert.ok(fleet.rigs.some(r => r.asset === suitAssets[role] && r.enemy === true), `missing prewarmed enemy rig for role ${role}`)
+    }
+    const beforeChildCount = formScene.children.length
+    const players = [
+      { id: 0, role: 0, team: 0, hp: 100, x: 0, y: 2, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 },
+      { id: 1, role: 1, team: 1, hp: 100, x: 4, y: 2, z: -12, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 },
+      { id: 2, role: 2, team: 1, hp: 100, x: -4, y: 2, z: -14, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 },
+      { id: 3, role: 3, team: 0, hp: 100, x: 6, y: 2, z: -16, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 },
+    ]
+    cam.position.set(0, 4, 8)
+    cam.lookAt(0, 2, -12)
+    cam.updateMatrixWorld()
+    cam.updateProjectionMatrix()
+    fleet.update({ players, damageChunks: [] }, [], players[0], 1 / 120, 1.0, cam, false, false, { night: 0, cloud: 0 }, false)
+    assert.equal(fleet.rigs.length, 10, 'spawning Destiny/Infinite Justice/Legend rivals must reuse prewarmed rigs')
+    assert.equal(formScene.children.length, beforeChildCount, 'zero new scene roots allocated when multi-suit rivals enter view')
+
+    // Online Free Flight (all players on team 0 -> enemy=false): prewarmFlightRigs(10) prevents 6th+ pilot mid-flight spawn
+    const singleAssetFleet = formation(formScene, [suitAssets[0], null, null], { coarseMobile: false })
+    singleAssetFleet.prepare()
+    const addedRoots = singleAssetFleet.prewarmFlightRigs(10)
+    assert.equal(addedRoots.length, 5, 'prewarmFlightRigs(10) tops ally pool from 5 to 10 for Online Free Flight')
+    const afterPrewarmCount = formScene.children.length
+    const eightOnlinePilots = Array.from({ length: 8 }, (_, idx) => ({
+      id: idx, role: 0, team: 0, hp: 100, x: (idx - 4) * 3, y: 2, z: -12 - idx, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
+    }))
+    singleAssetFleet.update({ players: eightOnlinePilots, damageChunks: [] }, [], eightOnlinePilots[0], 1 / 120, 2.0, cam, false, false, { night: 0, cloud: 0 }, false)
+    assert.equal(formScene.children.length, afterPrewarmCount, '6th-8th same-team Online Flight pilots reuse prewarmed rigs (geometriesDelta=0)')
+    singleAssetFleet.clear()
+    fleet.clear()
+    for (const a of suitAssets) a.lod[0].dispose()
+  } finally {
+    clearTslRuntime()
+  }
 })

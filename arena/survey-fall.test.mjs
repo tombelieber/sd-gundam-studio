@@ -496,3 +496,113 @@ test('real Central normal tower (Building 293) collapses end-to-end with quantiz
   sample.material.dispose()
   disposeDistrict(dist2)
 })
+
+test('WebGPU fallingSurvey keeps dropBase/dropLimit/dropCount non-enumerable and matches receiveShadow=true so collapse PSO cache key never misses', async () => {
+  const WebGPU = await import('three/webgpu')
+  const TSL = await import('three/tsl')
+  const { clearTslRuntime, setTslRuntime } = await import('./renderer-backend.mjs')
+  const { surveyDistricts } = await import('./survey-districts.mjs')
+
+  setTslRuntime({ WebGPU, TSL })
+  try {
+    const scene = new Scene()
+    const camera = new PerspectiveCamera()
+    const compiledSamples = []
+    const passSamples = []
+    const mockRenderer = {
+      isWebGPURenderer: true,
+      backend: { isWebGPUBackend: true },
+      _cacheShadowNodes: new WeakMap(),
+      async compileAsync(obj, _cam, targetScene) {
+        compiledSamples.push({ obj, targetScene })
+      }
+    }
+    const districts = surveyDistricts(
+      scene,
+      { survey: [{ id: 2, base: '/mock-d2-base.bin' }] },
+      undefined,
+      undefined,
+      async () => { throw new Error('offline') },
+      null,
+      { isWebGPU: true }
+    )
+    await districts.ready
+    await districts.prepare(mockRenderer, camera)
+    assert.ok(compiledSamples.length >= 1, 'districts.prepare must compile prepared sample')
+    const sample = compiledSamples[0].obj
+    assert.equal(sample.receiveShadow, true, 'district prewarm sample must have receiveShadow=true matching install()')
+    const sampleCollapse = sample.children.find(c => c.name === 'Released survey facade')
+    assert.ok(sampleCollapse, 'district prewarm sample must attach Released survey facade child')
+    assert.equal(sampleCollapse.receiveShadow, true, 'collapse prewarm child must have receiveShadow=true matching mountSlot()')
+
+    await districts.preparePass({
+      async compileAsync(obj, _cam, targetScene) {
+        passSamples.push({ obj, targetScene })
+      }
+    }, camera)
+    assert.equal(passSamples.length, 1, 'districts.preparePass must compile sample into mirror pass renderer')
+    assert.equal(passSamples[0].obj, sample)
+
+    // Verify enumerable key invariance on WebGPU collapse NodeMaterials across slots 0..3 and dropCount 0 -> >0
+    const light = districtWeather()
+    const dist2 = makeFloatDistrict(light, [
+      [[-149, 10, 126], [-148, 10, 126], [-148.5, 40, 127], 6],
+      [[2, 2, 2], [6, 2, 2], [4, 14, 4], 5],
+    ])
+    dist2.receiveShadow = true
+    const fallScene = new Scene()
+    const released = fallingSurvey(fallScene, light, id => (id === 2 ? dist2 : null))
+    const prewarmSample = new Mesh(dist2.geometry, dist2.material)
+    prewarmSample.receiveShadow = true
+    released.prepare(prewarmSample)
+    const prewarmMesh = prewarmSample.children[0]
+    assert.equal(prewarmMesh.receiveShadow, true)
+
+    const enumKeys = mat => {
+      const keys = []
+      for (const k in mat) {
+        if (/^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData)$/.test(k)) continue
+        const v = mat[k]
+        const vk = v === null ? 'null' : typeof v === 'number' ? (k === 'side' ? String(v) : (v !== 0 ? '1' : '0')) : typeof v === 'object' ? '{}' : String(v)
+        keys.push(`${k}:${vk}`)
+      }
+      return `${mat.customProgramCacheKey()}|${keys.join(',')}`
+    }
+
+    const prewarmKey = enumKeys(prewarmMesh.material)
+    for (const forbidden of ['dropBase', 'dropLimit', 'dropCount']) {
+      assert.equal(Object.keys(prewarmMesh.material).includes(forbidden), false, `${forbidden} must not be enumerable on paint`)
+    }
+
+    // Trigger collapse across 2 concurrent buildings (slots 0 and 1, dropCount > 0, dropBase = 0 and 64)
+    const rubble = rubbleMesh(fallScene, limits)
+    const towerGroup = rubble.groups[3]
+    const meta = Array.from({ length: limits.tower }, () => ({ buildingId: 0, grid: null, full: false }))
+    towerGroup.meta = meta
+    const gridA = { id: 101, districtId: 2, left: 0, back: 0, nx: 1, ny: 4, nz: 1, cw: 8, ch: 5, cd: 8, ground: 0, site: { h: 20 } }
+    towerGroup.data.set([-149, 24, 126, 4, 0, 0, 0, 1, 8, 32, 8, -0.1, 1, 0.1, 0.6, 0], 0)
+    meta[0] = { buildingId: 27, grid: null, full: true }
+    towerGroup.data.set([4, 10, 4, 4, 0, 0, 0, 1, 8, 20, 8, -0.1, 0, 0.0, 1.0, 0], 16)
+    meta[1] = { buildingId: 101, grid: gridA, full: true }
+    towerGroup.upload(2)
+    released.update(towerGroup)
+
+    const liveSkins = fallScene.children.filter(o => o.name === 'Released survey facade' && o.visible)
+    assert.equal(liveSkins.length, 2)
+    assert.equal(liveSkins[0].material.dropCount, 1)
+    assert.equal(liveSkins[1].material.dropCount, 1)
+    assert.equal(liveSkins[0].material.dropBase, 0)
+    assert.equal(liveSkins[1].material.dropBase, 64)
+    for (const skin of liveSkins) {
+      assert.equal(skin.receiveShadow, true)
+      assert.equal(enumKeys(skin.material), prewarmKey, 'live collapse slot material cache key must match prewarm sample 100%')
+    }
+
+    rubble.dispose()
+    released.dispose()
+    districts.dispose()
+    disposeDistrict(dist2)
+  } finally {
+    clearTslRuntime()
+  }
+})

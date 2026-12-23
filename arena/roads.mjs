@@ -92,10 +92,23 @@ export function roads(scene,pavement,options=null) {
   return {
     surveyPeak(active) {
       if (active && !crossings) {
+        if (signs?.geometry) signs.geometry.userData.keepCpuArray = true
         crossings=roadPasses(network,asphalt,raised,signs)
         group.add(crossings.mesh)
       }
       crossings?.switchTo(active)
+    },
+    prewarmSceneMeshes() {
+      move.prepare?.()
+      const enc = enclosure()
+      if (!crossings) {
+        if (signs?.geometry) signs.geometry.userData.keepCpuArray = true
+        crossings=roadPasses(network,asphalt,raised,signs)
+        group.add(crossings.mesh)
+        crossings.switchTo(false)
+      }
+      const glow = group.getObjectByName('Street light · contact, beams, rain reflections')
+      return [enc, crossings?.mesh, glow].filter(Boolean)
     },
     prepareFlight(renderer,camera) {
       move.prepare?.()

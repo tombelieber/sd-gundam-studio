@@ -230,7 +230,7 @@ function sortAscending(indices,count,data) {
 
 export function fallingSurvey(scene,light,sources) {
   const allFrames=new Float32Array(maxSlots*limit*16)
-  let sharedDropStorage=null
+  let sharedDropStorage=null, protoPaint=null
   const slots=Array.from({length:maxSlots},(_,index)=>{
     const frames=allFrames.subarray(index*limit*16,(index+1)*limit*16)
     return {
@@ -259,20 +259,61 @@ export function fallingSurvey(scene,light,sources) {
   let placeholderMap=null, hideDirty=false
   const turn=new Quaternion(), bearing=new Quaternion()
 
+  function defineWebGpuDropProps(mat,slot) {
+    Object.defineProperties(mat,{
+      dropBase:{value:slot.index*limit*4,writable:true,configurable:true,enumerable:false},
+      dropLimit:{value:slot.dropLimit.value,writable:true,configurable:true,enumerable:false},
+      dropCount:{value:slot.dropCount.value,writable:true,configurable:true,enumerable:false}
+    })
+  }
+
+  function cloneWebGpuPaint(proto,slot,map) {
+    const saved=proto.userData
+    proto.userData={}
+    let paint
+    try {
+      paint=proto.clone()
+    } finally {
+      proto.userData=saved
+    }
+    paint.map=map
+    paint.customProgramCacheKey=proto.customProgramCacheKey
+    paint.positionNode=proto.positionNode
+    paint.normalNode=proto.normalNode
+    paint.colorNode=proto.colorNode
+    paint.emissiveNode=proto.emissiveNode
+    if(proto.opacityNode!==undefined) paint.opacityNode=proto.opacityNode
+    if(proto.alphaTestNode!==undefined) paint.alphaTestNode=proto.alphaTestNode
+    paint.alphaTest=proto.alphaTest
+    paint.side=proto.side
+    paint.fog=proto.fog
+    defineWebGpuDropProps(paint,slot)
+    paint.userData={
+      ...saved,
+      uniforms:{...(saved?.uniforms||{}),dropPose:slot.dropPose,dropLimit:slot.dropLimit,dropCount:slot.dropCount}
+    }
+    slot._wgFramesStorage=sharedDropStorage
+    slot.paint=paint
+    return paint
+  }
+
   function createPaint(slot,map) {
-    const paint=light.material(map)
     const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
+    if (rt && protoPaint) {
+      return cloneWebGpuPaint(protoPaint,slot,map)
+    }
+    const paint=light.material(map)
     if (rt) {
       const { TSL } = rt
       const prevKey = paint.customProgramCacheKey?.() ?? ''
       paint.customProgramCacheKey = () => prevKey + '|released'
       // All 4 collapse slots share ONE compiled WGSL pipeline via customProgramCacheKey,
-      // so slice a single shared StorageBufferAttribute by per-material dropBase/dropLimit/dropCount.
+      // so slice a single shared StorageBufferAttribute by non-enumerable per-material
+      // dropBase/dropLimit/dropCount (non-enumerable keeps RenderObject.getMaterialCacheKey()
+      // invariant when dropCount flips 0 -> >0 or across slots 0..3).
       if (!sharedDropStorage) sharedDropStorage = new rt.WebGPU.StorageBufferAttribute(allFrames, 4)
       slot._wgFramesStorage = sharedDropStorage
-      paint.dropBase = slot.index * limit * 4
-      paint.dropLimit = slot.dropLimit.value
-      paint.dropCount = slot.dropCount.value
+      defineWebGpuDropProps(paint,slot)
       const uDropPose = TSL.storage(sharedDropStorage, 'vec4', maxSlots * limit * 4).toReadOnly()
       const uDropBase = TSL.materialReference('dropBase', 'int')
       const uDropLimit = TSL.materialReference('dropLimit', 'vec4')
@@ -342,6 +383,7 @@ export function fallingSurvey(scene,light,sources) {
       paint.colorNode = sfEval.get('col')
       paint.emissiveNode = TSL.vec3(baseEm).mul(sfEval.get('dim'))
       paint.userData.uniforms = { ...(paint.userData.uniforms || {}), dropPose: slot.dropPose, dropLimit: slot.dropLimit, dropCount: slot.dropCount }
+      protoPaint = paint
       slot.paint = paint
       return paint
     }
@@ -371,7 +413,16 @@ export function fallingSurvey(scene,light,sources) {
   function prepare(sample) {
     placeholderMap=sample.material?.map??null
     const paint=createPaint(slots[0],placeholderMap)
-    sample.add(new Mesh(sample.geometry,paint))
+    if(globalThis.__ARENA_WEBGPU_RUNTIME__) {
+      for(let s=1;s<maxSlots;s++) {
+        if(!slots[s].paint) createPaint(slots[s],placeholderMap)
+      }
+    }
+    const sampleMesh=new Mesh(sample.geometry,paint)
+    sampleMesh.name='Released survey facade'
+    sampleMesh.receiveShadow=true
+    sampleMesh.frustumCulled=false
+    sample.add(sampleMesh)
   }
 
   function detachSlot(slot) {
@@ -732,6 +783,7 @@ export function fallingSurvey(scene,light,sources) {
       slot.cacheKey=0
       slot.buildingKey=0
     }
+    protoPaint=null
     for(const entry of cache.values()) disposeSkinGeometry(entry.geometry)
     cache.clear()
     placeholderGeometry.dispose()

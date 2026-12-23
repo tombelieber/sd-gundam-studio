@@ -1476,15 +1476,53 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       }
     }
     const formSrc = readArenaStripped('arena/formation.mjs')
-    if (formSrc != null && /\bmat\.emissive\.setRGB\s*\(/.test(formSrc)) {
-      if (/\bp\.invuln\s*\*/.test(formSrc)) {
+    if (formSrc != null) {
+      if (/\bmat\.emissive\.setRGB\s*\(/.test(formSrc) && /\bp\.invuln\s*\*/.test(formSrc)) {
         errs.push('arena/formation.mjs mat.emissive.setRGB must guard (p.invuln||0) so WebGL2 replays never poison emissive.b with NaN')
+      }
+      if (!/\bassets\.slice\s*\(\s*1\s*\)/.test(formSrc)) {
+        errs.push('arena/formation.mjs prepare() must pre-populate extraAssets (Destiny, Infinite Justice, Legend) on desktop to eliminate mid-match pilot() spawn stalls')
+      }
+    }
+    const sfSrc = readArenaStripped('arena/survey-fall.mjs')
+    if (sfSrc != null) {
+      if (!/dropBase\s*:\s*\{[^}]*enumerable\s*:\s*false/.test(sfSrc) ||
+          !/dropCount\s*:\s*\{[^}]*enumerable\s*:\s*false/.test(sfSrc)) {
+        errs.push('arena/survey-fall.mjs must define WebGPU dropBase/dropCount with enumerable:false so RenderObject.getMaterialCacheKey() stays invariant on first building collapse')
+      }
+      const prepBody = extractFunctionBody(sfSrc, 'prepare') || ''
+      if (!/\.receiveShadow\s*=\s*true\b/.test(prepBody)) {
+        errs.push('arena/survey-fall.mjs prepare() sampleMesh must set receiveShadow = true matching mountSlot()')
+      }
+    }
+    const sdSrc = readArenaStripped('arena/survey-districts.mjs')
+    if (sdSrc != null) {
+      const sampleBody = extractFunctionBody(sdSrc, 'ensurePreparedSample') || extractFunctionBody(sdSrc, 'prepare') || ''
+      if (!/\bsample\.receiveShadow\s*=\s*true\b/.test(sampleBody)) {
+        errs.push('arena/survey-districts.mjs prepared sample must set sample.receiveShadow = true matching install()')
+      }
+      if (!/\bfunction\s+preparePass\b/.test(sdSrc)) {
+        errs.push('arena/survey-districts.mjs must expose preparePass() so mirror RenderTargets prewarm District + Released survey facade pipelines')
+      }
+    }
+    const airSrc = readArenaStripped('arena/airspace.mjs')
+    if (airSrc != null) {
+      if (!/\bfor\s*\(\s*const\s+mdl\s+of\s+optionalModels\s*\)\s*upgradeRigModel\s*\(\s*mdl\s*\)/.test(airSrc)) {
+        errs.push('arena/airspace.mjs must upgrade all optionalModels for WebGPU (not just rig0)')
+      }
+      if (!/traffic\.prewarmSceneMeshes\?\.\(\)/.test(airSrc) ||
+          !/streets\.prewarmSceneMeshes\?\.\(\)/.test(airSrc) ||
+          !/relief\.prewarmSceneMeshes\?\.\(\)/.test(airSrc)) {
+        errs.push('arena/airspace.mjs must prewarm traffic/streets/relief scene meshes on desktop WebGPU before compileAsync')
+      }
+      if (!/districts\.preparePass\?\.\(/.test(airSrc) || !/tIdx\s*<\s*warmTargets\.length/.test(airSrc)) {
+        errs.push('arena/airspace.mjs warmWebGpuMirrorPassAsync() must warm all warmTargets and call districts.preparePass()')
       }
     }
     record(
       'webgpu-120hz-writebuffer-shadow-replay-guards',
       errs.length === 0,
-      errs.length ? errs.join('; ') : '120Hz version-gated writeBuffer, shadow resize, pacer exclusion, replay HUD & profiler scratch guards intact',
+      errs.length ? errs.join('; ') : '120Hz version-gated writeBuffer, shadow resize, pacer exclusion, collapse/mirror PSO parity, 4-suit pool & profiler guards intact',
     )
   }
 

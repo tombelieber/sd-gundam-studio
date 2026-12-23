@@ -472,12 +472,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     })
   ])
   prefetchedKtx2.clear()
-  if(isWebGPU&&rig0?.lod?.length){
-    const baseGeo=rig0.lod[0]
-    if(baseGeo){
+  if(isWebGPU){
+    const upgradeRigModel=mdl=>{
+      const baseGeo=mdl?.lod?.[0]
+      if(!baseGeo)return
       upgradeGeometryForWebGPU(baseGeo)
-      for(let i=1;i<rig0.lod.length;i++){
-        const g=rig0.lod[i]
+      for(let i=1;i<mdl.lod.length;i++){
+        const g=mdl.lod[i]
         if(!g||g===baseGeo)continue
         for(const k of Object.keys(g.attributes))delete g.attributes[k]
         for(const [k,attr] of Object.entries(baseGeo.attributes))g.setAttribute(k,attr)
@@ -485,6 +486,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         g.userData._wgUpgradedSig=baseGeo.userData._wgUpgradedSig
       }
     }
+    if(rig0?.lod?.length){
+      const baseGeo=rig0.lod[0]
+      if(baseGeo)upgradeRigModel(rig0)
+    }
+    for(const mdl of optionalModels)upgradeRigModel(mdl)
   }
   let airspaceDisposed=false
   let hills=awaitedHills
@@ -910,8 +916,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const restoreWarmVfx=pushWarmVfx()
     let restoreHidden=null
     try{
-      // Upload models[0].lod[0..3] index buffers (s1/s2/s3) during Hangar warmup instead
-      // of triggering writeBuffer + geometry setup on Clash Frame 1 when rivals spawn.
+      // Upload models[0..3].lod[0..3] index buffers (s1/s2/s3) during Hangar warmup instead
+      // of triggering writeBuffer + geometry setup on Clash Frame 1 or online rival spawn.
       if(seated?.mesh&&models[0]?.lod){
         for(const lvl of [0,1,2,3]){
           const g=models[0].lod[lvl]
@@ -924,6 +930,30 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           extraWarmMeshes.push(m)
         }
       }
+      if(!coarseMobile&&Array.isArray(fleet.rigs)){
+        for(let mi=1;mi<models.length;mi++){
+          const mdl=models[mi]
+          if(!mdl?.lod)continue
+          const sampleRig=fleet.rigs.find(r=>r&&r.asset===mdl&&r!==seated)
+          if(!sampleRig?.mesh)continue
+          for(const lvl of [0,1,2,3]){
+            const g=mdl.lod[lvl]
+            if(!g||g===sampleRig.mesh.geometry)continue
+            const m=new T.SkinnedMesh(g,sampleRig.mesh.material)
+            m.bind(sampleRig.mesh.skeleton,sampleRig.mesh.bindMatrix)
+            if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+            m.frustumCulled=false
+            scene.add(m)
+            extraWarmMeshes.push(m)
+          }
+        }
+      }
+      const distSample=districts.getPreparedSample?.(renderer)??null
+      if(distSample&&!distSample.parent){
+        distSample.visible=true
+        scene.add(distSample)
+        extraWarmMeshes.push(distSample)
+      }
       restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:false})
       if(typeof renderer.compileAsync==='function'){
         // Single-pass async WGSL/Metal pipeline prewarm into live PostProcessing PassNode's
@@ -932,10 +962,12 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         const fb=optics.frameBuffer??null
         ensureTargetGpu(fb)
         const compilePromise=compilePass(scene,camera,null,fb,1)
+        if(distSample)distSample.removeFromParent()
         restoreHidden.restoreVisibility()
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
         await compilePromise
+        if(distSample)districtsWarmed=true
       }else{
         const prevAutoClear=renderer.autoClear
         const prevScissorTest=renderer.getScissorTest?.()??false
@@ -989,8 +1021,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const restoreWarmVfx=pushWarmVfx()
     let restoreHidden=null
     try{
-      // Include models[0].lod[0..3] + combat/WOL VFX + all reflective hidden/zero-count
-      // scene objects (e.g. Harbour scud) in mirror precompilation while skipping noReflection subtrees.
+      // Include models[0..3].lod[0..3] + combat/WOL VFX + all reflective hidden/zero-count
+      // scene objects (e.g. Harbour scud) in ocean mirror precompilation while skipping noReflection subtrees.
       if(seated?.mesh&&models[0]?.lod){
         for(const lvl of [0,1,2,3]){
           const g=models[0].lod[lvl]
@@ -1003,17 +1035,42 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           extraWarmMeshes.push(m)
         }
       }
-      restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:true})
-      scene.traverse(obj=>{
-        if(!obj.visible)return
-        if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
-          pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
-          obj.shadow.autoUpdate=false
-          obj.shadow.needsUpdate=false
+      if(!coarseMobile&&Array.isArray(fleet.rigs)){
+        for(let mi=1;mi<models.length;mi++){
+          const mdl=models[mi]
+          if(!mdl?.lod)continue
+          const sampleRig=fleet.rigs.find(r=>r&&r.asset===mdl&&r!==seated)
+          if(!sampleRig?.mesh)continue
+          for(const lvl of [0,1,2,3]){
+            const g=mdl.lod[lvl]
+            if(!g||g===sampleRig.mesh.geometry)continue
+            const m=new T.SkinnedMesh(g,sampleRig.mesh.material)
+            m.bind(sampleRig.mesh.skeleton,sampleRig.mesh.bindMatrix)
+            if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+            m.frustumCulled=false
+            scene.add(m)
+            extraWarmMeshes.push(m)
+          }
         }
-      })
+      }
+      const distSample=districts.getPreparedSample?.(renderer)??null
+      if(distSample&&!distSample.parent){
+        distSample.visible=true
+        scene.add(distSample)
+        extraWarmMeshes.push(distSample)
+      }
       if(typeof renderer.compileAsync==='function'){
-        const p=compilePass(scene,camera,null,warmTargets[0],0)
+        restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:true})
+        scene.traverse(obj=>{
+          if(!obj.visible)return
+          if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
+            pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
+            obj.shadow.autoUpdate=false
+            obj.shadow.needsUpdate=false
+          }
+        })
+        const p0=compilePass(scene,camera,null,warmTargets[0],0)
+        if(distSample)distSample.removeFromParent()
         for(let i=pausedShadows.length-3;i>=0;i-=3){
           pausedShadows[i].autoUpdate=pausedShadows[i+1]
           pausedShadows[i].needsUpdate=pausedShadows[i+2]
@@ -1022,17 +1079,68 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         restoreHidden.restoreVisibility()
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
-        await p
+        await p0
+        restoreHidden()
+        restoreHidden=null
+        if(!inActiveClash){
+          for(let tIdx=1;tIdx<warmTargets.length;tIdx++){
+            if(inActiveClash)break
+            await macroYield()
+            const rt=warmTargets[tIdx]
+            const restoreNextVfx=pushWarmVfx()
+            let restoreNextHidden=null
+            try{
+              for(let i=0;i<extraWarmMeshes.length;i++)extraWarmMeshes[i].visible=true
+              if(distSample&&!distSample.parent)scene.add(distSample)
+              restoreNextHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:true})
+              scene.traverse(obj=>{
+                if(!obj.visible)return
+                if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
+                  pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
+                  obj.shadow.autoUpdate=false
+                  obj.shadow.needsUpdate=false
+                }
+              })
+              const pNext=compilePass(scene,camera,null,rt,0)
+              if(distSample)distSample.removeFromParent()
+              for(let i=pausedShadows.length-3;i>=0;i-=3){
+                pausedShadows[i].autoUpdate=pausedShadows[i+1]
+                pausedShadows[i].needsUpdate=pausedShadows[i+2]
+              }
+              pausedShadows.length=0
+              restoreNextHidden.restoreVisibility()
+              for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
+              restoreNextVfx.restoreVisibility()
+              await pNext
+            }finally{
+              if(distSample)distSample.removeFromParent()
+              restoreNextHidden?.()
+              restoreNextVfx()
+            }
+            if(!inActiveClash&&!distSample)await districts.preparePass?.(passCompilerFor(rt,0),camera)
+          }
+        }
       }else{
+        restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:true})
+        scene.traverse(obj=>{
+          if(!obj.visible)return
+          if(obj.isLight&&obj.castShadow&&obj.shadow&&(obj.shadow.autoUpdate||obj.shadow.needsUpdate)){
+            pausedShadows.push(obj.shadow,obj.shadow.autoUpdate,obj.shadow.needsUpdate)
+            obj.shadow.autoUpdate=false
+            obj.shadow.needsUpdate=false
+          }
+        })
         const prevAutoClear=renderer.autoClear
         const prevScissorTest=renderer.getScissorTest?.()??false
         const prevScissor=prevScissorTest&&renderer.getScissor?renderer.getScissor(new T.Vector4()):null
         try{
           renderer.autoClear=false
-          renderer.setRenderTarget?.(warmTargets[0])
-          renderer.setScissor?.(0,0,1,1)
-          renderer.setScissorTest?.(true)
-          renderer.render(scene,camera)
+          for(let tIdx=0;tIdx<warmTargets.length;tIdx++){
+            renderer.setRenderTarget?.(warmTargets[tIdx])
+            renderer.setScissor?.(0,0,1,1)
+            renderer.setScissorTest?.(true)
+            renderer.render(scene,camera)
+          }
         }finally{
           renderer.setScissorTest?.(prevScissorTest)
           if(prevScissor)renderer.setScissor?.(prevScissor)
@@ -1137,7 +1245,34 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,extraWarmed=!options?.onWarmExtra,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
+  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,extraWarmed=!options?.onWarmExtra,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false,flightSubtreesWarmed=!(isWebGPU&&!coarseMobile)
+  async function compileSubtreeIntoPass(roots,targetRt,callDepth,skipNoReflection=false){
+    if(!Array.isArray(roots)||!roots.length||typeof renderer.compileAsync!=='function')return
+    for(let i=0;i<roots.length;i++){
+      if(isLost()||inActiveClash)return
+      const root=roots[i]
+      if(!root)continue
+      root.traverse?.(o=>{if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)})
+      const savedAncestors=[]
+      let anc=root
+      while(anc&&anc!==scene){
+        if(!anc.visible){savedAncestors.push(anc);anc.visible=true}
+        anc=anc.parent
+      }
+      const restoreSub=prepareHiddenSceneForCompile(root,{skipNoReflection})
+      let p
+      try{
+        p=compilePass(root,camera,scene,targetRt,callDepth)
+        restoreSub.restoreVisibility()
+        for(let a=savedAncestors.length-1;a>=0;a--)savedAncestors[a].visible=false
+        await p
+      }finally{
+        restoreSub()
+        for(let a=savedAncestors.length-1;a>=0;a--)savedAncestors[a].visible=false
+      }
+      await macroYield()
+    }
+  }
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
     if(linked)return
@@ -1179,6 +1314,54 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             await macroYield()
             await stepYield()
             if(isLost()||linked)return
+          }
+          if(inActiveClash)return
+          if(!flightSubtreesWarmed){
+            const fb=optics.frameBuffer??null
+            ensureTargetGpu(fb)
+            const oceanRt=(ocean.mirrorQuality?.(q)??q)>0?ocean.reflection?.target:null
+            const shelterRoots=traffic.prewarmSceneMeshes?.()||[]
+            await compileSubtreeIntoPass(shelterRoots,fb,1,false)
+            if(oceanRt&&!inActiveClash)await compileSubtreeIntoPass(shelterRoots,oceanRt,0,true)
+            trafficWarmed=true
+            await stepYield()
+            if(isLost()||linked||inActiveClash)return
+            const streetRoots=streets.prewarmSceneMeshes?.()||[]
+            const reliefRoots=relief.prewarmSceneMeshes?.()||[]
+            const extraRigRoots=fleet.prewarmFlightRigs?.(10)||[]
+            await compileSubtreeIntoPass([...streetRoots,...reliefRoots,...extraRigRoots],fb,1,false)
+            if(oceanRt&&extraRigRoots.length&&!inActiveClash)await compileSubtreeIntoPass(extraRigRoots,oceanRt,0,true)
+            streetsWarmed=true
+            reliefWarmed=true
+            flightSubtreesWarmed=true
+            releaseStaticSceneCpuMemory(scene,{releaseHiddenStatic:false,renderer})
+            await stepYield()
+            if(isLost()||linked||inActiveClash)return
+          }
+          if(!inActiveClash&&!extraWarmed){
+            await Promise.resolve(options?.onWarmExtra?.())
+            extraWarmed=true
+            await macroYield()
+            await stepYield()
+            if(isLost()||linked||inActiveClash)return
+          }
+          if(!inActiveClash&&!cockpitWarmed){
+            const fb=optics.frameBuffer??null
+            ensureTargetGpu(fb)
+            await hands.prepare(passCompilerFor(fb,1),camera,seated)
+            renderer.setRenderTarget(target)
+            await stepYield()
+            if(isLost()||linked||inActiveClash)return
+            await pod.prepare(renderer)
+            upgradeSceneGeometries()
+            cockpitWarmed=true
+            await stepYield()
+            if(isLost()||linked)return
+          }
+          if(flightSubtreesWarmed&&extraWarmed&&cockpitWarmed){
+            upgradeSceneGeometries()
+            linked=true
+            return
           }
         }
         if(!inMenu||inActiveClash)return

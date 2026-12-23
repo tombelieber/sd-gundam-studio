@@ -381,8 +381,15 @@ export function boats(scene,options=null) {
     try { renderer.compile(samples,camera,scene) }
     finally { samples.clear(); tinted.dispose() }
   }
+  let prewarmed = false
+  function prewarmSceneMeshes() {
+    prewarmed = true
+    const shelterGroup = shelter.prewarmSceneMeshes?.()
+    return shelterGroup ? [shelterGroup] : []
+  }
   async function prepareFlightAsync(renderer,camera) {
     if (!renderer.compileAsync) return prepareFlight(renderer,camera)
+    if (globalThis.__ARENA_WEBGPU_RUNTIME__ && prewarmed) return
     const geometry = fleet[0].mesh.geometry
     const tinted = new InstancedMesh(geometry,paint,1)
     tinted.setColorAt(0,new Color())
@@ -408,5 +415,5 @@ export function boats(scene,options=null) {
     frameParity = 0
     shelter.setQuality(quality)
   }
-  return { update, prepareFlight, prepareFlightAsync, dispose, setQuality }
+  return { update, prepareFlight, prepareFlightAsync, prewarmSceneMeshes, dispose, setQuality }
 }
