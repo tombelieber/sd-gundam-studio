@@ -793,8 +793,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(webgpuCombatWarmed||!isWebGPU)return
     const prevTarget=renderer.getRenderTarget?.()??null
     const savedCull=[]
+    const extraWarmMeshes=[]
     const restoreWarmVfx=pushWarmVfx()
     try{
+      // Upload models[0].lod[0..3] index buffers (s1/s2/s3) during Hangar warmup instead
+      // of triggering writeBuffer + geometry setup on Clash Frame 1 when rivals spawn.
+      if(seated?.mesh&&models[0]?.lod){
+        for(const lvl of [0,1,2,3]){
+          const g=models[0].lod[lvl]
+          if(!g||g===seated.mesh.geometry)continue
+          const m=new T.SkinnedMesh(g,seated.mesh.material)
+          m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
+          if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+          m.frustumCulled=false
+          scene.add(m)
+          extraWarmMeshes.push(m)
+        }
+      }
       scene.traverse(obj=>{
         if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
           savedCull.push(obj)
@@ -812,6 +827,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         const compilePromise=renderer.compileAsync(scene,camera)
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
         savedCull.length=0
+        for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
         restoreWarmVfx.restoreVisibility()
         renderer.setRenderTarget?.(prevTarget)
         await compilePromise
@@ -838,6 +854,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(computeFx.active)computeFx.update(renderer,0)
       webgpuCombatWarmed=true
     }finally{
+      for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].removeFromParent()
       for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
       restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
@@ -1012,7 +1029,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
+  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,extraWarmed=!options?.onWarmExtra,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
     if(linked)return
@@ -1058,6 +1075,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           }
         }
         if(!inMenu||inActiveClash)return
+        if(!extraWarmed){
+          await Promise.resolve(options?.onWarmExtra?.())
+          extraWarmed=true
+          await macroYield()
+          await stepYield()
+          if(isLost()||linked||!inMenu||inActiveClash)return
+        }
         if(!cockpitWarmed){
           const fb=optics.frameBuffer??null
           ensureTargetGpu(fb)

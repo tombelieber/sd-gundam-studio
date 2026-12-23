@@ -19,6 +19,7 @@ import {
 } from './render-worker-protocol.mjs'
 import {
   accumulateWorkerDt,
+  createTelemetryVramCache,
   createWorkerFrameStats,
   ensureCanvasShims,
   installWorkerShims,
@@ -621,4 +622,53 @@ test('render-worker-entry: Worker dt accumulation, true workerRawMs DRS resoluti
   assert.equal(stats.maxMs, 0)
   assert.equal(stats.gpuDriverStalls50, 0)
   assert.equal(stats.fps, 0)
+})
+
+test('render-worker-entry: telemetry VRAM cache eliminates 60x/sec scene traversals and warms gpuHud in Hangar', () => {
+  let vramGetterCalls = 0
+  let vramMbGetterCalls = 0
+  let totalMb = 142.5
+  const eng = {
+    get vram() {
+      vramGetterCalls++
+      return { totalMb, texturesMb: 40, geometryMb: 102.5 }
+    },
+    get vramMb() {
+      vramMbGetterCalls++
+      return totalMb
+    },
+  }
+
+  const cache = createTelemetryVramCache(1500)
+  // Initial read queries eng.vram ONCE and reuses totalMb without calling eng.vramMb.
+  const first = cache.read(eng, false, 1000)
+  assert.equal(first.vramMb, 142.5)
+  assert.equal(vramGetterCalls, 1)
+  assert.equal(vramMbGetterCalls, 0)
+
+  // Next 60 frames inside 1.5s TTL perform ZERO VRAM scene traversals!
+  for (let i = 1; i <= 60; i++) {
+    const snap = cache.read(eng, false, 1000 + i * 16.67)
+    assert.equal(snap.vramMb, 142.5)
+  }
+  assert.equal(vramGetterCalls, 1)
+  assert.equal(vramMbGetterCalls, 0)
+
+  // After TTL expires (>1500ms) or forceMeta=true, recomputes ONCE.
+  totalMb = 148.0
+  assert.equal(cache.read(eng, false, 2600).vramMb, 148.0)
+  assert.equal(vramGetterCalls, 2)
+  totalMb = 151.2
+  assert.equal(cache.read(eng, true, 2700).vramMb, 151.2)
+  assert.equal(vramGetterCalls, 3)
+
+  cache.reset()
+  assert.equal(cache.vram, null)
+  assert.equal(cache.vramMb, 0)
+
+  // Verify worker entry uses vramCache in sendTelemetry & warms gpuHud during Hangar prepareFlightAsync
+  const workerSrc = fs.readFileSync(path.join(__dirname, 'render-worker-entry.mjs'), 'utf8')
+  assert.match(workerSrc, /vramCache\.read\(eng,\s*forceMeta,\s*nowTel\)/)
+  assert.match(workerSrc, /onWarmExtra:\s*warmGpuHudInHangar/)
+  assert.match(workerSrc, /r\.initTexture\?\.\(gpuHud\.surfaceTexture\)/)
 })

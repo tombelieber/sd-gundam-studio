@@ -150,6 +150,41 @@ export function resolveWorkerRawMs(workerIntervalMs, lastWorkerFrameMs, cmdRawFr
   return Number.isFinite(cmdRawFrameMs) && cmdRawFrameMs > 0 ? cmdRawFrameMs : 16.67
 }
 
+/**
+ * Zero-allocation TTL cache for Worker telemetry VRAM queries (`eng.vram` / `eng.vramMb`).
+ * Prevents calling `vramBreakdown()` (`scene.traverse()` + `memoryMap.forEach()`) 60x/sec
+ * on every rendered frame while keeping periodic (>1.5s) and `forceMeta` snapshots fresh.
+ */
+export function createTelemetryVramCache(ttlMs = 1500) {
+  let initialized = false
+  let lastAt = -Infinity
+  let calls = 0
+  const state = {
+    vram: null,
+    vramMb: 0,
+    read(eng, forceMeta = false, nowMs = performance.now()) {
+      if (!eng) return state
+      if (!initialized || forceMeta || (nowMs - lastAt) > ttlMs) {
+        calls++
+        const next = eng.vram ?? null
+        state.vram = next
+        state.vramMb = Number.isFinite(next?.totalMb) ? next.totalMb : (eng.vramMb ?? 0)
+        lastAt = nowMs
+        initialized = true
+      }
+      return state
+    },
+    reset() {
+      initialized = false
+      state.vram = null
+      state.vramMb = 0
+      lastAt = -Infinity
+    },
+    get calls() { return calls },
+  }
+  return state
+}
+
 function createClassList(hasTouchGetter) {
   const set = new Set()
   return {
@@ -382,6 +417,7 @@ function startWorkerRuntime(scope) {
   const loadedLocales = new Set(['en'])
   let gpuHud = null
   let gpuHudAllowed = false
+  let gpuHudWarmed = false
   let gpuHudMaxDpr = 1.5
   let workerHud = null
   let workerMapZoom = null
@@ -401,6 +437,7 @@ function startWorkerRuntime(scope) {
   let prevWasMenu = true
   let tslDebug = false
   const workerStats = createWorkerFrameStats(WORKER_FRAME_WINDOW_DEFAULT)
+  const vramCache = createTelemetryVramCache(1500)
 
   function recordWorkerFrameInterval(intervalMs, renderMs = 0) {
     return workerStats.record(intervalMs, renderMs)
@@ -442,8 +479,11 @@ function startWorkerRuntime(scope) {
     const buf = telemetryScratch.byteLength >= TELEMETRY_FLOATS * 4
       ? telemetryScratch
       : new Float32Array(TELEMETRY_FLOATS)
+    const nowTel = performance.now()
     const info = game.renderer?.info
     const eng = game.engineInfo
+    const wantMeta = forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2
+    const vramSnap = vramCache.read(eng, forceMeta, nowTel)
     packTelemetry({
       camera: game.camera,
       clock: game.clock,
@@ -467,7 +507,7 @@ function startWorkerRuntime(scope) {
       geometries: info?.memory?.geometries ?? 0,
       wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
       ktx2Count: eng?.ktx2Count ?? 0,
-      vramMb: eng?.vramMb ?? 0,
+      vramMb: vramSnap.vramMb,
       weather: lastWeather,
       seq: frameSeq,
       workerFps: workerStats.fps,
@@ -479,7 +519,7 @@ function startWorkerRuntime(scope) {
       aimPitch: game.aimPitch ?? 0,
     }, buf)
     // Detach ownership via Transferable; allocate a fresh tiny slab next frame if detached.
-    const meta = (forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2)
+    const meta = wantMeta
       ? {
           backend: eng?.backend || game.backend || 'webgl2',
           isWebGPU: Boolean(eng?.isWebGPU ?? game.isWebGPU),
@@ -489,8 +529,8 @@ function startWorkerRuntime(scope) {
           wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
           ktx2Supported: Boolean(eng?.ktx2Supported),
           ktx2Count: eng?.ktx2Count ?? 0,
-          vramMb: eng?.vramMb ?? 0,
-          vram: eng?.vram ?? null,
+          vramMb: vramSnap.vramMb,
+          vram: vramSnap.vram,
           computeActive: Boolean(eng?.computeActive),
           computeCapacity: eng?.computeCapacity ?? 0,
           combatReady: Boolean(eng?.combatReady),
@@ -520,7 +560,7 @@ function startWorkerRuntime(scope) {
     }
     post({ type: MSG.TELEMETRY, buf, meta, workerFrame }, [buf.buffer])
     telemetryScratch = new Float32Array(TELEMETRY_FLOATS)
-    lastTelemetryAt = performance.now()
+    lastTelemetryAt = nowTel
   }
 
   function renderTick() {
@@ -749,6 +789,68 @@ function startWorkerRuntime(scope) {
         lastHudMs = performance.now() - th0
       }
 
+      const warmGpuHudInHangar = () => {
+        if (gpuHudWarmed || !gpuHudAllowed || !gpuHud || !workerHud || !game?.renderer || !hudWasMenu || disposed) return
+        gpuHudWarmed = true
+        const r = game.renderer
+        try {
+          // 1. Prime workerHud Canvas2D surface, font metrics, and radar chart OffscreenCanvas/Path2D
+          // during Hangar idle so Clash Frame 1 avoids first-draw radar/font synthesis stalls.
+          const warmMe = {
+            id: 0, team: 0, role: 0, name: 'Pilot',
+            x: 6, y: 12, z: 53.5, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
+            hp: 450, maxHp: 450, shield: 180, maxShield: 180, sp: 0, boost: 100,
+            shieldHp: 180, maxShieldHp: 180, ammo: 12, weapon: 2, bank: 0, skill: 0,
+            target: -1, passiveShield: 0, guard: 0, dragoonMode: 0, mobilityMode: 0,
+            overdrive: 0, invuln: 0, stow: false, vacant: false, distant: false,
+          }
+          const warmState = {
+            time: 0, clock: 180, flight: false, clash: true, pvp: false, shared: false,
+            relay: false, winner: null, scores: [0, 0],
+            players: [warmMe], events: [], damageChunks: [],
+          }
+          const warmOpts = {
+            lang: initLang || 'en', fps: 60, p95: 16, clean: false, safe: 0,
+            safeInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+            bank: 0, weapon: 2, cover: 0, passiveShield: 0, autoLock: true,
+            dragoonMode: 0, twinSalvoMode: 0, mobilityMode: 0,
+            reduced: false, online: false, reconnecting: false, room: null,
+            scoresOpen: false, worldCap: 10, markers: true, hints: true,
+            diagnostics: false, replay: false, freeCam: false,
+            cockpit: false, cockpitConsole: false, scope: game.scope, quality: game.q, photo: false,
+          }
+          try {
+            workerHud.draw(
+              warmState, warmMe, game.camera, [], 1 / 60, 0, initLang || 'en',
+              lastWeather || { night: 0, cloud: 0, rain: 0, lightning: 0 },
+              game.track || { active: false, index: 0, finish: false },
+              warmOpts
+            )
+          } catch {}
+          workerHud.clear?.()
+          if (gpuHud.ctx && gpuHud.canvas2d) {
+            gpuHud.ctx.save?.()
+            gpuHud.ctx.setTransform?.(1, 0, 0, 1, 0, 0)
+            gpuHud.ctx.clearRect?.(0, 0, gpuHud.canvas2d.width || gpuHud.width, gpuHud.canvas2d.height || gpuHud.height)
+            gpuHud.ctx.restore?.()
+          }
+          // 2. Upload the 1st 1280x720 (or DPR-scaled) GPU HUD CanvasTexture + glyph atlas
+          // during Hangar idle (no swapchain render/flicker; lens-tsl composites surfaceTexture).
+          gpuHud.setActive(true)
+          gpuHud.markDirty()
+          gpuHud.syncTextures?.()
+          if (gpuHud.surfaceTexture) {
+            try { r.initTexture?.(gpuHud.surfaceTexture) } catch {}
+          }
+          if (gpuHud.atlas?.texture) {
+            try { r.initTexture?.(gpuHud.atlas.texture) } catch {}
+          }
+        } finally {
+          gpuHud.setActive(false)
+          game.optics?.setGlassRegions?.([])
+        }
+      }
+
       maxTargetHz = Number(msg.maxTargetHz) || 240
       game = await airspace(
         canvas,
@@ -765,6 +867,7 @@ function startWorkerRuntime(scope) {
           search: msg.search || '',
           offscreenWorker: true,
           onBeforeOptics,
+          onWarmExtra: warmGpuHudInHangar,
         }
       )
 
@@ -800,6 +903,7 @@ function startWorkerRuntime(scope) {
       }
 
       const eng = game.engineInfo
+      const initVram = vramCache.read(eng, true, performance.now())
       post({
         type: MSG.READY,
         meta: {
@@ -811,8 +915,8 @@ function startWorkerRuntime(scope) {
           wasmCalls: globalThis[WASM_CALLS_KEY] || 0,
           ktx2Supported: Boolean(eng?.ktx2Supported),
           ktx2Count: eng?.ktx2Count ?? 0,
-          vramMb: eng?.vramMb ?? 0,
-          vram: eng?.vram ?? null,
+          vramMb: initVram.vramMb,
+          vram: initVram.vram,
           computeActive: Boolean(eng?.computeActive),
           computeCapacity: eng?.computeCapacity ?? 0,
           combatReady: Boolean(eng?.combatReady),
@@ -999,6 +1103,8 @@ function startWorkerRuntime(scope) {
         break
       case MSG.DISPOSE:
         disposed = true
+        vramCache.reset()
+        gpuHudWarmed = false
         if (rafId) scope.cancelAnimationFrame?.(rafId)
         try { lookPort?.close?.() } catch {}
         lookPort = null

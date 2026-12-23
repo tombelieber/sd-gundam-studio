@@ -794,6 +794,14 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
   assert.match(airSrc, /if\(!inMenu\|\|inActiveClash\)return/)
   assert.match(airSrc, /const baseGeo=rig0\.lod\[0\]/)
   assert.match(airSrc, /precompileMesh/)
+  assert.match(airSrc, /for\(const lvl of \[0,1,2,3\]\)/)
+  assert.match(airSrc, /m\.bind\(seated\.mesh\.skeleton,seated\.mesh\.bindMatrix\)/)
+  assert.match(airSrc, /options\?\.onWarmExtra\?\.\(\)/)
+
+  // Verify main.mjs unlocks AudioContext on first Hangar interaction (including #rules/#type2 click)
+  const mainSrc = fs.readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')
+  assert.match(mainSrc, /function unlockHangarAudio\(\)/)
+  assert.match(mainSrc, /document\.addEventListener\('click',unlockHangarAudio,\{capture:true,passive:true\}\)/)
 
   // Verify renderer-backend overlaps ensureTslRuntime() with probeWebGPUAdapter()
   const backendSrc = fs.readFileSync(new URL('./renderer-backend.mjs', import.meta.url), 'utf8')

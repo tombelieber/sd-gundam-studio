@@ -158,23 +158,29 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   assert.equal(ipadCriosEnv.os, 'ipados')
   assert.equal(selectClientProfile(ipadCriosEnv).useWorker, false)
 
-  // 3c. macOS Desktop Chrome with CDP touch emulation (MacIntel + maxTouchPoints>1 + Chrome/)
-  // stays macos desktop-webgpu-worker (useWorker: true) with mobile-safe useGpuHud: false & qualityCap: 1
-  const macTouchEmuEnv = detectClientEnvironment({
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36',
-    platform: 'MacIntel',
-    maxTouchPoints: 5,
-    coarseMobile: true,
-    hasWebGPU: true,
-    hasOffscreenCanvas: true
-  })
-  assert.equal(macTouchEmuEnv.os, 'macos')
-  assert.equal(macTouchEmuEnv.browser, 'chrome')
-  const macTouchEmuProf = selectClientProfile(macTouchEmuEnv)
-  assert.equal(macTouchEmuProf.profile, 'desktop-webgpu-worker')
-  assert.equal(macTouchEmuProf.useWorker, true)
-  assert.equal(macTouchEmuProf.useGpuHud, false)
-  assert.equal(macTouchEmuProf.qualityCap, 1)
+  // 3c. macOS Desktop Chrome & HeadlessChrome with CDP touch emulation (MacIntel + maxTouchPoints>1)
+  // stay macos desktop-webgpu-worker (useWorker: true) with mobile-safe useGpuHud: false & qualityCap: 1
+  for (const ua of [
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 HeadlessChrome/135.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chromium/135.0.0.0 Safari/537.36',
+  ]) {
+    const macTouchEmuEnv = detectClientEnvironment({
+      userAgent: ua,
+      platform: 'MacIntel',
+      maxTouchPoints: 5,
+      coarseMobile: true,
+      hasWebGPU: true,
+      hasOffscreenCanvas: true
+    })
+    assert.equal(macTouchEmuEnv.os, 'macos', `expected macos for ${ua}`)
+    assert.equal(macTouchEmuEnv.browser, 'chrome', `expected chrome for ${ua}`)
+    const macTouchEmuProf = selectClientProfile(macTouchEmuEnv)
+    assert.equal(macTouchEmuProf.profile, 'desktop-webgpu-worker')
+    assert.equal(macTouchEmuProf.useWorker, true)
+    assert.equal(macTouchEmuProf.useGpuHud, false)
+    assert.equal(macTouchEmuProf.qualityCap, 1)
+  }
 
   // 4. Android Flagship 120Hz Chrome -> android-webgpu-120
   const androidEnv = detectClientEnvironment({

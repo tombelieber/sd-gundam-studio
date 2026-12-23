@@ -752,6 +752,21 @@ const menu=hangar(opts,paths,{
 },analytics)
 const {ui}=menu
 
+// Unlock AudioContext on first Hangar interaction (including programmatic #rules/#type2 click)
+// so AudioContext + reverb convolver synthesis never stalls #drill combat entry.
+let hangarAudioUnlocked=false
+function unlockHangarAudio(){
+  if(hangarAudioUnlocked||!game)return
+  hangarAudioUnlocked=true
+  document.removeEventListener('pointerdown',unlockHangarAudio,true)
+  document.removeEventListener('click',unlockHangarAudio,true)
+  document.removeEventListener('keydown',unlockHangarAudio,true)
+  sound.unlock()
+}
+document.addEventListener('pointerdown',unlockHangarAudio,{capture:true,passive:true})
+document.addEventListener('click',unlockHangarAudio,{capture:true,passive:true})
+document.addEventListener('keydown',unlockHangarAudio,{capture:true,passive:true})
+
 const fpsCapHz=()=>opts.fpsCap==='60'?60:opts.fpsCap==='120'?120:(autoFitProfile?.targetHz||240)
 const fpsMinFrameMs=()=>{
   const cap=fpsCapHz()
@@ -2400,6 +2415,9 @@ async function init(){
         activeGpuHud.setActive(false)
         instruments=hud(hudCanvas,mapZoom,{gpuHud:activeGpuHud,dpr})
         game.optics.setHudOverlay(activeGpuHud)
+        if(activeGpuHud.surfaceTexture){
+          try{game.renderer?.initTexture?.(activeGpuHud.surfaceTexture)}catch{}
+        }
         gpuHudActive=true
         setHudCanvasHidden(true)
       }catch(hudErr){
@@ -2467,12 +2485,30 @@ async function init(){
     const prewarm=()=>{
       if(contextLost||session)return
       game?.prepareFlightAsync?.()
+      const warmMainHud=()=>{
+        if(contextLost||session||gpuHudActive||!game||!instruments)return
+        try{
+          const warmMe=preview.players[0]
+          const warmState={...preview,flight:false,clash:true,pvp:false,airspace:null}
+          instruments.draw(warmState,warmMe,game.camera,[],1/60,0,lang(),lastMainWeather||{night:0,cloud:0,rain:0,lightning:0},game.track||{active:false,index:0,finish:false},{lang:lang(),fps:60,p95:16,clean:false,safe:0,safeInsets:{top:0,right:0,bottom:0,left:0},bank:0,weapon:2,reduced:Boolean(opts.reduced),online:false})
+          instruments.clear()
+          const ctx2d=hudCanvas?.getContext?.('2d')
+          if(ctx2d&&hudCanvas){
+            ctx2d.save()
+            ctx2d.setTransform(1,0,0,1,0,0)
+            ctx2d.clearRect(0,0,hudCanvas.width||1,hudCanvas.height||1)
+            ctx2d.restore()
+          }
+          el('hud').hidden=true
+        }catch{}
+      }
       const tasks=[
         prewarmShoreStems,
         prewarmRoadCraters,
         prewarmStaticProps,
         prewarmDynamicDestructibles,
-        ...(!coarseMobile?[prewarmCombatAudioPatches]:[])
+        ...(!coarseMobile?[prewarmCombatAudioPatches]:[]),
+        warmMainHud
       ]
       const runNext=(idx)=>{
         if(contextLost||session)return

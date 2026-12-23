@@ -12,7 +12,7 @@ const IPAD_RE = /\biPad\b/i
 const ANDROID_RE = /Android/i
 const EDGE_RE = /\b(?:Edg|EdgA|EdgiOS)\//i
 const FIREFOX_RE = /\b(?:Firefox|FxiOS)\//i
-const CHROME_RE = /\b(?:Chrome|CriOS|Chromium)\//i
+const CHROME_RE = /\b(?:HeadlessChrome|Chrome|CriOS|Chromium)\//i
 const SAFARI_RE = /Safari\//i
 const NON_SAFARI_IOS_RE = /\b(?:CriOS|EdgiOS|FxiOS|OPiOS)\b/i
 
@@ -104,7 +104,7 @@ export function detectClientEnvironment({
   }
 
   let os = 'unknown'
-  if (IPAD_RE.test(ua) || (plat === 'MacIntel' && mtp > 1 && !/\bChrome\//.test(ua))) os = 'ipados'
+  if (IPAD_RE.test(ua) || (plat === 'MacIntel' && mtp > 1 && !/\b(?:Chrome|HeadlessChrome|Chromium)\//.test(ua))) os = 'ipados'
   else if (IOS_PHONE_RE.test(ua)) os = 'ios'
   else if (ANDROID_RE.test(ua)) os = 'android'
   else if (/Macintosh|Mac OS X/i.test(ua) || /^Mac/i.test(plat)) os = 'macos'
