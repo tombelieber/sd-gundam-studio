@@ -375,7 +375,7 @@ for (const quality of [1, 2]) {
       await tick()
     }
     for (let i = 0; i < quality; i++) await frame(Math.PI)
-    const initial = [15, 1].slice(0, quality)
+    const initial = [15]
     assert.deepEqual(loads, initial)
     for (let i = 1; i <= 120; i++) await frame(Math.PI + i * Math.PI / 60)
     assert.deepEqual(evictions, [])
@@ -498,4 +498,101 @@ test('Desktop WebGPU requests zero-mip detail atlases (4096 at q=2, 2048 at q<=1
   const q2Detail = calls.find(c => c.tier === 'detail' && c.id === 1)
   assert.deepEqual(q2Detail?.opts, { maxResolution: 4096, noMipmaps: true })
   assert.equal(group.inspect().districts.find(d => d.id === 1)?.detailResolution, 4096)
+})
+
+test('Clash caps detailBudget to 1 (evicting excess resident details) while Free Flight keeps detailBudget=2', async t => {
+  const scene = new Scene()
+  const group = surveyDistricts(
+    scene,
+    assets(2, 16),
+    null,
+    null,
+    async (_url, _id, tier, _signal, opts) => {
+      const res = tier === 'detail' ? (opts?.maxResolution ?? 2048) : 512
+      const map = new Texture({ width: res, height: res })
+      return { geometry: new BufferGeometry(), map, scale: 1, min: [0, 0, 0], resolution: res }
+    },
+    null,
+    { coarseMobile: true, isWebGPU: true }
+  )
+  t.after(() => group.dispose())
+  group.setQuality(1)
+  await group.ready
+
+  // Free Flight (!state.clash): both Central (2) and Sheung Wan UBS (16) stay resident (detailBudget=2)
+  for (let i = 0; i < 4; i++) { group.update(i, 0.05, { position: new Vector3(-200, 12, 100) }, {}); await tick() }
+  for (let i = 4; i < 8; i++) { group.update(i, 0.05, { position: new Vector3(-318, 12, 55) }, {}); await tick() }
+  assert.equal(group.inspect().detailBudget, 2)
+  assert.equal(group.inspect().activeDetailIds.length, 2)
+
+  // Entering Clash (state.clash=true): caps detailBudget=1 and immediately evicts farther detail district
+  group.update(9, 0.05, { position: new Vector3(-318, 12, 55) }, {}, { clash: true })
+  await tick()
+  const st = group.inspect()
+  assert.equal(st.inClash, true)
+  assert.equal(st.detailBudget, 1)
+  assert.deepEqual(st.activeDetailIds, [16], 'closest detail (District 16) stays while excess District 2 is evicted')
+})
+
+test('WebGPU surveyDistricts clones one prototype material/depth material and awaits precompileMesh before revealing detail', async t => {
+  const WebGPU = await import('three/webgpu')
+  const TSL = await import('three/tsl')
+  const { createBreachField } = await import('./breach-field.mjs')
+  const prevRt = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { WebGPU, TSL }
+  const scene = new WebGPU.Scene()
+  const bf = createBreachField(scene)
+  let releaseCompile
+  const precompiled = []
+  const group = surveyDistricts(
+    scene,
+    assets(1, 2),
+    null,
+    null,
+    async (_url, _id, tier) => {
+      const res = tier === 'detail' ? 4096 : 512
+      const map = new Texture({ width: res, height: res })
+      return { geometry: new BufferGeometry(), map, scale: 1, min: [0, 0, 0], resolution: res }
+    },
+    null,
+    {
+      coarseMobile: false,
+      isWebGPU: true,
+      precompileMesh: async (mesh) => {
+        precompiled.push({ name: mesh.name, visibleDuringCompile: mesh.visible })
+        await new Promise(resolve => { releaseCompile = resolve })
+      }
+    }
+  )
+  t.after(() => {
+    group.dispose()
+    bf.dispose()
+    globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRt
+  })
+  await group.ready
+
+  const b1 = scene.getObjectByName('District 1 · base')
+  const b2 = scene.getObjectByName('District 2 · base')
+  assert.ok(b1 && b2)
+  assert.equal(b1.material.colorNode, b2.material.colorNode, 'WebGPU districts must share prototype colorNode (zero NodeBuilder stall)')
+  assert.equal(b1.material.emissiveNode, b2.material.emissiveNode)
+  assert.equal(b1.material.customProgramCacheKey(), b2.material.customProgramCacheKey())
+  assert.notEqual(b1.material.map, b2.material.map, 'each district clone binds its own atlas map')
+  assert.ok(b1.customDepthMaterial && b2.customDepthMaterial)
+  assert.equal(b1.customDepthMaterial.opacityNode, b2.customDepthMaterial.opacityNode)
+
+  // Detail install awaits precompileMesh while hidden, then reveals cleanly
+  group.setQuality(2)
+  group.update(1, 0.05, { position: new Vector3(10, 12, 10) }, {})
+  await tick()
+  const d1 = scene.getObjectByName('District 1 · detail')
+  assert.ok(d1, 'District 1 detail mesh created')
+  assert.equal(precompiled.length, 1)
+  assert.equal(precompiled[0].visibleDuringCompile, false, 'detail mesh stays hidden during precompileMesh')
+  assert.equal(d1.visible, false, 'detail mesh remains hidden until precompileMesh resolves')
+  assert.equal(b1.visible, true, 'base stays visible until detail reveal')
+  releaseCompile()
+  await tick()
+  assert.equal(d1.visible, true, 'detail reveals once precompileMesh finishes')
+  assert.equal(b1.visible, false, 'base hides once detail reveals')
 })

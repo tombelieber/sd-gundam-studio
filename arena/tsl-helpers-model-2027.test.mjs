@@ -6,7 +6,7 @@ import * as TSL from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { setTslRuntime } from './renderer-backend.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
-import { suit } from './model.mjs'
+import { suit, upgradeRigAssetForWebGPU } from './model.mjs'
 import { districtWeather } from './survey-light.mjs'
 
 const REAL_RUNTIME = { WebGPU, TSL, bloom }
@@ -110,6 +110,39 @@ test('Item 4: upgradeGeometryForWebGPU packs normalized Int8/Uint8/Int16/Uint16 
     assert.equal(asset.lod[1].attributes.color, asset.lod[0].attributes.color, 'LODs share one upgraded compact color buffer')
     assert.equal(asset.lod[2].attributes.normal, asset.lod[0].attributes.normal, 'LODs share one upgraded compact normal buffer')
     rig.dispose()
+
+    // Regression (#42): Adding panelPosition (pushing bufCount 5->6) must NOT re-pack
+    // an already-interleaved 5-attribute Uint8 InterleavedBuffer (uniqueGroupBufs === 1)
+    const packedInterBefore = g.attributes.color.data
+    g.setAttribute('panelPosition', new T.BufferAttribute(new Float32Array(vCount * 4), 4))
+    upgradeGeometryForWebGPU(g)
+    assert.equal(g.attributes.color.data, packedInterBefore, 'already-interleaved Uint8 buffer must NOT be re-allocated when panelPosition is added')
+    assert.equal(g.attributes.finish.data, packedInterBefore)
+    assert.equal(g.attributes.skinWeight.data, packedInterBefore)
+
+    // Verify exported upgradeRigAssetForWebGPU(asset) upgrades lod[0] once and shares buffers + _wgUpgradedSig across lod[1..3]
+    const asset2 = makeMinimalSuitAsset()
+    const baseAttrs2 = {
+      position: new T.BufferAttribute(new Float32Array(9), 3),
+      normal: new T.BufferAttribute(new Int8Array(9).fill(127), 3, true),
+      color: new T.BufferAttribute(new Uint8Array(9).fill(200), 3, true),
+      finish: new T.BufferAttribute(new Uint8Array(9).fill(100), 3, true),
+      cavity: new T.BufferAttribute(new Uint8Array(3).fill(255), 1, true),
+      skinIndex: new T.BufferAttribute(new Uint8Array(12), 4, false),
+      skinWeight: new T.BufferAttribute(new Uint8Array(12).fill(255), 4, true)
+    }
+    asset2.lod = [0, 1, 2, 3].map(() => {
+      const lg = new T.BufferGeometry()
+      for (const [k, a] of Object.entries(baseAttrs2)) lg.setAttribute(k, a)
+      lg.setIndex(new T.BufferAttribute(new Uint16Array([0, 1, 2]), 1))
+      return lg
+    })
+    upgradeRigAssetForWebGPU(asset2)
+    for (let i = 1; i < 4; i++) {
+      assert.equal(asset2.lod[i].attributes.color, asset2.lod[0].attributes.color)
+      assert.equal(asset2.lod[i].userData._wgUpgraded, true)
+      assert.equal(asset2.lod[i].userData._wgUpgradedSig, asset2.lod[0].userData._wgUpgradedSig)
+    }
   } finally {
     restore()
   }

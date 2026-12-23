@@ -70,14 +70,61 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   const lifecycle = new AbortController()
   const view = new Frustum(), matrix = new Matrix4()
   const baseLoadOpts = webgpuMobile ? { noMipmaps: true } : null
-  let quality = 0, pending = null
+  let quality = 0, pending = null, inClash = false
+  let protoMat = null, protoDepthMat = null, protoDummyMap = null
   for (const region of surveyRegistry) {
     const entry = paths?.survey?.find(asset => asset.id === region.id)
     if (entry?.base) districts.push(regionState(region,entry))
   }
 
+  function cloneSurveyMat(proto) {
+    // Strip live Three.js refs from userData during clone() so Material/NodeMaterial.copy()
+    // never runs JSON.stringify() over Textures/UniformNodes/DataTextures.
+    const saved = proto.userData
+    proto.userData = {}
+    try {
+      const mat = proto.clone()
+      mat.customProgramCacheKey = proto.customProgramCacheKey
+      mat.userData = { ...saved }
+      return mat
+    } finally {
+      proto.userData = saved
+    }
+  }
+
+  function ensureWebGpuProtos() {
+    if (protoMat) return
+    protoDummyMap = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+    protoDummyMap.needsUpdate = true
+    const rawMat = light.material(protoDummyMap)
+    const protoMesh = new Mesh(new BufferGeometry(), rawMat)
+    scene.userData.breachField?.mesh(protoMesh, 'vPoint', true, 'survey')
+    protoMat = protoMesh.material
+    protoDepthMat = protoMesh.customDepthMaterial || null
+    protoMesh.geometry.dispose()
+  }
+
+  function currentDetailBudget(clash = inClash) {
+    const baseBudget = webgpuMobile ? (quality >= 1 ? 2 : 0) : (coarseMobile && quality <= 1 ? 0 : quality)
+    return clash ? Math.min(baseBudget, 1) : baseBudget
+  }
+
   function shell(geometry, map) {
     upgradeGeometryForWebGPU(geometry)
+    if (isWebGPU) {
+      ensureWebGpuProtos()
+      const mat = cloneSurveyMat(protoMat)
+      mat.map = map
+      const mesh = new Mesh(geometry, mat)
+      if (protoDepthMat) {
+        const depthMat = cloneSurveyMat(protoDepthMat)
+        depthMat.map = map
+        depthMat.side = mat.side
+        depthMat.alphaTest = mat.alphaTest
+        mesh.customDepthMaterial = depthMat
+      }
+      return mesh
+    }
     const mesh = new Mesh(geometry, light.material(map))
     scene.userData.breachField?.mesh(mesh, 'vPoint', true,'survey')
     return mesh
@@ -206,18 +253,34 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
           const detailIdx = mesh.geometry.index?.count ?? 0
           if (baseIdx < detailIdx) mesh.userData.reflectionGeometry = item.base.geometry
         }
+        const precompile = isWebGPU && typeof options?.precompileMesh === 'function' ? options.precompileMesh : null
+        const revealDetail = (notifyReady) => {
+          if (signal.aborted || item.detail !== mesh) return
+          item.detailReady = true
+          if (!item.region.flightOnly || item.owner) {
+            mesh.visible = true
+            if (item.base) item.base.visible = false
+            if (notifyReady && !item.region.flightOnly) onReady?.(region.id)
+          }
+        }
+        const precompileAndReveal = async (notifyReady) => {
+          if (precompile) {
+            try { await precompile(mesh, signal) } catch {}
+          }
+          revealDetail(notifyReady)
+        }
         if (pacer) {
           mesh.visible = false
           item.detailReady = false
           pacer.enqueueTexture(map, 3, region.id, () => {
             if (signal.aborted || item.detail !== mesh) return
-            item.detailReady = true
-            if (!item.region.flightOnly || item.owner) {
-              mesh.visible = true
-              if (item.base) item.base.visible = false
-              if (!item.region.flightOnly) onReady?.(region.id)
-            }
+            if (precompile) void precompileAndReveal(true)
+            else revealDetail(true)
           })
+        } else if (precompile) {
+          mesh.visible = false
+          item.detailReady = false
+          await precompileAndReveal(false)
         } else {
           item.detailReady = true
           item.base.visible = false
@@ -308,7 +371,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     q = Number.isFinite(q) ? Math.min(2,Math.max(0,Math.floor(q))) : 0
     quality = q
     light.setQuality?.(q)
-    const maxResident = webgpuMobile ? (q >= 1 ? 2 : 0) : (coarseMobile && q <= 1 ? 0 : q)
+    const maxResident = currentDetailBudget(inClash)
     const resident = districts.filter(item => item.detail).sort(byDistance)
     if (maxResident <= resident.length) pending?.abort()
     for (let i=maxResident; i<resident.length; ++i) evict(resident[i])
@@ -322,13 +385,15 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (!districts.length || lifecycle.signal.aborted) return
     // The mast and museum use the shared match clock, including late joins.
     light.update(scene, weather, state?.time ?? t)
+    inClash = Boolean(state?.clash)
     // Skip mid-flight 4K detail atlas uploads on legacy WebGL2 coarse/mobile q<=1 to prevent >120ms mipmap stalls.
     // On 2027 WebGPU mobile (compact off-thread slab + <=2048 zero-mip atlases = 16MB each), allow 2 resident
-    // detail districts so adjacent Central (District 2) & Sheung Wan UBS (District 16) both stay razor-sharp.
+    // detail districts in Free Flight so adjacent Central (District 2) & Sheung Wan UBS (District 16) stay crisp,
+    // and cap to 1 during active Clash to keep 5v5 mobile tris <= 490k and 1440p VRAM tight.
     const reach = webgpuMobile
       ? (quality >= 2 ? REACH[2] : quality >= 1 ? WEBGPU_MOBILE_DETAIL_REACH : 0)
       : (coarseMobile && quality <= 1) ? 0 : REACH[quality]
-    const detailBudget = webgpuMobile ? (quality >= 1 ? 2 : 0) : (coarseMobile && quality <= 1 ? 0 : quality)
+    const detailBudget = currentDetailBudget(inClash)
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix, camera.coordinateSystem)
@@ -381,6 +446,19 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       } else if (!item.degraded && item.entry.detail && detailBudget > 0 && item.score < reach &&
           (!next || item.score < next.score)) next = item
     }
+    if (count > detailBudget) {
+      const resident = districts.filter(item => item.detail).sort(byDistance)
+      if (resident.length >= detailBudget) pending?.abort()
+      for (let i = detailBudget; i < resident.length; ++i) {
+        evict(resident[i])
+        count--
+      }
+      worst = null
+      for (let i = 0; i < Math.min(detailBudget, resident.length); ++i) {
+        const item = resident[i]
+        if (!worst || item.distance > worst.distance || (item.distance === worst.distance && item.score > worst.score)) worst = item
+      }
+    }
     if (nextBase && !nextBase.fetching) {
       const controller = new AbortController()
       nextBase.fetching = controller
@@ -405,7 +483,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     })
   }
   function inspect() {
-    const detailBudget = webgpuMobile ? (quality >= 1 ? 2 : 0) : (coarseMobile && quality <= 1 ? 0 : quality)
+    const detailBudget = currentDetailBudget(inClash)
     const items = districts.map(item => {
       const detailActive = Boolean(item.detail && item.detailReady && item.detail.visible)
       const baseActive = Boolean(item.base && item.baseReady && item.base.visible)
@@ -429,6 +507,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       quality,
       coarseMobile,
       webgpuMobile,
+      inClash,
       detailBudget,
       pending: Boolean(pending),
       activeDetailIds: items.filter(d => d.tier === 'detail').map(d => d.id),
@@ -441,6 +520,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     released.dispose()
     lifecycle.abort()
     pending?.abort()
+    if (protoMat) { protoMat.dispose(); protoMat = null }
+    if (protoDepthMat) { protoDepthMat.dispose(); protoDepthMat = null }
+    if (protoDummyMap) { protoDummyMap.dispose(); protoDummyMap = null }
     for (const item of districts) {
       item.fetching?.abort()
       item.fetching = null

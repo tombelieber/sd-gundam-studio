@@ -72,15 +72,7 @@ export async function readRig(url, signal) {
     g.setIndex(new T.BufferAttribute(arr,1))
     return g
   })
-  if(isActiveWebGPU()&&lod[0]){
-    // Upgrade lod[0] ONCE into compact 4-byte hardware buffers (snorm8x4/unorm8x4/float16x4)
-    // and share the exact same GPU vertex buffers across all 4 LODs (0 duplicate VRAM).
-    upgradeGeometryForWebGPU(lod[0])
-    for(let i=1;i<lod.length;i++){
-      for(const [key,attr] of Object.entries(lod[0].attributes))lod[i].setAttribute(key,attr)
-      lod[i].userData={...lod[i].userData,_wgUpgraded:true,_wgUpgradedSig:lod[0].userData._wgUpgradedSig}
-    }
-  }
+  upgradeRigAssetForWebGPU({lod})
   const poses={}
   for(const [name,pose] of Object.entries(head.poses)){
     poses[name]=pose.map(v=>({
@@ -436,22 +428,29 @@ export function enamel(enemy,coated=false) {
   return mat
 }
 
-export function suit(asset,enemy=false,options=null){
-  const mat=enamel(enemy,!enemy&&asset.hasFinish)
-  if(isActiveWebGPU()&&Array.isArray(asset.lod)){
-    const basePos=asset.lod[0]?.attributes?.position
-    if(asset.lod[0])upgradeGeometryForWebGPU(asset.lod[0])
-    for(let i=1;i<asset.lod.length;i++){
-      const g=asset.lod[i]
-      if(!g)continue
-      if(basePos&&g.attributes?.position===basePos&&asset.lod[0]?.userData?._wgUpgraded){
-        for(const [key,attr] of Object.entries(asset.lod[0].attributes))g.setAttribute(key,attr)
-        g.userData={...g.userData,_wgUpgraded:true,_wgUpgradedSig:asset.lod[0].userData._wgUpgradedSig}
-      }else{
-        upgradeGeometryForWebGPU(g)
-      }
+// Upgrade lod[0] ONCE into compact 4-byte hardware buffers (snorm8x4/unorm8x4/float16x4)
+// and share the exact same GPU vertex buffers + upgrade signature across lod[1..3].
+export function upgradeRigAssetForWebGPU(asset){
+  if(!isActiveWebGPU()||!Array.isArray(asset?.lod)||!asset.lod[0])return asset
+  const base=asset.lod[0]
+  const basePos=base.attributes?.position
+  upgradeGeometryForWebGPU(base)
+  for(let i=1;i<asset.lod.length;i++){
+    const g=asset.lod[i]
+    if(!g)continue
+    if(basePos&&g.attributes?.position===basePos&&base.userData?._wgUpgraded){
+      for(const [key,attr] of Object.entries(base.attributes))g.setAttribute(key,attr)
+      g.userData={...g.userData,_wgUpgraded:true,_wgUpgradedSig:base.userData._wgUpgradedSig}
+    }else{
+      upgradeGeometryForWebGPU(g)
     }
   }
+  return asset
+}
+
+export function suit(asset,enemy=false,options=null){
+  const mat=enamel(enemy,!enemy&&asset.hasFinish)
+  upgradeRigAssetForWebGPU(asset)
   const initialLod=options?.coarseMobile&&asset.lod[1]?asset.lod[1]:asset.lod[0]
   const mesh=new T.SkinnedMesh(initialLod,mat)
   const root=new T.Group()

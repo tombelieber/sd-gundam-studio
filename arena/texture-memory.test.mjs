@@ -4,7 +4,7 @@ import {
   BoxGeometry, BufferAttribute, BufferGeometry, CompressedTexture, DataTexture,
   DepthFormat, DepthTexture, DynamicDrawUsage, Group, HalfFloatType, InterleavedBuffer,
   InterleavedBufferAttribute, LinearFilter, Mesh, MeshBasicMaterial, RGBAFormat,
-  RGBA_ASTC_4x4_Format, Scene, Texture, UnsignedByteType, WebGLRenderTarget
+  RGBA_ASTC_4x4_Format, Scene, SkinnedMesh, Texture, UnsignedByteType, WebGLRenderTarget
 } from 'three'
 import { createGpuPacer } from './gpu-pacer.mjs'
 import {
@@ -302,6 +302,75 @@ test('releaseStaticSceneCpuMemory is 100% WebGPU-safe: releases already-uploaded
   // Storage & dynamic attributes remain 100% untouched
   assert.equal(storageAttr.array.length, 12)
   assert.equal(dynAttr.array.length, 12)
+})
+
+test('WebGPU releaseStaticSceneCpuMemory releases read-only SkinnedMesh attributes while preserving position, skinIndex, and index', async t => {
+  const prevRuntime = globalThis.__ARENA_WEBGPU_RUNTIME__
+  globalThis.__ARENA_WEBGPU_RUNTIME__ = { TSL: {}, WebGPU: {} }
+  t.after(() => {
+    globalThis.__ARENA_WEBGPU_RUNTIME__ = prevRuntime
+    clearTextureVramRegistry()
+  })
+
+  const scene = new Scene()
+  const gpuMap = new WeakMap()
+  const skinGeo = new BufferGeometry()
+  const posAttr = new BufferAttribute(new Float32Array(12), 3)
+  const skinIdxAttr = new BufferAttribute(new Uint8Array(16), 4)
+  const normalAttr = new BufferAttribute(new Int8Array(16).fill(127), 4, true)
+  const studioPtAttr = new BufferAttribute(new Uint16Array(16), 4)
+  const panelPosAttr = new BufferAttribute(new Float32Array(16), 4)
+  const packedU8 = new InterleavedBuffer(new Uint8Array(80), 20)
+  const idxAttr = new BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 3]), 1)
+
+  skinGeo.setAttribute('position', posAttr)
+  skinGeo.setAttribute('skinIndex', skinIdxAttr)
+  skinGeo.setAttribute('normal', normalAttr)
+  skinGeo.setAttribute('studioPoint', studioPtAttr)
+  skinGeo.setAttribute('panelPosition', panelPosAttr)
+  skinGeo.setAttribute('color', new InterleavedBufferAttribute(packedU8, 4, 0, true))
+  skinGeo.setAttribute('finish', new InterleavedBufferAttribute(packedU8, 4, 4, true))
+  skinGeo.setAttribute('cavity', new InterleavedBufferAttribute(packedU8, 4, 8, true))
+  skinGeo.setAttribute('studioFinish', new InterleavedBufferAttribute(packedU8, 4, 12, true))
+  skinGeo.setAttribute('skinWeight', new InterleavedBufferAttribute(packedU8, 4, 16, true))
+  skinGeo.setIndex(idxAttr)
+
+  gpuMap.set(normalAttr, { buffer: { label: 'gpu-nrm' } })
+  gpuMap.set(studioPtAttr, { buffer: { label: 'gpu-sp' } })
+  const skinMesh = new SkinnedMesh(skinGeo, new MeshBasicMaterial())
+  skinMesh.name = 'FreedomHero'
+  scene.add(skinMesh)
+
+  const fakeRenderer = {
+    isWebGPURenderer: true,
+    backend: {
+      isWebGPUBackend: true,
+      get: k => gpuMap.get(k),
+      attributeUtils: {
+        createAttribute(attr) {
+          const buf = attr.isInterleavedBufferAttribute ? attr.data : attr
+          gpuMap.set(buf, { buffer: { label: 'gpu-uploaded' } })
+        }
+      }
+    }
+  }
+
+  releaseStaticSceneCpuMemory(scene, { renderer: fakeRenderer })
+
+  // Already-uploaded read-only attributes release immediately
+  assert.equal(normalAttr.array.length, 0)
+  assert.equal(studioPtAttr.array.length, 0)
+  // Deferred read-only attributes release on microtask after createAttribute upload
+  fakeRenderer.backend.attributeUtils.createAttribute(panelPosAttr, 0)
+  fakeRenderer.backend.attributeUtils.createAttribute(skinGeo.attributes.color, 0)
+  await Promise.resolve()
+  assert.equal(panelPosAttr.array.length, 0)
+  assert.equal(packedU8.array.length, 0)
+
+  // position, skinIndex, and index MUST stay intact on CPU (for localPaint / silhouette)
+  assert.equal(posAttr.array.length, 12)
+  assert.equal(skinIdxAttr.array.length, 16)
+  assert.equal(idxAttr.array.length, 6)
 })
 
 test('complete VRAM accounting includes surveyBase, surveyDetail, RenderTargets (color+depth+MSAA), KTX2, DataTextures, and exact LinearFilter zero-mip bytes', t => {

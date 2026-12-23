@@ -526,7 +526,8 @@ export function upgradeGeometryForWebGPU(geometry) {
   // Pack each normalized 8-/16-bit typed-array family into compact 4-byte hardware buffers.
   for (const [Ctor, list] of normGroups) {
     const familyMeta = NORMALIZED_FAMILY_META.get(Ctor)
-    const anyNeeded = list.some(e => e.invalid || e.tainted) || (needsSlotConsolidation && list.length > 1)
+    const uniqueGroupBufs = new Set(list.map(e => e.isInterleaved ? e.attr.data : e.attr)).size
+    const anyNeeded = list.some(e => e.invalid || e.tainted) || (needsSlotConsolidation && uniqueGroupBufs > 1)
     if (!anyNeeded) continue
     const sameCount = vertexCount > 0 && list.every(e => e.attr.count === vertexCount)
     if (sameCount) {

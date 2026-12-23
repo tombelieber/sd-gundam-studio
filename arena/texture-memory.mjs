@@ -899,6 +899,8 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
   if (!scene?.traverse) return { buffersScheduled: 0, buffersReleased: 0, texturesScheduled: 0, hiddenReleased: 0 }
   vramContext.scene = scene
   if (renderer) vramContext.renderer = renderer
+  const activeRenderer = renderer || vramContext.renderer
+  const isWebGPU = Boolean(activeRenderer?.isWebGPURenderer || activeRenderer?.backend?.isWebGPUBackend || globalThis.__ARENA_WEBGPU_RUNTIME__)
   const dynamicBuffers = new Set()
   const skippedBuffers = new Set()
   const candidateBuffers = new Set()
@@ -910,12 +912,20 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
     const geo = obj.geometry
     if (!geo) return
     const isHiddenMobile = releaseHiddenStatic && !!obj.userData?.mobileOrigVis && !obj.visible
+    // On WebGPU, SkinnedMesh GPU-only static attributes (normal, studioPoint, panelPosition,
+    // packed u8 color/finish/cavity/studioFinish/skinWeight) can release CPU RAM after upload
+    // while keeping position, skinIndex, and index intact for localPaint / silhouette baking.
+    const isWebGpuSkinned = isWebGPU && !!obj.isSkinnedMesh &&
+      !obj.isInstancedMesh &&
+      !shouldSkipStaticCpuRelease(obj.name) &&
+      !shouldSkipStaticCpuRelease(obj.parent?.name) &&
+      !geo.userData?.keepCpuArray && !obj.userData?.keepCpuArray
     const skipMesh = obj.isInstancedMesh ||
-      obj.isSkinnedMesh ||
+      (obj.isSkinnedMesh && !isWebGpuSkinned) ||
       shouldSkipStaticCpuRelease(obj.name) ||
       shouldSkipStaticCpuRelease(obj.parent?.name) ||
       !!geo.userData?.keepCpuArray || !!obj.userData?.keepCpuArray
-    const keepIndex = obj.name === 'Harbour landmarks'
+    const keepIndex = obj.name === 'Harbour landmarks' || isWebGpuSkinned
     const attrs = geo.attributes
     if (attrs) {
       for (const key in attrs) {
@@ -926,7 +936,7 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
             target.isStorageBufferAttribute || target.isStorageInstancedBufferAttribute) {
           dynamicBuffers.add(target)
         } else if (isHiddenMobile) hiddenBuffers.add(target)
-        else if (skipMesh) skippedBuffers.add(target)
+        else if (skipMesh || (isWebGpuSkinned && (key === 'position' || key === 'skinIndex'))) skippedBuffers.add(target)
         else candidateBuffers.add(target)
       }
     }
@@ -985,7 +995,7 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
   for (const target of candidateBuffers) {
     if (dynamicBuffers.has(target) || skippedBuffers.has(target)) continue
     const hadLen = target.array?.length || 0
-    if (releaseBufferCpuOnUpload(target, renderer)) {
+    if (releaseBufferCpuOnUpload(target, activeRenderer)) {
       buffersScheduled++
       if (hadLen > 0 && target.array?.length === 0) buffersReleased++
     }
