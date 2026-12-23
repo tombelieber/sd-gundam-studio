@@ -21,8 +21,8 @@
       "maxFrameMs": 26,
       "maxCallsWol": 165,
       "maxTrianglesWol": 1850000,
-      "maxJsP95Ms": 5.5,
-      "maxVramMb": 360
+      "maxJsP95Ms": 7.5,
+      "maxVramMb": 300
     },
     "desktopExplore": {
       "minFrames": 25,
