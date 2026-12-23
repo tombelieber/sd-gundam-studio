@@ -762,6 +762,9 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
   assert.match(airSrc, /restoreWarmVfx\.restoreVisibility\(\)/)
   assert.match(airSrc, /await macroYield\(\)/)
   assert.match(airSrc, /pacer\.markShadowUpdate\?\.\(\)/)
+  assert.match(airSrc, /if\(isWebGPU\)renderer\.shadowMap\.needsUpdate=false/)
+  assert.match(airSrc, /districtsWarmed&&webgpuMirrorWarmed/)
+  assert.match(airSrc, /if\(!inMenu\|\|inActiveClash\)return/)
 
   // Verify renderer-backend overlaps ensureTslRuntime() with probeWebGPUAdapter()
   const backendSrc = fs.readFileSync(new URL('./renderer-backend.mjs', import.meta.url), 'utf8')

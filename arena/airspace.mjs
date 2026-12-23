@@ -398,7 +398,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const flight=chase(camera),pod=cockpit(scene)
   let cockpitConsole=false
   const qualityTargets=[...all,skybox,hull,ocean,spray,fleet,pod,demolition]
-  let q=2,mode='auto',clock=0,inMenu=false
+  let q=2,mode='auto',clock=0,inMenu=true
   const budgetState={mode,q,slow:0}
   let width=0,height=0,pixel=0,basePixel=0,cachedW=initialWidth,cachedH=initialHeight,cachedDpr=devicePixelRatio||1,staticBuffersReleased=false
   function applyBufferSize(forceOptics=false){
@@ -514,7 +514,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       budget(dt,sampleMs)
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
-    if(renderer.shadowMap?.needsUpdate)pacer.markShadowUpdate?.()
+    if(renderer.shadowMap?.needsUpdate){
+      pacer.markShadowUpdate?.()
+      if(isWebGPU)renderer.shadowMap.needsUpdate=false
+    }
     wings?.update(camera.position.x,dt,!menu&&state.flight&&q>0)
     breaches.update(state,events)
     for(let i=0;i<all.length;++i)all[i].update?.(clock,dt,camera,weather,state,me)
@@ -526,7 +529,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     hands.update(inside,actor,cues,dt,clock,camera,weather,settings.reduced,contacts,passiveMask,state)
     fx.update(pose,view?.fx??events,actor,dt,clock,camera,inside||scopedView,weather,settings.reduced)
     if(menu){
-      if(!inMenu){demolition.clear();flight.resetCollapse();inMenu=true}
+      if(!inMenu){
+        demolition.clear();flight.resetCollapse();inMenu=true
+        if(!linked&&!linking&&isWebGPU)prepareFlightAsync().catch(()=>{})
+      }
     }else{
       if(inMenu){demolition.clear();flight.resetCollapse();inMenu=false}
       demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
@@ -775,7 +781,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const savedCull=[]
     const savedNoRefl=[]
     const pausedShadows=[]
-    const restoreWarmVfx=pushWarmVfx()
     try{
       scene.traverse(obj=>{
         if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
@@ -808,7 +813,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         savedNoRefl.length=0
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
         savedCull.length=0
-        restoreWarmVfx.restoreVisibility()
         renderer.setRenderTarget?.(prevTarget)
         await p
       }else{
@@ -836,7 +840,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       }
       for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
       for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
-      restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
     }
   }
@@ -970,7 +973,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(isLost()||linked)return
           }
         }
-        if(inActiveClash)return
+        if(!inMenu||inActiveClash)return
         if(!cockpitWarmed){
           const fb=optics.frameBuffer??null
           ensureTargetGpu(fb)
@@ -978,12 +981,12 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           await hands.prepare(renderer,camera,seated)
           renderer.setRenderTarget(target)
           await stepYield()
-          if(isLost()||linked||inActiveClash)return
+          if(isLost()||linked||!inMenu||inActiveClash)return
           await pod.prepare(renderer)
           upgradeSceneGeometries()
           cockpitWarmed=true
           await stepYield()
-          if(isLost()||linked||inActiveClash)return
+          if(isLost()||linked||!inMenu||inActiveClash)return
         }
         if(!trafficWarmed){
           const fb=optics.frameBuffer??null
@@ -993,7 +996,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           trafficWarmed=true
           renderer.setRenderTarget(target)
           await stepYield()
-          if(isLost()||linked||inActiveClash)return
+          if(isLost()||linked||!inMenu||inActiveClash)return
         }
         if(!streetsWarmed){
           const fb=optics.frameBuffer??null
@@ -1003,7 +1006,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           streetsWarmed=true
           renderer.setRenderTarget(target)
           await stepYield()
-          if(isLost()||linked||inActiveClash)return
+          if(isLost()||linked||!inMenu||inActiveClash)return
         }
         if(!reliefWarmed){
           const fb=optics.frameBuffer??null
@@ -1012,7 +1015,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           await relief.prepareFlightAsync?.(renderer,camera)
           reliefWarmed=true
           await stepYield()
-          if(isLost()||linked||inActiveClash)return
+          if(isLost()||linked||!inMenu||inActiveClash)return
         }
         upgradeSceneGeometries()
         linked=true
@@ -1097,7 +1100,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get vram(){return vramBreakdown()},
     get computeActive(){return computeFx.active},
     get computeCapacity(){return computeFx.capacity},
-    get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||districtsWarmed))},
+    get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||(districtsWarmed&&webgpuMirrorWarmed)))},
     get ios120Active(){return false},
     get autoFit(){return autoFitMeta}
   }

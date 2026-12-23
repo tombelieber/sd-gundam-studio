@@ -354,3 +354,22 @@ test('gpu pacer starvation escape prevents District 16 deadlock at 44-50 FPS (20
   assert.equal(pacer.pumpUploads(false), true)
   assert.deepEqual(ctx.uploaded, ['d16-base', 'd16-detail'])
 })
+
+test('gpu pacer ignores sticky WebGPURenderer shadowMap.needsUpdate while still blocking explicit markShadowUpdate frames', () => {
+  const ctx = makeRenderer()
+  ctx.renderer.isWebGPURenderer = true
+  ctx.renderer.shadowMap.needsUpdate = true // Three.js WebGPURenderer never clears this flag
+  const pacer = createGpuPacer(ctx.renderer)
+  pacer.enqueueTexture({ id: 'wg-d16', image: {} }, 2, 16)
+
+  // On an actual shadow frame (marked via markShadowUpdate), upload is blocked
+  pacer.beginFrame(14.0)
+  pacer.markShadowUpdate()
+  assert.equal(pacer.pumpUploads(false), false)
+  assert.deepEqual(ctx.uploaded, [])
+
+  // Next non-shadow frame MUST upload even if shadowMap.needsUpdate stayed true on WebGPURenderer
+  pacer.beginFrame(14.0)
+  assert.equal(pacer.pumpUploads(false), true)
+  assert.deepEqual(ctx.uploaded, ['wg-d16'])
+})

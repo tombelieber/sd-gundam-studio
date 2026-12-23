@@ -379,7 +379,7 @@ export function createGpuPacer(renderer, profiler = null) {
     // bounded starvation escape (>=12 queued frames + >=12 frames since last upload
     // when prevFrameMs < 32ms) so steady 40-50 FPS mobile devices still stream districts
     // without ever piling uploads onto >=32ms hitch frames.
-    if (!isMenu && (shadowUpdatedFrame === frameIndex || renderer.shadowMap?.needsUpdate)) return false
+    if (!isMenu && (shadowUpdatedFrame === frameIndex || (!renderer.isWebGPURenderer && renderer.shadowMap?.needsUpdate))) return false
     const cooldown = isMenu ? 2 : 4
     if (frameIndex - lastUploadFrame < cooldown) return false
     if (!isMenu && prevFrameMs >= 20) {
