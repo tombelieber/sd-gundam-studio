@@ -758,6 +758,14 @@ async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {})
     } catch {}
     throw new Error(`Timed out waiting for /play Hangar boot (${playUrl})${diag}`)
   }
+  // Keep cold bootMs strictly measured at Hangar ready, then let fresh --user-data-dir
+  // Metal cache finish Hangar async WebGPU pipeline warmup before entering 5v5 Clash.
+  await waitForCondition(
+    page,
+    `Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady)`,
+    35000,
+    150,
+  )
   await sleep(mobile ? 1000 : 800)
   return { bootMs }
 }

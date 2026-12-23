@@ -342,6 +342,9 @@ async function measure5v5Run(url, profile, { label, chromeBin, allowSoftware = f
       throw new Error(`${label}: refusing software GPU "${renderer}"`)
     }
 
+    // Keep coldBootMs strictly measured at Hangar ready, then let fresh --user-data-dir
+    // Metal cache finish Hangar async WebGPU pipeline warmup before 5v5 Clash entry.
+    await waitCond(page, `Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady)`, 35000)
     await sleep(profile.mobile ? 1000 : 750)
 
     // Enter 5v5 Kowloon Clash (#rules -> #type2 -> #drill)

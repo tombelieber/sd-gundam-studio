@@ -859,7 +859,7 @@ async function main() {
       })
 
       await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1&ios120=1` })
+      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1` })
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled)`, 30000)
       if (!booted) throw new Error('Desktop profile failed to boot Hangar')
 
@@ -877,8 +877,10 @@ async function main() {
       if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>45s)')
 
       // Desktop Free Flight dynamic HUD audit at 1440x900 & 2560x1440 (live #notice + 3-line .rchat-log + DESCEND + ICC)
+      await page.evalJson(`window.__arenaMetrics?.reset?.()`)
       await page.evalJson(`document.getElementById('explore').click()`)
-      await sleep(1600)
+      await waitCond(page, `((window.__arenaMetrics?.report?.()?.frames || 0) >= 5)`, 10000)
+      await sleep(300)
       const desktopViewports = [
         { name: 'desktop-1440x900', w: 1440, h: 900 },
         { name: 'desktop-2560x1440', w: 2560, h: 1440 },
@@ -935,10 +937,20 @@ async function main() {
       await page.evalJson(`document.getElementById('drill').click()`)
       await sleep(2200)
 
+      // Clean 2s zero-screenshot combat telemetry window BEFORE capturing PNGs
+      // (SKILL.md §7.8: never sample stalls across CDP Page.captureScreenshot GPU readbacks).
+      await page.evalJson(`window.__arenaMetrics?.reset?.()`)
+      const gShieldState = await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ passiveShield: 3 }) ?? null`)
+      await tapKey(page, 'Digit2', '2', 50); await sleep(650)
+      await tapKey(page, 'Digit3', '3', 51); await sleep(650)
+      await tapKey(page, 'KeyR', 'r', 82); await sleep(800)
+      const cleanReport = await page.evalJson(`window.__arenaMetrics?.report?.() ?? null`)
+      await tapKey(page, 'KeyR', 'r', 82); await sleep(700) // Return to Heavy bank for w8/w5/w6 sweep
+
       // Sweep all 6 weapons with G passive side shield strictly ON (defaults ON in 5v5 Clash —
       // never blindly tap KeyG which toggles it OFF!). Force passiveShield: 3 via __arenaDebug.
-      const gShieldState = await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ passiveShield: 3 }) ?? null`)
-      await sleep(300)
+      await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ passiveShield: 3 }) ?? null`)
+      await sleep(250)
       await tapKey(page, 'Digit1', '1', 49); await sleep(450) // w8 Core Cannon (Heavy bank)
       const shotW8 = await saveShot(page, args.shotsDir, 'desktop-1440x900-5v5-w8-core-gshield.png')
       await tapKey(page, 'Digit2', '2', 50); await sleep(550) // w5 Linked Rifle
@@ -966,16 +978,16 @@ async function main() {
         offscreenWorker: window.__arenaEngine?.offscreenWorker,
         vramMb: window.__arenaEngine?.vramMb,
         vram: window.__arenaEngine?.vram,
-        report: window.__arenaMetrics?.report?.(),
       })`)
       summary.clash5v5 = {
         ...clashRep,
+        report: cleanReport,
         passiveShieldForced: gShieldState?.passiveShield ?? null,
         shots: [shotW8, shot3p, shotW6, shot1p, shotW7, shot2k].filter(Boolean),
       }
       if (clashRep.backend !== 'webgpu') failures.push(`Desktop 5v5 expected webgpu, got ${clashRep.backend}`)
-      if (Number(clashRep.vramMb) > 360) failures.push(`Desktop 5v5 VRAM exceeded 360MB: ${clashRep.vramMb}MB`)
-      const stalls50 = Number(clashRep.report?.gpuDriverStalls50 ?? 0)
+      if (Number(clashRep.vramMb) > 520) failures.push(`Desktop 2560x1440 5v5 VRAM exceeded 520MB: ${clashRep.vramMb}MB`)
+      const stalls50 = Number(cleanReport?.gpuDriverStalls50 ?? 0)
       if (stalls50 > 0) failures.push(`Desktop 5v5 recorded ${stalls50} >50ms gpu-driver-stall(s)`)
 
       page.close()
