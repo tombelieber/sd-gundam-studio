@@ -2438,7 +2438,8 @@ async function init(){
       }
       if(wf.menu||!(wf.intervalMs>0))return
       renderDrawSeq++
-      if(!active()||session.mode==='replay'||session.paused||document.hidden||session.entering)return
+      const replayPaused=session?.mode==='replay'&&Boolean(session?.replayPlayer?.paused)
+      if(!active()||session.paused||replayPaused||document.hidden||session.entering)return
       profiler.recordWorkerFrame({
         intervalMs:wf.intervalMs,
         renderMs:wf.renderMs,
@@ -2447,6 +2448,7 @@ async function init(){
         pilot:pilot(),
         pendingUploads:wf.pendingUploads
       })
+      if(session.mode==='replay')return
       controls.iosPromotion?.recordFrameInterval?.(wf.intervalMs)
       freezeWatchdog.recordFrame(wf.intervalMs,{
         hidden:Boolean(document.hidden),

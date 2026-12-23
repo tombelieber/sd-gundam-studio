@@ -1108,3 +1108,46 @@ test('WebGPU prewarmSceneMeshes & 4-suit formation pool prevent mid-flight Insta
     clearTslRuntime()
   }
 })
+
+test('ensureFastSchedulerYield installs frame-budgeted MessageChannel scheduler.yield for Safari/WebKit without clobbering native Chrome scheduler.yield', async () => {
+  const { ensureFastSchedulerYield } = await import('./renderer-backend.mjs')
+
+  // 1. Native scheduler.yield (Chromium) is left completely untouched
+  let nativeCalls = 0
+  const nativeFn = () => { nativeCalls++; return Promise.resolve('native') }
+  const chromeScope = { scheduler: { yield: nativeFn } }
+  assert.equal(ensureFastSchedulerYield(chromeScope), false)
+  assert.equal(chromeScope.scheduler.yield, nativeFn)
+  await chromeScope.scheduler.yield()
+  assert.equal(nativeCalls, 1)
+
+  // 2. Missing scheduler.yield (iOS/macOS Safari WebKit) gets fast MessageChannel + 4ms paint-slice yield
+  let fakeNow = 100
+  let timeoutYields = 0
+  const safariScope = {
+    document: {},
+    MessageChannel,
+    performance: { now: () => fakeNow },
+    setTimeout(fn) {
+      timeoutYields++
+      return setTimeout(fn, 0)
+    },
+  }
+  assert.equal(ensureFastSchedulerYield(safariScope, { sliceBudgetMs: 4.0 }), true)
+  assert.equal(typeof safariScope.scheduler?.yield, 'function')
+
+  // Sub-4ms shader stages resolve via ~0.03ms MessageChannel macrotasks (zero setTimeout / 16.7ms rAF sleeps)
+  const t0 = performance.now()
+  for (let i = 0; i < 40; i++) {
+    fakeNow += 0.05 // total 2.0ms < 4.0ms sliceBudgetMs
+    await safariScope.scheduler.yield()
+  }
+  const elapsedFastMs = performance.now() - t0
+  assert.equal(timeoutYields, 0, 'sub-4ms compile slice must use fast MessageChannel without timer clamp')
+  assert.ok(elapsedFastMs < 120, `40 fast yields took ${elapsedFastMs.toFixed(1)}ms (expected << 667ms rAF sleep)`)
+
+  // Once >= 4.0ms accumulates on browser UI thread, yields once via setTimeout(0) so Safari paints Hangar smoothly
+  fakeNow += 5.0
+  await safariScope.scheduler.yield()
+  assert.equal(timeoutYields, 1, 'accumulated >=4ms UI-thread work must yield to browser paint timer')
+})

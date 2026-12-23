@@ -140,7 +140,88 @@ function patchReferenceNodeTextureInit(WebGPU, TSL) {
   } catch {}
 }
 
+/**
+ * Safari / iOS WebKit / CriOS / Firefox lack `self.scheduler.yield()`.
+ * Three.js r185 `yieldToMain()` falls back to `requestAnimationFrame(resolve)` and calls
+ * it 10 times per renderObject (`NodeBuilder.buildAsync` 9 stage yields + `compileAsync` 1),
+ * turning a ~1.9s Hangar WebGPU shader warmup into a ~40.0s idle VSync sleep on Safari/iOS.
+ *
+ * Installs a zero-dependency frame-budgeted `MessageChannel` `scheduler.yield()` polyfill
+ * when missing: sub-4ms steps yield via `MessageChannel` (~0.03ms macrotask, unref-safe in Node),
+ * and once >= 4.0ms of work accumulates on a browser UI thread, yields once via `setTimeout(0)`
+ * so Hangar animations stay 60-120Hz smooth while compiling 20x faster.
+ */
+export function ensureFastSchedulerYield(scope = globalThis, { sliceBudgetMs = 4.0 } = {}) {
+  if (!scope || (typeof scope !== 'object' && typeof scope !== 'function')) return false
+  if (scope.scheduler && typeof scope.scheduler.yield === 'function') return false
+
+  const nowFn = typeof scope.performance?.now === 'function'
+    ? () => scope.performance.now()
+    : () => Date.now()
+  const isBrowserMainThread = typeof scope.document !== 'undefined' && typeof scope.setTimeout === 'function'
+  const budget = Number.isFinite(sliceBudgetMs) && sliceBudgetMs > 0 ? sliceBudgetMs : 4.0
+  let ch = null
+  const queue = []
+  let lastPaintYield = nowFn()
+
+  const postFastMacrotask = typeof scope.MessageChannel === 'function'
+    ? resolve => {
+        if (!ch) {
+          ch = new scope.MessageChannel()
+          ch.port2.unref?.()
+          ch.port1.onmessage = () => {
+            const fn = queue.shift()
+            if (!queue.length) ch.port1.unref?.()
+            if (fn) fn()
+          }
+        }
+        ch.port1.ref?.()
+        queue.push(resolve)
+        ch.port2.postMessage(0)
+      }
+    : resolve => {
+        if (typeof scope.setTimeout === 'function') {
+          const id = scope.setTimeout(resolve, 0)
+          id?.unref?.()
+        } else {
+          Promise.resolve().then(resolve)
+        }
+      }
+
+  const yieldFn = () => {
+    const t = nowFn()
+    if (isBrowserMainThread && t - lastPaintYield >= budget) {
+      return new Promise(resolve => {
+        const id = scope.setTimeout(() => {
+          lastPaintYield = nowFn()
+          resolve()
+        }, 0)
+        id?.unref?.()
+      })
+    }
+    return new Promise(postFastMacrotask)
+  }
+
+  const nextScheduler = scope.scheduler && typeof scope.scheduler === 'object'
+    ? Object.assign(scope.scheduler, { yield: yieldFn })
+    : { yield: yieldFn }
+  Object.defineProperty(nextScheduler, '__sdgFastYieldPolyfill', { value: true, configurable: true })
+  try {
+    Object.defineProperty(scope, 'scheduler', {
+      value: nextScheduler,
+      configurable: true,
+      writable: true,
+    })
+  } catch {
+    try { scope.scheduler = nextScheduler } catch { return false }
+  }
+  return Boolean(scope.scheduler?.yield === yieldFn)
+}
+
+ensureFastSchedulerYield(globalThis)
+
 export async function ensureTslRuntime() {
+  ensureFastSchedulerYield(globalThis)
   if (state.cachedRuntime) return state.cachedRuntime
   if (!state.pendingRuntime) {
     state.pendingRuntime = Promise.all([

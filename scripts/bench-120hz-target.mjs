@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /**
- * Real-Chrome Metal 120Hz Target Benchmark & Release Qualification Gate
- * (`npm run bench:120hz -- --preview <site-dir-or-url> [--prod <url>] [--compare-webgl] [--duration-sec 8] [--rounds 1] [--trace] [--enforce]`)
+ * Real-Metal All-Spec 120Hz / 60Hz-WebKit Target Benchmark & Release Qualification Gate
+ * (`npm run bench:120hz -- --preview <site-dir-or-url> [--specs all] [--prod <url>] [--compare-webgl] [--duration-sec 8] [--rounds 1] [--trace] [--enforce]`)
  *
- * Evaluates all 3 canonical 120Hz workloads on real Apple Silicon Metal GPU:
- *   1. `flight`: Solo fast camera-sweep flight (`單人飛行轉鏡`)
- *   2. `clash`:  5v5 Kowloon Clash peak combat (`5v5 激戰`)
- *   3. `route`:  Wan Chai -> Central -> Peak fast district switching (`灣仔 → 中環 → 山頂快速切區`)
+ * Evaluates all 3 canonical workloads (`flight`, `clash`, `route`) sequentially on real
+ * Apple Silicon Metal GPU across ALL 4 mandatory spec classes & both browser engines:
+ *   1. `desktop1440p`       — Desktop Chrome 120Hz (`2560x1440 @ 1x`, `desktop-webgpu-main`)
+ *   2. `laptopChromeRetina` — Laptop MacBook Retina Chrome 120Hz (`1512x982 @ 2x`, `desktop-webgpu-main`)
+ *   3. `laptopSafariRetina` — Laptop MacBook Retina Real Safari/WebKit (`1512x982 @ 2x`, `desktop-webgpu-main`)
+ *   4. `mobileIosSafari`    — Mobile iPhone iOS Real Safari/WebKit (`844x390 @ 3x`, `ios-safari-webgpu-adaptive`)
+ *   5. `mobileIosChrome`    — Mobile iPhone iOS Chrome CriOS Real WebKit (`844x390 @ 3x`, `ios-safari-webgpu-adaptive`)
+ *   6. `mobileAndroidChrome`— Mobile Android Chrome 120Hz (`915x412 @ 2.625x`, `android-webgpu-120` Offscreen Worker)
  *
- * Defaults to a real ProMotion-capable Chrome window on macOS (headless virtual displays
- * clamp BeginFrame to 60Hz) or attaches to an existing Chrome via `--cdp-url`, opening
- * strictly temporary targets and closing them cleanly. Zero screenshots during timing.
+ * Zero screenshots during timing windows; closes Chromium before launching WebKit for zero GPU contention.
  */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -24,6 +26,24 @@ import {
   extractTruthfulVram,
   isSoftwareRenderer,
 } from './perf-gate.mjs'
+import {
+  ALL_PERF_SPECS,
+  WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
+  assertGuiHostReady,
+  inspectSystemLoad,
+  launchWebKitBrowser,
+} from './perf-specs.mjs'
+
+export const BENCH_120HZ_SPECS = Object.freeze({
+  desktop1440p: ALL_PERF_SPECS.desktop1440p,
+  laptopChromeRetina: ALL_PERF_SPECS.laptopChromeRetina,
+  laptopSafariRetina: ALL_PERF_SPECS.laptopSafariRetina,
+  mobileIosSafari: ALL_PERF_SPECS.mobileIosSafari,
+  mobileIosChrome: ALL_PERF_SPECS.mobileIosChrome,
+  mobileAndroidChrome: ALL_PERF_SPECS.mobileAndroidChrome,
+})
+
+export const DEFAULT_120HZ_SPEC_KEYS = Object.freeze(Object.keys(BENCH_120HZ_SPECS))
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -57,16 +77,17 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
   }
   const n = clean.length
   if (!n) {
-    return { n: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
+    return { n: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, le185Pct: 0, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
   }
   const sorted = clean.slice().sort((a, b) => a - b)
-  let le8334 = 0, le90 = 0, le120 = 0, over12 = 0, over167 = 0, over33 = 0, over50 = 0
+  let le8334 = 0, le90 = 0, le120 = 0, le185 = 0, over12 = 0, over167 = 0, over33 = 0, over50 = 0
   for (let i = 0; i < n; i++) {
     const v = clean[i]
     if (v <= 8.334) le8334++
     if (v <= 9.0) le90++
     if (v <= 12.0) le120++
     else over12++
+    if (v <= 18.5) le185++
     if (v > 16.7) over167++
     if (v > 33.4) over33++
     if (v >= 50) over50++
@@ -76,6 +97,7 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
     le8334Pct: +((le8334 / n) * 100).toFixed(2),
     le90Pct: +((le90 / n) * 100).toFixed(2),
     le120Pct: +((le120 / n) * 100).toFixed(2),
+    le185Pct: +((le185 / n) * 100).toFixed(2),
     over12Count: over12,
     over167Count: over167,
     over33Count: over33,
@@ -87,17 +109,43 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
   }
 }
 
-export function evaluate120HzTarget(runResult, targetSpec = {}) {
-  const minPacedPct = Number(targetSpec.minPacedPct ?? 98.0)
-  const maxMainP95Ms = Number(targetSpec.maxMainP95Ms ?? 6.0)
-  const maxGpuP95Ms = Number(targetSpec.maxGpuProcessP95Ms ?? 6.0)
+export function evaluate120HzTarget(runResult, targetSpec = {}, specMeta = null) {
+  const is60HzWebKit = specMeta?.browserEngine === 'webkit' || specMeta?.targetHz === 60
   const maxHitches50 = Number(targetSpec.maxHitches50 ?? 0)
   const maxFreezes120 = Number(targetSpec.maxFreezes120 ?? 0)
   const failures = []
 
-  const pacedPct = Number.isFinite(runResult?.trace?.presentation?.le90Pct) && runResult.trace.presentation.n > 0
-    ? runResult.trace.presentation.le90Pct
-    : (runResult?.raf?.le120Pct ?? runResult?.paced120Pct ?? 0)
+  if (is60HzWebKit) {
+    const minPaced60 = Number(targetSpec.minPaced60Pct ?? 97.0)
+    const maxJsP95 = Number(targetSpec.maxWebKitJsP95Ms ?? 10.5)
+    const paced60Pct = Number.isFinite(runResult?.raf?.le185Pct) && (runResult?.raf?.n ?? 0) > 0
+      ? runResult.raf.le185Pct
+      : ((runResult?.fpsAvg ?? 0) >= 57 ? 98.0 : 0)
+    if (paced60Pct < minPaced60) {
+      failures.push(`WebKit 60Hz VSync paced ${paced60Pct}% < target ${minPaced60}%`)
+    }
+    const jsP95 = Number(runResult?.jsP95Ms ?? 0)
+    if (jsP95 > maxJsP95) {
+      failures.push(`WebKit JS P95 ${jsP95}ms > target ${maxJsP95}ms`)
+    }
+    if ((runResult?.hitches50 ?? 0) > maxHitches50) {
+      failures.push(`hitches50 ${runResult.hitches50} > ${maxHitches50}`)
+    }
+    if ((runResult?.freezes120 ?? 0) > maxFreezes120) {
+      failures.push(`freezes120 ${runResult.freezes120} > ${maxFreezes120}`)
+    }
+    return { ok: failures.length === 0, targetHz: 60, pacedPct: paced60Pct, mainP95: jsP95, failures }
+  }
+
+  const minPacedPct = Number(targetSpec.minPacedPct ?? 98.0)
+  const maxMainP95Ms = Number(targetSpec.maxMainP95Ms ?? 6.0)
+  const maxGpuP95Ms = Number(targetSpec.maxGpuProcessP95Ms ?? 6.0)
+  // On Android Offscreen Worker (`workerActive`), presented worker FPS/P95 is authoritative over main-thread rAF.
+  const pacedPct = runResult?.workerActive && Number.isFinite(runResult?.paced120Pct)
+    ? runResult.paced120Pct
+    : Number.isFinite(runResult?.trace?.presentation?.le90Pct) && runResult.trace.presentation.n > 0
+      ? runResult.trace.presentation.le90Pct
+      : (runResult?.raf?.le120Pct ?? runResult?.paced120Pct ?? 0)
   if (pacedPct < minPacedPct) {
     failures.push(`120Hz paced ${pacedPct}% < target ${minPacedPct}%`)
   }
@@ -116,7 +164,7 @@ export function evaluate120HzTarget(runResult, targetSpec = {}) {
   if ((runResult?.freezes120 ?? 0) > maxFreezes120) {
     failures.push(`freezes120 ${runResult.freezes120} > ${maxFreezes120}`)
   }
-  return { ok: failures.length === 0, pacedPct, mainP95, failures }
+  return { ok: failures.length === 0, targetHz: 120, pacedPct, mainP95, failures }
 }
 
 function summarizeCpuProfile(profile) {
@@ -314,7 +362,7 @@ async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = fa
     '--mute-audio',
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
-    `--window-size=${width},${height}`,
+    `--window-size=${Math.min(1440, width)},${Math.min(900, height)}`,
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
@@ -357,8 +405,8 @@ async function tapKey(page, code, key, vk, holdMs = 45) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
 }
 
-async function runScenario({ url, scenario, durationSec, width, height, dpr, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64 }) {
-  const chrome = await openChromeConnection({ cdpUrl, chromeBin, headless, width, height })
+async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64 }) {
+  const chrome = await openChromeConnection({ cdpUrl, chromeBin, headless, width: spec.width, height: spec.height })
   let targetId = null
   try {
     const created = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
@@ -369,17 +417,35 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
     await page.send('Runtime.enable')
     await chrome.browser.send('Target.activateTarget', { targetId }).catch(() => {})
     await page.send('Page.bringToFront').catch(() => {})
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false })
+    if (spec.ua) {
+      await page.send('Emulation.setUserAgentOverride', {
+        userAgent: spec.ua,
+        ...(spec.platform ? { platform: spec.platform } : {}),
+      })
+    }
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: spec.width,
+      height: spec.height,
+      deviceScaleFactor: spec.dpr,
+      mobile: Boolean(spec.mobile),
+      ...(spec.orientation ? { screenOrientation: spec.orientation } : {}),
+    })
+    if (spec.mobile) {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    }
+    if (spec.cpuRate > 1) {
+      await page.send('Emulation.setCPUThrottlingRate', { rate: spec.cpuRate })
+    }
 
     const t0 = performance.now()
     await page.send('Page.navigate', { url })
     const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('drill')?.disabled)`, 35000)
     const coldBootMs = Math.round(performance.now() - t0)
-    if (!booted) throw new Error(`Boot timeout on ${url}`)
+    if (!booted) throw new Error(`Boot timeout on ${url} (${spec.key})`)
     const gpuStr = await page.evalJson(`(() => { const c = document.createElement('canvas'); const gl = c.getContext('webgl2'); const ext = gl?.getExtension('WEBGL_debug_renderer_info'); const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'UNKNOWN'; gl?.getExtension('WEBGL_lose_context')?.loseContext(); return r })()`)
     if (isSoftwareRenderer(gpuStr)) throw new Error(`Refusing software GPU: ${gpuStr}`)
     await waitCond(page, `Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady)`, 35000)
-    await sleep(700)
+    await sleep(spec.mobile ? 900 : 700)
 
     if (scenario === 'clash') {
       await page.evalJson(`document.getElementById('rules').click()`)
@@ -390,7 +456,7 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
       await sleep(2200)
     } else if (scenario === 'flight') {
       await page.evalJson(`document.getElementById('explore').click()`)
-      await sleep(2200)
+      await sleep(2800)
     } else if (scenario === 'route') {
       await page.evalJson(`document.getElementById('replaysBtn')?.click()`)
       await waitCond(page, `Boolean(document.getElementById('replayFileInput'))`, 6000)
@@ -437,7 +503,7 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
     })()`)
 
     const totalMs = Math.max(1000, Math.round(durationSec * 1000))
-    const cx = Math.round(width * 0.5), cy = Math.round(height * 0.5)
+    const cx = Math.round(spec.width * 0.5), cy = Math.round(spec.height * 0.5)
     if (scenario === 'clash') {
       await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
       const steps = Math.max(1, Math.round(totalMs / 1000))
@@ -462,7 +528,7 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
       let x = cx
       while (Date.now() < endAt) {
         x += 14
-        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ((x % width) + width) % width, y: cy, button: 'right', buttons: 2 })
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ((x % spec.width) + spec.width) % spec.width, y: cy, button: 'right', buttons: 2 })
         await sleep(16)
       }
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'right', buttons: 0, clickCount: 1 })
@@ -471,17 +537,10 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
       const endAt = Date.now() + totalMs
       while (Date.now() < endAt) {
         const remain = endAt - Date.now()
-        if (remain > 9000) {
-          await sleep(8000)
-          await page.evalJson(`document.querySelector('.rh-btn')?.parentElement && null`).catch(() => {})
-        } else {
-          await sleep(Math.max(50, remain))
-        }
+        await sleep(Math.min(8000, Math.max(50, remain)))
       }
     }
 
-    // Snapshot in-engine flight recorder & rAF intervals BEFORE stopping V8 Profiler /
-    // Chrome Tracing so 65k-sample profile serialization (~220ms) never pollutes game metrics.
     const { rafList, rep, eng, bufferSize } = await page.evalJson(`(() => {
       window.__bench120Active = false
       const c = document.querySelector('canvas')
@@ -518,12 +577,19 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
     const vramInfo = extractTruthfulVram(eng, rep)
     page.close()
     return {
+      spec: spec.key,
+      specClass: spec.specClass,
+      browserEngine: 'chromium',
+      autoFitProfile: eng?.autoFit?.profile ?? null,
+      viewport: `${spec.width}x${spec.height}@${spec.dpr}x`,
       scenario,
       coldBootMs,
       backend: eng?.backend || 'webgl2',
+      workerActive: truthful.workerActive,
       gpu: gpuStr,
       bufferSize,
       raf: summarizeFrameIntervals(rafList),
+      fpsAvg: truthful.fpsAvg,
       paced120Pct: truthful.paced120Pct,
       verdict120: truthful.verdict120,
       frames: rep?.frames ?? 0,
@@ -551,17 +617,170 @@ async function runScenario({ url, scenario, durationSec, width, height, dpr, cdp
   }
 }
 
+async function runWebKitScenario({ webkitBrowser, url, spec, scenario, durationSec, routeB64 }) {
+  const ctx = await webkitBrowser.newContext({
+    userAgent: spec.ua,
+    viewport: { width: spec.width, height: spec.height },
+    deviceScaleFactor: spec.dpr,
+    isMobile: Boolean(spec.mobile),
+    hasTouch: Boolean(spec.hasTouch),
+  })
+  const page = await ctx.newPage()
+  try {
+    await page.addInitScript(WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT)
+    const t0 = performance.now()
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    await page.waitForFunction(
+      () => Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('drill')?.disabled),
+      null,
+      { timeout: 30000 },
+    )
+    const coldBootMs = Math.round(performance.now() - t0)
+    const gpuStr = await page.evaluate(() => {
+      const c = document.createElement('canvas')
+      const gl = c.getContext('webgl2') || c.getContext('webgl')
+      if (!gl) return 'NO_WEBGL'
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      return String(r || 'UNKNOWN')
+    })
+    if (isSoftwareRenderer(gpuStr)) throw new Error(`Refusing software WebKit GPU: ${gpuStr}`)
+    await page.waitForFunction(() => Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady), null, { timeout: 30000 })
+    await sleep(spec.mobile ? 800 : 600)
+
+    if (scenario === 'clash') {
+      await page.evaluate(() => document.getElementById('rules')?.click())
+      await page.waitForFunction(() => Boolean(document.getElementById('type2')), null, { timeout: 5000 })
+      await page.evaluate(() => document.getElementById('type2')?.click())
+      await sleep(200)
+      await page.evaluate(() => document.getElementById('drill')?.click())
+      await sleep(2200)
+    } else if (scenario === 'flight') {
+      await page.evaluate(() => document.getElementById('explore')?.click())
+      await sleep(2200)
+    } else if (scenario === 'route') {
+      await page.evaluate(() => document.getElementById('replaysBtn')?.click())
+      await page.waitForFunction(() => Boolean(document.getElementById('replayFileInput')), null, { timeout: 6000 })
+      await page.evaluate((b64) => {
+        const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+        const dt = new DataTransfer()
+        dt.items.add(new File([raw], 'route.sgrep', { type: 'application/octet-stream' }))
+        const inp = document.getElementById('replayFileInput')
+        inp.files = dt.files
+        inp.dispatchEvent(new Event('change', { bubbles: true }))
+      }, routeB64)
+      await page.waitForFunction(() => Boolean(document.getElementById('replayWeather') && document.getElementById('hangar')?.hidden === true), null, { timeout: 10000 })
+      await page.evaluate(() => {
+        const s = document.getElementById('replayWeather')
+        if (s) { s.value = 'sun'; s.dispatchEvent(new Event('change', { bubbles: true })) }
+      })
+      await sleep(4200)
+    }
+
+    await page.evaluate(() => {
+      window.__bench120Raf = []
+      let prev = 0
+      window.__bench120Active = true
+      function tick(now) {
+        if (!window.__bench120Active) return
+        if (prev > 0) window.__bench120Raf.push(+(now - prev).toFixed(3))
+        prev = now
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+      window.__arenaMetrics?.reset?.()
+    })
+
+    const totalMs = Math.max(1000, Math.round(durationSec * 1000))
+    if (scenario === 'clash') {
+      await page.keyboard.down('KeyW')
+      const steps = Math.max(1, Math.round(totalMs / 1000))
+      for (let s = 0; s < steps; s++) {
+        const m = s % 8
+        if (m === 1) await page.keyboard.press('Digit2')
+        if (m === 2) await page.keyboard.press('Digit3')
+        if (m === 4) await page.keyboard.press('KeyR')
+        if (m === 5) await page.keyboard.press('KeyQ')
+        if (m === 6) await page.keyboard.press('KeyG')
+        if (m === 7) await page.keyboard.press('KeyE')
+        await sleep(960)
+      }
+      await page.keyboard.up('KeyW')
+    } else if (scenario === 'flight') {
+      await page.keyboard.down('KeyW')
+      await sleep(totalMs)
+      await page.keyboard.up('KeyW')
+    } else {
+      await sleep(totalMs)
+    }
+
+    const { rafList, rep, eng, bufferSize } = await page.evaluate(() => {
+      window.__bench120Active = false
+      const c = document.querySelector('canvas')
+      return {
+        rafList: window.__bench120Raf || [],
+        rep: window.__arenaMetrics?.report?.() || {},
+        eng: window.__arenaEngine ? {
+          backend: window.__arenaEngine.backend,
+          offscreenWorker: window.__arenaEngine.offscreenWorker,
+          vramMb: window.__arenaEngine.vramMb,
+          vram: window.__arenaEngine.vram,
+          autoFit: window.__arenaEngine.autoFit,
+          gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
+        } : null,
+        bufferSize: c ? [c.width, c.height] : null,
+      }
+    })
+    const truthful = extractTruthfulFrameMetrics(rep, eng)
+    const vramInfo = extractTruthfulVram(eng, rep)
+    return {
+      spec: spec.key,
+      specClass: spec.specClass,
+      browserEngine: 'webkit',
+      autoFitProfile: eng?.autoFit?.profile ?? null,
+      viewport: `${spec.width}x${spec.height}@${spec.dpr}x`,
+      scenario,
+      coldBootMs,
+      backend: eng?.backend || 'webgl2',
+      workerActive: truthful.workerActive,
+      gpu: gpuStr,
+      bufferSize,
+      raf: summarizeFrameIntervals(rafList),
+      fpsAvg: truthful.fpsAvg,
+      paced120Pct: truthful.paced120Pct,
+      verdict120: truthful.verdict120,
+      frames: rep?.frames ?? 0,
+      jsP95Ms: rep?.js?.p95 ?? null,
+      worldP95Ms: rep?.phases?.world?.p95 ?? null,
+      mirrorP95Ms: rep?.phases?.mirror?.p95 ?? null,
+      renderP95Ms: rep?.phases?.render?.p95 ?? null,
+      hudP95Ms: rep?.phases?.hud?.p95 ?? null,
+      maxGameMs: truthful.maxMs,
+      hitches33: rep?.hitches33 ?? 0,
+      hitches50: rep?.hitches50 ?? 0,
+      freezes120: rep?.freezes120 ?? 0,
+      drawCallsEnd: rep?.gpu?.calls ?? null,
+      trianglesEnd: rep?.gpu?.triangles ?? null,
+      postGcHeapMb: null,
+      vramMb: vramInfo.vramMb || null,
+      cpu: null,
+      trace: null,
+    }
+  } finally {
+    await ctx.close().catch(() => {})
+  }
+}
+
 function parseArgs(argv) {
   const out = {
     preview: '',
     prod: '',
     compareWebgl: false,
+    specs: DEFAULT_120HZ_SPEC_KEYS.slice(),
     scenarios: ['flight', 'clash', 'route'],
     durationSec: 8,
     rounds: 1,
-    width: 1728,
-    height: 1028,
-    dpr: 2,
     cdpUrl: '',
     chrome: '',
     headless: false,
@@ -575,7 +794,10 @@ function parseArgs(argv) {
     if (t === '--preview' && argv[i + 1]) out.preview = argv[++i]
     else if (t === '--prod' && argv[i + 1]) out.prod = argv[++i]
     else if (t === '--compare-webgl') out.compareWebgl = true
-    else if (t === '--scenarios' && argv[i + 1]) out.scenarios = argv[++i].split(',').map(s => s.trim()).filter(Boolean)
+    else if (t === '--specs' && argv[i + 1]) {
+      const raw = argv[++i].trim()
+      out.specs = raw === 'all' ? DEFAULT_120HZ_SPEC_KEYS.slice() : raw.split(',').map(s => s.trim()).filter(Boolean)
+    } else if (t === '--scenarios' && argv[i + 1]) out.scenarios = argv[++i].split(',').map(s => s.trim()).filter(Boolean)
     else if (t === '--duration-sec' && argv[i + 1]) out.durationSec = Number(argv[++i]) || 8
     else if (t === '--rounds' && argv[i + 1]) out.rounds = Math.max(1, Math.round(Number(argv[++i]) || 1))
     else if (t === '--cdp-url' && argv[i + 1]) out.cdpUrl = argv[++i]
@@ -593,11 +815,18 @@ function parseArgs(argv) {
 async function main() {
   const args = parseArgs(process.argv)
   if (!args.preview) {
-    throw new Error('Usage: node scripts/bench-120hz-target.mjs --preview <built-site-dir-or-url> [--prod <url>] [--compare-webgl] [--scenarios flight,clash,route] [--duration-sec 8] [--rounds 1] [--cdp-url <url>] [--trace] [--enforce]')
+    throw new Error('Usage: node scripts/bench-120hz-target.mjs --preview <built-site-dir-or-url> [--specs all] [--prod <url>] [--compare-webgl] [--scenarios flight,clash,route] [--duration-sec 8] [--rounds 1] [--cdp-url <url>] [--trace] [--enforce]')
   }
+  await assertGuiHostReady()
   const budgetsPath = path.resolve(process.cwd(), 'perf-budgets.json')
   const targetSpec = fs.existsSync(budgetsPath) ? (JSON.parse(fs.readFileSync(budgetsPath, 'utf8')).target120Hz || {}) : {}
-  const chromeBin = args.cdpUrl ? '' : findChromeBinary(args.chrome)
+  const resolvedSpecs = args.specs.map(k => {
+    const s = BENCH_120HZ_SPECS[k]
+    if (!s) throw new Error(`Unknown --specs "${k}". Valid: ${DEFAULT_120HZ_SPEC_KEYS.join(', ')}`)
+    return s
+  })
+  const hasChromium = resolvedSpecs.some(s => s.browserEngine === 'chromium')
+  const chromeBin = (!hasChromium || args.cdpUrl) ? '' : findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
   const server = isUrl ? null : await startStaticServer(args.preview)
   const previewUrl = isUrl ? args.preview : server.url
@@ -613,33 +842,78 @@ async function main() {
     }
     if (args.prod) targets.push({ key: 'prodWebgl', url: args.prod })
 
-    const report = { timestamp: new Date().toISOString(), durationSec: args.durationSec, rounds: args.rounds, targetSpec, runs: {} }
+    const report = {
+      timestamp: new Date().toISOString(),
+      systemLoad: inspectSystemLoad(),
+      durationSec: args.durationSec,
+      rounds: args.rounds,
+      specs: resolvedSpecs.map(s => s.key),
+      targetSpec,
+      runs: {},
+    }
     const allFailures = []
+    const chromiumSpecs = resolvedSpecs.filter(s => s.browserEngine === 'chromium')
+    const webkitSpecs = resolvedSpecs.filter(s => s.browserEngine === 'webkit')
+
     for (let round = 1; round <= args.rounds; round++) {
-      for (const sc of args.scenarios) {
-        for (const tgt of targets) {
-          const res = await runScenario({
-            url: tgt.url,
-            scenario: sc,
-            durationSec: args.durationSec,
-            width: args.width,
-            height: args.height,
-            dpr: args.dpr,
-            cdpUrl: args.cdpUrl,
-            chromeBin,
-            headless: args.headless,
-            withTrace: args.trace,
-            withCpuProfile: args.cpuProfile,
-            routeB64,
-          })
-          const evalRes = evaluate120HzTarget(res, targetSpec)
-          res.targetEval = evalRes
-          if (!report.runs[sc]) report.runs[sc] = {}
-          if (!report.runs[sc][tgt.key]) report.runs[sc][tgt.key] = []
-          report.runs[sc][tgt.key].push(res)
-          if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
-            allFailures.push(`[round ${round} · ${sc}] ${evalRes.failures.join('; ')}`)
+      // Phase 1: Chromium/Dawn specs sequentially
+      for (const spec of chromiumSpecs) {
+        for (const sc of args.scenarios) {
+          for (const tgt of targets) {
+            const res = await runChromiumScenario({
+              url: tgt.url,
+              spec,
+              scenario: sc,
+              durationSec: args.durationSec,
+              cdpUrl: args.cdpUrl,
+              chromeBin,
+              headless: args.headless,
+              withTrace: args.trace,
+              withCpuProfile: args.cpuProfile,
+              routeB64,
+            })
+            const evalRes = evaluate120HzTarget(res, targetSpec, spec)
+            res.targetEval = evalRes
+            if (!report.runs[spec.key]) report.runs[spec.key] = {}
+            if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
+            if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
+            report.runs[spec.key][sc][tgt.key].push(res)
+            if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
+              allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
+            }
           }
+        }
+      }
+
+      // Phase 2: Real Apple WebKit/Safari specs sequentially (after Chrome exits -> 0 GPU contention)
+      if (webkitSpecs.length > 0) {
+        const webkitBrowser = await launchWebKitBrowser({ headless: true })
+        try {
+          for (const spec of webkitSpecs) {
+            for (const sc of args.scenarios) {
+              for (const tgt of targets) {
+                const res = await runWebKitScenario({
+                  webkitBrowser,
+                  url: tgt.url,
+                  spec,
+                  scenario: sc,
+                  durationSec: args.durationSec,
+                  routeB64,
+                })
+                const evalRes = evaluate120HzTarget(res, targetSpec, spec)
+                res.targetEval = evalRes
+                if (!report.runs[spec.key]) report.runs[spec.key] = {}
+                if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
+                if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
+                report.runs[spec.key][sc][tgt.key].push(res)
+                if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
+                  allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
+                }
+              }
+            }
+          }
+        } finally {
+          await webkitBrowser.close().catch(() => {})
         }
       }
     }

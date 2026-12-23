@@ -413,7 +413,12 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'arena-60hz-binary-default'))
     fs.writeFileSync(path.join(dir, 'arena/net.mjs'), 'export function connect({ binary }) { const useBinary = binary !== false; const serverHz = 60; return { useBinary, serverHz } }\n')
 
-    // 6b. 120Hz writeBuffer / profiler sortScratch / collapse PSO / replay NaN guards fail closed
+    // 6b. 120Hz writeBuffer / Safari scheduler.yield / profiler sortScratch / collapse PSO / replay NaN guards fail closed
+    fs.writeFileSync(path.join(dir, 'arena/renderer-backend.mjs'), 'export function createArenaRenderer() { const a = renderer._attributes; if (data.version >= bufferAttribute.version) return; a.__sdgVersionGated = true }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-120hz-writebuffer-shadow-replay-guards' && f.detail.includes('ensureFastSchedulerYield')))
+    fs.rmSync(path.join(dir, 'arena/renderer-backend.mjs'))
+
     fs.writeFileSync(path.join(dir, 'arena/frame-profiler.mjs'), 'export function createFrameProfiler() { function insertWorst() { copyHitch(scratchHitch, a) } return { insertWorst } }\n')
     res = runPerfInvariantChecks(dir)
     assert.ok(res.failures.some(f => f.id === 'webgpu-120hz-writebuffer-shadow-replay-guards'))
@@ -438,6 +443,20 @@ test('synthetic regressions fail closed for each critical invariant category', (
     res = runPerfInvariantChecks(dir)
     assert.equal(res.failures.some(f => f.id === 'webgpu-instanced-vertexnode-position-geometry'), false)
     fs.rmSync(path.join(dir, 'arena/bad-inst-vn.mjs'))
+
+    // 6d. All-spec perf bench baseline lint fails closed if laptop, mobile-ios-safari, mobile-chrome, or webkit is omitted
+    fs.writeFileSync(path.join(dir, 'perf-budgets.json'), JSON.stringify({
+      version: 2,
+      requiredSpecClasses: ['desktop', 'mobile-chrome'],
+      requiredBrowserEngines: ['chromium'],
+      target120Hz: { specs: ['desktop1440p'] },
+      scenarios: {
+        desktopDrill: { specClass: 'desktop', browserEngine: 'chromium', maxFreezes120: 0, maxHitches50: 0, maxGpuDriverStalls50: 0 },
+      },
+    }))
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'all-spec-perf-bench-baseline-lint' && f.detail.includes('laptop') && f.detail.includes('mobile-ios-safari') && f.detail.includes('webkit')))
+    fs.rmSync(path.join(dir, 'perf-budgets.json'))
 
     // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'

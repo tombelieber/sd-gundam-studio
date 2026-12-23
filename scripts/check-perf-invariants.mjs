@@ -1444,6 +1444,9 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       if (!rbSrc.includes('__sdgVersionGated') || !/renderer\._attributes/.test(rbSrc) || !/data\.version\s*>=\s*bufferAttribute\.version/.test(rbSrc)) {
         errs.push('arena/renderer-backend.mjs must version-gate WebGPU renderer._attributes.update (__sdgVersionGated) to stop per-pass DynamicDrawUsage writeBuffer storms')
       }
+      if (!/\bfunction\s+ensureFastSchedulerYield\b/.test(rbSrc) || !/\bMessageChannel\b/.test(rbSrc)) {
+        errs.push('arena/renderer-backend.mjs must provide frame-budgeted MessageChannel ensureFastSchedulerYield() so Safari/WebKit compileAsync never sleeps 10x rAF (40s) per shader batch')
+      }
     }
     const atmoSrc = readArenaStripped('arena/atmosphere.mjs')
     if (atmoSrc != null && /\blight\.map\.dispose\s*\(\s*\)/.test(atmoSrc)) {
@@ -1466,6 +1469,17 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       const updBody = extractFunctionBody(rhSrc, 'update') || ''
       if (!/\blastTimeText\b/.test(updBody) || !/\blastPlayState\b/.test(updBody)) {
         errs.push('arena/replay-hud.mjs update() must dirty-check playBtn/timeEl textContent to eliminate 120Hz Blink DOM layout thrash')
+      }
+    }
+    const mainSrc = readArenaStripped('arena/main.mjs')
+    if (mainSrc != null && mainSrc.includes('setWorkerFrameListener')) {
+      const listenerIdx = mainSrc.indexOf('setWorkerFrameListener')
+      const recordIdx = mainSrc.indexOf('recordWorkerFrame', listenerIdx)
+      if (recordIdx > listenerIdx) {
+        const between = mainSrc.slice(listenerIdx, recordIdx)
+        if (/session\.mode\s*===\s*['"]replay['"]\s*\|\|/.test(between)) {
+          errs.push('arena/main.mjs setWorkerFrameListener must record unpaused replay frames in profiler.recordWorkerFrame (needed for Android Chrome Offscreen Worker route benchmarks)')
+        }
       }
     }
     const profSrc = readArenaStripped('arena/frame-profiler.mjs')
@@ -1575,7 +1589,111 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 38. Staged public-repo hygiene (pre-commit only)
+  // 38. Layer 1 (All-Spec Perf Bench Baseline Lint: Desktop / Laptop / Mobile iOS Safari / Mobile Chrome across Chromium + Real WebKit)
+  {
+    const errs = []
+    const REQUIRED_SPECS = ['desktop', 'laptop', 'mobile-ios-safari', 'mobile-chrome']
+    const REQUIRED_ENGINES = ['chromium', 'webkit']
+    const budgetsRaw = readRel(absRoot, 'perf-budgets.json')
+    if (budgetsRaw != null) {
+      let doc = null
+      try {
+        doc = JSON.parse(budgetsRaw)
+      } catch (e) {
+        errs.push(`perf-budgets.json invalid JSON: ${e.message}`)
+      }
+      if (doc) {
+        const declSpecs = Array.isArray(doc.requiredSpecClasses) ? doc.requiredSpecClasses : []
+        for (const req of REQUIRED_SPECS) {
+          if (!declSpecs.includes(req)) {
+            errs.push(`perf-budgets.json requiredSpecClasses missing "${req}"`)
+          }
+        }
+        const declEngs = Array.isArray(doc.requiredBrowserEngines) ? doc.requiredBrowserEngines : []
+        for (const eng of REQUIRED_ENGINES) {
+          if (!declEngs.includes(eng)) {
+            errs.push(`perf-budgets.json requiredBrowserEngines missing "${eng}"`)
+          }
+        }
+        const scenarios = doc.scenarios && typeof doc.scenarios === 'object' ? doc.scenarios : {}
+        const coveredSpecs = new Set()
+        const coveredEngs = new Set()
+        let hasLaptopChrome = false
+        let hasLaptopWebKit = false
+        let hasIosSafariWebKit = false
+        let hasMobileChromeWebKit = false
+        let hasMobileChromeChromium = false
+        for (const [name, lim] of Object.entries(scenarios)) {
+          if (!lim || typeof lim !== 'object') continue
+          if (lim.specClass) coveredSpecs.add(lim.specClass)
+          if (lim.browserEngine) coveredEngs.add(lim.browserEngine)
+          if (lim.maxFreezes120 !== 0 || lim.maxHitches50 !== 0 || lim.maxGpuDriverStalls50 !== 0) {
+            errs.push(`perf-budgets.json scenario "${name}" must enforce maxFreezes120=0, maxHitches50=0, maxGpuDriverStalls50=0`)
+          }
+          if (lim.specClass === 'laptop' && lim.browserEngine === 'chromium') hasLaptopChrome = true
+          if (lim.specClass === 'laptop' && lim.browserEngine === 'webkit') hasLaptopWebKit = true
+          if (lim.specClass === 'mobile-ios-safari' && lim.browserEngine === 'webkit') hasIosSafariWebKit = true
+          if (lim.specClass === 'mobile-chrome' && lim.browserEngine === 'webkit') hasMobileChromeWebKit = true
+          if (lim.specClass === 'mobile-chrome' && lim.browserEngine === 'chromium') hasMobileChromeChromium = true
+        }
+        for (const req of REQUIRED_SPECS) {
+          if (!coveredSpecs.has(req)) errs.push(`perf-budgets.json scenarios missing specClass="${req}"`)
+        }
+        for (const eng of REQUIRED_ENGINES) {
+          if (!coveredEngs.has(eng)) errs.push(`perf-budgets.json scenarios missing browserEngine="${eng}"`)
+        }
+        if (!hasLaptopChrome || !hasLaptopWebKit) {
+          errs.push('perf-budgets.json must budget BOTH Laptop Chrome (chromium) and Laptop Safari (webkit)')
+        }
+        if (!hasIosSafariWebKit) {
+          errs.push('perf-budgets.json must budget Mobile iOS Safari on real WebKit (browserEngine="webkit")')
+        }
+        if (!hasMobileChromeWebKit || !hasMobileChromeChromium) {
+          errs.push('perf-budgets.json must budget BOTH Mobile iOS Chrome CriOS (webkit) and Mobile Android Chrome (chromium)')
+        }
+        const hzSpecs = Array.isArray(doc.target120Hz?.specs) ? doc.target120Hz.specs : []
+        for (const k of ['desktop1440p', 'laptopChromeRetina', 'laptopSafariRetina', 'mobileIosSafari', 'mobileIosChrome', 'mobileAndroidChrome']) {
+          if (!hzSpecs.includes(k)) errs.push(`perf-budgets.json target120Hz.specs missing "${k}"`)
+        }
+      }
+    }
+
+    const specsSrc = readRel(absRoot, 'scripts/perf-specs.mjs')
+    const gateSrc = readRel(absRoot, 'scripts/perf-gate.mjs')
+    const b120Src = readRel(absRoot, 'scripts/bench-120hz-target.mjs')
+    const b5v5Src = readRel(absRoot, 'scripts/bench-5v5-vs-prod.mjs')
+    if (gateSrc != null || b120Src != null || b5v5Src != null) {
+      if (specsSrc == null) {
+        errs.push('scripts/perf-specs.mjs missing (required canonical All-Spec & Real-WebKit matrix)')
+      } else {
+        for (const tok of ['mobile-ios-safari', 'mobile-chrome', 'CriOS/', 'Android', 'launchWebKitBrowser', 'assertGuiHostReady']) {
+          if (!specsSrc.includes(tok)) errs.push(`scripts/perf-specs.mjs missing required token "${tok}"`)
+        }
+      }
+    }
+    if (gateSrc != null) {
+      for (const tok of ['laptopChromeDrill', 'laptopSafariDrill', 'mobileIosSafariDrill', 'mobileIosChromeDrill', 'mobileDrill4x', 'launchWebKitBrowser']) {
+        if (!gateSrc.includes(tok)) errs.push(`scripts/perf-gate.mjs must execute "${tok}"`)
+      }
+    }
+    if (b120Src != null) {
+      for (const tok of ['desktop1440p', 'laptopChromeRetina', 'laptopSafariRetina', 'mobileIosSafari', 'mobileIosChrome', 'mobileAndroidChrome', 'launchWebKitBrowser']) {
+        if (!b120Src.includes(tok)) errs.push(`scripts/bench-120hz-target.mjs must benchmark "${tok}"`)
+      }
+    }
+    if (b5v5Src != null) {
+      for (const tok of ['desktop1440p', 'desktopMac2x', 'laptopSafari2x', 'iphonePortrait3x', 'iphoneLandscape3x', 'iphoneChrome3x', 'androidChrome120', 'mobile4x', 'launchWebKitBrowser']) {
+        if (!b5v5Src.includes(tok)) errs.push(`scripts/bench-5v5-vs-prod.mjs must benchmark "${tok}"`)
+      }
+    }
+    record(
+      'all-spec-perf-bench-baseline-lint',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'Desktop + Laptop (Chrome & Safari WebKit) + Mobile iOS Safari (WebKit) + Mobile Chrome (CriOS & Android) enforced across budgets, perf:gate & benchmarks',
+    )
+  }
+
+  // 39. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

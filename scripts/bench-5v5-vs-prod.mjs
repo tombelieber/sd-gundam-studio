@@ -28,6 +28,13 @@ import {
   extractTruthfulVram,
   isSoftwareRenderer,
 } from './perf-gate.mjs'
+import {
+  USER_AGENTS,
+  WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
+  assertGuiHostReady,
+  inspectSystemLoad,
+  launchWebKitBrowser,
+} from './perf-specs.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -46,68 +53,134 @@ const MIME_TYPES = {
   '.ktx2': 'image/ktx2',
 }
 
-const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1'
+const IPHONE_UA = USER_AGENTS.iphoneSafari
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export const BENCH_PROFILES = Object.freeze({
   desktopMac2x: {
     key: 'desktopMac2x',
-    title: 'Desktop MacBook Pro 2x (1728x1028 @ 2x)',
+    specClass: 'laptop',
+    browserEngine: 'chromium',
+    title: 'Laptop MacBook Pro Chrome 2x (1728x1028 @ 2x)',
     width: 1728,
     height: 1028,
     dpr: 2,
     mobile: false,
     cpuRate: 1,
-    ua: null,
+    ua: USER_AGENTS.macosChrome,
+    platform: 'MacIntel',
     orientation: null,
   },
   desktop1440p: {
     key: 'desktop1440p',
-    title: 'Desktop 1440p (2560x1440 @ 1x)',
+    specClass: 'desktop',
+    browserEngine: 'chromium',
+    title: 'Desktop 1440p Chrome (2560x1440 @ 1x)',
     width: 2560,
     height: 1440,
     dpr: 1,
     mobile: false,
     cpuRate: 1,
-    ua: null,
+    ua: USER_AGENTS.macosChrome,
+    platform: 'MacIntel',
+    orientation: null,
+  },
+  laptopSafari2x: {
+    key: 'laptopSafari2x',
+    specClass: 'laptop',
+    browserEngine: 'webkit',
+    title: 'Laptop MacBook Retina Safari WebKit (1512x982 @ 2x)',
+    width: 1512,
+    height: 982,
+    dpr: 2,
+    mobile: false,
+    cpuRate: 1,
+    ua: USER_AGENTS.macosSafari,
+    platform: 'MacIntel',
     orientation: null,
   },
   iphonePortrait3x: {
     key: 'iphonePortrait3x',
-    title: 'iPhone 3x Portrait (402x874 @ 3x)',
+    specClass: 'mobile-ios-safari',
+    browserEngine: 'webkit',
+    title: 'iPhone 3x Portrait Safari WebKit (402x874 @ 3x)',
     width: 402,
     height: 874,
     dpr: 3,
     mobile: true,
     cpuRate: 1,
     ua: IPHONE_UA,
+    platform: 'iPhone',
     orientation: { type: 'portraitPrimary', angle: 0 },
   },
   iphoneLandscape3x: {
     key: 'iphoneLandscape3x',
-    title: 'iPhone 3x Landscape (874x402 @ 3x)',
+    specClass: 'mobile-ios-safari',
+    browserEngine: 'webkit',
+    title: 'iPhone 3x Landscape Safari WebKit (874x402 @ 3x)',
     width: 874,
     height: 402,
     dpr: 3,
     mobile: true,
     cpuRate: 1,
     ua: IPHONE_UA,
+    platform: 'iPhone',
+    orientation: { type: 'landscapePrimary', angle: 90 },
+  },
+  iphoneChrome3x: {
+    key: 'iphoneChrome3x',
+    specClass: 'mobile-chrome',
+    browserEngine: 'webkit',
+    title: 'iPhone 3x Landscape Chrome CriOS WebKit (844x390 @ 3x)',
+    width: 844,
+    height: 390,
+    dpr: 3,
+    mobile: true,
+    cpuRate: 1,
+    ua: USER_AGENTS.iphoneChrome,
+    platform: 'iPhone',
+    orientation: { type: 'landscapePrimary', angle: 90 },
+  },
+  androidChrome120: {
+    key: 'androidChrome120',
+    specClass: 'mobile-chrome',
+    browserEngine: 'chromium',
+    title: 'Android Chrome 120Hz (915x412 @ 2.625x)',
+    width: 915,
+    height: 412,
+    dpr: 2.625,
+    mobile: true,
+    cpuRate: 1,
+    ua: USER_AGENTS.androidChrome,
+    platform: 'Linux armv81',
     orientation: { type: 'landscapePrimary', angle: 90 },
   },
   mobile4x: {
     key: 'mobile4x',
-    title: 'Mobile 4x CPU (844x390 @ 2x, 4x CPU)',
-    width: 844,
-    height: 390,
-    dpr: 2,
+    specClass: 'mobile-chrome',
+    browserEngine: 'chromium',
+    title: 'Android Mobile Chrome 4x CPU (915x412 @ 2.625x, 4x CPU)',
+    width: 915,
+    height: 412,
+    dpr: 2.625,
     mobile: true,
     cpuRate: 4,
-    ua: IPHONE_UA,
+    ua: USER_AGENTS.androidChrome,
+    platform: 'Linux armv81',
     orientation: { type: 'landscapePrimary', angle: 90 },
   },
 })
 
-const DEFAULT_PROFILE_KEYS = ['desktopMac2x', 'desktop1440p', 'iphonePortrait3x', 'iphoneLandscape3x', 'mobile4x']
+const DEFAULT_PROFILE_KEYS = [
+  'desktop1440p',
+  'desktopMac2x',
+  'laptopSafari2x',
+  'iphonePortrait3x',
+  'iphoneLandscape3x',
+  'iphoneChrome3x',
+  'androidChrome120',
+  'mobile4x',
+]
 
 function parseArgs(argv) {
   const out = {
@@ -345,7 +418,10 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
     await page.send('Page.enable')
     await page.send('Runtime.enable')
     if (profile.ua) {
-      await page.send('Emulation.setUserAgentOverride', { userAgent: profile.ua, platform: 'iPhone' })
+      await page.send('Emulation.setUserAgentOverride', {
+        userAgent: profile.ua,
+        ...(profile.platform ? { platform: profile.platform } : { platform: 'iPhone' }),
+      })
     }
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: profile.width,
@@ -448,6 +524,8 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
     return {
       label,
       profile: profile.key,
+      specClass: profile.specClass || null,
+      browserEngine: 'chromium',
       viewport: `${profile.width}x${profile.height}@${profile.dpr}x`,
       cpuRate: profile.cpuRate,
       renderer,
@@ -499,21 +577,162 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
   }
 }
 
+async function measure5v5WebKitRun(url, profile, { label, webkitBrowser, allowSoftware = false }) {
+  const ctx = await webkitBrowser.newContext({
+    userAgent: profile.ua,
+    viewport: { width: profile.width, height: profile.height },
+    deviceScaleFactor: profile.dpr,
+    isMobile: Boolean(profile.mobile),
+    hasTouch: Boolean(profile.mobile),
+  })
+  const page = await ctx.newPage()
+  try {
+    await page.addInitScript(WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT)
+    const t0 = performance.now()
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 35000 })
+    await page.waitForFunction(
+      () => Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled),
+      null,
+      { timeout: 35000 },
+    )
+    const coldBootMs = Math.round(performance.now() - t0)
+    const renderer = await page.evaluate(() => {
+      const c = document.createElement('canvas')
+      const gl = c.getContext('webgl2') || c.getContext('webgl')
+      if (!gl) return 'NO_WEBGL'
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      return String(r || 'UNKNOWN')
+    })
+    if (!allowSoftware && isSoftwareRenderer(renderer)) {
+      throw new Error(`${label}: refusing software WebKit GPU "${renderer}"`)
+    }
+    await page.waitForFunction(() => Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady), null, { timeout: 35000 })
+    await sleep(profile.mobile ? 900 : 700)
+
+    await page.evaluate(() => document.getElementById('rules')?.click())
+    await page.waitForFunction(() => Boolean(document.getElementById('type2')), null, { timeout: 5000 })
+    await page.evaluate(() => document.getElementById('type2')?.click())
+    await sleep(250)
+    await page.evaluate(() => {
+      window.__arenaMetrics?.reset?.()
+      document.getElementById('drill')?.click()
+    })
+    await sleep(1800)
+    const entryRep = await page.evaluate(() => window.__arenaMetrics?.report?.())
+    const entryFreezes120 = entryRep?.freezes120 ?? 0
+    const entryMaxMs = entryRep?.maxMs ?? 0
+
+    await page.evaluate(() => window.__arenaMetrics?.reset?.())
+    let wolRep = null
+    await page.keyboard.down('KeyW')
+    for (let step = 0; step < 8; step++) {
+      if (step === 1) await page.keyboard.press('Digit2')
+      if (step === 2) await page.keyboard.press('Digit3')
+      if (step === 4) await page.keyboard.press('KeyR')
+      if (step === 5) {
+        await page.keyboard.press('KeyQ')
+        await sleep(350)
+        wolRep = await page.evaluate(() => window.__arenaMetrics?.report?.())
+      }
+      if (step === 6) await page.keyboard.press('KeyG')
+      if (step === 7) await page.keyboard.press('KeyE')
+      await sleep(step === 5 ? 620 : 970)
+    }
+    await page.keyboard.up('KeyW')
+    await sleep(300)
+
+    const { rep, eng } = await page.evaluate(() => ({
+      rep: window.__arenaMetrics?.report?.() || {},
+      eng: window.__arenaEngine ? {
+        backend: window.__arenaEngine.backend,
+        offscreenWorker: window.__arenaEngine.offscreenWorker,
+        quality: window.__arenaEngine.quality,
+        vramMb: window.__arenaEngine.vramMb,
+        vram: window.__arenaEngine.vram,
+        autoFit: window.__arenaEngine.autoFit,
+        gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
+      } : null,
+    }))
+    const truthful = extractTruthfulFrameMetrics(rep, eng)
+    const vramInfo = extractTruthfulVram(eng, rep)
+    return {
+      label,
+      profile: profile.key,
+      specClass: profile.specClass || null,
+      browserEngine: 'webkit',
+      viewport: `${profile.width}x${profile.height}@${profile.dpr}x`,
+      cpuRate: profile.cpuRate,
+      renderer,
+      backend: eng?.backend || 'webgl2',
+      autoFitProfile: eng?.autoFit?.profile ?? null,
+      quality: eng?.quality ?? null,
+      workerActive: truthful.workerActive,
+      coldBootMs,
+      entryFreezes120,
+      entryMaxMs,
+      frames: rep?.frames ?? 0,
+      fpsAvg: truthful.fpsAvg,
+      paced120Pct: truthful.paced120Pct,
+      over12Frames: truthful.over12Frames,
+      verdict120: truthful.verdict120,
+      frameP95Ms: truthful.frameP95Ms,
+      maxMs: truthful.maxMs,
+      workerFps: truthful.workerFps,
+      workerP95Ms: truthful.workerP95Ms,
+      workerMaxMs: truthful.workerMaxMs,
+      mainThreadFpsAvg: truthful.mainThreadFpsAvg,
+      mainThreadP95Ms: truthful.mainThreadP95Ms,
+      mainThreadMaxMs: truthful.mainThreadMaxMs,
+      hitches33: rep?.hitches33 ?? 0,
+      hitches50: rep?.hitches50 ?? 0,
+      freezes120: rep?.freezes120 ?? 0,
+      gpuDriverStalls50: truthful.gpuDriverStalls50,
+      jsP95Ms: rep?.js?.p95 ?? null,
+      simP95Ms: rep?.phases?.sim?.p95 ?? null,
+      renderP95Ms: rep?.phases?.render?.p95 ?? null,
+      hudP95Ms: rep?.phases?.hud?.p95 ?? null,
+      drawCallsWol: wolRep?.gpu?.calls ?? rep?.gpu?.calls ?? null,
+      trianglesWol: wolRep?.gpu?.triangles ?? rep?.gpu?.triangles ?? null,
+      drawCallsEnd: rep?.gpu?.calls ?? null,
+      trianglesEnd: rep?.gpu?.triangles ?? null,
+      textures: rep?.gpu?.textures ?? null,
+      heapMb: null,
+      postGcHeapMb: null,
+      vramMb: vramInfo.vramMb || null,
+      vramBreakdown: vramInfo.vramBreakdown,
+      verdict: rep?.verdict ?? 'unknown',
+      worst: (rep?.worst || []).slice(0, 3),
+    }
+  } finally {
+    try { await page.goto('about:blank') } catch {}
+    await ctx.close().catch(() => {})
+    await sleep(350)
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv)
   if (!args.preview) {
-    throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>] [--profiles desktopMac2x,desktop1440p,iphonePortrait3x,iphoneLandscape3x,mobile4x]')
+    throw new Error('Usage: node scripts/bench-5v5-vs-prod.mjs --preview <built-site-dir-or-url> [--prod <prod-play-url>] [--profiles desktop1440p,desktopMac2x,laptopSafari2x,iphonePortrait3x,iphoneLandscape3x,iphoneChrome3x,androidChrome120,mobile4x]')
   }
-  const chromeBin = args.cdpUrl ? '' : findChromeBinary(args.chrome)
+  await assertGuiHostReady()
+  const resolvedProfiles = args.profiles.map(key => {
+    const p = BENCH_PROFILES[key]
+    if (!p) throw new Error(`Unknown benchmark profile "${key}". Valid: ${Object.keys(BENCH_PROFILES).join(', ')}`)
+    return p
+  })
+  const hasChromium = resolvedProfiles.some(p => p.browserEngine !== 'webkit')
+  const chromeBin = (!hasChromium || args.cdpUrl) ? '' : findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
   const server = isUrl ? null : await startStaticServer(args.preview)
   const previewUrl = isUrl ? args.preview : server.url
 
   try {
     const results = {}
-    for (const key of args.profiles) {
-      const profile = BENCH_PROFILES[key]
-      if (!profile) throw new Error(`Unknown benchmark profile "${key}". Valid: ${Object.keys(BENCH_PROFILES).join(', ')}`)
+    // Phase 1: Chromium profiles sequentially
+    for (const profile of resolvedProfiles.filter(p => p.browserEngine !== 'webkit')) {
       const prod = await measure5v5Run(args.prod, profile, {
         label: `Prod v1.31 (${profile.title})`,
         chromeBin,
@@ -526,15 +745,47 @@ async function main() {
         cdpUrl: args.cdpUrl,
         allowSoftware: args.allowSoftware,
       })
-      results[key] = {
+      results[profile.key] = {
         profile: profile.title,
+        specClass: profile.specClass,
+        browserEngine: 'chromium',
         prod,
         preview,
         deltas: computeProfileDeltas(prod, preview),
       }
     }
+    // Phase 2: Real Apple WebKit profiles sequentially — launch a fresh WebKit GPUProcess per
+    // profile pair (matching Chromium's launchIsolatedChrome) so 8x ~300MB contexts never pile up.
+    const webkitProfiles = resolvedProfiles.filter(p => p.browserEngine === 'webkit')
+    for (const profile of webkitProfiles) {
+      const webkitBrowser = await launchWebKitBrowser({ headless: true })
+      try {
+        const prod = await measure5v5WebKitRun(args.prod, profile, {
+          label: `Prod v1.31 (${profile.title})`,
+          webkitBrowser,
+          allowSoftware: args.allowSoftware,
+        })
+        const preview = await measure5v5WebKitRun(previewUrl, profile, {
+          label: `Preview WebGPU (${profile.title})`,
+          webkitBrowser,
+          allowSoftware: args.allowSoftware,
+        })
+        results[profile.key] = {
+          profile: profile.title,
+          specClass: profile.specClass,
+          browserEngine: 'webkit',
+          prod,
+          preview,
+          deltas: computeProfileDeltas(prod, preview),
+        }
+      } finally {
+        await webkitBrowser.close().catch(() => {})
+        await sleep(350)
+      }
+    }
     console.log(JSON.stringify({
       timestamp: new Date().toISOString(),
+      systemLoad: inspectSystemLoad(),
       prodUrl: args.prod,
       previewUrl,
       profiles: results,

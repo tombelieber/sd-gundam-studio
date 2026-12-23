@@ -16,6 +16,16 @@ import { pathToFileURL } from 'node:url'
 import zlib from 'node:zlib'
 import { encodeBinaryFrame } from '../arena/network-binary.mjs'
 import { encodeReplayContainer } from '../arena/replay-format.mjs'
+import {
+  ALL_PERF_SPECS,
+  REQUIRED_BROWSER_ENGINES,
+  REQUIRED_SPEC_CLASSES,
+  USER_AGENTS,
+  WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
+  assertGuiHostReady,
+  inspectSystemLoad,
+  launchWebKitBrowser,
+} from './perf-specs.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -276,12 +286,14 @@ export function measureSiteBundle(siteDir) {
 }
 
 export function isSoftwareRenderer(renderer) {
-  return /swiftshader|llvmpipe|softpipe|basic render driver|software rasterizer/i.test(String(renderer || ''))
+  return /swiftshader|llvmpipe|lavapipe|softpipe|apple software|basic render driver|software rasterizer|software renderer/i.test(String(renderer || ''))
 }
 
 export function evaluateBudgets(budgetDoc, metrics, errors = []) {
   const failures = []
   const scenarios = budgetDoc?.scenarios || {}
+  const coveredSpecClasses = new Set()
+  const coveredBrowserEngines = new Set()
 
   for (const err of errors) {
     failures.push({ scenario: 'runtime', metric: 'consoleError', detail: String(err) })
@@ -292,6 +304,34 @@ export function evaluateBudgets(budgetDoc, metrics, errors = []) {
     if (!measured) {
       failures.push({ scenario: scenarioName, metric: 'missing', detail: `Missing measured results for ${scenarioName}` })
       continue
+    }
+    const specClass = measured.specClass || limits.specClass || null
+    const browserEngine = measured.browserEngine || limits.browserEngine || null
+    if (specClass) coveredSpecClasses.add(specClass)
+    if (browserEngine) coveredBrowserEngines.add(browserEngine)
+
+    if (limits.browserEngine && measured.browserEngine && measured.browserEngine !== limits.browserEngine) {
+      failures.push({
+        scenario: scenarioName,
+        metric: 'browserEngine',
+        limit: limits.browserEngine,
+        actual: measured.browserEngine,
+        detail: `${scenarioName} ran on ${measured.browserEngine} instead of required ${limits.browserEngine}`,
+      })
+    }
+    if (
+      limits.expectedProfile &&
+      measured.autoFitProfile &&
+      measured.backend === 'webgpu' &&
+      measured.autoFitProfile !== limits.expectedProfile
+    ) {
+      failures.push({
+        scenario: scenarioName,
+        metric: 'autoFitProfile',
+        limit: limits.expectedProfile,
+        actual: measured.autoFitProfile,
+        detail: `${scenarioName} selected autoFit.profile="${measured.autoFitProfile}" instead of "${limits.expectedProfile}"`,
+      })
     }
     for (const [limitKey, metricKey, mode, label] of BUDGET_CHECKS) {
       if (limits[limitKey] == null) continue
@@ -377,7 +417,39 @@ export function evaluateBudgets(budgetDoc, metrics, errors = []) {
     }
   }
 
-  return { ok: failures.length === 0, failures }
+  if (Array.isArray(budgetDoc?.requiredSpecClasses)) {
+    for (const reqSpec of budgetDoc.requiredSpecClasses) {
+      if (!coveredSpecClasses.has(reqSpec)) {
+        failures.push({
+          scenario: 'specCoverage',
+          metric: 'requiredSpecClasses',
+          limit: reqSpec,
+          actual: [...coveredSpecClasses].join(','),
+          detail: `Missing required spec class "${reqSpec}" (must cover all: ${budgetDoc.requiredSpecClasses.join(', ')})`,
+        })
+      }
+    }
+  }
+  if (Array.isArray(budgetDoc?.requiredBrowserEngines)) {
+    for (const reqEng of budgetDoc.requiredBrowserEngines) {
+      if (!coveredBrowserEngines.has(reqEng)) {
+        failures.push({
+          scenario: 'engineCoverage',
+          metric: 'requiredBrowserEngines',
+          limit: reqEng,
+          actual: [...coveredBrowserEngines].join(','),
+          detail: `Missing required browser engine "${reqEng}" (must cover all: ${budgetDoc.requiredBrowserEngines.join(', ')})`,
+        })
+      }
+    }
+  }
+
+  return {
+    ok: failures.length === 0,
+    failures,
+    specClassesCovered: [...coveredSpecClasses],
+    browserEnginesCovered: [...coveredBrowserEngines],
+  }
 }
 
 /**
@@ -717,28 +789,40 @@ async function withScenarioPage(chrome, fn) {
     const result = await fn(page)
     return { result, errors }
   } finally {
+    try { await page.send('Page.navigate', { url: 'about:blank' }) } catch {}
     page.close()
     try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+    // Give Dawn CrGpuMain ~350ms to finish releasing the previous tab's ~450MB Metal GPUDevice
+    // so device teardown never collides with the next scenario's Clash entry window.
+    await sleep(350)
   }
 }
 
-async function bootPlayPage(page, playUrl, { mobile = false, cpuRate = 1 } = {}) {
+async function bootPlayPage(page, playUrl, {
+  mobile = false,
+  cpuRate = 1,
+  width = mobile ? 844 : 1280,
+  height = mobile ? 390 : 720,
+  dpr = mobile ? 2 : 1,
+  ua = null,
+  platform = null,
+  orientation = mobile ? { type: 'landscapePrimary', angle: 90 } : null,
+} = {}) {
+  if (ua) {
+    await page.send('Emulation.setUserAgentOverride', {
+      userAgent: ua,
+      ...(platform ? { platform } : {}),
+    })
+  }
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: dpr,
+    mobile: Boolean(mobile),
+    ...(orientation ? { screenOrientation: orientation } : {}),
+  })
   if (mobile) {
-    await page.send('Emulation.setDeviceMetricsOverride', {
-      width: 844,
-      height: 390,
-      deviceScaleFactor: 2,
-      mobile: true,
-      screenOrientation: { type: 'landscapePrimary', angle: 90 },
-    })
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-  } else {
-    await page.send('Emulation.setDeviceMetricsOverride', {
-      width: 1280,
-      height: 720,
-      deviceScaleFactor: 1,
-      mobile: false,
-    })
   }
   if (cpuRate > 1) {
     await page.send('Emulation.setCPUThrottlingRate', { rate: cpuRate })
@@ -806,13 +890,45 @@ async function selectClash5v5Mode(page) {
 }
 
 async function runDesktopDrill(chrome, playUrl) {
+  return runChromiumSpecDrill(chrome, playUrl, {
+    specClass: 'desktop',
+    width: 1280,
+    height: 720,
+    dpr: 1,
+    mobile: false,
+    cpuRate: 1,
+    ua: USER_AGENTS.macosChrome,
+    platform: 'MacIntel',
+  })
+}
+
+async function runChromiumSpecDrill(chrome, playUrl, {
+  specClass,
+  width,
+  height,
+  dpr,
+  mobile = false,
+  cpuRate = 1,
+  ua = null,
+  platform = null,
+  orientation = null,
+}) {
   return withScenarioPage(chrome, async (page) => {
-    const { bootMs } = await bootPlayPage(page, playUrl, { mobile: false, cpuRate: 1 })
+    const { bootMs } = await bootPlayPage(page, playUrl, {
+      mobile,
+      cpuRate,
+      width,
+      height,
+      dpr,
+      ua,
+      platform,
+      orientation,
+    })
     const renderer = await probeWebGlRenderer(page)
     await selectClash5v5Mode(page)
     await page.evalJson(`window.__arenaMetrics.reset()`)
     await clickElementById(page, 'drill')
-    await sleep(2200)
+    await sleep(mobile ? 2400 : 2200)
 
     const entryRep = await page.evalJson(`window.__arenaMetrics.report()`)
     const entryFreezes120 = entryRep?.freezes120 ?? 0
@@ -820,11 +936,78 @@ async function runDesktopDrill(chrome, playUrl) {
     const programsBefore = entryRep?.gpu?.programs ?? 0
     await page.evalJson(`window.__arenaMetrics.reset()`)
 
+    const cx = Math.round(width * 0.5)
+    const cy = Math.round(height * 0.5)
+    if (mobile) {
+      await sleep(500)
+      await tapKey(page, 'KeyR', 'r', 82)
+      await sleep(1600)
+      const wolRepA = await page.evalJson(`window.__arenaMetrics.report()`)
+      await sleep(50)
+      const wolRepB = await page.evalJson(`window.__arenaMetrics.report()`)
+      const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
+      await tapKey(page, 'KeyQ', 'q', 81)
+      await sleep(1200)
+      const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
+      const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
+      let postGcHeapMb = finalRep?.heapMb ?? null
+      try {
+        await page.send('HeapProfiler.enable')
+        await page.send('HeapProfiler.collectGarbage')
+        const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
+        if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
+      } catch {}
+      const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+      const vramInfo = extractTruthfulVram(engineInfo, finalRep)
+      return {
+        renderer,
+        bootMs,
+        engineInfo,
+        metrics: {
+          specClass,
+          browserEngine: 'chromium',
+          backend: engineInfo?.backend || 'webgl2',
+          autoFitProfile: engineInfo?.autoFit?.profile ?? null,
+          viewport: `${width}x${height}@${dpr}x`,
+          cpuRate,
+          mode: 'clash-5v5',
+          frames: finalRep.frames,
+          fpsAvg: truthful.fpsAvg,
+          frameP95Ms: truthful.frameP95Ms,
+          maxMs: truthful.maxMs,
+          workerActive: truthful.workerActive,
+          workerFps: truthful.workerFps,
+          workerP95Ms: truthful.workerP95Ms,
+          workerMaxMs: truthful.workerMaxMs,
+          mainThreadFpsAvg: truthful.mainThreadFpsAvg,
+          entryFreezes120,
+          entryMaxMs,
+          paced120Pct: truthful.paced120Pct,
+          hitches33: finalRep.hitches33,
+          hitches50: finalRep.hitches50 ?? 0,
+          freezes120: finalRep.freezes120,
+          gpuDriverStalls50: truthful.gpuDriverStalls50,
+          callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
+          trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+          textures: wolRep?.gpu?.textures ?? finalRep?.gpu?.textures ?? 0,
+          jsP95Ms: finalRep?.js?.p95 ?? 0,
+          renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
+          hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
+          heapMb: finalRep?.heapMb ?? null,
+          postGcHeapMb,
+          vramMb: vramInfo.vramMb,
+          vramBreakdown: vramInfo.vramBreakdown,
+          verdict: finalRep?.verdict ?? 'unknown',
+          worst: (finalRep?.worst || []).slice(0, 3),
+        },
+      }
+    }
+
     // Full 5v5 Kowloon Clash fight stress:
     // Heavy Chest Cannon (1+LMB) -> R WOL deploy -> DRAGOON Swarm (3+RMB) -> Q Full Burst -> G side shield -> R retract
     await tapKey(page, 'Digit1', '1', 49)
     await sleep(120)
-    await clickMouse(page, 640, 360, 'left', 120)
+    await clickMouse(page, cx, cy, 'left', 120)
     await sleep(450)
     await tapKey(page, 'KeyR', 'r', 82)
     await sleep(1400)
@@ -836,7 +1019,7 @@ async function runDesktopDrill(chrome, playUrl) {
 
     await tapKey(page, 'Digit3', '3', 51)
     await sleep(120)
-    await clickMouse(page, 640, 360, 'right')
+    await clickMouse(page, cx, cy, 'right')
     await sleep(700)
 
     await tapKey(page, 'KeyQ', 'q', 81)
@@ -864,6 +1047,12 @@ async function runDesktopDrill(chrome, playUrl) {
       bootMs,
       engineInfo,
       metrics: {
+        specClass,
+        browserEngine: 'chromium',
+        backend: engineInfo?.backend || 'webgl2',
+        autoFitProfile: engineInfo?.autoFit?.profile ?? null,
+        viewport: `${width}x${height}@${dpr}x`,
+        cpuRate,
         mode: 'clash-5v5',
         frames: finalRep.frames,
         fpsAvg: truthful.fpsAvg,
@@ -900,6 +1089,149 @@ async function runDesktopDrill(chrome, playUrl) {
       },
     }
   })
+}
+
+async function runWebKitSpecDrill(webkitBrowser, playUrl, spec) {
+  const errors = []
+  const ctx = await webkitBrowser.newContext({
+    userAgent: spec.ua,
+    viewport: { width: spec.width, height: spec.height },
+    deviceScaleFactor: spec.dpr,
+    isMobile: Boolean(spec.mobile),
+    hasTouch: Boolean(spec.hasTouch),
+  })
+  const page = await ctx.newPage()
+  try {
+    await page.addInitScript(WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT)
+    page.on('pageerror', err => errors.push(`exception: ${err?.message || err}`))
+    page.on('console', msg => {
+      if (msg.type() !== 'error') return
+      const text = msg.text()
+      if (IGNORED_STATIC_404_RE.test(text) || /status of 404/i.test(text)) return
+      errors.push(`console.error: ${text}`)
+    })
+
+    const t0 = performance.now()
+    await page.goto(playUrl, { waitUntil: 'domcontentloaded', timeout: 25000 })
+    await page.waitForFunction(
+      () => Boolean(
+        window.__arenaMetrics?.report &&
+        document.getElementById('loading')?.hidden === true &&
+        document.getElementById('drill') &&
+        !document.getElementById('drill').disabled
+      ),
+      null,
+      { timeout: 25000 },
+    )
+    const bootMs = Math.round(performance.now() - t0)
+    const renderer = await page.evaluate(() => {
+      const c = document.createElement('canvas')
+      const gl = c.getContext('webgl2') || c.getContext('webgl')
+      if (!gl) return 'NO_WEBGL'
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      return String(r || 'UNKNOWN')
+    })
+
+    await page.waitForFunction(
+      () => Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady),
+      null,
+      { timeout: 25000 },
+    )
+    await sleep(spec.mobile ? 900 : 700)
+
+    await page.evaluate(() => document.getElementById('rules')?.click())
+    await page.waitForFunction(() => Boolean(document.getElementById('panel')?.open && document.getElementById('type2')), null, { timeout: 5000 })
+    await page.evaluate(() => document.getElementById('type2')?.click())
+    await page.waitForFunction(() => !document.getElementById('panel')?.open, null, { timeout: 4000 })
+    await sleep(150)
+
+    await page.evaluate(() => {
+      window.__arenaMetrics.reset()
+      document.getElementById('drill')?.click()
+    })
+    await sleep(spec.mobile ? 2300 : 2100)
+    const entryRep = await page.evaluate(() => window.__arenaMetrics.report())
+    const entryFreezes120 = entryRep?.freezes120 ?? 0
+    const entryMaxMs = entryRep?.maxMs ?? 0
+    const programsBefore = entryRep?.gpu?.programs ?? 0
+
+    await page.evaluate(() => window.__arenaMetrics.reset())
+    await sleep(350)
+    await page.keyboard.press('KeyR')
+    await sleep(1450)
+    const wolRepA = await page.evaluate(() => window.__arenaMetrics.report())
+    await sleep(50)
+    const wolRepB = await page.evaluate(() => window.__arenaMetrics.report())
+    const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
+    await page.keyboard.press('KeyQ')
+    await sleep(1300)
+    if (!spec.mobile) {
+      await page.keyboard.press('KeyG')
+      await sleep(450)
+      await page.keyboard.press('KeyR')
+      await sleep(900)
+    }
+
+    const { finalRep, engineInfo, gpuUncaptured } = await page.evaluate(() => ({
+      finalRep: window.__arenaMetrics.report(),
+      engineInfo: window.__arenaEngine ? {
+        backend: window.__arenaEngine.backend,
+        isWebGPU: window.__arenaEngine.isWebGPU,
+        offscreenWorker: window.__arenaEngine.offscreenWorker,
+        vramMb: window.__arenaEngine.vramMb,
+        vram: window.__arenaEngine.vram,
+        autoFit: window.__arenaEngine.autoFit,
+        gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
+      } : null,
+      gpuUncaptured: window.__gpuUncapturedErrors || [],
+    }))
+    for (const gErr of gpuUncaptured) errors.push(`webgpu.uncapturederror: ${gErr}`)
+
+    const programsAfter = finalRep?.gpu?.programs ?? programsBefore
+    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
+    return {
+      errors,
+      renderer,
+      bootMs,
+      metrics: {
+        specClass: spec.specClass,
+        browserEngine: 'webkit',
+        backend: engineInfo?.backend || 'webgl2',
+        autoFitProfile: engineInfo?.autoFit?.profile ?? null,
+        viewport: `${spec.width}x${spec.height}@${spec.dpr}x`,
+        cpuRate: spec.cpuRate || 1,
+        mode: 'clash-5v5',
+        frames: finalRep?.frames ?? 0,
+        fpsAvg: truthful.fpsAvg,
+        frameP95Ms: truthful.frameP95Ms,
+        maxMs: truthful.maxMs,
+        entryFreezes120,
+        entryMaxMs,
+        hitches33: finalRep?.hitches33 ?? 0,
+        hitches50: finalRep?.hitches50 ?? 0,
+        freezes120: finalRep?.freezes120 ?? 0,
+        gpuDriverStalls50: truthful.gpuDriverStalls50,
+        programsBefore,
+        programsAfter,
+        programsDelta: Math.max(0, programsAfter - programsBefore),
+        callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
+        trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
+        textures: wolRep?.gpu?.textures ?? finalRep?.gpu?.textures ?? 0,
+        jsP95Ms: finalRep?.js?.p95 ?? 0,
+        renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
+        hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
+        vramMb: vramInfo.vramMb,
+        vramBreakdown: vramInfo.vramBreakdown,
+        verdict: finalRep?.verdict ?? 'unknown',
+        worst: (finalRep?.worst || []).slice(0, 3),
+      },
+    }
+  } finally {
+    await ctx.close().catch(() => {})
+  }
 }
 
 async function runDesktopExplore(chrome, playUrl) {
@@ -961,72 +1293,8 @@ async function runDesktopExplore(chrome, playUrl) {
 }
 
 async function runMobileDrill4x(chrome, playUrl) {
-  return withScenarioPage(chrome, async (page) => {
-    await bootPlayPage(page, playUrl, { mobile: true, cpuRate: 4 })
-    await selectClash5v5Mode(page)
-    await page.evalJson(`window.__arenaMetrics.reset()`)
-    await clickElementById(page, 'drill')
-    await sleep(2400)
-
-    const entryRep = await page.evalJson(`window.__arenaMetrics.report()`)
-    const entryFreezes120 = entryRep?.freezes120 ?? 0
-    const entryMaxMs = entryRep?.maxMs ?? 0
-    await page.evalJson(`window.__arenaMetrics.reset()`)
-    await sleep(500)
-    await tapKey(page, 'KeyR', 'r', 82)
-    await sleep(1600)
-    const wolRepA = await page.evalJson(`window.__arenaMetrics.report()`)
-    await sleep(50)
-    const wolRepB = await page.evalJson(`window.__arenaMetrics.report()`)
-    // Pick the steady-state non-mirror-refresh frame when the periodic 250ms ocean mirror tick lands on sample A.
-    const wolRep = (wolRepB?.gpu?.calls ?? Infinity) < (wolRepA?.gpu?.calls ?? Infinity) ? wolRepB : wolRepA
-    await tapKey(page, 'KeyQ', 'q', 81)
-    await sleep(1200)
-    const finalRep = await page.evalJson(`window.__arenaMetrics.report()`)
-    const engineInfo = await page.evalJson(`window.__arenaEngine ?? null`)
-    // Trigger GC strictly AFTER timed window completes to measure live retained heap.
-    let postGcHeapMb = finalRep?.heapMb ?? null
-    try {
-      await page.send('HeapProfiler.enable')
-      await page.send('HeapProfiler.collectGarbage')
-      const gcMb = await page.evalJson(`performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null`)
-      if (Number.isFinite(gcMb)) postGcHeapMb = gcMb
-    } catch {}
-    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
-    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
-
-    return {
-      mode: 'clash-5v5',
-      frames: finalRep.frames,
-      fpsAvg: truthful.fpsAvg,
-      frameP95Ms: truthful.frameP95Ms,
-      maxMs: truthful.maxMs,
-      workerActive: truthful.workerActive,
-      workerFps: truthful.workerFps,
-      workerP95Ms: truthful.workerP95Ms,
-      workerMaxMs: truthful.workerMaxMs,
-      mainThreadFpsAvg: truthful.mainThreadFpsAvg,
-      entryFreezes120,
-      entryMaxMs,
-      paced120Pct: truthful.paced120Pct,
-      hitches33: finalRep.hitches33,
-      hitches50: finalRep.hitches50 ?? 0,
-      freezes120: finalRep.freezes120,
-      gpuDriverStalls50: truthful.gpuDriverStalls50,
-      callsWol: wolRep?.gpu?.calls ?? finalRep?.gpu?.calls ?? 0,
-      trianglesWol: wolRep?.gpu?.triangles ?? finalRep?.gpu?.triangles ?? 0,
-      textures: wolRep?.gpu?.textures ?? finalRep?.gpu?.textures ?? 0,
-      jsP95Ms: finalRep?.js?.p95 ?? 0,
-      renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
-      hudMaxMs: finalRep?.phases?.hud?.max ?? 0,
-      heapMb: finalRep?.heapMb ?? null,
-      postGcHeapMb,
-      vramMb: vramInfo.vramMb,
-      vramBreakdown: vramInfo.vramBreakdown,
-      verdict: finalRep?.verdict ?? 'unknown',
-      worst: (finalRep?.worst || []).slice(0, 3),
-    }
-  })
+  const run = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.mobileAndroidChrome4x)
+  return { result: run.result.metrics, errors: run.errors }
 }
 
 /**
@@ -1257,9 +1525,12 @@ async function main() {
   const chromeBin = findChromeBinary(typeof opts.chrome === 'string' ? opts.chrome : '')
 
   const startedAt = performance.now()
+  const systemLoad = inspectSystemLoad()
   let server = null
   let chrome = null
+  let webkitBrowser = null
   try {
+    await assertGuiHostReady()
     let playUrl = ''
     if (opts.site) {
       server = await startStaticServer(opts.site)
@@ -1273,6 +1544,7 @@ async function main() {
       playUrl = u.toString()
     }
 
+    // Phase 1: Chromium/Dawn Metal runs (Desktop + Laptop Retina Chrome + Mobile Android Chrome 4x)
     chrome = await launchChrome(chromeBin)
     const allErrors = []
 
@@ -1284,14 +1556,41 @@ async function main() {
       throw new Error(`Refusing software WebGL renderer "${renderer}". Run on real GPU or pass --allow-software explicitly.`)
     }
 
+    const desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
+    allErrors.push(...desktop1440pRun.errors.map(e => `[desktop1440pDrill] ${e}`))
+
     const exploreRun = await runDesktopExplore(chrome, playUrl)
     allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
 
     const routeRun = await runDesktopRoute(chrome, playUrl)
     allErrors.push(...routeRun.errors.map(e => `[desktopRoute] ${e}`))
 
+    const laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
+    allErrors.push(...laptopChromeRun.errors.map(e => `[laptopChromeDrill] ${e}`))
+
     const mobileRun = await runMobileDrill4x(chrome, playUrl)
     allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
+
+    // Close Chrome completely BEFORE launching Apple WebKit so CrGpuMain releases Metal (0 GPU contention).
+    await chrome.close()
+    chrome = null
+
+    // Phase 2: Real Apple WebKit/Safari Metal runs (Laptop Safari + Mobile iOS Safari + Mobile iOS Chrome CriOS)
+    webkitBrowser = await launchWebKitBrowser({ headless: true })
+    const laptopSafariRun = await runWebKitSpecDrill(webkitBrowser, playUrl, ALL_PERF_SPECS.laptopSafariRetina)
+    allErrors.push(...laptopSafariRun.errors.map(e => `[laptopSafariDrill] ${e}`))
+    if (!opts['allow-software'] && isSoftwareRenderer(laptopSafariRun.renderer)) {
+      throw new Error(`Refusing software WebKit renderer "${laptopSafariRun.renderer}".`)
+    }
+
+    const mobileIosSafariRun = await runWebKitSpecDrill(webkitBrowser, playUrl, ALL_PERF_SPECS.mobileIosSafari)
+    allErrors.push(...mobileIosSafariRun.errors.map(e => `[mobileIosSafariDrill] ${e}`))
+
+    const mobileIosChromeRun = await runWebKitSpecDrill(webkitBrowser, playUrl, ALL_PERF_SPECS.mobileIosChrome)
+    allErrors.push(...mobileIosChromeRun.errors.map(e => `[mobileIosChromeDrill] ${e}`))
+
+    await webkitBrowser.close()
+    webkitBrowser = null
 
     const coldLoad = {
       bootMs: drillRun.result.bootMs,
@@ -1300,8 +1599,21 @@ async function main() {
     const metrics = {
       coldLoad,
       desktopDrill: drillRun.result.metrics,
-      desktopExplore: exploreRun.result,
-      desktopRoute: routeRun.result,
+      desktop1440pDrill: desktop1440pRun.result.metrics,
+      desktopExplore: {
+        specClass: 'desktop',
+        browserEngine: 'chromium',
+        ...exploreRun.result,
+      },
+      desktopRoute: {
+        specClass: 'desktop',
+        browserEngine: 'chromium',
+        ...routeRun.result,
+      },
+      laptopChromeDrill: laptopChromeRun.result.metrics,
+      laptopSafariDrill: laptopSafariRun.metrics,
+      mobileIosSafariDrill: mobileIosSafariRun.metrics,
+      mobileIosChromeDrill: mobileIosChromeRun.metrics,
       mobileDrill4x: mobileRun.result,
     }
 
@@ -1310,12 +1622,16 @@ async function main() {
 
     const engineInfo = drillRun.result.engineInfo ?? null
     const receipt = {
-      version: 1,
+      version: 2,
       headSha,
       shortSha,
       passed: evaluation.ok,
       timestamp: new Date().toISOString(),
       renderer,
+      webkitRenderer: laptopSafariRun.renderer,
+      specClassesCovered: evaluation.specClassesCovered || REQUIRED_SPEC_CLASSES,
+      browserEnginesCovered: evaluation.browserEnginesCovered || REQUIRED_BROWSER_ENGINES,
+      systemLoad,
       querySuffix,
       elapsedSec,
       engineInfo,
@@ -1336,20 +1652,30 @@ async function main() {
       passed: evaluation.ok,
       headSha: shortSha,
       renderer,
+      webkitRenderer: laptopSafariRun.renderer,
+      specClassesCovered: receipt.specClassesCovered,
+      browserEnginesCovered: receipt.browserEnginesCovered,
+      systemLoad,
       querySuffix,
       elapsedSec,
       engineInfo,
       receipt: receiptPath,
       coldLoad: metrics.coldLoad,
       desktopDrill: metrics.desktopDrill,
+      desktop1440pDrill: metrics.desktop1440pDrill,
       desktopExplore: metrics.desktopExplore,
       desktopRoute: metrics.desktopRoute,
+      laptopChromeDrill: metrics.laptopChromeDrill,
+      laptopSafariDrill: metrics.laptopSafariDrill,
+      mobileIosSafariDrill: metrics.mobileIosSafariDrill,
+      mobileIosChromeDrill: metrics.mobileIosChromeDrill,
       mobileDrill4x: metrics.mobileDrill4x,
       failures: evaluation.failures,
     }
     console.log(JSON.stringify(summary, null, 2))
     process.exit(evaluation.ok ? 0 : 1)
   } finally {
+    if (webkitBrowser) await webkitBrowser.close().catch(() => {})
     if (chrome) await chrome.close()
     if (server) await server.close()
   }

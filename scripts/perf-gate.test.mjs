@@ -7,7 +7,8 @@ import zlib from 'node:zlib'
 import { decodeReplayContainer } from '../arena/replay-format.mjs'
 import { createReplayPlayer } from '../arena/replay-player.mjs'
 import { BENCH_PROFILES, computeProfileDeltas, pctDelta } from './bench-5v5-vs-prod.mjs'
-import { evaluate120HzTarget, summarizeFrameIntervals } from './bench-120hz-target.mjs'
+import { BENCH_120HZ_SPECS, evaluate120HzTarget, summarizeFrameIntervals } from './bench-120hz-target.mjs'
+import { REQUIRED_BROWSER_ENGINES, REQUIRED_SPEC_CLASSES } from './perf-specs.mjs'
 import {
   buildAuditRouteSgrep,
   evaluateBudgets,
@@ -42,6 +43,10 @@ const GOOD_METRICS = {
     cityBinBytes: 446082,
   },
   desktopDrill: {
+    specClass: 'desktop',
+    browserEngine: 'chromium',
+    backend: 'webgpu',
+    autoFitProfile: 'desktop-webgpu-main',
     frames: 320,
     maxMs: 17.4,
     entryFreezes120: 0,
@@ -57,7 +62,31 @@ const GOOD_METRICS = {
     hudMaxMs: 1.5,
     vramMb: 180,
   },
+  desktop1440pDrill: {
+    specClass: 'desktop',
+    browserEngine: 'chromium',
+    backend: 'webgpu',
+    autoFitProfile: 'desktop-webgpu-main',
+    frames: 310,
+    maxMs: 17.8,
+    entryFreezes120: 0,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    programsDelta: 0,
+    callsWol: 112,
+    trianglesWol: 1225000,
+    jsP95Ms: 4.4,
+    renderP95Ms: 1.8,
+    hudMaxMs: 1.6,
+    vramMb: 321,
+  },
   desktopExplore: {
+    specClass: 'desktop',
+    browserEngine: 'chromium',
+    backend: 'webgpu',
+    autoFitProfile: 'desktop-webgpu-main',
     frames: 150,
     maxMs: 17.0,
     hitches50: 0,
@@ -67,6 +96,10 @@ const GOOD_METRICS = {
     trianglesWol: 1450000,
   },
   desktopRoute: {
+    specClass: 'desktop',
+    browserEngine: 'chromium',
+    backend: 'webgpu',
+    autoFitProfile: 'desktop-webgpu-main',
     frames: 390,
     maxMs: 17.2,
     hitches33: 0,
@@ -78,7 +111,89 @@ const GOOD_METRICS = {
     hudMaxMs: 1.2,
     vramMb: 285,
   },
+  laptopChromeDrill: {
+    specClass: 'laptop',
+    browserEngine: 'chromium',
+    backend: 'webgpu',
+    autoFitProfile: 'desktop-webgpu-main',
+    frames: 300,
+    maxMs: 18.2,
+    entryFreezes120: 0,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    programsDelta: 0,
+    callsWol: 112,
+    trianglesWol: 1225000,
+    jsP95Ms: 4.8,
+    renderP95Ms: 1.9,
+    hudMaxMs: 1.7,
+    vramMb: 321,
+  },
+  laptopSafariDrill: {
+    specClass: 'laptop',
+    browserEngine: 'webkit',
+    backend: 'webgpu',
+    autoFitProfile: 'desktop-webgpu-main',
+    frames: 180,
+    maxMs: 24.0,
+    entryFreezes120: 0,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    programsDelta: 0,
+    callsWol: 112,
+    trianglesWol: 1225000,
+    jsP95Ms: 8.2,
+    renderP95Ms: 2.9,
+    hudMaxMs: 2.0,
+    vramMb: 321,
+  },
+  mobileIosSafariDrill: {
+    specClass: 'mobile-ios-safari',
+    browserEngine: 'webkit',
+    backend: 'webgpu',
+    autoFitProfile: 'ios-safari-webgpu-adaptive',
+    frames: 180,
+    maxMs: 26.0,
+    entryFreezes120: 0,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    callsWol: 82,
+    trianglesWol: 295000,
+    hudMaxMs: 2.2,
+    jsP95Ms: 7.4,
+    renderP95Ms: 2.3,
+    vramMb: 199,
+  },
+  mobileIosChromeDrill: {
+    specClass: 'mobile-chrome',
+    browserEngine: 'webkit',
+    backend: 'webgpu',
+    autoFitProfile: 'ios-safari-webgpu-adaptive',
+    frames: 180,
+    maxMs: 25.0,
+    entryFreezes120: 0,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    callsWol: 82,
+    trianglesWol: 295000,
+    hudMaxMs: 2.2,
+    jsP95Ms: 7.8,
+    renderP95Ms: 2.5,
+    vramMb: 199,
+  },
   mobileDrill4x: {
+    specClass: 'mobile-chrome',
+    browserEngine: 'chromium',
+    backend: 'webgpu',
+    autoFitProfile: 'android-webgpu-120',
     frames: 180,
     maxMs: 27.6,
     entryFreezes120: 0,
@@ -91,7 +206,7 @@ const GOOD_METRICS = {
     hudMaxMs: 2.4,
     jsP95Ms: 11.2,
     postGcHeapMb: 178,
-    vramMb: 120,
+    vramMb: 202,
   },
 }
 
@@ -152,10 +267,46 @@ test('ratchetBudgets only tightens caps and never loosens existing budgets', () 
   assert.ok(Number.isFinite(midSnap.me.x) && Number.isFinite(midSnap.me.yaw))
 })
 
-test('isSoftwareRenderer rejects SwiftShader/llvmpipe and allows Metal', () => {
+test('isSoftwareRenderer rejects SwiftShader/llvmpipe/Apple Software and allows Metal', () => {
   assert.equal(isSoftwareRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))'), true)
   assert.equal(isSoftwareRenderer('llvmpipe (LLVM 15.0.7, 256 bits)'), true)
+  assert.equal(isSoftwareRenderer('Apple Software Renderer'), true)
   assert.equal(isSoftwareRenderer('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)'), false)
+  assert.equal(isSoftwareRenderer('Apple GPU'), false)
+})
+
+test('evaluateBudgets & benchmark matrices enforce ALL specs (Desktop, Laptop, Mobile iOS Safari WebKit, Mobile Chrome CriOS/Android)', () => {
+  // 1. Healthy all-spec metrics cover all 4 spec classes & both engines
+  const okRes = evaluateBudgets(BUDGETS, GOOD_METRICS, [])
+  assert.equal(okRes.ok, true, JSON.stringify(okRes.failures))
+  for (const sc of REQUIRED_SPEC_CLASSES) assert.ok(okRes.specClassesCovered.includes(sc), `missing specClass ${sc}`)
+  for (const eng of REQUIRED_BROWSER_ENGINES) assert.ok(okRes.browserEnginesCovered.includes(eng), `missing engine ${eng}`)
+
+  // 2. Spoofing iOS Safari on Chromium instead of real WebKit fails closed
+  const fakeSafariOnChrome = structuredClone(GOOD_METRICS)
+  fakeSafariOnChrome.mobileIosSafariDrill.browserEngine = 'chromium'
+  const fakeRes = evaluateBudgets(BUDGETS, fakeSafariOnChrome, [])
+  assert.equal(fakeRes.ok, false)
+  assert.ok(fakeRes.failures.some(f => f.scenario === 'mobileIosSafariDrill' && f.metric === 'browserEngine'))
+
+  // 3. Wrong autoFitProfile (e.g. desktop-webgpu-worker instead of ios-safari-webgpu-adaptive or android-webgpu-120) fails closed
+  const wrongProfile = structuredClone(GOOD_METRICS)
+  wrongProfile.mobileDrill4x.autoFitProfile = 'desktop-webgpu-worker'
+  const wrongProfRes = evaluateBudgets(BUDGETS, wrongProfile, [])
+  assert.equal(wrongProfRes.ok, false)
+  assert.ok(wrongProfRes.failures.some(f => f.scenario === 'mobileDrill4x' && f.metric === 'autoFitProfile'))
+
+  // 4. Both bench-120hz-target and bench-5v5-vs-prod cover all 4 spec classes and both browser engines
+  const hzSpecList = Object.values(BENCH_120HZ_SPECS)
+  const b5SpecList = Object.values(BENCH_PROFILES)
+  for (const sc of REQUIRED_SPEC_CLASSES) {
+    assert.ok(hzSpecList.some(s => s.specClass === sc), `BENCH_120HZ_SPECS missing ${sc}`)
+    assert.ok(b5SpecList.some(s => s.specClass === sc), `BENCH_PROFILES missing ${sc}`)
+  }
+  for (const eng of REQUIRED_BROWSER_ENGINES) {
+    assert.ok(hzSpecList.some(s => s.browserEngine === eng), `BENCH_120HZ_SPECS missing ${eng}`)
+    assert.ok(b5SpecList.some(s => s.browserEngine === eng), `BENCH_PROFILES missing ${eng}`)
+  }
 })
 
 test('extractTruthfulFrameMetrics prefers presented worker intervals over idle Main-Thread rAF when Offscreen Worker is active', () => {
