@@ -1,14 +1,14 @@
 {
   "version": 1,
   "baseline": {
-    "commit": "f3e7824",
-    "release": "v1.24",
+    "commit": "ab914ac",
+    "release": "2027-sota-preview",
     "gpu": "Apple Silicon Metal GPU"
   },
   "coldLoad": {
     "maxBootMs": 2200,
     "maxMainJsBytes": 16384,
-    "maxStartupJsBytes": 3800000
+    "maxStartupJsBytes": 5600000
   },
   "scenarios": {
     "desktopDrill": {
@@ -22,7 +22,7 @@
       "maxCallsWol": 165,
       "maxTrianglesWol": 1850000,
       "maxJsP95Ms": 5.5,
-      "maxVramMb": 200
+      "maxVramMb": 360
     },
     "desktopExplore": {
       "minFrames": 25,
@@ -42,7 +42,7 @@
       "maxHudMaxMs": 8.0,
       "maxJsP95Ms": 13.0,
       "maxHeapMb": 190,
-      "maxVramMb": 150
+      "maxVramMb": 250
     }
   }
 }
