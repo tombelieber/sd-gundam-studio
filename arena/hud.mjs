@@ -32,7 +32,59 @@ const titles={
   clock:['Clock Tower','尖沙咀鐘樓'],museum:['Space Museum','香港太空館'],hsbc:['HSBC Main Building','滙豐總行大廈'],
   k11:['Victoria Dockside','尖沙咀海濱'],wheel:['Observation Wheel','香港摩天輪'],hopewell:['Hopewell Centre','合和中心']
 }
-function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54){
+const bearingCandidatesScratch=new Float64Array(16)
+const bearingAvoidScratch=[]
+const noticeRectScratch={left:0,top:0,right:0,bottom:0}
+const inviteRectScratch={left:0,top:0,right:0,bottom:0}
+const stackedRectScratch={left:0,top:0,right:0,bottom:0}
+const fwRectScratch={left:0,top:0,right:0,bottom:0,width:0,height:0,compact:false,caption:'',meters:0}
+const bearingRectScratch={left:0,top:0,right:0,bottom:0,width:0,height:27,label:''}
+
+// Pure zero-allocation solver: reserve active flightWarning, #notice, miniRoster, and
+// stacked top cards so bearing() (e.g. `ICC 1028 m`) NEVER overlaps any active banner.
+export function resolveBearingLabelY(cx,cy,len,h,topSafeY,bottomHudTop,avoidBoxes=null,gap=8){
+  const minY=topSafeY+14
+  const maxY=bottomHudTop-15
+  if(maxY<minY)return null
+  const halfW=len*0.5
+  const bLeft=cx-halfW
+  const bRight=cx+halfW
+  const rawOffset=cy>h/2?55:-53
+  const prefY=clamp(cy+rawOffset,minY,maxY)
+  const altY=clamp(cy-rawOffset,minY,maxY)
+  const overlaps=y=>{
+    if(!avoidBoxes||!avoidBoxes.length)return false
+    const top=y-14,bottom=y+13
+    for(let i=0;i<avoidBoxes.length;i++){
+      const r=avoidBoxes[i]
+      if(!r)continue
+      if(bRight>r.left-gap&&bLeft<r.right+gap&&bottom>r.top-gap&&top<r.bottom+gap)return true
+    }
+    return false
+  }
+  if(!overlaps(prefY))return prefY
+  if(!overlaps(altY))return altY
+  let count=0
+  for(let i=0;i<avoidBoxes.length&&count+2<=bearingCandidatesScratch.length;i++){
+    const r=avoidBoxes[i]
+    if(!r)continue
+    if(bRight<=r.left-gap||bLeft>=r.right+gap)continue
+    const below=r.bottom+gap+14
+    const above=r.top-gap-13
+    if(below>=minY&&below<=maxY)bearingCandidatesScratch[count++]=below
+    if(above>=minY&&above<=maxY)bearingCandidatesScratch[count++]=above
+  }
+  let bestY=null,bestDist=Infinity
+  for(let i=0;i<count;i++){
+    const y=bearingCandidatesScratch[i]
+    if(overlaps(y))continue
+    const d=Math.abs(y-prefY)
+    if(d<bestDist){bestDist=d;bestY=y}
+  }
+  return bestY
+}
+
+function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54,avoidBoxes=null,outRect=null){
   const code=typeof zh==='string'?(normalizeLocale(zh)||'en'):(zh?'zh-HK':'en')
   const isZh=isZhLocale(code)
   let aim=.26,hasChosen=false
@@ -45,18 +97,10 @@ function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54){
       hasChosen=true
     }
   }
-  if(!hasChosen)return
+  if(!hasChosen)return null
   const {x,y,b}=chosenScratch
   const d=Math.round(Math.hypot(p.x-b.x,p.y-b.h,p.z-b.z)*5)
   const cx=(x+1)*w/2,cy=(1-y)*h/2
-  const rawOffset=cy>h/2?55:-53
-  const offset=(cy+rawOffset+15>bottomHudTop&&cy-53-15>=topSafeY)?-53:rawOffset
-  const labelY=clamp(cy+offset,topSafeY+14,Math.max(topSafeY+14,bottomHudTop-15))
-  g.save()
-  g.globalAlpha=clamp((.26-aim)*14,0,1)
-  g.strokeStyle=blue;g.lineWidth=1.5
-  g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,labelY);g.stroke()
-  plate(g,cx-2,cy-2,4,4,blue,0)
   const title=translate(titles[b.key][0],titles[b.key][1],code)
   const label=(isZh||code==='en'?title:title)+'   '+d+' m'
   g.font='700 15px Drive, "PingFang HK", sans-serif'
@@ -67,9 +111,25 @@ function bearing(g,w,h,p,cam,zh,bottomHudTop=h-96,topSafeY=54){
     labelWidthCache.set(label,measured)
   }
   const len=Math.min(w*.72,measured+23)
+  const labelY=resolveBearingLabelY(cx,cy,len,h,topSafeY,bottomHudTop,avoidBoxes,8)
+  if(labelY===null)return null
+  g.save()
+  g.globalAlpha=clamp((.26-aim)*14,0,1)
+  g.strokeStyle=blue;g.lineWidth=1.5
+  g.beginPath();g.moveTo(cx,cy);g.lineTo(cx,labelY);g.stroke()
+  plate(g,cx-2,cy-2,4,4,blue,0)
   glass(g,cx-len/2,labelY-14,len,27,13.5,'rgba(6,20,34,0.68)','rgba(148,228,255,0.28)',false)
   type(g,label,cx,labelY,15,blue,'center',len-14)
   g.restore()
+  const rect=outRect||{}
+  rect.left=cx-len/2
+  rect.top=labelY-14
+  rect.right=cx+len/2
+  rect.bottom=labelY+13
+  rect.width=len
+  rect.height=27
+  rect.label=label
+  return rect
 }
 // Subtle ~2% curved outer visor edge framing when in 1st-person Holo-Visor mode.
 function drawHoloVisorEdges(g,w,h){
@@ -427,6 +487,20 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     topControls:null,compass:null,clock:null,minimap:null,
     miniRoster:null,armor:null,weapons:null,shieldPill:null,dragoonBadge:null,hints:null
   }
+  const hudRectsScratch={
+    flightWarning:null,bearing:null,stackedHpAmmo:null,
+    miniRoster:null,compass:null,shieldPill:null,dragoonBadge:null
+  }
+  function resetHudRects(){
+    hudRectsScratch.flightWarning=null
+    hudRectsScratch.bearing=null
+    hudRectsScratch.stackedHpAmmo=null
+    hudRectsScratch.miniRoster=null
+    hudRectsScratch.compass=null
+    hudRectsScratch.shieldPill=null
+    hudRectsScratch.dragoonBadge=null
+    if(typeof globalThis!=='undefined')globalThis.__arenaHudRects=hudRectsScratch
+  }
   const lastGlassRegions=[]
   let glassRegionsDirty=false,glassW=0,glassH=0
   let joined,layout,trail=1,viewW=0,viewH=0,prevSp=0,ultReadyAt=-Infinity,ultCastAt=-Infinity,prevRoomCount=0,rosterPulseAt=-Infinity,prevWeapon=0,sniperEquipAt=-Infinity,sniperUsed=false
@@ -478,6 +552,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     mapZoom.closeMap()
     lastFullMapViewport = null
     resetGlassLayout()
+    resetHudRects()
     lastGlassRegions.length=0
     if(canvas&&'hidden' in canvas)canvas.hidden=true
     trail=1
@@ -515,6 +590,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const age=t-joined
     const cruising=flight&&!state.pvp
     resetGlassLayout()
+    resetHudRects()
     mapZoom.step(dt,!!opts.reduced,mapZoom.lastLayout?.viewport,mapLimitsForState(state,me))
     const maxHp=Math.max(1,me.maxHp||300)
     let sawIncomingDmg=false
@@ -675,7 +751,6 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const bearingBottomCap = touch
       ? (layout && !(layout.tools?.height > 100 && w < 620) ? Math.max(120, (cruising ? layout.y : layout.y - 24) - 8) : h - pad - safeBottom - 64)
       : (h - pad - safeBottom - 114 * scale)
-    if (!stop && flight && !track.active && opts.markers) bearing(g, w, h, me, camera, code, bearingBottomCap, safe + 50)
     g.save()
     g.textBaseline='middle'
     const {rX,rY,radius,right}=radarLayout(w,h,pad,safe,touch,flight,layout?.guard,safeRight+insetX)
@@ -712,6 +787,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
           }
         }
         miniRosterBox = drawMiniRoster(g, miniRight, miniTop, miniMaxBottom, w, state, me, opts, code, touch, pulse, uiScale)
+        hudRectsScratch.miniRoster=miniRosterBox
         if(gpuHud&&miniRosterBox)glassLayoutScratch.miniRoster={left:miniRosterBox.left,top:miniRosterBox.top,right:miniRosterBox.right,bottom:miniRosterBox.bottom,radius:12*uiScale}
       }
     } else {
@@ -728,6 +804,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       if(gpuHud)glassLayoutScratch.clock={x:cx-159*gauge,y:clockTop,w:318*gauge,h:38*gauge,radius:12*gauge}
     }else if(!touch||right-left>=220){
       compassBox=drawCompass(g,cx,Math.min(18,h*.02)+safe,clamp(Math.min(w*.28,right-left-24),0,340*uiScale),me.yaw,code,stop,me,uiScale)
+      hudRectsScratch.compass=compassBox
       if(gpuHud&&compassBox)glassLayoutScratch.compass={left:compassBox.left,top:compassBox.top,right:compassBox.right,bottom:compassBox.bottom,radius:10*uiScale}
     }
     const clockX=flight?(compassBox?compassBox.left-8:right):cx-164*gauge
@@ -793,13 +870,76 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
 
     const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
     const stacked=touch&&vertical&&w<620&&!track.active
-    const inviteDomShown=typeof document!=='undefined'&&document.getElementById('hudInvite')?.hidden===false
+    const inviteEl=typeof document!=='undefined'?document.getElementById('hudInvite'):null
+    const inviteDomShown=inviteEl?.hidden===false
     const inviteClearance=stacked&&(opts.online||inviteDomShown)&&!scoped?40:0
     const compactY=y+(opts.diagnostics?56:31)+inviteClearance
-    if(state.airspace)flightWarning(g,w,h,me,camera,state.airspace,zh,stacked?compactY+104:0)
-    else if(edge<10){
-      glass(g,w/2-112,h*.29,224,28,14,'rgba(8,22,36,0.68)','rgba(255,212,100,0.48)',false)
-      type(g,translate('AIRSPACE LIMIT • TURN BACK','空域邊界，請轉向',code),w/2,h*.29+14,14,gold,'center',208)
+    // Reserve active live #notice DOM rect (if visible) and top-right miniRoster so
+    // flightWarning (`DESCEND`) and bearing (`ICC`) stay 0px-overlap on every viewport.
+    let noticeRect=null
+    const noticeEl=typeof document!=='undefined'?document.getElementById('notice'):null
+    if(noticeEl&&noticeEl.classList?.contains('visible')){
+      const nr=noticeEl.getBoundingClientRect?.()
+      if(nr&&nr.width>1&&nr.height>1){
+        noticeRectScratch.left=nr.left;noticeRectScratch.top=nr.top
+        noticeRectScratch.right=nr.right;noticeRectScratch.bottom=nr.bottom
+        noticeRect=noticeRectScratch
+      }
+    }
+    let inviteRect=null
+    if(inviteDomShown){
+      const ir=inviteEl.getBoundingClientRect?.()
+      if(ir&&ir.width>1&&ir.height>1){
+        inviteRectScratch.left=ir.left;inviteRectScratch.top=ir.top
+        inviteRectScratch.right=ir.right;inviteRectScratch.bottom=ir.bottom
+        inviteRect=inviteRectScratch
+      }
+    }
+    let fwMinY=stacked?compactY+(cruising?109:130):0
+    if(stacked&&miniRosterBox&&miniRosterBox.bottom>0){
+      fwMinY=Math.max(fwMinY,miniRosterBox.bottom+21)
+    }
+    if(noticeRect&&noticeRect.right>w/2-125&&noticeRect.left<w/2+125&&noticeRect.top<h*0.48){
+      fwMinY=Math.max(fwMinY,noticeRect.bottom+23)
+    }
+    let fwCenterX=w/2
+    if(stacked&&typeof document!=='undefined'){
+      const emoteEl=document.querySelector('.cwheel-mobile-btn')
+      const er=emoteEl&&!emoteEl.hidden?emoteEl.getBoundingClientRect?.():null
+      const fwBottomEst=Math.round(Math.max(h*.29,fwMinY))+16
+      if(er&&er.width>1&&fwBottomEst>er.top-4&&fwCenterX-91<er.right+6){
+        const maxRight=(layout?.guard?.left??w-18)-6
+        fwCenterX=Math.min(Math.max(fwCenterX,er.right+97),maxRight-92)
+      }
+    }
+    let fwRect=null
+    if(state.airspace){
+      fwRect=flightWarning(g,w,h,me,camera,state.airspace,zh,fwMinY,fwRectScratch,fwCenterX)
+    }else if(edge<10){
+      const edgeTop=Math.round(Math.max(h*.29,fwMinY>0?fwMinY-14:0))
+      glass(g,w/2-112,edgeTop,224,28,14,'rgba(8,22,36,0.68)','rgba(255,212,100,0.48)',false)
+      type(g,translate('AIRSPACE LIMIT • TURN BACK','空域邊界，請轉向',code),w/2,edgeTop+14,14,gold,'center',208)
+      fwRectScratch.left=w/2-112;fwRectScratch.top=edgeTop
+      fwRectScratch.right=w/2+112;fwRectScratch.bottom=edgeTop+28
+      fwRectScratch.width=224;fwRectScratch.height=28;fwRectScratch.compact=false
+      fwRect=fwRectScratch
+    }
+    hudRectsScratch.flightWarning=fwRect
+    if(stacked){
+      const stLeft=Math.max(x,tools.right+8)
+      stackedRectScratch.left=stLeft;stackedRectScratch.top=compactY
+      stackedRectScratch.right=stLeft+146;stackedRectScratch.bottom=compactY+88
+      hudRectsScratch.stackedHpAmmo=stackedRectScratch
+    }
+    if(!stop&&flight&&!track.active&&opts.markers){
+      bearingAvoidScratch.length=0
+      if(fwRect)bearingAvoidScratch.push(fwRect)
+      if(noticeRect)bearingAvoidScratch.push(noticeRect)
+      if(inviteRect)bearingAvoidScratch.push(inviteRect)
+      if(miniRosterBox)bearingAvoidScratch.push(miniRosterBox)
+      if(compassBox)bearingAvoidScratch.push(compassBox)
+      if(stacked)bearingAvoidScratch.push(stackedRectScratch)
+      hudRectsScratch.bearing=bearing(g,w,h,me,camera,code,bearingBottomCap,safe+50,bearingAvoidScratch,bearingRectScratch)
     }
     const compactCockpit=opts.cockpit&&opts.cockpitConsole&&w<900
     const blocked = stop ? [layout?.tools, layout?.keys, layout?.fire, layout?.guard, layout?.stick].filter(Boolean) : null
@@ -849,14 +989,15 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       const shW=stacked?148:touch?Math.max(122,Math.round(142*box.s)):248
       const shScale=stacked||touch?1:size
       const shX=stacked?Math.max(x,tools.right+8):touch?Math.round(box.x-146*box.s):hudLeft
-      const shY=stacked?Math.max(safe+54,compactY+86):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*size)
+      const shY=stacked?Math.max(safe+54,compactY+91):touch?Math.max(safe+54,box.y-22):Math.round(h-pad-safeBottom-98*size)
       if(me.maxShieldHp>0){
         const sb=drawShieldStatusPill(g,shX,shY,shW,me,opts,code,state.time??t,!!opts.reduced,shScale)
+        hudRectsScratch.shieldPill=sb
         if(gpuHud&&sb)glassLayoutScratch.shieldPill={left:sb.left,top:sb.top,right:sb.right,bottom:sb.bottom,radius:9*shScale}
       }
       if(curWeapon===6){
         const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):hudRight
-        const dmY=stacked?Math.max(safe+54,compactY+108):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-178*size)
+        const dmY=stacked?Math.max(safe+54,compactY+112):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-178*size)
         const db=drawDragoonModeBadge(g,dmX,dmY,opts.dragoonMode??me.dragoonMode??0,code,true,touch||stacked,{
           scale:touch||stacked?1:size,
           alignRight:!(touch||stacked),
@@ -864,6 +1005,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
           swarmCd:me.dragoonSwarmCd,
           swarmCdMax:me.dragoonSwarmCdMax
         })
+        hudRectsScratch.dragoonBadge=db
         if(gpuHud&&db)glassLayoutScratch.dragoonBadge={left:db.left,top:db.top,right:db.right,bottom:db.bottom,radius:10*shScale}
       }else if(curWeapon===2&&!touch){
         const salvoOn=Boolean(opts.twinSalvoMode)
@@ -910,6 +1052,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     getMinimapRect:()=>map.getMinimapRect(),
     getFullMapLayout:()=>map.getFullMapLayout(),
     getFullMapViewport:()=>lastFullMapViewport,
+    getLastHudRects:()=>hudRectsScratch,
     getGlassRegions:()=>{
       if(glassRegionsDirty){
         extractGlassRegions(glassLayoutScratch,glassW,glassH,lastGlassRegions)

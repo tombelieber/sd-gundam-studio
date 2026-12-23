@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import {registerHooks} from 'node:module'
 
 function createFakeDom() {
@@ -369,4 +370,26 @@ test('room-chat skips auto-focus on coarse touch pointers', async t => {
   assert.equal(chat.isOpen(), true)
   assert.equal(focused, 0, 'coarse touch devices must not auto-focus chat input on open')
   chat.close()
+})
+
+test('room-chat.css keeps closed Portrait .rchat-log in left safe lane with exact whole-line 3-message height (0 clipped top line)', () => {
+  const css = fs.readFileSync(new URL('./room-chat.css', import.meta.url), 'utf8')
+  const portraitBlock = css.slice(
+    css.indexOf('@media (max-width: 640px)'),
+    css.indexOf('@media (max-height: 499px) and (orientation: landscape)')
+  )
+  // Left safe lane clear of center Gundam & reticle (x = 50%)
+  assert.match(portraitBlock, /width:\s*min\(146px,\s*calc\(50vw - 44px\)\)/,
+    'Portrait closed .rchat-root must stay inside the left safe lane clear of center x=50%')
+  // Exact 3-line container height: 3 * 22px + 2 * 4px = 74px, overflow hidden, older rows hidden
+  assert.match(portraitBlock, /\.rchat-root:not\(\.is-open\) \.rchat-log\s*\{[\s\S]*?gap:\s*4px;[\s\S]*?max-height:\s*74px;[\s\S]*?overflow:\s*hidden;/,
+    'Portrait closed .rchat-log must lock exact 74px whole-line height with overflow:hidden')
+  assert.match(portraitBlock, /\.rchat-root:not\(\.is-open\) \.rchat-log > \.rchat-line:nth-last-child\(n \+ 4\)\s*\{\s*display:\s*none;\s*\}/,
+    'Portrait closed .rchat-log must show only latest 3 lines so 3+ messages never slice top line')
+  assert.match(portraitBlock, /\.rchat-root:not\(\.is-open\) \.rchat-line\s*\{[\s\S]*?height:\s*22px;[\s\S]*?padding:\s*3px 7px;[\s\S]*?line-height:\s*16px;/,
+    'Portrait closed .rchat-line must lock exact 22px integer single-line height (3+16+3)')
+  // Short Safari landscape also locks exact 2-line whole height (48px) clear of #hudInvite & center
+  const shortLand = css.slice(css.indexOf('@media (max-height: 385px) and (orientation: landscape)'))
+  assert.match(shortLand, /max-height:\s*48px;[\s\S]*?overflow:\s*hidden;/)
+  assert.match(shortLand, /\.rchat-line:nth-last-child\(n \+ 3\)\s*\{\s*display:\s*none;\s*\}/)
 })

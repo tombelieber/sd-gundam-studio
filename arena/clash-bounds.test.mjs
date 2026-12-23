@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {PerspectiveCamera} from 'three'
 import {move,displace,separate} from './sim-flight.mjs'
 import {clashBounds as bounds,clashSite as site} from './clash-site.mjs'
-import {flightWarning} from './flight-warning.mjs'
+import {computeFlightWarningRect,flightWarning} from './flight-warning.mjs'
 
 const pilot = patch => ({
   x:site.x, y:site.top-6, z:site.z, vx:0, vy:0, vz:0,
@@ -99,4 +99,30 @@ test('short touch screens retain an inward arrow and distance beside the sight',
   const compact=warning(p,true,320,480,238)
   assert.deepEqual(compact.text,['15 m'])
   near(compact.angles[0],Math.PI/2)
+})
+
+test('flightWarning returns exact active bounding rect matching computeFlightWarningRect and null when inactive',()=>{
+  const g=new Proxy({},{get:()=>()=>{}})
+  const cam=new PerspectiveCamera(60,402/874,.1,1000)
+  cam.position.set(site.x,bounds.y-2.2,site.z)
+  cam.updateMatrixWorld()
+  const activeP=pilot({y:bounds.y-2.2,vy:4})
+  const drawn=flightWarning(g,402,874,activeP,cam,bounds,false,238)
+  const expected=computeFlightWarningRect(402,874,activeP,bounds,238)
+  assert.ok(drawn&&expected)
+  assert.equal(drawn.left,expected.left)
+  assert.equal(drawn.top,expected.top)
+  assert.equal(drawn.right,expected.right)
+  assert.equal(drawn.bottom,expected.bottom)
+  assert.equal(drawn.compact,false)
+  assert.equal(drawn.caption,'DESCEND')
+  assert.equal(drawn.meters,11)
+
+  const compactRect=flightWarning(g,320,480,pilot({x:bounds.west+3,vx:-24}),cam,bounds,true,238)
+  assert.equal(compactRect.compact,true)
+  assert.equal(compactRect.width,70)
+  assert.equal(compactRect.height,24)
+
+  assert.equal(flightWarning(g,402,874,pilot({y:site.y}),cam,bounds,false,0),null)
+  assert.equal(flightWarning(g,402,874,pilot({hp:0,y:bounds.y}),cam,bounds,false,0),null)
 })

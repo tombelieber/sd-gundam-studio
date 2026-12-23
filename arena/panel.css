@@ -73,26 +73,28 @@ input:checked[type=checkbox]:after{transform:translateX(16px);background:white}
 #notice{position:fixed;top:max(13%,70px);left:50%;width:max-content;max-width:90%;transform:translate(-50%,-12px);background:#06192af5;color:white;padding:10px 20px;font-weight:660;font-size:14px;border-radius:7px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:55;box-shadow:0 4px 22px #001a384f}
 #panel #notice{position:absolute;top:14px}
 #notice.visible{opacity:1;transform:translate(-50%,0)}
-/* Keep live system toast clear of the top-anchored interactive Tab scoreboard. */
-body:has(#board.stand-live:not([hidden]))>#notice{top:auto;bottom:max(18px,env(safe-area-inset-bottom))}
-/* Keep the live notice below the clock and out of the touch controls.
+/* Keep the live notice below the clock / invite capsule and out of the touch controls.
    Dialog notices are children of the panel and retain their own position. */
 .pilot-touch body>#notice{top:calc(max(13dvh,70px) + env(safe-area-inset-top));text-align:center}
+@media(orientation:landscape) and (max-height:499px){
+ .pilot-touch body>#notice{font-size:13px;line-height:1.3;padding:5px 12px;max-width:calc(100vw - 140px)}
+ .pilot-touch body>#hudInvite[data-placement="compact"]:not([hidden])~#notice{top:calc(max(13dvh,80px) + env(safe-area-inset-top))}
+}
 @media(max-width:620px){
- .pilot-touch body>#notice{font-size:13px;line-height:1.3;padding:5px 10px;max-width:calc(100vw - 120px)}
+ .pilot-touch body>#notice{font-size:13px;line-height:1.3;padding:5px 10px;max-width:calc(100vw - 132px)}
 }
+/* Portrait phones (<620px): place #notice strictly BELOW the stacked HP/Ammo (bottom ~237+safe),
+   shieldPill (Combat bottom ~258+safe), #hudInvite, and top-right mini-roster cards, and clear
+   of left Emote (right ~108px) & right defense strip (left ~348px) for 0px overlap on 402x874 & 402x682. */
 @media(orientation:portrait) and (width < 620px){
- .pilot-touch body>#notice{top:calc(118px + env(safe-area-inset-top))}
+ .pilot-touch body>#notice{top:calc(max(262px, env(safe-area-inset-top) + 262px));left:calc(50% + 22px);max-width:calc(100vw - 178px)}
+ .pilot-touch .pilot-free~#notice{top:calc(max(244px, env(safe-area-inset-top) + 244px))}
 }
-/* Match the stacked and narrow touch layouts in hud.mjs. Keep toast clear above
-   the mobile HP/Boost/Ammo bar on compact portrait and short landscape phones. */
-@media(orientation:portrait) and (width < 620px) and (height < 712px),
-      (orientation:landscape) and (width < 553px) and (height < 500px){
+@media(orientation:landscape) and (width < 553px) and (height < 500px){
  .pilot-touch body>#notice{top:calc(104px + env(safe-area-inset-top))}
 }
-@media(orientation:portrait) and (width < 620px) and (height < 712px){
- .pilot-touch .pilot-free~#notice{top:calc(114px + env(safe-area-inset-top))}
-}
+/* Keep live system toast clear of the top-anchored interactive Tab scoreboard. */
+body:has(#board.stand-live:not([hidden]))>#notice{top:auto;left:50%;bottom:max(18px,env(safe-area-inset-bottom))}
 @media(max-width:767px){
  #panel{margin:auto 0 0;bottom:0;width:100%;border-radius:20px 20px 0 0;max-height:calc(100dvh - max(18px,env(safe-area-inset-top)))}
  #panel:not([data-page="chart"])::before{content:"";flex:none;width:40px;height:4px;border-radius:4px;margin:9px auto 0;background:var(--faint);opacity:.6}

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { PerspectiveCamera } from 'three'
-import { desktopHudScale, desktopInsetX, drawReticleArcs, hud, radarLayout } from './hud.mjs'
+import { desktopHudScale, desktopInsetX, drawReticleArcs, hud, radarLayout, resolveBearingLabelY } from './hud.mjs'
+import { landmarks } from './landmarks.mjs'
 import {
   DAMAGE_FLASH_DURATION,
   damageFlashAlpha,
@@ -409,4 +410,130 @@ test('#10 & #4 visceral damage vignette at any HP, HP white-hold/shake/-dmg, bol
     { type: 'kill', id: 0, target: 1, weapon: 5 }
   ], 0.016, 4.0, 'en', { scope: { open: 1 } })
   assert.ok(scRec.arcs.length >= 2, 'kill hitmarker expanding double rings must draw even while scoped')
+})
+
+test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap across all 7 viewports, and live __arenaHudRects', () => {
+  const panelCss = fs.readFileSync(new URL('./panel.css', import.meta.url), 'utf8')
+  // 1. Portrait #notice sits strictly below stacked HP/Ammo, shieldPill & mini-roster cards (never 104/114/118px)
+  assert.match(panelCss, /@media\(orientation:portrait\) and \(width < 620px\)\{[\s\S]*?top:calc\(max\(262px,\s*env\(safe-area-inset-top\) \+ 262px\)\);left:calc\(50% \+ 22px\);max-width:calc\(100vw - 178px\)/)
+  assert.match(panelCss, /\.pilot-touch \.pilot-free~#notice\{top:calc\(max\(244px,\s*env\(safe-area-inset-top\) \+ 244px\)\)\}/)
+  assert.equal(/\(orientation:portrait\) and \(width < 620px\)[\s\S]{0,120}top:calc\(1(?:04|14|18)px/.test(panelCss), false,
+    'Portrait #notice must never sit at 104/114/118px overlapping top stacked cards')
+  assert.match(panelCss, /\.pilot-touch body>#hudInvite\[data-placement="compact"\]:not\(\[hidden\]\)~#notice\{top:calc\(max\(13dvh,80px\) \+ env\(safe-area-inset-top\)\)\}/)
+
+  // 2. Pure resolveBearingLabelY guarantees 0px overlap against flightWarning + #notice across all 7 viewports
+  const viewports = [
+    [402, 874], [402, 682], [874, 402], [874, 348], [874, 292], [1440, 900], [2560, 1440]
+  ]
+  for (const [w, h] of viewports) {
+    const fwTop = Math.round(h * 0.29) - 15
+    const fw = { left: w / 2 - 91, top: fwTop, right: w / 2 + 92, bottom: fwTop + 31 }
+    const notice = { left: w / 2 - 110, top: Math.max(78, fwTop - 36), right: w / 2 + 110, bottom: Math.max(105, fwTop - 9) }
+    // Project ICC directly onto the flightWarning band (worst-case direct collision)
+    const cy = fwTop + 15 + 53
+    const y = resolveBearingLabelY(w / 2, cy, 138, h, 50, h - 72, [fw, notice], 8)
+    if (y !== null) {
+      const bTop = y - 14, bBot = y + 13
+      for (const box of [fw, notice]) {
+        const overlaps = bBot > box.top - 8 && bTop < box.bottom + 8
+        assert.equal(overlaps, false, `${w}x${h}: bearing [${bTop}, ${bBot}] overlapped obstacle [${box.top}, ${box.bottom}]`)
+      }
+    }
+  }
+
+  // 3. End-to-end hud.draw() on 402x874 & 402x682 with simultaneous DESCEND flightWarning + ICC bearing + visible #notice
+  const icc = landmarks.find(l => l.key === 'icc')
+  assert.ok(icc, 'expected ICC landmark')
+  const prevDoc = globalThis.document
+  const prevW = globalThis.innerWidth, prevH = globalThis.innerHeight
+  const boxesOverlap = (a, b) => a && b && (Math.min(a.right, b.right) - Math.max(a.left, b.left)) > 0 && (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) > 0
+  try {
+    for (const [w, h] of [[402, 874], [402, 682]]) {
+      for (const flightMode of [false, true]) {
+        globalThis.innerWidth = w
+        globalThis.innerHeight = h
+        const noticeTop = flightMode ? 244 : 262
+        const noticeBox = { left: 111, top: noticeTop, right: 335, bottom: noticeTop + 27, width: 224, height: 27 }
+        const inviteBox = { left: 66, top: 41, right: 196, bottom: 71, width: 130, height: 30 }
+        const toolsBox = { left: 18, top: 52, right: 58, bottom: 204, width: 40, height: 152 }
+        const emoteBox = { left: 18, top: 282, right: 108, bottom: 326, width: 90, height: 44 }
+        const defenseBox = { left: 348, top: h - 286 - 153, right: 384, bottom: h - 286, width: 36, height: 153 }
+        const weaponsBox = { left: 162, top: h - 92, right: 384, bottom: h - 42, width: 222, height: 50 }
+        const actionsBox = { left: 268, top: h - 246, right: 384, bottom: h - 102, width: 116, height: 144 }
+        const stickBox = { left: 22, top: h - 210, right: 150, bottom: h - 82, width: 128, height: 128 }
+        globalThis.document = {
+          documentElement: { classList: { contains: c => c === 'pilot-touch' } },
+          createElement: () => makeRecorderCtx(128, 128).canvas,
+          getElementById: id => {
+            if (id === 'notice') return { classList: { contains: c => c === 'visible' }, getBoundingClientRect: () => noticeBox }
+            if (id === 'hudInvite') return { hidden: false, getBoundingClientRect: () => inviteBox }
+            return null
+          },
+          querySelector: sel => {
+            if (sel === '.pilot-controls .pilot-tools') return { getBoundingClientRect: () => toolsBox }
+            if (sel === '.pilot-controls .pilot-defense') return { getBoundingClientRect: () => defenseBox }
+            if (sel === '.pilot-controls .pilot-weapons') return { getBoundingClientRect: () => weaponsBox }
+            if (sel === '.pilot-controls .pilot-actions') return { getBoundingClientRect: () => actionsBox }
+            if (sel === '.pilot-controls .pilot-stick') return { getBoundingClientRect: () => stickBox }
+            if (sel === '.cwheel-mobile-btn') return { hidden: false, getBoundingClientRect: () => emoteBox }
+            return null
+          }
+        }
+        const rec = makeRecorderCtx(w, h)
+        const api = hud(rec.canvas, undefined, { touch: true, dpr: 1 })
+        const airspace = { x: 420, y: 120, z: 420, west: -420, north: -420 }
+        // Place pilot near ceiling (2.2u below = 11 m -> triggers `DESCEND 11 m`) looking directly at ICC
+        const px = icc.x, py = airspace.y - 2.2, pz = icc.z + 205
+        const me = {
+          id: 0, team: 0, role: 0, name: 'Pilot 6705', hp: 450, maxHp: 450,
+          shieldHp: 180, maxShieldHp: 180, boost: 100, ammo: 6, sp: 85, weapon: 5,
+          x: px, y: py, z: pz, vx: 0, vy: 2, vz: 0, yaw: 0, pitch: 0
+        }
+        const cam = new PerspectiveCamera(65, w / h, 0.14, 3500)
+        cam.position.set(px, py + 1.6, pz)
+        cam.lookAt(icc.x, icc.h + 1, icc.z)
+        cam.updateMatrixWorld(true)
+        const state = { flight: flightMode, pvp: !flightMode, activeCount: 1, score: [0, 0], remaining: 180, airspace, players: [me], time: 5 }
+        const track = { active: false, draw() {} }
+        api.draw(state, me, cam, [], 0.016, 5, 'en', {}, track, { touch: true, online: true, markers: true, weapon: 5, bank: 0 })
+
+        const rects = api.getLastHudRects()
+        assert.equal(globalThis.__arenaHudRects, rects)
+        assert.ok(rects.flightWarning, `${w}x${h} (flight=${flightMode}): expected active DESCEND flightWarning rect`)
+        assert.equal(rects.flightWarning.caption, 'DESCEND')
+        assert.ok(rects.stackedHpAmmo, `${w}x${h} (flight=${flightMode}): expected stackedHpAmmo rect`)
+        assert.ok(rects.miniRoster, `${w}x${h} (flight=${flightMode}): expected miniRoster rect`)
+        if (flightMode) {
+          assert.ok(rects.bearing, `${w}x${h}: expected visible ICC bearing rect in Free Flight`)
+          assert.ok(rects.bearing.label.includes('ICC'), `expected ICC bearing label, got ${rects.bearing.label}`)
+        } else {
+          assert.ok(rects.shieldPill, `${w}x${h}: expected shieldPill rect in Combat`)
+        }
+
+        // Verify 0px pairwise overlap across all active Portrait banners/cards!
+        const named = [
+          ['notice', noticeBox],
+          ['flightWarning', rects.flightWarning],
+          ['stackedHpAmmo', rects.stackedHpAmmo],
+          ['miniRoster', rects.miniRoster],
+          ['invite', inviteBox],
+          ['emote', emoteBox]
+        ]
+        if (rects.bearing) named.push(['bearing', rects.bearing])
+        if (rects.shieldPill) named.push(['shieldPill', rects.shieldPill])
+        for (let i = 0; i < named.length; i++) {
+          for (let j = i + 1; j < named.length; j++) {
+            const [na, a] = named[i], [nb, b] = named[j]
+            assert.equal(boxesOverlap(a, b), false,
+              `${w}x${h} (flight=${flightMode}): ${na} ${JSON.stringify(a)} overlapped ${nb} ${JSON.stringify(b)}`)
+          }
+        }
+      }
+    }
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document
+    else globalThis.document = prevDoc
+    globalThis.innerWidth = prevW
+    globalThis.innerHeight = prevH
+  }
 })

@@ -453,3 +453,148 @@ test('edgeOptics pre-allocates batched WOL jet & flare pool with 0 runtime mesh 
   assert.equal(afterMeshes,initMeshes,'Full Rose + WOL jets/flares must allocate 0 new meshes')
   edges.dispose()
 })
+
+test('3P G passive side shields stay symmetric outer-side across w8/w6/w7/w2/w1/w5, steep pitch, banking & w6 fire while preserving w5 0.000m weld',()=>{
+  const bones=[],byName={}
+  const add=(name,parent,pos=[0,0,0])=>{
+    const b=new Bone()
+    b.name=name
+    b.position.set(pos[0],pos[1],pos[2])
+    parent?.add(b)
+    bones.push(b)
+    byName[name]=b
+    return b
+  }
+  const root=new Bone(); root.name='RigRoot'
+  const mesh=new Bone(); mesh.name='RigMesh'; root.add(mesh)
+  const unfurl=new Bone(); unfurl.name='Unfurl'; mesh.add(unfurl)
+  const body=add('ZGMF-X20A',unfurl,[0,0.01,-0.14])
+  add('Helmet',body,[0,1.638,0.246])
+  add('Pelvis',body,[0,-0.846,-0.025])
+  for(const side of ['L','R']){
+    const s=side==='L'?1:-1
+    add('Shoulder.'+side,body,[s*1.173,0.222,-0.056])
+    const upper=add('Upper arm.'+side,body,[s*1.31,0.047,0.041])
+    const elbow=add('Elbow.'+side,upper,[0,-0.882,0])
+    const guard=add('Guard.'+side,elbow,[0,-0.073,0.229])
+    add('Halo.'+side,guard,[0,-0.281,0.236])
+    const wrist=add('Wrist.'+side,elbow,[-s*0.037,-1.034,-0.013])
+    add('Set.'+side,wrist,[0,-0.239,0.195])
+    add('Bloom.'+side,wrist,[0,-0.1,0])
+    for(let i=0;i<4;i++){
+      const fan=add('Fan'+i+'.'+side,body,[s*0.4,0.4,-0.3])
+      add('Plume'+i+'.'+side,fan,[s*2,-i,-2])
+      add('Veil'+i+'.'+side,fan,[0,1,0])
+    }
+  }
+  const studio={
+    paint(f){
+      body.rotation.set(0,0,0)
+      if(f.id==='core')body.rotation.set(0.09,-0.21,0.07,'YXZ')
+      else if(f.id==='wings')body.rotation.set(-0.02,0.28,-0.11,'YXZ')
+      else if(f.id==='waist')body.rotation.set(-0.07,-0.17,-0.06,'YXZ')
+      for(const side of ['L','R']){
+        const s=side==='L'?1:-1
+        const paired=f.id==='twin'||f.id==='linked'
+        byName['Set.'+side].scale.setScalar(paired?1:0.0001)
+        byName['Set.'+side].position.set(0,-0.239,0.195)
+        byName['Set.'+side].quaternion.identity()
+        byName['Upper arm.'+side].rotation.set(0,0,0)
+        byName['Elbow.'+side].rotation.set(0,0,0)
+        byName['Wrist.'+side].rotation.set(0,0,0)
+        byName['Guard.'+side].position.set(0,-0.073,0.229)
+        byName['Guard.'+side].quaternion.identity()
+        byName['Halo.'+side].position.set(0,-0.281,0.236)
+        byName['Halo.'+side].quaternion.identity()
+        if(f.id==='twin'&&side==='R'){
+          // Reproduce Crosslight@rifleR wide forward-sideways right forearm (~54 deg lateral, +Z forward)
+          byName['Upper arm.R'].rotation.set(-1.05,-0.55,-0.45,'YXZ')
+          byName['Elbow.R'].rotation.set(-0.35,0.2,0.1,'YXZ')
+        }else if(f.id==='linked'){
+          byName['Upper arm.'+side].rotation.set(-0.45,s*0.2,s*0.25,'YXZ')
+          byName['Elbow.'+side].rotation.set(-0.7,0,0,'YXZ')
+        }else if(f.id==='blades'&&side==='R'){
+          byName['Upper arm.R'].rotation.set(-0.95,-0.5,-0.4,'YXZ')
+          byName['Elbow.R'].rotation.set(-0.4,0.15,0.1,'YXZ')
+        }
+        for(let i=0;i<4;i++){
+          byName['Veil'+i+'.'+side].scale.setScalar(f.id==='wings'?1:0.0001)
+          byName['Plume'+i+'.'+side].scale.setScalar(1)
+        }
+      }
+    },
+    reset(){}
+  }
+  const blend=weaponBlend({bones,byName},{},studio)
+  const base={x:0,y:0,z:0,dx:0,dy:0,air:0,stride:0,clock:0.5,dt:1/60,panels:{L:0,R:0},passive:{L:1,R:1},shield:0,guarding:false,cover:'',draw:1,pilotId:0}
+
+  // Capture ground-truth w5 Set.L -> Set.R dock transform with passive OFF
+  mesh.rotation.set(0,0,0)
+  blend.paint({...base,id:'linked',phase:'ready',clip:'Arrival',t:6.06,passive:{L:0,R:0}},null,false)
+  root.updateMatrixWorld(true)
+  const dockRef=byName['Set.L'].matrixWorld.clone().invert().multiply(byName['Set.R'].matrixWorld)
+  const dockPos=new Vector3().setFromMatrixPosition(dockRef)
+  const dockQ=new Quaternion().setFromRotationMatrix(dockRef)
+
+  const settlePaint=(frame,act=null)=>{
+    blend.paint({...frame,dt:0.3},act,false)
+    blend.paint({...frame,dt:1/60},act,false)
+  }
+  const poses=[
+    {label:'level',rx:0,rz:0},
+    {label:'dive-75+bankR',rx:0.82,rz:0.55},
+    {label:'climb+75+bankL',rx:-0.52,rz:-0.45}
+  ]
+  for(const {label,rx,rz} of poses){
+    mesh.rotation.set(rx,0,rz,'YXZ')
+    // Free-hand weapons (w8 core, w6 wings ready + firing Sigma gesture, w7 waist)
+    for(const [id,clip,act] of [
+      ['core','Crosslight',null],
+      ['wings','Aurora',null],
+      ['wings','Aurora',{weapon:6,key:'drones',clip:'Aurora',contact:2.5,elapsed:0.06,weight:1,commit:1}],
+      ['waist','Corona',null]
+    ]){
+      settlePaint({...base,id,phase:act?'attack':'ready',clip,t:act?2.56:0},act)
+      root.updateMatrixWorld(true)
+      const rootInv=root.matrixWorld.clone().invert()
+      for(const side of ['L','R']){
+        const sign=side==='L'?1:-1
+        const halo=byName['Halo.'+side]
+        assert.ok(halo.quaternion.angleTo(new Quaternion())<1e-6,`${id} ${label} Halo.${side} must stay flush on Guard`)
+        assert.ok(halo.position.distanceTo(new Vector3(0,-0.281,0.236))<1e-5,`${id} ${label} Halo.${side} must stay seated on gem`)
+        const nR=new Vector3(0,0,1).transformDirection(rootInv.clone().multiply(halo.matrixWorld)).normalize()
+        assert.ok(sign*nR.x>=0.85,`${id} ${label} ${act?'fire':'ready'} Halo.${side} must face outer side (>=0.85), got ${nR.toArray().map(v=>v.toFixed(2))}`)
+        assert.ok(-nR.z<=0.25,`${id} ${label} ${act?'fire':'ready'} Halo.${side} must never face flat rear (-z<=0.25), got ${nR.toArray().map(v=>v.toFixed(2))}`)
+        assert.ok(nR.y>=-0.05,`${id} ${label} ${act?'fire':'ready'} Halo.${side} must not tilt under, got ${nR.toArray().map(v=>v.toFixed(2))}`)
+      }
+    }
+
+    // Armed weapons: w2 twin rifles & w1 dual blades
+    for(const [id,clip] of [['twin','Crosslight'],['blades','Rose']]){
+      settlePaint({...base,id,phase:'ready',clip,t:0})
+      root.updateMatrixWorld(true)
+      const rootInv=root.matrixWorld.clone().invert()
+      for(const side of ['L','R']){
+        const sign=side==='L'?1:-1
+        const nR=new Vector3(0,0,1).transformDirection(rootInv.clone().multiply(byName['Halo.'+side].matrixWorld)).normalize()
+        assert.ok(sign*nR.x>=0.80,`${id} ${label} Halo.${side} must face outer side (>=0.80), got ${nR.toArray().map(v=>v.toFixed(2))}`)
+        assert.ok(-nR.z<=0.35,`${id} ${label} Halo.${side} must never face flat rear (-z<=0.35), got ${nR.toArray().map(v=>v.toFixed(2))}`)
+      }
+    }
+
+    // w5 Linked Rifle: 0.000m Set.L <-> Set.R weld preserved + both G shields face outer side
+    settlePaint({...base,id:'linked',phase:'ready',clip:'Arrival',t:6.06})
+    root.updateMatrixWorld(true)
+    const curDock=byName['Set.L'].matrixWorld.clone().invert().multiply(byName['Set.R'].matrixWorld)
+    const posDrift=new Vector3().setFromMatrixPosition(curDock).distanceTo(dockPos)
+    const angDrift=new Quaternion().setFromRotationMatrix(curDock).angleTo(dockQ)
+    assert.ok(posDrift<1e-4,`w5 ${label} Set.R drifted ${posDrift}m from Set.L`)
+    assert.ok(angDrift<1e-4,`w5 ${label} Set.R rotated ${angDrift} rad off Set.L`)
+    const rootInv=root.matrixWorld.clone().invert()
+    for(const side of ['L','R']){
+      const sign=side==='L'?1:-1
+      const nR=new Vector3(0,0,1).transformDirection(rootInv.clone().multiply(byName['Halo.'+side].matrixWorld)).normalize()
+      assert.ok(sign*nR.x>=0.80,`w5 ${label} Halo.${side} must face outer side (>=0.80), got ${nR.toArray().map(v=>v.toFixed(2))}`)
+    }
+  }
+})

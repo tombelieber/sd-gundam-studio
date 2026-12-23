@@ -89,7 +89,9 @@ export function weaponBlend(rig,asset,studio) {
   const _zAxis=new Vector3(0,0,1)
   const _armX=new Vector3(),_armY=new Vector3(),_armZ=new Vector3(),_armM=new Matrix4()
   const _downAxis=new Vector3(0,-1,0),_upperQ=new Quaternion(),_elbowQ=new Quaternion(),_wristQ=new Quaternion()
-  const _haloQ=new Quaternion()
+  const _haloQ=new Quaternion(),_meshQ=new Quaternion(),_rootQ=new Quaternion(),_chassisInvQ=new Quaternion()
+  const _upperWorldQ=new Quaternion(),_elbowWorldQ=new Quaternion(),_yawFixQ=new Quaternion()
+  const _alongW=new Vector3(),_normW=new Vector3(),_fLocal=new Vector3(),_worldUp=new Vector3()
   const _upAxis=new Vector3(0,1,0),_aimDir=new Vector3()
   const _tmpSetScale=new Vector3()
   const _savedWristMat=new Matrix4(),_elbowWorldPos=new Vector3(),_wristWorldPos=new Vector3()
@@ -133,6 +135,85 @@ export function weaponBlend(rig,asset,studio) {
     _armZ.crossVectors(_armX,_armY).normalize()
     _armM.makeBasis(_armX,_armY,_armZ)
     return out.setFromRotationMatrix(_armM)
+  }
+
+  // Roll the forearm purely around the Elbow->Wrist axis so Guard & Halo stay 100% flush
+  // on the forearm cuff red gem (0 deg detachment) and face cleanly toward the outer-side
+  // profile in upright chassis space while preserving Wrist's exact world matrix (0.000m drift).
+  // For armed dual-saber/twin-rifle poses (NEVER linked rifle!), also damp excessive sideways
+  // upper-arm kick (>26 deg lateral) so steep +75/-75 deg aim pitches rotate cleanly around X
+  // instead of twisting the cuff rear-facing toward the 3P chase camera.
+  function alignForearmShieldRoll(side,pw,ensureBodyWorld,allowLateralSwing=false){
+    const sign=side==='L'?1:-1
+    const shoulder=n['Shoulder.'+side]
+    const upper=n['Upper arm.'+side]
+    const elbow=n['Elbow.'+side]
+    const wrist=n['Wrist.'+side]
+    const guardNode=n['Guard.'+side]
+    if(!guardNode)return
+    guardNode.position.set(0,-0.073,0.229)
+    guardNode.quaternion.identity()
+    if(!elbow||!wrist||!upper||pw<=0.001)return
+    ensureBodyWorld()
+    upper.updateWorldMatrix(false,true)
+    if(allowLateralSwing){
+      _elbowWorldPos.setFromMatrixPosition(elbow.matrixWorld)
+      _wristWorldPos.setFromMatrixPosition(wrist.matrixWorld)
+      _forearmAxis.subVectors(_wristWorldPos,_elbowWorldPos)
+      if(_forearmAxis.lengthSq()>1e-8){
+        _forearmAxis.normalize()
+        _chassisInvQ.copy(_meshQ).invert()
+        _fLocal.copy(_forearmAxis).applyQuaternion(_chassisInvQ)
+        const lat=sign*_fLocal.x
+        const fwd=_fLocal.z
+        if(lat>0.26&&fwd>0.05){
+          const curAng=Math.atan2(lat,Math.max(0.15,fwd))
+          const swingIn=MathUtils.clamp(curAng-0.16,0,1.08)*pw
+          if(swingIn>1e-4){
+            _worldUp.set(0,1,0).applyQuaternion(_meshQ)
+            _yawFixQ.setFromAxisAngle(_worldUp,-sign*swingIn)
+            if(upper.parent){
+              upper.parent.getWorldQuaternion(_parentQ)
+              upper.getWorldQuaternion(_targetQ)
+              _targetQ.premultiply(_yawFixQ)
+              upper.quaternion.copy(_parentQ.invert().multiply(_targetQ))
+            }else{
+              upper.quaternion.premultiply(_yawFixQ)
+            }
+            upper.updateWorldMatrix(false,true)
+          }
+        }
+      }
+    }
+    _savedWristMat.copy(wrist.matrixWorld)
+    _elbowWorldPos.setFromMatrixPosition(elbow.matrixWorld)
+    _wristWorldPos.setFromMatrixPosition(wrist.matrixWorld)
+    _forearmAxis.subVectors(_wristWorldPos,_elbowWorldPos)
+    if(_forearmAxis.lengthSq()<=1e-8)return
+    _forearmAxis.normalize()
+    const gm=guardNode.matrixWorld.elements
+    _curGuardN.set(gm[8],gm[9],gm[10])
+    _desGuardN.set(sign*0.93,0.36,0.06).normalize().applyQuaternion(_rootQ)
+    _curGuardN.addScaledVector(_forearmAxis,-_curGuardN.dot(_forearmAxis))
+    _desGuardN.addScaledVector(_forearmAxis,-_desGuardN.dot(_forearmAxis))
+    if(_curGuardN.lengthSq()<=1e-6||_desGuardN.lengthSq()<=1e-6)return
+    _curGuardN.normalize()
+    _desGuardN.normalize()
+    const sin=_rollCross.crossVectors(_curGuardN,_desGuardN).dot(_forearmAxis)
+    const cos=MathUtils.clamp(_curGuardN.dot(_desGuardN),-1,1)
+    const angle=Math.atan2(sin,cos)*pw
+    if(Math.abs(angle)<=1e-4)return
+    _rollQ.setFromAxisAngle(_forearmAxis,angle)
+    if(elbow.parent){
+      elbow.parent.getWorldQuaternion(_parentQ)
+      elbow.getWorldQuaternion(_targetQ)
+      _targetQ.premultiply(_rollQ)
+      elbow.quaternion.copy(_parentQ.invert().multiply(_targetQ))
+    }
+    elbow.updateWorldMatrix(false,true)
+    _localSetMat.copy(elbow.matrixWorld).invert().multiply(_savedWristMat)
+    _localSetMat.decompose(wrist.position,wrist.quaternion,_tmpSetScale)
+    wrist.updateWorldMatrix(false,true)
   }
 
   function applyGuardStance(f,ensureBodyWorld){
@@ -214,8 +295,8 @@ export function weaponBlend(rig,asset,studio) {
         const rifleVisible=setVisible||(f.id==='linked'&&f.phase!=='stowed')
         const freeHand=linkedRightFree||(!rifleVisible&&(f.phase==='stowed'||f.id==='waist'||f.id==='core'||f.id==='wings'||f.id==='burst'))
         if(upper&&elbow&&freeHand){
+          ensureBodyWorld()
           if(linkedRightFree&&!book.linkedDock){
-            ensureBodyWorld()
             upper.updateWorldMatrix(false,true)
             _savedSetMat.copy(setNode.matrixWorld)
           }
@@ -223,21 +304,23 @@ export function weaponBlend(rig,asset,studio) {
             shoulder.rotateZ(sign*0.10*pw)
             shoulder.rotateY(-sign*0.04*pw)
           }
-          // Pure lateral side-buckler arm presentation (clearly distinct from E front guard):
-          // upper arm hangs naturally wide, forearm aims cleanly forward-level, and Guard +Z
-          // faces strictly OUTWARD TO THE SIDE (+-0.96 X, +0.26 Y, +0.05 Z — NEVER under!).
-          const uX=sign*0.64,uY=-0.68,uZ=0.35
-          const fX=-sign*0.14,fY=0.22,fZ=0.965
-          const nX=sign*0.96,nY=0.26,nZ=0.05
+          // Pure symmetric lateral side-buckler presentation (clearly distinct from E front guard):
+          // compute upper-arm hang in chassis torso space (_meshQ, cancelling Studio weapon torso yaw
+          // on w8 core / w6 wings / w7 waist) and lock the forearm cuff normal strictly to the upright
+          // outer-side profile (+-0.96 X, +0.24 Y, +0.06 Z in _rootQ) so steep -75..+75 deg pitch
+          // and banking NEVER twist Halo flat rear-facing or edge-on invisible.
+          const uX=sign*0.66,uY=-0.66,uZ=0.36
           _armY.set(uX,uY,uZ).normalize()
           _upperQ.setFromUnitVectors(_downAxis,_armY)
-          armBasis(fX,fY,fZ,nX,nY,nZ,_elbowQ)
-          _targetQ.copy(_upperQ).invert().multiply(_elbowQ)
-          if(upper.parent&&upper.parent!==body){
-            ensureBodyWorld()
+          _upperWorldQ.copy(_meshQ).multiply(_upperQ)
+          _alongW.set(-sign*0.10,0.18,0.978).normalize().applyQuaternion(_meshQ)
+          _normW.set(sign*0.96,0.24,0.06).normalize().applyQuaternion(_rootQ)
+          armBasis(_alongW.x,_alongW.y,_alongW.z,_normW.x,_normW.y,_normW.z,_elbowWorldQ)
+          _targetQ.copy(_upperWorldQ).invert().multiply(_elbowWorldQ)
+          if(upper.parent){
             upper.parent.updateWorldMatrix(false,false)
             upper.parent.getWorldQuaternion(_parentQ)
-            _haloQ.copy(_bodyQ).invert().multiply(_parentQ).invert().multiply(_upperQ)
+            _haloQ.copy(_parentQ).invert().multiply(_upperWorldQ)
             upper.quaternion.slerp(_haloQ,pw)
           }else{
             upper.quaternion.slerp(_upperQ,pw)
@@ -264,45 +347,8 @@ export function weaponBlend(rig,asset,studio) {
           // Armed hand (Twin Rifles w2 / Linked Left w5 / Dual Sabers w1): keep Guard & Halo 100% flush on
           // the forearm cuff red gem (0 deg detachment), and roll Elbow purely around the Elbow->Wrist axis
           // while preserving Wrist's exact world matrix so weapon aim/grip never moves by 0.0001m yet the
-          // forearm cuff + passive G shield always face strictly OUTWARD/UPWARD (never inward into torso or backward!).
-          guardNode.position.set(0,-0.073,0.229)
-          guardNode.quaternion.identity()
-          if(elbow&&wrist&&upper){
-            ensureBodyWorld()
-            ;(shoulder||upper).updateWorldMatrix(false,true)
-            _savedWristMat.copy(wrist.matrixWorld)
-            _elbowWorldPos.setFromMatrixPosition(elbow.matrixWorld)
-            _wristWorldPos.setFromMatrixPosition(wrist.matrixWorld)
-            _forearmAxis.subVectors(_wristWorldPos,_elbowWorldPos)
-            if(_forearmAxis.lengthSq()>1e-8){
-              _forearmAxis.normalize()
-              const gm=guardNode.matrixWorld.elements
-              _curGuardN.set(gm[8],gm[9],gm[10])
-              _desGuardN.set(sign*0.92,0.38,0.08).normalize().applyQuaternion(_bodyQ)
-              _curGuardN.addScaledVector(_forearmAxis,-_curGuardN.dot(_forearmAxis))
-              _desGuardN.addScaledVector(_forearmAxis,-_desGuardN.dot(_forearmAxis))
-              if(_curGuardN.lengthSq()>1e-6&&_desGuardN.lengthSq()>1e-6){
-                _curGuardN.normalize()
-                _desGuardN.normalize()
-                const sin=_rollCross.crossVectors(_curGuardN,_desGuardN).dot(_forearmAxis)
-                const cos=MathUtils.clamp(_curGuardN.dot(_desGuardN),-1,1)
-                const angle=Math.atan2(sin,cos)*pw
-                if(Math.abs(angle)>1e-4){
-                  _rollQ.setFromAxisAngle(_forearmAxis,angle)
-                  if(elbow.parent){
-                    elbow.parent.getWorldQuaternion(_parentQ)
-                    elbow.getWorldQuaternion(_targetQ)
-                    _targetQ.premultiply(_rollQ)
-                    elbow.quaternion.copy(_parentQ.invert().multiply(_targetQ))
-                  }
-                  elbow.updateWorldMatrix(false,true)
-                  _localSetMat.copy(elbow.matrixWorld).invert().multiply(_savedWristMat)
-                  _localSetMat.decompose(wrist.position,wrist.quaternion,_tmpSetScale)
-                  wrist.updateWorldMatrix(false,true)
-                }
-              }
-            }
-          }
+          // forearm cuff + passive G shield always face strictly OUTWARD/UPWARD (never inward or rear-facing!).
+          alignForearmShieldRoll(side,pw,ensureBodyWorld,f.id!=='linked')
         }
         halo.position.set(0,-0.281,0.236)
         halo.quaternion.identity()
@@ -405,29 +451,35 @@ export function weaponBlend(rig,asset,studio) {
     record(bones,last)
     f.linkedDock=book.linkedDock
     const bodyNode=n['ZGMF-X20A']
-    let bodyWorldReady=false
-    const ensureBodyWorld=()=>{
-      if(bodyWorldReady||!bodyNode)return
-      ;(bodyNode.parent||bodyNode).updateMatrixWorld(true)
-      bodyNode.getWorldQuaternion(_bodyQ)
-      bodyWorldReady=true
-    }
-    applyGuardStance(f,ensureBodyWorld)
     if(!reduced&&shot&&act.elapsed>0){
       if(f.id==='linked'){
         const kick=smoothstep(act.elapsed,0,.043)*(1-smoothstep(act.elapsed,.043,.219))
-        n['ZGMF-X20A'].rotateX(-.084*kick)
-        n.Helmet.rotateX(.056*kick)
-        bodyWorldReady=false
+        bodyNode?.rotateX(-.084*kick)
+        n.Helmet?.rotateX(.056*kick)
       }else if(act.weapon===4||act.weapon===7||act.weapon===8){
         const mag=act.weapon===8?.11:act.weapon===4?.095:.075
         const span=act.weapon===8?.28:.22
         const kick=smoothstep(act.elapsed,0,.038)*(1-smoothstep(act.elapsed,.038,span))
-        n['ZGMF-X20A']?.rotateX(-mag*kick)
+        bodyNode?.rotateX(-mag*kick)
         n.Helmet?.rotateX(mag*.62*kick)
-        bodyWorldReady=false
       }
     }
+    const p1=bodyNode?.parent&&!bodyNode.parent.isScene?bodyNode.parent:null
+    const p2=p1?.parent&&!p1.parent.isScene?p1.parent:null
+    const meshNode=p1?.name==='Unfurl'?(p2||p1):(p1||bodyNode)
+    const rootNode=meshNode?.parent&&!meshNode.parent.isScene?meshNode.parent:(meshNode||bodyNode)
+    let bodyWorldReady=false
+    const ensureBodyWorld=()=>{
+      if(bodyWorldReady||!bodyNode)return
+      ;(rootNode||bodyNode).updateMatrixWorld(true)
+      bodyNode.getWorldQuaternion(_bodyQ)
+      if(meshNode&&meshNode!==bodyNode)meshNode.getWorldQuaternion(_meshQ)
+      else _meshQ.copy(_bodyQ)
+      if(rootNode&&rootNode!==meshNode)rootNode.getWorldQuaternion(_rootQ)
+      else _rootQ.copy(_meshQ)
+      bodyWorldReady=true
+    }
+    applyGuardStance(f,ensureBodyWorld)
     // Xiphias 3 electromagnetic railgun barrel telescoping & linear recoil slide:
     // Keep Offset strictly collinear with Sash (0° bend). On prime, rack/extend barrel forward
     // like a pump-action shotgun; on discharge, slam straight back along the rail track and re-lock.
@@ -523,11 +575,16 @@ export function weaponBlend(rig,asset,studio) {
           const tCmd=Math.max(0,act.elapsed-(side==='R'?0:.055))
           const push=smoothstep(tCmd,0,.055)*(1-smoothstep(tCmd,.08,.38))
           const flick=smoothstep(tCmd,.03,.11)*(1-smoothstep(tCmd,.14,.42))
-          n['Upper arm.'+side]?.rotateX(-.34*push)
-          n['Upper arm.'+side]?.rotateZ(sign*.14*flick)
-          n['Elbow.'+side]?.rotateX(.26*push)
+          const activeSide=side==='L'?(f.panels?.L||0):(f.panels?.R||0)
+          const passiveSide=side==='L'?(f.passive?.L||0):(f.passive?.R||0)
+          const pwSide=activeSide>0.001?0:smoothstep(passiveSide,0,0.92)
+          const armScale=1-0.65*pwSide
+          n['Upper arm.'+side]?.rotateX(-.34*push*armScale)
+          n['Upper arm.'+side]?.rotateZ(sign*.14*flick*armScale)
+          n['Elbow.'+side]?.rotateX(.26*push*armScale)
           n['Wrist.'+side]?.rotateX(-.28*flick)
           n['Wrist.'+side]?.rotateY(-sign*.36*flick)
+          if(pwSide>0.001)alignForearmShieldRoll(side,pwSide,ensureBodyWorld,false)
         }
       }
       ensureBodyWorld()

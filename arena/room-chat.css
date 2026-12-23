@@ -393,14 +393,39 @@
     left: max(18px, calc(env(safe-area-inset-left) + 12px));
     top: calc(max(52px, calc(env(safe-area-inset-top) + 12px)) + 282px);
     bottom: auto;
-    width: min(292px, calc(100vw - 36px));
+    width: min(146px, calc(50vw - 44px));
     font-size: 12px;
     flex-direction: column-reverse;
   }
   .rchat-root:not(.is-open) .rchat-log {
-    margin-bottom: 0;
-    margin-top: 6px;
-    max-height: 92px;
+    margin: 0;
+    gap: 4px;
+    max-height: 74px;
+    overflow: hidden;
+  }
+  .rchat-root:not(.is-open) .rchat-log > .rchat-line:nth-last-child(n + 4) {
+    display: none;
+  }
+  .rchat-root:not(.is-open) .rchat-line {
+    flex-wrap: nowrap;
+    align-items: center;
+    height: 22px;
+    padding: 3px 7px;
+    font-size: 11px;
+    line-height: 16px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .rchat-root:not(.is-open) .rchat-line .rchat-name {
+    max-width: 58px;
+    flex-shrink: 1;
+  }
+  .rchat-root:not(.is-open) .rchat-line .rchat-text,
+  .rchat-root:not(.is-open) .rchat-line .rchat-ev-msg {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .rchat-log {
     max-height: 156px;
@@ -429,10 +454,32 @@
   .rchat-root:not(.is-open) .rchat-log {
     position: fixed;
     left: calc(max(24px, 4.4vw, calc(env(safe-area-inset-left) + 16px)) + 106px);
-    bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 206px);
-    width: min(230px, 28vw);
+    bottom: calc(max(18px, calc(env(safe-area-inset-bottom) + 12px)) + 190px);
+    width: min(216px, 26vw);
     margin: 0;
-    max-height: 76px;
+    gap: 4px;
+    max-height: 74px;
+    overflow: hidden;
+  }
+  .rchat-root:not(.is-open) .rchat-log > .rchat-line:nth-last-child(n + 4) {
+    display: none;
+  }
+  .rchat-root:not(.is-open) .rchat-line {
+    flex-wrap: nowrap;
+    align-items: center;
+    height: 22px;
+    padding: 3px 8px;
+    font-size: 11px;
+    line-height: 16px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .rchat-root:not(.is-open) .rchat-line .rchat-text,
+  .rchat-root:not(.is-open) .rchat-line .rchat-ev-msg {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .rchat-root.is-open {
     top: max(54px, calc(env(safe-area-inset-top) + 46px));
@@ -458,7 +505,12 @@
     left: calc(max(18px, 4.4vw, calc(env(safe-area-inset-left) + 16px)) + 188px);
     top: calc(max(10px, env(safe-area-inset-top)) + 44px);
     bottom: auto;
-    max-height: 64px;
+    width: min(140px, max(104px, calc(50vw - 294px)));
+    max-height: 48px;
+    overflow: hidden;
+  }
+  .rchat-root:not(.is-open) .rchat-log > .rchat-line:nth-last-child(n + 3) {
+    display: none;
   }
 }
 @media (max-width: 552px) and (orientation: landscape) {
@@ -467,8 +519,8 @@
   }
 }
 @media (max-width: 360px) {
-  .rchat-root {
-    width: calc(100vw - 20px);
+  .rchat-root:not(.is-open) {
+    width: min(132px, calc(50vw - 38px));
     left: max(10px, env(safe-area-inset-left));
   }
   .rchat-root.is-open {
