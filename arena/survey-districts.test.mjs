@@ -491,13 +491,22 @@ test('Desktop WebGPU requests zero-mip detail atlases (4096 at q=2, 2048 at q<=1
   assert.deepEqual(q1Detail?.opts, { maxResolution: 2048, noMipmaps: true })
   assert.equal(group.inspect().districts.find(d => d.id === 2)?.detailResolution, 2048)
 
-  // q=2 -> 4096 zero-mip detail (0ms mipmap stall, 64MB instead of 85.33MB)
+  // q=2 Free Flight -> 4096 zero-mip detail (0ms mipmap stall, 64MB instead of 85.33MB)
   group.setQuality(2)
   group.update(2, 0.05, { position: new Vector3(10, 12, 10) }, {})
   await tick()
   const q2Detail = calls.find(c => c.tier === 'detail' && c.id === 1)
   assert.deepEqual(q2Detail?.opts, { maxResolution: 4096, noMipmaps: true })
   assert.equal(group.inspect().districts.find(d => d.id === 1)?.detailResolution, 4096)
+
+  // q=2 active Clash -> 2048 zero-mip detail (16MB, <4ms upload, -48MB VRAM vs 4K)
+  group.setQuality(0)
+  group.setQuality(2)
+  group.update(3, 0.05, { position: new Vector3(10, 12, 10) }, {}, { clash: true })
+  await tick()
+  const q2ClashDetail = calls.filter(c => c.tier === 'detail' && c.id === 1).at(-1)
+  assert.deepEqual(q2ClashDetail?.opts, { maxResolution: 2048, noMipmaps: true })
+  assert.equal(group.inspect().districts.find(d => d.id === 1)?.detailResolution, 2048)
 })
 
 test('Clash caps detailBudget to 1 (evicting excess resident details) while Free Flight keeps detailBudget=2', async t => {

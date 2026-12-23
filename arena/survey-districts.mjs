@@ -187,7 +187,7 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     const { region, entry } = item
     let mesh
     try {
-      const detailMaxRes = (coarseMobile || quality <= 1) ? 2048 : 4096
+      const detailMaxRes = (coarseMobile || quality <= 1 || inClash) ? 2048 : 4096
       const loadOpts = tier === 'detail'
         ? (isWebGPU ? { maxResolution: detailMaxRes, noMipmaps: true } : null)
         : baseLoadOpts
