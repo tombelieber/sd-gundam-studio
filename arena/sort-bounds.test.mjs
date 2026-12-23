@@ -45,8 +45,10 @@ test('different index buffers share one scan of rest positions but own their sor
     setSortBounds(mesh)
     assert.ok(mesh.boundingSphere.equals(expected))
     assert.equal(mesh.geometry,geometry)
-    assert.equal(geometry.boundingSphere,null)
-    assert.equal(geometry.boundingBox,null)
+    assert.ok(geometry.boundingSphere?.equals(expected),'geometry.boundingSphere is populated from cached rest scan')
+    assert.equal(geometry.boundingSphere,lod[0].boundingSphere,'sibling LODs share one cached geometry.boundingSphere')
+    assert.ok(geometry.boundingBox && !geometry.boundingBox.isEmpty(),'geometry.boundingBox is populated from cached rest scan')
+    assert.equal(geometry.boundingBox,lod[0].boundingBox,'sibling LODs share one cached geometry.boundingBox')
   }
 })
 

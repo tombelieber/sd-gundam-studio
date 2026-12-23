@@ -109,6 +109,11 @@ test('Item 4: upgradeGeometryForWebGPU packs normalized Int8/Uint8/Int16/Uint16 
     const rig = suit(asset, false)
     assert.equal(asset.lod[1].attributes.color, asset.lod[0].attributes.color, 'LODs share one upgraded compact color buffer')
     assert.equal(asset.lod[2].attributes.normal, asset.lod[0].attributes.normal, 'LODs share one upgraded compact normal buffer')
+    assert.ok(asset.lod[0].boundingBox && asset.lod[0].boundingSphere, 'suit() precomputes shared rest boundingBox + boundingSphere')
+    for (let i = 1; i < 4; i++) {
+      assert.equal(asset.lod[i].boundingBox, asset.lod[0].boundingBox, `lod[${i}] shares lod[0].boundingBox`)
+      assert.equal(asset.lod[i].boundingSphere, asset.lod[0].boundingSphere, `lod[${i}] shares lod[0].boundingSphere`)
+    }
     rig.dispose()
 
     // Regression (#42): Adding panelPosition (pushing bufCount 5->6) must NOT re-pack

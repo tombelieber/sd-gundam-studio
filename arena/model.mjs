@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {setSortBounds} from './sort-bounds.mjs'
+import {getRestBounds,setSortBounds} from './sort-bounds.mjs'
 import fan from '../fans.json' with {type:'json'}
 import silhouette from '../parts/silhouette.json' with {type:'json'}
 import { layer } from '../stage/effects.js'
@@ -72,6 +72,7 @@ export async function readRig(url, signal) {
     g.setIndex(new T.BufferAttribute(arr,1))
     return g
   })
+  shareRigBounds(lod)
   upgradeRigAssetForWebGPU({lod})
   const poses={}
   for(const [name,pose] of Object.entries(head.poses)){
@@ -428,6 +429,30 @@ export function enamel(enemy,coated=false) {
   return mat
 }
 
+// Precompute ONE shared boundingBox + boundingSphere on lod[0] position and
+// assign the same objects to lod[0..3] so Frame 1 never runs computeBoundingSphere().
+function shareRigBounds(lod){
+  if(!Array.isArray(lod)||!lod[0])return
+  const base=lod[0]
+  const basePos=base.attributes?.position
+  if(!base.boundingBox||!base.boundingSphere){
+    const bounds=getRestBounds(basePos)
+    if(bounds){
+      if(!base.boundingBox&&!bounds.box.isEmpty())base.boundingBox=bounds.box
+      if(!base.boundingSphere&&!bounds.sphere.isEmpty()&&Number.isFinite(bounds.sphere.radius))base.boundingSphere=bounds.sphere
+    }
+  }
+  if(!base.boundingBox&&!base.boundingSphere)return
+  for(let i=1;i<lod.length;i++){
+    const g=lod[i]
+    if(!g)continue
+    if(basePos&&g.attributes?.position===basePos){
+      if(!g.boundingBox&&base.boundingBox)g.boundingBox=base.boundingBox
+      if(!g.boundingSphere&&base.boundingSphere)g.boundingSphere=base.boundingSphere
+    }
+  }
+}
+
 // Upgrade lod[0] ONCE into compact 4-byte hardware buffers (snorm8x4/unorm8x4/float16x4)
 // and share the exact same GPU vertex buffers + upgrade signature across lod[1..3].
 export function upgradeRigAssetForWebGPU(asset){
@@ -450,6 +475,7 @@ export function upgradeRigAssetForWebGPU(asset){
 
 export function suit(asset,enemy=false,options=null){
   const mat=enamel(enemy,!enemy&&asset.hasFinish)
+  shareRigBounds(asset.lod)
   upgradeRigAssetForWebGPU(asset)
   const initialLod=options?.coarseMobile&&asset.lod[1]?asset.lod[1]:asset.lod[0]
   const mesh=new T.SkinnedMesh(initialLod,mat)
