@@ -74,6 +74,7 @@ export function weaponBlend(rig,asset,studio) {
   const plumes=bones.filter(b=>/^Plume[0-3]\./.test(b.name)).map(b=>({b,row:Number(b.name[5]),side:b.name.endsWith('.L')?1:-1}))
   const veils=bones.filter(b=>/^Veil[0-3]\./.test(b.name)).map(b=>({b,row:Number(b.name[4]),side:b.name.endsWith('.L')?1:-1}))
   const _inv=new Matrix4(),_pos=new Vector3(),_dockPos=new Vector3(),_railPos=new Vector3(),_haloPos=new Vector3()
+  const _savedSetMat=new Matrix4(),_localSetMat=new Matrix4()
   const _bodyQ=new Quaternion(),_parentQ=new Quaternion(),_targetQ=new Quaternion(),_bankQ=new Quaternion(),_dockQ=new Quaternion()
   const _forwardX=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),Math.PI/2)
   const _zAxis=new Vector3(0,0,1)
@@ -174,11 +175,19 @@ export function weaponBlend(rig,asset,studio) {
       }else if(pw>0.001&&halo){
         // Passive outer-forearm Beam Shield (G default): keep the MX2200 beam shield 100% locked
         // flat onto the real Guard red emitter gem (halo.quaternion.identity(), identical to E!)
-        // and present it cleanly on the OUTER SIDE (never tilted underneath, and NEVER hijack
-        // Wrist.R during linked rifle because Set.R carries a 7.6u local offset from Wrist.R).
-        const rifleVisible=(setNode?.scale?.x??0)>=0.01||(f.id==='linked'&&f.phase!=='stowed')
-        const freeHand=!rifleVisible&&(f.phase==='stowed'||f.id==='waist'||f.id==='core'||f.id==='wings'||f.id==='burst')
+        // and present it cleanly on the OUTER SIDE (never tilted underneath or flat horizontal).
+        // On linked rifle (w5), the left hand holds the joined rifle while the right arm is free,
+        // so preserve Set.R's exact world matrix docked onto Set.L while orienting the free right
+        // forearm cleanly to the outer side (zero rifle detachment!).
+        const setVisible=(setNode?.scale?.x??0)>=0.01
+        const linkedRightFree=f.id==='linked'&&side==='R'&&f.phase!=='stowed'&&setVisible&&Boolean(wrist)
+        const rifleVisible=setVisible||(f.id==='linked'&&f.phase!=='stowed')
+        const freeHand=linkedRightFree||(!rifleVisible&&(f.phase==='stowed'||f.id==='waist'||f.id==='core'||f.id==='wings'||f.id==='burst'))
         if(upper&&elbow&&freeHand){
+          if(linkedRightFree){
+            ;(body.parent||body).updateMatrixWorld(true)
+            _savedSetMat.copy(setNode.matrixWorld)
+          }
           if(shoulder){
             shoulder.rotateZ(sign*0.10*pw)
             shoulder.rotateY(-sign*0.04*pw)
@@ -202,6 +211,11 @@ export function weaponBlend(rig,asset,studio) {
           if(guardNode){
             guardNode.position.set(0,-0.073,0.229)
             guardNode.quaternion.identity()
+          }
+          if(linkedRightFree){
+            ;(body.parent||body).updateMatrixWorld(true)
+            _localSetMat.copy(wrist.matrixWorld).invert().multiply(_savedSetMat)
+            _localSetMat.decompose(setNode.position,setNode.quaternion,setNode.scale)
           }
         }else if(guardNode){
           // Armed hand (Twin Rifles / Linked Left / Dual Sabers): keep Guard flush on forearm cuff

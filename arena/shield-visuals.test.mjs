@@ -262,7 +262,8 @@ test('3rd-person G passiveShield deploys authentic stage/iris.js forearm Beam Sh
     const normal = new T.Vector3(0, 0, 1).transformDirection(a.halo.matrixWorld).normalize()
     assert.ok(sign * normal.x > 0.85 && normal.y >= 0, `Passive ${side} default side shield must face outer SIDE (not under), got (${normal.x.toFixed(2)},${normal.y.toFixed(2)},${normal.z.toFixed(2)})`)
   }
-  // Verify linked sniper rifle (w5): right rifle half (Set.R) must NEVER detach when G passive shield is ON
+  // Verify linked sniper rifle (w5): right rifle half (Set.R) must NEVER detach when G passive
+  // shield is ON OR during aggressive flight banking, AND right free-arm shield must stay outer SIDE!
   p.weapon = 5
   p.passiveShield = 0
   ally.run(p, 45)
@@ -271,6 +272,16 @@ test('3rd-person G passiveShield deploys authentic stage/iris.js forearm Beam Sh
   ally.run(p, 45)
   const linkedOnDist = ally.rig.byName['Set.L'].getWorldPosition(new T.Vector3()).distanceTo(ally.rig.byName['Set.R'].getWorldPosition(new T.Vector3()))
   assert.ok(Math.abs(linkedOnDist - linkedOffDist) < 0.005, `Linked rifle Set.L-Set.R must stay locked with G ON (off=${linkedOffDist.toFixed(3)}, on=${linkedOnDist.toFixed(3)})`)
+  const linkedRightNormal = new T.Vector3(0, 0, 1).transformDirection(shieldMeshes(ally.rig, 'R').halo.matrixWorld).normalize()
+  assert.ok(-linkedRightNormal.x > 0.85 && linkedRightNormal.y >= 0, `Linked rifle free right side shield must face outer SIDE (not flat/under), got (${linkedRightNormal.x.toFixed(2)},${linkedRightNormal.y.toFixed(2)},${linkedRightNormal.z.toFixed(2)})`)
+  const paintLinkedLoco = poseLayers(ally.rig, ally.asset)
+  paintLinkedLoco(p, {
+    free: 1, action: 0, release: 0, run: 0.4, air: 1, drive: 0.9, bank: 0.6, brake: 0.3,
+    liftOff: 0.25, steer: 0.4, swing: 0.9, lag: 0.2, climb: 0.2, height: 1.2, open: 0
+  })
+  ally.rig.root.updateMatrixWorld(true)
+  const linkedBankDist = ally.rig.byName['Set.L'].getWorldPosition(new T.Vector3()).distanceTo(ally.rig.byName['Set.R'].getWorldPosition(new T.Vector3()))
+  assert.ok(Math.abs(linkedBankDist - linkedOffDist) < 0.005, `Linked rifle Set.L-Set.R must stay locked under aggressive banking (off=${linkedOffDist.toFixed(3)}, bank=${linkedBankDist.toFixed(3)})`)
   // Verify armed weapon (w2 twin rifles): shield stays 100% coplanar with Guard without locking weapon aim
   p.weapon = 2
   ally.run(p, 20)

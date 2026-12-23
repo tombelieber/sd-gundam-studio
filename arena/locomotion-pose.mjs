@@ -1,7 +1,7 @@
 import { liftTip } from './locomotion-clearance.mjs'
 import { pack } from './locomotion-pack.mjs'
 import { applyEmoteWings } from './emote-poses.mjs'
-import { Euler, Quaternion, Vector3, MathUtils } from 'three'
+import { Euler, Matrix4, Quaternion, Vector3, MathUtils } from 'three'
 
 const {clamp}=MathUtils
 const identity=new Quaternion()
@@ -15,6 +15,7 @@ export function poseLayers(rig,asset){
   const body=n['ZGMF-X20A']
   const q=new Quaternion(),basis=new Quaternion(),e=new Euler()
   const line=new Vector3(),targetAxis=new Vector3()
+  const relSetMat=new Matrix4(),lockWorldMat=new Matrix4(),lockLocalMat=new Matrix4()
   const fly=bones.map((b,i)=>({b,p:asset.poses.fly[i]}))
   const lower=fly.filter(({b})=>legs.test(b.name))
   const belt=fly.find(({b})=>b===n.Pelvis).p
@@ -62,11 +63,17 @@ export function poseLayers(rig,asset){
     }
     const arms=balance*(1-m.release)*(1-(gear?.shield||0))*emoteCalm
     if(arms<.001)return
+    const setL=n['Set.L'],setR=n['Set.R'],wristR=n['Wrist.R']
+    const lockLinkedR=gear?.id==='linked'&&setL?.scale?.x>.01&&setR?.scale?.x>.01&&Boolean(wristR)
+    if(lockLinkedR){
+      ;(mesh.parent||mesh).updateMatrixWorld(true)
+      relSetMat.copy(setL.matrixWorld).invert().multiply(setR.matrixWorld)
+    }
     for(const side of sides){
       const s=side==='L'?1:-1
       const upper=n['Upper arm.'+side],elbow=n['Elbow.'+side]
       const held=n['Set.'+side]
-      const rifle=held.scale.x>.01
+      const rifle=held.scale.x>.01&&!(lockLinkedR&&side==='R')
       const passiveW=!rifle?(gear?.passive?.[side]||0):0
       const sideArms=arms*(1-passiveW*.82)
       if(sideArms<.001)continue
@@ -97,6 +104,12 @@ export function poseLayers(rig,asset){
         if(tip&&m.height<2&&m.air>.001)clearance(elbow,tip,p.y-m.height,sideArms*m.air)
       }else elbow.rotateX(sideArms*(-.115*mantle+.18*oppose+.11*tuck))
       n['Shoulder.'+side]?.rotateZ(sideArms*drive*s*(.06*m.liftOff+.04*mantle))
+    }
+    if(lockLinkedR){
+      ;(mesh.parent||mesh).updateMatrixWorld(true)
+      lockWorldMat.copy(setL.matrixWorld).multiply(relSetMat)
+      lockLocalMat.copy(wristR.matrixWorld).invert().multiply(lockWorldMat)
+      lockLocalMat.decompose(setR.position,setR.quaternion,setR.scale)
     }
   }
 

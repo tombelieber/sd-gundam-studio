@@ -238,7 +238,7 @@ export function sortiePose(rig,asset){
     if(body&&!reduced&&impact&&!f.release){
       body.rotateX(-impact*.39)
       body.rotateZ(impact*side*.26)
-      n['Upper arm.'+(side>0?'L':'R')]?.rotateX(-impact*.39)
+      if(f.id!=='linked'||side>0)n['Upper arm.'+(side>0?'L':'R')]?.rotateX(-impact*.39)
       n.Helmet?.rotateX(-impact*.23)
     }
     const emoteWeight=resolveEmote(p,act,f,scene,dt,menu)
