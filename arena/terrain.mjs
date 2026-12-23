@@ -165,21 +165,31 @@ export function terrain(scene, ortho, options = null) {
       }
       const compile = renderer?.compileAsync
       if (!compile) return
+      const trunks = group.getObjectByName('Hardwood trunks and forks')
+      const understoreyGroup = trunks?.parent || null
+      understoreyGroup?.userData?.ensureUnderstorey?.()
+      const boughsMesh = group.getObjectByName('Upland branches')
       const temp = new T.Group()
-      const savedParents = []
-      const items = [summitStreets, summitCars, summitStops]
+      const saved = []
+      const items = [summitStreets, summitCars, summitStops, trunks, boughsMesh].filter(Boolean)
       for (const obj of items) {
-        savedParents.push([obj, obj.parent, obj.visible])
+        const hasCount = Boolean(obj.isInstancedMesh && typeof obj.count === 'number')
+        saved.push([obj, obj.parent, obj.visible, hasCount, hasCount ? obj.count : 0])
         obj.visible = true
+        if (hasCount && !(obj.count > 0)) obj.count = 1
         temp.add(obj)
       }
+      const prevUnderstoreyVis = understoreyGroup ? understoreyGroup.visible : false
+      if (understoreyGroup) understoreyGroup.visible = true
       try {
         await compile.call(renderer, temp, camera, scene)
       } finally {
-        for (const [obj, parent, vis] of savedParents) {
+        for (const [obj, parent, vis, hasCount, count] of saved) {
           obj.visible = vis
+          if (hasCount) obj.count = count
           parent?.add(obj)
         }
+        if (understoreyGroup) understoreyGroup.visible = prevUnderstoreyVis
       }
     },
     setQuality(q) {

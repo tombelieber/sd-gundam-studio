@@ -52,6 +52,30 @@ export function roads(scene,pavement,options=null) {
     }
     return shelter
   }
+  function withPreparedMeshes() {
+    const mesh = enclosure()
+    const glow = group.getObjectByName('Street light · contact, beams, rain reflections')
+    const prevMeshVis = mesh.visible
+    const prevGlowVis = glow?.visible
+    const prevGlowCount = glow?.geometry?.instanceCount
+    mesh.visible = true
+    if (glow) {
+      glow.visible = true
+      if (glow.geometry && 'instanceCount' in glow.geometry) {
+        glow.geometry.instanceCount = Math.max(1, Number.isFinite(prevGlowCount) ? prevGlowCount : 0)
+      }
+    }
+    const restore = () => {
+      mesh.visible = prevMeshVis
+      if (glow) {
+        glow.visible = prevGlowVis
+        if (glow.geometry && 'instanceCount' in glow.geometry) {
+          glow.geometry.instanceCount = prevGlowCount
+        }
+      }
+    }
+    return { mesh, glow, restore }
+  }
   scene.add(group)
   return {
     surveyPeak(active) {
@@ -63,13 +87,28 @@ export function roads(scene,pavement,options=null) {
     },
     prepareFlight(renderer,camera) {
       move.prepare?.()
-      renderer.compile(enclosure(),camera,scene)
+      const { mesh, glow, restore } = withPreparedMeshes()
+      try {
+        renderer.compile(mesh,camera,scene)
+        if (glow) renderer.compile(glow,camera,scene)
+      } finally {
+        restore()
+      }
     },
     async prepareFlightAsync(renderer,camera) {
       move.prepare?.()
-      const mesh=enclosure()
-      if(renderer.compileAsync)await renderer.compileAsync(mesh,camera,scene)
-      else renderer.compile(mesh,camera,scene)
+      const { mesh, glow, restore } = withPreparedMeshes()
+      try {
+        if (renderer.compileAsync) {
+          await renderer.compileAsync(mesh,camera,scene)
+          if (glow) await renderer.compileAsync(glow,camera,scene)
+        } else {
+          renderer.compile(mesh,camera,scene)
+          if (glow) renderer.compile(glow,camera,scene)
+        }
+      } finally {
+        restore()
+      }
     },
     setQuality(q) {
       quality.value = Math.max(0,Math.min(2,Math.round(q)))

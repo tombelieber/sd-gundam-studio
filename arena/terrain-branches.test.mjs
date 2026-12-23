@@ -62,3 +62,61 @@ test('terrain updates, culls, and disposes upland branches', () => {
     if (disposed >= 0) assert.equal(disposed, 1)
   }
 })
+
+test('terrain.prepareFlightAsync pre-seeds instanceColor and compiles hidden zero-count understorey trunks & upland branches', async () => {
+  const scene = new T.Scene()
+  const cam = new T.PerspectiveCamera(51, 1.6, 0.1, 1400)
+  const sys = terrain(scene)
+  try {
+    const trunks = scene.getObjectByName('Hardwood trunks and forks')
+    assert.ok(trunks instanceof T.InstancedMesh, 'Expected Hardwood trunks and forks')
+    assert.ok(trunks.instanceColor, 'trunks must pre-seed instanceColor at creation before compileAsync')
+    assert.equal(trunks.count, 0)
+    assert.equal(trunks.visible, false)
+    const understoreyGroup = trunks.parent
+    assert.ok(understoreyGroup && understoreyGroup.visible === false)
+
+    const compiled = new Map()
+    const renderer = {
+      async compileAsync(root) {
+        root.traverse(obj => {
+          if (obj.name) {
+            compiled.set(obj.name, {
+              visible: obj.visible,
+              count: obj.isInstancedMesh ? obj.count : null,
+              hasInstanceColor: Boolean(obj.instanceColor),
+              understoreyVisible: understoreyGroup.visible,
+            })
+          }
+        })
+      },
+    }
+
+    await sys.prepareFlightAsync(renderer, cam)
+
+    const trunkRec = compiled.get('Hardwood trunks and forks')
+    const boughRec = compiled.get('Upland branches')
+    assert.ok(trunkRec, 'prepareFlightAsync must compile Hardwood trunks and forks')
+    assert.equal(trunkRec.visible, true)
+    assert.ok(trunkRec.count >= 1)
+    assert.equal(trunkRec.hasInstanceColor, true)
+    assert.equal(trunkRec.understoreyVisible, true)
+
+    assert.ok(boughRec, 'prepareFlightAsync must create and compile Upland branches')
+    assert.equal(boughRec.visible, true)
+    assert.ok(boughRec.count >= 1)
+    assert.equal(boughRec.hasInstanceColor, true)
+
+    // Visibility, count, and parent hierarchy restored cleanly after compileAsync
+    const boughsMesh = scene.getObjectByName('Upland branches')
+    assert.equal(trunks.parent, understoreyGroup)
+    assert.equal(boughsMesh.parent, understoreyGroup)
+    assert.equal(trunks.visible, false)
+    assert.equal(trunks.count, 0)
+    assert.equal(boughsMesh.visible, false)
+    assert.equal(boughsMesh.count, 0)
+    assert.equal(understoreyGroup.visible, false)
+  } finally {
+    sys.dispose()
+  }
+})

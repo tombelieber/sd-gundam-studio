@@ -47,27 +47,52 @@ export function understorey(breeze, sunlight) {
   mesh.visible = false
   mesh.userData.noReflection = true
 
+  const tmpColor = new T.Color()
   const trunks = new T.InstancedMesh(
     buildTrunkGeometry(),
     new T.MeshLambertMaterial({ color: 0xffffff }),
     MAX_TRUNKS_HIGH
   )
   trunks.name = 'Hardwood trunks and forks'
+  // Pre-seed index 0 identity matrix & instanceColor so boot/Hangar compileAsync
+  // compiles with USE_INSTANCING_COLOR matching the live runtime shader key.
+  writeMatrix(trunks.instanceMatrix.array, 0, 0, 0, 0, 1, 0, 1, 1, 1)
+  trunks.setColorAt(0, tmpColor.setRGB(1, 1, 1))
   trunks.count = 0
   trunks.visible = false
   trunks.frustumCulled = false
   trunks.userData.noReflection = true
   trunks.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  if (trunks.instanceColor) trunks.instanceColor.setUsage(T.DynamicDrawUsage)
   mesh.add(trunks)
-  let trunkColorDynamic = false
+  let trunkColorDynamic = Boolean(trunks.instanceColor)
   let leafColorDynamic = false
 
   let leaves = null
+  const ensureLeaves = () => {
+    if (!leaves) {
+      leaves = boughs(MAX_BOUGHS_HIGH, breeze, sunlight)
+      writeMatrix(leaves.instanceMatrix.array, 0, 0, 0, 0, 1, 0, 1, 1, 1)
+      leaves.setColorAt(0, tmpColor.setRGB(1, 1, 1))
+      leaves.count = 0
+      leaves.visible = false
+      leaves.frustumCulled = false
+      leaves.userData.noReflection = true
+      leaves.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      if (leaves.instanceColor) {
+        leaves.instanceColor.setUsage(T.DynamicDrawUsage)
+        leafColorDynamic = true
+      }
+      mesh.add(leaves)
+    }
+    return leaves
+  }
+  mesh.userData.ensureUnderstorey = ensureLeaves
+
   let graded = false
   let raised = false
   const pool = []
   const candidates = []
-  const tmpColor = new T.Color()
 
   const hide = () => {
     trunks.count = 0
@@ -265,13 +290,7 @@ export function understorey(breeze, sunlight) {
           const leafFade = distFade * boughRank
 
           if (leafFade > 0.005) {
-            if (!leaves) {
-              leaves = boughs(MAX_BOUGHS_HIGH, breeze, sunlight)
-              leaves.frustumCulled = false
-              leaves.userData.noReflection = true
-              leaves.instanceMatrix.setUsage(T.DynamicDrawUsage)
-              mesh.add(leaves)
-            }
+            ensureLeaves()
 
             writeMatrix(
               leaves.instanceMatrix.array,
