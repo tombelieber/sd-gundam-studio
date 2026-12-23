@@ -797,6 +797,12 @@ test('Item 2/3/4: pack.mjs preloads WebGPU/TSL/airspace chunks, airspace starts 
   assert.match(airSrc, /for\(const lvl of \[0,1,2,3\]\)/)
   assert.match(airSrc, /m\.bind\(seated\.mesh\.skeleton,seated\.mesh\.bindMatrix\)/)
   assert.match(airSrc, /options\?\.onWarmExtra\?\.\(\)/)
+  const mirrorWarmIdx = airSrc.indexOf('async function warmWebGpuMirrorPassAsync')
+  assert.ok(mirrorWarmIdx > 0, 'warmWebGpuMirrorPassAsync must exist')
+  const mirrorWarmBlock = airSrc.slice(mirrorWarmIdx, mirrorWarmIdx + 3600)
+  assert.match(mirrorWarmBlock, /pushWarmVfx\(\)/)
+  assert.match(mirrorWarmBlock, /for\(const lvl of \[0,1,2,3\]\)/)
+  assert.match(mirrorWarmBlock, /restoreWarmVfx\.restoreVisibility\(\)/)
 
   // Verify main.mjs unlocks AudioContext on first Hangar interaction (including #rules/#type2 click)
   const mainSrc = fs.readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')

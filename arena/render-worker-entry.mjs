@@ -151,25 +151,44 @@ export function resolveWorkerRawMs(workerIntervalMs, lastWorkerFrameMs, cmdRawFr
 }
 
 /**
- * Zero-allocation TTL cache for Worker telemetry VRAM queries (`eng.vram` / `eng.vramMb`).
+ * Zero-allocation TTL + O(1) memory-counter cache for Worker telemetry VRAM queries.
  * Prevents calling `vramBreakdown()` (`scene.traverse()` + `memoryMap.forEach()`) 60x/sec
- * on every rendered frame while keeping periodic (>1.5s) and `forceMeta` snapshots fresh.
+ * or periodically during combat when `renderer.info.memory` texture/geometry counts have
+ * not changed (and throttles even when counts change to >= 2500ms during active combat).
  */
-export function createTelemetryVramCache(ttlMs = 1500) {
+export function createTelemetryVramCache(ttlMs = 1500, combatChangeTtlMs = 2500) {
   let initialized = false
   let lastAt = -Infinity
+  let lastTex = -1
+  let lastGeo = -1
   let calls = 0
   const state = {
     vram: null,
     vramMb: 0,
-    read(eng, forceMeta = false, nowMs = performance.now()) {
+    read(eng, forceMeta = false, nowMs = performance.now(), texCount = -1, geoCount = -1, inCombat = false) {
       if (!eng) return state
-      if (!initialized || forceMeta || (nowMs - lastAt) > ttlMs) {
+      const hasCounts = texCount >= 0 && geoCount >= 0
+      const countsUnchanged = hasCounts && texCount === lastTex && geoCount === lastGeo
+      let shouldUpdate = false
+      if (!initialized || forceMeta) {
+        shouldUpdate = true
+      } else if (inCombat) {
+        if (!countsUnchanged && (nowMs - lastAt) >= combatChangeTtlMs) {
+          shouldUpdate = true
+        }
+      } else if ((nowMs - lastAt) > ttlMs) {
+        shouldUpdate = true
+      }
+      if (shouldUpdate) {
         calls++
         const next = eng.vram ?? null
         state.vram = next
         state.vramMb = Number.isFinite(next?.totalMb) ? next.totalMb : (eng.vramMb ?? 0)
         lastAt = nowMs
+        if (hasCounts) {
+          lastTex = texCount
+          lastGeo = geoCount
+        }
         initialized = true
       }
       return state
@@ -179,6 +198,8 @@ export function createTelemetryVramCache(ttlMs = 1500) {
       state.vram = null
       state.vramMb = 0
       lastAt = -Infinity
+      lastTex = -1
+      lastGeo = -1
     },
     get calls() { return calls },
   }
@@ -418,6 +439,7 @@ function startWorkerRuntime(scope) {
   let gpuHud = null
   let gpuHudAllowed = false
   let gpuHudWarmed = false
+  let workerSpatialStep = 0
   let gpuHudMaxDpr = 1.5
   let workerHud = null
   let workerMapZoom = null
@@ -473,7 +495,7 @@ function startWorkerRuntime(scope) {
     try { lookPort.start?.() } catch {}
   }
 
-  function sendTelemetry(forceMeta = false, presentedIntervalMs = 0, isMenuFrame = false) {
+  function sendTelemetry(forceMeta = false, presentedIntervalMs = 0, isMenuFrame = false, forceVram = forceMeta) {
     if (!game) return
     // Reallocate only if previous buffer was transferred (always true for postMessage transfer).
     const buf = telemetryScratch.byteLength >= TELEMETRY_FLOATS * 4
@@ -483,7 +505,9 @@ function startWorkerRuntime(scope) {
     const info = game.renderer?.info
     const eng = game.engineInfo
     const wantMeta = forceMeta || ++telemetryTick % 15 === 1 || telemetryTick <= 2
-    const vramSnap = vramCache.read(eng, forceMeta, nowTel)
+    const texCount = Number.isFinite(info?.memory?.textures) ? info.memory.textures : -1
+    const geoCount = Number.isFinite(info?.memory?.geometries) ? info.memory.geometries : -1
+    const vramSnap = vramCache.read(eng, forceVram, nowTel, texCount, geoCount, !isMenuFrame)
     packTelemetry({
       camera: game.camera,
       clock: game.clock,
@@ -709,7 +733,7 @@ function startWorkerRuntime(scope) {
     if (game.track?.active && afterTrack > beforeTrack) {
       post({ type: MSG.AUDIO, events: [{ type: 'gate', index: afterTrack, finish: !!game.track.finish }] })
     }
-    sendTelemetry(forceMeta, f.menu ? 0 : workerIntervalMs, Boolean(f.menu))
+    sendTelemetry(forceMeta, f.menu ? 0 : workerIntervalMs, Boolean(f.menu), false)
   }
 
   async function handleInit(msg) {
@@ -789,8 +813,10 @@ function startWorkerRuntime(scope) {
         lastHudMs = performance.now() - th0
       }
 
+      const yieldWarmSlice = () => new Promise(resolve => setTimeout(resolve, 4))
+
       const warmGpuHudInHangar = () => {
-        if (gpuHudWarmed || !gpuHudAllowed || !gpuHud || !workerHud || !game?.renderer || !hudWasMenu || disposed) return
+        if (gpuHudWarmed || !gpuHudAllowed || !gpuHud || !workerHud || !game?.renderer || !prevWasMenu || disposed) return
         gpuHudWarmed = true
         const r = game.renderer
         try {
@@ -848,6 +874,43 @@ function startWorkerRuntime(scope) {
         }
       }
 
+      const warmHangarExtras = async () => {
+        if (disposed || !prevWasMenu) return
+        warmGpuHudInHangar()
+        if (workerSpatialStep >= 5 || disposed || !prevWasMenu) return
+        // Prewarm HK road/viaduct/destructible spatial indices inside the Render Worker
+        // during Hangar idle (one slice per 4ms macrotask) so Clash Frame 1 floorAt() never stalls.
+        try {
+          const [
+            { prewarmShoreStems },
+            { prewarmRoadCraters },
+            { prewarmStaticProps },
+            { prewarmDynamicDestructibles },
+            { floorAt },
+          ] = await Promise.all([
+            import('./shore-stems.mjs'),
+            import('./road-craters.mjs'),
+            import('./static-props.mjs'),
+            import('./dynamic-destructibles.mjs'),
+            import('./map.mjs'),
+          ])
+          const tasks = [
+            prewarmRoadCraters,
+            () => floorAt(128, -68),
+            prewarmShoreStems,
+            prewarmStaticProps,
+            prewarmDynamicDestructibles,
+          ]
+          while (workerSpatialStep < tasks.length) {
+            if (disposed || !prevWasMenu) return
+            await yieldWarmSlice()
+            if (disposed || !prevWasMenu) return
+            try { tasks[workerSpatialStep]() } catch {}
+            workerSpatialStep++
+          }
+        } catch {}
+      }
+
       maxTargetHz = Number(msg.maxTargetHz) || 240
       game = await airspace(
         canvas,
@@ -864,7 +927,7 @@ function startWorkerRuntime(scope) {
           search: msg.search || '',
           offscreenWorker: true,
           onBeforeOptics,
-          onWarmExtra: warmGpuHudInHangar,
+          onWarmExtra: warmHangarExtras,
         }
       )
 
@@ -900,7 +963,15 @@ function startWorkerRuntime(scope) {
       }
 
       const eng = game.engineInfo
-      const initVram = vramCache.read(eng, true, performance.now())
+      const initMem = game.renderer?.info?.memory
+      const initVram = vramCache.read(
+        eng,
+        true,
+        performance.now(),
+        Number.isFinite(initMem?.textures) ? initMem.textures : -1,
+        Number.isFinite(initMem?.geometries) ? initMem.geometries : -1,
+        false
+      )
       post({
         type: MSG.READY,
         meta: {
@@ -947,7 +1018,7 @@ function startWorkerRuntime(scope) {
       case 'resetMetrics':
         workerStats.reset()
         lastDrawAt = 0
-        sendTelemetry(true, 0, prevWasMenu)
+        sendTelemetry(true, 0, prevWasMenu, true)
         break
       case 'pilotTouch':
         shims?.setPilotTouch(msg.value)
@@ -1102,6 +1173,7 @@ function startWorkerRuntime(scope) {
         disposed = true
         vramCache.reset()
         gpuHudWarmed = false
+        workerSpatialStep = 0
         if (rafId) scope.cancelAnimationFrame?.(rafId)
         try { lookPort?.close?.() } catch {}
         lookPort = null

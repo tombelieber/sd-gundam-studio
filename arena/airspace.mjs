@@ -809,7 +809,23 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const savedCull=[]
     const savedNoRefl=[]
     const pausedShadows=[]
+    const extraWarmMeshes=[]
+    const restoreWarmVfx=pushWarmVfx()
     try{
+      // Include models[0].lod[0..3] + combat/WOL VFX in mirror target precompilation
+      // so crimson-tsl, cobalt-tsl, lod[1..3], and WOL beams never compile mid-fight.
+      if(seated?.mesh&&models[0]?.lod){
+        for(const lvl of [0,1,2,3]){
+          const g=models[0].lod[lvl]
+          if(!g||g===seated.mesh.geometry)continue
+          const m=new T.SkinnedMesh(g,seated.mesh.material)
+          m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
+          if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+          m.frustumCulled=false
+          scene.add(m)
+          extraWarmMeshes.push(m)
+        }
+      }
       scene.traverse(obj=>{
         if((obj.isMesh||obj.isPoints||obj.isLine)&&obj.frustumCulled){
           savedCull.push(obj)
@@ -841,6 +857,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         savedNoRefl.length=0
         for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
         savedCull.length=0
+        for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
+        restoreWarmVfx.restoreVisibility()
         renderer.setRenderTarget?.(prevTarget)
         await p
       }else{
@@ -862,12 +880,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       }
       webgpuMirrorWarmed=true
     }finally{
+      for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].removeFromParent()
       for(let i=pausedShadows.length-3;i>=0;i-=3){
         pausedShadows[i].autoUpdate=pausedShadows[i+1]
         pausedShadows[i].needsUpdate=pausedShadows[i+2]
       }
       for(let i=savedNoRefl.length-1;i>=0;i--)savedNoRefl[i].visible=true
       for(let i=savedCull.length-1;i>=0;i--)savedCull[i].frustumCulled=true
+      restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
     }
   }
