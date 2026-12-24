@@ -1,3 +1,5 @@
+import { isAnalyticsQa } from './analytics-client.mjs'
+
 const REV_RE = /^[a-zA-Z0-9._-]{1,24}$/
 const TAG_RE = /^[a-z0-9#-]{0,28}$/
 const SLUG_RE = /^[a-z0-9_-]{0,40}$/
@@ -128,7 +130,8 @@ export function createTelemetryClient(profiler, {
   heartbeatSec,
   freezeAlertCooldownSec = 15,
   minFlushFrames,
-  getExtra = null
+  getExtra = null,
+  isQa = isAnalyticsQa
 } = {}) {
   const isPreview = isPreviewHost(host)
   const resolvedFirstHeartbeatSec = firstHeartbeatSec ?? (isPreview ? 5 : 15)
@@ -168,7 +171,7 @@ export function createTelemetryClient(profiler, {
   }
 
   function post(payload) {
-    if (typeof fetchFn !== 'function') return Promise.resolve(false)
+    if (typeof fetchFn !== 'function' || isQa()) return Promise.resolve(false)
     let body = JSON.stringify(payload)
     if (body.length > 3800 && Object.hasOwn(payload, 'lastErr')) {
       const trimmed = { ...payload }
@@ -283,7 +286,7 @@ export function createTelemetryClient(profiler, {
 
   function scheduleCrashUpload(delayMs = 4500) {
     const crash = profiler.previousCrash
-    if (!crash || crashSent || crashTimer) return
+    if (!crash || crashSent || crashTimer || isQa()) return
     crashSent = true
     const worst = crash.worst?.[0]
     const payload = {

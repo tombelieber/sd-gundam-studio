@@ -120,6 +120,22 @@ test('validateTelemetryReport enforces strict schema and rejects unexpected keys
   assert.equal(validateTelemetryReport([]), null)
 })
 
+test('createTelemetryStore frame-weights FPS/P95 averages and skips zero-frame crashes', t => {
+  const backing = sqliteBacking(t)
+  const store = createTelemetryStore(backing)
+  const now = 1_750_000_000_000
+  // 1 long smooth report (900 frames @ 60fps, p95 16.0ms)
+  store.ingest({ ...samplePayload({ frames: 900, fps: 60, p50: 16.0, p95: 16.0, p99: 18.0 }), colo: 'HKG' }, 'c1', now)
+  // 1 tiny hitchy report (100 frames @ 30fps, p95 36.0ms)
+  store.ingest({ ...samplePayload({ frames: 100, fps: 30, p50: 33.0, p95: 36.0, p99: 40.0 }), colo: 'HKG' }, 'c2', now + 1000)
+  // 1 zero-frame crash (must NOT drag avgFps/avgP95 down)
+  store.ingest({ ...samplePayload({ kind: 'crash-recovery', frames: 0, fps: 0, p50: 0, p95: 0, p99: 0, maxMs: 500, verdict: 'critical', cause: 'crash-reload' }), colo: 'HKG' }, 'c3', now + 2000)
+  const s = store.summary('24h', now + 5000)
+  assert.equal(s.avgFps, 57) // (60*900 + 30*100) / 1000 = 57
+  assert.equal(s.avgP95Ms, 18) // (16*900 + 36*100) / 1000 = 18.0
+  assert.equal(s.crashes, 1)
+})
+
 function toBase64Url(input) {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input)
   return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -715,4 +731,27 @@ test('PilotAccounts throttles burst WS telemetry summaries and caches queryTelem
   const p1 = telemetryDO.queryPlayStats('24h')
   assert.equal(p1.roomJoins, 1)
   assert.equal(telemetryDO.queryPlayStats('24h'), p1)
+})
+
+test('createTelemetryClient suppresses /telemetry/report and crash uploads in QA mode', async () => {
+  const sent = []
+  const profiler = {
+    previousCrash: { mode: 'clash', frames: 200, maxMs: 500, freezes120: 1 },
+    freezes250: 0,
+    intervalStats: () => ({
+      mode: 'clash', quality: 2, frames: 300, fpsAvg: 60,
+      total: { p50: 16.5, p95: 18.0, p99: 21.0 },
+      maxMs: 22.0, hitches33: 0, hitches50: 0, freezes120: 0, freezes250: 0,
+      verdict: 'smooth', worst: [], gpu: { programs: 10, textures: 10 }, heapMb: 120
+    }),
+    commitInterval() {}
+  }
+  const qaClient = createTelemetryClient(profiler, {
+    fetchFn: async (_url, init) => { sent.push(init.body); return new Response(null, { status: 202 }) },
+    isQa: () => true
+  })
+  qaClient.scheduleCrashUpload(0)
+  const ok = await qaClient.flush('heartbeat')
+  assert.equal(ok, false)
+  assert.equal(sent.length, 0)
 })

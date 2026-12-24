@@ -257,6 +257,32 @@ export function parseUserAgent(ua = '') {
   return out
 }
 
+const IN_APP_BROWSER_LABELS = {
+  threads: 'Threads In-App',
+  instagram: 'Instagram In-App',
+  facebook: 'Facebook In-App',
+  line: 'Line In-App',
+  wechat: 'WeChat',
+  tiktok: 'TikTok In-App'
+}
+
+export function normalizeClientIdentity(serverCtx, entryProps = {}) {
+  const out = {}
+  const os = serverCtx?.$os || ''
+  const browser = serverCtx?.$browser || ''
+  const inAppHost = typeof entryProps.in_app_host === 'string' ? entryProps.in_app_host.toLowerCase() : ''
+  const touchPoints = typeof entryProps.touch_points === 'number' ? entryProps.touch_points : 0
+  // iPadOS 13+ sends desktop Macintosh UA; promote using client-measured touch/tablet signals.
+  if (os === 'Mac OS X' && (entryProps.device === 'tablet' || touchPoints > 1)) {
+    out.$os = 'iPadOS'
+    out.$device_type = 'Tablet'
+  }
+  if (inAppHost && Object.hasOwn(IN_APP_BROWSER_LABELS, inAppHost) && (!browser || browser === 'iOS WebView')) {
+    out.$browser = IN_APP_BROWSER_LABELS[inAppHost]
+  }
+  return out
+}
+
 export function extractServerContext(request, site) {
   const ctx = {}
   const cf = request?.cf && typeof request.cf === 'object' ? request.cf : null
@@ -374,13 +400,22 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   }
   const sessionToken = readToken(request, site)
   let verifiedSession = false
+  let stableActorId = null
   if (sessionToken && env?.PILOTS) {
     try {
       const accounts = env.PILOTS.get(env.PILOTS.idFromName('accounts/' + site.url.origin), {locationHint: 'apac'})
-      const session = await accounts.session(await hash(sessionToken))
-      verifiedSession = Boolean(session?.pilot?.name)
+      const tokenDigest = await hash(sessionToken)
+      if (typeof accounts.analyticsSession === 'function') {
+        const res = await accounts.analyticsSession(tokenDigest)
+        verifiedSession = Boolean(res?.hasPilot && res?.actorId)
+        if (verifiedSession) stableActorId = String(res.actorId)
+      } else {
+        const session = await accounts.session(tokenDigest)
+        verifiedSession = Boolean(session?.pilot?.name)
+      }
     } catch {
       verifiedSession = false
+      stableActorId = null
     }
   }
   const guestToken = verifiedSession ? null : readGuestToken(request, site)
@@ -395,7 +430,7 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
     const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
     tasks.push((async () => {
       try {
-        const rawActor = verifiedSession ? sessionToken : parsed.visitId
+        const rawActor = verifiedSession ? ('pilot:' + (stableActorId || sessionToken)) : parsed.visitId
         const actorHash = (await hash(`play:${site.url.origin}:${rawActor}`)).slice(0, 32)
         await recordPlayStatsWithRetry(env, site.url.origin, actorHash, tier, parsed.events, sleepFn, delays)
       } catch {
@@ -406,7 +441,7 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
 
   if (posthogReady(env)) {
     const identity = verifiedSession ? 'player' : 'visit'
-    const actor = verifiedSession ? sessionToken : parsed.visitId
+    const actor = verifiedSession ? (stableActorId || sessionToken) : parsed.visitId
     const scope = identity + (parsed.qa ? ':qa' : '')
     const secret = env.ANALYTICS_ID_KEY
     const host = (typeof env.POSTHOG_HOST === 'string' && env.POSTHOG_HOST.trim())
@@ -428,6 +463,7 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
             properties: {
               ...serverCtx,
               ...entry.properties,
+              ...normalizeClientIdentity(serverCtx, entry.properties),
               ...buildPosthogStandardProps(entry.properties, serverCtx, site),
               product: 'sd_gundam_studio',
               environment: isPreviewSiteOrigin(site.url, env)

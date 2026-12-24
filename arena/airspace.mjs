@@ -322,6 +322,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const qualityCap=Number.isFinite(options?.qualityCap)?Math.max(0,Math.min(2,Math.round(options.qualityCap))):2
   const maxDprCap=Number.isFinite(options?.maxDpr)?Math.max(.5,Math.min(2,options.maxDpr)):2
   const autoFitMeta=options?.autoFit||null
+  const inApp=!!options?.inApp
+  const constrainedBoot=coarseMobile||lowGpu||inApp
   const rendererOpts=resolveRendererOptions({coarseMobile,lowGpu})
   const loader=new T.TextureLoader()
   const textureLoadOpts={attempts:coarseMobile?2:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:coarseMobile?8000:12000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?12000:24000}
@@ -1173,7 +1175,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       // Hangar frame 1 (strictly non-blocking compileAsync, zero synchronous render stalls).
       upgradeSceneGeometries()
       renderer.info?.reset?.()
-    }else if(coarseMobile||lowGpu){
+    }else if(constrainedBoot){
       if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
       renderer.setRenderTarget(old)
       await yieldToBrowser()
@@ -1196,8 +1198,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   progress(.96)
   if(isLost())throw Object.assign(new Error('WebGL context lost during boot'),{code:'CONTEXT_LOST'})
   try{
+    if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     if(!isWebGPU)await pod.prepare(renderer)
-    if(coarseMobile||lowGpu){
+    if(constrainedBoot){
       await yieldToBrowser()
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
     }
@@ -1233,8 +1236,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       }
       const restoreWarmVfx=pushWarmVfx()
       try{
-        if(coarseMobile||lowGpu){
-          await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:lowGpu?1:2,isLost})
+        if(constrainedBoot){
+          await pacer.warmBootAsync(scene,camera,optics.frameBuffer,warmTargets,{yieldFn:yieldToBrowser,batchSize:(lowGpu||(inApp&&coarseMobile))?1:2,isLost})
         }else{
           pacer.warmBoot(scene,camera,optics.frameBuffer,warmTargets)
         }

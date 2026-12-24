@@ -27,7 +27,7 @@ function render(){
  $('update').textContent=text('Update & Reload','更新並重新載入')
  $('themes').ariaLabel=text('Theme','外觀')
  modes.forEach((item,i)=>item.textContent=text(['Auto','Light','Dark'],['自動','淺色','深色'])[i])
- $('notice').textContent=text('Unofficial fan project · WIP. No copyright infringement intended. Open a view online to cache it on this device.','非官方同人作品，製作中，無意侵犯版權。連線開啟過嘅畫面會快取喺呢部裝置。')
+ $('notice').textContent=text('Unofficial, strictly non-commercial & non-profit technical and AI model capability demo. Zero monetization; fan assets removed immediately upon rights-holder request. Open a view online to cache it on this device.','非官方、純非商業及非牟利技術與 AI 模型能力示範。零商業變現，如版權持有人要求會即時下架相關同人素材。連線開啟過嘅畫面會快取喺呢部裝置。')
 }
 $('settings').onclick=()=>{render();$('sheet').showModal()}
 $('close').onclick=()=>$('sheet').close()

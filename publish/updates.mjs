@@ -218,8 +218,8 @@ function render() {
       `<div id="fbMount"></div>` +
     `</section>` +
     `<footer>` +
-      `<span>${esc(ui.footerNote)}</span>` +
-      `<nav aria-label="Footer"><a href="/">${esc(ui.studioHome)}</a><a href="${esc(playHref)}">${esc(ui.playNow)}</a><a href="#feedback">${esc(fbCopy.navLabel)}</a><a href="/privacy">${esc(ui.privacy)}</a></nav>` +
+      `<div class="footer-disclaimer">${esc(ui.footerNote)} <a href="${locale === 'en' ? '/privacy#disclaimer' : `/privacy?lang=${encodeURIComponent(locale)}#disclaimer`}">${esc(ui.disclaimer || 'Disclaimer')} ↗</a></div>` +
+      `<nav aria-label="Footer"><a href="/">${esc(ui.studioHome)}</a><a href="${esc(playHref)}">${esc(ui.playNow)}</a><a href="#feedback">${esc(fbCopy.navLabel)}</a><a href="${locale === 'en' ? '/privacy#disclaimer' : `/privacy?lang=${encodeURIComponent(locale)}#disclaimer`}">${esc(ui.disclaimer || 'Disclaimer')}</a><a href="${locale === 'en' ? '/privacy' : `/privacy?lang=${encodeURIComponent(locale)}`}">${esc(ui.privacy)}</a></nav>` +
     `</footer>`
 
   for (const btn of app.querySelectorAll('.filter-btn')) {

@@ -63,6 +63,7 @@ export function createWebGL2Context(canvas,preferred={}){
   const options=contextOptions(preferred)
   let reason=''
   let blocked=false
+  let hadLostContext=false
   function capture(event){
     reason=event.statusMessage?.trim().slice(0,160)||reason
     if(/blocked|context\s*loss|disabled/i.test(reason))blocked=true
@@ -73,6 +74,10 @@ export function createWebGL2Context(canvas,preferred={}){
       let context
       try{context=canvas.getContext('webgl2',attrs)}catch{continue}
       if(context){
+        if(typeof context.isContextLost==='function'&&context.isContextLost()){
+          hadLostContext=true
+          continue
+        }
         const actual=typeof context.getContextAttributes==='function'?context.getContextAttributes():null
         const desynchronized=!!attrs.desynchronized&&(actual?actual.desynchronized===true:true)
         const degraded=
@@ -95,6 +100,9 @@ export function createWebGL2Context(canvas,preferred={}){
   if(blocked){
     throw Object.assign(new Error('WebGL 2 is unavailable'),{code:'WEBGL2_UNAVAILABLE',reason,webgl1:false,blocked:true})
   }
+  if(hadLostContext){
+    throw Object.assign(new Error('WebGL context lost during renderer creation'),{code:'CONTEXT_LOST',reason})
+  }
   let webgl1=false
   try{webgl1=!!canvas.getContext('webgl')}catch{}
   throw Object.assign(new Error('WebGL 2 is unavailable'),{code:'WEBGL2_UNAVAILABLE',reason,webgl1})
@@ -105,7 +113,15 @@ export function createRenderer(canvas,optionsOrRenderer=T.WebGLRenderer,maybeRen
   const preferred=legacy?{}:optionsOrRenderer||{}
   const Renderer=legacy?optionsOrRenderer:maybeRenderer
   const {degraded,...options}=createWebGL2Context(canvas,preferred)
-  const renderer=new Renderer({canvas,...options})
+  let renderer
+  try{
+    renderer=new Renderer({canvas,...options})
+  }catch(error){
+    if(options.context?.isContextLost?.()){
+      throw Object.assign(new Error('WebGL context lost during renderer creation',{cause:error}),{code:'CONTEXT_LOST'})
+    }
+    throw error
+  }
   const actual=typeof renderer.getContextAttributes==='function'
     ?renderer.getContextAttributes()
     :(typeof options.context?.getContextAttributes==='function'?options.context.getContextAttributes():null)

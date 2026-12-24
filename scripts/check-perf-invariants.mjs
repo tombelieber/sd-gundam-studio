@@ -1678,7 +1678,26 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 39. Staged public-repo hygiene (pre-commit only)
+  // 39. Shared GPU benchmark guard (lock + power preflight + OS cache warm) must stay wired in perf-gate.mjs
+  {
+    const errs = []
+    const gateSrc = readRel(absRoot, 'scripts/perf-gate.mjs')
+    const guardSrc = readRel(absRoot, 'scripts/gpu-bench-guard.mjs')
+    if (gateSrc != null) {
+      const stripped = stripJsComments(gateSrc)
+      if (!guardSrc) errs.push('missing scripts/gpu-bench-guard.mjs')
+      if (!/\bwithGpuBenchLock\s*\(/.test(stripped)) errs.push('scripts/perf-gate.mjs missing withGpuBenchLock()')
+      if (!/\bcheckPowerPreflight\s*\(/.test(stripped)) errs.push('scripts/perf-gate.mjs missing checkPowerPreflight()')
+      if (!/\bwarmStaticSiteCache\s*\(/.test(stripped)) errs.push('scripts/perf-gate.mjs missing warmStaticSiteCache()')
+    }
+    record(
+      'gpu-bench-guard-wired',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'perf-gate enforces GPU lock, power preflight, and OS page-cache warm',
+    )
+  }
+
+  // 40. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

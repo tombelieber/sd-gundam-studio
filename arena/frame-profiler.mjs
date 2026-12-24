@@ -88,7 +88,7 @@ function pctFromSorted(sorted, count, p) {
 
 function ringStats(ring, scratch, cursor, count) {
   if (!count) return { p50: 0, p95: 0, p99: 0, max: 0, mean: 0 }
-  const start = count === RING_SIZE ? cursor : 0
+  const start = (cursor - count + RING_SIZE) % RING_SIZE
   let max = 0
   let sum = 0
   for (let i = 0; i < count; i++) {
@@ -767,7 +767,8 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
   }
 
   function intervalStats() {
-    const total = ringStats(totalRing, scratch, ringCursor, ringCount)
+    const ivCount = Math.min(ivFrames, ringCount)
+    const total = ringStats(totalRing, scratch, ringCursor, ivCount)
     const { heapMb } = readMemory(host)
     const verdict = (ivFreezes120 === 0 && ivHitches50 === 0 && total.p95 <= 25)
       ? 'smooth'
@@ -783,6 +784,7 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
       offscreenWorker: offscreenWorkerMode,
       frames: ivFrames,
       fpsAvg,
+      fpsMean: total.mean > 0 ? Math.min(240, Math.round(1000 / total.mean)) : 0,
       paced120Pct,
       over12Frames: ivOver12Frames,
       workerFps,

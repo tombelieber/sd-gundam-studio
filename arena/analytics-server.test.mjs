@@ -293,6 +293,78 @@ test('analytics client persists pilotVisitId in localStorage, migrates legacy se
   assert.equal(qaSession.getItem('pilotAnalyticsQa'), '1')
   assert.equal(qaLocal.getItem('pilotAnalyticsQa'), null)
 
+  // 4b. ?analytics_qa=device persists across sessions in localStorage; ?analytics_qa=0 clears both
+  const devLocal = makeMemoryStorage()
+  const devSession = makeMemoryStorage()
+  withBrowserGlobals({localStorage: devLocal, sessionStorage: devSession, search: '?analytics_qa=device'}, () => {
+    const bodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(bodies[0].qa, true)
+  })
+  assert.equal(devLocal.getItem('pilotAnalyticsQaDevice'), '1')
+  assert.equal(devLocal.getItem('pilotAnalyticsQa'), null)
+  assert.equal(devSession.getItem('pilotAnalyticsQa'), '1')
+
+  // Fresh tab (empty sessionStorage, no query param) still stays QA via localStorage
+  withBrowserGlobals({localStorage: devLocal, sessionStorage: makeMemoryStorage(), search: ''}, () => {
+    const bodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(bodies[0].qa, true)
+  })
+
+  // ?analytics_qa=0 clears both localStorage and sessionStorage
+  withBrowserGlobals({localStorage: devLocal, sessionStorage: devSession, search: '?analytics_qa=0'}, () => {
+    const bodies = []
+    const client = createAnalyticsClient({
+      fetchFn: async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) },
+      enabled: () => true
+    })
+    client.track('hangar_viewed')
+    client.flush()
+    assert.equal(bodies[0].qa, false)
+  })
+  assert.equal(devLocal.getItem('pilotAnalyticsQaDevice'), null)
+  assert.equal(devSession.getItem('pilotAnalyticsQa'), null)
+
+  // 4c. navigator.webdriver tags prod reports as qa: true without turning on localhost reporting
+  withBrowserGlobals({localStorage: makeMemoryStorage(), sessionStorage: makeMemoryStorage(), search: '', navigator: {webdriver: true}}, () => {
+    const prodBodies = []
+    const prodClient = createAnalyticsClient({
+      fetchFn: async (_url, init) => { prodBodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) }
+    })
+    prodClient.track('hangar_viewed')
+    prodClient.flush()
+    assert.equal(prodBodies[0].qa, true)
+  })
+  const origLoc = globalThis.location
+  const origNav = globalThis.navigator
+  try {
+    Object.defineProperty(globalThis, 'location', {configurable: true, value: {hostname: '127.0.0.1', search: '', pathname: '/'}})
+    Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {webdriver: true}})
+    const localBodies = []
+    const localClient = createAnalyticsClient({
+      fetchFn: async (_url, init) => { localBodies.push(JSON.parse(init.body)); return new Response(null, {status: 204}) }
+    })
+    localClient.track('hangar_viewed')
+    localClient.flush()
+    assert.equal(localBodies.length, 0)
+  } finally {
+    if (origLoc === undefined) delete globalThis.location
+    else Object.defineProperty(globalThis, 'location', {configurable: true, value: origLoc})
+    if (origNav === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', {configurable: true, value: origNav})
+  }
+
   // 5. DNT / Sec-GPC prevents persisting pilotVisitId into storage
   const dntLocal = makeMemoryStorage()
   const dntSession = makeMemoryStorage()
@@ -507,4 +579,53 @@ test('app_version is collected from meta[name=game-revision] and forwarded on bo
   assert.equal(captured.length, 1)
   assert.equal(captured[0].batch[0].event, 'sd_gundam_boot_error')
   assert.equal(captured[0].batch[0].properties.app_version, 'abc1234567890def')
+})
+
+test('stable analyticsSession handle deduplicates multiple logins and normalizes iPadOS/Threads IAB', async () => {
+  const captured = []
+  const env = {
+    POSTHOG_PROJECT_TOKEN: 'phc_testtoken12345',
+    POSTHOG_HOST: 'https://us.i.posthog.com',
+    ANALYTICS_ID_KEY: 'k'.repeat(40),
+    ANALYTICS_ENVIRONMENT: 'production',
+    PILOTS: {
+      idFromName: name => name,
+      get: name => ({
+        analyticsSession: async () => (name.startsWith('accounts/') ? { actorId: 'stable-pilot-handle-01', hasPilot: true } : { actorId: null, hasPilot: false }),
+        recordPlayStats: async () => ({ accepted: true })
+      })
+    }
+  }
+  const makeReq = (tok, ua, props = {}) => new Request(origin + '/api/analytics', {
+    method: 'POST',
+    headers: {
+      Origin: origin,
+      'Content-Type': 'application/json',
+      Cookie: '__Host-Pilot=' + tok,
+      'User-Agent': ua
+    },
+    body: JSON.stringify({
+      visitId,
+      qa: false,
+      events: [{ id: eventId, event: 'hangar_viewed', ts: Date.now(), properties: props }]
+    })
+  })
+  const fetchFn = async (_url, init) => {
+    captured.push(JSON.parse(init.body).batch[0])
+    return new Response(null, { status: 200 })
+  }
+  // Two different session tokens for the same pilot handle MUST yield identical distinct_id
+  await handleAnalyticsRequest(
+    makeReq('1'.repeat(64), 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15', { device: 'tablet', touch_points: 5 }),
+    env, undefined, fetchFn
+  )
+  await handleAnalyticsRequest(
+    makeReq('2'.repeat(64), 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', { in_app_host: 'threads', device: 'mobile' }),
+    env, undefined, fetchFn
+  )
+  assert.equal(captured.length, 2)
+  assert.equal(captured[0].distinct_id, captured[1].distinct_id)
+  assert.equal(captured[0].properties.$os, 'iPadOS')
+  assert.equal(captured[0].properties.$device_type, 'Tablet')
+  assert.equal(captured[1].properties.$browser, 'Threads In-App')
 })
