@@ -755,3 +755,30 @@ test('createTelemetryClient suppresses /telemetry/report and crash uploads in QA
   assert.equal(ok, false)
   assert.equal(sent.length, 0)
 })
+
+test('telemetryRequest drops QA cookie, HeadlessChrome UA, and hashed QA IP without touching DO', async () => {
+  const { hash } = await import('./auth-digest.mjs')
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const ipHash = await hash('qa-ip:203.0.113.88')
+  const env = {
+    ANALYTICS_QA_IP_HASHES: ipHash,
+    PILOTS: {
+      idFromName: () => assert.fail('QA telemetry must never touch DO'),
+      get: () => assert.fail('QA telemetry must never touch DO')
+    }
+  }
+  const cases = [
+    { Cookie: '__Host-Pilot-QA=1', 'CF-Connecting-IP': '198.51.100.10' },
+    { 'User-Agent': 'Mozilla/5.0 HeadlessChrome/132.0.0.0', 'CF-Connecting-IP': '198.51.100.11' },
+    { 'CF-Connecting-IP': '203.0.113.88' }
+  ]
+  for (const extraHeaders of cases) {
+    const res = await telemetryRequest(new Request(origin + '/telemetry/report', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify(samplePayload())
+    }), env)
+    assert.equal(res.status, 202)
+    assert.deepEqual(await res.json(), { ok: true, ignored: 'qa' })
+  }
+})

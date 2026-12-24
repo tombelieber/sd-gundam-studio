@@ -2,6 +2,7 @@ import { HttpError, readBody, reply } from './auth-scope.mjs'
 import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
 import { callDoWithRetry, DO_RETRY_DELAYS_MS } from './do-retry.mjs'
+import { isServerQaRequest } from './qa-guard.mjs'
 
 const KINDS = new Set(['heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
 const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
@@ -130,6 +131,9 @@ export async function telemetryRequest(request, env, ctxOrOptions = null, maybeO
       const sample = validateTelemetryReport(body, site.local ? null : request.cf?.colo)
       if (!sample) throw new HttpError(400)
       const addr = request.headers.get('CF-Connecting-IP') ?? 'local'
+      if (await isServerQaRequest(request, site, env, addr)) {
+        return reply({ ok: true, ignored: 'qa' }, 202)
+      }
       const clientHash = await hash('telemetry:' + site.url.origin + ':' + addr)
       const sleep = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
       const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS

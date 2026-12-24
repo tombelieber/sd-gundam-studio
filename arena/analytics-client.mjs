@@ -316,6 +316,15 @@ export function collectClientContext() {
   return ctx
 }
 
+function readQaQueryMode() {
+  try {
+    const q = new URLSearchParams(location.search).get('analytics_qa')
+    return q === 'device' || q === '0' ? q : null
+  } catch {
+    return null
+  }
+}
+
 export function createAnalyticsClient({
   endpoint = '/api/analytics',
   fetchFn = globalThis.fetch?.bind(globalThis),
@@ -329,7 +338,9 @@ export function createAnalyticsClient({
 } = {}) {
   const queue = []
   let timer = null
+  const qaQuery = readQaQueryMode()
   const qaInit = isAnalyticsQa()
+  let pendingCookieSync = qaQuery
   const visitId = getVisitId()
   const attribution = readAttribution()
   let sessionSent = false
@@ -344,7 +355,15 @@ export function createAnalyticsClient({
       return
     }
     const batch = queue.splice(0, MAX_BATCH)
-    const body = JSON.stringify({ visitId, qa: qaInit || isAnalyticsQa(), events: batch })
+    const payload = { visitId, qa: qaInit || isAnalyticsQa(), events: batch }
+    if (pendingCookieSync === 'device') {
+      payload.qaPersist = true
+      pendingCookieSync = null
+    } else if (pendingCookieSync === '0') {
+      payload.qaClear = true
+      pendingCookieSync = null
+    }
+    const body = JSON.stringify(payload)
     try {
       Promise.resolve(fetchFn(endpoint, {
         method: 'POST',

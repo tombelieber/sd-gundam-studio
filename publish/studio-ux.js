@@ -8,6 +8,20 @@
   'use strict'
   const root = document.documentElement
 
+  /* ── 0. Sync analytics_qa flag across /, /updates, and /play ──── */
+  try {
+    const qaParam = new URLSearchParams(location.search).get('analytics_qa')
+    if (qaParam === 'device') {
+      sessionStorage.setItem('pilotAnalyticsQa', '1')
+      localStorage.setItem('pilotAnalyticsQaDevice', '1')
+    } else if (qaParam === '1') {
+      sessionStorage.setItem('pilotAnalyticsQa', '1')
+    } else if (qaParam === '0') {
+      sessionStorage.removeItem('pilotAnalyticsQa')
+      localStorage.removeItem('pilotAnalyticsQaDevice')
+    }
+  } catch {}
+
   /* ── 1. 4-layer iOS anti-zoom guard ───────────────────────────── */
   const skipDoubleTap = el =>
     !!el?.closest?.('input,select,textarea,button,a,video,canvas,[contenteditable],#scrub')

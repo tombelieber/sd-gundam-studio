@@ -39,7 +39,7 @@ import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
 import {createPerfBudget} from './perf-budget.mjs'
 import {setCombat2Frame} from './armament-optics.mjs'
 import {createTelemetryClient} from './telemetry-client.mjs'
-import {createAnalyticsClient,inAppPlatform,isInAppBrowser} from './analytics-client.mjs'
+import {createAnalyticsClient,inAppPlatform,isAnalyticsQa,isInAppBrowser} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
 import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode} from './replay-format.mjs'
 import {createReplayPlayer} from './replay-player.mjs'
@@ -84,6 +84,8 @@ const profiler=createFrameProfiler()
 profiler.installObservers()
 const telemetry=createTelemetryClient(profiler)
 const analytics=createAnalyticsClient()
+const qaBadgeEl=document.getElementById('qaBadge')
+if(qaBadgeEl&&isAnalyticsQa())qaBadgeEl.hidden=false
 window.__arenaMetrics={report:()=>profiler.report(),reset:()=>profiler.reset(),telemetry:()=>telemetry.status()}
 const diagnostics={fps:0,clean:false,safe:0,safeInsets:{top:0,right:0,bottom:0,left:0},hitches:0,maxSpike:0}
 const modeCodeOf=cur=>!cur?0:cur.mode==='online'?6:(MODE_NAMES.indexOf(cur.mode)===-1?1:MODE_NAMES.indexOf(cur.mode))
