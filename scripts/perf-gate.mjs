@@ -13,6 +13,11 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import {
+  checkPowerPreflight,
+  warmStaticSiteCache,
+  withGpuBenchLock,
+} from './gpu-bench-guard.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -714,7 +719,7 @@ async function main() {
   const opts = parseCliArgs(process.argv.slice(2))
   if (opts.help) {
     console.log(`Usage:
-  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>] [--ratchet] [--chrome <bin>] [--allow-software]
+  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>] [--ratchet] [--chrome <bin>] [--allow-software] [--allow-battery] [--no-lock] [--no-warm] [--lock-timeout <sec>]
   node scripts/perf-gate.mjs --url <https://.../play> [options]`)
     process.exit(0)
   }
@@ -730,94 +735,114 @@ async function main() {
     throw new Error('Pass either --site <built-site-dir> or --url <base-or-play-url>.')
   }
 
+  const power = checkPowerPreflight({ allowBattery: Boolean(opts['allow-battery']) })
+  if (!power.ok) {
+    throw new Error(`Power preflight failed: ${power.reason}`)
+  }
+  if (power.warning) {
+    process.stderr.write(`[perf-gate] WARNING: ${power.warning}\n`)
+  }
+
   const headSha = gitOut(repoDir, ['rev-parse', 'HEAD'])
   const shortSha = headSha.slice(0, 7)
+  const branchName = (() => { try { return gitOut(repoDir, ['rev-parse', '--abbrev-ref', 'HEAD']) } catch { return '' } })()
   const chromeBin = findChromeBinary(typeof opts.chrome === 'string' ? opts.chrome : '')
+  const lockTimeoutSec = opts['lock-timeout'] != null ? Math.max(0, Number(opts['lock-timeout']) || 0) : 300
 
-  const startedAt = performance.now()
-  let server = null
-  let chrome = null
-  try {
-    let playUrl = ''
-    if (opts.site) {
-      server = await startStaticServer(opts.site)
-      playUrl = `${server.url}/play`
-    } else {
-      const u = new URL(String(opts.url))
-      if (u.pathname === '/' || u.pathname === '') u.pathname = '/play'
-      playUrl = u.toString()
+  const execute = async () => {
+    const cacheWarm = opts.site && !opts['no-warm'] ? warmStaticSiteCache(opts.site) : { filesWarmed: 0, bytesWarmed: 0, skipped: true }
+    const startedAt = performance.now()
+    let server = null
+    let chrome = null
+    try {
+      let playUrl = ''
+      if (opts.site) {
+        server = await startStaticServer(opts.site)
+        playUrl = `${server.url}/play`
+      } else {
+        const u = new URL(String(opts.url))
+        if (u.pathname === '/' || u.pathname === '') u.pathname = '/play'
+        playUrl = u.toString()
+      }
+
+      chrome = await launchChrome(chromeBin)
+      const allErrors = []
+
+      const drillRun = await runDesktopDrill(chrome, playUrl)
+      allErrors.push(...drillRun.errors.map(e => `[desktopDrill] ${e}`))
+      const renderer = drillRun.result.renderer
+
+      if (!opts['allow-software'] && isSoftwareRenderer(renderer)) {
+        throw new Error(`Refusing software WebGL renderer "${renderer}". Run on real GPU or pass --allow-software explicitly.`)
+      }
+
+      const exploreRun = await runDesktopExplore(chrome, playUrl)
+      allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
+
+      const mobileRun = await runMobileDrill4x(chrome, playUrl)
+      allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
+
+      const coldLoad = {
+        bootMs: drillRun.result.bootMs,
+        ...(opts.site ? measureSiteBundle(opts.site) : {}),
+      }
+      const metrics = {
+        coldLoad,
+        desktopDrill: drillRun.result.metrics,
+        desktopExplore: exploreRun.result,
+        mobileDrill4x: mobileRun.result,
+      }
+
+      const evaluation = evaluateBudgets(budgetDoc, metrics, allErrors)
+      const elapsedSec = Math.round(((performance.now() - startedAt) / 1000) * 10) / 10
+
+      const receipt = {
+        version: 1,
+        headSha,
+        shortSha,
+        passed: evaluation.ok,
+        timestamp: new Date().toISOString(),
+        renderer,
+        power,
+        cacheWarm,
+        elapsedSec,
+        metrics,
+        failures: evaluation.failures,
+      }
+
+      fs.mkdirSync(path.dirname(receiptPath), { recursive: true })
+      fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8')
+
+      if (opts.ratchet && evaluation.ok) {
+        const tightened = ratchetBudgets(budgetDoc, metrics)
+        fs.writeFileSync(budgetsPath, `${JSON.stringify(tightened, null, 2)}\n`, 'utf8')
+        console.log(`[perf-gate] Ratcheted budgets written to ${path.relative(repoDir, budgetsPath)}`)
+      }
+
+      const summary = {
+        passed: evaluation.ok,
+        headSha: shortSha,
+        renderer,
+        power: { source: power.powerSource, batteryPct: power.batteryPct, lowPowerMode: power.lowPowerMode },
+        cacheWarm,
+        elapsedSec,
+        receipt: receiptPath,
+        coldLoad: metrics.coldLoad,
+        desktopDrill: metrics.desktopDrill,
+        desktopExplore: metrics.desktopExplore,
+        mobileDrill4x: metrics.mobileDrill4x,
+        failures: evaluation.failures,
+      }
+      console.log(JSON.stringify(summary, null, 2))
+      process.exit(evaluation.ok ? 0 : 1)
+    } finally {
+      if (chrome) await chrome.close()
+      if (server) await server.close()
     }
-
-    chrome = await launchChrome(chromeBin)
-    const allErrors = []
-
-    const drillRun = await runDesktopDrill(chrome, playUrl)
-    allErrors.push(...drillRun.errors.map(e => `[desktopDrill] ${e}`))
-    const renderer = drillRun.result.renderer
-
-    if (!opts['allow-software'] && isSoftwareRenderer(renderer)) {
-      throw new Error(`Refusing software WebGL renderer "${renderer}". Run on real GPU or pass --allow-software explicitly.`)
-    }
-
-    const exploreRun = await runDesktopExplore(chrome, playUrl)
-    allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
-
-    const mobileRun = await runMobileDrill4x(chrome, playUrl)
-    allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
-
-    const coldLoad = {
-      bootMs: drillRun.result.bootMs,
-      ...(opts.site ? measureSiteBundle(opts.site) : {}),
-    }
-    const metrics = {
-      coldLoad,
-      desktopDrill: drillRun.result.metrics,
-      desktopExplore: exploreRun.result,
-      mobileDrill4x: mobileRun.result,
-    }
-
-    const evaluation = evaluateBudgets(budgetDoc, metrics, allErrors)
-    const elapsedSec = Math.round(((performance.now() - startedAt) / 1000) * 10) / 10
-
-    const receipt = {
-      version: 1,
-      headSha,
-      shortSha,
-      passed: evaluation.ok,
-      timestamp: new Date().toISOString(),
-      renderer,
-      elapsedSec,
-      metrics,
-      failures: evaluation.failures,
-    }
-
-    fs.mkdirSync(path.dirname(receiptPath), { recursive: true })
-    fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8')
-
-    if (opts.ratchet && evaluation.ok) {
-      const tightened = ratchetBudgets(budgetDoc, metrics)
-      fs.writeFileSync(budgetsPath, `${JSON.stringify(tightened, null, 2)}\n`, 'utf8')
-      console.log(`[perf-gate] Ratcheted budgets written to ${path.relative(repoDir, budgetsPath)}`)
-    }
-
-    const summary = {
-      passed: evaluation.ok,
-      headSha: shortSha,
-      renderer,
-      elapsedSec,
-      receipt: receiptPath,
-      coldLoad: metrics.coldLoad,
-      desktopDrill: metrics.desktopDrill,
-      desktopExplore: metrics.desktopExplore,
-      mobileDrill4x: metrics.mobileDrill4x,
-      failures: evaluation.failures,
-    }
-    console.log(JSON.stringify(summary, null, 2))
-    process.exit(evaluation.ok ? 0 : 1)
-  } finally {
-    if (chrome) await chrome.close()
-    if (server) await server.close()
   }
+
+  if (opts['no-lock']) await execute()
+  else await withGpuBenchLock({ repo: repoDir, branch: branchName, head: shortSha, timeoutSec: lockTimeoutSec }, execute)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
