@@ -113,7 +113,7 @@ function sanitizeReason(reason){
   return String(reason||'unknown').slice(0,48).replace(/[^A-Za-z0-9._:-]/g,'_')||'unknown'
 }
 function emitSessionSummary(cur,reason,flushNow=false,disconnectReason=null){
-  if(!cur||!cur.entered||cur.summarySent)return
+  if(!cur||!cur.entered||cur.summarySent||cur.mode==='replay')return
   cur.summarySent=true
   const rep=profiler.report()
   const props={

@@ -41,6 +41,15 @@ export function createTelemetryStore(storage) {
     'CREATE INDEX IF NOT EXISTS telemetry_events_incidents ON telemetry_events(ts DESC, id DESC) ' +
       "WHERE kind IN ('crash-recovery', 'contextlost', 'freeze-alert') OR freezes120 > 0 OR p95 > 28"
   )
+  for (const colDef of [
+    'weight_frames INTEGER NOT NULL DEFAULT 0',
+    'fps_wsum REAL NOT NULL DEFAULT 0',
+    'p50_wsum REAL NOT NULL DEFAULT 0',
+    'p95_wsum REAL NOT NULL DEFAULT 0',
+    'p99_wsum REAL NOT NULL DEFAULT 0'
+  ]) {
+    try { storage.sql.exec('ALTER TABLE telemetry_buckets ADD COLUMN ' + colDef) } catch {}
+  }
 
   function ingest(sample, clientHash, now = Date.now()) {
     if (!rates.take(clientHash, now)) return { accepted: false, error: 'rate' }
@@ -48,22 +57,28 @@ export function createTelemetryStore(storage) {
       const bucket = Math.floor(now / BUCKET_MS) * BUCKET_MS
       const isCrash = sample.kind === 'crash-recovery' || sample.kind === 'contextlost' ? 1 : 0
       const isSmooth = !isCrash && sample.freezes120 === 0 && sample.p95 <= 25 && sample.hitches50 <= 1 ? 1 : 0
+      const wf = !isCrash && sample.frames > 0 ? sample.frames : 0
 
       query(
         'INSERT INTO telemetry_buckets(' +
           'bucket, revision, mode, samples, frames, smooth, hitches33, hitches50, freezes120,' +
-          'freezes250, crashes, fps_sum, p50_sum, p95_sum, p99_sum, max_ms' +
-        ') VALUES(?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+          'freezes250, crashes, fps_sum, p50_sum, p95_sum, p99_sum, max_ms,' +
+          'weight_frames, fps_wsum, p50_wsum, p95_wsum, p99_wsum' +
+        ') VALUES(?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
         'ON CONFLICT(bucket, revision, mode) DO UPDATE SET ' +
           'samples = samples + 1, frames = frames + excluded.frames, smooth = smooth + excluded.smooth,' +
           'hitches33 = hitches33 + excluded.hitches33, hitches50 = hitches50 + excluded.hitches50,' +
           'freezes120 = freezes120 + excluded.freezes120, freezes250 = freezes250 + excluded.freezes250,' +
           'crashes = crashes + excluded.crashes, fps_sum = fps_sum + excluded.fps_sum,' +
           'p50_sum = p50_sum + excluded.p50_sum, p95_sum = p95_sum + excluded.p95_sum,' +
-          'p99_sum = p99_sum + excluded.p99_sum, max_ms = MAX(max_ms, excluded.max_ms)',
+          'p99_sum = p99_sum + excluded.p99_sum, max_ms = MAX(max_ms, excluded.max_ms),' +
+          'weight_frames = weight_frames + excluded.weight_frames,' +
+          'fps_wsum = fps_wsum + excluded.fps_wsum, p50_wsum = p50_wsum + excluded.p50_wsum,' +
+          'p95_wsum = p95_wsum + excluded.p95_wsum, p99_wsum = p99_wsum + excluded.p99_wsum',
         bucket, sample.revision, sample.mode, sample.frames, isSmooth,
         sample.hitches33, sample.hitches50, sample.freezes120, sample.freezes250, isCrash,
-        sample.fps, sample.p50, sample.p95, sample.p99, sample.maxMs
+        sample.fps, sample.p50, sample.p95, sample.p99, sample.maxMs,
+        wf, sample.fps * wf, sample.p50 * wf, sample.p95 * wf, sample.p99 * wf
       )
 
       const cause = isCrash
@@ -120,9 +135,11 @@ export function createTelemetryStore(storage) {
     let samples = 0, frames = 0, smooth = 0, hitches33 = 0, hitches50 = 0
     let freezes120 = 0, freezes250 = 0, crashes = 0
     let fpsSum = 0, p50Sum = 0, p95Sum = 0, p99Sum = 0, worstSpikeMs = 0
+    let weightFrames = 0, fpsWSum = 0, p50WSum = 0, p95WSum = 0, p99WSum = 0
     const bucketMap = new Map(), modeMap = new Map(), revMap = new Map()
 
     for (const row of rows) {
+      const rw = Number(row.weight_frames) || 0
       samples += row.samples
       frames += row.frames
       smooth += row.smooth
@@ -135,12 +152,17 @@ export function createTelemetryStore(storage) {
       p50Sum += row.p50_sum
       p95Sum += row.p95_sum
       p99Sum += row.p99_sum
+      weightFrames += rw
+      fpsWSum += Number(row.fps_wsum) || 0
+      p50WSum += Number(row.p50_wsum) || 0
+      p95WSum += Number(row.p95_wsum) || 0
+      p99WSum += Number(row.p99_wsum) || 0
       if (row.max_ms > worstSpikeMs) worstSpikeMs = row.max_ms
 
       const addAgg = (map, k) => {
         let a = map.get(k)
         if (!a) {
-          a = { key: k, samples: 0, frames: 0, smooth: 0, hitches50: 0, freezes120: 0, crashes: 0, p95Sum: 0, maxMs: 0 }
+          a = { key: k, samples: 0, frames: 0, smooth: 0, hitches50: 0, freezes120: 0, crashes: 0, p95Sum: 0, weightFrames: 0, p95WSum: 0, maxMs: 0 }
           map.set(k, a)
         }
         a.samples += row.samples
@@ -150,6 +172,8 @@ export function createTelemetryStore(storage) {
         a.freezes120 += row.freezes120
         a.crashes += row.crashes
         a.p95Sum += row.p95_sum
+        a.weightFrames += rw
+        a.p95WSum += Number(row.p95_wsum) || 0
         if (row.max_ms > a.maxMs) a.maxMs = row.max_ms
       }
       addAgg(bucketMap, row.bucket)
@@ -177,10 +201,10 @@ export function createTelemetryStore(storage) {
     const smoothRatePct = samples ? r1((smooth / samples) * 100) : null
     const crashRate = samples ? crashes / samples : 0
     const crashFreePct = samples ? r1(((samples - crashes) / samples) * 100) : null
-    const avgFps = samples ? Math.round(fpsSum / samples) : null
-    const avgP50Ms = samples ? r1(p50Sum / samples) : null
-    const avgP95Ms = samples ? r1(p95Sum / samples) : null
-    const avgP99Ms = samples ? r1(p99Sum / samples) : null
+    const avgFps = weightFrames > 0 ? Math.round(fpsWSum / weightFrames) : (samples ? Math.round(fpsSum / samples) : null)
+    const avgP50Ms = weightFrames > 0 ? r1(p50WSum / weightFrames) : (samples ? r1(p50Sum / samples) : null)
+    const avgP95Ms = weightFrames > 0 ? r1(p95WSum / weightFrames) : (samples ? r1(p95Sum / samples) : null)
+    const avgP99Ms = weightFrames > 0 ? r1(p99WSum / weightFrames) : (samples ? r1(p99Sum / samples) : null)
 
     let health = 'no-data'
     if (samples > 0) {
@@ -189,6 +213,7 @@ export function createTelemetryStore(storage) {
       else health = 'critical'
     }
 
+    const avgP95Of = a => (a.weightFrames > 0 ? r1(a.p95WSum / a.weightFrames) : r1(a.p95Sum / a.samples))
     const finishGroup = a => ({
       key: a.key,
       samples: a.samples,
@@ -197,7 +222,7 @@ export function createTelemetryStore(storage) {
       hitches50: a.hitches50,
       freezes120: a.freezes120,
       crashes: a.crashes,
-      avgP95Ms: r1(a.p95Sum / a.samples),
+      avgP95Ms: avgP95Of(a),
       maxMs: r1(a.maxMs)
     })
 
@@ -224,7 +249,7 @@ export function createTelemetryStore(storage) {
         bucket: b.key,
         samples: b.samples,
         smoothRatePct: r1((b.smooth / b.samples) * 100),
-        avgP95Ms: r1(b.p95Sum / b.samples),
+        avgP95Ms: avgP95Of(b),
         freezes120: b.freezes120,
         crashes: b.crashes,
         maxMs: r1(b.maxMs)
