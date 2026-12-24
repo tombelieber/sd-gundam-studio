@@ -26,6 +26,11 @@ import {
   inspectSystemLoad,
   launchWebKitBrowser,
 } from './perf-specs.mjs'
+import {
+  checkPowerPreflight,
+  warmStaticSiteCache,
+  withGpuBenchLock,
+} from './gpu-bench-guard.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -1520,17 +1525,29 @@ async function main() {
     throw new Error('Pass either --site <built-site-dir> or --url <base-or-play-url>.')
   }
 
+  const power = checkPowerPreflight({ allowBattery: Boolean(opts['allow-battery']) })
+  if (!power.ok) {
+    throw new Error(`Power preflight failed: ${power.reason}`)
+  }
+  if (power.warning) {
+    process.stderr.write(`[perf-gate] WARNING: ${power.warning}\n`)
+  }
+
   const headSha = gitOut(repoDir, ['rev-parse', 'HEAD'])
   const shortSha = headSha.slice(0, 7)
+  const branchName = (() => { try { return gitOut(repoDir, ['rev-parse', '--abbrev-ref', 'HEAD']) } catch { return '' } })()
   const chromeBin = findChromeBinary(typeof opts.chrome === 'string' ? opts.chrome : '')
+  const lockTimeoutSec = opts['lock-timeout'] != null ? Math.max(0, Number(opts['lock-timeout']) || 0) : 600
 
-  const startedAt = performance.now()
-  const systemLoad = inspectSystemLoad()
-  let server = null
-  let chrome = null
-  let webkitBrowser = null
-  try {
-    await assertGuiHostReady()
+  const execute = async () => {
+    const cacheWarm = opts.site && !opts['no-warm'] ? warmStaticSiteCache(opts.site) : { filesWarmed: 0, bytesWarmed: 0, skipped: true }
+    const startedAt = performance.now()
+    const systemLoad = inspectSystemLoad()
+    let server = null
+    let chrome = null
+    let webkitBrowser = null
+    try {
+      await assertGuiHostReady()
     let playUrl = ''
     if (opts.site) {
       server = await startStaticServer(opts.site)
@@ -1669,6 +1686,8 @@ async function main() {
       specClassesCovered: evaluation.specClassesCovered || REQUIRED_SPEC_CLASSES,
       browserEnginesCovered: evaluation.browserEnginesCovered || REQUIRED_BROWSER_ENGINES,
       systemLoad,
+      power,
+      cacheWarm,
       querySuffix,
       elapsedSec,
       engineInfo,
@@ -1709,13 +1728,17 @@ async function main() {
       mobileDrill4x: metrics.mobileDrill4x,
       failures: evaluation.failures,
     }
-    console.log(JSON.stringify(summary, null, 2))
-    process.exit(evaluation.ok ? 0 : 1)
-  } finally {
-    if (webkitBrowser) await webkitBrowser.close().catch(() => {})
-    if (chrome) await chrome.close()
-    if (server) await server.close()
+      console.log(JSON.stringify(summary, null, 2))
+      process.exit(evaluation.ok ? 0 : 1)
+    } finally {
+      if (webkitBrowser) await webkitBrowser.close().catch(() => {})
+      if (chrome) await chrome.close()
+      if (server) await server.close()
+    }
   }
+
+  if (opts['no-lock']) await execute()
+  else await withGpuBenchLock({ repo: repoDir, branch: branchName, head: shortSha, timeoutSec: lockTimeoutSec }, execute)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

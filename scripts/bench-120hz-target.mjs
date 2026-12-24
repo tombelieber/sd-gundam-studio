@@ -33,6 +33,11 @@ import {
   inspectSystemLoad,
   launchWebKitBrowser,
 } from './perf-specs.mjs'
+import {
+  checkPowerPreflight,
+  warmStaticSiteCache,
+  withGpuBenchLock,
+} from './gpu-bench-guard.mjs'
 
 export const BENCH_120HZ_SPECS = Object.freeze({
   desktop1440p: ALL_PERF_SPECS.desktop1440p,
@@ -828,102 +833,109 @@ async function main() {
   const hasChromium = resolvedSpecs.some(s => s.browserEngine === 'chromium')
   const chromeBin = (!hasChromium || args.cdpUrl) ? '' : findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
-  const server = isUrl ? null : await startStaticServer(args.preview)
-  const previewUrl = isUrl ? args.preview : server.url
-  const routeBytes = args.routeFile ? fs.readFileSync(path.resolve(args.routeFile)) : buildAuditRouteSgrep()
-  const routeB64 = Buffer.from(routeBytes).toString('base64')
+  const power = checkPowerPreflight({ allowBattery: Boolean(args.allowBattery) })
+  if (!power.ok) throw new Error(`Power preflight failed: ${power.reason}`)
+  if (power.warning) process.stderr.write(`[bench-120hz-target] WARNING: ${power.warning}\n`)
+  await withGpuBenchLock({ repo: process.cwd(), branch: 'feat/2027-sota-engine', timeoutSec: 600 }, async () => {
+    if (!isUrl) warmStaticSiteCache(args.preview)
+    const server = isUrl ? null : await startStaticServer(args.preview)
+    const previewUrl = isUrl ? args.preview : server.url
+    const routeBytes = args.routeFile ? fs.readFileSync(path.resolve(args.routeFile)) : buildAuditRouteSgrep()
+    const routeB64 = Buffer.from(routeBytes).toString('base64')
 
-  try {
-    const targets = [{ key: 'previewWebgpu', url: previewUrl }]
-    if (args.compareWebgl) {
-      const u = new URL(previewUrl)
-      u.searchParams.set('engine', 'webgl')
-      targets.push({ key: 'previewWebgl', url: u.toString() })
-    }
-    if (args.prod) targets.push({ key: 'prodWebgl', url: args.prod })
-
-    const report = {
-      timestamp: new Date().toISOString(),
-      systemLoad: inspectSystemLoad(),
-      durationSec: args.durationSec,
-      rounds: args.rounds,
-      specs: resolvedSpecs.map(s => s.key),
-      targetSpec,
-      runs: {},
-    }
-    const allFailures = []
-    const chromiumSpecs = resolvedSpecs.filter(s => s.browserEngine === 'chromium')
-    const webkitSpecs = resolvedSpecs.filter(s => s.browserEngine === 'webkit')
-
-    for (let round = 1; round <= args.rounds; round++) {
-      // Phase 1: Chromium/Dawn specs sequentially
-      for (const spec of chromiumSpecs) {
-        for (const sc of args.scenarios) {
-          for (const tgt of targets) {
-            const res = await runChromiumScenario({
-              url: tgt.url,
-              spec,
-              scenario: sc,
-              durationSec: args.durationSec,
-              cdpUrl: args.cdpUrl,
-              chromeBin,
-              headless: args.headless,
-              withTrace: args.trace,
-              withCpuProfile: args.cpuProfile,
-              routeB64,
-            })
-            const evalRes = evaluate120HzTarget(res, targetSpec, spec)
-            res.targetEval = evalRes
-            if (!report.runs[spec.key]) report.runs[spec.key] = {}
-            if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
-            if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
-            report.runs[spec.key][sc][tgt.key].push(res)
-            if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
-              allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
-            }
-          }
-        }
+    try {
+      const targets = [{ key: 'previewWebgpu', url: previewUrl }]
+      if (args.compareWebgl) {
+        const u = new URL(previewUrl)
+        u.searchParams.set('engine', 'webgl')
+        targets.push({ key: 'previewWebgl', url: u.toString() })
       }
+      if (args.prod) targets.push({ key: 'prodWebgl', url: args.prod })
 
-      // Phase 2: Real Apple WebKit/Safari specs sequentially (after Chrome exits -> 0 GPU contention)
-      if (webkitSpecs.length > 0) {
-        const webkitBrowser = await launchWebKitBrowser({ headless: true })
-        try {
-          for (const spec of webkitSpecs) {
-            for (const sc of args.scenarios) {
-              for (const tgt of targets) {
-                const res = await runWebKitScenario({
-                  webkitBrowser,
-                  url: tgt.url,
-                  spec,
-                  scenario: sc,
-                  durationSec: args.durationSec,
-                  routeB64,
-                })
-                const evalRes = evaluate120HzTarget(res, targetSpec, spec)
-                res.targetEval = evalRes
-                if (!report.runs[spec.key]) report.runs[spec.key] = {}
-                if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
-                if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
-                report.runs[spec.key][sc][tgt.key].push(res)
-                if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
-                  allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
-                }
+      const report = {
+        timestamp: new Date().toISOString(),
+        systemLoad: inspectSystemLoad(),
+        power,
+        durationSec: args.durationSec,
+        rounds: args.rounds,
+        specs: resolvedSpecs.map(s => s.key),
+        targetSpec,
+        runs: {},
+      }
+      const allFailures = []
+      const chromiumSpecs = resolvedSpecs.filter(s => s.browserEngine === 'chromium')
+      const webkitSpecs = resolvedSpecs.filter(s => s.browserEngine === 'webkit')
+
+      for (let round = 1; round <= args.rounds; round++) {
+        // Phase 1: Chromium/Dawn specs sequentially
+        for (const spec of chromiumSpecs) {
+          for (const sc of args.scenarios) {
+            for (const tgt of targets) {
+              const res = await runChromiumScenario({
+                url: tgt.url,
+                spec,
+                scenario: sc,
+                durationSec: args.durationSec,
+                cdpUrl: args.cdpUrl,
+                chromeBin,
+                headless: args.headless,
+                withTrace: args.trace,
+                withCpuProfile: args.cpuProfile,
+                routeB64,
+              })
+              const evalRes = evaluate120HzTarget(res, targetSpec, spec)
+              res.targetEval = evalRes
+              if (!report.runs[spec.key]) report.runs[spec.key] = {}
+              if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
+              if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
+              report.runs[spec.key][sc][tgt.key].push(res)
+              if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
+                allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
               }
             }
           }
-        } finally {
-          await webkitBrowser.close().catch(() => {})
+        }
+
+        // Phase 2: Real Apple WebKit/Safari specs sequentially (after Chrome exits -> 0 GPU contention)
+        if (webkitSpecs.length > 0) {
+          const webkitBrowser = await launchWebKitBrowser({ headless: true })
+          try {
+            for (const spec of webkitSpecs) {
+              for (const sc of args.scenarios) {
+                for (const tgt of targets) {
+                  const res = await runWebKitScenario({
+                    webkitBrowser,
+                    url: tgt.url,
+                    spec,
+                    scenario: sc,
+                    durationSec: args.durationSec,
+                    routeB64,
+                  })
+                  const evalRes = evaluate120HzTarget(res, targetSpec, spec)
+                  res.targetEval = evalRes
+                  if (!report.runs[spec.key]) report.runs[spec.key] = {}
+                  if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
+                  if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
+                  report.runs[spec.key][sc][tgt.key].push(res)
+                  if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
+                    allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
+                  }
+                }
+              }
+            }
+          } finally {
+            await webkitBrowser.close().catch(() => {})
+          }
         }
       }
+      report.passed = allFailures.length === 0
+      report.failures = allFailures
+      console.log(JSON.stringify(report, null, 2))
+      if (args.enforce && !report.passed) process.exit(1)
+    } finally {
+      if (server) await server.close()
     }
-    report.passed = allFailures.length === 0
-    report.failures = allFailures
-    console.log(JSON.stringify(report, null, 2))
-    if (args.enforce && !report.passed) process.exit(1)
-  } finally {
-    if (server) await server.close()
-  }
+  })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

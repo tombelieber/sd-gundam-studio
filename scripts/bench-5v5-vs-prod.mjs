@@ -35,6 +35,11 @@ import {
   inspectSystemLoad,
   launchWebKitBrowser,
 } from './perf-specs.mjs'
+import {
+  checkPowerPreflight,
+  warmStaticSiteCache,
+  withGpuBenchLock,
+} from './gpu-bench-guard.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -726,73 +731,80 @@ async function main() {
   const hasChromium = resolvedProfiles.some(p => p.browserEngine !== 'webkit')
   const chromeBin = (!hasChromium || args.cdpUrl) ? '' : findChromeBinary(args.chrome)
   const isUrl = /^https?:\/\//i.test(args.preview)
-  const server = isUrl ? null : await startStaticServer(args.preview)
-  const previewUrl = isUrl ? args.preview : server.url
+  const power = checkPowerPreflight({ allowBattery: Boolean(args.allowBattery) })
+  if (!power.ok) throw new Error(`Power preflight failed: ${power.reason}`)
+  if (power.warning) process.stderr.write(`[bench-5v5-vs-prod] WARNING: ${power.warning}\n`)
+  await withGpuBenchLock({ repo: process.cwd(), branch: 'feat/2027-sota-engine', timeoutSec: 600 }, async () => {
+    if (!isUrl) warmStaticSiteCache(args.preview)
+    const server = isUrl ? null : await startStaticServer(args.preview)
+    const previewUrl = isUrl ? args.preview : server.url
 
-  try {
-    const results = {}
-    // Phase 1: Chromium profiles sequentially
-    for (const profile of resolvedProfiles.filter(p => p.browserEngine !== 'webkit')) {
-      const prod = await measure5v5Run(args.prod, profile, {
-        label: `Prod v1.31 (${profile.title})`,
-        chromeBin,
-        cdpUrl: args.cdpUrl,
-        allowSoftware: args.allowSoftware,
-      })
-      const preview = await measure5v5Run(previewUrl, profile, {
-        label: `Preview WebGPU (${profile.title})`,
-        chromeBin,
-        cdpUrl: args.cdpUrl,
-        allowSoftware: args.allowSoftware,
-      })
-      results[profile.key] = {
-        profile: profile.title,
-        specClass: profile.specClass,
-        browserEngine: 'chromium',
-        prod,
-        preview,
-        deltas: computeProfileDeltas(prod, preview),
-      }
-    }
-    // Phase 2: Real Apple WebKit profiles sequentially — launch a fresh WebKit GPUProcess per
-    // profile pair (matching Chromium's launchIsolatedChrome) so 8x ~300MB contexts never pile up.
-    const webkitProfiles = resolvedProfiles.filter(p => p.browserEngine === 'webkit')
-    for (const profile of webkitProfiles) {
-      const webkitBrowser = await launchWebKitBrowser({ headless: true })
-      try {
-        const prod = await measure5v5WebKitRun(args.prod, profile, {
+    try {
+      const results = {}
+      // Phase 1: Chromium profiles sequentially
+      for (const profile of resolvedProfiles.filter(p => p.browserEngine !== 'webkit')) {
+        const prod = await measure5v5Run(args.prod, profile, {
           label: `Prod v1.31 (${profile.title})`,
-          webkitBrowser,
+          chromeBin,
+          cdpUrl: args.cdpUrl,
           allowSoftware: args.allowSoftware,
         })
-        const preview = await measure5v5WebKitRun(previewUrl, profile, {
+        const preview = await measure5v5Run(previewUrl, profile, {
           label: `Preview WebGPU (${profile.title})`,
-          webkitBrowser,
+          chromeBin,
+          cdpUrl: args.cdpUrl,
           allowSoftware: args.allowSoftware,
         })
         results[profile.key] = {
           profile: profile.title,
           specClass: profile.specClass,
-          browserEngine: 'webkit',
+          browserEngine: 'chromium',
           prod,
           preview,
           deltas: computeProfileDeltas(prod, preview),
         }
-      } finally {
-        await webkitBrowser.close().catch(() => {})
-        await sleep(350)
       }
+      // Phase 2: Real Apple WebKit profiles sequentially — launch a fresh WebKit GPUProcess per
+      // profile pair (matching Chromium's launchIsolatedChrome) so 8x ~300MB contexts never pile up.
+      const webkitProfiles = resolvedProfiles.filter(p => p.browserEngine === 'webkit')
+      for (const profile of webkitProfiles) {
+        const webkitBrowser = await launchWebKitBrowser({ headless: true })
+        try {
+          const prod = await measure5v5WebKitRun(args.prod, profile, {
+            label: `Prod v1.31 (${profile.title})`,
+            webkitBrowser,
+            allowSoftware: args.allowSoftware,
+          })
+          const preview = await measure5v5WebKitRun(previewUrl, profile, {
+            label: `Preview WebGPU (${profile.title})`,
+            webkitBrowser,
+            allowSoftware: args.allowSoftware,
+          })
+          results[profile.key] = {
+            profile: profile.title,
+            specClass: profile.specClass,
+            browserEngine: 'webkit',
+            prod,
+            preview,
+            deltas: computeProfileDeltas(prod, preview),
+          }
+        } finally {
+          await webkitBrowser.close().catch(() => {})
+          await sleep(350)
+        }
+      }
+      console.log(JSON.stringify({
+        timestamp: new Date().toISOString(),
+        systemLoad: inspectSystemLoad(),
+        power,
+        prodUrl: args.prod,
+        previewUrl,
+        profiles: results,
+      }, null, 2))
+    } finally {
+      if (server) await server.close()
     }
-    console.log(JSON.stringify({
-      timestamp: new Date().toISOString(),
-      systemLoad: inspectSystemLoad(),
-      prodUrl: args.prod,
-      previewUrl,
-      profiles: results,
-    }, null, 2))
-  } finally {
-    if (server) await server.close()
-  }
+  })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
