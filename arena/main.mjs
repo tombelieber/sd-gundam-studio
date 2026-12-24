@@ -1780,10 +1780,17 @@ addEventListener('pagehide',()=>{
   }
   if(session)leave()
 })
+let lastHudDrawPerf=-Infinity,hudSkipStreak=0,pendingUrgentHud=false,lastHudWep=-1,lastHudTarget=-2,lastHudCockpit=false,lastHudScoped=false,lastHudScores=false,lastHudMapOpen=false
+function resetHudCadence(){
+  lastHudDrawPerf=-Infinity
+  hudSkipStreak=0
+  pendingUrgentHud=false
+}
 function resize(){
   profiler.noteEvent?.(14,Math.round(innerWidth||0))
   profiler.resetGap()
   freezeWatchdog.notifyResume()
+  resetHudCadence()
   game?.resize()
   if(activeGpuHud){
     const coarse=matchMedia('(pointer: coarse)').matches
@@ -1861,9 +1868,16 @@ function battle(dt,rawFrameMs=dt*1000){
     }
   }
   // Analytical 0ms 3P/1P true crosshair ray convergence (zero Worker round-trip lag).
+  // Re-solve synchronously on any active fire/prime/ult/skill frame or offscreenWorker;
+  // on passive movement frames reuse chase()'s live converged aim to avoid double city raycasts.
   let wireInput=simInput
   if(!cur.paused&&!cur.showcase?.active&&preMe?.hp>0){
-    const aim=solveLocalCrosshairAim(cur,preMe,simInput)
+    const needFreshAim=Boolean(
+      game?.offscreenWorker||!game?.aim||
+      simInput.fire||simInput.burst||simInput.castUlt||simInput.castSkill||
+      preMe.prime!=null||(preMe.ultWavesLeft??0)>0
+    )
+    const aim=needFreshAim?solveLocalCrosshairAim(cur,preMe,simInput):game.aim
     if(aim){
       simInput.aimYaw=aim.yaw
       simInput.aimPitch=aim.pitch
@@ -2104,7 +2118,43 @@ function battle(dt,rawFrameMs=dt*1000){
   if(activeGpuHud){
     setHudCanvasHidden(!mapZoom.open)
   }else{
-    instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
+    const mustDrawNow=lastHudDrawPerf<0||rawFrameMs<=0||rawFrameMs>=11.5||
+      cur.paused||cur.entering||mapZoom.open!==lastHudMapOpen||mapZoom.open
+    let combatUrgent=pendingUrgentHud||
+      diagnostics.weapon!==lastHudWep||(me.target??-1)!==lastHudTarget||
+      Boolean(game.cockpit)!==lastHudCockpit||scopedHud!==lastHudScoped||
+      Boolean(displayScores)!==lastHudScores
+    if(!mustDrawNow&&!combatUrgent&&events.length){
+      for(let i=0;i<events.length;i++){
+        const ev=events[i]
+        if(ev&&ev.target===me.id&&(ev.type==='hit'||ev.type==='kill'||ev.type==='shieldBreak'||ev.type==='guardBreak')){combatUrgent=true;break}
+      }
+    }
+    const crowdHeavy=(game.scene?.userData?.crowdPilots??0)>18
+    const volleyBusy=events.length>5
+    const auxGpuBusy=Boolean(game.scene?.userData?.shadowBusyFrame||game.scene?.userData?.mirrorBusyFrame||game.scene?.userData?.pacerBusyFrame||volleyBusy)
+    const nowHud=performance.now()
+    const minHudGapMs=crowdHeavy?24.0:13.5
+    const maxIdleSkips=crowdHeavy?2:1
+    const skipHud=!mustDrawNow&&(
+      (auxGpuBusy&&hudSkipStreak<2)||
+      (!auxGpuBusy&&!combatUrgent&&hudSkipStreak<maxIdleSkips&&(nowHud-lastHudDrawPerf)<minHudGapMs)
+    )
+    if(skipHud){
+      hudSkipStreak++
+      if(combatUrgent)pendingUrgentHud=true
+    }else{
+      hudSkipStreak=0
+      pendingUrgentHud=false
+      lastHudDrawPerf=nowHud
+      lastHudWep=diagnostics.weapon
+      lastHudTarget=me.target??-1
+      lastHudCockpit=Boolean(game.cockpit)
+      lastHudScoped=scopedHud
+      lastHudScores=Boolean(displayScores)
+      lastHudMapOpen=Boolean(mapZoom.open)
+      instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
+    }
   }
   profiler.markPhase(4)
 }
@@ -2180,6 +2230,7 @@ function frame(now){
         el('hud').hidden=true
         controls.deactivate()
         instruments.clear()
+        resetHudCadence()
         inviteHud.hide()
         roomChat.setVisible(false)
         commWheel.setVisible(false)

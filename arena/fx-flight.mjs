@@ -119,6 +119,7 @@ function barriers(scene) {
   const mesh=new T.InstancedMesh(geo,material,SHIELD_CAP)
   mesh.name='Vanguard fields'
   mesh.frustumCulled=false
+  mesh.userData.noReflection=true
   mesh.renderOrder=41
   mesh.visible=false
   scene.add(mesh)
@@ -163,6 +164,19 @@ export function flight(scene,{line,sprite},getAnchor) {
   const wolTimers=new Float32Array(MAX_SEATS)
   let lastWispTime=-Infinity
   const jetCandidates=[]
+  const jetCandidatePool=[]
+  const pushJetCandidate=(p,d2,pri)=>{
+    const idx=jetCandidates.length
+    let slot=jetCandidatePool[idx]
+    if(!slot){
+      slot={p:null,d2:0,pri:0}
+      jetCandidatePool[idx]=slot
+    }
+    slot.p=p
+    slot.d2=d2
+    slot.pri=pri
+    jetCandidates.push(slot)
+  }
   const a=V(),b=V(),engine=V(),wing=V(),axis=V(),camFwd=V(),seg=V(),toMid=V()
   function trailPointFade(pt,eye,dive){
     const dx=pt.x-eye.x,dy=pt.y-eye.y,dz=pt.z-eye.z
@@ -233,7 +247,7 @@ export function flight(scene,{line,sprite},getAnchor) {
       a.copy(b)
     }
   }
-  function jets(p,sign,t,power,speed,enemy,reduced,eye,close,height,diveFactor=0) {
+  function jets(p,sign,t,power,speed,enemy,reduced,eye,close,height,diveFactor=0,withWake=true) {
     const socket=getAnchor?.(p.id,sign===1?'jetR':'jetL',engine)
     if(!socket)local(engine,p,0,1.74+sign*.146,-1.21)
     else if(socket!==engine)engine.copy(socket)
@@ -307,7 +321,7 @@ export function flight(scene,{line,sprite},getAnchor) {
         line(a,b,.042,.003,j%3===0?gold:color,power*(1-travel),.015)
       }
     }
-    if(power>.27&&speed>5){
+    if(withWake&&power>.27&&speed>5){
       const tip=getAnchor?.(p.id,sign===1?'wingR':'wingL',wing)
       if(!tip)local(wing,p,sign*1.68,2.15,-.72)
       else if(tip!==wing)wing.copy(tip)
@@ -334,24 +348,27 @@ export function flight(scene,{line,sprite},getAnchor) {
       if(!p||p.vacant||p.distant||p.hp<=0||p.id<0||p.id>=MAX_SEATS)continue
       const d2=cameraPosition.distanceToSquared(p)
       if(d2>maxDist2)continue
-      jetCandidates.push({p,d2,pri:p.id===me.id?-2:p.id===me.target?-1:d2})
+      pushJetCandidate(p,d2,p.id===me.id?-2:p.id===me.target?-1:d2)
     }
     if(jetCandidates.length>MAX_REMOTE_JETS+1){
       jetCandidates.sort((a,b)=>a.pri-b.pri)
       jetCandidates.length=MAX_REMOTE_JETS+1
     }
+    const denseJetCrowd=jetCandidates.length>8
     for(let i=0;i<jetCandidates.length;i++){
-      const {p}=jetCandidates[i]
+      const {p,d2}=jetCandidates[i]
       const speed=Math.hypot(p.vx,p.vy,p.vz)
       const close=p.id===me.id&&!cockpit
+      const withWake=!denseJetCrowd||close||p.id===me.target||(i<=5&&d2<=5625)
       const diveRate=speed>1?clamp(-p.vy/speed):0
       const pitchDown=Number.isFinite(p.pitch)?clamp(-Math.sin(p.pitch)):0
       const diveFactor=close?T.MathUtils.smoothstep(Math.max(camDown,diveRate,pitchDown),.55,.88):0
-      const height=close||speed>1?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace):0
+      const needFloor=close||(speed>1&&speed<=22&&Math.abs(p.vy)<=1.2&&!p.dashing&&p.y<16)
+      const height=needFloor?p.y-floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace):(p.y>0?p.y:1)
       const thrust=p.dashing||Math.abs(p.vy)>1.2||speed>22||(speed>1&&height>.22)
       const power=p.dashing?1:thrust?Math.max(clamp(speed/30),clamp(p.vy/19)):0
-      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height,diveFactor)
-      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height,diveFactor)
+      jets(p,-1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height,diveFactor,withWake)
+      jets(p,1,t,power,speed,p.team!==me.team,reduced,cameraPosition,close,height,diveFactor,withWake)
       if(p.invuln>0){
         const gain=clamp(p.invuln*2)*(p.id===me.id?.22:.38)
         const start=reduced?0:t*2.1

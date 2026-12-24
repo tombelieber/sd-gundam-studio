@@ -504,9 +504,38 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const yieldToBrowser=()=>new Promise(resolve=>setTimeout(resolve,0))
   const bootYield=options?.offscreenWorker?()=>Promise.resolve():yieldToBrowser
   progress(.58)
+  scene.updateMatrix()
+  scene.matrixAutoUpdate=false
+  scene.matrixWorldNeedsUpdate=false
+  const freezeStaticObject=root=>{
+    if(!root||root.isLight||root.isCamera)return
+    root.updateMatrixWorld(true)
+    root.userData.staticFrozen=true
+    root.traverse?.(obj=>{
+      if(obj.isLight||obj.isCamera)return
+      obj.matrixAutoUpdate=false
+    })
+  }
+  const updateDynamicSceneMatrices=()=>{
+    if(scene.matrixWorldNeedsUpdate){
+      scene.matrixWorld.copy(scene.matrix)
+      scene.matrixWorldNeedsUpdate=false
+    }
+    const kids=scene.children
+    for(let i=0,n=kids.length;i<n;i++){
+      const c=kids[i]
+      if(c.visible===false||c.userData?.staticFrozen||c.userData?.manualMatrixWorld)continue
+      c.updateMatrixWorld()
+    }
+  }
+  const freezeStaticSlice=fromIdx=>{
+    for(let i=fromIdx;i<scene.children.length;i++)freezeStaticObject(scene.children[i])
+  }
   const skybox=atmosphere(scene,sky,renderer,volume,{coarseMobile})
   pavement.colorSpace=T.SRGBColorSpace
+  const signsStartIdx=scene.children.length
   const signs=neon(scene)
+  freezeStaticSlice(signsStartIdx)
   const hillsSlot=deferOrthos?createDynamicOrthoSlot():null
   const playfieldSlot=deferOrthos?createDynamicOrthoSlot():null
   const wings=(deferOrthos?Boolean(paths.ortho):Boolean(playfield||hills))
@@ -561,6 +590,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   await bootYield()
   const breaches=createBreachField(scene)
+  const staticCityStartIdx=scene.children.length
   const city=skyline(scene),landmarks=architecture(scene,builders)
   await bootYield()
   const districts=surveyDistricts(scene,paths,(id, visible = true) => {
@@ -575,9 +605,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   await bootYield()
   const streets=roads(scene,pavement,{coarseMobile})
   const building=[relief,quays,signs,streets,city,landmarks,crowds(scene),districts]
+  freezeStaticSlice(staticCityStartIdx)
   progress(.72)
   await bootYield()
-  const traffic=boats(scene,{coarseMobile}),clouds=rain(scene)
+  const staticBoatsStartIdx=scene.children.length
+  const traffic=boats(scene,{coarseMobile})
+  freezeStaticSlice(staticBoatsStartIdx)
+  const clouds=rain(scene)
   const fleet=formation(scene,models,{coarseMobile})
   const registerAim=aimRegistered(fleet)
   const motion=new T.Vector3()
@@ -589,8 +623,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const rubble=rubbleMoundsMesh(scene,city.uniforms)
   const track=tour(scene)
   const mirrorThrottle=options?.mirrorThrottle??null
+  const staticDeckStartIdx=scene.children.length
   const hull=deck(scene,renderer,pavement,undefined,pacer,{coarseMobile,mirrorThrottle})
-  const cargo=cover(scene),ocean=water(scene,renderer,pacer,{coarseMobile,mirrorThrottle}),spray=wakes(scene)
+  const cargo=cover(scene)
+  freezeStaticSlice(staticDeckStartIdx)
+  const ocean=water(scene,renderer,pacer,{coarseMobile,mirrorThrottle}),spray=wakes(scene)
   const all=[...building,damage,rubble,traffic,clouds,cargo,contact(scene),relayBeacon(scene)]
   const flight=chase(camera),pod=cockpit(scene)
   let cockpitConsole=false
@@ -717,7 +754,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       budget(dt,sampleMs)
     }
     const weather=skybox.update(menu?clock:state.time,dt,camera,settings.weather,me,menu,settings.reduced)
-    if(renderer.shadowMap?.needsUpdate){
+    const shadowBusy=Boolean(renderer.shadowMap?.needsUpdate)
+    scene.userData.shadowBusyFrame=shadowBusy
+    scene.userData.pacerBusyFrame=false
+    if(shadowBusy){
       pacer.markShadowUpdate?.()
       if(isWebGPU)renderer.shadowMap.needsUpdate=false
     }
@@ -741,9 +781,11 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       demolition.update(state,events,me,dt,clock,camera,inside,weather,settings.reduced)
       if(demolition.impulses.length)flight.ingestCollapse(demolition.impulses,camera.position,settings.reduced)
       if(computeFx.active&&cues&&cues.length){
+        let remoteComputeBursts=0
         for(let i=0;i<cues.length;++i){
           const ev=cues[i]
           if(!ev)continue
+          const isLocalEv=ev.id===actor.id||ev.target===actor.id
           if(ev.type==='kill'){
             const tgt=Number.isInteger(ev.target)?pose?.players?.[ev.target]:null
             const kx=Number.isFinite(ev.x)?ev.x:(tgt?.x??actor.x)
@@ -751,11 +793,22 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             const kz=Number.isFinite(ev.z)?ev.z:(tgt?.z??actor.z)
             emitKillComputeBurst(computeFx,kx,ky,kz)
           }else if(ev.type==='hit'){
+            if(!isLocalEv&&remoteComputeBursts>=8)continue
+            if(!isLocalEv)remoteComputeBursts++
             const hx=ev.x??actor.x,hy=ev.y??actor.y+1.2,hz=ev.z??actor.z
             computeFx.spawnBurst(hx,hy,hz,0,4,0,22,PARTICLE_KIND.EMBER)
             computeFx.spawnBurst(hx,hy,hz,0,6.5,0,14,PARTICLE_KIND.SPARK)
-          }else if(ev.type==='burst')computeFx.spawnBurst(actor.x,actor.y+1.6,actor.z,actor.vx??0,actor.vy??0,actor.vz??0,64,PARTICLE_KIND.PLASMA)
-          else if(ev.type==='dash')computeFx.spawnBurst(actor.x,actor.y+0.8,actor.z,-(actor.vx??0)*0.3,1,-(actor.vz??0)*0.3,18,PARTICLE_KIND.SPARK)
+          }else if(ev.type==='burst'){
+            const src=ev.id===actor.id?actor:pose?.players?.[ev.id]
+            if(src&&!src.vacant&&(isLocalEv||remoteComputeBursts++<8)){
+              computeFx.spawnBurst(src.x,src.y+1.6,src.z,src.vx??0,src.vy??0,src.vz??0,64,PARTICLE_KIND.PLASMA)
+            }
+          }else if(ev.type==='dash'){
+            const src=ev.id===actor.id?actor:pose?.players?.[ev.id]
+            if(src&&!src.vacant&&(isLocalEv||remoteComputeBursts++<8)){
+              computeFx.spawnBurst(src.x,src.y+0.8,src.z,-(src.vx??0)*0.3,1,-(src.vz??0)*0.3,18,PARTICLE_KIND.SPARK)
+            }
+          }
         }
       }
       if(computeFx.active&&demolition.impulses.length){
@@ -772,25 +825,35 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     ocean.impacts?.(events)
     if(demolition.splashes.length)ocean.impacts?.(demolition.splashes)
     profiler?.markPhase(1)
-    ocean.update(clock,dt,camera,weather,state,me,spray.jet)
-    hull.update(clock,dt,camera,weather,state,me)
-    pacer.pumpUploads(menu)
-    profiler?.markPhase(2)
-    const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
-    if(settings.reduced||menu||inside||scopedView||flight.showcasing||isFreeCam||me.hp<=0)motion.set(0,0,0)
-    else{
-      const speed=Math.hypot(me.vx,me.vy,me.vz)
-      const force=me.dashing?T.MathUtils.smoothstep(speed,14,55)*.67:0
-      motion.z=T.MathUtils.damp(motion.z,force,14,dt)
-      motion.x=motion.z*(me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))*.008
-      motion.y=motion.z*me.vy*.008
-    }
-    city.clip(camera)
-    options?.onBeforeOptics?.(camera,weather,clock)
+    updateDynamicSceneMatrices()
+    const prevSceneAutoMatrix=scene.matrixWorldAutoUpdate
+    scene.matrixWorldAutoUpdate=false
     try {
-      optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
+      ocean.update(clock,dt,camera,weather,state,me,spray.jet)
+      hull.update(clock,dt,camera,weather,state,me)
+      scene.userData.pacerBusyFrame=Boolean(pacer.pumpUploads(menu))
+      profiler?.markPhase(2)
+      const focus=menu?Math.hypot(camera.position.x-me.x,camera.position.z-me.z):0
+      if(settings.reduced||menu||inside||scopedView||flight.showcasing||isFreeCam||me.hp<=0)motion.set(0,0,0)
+      else{
+        const speed=Math.hypot(me.vx,me.vy,me.vz)
+        const force=me.dashing?T.MathUtils.smoothstep(speed,14,55)*.67:0
+        motion.z=T.MathUtils.damp(motion.z,force,14,dt)
+        motion.x=motion.z*(me.vx*Math.cos(me.yaw)+me.vz*Math.sin(me.yaw))*.008
+        motion.y=motion.z*me.vy*.008
+      }
+      city.clip(camera)
+      if(options?.onBeforeOptics){
+        options.onBeforeOptics(camera,weather,clock)
+        updateDynamicSceneMatrices()
+      }
+      try {
+        optics.render(scene,camera,focus,weather,inside?hands.render:null,motion,mode==='2')
+      } finally {
+        city.restore()
+      }
     } finally {
-      city.restore()
+      scene.matrixWorldAutoUpdate=prevSceneAutoMatrix
     }
     if(inside&&cockpitConsole)pod.render(renderer,optics.colorMap)
     profiler?.markPhase(3)
@@ -821,10 +884,19 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   // display-space programs and repeats the work on the first low pass.
   const old=renderer.getRenderTarget()
   renderer.setRenderTarget(optics.frameBuffer??null)
+  const enableShadowCasterLayer=obj=>{
+    if(!isWebGPU||!obj)return
+    let cur=obj
+    while(cur&&cur!==scene){
+      cur.layers?.enable?.(1)
+      cur=cur.parent
+    }
+  }
   const upgradeSceneGeometries=()=>{
     if(!isWebGPU)return
     scene.traverse(obj=>{
       if(obj?.geometry)upgradeGeometryForWebGPU(obj.geometry)
+      if(obj?.castShadow)enableShadowCasterLayer(obj)
     })
   }
   const seated=fleet.prepare()
@@ -962,6 +1034,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         scene.add(distSample)
         extraWarmMeshes.push(distSample)
       }
+      for(let i=0;i<extraWarmMeshes.length;i++){
+        if(extraWarmMeshes[i]?.castShadow)enableShadowCasterLayer(extraWarmMeshes[i])
+      }
+      upgradeSceneGeometries()
       restoreHidden=prepareHiddenSceneForCompile(scene,{skipNoReflection:false})
       if(typeof renderer.compileAsync==='function'){
         // Single-pass async WGSL/Metal pipeline prewarm into live PostProcessing PassNode's
@@ -1330,6 +1406,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             ensureTargetGpu(fb)
             const oceanRt=(ocean.mirrorQuality?.(q)??q)>0?ocean.reflection?.target:null
             const shelterRoots=traffic.prewarmSceneMeshes?.()||[]
+            for(let i=0;i<shelterRoots.length;i++)freezeStaticObject(shelterRoots[i])
             await compileSubtreeIntoPass(shelterRoots,fb,1,false)
             if(oceanRt&&!inActiveClash)await compileSubtreeIntoPass(shelterRoots,oceanRt,0,true)
             trafficWarmed=true
@@ -1337,7 +1414,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(isLost()||linked||inActiveClash)return
             const streetRoots=streets.prewarmSceneMeshes?.()||[]
             const reliefRoots=relief.prewarmSceneMeshes?.()||[]
-            const extraRigRoots=fleet.prewarmFlightRigs?.(10)||[]
+            for(let i=0;i<streetRoots.length;i++)freezeStaticObject(streetRoots[i])
+            for(let i=0;i<reliefRoots.length;i++)freezeStaticObject(reliefRoots[i])
+            const extraRigRoots=fleet.prewarmFlightRigs?.(10,14)||[]
             await compileSubtreeIntoPass([...streetRoots,...reliefRoots,...extraRigRoots],fb,1,false)
             if(oceanRt&&extraRigRoots.length&&!inActiveClash)await compileSubtreeIntoPass(extraRigRoots,oceanRt,0,true)
             streetsWarmed=true

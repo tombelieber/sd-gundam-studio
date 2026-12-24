@@ -213,7 +213,10 @@ export function roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,
       if (pos.x+range<p.left || pos.x-range>p.right || pos.z+range<p.top || pos.z-range>p.bottom) continue
       draw(p,t,pos,range,damageChunks,hasRoadDamage,falls)
     }
-    for (const p of trams) draw(p,t,pos,range,damageChunks,hasRoadDamage)
+    for (const p of trams) {
+      if (pos.x+range<p.left || pos.x-range>p.right || pos.z+range<p.top || pos.z-range>p.bottom) continue
+      draw(p,t,pos,range,damageChunks,hasRoadDamage)
+    }
     glow(pos,quality,fleet,frustum,sphere,damageChunks)
     for (let i=0;i<fleet.length;++i) {
       const batch=fleet[i]

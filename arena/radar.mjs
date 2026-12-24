@@ -871,34 +871,13 @@ export function radar() {
   let map
   let lastMinimapRect = null
   let lastFullMapLayout = null
+  let miniCacheCanvas = null
+  let miniCacheCtx = null
+  let miniCacheAt = -Infinity
+  let miniCacheKey = ''
+  let miniCacheDmgLen = -1
 
-  function draw(ctx, state, me, x, y, r, yaw = me.yaw, lang = 'en', stop = null, opts = null) {
-    if (r < 20) return
-    lastMinimapRect = { x: x - r, y: y - r, width: r * 2, height: r * 2, cx: x, cy: y, r }
-    const limits = state.airspace ?? matchLimits
-    const bounds = worldBounds(limits)
-    const halfW = Math.max(Math.abs(bounds.minX), Math.abs(bounds.maxX)) + 360
-    const halfH = Math.max(Math.abs(bounds.minZ), Math.abs(bounds.maxZ)) + 360
-    if (!map || map.width < 2 * halfW || map.height < 2 * halfH) {
-      dispose()
-      map = chart(halfW, halfH)
-    }
-    const edge = Math.max(0, Math.abs(me.x) - DECK_X, Math.abs(me.z) - DECK_Z)
-    // Keep contacts separated near the point. The objective stays in range
-    // on the spawn lanes while high flight reveals both shores.
-    const base = state.flight ? 198 : state.clash ? 85 : 42 + Math.min(38, Math.hypot(me.x, me.z) * .78)
-    const zone = state.relay ? relayAt(state.time).zone : null
-    const baseReach = zone
-      ? Math.min(345, Math.max(66, Math.hypot(me.x - zone.x, me.z - zone.z) + 23))
-      : Math.min(345, base + Math.max(0, me.y - 9) * 1.35 + edge * .92)
-    const zoomMult = Number.isFinite(opts?.mapZoom?.minimapMult)
-      ? opts.mapZoom.minimapMult
-      : (opts?.minimapWide ? MINIMAP_WIDE_MULT : 1.0)
-    const reach = Math.min(560, baseReach * zoomMult)
-    const scale = (r - 5) / reach
-    const now = Number.isFinite(opts?.now) ? opts.now : (state.time || 0)
-    const reduced = Boolean(opts?.reduced)
-
+  function drawMinimapCore(ctx, state, me, x, y, r, yaw, lang, stop, opts, mapImg, limits, scale, zoomMult, now, reduced) {
     ctx.save()
     ctx.translate(x, y)
     ctx.lineJoin = 'round'
@@ -910,7 +889,7 @@ export function radar() {
     ctx.clip()
     ctx.save()
     ctx.rotate(-yaw)
-    field(ctx, map, me, r, scale, state.damageChunks, limits)
+    field(ctx, mapImg, me, r, scale, state.damageChunks, limits)
     if (stop) radarCourse(ctx, stop, me, scale, r - 5)
     else if (!state.clash) objective(ctx, state, me, scale, r - 5)
     ctx.restore()
@@ -949,6 +928,69 @@ export function radar() {
     ctx.fillStyle = pearl
     ctx.fill()
     ctx.restore()
+  }
+
+  function draw(ctx, state, me, x, y, r, yaw = me.yaw, lang = 'en', stop = null, opts = null) {
+    if (r < 20) return
+    lastMinimapRect = { x: x - r, y: y - r, width: r * 2, height: r * 2, cx: x, cy: y, r }
+    const limits = state.airspace ?? matchLimits
+    const bounds = worldBounds(limits)
+    const halfW = Math.max(Math.abs(bounds.minX), Math.abs(bounds.maxX)) + 360
+    const halfH = Math.max(Math.abs(bounds.minZ), Math.abs(bounds.maxZ)) + 360
+    if (!map || map.width < 2 * halfW || map.height < 2 * halfH) {
+      dispose()
+      map = chart(halfW, halfH)
+    }
+    const edge = Math.max(0, Math.abs(me.x) - DECK_X, Math.abs(me.z) - DECK_Z)
+    // Keep contacts separated near the point. The objective stays in range
+    // on the spawn lanes while high flight reveals both shores.
+    const base = state.flight ? 198 : state.clash ? 85 : 42 + Math.min(38, Math.hypot(me.x, me.z) * .78)
+    const zone = state.relay ? relayAt(state.time).zone : null
+    const baseReach = zone
+      ? Math.min(345, Math.max(66, Math.hypot(me.x - zone.x, me.z - zone.z) + 23))
+      : Math.min(345, base + Math.max(0, me.y - 9) * 1.35 + edge * .92)
+    const zoomMult = Number.isFinite(opts?.mapZoom?.minimapMult)
+      ? opts.mapZoom.minimapMult
+      : (opts?.minimapWide ? MINIMAP_WIDE_MULT : 1.0)
+    const reach = Math.min(560, baseReach * zoomMult)
+    const scale = (r - 5) / reach
+    const now = Number.isFinite(opts?.now) ? opts.now : (state.time || 0)
+    const reduced = Boolean(opts?.reduced)
+
+    const canCache = typeof document !== 'undefined' && ctx?.canvas?.nodeType === 1 && typeof ctx.drawImage === 'function'
+    if (!canCache) {
+      drawMinimapCore(ctx, state, me, x, y, r, yaw, lang, stop, opts, map, limits, scale, zoomMult, now, reduced)
+      return
+    }
+    const m = ctx.getTransform?.()
+    const dpr = m ? Math.max(1, Math.min(3, Math.round(Math.hypot(m.a, m.b) * 100) / 100)) : 1
+    const padR = Math.ceil(r + 14)
+    const pxSide = Math.ceil(padR * 2 * dpr)
+    const dmgLen = state.damageChunks?.length || 0
+    const cacheKey = `${pxSide}:${lang}:${zoomMult.toFixed(2)}:${Boolean(stop)}`
+    const stale = !miniCacheCanvas || miniCacheKey !== cacheKey || dmgLen !== miniCacheDmgLen || Math.abs(now - miniCacheAt) >= 0.048
+    if (stale) {
+      if (!miniCacheCanvas) {
+        miniCacheCanvas = document.createElement('canvas')
+        miniCacheCtx = miniCacheCanvas.getContext('2d')
+      }
+      if (miniCacheCanvas.width !== pxSide || miniCacheCanvas.height !== pxSide) {
+        miniCacheCanvas.width = pxSide
+        miniCacheCanvas.height = pxSide
+      }
+      if (miniCacheCtx) {
+        miniCacheCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        miniCacheCtx.clearRect(0, 0, padR * 2, padR * 2)
+        drawMinimapCore(miniCacheCtx, state, me, padR, padR, r, yaw, lang, stop, opts, map, limits, scale, zoomMult, now, reduced)
+        miniCacheKey = cacheKey
+        miniCacheDmgLen = dmgLen
+        miniCacheAt = now
+      } else {
+        drawMinimapCore(ctx, state, me, x, y, r, yaw, lang, stop, opts, map, limits, scale, zoomMult, now, reduced)
+        return
+      }
+    }
+    ctx.drawImage(miniCacheCanvas, x - padR, y - padR, padR * 2, padR * 2)
   }
 
   function drawFullMap(ctx, state, me, width, height, mapZoom, lang = 'en', opts = null) {
@@ -1207,6 +1249,12 @@ export function radar() {
   function dispose() {
     if (map) map.width = map.height = 0
     map = null
+    if (miniCacheCanvas) miniCacheCanvas.width = miniCacheCanvas.height = 0
+    miniCacheCanvas = null
+    miniCacheCtx = null
+    miniCacheAt = -Infinity
+    miniCacheKey = ''
+    miniCacheDmgLen = -1
   }
 
   return {

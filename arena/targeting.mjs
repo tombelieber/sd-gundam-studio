@@ -45,13 +45,15 @@ function line(ctx, color, width = 1.5) {
 }
 
 const TARGET_FONT_CACHE = new Map()
+const DEFAULT_TAG_FONT = '700 12px system-ui, sans-serif'
+TARGET_FONT_CACHE.set(12, DEFAULT_TAG_FONT)
 function text(ctx, str, x, y, size, color, width = 130) {
   let f = TARGET_FONT_CACHE.get(size)
   if (!f) {
     f = `700 ${size}px system-ui, sans-serif`
     TARGET_FONT_CACHE.set(size, f)
   }
-  ctx.font = f
+  if (ctx.font !== f) ctx.font = f
   ctx.fillStyle = ink
   ctx.fillText(str, x + 1, y + 1, width)
   ctx.fillStyle = color
@@ -65,14 +67,19 @@ function ring(ctx, x, y, radius, color, width) {
 }
 
 // Project once per anchor. Keep behind-camera bearings for navigation only.
-function project(p, camera, w, h) {
+function projectInto(out, p, camera, w, h) {
   const v = world.set(p.x, p.y, p.z).applyMatrix4(camera.matrixWorldInverse)
   const depth = -v.z
   const f = h * camera.projectionMatrix.elements[5] / 2
   const k = f / Math.max(camera.near, Math.abs(depth))
   const x = w / 2 + k * v.x, y = h / 2 - k * v.y
-  const inside = depth > camera.near && depth < camera.far && x >= 0 && x < w && y >= 0 && y < h
-  return { x, y, k, depth, inside }
+  out.x = x; out.y = y; out.k = k; out.depth = depth
+  out.inside = depth > camera.near && depth < camera.far && x >= 0 && x < w && y >= 0 && y < h
+  return out
+}
+
+function project(p, camera, w, h) {
+  return projectInto({ x: 0, y: 0, k: 1, depth: 0, inside: false }, p, camera, w, h)
 }
 
 function reticle(ctx, locked, inRange, feedback, me, t, simTime, reduced) {
@@ -422,11 +429,14 @@ function drawKillerMarker(ctx, camera, w, h, scale, loss, me, t, reduced, code) 
 }
 
 export function targeting() {
-  const pings = new Map(), strikes = feedback()
+  const pings = new Map(), losCache = new Map(), strikes = feedback()
+  const rawPool = [], raw = [], pins = []
+  const muzzleScratch = { x: 0, y: 0, z: 0 }
   let lockId = -1, acquisition = 0
 
   function clear() {
     pings.clear()
+    losCache.clear()
     strikes.reset()
     acquisition = 0
     lockId = -1
@@ -475,6 +485,7 @@ export function targeting() {
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
+    if (ctx.font !== DEFAULT_TAG_FONT) ctx.font = DEFAULT_TAG_FONT
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.globalAlpha = 1
@@ -493,8 +504,9 @@ export function targeting() {
     peripheral(ctx, strikes.incoming, camera, w, h, t, reduced)
     const ultCharging = Boolean(me.ultWindup > 0 || (t - strikes.ultChargeAt >= 0 && t - strikes.ultChargeAt < 0.45))
     const meFwdX = Math.sin(me.yaw || 0), meFwdZ = -Math.cos(me.yaw || 0)
-    const raw = []
-    const muzzle = center(me)
+    raw.length = 0
+    muzzleScratch.x = me.x; muzzleScratch.y = me.y + 1.6; muzzleScratch.z = me.z
+    const muzzle = muzzleScratch
     const maxTagRange = scoped ? SNIPER_SCOPED_RANGE : 120
     for (const p of state.players) {
       if (!p || p.vacant || p.distant || p.id === me.id || p.hp <= 0) continue
@@ -503,9 +515,15 @@ export function targeting() {
       if (distance > maxTagRange) continue
       // Stealth corner/mountain snipers stay concealed beyond 42u until they fire.
       if (enemy && isStealthSniping(p, state.time) && distance > SNIPER_STEALTH_TAG_RANGE) continue
-      const middle = center(p)
-      const spot = project(middle, camera, w, h)
-      if (!spot.inside) continue
+      const rIdx = raw.length
+      let slot = rawPool[rIdx]
+      if (!slot) {
+        slot = { p: null, distance: 0, enemy: false, spot: { x: 0, y: 0, k: 1, depth: 0, inside: false }, middle: { x: 0, y: 0, z: 0 }, locked: false, ultLock: false }
+        rawPool[rIdx] = slot
+      }
+      slot.middle.x = p.x; slot.middle.y = p.y + 1.6; slot.middle.z = p.z
+      projectInto(slot.spot, slot.middle, camera, w, h)
+      if (!slot.spot.inside) continue
       const locked = enemy && p.id === me.target && !p.invuln
       let ultLock = false
       if (ultCharging && enemy && !p.invuln && distance <= 90) {
@@ -514,16 +532,51 @@ export function targeting() {
         // 68° forward cone => half-angle 34° => cos(34°) ≈ 0.829
         if ((dx * meFwdX + dz * meFwdZ) / hd >= 0.829) ultLock = true
       }
-      raw.push({ p, distance, enemy, spot, middle, locked, ultLock })
+      slot.p = p; slot.distance = distance; slot.enemy = enemy; slot.locked = locked; slot.ultLock = ultLock
+      raw.push(slot)
     }
     const priority = p => Math.hypot(p.spot.x - cx, p.spot.y - cy) + p.distance
     raw.sort((a, b) => b.locked - a.locked || b.enemy - a.enemy || priority(a) - priority(b))
-    const pins = []
-    const checkCap = Math.min(raw.length, 24)
-    for (let i = 0; i < checkCap && pins.length < 14; i++) {
+    pins.length = 0
+    const massivePvp = raw.length > 20
+    const crowdedPvp = raw.length > 12
+    const checkCap = Math.min(raw.length, massivePvp ? 10 : (crowdedPvp ? 16 : 24))
+    const pinCap = massivePvp ? 6 : (crowdedPvp ? 10 : 14)
+    const camPos = camera.position
+    const dmgChunks = state.damageChunks
+    const dmgLen = Array.isArray(dmgChunks) ? dmgChunks.length : 0
+    const dmgTailHp = dmgLen > 0 ? (dmgChunks[dmgLen - 1]?.hp ?? -1) : 0
+    for (let i = 0; i < checkCap && pins.length < pinCap; i++) {
       const item = raw[i]
-      if (blocked(camera.position, item.middle, 0, state.damageChunks, state.airspace) ||
-        blocked(muzzle, item.middle, 0, state.damageChunks, state.airspace)) continue
+      const pid = item.p.id
+      const losSlack = i < 4 ? 0.35 : 1.8
+      let losEntry = losCache.get(pid)
+      let isOccluded
+      if (
+        !item.locked &&
+        losEntry &&
+        losEntry.dmgLen === dmgLen &&
+        losEntry.dmgTailHp === dmgTailHp &&
+        losEntry.airspace === state.airspace &&
+        Math.abs(losEntry.cx - camPos.x) + Math.abs(losEntry.cy - camPos.y) + Math.abs(losEntry.cz - camPos.z) <= losSlack &&
+        Math.abs(losEntry.mx - muzzle.x) + Math.abs(losEntry.my - muzzle.y) + Math.abs(losEntry.mz - muzzle.z) <= losSlack &&
+        Math.abs(losEntry.tx - item.middle.x) + Math.abs(losEntry.ty - item.middle.y) + Math.abs(losEntry.tz - item.middle.z) <= losSlack
+      ) {
+        isOccluded = losEntry.blocked
+      } else {
+        isOccluded = blocked(camPos, item.middle, 0, dmgChunks, state.airspace) ||
+          blocked(muzzle, item.middle, 0, dmgChunks, state.airspace)
+        if (!losEntry) {
+          losEntry = { cx: 0, cy: 0, cz: 0, mx: 0, my: 0, mz: 0, tx: 0, ty: 0, tz: 0, dmgLen: 0, dmgTailHp: 0, airspace: null, blocked: false }
+          losCache.set(pid, losEntry)
+        }
+        losEntry.cx = camPos.x; losEntry.cy = camPos.y; losEntry.cz = camPos.z
+        losEntry.mx = muzzle.x; losEntry.my = muzzle.y; losEntry.mz = muzzle.z
+        losEntry.tx = item.middle.x; losEntry.ty = item.middle.y; losEntry.tz = item.middle.z
+        losEntry.dmgLen = dmgLen; losEntry.dmgTailHp = dmgTailHp; losEntry.airspace = state.airspace
+        losEntry.blocked = isOccluded
+      }
+      if (isOccluded) continue
       pins.push(item)
     }
     const locked = pins[0]?.locked

@@ -199,6 +199,7 @@ function distantProxies(scene,asset){
   }
   const mesh=new T.InstancedMesh(geo,mat,PROXY_CAP)
   mesh.name='Distant pilots'
+  mesh.userData.noReflection=true
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(PROXY_CAP*3),3).setUsage(T.DynamicDrawUsage)
   mesh.count=0
@@ -241,11 +242,11 @@ function distantProxies(scene,asset){
 
 function pilot(asset,enemy,coarseMobile=false){
   const rig=suit(asset,enemy,{coarseMobile})
-  const {root,mesh,mat}=rig
+  const {root,mesh}=rig
   let gestures=sortiePose(rig,asset)
   const motion=locomotion(rig,asset)
   const motionOpts={hero:false,reduced:false}
-  let lastYaw=0,initialized=false,walk=0,air=0,tilt=0,run=0,spin=0,strafe=0,poseParity=0,pendingPoseDt=0
+  let lastYaw=0,initialized=false,walk=0,air=0,tilt=0,run=0,spin=0,strafe=0,poseParity=0,pendingPoseDt=0,framesSincePose=0
   const base=mesh.position.y
   function displayPose(p,state,dt,t,menu,sway){
     root.position.set(p.x,p.y,p.z)
@@ -271,17 +272,22 @@ function pilot(asset,enemy,coarseMobile=false){
       root.rotateX(.019*Math.sin(t*1.48))
     }
   }
-  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false,fov=BASE_OPTIC_FOV,minLod=0){
-    if(!p.hp){root.visible=false;initialized=false;poseParity=0;pendingPoseDt=0;return}
+  function step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hidden,coarseMobile=false,fov=BASE_OPTIC_FOV,minLod=0,skipPose=false,allowShadow=true,seatEvents=null){
+    if(!p.hp){root.visible=false;initialized=false;poseParity=0;pendingPoseDt=0;framesSincePose=0;return}
+    const mat=rig.mat
     let hadEvent=false
-    for(const e of events){
-      if(e&&(e.id===p.id||e.target===p.id))hadEvent=true
-      gestures.event(e,p,state.players,reduced)
+    const evList=seatEvents!==undefined&&seatEvents!==null?seatEvents:events
+    for(let ei=0;ei<evList.length;ei++){
+      const e=evList[ei]
+      if(e&&(seatEvents!==null||(e.id===p.id||e.target===p.id))){
+        hadEvent=true
+        gestures.event(e,p,state.players,reduced)
+      }
     }
     // Keep the view pilot's sockets alive behind the first-person camera.
     root.visible=visible
     mesh.visible=!hidden
-    if(!visible){gestures.tick(p,dt);initialized=false;poseParity=0;pendingPoseDt=0;return}
+    if(!visible){gestures.tick(p,dt);initialized=false;poseParity=0;pendingPoseDt=0;framesSincePose=0;return}
     const sway=Math.sin(t*2.1+p.id)
     const moving=motion&&!menu
     const wasInitialized=initialized
@@ -300,17 +306,33 @@ function pilot(asset,enemy,coarseMobile=false){
     mesh.userData.isHero=hero
     const index=Math.max(minLod,selectSuitLod({menu,hero,quality,distance,fov,coarseMobile}))
     mesh.geometry=asset.lod[index]
-    mesh.castShadow=quality===2?index<=2&&distance<48:(coarseMobile?(hero&&menu):(index<=1&&distance<38))
-    if(coarseMobile&&!hero&&!menu&&moving&&wasInitialized&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
-      poseParity++
-      const skip=distance>38?((poseParity+p.id)%3!==0):(((poseParity+p.id)&1)===1)
-      if(skip){
+    const castRigShadow=allowShadow&&(quality===2?(hero||(index<=2&&distance<26)):(coarseMobile?(hero&&menu):(hero||(index<=1&&distance<22))))
+    mesh.castShadow=castRigShadow
+    root.userData.noReflection=!hero&&!menu&&(distance>38||p.y>16||(root.parent?.userData?.crowdPilots??0)>18)
+    if(castRigShadow){mesh.layers.enable(1);root.layers.enable(1)}
+    else{mesh.layers.disable(1);root.layers.disable(1)}
+    if(!hero&&!menu&&moving&&wasInitialized){
+      if(skipPose){
+        framesSincePose++
         pendingPoseDt+=dt
-        root.position.set(p.x,p.y,p.z)
         gestures.tick(p,dt)
+        rig.translateOnly(p.x,p.y,p.z)
         return
       }
+      if(coarseMobile&&distance>MOBILE_RIVAL_MID_DIST&&!hadEvent){
+        poseParity++
+        const skip=distance>38?((poseParity+p.id)%3!==0):(((poseParity+p.id)&1)===1)
+        if(skip){
+          framesSincePose++
+          pendingPoseDt+=dt
+          gestures.tick(p,dt)
+          rig.translateOnly(p.x,p.y,p.z)
+          return
+        }
+      }
     }
+    framesSincePose=0
+    rig.unfreezePose()
     const poseDt=dt+pendingPoseDt
     pendingPoseDt=0
     const {hit,pulse,glow}=moving
@@ -326,14 +348,22 @@ function pilot(asset,enemy,coarseMobile=false){
     root.updateMatrixWorld(true)
   }
   function reset(){
+    rig.unfreezePose()
     motion?.reset()
     root.visible=initialized=false
-    lastYaw=walk=air=tilt=run=spin=strafe=poseParity=pendingPoseDt=0
+    lastYaw=walk=air=tilt=run=spin=strafe=poseParity=pendingPoseDt=framesSincePose=0
     gestures=sortiePose(rig,asset)
     mesh.userData.cue=null
     mesh.userData.gear=null
   }
-  return {...rig,step,reset,asset,enemy,seat:-1}
+  return {
+    ...rig,step,reset,asset,seat:-1,
+    get poseFrozen(){return rig.poseFrozen},
+    get framesSincePose(){return framesSincePose},
+    get wasInitialized(){return initialized},
+    get mat(){return rig.mat},
+    get enemy(){return rig.enemy},
+  }
 }
 
 export function formation(scene,assets,options=null){
@@ -348,6 +378,18 @@ export function formation(scene,assets,options=null){
   const candidates=[]
   const candidatePool=[]
   const chosen=new Set()
+  const posePick=[]
+  const posePickPool=[]
+  const poseAllowed=new Set()
+  const pushPosePick=(id,score)=>{
+    const idx=posePick.length
+    let slot=posePickPool[idx]
+    if(!slot){slot={id:0,score:0};posePickPool[idx]=slot}
+    slot.id=id;slot.score=score
+    posePick.push(slot)
+  }
+  const EMPTY_EVENTS=[]
+  const seatEventBuckets=Array.from({length:128},()=>[])
   const pushCandidate=(p,distance,hero,visible,rank)=>{
     const idx=candidates.length
     let slot=candidatePool[idx]
@@ -381,7 +423,13 @@ export function formation(scene,assets,options=null){
 
   function acquireRig(seat,asset,enemy,budget){
     const cur=bySeat.get(seat)
-    if(cur&&cur.asset===asset&&cur.enemy===enemy)return cur
+    if(cur&&cur.asset===asset){
+      if(cur.enemy===enemy)return cur
+      if(cur!==pool[0]){
+        cur.setEnemy(enemy)
+        return cur
+      }
+    }
     if(cur)releaseRig(cur)
     let free=null
     for(let i=0;i<pool.length;i++){
@@ -395,14 +443,29 @@ export function formation(scene,assets,options=null){
       pool.push(free)
     }
     if(!free){
-      // Reuse any idle slot with matching or recreated variant.
+      // First re-skin any idle rig of the same mobile suit in O(1) without
+      // disposing skeletons or shield meshes (searching from the back so
+      // pool[0]'s hero coatLights material stays untouched whenever possible).
+      for(let i=pool.length-1;i>=0;i--){
+        const r=pool[i]
+        if(r.seat===-1&&r.asset===asset){
+          r.setEnemy(enemy)
+          free=r
+          break
+        }
+      }
+    }
+    if(!free){
+      // Fallback only when switching to a different mobile suit asset at full budget.
       let idleIdx=-1
-      for(let i=0;i<pool.length;i++){
+      for(let i=pool.length-1;i>=0;i--){
         if(pool[i].seat===-1){idleIdx=i;break}
       }
       if(idleIdx>=0){
+        const protectCoat=idleIdx===0&&scene.userData?.armamentLights
         pool[idleIdx].dispose()
         free=pilot(asset,enemy,coarseMobile)
+        if(protectCoat&&!enemy)coatLights(free.mat,scene.userData.armamentLights)
         scene.add(free.root)
         pool[idleIdx]=free
       }
@@ -422,6 +485,18 @@ export function formation(scene,assets,options=null){
     const fov=Number.isFinite(camera?.fov)&&camera.fov>0?camera.fov:BASE_OPTIC_FOV
     const fovScale=opticDistanceScale(fov)
     const scopedOptic=!menu&&fov<=SCOPED_OPTIC_FOV_MAX
+    let useSeatBuckets=false
+    if(events.length>8){
+      useSeatBuckets=true
+      for(let ei=0;ei<events.length;ei++){
+        const e=events[ei]
+        if(!e)continue
+        const a=e.id,b=e.target
+        if(a>=0&&a<128)seatEventBuckets[a].push(e)
+        if(b>=0&&b<128&&b!==a)seatEventBuckets[b].push(e)
+      }
+    }
+    const eventsForSeat=id=>!useSeatBuckets?null:(id>=0&&id<128?seatEventBuckets[id]:EMPTY_EVENTS)
     candidates.length=0
     const slab=players.length>=SIMD_LOD_THRESHOLD?ensureSphereSlab(players.length):null
     if(slab){
@@ -457,7 +532,7 @@ export function formation(scene,assets,options=null){
           const visible=menu||hero||outLod[s]!==LOD_CULLED
           if(!visible&&!hero){
             const existing=bySeat.get(i)
-            if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov)
+            if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov,0,false,true,eventsForSeat(p.id))
             continue
           }
           const locked=p.id===me.target
@@ -490,7 +565,7 @@ export function formation(scene,assets,options=null){
         const visible=menu||hero||view.intersectsSphere(ball)
         if(!visible&&!hero){
           const existing=bySeat.get(i)
-          if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov)
+          if(existing)existing.step(p,state,events,dt,t,distance,quality,false,menu,weather,reduced,false,false,coarseMobile,fov,0,false,true,eventsForSeat(p.id))
           continue
         }
         const locked=p.id===me.target
@@ -508,17 +583,44 @@ export function formation(scene,assets,options=null){
         pushCandidate(p,distance,hero,visible,rank)
       }
     }
-    if(candidates.length>budget||(coarseMobile&&candidates.length>2)){
+    if(candidates.length>4||(coarseMobile&&candidates.length>2)){
       candidates.sort((a,b)=>a.rank-b.rank)
     }
     chosen.clear()
-    const fullCount=Math.min(candidates.length,budget)
+    const highHz=dt>0&&dt<0.012
+    const massiveCrowd=!coarseMobile&&!menu&&candidates.length>16
+    const activeBudget=(massiveCrowd&&highHz)?Math.min(budget,12):budget
+    const fullCount=Math.min(candidates.length,activeBudget)
     for(let i=0;i<fullCount;i++)chosen.add(candidates[i].p.id)
     for(const [seat,m] of bySeat){
       if(!chosen.has(seat))releaseRig(m)
     }
     const mobileHighLodCap=scopedOptic?2:MOBILE_HIGH_LOD_RIVAL_CAP
     let mobileHighLodUsed=0
+    let desktopLod1Used=0,desktopLod2Used=0,rigShadowsUsed=0
+    if(scene?.userData)scene.userData.crowdPilots=menu?0:candidates.length
+    const shadowBusy=Boolean(scene.userData?.shadowBusyFrame||scene.userData?.mirrorBusyFrame||scene.userData?.pacerBusyFrame)
+    const crowded=!menu&&(highHz?fullCount>2:fullCount>10)
+    const maxRivalPoses=coarseMobile?6:(highHz?(shadowBusy?0:2):6)
+    poseAllowed.clear()
+    if(crowded){
+      posePick.length=0
+      for(let i=0;i<fullCount;i++){
+        const {p,hero,visible}=candidates[i]
+        if(hero||!visible)continue
+        if(p.id===me.target)continue
+        const cur=bySeat.get(p.id)
+        const minInterval=highHz?(i<10?1:3):(i<10?0:2)
+        if(!cur||!cur.wasInitialized||cur.framesSincePose>=minInterval){
+          pushPosePick(p.id,(cur?.wasInitialized?cur.framesSincePose:1000)-i*0.02)
+        }
+      }
+      if(posePick.length>maxRivalPoses){
+        posePick.sort((a,b)=>b.score-a.score)
+        posePick.length=maxRivalPoses
+      }
+      for(let k=0;k<posePick.length;k++)poseAllowed.add(posePick[k].id)
+    }
     for(let i=0;i<candidates.length;i++){
       const {p,distance,hero,visible}=candidates[i]
       const enemy=p.team!==me.team
@@ -539,8 +641,22 @@ export function formation(scene,assets,options=null){
           if(mobileHighLodUsed<mobileHighLodCap)mobileHighLodUsed++
           else minLod=2
         }
+      }else if(massiveCrowd&&!hero){
+        if(desktopLod1Used<3)desktopLod1Used++
+        else if(desktopLod2Used<4){minLod=2;desktopLod2Used++}
+        else minLod=3
       }
-      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov,minLod)
+      const allowShadow=hero||rigShadowsUsed<(massiveCrowd?3:5)
+      const lockedSkip=Boolean(massiveCrowd&&highHz&&shadowBusy&&p.id===me.target&&m.wasInitialized&&m.framesSincePose<1)
+      const skipPose=lockedSkip||Boolean(crowded&&!hero&&p.id!==me.target&&visible&&m.wasInitialized&&!poseAllowed.has(p.id))
+      m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov,minLod,skipPose,allowShadow,eventsForSeat(p.id))
+      if(massiveCrowd&&!hero&&p.id!==me.target&&!p.guard&&i>=6&&distance>28&&m.shields?.length){
+        for(let si=0;si<m.shields.length;si++)m.shields[si].visible=false
+      }
+      if(!hero&&m.mesh.castShadow)rigShadowsUsed++
+    }
+    if(useSeatBuckets){
+      for(let si=0;si<128;si++)if(seatEventBuckets[si].length)seatEventBuckets[si].length=0
     }
     proxies.end()
   }
@@ -571,21 +687,33 @@ export function formation(scene,assets,options=null){
     return pool[0]
   }
   let flightRigsPrewarmed=false
-  function prewarmFlightRigs(targetAllyCount=10){
+  function prewarmFlightRigs(targetAllyCount=10,targetEnemyCount=0){
     if(flightRigsPrewarmed||coarseMobile||!assets?.[0])return []
     flightRigsPrewarmed=true
-    let curAlly=0
+    const maxBudget=RIG_BUDGET[2]??24
+    let curAlly=0,curEnemy=0
     for(let i=0;i<pool.length;i++){
-      if(pool[i].asset===assets[0]&&pool[i].enemy===false)curAlly++
+      if(pool[i].asset===assets[0]){
+        if(pool[i].enemy===false)curAlly++
+        else curEnemy++
+      }
     }
     const created=[]
-    while(curAlly<targetAllyCount&&pool.length<(RIG_BUDGET[2]??24)){
+    while(curAlly<targetAllyCount&&pool.length<maxBudget){
       const m=pilot(assets[0],false,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)
       created.push(m.root)
       curAlly++
+    }
+    while(curEnemy<targetEnemyCount&&pool.length<maxBudget){
+      const m=pilot(assets[0],true,coarseMobile)
+      m.root.visible=false
+      scene.add(m.root)
+      pool.push(m)
+      created.push(m.root)
+      curEnemy++
     }
     return created
   }

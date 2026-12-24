@@ -1127,6 +1127,13 @@ export function miniRosterMaxRows(availableH, compact = false) {
 
 // Persistent 2026 iOS Liquid Glass "mini-tab" room roster below the radar.
 // Shows each pilot's country flag to the LEFT of their name and color-coded live ping on the right.
+let rosterCacheCanvas = null
+let rosterCacheCtx = null
+let rosterCacheAt = -Infinity
+let rosterCacheKey = ''
+let rosterCacheCardW = 0
+let rosterCacheCardH = 0
+
 export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opts, zh = false, touch = false, pulse = 0, scale = 1) {
   const s = touch ? 1 : (Number.isFinite(scale) && scale > 0 ? scale : 1)
   const compact = touch || viewW < 900
@@ -1137,6 +1144,18 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
   if (ultraNarrow && rowBudget > 2) rowBudget = 2
   if (rowBudget < 0) return null
 
+  const canCache = typeof document !== 'undefined' && g?.canvas?.nodeType === 1 && typeof g.drawImage === 'function' && !(pulse > 0)
+  const activeCount = state?.activeCount ?? state?.players?.length ?? 0
+  const nowT = Number.isFinite(state?.time) ? state.time : 0
+  const m = canCache ? g.getTransform?.() : null
+  const dpr = m ? Math.max(1, Math.min(3, Math.round(Math.hypot(m.a, m.b) * 100) / 100)) : 1
+  const cacheKey = `${cardW}:${availableH | 0}:${rowBudget}:${zh}:${touch}:${s.toFixed(2)}:${dpr}:${activeCount}:${me?.id ?? -1}:${me?.hp > 0 ? 1 : 0}`
+  if (canCache && rosterCacheCanvas && rosterCacheKey === cacheKey && Math.abs(nowT - rosterCacheAt) < 0.11) {
+    if (rosterCacheCardH <= 0) return null
+    g.drawImage(rosterCacheCanvas, rightX - rosterCacheCardW * s - 2 * s, topY - 2 * s, (rosterCacheCardW + 4) * s, (rosterCacheCardH + 4) * s)
+    return {left: rightX - rosterCacheCardW * s, top: topY, right: rightX, bottom: topY + rosterCacheCardH * s}
+  }
+
   const data = buildMiniRoster(state, me, {
     online: !!opts?.online,
     maxRows: rowBudget,
@@ -1144,7 +1163,15 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     touch,
     room: opts?.room || null
   })
-  if (!data) return null
+  if (!data) {
+    if (canCache) {
+      rosterCacheKey = cacheKey
+      rosterCacheAt = nowT
+      rosterCacheCardW = cardW
+      rosterCacheCardH = 0
+    }
+    return null
+  }
 
   const rowH = compact ? 18 : 20
   const headerH = 24
@@ -1154,44 +1181,74 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     showFooter = false
     cardH = headerH + 6 + data.rows.length * rowH
   }
-  if (cardH > availableH) return null
+  if (cardH > availableH) {
+    if (canCache) {
+      rosterCacheKey = cacheKey
+      rosterCacheAt = nowT
+      rosterCacheCardW = cardW
+      rosterCacheCardH = 0
+    }
+    return null
+  }
+
+  let target = g
+  if (canCache) {
+    if (!rosterCacheCanvas) {
+      rosterCacheCanvas = document.createElement('canvas')
+      rosterCacheCtx = rosterCacheCanvas.getContext('2d')
+    }
+    const cw = Math.ceil((cardW + 4) * s * dpr)
+    const ch = Math.ceil((cardH + 4) * s * dpr)
+    if (rosterCacheCtx) {
+      if (rosterCacheCanvas.width !== cw || rosterCacheCanvas.height !== ch) {
+        rosterCacheCanvas.width = cw
+        rosterCacheCanvas.height = ch
+      }
+      rosterCacheCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      rosterCacheCtx.clearRect(0, 0, (cardW + 4) * s, (cardH + 4) * s)
+      rosterCacheCtx.textBaseline = 'middle'
+      target = rosterCacheCtx
+    }
+  }
+  const useCachedCanvas = target !== g
 
   const x0 = -cardW
   const rim = pulse > 0
     ? `rgba(110,242,255,${(0.22 + 0.45 * pulse).toFixed(2)})`
     : 'rgba(255,255,255,0.18)'
 
-  if (g.save) g.save()
-  g.translate?.(rightX, topY)
-  if (s !== 1) g.scale?.(s, s)
-  glass(g, x0, 0, cardW, cardH, rowBudget === 0 ? 12 : 13, null, rim, true)
+  if (target.save) target.save()
+  if (useCachedCanvas) target.translate?.((cardW + 2) * s, 2 * s)
+  else target.translate?.(rightX, topY)
+  if (s !== 1) target.scale?.(s, s)
+  glass(target, x0, 0, cardW, cardH, rowBudget === 0 ? 12 : 13, null, rim, true)
 
   // Glowing live status beacon
   const beaconColor = data.pvp ? '#ffb156' : data.total > 1 ? '#6df5c8' : blue
-  if (g.arc && g.beginPath && g.fill) {
-    g.beginPath()
-    g.arc(x0 + 11, 12.5, 5, 0, Math.PI * 2)
-    g.fillStyle = data.pvp ? 'rgba(255,177,86,0.24)' : data.total > 1 ? 'rgba(109,245,200,0.24)' : 'rgba(93,232,255,0.24)'
-    g.fill()
-    g.beginPath()
-    g.arc(x0 + 11, 12.5, 2.6, 0, Math.PI * 2)
-    g.fillStyle = beaconColor
-    g.fill()
+  if (target.arc && target.beginPath && target.fill) {
+    target.beginPath()
+    target.arc(x0 + 11, 12.5, 5, 0, Math.PI * 2)
+    target.fillStyle = data.pvp ? 'rgba(255,177,86,0.24)' : data.total > 1 ? 'rgba(109,245,200,0.24)' : 'rgba(93,232,255,0.24)'
+    target.fill()
+    target.beginPath()
+    target.arc(x0 + 11, 12.5, 2.6, 0, Math.PI * 2)
+    target.fillStyle = beaconColor
+    target.fill()
   }
 
-  type(g, data.header, x0 + 20, 12.5, compact ? 11 : 11.5, white, 'left', cardW - (touch ? 56 : 58))
+  type(target, data.header, x0 + 20, 12.5, compact ? 11 : 11.5, white, 'left', cardW - (touch ? 56 : 58))
 
   if (!touch) {
-    glass(g, -33, 4.5, 26, 15, 4.5, 'rgba(255,255,255,0.11)', 'rgba(255,255,255,0.20)', false)
-    type(g, 'TAB', -20, 12.5, 9.5, blue, 'center', 22)
+    glass(target, -33, 4.5, 26, 15, 4.5, 'rgba(255,255,255,0.11)', 'rgba(255,255,255,0.20)', false)
+    type(target, 'TAB', -20, 12.5, 9.5, blue, 'center', 22)
   } else if (!ultraNarrow && Number.isFinite(state?.rtt) && state.rtt > 0) {
-    type(g, Math.round(state.rtt) + 'ms', -8, 12.5, 10, state.rtt < 60 ? emerald : 'rgba(218,238,250,0.75)', 'right', 34)
+    type(target, Math.round(state.rtt) + 'ms', -8, 12.5, 10, state.rtt < 60 ? emerald : 'rgba(218,238,250,0.75)', 'right', 34)
   }
 
   if (rowBudget > 0 && data.rows.length > 0) {
-    if (g.fillRect) {
-      g.fillStyle = 'rgba(255,255,255,0.09)'
-      g.fillRect(x0 + 8, headerH - 0.5, cardW - 16, 1)
+    if (target.fillRect) {
+      target.fillStyle = 'rgba(255,255,255,0.09)'
+      target.fillRect(x0 + 8, headerH - 0.5, cardW - 16, 1)
     }
     const tagColors = {
       self: blue,
@@ -1207,16 +1264,16 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
       const ry = headerH + 3 + i * rowH
       const midY = ry + rowH / 2 + 0.5
       if (row.isMe) {
-        traceRoundRect(g, x0 + 4, ry + 1, cardW - 8, rowH - 2, 6)
-        g.fillStyle = 'rgba(93,232,255,0.14)'
-        g.fill()
-        traceRoundRect(g, x0 + 5.5, ry + 4, 2, rowH - 8, 1)
-        g.fillStyle = blue
-        g.fill()
+        traceRoundRect(target, x0 + 4, ry + 1, cardW - 8, rowH - 2, 6)
+        target.fillStyle = 'rgba(93,232,255,0.14)'
+        target.fill()
+        traceRoundRect(target, x0 + 5.5, ry + 4, 2, rowH - 8, 1)
+        target.fillStyle = blue
+        target.fill()
       }
 
       const showDot = !(ultraNarrow && row.flag)
-      if (showDot && g.arc && g.beginPath && g.fill) {
+      if (showDot && target.arc && target.beginPath && target.fill) {
         const dotColor = row.teamTone === 'rival'
           ? red
           : row.role === 2
@@ -1226,17 +1283,17 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
               : row.teamTone === 'pvp' && !row.isMe
                 ? '#ffb156'
                 : blue
-        g.beginPath()
-        g.arc(x0 + (compact ? 9.5 : 11), ry + rowH / 2, 2.2, 0, Math.PI * 2)
-        g.fillStyle = dotColor
-        g.fill()
+        target.beginPath()
+        target.arc(x0 + (compact ? 9.5 : 11), ry + rowH / 2, 2.2, 0, Math.PI * 2)
+        target.fillStyle = dotColor
+        target.fill()
       }
 
       // Country/region flag directly to the LEFT of the pilot's name
       let nameX = x0 + (compact ? 16 : 18)
       if (row.flag) {
         const flagX = ultraNarrow ? x0 + 7 : compact ? x0 + 15 : x0 + 17
-        drawEmoji(g, row.flag, flagX, midY, compact ? 10.5 : 11.5, 'left')
+        drawEmoji(target, row.flag, flagX, midY, compact ? 10.5 : 11.5, 'left')
         nameX = flagX + (ultraNarrow ? 15 : 17)
       }
 
@@ -1245,10 +1302,10 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
 
       if (!compact && hasPing) {
         // Desktop: compact tag + color-coded live ping on the right
-        type(g, row.pingText, rightEdge, midY, 10.5, pingColor(row.pingTone), 'right', 36)
-        type(g, row.tag, rightEdge - 39, midY, 10, tagColors[row.tagTone] || 'rgba(218,238,250,0.82)', 'right', 38)
+        type(target, row.pingText, rightEdge, midY, 10.5, pingColor(row.pingTone), 'right', 36)
+        type(target, row.tag, rightEdge - 39, midY, 10, tagColors[row.tagTone] || 'rgba(218,238,250,0.82)', 'right', 38)
         const nameMaxW = Math.max(36, rightEdge - 82 - nameX)
-        type(g, row.name, nameX, midY, 11.5, row.muted ? 'rgba(205,224,238,0.62)' : white, 'left', nameMaxW)
+        type(target, row.name, nameX, midY, 11.5, row.muted ? 'rgba(205,224,238,0.62)' : white, 'left', nameMaxW)
       } else {
         // Compact / mobile / no-ping fallback: show color-coded ping (or KO if dead, or tag if ping unknown)
         const showPingPrimary = hasPing && row.tagTone !== 'ko'
@@ -1257,15 +1314,15 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
           ? pingColor(row.pingTone)
           : (tagColors[row.tagTone] || 'rgba(218,238,250,0.82)')
         const rightMaxW = ultraNarrow ? 32 : 42
-        type(g, rightText, rightEdge, midY, compact ? 10 : 10.5, rightCol, 'right', rightMaxW)
+        type(target, rightText, rightEdge, midY, compact ? 10 : 10.5, rightCol, 'right', rightMaxW)
         const nameMaxW = Math.max(28, rightEdge - rightMaxW - 4 - nameX)
-        type(g, row.name, nameX, midY, compact ? 10.5 : 11.5, row.muted ? 'rgba(205,224,238,0.62)' : white, 'left', nameMaxW)
+        type(target, row.name, nameX, midY, compact ? 10.5 : 11.5, row.muted ? 'rgba(205,224,238,0.62)' : white, 'left', nameMaxW)
       }
     }
     if (showFooter) {
       const fy = headerH + 3 + data.rows.length * rowH + 9
       type(
-        g,
+        target,
         data.footer,
         x0 + 10,
         fy,
@@ -1276,6 +1333,13 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
       )
     }
   }
-  if (g.restore) g.restore()
+  if (target.restore) target.restore()
+  if (useCachedCanvas) {
+    rosterCacheKey = cacheKey
+    rosterCacheAt = nowT
+    rosterCacheCardW = cardW
+    rosterCacheCardH = cardH
+    g.drawImage(rosterCacheCanvas, rightX - cardW * s - 2 * s, topY - 2 * s, (cardW + 4) * s, (cardH + 4) * s)
+  }
   return {left: rightX - cardW * s, top: topY, right: rightX, bottom: topY + cardH * s}
 }

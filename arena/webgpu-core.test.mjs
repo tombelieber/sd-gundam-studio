@@ -1151,3 +1151,53 @@ test('ensureFastSchedulerYield installs frame-budgeted MessageChannel scheduler.
   await safariScope.scheduler.yield()
   assert.equal(timeoutYields, 1, 'accumulated >=4ms UI-thread work must yield to browser paint timer')
 })
+
+test('suit.setEnemy swaps cached faction materials in O(1) without dispose, and translateOnly freezes skeleton.update at 120Hz', () => {
+  setTslRuntime(REAL_RUNTIME)
+  try {
+    const base = makeMinimalSuitAsset()
+    const three = base.poses.rest.slice(0, 3)
+    const asset = {
+      ...base,
+      hasFinish: false,
+      links: [['root', -1], ['Set.R', 0], ['Set.L', 0]],
+      poses: { bind: three, rest: three, aim: three, fly: three },
+    }
+    const rig = suit(asset, false)
+    assert.equal(rig.enemy, false)
+    const allyMat = rig.mat
+
+    // Faction flip to enemy allocates once, then round-trips in O(1) with identical material identities
+    const enemyMat = rig.setEnemy(true)
+    assert.equal(rig.enemy, true)
+    assert.equal(rig.mesh.material, enemyMat)
+    assert.notEqual(enemyMat, allyMat)
+    assert.equal(rig.setEnemy(false), allyMat)
+    assert.equal(rig.mesh.material, allyMat)
+    assert.equal(rig.setEnemy(true), enemyMat)
+
+    // translateOnly updates root.matrixWorld & mesh.matrixWorld while freezing skeleton.update()
+    const prevBone0 = rig.mesh.skeleton.boneMatrices[12]
+    rig.bones[0].position.x = 99
+    rig.bones[0].updateMatrixWorld(true)
+    rig.translateOnly(14, 6, -22)
+    assert.equal(rig.poseFrozen, true)
+    assert.equal(rig.root.matrixWorld.elements[12], 14)
+    assert.equal(rig.root.matrixWorld.elements[13], 6)
+    assert.equal(rig.root.matrixWorld.elements[14], -22)
+    assert.equal(rig.mesh.matrixWorld.elements[12], 14)
+
+    rig.mesh.skeleton.update()
+    assert.equal(rig.mesh.skeleton.boneMatrices[12], prevBone0, 'poseFrozen must skip 160-bone skeleton.update() & writeBuffer')
+
+    rig.unfreezePose()
+    assert.equal(rig.poseFrozen, false)
+    rig.mesh.skeleton.update()
+    assert.notEqual(rig.mesh.skeleton.boneMatrices[12], prevBone0, 'unfreezePose restores skeleton.update() on 60Hz pose ticks')
+
+    rig.dispose()
+    asset.lod[0].dispose()
+  } finally {
+    clearTslRuntime()
+  }
+})

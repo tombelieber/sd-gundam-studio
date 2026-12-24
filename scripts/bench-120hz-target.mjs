@@ -20,6 +20,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import zlib from 'node:zlib'
 import {
   buildAuditRouteSgrep,
   extractTruthfulFrameMetrics,
@@ -42,13 +43,33 @@ import {
 export const BENCH_120HZ_SPECS = Object.freeze({
   desktop1440p: ALL_PERF_SPECS.desktop1440p,
   laptopChromeRetina: ALL_PERF_SPECS.laptopChromeRetina,
+  laptopMac2xAudit: Object.freeze({
+    key: 'laptopMac2xAudit',
+    specClass: 'laptop',
+    browserEngine: 'chromium',
+    expectedProfile: 'desktop-webgpu-main',
+    width: 1728,
+    height: 1028,
+    dpr: 2,
+    mobile: false,
+    hasTouch: false,
+    cpuRate: 1,
+    ua: '',
+  }),
   laptopSafariRetina: ALL_PERF_SPECS.laptopSafariRetina,
   mobileIosSafari: ALL_PERF_SPECS.mobileIosSafari,
   mobileIosChrome: ALL_PERF_SPECS.mobileIosChrome,
   mobileAndroidChrome: ALL_PERF_SPECS.mobileAndroidChrome,
 })
 
-export const DEFAULT_120HZ_SPEC_KEYS = Object.freeze(Object.keys(BENCH_120HZ_SPECS))
+export const DEFAULT_120HZ_SPEC_KEYS = Object.freeze([
+  'desktop1440p',
+  'laptopChromeRetina',
+  'laptopSafariRetina',
+  'mobileIosSafari',
+  'mobileIosChrome',
+  'mobileAndroidChrome',
+])
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -82,7 +103,7 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
   }
   const n = clean.length
   if (!n) {
-    return { n: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, le185Pct: 0, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
+    return { n: 0, le8334Count: 0, le8334Ratio: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, le185Pct: 0, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
   }
   const sorted = clean.slice().sort((a, b) => a - b)
   let le8334 = 0, le90 = 0, le120 = 0, le185 = 0, over12 = 0, over167 = 0, over33 = 0, over50 = 0
@@ -99,6 +120,8 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
   }
   return {
     n,
+    le8334Count: le8334,
+    le8334Ratio: le8334 / n,
     le8334Pct: +((le8334 / n) * 100).toFixed(2),
     le90Pct: +((le90 / n) * 100).toFixed(2),
     le120Pct: +((le120 / n) * 100).toFixed(2),
@@ -208,54 +231,128 @@ function summarizeCpuProfile(profile) {
   }
 }
 
-function summarizeTraceEvents(events, rendererPid) {
+export function summarizeTraceEvents(events, rendererPid = null) {
   if (!Array.isArray(events) || !events.length) return null
+  let startEv = null, endEv = null
   let gpuPid = 0, gpuTid = 0
   for (const ev of events) {
-    if (ev && ev.ph === 'M' && ev.name === 'thread_name' && ev.args?.name === 'CrGpuMain') {
-      gpuPid = ev.pid; gpuTid = ev.tid; break
+    if (!ev) continue
+    if (ev.name === 'audit-start') startEv = ev
+    else if (ev.name === 'audit-end') endEv = ev
+    else if (ev.ph === 'M' && ev.name === 'thread_name' && ev.args?.name === 'CrGpuMain') {
+      gpuPid = ev.pid; gpuTid = ev.tid
     }
   }
+  const targetPid = startEv?.pid || rendererPid || 0
+  const targetMainTid = startEv?.tid || 0
+  const t0 = Number.isFinite(startEv?.ts) ? startEv.ts : -Infinity
+  const t1 = Number.isFinite(endEv?.ts) ? endEv.ts : Infinity
+
   const presTs = []
-  const mainTasks = []
+  const beginTs = []
+  const runTaskRanges = []
+  const rafCallbacks = []
   const gpuTasks = []
   let gpuTotalMs = 0
   let droppedFrames = 0
+
   for (const ev of events) {
     if (!ev) continue
-    if (ev.name === 'AnimationFrame::Presentation' && (!rendererPid || ev.pid === rendererPid)) {
-      if (Number.isFinite(ev.ts)) presTs.push(ev.ts)
-    } else if (ev.name === 'PipelineReporter' && ev.args?.chrome_frame_reporter?.state === 'STATE_DROPPED') {
+    const ts = ev.ts
+    const inWin = !Number.isFinite(ts) || (ts >= t0 && ts <= t1)
+    if (ev.name === 'AnimationFrame::Presentation' && (!targetPid || ev.pid === targetPid) && inWin) {
+      if (Number.isFinite(ts)) presTs.push(ts)
+    } else if (ev.name === 'BeginFrame' && (!targetPid || ev.pid === targetPid) && inWin) {
+      if (Number.isFinite(ts)) beginTs.push(ts)
+    } else if (
+      (ev.name === 'RunTask' || ev.name === 'ThreadControllerImpl::RunTask') &&
+      ev.ph === 'X' &&
+      (!targetPid || ev.pid === targetPid) &&
+      (!targetMainTid || ev.tid === targetMainTid) &&
+      Number.isFinite(ts) &&
+      Number.isFinite(ev.dur)
+    ) {
+      const en = ts + ev.dur
+      if (en > t0 && ts < t1) runTaskRanges.push([ts, en])
+    } else if (ev.name === 'PipelineReporter' && (!targetPid || ev.pid === targetPid) && inWin && ev.args?.chrome_frame_reporter?.state === 'STATE_DROPPED') {
       droppedFrames++
-    } else if (ev.name === 'FireAnimationFrame' && (!rendererPid || ev.pid === rendererPid) && Number.isFinite(ev.dur) && ev.dur >= 500) {
-      mainTasks.push(ev.dur / 1000)
-    } else if (gpuPid && ev.pid === gpuPid && ev.tid === gpuTid && ev.name === 'ThreadControllerImpl::RunTask' && Number.isFinite(ev.dur)) {
+    } else if (ev.name === 'FireAnimationFrame' && (!targetPid || ev.pid === targetPid) && inWin && Number.isFinite(ev.dur) && ev.dur >= 500) {
+      rafCallbacks.push(ev.dur / 1000)
+    } else if (gpuPid && ev.pid === gpuPid && ev.tid === gpuTid && (ev.name === 'ThreadControllerImpl::RunTask' || ev.name === 'RunTask') && Number.isFinite(ev.dur) && inWin) {
       const ms = ev.dur / 1000
       gpuTasks.push(ms)
       gpuTotalMs += ms
-    } else if (!gpuPid && (ev.name === 'GPUTask' || ev.name === ' DoWork') && ev.cat?.includes('gpu') && Number.isFinite(ev.dur)) {
+    } else if (!gpuPid && (ev.name === 'GPUTask' || ev.name === ' DoWork') && ev.cat?.includes('gpu') && Number.isFinite(ev.dur) && inWin) {
       const ms = ev.dur / 1000
       gpuTasks.push(ms)
       gpuTotalMs += ms
     }
   }
+
   presTs.sort((a, b) => a - b)
+  const uniqPresTs = presTs.filter((v, i) => i === 0 || v !== presTs[i - 1])
   const presIntervals = []
-  for (let i = 1; i < presTs.length; i++) {
-    const dtMs = (presTs[i] - presTs[i - 1]) / 1000
+  for (let i = 1; i < uniqPresTs.length; i++) {
+    const dtMs = +((uniqPresTs[i] - uniqPresTs[i - 1]) / 1000).toFixed(3)
     if (dtMs >= 1.0) presIntervals.push(dtMs)
   }
-  mainTasks.sort((a, b) => a - b)
+
+  beginTs.sort((a, b) => a - b)
+  const uniqBegins = beginTs.filter((v, i) => i === 0 || v !== beginTs[i - 1])
+  runTaskRanges.sort((a, b) => a[0] - b[0])
+  const mergedTasks = []
+  for (let i = 0; i < runTaskRanges.length; i++) {
+    const [s, en] = runTaskRanges[i]
+    if (!mergedTasks.length || s > mergedTasks[mergedTasks.length - 1][1]) mergedTasks.push([s, en])
+    else if (en > mergedTasks[mergedTasks.length - 1][1]) mergedTasks[mergedTasks.length - 1][1] = en
+  }
+  const beginWindowMs = []
+  let mj = 0
+  for (let i = 0; i + 1 < uniqBegins.length; i++) {
+    const ws = uniqBegins[i], we = uniqBegins[i + 1]
+    while (mj < mergedTasks.length && mergedTasks[mj][1] <= ws) mj++
+    let mk = mj, sumUs = 0
+    while (mk < mergedTasks.length && mergedTasks[mk][0] < we) {
+      sumUs += Math.min(we, mergedTasks[mk][1]) - Math.max(ws, mergedTasks[mk][0])
+      mk++
+    }
+    beginWindowMs.push(+(sumUs / 1000).toFixed(3))
+  }
+  const sortedWin = beginWindowMs.slice().sort((a, b) => a - b)
+  const winUnder6Count = beginWindowMs.filter(v => v < 6.0).length
+  const winN = beginWindowMs.length
+
+  rafCallbacks.sort((a, b) => a - b)
   gpuTasks.sort((a, b) => a - b)
-  const frameCount = Math.max(1, presIntervals.length)
-  const rafP95 = pctFromSorted(mainTasks, 0.95)
+  const frameCount = Math.max(1, winN || presIntervals.length)
+  const rafP95 = pctFromSorted(rafCallbacks, 0.95)
+  const mainP95 = winN > 0 ? pctFromSorted(sortedWin, 0.95) : rafP95
+  const mainP99 = winN > 0 ? pctFromSorted(sortedWin, 0.99) : pctFromSorted(rafCallbacks, 0.99)
+  const mainMax = winN > 0 ? sortedWin[sortedWin.length - 1] : (rafCallbacks[rafCallbacks.length - 1] || 0)
+  const mainUnder6Pct = winN > 0
+    ? +((winUnder6Count / winN) * 100).toFixed(2)
+    : (rafCallbacks.length ? +((rafCallbacks.filter(v => v < 6.0).length / rafCallbacks.length) * 100).toFixed(2) : 0)
   const gpuAvgPerFrame = +(gpuTotalMs / frameCount).toFixed(3)
+
   return {
+    rendererPid: targetPid || null,
+    rendererMainTid: targetMainTid || null,
     presentation: summarizeFrameIntervals(presIntervals),
+    beginFrameMain: {
+      n: winN,
+      under6Count: winUnder6Count,
+      under6Ratio: winN > 0 ? winUnder6Count / winN : 0,
+      under6Pct: mainUnder6Pct,
+      p50: pctFromSorted(sortedWin, 0.5),
+      p95: mainP95,
+      p99: mainP99,
+      max: mainMax,
+    },
     droppedFrames,
-    mainP95Ms: rafP95,
+    mainP95Ms: mainP95,
+    mainP99Ms: mainP99,
     rafCallbackP95Ms: rafP95,
-    mainUnder6Pct: mainTasks.length ? +((mainTasks.filter(v => v < 6.0).length / mainTasks.length) * 100).toFixed(2) : 0,
+    mainUnder6Pct,
     gpuTasks: gpuTasks.length,
     gpuTotalMs: +gpuTotalMs.toFixed(2),
     gpuP95Ms: gpuAvgPerFrame,
@@ -306,7 +403,7 @@ class CdpClient {
   close() { try { this.ws?.close() } catch {} }
 }
 
-function findChromeBinary(override = '') {
+export function findChromeBinary(override = '') {
   for (const bin of [override, process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/usr/bin/google-chrome'].filter(Boolean)) {
     if (fs.existsSync(bin)) return bin
   }
@@ -364,6 +461,7 @@ async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = fa
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
+    '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,MacAllowBackgroundingRenderProcesses,UseEcoQoSForBackgroundProcess',
     '--mute-audio',
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
@@ -410,7 +508,7 @@ async function tapKey(page, code, key, vk, holdMs = 45) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
 }
 
-async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64 }) {
+async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64, traceFile = '' }) {
   const chrome = await openChromeConnection({ cdpUrl, chromeBin, headless, width: spec.width, height: spec.height })
   let targetId = null
   try {
@@ -456,11 +554,21 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       await page.evalJson(`document.getElementById('rules').click()`)
       await waitCond(page, `Boolean(document.getElementById('type2'))`, 5000)
       await page.evalJson(`document.getElementById('type2').click()`)
-      await sleep(200)
+      await sleep(320)
+      await waitCond(page, `Boolean(!document.getElementById('hangar')?.inert && !document.getElementById('drill')?.disabled)`, 5000)
       await page.evalJson(`document.getElementById('drill').click()`)
+      if (!(await waitCond(page, `Boolean(document.getElementById('hangar')?.hidden === true)`, 2500))) {
+        await page.evalJson(`document.getElementById('drill')?.click()`)
+        await waitCond(page, `Boolean(document.getElementById('hangar')?.hidden === true)`, 8000)
+      }
       await sleep(2200)
     } else if (scenario === 'flight') {
+      await waitCond(page, `Boolean(!document.getElementById('explore')?.disabled)`, 8000)
       await page.evalJson(`document.getElementById('explore').click()`)
+      if (!(await waitCond(page, `Boolean(document.getElementById('hangar')?.hidden === true)`, 2500))) {
+        await page.evalJson(`document.getElementById('explore')?.click()`)
+        await waitCond(page, `Boolean(document.getElementById('hangar')?.hidden === true)`, 6000)
+      }
       await sleep(2800)
     } else if (scenario === 'route') {
       await page.evalJson(`document.getElementById('replaysBtn')?.click()`)
@@ -478,11 +586,15 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       await sleep(4800)
     }
 
+    await chrome.browser.send('Target.activateTarget', { targetId }).catch(() => {})
+    await page.send('Page.bringToFront').catch(() => {})
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+    await page.evalJson(`(() => { if (!document.getElementById('pause')?.hidden) document.getElementById('resume')?.click() })()`).catch(() => {})
     const traceChunks = []
     if (withTrace) {
       chrome.browser.on('Tracing.dataCollected', p => { if (Array.isArray(p?.value)) traceChunks.push(...p.value) })
       await chrome.browser.send('Tracing.start', {
-        categories: 'devtools.timeline,blink,cc,gpu,benchmark,toplevel',
+        categories: 'benchmark,blink.user_timing,cc,devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame,gpu,toplevel,v8',
         transferMode: 'ReportEvents',
       })
     }
@@ -494,6 +606,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
     if (withTrace || withCpuProfile) await sleep(150)
 
     await page.evalJson(`(() => {
+      try { performance.mark('audit-start') } catch {}
       window.__bench120Raf = []
       let prev = 0
       window.__bench120Active = true
@@ -547,6 +660,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
     }
 
     const { rafList, rep, eng, bufferSize } = await page.evalJson(`(() => {
+      try { performance.mark('audit-end') } catch {}
       window.__bench120Active = false
       const c = document.querySelector('canvas')
       return {
@@ -560,6 +674,9 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
     let cpuSummary = null
     if (withCpuProfile) {
       const { profile } = await page.send('Profiler.stop')
+      if (process.env.SAVE_CPU_PROFILE) {
+        fs.writeFileSync(process.env.SAVE_CPU_PROFILE, JSON.stringify(profile))
+      }
       cpuSummary = summarizeCpuProfile(profile)
     }
     let traceSummary = null
@@ -567,6 +684,10 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       const done = new Promise(r => chrome.browser.on('Tracing.tracingComplete', r))
       await chrome.browser.send('Tracing.end')
       await done
+      if (traceFile) {
+        fs.mkdirSync(path.dirname(traceFile), { recursive: true })
+        fs.writeFileSync(traceFile, zlib.gzipSync(Buffer.from(JSON.stringify({ traceEvents: traceChunks }), 'utf8')))
+      }
       traceSummary = summarizeTraceEvents(traceChunks, null)
     }
 
@@ -793,6 +914,7 @@ function parseArgs(argv) {
     cpuProfile: false,
     enforce: false,
     routeFile: '',
+    traceDir: '',
   }
   for (let i = 2; i < argv.length; i++) {
     const t = argv[i]
@@ -808,6 +930,7 @@ function parseArgs(argv) {
     else if (t === '--cdp-url' && argv[i + 1]) out.cdpUrl = argv[++i]
     else if (t === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
     else if (t === '--route-file' && argv[i + 1]) out.routeFile = argv[++i]
+    else if (t === '--trace-dir' && argv[i + 1]) out.traceDir = argv[++i]
     else if (t === '--headless') out.headless = true
     else if (t === '--trace') out.trace = true
     else if (t === '--cpu-profile') out.cpuProfile = true
@@ -871,6 +994,9 @@ async function main() {
         for (const spec of chromiumSpecs) {
           for (const sc of args.scenarios) {
             for (const tgt of targets) {
+              const traceFile = args.trace && args.traceDir
+                ? path.resolve(args.traceDir, `${spec.key}-${sc}-${tgt.key}-r${round}-timing.json.gz`)
+                : ''
               const res = await runChromiumScenario({
                 url: tgt.url,
                 spec,
@@ -882,6 +1008,7 @@ async function main() {
                 withTrace: args.trace,
                 withCpuProfile: args.cpuProfile,
                 routeB64,
+                traceFile,
               })
               const evalRes = evaluate120HzTarget(res, targetSpec, spec)
               res.targetEval = evalRes

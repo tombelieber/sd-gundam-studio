@@ -283,7 +283,9 @@ export function architecture(scene, builders) {
     mesh.name = 'Harbour landmarks'
     mesh.receiveShadow = true
     mesh.matrixAutoUpdate = false
+    mesh.userData.staticFrozen = true
     scene.add(mesh)
+    mesh.updateMatrixWorld(true)
     draws.push(batch(mesh,district.sections))
   }
   return {

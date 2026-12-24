@@ -314,14 +314,17 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       mesh.renderOrder = -1
       mesh.receiveShadow = true
       mesh.castShadow = quality === 2
+      if (mesh.castShadow) mesh.layers.enable(1)
       mesh.updateMatrix()
       mesh.matrixAutoUpdate = false
+      mesh.userData.staticFrozen = true
       limitDistrictDraw(mesh)
       if (signal.aborted) {
         destroy(mesh)
         return
       }
       scene.add(mesh)
+      mesh.updateMatrixWorld(true)
       if (tier === 'base') {
         item.base = mesh
         item.baseResolution = resolvedRes
@@ -476,8 +479,14 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (maxResident <= resident.length) pending?.abort()
     for (let i=maxResident; i<resident.length; ++i) evict(resident[i])
     for (const item of districts) {
-      if (item.base) item.base.castShadow = q === 2
-      if (item.detail) item.detail.castShadow = q === 2
+      if (item.base) {
+        item.base.castShadow = q === 2
+        if (q === 2) item.base.layers.enable(1); else item.base.layers.disable(1)
+      }
+      if (item.detail) {
+        item.detail.castShadow = q === 2
+        if (q === 2) item.detail.layers.enable(1); else item.detail.layers.disable(1)
+      }
     }
   }
 
@@ -536,10 +545,18 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       // The nearest surviving glass can reject far districts. Use the
       // distance to the lot, independent of the atlas download order.
       item.base.renderOrder=-1-1/(1+distance)
-      item.base.castShadow = inShadowReach && item.base.visible
+      const baseShadow = inShadowReach && item.base.visible
+      if (item.base.castShadow !== baseShadow) {
+        item.base.castShadow = baseShadow
+        if (baseShadow) item.base.layers.enable(1); else item.base.layers.disable(1)
+      }
       if (item.detail) {
         item.detail.renderOrder=item.base.renderOrder
-        item.detail.castShadow = inShadowReach && item.detail.visible
+        const detailShadow = inShadowReach && item.detail.visible
+        if (item.detail.castShadow !== detailShadow) {
+          item.detail.castShadow = detailShadow
+          if (detailShadow) item.detail.layers.enable(1); else item.detail.layers.disable(1)
+        }
         const near = detailBudget > 0 && distance < reach + 55
         item.hold = near ? 0 : item.hold + dt
         if (item.hold > 5) evict(item)

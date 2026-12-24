@@ -1,6 +1,7 @@
 import {
   DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, Vector4,
 } from 'three'
+import {clashSite} from './clash-site.mjs'
 import {surf} from './water-surf.mjs'
 import {rippleField} from './water-ripples.mjs'
 import {pilotPressure, seaLevel} from './water-height.mjs'
@@ -529,9 +530,13 @@ export function water(scene,renderer,pacer=null,options=null) {
   const mirrorQuality = q => (coarseMobile && q <= 1 ? 0 : q)
 
   function update(t,dt,camera,weather,state,me,pressure) {
+    const p = camera.position
+    const inInlandClash = Boolean(state?.clash && p.y < 48)
     if(pressure)uniforms.uJet.value.copy(pressure)
     else pilotPressure(uniforms.uJet.value, me)
-    if (quality>0 && (!coarseMobile || quality>1 || camera.position.y<12)) field.update(t,dt,state,me,camera)
+    const auxBusy = Boolean(scene.userData?.shadowBusyFrame || scene.userData?.mirrorBusyFrame || scene.userData?.pacerBusyFrame)
+    const crowdHeavy = (scene.userData?.crowdPilots ?? 0) > 18
+    if (!inInlandClash && quality>0 && (!coarseMobile || quality>1 || p.y<12)) field.update(t,dt,state,me,camera,auxBusy,crowdHeavy)
     else field.clear()
     const {sun,rain,windX,windZ,lightning,night,cloud} = weather
     uniforms.uSun.value.copy(sun)
@@ -555,11 +560,11 @@ export function water(scene,renderer,pacer=null,options=null) {
     uniforms.uHasSky.value = !!sky && !sky.isCubeTexture && !sky.isRenderTargetTexture
     uniforms.uSky.value = uniforms.uHasSky.value ? sky : null
 
-    const p = camera.position
     mesh.position.set(Math.round(p.x/spacing)*spacing,0,Math.round(p.z/spacing)*spacing)
-    // In the centre of the deck the puddle pass is more useful than a second
-    // scene pass for a strip of sea completely hidden behind platform walls.
-    const onDeck = Math.abs(p.x)<32 && Math.abs(p.z)<48 && p.y<8
+    mesh.updateMatrixWorld()
+    // In the centre of the deck or inside the inland Kowloon Clash canyon (below
+    // rooftop skyline height), skip a second full-scene planar mirror pass for hidden sea.
+    const onDeck = (Math.abs(p.x)<32 && Math.abs(p.z)<48 && p.y<8) || inInlandClash
     breakers.update(camera,onDeck ? 0 : quality)
     // Gate full-scene planar mirror off on coarse/mobile q<=1 GPUs; sky/env fallback remains active.
     reflection.update(t,camera,onDeck ? 0 : mirrorQuality(quality))

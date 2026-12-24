@@ -563,6 +563,17 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   let prevHp=-1,hpHoldUntil=-Infinity,hpHitAt=-Infinity,hpHitDmg=0,lastHpDropAt=-Infinity
   let diedAt=-Infinity,wasDead=false
   let prevArcWeapon=-1,prevArcAmmo=-1,prevArcFunded=true,prevArcSwarm=0
+  let domInviteEl=null,domNoticeEl=null,domRchatRootEl=null,domRchatLogEl=null,domEmoteEl=null,domChatBtnEl=null
+  let domRectsAt=-Infinity,domRectsW=0,domRectsH=0,domRectsTouch=false,domRectsStacked=false
+  let prevNoticeShown=false,prevInviteShown=false,prevRchatShown=false,prevEmoteShown=false,prevChatBtnShown=false
+  let hasNoticeRect=false,hasInviteRect=false,hasRchatRect=false,hasEmoteRect=false,hasChatBtnRect=false
+  function resetDomCache(){
+    domInviteEl=domNoticeEl=domRchatRootEl=domRchatLogEl=domEmoteEl=domChatBtnEl=null
+    domRectsAt=-Infinity
+    domRectsW=domRectsH=0
+    prevNoticeShown=prevInviteShown=prevRchatShown=prevEmoteShown=prevChatBtnShown=false
+    hasNoticeRect=hasInviteRect=hasRchatRect=hasEmoteRect=hasChatBtnRect=false
+  }
   function resetGlassLayout(){
     if(!gpuHud)return
     glassLayoutScratch.topControls=null
@@ -578,6 +589,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   }
   function resize(){
     layout=undefined
+    resetDomCache()
     const rawDpr=hudOpts?.dpr??(typeof globalThis.devicePixelRatio==='number'?globalThis.devicePixelRatio:1)
     const isTouch=Boolean(hudOpts?.touch||(typeof document!=='undefined'&&document.documentElement?.classList?.contains('pilot-touch')))
     const dprCap=isTouch?1.5:2
@@ -599,6 +611,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   }
   function clear(){
     feed.length=0
+    resetDomCache()
     sights.clear()
     mapZoom.closeMap()
     lastFullMapViewport = null
@@ -913,59 +926,113 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
 
     const edge=Math.min(matchLimits.x-Math.abs(me.x),matchLimits.z-Math.abs(me.z),matchLimits.y-me.y)
     const stacked=touch&&vertical&&w<620&&!track.active
-    const inviteEl=typeof document!=='undefined'?document.getElementById('hudInvite'):null
+    const hasDoc=typeof document!=='undefined'
+    if(hasDoc&&(!domInviteEl||domInviteEl.isConnected===false))domInviteEl=document.getElementById('hudInvite')
+    const inviteEl=hasDoc?domInviteEl:null
     const inviteDomShown=inviteEl?.hidden===false
     const inviteClearance=stacked&&(opts.online||inviteDomShown)&&!scoped?40:0
     const compactY=y+(opts.diagnostics?56:31)+inviteClearance
     // Reserve active live #notice DOM rect (if visible) and top-right miniRoster so
-    // flightWarning (`DESCEND`) and bearing (`ICC`) stay 0px-overlap on every viewport.
-    let noticeRect=null
-    const noticeEl=typeof document!=='undefined'?document.getElementById('notice'):null
-    if(noticeEl&&noticeEl.classList?.contains('visible')){
+    // flightWarning (`DESCEND`) and bearing (`ICC`) stay 0px-overlap on every viewport,
+    // caching measured DOM boxes across 120Hz frames to avoid synchronous UpdateLayoutTree reflows.
+    const needBearingDom=!stop&&flight&&!track.active&&Boolean(opts.markers)
+    const layoutChanged=domRectsW!==w||domRectsH!==h||domRectsTouch!==touch||domRectsStacked!==stacked
+    const staleDomRects=layoutChanged||!Number.isFinite(t)||Math.abs(t-domRectsAt)>=1.5
+    if(hasDoc&&(!domNoticeEl||domNoticeEl.isConnected===false))domNoticeEl=document.getElementById('notice')
+    const noticeEl=hasDoc?domNoticeEl:null
+    const noticeShown=Boolean(noticeEl&&noticeEl.classList?.contains('visible'))
+    if(!noticeShown){
+      hasNoticeRect=false
+    }else if(!prevNoticeShown||staleDomRects){
       const nr=noticeEl.getBoundingClientRect?.()
       if(nr&&nr.width>1&&nr.height>1){
         noticeRectScratch.left=nr.left;noticeRectScratch.top=nr.top
         noticeRectScratch.right=nr.right;noticeRectScratch.bottom=nr.bottom
-        noticeRect=noticeRectScratch
-      }
+        hasNoticeRect=true
+      }else hasNoticeRect=false
     }
-    let inviteRect=null
-    if(inviteDomShown){
-      const ir=inviteEl.getBoundingClientRect?.()
-      if(ir&&ir.width>1&&ir.height>1){
-        inviteRectScratch.left=ir.left;inviteRectScratch.top=ir.top
-        inviteRectScratch.right=ir.right;inviteRectScratch.bottom=ir.bottom
-        inviteRect=inviteRectScratch
+    prevNoticeShown=noticeShown
+    const noticeRect=hasNoticeRect?noticeRectScratch:null
+
+    let inviteRect=null,rchatRect=null,emoteRect=null,chatBtnRect=null
+    if(needBearingDom||stacked){
+      if(!inviteDomShown||!needBearingDom){
+        if(!inviteDomShown)hasInviteRect=false
+      }else if(!prevInviteShown||staleDomRects){
+        const ir=inviteEl.getBoundingClientRect?.()
+        if(ir&&ir.width>1&&ir.height>1){
+          inviteRectScratch.left=ir.left;inviteRectScratch.top=ir.top
+          inviteRectScratch.right=ir.right;inviteRectScratch.bottom=ir.bottom
+          hasInviteRect=true
+        }else hasInviteRect=false
       }
+      prevInviteShown=inviteDomShown
+      inviteRect=(needBearingDom&&hasInviteRect)?inviteRectScratch:null
+
+      if(hasDoc&&needBearingDom){
+        if(!domRchatRootEl||domRchatRootEl.isConnected===false)domRchatRootEl=document.querySelector('.rchat-root')
+        if(!domRchatLogEl||domRchatLogEl.isConnected===false){
+          domRchatLogEl=domRchatRootEl?.querySelector?.('.rchat-log')||document.querySelector('.rchat-log')
+        }
+        const rchatActive=domRchatRootEl
+          ? (!domRchatRootEl.hidden&&!domRchatRootEl.classList?.contains('is-faded'))
+          : true
+        const rchatShown=Boolean(rchatActive&&domRchatLogEl&&!domRchatLogEl.hidden)
+        if(!rchatShown){
+          hasRchatRect=false
+        }else if(!prevRchatShown||staleDomRects){
+          const rr=domRchatLogEl.getBoundingClientRect?.()
+          if(rr&&rr.width>1&&rr.height>1){
+            rchatRectScratch.left=rr.left;rchatRectScratch.top=rr.top
+            rchatRectScratch.right=rr.right;rchatRectScratch.bottom=rr.bottom
+            hasRchatRect=true
+          }else hasRchatRect=false
+        }
+        prevRchatShown=rchatShown
+        rchatRect=hasRchatRect?rchatRectScratch:null
+      }
+
+      if(hasDoc&&(touch||stacked||needBearingDom)){
+        if(touch||stacked){
+          if(!domEmoteEl||domEmoteEl.isConnected===false)domEmoteEl=document.querySelector('.cwheel-mobile-btn')
+          const emoteShown=Boolean(domEmoteEl&&!domEmoteEl.hidden)
+          if(!emoteShown){
+            hasEmoteRect=false
+          }else if(!prevEmoteShown||staleDomRects){
+            const er=domEmoteEl.getBoundingClientRect?.()
+            if(er&&er.width>1&&er.height>1){
+              emoteRectScratch.left=er.left;emoteRectScratch.top=er.top
+              emoteRectScratch.right=er.right;emoteRectScratch.bottom=er.bottom
+              hasEmoteRect=true
+            }else hasEmoteRect=false
+          }
+          prevEmoteShown=emoteShown
+          emoteRect=hasEmoteRect?emoteRectScratch:null
+
+          if(needBearingDom){
+            if(!domChatBtnEl||domChatBtnEl.isConnected===false)domChatBtnEl=document.querySelector('.rchat-mobile-btn')
+            const chatBtnShown=Boolean(domChatBtnEl&&!domChatBtnEl.hidden)
+            if(!chatBtnShown){
+              hasChatBtnRect=false
+            }else if(!prevChatBtnShown||staleDomRects){
+              const cr=domChatBtnEl.getBoundingClientRect?.()
+              if(cr&&cr.width>1&&cr.height>1){
+                chatBtnRectScratch.left=cr.left;chatBtnRectScratch.top=cr.top
+                chatBtnRectScratch.right=cr.right;chatBtnRectScratch.bottom=cr.bottom
+                hasChatBtnRect=true
+              }else hasChatBtnRect=false
+            }
+            prevChatBtnShown=chatBtnShown
+            chatBtnRect=hasChatBtnRect?chatBtnRectScratch:null
+          }
+        }
+      }
+    }else{
+      if(!inviteDomShown){prevInviteShown=false;hasInviteRect=false}
     }
-    let rchatRect=null
-    let emoteRect=null
-    let chatBtnRect=null
-    if(typeof document!=='undefined'){
-      const rchatRootEl=document.querySelector('.rchat-root')
-      const rchatLogEl=rchatRootEl&&!rchatRootEl.hidden&&!rchatRootEl.classList?.contains('is-faded')
-        ? (rchatRootEl.querySelector?.('.rchat-log')||document.querySelector('.rchat-log'))
-        : (!rchatRootEl ? document.querySelector('.rchat-log') : null)
-      const rr=rchatLogEl&&!rchatLogEl.hidden?rchatLogEl.getBoundingClientRect?.():null
-      if(rr&&rr.width>1&&rr.height>1){
-        rchatRectScratch.left=rr.left;rchatRectScratch.top=rr.top
-        rchatRectScratch.right=rr.right;rchatRectScratch.bottom=rr.bottom
-        rchatRect=rchatRectScratch
-      }
-      const emoteEl=document.querySelector('.cwheel-mobile-btn')
-      const er=emoteEl&&!emoteEl.hidden?emoteEl.getBoundingClientRect?.():null
-      if(er&&er.width>1&&er.height>1){
-        emoteRectScratch.left=er.left;emoteRectScratch.top=er.top
-        emoteRectScratch.right=er.right;emoteRectScratch.bottom=er.bottom
-        emoteRect=emoteRectScratch
-      }
-      const chatBtnEl=document.querySelector('.rchat-mobile-btn')
-      const cr=chatBtnEl&&!chatBtnEl.hidden?chatBtnEl.getBoundingClientRect?.():null
-      if(cr&&cr.width>1&&cr.height>1){
-        chatBtnRectScratch.left=cr.left;chatBtnRectScratch.top=cr.top
-        chatBtnRectScratch.right=cr.right;chatBtnRectScratch.bottom=cr.bottom
-        chatBtnRect=chatBtnRectScratch
-      }
+    if(staleDomRects){
+      domRectsAt=Number.isFinite(t)?t:0
+      domRectsW=w;domRectsH=h;domRectsTouch=touch;domRectsStacked=stacked
     }
     let fwMinY=stacked?compactY+(cruising?109:130):0
     if(stacked&&miniRosterBox&&miniRosterBox.bottom>0){

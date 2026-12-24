@@ -123,7 +123,8 @@ export function deck(scene, renderer, texture, makeStencils = deckPaint, pacer =
     const {x,y,z} = camera.position
     // Fade the mirror out over the apron before stopping its extra pass.
     const fade = Math.min(1,(DECK_X+18-Math.abs(x))/15,(DECK_Z+18-Math.abs(z))/15,(32-y)/14)
-    mirror.update(t,camera,quality>=2 && fade>0 && y>.12 && wet>.16 ? 1 : 0)
+    const crowdHeavy = (scene?.userData?.crowdPilots ?? 0) > 18
+    mirror.update(t,camera,quality>=2 && !crowdHeavy && fade>0 && y>.12 && wet>.16 ? 1 : 0)
     ring.visible=!state?.relay
     u.deckPoint.value=+ring.visible
     const own = me?.team ?? 0

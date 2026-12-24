@@ -56,10 +56,14 @@ export function aimRegistered(fleet){
     for(const p of state.players){
       if(!p?.hp)continue
       const pilot=fleet.pilot(p.id)
-      if(!pilot?.root.visible||!pilot.byName['ZGMF-X20A'])continue
+      if(!pilot?.root.visible||pilot.poseFrozen||!pilot.byName['ZGMF-X20A'])continue
       if(p.id!==me.id&&!pilot.mesh.visible)continue
       const {cue,gear}=pilot.mesh.userData
       if(!gear)continue
+      if(p.id!==me.id&&p.id!==me.target&&!cue&&me){
+        const dx=p.x-me.x,dy=p.y-me.y,dz=p.z-me.z
+        if(dx*dx+dy*dy+dz*dz>42*42)continue
+      }
       let memo=store.get(pilot)
       if(!memo){
         memo={targets:[],points:Array.from({length:8},point),follow:Array.from({length:8},point),

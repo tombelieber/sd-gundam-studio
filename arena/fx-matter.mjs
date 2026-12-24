@@ -145,6 +145,7 @@ export function matter(scene){
   mesh.name='Combat fragments'
   mesh.frustumCulled=false
   mesh.visible=false
+  mesh.userData.noReflection=true
   mesh.renderOrder=40
   scene.add(mesh)
 

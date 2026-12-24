@@ -24,7 +24,6 @@ export function traceRoundRect(g,x,y,w,h,r=10){
 // Zero clip() / nested save() / per-frame LinearGradient churn for 120 Hz HUD speed.
 export function glass(g,x,y,w,h,r=10,fill=null,rim='rgba(255,255,255,0.18)',sheen=true){
   if(w<=0||h<=0)return
-  if(g.save)g.save()
   traceRoundRect(g,x,y,w,h,r)
   g.fillStyle=fill||'rgba(7,20,34,0.52)'
   g.fill()
@@ -42,7 +41,6 @@ export function glass(g,x,y,w,h,r=10,fill=null,rim='rgba(255,255,255,0.18)',shee
     g.lineWidth=1
     g.stroke()
   }
-  if(g.restore)g.restore()
 }
 export function hairBar(g,x,y,w,h,frac,color,track='rgba(255,255,255,0.15)',glow=false){
   if(w<=0||h<=0)return
@@ -90,8 +88,9 @@ export function fontStyle(n,heavy=false,text=''){
   return cached
 }
 export function type(g,s,x,y,n,c=white,align='center',max=600,heavy=false){
-  g.textAlign=align
-  g.font=fontStyle(n,heavy,s)
+  if(g.textAlign!==align)g.textAlign=align
+  const f=fontStyle(n,heavy,s)
+  if(g.font!==f)g.font=f
   g.fillStyle=c
   g.fillText(s,x,y,max)
 }
@@ -250,6 +249,16 @@ export function armor(g,p,zh,t,trail,opts,hitFx=null){
   }
 }
 
+const hintTextWidthCache=new Map()
+function measureHintText(g,str){
+  const key=`${g.font}|${str}`
+  let w=hintTextWidthCache.get(key)
+  if(w!==undefined)return w
+  w=g.measureText(str).width
+  if(hintTextWidthCache.size<256)hintTextWidthCache.set(key,w)
+  return w
+}
+
 // Key legends appear at deployment and then clear the center. The italic
 // numeric face is reserved for readings, so key tips stay legible at speed.
 export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
@@ -275,11 +284,11 @@ export function hints(g,w,h,pad,y,age,scale,flight,zh,opts,stow,chart=false){
   g.translate(w/2,y)
   g.scale(size,size)
   g.globalAlpha=Math.min(1,14-age)
+  g.font='700 13px Drive, "PingFang HK", sans-serif'
   for(const [i,items] of [row,row2].entries()){
     const labels=items.map(([key,text])=>{
-      g.font='700 13px Drive, "PingFang HK", sans-serif'
-      const keyWidth=g.measureText(key).width+11
-      const width=keyWidth+g.measureText(text).width+18
+      const keyWidth=measureHintText(g,key)+11
+      const width=keyWidth+measureHintText(g,text)+18
       return {key,text,keyWidth,width}
     })
     const span=labels.reduce((sum,item)=>sum+item.width,0)

@@ -65,7 +65,8 @@ export function poseLayers(rig,asset){
     const lockLinkedR=gear?.id==='linked'&&gear?.phase!=='stowed'&&!gear?.guarding&&(gear?.draw??1)>=0.88&&setL?.scale?.x>.01&&setR?.scale?.x>.01&&Boolean(wristR)
     const weldLinked=()=>{
       if(!lockLinkedR)return
-      ;(mesh.parent||mesh).updateMatrixWorld(true)
+      setL.updateWorldMatrix(true,false)
+      wristR.updateWorldMatrix(true,false)
       if(gear?.linkedDock)lockWorldMat.multiplyMatrices(setL.matrixWorld,gear.linkedDock)
       else lockWorldMat.copy(setL.matrixWorld).multiply(relSetMat)
       lockLocalMat.copy(wristR.matrixWorld).invert().multiply(lockWorldMat)
@@ -78,7 +79,8 @@ export function poseLayers(rig,asset){
       return
     }
     if(lockLinkedR&&!gear?.linkedDock){
-      ;(mesh.parent||mesh).updateMatrixWorld(true)
+      setL.updateWorldMatrix(true,false)
+      setR.updateWorldMatrix(true,false)
       relSetMat.copy(setL.matrixWorld).invert().multiply(setR.matrixWorld)
     }
     for(const side of sides){

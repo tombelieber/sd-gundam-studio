@@ -192,6 +192,14 @@ export function armamentOptics(scene,getPilot){
   const remoteActivePilots=new Set()
   const remoteWingIds=new Set()
   const remoteWingCandidates=[]
+  const remoteWingCandidatePool=[]
+  const pushRemoteWingCandidate=(id,d2)=>{
+    const idx=remoteWingCandidates.length
+    let slot=remoteWingCandidatePool[idx]
+    if(!slot){slot={id:0,d2:0};remoteWingCandidatePool[idx]=slot}
+    slot.id=id;slot.d2=d2
+    remoteWingCandidates.push(slot)
+  }
   const wingFrustum=new T.Frustum(),wingViewProj=new T.Matrix4()
   const wingSphere=new T.Sphere(V(),8),worldUp=new T.Vector3(0,1,0)
   const burstWingPorts=Array.from({length:8},V)
@@ -212,6 +220,9 @@ export function armamentOptics(scene,getPilot){
   rig.connect()
   remoteRig.connect()
   wingRig.connect()
+  rig.group.userData.noReflection=true
+  remoteRig.group.userData.noReflection=true
+  wingRig.group.userData.noReflection=true
   const columns=rig.group.children.filter(o=>o.name==='Colour ribbon')
   const remoteColumns=remoteRig.group.children.filter(o=>o.name==='Colour ribbon')
   const wingColumns=wingRig.group.children.filter(o=>o.name==='Colour ribbon')
@@ -269,7 +280,8 @@ export function armamentOptics(scene,getPilot){
     const s=remotePool?unit:scale
     if(remotePool){
       if(remoteCount>=remoteCap)return false
-      remoteColor.emit(kind,origin,dir,t,holdLen,seed,size*s,length)
+      const skipRemoteFilaments=remoteCount>=2||(camera?.position?origin.distanceToSquared(camera.position)>1024:false)
+      remoteColor.emit(kind,origin,dir,t,holdLen,seed,size*s,length,false,skipRemoteFilaments)
       const band=remoteColumns[remoteCount++]
       if(!band?.visible)return true
       const u=band.material.uniforms
@@ -308,7 +320,8 @@ export function armamentOptics(scene,getPilot){
     const length=dir.subVectors(end,origin).length()
     if(wingCount>=wingCap||length<.018||t<-.43||t>holdLen+.54)return
     dir.multiplyScalar(1/length)
-    wingColor.emit('jade',origin,dir,t,holdLen,seed,size*scale,length)
+    const skipPodFilaments=wingCount>=3||(camera?.position?origin.distanceToSquared(camera.position)>1296:false)
+    wingColor.emit('jade',origin,dir,t,holdLen,seed,size*scale,length,false,skipPodFilaments)
     const band=wingColumns[wingCount++]
     if(!band?.visible)return
     const u=band.material.uniforms
@@ -424,8 +437,9 @@ export function armamentOptics(scene,getPilot){
     // up to 3 pilots / 6 beams so 5v5 draw calls stay <= 125 while keeping 100% hero WoL & particles;
     // overflow gracefully uses batched 3D tapered beams in fx-weapons.mjs — never flat 2D rings).
     if(isRemote){
-      const pilotLimit=coarseMobile&&quality<=1?3:REMOTE_PILOT_CAP
-      const beamLimit=coarseMobile&&quality<=1?6:remoteCap
+      const crowdHeavy=!coarseMobile&&(scene.userData?.crowdPilots??0)>18
+      const pilotLimit=coarseMobile&&quality<=1?3:(crowdHeavy?4:REMOTE_PILOT_CAP)
+      const beamLimit=coarseMobile&&quality<=1?6:(crowdHeavy?8:remoteCap)
       if(!remoteActivePilots.has(e.id)&&remoteActivePilots.size>=pilotLimit)return false
       const needed=e.weapon===6?Math.min(8,e.limit-e.first):1
       if(remoteCount+needed>beamLimit&&!(e.weapon===4&&remoteCount<beamLimit))return false
@@ -536,9 +550,10 @@ export function armamentOptics(scene,getPilot){
     coarseMobile=!!coarse
   }
   function finish(me,t,getAnchor){
-    const maxRemotePodBeams=coarseMobile&&quality<=1?2:wingCap
+    const crowdHeavy=!coarseMobile&&(scene.userData?.crowdPilots??0)>18
+    const maxRemotePodBeams=coarseMobile&&quality<=1?2:(crowdHeavy?6:wingCap)
     podBeamFeed.update(combat2StateRef,combat2EventsRef,me,t,emitWingBeam,getAnchor,maxRemotePodBeams)
-    const remoteWingCap=quality===0?0:coarseMobile?1:quality===1?2:4
+    const remoteWingCap=quality===0?0:coarseMobile?1:(quality===1||crowdHeavy)?2:4
     if(remoteWingCap>0&&combat2StateRef?.players){
       wingViewProj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       wingFrustum.setFromProjectionMatrix(wingViewProj)
@@ -551,7 +566,7 @@ export function armamentOptics(scene,getPilot){
         wingSphere.center.set(rp.x,rp.y+1.8,rp.z)
         const d2=wingSphere.center.distanceToSquared(camera.position)
         if(d2>REMOTE_WING_MAX_DIST2||!wingFrustum.intersectsSphere(wingSphere))continue
-        remoteWingCandidates.push({id:rp.id,d2})
+        pushRemoteWingCandidate(rp.id,d2)
       }
       remoteWingIds.clear()
       if(remoteWingCandidates.length>remoteWingCap){

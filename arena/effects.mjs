@@ -36,6 +36,9 @@ export function effects(scene,getAnchor,optics) {
   const pool=Array.from({length:160},record)
   const left=new Uint8Array(MAX_SEATS)
   const counts=new Uint16Array(MAX_SEATS*2),assigned=new Uint16Array(MAX_SEATS*2)
+  const camFwd=V()
+  const fracturePts=[]
+  let lastCameraPos=null
   let serial=0,cursor=0
 
   function receive(event,state,me,events) {
@@ -212,7 +215,10 @@ export function effects(scene,getAnchor,optics) {
         // Range exhaustion is not a contact. A genuine miss against a
         // wall, roof or the deck leaves a short-lived hot footprint.
         const maxRange=e.scoped?SNIPER_SCOPED_RANGE:arsenal[e.weapon].range
-        e.surface=e.to.y> -2.95&&e.body.distanceTo(e.to)<maxRange-.03
+        const maxSurfDist2=(!e.local&&!e.scoped&&events.length>14)?95**2:340**2
+        const farRemote=!e.local&&!e.scoped&&lastCameraPos&&
+          lastCameraPos.distanceToSquared(e.to)>maxSurfDist2&&lastCameraPos.distanceToSquared(e.body)>maxSurfDist2
+        e.surface=!farRemote&&e.to.y> -2.95&&e.body.distanceTo(e.to)<maxRange-.03
         if(e.surface){
           const breaking=events.some(h=>h.type==='fracture'&&!h.blocked&&h.id===id&&h.amount
             &&h.weapon===e.weapon&&e.to.distanceToSquared(h)<.08)
@@ -238,6 +244,8 @@ export function effects(scene,getAnchor,optics) {
           }
         }
       }
+      const farRemoteHit=!e.local&&type==='hit'&&lastCameraPos&&lastCameraPos.distanceToSquared(e.to)>340**2
+      if(farRemoteHit){e.type='';return}
       if(type==='hit')armor(e,state.players[target],getAnchor)
       surface(e,state.damageChunks,false,state.airspace)
     }
@@ -271,16 +279,34 @@ export function effects(scene,getAnchor,optics) {
 
   function update(state,events,me,dt,t,camera,cockpit=false,weather,reduced=false) {
     if(!state||!me)return clear()
+    lastCameraPos=camera?.position??null
+    if(typeof camera?.getWorldDirection==='function')camera.getWorldDirection(camFwd)
+    else camFwd.set(0,0,-1)
     art.cockpit.value=cockpit?1:0
     optics?.begin(camera,cockpit,reduced)
-    const breached=events.some(e=>e.type==='fracture'&&!e.blocked)
+    fracturePts.length=0
+    for(let i=0;i<events.length;i++){
+      const ev=events[i]
+      if(ev&&ev.type==='fracture'&&!ev.blocked&&Number.isFinite(ev.x)&&Number.isFinite(ev.z)){
+        fracturePts.push(ev)
+      }
+    }
     for(const e of pool){
       if(!e.type)continue
       if(e.preview&&(!me.hp||events.some(event=>event.type==='lower'&&event.seq===e.seq))){
         e.type=''
         continue
       }
-      if(breached&&e.surface&&e.markLimit>0)surface(e,state.damageChunks,false,state.airspace)
+      if(fracturePts.length&&e.surface&&e.markLimit>0){
+        for(let fi=0;fi<fracturePts.length;fi++){
+          const fp=fracturePts[fi]
+          const dx=e.to.x-fp.x,dz=e.to.z-fp.z
+          if(dx*dx+dz*dz<=1296){
+            surface(e,state.damageChunks,false,state.airspace)
+            break
+          }
+        }
+      }
       e.age+=dt
       if(e.age>e.life)e.type=''
     }
@@ -291,10 +317,25 @@ export function effects(scene,getAnchor,optics) {
         counts[e.id+(e.type==='burst'?MAX_SEATS:0)]++
       }
     }
-    for(const event of events)receive(event,state,me,events)
+    const heavyVolley=events.length>14
+    let remoteVolleyAccepted=0
+    for(const event of events){
+      if(heavyVolley&&event&&event.id!==me.id&&event.target!==me.id&&
+         (event.type==='shot'||event.type==='hit'||event.type==='prime')){
+        if(lastCameraPos&&Number.isFinite(event.x)&&Number.isFinite(event.z)){
+          const dot=(event.x-lastCameraPos.x)*camFwd.x+((event.y??0)-lastCameraPos.y)*camFwd.y+(event.z-lastCameraPos.z)*camFwd.z
+          if(dot<-18)continue
+        }
+        if(remoteVolleyAccepted>=12)continue
+        remoteVolleyAccepted++
+      }
+      receive(event,state,me,events)
+    }
     movement.update(state,me,t,camera,reduced,cockpit)
     equipment.update(state,me,t,camera,cockpit)
     strike.frame(weather,camera,cockpit)
+    const camPos=camera.position
+    let remoteImpactsDrawn=0,remoteDischargesDrawn=0
     // Render recent local actions first when a late snapshot arrives with
     // more effects than fit the fixed draw budget.
     for(let priority=1;priority>=0;priority--){
@@ -302,27 +343,49 @@ export function effects(scene,getAnchor,optics) {
         const e=pool[(cursor+pool.length-i)%pool.length]
         if(!e.type||Number(e.local)!==priority)continue
         const longSniper=e.scoped||((e.type==='hit'||e.type==='kill')&&e.weapon===SNIPER_WEAPON&&(e.crit||e.amount>=170||e.type==='kill'))
-        if(!longSniper&&camera.position.distanceToSquared(e.to)>340**2)continue
+        const d2To=camPos.distanceToSquared(e.to)
+        if(!longSniper&&d2To>340**2)continue
+        const isRemote=priority===0
+        const dotTo=isRemote?((e.to.x-camPos.x)*camFwd.x+(e.to.y-camPos.y)*camFwd.y+(e.to.z-camPos.z)*camFwd.z):1
         if(e.type==='hit'||e.type==='kill'){
+          if(isRemote){
+            if(dotTo<-14)continue
+            if(e.type!=='kill'&&remoteImpactsDrawn>=14)continue
+            remoteImpactsDrawn++
+          }
           strike.draw(e,e.age,e.type==='kill')
           if(e.backCrit&&!e.blocked)strike.backCritBurst(e.to,e.age,e.local?1.25:.95,e.seed)
           continue
         }
         if(e.type==='shieldBreak'||e.type==='guardBreak'){
+          if(isRemote&&(dotTo<-14||remoteImpactsDrawn>=14))continue
+          if(isRemote)remoteImpactsDrawn++
           strike.shatter(e.to,e.age,e.local?1.25:.95,e.seed)
           continue
         }
         if(e.type==='justGuard'){
+          if(isRemote&&(dotTo<-14||remoteImpactsDrawn>=14))continue
+          if(isRemote)remoteImpactsDrawn++
           strike.parry(e.to,e.age,e.local?1.3:1,e.seed)
           continue
         }
         if(e.type==='backCrit'){
+          if(isRemote&&(dotTo<-14||remoteImpactsDrawn>=14))continue
+          if(isRemote)remoteImpactsDrawn++
           strike.backCritBurst(e.to,e.age,e.local?1.25:.95,e.seed)
           continue
         }
         if(e.type==='podBreak'){
+          if(isRemote&&(dotTo<-14||remoteImpactsDrawn>=14))continue
+          if(isRemote)remoteImpactsDrawn++
           strike.podExplosion(e.to,e.age,e.local?1.2:.95,e.seed)
           continue
+        }
+        if(isRemote){
+          const dotBody=(e.body.x-camPos.x)*camFwd.x+(e.body.y-camPos.y)*camFwd.y+(e.body.z-camPos.z)*camFwd.z
+          if(dotTo<-18&&dotBody<-18)continue
+          if(remoteDischargesDrawn>=18)continue
+          remoteDischargesDrawn++
         }
         if(e.type==='missile'&&!e.preview)track(e,state,events)
         const source=state.players[e.id]
@@ -333,7 +396,10 @@ export function effects(scene,getAnchor,optics) {
         else if(e.type==='burst')paint.wings?.(e,e.age,getAnchor)
         if(e.surface||e.previewHit){
           const elapsed=e.age-arsenal[e.weapon].flight
-          if(elapsed>=0)strike.draw(e,elapsed)
+          if(elapsed>=0&&(!isRemote||(dotTo>=-14&&remoteImpactsDrawn<14))){
+            if(isRemote)remoteImpactsDrawn++
+            strike.draw(e,elapsed)
+          }
         }
       }
     }

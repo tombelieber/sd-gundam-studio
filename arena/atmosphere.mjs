@@ -337,6 +337,7 @@ export function atmosphere(scene,texture,renderer,volume,options=null){
     climate:{value:new T.Vector4()},air:{value:scene.fog.color}}
   const banks=movingSky(renderer,volume,u)
   const rt=tslRt()
+  if(rt||renderer?.isWebGPURenderer)light.camera.layers.set(1)
   const domeMat=rt
     ? (()=>{
         const makeFb2=()=>{

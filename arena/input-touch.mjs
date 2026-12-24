@@ -94,7 +94,9 @@ export function touchControls(initialCanvas, state, signal, {onScoreToggle, onSc
   const pointers = new Map()
   let stickId, selected, bank, cover, stow, shieldOn, dragoonMode, twinSalvoMode, curLang = 'en'
   let viewCockpit = false, viewScoped = false, viewZoomIndex = 0, pinchDist = 0
-  let ultPct = 0, skillCd = 0, overdriveOn = false
+  let appliedCockpit = null, appliedScoped = null, appliedZoomIndex = -1, appliedZoomHidden = null
+  let ultPct = -1, skillCd = -1, overdriveOn = null
+  let pendingUlt = 0, pendingSkill = 0, pendingOd = false
   function zoomAtClient(clientX, clientY) {
     const rect = zoomRail.getBoundingClientRect()
     if (!rect.width || !rect.height) return -1
@@ -117,20 +119,37 @@ export function touchControls(initialCanvas, state, signal, {onScoreToggle, onSc
     viewCockpit = !!cockpit
     viewScoped = !!scoped
     viewZoomIndex = Math.max(0, Math.min(3, Math.round(zoomIndex || 0)))
+    const wantZoomHidden = !viewScoped || waiting || hud.hidden
+    if (
+      appliedCockpit === viewCockpit &&
+      appliedScoped === viewScoped &&
+      appliedZoomIndex === viewZoomIndex &&
+      appliedZoomHidden === wantZoomHidden
+    ) return
     const cycleBtn = keys.cycle
-    if (cycleBtn) {
+    if (cycleBtn && appliedCockpit !== viewCockpit) {
       cycleBtn.setAttribute('aria-pressed', String(viewCockpit))
       const badge = cycleBtn.querySelector('span')
       if (badge) badge.textContent = viewCockpit ? '1P' : '3P'
     }
     if (zoomRail) {
-      zoomRail.hidden = !viewScoped || waiting || hud.hidden
-      for (const btn of zoomBtns) {
-        btn.setAttribute('aria-pressed', String(Number(btn.dataset.zoom) === viewZoomIndex))
+      if (appliedZoomHidden !== wantZoomHidden) zoomRail.hidden = wantZoomHidden
+      if (appliedZoomIndex !== viewZoomIndex) {
+        for (const btn of zoomBtns) {
+          btn.setAttribute('aria-pressed', String(Number(btn.dataset.zoom) === viewZoomIndex))
+        }
       }
     }
+    appliedCockpit = viewCockpit
+    appliedScoped = viewScoped
+    appliedZoomIndex = viewZoomIndex
+    appliedZoomHidden = wantZoomHidden
   }
   function setCombatState({ult = 0, skill = 0, overdrive = false} = {}) {
+    pendingUlt = ult
+    pendingSkill = skill
+    pendingOd = overdrive
+    if (hud.hidden) return
     const nextUlt = Math.max(0, Math.min(100, Math.floor(ult || 0)))
     const nextSkill = Math.max(0, Math.ceil(skill || 0))
     const nextOd = Boolean(overdrive)
@@ -503,7 +522,10 @@ export function touchControls(initialCanvas, state, signal, {onScoreToggle, onSc
       zoomRail?.setAttribute('aria-label', tr('Scope zoom', '狙擊鏡倍率'))
       stickZone.setAttribute('aria-label', tr('Move', '移動'))
       hud.hidden = !coarse.matches && !(innerWidth < 768 && navigator.maxTouchPoints)
+      appliedCockpit = appliedScoped = appliedZoomHidden = null
+      appliedZoomIndex = -1
       setViewState({cockpit: viewCockpit, scoped: viewScoped, zoomIndex: viewZoomIndex})
+      setCombatState({ult: pendingUlt, skill: pendingSkill, overdrive: pendingOd})
       sync()
       document.documentElement.classList.toggle('pilot-touch', !hud.hidden)
       iosPromotion.setActive({

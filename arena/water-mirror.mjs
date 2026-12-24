@@ -231,6 +231,7 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
   }
 
   function update(t, camera, quality, frameMs) {
+    if (scene?.userData) scene.userData.mirrorBusyFrame = false
     delta.set(0, 0, 0, 0)
     if (!quality) {
       active = false
@@ -254,15 +255,18 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
     const distSq = aim.setFromMatrixPosition(camera.matrixWorld).distanceToSquared(lastPosition)
     const dirDot = lastDirection.dot(direction)
     const effectiveMaxAge = (!ext && distSq < 0.01 && dirDot > 0.9998) ? Math.max(maxAge, 0.25) : maxAge
-    const maxDistSq = quality > 1 ? 9 : 16
+    const crowdHeavy = !coarseMobile && (scene?.userData?.crowdPilots ?? 0) > 18
+    const maxDistSq = crowdHeavy ? 625 : (quality > 1 ? 9 : 16)
+    const sweepHold = crowdHeavy ? .45 : .026
+    const shadowCollision = crowdHeavy && active && Boolean(scene?.userData?.shadowBusyFrame)
     // During continuous 120Hz camera sweeps over Victoria Harbour (dirDot in 0.96..0.992),
-    // pace reflection refreshes to <= 60Hz (15ms) and depth-reproject the alternating 8.33ms
-    // VSync while still updating immediately on instant camera cuts (distSq >= maxDistSq or >16 deg).
+    // pace reflection refreshes and depth-reproject intermediate 8.33ms VSyncs while
+    // still updating immediately on instant camera cuts (distSq >= maxDistSq or >16 deg).
     const recent = active && t >= last && distSq < maxDistSq && (
-      (t - last < effectiveMaxAge && dirDot > .992) ||
-      (reproject && t - last < .015 && dirDot > .96)
+      (t - last < (crowdHeavy ? Math.max(effectiveMaxAge, .45) : effectiveMaxAge) && dirDot > .992) ||
+      (reproject && t - last < sweepHold && dirDot > .90)
     )
-    if (inCooldown || recent || (pacer && !pacer.claimMirrorSlot())) {
+    if (inCooldown || recent || shadowCollision || (pacer && !pacer.claimMirrorSlot())) {
       skips++
       reprojectFromLast(camera)
       return
@@ -275,7 +279,10 @@ export function planarMirror(scene, renderer, level, reproject = false, pacer = 
       depthRow.set(e[3], e[7], e[11], e[15])
     }
     active = draw()
-    if (active) passes++
+    if (active) {
+      passes++
+      if (scene?.userData) scene.userData.mirrorBusyFrame = true
+    }
     lastPosition.setFromMatrixPosition(camera.matrixWorld)
     lastDirection.copy(direction)
     last = t

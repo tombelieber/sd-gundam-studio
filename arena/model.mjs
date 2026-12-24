@@ -474,7 +474,10 @@ export function upgradeRigAssetForWebGPU(asset){
 }
 
 export function suit(asset,enemy=false,options=null){
-  const mat=enamel(enemy,!enemy&&asset.hasFinish)
+  let isEnemy=Boolean(enemy)
+  let allyMat=isEnemy?null:enamel(false,asset.hasFinish)
+  let enemyMat=isEnemy?enamel(true,false):null
+  let mat=isEnemy?enemyMat:allyMat
   shareRigBounds(asset.lod)
   upgradeRigAssetForWebGPU(asset)
   const initialLod=options?.coarseMobile&&asset.lod[1]?asset.lod[1]:asset.lod[0]
@@ -594,14 +597,90 @@ export function suit(asset,enemy=false,options=null){
     return result
   }) : null
   if(shields.length)root.userData.noReflectionChildren=shields
+  // Mark non-renderable bone & socket subtrees visible=false (preserving the ancestor
+  // chain of Halo.L / Halo.R Optical layer shield meshes). Three.js updateMatrixWorld()
+  // and Skeleton.update() never check object.visible, whereas Renderer._projectObject()
+  // exits immediately on visible===false — skipping ~176 recursive node visits per rig.
+  const keepVisible=new Set([root,mesh])
+  for(let i=0;i<shields.length;i++){
+    let cur=shields[i]?.parent
+    while(cur&&cur!==root){
+      keepVisible.add(cur)
+      cur=cur.parent
+    }
+  }
+  for(let i=0;i<bones.length;i++){
+    if(!keepVisible.has(bones[i]))bones[i].visible=false
+  }
+  const anchorList=Object.values(anchors)
+  for(let i=0;i<anchorList.length;i++){
+    if(anchorList[i]&&!keepVisible.has(anchorList[i]))anchorList[i].visible=false
+  }
+  const haloBones=[byName['Halo.L'],byName['Halo.R']].filter(Boolean)
+  root.userData.manualMatrixWorld=true
+  root.updateMatrixWorld(true)
+  const origSkeletonUpdate=mesh.skeleton.update.bind(mesh.skeleton)
+  let poseFrozen=false
+  mesh.skeleton.update=()=>{
+    if(poseFrozen)return
+    origSkeletonUpdate()
+  }
+  function unfreezePose(){
+    poseFrozen=false
+  }
+  function translateOnly(x,y,z){
+    poseFrozen=true
+    const prevX=root.matrixWorld.elements[12]
+    const prevY=root.matrixWorld.elements[13]
+    const prevZ=root.matrixWorld.elements[14]
+    const dx=x-prevX,dy=y-prevY,dz=z-prevZ
+    root.position.set(x,y,z)
+    root.matrix.elements[12]=x
+    root.matrix.elements[13]=y
+    root.matrix.elements[14]=z
+    root.matrixWorld.elements[12]=x
+    root.matrixWorld.elements[13]=y
+    root.matrixWorld.elements[14]=z
+    mesh.matrixWorld.elements[12]+=dx
+    mesh.matrixWorld.elements[13]+=dy
+    mesh.matrixWorld.elements[14]+=dz
+    for(let i=0;i<haloBones.length;i++){
+      const he=haloBones[i].matrixWorld.elements
+      he[12]+=dx;he[13]+=dy;he[14]+=dz
+    }
+    for(let i=0;i<shields.length;i++){
+      const se=shields[i].matrixWorld.elements
+      se[12]+=dx;se[13]+=dy;se[14]+=dz
+    }
+  }
+  function setEnemy(next){
+    const want=Boolean(next)
+    if(want===isEnemy)return mat
+    isEnemy=want
+    if(want){
+      if(!enemyMat)enemyMat=enamel(true,false)
+      mat=enemyMat
+    }else{
+      if(!allyMat)allyMat=enamel(false,asset.hasFinish)
+      mat=allyMat
+    }
+    mesh.material=mat
+    return mat
+  }
   function dispose(){
     for(const shield of shields){shield.geometry.dispose();shield.material.dispose()}
     delete root.userData.noReflectionChildren
     root.removeFromParent()
     mesh.skeleton.dispose()
-    mat.dispose()
+    allyMat?.dispose()
+    enemyMat?.dispose()
   }
-  return {root,mesh,bones,byName,anchors,pose,mat,guard,dispose}
+  return {
+    root,mesh,bones,byName,anchors,shields,pose,guard,setEnemy,unfreezePose,translateOnly,dispose,
+    get poseFrozen(){return poseFrozen},
+    get mat(){return mat},
+    get enemy(){return isEnemy},
+  }
 }
 
 // The two original pilots carry exact effect markers in their own units.

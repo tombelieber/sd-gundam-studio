@@ -126,7 +126,14 @@ export function quayDetails(group, texture, field) {
       const {center,radius} = mesh.geometry.boundingSphere
       const reach = radius + (mesh.visible ? 5 : 0) + range * scale
       mesh.visible = !!pos && pos.distanceToSquared(center) < reach * reach
-      mesh.castShadow = mesh.visible && quality === 2
+      const castChunk = mesh.visible && quality === 2
+      if (mesh.castShadow !== castChunk) {
+        mesh.castShadow = castChunk
+        if (castChunk) {
+          let cur = mesh
+          while (cur && !cur.isScene) { cur.layers?.enable?.(1); cur = cur.parent }
+        } else mesh.layers?.disable?.(1)
+      }
       mesh.userData.noReflection = !reflect || quality !== 2
     }
   }

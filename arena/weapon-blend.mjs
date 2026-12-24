@@ -105,7 +105,11 @@ export function weaponBlend(rig,asset,studio) {
     const body=n['ZGMF-X20A'],setL=n['Set.L'],setR=n['Set.R'],wristR=n['Wrist.R']
     if(!body||!setL||!setR||!wristR||(setL.scale?.x??0)<0.01)return
     if(ensureBodyWorld)ensureBodyWorld()
-    else (body.parent||body).updateMatrixWorld(true)
+    else{
+      body.updateWorldMatrix(true,false)
+      n['Shoulder.L']?.updateWorldMatrix(true,true)
+      n['Shoulder.R']?.updateWorldMatrix(true,true)
+    }
     n['Upper arm.L']?.updateWorldMatrix(false,true)
     n['Upper arm.R']?.updateWorldMatrix(false,true)
     _savedSetMat.multiplyMatrices(setL.matrixWorld,book.linkedDock)
@@ -417,7 +421,10 @@ export function weaponBlend(rig,asset,studio) {
   function paint(f,act,reduced) {
     const shot=f.phase==='attack'||f.counter!==undefined
     const prime=shot&&act.elapsed<0
-    studio.paint(prime?{...f,t:act.contact}:f,.2)
+    const prevT=f.t
+    if(prime)f.t=act.contact
+    studio.paint(f,.2)
+    if(prime)f.t=prevT
     const emitter=prepare(f,act,reduced)
     const token=prime?act.key:f.id+f.phase+f.cover
     if(token!==prior){
@@ -471,7 +478,9 @@ export function weaponBlend(rig,asset,studio) {
     let bodyWorldReady=false
     const ensureBodyWorld=()=>{
       if(bodyWorldReady||!bodyNode)return
-      ;(rootNode||bodyNode).updateMatrixWorld(true)
+      bodyNode.updateWorldMatrix(true,false)
+      n['Shoulder.L']?.updateWorldMatrix(true,true)
+      n['Shoulder.R']?.updateWorldMatrix(true,true)
       bodyNode.getWorldQuaternion(_bodyQ)
       if(meshNode&&meshNode!==bodyNode)meshNode.getWorldQuaternion(_meshQ)
       else _meshQ.copy(_bodyQ)

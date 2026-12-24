@@ -322,6 +322,7 @@ function stripBuffer(parent, sprite, cockpit) {
   mesh.name=sprite?'Combat embers':'Combat trails'
   mesh.frustumCulled=false
   mesh.visible=false
+  mesh.userData.noReflection=true
   mesh.renderOrder=sprite?42:43
   parent.add(mesh)
   function upload(count) {

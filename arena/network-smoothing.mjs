@@ -17,9 +17,18 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const replaced = (a, b) => a.bot !== b.bot || a.name !== b.name || a.deaths !== b.deaths ||
   a.id !== b.id || a.role !== b.role || a.hp <= 0 || b.hp <= 0
 
-function remote(p, a, b, fraction, maxJump = 6) {
+function remoteInto(out, p, a, b, fraction, maxJump = 6) {
   if (replaced(a, p) || replaced(b, p) || distance(a, b) > maxJump) return p
   const turn = b.yaw - a.yaw
+  if (out) {
+    Object.assign(out, p)
+    out.x = mix(a.x, b.x, fraction)
+    out.y = mix(a.y, b.y, fraction)
+    out.z = mix(a.z, b.z, fraction)
+    out.yaw = a.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * fraction
+    out.pitch = mix(a.pitch, b.pitch, fraction)
+    return out
+  }
   return {
     ...p, ...position(a, b, fraction),
     yaw: a.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * fraction,
@@ -223,6 +232,13 @@ export function smoother() {
   const MAX_EXTRAP_SEC = 0.12
   let stateSlab = null
   const simdIdx = []
+  const viewPlayersRing = [[], []]
+  const viewSlotsRing = [
+    Array.from({length: MAX_SLOTS}, () => ({})),
+    Array.from({length: MAX_SLOTS}, () => ({}))
+  ]
+  const viewObjRing = [{}, {}]
+  let ringParity = 0
   function ensureStateSlab(minCount) {
     if (!isWasmSimdActive()) return null
     if (!stateSlab || stateSlab.backend !== 'wasm-simd' || stateSlab.capacity < minCount) {
@@ -352,12 +368,27 @@ export function smoother() {
     extraSpawns?.clear()
     const maxJump = latest.shared ? 16 : 6
     const maxJumpSq = maxJump * maxJump
-    const slab = latest.players.length >= SIMD_INTERP_THRESHOLD ? ensureStateSlab(latest.players.length) : null
-    const players = latest.players.map((p, i) => {
-      if (p.vacant || p.distant) return p
+    const srcPlayers = latest.players
+    const nPlayers = srcPlayers.length
+    const slab = nPlayers >= SIMD_INTERP_THRESHOLD ? ensureStateSlab(nPlayers) : null
+    ringParity = (ringParity + 1) & 1
+    const players = viewPlayersRing[ringParity]
+    const slotPool = viewSlotsRing[ringParity]
+    players.length = nPlayers
+    simdIdx.length = 0
+    for (let i = 0; i < nPlayers; i++) {
+      const p = srcPlayers[i]
+      if (!p || p.vacant || p.distant) {
+        players[i] = p
+        continue
+      }
       if (p.id !== id) {
         const from = a.players[i], to = b.players[i]
-        if (!from || !to || from.vacant || to.vacant || from.distant || to.distant) return p
+        if (!from || !to || from.vacant || to.vacant || from.distant || to.distant) {
+          players[i] = p
+          continue
+        }
+        const outSlot = i < MAX_SLOTS ? slotPool[i] : null
         // Bounded velocity dead-reckoning (<=120ms) when a mid/far-tier pilot
         // holds the same snapshot across staggered 20 Hz / 6 Hz updates.
         if (i < MAX_SLOTS && from === to && to.hp > 0 && !replaced(to, p)) {
@@ -369,13 +400,18 @@ export function smoother() {
               extrapOrigin.x = to.x; extrapOrigin.y = to.y + 1.6; extrapOrigin.z = to.z
               extrapEnd.x = to.x + dx; extrapEnd.y = to.y + 1.6 + dy; extrapEnd.z = to.z + dz
               if (!blocked(extrapOrigin, extrapEnd, .92, latest.damageChunks, latest.airspace)) {
-                return {...p, x: to.x + dx, y: to.y + dy, z: to.z + dz}
+                Object.assign(outSlot, p)
+                outSlot.x = to.x + dx; outSlot.y = to.y + dy; outSlot.z = to.z + dz
+                players[i] = outSlot
+                continue
               }
             }
           }
         }
         let fraction = k
-        if (seated && k > 0 && k < 1 && distance(from, to) > .001 &&
+        const segDist = (seated && k > 0 && k < 1) ? distance(from, to) : 0
+        const skipFarCrowdWall = latest.shared && observer && Math.hypot(to.x - observer.x, to.z - observer.z) > 120
+        if (segDist > 1.6 && !skipFarCrowdWall &&
             !clearSegment(from, to, a.damageChunks, a.airspace)) fraction = 1
         if (slab) {
           simdIdx.push(i)
@@ -389,15 +425,18 @@ export function smoother() {
           slab.b.yaw[slot] = to.yaw; slab.b.pitch[slot] = to.pitch
           slab.frac[slot] = fraction
           slab.flags[slot] = skip ? STATE_FLAG_SKIP : 0
-          return p
+          players[i] = p
+          continue
         }
-        return remote(p, from, to, fraction, maxJump)
+        players[i] = remoteInto(outSlot, p, from, to, fraction, maxJump)
+        continue
       }
       if (hasHeading && p.hp) {
-        return predict(latest, {...p, yaw: headingYaw, pitch: headingPitch}, null, dt, true)
+        players[i] = predict(latest, {...p, yaw: headingYaw, pitch: headingPitch}, null, dt, true)
+        continue
       }
-      return predict(latest, p, input, dt, age > .3 || dt > .16)
-    })
+      players[i] = predict(latest, p, input, dt, age > .3 || dt > .16)
+    }
     if (slab && simdIdx.length > 0) {
       const count = simdIdx.length
       if (count >= SIMD_INTERP_THRESHOLD) {
@@ -409,17 +448,28 @@ export function smoother() {
           if (outFlags[s]) continue
           const pi = simdIdx[s]
           const p = players[pi]
-          players[pi] = {...p, x: out.x[s], y: out.y[s], z: out.z[s], yaw: out.yaw[s], pitch: out.pitch[s]}
+          if (pi < MAX_SLOTS) {
+            const outSlot = slotPool[pi]
+            Object.assign(outSlot, p)
+            outSlot.x = out.x[s]; outSlot.y = out.y[s]; outSlot.z = out.z[s]
+            outSlot.yaw = out.yaw[s]; outSlot.pitch = out.pitch[s]
+            players[pi] = outSlot
+          } else {
+            players[pi] = {...p, x: out.x[s], y: out.y[s], z: out.z[s], yaw: out.yaw[s], pitch: out.pitch[s]}
+          }
         }
       } else {
         for (let s = 0; s < count; s++) {
           const pi = simdIdx[s]
-          players[pi] = remote(players[pi], a.players[pi], b.players[pi], slab.frac[s], maxJump)
+          const outSlot = pi < MAX_SLOTS ? slotPool[pi] : null
+          players[pi] = remoteInto(outSlot, players[pi], a.players[pi], b.players[pi], slab.frac[s], maxJump)
         }
       }
       simdIdx.length = 0
     }
-    const view = {...latest, players, events: []}
+    const view = Object.assign(viewObjRing[ringParity], latest)
+    view.players = players
+    view.events = []
     if (age > .3 && view.shotMs != null) view.shotMs = null
     return view
   }

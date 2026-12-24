@@ -86,7 +86,10 @@ export function rippleField() {
   }
 
   function inject(p,t,offset) {
-    if (!p || p.vacant || p.distant || !(p.hp>0) || p.y>=0 || p.y<seaLevel-.2 || isLand(p.x,p.z)) return
+    if (!p || p.vacant || p.distant || !(p.hp>0) || p.y>=0 || p.y<seaLevel-.2) return
+    const rx=p.x/pitch-originX, rz=p.z/pitch-originZ
+    if (rx<-4 || rz<-4 || rx>side+4 || rz>side+4) return
+    if (isLand(p.x,p.z)) return
     const x=(p.x-p.vx*offset)/pitch-originX
     const z=(p.z-p.vz*offset)/pitch-originZ
     if (!(x>2 && z>2 && x<side-3 && z<side-3)) return
@@ -113,10 +116,11 @@ export function rippleField() {
     region.set((originX-.5)*pitch,(originZ-.5)*pitch,1/span)
   }
 
-  function update(t,delta,state,me,camera) {
+  function update(t,delta,state,me,camera,auxBusy=false,crowdHeavy=false) {
     if (!me || camera.position.y>21 || delta>.24) { clear(); return }
     accumulator+=Math.min(delta,.1)
     if (accumulator<dt) return
+    if (auxBusy && accumulator<dt*2.2) return
     const x=Math.round(me.x/pitch)-side/2, z=Math.round(me.z/pitch)-side/2
     if (moving) {
       shift(h,x-originX,z-originZ)
@@ -138,6 +142,7 @@ export function rippleField() {
       if (state) for (const p of state.players) if (p.id!==me.id) inject(p,t-accumulator,accumulator)
       if (life<=0) {
         if (moving) clear()
+        if (crowdHeavy && accumulator>dt) accumulator=0
         continue
       }
       advance(h,previous,loss)
@@ -146,6 +151,7 @@ export function rippleField() {
       previous=swap
       life-=dt
       moving=true
+      if (crowdHeavy && accumulator>dt) accumulator=0
     }
     if (moving) upload()
   }

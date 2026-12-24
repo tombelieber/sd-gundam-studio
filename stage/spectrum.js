@@ -59,7 +59,7 @@ export function spectrum(scene,uniforms){
    u.seed.value=seed;u.scale.value=size
    mesh.visible=true
  }
- function emit(kind,p,axis,t,hold,seed=0,scale=1,length=24,skipGestures=false){
+ function emit(kind,p,axis,t,hold,seed=0,scale=1,length=24,skipGestures=false,skipFilaments=false){
    const s=moment(kind,t,hold,seed,scale)
    if(!s)return
    uniforms.opticalCover.value=1
@@ -87,7 +87,7 @@ export function spectrum(scene,uniforms){
       const width=rose?.421*size:veil?size*.95+.324*reach:ruby?size*.72+.181*reach:.667*size
       if(reach>.002)paint(band,s,source,axis,reach,width,1)
    }
-   if(!skipGestures){
+   if(!skipGestures&&!skipFilaments){
       pen.align(p,axis,size)
       gestures(pen,s,travel/size)
    }

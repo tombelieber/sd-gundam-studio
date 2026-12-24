@@ -7,6 +7,65 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-24-webgpu-120hz-50p-hk-pvp': Object.freeze([
+    {
+      id: 'v132-webgpu-120hz-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v132-webgpu-120hz-before.webp'),
+      after: M('v132-webgpu-120hz-after.webp'),
+      title: {
+        en: 'Before: Mid-Flight Shader Stalls → After: Native WebGPU 120Hz Lock, Bicubic Facade Detail & 50+ Pilot HK Battles',
+        'zh-HK': '對比：舊版跨區同混戰偶發卡頓 → 新版原生 WebGPU 120Hz 滿幀鎖死、近距離大廈銳利紋理與 50+ 人維港大戰',
+        'zh-TW': '對比：舊版跨區與混戰偶發掉幀 → 新版原生 WebGPU 120Hz 滿幀鎖定、近距離大樓銳利紋理與 50+ 人維港激戰',
+        'zh-CN': '对比：旧版跨区与混战偶发掉帧 → 新版原生 WebGPU 120Hz 满帧锁定、近距离大厦锐利纹理与 50+ 人维港激战',
+        ja: '比較：従来の飛行中カクつき → ネイティブWebGPU 120Hz安定描画・高精細ビル外装＆50機超の香港大乱戦',
+        ko: '비교: 기존 비행 중 끊김 → 네이티브 WebGPU 120Hz 고정·고해상도 빌딩 외벽 및 50인+ 홍콩 대규모 교전',
+        th: 'เทียบ: เดิมมีจังหวะสะดุดกลางเวหา → ใหม่ WebGPU 120Hz ลื่นนิ่ง ผิวตึกคมชัดระยะใกล้ และศึกฮ่องกง 50+ นักบิน'
+      },
+      caption: {
+        en: 'Pre-warmed GPU rendering pipelines, bicubic close-up building filtering, and lower memory churn keep fast Wan Chai → Central → The Peak flights and 50+ pilot Hong Kong firefights locked at 120Hz with automatic WebGL2 fallback.',
+        'zh-HK': '預先完成機體、倒塌大廈同避風塘水面反射嘅著色管線預熱，配合近距離雙三次銳利大廈紋理同大幅減少記憶體負擔，無論由灣仔高速飛越中環上山頂定 50+ 人同場激戰都鎖實 120Hz（不支援裝置自動無縫切換 WebGL2）。',
+        'zh-TW': '預先完成機體、倒塌大樓與避風塘水面反射的著色管線預熱，配合近距離雙三次銳利建築紋理並大幅降低記憶體負擔，無論由灣仔高速飛越中環上太平山頂或 50+ 人同場激戰皆穩定鎖定 120Hz（不支援裝置自動切換 WebGL2）。',
+        'zh-CN': '预先完成机体、倒塌大厦与避风塘水面反射的着色管线预热，配合近距离双三次锐利建筑纹理并大幅降低内存负担，无论由湾仔高速飞越中环上太平山顶或 50+ 人同场激战皆稳定锁定 120Hz（不支持设备自动切换 WebGL2）。',
+        ja: '機体・ビル倒壊・水面反射の描画パイプライン事前準備と近距離バイキュービック補間により、湾仔から中環・ピークへの高速飛行や50機以上の同時交戦でも120Hzを維持します（非対応環境は自動でWebGL2へ切替）。',
+        ko: '기체·빌딩 붕괴·수면 반사 파이프라인 사전 예열과 근거리 바이큐빅 건물 필터링으로 완차이→센트럴→피크 고속 비행과 50인 이상 동시 교전에서도 120Hz를 안정적으로 유지합니다(미지원 환경은 WebGL2 자동 전환).',
+        th: 'เตรียมไปป์ไลน์กราฟิกล่วงหน้าทั้งหุ่น ตึกถล่ม และเงาสะท้อนน้ำ พร้อมการกรองพื้นผิวตึกระยะใกล้แบบไบคิวบิก ทำให้บินความเร็วสูงจากหว่านไจ๋ผ่านเซ็นทรัลขึ้นเดอะพีคและการปะทะพร้อมกันกว่า 50 นักบินนิ่งที่ 120Hz (สลับเป็น WebGL2 อัตโนมัติเมื่ออุปกรณ์ไม่รองรับ)'
+      }
+    },
+    {
+      id: 'v132-mobile-webkit-120hz',
+      kind: 'single',
+      src: M('v132-mobile-webkit-120hz.webp'),
+      tag: {
+        en: 'MOBILE WEBGPU · INSTANT HANGAR',
+        'zh-HK': '手機 WebGPU・秒入機庫',
+        'zh-TW': '行動版 WebGPU・快速入機庫',
+        'zh-CN': '手机 WebGPU・快速入机库',
+        ja: 'モバイルWebGPU・高速起動',
+        ko: '모바일 WebGPU · 빠른 격납고 진입',
+        th: 'WebGPU มือถือ · เข้าโรงเก็บไว'
+      },
+      title: {
+        en: 'Faster iOS & Mobile Chrome Boot, Lower Memory Footprint & Crisp 60–120 FPS Touch Combat',
+        'zh-HK': 'iOS Safari／Chrome 啟動更快、記憶體大幅減半＋流暢 60–120 FPS 觸控對戰',
+        'zh-TW': 'iOS Safari／Chrome 啟動更快、記憶體大幅減半＋流暢 60–120 FPS 觸控對戰',
+        'zh-CN': 'iOS Safari／Chrome 启动更快、内存大幅减半＋流畅 60–120 FPS 触控对战',
+        ja: 'iOS Safari／モバイルChromeの高速起動・省メモリ化＆滑らかな60–120 FPS操作',
+        ko: 'iOS Safari / 모바일 Chrome 부팅 가속 · 메모리 절감 및 60–120 FPS 터치 전투',
+        th: 'เข้าเกมบน iOS Safari และ Chrome มือถือไวขึ้น ใช้หน่วยความจำน้อยลง พร้อมสู้ลื่น 60–120 FPS'
+      },
+      caption: {
+        en: 'Frame-budgeted background shader preparation and compact 4-byte vertex packing cut mobile Hangar readiness to under two seconds while keeping full Hong Kong skylines and responsive 60–120 FPS touch controls across phones and laptops.',
+        'zh-HK': '全新分段背景著色預熱同緊湊頂點壓縮，令 iPhone Safari／Chrome 入機庫準備時間縮短至兩秒內，同時保留完整香港維港天際線同順滑 60–120 FPS 觸控手感。',
+        'zh-TW': '全新分段背景著色預熱與緊湊頂點壓縮，讓 iPhone Safari／Chrome 進入機庫準備時間縮短至兩秒內，同時保留完整香港維港天際線與順暢 60–120 FPS 觸控手感。',
+        'zh-CN': '全新分段背景着色预热与紧凑顶点压缩，让 iPhone Safari／Chrome 进入机库准备时间缩短至两秒内，同时保留完整香港维港天际线与顺畅 60–120 FPS 触控手感。',
+        ja: 'バックグラウンドでの段階的シェーダー準備とコンパクト頂点形式により、iPhoneのSafari／Chromeでも約2秒で格納庫が完了し、香港の街並みと60〜120 FPSの軽快な操作を両立します。',
+        ko: '프레임 예산 기반 백그라운드 셰이더 준비와 고밀도 정점 압축으로 iPhone Safari/Chrome 격납고 준비 시간을 2초 이내로 단축하고 홍콩 스카이라인과 60–120 FPS 터치 반응성을 모두 유지합니다.',
+        th: 'จัดสรรการเตรียมเชดเดอร์เบื้องหลังและบีบอัดข้อมูลโมเดลให้กะทัดรัด ช่วยให้เข้าโรงเก็บบน iPhone Safari/Chrome พร้อมเล่นในไม่ถึงสองวินาที โดยคงเส้นขอบฟ้าฮ่องกงและการควบคุมสัมผัส 60–120 FPS ครบถ้วน'
+      }
+    }
+  ]),
   '2026-12-22-four-gundams-studio-4k-reels': Object.freeze([
     {
       id: 'v131-four-units-compare',

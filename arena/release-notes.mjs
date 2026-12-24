@@ -26,9 +26,9 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-22-four-gundams-studio-4k-reels',
-    version: 'v1.31',
-    date: '2026-12-22',
+    id: '2026-12-24-webgpu-120hz-50p-hk-pvp',
+    version: 'v1.32',
+    date: '2026-12-24',
     category: 'performance',
     featured: true,
     badge: {
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Native WebGPU 120Hz Engine, Sharp Close-Up HK Facades & 50+ Pilot Open-World Battles',
+      'zh-HK': '原生 WebGPU 120Hz 引擎上線 · 近距離銳利香港大廈外牆＋50+ 人維港流暢混戰',
+      'zh-TW': '原生 WebGPU 120Hz 引擎上線 · 近距離銳利香港大樓外牆＋50+ 人維港流暢混戰',
+      'zh-CN': '原生 WebGPU 120Hz 引擎上线 · 近距离锐利香港大厦外墙＋50+ 人维港流畅混战',
+      ja: 'ネイティブWebGPU 120Hzエンジン始動・高精細ビル外装＆50機超の香港オープンバトル',
+      ko: '네이티브 WebGPU 120Hz 엔진 탑재 · 초근접 홍콩 빌딩 선명화 및 50인+ 오픈월드 교전',
+      th: 'อัปเกรดเอนจิน WebGPU 120Hz แท้ · ผิวตึกฮ่องกงคมกริบระยะใกล้ และศึกโอเพ่นเวิลด์ 50+ นักบิน'
+    },
+    summary: {
+      en: 'Upgraded Arena onto a native WebGPU 120Hz rendering pipeline across desktop, MacBook Retina, iOS Safari, and mobile Chrome—with seamless automatic WebGL2 fallback. Eliminated first-collapse, harbour-reflection, and multi-suit cold-start stalls, sharpened close-up Hong Kong building facades with bicubic filtering, cut geometry memory in half, and tuned 50+ pilot cross-harbour battles for locked high-refresh combat.',
+      'zh-HK': 'Arena 正式升級原生 WebGPU 120Hz 渲染引擎，全面覆蓋桌面電腦、MacBook Retina、iOS Safari 同手機版 Chrome（不支援裝置自動無縫切換 WebGL2）。徹底消滅首棟大廈倒塌、避風塘水面反射同多機入鏡嘅冷啟動卡頓，加入近距離雙三次銳利大廈外牆過濾、將幾何記憶體減半，並確保 50+ 人維港跨區追逐同集中混戰全程鎖實高幀率。',
+      'zh-TW': 'Arena 正式升級原生 WebGPU 120Hz 渲染引擎，全面支援桌面電腦、MacBook Retina、iOS Safari 與行動版 Chrome（不支援裝置自動無縫切換 WebGL2）。徹底消除首棟大樓倒塌、避風塘水面反射與多機入鏡的冷啟動停頓，加入近距離雙三次銳利建築外牆過濾、將幾何記憶體減半，並確保 50+ 人維港跨區追逐與集中混戰全程維持高流暢度。',
+      'zh-CN': 'Arena 正式升级原生 WebGPU 120Hz 渲染引擎，全面支持桌面电脑、MacBook Retina、iOS Safari 与手机版 Chrome（不支持设备自动无缝切换 WebGL2）。彻底消除首栋大厦倒塌、避风塘水面反射与多机入镜的冷启动停顿，加入近距离双三次锐利建筑外墙过滤、将几何内存减半，并确保 50+ 人维港跨区追逐与集中混战全程维持高流畅度。',
+      ja: 'デスクトップ、MacBook Retina、iOS Safari、モバイルChrome向けにネイティブWebGPU 120Hz描画エンジンを導入しました（非対応端末は自動でWebGL2へフォールバック）。初回ビル倒壊・避風塘の水面反射・多機体登場時の引っかかりを解消し、近距離ビル外装のバイキュービック鮮明化とジオメトリメモリ半減により、50機超の香港全域バトルでも滑らかな高フレームレートを実現します。',
+      ko: '데스크톱, MacBook Retina, iOS Safari, 모바일 Chrome 전반에 네이티브 WebGPU 120Hz 렌더링 엔진을 적용했습니다(미지원 기기는 WebGL2 자동 전환). 첫 빌딩 붕괴·수면 반사·다수 기체 등장 시의 초기 끊김을 제거하고, 근거리 홍콩 빌딩 외벽 바이큐빅 필터링과 지오메트리 메모리 절반 절감으로 50인 이상 대규모 홍콩 교전에서도 흔들림 없는 고주사율을 유지합니다.',
+      th: 'อัปเกรด Arena สู่เอนจินเรนเดอร์ WebGPU 120Hz บนเดสก์ท็อป MacBook Retina, iOS Safari และ Chrome บนมือถือ พร้อมสลับเป็น WebGL2 อัตโนมัติเมื่ออุปกรณ์ไม่รองรับ ขจัดอาการสะดุดครั้งแรกตอนตึกถล่ม เงาสะท้อนอ่าว และเมื่อหุ่นหลายเครื่องเข้าฉาก เพิ่มความคมชัดผนังตึกฮ่องกงระยะใกล้ ลดการใช้หน่วยความจำโมเดลลงครึ่งหนึ่ง และรองรับศึกใหญ่กว่า 50 นักบินทั่วอ่าววิกตอเรียอย่างลื่นไหล'
+    },
+    highlights: {
+      en: [
+        'Locked 120Hz district flight & 5v5 combat: pre-warmed building collapse, typhoon-shelter fleets, peak tramways, and all four Gundam rigs eliminate cold-start hitches across Wan Chai, Central, Victoria Harbour, and Kowloon.',
+        '50+ pilot Hong Kong open-world readiness: coordinated shadow, reflection, and HUD scheduling plus zero-allocation network smoothing keep cross-harbour chases and 50+ pilot firefights responsive at 60–120 FPS.',
+        'Crisper close-up towers & faster mobile boot: bicubic facade filtering and overlapping district streaming remove close-range window blur, while Safari/mobile shader pacing gets you into the Hangar in under two seconds.'
+      ],
+      'zh-HK': [
+        '120Hz 跨區高速飛行與 5v5 零卡頓：預先預熱大廈倒塌、銅鑼灣避風塘船隊、山頂纜車同齊四部高達模型管線，由灣仔飛越中環上山頂或九龍激戰全程零突發凍結。',
+        '50+ 人香港開放世界同場激戰：錯開陰影、水面反射同介面更新時序，配合零垃圾回收網絡平滑插值，即使 50+ 架機體跨海追逐同集中火力混戰依然順滑跟手。',
+        '近睇大廈更銳利＋手機秒入機庫：雙三次外牆紋理過濾同無縫跨區載入令貼近高樓時窗格依然清晰，iOS Safari／Chrome 入機庫準備時間更大幅縮短至兩秒內。'
+      ],
+      'zh-TW': [
+        '120Hz 跨區高速飛行與 5v5 零停頓：預先預熱大樓倒塌、銅鑼灣避風塘船隊、山頂纜車與四架鋼彈模型管線，由灣仔飛越中環上太平山頂或九龍激戰全程零突發凍結。',
+        '50+ 人香港開放世界同場激戰：錯開陰影、水面反射與介面更新時序，配合零額外配置網路平滑插值，即使 50+ 架機體跨海追逐與集中火力混戰依然順暢跟手。',
+        '近看大樓更銳利＋手機快速入機庫：雙三次外牆紋理過濾與無縫跨區載入讓貼近高樓時窗格依然清晰，iOS Safari／Chrome 進入機庫準備時間更大幅縮短至兩秒內。'
+      ],
+      'zh-CN': [
+        '120Hz 跨区高速飞行与 5v5 零停顿：预先预热大厦倒塌、铜锣湾避风塘船队、山顶缆车与四台高达模型管线，由湾仔飞越中环上太平山顶或九龙激战全程零突发冻结。',
+        '50+ 人香港开放世界同场激战：错开阴影、水面反射与界面更新时序，配合零额外分配网络平滑插值，即使 50+ 台机体跨海追逐与集中火力混战依然顺畅跟手。',
+        '近看大厦更锐利＋手机快速入机库：双三次外墙纹理过滤与无缝跨区加载让贴近高楼时窗格依然清晰，iOS Safari／Chrome 进入机库准备时间更大幅缩短至两秒内。'
+      ],
+      ja: [
+        '120Hz高速飛行＆5v5の引っかかり解消：ビル倒壊・避風塘の船団・ピークトラム・全4機の描画パイプラインを事前準備し、湾仔〜中環〜ピーク横断や九龍決戦での初回フリーズをゼロに。',
+        '50機超の香港オープンワールド交戦に対応：影・水面反射・HUD更新の分散スケジューリングと省アロケーション通信補間により、大人数の追撃戦や乱戦でも60〜120 FPSの応答性をキープ。',
+        '近距離ビル外装の高精細化＆モバイル高速起動：バイキュービック補間とシームレスな地区読込で窓枠のぼやけを抑え、iOS Safari／Chromeでも2秒以内に格納庫へ入れます。'
+      ],
+      ko: [
+        '120Hz 구역 횡단 비행 & 5v5 끊김 제로: 빌딩 붕괴·타이푼 셸터 선단·피크 트램·4기 건담 파이프라인을 사전 예열해 완차이~센트럴~피크 비행과 구룡 교전의 초기 멈춤을 완전히 해소했습니다.',
+        '50인+ 홍콩 오픈월드 대규모 교전 최적화: 그림자·수면 반사·HUD 갱신 분배와 무할당 네트워크 보간으로 다수 기체가 동시에 추격하고 사격해도 60–120 FPS 반응성을 유지합니다.',
+        '근거리 빌딩 외벽 선명화 & 모바일 2초 부팅: 바이큐빅 외벽 필터링과 겹침 스트리밍으로 건물 근접 시 창문 번짐을 줄이고 iOS Safari/Chrome 격납고 진입 속도를 2초 이내로 앞당겼습니다.'
+      ],
+      th: [
+        'บินข้ามเขตและสู้ 5v5 นิ่งระดับ 120Hz: เตรียมไปป์ไลน์ตึกถล่ม กองเรืออ่าวหลบพายุ รถรางเดอะพีค และหุ่นทั้ง 4 เครื่องล่วงหน้า ขจัดอาการค้างจังหวะแรกทั่วหว่านไจ๋ เซ็นทรัล และเกาลูน',
+        'รองรับศึกโอเพ่นเวิลด์ฮ่องกง 50+ นักบิน: จัดจังหวะเงา ภาพสะท้อนน้ำ และ HUD ไม่ให้ชนกัน พร้อมระบบสมูทตำแหน่งแบบไม่สร้างขยะหน่วยความจำ ให้การไล่ล่าข้ามฟากอ่าวตอบสนองไว 60–120 FPS',
+        'ตึกระยะใกล้คมชัดขึ้น & มือถือเข้าเกมไวใน 2 วินาที: กรองพื้นผิวอาคารแบบไบคิวบิกและสตรีมเขตต่อเนื่องลดความเบลอของหน้าต่างตึก พร้อมเร่งการเข้าโรงเก็บบน iOS Safari/Chrome ให้พร้อมเล่นทันใจ'
+      ]
+    },
+    tip: {
+      en: { keys: ['120Hz', 'Tab', 'Auto'], text: 'WebGPU activates automatically on supported desktop and mobile browsers (with instant WebGL2 fallback). Hold Tab anytime in Open-World PvP or Free Flight to inspect live room population across Hong Kong.' },
+      'zh-HK': { keys: ['120Hz', 'Tab', '自動引擎'], text: '支援嘅桌面與手機瀏覽器會自動啟用 WebGPU 120Hz 加速（舊裝置自動切換 WebGL2）；喺開放世界對戰或自由飛行按住 Tab 即可即時查看全港在線機師名單。' },
+      'zh-TW': { keys: ['120Hz', 'Tab', '自動引擎'], text: '支援的桌面與行動瀏覽器會自動啟用 WebGPU 120Hz 加速（舊裝置自動切換 WebGL2）；在開放世界對戰或自由飛行按住 Tab 即可即時查看全港線上駕駛名單。' },
+      'zh-CN': { keys: ['120Hz', 'Tab', '自动引擎'], text: '支持的桌面与手机浏览器会自动启用 WebGPU 120Hz 加速（旧设备自动切换 WebGL2）；在开放世界对战或自由飞行按住 Tab 即可即时查看全港在线机师名单。' },
+      ja: { keys: ['120Hz', 'Tab', '自動切替'], text: '対応ブラウザではWebGPU 120Hzが自動で有効になります（非対応環境は自動でWebGL2動作）。オープンワールドではTab長押しで香港全域の参加パイロット一覧を確認できます。' },
+      ko: { keys: ['120Hz', 'Tab', '자동 엔진'], text: '지원되는 데스크톱 및 모바일 브라우저에서 WebGPU 120Hz가 자동 활성화됩니다(구형 기기는 WebGL2 자동 전환). 오픈월드에서 Tab을 길게 눌러 홍콩 전역의 실시간 파일럿 목록을 확인하세요.' },
+      th: { keys: ['120Hz', 'Tab', 'อัตโนมัติ'], text: 'เบราว์เซอร์ที่รองรับทั้งคอมและมือถือจะเปิดใช้ WebGPU 120Hz อัตโนมัติ (สลับเป็น WebGL2 ทันทีเมื่อไม่รองรับ) กด Tab ค้างในโหมดโอเพ่นเวิลด์เพื่อดูรายชื่อนักบินทั้งหมดในห้องได้ทันที' }
+    }
+  },
+  {
+    id: '2026-12-22-four-gundams-studio-4k-reels',
+    version: 'v1.31',
+    date: '2026-12-22',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'STUDIO',
+      'zh-HK': '四機登場',
+      'zh-TW': '四機登場',
+      'zh-CN': '四机登场',
+      ja: '4機集結',
+      ko: '4기 집결',
+      th: 'ครบ 4 หุ่น'
     },
     title: {
       en: 'Four Gundams in 3D Studio, Four 4K 60fps Reels & Cmd+K Quick Jump',

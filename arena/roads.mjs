@@ -42,7 +42,7 @@ export function roads(scene,pavement,options=null) {
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
   const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
-  let shelter, crossings, frameParity = 0, lastSimTime = NaN
+  let shelter, crossings, frameParity = 0, lastSimTime = NaN, lastDmgLen = 0, lastCamX = NaN, lastCamY = NaN, lastCamZ = NaN, lastWet = NaN, lastNight = NaN, lastQuality = -1
   function enclosure() {
     if(!shelter) {
       shelter=fortressCover()
@@ -138,7 +138,14 @@ export function roads(scene,pavement,options=null) {
       // Near the streets, let the bridge beams occlude the live sun.
       // Skip this pass over the battle deck and at cruising altitude.
       const {x,y,z}=camera.position
-      raised.castShadow = quality.value===2 && y<24 && isLand(x,z)
+      const castRaised = quality.value===2 && y<24 && isLand(x,z)
+      if (raised.castShadow !== castRaised) {
+        raised.castShadow = castRaised
+        if (castRaised) {
+          let cur = raised
+          while (cur && !cur.isScene) { cur.layers?.enable?.(1); cur = cur.parent }
+        } else raised.layers?.disable?.(1)
+      }
       wet.value = weather?.wet ?? 0
       night.value = Math.max(weather?.night ?? 0,(weather?.rain ?? 0)*.48)
       clock.value=t%18
@@ -146,13 +153,23 @@ export function roads(scene,pavement,options=null) {
       const flight=!!state?.airspace&&!state.clash
       if(flight)enclosure().visible=true
       else if(shelter)shelter.visible=false
+      const envChanged = Math.abs(wet.value - lastWet) > 0.001 || Math.abs(night.value - lastNight) > 0.001 || quality.value !== lastQuality
       const simTime = Number.isFinite(state?.time) ? state.time : t
-      const hasDmg = !!(state?.damageChunks && state.damageChunks.length)
-      const continuous = simTime > lastSimTime && simTime - lastSimTime < 0.05
+      const dmgLen = state?.damageChunks?.length || 0
+      const dmgChanged = dmgLen !== lastDmgLen
+      const sameSimTime = simTime === lastSimTime
+      const camStill = Math.abs(x - lastCamX) + Math.abs(y - lastCamY) + Math.abs(z - lastCamZ) < 1.8
+      const continuous = simTime >= lastSimTime && simTime - lastSimTime < 0.05
       const parity = frameParity++
-      const throttle = quality.value === 0 || (coarseMobile && quality.value <= 1 && !flight)
-      if (throttle && !hasDmg && continuous && parity > 0 && (parity & 1) === 1) return
+      const highHz = dt > 0 && dt < 0.0115
+      const auxBusy = Boolean(highHz && (scene.userData?.shadowBusyFrame || scene.userData?.mirrorBusyFrame || scene.userData?.pacerBusyFrame))
+      const crowdHeavy = (scene.userData?.crowdPilots ?? 0) > 18
+      const throttle = quality.value === 0 || (coarseMobile && quality.value <= 1 && !flight) || (!flight && highHz) || (crowdHeavy && highHz)
+      if (!dmgChanged && !envChanged && continuous && parity > 0 && ((sameSimTime && camStill) || auxBusy || (throttle && (parity & 1) === 1))) return
       lastSimTime = simTime
+      lastDmgLen = dmgLen
+      lastCamX = x; lastCamY = y; lastCamZ = z
+      lastWet = wet.value; lastNight = night.value; lastQuality = quality.value
       move(simTime,camera,quality.value,flight,state?.damageChunks)
     },
     dispose() {
