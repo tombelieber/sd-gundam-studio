@@ -572,10 +572,10 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     }
     if (!next || pending) return
     if (count >= detailBudget) {
-      // Lower swap hysteresis margin to 8u when the pilot is right beside a district (<20u)
-      // so approaching adjacent Sheung Wan UBS (District 16, ~26u from Central District 2)
-      // upgrades immediately instead of deadlocking on 512x512 base.
-      const swapMargin = next.distance < 20 ? 8 : 30
+      // Lower swap hysteresis margin to 2u when inside an overlapping district (next.distance === 0)
+      // and 8u when right beside a district (<20u) so overlapping TST (District 1 + 15 One Peking UBS)
+      // and Central/Sheung Wan (District 2 + 16) upgrade immediately without thrashing mid-route streaming.
+      const swapMargin = next.distance === 0 ? 2 : (next.distance < 20 ? 8 : 30)
       if (!worst || worst.distance < next.distance + swapMargin || (worst.hold > 0 && worst.hold < .45)) return
       evict(worst)
     }

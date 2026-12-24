@@ -696,6 +696,7 @@ test('WebGPU cloned survey material compiles byte-identical WGSL with textureSam
   assert.equal(resLin.fs, resPrep.fs, 'cloned LinearFilter district must produce byte-identical WGSL to prepare()')
   assert.equal(resMip.fs, resPrep.fs, 'cloned LinearMipmapLinearFilter district must produce byte-identical WGSL to prepare()')
   assert.ok(resLin.main.includes('textureSample('), 'survey atlas must use filtered textureSample()')
+  assert.ok(resLin.main.includes('textureSampleLevel('), 'close-up Cardinal Bicubic magnification branch must emit textureSampleLevel(..., 0.0)')
   assert.equal(resLin.main.includes('textureLoad('), false, 'survey atlas must NOT regress to unfiltered textureLoad()')
   assert.ok(resLin.main.includes('discard;'), 'alphaTest=0.42 must emit fragment discard')
   assert.match(resLin.main, /EmissiveColor\s*=\s*\(\s*\(\s*nodeVar\d+\[\s*1u\s*\]\s*\*\s*vec3<f32>\(\s*vBreachEmissiveScale\s*\)\s*\)\s*\+\s*vBreachMoltenGlow\s*\)/,
@@ -813,4 +814,50 @@ test('WebGPU surveyDistricts seeds shared lightweight _cacheShadowNodes across a
   assert.ok(sh1.fs.includes('discard;'), 'shadow pass retains alphaTest discard')
   assert.ok(sh1.boundMaps.includes(b1.material.map), 'District 1 shadow pass dynamically resolves b1.material.map')
   assert.ok(sh2.boundMaps.includes(b2.material.map), 'District 2 shadow pass dynamically resolves b2.material.map')
+})
+
+test('2u overlapping-district swapMargin at next.distance===0 unlocks TST One Peking UBS (District 15 inside District 1) without inflating q=1 route detailBudget', async t => {
+  const scene = new Scene()
+  const group = surveyDistricts(
+    scene,
+    assets(1, 3, 15),
+    null,
+    null,
+    async (_url, _id, tier, _sig, opts) => {
+      const res = tier === 'detail' ? (opts?.maxResolution ?? 2048) : 1024
+      return { geometry: new BufferGeometry(), map: new Texture({ width: res, height: res }), scale: 1, min: [0, 0, 0], resolution: res }
+    },
+    null,
+    { coarseMobile: false, isWebGPU: true }
+  )
+  t.after(() => group.dispose())
+  await group.ready
+
+  // Desktop WebGPU q=1 keeps detailBudget=1 (zero mid-route WebKit texture-swap stalls);
+  // preload District 1 at low altitude, then rise to One Peking UBS roof where District 15
+  // distance === 0 and District 1 distance is ~7.2u (< old 8u deadlock threshold).
+  group.setQuality(1)
+  const tstLow = { position: new Vector3(110, 12, -55) }
+  group.update(1, 0.05, tstLow, {})
+  await tick()
+  assert.equal(group.inspect().detailBudget, 1)
+  assert.deepEqual(group.inspect().activeDetailIds, [1])
+
+  const onePekingUbs = { position: new Vector3(62.2, 29.8, -106.5) }
+  group.update(2, 0.5, onePekingUbs, {})
+  await tick()
+  let st = group.inspect()
+  const d1 = st.districts.find(d => d.id === 1)
+  const d15 = st.districts.find(d => d.id === 15)
+  assert.ok(d1.distance > 2 && d1.distance < 8, `expected District 1 roof distance in (2, 8), got ${d1.distance}`)
+  assert.equal(d15.distance, 0)
+  assert.equal(d15.tier, 'detail', '2u swapMargin at next.distance===0 must unlock overlapping One Peking UBS District 15')
+  assert.deepEqual(st.activeDetailIds, [15])
+
+  // At q=2 (High), detailBudget=2 keeps both overlapping TST District 1 & 15 crisp simultaneously
+  group.setQuality(2)
+  for (let i = 3; i < 6; i++) { group.update(i, 0.05, onePekingUbs, {}); await tick() }
+  st = group.inspect()
+  assert.equal(st.detailBudget, 2)
+  assert.deepEqual(st.activeDetailIds.slice().sort((a, b) => a - b), [1, 15])
 })

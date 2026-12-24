@@ -852,6 +852,12 @@ export function districtWeather(shared, options = null) {
       // binds each rendered object's own `material.map` per draw call instead of closing over
       // District #1's `mat` (which caused cross-district atlas bleed and mipLevelCount crashes on eviction).
       const texNode = TSL.materialReference('map', 'texture')
+      texNode.reference = mat
+      texNode.setNodeType('texture')
+      texNode.reference = null
+      texNode.node.setUpdateMatrix(false)
+      const baseTexNode = TSL.nodeObject(texNode.node)
+      const sampleMapLod0 = (uvNode) => baseTexNode.sample(uvNode).level(0)
       const evalSurvey = tslLocalFn(TSL, ([samp, texels, fp3, ptV, surveyV, nrmV, frontF]) => {
         const fwY = fp3.y
         const ao = surveyV.x, seed = surveyV.y, kind = surveyV.z
@@ -914,13 +920,23 @@ export function districtWeather(shared, options = null) {
           const concrete = TSL.vec3(0.048, 0.045, 0.042).mul(TSL.float(0.68).add(grime.mul(0.52)))
           setOut(TSL.mix(cavity, concrete, frame).mul(nightFade))
         })
-        // surveyDiffuse daylight rebalancing on walls
+        // surveyDiffuse daylight rebalancing on walls + close-up architectural micro-grain on non-glass concrete/cladding
         TSL.If(done.lessThan(0.5).and(daylight.greaterThan(0)).and(wall.greaterThan(0.01)).and(mplus.not()).and(feature.not()), () => {
           const lift = TSL.float(0.56).add(TSL.smoothstep(0, 23, ptV.y).mul(0.44))
           const late = TSL.smoothstep(0.05, 0.70, night)
           const skyD = TSL.mix(TSL.vec3(0.204, 0.271, 0.334), TSL.vec3(0.16, 0.151, 0.172), late)
           const sunD = TSL.mix(TSL.vec3(1.26, 1.124, 0.932), TSL.vec3(1.44, 0.704, 0.357), late)
-          const body = albedo.mul(skyD.mul(lift).add(sunD.mul(TSL.max(0, TSL.dot(n, uSun))).mul(TSL.float(1).sub(cloud.mul(0.87)))).add(TSL.max(0, TSL.dot(n.xz, TSL.vec2(-0.75, -0.59))).mul(lift).mul(0.062))).mul(ao)
+          const microClose = TSL.float(1).sub(TSL.smoothstep(0.30, 0.88, texels)).mul(TSL.float(1).sub(TSL.smoothstep(18, 46, range))).mul(TSL.step(0.5, uDetail))
+          const chromaWall = TSL.max(albedo.r, TSL.max(albedo.g, albedo.b)).sub(TSL.min(albedo.r, TSL.min(albedo.g, albedo.b)))
+          const matteMask = microClose.mul(TSL.float(1).sub(TSL.smoothstep(0.07, 0.19, chromaWall))).mul(TSL.smoothstep(0.24, 0.48, brightness))
+          const fwMicro = TSL.max(TSL.max(fp3.x, fp3.z), fp3.y)
+          const grainBand = TSL.float(1).sub(TSL.smoothstep(0.004, 0.028, fwMicro))
+          const tWall = TSL.normalize(TSL.vec2(n.z, n.x.negate()))
+          const uvMicro = TSL.vec2(TSL.dot(tWall, ptV.xz), ptV.y).mul(28.0)
+          const gi = TSL.floor(uvMicro), gf = TSL.fract(uvMicro), gs = gf.mul(gf).mul(TSL.vec2(3).sub(gf.mul(2)))
+          const gVal = TSL.mix(TSL.mix(hash21(gi), hash21(gi.add(TSL.vec2(1, 0))), gs.x), TSL.mix(hash21(gi.add(TSL.vec2(0, 1))), hash21(gi.add(TSL.vec2(1, 1))), gs.x), gs.y)
+          const fineGrain = gVal.sub(0.5).mul(0.065).mul(grainBand).mul(matteMask)
+          const body = albedo.mul(TSL.float(1).add(fineGrain)).mul(skyD.mul(lift).add(sunD.mul(TSL.max(0, TSL.dot(n, uSun))).mul(TSL.float(1).sub(cloud.mul(0.87)))).add(TSL.max(0, TSL.dot(n.xz, TSL.vec2(-0.75, -0.59))).mul(lift).mul(0.062))).mul(ao)
           mixOut(body, daylight.mul(wall).mul(0.56))
         })
         if (uNeon && uNeonArea) {
@@ -1547,12 +1563,43 @@ export function districtWeather(shared, options = null) {
         ]
       })
       const evalOut = TSL.Fn(() => {
-        const samp = texNode
+        const samp = texNode.toVar()
         const texSz = TSL.vec2(TSL.textureSize(texNode))
         const span = TSL.uv().mul(texSz)
         const dxS = TSL.dFdx(span), dyS = TSL.dFdy(span)
         const texels = TSL.abs(dxS.x.mul(dyS.y).sub(dxS.y.mul(dyS.x))).mul(TSL.inversesqrt(TSL.max(0.0001, TSL.dot(dxS, dxS).add(TSL.dot(dyS, dyS)).mul(0.5))))
         const fp3 = TSL.max(TSL.fwidth(vPoint), TSL.vec3(0.0002))
+        const range0 = TSL.length(vPoint.sub(TSL.cameraPosition))
+        const magFar = TSL.select(uMobileDiet.greaterThan(0.5), 24.0, 52.0)
+        const magBlend = TSL.float(1).sub(TSL.smoothstep(0.30, 0.86, texels)).mul(TSL.float(1).sub(TSL.smoothstep(magFar.mul(0.56), magFar, range0))).mul(TSL.step(0.5, uDetail))
+        TSL.If(magBlend.greaterThan(0.01), () => {
+          // Jimenez 5-tap C1-continuous High-Acutance Cardinal Bicubic (tau = 0.85, zero extra ReferenceNodes):
+          // sharper negative lobes than Catmull-Rom with 100% smooth C1 curves and 0ms CPU NodeFrame overhead.
+          const tau = 0.85
+          const p = span.sub(0.5), tc = TSL.floor(p), f = p.sub(tc)
+          const f2 = f.mul(f), f3 = f2.mul(f), omf = TSL.vec2(1).sub(f)
+          const w0 = f.mul(omf).mul(omf).mul(-tau)
+          const w1 = TSL.vec2(1).add(f2.mul(tau - 3)).add(f3.mul(2 - tau))
+          const w2 = f.mul(tau).add(f2.mul(3 - 2 * tau)).add(f3.mul(tau - 2))
+          const w3 = f2.mul(omf).mul(-tau)
+          const w12 = w1.add(w2)
+          const invSz = TSL.vec2(1).div(TSL.max(texSz, TSL.vec2(1)))
+          const uv12 = tc.add(0.5).add(w2.div(TSL.max(w12, TSL.vec2(1e-4)))).mul(invSz)
+          const uv0 = tc.sub(0.5).mul(invSz)
+          const uv3 = tc.add(2.5).mul(invSz)
+          const sC = sampleMapLod0(uv12)
+          const cC = sC.mul(w12.x.mul(w12.y))
+          const cL = sampleMapLod0(TSL.vec2(uv0.x, uv12.y)).mul(w0.x.mul(w12.y))
+          const cR = sampleMapLod0(TSL.vec2(uv3.x, uv12.y)).mul(w3.x.mul(w12.y))
+          const cD = sampleMapLod0(TSL.vec2(uv12.x, uv0.y)).mul(w12.x.mul(w0.y))
+          const cU = sampleMapLod0(TSL.vec2(uv12.x, uv3.y)).mul(w12.x.mul(w3.y))
+          const wSum = w12.x.mul(w12.y).add(w0.x.add(w3.x).mul(w12.y)).add(w12.x.mul(w0.y.add(w3.y)))
+          const rawCard = cC.add(cL).add(cR).add(cD).add(cU).div(TSL.max(wSum, 1e-4))
+          const peakC = TSL.max(sC.r, TSL.max(sC.g, sC.b))
+          const antiHalo = TSL.float(1).sub(TSL.smoothstep(0.84, 0.98, peakC).mul(0.55))
+          const cardinal = TSL.clamp(TSL.mix(sC, rawCard, antiHalo), TSL.vec4(0), TSL.vec4(1))
+          samp.assign(TSL.mix(samp, cardinal, magBlend))
+        })
         return evalSurvey(samp, texels, fp3, vPoint, vSurvey, vNrm, TSL.select(TSL.frontFacing, TSL.float(1), TSL.float(0)))
       })().toVar()
       mat.colorNode = evalOut.element(0)

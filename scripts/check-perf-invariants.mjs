@@ -1678,7 +1678,27 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 39. Staged public-repo hygiene (pre-commit only)
+  // 39. Layer 1 (WebGPU Survey Single MaterialReferenceNode & Zero Redundant UV Matrix Uniforms)
+  {
+    const errs = []
+    const slSrc = readArenaStripped('arena/survey-light.mjs')
+    if (slSrc != null) {
+      const mapRefs = slSrc.match(/\bmaterialReference\s*\(\s*['"]map['"]\s*,\s*['"]texture['"]\s*\)/g) || []
+      if (mapRefs.length > 1) {
+        errs.push(`arena/survey-light.mjs creates ${mapRefs.length} materialReference('map', 'texture') nodes (must share 1 base TextureNode to avoid N per-draw NodeUpdateType.OBJECT CPU updates & matrix uniforms)`)
+      }
+      if (/\.sample\s*\(/.test(slSrc) && mapRefs.length === 1 && /\btexNode\.node\b/.test(slSrc) && !/\.setUpdateMatrix\s*\(\s*false\s*\)/.test(slSrc)) {
+        errs.push('arena/survey-light.mjs multi-tap texNode.node must call setUpdateMatrix(false) to eliminate per-draw UV matrix uniform overhead')
+      }
+    }
+    record(
+      'webgpu-survey-single-map-reference',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'survey-light shares 1 materialReference("map","texture") with setUpdateMatrix(false) (0 extra per-draw CPU/uniform overhead)',
+    )
+  }
+
+  // 40. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

@@ -458,6 +458,15 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'all-spec-perf-bench-baseline-lint' && f.detail.includes('laptop') && f.detail.includes('mobile-ios-safari') && f.detail.includes('webkit')))
     fs.rmSync(path.join(dir, 'perf-budgets.json'))
 
+    // 6e. Duplicate materialReference('map', 'texture') in survey-light.mjs fails closed
+    fs.writeFileSync(
+      path.join(dir, 'arena/survey-light.mjs'),
+      "export function districtWeather(TSL) { const a = TSL.materialReference('map', 'texture'); const b = TSL.materialReference('map', 'texture'); return [a, b] }\n",
+    )
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'webgpu-survey-single-map-reference'))
+    fs.rmSync(path.join(dir, 'arena/survey-light.mjs'))
+
     // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'
     fs.writeFileSync(path.join(dir, 'arena/leak.mjs'), `export const p = '${leakPath}'\n`)
