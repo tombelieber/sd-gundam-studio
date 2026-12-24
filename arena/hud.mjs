@@ -565,13 +565,14 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   let prevArcWeapon=-1,prevArcAmmo=-1,prevArcFunded=true,prevArcSwarm=0
   let domInviteEl=null,domNoticeEl=null,domRchatRootEl=null,domRchatLogEl=null,domEmoteEl=null,domChatBtnEl=null
   let domRectsAt=-Infinity,domRectsW=0,domRectsH=0,domRectsTouch=false,domRectsStacked=false
-  let prevNoticeShown=false,prevInviteShown=false,prevRchatShown=false,prevEmoteShown=false,prevChatBtnShown=false
+  let prevNoticeShown=false,prevNoticeText='',prevInviteShown=false,prevRchatShown=false,prevEmoteShown=false,prevChatBtnShown=false
   let hasNoticeRect=false,hasInviteRect=false,hasRchatRect=false,hasEmoteRect=false,hasChatBtnRect=false
   function resetDomCache(){
     domInviteEl=domNoticeEl=domRchatRootEl=domRchatLogEl=domEmoteEl=domChatBtnEl=null
     domRectsAt=-Infinity
     domRectsW=domRectsH=0
     prevNoticeShown=prevInviteShown=prevRchatShown=prevEmoteShown=prevChatBtnShown=false
+    prevNoticeText=''
     hasNoticeRect=hasInviteRect=hasRchatRect=hasEmoteRect=hasChatBtnRect=false
   }
   function resetGlassLayout(){
@@ -941,17 +942,22 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     if(hasDoc&&(!domNoticeEl||domNoticeEl.isConnected===false))domNoticeEl=document.getElementById('notice')
     const noticeEl=hasDoc?domNoticeEl:null
     const noticeShown=Boolean(noticeEl&&noticeEl.classList?.contains('visible'))
+    const noticeText=noticeShown?(noticeEl.textContent||''):''
     if(!noticeShown){
       hasNoticeRect=false
-    }else if(!prevNoticeShown||staleDomRects){
+    }else if(!prevNoticeShown||noticeText!==prevNoticeText||staleDomRects){
       const nr=noticeEl.getBoundingClientRect?.()
       if(nr&&nr.width>1&&nr.height>1){
-        noticeRectScratch.left=nr.left;noticeRectScratch.top=nr.top
-        noticeRectScratch.right=nr.right;noticeRectScratch.bottom=nr.bottom
+        const offTop=Number(noticeEl.offsetTop),offH=Number(noticeEl.offsetHeight)
+        const settledBottom=(offH>0&&Number.isFinite(offTop)&&offTop>=0)?(offTop+offH):nr.bottom
+        const settledTop=(offH>0&&Number.isFinite(offTop)&&offTop>=0)?offTop:nr.top
+        noticeRectScratch.left=nr.left;noticeRectScratch.top=Math.min(nr.top,settledTop)
+        noticeRectScratch.right=nr.right;noticeRectScratch.bottom=Math.max(nr.bottom,settledBottom)
         hasNoticeRect=true
       }else hasNoticeRect=false
     }
     prevNoticeShown=noticeShown
+    prevNoticeText=noticeText
     const noticeRect=hasNoticeRect?noticeRectScratch:null
 
     let inviteRect=null,rchatRect=null,emoteRect=null,chatBtnRect=null

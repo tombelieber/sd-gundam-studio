@@ -648,6 +648,34 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
       { left: 292, top: 80, right: 582, bottom: 107 },
       { left: 465, top: 134, right: 535, bottom: 158 }
     ]), 'resolveBearingLabelPos must find a horizontal sky slot on saturated 874x292')
+
+    // 6. Mid-transition #notice (translateY(-12px) on Frame 0) must reserve settled offsetTop+offsetHeight
+    globalThis.innerWidth = 874
+    globalThis.innerHeight = 402
+    const midTransitionNotice = {
+      classList: { contains: cls => cls === 'visible' },
+      textContent: 'Notice settling',
+      offsetTop: 80,
+      offsetHeight: 26.9,
+      getBoundingClientRect: () => ({ left: 292, top: 68, right: 582, bottom: 94.9, width: 290, height: 26.9 })
+    }
+    globalThis.document = {
+      documentElement: { classList: { contains: cls => cls === 'pilot-touch' } },
+      createElement: () => makeRecorderCtx(64, 64).canvas,
+      getElementById: id => (id === 'notice' ? midTransitionNotice : null),
+      querySelector: () => null
+    }
+    const midRec = makeRecorderCtx(874, 402)
+    const midApi = hud(midRec.canvas, undefined, { touch: true, dpr: 1 })
+    const midAir = { x: 420, y: 120, z: 420, west: -420, north: -420 }
+    const midMe = { id: 0, team: 0, role: 0, name: 'Pilot 6705', hp: 450, maxHp: 450, boost: 100, ammo: 6, sp: 0, weapon: 2, x: icc.x, y: midAir.y - 2.2, z: icc.z + 205, vx: 0, vy: 2, vz: 0, yaw: 0, pitch: 0 }
+    const midCam = new PerspectiveCamera(65, 874 / 402, 0.14, 3500)
+    midCam.position.set(midMe.x, midMe.y + 1.6, midMe.z)
+    midCam.lookAt(icc.x, icc.h + 1, icc.z)
+    midCam.updateMatrixWorld(true)
+    midApi.draw({ flight: true, pvp: false, activeCount: 1, score: [0, 0], remaining: 180, airspace: midAir, players: [midMe], time: 5 }, midMe, midCam, [], 0.016, 5, 'en', {}, { active: false, draw() {} }, { touch: true, online: true, markers: true, weapon: 2, bank: 0 })
+    const midFw = midApi.getLastHudRects().flightWarning
+    assert.ok(midFw && midFw.top >= 107, `mid-transition #notice must keep flightWarning.top (${midFw?.top}) >= 107 (0px overlap)`)
   } finally {
     if (prevDoc === undefined) delete globalThis.document
     else globalThis.document = prevDoc

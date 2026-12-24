@@ -689,4 +689,15 @@ test('bench-120hz-target enforces >=98% 120Hz frame pacing, Main P95 < 6ms, and 
   assert.ok(failEval.failures.some(f => f.includes('120Hz paced')))
   assert.ok(failEval.failures.some(f => f.includes('Main P95')))
   assert.ok(failEval.failures.some(f => f.includes('hitches50')))
+
+  // 1ms privacy-quantized steady 60Hz WebKit intervals ([15..19ms]) pass; 5% 33ms drops fail closed.
+  const webkitSteady = summarizeFrameIntervals(Array.from({ length: 120 }, (_, i) => [17, 17, 15, 19][i % 4]))
+  assert.equal(webkitSteady.integerQuantized, true)
+  assert.equal(webkitSteady.le190Pct, 100)
+  const webkitPass = evaluate120HzTarget({ raf: webkitSteady, jsP95Ms: 4, hitches50: 0, freezes120: 0 }, BUDGETS.target120Hz, { browserEngine: 'webkit', targetHz: 60 })
+  assert.equal(webkitPass.ok, true, JSON.stringify(webkitPass.failures))
+
+  const webkitDropped = summarizeFrameIntervals(Array.from({ length: 120 }, (_, i) => (i % 20 === 0 ? 33 : 17)))
+  const webkitFail = evaluate120HzTarget({ raf: webkitDropped, jsP95Ms: 4, hitches50: 0, freezes120: 0 }, BUDGETS.target120Hz, { browserEngine: 'webkit', targetHz: 60 })
+  assert.equal(webkitFail.ok, false)
 })

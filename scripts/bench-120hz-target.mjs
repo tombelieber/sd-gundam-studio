@@ -103,10 +103,11 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
   }
   const n = clean.length
   if (!n) {
-    return { n: 0, le8334Count: 0, le8334Ratio: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, le185Pct: 0, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
+    return { n: 0, le8334Count: 0, le8334Ratio: 0, le8334Pct: 0, le90Pct: 0, le120Pct: 0, le185Pct: 0, le190Pct: 0, integerQuantized: false, over12Count: 0, over167Count: 0, over33Count: 0, over50Count: 0, p50: 0, p95: 0, p99: 0, max: 0 }
   }
+  const integerQuantized = n >= 10 && clean.every(v => Math.abs(v - Math.round(v)) < 1e-6)
   const sorted = clean.slice().sort((a, b) => a - b)
-  let le8334 = 0, le90 = 0, le120 = 0, le185 = 0, over12 = 0, over167 = 0, over33 = 0, over50 = 0
+  let le8334 = 0, le90 = 0, le120 = 0, le185 = 0, le190 = 0, over12 = 0, over167 = 0, over33 = 0, over50 = 0
   for (let i = 0; i < n; i++) {
     const v = clean[i]
     if (v <= 8.334) le8334++
@@ -114,6 +115,7 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
     if (v <= 12.0) le120++
     else over12++
     if (v <= 18.5) le185++
+    if (v <= 19.0) le190++
     if (v > 16.7) over167++
     if (v > 33.4) over33++
     if (v >= 50) over50++
@@ -126,6 +128,8 @@ export function summarizeFrameIntervals(rawIntervalsMs) {
     le90Pct: +((le90 / n) * 100).toFixed(2),
     le120Pct: +((le120 / n) * 100).toFixed(2),
     le185Pct: +((le185 / n) * 100).toFixed(2),
+    le190Pct: +((le190 / n) * 100).toFixed(2),
+    integerQuantized,
     over12Count: over12,
     over167Count: over167,
     over33Count: over33,
@@ -146,8 +150,9 @@ export function evaluate120HzTarget(runResult, targetSpec = {}, specMeta = null)
   if (is60HzWebKit) {
     const minPaced60 = Number(targetSpec.minPaced60Pct ?? 97.0)
     const maxJsP95 = Number(targetSpec.maxWebKitJsP95Ms ?? 10.5)
+    const useQuantized60 = Boolean(runResult?.raf?.integerQuantized && Number(targetSpec.maxJittered60PresentationMs ?? 18.5) >= 18.5 && Number.isFinite(runResult?.raf?.le190Pct))
     const paced60Pct = Number.isFinite(runResult?.raf?.le185Pct) && (runResult?.raf?.n ?? 0) > 0
-      ? runResult.raf.le185Pct
+      ? (useQuantized60 ? runResult.raf.le190Pct : runResult.raf.le185Pct)
       : ((runResult?.fpsAvg ?? 0) >= 57 ? 98.0 : 0)
     if (paced60Pct < minPaced60) {
       failures.push(`WebKit 60Hz VSync paced ${paced60Pct}% < target ${minPaced60}%`)
