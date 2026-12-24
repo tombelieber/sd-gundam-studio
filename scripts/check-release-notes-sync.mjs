@@ -107,7 +107,7 @@ export function isPlayerFacingPath(filePath) {
   if (norm.endsWith('.test.mjs') || norm.endsWith('.test.js')) return false
   if (/^arena\/release-notes(?:-[a-z]+)?\.mjs$/.test(norm)) return false
   if (norm.startsWith('publish/updates-media/')) return false
-  if (norm === 'publish/build.cjs' || norm.startsWith('scripts/')) return false
+  if (norm === 'publish/build.cjs' || norm === 'arena/pack.mjs' || norm.startsWith('scripts/') || norm.startsWith('tools/')) return false
   if (/^arena\/.+\.(?:mjs|html|css)$/.test(norm)) return true
   if (/^pilot\/.+\.(?:js|mjs|html|css)$/.test(norm)) return true
   if (/^publish\/.+\.(?:html|js|mjs)$/.test(norm)) return true

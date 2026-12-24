@@ -32,9 +32,17 @@ import {
   USER_AGENTS,
   WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
   assertGuiHostReady,
+  buildChromiumMetalArgs,
   inspectSystemLoad,
   launchWebKitBrowser,
 } from './perf-specs.mjs'
+import {
+  appendPerfSample,
+  fetchRemoteGameRevision,
+  readProdBaselineCache,
+  resolvePersistentCacheDir,
+  writeProdBaselineCache,
+} from './harness-lib.mjs'
 import {
   checkPowerPreflight,
   warmStaticSiteCache,
@@ -195,6 +203,8 @@ function parseArgs(argv) {
     allowSoftware: false,
     chrome: '',
     cdpUrl: '',
+    noProdCache: false,
+    coldCache: false,
   }
   for (let i = 2; i < argv.length; i++) {
     const tok = argv[i]
@@ -205,6 +215,8 @@ function parseArgs(argv) {
     } else if (tok === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
     else if (tok === '--cdp-url' && argv[i + 1]) out.cdpUrl = argv[++i]
     else if (tok === '--allow-software') out.allowSoftware = true
+    else if (tok === '--no-prod-cache') out.noProdCache = true
+    else if (tok === '--cold-cache') out.coldCache = true
   }
   return out
 }
@@ -292,26 +304,17 @@ class CdpClient {
   close() { try { this.ws?.close() } catch {} }
 }
 
-async function launchIsolatedChrome(chromeBin, width, height) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-5v5-iso-'))
-  const child = spawn(chromeBin, [
-    '--headless=new',
-    '--use-gl=angle',
-    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
-    '--enable-webgl',
-    '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    `--window-size=${Math.min(width, 2560)},${Math.min(height, 1440)}`,
-    'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+async function launchIsolatedChrome(chromeBin, width, height, { coldCache = false } = {}) {
+  const persistentCache = !coldCache
+  const userDataDir = persistentCache
+    ? resolvePersistentCacheDir('sdg-chrome-shader-cache')
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'bench-5v5-iso-'))
+  const child = spawn(chromeBin, buildChromiumMetalArgs({
+    headless: true,
+    width: Math.min(width, 2560),
+    height: Math.min(height, 1440),
+    userDataDir,
+  }), { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   const wsUrl = await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('Chrome launch timeout')), 15000)
@@ -329,8 +332,8 @@ async function launchIsolatedChrome(chromeBin, width, height) {
     async close() {
       browser.close()
       try { child.kill('SIGTERM') } catch {}
-      await sleep(300)
-      fs.rmSync(userDataDir, { recursive: true, force: true })
+      await sleep(250)
+      if (!persistentCache) fs.rmSync(userDataDir, { recursive: true, force: true })
     },
   }
 }
@@ -409,16 +412,18 @@ async function attachExistingChrome(cdpUrl) {
   }
 }
 
-async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allowSoftware = false }) {
-  const chrome = cdpUrl
+async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allowSoftware = false, sharedChrome = null, coldCache = false }) {
+  const ownsChrome = !sharedChrome
+  const chrome = sharedChrome || (cdpUrl
     ? await attachExistingChrome(cdpUrl)
-    : await launchIsolatedChrome(chromeBin, profile.width, profile.height)
+    : await launchIsolatedChrome(chromeBin, profile.width, profile.height, { coldCache }))
   let targetId = null
+  let page = null
   try {
     const created = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
     targetId = created.targetId
     const pageHost = chrome.host || '127.0.0.1'
-    const page = new CdpClient(`ws://${pageHost}:${chrome.port}/devtools/page/${targetId}`)
+    page = new CdpClient(`ws://${pageHost}:${chrome.port}/devtools/page/${targetId}`)
     await page.connect()
     await page.send('Page.enable')
     await page.send('Runtime.enable')
@@ -525,7 +530,6 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
     const wolCalls = wolRep?.gpu?.calls ?? rep?.gpu?.calls ?? null
     const wolTris = wolRep?.gpu?.triangles ?? rep?.gpu?.triangles ?? null
 
-    page.close()
     return {
       label,
       profile: profile.key,
@@ -575,10 +579,15 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
       worst: (rep?.worst || []).slice(0, 3),
     }
   } finally {
-    if (targetId && chrome.attached) {
-      try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+    if (page) {
+      try { await page.send('Page.navigate', { url: 'about:blank' }) } catch {}
+      page.close()
     }
-    await chrome.close()
+    if (targetId && (chrome.attached || !ownsChrome)) {
+      try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+      await sleep(250)
+    }
+    if (ownsChrome) await chrome.close()
   }
 }
 
@@ -740,41 +749,83 @@ async function main() {
     const previewUrl = isUrl ? args.preview : server.url
 
     try {
+      const startedAll = performance.now()
+      const prodRev = args.noProdCache ? null : await fetchRemoteGameRevision(args.prod)
       const results = {}
-      // Phase 1: Chromium profiles sequentially
-      for (const profile of resolvedProfiles.filter(p => p.browserEngine !== 'webkit')) {
-        const prod = await measure5v5Run(args.prod, profile, {
-          label: `Prod v1.31 (${profile.title})`,
-          chromeBin,
-          cdpUrl: args.cdpUrl,
-          allowSoftware: args.allowSoftware,
-        })
-        const preview = await measure5v5Run(previewUrl, profile, {
-          label: `Preview WebGPU (${profile.title})`,
-          chromeBin,
-          cdpUrl: args.cdpUrl,
-          allowSoftware: args.allowSoftware,
-        })
-        results[profile.key] = {
-          profile: profile.title,
-          specClass: profile.specClass,
-          browserEngine: 'chromium',
-          prod,
-          preview,
-          deltas: computeProfileDeltas(prod, preview),
+      let prodCacheHits = 0
+      // Phase 1: Chromium profiles sequentially (1 shared Chrome browser -> warm Dawn cache, 0 GPU contention)
+      const chromiumProfiles = resolvedProfiles.filter(p => p.browserEngine !== 'webkit')
+      if (chromiumProfiles.length > 0) {
+        const sharedChrome = args.cdpUrl
+          ? await attachExistingChrome(args.cdpUrl)
+          : await launchIsolatedChrome(chromeBin, 2560, 1440, { coldCache: args.coldCache })
+        try {
+          for (const profile of chromiumProfiles) {
+            const cachedProd = (!args.noProdCache && prodRev)
+              ? readProdBaselineCache({ kind: 'bench-5v5-prod', prodUrl: args.prod, prodRev, extraKey: profile.key })
+              : null
+            let prod
+            if (cachedProd?.data) {
+              prod = { ...cachedProd.data, cachedFromProdRev: prodRev }
+              prodCacheHits++
+            } else {
+              prod = await measure5v5Run(args.prod, profile, {
+                label: `Prod (${profile.title})`,
+                chromeBin,
+                cdpUrl: args.cdpUrl,
+                allowSoftware: args.allowSoftware,
+                sharedChrome,
+                coldCache: args.coldCache,
+              })
+              if (!args.noProdCache && prodRev) {
+                writeProdBaselineCache({ kind: 'bench-5v5-prod', prodUrl: args.prod, prodRev, extraKey: profile.key, data: prod })
+              }
+            }
+            const preview = await measure5v5Run(previewUrl, profile, {
+              label: `Preview WebGPU (${profile.title})`,
+              chromeBin,
+              cdpUrl: args.cdpUrl,
+              allowSoftware: args.allowSoftware,
+              sharedChrome,
+              coldCache: args.coldCache,
+            })
+            results[profile.key] = {
+              profile: profile.title,
+              specClass: profile.specClass,
+              browserEngine: 'chromium',
+              prod,
+              preview,
+              deltas: computeProfileDeltas(prod, preview),
+            }
+          }
+        } finally {
+          await sharedChrome.close()
+          await sleep(350)
         }
       }
       // Phase 2: Real Apple WebKit profiles sequentially — launch a fresh WebKit GPUProcess per
-      // profile pair (matching Chromium's launchIsolatedChrome) so 8x ~300MB contexts never pile up.
+      // profile so ~300MB contexts never pile up in WebKit.GPU.
       const webkitProfiles = resolvedProfiles.filter(p => p.browserEngine === 'webkit')
       for (const profile of webkitProfiles) {
+        const cachedProd = (!args.noProdCache && prodRev)
+          ? readProdBaselineCache({ kind: 'bench-5v5-prod', prodUrl: args.prod, prodRev, extraKey: profile.key })
+          : null
         const webkitBrowser = await launchWebKitBrowser({ headless: true })
         try {
-          const prod = await measure5v5WebKitRun(args.prod, profile, {
-            label: `Prod v1.31 (${profile.title})`,
-            webkitBrowser,
-            allowSoftware: args.allowSoftware,
-          })
+          let prod
+          if (cachedProd?.data) {
+            prod = { ...cachedProd.data, cachedFromProdRev: prodRev }
+            prodCacheHits++
+          } else {
+            prod = await measure5v5WebKitRun(args.prod, profile, {
+              label: `Prod (${profile.title})`,
+              webkitBrowser,
+              allowSoftware: args.allowSoftware,
+            })
+            if (!args.noProdCache && prodRev) {
+              writeProdBaselineCache({ kind: 'bench-5v5-prod', prodUrl: args.prod, prodRev, extraKey: profile.key, data: prod })
+            }
+          }
           const preview = await measure5v5WebKitRun(previewUrl, profile, {
             label: `Preview WebGPU (${profile.title})`,
             webkitBrowser,
@@ -790,11 +841,16 @@ async function main() {
           }
         } finally {
           await webkitBrowser.close().catch(() => {})
-          await sleep(350)
+          await sleep(200)
         }
       }
+      const elapsedMs = performance.now() - startedAll
+      appendPerfSample('bench5v5CachedProd', elapsedMs, { profiles: resolvedProfiles.length, prodCacheHits, prodRev })
       console.log(JSON.stringify({
         timestamp: new Date().toISOString(),
+        elapsedSec: +(elapsedMs / 1000).toFixed(1),
+        prodRev,
+        prodCacheHits,
         systemLoad: inspectSystemLoad(),
         power,
         prodUrl: args.prod,

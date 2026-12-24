@@ -15,14 +15,21 @@ import { surveyDistricts } from './survey-districts.mjs'
 import { promoteSurveyWebGPUSlab } from './survey-header.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
+import { resolveArenaCacheDir } from '../scripts/harness-lib.mjs'
 
 function loadCachedRealFreedomAsset() {
-  const cacheDir = path.resolve('output/arena-cache')
-  if (!fs.existsSync(cacheDir)) return null
-  const bins = fs.readdirSync(cacheDir)
-    .filter(f => f.endsWith('.bin'))
-    .map(f => ({ full: path.join(cacheDir, f), mtime: fs.statSync(path.join(cacheDir, f)).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime)
+  const candidates = [resolveArenaCacheDir(), path.resolve('output/arena-cache')]
+  const bins = []
+  for (const cacheDir of candidates) {
+    if (!fs.existsSync(cacheDir)) continue
+    for (const f of fs.readdirSync(cacheDir)) {
+      if (!f.endsWith('.bin')) continue
+      const full = path.join(cacheDir, f)
+      bins.push({ full, mtime: fs.statSync(full).mtimeMs })
+    }
+    if (bins.length) break
+  }
+  bins.sort((a, b) => b.mtime - a.mtime)
   if (!bins.length) return null
   const raw = zlib.gunzipSync(fs.readFileSync(bins[0].full))
   const data = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)

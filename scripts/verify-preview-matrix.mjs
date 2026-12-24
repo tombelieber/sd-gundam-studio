@@ -27,6 +27,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import zlib from 'node:zlib'
+import { buildChromiumMetalArgs } from './perf-specs.mjs'
+import { appendPerfSample, resolvePersistentCacheDir } from './harness-lib.mjs'
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -317,12 +319,14 @@ export function auditDynamicHudBoxes({ width, height, boxes = [], rchatLog = nul
 }
 
 function parseArgs(argv) {
-  const out = { site: '', url: '', shotsDir: '', chrome: '' }
+  const out = { site: '', url: '', shotsDir: '', chrome: '', only: 'all', coldCache: false }
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--site' && argv[i + 1]) out.site = argv[++i]
     else if (argv[i] === '--url' && argv[i + 1]) out.url = argv[++i]
     else if (argv[i] === '--shots-dir' && argv[i + 1]) out.shotsDir = argv[++i]
     else if (argv[i] === '--chrome' && argv[i + 1]) out.chrome = argv[++i]
+    else if (argv[i] === '--only' && argv[i + 1]) out.only = argv[++i]
+    else if (argv[i] === '--cold-cache') out.coldCache = true
   }
   return out
 }
@@ -416,26 +420,17 @@ class CdpClient {
   close() { try { this.ws?.close() } catch {} }
 }
 
-async function launchMetalChrome(chromeBin) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-matrix-'))
-  const child = spawn(chromeBin, [
-    '--headless=new',
-    '--use-gl=angle',
-    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
-    '--enable-webgl',
-    '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    '--window-size=1440,900',
-    'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+async function launchMetalChrome(chromeBin, { coldCache = false } = {}) {
+  const persistentCache = !coldCache
+  const userDataDir = persistentCache
+    ? resolvePersistentCacheDir('sdg-chrome-shader-cache')
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'verify-matrix-'))
+  const child = spawn(chromeBin, buildChromiumMetalArgs({
+    headless: true,
+    width: 1440,
+    height: 900,
+    userDataDir,
+  }), { stdio: ['ignore', 'ignore', 'pipe'] })
   let buf = ''
   const wsUrl = await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('Chrome launch timeout')), 15000)
@@ -453,8 +448,8 @@ async function launchMetalChrome(chromeBin) {
     async close() {
       browser.close()
       try { child.kill('SIGTERM') } catch {}
-      await sleep(250)
-      fs.rmSync(userDataDir, { recursive: true, force: true })
+      await sleep(200)
+      if (!persistentCache) fs.rmSync(userDataDir, { recursive: true, force: true })
     },
   }
 }
@@ -743,13 +738,22 @@ async function setWeatherMode(page, mode, { inFlight = false } = {}) {
 async function main() {
   const args = parseArgs(process.argv)
   if (!args.site && !args.url) {
-    throw new Error('Usage: node scripts/verify-preview-matrix.mjs --site <built-site-dir> [--shots-dir <dir>]')
+    throw new Error('Usage: node scripts/verify-preview-matrix.mjs --site <built-site-dir> [--shots-dir <dir>] [--only all|hud|mobile|city|clash]')
   }
+  const onlySet = new Set(String(args.only || 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean))
+  const runAll = onlySet.has('all')
+  const runHud = runAll || onlySet.has('hud')
+  const runMobileExtras = runAll || onlySet.has('mobile')
+  const runCity = runAll || onlySet.has('city')
+  const runClash = runAll || onlySet.has('clash')
+  const runPhase1 = runHud || runMobileExtras
+  const runPhase2 = runHud || runCity || runClash
+  const started = performance.now()
   const chromeBin = findChromeBinary(args.chrome)
   const server = args.site ? await startStaticServer(args.site) : null
   const baseOrigin = args.url ? args.url.replace(/\/play.*$/, '') : server.origin
   const playUrl = `${baseOrigin}/play`
-  const chrome = await launchMetalChrome(chromeBin)
+  const chrome = await launchMetalChrome(chromeBin, { coldCache: args.coldCache })
   const failures = []
   const summary = {
     viewports: [],
@@ -766,7 +770,7 @@ async function main() {
 
   try {
     // --- PHASE 1: Mobile iPhone 3x Viewports + Dynamic HUD + -80 deg Dive + UBS District 16 + Rotation Immunity ---
-    {
+    if (runPhase1) {
       const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
       const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
       await page.connect()
@@ -789,18 +793,22 @@ async function main() {
         width: 402, height: 874, deviceScaleFactor: 3, mobile: true,
         screenOrientation: { type: 'portraitPrimary', angle: 0 },
       })
-      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1&ios120=1` })
+      await page.send('Page.navigate', { url: `${playUrl}?${runMobileExtras ? 'tsldebug=1&' : ''}ios120=1` })
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('explore')?.disabled)`, 30000)
       if (!booted) throw new Error('iPhone profile failed to boot Hangar')
 
-      await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
+      if (runMobileExtras) {
+        await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
+      }
       await page.evalJson(`document.getElementById('explore').click()`)
-      await sleep(1800)
-      await tapKey(page, 'Digit2', '2', 50) // Linked Rifle w5
-      await sleep(500)
+      await sleep(runMobileExtras ? 1800 : 700)
+      if (runMobileExtras) {
+        await tapKey(page, 'Digit2', '2', 50) // Linked Rifle w5
+        await sleep(500)
+      }
 
       // Visual Repro A: -80 deg steep ocean dive + Linked Rifle w5 + G passive shield + automated cyan streak check
-      {
+      if (runMobileExtras) {
         const posed = await page.evalJson(`(() => {
           if (typeof window.__arenaDebug?.setPilotPose !== 'function') return false
           window.__arenaDebug.setPilotPose({ x: 0, y: 54, z: 0, yaw: 0, pitch: -1.396, vx: 12, vy: -10, vz: -16, weapon: 5, passiveShield: 3 })
@@ -883,6 +891,7 @@ async function main() {
       }
 
       // Visual Repro B: Position at Sheung Wan UBS (District 16) on iPhone 3x Portrait and assert crisp 2048 detail loads!
+      if (runMobileExtras) {
       await page.send('Emulation.setDeviceMetricsOverride', {
         width: 402, height: 874, deviceScaleFactor: 3, mobile: true,
         screenOrientation: { type: 'portraitPrimary', angle: 0 },
@@ -931,13 +940,14 @@ async function main() {
       if (rotState.offscreenWorker) failures.push('iPhone profile should run Main-Thread WebGPU (useWorker: false) for true zero-copy')
       if (rotState.targetHz < 120) failures.push(`Rotation falsely clamped iPhone targetHz to ${rotState.targetHz} (${rotState.fallbackReason})`)
       if (Number(rotState.vramMb) > 250) failures.push(`iPhone WebGPU total VRAM exceeded 250MB cap: ${rotState.vramMb}MB`)
+      }
 
       page.close()
       await chrome.browser.send('Target.closeTarget', { targetId }).catch(() => {})
     }
 
     // --- PHASE 2: Desktop 1440x900 + 2560x1440 Dynamic HUD + 5v5 Clash + 6-Weapon G Shield Sweep ---
-    {
+    if (runPhase2) {
       const { targetId } = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
       const page = new CdpClient(`ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`)
       await page.connect()
@@ -955,7 +965,8 @@ async function main() {
       })
 
       await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-      await page.send('Page.navigate', { url: `${playUrl}?tsldebug=1` })
+      const needDesktop3d = runCity || runClash
+      await page.send('Page.navigate', { url: needDesktop3d ? `${playUrl}?tsldebug=1` : playUrl })
       const booted = await waitCond(page, `Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true && !document.getElementById('rules')?.disabled)`, 30000)
       if (!booted) throw new Error('Desktop profile failed to boot Hangar')
 
@@ -969,8 +980,10 @@ async function main() {
         throw new Error(`Refusing software GPU in verify-preview-matrix: ${gpuRenderer}`)
       }
 
-      const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
-      if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>45s)')
+      if (needDesktop3d) {
+        const combatReady = await waitCond(page, `Boolean(window.__arenaEngine?.combatReady)`, 45000)
+        if (!combatReady) failures.push('Desktop WebGPU combatReady timed out (>45s)')
+      }
 
       const resizeDesktop = async (w, h) => {
         await notifyPause(page)
@@ -980,16 +993,16 @@ async function main() {
 
       // Lock Clear Daytime ('sun') before entering Desktop Free Flight so architectural checks
       // never depend on dynamic clock time-of-day.
-      await setWeatherMode(page, 'sun', { inFlight: false })
+      if (runCity) await setWeatherMode(page, 'sun', { inFlight: false })
 
       // Enter Desktop Free Flight at 1440x900
       await page.evalJson(`window.__arenaMetrics?.reset?.()`)
       await page.evalJson(`document.getElementById('explore').click()`)
       await waitCond(page, `((window.__arenaMetrics?.report?.()?.frames || 0) >= 5)`, 10000)
-      await sleep(300)
+      await sleep(250)
 
       // --- Round 2 Check A: Desktop Free Flight Streaming Smoothness (q=2, Main-Thread WebGPU, 0 screenshots during timing) ---
-      {
+      if (runCity) {
         await page.evalJson(`window.__arenaMetrics?.reset?.()`)
         const sweepWaypoints = [
           { name: 'wanchai', x: 138, y: 34, z: 88, yaw: 3.09, pitch: -0.06, vx: 0, vy: 0, vz: 8 },
@@ -1032,7 +1045,7 @@ async function main() {
       }
 
       // --- Round 2 Check B: Daytime Wan Chai (HKCEC / Central Plaza) & Central (IFC2 / BoC / Admiralty) Luminance ---
-      {
+      if (runCity) {
         await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: 138, y: 34, z: 88, yaw: 3.09, pitch: -0.06, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
         await sleep(600)
         const { buf: wcBuf, path: wcShot } = await capturePngBuffer(page, args.shotsDir, 'desktop-1440x900-wanchai-hkcec-day.png', { markPause: true })
@@ -1056,7 +1069,7 @@ async function main() {
       }
 
       // --- Round 2 Check C: Victoria Peak (District 17 Peak Tower & Galleria) Day + Night ---
-      {
+      if (runCity) {
         await page.evalJson(`window.__arenaDebug?.setPilotPose?.({ x: -340, y: 94, z: 365, yaw: Math.PI, pitch: -0.18, vx: 0, vy: 0, vz: 0, weapon: 5, passiveShield: 0 })`)
         let d17 = null
         const peakDeadline = Date.now() + 10000
@@ -1096,6 +1109,7 @@ async function main() {
       }
 
       // Desktop Free Flight dynamic HUD audit at 1440x900 & 2560x1440 (live #notice + 3-line .rchat-log + DESCEND + ICC)
+      if (runHud) {
       const desktopViewports = [
         { name: 'desktop-1440x900', w: 1440, h: 900 },
         { name: 'desktop-2560x1440', w: 2560, h: 1440 },
@@ -1142,8 +1156,10 @@ async function main() {
         if (evaluated.clippedChatLines.length) failures.push(`${vp.name}: half-clipped chat line(s) in .rchat-log ${JSON.stringify(evaluated.clippedChatLines)}`)
         if (raw.rchatLog && !evaluated.chatClearsCenter) failures.push(`${vp.name}: .rchat-log invades center Gundam/reticle lane (right=${raw.rchatLog.right}, centerX=${raw.viewport[0] * 0.5})`)
       }
+      }
 
       // Return to Hangar and enter 5v5 Kowloon Clash (#rules -> #type2 -> #drill)
+      if (runClash) {
       await resizeDesktop(1440, 900)
       await sleep(250)
       await tapKey(page, 'Escape', 'Escape', 27)
@@ -1207,6 +1223,7 @@ async function main() {
       if (Number(clashRep.vramMb) > 520) failures.push(`Desktop 2560x1440 5v5 VRAM exceeded 520MB: ${clashRep.vramMb}MB`)
       const stalls50 = Number(cleanReport?.gpuDriverStalls50 ?? 0)
       if (stalls50 > 0) failures.push(`Desktop 5v5 recorded ${stalls50} >50ms gpu-driver-stall(s)`)
+      }
 
       page.close()
       await chrome.browser.send('Target.closeTarget', { targetId }).catch(() => {})
@@ -1215,7 +1232,10 @@ async function main() {
     if (summary.tslErrors.length) failures.push(`TSL errors/warnings (${summary.tslErrors.length}): ${summary.tslErrors[0]}`)
     if (summary.consoleErrors.length) failures.push(`Console errors (${summary.consoleErrors.length}): ${summary.consoleErrors[0]}`)
 
-    console.log(JSON.stringify({ ok: failures.length === 0, failures, summary }, null, 2))
+    const elapsedMs = performance.now() - started
+    const stageName = (onlySet.size === 1 && onlySet.has('hud')) ? 'verifyMatrixHud' : 'verifyMatrixAll'
+    appendPerfSample(stageName, elapsedMs, { only: args.only, ok: failures.length === 0 })
+    console.log(JSON.stringify({ ok: failures.length === 0, only: args.only, elapsedSec: +(elapsedMs / 1000).toFixed(1), failures, summary }, null, 2))
     if (failures.length > 0) process.exitCode = 1
   } finally {
     await chrome.close()

@@ -17,6 +17,44 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 
+export const CHROMIUM_METAL_P_CORE_FEATURES =
+  'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,MacAllowBackgroundingRenderProcesses,UseEcoQoSForBackgroundProcess'
+
+/**
+ * Canonical Chromium/Dawn Apple Silicon Metal launch arguments.
+ * Always disables macOS Efficiency-Core background demotion (`MacAllowBackgroundingRenderProcesses`,
+ * `UseEcoQoSForBackgroundProcess`) so headless/background Metal benchmarks run on P-cores at full speed.
+ */
+export function buildChromiumMetalArgs({
+  headless = true,
+  width = 1280,
+  height = 720,
+  userDataDir,
+  extraArgs = [],
+} = {}) {
+  return [
+    ...(headless ? ['--headless=new'] : []),
+    '--use-gl=angle',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    '--enable-webgl',
+    '--enable-unsafe-webgpu',
+    '--ignore-gpu-blocklist',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--autoplay-policy=no-user-gesture-required',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    `--disable-features=${CHROMIUM_METAL_P_CORE_FEATURES}`,
+    '--mute-audio',
+    '--remote-debugging-port=0',
+    ...(userDataDir ? [`--user-data-dir=${userDataDir}`] : []),
+    `--window-size=${Math.max(320, Math.round(width))},${Math.max(240, Math.round(height))}`,
+    ...extraArgs,
+    'about:blank',
+  ]
+}
+
 export const REQUIRED_SPEC_CLASSES = Object.freeze([
   'desktop',
   'laptop',

@@ -42,6 +42,7 @@ import { isSoftwareRenderer } from './perf-gate.mjs'
 import {
   ALL_PERF_SPECS,
   assertGuiHostReady,
+  buildChromiumMetalArgs,
 } from './perf-specs.mjs'
 import {
   checkPowerPreflight,
@@ -215,24 +216,12 @@ class CdpClient {
 
 async function launchRealChrome(chromeBin, width, height) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qualify-50p-chrome-'))
-  const child = spawn(chromeBin, [
-    '--use-gl=angle',
-    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
-    '--enable-webgl',
-    '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,MacAllowBackgroundingRenderProcesses,UseEcoQoSForBackgroundProcess',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    `--window-size=${Math.min(1440, width)},${Math.min(900, height)}`,
-    'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = spawn(chromeBin, buildChromiumMetalArgs({
+    headless: false,
+    width: Math.min(1440, width),
+    height: Math.min(900, height),
+    userDataDir,
+  }), { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   const wsUrl = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Chrome launch timeout')), 15000)

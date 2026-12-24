@@ -2,4 +2,4 @@
 set -eu
 node scripts/check-release-notes-sync.mjs --require-synced --require-bump-on-player-change
 node scripts/check-perf-invariants.mjs
-npm test -- --test-concurrency=6
+node scripts/run-tests.mjs --allow-cached

@@ -31,9 +31,17 @@ import {
   ALL_PERF_SPECS,
   WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
   assertGuiHostReady,
+  buildChromiumMetalArgs,
   inspectSystemLoad,
   launchWebKitBrowser,
 } from './perf-specs.mjs'
+import {
+  appendPerfSample,
+  fetchRemoteGameRevision,
+  readProdBaselineCache,
+  resolvePersistentCacheDir,
+  writeProdBaselineCache,
+} from './harness-lib.mjs'
 import {
   checkPowerPreflight,
   warmStaticSiteCache,
@@ -441,7 +449,7 @@ function startStaticServer(siteDir) {
   })
 }
 
-async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = false, width = 1728, height = 1028 }) {
+async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = false, width = 1728, height = 1028, coldCache = false }) {
   if (cdpUrl) {
     let wsUrl = cdpUrl
     if (/^https?:\/\//i.test(cdpUrl)) {
@@ -453,26 +461,16 @@ async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = fa
     const u = new URL(wsUrl)
     return { browser, host: u.hostname, port: Number(u.port), attached: true, close: async () => browser.close() }
   }
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-120hz-'))
-  const child = spawn(chromeBin, [
-    ...(headless ? ['--headless=new'] : []),
-    '--use-gl=angle',
-    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
-    '--enable-webgl',
-    '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,MacAllowBackgroundingRenderProcesses,UseEcoQoSForBackgroundProcess',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    `--window-size=${Math.min(1440, width)},${Math.min(900, height)}`,
-    'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const persistentCache = !coldCache
+  const userDataDir = persistentCache
+    ? resolvePersistentCacheDir('sdg-chrome-shader-cache')
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'bench-120hz-'))
+  const child = spawn(chromeBin, buildChromiumMetalArgs({
+    headless,
+    width: Math.min(1440, width),
+    height: Math.min(900, height),
+    userDataDir,
+  }), { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   const wsUrl = await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('Chrome launch timeout')), 15000)
@@ -492,8 +490,8 @@ async function openChromeConnection({ cdpUrl = '', chromeBin = '', headless = fa
     async close() {
       browser.close()
       try { child.kill('SIGTERM') } catch {}
-      await sleep(300)
-      fs.rmSync(userDataDir, { recursive: true, force: true })
+      await sleep(250)
+      if (!persistentCache) fs.rmSync(userDataDir, { recursive: true, force: true })
     },
   }
 }
@@ -513,13 +511,15 @@ async function tapKey(page, code, key, vk, holdMs = 45) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
 }
 
-async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64, traceFile = '' }) {
-  const chrome = await openChromeConnection({ cdpUrl, chromeBin, headless, width: spec.width, height: spec.height })
+async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, chromeBin, headless, withTrace, withCpuProfile, routeB64, traceFile = '', sharedChrome = null, coldCache = false }) {
+  const ownsChrome = !sharedChrome
+  const chrome = sharedChrome || await openChromeConnection({ cdpUrl, chromeBin, headless, width: spec.width, height: spec.height, coldCache })
   let targetId = null
+  let page = null
   try {
     const created = await chrome.browser.send('Target.createTarget', { url: 'about:blank' })
     targetId = created.targetId
-    const page = new CdpClient(`ws://${chrome.host}:${chrome.port}/devtools/page/${targetId}`)
+    page = new CdpClient(`ws://${chrome.host}:${chrome.port}/devtools/page/${targetId}`)
     await page.connect()
     await page.send('Page.enable')
     await page.send('Runtime.enable')
@@ -553,7 +553,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
     const gpuStr = await page.evalJson(`(() => { const c = document.createElement('canvas'); const gl = c.getContext('webgl2'); const ext = gl?.getExtension('WEBGL_debug_renderer_info'); const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'UNKNOWN'; gl?.getExtension('WEBGL_lose_context')?.loseContext(); return r })()`)
     if (isSoftwareRenderer(gpuStr)) throw new Error(`Refusing software GPU: ${gpuStr}`)
     await waitCond(page, `Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady)`, 35000)
-    await sleep(spec.mobile ? 900 : 700)
+    await sleep(300)
 
     if (scenario === 'clash') {
       await page.evalJson(`document.getElementById('rules').click()`)
@@ -588,7 +588,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       })()`)
       await waitCond(page, `Boolean(document.getElementById('replayWeather') && document.getElementById('hangar')?.hidden === true)`, 10000)
       await page.evalJson(`(() => { const s = document.getElementById('replayWeather'); if (s) { s.value = 'sun'; s.dispatchEvent(new Event('change', { bubbles: true })) } })()`)
-      await sleep(4800)
+      await sleep(4200)
     }
 
     await chrome.browser.send('Target.activateTarget', { targetId }).catch(() => {})
@@ -706,7 +706,6 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
 
     const truthful = extractTruthfulFrameMetrics(rep, eng)
     const vramInfo = extractTruthfulVram(eng, rep)
-    page.close()
     return {
       spec: spec.key,
       specClass: spec.specClass,
@@ -741,10 +740,15 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       trace: traceSummary,
     }
   } finally {
-    if (targetId && chrome.attached) {
-      try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+    if (page) {
+      try { await page.send('Page.navigate', { url: 'about:blank' }) } catch {}
+      page.close()
     }
-    await chrome.close()
+    if (targetId && (chrome.attached || !ownsChrome)) {
+      try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
+      await sleep(200)
+    }
+    if (ownsChrome) await chrome.close()
   }
 }
 
@@ -778,7 +782,7 @@ async function runWebKitScenario({ webkitBrowser, url, spec, scenario, durationS
     })
     if (isSoftwareRenderer(gpuStr)) throw new Error(`Refusing software WebKit GPU: ${gpuStr}`)
     await page.waitForFunction(() => Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady), null, { timeout: 30000 })
-    await sleep(spec.mobile ? 800 : 600)
+    await sleep(300)
 
     if (scenario === 'clash') {
       await page.evaluate(() => document.getElementById('rules')?.click())
@@ -922,6 +926,8 @@ function parseArgs(argv) {
     enforce: false,
     routeFile: '',
     traceDir: '',
+    noProdCache: false,
+    coldCache: false,
   }
   for (let i = 2; i < argv.length; i++) {
     const t = argv[i]
@@ -943,6 +949,8 @@ function parseArgs(argv) {
     else if (t === '--cpu-profile') out.cpuProfile = true
     else if (t === '--no-cpu-profile') out.cpuProfile = false
     else if (t === '--enforce') out.enforce = true
+    else if (t === '--no-prod-cache') out.noProdCache = true
+    else if (t === '--cold-cache') out.coldCache = true
   }
   return out
 }
@@ -974,6 +982,9 @@ async function main() {
     const routeB64 = Buffer.from(routeBytes).toString('base64')
 
     try {
+      const startedAll = performance.now()
+      const prodRev = (args.prod && !args.noProdCache) ? await fetchRemoteGameRevision(args.prod) : null
+      let prodCacheHits = 0
       const targets = [{ key: 'previewWebgpu', url: previewUrl }]
       if (args.compareWebgl) {
         const u = new URL(previewUrl)
@@ -984,6 +995,9 @@ async function main() {
 
       const report = {
         timestamp: new Date().toISOString(),
+        elapsedSec: 0,
+        prodRev,
+        prodCacheHits: 0,
         systemLoad: inspectSystemLoad(),
         power,
         durationSec: args.durationSec,
@@ -997,36 +1011,66 @@ async function main() {
       const webkitSpecs = resolvedSpecs.filter(s => s.browserEngine === 'webkit')
 
       for (let round = 1; round <= args.rounds; round++) {
-        // Phase 1: Chromium/Dawn specs sequentially
+        // Phase 1: Chromium/Dawn specs sequentially — 1 browser per spec with fresh tab per scenario
+        // (matching Phase 2 WebKit) so Dawn shader cache stays warm without 9x cold process spawns.
         for (const spec of chromiumSpecs) {
-          for (const sc of args.scenarios) {
-            for (const tgt of targets) {
-              const traceFile = args.trace && args.traceDir
-                ? path.resolve(args.traceDir, `${spec.key}-${sc}-${tgt.key}-r${round}-timing.json.gz`)
-                : ''
-              const res = await runChromiumScenario({
-                url: tgt.url,
-                spec,
-                scenario: sc,
-                durationSec: args.durationSec,
-                cdpUrl: args.cdpUrl,
-                chromeBin,
-                headless: args.headless,
-                withTrace: args.trace,
-                withCpuProfile: args.cpuProfile,
-                routeB64,
-                traceFile,
-              })
-              const evalRes = evaluate120HzTarget(res, targetSpec, spec)
-              res.targetEval = evalRes
-              if (!report.runs[spec.key]) report.runs[spec.key] = {}
-              if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
-              if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
-              report.runs[spec.key][sc][tgt.key].push(res)
-              if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
-                allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
+          const sharedChrome = await openChromeConnection({
+            cdpUrl: args.cdpUrl,
+            chromeBin,
+            headless: args.headless,
+            width: spec.width,
+            height: spec.height,
+            coldCache: args.coldCache,
+          })
+          try {
+            for (const sc of args.scenarios) {
+              for (const tgt of targets) {
+                const traceFile = args.trace && args.traceDir
+                  ? path.resolve(args.traceDir, `${spec.key}-${sc}-${tgt.key}-r${round}-timing.json.gz`)
+                  : ''
+                const canUseProdCache = tgt.key === 'prodWebgl' && prodRev && !args.noProdCache && !args.trace && !args.cpuProfile
+                const extraKey = `${spec.key}:${sc}:dur${args.durationSec}:${args.headless ? 'hl' : 'hd'}`
+                const cached = canUseProdCache
+                  ? readProdBaselineCache({ kind: 'bench-120hz-prod', prodUrl: tgt.url, prodRev, extraKey })
+                  : null
+                let res
+                if (cached?.data) {
+                  res = { ...cached.data, cachedFromProdRev: prodRev }
+                  prodCacheHits++
+                } else {
+                  res = await runChromiumScenario({
+                    url: tgt.url,
+                    spec,
+                    scenario: sc,
+                    durationSec: args.durationSec,
+                    cdpUrl: args.cdpUrl,
+                    chromeBin,
+                    headless: args.headless,
+                    withTrace: args.trace,
+                    withCpuProfile: args.cpuProfile,
+                    routeB64,
+                    traceFile,
+                    sharedChrome,
+                    coldCache: args.coldCache,
+                  })
+                  if (canUseProdCache) {
+                    writeProdBaselineCache({ kind: 'bench-120hz-prod', prodUrl: tgt.url, prodRev, extraKey, data: res })
+                  }
+                }
+                const evalRes = evaluate120HzTarget(res, targetSpec, spec)
+                res.targetEval = evalRes
+                if (!report.runs[spec.key]) report.runs[spec.key] = {}
+                if (!report.runs[spec.key][sc]) report.runs[spec.key][sc] = {}
+                if (!report.runs[spec.key][sc][tgt.key]) report.runs[spec.key][sc][tgt.key] = []
+                report.runs[spec.key][sc][tgt.key].push(res)
+                if (tgt.key === 'previewWebgpu' && !evalRes.ok) {
+                  allFailures.push(`[round ${round} · ${spec.key} · ${sc}] ${evalRes.failures.join('; ')}`)
+                }
               }
             }
+          } finally {
+            await sharedChrome.close()
+            await sleep(200)
           }
         }
 
@@ -1037,14 +1081,28 @@ async function main() {
             try {
               for (const sc of args.scenarios) {
                 for (const tgt of targets) {
-                  const res = await runWebKitScenario({
-                    webkitBrowser,
-                    url: tgt.url,
-                    spec,
-                    scenario: sc,
-                    durationSec: args.durationSec,
-                    routeB64,
-                  })
+                  const canUseProdCache = tgt.key === 'prodWebgl' && prodRev && !args.noProdCache
+                  const extraKey = `${spec.key}:${sc}:dur${args.durationSec}:wk`
+                  const cached = canUseProdCache
+                    ? readProdBaselineCache({ kind: 'bench-120hz-prod', prodUrl: tgt.url, prodRev, extraKey })
+                    : null
+                  let res
+                  if (cached?.data) {
+                    res = { ...cached.data, cachedFromProdRev: prodRev }
+                    prodCacheHits++
+                  } else {
+                    res = await runWebKitScenario({
+                      webkitBrowser,
+                      url: tgt.url,
+                      spec,
+                      scenario: sc,
+                      durationSec: args.durationSec,
+                      routeB64,
+                    })
+                    if (canUseProdCache) {
+                      writeProdBaselineCache({ kind: 'bench-120hz-prod', prodUrl: tgt.url, prodRev, extraKey, data: res })
+                    }
+                  }
                   const evalRes = evaluate120HzTarget(res, targetSpec, spec)
                   res.targetEval = evalRes
                   if (!report.runs[spec.key]) report.runs[spec.key] = {}
@@ -1058,14 +1116,21 @@ async function main() {
               }
             } finally {
               await webkitBrowser.close().catch(() => {})
+              await sleep(150)
             }
           }
         }
       }
+      const elapsedMs = performance.now() - startedAll
+      report.elapsedSec = +(elapsedMs / 1000).toFixed(1)
+      report.prodCacheHits = prodCacheHits
+      if (resolvedSpecs.length >= 6) {
+        appendPerfSample('bench120HzAllSpec', elapsedMs, { ok: allFailures.length === 0, prodCacheHits })
+      }
       report.passed = allFailures.length === 0
       report.failures = allFailures
       console.log(JSON.stringify(report, null, 2))
-      if (args.enforce && !report.passed) process.exit(1)
+      if (args.enforce && !report.passed) process.exitCode = 1
     } finally {
       if (server) await server.close()
     }

@@ -101,6 +101,7 @@ test('isPlayerFacingPath classifies game/UI files accurately and ignores tests, 
   assert.equal(isPlayerFacingPath('arena/release-notes-media.mjs'), false)
   assert.equal(isPlayerFacingPath('publish/updates-media/v111.webp'), false)
   assert.equal(isPlayerFacingPath('publish/build.cjs'), false)
+  assert.equal(isPlayerFacingPath('arena/pack.mjs'), false)
   assert.equal(isPlayerFacingPath('scripts/check-release-notes-sync.mjs'), false)
 })
 

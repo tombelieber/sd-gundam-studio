@@ -9,13 +9,47 @@
     "enabled": true
   },
   "commands": {
-    "test": "npm test"
+    "test": "npm test",
+    "checkFast": "npm run check:fast",
+    "check": "npm run check"
   },
   "affectedRoutes": [
     {
       "pattern": "**/*.md",
       "checks": [
         "lint"
+      ]
+    },
+    {
+      "pattern": "arena/release-notes*.mjs",
+      "checks": [
+        "lint",
+        "test"
+      ],
+      "shards": [
+        "releaseNotes"
+      ]
+    },
+    {
+      "pattern": "arena/{hud,instruments,targeting,panel,play,responsive,chart}*",
+      "checks": [
+        "lint",
+        "typecheck",
+        "test"
+      ],
+      "shards": [
+        "hud"
+      ]
+    },
+    {
+      "pattern": "scripts/**",
+      "checks": [
+        "lint",
+        "typecheck",
+        "test"
+      ],
+      "shards": [
+        "scripts"
       ]
     },
     {
@@ -31,10 +65,16 @@
   ],
   "shards": {
     "unit": [
-      "node --test enamel.test.mjs spectrum.test.mjs"
+      "node scripts/run-tests.mjs"
     ],
-    "integration": [
-      "node --test score.test.mjs"
+    "hud": [
+      "node scripts/run-tests.mjs arena/hud.test.mjs arena/mobile-touch-layout.test.mjs arena/hud-visual-audit.test.mjs"
+    ],
+    "releaseNotes": [
+      "node scripts/run-tests.mjs arena/release-notes.test.mjs scripts/check-release-notes-sync.test.mjs"
+    ],
+    "scripts": [
+      "node scripts/run-tests.mjs scripts/check-perf-invariants.test.mjs scripts/check-release-notes-sync.test.mjs scripts/perf-gate.test.mjs scripts/harness-lib.test.mjs"
     ]
   },
   "sourceRoots": [

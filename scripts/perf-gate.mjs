@@ -23,9 +23,11 @@ import {
   USER_AGENTS,
   WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
   assertGuiHostReady,
+  buildChromiumMetalArgs,
   inspectSystemLoad,
   launchWebKitBrowser,
 } from './perf-specs.mjs'
+import { appendPerfSample } from './harness-lib.mjs'
 import {
   checkPowerPreflight,
   warmStaticSiteCache,
@@ -651,25 +653,15 @@ class CdpClient {
 }
 
 async function launchChrome(chromeBin) {
+  // Keep a fresh per-invocation profile dir so desktopDrill ALWAYS verifies true
+  // first-visit cold Dawn/Metal shader compilation (`coldLoad.bootMs`, `entryFreezes120 === 0`).
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-gate-chrome-'))
-  const args = [
-    '--headless=new',
-    '--use-gl=angle',
-    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
-    '--enable-webgl',
-    '--enable-unsafe-webgpu',
-    '--ignore-gpu-blocklist',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    '--window-size=1280,720',
-    'about:blank',
-  ]
+  const args = buildChromiumMetalArgs({
+    headless: true,
+    width: 1280,
+    height: 720,
+    userDataDir,
+  })
   const child = spawn(chromeBin, args, { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderrBuf = ''
   const browserWsUrl = await new Promise((resolve, reject) => {
@@ -797,9 +789,9 @@ async function withScenarioPage(chrome, fn) {
     try { await page.send('Page.navigate', { url: 'about:blank' }) } catch {}
     page.close()
     try { await chrome.browser.send('Target.closeTarget', { targetId }) } catch {}
-    // Give Dawn CrGpuMain ~350ms to finish releasing the previous tab's ~450MB Metal GPUDevice
+    // Give Dawn CrGpuMain ~250ms to finish releasing the previous tab's Metal GPUDevice
     // so device teardown never collides with the next scenario's Clash entry window.
-    await sleep(350)
+    await sleep(250)
   }
 }
 
@@ -868,9 +860,9 @@ async function bootPlayPage(page, playUrl, {
     page,
     `Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady)`,
     35000,
-    150,
+    100,
   )
-  await sleep(mobile ? 1800 : 800)
+  await sleep(mobile ? 500 : 250)
   return { bootMs }
 }
 
@@ -1144,7 +1136,7 @@ async function runWebKitSpecDrill(webkitBrowser, playUrl, spec) {
       null,
       { timeout: 25000 },
     )
-    await sleep(spec.mobile ? 900 : 700)
+    await sleep(300)
 
     await page.evaluate(() => document.getElementById('rules')?.click())
     await page.waitForFunction(() => Boolean(document.getElementById('panel')?.open && document.getElementById('type2')), null, { timeout: 5000 })
@@ -1235,6 +1227,7 @@ async function runWebKitSpecDrill(webkitBrowser, playUrl, spec) {
       },
     }
   } finally {
+    try { await page.goto('about:blank') } catch {}
     await ctx.close().catch(() => {})
   }
 }
@@ -1563,7 +1556,7 @@ async function main() {
 
       // Phase 1: Chromium/Dawn Metal runs (Desktop + Laptop Retina Chrome + Mobile Android Chrome 4x)
     chrome = await launchChrome(chromeBin)
-    await sleep(600)
+    await sleep(150)
     const allErrors = []
 
     const needsSoftP95Retry = (scenarioKey, m, bootMs = null, errors = []) => {
@@ -1590,43 +1583,38 @@ async function main() {
       throw new Error(`Refusing software WebGL renderer "${renderer}". Run on real GPU or pass --allow-software explicitly.`)
     }
 
-    await sleep(400)
     let desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
     if (needsSoftP95Retry('desktop1440pDrill', desktop1440pRun.result?.metrics, null, desktop1440pRun.errors)) {
-      await sleep(1500)
+      await sleep(1200)
       desktop1440pRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.desktop1440p)
     }
     allErrors.push(...desktop1440pRun.errors.map(e => `[desktop1440pDrill] ${e}`))
 
-    await sleep(300)
     const exploreRun = await runDesktopExplore(chrome, playUrl)
     allErrors.push(...exploreRun.errors.map(e => `[desktopExplore] ${e}`))
 
-    await sleep(300)
     const routeRun = await runDesktopRoute(chrome, playUrl)
     allErrors.push(...routeRun.errors.map(e => `[desktopRoute] ${e}`))
 
-    await sleep(500)
     let laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
     if (needsSoftP95Retry('laptopChromeDrill', laptopChromeRun.result?.metrics, null, laptopChromeRun.errors)) {
-      await sleep(1500)
+      await sleep(1200)
       laptopChromeRun = await runChromiumSpecDrill(chrome, playUrl, ALL_PERF_SPECS.laptopChromeRetina)
     }
     allErrors.push(...laptopChromeRun.errors.map(e => `[laptopChromeDrill] ${e}`))
 
-    await sleep(400)
     const mobileRun = await runMobileDrill4x(chrome, playUrl)
     allErrors.push(...mobileRun.errors.map(e => `[mobileDrill4x] ${e}`))
 
     // Close Chrome completely BEFORE launching Apple WebKit so CrGpuMain releases Metal (0 GPU contention).
     await chrome.close()
     chrome = null
-    await sleep(800)
+    await sleep(400)
 
     // Phase 2: Real Apple WebKit/Safari Metal runs — isolate each spec in its own WebKit GPUProcess.
     const runIsolatedWebKitSpec = async (spec, tag) => {
       webkitBrowser = await launchWebKitBrowser({ headless: true })
-      await sleep(350)
+      await sleep(150)
       try {
         const res = await runWebKitSpecDrill(webkitBrowser, playUrl, spec)
         allErrors.push(...res.errors.map(e => `[${tag}] ${e}`))
@@ -1634,7 +1622,7 @@ async function main() {
       } finally {
         await webkitBrowser.close().catch(() => {})
         webkitBrowser = null
-        await sleep(400)
+        await sleep(150)
       }
     }
 
@@ -1672,7 +1660,9 @@ async function main() {
     }
 
     const evaluation = evaluateBudgets(budgetDoc, metrics, allErrors)
-    const elapsedSec = Math.round(((performance.now() - startedAt) / 1000) * 10) / 10
+    const elapsedMs = performance.now() - startedAt
+    const elapsedSec = Math.round((elapsedMs / 1000) * 10) / 10
+    appendPerfSample('perfGateAllSpec', elapsedMs, { ok: evaluation.ok, headSha: shortSha })
 
     const engineInfo = drillRun.result.engineInfo ?? null
     const receipt = {

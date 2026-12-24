@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Local-First Agent SDLC Speed Budgets (seconds) for sd-gundam-studio",
+  "stages": {
+    "checkFast": 1.0,
+    "verifyAffected": 15.0,
+    "unitTests": 8.0,
+    "check": 10.0,
+    "buildWarm": 3.0,
+    "verifyMatrixHud": 30.0,
+    "perfGateAllSpec": 125.0,
+    "bench120HzAllSpec": 240.0,
+    "bench5v5CachedProd": 120.0,
+    "verifyOracleCachedProd": 80.0
+  }
+}

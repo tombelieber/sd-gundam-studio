@@ -7,6 +7,7 @@ import {vaporNoise} from './bake-weather.mjs'
 import {bakeRig} from './bake-rig.mjs'
 import {buildCityDataAsset} from './city-data-pack.mjs'
 import {bakeArenaKtx2} from '../scripts/bake-ktx2.mjs'
+import {resolveArenaCacheDir} from '../scripts/harness-lib.mjs'
 
 const CRITICAL_DYNAMIC_ENTRY_RE = /(?:^|\/)(?:arena\/(?:airspace|armament-optics)\.mjs|three\.webgpu\.js|three\.tsl\.js|BloomNode\.js)$/
 
@@ -48,7 +49,7 @@ const write=(data,ext)=>{
   return '/sortie/'+name
 }
 const read=name=>fs.readFileSync('arena/'+name,'utf8')
-const cache=path.resolve('output/arena-cache')
+const cache=resolveArenaCacheDir()
 fs.mkdirSync(cache,{recursive:true})
 async function rig(file,hash){
   check(file,hash)

@@ -1720,7 +1720,114 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 41. Staged public-repo hygiene (pre-commit only)
+  // 41. Hard Lesson Guard: Chromium Metal benchmark scripts must disable macOS E-core demotion
+  {
+    const errs = []
+    const CHROME_SCRIPTS = [
+      'scripts/perf-gate.mjs',
+      'scripts/bench-120hz-target.mjs',
+      'scripts/bench-5v5-vs-prod.mjs',
+      'scripts/verify-preview-matrix.mjs',
+      'scripts/verify-oracle.mjs',
+      'scripts/qualify-50p-hk-pvp.mjs',
+    ]
+    const specsSrc = readRel(absRoot, 'scripts/perf-specs.mjs')
+    if (specsSrc != null) {
+      if (!specsSrc.includes('MacAllowBackgroundingRenderProcesses') || !specsSrc.includes('UseEcoQoSForBackgroundProcess')) {
+        errs.push('scripts/perf-specs.mjs must include MacAllowBackgroundingRenderProcesses,UseEcoQoSForBackgroundProcess in CHROMIUM_METAL_P_CORE_FEATURES')
+      }
+    }
+    for (const rel of CHROME_SCRIPTS) {
+      const src = readRel(absRoot, rel)
+      if (src == null) continue
+      const hasShared = /\bbuildChromiumMetalArgs\s*\(/.test(stripJsComments(src))
+      const hasDirect = src.includes('MacAllowBackgroundingRenderProcesses') && src.includes('UseEcoQoSForBackgroundProcess')
+      if (!hasShared && !hasDirect) {
+        errs.push(`${rel} must use buildChromiumMetalArgs() or MacAllowBackgroundingRenderProcesses,UseEcoQoSForBackgroundProcess to prevent macOS E-core demotion`)
+      }
+    }
+    record(
+      'chromium-metal-pcore-flags',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'all 6 Chromium Metal scripts enforce P-core flags (zero macOS E-core demotion)',
+    )
+  }
+
+  // 42. Hard Lesson Guard: roads.mjs must tag asphalt/raised/signs keepCpuArray=true at construction
+  {
+    const errs = []
+    const roadsSrc = readArenaStripped('arena/roads.mjs')
+    if (roadsSrc != null && /\basphalt\b/.test(roadsSrc) && /\braised\b/.test(roadsSrc) && /\bsigns\b/.test(roadsSrc)) {
+      for (const name of ['asphalt', 'raised', 'signs']) {
+        if (!new RegExp(`\\b${name}\\?\\.geometry\\)\\s*${name}\\.geometry\\.userData\\.keepCpuArray\\s*=\\s*true`).test(roadsSrc)) {
+          errs.push(`arena/roads.mjs missing ${name}.geometry.userData.keepCpuArray = true at construction (prevents WebGPU CPU-array wipe before rebuild)`)
+        }
+      }
+    }
+    record(
+      'roads-keep-cpu-array-early',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'roads.mjs protects asphalt/raised/signs geometries with keepCpuArray=true at construction',
+    )
+  }
+
+  // 43. Hard Lesson Guard: hud.mjs must invalidate cached #notice rect when sibling #hudInvite toggles placement
+  {
+    const errs = []
+    const hudSrc = readArenaStripped('arena/hud.mjs')
+    if (hudSrc != null && /noticeRectScratch/.test(hudSrc)) {
+      if (!/\binviteLayoutChanged\b/.test(hudSrc)) {
+        errs.push('arena/hud.mjs must track inviteLayoutChanged to re-measure cached #notice rect when #hudInvite sibling placement changes')
+      }
+    }
+    record(
+      'hud-sibling-notice-invalidation',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'hud.mjs invalidates cached #notice DOM rect on sibling #hudInvite visibility/placement change',
+    )
+  }
+
+  // 44. Hard Lesson Guard: water-mirror shadow anti-stacking & crowd reflection culling
+  {
+    const errs = []
+    const mirrorSrc = readArenaStripped('arena/water-mirror.mjs')
+    if (mirrorSrc != null && /\bplanarMirror\b|\bshadowBusyFrame\b/.test(mirrorSrc)) {
+      if (!/\bshadowBusyFrame\b/.test(mirrorSrc)) {
+        errs.push('arena/water-mirror.mjs must skip planar mirror redraw on shadowBusyFrame (prevents shadow+mirror frame stacking)')
+      }
+    }
+    const formSrc = readArenaStripped('arena/formation.mjs')
+    if (formSrc != null && /distantProxies/.test(formSrc)) {
+      if (!/\.noReflection\s*=\s*true/.test(formSrc)) {
+        errs.push('arena/formation.mjs must set distantProxies mesh.userData.noReflection = true')
+      }
+    }
+    record(
+      'mirror-shadow-antistack-crowd-cull',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'water-mirror guards shadowBusyFrame stacking and formation culls distantProxies/crowd rigs from reflections',
+    )
+  }
+
+  // 45. Hard Lesson Guard: persistent build cache must live outside output/ (survives rm -rf output & fresh worktrees)
+  {
+    const errs = []
+    const packSrc = readRel(absRoot, 'arena/pack.mjs')
+    if (packSrc != null && /path\.resolve\s*\(\s*['"]output\/arena-cache['"]\s*\)/.test(stripJsComments(packSrc))) {
+      errs.push('arena/pack.mjs must not hardcode output/arena-cache (use resolveArenaCacheDir() outside output/)')
+    }
+    const ktxSrc = readRel(absRoot, 'scripts/bake-ktx2.mjs')
+    if (ktxSrc != null && /path\.resolve\s*\(\s*['"]output\/arena-cache\/ktx2['"]\s*\)/.test(stripJsComments(ktxSrc))) {
+      errs.push('scripts/bake-ktx2.mjs must not hardcode output/arena-cache/ktx2 (use resolveArenaCacheDir())')
+    }
+    record(
+      'persistent-arena-cache-outside-output',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'arena/pack.mjs & bake-ktx2.mjs use persistent cross-worktree cache outside output/',
+    )
+  }
+
+  // 46. Staged public-repo hygiene (pre-commit only)
   if (checkStaged) {
     const errs = []
     const files = stagedFiles ?? listStagedFiles(absRoot)

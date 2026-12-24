@@ -182,7 +182,7 @@ test('live repository passes all static performance & historical invariants in <
   const elapsedMs = performance.now() - started
   assert.ok(elapsedMs < 200, `perf:static exceeded 200ms budget (${elapsedMs.toFixed(1)}ms)`)
   assert.equal(res.ok, true, JSON.stringify(res.failures, null, 2))
-  assert.ok(res.checks.length >= 35)
+  assert.ok(res.checks.length >= 45)
 })
 
 test('stripJsComments preserves strings while removing line and block comments', () => {

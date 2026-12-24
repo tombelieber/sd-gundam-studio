@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveArenaCacheDir } from './harness-lib.mjs'
 
 export const KTX2_MAGIC = Uint8Array.of(
   0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A
@@ -289,7 +290,7 @@ export const CORE_TEXTURES = Object.freeze([
 export async function bakeArenaKtx2({
   assetsDir,
   geography,
-  cacheDir = path.resolve('output/arena-cache/ktx2'),
+  cacheDir = path.join(resolveArenaCacheDir(), 'ktx2'),
   flipY = true,
   level = DEFAULT_UASTC_LEVEL,
   rdoLambda = DEFAULT_UASTC_RDO_LAMBDA,
@@ -369,7 +370,7 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const opts = parseCliArgs(process.argv.slice(2))
   const assetsDir = opts.assetsDir || path.resolve(process.env.STUDIO_ARENA || 'public-arena')
-  const cacheDir = opts.cacheDir || path.resolve('output/arena-cache/ktx2')
+  const cacheDir = opts.cacheDir || path.join(resolveArenaCacheDir(), 'ktx2')
   const baked = await bakeArenaKtx2({
     assetsDir,
     cacheDir,

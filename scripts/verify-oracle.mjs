@@ -46,6 +46,8 @@ import zlib from 'node:zlib'
 import { encodeBinaryFrame } from '../arena/network-binary.mjs'
 import { encodeReplayContainer } from '../arena/replay-format.mjs'
 import { isSoftwareRenderer } from './perf-gate.mjs'
+import { buildChromiumMetalArgs } from './perf-specs.mjs'
+import { appendPerfSample, fetchRemoteGameRevision, resolvePersistentCacheDir } from './harness-lib.mjs'
 import { decodePngRgba, detectCenterVerticalCyanStreak } from './verify-preview-matrix.mjs'
 
 const DEFAULT_PROD_URL = 'https://sd-gundam-studio.tomtang3.ai/play'
@@ -750,27 +752,17 @@ class CdpClient {
   close() { try { this.ws?.close() } catch {} }
 }
 
-async function launchMetalChrome(chromeBin) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-gundam-oracle-chrome-'))
-  const child = spawn(chromeBin, [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--autoplay-policy=no-user-gesture-required',
-    '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-features=CalculateNativeWinOcclusion',
-    '--enable-unsafe-webgpu',
-    '--use-gl=angle',
-    '--use-angle=metal',
-    '--enable-webgl',
-    '--ignore-gpu-blocklist',
-    '--window-size=1440,900',
-    'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+async function launchMetalChrome(chromeBin, { coldCache = false } = {}) {
+  const persistentCache = !coldCache
+  const userDataDir = persistentCache
+    ? resolvePersistentCacheDir('sdg-chrome-shader-cache')
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'sd-gundam-oracle-chrome-'))
+  const child = spawn(chromeBin, buildChromiumMetalArgs({
+    headless: true,
+    width: 1440,
+    height: 900,
+    userDataDir,
+  }), { stdio: ['ignore', 'pipe', 'pipe'] })
 
   let stderr = ''
   const wsUrl = await new Promise((resolve, reject) => {
@@ -793,7 +785,7 @@ async function launchMetalChrome(chromeBin) {
       browser.close()
       try { child.kill('SIGKILL') } catch {}
       await sleep(150)
-      fs.rmSync(userDataDir, { recursive: true, force: true })
+      if (!persistentCache) fs.rmSync(userDataDir, { recursive: true, force: true })
     },
   }
 }
@@ -1256,7 +1248,9 @@ async function main() {
   const previewPlayUrl = `${previewOrigin}/play`
   const prodPlayUrl = args.prod === 'webgl2' ? `${previewPlayUrl}?engine=webgl2` : args.prod
 
-  const chrome = await launchMetalChrome(chromeBin)
+  const noProdCache = process.argv.includes('--no-prod-cache')
+  const coldCache = process.argv.includes('--cold-cache')
+  const chrome = await launchMetalChrome(chromeBin, { coldCache })
   const started = performance.now()
   const failures = []
   const report = {
@@ -1269,11 +1263,48 @@ async function main() {
   try {
     if (runO1) {
       if (args.shotsDir) fs.mkdirSync(args.shotsDir, { recursive: true })
-      const prodRun = await captureReplayWaypoints(chrome, prodPlayUrl, {
-        label: 'Prod',
-        isPreview: false,
-        waypoints: ORACLE_WAYPOINTS,
-      })
+      const prodRev = (!noProdCache && args.prod !== 'webgl2') ? await fetchRemoteGameRevision(prodPlayUrl) : null
+      let prodRun = null
+      let prodCacheHit = false
+      const oracleCacheDir = prodRev
+        ? path.join(resolvePersistentCacheDir('sdg-bench-cache'), `oracle1-prod-${prodRev.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
+        : null
+      if (oracleCacheDir && fs.existsSync(path.join(oracleCacheDir, 'meta.json'))) {
+        try {
+          const meta = JSON.parse(fs.readFileSync(path.join(oracleCacheDir, 'meta.json'), 'utf8'))
+          const shots = new Map()
+          let complete = meta?.prodUrl === prodPlayUrl && meta?.prodRev === prodRev
+          for (const wp of ORACLE_WAYPOINTS) {
+            const fp = path.join(oracleCacheDir, `${wp.id}.png`)
+            if (!fs.existsSync(fp)) { complete = false; break }
+            shots.set(wp.id, fs.readFileSync(fp))
+          }
+          if (complete) {
+            prodRun = { backend: meta.backend || 'webgpu', shots }
+            prodCacheHit = true
+          }
+        } catch {}
+      }
+      if (!prodRun) {
+        prodRun = await captureReplayWaypoints(chrome, prodPlayUrl, {
+          label: 'Prod',
+          isPreview: false,
+          waypoints: ORACLE_WAYPOINTS,
+        })
+        if (oracleCacheDir) {
+          fs.mkdirSync(oracleCacheDir, { recursive: true })
+          for (const wp of ORACLE_WAYPOINTS) {
+            const png = prodRun.shots.get(wp.id)
+            if (png) fs.writeFileSync(path.join(oracleCacheDir, `${wp.id}.png`), png)
+          }
+          fs.writeFileSync(path.join(oracleCacheDir, 'meta.json'), JSON.stringify({
+            prodUrl: prodPlayUrl,
+            prodRev,
+            backend: prodRun.backend,
+            cachedAt: new Date().toISOString(),
+          }, null, 2))
+        }
+      }
       const previewRun = await captureReplayWaypoints(chrome, `${previewPlayUrl}?tsldebug=1`, {
         label: 'Preview',
         isPreview: true,
@@ -1322,6 +1353,8 @@ async function main() {
       report.oracle1 = {
         ok: o1Failures.length === 0,
         prodUrl: prodPlayUrl,
+        prodRev,
+        prodCacheHit,
         previewUrl: `${previewPlayUrl}?tsldebug=1`,
         prodBackend: prodRun.backend,
         previewBackend: previewRun.backend,
@@ -1344,7 +1377,9 @@ async function main() {
       }
     }
 
-    report.elapsedSec = +((performance.now() - started) / 1000).toFixed(1)
+    const elapsedMs = performance.now() - started
+    report.elapsedSec = +(elapsedMs / 1000).toFixed(1)
+    appendPerfSample('verifyOracleCachedProd', elapsedMs, { ok: failures.length === 0, only: args.only || 'all' })
     console.log(JSON.stringify({ ok: failures.length === 0, failures, report }, null, 2))
     if (failures.length > 0) process.exitCode = 1
   } finally {
