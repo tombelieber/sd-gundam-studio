@@ -1514,6 +1514,9 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
           !/relief\.prewarmSceneMeshes\?\.\(\)/.test(airSrc)) {
         errs.push('arena/airspace.mjs must prewarm traffic/streets/relief scene meshes on desktop WebGPU before compileAsync')
       }
+      if (!/flightSubtreesWarmed\s*=\s*!isWebGPU(?![^\n,;]*coarseMobile)/.test(airSrc)) {
+        errs.push('arena/airspace.mjs must prewarm flightSubtreesWarmed = !isWebGPU across both desktop and mobile WebGPU so District 17 Peak & shelter subtrees never stall mobile route streaming')
+      }
       if (!/districts\.preparePass\?\.\(/.test(airSrc) || !/tIdx\s*<\s*warmTargets\.length/.test(airSrc)) {
         errs.push('arena/airspace.mjs warmWebGpuMirrorPassAsync() must warm all warmTargets and call districts.preparePass()')
       }

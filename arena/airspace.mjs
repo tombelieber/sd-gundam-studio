@@ -1330,7 +1330,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup',{cause:error}),{code:'CONTEXT_LOST'})
     throw Object.assign(new Error(error?.message||'Shader warmup failed',{cause:error}),{code:'SHADER_COMPILE_FAILED'})
   }
-  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,extraWarmed=!options?.onWarmExtra,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false,flightSubtreesWarmed=!(isWebGPU&&!coarseMobile)
+  let inActiveClash=false,linked=false,linking=null,cockpitWarmed=!isWebGPU,districtsWarmed=false,extraWarmed=!options?.onWarmExtra,trafficWarmed=false,streetsWarmed=false,reliefWarmed=false,flightSubtreesWarmed=!isWebGPU
   async function compileSubtreeIntoPass(roots,targetRt,callDepth,skipNoReflection=false){
     if(!Array.isArray(roots)||!roots.length||typeof renderer.compileAsync!=='function')return
     for(let i=0;i<roots.length;i++){
@@ -1404,7 +1404,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(!flightSubtreesWarmed){
             const fb=optics.frameBuffer??null
             ensureTargetGpu(fb)
-            const oceanRt=(ocean.mirrorQuality?.(q)??q)>0?ocean.reflection?.target:null
+            const oceanRt=!coarseMobile&&(ocean.mirrorQuality?.(q)??q)>0?ocean.reflection?.target:null
             const shelterRoots=traffic.prewarmSceneMeshes?.()||[]
             for(let i=0;i<shelterRoots.length;i++)freezeStaticObject(shelterRoots[i])
             await compileSubtreeIntoPass(shelterRoots,fb,1,false)
@@ -1416,7 +1416,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             const reliefRoots=relief.prewarmSceneMeshes?.()||[]
             for(let i=0;i<streetRoots.length;i++)freezeStaticObject(streetRoots[i])
             for(let i=0;i<reliefRoots.length;i++)freezeStaticObject(reliefRoots[i])
-            const extraRigRoots=fleet.prewarmFlightRigs?.(10,14)||[]
+            const extraRigRoots=!coarseMobile?(fleet.prewarmFlightRigs?.(10,14)||[]):[]
             await compileSubtreeIntoPass([...streetRoots,...reliefRoots,...extraRigRoots],fb,1,false)
             if(oceanRt&&extraRigRoots.length&&!inActiveClash)await compileSubtreeIntoPass(extraRigRoots,oceanRt,0,true)
             streetsWarmed=true

@@ -894,6 +894,8 @@ async function runWebKitScenario({ webkitBrowser, url, spec, scenario, durationS
       trace: null,
     }
   } finally {
+    await page.goto('about:blank').catch(() => {})
+    await sleep(120)
     await ctx.close().catch(() => {})
   }
 }
@@ -1023,11 +1025,11 @@ async function main() {
           }
         }
 
-        // Phase 2: Real Apple WebKit/Safari specs sequentially (after Chrome exits -> 0 GPU contention)
+        // Phase 2: Real Apple WebKit/Safari specs sequentially (one clean browser per spec -> 0 MTLHeap accumulation)
         if (webkitSpecs.length > 0) {
-          const webkitBrowser = await launchWebKitBrowser({ headless: true })
-          try {
-            for (const spec of webkitSpecs) {
+          for (const spec of webkitSpecs) {
+            const webkitBrowser = await launchWebKitBrowser({ headless: true })
+            try {
               for (const sc of args.scenarios) {
                 for (const tgt of targets) {
                   const res = await runWebKitScenario({
@@ -1049,9 +1051,9 @@ async function main() {
                   }
                 }
               }
+            } finally {
+              await webkitBrowser.close().catch(() => {})
             }
-          } finally {
-            await webkitBrowser.close().catch(() => {})
           }
         }
       }

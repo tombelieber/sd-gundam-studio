@@ -58,6 +58,7 @@ function makeFixtureRepo() {
   renderer.debug.checkShaderErrors = false
   createDrsController({ coarseMobile, maxTargetHz })
   optics.setRenderScale(1)
+  let flightSubtreesWarmed = !isWebGPU
   traffic.prewarmSceneMeshes?.()
   streets.prewarmSceneMeshes?.()
   relief.prewarmSceneMeshes?.()

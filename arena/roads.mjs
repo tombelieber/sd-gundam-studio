@@ -41,6 +41,9 @@ export function roads(scene,pavement,options=null) {
   const lamps=[]
   const clock={value:0}
   const signs=streetscape(group,network,night,lamps,trams,plan,clock)
+  if (asphalt?.geometry) asphalt.geometry.userData.keepCpuArray = true
+  if (raised?.geometry) raised.geometry.userData.keepCpuArray = true
+  if (signs?.geometry) signs.geometry.userData.keepCpuArray = true
   const move = roadTraffic(group,network,night,trams,lamps,plan,lighting,atlas,extension)
   let shelter, crossings, frameParity = 0, lastSimTime = NaN, lastDmgLen = 0, lastCamX = NaN, lastCamY = NaN, lastCamZ = NaN, lastWet = NaN, lastNight = NaN, lastQuality = -1
   function enclosure() {

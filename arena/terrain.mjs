@@ -165,7 +165,8 @@ export function terrain(scene, ortho, options = null) {
       }
       const trunks = group.getObjectByName('Hardwood trunks and forks')
       const leaves = trunks?.parent?.userData?.ensureUnderstorey?.() ?? null
-      return [summitStreets, summitCars, summitStops, leaves].filter(Boolean)
+      const boughsMesh = group.getObjectByName('Upland branches')
+      return [...new Set([summitStreets, summitCars, summitStops, trunks, leaves, boughsMesh].filter(Boolean))]
     },
     async prepareFlightAsync(renderer,camera) {
       if (!summitStreets) {
