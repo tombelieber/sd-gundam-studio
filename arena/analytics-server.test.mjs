@@ -629,3 +629,89 @@ test('stable analyticsSession handle deduplicates multiple logins and normalizes
   assert.equal(captured[0].properties.$device_type, 'Tablet')
   assert.equal(captured[1].properties.$browser, 'Threads In-App')
 })
+
+test('server QA guard enforces __Host-Pilot-QA cookie, GET toggle CSRF protection, HeadlessChrome UA, and QA IP hashes', async () => {
+  const { hash } = await import('./auth-digest.mjs')
+
+  // 1. GET /api/analytics?qa=device sets HttpOnly cookie and redirects to /play?analytics_qa=device
+  const getOn = await handleAnalyticsRequest(new Request(origin + '/api/analytics?qa=device', {
+    method: 'GET',
+    headers: { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
+  }), {})
+  assert.equal(getOn.status, 302)
+  assert.equal(getOn.headers.get('Location'), '/play?analytics_qa=device')
+  assert.match(getOn.headers.get('Set-Cookie') || '', /^__Host-Pilot-QA=1; Max-Age=31536000; Path=\/; HttpOnly; SameSite=Lax; Secure$/)
+
+  // Rejects non-document CSRF subresource requests (e.g. <img>)
+  const getImg = await handleAnalyticsRequest(new Request(origin + '/api/analytics?qa=device', {
+    method: 'GET',
+    headers: { 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'image' }
+  }), {})
+  assert.equal(getImg.status, 403)
+
+  // GET /api/analytics?qa=0 clears cookie
+  const getOff = await handleAnalyticsRequest(new Request(origin + '/api/analytics?qa=0', {
+    method: 'GET',
+    headers: { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
+  }), {})
+  assert.equal(getOff.status, 302)
+  assert.equal(getOff.headers.get('Location'), '/play?analytics_qa=0')
+  assert.match(getOff.headers.get('Set-Cookie') || '', /^__Host-Pilot-QA=; Max-Age=0;/)
+
+  // 2. POST with qaPersist/qaClear syncs cookie; cookie / HeadlessChrome UA / IP hash force is_qa=true and skip DO playStats
+  const captured = []
+  let doWrites = 0
+  const ipHash = await hash('qa-ip:203.0.113.77')
+  const env = {
+    POSTHOG_PROJECT_TOKEN: 'phc_testtoken12345',
+    POSTHOG_HOST: 'https://us.i.posthog.com',
+    ANALYTICS_ID_KEY: 'k'.repeat(40),
+    ANALYTICS_ENVIRONMENT: 'production',
+    ANALYTICS_QA_IP_HASHES: ipHash,
+    PILOTS: {
+      idFromName: name => name,
+      get: () => ({
+        recordPlayStats: async () => { doWrites++; return { accepted: true } }
+      })
+    }
+  }
+  const fetchFn = async (_url, init) => {
+    captured.push(JSON.parse(init.body).batch[0])
+    return new Response(null, { status: 200 })
+  }
+  const postBatch = (headers, extra = {}) => handleAnalyticsRequest(new Request(origin + '/api/analytics', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({
+      visitId,
+      qa: false,
+      events: [{ id: eventId, event: 'hangar_viewed', ts: Date.now(), properties: {} }],
+      ...extra
+    })
+  }), env, undefined, fetchFn)
+
+  const persistRes = await postBatch({ 'CF-Connecting-IP': '198.51.100.1' }, { qa: true, qaPersist: true })
+  assert.equal(persistRes.status, 204)
+  assert.match(persistRes.headers.get('Set-Cookie') || '', /^__Host-Pilot-QA=1;/)
+
+  // Cookie present even when body.qa=false -> forced QA
+  await postBatch({ Cookie: '__Host-Pilot-QA=1', 'CF-Connecting-IP': '198.51.100.2' })
+  // HeadlessChrome UA even when body.qa=false & no cookie -> forced QA
+  await postBatch({ 'User-Agent': 'Mozilla/5.0 HeadlessChrome/132.0.0.0 Safari/537.36', 'CF-Connecting-IP': '198.51.100.3' })
+  // Matching ANALYTICS_QA_IP_HASHES -> forced QA
+  await postBatch({ 'CF-Connecting-IP': '203.0.113.77' })
+
+  assert.equal(doWrites, 0)
+  assert.equal(captured.length, 4)
+  for (const ev of captured) {
+    assert.equal(ev.properties.is_qa, true)
+    assert.equal(ev.properties.audience, 'internal')
+  }
+
+  // qaClear clears cookie and allows normal non-QA processing
+  const clearRes = await postBatch({ Cookie: '__Host-Pilot-QA=1', 'CF-Connecting-IP': '198.51.100.4' }, { qa: false, qaClear: true })
+  assert.equal(clearRes.status, 204)
+  assert.match(clearRes.headers.get('Set-Cookie') || '', /^__Host-Pilot-QA=; Max-Age=0;/)
+  assert.equal(doWrites, 1)
+  assert.equal(captured[4].properties.is_qa, false)
+})

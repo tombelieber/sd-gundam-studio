@@ -50,7 +50,7 @@ async function loadMainThreadAirspace(){
   return airspace
 }
 import {createTelemetryClient} from './telemetry-client.mjs'
-import {createAnalyticsClient,inAppPlatform,isInAppBrowser} from './analytics-client.mjs'
+import {createAnalyticsClient,inAppPlatform,isAnalyticsQa,isInAppBrowser} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
 import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode} from './replay-format.mjs'
 import {createReplayPlayer} from './replay-player.mjs'
@@ -206,6 +206,8 @@ function buildTelemetryExtra(){
 }
 const telemetry=createTelemetryClient(profiler,{getExtra:buildTelemetryExtra})
 const analytics=createAnalyticsClient()
+const qaBadgeEl=document.getElementById('qaBadge')
+if(qaBadgeEl&&isAnalyticsQa())qaBadgeEl.hidden=false
 let debugPassiveShield=null,renderDrawSeq=0
 window.__arenaMetrics={
   report:()=>profiler.report(),
