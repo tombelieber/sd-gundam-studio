@@ -178,15 +178,23 @@ test('unread indicator, fallback locale, and share URLs behave deterministically
   assert.equal(RELEASE_NOTES_PATH, '/updates')
 })
 
-test('v1.32 is the sole featured LATEST release and v1.31/v1.30/v1.29/v1.28/v1.27/v1.26/v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
-  assert.equal(RELEASE_NOTES[0].id, '2026-12-24-webgpu-120hz-50p-hk-pvp')
-  assert.equal(RELEASE_NOTES[0].version, 'v1.32')
+test('v1.33 is the sole featured LATEST release and v1.32/v1.31/v1.30/v1.29/v1.28/v1.27/v1.26/v1.25/v1.24/v1.23/v1.22/v1.21/v1.20/v1.19/v1.18/v1.17/v1.16/v1.15/v1.14/v1.13/v1.12/v1.11/v1.10/v1.9/v1.8/v1.7 preserve all highlights', () => {
+  assert.equal(RELEASE_NOTES[0].id, '2026-12-25-peak-freeze-landmarks')
+  assert.equal(RELEASE_NOTES[0].version, 'v1.33')
   assert.equal(RELEASE_NOTES[0].category, 'performance')
   assert.equal(RELEASE_NOTES[0].featured, true)
   assert.equal(RELEASE_NOTES[0].badge.en, 'LATEST')
   assert.equal(RELEASE_NOTES.filter(r => r.featured).length, 1)
+  const enV133 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  assert.match(enV133, /Victoria Peak/i)
+  assert.match(enV133, /landmark/i)
+  assert.equal(RELEASE_MEDIA['2026-12-25-peak-freeze-landmarks'].length, 1)
 
-  const enV132 = collectStrings(resolveReleaseNotes('en').releases[0]).join(' ')
+  const v132 = RELEASE_NOTES.find(r => r.id === '2026-12-24-webgpu-120hz-50p-hk-pvp')
+  assert.equal(v132.version, 'v1.32')
+  assert.equal(v132.featured, false)
+  assert.notEqual(v132.badge.en, 'LATEST')
+  const enV132 = collectStrings(resolveReleaseNotes('en').releases.find(r => r.id === '2026-12-24-webgpu-120hz-50p-hk-pvp')).join(' ')
   assert.match(enV132, /WebGPU/i)
   assert.match(enV132, /120Hz/i)
   assert.match(enV132, /50\+/)

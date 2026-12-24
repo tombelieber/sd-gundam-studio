@@ -185,6 +185,16 @@
       "maxRenderP95Ms": 4.5,
       "maxVramMb": 235
     },
+    "mobilePeakRoute": {
+      "specClass": "mobile-ios-safari",
+      "browserEngine": "webkit",
+      "expectedProfile": "ios-safari-webgpu-adaptive",
+      "mode": "replay-peak-route",
+      "minFrames": 200,
+      "maxFreezes120": 0,
+      "maxHitches50": 0,
+      "maxGpuDriverStalls50": 0
+    },
     "mobileDrill4x": {
       "specClass": "mobile-chrome",
       "browserEngine": "chromium",

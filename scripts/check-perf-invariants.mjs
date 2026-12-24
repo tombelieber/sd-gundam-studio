@@ -1851,6 +1851,48 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
+  // v1.32 Victoria Peak freeze: a hidden coarse-mobile mesh whose CPU arrays were released before
+  // upload was re-shown (0-byte GPUBuffers -> drawIndexed validation error every frame -> frozen /
+  // black 3D canvas). Lock every link of that chain plus the gate that must catch it on real WebKit.
+  // Each guard binds to the construct it protects, so fixture repos without that code stay neutral.
+  {
+    const errs = []
+    const src = rel => { const raw = readRel(absRoot, rel); return raw == null ? null : stripJsComments(raw) }
+    const tm = src('arena/texture-memory.mjs')
+    if (tm && /function releaseStaticSceneCpuMemory\b/.test(tm) &&
+        (!/export function sealDisposedMesh\b/.test(tm) || !/isHiddenMobile\) sealDisposedMesh\(obj\)/.test(tm))) {
+      errs.push('arena/texture-memory.mjs must seal hidden meshes released before upload (sealDisposedMesh)')
+    }
+    const air = src('arena/airspace.mjs')
+    if (air && /function prepareHiddenSceneForCompile\b/.test(air) && !/if\(obj\.userData\?\.mobileDisposed\)return/.test(air)) {
+      errs.push('prepareHiddenSceneForCompile must skip mobileDisposed meshes')
+    }
+    if (air && /surveyDistricts\(scene,paths,/.test(air) && !/landmarks\.onReady\(id, visible\)/.test(air)) {
+      errs.push('district eviction must restore procedural landmarks (landmarks.onReady(id, visible))')
+    }
+    const range = src('arena/survey-range.mjs')
+    if (range && /function limitDistrictDraw\b/.test(range) && !/if\(a>b\)\s*\{\s*g\.setDrawRange\(start,0\)/.test(range)) {
+      errs.push('limitDistrictDraw must keep empty draw ranges inside the index buffer')
+    }
+    const sl = src('arena/survey-light.mjs')
+    if (sl && (/TSL\.normalize\(TSL\.vec2\(/.test(sl) || /TSL\.normalize\(nrmV\)/.test(sl))) {
+      errs.push('arena/survey-light.mjs uses NaN-prone normalize on a possibly zero-length vector')
+    }
+    const und = src('arena/terrain-understorey.mjs')
+    if (und && /ensureLeaves\(\)/.test(und) && !/syncInstStorage\(leaves,/.test(und)) {
+      errs.push('Upland branches must upload their WebGPU _wgInstStorage mirror')
+    }
+    const gate = src('scripts/perf-gate.mjs')
+    if (gate && /function runWebKitSpecDrill\b/.test(gate) && (!/mobilePeakRoute/.test(gate) || !/zeroSizeBuffers/.test(gate))) {
+      errs.push('perf-gate must replay the mobile Peak route on real WebKit and assert zero uncaptured errors / zero-size GPUBuffers')
+    }
+    record(
+      'webgpu-peak-freeze-guards',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'sealed released meshes, clamped draw ranges, NaN-safe facade normals, bough storage sync, WebKit Peak route gate',
+    )
+  }
+
   return {
     ok: failures.length === 0,
     checks,

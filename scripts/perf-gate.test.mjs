@@ -189,6 +189,22 @@ const GOOD_METRICS = {
     renderP95Ms: 2.5,
     vramMb: 199,
   },
+  mobilePeakRoute: {
+    specClass: 'mobile-ios-safari',
+    browserEngine: 'webkit',
+    backend: 'webgpu',
+    autoFitProfile: 'ios-safari-webgpu-adaptive',
+    mode: 'replay-peak-route',
+    frames: 1700,
+    maxMs: 31.0,
+    hitches33: 0,
+    hitches50: 0,
+    gpuDriverStalls50: 0,
+    freezes120: 0,
+    peakReached: true,
+    webgpuUncapturedErrors: 0,
+    zeroSizeBuffers: 0,
+  },
   mobileDrill4x: {
     specClass: 'mobile-chrome',
     browserEngine: 'chromium',
@@ -700,4 +716,25 @@ test('bench-120hz-target enforces >=98% 120Hz frame pacing, Main P95 < 6ms, and 
   const webkitDropped = summarizeFrameIntervals(Array.from({ length: 120 }, (_, i) => (i % 20 === 0 ? 33 : 17)))
   const webkitFail = evaluate120HzTarget({ raf: webkitDropped, jsP95Ms: 4, hitches50: 0, freezes120: 0 }, BUDGETS.target120Hz, { browserEngine: 'webkit', targetHz: 60 })
   assert.equal(webkitFail.ok, false)
+})
+
+test('mobile Peak route replays the v1.32 freeze trajectory into District 17 within replay interpolation limits', async () => {
+  const { buildPeakRouteSgrep, PEAK_ROUTE_SECONDS } = await import('./perf-gate.mjs')
+  const { decodeReplayContainer } = await import('../arena/replay-format.mjs')
+  const replay = decodeReplayContainer(buildPeakRouteSgrep())
+  assert.equal(replay.meta.mode, 'pvp')
+  assert.equal(replay.frames.length, PEAK_ROUTE_SECONDS * 20 + 1)
+  let maxStep = 0, nearFreeze = Infinity
+  for (let i = 0; i < replay.frames.length; i++) {
+    const f = replay.frames[i]
+    assert.equal(f.flight, true)
+    const p = f.players[0]
+    nearFreeze = Math.min(nearFreeze, Math.hypot(p.x + 420, p.y - 113, p.z - 222))
+    if (i) {
+      const q = replay.frames[i - 1].players[0]
+      maxStep = Math.max(maxStep, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))
+    }
+  }
+  assert.ok(maxStep < 18, `per-tick step ${maxStep.toFixed(1)}m exceeds replay interpolation cap`)
+  assert.ok(nearFreeze < 2, 'route must hover over the exact prod freeze point')
 })

@@ -132,6 +132,8 @@ export function prepareHiddenSceneForCompile(root,{skipNoReflection=false}={}){
   }
   const visit=(obj,ancestorHidden)=>{
     if(!obj)return
+    // CPU arrays released before upload: compiling would allocate 0-byte GPUBuffers.
+    if(obj.userData?.mobileDisposed)return
     if(skipNoReflection&&obj!==root&&obj.userData?.noReflection){
       if(obj.visible){
         savedNoRefl.push(obj)
@@ -597,7 +599,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     city.onReady(id, visible)
     if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
-    if (visible) landmarks.onReady(id)
+    landmarks.onReady(id, visible)
   },city.uniforms,undefined,pacer,{coarseMobile,isWebGPU})
   const relief=terrain(scene,hillsOrtho,{coarseMobile})
   await bootYield()

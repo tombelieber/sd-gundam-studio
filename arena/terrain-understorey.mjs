@@ -3,7 +3,7 @@ import { nearCableRail } from "./tram-verge.mjs"
 import { austinGrade } from './austin-grade.mjs'
 import { buildTrunkGeometry } from './terrain-forks.mjs'
 import * as T from 'three'
-import { uploadRange } from './zero-copy.mjs'
+import { syncInstStorage, uploadRange } from './zero-copy.mjs'
 import { boughs } from './terrain-boughs.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 
@@ -367,6 +367,10 @@ export function understorey(breeze, sunlight) {
       leaves.visible = boughCount > 0
       if (boughCount > 0) {
         uploadRange(leaves.instanceMatrix, boughCount * 16)
+        // WebGPU boughs sway from the read-only storage mirror (_wgInstStorage). Three.js
+        // version-gates that attribute separately, so it must get its own ranged upload or
+        // every Peak bough keeps the zero matrices baked in at Hangar prewarm.
+        syncInstStorage(leaves, boughCount * 16)
         if (leaves.instanceColor) {
           if (!leafColorDynamic) { leaves.instanceColor.setUsage(T.DynamicDrawUsage); leafColorDynamic = true }
           uploadRange(leaves.instanceColor, boughCount * 3)

@@ -7,6 +7,33 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-25-peak-freeze-landmarks': Object.freeze([
+    {
+      id: 'v133-peak-freeze-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v133-peak-freeze-before.webp'),
+      after: M('v133-peak-freeze-after.webp'),
+      title: {
+        en: 'Before: 3D View Froze Near Victoria Peak → After: Smooth Live Flight Over the Peak',
+        'zh-HK': '對比：舊版飛近山頂 3D 畫面凍結 → 新版山頂上空流暢飛行',
+        'zh-TW': '對比：舊版飛近山頂 3D 畫面凍結 → 新版山頂上空流暢飛行',
+        'zh-CN': '对比：旧版飞近山顶 3D 画面冻结 → 新版山顶上空流畅飞行',
+        ja: '比較：従来はピーク付近で3D画面が停止 → ピーク上空もなめらかに飛行',
+        ko: '비교: 기존 피크 근처 3D 화면 멈춤 → 피크 상공 부드러운 비행',
+        th: 'เทียบ: เดิมภาพ 3D ค้างใกล้เดอะพีค → ใหม่บินเหนือเดอะพีคได้ลื่นไหล'
+      },
+      caption: {
+        en: 'Same iPhone flight path from Tsim Sha Tsui to Victoria Peak: the old build stopped drawing the city as soon as the Peak loaded, while the new build keeps the skyline, forest and ridge fully live.',
+        'zh-HK': '同一條由尖沙咀飛上太平山頂嘅 iPhone 航線：舊版一載入山頂就停止繪畫城市，新版天際線、樹林同山脊全程保持流暢。',
+        'zh-TW': '同一條由尖沙咀飛上太平山頂的 iPhone 航線：舊版一載入山頂就停止繪製城市，新版天際線、樹林與稜線全程保持流暢。',
+        'zh-CN': '同一条由尖沙咀飞上太平山顶的 iPhone 航线：旧版一加载山顶就停止绘制城市，新版天际线、树林与山脊全程保持流畅。',
+        ja: '尖沙咀からビクトリアピークへの同じiPhone飛行ルート：旧版はピーク読込と同時に街の描画が止まりましたが、新版はスカイライン・森・尾根まで滑らかに表示し続けます。',
+        ko: '침사추이에서 빅토리아 피크까지 같은 iPhone 비행 경로: 기존 버전은 피크가 로드되는 순간 도시 렌더링이 멈췄지만, 새 버전은 스카이라인과 숲, 능선을 끝까지 부드럽게 보여줍니다.',
+        th: 'เส้นทางบินบน iPhone เดียวกันจากจิมซาจุ่ยถึงเดอะพีค: เวอร์ชันเดิมหยุดวาดเมืองทันทีที่โหลดเดอะพีค ส่วนเวอร์ชันใหม่แสดงเส้นขอบฟ้า ป่า และสันเขาได้ลื่นไหลตลอดทาง'
+      }
+    }
+  ]),
   '2026-12-24-webgpu-120hz-50p-hk-pvp': Object.freeze([
     {
       id: 'v132-webgpu-120hz-compare',

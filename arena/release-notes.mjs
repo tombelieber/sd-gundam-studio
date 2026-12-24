@@ -26,9 +26,9 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-24-webgpu-120hz-50p-hk-pvp',
-    version: 'v1.32',
-    date: '2026-12-24',
+    id: '2026-12-25-peak-freeze-landmarks',
+    version: 'v1.33',
+    date: '2026-12-25',
     category: 'performance',
     featured: true,
     badge: {
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Victoria Peak Freeze Fixed, Landmarks Restored & Steadier Mobile Flight',
+      'zh-HK': '修復飛上山頂畫面凍結・地標唔再消失・手機飛行更穩定',
+      'zh-TW': '修復飛上太平山頂畫面凍結・地標不再消失・手機飛行更穩定',
+      'zh-CN': '修复飞上太平山顶画面冻结・地标不再消失・手机飞行更稳定',
+      ja: 'ビクトリアピークでの画面フリーズを修正・ランドマーク復活・モバイル飛行がより安定',
+      ko: '빅토리아 피크 화면 멈춤 수정 · 랜드마크 복구 · 모바일 비행 안정화',
+      th: 'แก้ภาพค้างตอนบินขึ้นเดอะพีค · แลนด์มาร์กกลับมาครบ · บินบนมือถือนิ่งขึ้น'
+    },
+    summary: {
+      en: 'Fixed an iPhone and mobile bug where flying toward Victoria Peak could freeze the 3D view or turn it completely black while the HUD kept running, eventually dropping you from the room. Landmark towers now come back when you leave a district and return, flat roofs and ledges no longer show dark speckles, and the Peak forest branches sway with the wind again.',
+      'zh-HK': '修復 iPhone 同手機版一個嚴重問題：飛近太平山頂時 3D 畫面可能會凍結甚至變成全黑，只剩介面仲郁，最後仲會甩線。另外離開一個地區再飛返嚟時，地標大廈會正常重現；平坦天台同簷篷唔會再出現黑點；山頂樹林嘅枝葉亦重新跟風搖曳。',
+      'zh-TW': '修復 iPhone 與行動裝置的嚴重問題：飛近太平山頂時 3D 畫面可能凍結甚至全黑，只剩介面還在運作，最後還會斷線。另外離開一個地區再飛回來時，地標大樓會正常重現；平坦屋頂與簷篷不再出現黑點；山頂樹林的枝葉也重新隨風搖曳。',
+      'zh-CN': '修复 iPhone 与移动设备的严重问题：飞近太平山顶时 3D 画面可能冻结甚至全黑，只剩界面还在运作，最后还会掉线。另外离开一个地区再飞回来时，地标大厦会正常重现；平坦屋顶与檐篷不再出现黑点；山顶树林的枝叶也重新随风摇曳。',
+      ja: 'iPhoneなどモバイルでビクトリアピークへ近づくと、HUDは動くのに3D画面が固まったり真っ黒になり、最後には切断される不具合を修正しました。地区を離れて戻った際のランドマーク再表示、平らな屋上や庇の黒い斑点、ピークの森の枝の揺れも直しています。',
+      ko: 'iPhone 등 모바일에서 빅토리아 피크로 비행하면 HUD는 움직이는데 3D 화면이 멈추거나 완전히 검게 변하고 결국 방에서 끊기던 문제를 수정했습니다. 지역을 떠났다 돌아오면 랜드마크 빌딩이 다시 나타나고, 평평한 옥상과 처마의 검은 반점이 사라졌으며, 피크 숲의 나뭇가지도 다시 바람에 흔들립니다.',
+      th: 'แก้ปัญหาบน iPhone และมือถือที่เมื่อบินเข้าใกล้เดอะพีค ภาพ 3D อาจค้างหรือดำสนิททั้งที่ HUD ยังทำงาน จนหลุดออกจากห้อง ตอนนี้ตึกแลนด์มาร์กกลับมาแสดงเมื่อบินออกจากเขตแล้วกลับมา หลังคาเรียบและกันสาดไม่มีจุดดำ และกิ่งไม้บนเดอะพีคกลับมาไหวตามลมแล้ว'
+    },
+    highlights: {
+      en: [
+        'Peak flights stay live: the 3D view keeps rendering all the way up to Victoria Peak and back on iPhone Safari, mobile Chrome, laptops and desktop — no more frozen or black screen behind the HUD.',
+        'Landmarks return after streaming: towers like the Bank of China, IFC and Central Plaza reappear when a district is unloaded on mobile and you fly back.',
+        'Cleaner facades & livelier forest: flat roofs and ledges no longer flicker dark, and Peak ridge branches move with the wind again on WebGPU.'
+      ],
+      'zh-HK': [
+        '飛上山頂畫面唔再停：iPhone Safari、手機 Chrome、手提電腦同桌面電腦一路飛上太平山頂再飛返落嚟，3D 畫面都持續更新，唔會再喺介面後面凍結或者變黑。',
+        '地標飛走再返嚟照樣喺度：手機離開一個地區再飛返去，中銀大廈、國金、中環廣場等地標會即刻重現。',
+        '外牆更乾淨、樹林更生動：平坦天台同簷篷唔再閃黑點，山頂山脊嘅樹枝亦重新跟風擺動。'
+      ],
+      'zh-TW': [
+        '飛上山頂畫面不再停：iPhone Safari、手機 Chrome、筆電與桌機一路飛上太平山頂再飛回來，3D 畫面都持續更新，不會再在介面後方凍結或變黑。',
+        '地標飛走再回來依然在：手機離開一個地區再飛回去，中銀大廈、國金、中環廣場等地標會立即重現。',
+        '外牆更乾淨、樹林更生動：平坦屋頂與簷篷不再閃黑點，山頂稜線的樹枝也重新隨風擺動。'
+      ],
+      'zh-CN': [
+        '飞上山顶画面不再停：iPhone Safari、手机 Chrome、笔记本与台式机一路飞上太平山顶再飞回来，3D 画面都持续更新，不会再在界面后方冻结或变黑。',
+        '地标飞走再回来依然在：手机离开一个地区再飞回去，中银大厦、国金、中环广场等地标会立即重现。',
+        '外墙更干净、树林更生动：平坦屋顶与檐篷不再闪黑点，山顶山脊的树枝也重新随风摆动。'
+      ],
+      ja: [
+        'ピーク飛行中も描画が止まらない：iPhone Safari・モバイルChrome・ノートPC・デスクトップで、ビクトリアピークまで往復してもHUDの裏で3D画面が固まったり黒くなりません。',
+        '読み込み後もランドマークが復活：モバイルで地区を離れて戻ると、中国銀行タワー・IFC・セントラルプラザなどが正しく再表示されます。',
+        '外装と森の表現を改善：平らな屋上や庇の黒いちらつきを解消し、ピークの尾根の枝が再び風に揺れます。'
+      ],
+      ko: [
+        '피크 비행 중에도 화면 유지: iPhone Safari, 모바일 Chrome, 노트북과 데스크톱에서 빅토리아 피크를 오가도 HUD 뒤의 3D 화면이 멈추거나 검게 변하지 않습니다.',
+        '스트리밍 후 랜드마크 복귀: 모바일에서 지역을 벗어났다가 돌아오면 중국은행 타워, IFC, 센트럴 플라자 등이 다시 나타납니다.',
+        '깔끔한 외벽과 살아있는 숲: 평평한 옥상과 처마의 검은 깜빡임을 없애고 피크 능선의 나뭇가지가 다시 바람에 흔들립니다.'
+      ],
+      th: [
+        'บินขึ้นเดอะพีคภาพไม่ค้าง: บน iPhone Safari, Chrome มือถือ, โน้ตบุ๊ก และเดสก์ท็อป ภาพ 3D ยังเคลื่อนไหวตลอดทางขึ้นลงเดอะพีค ไม่ค้างหรือดำอยู่หลัง HUD อีกต่อไป',
+        'แลนด์มาร์กกลับมาหลังโหลดเขตใหม่: เมื่อออกจากเขตแล้วบินกลับมาบนมือถือ ตึก Bank of China, IFC และ Central Plaza จะแสดงขึ้นตามปกติ',
+        'ผิวตึกสะอาดตาและป่าดูมีชีวิต: หลังคาเรียบและกันสาดไม่กะพริบเป็นจุดดำ และกิ่งไม้บนสันเขาเดอะพีคกลับมาไหวตามลมแล้ว'
+      ]
+    },
+    tip: {
+      en: { keys: ['Peak', 'Free Flight', 'Tab'], text: 'Fly from Tsim Sha Tsui across Central up to Victoria Peak in Open-World PvP or Free Flight — the city, forest and tram line now stream in smoothly on phones too.' },
+      'zh-HK': { keys: ['山頂', '自由飛行', 'Tab'], text: '喺開放世界對戰或自由飛行由尖沙咀飛過中環直上太平山頂，城市、樹林同纜車路線而家喺手機都會順暢載入。' },
+      'zh-TW': { keys: ['山頂', '自由飛行', 'Tab'], text: '在開放世界對戰或自由飛行從尖沙咀飛越中環直上太平山頂，城市、樹林與纜車路線現在在手機上也能順暢載入。' },
+      'zh-CN': { keys: ['山顶', '自由飞行', 'Tab'], text: '在开放世界对战或自由飞行从尖沙咀飞越中环直上太平山顶，城市、树林与缆车路线现在在手机上也能顺畅加载。' },
+      ja: { keys: ['ピーク', 'フリーフライト', 'Tab'], text: 'オープンワールドPvPやフリーフライトで尖沙咀から中環を越えてビクトリアピークへ。街並み・森・トラム路線がスマホでもスムーズに読み込まれます。' },
+      ko: { keys: ['피크', '자유 비행', 'Tab'], text: '오픈월드 PvP나 자유 비행에서 침사추이에서 센트럴을 지나 빅토리아 피크까지 날아보세요. 도시, 숲, 트램 노선이 이제 휴대폰에서도 부드럽게 로드됩니다.' },
+      th: { keys: ['เดอะพีค', 'บินอิสระ', 'Tab'], text: 'บินจากจิมซาจุ่ยผ่านเซ็นทรัลขึ้นเดอะพีคในโหมด PvP โอเพ่นเวิลด์หรือบินอิสระ ตอนนี้เมือง ป่า และเส้นทางรถรางโหลดลื่นไหลบนมือถือแล้ว' }
+    }
+  },
+  {
+    id: '2026-12-24-webgpu-120hz-50p-hk-pvp',
+    version: 'v1.32',
+    date: '2026-12-24',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'WEBGPU',
+      'zh-HK': 'WebGPU',
+      'zh-TW': 'WebGPU',
+      'zh-CN': 'WebGPU',
+      ja: 'WebGPU',
+      ko: 'WebGPU',
+      th: 'WebGPU'
     },
     title: {
       en: 'Native WebGPU 120Hz Engine, Sharp Close-Up HK Facades & 50+ Pilot Open-World Battles',

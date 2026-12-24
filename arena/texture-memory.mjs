@@ -892,6 +892,28 @@ export function releaseDataTextureOnUpload(texture) {
   return true
 }
 
+// A hidden coarse-mobile mesh whose CPU arrays are dropped BEFORE any GPU upload can never
+// be drawn again: a later compile or reveal would create 0-byte GPUBuffers and every
+// drawIndexed would fail WebGPU validation, invalidating the whole frame forever (v1.32
+// Victoria Peak freeze: terrain.setQuality() re-showed 'Jointed volcanic outcrops' and
+// surveyPeak() widened its drawRange to 120,231 indices over a 0-byte index buffer).
+// Seal it: visibility becomes a read-only false so no quality, district or prewarm path
+// (terrain, skyline, roads, prepareHiddenSceneForCompile, compileAsync) can resurrect it.
+export function sealDisposedMesh(obj) {
+  if (!obj) return false
+  obj.userData.mobileDisposed = true
+  obj.geometry?.setDrawRange?.(0, 0)
+  if (obj.userData.disposedSealed) return true
+  obj.userData.disposedSealed = true
+  Object.defineProperty(obj, 'visible', {
+    configurable: true,
+    enumerable: true,
+    get() { return false },
+    set() {},
+  })
+  return true
+}
+
 // Release duplicate CPU staging buffers for static scene VBOs/IBOs and DataTextures
 // on both WebGL2 and WebGPU (safe before or after initial GPU buffer upload while
 // keeping .count/.itemSize/.stride/boundingSphere intact).
@@ -946,10 +968,7 @@ export function releaseStaticSceneCpuMemory(scene, { releaseHiddenStatic = false
       else if (skipMesh || keepIndex) skippedBuffers.add(geo.index)
       else candidateBuffers.add(geo.index)
     }
-    if (isHiddenMobile) {
-      obj.userData.mobileDisposed = true
-      geo.setDrawRange?.(0, 0)
-    }
+    if (isHiddenMobile) sealDisposedMesh(obj)
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : []
     for (let i = 0; i < mats.length; i++) {
       const mat = mats[i]
@@ -1035,7 +1054,10 @@ export function applyMobileSceneLod(scene, coarseMobile, quality) {
   scene.traverse(obj => {
     if (!obj.isMesh) return
     const name = obj.name || ''
-    if (obj.userData?.mobileDisposed) return
+    if (obj.userData?.mobileDisposed) {
+      sealDisposedMesh(obj)
+      return
+    }
     if (MOBILE_HIDDEN_NAMES.has(name)) {
       if (compact) {
         if (!('mobileOrigVis' in obj.userData)) obj.userData.mobileOrigVis = obj.visible

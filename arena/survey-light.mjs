@@ -858,6 +858,8 @@ export function districtWeather(shared, options = null) {
       texNode.node.setUpdateMatrix(false)
       const baseTexNode = TSL.nodeObject(texNode.node)
       const sampleMapLod0 = (uvNode) => baseTexNode.sample(uvNode).level(0)
+      // normalize(vec2(0)) is NaN in WGSL/MSL; a flat roof normal must yield a zero tangent instead.
+      const safeDir2 = (v) => v.div(TSL.max(TSL.length(v), 1e-4))
       const evalSurvey = tslLocalFn(TSL, ([samp, texels, fp3, ptV, surveyV, nrmV, frontF]) => {
         const fwY = fp3.y
         const ao = surveyV.x, seed = surveyV.y, kind = surveyV.z
@@ -869,7 +871,8 @@ export function districtWeather(shared, options = null) {
         const dusk = TSL.smoothstep(0.42, 0.92, night)
         const daylight = TSL.float(1).sub(TSL.smoothstep(0.28, 0.81, night))
         const lamp = evening.mul(TSL.float(0.25).add(dark.mul(0.75)))
-        const n = TSL.normalize(nrmV)
+        // Zero-length survey normals (degenerate triangles) must never poison the facade with NaN black.
+        const n = nrmV.div(TSL.max(TSL.length(nrmV), 1e-4))
         const view = TSL.normalize(ptV.sub(TSL.cameraPosition))
         const facing = TSL.max(0.04, TSL.abs(TSL.dot(n, view)))
         const fresnel = TSL.pow(TSL.float(1).sub(facing), 3.0)
@@ -931,7 +934,7 @@ export function districtWeather(shared, options = null) {
           const matteMask = microClose.mul(TSL.float(1).sub(TSL.smoothstep(0.07, 0.19, chromaWall))).mul(TSL.smoothstep(0.24, 0.48, brightness))
           const fwMicro = TSL.max(TSL.max(fp3.x, fp3.z), fp3.y)
           const grainBand = TSL.float(1).sub(TSL.smoothstep(0.004, 0.028, fwMicro))
-          const tWall = TSL.normalize(TSL.vec2(n.z, n.x.negate()))
+          const tWall = safeDir2(TSL.vec2(n.z, n.x.negate()))
           const uvMicro = TSL.vec2(TSL.dot(tWall, ptV.xz), ptV.y).mul(28.0)
           const gi = TSL.floor(uvMicro), gf = TSL.fract(uvMicro), gs = gf.mul(gf).mul(TSL.vec2(3).sub(gf.mul(2)))
           const gVal = TSL.mix(TSL.mix(hash21(gi), hash21(gi.add(TSL.vec2(1, 0))), gs.x), TSL.mix(hash21(gi.add(TSL.vec2(0, 1))), hash21(gi.add(TSL.vec2(1, 1))), gs.x), gs.y)
@@ -1189,7 +1192,7 @@ export function districtWeather(shared, options = null) {
           })
         })
         TSL.If(done.lessThan(0.5).and(soft.greaterThan(0.01)).and(wall.greaterThan(0.15)).and(kind.lessThan(6.5)), () => {
-          const tC = TSL.normalize(TSL.vec2(n.z, n.x.negate())), pC = TSL.vec2(TSL.dot(tC, ptV.xz), ptV.y.add(1))
+          const tC = safeDir2(TSL.vec2(n.z, n.x.negate())), pC = TSL.vec2(TSL.dot(tC, ptV.xz), ptV.y.add(1))
           const pitchC = TSL.select(podium, TSL.vec2(0.59, 0.23), TSL.vec2(0.29, 0.124))
           const uvC = pC.div(pitchC), fC = TSL.fract(uvC), border = TSL.vec2(0.5).sub(TSL.abs(fC.sub(0.5)))
           const fwC = TSL.max(TSL.vec2(TSL.dot(fp3.xz, TSL.abs(tC)), fp3.y).div(pitchC).mul(0.66), TSL.vec2(0.001))
@@ -1239,7 +1242,7 @@ export function districtWeather(shared, options = null) {
           TSL.If(podium, () => { winMask.assign(TSL.max(winMask, soft.mul(TSL.select(lobby, 0.94, blue.mul(0.15).add(0.78))))) })
           const layer = wall.mul(TSL.mix(TSL.smoothstep(0.36, 1.9, height), TSL.smoothstep(0.01, 0.10, height), TSL.select(podium, soft, 0.0))).mul(winMask)
           const skipEarly = daylight.greaterThanEqual(1).and(layer.lessThanEqual(0)).and(centre.not()).and(jardine.not())
-          const tan = TSL.normalize(TSL.vec2(n.z, n.x.negate()))
+          const tan = safeDir2(TSL.vec2(n.z, n.x.negate()))
           const alignedJ = TSL.abs(TSL.dot(tan, TSL.vec2(0.8481, 0.5298)))
           const jardineSkip = jardine.and(alignedJ.greaterThan(0.127)).and(alignedJ.lessThan(0.988))
           TSL.If(skipEarly.not().and(jardineSkip.not()), () => {

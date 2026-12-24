@@ -3,7 +3,7 @@ import { SUPPORTED_LOCALES, normalizeLocale } from './locale.mjs'
 export const RELEASE_NOTES_STORAGE_KEY = 'sdgundam.whatsNewSeen'
 export const RELEASE_NOTES_PATH = '/updates'
 export const RELEASE_CATEGORIES = Object.freeze(['all', 'combat', 'physics', 'multiplayer', 'performance'])
-export const LATEST_RELEASE_ID = '2026-12-24-webgpu-120hz-50p-hk-pvp'
+export const LATEST_RELEASE_ID = '2026-12-25-peak-freeze-landmarks'
 
 export const RELEASE_BUTTON_COPY = Object.freeze({
   en: { navLabel: 'Updates', buttonTitle: "What's New", latestChip: 'NEW', loadingLabel: 'Loading updates…', loadErrorLabel: 'Unable to load updates right now.' },

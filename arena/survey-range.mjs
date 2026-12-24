@@ -21,6 +21,9 @@ export function limitDistrictDraw(mesh) {
     let a=0,b=pages.length-6
     while(a<=b && !visible(a)) a+=6
     while(b>a && !visible(b)) b-=6
+    // No page in view: an empty range must still start inside the index buffer.
+    // WebGPU rejects drawIndexed when firstIndex exceeds the bound index count.
+    if(a>b) { g.setDrawRange(start,0); return }
     const from=Math.max(start,a/6*pageSize)
     const to=Math.min(end,(b/6+1)*pageSize)
     g.setDrawRange(from,Math.max(0,to-from))

@@ -525,7 +525,7 @@ function findChromeBinary(override = '') {
   throw new Error('Could not locate Chrome binary. Pass --chrome <path> or set CHROME_BIN.')
 }
 
-function startStaticServer(siteDir) {
+export function startStaticServer(siteDir) {
   const absSite = path.resolve(siteDir)
   if (!fs.existsSync(absSite)) {
     throw new Error(`Built site directory not found: ${absSite}`)
@@ -1171,7 +1171,7 @@ async function runWebKitSpecDrill(webkitBrowser, playUrl, spec) {
       await sleep(900)
     }
 
-    const { finalRep, engineInfo, gpuUncaptured } = await page.evaluate(() => ({
+    const { finalRep, engineInfo, gpuUncaptured, zeroSizeBuffers } = await page.evaluate(() => ({
       finalRep: window.__arenaMetrics.report(),
       engineInfo: window.__arenaEngine ? {
         backend: window.__arenaEngine.backend,
@@ -1183,8 +1183,10 @@ async function runWebKitSpecDrill(webkitBrowser, playUrl, spec) {
         gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
       } : null,
       gpuUncaptured: window.__gpuUncapturedErrors || [],
+      zeroSizeBuffers: (window.__gpuZeroSizeBuffers || []).length,
     }))
     for (const gErr of gpuUncaptured) errors.push(`webgpu.uncapturederror: ${gErr}`)
+    if (zeroSizeBuffers > 0) errors.push(`webgpu.zeroSizeBuffers: ${zeroSizeBuffers} GPUBuffer(s) created with size 0`)
 
     const programsAfter = finalRep?.gpu?.programs ?? programsBefore
     const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
@@ -1300,8 +1302,8 @@ async function runMobileDrill4x(chrome, playUrl) {
  * `.sgrep` replay traversing Wan Chai HKCEC -> Central IFC2 -> Victoria Peak over
  * Victoria Harbour (each 50ms tick <= 4.2m < 18m replay interpolation cap).
  */
-export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321 } = {}) {
-  const nodes = [
+export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321, nodes: routeNodes = null, meta = null, flight = false, pvp = false, pan = true } = {}) {
+  const nodes = routeNodes || [
     { t: 0.0, x: 138, y: 34, z: 88, yaw: 3.09, pitch: -0.06 },
     { t: 0.25, x: 12, y: 38, z: 48, yaw: 2.35, pitch: -0.08 },
     { t: 0.5, x: -132, y: 42, z: 20, yaw: 3.13, pitch: -0.05 },
@@ -1320,8 +1322,8 @@ export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321 } = {}) {
     const b = nodes[seg + 1]
     const k = smooth((clamped - a.t) / Math.max(1e-6, b.t - a.t))
     // Add realistic continuous camera panning across Victoria Harbour & Central skyline
-    const panYaw = lerp(a.yaw, b.yaw, k) + Math.sin(clamped * Math.PI * 6) * 0.48
-    const panPitch = lerp(a.pitch, b.pitch, k) + Math.cos(clamped * Math.PI * 4) * 0.05
+    const panYaw = lerp(a.yaw, b.yaw, k) + (pan ? Math.sin(clamped * Math.PI * 6) * 0.48 : 0)
+    const panPitch = lerp(a.pitch, b.pitch, k) + (pan ? Math.cos(clamped * Math.PI * 4) * 0.05 : 0)
     return {
       x: lerp(a.x, b.x, k),
       y: lerp(a.y, b.y, k),
@@ -1350,9 +1352,10 @@ export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321 } = {}) {
       contested: false,
       overtime: false,
       shared: true,
+      flight,
       clash: false,
       relay: false,
-      pvp: false,
+      pvp,
       players: [{
         id: 0,
         team: 0,
@@ -1397,7 +1400,7 @@ export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321 } = {}) {
   return encodeReplayContainer({
     flags: 1,
     tickHz,
-    meta: {
+    meta: meta || {
       mode: 'flight',
       roomLabel: 'AUDIT ROUTE',
       peakHumans: 1,
@@ -1405,6 +1408,149 @@ export function buildAuditRouteSgrep({ tickHz = 20, totalFrames = 321 } = {}) {
     },
     frames: encodedFrames,
   })
+}
+
+export const PEAK_ROUTE_SECONDS = 34
+
+/**
+ * Real-gameplay regression route distilled from the v1.32 prod freeze replay (iPhone Safari,
+ * online PvP free flight): Tsim Sha Tsui -> Central -> Mid-Levels -> Victoria Peak ridge, ending
+ * on the exact hover where the 3D canvas froze ([-420, 113, 222]). Entering District 17's Peak
+ * reach is what re-showed the CPU-released 'Jointed volcanic outcrops' (0-byte GPUBuffers).
+ */
+export function buildPeakRouteSgrep({ tickHz = 20, seconds = PEAK_ROUTE_SECONDS } = {}) {
+  return buildAuditRouteSgrep({
+    tickHz,
+    totalFrames: Math.round(seconds * tickHz) + 1,
+    flight: true,
+    pvp: true,
+    pan: false,
+    nodes: [
+      { t: 0.0, x: 51, y: 3, z: -100, yaw: 2.4, pitch: -0.1 },
+      { t: 0.2, x: -129, y: 59, z: 114, yaw: 2.5, pitch: -0.25 },
+      { t: 0.42, x: -358, y: 83, z: 189, yaw: 2.554, pitch: -1.258 },
+      { t: 0.58, x: -441, y: 46, z: 234, yaw: 2.9, pitch: -0.4 },
+      { t: 0.74, x: -457, y: 119, z: 214, yaw: 1.6, pitch: -0.7 },
+      { t: 0.88, x: -420, y: 113, z: 222, yaw: 0.9, pitch: -0.5 },
+      { t: 1.0, x: -399, y: 115, z: 231, yaw: 0.4, pitch: -0.35 },
+    ],
+    meta: { mode: 'pvp', roomLabel: 'PEAK ROUTE', peakHumans: 1, totalKills: 0 },
+  })
+}
+
+/**
+ * Mobile iPhone WebKit Victoria Peak replay. Fails closed on ANY WebGPU uncaptured validation
+ * error, 0-byte GPUBuffer, device loss, or a route that never reached the Peak district — the
+ * exact signals of the v1.32 frozen / pitch-black 3D canvas that the Clash drills never touched.
+ */
+export async function runWebKitPeakRoute(webkitBrowser, playUrl, spec, { onFinish = null } = {}) {
+  const errors = []
+  const ctx = await webkitBrowser.newContext({
+    userAgent: spec.ua,
+    viewport: { width: spec.width, height: spec.height },
+    deviceScaleFactor: spec.dpr,
+    isMobile: Boolean(spec.mobile),
+    hasTouch: Boolean(spec.hasTouch),
+  })
+  const page = await ctx.newPage()
+  try {
+    await page.addInitScript(WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT)
+    page.on('pageerror', err => errors.push(`exception: ${err?.message || err}`))
+    page.on('console', msg => {
+      const text = msg.text()
+      if (/GPUValidationError|drawIndexed|Uncaptured WebGPU/i.test(text)) errors.push(`console.${msg.type()}: ${text.slice(0, 240)}`)
+      if (msg.type() !== 'error') return
+      if (IGNORED_STATIC_404_RE.test(text) || /status of 404/i.test(text)) return
+      errors.push(`console.error: ${text.slice(0, 240)}`)
+    })
+    const url = new URL(playUrl)
+    url.searchParams.set('tsldebug', '1')
+    await page.goto(url.toString(), { waitUntil: 'domcontentloaded', timeout: 25000 })
+    await page.waitForFunction(() => Boolean(window.__arenaMetrics?.report && document.getElementById('loading')?.hidden === true), null, { timeout: 30000 })
+    await page.waitForFunction(() => Boolean(!window.__arenaEngine?.isWebGPU || window.__arenaEngine?.combatReady), null, { timeout: 30000 })
+    await sleep(300)
+    const b64 = Buffer.from(buildPeakRouteSgrep()).toString('base64')
+    await page.evaluate(() => document.getElementById('replaysBtn')?.click())
+    await page.waitForFunction(() => Boolean(document.getElementById('replayFileInput')), null, { timeout: 8000 })
+    await page.evaluate((data) => {
+      const raw = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([raw], 'peak-route.sgrep', { type: 'application/octet-stream' }))
+      const inp = document.getElementById('replayFileInput')
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+    }, b64)
+    await page.waitForFunction(() => Boolean(document.getElementById('replayWeather') && document.getElementById('hangar')?.hidden === true), null, { timeout: 15000 })
+    await sleep(2500)
+    await page.evaluate(() => window.__arenaMetrics.reset())
+    let peakReached = false
+    const t0 = performance.now()
+    while (performance.now() - t0 < (PEAK_ROUTE_SECONDS - 4) * 1000) {
+      await sleep(1000)
+      const seen = await page.evaluate(() => {
+        const d = window.__arenaDebug?.getDistricts?.()
+        const peak = d?.districts?.find(item => item.id === 17)
+        return Boolean(peak && (peak.baseVisible || peak.detailVisible))
+      })
+      if (seen) peakReached = true
+    }
+    const probe = await page.evaluate(() => ({
+      finalRep: window.__arenaMetrics.report(),
+      engineInfo: window.__arenaEngine ? {
+        backend: window.__arenaEngine.backend,
+        isWebGPU: window.__arenaEngine.isWebGPU,
+        offscreenWorker: window.__arenaEngine.offscreenWorker,
+        vramMb: window.__arenaEngine.vramMb,
+        vram: window.__arenaEngine.vram,
+        autoFit: window.__arenaEngine.autoFit,
+        gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
+      } : null,
+      gpuUncaptured: window.__gpuUncapturedErrors || [],
+      zeroSizeBuffers: (window.__gpuZeroSizeBuffers || []).length,
+      deviceLost: window.__gpuDeviceLost || null,
+    }))
+    const { finalRep, engineInfo, gpuUncaptured, zeroSizeBuffers, deviceLost } = probe
+    for (const gErr of gpuUncaptured.slice(0, 5)) errors.push(`webgpu.uncapturederror: ${gErr}`)
+    if (gpuUncaptured.length > 5) errors.push(`webgpu.uncapturederror: +${gpuUncaptured.length - 5} more`)
+    if (zeroSizeBuffers > 0) errors.push(`webgpu.zeroSizeBuffers: ${zeroSizeBuffers} GPUBuffer(s) created with size 0`)
+    if (deviceLost) errors.push(`webgpu.deviceLost: ${deviceLost}`)
+    if (engineInfo?.isWebGPU && !peakReached) errors.push('peak route never activated District 17 (Victoria Peak) — regression route is vacuous')
+    const truthful = extractTruthfulFrameMetrics(finalRep, engineInfo)
+    const vramInfo = extractTruthfulVram(engineInfo, finalRep)
+    return {
+      errors,
+      metrics: {
+        specClass: spec.specClass,
+        browserEngine: 'webkit',
+        backend: engineInfo?.backend || 'webgl2',
+        autoFitProfile: engineInfo?.autoFit?.profile ?? null,
+        viewport: `${spec.width}x${spec.height}@${spec.dpr}x`,
+        mode: 'replay-peak-route',
+        frames: finalRep?.frames ?? 0,
+        fpsAvg: truthful.fpsAvg,
+        frameP95Ms: truthful.frameP95Ms,
+        maxMs: truthful.maxMs,
+        hitches33: finalRep?.hitches33 ?? 0,
+        hitches50: finalRep?.hitches50 ?? 0,
+        freezes120: finalRep?.freezes120 ?? 0,
+        gpuDriverStalls50: truthful.gpuDriverStalls50,
+        jsP95Ms: finalRep?.js?.p95 ?? 0,
+        renderP95Ms: finalRep?.phases?.render?.p95 ?? 0,
+        worldP95Ms: finalRep?.phases?.world?.p95 ?? 0,
+        vramMb: vramInfo.vramMb,
+        peakReached,
+        webgpuUncapturedErrors: gpuUncaptured.length,
+        zeroSizeBuffers,
+        deviceLost,
+        verdict: finalRep?.verdict ?? 'unknown',
+        worst: (finalRep?.worst || []).slice(0, 3),
+      },
+      // Optional post-measurement hook (e.g. evidence screenshots) — never inside the timed window.
+      evidence: onFinish ? await onFinish(page).catch(err => ({ error: String(err?.message || err) })) : null,
+    }
+  } finally {
+    await ctx.close().catch(() => {})
+  }
 }
 
 async function runDesktopRoute(chrome, playUrl) {
@@ -1634,6 +1780,19 @@ async function main() {
     const mobileIosSafariRun = await runIsolatedWebKitSpec(ALL_PERF_SPECS.mobileIosSafari, 'mobileIosSafariDrill')
     const mobileIosChromeRun = await runIsolatedWebKitSpec(ALL_PERF_SPECS.mobileIosChrome, 'mobileIosChromeDrill')
 
+    // Real-gameplay Victoria Peak replay on iPhone Portrait WebKit (v1.32 freeze route).
+    webkitBrowser = await launchWebKitBrowser({ headless: true })
+    await sleep(150)
+    let peakRouteRun
+    try {
+      peakRouteRun = await runWebKitPeakRoute(webkitBrowser, playUrl, ALL_PERF_SPECS.mobileIosSafariPortrait)
+      allErrors.push(...peakRouteRun.errors.map(e => `[mobilePeakRoute] ${e}`))
+    } finally {
+      await webkitBrowser.close().catch(() => {})
+      webkitBrowser = null
+      await sleep(150)
+    }
+
     const coldLoad = {
       bootMs: drillRun.result.bootMs,
       ...(opts.site ? measureSiteBundle(opts.site) : {}),
@@ -1656,6 +1815,7 @@ async function main() {
       laptopSafariDrill: laptopSafariRun.metrics,
       mobileIosSafariDrill: mobileIosSafariRun.metrics,
       mobileIosChromeDrill: mobileIosChromeRun.metrics,
+      mobilePeakRoute: peakRouteRun.metrics,
       mobileDrill4x: mobileRun.result,
     }
 
@@ -1717,6 +1877,7 @@ async function main() {
       laptopSafariDrill: metrics.laptopSafariDrill,
       mobileIosSafariDrill: metrics.mobileIosSafariDrill,
       mobileIosChromeDrill: metrics.mobileIosChromeDrill,
+      mobilePeakRoute: metrics.mobilePeakRoute,
       mobileDrill4x: metrics.mobileDrill4x,
       failures: evaluation.failures,
     }

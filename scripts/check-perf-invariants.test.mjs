@@ -208,6 +208,18 @@ test('synthetic regressions fail closed for each critical invariant category', (
   try {
     assert.equal(runPerfInvariantChecks(dir).ok, true)
 
+    // 0. v1.32 Peak freeze chain: empty draw range past the index buffer, NaN normalize, unsealed release
+    fs.writeFileSync(path.join(dir, 'arena/survey-range.mjs'), 'export function limitDistrictDraw(mesh) { const from=Math.max(start,a/6*pageSize); g.setDrawRange(from,0) }\n')
+    let peakRes = runPerfInvariantChecks(dir)
+    assert.ok(peakRes.failures.some(f => f.id === 'webgpu-peak-freeze-guards'))
+    fs.writeFileSync(path.join(dir, 'arena/survey-range.mjs'), 'export function limitDistrictDraw(mesh) { if(a>b) { g.setDrawRange(start,0); return } }\n')
+    assert.equal(runPerfInvariantChecks(dir).ok, true)
+    fs.writeFileSync(path.join(dir, 'arena/survey-light.mjs'), 'const t = TSL.normalize(TSL.vec2(n.z, n.x.negate()))\n')
+    peakRes = runPerfInvariantChecks(dir)
+    assert.ok(peakRes.failures.some(f => f.id === 'webgpu-peak-freeze-guards'))
+    fs.rmSync(path.join(dir, 'arena/survey-light.mjs'))
+    fs.rmSync(path.join(dir, 'arena/survey-range.mjs'))
+
     // 1. shadowBlur reintroduced in HUD
     fs.writeFileSync(path.join(dir, 'arena/hud.mjs'), 'export function draw(ctx) { ctx.shadowBlur = 12 }\n')
     let res = runPerfInvariantChecks(dir)

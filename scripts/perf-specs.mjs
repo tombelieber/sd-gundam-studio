@@ -349,6 +349,15 @@ export async function launchWebKitBrowser({ headless = true } = {}) {
 
 export const WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT = `(() => {
   window.__gpuUncapturedErrors = [];
+  window.__gpuZeroSizeBuffers = [];
+  window.__gpuDeviceLost = null;
+  if (typeof GPUDevice !== 'undefined' && GPUDevice.prototype && GPUDevice.prototype.createBuffer) {
+    const origCreateBuffer = GPUDevice.prototype.createBuffer;
+    GPUDevice.prototype.createBuffer = function (desc) {
+      if (!(desc && desc.size > 0)) window.__gpuZeroSizeBuffers.push(desc ? desc.usage : -1);
+      return origCreateBuffer.call(this, desc);
+    };
+  }
   if (navigator.gpu && typeof GPUAdapter !== 'undefined' && GPUAdapter.prototype && GPUAdapter.prototype.requestDevice) {
     const orig = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...args) {
@@ -357,6 +366,7 @@ export const WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT = `(() => {
         dev.addEventListener('uncapturederror', ev => {
           window.__gpuUncapturedErrors.push(String(ev?.error?.message || ev?.error || 'uncapturederror'));
         });
+        dev.lost?.then(info => { window.__gpuDeviceLost = String(info?.reason || 'lost') + ': ' + String(info?.message || ''); });
       } catch {}
       return dev;
     };
