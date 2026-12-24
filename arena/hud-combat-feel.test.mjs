@@ -649,20 +649,26 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
       { left: 465, top: 134, right: 535, bottom: 158 }
     ]), 'resolveBearingLabelPos must find a horizontal sky slot on saturated 874x292')
 
-    // 6. Mid-transition #notice (translateY(-12px) on Frame 0) must reserve settled offsetTop+offsetHeight
+    // 6. Sibling #hudInvite toggling compact placement inside the 1.5s cache window must re-measure #notice
     globalThis.innerWidth = 874
     globalThis.innerHeight = 402
-    const midTransitionNotice = {
+    let noticeRectNow = { left: 292, top: 70, right: 582, bottom: 96.9, width: 290, height: 26.9 }
+    const shiftingNotice = {
       classList: { contains: cls => cls === 'visible' },
-      textContent: 'Notice settling',
-      offsetTop: 80,
-      offsetHeight: 26.9,
-      getBoundingClientRect: () => ({ left: 292, top: 68, right: 582, bottom: 94.9, width: 290, height: 26.9 })
+      textContent: 'Rooms open · Invite pilots or switch mode',
+      get offsetTop() { return noticeRectNow.top },
+      get offsetHeight() { return noticeRectNow.height },
+      getBoundingClientRect: () => noticeRectNow
+    }
+    const toggleInvite = {
+      hidden: true,
+      dataset: {},
+      getBoundingClientRect: () => ({ left: 10, top: 10, right: 120, bottom: 40, width: 110, height: 30 })
     }
     globalThis.document = {
       documentElement: { classList: { contains: cls => cls === 'pilot-touch' } },
       createElement: () => makeRecorderCtx(64, 64).canvas,
-      getElementById: id => (id === 'notice' ? midTransitionNotice : null),
+      getElementById: id => (id === 'notice' ? shiftingNotice : id === 'hudInvite' ? toggleInvite : null),
       querySelector: () => null
     }
     const midRec = makeRecorderCtx(874, 402)
@@ -673,9 +679,17 @@ test('Item 13: #notice portrait rules, flightWarning vs bearing 0px overlap acro
     midCam.position.set(midMe.x, midMe.y + 1.6, midMe.z)
     midCam.lookAt(icc.x, icc.h + 1, icc.z)
     midCam.updateMatrixWorld(true)
-    midApi.draw({ flight: true, pvp: false, activeCount: 1, score: [0, 0], remaining: 180, airspace: midAir, players: [midMe], time: 5 }, midMe, midCam, [], 0.016, 5, 'en', {}, { active: false, draw() {} }, { touch: true, online: true, markers: true, weapon: 2, bank: 0 })
+    const midState = { flight: true, pvp: false, activeCount: 1, score: [0, 0], remaining: 180, airspace: midAir, players: [midMe], time: 5 }
+    const midTrack = { active: false, draw() {} }
+    midApi.draw(midState, midMe, midCam, [], 0.016, 5.0, 'en', {}, midTrack, { touch: true, online: true, markers: true, weapon: 2, bank: 0 })
+    const fwBefore = midApi.getLastHudRects().flightWarning
+    assert.equal(fwBefore?.top, 105)
+    toggleInvite.hidden = false
+    toggleInvite.dataset = { placement: 'compact' }
+    noticeRectNow = { left: 292, top: 80, right: 582, bottom: 106.9, width: 290, height: 26.9 }
+    midApi.draw(midState, midMe, midCam, [], 0.016, 5.1, 'en', {}, midTrack, { touch: true, online: true, markers: true, weapon: 2, bank: 0 })
     const midFw = midApi.getLastHudRects().flightWarning
-    assert.ok(midFw && midFw.top >= 107, `mid-transition #notice must keep flightWarning.top (${midFw?.top}) >= 107 (0px overlap)`)
+    assert.equal(midFw?.top, 115, `#hudInvite compact shift must re-measure #notice so flightWarning.top (${midFw?.top}) === 115 (0px overlap)`)
   } finally {
     if (prevDoc === undefined) delete globalThis.document
     else globalThis.document = prevDoc

@@ -565,14 +565,14 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
   let prevArcWeapon=-1,prevArcAmmo=-1,prevArcFunded=true,prevArcSwarm=0
   let domInviteEl=null,domNoticeEl=null,domRchatRootEl=null,domRchatLogEl=null,domEmoteEl=null,domChatBtnEl=null
   let domRectsAt=-Infinity,domRectsW=0,domRectsH=0,domRectsTouch=false,domRectsStacked=false
-  let prevNoticeShown=false,prevNoticeText='',prevInviteShown=false,prevRchatShown=false,prevEmoteShown=false,prevChatBtnShown=false
+  let prevNoticeShown=false,prevNoticeText='',prevInviteShown=false,prevInvitePlacement='',prevRchatShown=false,prevEmoteShown=false,prevChatBtnShown=false
   let hasNoticeRect=false,hasInviteRect=false,hasRchatRect=false,hasEmoteRect=false,hasChatBtnRect=false
   function resetDomCache(){
     domInviteEl=domNoticeEl=domRchatRootEl=domRchatLogEl=domEmoteEl=domChatBtnEl=null
     domRectsAt=-Infinity
     domRectsW=domRectsH=0
     prevNoticeShown=prevInviteShown=prevRchatShown=prevEmoteShown=prevChatBtnShown=false
-    prevNoticeText=''
+    prevNoticeText='';prevInvitePlacement=''
     hasNoticeRect=hasInviteRect=hasRchatRect=hasEmoteRect=hasChatBtnRect=false
   }
   function resetGlassLayout(){
@@ -931,6 +931,8 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     if(hasDoc&&(!domInviteEl||domInviteEl.isConnected===false))domInviteEl=document.getElementById('hudInvite')
     const inviteEl=hasDoc?domInviteEl:null
     const inviteDomShown=inviteEl?.hidden===false
+    const invitePlacement=inviteDomShown?(inviteEl?.dataset?.placement||''):''
+    const inviteLayoutChanged=inviteDomShown!==prevInviteShown||invitePlacement!==prevInvitePlacement
     const inviteClearance=stacked&&(opts.online||inviteDomShown)&&!scoped?40:0
     const compactY=y+(opts.diagnostics?56:31)+inviteClearance
     // Reserve active live #notice DOM rect (if visible) and top-right miniRoster so
@@ -945,7 +947,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const noticeText=noticeShown?(noticeEl.textContent||''):''
     if(!noticeShown){
       hasNoticeRect=false
-    }else if(!prevNoticeShown||noticeText!==prevNoticeText||staleDomRects){
+    }else if(!prevNoticeShown||noticeText!==prevNoticeText||inviteLayoutChanged||staleDomRects){
       const nr=noticeEl.getBoundingClientRect?.()
       if(nr&&nr.width>1&&nr.height>1){
         const offTop=Number(noticeEl.offsetTop),offH=Number(noticeEl.offsetHeight)
@@ -964,7 +966,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     if(needBearingDom||stacked){
       if(!inviteDomShown||!needBearingDom){
         if(!inviteDomShown)hasInviteRect=false
-      }else if(!prevInviteShown||staleDomRects){
+      }else if(inviteLayoutChanged||staleDomRects){
         const ir=inviteEl.getBoundingClientRect?.()
         if(ir&&ir.width>1&&ir.height>1){
           inviteRectScratch.left=ir.left;inviteRectScratch.top=ir.top
@@ -973,6 +975,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         }else hasInviteRect=false
       }
       prevInviteShown=inviteDomShown
+      prevInvitePlacement=invitePlacement
       inviteRect=(needBearingDom&&hasInviteRect)?inviteRectScratch:null
 
       if(hasDoc&&needBearingDom){
@@ -1034,7 +1037,9 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         }
       }
     }else{
-      if(!inviteDomShown){prevInviteShown=false;hasInviteRect=false}
+      prevInviteShown=inviteDomShown
+      prevInvitePlacement=invitePlacement
+      if(!inviteDomShown)hasInviteRect=false
     }
     if(staleDomRects){
       domRectsAt=Number.isFinite(t)?t:0
