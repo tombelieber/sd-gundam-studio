@@ -249,3 +249,30 @@ test('createRenderer exposes actual getContextAttributes().desynchronized on use
   assert.equal(profiler.report().desynchronized,false)
   profiler.dispose()
 })
+
+test('createWebGL2Context skips already-lost contexts and createRenderer maps mid-constructor loss to CONTEXT_LOST',()=>{
+  const lostCtx={isContextLost:()=>true}
+  assert.throws(()=>createWebGL2Context({getContext:()=>lostCtx},{antialias:false,powerPreference:'default',desynchronized:false}),{
+    code:'CONTEXT_LOST'
+  })
+
+  let attempt=0
+  const healthyCtx={isContextLost:()=>false}
+  const recovered=createWebGL2Context({
+    getContext(){return ++attempt===1?lostCtx:healthyCtx}
+  },{antialias:true,powerPreference:'default',desynchronized:false})
+  assert.equal(recovered.context,healthyCtx)
+  assert.equal(recovered.degraded,true)
+
+  let lostDuringInit=false
+  const flakyCtx={isContextLost:()=>lostDuringInit}
+  class FlakyRenderer{
+    constructor(){
+      lostDuringInit=true
+      throw new TypeError("null is not an object (evaluating 'gl.getParameter')")
+    }
+  }
+  assert.throws(()=>createRenderer({getContext:()=>flakyCtx},{desynchronized:false},FlakyRenderer),{
+    code:'CONTEXT_LOST'
+  })
+})

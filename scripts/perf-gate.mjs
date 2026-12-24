@@ -1507,7 +1507,7 @@ async function main() {
   const opts = parseCliArgs(process.argv.slice(2))
   if (opts.help) {
     console.log(`Usage:
-  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>|--out <path>] [--query <suffix>] [--ratchet] [--chrome <bin>] [--allow-software]
+  node scripts/perf-gate.mjs --site <built-site-dir> [--budgets perf-budgets.json] [--receipt <path>|--out <path>] [--query <suffix>] [--ratchet] [--chrome <bin>] [--allow-software] [--allow-battery] [--no-lock] [--no-warm] [--lock-timeout <sec>]
   node scripts/perf-gate.mjs --url <https://.../play> [options]`)
     process.exit(0)
   }
@@ -1548,20 +1548,20 @@ async function main() {
     let webkitBrowser = null
     try {
       await assertGuiHostReady()
-    let playUrl = ''
-    if (opts.site) {
-      server = await startStaticServer(opts.site)
-      playUrl = `${server.url}/play${querySuffix ? `?${querySuffix}` : ''}`
-    } else {
-      const u = new URL(String(opts.url))
-      if (u.pathname === '/' || u.pathname === '') u.pathname = '/play'
-      if (querySuffix) {
-        for (const [k, v] of new URLSearchParams(querySuffix)) u.searchParams.set(k, v)
+      let playUrl = ''
+      if (opts.site) {
+        server = await startStaticServer(opts.site)
+        playUrl = `${server.url}/play${querySuffix ? `?${querySuffix}` : ''}`
+      } else {
+        const u = new URL(String(opts.url))
+        if (u.pathname === '/' || u.pathname === '') u.pathname = '/play'
+        if (querySuffix) {
+          for (const [k, v] of new URLSearchParams(querySuffix)) u.searchParams.set(k, v)
+        }
+        playUrl = u.toString()
       }
-      playUrl = u.toString()
-    }
 
-    // Phase 1: Chromium/Dawn Metal runs (Desktop + Laptop Retina Chrome + Mobile Android Chrome 4x)
+      // Phase 1: Chromium/Dawn Metal runs (Desktop + Laptop Retina Chrome + Mobile Android Chrome 4x)
     chrome = await launchChrome(chromeBin)
     await sleep(600)
     const allErrors = []
@@ -1712,6 +1712,8 @@ async function main() {
       specClassesCovered: receipt.specClassesCovered,
       browserEnginesCovered: receipt.browserEnginesCovered,
       systemLoad,
+      power: { source: power.powerSource, batteryPct: power.batteryPct, lowPowerMode: power.lowPowerMode },
+      cacheWarm,
       querySuffix,
       elapsedSec,
       engineInfo,

@@ -1,6 +1,7 @@
 import {checkSite, HttpError, isPreviewSiteOrigin, readBody, readGuestToken, readToken} from './auth-scope.mjs'
 import {hash} from './auth-digest.mjs'
 import {callDoWithRetry, DO_RETRY_DELAYS_MS} from './do-retry.mjs'
+import {isServerQaRequest, qaCookieHeader} from './qa-guard.mjs'
 import {createRateWindow} from './rate-window.mjs'
 
 const ALLOWED_EVENTS = new Set([
@@ -148,6 +149,8 @@ export function validateAnalyticsBatch(body, now = Date.now()) {
   if (typeof body.visitId !== 'string' || !UUID_RE.test(body.visitId)) return null
   if (!Array.isArray(body.events) || body.events.length === 0 || body.events.length > MAX_BATCH) return null
   const qa = body.qa === true
+  const qaPersist = body.qaPersist === true
+  const qaClear = body.qaClear === true
   const events = []
   for (const item of body.events) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null
@@ -169,7 +172,7 @@ export function validateAnalyticsBatch(body, now = Date.now()) {
       properties
     })
   }
-  return {visitId: body.visitId.toLowerCase(), qa, events}
+  return {visitId: body.visitId.toLowerCase(), qa, qaPersist, qaClear, events}
 }
 
 function cleanHeaderToken(raw, maxLen = 64) {
@@ -254,6 +257,32 @@ export function parseUserAgent(ua = '') {
   if (browserVersion) out.$browser_version = browserVersion.slice(0, 24)
   if (os !== 'Unknown') out.$os = os
   if (osVersion) out.$os_version = osVersion.slice(0, 24)
+  return out
+}
+
+const IN_APP_BROWSER_LABELS = {
+  threads: 'Threads In-App',
+  instagram: 'Instagram In-App',
+  facebook: 'Facebook In-App',
+  line: 'Line In-App',
+  wechat: 'WeChat',
+  tiktok: 'TikTok In-App'
+}
+
+export function normalizeClientIdentity(serverCtx, entryProps = {}) {
+  const out = {}
+  const os = serverCtx?.$os || ''
+  const browser = serverCtx?.$browser || ''
+  const inAppHost = typeof entryProps.in_app_host === 'string' ? entryProps.in_app_host.toLowerCase() : ''
+  const touchPoints = typeof entryProps.touch_points === 'number' ? entryProps.touch_points : 0
+  // iPadOS 13+ sends desktop Macintosh UA; promote using client-measured touch/tablet signals.
+  if (os === 'Mac OS X' && (entryProps.device === 'tablet' || touchPoints > 1)) {
+    out.$os = 'iPadOS'
+    out.$device_type = 'Tablet'
+  }
+  if (inAppHost && Object.hasOwn(IN_APP_BROWSER_LABELS, inAppHost) && (!browser || browser === 'iOS WebView')) {
+    out.$browser = IN_APP_BROWSER_LABELS[inAppHost]
+  }
   return out
 }
 
@@ -346,7 +375,46 @@ function recordPlayStatsWithRetry(env, origin, actorHash, tier, events, sleep = 
   )
 }
 
+function handleQaToggleGet(request) {
+  let url
+  try {
+    url = new URL(request.url)
+  } catch {
+    return new Response(null, {status: 400, headers: {'Cache-Control': 'no-store'}})
+  }
+  const local = url.protocol === 'http:' && url.hostname === 'localhost'
+  if (!local && url.origin !== 'https://sd-gundam-studio.tomtang3.ai') {
+    return new Response(null, {status: 403, headers: {'Cache-Control': 'no-store'}})
+  }
+  const qaMode = url.searchParams.get('qa')
+  if (qaMode !== 'device' && qaMode !== '0') {
+    return new Response(null, {status: 405, headers: {'Cache-Control': 'no-store'}})
+  }
+  const fetchMode = request.headers.get('Sec-Fetch-Mode')
+  const fetchDest = request.headers.get('Sec-Fetch-Dest')
+  if (fetchMode !== null && fetchMode !== 'navigate') {
+    return new Response(null, {status: 403, headers: {'Cache-Control': 'no-store'}})
+  }
+  if (fetchDest !== null && fetchDest !== 'document') {
+    return new Response(null, {status: 403, headers: {'Cache-Control': 'no-store'}})
+  }
+  const enable = qaMode === 'device'
+  const site = {url, local}
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `/play?analytics_qa=${enable ? 'device' : '0'}`,
+      'Set-Cookie': qaCookieHeader(site, enable),
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex'
+    }
+  })
+}
+
 export async function handleAnalyticsRequest(request, env, ctx, fetchFn = globalThis.fetch, options = null) {
+  if (request.method === 'GET') {
+    return handleQaToggleGet(request)
+  }
   let site
   try {
     site = checkSite(request, 'POST', env)
@@ -372,15 +440,26 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   if (!parsed) {
     return new Response(null, {status: 400, headers: {'Cache-Control': 'no-store'}})
   }
+  const serverQa = await isServerQaRequest(request, site, env, clientIp, {ignoreCookie: parsed.qaClear})
+  const effectiveQa = parsed.qa || serverQa
   const sessionToken = readToken(request, site)
   let verifiedSession = false
+  let stableActorId = null
   if (sessionToken && env?.PILOTS) {
     try {
       const accounts = env.PILOTS.get(env.PILOTS.idFromName('accounts/' + site.url.origin), {locationHint: 'apac'})
-      const session = await accounts.session(await hash(sessionToken))
-      verifiedSession = Boolean(session?.pilot?.name)
+      const tokenDigest = await hash(sessionToken)
+      if (typeof accounts.analyticsSession === 'function') {
+        const res = await accounts.analyticsSession(tokenDigest)
+        verifiedSession = Boolean(res?.hasPilot && res?.actorId)
+        if (verifiedSession) stableActorId = String(res.actorId)
+      } else {
+        const session = await accounts.session(tokenDigest)
+        verifiedSession = Boolean(session?.pilot?.name)
+      }
     } catch {
       verifiedSession = false
+      stableActorId = null
     }
   }
   const guestToken = verifiedSession ? null : readGuestToken(request, site)
@@ -390,12 +469,12 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
   const tasks = []
 
   // First-party aggregate play stats for ALL users (signed-in, online guest, and solo/anonymous)
-  if (!parsed.qa && env?.PILOTS) {
+  if (!effectiveQa && env?.PILOTS) {
     const sleepFn = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
     const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS
     tasks.push((async () => {
       try {
-        const rawActor = verifiedSession ? sessionToken : parsed.visitId
+        const rawActor = verifiedSession ? ('pilot:' + (stableActorId || sessionToken)) : parsed.visitId
         const actorHash = (await hash(`play:${site.url.origin}:${rawActor}`)).slice(0, 32)
         await recordPlayStatsWithRetry(env, site.url.origin, actorHash, tier, parsed.events, sleepFn, delays)
       } catch {
@@ -406,8 +485,8 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
 
   if (posthogReady(env)) {
     const identity = verifiedSession ? 'player' : 'visit'
-    const actor = verifiedSession ? sessionToken : parsed.visitId
-    const scope = identity + (parsed.qa ? ':qa' : '')
+    const actor = verifiedSession ? (stableActorId || sessionToken) : parsed.visitId
+    const scope = identity + (effectiveQa ? ':qa' : '')
     const secret = env.ANALYTICS_ID_KEY
     const host = (typeof env.POSTHOG_HOST === 'string' && env.POSTHOG_HOST.trim())
       ? env.POSTHOG_HOST.trim().replace(/\/+$/, '')
@@ -428,14 +507,15 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
             properties: {
               ...serverCtx,
               ...entry.properties,
+              ...normalizeClientIdentity(serverCtx, entry.properties),
               ...buildPosthogStandardProps(entry.properties, serverCtx, site),
               product: 'sd_gundam_studio',
               environment: isPreviewSiteOrigin(site.url, env)
                 ? (env.ANALYTICS_ENVIRONMENT || 'preview')
                 : (env.ANALYTICS_ENVIRONMENT || 'production'),
               schema_version: 2,
-              audience: parsed.qa ? 'internal' : 'unknown',
-              is_qa: parsed.qa,
+              audience: effectiveQa ? 'internal' : 'unknown',
+              is_qa: effectiveQa,
               identity_type: identity,
               user_tier: tier,
               capture_source: 'web',
@@ -462,5 +542,8 @@ export async function handleAnalyticsRequest(request, env, ctx, fetchFn = global
     if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(done)
     else await done
   }
-  return new Response(null, {status: 204, headers: {'Cache-Control': 'no-store'}})
+  const headers = {'Cache-Control': 'no-store'}
+  if (parsed.qaPersist) headers['Set-Cookie'] = qaCookieHeader(site, true)
+  else if (parsed.qaClear) headers['Set-Cookie'] = qaCookieHeader(site, false)
+  return new Response(null, {status: 204, headers})
 }

@@ -3,7 +3,7 @@ import {lastLook,deathTimer} from './last-look.mjs'
 import {preparePrograms} from './prepare-programs.mjs'
 import {relayAt} from './relay.mjs'
 import {modeName} from './battle-modes.mjs'
-import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession} from './boot-error.mjs'
+import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDetail,isContextLossBlocked,isLowGpuSession,markLowGpuSession,shouldAutoReloadContext,shouldAutoReloadOnRestore} from './boot-error.mjs'
 import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.mjs'
 import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,shouldApplyTier1Downgrade,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
@@ -50,14 +50,14 @@ async function loadMainThreadAirspace(){
   return airspace
 }
 import {createTelemetryClient} from './telemetry-client.mjs'
-import {createAnalyticsClient} from './analytics-client.mjs'
+import {createAnalyticsClient,inAppPlatform,isAnalyticsQa,isInAppBrowser} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
 import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode} from './replay-format.mjs'
 import {createReplayPlayer} from './replay-player.mjs'
 import {createReplayCamera} from './replay-camera.mjs'
 import {createReplayHud,replayShareUrl} from './replay-hud.mjs'
 import {saveRecentReplay} from './replay-ui.mjs'
-import {copyTextWithFallback} from './auth-ui-form.mjs'
+import {androidChromeIntentUrl,copyTextWithFallback,playShareUrl} from './auth-ui-form.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
   document.addEventListener(type,e=>e.preventDefault(),{passive:false})
@@ -206,6 +206,8 @@ function buildTelemetryExtra(){
 }
 const telemetry=createTelemetryClient(profiler,{getExtra:buildTelemetryExtra})
 const analytics=createAnalyticsClient()
+const qaBadgeEl=document.getElementById('qaBadge')
+if(qaBadgeEl&&isAnalyticsQa())qaBadgeEl.hidden=false
 let debugPassiveShield=null,renderDrawSeq=0
 window.__arenaMetrics={
   report:()=>profiler.report(),
@@ -328,7 +330,7 @@ function sanitizeReason(reason){
   return String(reason||'unknown').slice(0,48).replace(/[^A-Za-z0-9._:-]/g,'_')||'unknown'
 }
 function emitSessionSummary(cur,reason,flushNow=false,disconnectReason=null){
-  if(!cur||!cur.entered||cur.summarySent)return
+  if(!cur||!cur.entered||cur.summarySent||cur.mode==='replay')return
   cur.summarySent=true
   const rep=profiler.report()
   const props={
@@ -2108,6 +2110,9 @@ function battle(dt,rawFrameMs=dt*1000){
 }
 const bootGate=createBootErrorGate()
 const CTX_RELOAD_KEY='sdGundamCtxReloadAt'
+const inApp=isInAppBrowser()
+const browserPlatform=inAppPlatform()
+const startedLowGpu=isLowGpuSession()
 let bootStage='boot'
 let bootStallTimer=null
 const clearBootStallTimer=()=>{if(bootStallTimer!==null){clearTimeout(bootStallTimer);bootStallTimer=null}}
@@ -2200,7 +2205,41 @@ function frame(now){
   requestAnimationFrame(frame)
 }
 
-function failed(text,detail=''){
+function renderBootRecoveryActions(showBrowserEscape){
+  const host=el('loadRecovery')
+  if(!host)return
+  host.replaceChildren()
+  const show=Boolean(showBrowserEscape||inApp||contextLossBlocked)
+  if(!show){host.hidden=true;return}
+  const shareUrl=playShareUrl()
+  if(inApp&&browserPlatform==='android'){
+    const intentUrl=androidChromeIntentUrl(shareUrl)
+    if(intentUrl){
+      const openLink=document.createElement('a')
+      openLink.id='loadOpenChrome'
+      openLink.className='load-escape primary'
+      openLink.href=intentUrl
+      openLink.textContent=t('Open in Chrome','用 Chrome 開啟')
+      host.append(openLink)
+    }
+  }
+  const copyBtn=document.createElement('button')
+  copyBtn.type='button'
+  copyBtn.id='loadCopyLink'
+  copyBtn.className='load-escape'
+  copyBtn.textContent=inApp
+    ?(browserPlatform==='ios'
+      ?t('Copy link for Safari','複製連結用 Safari 開啟')
+      :browserPlatform==='android'
+        ?t('Copy link for Chrome','複製連結用 Chrome 開啟')
+        :t('Copy link for Safari / Chrome','複製連結用 Safari / Chrome 開啟'))
+    :t('Copy link','複製連結')
+  copyBtn.onclick=()=>copyTextWithFallback(copyBtn,playShareUrl(),null,toast,t)
+  host.append(copyBtn)
+  host.hidden=false
+}
+
+function failed(text,detail='',{showBrowserEscape=false}={}){
   clearTimeout(loadFadeTimer)
   loadFadeTimer=null
   el('loading').hidden=false
@@ -2210,6 +2249,7 @@ function failed(text,detail=''){
   el('loadDetail').textContent=detail
   el('loadDetail').hidden=!detail
   el('retry').hidden=false
+  renderBootRecoveryActions(showBrowserEscape)
   const bar=document.querySelector('progress')
   if(bar)bar.hidden=true
 }
@@ -2236,18 +2276,25 @@ view.addEventListener('webglcontextlost',e=>{
       telemetry.flush('contextlost')
     }
     if(session)leave()
-    const info=describeBootError({code:'CONTEXT_LOST'},t)
-    failed(info.title,info.detail)
-    if(!game&&!contextLossBlocked&&canAutoReloadContext()){
+    const persistent=startedLowGpu||contextLossBlocked
+    const info=describeBootError({code:'CONTEXT_LOST'},t,{inApp,platform:browserPlatform,persistent})
+    failed(info.title,info.detail,{showBrowserEscape:inApp||persistent})
+    if(shouldAutoReloadContext({hasGame:!!game,blocked:contextLossBlocked,startedLowGpu,hidden:document.hidden,canAutoReload:canAutoReloadContext()})){
       restoreTimer=setTimeout(()=>{
-        if(contextLost&&!game)location.reload()
+        if(contextLost&&!game&&!document.hidden)location.reload()
       },2500)
       return
     }
+    if(persistent)return
     restoreTimer=setTimeout(()=>{
       if(contextLost){
-        failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
-          t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+        if(inApp){
+          const fallback=describeBootError({code:'CONTEXT_LOST'},t,{inApp,platform:browserPlatform,persistent:true})
+          failed(fallback.title,fallback.detail,{showBrowserEscape:true})
+        }else{
+          failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
+            t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+        }
       }
     },6000)
   }
@@ -2271,16 +2318,20 @@ view.addEventListener('webglcontextrestored',()=>{
   bootGate.onContextRestored()
   contextLost=false
   if(!game){
-    if(canAutoReloadContext()){location.reload();return}
-    failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
-      t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+    if(shouldAutoReloadOnRestore({blocked:contextLossBlocked,startedLowGpu,hidden:document.hidden,canAutoReload:canAutoReloadContext()})){location.reload();return}
+    const info=inApp
+      ?describeBootError({code:'CONTEXT_LOST'},t,{inApp,platform:browserPlatform,persistent:true})
+      :{title:t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),detail:t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。')}
+    failed(info.title,info.detail,{showBrowserEscape:inApp||startedLowGpu||contextLossBlocked})
     return
   }
   try{
     if(game.recoverContext?.()===false){
-      if(canAutoReloadContext()){location.reload();return}
-      failed(t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),
-        t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。'))
+      if(shouldAutoReloadOnRestore({blocked:contextLossBlocked,startedLowGpu,hidden:document.hidden,canAutoReload:canAutoReloadContext()})){location.reload();return}
+      const info=inApp
+        ?describeBootError({code:'CONTEXT_LOST'},t,{inApp,platform:browserPlatform,persistent:true})
+        :{title:t('Graphics interrupted. Reload to return.','顯示中斷。請重新載入。'),detail:t('Tap Reload to restart 3D graphics.','請按重新載入以重啟 3D 畫面。')}
+      failed(info.title,info.detail,{showBrowserEscape:inApp||startedLowGpu||contextLossBlocked})
       return
     }
     if(opts.quality==='auto')game.quality('0')
@@ -2321,7 +2372,7 @@ async function init(){
   bootStage='renderer'
   // Measure actual display refresh rate in parallel with renderer/asset boot (0ms added!).
   const hzPromise=measureDisplayHz()
-  const lowGpu=isLowGpuSession()
+  const lowGpu=startedLowGpu
   const coarseMobile=matchMedia('(pointer: coarse)').matches
   const rev=readBuildRevision()
   const ua=globalThis.navigator?.userAgent||''
@@ -2384,6 +2435,7 @@ async function init(){
   }
   const engineOpts={
     lowGpu:effLowGpu,
+    inApp,
     maxTargetHz:fpsCapHz(),
     maxDpr:autoFitProfile.maxDpr,
     qualityCap:autoFitProfile.qualityCap,
@@ -2657,6 +2709,6 @@ init().catch(error=>{
     addEventListener('online',()=>{if(!game)location.reload()},{once:true})
   }
   if(!gate.showUi)return
-  const info=describeBootError(blocked?error:resolveBootDisplayError(error,reason),t)
-  failed(info.title,info.detail)
+  const info=describeBootError(blocked?error:resolveBootDisplayError(error,reason),t,{inApp,platform:browserPlatform,persistent:startedLowGpu||blocked})
+  failed(info.title,info.detail,{showBrowserEscape:inApp||blocked||reason==='webgl_unavailable'||reason==='context_lost'})
 })

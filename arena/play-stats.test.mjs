@@ -181,3 +181,22 @@ test('play_actors evicts oldest rows when exceeding maxActorRows cap', t => {
   const remaining = backing.db.prepare('SELECT actor_hash FROM play_actors ORDER BY last_seen ASC').all().map(r => r.actor_hash)
   assert.ok(remaining.includes(String(7).padStart(16, '0')))
 })
+
+test('play-stats ignores replay summaries and avoids session double-counting in byDevice/series', t => {
+  const backing = makeStorage(t)
+  const store = createPlayStatsStore(backing.storage)
+  const t0 = 1_760_000_000_000
+  store.recordBatch('actor-no-double-01', 'anonymous', [
+    { event: 'session_started', properties: { device: 'mobile' } },
+    { event: 'solo_started', properties: { source: 'hangar_solo', device: 'mobile' } },
+    { event: 'session_summary', properties: { mode: 'flight', device: 'mobile', play_sec: 120, actions: 10 } },
+    { event: 'session_summary', properties: { mode: 'replay', device: 'mobile', play_sec: 0, actions: 0 } }
+  ], t0)
+  const sum = store.summary('24h', t0 + 5_000)
+  assert.equal(sum.sessionsStarted, 1)
+  assert.equal(sum.completedSessions, 1)
+  assert.equal(sum.avgSessionSec, 120)
+  assert.equal(sum.byDevice[0].sessions, 1)
+  assert.equal(sum.series[0].sessions, 1)
+  assert.equal(sum.byMode.find(m => m.mode === 'flight').sessions, 1)
+})

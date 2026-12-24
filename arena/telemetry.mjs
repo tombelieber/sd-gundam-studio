@@ -2,6 +2,7 @@ import { HttpError, isAllowedSiteOrigin, isPreviewSiteOrigin, previewOrigin, rea
 import { hash } from './auth-digest.mjs'
 import { ingressColo } from './network-fast.mjs'
 import { callDoWithRetry, DO_RETRY_DELAYS_MS } from './do-retry.mjs'
+import { isServerQaRequest } from './qa-guard.mjs'
 
 const KINDS = new Set(['boot-start', 'boot-ready', 'boot-stall', 'boot-error', 'heartbeat', 'freeze-alert', 'session-end', 'crash-recovery', 'contextlost'])
 const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
@@ -206,6 +207,9 @@ export async function telemetryRequest(request, env, ctxOrOptions = null, maybeO
         console.log(JSON.stringify({ event: 'preview_telemetry', ts: Date.now(), ...sample }))
       }
       const addr = request.headers.get('CF-Connecting-IP') ?? 'local'
+      if (await isServerQaRequest(request, site, env, addr)) {
+        return reply({ ok: true, ignored: 'qa' }, 202)
+      }
       const clientHash = await hash('telemetry:' + site.url.origin + ':' + addr)
       const sleep = options?.sleep ?? (ms => new Promise(r => setTimeout(r, ms)))
       const delays = options?.retryDelays ?? DO_RETRY_DELAYS_MS

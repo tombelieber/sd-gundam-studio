@@ -96,7 +96,12 @@ export const ZH_TW_OVERRIDES = {
   '100-pilot Victoria Harbour PvP (instant real-player join) · Switch to Peaceful anytime': '維港百人混戰 PvP（全真人免登入即玩）· 隨時可切換純和平飛行',
   '⚔ 100-Pilot Victoria Harbour PvP · Real players instant join (no AI) · Switch to Peaceful anytime': '⚔ 維港百人混戰 PvP · 全真人免登入即開打（無 AI）· 隨時可切換純和平飛行',
   '🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction': '🕊 純和平觀光飛行（無 PvP）· 全真人免登入即起飛 · 共享破壞建築',
-  'Play a few more seconds before saving a clip': '再遊玩幾秒後即可儲存重播片段'
+  'Play a few more seconds before saving a clip': '再遊玩幾秒後即可儲存重播片段',
+  'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': '非商業 · 非營利 · 純技術與 AI 模型能力示範 · 免責聲明 ↗',
+  'Non-Commercial & Technical Disclaimer': '非商業及純技術免責聲明',
+  'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': '本網站為非官方、純非商業及非營利的技術與 AI 模型能力示範（$0、無廣告、無收費、無出售任何模型或素材），與任何版權持有人無關。如版權持有人通知，將立即下架相關同人素材，僅保留原創技術分享。',
+  'Full disclaimer': '完整免責聲明',
+  'Unofficial, strictly non-commercial & non-profit technical and AI model capability demo. Zero monetization; fan assets removed immediately upon rights-holder request. Open a view online to cache it on this device.': '非官方、純非商業及非營利技術與 AI 模型能力示範。零商業變現，如版權持有人要求將立即下架相關同人素材。連線開啟過的畫面會快取在此裝置。'
 }
 
 export const ZH_CN_OVERRIDES = {
@@ -209,7 +214,12 @@ export const ZH_CN_OVERRIDES = {
   '100-pilot Victoria Harbour PvP (instant real-player join) · Switch to Peaceful anytime': '维港百人混战 PvP（全真人免登录即玩）· 随时可切换纯和平飞行',
   '⚔ 100-Pilot Victoria Harbour PvP · Real players instant join (no AI) · Switch to Peaceful anytime': '⚔ 维港百人混战 PvP · 全真人免登录即开打（无 AI）· 随时可切换纯和平飞行',
   '🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction': '🕊 纯和平观光飞行（无 PvP）· 全真人免登录即起飞 · 共享拆楼',
-  'Play a few more seconds before saving a clip': '再游玩几秒后即可保存回放片段'
+  'Play a few more seconds before saving a clip': '再游玩几秒后即可保存回放片段',
+  'Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗': '非商业 · 非营利 · 纯技术与 AI 模型能力演示 · 免责声明 ↗',
+  'Non-Commercial & Technical Disclaimer': '非商业及纯技术免责声明',
+  'Unofficial, strictly non-commercial and non-profit technical & AI model capability demo ($0, no ads, no paid tiers, no asset sales). Not affiliated with or endorsed by any rights holder; affected fan assets will be removed immediately upon request while preserving original technical work.': '本网站为非官方、纯非商业及非营利的技术与 AI 模型能力演示（$0、无广告、无收费、无出售任何模型或素材），与任何版权持有人无关。如版权持有人通知，将立即下架相关同人素材，仅保留原创技术分享。',
+  'Full disclaimer': '完整免责声明',
+  'Unofficial, strictly non-commercial & non-profit technical and AI model capability demo. Zero monetization; fan assets removed immediately upon rights-holder request. Open a view online to cache it on this device.': '非官方、纯非商业及非营利技术与 AI 模型能力演示。零商业变现，如版权持有人要求将立即下架相关同人素材。联网打开过的画面会缓存在此设备。'
 }
 
 // Convert HK Cantonese UI wording into clean Taiwan Mandarin (zh-TW)
@@ -749,7 +759,8 @@ const TW_TO_CN_PHRASES = [
   ['範', '范'],
   ['圍', '围'],
   ['純', '纯'],
-  ['決', '决']
+  ['決', '决'],
+  ['獲', '获']
 ]
 
 export function hkToCn(str) {

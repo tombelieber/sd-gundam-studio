@@ -20,6 +20,7 @@ const ALLOWED = new Set([
 ])
 
 const QA_KEY = 'pilotAnalyticsQa'
+const QA_DEVICE_KEY = 'pilotAnalyticsQaDevice'
 const VISIT_KEY = 'pilotVisitId'
 const ATTRIBUTION_KEY = 'pilotAnalyticsAttribution'
 const VISIT_ID_RE = /^[a-f0-9-]{36}$/i
@@ -34,15 +35,43 @@ function trackingAllowed() {
   }
 }
 
-function readQa() {
+function isWebDriver() {
   try {
-    const q = new URLSearchParams(location.search).get('analytics_qa')
-    if (q === '1') sessionStorage.setItem(QA_KEY, '1')
-    if (q === '0') sessionStorage.removeItem(QA_KEY)
-    return sessionStorage.getItem(QA_KEY) === '1'
+    return typeof navigator !== 'undefined' && navigator.webdriver === true
   } catch {
     return false
   }
+}
+
+function readQaFlag() {
+  try {
+    const q = new URLSearchParams(location.search).get('analytics_qa')
+    if (q === 'device') {
+      sessionStorage.setItem(QA_KEY, '1')
+      try { localStorage.setItem(QA_DEVICE_KEY, '1') } catch {}
+      return true
+    }
+    if (q === '1') {
+      sessionStorage.setItem(QA_KEY, '1')
+      return true
+    }
+    if (q === '0') {
+      sessionStorage.removeItem(QA_KEY)
+      try { localStorage.removeItem(QA_DEVICE_KEY) } catch {}
+      return false
+    }
+    if (sessionStorage.getItem(QA_KEY) === '1') return true
+    try {
+      if (localStorage.getItem(QA_DEVICE_KEY) === '1') return true
+    } catch {}
+    return false
+  } catch {
+    return false
+  }
+}
+
+export function isAnalyticsQa() {
+  return readQaFlag() || isWebDriver()
 }
 
 function randomId() {
@@ -287,12 +316,21 @@ export function collectClientContext() {
   return ctx
 }
 
+function readQaQueryMode() {
+  try {
+    const q = new URLSearchParams(location.search).get('analytics_qa')
+    return q === 'device' || q === '0' ? q : null
+  } catch {
+    return null
+  }
+}
+
 export function createAnalyticsClient({
   endpoint = '/api/analytics',
   fetchFn = globalThis.fetch?.bind(globalThis),
   enabled = () => {
     try {
-      return location.hostname === 'sd-gundam-studio.tomtang3.ai' || location.hostname.endsWith('.workers.dev') || readQa()
+      return location.hostname === 'sd-gundam-studio.tomtang3.ai' || location.hostname.endsWith('.workers.dev') || readQaFlag()
     } catch {
       return false
     }
@@ -300,7 +338,9 @@ export function createAnalyticsClient({
 } = {}) {
   const queue = []
   let timer = null
-  const qa = readQa()
+  const qaQuery = readQaQueryMode()
+  const qaInit = isAnalyticsQa()
+  let pendingCookieSync = qaQuery
   const visitId = getVisitId()
   const attribution = readAttribution()
   let sessionSent = false
@@ -315,7 +355,15 @@ export function createAnalyticsClient({
       return
     }
     const batch = queue.splice(0, MAX_BATCH)
-    const body = JSON.stringify({ visitId, qa, events: batch })
+    const payload = { visitId, qa: qaInit || isAnalyticsQa(), events: batch }
+    if (pendingCookieSync === 'device') {
+      payload.qaPersist = true
+      pendingCookieSync = null
+    } else if (pendingCookieSync === '0') {
+      payload.qaClear = true
+      pendingCookieSync = null
+    }
+    const body = JSON.stringify(payload)
     try {
       Promise.resolve(fetchFn(endpoint, {
         method: 'POST',

@@ -254,6 +254,11 @@ export function hangar(options,paths,actions,analytics){
     el('roles').ariaLabel=t('Roles','定位')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')
+    const disc=el('demoDisclaimer')
+    if(disc){
+      const cur=lang()
+      disc.href=cur==='en'?'/privacy#disclaimer':`/privacy?lang=${encodeURIComponent(cur)}#disclaimer`
+    }
     inAppBanner?.sync()
     update()
   }
