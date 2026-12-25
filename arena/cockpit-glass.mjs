@@ -139,10 +139,10 @@ function buildGlazingTSL(uniforms,pane,drops){
   dummyOutside.generateMipmaps=false
   dummyOutside.needsUpdate=true
   const tOutside=texture(uniforms.outside?.value||dummyOutside)
-  const origOutsideUpdate=tOutside.update.bind(tOutside)
+  const origOutsideUpdate=tOutside.update!==WebGPU.Node.prototype.update?tOutside.update.bind(tOutside):null
   tOutside.onUpdate((frame)=>{
     tOutside.value=uniforms.outside?.value||dummyOutside
-    return origOutsideUpdate(frame)
+    return origOutsideUpdate?.(frame)
   },TSL.NodeUpdateType.OBJECT)
 
   const curvedTSL=(uv2)=>{

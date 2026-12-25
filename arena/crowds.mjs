@@ -11,7 +11,7 @@ function garments(texture,lighting) {
     const { TSL, WebGPU } = rt
     const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.magFilter = dummy.minFilter = WebGPU.LinearFilter; dummy.needsUpdate = true
     const uSync = (box, fb) => { const n = TSL.uniform(box?.value ?? fb); if (box) n.onUpdate(() => { n.value = box.value ?? fb; return n.value }, TSL.NodeUpdateType.OBJECT); return n }
-    const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update.bind(n); if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev(f) }, TSL.NodeUpdateType.OBJECT); return n }
+    const texSync = (box) => { const n = TSL.texture(box?.value ?? dummy); const prev = n.update !== WebGPU.Node.prototype.update ? n.update.bind(n) : null; if (box) n.onUpdate((f) => { n.value = box.value ?? dummy; return prev?.(f) }, TSL.NodeUpdateType.OBJECT); return n }
     const uNeon = texSync(lighting.uRoadNeon)
     const uRect = uSync(lighting.uRoadRect, new T.Vector4(0, 0, 1, 1))
     const uShops = uSync(lighting.uRoadShops, 0)

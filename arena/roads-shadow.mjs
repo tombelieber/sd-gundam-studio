@@ -73,8 +73,8 @@ export function shadeAtGrade(scene,mat,coord,network) {
     const { TSL, WebGPU } = rt
     const dummy = new WebGPU.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); dummy.needsUpdate = true
     const uRamps = TSL.texture(mask.value ?? dummy)
-    const prevUpdate = uRamps.update.bind(uRamps)
-    uRamps.onUpdate((f) => { uRamps.value = mask.value ?? dummy; return prevUpdate(f) }, TSL.NodeUpdateType.OBJECT)
+    const prevUpdate = uRamps.update !== WebGPU.Node.prototype.update ? uRamps.update.bind(uRamps) : null
+    uRamps.onUpdate((f) => { uRamps.value = mask.value ?? dummy; return prevUpdate?.(f) }, TSL.NodeUpdateType.OBJECT)
     const apron = TSL.positionWorld
     const uvRamp = apron.xz.sub(TSL.vec2(west, north)).mul(TSL.vec2(scale / width, scale / height))
     const edgeRamp = TSL.min(uvRamp, TSL.vec2(1).sub(uvRamp))

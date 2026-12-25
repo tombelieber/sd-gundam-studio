@@ -1437,7 +1437,7 @@ function prewarmSimDestructibles(){
   prewarmShoreStems()
   prewarmRoadCraters()
   prewarmStaticProps()
-  prewarmDynamicDestructibles()
+  prewarmDynamicDestructibles({includeFlight:true})
   if(!globalThis.matchMedia?.('(pointer: coarse)')?.matches)prewarmCombatAudioPatches()
 }
 function enter(){
@@ -2963,7 +2963,7 @@ async function init(){
         prewarmShoreStems,
         prewarmRoadCraters,
         prewarmStaticProps,
-        prewarmDynamicDestructibles,
+        ()=>prewarmDynamicDestructibles({includeFlight:true}),
         ...(!coarseMobile?[prewarmCombatAudioPatches]:[]),
         warmMainHud
       ]

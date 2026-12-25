@@ -115,8 +115,9 @@ const peakTramMeta = Array.from({ length: PEAK_TRAM_COUNT }, (_, i) => Object.fr
   w: 0.62, h: 0.72, d: 3.3
 }))
 
-export function prewarmDynamicDestructibles() {
-  getHeadlessTraffic()
+export function prewarmDynamicDestructibles(opts = undefined) {
+  const traffic = getHeadlessTraffic()
+  if (opts === true || opts?.includeFlight) void traffic.flightRoutes
 }
 
 export function dynamicChunkById(id) {

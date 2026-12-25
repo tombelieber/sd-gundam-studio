@@ -665,6 +665,36 @@ export function formation(scene,assets,options=null){
     for(const [seat,m] of bySeat){
       if(!chosen.has(seat))releaseRig(m)
     }
+    if(typeof options?.onActiveUnits==='function'){
+      let mask=0,bitCount=0
+      const activeUnitCap=coarseMobile?3:8
+      const addActiveUnit=uid=>{
+        if(uid<0||uid>=31)return
+        const bit=1<<uid
+        if(mask&bit)return
+        mask|=bit
+        bitCount++
+      }
+      addActiveUnit(me?.unit??0)
+      for(let i=0;i<fullCount;i++)addActiveUnit(candidates[i].p.unit??0)
+      for(const m of bySeat.values()){
+        const uid=assets.indexOf(m.asset)
+        if(uid>=0)addActiveUnit(uid)
+      }
+      if(bitCount<activeUnitCap){
+        for(let i=0;i<players.length&&bitCount<activeUnitCap;i++){
+          const p=players[i]
+          if(!p||p.vacant)continue
+          addActiveUnit(p.unit??0)
+        }
+      }
+      if(mask!==lastActiveUnitMask){
+        lastActiveUnitMask=mask
+        activeUnitList.length=0
+        for(let u=0;u<31;u++){if(mask&(1<<u))activeUnitList.push(u)}
+        options.onActiveUnits(activeUnitList)
+      }
+    }
     const mobileHighLodCap=scopedOptic?2:MOBILE_HIGH_LOD_RIVAL_CAP
     let mobileHighLodUsed=0
     let desktopLod1Used=0,desktopLod2Used=0,rigShadowsUsed=0
@@ -739,19 +769,6 @@ export function formation(scene,assets,options=null){
     }
     if(useSeatBuckets){
       for(let si=0;si<128;si++)if(seatEventBuckets[si].length)seatEventBuckets[si].length=0
-    }
-    if(typeof options?.onActiveUnits==='function'){
-      let mask=0
-      for(const m of bySeat.values()){
-        const uid=assets.indexOf(m.asset)
-        if(uid>=0&&uid<31)mask|=1<<uid
-      }
-      if(mask!==lastActiveUnitMask){
-        lastActiveUnitMask=mask
-        activeUnitList.length=0
-        for(let u=0;u<31;u++){if(mask&(1<<u))activeUnitList.push(u)}
-        options.onActiveUnits(activeUnitList)
-      }
     }
     proxies.end()
     crowdSkinning.end()

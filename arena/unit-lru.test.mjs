@@ -46,15 +46,16 @@ test('W3.2 vramBreakdown exposes geometryMb and unifiedGpuMb without altering te
   clearTextureVramRegistry()
 })
 
-test('W3.2 selectClientProfile sets iPhone 235 MB unified GPU guardrail and maxResidentRigs', () => {
+test('W3.2 selectClientProfile sets iPhone 350 MB / Desktop 680 MB unified GPU guardrails and maxResidentRigs', () => {
   const ios = selectClientProfile({ os: 'ios', browser: 'safari', hasWebGPU: true, hasOffscreenCanvas: false, inApp: false, lowGpu: false, coarseMobile: true, cores: 6 })
   assert.equal(ios.maxResidentRigs, 3)
-  assert.equal(ios.rigSoftGpuMb, 215)
-  assert.equal(ios.rigHardGpuMb, 235)
+  assert.equal(ios.rigSoftGpuMb, 320)
+  assert.equal(ios.rigHardGpuMb, 350)
 
   const desktop = selectClientProfile({ os: 'macos', browser: 'chrome', hasWebGPU: true, hasOffscreenCanvas: true, inApp: false, lowGpu: false, coarseMobile: false, cores: 10 })
   assert.equal(desktop.maxResidentRigs, 8)
-  assert.equal(desktop.rigHardGpuMb, 375)
+  assert.equal(desktop.rigSoftGpuMb, 620)
+  assert.equal(desktop.rigHardGpuMb, 680)
 })
 
 test('W3.2 createUnitLoader evicts cold unpinned archetypes in strict LRU order under iPhone 235 MB budget', async () => {
@@ -105,5 +106,39 @@ test('W3.2 createUnitLoader evicts cold unpinned archetypes in strict LRU order 
   assert.deepEqual(dropped, [2])
   assert.equal(loader.isUnitLoaded(2), false)
   assert.equal(loader.stats().evictions, 2)
+  loader.dispose()
+})
+
+test('W3.2 concurrent ensureUnit calls with active refs set before resolution cause zero evictions and 1 fetch per unit', async () => {
+  let gpuMb = 458
+  const fetches = new Map()
+  const models = [makeFakeAsset('SF'), null, null, null]
+  const rigUrls = ['/sf.bin', '/d.bin', '/ij.bin', '/lg.bin']
+  const loader = createUnitLoader({
+    rigUrls,
+    models,
+    maxResident: 8,
+    softGpuMb: 620,
+    hardGpuMb: 680,
+    pinnedIds: [0],
+    getGpuMb: () => gpuMb,
+    loadRig: async (url, id) => {
+      fetches.set(id, (fetches.get(id) || 0) + 1)
+      await new Promise(r => setTimeout(r, 10 + id * 5))
+      gpuMb += 18
+      return makeFakeAsset(`unit-${id}`)
+    }
+  })
+
+  loader.setActiveUnits([0, 1, 2, 3])
+  const results = await Promise.all([loader.ensureUnit(1), loader.ensureUnit(2), loader.ensureUnit(3)])
+  assert.equal(results.every(Boolean), true)
+  assert.equal(loader.stats().evictions, 0)
+  assert.equal(fetches.get(1), 1)
+  assert.equal(fetches.get(2), 1)
+  assert.equal(fetches.get(3), 1)
+  assert.equal(loader.isUnitLoaded(1), true)
+  assert.equal(loader.isUnitLoaded(2), true)
+  assert.equal(loader.isUnitLoaded(3), true)
   loader.dispose()
 })

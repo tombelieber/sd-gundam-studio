@@ -518,8 +518,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       disposeRigAsset(asset)
     },
     maxResident:autoFitMeta?.maxResidentRigs??(coarseMobile?3:8),
-    softGpuMb:autoFitMeta?.rigSoftGpuMb??(coarseMobile?215:340),
-    hardGpuMb:autoFitMeta?.rigHardGpuMb??(coarseMobile?235:375),
+    softGpuMb:autoFitMeta?.rigSoftGpuMb??(coarseMobile?320:620),
+    hardGpuMb:autoFitMeta?.rigHardGpuMb??(coarseMobile?350:680),
     getGpuMb:()=>vramBreakdown().unifiedGpuMb,
     pinnedIds:[initialUnit],
     onError:(idx,error)=>console.warn('Optional rig load failed',idx,error)

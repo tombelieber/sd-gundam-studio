@@ -19,6 +19,11 @@ import {createInterestManager} from './world-interest.mjs'
 import {createOpenWorldPopulation} from './openworld-roster.mjs'
 import {handleMediaRange, isRangeMediaPath} from './media-range.mjs'
 import {releaseSharedRoadPrimitives} from './road-vehicle-layout.mjs'
+import {prewarmStaticProps} from './static-props.mjs'
+import {prewarmDynamicDestructibles} from './dynamic-destructibles.mjs'
+import {prewarmRoadCraters} from './road-craters.mjs'
+import {prewarmShoreStems} from './shore-stems.mjs'
+import {ensureSimWasmSync} from './sim-wasm-host.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
@@ -386,6 +391,23 @@ export class BattleRoom extends DurableObject {
 // Legacy competitive rooms are strictly transient. Shared open worlds persist
 // their destruction ledger off-tick via SQLite so damage and gradual repair
 // survive empty intervals, eviction and reentry.
+let worldSimPrewarmed = false
+let flightTrafficPrewarmed = false
+function prewarmWorkerWorldSim(needFlight) {
+  if (!worldSimPrewarmed) {
+    worldSimPrewarmed = true
+    ensureSimWasmSync()
+    prewarmShoreStems()
+    prewarmRoadCraters()
+    prewarmStaticProps()
+    prewarmDynamicDestructibles({ includeFlight: Boolean(needFlight) })
+    if (needFlight) flightTrafficPrewarmed = true
+  } else if (needFlight && !flightTrafficPrewarmed) {
+    flightTrafficPrewarmed = true
+    prewarmDynamicDestructibles({ includeFlight: true })
+  }
+}
+
 class MatchRoom {
   constructor(name, onEmpty, opts = {}) {
     this.name = name
@@ -1097,6 +1119,7 @@ class MatchRoom {
     if (!canJoin(this.name, this.state, this.sessions.size - 1, this.hardCap)) return this.reject(session, lateReason)
     clearTimeout(session.handshake)
     if (!this.state) {
+      prewarmWorkerWorldSim(this.flight)
       const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'shared-flight')
         : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined
       this.state = createMatch(mode, Math.random(), this.hardCap)

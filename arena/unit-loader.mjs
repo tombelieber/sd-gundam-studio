@@ -18,12 +18,15 @@ export function createUnitLoader({
 } = {}) {
   const inflight = new Map()
   const failedAt = new Map()
+  const overHardCooldownAt = new Map()
   const listeners = new Set()
   const lastUsed = new Map()
   const activeRefs = new Map()
   const pinned = new Set()
   let seq = 0
   let evictions = 0
+  let upgradeTail = Promise.resolve()
+  let queuedUpgrades = 0
   let disposed = false
 
   for (const rawId of pinnedIds || []) {
@@ -100,7 +103,7 @@ export function createUnitLoader({
       let oldestSeq = Infinity
       for (let i = 0; i < models.length; i++) {
         if (!models[i]) continue
-        if (i === protectId || pinned.has(i)) continue
+        if (i === protectId || pinned.has(i) || inflight.has(i)) continue
         if ((activeRefs.get(i) || 0) > 0) continue
         const used = lastUsed.get(i) ?? 0
         if (used < oldestSeq) {
@@ -160,10 +163,20 @@ export function createUnitLoader({
     if (!retry && failedAt.has(id) && Date.now() - failedAt.get(id) < 5000) {
       return Promise.resolve(null)
     }
+    if (overHardCooldownAt.has(id)) {
+      if (hardGpuMb > 0 && readGpuMb() > hardGpuMb) {
+        if (!retry && Date.now() - overHardCooldownAt.get(id) < 3000) {
+          return Promise.resolve(null)
+        }
+      } else {
+        overHardCooldownAt.delete(id)
+      }
+    }
     // Pre-evict cold unpinned rigs when approaching hard GPU memory ceiling on mobile.
     if (hardGpuMb > 0 && readGpuMb() > hardGpuMb) {
       evictIfNeeded({ protectId: id })
       if (readGpuMb() > hardGpuMb && residentCount() >= Math.max(1, maxResident)) {
+        overHardCooldownAt.set(id, Date.now())
         return Promise.resolve(null)
       }
     }
@@ -171,13 +184,27 @@ export function createUnitLoader({
       .then(() => loadRig(url, id))
       .then(asset => {
         if (disposed || !asset) return null
-        failedAt.delete(id)
-        if (typeof onUpgrade === 'function') onUpgrade(asset, id)
-        models[id] = asset
-        lastUsed.set(id, ++seq)
-        evictIfNeeded({ protectId: id })
-        notify(id, asset)
-        return asset
+        const needYield = queuedUpgrades > 0
+        queuedUpgrades++
+        const runUpgrade = async () => {
+          try {
+            if (needYield) await new Promise(r => setTimeout(r, 0))
+            if (disposed) return null
+            failedAt.delete(id)
+            overHardCooldownAt.delete(id)
+            if (typeof onUpgrade === 'function') onUpgrade(asset, id)
+            models[id] = asset
+            lastUsed.set(id, ++seq)
+            evictIfNeeded({ protectId: id })
+            notify(id, asset)
+            return asset
+          } finally {
+            queuedUpgrades = Math.max(0, queuedUpgrades - 1)
+          }
+        }
+        const next = upgradeTail.then(runUpgrade, runUpgrade)
+        upgradeTail = next.then(() => {}, () => {})
+        return next
       })
       .catch(error => {
         failedAt.set(id, Date.now())
@@ -213,6 +240,7 @@ export function createUnitLoader({
     disposed = true
     inflight.clear()
     failedAt.clear()
+    overHardCooldownAt.clear()
     listeners.clear()
     lastUsed.clear()
     activeRefs.clear()
