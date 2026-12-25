@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sd-gundam-studio.tomtang3.ai/schemas/hk-worldpack-v2.schema.json",
+  "title": "HK-WorldPack v2",
+  "description": "Engine-agnostic 15x12 km Hong Kong Metro streaming pack shared by Three.js WebGPU and native Rust wgpu.",
+  "type": "object",
+  "required": ["version", "format", "bounds", "projection", "attribution", "tileSize", "tiles", "landmarks", "spawns"],
+  "properties": {
+    "version": { "const": 2 },
+    "format": { "const": "HK-WorldPack-v2" },
+    "generatedAt": { "type": "string" },
+    "metersPerUnit": { "type": "number", "const": 5 },
+    "bounds": {
+      "type": "object",
+      "required": ["west", "east", "north", "south", "ceiling"],
+      "properties": {
+        "west": { "type": "number" },
+        "east": { "type": "number" },
+        "north": { "type": "number" },
+        "south": { "type": "number" },
+        "ceiling": { "type": "number" }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "required": ["originLon", "originLat", "scaleX", "scaleZ"],
+      "properties": {
+        "originLon": { "type": "number" },
+        "originLat": { "type": "number" },
+        "scaleX": { "type": "number" },
+        "scaleZ": { "type": "number" }
+      }
+    },
+    "attribution": { "type": "string" },
+    "tileSize": { "type": "number", "minimum": 64 },
+    "sources": { "type": "array", "items": { "type": "string" } },
+    "tiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "tx", "tz", "cx", "cz", "half", "lod", "district", "archetype"],
+        "properties": {
+          "id": { "type": "string" },
+          "tx": { "type": "integer" },
+          "tz": { "type": "integer" },
+          "cx": { "type": "number" },
+          "cz": { "type": "number" },
+          "half": { "type": "number" },
+          "lod": { "type": "integer", "minimum": 0, "maximum": 2 },
+          "district": { "type": "string" },
+          "archetype": { "type": "string" },
+          "buildingCount": { "type": "integer", "minimum": 0 },
+          "collisionUri": { "type": "string" },
+          "meshUri": { "type": "string" },
+          "orthoUri": { "type": "string" },
+          "estBytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "landmarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "nameEn", "nameZhHk", "year", "x", "y", "z", "yaw", "radius", "destructible"],
+        "properties": {
+          "slug": { "type": "string" },
+          "nameEn": { "type": "string" },
+          "nameZhHk": { "type": "string" },
+          "year": { "type": "integer" },
+          "x": { "type": "number" },
+          "y": { "type": "number" },
+          "z": { "type": "number" },
+          "yaw": { "type": "number" },
+          "radius": { "type": "number" },
+          "destructible": { "type": "boolean" },
+          "meshUri": { "type": "string" },
+          "lods": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "spawns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "nameEn", "nameZhHk", "x", "y", "z", "yaw", "pitch"],
+        "properties": {
+          "id": { "type": "string" },
+          "nameEn": { "type": "string" },
+          "nameZhHk": { "type": "string" },
+          "x": { "type": "number" },
+          "y": { "type": "number" },
+          "z": { "type": "number" },
+          "yaw": { "type": "number" },
+          "pitch": { "type": "number" }
+        }
+      }
+    }
+  }
+}

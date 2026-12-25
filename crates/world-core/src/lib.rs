@@ -12,6 +12,8 @@ use towers::TowerPool;
 
 pub const WPK_MAGIC: u32 = 0x314b_5057; // 'WPK1' LE
 pub const WPK_VERSION: u32 = 1;
+pub const WPK2_MAGIC: u32 = 0x324b_5057; // 'WPK2' LE (15x12 km HK Metro quadtree)
+pub const WPK2_COLLISION_MAGIC: u32 = 0x3143_3257; // 'W2C1' LE
 pub const WPK_HEADER_BYTES: usize = 64;
 pub const CONTACT_MARGIN: f32 = 1e-9;
 pub const MAX_DAMAGE_ENTRIES: usize = 4096;
@@ -84,6 +86,39 @@ impl Default for WorldBounds {
             ceiling: 220.0,
         }
     }
+}
+
+impl WorldBounds {
+    /// Full 15 x 12 km Hong Kong Metro bounds (Stonecutters -> Kai Tak -> Kwun Tong -> Aberdeen).
+    #[inline(always)]
+    pub const fn metro_15x12() -> Self {
+        Self {
+            west: -1500.0,
+            east: 1500.0,
+            north: -1200.0,
+            south: 1200.0,
+            ceiling: 220.0,
+        }
+    }
+
+    #[inline(always)]
+    pub fn tile_index_15x12(x: f32, z: f32) -> (u8, u8) {
+        let tx = f32_clamp((x + 1500.0) / 500.0, 0.0, 5.999) as u8;
+        let tz = f32_clamp((z + 1200.0) / 500.0, 0.0, 4.999) as u8;
+        (tx, tz)
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuadTileRef {
+    pub tx: u8,
+    pub tz: u8,
+    pub lod: u8,
+    pub flags: u8,
+    pub cx: f32,
+    pub cz: f32,
+    pub half: f32,
 }
 
 #[repr(C)]
@@ -1063,5 +1098,18 @@ mod tests {
         assert_ne!(casc.towers.slots[1].flags & TOWER_FLAG_SECONDARY, 0, "neighbor 21 must receive secondary damage");
         assert!(casc.towers.slots[1].total_hp() < 1200, "neighbor 21 must lose column HP");
         assert_eq!(casc.towers.slots[2].flags & TOWER_FLAG_SECONDARY, 0, "cascade must stop after 1 hop");
+    }
+
+    #[test]
+    fn world_v2_metro_bounds_and_tile_lookup() {
+        let b = WorldBounds::metro_15x12();
+        assert_eq!(b.east - b.west, 3000.0);
+        assert_eq!(b.south - b.north, 2400.0);
+        // Kai Tak Stadium (635.88, -691.64) -> tx=4, tz=1
+        assert_eq!(WorldBounds::tile_index_15x12(635.88, -691.64), (4, 1));
+        // Stonecutters Bridge (-1120, -985) -> tx=0, tz=0
+        assert_eq!(WorldBounds::tile_index_15x12(-1120.0, -985.0), (0, 0));
+        // Aberdeen (-290, 965) -> tx=2, tz=4
+        assert_eq!(WorldBounds::tile_index_15x12(-290.0, 965.0), (2, 4));
     }
 }
