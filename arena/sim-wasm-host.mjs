@@ -172,9 +172,63 @@ export function isSimWasmReady() {
   return _wasm !== null
 }
 
+export const VISUAL_ERROR_HALF_LIFE_MS = 45
+const VISUAL_ERROR_LN2_OVER_HL = Math.LN2 / (VISUAL_ERROR_HALF_LIFE_MS * 0.001)
+
+/**
+ * Quantize intra-tick input offset `(nowMs - lastTickStartMs) / 16.6667ms` into `0..=255`.
+ */
+export function computeSubtickFrac(nowMs, lastTickStartMs, tickMs = 1000 / 60) {
+  if (!Number.isFinite(nowMs) || !Number.isFinite(lastTickStartMs) || !(tickMs > 0)) return 0
+  const frac = (nowMs - lastTickStartMs) / tickMs
+  if (frac <= 0) return 0
+  if (frac >= 1) return 255
+  return Math.round(frac * 255) & 0xff
+}
+
+/**
+ * Zero-allocation exponential visual error decay damper (`half-life = 45 ms`).
+ * Eliminates rollback mesh snaps/teleports across authoritative corrections.
+ */
+export function createVisualErrorDamper(halfLifeMs = VISUAL_ERROR_HALF_LIFE_MS) {
+  const ln2OverHl = Math.LN2 / Math.max(0.001, halfLifeMs * 0.001)
+  let ex = 0, ey = 0, ez = 0
+  return {
+    add(dx, dy, dz) {
+      ex += dx
+      ey += dy
+      ez += dz
+    },
+    reset() {
+      ex = 0
+      ey = 0
+      ez = 0
+    },
+    magnitude() {
+      return Math.hypot(ex, ey, ez)
+    },
+    step(dtSec, out) {
+      const k = dtSec > 0 ? Math.exp(-ln2OverHl * dtSec) : 1
+      ex *= k
+      ey *= k
+      ez *= k
+      if (Math.abs(ex) < 1e-5) ex = 0
+      if (Math.abs(ey) < 1e-5) ey = 0
+      if (Math.abs(ez) < 1e-5) ez = 0
+      if (out) {
+        out.x = ex
+        out.y = ey
+        out.z = ez
+      }
+      return out
+    }
+  }
+}
+
 /**
  * Create a standalone authoritative Rust 60Hz `SimEngine` room backed by
- * `sim_core.wasm` zero-copy `Float32Array` player slab & `SGF4` byte views.
+ * `sim_core.wasm` zero-copy `Float32Array` player slab & `SGF4` byte views,
+ * including 64-tick rollback/resimulation and a 45ms visual error damper.
  */
 export function createWasmAuthoritativeRoom({ seed = 0x5d602027, worldpackBytes = null } = {}) {
   const ex = ensureSimWasmSync()
@@ -192,13 +246,92 @@ export function createWasmAuthoritativeRoom({ seed = 0x5d602027, worldpackBytes 
   const sgfBufPtr = ex.sim_sgf4_buf_ptr() >>> 0
   const sgfOffPtr = ex.sim_sgf4_offsets_ptr() >>> 0
   const sgfLenPtr = ex.sim_sgf4_lens_ptr() >>> 0
+  let errX = 0, errY = 0, errZ = 0
+  const _reconcileOut = { rolledBack: false, replayedTicks: 0, errorMeters: 0 }
   return {
     abiVersion: ex.sim_abi_version() >>> 0,
     roomBytes: () => ex.sim_room_bytes() >>> 0,
+    roomStructBytes: () => ex.sim_room_struct_bytes() >>> 0,
+    rollbackRingBytes: () => ex.sim_rollback_ring_bytes() >>> 0,
+    snapshotBytes: () => ex.sim_snapshot_bytes() >>> 0,
     join: (seat, team, role, unitId = 0) => ex.sim_join(seat, team, role, unitId),
     leave: seat => ex.sim_leave(seat),
     setInput: (seat, mx, mz, yaw, pitch, buttons, weaponSlot) => {
       ex.sim_set_input(seat, mx, mz, yaw, pitch, buttons, weaponSlot)
+    },
+    setInputSubtick: (seat, mx, mz, yaw, pitch, buttons, weaponSlot, subtickFrac = 0) => {
+      ex.sim_set_input_subtick(seat, mx, mz, yaw, pitch, buttons, weaponSlot, subtickFrac & 0xff)
+    },
+    recordInput: (tick, seat, mx, mz, yaw, pitch, buttons, weaponSlot, subtickFrac = 0) => {
+      ex.sim_record_input(tick >>> 0, seat, mx, mz, yaw, pitch, buttons, weaponSlot, subtickFrac & 0xff)
+    },
+    saveSnapshot: tick => ex.sim_save_snapshot(tick >>> 0),
+    restoreSnapshot: tick => ex.sim_restore_snapshot(tick >>> 0) !== 0,
+    rollbackAndResim: (authoritativeTick, latestPredictedTick) => {
+      return ex.sim_rollback_and_resim(authoritativeTick >>> 0, latestPredictedTick >>> 0) >>> 0
+    },
+    ackTick: (seat, ackedTick) => ex.sim_ack_tick(seat, ackedTick >>> 0),
+    reconcileAuthoritativePilot({ authoritativeTick, latestPredictedTick, seat, authState }) {
+      bindViews(ex)
+      const base = (slabPtr >> 2) + seat * PLAYER_STRIDE
+      const oldX = _f32[base]
+      const oldY = _f32[base + 1]
+      const oldZ = _f32[base + 2]
+      if (!ex.sim_restore_snapshot(authoritativeTick >>> 0)) {
+        _reconcileOut.rolledBack = false
+        _reconcileOut.replayedTicks = 0
+        _reconcileOut.errorMeters = 0
+        return _reconcileOut
+      }
+      const changed = ex.sim_apply_authoritative_pilot(
+        seat,
+        authState.x, authState.y, authState.z,
+        authState.vx ?? 0, authState.vy ?? 0, authState.vz ?? 0,
+        authState.yaw ?? 0, authState.pitch ?? 0,
+        authState.hp ?? 0, authState.shieldHp ?? 0,
+        authState.boost ?? 0, authState.ammo ?? 0,
+        authState.guard ?? 0, authState.statusBits ?? 0
+      ) >>> 0
+      if (changed === 0) {
+        ex.sim_restore_snapshot(latestPredictedTick >>> 0)
+        _reconcileOut.rolledBack = false
+        _reconcileOut.replayedTicks = 0
+        _reconcileOut.errorMeters = 0
+        return _reconcileOut
+      }
+      ex.sim_save_snapshot(authoritativeTick >>> 0)
+      const replayed = ex.sim_rollback_and_resim(authoritativeTick >>> 0, latestPredictedTick >>> 0) >>> 0
+      bindViews(ex)
+      const dx = oldX - _f32[base]
+      const dy = oldY - _f32[base + 1]
+      const dz = oldZ - _f32[base + 2]
+      errX += dx
+      errY += dy
+      errZ += dz
+      _reconcileOut.rolledBack = replayed > 0 || (dx * dx + dy * dy + dz * dz) > 0
+      _reconcileOut.replayedTicks = replayed
+      _reconcileOut.errorMeters = Math.hypot(dx, dy, dz)
+      return _reconcileOut
+    },
+    stepVisualErrorDecay(dtSec, out) {
+      const k = dtSec > 0 ? Math.exp(-VISUAL_ERROR_LN2_OVER_HL * dtSec) : 1
+      errX *= k
+      errY *= k
+      errZ *= k
+      if (Math.abs(errX) < 1e-5) errX = 0
+      if (Math.abs(errY) < 1e-5) errY = 0
+      if (Math.abs(errZ) < 1e-5) errZ = 0
+      if (out) {
+        out.x = errX
+        out.y = errY
+        out.z = errZ
+      }
+      return out
+    },
+    resetVisualError() {
+      errX = 0
+      errY = 0
+      errZ = 0
     },
     stepAndEncode: dt => ex.sim_step_and_encode(dt),
     stepOnly: dt => ex.sim_step_only(dt),

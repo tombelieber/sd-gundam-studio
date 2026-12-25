@@ -140,8 +140,22 @@ export function validatePlayerChangeBump({ localEntries, baseEntries, changedFil
   return errors
 }
 
+function cleanGitEnv() {
+  const env = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k === 'GIT_DIR' || k === 'GIT_WORK_TREE' || k === 'GIT_INDEX_FILE' || k === 'GIT_COMMON_DIR') continue
+    env[k] = v
+  }
+  return env
+}
+
 function runGit(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  return execFileSync('git', args, {
+    cwd,
+    env: cleanGitEnv(),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  }).trim()
 }
 
 function hasRef(ref, cwd) {
@@ -201,7 +215,11 @@ export function runCli(argv = process.argv.slice(2), cwd = process.cwd(), option
 
     if (requireSynced && !allowStale && !deferBranchChecks) {
       try {
-        execFileSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], { cwd, stdio: 'ignore' })
+        execFileSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], {
+          cwd,
+          env: cleanGitEnv(),
+          stdio: 'ignore'
+        })
       } catch {
         errors.push('HEAD is behind or diverged from origin/main. Run `git fetch origin && git rebase origin/main` before pushing or building (override: ALLOW_STALE_BUILD=1).')
       }

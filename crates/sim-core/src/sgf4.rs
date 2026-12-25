@@ -7,6 +7,10 @@ use alloc::vec::Vec;
 use crate::{MAX_SEATS, RoomState};
 
 pub const BINARY_OW_MAGIC: u32 = 0x5347_4634; // 'SGF4'
+pub const QUIC_DELTA_MAGIC: u32 = 0x5144_4c31; // 'QDL1'
+pub const QUIC_DELTA_FLAG_KEYFRAME: u8 = 1;
+pub const QUIC_DELTA_FLAG_HAS_EVENTS: u8 = 2;
+pub const ACK_BASELINE_WINDOW: u32 = 32;
 const TAG_ZERO: u32 = 0;
 const TAG_U16: u32 = 1;
 const TAG_M16: u32 = 2;
@@ -87,6 +91,8 @@ pub struct Sgf4Encoder {
     pub obs_seq: [u32; MAX_SEATS],
     pub obs_full_sync: [u8; MAX_SEATS],
     pub obs_dmg_rev: [u32; MAX_SEATS],
+    pub obs_last_acked_tick: [u32; MAX_SEATS],
+    pub obs_ack_mask: [u32; MAX_SEATS],
     pub obs_known: Vec<u8>,
     pub out_buf: Vec<u8>,
     pub out_offsets: [u32; MAX_SEATS],
@@ -111,6 +117,8 @@ impl Sgf4Encoder {
             obs_seq: [0; MAX_SEATS],
             obs_full_sync: [1; MAX_SEATS],
             obs_dmg_rev: [0; MAX_SEATS],
+            obs_last_acked_tick: [0; MAX_SEATS],
+            obs_ack_mask: [0; MAX_SEATS],
             obs_known: vec![0u8; MAX_SEATS * MAX_SEATS],
             out_buf: vec![0u8; SGF4_OUT_CAP],
             out_offsets: [0; MAX_SEATS],
@@ -123,7 +131,43 @@ impl Sgf4Encoder {
     pub fn request_full_sync(&mut self, obs: usize) {
         if obs < MAX_SEATS {
             self.obs_full_sync[obs] = 1;
+            self.obs_last_acked_tick[obs] = 0;
+            self.obs_ack_mask[obs] = 0;
         }
+    }
+
+    #[inline]
+    pub fn ack_tick(&mut self, obs: usize, acked_tick: u32) {
+        if obs >= MAX_SEATS || acked_tick == 0 {
+            return;
+        }
+        let prev = self.obs_last_acked_tick[obs];
+        if prev == 0 {
+            self.obs_last_acked_tick[obs] = acked_tick;
+            self.obs_ack_mask[obs] = 1;
+            return;
+        }
+        let diff = acked_tick.wrapping_sub(prev) as i32;
+        if diff > 0 {
+            let shift = diff as u32;
+            self.obs_ack_mask[obs] = if shift >= 32 {
+                1
+            } else {
+                (self.obs_ack_mask[obs] << shift) | 1
+            };
+            self.obs_last_acked_tick[obs] = acked_tick;
+        } else if diff < 0 && (-diff) < 32 {
+            self.obs_ack_mask[obs] |= 1u32 << ((-diff) as u32);
+        }
+    }
+
+    #[inline]
+    pub fn has_recent_ack(&self, obs: usize, current_tick: u32) -> bool {
+        if obs >= MAX_SEATS {
+            return false;
+        }
+        let ack = self.obs_last_acked_tick[obs];
+        ack != 0 && current_tick.wrapping_sub(ack) < ACK_BASELINE_WINDOW
     }
 
     fn encode_pilot_slice(state: &RoomState, id: usize, include_name: bool, dst: &mut [u8]) -> usize {
@@ -414,5 +458,375 @@ impl Sgf4Encoder {
         self.total_bytes_last_tick = cursor;
         self.checksum_last_tick = checksum;
         (cursor, checksum)
+    }
+}
+
+/// Compact quantized pilot snapshot for unreliable QUIC datagram XOR/bitmask deltas (`QDL1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuicPilotState {
+    pub x_mm: i32,
+    pub y_mm: i32,
+    pub z_mm: i32,
+    pub vx_cms: i16,
+    pub vy_cms: i16,
+    pub vz_cms: i16,
+    pub yaw_q: i16,
+    pub pitch_q: i16,
+    pub hp_q: u16,
+    pub shield_q: u16,
+    pub boost_q: u8,
+    pub ammo_q: u8,
+    pub state_bits: u16, // weapon(4) | guard(2) | dashing(1) | scoping(1) | form(1) | occupied(1)
+}
+
+impl QuicPilotState {
+    #[inline(always)]
+    pub fn from_room(state: &RoomState, seat: usize) -> Self {
+        let q_mm = |v: f32| -> i32 {
+            let s = v * 1000.0;
+            if s >= 0.0 { (s + 0.5) as i32 } else { (s - 0.5) as i32 }
+        };
+        let q_cms = |v: f32| -> i16 {
+            let s = (v * 100.0).clamp(-32_767.0, 32_767.0);
+            if s >= 0.0 { (s + 0.5) as i16 } else { (s - 0.5) as i16 }
+        };
+        let yaw_q = ((state.yaw[seat] / core::f32::consts::PI).clamp(-1.0, 1.0) * 32_767.0) as i16;
+        let pitch_q = ((state.pitch[seat] / core::f32::consts::FRAC_PI_2).clamp(-1.0, 1.0) * 32_767.0) as i16;
+        let hp_q = state.hp[seat].clamp(0.0, 65_535.0) as u16;
+        let shield_q = state.shield_hp[seat].clamp(0.0, 65_535.0) as u16;
+        let boost_q = state.boost[seat].clamp(0.0, 255.0) as u8;
+        let ammo_q = state.ammo[seat].clamp(0.0, 255.0) as u8;
+        let state_bits = (state.weapon[seat] as u16 & 0x0f)
+            | (((state.guard[seat] & 3) as u16) << 4)
+            | (((state.dashing[seat] & 1) as u16) << 6)
+            | (((state.scoping[seat] & 1) as u16) << 7)
+            | (((state.form[seat] & 1) as u16) << 8)
+            | (((state.occupied[seat] & 1) as u16) << 9);
+        Self {
+            x_mm: q_mm(state.x[seat]),
+            y_mm: q_mm(state.y[seat]),
+            z_mm: q_mm(state.z[seat]),
+            vx_cms: q_cms(state.vx[seat]),
+            vy_cms: q_cms(state.vy[seat]),
+            vz_cms: q_cms(state.vz[seat]),
+            yaw_q,
+            pitch_q,
+            hp_q,
+            shield_q,
+            boost_q,
+            ammo_q,
+            state_bits,
+        }
+    }
+
+    #[inline(always)]
+    fn field_xor_mask(self, base: Self) -> u16 {
+        let mut m = 0u16;
+        if self.x_mm != base.x_mm { m |= 1 << 0; }
+        if self.y_mm != base.y_mm { m |= 1 << 1; }
+        if self.z_mm != base.z_mm { m |= 1 << 2; }
+        if self.vx_cms != base.vx_cms { m |= 1 << 3; }
+        if self.vy_cms != base.vy_cms { m |= 1 << 4; }
+        if self.vz_cms != base.vz_cms { m |= 1 << 5; }
+        if self.yaw_q != base.yaw_q { m |= 1 << 6; }
+        if self.pitch_q != base.pitch_q { m |= 1 << 7; }
+        if self.hp_q != base.hp_q { m |= 1 << 8; }
+        if self.shield_q != base.shield_q { m |= 1 << 9; }
+        if self.boost_q != base.boost_q { m |= 1 << 10; }
+        if self.ammo_q != base.ammo_q { m |= 1 << 11; }
+        if self.state_bits != base.state_bits { m |= 1 << 12; }
+        m
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuicDeltaHeader {
+    pub tick: u32,
+    pub base_tick: u32,
+    pub time: f32,
+    pub flags: u8,
+    pub subtick_frac: u8,
+    pub changed_pilots: u8,
+    pub event_count: u8,
+}
+
+/// Encode a single unreliable QUIC datagram (`QDL1`) using per-client acked baseline
+/// XOR + 128-bit seat bitmask delta encoding. Zero heap allocations.
+/// Pass `baseline = None` (or `base_tick = 0`) to emit a keyframe.
+pub fn encode_quic_delta(
+    state: &RoomState,
+    baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+    base_tick: u32,
+    subtick_frac: u8,
+    dst: &mut [u8],
+) -> usize {
+    if dst.len() < 36 {
+        return 0;
+    }
+    let keyframe = baseline.is_none() || base_tick == 0;
+    let zero_base = QuicPilotState::default();
+    let mut seat_mask = [0u8; 16];
+    let mut off = 36usize;
+    let mut changed_pilots = 0u8;
+
+    for seat in 0..MAX_SEATS {
+        if state.occupied[seat] == 0 {
+            continue;
+        }
+        let curr = QuicPilotState::from_room(state, seat);
+        let base = if keyframe {
+            zero_base
+        } else {
+            baseline.map(|b| b[seat]).unwrap_or(zero_base)
+        };
+        let fmask = curr.field_xor_mask(base);
+        if fmask == 0 {
+            continue;
+        }
+        // Worst-case size for one pilot delta: 2 + 3*4 + 5*2 + 2*2 + 2*1 + 2 = 32 bytes.
+        if off + 32 > dst.len() {
+            break;
+        }
+        seat_mask[seat >> 3] |= 1u8 << (seat & 7);
+        dst[off..off + 2].copy_from_slice(&fmask.to_le_bytes());
+        off += 2;
+        if (fmask & (1 << 0)) != 0 {
+            dst[off..off + 4].copy_from_slice(&(curr.x_mm ^ base.x_mm).to_le_bytes());
+            off += 4;
+        }
+        if (fmask & (1 << 1)) != 0 {
+            dst[off..off + 4].copy_from_slice(&(curr.y_mm ^ base.y_mm).to_le_bytes());
+            off += 4;
+        }
+        if (fmask & (1 << 2)) != 0 {
+            dst[off..off + 4].copy_from_slice(&(curr.z_mm ^ base.z_mm).to_le_bytes());
+            off += 4;
+        }
+        if (fmask & (1 << 3)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.vx_cms ^ base.vx_cms).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 4)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.vy_cms ^ base.vy_cms).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 5)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.vz_cms ^ base.vz_cms).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 6)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.yaw_q ^ base.yaw_q).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 7)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.pitch_q ^ base.pitch_q).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 8)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.hp_q ^ base.hp_q).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 9)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.shield_q ^ base.shield_q).to_le_bytes());
+            off += 2;
+        }
+        if (fmask & (1 << 10)) != 0 {
+            dst[off] = curr.boost_q ^ base.boost_q;
+            off += 1;
+        }
+        if (fmask & (1 << 11)) != 0 {
+            dst[off] = curr.ammo_q ^ base.ammo_q;
+            off += 1;
+        }
+        if (fmask & (1 << 12)) != 0 {
+            dst[off..off + 2].copy_from_slice(&(curr.state_bits ^ base.state_bits).to_le_bytes());
+            off += 2;
+        }
+        changed_pilots = changed_pilots.saturating_add(1);
+    }
+
+    let flags = if keyframe { QUIC_DELTA_FLAG_KEYFRAME } else { 0 };
+    dst[0..4].copy_from_slice(&QUIC_DELTA_MAGIC.to_le_bytes());
+    dst[4..8].copy_from_slice(&state.tick.to_le_bytes());
+    dst[8..12].copy_from_slice(&(if keyframe { 0 } else { base_tick }).to_le_bytes());
+    dst[12..16].copy_from_slice(&state.time.to_bits().to_le_bytes());
+    dst[16] = flags;
+    dst[17] = subtick_frac;
+    dst[18] = changed_pilots;
+    dst[19] = 0;
+    dst[20..36].copy_from_slice(&seat_mask);
+    off
+}
+
+/// Decode a `QDL1` XOR/bitmask datagram into `out` against `baseline`.
+pub fn decode_quic_delta(
+    src: &[u8],
+    baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+    out: &mut [QuicPilotState; MAX_SEATS],
+) -> Option<QuicDeltaHeader> {
+    if src.len() < 36 {
+        return None;
+    }
+    let magic = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+    if magic != QUIC_DELTA_MAGIC {
+        return None;
+    }
+    let tick = u32::from_le_bytes([src[4], src[5], src[6], src[7]]);
+    let base_tick = u32::from_le_bytes([src[8], src[9], src[10], src[11]]);
+    let time = f32::from_bits(u32::from_le_bytes([src[12], src[13], src[14], src[15]]));
+    let flags = src[16];
+    let subtick_frac = src[17];
+    let changed_pilots = src[18];
+    let event_count = src[19];
+    let keyframe = (flags & QUIC_DELTA_FLAG_KEYFRAME) != 0 || base_tick == 0;
+    if keyframe {
+        out.fill(QuicPilotState::default());
+    } else if let Some(b) = baseline {
+        *out = *b;
+    } else {
+        return None;
+    }
+
+    let mut off = 36usize;
+    for seat in 0..MAX_SEATS {
+        let bit = (src[20 + (seat >> 3)] >> (seat & 7)) & 1;
+        if bit == 0 {
+            continue;
+        }
+        if off + 2 > src.len() {
+            return None;
+        }
+        let fmask = u16::from_le_bytes([src[off], src[off + 1]]);
+        off += 2;
+        let s = &mut out[seat];
+        if (fmask & (1 << 0)) != 0 {
+            if off + 4 > src.len() { return None; }
+            s.x_mm ^= i32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]]);
+            off += 4;
+        }
+        if (fmask & (1 << 1)) != 0 {
+            if off + 4 > src.len() { return None; }
+            s.y_mm ^= i32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]]);
+            off += 4;
+        }
+        if (fmask & (1 << 2)) != 0 {
+            if off + 4 > src.len() { return None; }
+            s.z_mm ^= i32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]]);
+            off += 4;
+        }
+        if (fmask & (1 << 3)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.vx_cms ^= i16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 4)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.vy_cms ^= i16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 5)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.vz_cms ^= i16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 6)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.yaw_q ^= i16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 7)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.pitch_q ^= i16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 8)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.hp_q ^= u16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 9)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.shield_q ^= u16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+        if (fmask & (1 << 10)) != 0 {
+            if off + 1 > src.len() { return None; }
+            s.boost_q ^= src[off];
+            off += 1;
+        }
+        if (fmask & (1 << 11)) != 0 {
+            if off + 1 > src.len() { return None; }
+            s.ammo_q ^= src[off];
+            off += 1;
+        }
+        if (fmask & (1 << 12)) != 0 {
+            if off + 2 > src.len() { return None; }
+            s.state_bits ^= u16::from_le_bytes([src[off], src[off + 1]]);
+            off += 2;
+        }
+    }
+
+    Some(QuicDeltaHeader {
+        tick,
+        base_tick,
+        time,
+        flags,
+        subtick_frac,
+        changed_pilots,
+        event_count,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use world_core::WorldAsset;
+
+    #[test]
+    fn ack_tick_and_quic_delta_roundtrip_and_compression() {
+        let world = WorldAsset::empty();
+        let mut room = RoomState::new(&world, 123);
+        let mut enc = Sgf4Encoder::new();
+        for s in 0..10 {
+            room.join_seat(s, s as u8, 0, (s % 4) as u16);
+            room.x[s] = (s as f32) * 5.0;
+            room.z[s] = 10.0;
+        }
+        enc.ack_tick(0, 10);
+        enc.ack_tick(0, 12);
+        assert_eq!(enc.obs_last_acked_tick[0], 12);
+        assert_eq!(enc.obs_ack_mask[0] & 0b101, 0b101);
+        assert!(enc.has_recent_ack(0, 20));
+        assert!(!enc.has_recent_ack(0, 60));
+
+        // Keyframe encode + decode
+        let mut key_buf = [0u8; 1200];
+        room.tick = 1;
+        let key_len = encode_quic_delta(&room, None, 0, 0, &mut key_buf);
+        assert!(key_len > 36 && key_len < 1200);
+        let mut baseline = [QuicPilotState::default(); MAX_SEATS];
+        let kh = decode_quic_delta(&key_buf[..key_len], None, &mut baseline).unwrap();
+        assert_eq!(kh.tick, 1);
+        assert_eq!(kh.base_tick, 0);
+        assert_eq!(kh.changed_pilots, 10);
+
+        // Move only seat 3; XOR delta packet must be far smaller than keyframe and round-trip exact!
+        room.tick = 2;
+        room.x[3] += 1.25;
+        room.yaw[3] = 0.75;
+        let mut d_buf = [0u8; 1200];
+        let d_len = encode_quic_delta(&room, Some(&baseline), 1, 128, &mut d_buf);
+        assert!(d_len < key_len / 3, "delta {} should beat keyframe {}", d_len, key_len);
+        let mut decoded = [QuicPilotState::default(); MAX_SEATS];
+        let dh = decode_quic_delta(&d_buf[..d_len], Some(&baseline), &mut decoded).unwrap();
+        assert_eq!(dh.tick, 2);
+        assert_eq!(dh.base_tick, 1);
+        assert_eq!(dh.subtick_frac, 128);
+        assert_eq!(dh.changed_pilots, 1);
+        for s in 0..MAX_SEATS {
+            if room.occupied[s] != 0 {
+                assert_eq!(decoded[s], QuicPilotState::from_room(&room, s));
+            }
+        }
     }
 }

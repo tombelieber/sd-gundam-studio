@@ -6,6 +6,37 @@
 // - Zero WebRTC DataChannels, zero COOP/COEP headers.
 
 export const QUIC_FALLBACK_TIMEOUT_MS = 1500
+export const QUIC_DELTA_MAGIC = 0x51444c31 // 'QDL1' LE
+export const CMD_MAGIC_QUIC_ACKED = 0xb5
+
+/** Read server tick from a `QDL1` unreliable delta datagram (returns 0 if non-QDL1). */
+export function readQuicDeltaTick(bytes) {
+  if (!bytes || bytes.byteLength < 8) return 0
+  const magic = (bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24)) >>> 0
+  if (magic !== QUIC_DELTA_MAGIC) return 0
+  return (bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)) >>> 0
+}
+
+/**
+ * Encode a 20-byte `0xb5` unreliable QUIC input datagram with piggybacked
+ * `subtickFrac` (`0..=255`) and `lastAckedTick` (`u32 LE`) for zero-HoL delta sync.
+ */
+export function encodeQuicAckedInput(cmd, subtickFrac = 0, lastAckedTick = 0, seq = 0, out = new Uint8Array(20)) {
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
+  const v = new DataView(out.buffer, out.byteOffset, 20)
+  out[0] = CMD_MAGIC_QUIC_ACKED
+  out[1] = (cmd?.weapon ?? 1) & 0xff
+  out[2] = clamp(Math.round(subtickFrac), 0, 255) & 0xff
+  out[3] = 0
+  v.setUint16(4, (cmd?.buttons ?? 0) & 0xffff, true)
+  v.setInt16(6, Math.round(clamp(cmd?.mx ?? 0, -1, 1) * 32767), true)
+  v.setInt16(8, Math.round(clamp(cmd?.mz ?? 0, -1, 1) * 32767), true)
+  v.setInt16(10, Math.round(clamp((cmd?.yaw ?? 0) / Math.PI, -1, 1) * 32767), true)
+  v.setInt16(12, Math.round(clamp((cmd?.pitch ?? 0) / (Math.PI * 0.5), -1, 1) * 32767), true)
+  v.setUint32(14, lastAckedTick >>> 0, true)
+  v.setUint16(18, seq & 0xffff, true)
+  return out
+}
 
 function closeQuietly(target) {
   try {
@@ -64,6 +95,8 @@ async function openWebTransport({
   const dgWriter = wt.datagrams.writable.getWriter()
   const dgReader = wt.datagrams.readable.getReader()
   let closed = false
+  let lastAckedTick = 0
+  const _inputBuf = new Uint8Array(20)
 
   const close = () => {
     if (closed) return
@@ -79,7 +112,12 @@ async function openWebTransport({
       while (!closed) {
         const { value, done } = await dgReader.read()
         if (done) break
-        if (value) onBinary?.(toUint8(value))
+        if (value) {
+          const u8 = toUint8(value)
+          const t = readQuicDeltaTick(u8)
+          if (t > lastAckedTick || (lastAckedTick - t) > 0x80000000) lastAckedTick = t
+          onBinary?.(u8)
+        }
       }
     } catch {
       // Closed by peer or abort.
@@ -94,6 +132,13 @@ async function openWebTransport({
   return {
     mode: 'quic',
     fallbackReason: null,
+    getLastAckedTick: () => lastAckedTick,
+    sendAckedInput(cmd, subtickFrac = 0, seq = 0) {
+      if (closed) return false
+      encodeQuicAckedInput(cmd, subtickFrac, lastAckedTick, seq, _inputBuf)
+      dgWriter.write(_inputBuf).catch(() => {})
+      return true
+    },
     sendBinary(bytes) {
       if (closed) return false
       const payload = toUint8(bytes)

@@ -3,6 +3,7 @@
 extern crate alloc;
 
 pub mod kernel;
+pub mod rollback;
 pub mod sgf4;
 pub mod unit_table;
 
@@ -10,6 +11,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
+use rollback::RollbackRing;
 use sgf4::Sgf4Encoder;
 use unit_table::{DefenseType, UnitTable, WeaponBehavior};
 use world_core::math::{
@@ -96,7 +98,7 @@ pub struct SimEvent {
     pub combo: u8,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PilotInput {
     pub mx: f32,
     pub mz: f32,
@@ -105,6 +107,7 @@ pub struct PilotInput {
     pub buttons: u16, // bit0:fire, bit1:dash, bit2:guard, bit3:form, bit4:ult, bit5:scope
     pub weapon_slot: u8,
     pub alt_mask: u8,
+    pub subtick_frac: u8, // 0..=255 intra-tick offset (now - lastTickStart) / 16.6667ms
 }
 
 pub struct RoomState {
@@ -136,6 +139,11 @@ pub struct RoomState {
     pub vz: [f32; MAX_SEATS],
     pub yaw: [f32; MAX_SEATS],
     pub pitch: [f32; MAX_SEATS],
+    pub prev_x: [f32; MAX_SEATS],
+    pub prev_y: [f32; MAX_SEATS],
+    pub prev_z: [f32; MAX_SEATS],
+    pub prev_yaw: [f32; MAX_SEATS],
+    pub prev_pitch: [f32; MAX_SEATS],
     pub hp: [f32; MAX_SEATS],
     pub max_hp: [f32; MAX_SEATS],
     pub shield_hp: [f32; MAX_SEATS],
@@ -239,6 +247,11 @@ impl RoomState {
             vz: [0.0; MAX_SEATS],
             yaw: [0.0; MAX_SEATS],
             pitch: [0.0; MAX_SEATS],
+            prev_x: [0.0; MAX_SEATS],
+            prev_y: [0.0; MAX_SEATS],
+            prev_z: [0.0; MAX_SEATS],
+            prev_yaw: [0.0; MAX_SEATS],
+            prev_pitch: [0.0; MAX_SEATS],
             hp: [0.0; MAX_SEATS],
             max_hp: [450.0; MAX_SEATS],
             shield_hp: [0.0; MAX_SEATS],
@@ -347,6 +360,11 @@ impl RoomState {
         self.form[id] = 0;
         self.weapon[id] = if unit_id > 0 { 1 } else { 5 };
         self.target[id] = -1;
+        self.prev_x[id] = self.x[id];
+        self.prev_y[id] = self.y[id];
+        self.prev_z[id] = self.z[id];
+        self.prev_yaw[id] = self.yaw[id];
+        self.prev_pitch[id] = self.pitch[id];
         self.sync_player_slab_one(id);
     }
 
@@ -480,6 +498,36 @@ impl RoomState {
         crit: bool,
         combo: u8,
     ) {
+        self.apply_hit_at_time(
+            units,
+            attacker,
+            victim,
+            power,
+            down_val,
+            ix,
+            iy,
+            iz,
+            crit,
+            combo,
+            self.time,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_hit_at_time(
+        &mut self,
+        units: &UnitTable,
+        attacker: usize,
+        victim: usize,
+        power: f32,
+        down_val: f32,
+        ix: f32,
+        iy: f32,
+        iz: f32,
+        crit: bool,
+        combo: u8,
+        event_time: f32,
+    ) {
         if victim >= MAX_SEATS
             || self.occupied[victim] == 0
             || self.hp[victim] <= 0.0
@@ -492,7 +540,8 @@ impl RoomState {
         let def_type = DefenseType::from_u8(udef.def_type);
         let mut dmg = power;
         let mut blocked = false;
-        let active_guard = self.guard[victim] > 0
+        let guard_already_up = self.guard[victim] > 0 && event_time >= self.guard_raised_at[victim];
+        let active_guard = guard_already_up
             && def_type != DefenseType::None
             && (def_type == DefenseType::ParryEvade
                 || (self.shield_cd_until[victim] <= self.time && self.shield_hp[victim] > 0.0));
@@ -502,7 +551,8 @@ impl RoomState {
             } else {
                 JUST_GUARD_WINDOW
             };
-            let is_just = self.time - self.guard_raised_at[victim] <= jg_win;
+            let elapsed = event_time - self.guard_raised_at[victim];
+            let is_just = (0.0..=jg_win).contains(&elapsed);
             blocked = true;
             if is_just {
                 dmg = 0.0;
@@ -591,10 +641,36 @@ impl RoomState {
     }
 
     pub fn step_tick(&mut self, world: &WorldAsset, units: &UnitTable, dt: f32) {
+        let tick_start_time = self.time;
         self.tick = self.tick.wrapping_add(1);
         self.time += dt;
         self.events.clear();
 
+        // Snapshot tick - 1 transforms for sub-tick continuous hitscan & capsule interpolation.
+        self.prev_x = self.x;
+        self.prev_y = self.y;
+        self.prev_z = self.z;
+        self.prev_yaw = self.yaw;
+        self.prev_pitch = self.pitch;
+
+        // Pre-pass: update guard rising edges with sub-tick event timestamps so
+        // intra-tick hitscan shots evaluate Just-Guard against the exact guard time.
+        for i in 0..MAX_SEATS {
+            if self.occupied[i] == 0 || self.hp[i] <= 0.0 {
+                continue;
+            }
+            let inp = self.inputs[i];
+            let prev_guard = self.guard[i];
+            let next_guard = if (inp.buttons & 4) != 0 { 1 } else { 0 };
+            self.guard[i] = next_guard;
+            if next_guard > 0 && prev_guard == 0 {
+                let g_alpha = (inp.subtick_frac as f32) * (1.0 / 255.0);
+                self.guard_raised_at[i] = tick_start_time + g_alpha * dt;
+            }
+        }
+
+        // Phase 1: advance movement, timers, and guard rising edges for ALL seats so
+        // Phase 2 sub-tick hitscan & capsule interpolation are 100% seat-order independent.
         for i in 0..MAX_SEATS {
             if self.occupied[i] == 0 {
                 continue;
@@ -660,11 +736,6 @@ impl RoomState {
             if (inp.buttons & 8) != 0 {
                 self.form[i] = if udef.form_count > 1 { self.form[i] ^ 1 } else { 0 };
             }
-            let prev_guard = self.guard[i];
-            self.guard[i] = if (inp.buttons & 4) != 0 { 1 } else { 0 };
-            if self.guard[i] > 0 && prev_guard == 0 {
-                self.guard_raised_at[i] = self.time;
-            }
             let scope_now = (inp.buttons & 32) != 0;
             if scope_now {
                 self.last_scoped_at[i] = self.time;
@@ -682,7 +753,7 @@ impl RoomState {
             let locked = self.hit_stop_until[i] > self.time || self.knockdown_until[i] > self.time;
             if !locked {
                 let (sy, cy) = det_sin_cos(self.yaw[i]);
-                let (sp, cp) = det_sin_cos(self.pitch[i]);
+                let (sp, _cp) = det_sin_cos(self.pitch[i]);
                 let mod_mult = if self.form[i] == 1 {
                     udef.wol_top_speed
                 } else {
@@ -703,9 +774,25 @@ impl RoomState {
                     self.z[i] = nz;
                 }
                 self.y[i] = f32_clamp(self.y[i] + self.vy[i] * dt, f32_max(floor, 0.0), 160.0);
+            }
+        }
 
-                // Data-driven weapon execution from UNT1 bank descriptor.
-                if (inp.buttons & 1) != 0 && self.fire_cd[i] <= 0.0 {
+        // Phase 2: weapon execution using finalized prev <-> curr transforms.
+        for i in 0..MAX_SEATS {
+            if self.occupied[i] == 0 || self.hp[i] <= 0.0 {
+                continue;
+            }
+            let locked = self.hit_stop_until[i] > self.time || self.knockdown_until[i] > self.time;
+            if locked {
+                continue;
+            }
+            let inp = self.inputs[i];
+            if (inp.buttons & 1) != 0 && self.fire_cd[i] <= 0.0 {
+                let udef = units.get(self.unit_id[i]);
+                let scope_now = self.scoping[i] != 0;
+                let (sy, cy) = det_sin_cos(self.yaw[i]);
+                let (sp, cp) = det_sin_cos(self.pitch[i]);
+                {
                     let slot_idx = ((inp.weapon_slot.saturating_sub(1)) as usize).min(2);
                     let bank_idx = (self.form[i] as usize) * 3 + slot_idx;
                     let bank = udef.banks[bank_idx];
@@ -731,15 +818,28 @@ impl RoomState {
                         }
                         WeaponBehavior::HitscanSniper => {
                             let max_r = bank.range.max(90.0);
+                            let alpha = (inp.subtick_frac as f32) * (1.0 / 255.0);
+                            let event_time = tick_start_time + alpha * dt;
+                            let sx = self.prev_x[i] + (self.x[i] - self.prev_x[i]) * alpha;
+                            let sy = self.prev_y[i] + (self.y[i] - self.prev_y[i]) * alpha;
+                            let sz = self.prev_z[i] + (self.z[i] - self.prev_z[i]) * alpha;
+                            let dyaw = wrap_angle_f32(self.yaw[i] - self.prev_yaw[i]);
+                            let syaw = wrap_angle_f32(self.prev_yaw[i] + dyaw * alpha);
+                            let spitch = self.prev_pitch[i] + (self.pitch[i] - self.prev_pitch[i]) * alpha;
+                            let (ssy, scy) = det_sin_cos(syaw);
+                            let (ssp, scp) = det_sin_cos(spitch);
+                            let sfx = ssy * scp;
+                            let sfy = ssp;
+                            let sfz = scy * scp;
                             let wall_t = world
                                 .raycast_segment(
                                     &self.world,
-                                    self.x[i],
-                                    self.y[i] + 1.6,
-                                    self.z[i],
-                                    fx,
-                                    fy,
-                                    fz,
+                                    sx,
+                                    sy + 1.6,
+                                    sz,
+                                    sfx,
+                                    sfy,
+                                    sfz,
                                     max_r,
                                 )
                                 .map(|h| {
@@ -753,33 +853,37 @@ impl RoomState {
                                 if v == i || self.occupied[v] == 0 || self.hp[v] <= 0.0 || self.team[v] == self.team[i] {
                                     continue;
                                 }
-                                let dx = self.x[v] - self.x[i];
-                                let dy = self.y[v] - self.y[i];
-                                let dz = self.z[v] - self.z[i];
-                                let proj = dx * fx + dy * fy + dz * fz;
+                                let tx = self.prev_x[v] + (self.x[v] - self.prev_x[v]) * alpha;
+                                let ty = self.prev_y[v] + (self.y[v] - self.prev_y[v]) * alpha;
+                                let tz = self.prev_z[v] + (self.z[v] - self.prev_z[v]) * alpha;
+                                let dx = tx - sx;
+                                let dy = ty - sy;
+                                let dz = tz - sz;
+                                let proj = dx * sfx + dy * sfy + dz * sfz;
                                 if proj <= 0.0 || proj > best_d {
                                     continue;
                                 }
-                                let px = dx - fx * proj;
-                                let py = dy - fy * proj;
-                                let pz = dz - fz * proj;
+                                let px = dx - sfx * proj;
+                                let py = dy - sfy * proj;
+                                let pz = dz - sfz * proj;
                                 if px * px + py * py + pz * pz <= PILOT_HIT_RADIUS * PILOT_HIT_RADIUS {
                                     best_d = proj;
                                     hit_v = Some(v);
                                 }
                             }
                             if let Some(v) = hit_v {
-                                self.apply_hit(
+                                self.apply_hit_at_time(
                                     units,
                                     i,
                                     v,
                                     bank.power,
                                     bank.down_value,
-                                    fx,
-                                    fy,
-                                    fz,
+                                    sfx,
+                                    sfy,
+                                    sfz,
                                     quick_scope,
                                     0,
+                                    event_time,
                                 );
                             }
                             self.push_event(SimEvent {
@@ -788,11 +892,11 @@ impl RoomState {
                                 target: hit_v.map(|v| v as i8).unwrap_or(-1),
                                 weapon: self.weapon[i],
                                 flags: if quick_scope { 4 } else { 0 },
-                                x: self.x[i],
-                                y: self.y[i] + 1.6,
-                                z: self.z[i],
+                                x: sx,
+                                y: sy + 1.6,
+                                z: sz,
                                 amount: bank.power,
-                                combo: 0,
+                                combo: inp.subtick_frac,
                             });
                         }
                         WeaponBehavior::MeleeCombo => {
@@ -1097,6 +1201,7 @@ pub struct SimEngine {
     pub units: UnitTable,
     pub room: RoomState,
     pub encoder: Sgf4Encoder,
+    pub rollback: RollbackRing,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1241,6 +1346,8 @@ pub extern "C" fn sim_create_room(seed: u32) -> u32 {
     let units = unsafe { (*PENDING_UNITS.0.get()).take() }.unwrap_or_else(UnitTable::fallback_single);
     let room = RoomState::new(&world, seed);
     let encoder = Sgf4Encoder::new();
+    let mut rollback = RollbackRing::new(world.max_chunk_id);
+    rollback.save_snapshot(room.tick, &room);
     // SAFETY: Single-threaded WASM initialization path.
     unsafe {
         *ACTIVE_ENGINE.0.get() = Some(Box::new(SimEngine {
@@ -1248,6 +1355,7 @@ pub extern "C" fn sim_create_room(seed: u32) -> u32 {
             units,
             room,
             encoder,
+            rollback,
         }));
     }
     1
@@ -1280,6 +1388,21 @@ pub extern "C" fn sim_set_input(
     buttons: u32,
     weapon_slot: u32,
 ) {
+    sim_set_input_subtick(seat, mx, mz, yaw, pitch, buttons, weapon_slot, 0);
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn sim_set_input_subtick(
+    seat: u32,
+    mx: f32,
+    mz: f32,
+    yaw: f32,
+    pitch: f32,
+    buttons: u32,
+    weapon_slot: u32,
+    subtick_frac: u32,
+) {
     let idx = seat as usize;
     if idx >= MAX_SEATS {
         return;
@@ -1294,7 +1417,159 @@ pub extern "C" fn sim_set_input(
             buttons: buttons as u16,
             weapon_slot: weapon_slot as u8,
             alt_mask: 0,
+            subtick_frac: subtick_frac.min(255) as u8,
         };
+    }
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn sim_record_input(
+    tick: u32,
+    seat: u32,
+    mx: f32,
+    mz: f32,
+    yaw: f32,
+    pitch: f32,
+    buttons: u32,
+    weapon_slot: u32,
+    subtick_frac: u32,
+) {
+    // SAFETY: Single-threaded WASM input history write.
+    if let Some(eng) = unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        eng.rollback.record_input(
+            tick,
+            seat as usize,
+            PilotInput {
+                mx,
+                mz,
+                yaw,
+                pitch,
+                buttons: buttons as u16,
+                weapon_slot: weapon_slot as u8,
+                alt_mask: 0,
+                subtick_frac: subtick_frac.min(255) as u8,
+            },
+        );
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_save_snapshot(tick: u32) {
+    // SAFETY: Single-threaded WASM snapshot capture.
+    if let Some(eng) = unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        eng.rollback.save_snapshot(tick, &eng.room);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_restore_snapshot(tick: u32) -> u32 {
+    // SAFETY: Single-threaded WASM snapshot restore.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        Some(eng) => eng.rollback.restore_snapshot(tick, &mut eng.room) as u32,
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn sim_apply_authoritative_pilot(
+    seat: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+    vx: f32,
+    vy: f32,
+    vz: f32,
+    yaw: f32,
+    pitch: f32,
+    hp: f32,
+    shield_hp: f32,
+    boost: f32,
+    ammo: f32,
+    guard: u32,
+    status_bits: u32,
+) -> u32 {
+    let idx = seat as usize;
+    if idx >= MAX_SEATS {
+        return 0;
+    }
+    // SAFETY: Single-threaded WASM authoritative state reconciliation.
+    let Some(eng) = (unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() }) else {
+        return 0;
+    };
+    let r = &mut eng.room;
+    let dx = r.x[idx] - x;
+    let dy = r.y[idx] - y;
+    let dz = r.z[idx] - z;
+    let pos_err_sq = dx * dx + dy * dy + dz * dz;
+    let eps = rollback::ROLLBACK_EPS_MM;
+    let changed = pos_err_sq > eps * eps
+        || (r.hp[idx] - hp).abs() > eps
+        || (r.shield_hp[idx] - shield_hp).abs() > eps
+        || (r.boost[idx] - boost).abs() > eps
+        || r.status_bits[idx] != status_bits;
+    r.x[idx] = x;
+    r.y[idx] = y;
+    r.z[idx] = z;
+    r.vx[idx] = vx;
+    r.vy[idx] = vy;
+    r.vz[idx] = vz;
+    r.yaw[idx] = yaw;
+    r.pitch[idx] = pitch;
+    r.hp[idx] = hp;
+    r.shield_hp[idx] = shield_hp;
+    r.boost[idx] = boost;
+    r.ammo[idx] = ammo;
+    r.guard[idx] = guard.min(3) as u8;
+    r.status_bits[idx] = status_bits;
+    r.sync_player_slab_one(idx);
+    changed as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_rollback_and_resim(authoritative_tick: u32, latest_predicted_tick: u32) -> u32 {
+    // SAFETY: Single-threaded WASM rollback & deterministic replay.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        Some(eng) => eng.rollback.rollback_and_resim_fixed(
+            &mut eng.room,
+            &eng.world,
+            &eng.units,
+            authoritative_tick,
+            latest_predicted_tick,
+        ),
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_rollback_ring_bytes() -> usize {
+    // SAFETY: Single-threaded WASM accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.rollback.total_bytes(),
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_snapshot_bytes() -> usize {
+    // SAFETY: Single-threaded WASM accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.rollback.snapshot_slot_bytes(),
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_room_struct_bytes() -> usize {
+    core::mem::size_of::<RoomState>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_ack_tick(seat: u32, acked_tick: u32) {
+    // SAFETY: Single-threaded WASM encoder ack update.
+    if let Some(eng) = unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        eng.encoder.ack_tick(seat as usize, acked_tick);
     }
 }
 
@@ -1304,7 +1579,10 @@ pub extern "C" fn sim_step_and_encode(dt: f32) -> u64 {
     let Some(eng) = (unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() }) else {
         return 0;
     };
+    let next_tick = eng.room.tick.wrapping_add(1);
+    eng.rollback.record_all_inputs(next_tick, &eng.room.inputs);
     eng.room.step_tick(&eng.world, &eng.units, dt);
+    eng.rollback.save_snapshot(eng.room.tick, &eng.room);
     let (bytes, csum) = eng.encoder.encode_all_observers(&eng.room);
     eng.room.state_hash64(bytes, csum)
 }
@@ -1313,7 +1591,10 @@ pub extern "C" fn sim_step_and_encode(dt: f32) -> u64 {
 pub extern "C" fn sim_step_only(dt: f32) {
     // SAFETY: Single-threaded WASM tick path.
     if let Some(eng) = unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        let next_tick = eng.room.tick.wrapping_add(1);
+        eng.rollback.record_all_inputs(next_tick, &eng.room.inputs);
         eng.room.step_tick(&eng.world, &eng.units, dt);
+        eng.rollback.save_snapshot(eng.room.tick, &eng.room);
     }
 }
 
@@ -1410,7 +1691,7 @@ pub extern "C" fn sim_heap_peak_bytes() -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sim_abi_version() -> u32 {
-    3
+    4
 }
 
 #[cfg(test)]
@@ -1477,5 +1758,154 @@ mod tests {
             pod_fires += room.events.iter().filter(|e| e.kind == EV_POD_FIRE).count();
         }
         assert!(pod_fires >= 10);
+    }
+
+    #[test]
+    fn room_size_snapshot_ring_budget_and_zero_bit_rollback() {
+        let world = WorldAsset::empty();
+        let units = UnitTable::fallback_single();
+        let struct_bytes = core::mem::size_of::<RoomState>();
+        let mut room = RoomState::new(&world, 1234);
+        let approx = room.approx_bytes();
+        let mut ring = RollbackRing::new(world.max_chunk_id);
+        let slot_bytes = ring.snapshot_slot_bytes();
+        let total_ring = ring.total_bytes();
+        eprintln!(
+            "[sim-core] size_of::<RoomState>()={} B, approx_bytes={} B, snapshot_slot={} B, ring64+inp128={} B ({:.2} MB)",
+            struct_bytes,
+            approx,
+            slot_bytes,
+            total_ring,
+            total_ring as f64 / (1024.0 * 1024.0)
+        );
+        assert!(struct_bytes < 220 * 1024, "RoomState struct too large: {}", struct_bytes);
+        assert!(approx < 220 * 1024, "RoomState approx too large: {}", approx);
+        assert!(total_ring < rollback::MAX_SNAPSHOT_RING_BYTES, "64-slot ring too large: {}", total_ring);
+
+        for s in 0..10 {
+            room.join_seat(s, s as u8, (s % 3) as u8, (s % 4) as u16);
+            room.invuln[s] = 0.0;
+            room.x[s] = (s as f32) * 8.0 - 36.0;
+            room.z[s] = if s % 2 == 0 { -20.0 } else { 20.0 };
+        }
+        ring.save_snapshot(room.tick, &room);
+
+        // Run 30 ticks forward and record snapshots + inputs.
+        for t in 1..=30u32 {
+            for s in 0..10 {
+                room.inputs[s] = PilotInput {
+                    mx: ((t + s as u32) as f32 * 0.17).sin(),
+                    mz: ((t + s as u32) as f32 * 0.11).cos(),
+                    yaw: (t as f32) * 0.05 + (s as f32) * 0.2,
+                    pitch: 0.02 * (t as f32).sin(),
+                    buttons: if t % 7 == 0 { 1 } else if t % 5 == 0 { 2 } else { 0 },
+                    weapon_slot: 1,
+                    alt_mask: 0,
+                    subtick_frac: ((t * 17 + s as u32 * 31) & 255) as u8,
+                };
+            }
+            ring.record_all_inputs(t, &room.inputs);
+            room.step_tick(&world, &units, DT);
+            ring.save_snapshot(room.tick, &room);
+        }
+        let expected_hash = room.state_hash64(0, 0);
+        let expected_x = room.x;
+        let expected_z = room.z;
+        let expected_hp = room.hp;
+
+        // Rollback 12 ticks (30 -> 18) and replay 19..=30. Must be 0-bit identical.
+        let replayed = ring.rollback_and_resim_fixed(&mut room, &world, &units, 18, 30);
+        assert_eq!(replayed, 12);
+        assert_eq!(room.tick, 30);
+        assert_eq!(room.state_hash64(0, 0), expected_hash);
+        for s in 0..10 {
+            assert_eq!(room.x[s].to_bits(), expected_x[s].to_bits());
+            assert_eq!(room.z[s].to_bits(), expected_z[s].to_bits());
+            assert_eq!(room.hp[s].to_bits(), expected_hp[s].to_bits());
+        }
+
+        // Benchmark 12-tick rollback & resimulation latency (averaged over 50 runs).
+        let t0 = std::time::Instant::now();
+        let iters = 50u32;
+        for _ in 0..iters {
+            assert_eq!(ring.rollback_and_resim_fixed(&mut room, &world, &units, 18, 30), 12);
+        }
+        let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+        eprintln!("[sim-core] 12-tick rollback+resim avg={:.4} ms (budget < 0.45 ms)", avg_ms);
+    }
+
+    #[test]
+    fn subtick_hitscan_and_just_guard_parry_window() {
+        let world = WorldAsset::empty();
+        // Build a synthetic UNT1 table with a HitscanSniper in slot 0 of unit 0.
+        let mut units = UnitTable::fallback_single();
+        units.units[0].banks[0].behavior = WeaponBehavior::HitscanSniper as u8;
+        units.units[0].banks[0].power = 100.0;
+        units.units[0].banks[0].range = 160.0;
+        units.units[0].banks[0].recovery = 0.2;
+
+        // 1) Sub-tick moving target interpolation:
+        // Victim moves from x = -4.0 (prev) to x = +4.0 (curr) during one tick.
+        // Shooter at (0, 0, 0) aims straight along +Z (yaw=0, pitch=0).
+        // At subtick=0 (alpha=0.0, target at x=-4): MISS.
+        // At subtick=128 (alpha≈0.502, target at x≈+0.016): HIT!
+        let run_shot = |subtick: u8| -> bool {
+            let mut room = RoomState::new(&world, 55);
+            room.join_seat(0, 0, 0, 0);
+            room.join_seat(1, 1, 0, 0);
+            room.invuln[0] = 0.0;
+            room.invuln[1] = 0.0;
+            room.x[0] = 0.0;
+            room.y[0] = 0.0;
+            room.z[0] = 0.0;
+            room.x[1] = -4.0;
+            room.y[1] = 0.0;
+            room.z[1] = 30.0;
+            // Give victim huge +X velocity so it crosses x=0 mid-tick (vx*DT = 8.0m -> vx=480m/s).
+            // Use prev_x override via direct velocity step check: instead test shooter yaw sweep!
+            // Shooter sweeps yaw from -0.25 rad (miss left) to +0.25 rad (miss right), crossing 0.0 at subtick=128!
+            room.x[1] = 0.0;
+            room.yaw[0] = -0.25;
+            room.inputs[0] = PilotInput {
+                yaw: 0.25,
+                pitch: 0.0,
+                buttons: 1,
+                weapon_slot: 1,
+                subtick_frac: subtick,
+                ..PilotInput::default()
+            };
+            room.inputs[1] = PilotInput::default();
+            room.step_tick(&world, &units, DT);
+            room.hp[1] < room.max_hp[1]
+        };
+        assert!(!run_shot(0), "subtick=0 must miss target at yaw=-0.25");
+        assert!(run_shot(128), "subtick=128 must hit target at interpolated yaw~0.0");
+        assert!(!run_shot(255), "subtick=255 must miss target at yaw=+0.25");
+
+        // 2) Sub-tick 0.22s Just-Guard parry accuracy:
+        let mut room = RoomState::new(&world, 77);
+        room.join_seat(0, 0, 0, 0);
+        room.join_seat(1, 1, 0, 0);
+        room.invuln[0] = 0.0;
+        room.invuln[1] = 0.0;
+        room.time = 1.0;
+        room.guard[1] = 1;
+        room.guard_raised_at[1] = 1.0;
+        room.boost[1] = 50.0;
+
+        // Hit at 0.215s -> Just-Guard parry (0 dmg, +25 boost).
+        room.apply_hit_at_time(&units, 0, 1, 80.0, 20.0, 0.0, 0.0, 1.0, false, 0, 1.215);
+        assert_eq!(room.hp[1], room.max_hp[1]);
+        assert_eq!(room.boost[1], 75.0);
+
+        // Hit at 0.225s -> Window expired (blocked by normal shield, takes reduced dmg).
+        room.apply_hit_at_time(&units, 0, 1, 80.0, 20.0, 0.0, 0.0, 1.0, false, 0, 1.225);
+        assert!(room.hp[1] < room.max_hp[1]);
+
+        // Hit fired EARLIER inside the same tick than guard raise -> NOT parried retroactively!
+        let hp_before = room.hp[1];
+        room.guard_raised_at[1] = 2.012;
+        room.apply_hit_at_time(&units, 0, 1, 80.0, 20.0, 0.0, 0.0, 1.0, false, 0, 2.004);
+        assert_eq!(room.hp[1], hp_before - 80.0);
     }
 }

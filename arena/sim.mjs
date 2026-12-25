@@ -95,7 +95,16 @@ function stepSoloDynamicRespawn(state) {
 }
 
 export { pickTarget, recordHistory, rewindPos, setPilotLag } from './sim-aim.mjs'
-export { applyUnitSwap, autoHealDelay, autoHealRate, cooldowns } from './sim-wasm-host.mjs'
+export {
+  VISUAL_ERROR_HALF_LIFE_MS,
+  applyUnitSwap,
+  autoHealDelay,
+  autoHealRate,
+  computeSubtickFrac,
+  cooldowns,
+  createVisualErrorDamper,
+  createWasmAuthoritativeRoom
+} from './sim-wasm-host.mjs'
 export { evaluateTeamUps } from './team-up.mjs'
 
 function refreshTeamUps(state) {

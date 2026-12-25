@@ -10,7 +10,9 @@ mod auth_ticket;
 use aoi::SpatialAoi;
 use auth_ticket::{sign_ticket, verify_ticket};
 use futures_util::{SinkExt, StreamExt};
-use sim_core::sgf4::Sgf4Encoder;
+use sim_core::sgf4::{
+    QuicPilotState, Sgf4Encoder, encode_quic_delta,
+};
 use sim_core::unit_table::UnitTable;
 use sim_core::{DT, MAX_SEATS, PilotInput, RoomState};
 use std::collections::BTreeMap;
@@ -33,11 +35,14 @@ enum RoomCmd {
         conn_id: u64,
         role: u8,
         unit_id: u16,
+        use_quic_datagram: bool,
         tx: mpsc::Sender<Vec<u8>>,
     },
     Input {
         conn_id: u64,
         input: PilotInput,
+        acked_tick: u32,
+        prefer_qdl1: bool,
     },
     Leave {
         conn_id: u64,
@@ -77,8 +82,41 @@ fn hex_nibble(c: u8) -> Option<u8> {
     }
 }
 
-fn parse_binary_cmd(data: &[u8]) -> Option<PilotInput> {
-    if data.len() < 16 || data[0] != 0xb3 {
+const BASELINE_RING_CAP: usize = 32;
+const BASELINE_RING_MASK: usize = BASELINE_RING_CAP - 1;
+const CMD_MAGIC_LEGACY: u8 = 0xb3;
+const CMD_MAGIC_QUIC_ACKED: u8 = 0xb5;
+
+/// Parse legacy 16B `0xb3` (backward-compatible `subtick_frac = data[14]`)
+/// or 20B `0xb5` QUIC unreliable input+ack datagram.
+/// Returns `(input, last_acked_tick, is_qdl1_capable)`.
+fn parse_binary_cmd(data: &[u8]) -> Option<(PilotInput, u32, bool)> {
+    if data.len() >= 20 && data[0] == CMD_MAGIC_QUIC_ACKED {
+        let weapon_slot = data[1];
+        let subtick_frac = data[2];
+        let buttons = u16::from_le_bytes([data[4], data[5]]);
+        let mx = i16::from_le_bytes([data[6], data[7]]) as f32 * (1.0 / 32767.0);
+        let mz = i16::from_le_bytes([data[8], data[9]]) as f32 * (1.0 / 32767.0);
+        let yaw = i16::from_le_bytes([data[10], data[11]]) as f32 * (core::f32::consts::PI / 32767.0);
+        let pitch = i16::from_le_bytes([data[12], data[13]]) as f32
+            * (core::f32::consts::FRAC_PI_2 / 32767.0);
+        let last_acked_tick = u32::from_le_bytes([data[14], data[15], data[16], data[17]]);
+        return Some((
+            PilotInput {
+                mx,
+                mz,
+                yaw,
+                pitch,
+                buttons,
+                weapon_slot,
+                alt_mask: 0,
+                subtick_frac,
+            },
+            last_acked_tick,
+            true,
+        ));
+    }
+    if data.len() < 16 || data[0] != CMD_MAGIC_LEGACY {
         return None;
     }
     let weapon_slot = data[1];
@@ -88,26 +126,55 @@ fn parse_binary_cmd(data: &[u8]) -> Option<PilotInput> {
     let yaw = i16::from_le_bytes([data[10], data[11]]) as f32 * (core::f32::consts::PI / 32767.0);
     let pitch =
         i16::from_le_bytes([data[12], data[13]]) as f32 * (core::f32::consts::FRAC_PI_2 / 32767.0);
-    Some(PilotInput {
-        mx,
-        mz,
-        yaw,
-        pitch,
-        buttons,
-        weapon_slot,
-        alt_mask: 0,
-    })
+    let subtick_frac = data[14];
+    Some((
+        PilotInput {
+            mx,
+            mz,
+            yaw,
+            pitch,
+            buttons,
+            weapon_slot,
+            alt_mask: 0,
+            subtick_frac,
+        },
+        0,
+        false,
+    ))
 }
 
+#[allow(dead_code)]
 fn encode_binary_cmd(yaw: f32, pitch: f32, buttons: u16) -> [u8; 16] {
     let mut buf = [0u8; 16];
-    buf[0] = 0xb3;
+    buf[0] = CMD_MAGIC_LEGACY;
     buf[1] = 2; // weapon slot
     buf[4..6].copy_from_slice(&buttons.to_le_bytes());
     let yaw_q = ((yaw / core::f32::consts::PI).clamp(-1.0, 1.0) * 32767.0) as i16;
     let pitch_q = ((pitch / core::f32::consts::FRAC_PI_2).clamp(-1.0, 1.0) * 32767.0) as i16;
     buf[10..12].copy_from_slice(&yaw_q.to_le_bytes());
     buf[12..14].copy_from_slice(&pitch_q.to_le_bytes());
+    buf
+}
+
+fn encode_binary_cmd_acked(
+    yaw: f32,
+    pitch: f32,
+    buttons: u16,
+    subtick_frac: u8,
+    last_acked_tick: u32,
+    seq: u16,
+) -> [u8; 20] {
+    let mut buf = [0u8; 20];
+    buf[0] = CMD_MAGIC_QUIC_ACKED;
+    buf[1] = 2;
+    buf[2] = subtick_frac;
+    buf[4..6].copy_from_slice(&buttons.to_le_bytes());
+    let yaw_q = ((yaw / core::f32::consts::PI).clamp(-1.0, 1.0) * 32767.0) as i16;
+    let pitch_q = ((pitch / core::f32::consts::FRAC_PI_2).clamp(-1.0, 1.0) * 32767.0) as i16;
+    buf[10..12].copy_from_slice(&yaw_q.to_le_bytes());
+    buf[12..14].copy_from_slice(&pitch_q.to_le_bytes());
+    buf[14..18].copy_from_slice(&last_acked_tick.to_le_bytes());
+    buf[18..20].copy_from_slice(&seq.to_le_bytes());
     buf
 }
 
@@ -151,17 +218,32 @@ async fn run_quic_swarm_bench(
             let mut frames = 0usize;
             let mut stalls = 0usize;
             let mut step = 0u32;
+            let mut last_acked_tick = 0u32;
 
             while start.elapsed() < end_dur {
                 tokio::select! {
                     _ = ticker.tick() => {
                         step = step.wrapping_add(1);
                         let yaw = ((step as f32) * 0.05 + (p as f32) * 0.1).sin();
-                        let pkt = encode_binary_cmd(yaw, 0.0, if step.is_multiple_of(8) { 1 } else { 0 });
+                        let pkt = encode_binary_cmd_acked(
+                            yaw,
+                            0.0,
+                            if step.is_multiple_of(8) { 1 } else { 0 },
+                            ((step * 37) & 255) as u8,
+                            last_acked_tick,
+                            step as u16,
+                        );
                         let _ = conn.send_datagram(pkt);
                     }
                     dg = conn.receive_datagram() => {
-                        if dg.is_ok() {
+                        if let Ok(d) = dg {
+                            let bytes = d.payload();
+                            if bytes.len() >= 8 {
+                                let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                                if magic == sim_core::sgf4::QUIC_DELTA_MAGIC {
+                                    last_acked_tick = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+                                }
+                            }
                             let now = Instant::now();
                             frames += 1;
                             if let Some(prev) = last_rx {
@@ -208,6 +290,12 @@ async fn run_quic_swarm_bench(
     Ok(())
 }
 
+struct ClientSlot {
+    seat: usize,
+    use_qdl1: bool,
+    tx: mpsc::Sender<Vec<u8>>,
+}
+
 async fn run_room_actor(
     world: Arc<WorldAsset>,
     units: Arc<UnitTable>,
@@ -217,7 +305,11 @@ async fn run_room_actor(
     let mut room = RoomState::new(&world, 0x5d60_2027);
     let mut encoder = Sgf4Encoder::new();
     let mut aoi = SpatialAoi::new();
-    let mut clients: BTreeMap<u64, (usize, mpsc::Sender<Vec<u8>>)> = BTreeMap::new();
+    let mut clients: BTreeMap<u64, ClientSlot> = BTreeMap::new();
+    let mut baseline_ring: Vec<[QuicPilotState; MAX_SEATS]> =
+        vec![[QuicPilotState::default(); MAX_SEATS]; BASELINE_RING_CAP];
+    let mut baseline_ticks = [0u32; BASELINE_RING_CAP];
+    let mut qdl_buf = vec![0u8; 1200];
     let mut tick_timer = interval(Duration::from_micros(16_667));
     tick_timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
@@ -230,21 +322,31 @@ async fn run_room_actor(
             }
             Some(cmd) = rx.recv() => {
                 match cmd {
-                    RoomCmd::Join { conn_id, role, unit_id, tx } => {
+                    RoomCmd::Join { conn_id, role, unit_id, use_quic_datagram, tx } => {
                         if let Some(seat) = room.occupied.iter().position(|&occ| occ == 0) {
                             room.join_seat(seat, seat as u8, role, unit_id);
                             encoder.request_full_sync(seat);
-                            clients.insert(conn_id, (seat, tx));
+                            clients.insert(conn_id, ClientSlot {
+                                seat,
+                                use_qdl1: use_quic_datagram,
+                                tx,
+                            });
                         }
                     }
-                    RoomCmd::Input { conn_id, input } => {
-                        if let Some(&(seat, _)) = clients.get(&conn_id) {
-                            room.inputs[seat] = input;
+                    RoomCmd::Input { conn_id, input, acked_tick, prefer_qdl1 } => {
+                        if let Some(slot) = clients.get_mut(&conn_id) {
+                            room.inputs[slot.seat] = input;
+                            if prefer_qdl1 {
+                                slot.use_qdl1 = true;
+                            }
+                            if acked_tick > 0 {
+                                encoder.ack_tick(slot.seat, acked_tick);
+                            }
                         }
                     }
                     RoomCmd::Leave { conn_id } => {
-                        if let Some((seat, _)) = clients.remove(&conn_id) {
-                            room.leave_seat(seat);
+                        if let Some(slot) = clients.remove(&conn_id) {
+                            room.leave_seat(slot.seat);
                         }
                     }
                 }
@@ -254,10 +356,21 @@ async fn run_room_actor(
                     continue;
                 }
                 room.step_tick(&world, &units, DT);
+                let bslot = (room.tick as usize) & BASELINE_RING_MASK;
+                for s in 0..MAX_SEATS {
+                    if room.occupied[s] != 0 {
+                        baseline_ring[bslot][s] = QuicPilotState::from_room(&room, s);
+                    }
+                }
+                baseline_ticks[bslot] = room.tick;
                 aoi.rebuild(&room.occupied, &room.x, &room.z);
-                encoder.encode_all_observers(&room);
+                let need_sgf4 = clients.values().any(|c| !c.use_qdl1);
+                if need_sgf4 {
+                    encoder.encode_all_observers(&room);
+                }
                 let has_events = !room.events.is_empty();
-                for &(seat, ref tx) in clients.values() {
+                for slot in clients.values() {
+                    let seat = slot.seat;
                     let ox = room.x[seat];
                     let oz = room.z[seat];
                     let keepalive = (room.tick as usize + seat).is_multiple_of(6);
@@ -276,12 +389,34 @@ async fn run_room_actor(
                     if !should_emit {
                         continue;
                     }
+                    if slot.use_qdl1 {
+                        let ack = encoder.obs_last_acked_tick[seat];
+                        let use_base = ack != 0
+                            && room.tick.wrapping_sub(ack) < BASELINE_RING_CAP as u32
+                            && baseline_ticks[(ack as usize) & BASELINE_RING_MASK] == ack;
+                        let base_ref = if use_base {
+                            Some(&baseline_ring[(ack as usize) & BASELINE_RING_MASK])
+                        } else {
+                            None
+                        };
+                        let n = encode_quic_delta(
+                            &room,
+                            base_ref,
+                            if use_base { ack } else { 0 },
+                            room.inputs[seat].subtick_frac,
+                            &mut qdl_buf,
+                        );
+                        if n > 0 {
+                            let _ = slot.tx.try_send(qdl_buf[..n].to_vec());
+                        }
+                        continue;
+                    }
                     let off = encoder.out_offsets[seat] as usize;
                     let len = encoder.out_lens[seat] as usize;
                     if len == 0 || off + len > encoder.out_buf.len() {
                         continue;
                     }
-                    let _ = tx.try_send(encoder.out_buf[off..off + len].to_vec());
+                    let _ = slot.tx.try_send(encoder.out_buf[off..off + len].to_vec());
                 }
             }
         }
@@ -436,14 +571,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         unit_id = verified.unit_id;
                     }
                     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(4);
-                    let _ = tx.send(RoomCmd::Join { conn_id, role, unit_id, tx: out_tx }).await;
+                    let _ = tx.send(RoomCmd::Join {
+                        conn_id,
+                        role,
+                        unit_id,
+                        use_quic_datagram: false,
+                        tx: out_tx,
+                    }).await;
                     loop {
                         tokio::select! {
                             dgram = conn.receive_datagram() => {
                                 match dgram {
                                     Ok(d) => {
-                                        if let Some(inp) = parse_binary_cmd(&d.payload()) {
-                                            let _ = tx.try_send(RoomCmd::Input { conn_id, input: inp });
+                                        if let Some((inp, acked_tick, prefer_qdl1)) = parse_binary_cmd(&d.payload()) {
+                                            let _ = tx.try_send(RoomCmd::Input {
+                                                conn_id,
+                                                input: inp,
+                                                acked_tick,
+                                                prefer_qdl1,
+                                            });
                                         }
                                     }
                                     Err(_) => break,
@@ -478,14 +624,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         unit_id = verified.unit_id;
                     }
                     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(8);
-                    let _ = tx.send(RoomCmd::Join { conn_id, role, unit_id, tx: out_tx }).await;
+                    let _ = tx.send(RoomCmd::Join {
+                        conn_id,
+                        role,
+                        unit_id,
+                        use_quic_datagram: false,
+                        tx: out_tx,
+                    }).await;
                     loop {
                         tokio::select! {
                             msg = read.next() => {
                                 match msg {
                                     Some(Ok(Message::Binary(b))) => {
-                                        if let Some(inp) = parse_binary_cmd(&b) {
-                                            let _ = tx.try_send(RoomCmd::Input { conn_id, input: inp });
+                                        if let Some((inp, acked_tick, _)) = parse_binary_cmd(&b) {
+                                            let _ = tx.try_send(RoomCmd::Input {
+                                                conn_id,
+                                                input: inp,
+                                                acked_tick,
+                                                prefer_qdl1: false,
+                                            });
                                         }
                                     }
                                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
@@ -508,4 +665,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = shutdown_tx.send(true);
     let _ = actor_handle.await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_cmd_legacy_and_quic_acked_roundtrip() {
+        let mut legacy = encode_binary_cmd(0.5, -0.25, 5);
+        let (inp0, ack0, qdl0) = parse_binary_cmd(&legacy).unwrap();
+        assert_eq!(ack0, 0);
+        assert!(!qdl0);
+        assert_eq!(inp0.subtick_frac, 0);
+        assert_eq!(inp0.buttons, 5);
+
+        legacy[14] = 173;
+        let (inp1, _, _) = parse_binary_cmd(&legacy).unwrap();
+        assert_eq!(inp1.subtick_frac, 173);
+
+        let acked = encode_binary_cmd_acked(-0.75, 0.3, 1 | 4, 200, 4242, 77);
+        let (inp2, ack2, qdl2) = parse_binary_cmd(&acked).unwrap();
+        assert!(qdl2);
+        assert_eq!(ack2, 4242);
+        assert_eq!(inp2.subtick_frac, 200);
+        assert_eq!(inp2.buttons, 1 | 4);
+        assert!((inp2.yaw - (-0.75)).abs() < 0.001);
+        assert!((inp2.pitch - 0.3).abs() < 0.001);
+    }
 }

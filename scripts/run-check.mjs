@@ -58,11 +58,17 @@ async function runFastStage() {
 }
 
 async function main() {
-  const args = new Set(process.argv.slice(2))
-  const fastOnly = args.has('--fast')
-  const allowCached = args.has('--allow-cached')
+  const rawArgs = process.argv.slice(2)
+  let fastOnly = false
+  let allowCached = false
+  const testArgs = []
+  for (const tok of rawArgs) {
+    if (tok === '--fast') fastOnly = true
+    else if (tok === '--allow-cached') allowCached = true
+    else testArgs.push(tok)
+  }
 
-  if (allowCached && !fastOnly) {
+  if (allowCached && !fastOnly && testArgs.length === 0) {
     const cached = readValidCheckReceipt({ requiredChecks: ['perf:static', 'typecheck', 'test'] })
     if (cached.valid) {
       const ageSec = Math.round(cached.ageMs / 1000)
@@ -78,7 +84,7 @@ async function main() {
 
   const testStart = performance.now()
   const testCode = await new Promise((resolve) => {
-    const child = spawn(process.execPath, ['scripts/run-tests.mjs'], { stdio: 'inherit' })
+    const child = spawn(process.execPath, ['scripts/run-tests.mjs', ...testArgs], { stdio: 'inherit' })
     child.on('close', code => resolve(code ?? 1))
   })
   if (testCode !== 0) process.exit(testCode)

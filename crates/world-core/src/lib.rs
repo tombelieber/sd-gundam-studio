@@ -762,6 +762,19 @@ impl WorldState {
     }
 
     #[inline(always)]
+    pub fn copy_from(&mut self, other: &WorldState) {
+        let cb_len = self.chunk_bits.len().min(other.chunk_bits.len());
+        self.chunk_bits[..cb_len].copy_from_slice(&other.chunk_bits[..cb_len]);
+        let n = other.dmg_len.min(self.dmg_ids.len()).min(self.dmg_vals.len());
+        if n > 0 {
+            self.dmg_ids[..n].copy_from_slice(&other.dmg_ids[..n]);
+            self.dmg_vals[..n].copy_from_slice(&other.dmg_vals[..n]);
+        }
+        self.dmg_len = n;
+        self.dmg_revision = other.dmg_revision;
+    }
+
+    #[inline(always)]
     pub fn approx_bytes(&self) -> usize {
         self.chunk_bits.len() * 4 + self.dmg_ids.len() * 4 + self.dmg_vals.len() * 2 + 16
     }
