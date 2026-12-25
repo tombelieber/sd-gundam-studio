@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-hong-kong-kaitak-15x12km-v140': Object.freeze([
+    {
+      id: 'v140-gta6-hk-kaitak',
+      kind: 'single',
+      src: M('v140-gta6-hk-kaitak.webp'),
+      tag: {
+        en: '15×12 KM HONG KONG · KAI TAK 2025',
+        'zh-HK': '15×12 公里香港・啟德 2025',
+        'zh-TW': '15×12 公里香港・啟德 2025',
+        'zh-CN': '15×12 公里香港・启德 2025',
+        ja: '15×12km香港・啓徳 2025',
+        ko: '15×12km 홍콩 · 카이탁 2025',
+        th: 'ฮ่องกง 15×12 กม. · ไคตั๊ก 2025'
+      },
+      title: {
+        en: 'Kai Tak Sports Park, 10 Modern Landmarks, Living City & Photo Cruise Mode',
+        'zh-HK': '啟德體育園與 10 大現代香港地標・動態城市與拍照漫遊模式',
+        'zh-TW': '啟德體育園與 10 大現代香港地標・動態城市與拍照漫遊模式',
+        'zh-CN': '启德体育园与 10 大现代香港地标・动态城市与拍照漫游模式',
+        ja: '啓徳スポーツパーク・10大現代ランドマーク・フォトモード',
+        ko: '카이탁 스포츠 파크 · 10대 현대 랜드마크 · 포토 크루즈 모드',
+        th: 'สวนกีฬาไคตั๊ก · 10 แลนด์มาร์กใหม่ · โหมดถ่ายภาพ'
+      },
+      caption: {
+        en: '10 handcrafted modern Hong Kong landmarks including Kai Tak Stadium, Cruise Terminal, AIRSIDE & The Twins, West Kowloon and Stonecutters Bridge across an expanded 15×12 km metro skyline.',
+        'zh-HK': '橫跨 15×12 公里香港都會，收錄啟德體育園主場館、郵輪碼頭、AIRSIDE 與雙子匯、西九文化區及昂船洲大橋等 10 大現代地標與動態街景。',
+        'zh-TW': '橫跨 15×12 公里香港都會，收錄啟德體育園主場館、郵輪碼頭、AIRSIDE 與雙子匯、西九文化區與昂船洲大橋等 10 大現代地標與動態街景。',
+        'zh-CN': '横跨 15×12 公里香港都会，收录启德体育园主场馆、邮轮码头、AIRSIDE 与双子汇、西九文化区与昂船洲大桥等 10 大现代地标与动态街景。',
+        ja: '15×12kmに拡大した香港に、啓徳スタジアムやクルーズターミナルなど10大現代ランドマークと活気ある街並みを収録。',
+        ko: '15×12km로 확장된 홍콩에 카이탁 스타디움과 크루즈 터미널 등 10대 현대 랜드마크와 생동감 있는 거리를 담았습니다.',
+        th: 'ครอบคลุมพื้นที่ฮ่องกง 15×12 กม. พร้อมแลนด์มาร์กยุคใหม่ 10 แห่ง รวมถึงสนามกีฬาไคตั๊กและท่าเรือสำราญ'
+      }
+    }
+  ]),
   '2026-12-26-real-collapse-zero-rubberband-v139': Object.freeze([
     {
       id: 'v139-collapse-netcode-fix',

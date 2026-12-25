@@ -136,29 +136,120 @@ def add_cable(name, p0, p1, radius, mat):
 
 # --- 10 Handcrafted 2025-2026 Hong Kong Hero Landmarks ---
 
-def build_kai_tak_stadium():
-    pearl_purple = make_mat("KT_PearlPurple", (0.48, 0.42, 0.72), metallic=0.68, roughness=0.22, emission=(0.35, 0.22, 0.85), emission_strength=0.45)
-    pearl_silver = make_mat("KT_PearlSilver", (0.76, 0.80, 0.88), metallic=0.78, roughness=0.18)
-    roof_white = make_mat("KT_RoofWhite", (0.91, 0.93, 0.96), metallic=0.15, roughness=0.35)
-    glass_south = make_mat("KT_SouthGlass", (0.14, 0.34, 0.52), metallic=0.85, roughness=0.08, emission=(0.12, 0.42, 0.75), emission_strength=0.35)
-    turf = make_mat("KT_PitchGreen", (0.11, 0.46, 0.16), metallic=0.0, roughness=0.85)
-    led_ring = make_mat("KT_LED", (0.65, 0.32, 1.0), metallic=0.1, roughness=0.2, emission=(0.72, 0.36, 1.0), emission_strength=2.4)
-    podium = make_mat("KT_Podium", (0.64, 0.65, 0.66), metallic=0.05, roughness=0.68)
+def _smooth_obj(obj):
+    if obj and obj.type == 'MESH':
+        for p in obj.data.polygons:
+            p.use_smooth = True
 
-    add_ring_bowl("Plinth", 25.0, 30.0, [(1.06, 1.06, -0.5), (1.03, 1.03, 1.8), (0.92, 0.92, 2.2)], 40, podium)
-    add_ring_bowl(
-        "PearlShell", 23.0, 28.0,
-        [(0.90, 0.90, 2.2), (0.98, 0.98, 4.6), (1.02, 1.02, 7.6), (0.98, 0.98, 10.6), (0.90, 0.90, 12.2)],
-        48, pearl_purple, pearl_silver
-    )
-    add_ring_bowl("LEDRing", 23.2, 28.2, [(0.985, 0.985, 7.2), (0.99, 0.99, 7.65)], 48, led_ring)
-    # Split retractable roof panels
-    add_box("RoofLeafN", 0.0, 12.5, -10.5, 34.0, 0.7, 17.0, roof_white)
-    add_box("RoofLeafS", 0.0, 12.5, 10.5, 34.0, 0.7, 17.0, roof_white)
-    # Iconic South Stand panoramic glass curtain wall facing Victoria Harbour
-    add_box("SouthCurtainWall", 0.0, 6.2, 25.6, 20.5, 7.4, 0.8, glass_south)
-    # Illuminated pitch inside bowl
-    add_box("PitchField", 0.0, 2.3, 0.0, 21.0, 0.3, 28.0, turf)
+
+def _add_elliptical_cap(name, rx, rz, y, thickness, segs, mat, y_lo=None, y_hi=None, dome_rise=1.2):
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    rings = 5
+    top_rings = []
+    for r in range(rings + 1):
+        t = r / rings
+        # Smooth arched elliptical roof shell
+        ring = []
+        for i in range(segs):
+            a = (i / segs) * math.tau
+            px = math.cos(a) * rx * t
+            py_gltf = math.sin(a) * rz * t
+            if y_lo is not None and py_gltf < y_lo:
+                py_gltf = y_lo
+            if y_hi is not None and py_gltf > y_hi:
+                py_gltf = y_hi
+            dome = dome_rise * (1.0 - (px / max(rx, 0.01)) ** 2 * 0.55 - (py_gltf / max(rz, 0.01)) ** 2 * 0.45)
+            ring.append(bm.verts.new((px, -py_gltf, y + max(0.0, dome))))
+        top_rings.append(ring)
+    for r in range(rings):
+        a, b = top_rings[r], top_rings[r + 1]
+        for i in range(segs):
+            j = (i + 1) % segs
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=thickness)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mat)
+    _smooth_obj(obj)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def build_kai_tak_stadium():
+    pearl_purple = make_mat("KT_PearlPurple", (0.36, 0.28, 0.62), metallic=0.82, roughness=0.18, emission=(0.28, 0.16, 0.72), emission_strength=0.32)
+    pearl_blue = make_mat("KT_PearlBlue", (0.28, 0.46, 0.72), metallic=0.86, roughness=0.16, emission=(0.14, 0.34, 0.68), emission_strength=0.22)
+    pearl_silver = make_mat("KT_PearlSilver", (0.72, 0.76, 0.86), metallic=0.88, roughness=0.14)
+    roof_white = make_mat("KT_RoofWhite", (0.86, 0.89, 0.94), metallic=0.22, roughness=0.30)
+    crown_trim = make_mat("KT_CrownTrim", (0.18, 0.21, 0.28), metallic=0.72, roughness=0.28)
+    glass_south = make_mat("KT_SouthGlass", (0.12, 0.32, 0.48), metallic=0.92, roughness=0.06, emission=(0.22, 0.56, 0.92), emission_strength=0.55)
+    turf = make_mat("KT_PitchGreen", (0.09, 0.42, 0.14), metallic=0.0, roughness=0.85)
+    led_ring = make_mat("KT_LED", (0.62, 0.36, 1.0), metallic=0.1, roughness=0.15, emission=(0.68, 0.42, 1.0), emission_strength=3.2)
+    podium = make_mat("KT_Podium", (0.50, 0.48, 0.46), metallic=0.10, roughness=0.68)
+
+    # Tight granite podium deck matching the real Kai Tak waterfront apron
+    plinth = add_ring_bowl("Plinth", 24.0, 28.8, [(1.02, 1.02, -0.3), (1.0, 1.0, 1.4), (0.94, 0.94, 2.0), (0.86, 0.86, 2.0)], 64, podium)
+    _smooth_obj(plinth)
+
+    # Smooth doubly-curved Pearl of the Orient ovoid facade shell (64 segs x 9 rings, triangulated panels)
+    mesh = bpy.data.meshes.new("PearlShell")
+    bm = bmesh.new()
+    segs = 64
+    profile = [
+        (0.84, 2.0), (0.90, 3.0), (0.95, 4.4), (0.99, 6.0),
+        (1.01, 7.6), (1.00, 9.2), (0.97, 10.6), (0.92, 11.7), (0.85, 12.4)
+    ]
+    ring_verts = []
+    for (sc, y) in profile:
+        row = []
+        for i in range(segs):
+            a = (i / segs) * math.tau
+            # Leave clean curved cutout aperture for South Stand panoramic glass window
+            row.append(bm.verts.new((math.cos(a) * 23.0 * sc, -math.sin(a) * 28.0 * sc, y)))
+        ring_verts.append(row)
+    for r in range(len(ring_verts) - 1):
+        a, b = ring_verts[r], ring_verts[r + 1]
+        for i in range(segs):
+            j = (i + 1) % segs
+            ang_deg = (i / segs) * 360.0
+            in_south_window = (242 <= ang_deg <= 298) and (1 <= r <= 5)
+            f = bm.faces.new((a[i], a[j], b[j], b[i]))
+            if in_south_window:
+                f.material_index = 3  # glass_south panoramic harbour wall
+            elif r <= 1:
+                f.material_index = 2  # brushed metallic silver plinth skirt
+            elif r <= 4:
+                f.material_index = 0  # Pearl-of-the-Orient iridescent violet band
+            elif r <= 6:
+                f.material_index = 1  # shimmering sapphire-pearl mid band
+            else:
+                f.material_index = 2  # bright silver crown rim
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    shell_obj = bpy.data.objects.new("PearlShell", mesh)
+    for _m in (pearl_purple, pearl_blue, pearl_silver, glass_south):
+        shell_obj.data.materials.append(_m)
+    _smooth_obj(shell_obj)
+    bpy.context.collection.objects.link(shell_obj)
+
+    # Flush upper compression crown ring + glowing night LED ribbon
+    crown = add_ring_bowl("CrownRing", 23.0, 28.0, [(0.86, 0.86, 12.35), (0.85, 0.85, 12.75), (0.76, 0.76, 12.75)], 64, crown_trim)
+    _smooth_obj(crown)
+    led1 = add_ring_bowl("LEDRingLower", 23.15, 28.15, [(0.992, 0.992, 7.35), (0.998, 0.998, 7.62)], 64, led_ring)
+    led2 = add_ring_bowl("LEDRingCrown", 23.1, 28.1, [(0.862, 0.862, 12.32), (0.865, 0.865, 12.50)], 64, led_ring)
+    _smooth_obj(led1)
+    _smooth_obj(led2)
+
+    # Curved split retractable roof leaves seated FLUSH inside the elliptical crown ring
+    _add_elliptical_cap("RoofLeafNorth", 19.6, 23.8, 12.58, 0.45, 64, roof_white, y_lo=-24.0, y_hi=-0.9, dome_rise=2.1)
+    _add_elliptical_cap("RoofLeafSouth", 19.6, 23.8, 12.58, 0.45, 64, roof_white, y_lo=0.9, y_hi=24.0, dome_rise=2.1)
+
+    # Illuminated interior bowl floor + football pitch visible through the open South Stand window & roof gap
+    add_cylinder("PitchBowl", 0.0, 2.25, 0.0, 17.5, 17.5, 0.4, 48, turf)
 
 
 def build_kai_tak_arena_youth():
@@ -195,29 +286,26 @@ def build_airside_the_twins():
 
 
 def build_kai_tak_cruise_runway():
-    wave_white = make_mat("CT_White", (0.93, 0.94, 0.92), metallic=0.12, roughness=0.35)
-    glass_hull = make_mat("CT_Glass", (0.16, 0.34, 0.44), metallic=0.85, roughness=0.10, emission=(0.25, 0.55, 0.70), emission_strength=0.25)
-    roof_green = make_mat("CT_Green", (0.20, 0.48, 0.22), metallic=0.0, roughness=0.85)
-    ship_white = make_mat("Ship_White", (0.96, 0.96, 0.98), metallic=0.15, roughness=0.30)
-    ship_navy = make_mat("Ship_Navy", (0.08, 0.16, 0.34), metallic=0.25, roughness=0.45)
-    luxury_tower = make_mat("Runway_Tower", (0.68, 0.74, 0.80), metallic=0.52, roughness=0.20, emission=(0.95, 0.82, 0.56), emission_strength=0.20)
-    concrete = make_mat("SF_Bridge", (0.58, 0.60, 0.62), metallic=0.08, roughness=0.65)
+    # Aligns with the existing CSDI Kai Tak Cruise Terminal (shore-kaitak.mjs, yaw = -0.7676).
+    # Adds a moored modern cruise liner berthed cleanly along the south quay (v = +14.2)
+    # without duplicating the textured terminal building already rendered on the runway.
+    ship_white = make_mat("Ship_White", (0.94, 0.95, 0.97), metallic=0.18, roughness=0.28)
+    ship_navy = make_mat("Ship_Navy", (0.07, 0.15, 0.34), metallic=0.30, roughness=0.42)
+    cabin_glow = make_mat("Ship_CabinGlow", (0.98, 0.88, 0.65), metallic=0.2, roughness=0.18, emission=(0.95, 0.78, 0.42), emission_strength=0.45)
+    deck_pool = make_mat("Ship_Pool", (0.12, 0.62, 0.82), metallic=0.1, roughness=0.12, emission=(0.12, 0.56, 0.78), emission_strength=0.35)
+    red_stripe = make_mat("Ship_Stripe", (0.78, 0.16, 0.18), metallic=0.2, roughness=0.35)
 
-    # Foster + Partners Cruise Terminal wave roof
-    add_box("CruiseApron", 0.0, 0.4, 0.0, 160.0, 1.8, 16.0, concrete)
-    add_box("CruiseHall", 12.0, 2.8, 0.0, 128.0, 3.8, 12.4, glass_hull)
-    add_box("CruiseRoof", 12.0, 4.9, 0.0, 134.0, 0.9, 14.0, wave_white)
-    for i in range(4):
-        add_box(f"RoofPark{i}", -32.0 + i * 28.0, 5.45, 0.0, 16.0, 0.25, 9.6, roof_green)
-    # Moored cruise liner
-    add_box("CruiseShipHull", 18.0, 1.8, 15.5, 62.0, 3.8, 8.2, ship_navy)
-    add_box("CruiseShipDecks", 18.0, 5.6, 15.5, 52.0, 4.6, 7.2, ship_white)
-    add_box("CruiseShipFunnel", 4.0, 9.4, 15.5, 6.2, 3.6, 3.4, ship_navy)
-    # 2024-2026 Runway Luxury Residential Towers
-    for i, tx in enumerate([-72.0, -54.0, -36.0]):
-        add_box(f"RunwayRes{i}", tx, 13.0 + (i % 2) * 3.0, -26.0, 8.4, 26.0 + (i % 2) * 6.0, 7.2, luxury_tower)
-    # Shing Fung Road bridge approach
-    add_box("ShingFungBridge", -96.0, 2.6, -24.0, 58.0, 1.1, 4.6, concrete)
+    # Local U = +42..+144 along the 606m berth, V = +14.8 beside the apron
+    add_box("CruiseShipHull", 94.0, 1.5, 14.8, 62.0, 3.4, 7.6, ship_navy)
+    add_box("CruiseShipBow", 127.0, 1.5, 14.8, 10.0, 3.2, 5.2, ship_navy)
+    add_box("CruiseShipStripe", 94.0, 3.35, 14.8, 60.0, 0.35, 7.5, red_stripe)
+    add_box("CruiseShipDeck1", 94.0, 4.4, 14.8, 54.0, 1.8, 6.8, ship_white)
+    add_box("CruiseShipCabins", 94.0, 5.6, 14.8, 50.0, 0.9, 6.6, cabin_glow)
+    add_box("CruiseShipDeck2", 92.0, 6.8, 14.8, 44.0, 1.5, 6.0, ship_white)
+    add_box("CruiseShipPool", 104.0, 7.65, 14.8, 8.0, 0.25, 3.6, deck_pool)
+    add_box("CruiseShipBridge", 112.0, 8.0, 14.8, 6.2, 1.4, 7.8, ship_white)
+    add_box("CruiseShipFunnel", 80.0, 9.2, 14.8, 6.8, 3.2, 3.0, ship_navy)
+    add_box("CruiseShipFunnelCap", 80.0, 11.0, 14.8, 7.2, 0.45, 3.2, red_stripe)
 
 
 def build_the_henderson_ckc2():

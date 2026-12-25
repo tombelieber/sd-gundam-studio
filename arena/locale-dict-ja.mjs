@@ -880,5 +880,9 @@ export const JA_DICT = {
   'Export .mp4': '.mp4を書き出す',
   'MP4 export unavailable': 'MP4書き出しを利用できません',
   'Copy Replay Link': 'リプレイリンクをコピー',
-  'Copy 8s Kill-Cam Link': '8秒キルカムリンクをコピー'
+  'Copy 8s Kill-Cam Link': '8秒キルカムリンクをコピー',
+  'Snapshot PNG': 'PNG撮影',
+  'Exit (P)': '終了 (P)',
+  'Photo Cruise ON (P)': 'フォトモード ON (P)',
+  'Photo Cruise OFF': 'フォトモード OFF'
 }

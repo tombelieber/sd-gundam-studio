@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-real-collapse-zero-rubberband-v139',
-    version: 'v1.39',
+    id: '2026-12-26-hong-kong-kaitak-15x12km-v140',
+    version: 'v1.40',
     date: '2026-12-26',
-    category: 'physics',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Expanded 15×12 km Hong Kong & Kai Tak Sports Park, 10 New Landmarks & Photo Cruise Mode',
+      'zh-HK': '15×12 公里全港與啟德體育園登場・10 大新地標・快速傳送與拍照漫遊模式',
+      'zh-TW': '15×12 公里全港與啟德體育園登場・10 大新地標・快速傳送與拍照漫遊模式',
+      'zh-CN': '15×12 公里全港与启德体育园登场・10 大新地标・快速传送与拍照漫游模式',
+      ja: '15×12km香港＆啓徳スポーツパーク拡大・10大新ランドマーク・フォトモード搭載',
+      ko: '15×12km 홍콩·카이탁 스포츠 파크 확장 · 10대 랜드마크 · 포토 크루즈 모드',
+      th: 'ขยายแผนที่ฮ่องกง 15×12 กม. & สวนกีฬาไคตั๊ก · 10 แลนด์มาร์กใหม่ · โหมดถ่ายภาพ'
+    },
+    summary: {
+      en: 'Fly across an expanded 15×12 km Hong Kong metro featuring 10 handcrafted modern landmarks led by Kai Tak Sports Park, Kai Tak Cruise Terminal, AIRSIDE & The Twins, West Kowloon Cultural District, Stonecutters Bridge and East Coast Boardwalk. Jump straight into action with 6 fast-travel spawns, fight in the new Kai Tak 5v5 Clash arena, explore living street traffic with elevated MTR trains and umbrella crowds, or capture clean shots in Photo Cruise Mode.',
+      'zh-HK': '全新擴展至 15×12 公里香港都會版圖，加入 10 座現代地標包括啟德體育園主場館、啟德郵輪碼頭及跑道區、AIRSIDE 與雙子匯、The Henderson、西九文化區、昂船洲大橋同東岸板道。開放 6 個即時快速傳送點、全新 5v5「啟德體育園＆跑道」戰場、高架港鐵與反應式街道交通，以及一鍵隱藏 HUD 嘅拍照漫遊模式。',
+      'zh-TW': '全新擴展至 15×12 公里香港都會版圖，加入 10 座現代地標包括啟德體育園主場館、啟德郵輪碼頭與跑道區、AIRSIDE 與雙子匯、The Henderson、西九文化區、昂船洲大橋與東岸板道。開放 6 個即時快速傳送點、全新 5v5「啟德體育園＆跑道」戰場、高架港鐵與反應式街道交通，以及一鍵隱藏 HUD 的拍照漫遊模式。',
+      'zh-CN': '全新扩展至 15×12 公里香港都会版图，加入 10 座现代地标包括启德体育园主场馆、启德邮轮码头与跑道区、AIRSIDE 与双子汇、The Henderson、西九文化区、昂船洲大桥与东岸板道。开放 6 个即时快速传送点、全新 5v5「启德体育园＆跑道」战场、高架港铁与反应式街道交通，以及一键隐藏 HUD 的拍照漫游模式。',
+      ja: '啓徳スポーツパーク、クルーズターミナル、AIRSIDE、ザ・ヘンダーソン、西九文化区、ストーンカッターズ橋、東岸ボードウォークなど10大現代ランドマークを備えた15×12kmの広大な香港へ拡張。6つの高速移動スポーン、5v5「啓徳」新戦場、高架鉄道や雨傘の群衆が息づく街並み、HUD非表示のフォトクルーズモードを追加しました。',
+      ko: '카이탁 스포츠 파크, 크루즈 터미널, AIRSIDE, 더 헨더슨, 서구룡 문화지구, 스톤커터스 대교, 이스트 코스트 보드워크 등 10대 현대 랜드마크를 품은 15×12km 홍콩으로 확장되었습니다. 6개 즉시 이동 거점, 5v5 카이탁 신규 전장, 고가 열차와 반응형 도심 군중, HUD 숨김 포토 크루즈 모드를 제공합니다.',
+      th: 'บินสำรวจฮ่องกงขนาดใหญ่ 15×12 กม. พร้อม 10 แลนด์มาร์กยุคใหม่ นำโดยสวนกีฬาไคตั๊ก ท่าเรือสำราญ AIRSIDE เดอะเฮนเดอร์สัน เวสต์เกาลูน สะพานสโตนคัตเตอร์ส และอีสต์โคสต์บอร์ดวอล์ก เพิ่มจุดวาร์ป 6 แห่ง สนาม 5v5 ไคตั๊กใหม่ การจราจรพร้อมรถไฟฟ้าลอยฟ้าและฝูงชนกางร่ม และโหมดถ่ายภาพซ่อน HUD'
+    },
+    highlights: {
+      en: [
+        '10 Modern Hong Kong Landmarks & 15×12 km Skyline: Kai Tak Stadium, Indoor Arena & Youth Sports Ground, AIRSIDE & The Twins, Cruise Terminal & Runway, The Henderson, West Kowloon, Stonecutters Bridge, East Coast Boardwalk, Aberdeen and Kowloon Bay.',
+        '6 Fast-Travel Spawns & Kai Tak 5v5 Arena: warp instantly between iconic districts in open-world flight or select Kai Tak Sports Park & Runway as a second 5v5 Clash battlefield.',
+        'Living City, Wet Neon Night & Photo Mode: elevated 8-car trains, reactive Hong Kong taxis/buses/trams, umbrella crowds during rain, upgraded harbourfront light sweeps and HUD-off cinematic camera presets.'
+      ],
+      'zh-HK': [
+        '10 大現代香港地標與 15×12 公里天際線：全面涵蓋啟德體育園主場館、體藝館、AIRSIDE 與雙子匯、郵輪碼頭及跑道區、The Henderson、西九文化區、昂船洲大橋、東岸板道、香港仔與九龍灣海濱。',
+        '6 大快速傳送與啟德 5v5 新戰場：自由飛行可一鍵傳送六大地標，5v5 Clash 新增「啟德體育園＆跑道」對戰場地。',
+        '動態城市、濕地霓虹與拍照模式：加入 8 卡高架列車、會急煞閃避嘅港式車流、落雨自動開遮嘅行人、維港夜間光束掃描及無 HUD 電影感拍照漫遊模式。'
+      ],
+      'zh-TW': [
+        '10 大現代香港地標與 15×12 公里天際線：全面涵蓋啟德體育園主場館、體藝館、AIRSIDE 與雙子匯、郵輪碼頭及跑道區、The Henderson、西九文化區、昂船洲大橋、東岸板道、香港仔與九龍灣海濱。',
+        '6 大快速傳送與啟德 5v5 新戰場：自由飛行可一鍵傳送六大地標，5v5 Clash 新增「啟德體育園＆跑道」對戰場地。',
+        '動態城市、濕地霓虹與拍照模式：加入 8 節高架列車、會急煞閃避的港式車流、下雨自動撐傘的行人、維港夜間光束掃描與無 HUD 電影感拍照漫遊模式。'
+      ],
+      'zh-CN': [
+        '10 大现代香港地标与 15×12 公里天际线：全面涵盖启德体育园主场馆、体艺馆、AIRSIDE 与双子汇、邮轮码头及跑道区、The Henderson、西九文化区、昂船洲大桥、东岸板道、香港仔与九龙湾海滨。',
+        '6 大快速传送与启德 5v5 新战场：自由飞行可一键传送六大地标，5v5 Clash 新增「启德体育园＆跑道」对战场地。',
+        '动态城市、湿地霓虹与拍照模式：加入 8 节高架列车、会急刹闪避的港式车流、下雨自动撑伞的行人、维港夜间光束扫描与无 HUD 电影感拍照漫游模式。'
+      ],
+      ja: [
+        '10大現代ランドマークと15×12kmの香港：啓徳スタジアム、クルーズターミナル、AIRSIDE、ザ・ヘンダーソン、西九文化区、ストーンカッターズ橋などを追加。',
+        '6つの高速移動と啓徳5v5戦場：主要名所への即時移動と、5v5 Clash新ステージ「啓徳スポーツパーク＆滑走路」に対応。',
+        '活気ある街並みとフォトモード：8両編成の高架列車、危機回避する交通車両、雨傘の群衆、夜間ライトスイープ、HUD非表示フォトモードを搭載。'
+      ],
+      ko: [
+        '10대 현대 랜드마크와 15×12km 홍콩: 카이탁 스타디움, 크루즈 터미널, AIRSIDE, 더 헨더슨, 서구룡 문화지구, 스톤커터스 대교 등을 수록.',
+        '6개 즉시 이동 및 카이탁 5v5 전장: 주요 거점 간 빠른 이동과 신규 5v5 Clash 전장 선택을 지원.',
+        '살아있는 도시와 포토 모드: 8량 고가 열차, 위기 회피 차량 AI, 우산 군중, 야간 조명 연출 및 HUD 숨김 촬영 모드를 탑재.'
+      ],
+      th: [
+        '10 แลนด์มาร์กฮ่องกงยุคใหม่บนพื้นที่ 15×12 กม.: ครบทั้งสนามกีฬาไคตั๊ก ท่าเรือสำราญ AIRSIDE เดอะเฮนเดอร์สัน เวสต์เกาลูน และสะพานสโตนคัตเตอร์ส',
+        'จุดวาร์ป 6 แห่งและสนาม 5v5 ไคตั๊ก: เดินทางข้ามเขตได้ทันทีและเลือกเล่นสนามใหม่ในโหมด 5v5 Clash',
+        'เมืองมีชีวิตและโหมดถ่ายภาพ: รถไฟฟ้าลอยฟ้า 8 ตู้ รถหลบหลีกอัตโนมัติ ฝูงชนกางร่มกลางฝน แสงเลเซอร์อ่าว และโหมดกล้องอิสระซ่อน HUD'
+      ]
+    },
+    tip: {
+      en: { keys: ['P', 'M', 'V'], text: 'Press P for HUD-free Photo Cruise Mode or M to fast-travel straight to Kai Tak Sports Park.' },
+      'zh-HK': { keys: ['P', 'M', 'V'], text: '按 P 進入無 HUD 拍照漫遊模式，或者按 M 即時傳送到啟德體育園。' },
+      'zh-TW': { keys: ['P', 'M', 'V'], text: '按 P 進入無 HUD 拍照漫遊模式，或者按 M 即時傳送到啟德體育園。' },
+      'zh-CN': { keys: ['P', 'M', 'V'], text: '按 P 进入无 HUD 拍照漫游模式，或者按 M 即时传送到启德体育园。' },
+      ja: { keys: ['P', 'M', 'V'], text: 'PキーでHUD非表示のフォトモード、Mキーで啓徳スポーツパークへ高速移動できます。' },
+      ko: { keys: ['P', 'M', 'V'], text: 'P 키로 HUD 숨김 포토 모드를 열거나 M 키로 카이탁 스포츠 파크로 즉시 이동할 수 있습니다.' },
+      th: { keys: ['P', 'M', 'V'], text: 'กด P เพื่อเข้าโหมดถ่ายภาพไร้ HUD หรือกด M เพื่อวาร์ปไปสวนกีฬาไคตั๊กได้ทันที' }
+    }
+  },
+  {
+    id: '2026-12-26-real-collapse-zero-rubberband-v139',
+    version: 'v1.39',
+    date: '2026-12-26',
+    category: 'physics',
+    featured: false,
+    badge: {
+      en: 'PHYSICS',
+      'zh-HK': '物理',
+      'zh-TW': '物理',
+      'zh-CN': '物理',
+      ja: '物理',
+      ko: '물리',
+      th: 'ฟิสิกส์'
     },
     title: {
       en: 'True-Facade Multi-Bay Tower Collapse & Smoother Low-Lag Movement',

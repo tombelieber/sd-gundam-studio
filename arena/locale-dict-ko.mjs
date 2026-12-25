@@ -870,5 +870,9 @@ export const KO_DICT = {
   'Export .mp4': '.mp4 내보내기',
   'MP4 export unavailable': 'MP4 내보내기를 사용할 수 없습니다',
   'Copy Replay Link': '리플레이 링크 복사',
-  'Copy 8s Kill-Cam Link': '8초 킬캠 링크 복사'
+  'Copy 8s Kill-Cam Link': '8초 킬캠 링크 복사',
+  'Snapshot PNG': 'PNG 캡처',
+  'Exit (P)': '종료 (P)',
+  'Photo Cruise ON (P)': '포토 크루즈 ON (P)',
+  'Photo Cruise OFF': '포토 크루즈 OFF'
 }

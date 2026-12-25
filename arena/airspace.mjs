@@ -47,6 +47,7 @@ import { neon } from './neon.mjs'
 import { readRig, disposeRigAsset } from './model.mjs'
 import { createUnitLoader } from './unit-loader.mjs'
 import { setSortBounds } from './sort-bounds.mjs'
+import { createLiveWorldV2 } from './world-streamer-v2.mjs'
 
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
@@ -321,7 +322,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   onStage?.('renderer')
   const scene=new T.Scene()
   const [initialWidth,initialHeight]=safeSize()
-  const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
+  const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,4800)
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
   const qualityCap=Number.isFinite(options?.qualityCap)?Math.max(0,Math.min(2,Math.round(options.qualityCap))):2
@@ -884,6 +885,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     }
     if(inside&&cockpitConsole)pod.render(renderer,optics.colorMap)
     profiler?.markPhase(3)
+    if(liveWorldV2){
+      if(!menu&&(state?.flight||state?.shared))liveWorldV2.update(camera.position.x,camera.position.z,dt,weather.night??0,clock)
+      else liveWorldV2.hide()
+    }
     return weather
   }
   function reset(){
@@ -1390,6 +1395,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
+    ensureWorldV2()
     if(linked)return
     // Never block the Join Free Flight transition with a synchronous full-scene render
     // (which freezes iOS WebKit for several seconds on a pitch-black frame). Kick off
@@ -1398,6 +1404,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     prepareFlightAsync().catch(()=>{})
   }
   let desktopUnitsWarmed=coarseMobile||lowGpu
+  let liveWorldV2=null
+  function ensureWorldV2(){
+    if(liveWorldV2||!paths?.worldV2)return liveWorldV2
+    liveWorldV2=createLiveWorldV2(scene,paths.worldV2,T)
+    liveWorldV2.ensureInit()
+    return liveWorldV2
+  }
   async function prepareFlightAsync(){
     if(linked||isLost())return
     if(linking)return linking
@@ -1597,6 +1610,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   function dispose(){
     airspaceDisposed=true
+    liveWorldV2?.dispose?.()
+    liveWorldV2=null
     unitLoader.dispose()
     prefetchedKtx2.clear()
     wings?.reset?.()
@@ -1644,7 +1659,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get autoFit(){return autoFitMeta}
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
-  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
+  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,ensureWorldV2,getWorldV2Stats:()=>liveWorldV2?.getStats?.()??null,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
     ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset,unitLoader,
     backend,isWebGPU,fallbackReason,fallbackError,optics,computeFx,engineInfo,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,

@@ -2,6 +2,7 @@
 // Streams collision slabs and Hero Landmark assets on demand by camera distance
 // with strict LRU eviction and VRAM budgets (Mobile <=160 MB, Desktop <=280 MB,
 // Desktop Ultra q=3 <=420 MB). Keeps programsDelta === 0 (no runtime shader compiles).
+import { createTrafficBubble, MTR_LINES } from './traffic-ai-v2.mjs'
 
 export const TIER_BUDGET_BYTES = Object.freeze({
   mobile: 160 * 1024 * 1024,
@@ -228,4 +229,201 @@ export function attachLandmarkObject(parent, gltfScene, meta) {
   })
   parent.add(gltfScene)
   return gltfScene
+}
+
+/**
+ * Zero-dependency binary asset parser for standard 0x46546c67 containers.
+ * Decodes JSON + BIN chunks directly into THREE.Group/Mesh with PBR materials
+ * and records authored emissives for day/night modulation.
+ */
+export function parseBinaryGlTF(arrayBuffer, THREE) {
+  if (!arrayBuffer || arrayBuffer.byteLength < 20 || !THREE) return null
+  const dv = new DataView(arrayBuffer)
+  if (dv.getUint32(0, true) !== 0x46546c67) return null // 'glTF'
+  const totalLen = dv.getUint32(8, true)
+  let off = 12
+  let json = null
+  let bin = null
+  while (off + 8 <= Math.min(totalLen, arrayBuffer.byteLength)) {
+    const chunkLen = dv.getUint32(off, true)
+    const chunkType = dv.getUint32(off + 4, true)
+    const start = off + 8
+    const end = start + chunkLen
+    if (end > arrayBuffer.byteLength) break
+    if (chunkType === 0x4e4f534a) {
+      json = JSON.parse(new TextDecoder().decode(new Uint8Array(arrayBuffer, start, chunkLen)))
+    } else if (chunkType === 0x004e4942) {
+      bin = new Uint8Array(arrayBuffer, start, chunkLen)
+    }
+    off = end
+  }
+  if (!json || !bin) return null
+
+  const accessors = json.accessors || []
+  const views = json.bufferViews || []
+  const mats = (json.materials || []).map(m => {
+    const pbr = m.pbrMetallicRoughness || {}
+    const bc = pbr.baseColorFactor || [0.8, 0.8, 0.8, 1]
+    const em = m.emissiveFactor || [0, 0, 0]
+    const hasEm = em[0] > 0 || em[1] > 0 || em[2] > 0
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bc[0], bc[1], bc[2]),
+      metalness: typeof pbr.metallicFactor === 'number' ? pbr.metallicFactor : 0.2,
+      roughness: typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 0.6,
+      emissive: new THREE.Color(em[0], em[1], em[2]),
+      emissiveIntensity: hasEm ? 1.0 : 0.0,
+      side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide
+    })
+    mat.userData._baseEmissive = hasEm ? 1.0 : 0.0
+    return mat
+  })
+
+  function readAccessor(idx) {
+    const acc = accessors[idx]
+    if (!acc) return null
+    const bv = views[acc.bufferView]
+    if (!bv) return null
+    const byteOff = (bv.byteOffset || 0) + (acc.byteOffset || 0)
+    const compCount = acc.type === 'SCALAR' ? 1 : acc.type === 'VEC2' ? 2 : acc.type === 'VEC3' ? 3 : 4
+    const len = acc.count * compCount
+    if (acc.componentType === 5126) {
+      return { array: new Float32Array(bin.buffer.slice(bin.byteOffset + byteOff, bin.byteOffset + byteOff + len * 4)), itemSize: compCount }
+    }
+    if (acc.componentType === 5123) {
+      return { array: new Uint16Array(bin.buffer.slice(bin.byteOffset + byteOff, bin.byteOffset + byteOff + len * 2)), itemSize: compCount }
+    }
+    if (acc.componentType === 5125) {
+      return { array: new Uint32Array(bin.buffer.slice(bin.byteOffset + byteOff, bin.byteOffset + byteOff + len * 4)), itemSize: compCount }
+    }
+    return null
+  }
+
+  const group = new THREE.Group()
+  const meshes = json.meshes || []
+  const nodes = json.nodes || []
+  const defaultMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.2 })
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]
+    if (typeof n.mesh !== 'number') continue
+    const meshDef = meshes[n.mesh]
+    if (!meshDef) continue
+    const holder = new THREE.Group()
+    if (n.name) holder.name = n.name
+    if (Array.isArray(n.translation)) holder.position.set(n.translation[0], n.translation[1], n.translation[2])
+    if (Array.isArray(n.rotation)) holder.quaternion.set(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3])
+    if (Array.isArray(n.scale)) holder.scale.set(n.scale[0], n.scale[1], n.scale[2])
+    for (let p = 0; p < (meshDef.primitives || []).length; p++) {
+      const prim = meshDef.primitives[p]
+      const pos = readAccessor(prim.attributes?.POSITION)
+      if (!pos) continue
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.BufferAttribute(pos.array, pos.itemSize))
+      const norm = readAccessor(prim.attributes?.NORMAL)
+      if (norm) geo.setAttribute('normal', new THREE.BufferAttribute(norm.array, norm.itemSize))
+      else geo.computeVertexNormals()
+      const idx = typeof prim.indices === 'number' ? readAccessor(prim.indices) : null
+      if (idx) geo.setIndex(new THREE.BufferAttribute(idx.array, 1))
+      const mat = typeof prim.material === 'number' && mats[prim.material] ? mats[prim.material] : defaultMat
+      holder.add(new THREE.Mesh(geo, mat))
+    }
+    group.add(holder)
+  }
+  return group
+}
+
+/**
+ * Live scene controller for HK-WorldPack v2 (10 Blender Hero Landmarks + 3x8-car MTR trains).
+ * Mounted lazily ONLY in Free Flight / Open-World; zero overhead in Kowloon 5v5 Clash.
+ */
+export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BUDGET_BYTES.desktop } = {}) {
+  const root = new THREE.Group()
+  root.name = 'HKWorldV2'
+  scene.add(root)
+
+  const landmarkMetaByKey = new Map()
+  const streamer = createWorldStreamerV2({
+    baseUrl,
+    budgetBytes,
+    parseLandmark: async (buf, key) => {
+      const obj = parseBinaryGlTF(buf, THREE)
+      const meta = landmarkMetaByKey.get(key)
+      return obj ? attachLandmarkObject(root, obj, meta) : null
+    }
+  })
+
+  // Single instanced draw call for 3 lines x 8-car elevated MTR trains
+  const carGeo = new THREE.BoxGeometry(3.1, 0.78, 0.62)
+  const carMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.55, roughness: 0.28, emissive: 0x38bdf8, emissiveIntensity: 0.25 })
+  const trainMesh = new THREE.InstancedMesh(carGeo, carMat, MTR_LINES.length * 8)
+  trainMesh.name = 'MTR8CarTrains'
+  trainMesh.frustumCulled = false
+  root.add(trainMesh)
+
+  const traffic = createTrafficBubble(32)
+  const trainsOut = new Array(MTR_LINES.length)
+  const mat4 = new THREE.Matrix4()
+  const posV = new THREE.Vector3()
+  const quat = new THREE.Quaternion()
+  const scaleV = new THREE.Vector3(1, 1, 1)
+  const upAxis = new THREE.Vector3(0, 1, 0)
+  let initialized = false
+  let initPromise = null
+
+  function ensureInit() {
+    if (initialized || initPromise) return initPromise
+    initPromise = streamer.loadManifest().then(m => {
+      if (m?.landmarks) {
+        for (let i = 0; i < m.landmarks.length; i++) {
+          const lm = m.landmarks[i]
+          landmarkMetaByKey.set(`lm:${lm.slug}`, lm)
+        }
+      }
+      initialized = true
+      return m
+    }).catch(() => null)
+    return initPromise
+  }
+
+  function update(camX, camZ, dt = 1 / 60, nightFactor = 0, clockSec = 0) {
+    if (!initialized) {
+      ensureInit()
+      return
+    }
+    root.visible = true
+    streamer.update(camX, camZ)
+    streamer.setNightFactor(nightFactor)
+    traffic.step(dt, camX, camZ, trainsOut, clockSec)
+    carMat.emissiveIntensity = 0.15 + nightFactor * 0.85
+    let slot = 0
+    for (let l = 0; l < trainsOut.length; l++) {
+      const tr = trainsOut[l]
+      if (!tr) continue
+      const wp = MTR_LINES[l].waypoints
+      const yaw = Math.atan2(-(wp[wp.length - 1][1] - wp[0][1]), wp[wp.length - 1][0] - wp[0][0])
+      quat.setFromAxisAngle(upAxis, yaw)
+      const dx = Math.cos(yaw) * 3.35
+      const dz = -Math.sin(yaw) * 3.35
+      for (let c = 0; c < 8; c++) {
+        posV.set(tr.x + (c - 3.5) * dx, tr.y, tr.z + (c - 3.5) * dz)
+        mat4.compose(posV, quat, scaleV)
+        trainMesh.setMatrixAt(slot++, mat4)
+      }
+    }
+    trainMesh.count = slot
+    trainMesh.instanceMatrix.needsUpdate = true
+  }
+
+  function hide() {
+    root.visible = false
+  }
+
+  function dispose() {
+    streamer.dispose()
+    carGeo.dispose()
+    carMat.dispose()
+    root.removeFromParent()
+  }
+
+  return { root, ensureInit, update, hide, dispose, getStats: streamer.getStats }
 }

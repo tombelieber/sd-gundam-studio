@@ -7,6 +7,9 @@ import {classifyBootReason,createBootErrorGate,describeBootError,extractBootDeta
 import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.mjs'
 import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,shouldApplyTier1Downgrade,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
+import {metroLimits} from './flight-limits.mjs'
+import {FAST_TRAVEL_SPAWNS,applyFastTravel} from './fast-travel.mjs'
+import {createPhotoCruiseController} from './photo-cruise.mjs'
 import {createMatch,join,step} from './sim.mjs'
 import {assignBotUnits} from './bots.mjs'
 import {computeSoftAutoAimStep,pickAutoLockTarget} from './sim-aim.mjs'
@@ -306,6 +309,9 @@ if(typeof location==='object'&&String(location.search||'').includes('tsldebug=1'
         me.passiveShield=pose.passiveShield
       }
       return {x:me.x,y:me.y,z:me.z,yaw:me.yaw,pitch:me.pitch,weapon:me.weapon,passiveShield:debugPassiveShield??controls.passiveShield}
+    },
+    fastTravel(spawnId){
+      return doFastTravel(spawnId)
     },
     toast(msg,ms){
       if(typeof msg==='string'&&msg)toast(msg,ms)
@@ -1482,6 +1488,58 @@ function resume(){
   syncMapOverlay()
   last=0
 }
+const photoCruise=createPhotoCruiseController()
+function doFastTravel(spawnId){
+  if(!session||session.link||!session.state)return false
+  const me=pilot()
+  if(!me)return false
+  session.state.airspace={...freeAirspace(),...metroLimits}
+  const res=applyFastTravel(me,spawnId)
+  if(!res.ok)return false
+  controls.align?.(me.yaw,me.pitch)
+  game?.ensureWorldV2?.()
+  toast(res.spawn.label[lang()]||res.spawn.label.en)
+  return {ok:true,x:me.x,y:me.y,z:me.z,yaw:me.yaw,pitch:me.pitch,spawn:spawnId}
+}
+function renderPhotoBar(){
+  const bar=el('photoBar')
+  if(!bar)return
+  bar.textContent=''
+  for(const sp of FAST_TRAVEL_SPAWNS){
+    const btn=document.createElement('button')
+    btn.type='button'
+    btn.textContent=sp.label[lang()]||sp.label.en
+    btn.addEventListener('click',()=>doFastTravel(sp.id))
+    bar.appendChild(btn)
+  }
+  const snap=document.createElement('button')
+  snap.type='button'
+  snap.textContent=t('Snapshot PNG','截圖 PNG')
+  snap.addEventListener('click',()=>{
+    const url=photoCruise.capturePngDataUrl(view)
+    if(!url)return
+    const a=document.createElement('a')
+    a.href=url
+    a.download='sd-gundam-hk-photo.png'
+    a.click()
+  })
+  bar.appendChild(snap)
+  const close=document.createElement('button')
+  close.type='button'
+  close.textContent=t('Exit (P)','退出 (P)')
+  close.addEventListener('click',()=>togglePhotoCruise())
+  bar.appendChild(close)
+}
+function togglePhotoCruise(){
+  const st=photoCruise.toggle()
+  const bar=el('photoBar')
+  diagnostics.clean=st.hudHidden
+  if(bar){
+    bar.hidden=!st.active
+    if(st.active)renderPhotoBar()
+  }
+  toast(st.active?t('Photo Cruise ON (P)','拍照漫遊 開啟 (P)'):t('Photo Cruise OFF','拍照漫遊 關閉'))
+}
 function toggleHud(){
   if(session?.mode==='replay'){
     session.replayClean=!session.replayClean
@@ -1512,7 +1570,7 @@ function enter(){
   prewarmSimDestructibles()
   if(session.mode==='flight'||session.state.shared)game.prepareFlight()
   if(session.mode==='flight'){
-    session.state.airspace=freeAirspace()
+    session.state.airspace={...freeAirspace(),...metroLimits}
     Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
   }
   if(session.mode==='circuit')game.track.start(p)
@@ -2029,6 +2087,9 @@ addEventListener('keydown',e=>{
     else if(!ui.page&&!session.paused)toggleMapOverlay()
   }
   if(!e.repeat&&e.code==='KeyH'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!typing&&!scoreInteractive)toggleHud()
+  if(!e.repeat&&e.code==='KeyP'&&session?.mode!=='replay'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!typing&&active()){
+    togglePhotoCruise()
+  }
   if(!e.repeat&&e.code==='KeyI'&&!ui.page&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
     !typing&&active()&&session.link&&!mapZoom.open){
     inviteHud.copy('hud')

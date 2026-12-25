@@ -36,7 +36,7 @@ export const HERO_LANDMARKS_2026 = Object.freeze([
   { slug: 'kai-tak-stadium-2025', nameEn: 'Kai Tak Stadium', nameZhHk: '啟德體育園主場館', year: 2025, x: 635.88, y: 0, z: -691.64, yaw: 0.24, radius: 34, destructible: true },
   { slug: 'kai-tak-arena-youth', nameEn: 'Kai Tak Arena & Youth Sports Ground', nameZhHk: '啟德體藝館及青年運動場', year: 2025, x: 562.0, y: 0, z: -632.0, yaw: 0.24, radius: 28, destructible: true },
   { slug: 'airside-the-twins', nameEn: 'AIRSIDE & The Twins (SOGO Kai Tak)', nameZhHk: 'AIRSIDE 及雙子匯', year: 2024, x: 678.0, y: 0, z: -878.0, yaw: 0.18, radius: 30, destructible: true },
-  { slug: 'kai-tak-cruise-runway', nameEn: 'Kai Tak Cruise Terminal & Runway', nameZhHk: '啟德郵輪碼頭及跑道區', year: 2025, x: 896.0, y: 0, z: -400.0, yaw: 0.7676, radius: 165, destructible: true },
+  { slug: 'kai-tak-cruise-runway', nameEn: 'Kai Tak Cruise Terminal & Runway', nameZhHk: '啟德郵輪碼頭及跑道區', year: 2025, x: 896.0, y: 0, z: -400.0, yaw: -0.7676, radius: 165, destructible: true },
   { slug: 'the-henderson-ckc2', nameEn: 'The Henderson & Cheung Kong Center II', nameZhHk: 'The Henderson 及長江集團中心二期', year: 2024, x: -72.0, y: 0, z: 238.0, yaw: 0.08, radius: 28, destructible: true },
   { slug: 'west-kowloon-cultural', nameEn: 'West Kowloon Cultural District (M+ / Palace)', nameZhHk: '西九文化區 (M+ / 故宮)', year: 2024, x: -245.0, y: 0, z: -156.0, yaw: 0.0, radius: 95, destructible: true },
   { slug: 'stonecutters-bridge', nameEn: 'Stonecutters Bridge', nameZhHk: '昂船洲大橋', year: 2025, x: -1120.0, y: 0, z: -985.0, yaw: -0.32, radius: 180, destructible: true },

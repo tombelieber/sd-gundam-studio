@@ -870,5 +870,9 @@ export const TH_DICT = {
   'Export .mp4': 'ส่งออก .mp4',
   'MP4 export unavailable': 'ไม่สามารถส่งออก MP4 ได้',
   'Copy Replay Link': 'คัดลอกลิงก์รีเพลย์',
-  'Copy 8s Kill-Cam Link': 'คัดลอกลิงก์คิลแคม 8 วินาที'
+  'Copy 8s Kill-Cam Link': 'คัดลอกลิงก์คิลแคม 8 วินาที',
+  'Snapshot PNG': 'ถ่ายภาพ PNG',
+  'Exit (P)': 'ออก (P)',
+  'Photo Cruise ON (P)': 'โหมดถ่ายภาพ เปิด (P)',
+  'Photo Cruise OFF': 'โหมดถ่ายภาพ ปิด'
 }
