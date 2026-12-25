@@ -13,6 +13,13 @@ import {
   StatusEffectRegistry,
   unpackHitImpulseDir,
 } from './status-registry.mjs'
+import {
+  clampRigJointsR1R6,
+  createHitStopController,
+  createQuinticInertializer,
+  createSecondarySpringPool,
+  INERTIA_DEFAULT_SEC,
+} from './motion-ik.mjs'
 import { resolveActiveUltSpec, resolveActiveWeaponSpec, resolveUnitSpec } from './unit-kit-resolver.mjs'
 
 const TARGET_HEIGHT = 3.22
@@ -154,6 +161,30 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     ? caps.wingEmission.nodes.map(name => byName[name]).filter(Boolean)
     : []
   const wingWeights = new Float32Array(Math.max(1, wingNodes.length || caps.wingEmission?.bladeCount || 8))
+  const secondaryTargets = []
+  for (const name of ['Skirt.L', 'Skirt.R', 'SkirtFrontL', 'SkirtFrontR', 'Rear flap.L', 'Rear flap.R', 'SkirtRearL', 'SkirtRearR']) {
+    if (byName[name]) secondaryTargets.push(byName[name])
+  }
+  for (let i = 0; i < wingNodes.length && secondaryTargets.length < 16; i++) {
+    secondaryTargets.push(wingNodes[i])
+  }
+  const inertializer = createQuinticInertializer(Math.max(24, bones.length * 3))
+  const secondarySprings = createSecondarySpringPool(Math.max(4, secondaryTargets.length), 92, 14)
+  const hitStop = createHitStopController()
+  const prevQuats = bones.map(b => b.quaternion.clone())
+  let hasPrevQuats = false
+  let prevVx = 0
+  let prevVz = 0
+  let prevYaw = 0
+  let partSparkTimer = 0
+  const partBreakSubtrees = {
+    head: false,
+    torso: false,
+    leftShieldArm: false,
+    rightWeaponArm: false,
+    backpackWing: false,
+    sparkTimer: 0,
+  }
   const bodyNode = byName[caps.hasLegacyBodyFrame ? 'ZGMF-X20A' : 'Torso'] || byName.Unit || null
   const headNode = byName[caps.hasLegacyBodyFrame ? 'Helmet' : 'Head'] || null
   const dirScratch = { x: 0, y: 0, z: 0 }
@@ -189,6 +220,8 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     damageSmoke: false,
     statusBits: 0,
     partBreakMask: 0,
+    partBreakSubtrees,
+    hitStopFrozen: false,
     emote: null,
     emoteElapsed: 0,
     emoting: 0,
@@ -247,6 +280,17 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
 
   function applyPartBreakLayer(mask) {
     const clean = (mask | 0) & 0xff
+    const prevMask = lastPartBreakMask < 0 ? 0 : lastPartBreakMask
+    const newlyBroken = clean & ~prevMask
+    if (newlyBroken & ((1 << 3) | (1 << 4))) {
+      hitStop.trigger(4, 'partBreak')
+      partSparkTimer = 1.6
+    }
+    partBreakSubtrees.head = (clean & (1 << 0)) !== 0
+    partBreakSubtrees.torso = (clean & (1 << 1)) !== 0
+    partBreakSubtrees.leftShieldArm = (clean & (1 << 2)) !== 0
+    partBreakSubtrees.rightWeaponArm = (clean & (1 << 3)) !== 0
+    partBreakSubtrees.backpackWing = (clean & (1 << 4)) !== 0
     if (clean === lastPartBreakMask) return
     lastPartBreakMask = clean
     for (let i = 0; i < breakableParts.length; i++) {
@@ -313,11 +357,13 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
       clashRecoil = 1
       actPulse = 1
       actHit = 0.5
+      hitStop.trigger(5, 'clash')
       return
     }
     if (blocked) {
       guardRecoil = 1
       actPulse = 1
+      hitStop.trigger(3, 'guard')
       return
     }
     flinchDirX = dirScratch.x || 0
@@ -328,8 +374,12 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
   }
 
   function animate(p, dt, t, menu, run, tilt, _walk, _spin, air, reduced) {
-    const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 1 / 60))
+    const rawDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 1 / 60))
+    const hs = menu ? { animDt: rawDt, frozen: false } : hitStop.advance(rawDt)
+    const safeDt = hs.animDt
     const now = Number.isFinite(t) ? t : 0
+    partSparkTimer = Math.max(0, partSparkTimer - rawDt)
+    partBreakSubtrees.sparkTimer = partSparkTimer
     const guarding = p?.guard || (!p?.stow && p?.shield ? 3 : 0)
     const passiveMask = menu ? 0 : (p?.passiveShield || 0)
     panels.L = moveTo(panels.L, guarding & 1 ? 1 : 0, safeDt / 0.134)
@@ -408,7 +458,8 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     }
 
     const resolvedClip = nextClip || activeClip
-    if (resolvedClip !== activeClip) {
+    const clipSwitched = resolvedClip !== activeClip
+    if (clipSwitched) {
       activeClip = resolvedClip
       clipDuration = Math.max(0.4, nextDur)
       clipClock = 0
@@ -426,23 +477,67 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
       applyMotion(motion, bones, activeClip, sampleT)
     }
 
+    // Quintic polynomial C2 inertialization on clip switches (90-140ms, zero alloc).
+    if (clipSwitched && hasPrevQuats && !reduced) {
+      for (let i = 0; i < bones.length; i++) {
+        inertializer.triggerFromQuatDelta(i * 3, prevQuats[i], bones[i].quaternion, INERTIA_DEFAULT_SEC)
+      }
+    }
+    inertializer.step(safeDt)
+    if (inertializer.anyActive && !reduced) {
+      for (let i = 0; i < bones.length; i++) {
+        inertializer.applyToQuat(i * 3, bones[i].quaternion)
+      }
+    }
+
+    // Semi-implicit Euler spring secondary motion (wings/skirts, 30-240Hz stable).
+    if (!menu && !reduced && secondaryTargets.length > 0) {
+      const invDt = rawDt > 1e-4 ? 1 / rawDt : 60
+      const vx = Number.isFinite(p?.vx) ? p.vx : 0
+      const vz = Number.isFinite(p?.vz) ? p.vz : 0
+      const yaw = Number.isFinite(p?.yaw) ? p.yaw : 0
+      const dvx = (vx - prevVx) * invDt
+      const dvz = (vz - prevVz) * invDt
+      const accelFwd = dvx * Math.sin(yaw) - dvz * Math.cos(yaw)
+      const accelLat = dvx * Math.cos(yaw) + dvz * Math.sin(yaw)
+      const yawRate = Math.atan2(Math.sin(yaw - prevYaw), Math.cos(yaw - prevYaw)) * invDt
+      secondarySprings.step(safeDt, accelFwd, accelLat, yawRate)
+      for (let i = 0; i < secondaryTargets.length; i++) {
+        secondaryTargets[i].rotateX(secondarySprings.pitch(i) * 0.45)
+        secondaryTargets[i].rotateZ(secondarySprings.roll(i) * 0.35)
+      }
+      prevVx = vx
+      prevVz = vz
+      prevYaw = yaw
+    }
+
     // Layer 3: Additive hit-reaction / knockdown / guard-recoil / clash spring
     applyReactionsLayer(p, now, safeDt, reduced)
 
-    // Layer 4: Part-break visibility layer
+    // Layer 4: Part-break visibility / subtree spark flags (preserving authored 3D meshes!)
     applyPartBreakLayer(p?.partBreakMask ?? 0)
+
+    // Canonical R1-R6 anatomical joint clamping (zero backward-bent limbs, zero NaN quaternions).
+    clampRigJointsR1R6(byName)
+    for (let i = 0; i < bones.length; i++) prevQuats[i].copy(bones[i].quaternion)
+    hasPrevQuats = true
 
     if (dualDock && !guarding && p?.weapon === 5) dualDock.weld(1)
 
     // Sync D8 per-instance damageWear & status uniforms (zero shader recompile!)
     const dmg = computeDamageState(p?.hp ?? p?.maxHp ?? 450, p?.maxHp ?? 450, spec?.damageModel, dmgScratch)
-    const wear = Number.isFinite(p?.damageWear) && p.damageWear > 0 ? p.damageWear : dmg.wear
+    const brokenSubtree = partBreakSubtrees.rightWeaponArm || partBreakSubtrees.backpackWing
+    const wear = Math.max(
+      Number.isFinite(p?.damageWear) && p.damageWear > 0 ? p.damageWear : dmg.wear,
+      brokenSubtree ? 0.55 : 0
+    )
     const cond = resolveInstCondition(statusBits, wear, actHit, spec?.statusProfiles, StatusEffectRegistry, condScratch)
     if (rig?.mat?.userData?.uInstCondition?.value) {
       rig.mat.userData.uInstCondition.value.set(cond.x, cond.y, cond.z, cond.w)
     }
     if (rig?.mat?.userData?.uStatusEmissive?.value) {
-      rig.mat.userData.uStatusEmissive.value.set(cond.r, cond.g, cond.b)
+      const sparkBoost = brokenSubtree && partSparkTimer > 0 ? 0.25 : 0
+      rig.mat.userData.uStatusEmissive.value.set(cond.r + sparkBoost, cond.g + sparkBoost * 0.45, cond.b)
     }
 
     actPulse = Math.max(0, actPulse - safeDt * 3.0)
@@ -468,10 +563,11 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
       gearState.weaponSlot = p?.weapon || 1
       gearState.damageTier = dmg.tier
       gearState.damageWear = wear
-      gearState.damageSparks = dmg.sparks
-      gearState.damageSmoke = dmg.smoke
+      gearState.damageSparks = dmg.sparks || partBreakSubtrees.rightWeaponArm || partBreakSubtrees.backpackWing
+      gearState.damageSmoke = dmg.smoke || partBreakSubtrees.backpackWing
       gearState.statusBits = statusBits
       gearState.partBreakMask = (p?.partBreakMask ?? 0) & 0xff
+      gearState.hitStopFrozen = Boolean(hs.frozen)
       rig.mesh.userData.gear = gearState
     }
     animOut.hit = actHit
@@ -535,7 +631,19 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     restoreBind()
     panels.L = panels.R = passivePanels.L = passivePanels.R = 0
     deployStage = clipClock = actPulse = actHit = flinchTimer = guardRecoil = clashRecoil = 0
+    partSparkTimer = 0
+    partBreakSubtrees.head = false
+    partBreakSubtrees.torso = false
+    partBreakSubtrees.leftShieldArm = false
+    partBreakSubtrees.rightWeaponArm = false
+    partBreakSubtrees.backpackWing = false
+    partBreakSubtrees.sparkTimer = 0
     lastPartBreakMask = -1
+    hasPrevQuats = false
+    prevVx = prevVz = prevYaw = 0
+    inertializer.reset()
+    secondarySprings.reset()
+    hitStop.reset()
     activeClip = 'idle'
     activeCue = null
     if (rig?.mesh?.userData) rig.mesh.userData.cue = null
@@ -553,5 +661,7 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     triggerHitImpulse,
     get wingWeights() { return wingWeights },
     get deployStage() { return deployStage },
+    get hitStopActive() { return hitStop.active },
+    get partBreakSubtrees() { return partBreakSubtrees },
   }
 }

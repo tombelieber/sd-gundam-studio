@@ -480,7 +480,7 @@ pub struct QuicPilotState {
     pub shield_q: u16,
     pub boost_q: u8,
     pub ammo_q: u8,
-    pub state_bits: u16, // weapon(4) | guard(2) | dashing(1) | scoping(1) | form(1) | occupied(1)
+    pub state_bits: u16, // weapon(4) | guard(2) | dashing(1) | scoping(1) | form(1) | occupied(1) | part_break(5)
 }
 
 impl QuicPilotState {
@@ -505,7 +505,8 @@ impl QuicPilotState {
             | (((state.dashing[seat] & 1) as u16) << 6)
             | (((state.scoping[seat] & 1) as u16) << 7)
             | (((state.form[seat] & 1) as u16) << 8)
-            | (((state.occupied[seat] & 1) as u16) << 9);
+            | (((state.occupied[seat] & 1) as u16) << 9)
+            | (((state.part_break_mask[seat] & 0x1f) as u16) << 10);
         Self {
             x_mm: q_mm(state.x[seat]),
             y_mm: q_mm(state.y[seat]),

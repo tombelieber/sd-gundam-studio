@@ -1477,3 +1477,86 @@ export function drawTeamUpPill(g, x, y, teamUps, me, zh = false, scale = 1) {
   g.restore()
   return { left: x, top: y, right: x + w * s, bottom: y + h * s }
 }
+
+const LIMB_TAGS = ['H', 'T', 'LA', 'RA', 'W']
+const LIMB_MAX_HP = [60, 180, 90, 85, 90]
+const LIMB_REPAIR_TICKS = 720
+
+// Minimal Liquid Glass 5-part limb status indicator (H / T / LA / RA / W).
+// Renders strictly when at least one limb is damaged or broken (zero clutter, zero layout reflow, zero shadowBlur).
+export function drawLimbStatusIndicator(g, x, y, me, opts = null, zh = false, now = 0, reduced = false, scale = 1) {
+  if (!me) return null
+  const mask = (me.partBreakMask ?? 0) & 0x1f
+  const hpArr = me.partHp
+  const repArr = me.partRepairTicks
+  let anyDamaged = mask !== 0
+  if (!anyDamaged && hpArr) {
+    for (let i = 0; i < 5; i++) {
+      const hp = hpArr[i]
+      if (Number.isFinite(hp) && hp < LIMB_MAX_HP[i]) { anyDamaged = true; break }
+    }
+  }
+  if (!anyDamaged && repArr) {
+    for (let i = 0; i < 5; i++) {
+      if ((repArr[i] ?? 0) > 0) { anyDamaged = true; break }
+    }
+  }
+  if (!anyDamaged) return null
+
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
+  const chipW = 28
+  const gap = 3
+  const padX = 6
+  const totalW = padX * 2 + 5 * chipW + 4 * gap
+  const totalH = 22
+  const pulse = reduced ? 1 : (0.72 + 0.28 * Math.sin((now || 0) * 8))
+
+  g.save()
+  g.translate(x, y)
+  if (s !== 1) g.scale(s, s)
+  glass(g, 0, 0, totalW, totalH, 11, 'rgba(14,22,36,0.68)', 'rgba(255,255,255,0.22)', true)
+
+  for (let i = 0; i < 5; i++) {
+    const broken = (mask & (1 << i)) !== 0
+    const maxHp = LIMB_MAX_HP[i]
+    const hp = hpArr && Number.isFinite(hpArr[i]) ? clamp(hpArr[i], 0, maxHp) : (broken ? 0 : maxHp)
+    const frac = hp / maxHp
+    const repairTicks = repArr && Number.isFinite(repArr[i]) ? Math.max(0, repArr[i]) : 0
+    const repairFrac = repairTicks > 0 ? clamp(1 - repairTicks / LIMB_REPAIR_TICKS, 0, 1) : 0
+    const cx = padX + i * (chipW + gap)
+    const cy = 3
+    const ch = totalH - 6
+
+    const fill = broken
+      ? `rgba(255,78,94,${(0.42 * pulse).toFixed(3)})`
+      : frac < 0.999
+        ? 'rgba(255,196,86,0.28)'
+        : 'rgba(94,242,166,0.16)'
+    const stroke = broken
+      ? 'rgba(255,112,126,0.92)'
+      : frac < 0.999
+        ? 'rgba(255,212,118,0.82)'
+        : 'rgba(142,255,204,0.45)'
+    const textCol = broken ? '#ffe6ea' : frac < 0.999 ? '#fff2cc' : '#d8ffec'
+
+    traceRoundRect(g, cx, cy, chipW, ch, 5)
+    g.fillStyle = fill
+    g.fill()
+    g.strokeStyle = stroke
+    g.lineWidth = 1
+    g.stroke()
+
+    if (repairTicks > 0 && repairFrac > 0) {
+      g.fillStyle = 'rgba(255,236,178,0.78)'
+      g.fillRect(cx + 2, cy + ch - 2, Math.max(1, (chipW - 4) * repairFrac), 1.5)
+    } else if (!broken && frac < 0.999) {
+      g.fillStyle = 'rgba(255,212,118,0.85)'
+      g.fillRect(cx + 2, cy + ch - 2, Math.max(1, (chipW - 4) * frac), 1.5)
+    }
+
+    type(g, LIMB_TAGS[i], cx + chipW / 2, cy + ch / 2 + 0.5, 9, textCol, 'center', chipW - 2, true)
+  }
+
+  g.restore()
+  return { left: x, top: y, right: x + totalW * s, bottom: y + totalH * s, mask }
+}

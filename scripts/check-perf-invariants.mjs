@@ -117,7 +117,17 @@ function listArenaSourceFiles(absRoot) {
  * Strip JS line & block comments while preserving string literals, template
  * literals, and newlines (so line numbers stay roughly intact for diagnostics).
  */
+let _readCache = null
+let _stripCache = null
+
 export function stripJsComments(source) {
+  if (_stripCache && _stripCache.has(source)) return _stripCache.get(source)
+  const stripped = _stripJsCommentsInner(source)
+  if (_stripCache) _stripCache.set(source, stripped)
+  return stripped
+}
+
+function _stripJsCommentsInner(source) {
   let out = ''
   let i = 0
   let segStart = 0
@@ -333,8 +343,15 @@ export function findDuplicateObjectKeys(source) {
 
 function readRel(rootDir, relPath) {
   const abs = path.join(rootDir, relPath)
-  if (!fs.existsSync(abs)) return null
-  return fs.readFileSync(abs, 'utf8')
+  if (_readCache && _readCache.has(abs)) return _readCache.get(abs)
+  let out = null
+  try {
+    out = fs.readFileSync(abs, 'utf8')
+  } catch (err) {
+    if (err?.code !== 'ENOENT' && err?.code !== 'EISDIR') throw err
+  }
+  if (_readCache) _readCache.set(abs, out)
+  return out
 }
 
 function listStagedFiles(rootDir) {
@@ -359,6 +376,19 @@ function readStagedContent(rootDir, relPath) {
 }
 
 export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFiles = null } = {}) {
+  const prevCache = _readCache
+  const prevStrip = _stripCache
+  _readCache = new Map()
+  _stripCache = new Map()
+  try {
+    return _runPerfInvariantChecksInner(rootDir, { checkStaged, stagedFiles })
+  } finally {
+    _readCache = prevCache
+    _stripCache = prevStrip
+  }
+}
+
+function _runPerfInvariantChecksInner(rootDir, { checkStaged = false, stagedFiles = null } = {}) {
   const absRoot = path.resolve(rootDir)
   const checks = []
   const failures = []
@@ -1946,9 +1976,8 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     const branchHits = []
     const importHits = []
     for (const rel of arenaFiles) {
-      const full = path.join(absRoot, rel)
-      if (!fs.existsSync(full)) continue
-      const raw = fs.readFileSync(full, 'utf8')
+      const raw = readRel(absRoot, rel)
+      if (raw == null) continue
       const needsBranch = raw.includes('.unit') || raw.includes('trioSlug') || raw.includes('trioMuzzles') || raw.includes('isLegacyFreedom')
       const needsImport = raw.includes('../trio/')
       if (!needsBranch && !needsImport) continue
@@ -2029,9 +2058,8 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     const arenaFiles = listArenaSourceFiles(absRoot)
     // Sub-guard A: r188 Node.prototype.update & TempNode
     for (const rel of arenaFiles) {
-      const full = path.join(absRoot, rel)
-      if (!fs.existsSync(full)) continue
-      const raw = fs.readFileSync(full, 'utf8')
+      const raw = readRel(absRoot, rel)
+      if (raw == null) continue
       const hasBind = raw.includes('.update.bind(')
       const hasTemp = raw.includes('TempNode')
       if (!hasBind && !hasTemp) continue

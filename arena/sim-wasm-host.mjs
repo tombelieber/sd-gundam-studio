@@ -65,6 +65,15 @@ export const TOWER_STRIDE_I32 = 15 // 60 bytes per TowerStructureState
 export const HARBOUR_WAVE_STRIDE_I32 = 6 // 24 bytes per HarbourWaveRing
 export const MAX_ACTIVE_TOWERS = 64
 export const MAX_WAVE_RINGS = 8
+export const PART_COUNT = 5
+export const PART_HEAD = 0
+export const PART_TORSO = 1
+export const PART_LEFT_SHIELD_ARM = 2
+export const PART_RIGHT_WEAPON_ARM = 3
+export const PART_BACKPACK_WING = 4
+export const PART_BREAK_LOCKOUT_TICKS = 720
+export const PART_MAX_HP = Object.freeze([60, 180, 90, 85, 90])
+export const PART_DMG_MULT = Object.freeze([1.35, 1.0, 0.85, 1.0, 1.0])
 export const Q16_ONE = 65536
 const Q16_INV = 1 / Q16_ONE
 const SHIELD_ROW_FLOATS = 8
@@ -425,6 +434,41 @@ export function createWasmAuthoritativeRoom({ seed = 0x5d602027, worldpackBytes 
       const off = _u32[(sgfOffPtr >> 2) + seat]
       const len = _u32[(sgfLenPtr >> 2) + seat]
       return new Uint8Array(_mem.buffer, sgfBufPtr + off, len)
+    },
+    partHpView() {
+      bindViews(ex)
+      const ptr = ex.sim_part_hp_ptr() >>> 0
+      return new Uint8Array(_mem.buffer, ptr, 100 * PART_COUNT)
+    },
+    partRepairTicksView() {
+      bindViews(ex)
+      const ptr = ex.sim_part_repair_ticks_ptr() >>> 0
+      return new Uint16Array(_mem.buffer, ptr, 100 * PART_COUNT)
+    },
+    partHp(seat, out = null) {
+      bindViews(ex)
+      const ptr = ex.sim_part_hp_ptr() >>> 0
+      const base = ptr + (seat | 0) * PART_COUNT
+      const res = out || new Uint8Array(PART_COUNT)
+      for (let i = 0; i < PART_COUNT; i++) res[i] = _u8[base + i]
+      return res
+    },
+    partRepairTicks(seat, out = null) {
+      bindViews(ex)
+      const ptr = ex.sim_part_repair_ticks_ptr() >>> 0
+      const view = new Uint16Array(_mem.buffer, ptr + (seat | 0) * PART_COUNT * 2, PART_COUNT)
+      const res = out || new Uint16Array(PART_COUNT)
+      for (let i = 0; i < PART_COUNT; i++) res[i] = view[i]
+      return res
+    },
+    partBreakMask(seat) {
+      return ex.sim_part_break_mask(seat >>> 0) >>> 0
+    },
+    raycastPilotObb(seat, ox, oy, oz, dx, dy, dz, maxT = 120) {
+      return ex.sim_raycast_pilot_obb(seat >>> 0, ox, oy, oz, dx, dy, dz, maxT) | 0
+    },
+    applyPartHit(attacker, victim, part, power, downVal = 0) {
+      ex.sim_apply_part_hit(attacker >>> 0, victim >>> 0, part >>> 0, power, downVal)
     }
   }
 }

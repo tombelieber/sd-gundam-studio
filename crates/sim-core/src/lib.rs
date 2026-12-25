@@ -65,6 +65,17 @@ pub const DRAGOON_SWARM_RADIUS: f32 = 4.4;
 pub const PILOT_HIT_RADIUS: f32 = 1.55;
 pub const ROLE_HP: [f32; 3] = [450.0, 550.0, 400.0];
 
+// 5-part bone-attached OBB hitboxes & 12s (720 ticks @ 60Hz) part-break lockout.
+pub const PART_COUNT: usize = 5;
+pub const PART_HEAD: usize = 0;
+pub const PART_TORSO: usize = 1;
+pub const PART_LEFT_SHIELD_ARM: usize = 2;
+pub const PART_RIGHT_WEAPON_ARM: usize = 3;
+pub const PART_BACKPACK_WING: usize = 4;
+pub const PART_BREAK_LOCKOUT_TICKS: u16 = 720;
+pub const PART_MAX_HP: [u8; PART_COUNT] = [60, 180, 90, 85, 90];
+pub const PART_DMG_MULT: [f32; PART_COUNT] = [1.35, 1.0, 0.85, 1.0, 1.0];
+
 // D8 StatusEffectRegistry built-in bit positions (bits 0..9; 10..31 open).
 pub const STATUS_STAGGER: u32 = 1 << 0;
 pub const STATUS_KNOCKDOWN: u32 = 1 << 1;
@@ -135,6 +146,8 @@ pub struct RoomState {
     pub dashing: [u8; MAX_SEATS],
     pub target: [i8; MAX_SEATS],
     pub part_break_mask: [u8; MAX_SEATS],
+    pub part_hp: [[u8; PART_COUNT]; MAX_SEATS],
+    pub part_repair_ticks: [[u16; PART_COUNT]; MAX_SEATS],
     pub combo: [u8; MAX_SEATS],
     pub scoping: [u8; MAX_SEATS],
     pub pending_unit: [u16; MAX_SEATS],
@@ -244,6 +257,8 @@ impl RoomState {
             dashing: [0; MAX_SEATS],
             target: [-1; MAX_SEATS],
             part_break_mask: [0; MAX_SEATS],
+            part_hp: [PART_MAX_HP; MAX_SEATS],
+            part_repair_ticks: [[0; PART_COUNT]; MAX_SEATS],
             combo: [0; MAX_SEATS],
             scoping: [0; MAX_SEATS],
             pending_unit: [0; MAX_SEATS],
@@ -363,6 +378,8 @@ impl RoomState {
         self.down_value[id] = 0.0;
         self.damage_wear[id] = 0.0;
         self.part_break_mask[id] = 0;
+        self.part_hp[id] = PART_MAX_HP;
+        self.part_repair_ticks[id] = [0; PART_COUNT];
         self.status_bits[id] = 0;
         self.invuln[id] = 2.0;
         self.respawn[id] = 0.0;
@@ -492,6 +509,221 @@ impl RoomState {
             self.pod_y[idx] = self.y[owner] + 2.4;
             self.pod_z[idx] = self.z[owner] + ca * 2.5;
         }
+    }
+
+    /// Broadphase capsule + 5 pose-driven local OBB hit test scaled by `chassis.height`.
+    /// Returns `Some((t_hit, part_idx))` where `part_idx` is 0=Head, 1=Torso, 2=LeftShieldArm,
+    /// 3=RightWeaponArm, 4=BackpackWing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn raycast_pilot_obb(
+        ox: f32,
+        oy: f32,
+        oz: f32,
+        dx: f32,
+        dy: f32,
+        dz: f32,
+        max_t: f32,
+        px: f32,
+        py: f32,
+        pz: f32,
+        yaw: f32,
+        pitch: f32,
+        guard: u8,
+        dashing: u8,
+        height_scale: f32,
+    ) -> Option<(f32, u8)> {
+        let h = f32_max(0.5, height_scale);
+        let inv_h = 1.0 / h;
+        // Broadphase vertical capsule check in world space.
+        let bx = px - ox;
+        let bz = pz - oz;
+        let d_xz2 = dx * dx + dz * dz;
+        let r_b = 1.95 * h;
+        let proj = if d_xz2 > 1e-6 {
+            f32_clamp((bx * dx + bz * dz) / d_xz2, 0.0, max_t)
+        } else {
+            0.0
+        };
+        let cy = oy + dy * proj;
+        let cx_err = bx - dx * proj;
+        let cz_err = bz - dz * proj;
+        if cx_err * cx_err + cz_err * cz_err > r_b * r_b && d_xz2 > 1e-6 {
+            // Check 3D nearest-point too for steep vertical rays.
+            let p3 = f32_clamp(bx * dx + (py + 1.75 * h - oy) * dy + bz * dz, 0.0, max_t);
+            let ex = ox + dx * p3 - px;
+            let ey = oy + dy * p3 - (py + 1.75 * h);
+            let ez = oz + dz * p3 - pz;
+            if ex * ex + ey * ey + ez * ez > (2.15 * h) * (2.15 * h) {
+                return None;
+            }
+        } else if cy < py - r_b || cy > py + 3.55 * h + r_b {
+            return None;
+        }
+
+        // Transform ray into pilot local frame (right=+X, up=+Y, forward=+Z).
+        let (sy, cy_yaw) = det_sin_cos(yaw);
+        let rx0 = (ox - px) * inv_h;
+        let ry0 = (oy - py) * inv_h;
+        let rz0 = (oz - pz) * inv_h;
+        let lox = rx0 * cy_yaw - rz0 * sy;
+        let loy = ry0;
+        let loz = rx0 * sy + rz0 * cy_yaw;
+        let ldx = (dx * cy_yaw - dz * sy) * inv_h;
+        let ldy = dy * inv_h;
+        let ldz = (dx * sy + dz * cy_yaw) * inv_h;
+
+        let lean = if dashing != 0 { 0.18 } else { 0.0 } + f32_clamp(pitch, -0.5, 0.5) * 0.14;
+        let guard_in = if guard != 0 { 0.34 } else { 0.0 };
+        let guard_fwd = if guard != 0 { 0.30 } else { 0.0 };
+
+        // [cx, cy, cz, hx, hy, hz]
+        let obbs: [[f32; 6]; PART_COUNT] = [
+            [0.0, 2.78, 0.05 + lean, 0.38, 0.35, 0.38],                     // 0: Head
+            [0.0, 1.80, lean * 0.45, 0.58, 0.68, 0.44],                     // 1: Torso
+            [-0.84 + guard_in, 1.82, 0.14 + guard_fwd, 0.40, 0.64, 0.42],   // 2: LeftShieldArm
+            [0.84, 1.82, 0.16, 0.40, 0.64, 0.42],                           // 3: RightWeaponArm
+            [0.0, 2.02, -0.68, 0.96, 0.80, 0.34],                           // 4: BackpackWing
+        ];
+
+        let mut best_t = max_t;
+        let mut best_part: i32 = -1;
+        for p in 0..PART_COUNT {
+            let b = obbs[p];
+            let mut tmin = 0.0f32;
+            let mut tmax = best_t;
+            let mut hit = true;
+            let orig = [lox - b[0], loy - b[1], loz - b[2]];
+            let dir = [ldx, ldy, ldz];
+            for ax in 0..3 {
+                let d = dir[ax];
+                let o = orig[ax];
+                let he = b[3 + ax];
+                if d.abs() < 1e-6 {
+                    if o < -he || o > he {
+                        hit = false;
+                        break;
+                    }
+                } else {
+                    let inv = 1.0 / d;
+                    let mut t1 = (-he - o) * inv;
+                    let mut t2 = (he - o) * inv;
+                    if t1 > t2 {
+                        let tmp = t1;
+                        t1 = t2;
+                        t2 = tmp;
+                    }
+                    if t1 > tmin {
+                        tmin = t1;
+                    }
+                    if t2 < tmax {
+                        tmax = t2;
+                    }
+                    if tmin > tmax {
+                        hit = false;
+                        break;
+                    }
+                }
+            }
+            if hit && tmin >= 0.0 && tmin <= best_t {
+                best_t = tmin;
+                best_part = p as i32;
+            }
+        }
+        if best_part >= 0 {
+            Some((best_t, best_part as u8))
+        } else {
+            None
+        }
+    }
+
+    #[inline(always)]
+    pub fn is_weapon_bank_locked(&self, seat: usize, form: u8, slot_idx: usize, behavior: u8) -> bool {
+        let mask = self.part_break_mask[seat];
+        if (mask & (1u8 << (PART_RIGHT_WEAPON_ARM as u8))) != 0 {
+            if slot_idx == 0
+                && (behavior == WeaponBehavior::BeamBolt as u8
+                    || behavior == WeaponBehavior::HitscanSniper as u8)
+            {
+                return true;
+            }
+        }
+        if (mask & (1u8 << (PART_BACKPACK_WING as u8))) != 0 {
+            if form == 1
+                || slot_idx == 2
+                || behavior == WeaponBehavior::RemotePod as u8
+                || behavior == WeaponBehavior::CloseBurst as u8
+                || behavior == WeaponBehavior::BitOnForm as u8
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[inline]
+    pub fn apply_part_damage(&mut self, victim: usize, part: usize, raw_dmg: f32) -> bool {
+        if victim >= MAX_SEATS || part >= PART_COUNT || self.part_repair_ticks[victim][part] > 0 {
+            return false;
+        }
+        let d = f32_clamp(raw_dmg, 1.0, 255.0) as u8;
+        let rem = self.part_hp[victim][part].saturating_sub(d);
+        self.part_hp[victim][part] = rem;
+        if rem == 0 {
+            self.part_break_mask[victim] |= 1u8 << (part as u8);
+            self.part_repair_ticks[victim][part] = PART_BREAK_LOCKOUT_TICKS;
+            return true;
+        }
+        false
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_hit_on_part(
+        &mut self,
+        units: &UnitTable,
+        attacker: usize,
+        victim: usize,
+        part: u8,
+        power: f32,
+        down_val: f32,
+        ix: f32,
+        iy: f32,
+        iz: f32,
+        crit: bool,
+        combo: u8,
+        event_time: f32,
+    ) {
+        let p_idx = (part as usize).min(PART_COUNT - 1);
+        let mult = PART_DMG_MULT[p_idx];
+        let eff_crit = crit || p_idx == PART_HEAD;
+        let eff_power = power * mult;
+        // LeftShieldArm reduces shield drain & deflects softly when shield is active.
+        if p_idx == PART_LEFT_SHIELD_ARM && victim < MAX_SEATS && self.shield_hp[victim] > 0.0 {
+            let drain = f32_min(self.shield_hp[victim], eff_power * 0.45);
+            self.shield_hp[victim] -= drain;
+            self.last_shield_hit_at[victim] = self.time;
+        }
+        let broke = if victim < MAX_SEATS && self.occupied[victim] != 0 && self.hp[victim] > 0.0 && self.invuln[victim] <= 0.0 {
+            self.apply_part_damage(victim, p_idx, eff_power)
+        } else {
+            false
+        };
+        if broke {
+            self.hit_stop_until[victim] = f32_max(self.hit_stop_until[victim], self.time + 0.067);
+            self.hit_stop_until[attacker] = f32_max(self.hit_stop_until[attacker], self.time + 0.05);
+        }
+        self.apply_hit_at_time(
+            units,
+            attacker,
+            victim,
+            eff_power,
+            down_val,
+            ix,
+            iy,
+            iz,
+            eff_crit,
+            combo,
+            event_time,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -721,6 +953,18 @@ impl RoomState {
             }
 
             let udef = units.get(self.unit_id[i]);
+            // Tick 12s (720-tick) field auto-repair timers for broken limbs.
+            for p in 0..PART_COUNT {
+                let rem = self.part_repair_ticks[i][p];
+                if rem > 0 {
+                    let next = rem - 1;
+                    self.part_repair_ticks[i][p] = next;
+                    if next == 0 {
+                        self.part_break_mask[i] &= !(1u8 << (p as u8));
+                        self.part_hp[i][p] = PART_MAX_HP[p];
+                    }
+                }
+            }
             let inp = self.inputs[i];
             self.yaw[i] = wrap_angle_f32(inp.yaw);
             self.pitch[i] = f32_clamp(inp.pitch, -1.45, 1.45);
@@ -828,6 +1072,9 @@ impl RoomState {
                     let slot_idx = ((inp.weapon_slot.saturating_sub(1)) as usize).min(2);
                     let bank_idx = (self.form[i] as usize) * 3 + slot_idx;
                     let bank = udef.banks[bank_idx];
+                    if self.is_weapon_bank_locked(i, self.form[i], slot_idx, bank.behavior) {
+                        continue;
+                    }
                     self.weapon[i] = bank.arsenal_idx;
                     let quick_scope =
                         scope_now || (self.time - self.last_scoped_at[i] <= QUICK_SCOPE_GRACE_SEC);
@@ -880,6 +1127,7 @@ impl RoomState {
                                 })
                                 .unwrap_or(max_r);
                             let mut hit_v = None;
+                            let mut hit_part: u8 = PART_TORSO as u8;
                             let mut best_d = wall_t;
                             for v in 0..MAX_SEATS {
                                 if v == i || self.occupied[v] == 0 || self.hp[v] <= 0.0 || self.team[v] == self.team[i] {
@@ -888,26 +1136,35 @@ impl RoomState {
                                 let tx = self.prev_x[v] + (self.x[v] - self.prev_x[v]) * alpha;
                                 let ty = self.prev_y[v] + (self.y[v] - self.prev_y[v]) * alpha;
                                 let tz = self.prev_z[v] + (self.z[v] - self.prev_z[v]) * alpha;
-                                let dx = tx - sx;
-                                let dy = ty - sy;
-                                let dz = tz - sz;
-                                let proj = dx * sfx + dy * sfy + dz * sfz;
-                                if proj <= 0.0 || proj > best_d {
-                                    continue;
-                                }
-                                let px = dx - sfx * proj;
-                                let py = dy - sfy * proj;
-                                let pz = dz - sfz * proj;
-                                if px * px + py * py + pz * pz <= PILOT_HIT_RADIUS * PILOT_HIT_RADIUS {
-                                    best_d = proj;
+                                let vdef = units.get(self.unit_id[v]);
+                                if let Some((th, part)) = Self::raycast_pilot_obb(
+                                    sx,
+                                    sy + 1.6,
+                                    sz,
+                                    sfx,
+                                    sfy,
+                                    sfz,
+                                    best_d,
+                                    tx,
+                                    ty,
+                                    tz,
+                                    self.yaw[v],
+                                    self.pitch[v],
+                                    self.guard[v],
+                                    self.dashing[v],
+                                    vdef.height,
+                                ) {
+                                    best_d = th;
                                     hit_v = Some(v);
+                                    hit_part = part;
                                 }
                             }
                             if let Some(v) = hit_v {
-                                self.apply_hit_at_time(
+                                self.apply_hit_on_part(
                                     units,
                                     i,
                                     v,
+                                    hit_part,
                                     bank.power,
                                     bank.down_value,
                                     sfx,
@@ -1075,14 +1332,35 @@ impl RoomState {
                 if v == owner || self.occupied[v] == 0 || self.hp[v] <= 0.0 || self.team[v] == self.team[owner] {
                     continue;
                 }
-                let ex = nx - self.x[v];
-                let ey = ny - (self.y[v] + 1.6);
-                let ez = nz - self.z[v];
-                if ex * ex + ey * ey + ez * ez <= PILOT_HIT_RADIUS * PILOT_HIT_RADIUS {
-                    self.apply_hit(
+                let rx = nx - self.x[v];
+                let rz = nz - self.z[v];
+                if rx * rx + rz * rz > 18.0 {
+                    continue;
+                }
+                let seg_len = det_sqrt(dx * dx + dy * dy + dz * dz).max(1e-5);
+                let vdef = units.get(self.unit_id[v]);
+                if let Some((_th, part)) = Self::raycast_pilot_obb(
+                    ox,
+                    oy,
+                    oz,
+                    dx / seg_len,
+                    dy / seg_len,
+                    dz / seg_len,
+                    seg_len,
+                    self.x[v],
+                    self.y[v],
+                    self.z[v],
+                    self.yaw[v],
+                    self.pitch[v],
+                    self.guard[v],
+                    self.dashing[v],
+                    vdef.height,
+                ) {
+                    self.apply_hit_on_part(
                         units,
                         owner,
                         v,
+                        part,
                         self.proj_power[k],
                         self.proj_down_val[k],
                         dx,
@@ -1090,8 +1368,11 @@ impl RoomState {
                         dz,
                         false,
                         0,
+                        self.time,
                     );
                     if self.proj_behavior[k] == WeaponBehavior::Tethered as u8 {
+                        let ex = nx - self.x[v];
+                        let ez = nz - self.z[v];
                         let pull_d = det_sqrt(ex * ex + ez * ez).max(1e-4);
                         self.x[v] += (self.x[owner] - self.x[v]) / pull_d * 3.0;
                         self.z[v] += (self.z[owner] - self.z[v]) / pull_d * 3.0;
@@ -1250,6 +1531,12 @@ impl RoomState {
             h = fnv1a_mix_f32(h, self.damage_wear[i]);
             h = fnv1a_mix_u32(h, self.status_bits[i]);
             h = fnv1a_mix_u32(h, (self.unit_id[i] as u32) | ((self.part_break_mask[i] as u32) << 16));
+            for p in 0..PART_COUNT {
+                h = fnv1a_mix_u32(
+                    h,
+                    (self.part_hp[i][p] as u32) | ((self.part_repair_ticks[i][p] as u32) << 8),
+                );
+            }
         }
         h = fnv1a_mix_u32(h, self.world.dmg_len as u32);
         let tn = (self.world.towers.active_count as usize).min(MAX_ACTIVE_TOWERS);
@@ -1920,6 +2207,98 @@ pub extern "C" fn sim_sample_harbour_wave_y(x: f32, z: f32) -> f32 {
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_part_hp_ptr() -> *const u8 {
+    // SAFETY: Single-threaded WASM pointer accessor (100 * 5 bytes).
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.part_hp.as_ptr() as *const u8,
+        None => core::ptr::null(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_part_repair_ticks_ptr() -> *const u16 {
+    // SAFETY: Single-threaded WASM pointer accessor (100 * 5 u16s).
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.part_repair_ticks.as_ptr() as *const u16,
+        None => core::ptr::null(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_part_break_mask(seat: u32) -> u32 {
+    let idx = seat as usize;
+    if idx >= MAX_SEATS {
+        return 0;
+    }
+    // SAFETY: Single-threaded WASM accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.part_break_mask[idx] as u32,
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn sim_raycast_pilot_obb(
+    seat: u32,
+    ox: f32,
+    oy: f32,
+    oz: f32,
+    dx: f32,
+    dy: f32,
+    dz: f32,
+    max_t: f32,
+) -> i32 {
+    let idx = seat as usize;
+    if idx >= MAX_SEATS {
+        return -1;
+    }
+    // SAFETY: Single-threaded WASM accessor.
+    let Some(eng) = (unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() }) else {
+        return -1;
+    };
+    let r = &eng.room;
+    if r.occupied[idx] == 0 {
+        return -1;
+    }
+    let h = eng.units.get(r.unit_id[idx]).height;
+    RoomState::raycast_pilot_obb(
+        ox, oy, oz, dx, dy, dz, max_t, r.x[idx], r.y[idx], r.z[idx], r.yaw[idx], r.pitch[idx],
+        r.guard[idx], r.dashing[idx], h,
+    )
+    .map(|(_, p)| p as i32)
+    .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_apply_part_hit(
+    attacker: u32,
+    victim: u32,
+    part: u32,
+    power: f32,
+    down_val: f32,
+) {
+    // SAFETY: Single-threaded WASM mutation.
+    if let Some(eng) = unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        let t = eng.room.time;
+        eng.room.apply_hit_on_part(
+            &eng.units,
+            attacker as usize,
+            victim as usize,
+            part.min(4) as u8,
+            power,
+            down_val,
+            0.0,
+            0.0,
+            1.0,
+            false,
+            0,
+            t,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2270,5 +2649,107 @@ mod tests {
         assert!(room_a.world.towers.slots[2].is_fallen());
         assert!(room_a.world.towers.slots[3].is_fallen());
         assert!(room_a.waves.revision > 0);
+    }
+
+    #[test]
+    fn five_part_obb_lockout_auto_repair_and_rollback_determinism() {
+        let world = WorldAsset::empty();
+        let mut units = UnitTable::fallback_single();
+        // Configure bank 0 = BeamBolt (primary rifle), bank 2 = RemotePod (DRAGOON/heavy backpack).
+        units.units[0].banks[0].behavior = WeaponBehavior::BeamBolt as u8;
+        units.units[0].banks[0].arsenal_idx = 2;
+        units.units[0].banks[0].power = 40.0;
+        units.units[0].banks[0].recovery = 0.2;
+        units.units[0].banks[2].behavior = WeaponBehavior::RemotePod as u8;
+        units.units[0].banks[2].arsenal_idx = 6;
+        units.units[0].banks[2].pod_count = 4;
+        units.units[0].banks[2].recovery = 0.4;
+        units.units[0].height = 1.0;
+
+        // 1) All 5 OBB parts resolve accurately at yaw=0 (facing +Z, shooter shooting from +Z along -Z).
+        let ray = |ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, guard: u8, yaw: f32, h: f32| {
+            RoomState::raycast_pilot_obb(ox, oy, oz, dx, dy, dz, 60.0, 0.0, 0.0, 0.0, yaw, 0.0, guard, 0, h)
+                .map(|(_, p)| p as usize)
+        };
+        assert_eq!(ray(0.0, 2.78, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_HEAD));
+        assert_eq!(ray(0.0, 1.80, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_TORSO));
+        assert_eq!(ray(-0.84, 1.82, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_LEFT_SHIELD_ARM));
+        assert_eq!(ray(0.84, 1.82, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_RIGHT_WEAPON_ARM));
+        assert_eq!(ray(0.0, 2.02, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.0), Some(PART_BACKPACK_WING));
+        // Guard pulls LeftShieldArm inward toward x=-0.50
+        assert_eq!(ray(-0.50, 1.82, 10.0, 0.0, 0.0, -1.0, 1, 0.0, 1.0), Some(PART_LEFT_SHIELD_ARM));
+        // Height scaling (e.g. 1.5x tall unit raises head center to ~4.17m)
+        assert_eq!(ray(0.0, 4.17, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.5), Some(PART_HEAD));
+
+        // 2) Damage multipliers: Head 1.35x crit, LeftShieldArm 0.85x + shield drain.
+        let mut r = RoomState::new(&world, 501);
+        r.join_seat(0, 0, 0, 0);
+        r.join_seat(1, 1, 0, 0);
+        r.invuln[0] = 0.0;
+        r.invuln[1] = 0.0;
+        let hp0 = r.hp[1];
+        r.apply_hit_on_part(&units, 0, 1, PART_HEAD as u8, 40.0, 10.0, 0.0, 0.0, -1.0, false, 0, 0.0);
+        assert!((hp0 - r.hp[1] - 54.0).abs() < 0.01, "Head crit must be 1.35x (54 dmg)");
+        let hp1 = r.hp[1];
+        let sh1 = r.shield_hp[1];
+        r.apply_hit_on_part(&units, 0, 1, PART_LEFT_SHIELD_ARM as u8, 40.0, 10.0, 0.0, 0.0, -1.0, false, 0, 0.0);
+        assert!((hp1 - r.hp[1] - 34.0).abs() < 0.01, "LeftShieldArm must be 0.85x (34 dmg)");
+        assert!(r.shield_hp[1] < sh1, "LeftShieldArm hit must drain shield_hp");
+
+        // 3) Break RightWeaponArm -> locks primary rifle for 720 ticks (12.0s), then auto-repairs!
+        r.join_seat(1, 1, 0, 0);
+        r.invuln[1] = 0.0;
+        r.apply_hit_on_part(&units, 0, 1, PART_RIGHT_WEAPON_ARM as u8, 120.0, 10.0, 0.0, 0.0, -1.0, false, 0, 0.0);
+        assert_ne!(r.part_break_mask[1] & (1 << PART_RIGHT_WEAPON_ARM), 0);
+        assert_eq!(r.part_repair_ticks[1][PART_RIGHT_WEAPON_ARM], PART_BREAK_LOCKOUT_TICKS);
+        assert!(r.is_weapon_bank_locked(1, 0, 0, WeaponBehavior::BeamBolt as u8));
+        r.inputs[1] = PilotInput { buttons: 1, weapon_slot: 1, ..PilotInput::default() };
+        r.step_tick(&world, &units, DT);
+        assert!(!r.events.iter().any(|e| e.kind == EV_SHOT && e.id == 1), "locked rifle must not fire");
+        assert_eq!(r.part_repair_ticks[1][PART_RIGHT_WEAPON_ARM], PART_BREAK_LOCKOUT_TICKS - 1);
+        for _ in 0..(PART_BREAK_LOCKOUT_TICKS - 1) {
+            r.inputs[1].buttons = 0;
+            r.step_tick(&world, &units, DT);
+        }
+        assert_eq!(r.part_break_mask[1] & (1 << PART_RIGHT_WEAPON_ARM), 0);
+        assert_eq!(r.part_hp[1][PART_RIGHT_WEAPON_ARM], PART_MAX_HP[PART_RIGHT_WEAPON_ARM]);
+        assert!(!r.is_weapon_bank_locked(1, 0, 0, WeaponBehavior::BeamBolt as u8));
+        r.inputs[1] = PilotInput { buttons: 1, weapon_slot: 1, ..PilotInput::default() };
+        r.step_tick(&world, &units, DT);
+        assert!(r.events.iter().any(|e| e.kind == EV_SHOT && e.id == 1), "repaired rifle must fire again");
+
+        // 4) Break BackpackWing -> locks DRAGOON / heavy backpack / Wings of Light burst for 720 ticks.
+        r.apply_hit_on_part(&units, 0, 1, PART_BACKPACK_WING as u8, 120.0, 10.0, 0.0, 0.0, -1.0, false, 0, r.time);
+        assert_ne!(r.part_break_mask[1] & (1 << PART_BACKPACK_WING), 0);
+        assert_eq!(r.part_repair_ticks[1][PART_BACKPACK_WING], PART_BREAK_LOCKOUT_TICKS);
+        assert!(r.is_weapon_bank_locked(1, 0, 2, WeaponBehavior::RemotePod as u8));
+        assert!(r.is_weapon_bank_locked(1, 1, 0, WeaponBehavior::BeamBolt as u8));
+
+        // 5) Respawn resets immediately.
+        r.join_seat(1, 1, 0, 0);
+        assert_eq!(r.part_break_mask[1], 0);
+        assert_eq!(r.part_hp[1], PART_MAX_HP);
+        assert_eq!(r.part_repair_ticks[1], [0; PART_COUNT]);
+
+        // 6) Rollback & determinism preserved with part_hp / part_break_mask / part_repair_ticks.
+        let mut rb = RoomState::new(&world, 612);
+        let mut ring = RollbackRing::new(world.max_chunk_id);
+        rb.join_seat(0, 0, 0, 0);
+        rb.join_seat(1, 1, 0, 0);
+        rb.invuln[0] = 0.0;
+        rb.invuln[1] = 0.0;
+        rb.apply_hit_on_part(&units, 0, 1, PART_RIGHT_WEAPON_ARM as u8, 120.0, 10.0, 0.0, 0.0, -1.0, false, 0, 0.0);
+        ring.save_snapshot(0, &rb);
+        for t in 1..=20u32 {
+            ring.record_all_inputs(t, &rb.inputs);
+            rb.step_tick(&world, &units, DT);
+            ring.save_snapshot(rb.tick, &rb);
+        }
+        let expected_hash = rb.state_hash64(0, 0);
+        let expected_ticks = rb.part_repair_ticks[1];
+        assert_eq!(ring.rollback_and_resim_fixed(&mut rb, &world, &units, 8, 20), 12);
+        assert_eq!(rb.state_hash64(0, 0), expected_hash);
+        assert_eq!(rb.part_repair_ticks[1], expected_ticks);
+        assert_eq!(rb.part_repair_ticks[1][PART_RIGHT_WEAPON_ARM], PART_BREAK_LOCKOUT_TICKS - 20);
     }
 }

@@ -428,5 +428,59 @@ export function impacts({line,sprite,chip,stamp}){
     }
   }
 
-  return {frame,draw,shatter,parry,backCritBurst,podExplosion}
+  function wallSkidSpark(origin,normal,tangent,intensity=0.8,t=0,power=1,seedOffset=97){
+    if(t<0||t>.26||intensity<=.05)return
+    const u=t/.26,fade=power*Math.min(1,intensity)*(1-u*u)
+    if(fade<.01)return
+    sprite(origin,.68+.42*u,.48+.28*u,gold,fade*1.25,1,u*1.7)
+    const count=Math.max(4,Math.round(8*intensity))
+    for(let i=0;i<count;i++){
+      const n=seedOffset+i*23
+      const spread=(seed(n)-.5)*.9
+      const lift=.25+.65*seed(n+1)
+      const spd=(12+16*seed(n+2))*intensity
+      v.copy(tangent).multiplyScalar(-1)
+        .addScaledVector(normal,.38+.52*seed(n+3))
+        .addScaledVector(up,lift*.45)
+      if(tangent.lengthSq()>.01){
+        x.crossVectors(normal,tangent).normalize()
+        v.addScaledVector(x,spread)
+      }
+      v.normalize().multiplyScalar(spd)
+      const t0=Math.max(0,t-.028)
+      a.copy(origin).addScaledVector(v,t0)
+      b.copy(origin).addScaledVector(v,t)
+      a.y-=5.5*t0*t0
+      b.y-=5.5*t*t
+      line(a,b,.042*(1-u)+.008,.006,i%2?cream:gold,fade*1.45,.04)
+      if(i%3===0)chip(b,n,t,.055,steel,fade,fade*1.1)
+    }
+  }
+
+  function partBreakSpark(origin,normal,intensity=1,t=0,power=1,seedOffset=131){
+    if(t<0||t>.42||intensity<=.05)return
+    const u=t/.42,fade=power*Math.min(1,intensity)*(1-u*u)
+    if(fade<.01)return
+    sprite(origin,1.15+.65*u,.95+.52*u,hot,fade*1.35,4,seedOffset*.02,t*3.0)
+    sprite(origin,.85+.3*u,.75+.25*u,cream,fade*1.15,1,t*1.2)
+    const count=12
+    for(let i=0;i<count;i++){
+      const n=seedOffset+i*19
+      const ang=i*2.39996+seed(n)
+      const elev=.1+.8*seed(n+1)
+      const r=Math.sqrt(Math.max(0,1-elev*elev))
+      v.set(Math.cos(ang)*r,elev,Math.sin(ang)*r)
+      if(normal)v.addScaledVector(normal,.45)
+      v.normalize().multiplyScalar(8+14*seed(n+2))
+      const t0=Math.max(0,t-.032)
+      a.copy(origin).addScaledVector(v,t0)
+      b.copy(origin).addScaledVector(v,t)
+      a.y-=8*t0*t0
+      b.y-=8*t*t
+      line(a,b,.06*(1-u)+.008,.008,i%2?hot:gold,fade*1.4,.04)
+      if(i%4===0)chip(b,n,t,.075,alloy,fade,fade*1.25)
+    }
+  }
+
+  return {frame,draw,shatter,parry,backCritBurst,podExplosion,wallSkidSpark,partBreakSpark}
 }

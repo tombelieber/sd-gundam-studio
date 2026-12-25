@@ -1,10 +1,22 @@
 import { Matrix4, Quaternion, Vector3, MathUtils } from 'three'
 import { worldAim } from './aim-swing.mjs'
+import { clampHingeQuaternion, R1_R6_LIMITS, solveTwoBoneIK } from './motion-ik.mjs'
 import { recoilChannel } from './recoil.mjs'
 import { resolveRigBody, resolveRigJoints, resolveRigPelvis } from './unit-rig-adapter.mjs'
 
 const up=new Vector3(0,1,0),down=new Vector3(0,-1,0),vent=new Vector3(0,.025,1)
 const identity=new Quaternion()
+
+export function solveAimIK(root, target, len1, len2, pole, out = null) {
+  return solveTwoBoneIK(
+    root.x, root.y, root.z,
+    target.x, target.y, target.z,
+    len1, len2,
+    pole?.x ?? 0, pole?.y ?? 0, pole?.z ?? 1,
+    R1_R6_LIMITS.R5_ELBOW_MIN, R1_R6_LIMITS.R5_ELBOW_MAX,
+    out
+  )
+}
 
 export function sightJoints(){
   const delta=new Quaternion(),parent=new Quaternion()
@@ -65,6 +77,11 @@ export function sightJoints(){
     swing(shoulder,muzzle,up,target,amount*.43)
     if(linked)join()
     swing(elbow,muzzle,up,target,amount)
+    // Only clamp R5 elbow flexion when operating on Cartridge v2 rigs (zero legacy shift).
+    if(rig?.byName?.Unit&&!rig?.byName?.['ZGMF-X20A']){
+      clampHingeQuaternion(elbow.quaternion,R1_R6_LIMITS.R5_ELBOW_MIN,R1_R6_LIMITS.R5_ELBOW_MAX)
+      elbow.updateMatrixWorld(true)
+    }
     if(linked)join()
   }
 

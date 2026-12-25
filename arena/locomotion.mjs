@@ -3,7 +3,13 @@ import { makeBank } from './locomotion-carve.mjs'
 import { floorAt } from './map.mjs'
 import { footwork } from './locomotion-feet.mjs'
 import { poseLayers } from './locomotion-pose.mjs'
-import { isUnitRigReady, resolveRigJoints } from './unit-rig-adapter.mjs'
+import {
+  clampRigJointsR1R6,
+  createHitStopController,
+  createSecondarySpringPool,
+  detectWallSkid,
+} from './motion-ik.mjs'
+import { isUnitRigReady, resolveRigJoints, resolveRigSkirts } from './unit-rig-adapter.mjs'
 
 const {clamp,damp,lerp,smoothstep}=MathUtils
 const gap=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from))
@@ -36,6 +42,11 @@ export function locomotion(rig,asset){
   const pose=poseLayers(rig,asset)
   const carveTurn=makeBank()
   const bankPose=new Quaternion()
+  const skirts=resolveRigSkirts(rig.byName)
+  const secondaryNodes=[skirts.skirtL,skirts.skirtR,skirts.rearSkirtL,skirts.rearSkirtR].filter(Boolean)
+  const secondaryPool=createSecondarySpringPool(Math.max(4,secondaryNodes.length),92,14)
+  const hitStop=createHitStopController()
+  const wallSkidOut={hit:false,nx:0,ny:0,nz:0,cx:0,cy:0,cz:0,dvx:0,dvy:0,dvz:0,pushX:0,pushZ:0,angleDeg:90,intensity:0,scrapeCue:false}
   const lean=spring(),roll=spring(),airborne=spring(),stop=spring(),carry=spring(),focus=spring()
   const drive=spring(),power=spring(),braces=spring(),steer=spring(),pivot=spring()
   let fresh=true,prevSpeed=0,prevVy=0,prevDash=false,prevYaw=0
@@ -48,11 +59,22 @@ export function locomotion(rig,asset){
     mesh.position.set(0,base,0)
     mesh.quaternion.identity()
     feet?.reset()
+    secondaryPool.reset()
+    hitStop.reset()
     fresh=true
   }
 
   function update(p,state,dt,t,{hero=false,reduced=false}={}){
-    dt=clamp(dt,.0001,.11)
+    const rawDt=clamp(dt,.0001,.11)
+    if((p?.hitStopUntil??0)>(state?.time??0)&&!hitStop.active){
+      hitStop.trigger(4,'combat')
+    }
+    const hs=hitStop.advance(rawDt)
+    dt=hs.frozen?0:hs.animDt
+    if(dt===0){
+      root.position.set(p.x,p.y,p.z)
+      return wallSkidOut
+    }
     const speed=Math.hypot(p.vx,p.vz)
     const grounded=floorAt(p.x,p.z,.92,state.damageChunks,p.y,3.2,state.airspace)
     const h=Math.max(0,p.y-grounded)
@@ -152,11 +174,28 @@ export function locomotion(rig,asset){
       offset,.46*Math.sin(pitch)*(1-m.air)+.23*travel)
     pose(p,m)
     feet?.update(p,state,m,1-m.air)
+    if(!reduced&&secondaryNodes.length>0){
+      const accelFwd=(speed-prevSpeed)/Math.max(dt,.008)
+      const yawRate=gap(prevYaw,angle)/Math.max(dt,.008)
+      secondaryPool.step(dt,accelFwd*0.35,sideways*6,yawRate)
+      for(let i=0;i<secondaryNodes.length;i++){
+        secondaryNodes[i].rotateX(secondaryPool.pitch(i)*0.22)
+        secondaryNodes[i].rotateZ(secondaryPool.roll(i)*0.18)
+      }
+    }
+    if(rig.byName?.Unit&&!rig.byName?.['ZGMF-X20A'])clampRigJointsR1R6(rig.byName)
+    if(Array.isArray(state?.boxes)&&speed>=14){
+      detectWallSkid(p.x,p.y,p.z,p.vx||0,p.vy||0,p.vz||0,0.92,state.boxes,wallSkidOut)
+    }else{
+      wallSkidOut.hit=false
+      wallSkidOut.scrapeCue=false
+    }
     fresh=false
     prevSpeed=speed;prevVy=vy;prevDash=dash;prevYaw=angle
     compression=damp(compression,0,11.4,dt)
     launch=damp(launch,0,8.4,dt)
     impulse=damp(impulse,0,6.8,dt)
+    return wallSkidOut
   }
-  return {reset,update}
+  return {reset,update,hitStop}
 }

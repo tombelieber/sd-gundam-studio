@@ -105,7 +105,7 @@ function main() {
     if (res1.status !== 0) process.exit(res1.status || 1)
   }
   if (timing.length > 0) {
-    const timingConcurrency = Math.min(2, customConcurrency ?? 2)
+    const timingConcurrency = 1
     const res2 = runNodeTest(timing, { concurrency: timingConcurrency, extraArgs: extraFlags })
     if (res2.status !== 0) process.exit(res2.status || 1)
   }
@@ -113,7 +113,7 @@ function main() {
   const elapsedMs = performance.now() - started
   if (explicitFiles.length === 0) {
     appendPerfSample('unitTests', elapsedMs, { files: files.length, concurrency: fastConcurrency })
-    console.log(`[run-tests] PASS (${files.length} files in ${(elapsedMs / 1000).toFixed(2)}s, parallel=${fastConcurrency}, timing=2)`)
+    console.log(`[run-tests] PASS (${files.length} files in ${(elapsedMs / 1000).toFixed(2)}s, parallel=${fastConcurrency}, timing=1)`)
   }
 }
 

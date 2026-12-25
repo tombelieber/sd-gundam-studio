@@ -9,7 +9,7 @@ import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
 import {landmarks} from './landmarks.mjs'
 import {plate,glass,type,armor,clock,hints,metrics,blue,red,ink,gold} from './instruments.mjs'
 import {weapons,compact,ultRing,readWeaponState} from './weapon-readout.mjs'
-import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawDamageFlash,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawDragoonModeBadge,drawWeaponModeBadge,collectOverheadEmotes,drawOverheadEmotes,reticleResourceState} from './hud-tactical.mjs'
+import {drawCompass,drawTopControls,drawKillFeed,drawLowHpVignette,drawDamageFlash,drawUltCallout,drawUltVignette,drawUltBanner,drawOverdriveVignette,drawShieldLowFlicker,drawMiniRoster,drawAutoHealBadge,drawShieldStatusPill,drawLimbStatusIndicator,drawDragoonModeBadge,drawWeaponModeBadge,collectOverheadEmotes,drawOverheadEmotes,reticleResourceState} from './hud-tactical.mjs'
 import { SHIELD_BREAK_COOLDOWN } from './sim-constants.mjs'
 import {drawCreatorWatermark} from './creator-watermark.mjs'
 import {isZhLocale,normalizeLocale} from './locale.mjs'
@@ -1182,6 +1182,8 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
         hudRectsScratch.shieldPill=sb
         if(gpuHud&&sb)glassLayoutScratch.shieldPill={left:sb.left,top:sb.top,right:sb.right,bottom:sb.bottom,radius:9*shScale}
       }
+      const limbY=Math.max(safe+54,shY-26*shScale)
+      hudRectsScratch.limbStatus=drawLimbStatusIndicator(g,shX,limbY,me,opts,code,state.time??t,!!opts.reduced,shScale)
       if(curWeapon===6){
         const dmX=stacked?Math.max(x,tools.right+8):touch?Math.max(8+safeLeft,Math.round(box.x+146*box.s-80)):hudRight
         const dmY=stacked?Math.max(safe+54,compactY+112):touch?Math.max(safe+54,box.y-23):Math.round(h-pad-safeBottom-178*size)

@@ -37,6 +37,8 @@ pub struct RoomSnapshot {
     pub dashing: [u8; MAX_SEATS],
     pub target: [i8; MAX_SEATS],
     pub part_break_mask: [u8; MAX_SEATS],
+    pub part_hp: [[u8; 5]; MAX_SEATS],
+    pub part_repair_ticks: [[u16; 5]; MAX_SEATS],
     pub combo: [u8; MAX_SEATS],
     pub scoping: [u8; MAX_SEATS],
     pub pending_unit: [u16; MAX_SEATS],
@@ -146,6 +148,8 @@ impl RoomSnapshot {
             dashing: [0; MAX_SEATS],
             target: [-1; MAX_SEATS],
             part_break_mask: [0; MAX_SEATS],
+            part_hp: [crate::PART_MAX_HP; MAX_SEATS],
+            part_repair_ticks: [[0; 5]; MAX_SEATS],
             combo: [0; MAX_SEATS],
             scoping: [0; MAX_SEATS],
             pending_unit: [0; MAX_SEATS],
@@ -260,6 +264,8 @@ impl RoomSnapshot {
         self.dashing = r.dashing;
         self.target = r.target;
         self.part_break_mask = r.part_break_mask;
+        self.part_hp = r.part_hp;
+        self.part_repair_ticks = r.part_repair_ticks;
         self.combo = r.combo;
         self.scoping = r.scoping;
         self.pending_unit = r.pending_unit;
@@ -366,6 +372,8 @@ impl RoomSnapshot {
         r.dashing = self.dashing;
         r.target = self.target;
         r.part_break_mask = self.part_break_mask;
+        r.part_hp = self.part_hp;
+        r.part_repair_ticks = self.part_repair_ticks;
         r.combo = self.combo;
         r.scoping = self.scoping;
         r.pending_unit = self.pending_unit;
