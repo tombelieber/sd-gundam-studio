@@ -5,7 +5,7 @@ import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import * as T from 'three'
 import { bakeRig, detectRigProfile, LEGACY_RIGID_RE } from './bake-rig.mjs'
-import { TRIO_UNITS } from './bake-trio.mjs'
+const CARTRIDGE_SLUGS = ['destiny', 'infinite-justice', 'legend']
 import { decodeMotion } from './articulation.mjs'
 
 const BUFFER_TYPES = [
@@ -257,7 +257,7 @@ test('TRIO_ROOT baked trio units validate v3 headers, link caps, and LOD budgets
 }, async () => {
   const trioRoot = path.resolve(process.env.TRIO_ROOT)
   const bakedDir = path.resolve('output/trio-baked')
-  for (const unit of TRIO_UNITS) {
+  for (const unit of CARTRIDGE_SLUGS) {
     const bakedPath = path.join(bakedDir, `${unit}.bin`)
     const packed = fs.existsSync(bakedPath)
       ? fs.readFileSync(bakedPath)

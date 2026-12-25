@@ -5,6 +5,8 @@ import { coatLights } from './armament-optics-coat.mjs'
 import { locomotion } from './locomotion.mjs'
 import { floorAt } from './map.mjs'
 import { uploadRange } from './zero-copy.mjs'
+import { createDamageVfxPool, resolveVfxBinding } from './vfx-blocks.mjs'
+import { computeDamageState } from './status-registry.mjs'
 import { LOD_CULLED, createSphereSlab, isWasmSimdActive } from './wasm-accel.mjs'
 import { upgradeGeometryForWebGPU, disableAutoInstanceColor } from './tsl-helpers.mjs'
 
@@ -259,6 +261,7 @@ function pilot(asset,enemy,coarseMobile=false){
   const motion=locomotion(rig,asset)
   const motionOpts={hero:false,reduced:false}
   let lastYaw=0,initialized=false,walk=0,air=0,tilt=0,run=0,spin=0,strafe=0,poseParity=0,pendingPoseDt=0,framesSincePose=0
+  let damageVfxTimer=0
   const base=mesh.position.y
   function displayPose(p,state,dt,t,menu,sway){
     root.position.set(p.x,p.y,p.z)
@@ -356,6 +359,26 @@ function pilot(asset,enemy,coarseMobile=false){
       motion.update(p,state,poseDt,t,motionOpts)
     }
     mat.emissive.setRGB(hit*.87+glow*.03,hit*.38+pulse*.052,glow*.09+(p.invuln||0)*.03+pulse*.14)
+    const dmgState=computeDamageState(p.hp??p.maxHp??450,p.maxHp??450,asset?.spec?.damageModel)
+    const wear=Number.isFinite(p.damageWear)&&p.damageWear>0?p.damageWear:dmgState.wear
+    if(mat.userData.uInstCondition?.value){
+      mat.userData.uInstCondition.value.set(Math.min(1,hit),wear,Math.min(1,glow+(p.overdrive>0?0.8:0)),p.cloaked?0.75:0)
+    }
+    if(dmgState.sparks||dmgState.smoke){
+      damageVfxTimer-=dt
+      if(damageVfxTimer<=0&&rig.root.parent?.userData?.damageVfxPool){
+        damageVfxTimer=0.14
+        const poolVfx=rig.root.parent.userData.damageVfxPool
+        const vents=asset?.spec?.sockets?.damageVents||['DamageVent0','DamageVent1']
+        const ventNode=rig.byName[vents[0]]||rig.byName.Torso||rig.byName['ZGMF-X20A']
+        const vx=ventNode?ventNode.matrixWorld.elements[12]:p.x
+        const vy=ventNode?ventNode.matrixWorld.elements[13]:(p.y+1.8)
+        const vz=ventNode?ventNode.matrixWorld.elements[14]:p.z
+        const bind=resolveVfxBinding(asset?.spec,'damage')
+        if(dmgState.sparks)poolVfx.spawnSpark(vx,vy,vz,bind?.color||'#ffba52',2)
+        if(dmgState.smoke)poolVfx.spawnSmoke(vx,vy+0.25,vz,0.08)
+      }
+    }
     gestures.tick(p,dt)
     root.updateMatrixWorld(true)
   }
@@ -384,6 +407,8 @@ export function formation(scene,assets,options=null){
   const coarseMobile=!!options?.coarseMobile
   const pool=[]
   const bySeat=new Map()
+  const damageVfxPool=createDamageVfxPool(scene)
+  if(scene?.userData)scene.userData.damageVfxPool=damageVfxPool
   const firstAsset=()=>assets?.[0]||assets?.find?.(Boolean)||null
   const proxyByUnit=new Map()
   const ensureProxy=unitId=>{
@@ -702,6 +727,7 @@ export function formation(scene,assets,options=null){
       for(let si=0;si<128;si++)if(seatEventBuckets[si].length)seatEventBuckets[si].length=0
     }
     proxies.end()
+    damageVfxPool.step(dt)
   }
   function prepare(){
     const primary=firstAsset()
@@ -770,6 +796,7 @@ export function formation(scene,assets,options=null){
     // or switches modes. Clear match-specific gestures and motion instead.
     bySeat.clear()
     proxies.clear()
+    damageVfxPool.clear()
     for(const m of pool){m.seat=-1;m.reset()}
   }
   function anchor(id,name,out){
@@ -784,6 +811,7 @@ export function formation(scene,assets,options=null){
     clear(){
       bySeat.clear()
       proxies.dispose()
+      damageVfxPool.dispose()
       for(const p of pool)p?.dispose()
       pool.length=0
     }

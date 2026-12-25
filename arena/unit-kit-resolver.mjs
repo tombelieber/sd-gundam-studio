@@ -1,8 +1,9 @@
 // Zero-allocation pre-indexed unit kit resolver for DO tick (< 0.25ms) and HUD.
 // All tables are frozen and pre-computed at module load time.
 
-import { UNIT_SPECS } from './unit-specs.mjs'
+import { UNIT_SPECS, registerUnitSpec } from './unit-specs.mjs'
 import { ExRegistry } from './unit-registry.mjs'
+import { resolveCartridgeLocaleName, resolveCartridgeShortTag } from './cartridge-format.mjs'
 
 const DEFAULT_LOD_POLICY = Object.freeze({
   heroMinLod: 0,
@@ -10,8 +11,8 @@ const DEFAULT_LOD_POLICY = Object.freeze({
   mobileRivalMinLod: 2
 })
 
-const PLAYABLE_UNITS = Object.freeze(UNIT_SPECS.slice(0, 4))
-const PLAYABLE_COUNT = PLAYABLE_UNITS.length
+const PLAYABLE_UNITS = [...UNIT_SPECS.slice(0, 4)]
+const PLAYABLE_COUNT = () => PLAYABLE_UNITS.length
 
 function buildWeaponDescriptor(bank, isAlt) {
   const alt = isAlt && bank.altMode ? bank.altMode : null
@@ -84,11 +85,21 @@ const WEAPON_BASE_TABLE = []
 const WEAPON_ALT_TABLE = []
 const ULT_FAST_TABLE = []
 const ULT_FULL_TABLE = []
+const AUDIO_TABLE = []
+const VFX_TABLE = []
+const TIMELINE_TABLE = []
+const SOCKETS_TABLE = []
+const HIDE1P_TABLE = []
+const ATTACH_TABLE = []
+const CAPS_TABLE = []
+const DAMAGE_TABLE = []
+const REACTIONS_TABLE = []
+const STATUS_PROFILE_TABLE = []
+const LOCALES_TABLE = []
 
-for (let i = 0; i < PLAYABLE_COUNT; i++) {
-  const spec = PLAYABLE_UNITS[i]
+function indexCartridgeEntry(spec, idx) {
   const c = spec.chassis
-  CHASSIS_TABLE.push(Object.freeze({
+  CHASSIS_TABLE[idx] = Object.freeze({
     unitId: spec.unitId,
     slug: spec.slug,
     code: spec.code,
@@ -101,17 +112,17 @@ for (let i = 0; i < PLAYABLE_COUNT; i++) {
     eye1PNode: c.eye1PNode,
     mobilityMod: c.mobilityMod,
     lodPolicy: spec.lodPolicy ?? DEFAULT_LOD_POLICY
-  }))
+  })
 
   const d = spec.defense
-  DEFENSE_TABLE.push(Object.freeze({
+  DEFENSE_TABLE[idx] = Object.freeze({
     type: d.type,
     activeE: d.activeE ?? null,
     passiveG: d.passiveG ?? d.passiveF ?? null,
     shieldBreakMult: d.shieldBreakMult ?? 1.0,
     hasCounter: Boolean(d.hasCounter),
     hidePassiveSlot: Boolean(d.hidePassiveSlot)
-  }))
+  })
 
   const fList = []
   const wBaseForms = []
@@ -145,15 +156,42 @@ for (let i = 0; i < PLAYABLE_COUNT; i++) {
     uFullForms.push(buildUltDescriptor(spec, form, true))
   }
 
-  FORMS_TABLE.push(Object.freeze(fList))
-  WEAPON_BASE_TABLE.push(Object.freeze(wBaseForms))
-  WEAPON_ALT_TABLE.push(Object.freeze(wAltForms))
-  ULT_FAST_TABLE.push(Object.freeze(uFastForms))
-  ULT_FULL_TABLE.push(Object.freeze(uFullForms))
+  FORMS_TABLE[idx] = Object.freeze(fList)
+  WEAPON_BASE_TABLE[idx] = Object.freeze(wBaseForms)
+  WEAPON_ALT_TABLE[idx] = Object.freeze(wAltForms)
+  ULT_FAST_TABLE[idx] = Object.freeze(uFastForms)
+  ULT_FULL_TABLE[idx] = Object.freeze(uFullForms)
+  AUDIO_TABLE[idx] = spec.audioPreset ?? Object.freeze({})
+  VFX_TABLE[idx] = spec.vfxBindings ?? Object.freeze({})
+  TIMELINE_TABLE[idx] = spec.actionTimeline ?? Object.freeze({})
+  SOCKETS_TABLE[idx] = spec.sockets ?? Object.freeze({})
+  HIDE1P_TABLE[idx] = Object.freeze(Array.isArray(spec.hideIn1P) ? spec.hideIn1P : [])
+  ATTACH_TABLE[idx] = spec.attachmentStates ?? Object.freeze({})
+  CAPS_TABLE[idx] = spec.capabilities ?? Object.freeze({})
+  DAMAGE_TABLE[idx] = spec.damageModel ?? null
+  REACTIONS_TABLE[idx] = spec.reactions ?? null
+  STATUS_PROFILE_TABLE[idx] = spec.statusProfiles ?? null
+  LOCALES_TABLE[idx] = spec.locales ?? null
+}
+
+for (let i = 0; i < PLAYABLE_UNITS.length; i++) {
+  indexCartridgeEntry(PLAYABLE_UNITS[i], i)
+}
+
+/** Register a Cartridge v2 spec dynamically (zero code edits per new Gundam). */
+export function registerCartridgeSpec(spec) {
+  if (!spec || !Number.isInteger(spec.unitId) || spec.unitId < 0) return null
+  const idx = spec.unitId
+  if (!PLAYABLE_UNITS[idx] || PLAYABLE_UNITS[idx].slug !== spec.slug) {
+    try { registerUnitSpec(spec, { override: true }) } catch {}
+  }
+  PLAYABLE_UNITS[idx] = spec
+  indexCartridgeEntry(spec, idx)
+  return spec
 }
 
 function normUnitId(unitId) {
-  return (unitId >= 0 && unitId < PLAYABLE_COUNT && (unitId | 0) === unitId) ? unitId : 0
+  return (unitId >= 0 && unitId < PLAYABLE_COUNT() && (unitId | 0) === unitId && PLAYABLE_UNITS[unitId]) ? unitId : 0
 }
 
 function normFormIdx(uid, formIdx) {
@@ -162,12 +200,12 @@ function normFormIdx(uid, formIdx) {
   return (n >= 0 && n < forms.length) ? n : 0
 }
 
-/** Return true only for built-in playable unit IDs 0..3. */
+/** Return true only for registered playable unit IDs. */
 export function isValidPlayableUnit(unitId) {
-  return Number.isInteger(unitId) && unitId >= 0 && unitId <= 3
+  return Number.isInteger(unitId) && unitId >= 0 && unitId < PLAYABLE_COUNT() && Boolean(PLAYABLE_UNITS[unitId])
 }
 
-/** Return the frozen array of built-in playable UnitManifests (0..3). */
+/** Return the registered playable UnitManifests. */
 export function listPlayableUnits() {
   return PLAYABLE_UNITS
 }
@@ -175,6 +213,59 @@ export function listPlayableUnits() {
 /** Zero-allocation manifest lookup (defaults out-of-range IDs to unit 0). */
 export function resolveUnitSpec(unitId = 0) {
   return PLAYABLE_UNITS[normUnitId(unitId)]
+}
+
+export function resolveUnitAudioPreset(unitId = 0, weapon = 1) {
+  const table = AUDIO_TABLE[normUnitId(unitId)]
+  return table?.[weapon] ?? null
+}
+
+export function resolveUnitVfxBindings(unitId = 0) {
+  return VFX_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitActionTimeline(unitId = 0, actionId = null) {
+  const table = TIMELINE_TABLE[normUnitId(unitId)]
+  return actionId ? (table?.[actionId] ?? null) : table
+}
+
+export function resolveUnitSockets(unitId = 0) {
+  return SOCKETS_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitHideIn1P(unitId = 0) {
+  return HIDE1P_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitAttachmentState(unitId = 0, formId = 'standard', slot = 1) {
+  const table = ATTACH_TABLE[normUnitId(unitId)]
+  return table?.[`${formId}:slot${slot}`] ?? null
+}
+
+export function resolveUnitCapabilities(unitId = 0) {
+  return CAPS_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitDamageModel(unitId = 0) {
+  return DAMAGE_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitReactions(unitId = 0) {
+  return REACTIONS_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitStatusProfiles(unitId = 0) {
+  return STATUS_PROFILE_TABLE[normUnitId(unitId)]
+}
+
+export function resolveUnitLocaleName(unitId = 0, locale = 'en') {
+  const spec = PLAYABLE_UNITS[normUnitId(unitId)]
+  return resolveCartridgeLocaleName(spec, locale)
+}
+
+export function resolveUnitLocaleShortTag(unitId = 0, locale = 'en') {
+  const spec = PLAYABLE_UNITS[normUnitId(unitId)]
+  return resolveCartridgeShortTag(spec, locale)
 }
 
 /** Zero-allocation chassis descriptor lookup. */

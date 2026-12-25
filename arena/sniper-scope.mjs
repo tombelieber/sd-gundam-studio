@@ -38,7 +38,7 @@ const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * Math.max(0,
 
 export function pilotHasSniperScope(pilot, curWeapon = pilot?.weapon) {
   if (!pilot || curWeapon !== SNIPER_WEAPON) return false
-  if (!isValidPlayableUnit(pilot.unit) || pilot.unit === 0) return true
+  if (!isValidPlayableUnit(pilot.unit)) return true
   const spec = resolveActiveWeaponSpec(pilot.unit, pilot.mobilityMode ? 1 : 0, 2, pilot.altMask || 0)
   return Boolean(spec?.scope || spec?.behavior === 'hitscan-sniper')
 }

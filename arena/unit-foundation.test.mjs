@@ -550,7 +550,7 @@ describe('unit-rig-adapter: semantic joint resolution & detectRigCaps', () => {
     assert.equal(resolveRigHead(sf), sf.Helmet)
 
     const j = resolveRigJoints(sf)
-    assert.equal(j.isLegacyFreedom, true)
+    assert.equal(j.hasLegacyBodyFrame, true)
     assert.equal(j.body, sf['ZGMF-X20A'])
     assert.equal(j.pelvis, sf.Pelvis)
     assert.equal(j.head, sf.Helmet)
@@ -605,7 +605,7 @@ describe('unit-rig-adapter: semantic joint resolution & detectRigCaps', () => {
     assert.equal(resolveRigHead(destiny), destiny.Head)
 
     const j = resolveRigJoints(destiny)
-    assert.equal(j.isLegacyFreedom, false)
+    assert.equal(j.hasLegacyBodyFrame, false)
     assert.equal(j.eye1P, destiny.Eye1P)
     assert.equal(j.armL, destiny.ArmL)
     assert.equal(j.handR, destiny.HandR)
@@ -714,7 +714,7 @@ describe('unit-rig-adapter: semantic joint resolution & detectRigCaps', () => {
       assert.equal(resolveRigBody(input), null)
       assert.equal(resolveRigPelvis(input), null)
       assert.equal(resolveRigHead(input), null)
-      assert.equal(resolveRigJoints(input).isLegacyFreedom, false)
+      assert.equal(resolveRigJoints(input).hasLegacyBodyFrame, false)
       assert.equal(resolveRigJoints(input).body, null)
       assert.deepEqual(resolveRigSkirts(input), {
         skirtL: null,

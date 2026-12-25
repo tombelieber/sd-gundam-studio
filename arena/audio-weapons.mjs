@@ -1,55 +1,25 @@
-// Muzzle, contact and firing-hand bias are independent. Delayed missiles
-// must retain the weapon on the event even if the pilot has switched slots.
-const guns = {
-  1: ['slash', 'cleave', 0],
-  2: ['shot', 'confirm', 0],
-  3: ['missile', 'concuss', 0],
-  4: ['burst', 'collapse', 0],
-  5: ['linked', 'punchThrough', 0],
-  6: ['remoteGun', 'arcHit', 0],
-  7: ['rails', 'railHit', 0],
-  8: ['core', 'coreHit', 0],
-  9: ['sidearm', 'sideHit', .42],
-  10: ['sidearm', 'sideHit', -.42]
-}
+// Data-driven weapon audio resolver reading audioPreset straight from Unit Cartridges (D5).
+// Zero hardcoded unit IDs or per-unit muzzle tables.
+import { resolveUnitAudioPreset } from './unit-kit-resolver.mjs'
+
+const fallbackByType = { slash: 1, shot: 2, missile: 3, burst: 4 }
 const returnStroke = ['backhand', 'glance', .35]
 const finalStroke = ['scythe', 'rupture', -.22]
-const fallback = { slash: 1, shot: 2, missile: 3, burst: 4 }
-const trioMuzzles = {
-  1: {
-    1: ['shot', 'confirm', .24],
-    2: ['linked', 'punchThrough', 0],
-    3: ['slash', 'cleave', -.18],
-    4: ['core', 'coreHit', 0],
-    5: ['sidearm', 'sideHit', -.32],
-    6: ['burst', 'collapse', 0]
-  },
-  2: {
-    1: ['shot', 'confirm', .24],
-    2: ['rails', 'railHit', 0],
-    3: ['slash', 'cleave', .22],
-    4: ['sidearm', 'sideHit', -.28],
-    5: ['sidearm', 'sideHit', -.34],
-    6: ['missile', 'concuss', 0]
-  },
-  3: {
-    1: ['shot', 'confirm', .22],
-    2: ['missile', 'concuss', 0],
-    3: ['slash', 'cleave', .18],
-    4: ['remoteGun', 'arcHit', 0],
-    5: ['remoteGun', 'arcHit', 0],
-    6: ['core', 'coreHit', 0]
-  }
-}
+
 export function muzzle(event) {
-  if (event?.unit > 0 && trioMuzzles[event.unit]?.[event.weapon]) {
-    return trioMuzzles[event.unit][event.weapon]
+  if (!event) return null
+  const unitId = Number.isInteger(event.unit) ? event.unit : 0
+  const preset = event.weapon ? resolveUnitAudioPreset(unitId, event.weapon) : null
+  if (unitId > 0 && preset?.fire) {
+    return [preset.fire, preset.hit || 'confirm', preset.pan ?? 0]
   }
-  const kind = fallback[event.type]
+  const kind = fallbackByType[event.type]
   if (!kind) return null
   if (kind === 1 && event.combo === 2) return returnStroke
   if (kind === 1 && event.combo === 3) return finalStroke
-  return guns[event.weapon] ?? guns[kind]
+  if (preset?.fire) return [preset.fire, preset.hit || 'confirm', preset.pan ?? 0]
+  const fbPreset = resolveUnitAudioPreset(0, kind)
+  return fbPreset ? [fbPreset.fire, fbPreset.hit, fbPreset.pan ?? 0] : null
 }
 
 export function guardSide(mask) {
@@ -57,10 +27,12 @@ export function guardSide(mask) {
 }
 
 export function impact(event) {
-  if (event.blocked) return 'deflect'
-  if (event.weapon === 1 && event.combo === 2) return returnStroke[1]
-  if (event.weapon === 1 && event.combo === 3) return finalStroke[1]
-  return guns[event.weapon]?.[1] ?? 'confirm'
+  if (event?.blocked) return 'deflect'
+  if (event?.weapon === 1 && event?.combo === 2) return returnStroke[1]
+  if (event?.weapon === 1 && event?.combo === 3) return finalStroke[1]
+  const unitId = Number.isInteger(event?.unit) ? event.unit : 0
+  const preset = event?.weapon ? resolveUnitAudioPreset(unitId, event.weapon) : null
+  return preset?.hit ?? 'confirm'
 }
 
 // One contact accent per volley. A full hit takes precedence over a ricochet
@@ -75,7 +47,7 @@ export function contacts(events, pilotId) {
     if (!strike || (strike.blocked && !event.blocked) ||
       (!!strike.blocked === !!event.blocked && event.amount > strike.amount)) strike = event
   }
-  return {strike, kill, fired}
+  return { strike, kill, fired }
 }
 
 // One incoming impact accent per tick. Unblocked hull damage always takes

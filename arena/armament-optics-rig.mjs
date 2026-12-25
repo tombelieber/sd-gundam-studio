@@ -5,6 +5,18 @@ import { ribbons } from '../stage/ribbons.js'
 import { applyMotion } from './articulation.mjs'
 import { lightRig } from './armament-optics-material.mjs'
 import { sightMask } from './armament-sight.mjs'
+import { resolveUnitCapabilities } from './unit-kit-resolver.mjs'
+
+function hasWingOptics(pilot){
+  const nodes=pilot?.byName
+  if(!nodes)return false
+  const caps=pilot.asset?.spec?.capabilities||resolveUnitCapabilities(pilot.mesh?.userData?.gear?.unitId??0)
+  const wingNodes=caps?.wingEmission?.nodes
+  if(Array.isArray(wingNodes)&&wingNodes.length){
+    for(let i=0;i<wingNodes.length;i++)if(nodes[wingNodes[i]]&&/^Veil/.test(wingNodes[i]))return true
+  }
+  return Boolean(nodes['Veil0.L']&&nodes['Veil0.R'])
+}
 
 // The stage attaches four optical layers to each Veil hinge. Retain the
 // meshes between respawns and copy the live matrices. The effects need no
@@ -52,7 +64,7 @@ function sampler(asset){
     if(!/^(Bloom\.|Plume[0-3]\.)/.test(name))continue
     for(let j=i;j>=0;j=links[j][1]){
       needed.add(j)
-      if(links[j][0]==='ZGMF-X20A')break
+      if(links[j][1]<0)break
     }
   }
   for(const [i,[name,parent]] of links.entries()){
@@ -110,7 +122,7 @@ export function wingPool(scene,maxCount=4){
     used=0
   }
   function draw(pilot,time,aimed=false,aspect=1){
-    if(used>=slots.length||!pilot?.mesh.visible||!pilot.byName?.['ZGMF-X20A'])return false
+    if(used>=slots.length||!pilot?.mesh.visible||!hasWingOptics(pilot))return false
     const cue=pilot.mesh.userData.cue
     const shock=Math.max(
       cue?.clip==='Aurora'?.864*Math.exp(-(((cue.time-1.156)/.087)**2)):
@@ -148,7 +160,7 @@ export function rigOptics(scene){
   }
   function draw(pilot,time,quiet,cockpit,aimed,aspect,lowDetail=false){
     const nodes=pilot?.byName
-    if(!pilot?.mesh.visible||!nodes?.['ZGMF-X20A']||cockpit){
+    if(!pilot?.mesh.visible||!hasWingOptics(pilot)||cockpit){
       clear()
       return
     }

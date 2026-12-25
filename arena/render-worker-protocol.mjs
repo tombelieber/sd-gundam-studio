@@ -24,7 +24,7 @@ export const MSG = Object.freeze({
 
 // Frame header Float32 layout (28 floats = 112 bytes).
 export const FRAME_HEADER_FLOATS = 28
-export const PLAYER_STRIDE = 48
+export const PLAYER_STRIDE = 52
 
 export const FRAME_FLAG = Object.freeze({
   MENU: 1 << 0,
@@ -251,6 +251,7 @@ export function packFrameSnapshot({
   buf[27] = input?.stow ? 1 : 0
 
   let off = FRAME_HEADER_FLOATS
+  const u32 = new Uint32Array(buf.buffer, buf.byteOffset, buf.length)
   for (let i = 0; i < playerCount; i++) {
     const p = players[i]
     if (!p) {
@@ -302,6 +303,10 @@ export function packFrameSnapshot({
       buf[off + 45] = 0
       buf[off + 46] = 0
       buf[off + 47] = 0
+      u32[off + 48] = 0
+      buf[off + 49] = 0
+      u32[off + 50] = 0
+      u32[off + 51] = 0
     } else {
       buf[off] = p.id ?? i
       buf[off + 1] = p.team ?? 0
@@ -354,6 +359,10 @@ export function packFrameSnapshot({
       buf[off + 45] = p.ultActive ? 1 : 0
       buf[off + 46] = p.ultWindup ?? 0
       buf[off + 47] = p.knockdownUntil ?? 0
+      u32[off + 48] = (p.statusBits ?? 0) >>> 0
+      buf[off + 49] = p.damageWear ?? 0
+      u32[off + 50] = (p.hitImpulseDir ?? 0) >>> 0
+      u32[off + 51] = (p.partBreakMask ?? 0) & 0xff
     }
     off += PLAYER_STRIDE
   }
@@ -375,6 +384,7 @@ function makeEmptyPlayer(idx) {
     weaponReloadFrac: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     dragoonSwarmLeft: 0, dragoonSwarmCd: 0, dragoonSwarmCdMax: 10,
     unit: 0, ultActive: false, ultWindup: 0, knockdownUntil: 0,
+    statusBits: 0, damageWear: 0, hitImpulseDir: 0, partBreakMask: 0,
     emote: null, emoteElapsed: 0, emoteUntil: 0, emoteExtra: null,
   }
 }
@@ -468,6 +478,7 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
   players.length = playerCount
 
   let off = FRAME_HEADER_FLOATS
+  const u32 = new Uint32Array(buf.buffer, buf.byteOffset, buf.length)
   for (let i = 0; i < playerCount; i++) {
     const p = players[i]
     p.id = buf[off] | 0
@@ -521,6 +532,10 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
     p.ultActive = buf[off + 45] > 0.5
     p.ultWindup = buf[off + 46]
     p.knockdownUntil = buf[off + 47]
+    p.statusBits = u32[off + 48] >>> 0
+    p.damageWear = buf[off + 49]
+    p.hitImpulseDir = u32[off + 50] >>> 0
+    p.partBreakMask = u32[off + 51] & 0xff
     if (hasEmote && emotes) {
       const em = emotes[i]
       if (em) {

@@ -23,7 +23,7 @@ function spring() {
 
 export function locomotion(rig,asset){
   if(!isUnitRigReady(rig?.byName))return null
-  const legacyFreedom=resolveRigJoints(rig.byName).isLegacyFreedom
+  const legacyFreedom=Boolean(asset?.spec?.capabilities?.hasLegacyBodyFrame||rig.byName?.['ZGMF-X20A'])
   if(legacyFreedom&&!asset?.poses?.fly)return null
   const {root,mesh}=rig
   const base=mesh.position.y

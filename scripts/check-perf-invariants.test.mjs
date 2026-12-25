@@ -169,8 +169,32 @@ else uploadRange(mesh.instanceColor, count * 3)\n`,
     'arena/formation.mjs': 'export function buildSilhouetteGeometry() {} const RIG_BUDGET = [12, 18, 24], PROXY_CAP = 100; const extra = assets.slice(1); mesh.instanceColor = new InstancedBufferAttribute(arr, 3); uploadRange(mesh.instanceMatrix, count * 16); if (mesh.userData?._wgInstColorStorage) uploadRange(mesh.userData._wgInstColorStorage, count * 3); else uploadRange(mesh.instanceColor, count * 3)\n',
     'photons.js': 'if (sheetMesh.userData?._wgInstStorage) uploadRange(sheetMesh.userData._wgInstStorage, active * 16); else uploadRange(sheetMesh.instanceMatrix, active * 16)\n',
     'arena/weapon-blend.mjs': 'let bodyWorldReady = false; const ensureBodyWorld = () => { bodyWorldReady = true }\n',
+    'units/demo/unit.spec.json': JSON.stringify({
+      schemaVersion: 2,
+      unitId: 0,
+      slug: 'demo',
+      locales: {
+        en: { name: 'Demo', shortTag: 'DM' },
+        'zh-HK': { name: '示範', shortTag: 'DM' },
+        'zh-TW': { name: '示範', shortTag: 'DM' },
+        'zh-CN': { name: '示范', shortTag: 'DM' },
+        ja: { name: 'デモ', shortTag: 'DM' },
+        ko: { name: '데모', shortTag: 'DM' },
+        th: { name: 'เดโม', shortTag: 'DM' },
+      },
+      sockets: { eye1P: 'Eye1P', gripR: 'GripR', gripL: 'GripL', forearmMountL: 'ForearmMountL', damageVents: ['DamageVent0'] },
+      hideIn1P: ['Head'],
+      attachmentStates: { 'standard:slot1': { Rifle: 'GripR' } },
+      damageModel: { tiers: [{ hpBelow: 1.01 }, { hpBelow: 0.35, sparks: true, smoke: true }] },
+      reactions: { flinchDeg: 6.5, flinchSec: 0.11 },
+      statusProfiles: { OVERDRIVE: { intensity: 0.8 } },
+      actionTimeline: {
+        rifle: { clip: 'rifle', windupFrames: 0, activeHitWindow: [0, 4], cancelWindow: [4, 12], lungeImpulse: 0, downValue: 18, hitStopMs: 0, vfxCueFrame: 0, audioCueFrame: 0 },
+      },
+    }),
   }
   for (const [rel, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), content)
   }
   return dir
@@ -209,6 +233,18 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.equal(runPerfInvariantChecks(dir).ok, true)
 
     // 0. v1.32 Peak freeze chain: empty draw range past the index buffer, NaN normalize, unsealed release
+    // Also verify Phase 2 Cartridge guards fail closed
+    fs.writeFileSync(path.join(dir, 'arena/bad-unit.mjs'), 'export const f = p => p.unit === 2\n')
+    assert.ok(runPerfInvariantChecks(dir).failures.some(f => f.id === 'no-hardcoded-unit-branches'))
+    fs.rmSync(path.join(dir, 'arena/bad-unit.mjs'))
+    fs.writeFileSync(path.join(dir, 'arena/bad-trio-imp.mjs'), "import { x } from '../trio/destiny.js'\nexport { x }\n")
+    assert.ok(runPerfInvariantChecks(dir).failures.some(f => f.id === 'no-arena-trio-js-imports'))
+    fs.rmSync(path.join(dir, 'arena/bad-trio-imp.mjs'))
+    fs.mkdirSync(path.join(dir, 'units/bad'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'units/bad/unit.spec.json'), JSON.stringify({ schemaVersion: 1 }))
+    assert.ok(runPerfInvariantChecks(dir).failures.some(f => f.id === 'cartridge-socket-and-timeline-contract'))
+    fs.rmSync(path.join(dir, 'units/bad'), { recursive: true, force: true })
+
     fs.writeFileSync(path.join(dir, 'arena/survey-range.mjs'), 'export function limitDistrictDraw(mesh) { const from=Math.max(start,a/6*pageSize); g.setDrawRange(from,0) }\n')
     let peakRes = runPerfInvariantChecks(dir)
     assert.ok(peakRes.failures.some(f => f.id === 'webgpu-peak-freeze-guards'))

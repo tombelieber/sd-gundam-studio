@@ -13,7 +13,7 @@ import {isLocaleLoaded,loadLocale} from './locale-loader.mjs'
 import {syncWhatsNewButton} from './whats-new.mjs'
 import {syncFeedbackButton} from './feedback-ui.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
-import {isValidPlayableUnit,listPlayableUnits,resolveUnitChassis} from './unit-kit-resolver.mjs'
+import {isValidPlayableUnit,listPlayableUnits,resolveUnitChassis,resolveUnitLocaleName} from './unit-kit-resolver.mjs'
 
 export function hangar(options,paths,actions,analytics){
   let lobbyData=null
@@ -171,14 +171,7 @@ export function hangar(options,paths,actions,analytics){
     }
     const chassis=resolveUnitChassis(unit)||listPlayableUnits()[0]
     el('serial').textContent=chassis?.code||'ZGMF-X20A'
-    const unitNameMap=[
-      ['Strike Freedom','突擊自由高達'],
-      ['Destiny','命運高達'],
-      ['Infinite Justice','無限正義高達'],
-      ['Legend','傳說高達']
-    ]
-    const pair=unitNameMap[unit]||unitNameMap[0]
-    el('unit').textContent=t(pair[0],pair[1])
+    el('unit').textContent=resolveUnitLocaleName(unit,lang())
     const skills=t(['SEED Overdrive','Barrier field','Repair pulse'],['SEED 覺醒','範圍護盾','修復脈衝'])
     const hints=t(['2× boost · 1.25× ROF (5s)','Protect allies','Heal HP + 50% Shield'],['推進 2× · 射速 1.25×（5秒）','保護隊友','修復 HP + 50% 護盾'])
     el('kit').innerHTML='<strong>'+[450,550,400][role]+' HP · '+[180,260,150][role]+' SHD</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'

@@ -16,7 +16,8 @@
     "verify:oracle": "node scripts/verify-oracle.mjs",
     "bench:5v5": "node scripts/bench-5v5-vs-prod.mjs",
     "bench:120hz": "node scripts/bench-120hz-target.mjs",
-    "worktree:new": "node tools/worktree-new.mts"
+    "worktree:new": "node tools/worktree-new.mts",
+    "unit:import": "node scripts/import-unit-cartridge.mjs"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.2.0",

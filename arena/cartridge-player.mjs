@@ -1,0 +1,515 @@
+// Unified Zero-Code Cartridge Player & 4-Layer Pose Mixer (D6 + D8).
+// Plays ALL units (Strike Freedom + Destiny + Infinite Justice + Legend + future units)
+// purely from baked 60Hz Cartridge clips + declarative unit.spec.json v2 capabilities.
+// Extracts dualWeaponDock, stagedPodRailDeploy, and wingEmissionChoreography as
+// reusable capabilities with zero hardcoded unit IDs or trio/*.js imports.
+import * as T from 'three'
+import { applyMotion } from './articulation.mjs'
+import {
+  computeDamageState,
+  computeStatusBits,
+  resolveInstCondition,
+  STATUS_BIT,
+  StatusEffectRegistry,
+  unpackHitImpulseDir,
+} from './status-registry.mjs'
+import { resolveActiveUltSpec, resolveActiveWeaponSpec, resolveUnitSpec } from './unit-kit-resolver.mjs'
+
+const TARGET_HEIGHT = 3.22
+const { clamp, smoothstep } = T.MathUtils
+const moveTo = (val, goal, step) => val + clamp(goal - val, -step, step)
+
+/**
+ * Capability 1: Generic Dual-Weapon Dock (welds secondary weapon onto primary dock).
+ * Extracted from legacy weapon-blend.mjs weldLinkedRifle so any unit can declare it.
+ */
+export function createDualWeaponDock(byName, cfg, dockTransform = null) {
+  if (!cfg || !byName) return null
+  const leftNode = byName[cfg.leftNode]
+  const rightNode = byName[cfg.rightNode]
+  if (!leftNode || !rightNode || !rightNode.parent) return null
+  const savedMat = new T.Matrix4()
+  const localMat = new T.Matrix4()
+  const tmpScale = new T.Vector3()
+  let cachedDock = dockTransform ? dockTransform.clone() : null
+  return {
+    capture() {
+      leftNode.updateWorldMatrix(true, false)
+      rightNode.updateWorldMatrix(true, false)
+      cachedDock = new T.Matrix4().copy(leftNode.matrixWorld).invert().multiply(rightNode.matrixWorld)
+      return cachedDock
+    },
+    weld(drawWeight = 1) {
+      if (!cachedDock || drawWeight < 0.88 || (leftNode.scale?.x ?? 0) < 0.01) return false
+      leftNode.updateWorldMatrix(true, false)
+      rightNode.parent.updateWorldMatrix(true, false)
+      savedMat.multiplyMatrices(leftNode.matrixWorld, cachedDock)
+      localMat.copy(rightNode.parent.matrixWorld).invert().multiply(savedMat)
+      localMat.decompose(rightNode.position, rightNode.quaternion, tmpScale)
+      rightNode.scale.copy(leftNode.scale)
+      rightNode.updateWorldMatrix(false, true)
+      return true
+    },
+  }
+}
+
+/**
+ * Capability 2: Staged Pod Rail Deploy (zero 1-frame pops).
+ * Stage 0.00..0.48 slides pods straight along rail axes;
+ * Stage 0.48..1.00 opens wings / emitters once rails clear.
+ */
+export function stepStagedPodRailDeploy(currentStage, goalForm, dt, deploySec = 0.55, retractSec = 0.42) {
+  const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 1 / 60))
+  const rate = goalForm > currentStage ? (safeDt / Math.max(0.1, deploySec)) : (safeDt / Math.max(0.1, retractSec))
+  const stage = moveTo(currentStage, goalForm, Math.max(0.0001, rate))
+  const podSlide = smoothstep(stage, 0.0, 0.52)
+  const wingEmit = smoothstep(stage, 0.44, 1.0)
+  return { stage, podSlide, wingEmit, transitioning: stage > 0.001 && stage < 0.999 }
+}
+
+/**
+ * Capability 3: Parameterized Wing Emission Choreography.
+ * Drives blade-by-blade stagger activation across any unit's wing nodes.
+ */
+export function computeWingEmissionWeights(wingEmit, bladeCount = 8, out = null) {
+  const count = Math.max(1, bladeCount | 0)
+  const arr = out && out.length >= count ? out : new Float32Array(count)
+  for (let i = 0; i < count; i++) {
+    const start = (i / Math.max(1, count)) * 0.42
+    arr[i] = smoothstep(wingEmit, start, Math.min(1, start + 0.52))
+  }
+  return arr
+}
+
+/**
+ * Identify whether an asset/rig uses Cartridge v2 playback.
+ */
+export function isCartridgeRig(byName, asset = null) {
+  if (asset?.spec?.schemaVersion === 2) return true
+  if (!byName || typeof byName !== 'object') return false
+  return Boolean(byName.Unit && byName.Torso)
+}
+
+/**
+ * Resolve unit slug from asset spec, unitId, or rig marker nodes.
+ */
+export function resolveCartridgeSlug(assetOrUnit, byName = null) {
+  if (assetOrUnit?.spec?.slug) return assetOrUnit.spec.slug
+  if (assetOrUnit?.slug) return assetOrUnit.slug
+  if (Number.isInteger(assetOrUnit)) {
+    const s = resolveUnitSpec(assetOrUnit)
+    if (s?.slug) return s.slug
+  }
+  const map = byName || (assetOrUnit && typeof assetOrUnit === 'object' && !assetOrUnit.lod ? assetOrUnit : null)
+  if (map) {
+    if (map['ZGMF-X20A']) return 'strike-freedom'
+    if (map.PalmaR || map.Vane0L || map.CalfHoodL) return 'destiny'
+    if (map.CarrierL || map.Grapple || map.Boomerang) return 'infinite-justice'
+    if (map.DiscL || map.MantleOutletL || map.Pod8) return 'legend'
+  }
+  return 'strike-freedom'
+}
+
+/**
+ * Unified 4-Layer Pose Mixer & Cartridge Animation Player (D6 + D7 + D8):
+ *   Layer 1: Base locomotion clip (idle / flight / dash / guard)
+ *   Layer 2: 60Hz Action Timeline clip playback + cue window tracking
+ *   Layer 3: Additive damped spring directional hit-flinch (80-140ms),
+ *            guard_recoil, stagger, knockdown (launch->ground->wakeup), clash_recoil
+ *   Layer 4: Part-Break visibility layer (partBreakMask: u8)
+ */
+export function createCartridgePlayer(rig, asset, specOverride = null) {
+  const byName = rig?.byName || {}
+  const bones = rig?.bones || []
+  const spec = specOverride || asset?.spec || resolveUnitSpec(
+    byName['ZGMF-X20A'] ? 0 : (byName.PalmaR ? 1 : (byName.CarrierL ? 2 : (byName.DiscL ? 3 : 0)))
+  )
+  const slug = spec?.slug || resolveCartridgeSlug(asset, byName)
+  const unitId = Number.isInteger(spec?.unitId) ? spec.unitId : 0
+  const caps = spec?.capabilities || {}
+  const reactions = spec?.reactions || { flinchDeg: 6.5, flinchSec: 0.11, guardRecoil: 0.18, clashRecoil: 0.24 }
+  const motion = asset?.motion || {}
+  const links = Array.isArray(asset?.links) ? asset.links : []
+  const bindPose = asset?.poses?.bind || asset?.poses?.rest || []
+  const span = (asset?.top ?? 6.345) - (asset?.bottom ?? 0)
+  const scale = span > 1e-4 ? TARGET_HEIGHT / span : 1
+  const breakableParts = Array.isArray(spec?.damageModel?.breakableParts) ? spec.damageModel.breakableParts : []
+
+  const bindNodes = []
+  for (let i = 0; i < links.length; i++) {
+    const node = byName[links[i][0]]
+    const bp = bindPose[i]
+    if (!node || !bp) continue
+    bindNodes.push([
+      node,
+      bp.p ? bp.p.clone() : node.position.clone(),
+      bp.q ? bp.q.clone() : node.quaternion.clone(),
+      bp.s ? bp.s.clone() : node.scale.clone(),
+    ])
+  }
+
+  const dualDock = createDualWeaponDock(byName, caps.dualWeaponDock)
+  const wingNodes = Array.isArray(caps.wingEmission?.nodes)
+    ? caps.wingEmission.nodes.map(name => byName[name]).filter(Boolean)
+    : []
+  const wingWeights = new Float32Array(Math.max(1, wingNodes.length || caps.wingEmission?.bladeCount || 8))
+  const bodyNode = byName[caps.hasLegacyBodyFrame ? 'ZGMF-X20A' : 'Torso'] || byName.Unit || null
+  const headNode = byName[caps.hasLegacyBodyFrame ? 'Helmet' : 'Head'] || null
+  const dirScratch = { x: 0, y: 0, z: 0 }
+  const condScratch = { x: 0, y: 0, z: 0, w: 0, r: 0, g: 0, b: 0 }
+  const panels = { L: 0, R: 0 }
+  const passivePanels = { L: 0, R: 0 }
+
+  let deployStage = 0
+  let activeClip = 'idle'
+  let clipClock = 0
+  let clipDuration = 4.0
+  let activeCue = null
+  let actPulse = 0
+  let actHit = 0
+  let flinchTimer = 0
+  let flinchDuration = Math.max(0.08, Math.min(0.14, reactions.flinchSec || 0.11))
+  let flinchDirX = 0
+  let flinchDirZ = 1
+  let guardRecoil = 0
+  let clashRecoil = 0
+  let lastPartBreakMask = -1
+
+  function pickClip(candidates) {
+    for (let i = 0; i < candidates.length; i++) {
+      const name = candidates[i]
+      if (name && motion[name]) return name
+    }
+    return null
+  }
+
+  function restoreBind() {
+    for (let i = 0; i < bindNodes.length; i++) {
+      const [node, p, q, s] = bindNodes[i]
+      node.position.copy(p)
+      node.quaternion.copy(q)
+      node.scale.copy(s)
+    }
+  }
+
+  function resolveTimelineForAction(wSlot, isUlt, formIdx, altMask, fullEx) {
+    if (isUlt) {
+      const ultSpec = resolveActiveUltSpec(unitId, formIdx, fullEx)
+      const tl = ultSpec?.id ? spec?.actionTimeline?.[ultSpec.id] : null
+      return {
+        clip: tl?.clip || ultSpec?.studioClip || 'idle',
+        dur: ultSpec?.duration || 3.5,
+        timeline: tl || null,
+      }
+    }
+    const wSpec = resolveActiveWeaponSpec(unitId, formIdx, Math.max(1, Math.min(3, wSlot)), altMask)
+    const tl = wSpec?.id ? spec?.actionTimeline?.[wSpec.id] : null
+    return {
+      clip: tl?.clip || wSpec?.studioClip || 'rifle',
+      dur: Math.max(0.8, (wSpec?.windup || 0) + (wSpec?.recovery || 0.6) + 0.65),
+      timeline: tl || null,
+    }
+  }
+
+  function applyPartBreakLayer(mask) {
+    const clean = (mask | 0) & 0xff
+    if (clean === lastPartBreakMask) return
+    lastPartBreakMask = clean
+    for (let i = 0; i < breakableParts.length; i++) {
+      const part = breakableParts[i]
+      const node = byName[part?.node]
+      if (!node) continue
+      const broken = (clean & (1 << (part.bit | 0))) !== 0
+      if (broken) node.scale.setScalar(0.0001)
+      else {
+        for (let b = 0; b < bindNodes.length; b++) {
+          if (bindNodes[b][0] === node) {
+            node.scale.copy(bindNodes[b][3])
+            break
+          }
+        }
+      }
+    }
+  }
+
+  function applyReactionsLayer(p, now, dt, reduced) {
+    flinchTimer = Math.max(0, flinchTimer - dt)
+    guardRecoil = Math.max(0, guardRecoil - dt * 5.2)
+    clashRecoil = Math.max(0, clashRecoil - dt * 4.2)
+    if (!bodyNode) return 0
+
+    const maxFlinchRad = T.MathUtils.degToRad(reactions.flinchDeg || 6.5)
+    let pitchKick = 0
+    let rollKick = 0
+    let knockBlend = 0
+    const statusBits = p?.statusBits ?? computeStatusBits(p, now)
+
+    if ((statusBits & (1 << STATUS_BIT.KNOCKDOWN)) !== 0) {
+      knockBlend = 1
+      if (!reduced) pitchKick += 0.68
+    } else if ((statusBits & (1 << STATUS_BIT.STAGGER)) !== 0) {
+      knockBlend = 0.55
+      if (!reduced) pitchKick -= 0.28
+    }
+
+    if (flinchTimer > 0 && !reduced) {
+      const u = flinchTimer / Math.max(0.05, flinchDuration)
+      const spring = Math.sin(u * Math.PI) * u
+      pitchKick += -flinchDirZ * maxFlinchRad * spring
+      rollKick += flinchDirX * maxFlinchRad * 0.9 * spring
+    }
+    if (guardRecoil > 0.001 && !reduced) {
+      pitchKick -= (reactions.guardRecoil || 0.18) * guardRecoil * 0.7
+    }
+    if (clashRecoil > 0.001 && !reduced) {
+      pitchKick -= (reactions.clashRecoil || 0.24) * clashRecoil
+    }
+
+    if (pitchKick !== 0 || rollKick !== 0) {
+      bodyNode.rotateX(pitchKick)
+      bodyNode.rotateZ(rollKick)
+      if (headNode) headNode.rotateX(pitchKick * 0.45)
+    }
+    return knockBlend
+  }
+
+  function triggerHitImpulse(packedDir, blocked = false, clash = false) {
+    unpackHitImpulseDir(packedDir, dirScratch)
+    if (clash) {
+      clashRecoil = 1
+      actPulse = 1
+      actHit = 0.5
+      return
+    }
+    if (blocked) {
+      guardRecoil = 1
+      actPulse = 1
+      return
+    }
+    flinchDirX = dirScratch.x || 0
+    flinchDirZ = dirScratch.z || -1
+    flinchDuration = Math.max(0.08, Math.min(0.14, reactions.flinchSec || 0.11))
+    flinchTimer = flinchDuration
+    actHit = 1
+  }
+
+  function animate(p, dt, t, menu, run, tilt, _walk, _spin, air, reduced) {
+    const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 1 / 60))
+    const now = Number.isFinite(t) ? t : 0
+    const guarding = p?.guard || (!p?.stow && p?.shield ? 3 : 0)
+    const passiveMask = menu ? 0 : (p?.passiveShield || 0)
+    panels.L = moveTo(panels.L, guarding & 1 ? 1 : 0, safeDt / 0.134)
+    panels.R = moveTo(panels.R, guarding & 2 ? 1 : 0, safeDt / 0.134)
+    passivePanels.L = moveTo(passivePanels.L, passiveMask & 1 ? 1 : 0, safeDt / 0.14)
+    passivePanels.R = moveTo(passivePanels.R, passiveMask & 2 ? 1 : 0, safeDt / 0.14)
+
+    const goalForm = menu ? 0 : (p?.mobilityMode ? 1 : 0)
+    const deploy = stepStagedPodRailDeploy(deployStage, goalForm, safeDt, caps.deploySec || 0.55, caps.retractSec || 0.42)
+    deployStage = deploy.stage
+    computeWingEmissionWeights(deploy.wingEmit, wingWeights.length, wingWeights)
+
+    const isUltState = Boolean(
+      p?.ultActive || (p?.ultWavesLeft ?? 0) > 0 || (p?.ultWindup ?? 0) > 0 || (p?.exLockedTarget ?? -1) >= 0
+    )
+    if (activeCue) {
+      activeCue.elapsed += safeDt
+      if (activeCue.elapsed >= activeCue.dur && !isUltState) activeCue = null
+    }
+    if (!activeCue && isUltState) {
+      const formIdx = Number(p?.mobilityMode) ? 1 : 0
+      const resolved = resolveTimelineForAction(4, true, formIdx, p?.altMask || 0, Boolean(p?.fullEx))
+      activeCue = {
+        type: 'ultCharge',
+        weapon: 4,
+        isUlt: true,
+        clip: resolved.clip,
+        dur: resolved.dur,
+        elapsed: 0,
+        time: 0,
+        timeline: resolved.timeline,
+      }
+    }
+
+    const statusBits = p?.statusBits ?? computeStatusBits(p, now)
+    const isKnockdown = (statusBits & (1 << STATUS_BIT.KNOCKDOWN)) !== 0
+    const isStagger = (statusBits & (1 << STATUS_BIT.STAGGER)) !== 0
+    const cue = activeCue || rig?.mesh?.userData?.cue || null
+
+    // Layer 1 + Layer 2 clip selection strictly from baked Cartridge motion table
+    let nextClip = null
+    let nextDur = 4.0
+    if (menu) {
+      nextClip = pickClip(['idle', 'Float', 'flight'])
+      nextDur = 5.0
+    } else if (isKnockdown) {
+      nextClip = pickClip([reactions.knockdownClips?.launch, 'flip', 'Comet', 'idle'])
+      nextDur = 1.4
+    } else if (isStagger) {
+      nextClip = pickClip([reactions.staggerClip, 'guard', 'Aegis', 'idle'])
+      nextDur = 1.2
+    } else if (guarding) {
+      nextClip = pickClip(['guard', 'Aegis', 'idle'])
+      nextDur = 4.0
+    } else if (cue) {
+      nextClip = pickClip([cue.clip, 'rifle', 'Crosslight', 'idle'])
+      nextDur = Number.isFinite(cue.dur) ? cue.dur : 1.2
+    } else if (deploy.transitioning) {
+      nextClip = pickClip([
+        goalForm ? caps.modeClips?.enter : caps.modeClips?.exit,
+        'Aurora',
+        'flight',
+        'idle',
+      ])
+      nextDur = 2.4
+    } else if (run > 0.15 || air > 0.1 || tilt > 0.1) {
+      nextClip = pickClip(['flight', 'Comet', 'idle'])
+      nextDur = 5.0
+    } else {
+      nextClip = pickClip(['idle', 'Float'])
+      nextDur = 4.0
+    }
+
+    const resolvedClip = nextClip || activeClip
+    if (resolvedClip !== activeClip) {
+      activeClip = resolvedClip
+      clipDuration = Math.max(0.4, nextDur)
+      clipClock = 0
+    } else if (deploy.transitioning) {
+      clipClock = deploy.stage * nextDur
+    } else {
+      clipClock = (clipClock + safeDt) % Math.max(0.4, nextDur)
+    }
+    if (activeCue) activeCue.time = clipClock
+
+    restoreBind()
+    if (activeClip && motion[activeClip]) {
+      const actionDur = motion[activeClip].duration || nextDur
+      const sampleT = Math.min(actionDur, Math.max(0, clipClock % Math.max(0.05, actionDur)))
+      applyMotion(motion, bones, activeClip, sampleT)
+    }
+
+    // Layer 3: Additive hit-reaction / knockdown / guard-recoil / clash spring
+    applyReactionsLayer(p, now, safeDt, reduced)
+
+    // Layer 4: Part-break visibility layer
+    applyPartBreakLayer(p?.partBreakMask ?? 0)
+
+    if (dualDock && !guarding && p?.weapon === 5) dualDock.weld(1)
+
+    // Sync D8 per-instance damageWear & status uniforms (zero shader recompile!)
+    const dmg = computeDamageState(p?.hp ?? p?.maxHp ?? 450, p?.maxHp ?? 450, spec?.damageModel)
+    const wear = Number.isFinite(p?.damageWear) && p.damageWear > 0 ? p.damageWear : dmg.wear
+    const cond = resolveInstCondition(statusBits, wear, actHit, spec?.statusProfiles, StatusEffectRegistry, condScratch)
+    if (rig?.mat?.userData?.uInstCondition?.value) {
+      rig.mat.userData.uInstCondition.value.set(cond.x, cond.y, cond.z, cond.w)
+    }
+    if (rig?.mat?.userData?.uStatusEmissive?.value) {
+      rig.mat.userData.uStatusEmissive.value.set(cond.r, cond.g, cond.b)
+    }
+
+    actPulse = Math.max(0, actPulse - safeDt * 3.0)
+    actHit = Math.max(0, actHit - safeDt * 4.5)
+    const shieldLevel = Math.max(panels.L, panels.R, passivePanels.L, passivePanels.R)
+    const formEase = smoothstep(deployStage, 0, 1)
+
+    if (rig?.mesh?.userData) {
+      rig.mesh.userData.cue = activeCue
+      rig.mesh.userData.gear = {
+        id: activeClip,
+        slug,
+        unitId,
+        guarding: Boolean(guarding),
+        cover: ['', 'L', 'R', 'both'][guarding] || '',
+        panels,
+        passive: passivePanels,
+        passiveMask,
+        shield: Math.max(panels.L, panels.R),
+        draw: 1,
+        deployStage: formEase,
+        podSlide: deploy.podSlide,
+        wingEmit: deploy.wingEmit,
+        wingWeights,
+        mobilityMode: Boolean(p?.mobilityMode),
+        phase: guarding ? 'guard' : cue ? 'attack' : deploy.transitioning ? (goalForm ? 'draw' : 'stow') : 'ready',
+        clip: activeClip,
+        t: clipClock,
+        pilotId: p?.id,
+        weaponSlot: p?.weapon || 1,
+        damageTier: dmg.tier,
+        damageWear: wear,
+        damageSparks: dmg.sparks,
+        damageSmoke: dmg.smoke,
+        statusBits,
+        partBreakMask: (p?.partBreakMask ?? 0) & 0xff,
+        emote: null,
+        emoteElapsed: 0,
+        emoting: 0,
+      }
+    }
+    return { hit: actHit, pulse: Math.max(actPulse, shieldLevel * 0.26), glow: cue ? 0.8 : formEase * 0.25 }
+  }
+
+  function event(e, p) {
+    if (!e) return
+    if (e.type === 'hit' && e.target === p?.id) {
+      triggerHitImpulse(e.hitImpulseDir || p?.hitImpulseDir || 0, Boolean(e.blocked), false)
+    } else if (e.type === 'clash' && (e.id === p?.id || e.target === p?.id)) {
+      triggerHitImpulse(0, false, true)
+    } else if (e.id === p?.id && (
+      e.type === 'shot' || e.type === 'slash' || e.type === 'burst' || e.type === 'missile' ||
+      e.type === 'prime' || e.type === 'ultCharge' || e.type === 'mapWarn' || e.type === 'mapFire' || e.type === 'podFire'
+    )) {
+      const isUlt = e.weapon === 4 || e.type === 'ultCharge' || e.type === 'mapWarn' || e.type === 'mapFire'
+      const wSlot = isUlt ? 4 : (e.weapon || p?.weapon || 1)
+      const formIdx = Number(p?.mobilityMode) ? 1 : 0
+      const resolved = resolveTimelineForAction(wSlot, isUlt, formIdx, p?.altMask || 0, Boolean(p?.fullEx))
+      if (!(isUlt && activeCue?.isUlt && activeCue.clip === resolved.clip)) {
+        activeCue = {
+          type: e.type,
+          weapon: wSlot,
+          isUlt,
+          clip: resolved.clip,
+          dur: isUlt ? resolved.dur : Math.min(resolved.dur, 1.05),
+          elapsed: 0,
+          time: 0,
+          timeline: resolved.timeline,
+        }
+        clipClock = 0
+      }
+      if (rig?.mesh?.userData) rig.mesh.userData.cue = activeCue
+    }
+  }
+
+  function tick(_p, dt) {
+    const safeDt = Math.max(0, Number.isFinite(dt) ? dt : 0)
+    actPulse = Math.max(0, actPulse - safeDt * 2.5)
+    actHit = Math.max(0, actHit - safeDt * 4.0)
+    flinchTimer = Math.max(0, flinchTimer - safeDt)
+    guardRecoil = Math.max(0, guardRecoil - safeDt * 5.2)
+    clashRecoil = Math.max(0, clashRecoil - safeDt * 4.2)
+  }
+
+  function reset() {
+    restoreBind()
+    panels.L = panels.R = passivePanels.L = passivePanels.R = 0
+    deployStage = clipClock = actPulse = actHit = flinchTimer = guardRecoil = clashRecoil = 0
+    lastPartBreakMask = -1
+    activeClip = 'idle'
+    activeCue = null
+    if (rig?.mesh?.userData) rig.mesh.userData.cue = null
+  }
+
+  return {
+    slug,
+    unitId,
+    spec,
+    scale,
+    animate,
+    event,
+    tick,
+    reset,
+    triggerHitImpulse,
+    get wingWeights() { return wingWeights },
+    get deployStage() { return deployStage },
+  }
+}

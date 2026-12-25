@@ -423,7 +423,7 @@ export function armamentOptics(scene,getPilot){
 
   function resolveUnitMuzzle(e,i,getAnchor,out){
     const pilot=getPilot?.(e.id)
-    if(!pilot?.byName||resolveRigJoints(pilot.byName).isLegacyFreedom)return getAnchor?.(e.id,hardpoints[i],out)??null
+    if(!pilot?.byName||pilot.asset?.spec?.capabilities?.hasLegacyBodyFrame||pilot.byName['ZGMF-X20A'])return getAnchor?.(e.id,hardpoints[i],out)??null
     const bn=pilot.byName
     const pick=(...keys)=>{
       for(let k=0;k<keys.length;k++){

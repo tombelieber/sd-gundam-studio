@@ -1,0 +1,997 @@
+{
+  "schemaVersion": 2,
+  "unitId": 1,
+  "slug": "destiny",
+  "code": "ZGMF-X42S",
+  "shortTag": "DES",
+  "entityRole": "playable",
+  "synergyTags": [
+    "seed",
+    "zaft",
+    "ace",
+    "wings"
+  ],
+  "lodPolicy": {
+    "heroMinLod": 0,
+    "desktopRivalMinLod": 1,
+    "mobileRivalMinLod": 2
+  },
+  "name": {
+    "en": "Destiny Gundam",
+    "zh-HK": "命運高達"
+  },
+  "chassis": {
+    "proportions": "sd",
+    "height": 1,
+    "hitRadius": 0.92,
+    "cameraOffset": [
+      0,
+      0.42,
+      4.6
+    ],
+    "eye1PNode": "Eye1P",
+    "mobilityMod": {
+      "dashAccel": 1.12,
+      "wolTopSpeed": 1.08,
+      "meleeLunge": 1.1
+    }
+  },
+  "armorTrait": "ps-armor",
+  "rigCaps": {
+    "arms": true,
+    "legs": true,
+    "wings": true,
+    "subArms": false,
+    "tail": false,
+    "pods": 0
+  },
+  "defense": {
+    "type": "hybrid",
+    "activeE": {
+      "clip": "guard_active",
+      "studioClip": "solidus",
+      "emitter": "Solidus"
+    },
+    "passiveG": {
+      "clip": "guard_passive",
+      "studioClip": "shieldLong",
+      "node": "Shield"
+    },
+    "passiveF": {
+      "clip": "guard_passive",
+      "studioClip": "shieldLong",
+      "node": "Shield"
+    },
+    "shieldBreakMult": 1.15,
+    "hasCounter": true,
+    "hidePassiveSlot": false
+  },
+  "defaultUltId": "arondight-palma-ex",
+  "forms": [
+    {
+      "id": "standard",
+      "trigger": "toggle",
+      "label": {
+        "en": "STANDARD",
+        "zh-HK": "標準武裝"
+      },
+      "shortLabel": {
+        "en": "STD",
+        "zh-HK": "標準"
+      },
+      "banks": [
+        {
+          "slot": 1,
+          "id": "rifle",
+          "behavior": "beam-bolt",
+          "altId": "vulcan",
+          "damageKind": "beam",
+          "ammoMode": "capacitor",
+          "cost": 1,
+          "range": 74,
+          "windup": 0,
+          "recovery": 0.27,
+          "power": 38,
+          "maxAmmo": 10,
+          "reloadSec": 0.9,
+          "reloadDelay": 0.45,
+          "downValue": 20,
+          "staggerSec": 0,
+          "shieldBreakMult": 1,
+          "knockback": 2.2,
+          "splashRadius": 0,
+          "destructPower": 1,
+          "scope": false,
+          "glyphId": "rifle",
+          "label": {
+            "en": "Beam Rifle",
+            "zh-HK": "光束步槍"
+          },
+          "shortLabel": {
+            "en": "RIFLE",
+            "zh-HK": "步槍"
+          },
+          "altMode": {
+            "id": "vulcan",
+            "behavior": "beam-bolt",
+            "cost": 1,
+            "range": 46,
+            "windup": 0,
+            "recovery": 0.14,
+            "power": 16,
+            "downValue": 6,
+            "knockback": 0.8,
+            "glyphId": "vulcan",
+            "label": {
+              "en": "CIWS Vulcan",
+              "zh-HK": "頭部火神砲"
+            },
+            "shortLabel": {
+              "en": "CIWS",
+              "zh-HK": "火神"
+            }
+          }
+        },
+        {
+          "slot": 2,
+          "id": "cannon",
+          "behavior": "hitscan-sniper",
+          "damageKind": "beam",
+          "ammoMode": "capacitor",
+          "cost": 1,
+          "range": 124,
+          "windup": 0.05,
+          "recovery": 0.56,
+          "power": 108,
+          "maxAmmo": 4,
+          "reloadSec": 2.2,
+          "reloadDelay": 0.55,
+          "downValue": 60,
+          "staggerSec": 0.35,
+          "shieldBreakMult": 1.45,
+          "knockback": 8.5,
+          "splashRadius": 1.5,
+          "destructPower": 2,
+          "scope": true,
+          "studioClip": "cannon",
+          "glyphId": "cannon",
+          "label": {
+            "en": "M2000GX Cannon",
+            "zh-HK": "長射程光束砲"
+          },
+          "shortLabel": {
+            "en": "M2000",
+            "zh-HK": "長砲"
+          }
+        },
+        {
+          "slot": 3,
+          "id": "flash",
+          "behavior": "boomerang",
+          "damageKind": "beam",
+          "ammoMode": "cooldown",
+          "cost": 1,
+          "range": 48,
+          "windup": 0.1,
+          "recovery": 0.45,
+          "power": 52,
+          "maxAmmo": 2,
+          "reloadSec": 3.4,
+          "reloadDelay": 0.3,
+          "flight": 0.65,
+          "downValue": 28,
+          "staggerSec": 0.3,
+          "shieldBreakMult": 1.15,
+          "knockback": 4.5,
+          "splashRadius": 0,
+          "destructPower": 1.1,
+          "scope": false,
+          "studioClip": "flash",
+          "glyphId": "boomerang",
+          "label": {
+            "en": "Flash Edge 2",
+            "zh-HK": "光束迴力鏢"
+          },
+          "shortLabel": {
+            "en": "EDGE",
+            "zh-HK": "迴鏢"
+          }
+        }
+      ],
+      "ultId": "m2000gx-pierce"
+    },
+    {
+      "id": "wings-of-light",
+      "trigger": "toggle",
+      "label": {
+        "en": "WINGS OF LIGHT",
+        "zh-HK": "光之翼"
+      },
+      "shortLabel": {
+        "en": "WOL",
+        "zh-HK": "光翼"
+      },
+      "deployClip": "mode_deploy",
+      "retractClip": "mode_retract",
+      "studioDeployClip": "light",
+      "studioRetractClip": "folded",
+      "banks": [
+        {
+          "slot": 1,
+          "id": "arondight",
+          "behavior": "melee-combo",
+          "damageKind": "melee",
+          "ammoMode": "none",
+          "cost": 0,
+          "range": 14,
+          "windup": 0.1,
+          "recovery": 0.24,
+          "power": 78,
+          "maxAmmo": 0,
+          "reloadSec": 0,
+          "reloadDelay": 0,
+          "downValue": 30,
+          "staggerSec": 0.3,
+          "shieldBreakMult": 1.35,
+          "knockback": 5.5,
+          "splashRadius": 0,
+          "destructPower": 1.6,
+          "scope": false,
+          "studioClip": "arondight",
+          "glyphId": "greatsword",
+          "label": {
+            "en": "Arondight",
+            "zh-HK": "亞隆戴特斬艦刀"
+          },
+          "shortLabel": {
+            "en": "SWORD",
+            "zh-HK": "斬艦"
+          },
+          "comboSteps": [
+            {
+              "power": 78,
+              "downValue": 30,
+              "range": 14,
+              "windup": 0.1,
+              "recovery": 0.2,
+              "staggerSec": 0.28,
+              "knockback": 4.5
+            },
+            {
+              "power": 92,
+              "downValue": 30,
+              "range": 14.5,
+              "windup": 0.1,
+              "recovery": 0.24,
+              "staggerSec": 0.32,
+              "knockback": 6
+            },
+            {
+              "power": 128,
+              "downValue": 45,
+              "range": 15,
+              "windup": 0.12,
+              "recovery": 0.36,
+              "staggerSec": 0.4,
+              "knockback": 13
+            }
+          ],
+          "dashHeavy": {
+            "power": 112,
+            "downValue": 60,
+            "cooldown": 1.25,
+            "range": 16,
+            "windup": 0.1,
+            "recovery": 0.32,
+            "staggerSec": 0.4,
+            "knockback": 12
+          }
+        },
+        {
+          "slot": 2,
+          "id": "palma",
+          "behavior": "close-burst",
+          "damageKind": "beam",
+          "ammoMode": "cooldown",
+          "cost": 1,
+          "range": 22,
+          "windup": 0.16,
+          "recovery": 0.62,
+          "power": 145,
+          "maxAmmo": 2,
+          "reloadSec": 4.2,
+          "reloadDelay": 0.4,
+          "downValue": 70,
+          "staggerSec": 0.45,
+          "shieldBreakMult": 1.6,
+          "knockback": 13.5,
+          "splashRadius": 2.8,
+          "destructPower": 2.4,
+          "scope": false,
+          "studioClip": "palma",
+          "glyphId": "palm",
+          "label": {
+            "en": "Palma Fiocina",
+            "zh-HK": "掌心光束砲"
+          },
+          "shortLabel": {
+            "en": "PALMA",
+            "zh-HK": "掌砲"
+          }
+        },
+        {
+          "slot": 3,
+          "id": "flashSaber",
+          "behavior": "melee-combo",
+          "damageKind": "melee",
+          "ammoMode": "none",
+          "cost": 0,
+          "range": 12,
+          "windup": 0.07,
+          "recovery": 0.17,
+          "power": 62,
+          "maxAmmo": 0,
+          "reloadSec": 0,
+          "reloadDelay": 0,
+          "downValue": 30,
+          "staggerSec": 0.22,
+          "shieldBreakMult": 1.15,
+          "knockback": 3.5,
+          "splashRadius": 0,
+          "destructPower": 1.2,
+          "scope": false,
+          "studioClip": "flashSaber",
+          "glyphId": "saber",
+          "label": {
+            "en": "Flash Saber",
+            "zh-HK": "雙光束短刀"
+          },
+          "shortLabel": {
+            "en": "SABER",
+            "zh-HK": "短刀"
+          },
+          "comboSteps": [
+            {
+              "power": 62,
+              "downValue": 30,
+              "range": 12,
+              "windup": 0.07,
+              "recovery": 0.16,
+              "staggerSec": 0.22,
+              "knockback": 3
+            },
+            {
+              "power": 74,
+              "downValue": 30,
+              "range": 12.5,
+              "windup": 0.08,
+              "recovery": 0.18,
+              "staggerSec": 0.24,
+              "knockback": 4
+            },
+            {
+              "power": 102,
+              "downValue": 45,
+              "range": 13,
+              "windup": 0.09,
+              "recovery": 0.28,
+              "staggerSec": 0.34,
+              "knockback": 10.5
+            }
+          ],
+          "dashHeavy": {
+            "power": 88,
+            "downValue": 50,
+            "cooldown": 1,
+            "range": 13.5,
+            "windup": 0.08,
+            "recovery": 0.25,
+            "staggerSec": 0.32,
+            "knockback": 9
+          }
+        }
+      ],
+      "ultId": "arondight-palma-ex"
+    }
+  ],
+  "ults": {
+    "m2000gx-pierce": {
+      "category": "map-cannon",
+      "inPlace": true,
+      "fastDuration": 3.2,
+      "fullDuration": 6.1,
+      "studioClip": "cannon",
+      "chargeCost": 1800,
+      "power": 260,
+      "waves": 1,
+      "range": 140,
+      "corridorRadius": 4.5,
+      "telegraphSec": 0.7,
+      "destructPower": 3,
+      "label": {
+        "en": "M2000GX PIERCE",
+        "zh-HK": "長射程貫通砲"
+      },
+      "shortLabel": {
+        "en": "PIERCE",
+        "zh-HK": "貫通"
+      }
+    },
+    "arondight-palma-ex": {
+      "category": "single-combo",
+      "inPlace": true,
+      "fastDuration": 3.5,
+      "fullDuration": 12,
+      "studioClip": "arondightEX",
+      "chargeCost": 1800,
+      "power": 340,
+      "waves": 4,
+      "range": 16,
+      "label": {
+        "en": "ARONDIGHT PALMA EX",
+        "zh-HK": "斬艦掌砲連擊"
+      },
+      "shortLabel": {
+        "en": "PALMA EX",
+        "zh-HK": "斬掌"
+      }
+    }
+  },
+  "locales": {
+    "en": {
+      "name": "Destiny Gundam",
+      "shortTag": "DES"
+    },
+    "zh-HK": {
+      "name": "命運高達",
+      "shortTag": "DES"
+    },
+    "zh-TW": {
+      "name": "命運鋼彈",
+      "shortTag": "DES"
+    },
+    "zh-CN": {
+      "name": "命运高达",
+      "shortTag": "DES"
+    },
+    "ja": {
+      "name": "デスティニーガンダム",
+      "shortTag": "DES"
+    },
+    "ko": {
+      "name": "데스티니 건담",
+      "shortTag": "DES"
+    },
+    "th": {
+      "name": "เดสทินี่กันดั้ม",
+      "shortTag": "DES"
+    }
+  },
+  "sockets": {
+    "eye1P": "Eye1P",
+    "gripR": "GripR",
+    "gripL": "GripL",
+    "forearmMountL": "ForearmMountL",
+    "forearmMountR": "ForearmMountR",
+    "backMountL": "BackMountL",
+    "backMountR": "BackMountR",
+    "waistMountL": "WaistMountL",
+    "waistMountR": "WaistMountR",
+    "damageVents": [
+      "DamageVent0",
+      "DamageVent1"
+    ],
+    "muzzles": {
+      "rifle": "RifleTip",
+      "cannon": "CannonTip",
+      "palmaR": "PalmaR",
+      "palmaL": "PalmaL",
+      "boomL": "BoomTipL",
+      "boomR": "BoomTipR"
+    },
+    "socketOffsets": {
+      "Eye1P": {
+        "parent": "Head",
+        "gltfLocal": [
+          0,
+          0.87025,
+          1.768
+        ]
+      },
+      "GripR": {
+        "parent": "HandR",
+        "gltfLocal": [
+          0,
+          0,
+          0
+        ]
+      },
+      "GripL": {
+        "parent": "HandL",
+        "gltfLocal": [
+          0,
+          0,
+          0
+        ]
+      },
+      "ForearmMountR": {
+        "parent": "ArmR",
+        "gltfLocal": [
+          0,
+          -0.5688,
+          0.5472
+        ]
+      },
+      "ForearmMountL": {
+        "parent": "ArmL",
+        "gltfLocal": [
+          0,
+          -1.10509,
+          0.10871
+        ]
+      },
+      "BackMountL": {
+        "parent": "Pack",
+        "gltfLocal": [
+          -2.03807,
+          -1.17837,
+          -0.873
+        ]
+      },
+      "BackMountR": {
+        "parent": "Pack",
+        "gltfLocal": [
+          2.03807,
+          -1.17837,
+          -0.873
+        ]
+      },
+      "WaistMountL": {
+        "parent": "Waist",
+        "gltfLocal": [
+          -1.31542,
+          -0.50375,
+          0.01297
+        ]
+      },
+      "WaistMountR": {
+        "parent": "Waist",
+        "gltfLocal": [
+          1.31542,
+          -0.50375,
+          0.01297
+        ]
+      },
+      "DamageVent0": {
+        "parent": "Torso",
+        "gltfLocal": [
+          0,
+          1.26215,
+          0.674
+        ]
+      },
+      "DamageVent1": {
+        "parent": "Pack",
+        "gltfLocal": [
+          0,
+          -1.17837,
+          -0.873
+        ]
+      }
+    }
+  },
+  "hideIn1P": [
+    "Head",
+    "Torso",
+    "Waist",
+    "Pack",
+    "WingL",
+    "WingR",
+    "Vane0L",
+    "Vane1L",
+    "Vane2L",
+    "Vane3L",
+    "Vane0R",
+    "Vane1R",
+    "Vane2R",
+    "Vane3R",
+    "FootL",
+    "FootR",
+    "HipL",
+    "HipR",
+    "KneeL",
+    "KneeR"
+  ],
+  "attachmentStates": {
+    "standard:slot1": {
+      "Rifle": "GripR",
+      "Shield": "ForearmMountL"
+    },
+    "standard:slot2": {
+      "Cannon": "GripR",
+      "Shield": "ForearmMountL"
+    },
+    "standard:slot3": {
+      "BoomL": "GripR",
+      "Shield": "ForearmMountL"
+    },
+    "wings-of-light:slot1": {
+      "Sword": "GripR",
+      "Shield": "ForearmMountL"
+    },
+    "wings-of-light:slot2": {
+      "PalmaR": "GripR",
+      "PalmaL": "GripL",
+      "Shield": "ForearmMountL"
+    },
+    "wings-of-light:slot3": {
+      "BoomR": "GripR",
+      "BoomL": "GripL",
+      "Shield": "ForearmMountL"
+    }
+  },
+  "capabilities": {
+    "hasLegacyBodyFrame": false,
+    "dualWeaponDock": null,
+    "stagedPodRailDeploy": null,
+    "wingEmission": {
+      "nodes": [
+        "Vane0L",
+        "Vane1L",
+        "Vane2L",
+        "Vane3L",
+        "Vane0R",
+        "Vane1R",
+        "Vane2R",
+        "Vane3R"
+      ],
+      "palette": "ruby-prism",
+      "bladeCount": 8,
+      "shockPulse": 0.8
+    },
+    "deploySec": 0.55,
+    "retractSec": 0.42,
+    "modeClips": {
+      "enter": "light",
+      "exit": "folded"
+    },
+    "hasCounter": true
+  },
+  "vfxBindings": {
+    "rifle": {
+      "block": "volumetricBeam",
+      "color": "#ff4f8b",
+      "radius": 0.24,
+      "socket": "RifleTip",
+      "style": "mint"
+    },
+    "cannon": {
+      "block": "volumetricBeam",
+      "color": "#ff8a4d",
+      "radius": 0.42,
+      "socket": "CannonTip",
+      "style": "veil"
+    },
+    "melee": {
+      "block": "slashArc",
+      "color": "#ff6ba8",
+      "radius": 0.34,
+      "socket": "SwordPoint"
+    },
+    "palma": {
+      "block": "volumetricBeam",
+      "color": "#45e5ff",
+      "radius": 0.36,
+      "socket": "PalmaR",
+      "style": "veil"
+    },
+    "flash": {
+      "block": "slashArc",
+      "color": "#ff5296",
+      "radius": 0.22,
+      "socket": "BoomTipL"
+    },
+    "shield": {
+      "block": "hexShield",
+      "color": "#ff4d6d",
+      "socket": "Solidus"
+    },
+    "wings": {
+      "block": "wingEmission",
+      "color": "#ff52a0",
+      "nodes": [
+        "Vane0L",
+        "Vane1L",
+        "Vane2L",
+        "Vane3L",
+        "Vane0R",
+        "Vane1R",
+        "Vane2R",
+        "Vane3R"
+      ],
+      "palette": "ruby-prism"
+    },
+    "damage": {
+      "block": "damageSparks",
+      "color": "#ffaa44",
+      "sockets": [
+        "DamageVent0",
+        "DamageVent1"
+      ]
+    }
+  },
+  "audioPreset": {
+    "1": {
+      "fire": "shot",
+      "hit": "confirm",
+      "pitch": 1,
+      "pan": 0.24
+    },
+    "2": {
+      "fire": "linked",
+      "hit": "punchThrough",
+      "pitch": 0.9,
+      "pan": 0
+    },
+    "3": {
+      "fire": "slash",
+      "hit": "cleave",
+      "pitch": 1.06,
+      "pan": -0.18
+    },
+    "4": {
+      "fire": "core",
+      "hit": "coreHit",
+      "pitch": 0.96,
+      "pan": 0
+    },
+    "5": {
+      "fire": "sidearm",
+      "hit": "sideHit",
+      "pitch": 1.08,
+      "pan": -0.32
+    },
+    "6": {
+      "fire": "burst",
+      "hit": "collapse",
+      "pitch": 0.88,
+      "pan": 0
+    }
+  },
+  "clipNames": [
+    "idle",
+    "flight",
+    "dash",
+    "arrival",
+    "flip",
+    "guard",
+    "rifle",
+    "vulcan",
+    "cannon",
+    "arondight",
+    "arondightEX",
+    "palma",
+    "flash",
+    "flashSaber",
+    "blast",
+    "light",
+    "folded",
+    "spread",
+    "solidus",
+    "shieldLong"
+  ],
+  "actionTimeline": {
+    "rifle": {
+      "clip": "rifle",
+      "windupFrames": 0,
+      "activeHitWindow": [
+        0,
+        6
+      ],
+      "cancelWindow": [
+        6,
+        16
+      ],
+      "lungeImpulse": 0,
+      "downValue": 20,
+      "hitStopMs": 0,
+      "muzzleSocket": "RifleTip",
+      "vfxCueFrame": 0,
+      "audioCueFrame": 0
+    },
+    "cannon": {
+      "clip": "cannon",
+      "windupFrames": 3,
+      "activeHitWindow": [
+        3,
+        12
+      ],
+      "cancelWindow": [
+        16,
+        36
+      ],
+      "lungeImpulse": -3,
+      "downValue": 60,
+      "hitStopMs": 45,
+      "muzzleSocket": "CannonTip",
+      "vfxCueFrame": 3,
+      "audioCueFrame": 2
+    },
+    "flash": {
+      "clip": "flash",
+      "windupFrames": 6,
+      "activeHitWindow": [
+        6,
+        38
+      ],
+      "cancelWindow": [
+        14,
+        28
+      ],
+      "lungeImpulse": 4,
+      "downValue": 28,
+      "hitStopMs": 25,
+      "muzzleSocket": "BoomTipL",
+      "vfxCueFrame": 6,
+      "audioCueFrame": 5
+    },
+    "arondight": {
+      "clip": "arondight",
+      "windupFrames": 6,
+      "activeHitWindow": [
+        6,
+        14
+      ],
+      "cancelWindow": [
+        12,
+        24
+      ],
+      "lungeImpulse": 22,
+      "downValue": 30,
+      "hitStopMs": 70,
+      "muzzleSocket": "SwordPoint",
+      "vfxCueFrame": 6,
+      "audioCueFrame": 5
+    },
+    "palma": {
+      "clip": "palma",
+      "windupFrames": 10,
+      "activeHitWindow": [
+        10,
+        18
+      ],
+      "cancelWindow": [
+        20,
+        38
+      ],
+      "lungeImpulse": 18,
+      "downValue": 70,
+      "hitStopMs": 80,
+      "muzzleSocket": "PalmaR",
+      "vfxCueFrame": 10,
+      "audioCueFrame": 8
+    },
+    "flashSaber": {
+      "clip": "flashSaber",
+      "windupFrames": 4,
+      "activeHitWindow": [
+        4,
+        10
+      ],
+      "cancelWindow": [
+        9,
+        20
+      ],
+      "lungeImpulse": 16,
+      "downValue": 30,
+      "hitStopMs": 50,
+      "muzzleSocket": "BoomTipR",
+      "vfxCueFrame": 4,
+      "audioCueFrame": 3
+    },
+    "arondight-palma-ex": {
+      "clip": "arondightEX",
+      "windupFrames": 16,
+      "activeHitWindow": [
+        16,
+        180
+      ],
+      "cancelWindow": [
+        190,
+        210
+      ],
+      "lungeImpulse": 26,
+      "downValue": 45,
+      "hitStopMs": 90,
+      "muzzleSocket": "SwordPoint",
+      "vfxCueFrame": 16,
+      "audioCueFrame": 14
+    },
+    "m2000gx-pierce": {
+      "clip": "cannon",
+      "windupFrames": 42,
+      "activeHitWindow": [
+        42,
+        120
+      ],
+      "cancelWindow": [
+        140,
+        192
+      ],
+      "lungeImpulse": -5,
+      "downValue": 80,
+      "hitStopMs": 90,
+      "muzzleSocket": "CannonTip",
+      "vfxCueFrame": 42,
+      "audioCueFrame": 38
+    }
+  },
+  "damageModel": {
+    "tiers": [
+      {
+        "tier": 0,
+        "hpBelow": 1.01,
+        "scorch": 0,
+        "roughnessBoost": 0,
+        "sparks": false,
+        "smoke": false
+      },
+      {
+        "tier": 1,
+        "hpBelow": 0.7,
+        "scorch": 0.45,
+        "roughnessBoost": 0.22,
+        "sparks": false,
+        "smoke": false
+      },
+      {
+        "tier": 2,
+        "hpBelow": 0.35,
+        "scorch": 0.85,
+        "roughnessBoost": 0.36,
+        "sparks": true,
+        "smoke": true
+      }
+    ],
+    "breakableParts": [
+      {
+        "id": "shield",
+        "node": "Shield",
+        "bit": 0
+      }
+    ]
+  },
+  "reactions": {
+    "flinchDeg": 7,
+    "flinchSec": 0.115,
+    "guardRecoil": 0.19,
+    "clashRecoil": 0.25,
+    "staggerClip": "guard",
+    "knockdownClips": {
+      "launch": "flip",
+      "ground": "idle",
+      "wakeup": "arrival"
+    }
+  },
+  "statusProfiles": {
+    "OVERDRIVE": {
+      "emissiveRgb": [
+        1,
+        0.24,
+        0.38
+      ],
+      "intensity": 0.85
+    },
+    "ARMOR_DEPLETED": {
+      "desaturate": 0.85
+    },
+    "SHIELD_BROKEN": {
+      "emissiveRgb": [
+        1,
+        0.2,
+        0.14
+      ],
+      "intensity": 0.55
+    }
+  }
+}

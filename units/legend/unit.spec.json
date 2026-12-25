@@ -1,0 +1,933 @@
+{
+  "schemaVersion": 2,
+  "unitId": 3,
+  "slug": "legend",
+  "code": "ZGMF-X666S",
+  "shortTag": "LEG",
+  "entityRole": "playable",
+  "synergyTags": [
+    "seed",
+    "zaft",
+    "ace",
+    "dragoon"
+  ],
+  "lodPolicy": {
+    "heroMinLod": 0,
+    "desktopRivalMinLod": 1,
+    "mobileRivalMinLod": 2
+  },
+  "name": {
+    "en": "Legend Gundam",
+    "zh-HK": "傳說高達"
+  },
+  "chassis": {
+    "proportions": "sd",
+    "height": 1,
+    "hitRadius": 0.94,
+    "cameraOffset": [
+      0,
+      0.42,
+      4.6
+    ],
+    "eye1PNode": "Eye1P",
+    "mobilityMod": {
+      "dashAccel": 1,
+      "wolTopSpeed": 1,
+      "meleeLunge": 0.98
+    }
+  },
+  "armorTrait": "vps-armor",
+  "rigCaps": {
+    "arms": true,
+    "legs": true,
+    "wings": false,
+    "subArms": false,
+    "tail": false,
+    "pods": 10
+  },
+  "defense": {
+    "type": "beam",
+    "activeE": {
+      "clip": "guard_active",
+      "emitter": "GuardL"
+    },
+    "passiveG": {
+      "clip": "guard_passive",
+      "studioClip": "aegis",
+      "emitter": "GuardR"
+    },
+    "passiveF": {
+      "clip": "guard_passive",
+      "studioClip": "aegis",
+      "emitter": "GuardR"
+    },
+    "shieldBreakMult": 1.05,
+    "hasCounter": true,
+    "hidePassiveSlot": false
+  },
+  "defaultUltId": "dragoon-system-ex",
+  "forms": [
+    {
+      "id": "standard",
+      "trigger": "toggle",
+      "label": {
+        "en": "STANDARD",
+        "zh-HK": "標準武裝"
+      },
+      "shortLabel": {
+        "en": "STD",
+        "zh-HK": "標準"
+      },
+      "banks": [
+        {
+          "slot": 1,
+          "id": "rifle",
+          "behavior": "beam-bolt",
+          "altId": "vulcan",
+          "damageKind": "beam",
+          "ammoMode": "capacitor",
+          "cost": 1,
+          "range": 76,
+          "windup": 0,
+          "recovery": 0.28,
+          "power": 36,
+          "maxAmmo": 12,
+          "reloadSec": 0.9,
+          "reloadDelay": 0.45,
+          "downValue": 18,
+          "staggerSec": 0,
+          "shieldBreakMult": 1,
+          "knockback": 2,
+          "splashRadius": 0,
+          "destructPower": 1,
+          "scope": false,
+          "glyphId": "rifle",
+          "label": {
+            "en": "High-Energy Rifle",
+            "zh-HK": "高出力步槍"
+          },
+          "shortLabel": {
+            "en": "RIFLE",
+            "zh-HK": "步槍"
+          },
+          "altMode": {
+            "id": "vulcan",
+            "behavior": "beam-bolt",
+            "cost": 1,
+            "range": 46,
+            "windup": 0,
+            "recovery": 0.14,
+            "power": 15,
+            "downValue": 6,
+            "knockback": 0.8,
+            "glyphId": "vulcan",
+            "label": {
+              "en": "CIWS Vulcan",
+              "zh-HK": "頭部火神砲"
+            },
+            "shortLabel": {
+              "en": "CIWS",
+              "zh-HK": "火神"
+            }
+          }
+        },
+        {
+          "slot": 2,
+          "id": "mounted",
+          "behavior": "beam-bolt",
+          "damageKind": "beam",
+          "ammoMode": "capacitor",
+          "cost": 2,
+          "range": 88,
+          "windup": 0.08,
+          "recovery": 0.48,
+          "power": 82,
+          "maxAmmo": 6,
+          "reloadSec": 1.8,
+          "reloadDelay": 0.5,
+          "downValue": 38,
+          "staggerSec": 0.25,
+          "shieldBreakMult": 1.3,
+          "knockback": 6,
+          "splashRadius": 1,
+          "destructPower": 1.5,
+          "scope": false,
+          "studioClip": "mounted",
+          "glyphId": "cannon",
+          "label": {
+            "en": "Mounted Spikes",
+            "zh-HK": "肩載龍騎齊射"
+          },
+          "shortLabel": {
+            "en": "MOUNT",
+            "zh-HK": "肩砲"
+          }
+        },
+        {
+          "slot": 3,
+          "id": "staff",
+          "behavior": "melee-combo",
+          "altId": "sabers",
+          "damageKind": "melee",
+          "ammoMode": "none",
+          "cost": 0,
+          "range": 13.5,
+          "windup": 0.09,
+          "recovery": 0.22,
+          "power": 64,
+          "maxAmmo": 0,
+          "reloadSec": 0,
+          "reloadDelay": 0,
+          "downValue": 30,
+          "staggerSec": 0.25,
+          "shieldBreakMult": 1.15,
+          "knockback": 4,
+          "splashRadius": 0,
+          "destructPower": 1.2,
+          "scope": false,
+          "studioClip": "staff",
+          "glyphId": "staff",
+          "label": {
+            "en": "Beam Javelin",
+            "zh-HK": "光束標槍"
+          },
+          "shortLabel": {
+            "en": "STAFF",
+            "zh-HK": "標槍"
+          },
+          "comboSteps": [
+            {
+              "power": 64,
+              "downValue": 30,
+              "range": 13.5,
+              "windup": 0.09,
+              "recovery": 0.19,
+              "staggerSec": 0.22,
+              "knockback": 3.5
+            },
+            {
+              "power": 78,
+              "downValue": 30,
+              "range": 14,
+              "windup": 0.09,
+              "recovery": 0.22,
+              "staggerSec": 0.26,
+              "knockback": 4.5
+            },
+            {
+              "power": 110,
+              "downValue": 45,
+              "range": 14.5,
+              "windup": 0.1,
+              "recovery": 0.32,
+              "staggerSec": 0.34,
+              "knockback": 11
+            }
+          ],
+          "dashHeavy": {
+            "power": 94,
+            "downValue": 54,
+            "cooldown": 1.1,
+            "range": 14.5,
+            "windup": 0.09,
+            "recovery": 0.28,
+            "staggerSec": 0.34,
+            "knockback": 10
+          },
+          "altMode": {
+            "id": "sabers",
+            "behavior": "melee-combo",
+            "range": 12,
+            "power": 60,
+            "downValue": 30,
+            "glyphId": "saber",
+            "label": {
+              "en": "Dual Sabers",
+              "zh-HK": "雙持軍刀"
+            },
+            "shortLabel": {
+              "en": "SABER",
+              "zh-HK": "雙刀"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "all-range",
+      "trigger": "toggle",
+      "label": {
+        "en": "DRAGOON",
+        "zh-HK": "全方位龍騎"
+      },
+      "shortLabel": {
+        "en": "DRG",
+        "zh-HK": "龍騎"
+      },
+      "deployClip": "mode_deploy",
+      "retractClip": "mode_retract",
+      "studioDeployClip": "formation",
+      "studioRetractClip": "disc",
+      "banks": [
+        {
+          "slot": 1,
+          "id": "dragoon",
+          "behavior": "remote-pod",
+          "damageKind": "beam",
+          "ammoMode": "capacitor",
+          "cost": 2,
+          "range": 70,
+          "windup": 0.1,
+          "recovery": 0.8,
+          "power": 150,
+          "maxAmmo": 10,
+          "reloadSec": 1.6,
+          "reloadDelay": 0.5,
+          "flight": 0.38,
+          "downValue": 22,
+          "staggerSec": 0,
+          "shieldBreakMult": 1.1,
+          "knockback": 2.5,
+          "splashRadius": 0,
+          "destructPower": 1.1,
+          "scope": false,
+          "podCount": 10,
+          "studioClip": "dragoon",
+          "glyphId": "dragoon",
+          "label": {
+            "en": "10× DRAGOON",
+            "zh-HK": "十門龍騎兵"
+          },
+          "shortLabel": {
+            "en": "PODS",
+            "zh-HK": "龍騎"
+          }
+        },
+        {
+          "slot": 2,
+          "id": "crossFire",
+          "behavior": "remote-pod",
+          "damageKind": "beam",
+          "ammoMode": "cooldown",
+          "cost": 4,
+          "range": 76,
+          "windup": 0.14,
+          "recovery": 0.95,
+          "power": 175,
+          "maxAmmo": 2,
+          "reloadSec": 6.5,
+          "reloadDelay": 0.4,
+          "flight": 0.42,
+          "downValue": 48,
+          "staggerSec": 0.3,
+          "shieldBreakMult": 1.25,
+          "knockback": 5.5,
+          "splashRadius": 0,
+          "destructPower": 1.4,
+          "scope": false,
+          "podCount": 8,
+          "studioClip": "crossFire",
+          "glyphId": "swarm",
+          "label": {
+            "en": "Cross Fire",
+            "zh-HK": "十字交叉火力"
+          },
+          "shortLabel": {
+            "en": "CROSS",
+            "zh-HK": "交叉"
+          }
+        },
+        {
+          "slot": 3,
+          "id": "spikes",
+          "behavior": "remote-pod",
+          "damageKind": "beam",
+          "ammoMode": "cooldown",
+          "cost": 2,
+          "range": 64,
+          "windup": 0.1,
+          "recovery": 0.65,
+          "power": 120,
+          "maxAmmo": 2,
+          "reloadSec": 4.5,
+          "reloadDelay": 0.35,
+          "flight": 0.36,
+          "downValue": 35,
+          "staggerSec": 0.25,
+          "shieldBreakMult": 1.35,
+          "knockback": 5,
+          "splashRadius": 0,
+          "destructPower": 1.6,
+          "scope": false,
+          "podCount": 2,
+          "studioClip": "spikes",
+          "glyphId": "spike",
+          "label": {
+            "en": "Spike Beams",
+            "zh-HK": "突擊光束砲"
+          },
+          "shortLabel": {
+            "en": "SPIKE",
+            "zh-HK": "突刺"
+          }
+        }
+      ],
+      "ultId": "dragoon-system-ex"
+    }
+  ],
+  "ults": {
+    "dragoon-system-ex": {
+      "category": "group-barrage",
+      "inPlace": true,
+      "fastDuration": 3.5,
+      "fullDuration": 15.2,
+      "studioClip": "legendEx",
+      "chargeCost": 1650,
+      "power": 330,
+      "waves": 4,
+      "range": 92,
+      "label": {
+        "en": "DRAGOON SYSTEM EX",
+        "zh-HK": "全方位龍騎齊射"
+      },
+      "shortLabel": {
+        "en": "DRG EX",
+        "zh-HK": "龍騎EX"
+      }
+    }
+  },
+  "locales": {
+    "en": {
+      "name": "Legend Gundam",
+      "shortTag": "LEG"
+    },
+    "zh-HK": {
+      "name": "傳說高達",
+      "shortTag": "LEG"
+    },
+    "zh-TW": {
+      "name": "傳說鋼彈",
+      "shortTag": "LEG"
+    },
+    "zh-CN": {
+      "name": "传说高达",
+      "shortTag": "LEG"
+    },
+    "ja": {
+      "name": "レジェンドガンダム",
+      "shortTag": "LEG"
+    },
+    "ko": {
+      "name": "레전드 건담",
+      "shortTag": "LEG"
+    },
+    "th": {
+      "name": "เลเจนด์กันดั้ม",
+      "shortTag": "LEG"
+    }
+  },
+  "sockets": {
+    "eye1P": "Eye1P",
+    "gripR": "GripR",
+    "gripL": "GripL",
+    "forearmMountL": "ForearmMountL",
+    "forearmMountR": "ForearmMountR",
+    "backMountL": "BackMountL",
+    "backMountR": "BackMountR",
+    "waistMountL": "WaistMountL",
+    "waistMountR": "WaistMountR",
+    "damageVents": [
+      "DamageVent0",
+      "DamageVent1"
+    ],
+    "muzzles": {
+      "rifle": "RifleTip",
+      "saberL": "SaberTipL",
+      "saberR": "SaberTipR",
+      "pod0": "Tip0",
+      "pod1": "Tip1",
+      "pod2": "Tip2",
+      "pod3": "Tip3",
+      "pod4": "Tip4",
+      "pod5": "Tip5",
+      "pod6": "Tip6",
+      "pod7": "Tip7",
+      "pod8": "Tip8",
+      "pod9": "Tip9"
+    },
+    "socketOffsets": {
+      "Eye1P": {
+        "parent": "Head",
+        "gltfLocal": [
+          0,
+          0.21059,
+          1.92732
+        ]
+      },
+      "GripR": {
+        "parent": "HandR",
+        "gltfLocal": [
+          0.195,
+          0,
+          0.239
+        ]
+      },
+      "GripL": {
+        "parent": "HandL",
+        "gltfLocal": [
+          -0.195,
+          0,
+          0.239
+        ]
+      },
+      "ForearmMountR": {
+        "parent": "ArmR",
+        "gltfLocal": [
+          0.08681,
+          -1.16012,
+          0.3204
+        ]
+      },
+      "ForearmMountL": {
+        "parent": "ArmL",
+        "gltfLocal": [
+          -0.08681,
+          -1.16012,
+          0.3204
+        ]
+      },
+      "BackMountL": {
+        "parent": "Pack",
+        "gltfLocal": [
+          -1.9565,
+          0.99002,
+          -1.06595
+        ]
+      },
+      "BackMountR": {
+        "parent": "Pack",
+        "gltfLocal": [
+          1.9565,
+          0.99002,
+          -1.06595
+        ]
+      },
+      "WaistMountL": {
+        "parent": "Torso",
+        "gltfLocal": [
+          -3.09,
+          1.31086,
+          -0.1008
+        ]
+      },
+      "WaistMountR": {
+        "parent": "Torso",
+        "gltfLocal": [
+          3.09,
+          1.31086,
+          -0.1008
+        ]
+      },
+      "DamageVent0": {
+        "parent": "Torso",
+        "gltfLocal": [
+          0,
+          2.3336,
+          -0.1008
+        ]
+      },
+      "DamageVent1": {
+        "parent": "Pack",
+        "gltfLocal": [
+          0,
+          0.99002,
+          -1.06595
+        ]
+      }
+    }
+  },
+  "hideIn1P": [
+    "Head",
+    "Torso",
+    "Waist",
+    "Pack",
+    "DiscL",
+    "DiscR",
+    "Pod0",
+    "Pod1",
+    "Pod2",
+    "Pod3",
+    "Pod4",
+    "Pod5",
+    "Pod6",
+    "Pod7",
+    "Pod8",
+    "Pod9",
+    "FootL",
+    "FootR",
+    "HipL",
+    "HipR",
+    "KneeL",
+    "KneeR",
+    "SaberL",
+    "SaberR"
+  ],
+  "attachmentStates": {
+    "standard:slot1": {
+      "Rifle": "GripR",
+      "Shield": "ForearmMountL"
+    },
+    "standard:slot2": {
+      "Rifle": "GripR",
+      "Pods": "BackMountL",
+      "Shield": "ForearmMountL"
+    },
+    "standard:slot3": {
+      "SaberR": "GripR",
+      "SaberL": "GripL",
+      "Rifle": "BackMountR",
+      "Shield": "ForearmMountL"
+    },
+    "all-range:slot1": {
+      "Pods": "BackMountL",
+      "Shield": "ForearmMountL"
+    },
+    "all-range:slot2": {
+      "Pods": "BackMountL",
+      "Shield": "ForearmMountL"
+    },
+    "all-range:slot3": {
+      "Pods": "BackMountR",
+      "Shield": "ForearmMountL"
+    }
+  },
+  "capabilities": {
+    "hasLegacyBodyFrame": false,
+    "dualWeaponDock": null,
+    "stagedPodRailDeploy": {
+      "railNodes": [
+        "DiscL",
+        "DiscR"
+      ],
+      "podNodes": [
+        "Pod0",
+        "Pod1",
+        "Pod2",
+        "Pod3",
+        "Pod4",
+        "Pod5",
+        "Pod6",
+        "Pod7",
+        "Pod8",
+        "Pod9"
+      ],
+      "deploySec": 0.55,
+      "retractSec": 0.42
+    },
+    "wingEmission": null,
+    "deploySec": 0.55,
+    "retractSec": 0.42,
+    "modeClips": {
+      "enter": "disc",
+      "exit": "raised"
+    },
+    "hasCounter": true,
+    "passiveCounter": true
+  },
+  "vfxBindings": {
+    "rifle": {
+      "block": "volumetricBeam",
+      "color": "#78d8ff",
+      "radius": 0.24,
+      "socket": "RifleTip",
+      "style": "mint"
+    },
+    "melee": {
+      "block": "slashArc",
+      "color": "#ff6ba8",
+      "radius": 0.28,
+      "socket": "SaberTipR"
+    },
+    "mounted": {
+      "block": "volumetricBeam",
+      "color": "#9ee8ff",
+      "radius": 0.28,
+      "socket": "Tip0",
+      "style": "mint"
+    },
+    "pod": {
+      "block": "volumetricBeam",
+      "color": "#68f2ff",
+      "radius": 0.2,
+      "socket": "Tip0",
+      "style": "jade"
+    },
+    "shield": {
+      "block": "hexShield",
+      "color": "#ff4f78",
+      "socket": "GuardR"
+    },
+    "damage": {
+      "block": "damageSparks",
+      "color": "#ffc055",
+      "sockets": [
+        "DamageVent0",
+        "DamageVent1"
+      ]
+    }
+  },
+  "audioPreset": {
+    "1": {
+      "fire": "shot",
+      "hit": "confirm",
+      "pitch": 0.98,
+      "pan": 0.22
+    },
+    "2": {
+      "fire": "missile",
+      "hit": "concuss",
+      "pitch": 1,
+      "pan": 0
+    },
+    "3": {
+      "fire": "slash",
+      "hit": "cleave",
+      "pitch": 1,
+      "pan": 0.18
+    },
+    "4": {
+      "fire": "remoteGun",
+      "hit": "arcHit",
+      "pitch": 0.98,
+      "pan": 0
+    },
+    "5": {
+      "fire": "remoteGun",
+      "hit": "arcHit",
+      "pitch": 1.06,
+      "pan": 0
+    },
+    "6": {
+      "fire": "core",
+      "hit": "coreHit",
+      "pitch": 0.95,
+      "pan": 0
+    }
+  },
+  "clipNames": [
+    "idle",
+    "flight",
+    "dash",
+    "arrival",
+    "flip",
+    "guard",
+    "rifle",
+    "vulcan",
+    "mounted",
+    "staff",
+    "dragoon",
+    "crossFire",
+    "spikes",
+    "legendEx",
+    "formation",
+    "disc",
+    "raised",
+    "aegis"
+  ],
+  "actionTimeline": {
+    "rifle": {
+      "clip": "rifle",
+      "windupFrames": 0,
+      "activeHitWindow": [
+        0,
+        6
+      ],
+      "cancelWindow": [
+        6,
+        17
+      ],
+      "lungeImpulse": 0,
+      "downValue": 18,
+      "hitStopMs": 0,
+      "muzzleSocket": "RifleTip",
+      "vfxCueFrame": 0,
+      "audioCueFrame": 0
+    },
+    "mounted": {
+      "clip": "mounted",
+      "windupFrames": 5,
+      "activeHitWindow": [
+        5,
+        14
+      ],
+      "cancelWindow": [
+        15,
+        29
+      ],
+      "lungeImpulse": -1,
+      "downValue": 38,
+      "hitStopMs": 25,
+      "muzzleSocket": "Tip0",
+      "vfxCueFrame": 5,
+      "audioCueFrame": 4
+    },
+    "staff": {
+      "clip": "staff",
+      "windupFrames": 5,
+      "activeHitWindow": [
+        5,
+        12
+      ],
+      "cancelWindow": [
+        11,
+        22
+      ],
+      "lungeImpulse": 18,
+      "downValue": 30,
+      "hitStopMs": 55,
+      "muzzleSocket": "SaberTipR",
+      "vfxCueFrame": 5,
+      "audioCueFrame": 4
+    },
+    "dragoon": {
+      "clip": "dragoon",
+      "windupFrames": 6,
+      "activeHitWindow": [
+        6,
+        22
+      ],
+      "cancelWindow": [
+        18,
+        48
+      ],
+      "lungeImpulse": 0,
+      "downValue": 22,
+      "hitStopMs": 0,
+      "muzzleSocket": "Tip0",
+      "vfxCueFrame": 6,
+      "audioCueFrame": 5
+    },
+    "crossFire": {
+      "clip": "crossFire",
+      "windupFrames": 8,
+      "activeHitWindow": [
+        8,
+        28
+      ],
+      "cancelWindow": [
+        22,
+        56
+      ],
+      "lungeImpulse": 0,
+      "downValue": 48,
+      "hitStopMs": 30,
+      "muzzleSocket": "Tip1",
+      "vfxCueFrame": 8,
+      "audioCueFrame": 6
+    },
+    "spikes": {
+      "clip": "spikes",
+      "windupFrames": 6,
+      "activeHitWindow": [
+        6,
+        20
+      ],
+      "cancelWindow": [
+        16,
+        40
+      ],
+      "lungeImpulse": 0,
+      "downValue": 35,
+      "hitStopMs": 35,
+      "muzzleSocket": "Tip2",
+      "vfxCueFrame": 6,
+      "audioCueFrame": 5
+    },
+    "dragoon-system-ex": {
+      "clip": "legendEx",
+      "windupFrames": 20,
+      "activeHitWindow": [
+        20,
+        175
+      ],
+      "cancelWindow": [
+        185,
+        210
+      ],
+      "lungeImpulse": 0,
+      "downValue": 25,
+      "hitStopMs": 80,
+      "muzzleSocket": "Tip0",
+      "vfxCueFrame": 20,
+      "audioCueFrame": 18
+    }
+  },
+  "damageModel": {
+    "tiers": [
+      {
+        "tier": 0,
+        "hpBelow": 1.01,
+        "scorch": 0,
+        "roughnessBoost": 0,
+        "sparks": false,
+        "smoke": false
+      },
+      {
+        "tier": 1,
+        "hpBelow": 0.7,
+        "scorch": 0.45,
+        "roughnessBoost": 0.22,
+        "sparks": false,
+        "smoke": false
+      },
+      {
+        "tier": 2,
+        "hpBelow": 0.35,
+        "scorch": 0.85,
+        "roughnessBoost": 0.36,
+        "sparks": true,
+        "smoke": true
+      }
+    ],
+    "breakableParts": [
+      {
+        "id": "guardR",
+        "node": "GuardR",
+        "bit": 0
+      }
+    ]
+  },
+  "reactions": {
+    "flinchDeg": 6.2,
+    "flinchSec": 0.11,
+    "guardRecoil": 0.18,
+    "clashRecoil": 0.22,
+    "staggerClip": "guard",
+    "knockdownClips": {
+      "launch": "flip",
+      "ground": "idle",
+      "wakeup": "arrival"
+    }
+  },
+  "statusProfiles": {
+    "OVERDRIVE": {
+      "emissiveRgb": [
+        0.45,
+        0.85,
+        1
+      ],
+      "intensity": 0.82
+    },
+    "ARMOR_DEPLETED": {
+      "desaturate": 0.85
+    },
+    "SHIELD_BROKEN": {
+      "emissiveRgb": [
+        1,
+        0.24,
+        0.16
+      ],
+      "intensity": 0.55
+    }
+  }
+}

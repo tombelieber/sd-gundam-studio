@@ -5,7 +5,14 @@ import {forearms} from './forearms.mjs'
 import {viewAim} from './aim-view.mjs'
 import {sets} from '../pilot/control.mjs'
 import {isUnitRigReady, resolveRigJoints} from './unit-rig-adapter.mjs'
-import {isTrioRig, resolveTrioSlug} from './trio-arena-bridge.mjs'
+import {isCartridgeRig} from './cartridge-player.mjs'
+import {
+  resolveFormSpec,
+  resolveUnitAttachmentState,
+  resolveUnitCapabilities,
+  resolveUnitHideIn1P,
+  resolveUnitSockets,
+} from './unit-kit-resolver.mjs'
 
 const {damp,clamp,smoothstep}=T.MathUtils
 const sides=['R','L']
@@ -36,8 +43,73 @@ export function firstPerson(scene,assets,fleet){
     plume0:'pod0',plume1:'pod1',plume2:'pod2',plume3:'pod3'}
   const scratch=new T.Matrix4(),translation=new T.Matrix4(),podTarget=new T.Vector3(),podAimDir=new T.Vector3()
   const camInv=new T.Matrix4()
+  const restWorldCache=new WeakMap()
+  const alignCache=new WeakMap()
+  const _restFwd=new T.Vector3(),_restUp=new T.Vector3(),_restX=new T.Vector3(),_restY=new T.Vector3(),_restZ=new T.Vector3()
+  const _restMat=new T.Matrix4(),_restInvQ=new T.Quaternion(),_swayQ=new T.Quaternion(),_swayE=new T.Euler()
   let pilotId=-1,lean=0,boost=0,thrust=0,guardImpact=0,prevGuard=0
   let px=0,py=0,phx=0,phy=0,psize=1
+
+  function getAssetRestWorld(asset){
+    if(!asset?.links||!asset?.poses?.rest)return null
+    let map=restWorldCache.get(asset)
+    if(map)return map
+    map=new Map()
+    const links=asset.links,rest=asset.poses.rest
+    const mats=new Array(links.length)
+    const p=new T.Vector3(),q=new T.Quaternion(),s=new T.Vector3()
+    for(let i=0;i<links.length;i++){
+      const r=rest[i]
+      if(!r)continue
+      const m=new T.Matrix4().compose(r.p||p.set(0,0,0),r.q||q.identity(),r.s||s.set(1,1,1))
+      const parent=links[i][1]
+      if(parent>=0&&mats[parent])m.premultiply(mats[parent])
+      mats[i]=m
+      map.set(links[i][0],m)
+    }
+    restWorldCache.set(asset,map)
+    return map
+  }
+  function getCartridgeAlignQuat(asset,baseName,anchorName,muzzleName,fallbackWorldFwd){
+    if(!asset)return new T.Quaternion().setFromEuler(new T.Euler(0,PI,0))
+    let byKey=alignCache.get(asset)
+    if(!byKey){byKey=new Map();alignCache.set(asset,byKey)}
+    const key=`${baseName}|${anchorName||''}|${muzzleName||''}`
+    const hit=byKey.get(key)
+    if(hit)return hit
+    const restMap=getAssetRestWorld(asset)
+    const baseMat=restMap?.get(baseName)
+    if(!baseMat){
+      const fallback=new T.Quaternion().setFromEuler(new T.Euler(0,PI,0))
+      byKey.set(key,fallback)
+      return fallback
+    }
+    const anchorMat=anchorName?restMap.get(anchorName):null
+    const muzzleMat=muzzleName?restMap.get(muzzleName):null
+    if(anchorMat&&muzzleMat){
+      const aPos=new T.Vector3().setFromMatrixPosition(anchorMat)
+      const mPos=new T.Vector3().setFromMatrixPosition(muzzleMat)
+      _restFwd.copy(mPos).sub(aPos)
+    }else if(fallbackWorldFwd){
+      _restFwd.set(fallbackWorldFwd[0],fallbackWorldFwd[1],fallbackWorldFwd[2])
+    }else{
+      _restFwd.set(0,0,1)
+    }
+    if(_restFwd.lengthSq()<1e-6)_restFwd.set(0,0,1)
+    _restFwd.normalize()
+    // Build orthonormal basis in rest world space mapping _restFwd -> -Z, world +Y -> +Y,
+    // then express it in base's rest local frame so frame * inv(base) maps restFwd -> -Z.
+    _restZ.copy(_restFwd).negate()
+    _restUp.set(0,1,0)
+    if(Math.abs(_restUp.dot(_restZ))>0.96)_restUp.set(0,0,1)
+    _restX.crossVectors(_restUp,_restZ).normalize()
+    _restY.crossVectors(_restZ,_restX).normalize()
+    _restMat.makeBasis(_restX,_restY,_restZ).invert()
+    const baseQ=new T.Quaternion().setFromRotationMatrix(baseMat)
+    const out=new T.Quaternion().setFromRotationMatrix(_restMat).multiply(baseQ).normalize()
+    byKey.set(key,out)
+    return out
+  }
 
   function portVec(id){
     let v=portPool.get(id)
@@ -108,15 +180,19 @@ export function firstPerson(scene,assets,fleet){
     px=x;py=y;phx=halfX;phy=halfY;psize=size
     const linked=gear.id==='linked'
     const blades=gear.id==='blades'
-    const isTrio=!joints.isLegacyFreedom&&isTrioRig(n)
-    const trioSlug=isTrio?(gear.slug||resolveTrioSlug(n)):null
-    // Eye1P framing for Trio rigs (keeps center reticle 100% clear; Freedom stays untouched).
-    const eye1POffset=isTrio&&n.Eye1P&&joints.head
-      ? clamp((n.Eye1P.position.y-joints.head.position.y)*.08,-.08,.08)
+    const unitId=Number.isInteger(me.unit)?me.unit:(gear.unitId??0)
+    const caps=pilot.asset?.spec?.capabilities||resolveUnitCapabilities(unitId)
+    const hasLegacyBody=Boolean(caps?.hasLegacyBodyFrame||n['ZGMF-X20A'])
+    const isCartridge=!hasLegacyBody&&isCartridgeRig(n,pilot.asset)
+    const sockets=pilot.asset?.spec?.sockets||resolveUnitSockets(unitId)
+    // Eye1P framing strictly from Blender-authored Eye1P socket datum.
+    const eyeNode=(sockets?.eye1P&&n[sockets.eye1P])||n.Eye1P||joints.eye1P
+    const eye1POffset=isCartridge&&eyeNode&&joints.head
+      ? clamp((eyeNode.position.y-joints.head.position.y)*.08,-.08,.08)
       : 0
     // During a swap the spare shoulder can still be blending its old prop.
     // Use Studio's selected hand even on an immediate discharge.
-    const kit=joints.isLegacyFreedom&&sets[gear.id]
+    const kit=hasLegacyBody&&sets[gear.id]
     // Studio retracts both halves under either shield. During the blend the
     // Set scales stay positive after the rear hand has already let go.
     let joined=1
@@ -128,63 +204,138 @@ export function firstPerson(scene,assets,fleet){
     ports.set('chest',portVec('chest').copy(chest))
     const shieldBroken=Boolean(me.shieldBroken)||(me.shieldHp??1)<=0
     const effectivePassive=shieldBroken?0:passiveShield
-    if(isTrio){
-      const rTip=n.RifleTip||n.Rifle
-      const cTip=n.CannonTip||n.CannonTipR||n.CannonTipL
-      const lTip=n.PalmaL||n.GrappleTip||n.SaberTipL
-      const wSlot=me.weapon||1
+    if(isCartridge){
+      const hideList=pilot.asset?.spec?.hideIn1P||resolveUnitHideIn1P(unitId)
+      if(Array.isArray(hideList)){
+        for(let hi=0;hi<hideList.length;hi++){
+          const hNode=n[hideList[hi]]
+          if(hNode)hNode.visible=false
+        }
+      }
+      const formIdx=me.mobilityMode?1:0
+      const formSpec=resolveFormSpec(unitId,formIdx)
+      const wSlot=Math.max(1,Math.min(3,me.weapon===4?1:(me.weapon||1)))
+      const attachMap=pilot.asset?.spec?.attachmentStates?.[`${formSpec?.id}:slot${wSlot}`]
+        ||resolveUnitAttachmentState(unitId,formSpec?.id||'standard',wSlot)
+        ||{}
+      const rTip=n[sockets?.muzzles?.rifle||'RifleTip']||n.RifleTip||n.Rifle
+      const cTip=n[sockets?.muzzles?.cannon||'CannonTip']||n.CannonTip||n.CannonTipR||n.CannonTipL
+      const lTip=n[sockets?.muzzles?.palmaL||'PalmaL']||n.PalmaL||n.GrappleTip||n.SaberTipL
       const guardL=(gear.panels?.L||0)>.03
       const guardR=(gear.panels?.R||0)>.03
       const shieldPoseL=guardL||Boolean((effectivePassive&1))
       const shieldPoseR=guardR||Boolean((effectivePassive&2))
       const pZ=1.12-.14*(boost*power)
-      // Right viewmodel: primary rifle, M2000GX under-optic sniper barrel, Arondight/Lacerta/Twinblade, or Palma.
-      const rightAnchor=trioSlug==='destiny'&&wSlot===2&&n.Cannon?n.Cannon
-        : trioSlug==='destiny'&&wSlot===3&&n.Sword?n.Sword
-          : trioSlug==='destiny'&&wSlot===4&&n.PalmaR?n.PalmaR
-            : (wSlot===3&&(n.SaberR||n.Sword))?(n.SaberR||n.Sword)
-              : (n.Rifle||joints.handR)
-      if(rightAnchor){
-        const sniperUnder=trioSlug==='destiny'&&wSlot===2
-        const meleePose=wSlot===3
-        position(
-          (sniperUnder?.44:.60)-.08*(shieldPoseR?.5:0)-.014*lean*power,
-          (sniperUnder?-.44:meleePose?-.58:-.56)+eye1POffset+pulse+(shieldPoseR?.16:0)-.06*boost*power,
-          sniperUnder?1.02:pZ,
-          sniperUnder?.29:.31
+
+      // Generic attachment-driven right hand + held weapon (basis-aligned from Blender rest pose,
+      // zero hardcoded unit rotations and zero floating detached hilts or cannons).
+      let rPart='rifle'
+      let rNodeName=null
+      let rMuzzleName=sockets?.muzzles?.rifle||'RifleTip'
+      for(const [attName,mountName] of Object.entries(attachMap)){
+        if(mountName==='GripR'&&n[attName]){
+          rNodeName=attName
+          const lower=attName.toLowerCase()
+          if(lower.includes('cannon')){rPart='cannon';rMuzzleName=sockets?.muzzles?.cannon||'CannonTip'}
+          else if(lower.includes('sword')){rPart='sword';rMuzzleName=sockets?.muzzles?.sword||'SwordPoint'}
+          else if(lower.includes('saber')){rPart='saber';rMuzzleName=sockets?.muzzles?.saberR||'SaberTipR'}
+          else if(lower.includes('boom')){rPart='boomerang';rMuzzleName=sockets?.muzzles?.boomL||sockets?.muzzles?.boomR||'BoomTipL'}
+          else if(lower.includes('palma')){rPart='hand';rMuzzleName=sockets?.muzzles?.palmaR||'PalmaR'}
+          else {rPart='rifle';rMuzzleName=sockets?.muzzles?.rifle||'RifleTip'}
+          break
+        }
+      }
+      const gripR=(sockets?.gripR&&n[sockets.gripR])||n.GripR||joints.handR
+      const rAnchor=(rNodeName&&n[rNodeName])||gripR||n.Rifle
+      const isCannon=rPart==='cannon'
+      const isMelee=rPart==='sword'||rPart==='saber'||rPart==='boomerang'
+      if(gripR){
+        const rBaseName=gripR.name||sockets?.gripR||'GripR'
+        const rAlignAnchor=rNodeName&&(rPart==='rifle'||rPart==='cannon'||rPart==='sword')?rNodeName:null
+        const rQuat=getCartridgeAlignQuat(
+          pilot.asset,
+          rBaseName,
+          rAlignAnchor&&rPart==='rifle'?rAlignAnchor:null,
+          rAlignAnchor&&rPart==='rifle'?rMuzzleName:null,
+          [0,0,1]
         )
-        frame.rotation.set(
-          (meleePose?.62:.04)+drag.pitch-.06*boost*power,
-          (sniperUnder?-.08:.12)+drag.yaw,
-          drag.roll+(shieldPoseR?-.18:meleePose?-.42:.06),
+        position(
+          (isCannon?.46:.54)-.06*(shieldPoseR?.5:0)-.014*lean*power,
+          (isCannon?-.44:isMelee?-.52:-.50)+eye1POffset+pulse+(shieldPoseR?.14:0)-.05*boost*power,
+          isCannon?1.08:1.18-.12*(boost*power),
+          isCannon?.30:.31
+        )
+        _swayE.set(
+          (isMelee?.34:.02)+drag.pitch-.04*boost*power,
+          (isCannon?-.06:.12)+drag.yaw,
+          drag.roll+(shieldPoseR?-.16:isMelee?-.22:0),
           'YXZ'
         )
-        frame.rotateY(PI);frame.rotateX(PI/2)
-        bind(pilot,'R',trioSlug==='destiny'&&wSlot===4?'hand':'rifle',rightAnchor,0,guardR,shieldPoseR?1:0)
+        _swayQ.setFromEuler(_swayE)
+        frame.quaternion.copy(_swayQ).multiply(rQuat)
+        bind(pilot,'R','hand',gripR,0,guardR,shieldPoseR?1:0)
+        if(rAnchor&&rPart!=='hand'){
+          const detached=rPart==='saber'||rPart==='sword'||rPart==='cannon'||rPart==='boomerang'||rAnchor.parent!==gripR.parent
+          if(detached){
+            // Snap detached/holstered weapon directly onto the palm grip frame so it NEVER floats mid-air.
+            const wQuat=getCartridgeAlignQuat(
+              pilot.asset,
+              rAnchor.name||rNodeName,
+              rNodeName,
+              rMuzzleName,
+              [0,0,1]
+            )
+            frame.quaternion.copy(_swayQ).multiply(wQuat)
+            bind(pilot,'R',rPart,rAnchor,0,guardR,shieldPoseR?1:0)
+          }else{
+            bind(pilot,'R',rPart,gripR,0,guardR,shieldPoseR?1:0)
+          }
+        }
         if(rTip)ports.set('rifleTip',portVec('rifleTip').copy(sight.set(0,0,0).copy(rTip.getWorldPosition(sight))))
         if(cTip)ports.set('cannonTip',portVec('cannonTip').copy(sight.set(0,0,0).copy(cTip.getWorldPosition(sight))))
       }
-      // Left viewmodel: Solidus/MX2351 forearm shield, IJ carrier shield/grapple, or Palma L.
-      const leftAnchor=(guardL||shieldPoseL)&&(n.Shield||n.Guard||n.GuardL)?(n.Shield||n.Guard||n.GuardL)
-        : trioSlug==='destiny'&&wSlot===4&&n.PalmaL?n.PalmaL
-          : trioSlug==='infinite-justice'&&(wSlot===4||wSlot===5)&&(n.Grapple||n.Shield)?(n.Grapple||n.Shield)
-            : (n.Guard||joints.handL)
-      if(leftAnchor){
-        const brace=guardL?1:shieldPoseL?.55:0
+
+      // Generic attachment-driven left hand + forearm-mounted shield / grapple (basis-aligned from rest pose).
+      const gripL=(sockets?.gripL&&n[sockets.gripL])||n.GripL||joints.handL
+      let lAttachNode=null
+      let lPart=null
+      for(const [attName,mountName] of Object.entries(attachMap)){
+        if((mountName==='ForearmMountL'||mountName==='GripL')&&n[attName]){
+          const lower=attName.toLowerCase()
+          if(lower.includes('shield')){lAttachNode=n[attName];lPart='shield';break}
+          if(lower.includes('grapple')){lAttachNode=n[attName];lPart='grapple';break}
+          if(lower.includes('saber')){lAttachNode=n[attName];lPart='saber';break}
+        }
+      }
+      if(gripL){
+        const brace=guardL?1:shieldPoseL?.52:0
+        const lBaseName=gripL.name||sockets?.gripL||'GripL'
+        const lQuat=getCartridgeAlignQuat(pilot.asset,lBaseName,null,null,[0,0,1])
         position(
-          -.64+.10*brace-.014*lean*power,
-          -.62+eye1POffset+pulse+.28*brace-.05*boost*power,
-          1.12+.22*brace,
+          -.62+.14*brace-.014*lean*power,
+          -.56+eye1POffset+pulse+.24*brace-.04*boost*power,
+          1.16+.16*brace,
           .31
         )
-        frame.rotation.set(
-          .22+.72*brace+drag.pitch,
-          -.10-.32*brace+drag.yaw,
-          drag.roll+.12*brace,
+        _swayE.set(
+          .06+.14*brace+drag.pitch,
+          -.18-.24*brace+drag.yaw,
+          drag.roll+.10*brace,
           'YXZ'
         )
-        frame.rotateX(PI/2);frame.rotateY(.78+1.15*brace)
-        bind(pilot,'L','hand',leftAnchor,0,guardL,brace)
+        _swayQ.setFromEuler(_swayE)
+        frame.quaternion.copy(_swayQ).multiply(lQuat)
+        bind(pilot,'L','hand',gripL,0,guardL,brace)
+        if(lAttachNode&&lPart){
+          const lAttachedRigid=lPart==='shield'||lAttachNode.parent===gripL.parent||lAttachNode.parent===gripL.parent?.parent
+          if(lAttachedRigid){
+            bind(pilot,'L',lPart,gripL,0,guardL,brace)
+          }else{
+            const lwQuat=getCartridgeAlignQuat(pilot.asset,lAttachNode.name,null,null,[0,0,1])
+            frame.quaternion.copy(_swayQ).multiply(lwQuat)
+            bind(pilot,'L',lPart,lAttachNode,0,guardL,brace)
+          }
+        }
         if(lTip)ports.set('palmaL',portVec('palmaL').copy(sight.set(0,0,0).copy(lTip.getWorldPosition(sight))))
       }
       operator.shields(pilot,gear,t,reduced,effectivePassive,guardImpact,shieldBroken)
@@ -228,7 +379,7 @@ export function firstPerson(scene,assets,fleet){
       const forward=1.135-1.8*kick-.27*hard
       const sw=sign*.012*Math.sin(t*1.71)*power
       const run=boost*power
-      const stowedGun=joints.isLegacyFreedom&&!act&&!gear.shield&&gear.draw<=.24&&
+      const stowedGun=hasLegacyBody&&!act&&!gear.shield&&gear.draw<=.24&&
         (gear.phase==='draw'||gear.phase==='stow'||gear.phase==='stowed')
       if(gun&&(!stowedGun||!passiveSide)){
         // Keep holstered pieces hidden when stowed and passive shield is OFF;

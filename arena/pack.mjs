@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {vaporNoise} from './bake-weather.mjs'
-import {bakeRig} from './bake-rig.mjs'
 import {buildCityDataAsset} from './city-data-pack.mjs'
 import {bakeArenaKtx2} from '../scripts/bake-ktx2.mjs'
 import {resolveArenaCacheDir} from '../scripts/harness-lib.mjs'
@@ -51,29 +50,42 @@ const write=(data,ext)=>{
 const read=name=>fs.readFileSync('arena/'+name,'utf8')
 const cache=resolveArenaCacheDir()
 fs.mkdirSync(cache,{recursive:true})
-async function rig(file,hash){
-  check(file,hash)
-  const coatings=read('bake-paint.mjs')+read('../enamel.js')+read('../wing-coat.js')+read('../fans.json')
-  const id=sha(hash+coatings+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../motion-player.js')+read('../package-lock.json'))
-  const stored=path.join(cache,id+'.bin')
+async function bakeUnitSpec(spec,input,assets,cache,read,sha,write,check){
+  const isLegacy=Boolean(spec.capabilities?.hasLegacyBodyFrame)
+  const file=isLegacy
+    ? path.join(input,'Freedom.glb')
+    : path.join(input,'trio',spec.slug,'model.glb')
+  if(!fs.existsSync(file)||!fs.lstatSync(file).isFile())return null
+  const fileHash=isLegacy
+    ? (check(file,'eda2e16ff123b3444d6678ac7f2de3a5e286e7ce7a86d2d50f06ada64a84df76'),sha(fs.readFileSync(file)))
+    : sha(fs.readFileSync(file))
+  const specText=JSON.stringify(spec)
+  const coatings=isLegacy?(read('bake-paint.mjs')+read('../enamel.js')+read('../wing-coat.js')+read('../fans.json')):''
+  const id=sha('cartridge-v4:'+spec.slug+':'+fileHash+specText+coatings+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../motion-player.js')+read('../package-lock.json'))
+  const stored=path.join(cache,'cart-'+id+'.bin')
   if(!fs.existsSync(stored)){
     const tmp=stored+'.'+process.pid
-    fs.writeFileSync(tmp,await bakeRig(file))
+    const {importUnitCartridge}=await import('../scripts/import-unit-cartridge.mjs')
+    const stageDir=path.join(cache,'tmp-'+process.pid+'-'+spec.slug)
+    const specPath=path.resolve('units',spec.slug,'unit.spec.json')
+    await importUnitCartridge({slug:spec.slug,glb:file,spec:specPath,outDir:stageDir,quiet:true})
+    fs.renameSync(path.join(stageDir,spec.slug+'.cartridge.bin'),tmp)
+    fs.rmSync(stageDir,{recursive:true,force:true})
     fs.renameSync(tmp,stored)
   }
   return write(fs.readFileSync(stored),'bin')
 }
-async function trioRig(file){
-  if(!fs.existsSync(file)||!fs.lstatSync(file).isFile())return null
-  const fileHash=sha(fs.readFileSync(file))
-  const id=sha('trio-v1:'+fileHash+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../package-lock.json'))
-  const stored=path.join(cache,'trio-'+id+'.bin')
-  if(!fs.existsSync(stored)){
-    const tmp=stored+'.'+process.pid
-    fs.writeFileSync(tmp,await bakeRig(file,{profile:'trio',quiet:true}))
-    fs.renameSync(tmp,stored)
+function discoverUnitSpecs(){
+  const unitsRoot=path.resolve('units')
+  if(!fs.existsSync(unitsRoot))return []
+  const specs=[]
+  for(const entry of fs.readdirSync(unitsRoot).sort()){
+    const specFile=path.join(unitsRoot,entry,'unit.spec.json')
+    if(!fs.existsSync(specFile))continue
+    specs.push(JSON.parse(fs.readFileSync(specFile,'utf8')))
   }
-  return write(fs.readFileSync(stored),'bin')
+  specs.sort((a,b)=>(a.unitId??999)-(b.unitId??999))
+  return specs
 }
 const texture=(name,hash)=>write(fs.readFileSync(check(path.join(assets,name+'.webp'),hash)),'webp')
 const {ortho,survey}=JSON.parse(read('geography.json'))
@@ -116,12 +128,7 @@ const paths={
     texture('mode-relay-19c1a8a0','19c1a8a0ac3b876afab310effa43b732fb6b822a418b8808322f06fa5aabbe2b'),
     texture('mode-clash-3bff37e1','3bff37e1dfa68e7248622ff5b87e6e911d8ac9798cf8137e6f7c993921956453')
   ],
-  rigs:[
-    await rig(path.join(input,'Freedom.glb'),'eda2e16ff123b3444d6678ac7f2de3a5e286e7ce7a86d2d50f06ada64a84df76'),
-    await trioRig(path.join(input,'trio','destiny','model.glb')),
-    await trioRig(path.join(input,'trio','infinite-justice','model.glb')),
-    await trioRig(path.join(input,'trio','legend','model.glb'))
-  ]
+  rigs:await Promise.all(discoverUnitSpecs().map(spec=>bakeUnitSpec(spec,input,assets,cache,read,sha,write,check)))
 }
 fs.copyFileSync("node_modules/@simplewebauthn/browser/LICENSE.md",path.join(output,"passkey-license.txt"))
 fs.copyFileSync("arena/meshopt-license.txt",path.join(output,"meshopt-license.txt"))

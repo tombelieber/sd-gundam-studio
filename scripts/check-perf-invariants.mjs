@@ -1919,6 +1919,95 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
+  // Phase 2 Cartridge Guards 1 & 2 (single shared read + comment strip pass):
+  //   no-hardcoded-unit-branches & no-arena-trio-js-imports
+  {
+    const arenaFiles = listArenaSourceFiles(absRoot)
+    const banned = [
+      /\bp\.unit\s*===\s*\d/,
+      /\bq\.unit\s*===\s*\d/,
+      /\bpilot\.unit\s*===\s*\d/,
+      /\btrioSlug\s*===/,
+      /\btrioMuzzles\b/,
+      /\bisLegacyFreedom\b/,
+    ]
+    const impRe = /(?:from\s+|import\s*\(\s*)['"]\.\.\/trio\//
+    const branchHits = []
+    const importHits = []
+    for (const rel of arenaFiles) {
+      const full = path.join(absRoot, rel)
+      if (!fs.existsSync(full)) continue
+      const raw = fs.readFileSync(full, 'utf8')
+      const needsBranch = raw.includes('.unit') || raw.includes('trioSlug') || raw.includes('trioMuzzles') || raw.includes('isLegacyFreedom')
+      const needsImport = raw.includes('../trio/')
+      if (!needsBranch && !needsImport) continue
+      const text = stripJsComments(raw)
+      if (needsBranch) {
+        for (const re of banned) {
+          const m = re.exec(text)
+          if (m) branchHits.push(`${rel}: ${m[0]}`)
+        }
+      }
+      if (needsImport && impRe.test(text)) importHits.push(rel)
+    }
+    record(
+      'no-hardcoded-unit-branches',
+      branchHits.length === 0,
+      branchHits.length ? branchHits.join('; ') : 'zero hardcoded unit ID/trioSlug/trioMuzzles/isLegacyFreedom branches in arena/*.mjs',
+    )
+    record(
+      'no-arena-trio-js-imports',
+      importHits.length === 0,
+      importHits.length ? `forbidden ../trio/ import in: ${importHits.join(', ')}` : 'zero ../trio/ imports across arena/*.mjs',
+    )
+  }
+
+  // Phase 2 Cartridge Guard 3: cartridge-socket-and-timeline-contract
+  {
+    const unitsDir = path.join(absRoot, 'units')
+    const errs = []
+    if (!fs.existsSync(unitsDir)) {
+      errs.push('missing units/ directory')
+    } else {
+      const slugs = fs.readdirSync(unitsDir).filter(d => fs.existsSync(path.join(unitsDir, d, 'unit.spec.json'))).sort()
+      if (slugs.length < 1) errs.push('no units/*/unit.spec.json files found')
+      const reqLocales = ['en', 'zh-HK', 'zh-TW', 'zh-CN', 'ja', 'ko', 'th']
+      const reqSockets = ['eye1P', 'gripR', 'gripL', 'forearmMountL']
+      const reqTimeline = ['clip', 'windupFrames', 'activeHitWindow', 'cancelWindow', 'lungeImpulse', 'downValue', 'hitStopMs', 'vfxCueFrame', 'audioCueFrame']
+      for (const slug of slugs) {
+        const raw = fs.readFileSync(path.join(unitsDir, slug, 'unit.spec.json'), 'utf8')
+        let s = null
+        try { s = JSON.parse(raw) } catch (e) { errs.push(`${slug}: invalid JSON (${e.message})`); continue }
+        if (s.schemaVersion !== 2) errs.push(`${slug}: schemaVersion !== 2`)
+        for (const loc of reqLocales) {
+          if (!s.locales?.[loc]?.name || !s.locales?.[loc]?.shortTag) errs.push(`${slug}: missing locales.${loc}`)
+        }
+        for (const sk of reqSockets) {
+          if (typeof s.sockets?.[sk] !== 'string' || !s.sockets[sk]) errs.push(`${slug}: missing sockets.${sk}`)
+        }
+        if (!Array.isArray(s.sockets?.damageVents) || s.sockets.damageVents.length < 1) errs.push(`${slug}: missing sockets.damageVents`)
+        if (!Array.isArray(s.hideIn1P)) errs.push(`${slug}: missing hideIn1P`)
+        if (!s.attachmentStates || !Object.keys(s.attachmentStates).length) errs.push(`${slug}: missing attachmentStates`)
+        if (!s.damageModel?.tiers || s.damageModel.tiers.length < 2) errs.push(`${slug}: missing damageModel.tiers`)
+        if (!s.reactions || !Number.isFinite(s.reactions.flinchDeg)) errs.push(`${slug}: missing reactions`)
+        if (!s.statusProfiles || !Object.keys(s.statusProfiles).length) errs.push(`${slug}: missing statusProfiles`)
+        const tlEntries = Object.entries(s.actionTimeline || {})
+        if (!tlEntries.length) errs.push(`${slug}: empty actionTimeline`)
+        for (const [aid, row] of tlEntries) {
+          for (const k of reqTimeline) {
+            if (row?.[k] === undefined || row?.[k] === null) errs.push(`${slug}: actionTimeline.${aid} missing ${k}`)
+          }
+        }
+        if (PRIVATE_USER_PATH_RE.test(raw) || PRIVATE_BLEND_RE.test(raw)) errs.push(`${slug}: private path leak`)
+      }
+    }
+    record(
+      'cartridge-socket-and-timeline-contract',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'all units/*/unit.spec.json satisfy Cartridge v2 sockets, 7 locales, 60Hz actionTimeline, and D8 contract',
+    )
+  }
+
   return {
     ok: failures.length === 0,
     checks,

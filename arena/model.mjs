@@ -10,6 +10,7 @@ import { decodeMotion } from './articulation.mjs'
 import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mjs'
 import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
 import { bindUniformProxy, createNodeMaterial, makeAdditiveNodeMat, tslLocalFn, tslLuma, tslSrgbToLin, upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
+import { registerCartridgeSpec } from './unit-kit-resolver.mjs'
 
 installSkinnedMeshBoundsGuard(T.SkinnedMesh)
 
@@ -29,7 +30,10 @@ export async function readRig(url, signal, onProgress = null) {
   const data = await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   const n = new DataView(data).getUint32(0, true)
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n)))
-  if(head.version!==2&&head.version!==3)throw Error('Model version mismatch')
+  if(head.version!==2&&head.version!==3&&head.version!==4)throw Error('Model version mismatch')
+  if(head.spec&&head.spec.schemaVersion===2){
+    registerCartridgeSpec(head.spec)
+  }
   let offset = n+4
   const [position,normal,paint,rig,t0,t1,t2,t3,cavityView] = [Int16Array,Int8Array,Uint8Array,Uint8Array,
     Uint32Array,Uint32Array,Uint32Array,Uint32Array,Uint8Array].map((Type,i)=>{
@@ -113,6 +117,8 @@ function buildEnamelTSL(enemy,coated){
   const uStateTint=uniform(new WebGPU.Vector3(1,1,1))
   const uStateEmissive=uniform(new WebGPU.Vector3(0,0,0))
   const uCloakAlpha=uniform(1)
+  const uInstCondition=uniform(new WebGPU.Vector4(0,0,0,0))
+  const uStatusEmissive=uniform(new WebGPU.Vector3(0,0,0))
   const edgeLight={
     get value(){return edgeLightVec},
     set value(v){if(v&&v.isVector3)edgeLightVec.copy(v)}
@@ -131,6 +137,8 @@ function buildEnamelTSL(enemy,coated){
   mat.userData.uStateTint=uStateTint
   mat.userData.uStateEmissive=uStateEmissive
   mat.userData.uCloakAlpha=uCloakAlpha
+  mat.userData.uInstCondition=uInstCondition
+  mat.userData.uStatusEmissive=uStatusEmissive
   if(coated){
     mat.userData.paintHero=paintHero
     mat.userData.paintHeroNode=uPaintHero
@@ -149,8 +157,13 @@ function buildEnamelTSL(enemy,coated){
   const baseColor=Fn(()=>{
     const c=vColor.toVar()
     const lin=pow(max(c,vec3(0,0,0)),vec3(2.18,2.18,2.18)).mul(uStateTint)
+    const scorchMask=clamp(float(1).sub(smoothstep(0.05,0.72,vVis)).mul(0.85).add(0.25),0,1)
+    const scorched=mix(lin,vec3(0.06,0.055,0.05),clamp(uInstCondition.y.mul(scorchMask),0,0.88))
+    const flashed=mix(scorched,vec3(1.0,0.92,0.85),clamp(uInstCondition.x.mul(0.65),0,0.75))
+    const gray=dot(flashed,vec3(0.299,0.587,0.114))
+    const condCol=mix(flashed,vec3(gray,gray,gray),clamp(uInstCondition.w,0,1))
     const occ=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
-    return lin.mul(mix(vec3(0.92,0.96,1).mul(occ),vec3(1,1,1),0.2))
+    return condCol.mul(mix(vec3(0.92,0.96,1).mul(occ),vec3(1,1,1),0.2))
   })()
 
   const invAcesFilmic=Fn(([targetSrgb])=>{
@@ -353,8 +366,8 @@ function buildEnamelTSL(enemy,coated){
 
   const occlusionNode=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
   mat.colorNode=exhibitBlendWeight?baseColor.mul(float(1).sub(exhibitBlendWeight)):baseColor
-  mat.roughnessNode=clamp(vCoat.g.mul(0.88),0.18,0.66)
-  mat.metalnessNode=vCoat.r.mul(0.78)
+  mat.roughnessNode=clamp(vCoat.g.mul(0.88).add(uInstCondition.y.mul(0.32)),0.18,0.92)
+  mat.metalnessNode=vCoat.r.mul(0.78).mul(float(1).sub(uInstCondition.y.mul(0.45)))
   mat.aoNode=occlusionNode
   mat.opacityNode=uCloakAlpha
 
@@ -395,7 +408,7 @@ function buildEnamelTSL(enemy,coated){
       const crimsonRim=pow(max(float(1).sub(abs(dot(nViewShared,vDirShared))),0),3.2)
       em=em.add(vec3(1.15,0.14,0.16).mul(crimsonRim))
     }
-    em=em.add(uStateEmissive)
+    em=em.add(uStateEmissive).add(uStatusEmissive.mul(float(0.35).add(uInstCondition.z.mul(0.65))))
     if(exhibitEmissiveAdd){
       em=em.add(exhibitEmissiveAdd)
       void tslColor
@@ -411,6 +424,8 @@ function buildEnamelTSL(enemy,coated){
     uStateTint,
     uStateEmissive,
     uCloakAlpha,
+    uInstCondition,
+    uStatusEmissive,
     ...(coated?{paintHero:uPaintHero}:{})
   })
   return mat
@@ -423,10 +438,14 @@ export function enamel(enemy,coated=false) {
   const uStateTint={value:new T.Vector3(1,1,1)}
   const uStateEmissive={value:new T.Vector3(0,0,0)}
   const uCloakAlpha={value:1}
+  const uInstCondition={value:new T.Vector4(0,0,0,0)}
+  const uStatusEmissive={value:new T.Vector3(0,0,0)}
   mat.userData.edgeLight=edgeLight
   mat.userData.uStateTint=uStateTint
   mat.userData.uStateEmissive=uStateEmissive
   mat.userData.uCloakAlpha=uCloakAlpha
+  mat.userData.uInstCondition=uInstCondition
+  mat.userData.uStatusEmissive=uStatusEmissive
   if(coated)mat.userData.paintHero={value:false}
   mat.customProgramCacheKey=()=>enemy?'crimson':coated?'regalia':'cobalt'
   mat.onBeforeCompile=shader=>{
@@ -434,22 +453,29 @@ export function enamel(enemy,coated=false) {
     shader.uniforms.uStateTint=uStateTint
     shader.uniforms.uStateEmissive=uStateEmissive
     shader.uniforms.uCloakAlpha=uCloakAlpha
+    shader.uniforms.uInstCondition=uInstCondition
+    shader.uniforms.uStatusEmissive=uStatusEmissive
     shader.vertexShader='attribute vec3 finish; attribute float cavity; varying float vis; varying vec3 coat;\n'+shader.vertexShader.replace(
       '#include <color_vertex>', '#include <color_vertex>\ncoat=finish; vis=cavity;')
-    shader.fragmentShader='uniform vec3 edgeLight, uStateTint, uStateEmissive; uniform float uCloakAlpha; varying float vis; varying vec3 coat;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform vec3 edgeLight, uStateTint, uStateEmissive, uStatusEmissive; uniform vec4 uInstCondition; uniform float uCloakAlpha; varying float vis; varying vec3 coat;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec3 c=diffuseColor.rgb;
-        diffuseColor.rgb=pow(max(vec3(0.),c),vec3(2.18))*uStateTint;
+        vec3 linCol=pow(max(vec3(0.),c),vec3(2.18))*uStateTint;
+        float scorchMask=clamp((1.-smoothstep(.05,.72,vis))*.85+.25,0.,1.);
+        vec3 scorchedCol=mix(linCol,vec3(.06,.055,.05),clamp(uInstCondition.y*scorchMask,0.,.88));
+        vec3 flashCol=mix(scorchedCol,vec3(1.,.92,.85),clamp(uInstCondition.x*.65,0.,.75));
+        float condLuma=dot(flashCol,vec3(.299,.587,.114));
+        diffuseColor.rgb=mix(flashCol,vec3(condLuma),clamp(uInstCondition.w,0.,1.));
         diffuseColor.a*=uCloakAlpha;
         float occlusion=.27+.73*smoothstep(.05,.97,vis);
         diffuseColor.rgb*=mix(vec3(.92,.96,1.)*occlusion,vec3(1.),.2);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(coat.g*.88,.18,.66);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=coat.r*.78;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(coat.g*.88+uInstCondition.y*.32,.18,.92);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=coat.r*.78*(1.-uInstCondition.y*.45);')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.indirectDiffuse*=occlusion;
         reflectedLight.indirectSpecular*=.19+.81*occlusion;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * (coat.b*6.7+.046) + uStateEmissive;
+        totalEmissiveRadiance += diffuseColor.rgb * (coat.b*6.7+.046) + uStateEmissive + uStatusEmissive * (.35 + uInstCondition.z * .65);
         vec3 eye=normalize(vViewPosition);
         float edge=pow(clamp(1.0-dot(normal,eye),0.,1.),3.);
         ${enemy?'float crimsonRim=pow(max(1.0-abs(dot(normal,eye)),0.0),3.2); totalEmissiveRadiance += vec3(1.15,0.14,0.16)*crimsonRim;':''}

@@ -11,17 +11,24 @@ import {isActiveWebGPU,requireTslRuntime} from './renderer-backend.mjs'
 import {bindUniformProxy,makeAdditiveNodeMat,upgradeGeometryForWebGPU} from './tsl-helpers.mjs'
 
 const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash|Plume[0-3])\.([LR])$/
-const parts=['hand','rifle','rail','cuff','upper','pod0','pod1','pod2','pod3']
+const parts=['hand','rifle','cannon','sword','saber','boomerang','grapple','shield','rail','cuff','upper','pod0','pod1','pod2','pod3']
 
-function classifyTrioBone(name){
-  if(/^(?:Rifle|Cannon|Sword|SaberR|Staff|Twinblade)(?:Tip|Base|Point|Blade)?/.test(name))return 'rifleR'
-  if(/^(?:SaberL|Boomerang)(?:Tip|Blade)?/.test(name))return 'rifleL'
-  if(/^(?:Shield|Guard|GuardL|CarrierL|Grapple)/.test(name))return 'cuffL'
-  if(/^(?:GuardR|CarrierR)/.test(name))return 'cuffR'
-  if(/^(?:ForearmL|ElbowL)/.test(name))return 'cuffL'
-  if(/^(?:ForearmR|ElbowR)/.test(name))return 'cuffR'
-  if(/^(?:HandL|WristL|PalmFrameL|PalmSeatL|PalmaL)/.test(name))return 'handL'
-  if(/^(?:HandR|WristR|PalmFrameR|PalmSeatR|PalmaR)/.test(name))return 'handR'
+function classifyCartridgeBone(name, hideSet){
+  if(hideSet&&hideSet.has(name))return 'hidden'
+  if(/^(?:Fatum|Wing|Vane|Disc|Pack|Foot|Knee|Hip|Head|Torso|Waist|RifleStore)/.test(name))return 'hidden'
+  if(/^Cannon(?:Tip|Fold|Grip|Barrel|Rail|L|R)?(?:$|[^a-z])/.test(name))return 'cannonR'
+  if(/^Sword(?:Tip|Base|Point|Fold|Guard|End)?/.test(name))return 'swordR'
+  if(/^Rifle(?:Tip|Slide|Grip|Barrel|Scope)?(?:$|[^a-z])/.test(name))return 'rifleR'
+  if(/^SaberR(?:$|[^a-z])/.test(name))return 'saberR'
+  if(/^SaberL(?:$|[^a-z])/.test(name))return 'saberL'
+  if(/^Boomerang(?:Tip)?|^BoomWing|^Boom[LR]/.test(name))return 'boomerangR'
+  if(/^Grapple(?:Tip|Tail)?/.test(name))return 'grappleL'
+  if(/^Carrier[LR]?(?:$|[^a-z])/.test(name))return 'hidden'
+  if(/^Shield(?:Top|Bottom|Edge|Rim|Core|L)?(?:$|[^a-z])/.test(name))return 'shieldL'
+  if(/^(?:ForearmL|ElbowL|ForearmMountL)/.test(name))return 'cuffL'
+  if(/^(?:ForearmR|ElbowR|ForearmMountR)/.test(name))return 'cuffR'
+  if(/^(?:HandL|WristL|PalmFrameL|PalmSeatL|PalmaL|GripL|Finger\dL|Knuckle\dL|ThumbL)/.test(name))return 'handL'
+  if(/^(?:HandR|WristR|PalmFrameR|PalmSeatR|PalmaR|GripR|Finger\dR|Knuckle\dR|ThumbR)/.test(name))return 'handR'
   if(/^(?:ArmL|ShoulderL)/.test(name))return 'upperL'
   if(/^(?:ArmR|ShoulderR)/.test(name))return 'upperR'
   const podMatch=/^Pod([0-7])(?:$|[^0-9])/.exec(name)
@@ -75,13 +82,15 @@ function sections(asset){
       return key+part[2]
     })
   }else{
+    const hideList=Array.isArray(asset?.spec?.hideIn1P)?asset.spec.hideIn1P:null
+    const hideSet=hideList?new Set(hideList):null
     tags=links.map((_,i)=>{
       let cur=i
       const seen=new Set()
       while(cur>=0&&cur<links.length&&!seen.has(cur)){
         seen.add(cur)
-        const tag=classifyTrioBone(links[cur][0]||'')
-        if(tag)return tag
+        const tag=classifyCartridgeBone(links[cur][0]||'',hideSet)
+        if(tag)return tag==='hidden'?'':tag
         cur=links[cur][1]
       }
       return ''
@@ -264,31 +273,59 @@ export function forearms(world,assets){
     }
     return subset
   }
+  const armsByAsset=new Map()
+  const seedAsset=Array.isArray(assets)?(assets.find(Boolean)||null):null
+  const placeholderGeo=makePlaceholderGeo(seedAsset?.lod?.[0])
   if(Array.isArray(assets)){
     for(const asset of assets)if(asset)ensureSubset(asset)
   }
-  const seedAsset=Array.isArray(assets)?(assets.find(Boolean)||null):null
-  const seedSubset=ensureSubset(seedAsset)||{}
-  const placeholderGeo=makePlaceholderGeo(seedAsset?.lod?.[0])
-  for(const side of ['L','R']){
-    const partsForSide=arms[side]={}
-    for(const part of parts){
-      const initGeo=seedSubset[part+side]||placeholderGeo
-      const mesh=new T.SkinnedMesh(initGeo,paints)
-      mesh.userData.hasPart=Boolean(seedSubset[part+side])
-      mesh.bindMode=T.DetachedBindMode
-      mesh.frustumCulled=mesh.matrixAutoUpdate=false
-      mesh.visible=false
-      mesh.name='First person '+part+' '+side
-      partsForSide[part]=mesh
-      scene.add(mesh)
+  function ensureAssetArms(asset){
+    if(!asset)return null
+    let entry=armsByAsset.get(asset)
+    if(entry)return entry
+    const subset=ensureSubset(asset)||{}
+    const group=new T.Group()
+    group.name='First person asset rig'
+    group.visible=false
+    const bySide={}
+    for(const side of ['L','R']){
+      const partsForSide=bySide[side]={}
+      for(const part of parts){
+        const partGeo=subset[part+side]
+        const mesh=new T.SkinnedMesh(partGeo||placeholderGeo,paints)
+        mesh.userData.hasPart=Boolean(partGeo)
+        mesh.bindMode=T.DetachedBindMode
+        mesh.frustumCulled=mesh.matrixAutoUpdate=false
+        mesh.visible=false
+        mesh.name='First person '+part+' '+side
+        partsForSide[part]=mesh
+        if(partGeo)group.add(mesh)
+      }
     }
+    scene.add(group)
+    entry={group,bySide,subset}
+    armsByAsset.set(asset,entry)
+    return entry
   }
+  let activeAssetEntry=ensureAssetArms(seedAsset)
+  if(activeAssetEntry)activeAssetEntry.group.visible=true
+  arms.L=activeAssetEntry?.bySide.L||{}
+  arms.R=activeAssetEntry?.bySide.R||{}
   const seats={}
   let current
   function bind(pilot){
-    const subset=ensureSubset(pilot?.asset)
-    if(!subset)return
+    if(!pilot?.asset)return
+    const nextEntry=ensureAssetArms(pilot.asset)
+    if(!nextEntry)return
+    if(activeAssetEntry&&activeAssetEntry!==nextEntry){
+      activeAssetEntry.group.visible=false
+      for(const side of ['L','R'])for(const part of parts)activeAssetEntry.bySide[side][part].visible=false
+    }
+    activeAssetEntry=nextEntry
+    activeAssetEntry.group.visible=true
+    arms.L=activeAssetEntry.bySide.L
+    arms.R=activeAssetEntry.bySide.R
+    const subset=activeAssetEntry.subset
     current=pilot
     const subList=Object.values(subset)
     if(subList.length&&!subList[0].getAttribute('panelPosition')){
@@ -307,7 +344,6 @@ export function forearms(world,assets){
         const mesh=meshes[part]
         const partGeo=subset[part+side]
         if(partGeo){
-          mesh.geometry=partGeo
           mesh.userData.hasPart=true
           mesh.bind(current.mesh.skeleton,identity)
           setSortBounds(mesh)
@@ -354,12 +390,12 @@ export function forearms(world,assets){
     }
     mesh.matrixWorldNeedsUpdate=true
     mesh.visible=true
-    if(part==='hand'){
+    if(part==='hand'||part==='shield'){
       if(current.byName['ZGMF-X20A']&&base===current.byName['Set.'+side])grips.hold(side,frame,seat?1:base.scale.x)
       const {cuff,upper}=arms[side]
       const n=current.byName
-      const elbow=n['Elbow.'+side],wrist=n['Wrist.'+side],bicep=n['Upper arm.'+side],guard=n['Guard.'+side]
-      if(cuff.geometry){
+      const elbow=n['Elbow.'+side]||n['Arm'+side],wrist=n['Wrist.'+side]||n['Hand'+side],bicep=n['Upper arm.'+side]||n['Arm'+side],guard=n['Guard.'+side]||n['Guard'+side]||n.Guard
+      if(part==='hand'&&cuff.geometry){
         cuff.matrix.copy(mesh.matrix)
         if(base===n['Petal.'+side]&&elbow&&wrist&&bicep&&upper.geometry){
           const sign=side==='R'?1:-1
@@ -412,7 +448,8 @@ export function forearms(world,assets){
     scene.traverse(o=>{
       if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)
       if(o===scene)return
-      if(o.isSkinnedMesh&&(!o.userData?.hasPart||!o.geometry||!o.skeleton))return
+      if(activeAssetEntry&&o.name==='First person asset rig'&&o!==activeAssetEntry.group)return
+      if(o.isSkinnedMesh&&(!o.userData?.hasPart||!o.geometry||!o.skeleton||o.parent!==activeAssetEntry?.group))return
       if((o.isMesh||o.isPoints||o.isLine)&&(!o.geometry?.attributes?.position||o.geometry.attributes.position.count===0))return
       if(!o.visible){
         savedVis.push(o)

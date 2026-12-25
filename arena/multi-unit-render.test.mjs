@@ -9,7 +9,7 @@ import { setTslRuntime } from './renderer-backend.mjs'
 import { enamel, effectSockets, suit } from './model.mjs'
 import { createUnitLoader } from './unit-loader.mjs'
 import { formation, buildSilhouetteGeometry } from './formation.mjs'
-import { createTrioArenaBridge, isTrioRig, resolveTrioSlug } from './trio-arena-bridge.mjs'
+import { createCartridgePlayer, isCartridgeRig, resolveCartridgeSlug } from './cartridge-player.mjs'
 import { sortiePose } from './sortie-pose.mjs'
 import { firstPerson } from './first-person.mjs'
 import { muzzle } from './audio-weapons.mjs'
@@ -157,7 +157,7 @@ test('createUnitLoader deduplicates concurrent fetches, upgrades asset, and noti
   loader.dispose()
 })
 
-test('trio-arena-bridge matches 3.22 harbour scale, staged deploy/retract, and handles all 3 Trio units null-safely', () => {
+test('cartridge-player matches 3.22 harbour scale, staged deploy/retract, and handles all 3 Trio units null-safely', () => {
   const specs = [
     ['destiny', 6.345, [['PalmaL', 7], ['PalmaR', 12], ['Vane0L', 21], ['Cannon', 21], ['CannonTip', 21], ['Sword', 21], ['SwordPoint', 21], ['Shield', 8]]],
     ['infinite-justice', 7.537, [['CarrierL', 0], ['Grapple', 8], ['GrappleTip', 8], ['Boomerang', 8], ['BoomerangTip', 8], ['CannonL', 21], ['CannonTipL', 21], ['CannonR', 21], ['CannonTipR', 21], ['SaberL', 0], ['SaberR', 0], ['Shield', 8]]],
@@ -166,8 +166,8 @@ test('trio-arena-bridge matches 3.22 harbour scale, staged deploy/retract, and h
   for (const [slug, height, extras] of specs) {
     const asset = makeSyntheticTrioAsset(slug, height, extras)
     const rig = suit(asset, false)
-    assert.equal(isTrioRig(rig.byName), true, `${slug} must be detected as Trio rig`)
-    assert.equal(resolveTrioSlug(rig.byName), slug)
+    assert.equal(isCartridgeRig(rig.byName, asset), true, `${slug} must be detected as Cartridge rig`)
+    assert.equal(resolveCartridgeSlug(asset, rig.byName), slug)
     const expectedScale = 3.22 / height
     assert.ok(Math.abs(rig.mesh.scale.y - expectedScale) < 1e-4, `${slug} must normalize to 3.22 harbour height`)
 
@@ -306,7 +306,7 @@ test('firstPerson cold-boot works on WebGPU when models[0] is null and lazy unit
   }
 })
 
-test('trio-arena-bridge activates weapon and EX cues via event() and clears after expiry', () => {
+test('cartridge-player activates weapon and EX cues via event() and clears after expiry', () => {
   const destAsset = makeSyntheticTrioAsset('destiny', 6.345, [
     ['PalmaL', 7], ['PalmaR', 12], ['Vane0L', 21], ['Cannon', 21], ['CannonTip', 21], ['Sword', 21], ['Shield', 8]
   ])

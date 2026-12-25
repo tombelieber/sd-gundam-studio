@@ -721,8 +721,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const d=(mobile?Math.max(12.8,6.95/camera.aspect):Math.max(9.91,16.9/camera.aspect))*angles.zoom
     const a=-2.683+.038*Math.sin(t*.09)
     camera.position.set(cx-Math.sin(a)*d,cy+1.04+.21*Math.sin(t*.29),cz+Math.cos(a)*d)
-    camera.lookAt(cx,cy+1.45,cz)
-    camera.setViewOffset(width,height,mobile?width*.077:-width*.15,mobile?height*.184:height*.012,width,height)
+    camera.lookAt(cx,cy+1.26,cz)
+    camera.setViewOffset(width,height,mobile?width*.077:-width*.11,mobile?height*.184:height*.055,width,height)
     camera.updateMatrixWorld()
   }
   function draw(state,me,events,input,dt,menu,settings,view,passiveShield,rawFrameMs,cameraOverride){

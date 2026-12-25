@@ -462,8 +462,8 @@ export function validateUnitSpec(spec) {
     return { ok: false, errors: ['UnitManifest must be a non-null object'] }
   }
 
-  if (spec.schemaVersion !== 1) {
-    errors.push(`schemaVersion must be 1 (got ${JSON.stringify(spec.schemaVersion)})`)
+  if (spec.schemaVersion !== 1 && spec.schemaVersion !== 2) {
+    errors.push(`schemaVersion must be 1 or 2 (got ${JSON.stringify(spec.schemaVersion)})`)
   }
   if (!Number.isInteger(spec.unitId) || spec.unitId < 0 || spec.unitId > 65535) {
     errors.push(`unitId must be a uint16 integer in 0..65535 (got ${JSON.stringify(spec.unitId)})`)

@@ -6,7 +6,7 @@ import { sets } from '../pilot/control.mjs'
 import { applyMotion, capture, record, restore, blend } from './articulation.mjs'
 import { gestures } from './gesture.mjs'
 import { applyEmotePose, emoteDuration, emoteWeightCurve } from './emote-poses.mjs'
-import { createTrioArenaBridge, isTrioRig, resolveTrioSlug } from './trio-arena-bridge.mjs'
+import { createCartridgePlayer, isCartridgeRig, resolveCartridgeSlug } from './cartridge-player.mjs'
 
 const {smoothstep,clamp,damp}=T.MathUtils
 const slots=['','blades','twin','wings','burst','linked','wings','waist','core','right','left']
@@ -25,13 +25,13 @@ export function sortiePose(rig,asset){
   const {motion}=asset
   const body=n['ZGMF-X20A']||n.Kite||n.Breaker
   const native=!!n['ZGMF-X20A']
-  const trioBridge=(!native&&isTrioRig(n))?createTrioArenaBridge(rig,asset,resolveTrioSlug(n)):null
-  if(trioBridge){
+  const cartridgePlayer=(!native&&isCartridgeRig(n,asset))?createCartridgePlayer(rig,asset,asset?.spec||null):null
+  if(cartridgePlayer){
     return {
-      animate:(p,dt,t,menu,run,tilt,walk,spin,air,reduced)=>trioBridge.animate(p,dt,t,menu,run,tilt,walk,spin,air,reduced),
-      event:(e,p,players,reduced)=>trioBridge.event(e,p,players,reduced),
-      tick:(p,dt)=>trioBridge.tick(p,dt),
-      trioBridge
+      animate:(p,dt,t,menu,run,tilt,walk,spin,air,reduced)=>cartridgePlayer.animate(p,dt,t,menu,run,tilt,walk,spin,air,reduced),
+      event:(e,p,players,reduced)=>cartridgePlayer.event(e,p,players,reduced),
+      tick:(p,dt)=>cartridgePlayer.tick(p,dt),
+      cartridgePlayer
     }
   }
   const cached=name=>Object.fromEntries(bones.map((b,i)=>{

@@ -50,8 +50,14 @@ import {
   isValidPlayableUnit,
   resolveActiveUltSpec,
   resolveActiveWeaponSpec,
-  resolveFormSpec
+  resolveFormSpec,
+  resolveUnitCapabilities
 } from './unit-kit-resolver.mjs'
+import {
+  computeDamageState,
+  computeHitImpulseDir,
+  computeStatusBits
+} from './status-registry.mjs'
 
 export const WEAPON_OVERHEAT_DURATION = 1.4
 export const RAIL_STAGGER_DURATION = 0.35
@@ -283,6 +289,19 @@ export function arm(p, now = 0) {
   p.exLockedBy = -1
   p.exLockedTarget = -1
   p.guardCounterUntil = 0
+  if (!Object.getOwnPropertyDescriptor(p, 'statusBits')) {
+    Object.defineProperties(p, {
+      statusBits: { value: 0, writable: true, configurable: true, enumerable: false },
+      damageWear: { value: 0, writable: true, configurable: true, enumerable: false },
+      hitImpulseDir: { value: 0, writable: true, configurable: true, enumerable: false },
+      partBreakMask: { value: 0, writable: true, configurable: true, enumerable: false },
+    })
+  } else {
+    p.statusBits = 0
+    p.damageWear = 0
+    p.hitImpulseDir = 0
+    p.partBreakMask = 0
+  }
   p.weaponAmmo = defaultWeaponAmmo()
   p.weaponCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   p.weaponReloadFrac = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -999,7 +1018,7 @@ function stepActiveUlt(state, p, g, dt, strikes, impacts, lagCtx) {
       emit(state, 'burst', p, stop ? null : q, stop ?? at, { weapon: 4, combo: waveIdx, hand: i % 13 })
       if (!stop) strikes.push({ p, q, power: perWavePower, origin, weapon: 4, combo: waveIdx, isUlt: true, downValue: 25 })
     }
-    if (p.unit === 2 && targets[0]) {
+    if (resolveUnitCapabilities(p.unit ?? 0)?.launchBarrageOnUlt?.kind === 'fatum-pass' && targets[0]) {
       const qc = center(targets[0])
       const oc = center(p)
       spawnFatumPass(state, p, ultSpec, targets[0], { x: qc.x - oc.x, y: qc.y - oc.y, z: qc.z - oc.z }, { power: Math.round(perWavePower * 0.4) })
@@ -1785,6 +1804,7 @@ export function stepDownValue(state, dt) {
     if ((p.hitStopUntil ?? 0) > 0 && now >= p.hitStopUntil) {
       p.hitStopUntil = 0
     }
+    p.statusBits = computeStatusBits(p, now)
   }
 }
 
@@ -1865,6 +1885,7 @@ export function resolveHits(state, strikes) {
       { scoped, crit, shieldBreakMult: totalShieldBreak, damageKind }
     )
     if (shieldBroken) {
+      q.partBreakMask = ((q.partBreakMask ?? 0) | 1) & 0xff
       emit(state, 'shieldBreak', q, p, center(q), { weapon })
     }
     if (shieldDrained > 0 && !isUlt && p[gun]?.ult && !p[gun].ultActive) {
@@ -1888,6 +1909,9 @@ export function resolveHits(state, strikes) {
     const amount = Math.min(q.hp, rawAmount)
     p.damage += amount
     q.hp -= amount
+    q.damageWear = computeDamageState(q.hp, q.maxHp ?? 450).wear
+    q.hitImpulseDir = computeHitImpulseDir(p, q)
+    q.statusBits = computeStatusBits(q, state.time)
     touchCombat(p, state.time)
     touchCombat(q, state.time)
     if (weapon !== 4 && !isUlt && p[gun]?.ult && !p[gun].ultActive) {
@@ -1917,7 +1941,7 @@ export function resolveHits(state, strikes) {
     }
 
     const isCrit = (crit || backCrit) && blocked !== 1 && blocked !== 2 && blocked !== 3
-    const evData = { amount: amount > 0 ? Math.max(1, Math.round(amount)) : 0, weapon, combo, blocked }
+    const evData = { amount: amount > 0 ? Math.max(1, Math.round(amount)) : 0, weapon, combo, blocked, hitImpulseDir: q.hitImpulseDir || 0 }
     if (isCrit) evData.crit = true
     if (backCrit && blocked !== 2) evData.backCrit = true
     const hitAt = center(q)

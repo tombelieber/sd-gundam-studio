@@ -6,6 +6,7 @@ import { assignment, intercept } from './sim-intercept.mjs'
 import { flyRelay, relayAnchor, relayDistance } from './bots-relay.mjs'
 import { relayAt } from './relay.mjs'
 import { tactics, underFire, engage } from './bots-tactics.mjs'
+import { resolveUnitSpec } from './unit-kit-resolver.mjs'
 
 // The pilot has only the ordinary control inputs. Keep perception and reaction
 // timers on this seat, off the wire, and forget them on every respawn.
@@ -229,16 +230,17 @@ export function botInput(state, p, dt) {
     ...(air?.buttons ?? maneuver(t, p, brain, move, d, state.damageChunks)),
     ...engage(t, p, brain, shot, linedUp, d),
   }
-  // Multi-unit bot slot & mode selection in non-open-world modes (Open World PvP untouched above).
+  // Data-driven multi-unit bot slot & mode selection (zero hardcoded unit IDs).
   if ((p.unit ?? 0) > 0) {
-    if (p.unit === 1 || p.unit === 2) {
+    const unitSpec = resolveUnitSpec(p.unit)
+    const hasPods = (unitSpec?.rigCaps?.pods ?? 0) > 0
+    if (hasPods) {
+      out.mobilityMode = d > 18 ? 1 : 0
+      out.slot = shot === 2 ? 1 : shot === 1 ? 3 : undefined
+    } else {
       out.mobilityMode = d < 16 ? 1 : 0
       if (shot === 2) out.slot = 1
       else if (shot === 1) { out.mobilityMode = 1; out.slot = 1 }
-    } else if (p.unit === 3) {
-      out.mobilityMode = d > 18 ? 1 : 0
-      if (shot === 2) out.slot = 1
-      else if (shot === 1) { out.mobilityMode = 0; out.slot = 3 }
     }
     if (shot === 4) out.castUlt = true
   }

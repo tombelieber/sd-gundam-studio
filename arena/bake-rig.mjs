@@ -7,8 +7,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
 import { occlusion } from './occlusion.mjs'
 import { padJsonHeader } from './zero-copy.mjs'
-import { bakeActions } from './bake-motion.mjs'
+import { bakeActions, bakeClipSamples } from './bake-motion.mjs'
 import { bakePaint } from './bake-paint.mjs'
+import { CARTRIDGE_VERSION } from './cartridge-format.mjs'
 import { puppet } from '../motion-player.js'
 
 export const LEGACY_RIGID_RE = /^(ZGMF-X20A|Kite|Breaker|Helmet|Pelvis|Backpack|Shoulder|Upper arm|Elbow|Wrist|Set|Thigh|Knee|Ankle|Dorsal|Leaf\d|Fan\d|Skirt|Binder|Plume\d|Muzzle|Jet|Wing|Slide|Drone|Turbine|Saber|Blade|Petal|Bloom|Halo|Trim|Offset|Clasp|Guard)(\.[LR])?$/
@@ -23,11 +24,40 @@ const array = v => v.toArray().map(x => +x.toFixed(6))
 
 export function detectRigProfile(scene, options = {}) {
   if (options.profile === 'freedom' || options.profile === 'trio') return options.profile
+  if (options.spec?.capabilities?.hasLegacyBodyFrame === true) return 'freedom'
+  if (options.spec?.capabilities?.hasLegacyBodyFrame === false) return 'trio'
   if (scene.getObjectByName('ZGMF-X20A') || scene.getObjectByName('Kite') || scene.getObjectByName('Breaker')) {
     return 'freedom'
   }
   if (scene.getObjectByName('Unit')) return 'trio'
   return 'freedom'
+}
+
+export function injectAuthoredSockets(links, rest, spec, bind = null) {
+  const offsets = spec?.sockets?.socketOffsets
+  if (!offsets || typeof offsets !== 'object') return { links, rest, injected: [] }
+  const indexByName = new Map()
+  for (let i = 0; i < links.length; i++) indexByName.set(links[i].name, links[i])
+  const injected = []
+  for (const [sockName, info] of Object.entries(offsets)) {
+    if (indexByName.has(sockName) || links.length >= TRIO_MAX_LINKS) continue
+    const parentLink = indexByName.get(info?.parent) || links[0]
+    if (!parentLink) continue
+    const gLocal = Array.isArray(info?.gltfLocal) && info.gltfLocal.length === 3 ? info.gltfLocal : [0, 0, 0]
+    const node = new T.Object3D()
+    node.name = sockName
+    node.position.set(+gLocal[0] || 0, +gLocal[1] || 0, +gLocal[2] || 0)
+    node.quaternion.identity()
+    node.scale.set(1, 1, 1)
+    const link = { id: links.length, name: sockName, parent: parentLink, o: node, syntheticSocket: true }
+    const entry = [node.position.x, node.position.y, node.position.z, 0, 0, 0, 1, 1, 1, 1]
+    links.push(link)
+    rest.push(entry)
+    if (Array.isArray(bind)) bind.push(entry.slice())
+    indexByName.set(sockName, link)
+    injected.push(sockName)
+  }
+  return { links, rest, injected }
 }
 
 function trioPriority(name, isEmptyLeaf) {
@@ -91,8 +121,8 @@ function gather(model, animations, profile = 'freedom') {
   return { links, primitives }
 }
 function frame(links) {
-  return links.map(({o,parent})=>{
-    if(o.parent===parent?.o)return [...array(o.position),...array(o.quaternion),...array(o.scale)]
+  return links.map(({o,parent,syntheticSocket})=>{
+    if(syntheticSocket||o.parent===parent?.o)return [...array(o.position),...array(o.quaternion),...array(o.scale)]
     const mat = parent ? parent.o.matrixWorld.clone().invert().multiply(o.matrixWorld) : o.matrixWorld
     const p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3()
     mat.decompose(p,q,s)
@@ -201,16 +231,20 @@ export async function bakeRig(input, options = {}) {
   if (profile === 'freedom' && actor.clips.Crosslight) actor.sample('Crosslight', 0)
   else scene.updateMatrixWorld(true)
   const { links, primitives } = gather(scene, animations, profile)
-  const rest = frame(links)
+  const restBase = frame(links)
   // Bind both weapons at full size. The actual clip scales the inactive
   // mount down to a point, which is unsuitable as an inverse bind matrix.
   const mounts = links.filter(({ o }) => Math.abs(o.scale.x * o.scale.y * o.scale.z) < 1e-7)
     .map(({ o }) => [o, o.scale.clone()])
   for (const [o] of mounts) o.scale.setScalar(1)
   scene.updateMatrixWorld(true)
-  const poses = { rest, bind: frame(links) }
+  const bindBase = frame(links)
   const { top, bottom, buffers } = geometry(primitives, profile)
   for (const [o, scale] of mounts) o.scale.copy(scale)
+  const { injected } = injectAuthoredSockets(links, restBase, options.spec, bindBase)
+  const rest = restBase
+  const bind = bindBase
+  const poses = { rest, bind }
   for (const [label, clip, t] of [['aim', 'Crosslight', 1.22], ['fly', 'Comet', 1.21], ['idle', 'Float', 0], ['guard', 'Aegis', 1.64],
     ['ready', 'Rose', 3.31], ['draw', 'Rose', .835], ['right', 'Rose', 1.035], ['follow', 'Rose', 1.26],
     ['check', 'Rose', 2.08], ['left', 'Rose', 2.295], ['counter', 'Rose', 2.535], ['burst', 'Corona', 2.555], ['rescue', 'Rescue', 1.21], ['recoil', 'Crosslight', 1.30]]) {
@@ -220,9 +254,23 @@ export async function bakeRig(input, options = {}) {
     if (!pose.every(p => p.every(Number.isFinite))) throw Error('Invalid bind at ' + clip)
     poses[label] = pose
   }
-  const motion = bakeActions(actor, () => frame(links), rest, links.map(l => l.parent?.id ?? -1))
+  const clipFilter = options.clipNames || options.spec?.clipNames || null
+  const parents = links.map(l => l.parent?.id ?? -1)
+  let motion = bakeActions(actor, () => frame(links), rest, parents, clipFilter)
+  if (typeof options.sampleExtraClips === 'function') {
+    const extraSamples = await options.sampleExtraClips({ scene, links, rest, poses })
+    if (extraSamples && Object.keys(extraSamples).length) {
+      const bakedExtra = bakeClipSamples(extraSamples, rest, parents)
+      motion = {
+        ...motion,
+        actions: { ...motion.actions, ...bakedExtra.actions }
+      }
+    }
+  }
+  const version = options.spec ? CARTRIDGE_VERSION : 3
   const manifest = {
-    version: 3,
+    version,
+    ...(options.spec ? { spec: options.spec, injectedSockets: injected } : {}),
     ...(shellPaint ? { shellPaint } : {}),
     top,
     bottom,

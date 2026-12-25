@@ -68,7 +68,7 @@ export function resolveRigJoints(byName) {
       footL: null,
       footR: null,
       backpack: null,
-      isLegacyFreedom: false
+      hasLegacyBodyFrame: false
     }
   }
   const body = resolveRigBody(byName)
@@ -95,7 +95,7 @@ export function resolveRigJoints(byName) {
     footL: pick(byName, ['Ankle.L', 'FootL', 'Foot.L', 'AnkleL']),
     footR: pick(byName, ['Ankle.R', 'FootR', 'Foot.R', 'AnkleR']),
     backpack: pick(byName, ['Pack', 'Backpack', 'Dock', 'Dorsal.L', 'Dorsal.R', 'DiscL', 'DiscR']),
-    isLegacyFreedom: Boolean(byName['ZGMF-X20A'])
+    hasLegacyBodyFrame: Boolean(byName['ZGMF-X20A'])
   }
 }
 

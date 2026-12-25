@@ -71,16 +71,30 @@ function cook(poses,rest,parents) {
   return {duration:(poses.length-1)/rate,curves}
 }
 
-export function bakeActions(actor,read,rest,parents=[]) {
+export function bakeActions(actor,read,rest,parents=[],clipNames=null) {
   const actions={}
-  for(const name of ['Float','Unfurl','Arrival','Crosslight','Rose','Aegis','Aurora','Comet','Corona','Rescue']){
-    const source=actor.clips[name]
+  const sourceClips=actor?.clips||{}
+  const names=Array.isArray(clipNames)&&clipNames.length
+    ? clipNames
+    : Object.keys(sourceClips)
+  for(const name of names){
+    const source=sourceClips[name]
     if(!source)continue
     const frames=[]
-    for(let i=0;i<=Math.round(source.duration*rate);i++){
+    const endFrame=Math.max(1,Math.round(source.duration*rate))
+    for(let i=0;i<=endFrame;i++){
       actor.sample(name,i/rate)
       frames.push(read())
     }
+    actions[name]=cook(frames,rest,parents)
+  }
+  return {actions,lattice,rate}
+}
+
+export function bakeClipSamples(samplesByClip,rest,parents=[]) {
+  const actions={}
+  for(const [name,frames] of Object.entries(samplesByClip||{})){
+    if(!Array.isArray(frames)||frames.length<2)continue
     actions[name]=cook(frames,rest,parents)
   }
   return {actions,lattice,rate}

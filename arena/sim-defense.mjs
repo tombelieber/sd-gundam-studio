@@ -1,6 +1,6 @@
 import { blocked } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
-import { resolveDefenseSpec } from './unit-kit-resolver.mjs'
+import { resolveDefenseSpec, resolveUnitCapabilities } from './unit-kit-resolver.mjs'
 
 export const SHIELD_HP_BY_ROLE = Object.freeze([180, 260, 150])
 export const SHIELD_REGEN_DELAY = 5.0
@@ -177,7 +177,8 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
   }
 
   const grantCounterIfSupported = () => {
-    if (defSpec?.hasCounter && (q.unit === 3 || isParryEvade)) {
+    const passiveCounter = Boolean(resolveUnitCapabilities(q.unit ?? 0)?.passiveCounter)
+    if (defSpec?.hasCounter && (passiveCounter || isParryEvade)) {
       q.guardCounterUntil = now + GUARD_COUNTER_WINDOW
       counterReady = true
     }
@@ -214,7 +215,7 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
   const passiveFacingOk = isRemoteBarrier || facingPassive(q, origin)
   if (!bypassPassive && q.passiveShield !== false && !q.guard && shieldIntact && passiveFacingOk) {
     applyShieldDrain(power)
-    if (!shieldBrokenNow && q.unit === 3 && defSpec?.hasCounter) grantCounterIfSupported()
+    if (!shieldBrokenNow && Boolean(resolveUnitCapabilities(q.unit ?? 0)?.passiveCounter) && defSpec?.hasCounter) grantCounterIfSupported()
     // Beam Saber pierces passive guard hull DR while still dealing 1.5x shield break damage.
     if (isSaber) {
       return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true, shieldDrained, counterReady, defenseType }
