@@ -31,6 +31,11 @@ const UNIT_SUFFIX_RE = /^(.*)&u=(0|[1-9][0-9]{0,4})$/
 export function parseJoin(url, allowOpenWorld = false) {
   if (!url.search) return url.href.includes('?') ? false : null
   let search = url.search
+  let hasReconnect = false
+  if (search.endsWith('&reconnect=1')) {
+    search = search.slice(0, -12)
+    hasReconnect = true
+  }
   let hasUnit = false
   let unit = 0
   if (search.includes('&u=')) {
@@ -42,6 +47,7 @@ export function parseJoin(url, allowOpenWorld = false) {
     unit = parsedUnit
     hasUnit = true
   }
+  if (hasReconnect) search += '&reconnect=1'
   const std = joins.get(search)
   if (std) {
     return hasUnit ? {...std, unit} : std

@@ -38,21 +38,27 @@ test('parseHello supports optional 4th uint16 unit field and validates range', (
 
 test('parseJoin supports optional &u=<unitId> while preserving strict rejection', () => {
   assert.deepEqual(parseJoin(new URL('https://x.test/battle/quick?v=3&role=0')), {
-    role: 0, openWorld: false, region: '', slot: null
+    role: 0, openWorld: false, region: '', slot: null, reconnect: false
   })
   assert.deepEqual(parseJoin(new URL('https://x.test/battle/pvp?v=3&role=1&ow=1&r=apac&s=0'), true), {
-    role: 1, openWorld: true, region: 'apac', slot: 0
+    role: 1, openWorld: true, region: 'apac', slot: 0, reconnect: false
   })
 
   for (const unit of UNIT_IDS) {
     assert.deepEqual(parseJoin(new URL(`https://x.test/battle/quick?v=3&role=2&u=${unit}`)), {
-      role: 2, openWorld: false, region: '', slot: null, unit
+      role: 2, openWorld: false, region: '', slot: null, reconnect: false, unit
+    })
+    assert.deepEqual(parseJoin(new URL(`https://x.test/battle/quick?v=3&role=2&u=${unit}&reconnect=1`)), {
+      role: 2, openWorld: false, region: '', slot: null, reconnect: true, unit
     })
     assert.deepEqual(parseJoin(new URL(`https://x.test/battle/pvp?v=3&role=0&ow=1&r=apac&s=2&u=${unit}`), true), {
-      role: 0, openWorld: true, region: 'apac', slot: 2, unit
+      role: 0, openWorld: true, region: 'apac', slot: 2, reconnect: false, unit
+    })
+    assert.deepEqual(parseJoin(new URL(`https://x.test/battle/pvp?v=3&role=0&ow=1&r=apac&s=2&u=${unit}&reconnect=1`), true), {
+      role: 0, openWorld: true, region: 'apac', slot: 2, reconnect: true, unit
     })
     assert.deepEqual(parseJoin(new URL(`https://x.test/battle/flight?v=3&role=1&ow=1&u=${unit}`), true), {
-      role: 1, openWorld: true, region: '', slot: null, unit
+      role: 1, openWorld: true, region: '', slot: null, reconnect: false, unit
     })
   }
 
