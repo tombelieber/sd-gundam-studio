@@ -244,7 +244,7 @@ export function createCrowdSkinningManager(scene) {
             const el = mat.userData.edgeLight.value
             edgeR = el.x; edgeG = el.y; edgeB = el.z
           }
-          if (rig.mesh.castShadow) anyShadow = true
+          if (bucket.lodIdx === 1 && rig.mesh.castShadow) anyShadow = true
 
           // Hide ONLY the rig mesh (or disable its render layers when Halo beam shield
           // children are visible) so rig.root, CPU bones, muzzle anchors & shields stay live.
@@ -313,19 +313,22 @@ export function createCrowdSkinningManager(scene) {
         const cohort = ensureCohort(u, asset, enemy)
         if (!cohort) continue
         for (const bucket of cohort.lods.values()) {
-          saved.push([bucket.mesh, bucket.mesh.count, bucket.mesh.visible, bucket.mesh.castShadow])
+          saved.push([bucket.mesh, bucket.mesh.count, bucket.mesh.visible, bucket.mesh.castShadow, bucket.mesh.layers.mask])
           bucket.mesh.count = 1
           bucket.mesh.visible = true
-          bucket.mesh.castShadow = false
+          const warmShadow = bucket.lodIdx === 1
+          bucket.mesh.castShadow = warmShadow
+          if (warmShadow) bucket.mesh.layers.enable(1)
         }
       }
     }
     return () => {
       for (let i = saved.length - 1; i >= 0; i--) {
-        const [mesh, count, visible, castShadow] = saved[i]
+        const [mesh, count, visible, castShadow, layerMask] = saved[i]
         mesh.count = count
         mesh.visible = visible
         mesh.castShadow = castShadow
+        mesh.layers.mask = layerMask
       }
     }
   }

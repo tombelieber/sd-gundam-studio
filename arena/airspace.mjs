@@ -1132,7 +1132,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const pausedShadows=[]
     const extraWarmMeshes=[]
     const restoreWarmVfx=pushWarmVfx()
-    const restoreCrowdWarm=fleet.prewarmCrowdMeshes?.()
     let restoreHidden=null
     try{
       // Include models[0..3].lod[0..3] + combat/WOL VFX + all reflective hidden/zero-count
