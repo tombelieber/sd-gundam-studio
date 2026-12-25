@@ -4,6 +4,7 @@ members = [
     "crates/world-core",
     "crates/sim-core",
     "crates/dedicated-server",
+    "crates/native-client",
 ]
 exclude = [
     "crates/bench-sim-poc",
