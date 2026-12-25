@@ -602,6 +602,8 @@ export function vramBreakdown() {
     ktx2Mb: categories.ktx2.mb,
     dataTextureMb: categories.dataTextures.mb,
     geometryMb: +(geometryBytes / 1048576).toFixed(3),
+    unifiedGpuBytes: totalBytes + geometryBytes,
+    unifiedGpuMb: +((totalBytes + geometryBytes) / 1048576).toFixed(3),
     categories,
     trackedSources,
     entries

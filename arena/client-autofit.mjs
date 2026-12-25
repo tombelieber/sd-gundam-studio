@@ -358,6 +358,9 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       maxDpr: 1.5,
       targetHz: hz || 60,
       qualityCap: (lowGpu || isIos) ? 1 : 2,
+      maxResidentRigs: isIos ? 3 : 8,
+      rigSoftGpuMb: isIos ? 215 : 340,
+      rigHardGpuMb: isIos ? 235 : 375,
       fallbackReason: sanitizeToken(savedFallback.reason || 'webgpu-freeze-watchdog')
     }
   } else if (
@@ -382,6 +385,9 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       maxDpr: 1.5,
       targetHz: hz || 120,
       qualityCap: desktopCoarse ? 1 : 2,
+      maxResidentRigs: desktopCoarse ? 4 : 8,
+      rigSoftGpuMb: desktopCoarse ? 225 : 340,
+      rigHardGpuMb: desktopCoarse ? 250 : 375,
       fallbackReason: ''
     }
   } else if (
@@ -402,6 +408,9 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       maxDpr: 1.5,
       targetHz: Math.max(60, hz || 120),
       qualityCap: 2,
+      maxResidentRigs: 4,
+      rigSoftGpuMb: 225,
+      rigHardGpuMb: 250,
       fallbackReason: ''
     }
   } else if (isIos) {
@@ -416,6 +425,9 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
         maxDpr: 1.5,
         targetHz: 60,
         qualityCap: 1,
+        maxResidentRigs: 3,
+        rigSoftGpuMb: 215,
+        rigHardGpuMb: 235,
         fallbackReason: inApp ? 'ios-inapp' : (lowGpu ? 'software-gpu' : 'no-webgpu')
       }
     } else {
@@ -429,6 +441,9 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
         maxDpr: 1.5,
         targetHz: 120,
         qualityCap: 1,
+        maxResidentRigs: 3,
+        rigSoftGpuMb: 215,
+        rigHardGpuMb: 235,
         fallbackReason: ''
       }
     }
@@ -443,6 +458,9 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       maxDpr: lowGpu ? 1.25 : 1.5,
       targetHz: hz || 60,
       qualityCap: lowGpu ? 1 : 2,
+      maxResidentRigs: lowGpu ? 3 : 8,
+      rigSoftGpuMb: lowGpu ? 215 : 340,
+      rigHardGpuMb: lowGpu ? 235 : 375,
       fallbackReason: lowGpu ? 'software-gpu' : (inApp ? 'inapp-safe' : (!hasWebGPU ? 'no-webgpu' : 'compat-browser'))
     }
   }

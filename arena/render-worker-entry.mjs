@@ -1109,6 +1109,8 @@ function startWorkerRuntime(scope) {
           ktx2Count: eng?.ktx2Count ?? 0,
           vramMb: initVram.vramMb,
           vram: initVram.vram,
+          geometryMb: initVram.vram?.geometryMb ?? eng?.geometryMb ?? 0,
+          unifiedGpuMb: initVram.vram?.unifiedGpuMb ?? eng?.unifiedGpuMb ?? initVram.vramMb ?? 0,
           computeActive: Boolean(eng?.computeActive),
           computeCapacity: eng?.computeCapacity ?? 0,
           combatReady: Boolean(eng?.combatReady),

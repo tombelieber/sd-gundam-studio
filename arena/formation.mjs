@@ -453,6 +453,8 @@ export function formation(scene,assets,options=null){
   }
   const EMPTY_EVENTS=[]
   const seatEventBuckets=Array.from({length:128},()=>[])
+  let lastActiveUnitMask=-1
+  const activeUnitList=[]
   const pushCandidate=(p,distance,hero,visible,rank)=>{
     const idx=candidates.length
     let slot=candidatePool[idx]
@@ -726,6 +728,19 @@ export function formation(scene,assets,options=null){
     if(useSeatBuckets){
       for(let si=0;si<128;si++)if(seatEventBuckets[si].length)seatEventBuckets[si].length=0
     }
+    if(typeof options?.onActiveUnits==='function'){
+      let mask=0
+      for(const m of bySeat.values()){
+        const uid=assets.indexOf(m.asset)
+        if(uid>=0&&uid<31)mask|=1<<uid
+      }
+      if(mask!==lastActiveUnitMask){
+        lastActiveUnitMask=mask
+        activeUnitList.length=0
+        for(let u=0;u<31;u++){if(mask&(1<<u))activeUnitList.push(u)}
+        options.onActiveUnits(activeUnitList)
+      }
+    }
     proxies.end()
     damageVfxPool.step(dt)
   }
@@ -803,8 +818,26 @@ export function formation(scene,assets,options=null){
     const m=bySeat.get(id),a=m?.anchors[name]
     return a&&m.root.visible?a.getWorldPosition(out??new T.Vector3()):null
   }
+  function evictAsset(asset,unitId=-1){
+    if(!asset)return 0
+    let removed=0
+    for(let i=pool.length-1;i>=0;i--){
+      const r=pool[i]
+      if(r?.asset!==asset||r.seat>=0)continue
+      if(i===0&&scene.userData?.armamentLights)continue
+      r.dispose?.()
+      pool.splice(i,1)
+      removed++
+    }
+    if(unitId>=0&&proxyByUnit.has(unitId)){
+      const px=proxyByUnit.get(unitId)
+      px?.dispose?.()
+      proxyByUnit.delete(unitId)
+    }
+    return removed
+  }
   return {
-    update,prepare,prewarmFlightRigs,reset,anchor,
+    update,prepare,prewarmFlightRigs,reset,anchor,evictAsset,
     rigs:pool,
     pilot:id=>bySeat.get(id),
     setQuality(q){quality=q},

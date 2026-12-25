@@ -14,7 +14,8 @@ import { registerCartridgeSpec } from './unit-kit-resolver.mjs'
 
 installSkinnedMeshBoundsGuard(T.SkinnedMesh)
 
-export async function readRig(url, signal, onProgress = null) {
+export async function readRig(url, signal, onProgress = null, opts = null) {
+  const skipLod0 = Boolean(opts?.coarseMobile)
   const res = await fetch(url, signal ? { signal, priority: 'high' } : { priority: 'high' })
   if (!res.ok) throw Object.assign(Error(`Model unavailable (HTTP ${res.status})`), { status: res.status })
   onProgress?.()
@@ -43,6 +44,7 @@ export async function readRig(url, signal, onProgress = null) {
   })
   if(offset!==data.byteLength)throw Error('Incomplete model')
   const vCount = rig.length
+  const useLod1As0 = skipLod0 && t1.length > 0
   const { views: [posF32, normI8, colors, finish, indices, weights, cavity, s0, s1, s2, s3] } = createArenaSlab([
     [Float32Array, position.length],
     [Int8Array, normal.length],
@@ -51,7 +53,7 @@ export async function readRig(url, signal, onProgress = null) {
     [Uint8Array, vCount * 4],
     [Uint8Array, vCount * 4],
     [Uint8Array, cavityView.length],
-    [Uint32Array, t0.length],
+    [Uint32Array, useLod1As0 ? 0 : t0.length],
     [Uint32Array, t1.length],
     [Uint32Array, t2.length],
     [Uint32Array, t3.length]
@@ -59,7 +61,8 @@ export async function readRig(url, signal, onProgress = null) {
   dequantizeInt16(position, posF32, 1 / 1024)
   normI8.set(normal)
   cavity.set(cavityView)
-  s0.set(t0); s1.set(t1); s2.set(t2); s3.set(t3)
+  if (!useLod1As0) s0.set(t0)
+  s1.set(t1); s2.set(t2); s3.set(t3)
   const maxBone = Math.max(0, (Array.isArray(head.links) ? head.links.length : 1) - 1)
   for (let i = 0, c3 = 0, p6 = 0, k4 = 0; i < vCount; i++, c3 += 3, p6 += 6, k4 += 4) {
     const boneIdx = rig[i]
@@ -83,13 +86,17 @@ export async function readRig(url, signal, onProgress = null) {
     skinWeight:new T.BufferAttribute(weights,4,true)
   }
   head.hasFinish=!!head.shellPaint&&head.links.some(([name])=>name==='ZGMF-X20A')
+  head.singleBoneRigid=true
   delete head.shellPaint
-  const lod=[s0,s1,s2,s3].map(arr=>{
+  const makeGeo=arr=>{
     const g=new T.BufferGeometry()
     for(const [key,attr] of Object.entries(attrs))g.setAttribute(key,attr)
     g.setIndex(new T.BufferAttribute(arr,1))
     return g
-  })
+  }
+  const g1=makeGeo(s1), g2=makeGeo(s2), g3=makeGeo(s3)
+  const g0=useLod1As0?g1:makeGeo(s0)
+  const lod=[g0,g1,g2,g3]
   shareRigBounds(lod)
   upgradeRigAssetForWebGPU({lod})
   const poses={}
@@ -99,6 +106,24 @@ export async function readRig(url, signal, onProgress = null) {
     }))
   }
   return {...head,lod,poses,motion:decodeMotion(head.motion)}
+}
+
+/**
+ * Dispose deduplicated BufferGeometries owned by a streamed rig asset so WebGPU/WebGL2
+ * release vertex/index GPUBuffers immediately on LRU eviction.
+ */
+export function disposeRigAsset(asset){
+  if(!asset||!Array.isArray(asset.lod))return 0
+  const seen=new Set()
+  let count=0
+  for(let i=0;i<asset.lod.length;i++){
+    const g=asset.lod[i]
+    if(!g||seen.has(g))continue
+    seen.add(g)
+    g.dispose?.()
+    count++
+  }
+  return count
 }
 
 // Preserve the per-piece metal, clear lacquer and glowing optics in one rigid

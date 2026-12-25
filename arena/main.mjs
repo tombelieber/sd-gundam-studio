@@ -2832,6 +2832,8 @@ async function init(){
         get ktx2Count(){return base.ktx2Count},
         get vramMb(){return base.vramMb},
         get vram(){return base.vram},
+        get geometryMb(){return base.geometryMb||0},
+        get unifiedGpuMb(){return base.unifiedGpuMb||base.vramMb||0},
         get computeActive(){return base.computeActive},
         get computeCapacity(){return base.computeCapacity},
         get combatReady(){return Boolean(base.combatReady)},

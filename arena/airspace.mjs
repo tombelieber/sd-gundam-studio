@@ -44,7 +44,7 @@ import { tour } from './tour.mjs'
 import { firstPerson } from './first-person.mjs'
 import { cockpit } from './cockpit.mjs'
 import { neon } from './neon.mjs'
-import { readRig } from './model.mjs'
+import { readRig, disposeRigAsset } from './model.mjs'
 import { createUnitLoader } from './unit-loader.mjs'
 import { setSortBounds } from './sort-bounds.mjs'
 
@@ -360,7 +360,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     startKtx2Prefetch(paths.ktx2.sky)
     startKtx2Prefetch(paths.ktx2.pavement)
   }
-  const rig0Wave1=rig0Url?retryLoad((signal,touchProgress)=>readRig(rig0Url,signal,touchProgress),rigLoadOpts):Promise.resolve(null)
+  const rig0Wave1=rig0Url?retryLoad((signal,touchProgress)=>readRig(rig0Url,signal,touchProgress,{coarseMobile}),rigLoadOpts):Promise.resolve(null)
   rig0Wave1.catch(()=>{})
   const skyWebpWave1=!hasKtx2Boot&&paths.sky
     ? retryLoad(signal=>loadTextureWithAbort(paths.sky,signal,loader),{...textureLoadOpts,tag:'sky'}).catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()})
@@ -511,8 +511,17 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const unitLoader=createUnitLoader({
     rigUrls,
     models,
-    loadRig:(url,idx)=>retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress),{...optionalRigOpts,tag:`rig${idx}`}),
+    loadRig:(url,idx)=>retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress,{coarseMobile}),{...optionalRigOpts,tag:`rig${idx}`}),
     onUpgrade:mdl=>upgradeRigModel(mdl),
+    onEvict:(id,asset)=>{
+      try{fleet?.evictAsset?.(asset,id)}catch{}
+      disposeRigAsset(asset)
+    },
+    maxResident:autoFitMeta?.maxResidentRigs??(coarseMobile?3:8),
+    softGpuMb:autoFitMeta?.rigSoftGpuMb??(coarseMobile?215:340),
+    hardGpuMb:autoFitMeta?.rigHardGpuMb??(coarseMobile?235:375),
+    getGpuMb:()=>vramBreakdown().unifiedGpuMb,
+    pinnedIds:[initialUnit],
     onError:(idx,error)=>console.warn('Optional rig load failed',idx,error)
   })
   onStage?.('scene')
@@ -629,7 +638,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const traffic=boats(scene,{coarseMobile})
   freezeStaticSlice(staticBoatsStartIdx)
   const clouds=rain(scene)
-  const fleet=formation(scene,models,{coarseMobile,ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset})
+  const fleet=formation(scene,models,{coarseMobile,ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset,onActiveUnits:unitLoader.setActiveUnits})
   const registerAim=aimRegistered(fleet)
   const motion=new T.Vector3()
   const emission=armamentOptics(scene,fleet.pilot)
@@ -1603,6 +1612,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get ktx2Count(){return ktx2Count},
     get vramMb(){return totalTextureVramMb()},
     get vram(){return vramBreakdown()},
+    get geometryMb(){return vramBreakdown().geometryMb},
+    get unifiedGpuMb(){return vramBreakdown().unifiedGpuMb},
     get computeActive(){return computeFx.active},
     get computeCapacity(){return computeFx.capacity},
     get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||linked))},
