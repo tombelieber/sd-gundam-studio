@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import {
   extractReleaseHeaders,
   isPlayerFacingPath,
+  isReleaseBranch,
+  runCli,
   validateAgainstBase,
   validateMonotonicReleases,
   validatePlayerChangeBump
@@ -128,4 +134,57 @@ test('validatePlayerChangeBump enforces top-card bump on player changes unless s
     validatePlayerChangeBump({ localEntries: base, baseEntries: base, changedFiles: ['arena/hud.mjs'], skipBump: true }),
     []
   )
+})
+
+test('isReleaseBranch matches only main and master', () => {
+  assert.equal(isReleaseBranch('main'), true)
+  assert.equal(isReleaseBranch('master'), true)
+  assert.equal(isReleaseBranch('feat/zero-code-unit-cartridge'), false)
+  assert.equal(isReleaseBranch('HEAD'), false)
+  assert.equal(isReleaseBranch(''), false)
+})
+
+test('runCli auto-defers player-change bump on non-main branches while enforcing structure and strict mode', () => {
+  const cliBase = [
+    { id: '2026-12-21-replay-studio', version: 'v1.4', major: 1, minor: 4, featured: true },
+    { id: '2026-12-21-low-latency-reconnect', version: 'v1.3', major: 1, minor: 3, featured: false },
+    { id: '2026-12-19-arsenal-hud', version: 'v1.2', major: 1, minor: 2, featured: false }
+  ]
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-sync-test-'))
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'test@example.com')
+    git('config', 'user.name', 'Test')
+    fs.mkdirSync(path.join(dir, 'arena'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'arena/release-notes.mjs'), sampleSource(cliBase))
+    fs.writeFileSync(path.join(dir, 'arena/hud.mjs'), 'export const v = 1\n')
+    git('add', '.')
+    git('commit', '-m', 'base release')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+    // Feature branch modifies player-facing file without bumping release notes
+    git('checkout', '-b', 'feat/zero-code-unit-cartridge')
+    fs.writeFileSync(path.join(dir, 'arena/hud.mjs'), 'export const v = 2\n')
+    git('add', 'arena/hud.mjs')
+    git('commit', '-m', 'wip hud change')
+
+    const flags = ['--require-synced', '--require-bump-on-player-change']
+    // Auto-deferred on non-main worktree branch
+    assert.equal(runCli(flags, dir), 0)
+    // Enforced with --strict-branch
+    assert.equal(runCli([...flags, '--strict-branch'], dir), 1)
+    // Enforced when targeting main
+    assert.equal(runCli(flags, dir, { branch: 'main' }), 1)
+
+    // Structural corruption still fails closed on non-main branches
+    const dup = [
+      { id: 'dup', version: 'v1.4', major: 1, minor: 4, featured: true },
+      ...cliBase.map(item => ({ ...item, featured: false }))
+    ]
+    fs.writeFileSync(path.join(dir, 'arena/release-notes.mjs'), sampleSource(dup))
+    assert.equal(runCli(flags, dir), 1)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

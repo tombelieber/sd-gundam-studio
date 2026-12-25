@@ -153,12 +153,27 @@ function hasRef(ref, cwd) {
   }
 }
 
-export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
+export function isReleaseBranch(branch) {
+  return branch === 'main' || branch === 'master'
+}
+
+function resolveCurrentBranch(cwd) {
+  try {
+    return runGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd) || 'HEAD'
+  } catch {
+    return 'HEAD'
+  }
+}
+
+export function runCli(argv = process.argv.slice(2), cwd = process.cwd(), options = {}) {
   const requireSynced = argv.includes('--require-synced')
   const requireBump = argv.includes('--require-bump-on-player-change')
   const checkWorkingTree = argv.includes('--check-working-tree')
+  const strictBranch = argv.includes('--strict-branch') || process.env.SHIP_COORDINATOR === '1'
   const allowStale = process.env.ALLOW_STALE_BUILD === '1'
   const skipEnv = process.env.SKIP_RELEASE_NOTES_CHECK === '1'
+  const currentBranch = options.branch ?? resolveCurrentBranch(cwd)
+  const deferBranchChecks = !strictBranch && !isReleaseBranch(currentBranch)
 
   const localPath = path.join(cwd, 'arena/release-notes.mjs')
   if (!fs.existsSync(localPath)) {
@@ -184,7 +199,7 @@ export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
       }
     }
 
-    if (requireSynced && !allowStale) {
+    if (requireSynced && !allowStale && !deferBranchChecks) {
       try {
         execFileSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], { cwd, stdio: 'ignore' })
       } catch {
@@ -192,7 +207,7 @@ export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
       }
     }
 
-    if (requireBump && !skipEnv && baseEntries.length) {
+    if (requireBump && !skipEnv && !deferBranchChecks && baseEntries.length) {
       let headMsg = ''
       try {
         headMsg = runGit(['log', '-1', '--format=%B', 'HEAD'], cwd)
@@ -226,7 +241,11 @@ export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
     return 1
   }
   const top = localEntries[0]
-  console.log(`[release-notes-sync] OK (${localEntries.length} releases, top=${top.version} ${top.id}, origin/main=${baseTopVersion})`)
+  if (deferBranchChecks && (requireSynced || requireBump)) {
+    console.log(`[release-notes-sync] OK (non-main branch "${currentBranch}" — structural check passed; top-card bump deferred to main/prod ship)`)
+  } else {
+    console.log(`[release-notes-sync] OK (${localEntries.length} releases, top=${top.version} ${top.id}, origin/main=${baseTopVersion})`)
+  }
   return 0
 }
 
