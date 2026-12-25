@@ -409,10 +409,10 @@ test('ow=1 fast join emits region metadata, switches to SGF4 binary on tick 1, i
   assert.equal(followRes.status, 101)
   assert.equal(followRes.webSocket.server.packets[0][4].region, 'apac')
 
-  // Idle 20s in free flight keeps socket alive; past 30s drops.
-  for (let i = 0; i < 20; i++) advance(1000)
+  // Idle 45s in free flight keeps socket alive; past 75s drops.
+  for (let i = 0; i < 45; i++) advance(1000)
   assert.equal(sock.reason, undefined)
-  for (let i = 0; i < 12; i++) advance(1000)
+  for (let i = 0; i < 32; i++) advance(1000)
   assert.equal(sock.reason, 'Connection timed out')
 
   // Competitive 5v5 retains 12s idle timeout.

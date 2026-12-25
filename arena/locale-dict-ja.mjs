@@ -377,6 +377,7 @@ export const JA_DICT = {
   'RECONNECTING': '再接続中',
   'Reconnected': '再接続しました',
   'Connection restored': '接続が復旧しました',
+  'Graphics lowered for stability — compatibility mode applies in Hangar': '安定動作のため画質を下げました — 互換モードは格納庫に戻った後で適用されます',
   'No connection to the arena. You can still practise or fly offline.': 'サーバーに接続できません。オフラインで練習戦やソロ飛行を楽しめます。',
 
   // HUD & Flight Map & Touch

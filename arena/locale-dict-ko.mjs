@@ -313,7 +313,8 @@ export const KO_DICT = {
   'Waiting for network…': '네트워크 복구 대기 중…',
   'RECONNECTING': '재연결 중',
   'Reconnected': '재연결 완료',
-  'Connection restored': '연결이 복구되었습니다'
+  'Connection restored': '연결이 복구되었습니다',
+  'Graphics lowered for stability — compatibility mode applies in Hangar': '안정성을 위해 화질을 낮췄습니다 — 호환 모드는 격납고로 돌아간 뒤 적용됩니다'
 ,
   "Smooth glide ON": "부드러운 카메라 ON",
   "Smooth glide OFF": "부드러운 카메라 OFF",

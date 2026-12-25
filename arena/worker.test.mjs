@@ -1563,3 +1563,123 @@ test('worker aliases /play/icon-*.png and /apple-touch-icon*.png to root icons',
     'HEAD:/icon-192.png'
   ])
 })
+
+test('same-session reconnect=1 replaces active socket immediately, preserves seat state for 25s, and logs abnormal closes', async t => {
+  t.mock.timers.enable({apis: ['Date', 'setTimeout'], now: 500000})
+  const origResponse = globalThis.Response
+  globalThis.Response = class {
+    constructor(body, init) {
+      this.body = body
+      Object.assign(this, init)
+      this.headers = new Headers(init?.headers)
+    }
+  }
+  class BinaryAwareSocket {
+    events = {}
+    packets = []
+    bufferedAmount = 0
+    accept() {}
+    addEventListener(name, fn) { this.events[name] = fn }
+    send(data) { this.packets.push(typeof data === 'string' ? JSON.parse(data) : data) }
+    close(code, reason) { this.reason = reason }
+    input(data) { this.events.message({data: typeof data === 'string' || ArrayBuffer.isView(data) || data instanceof ArrayBuffer ? data : JSON.stringify(data)}) }
+    leave() { this.events.close() }
+  }
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new BinaryAwareSocket()
+      return [{server}, server]
+    }
+  }
+  t.after(() => {
+    globalThis.Response = origResponse
+    delete globalThis.WebSocketPair
+  })
+
+  const shards = new Map()
+  const rooms = {
+    idFromName: name => name,
+    get(key) {
+      if (!shards.has(key)) shards.set(key, new BattleRoom())
+      return shards.get(key)
+    }
+  }
+  const origin = 'https://sd-gundam-studio.tomtang3.ai'
+  const warns = []
+  t.mock.method(console, 'warn', msg => warns.push(msg))
+
+  async function joinOw(room, name, accountId, sessionCookie, reconnect = false) {
+    const pilot = {id: accountId, name, expiresAt: Date.now() + 600000}
+    const env = {
+      PILOTS: {idFromName: k => k, get: () => ({admit: async () => pilot})},
+      ROOMS: rooms
+    }
+    const qs = '?v=3&role=0&ow=1' + (reconnect ? '&reconnect=1' : '')
+    const req = new Request(origin + '/battle/' + room + qs, {
+      headers: {Origin: origin, Upgrade: 'websocket', Cookie: '__Host-Pilot=' + sessionCookie}
+    })
+    const res = await router.fetch(req, env)
+    assert.equal(res.status, 101)
+    return res.webSocket.server
+  }
+
+  const room = 'ffa-r0-' + 'a'.repeat(32)
+  const idA = 'A'.repeat(43)
+  const cookieA = '1'.repeat(64)
+  const idB = 'B'.repeat(43)
+  const cookieB = '2'.repeat(64)
+
+  const sockA = await joinOw(room, 'PilotA', idA, cookieA, false)
+  const sockB = await joinOw(room, 'PilotB', idB, cookieB, false)
+  const seatA = sockA.packets[0][1]
+
+  // Mutate PilotA live state so we can verify reconnect seat restoration.
+  const shard = [...shards.values()][0]
+  const match = shard.matches.get(room)
+  const pA = match.state.players[seatA]
+  Object.assign(pA, {
+    x: 42.5, y: 18.25, z: -31.75,
+    hp: 65, shieldHp: 12, sp: 77,
+    kills: 4, deaths: 1, assists: 2,
+    damage: 880, healing: 90, bountyScore: 320
+  })
+
+  // 1. Non-reconnect duplicate within <2s still gets rejected with Already playing (423).
+  const dupNoFlag = await joinOw(room, 'PilotA', idA, cookieA, false)
+  assert.deepEqual(dupNoFlag.packets, [['error', 'Already playing']])
+
+  // 2. Same-session ?reconnect=1 replaces active socket immediately (<2s) and preserves seat + stats.
+  const sockA2 = await joinOw(room, 'PilotA', idA, cookieA, true)
+  assert.equal(sockA2.packets[0][0], 'ready')
+  assert.equal(sockA2.packets[0][1], seatA)
+  assert.equal(sockA.reason, 'Replaced by reconnect')
+  const pA2 = match.state.players[seatA]
+  assert.equal(pA2.x, 42.5)
+  assert.equal(pA2.y, 18.25)
+  assert.equal(pA2.z, -31.75)
+  assert.equal(pA2.hp, 65)
+  assert.equal(pA2.sp, 77)
+  assert.equal(pA2.kills, 4)
+  assert.equal(pA2.deaths, 1)
+  assert.equal(pA2.assists, 2)
+  assert.equal(pA2.damage, 880)
+  assert.equal(pA2.bountyScore, 320)
+
+  // 3. Abnormal close (1006, wasClean=false) logs battle_room_drop and preserves seat; clean close (1000) does not log.
+  warns.length = 0
+  sockA2.events.close({code: 1006, wasClean: false})
+  assert.equal(warns.some(w => w?.event === 'battle_room_drop' && w.closeCode === 1006 && w.wasClean === false), true)
+
+  // After >25s TTL expires, reconnect spawns fresh instead of restoring expired stats.
+  t.mock.timers.tick(26000)
+  const sockA3 = await joinOw(room, 'PilotA', idA, cookieA, true)
+  assert.equal(sockA3.packets[0][0], 'ready')
+  const pA3 = match.state.players[sockA3.packets[0][1]]
+  assert.equal(pA3.kills, 0)
+  assert.equal(pA3.damage, 0)
+
+  warns.length = 0
+  sockA3.events.close({code: 1000, wasClean: true})
+  assert.equal(warns.some(w => w?.event === 'battle_room_drop'), false)
+  sockB.events.close({code: 1000, wasClean: true})
+})

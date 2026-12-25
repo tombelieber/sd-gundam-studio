@@ -1,4 +1,4 @@
-import { getSharedRoadPrimitives } from './road-vehicle-layout.mjs'
+import { getSharedRoadPrimitives, releaseSharedRoadPrimitiveUser } from './road-vehicle-layout.mjs'
 import { roadIndex } from './roads-index.mjs'
 import { terrainHeight } from './terrain-height.mjs'
 import { isLand } from './shore.mjs'
@@ -84,6 +84,7 @@ function getGroundRoads() {
   if (!cachedGroundRoads) {
     const groundOnly = getSharedRoadPrimitives().network.filter(r => !r.elevated)
     cachedGroundRoads = roadIndex(groundOnly, false)
+    releaseSharedRoadPrimitiveUser(4)
   }
   return cachedGroundRoads
 }

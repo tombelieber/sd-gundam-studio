@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-25-room-stability-reconnect': Object.freeze([
+    {
+      id: 'v134-room-stability',
+      kind: 'single',
+      src: M('v134-room-stability.webp'),
+      tag: {
+        en: 'ROOM STABILITY · 25S RECOVERY',
+        'zh-HK': '房間穩定・25 秒重連保留',
+        'zh-TW': '房間穩定・25 秒重連保留',
+        'zh-CN': '房间稳定・25 秒重连保留',
+        ja: 'ルーム安定化・25秒復帰',
+        ko: '방 안정화 · 25초 복구',
+        th: 'ห้องเสถียร · กู้คืนใน 25 วิ'
+      },
+      title: {
+        en: 'Steadier Long Matches, Instant Seat Recovery & No Mid-Fight Reloads',
+        'zh-HK': '長時間激戰穩定在線・重連即刻還原機位戰績・對戰中唔再強制重載',
+        'zh-TW': '長時間激戰穩定在線・重連立即還原機位戰績・對戰中不再強制重載',
+        'zh-CN': '长时间激战稳定在线・重连立即还原机位战绩・对战中不再强制重载',
+        ja: '長時間バトルも安定・再接続で即復帰・試合中の強制リロードなし',
+        ko: '장시간 교전 안정 유지 · 재접속 즉시 복구 · 전투 중 강제 새로고침 방지',
+        th: 'สู้ต่อเนื่องได้นานขึ้น · ต่อใหม่คืนตำแหน่งทันที · ไม่รีโหลดกลางศึก'
+      },
+      caption: {
+        en: 'Live Hong Kong open-world room overlay showing steady pilot connectivity, instant 25-second seat recovery after brief mobile drops, and uninterrupted combat without forced page reloads.',
+        'zh-HK': '香港開放世界實時房間列表：大幅減少幾分鐘後突然甩線同強制重載，短暫斷線後 25 秒內自動接回原本機位、血量、SP 同戰績。',
+        'zh-TW': '香港開放世界即時房間列表：大幅減少幾分鐘後突然斷線與強制重載，短暫斷線後 25 秒內自動接回原本機位、血量、SP 與戰績。',
+        'zh-CN': '香港开放世界实时房间列表：大幅减少几分钟后突然掉线与强制重载，短暂掉线后 25 秒内自动接回原本机位、血量、SP 与战绩。',
+        ja: '香港オープンワールドのライブルーム画面。数分後の突然の切断と強制リロードを抑え、一時的な通信断も25秒以内に元の席・HP・SP・スコアへ復帰します。',
+        ko: '홍콩 오픈월드 실시간 방 목록: 몇 분 후 갑작스러운 튕김과 강제 새로고침을 줄이고, 짧은 끊김 후 25초 이내에 기존 자리·체력·SP·전적으로 복귀합니다.',
+        th: 'หน้าต่างห้องโอเพ่นเวิลด์ฮ่องกงแบบเรียลไทม์: ลดการหลุดและรีโหลดหลังเล่นไปไม่กี่นาที พร้อมกู้คืนตำแหน่ง เลือด SP และคะแนนภายใน 25 วินาทีเมื่อเน็ตหลุดชั่วคราว'
+      }
+    }
+  ]),
   '2026-12-25-peak-freeze-landmarks': Object.freeze([
     {
       id: 'v133-peak-freeze-compare',

@@ -829,6 +829,7 @@ function disableGpuHudRuntime(){
   setHudCanvasHidden(false)
 }
 let ios120GraceSec=0,ios120BadSec=0,ios120GoodSec=0,tier1RecoverSec=0,tier1LockedQuality=false
+let pendingEngineFallbackReload=false
 let nativeHighHzConfirmed=(measuredHz||0)>=90
 const freezeWatchdog=createFreezeWatchdog({
   graceMs:3500,
@@ -879,6 +880,15 @@ const freezeWatchdog=createFreezeWatchdog({
       reloads:shouldReload?1:0
     })
     telemetry.flush('freeze-alert')
+    const inActiveMatch=Boolean(session?.entered&&!session?.finished)
+    if(inActiveMatch){
+      disableGpuHudRuntime()
+      game?.quality?.('0')
+      game?.setMaxTargetHz?.(60)
+      pendingEngineFallbackReload=shouldReload
+      toast(t('Graphics lowered for stability — compatibility mode applies in Hangar','已自動降低畫質保持流暢，返回機庫後套用相容模式'),4200)
+      return
+    }
     if(shouldReload){
       setTimeout(()=>location.reload(),120)
     }
@@ -1162,6 +1172,10 @@ function leave(){
   el('hangar').hidden=false
   el('shade').className=''
   el('results').hidden=true
+  if(pendingEngineFallbackReload){
+    pendingEngineFallbackReload=false
+    setTimeout(()=>location.reload(),80)
+  }
   if(history.state?.playing||history.state?.panel)history.back()
   el('quick').focus({preventScroll:true})
 }
@@ -1375,7 +1389,7 @@ async function launch(mode,room,account,target){
     }
     if(signal!==current.abort.signal)signal.addEventListener('abort',onAttemptAbort,{once:true})
     connect({
-      room,role:opts.role,binding:account.binding,region:activeRegion||undefined,slot:useSlot,signal:current.abort.signal,
+      room,role:opts.role,binding:account.binding,region:activeRegion||undefined,slot:useSlot,reconnect:isReconnect,signal:current.abort.signal,
       onClose:onSocketClose,
       onNotice(msg){
         if(current!==session||!msg)return

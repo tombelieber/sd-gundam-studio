@@ -23,6 +23,7 @@ const TIMING_SENSITIVE_TESTS = new Set([
   'arena/stress-100-pilots.test.mjs',
   'arena/collapse-hazards.test.mjs',
   'arena/domino-cascade.test.mjs',
+  'scripts/check-perf-invariants.test.mjs',
 ])
 
 export function discoverTestFiles(rootDir = process.cwd()) {

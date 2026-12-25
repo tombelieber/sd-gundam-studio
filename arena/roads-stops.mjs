@@ -49,7 +49,7 @@ function connections(network) {
   }
 }
 
-export function stopPlan(network,trams) {
+export function stopPlan(network,trams,{includeRails=true}={}) {
   const connect=connections(network)
   const track=roadIndex(trams.map(({path})=>({path,width:.46})))
   const street=roadIndex(network)
@@ -100,7 +100,7 @@ export function stopPlan(network,trams) {
     controllers.set(road,control)
     signals.push({...p,...control,offset})
   }
-  const rails=kerbLayout(network,street,stops,crossings)
+  const rails=includeRails ? kerbLayout(network,street,stops,crossings) : []
   return {stops,signals,controllers,crossings,rails}
 }
 

@@ -10,9 +10,39 @@ const owners=new WeakMap()
 const outlying=new Map()
 const districtStart=400_000, districtSlots=256
 let next=1
-function register(site,landmark,slabs,ground,base=next) {
+
+// Shared prototype for multi-slab grids so `grid.slabs` allocates lazily
+// without putting a closure + accessor descriptor on 11,600+ individual objects.
+const MultiSlabProto = {
+  get slabs() {
+    const cached = buildings.slice(this._slabStart, this._slabEnd)
+    Object.defineProperty(this, 'slabs', { value: cached, configurable: true })
+    return cached
+  }
+}
+
+// Reuse a scratch mask during startup registration and only retain packed
+// slices for grids that actually have empty cells (all-1s behave identically
+// when `grid.columns` is undefined because readers check `=== 0`).
+let colScratch=new Uint8Array(64)
+const colChunks=[]
+let colBuf=new Uint8Array(8192)
+let colOff=0
+function allocColumns(stride) {
+  if(colOff+stride>colBuf.length) {
+    colChunks.push(colBuf)
+    colBuf=new Uint8Array(Math.max(8192,stride))
+    colOff=0
+  }
+  const slice=colBuf.subarray(colOff,colOff+stride)
+  colOff+=stride
+  return slice
+}
+
+function register(site,landmark,slabSource,slabStart,slabEnd,ground,base=next) {
   let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity
-  for(const b of slabs) {
+  for(let i=slabStart;i<slabEnd;i++) {
+    const b=slabSource[i]
     left=Math.min(left,b.x-b.w*.5)
     right=Math.max(right,b.x+b.w*.5)
     back=Math.min(back,b.z-b.d*.5)
@@ -28,14 +58,35 @@ function register(site,landmark,slabs,ground,base=next) {
   const id=layouts.length
   const hp=site.kind==='cargo'?75:site.kind==='barrier'?95:site.kind==='bunker'?150:
     landmark ? 195 : strengthHeight>18 ? 145 : strengthHeight>7 ? 110 : 84
-  const grid={id,base,end:base+ny*stride,left,back,ground,plinth:slabs[0].base??ground,
-    nx,ny,nz,stride,cw:width/nx,ch:height/ny,cd:depth/nz,hp,site,landmark,
-    glass:!site.kind&&strengthHeight>5&&landmark?.key!=='clock'&&landmark?.key!=='wheel'}
-  for(const box of slabs) owners.set(box,grid)
-  if(slabs.length>1) grid.slabs=slabs
-  if(slabs.length>1 && stride>1) {
-    grid.columns=new Uint8Array(stride)
-    for(const box of slabs) subdivide(box,grid)
+  const count=slabEnd-slabStart
+  const useLazySlabs=count>1 && slabSource===buildings
+  const grid=useLazySlabs ? Object.create(MultiSlabProto) : {}
+  grid.id=id; grid.base=base; grid.end=base+ny*stride
+  grid.left=left; grid.back=back; grid.ground=ground; grid.plinth=slabSource[slabStart].base??ground
+  grid.nx=nx; grid.ny=ny; grid.nz=nz; grid.stride=stride
+  grid.cw=width/nx; grid.ch=height/ny; grid.cd=depth/nz
+  grid.hp=hp; grid.site=site; grid.landmark=landmark
+  grid.glass=!site.kind&&strengthHeight>5&&landmark?.key!=='clock'&&landmark?.key!=='wheel'
+  for(let i=slabStart;i<slabEnd;i++) owners.set(slabSource[i],grid)
+  if(useLazySlabs) {
+    grid._slabStart=slabStart
+    grid._slabEnd=slabEnd
+  } else if(count>1) {
+    grid.slabs=slabSource.slice(slabStart,slabEnd)
+  }
+  if(count>1 && stride>1) {
+    if(colScratch.length<stride) colScratch=new Uint8Array(stride)
+    colScratch.fill(0,0,stride)
+    for(let i=slabStart;i<slabEnd;i++) subdivideMask(slabSource[i],grid,colScratch)
+    let hasEmpty=false
+    for(let i=0;i<stride;i++) {
+      if(colScratch[i]===0) { hasEmpty=true; break }
+    }
+    if(hasEmpty) {
+      const packed=allocColumns(stride)
+      packed.set(colScratch.subarray(0,stride))
+      grid.columns=packed
+    }
   }
   layouts.push(grid)
   if(base<districtStart) next=grid.end
@@ -48,10 +99,24 @@ export function columns(box) {
   let parts=subdivisions.get(box)
   if(parts) return parts
   parts=[]
-  const grid=owners.get(box)
+  const grid=gridOf(box)
   subdivide(grid.envelope??box,grid,parts)
   subdivisions.set(box,parts)
   return parts
+}
+
+function subdivideMask(box,g,mask) {
+  for(let z=0;z<g.nz;z++) {
+    const back=Math.max(box.z-box.d*.5,g.back+z*g.cd)
+    const front=Math.min(box.z+box.d*.5,g.back+(z+1)*g.cd)
+    if(front-back<1e-6) continue
+    for(let x=0;x<g.nx;x++) {
+      const left=Math.max(box.x-box.w*.5,g.left+x*g.cw)
+      const right=Math.min(box.x+box.w*.5,g.left+(x+1)*g.cw)
+      if(right-left<1e-6) continue
+      mask[x+z*g.nx]=1
+    }
+  }
 }
 
 // Store only a one-byte occupancy mask at startup. Clipped rectangles are
@@ -71,10 +136,15 @@ function subdivide(box,g,parts) {
     }
   }
 }
-for(const box of boxes) register(box,null,[box],0)
-for(const {site,landmark,start,end} of structures) {
-  register(site,landmark,buildings.slice(start,end),site.ground??-1)
+const singleBoxBuf=[null]
+for(const box of boxes) {
+  singleBoxBuf[0]=box
+  register(box,null,singleBoxBuf,0,1,0)
 }
+for(const {site,landmark,start,end} of structures) {
+  register(site,landmark,buildings,start,end,site.ground??-1)
+}
+colScratch=null
 
 // The streaming city has its own namespace, separate from the permanent lot
 // numbers, traffic and craters. Reordering a survey must not move a saved
@@ -98,7 +168,8 @@ export function bindDistricts(shells) {
         for(const [a,c] of [[-w,-d],[w,-d],[w,d],[-w,d]]) lot.push((a*u-c*v)*5,(a*v+c*u)*5)
       }
       const envelope={x,z,h,base,ground:base,w:b.hw*2,d:b.hd*2,lot}
-      grid=register(envelope,null,[envelope],base,districtStart+key*districtSlots)
+      singleBoxBuf[0]=envelope
+      grid=register(envelope,null,singleBoxBuf,0,1,base,districtStart+key*districtSlots)
       grid.envelope=envelope
       grid.shell=b
       grid.hash=hash

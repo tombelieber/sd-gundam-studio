@@ -8,7 +8,7 @@ import { AABB_MODE_XZ_FOOTPRINT, createAabbSlab, isWasmSimdActive } from './wasm
 const WASM_CALLS_KEY = Symbol.for('sdg.arena.wasmCalls')
 const bumpWasmCalls = () => { globalThis[WASM_CALLS_KEY] = (globalThis[WASM_CALLS_KEY] || 0) + 1 }
 
-const grid = new Map()
+const builderGrid = new Map()
 const cell = v => Math.floor(v / 12)
 const key = (x, z) => x + 1024 * z
 export const buildings = []
@@ -17,15 +17,16 @@ export const contactMargin = 1e-9
 
 function insert(box, landmark) {
   if (landmark) box.landmark = landmark
+  const buildingIdx = buildings.length
   buildings.push(box)
   const { x, z, w, d } = box
   const endX = cell(x + w / 2), endZ = cell(z + d / 2)
   for (let i = cell(x - w / 2); i <= endX; i++) {
     for (let j = cell(z - d / 2); j <= endZ; j++) {
       const index = key(i, j)
-      let list = grid.get(index)
-      if (!list) grid.set(index, list = [])
-      list.push(box)
+      let list = builderGrid.get(index)
+      if (!list) builderGrid.set(index, list = [])
+      list.push(buildingIdx)
     }
   }
 }
@@ -127,6 +128,38 @@ for (let i=0;i<structures.length;i++) {
 }
 for (const mast of summitMasts) insert(mast)
 
+// Freeze the spatial grid into a compact CSR structure and release the temporary Map + arrays.
+const gridKeys = new Int32Array(builderGrid.size)
+let keyWrite = 0
+let totalRefs = 0
+for (const [k, list] of builderGrid) {
+  gridKeys[keyWrite++] = k
+  totalRefs += list.length
+}
+gridKeys.sort()
+const gridOffsets = new Uint32Array(gridKeys.length + 1)
+const gridItems = new Uint32Array(totalRefs)
+let refWrite = 0
+for (let i = 0; i < gridKeys.length; i++) {
+  gridOffsets[i] = refWrite
+  const list = builderGrid.get(gridKeys[i])
+  for (let j = 0; j < list.length; j++) gridItems[refWrite++] = list[j]
+}
+gridOffsets[gridKeys.length] = refWrite
+builderGrid.clear()
+
+function findGridCell(index) {
+  let lo = 0, hi = gridKeys.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    const k = gridKeys[mid]
+    if (k < index) lo = mid + 1
+    else if (k > index) hi = mid - 1
+    else return mid
+  }
+  return -1
+}
+
 export function nearBuildings(x, z, radius = 5, out = []) {
   out.length = 0
   radius += contactMargin
@@ -134,10 +167,12 @@ export function nearBuildings(x, z, radius = 5, out = []) {
   const maxX = cell(x + radius), maxZ = cell(z + radius)
   for (let i = minX; i <= maxX; i++) {
     for (let j = minZ; j <= maxZ; j++) {
-      const list = grid.get(key(i, j))
-      if (!list) continue
-      for (let k = 0; k < list.length; k++) {
-        const box = list[k]
+      const slot = findGridCell(key(i, j))
+      if (slot < 0) continue
+      const start = gridOffsets[slot]
+      const end = gridOffsets[slot + 1]
+      for (let k = start; k < end; k++) {
+        const box = buildings[gridItems[k]]
         if (Math.abs(box.x - x) > radius + box.w / 2 ||
             Math.abs(box.z - z) > radius + box.d / 2) continue
         // Emit each candidate once, in the first shared grid cell.

@@ -160,52 +160,149 @@ export function sampleRoadCarPose(route, car, t, out) {
 }
 
 let cachedRoadPrimitives = null
+let roadPrimitiveUsers = 0
 export function getSharedRoadPrimitives() {
   if (cachedRoadPrimitives) return cachedRoadPrimitives
   const network = streetNetwork(roadLines)
   const paths = publicWays()
   const trams = tramRoutes(paths)
-  const plan = stopPlan(network, trams)
+  const plan = stopPlan(network, trams, { includeRails: false })
   cachedRoadPrimitives = { network, paths, trams, plan }
   return cachedRoadPrimitives
 }
 
+export function releaseSharedRoadPrimitives() {
+  cachedRoadPrimitives = null
+}
+
+export function releaseSharedRoadPrimitiveUser(bit) {
+  roadPrimitiveUsers |= bit
+  if ((roadPrimitiveUsers & 7) === 7) cachedRoadPrimitives = null
+}
+
 let cachedTraffic = null
+const VEHICLE_KIND_BUS = 1
+const VEHICLE_KIND_TAXI = 2
+const VEHICLE_KIND_TRAM = 3
+function makeVehicleMeta(id, kind) {
+  if (kind === VEHICLE_KIND_TRAM) {
+    return {
+      id, building: 0, hp: DING_TRAM_HP, glass: true, faces: 63, dynamic: true,
+      kind: 'ding-tram', subkind: 'tram', x: 0, y: 0, z: 0, w: 0.55, h: 1.15, d: 1.85
+    }
+  }
+  const bus = kind === VEHICLE_KIND_BUS
+  return {
+    id, building: 0, hp: bus ? BUS_HP : TAXI_HP, glass: true, faces: 63, dynamic: true,
+    kind: 'vehicle', subkind: bus ? 'bus' : 'taxi', x: 0, y: 0, z: 0,
+    w: bus ? 0.65 : 0.55, h: bus ? 0.95 : 0.45, d: bus ? 2.45 : 1.1
+  }
+}
+
 export function getHeadlessTraffic() {
   if (cachedTraffic) return cachedTraffic
   const { network, trams, plan } = getSharedRoadPrimitives()
   const extension = eastCorridor()
   const { routes: baseRoutes, nextVehicleId } = buildRoadRoutes(network, trams, plan.controllers, extension)
-  const flightRoutes = buildShelteredRoutes(baseRoutes, nextVehicleId)
-  const metaById = new Map()
+  const parkedById = new Map()
   for (const b of PARKED_BUSES) {
-    metaById.set(b.chunkId, {
+    parkedById.set(b.chunkId, {
       id: b.chunkId, building: 0, hp: BUS_HP, glass: true, faces: 63, dynamic: true,
       kind: 'vehicle', subkind: 'bus', x: b.x, y: b.y + 0.45, z: b.z, w: 0.65, h: 0.95, d: 2.45
     })
   }
-  for (const route of trams) {
-    for (const car of route.cars) {
-      metaById.set(car.chunkId, {
-        id: car.chunkId, building: 0, hp: DING_TRAM_HP, glass: true, faces: 63, dynamic: true,
-        kind: 'ding-tram', subkind: 'tram', x: 0, y: 0, z: 0, w: 0.55, h: 1.15, d: 1.85
-      })
-    }
-  }
-  const registerCars = list => {
+  let tramCount = 0
+  for (const route of trams) tramCount += route.cars.length
+  const vehicleBase = VEHICLE_ID_BASE + PARKED_BUS_COUNT
+  let baseMaxVehicleId = vehicleBase
+  const scanMax = (list, cur) => {
     for (const route of list) {
       for (const car of route.cars) {
-        if (metaById.has(car.chunkId)) continue
-        metaById.set(car.chunkId, {
-          id: car.chunkId, building: 0, hp: car.hp, glass: true, faces: 63, dynamic: true,
-          kind: 'vehicle', subkind: car.bus ? 'bus' : 'taxi', x: 0, y: 0, z: 0,
-          w: car.bus ? 0.65 : 0.55, h: car.bus ? 0.95 : 0.45, d: car.bus ? 2.45 : 1.1
-        })
+        if (car.chunkId >= cur) cur = car.chunkId + 1
+      }
+    }
+    return cur
+  }
+  baseMaxVehicleId = scanMax(baseRoutes, baseMaxVehicleId)
+  let vehicleSpan = Math.max(0, baseMaxVehicleId - vehicleBase)
+  let vehicleKinds = new Uint8Array(vehicleSpan)
+  let totalMeta = parkedById.size + tramCount
+  const markCars = list => {
+    for (const route of list) {
+      for (const car of route.cars) {
+        const idx = car.chunkId - vehicleBase
+        if (idx < 0 || idx >= vehicleSpan || vehicleKinds[idx] !== 0) continue
+        vehicleKinds[idx] = car.bus ? VEHICLE_KIND_BUS : VEHICLE_KIND_TAXI
+        totalMeta++
       }
     }
   }
-  registerCars(baseRoutes)
-  registerCars(flightRoutes)
-  cachedTraffic = { baseRoutes, flightRoutes, trams, metaById }
+  markCars(baseRoutes)
+
+  // Lazily materialize sheltered flightRoutes only when airspace !== undefined
+  // (BattleRoom never sets airspace, saving half the traffic heap on the server).
+  let flightRoutes = null
+  function ensureFlightRoutes() {
+    if (flightRoutes) return flightRoutes
+    flightRoutes = buildShelteredRoutes(baseRoutes, nextVehicleId)
+    const flightMaxId = scanMax(flightRoutes, vehicleBase + vehicleSpan)
+    const nextSpan = Math.max(vehicleSpan, flightMaxId - vehicleBase)
+    if (nextSpan > vehicleSpan) {
+      const expanded = new Uint8Array(nextSpan)
+      expanded.set(vehicleKinds)
+      vehicleKinds = expanded
+      vehicleSpan = nextSpan
+    }
+    markCars(flightRoutes)
+    return flightRoutes
+  }
+
+  // Materialize metadata objects lazily on first hit/query so idle rooms never
+  // retain 6,000+ boxed vehicle descriptors in the 128 MB Durable Object heap.
+  const metaCache = new Map()
+  const lookupMeta = id => {
+    const parked = parkedById.get(id)
+    if (parked) return parked
+    if (id >= DING_TRAM_ID_BASE && id < DING_TRAM_ID_BASE + tramCount) {
+      let cached = metaCache.get(id)
+      if (!cached) {
+        cached = makeVehicleMeta(id, VEHICLE_KIND_TRAM)
+        if (metaCache.size >= 512) metaCache.delete(metaCache.keys().next().value)
+        metaCache.set(id, cached)
+      }
+      return cached
+    }
+    if (id >= baseMaxVehicleId && !flightRoutes) ensureFlightRoutes()
+    const idx = id - vehicleBase
+    if (idx < 0 || idx >= vehicleSpan) return undefined
+    const kind = vehicleKinds[idx]
+    if (!kind) return undefined
+    let cached = metaCache.get(id)
+    if (!cached) {
+      cached = makeVehicleMeta(id, kind)
+      if (metaCache.size >= 512) metaCache.delete(metaCache.keys().next().value)
+      metaCache.set(id, cached)
+    }
+    return cached
+  }
+  const hasMeta = id => {
+    if (parkedById.has(id)) return true
+    if (id >= DING_TRAM_ID_BASE && id < DING_TRAM_ID_BASE + tramCount) return true
+    if (id >= baseMaxVehicleId && !flightRoutes) ensureFlightRoutes()
+    const idx = id - vehicleBase
+    return idx >= 0 && idx < vehicleSpan && vehicleKinds[idx] !== 0
+  }
+  const metaById = {
+    get: lookupMeta,
+    has: hasMeta,
+    get size() { return totalMeta }
+  }
+  cachedTraffic = {
+    baseRoutes,
+    get flightRoutes() { return ensureFlightRoutes() },
+    trams,
+    metaById
+  }
+  releaseSharedRoadPrimitiveUser(1)
   return cachedTraffic
 }

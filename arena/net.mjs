@@ -21,7 +21,7 @@ export function createRoom(relay = false, region) {
 }
 
 export async function connect({
-  room = 'quick', role = 0, binding, region, slot = null, binary = 'auto',
+  room = 'quick', role = 0, binding, region, slot = null, binary = 'auto', reconnect = false,
   onReady, onFrame, onClose, onNotice, onChat, onEmote, onRoster, onReplay, signal
 }) {
   if (!validRoom(room)) throw Error('Invalid room')
@@ -35,7 +35,7 @@ export async function connect({
   if (![0, 1, 2].includes(role)) throw Error('Invalid role')
   const regionHint = flight && isPublicRoom(room) && validRegion(region) ? '&r=' + region : ''
   const slotHint = regionHint && Number.isInteger(slot) && slot >= 0 && slot < 8 ? '&s=' + slot : ''
-  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '')
+  url.search = '?v=' + protocol + '&role=' + role + (flight ? '&ow=1' + regionHint + slotHint : '') + (reconnect ? '&reconnect=1' : '')
   const socket = new WebSocket(url)
   let useBinary = binary !== false
   if (useBinary) socket.binaryType = 'arraybuffer'
@@ -75,6 +75,7 @@ export async function connect({
     const command = inputStream(flight || binary !== false)
     let cmdBuf = useBinary ? new ArrayBuffer(BINARY_CMD_BYTES) : null
     let cmdBufEx = null
+    let errorTimer = null
     let timeout = setTimeout(() => finish('Connection timed out'), 9000)
     let lastFrame = performance.now()
     let lastActivity = lastFrame
@@ -246,6 +247,8 @@ export async function connect({
       shots.reset()
       sent.clear()
       clearTimeout(timeout)
+      clearTimeout(errorTimer)
+      errorTimer = null
       clearTimeout(pingInitTimer)
       clearInterval(pingTimer)
       clearInterval(keepaliveTimer)
@@ -310,7 +313,11 @@ export async function connect({
       if (active) socket.send(JSON.stringify([protocol, role, 'Pilot']))
     }
     socket.onclose = event => finish(event.reason || 'Connection lost')
-    socket.onerror = () => finish('Unable to reach the arena')
+    socket.onerror = () => {
+      if (id === -1) return finish('Unable to reach the arena')
+      // Give the paired close frame a brief window to report the real code/reason.
+      if (!errorTimer) errorTimer = setTimeout(() => finish('Unable to reach the arena'), 150)
+    }
     socket.onmessage = event => {
       if (!active) return
       let ack, body, extra, actual, meta, frame
@@ -318,6 +325,7 @@ export async function connect({
         if (id !== -1 && typeof event.data !== 'string') {
           ;({ack, frame, marks: extra} = flightPacket(event.data, damageChunks, lastState))
           if (frame?.resync) {
+            lastActivity = performance.now()
             if (!resyncPending && socket.readyState === 1) {
               resyncPending = true
               socket.send(JSON.stringify(['resync']))

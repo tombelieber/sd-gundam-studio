@@ -231,11 +231,21 @@ function event(state, p, type) {
   state.events.push({ type, id: p.id, target: -1, x: p.x, y: p.y, z: p.z })
 }
 
+const EMPTY_INPUT = Object.freeze({})
+
 function tick(state, inputs, dt) {
   state.time += dt
-  const commands = state.players.map(p =>
-    inputs[p.id] ?? (p.bot && p.hp > 0 ? botInput(state, p, dt) : {}))
-  for (const p of state.players) {
+  const players = state.players
+  let commands = state._tickCmds
+  if (!commands || commands.length !== players.length) {
+    commands = new Array(players.length)
+    Object.defineProperty(state, '_tickCmds', { value: commands, writable: true, configurable: true })
+  }
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i]
+    commands[p.id] = inputs[p.id] ?? (p.bot && p.hp > 0 ? botInput(state, p, dt) : EMPTY_INPUT)
+  }
+  for (const p of players) {
     if (p.vacant) continue
     if (!p.hp) {
       p.respawn = Math.max(0, p.respawn - dt)
@@ -244,7 +254,7 @@ function tick(state, inputs, dt) {
       if (state.shared) launchFlight(state, p)
       if (state.clash) clashSpawn(p, state)
       // Keep the new spawn heading clear of input from the previous life.
-      if (state.shared || state.relay || state.clash) commands[p.id] = {}
+      if (state.shared || state.relay || state.clash) commands[p.id] = EMPTY_INPUT
       event(state, p, 'spawn')
     }
     const flags = move(p, commands[p.id], dt, state.flight && !state.pvp, state.damageChunks, state.airspace, state.time, !!state.pvp)

@@ -145,6 +145,60 @@ export async function gzipBytes(bytes) {
   return pipeStream(input, new CompressionStream('gzip'))
 }
 
+// Stream header + metadata + each frame directly into gzip so flushing a replay
+// never allocates a duplicate contiguous multi-MB copy of the container buffer.
+export async function gzipReplayContainer({flags = 0, tickHz = 20, meta = {}, frames = []}) {
+  const metaBytes = encoder.encode(JSON.stringify(meta))
+  const header = new Uint8Array(16 + metaBytes.byteLength)
+  const hv = new DataView(header.buffer)
+  hv.setUint32(0, REPLAY_MAGIC, true)
+  hv.setUint8(4, REPLAY_VERSION)
+  hv.setUint8(5, flags & 0xff)
+  hv.setUint16(6, Math.max(1, Math.min(240, Math.round(tickHz))), true)
+  hv.setUint32(8, frames.length, true)
+  hv.setUint32(12, metaBytes.byteLength, true)
+  header.set(metaBytes, 16)
+
+  const stream = new CompressionStream('gzip')
+  const writer = stream.writable.getWriter()
+  const reader = stream.readable.getReader()
+  const chunks = []
+  let total = 0
+  const readDone = (async () => {
+    for (;;) {
+      const {done, value} = await reader.read()
+      if (done) break
+      chunks.push(value)
+      total += value.byteLength
+    }
+  })()
+
+  try {
+    await writer.write(header)
+    const lenBuf = new Uint8Array(4)
+    const lenView = new DataView(lenBuf.buffer)
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i]
+      lenView.setUint32(0, f.byteLength, true)
+      await writer.write(lenBuf.slice())
+      await writer.write(f)
+    }
+    await writer.close()
+    await readDone
+  } catch (err) {
+    reader.releaseLock()
+    throw err
+  }
+
+  const out = new Uint8Array(total)
+  let off = 0
+  for (let i = 0; i < chunks.length; i++) {
+    out.set(chunks[i], off)
+    off += chunks[i].byteLength
+  }
+  return out
+}
+
 export async function gunzipBytes(bytes) {
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
   return pipeStream(input, new DecompressionStream('gzip'))

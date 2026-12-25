@@ -18,6 +18,7 @@ import {createWorldDamage} from './world-damage.mjs'
 import {createInterestManager} from './world-interest.mjs'
 import {createOpenWorldPopulation} from './openworld-roster.mjs'
 import {handleMediaRange, isRangeMediaPath} from './media-range.mjs'
+import {releaseSharedRoadPrimitives} from './road-vehicle-layout.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
@@ -36,7 +37,13 @@ const controlBurst = 24
 const controlRate = 12
 const socialBurst = 4
 const socialRefillMs = 1500
-const staleSeatMs = 5000
+const staleSeatMs = 2000
+const RECONNECT_SEAT_TTL_MS = 25000
+const RECONNECT_SEAT_MAX = 128
+const nonRecoverableDropReasons = new Set([
+  'Sign in again', 'Input limit exceeded', 'Invalid command',
+  'Invalid message', 'Server maintenance'
+])
 const lateReason = 'Match nearly over. Try again.'
 const outdatedReason = 'Invalid pilot or outdated client'
 const loggedDrops = new Set([
@@ -297,6 +304,7 @@ export class BattleRoom extends DurableObject {
       ? this.matches.get(roomName)
       : [...this.matches.values()].find(m => m.recorder)
     if (!target || !target.recorder) return { ok: false, error: 'not_found' }
+    releaseSharedRoadPrimitives()
     const flushed = target.recorder.flush('gm_flush', {
       env: this.env,
       origin: target.origin,
@@ -391,6 +399,8 @@ class MatchRoom {
     this.inputBurst = inputBurst
     this.onEmpty = onEmpty
     this.slots = Array(this.hardCap).fill(null)
+    this.tickInputs = Array(this.hardCap).fill(null)
+    this.reconnectSeats = new Map()
     this.shardKey = opts.shardKey || ''
     this.origin = opts.origin || 'https://sd-gundam-studio.tomtang3.ai'
     this.ledger = this.flight ? createWorldDamage(this.ctx?.storage, name, this.env) : null
@@ -649,14 +659,27 @@ class MatchRoom {
     return true
   }
 
+  pruneReconnectSeats(now = Date.now()) {
+    for (const [pilotId, entry] of this.reconnectSeats) {
+      if (now - entry.savedAt > RECONNECT_SEAT_TTL_MS) this.reconnectSeats.delete(pilotId)
+    }
+    while (this.reconnectSeats.size > RECONNECT_SEAT_MAX) {
+      const oldest = this.reconnectSeats.keys().next().value
+      this.reconnectSeats.delete(oldest)
+    }
+  }
+
   open(pilot, initial, country) {
     const now = Date.now()
+    this.pruneReconnectSeats(now)
     let replaced = false
     for (const hold of [...this.sessions.values()]) {
       if (hold.pilot.id !== pilot.id) continue
-      // Replace a half-open stale socket (silent >= 5s while live clients ping
-      // every 2-4.5s) so network handoffs reconnect immediately instead of 423.
-      if (now - hold.last >= staleSeatMs) {
+      // Replace a half-open stale socket (silent >= 2s while live clients ping
+      // every 2-4.5s) or an immediate same-session reconnect takeover so network
+      // handoffs recover immediately instead of failing with 423.
+      const sameSessionReconnect = Boolean(initial?.reconnect) && hold.pilot.session === pilot.session
+      if (now - hold.last >= staleSeatMs || sameSessionReconnect) {
         this.drop(hold, 'Replaced by reconnect', {silent: true, replacing: true})
         replaced = true
         continue
@@ -699,7 +722,7 @@ class MatchRoom {
     if (!initial) session.handshake = setTimeout(() => this.drop(session, 'Join timed out'), 5000)
     socket.accept()
     socket.addEventListener('message', event => this.message(session, event.data))
-    socket.addEventListener('close', () => this.drop(session))
+    socket.addEventListener('close', event => this.drop(session, '', {closeCode: event?.code, wasClean: event?.wasClean}))
     socket.addEventListener('error', () => this.drop(session, 'Connection lost'))
     if (initial) this.admit(session, initial.role, now, true)
     return new Response(null, {status: 101, webSocket: client})
@@ -729,19 +752,49 @@ class MatchRoom {
     if (!this.sessions.delete(session.socket)) return
     clearTimeout(session.handshake)
     const now = Date.now()
-    if (loggedDrops.has(reason) && !opts.silent) {
+    this.pruneReconnectSeats(now)
+    const abnormalClose = opts.closeCode != null && !opts.wasClean && opts.closeCode !== 1000 && opts.closeCode !== 1001
+    if (!opts.silent && (loggedDrops.has(reason) || abnormalClose)) {
       const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'flight')
         : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : 'deck'
       console.warn({
         event: 'battle_room_drop',
         mode,
-        reason,
+        reason: reason || (abnormalClose ? 'Abnormal close' : ''),
+        closeCode: opts.closeCode ?? null,
+        wasClean: opts.wasClean ?? null,
         connectedSec: session.joinedAt ? Math.max(0, Math.round((now - session.joinedAt) / 1000)) : 0,
         idleMs: Math.max(0, now - (session.last || now)),
         tokens: Math.round(session.tokens ?? 0)
       })
     }
     if (session.id !== -1) {
+      if (this.state && this.state.winner === null) {
+        const cleanIntentionalLeave = opts.wasClean === true && opts.closeCode === 1000 && !reason
+        const canSaveSeat = opts.replacing || (
+          !cleanIntentionalLeave &&
+          opts.event !== 'kick' &&
+          !nonRecoverableDropReasons.has(reason)
+        )
+        const p = this.state.players?.[session.id]
+        if (canSaveSeat && p) {
+          this.reconnectSeats.set(session.pilot.id, {
+            seatId: session.id,
+            savedAt: now,
+            x: p.x, y: p.y, z: p.z,
+            vx: p.vx, vy: p.vy, vz: p.vz,
+            yaw: p.yaw, pitch: p.pitch,
+            hp: p.hp, shieldHp: p.shieldHp, sp: p.sp,
+            weapon: p.weapon,
+            mobilityMode: p.mobilityMode,
+            dragoonMode: p.dragoonMode,
+            kills: p.kills, deaths: p.deaths, assists: p.assists,
+            damage: p.damage, healing: p.healing,
+            streak: p.streak, ace: p.ace, bountyScore: p.bountyScore
+          })
+          this.pruneReconnectSeats(now)
+        }
+      }
       if (this.state?.lagComp) evictPilot(this.state.lagComp, session.id)
       const leavingTeam = this.state?.players?.[session.id]?.team ?? 0
       const matchRunning = this.state?.winner === null
@@ -769,6 +822,7 @@ class MatchRoom {
         clearTimeout(this.persistTimer)
         this.persistTimer = undefined
         if (this.state && this.recorder) {
+          releaseSharedRoadPrimitives()
           this.recorder.flush('empty', {
             env: this.env,
             origin: this.origin,
@@ -782,6 +836,7 @@ class MatchRoom {
         this.stealthPop?.reset()
         this.state = null
         this.publishedDamage = []
+        this.reconnectSeats.clear()
       }
     }
     if (!opts.replacing) {
@@ -851,6 +906,7 @@ class MatchRoom {
         this.send(session, JSON.stringify(['replay', {ok: false, error: 'cooldown'}]))
         return
       }
+      releaseSharedRoadPrimitives()
       const flushed = this.recorder.flush('clip', {
         env: this.env,
         origin: this.origin,
@@ -1027,11 +1083,21 @@ class MatchRoom {
       this.nextTick = now + this.tick * 1000
       this.schedule()
     }
+    this.pruneReconnectSeats(now)
+    const rawSaved = this.reconnectSeats.get(pilot.id)
+    const saved = rawSaved && now - rawSaved.savedAt <= RECONNECT_SEAT_TTL_MS ? rawSaved : null
+    if (rawSaved) this.reconnectSeats.delete(pilot.id)
     let id
     if (this.state.shared) {
       id = -1
-      for (let i = 0; i < this.slots.length; i++) {
-        if (!this.slots[i] && !this.stealthPop?.isStealthSeat(i)) { id = i; break }
+      if (saved && saved.seatId >= 0 && saved.seatId < this.slots.length &&
+          !this.slots[saved.seatId] && !this.stealthPop?.isStealthSeat(saved.seatId)) {
+        id = saved.seatId
+      }
+      if (id < 0) {
+        for (let i = 0; i < this.slots.length; i++) {
+          if (!this.slots[i] && !this.stealthPop?.isStealthSeat(i)) { id = i; break }
+        }
       }
       if (id < 0 && this.stealthPop?.count()) {
         id = this.stealthPop.evictOneForHuman(this.state, this.slots, now, { leaveFn: leave })
@@ -1041,6 +1107,31 @@ class MatchRoom {
     }
     if (id < 0 || id >= this.slots.length) return this.reject(session, 'Room full')
     join(this.state, id, role, pilot.name)
+    if (saved) {
+      const p = this.state.players[id]
+      if (Number.isFinite(saved.x)) p.x = saved.x
+      if (Number.isFinite(saved.y)) p.y = saved.y
+      if (Number.isFinite(saved.z)) p.z = saved.z
+      if (Number.isFinite(saved.vx)) p.vx = saved.vx
+      if (Number.isFinite(saved.vy)) p.vy = saved.vy
+      if (Number.isFinite(saved.vz)) p.vz = saved.vz
+      if (Number.isFinite(saved.yaw)) p.yaw = saved.yaw
+      if (Number.isFinite(saved.pitch)) p.pitch = saved.pitch
+      if (Number.isFinite(saved.hp)) p.hp = Math.max(0, Math.min(p.maxHp ?? saved.hp, saved.hp))
+      if (Number.isFinite(saved.shieldHp)) p.shieldHp = Math.max(0, Math.min(p.maxShieldHp ?? saved.shieldHp, saved.shieldHp))
+      if (Number.isFinite(saved.sp)) p.sp = Math.max(0, Math.min(100, saved.sp))
+      if (saved.weapon !== undefined) p.weapon = saved.weapon
+      if (saved.mobilityMode !== undefined) p.mobilityMode = saved.mobilityMode
+      if (saved.dragoonMode !== undefined) p.dragoonMode = saved.dragoonMode
+      if (Number.isFinite(saved.kills)) p.kills = saved.kills
+      if (Number.isFinite(saved.deaths)) p.deaths = saved.deaths
+      if (Number.isFinite(saved.assists)) p.assists = saved.assists
+      if (Number.isFinite(saved.damage)) p.damage = saved.damage
+      if (Number.isFinite(saved.healing)) p.healing = saved.healing
+      if (Number.isFinite(saved.streak)) p.streak = saved.streak
+      if (saved.ace !== undefined) p.ace = saved.ace
+      if (Number.isFinite(saved.bountyScore)) p.bountyScore = saved.bountyScore
+    }
     if (this.state.lagComp) {
       evictPilot(this.state.lagComp, id)
       recordPilot(this.state.lagComp, id, this.state.players[id], this.state.time * 1000)
@@ -1109,7 +1200,7 @@ class MatchRoom {
   run() {
     try {
       const now = Date.now()
-      const idleLimit = this.flight ? 30000 : 12000
+      const idleLimit = this.flight ? 75000 : 12000
       for (const s of this.sessions.values()) {
         if (s.pilot.expiresAt <= now) this.drop(s, 'Sign in again')
         else if (now - s.last > idleLimit) this.drop(s, 'Connection timed out')
@@ -1118,14 +1209,16 @@ class MatchRoom {
       // Do not let a delayed timer create an unbounded simulation catch-up loop.
       const stepMs = this.tick * 1000
       let advanced = 0
+      const inputs = this.tickInputs
       while (now >= this.nextTick && advanced < 4) {
-        const inputs = this.slots.map(s => {
-          if (!s) return null
+        for (let i = 0; i < this.slots.length; i++) {
+          const s = this.slots[i]
+          if (!s) { inputs[i] = null; continue }
           const input = s.controls.sample(now)
           s.ack = input.seq
           setPilotLag(this.state, s.id, s.ping, this.state.shared ? 25 : 33)
-          return input
-        })
+          inputs[i] = input
+        }
         const start = this.state.events.length
         step(this.state, inputs, this.tick)
         if (this.state.lagComp) recordWorld(this.state.lagComp, this.state, this.state.time * 1000)
@@ -1165,6 +1258,7 @@ class MatchRoom {
         if (this.recorder) {
           const cap = this.recorder.captureTick(this.state, this.slots, now)
           if (ended) {
+            releaseSharedRoadPrimitives()
             const flushed = this.recorder.flush('match_end', {
               env: this.env,
               origin: this.origin,
@@ -1186,6 +1280,7 @@ class MatchRoom {
               }
             }
           } else if (cap.shouldRoll) {
+            releaseSharedRoadPrimitives()
             this.recorder.flush('segment', {
               env: this.env,
               origin: this.origin,

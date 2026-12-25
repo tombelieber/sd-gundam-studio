@@ -310,7 +310,8 @@ export const TH_DICT = {
   'Waiting for network…': 'กำลังรอเครือข่ายกลับมา…',
   'RECONNECTING': 'กำลังเชื่อมต่อ',
   'Reconnected': 'เชื่อมต่อใหม่แล้ว',
-  'Connection restored': 'กู้คืนการเชื่อมต่อแล้ว'
+  'Connection restored': 'กู้คืนการเชื่อมต่อแล้ว',
+  'Graphics lowered for stability — compatibility mode applies in Hangar': 'ลดคุณภาพภาพเพื่อความเสถียร — โหมดความเข้ากันได้จะเปิดใช้เมื่อกลับเข้าโรงเก็บ'
 ,
   "Smooth glide ON": "เปิดมุมกล้องลื่นไหล",
   "Smooth glide OFF": "ปิดมุมกล้องลื่นไหล",

@@ -1,10 +1,10 @@
 import {encodeBinaryFrame} from './network-binary.mjs'
 import {damageChanges} from './network-damage.mjs'
-import {encodeReplayContainer, generateReplayCode, gzipBytes} from './replay-format.mjs'
+import {generateReplayCode, gzipReplayContainer} from './replay-format.mjs'
 
-export const MAX_RAW_BYTES = 7 * 1024 * 1024
+export const MAX_RAW_BYTES = 2.5 * 1024 * 1024
 export const MAX_FRAMES = 9000
-export const OPEN_WORLD_SEGMENT_SEC = 180
+export const OPEN_WORLD_SEGMENT_SEC = 120
 export const OPEN_WORLD_STRIDE = 3
 export const MATCH_STRIDE = 1
 export const CLIP_COOLDOWN_MS = 30_000
@@ -272,7 +272,7 @@ export function createReplayRecorder({
 
     const uploadPromise = (async () => {
       try {
-        const container = encodeReplayContainer({
+        const gz = await gzipReplayContainer({
           flags,
           tickHz: recordHz,
           meta: {
@@ -295,7 +295,7 @@ export function createReplayRecorder({
           },
           frames: capturedFrames
         })
-        const gz = await gzipBytes(container)
+        capturedFrames.length = 0
         await env.REPLAYS.put(r2Key, gz, {
           httpMetadata: {
             contentType: 'application/octet-stream',

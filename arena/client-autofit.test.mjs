@@ -510,6 +510,30 @@ test('createFreezeWatchdog escalates Tier-1 then Tier-2 with grace window and hi
   assert.equal(shouldApplyTier1Downgrade({ freezes120: 1, p95Ms: 0 }), false)
   assert.equal(shouldApplyTier1Downgrade({ freezes120: 2, p95Ms: 8.8 }), true)
   assert.equal(shouldApplyTier1Downgrade({ freezes120: 1, p95Ms: 18.5 }), true)
+
+  // Tier-1 resets after 30s of continuous smooth frames (frameMs < 80, p95Ms <= 18),
+  // and any hitch resets the 30s cooldown timer.
+  let tNow = 0
+  const wd3 = createFreezeWatchdog({ graceMs: 0, now: () => tNow })
+  wd3.enterCombat(0)
+  tNow = 100
+  assert.equal(wd3.recordFrame(320, { isWebGPU: true, p95Ms: 25 }), 'tier1')
+  assert.equal(wd3.getState().tier1Applied, true)
+  tNow = 1000
+  assert.equal(wd3.recordFrame(16, { isWebGPU: true, p95Ms: 12 }), 'ok')
+  tNow = 25000
+  assert.equal(wd3.recordFrame(16, { isWebGPU: true, p95Ms: 12 }), 'ok')
+  assert.equal(wd3.getState().tier1Applied, true)
+  // Hitch resets cooldown
+  tNow = 26000
+  assert.equal(wd3.recordFrame(95, { isWebGPU: true, p95Ms: 12 }), 'ok')
+  tNow = 55000
+  assert.equal(wd3.recordFrame(16, { isWebGPU: true, p95Ms: 12 }), 'ok')
+  assert.equal(wd3.getState().tier1Applied, true)
+  // 30s of smooth frames from 55000 -> 85000 resets tier1Applied
+  tNow = 85000
+  assert.equal(wd3.recordFrame(16, { isWebGPU: true, p95Ms: 12 }), 'ok')
+  assert.equal(wd3.getState().tier1Applied, false)
 })
 
 test('render-worker-client forwards auto-fit flags and exposes setGpuHudEnabled + autoFit', async () => {

@@ -505,6 +505,7 @@ export function createFreezeWatchdog({
   let graceUntil = 0
   let firstFreezeFired = false
   let tier1Applied = false
+  let tier1SmoothSince = null
   let tier2Applied = false
   let fallbackReason = ''
 
@@ -521,6 +522,7 @@ export function createFreezeWatchdog({
   function enterCombat(t = now()) {
     active = true
     graceUntil = t + safeGraceMs
+    tier1SmoothSince = null
     t1Freezes.length = 0
     t1Severe.length = 0
     t2Freezes.length = 0
@@ -536,6 +538,7 @@ export function createFreezeWatchdog({
     graceUntil = 0
     firstFreezeFired = false
     tier1Applied = false
+    tier1SmoothSince = null
     tier2Applied = false
     fallbackReason = ''
     t1Freezes.length = 0
@@ -579,6 +582,20 @@ export function createFreezeWatchdog({
     }
 
     if (!tier2Applied && isWebGPU) {
+      if (frameMs < 80 && (p95Ms === 0 || p95Ms <= 18)) {
+        if (tier1SmoothSince === null) tier1SmoothSince = t
+        if (t - tier1SmoothSince >= 30_000) {
+          tier1Applied = false
+          tier1SmoothSince = null
+          t1Freezes.length = 0
+          t1Severe.length = 0
+          t2Freezes.length = 0
+          t2Severe.length = 0
+          return 'ok'
+        }
+      } else {
+        tier1SmoothSince = null
+      }
       prune(t2Freezes, t - 8000)
       prune(t2Severe, t - 8000)
       if (frameMs >= 120) t2Freezes.push(t)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createReconnectController, isRecoverableDisconnect} from './network-reconnect.mjs'
 import {connect} from './net.mjs'
+import {parseJoin} from './network-fast.mjs'
 
 test('isRecoverableDisconnect separates transient network/DO drops from fatal errors', () => {
   for (const r of [
@@ -222,4 +223,31 @@ test('net.mjs skips ping/shield/chat/emote when connected to a legacy DO without
   assert.equal(api.sendChat('hi'), false)
   assert.equal(api.sendEmote('hello'), false)
   assert.deepEqual(sent, [])
+})
+
+test('parseJoin accepts exact reconnect=1 suffix and rejects malformed variants', () => {
+  assert.deepEqual(
+    parseJoin(new URL('https://sd-gundam-studio.tomtang3.ai/battle/clash?v=3&role=1&reconnect=1'), false),
+    {role: 1, openWorld: false, region: '', slot: null, reconnect: true}
+  )
+  assert.deepEqual(
+    parseJoin(new URL('https://sd-gundam-studio.tomtang3.ai/battle/pvp?v=3&role=0&ow=1&r=apac&s=2&reconnect=1'), true),
+    {role: 0, openWorld: true, region: 'apac', slot: 2, reconnect: true}
+  )
+  assert.deepEqual(
+    parseJoin(new URL('https://sd-gundam-studio.tomtang3.ai/battle/pvp?v=3&role=2&ow=1'), true),
+    {role: 2, openWorld: true, region: '', slot: null, reconnect: false}
+  )
+  assert.equal(
+    parseJoin(new URL('https://sd-gundam-studio.tomtang3.ai/battle/clash?v=3&role=0&reconnect=0'), false),
+    false
+  )
+  assert.equal(
+    parseJoin(new URL('https://sd-gundam-studio.tomtang3.ai/battle/pvp?v=3&role=0&ow=1&reconnect=1&r=apac'), true),
+    false
+  )
+  assert.equal(
+    parseJoin(new URL('https://sd-gundam-studio.tomtang3.ai/battle/clash?v=3&role=0&foo=1'), false),
+    false
+  )
 })

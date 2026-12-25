@@ -113,10 +113,10 @@ test('orderOpenWorldShards fills existing active rooms 1-by-1 before starting em
 
 test('parseJoin and publicShardAt strictly validate direct lobby shard parameters', () => {
   assert.deepEqual(parseJoin(new URL('https://x.test/battle/pvp?v=3&role=0&ow=1&r=apac&s=0'), true), {
-    role: 0, openWorld: true, region: 'apac', slot: 0
+    role: 0, openWorld: true, region: 'apac', slot: 0, reconnect: false
   })
   assert.deepEqual(parseJoin(new URL('https://x.test/battle/pvp?v=3&role=2&ow=1&r=weur&s=3'), true), {
-    role: 2, openWorld: true, region: 'weur', slot: 3
+    role: 2, openWorld: true, region: 'weur', slot: 3, reconnect: false
   })
   assert.equal(parseJoin(new URL('https://x.test/battle/pvp?v=3&role=0&ow=1&s=0'), true), false)
   assert.equal(parseJoin(new URL('https://x.test/battle/pvp?v=3&role=0&ow=1&r=apac&s=8'), true), false)

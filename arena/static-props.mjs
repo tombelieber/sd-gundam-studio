@@ -3,7 +3,7 @@ import { STEM_BASE, STEM_END, stemById } from './shore-stems.mjs'
 import { roadPiers, pierKey, PIER_BASE } from './road-piers.mjs'
 import { BRIDGE_HP, BRIDGE_ID_BASE, bridgeSpans, roadBearing } from './roads-bridges.mjs'
 import { OVERPASS_HP, OVERPASS_ID_BASE, overpassSpans } from './tram-decks.mjs'
-import { getSharedRoadPrimitives } from './road-vehicle-layout.mjs'
+import { getSharedRoadPrimitives, releaseSharedRoadPrimitiveUser } from './road-vehicle-layout.mjs'
 import { berths } from './mooring-sites.mjs'
 import { seaLevel } from './water-height.mjs'
 import { hasDamageInRange } from './dynamic-destructibles.mjs'
@@ -250,6 +250,7 @@ function buildStaticProps() {
   }
 
   cachedProps = { byId, grid, moored, piers, top }
+  releaseSharedRoadPrimitiveUser(2)
   return cachedProps
 }
 

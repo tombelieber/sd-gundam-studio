@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-25-peak-freeze-landmarks',
-    version: 'v1.33',
+    id: '2026-12-25-room-stability-reconnect',
+    version: 'v1.34',
     date: '2026-12-25',
-    category: 'performance',
+    category: 'multiplayer',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Stay in the Match Longer: Fewer Disconnects, Seat Recovery & No Mid-Fight Reloads',
+      'zh-HK': '對戰更穩定：減少中途斷線・斷線重連保留機位戰績・對戰中唔再強制重載',
+      'zh-TW': '對戰更穩定：減少中途斷線・重連保留機位戰績・對戰中不再強制重載',
+      'zh-CN': '对战更稳定：减少中途掉线・重连保留机位战绩・对战中不再强制重载',
+      ja: '試合の安定性を大幅強化：切断軽減・復帰時の状態保持・試合中リロード廃止',
+      ko: '매치 안정성 강화: 튕김 감소 · 재접속 시 자리 및 전적 유지 · 전투 중 강제 새로고침 방지',
+      th: 'อยู่ในเกมได้นานขึ้น: ลดการหลุดจากห้อง · ต่อใหม่เก็บตำแหน่งและคะแนน · ไม่รีโหลดกลางศึก'
+    },
+    summary: {
+      en: 'Fixed an issue that could evict pilots from active rooms after a few minutes of play and trigger a reload. Reconnecting within 25 seconds after a brief network drop now restores your seat, position, health, SP, and combat stats. Automatic graphics fallback also lowers quality smoothly during combat and waits until you return to the Hangar to reload.',
+      'zh-HK': '修復遊玩幾分鐘後可能突然被踢出房間並重新載入嘅問題。而家遇到短暫網絡中斷時，只要喺 25 秒內重新連線就會保留原本機位、位置、血量、SP 同戰績。此外，如裝置觸發自動相容模式，對戰期間只會即時調低畫質保持流暢，唔會再於戰鬥途中強制重載頁面。',
+      'zh-TW': '修復遊玩幾分鐘後可能突然被移出房間並重新載入的問題。現在遇到短暫網路中斷時，只要在 25 秒內重新連線就會保留原本機位、位置、血量、SP 與戰績。此外，若裝置觸發自動相容模式，對戰期間只會即時調低畫質維持流暢，不再於戰鬥途中強制重載頁面。',
+      'zh-CN': '修复游玩几分钟后可能突然被移出房间并重新加载的问题。现在遇到短暂网络中断时，只要在 25 秒内重新连线就会保留原本机位、位置、血量、SP 与战绩。此外，若设备触发自动兼容模式，对战期间只会即时调低画质维持流畅，不再于战斗途中强制重载页面。',
+      ja: '数分間プレイすると部屋から切断されて再読込される不具合を修正しました。一時的な通信断でも25秒以内に再接続すれば、元のスロット・位置・HP・SP・スコアを引き継げます。また、互換モードへの切替時も試合中は画質を下げるだけにとどめ、格納庫へ戻るまでリロードしません。',
+      ko: '몇 분간 플레이하면 방에서 튕기며 새로고침되던 문제를 수정했습니다. 일시적인 네트워크 끊김 후 25초 안에 재접속하면 기존 자리, 위치, 체력, SP, 전적이 그대로 복원됩니다. 또한 호환 모드 전환 시에도 전투 중에는 화질만 부드럽게 낮추고 격납고로 돌아간 뒤에만 새로고침합니다.',
+      th: 'แก้ปัญหาที่อาจหลุดออกจากห้องและถูกโหลดหน้าใหม่หลังเล่นไปไม่กี่นาที ตอนนี้หากเน็ตหลุดชั่วคราวแล้วต่อใหม่ภายใน 25 วินาที จะคืนตำแหน่งเดิม เลือด SP และสถิติการรบให้ครบ และเมื่อระบบสลับเป็นโหมดความเข้ากันได้ จะลดคุณภาพภาพให้ลื่นระหว่างสู้โดยไม่รีโหลดกลางเกม'
+    },
+    highlights: {
+      en: [
+        'Much steadier long sessions: slashed per-room memory usage and streamlined replay compression so busy open-world rooms stay online cleanly without sudden evictions.',
+        '25-second reconnect seat recovery: brief mobile handoffs or Wi-Fi switches reclaim your active slot immediately and restore position, health, shield, SP, kills, assists, damage, and bounty score.',
+        'Zero forced mid-fight reloads: open-world sessions tolerate longer background app switches, and compatibility-mode fallback now waits until you leave to the Hangar.'
+      ],
+      'zh-HK': [
+        '長時間激戰更穩陣：大幅降低房間記憶體佔用並改用串流壓縮，多人開放世界連續對戰幾分鐘都唔易突然斷線。',
+        '25 秒斷線重連保留戰績：手機轉網絡或短暫甩線後即刻搶返同一機位，完整還原位置、血量、護盾、SP、擊殺、助攻、傷害同賞金分數。',
+        '戰鬥中唔再強制重載：開放世界容許更長背景切換時間，如觸發相容模式亦會等返到機庫先套用，絕不打斷進行中嘅對戰。'
+      ],
+      'zh-TW': [
+        '長時間激戰更穩定：大幅降低房間記憶體佔用並改用串流壓縮，多人開放世界連續對戰也不易突然斷線。',
+        '25 秒重連保留戰績：手機切換網路或短暫斷線後立即接回同一機位，完整還原位置、血量、護盾、SP、擊殺、助攻、傷害與賞金分數。',
+        '戰鬥中不再強制重載：開放世界容許更長背景切換時間，若觸發相容模式也會等回到機庫後才套用，不打斷進行中的對戰。'
+      ],
+      'zh-CN': [
+        '长时间激战更稳定：大幅降低房间内存占用并改用流式压缩，多人开放世界连续对战也不易突然掉线。',
+        '25 秒重连保留战绩：手机切换网络或短暂掉线后立即接回同一机位，完整还原位置、血量、护盾、SP、击杀、助攻、伤害与赏金分数。',
+        '战斗中不再强制重载：开放世界容许更长背景切换时间，若触发兼容模式也会等回到机库后才应用，不打断进行中的对战。'
+      ],
+      ja: [
+        '長時間プレイの安定化：ルームのメモリ使用量を大幅に削減し、録画圧縮も軽量化して混雑したオープンワールドでも突然の切断を防ぎます。',
+        '25秒以内の再接続で状態復元：モバイル回線の切替や瞬断のあとすぐに同じ席へ復帰し、位置・HP・シールド・SP・キル・アシスト・ダメージ・賞金スコアを維持します。',
+        '試合中の強制リロードなし：アプリを少し背景に回しても切断されにくくなり、互換モードへの切替は格納庫に戻るまで待機します。'
+      ],
+      ko: [
+        '장시간 플레이 안정화: 방당 메모리 사용량을 크게 줄이고 리플레이 압축을 가볍게 바꿔 혼잡한 오픈월드에서도 갑작스러운 튕김을 막았습니다.',
+        '25초 재접속 상태 복구: 모바일 네트워크 전환이나 짧은 끊김 뒤 즉시 기존 자리로 복귀해 위치, 체력, 실드, SP, 킬, 어시스트, 피해량, 현상금 점수를 유지합니다.',
+        '전투 중 강제 새로고침 제거: 앱을 잠시 백그라운드로 전환해도 더 오래 유지되며, 호환 모드 전환은 격납고로 돌아올 때까지 미룹니다.'
+      ],
+      th: [
+        'เล่นต่อเนื่องได้นิ่งขึ้น: ลดการใช้หน่วยความจำต่อห้องและบีบอัดรีเพลย์แบบต่อเนื่อง ทำให้ห้องโอเพ่นเวิลด์ที่มีคนเยอะออนไลน์ได้นิ่งโดยไม่หลุดกลางทาง',
+        'ต่อใหม่ใน 25 วินาทีคืนครบทุกอย่าง: หากเน็ตมือถือสลับหรือหลุดชั่วคราวจะกลับเข้าตำแหน่งเดิมทันที พร้อมคืนตำแหน่ง เลือด โล่ SP คิล แอสซิสต์ ดาเมจ และแต้มค่าหัว',
+        'ไม่รีโหลดหน้าจอกลางการต่อสู้: ห้องโอเพ่นเวิลด์ทนการสลับแอปไปพื้นหลังได้นานขึ้น และการสลับโหมดความเข้ากันได้จะรอจนกว่าคุณจะกลับเข้าโรงเก็บ'
+      ]
+    },
+    tip: {
+      en: { keys: ['Reconnect', 'Tab', '25s'], text: 'If your mobile signal briefly drops mid-match, stay on the screen — Arena automatically reconnects and restores your seat and score within 25 seconds.' },
+      'zh-HK': { keys: ['自動重連', 'Tab', '25s'], text: '對戰期間如果手機訊號短暫中斷，唔使重新整理頁面，系統會自動重連並喺 25 秒內還原你嘅機位同戰績。' },
+      'zh-TW': { keys: ['自動重連', 'Tab', '25s'], text: '對戰期間如果手機訊號短暫中斷，無需重新整理頁面，系統會自動重連並在 25 秒內還原你的機位與戰績。' },
+      'zh-CN': { keys: ['自动重连', 'Tab', '25s'], text: '对战期间如果手机信号短暂中断，无需刷新页面，系统会自动重连并在 25 秒内还原你的机位与战绩。' },
+      ja: { keys: ['自動再接続', 'Tab', '25s'], text: '試合中に通信が一瞬切れてもページを更新せずそのままお待ちください。自動で再接続し、25秒以内なら席とスコアを復元します。' },
+      ko: { keys: ['자동 재접속', 'Tab', '25s'], text: '전투 중 신호가 잠깐 끊겨도 새로고침하지 말고 기다려 주세요. 자동으로 재접속하며 25초 이내면 자리와 점수가 복원됩니다.' },
+      th: { keys: ['ต่อใหม่อัตโนมัติ', 'Tab', '25s'], text: 'หากสัญญาณมือถือหลุดชั่วคราวกลางศึก ไม่ต้องกดรีเฟรชหน้าเว็บ ระบบจะเชื่อมต่อใหม่ให้อัตโนมัติและคืนตำแหน่งกับคะแนนภายใน 25 วินาที' }
+    }
+  },
+  {
+    id: '2026-12-25-peak-freeze-landmarks',
+    version: 'v1.33',
+    date: '2026-12-25',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'PEAK FIX',
+      'zh-HK': '山頂修復',
+      'zh-TW': '山頂修復',
+      'zh-CN': '山顶修复',
+      ja: 'ピーク修正',
+      ko: '피크 수정',
+      th: 'แก้เดอะพีค'
     },
     title: {
       en: 'Victoria Peak Freeze Fixed, Landmarks Restored & Steadier Mobile Flight',
