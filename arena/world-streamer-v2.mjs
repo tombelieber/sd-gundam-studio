@@ -186,6 +186,46 @@ export function createWorldStreamerV2({
     desiredLod,
     setBudgetBytes,
     getStats: () => ({ residentCount: resident.size, inflightCount: inflight.size, residentBytes, maxBytes }),
+    setNightFactor: night => {
+      const k = Math.max(0.15, Math.min(2.2, 0.25 + night * 1.95))
+      for (const entry of resident.values()) {
+        if (entry.kind !== 'landmark' || !entry.object3d) continue
+        entry.object3d.traverse?.(node => {
+          const mat = node.material
+          if (!mat) return
+          const mats = Array.isArray(mat) ? mat : [mat]
+          for (const m of mats) {
+            if (m && typeof m.emissiveIntensity === 'number' && m.userData?._baseEmissive !== undefined) {
+              m.emissiveIntensity = m.userData._baseEmissive * k
+            }
+          }
+        })
+      }
+    },
     dispose
   }
+}
+
+/**
+ * Mount parsed standard binary asset landmarks inside a parent group while
+ * recording authored emissive intensities for smooth day/night modulation.
+ */
+export function attachLandmarkObject(parent, gltfScene, meta) {
+  if (!parent || !gltfScene) return null
+  gltfScene.name = `HKLandmark:${meta?.slug || 'unknown'}`
+  if (meta) {
+    gltfScene.position.set(meta.x || 0, meta.y || 0, meta.z || 0)
+    gltfScene.rotation.y = meta.yaw || 0
+  }
+  gltfScene.traverse?.(node => {
+    if (!node.material) return
+    const mats = Array.isArray(node.material) ? node.material : [node.material]
+    for (const m of mats) {
+      if (m && typeof m.emissiveIntensity === 'number' && m.userData) {
+        if (m.userData._baseEmissive === undefined) m.userData._baseEmissive = m.emissiveIntensity
+      }
+    }
+  })
+  parent.add(gltfScene)
+  return gltfScene
 }

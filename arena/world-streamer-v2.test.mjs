@@ -30,3 +30,22 @@ test('world streamer v2 enforces per-tier VRAM budgets with LRU eviction', async
   assert.equal(resolveBudgetBytes(2, false), TIER_BUDGET_BYTES.desktop)
   assert.equal(resolveBudgetBytes(3, false), TIER_BUDGET_BYTES.ultra)
 })
+
+test('attachLandmarkObject sets exact world placement and modulates night emissives', async () => {
+  const { attachLandmarkObject } = await import('./world-streamer-v2.mjs')
+  const children = []
+  const parent = { add: o => children.push(o) }
+  const mat = { emissiveIntensity: 2.0, userData: {} }
+  const node = { material: mat }
+  const obj = {
+    name: '',
+    position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z } },
+    rotation: { y: 0 },
+    traverse: fn => fn(node)
+  }
+  attachLandmarkObject(parent, obj, { slug: 'kai-tak-stadium-2025', x: 635.88, y: 0, z: -691.64, yaw: 0.24 })
+  assert.equal(children.length, 1)
+  assert.equal(obj.position.x, 635.88)
+  assert.equal(obj.position.z, -691.64)
+  assert.equal(mat.userData._baseEmissive, 2.0)
+})
